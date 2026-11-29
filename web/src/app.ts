@@ -12112,7 +12112,7 @@ export class App {
         send: (msg) => this.socket.send(msg),
         notes: () => this.notes,
         prefill: (text) => this.prefill(text),
-        newSessionWith: (text) => this.newSessionWith(text),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
       };
       const sheet = new NotesSheet(notesHost);
       sheet.onClose = () => {
