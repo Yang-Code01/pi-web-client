@@ -9416,3 +9416,27 @@ if (stop >= 0) {
 **守卫。** `probes/composer-busy-row.mjs`（新，桩桥）：运行中 `.act-spin` 恰一枚、无 `.act-text`/`.act-time`/`.act-pop`、圈的描边色等于行色且等于 accent、行高 <40；点 `中断` 桥收到 `abort`；`approval.add` 后切到 `.hint-status.busy.wait`，文案「等你批准」、有秒数、圈 `animation-name: none`；`approval.remove` 后文案与秒数一起消失。另改 `probes/round1-ui.mjs`、`probes/round15-git.mjs` 里依赖旧文字的断言，删掉 `probes/round11-liveinfo.mjs`（专测悬停卡）。
 
 **代价。** 不看右栏的人失去了「现在在跑哪个工具」的一眼可见性——要点开「执行 → 现在」。这是用户选定的方向：他们要在 composer 上方删掉这一块。
+
+## D468 自动评审只在「阻塞意见」上再开轮次，且「有文件没交代」的轮次不算签收（用户 2026-11-29「自动CodeReview 经历了20多轮还有问题，查一下原因」→ 选「L1+L5」）
+
+**问题。** PR #778 的自动评审跑到第 25/30 轮、23.4M token 才停：27 轮里模型 A（`deepseek-v4.1-flash`）**13 轮一次都没干净过**，两家对着同一份 diff 反复重开（第 8→9、10→11、14→15 轮：B 刚在同一个 sha 上签收，A 在同一份代码上又提 3～5 条）。66 条意见里 **52 条是 low**（死导入、拼写、冗余判断、注释位置、测试没登记），却每一条都必须清零才叫「干净」。
+
+**根因（两条，都在收尾判据里）。**
+
+1. `completeReview()` 用 `findings.length === 0` 判干净 —— 没有「值不值得为它再烧一轮」这一层。低危意见与「解析器在某个输入上真的错」在判据里同权。
+2. 判干净时不看**这一轮到底评全没有**：`bridge/src/review.ts` 的 `unaccounted()` 早已把「可评但模型既没给意见也没说 skip」的文件记成 `not_reported`，自动评审从没读过它。第 10 轮模型 B 只交代了 11 个文件里的 1 个，照样记成干净轮，还能算进签收。
+
+**决定。**
+
+- **阻塞分级**（`isBlockingFinding` / `blockingFindings`，`bridge/src/reviewauto.ts`）：`critical` / `high` 一律阻塞；`medium` 只在 `bug` / `security` / `performance` 上阻塞；`low` 一律不阻塞（`medium` 的风格、可维护性、测试、文档是建议）。
+- 一轮「干净」= **没有阻塞意见**（`completeReview` 改成按阻塞数判）。只有非阻塞意见时不开修复轮，轮次记 `blocking` 与 `findings` 两个数，`note = "advisory"`；这些意见不丢：真需要改的那一轮会把它们一起交给会话，没有那一轮就留在面板上（`只有 N 条非阻塞意见 · 签收`）。
+- **评全才算干净**：`AutoRound.notReported` 记「可评但没交代」的文件数（新 host 方法 `coverage()`，读 `ReviewRun.skipped` 里 `not_reported` 的条数）；`isCleanRound()` 要求 `status === "clean" && !notReported`。没评全的那一轮不开修复轮、也不签收，下一轮（另一家）在同一 sha 上重评；`note = "unreviewed"`，面板写「有文件没交代 · 不算签收」。
+- 老记录没有 `blocking` / `notReported`：`normalizeAuto` 归零，等价于旧行为（不会把历史评审追认成「没评全」）。
+
+**为什么不是别的办法。** 调大 `maxRounds` 只是把 25 拉长到 30 —— 这条 PR 的末端不是上限就是「两家意见相反」，加多少都白搭；换更强的模型只把雪球改小，签收判据仍然靠运气。真正要改的是「什么值得再烧一轮」和「这轮算不算真的看过」。
+
+**按这条 PR 的数据演算。** 以 `severity ≥ medium 且 category ∈ {bug,security,performance}` 为阻塞口径，27 轮里有 18 轮是「零阻塞」：第 1 轮 1 条阻塞 → 修 → 第 2、3 轮零阻塞 → 两家签收（27 → 约 3 轮）。另外两条根因（每轮重评整条分支、`findingKey` 按字面片段去重）不在本条里，见后续决定。
+
+**代价。** ①非阻塞意见可能永远没人改 —— 面板上看得见，但不进签收；②「评全了」只信 `ocr delegate preview` 的可评清单，模型漏报完全相同的路径会被算成没交代（宁可多一轮，也不签在没评过的代码上）；③一轮里既有阻塞意见又有漏报文件时，只记阻塞那一面（漏报留到下一次评审再说）。
+
+**守卫。** `bridge/tests/reviewauto-unit.mjs`：阻塞判定的真值表（critical/high 任意类别、medium 三类、medium 其余不算、low 不算）、`isCleanRound` 的 `notReported` 分支、状态机「只剩 low → 不开修复轮、两家看过即签收（2 轮、0 条修复提示词）」「第 1 轮只交代 1/11 个文件 → 不签收，要另一家评全才签（3 轮）」。`npm --prefix bridge run typecheck`、`npm --prefix web run typecheck`（i18n 两条新文案）、`npm run test:review:auto` 全绿。

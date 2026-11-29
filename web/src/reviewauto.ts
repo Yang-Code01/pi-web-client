@@ -66,6 +66,10 @@ export interface AutoRoundView {
   status: "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
   sha: string;
   findings: number;
+  /** 其中够阻塞的几条（只有它们才让轮次继续）；老记录没有。 */
+  blocking?: number;
+  /** 可评但模型没交代的文件数（拿它判「评了个全」）；老记录没有。 */
+  notReported?: number;
   severity: Record<string, number>;
   note: string;
   /** 评审层为什么把这一轮判成失败（`child_failed` / `start-failed` …）；老记录没有。 */
@@ -255,12 +259,19 @@ export function errorText(r: Pick<AutoRoundView, "errorCode" | "error">): string
 const CLEAN_TEXT: Record<string, string> = {
   dismissed: "判为误报 · 签收",
   "no-changes": "没改动 · 签收",
+  // 只有非阻塞意见（low / 风格 / 注释 …）：不开修复轮，也算签收。
+  advisory: "只有非阻塞意见 · 签收",
+  // 有可评文件模型没交代：这一轮没评全，不能算签收（`isCleanRound` 那边也是这么判的）。
+  unreviewed: "有文件没交代 · 不算签收",
   "": "零意见 · 签收",
 };
 
 /** 一轮的结论（**不含** `#3 A` 抬头）：阶段条的 title 与明细行拼的是这一份。 */
 export function roundResult(r: AutoRoundView): string {
-  if (r.status === "clean") return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
+  if (r.status === "clean") {
+    if (r.note === "advisory") return tr("只有 {p1} 条非阻塞意见 · 签收", { p1: String(r.findings) });
+    return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
+  }
   if (r.status === "skipped") return `${tr("已跳过")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "stopped") return `${tr("已停止")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "failed") return `${tr("失败")}${r.note ? ` · ${noteText(r.note)}` : ""}`;

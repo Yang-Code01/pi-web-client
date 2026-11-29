@@ -25,6 +25,9 @@ const {
   fixPrompt,
   fmtTok,
   fuseReason,
+  blockingFindings,
+  isBlockingFinding,
+  isCleanRound,
   MERGE_MIN_WAIT_MS,
   mergePrompt,
   nextRoundNo,
@@ -113,6 +116,34 @@ check("签收：被跳过的一轮不算数", () => {
 
 check("签收：还在跑的那一轮不参与", () => {
   assert.equal(signedOff([round(1, "clean", "s0"), round(2, "running", "s0")]), false);
+});
+
+check("阻塞判定：critical/high 一律算，medium 只有 bug/security/performance 算", () => {
+  const f = (severity, category) => ({ severity, category });
+  assert.equal(isBlockingFinding(f("critical", "style")), true);
+  assert.equal(isBlockingFinding(f("high", "documentation")), true);
+  assert.equal(isBlockingFinding(f("medium", "bug")), true);
+  assert.equal(isBlockingFinding(f("medium", "security")), true);
+  assert.equal(isBlockingFinding(f("medium", "performance")), true);
+  assert.equal(isBlockingFinding(f("medium", "maintainability")), false);
+  assert.equal(isBlockingFinding(f("medium", "test")), false);
+  assert.equal(isBlockingFinding(f("medium", "style")), false);
+  assert.equal(isBlockingFinding(f("low", "bug")), false, "low 再要紧也不压轮次");
+  assert.equal(isBlockingFinding({ severity: "", category: "bug" }), false);
+  const list = [f("low", "style"), f("high", "bug"), f("medium", "test")];
+  assert.deepEqual(blockingFindings(list), [list[1]]);
+});
+
+check("签收：有文件没交代的干净轮不算", () => {
+  assert.equal(isCleanRound({ status: "clean" }), true);
+  assert.equal(isCleanRound({ status: "clean", notReported: 0 }), true);
+  assert.equal(isCleanRound({ status: "clean", notReported: 8 }), false, "只评了 1/11 个文件不是干净");
+  assert.equal(isCleanRound({ status: "findings", notReported: 0 }), false);
+  assert.equal(
+    signedOff([round(1, "clean", "s0"), { ...round(2, "clean", "s0"), notReported: 2 }]),
+    false,
+    "签收要两家都评全",
+  );
 });
 
 check("熔断 · 轮数上限", () => {
@@ -383,6 +414,7 @@ function makeHost(over = {}) {
     runs: [],
     progressMap: new Map(),
     findingsByRun: new Map(),
+    coverageByRun: new Map(),
     prompts: [],
     grants: [],
     finished: [],
@@ -398,6 +430,9 @@ function makeHost(over = {}) {
     },
     findings(repo, session, runId) {
       return this.findingsByRun.get(runId) ?? null;
+    },
+    coverage(repo, session, runId) {
+      return this.coverageByRun.get(runId) ?? { total: 1, reviewed: 1, notReported: 0 };
     },
     cancel(repo, session, runId) {
       this.cancelled.push(runId);
@@ -531,6 +566,75 @@ await checkAsync("状态机：A 有意见 → 修 → B 干净 → A 干净 → 
   assert.equal(st.rounds.length, 3);
   assert.match(st.summary, /两家签收/);
   assert.equal(host.finished.at(-1).status, "signed");
+});
+
+/** 一轮评审跑完，意见由调用方给全（严重度 / 类别自己定），可顺带给「评得全不全」。 */
+async function reviewRoundWith(runner, host, list, coverage) {
+  await flush();
+  const run = host.runs[host.runs.length - 1];
+  const findings = list.map((f, i) => ({
+    key: f.key ?? `k${i}`,
+    path: f.path ?? `f${i}.ts`,
+    startLine: f.startLine ?? i + 1,
+    endLine: f.endLine ?? i + 1,
+    category: f.category ?? "bug",
+    severity: f.severity ?? "high",
+    content: f.content ?? "问题",
+    existingCode: "",
+    suggestionCode: "",
+    anchored: true,
+    state: "new",
+    mark: "",
+  }));
+  host.findingsByRun.set(run.runId, findings);
+  host.progressMap.set(run.runId, { status: "done", findings, tokens: 100 });
+  if (coverage) host.coverageByRun.set(run.runId, coverage);
+  runner.tick();
+  await flush();
+}
+
+await checkAsync("状态机：只剩非阻塞意见 → 不开修复轮，两家看过就签收", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 778 }) });
+  // #1 A：3 条 low（死导入 / 拼写 / 注释位置）—— 以前这些要开修复轮，再来 3 条新的，永久转圈
+  await reviewRoundWith(runner, host, [
+    { key: "l1", category: "style", severity: "low" },
+    { key: "l2", category: "documentation", severity: "low" },
+    { key: "l3", category: "maintainability", severity: "medium" },
+  ]);
+  const r1 = runner.get(S).rounds[0];
+  assert.equal(r1.status, "clean");
+  assert.equal(r1.findings, 3, "非阻塞意见仍然记着，只是不开轮");
+  assert.equal(r1.blocking, 0);
+  assert.equal(r1.note, "advisory");
+  assert.equal(host.prompts.length, 0, "没给会话发修复提示词");
+  // #2 B：同一份 sha 上也只有 low → 两家签收
+  await reviewRoundWith(runner, host, [{ key: "l4", category: "style", severity: "low" }]);
+  const st = runner.get(S);
+  assert.equal(st.status, "signed", "非阻塞意见不应拦住签收");
+  assert.equal(st.rounds.length, 2);
+  assert.equal(host.prompts.length, 0);
+});
+
+await checkAsync("状态机：有文件没交代 → 那轮不算干净，要另一家再评一遍", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 700 }) });
+  // #1 A：0 条意见，但 11 个文件只交代了 1 个（第 10 轮那种）
+  await reviewRoundWith(runner, host, [], { total: 11, reviewed: 1, notReported: 10 });
+  const r1 = runner.get(S).rounds[0];
+  assert.equal(r1.notReported, 10);
+  assert.equal(r1.note, "unreviewed");
+  assert.equal(runner.get(S).status, "running", "不能凭这一轮签收");
+  // #2 B：评全了、0 条意见 —— 上一轮没算数，所以还要 #3
+  await reviewRoundWith(runner, host, [], { total: 11, reviewed: 11, notReported: 0 });
+  assert.equal(runner.get(S).status, "running");
+  // #3 A：评全了、0 条意见 → #2/#3 同一 sha、不同槽 → 签收
+  await reviewRoundWith(runner, host, [], { total: 11, reviewed: 11, notReported: 0 });
+  const st = runner.get(S);
+  assert.equal(st.status, "signed");
+  assert.equal(st.rounds.length, 3);
 });
 
 await checkAsync("状态机：误报签收（什么都没改 + 回执全判误报）", async () => {

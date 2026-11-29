@@ -2920,6 +2920,16 @@ async function main(): Promise<void> {
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       return run?.findings ?? null;
     },
+    coverage(repo, session, runId) {
+      const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
+      if (!run) return null;
+      const skip = Array.isArray(run.skipped) ? run.skipped : [];
+      return {
+        total: Number(run.totalFiles) || 0,
+        reviewed: Number(run.reviewedFiles) || 0,
+        notReported: skip.filter((s) => s?.reason === "not_reported").length,
+      };
+    },
     progress(repo, session, runId) {
       const live = reviewProgresses(repo, session).find((p) => p.runId === runId);
       if (live) {

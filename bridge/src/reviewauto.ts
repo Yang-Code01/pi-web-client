@@ -118,6 +118,10 @@ export interface AutoRound {
   /** 这一轮评的是哪个 sha（workspace 模式第一轮是当时的 HEAD）。 */
   sha: string;
   findings: number;
+  /** 其中够「阻塞」的那几条（见 `blockingFindings`）：只有它们才让轮次继续。 */
+  blocking?: number;
+  /** 这一轮里「可评但模型既没给意见也没说 skip」的文件数：评没评全，签收要看它。 */
+  notReported?: number;
   severity: Record<string, number>;
   /** 意见的 `findingKey`：认「还是那一条」（跨轮判「原地打转」）。 */
   keys: string[];
@@ -176,6 +180,11 @@ export interface AutoHost {
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
   /** 评审 run 现在到哪了（进度帧那份；没有进度就看记录）。 */
   progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number; errorCode?: string; error?: string } | null;
+  /**
+   * 这一轮评得全不全：可评几个文件、交代了几个、其中「模型没提」的几个。
+   * 收尾判干净时要它 —— 只数 `findings` 会把「只评了 1/11 个文件」记成干净轮。
+   */
+  coverage?(repo: string, session: string, runId: string): { total: number; reviewed: number; notReported: number } | null;
   cancel(repo: string, session: string, runId: string): void;
   /** 会话：在不在跑、发一句话、最后一条 assistant 文本、这一轮有没有报错。 */
   session(id: string): {
@@ -258,11 +267,35 @@ export function slotOf(n: number): "A" | "B" {
 }
 
 /**
- * 这一批意见算不算「没意见」：0 条就是。**判为误报 / 不值得改**由修复轮的回执决定，
- * 那一路走 `isCleanRound(round)`。
+ * 哪些意见算「阻塞」：只有它们才值得再开一轮。
+ *
+ * critical / high 一律算；medium 只在 bug / security / performance 上算 —— 风格、可维护性、
+ * 注释位置、测试没登记这类 medium 是「建议」，让它们也能拖住轮次，一条 1000 行的 PR 就永远签不了收。
+ * low 一律不算（52/66 条是 low 的那条 PR：每一条都得清零，于是 27 轮）。
  */
-export function isCleanRound(r: Pick<AutoRound, "status">): boolean {
-  return r.status === "clean";
+const BLOCKING_ALWAYS = new Set(["critical", "high"]);
+const BLOCKING_MEDIUM = new Set(["bug", "security", "performance"]);
+
+export function isBlockingFinding(f: Pick<ReviewFinding, "severity" | "category">): boolean {
+  const sev = String(f.severity ?? "").toLowerCase();
+  if (BLOCKING_ALWAYS.has(sev)) return true;
+  if (sev !== "medium") return false;
+  return BLOCKING_MEDIUM.has(String(f.category ?? "").toLowerCase());
+}
+
+/** 这一批意见里真正要改的那些（顺序不变）。 */
+export function blockingFindings<T extends Pick<ReviewFinding, "severity" | "category">>(findings: readonly T[]): T[] {
+  return findings.filter(isBlockingFinding);
+}
+
+/**
+ * 这一批意见算不算「没意见」：①没有阻塞意见；②这一轮的文件都交代过了。
+ * **判为误报 / 不值得改**由修复轮的回执决定，那一路也走 `isCleanRound(round)`。
+ */
+export function isCleanRound(r: Pick<AutoRound, "status" | "notReported">): boolean {
+  if (r.status !== "clean") return false;
+  // 「可评但没交代」= 这一轮没看全：当干净轮会让签收签在没评过的代码上（第 10 轮只交代了 1/11 个文件）。
+  return !r.notReported;
 }
 
 /**
@@ -719,6 +752,8 @@ export function normalizeAuto(raw: any): AutoState {
     sha: String(r?.sha ?? ""),
     findings: Number(r?.findings) || 0,
     severity: normalizeSeverity(r?.severity),
+    blocking: Number(r?.blocking) || 0,
+    notReported: Number(r?.notReported) || 0,
     keys: Array.isArray(r?.keys) ? r.keys.map((k: unknown) => String(k ?? "")).filter(Boolean) : [],
     tokens: Number(r?.tokens) || 0,
     ms: Number(r?.ms) || 0,
@@ -1339,10 +1374,18 @@ export class AutoRunner {
     round.keys = findings.map((f) => String(f.key ?? ""));
     round.severity = {};
     for (const f of findings) round.severity[f.severity] = (round.severity[f.severity] ?? 0) + 1;
+    // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
+    const cover = this.host.coverage?.(state.config.repo, state.session, round.runId) ?? null;
+    round.notReported = Math.max(0, Number(cover?.notReported ?? 0));
+    const blocking = blockingFindings(findings);
+    round.blocking = blocking.length;
     state.tokens = state.rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
     state.rounds = state.rounds.map((r) => (r.n === round.n ? round : r));
-    if (!findings.length) {
+    if (!blocking.length) {
+      // 只剩非阻塞意见：不再开修复轮。它们会跟着后面真需要改的那一轮一起修；没那一轮就留在
+      // 面板上（记 `advisory`），不拿「还有 3 条 low」拖住签收 —— 那也是这次 27 轮的大头。
       round.status = "clean";
+      round.note = round.notReported ? "unreviewed" : findings.length ? "advisory" : "";
       this.save(state);
       // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
       // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。
