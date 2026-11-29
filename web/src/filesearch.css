@@ -107,6 +107,15 @@
   min-width: 0;
 }
 
+/* 列表行的 `.fse-c1/.fse-c4 { overflow: hidden }` 不能套到表头格子上：`.fse-hbtn` 撑满整格，
+   focus-visible 的 outline 画在按钮盒外面，会被这一层裁成只剩上下两段（截断由里面的
+   `.fse-hbtn__label` 自己做）。 */
+.fse-headrow .fse-c1,
+.fse-headrow .fse-c2,
+.fse-headrow .fse-c4 {
+  overflow: visible;
+}
+
 .fse-hbtn {
   display: inline-flex;
   align-items: center;

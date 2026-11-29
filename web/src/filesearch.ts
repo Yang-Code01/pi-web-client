@@ -173,7 +173,11 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   main.append(nav, pane);
 
   const table = el("div", "fse-table");
+  // 表头是 role=row 而不是 grid：只有 columnheader 的上下文是 row 时，读屏器才当它是表头，
+  // aria-sort 也才有意义（孤立写一个 columnheader 等于什么都没有）。
+  table.setAttribute("role", "table");
   const thead = el("div", "fse-headrow");
+  thead.setAttribute("role", "row");
   // 三列可选、位置列不可选。没选中的列也常驻一个 ⇅（灰的）：只靠悬停或三角号，
   // 用户看不出「这列能点」（#777 的验收口径）。字形自己占位，所以这列变宽不再挤别的列。
   const headButtons = new Map<SortKey, HTMLButtonElement>();
@@ -212,6 +216,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     el("span", "fse-c5", ""),
   );
   const body = el("div", "fse-body");
+  body.setAttribute("role", "rowgroup");
   const empty = el("div", "fse-empty");
   table.append(thead, body, empty);
   pane.append(table);
@@ -435,6 +440,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     const needle = input.value.trim();
     rows.forEach((row, i) => {
       const node = el("div", "fse-row");
+      node.setAttribute("role", "row");
       node.dataset.abs = row.path;
       node.classList.toggle("on", i === sel);
       const name = el("span", "fse-c1 fse-name");
@@ -491,6 +497,8 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         ),
       );
       node.append(name, dir, el("span", "fse-c3", row.isDir ? "—" : fmtSize(row.size)), el("span", "fse-c4", fmtTime(row.mtime)), acts);
+      // 网格的每一格都是 cell：row 的子元素不带 role 时，读屏器会把整行读成一串散字。
+      for (const c of node.children) c.setAttribute("role", "cell");
       node.onclick = () => {
         select(i);
         // 整行点击还是样张 A 的规矩「点一行 = 引用到输入框」，顺序同文件弹层：先收面板再插入。

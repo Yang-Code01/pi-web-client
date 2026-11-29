@@ -390,6 +390,8 @@ export class FileIndex {
     const stack = [...this.roots];
     let batch: Array<[string, string, number, number, number, string, number]> = [];
     let sincePublish = 0;
+    // 有没有目录的 lstat 失败（EPERM / EBUSY）：有的话它那行的 mtime 还是 0，这一轮要重扫才有的真值。
+    let dirStatFailed = false;
 
     const flush = (): void => {
       if (!batch.length || !this.upsert) return;
@@ -445,6 +447,7 @@ export class FileIndex {
               mtime = st.mtimeMs;
             } catch {
               if (!isDir) continue;
+              dirStatFailed = true;
             }
             if (isDir) stack.push(abs);
             batch.push([abs, ent.name.toLowerCase(), size, Math.round(mtime), isDir ? 1 : 0, volumeOf(dir), this.scanGen]);
@@ -472,7 +475,11 @@ export class FileIndex {
       db.prepare("DELETE FROM meta WHERE k = 'scanStartedAt'").run();
       db.prepare("INSERT INTO meta(k, v) VALUES('lastScanAt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(String(Date.now()));
       // 这一轮已经把每个目录都 lstat 过一遍了：标一句「目录时间是真值」，老库的补数就不必再跑。
-      db.prepare(`INSERT INTO meta(k, v) VALUES('${DIR_MTIME_META}', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(String(Date.now()));
+      // 有目录 lstat 失败时不能标：那些行的 mtime 还停在 0，标上去 backfillDirTimes() 以后每次都直接 return，
+      // 它们就永远缺时间（跟补数里「EPERM/EBUSY 不写完成标记」同一口径）。没标就一次重扫才修好。
+      if (!dirStatFailed) {
+        db.prepare(`INSERT INTO meta(k, v) VALUES('${DIR_MTIME_META}', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(String(Date.now()));
+      }
       this.lastScanAt = Date.now();
       this.refreshCounts();
       this.stateValue = "ready";
