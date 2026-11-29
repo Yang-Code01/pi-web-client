@@ -331,7 +331,9 @@ async function turn(text) {
       }
     }
     const thinking = paras.join("\n\n");
-    const until = Date.now() + 6000;
+    // 12 秒而不是 6 秒：探针要在「还在流」的窗口里点开关、量滚动位置，机器慢一点 6 秒不够，
+    // 一旦这一轮先结束、窗被冻住，「跳到底部」就再也长不出来了。
+    const until = Date.now() + 12000;
     while (!abortRequested && Date.now() < until) await sleep(100);
     out({ type: "message_end", message: assistant("", { content: [{ type: "thinking", thinking }], stopReason: "toolUse" }) });
     // 思考接着说一句工具调用：这一段思考到头了，开着的那扇阅读框必须当场冻住

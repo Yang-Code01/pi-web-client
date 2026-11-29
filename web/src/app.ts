@@ -21114,10 +21114,12 @@ export class App {
   private beginExecRound(item: Item): void {
     if (item.kind !== "user") return;
     // D472：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
-    // 已经开着的窗不动：那是用户手里的东西，让他自己关。
+    // 已经开着的窗不动：那是用户手里的东西，让他自己关 —— 但要连同 `thinkLive` 一起熄掉：
+    // 只 `finish()` 的话那扇窗的正文停在上一轮，字数却会被 `refreshExecClock()` 按新流继续刷。
     this.execLastThink = "";
     this.execThinkText = "";
     this.execThinkAt = 0;
+    this.thinkLive = false;
     this.thinkDialog?.finish();
     const snapshot = this.execStatsSnapshot();
     const hasSnapshot = snapshot.tokens !== null || snapshot.cost !== null || snapshot.credits != null || snapshot.contextTokens !== null || snapshot.contextWindow !== null;

@@ -224,6 +224,8 @@ try {
   socket.send(JSON.stringify({ type: "prompt", sessionId, text: "THINKDIALOG" }));
   const thinkRow = page.locator(".exec-now .exec-now-think").first();
   await thinkRow.waitFor({ timeout: 20000 });
+  // 摘要那一行（`.exec-now-summary`）要等有句子才出现，卡的高度会跟着多一行 —— 量高度前先等它到场。
+  await page.locator(".exec-now .exec-now-summary").waitFor({ timeout: 20000 });
   check("the thinking line is an openable row", await thinkRow.evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-haspopup") === "dialog" && node.querySelector(".exec-now-open") !== null));
   const thinkCardHeight = (await page.locator(".exec-now").boundingBox())?.height ?? 0;
   await thinkRow.click();
@@ -236,22 +238,29 @@ try {
     && await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true"));
   const thinkSub = await page.locator(".thinkdialog .argdialog-sub").innerText();
   check("the reader labels chars and seconds", /\d+ 字 · \d+\.\d 秒/.test(thinkSub), thinkSub);
-  // 跟随 / 暂停：先用手点那颗开关（暂停是确定态，不跟流的时序抢），再验证「往上滚」与「跳到底部」。
+  // 跟随 / 暂停：先点那颗开关（暂停是确定态），再撑高正文、滚上去，验证「跳到底部」与滚动位置。
   await page.locator(".thinkdialog-follow").click();
   check("the follow switch pauses on click", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "false"));
-  // 撑高一点再滚上去：暂停之后正文照长，但滚动位置得留在用户手里。
-  await page.locator(".thinkdialog .argdialog-body").evaluate((node) => {
-    // 正文短的时候滚不动：塞一块「不许缩」的占位把纸面撑高（flex 列里 height 会被压扁）。
+  const scrollBox = page.locator(".thinkdialog .argdialog-body");
+  // 正文短的时候滚不动：塞一块「不许缩」的占位把纸面撑高（flex 列里 height 会被压扁），再贴底。
+  await scrollBox.evaluate((node) => {
     const filler = document.createElement("div");
     filler.style.flex = "0 0 600px";
     node.append(filler);
-    node.scrollTop = 0;
+    node.scrollTop = node.scrollHeight;
   });
-  await sleep(600);
-  const pausedTop = await page.locator(".thinkdialog .argdialog-body").evaluate((node) => node.scrollTop);
-  const scrollable = await page.locator(".thinkdialog .argdialog-body").evaluate((node) => ({ height: node.scrollHeight, client: node.clientHeight, top: node.scrollTop }));
-  check("a paused reader offers the jump-to-bottom pill", await page.locator(".thinkdialog-jump").isVisible(), JSON.stringify(scrollable));
-  check("a paused reader stays where the user left it", pausedTop === 0, `scrollTop=${pausedTop}`);
+  await sleep(200);
+  check("scrolling back to the bottom resumes the follow on its own", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true"));
+  // 真的往上滚（滚轮，不是设 scrollTop）：位置一变，跟随停、露出「跳到底部」。
+  await scrollBox.hover();
+  await page.mouse.wheel(0, -300);
+  await sleep(300);
+  const pausedTop = await scrollBox.evaluate((node) => node.scrollTop);
+  const boxMetrics = await scrollBox.evaluate((node) => ({ height: node.scrollHeight, client: node.clientHeight, top: node.scrollTop }));
+  check("scrolling up pauses the follow and offers the jump", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "false")
+    && (await page.locator(".thinkdialog-jump").isVisible()), JSON.stringify(boxMetrics));
+  await sleep(500);
+  check("a paused reader stays where the user left it", (await scrollBox.evaluate((node) => node.scrollTop)) === pausedTop, `scrollTop=${pausedTop}`);
   await page.locator(".thinkdialog-jump").click();
   await sleep(150);
   check("jump-to-bottom resumes the follow", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true")
@@ -266,7 +275,7 @@ try {
   }));
   // 这一段思考说完就转去跑工具：开着的窗必须当场冻住（光标与「跟随最新」退场、正文留在原地），
   // 不能一边闪着光标一边字数秒数都不再动（D472 复审第 2 条）。
-  await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-tool") !== null, null, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-tool") !== null, null, { timeout: 30000 });
   const frozenWhileOpen = await page.evaluate(() => {
     const scrim = document.querySelector(".thinkdialog");
     return {
