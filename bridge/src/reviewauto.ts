@@ -1655,14 +1655,16 @@ export class AutoRunner {
       }
       try {
         const read = await this.host.remoteHead(state.config.cwd, state.config.branch);
-        last = { sha: String(read?.sha ?? ""), error: String(read?.error ?? "") };
+        // 不信任调用方已脱敏：这句话会落盘、进日志、上屏幕，统一在这里过一道。
+        last = { sha: String(read?.sha ?? ""), error: redactGitError(String(read?.error ?? "")) };
       } catch (err: any) {
-        last = { sha: "", error: String(err?.message ?? err) };
+        // 抛上来的异常里同样可能带着 origin 的 URL（含凭据）：脱敏后才进日志与 `fix.remoteError`。
+        last = { sha: "", error: redactGitError(String(err?.message ?? err)) };
       }
       if (!last.error && last.sha === want) return last;
       this.host.log(
         `auto-review ls-remote ${state.config.branch} try ${attempt + 1}/${this.pushRetryMs.length + 1} ` +
-          (last.error ? `failed: ${last.error}` : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
+          (last.error ? `failed: ${redactGitError(last.error)}` : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
       );
     }
     return last;

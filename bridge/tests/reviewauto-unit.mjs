@@ -1762,6 +1762,27 @@ check("git 错误里不带凭据：URL 的 userinfo 与 token 参数都要抹掉
   assert.equal(redactGitError(""), "");
 });
 
+await checkAsync("读远端抛异常也不带凭据：异常里的 URL 凭证要抹掉才进日志与面板", async () => {
+  const host = makeHost({
+    async remoteHead() {
+      throw new Error("fatal: unable to access 'https://x-access-token:ghp_secret@github.com/o/r.git/': Failed to connect");
+    },
+  });
+  const runner = mkRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  host.state.running = false;
+  host.state.head = "s1";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed"}]}';
+  runner.tick();
+  await settle(30);
+  const st = runner.get(S);
+  assert.equal(st.reasonCode, "push-unreadable");
+  const everything = [st.reason, st.rounds[0].fix.remoteError, host.logs.join("\n")].join("\n");
+  assert.doesNotMatch(everything, /ghp_secret/, "令牌不许落进状态文件 / 日志 / 面板");
+  assert.match(everything, /<REDACTED>/, "抹掉的位置要留痕");
+});
+
 if (failures) {
   console.error(`\n${failures} 项失败`);
   process.exit(1);
