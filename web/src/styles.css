@@ -1084,7 +1084,12 @@ html[data-ui="mac"] .peer-frame { background: transparent; }
 }
 .composer .hint { color: var(--faint); font-size: 11px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; row-gap: 4px; }
 .composer .hint kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 0 4px; }
-.composer .hint-status { display: flex; gap: 4px; align-items: center; min-width: 0; flex: 1 1 260px; }
+/* 状态行只预留「省略不掉的那么宽」，剩下的让给右边那排按钮（D471）：`flex-basis` 是换行判断唯一看
+   的数（`flex-wrap` 按假设主尺寸断行，和收缩无关）。写死 260px 时，自然宽度明明够、还空着几十像素，
+   整排工具按钮照样被挤到第二行；写 `auto` 又会按目录 chip 的整条路径量（路径是 nowrap 的，能到几千
+   像素），于是永远换行。`min-content` 正好是这条线：chip 里的路径自己带省略号可以收，转圈和「中断」
+   收不了。真放不下时工具行才落到第二行右对齐（窄屏本来就是这么排的）。 */
+.composer .hint-status { display: flex; gap: 4px; align-items: center; min-width: 0; flex: 1 1 min-content; }
 .composer .hint-status.busy { color: var(--accent); font-size: 12px; }
 .composer .hint-status.wait { color: var(--warn, var(--warn)); }
 .composer .hint-status .act-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }

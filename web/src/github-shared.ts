@@ -6,6 +6,7 @@
  */
 
 import { tr } from "./i18n/index.ts";
+import { luminance } from "./theme.ts";
 
 export interface GhAccountView {
   login: string;
@@ -105,6 +106,119 @@ export interface PullsView {
   pulls: PullRow[];
 }
 
+/** GitHub 给标签的原色（6 位十六进制、不带 `#`），页面据此上色。 */
+export interface IssueLabel {
+  name: string;
+  color: string;
+}
+
+/** 列表里的一行 issue。与桥的 `IssueRow` 逐字对应。 */
+export interface IssueRow {
+  number: number;
+  title: string;
+  author: string;
+  labels: IssueLabel[];
+  /** 评论条数（GitHub 的 `comments`，不含 timeline 事件）。 */
+  comments: number;
+  updatedAt: string;
+  url: string;
+}
+
+export interface IssueComment {
+  author: string;
+  body: string;
+  at: string;
+}
+
+/**
+ * issue 详情。`kind` 不总是 `issue`：GitHub 把 PR 也算 issue，`/issues/12` 可能返回一只 PR。
+ * 那种情况桥给 `kind: "pull"`，页面改走 PR 详情，免得画出半截空白。
+ */
+export interface IssueDetailView {
+  ok: boolean;
+  kind: "issue" | "pull";
+  issue: IssueRow | null;
+  body: string;
+  /** open / closed。已关闭的 issue 也能看详情，页头写「已关闭」。 */
+  state: string;
+  /** 只列评论，不拉 timeline 事件（评论在 timeline 里会重复出现）。 */
+  comments: IssueComment[];
+  /** 这条评论流没读全（翻页中途出错、或翻到页数上限）。 */
+  commentsTruncated?: boolean;
+}
+
+export interface IssuesView {
+  ok: boolean;
+  repo: string;
+  login: string | null;
+  anonymous: boolean;
+  /** 已经滤掉带 `pull_request` 的行：GitHub 的 `/issues` 会把 PR 一起返回。 */
+  issues: IssueRow[];
+  /** 翻页上限内没读全（PR 把前几页占满）：空名单不能当成「没有 issue」。 */
+  issuesTruncated?: boolean;
+}
+
+/** 面板列表停在哪一页签。值进 localStorage，所以是稳定 id、不翻译。 */
+export type GhTab = "pulls" | "issues";
+
+/** 面板列表页签的记忆键（全局一条，不按仓库分）。 */
+export const GH_TAB_KEY = "pi.ghpTab";
+
+/** 脏值 / 没存过一律回落 `pulls`：新用户第一眼看到的仍是 PR 列表。 */
+export function tabFromStored(value: string | null): GhTab {
+  return value === "issues" ? "issues" : "pulls";
+}
+
+/**
+ * 链接卡的缓存键：PR 与 issue 共用一套编号，同号必须分开存，否则 PR #12 的标题会贴到 issue #12 上。
+ * 仓库名不分大小写，键里统一小写。
+ */
+export function cardCacheKey(kind: "pull" | "issue", repo: string, number: number): string {
+  return `${kind}:${(repo ?? "").toLowerCase()}#${number}`;
+}
+
+/** 卡片与列表上最多露几个标签，余下压成 `+N`。 */
+export function issueLabelsShown(labels: IssueLabel[], max = 2): { shown: IssueLabel[]; more: number } {
+  const all = Array.isArray(labels) ? labels.filter((l) => l && l.name) : [];
+  return { shown: all.slice(0, Math.max(0, max)), more: Math.max(0, all.length - max) };
+}
+
+/**
+ * 标签底色上该用什么色的字：GitHub 的标签色浅色居多，白字在 `#d4c5f9` 上读不出来。
+ * 不是按亮度一刀切 —— 中亮度的 `#d876e3` 亮度 0.33，白字只有 2.5:1、黑字 5.6:1；
+ * 所以直接比两个候选各自的对比度，取高的那个。颜色不认识时交给主题的 `--text`。
+ */
+export function labelInk(color: string): string {
+  const hex = String(color ?? "").replace(/^#/, "");
+  // 认不出的颜色交给主题的 `--text`（`luminance` 只吃六位十六进制，先自己把关）。
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return "var(--text)";
+  const bg = luminance(hex);
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return ratio(bg, luminance("1f2328")) >= ratio(bg, luminance("f0f3f6")) ? "#1f2328" : "#f0f3f6";
+}
+
+/**
+ * 「交给 agent 读这条 issue」那句话。只带 URL 与一句指令：
+ * 标题会过期、正文贴进来是旧快照且吃上下文 —— agent 自己用 `gh` 读到的才是最新。
+ */
+/** GitHub 地址拼法只留一份：面板外链、企业版域名要换的时候改这里。 */
+export function ghRepoUrl(repo: string): string {
+  return `https://github.com/${repo}`;
+}
+export function ghPullUrl(repo: string, number: number): string {
+  return `${ghRepoUrl(repo)}/pull/${number}`;
+}
+export function ghIssueUrl(repo: string, number: number): string {
+  return `${ghRepoUrl(repo)}/issues/${number}`;
+}
+export function ghListUrl(repo: string, tab: GhTab): string {
+  return `${ghRepoUrl(repo)}/${tab === "issues" ? "issues" : "pulls"}`;
+}
+
+export function issuePrompt(url: string): string {
+  return tr("读一下 {p1}，先看正文与评论，给我要点、影响面与打算怎么改，我确认后再动手。", { p1: url });
+}
+
 /** 面板要认的那些 GitHub 链接。与桥的 `seenLinks()` 同一条正则口径。 */
 export type GhLinkKind = "pull" | "issue" | "commit";
 
@@ -182,12 +296,14 @@ export function ghBareRefs(text: string, repo: string): GhLink[] {
 /**
  * 一段文本该挂哪几张卡：先 URL（有依据），再只有号的猜测（`weak`），同号去重、按 `max` 截断。
  *
- * 去重按 `仓库#号`：URL 自带仓库，所以同一段里出现同一条 PR 的 URL 时，猜出来的那张不再画。
+ * 去重按 `仓库 + 号`：GitHub 的 issue 与 PR 共用一套编号（`/issues/12` 也可能是只 PR），
+ * 所以 `/issues/12/` 与猜测的 `PR #12` 指向同一个对象，只能画一次。
  * 不同仓库的同号不算重复（D399：跨仓的同号 PR 是两件事）。
  * 猜测卡在仓库还没问回来（`repo` 空）时排不进去重，交给卡片层在判据到达后再比一次。
  */
 export function ghCardLinks(text: string, repo: string, max: number): GhLink[] {
   const links = ghLinksIn(text);
+  // 号在 issue / PR 之间是共用的，键里不带 kind：同号只有一个对象。
   const seen = new Set(links.map((l) => `${l.repo.toLowerCase()}#${l.id}`));
   const out: GhLink[] = [...links];
   for (const ref of ghBareRefs(text, repo)) {
@@ -221,6 +337,22 @@ export function ghAgeText(age: { unit: "now" | "min" | "hour" | "day"; n: number
   if (age.unit === "min") return tr("{p1} 分钟前", { p1: age.n });
   if (age.unit === "hour") return tr("{p1} 小时前", { p1: age.n });
   return tr("{p1} 天前", { p1: age.n });
+}
+
+/** 「N 条评论」：卡片、列表行与详情署名行三处用同一句话，别让单位词两边各写一半。 */
+export function commentCountText(n: number): string {
+  return tr("{p1} 条评论", { p1: String(n) });
+}
+
+/**
+ * issue 的一行小字：`作者 · N 条评论 · 3 小时前`。
+ * 卡片与面板列表共用它 —— 同一个 issue 在两处显示的格式必须一样。
+ */
+export function issueMetaLine(it: Pick<IssueRow, "author" | "comments" | "updatedAt">): string {
+  const age = ghAge(it.updatedAt);
+  return [it.author || "—", it.comments ? commentCountText(it.comments) : "", age ? ghAgeText(age) : ""]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** `+128 −42`；两个都是 0 时给空串（草稿 PR 常常还没有差异）。 */export function ghChurn(additions: number, deletions: number): string {

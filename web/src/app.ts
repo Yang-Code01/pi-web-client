@@ -79,7 +79,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
+import { AutoRoundSheet, AutoSettingsSheet, mergeTwinFindings, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
 import { PrSheet, type PrInfo } from "./pr-sheet.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -10730,7 +10730,7 @@ export class App {
   /** 主开关关掉时连「挂卡」这一步都不做（不是画出来再藏起来）：重画一遍聊天即可。 */
   private syncGithubCards(): void {
     const on = githubFeature(this.prefs).cards;
-    this.chat.onGithubOpen = on ? (repo, number) => this.openGithubPanel(number, repo) : null;
+    this.chat.onGithubOpen = on ? (repo, number, kind) => this.openGithubPanel(number, repo, kind ?? "pull") : null;
     // #666：卡片右缘那颗「代码评审」。主开关关掉时整张卡都不画，这颗钮自然也不在。
     this.chat.onGithubReview = on ? (repo, number) => this.openReviewForPull(repo, number) : null;
     this.chat.githubSessionRepo = on ? () => this.githubSessionRepo() : null;
@@ -10832,7 +10832,7 @@ export class App {
    *
    * 打开前先把预览收起：两扇都是右栏 dock，叠在一起分不清谁是谁（反方向在 `ensureViewer()` 里）。
    */
-  private openGithubPanel(number?: number, repo?: string): void {
+  private openGithubPanel(number?: number, repo?: string, kind: "pull" | "issue" = "pull"): void {
     if (this.viewer) this.closeViewer();
     if (!this.githubPanel) {
       this.githubPanel = new GithubPanel({
@@ -10840,6 +10840,9 @@ export class App {
         cwd: () => this.session?.cwd ?? "",
         openExternal: (url) => openExternal(url),
         askAgent: (text) => this.askAgent(text),
+        // 交接只预填：与 branchsheet 的「交给 agent」同一对出口，不在这里另造一套。
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
         ghCard: () => this.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
         onClose: () => {
@@ -10847,7 +10850,7 @@ export class App {
         },
       });
     }
-    void this.githubPanel.open({ number, repo });
+    void this.githubPanel.open({ number, repo, kind });
   }
 
   /** gh 状态一变（探测回来 / 安装登录有进展）：重画面板，刚登录上就重读账号与 PR 列表。 */
@@ -20747,7 +20750,7 @@ export class App {
       where,
       canMerge,
       mode: editing ? "edit" : "start",
-      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
       // 而新的一条是从第 1 轮开始的。
       cur: editing && live ? live.cur : 0,
       onPick: (slot) => {
@@ -20843,6 +20846,24 @@ export class App {
     return (this.reviewAuto?.rounds ?? []).map((r) => r.n).sort((a, b) => a - b);
   }
 
+  /**
+   * 这一轮的评审记录：两家同评时把两条合起来（D477）。
+   *
+   * 轮次里存的 `runId` 只是主评审那条；第二家单独起了一条 run，它的意见得按 key 并进来，
+   * 否则轮次详细窗里永远只看得见一家挑的问题。
+   */
+  private autoRoundRun(round: AutoRoundView | null): ReviewRun | null {
+    if (!round) return null;
+    const runs = this.reviewState?.runs ?? [];
+    const one = (id: string): ReviewRun | null => (id ? runs.find((r) => r.id === id) ?? null : null);
+    const main = one(round.runId);
+    const twin = one(round.twin?.runId ?? "");
+    if (!main || !twin) return main ?? twin;
+    // 两家各一条 run：并意见的口径跟桥端 `findingsFor()` 一样（同文件同类别、行号差 ≤ 2 也并）。
+    const findings = mergeTwinFindings(main.findings ?? [], twin.findings ?? []);
+    return { ...main, findings, tokens: (main.tokens ?? 0) + (twin.tokens ?? 0) };
+  }
+
   /** 轮次专用窗：点时间线上的某一轮打开（上一轮 / 下一轮也在同一扇窗里翻）。 */
   private openAutoRound(n: number): void {
     const state = this.reviewAuto;
@@ -20851,7 +20872,7 @@ export class App {
     const nos = this.autoRoundNos();
     this.autoRoundNo = nos.length ? nos.find((x) => x >= n) ?? nos[nos.length - 1] : n;
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = round ? (this.reviewState?.runs?.find((r) => r.id === round.runId) ?? null) : null;
+    const run = this.autoRoundRun(round);
     if (!this.autoRoundSheet) {
       const sheet = new AutoRoundSheet({ state, round, run });
       sheet.onClose = () => {
@@ -20882,8 +20903,7 @@ export class App {
       return;
     }
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = round ? (this.reviewState?.runs?.find((r) => r.id === round.runId) ?? null) : null;
-    this.autoRoundSheet.update({ state, round, run });
+    this.autoRoundSheet.update({ state, round, run: this.autoRoundRun(round) });
   }
 
   /**
