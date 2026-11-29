@@ -21,11 +21,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO, DIST, wsWrapper } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { freePort } from "./port.mjs";
 
 const { chromium } = await loadPlaywright();
 const { WebSocketServer } = await import(pathToFileURL(wsWrapper()).href);
 
-const PORT = Number(process.env.PI_WEB_PORT ?? 7927);
+const PORT = await freePort(Number(process.env.PI_WEB_PORT ?? 7927));
 const OUT = path.join(REPO, ".scratch/scratch-wrap");
 const BASE = `http://127.0.0.1:${PORT}`;
 fs.mkdirSync(OUT, { recursive: true });
@@ -50,6 +51,11 @@ const ANSWER = [
   `- ${LONG_LINE}`,
   "",
   "注：所有 GMT 时间 +8 即北京时间；来源：BBC Sport / Sky Sports / https://www.bbc.com/sport/snooker/articles/very-long-slug-without-any-break-opportunity-at-all 。",
+  "",
+  "- [ ] 确认 12 月 1 日是否出场",
+  "- [x] 核对签表种子",
+  "",
+  "---",
   "",
   "| 选手 | 种子 | 对手 | 结果 |",
   "| --- | --- | --- | --- |",
@@ -178,6 +184,18 @@ async function measure(page) {
       noteLines: lines(note),
       pre: box(".sc-text.md pre"),
       table: box(".sc-text.md .md-table"),
+      task: (() => {
+        const el = list.querySelector(".sc-text.md li.task");
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { listStyle: cs.listStyleType, marginLeft: parseFloat(cs.marginLeft) };
+      })(),
+      hr: (() => {
+        const el = list.querySelector(".sc-text.md hr");
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { top: cs.borderTopWidth, style: cs.borderTopStyle, bottom: cs.borderBottomWidth };
+      })(),
     };
   });
 }
@@ -219,6 +237,10 @@ try {
     check(`${tag} 代码块在自己的框里横滚`, Boolean(m.pre) && m.pre.scrollW > m.pre.clientW, JSON.stringify(m.pre));
     check(`${tag} 代码块不出右边缘`, Boolean(m.pre) && m.pre.right <= m.right + 1, JSON.stringify(m.pre));
     check(`${tag} 表格不出右边缘`, Boolean(m.table) && m.table.right <= m.right + 1, JSON.stringify(m.table));
+    check(`${tag} 复选框列表项不带项目符号`, m.task?.listStyle === "none", JSON.stringify(m.task));
+    // 浏览器默认的 hr 是四面 inset 的 3D 槽；聊天区那条是 border:0 + 1px solid 顶边。
+    // 宽度不能断言成 "1px"：`#app` 有 zoom，150% 字号下计算值是 0.667px。
+    check(`${tag} 分隔线是 1px 细线`, m.hr?.style === "solid" && m.hr.bottom === "0px" && parseFloat(m.hr.top) > 0, JSON.stringify(m.hr));
     await page.screenshot({ path: path.join(OUT, `scratch-${width}-${scale * 100}.png`) });
     await context.close();
   }

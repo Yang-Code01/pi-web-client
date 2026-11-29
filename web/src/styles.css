@@ -4460,6 +4460,10 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .sc-text.md th, .sc-text.md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .sc-text.md th { background: var(--panel-2); font-weight: 500; }
 .sc-text.md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--dim); }
+.sc-text.md hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+/* `- [ ] x` 渲染成带复选框的 li.task：不留项目符号，复选框自己缩进 */
+.sc-text.md li.task { list-style: none; margin-left: -18px; }
+.sc-text.md li.task input { margin-right: 6px; vertical-align: middle; }
 .sc-text.md img { max-width: 100%; border-radius: 8px; }
 .sc-text.md h3, .sc-text.md h4, .sc-text.md h5, .sc-text.md h6 { margin: 12px 0 4px; font-size: 14px; }
 .sc-dim { color: var(--faint); }
