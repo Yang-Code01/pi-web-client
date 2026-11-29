@@ -921,6 +921,12 @@ export class App {
   private rate = 0;
   private turnAt: number | null = null;
   private runSince: number | null = null;
+  /**
+   * D481：刚按了「中断」的那一刻。按钮在此之前只负责「把帧发出去」，用户完全看不出有没有生效——
+   * 桥那边现在会在 8 秒后强制停进程（`Session.abort()`），这里负责在等的那几秒里把按钮换成
+   * 「正在中断…」。运行态一收回就清掉；20 秒还没清就再允许点一次（前端自己兜底，别信任何一侧）。
+   */
+  private abortingSince: number | null = null;
   private hintStatus: HTMLElement | null = null;
   /** 状态行最前面的路径入口；cwd 在仓库里时同一颗里带分支标记（见 paintCwdChipContent）。 */
   private cwdChip: HTMLButtonElement | null = null;
@@ -4461,6 +4467,7 @@ export class App {
     const running = Boolean(this.session?.running);
     if (!running) {
       this.runSince = null;
+      this.abortingSince = null;
       box.className = "hint-status";
       box.dataset.mood = "";
       // 路径 chip 独占这一行（分支标在它里面）；只有没有 cwd 的会话才退回按键提示。
@@ -4471,18 +4478,34 @@ export class App {
       return;
     }
     if (this.runSince == null) this.runSince = Date.now();
+    // D481：「中断」按下去之后的那段等待。20 秒还没结束就自己放开——桥的兜底是 8 秒，但按钮不该被
+    // 一条没到的通知锁死：「再点一次」永远是可能的出路。
+    const interrupting = this.abortingSince !== null && Date.now() - this.abortingSince < 20000;
     // 运行中只留「转圈 + 中断」：文字（思考中 / 正在执行…）、秒数、悬停详情都搬到了右栏
     // 「执行 → 现在」。等待回答 / 等你批准仍需文字和秒数，所以那两行照旧。
     const waiting = this.asks.length ? tr("等你回答上面的问题") : this.approvals.length ? tr("等你批准") : "";
     const mood = waiting ? "wait" : "busy";
     // 两种等待态（问 / 批准）都算 wait：只看 mood 会让文案停在上一条，所以文案变了也要重建。
     const staleLabel = Boolean(waiting) && box.querySelector(".act-text")?.textContent !== waiting;
-    if (box.dataset.mood !== mood || staleLabel) {
+    // 「等中断」也是一套要重建的样子：按下去之后那颗按钮变成灰的「正在中断…」。
+    const staleStop = box.dataset.interrupting !== String(interrupting);
+    if (box.dataset.mood !== mood || staleLabel || staleStop) {
       box.dataset.mood = mood;
-      const stop = el("button", "btn danger", tr("中断"));
+      box.dataset.interrupting = String(interrupting);
+      // D481：按下去之后要么停、要么被告知「没回音，已强制停」——不再出现「点了没事发生」。
+      const stop = el("button", "btn danger", interrupting ? tr("正在中断…") : tr("中断"));
       stop.dataset.act = "interrupt";
-      stop.title = tr("中断当前回复");
-      stop.onclick = () => this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
+      stop.title = interrupting
+        ? tr("中断已经发出，等 pi 收尾；一直没有回音就会强制停掉这个会话的 pi 进程")
+        : tr("中断当前回复");
+      stop.disabled = interrupting;
+      // 标记放在真正要发帧的那一刻：公网模式下 act() 可能先要口令，那时按钮不该装作已经按过。
+      stop.onclick = () =>
+        this.act(() => {
+          this.abortingSince = Date.now();
+          this.paintHintStatus();
+          this.socket.send({ type: "abort", sessionId: this.currentId });
+        });
       box.replaceChildren(...(waiting
         ? [el("span", "act-spin"), el("span", "act-text", waiting), el("span", "act-time"), stop]
         : [el("span", "act-spin"), stop]));
