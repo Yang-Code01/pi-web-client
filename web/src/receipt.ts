@@ -12,7 +12,7 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { fenceBlocks, normVerdict, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import { fenceBlocks, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;
@@ -72,55 +72,6 @@ export function asReceipt(raw: unknown): ReceiptView | null {
   };
 }
 
-/**
- * 找最后一个「从顶层开始、到结尾才收拢」的 JSON 值起点。
- *
- * 从后往前数括号要设窗口，条目一多外层 `{[` 就落在窗口外；顺着扫一遍只记
- * 深度归零后重新开张的位置，O(n) 且不受条数影响。末尾还有没收拢的括号 /
- * 没闭合的字符串时返回 -1。
- *
- * 引号只在 JSON 内部（depth > 0）才当字符串边界：正文里一个落单的 `"` 会让
- * 「串到尾」的旧写法把整份回执当成字符串，反而折不回去。
- */
-function lastTopLevelStart(src: string): number {
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  let last = -1;
-  for (let i = 0; i < src.length; i += 1) {
-    const ch = src[i];
-    if (inStr) {
-      if (esc) esc = false;
-      else if (ch === "\\") esc = true;
-      else if (ch === '"') inStr = false;
-      continue;
-    }
-    if (ch === '"') {
-      // 正文里的引号不属于 JSON，别让它把后面的回执吞进字符串。
-      if (depth > 0) inStr = true;
-    } else if (ch === "{" || ch === "[") {
-      // 正文里孤立地提一句 `{` / `[1`（引用代码片段）不该把后面整份回执算成嵌套：
-      // 只有下一颗非空白字符像 JSON 值时才当开张。
-      if (depth === 0 && !looksLikeJsonStart(src, i)) continue;
-      if (depth === 0) last = i;
-      depth += 1;
-    } else if (ch === "}" || ch === "]") {
-      // 正文里多一个收尾符不该把整条回复作废，只当它不属于 JSON。
-      if (depth > 0) depth -= 1;
-    }
-  }
-  return depth === 0 && !inStr ? last : -1;
-}
-
-/** 这个括号后面（跳过空白）像不像一个 JSON 值的开头。 */
-function looksLikeJsonStart(src: string, i: number): boolean {
-  let j = i + 1;
-  while (j < src.length && /\s/.test(src[j] ?? "")) j += 1;
-  const next = src[j] ?? "";
-  if (src[i] === "{") return next === '"' || next === "}";
-  return next === '"' || next === "{" || next === "[" || next === "]";
-}
-
 function tryParse(text: string): unknown {
   try {
     return JSON.parse(text.trim());
@@ -157,7 +108,7 @@ export function receiptIn(text: string): ReceiptSplit | null {
 
   // 没有围栏：找最后一段从顶层开始、一直到结尾才收拢的 JSON（对象或裸数组）。
   const tail = trimmed;
-  const start = lastTopLevelStart(tail);
+  const start = topLevelJsonRanges(tail).at(-1)?.start ?? -1;
   if (start > 0) {
     const receipt = asReceipt(tryParse(tail.slice(start)));
     // 整段就是一个 JSON 的情况上面已经处理过；这里要求前面真有小话。

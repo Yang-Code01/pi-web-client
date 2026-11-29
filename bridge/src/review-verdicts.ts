@@ -51,6 +51,62 @@ export function verdictFields(raw: unknown): VerdictFields {
   };
 }
 
+/** 这个括号后面（跳过空白）像不像一个 JSON 值的开头。 */
+export function looksLikeJsonStart(src: string, i: number): boolean {
+  let j = i + 1;
+  while (j < src.length && /\s/.test(src[j] ?? "")) j += 1;
+  const next = src[j] ?? "";
+  if (src[i] === "{") return next === '"' || next === "}";
+  return next === '"' || next === "{" || next === "[" || next === "]";
+}
+
+export interface JsonRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * 一遍扫出所有顶层 JSON 值的位置（O(n)）：桥端签收与页面折卡共用，
+ * 别为每个括号都往后扫一遍；正文里孤立地提一句 `{` / `[1` 不算开张。
+ */
+export function topLevelJsonRanges(src: string): JsonRange[] {
+  const out: JsonRange[] = [];
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let start = -1;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i] ?? "";
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      // 正文里的引号不属于 JSON，别让它把后面的回执吞进字符串。
+      if (depth > 0) inStr = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      if (depth === 0) {
+        if (!looksLikeJsonStart(src, i)) continue;
+        start = i;
+      }
+      depth += 1;
+    } else if (ch === "}" || ch === "]") {
+      if (depth === 0) continue;
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        out.push({ start, end: i + 1 });
+        start = -1;
+      }
+    }
+  }
+  // 括号没配平 / 字符串没闭合：宁可不认，也别把半个 JSON 当回执。
+  return depth === 0 && !inStr ? out : [];
+}
+
 /**
  * 围栏块。桥端签收与页面折叠必须用同一份配对：都只认行首围栏，
  * 收尾的 ` ``` ` 不能当成下一块的开口。

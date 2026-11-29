@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
-import { VERDICT_KINDS, fenceBlocks, verdictFields, verdictList } from "./review-verdicts.ts";
+import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictList } from "./review-verdicts.ts";
 import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
@@ -391,40 +391,12 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
   }
   candidates.push(...fenced.reverse());
-  // 没有围栏（或围栏里不是我们要的形状）：从前往后枚举每个 `{` / `[`，配平后试解析。
+  // 没有围栏（或围栏里不是我们要的形状）：一遍扫出顶层 JSON（O(n)，不再为每个括号往后扫）。
   // 先试外层：内层 `[{"path":…}]` 会先解析成顶层数组、把 note 丢掉（第 23 轮实测）。
-  // 不看键序、也不按数量截断：`{"note":…,"verdicts":…}` 与顶层数组都要能认，
-  // 条目很多时外层括号也不能被挤出窗口。嵌套起点解析不出判定列表，无害。
-  const starts: number[] = [];
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i];
-    if (ch === "{" || ch === "[") starts.push(i);
-  }
-  for (const start of starts) {
-    if (spans.some((s) => !s.terminal && start >= s.from && start < s.to)) continue;
-    const open = raw[start];
-    const close = open === "{" ? "}" : "]";
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
-    for (let i = start; i < raw.length; i++) {
-      const ch = raw[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === "\\") esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === open) depth++;
-      else if (ch === close) {
-        depth--;
-        if (depth === 0) {
-          candidates.push(raw.slice(start, i + 1));
-          break;
-        }
-      }
-    }
+  // 不看键序：`{"note":…,"verdicts":…}` 与顶层数组都要能认，条目再多也不截断。
+  for (const range of topLevelJsonRanges(raw)) {
+    if (spans.some((s) => !s.terminal && range.start >= s.from && range.start < s.to)) continue;
+    candidates.push(raw.slice(range.start, range.end));
   }
   for (const text of candidates) {
     // `any`：这是模型自由文本里抠出来的 JSON，形状未知，逐层探（`verdictList` 才是收口的地方）
