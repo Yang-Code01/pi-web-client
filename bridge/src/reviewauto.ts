@@ -18,9 +18,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
+import { VERDICT_KINDS, normVerdict, verdictList } from "./review-verdicts.ts";
+import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+
+// 页面（`web/src/receipt.ts`）也引这一份，别再各写一遍同义词表 / 取条目顺序。
+export { normVerdict } from "./review-verdicts.ts";
+export type { VerdictKind } from "./review-verdicts.ts";
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -66,8 +72,6 @@ export interface AutoConfig extends AutoScope {
   baseSha: string;
   lang: ReviewLang;
 }
-
-export type VerdictKind = "fixed" | "false-positive" | "wontfix";
 
 export interface Verdict {
   path: string;
@@ -359,37 +363,6 @@ export function scopeForRound(config: AutoConfig, n: number): AutoScope {
   return { ...base, mode: "range", base: config.baseSha, target: "HEAD" };
 }
 
-const VERDICT_KINDS: VerdictKind[] = ["fixed", "false-positive", "wontfix"];
-
-/** 把模型回执里那些宽松写法归一：`false positive` / `false_positive` / `FP` 都算误报。 */
-export function normVerdict(raw: unknown): VerdictKind | "" {
-  const t = String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-");
-  if (VERDICT_KINDS.includes(t as VerdictKind)) return t as VerdictKind;
-  if (["fp", "falsepositive", "误报", "invalid", "no"].includes(t)) return "false-positive";
-  if (["fix", "fixed", "修了", "已修", "done", "yes"].includes(t)) return "fixed";
-  if (["skip", "wontfix", "won-t-fix", "wont-fix", "不改", "不值得改", "later"].includes(t)) return "wontfix";
-  return "";
-}
-
-/**
- * 从一条 JSON 里挑出 verdicts 数组（容忍模型少写一层、或者键名变体）。
- *
- * 参数是 `any`：这是模型写的自由文本解析出来的 JSON，进来时形状完全未知，
- * 只能逐层 `Array.isArray` 探。**出去**以后一律按 `Verdict` 收口，`any` 不出这个函数。
- */
-function verdictList(raw: any): any[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (Array.isArray(raw.verdicts)) return raw.verdicts;
-  if (Array.isArray(raw.items)) return raw.items;
-  if (Array.isArray(raw.findings)) return raw.findings;
-  if (raw.verdicts && typeof raw.verdicts === "object") return Object.values(raw.verdicts);
-  return [];
-}
-
 /**
  * 解析修复轮的回执。
  *
@@ -436,7 +409,7 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     } catch {
       continue;
     }
-    const list = verdictList(parsed);
+    const list = verdictList<any>(parsed);
     if (!list.length) continue;
     const verdicts: Verdict[] = [];
     for (const item of list) {

@@ -82,6 +82,32 @@ test("findings 写法与桥端 verdictList 取同一批键", () => {
   assert.equal(cut.receipt.items.length, 1);
 });
 
+test("verdicts 映射与 items 同时出现时按桥端优先级取 items", () => {
+  const cut = receiptIn(JSON.stringify({ verdicts: { 0: { path: "a.ts", verdict: "fixed" } }, items: [{ path: "b.ts", verdict: "wontfix" }] }));
+  assert.ok(cut);
+  assert.equal(cut.receipt.wont, 1);
+  assert.equal(cut.receipt.fixed, 0);
+});
+
+test("why / note 里带代码围栏也能折：围栏收尾取最后一个", () => {
+  const receipt = {
+    verdicts: [{ path: "a.ts", verdict: "fixed", why: "改成：\n```ts\nconst a = 1;\n```\n这样" }],
+    note: "说明里带 ```",
+  };
+  const cut = receiptIn(`小结。\n\`\`\`json\n${JSON.stringify(receipt)}\n\`\`\``);
+  assert.ok(cut);
+  assert.equal(cut.prose, "小结。");
+  assert.equal(cut.receipt.fixed, 1);
+  assert.ok(cut.receipt.items[0].why.includes("```ts"));
+});
+
+test("正文里落单的 { / [ 不影响尾扫", () => {
+  const cut = receiptIn(`把 \`{\` 补上，看 [1 这里的说明\n${JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }] })}`);
+  assert.ok(cut);
+  assert.equal(cut.receipt.fixed, 1);
+  assert.ok(cut.prose.includes("补上"));
+});
+
 test("verdicts 写成对象映射也认；只有 path 没有 verdict 的条目不收", () => {
   const cut = receiptIn(JSON.stringify({ verdicts: { 0: { verdict: "fixed", why: "改了" }, 1: { path: "b.ts", why: "没写判定" } } }));
   assert.ok(cut);
