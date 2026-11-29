@@ -1,3 +1,4 @@
+import { bgBusy } from "./continue-state.ts";
 import { tr } from "./i18n/index.ts";
 import { MAC_ACCENTS, MAC_ACCENT_IDS } from "./palette.ts";
 import { wsAccent } from "./nowchip.ts";
@@ -14,9 +15,10 @@ import { wsAccent } from "./nowchip.ts";
  *   `manual:*`。前端不重算归属，只认会话上的 `ws`；`ws` 缺席（旧桥 / 桩桥）时按 cwd 兜底。
  * - 归档是末尾的全局分区，不属于任何工作区 —— 归档的会话连 ★ 都不该把它拉回来。
  * - 组内 ★ 在前（按 `pin` 的顺序），其次手动顺序（`order`），最后按新建时间倒序。
- * - 组之间：有待处理在前 → 最近活动倒序 → 名字。
- *
- * 收起状态不在这里：那是浏览器口味（`pi.prefs`），渲染层按 `pi.prefs.wsCollapsed` 过滤。
+ * - 组之间：按 `ws.order` 那一份顺序，缺项按名字。
+ * - 收起状态在**这里**算（#790）：只有 `expanded` 里显式列过的组打开，其余一律收起 ——
+ *   所以「默认收起」不靠迁移标志，旧 prefs 里的 `wsCollapsed` 自然失效。
+ * - 「正在工作」（#790）也在这里判：owned 且没被终端占用、没归档的会话，跨工作区取出来。
  */
 
 /** 组件眼里的一颗会话 —— `SessionState` 结构上是它的超集，直接传进来就行。 */
@@ -31,6 +33,14 @@ export interface TreeSession {
   updatedAt?: number;
   asks?: number;
   approvals?: number;
+  /** #790 「正在工作」的判据：桥还挂着这个会话（进程活着）。 */
+  owned?: boolean;
+  /** pi CLI 在终端里占着它 —— 网页这边不能算「在工作」。 */
+  locked?: boolean;
+  starting?: boolean;
+  running?: boolean;
+  bg?: { n?: number; agent?: string } | null;
+  review?: number | null;
 }
 
 export interface TreeGroupInfo {
@@ -54,6 +64,18 @@ export interface TreeManage {
   archived?: string[];
 }
 
+/** #790 「正在工作」一行的档位：在等你 > 在跑 > 后台 > 评审 > 待命。 */
+export type LiveKind = "ask" | "approve" | "start" | "run" | "bg" | "review" | "idle";
+
+export interface LiveRow<T extends TreeSession = TreeSession> {
+  session: T;
+  kind: LiveKind;
+  /** 会话归属的工作区 id（按 `ws`，查不到按 cwd 兜底）。 */
+  groupId: string;
+  /** 工作区显示名：用户起的名字 → 目录名 → 「未分组」。 */
+  group: string;
+}
+
 export interface TreeGroup<T extends TreeSession = TreeSession> {
   id: string;
   /** 用户起的名字 → 目录名 → 「未分组」。 */
@@ -70,11 +92,15 @@ export interface TreeGroup<T extends TreeSession = TreeSession> {
   count: number;
   /** 组里在等你的会话数（待回答 / 待确认），组头上那个角标。 */
   pending: number;
+  /** #790 默认收起：只有 prefs 里显式展开过的组才是打开的。 */
+  collapsed: boolean;
 }
 
 export interface Tree<T extends TreeSession = TreeSession> {
   groups: TreeGroup<T>[];
   archived: T[];
+  /** #790 跨工作区「正在工作」：owned 且没被终端占用、没归档的会话，按急迫程度排。 */
+  live: LiveRow<T>[];
 }
 
 /**
@@ -120,26 +146,42 @@ function createdAt(session: TreeSession): number {
   return Date.parse(session.startedAt ?? "") || session.updatedAt || 0;
 }
 
+/** 这一行该亮哪一格（#790）：口径跟 `session-badge.ts` 一致，只是「终端占用」不进这一带，「完成」算待命。 */
+function liveKind(session: TreeSession): LiveKind {
+  if ((session.asks ?? 0) > 0) return "ask";
+  if ((session.approvals ?? 0) > 0) return "approve";
+  if (session.starting && !session.running) return "start";
+  if (session.running) return "run";
+  if (bgBusy(session)) return "bg";
+  if ((Number(session.review) || 0) > 0) return "review";
+  return "idle";
+}
+
+const LIVE_RANK: Record<LiveKind, number> = { ask: 0, approve: 1, start: 2, run: 2, bg: 3, review: 4, idle: 5 };
+
 export function buildTree<T extends TreeSession>(
   sessions: T[],
   manage: TreeManage,
   workspace?: TreeWorkspace | null,
   filter = "",
   currentId: string | null = null,
+  /** #790 prefs 里显式展开过的组 id；其余一律收起。`"all"` 只给自动化，见 `wsOpenAll()`。 */
+  expanded: readonly string[] | "all" = [],
 ): Tree<T> {
   const pin = manage.pin ?? [];
   const order = manage.order ?? [];
   // #173 工作区组序是另一份（`ws.order`）：会话的 manage.order 管的是组内会话，别混用。
   const groupOrder = workspace?.order ?? [];
   const archived = new Set(manage.archived ?? []);
+  const open = expanded === "all" ? null : new Set(expanded);
   const known = new Map((workspace?.groups ?? []).map((g) => [g.id, g]));
 
   // 归组：先按会话自己的 ws，`ws` 查不到（旧桥 / 桩桥 / 脏会话）就按 cwd 兜底。
-  const buckets = new Map<string, { info?: TreeGroupInfo; key: string; sessions: T[]; count: number }>();
+  const buckets = new Map<string, { id: string; info?: TreeGroupInfo; key: string; sessions: T[]; count: number }>();
   const bucket = (id: string, key: string) => {
     let found = buckets.get(id);
     if (!found) {
-      found = { info: known.get(id), key, sessions: [], count: 0 };
+      found = { id, info: known.get(id), key, sessions: [], count: 0 };
       buckets.set(id, found);
     }
     return found;
@@ -160,6 +202,20 @@ export function buildTree<T extends TreeSession>(
     if (archived.has(session.id)) continue; // 归档是全局分区，不进任何工作区
     found.sessions.push(session);
   }
+
+  const q = filter.trim().toLowerCase();
+  const hit = (session: T) => !q || `${session.name ?? ""} ${session.cwd ?? ""}`.toLowerCase().includes(q);
+
+  // #790 正在工作：independent of 工作区树；只按「进程还活着」取，归档与终端占用都不算。
+  const live: LiveRow<T>[] = [];
+  for (const session of sessions) {
+    if (!session.owned || session.locked || archived.has(session.id)) continue;
+    const found = bucketFor(session);
+    const group = nameOf(found.info, found.key);
+    if (q && !hit(session) && !group.toLowerCase().includes(q)) continue;
+    live.push({ session, kind: liveKind(session), groupId: found.id, group });
+  }
+  live.sort((a, b) => LIVE_RANK[a.kind] - LIVE_RANK[b.kind] || (b.session.updatedAt ?? 0) - (a.session.updatedAt ?? 0));
 
   const rank = (list: string[], id: string) => {
     const at = list.indexOf(id);
@@ -184,9 +240,6 @@ export function buildTree<T extends TreeSession>(
     return ao < 0 ? -1 : 1;
   };
 
-  const q = filter.trim().toLowerCase();
-  const hit = (session: T) => !q || `${session.name ?? ""} ${session.cwd ?? ""}`.toLowerCase().includes(q);
-
   const groups: TreeGroup<T>[] = [];
   for (const [id, found] of buckets) {
     const whole = Boolean(q) && nameOf(found.info, found.key).toLowerCase().includes(q);
@@ -202,6 +255,7 @@ export function buildTree<T extends TreeSession>(
       sessions: list,
       count: found.count,
       pending: list.filter(pendingOf).length,
+      collapsed: open ? !open.has(id) : false,
     });
   }
 
@@ -218,5 +272,5 @@ export function buildTree<T extends TreeSession>(
 
   const archivedList = sessions.filter((x) => archived.has(x.id) && hit(x)).sort(compare);
 
-  return { groups, archived: archivedList };
+  return { groups, archived: archivedList, live };
 }
