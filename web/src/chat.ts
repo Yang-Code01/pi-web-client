@@ -230,7 +230,7 @@ export class ChatView {
   private imageSource: ((itemId: string, index: number) => string | null) | null = null;
   /** 会话在跑一轮？用户气泡上的「处理中…」等于「运行态 + 这条是最后一条用户消息」。 */
   private running = false;
-  private draftBuffers = new Map<string, { text: string; thinking: string }>();
+  private draftBuffers = new Map<string, { text: string }>();
   /** One collapsed module per turn: every tool call lands here instead of the transcript. */
   private opsBody: HTMLElement | null = null;
   private opsTitle: HTMLElement | null = null;
@@ -1385,8 +1385,9 @@ export class ChatView {
   delta(id: string, field: "text" | "thinking", text: string): void {
     const node = this.cards.get(id);
     if (!node) return;
-    const buf = this.draftBuffers.get(id) ?? { text: "", thinking: "" };
-    buf[field] += text;
+    const buf = this.draftBuffers.get(id) ?? { text: "" };
+    // 思考流只用来触发滚动，不再进缓冲：悬停卡删掉后没人读它，攒着只是白占内存。
+    if (field === "text") buf.text += text;
     this.draftBuffers.set(id, buf);
 
     if (field === "text") {
@@ -1406,7 +1407,7 @@ export class ChatView {
       }
       (node as HTMLElement & { _raw?: string })._raw = buf.text;
     }
-    // reasoning is buffered but never painted: the transcript shows prose and tool calls only
+    // reasoning is not buffered or painted: the transcript shows prose and tool calls only
     this.scrollToEnd();
   }
 
