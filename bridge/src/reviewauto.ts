@@ -324,8 +324,11 @@ export function isCleanRound(r: Pick<AutoRound, "status" | "notReported">): bool
 }
 
 /**
- * 「同一份 diff 上两家各签一次」：末两轮都干净、且评的是同一个 sha。
- * 交替轮值下这两轮的模型必然不同（`slotOf`），所以不用再比槽位。
+ * 「同一份 sha 上两家都签过」。
+ *
+ * 两种形态：
+ * - 一轮两家同评（D470，`twin` 里有 runId）：这一轮干净就够了；第二家没起来的那一轮不算（不能让单家签收）。
+ * - 老记录 / 第二家没起来：末两轮都干净、且评的是同一个 sha；交替轮值下这两轮的模型必然不同（`slotOf`）。
  *
  * 「同一份 diff」只按 head sha 比，不看 base 有没有动（PR 模式下 base 前进了、merge base 变了，
  * 这一条仍算签收）：真去核 base 只能靠每次轮询问远端，代价远大于收益 —— 两家评的都是

@@ -133,7 +133,7 @@ test("一轮的标题行：只剩非阻塞意见 / 有文件没交代，各说�
 });
 
 test("两家并意见：同文件同类别、行号挨着的并成一条（跟桥端一个口径）", () => {
-  const f = (key, line, content, category = "bug") => ({ key, path: "a.ts", startLine: line, endLine: line, category, content });
+  const f = (key, line, content, category = "bug", severity = "high") => ({ key, path: "a.ts", startLine: line, endLine: line, category, severity, content });
   const main = [f("k1", 10, "数组越界"), f("k2", 40, "别的问题")];
   const merged = mergeTwinFindings(main, [f("k9", 11, "越界读了一格"), f("k8", 42, "同一个问题的另一种说法")]);
   assert.deepEqual(merged.map((x) => x.key), ["k1", "k2"], "差 1 行、差 2 行都并掉");
@@ -147,6 +147,11 @@ test("两家并意见：同文件同类别、行号挨着的并成一条（跟�
   // 被「挨着」并掉的那条也记成见过：同一个 key 再出现一次（换了行号）不能再进。
   const twice = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k9", 11, "挨着被并掉"), f("k9", 60, "同一条的另一种说法")]);
   assert.deepEqual(twice.map((x) => x.key), ["k1"], "并掉的同一条再来一次也不进");
+  // 同一处留严重的那条：先把 low 收进来、第二家同一处报 critical，不能因为「先到」把高的丢了。
+  assert.deepEqual(mergeTwinFindings([f("k1", 10, "写法", "bug", "low")], [f("k2", 11, "越界读", "bug", "critical")]).map((x) => x.key), ["k2"], "同一处留级别高的");
+  assert.deepEqual(mergeTwinFindings([f("k1", 10, "越界读", "bug", "high")], [f("k2", 11, "写法", "bug", "low")]).map((x) => x.key), ["k1"], "已经收了高的就不再降级");
+  // 行号 0 = 定位不到：没法确认是同一处，不能按「差 0 行」并掉。
+  assert.equal(mergeTwinFindings([f("k1", 0, "数组越界")], [f("k2", 0, "另一处越界")]).length, 2, "定位不到的不能当同一处");
 });
 
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {

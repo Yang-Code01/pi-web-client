@@ -541,8 +541,16 @@ function failPending(host, over = {}) {
   }
 }
 
-/** 走到「第 n 轮评审跑完、意见为 findings」。 */
-/** 最新那条已经起好的 run 跑完、意见是 findings（不负责等它起来）。 */
+/** 这一轮还在跑的所有 run 一起写成 done（并行后一轮有两条）；tokens 只记第一条，别按轮次重复算。 */
+function settlePending(host, findings, { tokens = 100, coverage } = {}) {
+  for (const [i, run] of pendingRuns(host).entries()) {
+    host.findingsByRun.set(run.runId, findings);
+    host.progressMap.set(run.runId, { status: "done", findings, tokens: i ? 0 : tokens });
+    if (coverage) host.coverageByRun.set(run.runId, typeof coverage === "function" ? coverage(run) : coverage);
+  }
+}
+
+/** 最新那一条已经起好的 run 跑完、意见为 findings（不负责等它起来）。 */
 async function finishRound(runner, host, findings, tokens = 100) {
   const list = findings.map((k, i) => ({
     key: k,
@@ -558,11 +566,7 @@ async function finishRound(runner, host, findings, tokens = 100) {
     state: "new",
     mark: "",
   }));
-  const pending = pendingRuns(host);
-  for (const [i, run] of pending.entries()) {
-    host.findingsByRun.set(run.runId, list);
-    host.progressMap.set(run.runId, { status: "done", findings: list, tokens: i ? 0 : tokens });
-  }
+  settlePending(host, list, { tokens });
   runner.tick();
   await flush();
 }
@@ -667,11 +671,7 @@ async function reviewRoundWith(runner, host, list, coverage) {
     state: "new",
     mark: "",
   }));
-  for (const run of pendingRuns(host)) {
-    host.findingsByRun.set(run.runId, findings);
-    host.progressMap.set(run.runId, { status: "done", findings, tokens: 100 });
-    if (coverage) host.coverageByRun.set(run.runId, typeof coverage === "function" ? coverage(run) : coverage);
-  }
+  settlePending(host, findings, { coverage });
   runner.tick();
   await flush();
 }
