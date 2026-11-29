@@ -46,14 +46,12 @@ import {
   MERGE_METHODS,
   convProblems,
   layoutInsideRepo,
-  layoutOk,
   mergeMethodLabel,
   normalizeConventions,
-  remoteNameOk,
 } from "../../bridge/src/review-conv.ts";
 import type { AutoConventions, ConvProblems, MergeMethod } from "../../bridge/src/review-conv.ts";
 
-export { CONV_MAX_LEN, MERGE_METHODS, convProblems, layoutInsideRepo, mergeMethodLabel };
+export { CONV_MAX_LEN, DEFAULT_CHECK, MERGE_METHODS, convProblems, layoutInsideRepo, mergeMethodLabel };
 export type { ConvProblems, MergeMethod };
 /** 面板侧沿用这两个名字：与桥端同一份实现，`convClean` = 桥的 `normalizeConventions`。 */
 export const CONV_EMPTY = EMPTY_CONV;
@@ -835,14 +833,19 @@ export class AutoSettingsSheet {
       return wrap;
     };
     grid.append(
-      // placeholder 就是桥端真正会用的那个默认值（`review-conv.ts` 的常量），不是这里再抄一份
-      text(tr("检查命令"), this.values.conv.check, DEFAULT_CHECK, (v) => { this.values.conv.check = v; }),
+      // placeholder 就是桥端真正会用的那个默认值：远端 / 布局是 ASCII 常量直接用；检查那句是人话，
+      // 走 `tr()` 才有英文日文（`web/tests/reviewauto-unit.mjs` 钉着它与 `DEFAULT_CHECK` 是同一个值）。
+      text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
       text(tr("推送远端"), this.values.conv.remote, DEFAULT_REMOTE, (v) => { this.values.conv.remote = v; }, (v) =>
-        remoteNameOk(v) ? "" : tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 origin 算"),
+        convProblems({ remote: v }).remote === "chars" ? tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 origin 算") : "",
       ),
       text(tr("新建检出放在"), this.values.conv.worktree, DEFAULT_LAYOUT_TEMPLATE, (v) => { this.values.conv.worktree = v; }, (v) => {
-        if (layoutOk(v, this.opts.repoRoot)) return "";
-        return layoutInsideRepo(v, this.opts.repoRoot) ? tr("不能建在主检出里面：模板里加个 .. 或 {parent} 换到外面") : tr("模板里要含 {branch}：否则按默认布局建");
+        // 红字跟着 `convProblems()` 的结论走（先「缺 {branch}」再「在里面」）：自己另判一遍的话，
+        // 「wt」这种两样都占的值会被提示成「加个 .. 就好」，照着改还是同一条红字。
+        const problem = convProblems({ worktree: v }, this.opts.repoRoot).worktree;
+        if (problem === "no-branch") return tr("模板里要含 {branch}：否则按默认布局建");
+        if (problem === "inside") return tr("不能建在主检出里面：模板里加个 .. 或 {parent} 换到外面");
+        return "";
       }),
     );
     // 这里**不能**用 `<label>`：label 会关联到第一个可标注后代（就是 merge 那颗按钮），

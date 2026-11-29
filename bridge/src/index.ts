@@ -129,7 +129,7 @@ import { createWriteLock } from "./writelock.ts";
 import { answer as answerLogin, cancel as cancelLogin, listProviders, login as startLogin, logout as logoutProvider } from "./pilogin.ts";
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
-import { ensureCheckout } from "./worktrees.ts";
+import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
 import { cancelGhSetup, ghSetupCached, ghSetupStatus, installGh, loginGh } from "./gh-setup.ts";
 import { handleJira, readAttachmentRoot } from "./jira.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
@@ -2789,6 +2789,9 @@ async function main(): Promise<void> {
     type: "review.state",
     dir: repo,
     pinned,
+    // 主检出（`dir` 可能是某条分支的 worktree）：面板判「绝对路径的布局模板是不是建在主检出里」
+    // 要用**同一个基准**，不然同一个模板在面板放行、在 `ensureCheckout` 被拒。
+    mainCheckout: mainCheckoutOf(repo),
     sessionId: session,
     state: readReviewState(repo, session),
     progresses: reviewProgresses(repo, session),

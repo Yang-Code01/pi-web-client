@@ -482,6 +482,11 @@ export class App {
   private reviewRerunRestore: { mode: ReviewMode; pr: string; base: string; target: string } | null = null;
   /** 那张快照拍摄时 HEAD 在哪条分支（桥的 `tipsBranch`）：`HEAD` 记录只跟同一条分支的 tip 比。 */
   private reviewTipsBranch = "";
+  /**
+   * 桥说的「主检出」路径（`review.state.mainCheckout`）：`reviewRepoDir()` 可能是某条分支的
+   * worktree，而 `checkoutPathFor()` 判布局内外用的基准是主检出。面板要用同一个基准。
+   */
+  private reviewMainCheckout = "";
   /** 「重新核对」等着结果：那颗钮先灰着（每点一下都是一次绕开缓存的 `ls-remote`）。 */
   private reviewTipsBusy = false;
   private reviewTipsTimer: number | null = null;
@@ -2958,6 +2963,8 @@ export class App {
           this.reviewTipsBranch = String(msg.tipsBranch ?? "");
         }
         if (Number(msg.cap) > 0) this.reviewCap = Number(msg.cap);
+        // 老桥不发这一格：空着就退回 `reviewRepoDir()`（见 `reviewConvRoot()`）。
+        if (typeof msg.mainCheckout === "string") this.reviewMainCheckout = msg.mainCheckout;
         // 盘上记的「评什么」：只在本会话头一份状态到达时恢复（以后以界面为准）。
         this.applyReviewPick();
         // 跑完的那一条自己收尾，**不动焦点**：你正看着 A 的时候 B 跑完，别把你从 A 上拽走（D420）。
@@ -19922,6 +19929,7 @@ export class App {
     this.reviewTips = {};
     this.reviewTipsAt = 0;
     this.reviewTipsBranch = "";
+    this.reviewMainCheckout = "";
     this.reviewPendingRuns.clear();
     this.reviewError = "";
     this.reviewNotGit = false;
@@ -19973,6 +19981,7 @@ export class App {
     this.reviewTips = {};
     this.reviewTipsAt = 0;
     this.reviewTipsBranch = "";
+    this.reviewMainCheckout = "";
     this.reviewPendingRuns.clear();
     this.reviewError = "";
     this.reviewNotGit = false;
@@ -20757,8 +20766,9 @@ export class App {
       last,
       where,
       canMerge,
-      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」（与桥端同一条规则、同一个仓库目录）
-      repoRoot: this.reviewRepoDir(),
+      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」：基准与桥端 `checkoutPathFor()` 同一个
+      // （桥给的主检出；老桥没有这一格才退回评审目录）。
+      repoRoot: this.reviewConvRoot(),
       mode: editing ? "edit" : "start",
       // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
       // 而新的一条是从第 1 轮开始的。
@@ -20853,6 +20863,11 @@ export class App {
       lang: getLang(),
     });
     this.renderQueue();
+  }
+
+  /** 判布局内外用的基准：桥说的主检出，拿不到才退回评审目录。 */
+  private reviewConvRoot(): string {
+    return this.reviewMainCheckout || this.reviewRepoDir();
   }
 
   /** 这个评审仓库上次用的约定；没存过 / 读坏了就是空（= 全默认）。 */

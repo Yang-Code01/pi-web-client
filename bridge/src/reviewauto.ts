@@ -23,7 +23,7 @@ import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
-import { DEFAULT_CHECK, convMergeFlag, convRemote, normalizeConventions } from "./review-conv.ts";
+import { DEFAULT_CHECK, asMergeMethod, convMergeFlag, convRemote, mergeMethodLabel, normalizeConventions } from "./review-conv.ts";
 import type { AutoConventions, MergeMethod } from "./review-conv.ts";
 
 // 「仓库约定」的规则住在 `review-conv.ts`（页面也引那一份）：这里转出去，调用方仍然只认本模块。
@@ -546,7 +546,8 @@ export function fixPrompt(o: {
 /** 合并那一步交给会话的那句话：只做合并，别顺手干别的（D462 第 15 条）。 */
 export function mergePrompt(o: { pr: number; rounds: number; models: string; conv?: AutoConventions }): string {
   const flag = convMergeFlag(o.conv);
-  const how = flag === "--merge" ? "merge commit" : flag.slice(2);
+  // 叫法从 `mergeMethodLabel()` 来（与面板同一份）：这里再按 flag 反推的话，改叫法会说两套
+  const how = mergeMethodLabel(asMergeMethod(o.conv?.mergeMethod));
   return [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,

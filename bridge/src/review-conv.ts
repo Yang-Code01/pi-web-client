@@ -112,12 +112,33 @@ export function layoutInsideRepo(tpl: unknown, root?: unknown): boolean {
   return !stack.includes("..");
 }
 
-/** 绝对路径模板落在 `root` 里面吗（只比字面前缀，模板里的占位符不影响结论）。 */
+/**
+ * 绝对路径模板落在 `root` 里面吗。
+ *
+ * 先把两边的 `.` / `..` 段消解掉再比前缀：`/srv/app2/../app/{branch}` 展开后正落在 `/srv/app` 里、
+ * `/srv/app/../other/{branch}` 反而在外面 —— 直接比字面前缀两边都会判反，而 `worktrees.ts` 那边
+ * 用的是 `path.resolve`（会消解），于是面板与桥各说一套。模板里的 `{...}` 占位符照当普通段处理。
+ */
 function absInsideRepo(tpl: string, root: string): boolean {
-  const norm = (v: string): string => v.replace(/\\/g, "/").replace(/\/+$/, "");
+  // 消解 `.` / `..` 段（盘符单独拎出来，POSIX 的 `head` 是空串）。
+  const norm = (v: string): string => {
+    const slashed = v.replace(/\\/g, "/");
+    const head = /^[A-Za-z]:/.exec(slashed)?.[0] ?? "";
+    const out: string[] = [];
+    for (const seg of slashed.slice(head.length).split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") {
+        if (out.length && out[out.length - 1] !== "..") out.pop();
+        else out.push("..");
+        continue;
+      }
+      out.push(seg);
+    }
+    return `${head}/${out.join("/")}`;
+  };
   const r = norm(root);
   if (!r) return false;
-  const drive = /^[A-Za-z]:\//.test(r);
+  const drive = /^[A-Za-z]:/.test(r);
   const t = drive ? norm(tpl).toLowerCase() : norm(tpl);
   const rr = drive ? r.toLowerCase() : r;
   return t === rr || t.startsWith(`${rr}/`);

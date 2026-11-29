@@ -13,7 +13,7 @@
  * 给单测打：`bridge/tests/worktrees-unit.mjs`。
  */
 import { execFileSync } from "node:child_process";
-import { DEFAULT_LAYOUT_TEMPLATE } from "./review-conv.ts";
+import { DEFAULT_LAYOUT_TEMPLATE, DEFAULT_REMOTE } from "./review-conv.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -96,7 +96,7 @@ export function findCheckout(dir: string, branch: string): string {
  * 主检出的路径：从 `--git-common-dir` 反推（worktree 的 common dir 也指回它）。
  * 认不出就退回传入的目录本身。
  */
-function mainCheckoutOf(dir: string): string {
+export function mainCheckoutOf(dir: string): string {
   try {
     const common = git(dir, ["rev-parse", "--git-common-dir"]);
     const abs = path.resolve(dir, common);
@@ -165,7 +165,7 @@ export interface Checkout {
 export interface CheckoutOpts {
   /** 新建检出的布局模板（`AutoConventions.worktree`）；留空 = `DEFAULT_LAYOUT`。 */
   layout?: string;
-  /** 拉分支时用哪个远端；留空 = `origin`。 */
+  /** 拉分支时用哪个远端；留空 = `DEFAULT_REMOTE`（与提示词里那句 push 同一个值）。 */
   remote?: string;
 }
 
@@ -178,7 +178,7 @@ export interface CheckoutOpts {
 export function ensureCheckout(dir: string, branch: string, opts: CheckoutOpts = {}): Checkout {
   const want = String(branch ?? "").trim();
   if (!want) fail("bad_branch", "没有分支名：不知道该在哪份检出里改");
-  const remote = String(opts.remote ?? "").trim() || "origin";
+  const remote = String(opts.remote ?? "").trim() || DEFAULT_REMOTE;
   const existing = findCheckout(dir, want);
   if (existing) return { path: existing, created: false };
 

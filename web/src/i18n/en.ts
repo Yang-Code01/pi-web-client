@@ -4654,6 +4654,7 @@ export const en: Dict = {
   "#4 A 复评 …": "#4 A reviews again …",
   "checks 全绿 + mergeable 才合，用 {p1}": "Merges only with all checks green and the PR mergeable, using {p1}",
   "仓库约定": "Repo conventions",
+  "typecheck / 相关单测": "typecheck / relevant unit tests",
   "检查命令": "Check command",
   "推送远端": "Push remote",
   "合并方式": "Merge method",

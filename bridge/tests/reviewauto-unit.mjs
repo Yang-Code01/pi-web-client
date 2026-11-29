@@ -369,6 +369,8 @@ check("约定：填了就照填的来（检查命令 / 推送远端 / 合并方�
   const merge = mergePrompt({ pr: 7, rounds: 2, models: "A / B", conv });
   assert.match(merge, /gh pr merge 7 --squash/);
   assert.doesNotMatch(merge, /--merge/);
+  assert.match(merge, /合并方式用 squash/, "叫法与 mergeMethodLabel() 同一份");
+  assert.match(mergePrompt({ pr: 7, rounds: 2, models: "A / B" }), /合并方式用 merge commit/);
 });
 
 check("约定：认不出的值退回默认（不抛，也不把垃圾拼进提示词）", () => {
@@ -412,6 +414,13 @@ check("约定：绝对路径的布局模板也要判「是不是在主检出里�
   assert.equal(layoutInsideRepo("/srv/app/{branch}", "/srv/app/"), true, "根目录尾斜杠不影响");
   assert.equal(convProblems({ worktree: "/srv/app/wt/{branch}" }, "/srv/app").worktree, "inside");
   assert.equal(convProblems({ worktree: "/srv/elsewhere/{branch}" }, "/srv/app").worktree, "");
+  // 绝对路径先消解 `.` / `..` 再比：`/srv/app2/../app` 展开后正落在主检出里，字面前缀比会判反
+  assert.equal(layoutInsideRepo("/srv/app2/../app/{branch}", "/srv/app"), true);
+  assert.equal(layoutInsideRepo("/srv/app/../other/{branch}", "/srv/app"), false);
+  assert.equal(layoutInsideRepo("/srv/app/./wt/{branch}", "/srv/app"), true);
+  // Windows 盘符：分隔符与大小写都归一
+  assert.equal(layoutInsideRepo("C:\\Work\\app\\wt\\{branch}", "c:/work/app"), true);
+  assert.equal(layoutInsideRepo("C:\\Work\\app-wt\\{branch}", "c:/work/app"), false);
 });
 
 check("约定：远端名按 git 能用的放行，只拦真的会出事的字符", () => {

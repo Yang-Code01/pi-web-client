@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convProblems, convStoreKey, CONV_EMPTY } =
+const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convProblems, convStoreKey, CONV_EMPTY, DEFAULT_CHECK } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -230,4 +230,10 @@ test("仓库约定：按评审目录分开存，读坏了退回默认", () => {
   assert.deepEqual(convFromJson(null), CONV_EMPTY);
   assert.deepEqual(convFromJson("{not json"), CONV_EMPTY);
   assert.deepEqual(convFromJson(JSON.stringify({ remote: "upstream" })), { ...CONV_EMPTY, remote: "upstream" });
+});
+
+test("检查命令的 placeholder 与桥端默认值是同一句（改一边就会红）", () => {
+  // 面板那句走 `tr("typecheck / 相关单测")` 才有英文日文，而真正拼进提示词的是 `DEFAULT_CHECK`：
+  // 两边不是同一句时，用户看到的默认值就不是实际会跑的那条。
+  assert.equal(DEFAULT_CHECK, "typecheck / 相关单测");
 });
