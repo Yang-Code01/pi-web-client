@@ -9,7 +9,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asReceipt, normVerdict, receiptIn } from "../src/receipt.ts";
+import { asReceipt, normVerdict, receiptIn, streamingProse } from "../src/receipt.ts";
 
 const receipt = {
   verdicts: [
@@ -212,7 +212,7 @@ test("asReceipt 直接喂非对象 / 空数组一律 null；非空顶层数组�
 });
 
 // 页面与桥共用 bridge/src/review-verdicts.ts 的同一份实现，所以不再和桥端逐值对比
-// （两侧引同一个函数，断言恒为真）。这里改成固定词表：新镇一种写法时这条表也要跟着补。
+// （两侧引同一个函数，断言恒为真）。这里改成固定词表：新增一种写法时这条表也要跟着补。
 test("判定词表：每种写法都归到对应三类", () => {
   const table = {
     fixed: ["fixed", "FIXED", "fix", "done", "yes", "修了", "已修", "  Fixed  "],
@@ -224,4 +224,20 @@ test("判定词表：每种写法都归到对应三类", () => {
   }
   assert.equal(normVerdict("随便"), "");
   assert.equal(normVerdict(""), "");
+});
+
+// 流式期间（delta 逐段追加）：回执围栏一出现就只画小结，别让原始 JSON 一点点摊出来。
+test("streamingProse：正在写的回执先藏起来，只留小结", () => {
+  const partial = '改了 3 处。\n```json\n{"verdicts":[{"path":"a.ts","line":3,"verdict":"fix';
+  assert.equal(streamingProse(partial), "改了 3 处。");
+  const done = '改了 3 处。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}\n```';
+  assert.equal(streamingProse(done), "改了 3 处。");
+  const arr = '说明。\n```json\n[{"path":"a.ts","verdict":"fixed"}]';
+  assert.equal(streamingProse(arr), "说明。");
+});
+
+test("streamingProse：普通代码块 / 还没到围栏的正文照旧实时显示", () => {
+  assert.equal(streamingProse("看看这个：\n```ts\nconst x = 1;\n```"), null);
+  assert.equal(streamingProse("正在改 web/src/chat.ts"), null);
+  assert.equal(streamingProse('```json\n{"foo":1}\n```'), null);
 });

@@ -8,7 +8,7 @@ import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
 import { longCardCounts } from "./longcard.ts";
-import { receiptIn, type ReceiptView } from "./receipt.ts";
+import { receiptIn, streamingProse, type ReceiptView } from "./receipt.ts";
 import { mountTurnRail, type TurnRail } from "./turns.ts";
 import type { BashItem, Item, SessionHistory, SkillItem, ToolItem, UserItem } from "./types.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
@@ -1447,7 +1447,7 @@ export class ChatView {
         stream.style.whiteSpace = "pre-wrap";
         node.append(stream);
       }
-      stream.textContent = buf.text;
+      stream.textContent = streamingProse(buf.text) ?? buf.text;
       // 实时会话里 assistant 条目到达时 `text` 还是空的，内容靠 delta 长出来；按 id 记下来，卡片才拿得到。
       // `_raw` 一起写，/copy 在实时会话里才拿得到东西。
       if (buf.text.trim()) {

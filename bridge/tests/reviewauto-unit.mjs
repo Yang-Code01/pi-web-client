@@ -184,6 +184,23 @@ check("回执：json 围栏里那份", () => {
   assert.equal(out.note, "都修了");
 });
 
+check("回执：多个围栏时取最后一个能解析的（与页面同一口径）", () => {
+  const text = [
+    "先贴一下格式示例：",
+    "```json",
+    '{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}',
+    "```",
+    "真正这一轮的结果在下面：",
+    "```json",
+    '{"verdicts":[{"path":"b.ts","verdict":"false-positive"}],"note":"最后一份"}',
+    "```",
+  ].join("\n");
+  const out = parseVerdict(text);
+  assert.equal(out.ok, true);
+  assert.equal(out.note, "最后一份");
+  assert.equal(out.verdicts[0].path, "b.ts");
+});
+
 check("回执：没有围栏、混在自然语言里也能捞出来", () => {
   const out = parseVerdict('我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]} 就这样。');
   assert.equal(out.ok, true);
@@ -274,6 +291,9 @@ check("修复提示词：第一行带折卡标记与轮次标题", () => {
   // 回执不再要求「整条只输出 JSON」：先写 2–4 行人话小结，JSON 放进 ```json 围栏。
   // 页面靠围栏把回执折成一张卡（web/src/receipt.ts），纯 JSON 的回复以前会整块摊在对话里。
   assert.match(text, /2–4 行中文小结/);
+  // 小结是铺在对话里的正文，语言跟 `config.lang` 走（en/ja 用户不该被塞一段中文）。
+  assert.match(fixPrompt({ round: 1, findings: [], config: cfg({ lang: "en" }), where: "" }), /2–4 行英文小结/);
+  assert.match(fixPrompt({ round: 1, findings: [], config: cfg({ lang: "ja" }), where: "" }), /2–4 行日文小结/);
   assert.match(text, /最后一段/);
   // 行内不再提围栏，这里钉的是示例围栏那一行（缩进 + ```json 独占一行）
   assert.match(text, /\n[ \t]+```json\n/);

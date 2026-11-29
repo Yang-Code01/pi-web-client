@@ -180,3 +180,23 @@ export function receiptIn(text: string): ReceiptSplit | null {
   }
   return null;
 }
+
+/**
+ * 流式期间用：末尾的回执围栏还在一行行写出来时，只画它前面的小结。
+ * `delta()` 是逐段追加的，不先藏起来的话，用户在「正在修」的整段时间里看到的
+ * 正是这次要消掉的那坨原始 JSON；流式中途断开时它还会一直留在气泡里。
+ * 只认「回执形状」的开头（`{"verdicts":` / `[{"path":` …），正文里举例的
+ * 普通代码块照旧实时显示。
+ */
+export function streamingProse(text: string): string | null {
+  const src = String(text ?? "");
+  const opens = [...src.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g)];
+  if (!opens.length) return null;
+  const last = opens[opens.length - 1];
+  const start = last?.index ?? 0;
+  const body = src.slice(start + (last?.[0].length ?? 0));
+  const looksReceipt =
+    /^\s*\{\s*"(verdicts|items|findings)"\s*:/.test(body) || /^\s*\[\s*\{\s*"path"\s*:/.test(body);
+  if (!looksReceipt) return null;
+  return src.slice(0, start).trimEnd();
+}

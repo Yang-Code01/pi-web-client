@@ -373,7 +373,11 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const raw = String(text ?? "");
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
-  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(m[1]);
+  const fenced: string[] = [];
+  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) fenced.push(m[1]);
+  // 提示词要求回执是「回复的最后一段」：页面也从最后一个围栏往回找，桥这边必须同一口径，
+  // 否则小结里再引一次回执格式时，两边拿到的会是不同的两份判定。
+  candidates.push(...fenced.reverse());
   // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
   // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
   const starts: number[] = [];
@@ -476,6 +480,8 @@ export function markerLine(kind: "round" | "merge", a: number, b = 0): string {
   return kind === "round" ? `${AUTO_MARK} round=${a} findings=${b}` : `${AUTO_MARK} merge pr=${a}`;
 }
 
+const SUMMARY_LANG: Record<ReviewLang, string> = { zh: "中文", en: "英文", ja: "日文" };
+
 /**
  * 注入会话的修复提示词（D462 第 3 条）：逐条意见 + 规矩 + 最后那段固定 JSON 回执。
  * 开头必须是 `AUTO_MARK`：页面靠它把这段折成一张轮次卡。
@@ -520,7 +526,8 @@ export function fixPrompt(o: {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
     lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
-  lines.push("- 最后先用 2–4 行中文小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。");
+  // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
+  lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang] ?? SUMMARY_LANG.zh}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
   // 行内不再写 ```json：它会和下面的示例围栏配对成一段跨行代码，边界看着像已经开了一个围栏。
   lines.push("- 小结后面紧跟一个 json 代码围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：");
   lines.push("  ```json");

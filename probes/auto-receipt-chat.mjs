@@ -109,7 +109,12 @@ server.on("upgrade", (req, socket, head) => {
   if (!(req.url ?? "").startsWith("/ws")) return socket.destroy();
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 });
+let sock;
 wss.on("connection", (ws) => {
+  sock = ws;
+  ws.on("close", () => {
+    if (sock === ws) sock = undefined;
+  });
   ws.on("message", (raw) => {
     let msg;
     try {
@@ -173,6 +178,28 @@ try {
   const plain = shape[2];
   check("普通回答里的 JSON 示例不被折走", plain?.hasCard === false);
   check("普通回答照旧显示示例", (plain?.visible ?? "").includes('"theme":"dark"'), plain?.visible?.slice(0, 40));
+
+  // 流式期间就藏：delta 逐段追加时不能把回执原文一点点摊出来（#778 第 15 轮第 1 条）。
+  // 等这轮结束 `replace()` 重建，才换成那张折叠卡。
+  sock?.send(
+    JSON.stringify({
+      type: "item.add",
+      sessionId: SID,
+      item: { id: "live1", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date().toISOString(), text: "" },
+    }),
+  );
+  await sleep(200);
+  for (const text of ["正在改 3 处。\n", "```json\n", '{"verdicts":[{"path":"a.ts","line":3,', '"verdict":"fixed"}]}']) {
+    sock?.send(JSON.stringify({ type: "delta", sessionId: SID, id: "live1", field: "text", text }));
+    await sleep(80);
+  }
+  await sleep(250);
+  const live = await page.evaluate(() => {
+    const m = [...document.querySelectorAll(".chat-scroll .msg.assistant")].find((n) => n.querySelector(".stream"));
+    return m ? (m.querySelector(".stream")?.textContent ?? "") : "no stream";
+  });
+  check("流式中：小结已经看得见", live.includes("正在改 3 处"), live.slice(-60));
+  check("流式中：回执原文还没摊出来", !live.includes("verdicts"), live.slice(-60));
 
   // 点开卡：原文出来，抬头数字不变
   const firstCard = page.locator(".chat-scroll .msg.assistant .auto-receipt").first();
