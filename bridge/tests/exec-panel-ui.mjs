@@ -264,6 +264,19 @@ try {
     const peers = [...(scrim?.parentElement?.children ?? [])].filter((node) => node !== scrim);
     return peers.length > 0 && peers.every((node) => node.hasAttribute("inert"));
   }));
+  // 这一段思考说完就转去跑工具：开着的窗必须当场冻住（光标与「跟随最新」退场、正文留在原地），
+  // 不能一边闪着光标一边字数秒数都不再动（D472 复审第 2 条）。
+  await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-tool") !== null, null, { timeout: 20000 });
+  const frozenWhileOpen = await page.evaluate(() => {
+    const scrim = document.querySelector(".thinkdialog");
+    return {
+      caret: scrim?.querySelectorAll(".think-caret").length ?? -1,
+      follow: scrim?.querySelectorAll(".thinkdialog-follow").length ?? -1,
+      text: scrim?.querySelector(".think-text")?.textContent ?? "",
+    };
+  });
+  check("the reader freezes the moment the thinking stretch ends", frozenWhileOpen.caret === 0 && frozenWhileOpen.follow === 0
+    && frozenWhileOpen.text.includes("thinking.tail"), JSON.stringify({ ...frozenWhileOpen, text: undefined }));
   await page.locator(".thinkdialog .argdialog-close").click();
   check("the close button dismisses the thinking reader", (await page.locator(".thinkdialog").count()) === 0);
 

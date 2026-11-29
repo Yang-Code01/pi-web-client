@@ -1865,7 +1865,6 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 .thinkdialog-dot.on { opacity: 1; }
 .thinkdialog-foot { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; border-top: 0.5px solid var(--mac-glass-line); }
 .thinkdialog-facts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.thinkdialog-foot:empty { display: none; }
 .thinkdialog-jump {
   flex: none; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; height: 24px; padding: 0 10px;
   border-radius: 999px; border: 0.5px solid var(--mac-control-line); background: var(--mac-control); color: var(--text);

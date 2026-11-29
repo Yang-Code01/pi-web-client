@@ -4811,6 +4811,7 @@ export const en: Dict = {
   "跟随最新": "Follow latest",
   "正在跟随最新内容，往上滚就暂停": "Following the latest text — scroll up to pause",
   "已暂停，点一下跟着最新内容走": "Paused — click to follow the latest text again",
+  "{p1} 字|思考阅读框": "{p1} chars",
   "跳到底部": "Jump to bottom",
   "{p1} 字 · {p2} 秒": "{p1} chars · {p2}s",
   "上一轮思考": "Thinking from the last round",

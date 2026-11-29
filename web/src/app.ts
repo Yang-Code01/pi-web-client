@@ -205,8 +205,10 @@ const WS_CREATE_DIR_CAP = "ws.create.dir";
 const WS_RESOLVE_DIR_CAP = "ws.resolve.dir";
 const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
 /**
- * D472：对话框读的那份思考正文的上限（字符）。一轮思考通常几千字，256 KB 足够把整轮装下；
- * 真撞到上限就只砍头（`setText` 重画一次），不让它无边界地吃内存。
+ * D472：对话框读的那份思考正文的上限（字符）。一轮思考通常几千字，256 KB 足够把整轮装下。
+ *
+ * **带滞回**：涨到两倍才砍回一倍，砍的那一下整段重画一次。每来一个 delta 就砍一次的话，
+ * 流式越长每一段都越贵（O(n²)），而且用户眼前的内容会一格一格地无声消失。
  */
 const THINK_DIALOG_MAX = 256 * 1024;
 
@@ -2674,16 +2676,13 @@ export class App {
         const text = String(msg.text ?? "");
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
-        // D472：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限。
-        if (field === "thinking" || field === "writing") {
-          this.execThinkText += text;
-          if (this.execThinkText.length > THINK_DIALOG_MAX) {
-            // 超上限只砍头：这一下整段重画一次，之后照旧按段追加。
-            this.execThinkText = this.execThinkText.slice(-THINK_DIALOG_MAX);
-            if (this.thinkLive) this.thinkDialog?.setText(this.execThinkText);
-          } else if (this.thinkLive) {
-            this.thinkDialog?.append(text);
-          }
+        // D472：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限（滞回，见常量注释）。
+        this.execThinkText += text;
+        if (this.execThinkText.length > THINK_DIALOG_MAX * 2) {
+          this.execThinkText = this.execThinkText.slice(-THINK_DIALOG_MAX);
+          if (this.thinkLive) this.thinkDialog?.setText(this.execThinkText);
+        } else if (this.thinkLive) {
+          this.thinkDialog?.append(text);
         }
         this.refreshExecClock();
         break;
@@ -4339,15 +4338,21 @@ export class App {
   }
 
   private setExecPhase(phase: ExecPhase): void {
-    if (phase !== this.execPhase && (phase === "thinking" || phase === "writing")) {
-      // D472：上一段的正文不丢 —— 空闲时「上一轮思考」那一行读的就是它。
-      if (this.execThinkText.trim()) this.execLastThink = this.execThinkText;
+    if (phase === this.execPhase) return;
+    const wasStreaming = this.execPhase === "thinking" || this.execPhase === "writing";
+    if (phase === "thinking" || phase === "writing") {
+      // D472：上一段的正文不丢 —— 空闲时「上一轮思考」那一行会用到它。
+      if (hasThinkingText(this.execThinkText)) this.execLastThink = this.execThinkText;
       this.execStreamChars = 0;
       this.execStreamText = "";
       this.execThinkText = "";
       this.execThinkAt = Date.now();
-      // 开着的那扇窗看的是**刚结束的那一段**：冻在原地（去掉光标与「跟随最新」），
-      // 不跟着换段清空 —— 那会把用户正在读的东西从眼皮底下抽走。
+    }
+    // 一段文字到头了就把开着的窗冻在原地（去掉光标与「跟随最新」），不管是接着写下一段
+    // （thinking → writing）还是转去跑工具 —— 只在「切进」流式时冻的话，窗会一直闪着光标、
+    // 「跟随最新」还按着，字数与秒数却早已不走（D472 复审第 2 条）。
+    // 正文不清空：那会把用户正在读的东西从眼皮底下抽走。
+    if (wasStreaming) {
       this.thinkLive = false;
       this.thinkDialog?.finish();
     }
@@ -21406,16 +21411,18 @@ export class App {
     return line;
   }
 
-  /** 上一轮的思考正文：内存里那份优先，否则退回转录里最后一条带 thinking 的助手消息。 */
+  /**
+   * 上一轮的思考正文：**转录里的真值优先**（落定的那一份，重开页面也在），内存里那段只在
+   * 转录还没落定时兜底。顺序反过来的话，thinking → writing 的一轮会拿「写回复的正文」冒充思考。
+   */
   private lastThinkingText(): string {
-    if (hasThinkingText(this.execLastThink)) return this.execLastThink;
     const items = this.chat.loadedItems();
     // 空闲卡每秒重画一次：往回只扫最近 40 条，别为了找一句思考把整份转录挨个 trim 一遍。
     for (let i = items.length - 1; i >= 0 && items.length - i <= 40; i -= 1) {
       const item = items[i];
       if (item.kind === "assistant" && hasThinkingText(item.thinking ?? "")) return item.thinking;
     }
-    return "";
+    return hasThinkingText(this.execLastThink) ? this.execLastThink : "";
   }
 
   /**

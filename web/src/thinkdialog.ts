@@ -18,7 +18,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
 import { markSurface, mountOverlay } from "./modal.ts";
-import { splitThinking } from "./thinktext.ts";
+import { splitThinking, visibleTail } from "./thinktext.ts";
 
 export interface ThinkDialogStats {
   /** 这一段思考已经产出的字数（跟卡片上写的是同一个数）。 */
@@ -137,7 +137,8 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   };
   const paintTail = () => {
     if (!tailEl) return;
-    tailEl.textContent = pending;
+    // `pending` 原样保存（含首尾换行，下一次追加还要靠它凑空行），画出来时才去掉首尾那点换行。
+    tailEl.textContent = visibleTail(pending);
     parkCaret();
   };
   const paint = (next: string) => {
@@ -167,13 +168,16 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
     chip.title = `${fact.key} ${fact.value}`;
     facts.append(chip);
   }
-  foot.append(facts, jump);
+  // 没内容就不装这一条：`.thinkdialog-foot` 自己带 7px 内边距与一条上边框，空着挂在底下就是一条灰条。
+  if (facts.childElementCount) foot.append(facts);
+  if (live) foot.append(jump);
+  const hasFoot = foot.childElementCount > 0;
 
   const paintSub = () => {
     const chars = Number(stats.chars ?? 0);
     subEl.textContent = live && stats.elapsedMs !== null
       ? tr("{p1} 字 · {p2} 秒", { p1: chars, p2: (stats.elapsedMs / 1000).toFixed(1) })
-      : tr("{p1} 字", { p1: chars });
+      : tr("{p1} 字|思考阅读框", { p1: chars });
   };
 
   const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 12;
@@ -187,7 +191,7 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
     syncJump();
   };
 
-  panel.append(head, body, foot);
+  panel.append(head, body, ...(hasFoot ? [foot] : []));
   scrim.append(panel);
   paint(text);
   paintSub();
@@ -211,7 +215,15 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   let shut = false;
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === "Tab") {
-      const stops: HTMLElement[] = live ? [copy, followBtn, close] : [copy, close];
+      // 模态的 Tab 循环得把**当下真能按的东西**都排进去：流式时多一颗「跟随最新」，暂停时长出
+      // 「跳到底部」（不然键盘用户停在那儿就回不去了），右下角那只抓手也得够得着（参数窗同理）。
+      const stops: HTMLElement[] = [
+        copy,
+        ...(followBtn.isConnected ? [followBtn] : []),
+        ...(jump.isConnected && !jump.hidden ? [jump] : []),
+        close,
+        ...(geom?.grip ? [geom.grip] : []),
+      ];
       const at = stops.indexOf(document.activeElement as HTMLElement);
       ev.preventDefault();
       stops[(at + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
@@ -254,8 +266,8 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       live = false;
       caret.remove();
       followBtn.remove();
-      // 最后一段本来就空（刚好停在空行上）：别留一个空段落撑着底部高度。
-      if (tailEl && pending === "") tailEl.remove();
+      // 最后一段本来就没内容（刚好停在空行 / 只有换行上）：别留一个空段落撑着高度。
+      if (tailEl && visibleTail(pending) === "") tailEl.remove();
       tailEl = null;
       paintSub();
       jump.hidden = true;

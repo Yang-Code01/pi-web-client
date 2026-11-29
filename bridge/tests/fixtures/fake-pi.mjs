@@ -333,7 +333,15 @@ async function turn(text) {
     const thinking = paras.join("\n\n");
     const until = Date.now() + 6000;
     while (!abortRequested && Date.now() < until) await sleep(100);
-    out({ type: "message_end", message: assistant("", { content: [{ type: "thinking", thinking }], stopReason: abortRequested ? "aborted" : "stop" }) });
+    out({ type: "message_end", message: assistant("", { content: [{ type: "thinking", thinking }], stopReason: "toolUse" }) });
+    // 思考接着说一句工具调用：这一段思考到头了，开着的那扇阅读框必须当场冻住
+    //（光标与「跟随最新」退场、正文留在原地）—— D472 复审第 2 条就是这么发现的。
+    const args = { command: ["cd /tmp", "for i in 1 2 3 4 5 6 7 8; do", "  echo \"step $i\"", "  sleep 0.2", "done"].join("\n"), cwd: "/tmp", description: "想完就动手" };
+    out({ type: "message_start", message: assistant("") });
+    out({ type: "message_end", message: assistant("", { content: [{ type: "toolCall", id: "call-think-bash", name: "bash", arguments: args }], stopReason: "toolUse" }) });
+    out({ type: "tool_execution_start", toolCallId: "call-think-bash", toolName: "bash", args });
+    for (let i = 0; i < 15 && !abortRequested; i += 1) await sleep(100);
+    out({ type: "tool_execution_end", toolCallId: "call-think-bash", toolName: "bash", isError: false, result: "step 1 …" });
     out({ type: "agent_end", messages: [], willRetry: false });
     return;
   }
