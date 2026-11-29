@@ -312,6 +312,31 @@ async function turn(text) {
     out({ type: "agent_end", messages: [], willRetry: false });
     return;
   }
+  if (text.startsWith("THINKDIALOG")) {
+    // D472：一段带空行的思考，边吐边停 —— 「现在」卡上「思考中 · 已 N 字」那一行点开要能看到全文。
+    // 吐完之后故意赖着不走（一直是「思考中」），好让探针有稳定的窗口去断言「跟随 / 暂停 / 跳到底部」；
+    // 到点才收尾，收尾之后卡片变成「空闲 + 上一轮思考」。
+    const paras = [
+      "Let's check around 1480-1560 and 3320-3340 to confirm the offset is consistent.",
+      "如果 exec-now-summary 只留最后 120 个字，用户看到的就是断掉的一句 —— 得把整轮缓冲下来，带一个上限。",
+      "两处选择：app 里留缓冲，或者让桥补一个 thinking.tail。前者不动协议，先试它。",
+    ];
+    out({ type: "message_start", message: assistant("") });
+    for (const [index, para] of paras.entries()) {
+      const chunk = `${index ? "\n\n" : ""}${para}`;
+      for (let at = 0; at < chunk.length; at += 12) {
+        if (abortRequested) break;
+        out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: chunk.slice(at, at + 12) } });
+        await sleep(100);
+      }
+    }
+    const thinking = paras.join("\n\n");
+    const until = Date.now() + 6000;
+    while (!abortRequested && Date.now() < until) await sleep(100);
+    out({ type: "message_end", message: assistant("", { content: [{ type: "thinking", thinking }], stopReason: abortRequested ? "aborted" : "stop" }) });
+    out({ type: "agent_end", messages: [], willRetry: false });
+    return;
+  }
   if (text.startsWith("BGCHILD")) {
     const runId = process.env.FAKE_PI_CHILD_RUN_ID || `del_fake_${process.pid}`;
     const root = path.join(os.tmpdir(), "acp-delegate");

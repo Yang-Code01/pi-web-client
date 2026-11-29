@@ -19,6 +19,8 @@ import { ghAccountPair } from "./github-shared.ts";
 import { refreshGithubCards } from "./github-cards.ts";
 import { githubFeature } from "./github-settings.ts";
 import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
+import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
+import { hasThinkingText } from "./thinktext.ts";
 import { HL_MAX_BYTES, highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
@@ -202,6 +204,11 @@ const WS_CREATE_DIR_CAP = "ws.create.dir";
 /** #278：桥的 hello `caps` 里表示「ws.resolve 能把子目录 / worktree 折回已有组」。旧桥没有这项。 */
 const WS_RESOLVE_DIR_CAP = "ws.resolve.dir";
 const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
+/**
+ * D472：对话框读的那份思考正文的上限（字符）。一轮思考通常几千字，256 KB 足够把整轮装下；
+ * 真撞到上限就只砍头（`setText` 重画一次），不让它无边界地吃内存。
+ */
+const THINK_DIALOG_MAX = 256 * 1024;
 
 /** D170 详情的线上形状。见 `web/src/types.ts`（与左栏那份 `SessionState` 摆在一起）。 */
 type BgRunDto = BgRunView;
@@ -430,6 +437,17 @@ export class App {
   private execPhase: ExecPhase = "idle";
   private execStreamChars = 0;
   private execStreamText = "";
+  /**
+   * D472：这一**段**思考的全文（对话框读的就是它）。`execStreamText` 只留尾巴给摘要，
+   * 这里留整段；换段 / 换轮时把旧的搬进 `execLastThink`，好让「空闲」时还能点开回看。
+   */
+  private execThinkText = "";
+  private execLastThink = "";
+  /** 这一段开始的时刻（对话框标题栏的「N 秒」）。 */
+  private execThinkAt = 0;
+  private thinkDialog: ThinkDialogHandle | null = null;
+  /** 开着的窗还在跟流（`finish()` 之后为 false，别再往里追加新的思考段）。 */
+  private thinkLive = false;
   private chat!: ChatView;
   private pending: (() => void)[] = [];
   /** Local-clock end of the step-up window; 0 = must verify before the next write (public only). */
@@ -2484,6 +2502,9 @@ export class App {
         this.execSelectedRound = null;
         this.execStreamChars = 0;
         this.execStreamText = "";
+        this.execThinkText = "";
+        this.execLastThink = "";
+        this.thinkDialog?.close();
         this.setExecPhase(this.session?.running ? "waiting" : "idle");
         if (this.currentWs()) {
           this.failWsAsked = this.currentWs();
@@ -2653,6 +2674,17 @@ export class App {
         const text = String(msg.text ?? "");
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
+        // D472：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限。
+        if (field === "thinking" || field === "writing") {
+          this.execThinkText += text;
+          if (this.execThinkText.length > THINK_DIALOG_MAX) {
+            // 超上限只砍头：这一下整段重画一次，之后照旧按段追加。
+            this.execThinkText = this.execThinkText.slice(-THINK_DIALOG_MAX);
+            if (this.thinkLive) this.thinkDialog?.setText(this.execThinkText);
+          } else if (this.thinkLive) {
+            this.thinkDialog?.append(text);
+          }
+        }
         this.refreshExecClock();
         break;
       // 帧表：usage / stats / copilot / ctxlog 这四个臂的「改哪些字段 + 重画哪些东西」都搬进了
@@ -4308,8 +4340,16 @@ export class App {
 
   private setExecPhase(phase: ExecPhase): void {
     if (phase !== this.execPhase && (phase === "thinking" || phase === "writing")) {
+      // D472：上一段的正文不丢 —— 空闲时「上一轮思考」那一行读的就是它。
+      if (this.execThinkText.trim()) this.execLastThink = this.execThinkText;
       this.execStreamChars = 0;
       this.execStreamText = "";
+      this.execThinkText = "";
+      this.execThinkAt = Date.now();
+      // 开着的那扇窗看的是**刚结束的那一段**：冻在原地（去掉光标与「跟随最新」），
+      // 不跟着换段清空 —— 那会把用户正在读的东西从眼皮底下抽走。
+      this.thinkLive = false;
+      this.thinkDialog?.finish();
     }
     this.execPhase = phase;
   }
@@ -21068,6 +21108,12 @@ export class App {
 
   private beginExecRound(item: Item): void {
     if (item.kind !== "user") return;
+    // D472：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
+    // 已经开着的窗不动：那是用户手里的东西，让他自己关。
+    this.execLastThink = "";
+    this.execThinkText = "";
+    this.execThinkAt = 0;
+    this.thinkDialog?.finish();
     const snapshot = this.execStatsSnapshot();
     const hasSnapshot = snapshot.tokens !== null || snapshot.cost !== null || snapshot.credits != null || snapshot.contextTokens !== null || snapshot.contextWindow !== null;
     this.execRoundStats[item.id] = { baseline: hasSnapshot ? snapshot : null, final: hasSnapshot ? snapshot : null };
@@ -21294,7 +21340,8 @@ export class App {
     card.append(el("h2", "", title));
     if (view.now.kind === "thinking" || view.now.kind === "writing") {
       const label = view.now.kind === "thinking" ? tr("思考中") : tr("正在写回复");
-      card.append(el("div", "exec-now-line", tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters })));
+      const thinking = hasThinkingText(this.execThinkText) ? () => this.openThink(true) : null;
+      card.append(this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), thinking));
       if (view.now.summary) card.append(el("div", "exec-now-summary", `“${view.now.summary}”`));
       for (const active of view.now.activeTools) card.append(this.execActiveTool(active));
     } else if (view.now.kind === "tool") {
@@ -21308,6 +21355,12 @@ export class App {
         ? tr("空闲 · 上一轮 {p1} · {p2}", { p1: duration, p2: result })
         : result ? tr("空闲 · {p1}", { p1: result }) : tr("空闲");
       card.append(el("div", "exec-now-line", message));
+      // D472：跑完也照样能点开回看这一轮的思考 —— 那时正文来自落定的转录，不受流缓冲影响。
+      const past = this.lastThinkingText();
+      if (past) {
+        const chars = Array.from(past).length;
+        card.append(this.execThinkLine(tr("上一轮思考 · {p1} 字", { p1: chars }), () => this.openThink(false, past)));
+      }
     }
     for (const child of view.runningChildren) {
       const label = child.agent || child.task;
@@ -21336,6 +21389,67 @@ export class App {
       card.append(line);
     }
     return card;
+  }
+
+  /**
+   * D472：「现在」卡上那行「思考中 · 已 N 字」—— 有正文时整行可点，点开看全文。
+   * 与工具行同一套：右侧一枚 ⤢，悬停变色，`aria-haspopup` 说明它会开窗（D232 的约定）。
+   */
+  private execThinkLine(text: string, open: (() => void) | null): HTMLElement {
+    if (!open) return el("div", "exec-now-line exec-now-think", text);
+    const line = el("button", "exec-now-line exec-now-think") as HTMLButtonElement;
+    line.type = "button";
+    line.title = tr("点开看这次思考的全文");
+    line.setAttribute("aria-haspopup", "dialog");
+    line.append(el("span", "exec-think-label", text), el("span", "exec-now-open", "⤢"));
+    line.onclick = open;
+    return line;
+  }
+
+  /** 上一轮的思考正文：内存里那份优先，否则退回转录里最后一条带 thinking 的助手消息。 */
+  private lastThinkingText(): string {
+    if (hasThinkingText(this.execLastThink)) return this.execLastThink;
+    const items = this.chat.loadedItems();
+    // 空闲卡每秒重画一次：往回只扫最近 40 条，别为了找一句思考把整份转录挨个 trim 一遍。
+    for (let i = items.length - 1; i >= 0 && items.length - i <= 40; i -= 1) {
+      const item = items[i];
+      if (item.kind === "assistant" && hasThinkingText(item.thinking ?? "")) return item.thinking;
+    }
+    return "";
+  }
+
+  /**
+   * 打开「思考」阅读框。`live` 时正文就是 `execThinkText`（还在长），
+   * 否则是传进来的那一份（已经落定的上一轮）。
+   */
+  private openThink(live: boolean, frozen = ""): void {
+    const text = live ? this.execThinkText : frozen;
+    if (!hasThinkingText(text)) return;
+    this.thinkDialog?.close();
+    this.thinkLive = live;
+    const chars = Array.from(text).length;
+    this.thinkDialog = openThinkDialog({
+      title: live ? (this.execPhase === "writing" ? tr("正在写回复") : tr("思考中")) : tr("上一轮思考"),
+      text,
+      live,
+      stats: { chars, elapsedMs: live && this.execThinkAt ? Math.max(0, Date.now() - this.execThinkAt) : null },
+      facts: this.thinkFacts(),
+      toast: (message, bad) => this.flashToast(message, bad === true, 1600),
+      onClose: () => {
+        if (this.thinkDialog) this.thinkDialog = null;
+        this.thinkLive = false;
+      },
+    });
+  }
+
+  /** 阅读框底部那行事实：模型与思考档位（有就写，没有就不占位）。 */
+  private thinkFacts(): { key: string; value: string }[] {
+    const out: { key: string; value: string }[] = [];
+    const model = this.session?.modelName || this.session?.model || "";
+    if (model) out.push({ key: tr("模型"), value: model });
+    const level = this.session?.thinkingLevel ?? "";
+    if (level) out.push({ key: tr("思考档位"), value: level });
+    return out;
   }
 
   private execActiveTool(active: { name: string; args: unknown; elapsedMs: number }): HTMLElement {
@@ -21865,6 +21979,13 @@ export class App {
   }
 
   private refreshExecClock(): void {
+    // D472：阅读框可能开着、而用户这时切到了别的页签 —— 字数与秒数照样要动。
+    if (this.thinkLive && (this.execPhase === "thinking" || this.execPhase === "writing")) {
+      this.thinkDialog?.setStats({
+        chars: this.execStreamChars,
+        elapsedMs: this.execThinkAt ? Math.max(0, Date.now() - this.execThinkAt) : null,
+      });
+    }
     if (this.queueTab !== "exec") return;
     const slot = this.els.queueInner?.querySelector<HTMLElement>(".exec-now-slot");
     if (slot) {

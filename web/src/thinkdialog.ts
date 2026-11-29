@@ -1,0 +1,290 @@
+/**
+ * D472：执行面板「现在」卡上的「思考中 · 已 N 字」点开的那扇窗。
+ *
+ * 起因：右栏只给一行字数 + 一句被切到 120 字的摘要（`execNowCard()` 的 `.exec-now-summary`），
+ * 整段思考在界面上无处可读。用户要的是「点一下能看到里面到底想了什么」。
+ *
+ * 几个刻意的选择（见 D472）：
+ * - **专用阅读框，不复用「参数」对话框**：思考是要「读」的正文（无衬线 13.3/1.75、段间留白、
+ *   行宽 60ch），参数是「扫」的结构（等宽 pre）。壳仍是同一档材质（`.argdialog-*` 那套头/身/按钮），
+ *   只换正文排版与底部那一行。
+ * - **跟随最新 / 暂停**：流式时默认贴底；用户往上滚就自己停下并冒出「↓ 跳到底部」，回到底部自动恢复。
+ *   一刀切的「永远贴底」会抢走用户的位置，一刀切的「不跟」则新内容永远看不见。
+ * - **只重画最后一段**：段落切分在 `thinktext.ts`（`splitThinking`），追加时前面的段落一个字节都不动。
+ * - 窗看的是**打开那一刻的那一段**思考。这一段结束时冻在原地（`finish()`），不跟着下一段清空 ——
+ *   那会把用户正在读的东西从眼皮底下抽走。
+ */
+import { attachWindowGeom } from "./dialoggeom.ts";
+import { icon } from "./icons.ts";
+import { tr } from "./i18n/index.ts";
+import { markSurface, mountOverlay } from "./modal.ts";
+import { splitThinking } from "./thinktext.ts";
+
+export interface ThinkDialogStats {
+  /** 这一段思考已经产出的字数（跟卡片上写的是同一个数）。 */
+  chars: number;
+  /** 从开始思考到现在；不流式时为 null。 */
+  elapsedMs: number | null;
+}
+
+export interface ThinkDialogFact {
+  key: string;
+  value: string;
+}
+
+export interface ThinkDialogOpts {
+  /** 标题：「思考中」/「上一轮思考」/「正在写回复」。 */
+  title: string;
+  text: string;
+  /** 还在流：标题栏带秒数、尾部有光标、默认贴底、多一颗「跟随最新」。 */
+  live: boolean;
+  stats: ThinkDialogStats;
+  /** 底部那一行事实胶囊（模型 / 思考档位）。 */
+  facts?: ThinkDialogFact[];
+  /** 复制成功 / 失败的反馈（app 的 toast）。 */
+  toast: (text: string, bad?: boolean) => void;
+  /** 窗关掉了（✕ / Esc）：app 借此把手里的 handle 清掉。 */
+  onClose?: () => void;
+}
+
+export interface ThinkDialogHandle {
+  /** 流里新到的一段正文。 */
+  append(text: string): void;
+  /** 整段换掉：缓冲裁过头部之后重画一次。 */
+  setText(text: string): void;
+  /** 刷新字数与秒数（app 的秒表调它）。 */
+  setStats(stats: ThinkDialogStats): void;
+  /** 这一段流完了：光标与「跟随最新」退场，窗留在原地给用户读。 */
+  finish(): void;
+  close(): void;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
+  // 只复用 `.argdialog-*` 那套内部件（抬头 / 徽章 / 按钮 / 胶囊）的样式类，不借用 `.argdialog` 这个
+  // 遮罩类名：那是「参数」窗的标记，探针要按它数参数窗开没开。
+  const scrim = el("div", "modal thinkdialog");
+  scrim.setAttribute("role", "dialog");
+  scrim.setAttribute("aria-modal", "true");
+  scrim.setAttribute("aria-label", opts.title);
+  const panel = el("div", "argdialog-panel thinkdialog-panel");
+
+  // ── 抬头：徽章 + 标题 / 字数 · 秒数 + 复制 · 跟随 · 关 ─────────────────
+  const head = el("div", "argdialog-head");
+  const glyph = el("span", "argdialog-glyph");
+  glyph.append(icon("sparkle", { size: 15 }));
+  const headtext = el("div", "argdialog-headtext");
+  const titleEl = el("strong", "argdialog-title", opts.title);
+  const subEl = el("span", "argdialog-sub");
+  headtext.append(titleEl, subEl);
+  const actions = el("div", "argdialog-actions");
+
+  let text = opts.text;
+  const copy = el("button", "argdialog-btn argdialog-copy", tr("复制")) as HTMLButtonElement;
+  copy.type = "button";
+  copy.onclick = () => {
+    // 「看到什么拷什么」：拷的是正文，不含标题、字数与胶囊。
+    navigator.clipboard?.writeText(text).then(
+      () => opts.toast(tr("已复制到剪贴板")),
+      () => opts.toast(tr("复制失败"), true),
+    );
+  };
+
+  let live = opts.live;
+  let stats = opts.stats;
+  /** 跟着长：默认跟，用户往上滚就停（`setFollow(false)`）。 */
+  let follow = live;
+
+  const followBtn = el("button", "thinkdialog-follow") as HTMLButtonElement;
+  followBtn.type = "button";
+  const followDot = el("span", "thinkdialog-dot");
+  followBtn.append(followDot, el("span", "", tr("跟随最新")));
+  const paintFollow = () => {
+    followBtn.setAttribute("aria-pressed", String(follow));
+    followDot.classList.toggle("on", follow);
+    followBtn.title = follow ? tr("正在跟随最新内容，往上滚就暂停") : tr("已暂停，点一下跟着最新内容走");
+  };
+
+  const close = el("button", "argdialog-btn argdialog-close") as HTMLButtonElement;
+  close.append(icon("close", { size: 13 }));
+  close.type = "button";
+  close.setAttribute("aria-label", tr("关闭"));
+
+  actions.append(copy);
+  if (live) actions.append(followBtn);
+  actions.append(close);
+  head.append(glyph, headtext, actions);
+
+  // ── 正文 ────────────────────────────────────────────────────────────
+  const body = el("div", "argdialog-body thinkdialog-body");
+  const reader = el("div", "think-text");
+  body.append(reader);
+  /** 尾部那根光标：跟着最后一段走。 */
+  const caret = el("span", "think-caret");
+  /** 还在长的那一段（它的内容由 `pending` 决定，每次整体重写）。 */
+  let tailEl: HTMLElement | null = null;
+  /** 还没遇到空行的那一截正文。 */
+  let pending = "";
+
+  const parkCaret = () => {
+    if (live && tailEl) tailEl.append(caret);
+  };
+  const paintTail = () => {
+    if (!tailEl) return;
+    tailEl.textContent = pending;
+    parkCaret();
+  };
+  const paint = (next: string) => {
+    reader.replaceChildren();
+    tailEl = null;
+    const split = splitThinking(next);
+    for (const part of split.done) {
+      const p = el("p", "think-p", part);
+      reader.append(p);
+    }
+    tailEl = el("p", "think-p");
+    reader.append(tailEl);
+    pending = split.tail;
+    paintTail();
+  };
+
+  // ── 底部一行：事实胶囊 + 「跳到底部」 ────────────────────────────────
+  const foot = el("div", "thinkdialog-foot");
+  const facts = el("div", "thinkdialog-facts");
+  const jump = el("button", "thinkdialog-jump") as HTMLButtonElement;
+  jump.type = "button";
+  jump.hidden = true;
+  jump.append(el("span", "", "↓"), el("span", "", tr("跳到底部")));
+  for (const fact of opts.facts ?? []) {
+    const chip = el("span", "argdialog-fact");
+    chip.append(el("b", "", fact.key), el("span", "", fact.value));
+    chip.title = `${fact.key} ${fact.value}`;
+    facts.append(chip);
+  }
+  foot.append(facts, jump);
+
+  const paintSub = () => {
+    const chars = Number(stats.chars ?? 0);
+    subEl.textContent = live && stats.elapsedMs !== null
+      ? tr("{p1} 字 · {p2} 秒", { p1: chars, p2: (stats.elapsedMs / 1000).toFixed(1) })
+      : tr("{p1} 字", { p1: chars });
+  };
+
+  const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 12;
+  const syncJump = () => {
+    jump.hidden = follow || atEnd();
+  };
+  const setFollow = (on: boolean) => {
+    follow = on;
+    paintFollow();
+    if (on) body.scrollTop = body.scrollHeight;
+    syncJump();
+  };
+
+  panel.append(head, body, foot);
+  scrim.append(panel);
+  paint(text);
+  paintSub();
+  paintFollow();
+
+  // 区分「自己贴底带出来的滚动」与「用户往上滚了」：贴底之后滚动位置就在底部，`atEnd()` 成立。
+  // 往上滚 → 暂停跟随；滚回底部 → 自己恢复。
+  body.addEventListener("scroll", () => {
+    if (!live) return;
+    const end = atEnd();
+    // 位置变了才动「跟随」；位置没变也要刷一次「跳到底部」的显隐（暂停时用户自己上下滚）。
+    if (follow !== end) setFollow(end);
+    else syncJump();
+  });
+  followBtn.onclick = () => setFollow(!follow);
+  jump.onclick = () => setFollow(true);
+
+  // ── 关窗：Esc / ✕ / 背景 inert（与「参数」对话框同一套写法，D232） ───
+  const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const inerted: Element[] = [];
+  let shut = false;
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === "Tab") {
+      const stops: HTMLElement[] = live ? [copy, followBtn, close] : [copy, close];
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      ev.preventDefault();
+      stops[(at + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+      return;
+    }
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    // 捕获阶段截住：底下的 Esc 归 sheet / 面板管，别关完对话框又顺手关掉一层。
+    ev.stopImmediatePropagation();
+    handle.close();
+  };
+
+  const geom = attachWindowGeom("thinking", { back: scrim, panel, min: [420, 320] });
+
+  const handle: ThinkDialogHandle = {
+    append(chunk) {
+      if (!chunk || shut || !tailEl) return;
+      text += chunk;
+      const split = splitThinking(pending + chunk);
+      for (const part of split.done) reader.insertBefore(el("p", "think-p", part), tailEl);
+      pending = split.tail;
+      paintTail();
+      if (follow) body.scrollTop = body.scrollHeight;
+      syncJump();
+    },
+    setText(next) {
+      if (shut) return;
+      text = next;
+      paint(text);
+      if (follow) body.scrollTop = body.scrollHeight;
+      syncJump();
+    },
+    setStats(next) {
+      if (shut) return;
+      stats = next;
+      paintSub();
+    },
+    finish() {
+      if (shut || !live) return;
+      live = false;
+      caret.remove();
+      followBtn.remove();
+      // 最后一段本来就空（刚好停在空行上）：别留一个空段落撑着底部高度。
+      if (tailEl && pending === "") tailEl.remove();
+      tailEl = null;
+      paintSub();
+      jump.hidden = true;
+    },
+    close() {
+      if (shut) return;
+      shut = true;
+      window.removeEventListener("keydown", onKey, true);
+      geom?.dispose();
+      for (const node of inerted) node.removeAttribute("inert");
+      scrim.remove();
+      if (back?.isConnected) back.focus();
+      opts.onClose?.();
+    },
+  };
+
+  close.onclick = () => handle.close();
+
+  // 模态：背景整个 inert，不然读屏 / Tab 还能走到遮罩后面的面板上。挂进 DOM 之后才知道兄弟是谁。
+  markSurface(scrim, "window");
+  mountOverlay(scrim);
+  for (const node of [...(scrim.parentElement?.children ?? [])]) {
+    if (node === scrim) continue;
+    node.setAttribute("inert", "");
+    inerted.push(node);
+  }
+  window.addEventListener("keydown", onKey, true);
+  if (follow) body.scrollTop = body.scrollHeight;
+  syncJump();
+  close.focus();
+  return handle;
+}

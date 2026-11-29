@@ -38,6 +38,7 @@ export const WINDOW_IDS = [
   "image",
   "keys",
   "args",
+  "thinking",
   "branch",
   "fileconsole",
   "filesearch",
