@@ -576,7 +576,17 @@ export class FileIndex {
             if (!abs || !got) continue;
             if (got instanceof Error) {
               const code = (got as NodeJS.ErrnoException).code;
-              if (code !== "ENOENT" && code !== "ENOTDIR") retry = true;
+              if (code === "ENOENT" || code === "ENOTDIR") {
+                // 目录已经没了：留着它就会以「时间空白、永远排在末尾」的样子在搜索里呆到下次全量扫描；
+                // 也不该因为一行不存在而置 retry（下次开库再试也只会再报一次 ENOENT）。
+                try {
+                  this.remove?.run(abs);
+                } catch {
+                  // 已经不在库里：无事可做。
+                }
+                continue;
+              }
+              retry = true;
               continue;
             }
             // 库停期间目录可能被换成了普通文件：按 lstat 的真实类型写回去，不然它会被当成文件夹
@@ -681,8 +691,26 @@ export class FileIndex {
       setTimeout(() => {
         this.watchTimers.delete(abs);
         void this.syncPath(abs);
+        this.refreshParent(abs);
       }, 800),
     );
+  }
+
+  /**
+   * 子项增删会改父目录的 mtime，而 watch 只报子项本身（#777 之前目录的时间全是 0，所以看不出来）。
+   * 只刷已经在库里的那一行：不往库里塞根本没建过索引的上级目录。
+   */
+  private refreshParent(abs: string): void {
+    if (!this.upsert || !this.db) return;
+    const parent = dirOf(abs);
+    if (!parent || parent === abs) return;
+    let known = false;
+    try {
+      known = Boolean(this.db.prepare("SELECT 1 FROM files WHERE path = ?").get(parent));
+    } catch {
+      return;
+    }
+    if (known) void this.syncPath(parent);
   }
 
   /** 把总数与分卷计数从库里采一次（扫完、开库、删库后各一次，不进热路径）。 */
