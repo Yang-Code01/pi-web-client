@@ -166,15 +166,14 @@ try {
   await until(async () => (await page.locator(".hint-status.busy").count()) > 0, 90000, "busy hint line");
   log("turn started");
 
-  // Q-029 follow-up: the hover target is the label, not the whole strip (the strip spans the
-  // composer, so binding the row made the card pop up on its own).
-  const hint = page.locator(".hint-status.busy .act-text");
-  await hint.hover();
-  await until(async () => (await page.locator(".act-pop").isVisible()) === true, 5000, "activity popover");
-  const popText = await page.locator(".act-pop").innerText();
-  assert(/已运行/.test(popText), `popover shows the clock (got ${JSON.stringify(popText)})`);
-  log("popover:", popText.replace(/\n/g, " | ").slice(0, 90));
-  await page.screenshot({ path: path.join(OUT, "3-activity-pop.png") });
+  // 状态行只留「转圈 + 中断」：活动文字、秒数、悬停卡都搬到了右栏「执行 → 现在」（D 待补）。
+  const hint = page.locator(".hint-status.busy").first();
+  assert((await hint.locator(".act-spin").count()) === 1, "the running line keeps the spinner");
+  assert((await hint.locator(".act-text").count()) === 0, "the running line no longer names the activity");
+  assert((await hint.locator(".act-time").count()) === 0, "the running line no longer counts seconds");
+  assert((await page.locator(".act-pop").count()) === 0, "the hover card is gone");
+  log("busy line:", (await hint.innerText()).trim());
+  await page.screenshot({ path: path.join(OUT, "3-busy-line.png") });
 
   // ---------------------------------------------------------------- Q-001 a live delete must explain itself
   await page.getByRole("button", { name: "管理", exact: true }).click();

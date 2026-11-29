@@ -80,8 +80,6 @@ export interface FrameView {
   rate: number;
   turnAt: number | null;
   runSince: number | null;
-  activity: string;
-  stepCount: number;
   execStreamChars: number;
   execStreamText: string;
   execTabLive(): boolean;
@@ -153,12 +151,8 @@ export function applyFrame(view: FrameView, frame: TypedServerFrame, now: number
           view.setExecPhase("waiting");
           view.execStreamChars = 0;
           view.execStreamText = "";
-          view.activity = tr("思考中");
-          // Q-024: the hover card says "本轮第 N 次工具调用", so N is per run and starts over here.
-          view.stepCount = 0;
         } else {
           view.setExecPhase("idle");
-          view.activity = "";
         }
         out.push("hint");
         // 跑着 ↔ 空闲是「继续」按钮亮/灰的翻转点（D159）。

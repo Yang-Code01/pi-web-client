@@ -905,15 +905,7 @@ export class App {
   private copilot: CopilotView | null = null;
   private rate = 0;
   private turnAt: number | null = null;
-  /** What pi is doing right now, for the status line under the composer ("" = just running). */
-  private activity = "";
   private runSince: number | null = null;
-  /** Q-029: the hover card opens only after a deliberate hover, then stays until a click outside. */
-  private peekTimer = 0;      // 3 秒之后转成「驻留」
-  private peekGrace = 0;      // 离开状态的宽限期（卡片与状态行之间有 8px 空隙）
-  private peekOpen = false;
-  private peekSticky = false; // 停留够 3 秒：鼠标离开也不再关
-  private peekWired = false;  // document 上的点击/键盘监听只挂一次
   private hintStatus: HTMLElement | null = null;
   /** 状态行最前面的路径入口；cwd 在仓库里时同一颗里带分支标记（见 paintCwdChipContent）。 */
   private cwdChip: HTMLButtonElement | null = null;
@@ -1029,8 +1021,6 @@ export class App {
   private termWantAt = 0;
   /** Outcome of the last delete, shown above the manager's footer (the transcript is behind the sheet). */
   private mgrNote = "";
-  /** Tool calls seen in the current turn, for the activity popover. */
-  private stepCount = 0;
   /** #93: 横栏里那三样（胶囊 / 「＋N」 / 浮层）是共用组件，这里只留外壳 —— 它自己管焦点。 */
   private pillBar!: PillBar<SessionState>;
   /** D389 提醒中心：★ 行右端那颗角标 + 清单 + 吐司。 */
@@ -2187,7 +2177,6 @@ export class App {
     this.rateAt = 0;
     this.turnAt = null;
     this.turnChars = { cjk: 0, other: 0 };
-    this.activity = "";
     this.runSince = null;
   }
 
@@ -2649,7 +2638,6 @@ export class App {
         const text = String(msg.text ?? "");
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
-        this.setActivity(field === "thinking" ? tr("思考中") : tr("正在写回复"));
         this.refreshExecClock();
         break;
       // 帧表：usage / stats / copilot / ctxlog 这四个臂的「改哪些字段 + 重画哪些东西」都搬进了
@@ -2708,14 +2696,8 @@ export class App {
         this.chat.toolEvent(msg.phase, msg);
         if (msg.phase === "start") {
           this.setExecPhase("tool");
-          // Q-024: the line under the composer names the tool and stops there. A bash command used to
-          // be pasted after it (up to 120 chars, usually cut mid-path) while the hover card (Q-017)
-          // already carries the full summary, args, output and thinking — the line was pure noise.
-          this.stepCount += 1;
-          this.setActivity(tr("正在执行 {p1}", { p1: msg.name ?? "工具" }));
         } else if (msg.phase === "end") {
           this.setExecPhase("waiting");
-          this.setActivity(tr("思考中"));
         }
         if (msg.phase !== "update" && this.execTabLive()) this.renderQueue();
         break;
@@ -4300,14 +4282,6 @@ export class App {
     this.execPhase = phase;
   }
 
-  private setActivity(text: string): void {
-    if (this.activity === text) return;
-    // Q-024: the step counter is bumped in the tool branch now. Counting here relied on the text
-    // changing every call, which stopped being true once the line dropped the command summary.
-    this.activity = text;
-    this.fillHintStatus();
-  }
-
   /**
    * Q-021: ask the bridge which branch this session's cwd is on. No session / empty cwd / not a
    * repository all land on `null`, which means "keep the key hints" — never an empty placeholder.
@@ -4390,73 +4364,7 @@ export class App {
     this.reposSheet = sheet;
   }
 
-  /** The line under the composer: what pi is doing and for how long, or the key hints when idle. */
-  /**
-   * Q-029: the card is a peek, not a panel — it opens the moment the pointer arrives, closes again
-   * if the pointer leaves before you have had a chance to read it (3 seconds), and only then becomes
-   * sticky: after that it survives the pointer leaving and goes away on a click outside it (or Esc).
-   */
-  private wireHintPeek(): void {
-    // Q-029 follow-up: hovering the *words* opens the card, not the whole strip — the status row
-    // spans the composer's full width, so binding the row meant the card popped up whenever the
-    // pointer crossed the bottom of the chat area. The hover targets are set up by wirePeekTarget().
-    if (this.peekWired) return;
-    this.peekWired = true;
-    // Document-level listeners are bound once: renderChat() rebuilds the composer (and this line
-    // with it), and a listener per rebuild would leave detached boxes behind — every click would
-    // then look like an "outside" click on some stale copy. The live element is looked up instead.
-    document.addEventListener("pointerdown", (ev) => {
-      if (!this.peekOpen) return;
-      const live = this.hintStatus;
-      const target = ev.target as Node | null;
-      if (live && target && live.contains(target)) return;
-      this.closeHintPeek();
-    }, true);
-    window.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") this.closeHintPeek();
-    });
-  }
-
-  /** One of the bits that count as "the thing you are pointing at": label, clock, or the card. */
-  private wirePeekTarget(target: HTMLElement): void {
-    if (target.dataset.peekWired) return;
-    target.dataset.peekWired = "1";
-    target.addEventListener("pointerenter", () => {
-      if (this.runSince == null) return;
-      if (this.peekGrace) { window.clearTimeout(this.peekGrace); this.peekGrace = 0; }
-      if (this.peekOpen) return;
-      this.peekOpen = true;
-      this.peekSticky = false;
-      this.fillHintStatus();
-      if (this.peekTimer) window.clearTimeout(this.peekTimer);
-      this.peekTimer = window.setTimeout(() => {
-        this.peekTimer = 0;
-        // Staying this long means the user is reading: don't yank it away when they move off.
-        if (this.peekOpen) this.peekSticky = true;
-      }, PEEK_DELAY_MS);
-    });
-    // Leaving early closes it — after a short grace, so hopping between the label, the clock and the
-    // card (a few pixels apart) doesn't count as "moved away".
-    target.addEventListener("pointerleave", () => {
-      if (!this.peekOpen || this.peekSticky || this.peekGrace) return;
-      this.peekGrace = window.setTimeout(() => {
-        this.peekGrace = 0;
-        if (!this.peekSticky) this.closeHintPeek();
-      }, PEEK_GAP_MS);
-    });
-  }
-
-  private closeHintPeek(): void {
-    if (this.peekTimer) window.clearTimeout(this.peekTimer);
-    if (this.peekGrace) window.clearTimeout(this.peekGrace);
-    this.peekTimer = 0;
-    this.peekGrace = 0;
-    if (!this.peekOpen) return;
-    this.peekOpen = false;
-    this.peekSticky = false;
-    this.fillHintStatus();
-  }
-
+  /** The line under the composer: the cwd chip and, while a run is going, the spinner and 中断. */
   private fillHintStatus(): void {
     this.paintHintStatus();
     const box = this.hintStatus;
@@ -4506,6 +4414,7 @@ export class App {
     // 也是「新会话为什么慢」在界面上的那一半答案。
     if (this.session?.starting) {
       box.className = "hint-status starting";
+      box.dataset.mood = "";
       box.replaceChildren(el("span", "act-spin"), el("span", "", tr("pi 正在启动（加载扩展，通常几秒）…")));
       // #199: 桥把启动期收下的消息拿着 —— 人反悔了就在这里整批退回来（Esc 是同一个动作）。
       this.paintWithdraw(box);
@@ -4514,14 +4423,8 @@ export class App {
     const running = Boolean(this.session?.running);
     if (!running) {
       this.runSince = null;
-      // Q-029: a card must not outlive the run it describes — close it and drop its timers.
-      if (this.peekTimer) window.clearTimeout(this.peekTimer);
-      if (this.peekGrace) window.clearTimeout(this.peekGrace);
-      this.peekTimer = 0;
-      this.peekGrace = 0;
-      this.peekOpen = false;
-      this.peekSticky = false;
       box.className = "hint-status";
+      box.dataset.mood = "";
       // 路径 chip 独占这一行（分支标在它里面）；只有没有 cwd 的会话才退回按键提示。
       // Enter/Shift+Enter/粘贴的完整说明在 chip 的 title 里，输入框的占位符也写着 Enter 发送。
       if (this.cwdChip) box.replaceChildren();
@@ -4530,58 +4433,26 @@ export class App {
       return;
     }
     if (this.runSince == null) this.runSince = Date.now();
+    // 运行中只留「转圈 + 中断」：文字（思考中 / 正在执行…）、秒数、悬停详情都搬到了右栏
+    // 「执行 → 现在」。等待回答 / 等你批准仍需文字和秒数，所以那两行照旧。
     const waiting = this.asks.length ? tr("等你回答上面的问题") : this.approvals.length ? tr("等你批准") : "";
-    const what = waiting || this.activity || tr("运行中");
-    let spin = box.querySelector<HTMLElement>(".act-spin");
-    let text = box.querySelector<HTMLElement>(".act-text");
-    let time = box.querySelector<HTMLElement>(".act-time");
-    if (!spin || !text || !time) {
-      spin = el("span", "act-spin");
-      text = el("span", "act-text");
-      time = el("span", "act-time");
+    const mood = waiting ? "wait" : "busy";
+    if (box.dataset.mood !== mood) {
+      box.dataset.mood = mood;
       const stop = el("button", "btn danger", tr("中断"));
       stop.dataset.act = "interrupt";
       stop.title = tr("中断当前回复");
       stop.onclick = () => this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-      box.replaceChildren(spin, text, time, stop);
-      // Q-029: only the label, the clock and the card are hover targets — not the rest of the row.
-      this.wirePeekTarget(text);
-      this.wirePeekTarget(time);
+      box.replaceChildren(...(waiting
+        ? [el("span", "act-spin"), el("span", "act-text", waiting), el("span", "act-time"), stop]
+        : [el("span", "act-spin"), stop]));
     }
-    box.className = `hint-status busy${waiting ? " wait" : ""}${this.peekOpen ? " peek" : ""}`;
-    text.textContent = what;
-    text.title = "";
-    const secs = Math.max(0, Math.round((Date.now() - this.runSince) / 1000));
-    const dur = secs >= 60 ? tr("{p1}分{p2}秒", { p1: Math.floor(secs / 60), p2: String(secs % 60).padStart(2, "0") }) : tr("{p1}秒", { p1: secs });
-    time.textContent = dur;
-    // 运行态不再挂第二颗分支尾标：路径 chip 一直在最前面，分支标就在它里面。
-    // Hover detail: the whole activity string, not the truncated one in the line itself.
-    let pop = box.querySelector<HTMLElement>(".act-pop");
-    if (!pop) {
-      pop = markSurface(el("div", "act-pop"), "menu");
-      box.append(pop);
-      this.wirePeekTarget(pop);
+    box.className = `hint-status busy${waiting ? " wait" : ""}`;
+    if (waiting) {
+      const secs = Math.max(0, Math.round((Date.now() - this.runSince) / 1000));
+      const time = box.querySelector<HTMLElement>(".act-time");
+      if (time) time.textContent = secs >= 60 ? tr("{p1}分{p2}秒", { p1: Math.floor(secs / 60), p2: String(secs % 60).padStart(2, "0") }) : tr("{p1}秒", { p1: secs });
     }
-    // Q-017: everything the run has already handed us — the tool, its args, the output so far and
-    // the thinking tail. All of it is local state; the protocol is untouched.
-    const live = this.chat.liveInfo();
-    // Waiting beats "thinking": the line and the card must never disagree about what is happening.
-    const headline = waiting ? (this.approvals.length ? `${waiting} · ${this.approvals[0].title}` : waiting) : this.activity || what;
-    const rows: HTMLElement[] = [el("div", "act-pop-main", headline)];
-    const row = (label: string, value: string, cls = ""): HTMLElement => {
-      const line = el("div", `act-pop-row${cls ? ` ${cls}` : ""}`);
-      line.append(el("span", "act-pop-label", label), el("span", "act-pop-val", value));
-      return line;
-    };
-    if (live.name) rows.push(row(tr("工具"), [live.name, live.summary].filter(Boolean).join(" · ")));
-    const args = oneLine(live.args ?? "", 220);
-    if (args) rows.push(row(tr("参数"), args, "args"));
-    const output = tailText(live.output ?? "", 6, 420);
-    if (output) rows.push(row(tr("输出"), output, "out"));
-    const thinking = tailText(live.thinking ?? "", 3, 240);
-    if (thinking) rows.push(row(tr("思考"), thinking, "think"));
-    rows.push(el("div", "act-pop-meta", tr("已运行 {p1}{p2}", { p1: dur, p2: this.stepCount > 1 ? tr(" · 本轮第 {p1} 次工具调用", { p1: this.stepCount }) : "" })));
-    pop.replaceChildren(...rows);
     this.paintWithdraw(box);
   }
 
@@ -14104,7 +13975,6 @@ export class App {
     this.hintStatus = status;
     // 路径先造出来，`fillHintStatus()` 会把它接到状态行最前面（每次重画都得接一次）。
     this.cwdChip = s?.cwd ? this.cwdChipNode(s.cwd) : null;
-    this.wireHintPeek();
     this.fillHintStatus();
     hint.append(status);
     const tools = el("div", "hint-tools");
@@ -24679,13 +24549,6 @@ type Prefs = {
   consoleScale: number;
 };
 
-/** Q-029: how long the pointer has to rest on the activity line before the detail card opens. */
-/** How long the peek card must stay before it stops following the pointer (Q-029). */
-const PEEK_DELAY_MS = 3000;
-/** Grace after the pointer leaves, so crossing the 8px gap into the card isn't a "leave". */
-const PEEK_GAP_MS = 200;
-
-/** 默认字号只在这里写一份：滑杆刻度 `SIZE_STOPS` 也引用它，改默认值不会漏掉刻度。 */
 const DEFAULT_SCALE = 1.25;
 
 const DEFAULT_PREFS: Prefs = {
@@ -25779,21 +25642,6 @@ function timeBucket(ts: number): TimeBucket {
   const monday = new Date(day);
   monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
   return ts >= monday.getTime() ? "week" : "older";
-}
-
-/** First `max` characters of a single line, with an ellipsis when it had to be cut. */
-function oneLine(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
-
-/** The tail of a stream: what just scrolled by matters, the beginning rarely does. */
-function tailText(text: string, maxLines: number, maxChars: number): string {
-  const lines = text.replace(/\r/g, "").split("\n").filter((line) => line.trim());
-  if (!lines.length) return "";
-  let tail = lines.slice(-maxLines).join("\n");
-  if (tail.length > maxChars) tail = `…${tail.slice(-maxChars)}`;
-  return tail;
 }
 
 /** 会话列表的时间戳：一分钟内「刚刚」，其余交给 Intl（D110）。 */

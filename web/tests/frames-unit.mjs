@@ -51,8 +51,6 @@ function view(over = {}) {
     rate: 0,
     turnAt: null,
     runSince: null,
-    activity: "",
-    stepCount: 3,
     execStreamChars: 5,
     execStreamText: "abc",
     phase: "idle",
@@ -180,8 +178,6 @@ test("pi.status 开跑：清流、复位本轮计数、那一串重画都报出�
   ]);
   assert.equal(v.session.running, true);
   assert.equal(v.phase, "waiting");
-  assert.equal(v.activity, "思考中");
-  assert.equal(v.stepCount, 0);
   assert.deepEqual([v.execStreamChars, v.execStreamText], [0, ""]);
   assert.equal(typeof v.runSince, "number");
 });
@@ -191,7 +187,6 @@ test("pi.status 空闲：阶段回 idle、活动清空、速率时钟清掉", ()
   applyFrame(v, piStatusFrame(S1, false));
   assert.equal(v.session.running, false);
   assert.equal(v.phase, "idle");
-  assert.equal(v.activity, "");
   assert.equal(v.turnAt, null);
 });
 
@@ -200,7 +195,6 @@ test("pi.status：不是当前会话只改那颗胶囊 + 5 个无条件重画", 
   assert.deepEqual(applyFrame(v, piStatusFrame(S2, false)), ["top", "sessions", "queue", "tabs", "modelchip"]);
   assert.equal(v.session.running, false);
   assert.equal(v.phase, "idle", "别的会话跑完不该改当前会话的阶段");
-  assert.equal(v.activity, "");
 });
 
 // ---------------------------------------------------------------- approval.*

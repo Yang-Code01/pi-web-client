@@ -9383,3 +9383,20 @@ if (stop >= 0) {
 **守卫。** ① `web/tests/dialog-geom-browser.mjs` 第 4b 段：带 `win-grip-x`、`aria-orientation=vertical`、`cursor: ew-resize`、拖动全程都是左右箭头、抓手贴左缘且与面板等高、斜着左拖 (−160,+120) → 620×800 变 780×800 且 inline 高度为空、只落 `{w:780}`、重开按记忆铺宽、旧记忆里的 `h` 被忽略仍满高、双击复原成样式表宽度、复原后条目删除、↑/↓（含 Shift）既不落盘也不写 inline 宽、← 仍是 +16、抓手上一按一松不覆盖被视口夹小的旧记忆。② `bridge/tests/scratch-ui.mjs` 真界面 5 条：`.win-grip-x` 在左缘且与 `.scratch-sheet` 等高、真鼠标左拖 160 宽度 +160、高度不变、`pi.dialogGeom.scratch` 里只有 `w`、关了再开宽度还在、双击复原。③ 把 `dialoggeom.ts` / `wingrip.css` / `scratch.ts` 三处改动 stash 掉重跑 ①：7 条当场红（含「旧记忆 h 被忽略：700×360」），说明守卫抓得住这次的问题。
 
 **代价。** 抽屉上不再有右下角那只角 —— 「从右下角拉高」这个手势在随手问上消失了；它本来是满高的，拉高只会得到空白。其它窗口不受影响（`edge` 缺省即旧行为）。
+
+## D466 运行态状态行只留「路径 chip + 转圈 + 中断」，悬停详情退场
+
+**问题。** composer 下面那行在运行时一直挂着「思考中 / 正在执行 bash · 43秒」，鼠标停在文字上还会弹一张展示工具、参数、输出、思考尾部的卡（Q-017/Q-029）。可同一份实时信息在右栏「执行 → 现在」已经有了一整块（`execNowCard()`），状态行只是复述；而且它占着一整行宽度，每个字都在动，光标停在那一带时还会自己弹卡。
+
+**决定。**
+
+- 运行态只剩三样：路径 chip（含分支标）、绿色转圈、`中断` 按钮。状态文字、秒数、整张 `.act-pop` 悬停卡删除；`act-text`/`act-time` 只在等待态出现。
+- 等待态（等你回答上面的问题 / 等你批准）不动：仍画静态圈 + 文案 + 秒数 + 中断 —— 那是全屏唯一一句「它在等你」。启动态（pi 正在启动 + 撤回）同样不动。
+- 一并清掉只喂这张卡的本地状态：`App.activity`、`App.stepCount`、`FrameView.activity/stepCount`（帧表 `pi.status` 不再写它们）、`ChatView.liveInfo()/live/compactArgs()`，以及 `app.ts` 里只被卡用的 `oneLine()/tailText()`。永久删除，不加设置开关（用户明说不要开关）。
+- 状态行按「mood」重建而不是每秒重建节点：`box.dataset.mood` 只在 `busy` / `wait` 之间切换时 `replaceChildren`，等待态的秒数仍由 1 秒闹钟原地更新。
+
+**为什么。** ① 一处实时详情就够了，右栏那张卡本来就能看到工具、参数、输出与思考，状态行那一行纯属重复。② 每次 delta 都会改文字、每秒都改秒数，等于用一整行的重排换一句读不完的话。③ 少一份 `live` 快照就少一处「流式输出在内存里再抄一遍」——`chat.ts` 不再为悬停卡保留 2000 字的输出尾巴。
+
+**守卫。** `probes/composer-busy-row.mjs`（新，桩桥）：运行中 `.act-spin` 恰一枚、无 `.act-text`/`.act-time`/`.act-pop`、圈的描边色等于行色且等于 accent、行高 <40；点 `中断` 桥收到 `abort`；`approval.add` 后切到 `.hint-status.busy.wait`，文案「等你批准」、有秒数、圈 `animation-name: none`；`approval.remove` 后文案与秒数一起消失。另改 `probes/round1-ui.mjs`、`probes/round15-git.mjs` 里依赖旧文字的断言，删掉 `probes/round11-liveinfo.mjs`（专测悬停卡）。
+
+**代价。** 不看右栏的人失去了「现在在跑哪个工具」的一眼可见性——要点开「执行 → 现在」。这是用户选定的方向：他们要在 composer 上方删掉这一块。
