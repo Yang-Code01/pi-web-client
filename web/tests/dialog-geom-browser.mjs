@@ -105,7 +105,7 @@ try {
   const mount = async (id, opts = {}) => {
     const out = await page.evaluate(
       ({ id, opts }) => {
-        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false } = opts;
+        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false, edge } = opts;
         const app = document.getElementById("app");
         app.replaceChildren();
         // 上一扇挂在 body 上的窗不会跟着 `replaceChildren` 走，手动清掉。
@@ -126,7 +126,7 @@ try {
         }
         back.append(panel);
         (onBody ? document.body : app).append(back);
-        const grip = window.DialogGeom.attachWindowGeom(id, { back, panel, min });
+        const grip = window.DialogGeom.attachWindowGeom(id, { back, panel, min, ...(edge ? { edge } : {}) });
         window.__grip = grip;
         return grip ? "grip" : "none";
       },
@@ -204,6 +204,106 @@ try {
   await mount("notes", { width: 700, height: 500, min: [320, 240] });
   s = await size();
   ok(s.w === 760 && s.h === 540, `另一扇窗的大小还在（${s.w}×${s.h}，期望 760×540）`);
+
+  // ---------------------------------------------------------------- 4b. 抽屉（edge:"left"）：左缘横拉，只改宽
+  // 随手问是贴右的满高抽屉：右下角那只角会连高度一起拉，抽屉就成了半截。所以它用左缘一条竖条，
+  // 横向拖只改宽度，高度永远归样式表（clean 掉 inline 高度，旧版本存过的 `h` 也一并失效）。
+  await clear();
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  const drawer = await page.evaluate(() => {
+    const panel = document.querySelector(".sheet");
+    const grip = document.querySelector(".win-grip");
+    const p = panel.getBoundingClientRect();
+    const gr = grip.getBoundingClientRect();
+    return {
+      cls: grip.className,
+      vertical: grip.getAttribute("aria-orientation"),
+      dx: Math.round(gr.left - p.left),
+      dy: Math.round(gr.top - p.top),
+      gripH: Math.round(gr.height),
+      panelH: Math.round(p.height),
+      cursor: getComputedStyle(grip).cursor,
+    };
+  });
+  ok(/win-grip-x/.test(drawer.cls), `抽屉的抓手上带 win-grip-x（${drawer.cls}）`);
+  ok(drawer.vertical === "vertical", "抽屉抓手是竖的（aria-orientation=vertical）");
+  ok(drawer.cursor === "ew-resize", `抽屉抓手的指针是左右箭头（${drawer.cursor}）`);
+  ok(
+    drawer.dx === 0 && drawer.dy === 0 && Math.abs(drawer.gripH - drawer.panelH) <= 1,
+    `抓手贴左缘、与面板等高（left ${drawer.dx}, top ${drawer.dy}, ${drawer.gripH}/${drawer.panelH}）`,
+  );
+  // 拖动全程指针都得是左右箭头：`styles.css` 的 `body.win-resizing .win-grip` 是 nwse-resize，会盖掉它（D465）。
+  const gx = await gripBox();
+  const cx = gx.x + gx.width / 2;
+  const cy = gx.y + gx.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 8, cy, { steps: 2 });
+  const during = await page.evaluate(() => {
+    const grip = document.querySelector(".win-grip-x");
+    return {
+      body: getComputedStyle(document.body).cursor,
+      grip: grip ? getComputedStyle(grip).cursor : "(没有抓手)",
+      cls: document.body.className,
+    };
+  });
+  await page.mouse.move(cx, cy, { steps: 2 });
+  await page.mouse.up();
+  ok(
+    during.grip === "ew-resize" && during.body === "ew-resize",
+    `拖动中指针是左右箭头（body ${during.body} / 抓手 ${during.grip} / body.${during.cls}）`,
+  );
+  await drag(-160, 120);
+  s = await size();
+  ok(s.w === 780 && s.h === 800, `左缘斜着拖 (-160,+120) → 只变宽、高度不动：${s.w}×${s.h}（期望 780×800）`);
+  // 纵向分量是这条的命门：只拖横向的话，`fitBox(w, h)` 写出来的 inline 高度恰好等于原高，量不出来。
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.height)) === "",
+    "抽屉不写 inline 高度（高度一直归样式表）",
+  );
+  g = await stored("scratch");
+  ok(g && g.w === 780 && g.h === undefined, `抽屉只记宽度（${JSON.stringify(g)}）`);
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  s = await size();
+  ok(s.w === 780 && s.h === 800, `重开抽屉按记忆铺宽度：${s.w}×${s.h}（期望 780×800）`);
+  // 上一版在这扇窗上存过 `h`：不许再被当成高度铺上去（抽屉应当是满高的）。
+  await page.evaluate(() =>
+    localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 700, h: 300 } })),
+  );
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  s = await size();
+  ok(s.w === 700 && s.h === 800, `旧记忆里的 h 被忽略，抽屉仍是满高：${s.w}×${s.h}（期望 700×800）`);
+  box = await gripBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  s = await size();
+  ok(s.w === 620 && s.h === 800, `双击左缘复原成样式表宽度：${s.w}×${s.h}（期望 620×800）`);
+  ok((await stored("scratch")) === null, `抽屉复原后条目也被删（剩 ${JSON.stringify(await stored("scratch"))}）`);
+  // ↑/↓（包括 Shift 加大步）对只拉宽的抓手没有意义：不许顺手把样式表宽度存成记忆（第三轮评审 1）。
+  await page.evaluate(() => document.querySelector(".win-grip-x").focus());
+  for (const key of ["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown", "ArrowUp"]) {
+    await page.keyboard.press(key);
+  }
+  ok(
+    (await stored("scratch")) === null &&
+      (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "",
+    "按 ↑/↓ 既不存记忆、也不写 inline 宽度（抽屉继续跟样式表）",
+  );
+  await page.keyboard.press("ArrowLeft");
+  s = await size();
+  ok(s.w === 636 && s.h === 800, `按 ← 仍是宽 +16：${s.w}×${s.h}（期望 636×800）`);
+  // 抓手上一按一松不落盘：`apply()` 会把记忆宽度按视口夹小，拿夹过的值存回去就丢了原记忆（第三轮评审 1）。
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 2000 } })));
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  const clampedW = (await size()).w;
+  box = await gripBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  g = await stored("scratch");
+  ok(
+    g && g.w === 2000,
+    `点一下抓手不覆盖记忆：夹到 ${clampedW} 后存的仍是 ${JSON.stringify(g)}（期望 {w:2000}）`,
+  );
 
   // ---------------------------------------------------------------- 5. 150% 字号：视觉 px → 布局 px
   // 视口得够宽：1280 / 1.5 = 853 < 900 就落进「窄屏不装」那一档了，本来就不该有抓手。
@@ -313,14 +413,58 @@ try {
     return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom) };
   });
   ok(midGrip.dx === 0 && midGrip.dy === 0, `动画中途抓手也贴着（被缩小的）面板角（差 ${midGrip.dx},${midGrip.dy}）`);
-  // 动画演完 + 样式撤掉之后，视觉宽回到 516 —— 顺手确认 inline 没被后面哪一步改坏。
+  // 5c-bis. 同一刻**拖抓手**（不是按方向键）：按下就得先把入场动画演完，起点才是面板 px。
+  // 这一刻面板被 test-zoom-in 缩到 344；不演完就拿 rect 当起点，往回拖 60px 会存成 min 320。
+  // 现在 pointerdown 里 finish() 掉了动画（516），拖完是 456，动画也不会在后面再跳一下。
+  await drag(-60, 0);
+  const draggedMidAnim = await stored("settings");
+  ok(
+    draggedMidAnim && draggedMidAnim.w === 456 && draggedMidAnim.h === 360,
+    `动画中途拖抓手，起点是面板 px：${JSON.stringify(draggedMidAnim)}（期望 456×360 = 516−60；吃 rect 的会掉到 min 320）`,
+  );
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "456px",
+    "动画中途拖完 inline 宽也是面板 px（456px）",
+  );
+  // 这条测试页只挂了最小的 sheet 骨架（没有 mac-base.css），跑的是上面注入的 test-zoom-in（动 `transform`）。
+  // 所以要看的是 transform 回到 none，不是 `scale` 长属性（页面里压根没有 mac-window-in，那个永远是 none）。
+  ok(
+    (await page.evaluate(() => getComputedStyle(document.querySelector(".sheet")).transform)) === "none",
+    "按下抓手立刻把正在跑的入场动画演完（transform 回到 none；不 finish 会停在 .667 的 matrix）",
+  );
+  // 动画演完 + 样式撤掉之后，视觉宽回到 456 —— 顺手确认 inline 没被后面哪一步改坏。
   await page.evaluate(() => document.querySelector(".sheet").getAnimations().forEach((a) => a.play()));
   await page.waitForTimeout(700);
   await page.evaluate(() => {
     for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-zoom-in")) tag.remove();
   });
   const settled = await size();
-  ok(settled.w === 516 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 516×360）`);
+  ok(settled.w === 456 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 456×360）`);
+  // 5c-ter. 面板上挂着无限循环动画：`finish()` 对没终点的动画会抛 InvalidStateError，整次拖拽会断在
+  // pointerdown 里。现在只 finish 有终点的，拖着照常（这一条贴着 5c-bis 守同一个 finish() 调用）。
+  await page.addStyleTag({
+    content: "@keyframes test-pulse { 50% { opacity: .55; } } .sheet { animation: test-pulse 1s infinite; }",
+  });
+  await drag(20, 0);
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "476px",
+    "挂着循环动画时抓手照常拖（476px = 456+20，不抛 InvalidStateError）",
+  );
+  // 这条样式标签得摘掉：它晚于 styles.css、选择器同是 `.sheet`，留着就把 `sheet-up` 顶掉了，
+  // 后面 5d 靠入场动画中途量偏移那一条会变成空跑（面板根本不动，差 0 怎么都成立）。
+  await page.evaluate(() => {
+    for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-pulse")) tag.remove();
+  });
+  // 5c-quater. `playbackRate` 归零的动画 `finish()` 也抛 InvalidStateError（spec 明文），同样得能拖。
+  await page.evaluate(() => {
+    const anim = document.querySelector(".sheet").animate([{ opacity: 1 }, { opacity: 0.9 }], { duration: 400 });
+    anim.playbackRate = 0;
+  });
+  await drag(20, 0);
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "496px",
+    "挂着 playbackRate=0 的动画时抓手照常拖（496px）",
+  );
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
@@ -341,6 +485,7 @@ try {
     // 显示出来那一刻入场动画（`sheet-up`，260ms）照样会演：**动画中途**也要贴着 ——
     // 首次挂载那轮 rAF 早就收工了，只靠 ResizeObserver 那一下（量在动画第一帧）会差一个位移。
     await new Promise((r) => setTimeout(r, 100));
+    const animName = getComputedStyle(panel).animationName;
     const mid = panel.getBoundingClientRect();
     const midGrip = grip.getBoundingClientRect();
     const midDy = Math.round(mid.bottom - midGrip.bottom);
@@ -348,6 +493,7 @@ try {
     const p = panel.getBoundingClientRect();
     const g = grip.getBoundingClientRect();
     return {
+      animName,
       midDy,
       w: Math.round(p.width),
       h: Math.round(p.height),
@@ -357,6 +503,10 @@ try {
   });
   ok(reopened.w === 600 && reopened.h === 430, `hidden 再显示后尺寸是拖过的 ${reopened.w}×${reopened.h}（期望 560+40 × 400+30）`);
   ok(reopened.dx === 0 && reopened.dy === 0, `hidden 再显示后抓手重新贴角（差 ${reopened.dx},${reopened.dy}）`);
+  ok(
+    reopened.animName === "sheet-up",
+    `5d 的前提成立：重开时演的是入场动画 ${reopened.animName}（被别的规则顶掉就成了空跑）`,
+  );
   ok(Math.abs(reopened.midDy) <= 2, `hidden 再显示后，入场动画**中途**抓手也贴着面板（差 ${reopened.midDy}）`);
 
   // ---------------------------------------------------------------- 5e. 挂上去的时候就是 hidden（内网通选文件浮层 / 随手问起步就是这种）
@@ -695,7 +845,24 @@ try {
         list.className = "peer-pick-list";
         panel.append(list);
         app.append(panel);
-        return { want, pads, list: getComputedStyle(list).paddingRight };
+        const peerPick = getComputedStyle(list).paddingRight;
+        // 随手问的抓手在左缘（D465）：底栏不该再多让一截，得跟上方列表同一条右边界。
+        app.replaceChildren();
+        const sp = document.createElement("div");
+        sp.className = "win-grip-panel";
+        const sList = document.createElement("div");
+        sList.className = "scratch-list";
+        const sFoot = document.createElement("div");
+        sFoot.className = "scratch-foot";
+        sp.append(sList, sFoot);
+        app.append(sp);
+        return {
+          want,
+          pads,
+          list: peerPick,
+          scratchList: getComputedStyle(sList).paddingRight,
+          scratchFoot: getComputedStyle(sFoot).paddingRight,
+        };
       }, FOOT_CLASSES);
       // 变量没定义时 padding 读回来是 "0px"（不是空串）—— `Boolean("0px")` 是真，后面「全部让出 0px」会一起假绿。
       // 所以要断言解析出来**大于 0**。
@@ -708,6 +875,12 @@ try {
         `真 dist 里 ${FOOT_CLASSES.length} 个 footer 类全部让出 ${measured.want}${notPadded.length ? `（没让：${notPadded.map(([k, v]) => `${k}=${v}`).join(", ")}）` : ""}`,
       );
       ok(measured.list === measured.want, `没有底栏的窗（选人浮层的列表）也让出 ${measured.want}（${measured.list}）`);
+      ok(
+        Number.parseFloat(measured.scratchFoot) > 0 &&
+          measured.scratchFoot === measured.scratchList &&
+          measured.scratchFoot !== measured.want,
+        `随手问底栏不让位（抓手已到左缘）：底栏 ${measured.scratchFoot} = 列表 ${measured.scratchList}，不是抓手让位的 ${measured.want}`,
+      );
       await page2.context().close();
     }
   }

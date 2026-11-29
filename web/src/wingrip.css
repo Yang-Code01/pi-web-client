@@ -13,6 +13,8 @@
  */
 :root {
   --win-grip-size: 18px;
+  /* 抽屉（`edge: "left"`）左缘那条竖条的宽度。它只在这份表里用，不参与底栏让位。 */
+  --win-grip-x: 12px;
   /* 底栏右下角要给抓手让出的距离：抓手正好压住「确定 / 保存」那颗按钮的角，多留 8px 呼吸。 */
   --win-grip-foot-pad: calc(var(--win-grip-size) + 8px);
 }
@@ -32,6 +34,26 @@
 .win-grip:focus-visible { outline: 2px solid var(--accent-dim, rgba(0, 122, 255, 0.45)); outline-offset: -2px; border-radius: 4px; }
 /* 终端那扇的抓手贴在它自己的角上：窗口那一支由 JS 按面板 rect 摆位，dock 不需要也不该走那套。 */
 .term-dock > .win-grip { right: 0; bottom: 0; }
+
+/*
+ * 抽屉式窗口（`edge: "left"`，随手问）的左缘：一条与面板等高的竖条，横向拖改宽度。
+ * 高度由 JS 按面板 rect 写（inline），宽度由 `--win-grip-x` 说了算（:root 里，默认 12px）。
+ * 中间那道短竖条默认就半透明地露着 —— 全藏起来的话没人知道这里能拉；悬停 / 拖动 / 聚焦时点亮。
+ */
+.win-grip-x {
+  width: var(--win-grip-x); height: auto;
+  cursor: ew-resize;
+}
+.win-grip-x::after {
+  content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 3px; height: 46px; border: 0; border-radius: 2px;
+  background: var(--faint, #8a8a8e); opacity: 0.45;
+  transition: opacity var(--dur-1, 140ms) var(--ease, ease);
+}
+.win-grip-x:hover::after, .win-grip-x.dragging::after, .win-grip-x:focus-visible::after {
+  background: var(--accent, #007aff); opacity: 1;
+}
+.win-grip-x:focus-visible { outline-offset: -1px; }
 
 /* 底栏给抓手让位（`--win-grip-foot-pad` = 边长 + 8px）：那 18px 的角正好压住右下角那颗按钮。
    **这一页只有 `.pfoot`**（选文件浮层的底栏，`peer.css` 里定义）。主界面那一长串 footer 类

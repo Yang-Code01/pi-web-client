@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText } =
+const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -48,6 +48,7 @@ const state = (over = {}) => ({
   summary: "",
   startedAt: new Date().toISOString(),
   endedAt: "",
+  stopping: false,
   config: { mode: "pr", pr: 747, branch: "feat/x", maxRounds: 10, autoMerge: false, models: { a: { provider: "p", model: "a", label: "A" }, b: { provider: "p", model: "b", label: "B" } }, repo: "/r" },
   merge: { pr: 747, state: "waiting", note: "" },
   ...over,
@@ -77,12 +78,24 @@ test("阶段条：不超过 6 轮时全给出来，且按轮号升序（乱序�
 
 test("状态词：跳过 ≠ 签收", () => {
   assert.equal(roundStatusLabel({ status: "skipped" }), "已跳过");
+  assert.equal(roundStatusLabel({ status: "stopped" }), "已停止");
   assert.equal(roundStatusLabel({ status: "clean" }), "零意见");
   assert.notEqual(roundStatusLabel({ status: "skipped" }), roundStatusLabel({ status: "clean" }));
 });
 
+test("已停止的轮次：阶段条归 skip，结论写「已停止 · 原因」", () => {
+  const stopped = round(1, { status: "stopped", note: "user-stopped" });
+  const st = state({ rounds: [stopped], cur: 1, status: "paused" });
+  assert.equal(stageClass(stopped, st), "skip", "先判 stopped，别落到 failed");
+  assert.equal(roundResult(stopped), "已停止 · 你按了停止");
+});
+
 test("轮次上的说明：桥只给码，这里翻成人话；认不出来的原样给", () => {
   assert.equal(noteText("skipped"), "你跳过了这一轮");
+  assert.equal(noteText("user-stopped"), "你按了停止");
+  assert.equal(noteText("migrated"), "早先停在这一轮，结果没收口");
+  assert.equal(errorText({ errorCode: "child_no_output", error: "90 秒没有任何输出" }), "评审进程 90 秒没有任何输出，被当成卡住中止");
+  assert.equal(errorText({ errorCode: "weird", error: "网关掉线" }), "网关掉线");
   assert.equal(noteText("stale"), "桥重启了，这一轮没跑完");
   assert.equal(noteText(""), "");
   assert.equal(noteText("模型写的一句理由"), "模型写的一句理由");
@@ -102,11 +115,14 @@ test("抬头那枚状态：跑着给轮次、签收给结论", () => {
   assert.equal(statePill(state({ status: "merged" })).tone, "ok");
   assert.equal(statePill(state({ status: "paused", cur: 4 })).tone, "warn");
   assert.equal(statePill(state({ status: "stopped" })).text, "已停止");
+  assert.equal(statePill(state({ status: "running", cur: 3, stopping: true })).text, "停止中 · 第 3 轮");
+  assert.equal(statePill(state({ status: "running", cur: 3, stopping: true })).tone, "stop");
 });
 
 test("正在干什么：合并在跑时说的是合并", () => {
   assert.match(waitText(state({ wait: "merge", status: "running" })), /合并 PR #747/);
   assert.match(waitText(state({ wait: "fix", status: "running" })), /修完/);
+  assert.match(waitText(state({ status: "running", stopping: true })), /改完就停/);
   assert.equal(waitText(state({ status: "signed" })), "");
 });
 

@@ -318,7 +318,7 @@ const TOPBAR_ICON = {
 } satisfies Record<string, IconName>;
 
 /**
- * 输入框下沿那四颗按钮的图标（D464）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
+ * 输入框下沿那四颗按钮的图标（D468）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
  * 开着名称时也是「图标 + 文字」，切换只让文字进出，形状与位置不跳。
  */
 const HINT_ICON = {
@@ -558,6 +558,10 @@ export class App {
   private autoRoundNo = 0;
   /** 用户在自动评审跑着时按了发送、并在确认框里选了「接管」：这一下不再弹第二次。 */
   private autoTakeover = false;
+  /** 编辑自动评审后等桥回一帧：回执到了才说「已更新」，别抢在保存前报成功。 */
+  private autoUpdatePending: { sessionId: string; id: string } | null = null;
+  /** 保存回执的超时定时器：回执到了要清掉，别留一个 10 秒后才跑的空回调。 */
+  private autoUpdateTimer: number | null = null;
   /** 定时补问一次：页面重连后没人触发重画时，光靠 render 里的自愈等不到下一次重画。 */
   private reviewRetryTimer: number | null = null;
   /**
@@ -916,15 +920,7 @@ export class App {
   private copilot: CopilotView | null = null;
   private rate = 0;
   private turnAt: number | null = null;
-  /** What pi is doing right now, for the status line under the composer ("" = just running). */
-  private activity = "";
   private runSince: number | null = null;
-  /** Q-029: the hover card opens only after a deliberate hover, then stays until a click outside. */
-  private peekTimer = 0;      // 3 秒之后转成「驻留」
-  private peekGrace = 0;      // 离开状态的宽限期（卡片与状态行之间有 8px 空隙）
-  private peekOpen = false;
-  private peekSticky = false; // 停留够 3 秒：鼠标离开也不再关
-  private peekWired = false;  // document 上的点击/键盘监听只挂一次
   private hintStatus: HTMLElement | null = null;
   /** 状态行最前面的路径入口；cwd 在仓库里时同一颗里带分支标记（见 paintCwdChipContent）。 */
   private cwdChip: HTMLButtonElement | null = null;
@@ -1040,8 +1036,6 @@ export class App {
   private termWantAt = 0;
   /** Outcome of the last delete, shown above the manager's footer (the transcript is behind the sheet). */
   private mgrNote = "";
-  /** Tool calls seen in the current turn, for the activity popover. */
-  private stepCount = 0;
   /** #93: 横栏里那三样（胶囊 / 「＋N」 / 浮层）是共用组件，这里只留外壳 —— 它自己管焦点。 */
   private pillBar!: PillBar<SessionState>;
   /** D389 提醒中心：★ 行右端那颗角标 + 清单 + 吐司。 */
@@ -2139,6 +2133,8 @@ export class App {
     }
     this.switchDraft(id);
     this.currentId = id;
+    // 换会话了：上一个会话的「等保存回执」不能跨过来误弹。
+    this.autoUpdatePending = null;
     // D374：打开会话就归它所在的那一组 —— 页面记的空工作区让位（否则横杠会晚一拍才跟上）。
     this.setSelectedWs(null);
     if (this.sessionReclaimId !== id && this.sessionReclaimEl) this.sessionReclaimEl.hidden = true;
@@ -2196,7 +2192,6 @@ export class App {
     this.rateAt = 0;
     this.turnAt = null;
     this.turnChars = { cjk: 0, other: 0 };
-    this.activity = "";
     this.runSince = null;
   }
 
@@ -2448,6 +2443,7 @@ export class App {
             this.switchDraft(nextId);
           }
           this.currentId = nextId;
+          this.autoUpdatePending = null;
           // D374：有会话就有归属 —— 页面记的空工作区让位（新建的会话也是从这条帧进来的，
           // 它不走 `openSession()`，所以这一句不能只写在那边）。
           this.setSelectedWs(null);
@@ -2657,7 +2653,6 @@ export class App {
         const text = String(msg.text ?? "");
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
-        this.setActivity(field === "thinking" ? tr("思考中") : tr("正在写回复"));
         this.refreshExecClock();
         break;
       // 帧表：usage / stats / copilot / ctxlog 这四个臂的「改哪些字段 + 重画哪些东西」都搬进了
@@ -2716,14 +2711,8 @@ export class App {
         this.chat.toolEvent(msg.phase, msg);
         if (msg.phase === "start") {
           this.setExecPhase("tool");
-          // Q-024: the line under the composer names the tool and stops there. A bash command used to
-          // be pasted after it (up to 120 chars, usually cut mid-path) while the hover card (Q-017)
-          // already carries the full summary, args, output and thinking — the line was pure noise.
-          this.stepCount += 1;
-          this.setActivity(tr("正在执行 {p1}", { p1: msg.name ?? "工具" }));
         } else if (msg.phase === "end") {
           this.setExecPhase("waiting");
-          this.setActivity(tr("思考中"));
         }
         if (msg.phase !== "update" && this.execTabLive()) this.renderQueue();
         break;
@@ -2858,6 +2847,7 @@ export class App {
             idleMs: Number(msg.lifecycle?.idleMs ?? 0),
             archiveIdleMs: Number(msg.lifecycle?.archiveIdleMs ?? 0),
             watermarkBytes: Number(msg.lifecycle?.watermarkBytes ?? 0),
+            autoReviewExempt: msg.lifecycle?.autoReviewExempt !== false,
           },
         };
         // D120 / #78：`saved` 只在回答一次阈值写入时出现。
@@ -2903,7 +2893,19 @@ export class App {
         const state = (msg.state ?? null) as AutoStateView | null;
         if (state) this.reviewAutoStates.set(sessionId, state);
         else this.reviewAutoStates.delete(sessionId);
-        if (msg.error) this.flashToast(String(msg.error), true, 8000);
+        const updateId = String(msg.updateId ?? "");
+        const ack = this.autoUpdatePending;
+        if (msg.error) {
+          // 只有本次 update 的回执才清掉 pending；别的广播 / 别的请求出错不能替它收尾。
+          if (ack && ack.sessionId === sessionId && updateId && ack.id === updateId) this.clearAutoUpdate();
+          this.flashToast(String(msg.error), true, 8000);
+        }
+        // 桥每次状态迁移都会广播 review.auto；必须用 updateId 认出「这是 update 的回执」，
+        // 否则跑着的任意一轮推进都会被当成保存成功。
+        if (ack && ack.id === updateId && ack.sessionId === sessionId && sessionId === this.currentId && !msg.error) {
+          this.clearAutoUpdate();
+          this.flashToast(tr("已更新后续轮次"), false, 4000);
+        }
         if (sessionId === this.currentId) {
           const before = this.reviewAuto?.status ?? "";
           this.reviewAuto = state;
@@ -4312,14 +4314,6 @@ export class App {
     this.execPhase = phase;
   }
 
-  private setActivity(text: string): void {
-    if (this.activity === text) return;
-    // Q-024: the step counter is bumped in the tool branch now. Counting here relied on the text
-    // changing every call, which stopped being true once the line dropped the command summary.
-    this.activity = text;
-    this.fillHintStatus();
-  }
-
   /**
    * Q-021: ask the bridge which branch this session's cwd is on. No session / empty cwd / not a
    * repository all land on `null`, which means "keep the key hints" — never an empty placeholder.
@@ -4402,73 +4396,7 @@ export class App {
     this.reposSheet = sheet;
   }
 
-  /** The line under the composer: what pi is doing and for how long, or the key hints when idle. */
-  /**
-   * Q-029: the card is a peek, not a panel — it opens the moment the pointer arrives, closes again
-   * if the pointer leaves before you have had a chance to read it (3 seconds), and only then becomes
-   * sticky: after that it survives the pointer leaving and goes away on a click outside it (or Esc).
-   */
-  private wireHintPeek(): void {
-    // Q-029 follow-up: hovering the *words* opens the card, not the whole strip — the status row
-    // spans the composer's full width, so binding the row meant the card popped up whenever the
-    // pointer crossed the bottom of the chat area. The hover targets are set up by wirePeekTarget().
-    if (this.peekWired) return;
-    this.peekWired = true;
-    // Document-level listeners are bound once: renderChat() rebuilds the composer (and this line
-    // with it), and a listener per rebuild would leave detached boxes behind — every click would
-    // then look like an "outside" click on some stale copy. The live element is looked up instead.
-    document.addEventListener("pointerdown", (ev) => {
-      if (!this.peekOpen) return;
-      const live = this.hintStatus;
-      const target = ev.target as Node | null;
-      if (live && target && live.contains(target)) return;
-      this.closeHintPeek();
-    }, true);
-    window.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") this.closeHintPeek();
-    });
-  }
-
-  /** One of the bits that count as "the thing you are pointing at": label, clock, or the card. */
-  private wirePeekTarget(target: HTMLElement): void {
-    if (target.dataset.peekWired) return;
-    target.dataset.peekWired = "1";
-    target.addEventListener("pointerenter", () => {
-      if (this.runSince == null) return;
-      if (this.peekGrace) { window.clearTimeout(this.peekGrace); this.peekGrace = 0; }
-      if (this.peekOpen) return;
-      this.peekOpen = true;
-      this.peekSticky = false;
-      this.fillHintStatus();
-      if (this.peekTimer) window.clearTimeout(this.peekTimer);
-      this.peekTimer = window.setTimeout(() => {
-        this.peekTimer = 0;
-        // Staying this long means the user is reading: don't yank it away when they move off.
-        if (this.peekOpen) this.peekSticky = true;
-      }, PEEK_DELAY_MS);
-    });
-    // Leaving early closes it — after a short grace, so hopping between the label, the clock and the
-    // card (a few pixels apart) doesn't count as "moved away".
-    target.addEventListener("pointerleave", () => {
-      if (!this.peekOpen || this.peekSticky || this.peekGrace) return;
-      this.peekGrace = window.setTimeout(() => {
-        this.peekGrace = 0;
-        if (!this.peekSticky) this.closeHintPeek();
-      }, PEEK_GAP_MS);
-    });
-  }
-
-  private closeHintPeek(): void {
-    if (this.peekTimer) window.clearTimeout(this.peekTimer);
-    if (this.peekGrace) window.clearTimeout(this.peekGrace);
-    this.peekTimer = 0;
-    this.peekGrace = 0;
-    if (!this.peekOpen) return;
-    this.peekOpen = false;
-    this.peekSticky = false;
-    this.fillHintStatus();
-  }
-
+  /** The line under the composer: the cwd chip and, while a run is going, the spinner and 中断. */
   private fillHintStatus(): void {
     this.paintHintStatus();
     const box = this.hintStatus;
@@ -4518,6 +4446,7 @@ export class App {
     // 也是「新会话为什么慢」在界面上的那一半答案。
     if (this.session?.starting) {
       box.className = "hint-status starting";
+      box.dataset.mood = "";
       box.replaceChildren(el("span", "act-spin"), el("span", "", tr("pi 正在启动（加载扩展，通常几秒）…")));
       // #199: 桥把启动期收下的消息拿着 —— 人反悔了就在这里整批退回来（Esc 是同一个动作）。
       this.paintWithdraw(box);
@@ -4526,14 +4455,8 @@ export class App {
     const running = Boolean(this.session?.running);
     if (!running) {
       this.runSince = null;
-      // Q-029: a card must not outlive the run it describes — close it and drop its timers.
-      if (this.peekTimer) window.clearTimeout(this.peekTimer);
-      if (this.peekGrace) window.clearTimeout(this.peekGrace);
-      this.peekTimer = 0;
-      this.peekGrace = 0;
-      this.peekOpen = false;
-      this.peekSticky = false;
       box.className = "hint-status";
+      box.dataset.mood = "";
       // 路径 chip 独占这一行（分支标在它里面）；只有没有 cwd 的会话才退回按键提示。
       // Enter/Shift+Enter/粘贴的完整说明在 chip 的 title 里，输入框的占位符也写着 Enter 发送。
       if (this.cwdChip) box.replaceChildren();
@@ -4542,58 +4465,28 @@ export class App {
       return;
     }
     if (this.runSince == null) this.runSince = Date.now();
+    // 运行中只留「转圈 + 中断」：文字（思考中 / 正在执行…）、秒数、悬停详情都搬到了右栏
+    // 「执行 → 现在」。等待回答 / 等你批准仍需文字和秒数，所以那两行照旧。
     const waiting = this.asks.length ? tr("等你回答上面的问题") : this.approvals.length ? tr("等你批准") : "";
-    const what = waiting || this.activity || tr("运行中");
-    let spin = box.querySelector<HTMLElement>(".act-spin");
-    let text = box.querySelector<HTMLElement>(".act-text");
-    let time = box.querySelector<HTMLElement>(".act-time");
-    if (!spin || !text || !time) {
-      spin = el("span", "act-spin");
-      text = el("span", "act-text");
-      time = el("span", "act-time");
+    const mood = waiting ? "wait" : "busy";
+    // 两种等待态（问 / 批准）都算 wait：只看 mood 会让文案停在上一条，所以文案变了也要重建。
+    const staleLabel = Boolean(waiting) && box.querySelector(".act-text")?.textContent !== waiting;
+    if (box.dataset.mood !== mood || staleLabel) {
+      box.dataset.mood = mood;
       const stop = el("button", "btn danger", tr("中断"));
       stop.dataset.act = "interrupt";
       stop.title = tr("中断当前回复");
       stop.onclick = () => this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-      box.replaceChildren(spin, text, time, stop);
-      // Q-029: only the label, the clock and the card are hover targets — not the rest of the row.
-      this.wirePeekTarget(text);
-      this.wirePeekTarget(time);
+      box.replaceChildren(...(waiting
+        ? [el("span", "act-spin"), el("span", "act-text", waiting), el("span", "act-time"), stop]
+        : [el("span", "act-spin"), stop]));
     }
-    box.className = `hint-status busy${waiting ? " wait" : ""}${this.peekOpen ? " peek" : ""}`;
-    text.textContent = what;
-    text.title = "";
-    const secs = Math.max(0, Math.round((Date.now() - this.runSince) / 1000));
-    const dur = secs >= 60 ? tr("{p1}分{p2}秒", { p1: Math.floor(secs / 60), p2: String(secs % 60).padStart(2, "0") }) : tr("{p1}秒", { p1: secs });
-    time.textContent = dur;
-    // 运行态不再挂第二颗分支尾标：路径 chip 一直在最前面，分支标就在它里面。
-    // Hover detail: the whole activity string, not the truncated one in the line itself.
-    let pop = box.querySelector<HTMLElement>(".act-pop");
-    if (!pop) {
-      pop = markSurface(el("div", "act-pop"), "menu");
-      box.append(pop);
-      this.wirePeekTarget(pop);
+    box.className = `hint-status busy${waiting ? " wait" : ""}`;
+    if (waiting) {
+      const secs = Math.max(0, Math.round((Date.now() - this.runSince) / 1000));
+      const time = box.querySelector<HTMLElement>(".act-time");
+      if (time) time.textContent = secs >= 60 ? tr("{p1}分{p2}秒", { p1: Math.floor(secs / 60), p2: String(secs % 60).padStart(2, "0") }) : tr("{p1}秒", { p1: secs });
     }
-    // Q-017: everything the run has already handed us — the tool, its args, the output so far and
-    // the thinking tail. All of it is local state; the protocol is untouched.
-    const live = this.chat.liveInfo();
-    // Waiting beats "thinking": the line and the card must never disagree about what is happening.
-    const headline = waiting ? (this.approvals.length ? `${waiting} · ${this.approvals[0].title}` : waiting) : this.activity || what;
-    const rows: HTMLElement[] = [el("div", "act-pop-main", headline)];
-    const row = (label: string, value: string, cls = ""): HTMLElement => {
-      const line = el("div", `act-pop-row${cls ? ` ${cls}` : ""}`);
-      line.append(el("span", "act-pop-label", label), el("span", "act-pop-val", value));
-      return line;
-    };
-    if (live.name) rows.push(row(tr("工具"), [live.name, live.summary].filter(Boolean).join(" · ")));
-    const args = oneLine(live.args ?? "", 220);
-    if (args) rows.push(row(tr("参数"), args, "args"));
-    const output = tailText(live.output ?? "", 6, 420);
-    if (output) rows.push(row(tr("输出"), output, "out"));
-    const thinking = tailText(live.thinking ?? "", 3, 240);
-    if (thinking) rows.push(row(tr("思考"), thinking, "think"));
-    rows.push(el("div", "act-pop-meta", tr("已运行 {p1}{p2}", { p1: dur, p2: this.stepCount > 1 ? tr(" · 本轮第 {p1} 次工具调用", { p1: this.stepCount }) : "" })));
-    pop.replaceChildren(...rows);
     this.paintWithdraw(box);
   }
 
@@ -5810,7 +5703,7 @@ export class App {
       btn.disabled = offline;
       btn.title = tr("点一下隐藏「{p1}」", { p1: name });
       btn.setAttribute("aria-label", btn.title);
-      // D464：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
+      // D468：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
       const ic = hintIcon(id);
       if (ic) {
         const box = el("span", "ic");
@@ -5842,7 +5735,7 @@ export class App {
     }
     bar.append(seg);
     /**
-     * D464：名称（`labels`）显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
+     * D468：名称（`labels`）显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
      * 点一下当场写 `ui.set`，等桥的广播回来再重画 —— 和点亮方块同一条路，本地不留副本。
      */
     const names = el("input", "") as HTMLInputElement;
@@ -6055,7 +5948,7 @@ export class App {
     if (forcedNarrow.length) root.dataset.chromeNarrow = forcedNarrow.join(" ");
     else delete root.dataset.chromeNarrow;
     /**
-     * D464：名称显不显示也只是一个根标记（`data-chrome-labels="off"`），不重建任何按钮 ——
+     * D468：名称显不显示也只是一个根标记（`data-chrome-labels="off"`），不重建任何按钮 ——
      * 「宽屏也照窄屏那样只画图标」就靠样式表那一条选择器，两处共用一套。
      */
     if (this.uiPrefs.labels) delete root.dataset.chromeLabels;
@@ -8042,7 +7935,14 @@ export class App {
     nameField.placeholder = tr("新会话");
     nameField.maxLength = 120;
     // #487：交接过来的名字先填上，可改可清；空串等于不填（票号取完是空的时候）。
-    nameField.value = (preset?.name?.trim() ?? "").slice(0, nameField.maxLength);
+    // `maxLength` 只管打字、管不到程序赋值，所以自己截：120 个 UTF-16 码元（桥在 `sessions.ts:1409`
+    // 也是按单位数拒的），切点正落在代理对中间时少收一个，否则名字里会留半个 emoji。
+    const presetName = preset?.name?.trim() ?? "";
+    const budget =
+      presetName.length > nameField.maxLength && /[\uD800-\uDBFF]/.test(presetName.charAt(nameField.maxLength - 1))
+        ? nameField.maxLength - 1
+        : nameField.maxLength;
+    nameField.value = presetName.slice(0, budget);
     // 名字旁边给它一个标签：这排三个框（名字 / 路径 / 筛选）以前长得一模一样，分不出哪个是必填的。
     const nameLabel = el("label", "ns-namelbl", tr("名字"));
     nameLabel.htmlFor = nameField.id;
@@ -12178,8 +12078,8 @@ export class App {
       const notesHost: NotesHost = {
         send: (msg) => this.socket.send(msg),
         notes: () => this.notes,
-        prefill: (text) => this.prefill(text),
-        newSessionWith: (text) => this.newSessionWith(text),
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
       };
       const sheet = new NotesSheet(notesHost);
       sheet.onClose = () => {
@@ -14144,7 +14044,6 @@ export class App {
     this.hintStatus = status;
     // 路径先造出来，`fillHintStatus()` 会把它接到状态行最前面（每次重画都得接一次）。
     this.cwdChip = s?.cwd ? this.cwdChipNode(s.cwd) : null;
-    this.wireHintPeek();
     this.fillHintStatus();
     hint.append(status);
     const tools = el("div", "hint-tools");
@@ -15552,6 +15451,8 @@ export class App {
     sleepAll.title = tr("把所有空闲的会话休眠掉：消息都在，下一条消息唤醒；正在跑的一轮不动。");
     sleepAll.disabled = stats.running === 0;
     sleepAll.onclick = () => {
+      const reviewing = this.activeAutoReviewCount();
+      if (reviewing > 0 && !window.confirm(tr("有 {p1} 个会话正在自动评审：它们会被休眠（这是手动操作，不受豁免开关影响）。继续吗？", { p1: String(reviewing) }))) return;
       this.sleepAllReceipt = null;
       this.socket.send({ type: "runtime.sleepAll" });
       this.paintSettings();
@@ -15561,7 +15462,9 @@ export class App {
     const stopAll = el("button", "btn danger", tr("全部停止")) as HTMLButtonElement;
     stopAll.title = tr("把壳、桥和所有会话一起停掉：页面会断，要重新启动才回来。");
     stopAll.onclick = () => {
-      if (!window.confirm(tr("这会停掉壳、桥和所有会话（包括正在跑的一轮）。继续吗？"))) return;
+      const reviewing = this.activeAutoReviewCount();
+      const extra = reviewing > 0 ? tr("其中 {p1} 个正在自动评审。", { p1: String(reviewing) }) : "";
+      if (!window.confirm(tr("这会停掉壳、桥和所有会话（包括正在跑的一轮）。{p1}继续吗？", { p1: extra }))) return;
       this.stopAllReceipt = tr("正在停：壳会先收会话再退出。");
       void api.hostStop().then(
         () => {
@@ -15578,6 +15481,7 @@ export class App {
     const actions = el("div", "runtime-actions");
     actions.append(sleepAll, stopAll);
     body.append(this.stSection(tr("进程"), actions));
+    body.append(this.stSection(tr("自动评审"), this.runtimeAutoReview(stats)));
     if (this.sleepAllReceipt) body.append(el("div", "runtime-sleep-all", sleepAllText(this.sleepAllReceipt)));
     if (this.stopAllReceipt) body.append(el("div", "runtime-sleep-all", this.stopAllReceipt));
     body.append(
@@ -15603,6 +15507,46 @@ export class App {
       body.append(list);
     }
     body.append(this.stSection(tr("回收阈值")), this.runtimeThresholds(stats));
+  }
+
+  /** 运行时里那颗「自动评审豁免」开关：默认开，关掉就回到今天的三条回收规则。 */
+  private runtimeAutoReview(stats: RuntimeStats): HTMLElement {
+    const on = stats.lifecycle.autoReviewExempt;
+    const box = el("div", "runtime-exempt");
+    const card = el("button", `rv-auto-sw-card ${on ? "on" : ""}`) as HTMLButtonElement;
+    card.type = "button";
+    const txt = el("span", "txt");
+    txt.append(
+      el("b", "", tr("自动评审期间不回收会话")),
+      el(
+        "i",
+        "",
+        on
+          ? tr("空闲休眠、归档后释放、内存水位都不碰在跑的自动评审；到水位的 2 倍只暂停后续轮次，不取消当前轮。不保护：评审子进程的 30 分钟闸与 90 秒无输出闸；审批 / 询问的过期照旧。")
+          : tr("关闭后与以前一样：空闲 / 归档 / 水位三条规则照常收会话；正在评的一轮可能被收掉。"),
+      ),
+    );
+    card.append(txt, el("span", `sw ${on ? "on" : ""}`));
+    card.onclick = () => {
+      this.act(() =>
+        this.socket.send({
+          type: "runtime.settings",
+          idleMs: stats.lifecycle.idleMs,
+          archiveIdleMs: stats.lifecycle.archiveIdleMs,
+          watermarkBytes: stats.lifecycle.watermarkBytes,
+          autoReviewExempt: !on,
+        }),
+      );
+    };
+    box.append(card);
+    return box;
+  }
+
+  /** 有几个会话正在自动评审（运行时的手动操作提示用；状态帧可能只到过部分会话）。 */
+  private activeAutoReviewCount(): number {
+    let n = 0;
+    for (const state of this.reviewAutoStates.values()) if (state.status === "running") n++;
+    return n;
   }
 
   /**
@@ -20409,7 +20353,10 @@ export class App {
    * 那条 head 分支的检出 —— 以前页面拿「分支还没读到」当「对得上」放行，也是同一个漏洞。
    */
   private autoWhy(view: { missingWhy: string }): string {
-    if (this.reviewAuto?.status === "running") return tr("这个会话已经有一条自动评审在跑了");
+    const st = this.reviewAuto;
+    if (st?.status === "running" && st.stopping) return tr("正在等这一轮改完再停，暂时不能再开一条");
+    if (st?.status === "running" && st.wait === "merge") return tr("正在合并 PR，等合并结束再改");
+    if (st?.status === "running") return tr("这个会话已经有一条自动评审在跑了");
     return view.missingWhy || "";
   }
 
@@ -20423,6 +20370,26 @@ export class App {
     const view = this.reviewViewNow();
     const running = this.reviewAuto?.status === "running";
     return { canStart: view.canRun && !running, why: this.autoWhy({ missingWhy: view.missingWhy }) };
+  }
+
+  /**
+   * 「现在能不能改后续轮次」：跑着（且没在合并 / 收尾）或暂停着都行；终态只能重新开一条。
+   * 与桥端 `AutoRunner.update()` 的闸保持同一套判据 —— 页面先拦一次，桥再兜底。
+   */
+  private autoCanEdit(): boolean {
+    const state = this.reviewAuto;
+    if (!state) return false;
+    if (state.stopping || state.wait === "merge") return false;
+    return state.status === "running" || state.status === "paused";
+  }
+
+  /** 收掉「等保存回执」那点状态，连同 10 秒兜底定时器。 */
+  private clearAutoUpdate(): void {
+    this.autoUpdatePending = null;
+    if (this.autoUpdateTimer !== null) {
+      window.clearTimeout(this.autoUpdateTimer);
+      this.autoUpdateTimer = null;
+    }
   }
 
   /** 只算评审面板那份「现在能不能开跑」的视图（`reviewView` 的其余字段这里用不上）。 */
@@ -20480,6 +20447,7 @@ export class App {
         panel: {
           state: this.reviewAuto,
           ...this.autoGate(),
+          canEdit: this.autoCanEdit(),
           modeName: modeLabel(this.reviewAuto?.config.mode || this.reviewMode),
         },
         actions: {
@@ -20747,7 +20715,8 @@ export class App {
    * 可选链不能写成 `last?.models.a.provider`：`last` 在、`models` 不在时那一下会抛。
    */
   private autoSlotStart(slot: "a" | "b"): string {
-    const pick = slot === "a" ? this.autoSettingsLast?.models?.a : null;
+    const live = this.autoCanEdit() ? this.reviewAuto?.config.models[slot] : null;
+    const pick = live ?? (slot === "a" ? this.autoSettingsLast?.models?.a : null);
     if (!pick?.model) return "";
     return pick.provider ? `${pick.provider}/${pick.model}` : pick.model;
   }
@@ -20757,14 +20726,30 @@ export class App {
     if (!this.currentId) return;
     const effective = this.reviewEffectiveModel();
     const canMerge = this.reviewMode === "pr" && Number(this.reviewPr) > 0;
+    const live = this.reviewAuto;
+    const editing = live !== null && this.autoCanEdit();
+    // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
+    // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
+    const last: AutoSettingsValues | null =
+      editing && live
+        ? {
+            models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
+            maxRounds: live.config.maxRounds,
+            autoMerge: live.config.autoMerge,
+          }
+        : this.autoSettingsLast;
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
     const sheet = new AutoSettingsSheet({
       defaultModel: effective ? { provider: effective.provider, model: effective.id, label: effective.name } : null,
-      last: this.autoSettingsLast,
+      last,
       where,
       canMerge,
+      mode: editing ? "edit" : "start",
+      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 而新的一条是从第 1 轮开始的。
+      cur: editing && live ? live.cur : 0,
       onPick: (slot) => {
         // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
         this.openModelSheet(false, {
@@ -20773,6 +20758,30 @@ export class App {
         });
       },
       onStart: (values) => {
+        if (editing) {
+          // 只发桥端接受的字段：模式 / 范围 / 自动合并都不在这张窗里改。
+          sheet.close();
+          const pending = this.currentId
+            ? { sessionId: this.currentId, id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
+            : null;
+          this.autoUpdatePending = pending;
+          this.socket.send({
+            type: "review.auto.update",
+            sessionId: this.currentId,
+            updateId: pending?.id ?? "",
+            models: values.models,
+            maxRounds: values.maxRounds,
+          });
+          // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
+          if (pending) {
+            if (this.autoUpdateTimer !== null) window.clearTimeout(this.autoUpdateTimer);
+            this.autoUpdateTimer = window.setTimeout(() => {
+              if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
+              this.autoUpdateTimer = null;
+            }, 10_000);
+          }
+          return;
+        }
         // 与面板那颗按钮同一份判定（dialog 开着的时候状态帧还会回来）
         const gate = this.autoGate();
         if (!gate.canStart) {
@@ -23940,6 +23949,7 @@ export class App {
     // #224 复审：告诉桥「这张页面不再看它了」。否则桥还会对已关掉的页面投递、并把它当成功。
     this.socket.send({ type: "unsubscribe", sessionId: this.currentId });
     this.currentId = null;
+    this.autoUpdatePending = null;
     this.session = null;
     // 与 `openSession()` 换会话时清的是同一批：否则上一颗的待批 / 待答会挂进空态。
     this.resetSessionView();
@@ -24608,12 +24618,6 @@ type Prefs = {
    */
   consoleScale: number;
 };
-
-/** Q-029: how long the pointer has to rest on the activity line before the detail card opens. */
-/** How long the peek card must stay before it stops following the pointer (Q-029). */
-const PEEK_DELAY_MS = 3000;
-/** Grace after the pointer leaves, so crossing the 8px gap into the card isn't a "leave". */
-const PEEK_GAP_MS = 200;
 
 /** 默认字号只在这里写一份：滑杆刻度 `SIZE_STOPS` 也引用它，改默认值不会漏掉刻度。 */
 const DEFAULT_SCALE = 1.25;
@@ -25709,21 +25713,6 @@ function timeBucket(ts: number): TimeBucket {
   const monday = new Date(day);
   monday.setDate(day.getDate() - ((day.getDay() + 6) % 7));
   return ts >= monday.getTime() ? "week" : "older";
-}
-
-/** First `max` characters of a single line, with an ellipsis when it had to be cut. */
-function oneLine(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
-
-/** The tail of a stream: what just scrolled by matters, the beginning rarely does. */
-function tailText(text: string, maxLines: number, maxChars: number): string {
-  const lines = text.replace(/\r/g, "").split("\n").filter((line) => line.trim());
-  if (!lines.length) return "";
-  let tail = lines.slice(-maxLines).join("\n");
-  if (tail.length > maxChars) tail = `…${tail.slice(-maxChars)}`;
-  return tail;
 }
 
 /** 会话列表的时间戳：一分钟内「刚刚」，其余交给 Intl（D110）。 */

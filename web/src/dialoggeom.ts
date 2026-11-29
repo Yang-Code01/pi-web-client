@@ -82,6 +82,11 @@ export interface AttachOpts {
   panel?: HTMLElement;
   /** 最小宽高（面板 px）。默认 320×240。 */
   min?: [number, number];
+  /**
+   * `"left"`：抽屉式窗口只拉宽 —— 抓手是**面板左缘**一条竖直的条（不是右下角那个角），
+   * 横向拖改宽度，高度始终归样式表（抽屉是满高的）。默认宽高一起拉。
+   */
+  edge?: "left";
 }
 
 export interface WindowGeomHandle {
@@ -463,16 +468,18 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   const panel = opts.panel ?? (back.firstElementChild as HTMLElement | null);
   if (!panel) return null;
   const [minW, minH] = opts.min ?? [FLOOR_W, FLOOR_H];
+  const edgeX = opts.edge === "left";
   const spaces = (): Spaces => spacesOf(back, panel);
   /** 窄不窄看**遮罩空间**（视口 ÷ 宿主缩放）：与控制台自己的折叠档位（按面板宽）是两件事。 */
   const narrow = (): boolean => window.innerWidth / spaces().host < COMPACT;
 
   const grip = document.createElement("div");
-  grip.className = "win-grip";
+  grip.className = edgeX ? "win-grip win-grip-x" : "win-grip";
   grip.setAttribute("role", "separator");
+  if (edgeX) grip.setAttribute("aria-orientation", "vertical");
   grip.tabIndex = 0;
   // 屏幕阅读器与悬停提示说同一句话：这是什么、怎么用。
-  const label = tr("拖动调整窗口大小（双击复原）");
+  const label = edgeX ? tr("拖动左缘调整宽度（双击复原）") : tr("拖动调整窗口大小（双击复原）");
   grip.setAttribute("aria-label", label);
   grip.title = label;
   panel.classList.add("win-grip-panel");
@@ -497,6 +504,17 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   const place = (): void => {
     if (!shown()) return;
     newTick();
+    if (edgeX) {
+      // 左缘一条与面板等高的竖条：`left/top/height` 都在遮罩空间，rect 差要除以遮罩缩放；
+      // 宽度由 CSS 的 `--win-grip-x` 说了算。
+      const pr = panel.getBoundingClientRect();
+      const br = back.getBoundingClientRect();
+      const host = spaces().host;
+      grip.style.left = `${(pr.left - br.left) / host}px`;
+      grip.style.top = `${(pr.top - br.top) / host}px`;
+      grip.style.height = `${(pr.bottom - pr.top) / host}px`;
+      return;
+    }
     // 抓手是遮罩的直接子元素，`left/top` 在**遮罩空间**里（控制台窗口的遮罩与面板不是一个缩放）。
     // 边长用它**自己在这个空间里的布局尺寸**（offsetWidth）：两边同一套单位，所以面板右缘减掉它正好落在角上；
     // 别先 `Math.round` 再减 —— 缩放不是整数时（1.5×）视觉边缘落在小数上，四舍五入会差 1px。
@@ -506,6 +524,17 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     const host = spaces().host;
     grip.style.left = `${(pr.right - br.left) / host - size}px`;
     grip.style.top = `${(pr.bottom - br.top) / host - size}px`;
+  };
+
+  /**
+   * 只拉宽（`edge: "left"`）：高度永远归样式表，inline 高度一缕不留 —— 抽屉是 `height: 100%`，
+   * 写死一个高度就成了半截悬在半空。旧版本在这扇窗上存过的 `h` 不必迁移：`apply()` 只认 `w`，
+   * 那条记录不生效，等下一次真拖出宽度时被 `{ w }` 整条覆盖掉。
+   */
+  const fitWidth = (w: number): void => {
+    const { vw } = viewBox(spaces(), back);
+    clearBox(panel);
+    panel.style.width = `${Math.round(clampNum(w, Math.min(minW, vw), vw))}px`;
   };
 
   const apply = (): void => {
@@ -528,6 +557,16 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     grip.hidden = false;
     grip.tabIndex = 0;
     const geom = loadGeom(id);
+    if (edgeX) {
+      if (geom?.w === undefined) {
+        clearBox(panel);
+        place();
+        return;
+      }
+      fitWidth(geom.w);
+      place();
+      return;
+    }
     if (!geom || geom.w === undefined || geom.h === undefined) {
       // 没拖过：一次 inline 都不写，完全交给样式表（高度贴内容、抽屉满宽）。
       clearBox(panel);
@@ -549,6 +588,27 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   };
 
   const save = (): void => {
+    // 只拉宽的窗：宽度没变过（抓手上一按一松、纯纵向拖、↑/↓）就不落盘 —— 量到的要么是样式表
+    // 给的默认宽度、要么是 `apply()` 被视口夹过的值，记下来就是拿它覆盖用户原本的记忆。
+    if (edgeX) {
+      const pressed = pressW;
+      pressW = undefined;
+      const inline = panel.style.width;
+      const w = Math.round(panel.offsetWidth);
+      if (pressed !== undefined && w === pressed) return;
+      panel.style.width = "";
+      const base = Math.round(panel.offsetWidth); // 这一下顺带强制回流
+      panel.style.width = inline;
+      if (!inline) return;
+      // 拉回样式表那个宽度 = 用户把记忆“拉没了”：清掉条目，下次照样式表铺，
+      // 而不是把默认宽度记下来（那样一改样式表，抽屉就不跟了）。
+      if (w === base) {
+        clearGeom(id);
+        return;
+      }
+      saveGeom(id, { w });
+      return;
+    }
     const { w, h } = measureBox(panel);
     saveGeom(id, { w: Math.round(w), h: Math.round(h) });
   };
@@ -578,6 +638,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   // 还没挂上（多数调用点是 `back.append(sheet)` 之后、`overlay()` 之前）就等挂上再说 ——
   // 遮罩的内边距要挂进文档才量得到。
   let booted = false;
+  /** 抓手按下那一刻的宽度（`save()` 用来判断「拖动」还是「点一下」）；用完即清。 */
+  let pressW: number | undefined;
   if (shown()) {
     booted = true;
     apply();
@@ -605,25 +667,38 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   };
   settle();
 
+  // 按下那一刻的宽度：`save()` 靠它分辨「用户真拉了」与「只是点了一下抓手」（后者宽度是
+  // `apply()` 铺的，可能已经被视口夹小，拿它存回去就是永久丢掉了用户原来的记忆）。
+  grip.addEventListener("pointerdown", () => {
+    pressW = Math.round(panel.offsetWidth);
+  });
   dragFloat(
     grip,
     panel,
     "size",
     (box, dx, dy) => {
       newTick();
-      fitBox(box.w + dx, box.h + dy);
+      // 左缘往左拖 = 更宽，所以位移取反。`dx === 0` 也要走：`fitWidth` 写的是**绝对值**，
+      // 拖出去再拖回原处时这一帧不重写，宽度就停在上一帧那个值上了。
+      if (edgeX) fitWidth(box.w - dx);
+      else fitBox(box.w + dx, box.h + dy);
       place();
     },
     // `dragFloat` 的 `scale` 是「视觉 px → 面板 px」，与存盘同一套。
+    // 入场动画由 `dragFloat` 在按下时先演完，起点 rect 就是面板尺寸，不用另给布局尺寸（D463）。
     { scale: () => spaces().panel, inset: () => 0, pin: false, save },
   );
 
   grip.addEventListener("dblclick", reset);
   wireGripKeys(grip, {
     step: (dx, dy) => {
+      // 抽屉的抓手只认左右：↑/↓、Shift+↑/↓ 的 `dx` 都是 0，直接当没按过 —— 不然下面那句
+      // `save()` 会把「当前（样式表给的）宽度」当成用户选的宽度存下来，抽屉从此不再跟样式表。
+      if (edgeX && dx === 0) return;
       newTick();
       const now = measureBox(panel);
-      fitBox(now.w + dx, now.h + dy);
+      if (edgeX) fitWidth(now.w - dx);
+      else fitBox(now.w + dx, now.h + dy);
       save();
       place();
     },

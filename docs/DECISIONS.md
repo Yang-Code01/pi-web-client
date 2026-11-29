@@ -9348,7 +9348,76 @@ if (stop >= 0) {
 
 **代价。** ① 42 扇窗的底栏整体左移 10px，是一处看得见的视觉变化（留了截图）。② 三栏控制台与瀑布流（邮箱 / Jira / 记录 / 文件控制台 / 插件市场 / 技能商店）对宽高敏感，拉大拉小后要逐扇看一眼。③ 终端从自带实现换成公共骨架，是这次回归面最大的一处 —— 虽然逻辑等价（移动 / 右下角 / 顶边三条手势的参数照抄）。
 
-## D464 界面元素加一颗「显示名称」：关掉只留图标，顶栏与输入框下沿同一档（#773，用户记录 2026-11-29「是否显示名称，默认打开，关掉只显示图标」）
+## D464 菜单行 hover 成强调色实底时，行内自己也换了颜色的小字一起换墨水（用户 2026-11-29 截图「选中后，字内容看不清」）
+
+**问题。** 菜单 / 浮层统一打标 `data-mac-surface="menu"`，`mac.css` 那条 `:is(button,[role="menuitem"]):hover` 把整行涂成 `var(--accent)`、字换成 `var(--accent-ink)` —— 但只换了按钮**自己**的 `color`。行内自己写了颜色的东西不继承：Jira「交给 agent」菜单的 `.handoff-label`（`--text`）+ `.handoff-hint`（`--faint`）、提醒清单的 `.remind-row-body`（`--dim`）+ `.remind-row-meta`（`--faint`）+ `.remind-outcome`（`--ok`）。深色主题 + 绿色强调色实测：标题 1.86:1、副标题 1.27:1、提醒正文 **1.02:1**（正文与底色几乎同亮）、时间 1.27:1。已读行 `.remind-row.settled` 还带 `opacity: .62`，整行的底色与字一起洗淡，降到 1.0–1.2:1。
+
+**决定。**
+
+- **一条兜底规则**挂在 `mac.css` 那条 hover 规则后面：`[data-mac-surface="menu"] :is(button,[role="menuitem"]):not(:disabled):hover * { color: inherit }`。所有后代一起跟到强调色上的字色，不逐个点类名 —— 项目里已经有「18 + 5 个类名的两张名单」这个教训（#644），以后往菜单行里塞新的小字不用再回来补名单。
+- **行内自带不透明背景的表单控件不跟**：`[role="menuitem"]:hover :is(input, textarea, select) { color: var(--text) }`。置顶菜单「重命名」的就地输入框 `.pm-input`（`pinmenu.ts:72` 建、`styles.css:3819` 定样式：底 `--panel`、字 `--text`）就在一行 `button.pm-item.editing` 里，它没坐在强调色面上；跟着换成 `--accent-ink` 就是深字压深底 —— 深色主题 + 绿色强调色实测 **1.07:1**（评审提出，探针变异验证的也是 1.07）。虽然特异性与兜底那条同级（都是 3 个属性/类层），但它多一个元素层、又写在后面，所以稳赢；以后遇到另一种自带底色的控件再补进这条。
+- **语义图标同步退回文字色**：`.ico-danger / .ico-warn / .ico-ok` 加进 `styles.css` 里那串 `--ico-tint: currentColor` 名单（那段注释本来就写着「新的实心强调色面记得也加进这一串」）。
+- **压暗的菜单行 hover 时回满**：`opacity: 1` 写进同一条 hover 规则。0.62 / 0.72 的透明度会把「实心强调色 + 字」一起洗淡，hover 之后比不 hover 还难认；macOS 的菜单也不把悬停那一行dim着。`:not(:disabled)` 把失效行（`.remind-row.missing`）留在外面 —— 那种行没有 hover 面，本来就该是灰的。
+- **不改成半透明强调色、也不把菜单 hover 换成 `--panel-2`**：macOS 菜单就是实心强调色 + 反相字，改了等于把这个风格本身拆掉；修的是「只有一半字跟着换」。
+
+**守卫。** 新探针 `probes/menu-hover-ink.mjs`：真桥 + 真 Chromium，Jira 的几个 HTTP 口在浏览器层拦成假数据，把两处真的 hover 起来（Jira 交接菜单的第一项、提醒清单里未结算的一行、点成已读之后再 hover 一次），量**每个自带文字的元素**在它自己那层底色上的对比度。底色从 body 往下按 src-over 叠 `backgroundColor`，字色把祖先（含自己）的 `opacity` 乘进 alpha —— 偏保守（真实底色更暗、对比更高）。四组：mac-dark/midnight/light 配绿（用户截图那颗，深字 ink）+ mac-dark 配默认蓝（白字 ink 的一侧），每条 ≥ 3:1。修前这些字实测 1.00–1.86:1（标题 1.86、副标题 1.27、提醒正文 1.02），修后 **88 条全绿**（绿底深字 8.32、绿底白字 4.40、蓝底白字 3.65）。第四组量的是笔记 / 出错记录里那个「交给 agent」（`.note-handoff`，`notesheet.ts:1313` 的 `handoffMenu()`，出错记录的按钮也走它）—— 那扇要桥里先有一条笔记或一条失败账本才有按钮，所以在真页面里**逐字照抄那段标记**注入一支静态浮层：要验的是 `notes.css:471` 的 `.note-handoff button:hover { background: var(--line-soft) }` 会不会盖掉 mac 那条强调色 hover（特异性 0,3,3 : 0,2,1，不会），以及 `.handoff-label` / `.handoff-hint` 在这层实底上真的换了墨水；第五段是同一套注入法验 `.pin-menu` 的「重命名」行（`input.pm-input` 的字要仍等于 `--text`、对比度 ≥ 3）—— 去掉上面那条例外规则后这一段当场红（字 `rgb(29,29,31)` / 底 `rgb(35,35,37)` = 1.07:1）。每段的“量到几处字”都单独断言（`items.length >= N`），选择器一改到量不到东西就红，不会一条断言都不跑而静默全绿。回归：`reminders` / `mac-dialogs` / `mac-chat`（整页扫对比度 < 2）/ `queue-tabs-contrast` / `pin-menu-archive-repaint` / `term-shell-menu` 全绿。
+
+**顺带发现（不在这次范围）。** `jira-handoff-name` 与 `notes-handoff` 在 main 上就已经是红的：两个探针的 `/api/jira/**` 兜底回 `{}`，而 `jira.ts:1555` 的 `recentUnread()` 直接读 `this.recent.mentions.items.filter` —— `items` 是 undefined 就抛，面板停在半画状态，`.jira-issue` 永远不出现。桥自己的 `/api/jira/recent` 总是带 `items`，所以用户侧碰不到；要修的话是「探针补上真形状」+「`recentUnread` 加个 `?? []`」两件小事。
+
+**可改。** ① 已读行的 `.62` 是既有设计（灰着表示处理过），这次只是 hover 时让位；想让它平时也没那么淡，另调。② `color: inherit` 把行内所有小字拉成同一个墨色，副标题与正文就只靠字号/字重区分；若哪天要「悬停时副标题仍淡一档但读得出」，改成 `color-mix(in srgb, var(--accent-ink) 72%, var(--accent))` 这种也行，地板仍是 3:1。
+
+## D465 随手问（抽屉）改用左缘一条竖条拉宽，高度永远归样式表（D463 的补丁）
+
+**问题。** D463 写下「抽屉也一样能拉宽：同一只抓手，横向拖就改宽」，实测不成立。随手问是贴在右边、`height: 100%` 的满高抽屉，右下角那只角走的是 `fitBox(w+dx, h+dy)`：横拖时 `dy` 是 0，它照样把 `box.h + 0` 写进 inline `height` 并摘掉 `max-height` —— 抽屉当场缩成半截悬在右侧（实测旧记忆 `{w:700,h:300}` 打开后 700×300，而它本该满高）。它不是「拖歪了才半截」，是每次横拖都写。
+
+**决定。**
+
+- `attachWindowGeom(id, { …, edge: "left" })`：抓手从右下角挪到**面板左缘一条与面板等高的竖条**（`.win-grip win-grip-x`），`cursor: ew-resize`、`aria-orientation: vertical`、文案「拖动左缘调整宽度（双击复原）」；方向键同样只改宽（← 更宽、→ 更窄），Enter / 双击复原。
+- 只拉宽的那条路**从不写高度**：`fitWidth()` 每次先 `clearBox(panel)`（宽、高、`max-height` 一起摘）再写宽，所以旧版本在这扇窗上存过的 `h` 也不生效、不用迁移（那条记录要等下一次真拉出宽度时被 `{ w }` 整条覆盖）。`apply()` 在 `edge: "left"` 时只认 `geom.w`，`save()` 只写 `{ w }`。
+- 宽度**只在真改过时落盘**：抓手按一下就松、纯纵向拖、↑/↓（含 Shift 加大步）都不该把当前宽度记成用户的记忆（要么只是样式表默认值，要么是 `apply()` 按视口夹过的值 —— 后者存回去就是永久丢掉原来那个更大的记忆）。`save()` 拿「按下那一刻的宽度」比，相等就直接返回；只有真变了、且不等于样式表基准宽才写 `{ w }`（拉回默认宽则 `clearGeom`）。`wireGripKeys` 里 `dx === 0` 也直接当没按过。
+- 抓手位置仍在遮罩空间里按面板 rect 摆（`left/top/height` 都除以遮罩缩放），宽度归 CSS 的 `--win-grip-x: 12px`；中间那道 3×46 的圆角短竖条默认半透明露着（全藏起来没人知道这儿能拉），悬停 / 拖动 / 聚焦变强调色。
+- 宽度下限从 480 降到 360（高度下限不再有意义，占位保留）。随手问是窄聊天栏，480 在小屏上已经拉不动。
+
+**为什么。** ① 抽屉的高度不是「用户的尺寸」而是壳的一部分 —— 它满高贴着视口，任何写死的高度都只是把它挂到半空。② 抽屉的边界在左边：右缘就是屏幕右缘，抓它等于抓不到；左缘那 12px 正好是它和内容之间的缝，拖它就是在改「抽屉占多宽」。③ 键与既有记忆格式不动（D463 的 `pi.dialogGeom`），退回旧构建时宽度照样认得，只是高度会被旧版本写回去 —— 可接受，旧版本里那扇窗本来就能拉高。
+
+**守卫。** ① `web/tests/dialog-geom-browser.mjs` 第 4b 段：带 `win-grip-x`、`aria-orientation=vertical`、`cursor: ew-resize`、拖动全程都是左右箭头、抓手贴左缘且与面板等高、斜着左拖 (−160,+120) → 620×800 变 780×800 且 inline 高度为空、只落 `{w:780}`、重开按记忆铺宽、旧记忆里的 `h` 被忽略仍满高、双击复原成样式表宽度、复原后条目删除、↑/↓（含 Shift）既不落盘也不写 inline 宽、← 仍是 +16、抓手上一按一松不覆盖被视口夹小的旧记忆。② `bridge/tests/scratch-ui.mjs` 真界面 5 条：`.win-grip-x` 在左缘且与 `.scratch-sheet` 等高、真鼠标左拖 160 宽度 +160、高度不变、`pi.dialogGeom.scratch` 里只有 `w`、关了再开宽度还在、双击复原。③ 把 `dialoggeom.ts` / `wingrip.css` / `scratch.ts` 三处改动 stash 掉重跑 ①：7 条当场红（含「旧记忆 h 被忽略：700×360」），说明守卫抓得住这次的问题。
+
+**代价。** 抽屉上不再有右下角那只角 —— 「从右下角拉高」这个手势在随手问上消失了；它本来是满高的，拉高只会得到空白。其它窗口不受影响（`edge` 缺省即旧行为）。
+
+## D466 随手问的正文按面板宽度重排：列表的列钉成 `minmax(0, 1fr)`，markdown 块级元素补一套自己的画法（用户 2026-11-29 截图「回复内容没有根据我的窗口大小重新动态调整，反而出现了左右横拉条。非常影响阅读」）
+
+**问题。** 随手问里的回复整段不换行，长句被面板右边缘裁掉，列表底下多一条横向滚动条。探针量出来的数：`.scratch-list` 的 `clientWidth` 是 618，可每一行宽 682、正文墨迹到 1471（列表右缘 1398）。两处叠加才这样：① `.scratch-list` 只写了 `display: grid` 没写列，那条隐式 auto 轨按 max-content 长，只要正文里有一块不可断的东西（代码块的一行、宽表、大图），**整列**都跟着变宽，于是每一行都按那个宽度排版；② `.sc-text` 是给纯文本用的 `white-space: pre-wrap`，助手那条明明是 `renderMarkdown` 出来的 `<p>/<ul>/<pre>/<table>`，却一条块级规则都没有（聊天区的 `.msg .body pre { overflow-x: auto }`、`.md-table { overflow-x: auto }`、`img { max-width: 100% }` 全都管不到它）。
+
+**决定。**
+
+- `.scratch-list` 与 `.sc-row` 都写 `grid-template-columns: minmax(0, 1fr)`，`.sc-row > .sc-text { min-width: 0 }`：列永远只有面板那么宽，格子里的内容再宽也只在自己框里滚。这与 `.sheet` 已有的「列也钉住，不然隐式 auto 轨按 max-content 长」是同一条规矩。
+- `.sc-text.md` 加进聊天区那几组 markdown 选择器，不另抄一份：`p/ul/ol/pre/code` 在 `.msg .body` 那组（777 一带），`table/th/td`、`.md-table`、`blockquote`、`img`、`hr`、`li.task`、`h3-h6` 在 `.msg .body, .md-doc` 那组（2661 一带）。随手问自己只留一条 `.sc-text.md { white-space: normal }` —— pre-wrap 只给用户气泡那种纯文本用。
+- 没抽公共类（没把 `.md-body` 挂到两处）：只往既有选择器组里加一个容器，对话区自己的声明一条没改、也不新增一层类名。
+
+**为什么。** 这不是「某个回答太长」的个案：任何一次带代码块/表格/链图的回答都会把整块列撑开，而用户的直觉是「按窗口宽度重排」。修在列上（结构）能挡住所有未来内容，修在块级样式上（外观）让本该自己滚的东西自己滚 —— 只修其中一条都会留下另一种形态的横拉。
+
+**守卫。** `probes/scratch-wrap.mjs`（`npm run probe:scratch-wrap`，桩桥 + 真 Chromium）：桩回答里同时放长列表项、带长 URL 的段落、宽表、无断点的代码行，在 1400px / 900px / 900px+150% 字号三档量 `scrollWidth ≤ clientWidth`、每行不出右缘、长列表项与长段落真的换行（≥2 行）、`pre` 自己横滚、表格不出右缘。把 `styles.css` 的这次改动 `git checkout` 掉重跑：三档全红，第一项就是 `scrollWidth=714 clientWidth=618`。
+
+**代价 / 可改。** 现在两边共享同一组规则：改聊天区的 markdown 排版会同时改到随手问（这正是想要的，但改的时候要想到宽 360 的窄面板）。真到了需要两边不同尺度的那天，再抽 `.md-body` 并给随手问覆盖。
+
+## D467 运行态状态行只留「路径 chip + 转圈 + 中断」，悬停详情退场
+
+**问题。** composer 下面那行在运行时一直挂着「思考中 / 正在执行 bash · 43秒」，鼠标停在文字上还会弹一张展示工具、参数、输出、思考尾部的卡（Q-017/Q-029）。可同一份实时信息在右栏「执行 → 现在」已经有了一整块（`execNowCard()`），状态行只是复述；而且它占着一整行宽度，每个字都在动，光标停在那一带时还会自己弹卡。
+
+**决定。**
+
+- 运行态只剩三样：路径 chip（含分支标）、绿色转圈、`中断` 按钮。状态文字、秒数、整张 `.act-pop` 悬停卡删除；`act-text`/`act-time` 只在等待态出现。
+- 等待态（等你回答上面的问题 / 等你批准）不动：仍画静态圈 + 文案 + 秒数 + 中断 —— 那是全屏唯一一句「它在等你」。启动态（pi 正在启动 + 撤回）同样不动。
+- 一并清掉只喂这张卡的本地状态：`App.activity`、`App.stepCount`、`FrameView.activity/stepCount`（帧表 `pi.status` 不再写它们）、`ChatView.liveInfo()/live/compactArgs()`，以及 `app.ts` 里只被卡用的 `oneLine()/tailText()`。永久删除，不加设置开关（用户明说不要开关）。
+- 状态行按「mood」重建而不是每秒重建节点：`box.dataset.mood` 只在 `busy` / `wait` 之间切换时 `replaceChildren`，等待态的秒数仍由 1 秒闹钟原地更新。
+
+**为什么。** ① 一处实时详情就够了，右栏那张卡本来就能看到工具、参数、输出与思考，状态行那一行纯属重复。② 每次 delta 都会改文字、每秒都改秒数，等于用一整行的重排换一句读不完的话。③ 少一份 `live` 快照就少一处「流式输出在内存里再抄一遍」——`chat.ts` 不再为悬停卡保留 2000 字的输出尾巴。
+
+**守卫。** `probes/composer-busy-row.mjs`（新，桩桥）：运行中 `.act-spin` 恰一枚、无 `.act-text`/`.act-time`/`.act-pop`、圈的描边色等于行色且等于 accent、行高 <40；点 `中断` 桥收到 `abort`；`approval.add` 后切到 `.hint-status.busy.wait`，文案「等你批准」、有秒数、圈 `animation-name: none`；`approval.remove` 后文案与秒数一起消失。另改 `probes/round1-ui.mjs`、`probes/round15-git.mjs` 里依赖旧文字的断言，删掉 `probes/round11-liveinfo.mjs`（专测悬停卡）。
+
+**代价。** 不看右栏的人失去了「现在在跑哪个工具」的一眼可见性——要点开「执行 → 现在」。这是用户选定的方向：他们要在 composer 上方删掉这一块。
+
+## D468 界面元素加一颗「显示名称」：关掉只留图标，顶栏与输入框下沿同一档（#773，用户记录 2026-11-29「是否显示名称，默认打开，关掉只显示图标」）
 
 **现状。** 顶栏那 9 颗永远是「图标 + 文字」，「文件管理器」一颗就 90px，屏幕不宽时这一排把会话名与标签行挤没；窄到 560px 以下才靠一条 `@media` 把文字收掉，宽屏永远收不回来，也没得选。输入框下沿更极端：技能 / 上下文 / 插件 / 文件四颗只有文字、一枚图标都没有，想省空间只能把整颗关掉 —— 关掉就没入口了。
 

@@ -201,28 +201,6 @@ function foldHead(cls = ""): HTMLButtonElement & { setOpen(open: boolean): void 
   return head;
 }
 
-/** What the run is doing right now, for the hover card in the composer (Q-017). */
-export interface LiveInfo {
-  name?: string;
-  args?: string;
-  summary?: string;
-  output?: string;
-  thinking?: string;
-  startedAt?: number;
-}
-
-/** One line, capped — tool args are for orientation, not for reading the whole object. */
-function compactArgs(args: unknown): string {
-  if (args == null) return "";
-  let text: string;
-  try {
-    text = typeof args === "string" ? args : JSON.stringify(args);
-  } catch {
-    text = String(args);
-  }
-  return text.replace(/\s+/g, " ").trim().slice(0, 400);
-}
-
 /**
  * 刻度带上的一格：一条用户消息，或一张问答卡。问卷也属于「用户的输入」，但**一份问卷只占一格**
  * （它的多道题是同一个工具调用）。
@@ -252,7 +230,7 @@ export class ChatView {
   private imageSource: ((itemId: string, index: number) => string | null) | null = null;
   /** 会话在跑一轮？用户气泡上的「处理中…」等于「运行态 + 这条是最后一条用户消息」。 */
   private running = false;
-  private draftBuffers = new Map<string, { text: string; thinking: string }>();
+  private draftBuffers = new Map<string, { text: string }>();
   /** One collapsed module per turn: every tool call lands here instead of the transcript. */
   private opsBody: HTMLElement | null = null;
   private opsTitle: HTMLElement | null = null;
@@ -352,16 +330,12 @@ export class ChatView {
   onScrollUp: (() => void) | null = null;
   /** 回到底部，而且是往下滚回来的 —— 收起的提问面板据此展开（往上滚回的不算，见 `resumeFollowing`）。 */
   onSettleBottom: (() => void) | null = null;
-  /** Live view of the running tool call — nothing here is rendered in the transcript. */
-  private live: LiveInfo = {};
   /**
    * 每条 assistant 条目自己的文本（id → 文本）。卡片上的「它当时在做」按**这条工具调用所属的消息**取，
    * 而不是「上一条」：模型一句话不说、直接再调一个工具时，上一条的独白是别的动作，拿来会误导。
    * tool item 的 id 是 `${entry.id}:${callId}`（items.ts:180），所以前缀就是它那条消息。
    */
   private assistantTexts = new Map<string, string>();
-  /** Which tool call the live output belongs to; a stale update must not overwrite a newer tool. */
-  private liveKey = "";
   /** This turn's written files, as chips under the ops module. */
   private opsFiles: HTMLElement | null = null;
   /**
@@ -935,8 +909,6 @@ export class ChatView {
     this.turnFails = [];
     this.written.clear();
     this.opsFiles = null;
-    this.live = {};
-    this.liveKey = "";
     this.assistantTexts.clear();
     this.turns = [];
     this.turnRail.clear();
@@ -1133,11 +1105,6 @@ export class ChatView {
       return;
     }
     this.scheduleScroll();
-  }
-
-  /** Snapshot for the composer's hover card. */
-  liveInfo(): LiveInfo {
-    return this.live;
   }
 
   /** The execution view is deliberately limited to items already present in the transcript. */
@@ -1418,12 +1385,11 @@ export class ChatView {
   delta(id: string, field: "text" | "thinking", text: string): void {
     const node = this.cards.get(id);
     if (!node) return;
-    const buf = this.draftBuffers.get(id) ?? { text: "", thinking: "" };
-    buf[field] += text;
-    this.draftBuffers.set(id, buf);
-    if (field === "thinking") this.live.thinking = buf.thinking.slice(-800);
-
     if (field === "text") {
+      // 思考流不进缓冲：悬停卡删掉后没人读它，攒着只是白占内存。
+      const buf = this.draftBuffers.get(id) ?? { text: "" };
+      buf.text += text;
+      this.draftBuffers.set(id, buf);
       node.classList.remove("no-text");
       let stream = node.querySelector<HTMLElement>(".stream");
       if (!stream) {
@@ -1440,7 +1406,7 @@ export class ChatView {
       }
       (node as HTMLElement & { _raw?: string })._raw = buf.text;
     }
-    // reasoning is buffered but never painted: the transcript shows prose and tool calls only
+    // reasoning is not buffered or painted: the transcript shows prose and tool calls only
     this.scrollToEnd();
   }
 
@@ -1505,21 +1471,6 @@ export class ChatView {
       }
     }
     if (!card) return;
-
-    // Live snapshot for the hover card: name/summary once, output as it streams.
-    if (phase === "start" || this.liveKey !== key) {
-      this.liveKey = key;
-      this.live = {
-        name: String(data.name ?? "tool"),
-        args: compactArgs(data.args),
-        summary: String(data.summary ?? ""),
-        output: "",
-        thinking: this.live.thinking,
-        startedAt: Date.now(),
-      };
-    }
-    if (phase === "update" && data.partial) this.live.output = String(data.partial).slice(-2000);
-    if (phase === "end") this.live.output = String(data.result ?? this.live.output ?? "").slice(-2000);
 
     // A question card paints itself from the tool item (buildAsk): no stream, no raw output, and a
     // cancelled question is not a failure worth a red border.

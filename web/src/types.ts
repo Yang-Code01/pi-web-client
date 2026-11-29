@@ -371,7 +371,7 @@ export interface RuntimeStats {
    * D120 / #78：此刻生效的阈值；面板上也能改（`runtime.settings`）。桥只发这几项 ——
    * `abortGraceMs` 是测试注入点，不对外暴露。D430：`archiveIdleMs` 是「归档后多久释放」，0 = 不释放。
    */
-  lifecycle: { idleMs: number; archiveIdleMs: number; watermarkBytes: number };
+  lifecycle: { idleMs: number; archiveIdleMs: number; watermarkBytes: number; autoReviewExempt: boolean };
 }
 
 /** Mirrors bridge/src/sessions.ts RuntimeStats 的兄弟：`runtime.sleepAll` 的回执（D120 / #80）。 */

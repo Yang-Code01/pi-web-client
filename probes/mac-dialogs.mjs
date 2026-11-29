@@ -180,7 +180,8 @@ const SKELETONS = [
   ["Jira 附件根目录", `<div class="jira-picker" data-mac-surface="window"><div class="jira-picker-box"></div></div>`],
   ["邮箱", `<div class="mc-back" data-mac-surface="window"><section class="mc-console"></section></div>`],
   ["邮箱确认框 mc-confirm", `<div class="mc-back mc-back--confirm" data-mac-surface="window"><section class="mc-confirm"></section></div>`],
-  ["笔记（sheet 家族）", `<div class="sheet-back notes-back" data-mac-surface="window" data-mac-enter="none"><div class="sheet notes-sheet"></div></div>`],
+  // 骨架得跟真开一致（notesheet.ts build() 不写 enter）：面板也是窗口，入场动画是 mac-window-in。
+  ["笔记（sheet 家族）", `<div class="sheet-back notes-back" data-mac-surface="window"><div class="sheet notes-sheet"></div></div>`],
   ["分支面板 branch-sheet", `<div class="sheet-back center branch-back" data-mac-surface="window"><div class="branch-sheet go-sheet"></div></div>`],
   ["仓库面板 repos-sheet", `<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`],
   ["子弹层 sheet-sub", `<div class="sheet-sub-back" data-mac-surface="window"><div class="sheet sub-sheet"></div></div>`],

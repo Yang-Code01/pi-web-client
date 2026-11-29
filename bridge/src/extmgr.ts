@@ -409,7 +409,7 @@ export interface UiPrefs {
   showExtButton: boolean;
   /** #288：按钮可见性。`showExtButton` 是它的派生值（`chrome.ext !== false`），不落盘。 */
   chrome: ChromeState;
-  /** D464：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。缺省（键不在文件里）= 显示。 */
+  /** D468：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。缺省（键不在文件里）= 显示。 */
   labels: boolean;
 }
 
@@ -462,7 +462,7 @@ export function writeUiPrefs(patch: UiPatch): UiPrefs {
       else if (typeof choice === "boolean") chrome[id] = choice;
     }
   }
-  // D464：缺省就是「显示名称」，所以文件里只留关掉这一种状态；`true` / `null` 都是回默认（删键）。
+  // D468：缺省就是「显示名称」，所以文件里只留关掉这一种状态；`true` / `null` 都是回默认（删键）。
   let labels = prev.labels;
   if (patch.labels === false) labels = false;
   else if (patch.labels === true || patch.labels === null) labels = true;

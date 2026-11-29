@@ -1,5 +1,5 @@
 /**
- * 按钮可见性（#281 / #288）与「显示名称」（D464）：桥端那份 `ui.json` 的 `chrome` 三态 + `labels`。
+ * 按钮可见性（#281 / #288）与「显示名称」（D468）：桥端那份 `ui.json` 的 `chrome` 三态 + `labels`。
  *
  * 覆盖：旧 `showExtButton` 的迁移、白名单过滤、`null`/`undefined` 删键、写盘只留 `chrome` 与 `labels`
  * （`labels` 只在关掉时落盘，`true`/`null` 都把键删掉）、
@@ -76,7 +76,7 @@ check(JSON.stringify(disk()) === JSON.stringify({ chrome: { files: true, notes: 
 p = extmgr.writeUiPrefs({ chrome: { ext: true } });
 check(p.chrome.ext === true && p.showExtButton === true, "chrome.ext = true → 派生值 true");
 
-// ---------------------------------------------------------------- A2. labels（D464）
+// ---------------------------------------------------------------- A2. labels（D468）
 log("A2. labels：缺省即开、只认布尔、关掉才落盘");
 fs.rmSync(UI, { force: true });
 check(extmgr.readUiPrefs().labels === true, "空文件 → labels 默认是开");
@@ -207,7 +207,7 @@ try {
 
   const pub = await page(cookie, { "cf-connecting-ip": "203.0.113.9" });
   await pub.waitFor((m) => m.type === "hello", 5000, "hello pub");
-  // ---- D464：labels 走同一条协议
+  // ---- D468：labels 走同一条协议
   ui = await a.ask({ type: "ui.set", labels: false }, (m) => m.type === "ui", "ui.set labels off");
   check(ui.ui.labels === false, `ui.set 关掉名称并回 ui (${JSON.stringify(ui.ui.labels)})`);
   check(JSON.stringify(disk()) === JSON.stringify({ chrome: { ext: true }, labels: false }), `labels:false 与 chrome 同住一份文件 (${JSON.stringify(disk())})`);

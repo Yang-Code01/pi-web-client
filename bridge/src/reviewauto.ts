@@ -102,7 +102,7 @@ export interface AutoFix {
   nudged?: boolean;
 }
 
-export type RoundStatus = "running" | "clean" | "findings" | "failed" | "skipped";
+export type RoundStatus = "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
 
 export interface AutoRound {
   /** 从 1 开始。 */
@@ -125,6 +125,10 @@ export interface AutoRound {
   ms: number;
   /** 失败原因 / 「判为误报」这类一句话。 */
   note: string;
+  /** 评审 worker 给的错误码（`child_failed` / `child_no_output` / `start-failed` …）：失败时页面要能说出原因。 */
+  errorCode?: string;
+  /** worker 给的错误原文；老记录没有。 */
+  error?: string;
   fix?: AutoFix;
   /** 收尾时要打上去的标记（修掉的 → 接受，误报 → 误报）。 */
   marks: { key: string; mark: ReviewMark }[];
@@ -149,6 +153,8 @@ export interface AutoState {
   reasonCode: string;
   /** 按了「停止」但还在等修复轮跑完（D462 第 13 条）。 */
   stopping: boolean;
+  /** 内存到 2 倍水位：当前这一轮跑完再暂停，不中途取消（只影响下一轮）。 */
+  pauseAfterRound: boolean;
   startedAt: string;
   endedAt: string;
   tokens: number;
@@ -169,7 +175,7 @@ export interface AutoHost {
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
   /** 评审 run 现在到哪了（进度帧那份；没有进度就看记录）。 */
-  progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number } | null;
+  progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number; errorCode?: string; error?: string } | null;
   cancel(repo: string, session: string, runId: string): void;
   /** 会话：在不在跑、发一句话、最后一条 assistant 文本、这一轮有没有报错。 */
   session(id: string): {
@@ -217,6 +223,10 @@ export const MIN_ROUNDS = 2;
 export const NUDGE_GRACE_MS = 2 * 60 * 1000;
 /** 换脑后等壳里的会话被认领进来的宽限（`activate` 比 `resume` 晚几秒；超了才判「会话没了」）。 */
 export const SESSION_GRACE_MS = 60 * 1000;
+/** 2 倍水位暂停的三句固定理由（避免同一句在四五个收尾分支里各写一遍）。 */
+const MEMORY_DONE = "内存到了水位的 2 倍，自动评审停在这一轮之后";
+const MEMORY_NO_MERGE = "内存到了水位的 2 倍，自动评审停在这一轮之后（没有合并 PR）";
+const MEMORY_BEFORE = "内存到了水位的 2 倍，自动评审先停在这里（没有取消这一轮）";
 /** 合并那句话发出后，至少等这么久再去问 PR 状态（prompt 可能还排在会话的队里）。 */
 export const MERGE_MIN_WAIT_MS = 15 * 1000;
 export const MAX_ROUNDS_CAP = 30;
@@ -229,6 +239,17 @@ export function clampRounds(n: unknown): number {
   const v = Math.floor(Number(n) || 0);
   if (!Number.isFinite(v) || v < MIN_ROUNDS) return DEFAULT_MAX_ROUNDS;
   return Math.min(MAX_ROUNDS_CAP, v);
+}
+
+/**
+ * 运行中改轮数：不能低于**已经开始的轮次**（那等于改历史），也不能低于双签的 2 轮。
+ * 与新起一条时的 `clampRounds` 分开：那边 `1` 要退回默认 10，这边 `1` 是「这一轮结束就停」。
+ */
+export function clampRoundsForEdit(n: unknown, cur: unknown): number {
+  const floor = Math.max(MIN_ROUNDS, Math.floor(Number(cur) || 0));
+  const v = Math.floor(Number(n) || 0);
+  if (!Number.isFinite(v) || v <= 0) return floor;
+  return Math.min(MAX_ROUNDS_CAP, Math.max(floor, v));
 }
 
 /** 第 n 轮用哪个槽：A 先，之后交替（D462 第 1 条）。 */
@@ -694,7 +715,7 @@ export function normalizeAuto(raw: any): AutoState {
     runId: String(r?.runId ?? ""),
     at: String(r?.at ?? ""),
     finishedAt: String(r?.finishedAt ?? ""),
-    status: ["running", "clean", "findings", "failed", "skipped"].includes(r?.status) ? r.status : "running",
+    status: ["running", "clean", "findings", "failed", "skipped", "stopped"].includes(r?.status) ? r.status : "running",
     sha: String(r?.sha ?? ""),
     findings: Number(r?.findings) || 0,
     severity: normalizeSeverity(r?.severity),
@@ -702,11 +723,13 @@ export function normalizeAuto(raw: any): AutoState {
     tokens: Number(r?.tokens) || 0,
     ms: Number(r?.ms) || 0,
     note: String(r?.note ?? ""),
+    errorCode: String(r?.errorCode ?? ""),
+    error: String(r?.error ?? ""),
     marks: normalizeMarks(r?.marks),
     verdicts: normalizeVerdicts(r?.verdicts),
     ...(r?.fix && typeof r.fix === "object" ? { fix: normalizeFix(r.fix) } : {}),
   }));
-  return {
+  const out: AutoState = {
     id: String(raw?.id ?? ""),
     session: String(raw?.session ?? ""),
     config,
@@ -717,6 +740,7 @@ export function normalizeAuto(raw: any): AutoState {
     reason: String(raw?.reason ?? ""),
     reasonCode: String(raw?.reasonCode ?? ""),
     stopping: Boolean(raw?.stopping),
+    pauseAfterRound: Boolean(raw?.pauseAfterRound),
     startedAt: String(raw?.startedAt ?? ""),
     endedAt: String(raw?.endedAt ?? ""),
     tokens: Number(raw?.tokens) || 0,
@@ -728,6 +752,17 @@ export function normalizeAuto(raw: any): AutoState {
     },
     summary: String(raw?.summary ?? ""),
   };
+  // 老记录里父状态已经收了（停止 / 失败），却还挂着一条 running 的轮次：按父状态收口。
+  // 暂停不动 —— 暂停是「等人」，继续时那一轮要接着跑（同号重跑）。
+  if (out.status === "stopped" || out.status === "failed") {
+    for (const r of out.rounds) {
+      if (r.status !== "running") continue;
+      r.status = out.status;
+      if (!r.note) r.note = out.status === "stopped" ? "migrated" : "failed";
+      if (!r.finishedAt) r.finishedAt = out.endedAt || nowIso();
+    }
+  }
+  return out;
 }
 
 export function writeAuto(state: AutoState): void {
@@ -767,6 +802,12 @@ export function listAuto(): AutoState[] {
 export interface StartAutoInput {
   session: string;
   config: AutoConfig;
+}
+
+/** 运行中编辑：只允许改后续轮次的模型与总轮数（D462 补强）。 */
+export interface UpdateAutoInput {
+  models?: { a: AutoModel; b: AutoModel };
+  maxRounds?: number;
 }
 
 export interface AutoResult {
@@ -811,6 +852,70 @@ export class AutoRunner {
     return this.get(session) ?? readAuto(session);
   }
 
+  /** 生命周期豁免：这一刻真正处于「评审中」的会话。暂停 / 终态都不算。 */
+  runningSessions(): Set<string> {
+    const out = new Set<string>();
+    for (const state of this.states.values()) if (state.status === "running") out.add(state.session);
+    return out;
+  }
+
+  /**
+   * 2 倍内存水位：只暂停后续轮次，**不取消当前轮**。
+   *
+   * 取消当前 worker 等于主动把这一轮弄失败 —— 那正是这次要避免的事；让它在内存里跑完，
+   * 下一轮开始前停在 paused，人处理完内存再「继续」。返回停了几条。
+   */
+  pauseForMemory(): number {
+    let n = 0;
+    for (const state of [...this.states.values()]) {
+      if (state.status !== "running" || state.stopping) continue;
+      // 当前轮在跑：只记「跑完这一轮就停」，不 cancel、不立刻把状态改成 paused。
+      // 否则 tick 不再推进这一轮，`continue()` 会把它当成没跑完同号重跑 —— 等于主动取消。
+      if (state.wait === "review" || state.wait === "fix") {
+        // 幂等：已经记过就等这一轮跑完，别每个 tick 都 save 一次（会重复写盘 + 广播）。
+        if (state.pauseAfterRound) continue;
+        state.pauseAfterRound = true;
+        state.reasonCode = "memory-2x";
+        state.reason = "内存到了水位的 2 倍，自动评审跑完这一轮就停（没有取消这一轮）";
+        this.save(state);
+        n++;
+        continue;
+      }
+      // 正在合并：不打断（合并是一句话 + 查状态，马上结束）；两个轮次之间的空档直接停。
+      if (state.wait === "merge") continue;
+      this.pause(state, "memory-2x", MEMORY_BEFORE);
+      n++;
+    }
+    return n;
+  }
+
+  /** 运行中改后续轮次：已开始的轮次用轮次里固化的模型，这里改的只影响还没开始的轮。 */
+  update(session: string, input: UpdateAutoInput): AutoResult {
+    const state = this.states.get(session) ?? readAuto(session);
+    if (!state) return { ok: false, code: "none", error: "这个会话没有自动评审", state: null };
+    if (state.status !== "running" && state.status !== "paused") {
+      return { ok: false, code: "state", error: "这条自动评审已经结束了，改不了后续轮次", state };
+    }
+    if (state.wait === "merge") return { ok: false, code: "merging", error: "正在合并 PR，这时候不支持改轮次", state };
+    if (state.stopping) return { ok: false, code: "stopping", error: "已经按了停止，正在等这一轮收尾", state };
+    if (!input.models && input.maxRounds === undefined) return { ok: false, code: "noop", error: "没有要改的", state };
+    if (input.models) {
+      const a = input.models.a;
+      const b = input.models.b;
+      if (!a?.model || !b?.model) return { ok: false, code: "no_model", error: "两个模型都要选：交替轮值不能缺一个", state };
+    }
+    this.states.set(session, state);
+    if (input.models) {
+      state.config.models = {
+        a: { provider: input.models.a.provider, model: input.models.a.model, label: input.models.a.label },
+        b: { provider: input.models.b.provider, model: input.models.b.model, label: input.models.b.label },
+      };
+    }
+    if (input.maxRounds !== undefined) state.config.maxRounds = clampRoundsForEdit(input.maxRounds, state.cur);
+    this.save(state);
+    return { ok: true, code: "", error: "", state };
+  }
+
   start(input: StartAutoInput): AutoResult {
     const session = String(input.session ?? "");
     const config = input.config;
@@ -831,6 +936,7 @@ export class AutoRunner {
       reason: "",
       reasonCode: "",
       stopping: false,
+      pauseAfterRound: false,
       startedAt: nowIso(),
       endedAt: "",
       tokens: 0,
@@ -858,26 +964,28 @@ export class AutoRunner {
       if (state.wait === "review") {
         const round = this.roundOf(state);
         if (round?.runId) this.host.cancel(state.config.repo, session, round.runId);
-        state.status = "stopped";
-        state.reason = "你按了停止";
-        state.reasonCode = "user-stopped";
-        this.finish(state);
+        // 这一轮还没给出结论：记成「已停止」，别让它永远停在 running 上（复现：手停后轮次窗还写「评审中」）。
+        if (round) {
+          round.status = "stopped";
+          round.note = "user-stopped";
+          round.finishedAt = nowIso();
+        }
+        this.stopNow(state);
         return true;
       }
       if (state.wait === "merge") {
-        state.status = "stopped";
-        state.reason = "你按了停止";
-        state.reasonCode = "user-stopped";
-        this.finish(state);
+        this.stopNow(state);
         return true;
       }
       // 已经暂停着（等人处理）时按停：没有「正在跑的那一轮」要等，当场收成 stopped ——
       // 否则 status 停在 paused、tick 不跑它，`stopping` 永远没人消费。
       if (state.status === "paused") {
-        state.status = "stopped";
-        state.reason = "你按了停止";
-        state.reasonCode = "user-stopped";
-        this.finish(state);
+        this.stopNow(state);
+        return true;
+      }
+      // wait 为空 = 两轮之间的空档，没有可等的轮次。
+      if (state.wait !== "fix") {
+        this.stopNow(state);
         return true;
       }
       // wait === "fix" 且还在跑：让它跑完（下面 tick 里 settle 之后收）
@@ -929,6 +1037,7 @@ export class AutoRunner {
       if (state.status !== "paused") return false;
       state.status = "running";
       state.stopping = false;
+      state.pauseAfterRound = false;
       state.reason = "";
       state.reasonCode = "";
       this.host.grant(session, state.config.autoMerge && state.config.mode === "pr" && state.config.pr ? { pr: state.config.pr, repo: state.config.cwd, branch: state.config.branch, slug: state.config.slug } : null);
@@ -939,6 +1048,8 @@ export class AutoRunner {
           round.runId = "";
           round.status = "running";
           round.note = "";
+          round.errorCode = "";
+          round.error = "";
           state.rounds = state.rounds.filter((r) => r.n <= state.cur);
           void this.beginReview(state, round);
         } else {
@@ -1072,18 +1183,17 @@ export class AutoRunner {
     if (!p || p.status === "running") return;
     if (state.stopping) {
       this.host.cancel(state.config.repo, state.session, round.runId);
-      round.status = "skipped";
-      round.note = "stopped";
+      round.status = "stopped";
+      round.note = "user-stopped";
       round.finishedAt = nowIso();
-      state.status = "stopped";
-      state.reason = "你按了停止";
-      state.reasonCode = "user-stopped";
-      this.finish(state);
+      this.stopNow(state);
       return;
     }
     if (p.status !== "done") {
       round.status = "failed";
       round.note = p.status;
+      round.errorCode = String(p.errorCode ?? "");
+      round.error = String(p.error ?? "");
       round.finishedAt = nowIso();
       this.pause(state, p.status === "stale" ? "review-stale" : "review-failed", round.note);
       return;
@@ -1092,18 +1202,21 @@ export class AutoRunner {
   }
 
   private stepFix(state: AutoState): void {
-    // 「停止」先消费：修复轮没有 `fix` 记录（发提示词那一步抛了、被暂停后又按停）时下面第一步
-    // 就 return 了，`stopping` 永远没人处理 —— 状态机停在 running + wait=fix 空转，按「停止」没反馈。
+    const round = this.roundOf(state);
+    const sess = this.host.session(state.session);
     if (state.stopping) {
-      state.status = "stopped";
-      state.reason = "你按了停止";
-      state.reasonCode = "user-stopped";
-      this.finish(state);
+      // 修复轮没有 `fix` 记录（发提示词那一步抛了 / 还没发出去）时没有「改完」可等，当场收；
+      // 有 fix 且会话还在跑：等它跑完（正在改的时候按停不 abort：会留半成品工作区）。
+      if (round?.fix && sess?.running) return;
+      if (round?.fix && sess && !this.busy.has(state.session)) {
+        void this.completeFix(state, round, sess);
+        return;
+      }
+      if (this.busy.has(state.session)) return;
+      this.stopNow(state);
       return;
     }
-    const round = this.roundOf(state);
     if (!round || !round.fix) return;
-    const sess = this.host.session(state.session);
     if (!sess) {
       this.pause(state, "session-gone", "会话没在运行，修完没修完看不出来");
       return;
@@ -1148,20 +1261,12 @@ export class AutoRunner {
   /** 起第 n 轮（n = 已有最大号 + 1）。 */
   private async beginRound(state: AutoState): Promise<void> {
     if (state.status !== "running") return;
+    if (this.holdAfterRound(state, MEMORY_BEFORE)) return;
     // 轮数上限在这里也要查一次：以前只在「有意见」的分支查，两轮都干净但 sha 不同时会开出
     // 第 maxRounds+1 轮 —— 上限实际比设置的多一轮。
     const cap = clampRounds(state.config.maxRounds);
     if (state.rounds.filter((r) => r.status !== "skipped").length >= cap) {
       this.pause(state, "max-rounds", `到了轮数上限（${cap} 轮）`);
-      return;
-    }
-    // 「停止」落在收尾途中（推一次可能要几分钟，期间 `step()` 一直在等 busy）：
-    // 修完就停，别再起一轮新的评审去烧 token —— 那正是 stop() 的字面语义。
-    if (state.stopping) {
-      state.status = "stopped";
-      state.reason = "你按了停止";
-      state.reasonCode = "user-stopped";
-      this.finish(state);
       return;
     }
     const n = nextRoundNo(state.rounds);
@@ -1199,7 +1304,12 @@ export class AutoRunner {
     try {
       const scope = scopeForRound(state.config, round.n);
       const slot = round.slot;
-      const model = slot === "A" ? state.config.models.a : state.config.models.b;
+      const slotModel = slot === "A" ? state.config.models.a : state.config.models.b;
+      // 用轮次里固化的模型：暂停后改槽位再「继续」，重跑的仍是这一轮开始时的那一个。
+      // 老记录 model 为空时才退回当前配置。
+      const model = round.model
+        ? { provider: round.provider || slotModel.provider, model: round.model, label: round.label || slotModel.label }
+        : slotModel;
       const out = await this.host.start({ dir: state.config.repo, scope, session: state.session, model, lang: state.config.lang });
       round.runId = out.runId;
       // 起的过程中被按停 / 接管：状态已经不是 running 了，这条 run 没人会去读 —— 取消掉，
@@ -1213,6 +1323,8 @@ export class AutoRunner {
     } catch (err: any) {
       round.status = "failed";
       round.note = String(err?.message ?? err);
+      round.errorCode = String(err?.code ?? "start-failed");
+      round.error = String(err?.message ?? err);
       round.finishedAt = nowIso();
       this.pause(state, String(err?.code ?? "start-failed"), round.note);
     } finally {
@@ -1232,12 +1344,17 @@ export class AutoRunner {
     if (!findings.length) {
       round.status = "clean";
       this.save(state);
+      // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
+      // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。
       if (signedOff(state.rounds)) return this.settle(state);
+      if (this.holdAfterRound(state, MEMORY_DONE)) return;
       void this.beginRound(state);
       return;
     }
     round.status = "findings";
     this.save(state);
+    // 意见还没交给会话：继续时仍要回到「修这一轮」，不能直接开下一轮。
+    if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
     const fuse = fuseReason(state);
     if (fuse) {
       this.pause(
@@ -1264,6 +1381,10 @@ export class AutoRunner {
     const changed = Boolean(shaAfter && shaAfter !== fix.shaBefore);
 
     if (err && !parsed.ok) {
+      if (state.stopping) {
+        this.stopNow(state);
+        return;
+      }
       this.pause(state, "session-error", err.slice(0, 200));
       return;
     }
@@ -1275,7 +1396,8 @@ export class AutoRunner {
       const judged = parsed.ok ? dismissalMarks(findings, parsed.verdicts) : { all: false, marks: [] as { key: string; mark: ReviewMark }[] };
       if (!judged.all) {
         round.note = "no-evidence";
-        this.pause(state, "no-evidence", "这一轮既没有提交、也没有可用回执 —— 看不出它判了什么");
+        if (state.stopping) this.stopNow(state);
+        else this.pause(state, "no-evidence", "这一轮既没有提交、也没有可用回执 —— 看不出它判了什么");
         return;
       }
       round.status = "clean";
@@ -1286,12 +1408,19 @@ export class AutoRunner {
       fix.fixed = parsed.verdicts.filter((v) => v.verdict === "fixed").length;
       fix.note = parsed.note;
       this.save(state);
+      // 两家都签收了：交给 settle，别再在这里先按内存闸暂停（会丢掉「接下来该合并」）。
       if (signedOff(state.rounds)) return this.settle(state);
+      // 按了停止：结果照常落盘，但不再签收 / 起下一轮。
+      if (this.holdAfterRound(state, MEMORY_DONE)) return;
       void this.beginRound(state);
       return;
     }
 
     if (dirty) {
+      // 按了停止：不提醒、不推、不再起下一轮；这一轮已经拿到的状态原样留在记录里。
+      // 内存闸：这一轮改了但没提交，不能跳去评下一轮（评的是不含脏改动的 HEAD）；
+      // wait 留成 fix，继续时重走这一轮。
+      if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
       // 工作区还脏着（不管有没有提交）：改了没提交，或者提交了一部分、还留着半截没提交。
       // 两种都不能往下走 —— 推上去 / 开下一轮评的都是**不含脏改动**的 HEAD，签收后合并的
       // 就是个不完整的修复。再提醒一次（只提醒一次，第二次还没提交就停下来）。
@@ -1307,7 +1436,8 @@ export class AutoRunner {
       // （会话在跑时它是 followUp），这时候立刻判死等于把它刚排上的队作废；但也不能无限等 ——
       // 过了宽限期还是没有动静，就按「改了没提交」停下来问人。
       if (!text && Date.now() - Date.parse(fix.promptAt || "") < NUDGE_GRACE_MS) return;
-      this.pause(state, "uncommitted", "这一轮改完没有提交（改了但没 commit）");
+      if (state.stopping) this.stopNow(state);
+      else this.pause(state, "uncommitted", "这一轮改完没有提交（改了但没 commit）");
       return;
     }
 
@@ -1344,6 +1474,10 @@ export class AutoRunner {
       fix.pushed = Boolean(remote) && remote === shaAfter;
       if (!fix.pushed) {
         this.save(state);
+        if (state.stopping) {
+          this.stopNow(state);
+          return;
+        }
         // 两个都报出来：只看到其中一头时，人没法判断是「没推」还是「推了别的分支」。
         this.pause(
           state,
@@ -1356,6 +1490,7 @@ export class AutoRunner {
       }
     }
     this.save(state);
+    if (this.holdAfterRound(state, MEMORY_DONE)) return;
     void this.beginRound(state);
   }
 
@@ -1410,7 +1545,27 @@ export class AutoRunner {
 
   /** 签收：要么直接结束，要么进合并那一步。 */
   private settle(state: AutoState): void {
+    // 按停之后即使两家刚好签收，也不合 PR：停止优先于自动合并。
+    if (state.stopping) {
+      this.stopNow(state);
+      return;
+    }
     const pr = state.config.mode === "pr" ? state.config.pr : 0;
+    // 内存闸：签收也先停，别自动合 PR；但要把「继续就合并」记在 wait 上，
+    // 否则 continue() 会当成轮次空档去开下一轮（到上限就永远合不了）。
+    if (state.pauseAfterRound) {
+      if (!state.config.autoMerge || !pr) {
+        // 没有合并这一步：签收本来就是终点，不用再为内存停一次。
+        state.status = "signed";
+        state.wait = "";
+        this.finish(state);
+        return;
+      }
+      state.wait = "merge";
+      state.merge.state = "waiting";
+      this.pause(state, "memory-2x", MEMORY_NO_MERGE);
+      return;
+    }
     if (!state.config.autoMerge || !pr) {
       state.status = "signed";
       state.wait = "";
@@ -1465,12 +1620,33 @@ export class AutoRunner {
 
   // ------------------------------------------------------------------ 收尾与工具
 
+  /** 一轮结束后的两道闸：按停 > 内存暂停。命中就处理掉并告诉调用方「别再往下走」。 */
+  private holdAfterRound(state: AutoState, memoryReason: string, nextWait: "" | "fix" = ""): boolean {
+    if (state.stopping) {
+      this.stopNow(state);
+      return true;
+    }
+    if (state.pauseAfterRound) {
+      // 这一轮已经收尾了：把 wait 改成下一步该做的事，点「继续」才不会重跑 / 跳步。
+      state.wait = nextWait;
+      this.pause(state, "memory-2x", memoryReason);
+      return true;
+    }
+    return false;
+  }
+
   private pause(state: AutoState, code: string, reason: string): void {
     if (state.status === "stopped" || state.status === "signed" || state.status === "merged") return;
+    // 已经按了停止：任何路径都不该再把状态落回 paused（那会让「停止」永远等不到收口）。
+    if (state.stopping) {
+      this.stopNow(state);
+      return;
+    }
     state.status = "paused";
     state.reasonCode = code;
     state.reason = reason;
     state.stopping = false;
+    state.pauseAfterRound = false;
     state.summary = summaryText(state);
     // 暂停就把授权收回去：「继续」会重新给 —— 授权跟着「正在跑」而不是跟着会话。
     this.host.grant(state.session, null);
@@ -1478,10 +1654,30 @@ export class AutoRunner {
     this.host.log(`auto-review pause ${state.session.slice(0, 8)} · ${code} · ${reason}`);
   }
 
+  /** 用户按停后的统一收口：父状态 stopped + 把还挂在 running 上的轮次一起收掉。 */
+  private stopNow(state: AutoState): void {
+    state.status = "stopped";
+    state.reason = "你按了停止";
+    state.reasonCode = "user-stopped";
+    this.finish(state);
+  }
+
   private finish(state: AutoState): void {
     state.endedAt = nowIso();
+    // 父状态已经收了，轮次还挂在 running 上（老版本的手动停止 / 进程消失）：按父状态补收。
+    // 暂停不在这里处理 —— 暂停的轮次要等「继续」同号重跑。
+    if (state.status === "stopped" || state.status === "failed") {
+      for (const round of state.rounds) {
+        if (round.status !== "running") continue;
+        round.status = state.status;
+        if (!round.note) round.note = state.status === "stopped" ? "user-stopped" : "failed";
+        if (!round.finishedAt) round.finishedAt = state.endedAt;
+        if (state.status === "failed" && !round.errorCode) round.errorCode = state.reasonCode || "";
+      }
+    }
     state.wait = "";
     state.stopping = false;
+    state.pauseAfterRound = false;
     state.summary = summaryText(state);
     this.host.grant(state.session, null);
     this.save(state);

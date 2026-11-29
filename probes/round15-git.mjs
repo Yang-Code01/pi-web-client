@@ -174,10 +174,12 @@ try {
   await until(async () => (await page.locator(".hint-status.busy").count()) >= 1, 5000, "busy line");
   const busy = page.locator(".hint-status.busy").first();
   send({ type: "tool", sessionId: A.id, phase: "start", toolCallId: "t1", name: "bash", args: { command: "npm test" }, summary: `cd ${REPO} && npm test` });
-  await until(async () => (await busy.locator(".act-text").innerText()).includes("bash"), 5000, "tool activity");
-  const busyText = (await busy.locator(".act-text").innerText()).trim();
-  log("busy:", busyText);
-  assert(busyText.includes("bash"), `the tool wins the line (got ${JSON.stringify(busyText)})`);
+  // 状态行不再报「正在执行 bash」：转圈 + 中断就位即可，细节在右栏「执行 → 现在」。
+  // 但要等 tool 帧真的被处理完（工具卡出现）再断言，否则「没写文字」可能只是帧还没到。
+  // 工具卡是 `.tool` 直插「工具操作」模块，外面没有 `.msg` 包裹；按 live-tool:t1 精确定位。
+  await until(async () => (await page.locator('.tool[data-item-id="live-tool:t1"]').count()) >= 1, 5000, "tool card for t1");
+  assert((await busy.locator(".act-text").count()) === 0, "the busy line no longer names the tool");
+  log("busy row: spinner + 中断 ✓");
   assert((await busy.locator(".cwd-chip").count()) === 1, "the path chip is still there while running");
   assert((await busy.locator(".cwd-chip").first().evaluate((n) => n.parentElement?.firstElementChild === n)) === true, "the path chip stays first in the busy line");
   assert((await busy.locator(".git-chip").count()) === 0, "no flat branch tail while running");

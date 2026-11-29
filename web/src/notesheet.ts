@@ -174,10 +174,13 @@ function kb(bytes: number): string {
 export interface NotesHost {
   send(msg: unknown): void;
   notes(): Note[];
-  /** 写进当前会话的输入框（不发送）。 */
-  prefill(text: string): void;
-  /** 开一个新会话，等它建好后把文字填进那个会话的输入框（不发送）。 */
-  newSessionWith(text: string): void;
+  /** 写进当前会话的输入框（不发送）。
+   *  没有当前会话时宿主会回退去建新会话（app.ts 的 prefill → newSessionWith），
+   *  所以 `name` 要跟着传：那条路的名字框同样得预填（#487 的口径）。 */
+  prefill(text: string, name?: string): void;
+  /** 开一个新会话，等它建好后把文字填进那个会话的输入框（不发送）。
+   *  `name` 预填进新会话面板的名字框（#487 的口径；记录面板以前没传，面板里是空的）。 */
+  newSessionWith(text: string, name?: string): void;
 }
 
 function pad(n: number): string {
@@ -206,6 +209,28 @@ export function noteMarkdown(note: Note): string {
   const lines = [`## ${note.title}`, head, "", body];
   if (note.shots.length) lines.push("", ...note.shots.map((s) => `![](${s})`));
   return lines.join("\n");
+}
+
+/**
+ * 「交给 agent → 新开一个会话」时预填进名字框的那个名字。
+ *
+ * 笔记直接用标题（用户报的就是这条：交出去时名字框该是标题，不该是空的）；「AI 出错记录」那份正文
+ * 没有单独的标题，取第一行有内容的（去掉 `##` 记号，剩下「某工具失败 · 3 次」这种）。
+ *
+ * 不在这里截长度：笔记标题上限 200（`bridge/src/notes.ts:54`），新会话名字框按 120 个 UTF-16 码元
+ * 截（`app.ts` 的 `nameField.maxLength`，桥 `sessions.ts:1409` 也是 `name.length > 120` 就拒）；
+ * 切点正好落在代理对中间时那边少收一个，不会留半个 emoji。桥只在「没给名字、自己从首条消息
+ * 取」时才 `slice(0, 40)`（`bridge/src/sessions.ts:1183`），显式传进来的 name 不截。
+ */
+export function handoffSessionName(title: string | null | undefined, text: string): string {
+  return (
+    (title ?? "").trim() ||
+    text
+      .split("\n")
+      .map((line) => line.replace(/^#+\s*/, "").trim())
+      .find(Boolean) ||
+    ""
+  );
 }
 
 export class NotesSheet {
@@ -291,7 +316,9 @@ export class NotesSheet {
   }
 
   private build(): void {
-    const back = markSurface(el("div", "sheet-back notes-back"), "window", { enter: "none" });
+    // 不写 `enter: "none"`：记录面板也是窗口，跟 Everything / 系统管理一样吃 460ms 的 mac-window-in。
+    // （358b7a3c 迁移「材质由挂载点打标记」时多写了这一项，把入场动画关掉了。）
+    const back = markSurface(el("div", "sheet-back notes-back"), "window");
     const sheet = el("div", "sheet notes-sheet");
 
     this.bodyEl = el("div", "notes-body");
@@ -1242,7 +1269,7 @@ export class NotesSheet {
         this.say(tr("先把改动按「保存」存一下，交给 agent 的是存下的内容"), true);
         return;
       }
-      this.handoffMenu(hand, noteMarkdown(full));
+      this.handoffMenu(hand, noteMarkdown(full), full.title);
     };
     row.push(link, hand);
     if (this.editing?.id) {
@@ -1307,7 +1334,8 @@ export class NotesSheet {
     );
   }
 
-  handoffMenu(anchor: HTMLElement, text: string): void {
+  /** `title` 只用来预填「新开一个会话」的名字框；不给就从正文首行取（AI 出错记录那条出口）。 */
+  handoffMenu(anchor: HTMLElement, text: string, title?: string): void {
     document.querySelector(".note-handoff")?.remove();
     const r = anchor.getBoundingClientRect();
     const pop = markSurface(el("div", "note-handoff"), "menu");
@@ -1324,11 +1352,11 @@ export class NotesSheet {
       pop.append(b);
     };
     add(tr("预填到当前会话"), tr("写进输入框，Enter 才发"), () => {
-      this.host.prefill(text);
+      this.host.prefill(text, handoffSessionName(title, text));
       this.close();
     });
     add(tr("新开一个会话"), tr("建好后填进那个会话的输入框，不自动发送"), () => {
-      this.host.newSessionWith(text);
+      this.host.newSessionWith(text, handoffSessionName(title, text));
       this.close();
     });
     mountOverlay(pop);

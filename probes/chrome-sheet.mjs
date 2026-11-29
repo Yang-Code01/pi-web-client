@@ -6,7 +6,7 @@
  *   B 预览切「手机 390」只改排版、不改默认：文件管理器两档都不画，点亮方块后两档都画；
  *   C 每块「全部显示」= 删掉这组键（桥端真的少了 key，不是写 true），两块互不牵连；
  *   D 桥断了 → 整块置灰、一句说明、点什么都没反应；
- *   E 「显示名称」（D464）：拨杆在预览下方那行工具里、不在开关墙里；关掉 → 预览里**只剩模型 chip
+ *   E 「显示名称」（D468）：拨杆在预览下方那行工具里、不在开关墙里；关掉 → 预览里**只剩模型 chip
  *     的名字**（它没有图标、是一整条信息，不是按钮名字）、根元素带 `data-chrome-labels="off"`、
  *     真顶栏与下沿收成 28px，开关墙的方块名照旧；再点回 = 删键。
  * 另加票里两条硬约定：「恢复默认」不碰 `chrome`；`Aa` 不在开关墙里。手机宽度下不裁切。
@@ -61,7 +61,7 @@ const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
 const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { "f:/proj-01": GROUP.id } });
 
-/** 桥端那份偏好：键缺失 = 默认。`labels` 是 D464 的「显示名称」，文件里只留关掉这一种状态。 */
+/** 桥端那份偏好：键缺失 = 默认。`labels` 是 D468 的「显示名称」，文件里只留关掉这一种状态。 */
 let chrome = {};
 let labels = true;
 /** 页面发过来的 `ui.set`，原样留着看它到底发了什么。 */
@@ -342,7 +342,7 @@ const newPage = async (width) => {
   await page.context().close();
 }
 
-// ---------------------------------------------------------------- E 「显示名称」拨杆（D464）
+// ---------------------------------------------------------------- E 「显示名称」拨杆（D468）
 {
   chrome = {};
   labels = true;
