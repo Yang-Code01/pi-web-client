@@ -395,8 +395,12 @@ await check("目录也采真实修改时间，体积仍是 0", async () => {
   assert.equal(row.size, 0, "目录的体积仍记 0（列表里画「—」）");
   assert.ok(Math.abs(row.mtime - when.getTime()) < 2000, `目录的 mtime 应是真值：${row.mtime} vs ${when.getTime()}`);
   // 口径写明：体积升序时目录（0）自然排在最前 —— 这是「按列混排」的结果，不是目录置顶。
-  const asc = index.query("", { sort: "size", dir: "asc" }).rows;
-  assert.ok(asc[0]?.isDir === true, `体积升序时目录（0 B）应在最前：${JSON.stringify(asc.map((r) => [r.name, r.size]))}`);
+  // 得把测试自己建的索引目录（.idx，体积也是 0、路径字典序还靠前）过滤掉，否则这条光凭它就成立。
+  const asc = index.query("", { sort: "size", dir: "asc" }).rows.filter((r) => !r.path.includes(`${path.sep}.idx`));
+  assert.ok(
+    asc[0]?.isDir === true && asc[0]?.name === "projects",
+    `体积升序时目录（0 B）应在最前：${JSON.stringify(asc.map((r) => [r.name, r.size]))}`,
+  );
   index.close();
   fs.rmSync(root, { recursive: true, force: true });
 });

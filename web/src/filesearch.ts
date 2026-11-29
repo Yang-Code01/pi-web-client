@@ -257,7 +257,10 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
       const on = sort.col === key;
       b.classList.toggle("on", on);
       const ic = b.querySelector(".fse-sort-ic");
-      if (ic) ic.textContent = on ? (sort.dir === "asc" ? "▲" : "▼") : "⇅";
+      if (ic) {
+        if (!on) ic.textContent = "⇅";
+        else ic.textContent = sort.dir === "asc" ? "▲" : "▼";
+      }
       // 只有选中的那一列带状态：三列都写 aria-sort 会让读屏器以为排了三遍。
       const cell = headCells.get(key);
       if (!cell) continue;
