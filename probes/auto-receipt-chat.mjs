@@ -167,6 +167,8 @@ try {
   const legacy = shape[1];
   check("老会话纯 JSON 那条：也折成卡", legacy?.hasCard === true);
   check("老会话纯 JSON 那条：没有可见的 JSON 正文", !(legacy?.visible ?? "").includes("verdicts"), legacy?.visible?.slice(0, 60));
+  // 只看 .body 看不到 <summary> 之外的隐藏节点，整条消息扫一遍才证明真的没摊出来
+  check("收起时整条消息里看不到回执原文", prose?.rawShown === false && legacy?.rawShown === false, `prose=${prose?.rawShown} legacy=${legacy?.rawShown}`);
 
   const plain = shape[2];
   check("普通回答里的 JSON 示例不被折走", plain?.hasCard === false);

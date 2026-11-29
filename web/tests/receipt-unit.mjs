@@ -117,6 +117,14 @@ test("顶层数组（老会话整条就是数组）也认，与桥端 verdictLis
   assert.equal(tailed.receipt.items[0].why, "含 ] 的说明");
 });
 
+test("条目很多（超过旧窗口 40）时尾扫也认得出外层括号", () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({ path: `f${i}.ts`, verdict: "fixed", why: `第 ${i} 条` }));
+  const cut = receiptIn(`小结。\n${JSON.stringify({ verdicts: many })}`);
+  assert.ok(cut);
+  assert.equal(cut.prose, "小结。");
+  assert.equal(cut.receipt.items.length, 60);
+});
+
 test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", () => {
   const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: "把 `{a:1}` 换成对象" }], note: "含 } 的说明" };
   const cut = receiptIn(`说明。\n\`\`\`json\n${JSON.stringify(tricky)}\n\`\`\``);
@@ -124,9 +132,9 @@ test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", ()
   assert.equal(cut.receipt.items[0].why, "把 `{a:1}` 换成对象");
 });
 
-// 无围栏那条路走的是手写的 balancedAt（不是 JSON.parse），单独喂一份带括号与转义的尾随 JSON，
+// 无围栏那条路走的是手写的 lastTopLevelStart（不是 JSON.parse），单独喂一份带括号与转义的尾随 JSON，
 // 否则「按 JSON 的字符串规则扫」这句只测到了 JSON.parse。
-test("无围栏尾随 JSON：balancedAt 不把字符串里的 } 当结尾", () => {
+test("无围栏尾随 JSON：尾扫不把字符串里的 } 当结尾", () => {
   const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: '含 "引号" 与 } 的说明' }], note: "结尾带 { 的说明" };
   const cut = receiptIn(`说明。\n${JSON.stringify(tricky)}`);
   assert.ok(cut);
