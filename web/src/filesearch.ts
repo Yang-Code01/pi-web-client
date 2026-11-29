@@ -420,7 +420,6 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     body.scrollTop = 0;
     opts.send({ type: "filesearch.query", id, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
     clearBtn.hidden = !input.value;
-    if (id !== qid) return;
   }
 
   function schedule(): void {

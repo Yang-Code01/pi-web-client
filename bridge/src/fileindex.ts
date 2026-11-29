@@ -485,6 +485,9 @@ export class FileIndex {
       this.stateValue = "ready";
       this.message = "";
       this.reportScan(started);
+      // 开库那次补数碰上扫描会当场收手（backfillDirTimes 的第一条 guard），这里扫完再叫一次：
+      // 这一轮没写完成标记（目录 lstat 失败）的话，缺时间的那几行就不会拖到下次重启才补。
+      void this.backfillDirTimes();
     } catch (ex) {
       flush();
       throw ex;
