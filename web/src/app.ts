@@ -4,6 +4,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./settings-console.css";
 import { type ConsolePeek, PEEK_MIN_PX, peekFor } from "./console-peek.ts";
 import { api, githubApi, type DepPackageId, type DepsReport } from "./api.ts";
+import { installAppHeight } from "./app-height.ts";
 import { icon, face, isIconName, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
@@ -158,7 +159,11 @@ import { paintSubagentsPage, type SubagentScan } from "./subagents.ts";
 import type { AcpDelegatePatch, AcpDelegateView } from "./subagents-acp.ts";
 import { applyLang, detectLang, errText, fmtDate, fmtNum, fmtRelative, fmtTime, getLang, isLang, LANGS, type Lang } from "./i18n/index.ts";
 
-type Tab = "sessions" | "chat" | "queue";
+/**
+ * 窄屏底部四格。`tools` 只在窄版存在（桌面那排顶栏图标按钮就是它的等价物），
+ * 所以桌面分支里 `.tools-pane` 一律 hidden —— 别把 `tab` 当成「桌面也有四栏」。
+ */
+type Tab = "sessions" | "chat" | "queue" | "tools";
 
 /**
  * 面板等目录的时间窗（D150）：过了 REASK 就当「刚问的那次没结果」，自己再问一遍。
@@ -1037,6 +1042,8 @@ export class App {
   private reminders: ReminderCenter | null = null;
   /** `.app` 这个 grid 容器：清单与吐司挂它上面，跟着字号一起缩（D123）。 */
   private shellEl: HTMLElement | null = null;
+  /** 窄屏「工具」宫格里每块方块对应的 chrome id —— 可见性由 paintToolsGrid() 一处写。 */
+  private toolTiles = new Map<string, HTMLButtonElement>();
   /**
    * #189：上一次画出来的 ★ 行（从左到右的 id）。manage 回声到达时那颗会话已经不在行里了，
    * 「右邻」只能按归档前这一份算；窄屏与壳 B/C/D 不画这一行，顺序照样记。
@@ -1150,6 +1157,8 @@ export class App {
     window.addEventListener("pi-artifacts", () => void this.openArtifactsSheet());
     this.startClock();
     this.socket.connect();
+    // 手机软键盘只改 visual viewport（D460）：根高度得自己跟着它写，否则输入框被压在键盘下面。
+    installAppHeight();
     this.routeFromHash();
   }
 
@@ -1355,10 +1364,43 @@ export class App {
     composerHost.dataset.region = "composer";
     chatPane.append(handoffBanner, reclaim, scroll, composerHost);
 
-    const queuePane = el("section", "pane");
+    const queuePane = el("section", "pane queue-pane");
     queuePane.dataset.region = "queue";
     const queueInner = el("div", "queue");
     queuePane.append(queueInner);
+
+    /* 窄屏第四格「工具」：手机顶栏把那排图标按钮藏了（见 styles.css 里 compact 那段），
+       这里是它们唯一的家。每块方块直接点顶栏那颗 —— 动作 / 权限询问 / 徽标都不另写一份。
+       桌面恒 hidden（renderPanes 的桌面分支），`.main` 的三列布局一点都不动。 */
+    const toolsPane = el("section", "pane tools-pane");
+    toolsPane.dataset.region = "tools";
+    toolsPane.hidden = true;
+    const toolsGrid = el("div", "tools-grid");
+    toolsPane.append(toolsGrid);
+    const tile = (act: string, iconName: IconName, label: string, run: () => void): HTMLButtonElement => {
+      const btn = el("button", "tool-tile") as HTMLButtonElement;
+      btn.type = "button";
+      btn.dataset.act = act;
+      const box = el("span", "ic");
+      box.append(icon(iconName, { size: 22 }));
+      btn.append(box, el("span", "lb", label));
+      btn.onclick = run;
+      toolsGrid.append(btn);
+      return btn;
+    };
+    this.toolTiles = new Map([
+      ["artifacts", tile("artifacts", TOPBAR_ICON.artifacts, tr("产物"), () => files.click())],
+      ["terminal", tile("terminal", TOPBAR_ICON.terminal, tr("终端"), () => term.click())],
+      ["files", tile("files", TOPBAR_ICON.files, tr("文件"), () => fs.click())],
+      ["notes", tile("notes", TOPBAR_ICON.notes, "bug", () => notes.click())],
+      ["peer", tile("peer", TOPBAR_ICON.peer, tr("内网通"), () => peer.click())],
+      ["scratch", tile("scratch", TOPBAR_ICON.scratch, tr("随手问"), () => scratch.click())],
+      ["jira", tile("jira", TOPBAR_ICON.jira, "Jira", () => jira.click())],
+      ["mail", tile("mail", TOPBAR_ICON.mail, tr("邮箱"), () => mail.click())],
+      ["filesearch", tile("filesearch", TOPBAR_ICON.filesearch, "Everything", () => fsearch.click())],
+    ]);
+    // 设置不是 chrome 项（顶栏那颗齿轮是常驻的），所以不进上面那张表、也不受开关影响。
+    tile("settings", "gear", tr("设置"), () => look.click());
 
     // Dividers live in `main` (absolutely positioned), not inside the panes: those scroll.
     const gripL = el("div", "col-grip grip-l");
@@ -1366,7 +1408,7 @@ export class App {
     const gripR = el("div", "col-grip grip-r");
     gripR.title = tr("拖动调整右栏宽度 · 双击复位");
 
-    main.append(sessionsPane, chatPane, queuePane, gripL, gripR);
+    main.append(sessionsPane, chatPane, queuePane, toolsPane, gripL, gripR);
 
     // #97 壳 A 两行制。行 1：工作区标签页（点一下切到那一组）；行 2：当前会话那颗（nowchip，
     // 固定最左）+ 本区 ★ 会话胶囊（#120：只画点过 ★ 的）+ ＋。原先「收起左栏才出现」的置顶横栏
@@ -1409,6 +1451,7 @@ export class App {
       ["sessions", tr("会话")],
       ["chat", tr("对话")],
       ["queue", tr("需要你")],
+      ["tools", tr("工具")],
     ];
     for (const [key, label] of tabDefs) {
       const btn = el("button", "", label);
@@ -1420,7 +1463,7 @@ export class App {
     shell.append(topbar, wsTabsRow, sessionRow, mainWrap, tabs);
     app.append(shell);
 
-    Object.assign(this.els, { topbar, wsTabsRow, wsTabs, wsTabsAdd, wsTabsMore, sessionRow, pinStrip, collapseLeft, collapseRight, look, files, term, fs, dot, title, sub, main, sessionsPane, sessionsInner, manageBar, sessFilter, manageBtn, binBtn, newBtn, sessList, chatPane, scroll, composerHost, queuePane, queueInner, tabs });
+    Object.assign(this.els, { topbar, wsTabsRow, wsTabs, wsTabsAdd, wsTabsMore, sessionRow, pinStrip, collapseLeft, collapseRight, look, files, term, fs, dot, title, sub, main, sessionsPane, sessionsInner, manageBar, sessFilter, manageBtn, binBtn, newBtn, sessList, chatPane, scroll, composerHost, queuePane, queueInner, toolsPane, toolsGrid, tabs });
     this.shellEl = shell;
     this.reminders = new ReminderCenter({
       /* A 壳（且不窄）钉在 ★ 行右端；B/C/D 与窄屏退回顶栏 —— 那几套壳里这一行根本不画。 */
@@ -2069,6 +2112,8 @@ export class App {
       this.go("chat", false);
     } else if (hash === "q") {
       this.go("queue", false);
+    } else if (hash === "tools") {
+      this.go("tools", false);
     } else {
       this.go("sessions", false);
     }
@@ -2077,7 +2122,7 @@ export class App {
   private go(tab: Tab, updateHash = true): void {
     this.tab = tab;
     if (updateHash) {
-      const hash = tab === "queue" ? "#/q" : tab === "chat" && this.currentId ? `#/s/${this.currentId}` : "#/";
+      const hash = tab === "queue" ? "#/q" : tab === "tools" ? "#/tools" : tab === "chat" && this.currentId ? `#/s/${this.currentId}` : "#/";
       if (location.hash !== hash) history.replaceState(null, "", hash);
     }
     this.renderPanes();
@@ -6009,7 +6054,10 @@ export class App {
      * 空格分隔的 id），样式表里 560px 之内排在 D138 之后的那条规则认它。标记只表达「显式 true」
      * 这一件事，不含会话事实：没开会话时按钮仍带 `hidden`，覆盖规则的 `:not([hidden])` 不让它复活。
      */
-    const forcedNarrow = narrowForcedVisible(chrome);
+    // 窄版（四格壳）顶栏一个图标按钮都不画（`styles.css` 的 compact 段），D138 那条 560px 规则
+    // 在手机上已经没有要救的按钮了 —— 所以连 `data-chrome-narrow` 都不升，否则「显式打开文件管理器」
+    // 会把一颗方块塞回空顶栏，还把宫格里那颗重复了一遍。
+    const forcedNarrow = this.compact() ? [] : narrowForcedVisible(chrome);
     const root = document.documentElement;
     if (forcedNarrow.length) root.dataset.chromeNarrow = forcedNarrow.join(" ");
     else delete root.dataset.chromeNarrow;
@@ -6076,7 +6124,8 @@ export class App {
     if (binLabel) binLabel.textContent = tr("垃圾箱");
     // 底部 tab 的文字也是构造期写死的，renderTabs() 只切状态不碰文字。
     // 只改首个文本节点：`.pip` 徽标是 renderTabs 追加的子节点，textContent 会把它们抹掉。
-    const labels: Record<string, string> = { sessions: tr("会话"), chat: tr("对话"), queue: tr("需要你") };
+    this.paintToolsGrid();
+    const labels: Record<string, string> = { sessions: tr("会话"), chat: tr("对话"), queue: tr("需要你"), tools: tr("工具") };
     for (const btn of Array.from(tabs.querySelectorAll<HTMLButtonElement>("button"))) {
       const next = labels[btn.dataset.tab ?? ""];
       if (!next) continue;
@@ -23053,8 +23102,21 @@ export class App {
     window.addEventListener("keydown", stop, true);
   }
 
+  /**
+   * 窄屏「工具」宫格的可见性。跟顶栏**不同源**：`isChromeVisible()` 里 `DEFAULT_HIDDEN`
+   * （文件管理器默认不画）是为了挤下顶栏，宫格没这个约束，所以这里只认「用户自己关掉」
+   * （`false`）与「会话里才有内容」（产物 / 文件管理器）。
+   */
+  private paintToolsGrid(): void {
+    const ctx = this.chromeCtx();
+    const chrome = this.uiPrefs.chrome;
+    for (const [id, tile] of this.toolTiles) {
+      tile.hidden = chrome?.[id as ChromeId] === false || (isSessionOnly(id) && !ctx.hasSession);
+    }
+  }
+
   private renderPanes(): void {
-    const { sessionsPane, chatPane, queuePane, main } = this.els;
+    const { sessionsPane, chatPane, queuePane, toolsPane, main } = this.els;
     const desktop = !this.compact();
     // 两行制跟着断点与 currentId 走，窗口一拖也得重摆（renderPanes 在 resize 的 rAF 里跑）。
     // #98：C 的竖列 / D 的色点条也一样 —— 断点、收起状态、当前会话任一变了都得重画。
@@ -23067,6 +23129,8 @@ export class App {
       sessionsPane.hidden = this.collapsed.sessions;
       chatPane.hidden = false;
       queuePane.hidden = this.collapsed.queue;
+      // 四格是窄屏的壳；桌面用顶栏那排按钮，宫格一栏都不占。
+      toolsPane.hidden = true;
       main.classList.toggle("no-left", this.collapsed.sessions);
       main.classList.toggle("no-right", this.collapsed.queue);
       this.syncCwdChip();
@@ -23076,6 +23140,7 @@ export class App {
     sessionsPane.hidden = this.tab !== "sessions";
     chatPane.hidden = this.tab !== "chat";
     queuePane.hidden = this.tab !== "queue";
+    toolsPane.hidden = this.tab !== "tools";
     this.syncCwdChip();
   }
 

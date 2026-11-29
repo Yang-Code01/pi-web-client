@@ -13,6 +13,9 @@ html:lang(ja) {
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
+  /* D460：手机软键盘不改布局视口，只有 visualViewport 看得见它（`app-height.ts` 写 `--app-h`）。
+     写在这里而不是 `#app` 上：body 在 `#app` 的 zoom 之外，拿到的是真视觉 px。 */
+  height: var(--app-h, 100%);
   background: var(--bg);
   color: var(--text);
   font: 15px/1.55 var(--sans);
@@ -1887,7 +1890,7 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 :where(html:not([data-compact="true"])) .col-grip.grip-r { right: calc(var(--queue-w) - 4px); }
 :where(html:not([data-compact="true"])) .main.no-left .grip-l, :where(html:not([data-compact="true"])) .main.no-right .grip-r { display: none; }
 :where(html:not([data-compact="true"])) .main .pane { border-right: 1px solid var(--line-soft); }
-:where(html:not([data-compact="true"])) .main .pane:last-child { border-right: 0; border-left: 1px solid var(--line-soft); }
+:where(html:not([data-compact="true"])) .main .pane.queue-pane { border-right: 0; border-left: 1px solid var(--line-soft); }
 :where(html:not([data-compact="true"])) .main .pane.chat-pane { border-right: 0; }
 /* 右边留 34px：缩略图那条刻度带要有一格干净的走廊，不能压在气泡边缘上（Q-028）。 */
 :where(html:not([data-compact="true"])) .chat-scroll { padding: 24px 32px 8px 24px; }
@@ -1902,6 +1905,39 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 :where(html[data-compact="true"]) .pane[hidden] { display: none; }
 :where(html[data-compact="true"]) .ws-session-row .pin-strip { display: none; }
 :where(html[data-compact="true"]) .main .pane { height: 100%; }
+
+/* 窄版顶栏只剩「状态 + 名字」：图标那排（产物 / 终端 / 文件 / 记录 / 内网通 / 随手问 / Jira /
+   邮箱 / Everything / 齿轮）全收进底部的「工具」格。390px 上以前靠 @media (max-width:560) 收
+   文字、留 28px 方块，现在一个方块都不留 —— 那排按钮本来就不是手机上该有的东西。
+   收起 / 展开左右栏的两颗也藏：窄屏是一栏制，两颗键没有可以收的栏。 */
+:where(html[data-compact="true"]) .topbar > .icon-btn.wide,
+:where(html[data-compact="true"]) .topbar > .icon-btn.set-btn,
+:where(html[data-compact="true"]) .topbar > .icon-btn.side-toggle { display: none; }
+/* 键盘开着把底栏让出来：多出来的几十 px 给输入框和消息区，收起键盘就自己回来（app-height.ts 写
+   data-keyboard）。行是 auto，空着就是 0 高，不用改 grid-template-rows。 */
+:where(html[data-compact="true"][data-keyboard="true"]) .tabs { display: none; }
+
+/* 「工具」宫格：三列方块，图标与文字上下叠。四格只在一栏制下出现，所以不写 @container；
+   真到平板宽度（仍是 compact）就自动放成四列。 */
+.tools-pane { overflow-y: auto; }
+.tools-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  padding: 14px; max-width: 560px; margin: 0 auto;
+}
+@media (min-width: 520px) { .tools-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tool-tile {
+  display: grid; justify-items: center; gap: 9px; padding: 18px 8px 14px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel);
+  color: var(--text); font-size: 13px; line-height: 1.2; cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, transform 0.08s;
+}
+.tool-tile .ic { display: grid; place-items: center; width: 30px; height: 30px; color: var(--dim); }
+.tool-tile .lb { color: var(--text); }
+/* 触屏没有 hover：按下那一刻就反馈。 */
+.tool-tile:active { background: var(--panel-2); border-color: var(--line-strong); transform: scale(0.97); }
+.tool-tile[hidden] { display: none; }
+/* 桌面不画宫格：这是窄屏的第四格，顶栏那排按钮就是它的等价物（renderPanes 也会把它 hidden）。 */
+:where(html:not([data-compact="true"])) .tools-pane { display: none; }
 
 /* ---------------------------------------------------------------- settings drawer */
 /* 顶栏那颗齿轮（以前是 Aa）：13px 的 ⚙ 在这个等宽字体里糊成一圈，16px 才看得出八颗齿。 */
