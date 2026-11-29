@@ -249,6 +249,15 @@ try {
   check("行收起时理由不换行", before.expanded === "false" && before.wrap === "nowrap", JSON.stringify(before));
   check("点行展开理由", after.expanded === "true" && after.open === true && after.wrap === "normal", JSON.stringify(after));
 
+  // 小结那句话不能被 `.msg .body p` 的 margin 压掉（#786 评审第 1 条）：左右留白与上方间隙必须生效
+  const note = await firstCard.evaluate((fd) => {
+    const p = fd.querySelector(".rc-note");
+    if (!p) return null;
+    const cs = getComputedStyle(p);
+    return { ml: cs.marginLeft, mr: cs.marginRight, mt: cs.marginTop };
+  });
+  check("小结有左右留白与上方间隙（不被 .msg .body p 压掉）", note?.ml === "13px" && note?.mr === "13px" && note?.mt === "9px", JSON.stringify(note));
+
   // 卡里不能再套一层 `.body`：`.msg.assistant .body` 会同时命中它，多出一层实线内框（#778 第 4 条）。
   const framed = await firstCard.evaluate((fd) => {
     const pre = fd.querySelector(".rc-raw");

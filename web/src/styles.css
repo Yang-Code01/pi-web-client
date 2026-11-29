@@ -6908,7 +6908,6 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .msg.auto .summary-card summary { font-size: 12px; }
 .auto-turn-body { white-space: pre-wrap; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
 
-/* 修复轮的机器回执（D462）：对话里只占一张折叠卡，原文展开才看 */
 /* ---- 对话里的自动评审回执（D462 / 概览卡）：先结论后细节，原始 JSON 藏在按钮后面 ---- */
 .msg.assistant .auto-receipt { margin: 0 0 8px; }
 .rc-card { border: 0.5px solid var(--line-soft); border-radius: 11px; background: var(--panel); overflow: hidden; }
@@ -6940,7 +6939,8 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .rc-bar .fp { background: var(--line-lit); }
 .rc-bar .wont { background: var(--warn); }
 
-.rc-note { margin: 9px 13px 10px; padding: 7px 10px; border-radius: 8px; background: var(--accent-bg); color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+/* `.msg .body p`（特异性 0,2,1）会吃掉这条 margin：小结通栏贴边、上方 9px 间隙消失，所以连到 `.msg .body` 上写 */
+.msg .body p.rc-note { margin: 9px 13px 10px; padding: 7px 10px; border-radius: 8px; background: var(--accent-bg); color: var(--dim); font-size: 11.5px; line-height: 1.55; }
 
 .rc-tbl { max-height: 264px; overflow: auto; overscroll-behavior: contain; margin-top: 9px; border-top: 0.5px solid var(--line-soft); }
 .rc-row { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; align-items: center; padding: 6px 13px 7px; border-bottom: 0.5px solid var(--line-soft); cursor: pointer; }
