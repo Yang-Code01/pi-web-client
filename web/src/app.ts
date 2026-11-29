@@ -79,7 +79,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
+import { AutoRoundSheet, AutoSettingsSheet, mergeTwinFindings, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
 import { PrSheet, type PrInfo } from "./pr-sheet.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -20750,7 +20750,7 @@ export class App {
       where,
       canMerge,
       mode: editing ? "edit" : "start",
-      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
       // 而新的一条是从第 1 轮开始的。
       cur: editing && live ? live.cur : 0,
       onPick: (slot) => {
@@ -20846,6 +20846,24 @@ export class App {
     return (this.reviewAuto?.rounds ?? []).map((r) => r.n).sort((a, b) => a - b);
   }
 
+  /**
+   * 这一轮的评审记录：两家同评时把两条合起来（D477）。
+   *
+   * 轮次里存的 `runId` 只是主评审那条；第二家单独起了一条 run，它的意见得按 key 并进来，
+   * 否则轮次详细窗里永远只看得见一家挑的问题。
+   */
+  private autoRoundRun(round: AutoRoundView | null): ReviewRun | null {
+    if (!round) return null;
+    const runs = this.reviewState?.runs ?? [];
+    const one = (id: string): ReviewRun | null => (id ? runs.find((r) => r.id === id) ?? null : null);
+    const main = one(round.runId);
+    const twin = one(round.twin?.runId ?? "");
+    if (!main || !twin) return main ?? twin;
+    // 两家各一条 run：并意见的口径跟桥端 `findingsFor()` 一样（同文件同类别、行号差 ≤ 2 也并）。
+    const findings = mergeTwinFindings(main.findings ?? [], twin.findings ?? []);
+    return { ...main, findings, tokens: (main.tokens ?? 0) + (twin.tokens ?? 0) };
+  }
+
   /** 轮次专用窗：点时间线上的某一轮打开（上一轮 / 下一轮也在同一扇窗里翻）。 */
   private openAutoRound(n: number): void {
     const state = this.reviewAuto;
@@ -20854,7 +20872,7 @@ export class App {
     const nos = this.autoRoundNos();
     this.autoRoundNo = nos.length ? nos.find((x) => x >= n) ?? nos[nos.length - 1] : n;
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = round ? (this.reviewState?.runs?.find((r) => r.id === round.runId) ?? null) : null;
+    const run = this.autoRoundRun(round);
     if (!this.autoRoundSheet) {
       const sheet = new AutoRoundSheet({ state, round, run });
       sheet.onClose = () => {
@@ -20885,8 +20903,7 @@ export class App {
       return;
     }
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = round ? (this.reviewState?.runs?.find((r) => r.id === round.runId) ?? null) : null;
-    this.autoRoundSheet.update({ state, round, run });
+    this.autoRoundSheet.update({ state, round, run: this.autoRoundRun(round) });
   }
 
   /**

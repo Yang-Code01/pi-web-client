@@ -2817,7 +2817,7 @@ async function main(): Promise<void> {
   resumeReviewJobs();
 
   // -------------------------------------------------------------------------
-  // 自动评审（D462）：两个模型交替评，修完再评，直到同一份 diff 上两家都签收。
+  // 自动评审（D462 / D477）：每一轮两家同评同一份 diff，修完再评，直到一轮里两家都签收。
   //
   // 编排在脑里、状态在盘上（`review/auto/<会话>.json`）：关页面、切会话、换脑都接着跑。
   // 这里只提供「外部世界长什么样」—— 起评审、读进度、跑 git、给会话发话、合并 —— 判定全在
@@ -2898,7 +2898,7 @@ async function main(): Promise<void> {
   };
 
   const autoHost: AutoHost = {
-    async start({ dir, scope, session, model, lang }) {
+    async start({ dir, scope, session, model, lang, history, twin }) {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || dir, session);
       const started = startReview({
         dir,
@@ -2913,12 +2913,26 @@ async function main(): Promise<void> {
         provider: model.provider,
         lang,
         auto: true,
+        history,
+        twin,
       });
       return { runId: started.runId, repo: started.repo };
     },
     findings(repo, session, runId) {
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       return run?.findings ?? null;
+    },
+    coverage(repo, session, runId) {
+      const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
+      if (!run) return null;
+      const skip = Array.isArray(run.skipped) ? run.skipped : [];
+      const missing = skip.filter((s) => s?.reason === "not_reported").map((s) => String(s?.path ?? "")).filter(Boolean);
+      return {
+        total: Number(run.totalFiles) || 0,
+        reviewed: Number(run.reviewedFiles) || 0,
+        notReported: skip.filter((s) => s?.reason === "not_reported").length,
+        missing,
+      };
     },
     progress(repo, session, runId) {
       const live = reviewProgresses(repo, session).find((p) => p.runId === runId);
