@@ -521,7 +521,7 @@ export function fixPrompt(o: {
     lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
   lines.push("- 最后先用 2–4 行中文小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。");
-  lines.push("- 小结后面紧跟一个 ```json 围栏，里面**只有一个**回执对象，形状：");
+  lines.push("- 小结后面紧跟一个 ```json 围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：");
   lines.push("  ```json");
   lines.push('  {"verdicts":[{"path":"相对路径","line":42,"verdict":"fixed|false-positive|wontfix","why":"一句话"}],"note":"这一轮做了什么"}');
   lines.push("  ```");

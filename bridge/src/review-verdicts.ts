@@ -39,9 +39,13 @@ export function verdictList<T = unknown>(raw: unknown): T[] {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw as T[];
   const obj = raw as Record<string, unknown>;
-  if (Array.isArray(obj.verdicts)) return obj.verdicts as T[];
-  if (Array.isArray(obj.items)) return obj.items as T[];
-  if (Array.isArray(obj.findings)) return obj.findings as T[];
-  if (obj.verdicts && typeof obj.verdicts === "object") return Object.values(obj.verdicts) as T[];
+  if (Array.isArray(obj.verdicts) && obj.verdicts.length) return obj.verdicts as T[];
+  if (Array.isArray(obj.items) && obj.items.length) return obj.items as T[];
+  if (Array.isArray(obj.findings) && obj.findings.length) return obj.findings as T[];
+  if (obj.verdicts && typeof obj.verdicts === "object") {
+    // 空 `verdicts` 不能遮住后面的 items / findings（模型常把占位空数组一起写上）。
+    const values = Object.values(obj.verdicts) as T[];
+    if (values.length) return values;
+  }
   return [];
 }

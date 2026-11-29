@@ -10,7 +10,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { asReceipt, normVerdict, receiptIn } from "../src/receipt.ts";
-import { normVerdict as bridgeNormVerdict } from "../../bridge/src/reviewauto.ts";
 
 const receipt = {
   verdicts: [
@@ -80,6 +79,15 @@ test("findings 写法与桥端 verdictList 取同一批键", () => {
   assert.ok(cut);
   assert.equal(cut.receipt.fixed, 1);
   assert.equal(cut.receipt.items.length, 1);
+});
+
+test("空 verdicts 不遮住 items / findings", () => {
+  const viaItems = receiptIn(JSON.stringify({ verdicts: [], items: [{ path: "a.ts", verdict: "fixed" }] }));
+  assert.ok(viaItems);
+  assert.equal(viaItems.receipt.fixed, 1);
+  const viaFindings = receiptIn(JSON.stringify({ verdicts: [], items: [], findings: [{ path: "b.ts", verdict: "wontfix" }] }));
+  assert.ok(viaFindings);
+  assert.equal(viaFindings.receipt.wont, 1);
 });
 
 test("verdicts 映射与 items 同时出现时按桥端优先级取 items", () => {
@@ -195,9 +203,17 @@ test("asReceipt 直接喂非对象 / 空数组一律 null；非空顶层数组�
   assert.equal(arr.note, "");
 });
 
-// 桥端是判定的权威实现，页面这一份只用来计数。两边名单一旦走散，卡片上的数字就和
-// 签收判断对不上（#778 第 3 条意见）；这里逐值比一遍，改名单时两边必须一起改。
-test("normVerdict 与桥端逐值一致", () => {
-  const words = ["fixed", "FIXED", "fix", "done", "yes", "false positive", "false_positive", "FP", "invalid", "no", "误报", "修了", "已修", "不改", "不值得改", "wontfix", "WONT FIX", "wont-fix", "won't fix", "won’t fix", "skip", "later", "随便", "", "  Fixed  "];
-  for (const w of words) assert.equal(normVerdict(w), bridgeNormVerdict(w), JSON.stringify(w));
+// 页面与桥共用 bridge/src/review-verdicts.ts 的同一份实现，所以不再和桥端逐值对比
+// （两侧引同一个函数，断言恒为真）。这里改成固定词表：新镇一种写法时这条表也要跟着补。
+test("判定词表：每种写法都归到对应三类", () => {
+  const table = {
+    fixed: ["fixed", "FIXED", "fix", "done", "yes", "修了", "已修", "  Fixed  "],
+    "false-positive": ["false positive", "false_positive", "FP", "invalid", "no", "误报"],
+    wontfix: ["wontfix", "WONT FIX", "wont-fix", "won't fix", "won’t fix", "skip", "later", "不改", "不值得改"],
+  };
+  for (const [kind, words] of Object.entries(table)) {
+    for (const w of words) assert.equal(normVerdict(w), kind, JSON.stringify(w));
+  }
+  assert.equal(normVerdict("随便"), "");
+  assert.equal(normVerdict(""), "");
 });
