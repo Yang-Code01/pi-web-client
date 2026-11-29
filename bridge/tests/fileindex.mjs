@@ -305,6 +305,29 @@ await check("带搜索词：前缀段与子串段合并后仍按列单调（今�
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+await check("前缀段凑满一页也不能吃掉后面的子串命中（全局有序的前提）", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fileindex-"));
+  const base = Date.UTC(2024, 0, 1);
+  // 三条以前缀命中、都比较旧；子串命中的那条最新。limit=2 时前缀段自己就凑够了 need=3 行，
+  // 旧实现到这里就 break，「按时间该排第一的 zz-report.txt」根本不进结果集。
+  for (const [name, off] of [
+    ["rep-1.txt", 0],
+    ["rep-2.txt", 100],
+    ["rep-3.txt", 200],
+    ["zz-report.txt", 300],
+  ]) {
+    const abs = path.join(root, name);
+    fs.writeFileSync(abs, "x");
+    const when = new Date(base + off * 1000);
+    fs.utimesSync(abs, when, when);
+  }
+  const index = await scanReady(root);
+  const rows = index.query("rep", { sort: "mtime", dir: "desc", limit: 2 }).rows;
+  assert.equal(rows.map((r) => r.name).join(","), "zz-report.txt,rep-3.txt", `最新那条子串命中应进第一页（实际 ${rows.map((r) => r.name).join(",")}）`);
+  index.close();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 await check("同值行在合并后按路径字典序（同一份库上可复现）", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "fileindex-"));
   // 先建 z 再建 a：rowid 顺序是 z、a，只在内存里兜底排序才会变成 a、z。

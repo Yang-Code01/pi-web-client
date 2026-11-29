@@ -386,6 +386,12 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     paintStatus();
   }
 
+  /** 发一次查询但不碰滚动位置与选中行：至于「重查一遍但不动界面」（#777 补目录时间）。 */
+  function requery(): void {
+    qid += 1;
+    opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
+  }
+
   async function run(): Promise<void> {
     qid += 1;
     const id = qid;
@@ -591,9 +597,14 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     },
     push: (msg: any) => {
       if (msg?.type === "filesearch.status") {
+        // 补目录时间刚跑完：目录的 mtime 从 0 变成真值，只有「按修改时间」的顺序会变。
+        // 不重查的话，面板就这么开着、行还按老顺序摆着，直到用户改搜索词或再点表头 —— 补数白补了。
+        const wasFilling = Boolean(status?.dirBackfill && status.dirBackfill.total > 0);
         status = msg.status as StatusView;
+        const filled = wasFilling && !(status.dirBackfill && status.dirBackfill.total > 0);
         paintStatus();
         if (!rows.length) paintEmpty();
+        if (filled && sort.col === "mtime") requery();
         return;
       }
       if (msg?.type === "filesearch.result") {

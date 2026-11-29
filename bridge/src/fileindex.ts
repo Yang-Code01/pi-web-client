@@ -63,8 +63,10 @@ export type SortDir = "asc" | "desc";
  * 点「大小」的人不是要看最小文件）。桥的入口与 SQL 只认这一份判断，别在别处再写一遍。
  */
 export function normalizeSort(sort: unknown, dir: unknown): { col: SortKey; dir: SortDir } {
-  const col: SortKey = sort === "size" || sort === "mtime" ? sort : "name";
-  return { col, dir: dir === "asc" || dir === "desc" ? dir : col === "name" ? "asc" : "desc" };
+  let col: SortKey = "name";
+  if (sort === "size" || sort === "mtime") col = sort;
+  if (dir === "asc" || dir === "desc") return { col, dir };
+  return { col, dir: col === "name" ? "asc" : "desc" };
 }
 
 export interface QueryOptions {
@@ -493,6 +495,10 @@ export class FileIndex {
     this.dirBackfill = { done: 0, total };
     this.publish();
     let floor = "";
+    // 锁住开库那一刻的 gen：补数期间用户点了重建索引的话，this.gen 已经被抬到本轮 scanGen，
+    // 再拿它写进去，这批目录就落到了新代数上、扫描收尾的 `DELETE ... WHERE gen < scanGen` 删不掉，
+    // 已删除的目录会赖在库里。用旧代数写，宁被清掉（扫描自己会给目录写真值）。
+    const gen = this.gen;
     try {
       for (;;) {
         // 只在本库「就绪」时补：扫描 / 暂停期间不抢事件循环（扫描自己会给目录写真值）。
@@ -507,7 +513,7 @@ export class FileIndex {
           try {
             const st = await fsp.lstat(abs);
             // 体积仍然写 0（目录体积不参与排序），只把时间补真；不存在的目录留着等下次扫描清掉。
-            this.upsert?.run(abs, basenameOf(abs).toLowerCase(), 0, Math.round(st.mtimeMs), 1, volumeOf(abs), this.gen);
+            this.upsert?.run(abs, basenameOf(abs).toLowerCase(), 0, Math.round(st.mtimeMs), 1, volumeOf(abs), gen);
           } catch {
             // 目录已经不在了：不删，交给下一次扫描按 gen 清。
           }
@@ -666,26 +672,28 @@ export class FileIndex {
     if (!db) return { rows: [], ms: 0, truncated: false };
     const plan = this.plan(rawq, opts);
     if (!plan) return this.toResult([], false, started);
-    const need = plan.offset + plan.limit + 1;
     const seen = new Set<string>();
     const out: any[] = [];
+    // 每段都查完、不提前 break：前缀段一旦凑满 need 行就收工的话，参与排序的只剩前缀命中的那个
+    // 子集，「按大小 / 时间该进第一页的子串命中」根本不会出现 —— 全局有序就不成立了。
     for (const stage of plan.stages) {
       for (const row of db.prepare(stage.sql).all(...stage.args)) {
         const key = String(row.path);
         if (seen.has(key)) continue;
         seen.add(key);
         out.push(row);
-        if (out.length >= need) break;
       }
-      if (out.length >= need) break;
     }
     // 带词时三段是「前缀 → 名字子串 → 路径子串」的优先级拼接，段内各排各的；合并后不重排，
     // 200 行里就会出现「从新到旧、某几格跳回旧、再从新到旧」（#777）。这里按同一把尺子重排，
     // 同值再用路径兜一层 —— 结果与「哪一段先命中」无关，同一份库上可复现。
     const { sort, dir } = plan;
     const sign = dir === "asc" ? 1 : -1;
-    const keyOf = (row: any): string | number =>
-      sort === "size" ? Number(row.size ?? 0) : sort === "mtime" ? Number(row.mtime ?? 0) : String(row.nlow ?? "");
+    const keyOf = (row: any): string | number => {
+      if (sort === "size") return Number(row.size ?? 0);
+      if (sort === "mtime") return Number(row.mtime ?? 0);
+      return String(row.nlow ?? "");
+    };
     out.sort((a, b) => {
       const ka = keyOf(a);
       const kb = keyOf(b);
