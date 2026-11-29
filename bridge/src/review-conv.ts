@@ -94,16 +94,15 @@ export function layoutInsideRepo(tpl: unknown, root?: unknown): boolean {
   const stack: string[] = [];
   for (const seg of t.split(/[\\/]+/)) {
     if (!seg || seg === ".") continue;
-    if (seg === "{parent}") {
-      stack.push("..");
+    // `{parent}` 与 `..` 同义，**按它在模板里的位置生效**（`x/{parent}/y/{branch}` 是往上退一层，
+    // 不是「在 x 下面建个叫 .. 的目录」）：只把它当 `..` 压栈的话，这种模板会判成在外面。
+    if (seg === "{parent}" || seg === "..") {
+      if (stack.length && stack[stack.length - 1] !== "..") stack.pop();
+      else stack.push("..");
       continue;
     }
-    // `{repo}` 就是主检出自己：前面刚上一层的话，这一步又踩回主检出的位置。
+    // `{repo}` 就是主检出自己：前面刚退到上一层的话，这一步又踩回主检出的位置。
     if (seg === "{repo}" && stack[stack.length - 1] === "..") {
-      stack.pop();
-      continue;
-    }
-    if (seg === ".." && stack.length && stack[stack.length - 1] !== "..") {
       stack.pop();
       continue;
     }
@@ -157,8 +156,8 @@ export function layoutOk(v: unknown, root?: unknown): boolean {
  * 面板拿它标红并挡住「开始」，桥拿 `normalizeConventions()` 兜底清洗 —— **两边用的是同一份规则**。
  */
 export interface ConvProblems {
-  /** `chars` = 远端名带禁用字符。 */
-  remote: "" | "chars";
+  /** `chars` = 远端名带禁用字符；`dash` = 以 `-` 开头（会被 git 当成选项）。 */
+  remote: "" | "chars" | "dash";
   /** `no-branch` = 模板里没有 `{branch}`；`inside` = 会建在主检出里面。 */
   worktree: "" | "no-branch" | "inside";
 }
@@ -170,7 +169,10 @@ export function convProblems(raw: unknown, root?: unknown): ConvProblems {
   let worktreeProblem: ConvProblems["worktree"] = "";
   if (worktree && !worktree.includes("{branch}")) worktreeProblem = "no-branch";
   else if (worktree && layoutInsideRepo(worktree, root)) worktreeProblem = "inside";
-  return { remote: remote && !remoteNameOk(remote) ? "chars" : "", worktree: worktreeProblem };
+  let remoteProblem: ConvProblems["remote"] = "";
+  if (remote && remote.startsWith("-")) remoteProblem = "dash";
+  else if (remote && !remoteNameOk(remote)) remoteProblem = "chars";
+  return { remote: remoteProblem, worktree: worktreeProblem };
 }
 
 /**

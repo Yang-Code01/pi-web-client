@@ -88,7 +88,6 @@ await check("checkoutPathFor：按 AGENTS 的约定放在 ../<主仓名>-wt/<分
 
 await check("checkoutPathFor：布局模板认 {parent} / {repo} / {branch}（跨项目不再写死 ../<repo>-wt）", () => {
   // 主检出是 <root>/widgets：相对模板以它为根（`../` 就是主检出旁边），{parent} 是再上一级。
-  const here = path.join(fs.realpathSync(root), "widgets");
   const parent = fs.realpathSync(root);
   assert.equal(checkoutPathFor(repo, "feat/one", "../worktrees/{repo}/{branch}"), path.join(parent, "worktrees", "widgets", "feat/one"));
   assert.equal(checkoutPathFor(repo, "feat/one", "../worktrees/{branch}"), path.join(parent, "worktrees", "feat/one"));

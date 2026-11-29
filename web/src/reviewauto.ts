@@ -773,6 +773,10 @@ export class AutoSettingsSheet {
 
   /** 约定里有「填了但认不出」的格子（规则与桥端同一份：`convProblems`）。 */
   private convBlocked(): boolean {
+    // 编辑模式只改后续轮次的模型与上限：约定那几格是只读的、`review.auto.update` 也不带它。
+    // 拿它挡住保存的话，历史配置里留着一条现在判为非法的布局（老桥没给主检出时没拦住）就会让
+    // 「调整后续轮次」永久存不下去 —— 用户既改不了那格，也保存不了别的。
+    if (this.editing()) return false;
     const p = convProblems(this.values.conv, this.opts.repoRoot);
     return Boolean(p.remote || p.worktree);
   }
@@ -836,9 +840,13 @@ export class AutoSettingsSheet {
       // placeholder 就是桥端真正会用的那个默认值：远端 / 布局是 ASCII 常量直接用；检查那句是人话，
       // 走 `tr()` 才有英文日文（`web/tests/reviewauto-unit.mjs` 钉着它与 `DEFAULT_CHECK` 是同一个值）。
       text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
-      text(tr("推送远端"), this.values.conv.remote, DEFAULT_REMOTE, (v) => { this.values.conv.remote = v; }, (v) =>
-        convProblems({ remote: v }).remote === "chars" ? tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 origin 算") : "",
-      ),
+      text(tr("推送远端"), this.values.conv.remote, DEFAULT_REMOTE, (v) => { this.values.conv.remote = v; }, (v) => {
+        // 与 `convProblems()` 同一份理由：`chars` 和 `dash` 是两件事，笼统说一句会让人按提示改了也没用
+        const problem = convProblems({ remote: v }).remote;
+        if (problem === "dash") return tr("远端名不能以 - 开头：那一格会被 git 当成选项");
+        if (problem === "chars") return tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 {p1} 算", { p1: DEFAULT_REMOTE });
+        return "";
+      }),
       text(tr("新建检出放在"), this.values.conv.worktree, DEFAULT_LAYOUT_TEMPLATE, (v) => { this.values.conv.worktree = v; }, (v) => {
         // 红字跟着 `convProblems()` 的结论走（先「缺 {branch}」再「在里面」）：自己另判一遍的话，
         // 「wt」这种两样都占的值会被提示成「加个 .. 就好」，照着改还是同一条红字。

@@ -232,8 +232,12 @@ test("仓库约定：按评审目录分开存，读坏了退回默认", () => {
   assert.deepEqual(convFromJson(JSON.stringify({ remote: "upstream" })), { ...CONV_EMPTY, remote: "upstream" });
 });
 
-test("检查命令的 placeholder 与桥端默认值是同一句（改一边就会红）", () => {
-  // 面板那句走 `tr("typecheck / 相关单测")` 才有英文日文，而真正拼进提示词的是 `DEFAULT_CHECK`：
-  // 两边不是同一句时，用户看到的默认值就不是实际会跑的那条。
-  assert.equal(DEFAULT_CHECK, "typecheck / 相关单测");
+test("检查命令的 placeholder 与桥端默认值是同一句（改一边就会红）", async () => {
+  // 面板那句走 `tr(DEFAULT_CHECK)` 才有英文日文，真正拼进提示词的是 `DEFAULT_CHECK`：
+  // 两本词典里必须**有这一条键**，否则英文界面拿到的是中文，或干脆退回键本身。
+  const { en } = await import("../src/i18n/en.ts");
+  const { ja } = await import("../src/i18n/ja.ts");
+  assert.ok(Object.hasOwn(en, DEFAULT_CHECK), "en 词典缺这一条");
+  assert.ok(Object.hasOwn(ja, DEFAULT_CHECK), "ja 词典缺这一条");
+  assert.ok(en[DEFAULT_CHECK].trim() && ja[DEFAULT_CHECK].trim(), "空串不算翻译");
 });

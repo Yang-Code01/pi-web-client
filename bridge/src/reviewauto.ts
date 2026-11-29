@@ -24,7 +24,7 @@ import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
 import { DEFAULT_CHECK, asMergeMethod, convMergeFlag, convRemote, mergeMethodLabel, normalizeConventions } from "./review-conv.ts";
-import type { AutoConventions, MergeMethod } from "./review-conv.ts";
+import type { AutoConventions } from "./review-conv.ts";
 
 // 「仓库约定」的规则住在 `review-conv.ts`（页面也引那一份）：这里转出去，调用方仍然只认本模块。
 export { CONV_MAX_LEN, DEFAULT_CHECK, DEFAULT_LAYOUT_TEMPLATE, DEFAULT_REMOTE, EMPTY_CONV, MERGE_METHODS, convMergeFlag, convRemote, convProblems, layoutInsideRepo, layoutOk, mergeMethodLabel, normalizeConventions, remoteNameOk } from "./review-conv.ts";

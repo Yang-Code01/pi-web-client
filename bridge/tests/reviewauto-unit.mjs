@@ -393,8 +393,10 @@ check("约定：落在主检出里面的布局模板不能用（会变成主检�
     assert.equal(layoutOk(tpl), false, tpl);
     assert.equal(convProblems({ worktree: tpl }).worktree, "inside", tpl);
   }
+  // `{parent}` 按位置生效：`x/{parent}/y` 是往上退一层再进 y（= 还在主检出里），
+  // 不是「在 x 下面建个叫 .. 的目录」（那样会判成在外面，与桥端 path.resolve 的结论不一致）
   // `{parent}/{repo}` 展开后正好回到主检出本身，后面再挂一级就又在里面了
-  for (const tpl of ["{parent}/{repo}/{branch}", "{parent}/{repo}", "{parent}/{repo}/x/{branch}"]) {
+  for (const tpl of ["{parent}/{repo}/{branch}", "{parent}/{repo}", "{parent}/{repo}/x/{branch}", "x/{parent}/y/{branch}"]) {
     assert.equal(layoutInsideRepo(tpl), true, tpl);
   }
   // 这些是跑到外面去的（默认那句、{parent} 旁边、绝对路径、`..` 用够）
@@ -429,10 +431,11 @@ check("约定：远端名按 git 能用的放行，只拦真的会出事的字�
     assert.equal(remoteNameOk(ok), true, ok);
     assert.equal(normalizeConventions({ remote: ok }).remote, ok.trim(), ok);
   }
-  // 以 `-` 开头的不行：那一格会被 git 当成选项（`--upload-pack=…` 之类）
+  // 以 `-` 开头的不行：那一格会被 git 当成选项（`--upload-pack=…` 之类）。
+  // 理由与「带禁用字符」分开报，面板才能给一句照着改得动的提示。
   for (const bad of ["-x", "--upload-pack=evil", "-"]) {
     assert.equal(remoteNameOk(bad), false, bad);
-    assert.equal(convProblems({ remote: bad }).remote, "chars", bad);
+    assert.equal(convProblems({ remote: bad }).remote, "dash", bad);
   }
   for (const bad of ["up stream", 'a"b', "a'b", "a;b", "a&&b", "a$b", "a\\b"]) {
     assert.equal(remoteNameOk(bad), false, bad);

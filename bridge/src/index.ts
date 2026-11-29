@@ -130,6 +130,7 @@ import { answer as answerLogin, cancel as cancelLogin, listProviders, login as s
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
 import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
+import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { cancelGhSetup, ghSetupCached, ghSetupStatus, installGh, loginGh } from "./gh-setup.ts";
 import { handleJira, readAttachmentRoot } from "./jira.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
@@ -2975,7 +2976,7 @@ async function main(): Promise<void> {
       const out = await new Promise<string>((resolve) => {
         execFile(
           "git",
-          ["ls-remote", "--heads", remote || "origin", branch],
+          ["ls-remote", "--heads", remote || DEFAULT_REMOTE, branch],
           { cwd, encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 },
           (err, stdout) => resolve(err ? "" : String(stdout ?? "")),
         );
