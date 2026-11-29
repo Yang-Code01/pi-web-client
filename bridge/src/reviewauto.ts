@@ -24,6 +24,12 @@ import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 import { mergeTwinFindings } from "./frames.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+import { DEFAULT_CHECK, asMergeMethod, convMergeFlag, convRemote, mergeMethodLabel, normalizeConventions } from "./review-conv.ts";
+import type { AutoConventions } from "./review-conv.ts";
+
+// 「仓库约定」的规则住在 `review-conv.ts`（页面也引那一份）：这里转出去，调用方仍然只认本模块。
+export { CONV_MAX_LEN, DEFAULT_CHECK, DEFAULT_LAYOUT_TEMPLATE, DEFAULT_REMOTE, EMPTY_CONV, MERGE_METHODS, convMergeFlag, convRemote, convProblems, layoutInsideRepo, layoutOk, mergeMethodLabel, normalizeConventions, remoteNameOk } from "./review-conv.ts";
+export type { AutoConventions, ConvProblems, MergeMethod } from "./review-conv.ts";
 
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
 // 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
@@ -69,6 +75,8 @@ export interface AutoScope {
 }
 
 export interface AutoConfig extends AutoScope {
+  /** 仓库约定（面板可改；老状态没有这一格，读的时候补默认）。 */
+  conv: AutoConventions;
   models: { a: AutoModel; b: AutoModel };
   /** 轮数上限（熔断之一）。最小 2：双签至少要两轮。 */
   maxRounds: number;
@@ -271,7 +279,7 @@ export interface AutoHost {
   /** 某个提交的标题（`git log -1 --format=%s`）：页面「本轮改动」显示真实的那句。 */
   subject(cwd: string, sha: string): string;
   /**
-   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）。
+   * 远端那条分支现在指着哪个提交（`git ls-remote --heads <remote> <branch>`）。
    *
    * PR 模式靠它核对「这一轮提交真的推上去了」—— D462 第 20① 补记：推送交给会话里的 agent，
    * 桥只核对（它就在那份检出里，没人比它更清楚该推什么）。
@@ -279,8 +287,10 @@ export interface AutoHost {
    * 三个结果要分得开，别都收成空串：`sha` 有值 = 读到了；`sha` 空 + `error` 空 = 远端确实没有这条
    * 分支；`error` 有值 = **没读到**（网络 / 代理 / 权限），这句话要原样显示给用户看，不能拿来断言
    * 「没推上去」。
+   *
+   * `remote` 是仓库约定里的远端（`conv.remote`），空 = `origin`。
    */
-  remoteHead(cwd: string, branch: string): Promise<{ sha: string; error: string }>;
+  remoteHead(cwd: string, branch: string, remote?: string): Promise<{ sha: string; error: string }>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
   prChecks(config: AutoConfig, session: string): Promise<{ ok: boolean; note: string }>;
   prState(config: AutoConfig, session: string): Promise<{ merged: boolean; note: string }>;
@@ -658,7 +668,9 @@ export function fixPrompt(o: {
   lines.push("");
   lines.push("自动评审的规矩（必读）：");
   lines.push("- 只改这些意见涉及的地方，不顺手重构、不改无关文件。");
-  lines.push("- 改完跑一次与改动相关的检查（typecheck / 相关单测），失败了先修到过；不跑全量、不跑 e2e。");
+  // 「跑什么检查」是仓库各自的约定（`conv.check`）：留空才是默认那句，填了就照用户写的来。
+  const check = config.conv?.check || DEFAULT_CHECK;
+  lines.push(`- 改完跑一次与改动相关的检查（${check}），失败了先修到过；不跑全量、不跑 e2e。`);
   lines.push(`- 把这一轮的改动提交成一个 commit，提交信息用 \`fix(review): …\`。`);
   if (config.cwd) {
     // 修一轮必须落在**指定的那份检出**里（可能是 `../<repo>-wt/<分支>`）：不写的话 agent 会按
@@ -667,7 +679,8 @@ export function fixPrompt(o: {
   }
   if (config.mode === "pr") {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
-    lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
+    // 远端名是仓库约定（`conv.remote`）：fork / 多 remote 的仓库里写死 `origin` 会推到错的地方。
+    lines.push(`- 提交完把它推上去：\`git push ${convRemote(config.conv)} ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
   // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
   lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
@@ -692,7 +705,12 @@ export function mergePrompt(o: {
   branch: string;
   repo: string;
   created: boolean;
+  /** 仓库约定（合并方式从这里来；不传就是 merge commit，与以前一字不差）。 */
+  conv?: AutoConventions;
 }): string {
+  // 合并方式：叫法从 `mergeMethodLabel()` 来（与面板同一份），参数交给 `gh pr merge`
+  const flag = convMergeFlag(o.conv);
+  const how = mergeMethodLabel(asMergeMethod(o.conv?.mergeMethod));
   // `repo` 正常是绝对路径（`gitRoot()` 会 `path.resolve`），但状态文件可能被手改 / 来自旧版本：
   // 相对路径在这里会按**桥进程的 cwd** 解析，既可能命中别处同名脚本，也会让 AI 在自己的 cwd 里跑错文件。
   const repoAbs = o.repo ? path.resolve(o.repo) : "";
@@ -743,7 +761,7 @@ export function mergePrompt(o: {
     `   解完把与冲突文件相关的 typecheck / 单测在检出里跑一遍（写 \`(cd ${cwd} && <检查命令>)\`，子 shell 用完即退；用仓库 package.json 与 AGENTS.md 里的约定）。**至少真跑过一项且通过**；这个仓库没有任何可跑的检查（没有 typecheck / 单测这类脚本）时不要推也不要合，停下报告、把解好的合并在检出里留着给人看；检查不过也停下报告。`,
     `   过了就把解完的文件 \`git -C ${cwd} add -A\` 入索引（冲突时索引里还是 unmerged，不 add 直接 commit 会报 "Committing is not possible because you have unmerged files"），再 \`git -C ${cwd} commit --no-edit\` 收尾 merge commit，最后 \`git -C ${cwd} push origin ${branch}\`。`,
     "3. 没有冲突就不要动代码，直接往下走。",
-    `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（有失败就停下报告、不要合；仓库没接 CI 时会说没有 checks，那**不算全绿**，只能靠第 2 步真跑过的本地检查挡着 —— 一项都没跑成就停下报告，不要合）。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
+    `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（有失败就停下报告、不要合；仓库没接 CI 时会说没有 checks，那**不算全绿**，只能靠第 2 步真跑过的本地检查挡着 —— 一项都没跑成就停下报告，不要合）。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} ${flag}\`（合并方式：${how}）；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
     `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
     ...step6,
     "只动这份检出和这个 PR：不要拉本地 main、不要删远端或本地分支、不要碰其它检出。",
@@ -884,6 +902,7 @@ export function normalizeAuto(raw: any): AutoState {
     target: String(raw?.config?.target ?? ""),
     commit: String(raw?.config?.commit ?? ""),
     pr: Number(raw?.config?.pr) || 0,
+    conv: normalizeConventions(raw?.config?.conv),
     maxRounds: clampRounds(raw?.config?.maxRounds),
     autoMerge: Boolean(raw?.config?.autoMerge),
     repo: String(raw?.config?.repo ?? ""),
@@ -1154,7 +1173,7 @@ export class AutoRunner {
     const state: AutoState = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       session,
-      config: { ...config, maxRounds: clampRounds(config.maxRounds) },
+      config: { ...config, conv: normalizeConventions(config.conv), maxRounds: clampRounds(config.maxRounds) },
       status: "running",
       wait: "",
       cur: 0,
@@ -1839,7 +1858,7 @@ export class AutoRunner {
         await new Promise((r) => setTimeout(r, wait));
       }
       try {
-        const read = await this.host.remoteHead(state.config.cwd, state.config.branch);
+        const read = await this.host.remoteHead(state.config.cwd, state.config.branch, convRemote(state.config.conv));
         // 不信任调用方已脱敏：这句话会落盘、进日志、上屏幕，统一在这里过一道。
         last = { sha: String(read?.sha ?? ""), error: redactGitError(String(read?.error ?? "")) };
       } catch (err: any) {
@@ -1971,6 +1990,7 @@ export class AutoRunner {
           branch: state.config.branch,
           repo: state.config.repo,
           created: state.config.created,
+          conv: state.config.conv,
         }),
       );
     } catch (err: any) {

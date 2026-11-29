@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, slotName, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
+const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, slotName, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convProblems, convStoreKey, CONV_EMPTY, DEFAULT_CHECK } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -252,4 +252,40 @@ test("底行：已经停下但缺 endedAt 的记录，用时不再一直往上�
   assert.match(withEnd, /3 分钟/);
   // 还在跑 / 暂停中：用「现在」
   assert.match(footerText({ ...base, status: "paused" }), /分钟/);
+});
+
+test("仓库约定：认不出的值退回默认（与桥端 normalizeConventions 同口径）", () => {
+  assert.deepEqual(convClean(undefined), CONV_EMPTY);
+  assert.deepEqual(convClean({ remote: "up stream", mergeMethod: "ff", worktree: "../wt", check: "  " }), CONV_EMPTY);
+  assert.deepEqual(convClean({ check: "go test ./...", remote: "upstream", mergeMethod: "squash", worktree: "../{repo}-wt/{branch}" }), {
+    check: "go test ./...",
+    remote: "upstream",
+    mergeMethod: "squash",
+    worktree: "../{repo}-wt/{branch}",
+  });
+  // 落在主检出里面的布局与「带空格的远端名」一样：清洗时退回默认（面板上另有红字挡住开始）
+  assert.equal(convClean({ worktree: "{repo}-wt/{branch}" }).worktree, "");
+  assert.equal(convProblems({ worktree: "{repo}-wt/{branch}" }).worktree, "inside");
+  // 长度上限与桥端同一个数：面板先截，省得看着像填进去了
+  assert.equal(convClean({ check: "x".repeat(500) }).check.length, 200);
+});
+
+test("仓库约定：按评审目录分开存，读坏了退回默认", () => {
+  assert.equal(convStoreKey("/a/b"), "pi.review.conv./a/b");
+  // 首尾空白不算两个仓库（`reviewRepoDir()` 的几种来源会带空格）
+  assert.equal(convStoreKey("  /a/b  "), convStoreKey("/a/b"));
+  assert.notEqual(convStoreKey("/a/b"), convStoreKey("/a/c"));
+  assert.deepEqual(convFromJson(null), CONV_EMPTY);
+  assert.deepEqual(convFromJson("{not json"), CONV_EMPTY);
+  assert.deepEqual(convFromJson(JSON.stringify({ remote: "upstream" })), { ...CONV_EMPTY, remote: "upstream" });
+});
+
+test("检查命令的 placeholder 与桥端默认值是同一句（改一边就会红）", async () => {
+  // 面板那句走 `tr(DEFAULT_CHECK)` 才有英文日文，真正拼进提示词的是 `DEFAULT_CHECK`：
+  // 两本词典里必须**有这一条键**，否则英文界面拿到的是中文，或干脆退回键本身。
+  const { en } = await import("../src/i18n/en.ts");
+  const { ja } = await import("../src/i18n/ja.ts");
+  assert.ok(Object.hasOwn(en, DEFAULT_CHECK), "en 词典缺这一条");
+  assert.ok(Object.hasOwn(ja, DEFAULT_CHECK), "ja 词典缺这一条");
+  assert.ok(en[DEFAULT_CHECK].trim() && ja[DEFAULT_CHECK].trim(), "空串不算翻译");
 });

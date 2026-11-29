@@ -79,7 +79,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, mergeTwinFindings, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
+import { AutoRoundSheet, AutoSettingsSheet, CONV_EMPTY, convClean, convFromJson, convStoreKey, mergeTwinFindings, type AutoConventionsView, type AutoModelRef, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
 import { PrSheet, type PrInfo } from "./pr-sheet.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -482,6 +482,11 @@ export class App {
   private reviewRerunRestore: { mode: ReviewMode; pr: string; base: string; target: string } | null = null;
   /** 那张快照拍摄时 HEAD 在哪条分支（桥的 `tipsBranch`）：`HEAD` 记录只跟同一条分支的 tip 比。 */
   private reviewTipsBranch = "";
+  /**
+   * 桥说的「主检出」路径（`review.state.mainCheckout`）：`reviewRepoDir()` 可能是某条分支的
+   * worktree，而 `checkoutPathFor()` 判布局内外用的基准是主检出。面板要用同一个基准。
+   */
+  private reviewMainCheckout = "";
   /** 「重新核对」等着结果：那颗钮先灰着（每点一下都是一次绕开缓存的 `ls-remote`）。 */
   private reviewTipsBusy = false;
   private reviewTipsTimer: number | null = null;
@@ -2958,6 +2963,8 @@ export class App {
           this.reviewTipsBranch = String(msg.tipsBranch ?? "");
         }
         if (Number(msg.cap) > 0) this.reviewCap = Number(msg.cap);
+        // 老桥不发这一格：空着就退回 `reviewRepoDir()`（见 `reviewConvRoot()`）。
+        if (typeof msg.mainCheckout === "string") this.reviewMainCheckout = msg.mainCheckout;
         // 盘上记的「评什么」：只在本会话头一份状态到达时恢复（以后以界面为准）。
         this.applyReviewPick();
         // 跑完的那一条自己收尾，**不动焦点**：你正看着 A 的时候 B 跑完，别把你从 A 上拽走（D420）。
@@ -20064,6 +20071,7 @@ export class App {
     this.reviewTips = {};
     this.reviewTipsAt = 0;
     this.reviewTipsBranch = "";
+    this.reviewMainCheckout = "";
     this.reviewPendingRuns.clear();
     this.reviewError = "";
     this.reviewNotGit = false;
@@ -20115,6 +20123,7 @@ export class App {
     this.reviewTips = {};
     this.reviewTipsAt = 0;
     this.reviewTipsBranch = "";
+    this.reviewMainCheckout = "";
     this.reviewPendingRuns.clear();
     this.reviewError = "";
     this.reviewNotGit = false;
@@ -20872,14 +20881,25 @@ export class App {
     const editing = live !== null && this.autoCanEdit();
     // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
     // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
+    const prev = this.autoSettingsLast;
+    const blank: AutoModelRef = { provider: "", model: "", label: "" };
     const last: AutoSettingsValues | null =
       editing && live
         ? {
             models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
             maxRounds: live.config.maxRounds,
             autoMerge: live.config.autoMerge,
+            // 编辑模式跟的是这条自己的约定（跑起来之后不能再改，这里只是把它显示成灰的）。
+            conv: convClean(live.config.conv),
           }
-        : this.autoSettingsLast;
+        : {
+            // 模型与轮数接着上一次用过的（同一个会话里再打开就填好），
+            // 但约定只按**这个仓库**取：换一个目录开，就不该带上一套项目的检查命令与布局。
+            models: prev?.models ?? { a: blank, b: blank },
+            maxRounds: prev?.maxRounds ?? 0,
+            autoMerge: Boolean(prev?.autoMerge),
+            conv: this.reviewConvSaved(this.reviewRepoDir()),
+          };
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
@@ -20888,6 +20908,9 @@ export class App {
       last,
       where,
       canMerge,
+      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」：基准与桥端 `checkoutPathFor()` 同一个
+      // （桥给的主检出；老桥没有这一格才退回评审目录）。
+      repoRoot: this.reviewConvRoot(),
       mode: editing ? "edit" : "start",
       // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
       // 而新的一条是从第 1 轮开始的。
@@ -20962,6 +20985,9 @@ export class App {
     const dir = this.reviewDir();
     if (!sessionId || !dir) return;
     this.autoSettingsLast = values;
+    // 按**真正被评的那个仓库**（钉住的优先）记住这套约定：桥上钉了别的仓库时，
+    // 会话目录与评审仓库不是同一个，按会话目录存会把 A 仓库的约定套到 B 仓库上。
+    this.saveReviewConv(this.reviewRepoDir(), values.conv);
     this.autoTakeover = false;
     this.socket.send({
       type: "review.auto.start",
@@ -20975,9 +21001,39 @@ export class App {
       models: values.models,
       maxRounds: values.maxRounds,
       autoMerge: values.autoMerge,
+      conv: convClean(values.conv),
       lang: getLang(),
     });
     this.renderQueue();
+  }
+
+  /** 判布局内外用的基准：桥说的主检出，拿不到才退回评审目录。 */
+  private reviewConvRoot(): string {
+    return this.reviewMainCheckout || this.reviewRepoDir();
+  }
+
+  /** 这个评审仓库上次用的约定；没存过 / 读坏了就是空（= 全默认）。 */
+  private reviewConvSaved(dir: string): AutoConventionsView {
+    if (!dir) return { ...CONV_EMPTY };
+    try {
+      return convFromJson(window.localStorage.getItem(convStoreKey(dir)));
+    } catch {
+      return { ...CONV_EMPTY };
+    }
+  }
+
+  private saveReviewConv(dir: string, conv: AutoConventionsView): void {
+    if (!dir) return;
+    try {
+      const clean = convClean(conv);
+      const key = convStoreKey(dir);
+      // 全默认就不写：省得每个点过一次的仓库都留一行空的。
+      const isDefault = clean.check === "" && clean.remote === "" && clean.worktree === "" && clean.mergeMethod === "merge";
+      if (isDefault) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, JSON.stringify(clean));
+    } catch {
+      /* localStorage 满了 / 被禁用：约定没记住不影响这一条怎么跑 */
+    }
   }
 
   /** 这条自动评审现有的轮号（升序）。轮号不保证连续：跳过 / 旧记录被裁都会留空档。 */

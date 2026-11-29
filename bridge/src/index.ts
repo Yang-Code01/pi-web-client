@@ -88,7 +88,8 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, redactGitError, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { AUTO_MARK, AutoRunner, checksGate, mergeResult, normalizeConventions, redactGitError, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
@@ -129,7 +130,7 @@ import { createWriteLock } from "./writelock.ts";
 import { answer as answerLogin, cancel as cancelLogin, listProviders, login as startLogin, logout as logoutProvider } from "./pilogin.ts";
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
-import { ensureCheckout } from "./worktrees.ts";
+import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
 import { cancelGhSetup, ghSetupCached, ghSetupStatus, installGh, loginGh } from "./gh-setup.ts";
 import { handleJira, readAttachmentRoot } from "./jira.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
@@ -2789,6 +2790,9 @@ async function main(): Promise<void> {
     type: "review.state",
     dir: repo,
     pinned,
+    // 主检出（`dir` 可能是某条分支的 worktree）：面板判「绝对路径的布局模板是不是建在主检出里」
+    // 要用**同一个基准**，不然同一个模板在面板放行、在 `ensureCheckout` 被拒。
+    mainCheckout: mainCheckoutOf(repo),
     sessionId: session,
     state: readReviewState(repo, session),
     progresses: reviewProgresses(repo, session),
@@ -2980,8 +2984,10 @@ async function main(): Promise<void> {
       const removed = Number(/(\d+)\s+deletions?\(-\)/.exec(text)?.[1] ?? 0);
       return { files, added, removed };
     },
-    async remoteHead(cwd, branch) {
-      // `ls-remote --heads origin <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
+    async remoteHead(cwd, branch, remote) {
+      // `ls-remote --heads <remote> <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
+      // `remote` 是仓库约定里的推送远端（`conv.remote`）：跟提示词里那句 `git push` 用同一个，
+      // 否则「推到 upstream、桥去问 origin」会永远判成没推上去。
       //
       // 输出形如 `<sha>\trefs/heads/<branch>`。三种结果必须分得开（#783 那次误报的根源）：
       //   sha 有值      → 读到了
@@ -2991,7 +2997,7 @@ async function main(): Promise<void> {
       const res = await new Promise<{ out: string; err: string }>((resolve) => {
         execFile(
           "git",
-          ["ls-remote", "--heads", "origin", branch],
+          ["ls-remote", "--heads", remote || DEFAULT_REMOTE, branch],
           // 20s 就够：这一步只是读一行 sha；给 60s 会让上面那三次重试变成三分钟的挂起。
           { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20 },
           (err, stdout, stderr) =>
@@ -4811,6 +4817,8 @@ async function main(): Promise<void> {
                 // 会话目录 `dir` 不是同一个）。
                 const { repo } = effectiveReviewDir(dir, session);
                 const pr = Number(msg.pr) || 0;
+                // 仓库约定（`conv`）：面板给的就用它，没给 / 认不出 = 默认（与以前一字不差）。
+                const conv = normalizeConventions(msg.conv);
                 // PR 模式：被改的是**那条 head 分支的检出**，不是会话 cwd（D462 补记）。会话开在主检出上、
                 // 修改一直在 worktree 里做是本仓库的常态 —— 以前这里要求「会话目录当前分支 = PR head」，
                 // 在主检出上点就永远开不了；就算把评审仓库钉到 worktree，桥记账 / 推送盯的仍是 `repo`。
@@ -4825,7 +4833,7 @@ async function main(): Promise<void> {
                   if (!view) throw new Error(`拿不到 PR #${pr} 的状态：${reason}`);
                   // 认不出 PR 的 head 就不能往下走：没有分支名就找不到该改哪份检出。
                   if (!view.headRefName) throw new Error(`读不到 PR #${pr} 的 head 分支，没法确认该改哪条分支`);
-                  const checkout = ensureCheckout(repo, view.headRefName);
+                  const checkout = ensureCheckout(repo, view.headRefName, { layout: conv.worktree, remote: conv.remote });
                   work = checkout.path;
                   branch = view.headRefName;
                   created = checkout.created;
@@ -4839,6 +4847,7 @@ async function main(): Promise<void> {
                     target: String(msg.target ?? ""),
                     commit: String(msg.commit ?? ""),
                     pr,
+                    conv,
                     models,
                     maxRounds: Number(msg.maxRounds) || 0,
                     autoMerge: Boolean(msg.autoMerge),
