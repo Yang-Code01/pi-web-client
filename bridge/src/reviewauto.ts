@@ -573,7 +573,10 @@ export function mergePrompt(o: {
   repo: string;
   created: boolean;
 }): string {
-  const tool = o.repo ? path.join(o.repo, "tools", "worktree-remove.mjs") : "";
+  // `repo` 正常是绝对路径（`gitRoot()` 会 `path.resolve`），但状态文件可能被手改 / 来自旧版本：
+  // 相对路径在这里会按**桥进程的 cwd** 解析，既可能命中别处同名脚本，也会让 AI 在自己的 cwd 里跑错文件。
+  const repoAbs = o.repo ? path.resolve(o.repo) : "";
+  const tool = repoAbs ? path.join(repoAbs, "tools", "worktree-remove.mjs") : "";
   const hasTool = Boolean(tool) && fs.existsSync(tool);
   // 分支名（PR 的 headRefName，作者可控）与路径都会被拼进要 AI 执行的 shell 命令：
   // 双引号挡不住 `$(…)` / 反引号，所以统一单引号包裹并转义单引号；分支名带不认识的字符就不拼命令、直接停。

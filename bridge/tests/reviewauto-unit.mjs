@@ -353,6 +353,20 @@ check("合并提示词：仓库里有删除脚本就点名用它，没有就停�
     const text = mergePrompt(mergeArgs({ repo }));
     assert.match(text, /node '.*worktree-remove\.mjs'/, "有脚本时用 node 跑它");
     assert.doesNotMatch(text, /git worktree remove/);
+    // `repo` 写成相对路径时，点名的那条命令必须已拼成绝对路径：命令是 AI 在**它自己的** cwd 里执行的，
+    // 相对路径会指到别处去（而且 hasTool 的判断也跟着桥进程的 cwd 跑）。
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-auto-rel-"));
+    const prevCwd = process.cwd();
+    try {
+      fs.mkdirSync(path.join(parent, "co", "tools"), { recursive: true });
+      fs.writeFileSync(path.join(parent, "co", "tools", "worktree-remove.mjs"), "");
+      process.chdir(parent);
+      const rel = mergePrompt(mergeArgs({ repo: "co" }));
+      assert.match(rel, /node '.*[\\/]co[\\/]tools[\\/]worktree-remove\.mjs'/, "相对 repo 也要拼成绝对路径");
+    } finally {
+      process.chdir(prevCwd);
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(bareRepo, { recursive: true, force: true });
     fs.rmSync(repo, { recursive: true, force: true });
