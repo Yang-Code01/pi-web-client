@@ -178,10 +178,12 @@ function receiptCard(r: ReceiptView): HTMLElement {
       const open = row.classList.toggle("open");
       row.setAttribute("aria-expanded", String(open));
     };
-    // 拖选 `path:line` 复制时，mouseup 之后同样会派发 click：选区还在行内就别把行收了（收/展开都算误触）
+    // 拖选 / Shift 点选时 mouseup 之后同样会派发 click：选区有一端在这行里就别把行收了（收/展开都算误触）
     row.addEventListener("click", () => {
       const sel = window.getSelection();
-      if (sel && !sel.isCollapsed && sel.anchorNode && row.contains(sel.anchorNode)) return;
+      if (!sel || sel.isCollapsed) return toggle();
+      const inside = (n: Node | null) => Boolean(n && row.contains(n));
+      if (inside(sel.anchorNode) || inside(sel.focusNode)) return;
       toggle();
     });
     row.addEventListener("keydown", (e) => {

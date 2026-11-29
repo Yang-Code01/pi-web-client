@@ -265,6 +265,26 @@ try {
   }));
   check("拖选行内文字不会把行收/展开", dragged.expanded === "false" && dragged.sel > 0, JSON.stringify(dragged));
 
+  // 锚点在行外、落点在行内（先选正文再 Shift 点选）：同样不算点行（#786 第 4 轮）
+  const para = firstCard.locator("xpath=..").locator(":scope > p").first();
+  const pbox = await para.boundingBox();
+  if (pbox && pb) {
+    await page.mouse.move(pbox.x + 6, pbox.y + pbox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pbox.x + Math.min(pbox.width - 6, 220), pbox.y + pbox.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.down("Shift");
+    await page.mouse.click(pb.x + 6, pb.y + pb.height / 2);
+    await page.keyboard.up("Shift");
+    await sleep(120);
+  }
+  const crossSel = await secondRow.evaluate((r) => {
+    const s = window.getSelection();
+    const inside = (n) => Boolean(n && r.contains(n));
+    return { expanded: r.getAttribute("aria-expanded"), anchorInside: inside(s?.anchorNode), focusInside: inside(s?.focusNode), len: s?.toString().length ?? 0 };
+  });
+  check("锚点在行外时 Shift 点选也不展开行", crossSel.expanded === "false" && crossSel.anchorInside === false && crossSel.len > 0, JSON.stringify(crossSel));
+
   // 小结那句话不能被 `.msg .body p` 的 margin 压掉（#786 评审第 1 条）：左右留白与上方间隙必须生效
   const note = await firstCard.evaluate((fd) => {
     const p = fd.querySelector(".rc-note");
