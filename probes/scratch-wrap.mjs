@@ -171,12 +171,14 @@ async function measure(page) {
       const rects = [...range.getClientRects()].filter((r) => r.width > 2 && r.height > 2);
       return new Set(rects.map((r) => Math.round(r.top))).size;
     };
-    /** 正文最右侧的像素（元素盒会被列夹住，溢出的是里面的文字） */
+    /** 正文最右侧的像素（元素盒会被列夹住，溢出的是里面的文字）。
+     *  量不到就返回 null，不给 `Math.max(...[])` 那个 -Infinity —— 它会让「不出右缘」恒真。 */
     const inkRight = (el) => {
       if (!el) return null;
       const range = document.createRange();
       range.selectNodeContents(el);
-      return Math.max(...[...range.getClientRects()].map((r) => r.right));
+      const rights = [...range.getClientRects()].map((r) => r.right);
+      return rights.length ? Math.max(...rights) : null;
     };
     const li = [...list.querySelectorAll(".sc-text.md li")].find((n) => n.textContent.includes("艾伦在 2022"));
     const note = [...list.querySelectorAll(".sc-text.md p")].find((n) => n.textContent.includes("GMT"));
@@ -245,9 +247,9 @@ try {
     const outside = m.rows.filter((r) => r.right > m.right + 1 || r.left < m.left - 1);
     check(`${tag} 每一行都在列表可视区里`, outside.length === 0, JSON.stringify(outside));
     check(`${tag} 长列表项真的换行了`, (m.liLines ?? 0) > 1, `这类 li 占 ${m.liLines} 行`);
-    check(`${tag} 列表项不出右边缘`, Boolean(m.li) && (m.liInkRight ?? 0) <= m.right + 1, `inkRight=${m.liInkRight} listRight=${m.right}`);
+    check(`${tag} 列表项不出右边缘`, Boolean(m.li) && Number.isFinite(m.liInkRight) && m.liInkRight <= m.right + 1, `inkRight=${m.liInkRight} listRight=${m.right}`);
     check(`${tag} 带长链接的段落换行了`, (m.noteLines ?? 0) > 1, `这类 p 占 ${m.noteLines} 行`);
-    check(`${tag} 段落文字不出右边缘`, (m.noteInkRight ?? 0) <= m.right + 1, `inkRight=${m.noteInkRight} listRight=${m.right}`);
+    check(`${tag} 段落文字不出右边缘`, Boolean(m.note) && Number.isFinite(m.noteInkRight) && m.noteInkRight <= m.right + 1, `inkRight=${m.noteInkRight} listRight=${m.right}`);
     check(`${tag} 段落不出右边缘`, Boolean(m.note) && m.note.right <= m.right + 1, JSON.stringify(m.note));
     check(`${tag} 代码块在自己的框里横滚`, Boolean(m.pre) && m.pre.scrollW > m.pre.clientW, JSON.stringify(m.pre));
     check(`${tag} 代码块不出右边缘`, Boolean(m.pre) && m.pre.right <= m.right + 1, JSON.stringify(m.pre));
