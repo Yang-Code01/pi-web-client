@@ -144,6 +144,9 @@ test("两家并意见：同文件同类别、行号挨着的并成一条（跟�
   const other = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 10, "写法", "style")]);
   assert.equal(other.length, 2, "类别不同不并");
   assert.deepEqual(mergeTwinFindings(main, [f("k1", 10, "数组越界")]).map((x) => x.key), ["k1", "k2"], "同 key 不重复进");
+  // 被「挨着」并掉的那条也记成见过：同一个 key 再出现一次（换了行号）不能再进。
+  const twice = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k9", 11, "挨着被并掉"), f("k9", 60, "同一条的另一种说法")]);
+  assert.deepEqual(twice.map((x) => x.key), ["k1"], "并掉的同一条再来一次也不进");
 });
 
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {

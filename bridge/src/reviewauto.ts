@@ -20,6 +20,7 @@ import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
 import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
+import { mergeTwinFindings } from "./frames.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
 
 // ---------------------------------------------------------------------------
@@ -383,9 +384,6 @@ function themeNear(set: ReadonlySet<string>, t: string): boolean {
   const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
   return buckets.some((i) => set.has(`${head}\0${i}`));
 }
-
-/** 两家并意见时，同文件同类别、行号差在这个范围内就认作同一件事（再远宁可信是两件事）。 */
-export const MERGE_LINES = 2;
 
 /** 熔断之二：同一处（见 `themeOf`）连续两轮还在 —— 换了说法、挪了几行也算。 */
 export function repeatedThemes(rounds: readonly AutoRound[]): string[] {
@@ -1892,26 +1890,11 @@ export class AutoRunner {
   }
 
   private findingsFor(state: AutoState, round: AutoRound): ReviewFinding[] {
-    // 两家并行时并起来（D470）：同一件事只修一次。
-    // 光按 key 认不够 —— key 含命中的原文片段，两家引的不会一模一样；第二家再看同文件同类别挨着的，也并掉。
+    // 两家并行时并起来（D470）：同一件事只修一次。口径在 `frames.mergeTwinFindings()` 里，
+    // 页面画轮次详细窗用的是同一份 —— 不一致时会出现「详细窗 2 条、只修 1 条」。
     const ids = round.twin?.runId ? [round.runId, round.twin.runId] : [round.runId];
-    const out = new Map<string, ReviewFinding>();
-    for (const id of ids) {
-      const twin = id !== round.runId;
-      for (const f of this.host.findings(state.config.repo, state.session, id) ?? []) {
-        const key = String(f.key ?? "") || `${f.path}:${f.startLine}`;
-        if (out.has(key)) continue;
-        if (twin) {
-          const line = Number(f.startLine) || 0;
-          const same = [...out.values()].some(
-            (x) => x.path === f.path && x.category === f.category && Math.abs((Number(x.startLine) || 0) - line) <= MERGE_LINES,
-          );
-          if (same) continue;
-        }
-        out.set(key, f);
-      }
-    }
-    return [...out.values()];
+    const [main = [], twin = []] = ids.map((id) => this.host.findings(state.config.repo, state.session, id) ?? []);
+    return mergeTwinFindings(main, twin);
   }
 
   /** 这一轮漏了几个文件没人交代（单家：就是那家的；两家：两家都没交代的才算）。 */

@@ -372,6 +372,40 @@ export interface ReviewFinding {
   group?: number;
 }
 
+/** 两家同评时并意见（D470）：「同一处」的行号容差。桥端发修复提示词、页面画轮次详细窗共用。 */
+export const MERGE_LINES = 2;
+
+/**
+ * 把一轮里两家的意见并在一次：先按 key 认，第二家再按「同文件同类别、行号差 ≤ MERGE_LINES」并掉。
+ *
+ * 为什么放在这个叶子文件里：桥端 `findingsFor()` 与页面 `autoRoundRun()` 必须用同一套口径，
+ * 各写一份就会漂 —— 页面显示 2 条、实际只修 1 条。
+ */
+export function mergeTwinFindings(main: readonly ReviewFinding[], twin: readonly ReviewFinding[]): ReviewFinding[] {
+  const out: ReviewFinding[] = [];
+  const seen = new Set<string>();
+  const keyOf = (f: ReviewFinding): string => String(f.key ?? "") || `${f.path}:${f.startLine}`;
+  for (const f of main) {
+    const k = keyOf(f);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(f);
+  }
+  for (const f of twin) {
+    const k = keyOf(f);
+    // 并掉的也记成「见过」：同一个 key 再来一条（换了行号）不能再进结果。
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const line = Number(f.startLine) || 0;
+    const same = out.some(
+      (x) => x.path === f.path && x.category === f.category && Math.abs((Number(x.startLine) || 0) - line) <= MERGE_LINES,
+    );
+    if (same) continue;
+    out.push(f);
+  }
+  return out;
+}
+
 /** 一次评审把文件分成几组、每组跑完没有 —— 详情窗的分段进度全靠它。 */
 export interface ReviewGroupPlan {
   /** 从 1 开始。 */
