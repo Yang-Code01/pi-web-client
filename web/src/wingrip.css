@@ -13,6 +13,8 @@
  */
 :root {
   --win-grip-size: 18px;
+  /* 抽屉（`edge: "left"`）左缘那条竖条的宽度。它只在这份表里用，不参与底栏让位。 */
+  --win-grip-x: 12px;
   /* 底栏右下角要给抓手让出的距离：抓手正好压住「确定 / 保存」那颗按钮的角，多留 8px 呼吸。 */
   --win-grip-foot-pad: calc(var(--win-grip-size) + 8px);
 }
@@ -35,11 +37,11 @@
 
 /*
  * 抽屉式窗口（`edge: "left"`，随手问）的左缘：一条与面板等高的竖条，横向拖改宽度。
- * 高度由 JS 按面板 rect 写（inline），宽度只在这里：`--win-grip-x` 是唯一来源。
+ * 高度由 JS 按面板 rect 写（inline），宽度由 `--win-grip-x` 说了算（:root 里，默认 12px）。
  * 中间那道短竖条默认就半透明地露着 —— 全藏起来的话没人知道这里能拉；悬停 / 拖动 / 聚焦时点亮。
  */
 .win-grip-x {
-  width: var(--win-grip-x, 12px); height: auto;
+  width: var(--win-grip-x); height: auto;
   cursor: ew-resize;
 }
 .win-grip-x::after {

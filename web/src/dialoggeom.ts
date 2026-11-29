@@ -588,11 +588,14 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   };
 
   const save = (): void => {
-    // 只拉宽的窗：宽度没变过（抓手上一按一松、纯纵向拖、↑/↓）就不落盘 —— 此刻量到的只是
-    // 样式表给的默认宽度，记下来等于把它钉死，抽屉从此不再跟样式表。
+    // 只拉宽的窗：宽度没变过（抓手上一按一松、纯纵向拖、↑/↓）就不落盘 —— 量到的要么是样式表
+    // 给的默认宽度、要么是 `apply()` 被视口夹过的值，记下来就是拿它覆盖用户原本的记忆。
     if (edgeX) {
+      const pressed = pressW;
+      pressW = undefined;
       const inline = panel.style.width;
       const w = Math.round(panel.offsetWidth);
+      if (pressed !== undefined && w === pressed) return;
       panel.style.width = "";
       const base = Math.round(panel.offsetWidth); // 这一下顺带强制回流
       panel.style.width = inline;
@@ -635,6 +638,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   // 还没挂上（多数调用点是 `back.append(sheet)` 之后、`overlay()` 之前）就等挂上再说 ——
   // 遮罩的内边距要挂进文档才量得到。
   let booted = false;
+  /** 抓手按下那一刻的宽度（`save()` 用来判断「拖动」还是「点一下」）；用完即清。 */
+  let pressW: number | undefined;
   if (shown()) {
     booted = true;
     apply();
@@ -662,6 +667,11 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   };
   settle();
 
+  // 按下那一刻的宽度：`save()` 靠它分辨「用户真拉了」与「只是点了一下抓手」（后者宽度是
+  // `apply()` 铺的，可能已经被视口夹小，拿它存回去就是永久丢掉了用户原来的记忆）。
+  grip.addEventListener("pointerdown", () => {
+    pressW = Math.round(panel.offsetWidth);
+  });
   dragFloat(
     grip,
     panel,

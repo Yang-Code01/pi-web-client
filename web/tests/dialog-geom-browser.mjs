@@ -280,7 +280,9 @@ try {
   ok((await stored("scratch")) === null, `抽屉复原后条目也被删（剩 ${JSON.stringify(await stored("scratch"))}）`);
   // ↑/↓（包括 Shift 加大步）对只拉宽的抓手没有意义：不许顺手把样式表宽度存成记忆（第三轮评审 1）。
   await page.evaluate(() => document.querySelector(".win-grip-x").focus());
-  for (const key of ["ArrowUp", "ArrowDown", "ArrowUp"]) await page.keyboard.press(key);
+  for (const key of ["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown", "ArrowUp"]) {
+    await page.keyboard.press(key);
+  }
   ok(
     (await stored("scratch")) === null &&
       (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "",
@@ -289,6 +291,19 @@ try {
   await page.keyboard.press("ArrowLeft");
   s = await size();
   ok(s.w === 636 && s.h === 800, `按 ← 仍是宽 +16：${s.w}×${s.h}（期望 636×800）`);
+  // 抓手上一按一松不落盘：`apply()` 会把记忆宽度按视口夹小，拿夹过的值存回去就丢了原记忆（第三轮评审 1）。
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 2000 } })));
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  const clampedW = (await size()).w;
+  box = await gripBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  g = await stored("scratch");
+  ok(
+    g && g.w === 2000,
+    `点一下抓手不覆盖记忆：夹到 ${clampedW} 后存的仍是 ${JSON.stringify(g)}（期望 {w:2000}）`,
+  );
 
   // ---------------------------------------------------------------- 5. 150% 字号：视觉 px → 布局 px
   // 视口得够宽：1280 / 1.5 = 853 < 900 就落进「窄屏不装」那一档了，本来就不该有抓手。
@@ -811,7 +826,9 @@ try {
       );
       ok(measured.list === measured.want, `没有底栏的窗（选人浮层的列表）也让出 ${measured.want}（${measured.list}）`);
       ok(
-        measured.scratchFoot === measured.scratchList && measured.scratchFoot !== measured.want,
+        Number.parseFloat(measured.scratchFoot) > 0 &&
+          measured.scratchFoot === measured.scratchList &&
+          measured.scratchFoot !== measured.want,
         `随手问底栏不让位（抓手已到左缘）：底栏 ${measured.scratchFoot} = 列表 ${measured.scratchList}，不是抓手让位的 ${measured.want}`,
       );
       await page2.context().close();

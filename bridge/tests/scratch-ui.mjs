@@ -171,14 +171,18 @@ try {
   const sheetBox = () => page.locator(".scratch-sheet").boundingBox();
   // 进场的 translateX 还在跑时量到的左缘比最终位置靠右，按那个坐标按下去会落空。
   const settle = () =>
-    page.waitForFunction(
-      () => {
-        const r = document.querySelector(".scratch-sheet")?.getBoundingClientRect();
-        return !!r && Math.abs(r.right - window.innerWidth) <= 1;
-      },
-      null,
-      { timeout: 5000 },
-    );
+    page
+      .waitForFunction(
+        () => {
+          const r = document.querySelector(".scratch-sheet")?.getBoundingClientRect();
+          // 比 `clientWidth` 不比 `innerWidth`：后者包含竖向滚动条，而 fixed 遮罩的右缘不包含。
+          return !!r && Math.abs(r.right - document.documentElement.clientWidth) <= 1;
+        },
+        null,
+        { timeout: 5000 },
+      )
+      // 没稳住也别抛：抛出去会跳过本文件后面几十项，下一句「抓手在左缘」当场给出可读的 FAIL。
+      .catch(() => {});
   // 整套用一个闭包包起来：`boundingBox()` 可能返回 null（抓手没摆出来 / 面板还没稳），
   // 那样后面每一句解引用都变成栈里的 TypeError，指不到是哪项断言不满足。
   const drawerChecks = async () => {
