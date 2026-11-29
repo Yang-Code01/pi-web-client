@@ -340,6 +340,16 @@ try {
   });
   const settled = await size();
   ok(settled.w === 456 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 456×360）`);
+  // 5c-ter. 面板上挂着无限循环动画：`finish()` 对没终点的动画会抛 InvalidStateError，整次拖拽会断在
+  // pointerdown 里。现在只 finish 有终点的，拖着照常（这一条贴着 5c-bis 守同一个 finish() 调用）。
+  await page.addStyleTag({
+    content: "@keyframes test-pulse { 50% { opacity: .55; } } .sheet { animation: test-pulse 1s infinite; }",
+  });
+  await drag(20, 0);
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "476px",
+    "挂着循环动画时抓手照常拖（476px = 456+20，不抛 InvalidStateError）",
+  );
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();

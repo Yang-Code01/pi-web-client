@@ -68,7 +68,11 @@ export function dragFloat(
     // 入场动画（mac-window-in：`translate 0 -26px` + `scale .94`）没演完时，rect 的宽高和位置都被
     // transform 改过；拿它当起点，松手后动画一结束窗口就会跳一下。按在抓手上的第一件事就是把它演完，
     // 之后 rect 与布局尺寸一致，位置也不用再猜。（没有动画的浮窗、已演完的窗口，这里都是空转。）
-    for (const anim of dock.getAnimations()) anim.finish();
+    // 只 finish 得完的：无限循环的动画没有终点，`finish()` 会抛 InvalidStateError，把整次拖拽带下水。
+    for (const anim of dock.getAnimations()) {
+      const end = anim.effect?.getComputedTiming().endTime;
+      if (typeof end === "number" && Number.isFinite(end)) anim.finish();
+    }
     const s = opts.scale();
     const start: FloatBox = measureFloat(dock, s);
     const box = opts.pin === false ? start : pinFloat(dock, start, s, opts.inset());
