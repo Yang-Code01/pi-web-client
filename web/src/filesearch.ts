@@ -189,7 +189,8 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     b.title = tr("按{p1}排序", { p1: label });
     b.onclick = () => {
       // 同列再点 = 反向；换列 = 这列的默认方向。
-      sort = sort.col === key ? { col: key, dir: sort.dir === "asc" ? "desc" : "asc" } : { col: key, dir: FIRST_DIR[key] };
+      if (sort.col === key) sort = { col: key, dir: sort.dir === "asc" ? "desc" : "asc" };
+      else sort = { col: key, dir: FIRST_DIR[key] };
       saveSort(sort);
       paintHead();
       void run();
@@ -631,7 +632,8 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         const keep = requeryKeep && requeryKeep.id === msg.id ? requeryKeep : null;
         requeryKeep = null;
         const kept = keep?.path ? rows.findIndex((r) => r.path === keep.path) : -1;
-        sel = kept >= 0 ? kept : rows.length ? 0 : -1;
+        if (kept >= 0) sel = kept;
+        else sel = rows.length ? 0 : -1;
         paintRows();
         paintStatus();
       }

@@ -113,6 +113,10 @@ const SKIP = new Set([
 const BATCH = 500;
 const LIMIT_DEFAULT = 200;
 const LIMIT_MAX = 1000;
+// 每段 SQL 都取 `limit + offset + 1` 行再合并（见 query()），offset 没有上限的话，
+// 一个 `offset: 1e9` 就把 2M 行全 `.all()` 进内存、同步阻塞桥（D324）。翻页本身没有 UI，
+// 5000 够任何人用它取一页。
+const OFFSET_MAX = 5000;
 /** 补目录时间一批 stat 多少行。再大就一次性占住事件循环太久，查询要等。 */
 const BACKFILL_BATCH = 200;
 /** 老库「目录 mtime 还是 0」的补数做完了没（#777）；有这一行就不再补。 */
@@ -431,14 +435,16 @@ export class FileIndex {
             // 目录只占几十分之一，多出来的这一次 lstat 换的是「时间列排得动」。
             let size = 0;
             let mtime = 0;
-            let isDir = false;
+            // lstat 失败（Windows 的受保护目录、杀软正占着）不能让这棵子树整个消失：
+            // 按 readdir 的 Dirent 先决定它是不是目录、要不要继续往下走，时间留 0 等下次重扫。
+            let isDir = ent.isDirectory();
             try {
               const st = await fsp.lstat(abs);
               isDir = st.isDirectory();
               size = isDir ? 0 : st.size;
               mtime = st.mtimeMs;
             } catch {
-              continue;
+              if (!isDir) continue;
             }
             if (isDir) stack.push(abs);
             batch.push([abs, ent.name.toLowerCase(), size, Math.round(mtime), isDir ? 1 : 0, volumeOf(dir), this.scanGen]);
@@ -529,29 +535,42 @@ export class FileIndex {
         // 这批再写就是拿旧代数覆盖扫描刚写的新行，扫描收尾的 gen 清理会把那行删掉、
         // 目录从而从结果里消失到下一次全量扫描。就此收手。
         if (this.gen !== gen || this.cancelled) return;
-        for (let i = 0; i < rows.length; i += 1) {
-          const got = stats[i];
-          const abs = rows[i]?.path ?? "";
-          if (!abs || !got) continue;
-          if (got instanceof Error) {
-            const code = (got as NodeJS.ErrnoException).code;
-            if (code !== "ENOENT" && code !== "ENOTDIR") retry = true;
-            continue;
+        // 一批写进一个事务里：upsert 每行都是一次自动提交（一次 fsync），老库上几万个目录就是几万个事务，
+        // 补数被拖成很久、还一直跟查询抢同一个主线程。扫描循环也是这么包的（runScan 的 flush）。
+        db.exec("BEGIN");
+        try {
+          for (let i = 0; i < rows.length; i += 1) {
+            const got = stats[i];
+            const abs = rows[i]?.path ?? "";
+            if (!abs || !got) continue;
+            if (got instanceof Error) {
+              const code = (got as NodeJS.ErrnoException).code;
+              if (code !== "ENOENT" && code !== "ENOTDIR") retry = true;
+              continue;
+            }
+            // 库停期间目录可能被换成了普通文件：按 lstat 的真实类型写回去，不然它会被当成文件夹
+            // 显示、走「打开目录」，且要等下一次全量扫描才纠正。体积也按真类型给（目录仍是 0）。
+            const isDir = got.isDirectory();
+            this.upsert?.run(
+              abs,
+              basenameOf(abs).toLowerCase(),
+              isDir ? 0 : got.size,
+              Math.round(got.mtimeMs),
+              isDir ? 1 : 0,
+              volumeOf(abs),
+              gen,
+            );
+            if (this.dirBackfill) this.dirBackfill = { done: this.dirBackfill.done + 1, total: this.dirBackfill.total };
           }
-          // 库停期间目录可能被换成了普通文件：按 lstat 的真实类型写回去，不然它会被当成文件夹
-          // 显示、走「打开目录」，且要等下一次全量扫描才纠正。体积也按真类型给（目录仍是 0）。
-          const isDir = got.isDirectory();
-          this.upsert?.run(
-            abs,
-            basenameOf(abs).toLowerCase(),
-            isDir ? 0 : got.size,
-            Math.round(got.mtimeMs),
-            isDir ? 1 : 0,
-            volumeOf(abs),
-            gen,
-          );
-          if (this.dirBackfill) this.dirBackfill = { done: this.dirBackfill.done + 1, total: this.dirBackfill.total };
+        } catch (ex) {
+          try {
+            db.exec("ROLLBACK");
+          } catch {
+            // 事务已经不在：忽略。
+          }
+          throw ex;
         }
+        db.exec("COMMIT");
         this.publish();
         await tick();
       }
@@ -774,7 +793,7 @@ export class FileIndex {
   } | null | undefined {
     if (!this.db) return null;
     const limit = Math.min(LIMIT_MAX, Math.max(1, Math.round(opts.limit ?? LIMIT_DEFAULT)));
-    const offset = Math.max(0, Math.round(opts.offset ?? 0));
+    const offset = Math.min(OFFSET_MAX, Math.max(0, Math.round(opts.offset ?? 0)));
     const { col: sort, dir } = normalizeSort(opts.sort, opts.dir);
     const filter = this.volFilter(opts.volumes);
     // 范围是空集，不是「不限范围」。
@@ -835,7 +854,7 @@ export class FileIndex {
     return desc ? "nlow DESC" : "nlow";
   }
 
-  private toResult(rows: any[], truncated: boolean, started: number): QueryResult {
+  private toResult(rows: RawRow[], truncated: boolean, started: number): QueryResult {
     return {
       rows: rows.map((row) => {
         const abs = String(row.path);

@@ -241,7 +241,11 @@ const scanReady = async (root) => {
   return index;
 };
 
-const sortKey = (row, col) => (col === "name" ? row.name.toLowerCase() : col === "size" ? row.size : row.mtime);
+const sortKey = (row, col) => {
+  if (col === "name") return row.name.toLowerCase();
+  if (col === "size") return row.size;
+  return row.mtime;
+};
 
 const assertMonotone = (rows, col, dir, label) => {
   for (let i = 1; i < rows.length; i += 1) {
