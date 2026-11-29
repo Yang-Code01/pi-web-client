@@ -288,10 +288,20 @@ try {
   // 双击选词复制 path：第一下 detail=1、选区还是空的，也不能把行 toggle 掉（#786 第 5 轮）
   const thirdRow = firstCard.locator(".rc-row").nth(2);
   const tb = await thirdRow.locator(".rc-path").boundingBox();
+  // 取不到几何就等于没真点：不能靠上一步 Shift 选点留下的选区蒙过去
+  check("双击用例拿到了行内 path 的几何", Boolean(tb && tb.width > 4), JSON.stringify(tb));
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
   if (tb) await page.mouse.dblclick(tb.x + Math.min(tb.width / 2, 60), tb.y + tb.height / 2);
   await sleep(420);
   const dbl = await thirdRow.evaluate((r) => ({ expanded: r.getAttribute("aria-expanded"), sel: (window.getSelection()?.toString() ?? "").length }));
   check("双击选词不会把行收/展开", dbl.expanded === "false" && dbl.sel > 0, JSON.stringify(dbl));
+
+  // 点完行立刻按回车：排队中的 toggle 必须作废，否则两次抵消、看上去「按了没反应」（#786 第 7 轮第 1 条）
+  await thirdRow.click();
+  await thirdRow.press("Enter");
+  await sleep(420);
+  const kb = await thirdRow.evaluate((r) => r.getAttribute("aria-expanded"));
+  check("点后立刻回车只 toggle 一次", kb === "true", String(kb));
 
   // 小结那句话不能被 `.msg .body p` 的 margin 压掉（#786 评审第 1 条）：左右留白与上方间隙必须生效
   const note = await firstCard.evaluate((fd) => {

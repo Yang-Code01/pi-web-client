@@ -202,6 +202,8 @@ function receiptCard(r: ReceiptView): HTMLElement {
     row.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
+        // 刚点过行（toggle 还在 250ms 队列里）就按键盘：作废计时器，否则两次 toggle 互相抵消
+        window.clearTimeout(clickTimer);
         toggle();
       }
     });
