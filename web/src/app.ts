@@ -875,7 +875,8 @@ export class App {
   private composerFolded = true;
   private composerMini: HTMLButtonElement | null = null;
   private composerMiniText: HTMLElement | null = null;
-  private hintFold: HTMLButtonElement | null = null;
+  /** 收起 / 展开那颗：固定在输入区右下角，两个状态下同一位置，只换箭头。 */
+  private composerToggle: HTMLButtonElement | null = null;
   private composerMoreBack: HTMLElement | null = null;
   private composerMoreEsc: (() => void) | null = null;
   /** 「释放会话 / 让回终端」那颗（只在网页写着这个会话时存在），给抽屉转发用。 */
@@ -1730,6 +1731,7 @@ export class App {
     if (this.queueTab !== previousQueueTab && this.els.queueInner) this.renderQueue();
     // 宽窄一翻，输入区那条细条的显隐就跟着翻（窄屏收起、桌面永远展开）。
     this.els.composerHost?.classList.toggle("folded", this.composerFolded && compact);
+    this.paintComposerToggle();
     return changed;
   }
 
@@ -9814,10 +9816,20 @@ export class App {
   private setComposerFolded(folded: boolean): void {
     this.composerFolded = folded;
     this.els.composerHost?.classList.toggle("folded", folded && this.compact());
+    this.paintComposerToggle();
     if (folded) return;
     this.textarea?.focus({ preventScroll: true });
     // 键盘跟着上来，可视高要一帧后才缩到底：等它缩完再贴底。
     requestAnimationFrame(() => this.chat.follow());
+  }
+
+  private paintComposerToggle(): void {
+    const t = this.composerToggle;
+    if (!t) return;
+    const folded = this.composerFolded && this.compact();
+    t.textContent = folded ? "↑" : "▾";
+    t.title = folded ? tr("展开输入框") : tr("收起输入框，只看对话");
+    t.setAttribute("aria-label", t.title);
   }
 
   private cardMenu(anchor: HTMLElement, s: SessionState): void {
@@ -14337,7 +14349,7 @@ export class App {
     this.hintTools = null;
     this.composerMini = null;
     this.composerMiniText = null;
-    this.hintFold = null;
+    this.composerToggle = null;
     this.skillButton = null;
     this.attachButton = null;
     this.extButton = null;
@@ -14511,14 +14523,6 @@ export class App {
     more.onclick = () => this.openComposerMore();
     hint.append(more);
     this.hintMore = more;
-    // 收起那颗：只在窄屏出现，紧跟在「⋯」后面（右边已没有它的位）。
-    const fold = el("button", "hint-fold", "▾") as HTMLButtonElement;
-    fold.type = "button";
-    fold.dataset.act = "composer-fold";
-    fold.title = tr("收起输入框，只看对话");
-    fold.onclick = () => this.setComposerFolded(true);
-    this.hintFold = fold;
-    hint.append(fold);
     this.fillModelChip();
     this.paintComposerChrome();
 
@@ -14528,17 +14532,24 @@ export class App {
     this.extBelow = extBelow;
     const queueBar = el("div", "queue-bar");
     this.queueBar = queueBar;
-    // 收起时它就是整个输入区：一条假输入框（写着占位文案 + ↑），点一下展开。
+    // 收起时它就是整个输入区：一条假输入框（写着占位文案），点一下展开。
     const mini = el("button", "composer-mini") as HTMLButtonElement;
     mini.type = "button";
     mini.dataset.act = "composer-expand";
     const miniText = el("span", "mini-text", this.composerPlaceholder());
-    mini.append(miniText, el("span", "mini-go", "↑"));
+    mini.append(miniText);
     mini.onclick = () => this.setComposerFolded(false);
     this.composerMini = mini;
     this.composerMiniText = miniText;
-    host.append(extAbove, queueBar, this.retellRow(), mini, row, hint, extBelow);
+    // 收起 / 展开同一颗：绝对定在输入区右下角，两个状态位置一模一样（收起时叠在细条右端）。
+    const toggle = el("button", "composer-toggle") as HTMLButtonElement;
+    toggle.type = "button";
+    toggle.dataset.act = "composer-toggle";
+    toggle.onclick = () => this.setComposerFolded(!this.composerFolded);
+    this.composerToggle = toggle;
+    host.append(extAbove, queueBar, this.retellRow(), mini, row, hint, toggle, extBelow);
     host.classList.toggle("folded", this.composerFolded && this.compact());
+    this.paintComposerToggle();
     this.syncRetellBar();
     // D170: 提示条插在输入框上方（`row` 是锚点），重画后要重新挂回去。
     this.syncBgBar();

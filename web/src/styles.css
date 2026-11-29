@@ -2027,31 +2027,35 @@ html[data-net="down"] .topbar > :not(.net-bar) { display: none; }
 }
 :where(html[data-compact="true"]) .hint-more:active { background: var(--panel-2); color: var(--text); }
 
-/* 收起态：整块输入区（输入框 + 下沿那排）只剩一条「说点什么… ↑」，点它才展开。
+/* 收起态：整块输入区（输入框 + 下沿那排）只剩一条「说点什么…」，点它才展开。
    手机上这一条比两行小按钮 + 输入框省一两百像素，聊天区才是主角。 */
 .composer-mini { display: none; }
 :where(html[data-compact="true"]) .composer.folded > .row,
 :where(html[data-compact="true"]) .composer.folded > .hint { display: none; }
 :where(html[data-compact="true"]) .composer.folded > .composer-mini {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  min-height: 42px; padding: 0 12px;
+  display: flex; align-items: center;
+  min-height: 42px; padding: 0 44px 0 12px;
   border: 1px solid var(--line); border-radius: 12px;
   background: var(--panel); color: var(--dim);
   font: 400 14px/1.3 var(--sans); text-align: left; cursor: text;
 }
 :where(html[data-compact="true"]) .composer.folded > .composer-mini:active { border-color: var(--accent); }
 .composer-mini .mini-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-mini .mini-go { flex: none; color: var(--accent); font-size: 15px; }
 
-/* 展开时下沿那颗「收起」（在 ⋯ 后面）：把屏幕还给对话。只在窄屏出现。 */
-.composer .hint-fold { display: none; }
-:where(html[data-compact="true"]) .composer .hint-fold {
+/* 收起 / 展开同一颗：钉在输入区右下角，两个状态下盒子一模一样（收起时叠在细条右端），
+   只换箭头 —— 上手不用找「刚才那颗去哪了」。 */
+.composer-toggle { display: none; }
+:where(html[data-compact="true"]) .composer { position: relative; }
+:where(html[data-compact="true"]) .composer-toggle {
   display: inline-flex; align-items: center; justify-content: center;
-  flex: none; width: 34px; height: 34px; padding: 0;
+  position: absolute; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: 34px; height: 34px; padding: 0; z-index: 2;
   border: 0; border-radius: 9px; background: none; color: var(--dim);
-  font-size: 13px; cursor: pointer;
+  font-size: 14px; line-height: 1; cursor: pointer;
 }
-:where(html[data-compact="true"]) .composer .hint-fold:active { background: var(--panel-2); color: var(--text); }
+:where(html[data-compact="true"]) .composer-toggle:active { background: var(--panel-2); color: var(--text); }
+/* 下沿那排给那颗按钮让位（否则 ⋯ 会被它压住）。 */
+:where(html[data-compact="true"]) .composer > .hint { padding-right: 40px; }
 /* 手机上的「重讲」只留那颗药丸：上面那半句「没看懂最后一条回答？」占一整行，而药丸自己就说清楚了。 */
 :where(html[data-compact="true"]) .composer .retell-lead { display: none; }
 

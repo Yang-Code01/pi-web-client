@@ -447,6 +447,7 @@ export const en: Dict = {
   "断线了 · 点这里重连": "Disconnected · tap to reconnect",
   "更多：技能 / 上下文 / 插件 / 文件 / 模型 / 释放会话": "More: skills / context / plugins / files / model / release",
   "收起输入框，只看对话": "Fold the composer away, just the chat",
+  "展开输入框": "Open the composer",
   "说点什么…": "Say something…",
   "跑着呢 · 打字就是引导这条": "Running · typing steers this turn",
   "直接打字回答，或点上面的选项": "Type your answer, or tap an option above",
