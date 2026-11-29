@@ -906,8 +906,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     login: pick.login || null,
     anonymous: !token,
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
-    // 停在中途（page 非空）本该算没读全，但「凑满 20 条提前收工」不属于：那 20 条就是我们要的全部，
-    // 后面还有没有 next 页与用户无关。打到一半出错、以及被 slice(0, 20) 截掉的部分才不能冒充全貌。
+    // 三种「没读全」：翻页中途出错（cutShort）、超过 20 条被 slice（rows 超限）、
+    // 以及停在中途还没到头（page 非空且「Link 说后面还有」或「本页不足 20 条」）。
+    // 唯一不算的是「正好凑满 20 条、又没有 Link 说还有下一页」—— 那 20 条就是全部。
     issuesTruncated:
       cutShort || rows.length > ISSUE_LIST_LIMIT || (page !== null && (linkSaidMore || rows.length < ISSUE_LIST_LIMIT)),
   });

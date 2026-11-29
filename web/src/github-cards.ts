@@ -204,6 +204,8 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
   const cached = rowCache.get(key);
   if (cached?.kind === "issue") {
     if (cached.issue) fill(cached.issue);
+    // 同一张卡的第二次绘制（切会话、重画聊天）：跟懒加载那条路一样说清「这是 PR」。
+    else meta.textContent = tr("这是 PR，点开在右栏看");
     return card;
   }
   const run = () => {
@@ -244,7 +246,8 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
    * 判重集合（`exact`）用的键：kind + 仓库 + 号。猜出来的 `PR #12` 要和正文里那条**PR**链接卡
    * 对上，但不能跟 `/issues/12/` 那条 issue 卡混为一谈。别拿它去查 `rowCache`，两个 key 空间不通用。
    */
-  const dedupeKey = () => `${isIssue ? "issue" : "pull"}:${link.repo.toLowerCase()}#${number}`;
+  // 与 exact 集合同一种拼法（号在 issue / PR 之间共用，不带 kind），否则 exact.has 永远为假。
+  const dedupeKey = () => `${link.repo.toLowerCase()}#${number}`;
   /** 标题缓存 / 请求去重的键：带 kind，PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
   const cacheKey = () => cardCacheKey(isIssue ? "issue" : "pull", link.repo, number);
   card.onclick = () => {
