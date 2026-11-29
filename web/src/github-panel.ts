@@ -533,18 +533,13 @@ export class GithubPanel {
 
   /** issue 行：号 + 标题 + 标签 + 作者/评论数/时间。形状跟 PR 行一样，眼睛不用重新学一遍。 */
   private issueRow(it: IssueRow): HTMLElement {
-    const row = el("button", "ghp-row") as HTMLButtonElement;
-    row.type = "button";
-    const top = el("div", "ghp-row-top");
-    top.append(el("span", "ghp-num", `#${it.number}`), el("span", "ghp-row-title", it.title));
-    row.append(top);
+    const { row, meta } = this.rowShell(it.number, it.title);
     const chips = labelChips(it.labels, 3);
     if (chips.length) {
       const labels = el("div", "ghp-row-labels");
       labels.append(...chips);
       row.append(labels);
     }
-    const meta = el("div", "ghp-row-meta");
     meta.append(el("span", undefined, issueMetaLine(it)));
     row.append(meta);
     row.onclick = () => {
@@ -556,15 +551,25 @@ export class GithubPanel {
     return row;
   }
 
-  private listRow(pr: PullRow): HTMLElement {
+  /**
+   * 两种列表行共用的壳：`button.ghp-row` + 号 + 标题。标签、草稿角标、meta 由调用方接，
+   * 以后给 PR 行加东西时不会只在一边生效。`meta` 还没挂上去，行内元素的顺序由调用方定。
+   */
+  private rowShell(number: number, title: string): { row: HTMLButtonElement; top: HTMLElement; meta: HTMLElement } {
     const row = el("button", "ghp-row") as HTMLButtonElement;
+    row.type = "button";
     const top = el("div", "ghp-row-top");
-    top.append(el("span", "ghp-num", `#${pr.number}`), el("span", "ghp-row-title", pr.title));
+    top.append(el("span", "ghp-num", `#${number}`), el("span", "ghp-row-title", title));
+    row.append(top);
+    return { row, top, meta: el("div", "ghp-row-meta") };
+  }
+
+  private listRow(pr: PullRow): HTMLElement {
+    const { row, top, meta } = this.rowShell(pr.number, pr.title);
     if (pr.draft) top.append(el("span", "ghp-badge", tr("草稿")));
-    const meta = el("div", "ghp-row-meta");
     const age = ghAge(pr.updatedAt);
     meta.append(el("span", undefined, [pr.author || "—", `${pr.head} → ${pr.base}`, ghChurn(pr.additions, pr.deletions), age ? ghAgeText(age) : ""].filter(Boolean).join(" · ")));
-    row.append(top, meta);
+    row.append(meta);
     row.onclick = () => {
       this.view = "pull";
       this.number = pr.number;
