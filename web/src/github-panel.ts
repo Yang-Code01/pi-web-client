@@ -125,6 +125,10 @@ export class GithubPanel {
     if (switched) {
       this.detail = null;
       this.issueDetail = null;
+      // 名单也一起清：换到 B 仓后请求失败时，绝不能把 A 仓的 issue 挂在 B 仓标题下。
+      this.issues = [];
+      this.issuesTruncated = false;
+      this.pulls = [];
     }
     this.view = nextView;
     // 从来处回去：issue 链接卡进来的，就算这个号其实是 PR，按回也落到 issue 页签。
@@ -304,8 +308,8 @@ export class GithubPanel {
    * 列表不再写「我的 PR」—— 页签已经说清是哪一侧，而列表本来就不按作者过滤。
    */
   private headName(repo: string): string {
-    if (this.view === "pull" && this.detail) return `#${this.detail.pull.number}`;
-    if (this.view === "issue" && this.number) return `#${this.number}`;
+    // 详情页的标题始终是号：详情没到时退回仓库名的话，右边那颗仓库 chip 会把同一个名字写第二遍。
+    if (this.view !== "list" && this.number) return `#${this.number}`;
     return repo || "GitHub";
   }
 
@@ -582,13 +586,6 @@ export class GithubPanel {
   }
 
   /**
-   * 详情：一篇短报告 —— kicker、大标题、署名行、描述全文、文件清单、讨论，最后是出口。
-   *
-   * 为什么不是「四格数字 + 卡片」：560px 里四格数字吃掉约四分之一高度，只说了「8 文件 +226 −11」
-   * 这种署名行一行能说完的事；而真正要读的描述被塞进 150px 的滚动框，正好切在半行字上。
-   * 现在描述按 markdown 全文排开，文件压成两列清单，注释与讨论同一条阅读流。
-   */
-  /**
    * 两种详情共用的头部开头：`#号 · 状态`。PR 后面接 checks、issue 后面接标签，
    * 但这一段必须只写一次 —— 同一个面板里两套详情的头部样式不能各长各的。
    */
@@ -599,6 +596,13 @@ export class GithubPanel {
     return kicker;
   }
 
+  /**
+   * 详情：一篇短报告 —— kicker、大标题、署名行、描述全文、文件清单、讨论，最后是出口。
+   *
+   * 为什么不是「四格数字 + 卡片」：560px 里四格数字吃掉约四分之一高度，只说了「8 文件 +226 −11」
+   * 这种署名行一行能说完的事；而真正要读的描述被塞进 150px 的滚动框，正好切在半行字上。
+   * 现在描述按 markdown 全文排开，文件压成两列清单，注释与讨论同一条阅读流。
+   */
   private detailCells(): HTMLElement[] {
     if (!this.detail) return [el("div", "ghp-empty", tr("正在读 PR…"))];
     const d = this.detail;

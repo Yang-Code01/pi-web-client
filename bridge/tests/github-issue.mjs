@@ -149,6 +149,8 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(51)]);
     return send(200, []);
   }
+  // 每页都像被截断（30 条、无 Link）、3 页预算用完仍是 PR：必须标没读全。
+  if (url.pathname === "/repos/acme/cappedfull/issues") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(8000 + i)));
   // 列表的 page>1 默认是空页（到底）：各用例自己覆盖需要第二页的那些仓库。
   if (/\/repos\/[^/]+\/[^/]+\/issues$/.test(url.pathname) && Number(url.searchParams.get("page") ?? 1) > 1) {
     return send(200, []);
@@ -325,4 +327,13 @@ test("issue 列表：上游压小 per_page 又没 Link，短页也要继续翻�
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.issues.map((i) => i.number), [51]);
   assert.equal(r.body.issuesTruncated, false);
+});
+
+test("issue 列表：页数预算用尽、每页都像被截断时，不能当成读到末页", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/cappedfull" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues, []);
+  assert.equal(r.body.issuesTruncated, true);
+  assert.equal(seen.filter((p) => p === "/repos/acme/cappedfull/issues").length, 3);
 });

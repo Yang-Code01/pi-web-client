@@ -881,8 +881,14 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     const looksCapped = raw.length >= 30 && raw.length % 10 === 0;
     const next: number | null = pageRes.nextPage;
     if (next !== null && !seen.has(next)) page = next;
-    else if (next === null && looksCapped && seen.size < ISSUE_LIST_PAGES) page += 1;
-    else page = null;
+    else if (next === null && looksCapped) {
+      // 被截断的样子但页数预算用完了：这不是「读到末页」，得在响应里说没读全。
+      if (seen.size < ISSUE_LIST_PAGES) page += 1;
+      else {
+        cutShort = true;
+        page = null;
+      }
+    } else page = null;
   }
   json(res, 200, {
     ok: true,

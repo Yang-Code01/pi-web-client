@@ -162,7 +162,8 @@ try {
   await card.waitFor({ timeout: 20000 });
   await card.click();
   await page.locator(".ghp").waitFor({ timeout: 15000 });
-  await until(async () => (await page.locator(".ghp-title").textContent())?.includes("#18131"), 15000, "detail loaded");
+  // 标题现在一开面板就是号（详情没到也不再退回仓库名），等不来临没来：要等正文真的画出来。
+  await until(async () => ((await page.locator(".ghp .ghp-doc").textContent()) ?? "").includes("PR 正文"), 15000, "detail loaded");
 
   check("前提：会话目录没有 origin（state.repo 是空的）", stateRepos.length > 0 && stateRepos.every((s) => !("bad" in s) && !s.repo), JSON.stringify(stateRepos));
   check("详情按卡上的仓库去取", pullAsks.includes("acme/widgets"), JSON.stringify(pullAsks));
