@@ -28,9 +28,13 @@ const { chromium } = await loadPlaywright();
 const BRIDGE = path.join(REPO, "bridge", "dist", "index.js");
 const PORT = Number(process.env.MENU_HOVER_PORT ?? (await freePort()));
 const BASE = `http://127.0.0.1:${PORT}`;
-const STATE = fs.mkdtempSync(path.join(REPO, ".scratch", "menu-hover-ink-state-"));
-const AGENT = fs.mkdtempSync(path.join(REPO, ".scratch", "menu-hover-ink-agent-"));
-const OUT = path.join(REPO, ".scratch", "shots");
+const STATE_DIR = path.join(REPO, ".scratch");
+// 干净检出里 `.scratch/` 还不存在（被 .gitignore 忽略），`mkdtempSync` 不会自己建父目录，
+// 所以先补一道 —— 否则探针在模块顶层就 ENOENT。
+fs.mkdirSync(STATE_DIR, { recursive: true });
+const STATE = fs.mkdtempSync(path.join(STATE_DIR, "menu-hover-ink-state-"));
+const AGENT = fs.mkdtempSync(path.join(STATE_DIR, "menu-hover-ink-agent-"));
+const OUT = path.join(STATE_DIR, "shots");
 const PASS = "menu-hover-ink-pass";
 const FLOOR = 3; // 大字号/次要信息的地板；两行小字在 3:1 以下就是「看不清」
 
@@ -154,6 +158,27 @@ const audit = (page, rootSel) =>
 const worst = (items) => items.slice().sort((a, b) => a.ratio - b.ratio)[0];
 const describe = (items) => items.map((i) => `${i.cls}「${i.text}」${i.ratio}`).join(" / ");
 
+/** 主题的强调色算成 rgb：`--accent` 可能是 hex / `color-mix()`，借一个隐藏元素让浏览器解析。 */
+const accentOf = (page) =>
+  page.evaluate(() => {
+    const host = document.querySelector("#app") ?? document.body;
+    const s = document.createElement("span");
+    s.style.color = "var(--accent)";
+    s.style.display = "none";
+    host.append(s);
+    const c = getComputedStyle(s).color;
+    s.remove();
+    return c;
+  });
+/** `rgb(48, 209, 88)` / `rgba(48,209,88,.9)` → `48,209,88`：hover 底色都是实色，比颜色不看 alpha。 */
+const rgbKey = (c) =>
+  (String(c).match(/rgba?\(([^)]+)\)/)?.[1] ?? "")
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((n) => Math.round(Number(n)))
+    .join(",");
+
 /** 三套主题 × 强调色：绿色（用户截图那颗，深字 ink）+ 深色主题的默认蓝（白字 ink）。 */
 const CASES = [
   { theme: "mac-dark", accent: "green", why: "用户截图" },
@@ -214,6 +239,7 @@ try {
     await page.waitForSelector('[data-act="jira"]', { timeout: 20000 });
     const got = await page.evaluate(() => document.documentElement.dataset.theme);
     check(`${label}：主题真的切过去了`, got === theme, got);
+    const accentRgb = await accentOf(page);
 
     /* ---- 1. Jira「交给 agent」菜单 ---- */
     await page.click('[data-act="jira"]');
@@ -226,7 +252,11 @@ try {
     await item.hover();
     await sleep(180);
     const menu = await audit(page, ".jira-handoff-pop button:first-of-type");
-    check(`${label}：交接菜单 hover 的底色是强调色`, /rgba?\(/.test(menu.hoverBg) && menu.hoverBg !== "rgba(0, 0, 0, 0)", menu.hoverBg);
+    check(
+      `${label}：交接菜单 hover 的底色是强调色`,
+      rgbKey(menu.hoverBg) === rgbKey(accentRgb),
+      `${menu.hoverBg} vs --accent ${accentRgb}`,
+    );
     check(`${label}：交接菜单 hover 后有两行字可量`, menu.items.length >= 2, describe(menu.items));
     for (const it of menu.items) check(`${label}：交接菜单 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`);
     /* 截图裁到浮层本身：给人看「hover 之后这一行长什么样」。 */
@@ -255,11 +285,16 @@ try {
     await live.hover();
     await sleep(180);
     const liveAudit = await audit(page, ".remind-pop .remind-row:not(.settled)");
-    check(`${label}：提醒行 hover 的底色是强调色`, /rgba?\(/.test(liveAudit.hoverBg) && liveAudit.hoverBg !== "rgba(0, 0, 0, 0)", liveAudit.hoverBg);
+    check(
+      `${label}：提醒行 hover 的底色是强调色`,
+      rgbKey(liveAudit.hoverBg) === rgbKey(accentRgb),
+      `${liveAudit.hoverBg} vs --accent ${accentRgb}`,
+    );
     check(`${label}：提醒行 hover 后有三处字可量`, liveAudit.items.length >= 3, describe(liveAudit.items));
     const liveWorst = worst(liveAudit.items);
     for (const it of liveAudit.items) check(`${label}：提醒行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`);
-    console.log(`       最差的一条：${liveWorst.cls} ${liveWorst.ratio}:1`);
+    if (liveWorst) console.log(`       最差的一条：${liveWorst.cls} ${liveWorst.ratio}:1`);
+    else console.log(`       没有量到任何一行字（${describe(liveAudit.items)}）`);
     await shotOf(".remind-pop", "remind");
 
     /* ---- 3. 点成已读（.settled，带 opacity）再 hover ---- */
@@ -307,8 +342,8 @@ try {
     const noteAudit = await audit(page, "[data-probe-note-handoff] button:first-of-type");
     check(
       `${label}：笔记「交给 agent」hover 的底色是强调色（没被 notes.css 的 --line-soft 盖掉）`,
-      noteAudit.hoverBg !== "rgba(0, 0, 0, 0)" && noteAudit.hoverBg !== "rgb(0, 0, 0)",
-      noteAudit.hoverBg,
+      rgbKey(noteAudit.hoverBg) === rgbKey(accentRgb),
+      `${noteAudit.hoverBg} vs --accent ${accentRgb}`,
     );
     for (const it of noteAudit.items)
       check(
