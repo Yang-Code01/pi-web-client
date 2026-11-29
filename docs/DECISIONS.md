@@ -9391,11 +9391,11 @@ if (stop >= 0) {
 **决定。**
 
 - `.scratch-list` 与 `.sc-row` 都写 `grid-template-columns: minmax(0, 1fr)`，`.sc-row > .sc-text { min-width: 0 }`：列永远只有面板那么宽，格子里的内容再宽也只在自己框里滚。这与 `.sheet` 已有的「列也钉住，不然隐式 auto 轨按 max-content 长」是同一条规矩。
-- `.sc-text.md` 把聊天区那套块级画法抄一份：`p/ul/ol` 的间距、`pre` 自己横滚 + 代码底色、`.md-table` 自己横滚、`th/td` 描边、`blockquote`、`img { max-width: 100% }`、小标题字号。同时 `.sc-text.md { white-space: normal }` —— pre-wrap 只留给用户气泡那种纯文本。
-- 没去动 `.msg .body` 的规则、也没抽公共类：对话区与随手问的字体尺度本来就不同（13px vs 13px，但边距不同），只共享形状不共享选择器，改动面最小。
+- `.sc-text.md` 加进聊天区那几组 markdown 选择器，不另抄一份：`p/ul/ol/pre/code` 在 `.msg .body` 那组（777 一带），`table/th/td`、`.md-table`、`blockquote`、`img`、`hr`、`li.task`、`h3-h6` 在 `.msg .body, .md-doc` 那组（2661 一带）。随手问自己只留一条 `.sc-text.md { white-space: normal }` —— pre-wrap 只给用户气泡那种纯文本用。
+- 没抽公共类（没把 `.md-body` 挂到两处）：只往既有选择器组里加一个容器，对话区自己的声明一条没改、也不新增一层类名。
 
 **为什么。** 这不是「某个回答太长」的个案：任何一次带代码块/表格/链图的回答都会把整块列撑开，而用户的直觉是「按窗口宽度重排」。修在列上（结构）能挡住所有未来内容，修在块级样式上（外观）让本该自己滚的东西自己滚 —— 只修其中一条都会留下另一种形态的横拉。
 
 **守卫。** `probes/scratch-wrap.mjs`（`npm run probe:scratch-wrap`，桩桥 + 真 Chromium）：桩回答里同时放长列表项、带长 URL 的段落、宽表、无断点的代码行，在 1400px / 900px / 900px+150% 字号三档量 `scrollWidth ≤ clientWidth`、每行不出右缘、长列表项与长段落真的换行（≥2 行）、`pre` 自己横滚、表格不出右缘。把 `styles.css` 的这次改动 `git checkout` 掉重跑：三档全红，第一项就是 `scrollWidth=714 clientWidth=618`。
 
-**代价 / 可改。** 顺手问的 markdown 与聊天区是两份规则，以后调一边不会自动带到另一边；想统一就抽一个 `.md-body` 公共类同时挂在两处（这次没做，免得碰对话区的既有尺度）。
+**代价 / 可改。** 现在两边共享同一组规则：改聊天区的 markdown 排版会同时改到随手问（这正是想要的，但改的时候要想到宽 360 的窄面板）。真到了需要两边不同尺度的那天，再抽 `.md-body` 并给随手问覆盖。
