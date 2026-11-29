@@ -1302,7 +1302,7 @@ export class AutoRunner {
     const round = this.roundOf(state);
     if (!round || !round.runId) return;
     // 两家并行时两条 run 都看：任何一家还在跑就继续等；两家都完了才收这一轮（D470）。
-    const ids = [round.runId, round.twin?.runId].filter(Boolean) as string[];
+    const ids = this.runIdsOf(round);
     const ps = ids.map((id) => this.host.progress(state.config.repo, state.session, id));
     if (ps.some((p) => !p || p.status === "running")) return;
     if (state.stopping) {
@@ -1500,15 +1500,17 @@ export class AutoRunner {
     round.finishedAt = nowIso();
     round.tokens = tokens;
     round.findings = findings.length;
-    round.keys = findings.map((f) => String(f.key ?? ""));
-    round.themes = findings.map((f) => themeOf(f));
     round.severity = {};
     for (const f of findings) round.severity[f.severity] = (round.severity[f.severity] ?? 0) + 1;
+    const blocking = blockingFindings(findings);
+    round.blocking = blocking.length;
+    // 熔断只记**阻塞**意见：非阻塞的不拦轮次、修复轮也不要求改（只修阻塞项），把「同一批 low
+    // 连续两轮还在」也算原地打转，就会反复暂停一个本来能签收的评审。
+    round.keys = blocking.map((f) => String(f.key ?? ""));
+    round.themes = blocking.map((f) => themeOf(f));
     // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
     // 两家并行时按「两家都没交代」算 —— 只要有一家认真评过那个文件，就不算没人看（D470）。
     round.notReported = this.coverOf(state, round);
-    const blocking = blockingFindings(findings);
-    round.blocking = blocking.length;
     state.tokens = state.rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
     state.rounds = state.rounds.map((r) => (r.n === round.n ? round : r));
     if (!blocking.length) {
@@ -1892,17 +1894,22 @@ export class AutoRunner {
     return state.rounds.find((r) => r.n === state.cur) ?? null;
   }
 
+  /** 这一轮全部的 run：单家一条，两家同评两条（第二家没起来时只剩主的那条）。 */
+  private runIdsOf(round: AutoRound): string[] {
+    return [round.runId, round.twin?.runId].filter(Boolean) as string[];
+  }
+
   private findingsFor(state: AutoState, round: AutoRound): ReviewFinding[] {
     // 两家并行时并起来（D470）：同一件事只修一次。口径在 `frames.mergeTwinFindings()` 里，
     // 页面画轮次详细窗用的是同一份 —— 不一致时会出现「详细窗 2 条、只修 1 条」。
-    const ids = round.twin?.runId ? [round.runId, round.twin.runId] : [round.runId];
+    const ids = this.runIdsOf(round);
     const [main = [], twin = []] = ids.map((id) => this.host.findings(state.config.repo, state.session, id) ?? []);
     return mergeTwinFindings(main, twin);
   }
 
   /** 这一轮漏了几个文件没人交代（单家：就是那家的；两家：两家都没交代的才算）。 */
   private coverOf(state: AutoState, round: AutoRound): number {
-    const ids = round.twin?.runId ? [round.runId, round.twin.runId] : [round.runId];
+    const ids = this.runIdsOf(round);
     const covers = ids.map((id) => this.host.coverage?.(state.config.repo, state.session, id) ?? null);
     if (covers.length === 1) return Math.max(0, Number(covers[0]?.notReported ?? 0));
     const [a, b] = covers;
@@ -1916,7 +1923,7 @@ export class AutoRunner {
 
   /** 取消这一轮的 run（两家都在时两条一起取消）。 */
   private cancelRound(state: AutoState, round: AutoRound): void {
-    for (const id of [round.runId, round.twin?.runId].filter(Boolean) as string[]) {
+    for (const id of this.runIdsOf(round)) {
       this.host.cancel(state.config.repo, state.session, id);
     }
   }

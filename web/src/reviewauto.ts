@@ -302,9 +302,9 @@ export function roundLine(r: AutoRoundView): string {
   return `#${r.n} ${slotName(r)} · ${roundResult(r)}`;
 }
 
-/** 这一轮的槽位写法：两家同评写 `A+B`（老记录只有一家）。 */
+/** 这一轮的槽位写法：两家都真跑起来了才写 `A+B`；第二家没起来（`twin.runId` 为空）不算（老记录也只有一家）。 */
 export function slotName(r: Pick<AutoRoundView, "slot" | "twin">): string {
-  return r.twin ? `${r.slot}+${r.slot === "A" ? "B" : "A"}` : r.slot;
+  return r.twin?.runId ? `${r.slot}+${r.slot === "A" ? "B" : "A"}` : r.slot;
 }
 
 /**

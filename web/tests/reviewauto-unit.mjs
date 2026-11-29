@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
+const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, slotName, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -121,6 +121,9 @@ test("一轮的标题行：两家同评写 A+B，老记录只有一家写 A", ()
   const twin = { runId: "r1b", model: "m", provider: "p", label: "m2" };
   assert.match(roundLine(round(1, { twin })), /^#1 A\+B ·/);
   assert.match(roundLine(round(2, { twin })), /^#2 B\+A ·/, "槽位反过来时也是「自己+另一家」");
+  // 第二家启动失败时轮次里仍留着 twin（为了冻结模型），但 runId 是空的：不能写 A+B。
+  const dead = { runId: "", model: "m", provider: "p", label: "m2" };
+  assert.equal(slotName(round(1, { twin: dead })), "A", "第二家没跑起来就只写一家");
 });
 
 test("一轮的标题行：只剩非阻塞意见 / 有文件没交代，各说各的", () => {

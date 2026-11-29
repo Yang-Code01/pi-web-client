@@ -835,6 +835,22 @@ await checkAsync("状态机：同一个 key 连续两轮还在 → 原地打转"
   assert.equal(runner.get(S).reasonCode, "repeat");
 });
 
+await checkAsync("状态机：非阻塞意见连着两轮还在，不算原地打转", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  // 第 1 轮：一条阻塞 + 一条 low（同文件同位置）。修复轮只修阻塞项，low 原样留在下一轮。
+  const low = { key: "la", path: "a.ts", startLine: 50, category: "style", severity: "low" };
+  await reviewRoundWith(runner, host, [{ key: "k1", path: "a.ts", startLine: 10, severity: "high" }, low]);
+  host.state.head = "s1";
+  host.state.running = false;
+  runner.tick();
+  await flush();
+  await reviewRoundWith(runner, host, [{ key: "k2", path: "b.ts", startLine: 20 }, low]);
+  assert.equal(runner.get(S).status, "running", "同一条 low 不该把评审停给人看");
+  assert.equal(runner.get(S).wait, "fix");
+});
+
 await checkAsync("停止：已经签收 / 已合并的，点停止不改写结论", async () => {
   const host = makeHost();
   const runner = new AutoRunner(host);
