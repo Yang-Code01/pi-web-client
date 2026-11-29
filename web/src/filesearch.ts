@@ -197,7 +197,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
       else sort = { col: key, dir: FIRST_DIR[key] };
       saveSort(sort);
       paintHead();
-      void run();
+      run();
     };
     cell.append(b);
     headButtons.set(key, b);
@@ -394,7 +394,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     // 不是「先看一句提示、非要你输字才肯干活」。
     if (status?.state === "ready" && !seeded) {
       seeded = true;
-      void run();
+      run();
     }
   }
 
@@ -415,7 +415,9 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
   }
 
-  async function run(): Promise<void> {
+  // 同步函数：发请求就完事，回包在 opts.onMessage 里处理（早先这里有个永远不成立的
+  // `if (id !== qid) return;`，把 async 撑成「看着像有竞态防护」）。
+  function run(): void {
     qid += 1;
     const id = qid;
     // 换了搜索词 / 换了排序就是一张新表：回到顶部（放在发请求这一步，而不是 paintRows 里 ——
@@ -427,7 +429,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
 
   function schedule(): void {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => void run(), DEBOUNCE_MS);
+    timer = window.setTimeout(() => run(), DEBOUNCE_MS);
   }
 
   // ---------------------------------------------------------------- render
@@ -594,7 +596,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     saveQuery("");
     clearBtn.hidden = true;
     input.focus();
-    void run();
+    run();
   };
   scanBtn.onclick = () => {
     if (status?.state === "scanning") opts.send({ type: "filesearch.pause" });
