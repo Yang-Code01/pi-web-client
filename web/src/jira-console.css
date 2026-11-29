@@ -311,11 +311,23 @@
 :where(html[data-console-narrow="true"]) .jc-console {
   width: 100%;
   height: 100%;
+  /* 列宽得钉住：不钉的话隐式列是 auto，按子元素的 min-content 撑 —— 头行那排「刷新 / 关闭」
+     是 nowrap，一撑就比卡还宽，表单连右边缘一起被 overflow:hidden 切掉（手机上报的「没适配」）。 */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 :where(html[data-console-narrow="true"]) .jc-main {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* 头行放不下一排按钮时让它换行，而不是顶宽整张卡。 */
+:where(html[data-console-narrow="true"]) .jc-head {
+  flex-wrap: wrap;
+}
+
+:where(html[data-console-narrow="true"]) .jc-head__actions {
+  flex-wrap: wrap;
 }
 
 :where(html[data-console-narrow="true"]) .jc-nav {
