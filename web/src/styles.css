@@ -7067,3 +7067,29 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .msg.auto .summary-card { margin: 0; }
 .msg.auto .summary-card summary { font-size: 12px; }
 .auto-turn-body { white-space: pre-wrap; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
+
+/* ---------------------------------------------------------------- 窄屏（手机）：分支操作工作台
+   宽版是 1000px 的两列对照台，390 下连头行都排不下：「全部动词 · 24 / 交给 AI 操作… / 复制分支名」
+   一排动词是 flex:none，直接把右边缘（连同关闭按钮）顶到屏幕外。窄屏铺满一屏，头行改成
+   「标题一行 + 动词换行」的三行结构，✕ 钉在右上角不跟着动词走。 */
+html[data-compact="true"] .branch-back { padding: 0; align-items: stretch; justify-items: stretch; }
+html[data-compact="true"] .branch-sheet {
+  width: 100%; height: 100%; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none;
+}
+html[data-compact="true"] .branch-head { display: block; position: relative; padding: 10px 46px 8px 12px; }
+html[data-compact="true"] .branch-title { margin-bottom: 8px; }
+html[data-compact="true"] .branch-tools { flex-wrap: wrap; gap: 6px; }
+html[data-compact="true"] .branch-x { position: absolute; top: 8px; right: 8px; }
+/* 复制分支名 / 复制路径 在手机上便宜地换行即可，别挤成一颗半个字的按钮。 */
+html[data-compact="true"] .branch-tools > .btn { flex: 0 0 auto; }
+/* 头行别只剩一颗 ⎇：≤960 那条为省宽度把标题整段藏了，手机上卡本来就占满一屏，仓库名更有用。 */
+html[data-compact="true"] .branch-title > span:not(.branch-glyph) { display: inline; }
+html[data-compact="true"] .branch-repo { display: none; }
+/* 底栏一行：「数据来自 …」折成两行会把「拉取最新」挤到下面去。 */
+html[data-compact="true"] .branch-foot { gap: 8px; padding: 8px 12px; }
+html[data-compact="true"] .branch-stamp {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 右对齐是给宽版那一排「动词 + 复制 + ✕」用的；手机上它换行之后每行都贴右，看着像居中错位。 */
+html[data-compact="true"] .branch-tools { justify-content: flex-start; }
