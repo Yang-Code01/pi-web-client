@@ -75,11 +75,26 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/repos/acme/demo/issues/9") return send(200, rows.issue(9));
   if (url.pathname === "/repos/acme/demo/issues/9/comments") return send(500, { message: "boom" });
   // 一个 PR 比 issue 多得多的大仓库：第一页 100 条全是 PR，issue 在第二页。
+  // 末页听 Link 头（上游可能把 per_page 压小），所以这里必须真的回一条 rel="next"。
   if (url.pathname === "/repos/acme/crowded/issues") {
     if (url.searchParams.get("page") === "1") {
-      return send(200, Array.from({ length: 100 }, (_, i) => rows.pull(1000 + i)));
+      res.writeHead(200, {
+        "content-type": "application/json",
+        link: '<https://api.github.com/repos/acme/crowded/issues?page=2>; rel="next"',
+      });
+      res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => rows.pull(1000 + i))));
+      return;
     }
     return send(200, [rows.issue(11), rows.pull(1001)]);
+  }
+  // 一只「永远还有下一页」的仓库：翻到页数上限仍全是 PR，列表必须说没读全。
+  if (url.pathname === "/repos/acme/buried/issues") {
+    res.writeHead(200, {
+      "content-type": "application/json",
+      link: `<https://api.github.com/repos/acme/buried/issues?page=${Number(url.searchParams.get("page") ?? 1) + 1}>; rel="next"`,
+    });
+    res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => rows.pull(2000 + i))));
+    return;
   }
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
@@ -203,4 +218,11 @@ test("issue 列表：PR 占满前一页时继续翻，不许把名单滤成空�
     seen.filter((p) => p === "/repos/acme/crowded/issues"),
     ["/repos/acme/crowded/issues", "/repos/acme/crowded/issues"],
   );
+});
+
+test("issue 列表：翻到页数上限仍全是 PR 时，响应要标没读全", async () => {
+  const r = await call(getIssues, { repo: "acme/buried" });
+  assert.deepEqual(r.body.issues, []);
+  // 空名单 + 没标记 = 页面画「这个仓库没有开着的 issue」，而这里明明只是没翻到。
+  assert.equal(r.body.issuesTruncated, true);
 });

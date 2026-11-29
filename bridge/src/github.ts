@@ -830,6 +830,8 @@ async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Prom
 /** issue 页签给多少条；PR 名额被占时不一次翻页翻到底，最多看三页。 */
 const ISSUE_LIST_LIMIT = 20;
 const ISSUE_LIST_PAGES = 3;
+/** 一页要多少条：请求值，上游可能压小 —— 所以末页只听 `Link`。 */
+const ISSUE_PAGE_SIZE = 100;
 
 /**
  * issue 列表：与 `getPulls` 同一套口径（本仓库、open、按 updated 倒序）。
@@ -840,15 +842,20 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
   const { repo, pick, token } = await repoAccess(url, ctx);
   if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const rows: any[] = [];
-  for (let page = 1; page <= ISSUE_LIST_PAGES && rows.length < ISSUE_LIST_LIMIT; page++) {
-    const raw = await request(
+  let page: number | null = 1;
+  const seen = new Set<number>();
+  while (page !== null && seen.size < ISSUE_LIST_PAGES && rows.length < ISSUE_LIST_LIMIT) {
+    seen.add(page);
+    const res = await requestRaw(
       ctx,
       token,
-      `/repos/${repo}/issues?state=open&per_page=100&page=${page}&sort=updated&direction=desc`,
+      `/repos/${repo}/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}&sort=updated&direction=desc`,
     );
-    if (!Array.isArray(raw)) break;
+    const raw = Array.isArray(res.body) ? res.body : [];
     rows.push(...raw.filter(isIssueOnly));
-    if (raw.length < 100) break;
+    // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
+    const next = res.nextPage;
+    page = next !== null && !seen.has(next) ? next : null;
   }
   json(res, 200, {
     ok: true,
@@ -856,6 +863,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     login: pick.login || null,
     anonymous: !token,
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
+    // 撞了页数上限还有下一页、而且真 issue 没凑满：页面要说「后面可能还有」，
+    // 不能拿一页空名单冒充「这个仓库没有 issue」。
+    issuesTruncated: page !== null && rows.length < ISSUE_LIST_LIMIT,
   });
 }
 

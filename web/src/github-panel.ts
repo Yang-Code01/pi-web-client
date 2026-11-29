@@ -74,6 +74,8 @@ export class GithubPanel {
   private detail: PullDetailView | null = null;
   private pulls: PullRow[] = [];
   private issues: IssueRow[] = [];
+  /** 名单撞了翻页上限、真 issue 没凑满：空名单不能冒充「没有 issue」。 */
+  private issuesTruncated = false;
   /** 列表页签：PR 与 issue 各一份，选中项记住（同一台机器上翻在哪一侧是个稳定偏好）。 */
   private tab: GhTab = tabFromStored(localStorage.getItem(GH_TAB_KEY));
   /** issue 详情；`kind: "pull"` 的响应会被转成 `detail`，不会落在这里。 */
@@ -206,7 +208,9 @@ export class GithubPanel {
         // 不传它就变成「头写 A 仓、内容是本仓的 PR」。
         const known = this.repo || state.repo;
         if (this.tab === "issues") {
-          this.issues = known ? (await githubApi.issues(sessionId, cwd, this.repo || undefined)).issues : [];
+          const v = known ? await githubApi.issues(sessionId, cwd, this.repo || undefined) : null;
+          this.issues = v?.issues ?? [];
+          this.issuesTruncated = v?.issuesTruncated === true;
         } else {
           this.pulls = known ? (await githubApi.pulls(sessionId, cwd, this.repo || undefined)).pulls : [];
         }
@@ -447,7 +451,10 @@ export class GithubPanel {
     const cells: HTMLElement[] = [this.tabBar()];
     if (this.tab === "issues") {
       if (this.busy && this.issues.length === 0) cells.push(el("div", "ghp-empty", tr("正在读 issue…")));
-      else if (this.issues.length === 0) cells.push(el("div", "ghp-empty", tr("这个仓库没有开着的 issue。")));
+      else if (this.issues.length === 0)
+        cells.push(
+          el("div", "ghp-empty", this.issuesTruncated ? tr("issue 列表没读全，后面可能还有") : tr("这个仓库没有开着的 issue。")),
+        );
       else cells.push(...this.issues.map((it) => this.issueRow(it)));
       return cells;
     }
@@ -459,10 +466,13 @@ export class GithubPanel {
 
   /** PR / Issue 两颗页签。选中项写进 `localStorage`，下次开面板还是上次那一侧。 */
   private tabBar(): HTMLElement {
+    // `aria-selected` 只在 `role=tab` 上有效；不声明角色的话读屏软件听不出当前选的是哪一侧。
     const bar = el("div", "ghp-tabs");
+    bar.setAttribute("role", "tablist");
     const tab = (id: GhTab, label: string) => {
       const b = el("button", `ghp-tab${this.tab === id ? " on" : ""}`, label) as HTMLButtonElement;
       b.type = "button";
+      b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", this.tab === id ? "true" : "false");
       b.onclick = () => this.switchTab(id);
       return b;
@@ -611,31 +621,7 @@ export class GithubPanel {
     cells.push(files);
 
     // 讨论：整串列出来（之前只露最后一条，「还有 N 条」还是死的）。一条竖线串起来，谁说的比说了什么轻。
-    if (comments.length) {
-      const sec = el("section", "ghp-commentsec");
-      const ch = el("div", "ghp-h");
-      ch.append(el("span", "ghp-h-t", tr("评论 · {p1}", { p1: comments.length })));
-      // 没读全时这个条数只是下限：在标题里就说出来，不等人翻到底才怀疑。
-      if (d.commentsTruncated) ch.append(el("span", "ghp-h-more", tr("后面的没取到，列表不全")));
-      sec.append(ch);
-      const thread = el("div", "ghp-thread");
-      for (const c of comments) {
-        const when = ghAge(c.at);
-        const post = el("div", "ghp-post");
-        const head = el("div", "ghp-post-head");
-        head.append(el("b", undefined, c.author || "—"));
-        // 行内评论带上「文件:行」，一眼知道它说的是哪一处；评审意见正文没有位置，不编一个。
-        if (c.path) head.append(el("span", "ghp-post-where", c.line ? `${c.path}:${c.line}` : c.path));
-        if (when) head.append(el("span", undefined, ghAgeText(when)));
-        const body = el("div", "ghp-post-body");
-        // 评论也是 markdown（引用、代码块、列表），和描述走同一个渲染器。
-        body.append(renderMarkdown(c.body));
-        post.append(head, body);
-        thread.append(post);
-      }
-      sec.append(thread);
-      cells.push(sec);
-    }
+    if (comments.length) cells.push(commentSection({ items: comments, count: comments.length, truncated: d.commentsTruncated }));
 
     const foot = el("div", "ghp-foot");
     if (d.state === "open" && this.host.askAgent) {
@@ -692,31 +678,7 @@ export class GithubPanel {
 
     // 有没有评论区看的是 issue 自己的条数，不是拉到手的数组长度：取评论失败时数组是空的，
     // 但「拿不到」不能画成「没人讨论」（D465），那条路要让「没取到」的提示自己露出来。
-    if (n || d.commentsTruncated) {
-      const sec = el("section", "ghp-commentsec");
-      const ch = el("div", "ghp-h");
-      ch.append(el("span", "ghp-h-t", tr("评论 · {p1}", { p1: String(n) })));
-      if (d.commentsTruncated) ch.append(el("span", "ghp-h-more", tr("后面的没取到，列表不全")));
-      sec.append(ch);
-      if (d.comments.length === 0) {
-        sec.append(el("div", "ghp-hint", tr("评论没取到，去 GitHub 上看")));
-      } else {
-        const thread = el("div", "ghp-thread");
-        for (const c of d.comments) {
-          const when = ghAge(c.at);
-          const post = el("div", "ghp-post");
-          const head = el("div", "ghp-post-head");
-          head.append(el("b", undefined, c.author || "—"));
-          if (when) head.append(el("span", undefined, ghAgeText(when)));
-          const body = el("div", "ghp-post-body");
-          body.append(renderMarkdown(c.body));
-          post.append(head, body);
-          thread.append(post);
-        }
-        sec.append(thread);
-      }
-      cells.push(sec);
-    }
+    if (n || d.commentsTruncated) cells.push(commentSection({ items: d.comments, count: n, truncated: d.commentsTruncated }));
 
     const foot = el("div", "ghp-foot");
     if (d.state === "open") {
@@ -740,6 +702,50 @@ export class GithubPanel {
     cells.push(foot);
     return cells;
   }
+}
+
+/** PR 评论与 issue 评论共有的形状：PR 的行内评论多一个位置（path / line）。 */
+interface CommentLike {
+  author: string;
+  body: string;
+  at: string;
+  path?: string;
+  line?: number | null;
+}
+
+/**
+ * 讨论区：PR 详情与 issue 详情共用这一份，样式、时间戳、markdown 选项不会各走各的。
+ * 条数单独传：issue 那边要的是接口给的条数 —— 评论没取到时数组是空的，但「没取到」
+ * 不能画成「没人讨论」。
+ */
+function commentSection(opts: { items: CommentLike[]; count: number; truncated?: boolean }): HTMLElement {
+  const sec = el("section", "ghp-commentsec");
+  const ch = el("div", "ghp-h");
+  ch.append(el("span", "ghp-h-t", tr("评论 · {p1}", { p1: String(opts.count) })));
+  // 没读全时这个条数只是下限：在标题里就说出来，不等人翻到底才怀疑。
+  if (opts.truncated) ch.append(el("span", "ghp-h-more", tr("后面的没取到，列表不全")));
+  sec.append(ch);
+  if (opts.items.length === 0) {
+    sec.append(el("div", "ghp-hint", tr("评论没取到，去 GitHub 上看")));
+    return sec;
+  }
+  const thread = el("div", "ghp-thread");
+  for (const c of opts.items) {
+    const when = ghAge(c.at);
+    const post = el("div", "ghp-post");
+    const head = el("div", "ghp-post-head");
+    head.append(el("b", undefined, c.author || "—"));
+    // 行内评论带上「文件:行」，一眼知道它说的是哪一处；评审意见正文没有位置，不编一个。
+    if (c.path) head.append(el("span", "ghp-post-where", c.line ? `${c.path}:${c.line}` : c.path));
+    if (when) head.append(el("span", undefined, ghAgeText(when)));
+    const body = el("div", "ghp-post-body");
+    // 评论也是 markdown（引用、代码块、列表），和描述走同一个渲染器。
+    body.append(renderMarkdown(c.body));
+    post.append(head, body);
+    thread.append(post);
+  }
+  sec.append(thread);
+  return sec;
 }
 
 function sourceLabel(session: GhSessionAccount): string {

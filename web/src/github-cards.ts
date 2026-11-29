@@ -133,6 +133,15 @@ function hydrate(key: string, repo: string, number: number, kind: "pull" | "issu
   return p;
 }
 
+/**
+ * 只取 PR 行：`fillIt` 与 PR 卡缓存的键都带 `pull:`，拿到 issue 记录说明键串了，当没有。
+ * 单独包一层是为了让 `fillIt` 直接收 PullRow，不用在命名卡那条路上留一个永远走不到的分支。
+ */
+async function hydratePull(key: string, repo: string, number: number): Promise<PullRow | null> {
+  const row = await hydrate(key, repo, number, "pull");
+  return row?.kind === "pull" ? row.pull : null;
+}
+
 const KIND_LABEL: Record<GhLink["kind"], string> = { pull: "PR", issue: tr("Issue"), commit: tr("Commit") };
 
 /**
@@ -242,15 +251,10 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
   const affordance = reviewAffordance({ kind: link.kind, cardRepo: link.repo, sessionRepo: hosts.sessionRepo?.() ?? "" });
   const node = withReview(card, link, number, hosts, affordance);
-  const fillIt = (row: CardRow) => {
-    if (row.kind === "issue") {
-      // 单行卡不重绘第二条分支：issue 卡由 issueCard() 自己填，能走到这里只剩防御。
-      if (row.issue.title) title.textContent = row.issue.title;
-      return;
-    }
-    if (row.pull.title) title.textContent = row.pull.title;
-    const age = ghAge(row.pull.updatedAt);
-    meta.textContent = [row.pull.author, ghChurn(row.pull.additions, row.pull.deletions), age ? ghAgeText(age) : ""]
+  const fillIt = (row: PullRow) => {
+    if (row.title) title.textContent = row.title;
+    const age = ghAge(row.updatedAt);
+    meta.textContent = [row.author, ghChurn(row.additions, row.deletions), age ? ghAgeText(age) : ""]
       .filter(Boolean)
       .join(" · ");
   };
@@ -266,7 +270,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     }
     paintTitle();
     const run = () => {
-      void hydrate(cacheKey(), link.repo, number, "pull").then((row) => {
+      void hydratePull(cacheKey(), link.repo, number).then((row) => {
         if (!node.isConnected) return;
         if (row) {
           fillIt(row);
@@ -302,8 +306,8 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     return node;
   }
   const cached = rowCache.get(cacheKey());
-  if (cached) {
-    fillIt(cached);
+  if (cached?.kind === "pull") {
+    fillIt(cached.pull);
     return node;
   }
   arm();

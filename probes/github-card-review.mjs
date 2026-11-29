@@ -373,6 +373,12 @@ try {
   await page.locator(".ghp .ghp-tabs").waitFor({ timeout: 10000 });
   const issueTab = page.locator(".ghp .ghp-tab", { hasText: "Issue" });
   check("从 issue 详情按回，落到 issue 页签", (await issueTab.getAttribute("aria-selected")) === "true", "");
+  // aria-selected 只在 role=tab 上才算数：普通 button 上加它读屏软件不播报。
+  const tabRoles = await page.evaluate(() => ({
+    bar: document.querySelector(".ghp .ghp-tabs")?.getAttribute("role"),
+    tabs: [...document.querySelectorAll(".ghp .ghp-tab")].map((b) => b.getAttribute("role")),
+  }));
+  check("页签是一组 tab（role=tablist + role=tab）", tabRoles.bar === "tablist" && tabRoles.tabs.every((r) => r === "tab"), JSON.stringify(tabRoles));
   check("页签记住了 issue", (await page.evaluate(() => localStorage.getItem("pi.ghpTab"))) === "issues", "");
   // 列表是重读回来的（back 会等一次 /api/github/issues）：等到行真的画出来再断言，不是当场数。
   await until(async () => (await page.locator(".ghp .ghp-row").count()) === 1, 10000, "issue rows").catch(() => {});

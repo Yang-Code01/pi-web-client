@@ -4444,6 +4444,7 @@ export const en: Dict = {
   "读一下 {p1}，先看正文与评论，给我要点、影响面与打算怎么改，我确认后再动手。": "Read {p1} — look at the description and the comments first, then give me the key points, the blast radius and how you plan to change it; I'll confirm before you start.",
   "这个 issue 没有写描述": "This issue has no description",
   "这个仓库没有开着的 issue。": "No open issues in this repository.",
+  "issue 列表没读全，后面可能还有": "the issue list is incomplete — there may be more",
   "已关闭": "Closed",
   "已合并": "Merged",
   "在 GitHub 打开": "Open on GitHub",

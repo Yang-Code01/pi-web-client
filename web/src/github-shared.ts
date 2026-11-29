@@ -155,6 +155,8 @@ export interface IssuesView {
   anonymous: boolean;
   /** 已经滤掉带 `pull_request` 的行：GitHub 的 `/issues` 会把 PR 一起返回。 */
   issues: IssueRow[];
+  /** 翻页上限内没读全（PR 把前几页占满）：空名单不能当成「没有 issue」。 */
+  issuesTruncated?: boolean;
 }
 
 /** 面板列表停在哪一页签。值进 localStorage，所以是稳定 id、不翻译。 */
