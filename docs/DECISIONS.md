@@ -9720,3 +9720,26 @@ if (stop >= 0) {
 **行用 `.live-card` 而不是 `.session-card`。** 拖动、焦点、跳转、`commitArrangement()` 都按 `.session-card[data-id]` 找唯一节点，同 id 两颗卡会把它们带错人。live 行只负责跳转（点行时先把所属组写进 `wsExpanded`，否则跳过去只看到折叠的组头），不可拖、也不是落点 —— 同理 `.live-sec` 不带 `.session-sec`（`hitAt()` 把 `.session-sec` 一律当工作区组）。
 
 **守卫。** `web/tests/tree-unit.mjs`（live 成员、排序、工作区名、过滤与空态）；`probes/workspace-tree.mjs` 第 10 段（位置、徽标、点行跳转并展开组、过滤收窄与整段不画、收起记忆与空态）。
+
+## D481 「中断」必须有结局：pi 八秒不回音就强制停进程，按钮当场变成「正在中断…」（用户 2026-11-30「在回话中，中断会话，没有反应」）
+
+**症状。** 会话看起来还在跑（状态行「跑着呢」、输入框「Enter 引导当前任务」），点底栏「中断」之后什么都没发生：没有停、没有一句话、页面也没有变。等下去也不会自己好。
+
+**为什么点不动。** 三处都查过，问题不在链路上：真机探针（`.scratch/abort-probe/abort-stops-turn.mjs`）证明 `{type:"abort"}` 从页面到桥到 pi 一路通，819 ms 内 `running=false`、被中断的 `sleep 120` 收到 `isError` 的 end 帧；真页面上点按钮（`ui-abort.mjs`）也是 649 ms 就下来。**缺的是「pi 不理你」那一半**：`Session.abort()`（`bridge/src/sessions.ts:2638` 一带）本来就是 fire-and-forget——`withdrawQueue()` + `rpc.fire("abort")` 然后什么也不等。进程冻住、僵死、或者 `rpc.alive === false`（进程刚死、exit 帧还没到）时，这两句都是空枪，桥不改状态、不发通知，页面只好一直挂着上一次的 `running=true`。冻结探测（`ui-abort-frozen.mjs`，用 `NtSuspendProcess` 冻住 pi）复现了用户那一幕：`abort` 帧发出去了、进程不读、界面零反馈、45 秒后仍是「跑着呢」。
+
+**决定。** 「中断」从一个动作变成一个**有结局的过程**，由用户当场选的取向（问卷「8 秒无响应就强制停进程」）定：
+
+- `Session.abort()` 里，`rpc` 不在（`!rpc?.alive`）时不再静默 return：撤回队列、广播 `abort_no_process`（「这个会话的 pi 进程已经不在了，没有可中断的一轮：已标成空闲。发一条消息会重新拉起它。」）、把 `running`/`starting` 收回 false。
+- `rpc` 在的时候，发完 abort 起一根表：`lifecycle().abortEscalateMs`（默认 8 s，测试缝 `PI_WEB_ABORT_ESCALATE_MS`，和 `abortGraceMs` 一样不进面板旋钮）。到期时若 **同一个 rpc 还活着**、**这一轮还在跑**、**期间 pi 一个进度事件都没发过**，就广播 `abort_forced` 并 `endStuckProcess()`（复用 #81 / D120 那条安静收尾的杀进程路径，所以不会伪装成「意外退出」）。
+- 前端按钮：按下之后变成禁用的「正在中断…」（`data-act` 仍是 `interrupt`，探针照旧找得到），运行态一收回就恢复正常；20 秒还没收回就自己放开——「再点一次」永远得是条出路。
+- 三条 i18n 文案（`正在中断…` / `bridge.err.abort_forced` / `bridge.err.abort_no_process`）三语齐全。
+
+**为什么判「没回音」不能用 `lastActivity`。** 第一版就是它，结果表永远不响：`abort()` 自己会 `withdrawQueue()` → `setState` → `touch()` → `lastActivity` 前进，于是刚发完 abort 就自己把「安静」判成「有回音」。改成独立的进度计数器 `piTicks`，只在 `PROGRESS_EVENT_TYPES`（`agent_*` / `message_*` / `tool_execution_*` / `compaction_*` / `auto_retry_*`）上 +1 —— 队列变动、状态回读是桥自己那些命令的回声（`clear_queue` 就换来一条 `queue_update`），拿它们当回音等于兜底白装。这个 bug 是测试先抓出来的（A 段一直红），不是看代码看出来的。
+
+**升档的时机（8 秒）怎么定。** 不能更短：真 pi 收到 abort 之后要落盘、把在途工具收尾、发 end 帧，正常也就一两秒；八秒无一句话已经不像「在收尾」。也不能更长：用户说的是「没有反应」，超过十秒的等待和死按钮是一个体感。
+
+**代价 / 可改。** ①冻住的进程里那一轮正在写的东西会丢（这是选「强制停」时就认下的）；②`abortEscalateMs` 只给测试缝、不进面板，因为这不是口味问题，是「按钮必须有结局」；③`SILENT` 这种真卡死才会走到 `abort_forced`，正常中断仍是 pi 自己收尾，页面看不到那句话。
+
+**守卫。** 新 `bridge/tests/abort-escalate.mjs`（`npm --prefix bridge run build && node bridge/tests/abort-escalate.mjs`，跑在假 pi 上、`PI_WEB_ABORT_ESCALATE_MS=1200`）：A 段「pi 不理」——通知、运行态收回、进程真没了、结束原因不是「意外退出」；B 段「pi 自己收尾」——不强杀、进程留着；C 段「工具在途」——中断后工具正常收束、不误杀。**把 `bridge/src` 的两个改动 stash 掉重跑，A 段立刻红**（`ERROR timeout: abort_forced notice`），恢复后三段全绿；`stuck-run.mjs` 五段仍全绿（D120 那条安静 watchdog 没被这条撞坏）。真页面端到端另用 `.scratch/abort-probe/ui-escalate.mjs`（隔离实例 + 真 pi + `NtSuspendProcess` 冻住）：点击后 300 ms 时按钮是禁用的「正在中断…」，8114 ms 页面出现「没有响应中断（8 秒）…」，9705 ms 回到空闲。
+
+**从 agent 会话里跑这些测试要先脱掉 `PI_HOST_LINK`**（`env -u PI_HOST_LINK node bridge/tests/stuck-run.mjs`）：壳会把它塞进环境，桥于是去连壳的管道而不是自己监听端口，`/healthz` 永远不来——`abort-escalate.mjs` 自己在 spawn 时清掉了它。

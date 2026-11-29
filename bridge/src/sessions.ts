@@ -404,6 +404,26 @@ function writeTrash(items: TrashItem[]): void {
 
 export type PermissionMode = "readonly" | "strict" | "ask" | "auto";
 const PERMISSION_MODES: PermissionMode[] = ["readonly", "strict", "ask", "auto"];
+/**
+ * D481：这几种事件才算「pi 还在动」。队列变动、状态回读是桥自己那些命令的回声
+ * （`abort()` 里的 `clear_queue` 就会换来一条 `queue_update`），拿它们当回音会让兜底直接失效——
+ * 明明冻住的进程，每次按下中成都被自己的回声“救”回来。
+ */
+const PROGRESS_EVENT_TYPES = new Set([
+  "agent_start",
+  "agent_end",
+  "agent_settled",
+  "message_start",
+  "message_update",
+  "message_end",
+  "tool_execution_start",
+  "tool_execution_update",
+  "tool_execution_end",
+  "compaction_start",
+  "compaction_end",
+  "auto_retry_start",
+  "auto_retry_end",
+]);
 const PERMISSION_LABEL: Record<PermissionMode, string> = {
   readonly: "只读",
   strict: "逐个确认",
@@ -1041,6 +1061,18 @@ export class Session extends EventEmitter {
   private stuckAbortedAt: number | null = null;
   /** One notice per silent run: the tick fires every minute, and none of them would be news. */
   private stuckNoticed = false;
+  /**
+   * D481：用户按了「中断」之后等 pi 回音的那根表。null = 没有待决的中断。
+   * 有了它，「中断」就从一个 fire-and-forget 变成一个有结局的动作：pi 在 `abortEscalateMs`
+   * 内没 settle 就强制停进程，页面必然从「跑着呢」下来。
+   */
+  private abortEscalateTimer: NodeJS.Timeout | null = null;
+  /**
+   * pi 真在推进的进度计数器（`PROGRESS_EVENT_TYPES` 每次 +1）。D481 的兜底靠它判「失联」：
+   * **`lastActivity` 不能用** —— 桥自己的状态变更（撤回队列、清掉待批）也会 `touch()`，
+   * 于是刚发完 abort 就自己把「安静」判成「有回音」，表白装。
+   */
+  private piTicks = 0;
   private tailTimer: NodeJS.Timeout | null = null;
   private tailSig = "";
   /** 上一次读会话文件失败的原因；null = 上次读成功了。同一句错只通知一次。 */
@@ -1273,6 +1305,8 @@ export class Session extends EventEmitter {
 
   private setState(patch: Partial<SessionState>, opts: { touch?: boolean } = {}): void {
     Object.assign(this.state, patch);
+    // 停下来了：待决的那次「中断兜底」已经没有意义（下一次 abort 会重新起表）。
+    if (patch.running === false) this.clearAbortEscalation();
     if (opts.touch !== false) this.touch();
     this.emit("state", this.state);
   }
@@ -1821,6 +1855,7 @@ export class Session extends EventEmitter {
   }
 
   private onPiEvent(ev: any): void {
+    if (PROGRESS_EVENT_TYPES.has(ev.type)) this.piTicks++;
     this.touch();
     switch (ev.type) {
       case "session_start":
@@ -2639,18 +2674,75 @@ export class Session extends EventEmitter {
     this.clearApprovals();
     this.clearAsks();
     const rpc = this.rpc;
-    if (!rpc?.alive) return;
+    // D481：进程不在了（从来没起来、或者刚死而 exit 帧还没到）——以前这里直接 return，
+    // 用户看到的就是「点了没反应」：页面还挂着「跑着呢」，没有任何一句话，也永远不会自己好。
+    // 没东西可中断是事实，但得把它说出来，并把运行态收回去。
+    if (!rpc?.alive) {
+      this.clearAbortEscalation();
+      void this.withdrawQueue();
+      if (this.state.running || this.state.starting) {
+        this.emitWs({
+          type: "notice",
+          sessionId: this.state.id,
+          code: "abort_no_process",
+          text: "这个会话的 pi 进程已经不在了，没有可中断的一轮：已标成空闲。发一条消息会重新拉起它。",
+          level: "warn",
+        });
+        this.setState({ running: false, starting: false });
+      }
+      return;
+    }
     // `abort` alone leaves queued messages in place and pi runs them as soon as it is idle
     // (docs/rpc-commands.md clear_queue). Clear first: pi handles clear_queue synchronously, and
     // commands are dispatched in arrival order, so the queue is empty before abort starts.
     const withdrawn = this.withdrawQueue();
+    const wasRunning = Boolean(this.state.running);
     // Fire and forget: abort's response can stall while a dialog is pending.
     try {
       rpc.fire("abort", {});
     } catch {
       /* ignore */
     }
+    // 正在跑才需要兜底：没在跑的时候 abort 本来就是个空动作。
+    if (wasRunning) this.armAbortEscalation(rpc);
     void withdrawn;
+  }
+
+  /**
+   * D481：「中断」按下去之后的那段等待。pi 收到 abort 会自己收尾（落盘、发 tool/end 帧），
+   * 但一个冻住、僵死或已经失联的进程**什么都不会说** —— 那时页面就永远「跑着呢」。
+   * 所以这里只等 `abortEscalateMs`，期间一句回音都没有就判失联，强制停掉进程：
+   * 宁可丢一轮正在写的东西，也不能让「中断」变成一颗死按钮。
+   */
+  private armAbortEscalation(rpc: RpcChild): void {
+    this.clearAbortEscalation();
+    const ms = lifecycle().abortEscalateMs;
+    // 中断发出那一刻的 pi 事件水位：之后 pi 只要说过一句话（agent_settled、某个 end 帧，
+    // 甚至已经开了新的一轮），就不算失联，交给它自己走完。
+    const eventsAtAbort = this.piTicks;
+    const timer = setTimeout(() => {
+      this.abortEscalateTimer = null;
+      if (this.rpc !== rpc || !rpc.alive) return;
+      if (this.piTicks > eventsAtAbort) return;
+      if (!this.state.running) return;
+      this.emitWs({
+        type: "notice",
+        sessionId: this.state.id,
+        code: "abort_forced",
+        text: `pi 没有响应中断（${seconds(ms)} 秒），已强制关掉这个会话的 pi 进程。消息都在，发一条消息会重新启动它。`,
+        params: { p1: seconds(ms) },
+        level: "warn",
+      });
+      this.endStuckProcess();
+    }, ms);
+    // 别为了一个八秒的表把进程吊着：桥该退的时候还是要能退。
+    timer.unref?.();
+    this.abortEscalateTimer = timer;
+  }
+
+  private clearAbortEscalation(): void {
+    if (this.abortEscalateTimer) clearTimeout(this.abortEscalateTimer);
+    this.abortEscalateTimer = null;
   }
 
   /**

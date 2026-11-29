@@ -20,6 +20,13 @@ export interface Lifecycle {
   /** After the watchdog's abort, how long pi gets to settle before the process is ended (#81). */
   abortGraceMs: number;
   /**
+   * D481：用户自己按「中断」之后，pi 多久不给回音就强制停掉进程。以前这条路径**没有**兜底：
+   * abort 帧进了 pi 的 stdin，进程不读（冻住 / 僵死 / 失联），页面就一直「跑着呢」，点多少次都
+   * 没反应。和 `abortGraceMs` 一样只是测试缝（`PI_WEB_ABORT_ESCALATE_MS`），不是面板上的旋钮：
+   * 用户要的是「按了就一定停」，不是再学一个阈值。
+   */
+  abortEscalateMs: number;
+  /**
    * D430：归档之后多久释放会话（睡掉 pi，并把它从桥里拿掉）。0 = 关闭这条规则，归档只改列表。
    * 有意与 `idleMs` 不同：这是「归档 = 我不用了」的承诺，给 0 留一个出口，而空闲休眠的 0 会
    * 被 `positive()` 当成错误输入挡掉（那一个 0 会让每个会话立刻被收走）。
@@ -43,6 +50,8 @@ export const DEFAULT_IDLE_MS = 120 * 60 * 1000;
 /** 随手问 (#86): 0 disables auto-sleep; users may opt back in with a positive threshold. */
 export const DEFAULT_SCRATCH_IDLE_MS = 0;
 export const DEFAULT_ABORT_GRACE_MS = 60 * 1000;
+/** D481：按了中断八秒还没 settle 就当 pi 已经失联。比「一轮收尾落盘」宽，比「用户开始怀疑按钮坏了」短。 */
+export const DEFAULT_ABORT_ESCALATE_MS = 8 * 1000;
 /** D430: 归档后五分钟释放；用户可在「回收阈值」里改，0 关掉这条规则。 */
 export const DEFAULT_ARCHIVE_IDLE_MS = 5 * 60 * 1000;
 export const DEFAULT_WATERMARK_BYTES = 5 * 1024 ** 3;
@@ -120,6 +129,7 @@ export function lifecycle(): Lifecycle {
     idleMs: positive(process.env.PI_WEB_IDLE_MS) ?? positive(file?.idleMs) ?? DEFAULT_IDLE_MS,
     scratchIdleMs: nonNegative(process.env.PI_WEB_SCRATCH_IDLE_MS) ?? nonNegative(file?.scratchIdleMs) ?? DEFAULT_SCRATCH_IDLE_MS,
     abortGraceMs: positive(process.env.PI_WEB_ABORT_GRACE_MS) ?? DEFAULT_ABORT_GRACE_MS,
+    abortEscalateMs: positive(process.env.PI_WEB_ABORT_ESCALATE_MS) ?? DEFAULT_ABORT_ESCALATE_MS,
     archiveIdleMs: nonNegative(process.env.PI_WEB_ARCHIVE_IDLE_MS) ?? nonNegative(file?.archiveIdleMs) ?? DEFAULT_ARCHIVE_IDLE_MS,
     watermarkBytes: positive(process.env.PI_WEB_WATERMARK_BYTES) ?? positive(file?.watermarkBytes) ?? DEFAULT_WATERMARK_BYTES,
     autoReviewExempt:
