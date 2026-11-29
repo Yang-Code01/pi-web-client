@@ -78,6 +78,15 @@
   container-type: inline-size;
 }
 
+/* 带 role="table" 的是这一层：弄上桌的只有表头与列表，空态（.fse-empty）留在外面 ——
+   table 的直接子节点只允许 row / rowgroup，否则读屏器会把空态那段正文丢掉。 */
+.fse-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .fse-headrow,
 .fse-row {
   display: grid;

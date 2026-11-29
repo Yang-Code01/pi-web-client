@@ -173,9 +173,12 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   main.append(nav, pane);
 
   const table = el("div", "fse-table");
+  // 带 role=table 的是里面这层（只装表头与列表）：空态（.fse-empty）留在外面 ——
+  // table 的直接子节点只允许 row / rowgroup，把空态挂进去会被读屏器当非法节点丢掉。
+  const grid = el("div", "fse-grid");
+  grid.setAttribute("role", "table");
   // 表头是 role=row 而不是 grid：只有 columnheader 的上下文是 row 时，读屏器才当它是表头，
   // aria-sort 也才有意义（孤立写一个 columnheader 等于什么都没有）。
-  table.setAttribute("role", "table");
   const thead = el("div", "fse-headrow");
   thead.setAttribute("role", "row");
   // 三列可选、位置列不可选。没选中的列也常驻一个 ⇅（灰的）：只靠悬停或三角号，
@@ -218,7 +221,8 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   const body = el("div", "fse-body");
   body.setAttribute("role", "rowgroup");
   const empty = el("div", "fse-empty");
-  table.append(thead, body, empty);
+  grid.append(thead, body);
+  table.append(grid, empty);
   pane.append(table);
 
   const foot = el("footer", "sys-foot");
