@@ -1438,6 +1438,22 @@ check("回执：前面带冒号 / 键序不是 first 的裸回执也能解析", 
   assert.equal(c.verdicts[0].path, "c.ts");
 });
 
+check("回执：正文先贴形似回执的示例、真正的回执在后，取最后一份", () => {
+  const example = JSON.stringify({ verdicts: [{ path: "example.ts", verdict: "fixed", why: "示例" }], note: "示例" });
+  const real = JSON.stringify({ verdicts: [{ path: "real.ts", verdict: "fixed", why: "真的" }], note: "真的收尾" });
+  const out = parseVerdict(`照着这个格式：${example}\n本轮：${real}`);
+  assert.equal(out.ok, true);
+  assert.equal(out.verdicts[0].path, "real.ts");
+  assert.equal(out.note, "真的收尾");
+});
+
+check("回执：末尾半截 JSON 不把前面已闭合的裸回执一起作废", () => {
+  const real = JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }], note: "ok" });
+  const out = parseVerdict(`小结。${real} 然后 { "`);
+  assert.equal(out.ok, true);
+  assert.equal(out.note, "ok");
+});
+
 if (failures) {
   console.error(`\n${failures} 项失败`);
   process.exit(1);

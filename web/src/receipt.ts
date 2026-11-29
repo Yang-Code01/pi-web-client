@@ -12,7 +12,7 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { fenceBlocks, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import { fenceBlocks, lastTopLevelJsonStart, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;
@@ -111,8 +111,11 @@ export function receiptIn(text: string): ReceiptSplit | null {
   const start = topLevelJsonRanges(tail).at(-1)?.start ?? -1;
   if (start > 0) {
     const receipt = asReceipt(tryParse(tail.slice(start)));
+    // 围栏漏了收尾 ```（模型漏写 / 流式被中断）：开口那行也算回执，别留在正文里渲染成空代码块。
+    const dangling = fenceBlocks(tail).find((b) => !b.closed && start >= b.bodyStart);
+    const proseEnd = dangling ? dangling.openStart : start;
     // 整段就是一个 JSON 的情况上面已经处理过；这里要求前面真有小话。
-    if (receipt) return { prose: tail.slice(0, start).trim(), receipt };
+    if (receipt) return { prose: tail.slice(0, proseEnd).trim(), receipt };
   }
   return null;
 }
@@ -131,19 +134,14 @@ function looksReceipt(body: string): boolean {
 /**
  * 裸回执（没有围栏）从哪里开始。
  *
- * 从头往后找第一个「后面整段都是 JSON（或还没写完）」且内含回执键的括号起点：
- * `Receipt: {"verdicts":…}` 这种前面带冒号的、以及键序不是 first 的都能认；
- * 正文中间引一句然后又接正文时 jsonTailOnly 为 false，不会藏。
+ * 取**最后一个**顶层 JSON 起点（没写完也算）：正文前面贴一段 `[1,2]` / 示例对象时，
+ * 不能把回执之前的正文一起藏掉；后面整段必须是 JSON（或还没写完），
+ * 正文里引一句又接正文时 jsonTailOnly 为 false，不会藏。
  */
 function bareReceiptStart(src: string): number {
-  for (let i = 0; i < src.length; i += 1) {
-    const ch = src[i];
-    if (ch !== "{" && ch !== "[") continue;
-    if (!jsonTailOnly(src, i)) continue;
-    if (!looksReceipt(src.slice(i))) continue;
-    return i;
-  }
-  return -1;
+  const start = lastTopLevelJsonStart(src);
+  if (start < 0 || !jsonTailOnly(src, start)) return -1;
+  return looksReceipt(src.slice(start)) ? start : -1;
 }
 
 /**

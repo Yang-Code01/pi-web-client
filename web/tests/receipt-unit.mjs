@@ -189,8 +189,8 @@ test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", ()
   assert.equal(cut.receipt.items[0].why, "把 `{a:1}` 换成对象");
 });
 
-// 无围栏那条路走的是手写的 lastTopLevelStart（不是 JSON.parse），单独喂一份带括号与转义的尾随 JSON，
-// 否则「按 JSON 的字符串规则扫」这句只测到了 JSON.parse。
+// 无围栏那条路走的是 bridge/src/review-verdicts.ts 的 topLevelJsonRanges（不是 JSON.parse），
+// 单独喂一份带括号与转义的尾随 JSON，否则「按 JSON 的字符串规则扫」这句只测到了 JSON.parse。
 test("无围栏尾随 JSON：尾扫不把字符串里的 } 当结尾", () => {
   const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: '含 "引号" 与 } 的说明' }], note: "结尾带 { 的说明" };
   const cut = receiptIn(`说明。\n${JSON.stringify(tricky)}`);
@@ -198,6 +198,27 @@ test("无围栏尾随 JSON：尾扫不把字符串里的 } 当结尾", () => {
   assert.equal(cut.prose, "说明。");
   assert.equal(cut.receipt.items[0].why, '含 "引号" 与 } 的说明');
   assert.equal(cut.receipt.note, "结尾带 { 的说明");
+});
+
+test("无围栏：正文先贴形似回执的示例、真正的回执在后，取最后一份", () => {
+  const example = JSON.stringify({ verdicts: [{ path: "example.ts", verdict: "fixed" }], note: "示例" });
+  const real = JSON.stringify({ verdicts: [{ path: "real.ts", verdict: "fixed" }], note: "真的" });
+  const cut = receiptIn(`照着这个格式：${example}\n本轮：${real}`);
+  assert.ok(cut);
+  assert.equal(cut.receipt.items[0].path, "real.ts");
+  assert.equal(cut.receipt.note, "真的");
+});
+
+test("流式：前面贴 [1,2] 示例时别把回执之前的正文一起藏", () => {
+  const src = '小结。\n先看 [1,2] 这个坐标\n{"verdicts":[{"path":"a.ts","verdict":"fixed"';
+  assert.equal(streamingProse(src), '小结。\n先看 [1,2] 这个坐标');
+});
+
+test("围栏漏了收尾 ```：开口那行不留在正文里渲染成空代码块", () => {
+  const body = JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }] });
+  const cut = receiptIn(`小结。\n\`\`\`json\n${body}`);
+  assert.ok(cut);
+  assert.equal(cut.prose, "小结。");
 });
 
 test("asReceipt 直接喂非对象 / 空数组一律 null；非空顶层数组算回执", () => {

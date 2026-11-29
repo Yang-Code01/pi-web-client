@@ -391,10 +391,10 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
   }
   candidates.push(...fenced.reverse());
-  // 没有围栏（或围栏里不是我们要的形状）：一遍扫出顶层 JSON（O(n)，不再为每个括号往后扫）。
-  // 先试外层：内层 `[{"path":…}]` 会先解析成顶层数组、把 note 丢掉（第 23 轮实测）。
-  // 不看键序：`{"note":…,"verdicts":…}` 与顶层数组都要能认，条目再多也不截断。
-  for (const range of topLevelJsonRanges(raw)) {
+  // 没有围栏（或围栏里不是我们要的形状）：一遍扫出顶层 JSON（O(n)），从后往前试，
+  // 取的是**最后**一份：正文先贴一份形似回执的示例、真正的回执裸写在后面时，别拿示例签收。
+  // 每个 range 都是配平好的最外层值，内层 [{"path":…}] 不会混进来把 note 吃掉。
+  for (const range of topLevelJsonRanges(raw).slice().reverse()) {
     if (spans.some((s) => !s.terminal && range.start >= s.from && range.start < s.to)) continue;
     candidates.push(raw.slice(range.start, range.end));
   }
