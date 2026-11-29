@@ -149,6 +149,17 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(51)]);
     return send(200, []);
   }
+  // Link 绕回读过的页：不能当末页。
+  if (url.pathname === "/repos/acme/loop/issues") {
+    const page = url.searchParams.get("page");
+    const back = page === "1" ? 2 : 1;
+    res.writeHead(200, {
+      "content-type": "application/json",
+      link: `<https://api.github.com/repos/acme/loop/issues?page=${back}>; rel="next"`,
+    });
+    res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => rows.pull(9000 + i))));
+    return;
+  }
   // 每页都像被截断（30 条、无 Link）、3 页预算用完仍是 PR：必须标没读全。
   if (url.pathname === "/repos/acme/cappedfull/issues") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(8000 + i)));
   // 列表的 page>1 默认是空页（到底）：各用例自己覆盖需要第二页的那些仓库。
@@ -336,4 +347,13 @@ test("issue 列表：页数预算用尽、每页都像被截断时，不能当�
   assert.deepEqual(r.body.issues, []);
   assert.equal(r.body.issuesTruncated, true);
   assert.equal(seen.filter((p) => p === "/repos/acme/cappedfull/issues").length, 3);
+});
+
+test("issue 列表：Link 绕回读过的页时，标没读全而不是当末页", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/loop" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues, []);
+  assert.equal(r.body.issuesTruncated, true);
+  assert.equal(seen.filter((p) => p === "/repos/acme/loop/issues").length, 2);
 });

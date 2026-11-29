@@ -880,8 +880,13 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     // 空页即到底（不算没读全），有内容就继续，最多问满 ISSUE_LIST_PAGES 页。
     const looksCapped = raw.length >= 30 && raw.length % 10 === 0;
     const next: number | null = pageRes.nextPage;
-    if (next !== null && !seen.has(next)) page = next;
-    else if (next === null && looksCapped) {
+    if (next !== null) {
+      // `Link` 指回读过的页：上游在绕圈，后面的页读不到了 —— 这是「没读全」，不是「到底了」。
+      if (seen.has(next)) {
+        cutShort = true;
+        page = null;
+      } else page = next;
+    } else if (looksCapped) {
       // 被截断的样子但页数预算用完了：这不是「读到末页」，得在响应里说没读全。
       if (seen.size < ISSUE_LIST_PAGES) page += 1;
       else {
