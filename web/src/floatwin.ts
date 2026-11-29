@@ -27,14 +27,6 @@ export interface FloatDragOpts {
    * 样式表（居中窗居中、抽屉贴底）—— 钉住会把它们冻在第一次拖动时的位置上。
    */
   pin?: boolean;
-  /**
-   * 起点尺寸（布局 px）。不给就取 rect（`measureFloat`）—— 带 `scale` 的入场动画还在跑时 rect 会量小
-   * 一截（mac-window-in 是 `translate 0 -26px` + `scale .94`）。窗口的抓手传不吃 transform 的
-   * `offsetWidth/Height`（`dialoggeom.ts` 的 `measureBox`），开场 460ms 内按下也是对的尺寸。
-   * 只对 `pin: false`（不钉位置、位置交给样式表）的窗口有意义：钉住的浮窗位置也从 rect 来，
-   * 再掺一份 offset 尺寸就变成两个坐标系混用，动画中途会差出那 26px。
-   */
-  size?: () => { w: number; h: number };
 }
 
 export function clampNum(n: number, min: number, max: number): number {
@@ -73,14 +65,12 @@ export function dragFloat(
     // 标题栏里的按钮要能点，只有空白处才是「拖走」。
     if (kind === "move" && (ev.target as HTMLElement).closest("button")) return;
     ev.preventDefault();
+    // 入场动画（mac-window-in：`translate 0 -26px` + `scale .94`）没演完时，rect 的宽高和位置都被
+    // transform 改过；拿它当起点，松手后动画一结束窗口就会跳一下。按在抓手上的第一件事就是把它演完，
+    // 之后 rect 与布局尺寸一致，位置也不用再猜。（没有动画的浮窗、已演完的窗口，这里都是空转。）
+    for (const anim of dock.getAnimations()) anim.finish();
     const s = opts.scale();
-    const measured = measureFloat(dock, s);
-    // 入场动画（mac-window-in）同时动 `translate 0 -26px` 和 `scale .94`：没演完时 rect 的宽高、位置都不准。
-    // 宽高只有 `pin === false` 的窗口才换成不吃 transform 的 offsetWidth/Height；位置仍旧量 rect ——
-    // 窗口不钉位置，rect 就是抓手此刻贴着的地方，等动画落地它自己会归位。钉住的浮窗别传 `size`
-    // （见 FloatDragOpts.size）：位置来自 rect、尺寸来自 offset，是两个坐标系。
-    const size = opts.pin === false ? opts.size?.() : undefined;
-    const start: FloatBox = size ? { ...measured, w: size.w, h: size.h } : measured;
+    const start: FloatBox = measureFloat(dock, s);
     const box = opts.pin === false ? start : pinFloat(dock, start, s, opts.inset());
     const x0 = ev.clientX;
     const y0 = ev.clientY;
