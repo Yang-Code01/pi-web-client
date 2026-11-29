@@ -69,8 +69,7 @@ export function narrowForcedVisible(chrome: ChromeState | null | undefined): Chr
   return NARROW_CSS_HIDDEN.filter((id) => chrome?.[id] === true);
 }
 
-/** 页面收到 `hello.ui.chrome` / `ui.ui.chrome` 时归一：未知 id 与非布尔值都不进页面状态。 */
-export function chromeFrom(value: unknown): ChromeState {
+/** 页面收到 `hello.ui.chrome` / `ui.ui.chrome` 时归一：未知 id 与非布尔值都不进页面状态。 */export function chromeFrom(value: unknown): ChromeState {
   const out: ChromeState = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return out;
   for (const id of CHROME_IDS) {
@@ -78,4 +77,13 @@ export function chromeFrom(value: unknown): ChromeState {
     if (typeof choice === "boolean") out[id] = choice;
   }
   return out;
+}
+
+/**
+ * D464：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。与 `chrome` 同一套语义 —— 键缺失 = 显示
+ * （默认），只有显式 `false` 算关。页面把这**一个**布尔写成根元素的 `data-chrome-labels`，其余全交给
+ * 样式；不要在渲染点各拼一遍条件。
+ */
+export function labelsOn(value: unknown): boolean {
+  return value !== false;
 }

@@ -4087,6 +4087,8 @@ export const en: Dict = {
   "未开": "Off",
   "界面与推送": "UI and notifications",
   "界面元素": "UI elements",
+  "显示名称": "Show names",
+  "关掉后顶栏与输入框下沿只显示图标；角标与模型名不变": "When off, the top bar and the row under the composer show icons only; badges and the model name stay",
   "界面文字、推送标题都跟着换": "Changes UI text and notification titles",
   "语言与字号": "Language & size",
   "extensions 目录": "extensions folder",

@@ -95,6 +95,23 @@ try {
   await term.waitFor({ state: "hidden", timeout: 10000 });
   check(true, "刷新后 hello 带回偏好，仍然藏着");
 
+  // D464：labels 与可见性走同一条门 —— 关掉后根标记在、顶栏收成 28px，刷新仍是关。
+  control.send(JSON.stringify({ type: "ui.set", labels: false }));
+  await until(() => ctrlSeen.some((m) => m.type === "ui" && m.ui.labels === false), 10000, "labels ack");
+  await until(() => page.evaluate(() => document.documentElement.dataset.chromeLabels === "off"), 10000, "labels attr");
+  const peerWidth = () => page.evaluate(() => document.querySelector('.topbar [data-act="peer"]')?.offsetWidth ?? 0);
+  check((await peerWidth()) === 28, `labels:false 后顶栏那颗收成 28px 方块（${await peerWidth()}）`);
+  check(JSON.parse(fs.readFileSync(path.join(STATE, "ui.json"), "utf8")).labels === false, "labels:false 真的落到了 ui.json");
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  if (await page.locator('input[type="password"]').count()) {
+    await page.fill('input[type="password"]', pass);
+    await page.click('button:has-text("进入")');
+  }
+  await page.locator(".topbar").waitFor({ state: "visible", timeout: 20000 });
+  await until(() => page.evaluate(() => document.documentElement.dataset.chromeLabels === "off"), 10000, "labels attr after reload");
+  check((await peerWidth()) === 28, "刷新后 hello 带回 labels:false，仍然是纯图标");
+
   bridge.kill();
   await sleep(1500);
   check(pageErrors.length === 0, `桥断开不抛页面错误 (${pageErrors.join(" | ") || "none"})`);

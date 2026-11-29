@@ -11,7 +11,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHROME_IDS, chromeFrom, isChromeVisible, isDefaultHidden, narrowForcedVisible } from "../src/chrome.ts";
+import { CHROME_IDS, chromeFrom, isChromeVisible, isDefaultHidden, labelsOn, narrowForcedVisible } from "../src/chrome.ts";
 
 const TOP = ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira", "mail", "filesearch"];
 const BOTTOM = ["skills", "context", "ext", "attach", "model"];
@@ -98,4 +98,11 @@ test("chromeFrom：只收白名单里的布尔值", () => {
   assert.deepEqual(chromeFrom("terminal"), {});
   // 不认识的桥字段原样丢掉，不会在页面状态里留下第二个真相。
   assert.deepEqual(chromeFrom({ terminal: false, showExtButton: false }), { terminal: false });
+});
+
+test("labelsOn：只有显式 false 算关，其余一律当开（D464）", () => {
+  assert.equal(labelsOn(false), false, "关掉");
+  for (const v of [undefined, null, true, "false", 0, 1, {}, [], "off"]) assert.equal(labelsOn(v), true, `意外当成关：${JSON.stringify(v)}`);
+  // 页面只认一个布尔：桥端文件里没这个键、或桥太旧根本不发，都必须是「显示名称」。
+  assert.equal(labelsOn(undefined), true, "旧桥 / 缺键 = 默认开");
 });

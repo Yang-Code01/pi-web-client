@@ -75,6 +75,34 @@ check(JSON.stringify(disk()) === JSON.stringify({ chrome: { files: true, notes: 
 p = extmgr.writeUiPrefs({ chrome: { ext: true } });
 check(p.chrome.ext === true && p.showExtButton === true, "chrome.ext = true → 派生值 true");
 
+// ---------------------------------------------------------------- A2. labels（D464）
+log("A2. labels：缺省即开、只认布尔、关掉才落盘");
+fs.rmSync(UI, { force: true });
+check(extmgr.readUiPrefs().labels === true, "空文件 → labels 默认是开");
+put({ chrome: { terminal: false } });
+check(extmgr.readUiPrefs().labels === true, "只有 chrome 的文件 → labels 仍是开");
+put({ labels: "false" });
+check(extmgr.readUiPrefs().labels === true, `labels 非布尔（字符串）当开 (${extmgr.readUiPrefs().labels})`);
+put({ labels: false, chrome: {} });
+check(extmgr.readUiPrefs().labels === false, "labels:false 读回来是关");
+
+fs.rmSync(UI, { force: true });
+p = extmgr.writeUiPrefs({ labels: false });
+check(p.labels === false, "写 labels:false 立刻生效");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: {}, labels: false }), `关掉时落盘带 labels:false (${JSON.stringify(disk())})`);
+check(JSON.stringify(disk().chrome) === "{}", "labels 不进 chrome 字典（否则会被「全部显示」当成一颗按钮）");
+
+p = extmgr.writeUiPrefs({ chrome: { terminal: false } });
+check(p.labels === false && disk().labels === false, "只改 chrome 不会把 labels 冲掉");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: { terminal: false }, labels: false }), `两份偏好同住一份文件 (${JSON.stringify(disk())})`);
+
+p = extmgr.writeUiPrefs({ labels: true });
+check(p.labels === true && disk().labels === undefined, "写 true 等于回默认：键从文件里消失");
+p = extmgr.writeUiPrefs({ labels: null });
+check(p.labels === true && disk().labels === undefined, "null 删键（线上表达回默认）");
+p = extmgr.writeUiPrefs({ labels: "false" });
+check(p.labels === true && disk().labels === undefined, `非布尔 patch 被忽略 (${JSON.stringify(disk())})`);
+
 // ------------------------------------------------------------------ B. WS 协议
 log("B. hello / ui.set / 广播");
 fs.rmSync(UI, { force: true });
@@ -141,6 +169,7 @@ try {
   const hello = await a.waitFor((m) => m.type === "hello", 5000, "hello");
   check(hello.ui?.chrome && JSON.stringify(hello.ui.chrome) === "{}", `hello 带 chrome（默认空字典）(${JSON.stringify(hello.ui?.chrome)})`);
   check(hello.ui?.showExtButton === true, "hello 仍带派生值 showExtButton");
+  check(hello.ui?.labels === true, `hello 带 labels（默认开）(${JSON.stringify(hello.ui?.labels)})`);
 
   let ui = await a.ask({ type: "ui.set", chrome: { terminal: false } }, (m) => m.type === "ui", "ui.set off");
   check(ui.ui.chrome.terminal === false && ui.ui.showExtButton === true, `ui.set 写入 terminal:false 并回 ui (${JSON.stringify(ui.ui.chrome)})`);
@@ -171,9 +200,28 @@ try {
 
   const pub = await page(cookie, { "cf-connecting-ip": "203.0.113.9" });
   await pub.waitFor((m) => m.type === "hello", 5000, "hello pub");
+  // ---- D464：labels 走同一条协议
+  ui = await a.ask({ type: "ui.set", labels: false }, (m) => m.type === "ui", "ui.set labels off");
+  check(ui.ui.labels === false, `ui.set 关掉名称并回 ui (${JSON.stringify(ui.ui.labels)})`);
+  check(JSON.stringify(disk()) === JSON.stringify({ chrome: { ext: true }, labels: false }), `labels:false 与 chrome 同住一份文件 (${JSON.stringify(disk())})`);
+
+  const c = await page(cookie);
+  const helloC = await c.waitFor((m) => m.type === "hello", 5000, "hello c");
+  check(helloC.ui?.labels === false, "另一台连上来，hello 带回 labels:false");
+
+  const onC = c.waitFor((m) => m.type === "ui" && m.ui.labels === true, 5000, "labels broadcast");
+  ui = await a.ask({ type: "ui.set", labels: true }, (m) => m.type === "ui", "ui.set labels on");
+  await onC;
+  check(ui.ui.labels === true && disk().labels === undefined, `打开回到默认：键删掉、广播给所有连接 (${JSON.stringify(disk())})`);
+
+  ui = await a.ask({ type: "ui.set", labels: null }, (m) => m.type === "ui", "ui.set labels delete");
+  check(ui.ui.labels === true && disk().labels === undefined, "null 删键后仍是开、文件里没有该键");
+
   const before = fs.readFileSync(UI, "utf8");
   const refused = await pub.ask({ type: "ui.set", chrome: { terminal: false } }, (m) => m.type === "need-stepup", "public ui.set");
   check(refused.type === "need-stepup" && fs.readFileSync(UI, "utf8") === before, "公网连接先要 step-up，文件不动");
+  const refusedLabels = await pub.ask({ type: "ui.set", labels: false }, (m) => m.type === "need-stepup", "public labels");
+  check(refusedLabels.type === "need-stepup" && fs.readFileSync(UI, "utf8") === before, "labels 走同一条 step-up 门，公网连接也拦")
 } catch (e) {
   failed = true;
   console.error("ERROR", e.message);

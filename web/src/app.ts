@@ -89,7 +89,7 @@ import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
 import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mergedRecentModels, rememberRecentModel, rememberReviewModel, setModelGroupOpen } from "./modelgroups.ts";
 import { skillOf } from "./skill.ts";
-import { chromeFrom, isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, type ChromeContext, type ChromeId, type ChromeState } from "./chrome.ts";
+import { chromeFrom, isChromeVisible, isDefaultHidden, isSessionOnly, labelsOn, narrowForcedVisible, type ChromeContext, type ChromeId, type ChromeState } from "./chrome.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
 import { ContextInsightsView } from "./context-insights.ts";
@@ -315,6 +315,17 @@ const TOPBAR_ICON = {
   jira: "lozenge",
   mail: "mail",
   filesearch: "search",
+} satisfies Record<string, IconName>;
+
+/**
+ * 输入框下沿那四颗按钮的图标（D464）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
+ * 开着名称时也是「图标 + 文字」，切换只让文字进出，形状与位置不跳。
+ */
+const HINT_ICON = {
+  skills: "sparkle",
+  context: "checklist",
+  ext: "box",
+  attach: "clip",
 } satisfies Record<string, IconName>;
 
 export class App {
@@ -801,7 +812,7 @@ export class App {
   private lockExt: { installed: boolean; path: string } | null = null;
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
   /** D81 扩展 manager state. #290: 只有 `chrome` 一份真源（扩展开关就是 `chrome.ext`），没有旧布尔。 */
-  private uiPrefs: { chrome: ChromeState } = { chrome: {} };
+  private uiPrefs: { chrome: ChromeState; labels: boolean } = { chrome: {}, labels: true };
   private extUpdates = 0;
   private extTab: "installed" | "ext" | "mcp" | "market" = "ext";
   private extInv: ExtInventory | null = null;
@@ -2361,7 +2372,7 @@ export class App {
         this.bridgeCaps = Array.isArray(msg.caps) ? (msg.caps as unknown[]).filter((c): c is string => typeof c === "string") : [];
         this.publicAccess = msg.public === true;
         this.execChildSubscribed.clear();
-        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome) };
+        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome), labels: labelsOn(msg.ui.labels) };
         // D154：桥上的 build 换了，页面里的 JS 还是旧的 —— 提示刷新，不自动 reload。
         if (typeof msg.buildId === "string") this.checkBuild(msg.buildId);
         // D113: a dropped socket mid-stream would leave the ⟳ spinning forever (the flags gate the
@@ -3202,7 +3213,7 @@ export class App {
         break;
       }
       case "ui":
-        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome) };
+        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome), labels: labelsOn(msg.ui.labels) };
         // 可见性只认桥的回执：不本地先猜，否则广播与自己的补丁会打架。
         this.paintChrome();
         this.renderChat();
@@ -5770,7 +5781,7 @@ export class App {
     const pvComp = el("div", "chrome-pv-comp");
     pvComp.append(el("span", "chrome-pv-in"));
     for (const [id, name] of bottomItems) {
-      const btn = el("button", `chrome-pv-tool${id === "model" ? " chrome-pv-model" : ""}`, name) as HTMLButtonElement;
+      const btn = el("button", `chrome-pv-tool${id === "model" ? " chrome-pv-model" : ""}`) as HTMLButtonElement;
       btn.type = "button";
       btn.dataset.chrome = id;
       btn.dataset.act = `pv-${id}`;
@@ -5778,6 +5789,14 @@ export class App {
       btn.disabled = offline;
       btn.title = tr("点一下隐藏「{p1}」", { p1: name });
       btn.setAttribute("aria-label", btn.title);
+      // D464：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
+      const ic = (HINT_ICON as Record<string, IconName | undefined>)[id];
+      if (ic) {
+        const box = el("span", "ic");
+        box.append(icon(ic, { size: 9 }));
+        btn.append(box);
+      }
+      btn.append(el("span", "pv-name", name));
       btn.onclick = () => set(id, false);
       pvComp.append(keep(btn));
     }
@@ -5800,7 +5819,26 @@ export class App {
       };
       seg.append(keep(btn));
     }
-    bar.append(seg, el("span", "chrome-pv-hint", tr("点预览里的按钮可以直接关掉")));
+    bar.append(seg);
+    /**
+     * D464：名称显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
+     * 点一下当场写 `ui.set`，等桥的广播回来再重画 —— 和点亮方块同一条路，本地不留副本。
+     */
+    const names = el("input", "") as HTMLInputElement;
+    names.type = "checkbox";
+    names.dataset.act = "names";
+    names.checked = this.uiPrefs.labels;
+    names.disabled = offline;
+    names.setAttribute("aria-label", tr("显示名称"));
+    names.onchange = () => {
+      if (!this.connected) return;
+      this.act(() => this.socket.send({ type: "ui.set", labels: names.checked }));
+    };
+    const namesRow = el("label", "chrome-names");
+    namesRow.title = tr("关掉后顶栏与输入框下沿只显示图标；角标与模型名不变");
+    namesRow.append(el("span", "chrome-pv-bar-label", tr("显示名称")), this.stSwitch(names));
+    keep(names);
+    bar.append(namesRow, el("span", "chrome-pv-hint", tr("点预览里的按钮可以直接关掉")));
     pane.append(bar);
 
     // ---- 下半：开关墙。每块「全部显示」= 把这组键删掉（回默认），不是写 true。
@@ -5993,6 +6031,12 @@ export class App {
     const root = document.documentElement;
     if (forcedNarrow.length) root.dataset.chromeNarrow = forcedNarrow.join(" ");
     else delete root.dataset.chromeNarrow;
+    /**
+     * D464：名称显不显示也只是一个根标记（`data-chrome-labels="off"`），不重建任何按钮 ——
+     * 「宽屏也照窄屏那样只画图标」就靠样式表那一条选择器，两处共用一套。
+     */
+    if (this.uiPrefs.labels) delete root.dataset.chromeLabels;
+    else root.dataset.chromeLabels = "off";
     const noSessionWhy = tr("没开会话，先不显示");
     /**
      * 一颗按钮：`hidden` 是唯一开关（样式表里 `.icon-btn[hidden]{display:none!important}`），
@@ -7139,7 +7183,7 @@ export class App {
 
   /** 下沿的「上下文」按钮：和技能同排，点开 Context 面板（D 样张，issue #384）。 */
   private contextButton(): HTMLButtonElement {
-    const btn = el("button", "btn ghost", tr("上下文")) as HTMLButtonElement;
+    const btn = this.wideBtn(HINT_ICON.context, tr("上下文"));
     btn.dataset.act = "context";
     btn.title = tr("上下文：组成、Token、耗时、趋势与浏览器");
     btn.onclick = () => this.openContextSheet();
@@ -14082,12 +14126,12 @@ export class App {
     hint.append(status);
     const tools = el("div", "hint-tools");
     this.hintTools = tools;
-    const skillBtn = el("button", "btn ghost", tr("技能"));
+    const skillBtn = this.wideBtn(HINT_ICON.skills, tr("技能"));
     skillBtn.dataset.act = "skills";
     skillBtn.title = tr("搜索并插入技能命令（/skill:name）");
     skillBtn.onclick = () => this.openSkillPalette();
     this.skillButton = skillBtn;
-    const pathBtn = el("button", "btn ghost", tr("文件"));
+    const pathBtn = this.wideBtn(HINT_ICON.attach, tr("文件"));
     pathBtn.dataset.act = "attach";
     pathBtn.title = tr("选文件：图片直接附加，其他文件插入完整路径（pi 会自己去读）。截图或资源管理器里复制的文件也可以 {p1}", { p1: PASTE_KEY });
     pathBtn.onclick = () => this.openFilePicker();
@@ -14108,7 +14152,8 @@ export class App {
       el("span", "chip-caret", "▾"),
     );
     this.modelChip = chip;
-    const extBtn = el("button", "btn ghost ext-btn", tr("插件")) as HTMLButtonElement;
+    const extBtn = this.wideBtn(HINT_ICON.ext, tr("插件")) as HTMLButtonElement;
+    extBtn.dataset.act = "ext";
     extBtn.title = tr("已安装的插件与 MCP、插件市场、MCP 市场（可在 pi 设置 → 插件与 MCP 里隐藏这个按钮）");
     extBtn.onclick = () => this.openExtManager();
     this.extButton = extBtn;

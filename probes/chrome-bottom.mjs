@@ -48,9 +48,10 @@ const SES_RO = { ...SES, id: "probe-290-ro", name: "下沿四颗（只读）", o
 const ITEMS = [{ kind: "user", id: "u1", ts: Date.now() - 60_000, text: "下沿" }];
 const MANAGE = { pin: [], order: [SES.id, SES_RO.id], archived: [] };
 
-/** 桩桥状态：`chrome` 就是 `ui.json` 里那一份；`sets` 记下页面发来的 ui.set。 */
-const world = { chrome: {}, sets: [], helloLegacy: false, sockets: new Set() };
-const uiNow = () => ({ type: "ui", ui: { chrome: { ...world.chrome } } });
+/** 桩桥状态：`chrome` 就是 `ui.json` 里那一份；`sets` 记下页面发来的 ui.set。
+ *  D464 的 `labels` 也在同一份偏好里（键缺失 = 显示名称）。 */
+const world = { chrome: {}, labels: true, sets: [], helloLegacy: false, sockets: new Set() };
+const uiNow = () => ({ type: "ui", ui: { chrome: { ...world.chrome }, labels: world.labels } });
 const pushUi = () => {
   for (const ws of world.sockets) if (ws.readyState === 1) ws.send(JSON.stringify(uiNow()));
 };
@@ -62,6 +63,9 @@ const applyUiSet = (msg) => {
     if (choice === null || choice === undefined) delete world.chrome[id];
     else if (typeof choice === "boolean") world.chrome[id] = choice;
   }
+  // 桥端 `writeUiPrefs`：true / null 都是「回默认」，只有 false 留得住。
+  if (msg.labels === null) world.labels = true;
+  else if (typeof msg.labels === "boolean") world.labels = msg.labels;
 };
 
 const server = http.createServer((req, res) => {
@@ -130,7 +134,7 @@ server.on("upgrade", (req, socket, head) => {
       trash: [],
       tunnel: TUNNEL,
       // 刻意只带 chrome；`helloLegacy` 那一轮再单独塞旧布尔，验证页面不拿它当第二真源。
-      ui: world.helloLegacy ? { showExtButton: false, chrome: {} } : { chrome: { ...world.chrome } },
+      ui: world.helloLegacy ? { showExtButton: false, chrome: {} } : { chrome: { ...world.chrome }, labels: world.labels },
     });
   });
 });
@@ -141,7 +145,7 @@ const browser = await chromium.launch();
 
 const SEL = {
   skills: '.hint-tools [data-act="skills"]',
-  ext: ".hint-tools .ext-btn",
+  ext: '.hint-tools [data-act="ext"]',
   attach: '.hint-tools [data-act="attach"]',
   model: ".hint-tools .model-chip",
 };
@@ -172,7 +176,8 @@ const openExtSettings = async (page) => {
   await input.fill("/settings");
   await input.press("Enter");
   await until(() => page.locator(".settings-sheet").count().then((n) => n === 1), 5000, "settings sheet");
-  await page.getByRole("button", { name: "扩展与 MCP", exact: true }).click();
+  // 页签早就改名成「插件与 MCP」了（按钮也叫插件），这里跟着改：这条断言跟 D464 无关，只是老选择器已经点不到。
+  await page.getByRole("button", { name: "插件与 MCP", exact: true }).click();
   await until(() => page.locator(".ext-switch input").count().then((n) => n === 1), 5000, "ext switch");
 };
 const extChecked = (page) => page.locator(".ext-switch input").isChecked();
@@ -222,13 +227,13 @@ try {
     ok(q[id] === false && Object.entries(q).every(([k, v]) => v === !off.has(k)), `关掉 ${id} 只少这一颗（${JSON.stringify(q)}）`);
   }
 
-  // 4) 四颗全关：整行不占位（换到只读会话，避开 `release-btn` 这颗不归 chrome 管的按钮）
-  world.chrome.ext = false;
+  // 4) 下沿五颗全关（#384 之后多了「上下文」一颗，老探针只关了四颗，这条早就是假红）：整行不占位
+  world.chrome = { skills: false, context: false, ext: false, attach: false, model: false };
   pushUi();
   await until(async () => !(await shown(page, SEL.ext)), 5000, "ext hidden before switching");
   await openSession(page, SES_RO.id);
   await until(async () => !(await toolsShown(page)), 5000, "hint tools collapsed");
-  ok(!(await toolsShown(page)), "四颗全关 → 下沿那一行收起来，不留空行");
+  ok(!(await toolsShown(page)), "五颗全关 → 下沿那一行收起来，不留空行");
   const gap = await page.evaluate(() => {
     const hint = document.querySelector(".composer .hint");
     const status = document.querySelector(".composer .hint-status");
@@ -243,13 +248,13 @@ try {
   ok((await toolsShown(page)) && (await shown(page, SEL.model)) && !(await shown(page, SEL.skills)), "开回模型 → 整行回来，其余仍是关的");
 
   // 5) 刷新：hello 带回同一份 chrome，四颗照旧
-  world.chrome = { skills: false, ext: false, attach: false, model: false };
+  world.chrome = { skills: false, context: false, ext: false, attach: false, model: false };
   await page.reload({ waitUntil: "networkidle" });
   await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card after reload");
   await openSession(page, SES_RO.id);
   await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer after reload");
   await until(async () => !(await toolsShown(page)), 5000, "collapsed after reload");
-  ok(!(await toolsShown(page)) && Object.values(await quartet(page)).every((v) => !v), "刷新后 hello 的 chrome 生效，四颗仍然全关");
+  ok(!(await toolsShown(page)) && Object.values(await quartet(page)).every((v) => !v), "刷新后 hello 的 chrome 生效，五颗仍然全关");
 
   // 6) 老客户端只发 showExtButton、chrome 里没有 ext：页面不拿它当第二真源
   world.chrome = {};
@@ -260,6 +265,78 @@ try {
   await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer legacy");
   await until(() => toolsShown(page), 5000, "hint tools legacy");
   ok(await shown(page, SEL.ext), "hello 只有旧 showExtButton:false、chrome 为空 → 扩展仍按默认画（旧字段不是数据源）");
+  // 7) D464「显示名称」：关掉后下沿四颗收成 28×28、模型 chip 与角标原则不动
+  world.chrome = {};
+  world.labels = true;
+  world.helloLegacy = false;
+  pushUi();
+  await page.evaluate(() => document.documentElement.removeAttribute("data-chrome-labels"));
+  await page.reload({ waitUntil: "networkidle" });
+  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card for labels");
+  await openSession(page, SES.id);
+  await until(() => toolsShown(page), 5000, "hint tools for labels");
+
+  const shape = () =>
+    page.evaluate((SEL) => {
+      // 布局 px（offsetWidth）：`#app` 上有 zoom，量 28px 方块用视觉 px 会得到 35。
+      const one = (id) => {
+        const n = document.querySelector(SEL[id]);
+        return {
+          w: n?.offsetWidth ?? 0,
+          h: n?.offsetHeight ?? 0,
+          lb: n?.querySelector(".lb") ? getComputedStyle(n.querySelector(".lb")).display : "missing",
+          icon: Boolean(n?.querySelector(".ic svg")),
+        };
+      };
+      const chip = document.querySelector(".hint-tools .model-chip");
+      return {
+        attr: document.documentElement.dataset.chromeLabels ?? "",
+        skills: one("skills"),
+        attach: one("attach"),
+        ext: one("ext"),
+        chip: { w: chip?.offsetWidth ?? 0, parts: chip?.querySelectorAll(":scope > span").length ?? 0 },
+        badge: Boolean(document.querySelector('.hint-tools [data-act="ext"] .ext-badge')?.getClientRects().length),
+        docScroll: Math.round(document.documentElement.scrollWidth),
+        viewport: Math.round(document.documentElement.clientWidth),
+      };
+    }, SEL);
+
+  let s = await shape();
+  ok(s.attr === "" && s.skills.lb !== "none" && s.skills.icon, `名称开着：下沿是「图标 + 文字」（${s.skills.w}px，lb ${s.skills.lb}）`);
+  ok(s.skills.w > 28 && s.attach.w > 28 && s.ext.w > 28, `名称开着：三颗都是宽按钮（${s.skills.w}/${s.attach.w}/${s.ext.w}）`);
+
+  world.labels = false;
+  pushUi();
+  await sleep(250);
+  s = await shape();
+  ok(s.attr === "off", '关掉后根元素带 data-chrome-labels="off"');
+  ok(s.skills.w === 28 && s.skills.h === 28 && s.attach.w === 28 && s.ext.w === 28, `四颗 28×28（${s.skills.w}/${s.attach.w}/${s.ext.w}）`);
+  ok(s.skills.lb === "none" && s.skills.icon, "文字收掉、图标还在（title / aria-label 照旧）");
+  ok(s.chip.parts >= 6 && s.chip.w !== 28, `模型 chip 没被收成方块（${s.chip.w}px、${s.chip.parts} 段信息）`);
+
+  // 角标不跟名称一起收：插件可更新数照旧贴在图标角上。
+  for (const ws of world.sockets) if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ext.updates", count: 2 }));
+  await sleep(250);
+  s = await shape();
+  ok(s.badge, "关掉名称后插件可更新角标照旧画着（角标不是名称）");
+  ok(await shown(page, SEL.model), "模型 chip 仍然占着位置（没被隐藏）");
+
+  // 刷新：hello 带回 labels:false，仍是纯图标。
+  await page.reload({ waitUntil: "networkidle" });
+  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card after labels reload");
+  await openSession(page, SES.id);
+  await until(() => toolsShown(page), 5000, "hint tools after labels reload");
+  s = await shape();
+  ok(s.attr === "off" && s.skills.w === 28 && s.skills.lb === "none", "刷新后仍是纯图标（hello 带来的）");
+
+  // 窄屏：无论名称开不开，都只画图标（不新增「窄屏强行加回文字」）。
+  world.labels = true;
+  pushUi();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await sleep(300);
+  s = await shape();
+  ok(s.attr === "" && s.skills.w === 28 && s.skills.lb === "none", `390px、名称开着：下沿也是 28px 纯图标（${s.skills.w}px）`);
+  ok(s.docScroll <= s.viewport, `390px：不横向溢出（${s.docScroll} <= ${s.viewport}）`);
 } catch (e) {
   bad += 1;
   console.error("ERROR", e.message);

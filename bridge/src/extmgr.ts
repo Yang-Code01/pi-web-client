@@ -409,12 +409,16 @@ export interface UiPrefs {
   showExtButton: boolean;
   /** #288：按钮可见性。`showExtButton` 是它的派生值（`chrome.ext !== false`），不落盘。 */
   chrome: ChromeState;
+  /** D464：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。缺省（键不在文件里）= 显示。 */
+  labels: boolean;
 }
 
 /** `ui.set` 的一份补丁：只认白名单 id；`null` / `undefined` 表示删键（回到默认行为）。 */
 export interface UiPatch {
   chrome?: Record<string, unknown>;
   showExtButton?: boolean;
+  /** 与 `chrome` 的键同一套语义：`true` / `null` 都是「回默认」，文件里只留 `false`。 */
+  labels?: boolean | null;
 }
 
 /** 文件里那份 `chrome` 只留白名单里的布尔值，脏数据不进内存。 */
@@ -437,14 +441,15 @@ export function readUiPrefs(): UiPrefs {
     : raw.showExtButton === false
       ? { ext: false }
       : {};
-  return { showExtButton: chrome.ext !== false, chrome };
+  return { showExtButton: chrome.ext !== false, chrome, labels: raw.labels !== false };
 }
 
 /**
- * 读-合并-整份写。只写 `chrome`：`showExtButton` 是派生值，落盘会让旧值像僵尸一样被读回来。
+ * 读-合并-整份写。只写 `chrome` 与 `labels`：`showExtButton` 是派生值，落盘会让旧值像僵尸一样被读回来。
  */
 export function writeUiPrefs(patch: UiPatch): UiPrefs {
-  const chrome: ChromeState = { ...readUiPrefs().chrome };
+  const prev = readUiPrefs();
+  const chrome: ChromeState = { ...prev.chrome };
   if (typeof patch.showExtButton === "boolean") chrome.ext = patch.showExtButton;
   if (patch.chrome) {
     for (const id of CHROME_IDS) {
@@ -454,6 +459,8 @@ export function writeUiPrefs(patch: UiPatch): UiPrefs {
       else if (typeof choice === "boolean") chrome[id] = choice;
     }
   }
-  writeJson(statePath("ui.json"), { chrome });
-  return { showExtButton: chrome.ext !== false, chrome };
+  // D464：缺省就是「显示名称」，所以文件里只留关掉这一种状态；打开 / null 都把键删掉。
+  const labels = patch.labels === false ? false : patch.labels === true || patch.labels === null ? true : prev.labels;
+  writeJson(statePath("ui.json"), labels === false ? { chrome, labels } : { chrome });
+  return { showExtButton: chrome.ext !== false, chrome, labels };
 }
