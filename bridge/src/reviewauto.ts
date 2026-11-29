@@ -581,7 +581,7 @@ export function mergePrompt(o: {
     `这次的检出是 \`${o.cwd}\`（分支 \`${o.branch}\`，${o.created ? "本次自动评审新建的" : "原本就有的，不要删"}）。`,
     "",
     "按顺序做完这几件事，别顺手干别的：",
-    `1. 先看 PR 现状：\`gh pr view ${o.pr} --json merged,mergeable,isDraft,baseRefName\`（把 baseRefName 记下来，下面用 <baseRefName> 指它）。已经 merged 就跳到第 5 步；还是 draft 就停下报告，不要合并；mergeable 是 UNKNOWN 就隔几秒再查（最多 4 次）。`,
+    `1. 先看 PR 现状：\`gh pr view ${o.pr} --json state,mergeable,isDraft,baseRefName\`（把 baseRefName 记下来，下面用 <baseRefName> 指它）。state 是 MERGED 就跳到第 5 步；还是 draft 就停下报告，不要合并；mergeable 是 UNKNOWN 就隔几秒再查（最多 4 次）。`,
     `2. 只有 mergeable=CONFLICTING 才解冲突，都在检出目录里做：\`cd "${o.cwd}"\`，\`git fetch origin <baseRefName>\`，\`git merge origin/<baseRefName>\`。`,
     "   冲突按语义解决，不许简单选一侧；文档、编号类冲突按这个仓库 AGENTS.md 与 docs/agents 的约定处理（例如 docs/DECISIONS.md 的 D 编号被占了就顺延，并同步改引用）。",
     "   解不了就 `git merge --abort` 恢复干净，然后停下报告，不要硬提交。",
@@ -589,7 +589,7 @@ export function mergePrompt(o: {
     `   过了就提交成 merge commit，并 \`git push origin ${o.branch}\`。`,
     "3. 没有冲突就不要动代码，直接往下走。",
     `4. 先等 GitHub 重算完再合（刚推完时它还在算）：\`gh pr view ${o.pr} --json mergeable -q .mergeable\` 到 MERGEABLE 为止，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告。然后 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
-    `5. 确认真的合上了：\`gh pr view ${o.pr} --json merged -q .merged\` 输出 true 才继续；不是 true 就停下报告，不要删检出。`,
+    `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
     o.created
       ? [
           "6. 删掉本次自动评审新建的那份检出（只删这一份）：",

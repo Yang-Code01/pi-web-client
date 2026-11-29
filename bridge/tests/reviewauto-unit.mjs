@@ -314,6 +314,10 @@ check("合并提示词：先解冲突、跑检查、合完删本次新建的检�
   const text = mergePrompt(mergeArgs());
   assert.ok(text.startsWith(AUTO_MARK));
   assert.match(text, /gh pr merge 747 --merge/);
+  // gh 2.100 的 `pr view --json` 没有 `merged` 这个字段（只有 state / mergedAt），写错会让会话第一步就报错。
+  assert.match(text, /--json state,mergeable,isDraft,baseRefName/);
+  assert.match(text, /--json state -q \.state/);
+  assert.doesNotMatch(text, /--json merged/);
   assert.match(text, /git merge origin\//);
   assert.match(text, /git push origin feat\/x/);
   assert.match(text, /tools\/worktree-remove\.mjs/, "仓库里有那个脚本就点名用它");
