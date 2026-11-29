@@ -229,12 +229,16 @@ interface Contact {
 interface Transfer {
   id: string;
   peerId: string;
+  /** 群文件落在哪个群；1:1 没有。页面用 `thread ?? peerId` 认「该画在哪个会话」。 */
+  thread?: string;
   direction: "out" | "in";
   name: string;
   size: number;
   bytes: number;
   status: "sending" | "receiving" | "done" | "failed";
   error?: string;
+  /** 这条开始传的时刻（服务器给的，算速率与那一行时间用）。 */
+  at: number;
 }
 
 interface BrowseEntry {
@@ -579,6 +583,45 @@ function sizeOf(bytes: number): string {
 
 function percentOf(t: Transfer): number {
   return t.size ? Math.min(100, Math.round((t.bytes / t.size) * 100)) : 100;
+}
+
+/** 正在传的一条（还没定性的那种）。 */
+function inFlight(t: Transfer): boolean {
+  return t.status === "sending" || t.status === "receiving";
+}
+
+/**
+ * 这一次开页面期间真的在传过的那些 id。
+ *
+ * 为什么要有它：传完了历史里会有真卡片顶掉占位；**传失败的永远不会**，直接撤掉只会让人觉得
+ * 「刚才那个文件呢」。所以失败的留一张红卡在最后，但只留「我亲眼看着它开始传的」那几条 ——
+ * `/transfers` 会把失败记录留到 peer 重启（最多 20 条），不设这个闸，隔天打开会话尾巴上就是
+ * 一串昨天半夜的红卡。
+ */
+const seenInFlight = new Set<string>();
+
+/**
+ * 这个会话里正在传（或传失败了）的东西，按开始时间排。
+ *
+ * 为什么要它：peer 只在整份文件传完、核完哈希之后才往历史里写卡片（`Files.run()` 的最后一件事），
+ * 所以传输期间对话流里一条都没有 —— 用户 2026-11-30 报「发送大文件没有进度提示，发图片、视频时
+ * 不知道当前进度」。`/transfers` 本来每 1.2 秒就在手上，补进消息流就够，不用动协议。
+ *
+ * 认会话靠 `thread ?? peerId`：1:1 两个方向都是对方的 nodeId，群文件发出去时 peerId 就是群 id，
+ * 收进来时 peerId 是发件人、另有 `thread` 指回群（见 peer/src/files.ts 的 `Transfer.thread`）。
+ */
+function liveTransfers(threadId: string): Transfer[] {
+  if (!threadId) return [];
+  return S.transfers
+    .filter((t) => t.status !== "done" && (t.status !== "failed" || seenInFlight.has(t.id)) && (t.thread ?? t.peerId) === threadId)
+    .sort((a, b) => a.at - b.at);
+}
+
+/** 「发送中 42%」那种一行字（气泡里与左栏会话行共用）。 */
+function sendingWord(t: Transfer): string {
+  const p1 = String(percentOf(t));
+  if (t.status === "failed") return t.direction === "out" ? tr("发送失败") : tr("接收失败");
+  return t.direction === "out" ? tr("发送中 {p1}%", { p1 }) : tr("接收中 {p1}%", { p1 });
 }
 
 function speed(bytes: number): string {
@@ -988,6 +1031,8 @@ async function loadTransfers(): Promise<void> {
   if (!data) return;
   S.transfers = data.transfers ?? [];
   S.free = data.free ?? 0;
+  // 见过的记下来：失败的占位只留给「这一次开页面时看着它开始传」的那几条（见 seenInFlight）。
+  for (const t of S.transfers) if (inFlight(t)) seenInFlight.add(t.id);
 }
 
 // ---------------------------------------------------------------- 骨架渲染
@@ -1375,7 +1420,11 @@ function threadRow(t: Thread): HTMLElement {
   if (t.pinned) name.append(ic("pin", "pin"));
   if (t.last?.via === "pi") name.append(h("span", "pill pi", "pi"));
   const sub = h("div", "s");
-  if (t.typing) sub.append(h("span", "typing", tr("对方正在输入…")));
+  // 正在传的时候这一行说进度：文件不走 outbox，`last` 要等传完才变成那张卡片，
+  // 不然传输的几分钟里这一行一直是上一句旧话，看着像什么都没发生。
+  const live = liveTransfers(t.nodeId).find(inFlight);
+  if (live) sub.append(h("span", "sending", sendingWord(live)));
+  else if (t.typing) sub.append(h("span", "typing", tr("对方正在输入…")));
   else if (t.draft) sub.append(h("span", "draft", tr("草稿：{p1}", { p1: plainText(t.draft).slice(0, 80) })));
   else {
     if (t.unread > 0 && t.urgent) sub.append(h("span", "at-me", tr("[紧急]")));
@@ -1722,7 +1771,11 @@ function renderChat(): void {
     }
     stream.append(node);
   }
-  if (!S.msgs.length) {
+  // 正在传的文件：历史里还没有它（peer 传完才写卡片），就按 /transfers 补在最后一条后面。
+  // 多选转发时不画：那一屏是「挑一条历史」，一条还在传的东西挑不了。
+  const sending = S.picked ? [] : liveTransfers(t.nodeId);
+  for (const live of sending) stream.append(sendingNode(live));
+  if (!S.msgs.length && !sending.length) {
     stream.append(h("div", "empty", tr("还没有消息，说点什么吧")));
   }
   if (S.picked) stream.classList.add("picking");
@@ -3352,6 +3405,96 @@ function fileCard(e: Entry, mine: boolean): HTMLElement {
   body.append(foot);
   card.append(icon, body);
   return card;
+}
+
+/**
+ * 正在传的一条（自己发的 / 收别人的）：画在消息流末尾，等真卡片到了就换掉它。
+ *
+ * 为什么不直接用 `fileCard()` 合成一条假 entry：卡片上的「发送中…」是对历史里那条说的，
+ * 而这条根本还不在历史里 —— 点预览、点打开、右键菜单都只能落到半个状态上。这一块只有
+ * 「文件是谁的、传到哪儿了」，没有可点的东西；标题就写进度。
+ */
+function sendingNode(t: Transfer): HTMLElement {
+  const mine = t.direction === "out";
+  const key = mine ? myId() : t.peerId;
+  const msg = h("div", `msg${mine ? " mine" : ""}`);
+  msg.dataset.sending = t.id;
+  msg.append(avatar(nameOf(key), key));
+  const box = h("div", "b");
+  const card = h("div", "fsend");
+  card.dataset.tid = t.id;
+  // 自己发的图片：本机那份字节已经在 peer 的索引里（`send()` 一开始就登记了），
+  // 直接拿 `id` 当缩略图。对方发来的还在往收件箱里落、历史里也还没有名字，只给图标。
+  const thumb = mine && isPicName(t.name) ? `/api/peer/file?id=${encodeURIComponent(t.id)}` : null;
+  if (thumb) {
+    card.classList.add("thumbed");
+    const frame = h("div", "thumb");
+    const img = document.createElement("img");
+    img.src = thumb;
+    img.alt = t.name;
+    img.draggable = false;
+    // 取不到就退回图标：别让缩略图变成一个破图。
+    img.addEventListener("error", () => frame.replaceChildren(ic("image")), { once: true });
+    frame.append(img);
+    card.append(frame);
+  } else {
+    const icon = h("div", "ic");
+    icon.append(ic(isPicName(t.name) ? "image" : "file"));
+    card.append(icon);
+  }
+  const meta = h("div");
+  const pct = h("div", "sz");
+  pct.dataset.pct = "1";
+  meta.append(h("div", "nm", t.name), pct);
+  card.append(meta);
+  const prog = h("div", "prog");
+  prog.append(h("i"));
+  card.append(prog);
+  box.append(card);
+  const tm = h("div", "tm");
+  tm.append(h("span", "", clock(t.at)));
+  box.append(tm);
+  msg.append(box);
+  paintSending(card, t);
+  return msg;
+}
+
+/** 进度条与那行字：先是初画，之后每次轮询原地改（整段重画会把正在打的草稿和选区拽掉）。 */
+function paintSending(el: HTMLElement, t: Transfer): void {
+  const pct = percentOf(t);
+  const bad = t.status === "failed";
+  el.classList.toggle("bad", bad);
+  const fill = el.querySelector<HTMLElement>(".prog i");
+  if (fill) fill.style.width = `${pct}%`;
+  const line = el.querySelector<HTMLElement>("[data-pct]");
+  if (!line) return;
+  if (bad) {
+    // 一行装不下「原因 + 字节数」：卡面只留原因（人最想知道为什么没发出去），字节数与全文进 title。
+    line.textContent = `${sendingWord(t)}${t.error ? ` · ${t.error}` : ""}`;
+    line.title = `${sizeOf(t.bytes)} / ${sizeOf(t.size)}${t.error ? ` · ${t.error}` : ""}`;
+    return;
+  }
+  const rate = speedOf(t);
+  // 带缩略图那一档右边只剩 150 来像素：只留「百分比 + 速率」，再塞「已传 / 总共」就换行，
+  // 末了一行只剩个「MB」。完整字节数在「传输」页与真卡片上都看得到。
+  const amount = el.classList.contains("thumbed") ? "" : ` · ${sizeOf(t.bytes)} / ${sizeOf(t.size)}`;
+  line.textContent = `${sendingWord(t)}${amount}` + (rate && rate !== "—" ? ` · ${rate}` : "");
+}
+
+/**
+ * 原地刷一遍「正在传」的进度：气泡里的条与字、左栏那一行的「发送中 N%」。
+ * 只改值，不动结构 —— 新开一条 / 传完一条（结构变了）由调用处决定重画。
+ */
+function patchSending(): void {
+  for (const el of mainEl.querySelectorAll<HTMLElement>(".fsend[data-tid]")) {
+    const t = S.transfers.find((x) => x.id === el.dataset.tid);
+    if (t && t.status !== "done") paintSending(el, t);
+  }
+  for (const row of listEl.querySelectorAll<HTMLElement>(".row[data-id]")) {
+    const t = liveTransfers(row.dataset.id ?? "").find(inFlight);
+    const hint = row.querySelector<HTMLElement>(".s .sending");
+    if (t && hint) hint.textContent = sendingWord(t);
+  }
 }
 
 /** 卡片右下角那颗小按钮：统一 `<button class="act">`，点它不要连累整张卡片的点击。 */
@@ -5482,11 +5625,40 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) heartbeat();
 });
 
+/**
+ * 上一轮看见的「正在传」：`chat` 是本会话那几条，`rows` 是所有会话（左栏每一步都要对得上）。
+ * 只拿它判「该不该重画」—— 值的变化原地改，不改结构。
+ */
+let sendingInChat = "";
+let sendingInRows = "";
+
 window.setInterval(() => {
   void loadTransfers().then(() => {
     if (S.page === "transfers") {
       renderList();
       renderMain();
+      return;
+    }
+    if (S.page !== "msg") return;
+    const chat = liveTransfers(S.thread ?? "")
+      .map((t) => t.id)
+      .join(",");
+    const rows = S.transfers
+      .filter(inFlight)
+      .map((t) => `${t.thread ?? t.peerId}:${t.id}`)
+      .sort()
+      .join(",");
+    // 新开一条 / 传完一条：结构变了，得加 / 撤那一块。其余每 1.2 秒只原地改进度条 ——
+    // 整段重画会把人正在打的草稿、选区、滚动都扭一遍。
+    if (chat !== sendingInChat) {
+      sendingInChat = chat;
+      renderMain();
+    }
+    if (rows !== sendingInRows) {
+      sendingInRows = rows;
+      renderList();
+    } else {
+      patchSending();
     }
   });
 }, 1200);

@@ -131,6 +131,7 @@
     "test:updates": "node --experimental-strip-types bridge/tests/updates-lan-unit.mjs && node bridge/tests/peer-updates-e2e.mjs",
     "test:peer:ui": "node bridge/tests/peer-ui.mjs",
     "probe:bg-runs": "node probes/bg-runs.mjs",
+    "probe:peer-progress": "node probes/peer-send-progress.mjs",
     "probe:updates": "node probes/updates-group.mjs",
     "probe:sheet": "node probes/sheet-hit.mjs",
     "probe:jira-handoff": "node probes/jira-handoff-name.mjs",

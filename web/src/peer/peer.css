@@ -433,6 +433,33 @@ body.embedded .brand .nm { display: none; }
 .fbot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font: 10.5px var(--mono); color: var(--faint); }
 .fbot .act { margin-left: auto; color: var(--accent); }
 
+/* 正在传（还没落进历史）的那一条：虚线框 + 进度条，一眼能看出「还在走」。 */
+.fsend {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 0 9px;
+  width: 246px;
+  max-width: 100%;
+  padding: 9px 10px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+/* 别叫 `.fsend.pic`：`.pic`（图片气泡）那套是 `display: inline-block; line-height: 0`，
+ * 同权重、又在表里更靠后，会把这一块挤成行高 0 —— 文件名的整行直接看不见（实测过）。 */
+.fsend.thumbed { grid-template-columns: 64px minmax(0, 1fr); }
+.fsend .ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--panel-3); color: var(--dim); }
+.fsend .ic svg { width: 16px; height: 16px; }
+.fsend .thumb { width: 64px; height: 64px; border-radius: 8px; overflow: hidden; background: var(--panel-3); }
+.fsend .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fsend .nm { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsend .sz { font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fsend .prog { grid-column: 1 / -1; height: 4px; margin: 7px 0 0; }
+/* 传失败：这一条不会变成历史里的卡片，原地留一张红的说清原因（重开页面就清）。 */
+.fsend.bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--line-strong)); }
+.fsend.bad .sz { color: var(--danger); }
+.fsend.bad .prog i { background: var(--danger); }
+
 /* 输入区 */
 .compose { border-top: 1px solid var(--line-soft); padding: 10px 14px 12px; background: var(--panel); }
 .box {
@@ -1010,6 +1037,7 @@ body.embedded .brand .nm { display: none; }
 .row .n .pin { width: 10px; height: 10px; color: var(--faint); flex: none; }
 .row .s .mute { width: 11px; height: 11px; color: var(--faint); flex: none; }
 .row .s .typing { color: var(--accent); }
+.row .s .sending { color: var(--accent); }
 .row .s .draft { color: var(--warn); }
 .head .s.typing { color: var(--accent); }
 
