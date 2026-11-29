@@ -162,7 +162,7 @@ test("ctxlog：别的会话的行也存（切过去要画全量），但不重�
 
 // ---------------------------------------------------------------- pi.status
 
-test("pi.status 开跑：清流、复位本轮计数、那一串重画都报出来", () => {
+test("pi.status 开跑：清流、阶段转 waiting、那一串重画都报出来", () => {
   const v = view();
   assert.deepEqual(applyFrame(v, piStatusFrame(S1, true), 0), [
     "hint",
@@ -182,7 +182,7 @@ test("pi.status 开跑：清流、复位本轮计数、那一串重画都报出�
   assert.equal(typeof v.runSince, "number");
 });
 
-test("pi.status 空闲：阶段回 idle、活动清空、速率时钟清掉", () => {
+test("pi.status 空闲：阶段回 idle、速率时钟清掉", () => {
   const v = view({ turnAt: 5 });
   applyFrame(v, piStatusFrame(S1, false));
   assert.equal(v.session.running, false);

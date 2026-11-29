@@ -152,7 +152,8 @@ try {
   assert(style.color === style.accent, `the running row is the accent colour (${style.color} vs accent ${style.accent})`);
   assert(style.spinAnim === "act-spin", `the spinner animates while running (${style.spinAnim})`);
   const box = await hint.boundingBox();
-  assert(box.height < 40, `the running line stays compact (${Math.round(box.height)}px)`);
+  assert(box != null, "the running line is visible (boundingBox returned null)");
+  assert((box?.height ?? 0) < 40, `the running line stays compact (${Math.round(box?.height ?? 0)}px)`);
   await page.screenshot({ path: path.join(OUT, "1-busy.png") });
 
   // 中断 still reaches the bridge.

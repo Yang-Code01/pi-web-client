@@ -4437,7 +4437,9 @@ export class App {
     // 「执行 → 现在」。等待回答 / 等你批准仍需文字和秒数，所以那两行照旧。
     const waiting = this.asks.length ? tr("等你回答上面的问题") : this.approvals.length ? tr("等你批准") : "";
     const mood = waiting ? "wait" : "busy";
-    if (box.dataset.mood !== mood) {
+    // 两种等待态（问 / 批准）都算 wait：只看 mood 会让文案停在上一条，所以文案变了也要重建。
+    const staleLabel = Boolean(waiting) && box.querySelector(".act-text")?.textContent !== waiting;
+    if (box.dataset.mood !== mood || staleLabel) {
       box.dataset.mood = mood;
       const stop = el("button", "btn danger", tr("中断"));
       stop.dataset.act = "interrupt";
@@ -24549,6 +24551,7 @@ type Prefs = {
   consoleScale: number;
 };
 
+/** 默认字号只在这里写一份：滑杆刻度 `SIZE_STOPS` 也引用它，改默认值不会漏掉刻度。 */
 const DEFAULT_SCALE = 1.25;
 
 const DEFAULT_PREFS: Prefs = {
