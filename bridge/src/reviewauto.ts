@@ -24,9 +24,8 @@ import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
 
-// 页面（`web/src/receipt.ts`）也引这一份，别再各写一遍同义词表 / 取条目顺序。
-export { normVerdict } from "./review-verdicts.ts";
-export type { VerdictKind } from "./review-verdicts.ts";
+// 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
+// 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -373,16 +372,26 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const raw = String(text ?? "");
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
-  const fenced: string[] = [];
-  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) fenced.push(m[1]);
-  // 提示词要求回执是「回复的最后一段」：页面也从最后一个围栏往回找，桥这边必须同一口径，
-  // 否则小结里再引一次回执格式时，两边拿到的会是不同的两份判定。
-  candidates.push(...fenced.reverse());
+  const fenced: { body: string; terminal: boolean }[] = [];
+  const spans: [number, number][] = [];
+  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) {
+    const at = m.index ?? 0;
+    const bodyAt = at + m[0].indexOf(m[1]);
+    spans.push([bodyAt, at + m[0].length]);
+    fenced.push({ body: m[1], terminal: raw.slice(at + m[0].length).trim() === "" });
+  }
+  // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
+  // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
+  // 桥却已经按它签收了。
+  candidates.push(...fenced.filter((f) => f.terminal).map((f) => f.body).reverse());
   // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
   // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
   const starts: number[] = [];
   for (let i = raw.length - 1; i >= 0 && starts.length < 40; i--) if (raw[i] === "{") starts.push(i);
   for (const start of starts) {
+    // 被拒的非末尾围栏里的 JSON 不再当裸 JSON 捞回来：那等于绕开上面那条口径，
+    // 页面又不会折它。
+    if (spans.some(([from, to]) => start >= from && start < to)) continue;
     let depth = 0;
     let inStr = false;
     let esc = false;

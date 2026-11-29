@@ -175,7 +175,7 @@ check("工作区模式没记下起点 sha 时保持原样（不猜）", () => {
 // ---------------------------------------------------------------- 回执解析
 
 check("回执：json 围栏里那份", () => {
-  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","line":3,"verdict":"fixed","why":"改了"}],"note":"都修了"}\n```\n完事';
+  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","line":3,"verdict":"fixed","why":"改了"}],"note":"都修了"}\n```';
   const out = parseVerdict(text);
   assert.equal(out.ok, true);
   assert.equal(out.verdicts.length, 1);
@@ -199,6 +199,11 @@ check("回执：多个围栏时取最后一个能解析的（与页面同一口�
   assert.equal(out.ok, true);
   assert.equal(out.note, "最后一份");
   assert.equal(out.verdicts[0].path, "b.ts");
+});
+
+check("回执：围栏后面还有话就不认（与页面同一口径，也不当裸 JSON 再捞回来）", () => {
+  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}\n```\n完事';
+  assert.equal(parseVerdict(text).ok, false);
 });
 
 check("回执：没有围栏、混在自然语言里也能捞出来", () => {

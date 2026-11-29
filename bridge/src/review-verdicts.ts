@@ -23,8 +23,8 @@ export function normVerdict(raw: unknown): VerdictKind | "" {
   if (VERDICT_KINDS.includes(t as VerdictKind)) return t as VerdictKind;
   // i18n-ignore-start 这些是模型回执里可能写的**值**，不是界面文案
   if (["fp", "falsepositive", "误报", "invalid", "no"].includes(t)) return "false-positive";
-  if (["fix", "fixed", "修了", "已修", "done", "yes"].includes(t)) return "fixed";
-  if (["skip", "wontfix", "won-t-fix", "wont-fix", "不改", "不值得改", "later"].includes(t)) return "wontfix";
+  if (["fix", "修了", "已修", "done", "yes"].includes(t)) return "fixed";
+  if (["skip", "won-t-fix", "wont-fix", "不改", "不值得改", "later"].includes(t)) return "wontfix";
   // i18n-ignore-end
   return "";
 }

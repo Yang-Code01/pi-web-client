@@ -18,6 +18,14 @@ import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 export type ReceiptKind = VerdictKind;
 export { normVerdict };
 
+/** 回执围栏的开口（` ``` ` / ` ```json `，允许行尾空白与 CRLF）。 */
+const FENCE_OPEN = /```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g;
+
+/** 扫出一行行围栏开口，`receiptIn` 与 `streamingProse` 共用同一份判定。 */
+function fenceOpens(src: string): RegExpMatchArray[] {
+  return [...src.matchAll(FENCE_OPEN)];
+}
+
 export interface ReceiptItem {
   path: string;
   line: number;
@@ -57,22 +65,21 @@ export function asReceipt(raw: unknown): ReceiptView | null {
     const verdict = normVerdict(row.verdict ?? row.result ?? row.status);
     // 与桥端 parseVerdict 同一条闸：没有可识别的 verdict 就不是判定（只有 path 的示例不算回执）
     if (!verdict) continue;
-    const path = typeof row.path === "string" ? row.path.trim() : "";
-    const line = Number(row.line);
+    // 键名别名也要与桥端一致：只认 path/line 会让 `{file,startLine}` 的判定在卡里丢失位置。
+    const path = String(row.path ?? row.file ?? "").trim();
+    const line = Number(row.line ?? row.startLine ?? row.start_line);
     items.push({
       path,
       line: Number.isFinite(line) ? line : 0,
       verdict,
-      why: String(row.why ?? row.reason ?? "").trim(),
+      why: String(row.why ?? row.reason ?? row.note ?? "").trim(),
     });
   }
   if (!items.length) return null;
-  const counts = { fixed: 0, fp: 0, wont: 0 };
-  for (const it of items) {
-    if (it.verdict === "fixed") counts.fixed += 1;
-    else if (it.verdict === "false-positive") counts.fp += 1;
-    else if (it.verdict === "wontfix") counts.wont += 1;
-  }
+  // 计数走 VerdictKind 全集：词表新增一类时这里的 Record 少键会直接类型报错，不会静默漏计。
+  const tally: Record<VerdictKind, number> = { fixed: 0, "false-positive": 0, wontfix: 0 };
+  for (const it of items) if (it.verdict) tally[it.verdict] += 1;
+  const counts = { fixed: tally.fixed, fp: tally["false-positive"], wont: tally.wontfix };
   return {
     raw: JSON.stringify(raw, null, 2),
     items,
@@ -151,7 +158,7 @@ export function receiptIn(text: string): ReceiptSplit | null {
 
   // 围栏的收尾取**最后一个** ```，不是正则非贪婪匹配到第一个：回执的 why/note
   // 里常引代码围栏，第一次出现的 ``` 多半在 JSON 字符串里面，提前收会把 body 截断。
-  const opens = [...src.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g)];
+  const opens = fenceOpens(src);
   const close = src.lastIndexOf("```");
   for (let i = opens.length - 1; i >= 0; i -= 1) {
     const start = opens[i]?.index ?? 0;
@@ -190,7 +197,7 @@ export function receiptIn(text: string): ReceiptSplit | null {
  */
 export function streamingProse(text: string): string | null {
   const src = String(text ?? "");
-  const opens = [...src.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g)];
+  const opens = fenceOpens(src);
   if (!opens.length) return null;
   const last = opens[opens.length - 1];
   const start = last?.index ?? 0;

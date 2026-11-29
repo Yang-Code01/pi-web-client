@@ -241,3 +241,17 @@ test("streamingProse：普通代码块 / 还没到围栏的正文照旧实时显
   assert.equal(streamingProse("正在改 web/src/chat.ts"), null);
   assert.equal(streamingProse('```json\n{"foo":1}\n```'), null);
 });
+
+// 键名别名与桥端 parseVerdict 对齐：模型写 file/startLine 时卡片也得有位置。
+test("asReceipt：认 file / startLine / start_line / reason / note 别名", () => {
+  const a = asReceipt({ verdicts: [{ file: "a.ts", startLine: 7, verdict: "fixed", reason: "改了" }] });
+  assert.ok(a);
+  assert.equal(a.items[0].path, "a.ts");
+  assert.equal(a.items[0].line, 7);
+  assert.equal(a.items[0].why, "改了");
+  const b = asReceipt({ items: [{ file: "b.ts", start_line: "9", verdict: "wontfix", note: "不改" }] });
+  assert.ok(b);
+  assert.equal(b.items[0].path, "b.ts");
+  assert.equal(b.items[0].line, 9);
+  assert.equal(b.items[0].why, "不改");
+});
