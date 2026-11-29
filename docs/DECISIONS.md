@@ -9507,6 +9507,9 @@ if (stop >= 0) {
 - 暂停原因分两个 `reasonCode`：`push-unreadable`（没核对成，文案「读不到远端 x（<git 原话>）：核对不了这一轮的提交推没推，本地是 abc1234」）与 `push-failed`（核对过：远端是别的提交，或远端没有这条分支）。
 - `AutoFix.remoteError` 落盘（`normalizeFix` 白名单里补一个键），页面据此把「只在本地」改成「没能核对远端（<原因>）」；`pushed`/`remoteError` 两者都不会互相冒充。
 - `continue()` 遇到 `push-unreadable` **只重新核对**（再次 `completeFix`），不重发修复提示词 —— 代码已经改完提交推过了，缺的只是那一次读。
+- 重试有上限：单次 `ls-remote` 的超时收到 20s，`readRemote` 另有总时长预算 `pushRetryBudgetMs = 15s`，并且每次重试前检查 `state.stopping` / `state.status` —— 按了停止就不再等网络。
+- 错误日志里**抹掉凭据**：`redactGitError()` 只取第一行，并把 `scheme://user:token@host` 的 userinfo 与 `?access_token=` 这类参数替换成 `<REDACTED>`。git 报连接失败时会把 origin 的 URL 原样打印，而这句话会进状态文件、桥日志与面板。
+- 收尾的防重入用独立的 `settling` 集合，不借 `busy`：`completeFixInner` 尾部 `void` 起的下一个动作（`beginRound` / `beginMerge` / `nudgeCommit`）自己会 `busy.add`，收尾若也往 `busy` 里写，返回时的 `delete` 会把它们刚打的标记一起抹掉。
 
 **为什么。** ①「我核对失败」和「事情没发生」是两句话，混成一句会让用户去排查一件没问题的事，也让紧挨着的回执变成「假话」。②核对的目的是兜住「agent 忘了推」，一次网络抖动就判死会把兜底逻辑变成新的故障源；三次、四秒，够跨过一次代理抖动又不至于让面板停在那儿。③「继续」的语义应当接着刚才那一步往下，而不是把整段重来：重发修复的代价是 agent 再跑一遍无用功，并且给人「它不认账」的错觉。
 

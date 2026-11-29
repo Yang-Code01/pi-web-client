@@ -88,7 +88,7 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { AUTO_MARK, AutoRunner, checksGate, mergeResult, redactGitError, type AutoHost, type AutoModel } from "./reviewauto.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
@@ -2978,12 +2978,13 @@ async function main(): Promise<void> {
         execFile(
           "git",
           ["ls-remote", "--heads", "origin", branch],
-          { cwd, encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 },
+          // 20s 就够：这一步只是读一行 sha；给 60s 会让上面那三次重试变成三分钟的挂起。
+          { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20 },
           (err, stdout, stderr) =>
             resolve({
               out: err ? "" : String(stdout ?? ""),
-              // 只要第一行：git 计划里的 `fatal:` 就够定位，堆一整个堆栈进面板没人看。
-              err: err ? String(stderr ?? "").trim().split("\n")[0] || String(err.message ?? "") : "",
+              // 只留一句，并抹掉 URL 里的凭据 —— 这段字会进面板、状态文件与桥日志。
+              err: err ? redactGitError(String(stderr ?? "")) || redactGitError(String(err.message ?? "")) : "",
             }),
         );
       });

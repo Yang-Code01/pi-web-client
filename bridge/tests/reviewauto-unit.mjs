@@ -31,6 +31,7 @@ const {
   normalizeAuto,
   parseVerdict,
   readAuto,
+  redactGitError,
   repeatedKeys,
   markerLine,
   scopeForRound,
@@ -1707,6 +1708,58 @@ await checkAsync("收尾持 busy：push-unreadable 后「继续」与 tick 撞�
   assert.equal(host.runs.length, runsBefore + 1, "只许开一轮新评审");
   assert.equal(st.rounds[0].fix.pushed, true);
   assert.equal(st.status, "running");
+});
+
+await checkAsync("重试窗口不上头：按了停止就不再等网络，当场收回去", async () => {
+  const host = makeHost({
+    async remoteHead() {
+      return { sha: "", error: "fatal: unable to access 'https://github.com/x/y.git/': Failed to connect" };
+    },
+  });
+  const runner = mkRunner(host, [40, 40]); // 间隔放宽一点，好在两次之间按停
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  host.state.running = false;
+  host.state.head = "s1";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed"}]}';
+  runner.tick();
+  await settle(10); // 第一次 ls-remote 失败，正卡在间隔里
+  runner.stop(S);
+  await settle(120); // 要快得多于「把三次重试走完」（80ms+）就说明没白等
+  const st = runner.get(S);
+  assert.equal(st.status, "stopped", "按停之后不该把重试窗口走完才收口");
+});
+
+await checkAsync("重试有总时长预算：预算用光就不再试，拿着最后一次结果收口", async () => {
+  const host = makeHost({ async remoteHead() { return { sha: "", error: "fatal: connection timed out" }; } });
+  const runner = mkRunner(host, [0, 0]);
+  runner.pushRetryBudgetMs = 0; // 预算为零：第一次失败后就不该再试
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  host.state.running = false;
+  host.state.head = "s1";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed"}]}';
+  runner.tick();
+  await settle(40);
+  const st = runner.get(S);
+  assert.equal(st.reasonCode, "push-unreadable");
+  assert.match(host.logs.join("\n"), /try 1\/3/);
+  assert.doesNotMatch(host.logs.join("\n"), /try 2\/3/, "预算用光后不该再试第二次");
+});
+
+check("git 错误里不带凭据：URL 的 userinfo 与 token 参数都要抹掉", () => {
+  assert.equal(
+    redactGitError("fatal: unable to access 'https://x-access-token:ghp_secret123@github.com/o/r.git/': Failed to connect\nwarning: 第二行"),
+    "fatal: unable to access 'https://<REDACTED>@github.com/o/r.git/': Failed to connect",
+    "只留第一行、且令牌必须被抹掉",
+  );
+  assert.equal(
+    redactGitError("fatal: unable to access 'https://h/r.git?access_token=abc&x=1'"),
+    "fatal: unable to access 'https://h/r.git?access_token=<REDACTED>&x=1'",
+  );
+  // 不带凭据的句子原样保留（别把普通信息也抹了）
+  assert.equal(redactGitError("fatal: could not read Username\nother"), "fatal: could not read Username");
+  assert.equal(redactGitError(""), "");
 });
 
 if (failures) {

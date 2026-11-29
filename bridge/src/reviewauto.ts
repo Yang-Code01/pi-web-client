@@ -27,6 +27,26 @@ import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./f
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
 // 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
 
+/**
+ * 把 git 的错误输出变成能给用户看的一句话。
+ *
+ * ①只取第一行：`fatal:` 那一句就够定位，堆一整个堆栈进面板没人看。
+ * ②**必须把 URL 里的凭据抹掉**：git 报连接失败时会把 origin 的 URL 原样打印
+ *  （`fatal: unable to access 'https://<user>:<token>@host/repo/'`），而这句话会落进自动评审的
+ *  状态文件、桥日志与面板提示 —— HTTPS 令牌挂在 origin 里是常见做法，漏出去就是凭据外泄。
+ */
+export function redactGitError(raw: string): string {
+  const first = String(raw ?? "").trim().split("\n")[0].trim();
+  if (!first) return "";
+  return (
+    first
+      // scheme://userinfo@host → scheme://<REDACTED>@host
+      .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, "$1<REDACTED>@")
+      // ?access_token=… / &token=… 这类查询参数
+      .replace(/([?&](?:access_token|private_token|token|auth|key)=)[^\s&'"]+/gi, "$1<REDACTED>")
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 类型
 // ---------------------------------------------------------------------------
@@ -905,11 +925,24 @@ export class AutoRunner {
   /** 每个会话当前正在 await 的外部动作（起评审 / 发提示词 / 合并）：防重入。 */
   private busy = new Set<string>();
   /**
+   * 正在跑「修复收尾」的会话（completeFix 整段）。与 `busy` 分开记：`completeFixInner` 尾部会
+   * `void` 起下一个动作（beginRound / settle→beginMerge / nudgeCommit），那些会自己 `busy.add`；
+   * 如果收尾也往 `busy` 里写，它返回时的 `delete` 会把刚起的那个动作的标记一起抹掉（加删不配对），
+   * 防重入反而在这几个窗口失效。
+   */
+  private settling = new Set<string>();
+  /**
    * 核推送时「读远端」失败的重试间隔（ms）：第 n 次失败后等 `pushRetryMs[n]` 再试，总次数 = 长度 + 1。
    * 单测里置空数组 = 不重试；默认一共试 3 次、加起来最多等 ~4 秒 —— 代理抖一下不该把整轮判死，
    * 但也不该为了等网络把面板挂上一分钟。
    */
   pushRetryMs: number[] = [1_200, 2_800];
+  /**
+   * 整个重试窗口的上限（从第一次 ls-remote 开始数）：过了这个时长就拿着最后一次的结果收口。
+   * 没有它的话，单次 `remoteHead` 自己带 20s 超时，三次就是半分钟到一分钟 —— 面板会卡在「核对中」，
+   * 而这段时间的结论一般人根本不会去看。
+   */
+  pushRetryBudgetMs = 15_000;
   private host: AutoHost;
 
   constructor(host: AutoHost) {
@@ -1246,7 +1279,7 @@ export class AutoRunner {
   // ------------------------------------------------------------------ 步骤
 
   private async step(state: AutoState): Promise<void> {
-    if (this.busy.has(state.session)) return;
+    if (this.busy.has(state.session) || this.settling.has(state.session)) return;
     const session = this.host.session(state.session);
     if (!session) {
       // 名册里有、对象还没有：多半是换脑后壳里的会话还没被认领进来（`activate` 比 `resume` 晚几秒）。
@@ -1458,12 +1491,12 @@ export class AutoRunner {
    * 再进来一次 —— `continue()` 重核与 tick 撞上时，两条各开一轮评审、白烧 token（#788 评审）。
    */
   private async completeFix(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
-    if (this.busy.has(state.session)) return; // 已经在收尾里（continue 重核 / tick 同时进来）
-    this.busy.add(state.session);
+    if (this.busy.has(state.session) || this.settling.has(state.session)) return; // 已经在收尾里
+    this.settling.add(state.session);
     try {
       await this.completeFixInner(state, round, sess);
     } finally {
-      this.busy.delete(state.session);
+      this.settling.delete(state.session);
     }
   }
 
@@ -1609,9 +1642,17 @@ export class AutoRunner {
    * 面板只能说「读不到」，下一次还是没人知道为什么。
    */
   private async readRemote(state: AutoState, want: string): Promise<{ sha: string; error: string }> {
+    const started = Date.now();
     let last: { sha: string; error: string } = { sha: "", error: "" };
     for (let attempt = 0; attempt <= this.pushRetryMs.length; attempt++) {
-      if (attempt) await new Promise((r) => setTimeout(r, this.pushRetryMs[attempt - 1]));
+      if (attempt) {
+        // 用户按了停止 / 已经不在这条评审里：别再等网络，赶快交回上面去收口。
+        if (state.stopping || state.status !== "running") break;
+        // 总时长的预算：单次 ls-remote 自己也会耗时间（见 `pushRetryBudgetMs`），不能只看间隔。
+        const wait = this.pushRetryMs[attempt - 1];
+        if (Date.now() - started + wait >= this.pushRetryBudgetMs) break;
+        await new Promise((r) => setTimeout(r, wait));
+      }
       try {
         const read = await this.host.remoteHead(state.config.cwd, state.config.branch);
         last = { sha: String(read?.sha ?? ""), error: String(read?.error ?? "") };
