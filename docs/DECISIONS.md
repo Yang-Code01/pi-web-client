@@ -9383,3 +9383,19 @@ if (stop >= 0) {
 **守卫。** ① `web/tests/dialog-geom-browser.mjs` 第 4b 段：带 `win-grip-x`、`aria-orientation=vertical`、`cursor: ew-resize`、拖动全程都是左右箭头、抓手贴左缘且与面板等高、斜着左拖 (−160,+120) → 620×800 变 780×800 且 inline 高度为空、只落 `{w:780}`、重开按记忆铺宽、旧记忆里的 `h` 被忽略仍满高、双击复原成样式表宽度、复原后条目删除、↑/↓（含 Shift）既不落盘也不写 inline 宽、← 仍是 +16、抓手上一按一松不覆盖被视口夹小的旧记忆。② `bridge/tests/scratch-ui.mjs` 真界面 5 条：`.win-grip-x` 在左缘且与 `.scratch-sheet` 等高、真鼠标左拖 160 宽度 +160、高度不变、`pi.dialogGeom.scratch` 里只有 `w`、关了再开宽度还在、双击复原。③ 把 `dialoggeom.ts` / `wingrip.css` / `scratch.ts` 三处改动 stash 掉重跑 ①：7 条当场红（含「旧记忆 h 被忽略：700×360」），说明守卫抓得住这次的问题。
 
 **代价。** 抽屉上不再有右下角那只角 —— 「从右下角拉高」这个手势在随手问上消失了；它本来是满高的，拉高只会得到空白。其它窗口不受影响（`edge` 缺省即旧行为）。
+
+## D466 随手问的正文按面板宽度重排：列表的列钉成 `minmax(0, 1fr)`，markdown 块级元素补一套自己的画法（用户 2026-11-29 截图「回复内容没有根据我的窗口大小重新动态调整，反而出现了左右横拉条。非常影响阅读」）
+
+**问题。** 随手问里的回复整段不换行，长句被面板右边缘裁掉，列表底下多一条横向滚动条。探针量出来的数：`.scratch-list` 的 `clientWidth` 是 618，可每一行宽 682、正文墨迹到 1471（列表右缘 1398）。两处叠加才这样：① `.scratch-list` 只写了 `display: grid` 没写列，那条隐式 auto 轨按 max-content 长，只要正文里有一块不可断的东西（代码块的一行、宽表、大图），**整列**都跟着变宽，于是每一行都按那个宽度排版；② `.sc-text` 是给纯文本用的 `white-space: pre-wrap`，助手那条明明是 `renderMarkdown` 出来的 `<p>/<ul>/<pre>/<table>`，却一条块级规则都没有（聊天区的 `.msg .body pre { overflow-x: auto }`、`.md-table { overflow-x: auto }`、`img { max-width: 100% }` 全都管不到它）。
+
+**决定。**
+
+- `.scratch-list` 与 `.sc-row` 都写 `grid-template-columns: minmax(0, 1fr)`，`.sc-row > .sc-text { min-width: 0 }`：列永远只有面板那么宽，格子里的内容再宽也只在自己框里滚。这与 `.sheet` 已有的「列也钉住，不然隐式 auto 轨按 max-content 长」是同一条规矩。
+- `.sc-text.md` 加进聊天区那几组 markdown 选择器，不另抄一份：`p/ul/ol/pre/code` 在 `.msg .body` 那组（777 一带），`table/th/td`、`.md-table`、`blockquote`、`img`、`hr`、`li.task`、`h3-h6` 在 `.msg .body, .md-doc` 那组（2661 一带）。随手问自己只留一条 `.sc-text.md { white-space: normal }` —— pre-wrap 只给用户气泡那种纯文本用。
+- 没抽公共类（没把 `.md-body` 挂到两处）：只往既有选择器组里加一个容器，对话区自己的声明一条没改、也不新增一层类名。
+
+**为什么。** 这不是「某个回答太长」的个案：任何一次带代码块/表格/链图的回答都会把整块列撑开，而用户的直觉是「按窗口宽度重排」。修在列上（结构）能挡住所有未来内容，修在块级样式上（外观）让本该自己滚的东西自己滚 —— 只修其中一条都会留下另一种形态的横拉。
+
+**守卫。** `probes/scratch-wrap.mjs`（`npm run probe:scratch-wrap`，桩桥 + 真 Chromium）：桩回答里同时放长列表项、带长 URL 的段落、宽表、无断点的代码行，在 1400px / 900px / 900px+150% 字号三档量 `scrollWidth ≤ clientWidth`、每行不出右缘、长列表项与长段落真的换行（≥2 行）、`pre` 自己横滚、表格不出右缘。把 `styles.css` 的这次改动 `git checkout` 掉重跑：三档全红，第一项就是 `scrollWidth=714 clientWidth=618`。
+
+**代价 / 可改。** 现在两边共享同一组规则：改聊天区的 markdown 排版会同时改到随手问（这正是想要的，但改的时候要想到宽 360 的窄面板）。真到了需要两边不同尺度的那天，再抽 `.md-body` 并给随手问覆盖。
