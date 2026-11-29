@@ -380,8 +380,9 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const tail = blocks[blocks.length - 1];
   // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
   // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
-  // 桥却已经按它签收了。
-  const terminal = !!tail && tail.closed && tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "";
+  // 桥却已经按它签收了。漏写收尾 ```（流式被截断）时后面本来就没东西，按末尾处理：
+  // 页面 receiptIn 的 dangling 分支会折它，桥不认的话用户就看到「卡已出现、这轮没签收」。
+  const terminal = !!tail && (tail.closed ? tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "" : true);
   const fenced: string[] = [];
   for (const b of blocks) {
     const isTerminal = terminal && b === tail;
@@ -395,6 +396,11 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   // 取的是**最后**一份：正文先贴一份形似回执的示例、真正的回执裸写在后面时，别拿示例签收。
   // 每个 range 都是配平好的最外层值，内层 [{"path":…}] 不会混进来把 note 吃掉。
   for (const range of topLevelJsonRanges(raw).slice().reverse()) {
+    // 同样要求顶到结尾：页面 receiptIn 对裸回执也是 parse 到结尾才认。
+    // 带尾巴的即使能解析也不签收，免得桥已收、页面却把原文摊在气泡里。
+    // 末尾围栏里兜底捞出来的那份例外：它后面本来还隔着收尾的围栏行。
+    const inFence = spans.some((s) => s.terminal && range.start >= s.from && range.start < s.to);
+    if (!inFence && raw.slice(range.end).trim()) continue;
     if (spans.some((s) => !s.terminal && range.start >= s.from && range.start < s.to)) continue;
     candidates.push(raw.slice(range.start, range.end));
   }

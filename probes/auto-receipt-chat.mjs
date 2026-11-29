@@ -128,15 +128,24 @@ wss.on("connection", (ws) => {
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage, trash: [], tunnel: TUNNEL }));
 });
-await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
+await new Promise((resolve, reject) => {
+  // 端口被占时 listen 回调永远不会触发：不接 error 表现就像卡死。
+  server.once("error", reject);
+  server.listen(PORT, "127.0.0.1", resolve);
+});
 BASE = `http://127.0.0.1:${server.address().port}`;
+
+const errors = [];
 
 let browser;
 try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => console.log("page error:", e.message));
+  page.on("pageerror", (e) => errors.push(String(e.message)));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.waitForSelector(".session-card", { timeout: 8000 }).catch(() => {});
   const card = page.locator(".session-card", { hasText: "自动评审回执" }).first();
@@ -236,6 +245,7 @@ try {
     return r.right > innerWidth + 1 || r.left < -1 ? `${r.left.toFixed(0)}..${r.right.toFixed(0)} / ${innerWidth}` : "";
   });
   check("字号 150%：回执卡不出屏", overflow === "", String(overflow));
+  check("页面没有 JS 异常", errors.length === 0, errors.slice(0, 3).join(" | "));
 
   await page.screenshot({ path: path.join(OUT, "chat.png"), fullPage: false });
   console.log(`\n截图：${path.join(OUT, "chat.png")}`);

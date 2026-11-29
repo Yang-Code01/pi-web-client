@@ -12,7 +12,7 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { fenceBlocks, lastTopLevelJsonStart, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import { LIST_KEYS, PATH_KEYS, VERDICT_KEYS, fenceBlocks, lastTopLevelJsonStart, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;
@@ -107,15 +107,15 @@ export function receiptIn(text: string): ReceiptSplit | null {
   }
 
   // 没有围栏：找最后一段从顶层开始、一直到结尾才收拢的 JSON（对象或裸数组）。
-  const tail = trimmed;
-  const start = topLevelJsonRanges(tail).at(-1)?.start ?? -1;
-  if (start > 0) {
-    const receipt = asReceipt(tryParse(tail.slice(start)));
+  // 与桥端同一口径：桥也只认顶到结尾的裸回执，不会「页面摊原文、桥却已签收」。
+  const range = topLevelJsonRanges(trimmed).at(-1);
+  if (range && range.start > 0) {
+    const receipt = asReceipt(tryParse(trimmed.slice(range.start)));
     // 围栏漏了收尾 ```（模型漏写 / 流式被中断）：开口那行也算回执，别留在正文里渲染成空代码块。
-    const dangling = fenceBlocks(tail).find((b) => !b.closed && start >= b.bodyStart);
-    const proseEnd = dangling ? dangling.openStart : start;
+    const dangling = fenceBlocks(trimmed).find((b) => !b.closed && range.start >= b.bodyStart);
+    const proseEnd = dangling ? dangling.openStart : range.start;
     // 整段就是一个 JSON 的情况上面已经处理过；这里要求前面真有小话。
-    if (receipt) return { prose: tail.slice(0, proseEnd).trim(), receipt };
+    if (receipt) return { prose: trimmed.slice(0, proseEnd).trim(), receipt };
   }
   return null;
 }
@@ -126,9 +126,11 @@ export function receiptIn(text: string): ReceiptSplit | null {
  */
 function looksReceipt(body: string): boolean {
   if (!/^\s*[{[]/.test(body)) return false;
-  if (/"(?:verdicts|items|findings)"\s*:/.test(body)) return true;
+  const hasKey = (keys: readonly string[]) => keys.some((k) => new RegExp(`"${k}"\\s*:`).test(body));
+  // 列表键与字段别名都引 `review-verdicts.ts` 那一份：桥端加一种写法，这里跟着认。
+  if (hasKey(LIST_KEYS)) return true;
   // 顶层数组：path/file 与 verdict/result/status 都出现就算，键序不限。
-  return /^\s*\[\s*\{/.test(body) && /"(?:path|file)"\s*:/.test(body) && /"(?:verdict|result|status)"\s*:/.test(body);
+  return /^\s*\[\s*\{/.test(body) && hasKey(PATH_KEYS) && hasKey(VERDICT_KEYS);
 }
 
 /**

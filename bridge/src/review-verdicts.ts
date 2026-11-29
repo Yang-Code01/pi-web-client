@@ -40,14 +40,27 @@ export interface VerdictFields {
  * 从一条判定里取字段，别名口径只写这一份：桥端签收与页面折叠卡必须看到同一个位置。
  * 认不出来 verdict 时返回空串，由调用方决定收不收。
  */
+/** 判定列表可能挂在这些键上；页面流式判据也引这份，别各写一张表。 */
+export const LIST_KEYS: readonly string[] = ["verdicts", "items", "findings"];
+/** 判定字段的别名口径：`verdictFields` 与页面流式判据共用。 */
+export const PATH_KEYS: readonly string[] = ["path", "file"];
+export const LINE_KEYS: readonly string[] = ["line", "startLine", "start_line"];
+export const VERDICT_KEYS: readonly string[] = ["verdict", "result", "status"];
+export const WHY_KEYS: readonly string[] = ["why", "reason", "note"];
+
+function pick(row: Record<string, unknown>, keys: readonly string[]): unknown {
+  for (const k of keys) if (row[k] !== undefined && row[k] !== null) return row[k];
+  return undefined;
+}
+
 export function verdictFields(raw: unknown): VerdictFields {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const line = Number(row.line ?? row.startLine ?? row.start_line);
+  const line = Number(pick(row, LINE_KEYS));
   return {
-    path: String(row.path ?? row.file ?? "").trim(),
+    path: String(pick(row, PATH_KEYS) ?? "").trim(),
     line: Number.isFinite(line) ? line : 0,
-    verdict: normVerdict(row.verdict ?? row.result ?? row.status),
-    why: String(row.why ?? row.reason ?? row.note ?? "").trim(),
+    verdict: normVerdict(pick(row, VERDICT_KEYS)),
+    why: String(pick(row, WHY_KEYS) ?? "").trim(),
   };
 }
 
@@ -170,13 +183,17 @@ export function verdictList<T = unknown>(raw: unknown): T[] {
   if (!raw) return [];
   if (Array.isArray(raw)) return raw as T[];
   const obj = raw as Record<string, unknown>;
-  if (Array.isArray(obj.verdicts) && obj.verdicts.length) return obj.verdicts as T[];
-  if (Array.isArray(obj.items) && obj.items.length) return obj.items as T[];
-  if (Array.isArray(obj.findings) && obj.findings.length) return obj.findings as T[];
-  if (obj.verdicts && typeof obj.verdicts === "object") {
-    // 空 `verdicts` 不能遮住后面的 items / findings（模型常把占位空数组一起写上）。
-    const values = Object.values(obj.verdicts) as T[];
-    if (values.length) return values;
+  // 空 `verdicts` 不能遮住后面的 items / findings（模型常把占位空数组一起写上）。
+  for (const key of LIST_KEYS) {
+    const v = obj[key];
+    if (Array.isArray(v) && v.length) return v as T[];
+  }
+  for (const key of LIST_KEYS) {
+    const v = obj[key];
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const values = Object.values(v) as T[];
+      if (values.length) return values;
+    }
   }
   return [];
 }

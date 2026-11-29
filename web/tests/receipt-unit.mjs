@@ -221,6 +221,11 @@ test("围栏漏了收尾 ```：开口那行不留在正文里渲染成空代码�
   assert.equal(cut.prose, "小结。");
 });
 
+test("无围栏：回执后面还接一句不折（与桥端同一口径）", () => {
+  const body = JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }] });
+  assert.equal(receiptIn(`小结。\n${body}\n就这样。`), null);
+});
+
 test("asReceipt 直接喂非对象 / 空数组一律 null；非空顶层数组算回执", () => {
   assert.equal(asReceipt(null), null);
   assert.equal(asReceipt([]), null);

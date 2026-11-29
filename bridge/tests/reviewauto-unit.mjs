@@ -206,8 +206,13 @@ check("回执：围栏后面还有话就不认（与页面同一口径，也不�
   assert.equal(parseVerdict(text).ok, false);
 });
 
-check("回执：没有围栏、混在自然语言里也能捞出来", () => {
+check("回执：裸回执后面还连着话就不认（与页面同一口径，免得页面摊原文）", () => {
   const out = parseVerdict('我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]} 就这样。');
+  assert.equal(out.ok, false);
+});
+
+check("回执：裸回执顶到结尾仍然捞得出（含宽松写法）", () => {
+  const out = parseVerdict('我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]}');
   assert.equal(out.ok, true);
   assert.equal(out.verdicts[0].verdict, "false-positive");
   assert.equal(out.verdicts[0].why, "不是问题");
@@ -1447,11 +1452,17 @@ check("回执：正文先贴形似回执的示例、真正的回执在后，取�
   assert.equal(out.note, "真的收尾");
 });
 
-check("回执：末尾半截 JSON 不把前面已闭合的裸回执一起作废", () => {
+check("回执：结尾是多空白时，已闭合的裸回执照收", () => {
   const real = JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }], note: "ok" });
-  const out = parseVerdict(`小结。${real} 然后 { "`);
+  const out = parseVerdict(`小结。${real}\n\n`);
   assert.equal(out.ok, true);
   assert.equal(out.note, "ok");
+});
+
+check("回执：漏写收尾围栏也认（与页面 dangling 分支同一口径）", () => {
+  const out = parseVerdict('改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}');
+  assert.equal(out.ok, true);
+  assert.equal(out.verdicts[0].path, "a.ts");
 });
 
 if (failures) {
