@@ -397,7 +397,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     paintStatus();
   }
 
-  /** 发一次查询但不动滚动位置：至于「重查一遍但不动界面」（#777 补目录时间）。 */
+  /** 发一次查询但不动滚动位置：用于「重查一遍但不动界面」（#777 补目录时间）。 */
   let requeryKeep: { id: number; path: string | null } | null = null;
   function requery(): void {
     // 行重排之后下标已经没意义了，盯住原来选中的那个路径，回包时按路径找到它的新位置。
