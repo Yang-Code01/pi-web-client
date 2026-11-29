@@ -663,10 +663,11 @@ export class AutoSettingsSheet {
     swCard.type = "button";
     swCard.disabled = mergeLocked;
     const txt = el("span", "txt");
-    txt.append(
-      el("b", "", tr("自动合并 PR")),
-      el("i", "", this.editing() ? tr("评审中不能改自动合并") : this.opts.canMerge ? tr("checks 全绿 + mergeable 才合，用 merge commit") : tr("这次评的不是 PR，没有可合的")),
-    );
+    let mergeHint: string;
+    if (this.editing()) mergeHint = tr("评审中不能改自动合并");
+    else if (this.opts.canMerge) mergeHint = tr("checks 全绿才合；有冲突先解、跑完检查再合，用 merge commit");
+    else mergeHint = tr("这次评的不是 PR，没有可合的");
+    txt.append(el("b", "", tr("自动合并 PR")), el("i", "", mergeHint));
     const sw = el("span", `sw ${this.values.autoMerge && !mergeLocked ? "on" : ""}`);
     swCard.append(txt, sw);
     swCard.onclick = () => {

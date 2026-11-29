@@ -316,12 +316,12 @@ test("浮层一律挂进 #app：笔记的两个浮层不再往 body 上塞", () 
 });
 
 /**
- * D470：首帧白闪。两个页面都在 `<head>` 里先按 `pi.prefs` 把深色主题挂上（CSS 的 `:root` 兜底是
+ * D472：首帧白闪。两个页面都在 `<head>` 里先按 `pi.prefs` 把深色主题挂上（CSS 的 `:root` 兜底是
  * Mac 浅色，`bootTheme()` 之前那一帧就是深色用户看到的白屏）。那段脚本里的 id 是手抄的，加一套
  * 新的深色主题时漏改不会有任何报错 —— 所以这里拿 theme.ts 的表对着核。浅色 id 不许出现：
  * 浅色就是 CSS 的默认，写了等于把「不设」变成「设成浅色」，将来默认变了会跟着错。
  */
-test("两个页面在 head 里预挂深色主题（D470）：id 表与 theme.ts 同步", () => {
+test("两个页面在 head 里预挂深色主题（D472）：id 表与 theme.ts 同步", () => {
   const dark = THEME_IDS.filter((id) => !themeInfo(id).light).sort();
   for (const rel of ["web/peer.html", "web/index.html"]) {
     const html = fs.readFileSync(path.join(REPO, rel), "utf8");

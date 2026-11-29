@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>内网通 · pi</title>
-    <!-- 首帧就挂主题（D470）：颜色 token 的兜底是 Mac 浅色（`theme-tokens.css` 的 `:root`），深色 / 午夜蓝靠
+    <!-- 首帧就挂主题（D472）：颜色 token 的兜底是 Mac 浅色（`theme-tokens.css` 的 `:root`），深色 / 午夜蓝靠
          `[data-theme]`，而 `data-theme` 只有 `bootTheme()` 会挂 —— 它前面还有整张模块图。CSS 是阻塞渲染的、
          ESM 不是，于是「样式已生效、主题还没到」这一帧画的是浅底，深色用户看到的就是「打开闪一下白屏」。
          这里在样式表 / 模块脚本之前按同一份 `pi.prefs` 先把 data-theme 与 color-scheme 挂上；

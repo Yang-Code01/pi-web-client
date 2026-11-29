@@ -9481,7 +9481,36 @@ if (stop >= 0) {
 
 **顺带修的两条假红。** `probes/chrome-bottom.mjs` 在 main 上本来就是红的：① 设置页签早改名成「插件与 MCP」，探针还在点「扩展与 MCP」；② #384 之后下沿多了一颗「上下文」，而「五颗全关 → 整行收起来」那段只关四颗。两条都在这条里改掉（与 `labels` 无关，只是同一份探针）。
 
-## D470 首帧就在 `<head>` 里挂主题：深色用户打开内网通不再先闪一下白屏（用户报障 2026-11-29「有时候打开会闪一下白屏」）
+## D470 自动评审合并这一步先解冲突：checks 只挡 CI，冲突交给会话解完再合；只删本次新建的检出
+
+**问题。** D462 第 15 条把「PR mergeable」也做成合并前的硬闸：`checksGate` 见 `mergeable === false` 就暂停。可 base 一旦往前走，任何改过 `docs/DECISIONS.md` 尾部、`CHANGELOG.md` 顶部这类「人人往里追加」位置的分支都会变成 CONFLICTING —— 而两家模型签收的是**改之前**那份 diff，冲突本身通常只是编号顺延。结果是自动评审跑完十几轮、两家全签收，卡在最后一步等人手工解冲突（#779 的现场：`docs/DECISIONS.md` 两侧都在文件末尾追加 D 条目，`gh pr merge --merge` 报 "the merge commit cannot be cleanly created"，REST 也回 405 "Pull Request has merge conflicts"）。
+
+**决定。**
+
+- `checksGate` 不再因为 `mergeable === false` 判死，只对 checks（未跑完 / 没过 / 没读全）说不；有冲突时 `note` 写明「交给合并那一步先去解」。
+- `mergePrompt` 从「只做合并这一件事」改成一条有序流程：①`gh pr view --json state,mergeable,isDraft,baseRefName`；state=MERGED 就跳到验合，draft 停下报告，UNKNOWN 隔几秒重查；②只有 CONFLICTING 才解冲突，**不 `cd`**：每条 git 命令都带 `git -C <config.cwd>`（shell 的 cwd 不保证跨调用保留，`cd` 进别处会把 base 合进别的检出），路径与分支名统一单引号包裹（`'` 转义成 `'\''`），分支名只挡「转义也救不了」的四种（空 / 开头是 `-`（会被 git 当选项）/ 含 `..` / 含控制字符）后就不拼命令、直接停并给出删检出步骤（headRefName 是 PR 作者可控的，双引号挡不住 `$(…)` / 反引号；但别按 ASCII 白名单卡，`feat/修复`、`release@2` 这类合法名字会被误伤）—— `git -C <cwd> fetch origin <base>` + `git -C <cwd> merge origin/<base>`，按语义解（文档 / 编号类按 AGENTS.md 与 `docs/agents` 的约定，D 编号被占就顺延并同步改引用），解不了 `git -C <cwd> merge --abort` 后停下报告；解完在检出的子 shell 里跑与冲突文件相关的 typecheck / 单测，**至少真跑过一项且通过**（仓库没有任何可跑的检查时不自动合：停下报告、把合并在检出里留着），不过就停下、不推不合，过了 `git -C <cwd> add -A` 把解完的文件入索引（冲突时索引里还是 unmerged，不 `add` 直接 commit 会报 "Committing is not possible because you have unmerged files"）、再 `git -C <cwd> commit --no-edit`、最后 `git -C <cwd> push origin <branch>`；③无冲突直接往下；④推过代码就先 `gh pr checks --watch` 等新一轮 checks 跑完（有失败就停下报告；仓库没接 CI 不算「全绿」，只靠第 2 步真跑过的本地检查拦着，一项都没跑成就停下报告），再等 mergeable 重算成 MERGEABLE 才 `gh pr merge --merge`，被 ruleset 报 base branch policy 时改走 `gh api -X PUT .../pulls/N/merge -f merge_method=merge`；⑤`gh pr view --json state` 为 MERGED 才算合上；⑥**只有 `config.created === true`（`ensureCheckout` 本次新建的那份检出）才删**：先 `pwd -P` 看会话自己开在哪（不在里面才删），优先 `node <repo>/tools/worktree-remove.mjs <cwd>`；**没有脚本就停下报告、留着，不给裸 `git worktree remove`**（它会在 Windows 上顺着指向主检出的 junction 删掉主检出的依赖），不加 `--force`，删不掉就报告并留着。
+- 限时授权与审批闸都得认 `git -C <路径> push`：`bridge/ext/grant-match.ts` 的 `PUSH` 允许夹**任意多个** `-C`（git 接受重复写法，只认一个就是后门），每个路径都要与授权仓库**按 common dir 判同一个仓库**（同一 worktree 算同仓，仓库里另 clone 的一份 / 子模块不算，路径前缀不算数），引号里带转义这种解析不干净的路径直接拒；`bridge/ext/approval-gate.ts` 的「推送到远端」规则同样认带 `-C` 的写法 —— 只认裸 `git push` 等于给「换个写法推」留后门。
+- `AutoConfig` 新增 `created: boolean`（旧状态 / 半截写入由 `normalizeAuto` 补 `false`），启动时写入 `ensureCheckout().created`，非 PR 模式恒 `false`；远端与本地分支都不删。
+
+**为什么。** ①把「合并」当成一步有副作用的工作，而不是一条命令：冲突、ruleset 拒合、检查回归都是这条路正常会遇到的岔口，让会话在岔口上走完，比把控制权丢回给人再点一次「继续」便宜。②解冲突后先跑检查是唯一能自证没错的办法：merge 之后的 diff 已经不等于两家签收的那份，至少让 typecheck / 单测兜住机械错误。③删除范围必须窄：会话常常就开在那条 PR 的检出里（截图里是 `F:/pi-web-client-wt/feat/composer-status-row`），删掉会话的 cwd 会把正在跑的任务弄断；原本就有的检出也可能有人正用着。只删「本次评审自己建、又确认合完了」的这一份，其余一律留着并报告。
+
+**代价 / 可改。** 解出来的冲突不再经过第二轮双模型评审（那会多烧一轮 token），正确性由检查与合并后的 main 承担；`gh pr merge` 仍可能因为分支保护（必需 review、必需签名）失败，那种情况给的是报告，不是自动绕规则。
+## D471 输入框下沿那行不再无故换行：状态行只预留「省略不掉」的宽度（用户 2026-11-30 截图「明明下方技能按钮，离左边还有空间，但是 chat 框下面的分支等信息和技能却不在同一行，换行了，导致很丑」）
+
+**现状。** `.composer .hint` 是 `flex-wrap: wrap` 的一行：左边 `.hint-status`（目录 / 分支 chip、运行中加转圈和「中断」、等你批准再加文案和秒数），右边 `.hint-tools`（技能 / 上下文 / 插件 / 文件 / 模型 chip / 释放会话，右对齐）。状态行当时是 `flex: 1 1 260px`。
+
+**为什么看着丑。** 换行只看每段的**假设主尺寸**（`flex-basis`），跟能不能收缩无关：状态行哪怕实际只有 130px，判定时也按 260px 算。于是「130 + 8 + 775 = 913 < 982」这种明明放得下的行，被算成 1043 放不下，整排按钮落到第二行；第二行又是 `justify-content: flex-end`，左边空出一大截 —— 就是用户看到的那张图。
+
+**决定。** `flex: 1 1 min-content`。`min-content` 恰好是这条线的下界：目录 chip 里的路径自己带省略号（`min-width: 0` + `text-overflow: ellipsis`），能收到几十像素；转圈和「中断」收不了。放不下时工具行照旧落到第二行右对齐（那是窄屏本来就要的排法），状态行独占第一行、不被压扁。
+
+**为什么不是别的两种写法。** ① 留在 260px：就是这次的 bug —— 任何「自然宽度够、但 260 + 工具行不够」的宽度都会无故换行，窗口随右栏展开收窄时最容易撞上。② 改成 `flex: 1 1 0`（或 `auto`）：`0` 会让状态行被工具行压到只剩几十像素，chip 与「中断」溢出自己的盒子（探针实测 1600px 溢出 40px、1440px 溢出 117px）；`auto` 会把目录 chip 的整条路径当成需求（nowrap，真实路径能到几千像素），于是永远换行。③ 把 `.hint` 改成两条轨的 grid：确实不会换行，但真放不下时它不会把工具行让下去，而是把状态行压成一条缝 —— 比换行更难看，也毁掉了窄屏右对齐那一版。
+
+**取舍。** 状态行不再「保证至少 260px」：等你批准那种长文案在窄窗口里会更早落到第二行（文案本身有省略号，不会撑破）。其余观感全是改善：同一行里状态贴左、按钮贴右，中间的空隙留在该留的那一侧。
+
+**守卫。** `probes/hint-row-wrap.mjs`（新，桩桥 + 真 Chromium，跑前先 `npm run build:web`）：三段状态（运行中 / 空闲 / 等你批准）× 九档视口逐档量 `slack = .hint 内容宽 - (状态行子元素自然宽度和 + 8 + 工具行宽)`，`slack >= 0` 时两段必须在同一条 flex 线（比**中心**，不比 `top`：空闲时状态行只有一颗 chip，两段高度不同，`align-items: center` 会让 `top` 差几像素）；另有一条恒成立的「状态行子元素不许溢出自己的盒子」。同一份探针用 `HINT_CSS='.composer .hint-status{flex:1 1 260px}'` 能在改后的构建上复现原症状（4 处红），用 `flex:1 1 0` 会红在溢出那一条（6 处）—— 两个被否掉的写法都留着回放能力，不用改文件。极窄（560 / 390px）那两档只断言「换行允许、但不许横向溢出 composer」。
+
+**可改。** ① 若以后状态行真需要「至少 N px」，用 `min-width` 而不是 `flex-basis`：`min-width` 参与断行但不会凭空多占。② 第二年若还想让第二行左对齐（而不是贴右），改 `.hint-tools` 的 `justify-content` 即可，与本条无关。
+## D472 首帧就在 `<head>` 里挂主题：深色用户打开内网通不再先闪一下白屏（用户报障 2026-11-29「有时候打开会闪一下白屏」）
 
 **现象。** 打开内网通（顶栏那颗，弹框里是 `/peer` 这个独立文档），深色主题下会闪一下白的，**有时候**才有。逐帧采样（`probes/first-paint.mjs`）：
 
