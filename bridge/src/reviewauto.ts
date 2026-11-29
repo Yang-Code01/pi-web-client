@@ -575,6 +575,20 @@ export function mergePrompt(o: {
 }): string {
   const tool = o.repo ? path.join(o.repo, "tools", "worktree-remove.mjs") : "";
   const hasTool = Boolean(tool) && fs.existsSync(tool);
+  // 分支名（PR 的 headRefName，作者可控）与路径都会被拼进要 AI 执行的 shell 命令：
+  // 双引号挡不住 `$(…)` / 反引号，所以统一单引号包裹并转义单引号；分支名带不认识的字符就不拼命令、直接停。
+  const shq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  const branchOk = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(o.branch) && !o.branch.includes("..");
+  if (!branchOk) {
+    return [
+      markerLine("merge", o.pr),
+      `PR #${o.pr} 的 head 分支名是 ${JSON.stringify(o.branch)}，含 shell 会解释的字符（或不是合法 git 分支名），不能拼进要执行的命令。`,
+      "停下报告，不要合并、不要删检出；把这个分支名原样报给用户看。",
+    ].join("\n");
+  }
+  const cwd = shq(o.cwd);
+  const branch = shq(o.branch);
+  const toolQ = shq(tool);
   const lines = [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,
@@ -582,11 +596,11 @@ export function mergePrompt(o: {
     "",
     "按顺序做完这几件事，别顺手干别的：",
     `1. 先看 PR 现状：\`gh pr view ${o.pr} --json state,mergeable,isDraft,baseRefName\`（把 baseRefName 记下来，下面用 <baseRefName> 指它）。state 是 MERGED 就跳到第 5 步；还是 draft 就停下报告，不要合并；mergeable 是 UNKNOWN 就隔几秒再查（最多 4 次）。`,
-    `2. 只有 mergeable=CONFLICTING 才解冲突。**不要 \`cd\` 进去**（shell 的当前目录不保证跨调用保留，cd 进别处会把 base 合进别的检出）：每条 git 命令都带 \`git -C "${o.cwd}"\` —— \`git -C "${o.cwd}" fetch origin <baseRefName>\`，\`git -C "${o.cwd}" merge origin/<baseRefName>\`。`,
+    `2. 只有 mergeable=CONFLICTING 才解冲突。**不要 \`cd\` 进去**（shell 的当前目录不保证跨调用保留，cd 进别处会把 base 合进别的检出）：每条 git 命令都带 \`git -C ${cwd}\` —— \`git -C ${cwd} fetch origin <baseRefName>\`，\`git -C ${cwd} merge origin/<baseRefName>\`。`,
     "   冲突按语义解决，不许简单选一侧；文档、编号类冲突按这个仓库 AGENTS.md 与 docs/agents 的约定处理（例如 docs/DECISIONS.md 的 D 编号被占了就顺延，并同步改引用）。",
-    `   解不了就 \`git -C "${o.cwd}" merge --abort\` 恢复干净，然后停下报告，不要硬提交。`,
-    `   解完把与冲突文件相关的 typecheck / 单测在检出里跑一遍（写 \`(cd "${o.cwd}" && <检查命令>)\`，子 shell 用完即退；用仓库 package.json 与 AGENTS.md 里的约定）。**至少真跑过一项且通过**；这个仓库没有任何可跑的检查（没有 typecheck / 单测这类脚本）时不要推也不要合，停下报告、把解好的合并在检出里留着给人看；检查不过也停下报告。`,
-    `   过了就 \`git -C "${o.cwd}" commit --no-edit\` 收尾 merge commit，并 \`git -C "${o.cwd}" push origin ${o.branch}\`。`,
+    `   解不了就 \`git -C ${cwd} merge --abort\` 恢复干净，然后停下报告，不要硬提交。`,
+    `   解完把与冲突文件相关的 typecheck / 单测在检出里跑一遍（写 \`(cd ${cwd} && <检查命令>)\`，子 shell 用完即退；用仓库 package.json 与 AGENTS.md 里的约定）。**至少真跑过一项且通过**；这个仓库没有任何可跑的检查（没有 typecheck / 单测这类脚本）时不要推也不要合，停下报告、把解好的合并在检出里留着给人看；检查不过也停下报告。`,
+    `   过了就 \`git -C ${cwd} commit --no-edit\` 收尾 merge commit，并 \`git -C ${cwd} push origin ${branch}\`。`,
     "3. 没有冲突就不要动代码，直接往下走。",
     `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（有失败就停下报告、不要合；仓库没接 CI 时会说没有 checks，那**不算全绿**，只能靠第 2 步真跑过的本地检查挡着 —— 一项都没跑成就停下报告，不要合）。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
     `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
@@ -595,8 +609,8 @@ export function mergePrompt(o: {
           "6. 删掉本次自动评审新建的那份检出（只删这一份）：",
           `   - 先 \`pwd -P\` 看会话自己开在哪；在里面就不要删（删了会把自己弄断），报告取消即可。`,
           hasTool
-            ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node "${tool}" "${o.cwd}"\`。`
-            : `   - 仓库里没有 tools/worktree-remove.mjs：先确认检出里没有指向外面的链接，再 \`git worktree remove "${o.cwd}"\`。`,
+            ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node ${toolQ} ${cwd}\`。`
+            : `   - 仓库里没有 tools/worktree-remove.mjs：先确认检出里没有指向外面的链接，再 \`git worktree remove ${cwd}\`。`,
           "   - 不要加 `--force`。删不掉就停下报告、把检出留着，不要硬删。",
         ].join("\n")
       : "6. 这份检出不是本次新建的，**不要删**它，也不要删任何别的检出。",
