@@ -129,6 +129,14 @@ test("visibleTail 吃掉开头残留的空白行，但不吃下一段自己的�
   assert.equal(visibleTail("  indented first line"), "  indented first line");
 });
 
+test("visibleTail 也不画结尾那半行空白（空格先到、换行还没到）", () => {
+  // 流停在 "a\n  " 时，尾段里那点空格会在 pre-wrap 下多出一个只有空格的空行。
+  assert.equal(visibleTail("a\n  "), "a");
+  assert.equal(visibleTail("a\n \t"), "a");
+  assert.equal(visibleTail("   "), "");
+  assert.equal(visibleTail("\n \n  "), "");
+});
+
 test("hasThinkingText：纯空白 / 只有空行不算可读", () => {
   assert.equal(hasThinkingText(""), false);
   assert.equal(hasThinkingText("  \n\n\t "), false);

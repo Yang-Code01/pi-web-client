@@ -21128,14 +21128,19 @@ export class App {
   private beginExecRound(item: Item): void {
     if (item.kind !== "user") return;
     // D472：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
-    // 已经开着的窗不动：那是用户手里的东西，让他自己关 —— 但要连同 `thinkLive` 一起熄掉：
-    // 只 `finish()` 的话那扇窗的正文停在上一轮，字数却会被 `refreshExecClock()` 按新流继续刷。
     this.execLastThink = "";
-    this.execThinkText = "";
-    this.execThinkAt = 0;
     this.execThinkKind = "thinking";
-    this.thinkLive = false;
-    this.thinkDialog?.finish();
+    // 插话可能正是在模型流式思考的时候到达：这时相位还是 thinking，`setExecPhase()` 会早退、
+    // 不会再给 `execThinkAt` 赋值 —— 清掉它这一段就再也算不出秒数，缓冲清掉则重新点开只剩后半截。
+    // 所以「清缓冲 + 冻住窗」只在**没在流**的时候做；正在流的时候这一轮还是原来那一段。
+    if (this.execPhase !== "thinking" && this.execPhase !== "writing") {
+      this.execThinkText = "";
+      this.execThinkAt = 0;
+      // 已经开着的窗不动：那是用户手里的东西，让他自己关 —— 但要连同 `thinkLive` 一起熄掉：
+      // 只 `finish()` 的话那扇窗的正文停在上一轮，字数却会被 `refreshExecClock()` 按新流继续刷。
+      this.thinkLive = false;
+      this.thinkDialog?.finish();
+    }
     const snapshot = this.execStatsSnapshot();
     const hasSnapshot = snapshot.tokens !== null || snapshot.cost !== null || snapshot.credits != null || snapshot.contextTokens !== null || snapshot.contextWindow !== null;
     this.execRoundStats[item.id] = { baseline: hasSnapshot ? snapshot : null, final: hasSnapshot ? snapshot : null };
@@ -21491,6 +21496,9 @@ export class App {
         if (this.thinkDialog) this.thinkDialog = null;
         this.thinkLive = false;
       },
+      // 入口那一行每秒都被 `refreshExecClock()` 换成新节点：开窗时记下的那颗早没了，
+      // 关窗时按现在这一颗接回焦点。
+      restoreFocus: () => this.els.queueInner?.querySelector<HTMLElement>(".exec-now .exec-now-think") ?? null,
     });
   }
 
@@ -22004,6 +22012,44 @@ export class App {
     return panel;
   }
 
+  /**
+   * 右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
+   * 重建之后它就掉回 body，键盘用户按不到（D472：「思考中」那一行就是这么变成「只能用鼠标点」的）。
+   *
+   * 记的是**从面板根往里那串子节点下标**：重画后的结构几乎一样，按同一串下标走过去就是同一颗。
+   * 走不到（那一颗没了）就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
+   */
+  /** 整栏重画之前记下的焦点路径；`renderQueue()` 画完用它接回焦点（`refreshExecClock` 自己接）。 */
+  private queueFocusPending: number[] | null = null;
+
+  private queueFocusPath(): number[] | null {
+    const host = this.els.queueInner;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !host || active === host || !host.contains(active)) return null;
+    const path: number[] = [];
+    let node: HTMLElement | null = active;
+    while (node && node !== host) {
+      const parent: HTMLElement | null = node.parentElement;
+      if (!parent) return null;
+      const index = [...parent.children].indexOf(node);
+      if (index < 0) return null;
+      path.unshift(index);
+      node = parent;
+    }
+    return path;
+  }
+
+  private restoreQueueFocus(path: number[] | null): void {
+    if (!path) return;
+    let node: Element | null = this.els.queueInner ?? null;
+    for (const index of path) {
+      node = node?.children[index] ?? null;
+      if (!node) return;
+    }
+    // 只把焦点还给「本来就能拿焦点」的东西：结构变了一点时别把焦点丢给一个 div。
+    if (node instanceof HTMLElement && node.matches("button, a[href], input, textarea, select, [tabindex]")) node.focus();
+  }
+
   private refreshExecClock(): void {
     // D472：阅读框可能开着、而用户这时切到了别的页签 —— 字数与秒数照样要动。
     if (this.thinkLive && (this.execPhase === "thinking" || this.execPhase === "writing")) {
@@ -22015,9 +22061,11 @@ export class App {
     if (this.queueTab !== "exec") return;
     const slot = this.els.queueInner?.querySelector<HTMLElement>(".exec-now-slot");
     if (slot) {
+      const focus = this.queueFocusPath();
       const next = this.execNowCard(this.execModel());
       next.classList.add("exec-now-slot");
       slot.replaceWith(next);
+      this.restoreQueueFocus(focus);
     }
     const duration = this.els.queueInner?.querySelector<HTMLElement>("[data-exec-duration]");
     if (duration) duration.textContent = this.execDuration(this.execModel().metrics.durationMs) || "–";
@@ -22511,6 +22559,8 @@ export class App {
     this.queueDrawing = true;
     try {
       this.drawQueue();
+      this.restoreQueueFocus(this.queueFocusPending);
+      this.queueFocusPending = null;
       // 画完了才算「这页已经画过」：面板渲染途中抛异常时不该记账，否则下次同一页签重画会把半截
       // 内容的滚动位置当成阅读位置留着（归零的判据是 `queueDrawnTab`，见 `drawQueue()`）。
       this.queueDrawnTab = this.queueTab;
@@ -22532,6 +22582,8 @@ export class App {
     // 重入闸），回头由外层再画一遍，所以 `queueDrawnTab` 不会在画到一半时被改成别的页签。
     // 这一页画完才由 `renderQueue()` 记进 `queueDrawnTab`（抛异常就不算画过），这里只读。
     const kept = this.queueDrawnTab === this.queueTab ? this.els.queuePane.scrollTop : 0;
+    // 整栏重建会把焦点一起扫掉（每个工具事件都可能走这条路）—— 记下来，`renderQueue()` 画完接回去。
+    this.queueFocusPending = this.queueFocusPath();
     host.replaceChildren();
     // 页签条外面套一层：贴顶、铺满整栏宽度、带主题玻璃底的都是这层，分段控件（`.exec-tabs`）
     // 仍是里面那条灰槽 —— 探针与样式都按 `.exec-tabs button` 找按钮，别把这一层合并掉。

@@ -235,6 +235,11 @@ try {
   check("the reader reads as prose, not the mono args paper", (await page.locator(".thinkdialog .argdialog-text").count()) === 0
     && (await page.locator(".thinkdialog .think-p").count()) >= 1
     && await page.locator(".thinkdialog .think-text").evaluate((node) => getComputedStyle(node).fontFamily.toLowerCase().includes("mono") === false));
+  // 开窗要把**已经流出的那半段**一起交进来：只覆盖「开窗后新到的 delta」的话，空正文也能过上面那条
+  //（`paint()` 无论如何都会挂一个空尾段）。所以拿卡片上写的字数当尺子量一次正文长度。
+  const charsAtOpen = Number((/已 ?([\d,]+) 字/.exec(await thinkRow.innerText())?.[1] ?? "0").replace(/,/g, ""));
+  const handedOver = ((await page.locator(".thinkdialog .think-text").evaluate((node) => node.textContent ?? "")).length);
+  check("the reader is handed the text that already streamed", charsAtOpen > 0 && handedOver >= charsAtOpen - 20, `${charsAtOpen} 字 → ${handedOver} 字符`);
   check("a streaming reader is marked live (caret + follow pressed)", (await page.locator(".thinkdialog .think-caret").count()) === 1
     && await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true"));
   const thinkSub = await page.locator(".thinkdialog .argdialog-sub").innerText();

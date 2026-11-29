@@ -44,6 +44,8 @@ export interface ThinkDialogOpts {
   toast: (text: string, bad?: boolean) => void;
   /** 窗关掉了（✕ / Esc）：app 借此把手里的 handle 清掉。 */
   onClose?: () => void;
+  /** 关窗后焦点还给谁（入口那一行每秒都会被重画，开窗时记下的那颗早没了）。 */
+  restoreFocus?: () => HTMLElement | null;
 }
 
 export interface ThinkDialogHandle {
@@ -131,7 +133,12 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   head.append(glyph, headtext, actions);
 
   // ── 正文 ────────────────────────────────────────────────────────────
+  // 正文本身要能拿焦点：不然键盘用户（不靠鼠标/触控板）只能在前排按钮间打转，
+  // PageDown / 方向键滚不到正文，长思考最多读到首屏（复审第 7 条）。
   const body = el("div", "argdialog-body thinkdialog-body");
+  body.tabIndex = 0;
+  body.setAttribute("role", "region");
+  body.setAttribute("aria-label", tr("思考正文"));
   const reader = el("div", "think-text");
   body.append(reader);
   /** 尾部那根光标：跟着最后一段走。 */
@@ -230,11 +237,13 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       copy,
       ...[followBtn].filter((node) => node.isConnected),
       ...[jump].filter((node) => node.isConnected && !node.hidden),
+      body,
       close,
       ...(grip ? [grip] : []),
     ],
     initialFocus: () => close,
     onClose: () => opts.onClose?.(),
+    restoreFocus: () => opts.restoreFocus?.() ?? null,
   });
 
   const handle: ThinkDialogHandle = {
@@ -270,8 +279,12 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       followBtn.remove();
       jump.hidden = true;
       if (hadFocus) close.focus();
-      // 最后一段本来就没内容（刚好停在空行 / 只有换行上）：别留一个空段落撑着高度。
-      if (tailEl && visibleTail(pending) === "") tailEl.remove();
+      // 最后一段本来就没内容（刚好停在空行 / 只有空白上）：别留一个空段落撑着高度。
+      // 还有内容就重画一次 —— 收尾后那点「空格先到、换行没到」的半行由 `visibleTail()` 去掉。
+      if (tailEl) {
+        if (visibleTail(pending) === "") tailEl.remove();
+        else paintTail();
+      }
       tailEl = null;
       paintSub();
     },

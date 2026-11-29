@@ -1801,7 +1801,8 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 .modal input { padding: 12px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-family: var(--mono); }
 
 /* D232 / D460: 长参数 / 子代理步骤详情的对话框。遮罩与窗体材质由 mac.css 的
-   `[data-mac-surface="window"]` 负责（openArgsDialog 走 overlay() 打的 window 标记），这里只管窗口
+   `[data-mac-surface="window"]` 负责（openArgsDialog 走 `openModalShell()` → `markSurface()` 打的
+   window 标记），这里只管窗口
    里面怎么排：一条工具栏（工具徽章 + 标题 / 耗时 + 复制 / ✕）、一行事实胶囊、剩下都是代码纸面。
    正文按真文本铺开（不再是一段 JSON），所以等宽字体给到 12.5px / 1.7 —— 11px 的旧尺寸读长命令太挤。 */
 .argdialog-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(720px, 100%); max-height: min(calc(var(--vh1) * 84), 760px); overflow: hidden; border-radius: 14px; }
@@ -1851,6 +1852,8 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 /* 阅读框：壳与「参数」窗同档（同一个 `.argdialog-head` 工具栏、同一档玻璃材质），只换正文排版与底部一行。 */
 .thinkdialog-panel { width: min(760px, 100%); max-height: min(calc(var(--vh1) * 84), 820px); grid-template-rows: auto minmax(0, 1fr) auto; }
 .thinkdialog-body { padding: 16px 20px 18px; }
+/* 正文自己能拿焦点（Tab 得过去、PageDown 才滚得动）：键盘走到它时给一圈看得见的内描边。 */
+.thinkdialog-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0; }
 .think-text { width: 100%; max-width: 60ch; margin: 0 auto; color: var(--text); font: 13.3px/1.75 var(--sans); }
 /* 段内换行原样保留（模型的思考里常有短行对齐的片段），长串不留着横向撑开。 */
 .think-p { margin: 0 0 11px; white-space: pre-wrap; overflow-wrap: anywhere; }

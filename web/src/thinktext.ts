@@ -39,7 +39,11 @@ const PARA_BREAK = /\n(?:[ \t]*\n)+/;
  * 一小段（`"  \n"`）会先落在待定的那一段里。
  */
 export function visibleTail(text: string): string {
-  return text.replace(/^(?:[ \t]*\n)+/, "").replace(/\n+$/, "");
+  const out = text
+    .replace(/^(?:[ \t]*\n)+/, "") // 开头残留的空白行（分块产物）
+    .replace(/\n[ \t]*$/, "") // 结尾那半行空白：空格先到、换行还没到（`"a\n  "`）
+    .replace(/\n+$/, ""); // 结尾的换行
+  return out.trim() === "" ? "" : out;
 }
 
 /** 整段正文 → 定稿段落 + 还在长的最后一段（原样）。 */

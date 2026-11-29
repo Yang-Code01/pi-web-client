@@ -32,6 +32,11 @@ export interface ModalShellOpts {
   stops: (grip: HTMLElement | null) => HTMLElement[];
   /** 开窗后先给焦点谁；默认取 `stops()` 的第一个。 */
   initialFocus?: (grip: HTMLElement | null) => HTMLElement | null;
+  /**
+   * 关窗时焦点还给谁。默认还回开窗时那个元素 —— 但它可能已经不在了：执行面板每秒重画，
+   * 刚点的那一行早被换成新的节点。调用方知道自己那扇窗的入口长什么样，这时由它给一个「现在那颗」。
+   */
+  restoreFocus?: () => HTMLElement | null;
   /** 窗关掉了（✕ / Esc）：调用方借此清掉自己手里那把 handle。 */
   onClose?: () => void;
 }
@@ -70,7 +75,10 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
     geom?.dispose();
     for (const node of inerted) node.removeAttribute("inert");
     scrim.remove();
-    if (back?.isConnected) back.focus();
+    // 原来的那颗还在就还给它；已经被重画掉了就问调用方要「现在那颗」，别把焦点丢给 body
+    //（面板每秒重画，「思考中」那一行正是这种情况）。
+    const ret = back?.isConnected ? back : opts.restoreFocus?.() ?? null;
+    ret?.focus();
     opts.onClose?.();
   };
 
