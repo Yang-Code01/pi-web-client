@@ -449,9 +449,9 @@ function makeHost(over = {}) {
     finished: [],
     cancelled: [],
     state: { running: false, last: "", err: "", head: "s0", dirty: false },
-    async start({ scope, model, history }) {
+    async start({ scope, model, history, twin }) {
       const runId = `run-${this.runs.length + 1}`;
-      this.runs.push({ runId, scope, model, history });
+      this.runs.push({ runId, scope, model, history, twin: Boolean(twin) });
       return { runId, repo: "/repo" };
     },
     progress(repo, session, runId) {
@@ -518,10 +518,21 @@ function makeHost(over = {}) {
   return host;
 }
 
+/** 这一轮还在跑的两条 run（D470 并行时是两条）。 */
+function pendingRuns(host) {
+  return host.runs.filter((r) => !host.progressMap.has(r.runId));
+}
+
+/** 这一轮的 run（两家都在时两条）落成同一个失败状态。 */
+function failPending(host, over = {}) {
+  for (const run of pendingRuns(host)) {
+    host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0, ...over });
+  }
+}
+
 /** 走到「第 n 轮评审跑完、意见为 findings」。 */
 /** 最新那条已经起好的 run 跑完、意见是 findings（不负责等它起来）。 */
 async function finishRound(runner, host, findings, tokens = 100) {
-  const run = host.runs[host.runs.length - 1];
   const list = findings.map((k, i) => ({
     key: k,
     path: `f${i}.ts`,
@@ -536,8 +547,11 @@ async function finishRound(runner, host, findings, tokens = 100) {
     state: "new",
     mark: "",
   }));
-  host.findingsByRun.set(run.runId, list);
-  host.progressMap.set(run.runId, { status: "done", findings: list, tokens });
+  const pending = pendingRuns(host);
+  for (const [i, run] of pending.entries()) {
+    host.findingsByRun.set(run.runId, list);
+    host.progressMap.set(run.runId, { status: "done", findings: list, tokens: i ? 0 : tokens });
+  }
   runner.tick();
   await flush();
 }
@@ -545,7 +559,7 @@ async function finishRound(runner, host, findings, tokens = 100) {
 async function reviewRound(runner, host, findings, tokens = 100) {
   const roundNo = runner.get(S).rounds.length + 1;
   await flush();
-  const run = host.runs[host.runs.length - 1];
+  const pending = pendingRuns(host);
   const list = findings.map((k, i) => ({
     key: k,
     path: `f${i}.ts`,
@@ -560,8 +574,10 @@ async function reviewRound(runner, host, findings, tokens = 100) {
     state: "new",
     mark: "",
   }));
-  host.findingsByRun.set(run.runId, list);
-  host.progressMap.set(run.runId, { status: "done", findings: list, tokens });
+  for (const [i, run] of pending.entries()) {
+    host.findingsByRun.set(run.runId, list);
+    host.progressMap.set(run.runId, { status: "done", findings: list, tokens: i ? 0 : tokens });
+  }
   runner.tick();
   await flush();
   return roundNo;
@@ -569,14 +585,18 @@ async function reviewRound(runner, host, findings, tokens = 100) {
 
 const S = "sess-1";
 
-await checkAsync("状态机：A 有意见 → 修 → B 干净 → A 干净 → 签收", async () => {
+await checkAsync("状态机：两家同评 → 有意见就修一次 → 同评干净 → 签收（2 轮）", async () => {
   const host = makeHost();
   const runner = new AutoRunner(host);
   const out = runner.start({ session: S, config: cfg({ mode: "pr", pr: 747 }) });
   assert.equal(out.ok, true);
-  await reviewRound(runner, host, ["k1"]); // #1 A 挑出 1 条
+  await reviewRound(runner, host, ["k1"]); // #1 两家并行，各自都挑出同一条
+  assert.equal(host.runs.length, 2, "同一轮里起了两家");
+  assert.equal(host.runs[0].twin, false);
+  assert.equal(host.runs[1].twin, true);
   assert.equal(runner.get(S).wait, "fix");
-  assert.match(host.prompts[0], /^\[pi-web:auto\] round=1 findings=1/);
+  assert.equal(runner.get(S).rounds[0].twin?.runId, "run-2");
+  assert.match(host.prompts[0], /^\[pi-web:auto\] round=1 findings=1/, "两家提同一条，只修一次");
 
   // 会话修完并提交
   host.state.running = false;
@@ -587,12 +607,10 @@ await checkAsync("状态机：A 有意见 → 修 → B 干净 → A 干净 → 
   assert.equal(runner.get(S).rounds[0].status, "findings", "修完这一轮仍然是「有意见」的轮次");
   assert.equal(runner.get(S).rounds[0].fix.shaAfter, "s1");
 
-  await reviewRound(runner, host, []); // #2 B 干净
-  assert.equal(runner.get(S).status, "running");
-  await reviewRound(runner, host, []); // #3 A 干净（同一份 s1）
+  await reviewRound(runner, host, []); // #2 两家同评同一份 s1，都干净 → 一轮就够
   const st = runner.get(S);
   assert.equal(st.status, "signed");
-  assert.equal(st.rounds.length, 3);
+  assert.equal(st.rounds.length, 2);
   assert.match(st.summary, /两家签收/);
   assert.equal(host.finished.at(-1).status, "signed");
 });
@@ -603,27 +621,27 @@ await checkAsync("历史注入：第一轮不带，修完后的下一轮把「�
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 779 }) });
   await reviewRound(runner, host, ["k1"]);
   assert.deepEqual(host.runs[0].history, [], "第一轮没有历史可带");
-  assert.equal(host.runs[0].history.length, 0);
+  assert.deepEqual(host.runs[1].history, [], "同一轮的第二家也没有上一轮可带");
 
   host.state.running = false;
   host.state.head = "s1";
   host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"wontfix","why":"这行就是给人看的示例"}],"note":"不改"}';
   runner.tick();
   await flush();
-  await flush();
-  const second = host.runs[1];
-  assert.equal(second.history?.length, 1, "下一家要看到上一轮判过的那一条");
-  assert.equal(second.history[0].path, "f0.ts");
-  assert.equal(second.history[0].verdict, "wontfix");
-  assert.equal(second.history[0].why, "这行就是给人看的示例");
-  assert.equal(second.history[0].round, 1);
-  assert.equal(second.history[0].content, "问题", "意见原文要按路径配回来");
+  // 下一轮起两家：run-3 是主评审（B）、run-4 是它的第二家（A）。
+  for (const second of [host.runs[2], host.runs[3]]) {
+    assert.equal(second.history?.length, 1, "下一家要看到上一轮判过的那一条");
+    assert.equal(second.history[0].path, "f0.ts");
+    assert.equal(second.history[0].verdict, "wontfix");
+    assert.equal(second.history[0].why, "这行就是给人看的示例");
+    assert.equal(second.history[0].round, 1);
+    assert.equal(second.history[0].content, "问题", "意见原文要按路径配回来");
+  }
 });
 
 /** 一轮评审跑完，意见由调用方给全（严重度 / 类别自己定），可顺带给「评得全不全」。 */
 async function reviewRoundWith(runner, host, list, coverage) {
   await flush();
-  const run = host.runs[host.runs.length - 1];
   const findings = list.map((f, i) => ({
     key: f.key ?? `k${i}`,
     path: f.path ?? `f${i}.ts`,
@@ -638,9 +656,11 @@ async function reviewRoundWith(runner, host, list, coverage) {
     state: "new",
     mark: "",
   }));
-  host.findingsByRun.set(run.runId, findings);
-  host.progressMap.set(run.runId, { status: "done", findings, tokens: 100 });
-  if (coverage) host.coverageByRun.set(run.runId, coverage);
+  for (const run of pendingRuns(host)) {
+    host.findingsByRun.set(run.runId, findings);
+    host.progressMap.set(run.runId, { status: "done", findings, tokens: 100 });
+    if (coverage) host.coverageByRun.set(run.runId, typeof coverage === "function" ? coverage(run) : coverage);
+  }
   runner.tick();
   await flush();
 }
@@ -661,32 +681,42 @@ await checkAsync("状态机：只剩非阻塞意见 → 不开修复轮，两家
   assert.equal(r1.blocking, 0);
   assert.equal(r1.note, "advisory");
   assert.equal(host.prompts.length, 0, "没给会话发修复提示词");
-  // #2 B：同一份 sha 上也只有 low → 两家签收
-  await reviewRoundWith(runner, host, [{ key: "l4", category: "style", severity: "low" }]);
+  // 两家都在这一轮里看过了：非阻塞意见不拦签收，一轮就完事。
   const st = runner.get(S);
   assert.equal(st.status, "signed", "非阻塞意见不应拦住签收");
-  assert.equal(st.rounds.length, 2);
+  assert.equal(st.rounds.length, 1);
   assert.equal(host.prompts.length, 0);
 });
 
-await checkAsync("状态机：有文件没交代 → 那轮不算干净，要另一家再评一遍", async () => {
+await checkAsync("状态机：两家都没交代的文件才不算评过", async () => {
   const host = makeHost();
   const runner = new AutoRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 700 }) });
-  // #1 A：0 条意见，但 11 个文件只交代了 1 个（第 10 轮那种）
+  // #1：两家都只交代了 1/11 个文件（第 10 轮那种）
   await reviewRoundWith(runner, host, [], { total: 11, reviewed: 1, notReported: 10 });
   const r1 = runner.get(S).rounds[0];
   assert.equal(r1.notReported, 10);
   assert.equal(r1.note, "unreviewed");
   assert.equal(runner.get(S).status, "running", "不能凭这一轮签收");
-  // #2 B：评全了、0 条意见 —— 上一轮没算数，所以还要 #3
-  await reviewRoundWith(runner, host, [], { total: 11, reviewed: 11, notReported: 0 });
-  assert.equal(runner.get(S).status, "running");
-  // #3 A：评全了、0 条意见 → #2/#3 同一 sha、不同槽 → 签收
+  // #2：两家都评全了、0 条意见 → 一轮签收
   await reviewRoundWith(runner, host, [], { total: 11, reviewed: 11, notReported: 0 });
   const st = runner.get(S);
   assert.equal(st.status, "signed");
-  assert.equal(st.rounds.length, 3);
+  assert.equal(st.rounds.length, 2);
+});
+
+await checkAsync("状态机：一家漏了、另一家评过 → 不算漏报", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 701 }) });
+  await reviewRoundWith(runner, host, [], (run) =>
+    run.twin
+      ? { total: 11, reviewed: 11, notReported: 0, missing: [] }
+      : { total: 11, reviewed: 1, notReported: 10, missing: ["a.ts", "b.ts"] },
+  );
+  const r1 = runner.get(S).rounds[0];
+  assert.equal(r1.notReported, 0, "只要有一家认真看过，就不算没人评");
+  assert.equal(runner.get(S).status, "signed", "两家都在这一轮里看过同一份 diff");
 });
 
 await checkAsync("状态机：误报签收（什么都没改 + 回执全判误报）", async () => {
@@ -808,7 +838,7 @@ await checkAsync("停止：评审在跑时立即 cancel 并收成 stopped", asyn
   await flush();
   runner.stop(S);
   assert.equal(runner.get(S).status, "stopped");
-  assert.equal(host.cancelled.length, 1);
+  assert.equal(host.cancelled.length, 2, "两家都在跑：两条一起取消");
 });
 
 await checkAsync("停止：修复轮跑着时等它跑完再停", async () => {
@@ -879,7 +909,7 @@ await checkAsync("推送归会话：远端指到本轮提交 → 记为已推，
   runner.tick();
   await flush();
   assert.equal(runner.get(S).rounds[0].fix.pushed, true);
-  assert.equal(host.runs.length, 2, "开了下一轮评审");
+  assert.equal(host.runs.length, 4, "开了下一轮评审（两家）");
 });
 
 check("修复提示词：点名在哪份检出里改、让 agent 自己推（不再「不用 push」）", () => {
@@ -908,8 +938,7 @@ await checkAsync("跳过：这一轮标 skipped、不产生签收", async () => 
   const runner = new AutoRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
   await flush();
-  const run = host.runs.at(-1);
-  host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0 });
+  failPending(host);
   runner.tick();
   await flush();
   assert.equal(runner.get(S).status, "paused");
@@ -927,8 +956,7 @@ await checkAsync("继续：从暂停处重跑被打断的这一轮", async () =>
   const runner = new AutoRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
   await flush();
-  const run = host.runs.at(-1);
-  host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0 });
+  failPending(host);
   runner.tick();
   await flush();
   assert.equal(runner.get(S).status, "paused");
@@ -936,7 +964,7 @@ await checkAsync("继续：从暂停处重跑被打断的这一轮", async () =>
   const before = host.runs.length;
   runner.continue(S);
   await flush();
-  assert.equal(host.runs.length, before + 1, "重跑 = 新起一条 run");
+  assert.equal(host.runs.length, before + 2, "重跑 = 两家各新起一条 run");
   assert.equal(runner.get(S).status, "running");
 });
 
@@ -945,11 +973,10 @@ await checkAsync("自动合并：签收后先查 checks，再让它合、最后�
   const runner = new AutoRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 747, autoMerge: true }) });
   await reviewRound(runner, host, []);
-  await reviewRound(runner, host, []);
   const st = runner.get(S);
   assert.equal(st.status, "running", "合并没做完之前不算结束");
   assert.equal(st.wait, "merge");
-  assert.equal(st.rounds.length, 2);
+  assert.equal(st.rounds.length, 1, "两家同评一轮就签收");
   await flush();
   assert.equal(host.prompts.length, 1);
   assert.match(host.prompts[0], /gh pr merge 747/);
@@ -1031,7 +1058,7 @@ await checkAsync("接管：停成「已暂停」（不是 stopped），继续能
   const st = runner.get(S);
   assert.equal(st.status, "paused");
   assert.equal(st.reasonCode, "user-takeover");
-  assert.equal(host.cancelled.length, 1, "正在跑的那一轮立刻 cancel");
+  assert.equal(host.cancelled.length, 2, "正在跑的那一轮（两家）立刻 cancel");
   runner.continue(S);
   await flush();
   assert.equal(runner.get(S).status, "running");
@@ -1066,7 +1093,9 @@ await checkAsync("继续时找不到那一轮的意见：暂停并收回授权�
   assert.equal(runner.get(S).status, "paused");
   assert.equal(runner.get(S).wait, "fix");
   const run = host.runs.at(-1);
-  host.findingsByRun.delete(run.runId); // 记录被清过 / 换了仓库
+  // 两家都丢：一对 run 里只要还有一份意见，「继续」就能接着修
+  for (const r of host.runs.filter((x) => x.runId && x.runId === run.runId)) host.findingsByRun.delete(r.runId);
+  for (const r of host.runs) if (host.findingsByRun.has(r.runId)) host.findingsByRun.delete(r.runId);
   const out = runner.continue(S);
   assert.equal(out.ok, true);
   await flush();
@@ -1212,7 +1241,7 @@ await checkAsync("提交了一部分、工作区还脏：不推半成品、不�
   host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed"}]}';
   runner.tick();
   await flush();
-  assert.equal(host.runs.length, 1, "没开下一轮");
+  assert.equal(host.runs.length, 2, "没开下一轮");
   assert.equal(runner.get(S).rounds[0].fix.pushed, false, "半成品不推");
   assert.match(host.prompts.at(-1), /上一部分已经提交了/);
   assert.equal(runner.get(S).status, "running");
@@ -1226,7 +1255,7 @@ await checkAsync("会话还在改代码时按「跳过」：不跳（评半成�
   host.state.running = true; // agent 正在改
   const out = runner.skip(S);
   assert.equal(out.ok, false, "现在没有可做的");
-  assert.equal(host.runs.length, 1, "没起新一轮");
+  assert.equal(host.runs.length, 2, "没起新一轮");
   assert.equal(host.prompts.length, 1, "没再排一条修复指令");
 });
 
@@ -1335,8 +1364,7 @@ await checkAsync("失败原因：进度里的 errorCode / error 落进轮次", a
   const runner = new AutoRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
   await flush();
-  const run = host.runs.at(-1);
-  host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0, errorCode: "child_failed", error: "worker 挂了" });
+  failPending(host, { errorCode: "child_failed", error: "worker 挂了" });
   runner.tick();
   await flush();
   const r = runner.get(S).rounds[0];
@@ -1357,19 +1385,25 @@ await checkAsync("运行中改后续轮次：改 config 不动已开始的轮次
   assert.equal(out.ok, true);
   assert.equal(st.config.maxRounds, 6);
   assert.equal(st.rounds[0].model, "a", "已经开始的轮次不跟着改");
-  // 第一轮失败 → 继续同号重跑：仍然用轮次里固化的 a，不用刚改的 a2
-  const run = host.runs.at(-1);
-  host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0 });
+  // 第一轮失败 → 继续同号重跑：主评审和它的第二家都仍用轮次里固化的 a / b，不用刚改的 a2 / b2
+  failPending(host);
   runner.tick();
   await flush();
   assert.equal(st.status, "paused");
+  const before = host.runs.length;
   runner.continue(S);
   await flush();
-  assert.equal(host.runs.at(-1).model.model, "a");
-  // 这一轮重跑完（干净）才会开下一轮：下一轮才用刚改的 B2
+  const retried = host.runs.slice(before);
+  assert.deepEqual(retried.map((r) => r.model.model), ["a", "b"], "重跑仍是两家，都用固化的模型");
+  // 这一轮有意见 → 会话修完才开下一轮：下一轮才用刚改的 B2 / A2
   host.state.head = "s1";
-  await finishRound(runner, host, []);
-  assert.equal(host.runs.at(-1).model.model, "b2");
+  await finishRound(runner, host, ["k1"]);
+  assert.equal(st.wait, "fix");
+  host.state.head = "s2";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed","why":"改了"}],"note":"修了"}';
+  runner.tick();
+  await flush();
+  assert.deepEqual(host.runs.slice(-2).map((r) => r.model.model), ["b2", "a2"], "下一轮：主评审 B2，第二家 A2");
 });
 
 await checkAsync("运行中改轮数：夹到当前轮，不能把上限改到历史里", async () => {
@@ -1398,14 +1432,16 @@ await checkAsync("2 倍水位：当前轮跑完再暂停，不取消当前轮", 
   assert.equal(st.rounds[0].status, "running", "不取消当前轮");
   assert.equal(host.cancelled.length, 0);
   assert.deepEqual([...runner.runningSessions()], [S]);
-  // 这一轮跑完（零意见）之后才落 paused，且不再开下一轮
+  // 这一轮跑完（有意见，要修）之后才落 paused：不取消、不开修复轮
   host.state.head = "s1";
-  await finishRound(runner, host, []);
+  await finishRound(runner, host, ["k1"]);
   st = runner.get(S);
   assert.equal(st.status, "paused");
   assert.equal(st.reasonCode, "memory-2x");
-  assert.equal(st.wait, "", "这一轮已经收了：继续时该开下一轮，不能重跑");
-  assert.equal(st.rounds.length, 1, "没有开始下一轮");
+  assert.equal(st.wait, "fix", "这一轮已经收了：继续时该接着修，不能重跑");
+  assert.equal(st.rounds[0].status, "findings");
+  assert.equal(st.rounds.length, 1, "没有开始下一轮，也没叠一条修复指令");
+  assert.equal(host.prompts.length, 0);
   assert.equal(host.cancelled.length, 0);
 });
 
@@ -1413,11 +1449,9 @@ await checkAsync("2 倍水位落在签收那一轮：继续去合并，不再开
   const host = makeHost();
   const runner = new AutoRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5, autoMerge: true, maxRounds: 2 }) });
-  await flush(); // A 第 1 轮
-  await finishRound(runner, host, []); // 干净 → 起 B 第 2 轮
-  assert.equal(runner.get(S).rounds.length, 2);
+  await flush(); // 第 1 轮：两家同评
   assert.equal(runner.pauseForMemory(), 1);
-  await finishRound(runner, host, []); // B 也干净，同一 sha → 两家签收
+  await finishRound(runner, host, []); // 两家都干净、同一 sha → 两家签收
   let st = runner.get(S);
   assert.equal(st.status, "paused");
   assert.equal(st.reasonCode, "memory-2x");

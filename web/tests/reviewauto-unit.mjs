@@ -109,6 +109,13 @@ test("一轮的标题行：四种状态各说各的", () => {
   assert.match(roundLine(round(2, { status: "findings", findings: 3, fix: { files: 2, added: 5, removed: 1 } })), /3 条意见.*2 个文件/s);
 });
 
+test("一轮的标题行：两家同评写 A+B，老记录只有一家写 A", () => {
+  assert.match(roundLine(round(1)), /^#1 A ·/);
+  const twin = { runId: "r1b", model: "m", provider: "p", label: "m2" };
+  assert.match(roundLine(round(1, { twin })), /^#1 A\+B ·/);
+  assert.match(roundLine(round(2, { twin })), /^#2 B\+A ·/, "槽位反过来时也是「自己+另一家」");
+});
+
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {
   assert.equal(statePill(state({ status: "running", cur: 3 })).text, "第 3 / 10 轮");
   assert.equal(statePill(state({ status: "signed" })).text, "两家已签收");

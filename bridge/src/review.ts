@@ -1527,6 +1527,8 @@ export interface StartOptions {
   auto?: boolean;
   /** D469：前几轮判过的意见（自动评审用；手评不带）。 */
   history?: ReviewHistoryItem[];
+  /** D470：同一轮的第二家（两家并行评同一个 PR）—— 许可和同一份 diff 再开一条。 */
+  twin?: boolean;
 }
 
 /**
@@ -1560,8 +1562,8 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
   const prNumber = Number(o.pr) || 0;
 
   // D420：同一个号在本会话里正在评，就别再开一条 —— 同一份 diff 白烧一遍 token。
-  // 判在 fetch 之前，跟上面那道闸同一个理由。
-  if (prNumber > 0) {
+  // 判在 fetch 之前，跟上面那道闸同一个理由。（D470 的第二家例外：它就是要在同一份 diff 上并一条。）
+  if (prNumber > 0 && !o.twin) {
     const same = running.find(([, a]) => a.mode === "pr" && a.pr === prNumber && repoKey(a.repo) === repoKey(root));
     if (same) throw new ReviewError("dup_pr", `这个会话已经在评 #${prNumber} 了`, { p1: String(prNumber) });
   }
