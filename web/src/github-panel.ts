@@ -332,7 +332,11 @@ export class GithubPanel {
 
   /** 「在 GitHub 打开」的去向：详情紧跟那一条，列表落在当前页签的列表页。 */
   private headUrl(repo: string): string {
-    if (this.view === "pull" && this.detail) return this.detail.pull.url;
+    if (this.view === "pull") {
+      if (this.detail) return this.detail.pull.url;
+      // 同 issue 分支：详情没到 / 读失败时按号码拼，别退回 this.tab（可能是 issues）。
+      if (repo && this.number) return `https://github.com/${repo}/pull/${this.number}`;
+    }
     if (this.view === "issue") {
       if (this.issueDetail?.issue?.url) return this.issueDetail.issue.url;
       // 详情还没到 / 读失败时别退回 `this.tab` 拼列表：从 issue 卡进来时那一侧可能还停在 pulls，
@@ -693,7 +697,9 @@ export class GithubPanel {
     cells.push(files);
 
     // 讨论：整串列出来（之前只露最后一条，「还有 N 条」还是死的）。一条竖线串起来，谁说的比说了什么轻。
-    if (comments.length) cells.push(commentSection({ items: comments, count: comments.length, truncated: d.commentsTruncated }));
+    // 评论请求失败时桥给的是空数组 + commentsTruncated：只看 length 会把「没取到」画成「没人讨论」。
+    if (comments.length || d.commentsTruncated)
+      cells.push(commentSection({ items: comments, count: comments.length, truncated: d.commentsTruncated }));
 
     const foot = el("div", "ghp-foot");
     if (d.state === "open" && this.host.askAgent) {
