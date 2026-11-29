@@ -224,7 +224,8 @@ try {
   const running = await sweep(page, WIDTHS, "运行中");
   // 这一条是这个 bug 的本体：改前 `flex: 1 1 260px` 预留了 260px，自然宽度明明够，tools 却被挤下去。
   ok(running.some((r) => r.sameRow && r.slack >= 0), "运行中：至少有一档「够宽且同一行」（改前整列都换行）");
-  await page.setViewportSize({ width: 1024, height: 860 });
+  // 960 这一档正好落在「自然宽度够、旧写法却换行」的窗口里，留张图做改前 / 改后的对照。
+  await page.setViewportSize({ width: 960, height: 860 });
   await sleep(200);
   await page.locator(".composer").screenshot({ path: path.join(OUT, "1-running.png") });
 
