@@ -275,7 +275,8 @@ check("修复提示词：第一行带折卡标记与轮次标题", () => {
   // 页面靠围栏把回执折成一张卡（web/src/receipt.ts），纯 JSON 的回复以前会整块摊在对话里。
   assert.match(text, /2–4 行中文小结/);
   assert.match(text, /最后一段/);
-  assert.match(text, /```json/);
+  // 行内不再提围栏，这里钉的是示例围栏那一行（缩进 + ```json 独占一行）
+  assert.match(text, /\n[ \t]+```json\n/);
   assert.doesNotMatch(text, /只输出一个 JSON/);
 });
 
