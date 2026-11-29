@@ -143,6 +143,12 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(41)]);
     return send(200, []);
   }
+  // 代理压到 per_page=10 又剥掉 Link，仓里 30 条：凑满 20 条之后还得确认一页，不能假装到底。
+  if (url.pathname === "/repos/acme/thirty/issues") {
+    const page = Number(url.searchParams.get("page") ?? "1");
+    const from = (page - 1) * 10;
+    return send(200, page <= 3 ? Array.from({ length: 10 }, (_, i) => rows.issue(800 + from + i)) : []);
+  }
   // 只有一页、正好 20 条 issue 又没 Link：凑满 20 条就收工，这不是「没读全」。
   if (url.pathname === "/repos/acme/twenty/issues") {
     return send(200, url.searchParams.get("page") === "1" ? Array.from({ length: 20 }, (_, i) => rows.issue(700 + i)) : []);
@@ -418,4 +424,11 @@ test("issue 列表：正好 20 条、无 Link，不该标成没读全", async ()
   assert.equal(r.status, 200);
   assert.equal(r.body.issues.length, 20);
   assert.equal(r.body.issuesTruncated, false);
+});
+
+test("issue 列表：凑满 20 条后仍确认一页，被压到 10 条也没 Link 时能发现后面还有", async () => {
+  const r = await call(getIssues, { repo: "acme/thirty" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.issues.length, 20);
+  assert.equal(r.body.issuesTruncated, true);
 });

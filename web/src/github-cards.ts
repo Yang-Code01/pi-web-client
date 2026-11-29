@@ -243,10 +243,10 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   /** 号是正文里猜的（`PR #669`）：仓库要会话补全，也得桥确认是真 PR 才留卡。 */
   const guess = link.weak === true;
   /**
-   * 判重集合（`exact`）用的键：kind + 仓库 + 号。猜出来的 `PR #12` 要和正文里那条**PR**链接卡
-   * 对上，但不能跟 `/issues/12/` 那条 issue 卡混为一谈。别拿它去查 `rowCache`，两个 key 空间不通用。
+   * 判重集合（`exact`）用的键：仓库 + 号，**不带 kind**。号在 issue 与 PR 之间共用
+   * （`/issues/12` 也可能返回一只 PR），所以同一个号只该有一张卡；带 kind 会让 `exact.has` 永远为假。
+   * 别拿它去查 `rowCache`：那边的键带 kind，两个 key 空间不通用。
    */
-  // 与 exact 集合同一种拼法（号在 issue / PR 之间共用，不带 kind），否则 exact.has 永远为假。
   const dedupeKey = () => `${link.repo.toLowerCase()}#${number}`;
   /** 标题缓存 / 请求去重的键：带 kind，PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
   const cacheKey = () => cardCacheKey(isIssue ? "issue" : "pull", link.repo, number);

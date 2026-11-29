@@ -851,8 +851,11 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
   let cutShort = false;
   // 有 `Link` 明说「后面还有」：哪怕正好凑满 20 条收工，也确实是没读完。
   let linkSaidMore = false;
+  /** 本次请求只是为了确认「上一页满页是不是真到底」：即便已凑满 20 条也要走完这一趟。 */
+  let confirmMore = false;
   const seen = new Set<number>();
-  while (page !== null && seen.size < ISSUE_LIST_PAGES && rows.length < ISSUE_LIST_LIMIT) {
+  while (page !== null && seen.size < ISSUE_LIST_PAGES && (rows.length < ISSUE_LIST_LIMIT || confirmMore)) {
+    confirmMore = false;
     seen.add(page);
     let pageRes: GithubPage;
     try {
@@ -893,7 +896,11 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
       } else page = next;
     } else if (looksCapped) {
       // 被截断的样子但页数预算用完了：这不是「读到末页」，得在响应里说没读全。
-      if (seen.size < ISSUE_LIST_PAGES) page += 1;
+      if (seen.size < ISSUE_LIST_PAGES) {
+        page += 1;
+        // 满页、又没 Link：这一页到底是不是末页还没确认，就算凑满 20 条也得再问一次。
+        confirmMore = true;
+      }
       else {
         cutShort = true;
         page = null;
@@ -906,11 +913,11 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     login: pick.login || null,
     anonymous: !token,
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
-    // 三种「没读全」：翻页中途出错（cutShort）、超过 20 条被 slice（rows 超限）、
-    // 以及停在中途还没到头（page 非空且「Link 说后面还有」或「本页不足 20 条」）。
-    // 唯一不算的是「正好凑满 20 条、又没有 Link 说还有下一页」—— 那 20 条就是全部。
+    // 没读全的四种情形：翻页中途出错（cutShort）、超过 20 条被 slice（rows 超限）、
+    // 还有一页等确认（confirmMore）、以及停在中途（page 非空且「Link 说后面还有」或「本页不足 20 条」）。
+    // 都不沾才算「这就是全部」。
     issuesTruncated:
-      cutShort || rows.length > ISSUE_LIST_LIMIT || (page !== null && (linkSaidMore || rows.length < ISSUE_LIST_LIMIT)),
+      cutShort || rows.length > ISSUE_LIST_LIMIT || confirmMore || (page !== null && (linkSaidMore || rows.length < ISSUE_LIST_LIMIT)),
   });
 }
 
