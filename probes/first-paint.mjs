@@ -12,7 +12,7 @@
  * 与浏览器自己的叠层顺序一致；只看 `--bg` 不够，白的是 `.list` 的 `--panel`。
  *
  * 用法：
- *   node probes/first-paint.mjs                 # web/dist，深 + 浅两套主题、两个页面
+ *   node probes/first-paint.mjs                 # web/dist，三套主题各一遍、两个页面
  *   node probes/first-paint.mjs --dist /x/dist  # 指别处的构建（worktree）
  *   node probes/first-paint.mjs --delay 800     # 拉长「主题还没挂」的那一段
  *   node probes/first-paint.mjs --rounds 5
@@ -20,17 +20,37 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { THEME_IDS, themeInfo } from "../web/src/theme.ts";
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
 
 const argv = process.argv.slice(2);
-const opt = (name, def) => {
+/** 数字参数一律先校验：缺值 / 非数字 / 越界都当场退出，别让「一轮没跑」冒充通过。 */
+const intArg = (name, def, min) => {
   const i = argv.indexOf(`--${name}`);
-  return i >= 0 ? argv[i + 1] : def;
+  if (i < 0) return def;
+  const raw = argv[i + 1];
+  const n = Number(raw);
+  if (raw === undefined || !Number.isInteger(n) || n < min) {
+    console.error(`--${name} 要一个 ≥${min} 的整数，拿到 ${JSON.stringify(raw)}`);
+    process.exit(2);
+  }
+  return n;
 };
-const DIST = path.resolve(opt("dist", path.join(REPO, "web", "dist")));
-const DELAY = Number(opt("delay", "200"));
-const ROUNDS = Number(opt("rounds", "3"));
+/** 路径参数同理：`--dist` 结尾缺值时不把 undefined 丢给 `path.resolve()`（那里是一整屏栈追踪）。 */
+const pathArg = (name, def) => {
+  const i = argv.indexOf(`--${name}`);
+  if (i < 0) return def;
+  const raw = argv[i + 1];
+  if (!raw) {
+    console.error(`--${name} 要一个路径，拿到 ${JSON.stringify(raw)}`);
+    process.exit(2);
+  }
+  return path.resolve(raw);
+};
+const DIST = pathArg("dist", path.join(REPO, "web", "dist"));
+const DELAY = intArg("delay", 200, 0);
+const ROUNDS = intArg("rounds", 3, 1);
 
 if (!fs.existsSync(path.join(DIST, "peer.html"))) {
   console.error(`没找到 ${path.join(DIST, "peer.html")}：先跑 npm run build:web`);
@@ -45,9 +65,15 @@ const MIME = {
   ".woff2": "font/woff2",
   ".webmanifest": "application/manifest+json",
 };
+/** `/peer` 与 `/` 都要落到各自的 HTML（桥里的 serveStatic 也是这么干的）。 */
+function htmlFor(pathname) {
+  if (pathname === "/peer" || pathname === "/peer/") return "peer.html";
+  if (pathname === "/" || pathname === "") return "index.html";
+  return pathname.slice(1);
+}
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
-  const clean = url.pathname === "/peer" || url.pathname === "/peer/" ? "peer.html" : url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+  const clean = htmlFor(url.pathname);
   const file = path.join(DIST, clean);
   if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end("not found");
   // 慢档只卡 JS：CSS 照常先到，于是「样式已生效、主题还没挂」这一段被拉开成必然可见。
@@ -143,18 +169,18 @@ const PAGES = [
   { url: "/peer", name: "内网通" },
   { url: "/", name: "主界面" },
 ];
-const THEMES = [
-  { id: "mac-midnight", light: false },
-  { id: "mac-light", light: true },
-];
+// 主题表不手抄：`theme.ts` 里加一套（比如以后再来一套深色），这里自动多测一遍就不会漏。
+const THEMES = THEME_IDS.map((id) => ({ id, light: themeInfo(id).light }));
 
-console.log(`首帧颜色守卫：dist=${DIST}  delay=${DELAY}ms  rounds=${ROUNDS}\n`);
+console.log(`首帧颜色守卫：dist=${DIST}  delay=${DELAY}ms  rounds=${ROUNDS}  主题=${THEMES.map((t) => t.id).join(" / ")}\n`);
+let tested = 0;
 for (const p of PAGES) {
   for (const t of THEMES) {
     const label = `${p.name} · ${t.id}`;
     console.log(`${label}`);
     for (let round = 1; round <= ROUNDS; round++) {
       const v = await paint(p.url, t.id);
+      tested++;
       const frames = v.frames ?? [];
       const wrong = frames.filter((f) => frameLight(f) !== t.light);
       const first = frames[0];
@@ -210,5 +236,7 @@ for (const p of PAGES) {
 
 await browser.close();
 server.close();
+// 一轮都没跑成 = 什么都没测，不能跟着 fails===0 一起宣布通过。
+if (tested === 0) bad("一轮都没跑成：什么都没测到");
 console.log(`\n${fails === 0 ? "GREEN" : "RED"}：${fails === 0 ? "两个页面首帧都没画错色" : `${fails} 处不对`}（dist=${DIST}）`);
 process.exit(fails === 0 ? 0 : 1);
