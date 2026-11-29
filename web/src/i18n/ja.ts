@@ -4649,7 +4649,7 @@ export const ja: Dict = {
   "#2 {p1} 评": "#2 {p1} レビュー",
   "#3 有意见就修 → 提交": "#3 指摘があれば修正 → コミット",
   "#4 A 复评 …": "#4 A が再レビュー …",
-  "checks 全绿 + mergeable 才合，用 merge commit": "checks が全て成功かつ mergeable のときだけ、merge commit でマージ",
+  "checks 全绿才合；有冲突先解、跑完检查再合，用 merge commit": "checks が全て成功したらマージ。コンフリクトは先に解消し、merge commit でマージ",
   "HEAD 之前未提交的改动": "HEAD より前の未コミット変更",
   "按当前分支": "現在のブランチに従う",
   "按下开始之后会发生什么": "開始すると何が起きるか",

@@ -318,9 +318,16 @@ check("合并提示词：先解冲突、跑检查、合完删本次新建的检�
   assert.match(text, /--json state,mergeable,isDraft,baseRefName/);
   assert.match(text, /--json state -q \.state/);
   assert.doesNotMatch(text, /--json merged/);
-  assert.match(text, /git merge origin\//);
-  assert.match(text, /git push origin feat\/x/);
+  assert.match(text, /git -C ".*" merge origin\//);
+  assert.match(text, /git -C ".*" push origin feat\/x/);
   assert.match(text, /gh pr checks 747 --watch/, "推过代码要等新一轮 checks 跑完再合");
+  // 不 cd 进去：shell cwd 不保证跨调用保留，cd 进别处会把 base 合进别的检出。
+  assert.match(text, /不要 `cd` 进去/);
+  // 没有 CI 的仓库不能只靠“没 checks 就算过”：本地检查至少真跑过一项，否则不许自动合。
+  assert.match(text, /至少真跑过一项/);
+  assert.match(text, /没有任何可跑的检查/);
+  assert.match(text, /pwd -P/);
+  assert.doesNotMatch(text, /`cd "\/repo-wt\/feat\/x"`/);
   assert.match(text, /不要拉本地 main/);
 });
 
