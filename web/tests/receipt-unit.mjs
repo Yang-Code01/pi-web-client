@@ -117,6 +117,13 @@ test("顶层数组（老会话整条就是数组）也认，与桥端 verdictLis
   assert.equal(tailed.receipt.items[0].why, "含 ] 的说明");
 });
 
+test("正文里有落单的半角引号也不影响尾扫（引号只在 JSON 里算字符串边界）", () => {
+  const cut = receiptIn(`结论是"修了\n${JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed", why: "没动别处" }] })}`);
+  assert.ok(cut);
+  assert.equal(cut.prose, '结论是"修了');
+  assert.equal(cut.receipt.fixed, 1);
+});
+
 test("条目很多（超过旧窗口 40）时尾扫也认得出外层括号", () => {
   const many = Array.from({ length: 60 }, (_, i) => ({ path: `f${i}.ts`, verdict: "fixed", why: `第 ${i} 条` }));
   const cut = receiptIn(`小结。\n${JSON.stringify({ verdicts: many })}`);

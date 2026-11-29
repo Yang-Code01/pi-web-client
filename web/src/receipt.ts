@@ -114,6 +114,9 @@ export function asReceipt(raw: unknown): ReceiptView | null {
  * 从后往前数括号要设窗口，条目一多外层 `{[` 就落在窗口外；顺着扫一遍只记
  * 深度归零后重新开张的位置，O(n) 且不受条数影响。末尾还有没收拢的括号 /
  * 没闭合的字符串时返回 -1。
+ *
+ * 引号只在 JSON 内部（depth > 0）才当字符串边界：正文里一个落单的 `"` 会让
+ * 「串到尾」的旧写法把整份回执当成字符串，反而折不回去。
  */
 function lastTopLevelStart(src: string): number {
   let depth = 0;
@@ -128,8 +131,10 @@ function lastTopLevelStart(src: string): number {
       else if (ch === '"') inStr = false;
       continue;
     }
-    if (ch === '"') inStr = true;
-    else if (ch === "{" || ch === "[") {
+    if (ch === '"') {
+      // 正文里的引号不属于 JSON，别让它把后面的回执吞进字符串。
+      if (depth > 0) inStr = true;
+    } else if (ch === "{" || ch === "[") {
       if (depth === 0) last = i;
       depth += 1;
     } else if (ch === "}" || ch === "]") {
