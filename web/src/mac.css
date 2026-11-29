@@ -487,6 +487,12 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
 html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not(:disabled):hover * {
   color: inherit;
 }
+/* 例外：行内自己带不透明背景的表单控件（`.pm-input`，置顶菜单「重命名」的就地输入框：底 `--panel`、
+   字 `--text`）。它们不坐在强调色上，跟着换成 `--accent-ink` 就变成深字压深底 —— 深色主题 + 绿色强调色下
+   整个名字看不见。这类控件自带背景，保持它自己那套墨色才是对的（D464）。 */
+html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not(:disabled):hover :is(input, textarea, select) {
+  color: var(--text);
+}
 
 /* 右栏的卡片（需要你 / 执行）：发丝线 + 圆角，悬停微微浮起。 */
 html[data-ui="mac"] .queue > * { border-radius: 12px; }

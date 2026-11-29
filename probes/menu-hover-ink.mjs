@@ -158,18 +158,18 @@ const audit = (page, rootSel) =>
 const worst = (items) => items.slice().sort((a, b) => a.ratio - b.ratio)[0];
 const describe = (items) => items.map((i) => `${i.cls}「${i.text}」${i.ratio}`).join(" / ");
 
-/** 主题的强调色算成 rgb：`--accent` 可能是 hex / `color-mix()`，借一个隐藏元素让浏览器解析。 */
-const accentOf = (page) =>
-  page.evaluate(() => {
+/** 主题里的 `--xxx` 算成 rgb：可能是 hex / `color-mix()`，借一个隐藏元素让浏览器解析。 */
+const varColor = (page, name) =>
+  page.evaluate((name) => {
     const host = document.querySelector("#app") ?? document.body;
     const s = document.createElement("span");
-    s.style.color = "var(--accent)";
+    s.style.color = `var(${name})`;
     s.style.display = "none";
     host.append(s);
     const c = getComputedStyle(s).color;
     s.remove();
     return c;
-  });
+  }, name);
 /** `rgb(48, 209, 88)` / `rgba(48,209,88,.9)` → `48,209,88`：hover 底色都是实色，比颜色不看 alpha。 */
 const rgbKey = (c) =>
   (String(c).match(/rgba?\(([^)]+)\)/)?.[1] ?? "")
@@ -178,6 +178,20 @@ const rgbKey = (c) =>
     .slice(0, 3)
     .map((n) => Math.round(Number(n)))
     .join(",");
+/** 两个颜色之间的 WCAG 对比（自己带背景的元素探针里只量一对，就手算这一份）。 */
+const contrastOf = (a, b) => {
+  const lum = (c) => {
+    const f = (v) => {
+      const x = v / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const pick = (c) => (String(c).match(/rgba?\(([^)]+)\)/)?.[1] ?? "").split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number);
+  const l1 = lum(pick(a));
+  const l2 = lum(pick(b));
+  return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+};
 
 /** 三套主题 × 强调色：绿色（用户截图那颗，深字 ink）+ 深色主题的默认蓝（白字 ink）。 */
 const CASES = [
@@ -239,7 +253,8 @@ try {
     await page.waitForSelector('[data-act="jira"]', { timeout: 20000 });
     const got = await page.evaluate(() => document.documentElement.dataset.theme);
     check(`${label}：主题真的切过去了`, got === theme, got);
-    const accentRgb = await accentOf(page);
+    const accentRgb = await varColor(page, "--accent");
+    const textRgb = await varColor(page, "--text");
 
     /* ---- 1. Jira「交给 agent」菜单 ---- */
     await page.click('[data-act="jira"]');
@@ -304,6 +319,7 @@ try {
     await settled.hover();
     await sleep(180);
     const settledAudit = await audit(page, ".remind-pop .remind-row.settled");
+    check(`${label}：已读行 hover 后至少两处字可量`, settledAudit.items.length >= 2, describe(settledAudit.items));
     for (const it of settledAudit.items) check(`${label}：已读行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg} / 不透明度 ${it.opacity}）`);
     await shotOf(".remind-pop", "remind-settled");
 
@@ -351,8 +367,79 @@ try {
         it.ratio >= FLOOR,
         `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`,
       );
+    check(`${label}：笔记交接菜单有两行字可量`, noteAudit.items.length >= 2, describe(noteAudit.items));
     await shotOf("[data-probe-note-handoff]", "note-handoff");
     await page.evaluate(() => document.querySelectorAll("[data-probe-note-handoff]").forEach((n) => n.remove()));
+
+    /* ---- 5. 行内带自己背景的控件：置顶菜单「重命名」的就地输入框（`.pm-input`）----
+       这一行 hover 时整行涂成强调色，但输入框自带 `--panel` 底、`--text` 字；兜底那条 `* { color: inherit }`
+       要是不放过表单控件，深色主题 + 绿色强调色下就是深字压深底（`.pm-input` 在 `pinmenu.ts:72`、
+       样式在 `styles.css:3819`）。标记照 `pinmenu.ts:39/47/72` 抄。 */
+    await page.evaluate(() => {
+      document.querySelectorAll("[data-probe-pin-menu]").forEach((n) => n.remove());
+      const pop = document.createElement("div");
+      pop.className = "pin-menu";
+      pop.setAttribute("role", "menu");
+      pop.setAttribute("data-mac-surface", "menu"); // = markSurface(el("div", "pin-menu"), "menu")
+      pop.dataset.probePinMenu = "1";
+      pop.style.position = "fixed";
+      pop.style.left = "40px";
+      pop.style.top = "280px";
+      pop.style.zIndex = "9999";
+      const row = (act, text) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `pm-item${act === "edit" ? " editing" : ""}`;
+        b.dataset.act = act;
+        b.setAttribute("role", "menuitem");
+        const ico = document.createElement("span");
+        ico.className = "pm-ico";
+        ico.textContent = act === "edit" ? "✎" : "▣";
+        b.append(ico);
+        if (act === "edit") {
+          const input = document.createElement("input");
+          input.className = "pm-input";
+          input.type = "text";
+          input.value = "重命名这一行";
+          b.append(input);
+        } else {
+          const t = document.createElement("span");
+          t.className = "pm-text";
+          t.textContent = text;
+          b.append(t);
+        }
+        pop.append(b);
+        return b;
+      };
+      row("archive", "归档");
+      row("edit");
+      (document.querySelector("#app") ?? document.body).append(pop);
+    });
+    await page.locator("[data-probe-pin-menu] .pm-item.editing").hover();
+    await sleep(180);
+    const editRow = await audit(page, "[data-probe-pin-menu] .pm-item.editing");
+    check(
+      `${label}：重命名行 hover 的底色是强调色`,
+      rgbKey(editRow.hoverBg) === rgbKey(accentRgb),
+      `${editRow.hoverBg} vs --accent ${accentRgb}`,
+    );
+    const editInk = await page.evaluate(() => {
+      const input = document.querySelector("[data-probe-pin-menu] input.pm-input");
+      const cs = getComputedStyle(input);
+      return { color: cs.color, bg: cs.backgroundColor };
+    });
+    check(
+      `${label}：重命名输入框 hover 时没被换成 accent-ink`,
+      rgbKey(editInk.color) === rgbKey(textRgb),
+      `${editInk.color} vs --text ${textRgb}（accent-ink ${accentRgb}）`,
+    );
+    check(
+      `${label}：重命名输入框的字读得出`,
+      contrastOf(editInk.color, editInk.bg) >= FLOOR,
+      `${contrastOf(editInk.color, editInk.bg)}:1（字 ${editInk.color} / 底 ${editInk.bg}）`,
+    );
+    await shotOf("[data-probe-pin-menu]", "pin-edit");
+    await page.evaluate(() => document.querySelectorAll("[data-probe-pin-menu]").forEach((n) => n.remove()));
     await ctx.close();
   }
 
