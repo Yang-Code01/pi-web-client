@@ -19,6 +19,7 @@ const {
   AutoRunner,
   checksGate,
   clampRounds,
+  clampRoundsForEdit,
   mergeResult,
   dismissalMarks,
   fixPrompt,
@@ -1121,6 +1122,150 @@ check("留存预算：自动轮次不占手动记录的那 20 条", () => {
   const many = { repo: "/r", marks: {}, runs: Array.from({ length: AUTO_RUN_KEEP + 3 }, (_, i) => autos(i)) };
   trimRuns(many);
   assert.equal(many.runs.length, AUTO_RUN_KEEP);
+});
+
+// ---------------------------------------------------------------- 停止收口 / 运行中改后续轮次
+
+check("运行中改轮数：不能低于已经开始的轮次，也不能低于双签", () => {
+  assert.equal(clampRoundsForEdit(1, 3), 3);
+  assert.equal(clampRoundsForEdit(5, 3), 5);
+  assert.equal(clampRoundsForEdit(99, 3), 30);
+  assert.equal(clampRoundsForEdit(0, 0), 2);
+});
+
+check("老记录迁移：父状态 stopped/failed 的悬挂 running 轮次按父状态收口，paused 不动", () => {
+  const stopped = normalizeAuto({ session: "s", status: "stopped", endedAt: "2026-01-01T00:00:00.000Z", rounds: [{ n: 1, status: "running" }] });
+  assert.equal(stopped.rounds[0].status, "stopped");
+  assert.equal(stopped.rounds[0].note, "migrated");
+  assert.equal(stopped.rounds[0].finishedAt, "2026-01-01T00:00:00.000Z");
+  const failed = normalizeAuto({ session: "s", status: "failed", rounds: [{ n: 1, status: "running" }] });
+  assert.equal(failed.rounds[0].status, "failed");
+  const paused = normalizeAuto({ session: "s", status: "paused", wait: "review", rounds: [{ n: 1, status: "running" }] });
+  assert.equal(paused.rounds[0].status, "running", "暂停是等人，继续时这一轮要接着跑");
+});
+
+await checkAsync("停止评审：当前轮落成 stopped，不再挂在 running 上", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await flush();
+  runner.stop(S);
+  const st = runner.get(S);
+  assert.equal(st.status, "stopped");
+  assert.equal(st.rounds[0].status, "stopped");
+  assert.equal(st.rounds[0].note, "user-stopped");
+  assert.ok(st.rounds[0].finishedAt);
+  assert.equal(host.finished.at(-1).status, "stopped");
+});
+
+await checkAsync("停止修复：等它改完再收，轮次原状态保留", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  host.state.running = true;
+  runner.stop(S);
+  assert.equal(runner.get(S).status, "running", "还在改，先显示停止中");
+  assert.equal(runner.get(S).rounds[0].status, "findings", "这一轮还没结论，不能提前改写");
+  host.state.running = false;
+  runner.tick();
+  await flush();
+  assert.equal(runner.get(S).status, "stopped");
+  assert.equal(runner.get(S).rounds[0].status, "findings", "修复轮原有的「有意见」保留下来");
+});
+
+await checkAsync("失败原因：进度里的 errorCode / error 落进轮次", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await flush();
+  const run = host.runs.at(-1);
+  host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0, errorCode: "child_failed", error: "worker 挂了" });
+  runner.tick();
+  await flush();
+  const r = runner.get(S).rounds[0];
+  assert.equal(r.errorCode, "child_failed");
+  assert.equal(r.error, "worker 挂了");
+});
+
+await checkAsync("运行中改后续轮次：改 config 不动已开始的轮次，重跑用轮次固化的模型", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5, maxRounds: 10 }) });
+  await flush();
+  const st = runner.get(S);
+  const out = runner.update(S, {
+    models: { a: { provider: "p", model: "a2", label: "A2" }, b: { provider: "p", model: "b2", label: "B2" } },
+    maxRounds: 6,
+  });
+  assert.equal(out.ok, true);
+  assert.equal(st.config.maxRounds, 6);
+  assert.equal(st.rounds[0].model, "a", "已经开始的轮次不跟着改");
+  // 第一轮失败 → 继续同号重跑：仍然用轮次里固化的 a，不用刚改的 a2
+  const run = host.runs.at(-1);
+  host.progressMap.set(run.runId, { status: "failed", findings: [], tokens: 0 });
+  runner.tick();
+  await flush();
+  assert.equal(st.status, "paused");
+  runner.continue(S);
+  await flush();
+  assert.equal(host.runs.at(-1).model.model, "a");
+  // 这一轮重跑完（干净）才会开下一轮：下一轮才用刚改的 B2
+  host.state.head = "s1";
+  await finishRound(runner, host, []);
+  assert.equal(host.runs.at(-1).model.model, "b2");
+});
+
+await checkAsync("运行中改轮数：夹到当前轮，不能把上限改到历史里", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await flush(); // cur=1
+  assert.equal(runner.update(S, { maxRounds: 1 }).state.config.maxRounds, 2);
+  assert.equal(runner.update(S, { maxRounds: 99 }).state.config.maxRounds, 30);
+});
+
+await checkAsync("2 倍水位：当前轮跑完再暂停，不取消当前轮", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await flush();
+  assert.deepEqual([...runner.runningSessions()], [S]);
+  assert.equal(runner.pauseForMemory(), 1);
+  // 幂等：同一个 tick 再来一次不能再落盘 / 广播
+  assert.equal(runner.pauseForMemory(), 0);
+  let st = runner.get(S);
+  assert.equal(st.status, "running", "当前轮还在跑，不能立刻 paused");
+  assert.equal(st.pauseAfterRound, true);
+  assert.equal(st.reasonCode, "memory-2x");
+  assert.equal(st.wait, "review", "当前轮还在跑");
+  assert.equal(st.rounds[0].status, "running", "不取消当前轮");
+  assert.equal(host.cancelled.length, 0);
+  assert.deepEqual([...runner.runningSessions()], [S]);
+  // 这一轮跑完（零意见）之后才落 paused，且不再开下一轮
+  host.state.head = "s1";
+  await finishRound(runner, host, []);
+  st = runner.get(S);
+  assert.equal(st.status, "paused");
+  assert.equal(st.reasonCode, "memory-2x");
+  assert.equal(st.rounds.length, 1, "没有开始下一轮");
+  assert.equal(host.cancelled.length, 0);
+});
+
+await checkAsync("停止与轮数上限同时发生：停止优先", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  const state = normalizeAuto({
+    session: S,
+    status: "running",
+    cur: 2,
+    stopping: true,
+    config: cfg({ mode: "pr", pr: 5, maxRounds: 2 }),
+    rounds: [round(1, "clean", "s0"), round(2, "clean", "s1")],
+  });
+  runner["states"].set(S, state);
+  await runner["beginRound"](state);
+  assert.equal(state.status, "stopped", "不能落成 paused max-rounds");
 });
 
 // ---------------------------------------------------------------- 合并前的两道闸

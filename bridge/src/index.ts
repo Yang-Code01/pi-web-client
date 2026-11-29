@@ -3015,6 +3015,11 @@ async function main(): Promise<void> {
   };
 
   const autoRunner = new AutoRunner(autoHost);
+  // D462：生命周期三把刀问 AutoRunner 要豁免名单；2 倍水位也只暂停编排，不取消当前轮。
+  sessions.setAutoReviewLifecycle({
+    active: () => autoRunner.runningSessions(),
+    pauseForMemory: () => autoRunner.pauseForMemory(),
+  });
   setInterval(() => autoRunner.tick(), 800).unref?.();
   const autoResumed = autoRunner.resume();
   if (autoResumed) log(`auto-review resumed ${autoResumed} run(s)`);
@@ -4135,7 +4140,12 @@ async function main(): Promise<void> {
           // the old one).
           case "runtime.settings": {
             if (!(await requireStepUp())) return;
-            const saved = writeLifecycle({ idleMs: msg.idleMs, archiveIdleMs: msg.archiveIdleMs, watermarkBytes: msg.watermarkBytes });
+            const saved = writeLifecycle({
+              idleMs: msg.idleMs,
+              archiveIdleMs: msg.archiveIdleMs,
+              watermarkBytes: msg.watermarkBytes,
+              autoReviewExempt: msg.autoReviewExempt,
+            });
             send({ type: "runtime.stats", ...(await sessions.runtimeStats()), saved: saved !== null });
             return;
           }
@@ -4802,6 +4812,23 @@ async function main(): Promise<void> {
                 send({ type: "review.auto", sessionId: session, state: autoRunner.read(session), error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
               }
             })();
+            return;
+          }
+          case "review.auto.update": {
+            const session = String(msg.sessionId ?? "");
+            const models = msg.models;
+            const input: { models?: { a: { provider: string; model: string; label: string }; b: { provider: string; model: string; label: string } }; maxRounds?: number } = {};
+            if (models && typeof models === "object") {
+              const read = (slot: "a" | "b") => {
+                const raw = (models as Record<string, unknown>)[slot];
+                const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+                return { provider: String(row.provider ?? ""), model: String(row.model ?? ""), label: String(row.label ?? "") };
+              };
+              input.models = { a: read("a"), b: read("b") };
+            }
+            if (msg.maxRounds !== undefined) input.maxRounds = Number(msg.maxRounds);
+            const out = autoRunner.update(session, input);
+            send({ type: "review.auto", sessionId: session, state: out.state, error: out.error, code: out.code });
             return;
           }
           case "review.auto.stop":

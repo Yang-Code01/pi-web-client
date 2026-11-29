@@ -250,6 +250,16 @@ export interface SleepSkipped {
   why: "running";
 }
 
+/**
+ * D462：自动评审给生命周期规则的一张通行证。`active` 是「正在被自动评审看着」的会话，
+ * `pauseForMemory` 是 2 倍水位那一下（只暂停编排，不取消当前轮）。桥把 AutoRunner 接在这里，
+ * 会话管理器因此不必知道评审怎么跑。
+ */
+export interface AutoReviewLifecycle {
+  active(): Set<string>;
+  pauseForMemory(): number;
+}
+
 export interface SessionState {
   id: string;
   name: string;
@@ -3498,6 +3508,8 @@ export class SessionManager extends EventEmitter {
   private cli: string;
   /** Loopback origin the child posts to; null disables the whole loopback channel. */
   private loopbackUrl: string | null;
+  /** D462：自动评审的豁免名单与 2 倍水位动作，由 index.ts 在 AutoRunner 建好后接上。 */
+  private autoReview: AutoReviewLifecycle | null = null;
 
   constructor(cli: string, loopbackUrl: string | null = null) {
     super();
@@ -5075,7 +5087,12 @@ export class SessionManager extends EventEmitter {
       sessions,
       // Only what the panel shows and may edit. The full `Lifecycle` also carries `abortGraceMs`,
       // which is a test seam (D120 §3): it is not sent to the page.
-      lifecycle: { idleMs: cfg.idleMs, archiveIdleMs: cfg.archiveIdleMs, watermarkBytes: cfg.watermarkBytes },
+      lifecycle: {
+        idleMs: cfg.idleMs,
+        archiveIdleMs: cfg.archiveIdleMs,
+        watermarkBytes: cfg.watermarkBytes,
+        autoReviewExempt: cfg.autoReviewExempt,
+      },
     };
   }
 
@@ -5100,6 +5117,14 @@ export class SessionManager extends EventEmitter {
     }
     await Promise.all(pending);
     return { slept, skipped };
+  }
+
+  /**
+   * D462：接上自动评审。用 setter 而不是构造函数参数，是因为 AutoRunner 的 host 反过来要问
+   * SessionManager 要会话 —— 两边同时构造会绕成一个环。
+   */
+  setAutoReviewLifecycle(hook: AutoReviewLifecycle): void {
+    this.autoReview = hook;
   }
 
   /**
@@ -5145,13 +5170,20 @@ export class SessionManager extends EventEmitter {
    */
   private async lifecycleTick(): Promise<void> {
     const cfg = lifecycle();
+    // D462：豁免开着时，正在自动评审的会话不进三把刀的候选名单。关掉就和改动前完全一样。
+    const active = cfg.autoReviewExempt ? this.autoReview?.active() ?? new Set<string>() : new Set<string>();
     this.endStuckRuns(cfg);
-    this.sleepIdleSessions(cfg);
+    this.sleepIdleSessions(cfg, active);
     // 归档后释放（D430）：插在空闲之后、采样之前 —— 归档比空闲更确定，但奔跑的一轮、
     // 挂着的审批仍按各自的规则，采样那一套不该先花力气去量一条马上要走的会话。
-    await this.releaseArchivedSessions(cfg);
+    await this.releaseArchivedSessions(cfg, active);
     const stats = await this.runtimeStats();
-    this.sleepOverCap(cfg, stats);
+    this.sleepOverCap(cfg, stats, active);
+    // 2 倍水位是最后一道保险：会话这边已经没有可睡的（或越睡越醒），只暂停自动评审的后续轮次，
+    // 不取消正在跑的那一轮 —— 取消会把它变成「这一轮失败」，正是要避免的事。
+    if (cfg.autoReviewExempt && !stats.unavailable && stats.totalBytes !== null && stats.totalBytes > cfg.watermarkBytes * 2) {
+      this.autoReview?.pauseForMemory();
+    }
     this.emit("runtime", stats);
   }
 
@@ -5167,7 +5199,7 @@ export class SessionManager extends EventEmitter {
    * a session longer, and only while nobody is in front of a page *and* the card is itself that old
    * (#82) — a card cannot be expired by an absence that started before it existed.
    */
-  private sleepIdleSessions(cfg: Lifecycle): void {
+  private sleepIdleSessions(cfg: Lifecycle, active: Set<string>): void {
     // Whether a pending approval is still worth keeping is a fact about the person, not the session:
     // as long as some page is in front, nothing expires (#82).
     const unattended = absentFor();
@@ -5178,10 +5210,13 @@ export class SessionManager extends EventEmitter {
         // `running` guard: that turn is exactly what sits there waiting on nobody (#82).
         // 随手问 is the exception (#365): a question parked in its dialog is not a reason to take
         // the process down — only the person pressing 暂停 ends it.
+        // D462：自动评审会跳过下面的空闲回收，但审批 / ask 的过期是另一条规则，不能一起跳。
         if (s.state.scratch) continue;
         if (unattended > cfg.idleMs) s.expireUnattended(cfg);
         continue;
       }
+      // D462：自动评审看上的会话，空闲回收不动它；评审自己的 worker 在跑，pi 只是等着。
+      if (active.has(s.state.id)) continue;
       if (s.state.running) continue;
       // 随手问 gets its own, longer rule (#86): zero explicitly means never auto-sleep.
       const idleMs = s.state.scratch ? cfg.scratchIdleMs : cfg.idleMs;
@@ -5196,11 +5231,12 @@ export class SessionManager extends EventEmitter {
    * （交给人，120 分钟那条规则管）、有人正看着的只睡不丢对象（页面还能翻到它的转录）。
    * 没有会话文件的（页面里新建、还没落盘）进程收掉、对象留着：丢了就真的什么都没有了。
    */
-  private async releaseArchivedSessions(cfg: Lifecycle): Promise<void> {
+  private async releaseArchivedSessions(cfg: Lifecycle, active: Set<string>): Promise<void> {
     if (cfg.archiveIdleMs <= 0) return;
     const now = Date.now();
     const due: Session[] = [];
     for (const [id, s] of this.sessions) {
+      if (active.has(id)) continue;
       if (s.state.scratch || !this.manage.isArchived(id)) continue;
       const since = this.manage.archivedSince(id);
       // 启动补写之前不会走到这里；没有戳就等于没有倒计时，别拿随便一个时间当起点。
@@ -5236,7 +5272,7 @@ export class SessionManager extends EventEmitter {
    * the panel may say 「不可用」, the two rules next to this one do not need the numbers and still run.
    * One live pi always stays, so the bridge cannot reap its way to zero.
    */
-  private sleepOverCap(cfg: Lifecycle, stats: RuntimeStats): void {
+  private sleepOverCap(cfg: Lifecycle, stats: RuntimeStats, active: Set<string>): void {
     // One live pi is always left standing, so with one (or none) this level may not touch anything.
     if (stats.running <= 1) return;
     if (stats.unavailable || stats.totalBytes === null) {
@@ -5254,6 +5290,8 @@ export class SessionManager extends EventEmitter {
       const session = this.sessions.get(row.id);
       // No bytes means the table did not list this pid: reaping it would not move the total.
       if (!session?.live || row.bytes === undefined) continue;
+      // D462：自动评审中的会话不吃水位这一刀；2 倍那一档由上面的 pauseForMemory 负责。
+      if (active.has(row.id)) continue;
       if (row.running || session.approvals.size || session.asks.size) continue;
       // Never a candidate (#86): the memory figure does not get to decide this one's fate.
       if (session.state.scratch) continue;
