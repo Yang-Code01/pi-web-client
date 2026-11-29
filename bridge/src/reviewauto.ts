@@ -1514,7 +1514,10 @@ export class AutoRunner {
       // 只剩非阻塞意见：不再开修复轮。它们会跟着后面真需要改的那一轮一起修；没那一轮就留在
       // 面板上（记 `advisory`），不拿「还有 3 条 low」拖住签收 —— 那也是这次 27 轮的大头。
       round.status = "clean";
-      round.note = round.notReported ? "unreviewed" : findings.length ? "advisory" : "";
+      // 只带一条说明：没评全 / 只剩非阻塞 / 真零意见。
+      round.note = "";
+      if (round.notReported) round.note = "unreviewed";
+      else if (findings.length) round.note = "advisory";
       this.save(state);
       // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
       // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。

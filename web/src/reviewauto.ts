@@ -84,6 +84,39 @@ export interface AutoRoundView {
 
 export type AutoStatus = "running" | "paused" | "signed" | "merged" | "stopped" | "failed";
 
+/** 两家并意见时，「同一处」的容差：与桥端 `MERGE_LINES` 同一个口径（D470）。 */
+export const MERGE_LINES = 2;
+
+/**
+ * 一轮里两家的意见并在一次（D470）：先按 key 认，第二家再按「同文件同类别、行号差 ≤ MERGE_LINES」并掉。
+ *
+ * 桥端 `findingsFor()` 就是按这个口径发修复提示词的。页面若按另一套去重，轮次详细窗里会
+ * 出现两条几乎相同的意见，与实际只修了一条对不上。
+ */
+export function mergeTwinFindings(main: readonly ReviewFinding[], twin: readonly ReviewFinding[]): ReviewFinding[] {
+  const out: ReviewFinding[] = [];
+  const seen = new Set<string>();
+  const keyOf = (f: ReviewFinding): string => String(f.key ?? "") || `${f.path}:${f.startLine}`;
+  for (const f of main) {
+    const k = keyOf(f);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(f);
+  }
+  for (const f of twin) {
+    const k = keyOf(f);
+    if (seen.has(k)) continue;
+    const line = Number(f.startLine) || 0;
+    const same = out.some(
+      (x) => x.path === f.path && x.category === f.category && Math.abs((Number(x.startLine) || 0) - line) <= MERGE_LINES,
+    );
+    if (same) continue;
+    seen.add(k);
+    out.push(f);
+  }
+  return out;
+}
+
 export interface AutoStateView {
   session: string;
   status: AutoStatus;

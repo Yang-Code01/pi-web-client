@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
+const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -123,6 +123,20 @@ test("一轮的标题行：只剩非阻塞意见 / 有文件没交代，各说�
   // 有阻塞意见的那一轮：低级别噪声也列在总数里，不能让人以为「5 条都很严重」。
   assert.match(roundResult(round(2, { status: "findings", findings: 5, blocking: 2 })), /5 条意见（2 条阻塞）/);
   assert.match(roundResult(round(2, { status: "findings", findings: 2 })), /^2 条意见$/);
+});
+
+test("两家并意见：同文件同类别、行号挨着的并成一条（跟桥端一个口径）", () => {
+  const f = (key, line, content, category = "bug") => ({ key, path: "a.ts", startLine: line, endLine: line, category, content });
+  const main = [f("k1", 10, "数组越界"), f("k2", 40, "别的问题")];
+  const merged = mergeTwinFindings(main, [f("k9", 11, "越界读了一格"), f("k8", 42, "同一个问题的另一种说法")]);
+  assert.deepEqual(merged.map((x) => x.key), ["k1", "k2"], "差 1 行、差 2 行都并掉");
+  const near3 = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 13, "另一处")]);
+  assert.deepEqual(near3.map((x) => x.key), ["k1", "k2"], "差 3 行超出容差，是两件事");
+  const far = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 60, "另一处")]);
+  assert.deepEqual(far.map((x) => x.key), ["k1", "k2"], "隔得远的是两件事");
+  const other = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 10, "写法", "style")]);
+  assert.equal(other.length, 2, "类别不同不并");
+  assert.deepEqual(mergeTwinFindings(main, [f("k1", 10, "数组越界")]).map((x) => x.key), ["k1", "k2"], "同 key 不重复进");
 });
 
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {

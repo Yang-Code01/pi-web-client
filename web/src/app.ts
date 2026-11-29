@@ -79,7 +79,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
+import { AutoRoundSheet, AutoSettingsSheet, mergeTwinFindings, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
 import { PrSheet, type PrInfo } from "./pr-sheet.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -20788,13 +20788,8 @@ export class App {
     const main = one(round.runId);
     const twin = one(round.twin?.runId ?? "");
     if (!main || !twin) return main ?? twin;
-    const seen = new Set<string>();
-    const findings = [...(main.findings ?? []), ...(twin.findings ?? [])].filter((f) => {
-      const key = String((f as { key?: string }).key ?? "") || `${f.path}:${f.startLine}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    // 两家各一条 run：并意见的口径跟桥端 `findingsFor()` 一样（同文件同类别、行号差 ≤ 2 也并）。
+    const findings = mergeTwinFindings(main.findings ?? [], twin.findings ?? []);
     return { ...main, findings, tokens: (main.tokens ?? 0) + (twin.tokens ?? 0) };
   }
 
