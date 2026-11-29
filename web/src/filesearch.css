@@ -58,35 +58,6 @@
   display: none;
 }
 
-.fse-chips {
-  flex: none;
-  display: flex;
-  gap: 6px;
-}
-
-.fse-chip {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--panel-3);
-  color: var(--dim);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.fse-chip:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
-}
-
-.fse-chip.on {
-  border-color: var(--accent-dim);
-  background: var(--accent-bg);
-  color: var(--text);
-}
-
 /* ---------------------------------------------------------------- 结果表 */
 
 .fse-console .sys-pane {
@@ -126,6 +97,86 @@
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* 表头三列是按钮（#777）：没选中的列也常驻一个灰 ⇅（「这列能点」），选中的那列亮起 + ▲/▼。
+   按钮自己不带边框、背景，视觉上还是表头那行小字，只是能点。
+   外层 .fse-hcell 才是网格子项，带 role="columnheader"（aria-sort 只能写在这一层）。 */
+.fse-hcell {
+  display: flex;
+  min-width: 0;
+}
+
+.fse-hbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+/* 数字列原本右对齐：标签跟着贴右边，箭头在名字左侧，跟内容列对得上。 */
+.fse-hcell.fse-c3,
+.fse-hcell.fse-c4 {
+  justify-content: flex-end;
+}
+
+.fse-hcell.fse-c3 .fse-hbtn,
+.fse-hcell.fse-c4 .fse-hbtn {
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+/* 位置列没有排序入口：「位置」就只是一行表头字。 */
+.fse-hbtn--static {
+  padding: 2px 0;
+  cursor: default;
+}
+
+.fse-hbtn__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fse-hbtn:hover {
+  color: var(--text);
+}
+
+.fse-hbtn.on {
+  color: var(--text);
+}
+
+.fse-sort-ic {
+  flex: none;
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.45;
+}
+
+.fse-hbtn:hover .fse-sort-ic,
+.fse-hbtn.on .fse-sort-ic {
+  opacity: 1;
+}
+
+.fse-hbtn.on .fse-sort-ic {
+  color: var(--accent);
+}
+
+.fse-hbtn:focus-visible {
+  outline: 2px solid var(--accent-dim);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .fse-body {
@@ -353,14 +404,26 @@
 
 /* 窄版看自己的宽度，不看视口（D263）：弹层嵌在什么容器里都成立。 */
 @container (max-width: 620px) {
-  .fse-headrow,
   .fse-row {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, max-content);
   }
 
-  .fse-c2,
-  .fse-c3,
-  .fse-c4 {
+  /* 只隐藏列表里的列；表头不跟着藏 —— 藏了之后「大小 / 修改时间」两列就再也点不到，
+     而默认排序偏偏是修改时间：窄版会按一个看不见的列排、还没有入口（评审提的回归）。 */
+  .fse-body .fse-c2,
+  .fse-body .fse-c3,
+  .fse-body .fse-c4 {
+    display: none;
+  }
+
+  /* 所以窄版的表头改成一条排序条：三颗按钮横排，位置列与行尾占位收起。 */
+  .fse-headrow {
+    grid-template-columns: repeat(3, max-content);
+    column-gap: 16px;
+  }
+
+  .fse-headrow .fse-c2,
+  .fse-headrow .fse-c5 {
     display: none;
   }
 }

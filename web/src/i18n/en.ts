@@ -1510,6 +1510,7 @@ export const en: Dict = {
   "随手问：不进会话列表、不带上下文、不改本机的一个 dialog": "Quick ask: a dialog that never joins the session list, carries no context, and never changes this machine",
   "不进会话列表 · 不带上下文 · 不改本机（能读文件、能联网查）": "Not in the session list · No context · Never touches this machine (reads files, searches the web)",
   "清空": "Clear",
+  "补目录时间 {p1}%": "Filling in folder times {p1}%",
   "在同一个进程里换一条新会话：上下文和 token 归零，不等重启": "Start a fresh session inside the same process: context and tokens go to zero, no restart",
   "我": "Me",
   "发送": "Send",

@@ -41,6 +41,8 @@ export interface IndexStatus {
   dbBytes: number;
   lastScanAt: number;
   message: string;
+  /** 目录 mtime 的后台补数进度（#777）；没在补时是 null。 */
+  dirBackfill: { done: number; total: number } | null;
 }
 
 export interface FileRow {
@@ -53,9 +55,22 @@ export interface FileRow {
   vol: string;
 }
 
+export type SortKey = "name" | "size" | "mtime";
+export type SortDir = "asc" | "desc";
+
+/**
+ * 排序常态化：脏值回落 —— 列回落 `name`，方向按列给默认（名称升序，大小 / 修改时间降序：
+ * 点「大小」的人不是要看最小文件）。桥的入口与 SQL 只认这一份判断，别在别处再写一遍。
+ */
+export function normalizeSort(sort: unknown, dir: unknown): { col: SortKey; dir: SortDir } {
+  const col: SortKey = sort === "size" || sort === "mtime" ? sort : "name";
+  return { col, dir: dir === "asc" || dir === "desc" ? dir : col === "name" ? "asc" : "desc" };
+}
+
 export interface QueryOptions {
   volumes?: string[];
-  sort?: "name" | "size" | "mtime";
+  sort?: SortKey;
+  dir?: SortDir;
   offset?: number;
   limit?: number;
 }
@@ -86,6 +101,10 @@ const SKIP = new Set([
 const BATCH = 500;
 const LIMIT_DEFAULT = 200;
 const LIMIT_MAX = 1000;
+/** 补目录时间一批 stat 多少行。再大就一次性占住事件循环太久，查询要等。 */
+const BACKFILL_BATCH = 200;
+/** 老库「目录 mtime 还是 0」的补数做完了没（#777）；有这一行就不再补。 */
+const DIR_MTIME_META = "dir_mtime_v1";
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -162,6 +181,8 @@ export class FileIndex {
   private volCounts = new Map<string, number>();
   private upsert: SqliteStatement | null = null;
   private remove: SqliteStatement | null = null;
+  /** 目录 mtime 的后台补数进度（#777），null = 没在补 / 早就补过了。 */
+  private dirBackfill: { done: number; total: number } | null = null;
   private readonly log: (line: string) => void;
 
   constructor(opts: { dbFile: string; roots?: string[]; log?: (line: string) => void }) {
@@ -233,6 +254,8 @@ export class FileIndex {
       return;
     }
     this.watchAll();
+    // 老库（#777 之前）的目录只记了 mtime = 0：开库后在后台补真值，不挡查询、不挡就绪。
+    void this.backfillDirTimes();
   }
 
   close(): void {
@@ -294,6 +317,7 @@ export class FileIndex {
       dbBytes,
       lastScanAt: this.lastScanAt,
       message: this.message,
+      dirBackfill: this.dirBackfill ? { ...this.dirBackfill } : null,
     };
   }
 
@@ -389,26 +413,22 @@ export class FileIndex {
           for await (const ent of dh) {
             if (this.paused || this.cancelled) break;
             const abs = path.join(dir, ent.name);
+            if (ent.isDirectory() && SKIP.has(ent.name)) continue;
+            // 目录的**体积**没人看，仍然记 0（列表里画「—」）；但**修改时间**要真值 ——
+            // 表头按大小 / 时间排是文件和目录混排的，时间全为 0 的那堆目录会整块沉到最底（#777）。
+            // 目录只占几十分之一，多出来的这一次 lstat 换的是「时间列排得动」。
             let size = 0;
             let mtime = 0;
-            let isDir = ent.isDirectory();
-            if (isDir) {
-              if (SKIP.has(ent.name)) continue;
-              stack.push(abs);
-            } else {
-              // 目录的体积 / 时间没人看，省掉这一万次系统调用里的一半。
-              try {
-                const st = await fsp.lstat(abs);
-                size = st.size;
-                mtime = st.mtimeMs;
-                isDir = st.isDirectory();
-                if (isDir) {
-                  stack.push(abs);
-                }
-              } catch {
-                continue;
-              }
+            let isDir = false;
+            try {
+              const st = await fsp.lstat(abs);
+              isDir = st.isDirectory();
+              size = isDir ? 0 : st.size;
+              mtime = st.mtimeMs;
+            } catch {
+              continue;
             }
+            if (isDir) stack.push(abs);
             batch.push([abs, ent.name.toLowerCase(), size, Math.round(mtime), isDir ? 1 : 0, volumeOf(dir), this.scanGen]);
             this.scanned += 1;
             if (batch.length >= BATCH) {
@@ -433,6 +453,8 @@ export class FileIndex {
       db.prepare("DELETE FROM files WHERE gen < ?").run(this.scanGen);
       db.prepare("DELETE FROM meta WHERE k = 'scanStartedAt'").run();
       db.prepare("INSERT INTO meta(k, v) VALUES('lastScanAt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(String(Date.now()));
+      // 这一轮已经把每个目录都 lstat 过一遍了：标一句「目录时间是真值」，老库的补数就不必再跑。
+      db.prepare(`INSERT INTO meta(k, v) VALUES('${DIR_MTIME_META}', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(String(Date.now()));
       this.lastScanAt = Date.now();
       this.refreshCounts();
       this.stateValue = "ready";
@@ -441,6 +463,68 @@ export class FileIndex {
     } catch (ex) {
       flush();
       throw ex;
+    }
+  }
+
+  // ---------------------------------------------------------------- dir mtime 补数
+
+  /**
+   * #777：老库对目录只记了 mtime = 0（当年的扫描跳过目录 lstat）。开着库的时候在后台把
+   * `is_dir = 1 AND mtime = 0` 的行逐批 lstat 补成真值，一批 200 行就让出事件循环，
+   * 查询全程照旧。补完写 meta 标记，下次不再跑；干扰到扫描 / 被关库就停下，下次开库再试。
+   */
+  private async backfillDirTimes(): Promise<void> {
+    const db = this.db;
+    if (!db || this.cancelled) return;
+    if (this.dirBackfill) return;
+    try {
+      if (db.prepare("SELECT v FROM meta WHERE k = ?").get(DIR_MTIME_META)) return;
+    } catch {
+      return;
+    }
+    // 扫描自己会给每个目录写真值（扫完也会补标记）：扫描期间不抢事件循环。
+    if (this.stateValue === "scanning" || this.stateValue === "paused") return;
+    let total = 0;
+    try {
+      total = Number(db.prepare("SELECT COUNT(*) c FROM files WHERE is_dir = 1 AND mtime = 0").get()?.c ?? 0);
+    } catch {
+      return;
+    }
+    this.dirBackfill = { done: 0, total };
+    this.publish();
+    let floor = "";
+    try {
+      for (;;) {
+        // 只在本库「就绪」时补：扫描 / 暂停期间不抢事件循环（扫描自己会给目录写真值）。
+        if (this.cancelled || !this.db || this.stateValue !== "ready") return;
+        const rows = db
+          .prepare("SELECT path FROM files WHERE is_dir = 1 AND mtime = 0 AND path > ? ORDER BY path LIMIT ?")
+          .all(floor, BACKFILL_BATCH) as any[];
+        if (!rows.length) break;
+        for (const row of rows) {
+          const abs = String(row.path);
+          floor = abs;
+          try {
+            const st = await fsp.lstat(abs);
+            // 体积仍然写 0（目录体积不参与排序），只把时间补真；不存在的目录留着等下次扫描清掉。
+            this.upsert?.run(abs, basenameOf(abs).toLowerCase(), 0, Math.round(st.mtimeMs), 1, volumeOf(abs), this.gen);
+          } catch {
+            // 目录已经不在了：不删，交给下一次扫描按 gen 清。
+          }
+          if (this.dirBackfill) this.dirBackfill = { done: this.dirBackfill.done + 1, total: this.dirBackfill.total };
+        }
+        this.publish();
+        await tick();
+      }
+      db.prepare("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(
+        DIR_MTIME_META,
+        String(Date.now()),
+      );
+    } catch {
+      // 补不上不算故障：下一次开库再试。
+    } finally {
+      this.dirBackfill = null;
+      this.publish();
     }
   }
 
@@ -550,7 +634,10 @@ export class FileIndex {
     if (this.stateValue === "scanning" || this.stateValue === "paused") return;
     try {
       const st = await fsp.lstat(abs);
-      this.upsert.run(abs, name.toLowerCase(), st.size, Math.round(st.mtimeMs), st.isDirectory() ? 1 : 0, volumeOf(abs), this.gen);
+      const isDir = st.isDirectory();
+      // 目录的体积一律记 0（跟全盘扫描同一口径）：库里混着两种值的话，「按大小排」会把某个目录
+      // 排到文件中间，而面板上那一格显示的是「—」。
+      this.upsert.run(abs, name.toLowerCase(), isDir ? 0 : st.size, Math.round(st.mtimeMs), isDir ? 1 : 0, volumeOf(abs), this.gen);
     } catch {
       try {
         this.remove.run(abs);
@@ -578,7 +665,8 @@ export class FileIndex {
     const db = this.db;
     if (!db) return { rows: [], ms: 0, truncated: false };
     const plan = this.plan(rawq, opts);
-    if (!plan) return this.toResult([], 1, started);
+    if (!plan) return this.toResult([], false, started);
+    const need = plan.offset + plan.limit + 1;
     const seen = new Set<string>();
     const out: any[] = [];
     for (const stage of plan.stages) {
@@ -587,11 +675,28 @@ export class FileIndex {
         if (seen.has(key)) continue;
         seen.add(key);
         out.push(row);
-        if (out.length >= plan.limit + 1) break;
+        if (out.length >= need) break;
       }
-      if (out.length >= plan.limit + 1) break;
+      if (out.length >= need) break;
     }
-    return this.toResult(out, plan.limit, started);
+    // 带词时三段是「前缀 → 名字子串 → 路径子串」的优先级拼接，段内各排各的；合并后不重排，
+    // 200 行里就会出现「从新到旧、某几格跳回旧、再从新到旧」（#777）。这里按同一把尺子重排，
+    // 同值再用路径兜一层 —— 结果与「哪一段先命中」无关，同一份库上可复现。
+    const { sort, dir } = plan;
+    const sign = dir === "asc" ? 1 : -1;
+    const keyOf = (row: any): string | number =>
+      sort === "size" ? Number(row.size ?? 0) : sort === "mtime" ? Number(row.mtime ?? 0) : String(row.nlow ?? "");
+    out.sort((a, b) => {
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      if (ka < kb) return -sign;
+      if (ka > kb) return sign;
+      const pa = String(a.path);
+      const pb = String(b.path);
+      return pa < pb ? -1 : pa > pb ? 1 : 0;
+    });
+    const page = out.slice(plan.offset, plan.offset + plan.limit);
+    return this.toResult(page, out.length > plan.offset + plan.limit, started);
   }
 
   /** 测试用：`query()` 会跑的每条 SQL 的 `EXPLAIN QUERY PLAN`（每段一行，`|` 分隔）。 */
@@ -610,42 +715,55 @@ export class FileIndex {
 
   /**
    * 查询拆成按优先级排的几段 SQL；`null` = 没库，`undefined` = 范围是空集（卷全被勾掉）。
-   * 拼进 SQL 的只有排序键与占位符个数：`orderSql()` 只回三个字面量之一，其余全是绑定值。
+   * 拼进 SQL 的只有排序键与占位符个数：`orderSql()` 只回白名单字面量，其余全是绑定值。
+   * 每段都取 `limit + offset + 1` 行，合并、去重、重排之后再切页（见 query()）。
    */
-  private plan(rawq: string, opts: QueryOptions): { limit: number; stages: Array<{ sql: string; args: Array<string | number> }> } | null | undefined {
+  private plan(
+    rawq: string,
+    opts: QueryOptions,
+  ): {
+    limit: number;
+    offset: number;
+    sort: SortKey;
+    dir: SortDir;
+    stages: Array<{ sql: string; args: Array<string | number> }>;
+  } | null | undefined {
     if (!this.db) return null;
     const limit = Math.min(LIMIT_MAX, Math.max(1, Math.round(opts.limit ?? LIMIT_DEFAULT)));
     const offset = Math.max(0, Math.round(opts.offset ?? 0));
+    const { col: sort, dir } = normalizeSort(opts.sort, opts.dir);
     const filter = this.volFilter(opts.volumes);
     // 范围是空集，不是「不限范围」。
     if (!filter) return undefined;
     const { sql: volSql, args: volArgs } = filter;
     const cols = "SELECT path, nlow, size, mtime, is_dir, vol FROM files";
     const q = rawq.trim();
+    const order = this.orderSql(sort, dir);
+    const fetch = limit + offset + 1;
+    const bounds = { limit, offset, sort, dir };
 
     if (!q) {
-      const order = this.emptyOrder(opts.sort);
-      return { limit, stages: [{ sql: `${cols} WHERE 1=1${volSql} ORDER BY ${order} LIMIT ? OFFSET ?`, args: [...volArgs, limit + 1, offset] }] };
+      const sql = `${cols} WHERE 1=1${volSql} ORDER BY ${order} LIMIT ?`;
+      return { ...bounds, stages: [{ sql, args: [...volArgs, fetch] }] };
     }
 
     const low = q.toLowerCase();
     const glob = escapeLike(low);
-    const order = this.orderSql(opts.sort);
     const stages: Array<{ sql: string; args: Array<string | number> }> = [
       // 第一段：名字前缀，idx_files_nlow 上的区间。U+10FFFF 是 UTF-8 里最大的码位，区间恰好盖住所有以 low 开头的名字。
-      { sql: `${cols} WHERE nlow >= ? AND nlow < ?${volSql} ORDER BY ${order} LIMIT ?`, args: [low, `${low}\u{10FFFF}`, ...volArgs, limit + 1] },
+      { sql: `${cols} WHERE nlow >= ? AND nlow < ?${volSql} ORDER BY ${order} LIMIT ?`, args: [low, `${low}\u{10FFFF}`, ...volArgs, fetch] },
       // 第二段：名字子串。
       {
         sql: `${cols} WHERE rowid IN (SELECT rowid FROM files INDEXED BY idx_files_nlow WHERE nlow LIKE ? ESCAPE '\\')${volSql} ORDER BY ${order} LIMIT ?`,
-        args: [`%${glob}%`, ...volArgs, limit + 1],
+        args: [`%${glob}%`, ...volArgs, fetch],
       },
     ];
     if (/[\\/]/.test(q)) {
       // 第三段：路径子串。Windows 上库里存的是 `\`，用户敲 `/` 也算。
       const pathGlob = escapeLike(process.platform === "win32" ? q.replace(/\//g, "\\") : q);
-      stages.push({ sql: `${cols} NOT INDEXED WHERE path LIKE ? ESCAPE '\\'${volSql} ORDER BY ${order} LIMIT ?`, args: [`%${pathGlob}%`, ...volArgs, limit + 1] });
+      stages.push({ sql: `${cols} NOT INDEXED WHERE path LIKE ? ESCAPE '\\'${volSql} ORDER BY ${order} LIMIT ?`, args: [`%${pathGlob}%`, ...volArgs, fetch] });
     }
-    return { limit, stages };
+    return { ...bounds, stages };
   }
 
   /**
@@ -661,25 +779,21 @@ export class FileIndex {
     return { sql: ` AND +vol IN (${vols.map(() => "?").join(",")})`, args: vols };
   }
 
-  /** 排序键：只认三个字面量，任何别的一律回「按名字」。 */
-  private orderSql(sort: QueryOptions["sort"]): string {
-    if (sort === "size") return "size DESC";
-    if (sort === "mtime") return "mtime DESC";
-    return "nlow";
+  /**
+   * 排序子句：只认白名单里的列与方向，别的一律回落「名字 / 倒序」。
+   * **只排一列**，不拼同值兜底：`ORDER BY size DESC, path` 的第二项会让 SQLite 退化成
+   * `USE TEMP B-TREE FOR LAST TERM`，2M 行上就是一次全表排序。同值的先后在 query() 里合并后补。
+   */
+  private orderSql(sort: SortKey, dir: SortDir): string {
+    const desc = dir === "desc";
+    if (sort === "size") return desc ? "size DESC" : "size ASC";
+    if (sort === "mtime") return desc ? "mtime DESC" : "mtime ASC";
+    return desc ? "nlow DESC" : "nlow";
   }
 
-  /** 空查询（刚打开面板）的默认排序：最近改动的在前，和 Everything / 文件管理器一致。 */
-  private emptyOrder(sort: QueryOptions["sort"]): string {
-    if (sort === "name") return "nlow";
-    if (sort === "size") return "size DESC";
-    return "mtime DESC";
-  }
-
-  private toResult(rows: any[], limit: number, started: number): QueryResult {
-    const truncated = rows.length > limit;
-    const sliced = truncated ? rows.slice(0, limit) : rows;
+  private toResult(rows: any[], truncated: boolean, started: number): QueryResult {
     return {
-      rows: sliced.map((row) => {
+      rows: rows.map((row) => {
         const abs = String(row.path);
         return {
           path: abs,
