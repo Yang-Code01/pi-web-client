@@ -294,7 +294,7 @@ try {
   await page.locator(".viewer").waitFor({ state: "detached", timeout: 5000 });
   // 排序是全站共享的一份（文件管理器上一步刚把「大小」存进去），先清掉才看得到控制台自己的默认值
   await page.evaluate(() => localStorage.removeItem("pi.web.dirsort.shared"));
-  await page.locator(".composer .btn.ghost", { hasText: "文件" }).first().click();
+  await page.locator('.composer .hint-tools [data-act="attach"]').click();
   await page.locator(".sys-back .dirpicker").waitFor({ timeout: 10000 });
   assert(await page.locator(".sys-back .dir-sub").isVisible(), "the console keeps 包含子目录 (it lists files)");
   // 路径框和筛选框得是同一行、同一个高度（以前 .dir-filter 的外边距把筛选框顶歪、还被拉高 6px）
