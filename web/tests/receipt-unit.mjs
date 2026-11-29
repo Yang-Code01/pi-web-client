@@ -48,11 +48,14 @@ test("没有围栏、JSON 贴在最后：前面的小结仍然留下", () => {
   assert.equal(cut.receipt.fixed, 1);
 });
 
-test("围栏后面还有话：那段话不算回执，留在正文里", () => {
+test("围栏后面还有话：不摘（回执必须落在末尾，免得把示例折走）", () => {
   const cut = receiptIn(`小结在这里。\n\`\`\`json\n${JSON.stringify(receipt)}\n\`\`\`\n提交 cedea8a 已推送。`);
-  assert.ok(cut);
-  assert.match(cut.prose, /^小结在这里。/);
-  assert.match(cut.prose, /提交 cedea8a 已推送。$/);
+  assert.equal(cut, null);
+});
+
+test("正文中间的示例回执块不折", () => {
+  const text = [`回执长这样：`, "```json", JSON.stringify(receipt), "```", "按这个格式写就行。"].join("\n");
+  assert.equal(receiptIn(text), null);
 });
 
 test("普通回答里的 JSON 示例不折：没有 verdicts / 已知判定", () => {
@@ -96,6 +99,18 @@ test("items 写法与宽松判定词", () => {
   assert.equal(normVerdict("随便"), "");
 });
 
+test("顶层数组（老会话整条就是数组）也认，与桥端 verdictList 一致", () => {
+  const bare = receiptIn(JSON.stringify(receipt.verdicts));
+  assert.ok(bare);
+  assert.equal(bare.prose, "");
+  assert.equal(bare.receipt.items.length, 3);
+  assert.equal(bare.receipt.fp, 1);
+  const fenced = receiptIn(`小结。\n\`\`\`json\n${JSON.stringify(receipt.verdicts)}\n\`\`\``);
+  assert.ok(fenced);
+  assert.equal(fenced.prose, "小结。");
+  assert.equal(fenced.receipt.fixed, 1);
+});
+
 test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", () => {
   const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: "把 `{a:1}` 换成对象" }], note: "含 } 的说明" };
   const cut = receiptIn(`说明。\n\`\`\`json\n${JSON.stringify(tricky)}\n\`\`\``);
@@ -103,11 +118,26 @@ test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", ()
   assert.equal(cut.receipt.items[0].why, "把 `{a:1}` 换成对象");
 });
 
-test("asReceipt 直接喂非对象 / 空数组一律 null", () => {
+// 无围栏那条路走的是手写的 balancedAt（不是 JSON.parse），单独喂一份带括号与转义的尾随 JSON，
+// 否则「按 JSON 的字符串规则扫」这句只测到了 JSON.parse。
+test("无围栏尾随 JSON：balancedAt 不把字符串里的 } 当结尾", () => {
+  const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: '含 "引号" 与 } 的说明' }], note: "结尾带 { 的说明" };
+  const cut = receiptIn(`说明。\n${JSON.stringify(tricky)}`);
+  assert.ok(cut);
+  assert.equal(cut.prose, "说明。");
+  assert.equal(cut.receipt.items[0].why, '含 "引号" 与 } 的说明');
+  assert.equal(cut.receipt.note, "结尾带 { 的说明");
+});
+
+test("asReceipt 直接喂非对象 / 空数组一律 null；非空顶层数组算回执", () => {
   assert.equal(asReceipt(null), null);
   assert.equal(asReceipt([]), null);
   assert.equal(asReceipt({ verdicts: [] }), null);
   assert.equal(asReceipt({ verdicts: [{ why: "只有理由" }] }), null);
+  const arr = asReceipt([{ path: "a.ts", verdict: "fixed" }]);
+  assert.ok(arr);
+  assert.equal(arr.items.length, 1);
+  assert.equal(arr.note, "");
 });
 
 // 桥端是判定的权威实现，页面这一份只用来计数。两边名单一旦走散，卡片上的数字就和

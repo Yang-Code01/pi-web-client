@@ -51,7 +51,7 @@ const ITEMS = [
     thinking: "",
     model: "deepseek-v4.1-flash",
     ts: new Date(now - 120000).toISOString(),
-    text: ["第 9 轮 6 条意见全部核实：缓存类型改成可空，视图详情缺失时回 repo+number；列表截断那条不成立，判误报。", "", "```json", JSON.stringify(RECEIPT), "```", "", "提交 9d04a7cb 已推送。"].join("\n"),
+    text: ["第 9 轮 6 条意见全部核实：缓存类型改成可空，视图详情缺失时回 repo+number；列表截断那条不成立，判误报。", "", "提交 9d04a7cb 已推送。", "", "```json", JSON.stringify(RECEIPT), "```"].join("\n"),
   },
   // 老会话的形状：整条就是一个 JSON（模型只回了回执）
   { id: "a1", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date(now - 60000).toISOString(), text: JSON.stringify(LEGACY) },

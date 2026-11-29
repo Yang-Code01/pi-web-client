@@ -5,9 +5,9 @@
  * `{"verdicts":[…]}`，对话里就成了一坨原始 JSON。这里只做一件事 —— 把回复切成
  * 「人话小结 + 回执」两半，页面把小结照常排开、把回执折成一张卡。
  *
- * 判定要严：只认 `verdicts` / `items` 里**带已知 verdict** 的对象（口径与桥端
- * `parseVerdict` 一致），普通回答里引用的 JSON 示例（配置、工具入参）不该被折走；
- * 只有路径、没有 verdict 的条目桥端会丢掉，这里也不收。
+ * 判定要严：只认 `verdicts` / `items` / `findings` 或**顶层数组**里带已知 verdict 的对象
+ * （口径与桥端 `verdictList` / `parseVerdict` 一致），普通回答里引用的 JSON 示例（配置、
+ * 工具入参）不该被折走；只有路径、没有 verdict 的条目桥端会丢掉，这里也不收。
  */
 
 export type ReceiptKind = "fixed" | "false-positive" | "wontfix";
@@ -74,10 +74,11 @@ function entriesOf(obj: Record<string, unknown>): unknown[] {
  * 参数是自由文本里抠出来的 JSON：形状未知，只能逐层探；出口一律收口成 `ReceiptView`。
  */
 export function asReceipt(raw: unknown): ReceiptView | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
+  if (!raw || typeof raw !== "object") return null;
+  // 桥端 verdictList 把顶层数组也当判定列表；模型只回一段 `[{path,verdict}]` 时别漏掉。
+  const obj = Array.isArray(raw) ? {} : (raw as Record<string, unknown>);
   const items: ReceiptItem[] = [];
-  for (const entry of entriesOf(obj)) {
+  for (const entry of Array.isArray(raw) ? raw : entriesOf(obj)) {
     if (!entry || typeof entry !== "object") continue;
     const row = entry as Record<string, unknown>;
     const verdict = normVerdict(row.verdict ?? row.result ?? row.status);
@@ -155,13 +156,16 @@ export function receiptIn(text: string): ReceiptSplit | null {
   while ((hit = fence.exec(src))) fences.push({ start: hit.index, end: hit.index + hit[0].length, body: hit[1] });
   for (let i = fences.length - 1; i >= 0; i -= 1) {
     const f = fences[i];
+    // 回执必须落在回复末尾：正文中间的 ```json 多半是在举例 / 解释回执格式，
+    // 摘掉它会把正文拆断、还多出一张看起来像真判定的卡。
+    if (src.slice(f.end).trim()) continue;
     const receipt = asReceipt(tryParse(f.body));
     if (!receipt) continue;
     return { prose: (src.slice(0, f.start) + src.slice(f.end)).trim(), receipt };
   }
 
   const trimmed = src.trim();
-  if (trimmed.startsWith("{")) {
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     const receipt = asReceipt(tryParse(trimmed));
     if (receipt) return { prose: "", receipt };
   }
