@@ -12111,7 +12111,7 @@ export class App {
       const notesHost: NotesHost = {
         send: (msg) => this.socket.send(msg),
         notes: () => this.notes,
-        prefill: (text) => this.prefill(text),
+        prefill: (text, name) => this.prefill(text, name),
         newSessionWith: (text, name) => this.newSessionWith(text, name),
       };
       const sheet = new NotesSheet(notesHost);

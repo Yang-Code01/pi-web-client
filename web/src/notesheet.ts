@@ -174,8 +174,10 @@ function kb(bytes: number): string {
 export interface NotesHost {
   send(msg: unknown): void;
   notes(): Note[];
-  /** 写进当前会话的输入框（不发送）。 */
-  prefill(text: string): void;
+  /** 写进当前会话的输入框（不发送）。
+   *  没有当前会话时宿主会回退去建新会话（app.ts 的 prefill → newSessionWith），
+   *  所以 `name` 要跟着传：那条路的名字框同样得预填（#487 的口径）。 */
+  prefill(text: string, name?: string): void;
   /** 开一个新会话，等它建好后把文字填进那个会话的输入框（不发送）。
    *  `name` 预填进新会话面板的名字框（#487 的口径；记录面板以前没传，面板里是空的）。 */
   newSessionWith(text: string, name?: string): void;
@@ -1346,7 +1348,7 @@ export class NotesSheet {
       pop.append(b);
     };
     add(tr("预填到当前会话"), tr("写进输入框，Enter 才发"), () => {
-      this.host.prefill(text);
+      this.host.prefill(text, handoffSessionName(title, text));
       this.close();
     });
     add(tr("新开一个会话"), tr("建好后填进那个会话的输入框，不自动发送"), () => {

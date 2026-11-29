@@ -98,14 +98,18 @@ try {
   await page.waitForSelector('[data-act="notes"]', { timeout: 20000 });
 
   /** 新开会话面板：名字框是 .ns-name；工作目录现在靠 dirpicker 挑（没有可填的路径框），
-   *  默认已经落在当前目录，我们不碰它。 */
+   *  默认已经落在当前目录；真正切过去靠路径框 + 名字框右边那句「将在 … 新建」。 */
   const nameValue = (page) => page.locator(".sheet.new-sheet input.ns-name").inputValue();
-  /** 工作目录靠 dirpicker 挑：路径框（.dir-jump-input）粘绝对路径回车就跳过去，跳到了「新会话」才可点。 */
+  /** 工作目录靠 dirpicker 挑：路径框（.dir-jump-input）粘绝对路径回车就跳过去。
+   *  按钮「新会话」只看 `!current`，默认目录一加载就可点 —— 拿它当等待条件等于没等，
+   *  所以这里等的是名字框右边那句目标路径真的换成 WORK。 */
+  const whereTarget = () => page.locator(".sheet.new-sheet .ns-where").innerText();
   const pickDir = async () => {
     const jump = page.locator(".sheet.new-sheet .dir-jump-input");
     await jump.fill(WORK);
     await jump.press("Enter");
-    await until(async () => !(await page.locator(".sheet.new-sheet .sheet-foot .btn.primary").isDisabled()), 20000, "跳到工作目录");
+    const base = path.basename(WORK);
+    await until(async () => (await whereTarget()).includes(base), 20000, `跳到工作目录 ${WORK}`);
   };
   const createSession = async (name) => {
     await page.locator(".new-session .btn.primary").click();
@@ -134,6 +138,11 @@ try {
     await page.waitForSelector(".note-handoff", { timeout: 5000 });
     await page.locator(".note-handoff button", { hasText: item }).click();
     await page.waitForTimeout(400);
+  };
+  /** 左栏默认选中的是最新那条；要交哪条得自己点。 */
+  const selectNote = async (title) => {
+    await page.locator(".nc-row", { hasText: title }).first().click();
+    await page.waitForTimeout(250);
   };
 
   await createSession("会话A");
@@ -181,8 +190,23 @@ try {
   await page.locator(".session-card", { hasText: "会话B" }).first().click();
   await page.waitForTimeout(900);
 
+  // ---- 1.5 两条笔记：交给 agent 的必须是左栏选中的那条，不是最新那条
+  await openNotes();
+  await page.click(".notes-head-new");
+  await page.fill(".nc-title", "第二条");
+  await page.fill(".nc-body", "第二条：只该交出这一条");
+  await page.press(".nc-body", "Enter");
+  await until(async () => (await page.locator(".nc-row").count()) === 2, 10000, "第二条笔记入列");
+  await selectNote(NOTE_TITLE);
+  await handoff("预填到当前会话");
+  const pickedBox = await composer(page);
+  log("== 选中的是第一条 → B 的输入框 ==");
+  log(JSON.stringify(pickedBox.slice(0, 120)));
+  check("两条笔记时交的是左栏选中那条，不是最新那条", pickedBox.startsWith(`## ${NOTE_TITLE}`) && !pickedBox.includes("第二条"), pickedBox.slice(0, 80));
+
   // ---- 2. 新开一个会话：名字框预填成笔记标题（#761）
   await openNotes();
+  await selectNote(NOTE_TITLE);
   await handoff("新开一个会话");
   await until(async () => page.locator(".sheet.new-sheet").isVisible(), 8000, "新开会话面板");
   const prefillName = await nameValue(page);
@@ -201,6 +225,7 @@ try {
 
   // ---- 3. 正路：名字不动它，直接建；交出的文字进去、会话就叫笔记标题
   await openNotes();
+  await selectNote(NOTE_TITLE);
   await handoff("新开一个会话");
   await until(async () => page.locator(".sheet.new-sheet").isVisible(), 8000, "新开会话面板");
   const dName = await nameValue(page);
