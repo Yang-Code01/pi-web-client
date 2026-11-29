@@ -589,6 +589,40 @@ export function pullRowOf(raw: any): PullRow {
   };
 }
 
+/** 面板要用的一行 issue。与 `web/src/github-shared.ts` 的 `IssueRow` 逐字对应。 */
+export interface IssueRow {
+  number: number;
+  title: string;
+  author: string;
+  labels: { name: string; color: string }[];
+  comments: number;
+  updatedAt: string;
+  url: string;
+}
+
+export function issueRowOf(raw: any): IssueRow {
+  return {
+    number: Number(raw?.number ?? 0),
+    title: String(raw?.title ?? ""),
+    author: String(raw?.user?.login ?? ""),
+    labels: (Array.isArray(raw?.labels) ? raw.labels : []).map((l: any) => ({
+      name: String(l?.name ?? ""),
+      color: String(l?.color ?? "").replace(/^#/, ""),
+    })),
+    comments: Number(raw?.comments ?? 0),
+    updatedAt: String(raw?.updated_at ?? ""),
+    url: String(raw?.html_url ?? ""),
+  };
+}
+
+/**
+ * GitHub 的 `/issues` 把 PR 也当 issue 返回（每只 PR 的行里带 `pull_request`）。
+ * issue 页签只要真的 issue：不滤就会把一半 PR 列表再画一遍，而且点进去是 PR 详情。
+ */
+export function isIssueOnly(raw: any): boolean {
+  return !raw?.pull_request;
+}
+
 /** 一条检查。来源有两处：check-runs（GitHub Actions 等）与老的 commit status；`state` 统一成 success / failure / pending，其余原样小写。 */
 export interface PullCheck {
   name: string;
@@ -691,8 +725,9 @@ async function commentsOf(ctx: GithubCtx, token: string | null, repo: string, nu
     list.push({ kind: "review", author: String(r?.user?.login ?? ""), body: String(r?.body ?? ""), at: String(r?.submitted_at ?? "") });
   }
   list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  // 三路里有一路没读全（翻页中途出错、或翻到页数上限），这条流就是缺了内容的。
-  const truncated = [issue, inline, reviews].some((part) => part !== null && !part.complete);
+  // 三路里有一路没读全（整路失败、翻页中途出错、或翻到页数上限），这条流就是缺了内容的。
+  // 整路失败给的是空数组：只看 length 会把「没取到」画成「没人讨论」（D465）。
+  const truncated = [issue, inline, reviews].some((part) => part === null || !part.complete);
   return { comments: list, truncated };
 }
 
@@ -733,25 +768,32 @@ function cwdOf(url: URL, ctx: GithubCtx): string {
   return (sessionId ? ctx.sessionCwd?.(sessionId) : null) || cwdParam(url);
 }
 
-async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+/**
+ * 列表与详情共用的那段上下文：会话目录、仓库、账号、令牌。
+ * 四份抄写会在改鉴权或仓库回退口径时漏掉一处，于是「列表能看到、详情打不开」。
+ * 缺仓库在这里就抛 409（列表与详情同一个口径），调用方只需要校验自己的参数。
+ */
+async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ repo: string; pick: AccountPick; token: string | null }> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
   const cwd = cwdOf(url, ctx);
-  const repo = repoParam(url) || (await repoOf(cwd));
+  const repo = repoParam(url) || (await repoOf(cwd)) || "";
+  // 缺仓库只有这一处判：列表与详情共用，免得改提示语时只改到一半。
   if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const pick = await pickAccount(cwd, sessionId, ctx);
-  const token = await tokenOf(pick, ctx);
+  return { repo, pick, token: await tokenOf(pick, ctx) };
+}
+
+async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  const { repo, pick, token } = await repoAccess(url, ctx);
   const raw = await request(ctx, token, `/repos/${repo}/pulls?state=open&per_page=20&sort=updated&direction=desc`);
   json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, pulls: Array.isArray(raw) ? raw.map(pullRowOf) : [] });
 }
 
-async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
-  const sessionId = url.searchParams.get("sessionId") ?? "";
-  const cwd = cwdOf(url, ctx);
-  const repo = repoParam(url) || (await repoOf(cwd));
+export async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  // 先校验再取号：非法 number 不该白跑一次 gh auth（隧道访客能反复打，冷的时候是近一秒的子进程）。
   const number = Number(url.searchParams.get("number") ?? "");
-  if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
-  const pick = await pickAccount(cwd, sessionId, ctx);
-  const token = await tokenOf(pick, ctx);
+  if (!Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 number");
+  const { repo, token } = await repoAccess(url, ctx);
   const [raw, files] = await Promise.all([
     request(ctx, token, `/repos/${repo}/pulls/${number}`),
     request(ctx, token, `/repos/${repo}/pulls/${number}/files?per_page=100`),
@@ -788,27 +830,178 @@ async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Prom
   });
 }
 
+/** issue 页签给多少条；PR 名额被占时不一次翻页翻到底，最多看三页。 */
+const ISSUE_LIST_LIMIT = 20;
+const ISSUE_LIST_PAGES = 3;
+/** 一页要多少条：请求值，上游可能压小 —— 所以末页只听 `Link`。 */
+const ISSUE_PAGE_SIZE = 100;
+
+/**
+ * issue 列表：与 `getPulls` 同一套口径（本仓库、open、按 updated 倒序）。
+ * GitHub 的这个端点把 PR 也当 issue 一起给，所以得自己滤 —— 但不能「先取 20 条再滤」：
+ * 开着几十只 PR 的仓库会把名额吃光，issue 页签明明有东西也显示空的。多翻几页凑够数。
+ */
+export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  const { repo, pick, token } = await repoAccess(url, ctx);
+  const rows: any[] = [];
+  let page: number | null = 1;
+  /** 还一页都没读成功：这时失败才是真错，之后失败只算没读全。 */
+  let firstPage = true;
+  /** 翻页翻到一半断了（额度用完 / 网络抖）：已经读到的照出，只标没读全。 */
+  let cutShort = false;
+  // 有 `Link` 明说「后面还有」：哪怕正好凑满 20 条收工，也确实是没读完。
+  let linkSaidMore = false;
+  /** 本次请求只是为了确认「上一页满页是不是真到底」：即便已凑满 20 条也要走完这一趟。 */
+  let confirmMore = false;
+  const seen = new Set<number>();
+  while (page !== null && seen.size < ISSUE_LIST_PAGES && (rows.length < ISSUE_LIST_LIMIT || confirmMore)) {
+    confirmMore = false;
+    seen.add(page);
+    let pageRes: GithubPage;
+    try {
+      pageRes = await requestRaw(
+        ctx,
+        token,
+        `/repos/${repo}/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}&sort=updated&direction=desc`,
+      );
+    } catch (err) {
+      // 第一页就失败：那是真错，交给调用方画错误；后面几页失败不该把第一页的名单也吞掉。
+      // 判据是「读成功过几页」，不是「过滤出几条 issue」——首页 100 条全是 PR 时
+      // rows 也是空的，可第二页失败并不该整单变错。
+      if (firstPage) throw err;
+      cutShort = true;
+      break;
+    }
+    firstPage = false;
+    const raw = Array.isArray(pageRes.body) ? pageRes.body : [];
+    rows.push(...raw.filter(isIssueOnly));
+    // 空页就是到底：`Link` 偶尔还会说下一页，照着问只会白打请求，还会把 truncated 误标成 true。
+    if (raw.length === 0) {
+      page = null;
+      break;
+    }
+    // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
+    // 没有 `Link` 时不能只拿「本页有没有 100 条」当末页判据：代理会把 `per_page` 压到 30 再剥掉
+    // `Link`，那一页是「短页」，照请求页长判会静默丢掉后面所有 issue。页长是 10 的整数倍
+    // （GitHub 的 30 / 50 / 100，或代理压出来的 10 / 20 / 30）就当它可能被截断了，再问一页确认：
+    // 空页即到底（不算没读全），有内容就继续，最多问满 ISSUE_LIST_PAGES 页。
+    const looksCapped = raw.length >= 10 && raw.length % 10 === 0;
+    const next: number | null = pageRes.nextPage;
+    if (next !== null) {
+      linkSaidMore = true;
+      // `Link` 指回读过的页：上游在绕圈，后面的页读不到了 —— 这是「没读全」，不是「到底了」。
+      if (seen.has(next)) {
+        cutShort = true;
+        page = null;
+      } else page = next;
+    } else if (looksCapped) {
+      // 被截断的样子但页数预算用完了：这不是「读到末页」，得在响应里说没读全。
+      if (seen.size < ISSUE_LIST_PAGES) {
+        page += 1;
+        // 满页、又没 Link：这一页到底是不是末页还没确认，就算凑满 20 条也得再问一次。
+        confirmMore = true;
+      }
+      else {
+        cutShort = true;
+        page = null;
+      }
+    } else page = null;
+  }
+  json(res, 200, {
+    ok: true,
+    repo,
+    login: pick.login || null,
+    anonymous: !token,
+    issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
+    // 没读全的三种情形：翻页中途出错（cutShort）、超过 20 条被 slice（rows 超限）、
+    // 还有一页等着读（page 非空 —— 只有 Link 能把它推到下一页，所以它必然意味着「后面还有」）。
+    // 都不沾才算「这就是全部」（凑满 20 条、又没 Link 说还有，就是那种情况）。
+    issuesTruncated: cutShort || rows.length > ISSUE_LIST_LIMIT || (page !== null && linkSaidMore),
+  });
+}
+
+/**
+ * issue 详情：正文 + 全部评论。不拉 `/timeline` —— 评论在 timeline 里会重复出现，
+ * 而这次要的是「读到讨论了什么」，不是一份事件流。
+ *
+ * `kind: "pull"` 是给页面的路标：`/issues/{n}` 对 PR 号也返回对象（带 `pull_request`），
+ * 硬当成 issue 画会得到一张没有标签、评论数对不上的半成品，页面据此改走 PR 详情。
+ */
+export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  const number = Number(url.searchParams.get("number") ?? "");
+  if (!Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 number");
+  const { repo, token } = await repoAccess(url, ctx);
+  const raw = await request(ctx, token, `/repos/${repo}/issues/${number}`);
+  if (raw?.pull_request) {
+    json(res, 200, {
+      ok: true,
+      kind: "pull",
+      issue: null,
+      body: "",
+      state: String(raw?.state ?? "open"),
+      comments: [],
+    });
+    return;
+  }
+  // 评论拿不到（令牌没权限、仓库关了 issue 评论）不拖详情：没评论就是 0 条，正文照样能读。
+  const comments = await fetchAll(ctx, token, `/repos/${repo}/issues/${number}/comments`).catch(() => null);
+  const rows = Array.isArray(comments?.rows) ? comments.rows : [];
+  json(res, 200, {
+    ok: true,
+    kind: "issue",
+    issue: issueRowOf(raw),
+    body: String(raw?.body ?? ""),
+    state: String(raw?.state ?? "open"),
+    comments: rows.map((c: any) => ({
+      author: String(c?.user?.login ?? ""),
+      body: String(c?.body ?? ""),
+      at: String(c?.created_at ?? ""),
+    })),
+    // 取评论失败也标「没读全」：「拿不到」和「真的一条都没有」不能画成同一个样子。
+    commentsTruncated: comments === null || !comments.complete,
+  });
+}
+
 /**
  * 聊天里的链接卡只要一行（一次 REST）。缓存 60 秒：历史消息里同一个 PR 可能出现在十几条输出里。
  * 这里**不**按会话算仓库 —— 卡片属于那条链接，不属于当前会话的 cwd。
+ *
+ * `kind=issue` 时查 issue：GitHub 的 issue 与 PR 共用一套编号，缓存键必须带上 kind，
+ * 否则 PR #12 的标题会贴到同一仓库的 issue #12 上。
  */
-const cardCache = new Map<string, { at: number; pull: PullRow }>();
+const cardCache = new Map<string, { at: number; kind: "pull" | "issue"; row: PullRow | IssueRow | null }>();
 
-async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+export async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const repo = repoParam(url);
   const number = Number(url.searchParams.get("number") ?? "");
   if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
-  const key = `${repo}#${number}`;
+  const kind: "pull" | "issue" = url.searchParams.get("kind") === "issue" ? "issue" : "pull";
+  const key = `${kind}:${repo.toLowerCase()}#${number}`;
   const hit = cardCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) {
-    json(res, 200, { ok: true, pull: hit.pull });
+    json(res, 200, hit.kind === "pull" ? { ok: true, pull: hit.row } : { ok: true, issue: hit.row });
     return;
   }
   // 卡片没有会话：用全局设置里的账号（有就带上，没有就匿名读公开仓库）。
   const pick = await pickAccount("", "", ctx);
   const token = await tokenOf(pick, ctx);
-  const pull = pullRowOf(await request(ctx, token, `/repos/${repo}/pulls/${number}`));
-  remember(cardCache, key, { at: Date.now(), pull });
+  const raw = await request(ctx, token, `/repos/${repo}/${kind === "issue" ? "issues" : "pulls"}/${number}`);
+  if (kind === "issue") {
+    // `/issues/{n}` 对 PR 号也返回对象（带 `pull_request`）。按 issue 行缓存并画出来，
+    // 等于把一只 PR 报成 issue：标题、标签、评论数都按错的那一套算。宁可不给标题。
+    if (raw?.pull_request) {
+      // `issue: null` 本身是正确答案，缓存它：否则同一张卡每次重画都再打一次 REST。
+      remember(cardCache, key, { at: Date.now(), kind, row: null });
+      json(res, 200, { ok: true, issue: null });
+      return;
+    }
+    const row = issueRowOf(raw);
+    remember(cardCache, key, { at: Date.now(), kind, row });
+    json(res, 200, { ok: true, issue: row });
+    return;
+  }
+  const pull = pullRowOf(raw);
+  remember(cardCache, key, { at: Date.now(), kind, row: pull });
   json(res, 200, { ok: true, pull });
 }
 
@@ -1082,6 +1275,14 @@ export async function handleGithub(req: http.IncomingMessage, res: http.ServerRe
       case "/api/github/pr":
         if (method !== "GET") break;
         await getPull(res, url, ctx);
+        return true;
+      case "/api/github/issues":
+        if (method !== "GET") break;
+        await getIssues(res, url, ctx);
+        return true;
+      case "/api/github/issue":
+        if (method !== "GET") break;
+        await getIssue(res, url, ctx);
         return true;
       case "/api/github/card":
         if (method !== "GET") break;

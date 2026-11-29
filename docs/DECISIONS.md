@@ -9537,3 +9537,27 @@ if (stop >= 0) {
 **取舍。** ① 深色用户首帧拿到的是「深底 + 默认蓝强调色」，强调色要到 `bootTheme()` 才换成他自己那颗 —— 这一帧里页面上还没有任何内容（骨架是 JS 画的），看不出色差。② 老版本存的七套配色主题（`dusk` / `fjord` …）首帧还是浅色，`bootTheme()` 迁移过来之后才对 —— 一次性、且这些人本来就刚升上来。③ 主界面这扇现在也顺手治了：冷启 / 刷新不再先白一帧。
 
 **验证。** `node probes/first-paint.mjs`（`npm run probe:first-paint`）：两个页面 × 三套主题（直接取 `theme.ts` 的 `THEME_IDS` / `themeInfo().light`，加新的深色主题自动多测一遍）× 3 轮，逐帧断言「实际画下去的颜色」与主题同明暗（body 底 → html 底 → 画布 `color-scheme`，与浏览器叠层同序），外加一段「运行中深 → 浅」检查行内值有没有残留。数字参数先校验（`--rounds 0` / 非数字当场 exit 2），一轮没跑成不算通过。默认卡 JS 200 ms（不卡的话这个竞态可能被跳过，探针会假绿）：main 上 4 处红（两个页面 × `mac-dark` / `mac-midnight`，每次 14–15 帧 ≈217 ms），这条分支上全绿；`--delay 2000` 也全绿。`node --experimental-strip-types --test web/tests/theme-unit.mjs`（新增一条核 id 表）、`node bridge/tests/peer-ui.mjs`、`node --experimental-strip-types --test bridge/tests/window-title-unit.mjs web/tests/window-title-unit.mjs` 通过。
+## D473 聊天里的 issue 卡片也进右栏：面板分 PR / Issue 两页签，详情只读，交接只预填（用户 2026-11-29「issue 卡片点开后也能够预览」/ #769）
+
+**编号。** 起笔时 main 尾部是 D463，本来自报 D464 —— 但 `fix/menu-hover-ink` 已经先用掉（11e1a780），改 D465；合并前 main 又涨到 D472（含另一条 D465「随手问拉宽」），本条顺延为 **D473**。
+
+**问题。** D400/#661 把 PR 链接做成了「点开在右栏里看」，但同一张卡上 issue 与 commit 仍是 `window.open` —— 一段正文里 issue 号出现得比 PR 还多，每次点都是一次离开对话、再回来找刚才读到哪。
+
+**决定。**
+
+- **同一个 dock，两个页签。** issue 详情复用 `GithubPanel`（不是新窗、不是卡片就地展开、不塞进预览抽屉）：同一套 560px 报告版式、同一个「在 GitHub 打开」外链钮、同一条「开面板先关预览」的互斥规则。列表页签是 `PR` / `Issue`，本仓库、`state=open`、按 updated 倒序、各 20 条；选中项记进 `localStorage` 的 `pi.ghpTab`（全局一条，不按仓库分）。默认仍落 PR 页签，老用户第一眼不变。
+- **标题行改成仓库名。** 原来写「我的 PR」，可列表从来就不按作者过滤，名字名不副实；页签已经说清这一侧是什么，标题继续写它只是重复。
+- **issue 页签必须自己滤 PR。** GitHub 的 `/issues?state=open` 会把每只 PR 也当 issue 返回（行里带 `pull_request`），不滤就是同一批 PR 画两遍、点进去还是 PR 详情。`/issues/{n}` 对 PR 号也返回对象，桥用 `kind: "pull"` 说出来，页面改走 PR 详情 —— 硬当 issue 画会少掉文件清单、checks 与合并入口，读起来像一页残稿。
+- **卡片补真标题与标签。** issue 卡也走 PR 卡那套懒加载（进视口才问一次、`repo#number` 缓存、取不到写明「取不到标题」）。标签最多两颗、余下折 `+N`，底色用 GitHub 的色卡、字色按相对亮度反算（浅底白字读不出来）。缓存键带 `kind`（`issue:repo#n`）：PR 与 issue 共用编号空间，同号撞车时不能互相贴标题。
+- **讨论只列评论，不拉 `/timeline`。** timeline 里评论会重复出现，而这里要回答的是「讨论了什么」，不是一份事件流。评论拿不到时 `commentsTruncated` 标真：**「拿不到」和「真的一条都没有」不能画成同一个样子**。
+- **交接只预填，不发送。** 详情底部并排「交给当前会话」「新会话」，两者都只把 `读一下 <url>，先看正文与评论，给我要点、影响面与打算怎么改，我确认后再动手。` 填进输入框（前者走 `app.prefill`，后者走 `newSessionWith` 打开新会话面板），这才和 `branchsheet.ts` 的「交给 agent」是同一语义。**没有**复用「合并 PR」那条 `askAgent` 立即发消息的路：合并本身就是一条已经想好的命令，而「去读这个 issue」是在交棒，替用户开口会把还没说完的话发出去。两颗钮只在 `state === "open"` 出现。
+- **commit 卡继续外链。** commit 没有只读的「一篇报告」可读（它的内容就是 diff），拿 560px 挤一份出来不如让 GitHub 自己的页面显示。
+- **裸号引用仍只猜 PR。** 正文里 `PR #669` 的猜测逻辑一个字不改：猜不到就撤卡，不回退去找 issue。这是有意的保守 —— 把 issue 号当 PR 报出来（或反过来）比少画一张卡更糟。
+
+**为什么。** ① 读 issue 与读 PR 是同一件事的两种稿子：都要标题、正文、评论，都要「看完了然后决定做什么」；共用一个面板就不必教用户第二套手势。② 外链出口只留头部那一颗，卡片主区只有一个去向 —— 一颗卡上两个去处（点中间预览、点角上跳浏览器）此前已经被 D400 证过容易点错。③ 交接不自动发送，是因为 issue 详情常是长文，用户往往只想让 agent「先读一遍」，而不是立刻开工。
+
+**守卫。** ① `bridge/tests/github-issue.mjs`：假 GitHub 打真 HTTP —— `/issues` 里混着 PR 行要滤掉、`/issues/{n}` 撞 PR 号回 `kind:"pull"` 且不再读评论、评论端点 500 时详情照出但 `commentsTruncated` 为真、卡片 `kind=issue` 与同号 PR 各存各的缓存。② `web/tests/github-issue-unit.mjs`：页签记忆只认 `issues`、缓存键带 kind 且仓库名不分大小写、标签折成 `+N`、深底白字/浅底黑字、交接文案带 URL。③ `probes/github-card-review.mjs` 第 9 段（issue 卡有标题与标签、点开落 issue 详情、交接后输入框有 URL 而对话没有新消息、页签记忆、100%/150% 字号底栏不出面板）；既有断言（issue 卡不画评审钮、猜错撤卡）照旧。两条都挂进 `npm run test:github`。
+
+**可改。** ① 页签记忆想按仓库分，键改成 `pi.ghpTab:<repo>` 即可，眼下全局一条更省事。② 已关闭的 issue 目前也能点进详情（kicker 写「已关闭」），只是不给交接钮；哪天想连详情也挡住，在卡片点击处判一下 `state` 即可。③ `read` 那套预填文案是「先读再打算」的口气，想更硬（「直接改」）改 `issuePrompt()` 一处。
+
+**代价。** 列表多一行页签、卡片多一次懒加载请求；issue 详情比 PR 少两块（文件清单、checks），版式上要保证它短的时候不像「加载失败」。
