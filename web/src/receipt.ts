@@ -5,8 +5,9 @@
  * `{"verdicts":[…]}`，对话里就成了一坨原始 JSON。这里只做一件事 —— 把回复切成
  * 「人话小结 + 回执」两半，页面把小结照常排开、把回执折成一张卡。
  *
- * 判定要严：只认 `verdicts` / `items` 数组里带 `path` 或已知 `verdict` 的对象，
- * 普通回答里引用的 JSON 示例（配置、工具入参）不该被折走。
+ * 判定要严：只认 `verdicts` / `items` 里**带已知 verdict** 的对象（口径与桥端
+ * `parseVerdict` 一致），普通回答里引用的 JSON 示例（配置、工具入参）不该被折走；
+ * 只有路径、没有 verdict 的条目桥端会丢掉，这里也不收。
  */
 
 export type ReceiptKind = "fixed" | "false-positive" | "wontfix";
@@ -55,6 +56,19 @@ export function normVerdict(raw: unknown): ReceiptKind | "" {
 }
 
 /**
+ * 回执条目列表：`verdicts`（数组或 path→条目 的映射）优先，其次 `items` / `findings`。
+ * 与桥端 `verdictList`（`bridge/src/reviewauto.ts`）取同一批键。
+ */
+function entriesOf(obj: Record<string, unknown>): unknown[] {
+  const verdicts = obj.verdicts;
+  if (Array.isArray(verdicts)) return verdicts;
+  if (verdicts && typeof verdicts === "object") return Object.values(verdicts as Record<string, unknown>);
+  if (Array.isArray(obj.items)) return obj.items;
+  if (Array.isArray(obj.findings)) return obj.findings;
+  return [];
+}
+
+/**
  * 把解析出来的 JSON 认成回执；不是回执形状就返回 `null`。
  *
  * 参数是自由文本里抠出来的 JSON：形状未知，只能逐层探；出口一律收口成 `ReceiptView`。
@@ -62,20 +76,14 @@ export function normVerdict(raw: unknown): ReceiptKind | "" {
 export function asReceipt(raw: unknown): ReceiptView | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  const list = Array.isArray(obj.verdicts)
-    ? obj.verdicts
-    : Array.isArray(obj.items)
-      ? obj.items
-      : obj.verdicts && typeof obj.verdicts === "object"
-        ? Object.values(obj.verdicts as Record<string, unknown>)
-        : [];
   const items: ReceiptItem[] = [];
-  for (const entry of list) {
+  for (const entry of entriesOf(obj)) {
     if (!entry || typeof entry !== "object") continue;
     const row = entry as Record<string, unknown>;
-    const path = typeof row.path === "string" ? row.path.trim() : "";
     const verdict = normVerdict(row.verdict ?? row.result ?? row.status);
-    if (!path && !verdict) continue;
+    // 与桥端 parseVerdict 同一条闸：没有可识别的 verdict 就不是判定（只有 path 的示例不算回执）
+    if (!verdict) continue;
+    const path = typeof row.path === "string" ? row.path.trim() : "";
     const line = Number(row.line);
     items.push({
       path,

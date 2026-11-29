@@ -104,14 +104,15 @@ function reminderBody(text: string): string | null {
 /** 自动评审的回执（D462）：数字在抬头，原文原样摊在卡里（默认折起）。 */
 function receiptCard(r: ReceiptView): HTMLElement {
   const box = el("details", "summary-card auto-receipt") as HTMLDetailsElement;
-  const known = r.fixed + r.fp + r.wont;
-  const title = known
-    ? tr("回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}", { p1: String(r.fixed), p2: String(r.fp), p3: String(r.wont) })
-    : tr("回执 · {p1} 条判定", { p1: String(r.items.length) });
-  box.append(el("summary", "", title));
-  const body = el("div", "body");
-  body.append(el("pre", "rv-auto-json", r.raw));
-  box.append(body);
+  box.append(
+    el(
+      "summary",
+      "",
+      tr("回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}", { p1: String(r.fixed), p2: String(r.fp), p3: String(r.wont) }),
+    ),
+  );
+  // 不要再套一个 `.body`：`.msg.assistant .body` 会同时命中它，卡片里会多出一层实线内框。
+  box.append(el("pre", "rv-auto-json", r.raw));
   return box;
 }
 

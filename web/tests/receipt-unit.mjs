@@ -10,6 +10,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { asReceipt, normVerdict, receiptIn } from "../src/receipt.ts";
+import { normVerdict as bridgeNormVerdict } from "../../bridge/src/reviewauto.ts";
 
 const receipt = {
   verdicts: [
@@ -54,17 +55,34 @@ test("围栏后面还有话：那段话不算回执，留在正文里", () => {
   assert.match(cut.prose, /提交 cedea8a 已推送。$/);
 });
 
-test("普通回答里的 JSON 示例不折：没有 verdicts / path", () => {
+test("普通回答里的 JSON 示例不折：没有 verdicts / 已知判定", () => {
   assert.equal(receiptIn('配置长这样：\n```json\n{"theme":"dark","size":14}\n```'), null);
   assert.equal(receiptIn('{"a":1}'), null);
   assert.equal(receiptIn("就是一段人话，没有回执"), null);
   assert.equal(receiptIn(""), null);
+  // 工具入参示例里的 path 不该被当成判定（桥端 parseVerdict 也会丢掉没有 verdict 的条目）
+  assert.equal(receiptIn('调用长这样：\n```json\n{"items":[{"path":"a.ts","line":3}]}\n```'), null);
+  assert.equal(receiptIn('{"items":[{"path":"a.ts","line":3}]}'), null);
 });
 
-test("verdicts 写成对象映射也认；缺 path 但有 verdict 也算一条", () => {
+test("只有 path 没有 verdict 的条目丢掉，不影响同一条回复里的真判定", () => {
+  const cut = receiptIn(JSON.stringify({ items: [{ path: "a.ts", line: 3 }, { path: "b.ts", verdict: "fixed" }] }));
+  assert.ok(cut);
+  assert.equal(cut.receipt.items.length, 1);
+  assert.equal(cut.receipt.items[0].path, "b.ts");
+});
+
+test("findings 写法与桥端 verdictList 取同一批键", () => {
+  const cut = receiptIn(JSON.stringify({ findings: [{ path: "a.ts", verdict: "fixed" }] }));
+  assert.ok(cut);
+  assert.equal(cut.receipt.fixed, 1);
+  assert.equal(cut.receipt.items.length, 1);
+});
+
+test("verdicts 写成对象映射也认；只有 path 没有 verdict 的条目不收", () => {
   const cut = receiptIn(JSON.stringify({ verdicts: { 0: { verdict: "fixed", why: "改了" }, 1: { path: "b.ts", why: "没写判定" } } }));
   assert.ok(cut);
-  assert.equal(cut.receipt.items.length, 2);
+  assert.equal(cut.receipt.items.length, 1);
   assert.equal(cut.receipt.fixed, 1);
 });
 
@@ -90,4 +108,11 @@ test("asReceipt 直接喂非对象 / 空数组一律 null", () => {
   assert.equal(asReceipt([]), null);
   assert.equal(asReceipt({ verdicts: [] }), null);
   assert.equal(asReceipt({ verdicts: [{ why: "只有理由" }] }), null);
+});
+
+// 桥端是判定的权威实现，页面这一份只用来计数。两边名单一旦走散，卡片上的数字就和
+// 签收判断对不上（#778 第 3 条意见）；这里逐值比一遍，改名单时两边必须一起改。
+test("normVerdict 与桥端逐值一致", () => {
+  const words = ["fixed", "FIXED", "fix", "done", "yes", "false positive", "false_positive", "FP", "invalid", "no", "误报", "修了", "已修", "不改", "不值得改", "wontfix", "WONT FIX", "wont-fix", "skip", "later", "随便", "", "  Fixed  "];
+  for (const w of words) assert.equal(normVerdict(w), bridgeNormVerdict(w), JSON.stringify(w));
 });

@@ -182,6 +182,15 @@ try {
   }));
   check("点开卡能看到回执原文", expanded.open === true && expanded.raw === true, JSON.stringify(expanded));
 
+  // 卡里不能再套一层 `.body`：`.msg.assistant .body` 会同时命中它，多出一层实线内框（#778 第 4 条）。
+  const framed = await firstCard.evaluate((fd) => {
+    const pre = fd.querySelector("pre");
+    const cs = pre ? getComputedStyle(pre) : null;
+    return { innerBody: Boolean(fd.querySelector(".body")), left: cs?.borderLeftWidth ?? "", top: cs?.borderTopWidth ?? "" };
+  });
+  check("卡里没有嵌套 .body", framed.innerBody === false, JSON.stringify(framed));
+  check("回执原文只有上边一条分隔线", framed.left === "0px" && framed.top !== "0px", JSON.stringify(framed));
+
   // 字号 150% 下卡与正文不溢出、不被裁
   await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}");

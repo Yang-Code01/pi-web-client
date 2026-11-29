@@ -4714,7 +4714,6 @@ export const en: Dict = {
   "自动评审 · PR #{p1}": "Auto review · PR #{p1}",
   "自动评审 · 第 {p1} 轮": "Auto review · round {p1}",
   "回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}": "Receipt · fixed {p1} · false positive {p2} · won't fix {p3}",
-  "回执 · {p1} 条判定": "Receipt · {p1} verdicts",
   "自动评审 · 这一轮": "Auto review · this round",
   "自动评审": "Auto review",
   "自动评审…": "Auto review…",
