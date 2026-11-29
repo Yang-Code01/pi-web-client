@@ -4436,7 +4436,8 @@ export const en: Dict = {
   "默认开。关掉后聊天里的 PR / issue / commit 链接退回普通链接：不认、不挂卡、右栏也不会被推开": "On by default. When off, PR / issue / commit links stay plain links: nothing is recognised, no cards, and the right pane never opens by itself.",
   "评论 · {p1}": "Comments · {p1}",
   "全局设置里定的": "set in the global settings",
-  "{p1} 条评论": "{p1} comments",
+  // 只有 1 条时说 "1 comments" 是错的：函数条目（见 index.ts 的 Entry）专为这种复数留的。
+  "{p1} 条评论": (p) => `${p.p1} ${Number(p.p1) === 1 ? "comment" : "comments"}`,
   "交给当前会话": "Hand to this session",
   "回到 issue 列表": "Back to the issue list",
   "在 GitHub 打开 ↗": "Open on GitHub ↗",

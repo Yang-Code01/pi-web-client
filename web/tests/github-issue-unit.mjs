@@ -7,6 +7,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cardCacheKey, GH_TAB_KEY, issueLabelsShown, issuePrompt, labelInk, tabFromStored } from "../src/github-shared.ts";
+// 直接查英文词典里的函数条目：setLang 会写 document，纯函数测试不碰 DOM。
+import { en } from "../src/i18n/en.ts";
 
 test("页签记忆：只认 issues，脏值与没存过一律回 PR", () => {
   assert.equal(GH_TAB_KEY, "pi.ghpTab");
@@ -49,4 +51,12 @@ test("交接文案：URL 进正文，且明说先读再打算（不自动动手�
   const text = issuePrompt("https://github.com/acme/demo/issues/7");
   assert.match(text, /https:\/\/github\.com\/acme\/demo\/issues\/7/);
   assert.match(text, /我确认后再动手/);
+});
+
+test("评论数：英文 1 条用单数，其余用复数", () => {
+  const entry = en["{p1} 条评论"];
+  assert.equal(typeof entry, "function");
+  assert.equal(entry({ p1: "1" }), "1 comment");
+  assert.equal(entry({ p1: "2" }), "2 comments");
+  assert.equal(entry({ p1: 0 }), "0 comments");
 });

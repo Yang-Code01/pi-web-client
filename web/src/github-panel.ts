@@ -588,6 +588,17 @@ export class GithubPanel {
    * 这种署名行一行能说完的事；而真正要读的描述被塞进 150px 的滚动框，正好切在半行字上。
    * 现在描述按 markdown 全文排开，文件压成两列清单，注释与讨论同一条阅读流。
    */
+  /**
+   * 两种详情共用的头部开头：`#号 · 状态`。PR 后面接 checks、issue 后面接标签，
+   * 但这一段必须只写一次 —— 同一个面板里两套详情的头部样式不能各长各的。
+   */
+  private kickerHead(number: number, stateLabel: string, stateClass: string): HTMLElement {
+    const kicker = el("div", "ghp-kicker");
+    kicker.append(el("span", "ghp-kicker-num", `#${number}`), el("span", "ghp-kicker-sep", "·"));
+    kicker.append(el("span", `ghp-kicker-state ${stateClass}`, stateLabel));
+    return kicker;
+  }
+
   private detailCells(): HTMLElement[] {
     if (!this.detail) return [el("div", "ghp-empty", tr("正在读 PR…"))];
     const d = this.detail;
@@ -597,9 +608,7 @@ export class GithubPanel {
     // 判「已合并」看 `merged` 而不是 `state`：GitHub 上合并之后 state 仍是 closed，只看 state 会把
     // 每一个合掉的 PR 都说成「已关闭」。
     const stateLabel = d.merged ? tr("已合并") : d.state === "open" ? tr("打开") : tr("已关闭");
-    const kicker = el("div", "ghp-kicker");
-    kicker.append(el("span", "ghp-kicker-num", `#${d.pull.number}`), el("span", "ghp-kicker-sep", "·"));
-    kicker.append(el("span", `ghp-kicker-state ${d.merged ? "merged" : d.state}`, stateLabel));
+    const kicker = this.kickerHead(d.pull.number, stateLabel, d.merged ? "merged" : d.state);
     // 分子是**通过**的条数：两边都填 length 永远渲染成 N/N，有失败也读起来像全绿。
     // 一个检查都没有（没开 CI 的仓库）就不画这一段 —— 「0/0 checks 通过」是一句没有信息的话。
     const checks = d.checks ?? [];
@@ -695,9 +704,7 @@ export class GithubPanel {
     const it = d.issue;
     const cells: HTMLElement[] = [];
 
-    const kicker = el("div", "ghp-kicker");
-    kicker.append(el("span", "ghp-kicker-num", `#${it.number}`), el("span", "ghp-kicker-sep", "·"));
-    kicker.append(el("span", `ghp-kicker-state ${d.state}`, d.state === "open" ? tr("打开") : tr("已关闭")));
+    const kicker = this.kickerHead(it.number, d.state === "open" ? tr("打开") : tr("已关闭"), d.state);
     const chips = labelChips(it.labels, 4);
     if (chips.length) kicker.append(el("span", "ghp-kicker-sep", "·"), ...chips);
     cells.push(kicker);
