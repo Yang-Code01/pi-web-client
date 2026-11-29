@@ -39,6 +39,15 @@ export const CONV_MAX_LEN = 200;
 export const EMPTY_CONV: AutoConventions = { check: "", remote: "", mergeMethod: "merge", worktree: "" };
 
 /**
+ * 每一项「留空」时真正用的默认值：**唯一真源**。提示词（`fixPrompt()`）、建检出（`worktrees.ts`）、
+ * 面板的 placeholder 与说明句都从这里取 —— 面板再抄一遍的话，改桥端默认值之后面板会指着旧的那个，
+ * 用户以为默认是 A、实际跑的是 B。
+ */
+export const DEFAULT_CHECK = "typecheck / 相关单测";
+export const DEFAULT_REMOTE = "origin";
+export const DEFAULT_LAYOUT_TEMPLATE = "../{repo}-wt/{branch}";
+
+/**
  * 远端名里不许出现的字符：空格与引号、以及会在 shell / 参数里起作用的符号（`;` `&` `|` `$`
  * `` ` `` `>` `<` `(` `)` `\`）。`@`、`+`、`.`、`-`、`_`、`/`、中文都放行 —— 那些在 git 里本来
  * 就合法，把它们判成非法只会让人对着「不能带空格」的错误提示发懵。
@@ -75,9 +84,13 @@ export function asMergeMethod(v: unknown): MergeMethod {
  * 结束时栈里还剩 `..` 就是跑到主检出外面去了；绝对路径一律算外面。
  * **不能只看到 `{parent}` 就放行**：`{parent}/{repo}/{branch}` 展开后正好落在主检出里，
  * 面板放过去、桥在 `git worktree add` 前抛 `layout_inside_repo`，是两个说法。 */
-export function layoutInsideRepo(tpl: unknown): boolean {
+export function layoutInsideRepo(tpl: unknown, root?: unknown): boolean {
   const t = String(tpl ?? "").trim();
-  if (!t || t.startsWith("/") || /^[A-Za-z]:[\\/]/.test(t)) return false;
+  if (!t) return false;
+  // 绝对路径：拿得到评审仓库目录就比前缀（分隔符两侧都归一，Windows 盘符不分大小写）；
+  // 拿不到就说不准，交给 `worktrees.ts` 在解析之后判 —— 以前这里一律返回 false，
+  // 于是「绝对路径指向主检出里面」在面板上看着没问题、点开始却整条启不来。
+  if (t.startsWith("/") || /^[A-Za-z]:[\\/]/.test(t)) return absInsideRepo(t, String(root ?? ""));
   const stack: string[] = [];
   for (const seg of t.split(/[\\/]+/)) {
     if (!seg || seg === ".") continue;
@@ -99,11 +112,22 @@ export function layoutInsideRepo(tpl: unknown): boolean {
   return !stack.includes("..");
 }
 
+/** 绝对路径模板落在 `root` 里面吗（只比字面前缀，模板里的占位符不影响结论）。 */
+function absInsideRepo(tpl: string, root: string): boolean {
+  const norm = (v: string): string => v.replace(/\\/g, "/").replace(/\/+$/, "");
+  const r = norm(root);
+  if (!r) return false;
+  const drive = /^[A-Za-z]:\//.test(r);
+  const t = drive ? norm(tpl).toLowerCase() : norm(tpl);
+  const rr = drive ? r.toLowerCase() : r;
+  return t === rr || t.startsWith(`${rr}/`);
+}
+
 /** 布局模板能不能用：要含 `{branch}`，且不能落在主检出里面。 */
-export function layoutOk(v: unknown): boolean {
+export function layoutOk(v: unknown, root?: unknown): boolean {
   const t = String(v ?? "").trim();
   if (!t) return true;
-  return t.includes("{branch}") && !layoutInsideRepo(t);
+  return t.includes("{branch}") && !layoutInsideRepo(t, root);
 }
 
 /**
@@ -118,13 +142,13 @@ export interface ConvProblems {
   worktree: "" | "no-branch" | "inside";
 }
 
-export function convProblems(raw: unknown): ConvProblems {
+export function convProblems(raw: unknown, root?: unknown): ConvProblems {
   const r = (raw ?? {}) as Record<string, unknown>;
   const remote = String(r.remote ?? "").trim();
   const worktree = String(r.worktree ?? "").trim();
   let worktreeProblem: ConvProblems["worktree"] = "";
   if (worktree && !worktree.includes("{branch}")) worktreeProblem = "no-branch";
-  else if (worktree && layoutInsideRepo(worktree)) worktreeProblem = "inside";
+  else if (worktree && layoutInsideRepo(worktree, root)) worktreeProblem = "inside";
   return { remote: remote && !remoteNameOk(remote) ? "chars" : "", worktree: worktreeProblem };
 }
 
@@ -155,7 +179,7 @@ export function mergeMethodLabel(m: MergeMethod): string {
 
 /** push / `ls-remote` 用的远端名（约定留空就是 `origin`）。 */
 export function convRemote(conv: AutoConventions | undefined): string {
-  return conv?.remote || "origin";
+  return conv?.remote || DEFAULT_REMOTE;
 }
 
 /** `gh pr merge` 的那个参数（`--merge` / `--squash` / `--rebase`）。 */

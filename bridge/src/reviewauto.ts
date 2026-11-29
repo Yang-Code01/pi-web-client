@@ -23,11 +23,11 @@ import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
-import { convMergeFlag, convRemote, normalizeConventions } from "./review-conv.ts";
+import { DEFAULT_CHECK, convMergeFlag, convRemote, normalizeConventions } from "./review-conv.ts";
 import type { AutoConventions, MergeMethod } from "./review-conv.ts";
 
 // 「仓库约定」的规则住在 `review-conv.ts`（页面也引那一份）：这里转出去，调用方仍然只认本模块。
-export { CONV_MAX_LEN, EMPTY_CONV, MERGE_METHODS, convMergeFlag, convRemote, convProblems, layoutInsideRepo, layoutOk, mergeMethodLabel, normalizeConventions, remoteNameOk } from "./review-conv.ts";
+export { CONV_MAX_LEN, DEFAULT_CHECK, DEFAULT_LAYOUT_TEMPLATE, DEFAULT_REMOTE, EMPTY_CONV, MERGE_METHODS, convMergeFlag, convRemote, convProblems, layoutInsideRepo, layoutOk, mergeMethodLabel, normalizeConventions, remoteNameOk } from "./review-conv.ts";
 export type { AutoConventions, ConvProblems, MergeMethod } from "./review-conv.ts";
 
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
@@ -519,7 +519,7 @@ export function fixPrompt(o: {
   lines.push("自动评审的规矩（必读）：");
   lines.push("- 只改这些意见涉及的地方，不顺手重构、不改无关文件。");
   // 「跑什么检查」是仓库各自的约定（`conv.check`）：留空才是默认那句，填了就照用户写的来。
-  const check = config.conv?.check || "typecheck / 相关单测";
+  const check = config.conv?.check || DEFAULT_CHECK;
   lines.push(`- 改完跑一次与改动相关的检查（${check}），失败了先修到过；不跑全量、不跑 e2e。`);
   lines.push(`- 把这一轮的改动提交成一个 commit，提交信息用 \`fix(review): …\`。`);
   if (config.cwd) {

@@ -405,6 +405,15 @@ check("约定：落在主检出里面的布局模板不能用（会变成主检�
   assert.equal(convProblems({ worktree: "foo/bar" }).worktree, "no-branch");
 });
 
+check("约定：绝对路径的布局模板也要判「是不是在主检出里面」", () => {
+  // 面板拿得到评审仓库目录时才能判；判不出来就交给桥 —— 但一旦判得出来，两边必须同一个说法
+  assert.equal(layoutInsideRepo("/srv/app/wt/{branch}", "/srv/app"), true);
+  assert.equal(layoutInsideRepo("/srv/app-wt/{branch}", "/srv/app"), false, "只是前缀相同的邻居目录不算");
+  assert.equal(layoutInsideRepo("/srv/app/{branch}", "/srv/app/"), true, "根目录尾斜杠不影响");
+  assert.equal(convProblems({ worktree: "/srv/app/wt/{branch}" }, "/srv/app").worktree, "inside");
+  assert.equal(convProblems({ worktree: "/srv/elsewhere/{branch}" }, "/srv/app").worktree, "");
+});
+
 check("约定：远端名按 git 能用的放行，只拦真的会出事的字符", () => {
   // 以前只放行 [A-Za-z0-9._-/]：`@`、`+`、中文都被判非法，而提示语写的是「不能带空格或引号」
   for (const ok of ["", "origin", "up-stream", "team/up", "user@host:x", "u+1", "上游"]) {

@@ -20757,6 +20757,8 @@ export class App {
       last,
       where,
       canMerge,
+      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」（与桥端同一条规则、同一个仓库目录）
+      repoRoot: this.reviewRepoDir(),
       mode: editing ? "edit" : "start",
       // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
       // 而新的一条是从第 1 轮开始的。

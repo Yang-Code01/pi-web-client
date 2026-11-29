@@ -98,7 +98,8 @@ await check("checkoutPathFor：布局模板认 {parent} / {repo} / {branch}（�
   assert.equal(checkoutPathFor(repo, "feat/one", "../wt"), path.join(parent, "widgets-wt", "feat/one"));
   // 落在主检出**里面**的模板（`{branch}` / `worktrees/{branch}`）直接报错：建成功了那些文件会变成
   // 主检出的未跟踪内容。不静默退回默认 —— 用户以为换过位置了。
-  for (const tpl of ["{branch}", "worktrees/{branch}", "a/../{branch}", "{parent}/{repo}/{branch}"]) {
+  // `..cache` 是主检出里一个**名字**以 .. 开头的目录：前缀比会把它误判成「在外面」
+  for (const tpl of ["{branch}", "worktrees/{branch}", "a/../{branch}", "{parent}/{repo}/{branch}", "..cache/{branch}"]) {
     assert.throws(() => checkoutPathFor(repo, "feat/one", tpl), /主检出里面/, tpl);
   }
 });

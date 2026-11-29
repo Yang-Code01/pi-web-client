@@ -13,6 +13,7 @@
  * 给单测打：`bridge/tests/worktrees-unit.mjs`。
  */
 import { execFileSync } from "node:child_process";
+import { DEFAULT_LAYOUT_TEMPLATE } from "./review-conv.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -105,8 +106,11 @@ function mainCheckoutOf(dir: string): string {
   }
 }
 
-/** 默认布局：与 AGENTS 的约定一致（`../<主仓名>-wt/<分支>`）。 */
-export const DEFAULT_LAYOUT = "../{repo}-wt/{branch}";
+/**
+ * 默认布局：与 AGENTS 的约定一致（`../<主仓名>-wt/<分支>`）。值住在 `review-conv.ts`（与面板的
+ * placeholder 同一份），这里只是转出去给测试与老调用方用。
+ */
+export const DEFAULT_LAYOUT = DEFAULT_LAYOUT_TEMPLATE;
 
 /**
  * 新建检出放哪。`layout` 是仓库约定里的模板（`AutoConventions.worktree`），认三个占位符：
@@ -134,7 +138,9 @@ export function checkoutPathFor(dir: string, branch: string, layout?: string): s
   // 检出的全部文件在主检出的 `git status` 里是未跟踪文件 —— 后面的 diff / 构建 / 清理会把它当成本仓
   // 内容。直接报错（不静默退回默认：用户以为换过位置了）。
   const rel = path.relative(root, abs);
-  if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+  // `..` 要按**整段**比：`rel.startsWith("..")` 会把主检出里名叫 `..cache` 的目录也算成「在外面」。
+  const outside = rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  if (!outside) {
     fail("layout_inside_repo", `布局模板不能把检出建在主检出里面（${abs}）：模板里写个 .. 或 {parent} 换到外面去`);
   }
   return abs;

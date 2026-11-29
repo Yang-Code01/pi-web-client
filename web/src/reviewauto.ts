@@ -39,6 +39,9 @@ export interface AutoModelRef {
 // 桥静默退回默认」—— 远端回到 origin、检出建到默认位置，用户看到什么就不算什么。
 import {
   CONV_MAX_LEN,
+  DEFAULT_CHECK,
+  DEFAULT_LAYOUT_TEMPLATE,
+  DEFAULT_REMOTE,
   EMPTY_CONV,
   MERGE_METHODS,
   convProblems,
@@ -539,6 +542,11 @@ export interface AutoSettingsOpts {
   mode?: "start" | "edit";
   /** 已经跑到的轮号（`edit` 时下限从这里起）。 */
   cur?: number;
+  /**
+   * 评审的那个仓库目录（`reviewRepoDir()`）：绝对路径的布局模板要靠它判「是不是建在主检出里面」。
+   * 不传也不报错，只是那种模板改由桥在 `git worktree add` 之前拦（那时用户已经点了开始）。
+   */
+  repoRoot?: string;
   onPick: (slot: "a" | "b") => void;
   onStart: (values: AutoSettingsValues) => void;
 }
@@ -767,7 +775,7 @@ export class AutoSettingsSheet {
 
   /** 约定里有「填了但认不出」的格子（规则与桥端同一份：`convProblems`）。 */
   private convBlocked(): boolean {
-    const p = convProblems(this.values.conv);
+    const p = convProblems(this.values.conv, this.opts.repoRoot);
     return Boolean(p.remote || p.worktree);
   }
 
@@ -778,7 +786,6 @@ export class AutoSettingsSheet {
   private syncConvGate(): void {
     const blocked = this.convBlocked();
     this.start.disabled = !this.values.models.a.model || !this.values.models.b.model || blocked;
-    if (!this.footNote) return;
     // 底注三句三个条件：拆开写（仓库规矩是不要嵌套三元，再加一种分支时也不会看错）
     let note: string;
     if (blocked) note = tr("先把「仓库约定」里标红的那格改对再开始：填错的值不会生效");
@@ -828,13 +835,14 @@ export class AutoSettingsSheet {
       return wrap;
     };
     grid.append(
-      text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
-      text(tr("推送远端"), this.values.conv.remote, "origin", (v) => { this.values.conv.remote = v; }, (v) =>
+      // placeholder 就是桥端真正会用的那个默认值（`review-conv.ts` 的常量），不是这里再抄一份
+      text(tr("检查命令"), this.values.conv.check, DEFAULT_CHECK, (v) => { this.values.conv.check = v; }),
+      text(tr("推送远端"), this.values.conv.remote, DEFAULT_REMOTE, (v) => { this.values.conv.remote = v; }, (v) =>
         remoteNameOk(v) ? "" : tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 origin 算"),
       ),
-      text(tr("新建检出放在"), this.values.conv.worktree, "../{repo}-wt/{branch}", (v) => { this.values.conv.worktree = v; }, (v) => {
-        if (layoutOk(v)) return "";
-        return layoutInsideRepo(v) ? tr("不能建在主检出里面：模板里加个 .. 或 {parent} 换到外面") : tr("模板里要含 {branch}：否则按默认布局建");
+      text(tr("新建检出放在"), this.values.conv.worktree, DEFAULT_LAYOUT_TEMPLATE, (v) => { this.values.conv.worktree = v; }, (v) => {
+        if (layoutOk(v, this.opts.repoRoot)) return "";
+        return layoutInsideRepo(v, this.opts.repoRoot) ? tr("不能建在主检出里面：模板里加个 .. 或 {parent} 换到外面") : tr("模板里要含 {branch}：否则按默认布局建");
       }),
     );
     // 这里**不能**用 `<label>`：label 会关联到第一个可标注后代（就是 merge 那颗按钮），
@@ -861,7 +869,7 @@ export class AutoSettingsSheet {
         "rv-auto-lede",
         readOnly
           ? tr("开跑之后这几项不能改：要换就等这一条结束再开新的。")
-          : tr("留空就用默认那句（检查 = typecheck / 相关单测，远端 = origin，布局 = ../{repo}-wt/{branch}）。换一个项目时在这里改：填错了会当场标出来，不会无声跑默认值。"),
+          : tr("留空就各用各自的默认（灰字就是默认值）。换一个项目时在这里改：填错了会当场标出来，不会无声跑默认值。"),
       ),
     );
     return box;
