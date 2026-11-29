@@ -544,7 +544,7 @@ export class App {
   /** 用户在自动评审跑着时按了发送、并在确认框里选了「接管」：这一下不再弹第二次。 */
   private autoTakeover = false;
   /** 编辑自动评审后等桥回一帧：回执到了才说「已更新」，别抢在保存前报成功。 */
-  private autoUpdatePending = false;
+  private autoUpdatePending: string | null = null;
   /** 定时补问一次：页面重连后没人触发重画时，光靠 render 里的自愈等不到下一次重画。 */
   private reviewRetryTimer: number | null = null;
   /**
@@ -2126,6 +2126,8 @@ export class App {
     }
     this.switchDraft(id);
     this.currentId = id;
+    // 换会话了：上一个会话的「等保存回执」不能跨过来误弹。
+    this.autoUpdatePending = null;
     // D374：打开会话就归它所在的那一组 —— 页面记的空工作区让位（否则横杠会晚一拍才跟上）。
     this.setSelectedWs(null);
     if (this.sessionReclaimId !== id && this.sessionReclaimEl) this.sessionReclaimEl.hidden = true;
@@ -2435,6 +2437,7 @@ export class App {
             this.switchDraft(nextId);
           }
           this.currentId = nextId;
+          this.autoUpdatePending = null;
           // D374：有会话就有归属 —— 页面记的空工作区让位（新建的会话也是从这条帧进来的，
           // 它不走 `openSession()`，所以这一句不能只写在那边）。
           this.setSelectedWs(null);
@@ -2892,11 +2895,11 @@ export class App {
         if (state) this.reviewAutoStates.set(sessionId, state);
         else this.reviewAutoStates.delete(sessionId);
         if (msg.error) {
-          this.autoUpdatePending = false;
+          if (this.autoUpdatePending === sessionId) this.autoUpdatePending = null;
           this.flashToast(String(msg.error), true, 8000);
         }
-        if (sessionId === this.currentId && this.autoUpdatePending && !msg.error) {
-          this.autoUpdatePending = false;
+        if (this.autoUpdatePending === sessionId && sessionId === this.currentId && !msg.error) {
+          this.autoUpdatePending = null;
           this.flashToast(tr("已更新后续轮次"), false, 4000);
         }
         if (sessionId === this.currentId) {
@@ -20781,7 +20784,6 @@ export class App {
       canMerge,
       mode: editing ? "edit" : "start",
       cur: live?.cur ?? 0,
-      stopping: Boolean(live?.stopping),
       onPick: (slot) => {
         // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
         this.openModelSheet(false, {
@@ -20793,13 +20795,20 @@ export class App {
         if (editing) {
           // 只发桥端接受的字段：模式 / 范围 / 自动合并都不在这张窗里改。
           sheet.close();
-          this.autoUpdatePending = true;
+          const pending = this.currentId;
+          this.autoUpdatePending = pending;
           this.socket.send({
             type: "review.auto.update",
             sessionId: this.currentId,
             models: values.models,
             maxRounds: values.maxRounds,
           });
+          // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
+          if (pending) {
+            window.setTimeout(() => {
+              if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
+            }, 10_000);
+          }
           return;
         }
         // 与面板那颗按钮同一份判定（dialog 开着的时候状态帧还会回来）
@@ -23969,6 +23978,7 @@ export class App {
     // #224 复审：告诉桥「这张页面不再看它了」。否则桥还会对已关掉的页面投递、并把它当成功。
     this.socket.send({ type: "unsubscribe", sessionId: this.currentId });
     this.currentId = null;
+    this.autoUpdatePending = null;
     this.session = null;
     // 与 `openSession()` 换会话时清的是同一批：否则上一颗的待批 / 待答会挂进空态。
     this.resetSessionView();

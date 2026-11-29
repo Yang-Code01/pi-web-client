@@ -1248,6 +1248,7 @@ await checkAsync("2 倍水位：当前轮跑完再暂停，不取消当前轮", 
   st = runner.get(S);
   assert.equal(st.status, "paused");
   assert.equal(st.reasonCode, "memory-2x");
+  assert.equal(st.wait, "", "这一轮已经收了：继续时该开下一轮，不能重跑");
   assert.equal(st.rounds.length, 1, "没有开始下一轮");
   assert.equal(host.cancelled.length, 0);
 });

@@ -4739,6 +4739,7 @@ export const en: Dict = {
   "保存后续轮次": "Save upcoming rounds",
   "已经开始的轮次不动；改的是后面的模型与上限": "Started rounds are unchanged; this edits later models and the cap",
   "保存之后会发生什么": "What happens after you save",
+  "从第 {p1} 轮起按 A/B 交替继续；有意见就修 → 提交 → 复评": "From round {p1} on, A/B keep alternating; findings are fixed → committed → reviewed again",
   "下一次：第 {p1} 轮": "Next: round {p1}",
   "上限内不再用到": "Not used within the cap",
   "评审中不能改自动合并": "Auto-merge cannot be changed during a review",

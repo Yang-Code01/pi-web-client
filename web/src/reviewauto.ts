@@ -326,11 +326,9 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
   const entry = el("button", "btn rv-auto-open", tr("自动评审…")) as HTMLButtonElement;
   entry.type = "button";
   entry.disabled = !input.canStart && !input.canEdit;
-  entry.title = input.canEdit
-    ? tr("调整后续轮次的模型与上限；已经开始的轮次不动")
-    : input.canStart
-      ? tr("两个模型交替评，修完再评，直到两家都没意见")
-      : input.why;
+  if (input.canEdit) entry.title = tr("调整后续轮次的模型与上限；已经开始的轮次不动");
+  else if (input.canStart) entry.title = tr("两个模型交替评，修完再评，直到两家都没意见");
+  else entry.title = input.why;
   entry.onclick = () => actions.onSettings();
   box.append(entry);
   if (!input.canStart && !input.canEdit && input.why) box.append(el("div", "rv-hint rv-why", input.why));
@@ -508,8 +506,6 @@ export interface AutoSettingsOpts {
   mode?: "start" | "edit";
   /** 已经跑到的轮号（`edit` 时下限从这里起）。 */
   cur?: number;
-  /** 已经按了停止、正在收尾：这时不给编辑入口。 */
-  stopping?: boolean;
   onPick: (slot: "a" | "b") => void;
   onStart: (values: AutoSettingsValues) => void;
 }
@@ -696,17 +692,23 @@ export class AutoSettingsSheet {
     const preview = el("div", "rv-auto-rehearse");
     preview.append(el("div", "rv-auto-cap", editing ? tr("保存之后会发生什么") : tr("按下开始之后会发生什么")));
     const rail = el("div", "rv-auto-rail");
-    const nodes: { text: string }[] = [
-      { text: tr("#1 {p1} 评", { p1: "A" }) },
-      { text: tr("#2 {p1} 评", { p1: "B" }) },
-      { text: tr("#3 有意见就修 → 提交") },
-      { text: tr("#4 A 复评 …") },
-    ];
-    for (const [i, node] of nodes.entries()) {
-      if (i) rail.append(el("span", "ar", "→"));
-      const nd = el("span", "nd");
-      nd.textContent = node.text;
-      rail.append(nd);
+    if (editing) {
+      // 已经跑过的轮次不会重跑：预演从当前轮的下一轮起，别再把 #1 / #2 画一遍。
+      const from = Math.max(1, (this.opts.cur ?? 0) + 1);
+      rail.append(el("span", "nd", tr("从第 {p1} 轮起按 A/B 交替继续；有意见就修 → 提交 → 复评", { p1: String(from) })));
+    } else {
+      const nodes: { text: string }[] = [
+        { text: tr("#1 {p1} 评", { p1: "A" }) },
+        { text: tr("#2 {p1} 评", { p1: "B" }) },
+        { text: tr("#3 有意见就修 → 提交") },
+        { text: tr("#4 A 复评 …") },
+      ];
+      for (const [i, node] of nodes.entries()) {
+        if (i) rail.append(el("span", "ar", "→"));
+        const nd = el("span", "nd");
+        nd.textContent = node.text;
+        rail.append(nd);
+      }
     }
     preview.append(rail);
     preview.append(
@@ -851,17 +853,10 @@ export class AutoRoundSheet {
     left.append(lhead);
     const lbody = el("div", "rv-auto-pb");
     if (!findings.length) {
-      lbody.append(
-        el(
-          "div",
-          "rv-auto-hint",
-          r.status === "clean"
-            ? tr("这一轮零意见。")
-            : r.status === "stopped"
-              ? tr("你按了停止，这一轮没有结论。")
-              : tr("这一轮的意见没留下来（记录被清过 / 换了仓库）。"),
-        ),
-      );
+      let hint = tr("这一轮的意见没留下来（记录被清过 / 换了仓库）。");
+      if (r.status === "clean") hint = tr("这一轮零意见。");
+      else if (r.status === "stopped") hint = tr("你按了停止，这一轮没有结论。");
+      lbody.append(el("div", "rv-auto-hint", hint));
     }
     const used = new Set<AutoVerdict>();
     for (const f of findings) {

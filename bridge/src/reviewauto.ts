@@ -1612,6 +1612,9 @@ export class AutoRunner {
       return true;
     }
     if (state.pauseAfterRound) {
+      // 这一轮已经收尾了（clean/findings/修复完成）：把 wait 清掉，点「继续」才是开下一轮，
+      // 而不是按原步骤把这一轮重跑一遍（修复轮会重复发修复提示词）。
+      state.wait = "";
       this.pause(state, "memory-2x", memoryReason);
       return true;
     }

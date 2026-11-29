@@ -81,7 +81,11 @@ function nonNegative(raw: unknown): number | null {
 /** A boolean from JSON, an env seam, or a checkbox: anything else is "not a value I understand". */
 function booleanFlag(raw: unknown): boolean | null {
   if (typeof raw === "boolean") return raw;
-  if (typeof raw === "number") return raw === 1 ? true : raw === 0 ? false : null;
+  if (typeof raw === "number") {
+    if (raw === 1) return true;
+    if (raw === 0) return false;
+    return null;
+  }
   if (typeof raw !== "string") return null;
   const value = raw.trim().toLowerCase();
   if (["1", "true", "on", "yes"].includes(value)) return true;

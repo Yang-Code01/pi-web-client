@@ -83,6 +83,13 @@ test("状态词：跳过 ≠ 签收", () => {
   assert.notEqual(roundStatusLabel({ status: "skipped" }), roundStatusLabel({ status: "clean" }));
 });
 
+test("已停止的轮次：阶段条归 skip，结论写「已停止 · 原因」", () => {
+  const stopped = round(1, { status: "stopped", note: "user-stopped" });
+  const st = state({ rounds: [stopped], cur: 1, status: "paused" });
+  assert.equal(stageClass(stopped, st), "skip", "先判 stopped，别落到 failed");
+  assert.equal(roundResult(stopped), "已停止 · 你按了停止");
+});
+
 test("轮次上的说明：桥只给码，这里翻成人话；认不出来的原样给", () => {
   assert.equal(noteText("skipped"), "你跳过了这一轮");
   assert.equal(noteText("user-stopped"), "你按了停止");
