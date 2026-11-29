@@ -367,19 +367,24 @@ const newPage = async (width) => {
   ok(d.wallNames.shown === d.wallNames.total, `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`);
   ok(d.topBtn < wideTop - 30 && d.topBtn === 28, `E 真顶栏那颗收成 28px（${wideTop} → ${d.topBtn}）`);
   const row = await page.evaluate(() => {
-    const b = document.querySelector('.hint-tools [data-act="skills"]');
-    const lb = b?.querySelector(".lb");
+    // 布局 px：`#app` 上的 zoom 不进 offsetWidth，28 就是这个 28。
+    const one = (id) => {
+      const b = document.querySelector(`.hint-tools [data-act="${id}"]`);
+      const lb = b?.querySelector(".lb");
+      return { w: b?.offsetWidth ?? 0, h: b?.offsetHeight ?? 0, lb: lb ? getComputedStyle(lb).display : "missing" };
+    };
     const chip = document.querySelector(".hint-tools .model-chip");
     return {
-      // 布局 px：`#app` 上的 zoom 不进 offsetWidth，28 就是这个 28。
-      w: b?.offsetWidth ?? 0,
-      h: b?.offsetHeight ?? 0,
-      lb: lb ? getComputedStyle(lb).display : "missing",
+      buttons: { skills: one("skills"), context: one("context"), ext: one("ext"), attach: one("attach") },
       chip: chip?.offsetWidth ?? 0,
       chipParts: chip?.querySelectorAll(":scope > span").length ?? 0,
     };
   });
-  ok(row.w === 28 && row.h === 28 && row.lb === "none", `E 下沿四颗 28×28、文字收掉（${row.w}×${row.h}, ${row.lb}）`);
+  const boxes = Object.entries(row.buttons);
+  ok(
+    boxes.every(([, x]) => x.w === 28 && x.h === 28 && x.lb === "none"),
+    `E 下沿四颗都是 28×28、文字收掉（${boxes.map(([k, x]) => `${k} ${x.w}×${x.h}/${x.lb}`).join(" ")}）`,
+  );
   ok(row.chip !== 28 && row.chipParts >= 6, `E 模型 chip 原样（${row.chip}px、${row.chipParts} 段信息，未被收成方块）`);
   ok(docFits(d), `E 关掉名称后整页不溢出（${d.docScroll} <= ${d.viewport}）`);
 

@@ -1,5 +1,5 @@
 /**
- * Probe: #290 — 输入框下沿四颗（技能 / 扩展 / 文件 / 模型）按 `chrome` 三态显隐，扩展开关只有一个真源。
+ * Probe: #290 — 输入框下沿五颗（技能 / 上下文 / 插件 / 文件 / 模型）按 `chrome` 三态显隐，扩展开关只有一个真源。
  *
  * 桩桥只讲 `chrome`，**故意不发**派生值 `showExtButton`：页面若还在读旧字段就会露馅。
  *   1. 默认全画；`hello.ui.chrome = {}` 和带 `showExtButton:false` 但 chrome 为空的 hello 都不该藏扩展；
@@ -7,8 +7,8 @@
  *      回执后下沿那颗消失、面板里的勾也跟着变；
  *   3. 桥广播 `chrome.ext = true`（另一个客户端用 ui.set 改回）→ 面板里的勾变回「开」，下沿那颗回来；
  *   4. 逐颗关技能 / 文件 / 模型：每关一颗只少那一颗；
- *   5. 四颗全关 → `.hint-tools` 整行不占位（不是留一条空行），开回一颗 → 整行回来；
- *   6. 刷新后 hello 带回同一份 chrome，四颗仍然全关。
+ *   5. 五颗全关 → `.hint-tools` 整行不占位（不是留一条空行），开回一颗 → 整行回来；
+ *   6. 刷新后 hello 带回同一份 chrome，五颗仍然全关。
  *
  * Run: npm run build:web && node probes/chrome-bottom.mjs
  */
@@ -43,7 +43,7 @@ const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
 const SES = { id: "probe-290", name: "下沿四颗", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "chrome" };
-// 只读会话：owned:false 时 composer 里没有 `release-btn`，四颗全关后 `.hint-tools` 应该真是空的。
+// 只读会话：owned:false 时 composer 里没有 `release-btn`，五颗全关后 `.hint-tools` 应该真是空的。
 const SES_RO = { ...SES, id: "probe-290-ro", name: "下沿四颗（只读）", owned: false, origin: "disk", preview: "chrome" };
 const ITEMS = [{ kind: "user", id: "u1", ts: Date.now() - 60_000, text: "下沿" }];
 const MANAGE = { pin: [], order: [SES.id, SES_RO.id], archived: [] };
@@ -195,7 +195,7 @@ try {
   await openSession(page);
   await until(() => toolsShown(page), 5000, "hint tools");
 
-  // 1) 默认：四颗都在，整行也在
+  // 1) 默认：五颗都在，整行也在
   ok(JSON.stringify(await bottomRow(page)) === JSON.stringify({ skills: true, context: true, ext: true, attach: true, model: true }), `默认五颗全画（${JSON.stringify(await bottomRow(page))}）`);
 
   // 2) 设置面板往返：勾 → 取消勾 → 下沿消失 → 勾回来
@@ -250,7 +250,7 @@ try {
   await until(() => toolsShown(page), 5000, "hint tools back");
   ok((await toolsShown(page)) && (await shown(page, SEL.model)) && !(await shown(page, SEL.skills)), "开回模型 → 整行回来，其余仍是关的");
 
-  // 5) 刷新：hello 带回同一份 chrome，四颗照旧
+  // 5) 刷新：hello 带回同一份 chrome，五颗照旧
   world.chrome = { skills: false, context: false, ext: false, attach: false, model: false };
   await page.reload({ waitUntil: "networkidle" });
   await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card after reload");
@@ -268,7 +268,7 @@ try {
   await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer legacy");
   await until(() => toolsShown(page), 5000, "hint tools legacy");
   ok(await shown(page, SEL.ext), "hello 只有旧 showExtButton:false、chrome 为空 → 扩展仍按默认画（旧字段不是数据源）");
-  // 7) D464「显示名称」：关掉后下沿四颗收成 28×28、模型 chip 与角标原则不动
+  // 7) D464「显示名称」：关掉后下沿四颗收成 28×28、模型 chip 与角标原样不动（角标不是名称）
   world.chrome = {};
   world.labels = true;
   world.helloLegacy = false;
