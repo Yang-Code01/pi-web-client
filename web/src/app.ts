@@ -21129,13 +21129,15 @@ export class App {
     if (item.kind !== "user") return;
     // D472：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
     this.execLastThink = "";
-    this.execThinkKind = "thinking";
     // 插话可能正是在模型流式思考的时候到达：这时相位还是 thinking，`setExecPhase()` 会早退、
     // 不会再给 `execThinkAt` 赋值 —— 清掉它这一段就再也算不出秒数，缓冲清掉则重新点开只剩后半截。
     // 所以「清缓冲 + 冻住窗」只在**没在流**的时候做；正在流的时候这一轮还是原来那一段。
+    // `execThinkKind` 必须跟缓冲一起清：不清缓冲却把它改成 thinking，等于把「正在写回复」的正文
+    // 打上思考的标签，下一条思考 delta 会把这堆回复正文整段搬进 `execLastThink`。
     if (this.execPhase !== "thinking" && this.execPhase !== "writing") {
       this.execThinkText = "";
       this.execThinkAt = 0;
+      this.execThinkKind = "thinking";
       // 已经开着的窗不动：那是用户手里的东西，让他自己关 —— 但要连同 `thinkLive` 一起熄掉：
       // 只 `finish()` 的话那扇窗的正文停在上一轮，字数却会被 `refreshExecClock()` 按新流继续刷。
       this.thinkLive = false;

@@ -8,7 +8,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasThinkingText, splitThinking, visibleTail } from "../src/thinktext.ts";
+import { hasParagraphBreak, hasThinkingText, splitThinking, visibleTail } from "../src/thinktext.ts";
 
 test("没有空行就是一整段：全在 tail 里，还没有定稿的段落", () => {
   assert.deepEqual(splitThinking("Let's check around 1480-1560."), {
@@ -135,6 +135,14 @@ test("visibleTail 也不画结尾那半行空白（空格先到、换行还没�
   assert.equal(visibleTail("a\n \t"), "a");
   assert.equal(visibleTail("   "), "");
   assert.equal(visibleTail("\n \n  "), "");
+});
+
+test("hasParagraphBreak：分界才算，段内单个换行不算（分块追加的门槛）", () => {
+  assert.equal(hasParagraphBreak("a\n\nb"), true);
+  assert.equal(hasParagraphBreak("\n \t\n"), true);
+  assert.equal(hasParagraphBreak("a\nb"), false);
+  assert.equal(hasParagraphBreak("\n"), false);
+  assert.equal(hasParagraphBreak(""), false);
 });
 
 test("hasThinkingText：纯空白 / 只有空行不算可读", () => {

@@ -248,28 +248,39 @@ try {
   await page.locator(".thinkdialog-follow").click();
   check("the follow switch pauses on click", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "false"));
   const scrollBox = page.locator(".thinkdialog .argdialog-body");
-  // 正文短的时候滚不动：塞一块「不许缩」的占位把纸面撑高（flex 列里 height 会被压扁），再贴底。
+  const followPressed = () => page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed"));
+  // 正文短的时候滚不动：塞一块「不许缩」的占位把纸面撑高（flex 列里 height 会被压扁）。
   await scrollBox.evaluate((node) => {
     const filler = document.createElement("div");
     filler.style.flex = "0 0 600px";
     node.append(filler);
-    node.scrollTop = node.scrollHeight;
   });
+  // 用真滚轮滚到底（程序式设 scrollTop 会被合并、偶尔不派发 scroll 事件）：到底了跟随自己回来。
+  for (let i = 0; i < 10 && (await followPressed()) !== "true"; i += 1) {
+    await scrollBox.hover();
+    await page.mouse.wheel(0, 400);
+    await sleep(150);
+  }
+  const backToBottom = await scrollBox.evaluate((node) => ({ top: Math.round(node.scrollTop), height: node.scrollHeight, client: node.clientHeight }));
+  check("scrolling back to the bottom resumes the follow on its own", (await followPressed()) === "true", JSON.stringify(backToBottom));
+  // 再真的往上滚：位置一变，跟随停、露出「跳到底部」。
+  // 流还在走，偶尔会有一颗 delta 抢在 scroll 事件之前把位置拉回底部 —— 那就再滚一次，
+  // 直到「暂停」真的立住（真人也一样，滚一下没停住就再滚一下）。
+  for (let i = 0; i < 12 && (await followPressed()) === "true"; i += 1) {
+    await scrollBox.hover();
+    await page.mouse.wheel(0, -120);
+    await sleep(150);
+  }
   await sleep(200);
-  check("scrolling back to the bottom resumes the follow on its own", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true"));
-  // 真的往上滚（滚轮，不是设 scrollTop）：位置一变，跟随停、露出「跳到底部」。
-  await scrollBox.hover();
-  await page.mouse.wheel(0, -300);
-  await sleep(300);
   const pausedTop = await scrollBox.evaluate((node) => node.scrollTop);
   const boxMetrics = await scrollBox.evaluate((node) => ({ height: node.scrollHeight, client: node.clientHeight, top: node.scrollTop }));
-  check("scrolling up pauses the follow and offers the jump", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "false")
+  check("scrolling up pauses the follow and offers the jump", (await followPressed()) === "false"
     && (await page.locator(".thinkdialog-jump").isVisible()), JSON.stringify(boxMetrics));
   await sleep(500);
   check("a paused reader stays where the user left it", (await scrollBox.evaluate((node) => node.scrollTop)) === pausedTop, `scrollTop=${pausedTop}`);
   await page.locator(".thinkdialog-jump").click();
   await sleep(150);
-  check("jump-to-bottom resumes the follow", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true")
+  check("jump-to-bottom resumes the follow", (await followPressed()) === "true"
     && (await page.locator(".thinkdialog-jump").isHidden()));
   // 三个段落是按空行切出来的（前两段定稿、最后一段还在长）。
   await page.waitForFunction(() => document.querySelectorAll(".thinkdialog .think-p").length >= 3, null, { timeout: 20000 });

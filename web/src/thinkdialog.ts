@@ -17,7 +17,7 @@
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
 import { openModalShell } from "./modalshell.ts";
-import { splitThinking, visibleTail } from "./thinktext.ts";
+import { hasParagraphBreak, splitThinking, visibleTail } from "./thinktext.ts";
 
 export interface ThinkDialogStats {
   /** 这一段思考已经产出的字数（跟卡片上写的是同一个数）。 */
@@ -145,8 +145,10 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   const caret = el("span", "think-caret");
   /** 还在长的那一段（它的内容由 `pending` 决定，每次整体重写）。 */
   let tailEl: HTMLElement | null = null;
-  /** 还没遇到空行的那一截正文。 */
+  /** 还没遇到空行的那一截正文（原样，可能带首尾换行）。 */
   let pending = "";
+  /** 尾段**当前画出来的样子**：等于 `visibleTail(pending)`，用来判断还能不能直接往后接。 */
+  let pendingShown = "";
 
   const parkCaret = () => {
     if (live && tailEl) tailEl.append(caret);
@@ -154,7 +156,8 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   const paintTail = () => {
     if (!tailEl) return;
     // `pending` 原样保存（含首尾换行，下一次追加还要靠它凑空行），画出来时才去掉首尾那点换行。
-    tailEl.textContent = visibleTail(pending);
+    pendingShown = visibleTail(pending);
+    tailEl.textContent = pendingShown;
     parkCaret();
   };
   const paint = (next: string) => {
@@ -250,10 +253,27 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
     append(chunk) {
       if (!chunk || shell.closed || !tailEl) return;
       text += chunk;
-      const split = splitThinking(pending + chunk);
-      for (const part of split.done) reader.insertBefore(el("p", "think-p", part), tailEl);
-      pending = split.tail;
-      paintTail();
+      // 尾段里不可能已经藏着分界（切完就把分界吃掉了），所以新的空行只可能由「尾段末尾那一串空白 +
+      // 新到的这一块」拼出来 —— 只拿那一小截去试，别每个 delta 都把整段（上限 256 KB）重切一遍、
+      // 再把尾段整体重写一遍（那是 O(n²)，还会把正在增长那一段的选区抹掉）。
+      const boundary = /[ \t\n]*$/.exec(pending)?.[0] ?? "";
+      if (hasParagraphBreak(boundary + chunk)) {
+        const split = splitThinking(pending + chunk);
+        for (const part of split.done) reader.insertBefore(el("p", "think-p", part), tailEl);
+        pending = split.tail;
+        paintTail();
+      } else if (pendingShown !== pending) {
+        // 上一次画的时候尾部被裁过（结尾停在换行 / 只有空白的半行）：老实重画一次，
+        // 因为「直接往后接」会漏掉被裁掉的那个换行。
+        pending += chunk;
+        paintTail();
+      } else {
+        // 快路径：画出来的就是 pending 本身，直接往尾段末尾接一个文本节点。
+        pending += chunk;
+        pendingShown = pending;
+        tailEl.append(document.createTextNode(chunk));
+        parkCaret();
+      }
       if (follow) body.scrollTop = body.scrollHeight;
       syncJump();
     },

@@ -46,6 +46,14 @@ export function visibleTail(text: string): string {
   return out.trim() === "" ? "" : out;
 }
 
+/**
+ * 这段文字里有没有段落分界。给「分块追加」用：尾段里本来就没有分界（切完就吃掉了），
+ * 新分界只可能由「尾段末尾那一串空白 + 新的这一块」拼出来，顺着这个函数只试那一小截。
+ */
+export function hasParagraphBreak(text: string): boolean {
+  return PARA_BREAK.test(text);
+}
+
 /** 整段正文 → 定稿段落 + 还在长的最后一段（原样）。 */
 export function splitThinking(text: string): ThinkingSplit {
   const parts = text.split(PARA_BREAK);
