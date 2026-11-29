@@ -179,40 +179,59 @@ try {
       null,
       { timeout: 5000 },
     );
-  await settle();
-  const box0 = await sheetBox();
-  const xg0 = await page.locator(".win-grip-x").boundingBox();
-  check(
-    "随手问的抓手在左缘、与面板等高",
-    !!xg0 && Math.abs(xg0.x - box0.x) <= 1 && Math.abs(xg0.height - box0.height) <= 1,
-    JSON.stringify({ grip: xg0, sheet: box0 }),
-  );
-  const midY = xg0.y + xg0.height / 2;
-  const midX = xg0.x + xg0.width / 2;
-  await page.mouse.move(midX, midY);
-  await page.mouse.down();
-  await page.mouse.move(midX - 160, midY, { steps: 8 });
-  await page.mouse.up();
-  const boxWide = await sheetBox();
-  check("左缘往左拖能拉宽", Math.round(boxWide.width) === Math.round(box0.width + 160), `${box0.width} → ${boxWide.width}`);
-  check("拉宽不改高度", Math.round(boxWide.height) === Math.round(box0.height), `${box0.height} → ${boxWide.height}`);
-  const geom0 = await page.evaluate(() => JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").scratch ?? null);
-  check(
-    "拉的宽度记在本机（只记宽）",
-    !!geom0 && Math.abs(geom0.w - boxWide.width) <= 1 && geom0.h === undefined,
-    JSON.stringify(geom0),
-  );
-  await page.locator(".scratch-close").click();
-  await page.waitForSelector(".scratch-sheet", { state: "hidden", timeout: 10000 });
-  await btn.click();
-  await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
-  await settle();
-  const boxReopen = await sheetBox();
-  check("关了再开还是拉的宽度", Math.round(boxReopen.width) === Math.round(boxWide.width), `${boxReopen.width}`);
-  const xg1 = await page.locator(".win-grip-x").boundingBox();
-  await page.mouse.dblclick(xg1.x + xg1.width / 2, xg1.y + xg1.height / 2);
-  const boxReset = await sheetBox();
-  check("双击左缘复原默认宽度", Math.round(boxReset.width) === Math.round(box0.width), `${boxReset.width}`);
+  // 整套用一个闭包包起来：`boundingBox()` 可能返回 null（抓手没摆出来 / 面板还没稳），
+  // 那样后面每一句解引用都变成栈里的 TypeError，指不到是哪项断言不满足。
+  const drawerChecks = async () => {
+    await settle();
+    const box0 = await sheetBox();
+    const xg0 = await page.locator(".win-grip-x").boundingBox();
+    const placed = !!box0 && !!xg0 && Math.abs(xg0.x - box0.x) <= 1 && Math.abs(xg0.height - box0.height) <= 1;
+    check("随手问的抓手在左缘、与面板等高", placed, JSON.stringify({ grip: xg0, sheet: box0 }));
+    if (!box0 || !xg0) return; // 量不到：后面的拖动无从下手，这条已经记过 FAIL 了。
+    const midY = xg0.y + xg0.height / 2;
+    const midX = xg0.x + xg0.width / 2;
+    await page.mouse.move(midX, midY);
+    await page.mouse.down();
+    await page.mouse.move(midX - 160, midY, { steps: 8 });
+    await page.mouse.up();
+    const boxWide = await sheetBox();
+    if (!boxWide) {
+      check("左缘往左拖能拉宽", false, "拖完量不到 .scratch-sheet");
+      return;
+    }
+    check("左缘往左拖能拉宽", Math.round(boxWide.width) === Math.round(box0.width + 160), `${box0.width} → ${boxWide.width}`);
+    check("拉宽不改高度", Math.round(boxWide.height) === Math.round(box0.height), `${box0.height} → ${boxWide.height}`);
+    const geom0 = await page.evaluate(() => JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").scratch ?? null);
+    check(
+      "拉的宽度记在本机（只记宽）",
+      !!geom0 && Math.abs(geom0.w - boxWide.width) <= 1 && geom0.h === undefined,
+      JSON.stringify(geom0),
+    );
+    await page.locator(".scratch-close").click();
+    await page.waitForSelector(".scratch-sheet", { state: "hidden", timeout: 10000 });
+    await btn.click();
+    await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
+    await settle();
+    const boxReopen = await sheetBox();
+    check(
+      "关了再开还是拉的宽度",
+      !!boxReopen && Math.round(boxReopen.width) === Math.round(boxWide.width),
+      `${boxReopen?.width}`,
+    );
+    const xg1 = await page.locator(".win-grip-x").boundingBox();
+    if (!xg1) {
+      check("双击左缘复原默认宽度", false, "重开之后量不到 .win-grip-x");
+      return;
+    }
+    await page.mouse.dblclick(xg1.x + xg1.width / 2, xg1.y + xg1.height / 2);
+    const boxReset = await sheetBox();
+    check(
+      "双击左缘复原默认宽度",
+      !!boxReset && Math.round(boxReset.width) === Math.round(box0.width),
+      `${boxReset?.width}`,
+    );
+  };
+  await drawerChecks();
   await page.screenshot({ path: path.join(OUT, "scratch-chat-empty.png") });
 
   // 发一句：桩 pi 会回 `echo: …`。

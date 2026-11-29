@@ -3391,6 +3391,10 @@ video.md-media { background: #000; max-height: calc(var(--vh1) * 70); }
 /* D93: 标题栏空白处是「拖走」，右下角那只角是「拖大拖小」。 */
 body.win-dragging, body.win-dragging .term-head { cursor: grabbing; user-select: none; }
 body.win-resizing, body.win-resizing .term-grip, body.win-resizing .win-grip { cursor: nwse-resize; user-select: none; }
+/* D464：抽屉那只抓手是左右拉，拖的全程都得是左右箭头 —— 上一条按 `.win-grip` 给的 `nwse-resize`
+   特定性 (0,2,1) 比 `.win-grip-x` 的 (0,1,0) 高，光在 wingrip.css 里写不够，得在这条之后盖回来。
+   拖动时指针常已经离开那 12px，所以 body 上也要给对，否则一离开就跳成斜角。 */
+body.win-resizing-x, body.win-resizing-x .win-grip-x { cursor: ew-resize; user-select: none; }
 /* 挂了抓手的窗口：底栏右下角给抓手让位，别压住「确定 / 保存」那颗按钮。
    `--win-grip-foot-pad` = 抓手边长 + 8px（见 wingrip.css，是唯一来源）。
 

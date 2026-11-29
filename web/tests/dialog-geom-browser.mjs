@@ -232,6 +232,27 @@ try {
     drawer.dx === 0 && drawer.dy === 0 && Math.abs(drawer.gripH - drawer.panelH) <= 1,
     `抓手贴左缘、与面板等高（left ${drawer.dx}, top ${drawer.dy}, ${drawer.gripH}/${drawer.panelH}）`,
   );
+  // 拖动全程指针都得是左右箭头：`styles.css` 的 `body.win-resizing .win-grip` 是 nwse-resize，会盖掉它（D464）。
+  const gx = await gripBox();
+  const cx = gx.x + gx.width / 2;
+  const cy = gx.y + gx.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 8, cy, { steps: 2 });
+  const during = await page.evaluate(() => {
+    const grip = document.querySelector(".win-grip-x");
+    return {
+      body: getComputedStyle(document.body).cursor,
+      grip: grip ? getComputedStyle(grip).cursor : "(没有抓手)",
+      cls: document.body.className,
+    };
+  });
+  await page.mouse.move(cx, cy, { steps: 2 });
+  await page.mouse.up();
+  ok(
+    during.grip === "ew-resize" && during.body === "ew-resize",
+    `拖动中指针是左右箭头（body ${during.body} / 抓手 ${during.grip} / body.${during.cls}）`,
+  );
   await drag(-160, 0);
   s = await size();
   ok(s.w === 780 && s.h === 800, `左缘往左拖 160 → 变宽、高度不动：${s.w}×${s.h}（期望 780×800）`);

@@ -74,7 +74,10 @@ export function dragFloat(
     handle.setPointerCapture(ev.pointerId);
     handle.classList.add("dragging");
     const cls = kind === "move" ? "win-dragging" : "win-resizing";
+    // D464：抽屉的抓手只能左右拉，拖的全程（包括指针滑出那 12px 之后）都得是左右箭头。
+    const xCls = kind === "size" && handle.classList.contains("win-grip-x") ? "win-resizing-x" : "";
     document.body.classList.add(cls);
+    if (xCls) document.body.classList.add(xCls);
     const move = (e: PointerEvent) => step(box, (e.clientX - x0) / s, (e.clientY - y0) / s, view);
     const done = () => {
       handle.removeEventListener("pointermove", move);
@@ -82,6 +85,7 @@ export function dragFloat(
       handle.removeEventListener("pointercancel", done);
       handle.classList.remove("dragging");
       document.body.classList.remove(cls);
+      if (xCls) document.body.classList.remove(xCls);
       opts.save(dock);
     };
     handle.addEventListener("pointermove", move);
