@@ -271,6 +271,53 @@ try {
     const settledAudit = await audit(page, ".remind-pop .remind-row.settled");
     for (const it of settledAudit.items) check(`${label}：已读行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg} / 不透明度 ${it.opacity}）`);
     await shotOf(".remind-pop", "remind-settled");
+
+    /* ---- 4. 笔记 / 出错记录里的「交给 agent」（`.note-handoff`，notesheet.ts 的 handoffMenu）----
+       真面板要桥里先有一条笔记或一条失败账本，按钮才存在，太重；这里把 notesheet.ts:1313 那段标记
+       **逐字照抄**成静态节点注入真页面，量的是真 dist 上的层叠：`.note-handoff button:hover`
+       （notes.css:471 `background: var(--line-soft)`）会不会盖掉 mac 那条强调色 hover。 */
+    await page.evaluate(() => {
+      document.querySelectorAll("[data-probe-note-handoff]").forEach((n) => n.remove());
+      const pop = document.createElement("div");
+      pop.className = "note-handoff";
+      pop.setAttribute("data-mac-surface", "menu"); // = markSurface(el("div", "note-handoff"), "menu")
+      pop.dataset.probeNoteHandoff = "1";
+      pop.style.position = "fixed";
+      pop.style.left = "40px";
+      pop.style.top = "160px";
+      pop.style.zIndex = "9999";
+      const add = (label, hint) => {
+        const b = document.createElement("button");
+        const l = document.createElement("span");
+        l.className = "handoff-label";
+        l.textContent = label;
+        const h = document.createElement("span");
+        h.className = "handoff-hint";
+        h.textContent = hint;
+        b.append(l, h);
+        pop.append(b);
+      };
+      add("预填到当前会话", "写进输入框，Enter 才发");
+      add("新开一个会话", "建好后填进那个会话的输入框，不自动发送");
+      (document.querySelector("#app") ?? document.body).append(pop);
+    });
+    const noteFirst = page.locator("[data-probe-note-handoff] button").first();
+    await noteFirst.hover();
+    await sleep(180);
+    const noteAudit = await audit(page, "[data-probe-note-handoff] button:first-of-type");
+    check(
+      `${label}：笔记「交给 agent」hover 的底色是强调色（没被 notes.css 的 --line-soft 盖掉）`,
+      noteAudit.hoverBg !== "rgba(0, 0, 0, 0)" && noteAudit.hoverBg !== "rgb(0, 0, 0)",
+      noteAudit.hoverBg,
+    );
+    for (const it of noteAudit.items)
+      check(
+        `${label}：笔记交接菜单 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`,
+        it.ratio >= FLOOR,
+        `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`,
+      );
+    await shotOf("[data-probe-note-handoff]", "note-handoff");
+    await page.evaluate(() => document.querySelectorAll("[data-probe-note-handoff]").forEach((n) => n.remove()));
     await ctx.close();
   }
 
