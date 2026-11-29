@@ -221,8 +221,12 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   const isIssue = link.kind === "issue" && Number.isFinite(number) && number > 0;
   /** 号是正文里猜的（`PR #669`）：仓库要会话补全，也得桥确认是真 PR 才留卡。 */
   const guess = link.weak === true;
-  const keyOf = () => `${link.repo.toLowerCase()}#${number}`;
-  /** 缓存键带上 kind：PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
+  /**
+   * 判重集合（`exact`）用的键：**只有仓库与号**，不带 kind —— 猜出来的 `PR #12` 要能和
+   * 正文里那条链接卡对上。别拿它去查 `rowCache`，两个 key 空间不通用。
+   */
+  const dedupeKey = () => `${link.repo.toLowerCase()}#${number}`;
+  /** 标题缓存 / 请求去重的键：带 kind，PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
   const cacheKey = () => cardCacheKey("pull", link.repo, number);
   card.onclick = () => {
     // 猜测卡在会话仓库问回来之前只有号：这时点开只会把空仓库发给桥。
@@ -264,7 +268,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     if (armed) return;
     armed = true;
     // 判据到了才发现同一段文本里已经有这条 PR 的 URL：那张已经画了，猜的这张直接退场。
-    if (guess && exact.has(keyOf())) {
+    if (guess && exact.has(dedupeKey())) {
       node.remove();
       return;
     }
@@ -300,7 +304,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     guessSlots.add({ node, link, number, hosts, exact, arm });
     return node;
   }
-  if (guess && exact.has(keyOf())) {
+  if (guess && exact.has(dedupeKey())) {
     // 仓库已经知道，而同一段文本里已经有这条 PR 的 URL：那张已经画了，猜的这张不画。
     node.remove();
     return node;
