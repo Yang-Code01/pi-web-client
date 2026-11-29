@@ -326,9 +326,11 @@ try {
     (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "456px",
     "动画中途拖完 inline 宽也是面板 px（456px）",
   );
+  // 这条测试页只挂了最小的 sheet 骨架（没有 mac-base.css），跑的是上面注入的 test-zoom-in（动 `transform`）。
+  // 所以要看的是 transform 回到 none，不是 `scale` 长属性（页面里压根没有 mac-window-in，那个永远是 none）。
   ok(
-    (await page.evaluate(() => getComputedStyle(document.querySelector(".sheet")).scale)) === "none",
-    "按下抓手就把入场动画演完了（scale 回到 none，不会在松手后再跳一下）",
+    (await page.evaluate(() => getComputedStyle(document.querySelector(".sheet")).transform)) === "none",
+    "按下抓手立刻把正在跑的入场动画演完（transform 回到 none；不 finish 会停在 .667 的 matrix）",
   );
   // 动画演完 + 样式撤掉之后，视觉宽回到 456 —— 顺手确认 inline 没被后面哪一步改坏。
   await page.evaluate(() => document.querySelector(".sheet").getAnimations().forEach((a) => a.play()));

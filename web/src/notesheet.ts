@@ -215,18 +215,22 @@ export function noteMarkdown(note: Note): string {
  * 「交给 agent → 新开一个会话」时预填进名字框的那个名字。
  *
  * 笔记直接用标题（用户报的就是这条：交出去时名字框该是标题，不该是空的）；「AI 出错记录」那份正文
- * 没有单独的标题，取第一行有内容的（去掉 `##` 记号，剩下「某工具失败 · 3 次」这种）。上限跟桥自动改名
- * 一致 —— `bridge/src/sessions.ts:2445` 也是 `slice(0, 40)`，免得同一个标题在两边长度不一样。
+ * 没有单独的标题，取第一行有内容的（去掉 `##` 记号，剩下「某工具失败 · 3 次」这种）。
+ *
+ * 不在这里截长度：笔记标题上限 200（`bridge/src/notes.ts:54`），新会话名字框自己限 120
+ * （`app.ts` 的 `nameField.maxLength`），名框里看得见多长就是建出来多长；而且按 UTF-16 截断
+ * 会把 emoji 劈成半个代理对。桥只在「没给名字、自己从首条消息取」时才 `slice(0, 40)`
+ * （`bridge/src/sessions.ts:1183`），显式传进来的 name 不截。
  */
 export function handoffSessionName(title: string | null | undefined, text: string): string {
-  const pick =
+  return (
     (title ?? "").trim() ||
     text
       .split("\n")
       .map((line) => line.replace(/^#+\s*/, "").trim())
       .find(Boolean) ||
-    "";
-  return pick.slice(0, 40);
+    ""
+  );
 }
 
 export class NotesSheet {
