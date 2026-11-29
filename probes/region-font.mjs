@@ -172,7 +172,7 @@ async function boot({ regionScale, layout = "a", scale = 1.25, items } = {}) {
   await page.evaluate(({ regionScale, layout, scale }) => {
     const prefs = {
       scale, theme: "mac-light", macAccent: "blue", accentTone: "vivid", lang: "zh-Hans",
-      wsCollapsed: [], layout, settingsTab: "look", wsIntroSeen: true, themeIntroSeen: true,
+      wsExpanded: [], layout, settingsTab: "look", wsIntroSeen: true, themeIntroSeen: true,
       retellHint: true, githubCards: true, githubAutoPanel: false,
       longCardUser: true, longCardAssistant: false, longCardTool: false,
     };

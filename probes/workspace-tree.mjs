@@ -220,14 +220,47 @@ const openMenu = async (wsId) => {
   return menu();
 };
 
+/** #790「正在工作」分区：位置、组头、行、空态、收起。 */
+const live = () =>
+  page.evaluate(() => {
+    const sec = document.querySelector(".live-sec");
+    const rows = [...(sec?.querySelectorAll(".live-card") ?? [])];
+    return {
+      present: Boolean(sec),
+      firstChild: Boolean(sec) && sec.parentElement?.firstElementChild === sec,
+      title: sec?.querySelector(".ws-head .label")?.textContent ?? null,
+      count: sec?.querySelector(".ws-head .n")?.textContent ?? null,
+      folded: sec?.classList.contains("folded") === true,
+      empty: sec?.querySelector(".live-empty")?.textContent?.trim() ?? null,
+      rows: rows.map((r) => ({
+        id: r.dataset.id ?? "",
+        ws: r.querySelector(".live-ws")?.textContent ?? "",
+        name: r.querySelector(".live-name")?.textContent ?? "",
+        badge: r.querySelector(".badge")?.textContent ?? "",
+        active: r.classList.contains("active"),
+        visible: r.offsetParent !== null,
+      })),
+    };
+  });
+
 /** 页面发过的 `ws.tabs` 消息（从第 `from` 条起）。 */
 const tabWrites = (from = 0) => SENT.filter((m) => m.type === "manage" && m.action === "ws.tabs").slice(from);
 
 await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
 await passGate();
+// #790 起工作区默认收起，而自动化浏览器默认摊开（app.ts 的 wsOpenAll 逃生口）。这份探针主体测树本身：
+// 先关掉逃生口走真实默认，再把三组写进 wsExpanded（等价于用户手动展开过），默认收起单独在 5.5 段测。
+await page.evaluate(() => sessionStorage.setItem("pi.probe.wsClosedDefault", "1"));
+await page.evaluate((ids) => {
+  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+  localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, wsExpanded: ids }));
+}, [BLOG.id, LIB.id, TOOLS.id]);
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
 await sleep(500);
 
 let t = await tree();
+let l;
 // D210：行 2 的「本区」只在有当前会话时才有定义。这里没打开任何会话，而 manage.pin 里有一颗
 // tools 组的 s-tools —— 改前它会被当成全量置顶铺进行 2，改后行 2 只剩那颗 ＋。
 const rowChips = await page.locator(".pin-strip .pin-chip[data-pin-id]").count();
@@ -258,7 +291,10 @@ ok(libFolded?.folded === true, "点组头后 library 收起（组头带 folded�
 ok(libFolded?.cardsVisible.length === 0, "收起后组内卡片不可见");
 const otherGroup = t.groups.find((g) => g.name === "blog");
 ok(otherGroup?.cardsVisible.length === 1, "别的组不受影响（blog 仍展开）");
-ok(Array.isArray(t.prefs.wsCollapsed) && t.prefs.wsCollapsed.includes(LIB.id), `收起状态记进 pi.prefs.wsCollapsed（${JSON.stringify(t.prefs.wsCollapsed)}）`);
+ok(
+  Array.isArray(t.prefs.wsExpanded) && !t.prefs.wsExpanded.includes(LIB.id),
+  `收起 = 从 pi.prefs.wsExpanded 里摘掉这一组（${JSON.stringify(t.prefs.wsExpanded)}）`,
+);
 const keys = await page.evaluate(() => Object.keys(localStorage));
 ok(keys.filter((k) => /ws|work/i.test(k)).length === 0, `没有为工作区另开 storage key（现有 ${keys.join(", ")}）`);
 await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-folded.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
@@ -294,7 +330,35 @@ await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-head`).click();
 await sleep(300);
 t = await tree();
 ok(t.groups.find((g) => g.name === "pi-web-client")?.cardsVisible.length === 6, "清空过滤并展开后 library 的 6 条都在");
-ok(t.prefs.wsCollapsed.length === 0, "再点一次把收起状态也清掉了");
+ok(t.prefs.wsExpanded.includes(LIB.id), "再点一次把 library 记回展开名单");
+
+// 5.5) 默认收起（#790）：名单里没有的组一律折叠 —— 老用户的 pi.prefs.wsCollapsed 不再参与，也不写迁移标志。
+await page.evaluate(() => {
+  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+  delete cur.wsExpanded;
+  delete cur.wsCollapsed;
+  localStorage.setItem("pi.prefs", JSON.stringify(cur));
+});
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
+await sleep(500);
+t = await tree();
+ok(
+  t.groups.length === 3 && t.groups.every((g) => g.folded),
+  `默认收起：没展开过的 ${t.groups.length} 组全折叠（${t.groups.map((g) => `${g.name}:${g.folded}`).join(" / ")}）`,
+);
+ok(
+  t.groups.every((g) => g.cardsVisible.length === 0),
+  "全折叠时组内卡片一条也不露",
+);
+// 再写回展开名单，后面几步继续测组头菜单。
+await page.evaluate((ids) => {
+  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+  localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, wsExpanded: ids }));
+}, [BLOG.id, LIB.id, TOOLS.id]);
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
+await sleep(500);
 
 // 6) #177 组头 ⋯「移到最前」：折叠组（tools 在 ＋N 里）也能用，菜单顺序是改名 / 移到最前 / 删除。
 let tab = await tabs();
@@ -366,6 +430,84 @@ ok((await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-rename-input`).count())
 await page.keyboard.press("Escape");
 await sleep(200);
 ok((await page.locator(".ws-rename-input").count()) === 0, "Esc 退出改名，组头恢复");
+
+// 10) #790「正在工作」：跨工作区的活会话。桩桥里把两条标成 owned（真桥 = 有进程在写），其中 blog 还在跑。
+SESSIONS.find((s) => s.id === "s-blog").owned = true;
+SESSIONS.find((s) => s.id === "s-blog").running = true;
+SESSIONS.find((s) => s.id === "s-blog").asks = []; // 这份桩里它带一条待回答，先摘掉才能测「在跑」这一档
+SESSIONS.find((s) => s.id === "s-tools").owned = true;
+await page.evaluate(() => {
+  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+  delete cur.wsLiveFolded;
+  localStorage.setItem("pi.prefs", JSON.stringify(cur));
+});
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
+await sleep(500);
+l = await live();
+ok(l.present && l.firstChild, "「正在工作」在左栏树最顶上（第一个分区）");
+ok(l.title === "正在工作" && l.count === "2", `组头：${l.title}，${l.count} 条`);
+ok(l.rows.length === 2, `只列 owned 的两条（${l.rows.map((r) => r.id).join(", ")}）`);
+ok(l.rows[0]?.id === "s-blog" && l.rows[0]?.badge === "运行中", `在跑的排前面（${l.rows[0]?.badge}）`);
+ok(l.rows[1]?.id === "s-tools" && l.rows[1]?.badge === "待命", `进程在但没活的写「待命」（${l.rows[1]?.badge}）`);
+ok(l.rows[0]?.ws === "blog" && l.rows[0]?.name === "写篇博客", `行 = 工作区名 · 会话名（${l.rows[0]?.ws} · ${l.rows[0]?.name}）`);
+ok((await page.locator(".live-card.session-card").count()) === 0, "行不复用 .session-card（拖动 / 焦点选择器不会认错人）");
+ok(
+  (await page.locator('.live-card .pin-btn, .live-card .ws-more, .live-card[draggable="true"]').count()) === 0,
+  "行只负责跳转：没有 ★ / ⋯，也不可拖",
+);
+
+// 点行 → 打开那颗会话（跨工作区），且所属组会展开（不是只落在折叠组头上）
+await page.locator(`.ws-sec[data-ws="${BLOG.id}"] .ws-head`).click();
+await sleep(250);
+ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === true, "先把 blog 组收起，验证跳转会自动展开");
+await page.locator('.live-card[data-id="s-blog"]').click();
+await sleep(400);
+ok((await live()).rows[0]?.active, "点行后该行高亮（当前会话）");
+ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === false, "点行后所属工作区已展开");
+
+// 过滤：打会话名 → 只留命中；无命中 → 整段不画
+await page.fill(".session-filter", "写篇博客");
+await sleep(300);
+l = await live();
+ok(l.rows.length === 1 && l.rows[0].id === "s-blog", `过滤按会话名收窄（${l.rows.length}）`);
+await page.fill(".session-filter", "没有这条");
+await sleep(300);
+ok(!(await live()).present, "过滤无命中时整段不画，不留空组头");
+await page.fill(".session-filter", "");
+await sleep(300);
+
+// 收起 / 记住 / 默认展开
+await page.locator(".live-head").click();
+await sleep(300);
+l = await live();
+t = await tree();
+ok(l.folded && l.rows.every((r) => !r.visible), "点组头收起：行藏起来");
+ok(t.prefs.wsLiveFolded === true, "收起状态记进 pi.prefs.wsLiveFolded");
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
+await sleep(500);
+ok((await live()).folded, "刷新后仍然收起");
+await page.locator(".live-head").click();
+await sleep(300);
+ok((await tree()).prefs.wsLiveFolded === false && !(await live()).folded, "再点一次展开并记住");
+await page.evaluate(() => {
+  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+  delete cur.wsLiveFolded;
+  localStorage.setItem("pi.prefs", JSON.stringify(cur));
+});
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
+await sleep(500);
+ok(!(await live()).folded, "没有这条偏好时默认展开");
+
+// 空态：没有活会话时这一段仍然在，写一行空态。
+for (const s of SESSIONS) s.owned = false;
+await page.reload({ waitUntil: "networkidle" });
+await passGate();
+await sleep(500);
+l = await live();
+ok(l.present && l.rows.length === 0 && l.empty === "现在没有在工作的会话", `没有活会话时留空态（${l.empty}）`);
 
 await browser.close();
 await new Promise((r) => server.close(r));

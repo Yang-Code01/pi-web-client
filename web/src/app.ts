@@ -115,7 +115,7 @@ import {
   type ReviewRun,
 } from "./review.ts";
 import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
-import { buildTree, type Tree, type TreeGroup } from "./tree.ts";
+import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import { TABS_DEFAULT, TABS_MAX, TABS_MIN, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabRenameBox, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
 import { armFocus, consumeFocus, type PendingFocusState } from "./focusfollow.ts";
@@ -3526,6 +3526,9 @@ export class App {
         // #499：这颗是从「新会话」弹层左栏里按的 —— 不关弹层、也不切走，原地把它补进左栏。
         if (this.newSheetWsCreating) {
           this.newSheetWsCreating = false;
+          // #790：默认收起，新组不摊开就等于没建（弹出的左栏里看不到它）。
+          const freshId = String(msg.id ?? "");
+          if (msg.created !== false && freshId) this.expandWs(freshId);
           this.newSheetPicks?.();
           const fresh = buildTree(this.sessions, this.manage, this.workspaces, "").groups.find((g) => g.id === String(msg.id ?? ""));
           this.flashToast(
@@ -3540,6 +3543,7 @@ export class App {
         const id = String(msg.id ?? "");
         const created = msg.created !== false;
         if (id) {
+          this.expandWs(id);
           const group = buildTree(this.sessions, this.manage, this.workspaces, "").groups.find((g) => g.id === id);
           this.wsBirthId = id;
           this.wsBirthInTree = id;
@@ -4923,7 +4927,7 @@ export class App {
     reset.onclick = () => {
       // 恢复默认只恢复字号/主题/颜色/布局：语言是「我是谁」，不该被配色重置带走；迁移预览也别再来一遍；
       // 停在哪一页同样是「我的选择」，不一起重置（否则一点恢复默认就被弹回外观页）。
-      this.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.prefs.lang, wsIntroSeen: this.prefs.wsIntroSeen, themeIntroSeen: this.prefs.themeIntroSeen, settingsTab: this.prefs.settingsTab };
+      this.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.prefs.lang, wsIntroSeen: this.prefs.wsIntroSeen, themeIntroSeen: this.prefs.themeIntroSeen, settingsTab: this.prefs.settingsTab, wsExpanded: this.prefs.wsExpanded, wsLiveFolded: this.prefs.wsLiveFolded };
       savePrefs(this.prefs);
       this.applyPrefs();
       this.openDisplaySheet();
@@ -8468,17 +8472,31 @@ export class App {
     this.wsMenu = null;
     host.replaceChildren();
 
-    const tree = buildTree(this.sessions, this.manage, this.workspaces, this.filter, this.currentId);
+    const tree = buildTree(
+      this.sessions,
+      this.manage,
+      this.workspaces,
+      this.filter,
+      this.currentId,
+      // #790 默认收起：只有 prefs 里显式展开过的组打开。探针默认摊开（见 `wsOpenAll()`）。
+      this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
+    );
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
     // A deleted or now-hidden session must not stay "picked".
     if (this.sheetKind === "manage") this.mgrRefresh?.();
 
     if (!this.sessions.length) {
+      // 「正在工作」常驻（#790）：一条会话都没有时也留这一段和它的空态。
+      const live = this.liveSection(tree.live);
+      if (live) host.append(live);
       host.append(el("div", "empty", tr("还没有会话。上面开一个，或在终端里 pi 一下。")));
       host.append(this.wsCreateRow());
       return;
     }
+    // #790：跨工作区的「正在工作」永远在最上面；筛选没命中时整段不画。
+    const live = this.liveSection(tree.live);
+    if (live) host.append(live);
     for (const group of tree.groups) host.append(this.wsSection(group));
     if (!tree.groups.length) {
       // 有归档就提示去哪儿看；什么都没命中就直说没命中。
@@ -8500,6 +8518,113 @@ export class App {
     this.maybeWorkspaceIntro(tree);
     // #478：刚建 / 刚被带过去的组在左栏里滚到并闪一下（横条那一半已经在 renderWorkspaceTabs 里做完）。
     this.revealWsInTree();
+  }
+
+  /**
+   * #790 自动化默认把工作区都摊开：169 份既有探针都靠点 `.session-card` 走流程，默认收起会让它们
+   * 每份都先点一次组头。要验「真·默认收起」的探针在首次导航前往 sessionStorage 写
+   * `pi.probe.wsClosedDefault = "1"`，再刷新。跟主题引导弹窗（`maybeThemeIntro`）同一套约定。
+   */
+  private wsOpenAll(): boolean {
+    if (!navigator.webdriver) return false;
+    try {
+      return sessionStorage.getItem("pi.probe.wsClosedDefault") !== "1";
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * #790 左栏最上面那一条：跨工作区、不落盘（不进 prefs.manage，也没有目录）。只读 `owned`，
+   * 所以休眠 / 归档 / 终端占用的会话都不在这里；行只负责跳转，拖动与 ★ 都不接。
+   */
+  private liveSection(rows: LiveRow<SessionState>[]): HTMLElement | null {
+    const filtering = Boolean(this.filter.trim());
+    // 搜索没命中就整段消失：留一个空壳会让人以为「正在工作」里一条都没有。
+    if (filtering && !rows.length) return null;
+    const folded = !filtering && this.prefs.wsLiveFolded;
+    // 不用 .session-sec：hitAt() 把 .session-sec 一律当工作区组，多一个 data-ws 为空的「组」会把拖动落点算错。
+    const sec = el("div", "live-sec");
+    sec.dataset.sec = "live";
+    if (folded) sec.classList.add("folded");
+    const head = el("div", `sess-head ws-head live-head${folded ? " folded" : ""}`);
+    head.setAttribute("role", "button");
+    head.tabIndex = 0;
+    head.setAttribute("aria-expanded", String(!folded));
+    head.title = folded ? tr("展开正在工作") : tr("收起正在工作");
+    head.setAttribute(
+      "aria-label",
+      tr("正在工作，{p1} 个会话，{p2}", { p1: rows.length, p2: folded ? tr("已收起") : tr("已展开") }),
+    );
+    head.append(el("span", "chev", folded ? "▸" : "▾"));
+    head.append(el("span", "ws-dot live-dot"));
+    head.append(el("span", "label", tr("正在工作")));
+    head.append(el("span", "n", String(rows.length)));
+    const toggle = () => this.toggleLive();
+    head.onclick = toggle;
+    head.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        toggle();
+      }
+    };
+    sec.append(head);
+
+    const cards = el("div", "session-cards");
+    if (!rows.length) cards.append(el("div", "empty live-empty", tr("现在没有在工作的会话")));
+    for (const row of rows) cards.append(this.liveCard(row));
+    sec.append(cards);
+    return sec;
+  }
+
+  /**
+   * 「正在工作」的一行：工作区名 · 会话名 + 档位徽标。**不带 `.session-card` 类** —— 拖动 / 焦点 /
+   * 「跳到当前会话」那些选择器都按 `.session-card[data-id]` 取节点，同 id 出现两个会认错人。
+   */
+  private liveCard(row: LiveRow<SessionState>): HTMLElement {
+    const s = row.session;
+    const card = el("div", "live-card");
+    card.dataset.id = s.id;
+    if (s.id === this.currentId) card.classList.add("active");
+    // 点这一行 = 打开 + 跳到它所属工作区：组还收着就先展开，否则「跳过去」只落在一条折叠的组头上。
+    const open = () => {
+      if (row.groupId) this.expandWs(row.groupId);
+      this.openFromList(s.id);
+    };
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.title = `${row.group} · ${s.name || s.id.slice(0, 8)}`;
+    // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
+    card.setAttribute("aria-label", `${row.group} · ${s.name || s.id.slice(0, 8)} · ${this.liveText(s, row.kind)}`);
+    card.onclick = open;
+    card.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        open();
+      }
+    };
+    card.append(el("span", "live-ws", row.group));
+    card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
+    const badge = sessionBadge(s);
+    // 档位取色沿用它自己的 cls（`session-badge.ts` 是唯一判定）；只有 live 独有的两档要自己补。
+    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : badge?.cls ?? "idle";
+    card.append(el("span", `badge ${cls}`, this.liveText(s, row.kind)));
+    return card;
+  }
+
+  /** 这一档写什么字：共用的五档直接借 `sessionBadge()` 的文案，只有「启动中」「待命」是 live 独有。 */
+  private liveText(s: SessionState, kind: LiveKind): string {
+    if (kind === "start") return tr("启动中");
+    if (kind === "idle") return tr("待命");
+    return sessionBadge(s)?.text ?? tr("待命");
+  }
+
+  private toggleLive(): void {
+    this.prefs = { ...this.prefs, wsLiveFolded: !this.prefs.wsLiveFolded };
+    savePrefs(this.prefs);
+    this.renderSessions();
+    // 重画换掉了组头，键盘用户按 Enter 收起后焦点得跟回去。
+    this.els.sessList.querySelector<HTMLElement>(".live-head")?.focus({ preventScroll: true });
   }
 
   /**
@@ -8696,13 +8821,13 @@ export class App {
     return row;
   }
 
-  /** 一个工作区的组头 + 组内卡片。组头可收起，收起状态记在 `pi.prefs.wsCollapsed` 里。 */
+  /** 一个工作区的组头 + 组内卡片。组头可收起，展开过的组记在 `pi.prefs.wsExpanded` 里（#790）。 */
   private wsSection(group: TreeGroup<SessionState>): HTMLElement {
     const sec = el("div", "session-sec ws-sec");
     // 仍是「会话区」：既有探针按 data-sec 取卡片，归档另有一段。
     sec.dataset.sec = "rest";
     sec.dataset.ws = group.id;
-    const collapsed = this.prefs.wsCollapsed.includes(group.id);
+    const collapsed = group.collapsed;
     if (collapsed) sec.classList.add("folded");
 
     const head = el("div", `sess-head ws-head${collapsed ? " folded" : ""}`);
@@ -8797,14 +8922,22 @@ export class App {
   }
 
   private toggleWs(id: string): void {
-    const has = this.prefs.wsCollapsed.includes(id);
-    const wsCollapsed = has ? this.prefs.wsCollapsed.filter((x) => x !== id) : [...this.prefs.wsCollapsed, id];
-    this.prefs = { ...this.prefs, wsCollapsed };
+    // #790 存的改成了「摊开过的组」：没在名单里 = 收起（也是新组的默认）。
+    const open = this.prefs.wsExpanded.includes(id);
+    const wsExpanded = open ? this.prefs.wsExpanded.filter((x) => x !== id) : [...this.prefs.wsExpanded, id];
+    this.prefs = { ...this.prefs, wsExpanded };
     savePrefs(this.prefs);
     // 折叠 / 展开都从组头上的 Enter（或点击）发起：重画把组头换成了新节点，焦点得跟回去，
     // 否则键盘用户按一下 Enter 就掉到 body，Tab 又得从头数。折叠只有本地一次重画，预算 1。
     this.pendingFocus = armFocus("ws", id);
     this.renderSessions();
+  }
+
+  /** #790：把某个组摊开（新建 / 切过去 / 就地改名都要用）—— 默认收起下不摊开等于把它藏起来。 */
+  private expandWs(id: string): void {
+    if (this.prefs.wsExpanded.includes(id)) return;
+    this.prefs = { ...this.prefs, wsExpanded: [...this.prefs.wsExpanded, id] };
+    savePrefs(this.prefs);
   }
 
   /** 组头的 ⋯：改名 / 在横条中 / 移到最前 / 删除。做不了的置灰并在菜单里写明原因，不把这个选择藏起来。 */
@@ -8881,11 +9014,7 @@ export class App {
     this.wsRenameDraft = this.workspaces.groups.find((g) => g.id === id)?.name ?? "";
     this.wsRenameFocus = true;
     // 收起的组里改不了名：先展开再画输入框。
-    if (this.prefs.wsCollapsed.includes(id)) {
-      const wsCollapsed = this.prefs.wsCollapsed.filter((x) => x !== id);
-      this.prefs = { ...this.prefs, wsCollapsed };
-      savePrefs(this.prefs);
-    }
+    this.expandWs(id);
     this.renderSessions();
   }
 
@@ -9261,6 +9390,7 @@ export class App {
         // #478：已经在列表里也把「它在哪」指出来（与新建同一套定位指示，只是不说位置文案）。
         this.wsBirthId = action.existing.id;
         this.wsBirthInTree = action.existing.id;
+        this.expandWs(action.existing.id);
         this.switchToWsGroup(action.existing.id);
         this.renderSessions();
         this.flashToast(tr("这个工作区已经在列表里"), false, 3600);
@@ -23651,7 +23781,7 @@ export class App {
     this.setSelectedWs(group.id);
     if (this.currentId) this.closeCurrentSession();
     if (this.collapsed.sessions) this.togglePane("sessions");
-    if (this.prefs.wsCollapsed.includes(group.id)) this.toggleWs(group.id);
+    this.expandWs(group.id);
     this.renderAll();
     this.go(this.tab);
   }
@@ -24583,8 +24713,10 @@ type Prefs = {
   /** 强调色饱和度（D438）：vivid = macOS 原色，muted = 同色相压过 chroma；默认鲜艳。 */
   accentTone: AccentTone;
   lang: Lang;
-  /** 收起的工作区（#95）：组 id 列表，跟 macAccent 一起存在 `pi.prefs` 里，不另开 storage key。 */
-  wsCollapsed: string[];
+  /** 收起的工作区（#790）：**展开过的**组 id 列表（空数组 = 全收起）。旧的 `wsCollapsed` 不再读。 */
+  wsExpanded: string[];
+  /** #790：左栏「正在工作」这一带收起着；默认展开。 */
+  wsLiveFolded: boolean;
   /** 设置抽屉停在哪一页（样张 V2 定的）：只记选择，不参与「恢复默认」。 */
   settingsTab: "look" | "conn";
   /** 工作区布局（#97）：稳定 id（a/b/c/d），标签过 `tr()`；读口在 `layout.ts`。 */
@@ -24628,7 +24760,8 @@ const DEFAULT_PREFS: Prefs = {
   macAccent: DEFAULT_MAC_ACCENT,
   accentTone: DEFAULT_ACCENT_TONE,
   lang: "zh-Hans",
-  wsCollapsed: [],
+  wsExpanded: [],
+  wsLiveFolded: false,
   layout: "a",
   settingsTab: "look",
   wsIntroSeen: false,
@@ -25348,7 +25481,8 @@ function readPrefs(): Prefs {
       ...migrateThemePrefs({ ...p, accent: legacyName ?? p?.accent }),
       // 没存过语言（第一次打开、或老版本升上来）就跟着浏览器走。
       lang: isLang(p?.lang) ? p.lang : detectLang(),
-      wsCollapsed: Array.isArray(p?.wsCollapsed) ? p.wsCollapsed.filter((x: unknown): x is string => typeof x === "string") : [],
+      wsExpanded: Array.isArray(p?.wsExpanded) ? p.wsExpanded.filter((x: unknown): x is string => typeof x === "string") : [],
+      wsLiveFolded: p?.wsLiveFolded === true,
       // #97：布局走 layout.ts 的读口（它自己处理乱值 / 大小写），这里不再写一遍白名单。
       layout: layoutPref(p),
       settingsTab: p?.settingsTab === "conn" ? "conn" : "look",
