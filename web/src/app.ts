@@ -1119,6 +1119,10 @@ export class App {
   /** 预览历史，按会话分开（D63）：关预览保留、刷新页面清空、切会话各自一份。 */
   private vhist = new Map<string, { steps: VStep[]; at: number }>();
   private cardDelArm: { id: string; at: number } | null = null;
+  /** 窄屏会话卡那颗 ⋯ 开着的菜单，与它挂在 document 上的关闭监听（一起收，别攒监听）。 */
+  private cardMenuEl: HTMLElement | null = null;
+  private cardMenuOff: (() => void) | null = null;
+  private cardMenuEsc: (() => void) | null = null;
   private dragId: string | null = null;
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
@@ -9477,6 +9481,61 @@ export class App {
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
       };
       card.ondragend = () => this.endDrag();
+      // 触屏上没有 HTML5 拖拽（iOS 压根不触发）：长按 450ms 拿起，拖着走，松手按**同一个**落点
+      // 判定落下 —— 跨组、放回工程、组内重排的语义与鼠标完全一致，走的都是 hitAt / applyDrop。
+      card.addEventListener(
+        "touchstart",
+        (ev: TouchEvent) => {
+          if (!this.compact() || ev.touches.length !== 1) return;
+          if ((ev.target as HTMLElement).closest("button, input")) return;
+          const t = ev.touches[0];
+          const host = this.dropScope().el;
+          let armed = false;
+          let live = true;
+          const stop = () => {
+            live = false;
+            window.clearTimeout(timer);
+            card.removeEventListener("touchmove", move);
+            card.removeEventListener("touchend", end);
+            card.removeEventListener("touchcancel", end);
+          };
+          const cancel = () => {
+            if (live) stop();
+          };
+          const timer = window.setTimeout(() => {
+            armed = true;
+            this.beginDrag(s.id);
+            card.classList.add("dragging");
+            navigator.vibrate?.(8);
+          }, 450);
+          const move = (e: TouchEvent) => {
+            if (e.touches.length !== 1) return cancel();
+            const p = e.touches[0];
+            if (!armed) {
+              // 拿起之前手指走了 8px：这是滚动 / 点击，不是拖。
+              if (Math.hypot(p.clientX - t.clientX, p.clientY - t.clientY) > 8) cancel();
+              return;
+            }
+            // 拿起之后不许列表跟着滚，否则手指下面滚过的是内容、量出来的落点全错。
+            e.preventDefault();
+            this.paintDrop(this.hitAt(p.clientY, host), host);
+          };
+          const end = (e: TouchEvent) => {
+            const p = e.changedTouches[0];
+            const hit = armed && p ? this.hitAt(p.clientY, host) : null;
+            stop();
+            if (!armed) return;
+            armed = false;
+            const fromWs = this.cardWs(s.id);
+            this.endDrag();
+            this.applyDrop(s.id, fromWs, hit);
+          };
+          card.addEventListener("touchmove", move, { passive: false });
+          card.addEventListener("touchend", end);
+          card.addEventListener("touchcancel", end);
+        },
+        { passive: true },
+      );
     }
 
     const row = el("div", "row");
@@ -9574,6 +9633,17 @@ export class App {
           this.deleteOne(s.id);
         };
         acts.append(pin, rename);
+        // 窄屏只留这一颗：五颗 16px 的图标挤在 390px 宽的卡里既难点又容易误触（CSS 只在窄屏画它）。
+        const more = el("button", "card-more") as HTMLButtonElement;
+        more.append(icon("dots", { size: 16 }));
+        more.title = tr("更多操作");
+        more.setAttribute("aria-label", tr("更多操作"));
+        more.onclick = (ev) => {
+          ev.stopPropagation();
+          this.cardMenu(more, s);
+        };
+        more.onpointerdown = (ev) => ev.stopPropagation();
+        acts.append(more);
         row.append(acts);
         bottomActs.append(archive, del);
       }
@@ -9598,6 +9668,78 @@ export class App {
       card.append(ruler);
     }
     return card;
+  }
+
+  /**
+   * 窄屏会话卡上的那颗 ⋯：置顶 / 改名 / 归档 / 删除收成一份菜单。
+   * 桌面上这四颗直接摆在卡上（`.card-more` 由 CSS 藏掉），窄屏一颗都放不下。
+   * 菜单挂 `markSurface(…, "menu")` 那一层：Esc 与手机的返回都先关它，不走 modal 的面板栈。
+   */
+  private cardMenu(anchor: HTMLElement, s: SessionState): void {
+    this.closeCardMenu();
+    const menu = markSurface(el("div", "card-menu"), "menu");
+    const archived = this.manage.archived.includes(s.id);
+    const pinned = this.manage.pin.includes(s.id);
+    const add = (label: string, run: () => void, hint = ""): void => {
+      const row = el("button", "card-menu-row") as HTMLButtonElement;
+      row.append(el("span", "", label));
+      if (hint) row.title = hint;
+      row.onclick = () => {
+        this.closeCardMenu();
+        run();
+      };
+      menu.append(row);
+    };
+    add(pinned ? tr("取消置顶") : tr("置顶"), () => this.togglePin(s.id));
+    add(tr("改个名字"), () => this.startRename(s));
+    // 菜单行只写动作本身：整句「收进已归档，文件不动」在 390px 上会折成两行、还把菜单撑到屏外，
+    // 完整解释放 title。
+    add(
+      archived ? tr("取消归档") : tr("归档"),
+      () => this.archiveIds([s.id], !archived),
+      archived ? tr("取消归档（放回列表）") : tr("归档（收进「已归档」，文件不动）"),
+    );
+    // 删除仍然两步（第一次只是「删除?」上膛），手机上误触代价一样大。
+    const armed = this.cardDelArm?.id === s.id;
+    const held = App.deleteBlocked(s);
+    const del = el("button", `card-menu-row del${armed ? " armed" : ""}`) as HTMLButtonElement;
+    del.append(el("span", "", armed ? tr("再点一次删除") : tr("删除")));
+    del.disabled = held;
+    del.title = App.deleteWhy(s, armed, tr("删除（先进垃圾箱，可在会话管理里还原）"));
+    del.onclick = () => {
+      this.closeCardMenu();
+      this.deleteOne(s.id);
+    };
+    menu.append(del);
+    mountOverlay(menu);
+    // 菜单也占一层 Esc（手机的返回同理）：先前那颗 ⋯ 再点一下、点别处、Esc 三条路都关掉，
+    // 三条都走 closeCardMenu —— 元素、document 监听、层一起收。
+    this.cardMenuEsc = pushEscLayer({ el: menu, onEsc: () => this.closeCardMenu() });
+    const r = anchor.getBoundingClientRect();
+    const zoom = appZoom();
+    // 菜单宽度是内容决定的（行标签不定长），挂上去量完再摆：右缘不能出屏。
+    const w = menu.offsetWidth;
+    const viewW = window.innerWidth / zoom;
+    menu.style.top = `${Math.round(r.bottom / zoom + 4)}px`;
+    menu.style.left = `${Math.round(Math.max(8, Math.min(r.right / zoom - w, viewW - 8 - w)))}px`;
+    this.cardMenuEl = menu;
+    // 点别处 / 再点一次那颗 ⋯ 都关掉；移除元素不够，document 上的捕获监听会攒到下一次点。
+    const off = (ev: Event) => {
+      if (menu.contains(ev.target as Node) || anchor.contains(ev.target as Node)) return;
+      this.closeCardMenu();
+    };
+    this.cardMenuOff = () => document.removeEventListener("pointerdown", off, true);
+    document.addEventListener("pointerdown", off, true);
+  }
+
+  private closeCardMenu(): void {
+    // 先摘层再拆元素：onEsc 回调里也可能绕回这里（Esc 走的就是它），重复调用是幂等的。
+    this.cardMenuEsc?.();
+    this.cardMenuEsc = null;
+    this.cardMenuEl?.remove();
+    this.cardMenuEl = null;
+    this.cardMenuOff?.();
+    this.cardMenuOff = null;
   }
 
   private matchesFilter(s: SessionState): boolean {
@@ -9743,6 +9885,11 @@ export class App {
     const hit = this.hitAt(ev.clientY, host);
     const fromWs = this.cardWs(id);
     this.endDrag();
+    this.applyDrop(id, fromWs, hit);
+  }
+
+  /** 松手那一刻的落点 → 动作。鼠标拖、手机长按拖共用这一段。 */
+  private applyDrop(id: string, fromWs: string, hit: DropHit | null): void {
     if (!hit) return;
     const plan = planDrop(id, fromWs, hit);
     if (plan.action === "move" || plan.action === "restore") {

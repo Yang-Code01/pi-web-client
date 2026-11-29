@@ -314,7 +314,43 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .session-card .card-act:disabled { opacity: 0.35; cursor: not-allowed; }
 /* Archive / delete only show up on the card you are pointing at, so names keep their room. */
 .session-card:not(:hover):not(:focus-within) .card-act:not(.armed) { display: none; }
-@media (hover: none) { .session-card .card-act { display: grid !important; } }
+@media (hover: none) { :where(html:not([data-compact="true"])) .session-card .card-act { display: grid !important; } }
+/* 窄屏才画那颗 ⋯：置顶 / 改名 / 归档 / 删除都收进它开的菜单（下面 data-compact 里换掉那五颗）。 */
+.session-card .card-more { display: none; }
+.card-menu {
+  position: fixed;
+  /* 70 = 菜单档（`.ghp-menu` / `.act-pop` 那一层）：压得住面板，越不过 `.modal.hi`。 */
+  z-index: 70;
+  min-width: 200px;
+  max-width: calc(var(--vw1) * 84);
+  padding: 4px;
+  border: 1px solid var(--mac-glass-line, var(--line));
+  border-radius: 12px;
+  background: var(--mac-glass-strong, var(--panel));
+  box-shadow: var(--mac-shadow-menu, 0 12px 32px rgba(0, 0, 0, 0.28));
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.card-menu-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: 13.5px/1.2 var(--sans);
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+}
+.card-menu-row:hover { background: var(--panel-2); }
+.card-menu-row.del { color: var(--danger); }
+.card-menu-row.del:disabled { opacity: 0.4; cursor: not-allowed; }
+.card-menu-row.del.armed { background: var(--danger-bg); font-weight: 500; }
 .rename-input {
   flex: 1;
   min-width: 0;
@@ -1938,6 +1974,20 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 /* 触屏没有 hover：按下那一刻就反馈。 */
 .tool-tile:active { background: var(--panel-2); border-color: var(--line-strong); transform: scale(0.97); }
 .tool-tile[hidden] { display: none; }
+/* 会话卡不再给窄屏画那一排小按钮：★ 置顶 / 铅笔改名 / 归档 / 删除都收进一颗 ⋯ 的菜单。
+   14~16px 的图标在 390px 宽的卡里点不中，还会把名字挤成半行。桌面一颗不藏。 */
+:where(html[data-compact="true"]) .session-card .grip,
+:where(html[data-compact="true"]) .session-card .card-acts.bottom { display: none; }
+:where(html[data-compact="true"]) .session-card .card-acts > :not(.card-more) { display: none; }
+:where(html[data-compact="true"]) .session-card .card-more {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; margin: -8px -8px -8px 2px; padding: 0;
+  border: 0; border-radius: 9px; background: none; color: var(--dim); cursor: pointer;
+}
+:where(html[data-compact="true"]) .session-card .card-more:active { background: var(--panel-2); color: var(--text); }
+/* 长按拿起之后不让列表跟着滚：touchmove 里的 preventDefault 在 iOS 上靠它兜一道。 */
+:where(html[data-compact="true"]) .session-card.dragging { touch-action: none; }
+
 /* 桌面不画宫格：这是窄屏的第四格，顶栏那排按钮就是它的等价物（renderPanes 也会把它 hidden）。 */
 :where(html:not([data-compact="true"])) .tools-pane { display: none; }
 
