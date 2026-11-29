@@ -563,6 +563,66 @@ try {
   );
   ok(escReached, "抓手上按 Esc 照旧冒泡（窗口的 Esc 栈要能关掉它）");
 
+  // ---------------------------------------------------------------- 10b. 终端那只抓手也用同一套键盘（wireGripKeys 是共用的）
+  // 终端的抓手是手写 `dragFloat` 接的，以前只补了 role / tabIndex、没有键盘操作 —— 焦点落在一个动不了的控件上。
+  // 这里拿一只假 dock 验 `wireGripKeys` 这个共用入口：方向键改大小、Enter 复原。
+  await clear();
+  const termKeys = await page.evaluate(async () => {
+    const app = document.getElementById("app");
+    app.replaceChildren();
+    for (const old of document.querySelectorAll("body > .sheet-back")) old.remove();
+    const dock = document.createElement("section");
+    dock.className = "term-dock";
+    dock.style.cssText = "position:fixed;left:0;top:0;bottom:auto;transform:none;width:400px;height:300px";
+    const grip = document.createElement("div");
+    grip.className = "win-grip";
+    grip.tabIndex = 0; // 真抓手带 tabIndex（终端那只也是），不然 focus() 落不上去
+    dock.append(grip);
+    app.append(dock);
+    // 合成的 KeyboardEvent 不认 "Shift+ArrowUp" 这种写法：shiftKey 得单独给。
+    const presses = (el, key, init = {}) =>
+      el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+    let stepped = null;
+    let reset = 0;
+    window.DialogGeom.wireGripKeys(grip, { step: (dx, dy) => (stepped = [dx, dy]), reset: () => (reset += 1) });
+    // 方向键不许穿到外面：dock 上挂一个监听，抓手里 stopPropagation 了它不该收到方向键；
+    // 不是方向键 / Enter 的（下面那个 "a"）不归抓手管，穿过去是对的 —— 分开数。
+    let leakedArrows = 0;
+    let leakedOther = 0;
+    dock.addEventListener("keydown", (ev) => {
+      if (ev.key.startsWith("Arrow")) leakedArrows += 1;
+      else leakedOther += 1; // Enter 也算在这里：抓手只 preventDefault 它、不拦冒泡（一直如此）
+    });
+    grip.focus();
+    const focusedBefore = document.activeElement === grip;
+    presses(grip, "ArrowRight");
+    const afterRight = stepped && stepped.slice();
+    presses(grip, "ArrowUp", { shiftKey: true });
+    const afterShiftUp = stepped && stepped.slice();
+    presses(grip, "Enter");
+    presses(grip, "ArrowDown");
+    presses(grip, "a");
+    return {
+      afterRight,
+      afterShiftUp,
+      reset,
+      leakedArrows,
+      leakedOther,
+      lastStep: stepped,
+      focusedBefore,
+      active: document.activeElement === grip,
+    };
+  });
+  ok(JSON.stringify(termKeys.afterRight) === "[16,0]", `→ 挪 +16（收到 ${JSON.stringify(termKeys.afterRight)}）`);
+  ok(JSON.stringify(termKeys.afterShiftUp) === "[0,-64]", `Shift+↑ 挪 −64（收到 ${JSON.stringify(termKeys.afterShiftUp)}）`);
+  ok(termKeys.reset === 1, "Enter 复原一次");
+  ok(termKeys.leakedArrows === 0, "方向键在抓手上被吃掉、不穿到窗里");
+  // 穿过去的两个是 Enter 与 a：a 不归抓手管（对）；Enter 被抓手 preventDefault 了但一直没拦冒泡（既有行为，
+  // 窗里的 Esc / 别的监听照旧能收到 Enter）—— 这里只记事实，不在这轮顺手改它。
+  ok(termKeys.leakedOther === 2, `不是方向键的（Enter、a）照常穿过去（${termKeys.leakedOther} 次：Enter + a）`);
+  ok(JSON.stringify(termKeys.lastStep) === "[0,16]", `别的键（a）不触发 step（最后一次仍是 ↓ 的 ${JSON.stringify(termKeys.lastStep)}）`);
+  ok(termKeys.focusedBefore && termKeys.active, "抓手可聚焦、操作后焦点还在它身上");
+
   // ---------------------------------------------------------------- 11. 抓手的位置、尺寸与语义
   await mount("settings", { width: 420, height: 320, min: [320, 240] });
   const geom = await page.evaluate(() => {
@@ -637,7 +697,11 @@ try {
         app.append(panel);
         return { want, pads, list: getComputedStyle(list).paddingRight };
       }, FOOT_CLASSES);
-      ok(Boolean(measured.want), `dist 的 :root 上读得到 --win-grip-foot-pad（${measured.want || "空"}）`);
+      // 变量没定义时 padding 读回来是 "0px"（不是空串）—— `Boolean("0px")` 是真，后面「全部让出 0px」会一起假绿。
+      // 所以要断言解析出来**大于 0**。
+      const wantPx = Number.parseFloat(measured.want);
+      ok(Number.isFinite(wantPx) && wantPx > 0, `dist 里 --win-grip-foot-pad 解析出来是正数（读到「${measured.want}」）`);
+      if (!(Number.isFinite(wantPx) && wantPx > 0)) measured.want = "__未定义__"; // 后面几条必红，不会拿 0px 当期望
       const notPadded = Object.entries(measured.pads).filter(([, v]) => v !== measured.want);
       ok(
         notPadded.length === 0,

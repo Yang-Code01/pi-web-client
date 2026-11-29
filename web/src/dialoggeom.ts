@@ -28,7 +28,33 @@ const GRIP_FALLBACK = 18;
 /** 每扇窗的默认地板：再小就只剩标题栏了。调用处可以覆写。 */
 const FLOOR_W = 320;
 const FLOOR_H = 240;
-/** 方向键各挪一步（Shift 把步子放大 4 倍，见 `keydown` 处理）。 */
+/**
+ * 给一只抓手装键盘操作：方向键 ±step（Shift ×4）、Enter 复原；抓手上自己吃掉方向键（别穿到窗里的列表 / 表格）。
+ * 窗口的抓手与终端的那只共用这一份 —— 终端那只是手写的（`dragFloat`），以前只补了 role / tabIndex 却没有键盘
+ * 操作，焦点落在一个动不了的控件上（评审打出来的）。
+ */
+export function wireGripKeys(
+  grip: HTMLElement,
+  hooks: { step: (dx: number, dy: number) => void; reset: () => void },
+): void {
+  grip.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      hooks.reset();
+      return;
+    }
+    const step = ev.shiftKey ? 64 : 16;
+    const [ux, uy] = KEY_STEP[ev.key] ?? [0, 0];
+    const dx = ux * step;
+    const dy = uy * step;
+    if (!dx && !dy) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    hooks.step(dx, dy);
+  });
+}
+
+/** 方向键各挪一步（Shift 把步子放大 4 倍，见 `wireGripKeys`）。 */
 const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
   ArrowRight: [1, 0],
   ArrowLeft: [-1, 0],
@@ -593,25 +619,15 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   );
 
   grip.addEventListener("dblclick", reset);
-  grip.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      reset();
-      return;
-    }
-    const step = ev.shiftKey ? 64 : 16;
-    const [ux, uy] = KEY_STEP[ev.key] ?? [0, 0];
-    const dx = ux * step;
-    const dy = uy * step;
-    if (!dx && !dy) return;
-    // 抓手上自己吃掉方向键：别让它穿到窗里的列表 / 表格（那里方向键是干活用的）。
-    ev.preventDefault();
-    ev.stopPropagation();
-    newTick();
-    const now = measureBox(panel);
-    fitBox(now.w + dx, now.h + dy);
-    save();
-    place();
+  wireGripKeys(grip, {
+    step: (dx, dy) => {
+      newTick();
+      const now = measureBox(panel);
+      fitBox(now.w + dx, now.h + dy);
+      save();
+      place();
+    },
+    reset,
   });
 
   // 面板自己变尺寸（内容变多、字号变了）时爪子跟着走。面板从文档里被摘掉（关窗）之后这一步

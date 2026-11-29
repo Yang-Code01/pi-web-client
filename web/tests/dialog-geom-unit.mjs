@@ -229,26 +229,37 @@ function calls(text) {
   let m;
   while ((m = re.exec(text))) {
     let i = re.lastIndex;
-    let depth = 1;
+    /** 括号 / 花括号 / 方括号各自的深度：调用自己的那对括号算 1，三者总和为 1 时才是「顶层实参」。 */
+    let paren = 1;
+    let brace = 0;
+    let bracket = 0;
+    const depth = () => paren + brace + bracket;
     const args = [];
-    /** **顶层**字符串实参：没嵌在 `el(…)` / `{ … }` / 子调用里的那些 —— 材质只可能在这一层。 */
+    /**
+     * **顶层**字符串实参：没嵌在 `el(…)` / `{ … }` / `[ … ]` / 子调用里的那些 —— 材质只可能在这一层。
+     * 只跟括号不够：`overlay(back, { enter: "drawer" })` 对象里的字符串会被当成顶层，调用本身没写材质时
+     * 就被误判（评审打出来的）。
+     */
     const topStrings = [];
-    while (i < text.length && depth > 0) {
+    while (i < text.length && depth() > 0) {
       const c = text[i];
       if (c === '"' || c === "'" || c === "`") {
         let j = i + 1;
         while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
         const str = text.slice(i, j + 1);
         args.push(str);
-        if (depth === 1) topStrings.push(str.slice(1, -1));
+        if (depth() === 1) topStrings.push(str.slice(1, -1));
         i = j + 1;
         continue;
       }
-      if (c === "(") depth++;
+      if (c === "(") paren++;
       else if (c === ")") {
-        depth--;
-        if (depth === 0) break;
-      }
+        paren--;
+        if (depth() === 0) break;
+      } else if (c === "{") brace++;
+      else if (c === "}") brace--;
+      else if (c === "[") bracket++;
+      else if (c === "]") bracket--;
       args.push(c);
       i += 1;
     }
@@ -361,6 +372,10 @@ for (const f of files) {
   // 子调用 / 选项里先出现别的材质词：材质只认顶层，不然这扇 window 会被当成 menu（漏报）。
   ok(sites('markSurface(el("div", "menu-host"), "window");') === 1, "子调用里先出现 \"menu\" 不影响顶层材质是 window");
   ok(sites('markSurface(el("div", "x"), "window", { enter: "toast" });') === 1, "选项里出现 \"toast\" 不影响顶层材质是 window");
+  // 对象 / 数组字面量里的材质词不是顶层实参：调用本身没写材质时，`.overlay(x, { … "window" })` 不能被当成 window 创建点。
+  ok(sites('this.overlay(back, { enter: "window" });') === 1, "overlay 的选项对象里出现 \"window\"：顶层没写材质，按默认 window 算（不是被对象里的词误判）");
+  ok(sites('markSurface(node, { kind: "window" });') === 0, "markSurface 的实参是个对象字面量：里面的 \"window\" 不算材质");
+  ok(sites('markSurface(node, ["window"]);') === 0, "markSurface 的实参是个数组字面量：里面的 \"window\" 不算材质");
   ok(sites('markSurface(el("div", "window-host"), "menu");') === 0, "反过来：子调用里的 \"window\" 也不该把 menu 当成 window");
   ok(sites('markSurface(x, "menu"); // 这里只是注释里的 "window"\n') === 0, "行注释里的 \"window\" 不算材质");
   ok(sites('markSurface(x, "menu"); /* 块注释 "window" */\n') === 0, "块注释里的 \"window\" 不算材质");

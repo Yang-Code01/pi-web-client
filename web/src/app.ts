@@ -141,7 +141,7 @@ import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
 import { appZoom, escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
-import { attachWindowGeom, clearGeom, loadGeom, resetAllWindowGeom, resetOpenWindowGeom, saveDockGeom, saveGeom, type Geom, type WindowGeomHandle } from "./dialoggeom.ts";
+import { attachWindowGeom, clearGeom, loadGeom, resetAllWindowGeom, resetOpenWindowGeom, saveDockGeom, saveGeom, wireGripKeys, type Geom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { dragFloat, pinFloat } from "./floatwin.ts";
 import {
   buildMatrix,
@@ -1825,7 +1825,10 @@ export class App {
     };
   }
 
-  /** 右下角：宽 + 高一起拖。 */
+  /**
+   * 右下角：宽 + 高一起拖；键盘与每一扇窗口的抓手同一套（方向键 ±16 / Shift ±64、Enter 复原）——
+   * 这只抓手是可聚焦的 `role=separator`，不给键盘操作的话焦点会落在一个动不了的控件上。
+   */
   private wireTermResize(handle: HTMLElement, dock: HTMLElement): void {
     dragFloat(
       handle,
@@ -1838,6 +1841,19 @@ export class App {
       this.termDragOpts(),
     );
     handle.ondblclick = () => this.resetTermGeom();
+    const step = (dx: number, dy: number): void => {
+      // 与拖拽那条同一套夹法：上限是「视口（扣掉底部 tab 那条）− 左上角在哪」，拖走过的 dock 左上角不一定是 0。
+      const s = this.uiScale();
+      const r = dock.getBoundingClientRect();
+      const l = r.left / s;
+      const t = r.top / s;
+      const view = { vw: window.innerWidth / s, vh: window.innerHeight / s - this.termInset() };
+      dock.style.width = `${clampNum(dock.offsetWidth + dx / s, 320, Math.max(320, view.vw - l))}px`;
+      dock.style.height = `${clampNum(dock.offsetHeight + dy / s, 140, Math.max(140, view.vh - t))}px`;
+      this.saveTermGeom(dock);
+      this.fitActiveTerm();
+    };
+    wireGripKeys(handle, { step, reset: () => this.resetTermGeom() });
   }
 
   /**
@@ -21333,13 +21349,14 @@ export class App {
       if (this.argsDialogClose === shut) this.argsDialogClose = null;
       if (back?.isConnected) back.focus();
     };
+    /** Tab 循环里的可聚焦节点：先放「复制」「✕」，抓手挂上之后再加进去（见下面）。 */
+    const tabStops: HTMLElement[] = [copy, close];
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Tab") {
-        // 模态就得把焦点关在里面：面板里只有「复制」和「✕」两个 tabbable。
-        const stops = [copy, close];
-        const at = stops.indexOf(document.activeElement as HTMLButtonElement);
+        // 模态就得把焦点关在里面：面板里是「复制」和「✕」，加上右下角那只抓手（窄屏不装就没有）。
+        const at = tabStops.indexOf(document.activeElement as HTMLButtonElement);
         ev.preventDefault();
-        stops[(at + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+        tabStops[(at + (ev.shiftKey ? tabStops.length - 1 : 1)) % tabStops.length].focus();
         return;
       }
       if (ev.key !== "Escape") return;
@@ -21350,7 +21367,10 @@ export class App {
     };
     close.onclick = shut;
     // 这扇窗的面板是 `.argdialog-panel`，遮罩就是 `scrim`（不是别处那个 `back`，那是「关掉之后焦点还给谁」）。
-    attachWindowGeom("args", { back: scrim, panel, min: [420, 300] });
+    const argsGeom = attachWindowGeom("args", { back: scrim, panel, min: [420, 300] });
+    // 模态的 Tab 循环得把抓手也排进去：它是可聚焦的（方向键能改大小），只认「复制 / ✕」两颗的话
+    // 键盘永远到不了它（评审打出来的）。抓手不在这扇窗里时（窄屏不装）循环里就不放它。
+    tabStops.push(...(argsGeom ? [argsGeom.grip] : []));
     this.overlay(scrim);
     for (const node of [...(scrim.parentElement?.children ?? [])]) {
       if (node === scrim) continue;
