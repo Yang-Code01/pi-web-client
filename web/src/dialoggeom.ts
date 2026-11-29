@@ -615,7 +615,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
       place();
     },
     // `dragFloat` 的 `scale` 是「视觉 px → 面板 px」，与存盘同一套。
-    { scale: () => spaces().panel, inset: () => 0, pin: false, save },
+    // `size` 用布局尺寸：入场动画的 `scale: .94` 会把 rect 量小，动画还没停就按下时起点会错（D463）。
+    { scale: () => spaces().panel, inset: () => 0, pin: false, size: () => measureBox(panel), save },
   );
 
   grip.addEventListener("dblclick", reset);

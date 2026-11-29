@@ -27,6 +27,12 @@ export interface FloatDragOpts {
    * 样式表（居中窗居中、抽屉贴底）—— 钉住会把它们冻在第一次拖动时的位置上。
    */
   pin?: boolean;
+  /**
+   * 起点尺寸（布局 px）。不给就取 rect（`measureFloat`）—— 带 `scale` 的入场动画还在跑时 rect 会量小
+   * 一截（mac-window-in 是 `.94 → 1`）。窗口的抓手传不吃 transform 的 `offsetWidth/Height`
+   * （`dialoggeom.ts` 的 `measureBox`），开场 460ms 内按下也是对的尺寸。
+   */
+  size?: () => { w: number; h: number };
 }
 
 export function clampNum(n: number, min: number, max: number): number {
@@ -67,7 +73,10 @@ export function dragFloat(
     ev.preventDefault();
     const s = opts.scale();
     const measured = measureFloat(dock, s);
-    const box = opts.pin === false ? measured : pinFloat(dock, measured, s, opts.inset());
+    // 尺寸只在支持 `size` 的地方改用布局尺寸，位置仍旧量 rect（动画不 translate，位置是准的）。
+    const size = opts.size?.();
+    const start: FloatBox = size ? { ...measured, w: size.w, h: size.h } : measured;
+    const box = opts.pin === false ? start : pinFloat(dock, start, s, opts.inset());
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     const view = { vw: window.innerWidth / s, vh: window.innerHeight / s - opts.inset() };

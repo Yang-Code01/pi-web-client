@@ -313,14 +313,27 @@ try {
     return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom) };
   });
   ok(midGrip.dx === 0 && midGrip.dy === 0, `动画中途抓手也贴着（被缩小的）面板角（差 ${midGrip.dx},${midGrip.dy}）`);
-  // 动画演完 + 样式撤掉之后，视觉宽回到 516 —— 顺手确认 inline 没被后面哪一步改坏。
+  // 5c-bis. 同一刻**拖抓手**（不是按方向键）：起点尺寸也得是面板 px。
+  // 抓手是按 rect 摆的（这一刻面板被缩到 344），老实现直接拿 rect 当起点 —— 往回拖 60px 会存成 min 320；
+  // 现在起点用 `offsetWidth`（516），拖完是 456。
+  await drag(-60, 0);
+  const draggedMidAnim = await stored("settings");
+  ok(
+    draggedMidAnim && draggedMidAnim.w === 456 && draggedMidAnim.h === 360,
+    `动画中途拖抓手，起点也是面板 px：${JSON.stringify(draggedMidAnim)}（期望 456×360 = 516−60；吃 rect 的会掉到 min 320）`,
+  );
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "456px",
+    "动画中途拖完 inline 宽也是面板 px（456px）",
+  );
+  // 动画演完 + 样式撤掉之后，视觉宽回到 456 —— 顺手确认 inline 没被后面哪一步改坏。
   await page.evaluate(() => document.querySelector(".sheet").getAnimations().forEach((a) => a.play()));
   await page.waitForTimeout(700);
   await page.evaluate(() => {
     for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-zoom-in")) tag.remove();
   });
   const settled = await size();
-  ok(settled.w === 516 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 516×360）`);
+  ok(settled.w === 456 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 456×360）`);
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
