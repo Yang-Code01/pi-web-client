@@ -372,10 +372,10 @@ export interface ReviewFinding {
   group?: number;
 }
 
-/** 两家同评时并意见（D470）：「同一处」的行号容差。桥端发修复提示词、页面画轮次详细窗共用。 */
+/** 两家同评时并意见（D477）：「同一处」的行号容差。桥端发修复提示词、页面画轮次详细窗共用。 */
 export const MERGE_LINES = 2;
 
-/** 一轮里两家的意见并在一次（D470）：先按 key 认，第二家再按「同文件同类别、行号差 ≤ MERGE_LINES」并掉。 */
+/** 一轮里两家的意见并在一次（D477）：先按 key 认，第二家再按「同文件同类别、行号差 ≤ MERGE_LINES」并掉。 */
 const SEVERITY_RANK: Record<ReviewSeverity, number> = { critical: 4, high: 3, medium: 2, low: 1 };
 
 /** 同一处只剩一条时留哪个：级别高的那条。主评审在附近报 low、第二家报 high 时，不能因为先到就把高的丢了。 */

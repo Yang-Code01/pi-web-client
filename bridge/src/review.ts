@@ -247,7 +247,7 @@ export function buildPrompt(
           ? `这次评的是 ${p.from || "?"} 到 ${p.to || "HEAD"} 的改动（合并基准 ${p.mergeBase || "未知"}）。`
           : `这次评的是工作区里未提交的改动。`;
   const rulesBlock = rules.trim() ? `\n## 这个仓库命中的规则\n\n${rules.trim()}\n` : "";
-  // 自动评审换模型时不带记忆：不把「判过了」写进来，新的一家就会把同一件事再提一遍（D469）。
+  // 自动评审换模型时不带记忆：不把「判过了」写进来，新的一家就会把同一件事再提一遍（D476）。
   const historyBlock = history.length
     ? [
         "",
@@ -783,7 +783,7 @@ export interface ReviewJobOpts {
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表、单独算留存预算）。 */
   auto?: boolean;
-  /** D469：前几轮判过的意见 —— 得跟着 job 一起落盘，worker 在另一个进程里拼提示词。 */
+  /** D476：前几轮判过的意见 —— 得跟着 job 一起落盘，worker 在另一个进程里拼提示词。 */
   history?: ReviewHistoryItem[];
 }
 
@@ -1450,7 +1450,7 @@ async function rulesFor(repo: string, files: string[], signal?: AbortSignal): Pr
 }
 
 /**
- * 前几轮已经判定过的意见（D469）。
+ * 前几轮已经判定过的意见（D476）。
  *
  * 自动评审每隔一轮换一家模型（`slotOf`），而评审进程是 `--no-session -ne` 的：新的一家看不到
  * 上一家判过什么、上一轮修了什么。同一件事被反复提了 27 轮，其中 27/66 条在讲围栏。
@@ -1525,9 +1525,9 @@ export interface StartOptions {
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表，留存另算一份预算）。 */
   auto?: boolean;
-  /** D469：前几轮判过的意见（自动评审用；手评不带）。 */
+  /** D476：前几轮判过的意见（自动评审用；手评不带）。 */
   history?: ReviewHistoryItem[];
-  /** D470：同一轮的第二家（两家并行评同一个 PR）—— 许可和同一份 diff 再开一条。 */
+  /** D477：同一轮的第二家（两家并行评同一个 PR）—— 许可和同一份 diff 再开一条。 */
   twin?: boolean;
 }
 
@@ -1562,7 +1562,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
   const prNumber = Number(o.pr) || 0;
 
   // D420：同一个号在本会话里正在评，就别再开一条 —— 同一份 diff 白烧一遍 token。
-  // 判在 fetch 之前，跟上面那道闸同一个理由。（D470 的第二家例外：它就是要在同一份 diff 上并一条。）
+  // 判在 fetch 之前，跟上面那道闸同一个理由。（D477 的第二家例外：它就是要在同一份 diff 上并一条。）
   if (prNumber > 0 && !o.twin) {
     const same = running.find(([, a]) => a.mode === "pr" && a.pr === prNumber && repoKey(a.repo) === repoKey(root));
     if (same) throw new ReviewError("dup_pr", `这个会话已经在评 #${prNumber} 了`, { p1: String(prNumber) });

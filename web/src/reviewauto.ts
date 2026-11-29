@@ -49,6 +49,15 @@ export interface AutoFixView {
   added: number;
   removed: number;
   pushed: boolean;
+  /**
+   * 核「推没推」时**读不到远端**的那句话（网络 / 代理 / 权限）。有它就说明 `pushed: false` 不是
+   * 「没推」，而是「没核对成」—— 两者在 PR 模式下能差出一个整轮误报（#783）。
+   */
+  remoteError?: string;
+  /** 核对过远端（读到了，不论指到哪）；`pushed: false` + `checked: false` + 无 `remoteError` = 根本没核（非 PR 模式）。 */
+  checked?: boolean;
+  /** 核对时远端那条分支指着哪个提交（空 = 远端没这条分支）。只有 `checked` 时才有意义。 */
+  remoteSha?: string;
   dismissed: number;
   fixed: number;
   note: string;
@@ -63,7 +72,7 @@ export interface AutoRoundView {
   model: string;
   provider: string;
   runId: string;
-  /** 同一轮并行评的第二家（D470）；第二家没起来时为空。 */
+  /** 同一轮并行评的第二家（D477）；第二家没起来时为空。 */
   twin?: { runId: string; model: string; provider: string; label: string };
   status: "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
   sha: string;
@@ -85,7 +94,7 @@ export interface AutoRoundView {
 export type AutoStatus = "running" | "paused" | "signed" | "merged" | "stopped" | "failed";
 
 /**
- * 两家并意见的容差与并法不在这里写（D470）：桥端发修复提示词、页面画轮次详细窗必须同一套口径，
+ * 两家并意见的容差与并法不在这里写（D477）：桥端发修复提示词、页面画轮次详细窗必须同一套口径，
  * 统一放在 `frames.ts` 里，两侧各自 import。
  */
 export { MERGE_LINES, mergeTwinFindings } from "./frames.ts";
@@ -485,8 +494,16 @@ function stageSub(r: AutoRoundView): string {
 }
 
 /** 轮次窗里「这一轮推没推」那一行：只要这一轮有提交（`fix.shaAfter`）就一定给一句话，不看轮次状态。 */
-function pushHint(pushed: boolean): string {
-  if (pushed) return tr("已推到远端");
+function pushHint(fix: Pick<AutoFixView, "pushed" | "remoteError" | "checked" | "remoteSha">): string {
+  if (fix.pushed) return tr("已推到远端");
+  // 读不到 ≠ 没推：以前两件事都写「只在本地」，PR 模式下旁边那条「已推送」的回执因此看着像假话。
+  if (fix.remoteError) return tr("没能核对远端（{p1}）", { p1: fix.remoteError });
+  // 核对过了、但远端不是它：PR 模式下不能说「这个范围不需要推送」（与暂停原因「没推上去」矛盾）。
+  if (fix.checked) {
+    return fix.remoteSha
+      ? tr("远端还停在 {p1}：这一轮没推上去", { p1: fix.remoteSha.slice(0, 7) })
+      : tr("远端没有这条分支：这一轮没推上去");
+  }
   return tr("只在本地（这个范围不需要推送）");
 }
 
@@ -688,10 +705,11 @@ export class AutoSettingsSheet {
     swCard.type = "button";
     swCard.disabled = mergeLocked;
     const txt = el("span", "txt");
-    txt.append(
-      el("b", "", tr("自动合并 PR")),
-      el("i", "", this.editing() ? tr("评审中不能改自动合并") : this.opts.canMerge ? tr("checks 全绿 + mergeable 才合，用 merge commit") : tr("这次评的不是 PR，没有可合的")),
-    );
+    let mergeHint: string;
+    if (this.editing()) mergeHint = tr("评审中不能改自动合并");
+    else if (this.opts.canMerge) mergeHint = tr("checks 全绿才合；有冲突先解、跑完检查再合，用 merge commit");
+    else mergeHint = tr("这次评的不是 PR，没有可合的");
+    txt.append(el("b", "", tr("自动合并 PR")), el("i", "", mergeHint));
     const sw = el("span", `sw ${this.values.autoMerge && !mergeLocked ? "on" : ""}`);
     swCard.append(txt, sw);
     swCard.onclick = () => {
@@ -895,7 +913,7 @@ export class AutoRoundSheet {
       const top = el("div", "rv-auto-fixrow");
       top.append(el("span", "rv-auto-sha", fx.shaAfter.slice(0, 7)), el("span", "add", `+${fx.added}`), el("span", "del", `−${fx.removed}`), el("span", "dim", tr("{p1} 个文件", { p1: String(fx.files) })));
       cbody.append(top);
-      cbody.append(el("div", "rv-auto-hint", pushHint(fx.pushed)));
+      cbody.append(el("div", "rv-auto-hint", pushHint(fx)));
       const commit = el("div", "rv-auto-json");
       // 桥给了真实提交标题就显示它；老记录没有这一格时退回「约定的格式」，不要伪装成真提交。
       commit.textContent = fx.subject || tr("约定：fix(review): 按第 {p1} 轮评审意见修复", { p1: String(r.n) });

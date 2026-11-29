@@ -1,5 +1,5 @@
 /**
- * 自动评审（D462 / D470）：**每一轮两家同评同一份 diff**，意见合并成一次修，修完再评，
+ * 自动评审（D462 / D477）：**每一轮两家同评同一份 diff**，意见合并成一次修，修完再评，
  * 直到一轮里两家都签收，或者撞上熔断 / 你按停。
  *
  * 形态：**由 ticker 驱动的状态机**，不是一条长跑 async 函数。理由与 D446 同一套 ——
@@ -18,10 +18,35 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
+import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictList } from "./review-verdicts.ts";
+import type { VerdictKind } from "./review-verdicts.ts";
 import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 import { mergeTwinFindings } from "./frames.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+
+// 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
+// 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
+
+/**
+ * 把 git 的错误输出变成能给用户看的一句话。
+ *
+ * ①只取第一行：`fatal:` 那一句就够定位，堆一整个堆栈进面板没人看。
+ * ②**必须把 URL 里的凭据抹掉**：git 报连接失败时会把 origin 的 URL 原样打印
+ *  （`fatal: unable to access 'https://<user>:<token>@host/repo/'`），而这句话会落进自动评审的
+ *  状态文件、桥日志与面板提示 —— HTTPS 令牌挂在 origin 里是常见做法，漏出去就是凭据外泄。
+ */
+export function redactGitError(raw: string): string {
+  const first = String(raw ?? "").trim().split("\n")[0].trim();
+  if (!first) return "";
+  return (
+    first
+      // scheme://userinfo@host → scheme://<REDACTED>@host
+      .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, "$1<REDACTED>@")
+      // ?access_token=… / &token=… 这类查询参数
+      .replace(/([?&](?:access_token|private_token|token|auth|key)=)[^\s&'"]+/gi, "$1<REDACTED>")
+  );
+}
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -56,6 +81,11 @@ export interface AutoConfig extends AutoScope {
    * 里提交、桥却在主检出里找 commit。
    */
   cwd: string;
+  /**
+   * 这份检出是不是本次自动评审新建的（`ensureCheckout().created`）。只有它会在合并成功后
+   * 交给会话删掉；原本就有的检出、以及 agent 自己的会话目录，一律留着（D470）。
+   */
+  created: boolean;
   /** 要改的那条分支（PR 模式 = PR 的 head）。 */
   branch: string;
   /** 这个仓库的 `owner/name`（从 origin 认，认不出空串）：限时授权拿它拒掉同名别仓。 */
@@ -67,8 +97,6 @@ export interface AutoConfig extends AutoScope {
   baseSha: string;
   lang: ReviewLang;
 }
-
-export type VerdictKind = "fixed" | "false-positive" | "wontfix";
 
 export interface Verdict {
   path: string;
@@ -95,6 +123,18 @@ export interface AutoFix {
   /** 提交了但会话没按格式回执（git 事实兜底；这种轮次不会走「误报签收」）。 */
   noReceipt?: boolean;
   /**
+   * 重试过之后**仍然读不到**远端时，`git ls-remote` 给的那句话。
+   *
+   * 与 `pushed: false` 分开存：`pushed: false` 有两种完全不同的处境 —— 「核对了，远端确实没有它」
+   * 与「压根没核对成（网络 / 代理 / 权限）」。混成一句话就会把网络抖动说成「没推上去」，
+   * 页面也跟着在 PR 模式下写「只在本地」（#783 22:03 那次）。
+   */
+  remoteError?: string;
+  /** 核对过远端（读到了，不论指到哪）；`pushed: false` + `checked: false` + 无 `remoteError` = 根本没核（非 PR 模式）。 */
+  checked?: boolean;
+  /** 核对时远端那条分支指着哪个提交（空 = 远端没这条分支）。只有 `checked` 时才有意义。 */
+  remoteSha?: string;
+  /**
    * 「改了没提交」那句话已经补过一次了（只补一次，第二次直接暂停）。
    *
    * 单独一格，不拿 `note` 兼任：`note` 也装回执里的理由 / `uncommitted` 这类码，一旦混用，
@@ -106,7 +146,7 @@ export interface AutoFix {
 export type RoundStatus = "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
 
 /**
- * 同一轮里的第二家（D470）：两家并行评同一个 sha，意见并起来只修一次。
+ * 同一轮里的第二家（D477）：两家并行评同一个 sha，意见并起来只修一次。
  *
  * 老记录没有它 —— 那就是旧的交替模式，签收仍按「末两轮」判。
  */
@@ -125,7 +165,7 @@ export interface AutoRound {
   provider: string;
   label: string;
   runId: string;
-  /** 同一轮并行评的第二家（D470）；老记录 / 第二家没起来时为空。 */
+  /** 同一轮并行评的第二家（D477）；老记录 / 第二家没起来时为空。 */
   twin?: AutoTwin;
   at: string;
   finishedAt: string;
@@ -143,7 +183,7 @@ export interface AutoRound {
   /**
    * 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。
    * `keys` 里带着命中的原文片段，代码一改就变 —— 27 轮里 22 对相邻意见轮一个相同的 key 都没有，
-   * 所以「原地打转」的熔断从来没触发过（D469）。主题键在改了几个字之后仍能对上。
+   * 所以「原地打转」的熔断从来没触发过（D476）。主题键在改了几个字之后仍能对上。
    */
   themes?: string[];
   tokens: number;
@@ -196,9 +236,9 @@ export interface AutoHost {
     session: string;
     model: AutoModel;
     lang: ReviewLang;
-    /** 前几轮判过的意见（D469）：拼进提示词，换一家模型时才不会把同一件事再提一遍。 */
+    /** 前几轮判过的意见（D476）：拼进提示词，换一家模型时才不会把同一件事再提一遍。 */
     history?: ReviewHistoryItem[];
-    /** D470：这一条是同一轮的第二家（并行的两条评同一个 PR，不算重复开）。 */
+    /** D477：这一条是同一轮的第二家（并行的两条评同一个 PR，不算重复开）。 */
     twin?: boolean;
   }): Promise<{ runId: string; repo: string }>;
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
@@ -231,11 +271,16 @@ export interface AutoHost {
   /** 某个提交的标题（`git log -1 --format=%s`）：页面「本轮改动」显示真实的那句。 */
   subject(cwd: string, sha: string): string;
   /**
-   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）；读不到给空串。
+   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）。
+   *
    * PR 模式靠它核对「这一轮提交真的推上去了」—— D462 第 20① 补记：推送交给会话里的 agent，
    * 桥只核对（它就在那份检出里，没人比它更清楚该推什么）。
+   *
+   * 三个结果要分得开，别都收成空串：`sha` 有值 = 读到了；`sha` 空 + `error` 空 = 远端确实没有这条
+   * 分支；`error` 有值 = **没读到**（网络 / 代理 / 权限），这句话要原样显示给用户看，不能拿来断言
+   * 「没推上去」。
    */
-  remoteHead(cwd: string, branch: string): Promise<string>;
+  remoteHead(cwd: string, branch: string): Promise<{ sha: string; error: string }>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
   prChecks(config: AutoConfig, session: string): Promise<{ ok: boolean; note: string }>;
   prState(config: AutoConfig, session: string): Promise<{ merged: boolean; note: string }>;
@@ -327,7 +372,7 @@ export function isCleanRound(r: Pick<AutoRound, "status" | "notReported">): bool
  * 「同一份 sha 上两家都签过」。
  *
  * 两种形态：
- * - 一轮两家同评（D470，`twin` 里有 runId）：这一轮干净就够了；第二家没起来的那一轮不算（不能让单家签收）。
+ * - 一轮两家同评（D477，`twin` 里有 runId）：这一轮干净就够了；第二家没起来的那一轮不算（不能让单家签收）。
  * - 老记录 / 第二家没起来：末两轮都干净、且评的是同一个 sha；交替轮值下这两轮的模型必然不同（`slotOf`）。
  *
  * 「同一份 diff」只按 head sha 比，不看 base 有没有动（PR 模式下 base 前进了、merge base 变了，
@@ -337,7 +382,7 @@ export function isCleanRound(r: Pick<AutoRound, "status" | "notReported">): bool
 export function signedOff(rounds: readonly AutoRound[]): boolean {
   const list = rounds.filter((r) => r.status !== "running" && r.status !== "skipped");
   if (!list.length) return false;
-  // D470：一轮里两家都在（`twin`）且干净 —— 这一份 sha 上两家都已经签过，不用再等下一轮。
+  // D477：一轮里两家都在（`twin`）且干净 —— 这一份 sha 上两家都已经签过，不用再等下一轮。
   const last = list[list.length - 1];
   // 只有「第二家真跑起来了」（有 runId）才算两家都签过；单家退回的那一轮不能一轮签收。
   if (last.twin?.runId && isCleanRound(last)) return Boolean(last.sha);
@@ -365,7 +410,7 @@ export const THEME_BUCKET = 10;
  *
  * 与 `findingKey` 的区别是它不含命中的原文片段 —— 那一段一改，key 就变了，跨轮就对不上了
  * （#778 的 22 对相邻意见轮里，`findingKey` 的交集是 0）。主题键的用途只有一个：
- * 判「这轮说的还是上轮那件事」，以及给下一家模型看的历史（D469）。标记 / 合并仍用 `findingKey`。
+ * 判「这轮说的还是上轮那件事」，以及给下一家模型看的历史（D476）。标记 / 合并仍用 `findingKey`。
  */
 export function themeOf(f: Pick<ReviewFinding, "path" | "category" | "startLine">): string {
   const line = Math.floor(Number(f.startLine) || 0);
@@ -415,20 +460,22 @@ export interface AutoCheck {
  * 合并前的 checks 闸。
  *
  * 与右栏 PR 详情**同一口径**：一条检查都没有（仓库没接 CI）算过；有就一律要求 success。
- * `mergeable === false` 直接不过；`null`（GitHub 还在算）不当「能合」也不当「不能合」——
- * 真去合并那一步会自己报错并停下来，不在这里提前否定。
+ * `mergeable === false`（有冲突 / 被锁）**不再在这里判死**（D470）：合并那一步会先 `git merge
+ * origin/<base>` 解冲突、跑检查、再合；它真解不了会在会话里停下并报告。`null` 同理不预判。
+ * 这里只管 checks —— 那是解冲突也补不出来的东西。
  * `truncated` = checks 没读全（翻页中途出错 / 到页数上限）：那就不能说「全绿」。
  *
  * 判定写在这里（而不是脑的 `prChecks` 里），是因为它曾经拿一份**没有 `checks` 字段**的
  * PR 结构去读：`info.checks` 恒为 `undefined`，于是「CI 没过」静默判成「没有 checks」。
  */
 export function checksGate(checks: readonly AutoCheck[], mergeable: boolean | null, truncated = false): { ok: boolean; note: string } {
-  if (mergeable === false) return { ok: false, note: "PR 现在合不了：有冲突或者被锁住了" };
   if (truncated) return { ok: false, note: "checks 没读全（翻页中途出错），看不出是不是全绿" };
   const bad = checks.filter((c) => c.state !== "success");
   if (bad.length) {
     return { ok: false, note: `${bad.length} 个 check 没过：${bad.slice(0, 3).map((c) => `${c.name}（${c.state}）`).join("、")}` };
   }
+  // 冲突 / 锁交给合并那一步去解（D470）：它解不了会停下报告，比在这里提前否定多一条出路。
+  if (mergeable === false) return { ok: true, note: "PR 有冲突：交给合并那一步先去解" };
   return { ok: true, note: checks.length ? `${checks.length} 个 check 全过` : "没有 checks" };
 }
 
@@ -464,37 +511,6 @@ export function scopeForRound(config: AutoConfig, n: number): AutoScope {
   return { ...base, mode: "range", base: config.baseSha, target: "HEAD" };
 }
 
-const VERDICT_KINDS: VerdictKind[] = ["fixed", "false-positive", "wontfix"];
-
-/** 把模型回执里那些宽松写法归一：`false positive` / `false_positive` / `FP` 都算误报。 */
-export function normVerdict(raw: unknown): VerdictKind | "" {
-  const t = String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-");
-  if (VERDICT_KINDS.includes(t as VerdictKind)) return t as VerdictKind;
-  if (["fp", "falsepositive", "误报", "invalid", "no"].includes(t)) return "false-positive";
-  if (["fix", "fixed", "修了", "已修", "done", "yes"].includes(t)) return "fixed";
-  if (["skip", "wontfix", "won-t-fix", "不改", "不值得改", "later"].includes(t)) return "wontfix";
-  return "";
-}
-
-/**
- * 从一条 JSON 里挑出 verdicts 数组（容忍模型少写一层、或者键名变体）。
- *
- * 参数是 `any`：这是模型写的自由文本解析出来的 JSON，进来时形状完全未知，
- * 只能逐层 `Array.isArray` 探。**出去**以后一律按 `Verdict` 收口，`any` 不出这个函数。
- */
-function verdictList(raw: any): any[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (Array.isArray(raw.verdicts)) return raw.verdicts;
-  if (Array.isArray(raw.items)) return raw.items;
-  if (Array.isArray(raw.findings)) return raw.findings;
-  if (raw.verdicts && typeof raw.verdicts === "object") return Object.values(raw.verdicts);
-  return [];
-}
-
 /**
  * 解析修复轮的回执。
  *
@@ -505,33 +521,37 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const raw = String(text ?? "");
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
-  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(m[1]);
-  // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
-  // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
-  const starts: number[] = [];
-  for (let i = raw.length - 1; i >= 0 && starts.length < 40; i--) if (raw[i] === "{") starts.push(i);
-  for (const start of starts) {
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
-    for (let i = start; i < raw.length; i++) {
-      const ch = raw[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === "\\") esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
-          candidates.push(raw.slice(start, i + 1));
-          break;
-        }
-      }
-    }
+  const spans: { from: number; to: number; terminal: boolean }[] = [];
+  // 围栏按行配对，不能把每一处 ``` 都当开口：收尾的 ``` 同样满足开口样式，
+  // 一旦把它当开口，span 会一路盖到全文，把后面合法的裸回执全拉黑。
+  // 行首的 ``` 才算围栏，行内的 ``` 是正文引用（why 里的示例）。
+  const blocks = fenceBlocks(raw);
+  const tail = blocks[blocks.length - 1];
+  // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
+  // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
+  // 桥却已经按它签收了。漏写收尾 ```（流式被截断）时后面本来就没东西，按末尾处理：
+  // 页面 receiptIn 的 dangling 分支会折它，桥不认的话用户就看到「卡已出现、这轮没签收」。
+  const terminal = !!tail && (tail.closed ? tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "" : true);
+  const fenced: string[] = [];
+  for (const b of blocks) {
+    const isTerminal = terminal && b === tail;
+    // 非末尾围栏里的 `{` 不当裸 JSON 起点：那等于绕开上面那条口径，页面又不会折它。
+    // 末尾围栏仍允许兜底去捞（body 可能尾逗号之类解析不了，但里面的对象还能救）。
+    spans.push({ from: b.bodyStart, to: isTerminal ? b.closeStart : b.closeEnd, terminal: isTerminal });
+    if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
+  }
+  candidates.push(...fenced.reverse());
+  // 没有围栏（或围栏里不是我们要的形状）：一遍扫出顶层 JSON（O(n)），从后往前试，
+  // 取的是**最后**一份：正文先贴一份形似回执的示例、真正的回执裸写在后面时，别拿示例签收。
+  // 每个 range 都是配平好的最外层值，内层 [{"path":…}] 不会混进来把 note 吃掉。
+  for (const range of topLevelJsonRanges(raw).slice().reverse()) {
+    // 同样要求顶到结尾：页面 receiptIn 对裸回执也是 parse 到结尾才认。
+    // 带尾巴的即使能解析也不签收，免得桥已收、页面却把原文摊在气泡里。
+    // 末尾围栏里兜底捞出来的那份例外：它后面本来还隔着收尾的围栏行。
+    const inFence = spans.some((s) => s.terminal && range.start >= s.from && range.start < s.to);
+    if (!inFence && raw.slice(range.end).trim()) continue;
+    if (spans.some((s) => !s.terminal && range.start >= s.from && range.start < s.to)) continue;
+    candidates.push(raw.slice(range.start, range.end));
   }
   for (const text of candidates) {
     // `any`：这是模型自由文本里抠出来的 JSON，形状未知，逐层探（`verdictList` 才是收口的地方）
@@ -541,18 +561,13 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     } catch {
       continue;
     }
-    const list = verdictList(parsed);
+    const list = verdictList<Record<string, unknown>>(parsed);
     if (!list.length) continue;
     const verdicts: Verdict[] = [];
     for (const item of list) {
-      const v = normVerdict(item?.verdict ?? item?.result ?? item?.status);
-      if (!v) continue;
-      verdicts.push({
-        path: String(item?.path ?? item?.file ?? "").trim(),
-        line: Number(item?.line ?? item?.startLine ?? item?.start_line ?? 0) || 0,
-        verdict: v,
-        why: String(item?.why ?? item?.reason ?? item?.note ?? "").trim(),
-      });
+      const f = verdictFields(item);
+      if (!f.verdict) continue;
+      verdicts.push({ path: f.path, line: f.line, verdict: f.verdict, why: f.why });
     }
     if (!verdicts.length) continue;
     return { ok: true, verdicts, note: String(parsed?.note ?? parsed?.summary ?? "").trim() };
@@ -608,6 +623,8 @@ export function markerLine(kind: "round" | "merge", a: number, b = 0): string {
   return kind === "round" ? `${AUTO_MARK} round=${a} findings=${b}` : `${AUTO_MARK} merge pr=${a}`;
 }
 
+const SUMMARY_LANG: Record<ReviewLang, string> = { zh: "中文", en: "英文", ja: "日文" };
+
 /**
  * 注入会话的修复提示词（D462 第 3 条）：逐条意见 + 规矩 + 最后那段固定 JSON 回执。
  * 开头必须是 `AUTO_MARK`：页面靠它把这段折成一张轮次卡。
@@ -652,20 +669,86 @@ export function fixPrompt(o: {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
     lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
-  lines.push("- 最后**只输出一个 JSON 对象**，不要解释、不要寒暄，形状：");
+  // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
+  lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
+  // 行内不再写 ```json：它会和下面的示例围栏配对成一段跨行代码，边界看着像已经开了一个围栏。
+  lines.push("- 小结后面紧跟一个 json 代码围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：");
+  lines.push("  ```json");
   lines.push('  {"verdicts":[{"path":"相对路径","line":42,"verdict":"fixed|false-positive|wontfix","why":"一句话"}],"note":"这一轮做了什么"}');
+  lines.push("  ```");
   lines.push("- `verdict` 只能是三个值之一：`fixed`（按意见改了）/ `false-positive`（意见不成立）/ `wontfix`（成立但不该在这一轮改）。");
   return lines.join("\n");
 }
 
-/** 合并那一步交给会话的那句话：只做合并，别顺手干别的（D462 第 15 条）。 */
-export function mergePrompt(o: { pr: number; rounds: number; models: string }): string {
-  return [
+/**
+ * 合并那一步交给会话的那句话（D470 取代 D462 第 15 条）：有冲突先解、跑相关检查、再合；
+ * 合成功后删掉**本次新建**的检出。会话开着的地方由它自己 `pwd -P` 判，不要在这里猜。
+ */
+export function mergePrompt(o: {
+  pr: number;
+  rounds: number;
+  models: string;
+  cwd: string;
+  branch: string;
+  repo: string;
+  created: boolean;
+}): string {
+  // `repo` 正常是绝对路径（`gitRoot()` 会 `path.resolve`），但状态文件可能被手改 / 来自旧版本：
+  // 相对路径在这里会按**桥进程的 cwd** 解析，既可能命中别处同名脚本，也会让 AI 在自己的 cwd 里跑错文件。
+  const repoAbs = o.repo ? path.resolve(o.repo) : "";
+  const tool = repoAbs ? path.join(repoAbs, "tools", "worktree-remove.mjs") : "";
+  const hasTool = Boolean(tool) && fs.existsSync(tool);
+  // 分支名（PR 的 headRefName，作者可控）与路径都会被拼进要 AI 执行的 shell 命令：
+  // 双引号挡不住 `$(…)` / 反引号，所以统一单引号包裹并转义单引号；分支名带不认识的字符就不拼命令、直接停。
+  const shq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  // 分支名（headRefName，作者可控）会被拼进 shell 命令，但内容已经单引号转义了，挡不住的东西
+  // 在这里只留「转义也救不了」的几种：空、开头是 `-`（会被 git 当选项）、含 `..`、含控制字符。
+  // 别再按 ASCII 白名单卡：`feat/修复`、`release@2`、`_wip` 都合法，卡掉只会让它们的自动合并永久失效。
+  const branchOk =
+    o.branch.length > 0 &&
+    !o.branch.startsWith("-") &&
+    !o.branch.includes("..") &&
+    !/[\u0000-\u001f\u007f]/.test(o.branch);
+  const cwd = shq(o.cwd);
+  const branch = shq(o.branch);
+  const toolQ = shq(tool);
+  const step6 = o.created
+    ? [
+        "6. 删掉本次自动评审新建的那份检出（只删这一份）：",
+        `   - 先 \`pwd -P\` 看会话自己开在哪；在里面就不要删（删了会把自己弄断），报告取消即可。`,
+        hasTool
+          ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node ${toolQ} ${cwd}\`。`
+          : `   - 仓库里没有 tools/worktree-remove.mjs：**不要用裸 \`git worktree remove\`**（它会在 Windows 上顺着指向主检出的 junction 删掉主检出的依赖），停下报告、把检出留着，让人自己删。`,
+        "   - 不要加 `--force`。删不掉就停下报告、把检出留着，不要硬删。",
+      ]
+    : ["6. 这份检出不是本次新建的，**不要删**它，也不要删任何别的检出。"];
+  if (!branchOk) {
+    return [
+      markerLine("merge", o.pr),
+      `PR #${o.pr} 的 head 分支名是 ${JSON.stringify(o.branch)}，不是能拼进 shell 命令的分支名（空 / 开头是 - / 含 .. / 含控制字符）。`,
+      "停下报告，不要合并、不要碰代码；把这个分支名原样报给用户看。",
+      ...step6,
+    ].join("\n");
+  }
+  const lines = [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,
-    `合并方式用 merge commit：\`gh pr merge ${o.pr} --merge\`。`,
-    "只做合并这一件事：不要拉本地 main、不要删远端分支、不要动代码。",
-  ].join("\n");
+    `这次的检出是 \`${o.cwd}\`（分支 \`${o.branch}\`，${o.created ? "本次自动评审新建的" : "原本就有的，不要删"}）。`,
+    "",
+    "按顺序做完这几件事，别顺手干别的：",
+    `1. 先看 PR 现状：\`gh pr view ${o.pr} --json state,mergeable,isDraft,baseRefName\`（把 baseRefName 记下来，下面用 <baseRefName> 指它）。state 是 MERGED 就跳到第 5 步；还是 draft 就停下报告，不要合并；mergeable 是 UNKNOWN 就隔几秒再查（最多 4 次）。`,
+    `2. 只有 mergeable=CONFLICTING 才解冲突。**不要 \`cd\` 进去**（shell 的当前目录不保证跨调用保留，cd 进别处会把 base 合进别的检出）：每条 git 命令都带 \`git -C ${cwd}\` —— \`git -C ${cwd} fetch origin <baseRefName>\`，\`git -C ${cwd} merge origin/<baseRefName>\`。`,
+    "   冲突按语义解决，不许简单选一侧；文档、编号类冲突按这个仓库 AGENTS.md 与 docs/agents 的约定处理（例如 docs/DECISIONS.md 的 D 编号被占了就顺延，并同步改引用）。",
+    `   解不了就 \`git -C ${cwd} merge --abort\` 恢复干净，然后停下报告，不要硬提交。`,
+    `   解完把与冲突文件相关的 typecheck / 单测在检出里跑一遍（写 \`(cd ${cwd} && <检查命令>)\`，子 shell 用完即退；用仓库 package.json 与 AGENTS.md 里的约定）。**至少真跑过一项且通过**；这个仓库没有任何可跑的检查（没有 typecheck / 单测这类脚本）时不要推也不要合，停下报告、把解好的合并在检出里留着给人看；检查不过也停下报告。`,
+    `   过了就把解完的文件 \`git -C ${cwd} add -A\` 入索引（冲突时索引里还是 unmerged，不 add 直接 commit 会报 "Committing is not possible because you have unmerged files"），再 \`git -C ${cwd} commit --no-edit\` 收尾 merge commit，最后 \`git -C ${cwd} push origin ${branch}\`。`,
+    "3. 没有冲突就不要动代码，直接往下走。",
+    `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（有失败就停下报告、不要合；仓库没接 CI 时会说没有 checks，那**不算全绿**，只能靠第 2 步真跑过的本地检查挡着 —— 一项都没跑成就停下报告，不要合）。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
+    `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
+    ...step6,
+    "只动这份检出和这个 PR：不要拉本地 main、不要删远端或本地分支、不要碰其它检出。",
+  ];
+  return lines.join("\n");
 }
 
 /** 会话里那条结论消息（收尾时挂到自动评审卡上；也发一条 notice）。 */
@@ -783,6 +866,9 @@ function normalizeFix(raw: any): AutoFix {
     subject: String(raw?.subject ?? ""),
     noReceipt: Boolean(raw?.noReceipt),
     nudged: Boolean(raw?.nudged),
+    remoteError: String(raw?.remoteError ?? ""),
+    checked: Boolean(raw?.checked),
+    remoteSha: String(raw?.remoteSha ?? ""),
   };
 }
 
@@ -802,6 +888,7 @@ export function normalizeAuto(raw: any): AutoState {
     autoMerge: Boolean(raw?.config?.autoMerge),
     repo: String(raw?.config?.repo ?? ""),
     cwd: String(raw?.config?.cwd ?? ""),
+    created: raw?.config?.created === true,
     branch: String(raw?.config?.branch ?? ""),
     slug: String(raw?.config?.slug ?? ""),
     baseSha: String(raw?.config?.baseSha ?? ""),
@@ -818,7 +905,7 @@ export function normalizeAuto(raw: any): AutoState {
     provider: String(r?.provider ?? ""),
     label: String(r?.label ?? ""),
     runId: String(r?.runId ?? ""),
-    // D470：同一轮的第二家。老记录没有这一项 —— 那就是交替模式，签收按「末两轮」判。
+    // D477：同一轮的第二家。老记录没有这一项 —— 那就是交替模式，签收按「末两轮」判。
     // 两个字段有一个就留着：第二家可能还没起来（只有固化的模型），重跑时要按它再来一次。
     ...(r?.twin && typeof r.twin === "object" && (String(r.twin.runId ?? "") || String(r.twin.model ?? ""))
       ? {
@@ -957,6 +1044,25 @@ export class AutoRunner {
   private enteredAt = new Map<string, number>();
   /** 每个会话当前正在 await 的外部动作（起评审 / 发提示词 / 合并）：防重入。 */
   private busy = new Set<string>();
+  /**
+   * 正在跑「修复收尾」的会话（completeFix 整段）。与 `busy` 分开记：`completeFixInner` 尾部会
+   * `void` 起下一个动作（beginRound / settle→beginMerge / nudgeCommit），那些会自己 `busy.add`；
+   * 如果收尾也往 `busy` 里写，它返回时的 `delete` 会把刚起的那个动作的标记一起抹掉（加删不配对），
+   * 防重入反而在这几个窗口失效。
+   */
+  private settling = new Set<string>();
+  /**
+   * 核推送时「读远端」失败的重试间隔（ms）：第 n 次失败后等 `pushRetryMs[n]` 再试，总次数 = 长度 + 1。
+   * 单测里置空数组 = 不重试；默认一共试 3 次、加起来最多等 ~4 秒 —— 代理抖一下不该把整轮判死，
+   * 但也不该为了等网络把面板挂上一分钟。
+   */
+  pushRetryMs: number[] = [1_200, 2_800];
+  /**
+   * 整个重试窗口的上限（从第一次 ls-remote 开始数）：过了这个时长就拿着最后一次的结果收口。
+   * 没有它的话，单次 `remoteHead` 自己带 20s 超时，三次就是半分钟到一分钟 —— 面板会卡在「核对中」，
+   * 而这段时间的结论一般人根本不会去看。
+   */
+  pushRetryBudgetMs = 15_000;
   private host: AutoHost;
 
   constructor(host: AutoHost) {
@@ -1155,6 +1261,8 @@ export class AutoRunner {
     if (!state) return { ok: false, code: "none", error: "这个会话没有自动评审", state: null };
     return this.act(session, state, () => {
       if (state.status !== "paused") return false;
+      // 待会儿要清 reasonCode，先把它存下来：「继续」做什么取决于刚才是哪种暂停。
+      const wasCode = state.reasonCode;
       state.status = "running";
       state.stopping = false;
       state.pauseAfterRound = false;
@@ -1181,6 +1289,15 @@ export class AutoRunner {
         return true;
       }
       if (state.wait === "fix") {
+        // 「读不到远端」只差**核对**这一步：agent 已经把话修完提交、也推了（回执里有 sha），
+        // 停住的只是桥没读到。再发一遍修复指令会让 agent 回「上一轮已修」，人就以为它在原地打转
+        // （#783 22:03 那次就是：继续 → 它回「已修无需改动」→ 再暂停）。这里直接重核一次。
+        const sess = this.host.session(session);
+        if (wasCode === "push-unreadable" && round && round.fix && sess) {
+          void this.completeFix(state, round, sess);
+          this.save(state);
+          return true;
+        }
         // 继续 = 让它把这一轮再修一次（上一次没跑完 / 卡在没提交）
         const findings = round ? this.findingsFor(state, round) : [];
         if (round && findings.length) {
@@ -1284,7 +1401,7 @@ export class AutoRunner {
   // ------------------------------------------------------------------ 步骤
 
   private async step(state: AutoState): Promise<void> {
-    if (this.busy.has(state.session)) return;
+    if (this.busy.has(state.session) || this.settling.has(state.session)) return;
     const session = this.host.session(state.session);
     if (!session) {
       // 名册里有、对象还没有：多半是换脑后壳里的会话还没被认领进来（`activate` 比 `resume` 晚几秒）。
@@ -1301,7 +1418,7 @@ export class AutoRunner {
   private stepReview(state: AutoState): void {
     const round = this.roundOf(state);
     if (!round || !round.runId) return;
-    // 两家并行时两条 run 都看：任何一家还在跑就继续等；两家都完了才收这一轮（D470）。
+    // 两家并行时两条 run 都看：任何一家还在跑就继续等；两家都完了才收这一轮（D477）。
     const ids = this.runIdsOf(round);
     const ps = ids.map((id) => this.host.progress(state.config.repo, state.session, id));
     if (ps.some((p) => !p || p.status === "running")) return;
@@ -1451,7 +1568,7 @@ export class AutoRunner {
         this.cancelRound(state, round);
         return;
       }
-      // 第二家（D470）：与主评审并行评同一个 sha。起不来（会话里已经有两条在评 / 重复 PR 被拒）
+      // 第二家（D477）：与主评审并行评同一个 sha。起不来（会话里已经有两条在评 / 重复 PR 被拒）
       // 就只跑这一家 —— 并行是省轮次的手段，不该变成「这一轮能不能跑」的前提。
       // 重跑（暂停后「继续」）要用轮次里固化的那一家，跟主评审一个道理。
       const other = slot === "A" ? state.config.models.b : state.config.models.a;
@@ -1509,7 +1626,7 @@ export class AutoRunner {
     round.keys = blocking.map((f) => String(f.key ?? ""));
     round.themes = blocking.map((f) => themeOf(f));
     // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
-    // 两家并行时按「两家都没交代」算 —— 只要有一家认真评过那个文件，就不算没人看（D470）。
+    // 两家并行时按「两家都没交代」算 —— 只要有一家认真评过那个文件，就不算没人看（D477）。
     round.notReported = this.coverOf(state, round);
     state.tokens = state.rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
     state.rounds = state.rounds.map((r) => (r.n === round.n ? round : r));
@@ -1552,7 +1669,23 @@ export class AutoRunner {
     void this.injectFix(state, round, findings);
   }
 
+  /**
+   * 收尾这一轮修复：解析回执 → 看 git 事实 → （PR 模式）核远端 → 开下一轮。
+   *
+   * 整个方法持 `busy`：以前只在「核远端」那一段加，前面的解析与收尾依旧能被 800ms 后的 tick
+   * 再进来一次 —— `continue()` 重核与 tick 撞上时，两条各开一轮评审、白烧 token（#788 评审）。
+   */
   private async completeFix(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
+    if (this.busy.has(state.session) || this.settling.has(state.session)) return; // 已经在收尾里
+    this.settling.add(state.session);
+    try {
+      await this.completeFixInner(state, round, sess);
+    } finally {
+      this.settling.delete(state.session);
+    }
+  }
+
+  private async completeFixInner(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
     const fix = round.fix;
     if (!fix) return;
     // 一次取回：各读一次的话，两次之间 items 被追加，文本与报错就会落在不同的消息上。
@@ -1647,29 +1780,36 @@ export class AutoRunner {
     if (state.config.mode === "pr") {
       // 推送由会话里的 agent 做（D462 第 20① 补记）：它就在那份检出里，commit 与 push 是同一口气；
       // 桥只读远端核对 —— 「指望 agent 记得推」那一类失败由这次核对兜住。
-      this.busy.add(state.session);
-      let remote = "";
-      try {
-        remote = await this.host.remoteHead(state.config.cwd, state.config.branch);
-      } catch {
-        remote = "";
-      } finally {
-        this.busy.delete(state.session);
-      }
-      fix.pushed = Boolean(remote) && remote === shaAfter;
+      const read = await this.readRemote(state, shaAfter);
+      fix.pushed = Boolean(read.sha) && read.sha === shaAfter;
+      fix.remoteError = read.error;
+      // 读到了才算「核对过」：页面据此区分「远端还停在上一轮」与「压根没核对成 / 不用推」。
+      fix.checked = !read.error;
+      fix.remoteSha = fix.checked ? read.sha : "";
       if (!fix.pushed) {
         this.save(state);
         if (state.stopping) {
           this.stopNow(state);
           return;
         }
+        // 读不到 ≠ 没推上去。这一格以前把两者合成了同一句「没有推上去」—— 代理抖一下、
+        // ls-remote 报一次错，面板就断言一件它并不知道的事，用户只能看着旁边「已推送」的
+        // 回执发懵（#783）。现在分开报，并原样带上 git 的那句话。
+        if (read.error) {
+          this.pause(
+            state,
+            "push-unreadable",
+            `读不到远端 ${state.config.branch}（${read.error}）：核对不了这一轮的提交推没推，本地是 ${shaAfter.slice(0, 7)}`,
+          );
+          return;
+        }
         // 两个都报出来：只看到其中一头时，人没法判断是「没推」还是「推了别的分支」。
         this.pause(
           state,
           "push-failed",
-          remote
-            ? `这一轮的提交没推上去：远端 ${remote.slice(0, 7)}，本地 ${shaAfter.slice(0, 7)}`
-            : `读不到远端 ${state.config.branch}：这一轮的提交没有推上去`,
+          read.sha
+            ? `这一轮的提交没推上去：远端 ${read.sha.slice(0, 7)}，本地 ${shaAfter.slice(0, 7)}`
+            : `远端 ${state.config.branch} 上没有这条分支：这一轮的提交没有推上去`,
         );
         return;
       }
@@ -1677,6 +1817,42 @@ export class AutoRunner {
     this.save(state);
     if (this.holdAfterRound(state, MEMORY_DONE)) return;
     void this.beginRound(state);
+  }
+
+  /**
+   * 读远端那条分支，失败就等一会儿再试（`pushRetryMs`）。
+   *
+   * 两种「还没对」都重试：读失败（网络 / 代理抖一下）与远端还不是 `want`（agent 刚 commit、
+   * push 正在路上）。每次失败都写进桥日志 —— 以前那个 `catch { remote = "" }` 把 stderr 吞了，
+   * 面板只能说「读不到」，下一次还是没人知道为什么。
+   */
+  private async readRemote(state: AutoState, want: string): Promise<{ sha: string; error: string }> {
+    const started = Date.now();
+    let last: { sha: string; error: string } = { sha: "", error: "" };
+    for (let attempt = 0; attempt <= this.pushRetryMs.length; attempt++) {
+      if (attempt) {
+        // 用户按了停止 / 已经不在这条评审里：别再等网络，赶快交回上面去收口。
+        if (state.stopping || state.status !== "running") break;
+        // 总时长的预算：单次 ls-remote 自己也会耗时间（见 `pushRetryBudgetMs`），不能只看间隔。
+        const wait = this.pushRetryMs[attempt - 1];
+        if (Date.now() - started + wait >= this.pushRetryBudgetMs) break;
+        await new Promise((r) => setTimeout(r, wait));
+      }
+      try {
+        const read = await this.host.remoteHead(state.config.cwd, state.config.branch);
+        // 不信任调用方已脱敏：这句话会落盘、进日志、上屏幕，统一在这里过一道。
+        last = { sha: String(read?.sha ?? ""), error: redactGitError(String(read?.error ?? "")) };
+      } catch (err: any) {
+        // 抛上来的异常里同样可能带着 origin 的 URL（含凭据）：脱敏后才进日志与 `fix.remoteError`。
+        last = { sha: "", error: redactGitError(String(err?.message ?? err)) };
+      }
+      if (!last.error && last.sha === want) return last;
+      this.host.log(
+        `auto-review ls-remote ${state.config.branch} try ${attempt + 1}/${this.pushRetryMs.length + 1} ` +
+          (last.error ? `failed: ${redactGitError(last.error)}` : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
+      );
+    }
+    return last;
   }
 
   private async injectFix(state: AutoState, round: AutoRound, findings: ReviewFinding[]): Promise<void> {
@@ -1791,6 +1967,10 @@ export class AutoRunner {
           pr,
           rounds: state.rounds.length,
           models: [state.config.models.a, state.config.models.b].map((m) => m.label || `${m.provider}/${m.model}`).join(" / "),
+          cwd: state.config.cwd,
+          branch: state.config.branch,
+          repo: state.config.repo,
+          created: state.config.created,
         }),
       );
     } catch (err: any) {
@@ -1900,7 +2080,7 @@ export class AutoRunner {
   }
 
   private findingsFor(state: AutoState, round: AutoRound): ReviewFinding[] {
-    // 两家并行时并起来（D470）：同一件事只修一次。口径在 `frames.mergeTwinFindings()` 里，
+    // 两家并行时并起来（D477）：同一件事只修一次。口径在 `frames.mergeTwinFindings()` 里，
     // 页面画轮次详细窗用的是同一份 —— 不一致时会出现「详细窗 2 条、只修 1 条」。
     const ids = this.runIdsOf(round);
     const [main = [], twin = []] = ids.map((id) => this.host.findings(state.config.repo, state.session, id) ?? []);
@@ -1929,7 +2109,7 @@ export class AutoRunner {
   }
 
   /**
-   * 前几轮判过的（D469）：只用**有回执**的轮次 —— 回执里才有「误报 / 不值得改 + 为什么」。
+   * 前几轮判过的（D476）：只用**有回执**的轮次 —— 回执里才有「误报 / 不值得改 + 为什么」。
    *
    * 只带「已经判过」的：修复轮本身改了什么，后面那轮的 diff 里看得到，不必再写一遍。
    * 意见原文从那一轮的 run 里按 path + 行号配回来，让下一家看到的是同一条意见，而不是干巴巴一句判定。

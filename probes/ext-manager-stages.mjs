@@ -202,7 +202,7 @@ log("fake bridge on", BASE);
 
 /** 打开扩展弹窗（从输入框下那颗按钮），并切到「插件市场 → 已安装」页签。 */
 const openDialog = async (page) => {
-  await page.locator(".ext-btn").click();
+  await page.locator('.hint-tools [data-act="ext"]').click();
   await until(async () => (await page.locator(".ext-host").count()) === 1, 5000, "ext dialog");
   await page.locator(".ext-host .ext-tabs .chip").filter({ hasText: "插件市场" }).click();
   // 弹窗默认落在「插件市场」；已安装清单在市场自己的子页签里，不点它永远是市场卡片（#469 时修正）。

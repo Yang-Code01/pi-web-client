@@ -1,0 +1,207 @@
+/**
+ * 自动评审修复轮的**机器回执**（D462 第 3 条，桥端 `parseVerdict` 的对面）。
+ *
+ * 回执本身必须原样留给桥解析，但它是给机器看的：一条回复如果整段都是
+ * `{"verdicts":[…]}`，对话里就成了一坨原始 JSON。这里只做一件事 —— 把回复切成
+ * 「人话小结 + 回执」两半，页面把小结照常排开、把回执折成一张卡。
+ *
+ * 判定要严：只认 `verdicts` / `items` / `findings` 或**顶层数组**里带已知 verdict 的对象
+ * （口径与桥端 `verdictList` / `parseVerdict` 一致），普通回答里引用的 JSON 示例（配置、
+ * 工具入参）不该被折走；只有路径、没有 verdict 的条目桥端会丢掉，这里也不收。
+ *
+ * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
+ * 别在这里再抄一张同义词表。
+ */
+import { LIST_KEYS, PATH_KEYS, VERDICT_KEYS, fenceBlocks, lastTopLevelJsonStart, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
+
+export type ReceiptKind = VerdictKind;
+export { normVerdict };
+
+export interface ReceiptItem {
+  path: string;
+  line: number;
+  verdict: ReceiptKind;
+  why: string;
+}
+
+export interface ReceiptView {
+  /** 格式化后的回执 JSON，折叠卡里原样展示 */
+  raw: string;
+  items: ReceiptItem[];
+  fixed: number;
+  fp: number;
+  wont: number;
+  note: string;
+}
+
+export interface ReceiptSplit {
+  /** 去掉回执后的正文（人话小结），已 trim；老会话里可能为空 */
+  prose: string;
+  receipt: ReceiptView;
+}
+
+/**
+ * 把解析出来的 JSON 认成回执；不是回执形状就返回 `null`。
+ *
+ * 参数是自由文本里抠出来的 JSON：形状未知，只能逐层探；出口一律收口成 `ReceiptView`。
+ */
+export function asReceipt(raw: unknown): ReceiptView | null {
+  if (!raw || typeof raw !== "object") return null;
+  // verdictList 把顶层数组也当判定列表；模型只回一段 `[{path,verdict}]` 时别漏掉。
+  const obj = Array.isArray(raw) ? {} : (raw as Record<string, unknown>);
+  const items: ReceiptItem[] = [];
+  for (const entry of verdictList<unknown>(raw)) {
+    if (!entry || typeof entry !== "object") continue;
+    const row = entry as Record<string, unknown>;
+    const { path, line, verdict, why } = verdictFields(row);
+    // 与桥端 parseVerdict 同一条闸：没有可识别的 verdict 就不是判定（只有 path 的示例不算回执）
+    if (!verdict) continue;
+    items.push({ path, line, verdict, why });
+  }
+  if (!items.length) return null;
+  // 计数走 VerdictKind 全集：词表新增一类时这里的 Record 少键会直接类型报错，不会静默漏计。
+  const tally: Record<VerdictKind, number> = { fixed: 0, "false-positive": 0, wontfix: 0 };
+  for (const it of items) tally[it.verdict] += 1;
+  const counts = { fixed: tally.fixed, fp: tally["false-positive"], wont: tally.wontfix };
+  return {
+    raw: JSON.stringify(raw, null, 2),
+    items,
+    ...counts,
+    note: String(obj.note ?? obj.summary ?? "").trim(),
+  };
+}
+
+function tryParse(text: string): unknown {
+  try {
+    return JSON.parse(text.trim());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 切开一条助手回复：回执前的正文照常渲染，回执折起来。
+ *
+ * 认两种写法：```json 围栏（提示词要求的形状），以及光秃秃贴在最后的一段 JSON
+ * （模型没按格式写、但桥照样解析得到的老回复）。围栏优先从**最后**一个试 ——
+ * 模型真按提示词写的话，回执就在末尾。
+ */
+export function receiptIn(text: string): ReceiptSplit | null {
+  const src = String(text ?? "");
+  if (!src.trim()) return null;
+
+  // 围栏按行配对后从后往前试：只认延伸到回复结尾的那一块（正文中间的示例不折）。
+  // 配对而不是「最后一个 ```」：后者在回执 why/note 引围栏时才会出错，测试在压边界。
+  for (const b of fenceBlocks(src).slice().reverse()) {
+    if (!b.closed || src.slice(b.closeEnd).trim()) continue;
+    const receipt = asReceipt(tryParse(src.slice(b.bodyStart, b.closeStart)));
+    if (!receipt) continue;
+    return { prose: src.slice(0, b.openStart).trim(), receipt };
+  }
+
+  const trimmed = src.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const receipt = asReceipt(tryParse(trimmed));
+    if (receipt) return { prose: "", receipt };
+  }
+
+  // 没有围栏：找最后一段从顶层开始、一直到结尾才收拢的 JSON（对象或裸数组）。
+  // 与桥端同一口径：桥也只认顶到结尾的裸回执，不会「页面摊原文、桥却已签收」。
+  const range = topLevelJsonRanges(trimmed).at(-1);
+  if (range && range.start > 0) {
+    const receipt = asReceipt(tryParse(trimmed.slice(range.start)));
+    // 围栏漏了收尾 ```（模型漏写 / 流式被中断）：开口那行也算回执，别留在正文里渲染成空代码块。
+    const dangling = fenceBlocks(trimmed).find((b) => !b.closed && range.start >= b.bodyStart);
+    const proseEnd = dangling ? dangling.openStart : range.start;
+    // 整段就是一个 JSON 的情况上面已经处理过；这里要求前面真有小话。
+    if (receipt) return { prose: trimmed.slice(0, proseEnd).trim(), receipt };
+  }
+  return null;
+}
+
+/**
+ * 流式中途能确认「这段是回执」的判据：键序与别名都比 asReceipt 宽，
+ * 目的只是别把原始 JSON 一点点摊出来，最终折不折仍由 receiptIn 决定。
+ */
+function looksReceipt(body: string): boolean {
+  if (!/^\s*[{[]/.test(body)) return false;
+  const hasKey = (keys: readonly string[]) => keys.some((k) => new RegExp(`"${k}"\\s*:`).test(body));
+  // 列表键与字段别名都引 `review-verdicts.ts` 那一份：桥端加一种写法，这里跟着认。
+  if (hasKey(LIST_KEYS)) return true;
+  // 顶层数组：path/file 与 verdict/result/status 都出现就算，键序不限。
+  return /^\s*\[\s*\{/.test(body) && hasKey(PATH_KEYS) && hasKey(VERDICT_KEYS);
+}
+
+/**
+ * 裸回执（没有围栏）从哪里开始。
+ *
+ * 取**最后一个**顶层 JSON 起点（没写完也算）：正文前面贴一段 `[1,2]` / 示例对象时，
+ * 不能把回执之前的正文一起藏掉；后面整段必须是 JSON（或还没写完），
+ * 正文里引一句又接正文时 jsonTailOnly 为 false，不会藏。
+ */
+function bareReceiptStart(src: string): number {
+  const start = lastTopLevelJsonStart(src);
+  if (start < 0 || !jsonTailOnly(src, start)) return -1;
+  return looksReceipt(src.slice(start)) ? start : -1;
+}
+
+/**
+ * 从 start 到结尾是否还在一段 JSON 里（含只写到一半）。
+ * 正文中间引一句 `{"verdicts": …}` 后面又接中文时返回 false —— 那段示例不该被藏起来。
+ */
+function jsonTailOnly(src: string, start: number): boolean {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < src.length; i += 1) {
+    const ch = src[i] ?? "";
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      depth += 1;
+      continue;
+    }
+    if (ch === "}" || ch === "]") {
+      depth -= 1;
+      if (depth < 0) return false;
+      continue;
+    }
+    // JSON 字符串外只允许数字、空白、结构符号与 true/false/null 的字母；
+    // 中文等裸字符说明 JSON 已经结束、后面又接了正文。
+    if (/[\s0-9.,:+\-]/.test(ch) || "truefalsn".includes(ch)) continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 流式期间用：末尾的回执围栏还在一行行写出来时，只画它前面的小结。
+ * `delta()` 是逐段追加的，不先藏起来的话，用户在「正在修」的整段时间里看到的
+ * 正是这次要消掉的那坨原始 JSON；流式中途断开时它还会一直留在气泡里。
+ * 只认「回执形状」的开头（含 verdicts/items/findings 键，或带 path + verdict 的
+ * 顶层数组），键序与别名不限；正文里举例的普通代码块照旧实时显示。
+ */
+export function streamingProse(text: string): string | null {
+  const src = String(text ?? "");
+  // 与 receiptIn 同一口径：只认延伸到回复结尾的围栏。正文中间引一份已闭合的回执示例、
+  // 后面继续写小结时，不能把后面的正文一直藏着。
+  for (const b of fenceBlocks(src).slice().reverse()) {
+    const body = src.slice(b.bodyStart, b.closed ? b.closeStart : src.length);
+    if (!looksReceipt(body)) continue;
+    if (b.closed && src.slice(b.closeEnd).trim()) continue;
+    return src.slice(0, b.openStart).trimEnd();
+  }
+  // 没有（可用的）围栏：老写法的裸 JSON 贴在末尾也得先藏，receiptIn 最终会折它。
+  const at = bareReceiptStart(src);
+  if (at < 0) return null;
+  return src.slice(0, at).trimEnd();
+}

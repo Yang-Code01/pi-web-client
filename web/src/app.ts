@@ -89,7 +89,7 @@ import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
 import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mergedRecentModels, rememberRecentModel, rememberReviewModel, setModelGroupOpen } from "./modelgroups.ts";
 import { skillOf } from "./skill.ts";
-import { chromeFrom, isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, type ChromeContext, type ChromeId, type ChromeState } from "./chrome.ts";
+import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
 import { ContextInsightsView } from "./context-insights.ts";
@@ -316,6 +316,21 @@ const TOPBAR_ICON = {
   mail: "mail",
   filesearch: "search",
 } satisfies Record<string, IconName>;
+
+/**
+ * 输入框下沿那四颗按钮的图标（D469）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
+ * 开着名称时也是「图标 + 文字」，切换只让文字进出，形状与位置不跳。
+ */
+const HINT_ICON = {
+  skills: "sparkle",
+  context: "checklist",
+  ext: "box",
+  attach: "clip",
+} as const satisfies Record<string, IconName>;
+/** 表里有这个 id 才取图标；模型 chip 不在表里（它是一整条信息，不配图标）。 */
+function hintIcon(id: ChromeId): IconName | null {
+  return Object.prototype.hasOwnProperty.call(HINT_ICON, id) ? HINT_ICON[id as keyof typeof HINT_ICON] : null;
+}
 
 export class App {
   private socket = new Socket();
@@ -805,7 +820,7 @@ export class App {
   private lockExt: { installed: boolean; path: string } | null = null;
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
   /** D81 扩展 manager state. #290: 只有 `chrome` 一份真源（扩展开关就是 `chrome.ext`），没有旧布尔。 */
-  private uiPrefs: { chrome: ChromeState } = { chrome: {} };
+  private uiPrefs: PageUiPrefs = { chrome: {}, labels: true };
   private extUpdates = 0;
   private extTab: "installed" | "ext" | "mcp" | "market" = "ext";
   private extInv: ExtInventory | null = null;
@@ -2356,7 +2371,7 @@ export class App {
         this.bridgeCaps = Array.isArray(msg.caps) ? (msg.caps as unknown[]).filter((c): c is string => typeof c === "string") : [];
         this.publicAccess = msg.public === true;
         this.execChildSubscribed.clear();
-        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome) };
+        if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
         // D154：桥上的 build 换了，页面里的 JS 还是旧的 —— 提示刷新，不自动 reload。
         if (typeof msg.buildId === "string") this.checkBuild(msg.buildId);
         // D113: a dropped socket mid-stream would leave the ⟳ spinning forever (the flags gate the
@@ -3204,7 +3219,7 @@ export class App {
         break;
       }
       case "ui":
-        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome) };
+        if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
         // 可见性只认桥的回执：不本地先猜，否则广播与自己的补丁会打架。
         this.paintChrome();
         this.renderChat();
@@ -3738,8 +3753,13 @@ export class App {
         this.stepUntil = ttl > 0 ? Date.now() + ttl - 60_000 : (Number(msg.until) - 60_000 || 0);
         this.closeModal();
         for (const run of this.pending.splice(0)) run();
+        // `stepResync` 为真 = 刚才有过一次被桥丢掉的写入（它回的是 `need-stepup`）。只有这条路要按
+        // 桥那份真值重画；正常验证通过时 pending 里的写入已经发出，等 `ui` 广播来重画即可 ——
+        // 否则会拿旧值先画一遍、再被广播翻回去。
+        const droppedWrite = this.stepResync;
         if (this.stepResync && this.currentId) this.socket.send({ type: "subscribe", sessionId: this.currentId });
         this.stepResync = false;
+        if (droppedWrite) this.repaintDisplayAfterStepUp();
         break;
       case "mkdir.result":
       case "mkfile.result": {
@@ -3907,6 +3927,7 @@ export class App {
       // Dismissed: whatever was waiting for the passphrase is abandoned, not sent later.
       this.pending = [];
       this.closeModal();
+      this.repaintDisplayAfterStepUp();
     };
     form.append(h, p, input, err, submit, cancel);
     modal.append(form);
@@ -3921,12 +3942,23 @@ export class App {
     pushEscLayer({ el: modal, onEsc: () => {
       this.pending = [];
       modal.remove();
+      this.repaintDisplayAfterStepUp();
     } });
     input.focus();
   }
 
   private closeModal(): void {
     document.querySelector(".modal")?.remove();
+  }
+
+  /**
+   * 等授权那条路的统一收尾（验证通过 / 取消 / Esc）：表单类控件（「界面元素」里那颗「显示名称」拨杆）
+   * 是浏览器自己翻的，而这次写入要么已经被桥按 `need-stepup` 丢掉、要么根本没发出去 —— 桥都不会广播
+   * 回来。所以三种结局都按桥那份真值把开着的设置页重画一遍，别让面板停在一个不存在的状态上
+   * （方块的显隐不受影响：它们从来只认 `chrome`，不在本地翻）。
+   */
+  private repaintDisplayAfterStepUp(): void {
+    if (this.sheetKind === "display") this.paintChromePane();
   }
 
   // ---------------------------------------------------------------- actions
@@ -5656,14 +5688,14 @@ export class App {
     const bottomItems: [ChromeId, string][] = [
       ["skills", tr("技能")],
       ["context", tr("上下文")],
-      ["ext", tr("扩展")],
+      ["ext", tr("插件")],
       ["attach", tr("文件")],
       ["model", tr("模型")],
     ];
     const pvComp = el("div", "chrome-pv-comp");
     pvComp.append(el("span", "chrome-pv-in"));
     for (const [id, name] of bottomItems) {
-      const btn = el("button", `chrome-pv-tool${id === "model" ? " chrome-pv-model" : ""}`, name) as HTMLButtonElement;
+      const btn = el("button", `chrome-pv-tool${id === "model" ? " chrome-pv-model" : ""}`) as HTMLButtonElement;
       btn.type = "button";
       btn.dataset.chrome = id;
       btn.dataset.act = `pv-${id}`;
@@ -5671,6 +5703,14 @@ export class App {
       btn.disabled = offline;
       btn.title = tr("点一下隐藏「{p1}」", { p1: name });
       btn.setAttribute("aria-label", btn.title);
+      // D469：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
+      const ic = hintIcon(id);
+      if (ic) {
+        const box = el("span", "ic");
+        box.append(icon(ic, { size: 9 }));
+        btn.append(box);
+      }
+      btn.append(el("span", "pv-name", name));
       btn.onclick = () => set(id, false);
       pvComp.append(keep(btn));
     }
@@ -5693,7 +5733,28 @@ export class App {
       };
       seg.append(keep(btn));
     }
-    bar.append(seg, el("span", "chrome-pv-hint", tr("点预览里的按钮可以直接关掉")));
+    bar.append(seg);
+    /**
+     * D469：名称（`labels`）显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
+     * 点一下当场写 `ui.set`，等桥的广播回来再重画 —— 和点亮方块同一条路，本地不留副本。
+     */
+    const names = el("input", "") as HTMLInputElement;
+    names.dataset.act = "labels";
+    names.checked = this.uiPrefs.labels;
+    names.disabled = offline;
+    names.setAttribute("aria-label", tr("显示名称"));
+    names.onchange = () => {
+      // 复选框是浏览器自己翻的，所以两条「不会广播回来」的路要各自收尾：
+      // 断桥时这颗是真 `disabled`（点不动）；公网关门被取消时由 `askStepUp()` 的取消分支重画这块，
+      // 让拨杆回到桥那份真值。别在这里同步拨回 —— 那样点击永远等不到选中状态。
+      if (!this.connected) return;
+      this.act(() => this.socket.send({ type: "ui.set", labels: names.checked }));
+    };
+    const namesRow = el("label", "chrome-labels");
+    namesRow.title = tr("关掉后顶栏与输入框下沿只显示图标；角标与模型名不变");
+    namesRow.append(el("span", "chrome-pv-bar-label", tr("显示名称")), this.stSwitch(names));
+    keep(names);
+    bar.append(namesRow, el("span", "chrome-pv-hint", tr("点预览里的按钮可以直接关掉")));
     pane.append(bar);
 
     // ---- 下半：开关墙。每块「全部显示」= 把这组键删掉（回默认），不是写 true。
@@ -5886,6 +5947,12 @@ export class App {
     const root = document.documentElement;
     if (forcedNarrow.length) root.dataset.chromeNarrow = forcedNarrow.join(" ");
     else delete root.dataset.chromeNarrow;
+    /**
+     * D469：名称显不显示也只是一个根标记（`data-chrome-labels="off"`），不重建任何按钮 ——
+     * 「宽屏也照窄屏那样只画图标」就靠样式表那一条选择器，两处共用一套。
+     */
+    if (this.uiPrefs.labels) delete root.dataset.chromeLabels;
+    else root.dataset.chromeLabels = "off";
     const noSessionWhy = tr("没开会话，先不显示");
     /**
      * 一颗按钮：`hidden` 是唯一开关（样式表里 `.icon-btn[hidden]{display:none!important}`），
@@ -7032,7 +7099,7 @@ export class App {
 
   /** 下沿的「上下文」按钮：和技能同排，点开 Context 面板（D 样张，issue #384）。 */
   private contextButton(): HTMLButtonElement {
-    const btn = el("button", "btn ghost", tr("上下文")) as HTMLButtonElement;
+    const btn = this.wideBtn(HINT_ICON.context, tr("上下文"));
     btn.dataset.act = "context";
     btn.title = tr("上下文：组成、Token、耗时、趋势与浏览器");
     btn.onclick = () => this.openContextSheet();
@@ -10663,7 +10730,7 @@ export class App {
   /** 主开关关掉时连「挂卡」这一步都不做（不是画出来再藏起来）：重画一遍聊天即可。 */
   private syncGithubCards(): void {
     const on = githubFeature(this.prefs).cards;
-    this.chat.onGithubOpen = on ? (repo, number) => this.openGithubPanel(number, repo) : null;
+    this.chat.onGithubOpen = on ? (repo, number, kind) => this.openGithubPanel(number, repo, kind ?? "pull") : null;
     // #666：卡片右缘那颗「代码评审」。主开关关掉时整张卡都不画，这颗钮自然也不在。
     this.chat.onGithubReview = on ? (repo, number) => this.openReviewForPull(repo, number) : null;
     this.chat.githubSessionRepo = on ? () => this.githubSessionRepo() : null;
@@ -10765,7 +10832,7 @@ export class App {
    *
    * 打开前先把预览收起：两扇都是右栏 dock，叠在一起分不清谁是谁（反方向在 `ensureViewer()` 里）。
    */
-  private openGithubPanel(number?: number, repo?: string): void {
+  private openGithubPanel(number?: number, repo?: string, kind: "pull" | "issue" = "pull"): void {
     if (this.viewer) this.closeViewer();
     if (!this.githubPanel) {
       this.githubPanel = new GithubPanel({
@@ -10773,6 +10840,9 @@ export class App {
         cwd: () => this.session?.cwd ?? "",
         openExternal: (url) => openExternal(url),
         askAgent: (text) => this.askAgent(text),
+        // 交接只预填：与 branchsheet 的「交给 agent」同一对出口，不在这里另造一套。
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
         ghCard: () => this.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
         onClose: () => {
@@ -10780,7 +10850,7 @@ export class App {
         },
       });
     }
-    void this.githubPanel.open({ number, repo });
+    void this.githubPanel.open({ number, repo, kind });
   }
 
   /** gh 状态一变（探测回来 / 安装登录有进展）：重画面板，刚登录上就重读账号与 PR 列表。 */
@@ -13981,12 +14051,12 @@ export class App {
     hint.append(status);
     const tools = el("div", "hint-tools");
     this.hintTools = tools;
-    const skillBtn = el("button", "btn ghost", tr("技能"));
+    const skillBtn = this.wideBtn(HINT_ICON.skills, tr("技能"));
     skillBtn.dataset.act = "skills";
     skillBtn.title = tr("搜索并插入技能命令（/skill:name）");
     skillBtn.onclick = () => this.openSkillPalette();
     this.skillButton = skillBtn;
-    const pathBtn = el("button", "btn ghost", tr("文件"));
+    const pathBtn = this.wideBtn(HINT_ICON.attach, tr("文件"));
     pathBtn.dataset.act = "attach";
     pathBtn.title = tr("选文件：图片直接附加，其他文件插入完整路径（pi 会自己去读）。截图或资源管理器里复制的文件也可以 {p1}", { p1: PASTE_KEY });
     pathBtn.onclick = () => this.openFilePicker();
@@ -14007,7 +14077,8 @@ export class App {
       el("span", "chip-caret", "▾"),
     );
     this.modelChip = chip;
-    const extBtn = el("button", "btn ghost ext-btn", tr("插件")) as HTMLButtonElement;
+    const extBtn = this.wideBtn(HINT_ICON.ext, tr("插件")) as HTMLButtonElement;
+    extBtn.dataset.act = "ext";
     extBtn.title = tr("已安装的插件与 MCP、插件市场、MCP 市场（可在 pi 设置 → 插件与 MCP 里隐藏这个按钮）");
     extBtn.onclick = () => this.openExtManager();
     this.extButton = extBtn;
@@ -20776,7 +20847,7 @@ export class App {
   }
 
   /**
-   * 这一轮的评审记录：两家同评时把两条合起来（D470）。
+   * 这一轮的评审记录：两家同评时把两条合起来（D477）。
    *
    * 轮次里存的 `runId` 只是主评审那条；第二家单独起了一条 run，它的意见得按 key 并进来，
    * 否则轮次详细窗里永远只看得见一家挑的问题。

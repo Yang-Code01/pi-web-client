@@ -1084,7 +1084,12 @@ html[data-ui="mac"] .peer-frame { background: transparent; }
 }
 .composer .hint { color: var(--faint); font-size: 11px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; row-gap: 4px; }
 .composer .hint kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 0 4px; }
-.composer .hint-status { display: flex; gap: 4px; align-items: center; min-width: 0; flex: 1 1 260px; }
+/* 状态行只预留「省略不掉的那么宽」，剩下的让给右边那排按钮（D471）：`flex-basis` 是换行判断唯一看
+   的数（`flex-wrap` 按假设主尺寸断行，和收缩无关）。写死 260px 时，自然宽度明明够、还空着几十像素，
+   整排工具按钮照样被挤到第二行；写 `auto` 又会按目录 chip 的整条路径量（路径是 nowrap 的，能到几千
+   像素），于是永远换行。`min-content` 正好是这条线：chip 里的路径自己带省略号可以收，转圈和「中断」
+   收不了。真放不下时工具行才落到第二行右对齐（窄屏本来就是这么排的）。 */
+.composer .hint-status { display: flex; gap: 4px; align-items: center; min-width: 0; flex: 1 1 min-content; }
 .composer .hint-status.busy { color: var(--accent); font-size: 12px; }
 .composer .hint-status.wait { color: var(--warn, var(--warn)); }
 .composer .hint-status .act-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
@@ -2230,15 +2235,19 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 .chrome-pv-comp { display: flex; align-items: center; gap: 4px; overflow: hidden; }
 .chrome-pv-in { flex: 1 1 auto; min-width: 0; height: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .chrome-pv-tool {
-  flex: none; height: 14px; padding: 0 4px;
+  flex: none; display: inline-flex; align-items: center; gap: 3px; height: 14px; padding: 0 4px;
   border: 1px solid var(--line-soft); border-radius: 5px; background: var(--panel); color: var(--dim);
   font: 9px/12px var(--sans); white-space: nowrap; cursor: pointer;
 }
+.chrome-pv-tool .ic { display: inline-grid; place-items: center; }
 .chrome-pv-tool[hidden] { display: none; }
 .chrome-pv-tool:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text); }
 .chrome-pv-model { border-radius: 999px; font-family: var(--mono); color: var(--faint); }
 .chrome-pv-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--faint); }
 .chrome-pv-bar-label { color: var(--dim); }
+/* D469：「显示名称」拨杆。开关本体是设置控制台那颗 `.st-switch`（键盘、读屏语义都在），
+   这里只负责把它与它的标题排成一行。 */
+.chrome-labels { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .chrome-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .chrome-seg button {
   border: 0; background: none; color: var(--faint);
@@ -2534,7 +2543,7 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
 .ico-flat { --ico-tint: currentColor; }
 
 /* ---------------------------------------------------------------- file preview */
-/* 图标 + 文字两颗 span（`wideBtn()` 拆的）。窄屏那一排写不下六颗宽按钮，见下面的 media 段。 */
+/* 图标 + 文字两颗 span（`wideBtn()` 拆的）。顶栏与输入框下沿（D469）共用这一套。 */
 .icon-btn.wide { width: auto; padding: 0 8px; font: 12px/1 var(--sans, inherit); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .icon-btn.wide .ic { display: inline-grid; place-items: center; }
 .icon-btn.wide .lb { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
@@ -2542,6 +2551,8 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
 /* 390px 的手机上「📁 文件管理器」一颗就 90px，六颗连「产物」一起是 480px —— 顶栏只剩 60px 给标题，
    只能横向滚。这里把文字收掉、按钮回成 28px 方块：文字仍在 title 与 aria-label 里，桌面端照旧是宽按钮。 */
 @media (max-width: 560px) {
+  /* D469：只留图标的那一档（28px 方块）。下面那组 `html[data-chrome-labels="off"]` 是逐字相同的
+     一份 —— 宽屏下拉下开关时用；CSS 没法把媒体查询并进选择器。探针两档都量，分叉会红。 */
   .icon-btn.wide { width: 28px; padding: 0; gap: 0; }
   .icon-btn.wide .lb { display: none; }
   /* 窄成 28px 方块时字收掉了，音柱还在图标后面：15 + 8 放得下，别再给它们 2px 的缝。 */
@@ -2560,6 +2571,15 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
      的藏法仍然赢。排不下时照旧由 .topbar 自己横向滚（见 .topbar 的 overflow-x），文档不跟着滚。 */
   html[data-chrome-narrow~="files"] .topbar .icon-btn.wide[data-act="files"]:not([hidden]) { display: inline-flex !important; }
 }
+/* D469：设置里关掉「显示名称」—— 宽屏也照上面那一档画（四条与媒体查询里逐字相同，改一处两处都改）。 */
+html[data-chrome-labels="off"] .icon-btn.wide { width: 28px; padding: 0; gap: 0; }
+html[data-chrome-labels="off"] .icon-btn.wide .lb { display: none; }
+html[data-chrome-labels="off"] .topbar .term-bars { gap: 1px; height: 7px; }
+html[data-chrome-labels="off"] .topbar .term-bars i { height: 7px; }
+/* 设置页上半那张预览是真顶栏的缩略画：名称关了，预览里的字也得跟着走，否则等于在说谎。
+   下方开关墙的方块名不在此列 —— 那是设置项的名字，不是界面上的名称。 */
+html[data-chrome-labels="off"] .chrome-pv-btn .pv-name,
+html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name { display: none; }
 .file-link { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; word-break: break-all; }
 .file-link:hover { text-decoration-style: solid; }
 .file-link.code code { color: var(--accent); }
@@ -4131,7 +4151,7 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .session-info .session-info-body[hidden] { display: none; }
 
 /* D81 扩展 manager */
-.composer .ext-btn { position: relative; }
+/* D469：四颗「图标 + 文字」按钮都带 `.icon-btn.wide`（它自己 position:relative），插件那颗的角标靠它定位。 */
 .ext-badge { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--warn); color: var(--bg); font: 500 10.5px/16px var(--mono); text-align: center; }
 .sheet.settings-sheet.ext-sheet { width: min(1080px, calc(var(--vw1) * 96)); }
 .ext-host { display: grid; gap: 8px; min-width: 0; width: 100%; max-width: 960px; margin: 0 auto; }
@@ -6892,3 +6912,8 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .msg.auto .summary-card { margin: 0; }
 .msg.auto .summary-card summary { font-size: 12px; }
 .auto-turn-body { white-space: pre-wrap; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
+
+/* 修复轮的机器回执（D462）：对话里只占一张折叠卡，原文展开才看 */
+.msg.assistant .auto-receipt { margin: 0 0 8px; }
+.msg.assistant .auto-receipt > summary { padding: 5px 10px; font-size: 11.5px; font-family: var(--mono); }
+.msg.assistant .auto-receipt > .rv-auto-json { margin: 0; border: 0; border-top: 1px solid var(--line-soft); border-radius: 0 0 8px 8px; padding: 8px 12px; background: var(--sunken); font: 11.5px/1.5 var(--mono); max-height: 300px; overflow: auto; }

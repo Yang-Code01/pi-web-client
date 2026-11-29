@@ -222,7 +222,7 @@ try {
   await until(async () => (await page.locator(".msg").count()) >= 2, 8000, "messages");
 
   // ---------------------------------------------------------------- 弹窗 · 扩展商店
-  await page.locator(".ext-btn").click();
+  await page.locator('.hint-tools [data-act="ext"]').click();
   await until(async () => (await page.locator(".ext-host").count()) === 1, 5000, "ext dialog");
   const host = page.locator(".ext-host");
   await page.locator(".ext-host .chip", { hasText: "扩展商店" }).click();

@@ -22,7 +22,9 @@ const COMPOUND = /[;&|`<>\r\n]|\$\(/;
 const SHELL_PATTERNS: { re: RegExp; why: string }[] = [
   { re: /(^|[\s;&|(])(rm|rmdir|del|erase|unlink)\s+/i, why: "删除文件" },
   { re: /(^|[\s;&|(])(mv|move|ren|rename)\s+/i, why: "移动/重命名文件" },
-  { re: /\bgit\s+push\b/i, why: "推送到远端" },
+  // `git -C <检出> push`：自动评审在 worktree 里做事，带 -C 的推必须照样弹卡（只认裸 `git push`
+  // 等于给「换个写法推」留后门）。`-C` 可以重复写（git 自己就接受 `git -C . -C . push`），所以是 `*` 不是 `?`。
+  { re: /\bgit(?:\s+-C\s+(?:'[^']*'|"[^"]*"|\S+))*\s+push\b/i, why: "推送到远端" },
   // GitHub 通道（#661）：建 PR 是 AI 的本职活，不拦；把代码合进 main 是人的决定。
   // 只拦一条等于留个后门，所以三条路都拦：① `gh pr merge`，含 `gh -R a/b pr merge 1`
   // 这类全局参数插在中间的写法（`gh` 与 `pr`、`pr` 与 `merge` 之间都是 `[^\n]*`）；

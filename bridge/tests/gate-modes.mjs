@@ -47,6 +47,15 @@ setMode("ask");
   // 夹具里的 confirm 一律回 false，所以「问了」就等于「拦下了」——和上面那条 `rm` 同一个口径。
   expect(merged, { blocked: true, asked: true }, "gh pr merge 要问");
   expect(apiMerge, { blocked: true, asked: true }, "走 API 合并也要问");
+  // `git -C <检出> push`：自动评审在 worktree 里推送，带 -C 不能就变成「不问就推」。
+  {
+    const dashC = await call("bash", { command: "git -C '/tmp/wt/feat/x' push origin 'feat/x'" });
+    const dashCSpaced = await call("bash", { command: 'git -C "/tmp/wt dir" push -u origin HEAD' });
+    const dashCTwice = await call("bash", { command: "git -C . -C '/tmp/wt/feat/x' push origin HEAD" });
+    expect(dashC, { blocked: true, asked: true }, "git -C '…' push 要问");
+    expect(dashCSpaced, { blocked: true, asked: true }, "git -C \"…\" push 也要问");
+    expect(dashCTwice, { blocked: true, asked: true }, "git -C . -C … push（重复 -C）也要问");
+  }
 
   // 绕过路径：全局参数插在中间、GraphQL、并分支的 /merges、反斜杠续行。
   const repoFlag = await call("bash", { command: "gh -R a/b pr merge 12" });

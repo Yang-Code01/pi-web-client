@@ -38,7 +38,35 @@ export interface AutoGrant {
 export const GRANT_TTL_MS = 6 * 60 * 60 * 1000;
 
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
-const PUSH = /^\s*git\s+push\b/;
+/** `-C <路径>`；git 允许重复写（`git -C . -C . push`），所以是 `*` 而不是 `?`。 */
+const DASH_C = String.raw`(?:\s+-C\s+(?:'[^']*'|"[^"]*"|\S+))*`;
+/**
+ * `git push`，中间可以夹任意多个 `-C <路径>`（自动评审在 worktree 里做事，提示词发的是 `git -C <检出> push`）。
+ * 每个路径本身也要受授权约束（见 `dashCs`），不然同一条分支名在别的仓库也能推。
+ */
+const PUSH = new RegExp(String.raw`^\s*git${DASH_C}\s+push\b`);
+
+/** `-C` 的路径解析不干净时的哨兵：调用方一律拒（fail closed）。 */
+const UNKNOWN_PATH = "\u0000-C";
+/** 会让「我们读到的字符串」与「shell 实际传过去的路径」不一致的写法（`$HOME`、反引号、`'it'\''s'`）。 */
+const RISKY = /\$|`|\\['"\\]/;
+
+function cleanPath(raw: string): string {
+  const quoted = raw[0] === "'" || raw[0] === '"';
+  if (quoted && (raw.length < 2 || raw.at(-1) !== raw[0])) return UNKNOWN_PATH;
+  const p = quoted ? raw.slice(1, -1) : raw;
+  // 引号里再出现引号，说明这条命令用的是 `'it'\''s'` 这类拼接：解析那个不在「读一条命令」的成本里，
+  // 直接不猜（否则会拿一段错路径去过授权判定，拒还是过全凭运气）。
+  if (RISKY.test(p) || (quoted && /['"]/.test(p))) return UNKNOWN_PATH;
+  return p;
+}
+
+/** 命令里所有 `-C <路径>`（没有就空数组）。 */
+function dashCs(cmd: string): string[] {
+  const head = new RegExp(String.raw`^\s*git(${DASH_C})\s+push\b`).exec(cmd);
+  if (!head) return [];
+  return [...head[1].matchAll(/-C\s+('[^']*'|"[^"]*"|\S+)/g)].map((m) => cleanPath(m[1]));
+}
 const PR_MERGE = /^\s*gh\s+(?:-R\s+\S+\s+)?pr\s+merge\b/;
 const API_MERGE = /^\s*gh\s+api\b[^\n]*\/pulls\/(\d+)\/merge\b/;
 const FORCE = /(^|\s)(--force(-with-lease)?|-f)\b/;
@@ -101,13 +129,20 @@ export function currentBranch(cwd: string): string {
   }
 }
 
+/** 去掉一层包围的引号（提示词里的分支名是 `shq()` 单引号包裹的：`'feat/x'`）。 */
+const unq = (s: string) =>
+  s.length >= 2 && (s[0] === "'" || s[0] === '"') && s.at(-1) === s[0] ? s.slice(1, -1) : s;
+
 /** `git push` / `git push origin` / `git push -u origin feat/x` / `git push origin HEAD:feat/x` */
 function pushTargets(cmd: string): { ok: boolean; branches: string[] } {
   const rest = cmd.replace(PUSH, "").trim();
   if (FORCE.test(rest)) return { ok: false, branches: [] };
   if (BROAD.test(rest)) return { ok: false, branches: [] };
   if (REMOTE_EXEC.test(rest)) return { ok: false, branches: [] };
-  const tokens = rest.split(/\s+/).filter((t) => t && !t.startsWith("-"));
+  const tokens = rest
+    .split(/\s+/)
+    .filter((t) => t && !t.startsWith("-"))
+    .map(unq);
   // 第一个非选项 token 是远端；之后的都是 refspec
   const branches: string[] = [];
   for (const s of tokens.slice(1)) {
@@ -209,6 +244,20 @@ function mergeTarget(cmd: string): { pr: number; repo: string } {
  * 后半句是 D462 补记（自动评审改在 worktree 里跑）要的：改代码在一份 worktree、合并可能在主检出，
  * 两头都得算数。放宽的范围只到「同一个 common dir」—— 仓库的复制品仍然是别的仓库。
  */
+/**
+ * 两个路径是不是**同一个 git 仓库**。
+ *
+ * 同一仓库的 worktree 算同一个（共用 common dir），而仓库里另 clone 的一份 / 子模块有各自的
+ * common dir，不算 —— 前缀判定会把它们当成「同一个仓库」，`git -C <检出>/vendor/sub push` 就推过了。
+ * 两边都认不出 git 目录时退回路径判等（不放宽成前缀）。
+ */
+function sameRepo(a: string, b: string): boolean {
+  const mine = commonDirOf(a);
+  const theirs = commonDirOf(b);
+  if (mine && theirs) return mine === theirs;
+  return path.resolve(a) === path.resolve(b);
+}
+
 function insideRepo(cwd: string, repo: string): boolean {
   if (!cwd || !repo) return false;
   const rel = path.relative(path.resolve(repo), path.resolve(cwd));
@@ -253,7 +302,9 @@ export function grantAllows(
     // 没有 refspec（`git push` / `git push origin`）= 推当前分支：当前分支必须就是授权的那条。
     if (!target.branches.length && head !== grant.branch) return false;
     // cwd 必须还在这个仓库里：同一条分支名在别的检出里也能存在。
-    return insideRepo(ctx.cwd ?? "", grant.repo);
+    if (!insideRepo(ctx.cwd ?? "", grant.repo)) return false;
+    // `git -C <路径> push`：推的是那个路径的仓库，所以每个路径都得是同一个仓库（同一 worktree 算同一仓库）。
+    return dashCs(text).every((p) => p !== UNKNOWN_PATH && sameRepo(p, grant.repo));
   }
 
   if (!grant.pr) return false;

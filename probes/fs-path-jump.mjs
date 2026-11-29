@@ -213,7 +213,7 @@ try {
   await page.locator(".ns-browser .dirpicker .dir-row").first().waitFor({ timeout: 10000 });
   assert((await page.locator(".ns-browser .dir-jump").count()) === 0, "new-session picker has no jump box");
   await page.locator(".new-sheet .sheet-head .btn.ghost", { hasText: "取消" }).click();
-  await page.locator(".hint-tools .btn.ghost", { hasText: "文件" }).click();
+  await page.locator('.hint-tools [data-act="attach"]').click();
   await page.locator(".file-picker-body .dirpicker .file-row").first().waitFor({ timeout: 10000 });
   assert((await page.locator(".file-picker-body .dir-jump").count()) === 1, "attachment picker has the jump box");
   const pickerJump = page.locator(".file-picker-body .dir-jump-input");

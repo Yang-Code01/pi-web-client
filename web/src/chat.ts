@@ -8,6 +8,7 @@ import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
 import { longCardCounts } from "./longcard.ts";
+import { receiptIn, streamingProse, type ReceiptView } from "./receipt.ts";
 import { mountTurnRail, type TurnRail } from "./turns.ts";
 import type { BashItem, Item, SessionHistory, SkillItem, ToolItem, UserItem } from "./types.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
@@ -98,6 +99,21 @@ function autoMessage(text: string): { title: string; body: string } | null {
 function reminderBody(text: string): string | null {
   if (!text.startsWith(REMIND_MARK)) return null;
   return text.slice(REMIND_MARK.length).replace(/^\s+/, "");
+}
+
+/** 自动评审的回执（D462）：数字在抬头，原文原样摊在卡里（默认折起）。 */
+function receiptCard(r: ReceiptView): HTMLElement {
+  const box = el("details", "summary-card auto-receipt") as HTMLDetailsElement;
+  box.append(
+    el(
+      "summary",
+      "",
+      tr("回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}", { p1: String(r.fixed), p2: String(r.fp), p3: String(r.wont) }),
+    ),
+  );
+  // 不要再套一个 `.body`：`.msg.assistant .body` 会同时命中它，卡片里会多出一层实线内框。
+  box.append(el("pre", "rv-auto-json", r.raw));
+  return box;
 }
 
 /** 刻度带上一行的截断长度，与桥的 `TURN_TEXT_MAX`（`bridge/src/history.ts`）对齐 —— 同一轮载入前后，tooltip 得是同一句。 */
@@ -316,7 +332,7 @@ export class ChatView {
   /** Set by the app: the 停止 button on a running `!cmd` card. */
   onBashStop: ((id: string) => void) | null = null;
   /** GitHub 链接卡 → 右栏面板。应用没接上就只画链接（卡片自己不做事）。 */
-  onGithubOpen: ((repo: string, number: number) => void) | null = null;
+  onGithubOpen: ((repo: string, number: number, kind?: "pull" | "issue") => void) | null = null;
   /** #666：链接卡右缘那颗「代码评审」→ 右栏评审页签（不自动开跑）。没接上就只画普通卡片。 */
   onGithubReview: ((repo: string, number: number) => void) | null = null;
   /** #666：本会话所在仓库（`owner/repo`）；判据还没问回来时给空串，卡片据此决定评审钮灰不灰。 */
@@ -1397,7 +1413,7 @@ export class ChatView {
         stream.style.whiteSpace = "pre-wrap";
         node.append(stream);
       }
-      stream.textContent = buf.text;
+      stream.textContent = streamingProse(buf.text) ?? buf.text;
       // 实时会话里 assistant 条目到达时 `text` 还是空的，内容靠 delta 长出来；按 id 记下来，卡片才拿得到。
       // `_raw` 一起写，/copy 在实时会话里才拿得到东西。
       if (buf.text.trim()) {
@@ -1717,12 +1733,24 @@ export class ChatView {
       // an empty bubble there is pure noise. `delta()` appends `.stream` itself,
       // and removes `.no-text` so the header reappears with the first token.
       if ((item.text || "").trim()) {
+        // 自动评审修复轮的回复 = 人话小结 + 机器回执（D462）：回执折成一张卡，别把一整段
+        // 原始 JSON 摊在对话里（老会话的回复甚至整条就只有那个 JSON）。
+        const split = item.kind === "assistant" ? receiptIn(item.text) : null;
         const body = el("div", "body");
-        body.append(renderMarkdown(item.text));
+        if (split) {
+          body.append(receiptCard(split.receipt));
+          if (split.prose) body.append(renderMarkdown(split.prose));
+        } else {
+          body.append(renderMarkdown(item.text));
+        }
+        const prose = split ? split.prose : item.text;
         // 正文里的 PR 链接本来就能点（`md.ts` 会给裸 URL 加锚点），但点完要切浏览器。
         // 挂上卡片 = 当场看得见「这是哪个 PR」。每段最多两张。
-        if (this.onGithubOpen) body.append(...this.githubCardsFor(item.text, 2));
-        if (this.longCards.assistant) {
+        if (this.onGithubOpen && prose.trim()) body.append(...this.githubCardsFor(prose, 2));
+        if (split) {
+          // 回执已经自己折好了：外面再套一层折叠只会让「展开回答」与「展开回执」打架。
+          wrap.append(body);
+        } else if (this.longCards.assistant) {
           // D421：开了这一档就整条收成一张卡，老的 `msg-peek` 预览行与折叠钮让位（默认不开）。
           wrap.append(this.longCard(body, "assistant", item.id, item.text));
         } else {

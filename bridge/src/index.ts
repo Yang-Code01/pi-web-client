@@ -88,10 +88,10 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { AUTO_MARK, AutoRunner, checksGate, mergeResult, redactGitError, type AutoHost, type AutoModel } from "./reviewauto.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
-import { FileIndex, autoScanOnBoot } from "./fileindex.ts";
+import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
 import { RotatingLog, LogStorm, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
 import { changelog, installLockExt, lockExtStatus, readSettings, setTrust, trustInfo, uninstallLockExt, writeSettings } from "./pisettings.ts";
 import { markWhatsnewSeen, selfChangelog, setWhatsnewPopup, takeWhatsnew, whatsnewStatus } from "./whatsnew.ts";
@@ -2817,7 +2817,7 @@ async function main(): Promise<void> {
   resumeReviewJobs();
 
   // -------------------------------------------------------------------------
-  // 自动评审（D462 / D470）：每一轮两家同评同一份 diff，修完再评，直到一轮里两家都签收。
+  // 自动评审（D462 / D477）：每一轮两家同评同一份 diff，修完再评，直到一轮里两家都签收。
   //
   // 编排在脑里、状态在盘上（`review/auto/<会话>.json`）：关页面、切会话、换脑都接着跑。
   // 这里只提供「外部世界长什么样」—— 起评审、读进度、跑 git、给会话发话、合并 —— 判定全在
@@ -2982,21 +2982,33 @@ async function main(): Promise<void> {
     },
     async remoteHead(cwd, branch) {
       // `ls-remote --heads origin <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
-      // 输出形如 `<sha>\trefs/heads/<branch>`；读不到（没网 / 没权限 / 分支不在）给空串。
-      const out = await new Promise<string>((resolve) => {
+      //
+      // 输出形如 `<sha>\trefs/heads/<branch>`。三种结果必须分得开（#783 那次误报的根源）：
+      //   sha 有值      → 读到了
+      //   sha 空 + 无错 → 远端确实没有这条分支
+      //   error 有值    → **没读到**（DNS / 代理 / 鉴权 / 超时），不能当成「没推上去」
+      // 以前第二、三种都收成空串，`completeFix` 于是拿一次网络抖动去断言「提交没推上去」。
+      const res = await new Promise<{ out: string; err: string }>((resolve) => {
         execFile(
           "git",
           ["ls-remote", "--heads", "origin", branch],
-          { cwd, encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 },
-          (err, stdout) => resolve(err ? "" : String(stdout ?? "")),
+          // 20s 就够：这一步只是读一行 sha；给 60s 会让上面那三次重试变成三分钟的挂起。
+          { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20 },
+          (err, stdout, stderr) =>
+            resolve({
+              out: err ? "" : String(stdout ?? ""),
+              // 只留一句，并抹掉 URL 里的凭据 —— 这段字会进面板、状态文件与桥日志。
+              err: err ? redactGitError(String(stderr ?? "")) || redactGitError(String(err.message ?? "")) : "",
+            }),
         );
       });
+      if (res.err) return { sha: "", error: res.err };
       const want = `refs/heads/${branch}`;
-      for (const line of out.split("\n")) {
+      for (const line of res.out.split("\n")) {
         const [sha, ref] = line.trim().split(/\s+/);
-        if (ref === want) return sha ?? "";
+        if (ref === want) return { sha: sha ?? "", error: "" };
       }
-      return "";
+      return { sha: "", error: "" };
     },
     async prChecks(config, session) {
       const { view, reason } = await autoPrView(config.repo, config.pr, session);
@@ -3863,11 +3875,13 @@ async function main(): Promise<void> {
           }
           case "filesearch.query": {
             const id = msg.id ?? null;
-            const sort = msg.sort === "size" || msg.sort === "mtime" ? msg.sort : "name";
+            // 排序的白名单只写在 fileindex 里一份（sort / dir 各自的脏值回落也在那里）。
+            const { col: sort, dir } = normalizeSort(msg.sort, msg.dir);
             try {
               const result = fileIndex.query(String(msg.q ?? ""), {
                 volumes: Array.isArray(msg.volumes) ? msg.volumes.map(String) : undefined,
                 sort,
+                dir,
                 offset: Number.isFinite(msg.offset) ? Number(msg.offset) : 0,
                 limit: Number.isFinite(msg.limit) ? Number(msg.limit) : undefined,
               });
@@ -4271,9 +4285,11 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             // #288：新报文 `{ chrome: { id: boolean|null } }`（null = 删键）；旧的 `{ showExtButton }`
             // 继续接受，映射进 chrome.ext。白名单过滤在 writeUiPrefs 里。
+            // D469：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
             const prefs = writeUiPrefs({
               chrome: msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome) ? (msg.chrome as Record<string, unknown>) : undefined,
               showExtButton: typeof msg.showExtButton === "boolean" ? msg.showExtButton : undefined,
+              labels: msg.labels === null || typeof msg.labels === "boolean" ? (msg.labels as boolean | null) : undefined,
             });
             broadcast({ type: "ui", ui: prefs });
             return;
@@ -4801,6 +4817,8 @@ async function main(): Promise<void> {
                 // 现在：已有的检出就复用，没有就按 AGENTS 的约定建一份（`ensureCheckout`，不碰主检出）。
                 let work = repo;
                 let branch = gitOut(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+                // 这份检出是不是本次新建的：只有它会交给合并那一步删（D470）。
+                let created = false;
                 if (mode === "pr") {
                   if (!pr) throw new Error("先选一个 PR：自动评审要知道合哪一个");
                   const { view, reason } = await autoPrView(repo, pr, session);
@@ -4810,6 +4828,7 @@ async function main(): Promise<void> {
                   const checkout = ensureCheckout(repo, view.headRefName);
                   work = checkout.path;
                   branch = view.headRefName;
+                  created = checkout.created;
                   if (checkout.created) log(`auto-review: 为 ${branch} 建了一份检出 ${work}`);
                 }
                 const out = autoRunner.start({
@@ -4826,6 +4845,7 @@ async function main(): Promise<void> {
                     repo,
                     // 修复轮落在这份检出里（PR 模式 = 那条分支的检出）；评审（ocr delegate）仍按 `repo` 的远端 ref 走。
                     cwd: work,
+                    created,
                     branch,
                     // 限时授权拿它拒掉「同名的别的仓库」（闸门那边对显式点名的仓库逐字比）；
                     // `repo` 记**被改的那份检出**，闸门的 insideRepo 对同一仓库的 worktree 也认（见 grant-match.ts）。
