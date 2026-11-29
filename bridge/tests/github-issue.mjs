@@ -74,6 +74,13 @@ const server = http.createServer((req, res) => {
   // 评论端点坏了：详情仍要能读，但必须说「没读全」。
   if (url.pathname === "/repos/acme/demo/issues/9") return send(200, rows.issue(9));
   if (url.pathname === "/repos/acme/demo/issues/9/comments") return send(500, { message: "boom" });
+  // 一个 PR 比 issue 多得多的大仓库：第一页 100 条全是 PR，issue 在第二页。
+  if (url.pathname === "/repos/acme/crowded/issues") {
+    if (url.searchParams.get("page") === "1") {
+      return send(200, Array.from({ length: 100 }, (_, i) => rows.pull(1000 + i)));
+    }
+    return send(200, [rows.issue(11), rows.pull(1001)]);
+  }
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
   if (url.pathname === "/repos/acme/demo/pulls/8") return send(200, rows.pull(8));
@@ -182,4 +189,18 @@ test("卡片：kind=issue 撞上 PR 号时不给 issue 标题（不能把 PR 报
   const again = await call(getCard, { repo: "acme/demo", number: "8", kind: "issue" });
   assert.equal(again.body.issue, null);
   assert.equal(seen.filter((p) => p === "/repos/acme/demo/issues/8").length, 2);
+});
+
+test("issue 列表：PR 占满前一页时继续翻，不许把名单滤成空的", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/crowded" });
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [11],
+  );
+  // 第二页真去要了：只取一页再本地滤，这条会红。
+  assert.deepEqual(
+    seen.filter((p) => p === "/repos/acme/crowded/issues"),
+    ["/repos/acme/crowded/issues", "/repos/acme/crowded/issues"],
+  );
 });

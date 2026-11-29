@@ -772,12 +772,12 @@ function cwdOf(url: URL, ctx: GithubCtx): string {
  * 四份抄写会在改鉴权或仓库回退口径时漏掉一处，于是「列表能看到、详情打不开」。
  * 这里不抛错：缺仓库的提示语各有各的口径（列表 409、详情 400），交给调用方。
  */
-async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ cwd: string; repo: string; pick: AccountPick; token: string | null }> {
+async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ repo: string; pick: AccountPick; token: string | null }> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
   const cwd = cwdOf(url, ctx);
   const repo = repoParam(url) || (await repoOf(cwd)) || "";
   const pick = await pickAccount(cwd, sessionId, ctx);
-  return { cwd, repo, pick, token: await tokenOf(pick, ctx) };
+  return { repo, pick, token: await tokenOf(pick, ctx) };
 }
 
 async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
@@ -827,16 +827,36 @@ async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Prom
   });
 }
 
+/** issue 页签给多少条；PR 名额被占时不一次翻页翻到底，最多看三页。 */
+const ISSUE_LIST_LIMIT = 20;
+const ISSUE_LIST_PAGES = 3;
+
 /**
- * issue 列表：与 `getPulls` 同一套口径（本仓库、open、按 updated 倒序、20 条）。
- * 唯一的差别是必须自己滤掉 PR —— GitHub 的这个端点两种东西一起给。
+ * issue 列表：与 `getPulls` 同一套口径（本仓库、open、按 updated 倒序）。
+ * GitHub 的这个端点把 PR 也当 issue 一起给，所以得自己滤 —— 但不能「先取 20 条再滤」：
+ * 开着几十只 PR 的仓库会把名额吃光，issue 页签明明有东西也显示空的。多翻几页凑够数。
  */
 export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const { repo, pick, token } = await repoAccess(url, ctx);
   if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
-  const raw = await request(ctx, token, `/repos/${repo}/issues?state=open&per_page=20&sort=updated&direction=desc`);
-  const rows = Array.isArray(raw) ? raw.filter(isIssueOnly) : [];
-  json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, issues: rows.map(issueRowOf) });
+  const rows: any[] = [];
+  for (let page = 1; page <= ISSUE_LIST_PAGES && rows.length < ISSUE_LIST_LIMIT; page++) {
+    const raw = await request(
+      ctx,
+      token,
+      `/repos/${repo}/issues?state=open&per_page=100&page=${page}&sort=updated&direction=desc`,
+    );
+    if (!Array.isArray(raw)) break;
+    rows.push(...raw.filter(isIssueOnly));
+    if (raw.length < 100) break;
+  }
+  json(res, 200, {
+    ok: true,
+    repo,
+    login: pick.login || null,
+    anonymous: !token,
+    issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
+  });
 }
 
 /**

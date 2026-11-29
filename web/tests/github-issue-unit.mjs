@@ -37,6 +37,9 @@ test("标签字色：深底白字、浅底黑字，颜色不认识就交回主�
   // GitHub 的 bug 红（深）与经典淡紫（浅）—— 后者配白字实测读不出来，这就是这条要测的原因。
   assert.equal(labelInk("d73a4a"), "#f0f3f6");
   assert.equal(labelInk("d4c5f9"), "#1f2328");
+  // 中亮度（亮度 0.33 / 0.40）：白字只有 2.5～2.8:1，黑字能到 5:1 —— 不能按亮度一刀切。
+  assert.equal(labelInk("d876e3"), "#1f2328");
+  assert.equal(labelInk("e99695"), "#1f2328");
   assert.equal(labelInk("#d73a4a"), "#f0f3f6");
   assert.equal(labelInk(""), "var(--text)");
   assert.equal(labelInk("not-a-color"), "var(--text)");

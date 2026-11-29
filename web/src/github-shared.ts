@@ -183,19 +183,29 @@ export function issueLabelsShown(labels: IssueLabel[], max = 2): { shown: IssueL
 }
 
 /**
- * 标签底色上该用什么色的字：GitHub 的标签色是浅色居多，白字在 `#d4c5f9` 上读不出来。
- * 按 sRGB 相对亮度切一刀（0.5），深底白字、浅底黑字；颜色不认识时交给主题的 `--text`。
+ * 标签底色上该用什么色的字：GitHub 的标签色浅色居多，白字在 `#d4c5f9` 上读不出来。
+ * 不是按亮度一刀切 —— 中亮度的 `#d876e3` 亮度 0.33，白字只有 2.5:1、黑字 5.6:1；
+ * 所以直接比两个候选各自的对比度，取高的那个。颜色不认识时交给主题的 `--text`。
  */
 export function labelInk(color: string): string {
+  const bg = relLum(color);
+  if (bg === null) return "var(--text)";
+  const dark = relLum("1f2328") as number;
+  const light = relLum("f0f3f6") as number;
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return ratio(bg, dark) >= ratio(bg, light) ? "#1f2328" : "#f0f3f6";
+}
+
+/** WCAG 的相对亮度（0～1）；认不出的颜色给 null。 */
+function relLum(color: string): number | null {
   const m = /^([0-9a-f]{6})$/i.exec(String(color ?? "").replace(/^#/, ""));
-  if (!m) return "var(--text)";
+  if (!m) return null;
   const n = parseInt(m[1], 16);
   const lin = (c: number) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
-  const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return l > 0.5 ? "#1f2328" : "#f0f3f6";
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
 }
 
 /**

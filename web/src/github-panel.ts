@@ -243,8 +243,9 @@ export class GithubPanel {
         this.number = 0;
         this.detail = null;
         this.issueDetail = null;
-        // 从来处回去：从 issue 详情按回，落到的是 issue 页签，而不是「上次记住的那一侧」。
-        if (wasIssue) this.setTab("issues");
+        // 从来处回去：从 issue 详情按回落到 issue 页签，PR 详情落到 PR 页签；
+        // 否则按钮上的「回到 X 列表」和实际落脚的那一侧会不一致。
+        this.setTab(wasIssue ? "issues" : "pulls");
         void this.reload();
       };
       cells.push(back);
@@ -677,7 +678,7 @@ export class GithubPanel {
     by.append(el("span", undefined, it.author || "—"));
     const age = ghAge(it.updatedAt);
     if (age) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, tr("{p1}更新", { p1: ghAgeText(age) })));
-    const n = d.comments.length;
+    const n = it.comments;
     if (n) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, commentCountText(n)));
     cells.push(by, el("div", "ghp-rule"));
 
@@ -689,25 +690,31 @@ export class GithubPanel {
       cells.push(el("div", "ghp-hint", tr("这个 issue 没有写描述")));
     }
 
-    if (n) {
+    // 有没有评论区看的是 issue 自己的条数，不是拉到手的数组长度：取评论失败时数组是空的，
+    // 但「拿不到」不能画成「没人讨论」（D465），那条路要让「没取到」的提示自己露出来。
+    if (n || d.commentsTruncated) {
       const sec = el("section", "ghp-commentsec");
       const ch = el("div", "ghp-h");
       ch.append(el("span", "ghp-h-t", tr("评论 · {p1}", { p1: String(n) })));
       if (d.commentsTruncated) ch.append(el("span", "ghp-h-more", tr("后面的没取到，列表不全")));
       sec.append(ch);
-      const thread = el("div", "ghp-thread");
-      for (const c of d.comments) {
-        const when = ghAge(c.at);
-        const post = el("div", "ghp-post");
-        const head = el("div", "ghp-post-head");
-        head.append(el("b", undefined, c.author || "—"));
-        if (when) head.append(el("span", undefined, ghAgeText(when)));
-        const body = el("div", "ghp-post-body");
-        body.append(renderMarkdown(c.body));
-        post.append(head, body);
-        thread.append(post);
+      if (d.comments.length === 0) {
+        sec.append(el("div", "ghp-hint", tr("评论没取到，去 GitHub 上看")));
+      } else {
+        const thread = el("div", "ghp-thread");
+        for (const c of d.comments) {
+          const when = ghAge(c.at);
+          const post = el("div", "ghp-post");
+          const head = el("div", "ghp-post-head");
+          head.append(el("b", undefined, c.author || "—"));
+          if (when) head.append(el("span", undefined, ghAgeText(when)));
+          const body = el("div", "ghp-post-body");
+          body.append(renderMarkdown(c.body));
+          post.append(head, body);
+          thread.append(post);
+        }
+        sec.append(thread);
       }
-      sec.append(thread);
       cells.push(sec);
     }
 
