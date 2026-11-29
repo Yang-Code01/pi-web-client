@@ -86,7 +86,20 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   copy.type = "button";
   copy.onclick = () => {
     // 「看到什么拷什么」：拷的是正文，不含标题、字数与胶囊。
-    navigator.clipboard?.writeText(text).then(
+    // `navigator.clipboard` 在局域网 http 地址下**不存在**：可选链必须包住调用本身，
+    // 写成 `navigator.clipboard?.writeText(text).then(...)` 会连 `.then` 一起短路 ——
+    // 按下去既没有成功也没有失败，看着像按钮坏了。拿不到就退化成「选中，自己按 Ctrl+C」。
+    const done = navigator.clipboard?.writeText(text);
+    if (!done) {
+      const range = document.createRange();
+      range.selectNodeContents(reader);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+      opts.toast(tr("这台机器是 http 打开的，浏览器不给复制：已选中，按 Ctrl+C 拿走"), true);
+      return;
+    }
+    void done.then(
       () => opts.toast(tr("已复制到剪贴板")),
       () => opts.toast(tr("复制失败"), true),
     );
@@ -251,7 +264,11 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       if (shell.closed || !live) return;
       live = false;
       caret.remove();
+      // 焦点要是正停在「跟随最新」上，这一颗马上要被摘掉：先交给 ✕，不然焦点掉回 body
+      //（遮罩外全是 inert），键盘用户当场失去落点。
+      const hadFocus = document.activeElement === followBtn;
       followBtn.remove();
+      if (hadFocus) close.focus();
       // 最后一段本来就没内容（刚好停在空行 / 只有换行上）：别留一个空段落撑着高度。
       if (tailEl && visibleTail(pending) === "") tailEl.remove();
       tailEl = null;

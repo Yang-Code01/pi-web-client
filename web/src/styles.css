@@ -1841,9 +1841,8 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 
 /* D472：「思考中 · 已 N 字」这一行可点，点开是阅读框（不是 D460 那扇参数窗 —— 思考是要读的正文）。
    入口沿用工具行的约定：整行 button + 右侧 ⤢ + 悬停变色，`aria-haspopup=dialog`。 */
-/* 手型光标只给真按钮：没有正文时这一行是个不可点的 div，按钮态才有 pointer。 */
-.exec-now-think { width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 4px; }
-button.exec-now-think { cursor: pointer; }
+/* 这一行恒为按钮（`execThinkLine` 只产 button）：手型光标直接给，不再有「不可点的 div」那一态。 */
+.exec-now-think { width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 4px; cursor: pointer; }
 .exec-now-think:hover .exec-think-label { color: var(--text); }
 .exec-now-think:hover .exec-now-open { color: var(--accent); }
 .exec-now-think:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

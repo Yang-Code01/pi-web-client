@@ -446,6 +446,11 @@ export class App {
    */
   private execThinkText = "";
   private execLastThink = "";
+  /**
+   * 这一段攒的是思考还是写回复。`execLastThink` 只收思考：delta 把两种正文都写进
+   * `execThinkText`，不分开的话「只有回复、没有思考」的一轮会把回复正文当成「上一轮思考」。
+   */
+  private execThinkKind: "thinking" | "writing" = "thinking";
   /** 这一段开始的时刻（对话框标题栏的「N 秒」）。 */
   private execThinkAt = 0;
   private thinkDialog: ThinkDialogHandle | null = null;
@@ -2507,6 +2512,7 @@ export class App {
         this.execStreamText = "";
         this.execThinkText = "";
         this.execLastThink = "";
+        this.execThinkKind = "thinking";
         this.thinkDialog?.close();
         this.setExecPhase(this.session?.running ? "waiting" : "idle");
         if (this.currentWs()) {
@@ -2678,6 +2684,7 @@ export class App {
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
         // D472：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限（滞回，见常量注释）。
+        this.execThinkKind = field;
         this.execThinkText += text;
         if (this.execThinkText.length > THINK_DIALOG_MAX * 2) {
           this.execThinkText = this.execThinkText.slice(-THINK_DIALOG_MAX);
@@ -4348,7 +4355,8 @@ export class App {
     const wasStreaming = this.execPhase === "thinking" || this.execPhase === "writing";
     if (phase === "thinking" || phase === "writing") {
       // D472：上一段的正文不丢 —— 空闲时「上一轮思考」那一行会用到它。
-      if (hasThinkingText(this.execThinkText)) this.execLastThink = this.execThinkText;
+      // 只有思考那一类才配当「上一轮思考」：回复正文（writing）不往这儿搬。
+      if (this.execThinkKind === "thinking" && hasThinkingText(this.execThinkText)) this.execLastThink = this.execThinkText;
       this.execStreamChars = 0;
       this.execStreamText = "";
       this.execThinkText = "";
@@ -21125,6 +21133,7 @@ export class App {
     this.execLastThink = "";
     this.execThinkText = "";
     this.execThinkAt = 0;
+    this.execThinkKind = "thinking";
     this.thinkLive = false;
     this.thinkDialog?.finish();
     const snapshot = this.execStatsSnapshot();
@@ -21406,11 +21415,11 @@ export class App {
   }
 
   /**
-   * D472：「现在」卡上那行「思考中 · 已 N 字」—— 有正文时整行可点，点开看全文。
+   * D472：「现在」卡上那行「思考中 · 已 N 字」—— 整行可点，点开看全文。
    * 与工具行同一套：右侧一枚 ⤢，悬停变色，`aria-haspopup` 说明它会开窗（D232 的约定）。
+   * 两个调用点都给得动（流式时哪怕正文还没到也能打开，跟着后续的流长；空闲时那一行本来就有正文）。
    */
-  private execThinkLine(text: string, open: (() => void) | null): HTMLElement {
-    if (!open) return el("div", "exec-now-line exec-now-think", text);
+  private execThinkLine(text: string, open: () => void): HTMLElement {
     const line = el("button", "exec-now-line exec-now-think") as HTMLButtonElement;
     line.type = "button";
     line.title = tr("点开看这次思考的全文");
@@ -21421,16 +21430,30 @@ export class App {
   }
 
   /**
-   * 上一轮的思考正文：**转录里的真值优先**（落定的那一份，重开页面也在），内存里那段只在
+   * 「上一轮思考」的正文：**转录里的真值优先**（落定的那一份，重开页面也在），内存里那段只在
    * 转录还没落定时兜底。顺序反过来的话，thinking → writing 的一轮会拿「写回复的正文」冒充思考。
+   *
+   * 范围跟着**选中的那一轮**走：右栏选中历史轮时，这一行必须是那一轮的思考，
+   * 不能拿最近一轮的顶上（那一轮的边界是「下一条用户消息之前」）。
    */
   private lastThinkingText(): string {
     const items = this.chat.loadedItems();
-    // 空闲卡每秒重画一次：往回只扫最近 40 条，别为了找一句思考把整份转录挨个 trim 一遍。
-    for (let i = items.length - 1; i >= 0 && items.length - i <= 40; i -= 1) {
+    const picked = this.execSelectedRound;
+    let from = Math.max(0, items.length - 40);
+    let to = items.length;
+    if (picked) {
+      from = items.findIndex((item) => item.id === picked);
+      if (from < 0) return "";
+      const next = items.findIndex((item, index) => index > from && item.kind === "user");
+      if (next > 0) to = next;
+    }
+    // 空闲卡每秒重画一次：没选轮次时只往回扫最近 40 条，别为了找一句思考把整份转录挨个 trim 一遍。
+    for (let i = to - 1; i >= from; i -= 1) {
       const item = items[i];
       if (item.kind === "assistant" && hasThinkingText(item.thinking ?? "")) return item.thinking;
     }
+    // 选中历史轮时不拿内存里那份：那是最近一轮的。
+    if (picked) return "";
     return hasThinkingText(this.execLastThink) ? this.execLastThink : "";
   }
 

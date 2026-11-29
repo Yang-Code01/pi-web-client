@@ -76,11 +76,14 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
 
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === "Tab") {
-      const stops = opts.stops(grip).filter((node) => node.isConnected);
+      // 只留**当下真能按**的：摘掉的不算，`hidden` 的也不算 —— 窄屏那只抓手是 hidden 的，
+      // 把焦点手动 `.focus()` 到一个看不见的控件上，键盘用户会觉得焦点停住了（复审第 3 条）。
+      const stops = opts.stops(grip).filter((node) => node.isConnected && !node.hidden && node.getClientRects().length > 0);
       if (!stops.length) return;
-      // 焦点落在表外的节点（刚摘掉一颗、或者还在地板上）时：正向走第一颗，反向走最后一颗。
-      const at = stops.indexOf(document.activeElement as HTMLElement);
       ev.preventDefault();
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      // 焦点在表外（刚摘掉一颗、或者掉在 body 上）：正向走第一颗，反向走**最后**一颗。
+      if (at < 0) return void stops[ev.shiftKey ? stops.length - 1 : 0].focus();
       stops[(at + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
       return;
     }
