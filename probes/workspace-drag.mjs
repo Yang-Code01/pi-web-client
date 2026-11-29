@@ -140,7 +140,9 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 1180, height: 900 }, locale: "zh-CN" });
+// #790 左栏顶上多了「正在工作」一节：900 高的窗口里 blog / fresh 的落点会掉出可视区，
+// 鼠标事件出窗口就收不到 dragover —— 这一份探针要整棵树都在窗口里。
+const context = await browser.newContext({ viewport: { width: 1180, height: 1200 }, locale: "zh-CN" });
 const page = await context.newPage();
 page.on("pageerror", (e) => console.log("pageerror:", e.message));
 

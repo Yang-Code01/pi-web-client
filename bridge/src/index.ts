@@ -88,7 +88,8 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, normalizeConventions, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { AUTO_MARK, AutoRunner, checksGate, mergeResult, normalizeConventions, redactGitError, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
@@ -130,7 +131,6 @@ import { answer as answerLogin, cancel as cancelLogin, listProviders, login as s
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
 import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
-import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { cancelGhSetup, ghSetupCached, ghSetupStatus, installGh, loginGh } from "./gh-setup.ts";
 import { handleJira, readAttachmentRoot } from "./jira.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
@@ -2821,7 +2821,7 @@ async function main(): Promise<void> {
   resumeReviewJobs();
 
   // -------------------------------------------------------------------------
-  // 自动评审（D462）：两个模型交替评，修完再评，直到同一份 diff 上两家都签收。
+  // 自动评审（D462 / D477）：每一轮两家同评同一份 diff，修完再评，直到一轮里两家都签收。
   //
   // 编排在脑里、状态在盘上（`review/auto/<会话>.json`）：关页面、切会话、换脑都接着跑。
   // 这里只提供「外部世界长什么样」—— 起评审、读进度、跑 git、给会话发话、合并 —— 判定全在
@@ -2902,7 +2902,7 @@ async function main(): Promise<void> {
   };
 
   const autoHost: AutoHost = {
-    async start({ dir, scope, session, model, lang }) {
+    async start({ dir, scope, session, model, lang, history, twin }) {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || dir, session);
       const started = startReview({
         dir,
@@ -2917,12 +2917,26 @@ async function main(): Promise<void> {
         provider: model.provider,
         lang,
         auto: true,
+        history,
+        twin,
       });
       return { runId: started.runId, repo: started.repo };
     },
     findings(repo, session, runId) {
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       return run?.findings ?? null;
+    },
+    coverage(repo, session, runId) {
+      const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
+      if (!run) return null;
+      const skip = Array.isArray(run.skipped) ? run.skipped : [];
+      const missing = skip.filter((s) => s?.reason === "not_reported").map((s) => String(s?.path ?? "")).filter(Boolean);
+      return {
+        total: Number(run.totalFiles) || 0,
+        reviewed: Number(run.reviewedFiles) || 0,
+        notReported: skip.filter((s) => s?.reason === "not_reported").length,
+        missing,
+      };
     },
     progress(repo, session, runId) {
       const live = reviewProgresses(repo, session).find((p) => p.runId === runId);
@@ -2972,21 +2986,35 @@ async function main(): Promise<void> {
     },
     async remoteHead(cwd, branch, remote) {
       // `ls-remote --heads <remote> <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
-      // 输出形如 `<sha>\trefs/heads/<branch>`；读不到（没网 / 没权限 / 分支不在）给空串。
-      const out = await new Promise<string>((resolve) => {
+      // `remote` 是仓库约定里的推送远端（`conv.remote`）：跟提示词里那句 `git push` 用同一个，
+      // 否则「推到 upstream、桥去问 origin」会永远判成没推上去。
+      //
+      // 输出形如 `<sha>\trefs/heads/<branch>`。三种结果必须分得开（#783 那次误报的根源）：
+      //   sha 有值      → 读到了
+      //   sha 空 + 无错 → 远端确实没有这条分支
+      //   error 有值    → **没读到**（DNS / 代理 / 鉴权 / 超时），不能当成「没推上去」
+      // 以前第二、三种都收成空串，`completeFix` 于是拿一次网络抖动去断言「提交没推上去」。
+      const res = await new Promise<{ out: string; err: string }>((resolve) => {
         execFile(
           "git",
           ["ls-remote", "--heads", remote || DEFAULT_REMOTE, branch],
-          { cwd, encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 },
-          (err, stdout) => resolve(err ? "" : String(stdout ?? "")),
+          // 20s 就够：这一步只是读一行 sha；给 60s 会让上面那三次重试变成三分钟的挂起。
+          { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true, maxBuffer: 1 << 20 },
+          (err, stdout, stderr) =>
+            resolve({
+              out: err ? "" : String(stdout ?? ""),
+              // 只留一句，并抹掉 URL 里的凭据 —— 这段字会进面板、状态文件与桥日志。
+              err: err ? redactGitError(String(stderr ?? "")) || redactGitError(String(err.message ?? "")) : "",
+            }),
         );
       });
+      if (res.err) return { sha: "", error: res.err };
       const want = `refs/heads/${branch}`;
-      for (const line of out.split("\n")) {
+      for (const line of res.out.split("\n")) {
         const [sha, ref] = line.trim().split(/\s+/);
-        if (ref === want) return sha ?? "";
+        if (ref === want) return { sha: sha ?? "", error: "" };
       }
-      return "";
+      return { sha: "", error: "" };
     },
     async prChecks(config, session) {
       const { view, reason } = await autoPrView(config.repo, config.pr, session);
@@ -4794,9 +4822,11 @@ async function main(): Promise<void> {
                 // PR 模式：被改的是**那条 head 分支的检出**，不是会话 cwd（D462 补记）。会话开在主检出上、
                 // 修改一直在 worktree 里做是本仓库的常态 —— 以前这里要求「会话目录当前分支 = PR head」，
                 // 在主检出上点就永远开不了；就算把评审仓库钉到 worktree，桥记账 / 推送盯的仍是 `repo`。
-                // 现在：已有的检出就复用，没有就按约定的布局建一份（`ensureCheckout`，不碰主检出）。
+                // 现在：已有的检出就复用，没有就按 AGENTS 的约定建一份（`ensureCheckout`，不碰主检出）。
                 let work = repo;
                 let branch = gitOut(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+                // 这份检出是不是本次新建的：只有它会交给合并那一步删（D470）。
+                let created = false;
                 if (mode === "pr") {
                   if (!pr) throw new Error("先选一个 PR：自动评审要知道合哪一个");
                   const { view, reason } = await autoPrView(repo, pr, session);
@@ -4806,6 +4836,7 @@ async function main(): Promise<void> {
                   const checkout = ensureCheckout(repo, view.headRefName, { layout: conv.worktree, remote: conv.remote });
                   work = checkout.path;
                   branch = view.headRefName;
+                  created = checkout.created;
                   if (checkout.created) log(`auto-review: 为 ${branch} 建了一份检出 ${work}`);
                 }
                 const out = autoRunner.start({
@@ -4823,6 +4854,7 @@ async function main(): Promise<void> {
                     repo,
                     // 修复轮落在这份检出里（PR 模式 = 那条分支的检出）；评审（ocr delegate）仍按 `repo` 的远端 ref 走。
                     cwd: work,
+                    created,
                     branch,
                     // 限时授权拿它拒掉「同名的别的仓库」（闸门那边对显式点名的仓库逐字比）；
                     // `repo` 记**被改的那份检出**，闸门的 insideRepo 对同一仓库的 worktree 也认（见 grant-match.ts）。

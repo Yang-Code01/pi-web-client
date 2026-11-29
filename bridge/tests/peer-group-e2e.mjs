@@ -177,6 +177,13 @@ try {
     await until(`${port} 收到群文件`, async () => (await msgs(port, gid)).some((e) => e.id === file.id && e.kind === "file"));
   }
   await until("A 自己的群文件卡片", async () => (await msgs(PA, gid)).some((e) => e.id === file.id && e.kind === "file"));
+  // 页面靠 `Transfer.thread` 把「正在传」挂到群会话上：群文件两个方向 peerId 含义不同
+  // （发出去是群 id，收进来是发件人），只有这个字段两边都对得上。
+  const sentTr = (await get(PA, "/transfers"))?.transfers?.find((t) => t.id === file.id);
+  if (sentTr?.thread !== gid) throw new Error(`A 的群文件传输应带 thread=${gid}，实际 ${JSON.stringify(sentTr)}`);
+  const gotTr = (await get(PB, "/transfers"))?.transfers?.find((t) => t.id === file.id);
+  if (gotTr?.thread !== gid || gotTr?.peerId === gid)
+    throw new Error(`B 收到的群文件应带 thread=${gid}、peerId 是发件人，实际 ${JSON.stringify(gotTr)}`);
   log("ok 群文件");
 
   // ---- 改名 + 退群。 ----

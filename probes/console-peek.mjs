@@ -167,7 +167,7 @@ async function boot({ scale = 1.25 } = {}) {
       "pi.prefs",
       JSON.stringify({
         scale, theme: "mac-light", macAccent: "blue", accentTone: "vivid", lang: "zh-Hans",
-        wsCollapsed: [], layout: "a", settingsTab: "look", wsIntroSeen: true, themeIntroSeen: true,
+        wsExpanded: [], layout: "a", settingsTab: "look", wsIntroSeen: true, themeIntroSeen: true,
         retellHint: true, githubCards: true, githubAutoPanel: false,
         longCardUser: true, longCardAssistant: false, longCardTool: false,
       }),
