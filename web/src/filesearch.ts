@@ -419,11 +419,10 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   // `if (id !== qid) return;`，把 async 撑成「看着像有竞态防护」）。
   function run(): void {
     qid += 1;
-    const id = qid;
     // 换了搜索词 / 换了排序就是一张新表：回到顶部（放在发请求这一步，而不是 paintRows 里 ——
     // 索引状态一刷新就重画一遍，那不该把用户挑好的滚动位置抢走）。
     body.scrollTop = 0;
-    opts.send({ type: "filesearch.query", id, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
+    opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
     clearBtn.hidden = !input.value;
   }
 

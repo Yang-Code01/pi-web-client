@@ -499,7 +499,7 @@ export class FileIndex {
       // 有目录 lstat 失败时不能标：那些行的 mtime 还停在 0，标上去 backfillDirTimes() 以后每次都直接 return，
       // 它们就永远缺时间（跟补数里「EPERM/EBUSY 不写完成标记」同一口径）。没标就一次重扫才修好。
       if (!dirStatFailed) {
-        db.prepare(`INSERT INTO meta(k, v) VALUES('${DIR_MTIME_META}', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(String(Date.now()));
+        db.prepare("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(DIR_MTIME_META, String(Date.now()));
       }
       this.lastScanAt = Date.now();
       this.refreshCounts();
