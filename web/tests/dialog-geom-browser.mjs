@@ -105,7 +105,7 @@ try {
   const mount = async (id, opts = {}) => {
     const out = await page.evaluate(
       ({ id, opts }) => {
-        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false } = opts;
+        const { width = 420, height = 320, min, panelZoom = 1, onBody = false, footer = false, edge } = opts;
         const app = document.getElementById("app");
         app.replaceChildren();
         // 上一扇挂在 body 上的窗不会跟着 `replaceChildren` 走，手动清掉。
@@ -126,7 +126,7 @@ try {
         }
         back.append(panel);
         (onBody ? document.body : app).append(back);
-        const grip = window.DialogGeom.attachWindowGeom(id, { back, panel, min });
+        const grip = window.DialogGeom.attachWindowGeom(id, { back, panel, min, ...(edge ? { edge } : {}) });
         window.__grip = grip;
         return grip ? "grip" : "none";
       },
@@ -204,6 +204,106 @@ try {
   await mount("notes", { width: 700, height: 500, min: [320, 240] });
   s = await size();
   ok(s.w === 760 && s.h === 540, `另一扇窗的大小还在（${s.w}×${s.h}，期望 760×540）`);
+
+  // ---------------------------------------------------------------- 4b. 抽屉（edge:"left"）：左缘横拉，只改宽
+  // 随手问是贴右的满高抽屉：右下角那只角会连高度一起拉，抽屉就成了半截。所以它用左缘一条竖条，
+  // 横向拖只改宽度，高度永远归样式表（clean 掉 inline 高度，旧版本存过的 `h` 也一并失效）。
+  await clear();
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  const drawer = await page.evaluate(() => {
+    const panel = document.querySelector(".sheet");
+    const grip = document.querySelector(".win-grip");
+    const p = panel.getBoundingClientRect();
+    const gr = grip.getBoundingClientRect();
+    return {
+      cls: grip.className,
+      vertical: grip.getAttribute("aria-orientation"),
+      dx: Math.round(gr.left - p.left),
+      dy: Math.round(gr.top - p.top),
+      gripH: Math.round(gr.height),
+      panelH: Math.round(p.height),
+      cursor: getComputedStyle(grip).cursor,
+    };
+  });
+  ok(/win-grip-x/.test(drawer.cls), `抽屉的抓手上带 win-grip-x（${drawer.cls}）`);
+  ok(drawer.vertical === "vertical", "抽屉抓手是竖的（aria-orientation=vertical）");
+  ok(drawer.cursor === "ew-resize", `抽屉抓手的指针是左右箭头（${drawer.cursor}）`);
+  ok(
+    drawer.dx === 0 && drawer.dy === 0 && Math.abs(drawer.gripH - drawer.panelH) <= 1,
+    `抓手贴左缘、与面板等高（left ${drawer.dx}, top ${drawer.dy}, ${drawer.gripH}/${drawer.panelH}）`,
+  );
+  // 拖动全程指针都得是左右箭头：`styles.css` 的 `body.win-resizing .win-grip` 是 nwse-resize，会盖掉它（D465）。
+  const gx = await gripBox();
+  const cx = gx.x + gx.width / 2;
+  const cy = gx.y + gx.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 8, cy, { steps: 2 });
+  const during = await page.evaluate(() => {
+    const grip = document.querySelector(".win-grip-x");
+    return {
+      body: getComputedStyle(document.body).cursor,
+      grip: grip ? getComputedStyle(grip).cursor : "(没有抓手)",
+      cls: document.body.className,
+    };
+  });
+  await page.mouse.move(cx, cy, { steps: 2 });
+  await page.mouse.up();
+  ok(
+    during.grip === "ew-resize" && during.body === "ew-resize",
+    `拖动中指针是左右箭头（body ${during.body} / 抓手 ${during.grip} / body.${during.cls}）`,
+  );
+  await drag(-160, 120);
+  s = await size();
+  ok(s.w === 780 && s.h === 800, `左缘斜着拖 (-160,+120) → 只变宽、高度不动：${s.w}×${s.h}（期望 780×800）`);
+  // 纵向分量是这条的命门：只拖横向的话，`fitBox(w, h)` 写出来的 inline 高度恰好等于原高，量不出来。
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.height)) === "",
+    "抽屉不写 inline 高度（高度一直归样式表）",
+  );
+  g = await stored("scratch");
+  ok(g && g.w === 780 && g.h === undefined, `抽屉只记宽度（${JSON.stringify(g)}）`);
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  s = await size();
+  ok(s.w === 780 && s.h === 800, `重开抽屉按记忆铺宽度：${s.w}×${s.h}（期望 780×800）`);
+  // 上一版在这扇窗上存过 `h`：不许再被当成高度铺上去（抽屉应当是满高的）。
+  await page.evaluate(() =>
+    localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 700, h: 300 } })),
+  );
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  s = await size();
+  ok(s.w === 700 && s.h === 800, `旧记忆里的 h 被忽略，抽屉仍是满高：${s.w}×${s.h}（期望 700×800）`);
+  box = await gripBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  s = await size();
+  ok(s.w === 620 && s.h === 800, `双击左缘复原成样式表宽度：${s.w}×${s.h}（期望 620×800）`);
+  ok((await stored("scratch")) === null, `抽屉复原后条目也被删（剩 ${JSON.stringify(await stored("scratch"))}）`);
+  // ↑/↓（包括 Shift 加大步）对只拉宽的抓手没有意义：不许顺手把样式表宽度存成记忆（第三轮评审 1）。
+  await page.evaluate(() => document.querySelector(".win-grip-x").focus());
+  for (const key of ["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown", "ArrowUp"]) {
+    await page.keyboard.press(key);
+  }
+  ok(
+    (await stored("scratch")) === null &&
+      (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "",
+    "按 ↑/↓ 既不存记忆、也不写 inline 宽度（抽屉继续跟样式表）",
+  );
+  await page.keyboard.press("ArrowLeft");
+  s = await size();
+  ok(s.w === 636 && s.h === 800, `按 ← 仍是宽 +16：${s.w}×${s.h}（期望 636×800）`);
+  // 抓手上一按一松不落盘：`apply()` 会把记忆宽度按视口夹小，拿夹过的值存回去就丢了原记忆（第三轮评审 1）。
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 2000 } })));
+  await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
+  const clampedW = (await size()).w;
+  box = await gripBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.up();
+  g = await stored("scratch");
+  ok(
+    g && g.w === 2000,
+    `点一下抓手不覆盖记忆：夹到 ${clampedW} 后存的仍是 ${JSON.stringify(g)}（期望 {w:2000}）`,
+  );
 
   // ---------------------------------------------------------------- 5. 150% 字号：视觉 px → 布局 px
   // 视口得够宽：1280 / 1.5 = 853 < 900 就落进「窄屏不装」那一档了，本来就不该有抓手。
@@ -695,7 +795,24 @@ try {
         list.className = "peer-pick-list";
         panel.append(list);
         app.append(panel);
-        return { want, pads, list: getComputedStyle(list).paddingRight };
+        const peerPick = getComputedStyle(list).paddingRight;
+        // 随手问的抓手在左缘（D465）：底栏不该再多让一截，得跟上方列表同一条右边界。
+        app.replaceChildren();
+        const sp = document.createElement("div");
+        sp.className = "win-grip-panel";
+        const sList = document.createElement("div");
+        sList.className = "scratch-list";
+        const sFoot = document.createElement("div");
+        sFoot.className = "scratch-foot";
+        sp.append(sList, sFoot);
+        app.append(sp);
+        return {
+          want,
+          pads,
+          list: peerPick,
+          scratchList: getComputedStyle(sList).paddingRight,
+          scratchFoot: getComputedStyle(sFoot).paddingRight,
+        };
       }, FOOT_CLASSES);
       // 变量没定义时 padding 读回来是 "0px"（不是空串）—— `Boolean("0px")` 是真，后面「全部让出 0px」会一起假绿。
       // 所以要断言解析出来**大于 0**。
@@ -708,6 +825,12 @@ try {
         `真 dist 里 ${FOOT_CLASSES.length} 个 footer 类全部让出 ${measured.want}${notPadded.length ? `（没让：${notPadded.map(([k, v]) => `${k}=${v}`).join(", ")}）` : ""}`,
       );
       ok(measured.list === measured.want, `没有底栏的窗（选人浮层的列表）也让出 ${measured.want}（${measured.list}）`);
+      ok(
+        Number.parseFloat(measured.scratchFoot) > 0 &&
+          measured.scratchFoot === measured.scratchList &&
+          measured.scratchFoot !== measured.want,
+        `随手问底栏不让位（抓手已到左缘）：底栏 ${measured.scratchFoot} = 列表 ${measured.scratchList}，不是抓手让位的 ${measured.want}`,
+      );
       await page2.context().close();
     }
   }
