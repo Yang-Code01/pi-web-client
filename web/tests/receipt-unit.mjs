@@ -255,3 +255,9 @@ test("asReceipt：认 file / startLine / start_line / reason / note 别名", () 
   assert.equal(b.items[0].line, 9);
   assert.equal(b.items[0].why, "不改");
 });
+
+test("streamingProse：裸 JSON（老会话写法）也先藏，只留小结", () => {
+  assert.equal(streamingProse('说明。{"verdicts":[{"path":"a.ts","verdict":"fix'), "说明。");
+  assert.equal(streamingProse('[{"path":"a.ts","verdict":"fixed"}]'), "");
+  assert.equal(streamingProse('配置：{"theme":"dark"}'), null);
+});

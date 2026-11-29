@@ -1396,3 +1396,17 @@ if (failures) {
   process.exit(1);
 }
 console.log("\n全部通过");
+
+check("回执：why 里引用 ``` 也能解析（闭合取最后一个，与页面同一套）", () => {
+  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed","why":"示例 ```ts\nconst x=1\n``` 已同步"}],"note":"ok"}\n```';
+  const out = parseVerdict(text);
+  assert.equal(out.ok, true);
+  assert.equal(out.verdicts[0].why, "示例 ```ts\nconst x=1\n``` 已同步");
+});
+
+check("回执：末尾围栏整体解析失败时，仍允许从里面捞回一份", () => {
+  const text = '改了。\n```json\n{"foo":1}\n{"verdicts":[{"path":"b.ts","verdict":"fixed"}],"note":"救回来"}\n```';
+  const out = parseVerdict(text);
+  assert.equal(out.ok, true);
+  assert.equal(out.note, "救回来");
+});

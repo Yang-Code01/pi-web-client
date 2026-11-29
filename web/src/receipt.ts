@@ -189,6 +189,26 @@ export function receiptIn(text: string): ReceiptSplit | null {
 }
 
 /**
+ * 裸回执（没有围栏）从哪里开始。
+ *
+ * 只取最外层：`{"verdicts":[{"path":…` 里内层数组也会命中正则，但它的前一颗
+ * 非空白字符是 `:`，跳过；跳过之后拿到的就是回执起点。
+ */
+function bareReceiptStart(src: string): number {
+  const re = /[{[]\s*"(?:verdicts|items|findings)"\s*:|\[\s*\{\s*"path"\s*:/g;
+  for (const m of src.matchAll(re)) {
+    const at = m.index ?? -1;
+    if (at < 0) continue;
+    let p = at - 1;
+    while (p >= 0 && /\s/.test(src[p] ?? "")) p -= 1;
+    const prev = p >= 0 ? (src[p] ?? "") : "";
+    if (prev === ":" || prev === "," || prev === "{" || prev === "[") continue;
+    return at;
+  }
+  return -1;
+}
+
+/**
  * 流式期间用：末尾的回执围栏还在一行行写出来时，只画它前面的小结。
  * `delta()` 是逐段追加的，不先藏起来的话，用户在「正在修」的整段时间里看到的
  * 正是这次要消掉的那坨原始 JSON；流式中途断开时它还会一直留在气泡里。
@@ -198,7 +218,13 @@ export function receiptIn(text: string): ReceiptSplit | null {
 export function streamingProse(text: string): string | null {
   const src = String(text ?? "");
   const opens = fenceOpens(src);
-  if (!opens.length) return null;
+  if (!opens.length) {
+    // 没有围栏的老写法（裸 JSON 贴在末尾）也得先藏：receiptIn 最终会折它，
+    // 流式中途不能先把原始 JSON 完整摊一遍再变成卡。
+    const at = bareReceiptStart(src);
+    if (at < 0) return null;
+    return src.slice(0, at).trimEnd();
+  }
   const last = opens[opens.length - 1];
   const start = last?.index ?? 0;
   const body = src.slice(start + (last?.[0].length ?? 0));

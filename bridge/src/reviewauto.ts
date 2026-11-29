@@ -372,26 +372,32 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const raw = String(text ?? "");
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
-  const fenced: { body: string; terminal: boolean }[] = [];
-  const spans: [number, number][] = [];
-  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) {
-    const at = m.index ?? 0;
-    const bodyAt = at + m[0].indexOf(m[1]);
-    spans.push([bodyAt, at + m[0].length]);
-    fenced.push({ body: m[1], terminal: raw.slice(at + m[0].length).trim() === "" });
-  }
+  const spans: { from: number; to: number; terminal: boolean }[] = [];
+  // 围栏的收尾取**最后一个** ```，不是正则非贪婪匹配到第一个：回执的 why/note
+  // 里常引代码围栏，第一次出现的 ``` 多半在 JSON 字符串里，提前收会把 body 截断。
+  // 页面 `receiptIn` 用同一套判定（开头正则 + lastIndexOf 闭合）。
+  const opens = [...raw.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g)];
+  const close = raw.lastIndexOf("```");
   // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
   // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
   // 桥却已经按它签收了。
-  candidates.push(...fenced.filter((f) => f.terminal).map((f) => f.body).reverse());
+  const terminal = close >= 0 && raw.slice(close + 3).trim() === "";
+  const fenced: string[] = [];
+  for (const o of opens) {
+    const at = o.index ?? 0;
+    const bodyAt = at + o[0].length;
+    // 非末尾围栏整段（到结尾）都不当裸 JSON：那等于绕开上面那条口径，页面又不会折它；
+    // 末尾围栏仍允许兜底去捞（body 可能尾逗号之类解析不了，但里面的对象还能救）。
+    spans.push({ from: bodyAt, to: terminal ? close + 3 : raw.length, terminal });
+    if (terminal && close >= bodyAt) fenced.push(raw.slice(bodyAt, close));
+  }
+  candidates.push(...fenced.reverse());
   // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
   // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
   const starts: number[] = [];
   for (let i = raw.length - 1; i >= 0 && starts.length < 40; i--) if (raw[i] === "{") starts.push(i);
   for (const start of starts) {
-    // 被拒的非末尾围栏里的 JSON 不再当裸 JSON 捞回来：那等于绕开上面那条口径，
-    // 页面又不会折它。
-    if (spans.some(([from, to]) => start >= from && start < to)) continue;
+    if (spans.some((s) => !s.terminal && start >= s.from && start < s.to)) continue;
     let depth = 0;
     let inStr = false;
     let esc = false;
