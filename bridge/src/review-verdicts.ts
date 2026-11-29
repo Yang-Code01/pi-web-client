@@ -29,6 +29,44 @@ export function normVerdict(raw: unknown): VerdictKind | "" {
   return "";
 }
 
+export interface VerdictFields {
+  path: string;
+  line: number;
+  verdict: VerdictKind | "";
+  why: string;
+}
+
+/**
+ * 从一条判定里取字段，别名口径只写这一份：桥端签收与页面折叠卡必须看到同一个位置。
+ * 认不出来 verdict 时返回空串，由调用方决定收不收。
+ */
+export function verdictFields(raw: unknown): VerdictFields {
+  const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const line = Number(row.line ?? row.startLine ?? row.start_line);
+  return {
+    path: String(row.path ?? row.file ?? "").trim(),
+    line: Number.isFinite(line) ? line : 0,
+    verdict: normVerdict(row.verdict ?? row.result ?? row.status),
+    why: String(row.why ?? row.reason ?? row.note ?? "").trim(),
+  };
+}
+
+/** 回执 JSON 的开头形状：`{"verdicts":` / `[{"path":` 等，外层嵌套的不算。 */
+export function receiptStarts(src: string): number[] {
+  const re = /[{[]\s*"(?:verdicts|items|findings)"\s*:|\[\s*\{\s*"path"\s*:/g;
+  const out: number[] = [];
+  for (const m of src.matchAll(re)) {
+    const at = m.index ?? -1;
+    if (at < 0) continue;
+    let p = at - 1;
+    while (p >= 0 && /\s/.test(src[p] ?? "")) p -= 1;
+    const prev = p >= 0 ? (src[p] ?? "") : "";
+    if (prev === ":" || prev === "," || prev === "{" || prev === "[") continue;
+    out.push(at);
+  }
+  return out;
+}
+
 /**
  * 从一条 JSON 里挑出判定列表（容忍模型少写一层、或者键名变体）。
  *

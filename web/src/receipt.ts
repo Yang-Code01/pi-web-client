@@ -12,18 +12,44 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { normVerdict, verdictList } from "../../bridge/src/review-verdicts.ts";
+import { normVerdict, receiptStarts, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;
 export { normVerdict };
 
-/** 回执围栏的开口（` ``` ` / ` ```json `，允许行尾空白与 CRLF）。 */
-const FENCE_OPEN = /```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g;
+/**
+ * 围栏行（行首 ` ``` ` / ` ```json `，允许行尾空白与 CRLF）。
+ * 必须带行首锚点：桥端 `parseVerdict` 只认行首围栏，页面在这里放宽会让
+ * 「小结 ```json」这种写法被折成卡、桥端却判成没回执。
+ */
+const FENCE_OPEN = /^[ \t]*```[^\n]*\r?\n?/gm;
 
-/** 扫出一行行围栏开口，`receiptIn` 与 `streamingProse` 共用同一份判定。 */
-function fenceOpens(src: string): RegExpMatchArray[] {
-  return [...src.matchAll(FENCE_OPEN)];
+interface FenceBlock {
+  openStart: number;
+  bodyStart: number;
+  closeStart: number;
+  closeEnd: number;
+  closed: boolean;
+}
+
+/** 围栏按行配对：收尾的 ` ``` ` 不能当成下一块的开口。 */
+function fenceBlocks(src: string): FenceBlock[] {
+  const blocks: FenceBlock[] = [];
+  let open: { at: number; bodyAt: number } | null = null;
+  for (const m of src.matchAll(FENCE_OPEN)) {
+    const at = m.index ?? 0;
+    const end = at + m[0].length;
+    if (!open) open = { at, bodyAt: end };
+    else {
+      blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: at, closeEnd: end, closed: true });
+      open = null;
+    }
+  }
+  if (open) {
+    blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: src.length, closeEnd: src.length, closed: false });
+  }
+  return blocks;
 }
 
 export interface ReceiptItem {
@@ -62,18 +88,10 @@ export function asReceipt(raw: unknown): ReceiptView | null {
   for (const entry of verdictList<unknown>(raw)) {
     if (!entry || typeof entry !== "object") continue;
     const row = entry as Record<string, unknown>;
-    const verdict = normVerdict(row.verdict ?? row.result ?? row.status);
+    const { path, line, verdict, why } = verdictFields(row);
     // 与桥端 parseVerdict 同一条闸：没有可识别的 verdict 就不是判定（只有 path 的示例不算回执）
     if (!verdict) continue;
-    // 键名别名也要与桥端一致：只认 path/line 会让 `{file,startLine}` 的判定在卡里丢失位置。
-    const path = String(row.path ?? row.file ?? "").trim();
-    const line = Number(row.line ?? row.startLine ?? row.start_line);
-    items.push({
-      path,
-      line: Number.isFinite(line) ? line : 0,
-      verdict,
-      why: String(row.why ?? row.reason ?? row.note ?? "").trim(),
-    });
+    items.push({ path, line, verdict, why });
   }
   if (!items.length) return null;
   // 计数走 VerdictKind 全集：词表新增一类时这里的 Record 少键会直接类型报错，不会静默漏计。
@@ -156,19 +174,13 @@ export function receiptIn(text: string): ReceiptSplit | null {
   const src = String(text ?? "");
   if (!src.trim()) return null;
 
-  // 围栏的收尾取**最后一个** ```，不是正则非贪婪匹配到第一个：回执的 why/note
-  // 里常引代码围栏，第一次出现的 ``` 多半在 JSON 字符串里面，提前收会把 body 截断。
-  const opens = fenceOpens(src);
-  const close = src.lastIndexOf("```");
-  for (let i = opens.length - 1; i >= 0; i -= 1) {
-    const start = opens[i]?.index ?? 0;
-    const bodyStart = start + (opens[i]?.[0].length ?? 0);
-    // 回执必须落在回复末尾：正文中间的 ```json 多半是在举例 / 解释回执格式，
-    // 摘掉它会把正文拆断、还多出一张看起来像真判定的卡。
-    if (close < bodyStart || src.slice(close + 3).trim()) continue;
-    const receipt = asReceipt(tryParse(src.slice(bodyStart, close)));
+  // 围栏按行配对后从后往前试：只认延伸到回复结尾的那一块（正文中间的示例不折）。
+  // 配对而不是「最后一个 ```」：后者在回执 why/note 引围栏时才会出错，测试在压边界。
+  for (const b of fenceBlocks(src).slice().reverse()) {
+    if (!b.closed || src.slice(b.closeEnd).trim()) continue;
+    const receipt = asReceipt(tryParse(src.slice(b.bodyStart, b.closeStart)));
     if (!receipt) continue;
-    return { prose: src.slice(0, start).trim(), receipt };
+    return { prose: src.slice(0, b.openStart).trim(), receipt };
   }
 
   const trimmed = src.trim();
@@ -195,17 +207,7 @@ export function receiptIn(text: string): ReceiptSplit | null {
  * 非空白字符是 `:`，跳过；跳过之后拿到的就是回执起点。
  */
 function bareReceiptStart(src: string): number {
-  const re = /[{[]\s*"(?:verdicts|items|findings)"\s*:|\[\s*\{\s*"path"\s*:/g;
-  for (const m of src.matchAll(re)) {
-    const at = m.index ?? -1;
-    if (at < 0) continue;
-    let p = at - 1;
-    while (p >= 0 && /\s/.test(src[p] ?? "")) p -= 1;
-    const prev = p >= 0 ? (src[p] ?? "") : "";
-    if (prev === ":" || prev === "," || prev === "{" || prev === "[") continue;
-    return at;
-  }
-  return -1;
+  return receiptStarts(src)[0] ?? -1;
 }
 
 /**
@@ -254,23 +256,18 @@ function jsonTailOnly(src: string, start: number): boolean {
  */
 export function streamingProse(text: string): string | null {
   const src = String(text ?? "");
-  const opens = fenceOpens(src);
-  if (!opens.length) {
-    // 没有围栏的老写法（裸 JSON 贴在末尾）也得先藏：receiptIn 最终会折它，
-    // 流式中途不能先把原始 JSON 完整摊一遍再变成卡。
-    const at = bareReceiptStart(src);
-    if (at < 0 || !jsonTailOnly(src, at)) return null;
-    return src.slice(0, at).trimEnd();
-  }
   const looksReceipt = (body: string) =>
     /^\s*\{\s*"(verdicts|items|findings)"\s*:/.test(body) || /^\s*\[\s*\{\s*"path"\s*:/.test(body);
-  // 从后往前找：文本以收尾围栏（``` + 换行）结束时，最后一条 fence 是闭合而不是开口，
-  // 它的 body 是空的；跳过它继续找真正的开口，别让整段原始 JSON 又摊回气泡。
-  for (let i = opens.length - 1; i >= 0; i -= 1) {
-    const start = opens[i]?.index ?? 0;
-    const body = src.slice(start + (opens[i]?.[0].length ?? 0));
+  // 与 receiptIn 同一口径：只认延伸到回复结尾的围栏。正文中间引一份已闭合的回执示例、
+  // 后面继续写小结时，不能把后面的正文一直藏着。
+  for (const b of fenceBlocks(src).slice().reverse()) {
+    const body = src.slice(b.bodyStart, b.closed ? b.closeStart : src.length);
     if (!looksReceipt(body)) continue;
-    return src.slice(0, start).trimEnd();
+    if (b.closed && src.slice(b.closeEnd).trim()) continue;
+    return src.slice(0, b.openStart).trimEnd();
   }
-  return null;
+  // 没有（可用的）围栏：老写法的裸 JSON 贴在末尾也得先藏，receiptIn 最终会折它。
+  const at = bareReceiptStart(src);
+  if (at < 0 || !jsonTailOnly(src, at)) return null;
+  return src.slice(0, at).trimEnd();
 }

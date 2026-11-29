@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
-import { VERDICT_KINDS, normVerdict, verdictList } from "./review-verdicts.ts";
+import { VERDICT_KINDS, normVerdict, receiptStarts, verdictFields, verdictList } from "./review-verdicts.ts";
 import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
@@ -402,12 +402,13 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
   }
   candidates.push(...fenced.reverse());
-  // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
+  // 没有围栏（或围栏里不是我们要的形状）：从后往前按「回执开头」找候选，再配平括号。
   // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
-  const starts: number[] = [];
-  for (let i = raw.length - 1; i >= 0 && starts.length < 40; i--) if (raw[i] === "{") starts.push(i);
-  for (const start of starts) {
+  // 候选只认回执形状，不按数量截断：条目 ≥40 时旧窗口会把外层括号挤出扫描范围。
+  for (const start of receiptStarts(raw).reverse()) {
     if (spans.some((s) => !s.terminal && start >= s.from && start < s.to)) continue;
+    const open = raw[start];
+    const close = open === "{" ? "}" : "]";
     let depth = 0;
     let inStr = false;
     let esc = false;
@@ -420,8 +421,8 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
         continue;
       }
       if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}") {
+      else if (ch === open) depth++;
+      else if (ch === close) {
         depth--;
         if (depth === 0) {
           candidates.push(raw.slice(start, i + 1));
@@ -442,14 +443,9 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     if (!list.length) continue;
     const verdicts: Verdict[] = [];
     for (const item of list) {
-      const v = normVerdict(item?.verdict ?? item?.result ?? item?.status);
-      if (!v) continue;
-      verdicts.push({
-        path: String(item?.path ?? item?.file ?? "").trim(),
-        line: Number(item?.line ?? item?.startLine ?? item?.start_line ?? 0) || 0,
-        verdict: v,
-        why: String(item?.why ?? item?.reason ?? item?.note ?? "").trim(),
-      });
+      const f = verdictFields(item);
+      if (!f.verdict) continue;
+      verdicts.push({ path: f.path, line: f.line, verdict: f.verdict, why: f.why });
     }
     if (!verdicts.length) continue;
     return { ok: true, verdicts, note: String(parsed?.note ?? parsed?.summary ?? "").trim() };

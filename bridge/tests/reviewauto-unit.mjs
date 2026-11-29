@@ -1414,6 +1414,20 @@ check("回执：正文里先贴一段代码块，回执以裸 JSON 结尾也能�
   assert.equal(out.verdicts[0].path, "c.ts");
 });
 
+check("回执：条目超过 40 条也能从裸 JSON 里解析（不再有窗口上限）", () => {
+  const rows = Array.from({ length: 45 }, (_, i) => ({ path: `f${i}.ts`, line: i + 1, verdict: "fixed" }));
+  const out = parseVerdict(`改了。${JSON.stringify({ verdicts: rows, note: "ok" })}`);
+  assert.equal(out.ok, true);
+  assert.equal(out.verdicts.length, 45);
+});
+
+check("回执：裸的顶层数组（条目 >= 40）也能解析", () => {
+  const rows = Array.from({ length: 41 }, (_, i) => ({ path: `g${i}.ts`, verdict: "fixed" }));
+  const out = parseVerdict(`改了。${JSON.stringify(rows)}`);
+  assert.equal(out.ok, true);
+  assert.equal(out.verdicts.length, 41);
+});
+
 if (failures) {
   console.error(`\n${failures} 项失败`);
   process.exit(1);

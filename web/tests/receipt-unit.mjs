@@ -242,6 +242,16 @@ test("streamingProse：回执已收尾（闭合围栏后还有换行）仍只画
   assert.equal(streamingProse(done), "改了 3 处。");
 });
 
+test("streamingProse：正文中间已闭合的回执示例后面还接话时不藏", () => {
+  const text = '格式长这样：\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}\n```\n按这个写就行';
+  assert.equal(streamingProse(text), null);
+});
+
+test("receiptIn：与小结同一行的 ```json 不算围栏（桥端也只认行首）", () => {
+  const text = '小结 ```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}\n```';
+  assert.equal(receiptIn(text), null);
+});
+
 test("streamingProse：正文中间引的裸回执示例后面还接话时不藏", () => {
   const text = '示例：\n{"verdicts":[{"path":"a.ts"}]}\n这段是解释，不是回执';
   assert.equal(streamingProse(text), null);
