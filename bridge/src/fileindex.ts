@@ -55,6 +55,16 @@ export interface FileRow {
   vol: string;
 }
 
+/** 查询那几段 SELECT 出来的原始行（`cols` 里的六列；`toResult()` 才折成 `FileRow`）。 */
+interface RawRow {
+  path: string;
+  nlow: string;
+  size: number;
+  mtime: number;
+  is_dir: number;
+  vol: string;
+}
+
 export type SortKey = "name" | "size" | "mtime";
 export type SortDir = "asc" | "desc";
 
@@ -510,6 +520,10 @@ export class FileIndex {
         for (const row of rows) {
           const abs = String(row.path);
           floor = abs;
+          // 扫描在补数期间开始了（`this.gen` 被抬到本轮 scanGen）：它会自己给目录写真值，
+          // 这批再写就是拿旧代数覆盖扫描刚写的新行，扫描收尾的 gen 清理会把那行删掉、
+          // 目录从而从结果里消失到下一次全量扫描。就此收手。
+          if (this.gen !== gen) return;
           try {
             const st = await fsp.lstat(abs);
             // 体积仍然写 0（目录体积不参与排序），只把时间补真；不存在的目录留着等下次扫描清掉。
@@ -673,11 +687,13 @@ export class FileIndex {
     const plan = this.plan(rawq, opts);
     if (!plan) return this.toResult([], false, started);
     const seen = new Set<string>();
-    const out: any[] = [];
+    const out: RawRow[] = [];
     // 每段都查完、不提前 break：前缀段一旦凑满 need 行就收工的话，参与排序的只剩前缀命中的那个
     // 子集，「按大小 / 时间该进第一页的子串命中」根本不会出现 —— 全局有序就不成立了。
     for (const stage of plan.stages) {
-      for (const row of db.prepare(stage.sql).all(...stage.args)) {
+      // node:sqlite 的 `.all()` 只给 Record<string, SQLOutputValue>：在入库处转一道，下游就能按 RawRow 检查。
+      const stageRows = db.prepare(stage.sql).all(...stage.args) as unknown as RawRow[];
+      for (const row of stageRows) {
         const key = String(row.path);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -689,7 +705,7 @@ export class FileIndex {
     // 同值再用路径兜一层 —— 结果与「哪一段先命中」无关，同一份库上可复现。
     const { sort, dir } = plan;
     const sign = dir === "asc" ? 1 : -1;
-    const keyOf = (row: any): string | number => {
+    const keyOf = (row: RawRow): string | number => {
       if (sort === "size") return Number(row.size ?? 0);
       if (sort === "mtime") return Number(row.mtime ?? 0);
       return String(row.nlow ?? "");
