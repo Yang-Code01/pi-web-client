@@ -713,6 +713,7 @@ export const en: Dict = {
   "拖动调整宽度": "Drag to resize",
   "拖动调整终端大小（双击复原）": "Drag to resize the terminal (double-click to restore)",
   "拖动调整窗口大小（双击复原）": "Drag to resize the window (double-click to restore)",
+  "拖动左缘调整宽度（双击复原）": "Drag the left edge to resize the width (double-click to restore)",
   "窗口尺寸": "Window sizes",
   "每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇": "Sizes you drag from the grip in the bottom-right corner are remembered in this browser; double-clicking that grip restores only this one window",
   "还原所有窗口尺寸": "Reset all window sizes",
