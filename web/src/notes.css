@@ -520,3 +520,48 @@
 .pc-v { color: var(--text); overflow-wrap: anywhere; }
 .pc-v.bad { color: var(--danger); }
 .peer-confirm-foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line-soft); }
+
+/* ---------------------------------------------------------------- 窄屏（手机）
+   宽版是「分区 | 列表 | 文档」三栏的窗口。手机上连窗口都放不下：`--vw1` 在这层遮罩上是空的
+   （只有 `[data-region]` 才定义），`width: min(1420px, calc(var(--vw1) * 94))` 整条失效落到
+   auto，右边缘连同关闭按钮一起跑出屏幕 —— 于是「打得开、关不掉」。窄屏就铺满，三栏改成三条横带：
+   分区一行胶囊、记录一条、正文占剩下的。 */
+html[data-compact="true"] .notes-back { padding: 0; align-items: stretch; justify-items: stretch; }
+html[data-compact="true"] .notes-sheet {
+  width: 100%; height: 100%; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none;
+}
+html[data-compact="true"] .notes-head { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
+/* 全局检索自己占一行：跟标题、＋记一条、关闭挤一行的话，谁都剩不下几个字。 */
+html[data-compact="true"] .notes-head-search { order: 10; flex: 1 1 100%; width: auto; min-width: 0; }
+/* 「记录 0」这个总数在中栏头上已经有一份，删掉它才腾得出「关闭」的位置。 */
+html[data-compact="true"] .notes-head-sub { display: none; }
+html[data-compact="true"] .notes-head-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-compact="true"] .notes-head > .grow { display: none; }
+html[data-compact="true"] .notes-console,
+html[data-compact="true"] .notes-console.nav-rail,
+html[data-compact="true"] .notes-console.list-off,
+html[data-compact="true"] .notes-console.nav-rail.list-off {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+html[data-compact="true"] .notes-console.list-off { grid-template-rows: auto 0 minmax(0, 1fr); }
+html[data-compact="true"] .notes-console.in-fail { grid-template-columns: minmax(0, 1fr); }
+/* 分区栏横过来：一排可横滚的胶囊。导轨档（44px 只剩图标）在手机上没意义，一律展开。 */
+html[data-compact="true"] .nc-nav { border-right: 0; border-bottom: 1px solid var(--line); }
+html[data-compact="true"] .nc-nav-inner {
+  flex-direction: row; gap: 6px; padding: 6px 8px; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none;
+}
+html[data-compact="true"] .nc-nav-inner::-webkit-scrollbar { display: none; }
+html[data-compact="true"] .nc-nav-head { display: none; }
+html[data-compact="true"] .nc-nav-sep { display: none; }
+html[data-compact="true"] .nc-nav-item { width: auto; height: 34px; }
+html[data-compact="true"] .notes-console.nav-rail .nc-nav-label,
+html[data-compact="true"] .notes-console.nav-rail .nc-nav-n { display: inline; }
+html[data-compact="true"] .notes-console.nav-rail .nc-nav-item { justify-content: flex-start; padding: 0 8px; }
+/* 选中那条线从左边挪到底下：横排里左边的竖条会压在前一颗胶囊上。 */
+html[data-compact="true"] .nc-nav-item.on::before {
+  left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 2px;
+}
+html[data-compact="true"] .nc-list { border-right: 0; border-bottom: 1px solid var(--line); }

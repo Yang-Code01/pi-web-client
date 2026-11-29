@@ -2016,6 +2016,43 @@ html[data-compact="true"] .topbar > .dot { display: revert; }
 /* 顶上那条带子在的时候，顶栏本来的那几样（名字 / 状态 / 分支 chip / 图标）一并噂起来 */
 html[data-net="down"] .topbar > :not(.net-bar) { display: none; }
 
+/* 输入框下沿那排（技能 / 上下文 / 插件 / 文件 / 模型 / 释放会话）在窄屏收进一颗「⋯」后面的抽屉：
+   390 宽下它们占两行、把输入框挤到半屏，而一天里点不到几次。桌面照旧平铺，这颗是隐的。 */
+.hint-more { display: none; }
+:where(html[data-compact="true"]) .hint > .hint-tools { display: none; }
+:where(html[data-compact="true"]) .hint-more {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none; margin-left: auto; width: 34px; height: 34px; padding: 0;
+  border: 0; border-radius: 9px; background: none; color: var(--dim); cursor: pointer;
+}
+:where(html[data-compact="true"]) .hint-more:active { background: var(--panel-2); color: var(--text); }
+/* 手机上的「重讲」只留那颗药丸：上面那半句「没看懂最后一条回答？」占一整行，而药丸自己就说清楚了。 */
+:where(html[data-compact="true"]) .composer .retell-lead { display: none; }
+
+/* 那颗「⋯」拉出来的抽屉：贴底、竖排大行，44px 以下不画。 */
+.composer-more-back {
+  position: fixed; inset: 0; z-index: 58;
+  display: flex; align-items: flex-end;
+  background: rgba(3, 5, 8, 0.35);
+}
+.composer-more {
+  width: 100%; max-height: 70%; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; gap: 2px;
+  padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line); border-radius: 14px 14px 0 0;
+  background: var(--panel); box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.3);
+}
+.composer-more-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px;
+  padding: 0 8px; border: 0; border-radius: 10px; background: none;
+  color: var(--text); font: 500 14px/1.2 var(--sans); text-align: left; cursor: pointer;
+}
+.composer-more-row:active { background: var(--panel-2); }
+.composer-more-row .note {
+  margin-left: auto; max-width: 56%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--faint); font: 400 12.5px/1.2 var(--mono);
+}
+
 
 /* ---------------------------------------------------------------- settings drawer */
 /* 顶栏那颗齿轮（以前是 Aa）：13px 的 ⚙ 在这个等宽字体里糊成一圈，16px 才看得出八颗齿。 */

@@ -866,6 +866,12 @@ export class App {
   private lanProgress: string | null = null;
   /** #290：下沿那一行与另外三颗，`paintComposerChrome()` 只改它们的 `hidden`，不重建。 */
   private hintTools: HTMLElement | null = null;
+  /** 窄屏那颗「更多」：下沿那排小按钮收进抽屉，点它弹出来。 */
+  private hintMore: HTMLButtonElement | null = null;
+  private composerMoreBack: HTMLElement | null = null;
+  private composerMoreEsc: (() => void) | null = null;
+  /** 「释放会话 / 让回终端」那颗（只在网页写着这个会话时存在），给抽屉转发用。 */
+  private releaseButton: HTMLButtonElement | null = null;
   private skillButton: HTMLButtonElement | null = null;
   /** #384：下沿「上下文」按钮，`paintComposerChrome()` 只改 `hidden`。 */
   private contextBtn: HTMLButtonElement | null = null;
@@ -7234,6 +7240,59 @@ export class App {
   // ---------------------------------------------------------------- #384 Context 面板
 
   /** 下沿的「上下文」按钮：和技能同排，点开 Context 面板（D 样张，issue #384）。 */
+  /**
+   * 输入框下沿那排小按钮的抽屉（入口只在窄屏露出）：技能 / 上下文 / 插件 / 文件 / 模型 / 释放会话。
+   *
+   * 不搬节点：那排按钮被 `paintComposerChrome()` / `fillModelChip()` 按引用改，搬来搬去容易失步；
+   * 抽屉里是转发按钮，点一下就 `click()` 原来那颗（和工具宫格一个做法）。
+   */
+  private openComposerMore(): void {
+    this.closeComposerMore();
+    const back = el("div", "composer-more-back");
+    const panel = el("div", "composer-more");
+    type Ico = Parameters<typeof icon>[0];
+    const row = (ico: Ico, label: string, note: string, run: () => void): HTMLButtonElement => {
+      const b = el("button", "composer-more-row") as HTMLButtonElement;
+      b.type = "button";
+      b.append(icon(ico, { size: 18 }), el("span", "lbl", label));
+      if (note) b.append(el("span", "note", note));
+      b.onclick = () => {
+        this.closeComposerMore();
+        run();
+      };
+      return b;
+    };
+    const vis = (n: HTMLElement | null): n is HTMLElement => Boolean(n && !n.hidden);
+    if (vis(this.skillButton)) panel.append(row("sparkle", tr("技能"), "", () => this.skillButton?.click()));
+    if (vis(this.contextBtn)) panel.append(row("layers", tr("上下文"), "", () => this.contextBtn?.click()));
+    if (vis(this.extButton)) panel.append(row("box", tr("插件"), "", () => this.extButton?.click()));
+    if (vis(this.attachButton)) panel.append(row("file", tr("文件"), "", () => this.attachButton?.click()));
+    if (vis(this.modelChip)) {
+      const bits = [".chip-model", ".chip-level"]
+        .map((sel) => this.modelChip?.querySelector(sel)?.textContent?.trim() ?? "")
+        .filter(Boolean);
+      panel.append(row("sparkle", tr("模型"), bits.join(" · "), () => this.modelChip?.click()));
+    }
+    if (vis(this.releaseButton)) {
+      const label = this.releaseButton.textContent?.trim() || tr("释放会话");
+      panel.append(row("monitor", label, "", () => this.releaseButton?.click()));
+    }
+    if (!panel.childElementCount) return;
+    back.append(panel);
+    // dialog-geom: 贴底的抽屉，高度由内容决定，不给抓手也不让拖大小。
+    markSurface(back, "window", { dismiss: () => this.closeComposerMore() });
+    mountOverlay(back);
+    this.composerMoreBack = back;
+    this.composerMoreEsc = pushEscLayer({ el: back, onEsc: () => this.closeComposerMore() });
+  }
+
+  private closeComposerMore(): void {
+    this.composerMoreEsc?.();
+    this.composerMoreEsc = null;
+    this.composerMoreBack?.remove();
+    this.composerMoreBack = null;
+  }
+
   private contextButton(): HTMLButtonElement {
     const btn = el("button", "btn ghost", tr("上下文")) as HTMLButtonElement;
     btn.dataset.act = "context";
@@ -14404,6 +14463,7 @@ export class App {
     this.extButton = extBtn;
     this.paintExtButton();
     tools.append(skillBtn, this.contextButton(), extBtn, pathBtn, chip);
+    this.releaseButton = null;
     if (s?.owned) {
       // The explanation lives in the tooltip so it no longer costs the composer a whole row.
       const fromWeb = s.origin === "web";
@@ -14413,8 +14473,18 @@ export class App {
         : tr("网页是这个会话的写者。要回终端接着聊，先在这里让回去。");
       release.onclick = () => this.act(() => this.socket.send({ type: "close", sessionId: this.currentId }));
       tools.append(release);
+      this.releaseButton = release;
     }
     hint.append(tools);
+    // 窄屏把这一排（技能 / 上下文 / 插件 / 文件 / 模型 / 释放会话）收进一颗「⋯」后面的抽屉：
+    // 390 宽下它们占两行、把输入框挤到半屏，而一天里点不到几次。桌面照旧平铺，这颗是隐的。
+    const more = el("button", "hint-more") as HTMLButtonElement;
+    more.dataset.act = "composer-more";
+    more.title = tr("更多：技能 / 上下文 / 插件 / 文件 / 模型 / 释放会话");
+    more.append(icon("dots", { size: 18 }));
+    more.onclick = () => this.openComposerMore();
+    hint.append(more);
+    this.hintMore = more;
     this.fillModelChip();
     this.paintComposerChrome();
 
@@ -19735,8 +19805,13 @@ export class App {
    * 等 pi 起来再交出去，所以「Enter 发送」在启动期也是真的。所有写 placeholder 的地方都走这里。
    */
   private composerPlaceholder(): string {
-    if (this.asks.length) return this.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
-    return this.session?.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
+    const phone = this.compact();
+    if (this.asks.length) {
+      if (this.askDock()) return ASK_DOCK_PLACEHOLDER;
+      return phone ? ASK_PHONE_PLACEHOLDER : ASK_PLACEHOLDER;
+    }
+    if (this.session?.running) return phone ? RUNNING_PHONE_PLACEHOLDER : RUNNING_PLACEHOLDER;
+    return phone ? IDLE_PHONE_PLACEHOLDER : IDLE_PLACEHOLDER;
   }
 
   /**
@@ -25387,6 +25462,13 @@ const RUNNING_PLACEHOLDER = tr("跑着呢：Enter 引导当前任务 · Alt+Ente
 const ASK_PLACEHOLDER = tr("直接打字回答当前题（Enter 作答 · Shift+Enter 换行），或点上面的选项");
 /** D189: 题目在右栏里，输入框只剩「写完就答」这一条路。 */
 const ASK_DOCK_PLACEHOLDER = tr("直接打字回答（Enter 作答 · Shift+Enter 换行），或点右栏的选项");
+/**
+ * 窄屏（手机）的占位：这些键它一个都没有 —— iPhone 的键盘上根本没有 Shift+Enter、Alt+Enter。
+ * 手机上留一句「说点什么」比留一张快捷键卡片诚实。
+ */
+const IDLE_PHONE_PLACEHOLDER = tr("说点什么…");
+const RUNNING_PHONE_PLACEHOLDER = tr("跑着呢 · 打字就是引导这条");
+const ASK_PHONE_PLACEHOLDER = tr("直接打字回答，或点上面的选项");
 
 /** pi built-in commands the page cannot run yet → the issue that tracks them (#22). */
 const UNSUPPORTED_BUILTINS: Record<string, string> = {};
