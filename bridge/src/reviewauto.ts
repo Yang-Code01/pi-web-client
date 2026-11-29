@@ -578,17 +578,35 @@ export function mergePrompt(o: {
   // 分支名（PR 的 headRefName，作者可控）与路径都会被拼进要 AI 执行的 shell 命令：
   // 双引号挡不住 `$(…)` / 反引号，所以统一单引号包裹并转义单引号；分支名带不认识的字符就不拼命令、直接停。
   const shq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
-  const branchOk = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(o.branch) && !o.branch.includes("..");
-  if (!branchOk) {
-    return [
-      markerLine("merge", o.pr),
-      `PR #${o.pr} 的 head 分支名是 ${JSON.stringify(o.branch)}，含 shell 会解释的字符（或不是合法 git 分支名），不能拼进要执行的命令。`,
-      "停下报告，不要合并、不要删检出；把这个分支名原样报给用户看。",
-    ].join("\n");
-  }
+  // 分支名（headRefName，作者可控）会被拼进 shell 命令，但内容已经单引号转义了，挡不住的东西
+  // 在这里只留「转义也救不了」的几种：空、开头是 `-`（会被 git 当选项）、含 `..`、含控制字符。
+  // 别再按 ASCII 白名单卡：`feat/修复`、`release@2`、`_wip` 都合法，卡掉只会让它们的自动合并永久失效。
+  const branchOk =
+    o.branch.length > 0 &&
+    !o.branch.startsWith("-") &&
+    !o.branch.includes("..") &&
+    !/[\u0000-\u001f\u007f]/.test(o.branch);
   const cwd = shq(o.cwd);
   const branch = shq(o.branch);
   const toolQ = shq(tool);
+  const step6 = o.created
+    ? [
+        "6. 删掉本次自动评审新建的那份检出（只删这一份）：",
+        `   - 先 \`pwd -P\` 看会话自己开在哪；在里面就不要删（删了会把自己弄断），报告取消即可。`,
+        hasTool
+          ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node ${toolQ} ${cwd}\`。`
+          : `   - 仓库里没有 tools/worktree-remove.mjs：先确认检出里没有指向外面的链接，再 \`git worktree remove ${cwd}\`。`,
+        "   - 不要加 `--force`。删不掉就停下报告、把检出留着，不要硬删。",
+      ]
+    : ["6. 这份检出不是本次新建的，**不要删**它，也不要删任何别的检出。"];
+  if (!branchOk) {
+    return [
+      markerLine("merge", o.pr),
+      `PR #${o.pr} 的 head 分支名是 ${JSON.stringify(o.branch)}，不是能拼进 shell 命令的分支名（空 / 开头是 - / 含 .. / 含控制字符）。`,
+      "停下报告，不要合并、不要碰代码；把这个分支名原样报给用户看。",
+      ...step6,
+    ].join("\n");
+  }
   const lines = [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,
@@ -604,16 +622,7 @@ export function mergePrompt(o: {
     "3. 没有冲突就不要动代码，直接往下走。",
     `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（有失败就停下报告、不要合；仓库没接 CI 时会说没有 checks，那**不算全绿**，只能靠第 2 步真跑过的本地检查挡着 —— 一项都没跑成就停下报告，不要合）。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
     `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
-    o.created
-      ? [
-          "6. 删掉本次自动评审新建的那份检出（只删这一份）：",
-          `   - 先 \`pwd -P\` 看会话自己开在哪；在里面就不要删（删了会把自己弄断），报告取消即可。`,
-          hasTool
-            ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node ${toolQ} ${cwd}\`。`
-            : `   - 仓库里没有 tools/worktree-remove.mjs：先确认检出里没有指向外面的链接，再 \`git worktree remove ${cwd}\`。`,
-          "   - 不要加 `--force`。删不掉就停下报告、把检出留着，不要硬删。",
-        ].join("\n")
-      : "6. 这份检出不是本次新建的，**不要删**它，也不要删任何别的检出。",
+    ...step6,
     "只动这份检出和这个 PR：不要拉本地 main、不要删远端或本地分支、不要碰其它检出。",
   ];
   return lines.join("\n");
