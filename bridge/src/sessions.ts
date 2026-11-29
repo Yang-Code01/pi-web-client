@@ -5178,10 +5178,11 @@ export class SessionManager extends EventEmitter {
     // 挂着的审批仍按各自的规则，采样那一套不该先花力气去量一条马上要走的会话。
     await this.releaseArchivedSessions(cfg, active);
     const stats = await this.runtimeStats();
-    this.sleepOverCap(cfg, stats, active);
+    const totalAfterCap = this.sleepOverCap(cfg, stats, active);
     // 2 倍水位是最后一道保险：会话这边已经没有可睡的（或越睡越醒），只暂停自动评审的后续轮次，
     // 不取消正在跑的那一轮 —— 取消会把它变成「这一轮失败」，正是要避免的事。
-    if (cfg.autoReviewExempt && !stats.unavailable && stats.totalBytes !== null && stats.totalBytes > cfg.watermarkBytes * 2) {
+    // 用 sleepOverCap 睡完之后的剩余量，别拿睡之前的旧读数误判。
+    if (cfg.autoReviewExempt && !stats.unavailable && totalAfterCap > cfg.watermarkBytes * 2) {
       this.autoReview?.pauseForMemory();
     }
     this.emit("runtime", stats);
@@ -5272,21 +5273,21 @@ export class SessionManager extends EventEmitter {
    * the panel may say 「不可用」, the two rules next to this one do not need the numbers and still run.
    * One live pi always stays, so the bridge cannot reap its way to zero.
    */
-  private sleepOverCap(cfg: Lifecycle, stats: RuntimeStats, active: Set<string>): void {
+  private sleepOverCap(cfg: Lifecycle, stats: RuntimeStats, active: Set<string>): number {
     // One live pi is always left standing, so with one (or none) this level may not touch anything.
-    if (stats.running <= 1) return;
+    if (stats.running <= 1) return stats.totalBytes ?? 0;
     if (stats.unavailable || stats.totalBytes === null) {
       // D120 §6: a number we cannot trust is not a reason to guess. Say it and reap nobody.
       console.error("[lifecycle] 内存采样不可用：这一轮不按水位收会话");
-      return;
+      return stats.totalBytes ?? 0;
     }
-    if (stats.totalBytes <= cfg.watermarkBytes) return;
+    if (stats.totalBytes <= cfg.watermarkBytes) return stats.totalBytes;
     const protectMs = capProtectMs();
     let total = stats.totalBytes;
     let left = stats.running;
     // `stats.sessions` is longest-idle first, which is exactly the order to reap in.
     for (const row of stats.sessions) {
-      if (total <= cfg.watermarkBytes || left <= 1) return;
+      if (total <= cfg.watermarkBytes || left <= 1) return total;
       const session = this.sessions.get(row.id);
       // No bytes means the table did not list this pid: reaping it would not move the total.
       if (!session?.live || row.bytes === undefined) continue;
@@ -5300,6 +5301,7 @@ export class SessionManager extends EventEmitter {
       total -= row.bytes;
       left -= 1;
     }
+    return total;
   }
 
   async shutdown(): Promise<void> {
