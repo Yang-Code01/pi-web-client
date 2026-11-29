@@ -319,6 +319,12 @@ check("合并提示词：先解冲突、跑检查、合完删本次新建的检�
   assert.match(text, /--json state -q \.state/);
   assert.doesNotMatch(text, /--json merged/);
   assert.match(text, /git -C '.*' merge origin\//);
+  // 冲突后索引里是 unmerged，不 add 直接 commit 会被 git 拒；顺序也栓死：add → commit → push。
+  assert.match(text, /git -C '.*' add -A/);
+  assert.ok(
+    text.indexOf(" add -A") < text.indexOf("commit --no-edit") && text.indexOf("commit --no-edit") < text.indexOf("push origin '"),
+    "先 add、再 commit、最后 push",
+  );
   assert.match(text, /git -C '.*' push origin 'feat\/x'/);
   assert.match(text, /gh pr checks 747 --watch/, "推过代码要等新一轮 checks 跑完再合");
   // 不 cd 进去：shell cwd 不保证跨调用保留，cd 进别处会把 base 合进别的检出。
@@ -331,18 +337,26 @@ check("合并提示词：先解冲突、跑检查、合完删本次新建的检�
   assert.match(text, /不要拉本地 main/);
 });
 
-check("合并提示词：仓库里有删除脚本就点名用它，没有才退回裸 git worktree remove", () => {
+check("合并提示词：仓库里有删除脚本就点名用它，没有就停下不删（不用裸 git worktree remove）", () => {
   // 不能拿 "/repo" 当反例：Windows 上它解析到当前盘符根，机器上正好有那个目录时用例会无故变红。
   const bareRepo = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-auto-bare-"));
-  const bare = mergePrompt(mergeArgs({ repo: bareRepo }));
-  assert.match(bare, /没有 tools\/worktree-remove\.mjs/);
-  assert.match(bare, /git worktree remove/);
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-auto-repo-"));
-  fs.mkdirSync(path.join(repo, "tools"));
-  fs.writeFileSync(path.join(repo, "tools", "worktree-remove.mjs"), "");
-  const text = mergePrompt(mergeArgs({ repo }));
-  assert.match(text, /node '.*worktree-remove\.mjs'/, "有脚本时用 node 跑它");
-  assert.doesNotMatch(text, /git worktree remove/);
+  try {
+    const bare = mergePrompt(mergeArgs({ repo: bareRepo }));
+    assert.match(bare, /没有 tools\/worktree-remove\.mjs/);
+    // AGENTS.md：删 worktree 一律走脚本，裸 `git worktree remove` 会顺着合链接删主检出。
+    assert.doesNotMatch(bare, /再 `git worktree remove/);
+    assert.match(bare, /不要用裸 `git worktree remove`/);
+    assert.match(bare, /停下报告/);
+    fs.mkdirSync(path.join(repo, "tools"));
+    fs.writeFileSync(path.join(repo, "tools", "worktree-remove.mjs"), "");
+    const text = mergePrompt(mergeArgs({ repo }));
+    assert.match(text, /node '.*worktree-remove\.mjs'/, "有脚本时用 node 跑它");
+    assert.doesNotMatch(text, /git worktree remove/);
+  } finally {
+    fs.rmSync(bareRepo, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 check("合并提示词：分支名与路径进命令前先转义，危险分支名不拼命令", () => {
@@ -362,8 +376,8 @@ check("合并提示词：分支名与路径进命令前先转义，危险分支�
     const t = mergePrompt(mergeArgs({ branch: name }));
     assert.match(t, /push origin '/, `合法分支名 ${name} 应当能合`);
   }
-  // 分支名不合法时，本次新建的检出仍然要能被清掉，不能因为停在这一步就留个 worktree。
-  assert.match(dash, /worktree remove|worktree-remove/, "坏分支名下也要给出删检出的步骤");
+  // 分支名不合法时，本次新建的检出仍然要有第 6 步（能不能真删取决于仓库里有没有脚本）。
+  assert.match(dash, /删掉本次自动评审新建的那份检出/, "坏分支名下也要给出第 6 步");
 });
 
 check("合并提示词：检出不是本次新建的就明确不许删", () => {

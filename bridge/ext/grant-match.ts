@@ -38,7 +38,24 @@ export interface AutoGrant {
 export const GRANT_TTL_MS = 6 * 60 * 60 * 1000;
 
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
-const PUSH = /^\s*git\s+push\b/;
+/**
+ * `git push`，允许中间夹一个 `-C <路径>`（自动评审在 worktree 里做事，提示词发的是 `git -C <检出> push`）。
+ * 带 `-C` 时路径本身也要受授权约束（见 `dashC`），不然同一条分支名在别的仓库也能推。
+ */
+const PUSH = /^\s*git(?:\s+-C\s+(?:'[^']*'|"[^"]*"|\S+))?\s+push\b/;
+
+/** `git -C <路径> push …` 里的路径（引号里带转义解析不了时给哨兵，调用方一律拒）。 */
+const UNKNOWN_PATH = "\u0000-C";
+
+function dashC(cmd: string): string {
+  const m = /^\s*git\s+-C\s+('[^']*'|"[^"]*"|\S+)\s+push\b/.exec(cmd);
+  if (!m) return "";
+  const raw = m[1];
+  if (raw[0] !== "'" && raw[0] !== '"') return raw;
+  if (raw.length >= 2 && raw.at(-1) === raw[0]) return raw.slice(1, -1);
+  // 引号里带转义（`'it'\''s'`）这种解析不了：不猜路径，交给调用方拒（fail closed）。
+  return UNKNOWN_PATH;
+}
 const PR_MERGE = /^\s*gh\s+(?:-R\s+\S+\s+)?pr\s+merge\b/;
 const API_MERGE = /^\s*gh\s+api\b[^\n]*\/pulls\/(\d+)\/merge\b/;
 const FORCE = /(^|\s)(--force(-with-lease)?|-f)\b/;
@@ -101,13 +118,20 @@ export function currentBranch(cwd: string): string {
   }
 }
 
+/** 去掉一层包围的引号（提示词里的分支名是 `shq()` 单引号包裹的：`'feat/x'`）。 */
+const unq = (s: string) =>
+  s.length >= 2 && (s[0] === "'" || s[0] === '"') && s.at(-1) === s[0] ? s.slice(1, -1) : s;
+
 /** `git push` / `git push origin` / `git push -u origin feat/x` / `git push origin HEAD:feat/x` */
 function pushTargets(cmd: string): { ok: boolean; branches: string[] } {
   const rest = cmd.replace(PUSH, "").trim();
   if (FORCE.test(rest)) return { ok: false, branches: [] };
   if (BROAD.test(rest)) return { ok: false, branches: [] };
   if (REMOTE_EXEC.test(rest)) return { ok: false, branches: [] };
-  const tokens = rest.split(/\s+/).filter((t) => t && !t.startsWith("-"));
+  const tokens = rest
+    .split(/\s+/)
+    .filter((t) => t && !t.startsWith("-"))
+    .map(unq);
   // 第一个非选项 token 是远端；之后的都是 refspec
   const branches: string[] = [];
   for (const s of tokens.slice(1)) {
@@ -253,7 +277,11 @@ export function grantAllows(
     // 没有 refspec（`git push` / `git push origin`）= 推当前分支：当前分支必须就是授权的那条。
     if (!target.branches.length && head !== grant.branch) return false;
     // cwd 必须还在这个仓库里：同一条分支名在别的检出里也能存在。
-    return insideRepo(ctx.cwd ?? "", grant.repo);
+    if (!insideRepo(ctx.cwd ?? "", grant.repo)) return false;
+    // `git -C <路径> push`：推的是那个路径的仓库，所以它也得是同一个仓库（同一 worktree 算同一仓库）。
+    const dash = dashC(text);
+    if (dash === UNKNOWN_PATH) return false;
+    return dash === "" || insideRepo(dash, grant.repo);
   }
 
   if (!grant.pr) return false;

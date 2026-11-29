@@ -60,6 +60,19 @@ check("推别的分支：不放过", () => {
   assert.equal(allows("git push origin feat/review-auto feat/other"), false);
 });
 
+check("`git -C <检出> push`：同一个仓库的检出放过，别的仓库 / 解析不出的路径不放过", () => {
+  // 自动评审在 worktree 里做事，提示词发的是单引号包裹的 `git -C '…' push`。
+  assert.equal(allows(`git -C ${REPO} push origin feat/review-auto`), true);
+  assert.equal(allows(`git -C '${REPO}' push origin feat/review-auto`), true);
+  // 提示词实际发出去的就是这个形状（路径与分支名都是 shq() 单引号包裹的）。
+  assert.equal(allows(`git -C '${REPO}' push origin 'feat/review-auto'`), true);
+  assert.equal(allows(`git -C '${REPO}' push origin 'feat/other'`), false, "换了分支名照旧拒");
+  assert.equal(allows("git -C /elsewhere/repo push origin feat/review-auto"), false, "别的仓库不能借着 -C 推");
+  assert.equal(allows("git -C " + REPO + " push origin feat/review-auto", "feat/review-auto", grant(), "/elsewhere"), false, "cwd 也在别的仓库时就拒");
+  // 引号里带转义（`'it'\''s'`）解析不了：不猜，直接不放过（fail closed）。
+  assert.equal(allows("git -C '/tmp/it'\\''s' push origin feat/review-auto"), false);
+});
+
 check("强推 / 一次推全部 / 删远端分支：都不放过", () => {
   for (const cmd of [
     "git push --force origin feat/review-auto",
