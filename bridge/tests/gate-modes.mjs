@@ -51,8 +51,10 @@ setMode("ask");
   {
     const dashC = await call("bash", { command: "git -C '/tmp/wt/feat/x' push origin 'feat/x'" });
     const dashCSpaced = await call("bash", { command: 'git -C "/tmp/wt dir" push -u origin HEAD' });
+    const dashCTwice = await call("bash", { command: "git -C . -C '/tmp/wt/feat/x' push origin HEAD" });
     expect(dashC, { blocked: true, asked: true }, "git -C '…' push 要问");
     expect(dashCSpaced, { blocked: true, asked: true }, "git -C \"…\" push 也要问");
+    expect(dashCTwice, { blocked: true, asked: true }, "git -C . -C … push（重复 -C）也要问");
   }
 
   // 绕过路径：全局参数插在中间、GraphQL、并分支的 /merges、反斜杠续行。
