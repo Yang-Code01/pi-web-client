@@ -17,7 +17,7 @@ export function normVerdict(raw: unknown): VerdictKind | "" {
   const t = String(raw ?? "")
     .trim()
     .toLowerCase()
-    // 否定式常写成 `won't fix` / `won’t fix`：先去掉撒号，再统一空白与下划线
+    // 否定式常写成 `won't fix` / `won’t fix`：先去掉撇号，再统一空白与下划线
     .replace(/['’]/g, "")
     .replace(/[\s_]+/g, "-");
   if (VERDICT_KINDS.includes(t as VerdictKind)) return t as VerdictKind;

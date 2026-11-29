@@ -209,13 +209,6 @@ function bareReceiptStart(src: string): number {
 }
 
 /**
- * 流式期间用：末尾的回执围栏还在一行行写出来时，只画它前面的小结。
- * `delta()` 是逐段追加的，不先藏起来的话，用户在「正在修」的整段时间里看到的
- * 正是这次要消掉的那坨原始 JSON；流式中途断开时它还会一直留在气泡里。
- * 只认「回执形状」的开头（`{"verdicts":` / `[{"path":` …），正文里举例的
- * 普通代码块照旧实时显示。
- */
-/**
  * 从 start 到结尾是否还在一段 JSON 里（含只写到一半）。
  * 正文中间引一句 `{"verdicts": …}` 后面又接中文时返回 false —— 那段示例不该被藏起来。
  */
@@ -246,12 +239,19 @@ function jsonTailOnly(src: string, start: number): boolean {
     }
     // JSON 字符串外只允许数字、空白、结构符号与 true/false/null 的字母；
     // 中文等裸字符说明 JSON 已经结束、后面又接了正文。
-    if (/[\s0-9a-zA-Z+eE.,:\-]/.test(ch)) continue;
+    if (/[\s0-9.,:+\-]/.test(ch) || "truefalsn".includes(ch)) continue;
     return false;
   }
   return true;
 }
 
+/**
+ * 流式期间用：末尾的回执围栏还在一行行写出来时，只画它前面的小结。
+ * `delta()` 是逐段追加的，不先藏起来的话，用户在「正在修」的整段时间里看到的
+ * 正是这次要消掉的那坨原始 JSON；流式中途断开时它还会一直留在气泡里。
+ * 只认「回执形状」的开头（`{"verdicts":` / `[{"path":` …），正文里举例的
+ * 普通代码块照旧实时显示。
+ */
 export function streamingProse(text: string): string | null {
   const src = String(text ?? "");
   const opens = fenceOpens(src);
