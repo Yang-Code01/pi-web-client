@@ -591,12 +591,16 @@ function inFlight(t: Transfer): boolean {
 }
 
 /**
- * 这一次开页面期间真的在传过的那些 id。
+ * 这一次开页面期间「我发出去过 / 亲眼看着它开始传」的那些传输 id。
  *
  * 为什么要有它：传完了历史里会有真卡片顶掉占位；**传失败的永远不会**，直接撤掉只会让人觉得
- * 「刚才那个文件呢」。所以失败的留一张红卡在最后，但只留「我亲眼看着它开始传的」那几条 ——
- * `/transfers` 会把失败记录留到 peer 重启（最多 20 条），不设这个闸，隔天打开会话尾巴上就是
- * 一串昨天半夜的红卡。
+ * 「刚才那个文件呢」。所以失败的留一张红卡在最后，但只留这一批 id —— `/transfers` 会把失败
+ * 记录留到 peer 重启（最多 20 条），不设这个闸，隔天打开会话尾巴上就是一串昨天半夜的红卡。
+ *
+ * 记账有两个入口：轮询里看到还在传（收别人的那次），以及**自己刚按了「发送」并拿到 id**
+ * （`sendStaged()`）—— 后者不能省：像「发给已离线的 1:1 联系人」「只读更新组」「不在名册」
+ * 这类失败在 `Files.run()` 开头就抛，状态从 sending 直接跳到 failed，1.2 秒一轮的轮询一次都
+ * 看不到它 sending，只靠轮询记账的话对话里既没有占位也没有红卡，人就彻底不知道没发出去。
  */
 const seenInFlight = new Set<string>();
 
@@ -3418,7 +3422,6 @@ function sendingNode(t: Transfer): HTMLElement {
   const mine = t.direction === "out";
   const key = mine ? myId() : t.peerId;
   const msg = h("div", `msg${mine ? " mine" : ""}`);
-  msg.dataset.sending = t.id;
   msg.append(avatar(nameOf(key), key));
   const box = h("div", "b");
   const card = h("div", "fsend");
@@ -4218,18 +4221,23 @@ function paintTray(): void {
 }
 
 async function sendStaged(peer: string, item: Staged): Promise<void> {
+  let id = "";
   if (item.path) {
-    await postJson("/api/peer/sendfile", { peer, path: item.path, name: item.name });
-    return;
+    const sent = (await postJson("/api/peer/sendfile", { peer, path: item.path, name: item.name })) as { id?: string };
+    id = sent.id ?? "";
+  } else if (item.blob) {
+    const res = await fetch(`/api/peer/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(item.name)}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: item.blob,
+    });
+    const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    id = data.id ?? "";
   }
-  if (!item.blob) return;
-  const res = await fetch(`/api/peer/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(item.name)}`, {
-    method: "POST",
-    headers: { "content-type": "application/octet-stream" },
-    body: item.blob,
-  });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  // 记下「这一条是我发出去的」：它万一在下一轮轮询之前就失败，占位才认得出来该留一张红卡
+  //（见 seenInFlight 的注释）。
+  if (id) seenInFlight.add(id);
 }
 
 async function copyText(text: string): Promise<void> {

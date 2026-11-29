@@ -9,9 +9,12 @@
  *
  *   1. 正在发的大文件在对话里有一条「发送中」，写着百分比与进度条，左栏那一行也写「发送中 12%」。
  *   2. 进度往前走了，那条原地改字、改条，**不整段重画对话**（输入框里打的字还在）。
- *   3. 发图片时先拿本机那份字节当缩略图（`/api/peer/file?id=<传输 id>`），不是空白框。
- *   4. 传完、历史里出现真卡片之后，占位那条消失、只剩一张真卡片（不重复画）。
+ *   3. 发图片时先拿本机那份字节当缩略图（`/api/peer/file?id=<传输 id>`），不是空白框；
+ *      取不到时退回 16px 居中的图标（不能按 64px 铺满那格）。
+ *   4. 传完、历史里出现真卡片之后，占位那条消失、只剩一张真卡片（不重复画）；传失败的那条
+ *      原地变红、写清原因；重开页面不会把旧失败又翻出来。
  *   5. 收别人的大文件时那条写「接收中」。
+ *   6. 连轮询都没看见 `sending` 的那种失败（对方离线 / 只读群，`run()` 开头就抛）也要留红卡。
  *
  * 用法：node probes/peer-send-progress.mjs   （先 npm run build:web）
  */
@@ -97,6 +100,29 @@ const PIC = {
   status: "sending",
   at,
 };
+/** 连轮询都没看见 sending 的那一类失败（对方离线 / 只读群 / 不在名册）。 */
+const QUICK_FAIL = {
+  id: "tquickfail-0000-4000-8000-000000000005",
+  peerId: ZHANG,
+  direction: "out",
+  name: "大包.zip",
+  size: 80 * MB,
+  bytes: 0,
+  status: "failed",
+  error: "这个人已经不在线了",
+  at,
+};
+/** 缩略图取不到的那一条：用它量「兜底图标」有没有尺寸（评审 3）。 */
+const NO_ICON = {
+  id: "tnoicon00-0000-4000-8000-000000000006",
+  peerId: ZHANG,
+  direction: "out",
+  name: "坏图.png",
+  size: 1 * MB,
+  bytes: 0,
+  status: "sending",
+  at,
+};
 const INCOMING = {
   id: "tbarecomi-0000-4000-8000-000000000003",
   peerId: ZHANG,
@@ -113,6 +139,7 @@ const live = new Set();
 const historyFiles = [];
 
 let transfersHits = 0;
+let sentFile = null;
 const browser = await chromium.launch();
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -165,7 +192,23 @@ try {
       transfersHits += 1;
       body = { transfers: [...live], free: 1e12 };
     } else if (p === "/api/peer/messages") body = { entries: [textEntry, ...historyFiles] };
-    else if (p === "/api/peer/file") {
+    else if (p === "/api/peer/fs")
+      body = {
+        ok: true,
+        path: "/pick",
+        parent: null,
+        roots: [],
+        places: [],
+        entries: [{ name: "大包.zip", path: "/pick/大包.zip", dir: false, size: 80 * MB, mtime: at, mime: "application/zip" }],
+      };
+    else if (p === "/api/peer/sendfile") {
+      sentFile = JSON.parse(req.postData() ?? "{}");
+      body = { ok: true, id: QUICK_FAIL.id };
+    }
+    else if (p === "/api/peer/file" && q.get("id") === NO_ICON.id) {
+      route.fulfill({ status: 404, contentType: "text/plain", body: "no such file" }).catch(() => {});
+      return;
+    } else if (p === "/api/peer/file") {
       // 本机那份字节：发图片时缩略图就取它（`<img src>`，不是 JSON）。
       route
         .fulfill({
@@ -226,6 +269,23 @@ try {
   const picText = picShown ? (await picBubble.innerText()).replace(/\s+/g, " ").trim() : "";
   check("发图片时那条自己带缩略图", Boolean(picSrc) && picSrc.includes(`id=${PIC.id}`), `src=${picSrc}`);
   check("图片那条也写文件名与进度", /30%/.test(picText) && picText.includes(PIC.name), picText);
+
+  // ---- 4b. 缩略图取不到：兜底图标要有尺寸、居中、走 --dim，不能按 64px 铺满 ----
+  live.add(NO_ICON);
+  const noIcon = page.locator(`.stream .fsend[data-tid="${NO_ICON.id}"]`);
+  await until(async () => (await noIcon.locator(".thumb svg").count()) === 1);
+  const iconBox = (await noIcon.locator(".thumb svg").boundingBox()) ?? null;
+  const thumbBox = (await noIcon.locator(".thumb").boundingBox()) ?? null;
+  const centered =
+    iconBox && thumbBox
+      ? Math.abs(iconBox.x + iconBox.width / 2 - (thumbBox.x + thumbBox.width / 2)) <= 2 &&
+        Math.abs(iconBox.y + iconBox.height / 2 - (thumbBox.y + thumbBox.height / 2)) <= 2
+      : false;
+  check(
+    "缩略图坏了退回 16px 居中的图标",
+    Boolean(iconBox) && iconBox.width >= 12 && iconBox.width <= 20 && centered,
+    `svg=${iconBox ? `${Math.round(iconBox.width)}×${Math.round(iconBox.height)}` : "没有兜底图标"}，居中=${centered}`,
+  );
 
   // ---- 5. 收别人的大文件：写「接收中」 ----
   INCOMING.bytes = Math.round(INCOMING.size * 0.45);
@@ -292,6 +352,28 @@ try {
   await page.waitForTimeout(1600);
   const ghosts = await page.locator(".stream .fsend").count();
   check("重开页面后不复活旧失败", ghosts === 0, `还剩 ${ghosts} 条占位`);
+
+  // ---- 7. 连轮询都没看见的那类失败：自己刚发出去的那条也要留红卡 ----
+  // 「发给已离线的人 / 只读更新组 / 不在名册」在 Files.run() 开头就抛，状态从 sending 直接跳到
+  // failed —— 1.2 秒一轮的轮询一次都看不到它 sending。这一段的 /transfers 里从头到尾只有最后
+  // 那个 failed 版本，所以能绿的只有「自己发出去的 id 记过账」这一条路。
+  live.clear();
+  await page.click('#main button[title="发文件"]');
+  await page.waitForSelector('#files li:has-text("大包.zip")', { timeout: 15000 });
+  await page.click('#files li:has-text("大包.zip")');
+  await page.click("#picker-send");
+  await page.click("#main button.send");
+  for (let i = 0; i < 60 && !sentFile; i++) await page.waitForTimeout(50);
+  check("选择器里挑的文件真的走了 sendfile", sentFile?.path === "/pick/大包.zip", JSON.stringify(sentFile));
+  live.add(QUICK_FAIL);
+  const quickBubble = page.locator(`.stream .fsend[data-tid="${QUICK_FAIL.id}"]`);
+  const quickShown = await until(async () => (await quickBubble.count()) === 1);
+  const quickText = quickShown ? (await quickBubble.innerText()).replace(/\s+/g, " ").trim() : "";
+  check(
+    "没被轮询看见 sending 的失败也留一张红卡",
+    quickShown && /发送失败/.test(quickText) && /不在线/.test(quickText),
+    quickText || "（没有 .fsend）",
+  );
 
   await page.screenshot({ path: path.join(REPO, ".scratch", "shots", "peer-send-progress.png") });
   await ctx.close();
