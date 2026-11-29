@@ -21,8 +21,12 @@ const {
   clampRounds,
   clampRoundsForEdit,
   convMergeFlag,
+  convProblems,
   convRemote,
   EMPTY_CONV,
+  layoutInsideRepo,
+  layoutOk,
+  remoteNameOk,
   mergeResult,
   dismissalMarks,
   fixPrompt,
@@ -378,6 +382,36 @@ check("约定：认不出的值退回默认（不抛，也不把垃圾拼进提�
   assert.equal(normalizeConventions({ worktree: "../worktrees/{repo}/{branch}" }).worktree, "../worktrees/{repo}/{branch}");
   assert.equal(normalizeConventions({ check: "x".repeat(500) }).check.length, 200, "单格有长度上限");
   assert.equal(normalizeConventions({ mergeMethod: "rebase" }).mergeMethod, "rebase");
+});
+
+check("约定：落在主检出里面的布局模板不能用（会变成主检出的未跟踪文件）", () => {
+  // 相对模板以主检定为根：这几条都会把检出建在主检出**里面**
+  for (const tpl of ["{branch}", "worktrees/{branch}", "a/../{branch}", "./x/{branch}"]) {
+    assert.equal(layoutInsideRepo(tpl), true, tpl);
+    assert.equal(layoutOk(tpl), false, tpl);
+    assert.equal(convProblems({ worktree: tpl }).worktree, "inside", tpl);
+  }
+  // 这些是跑到外面去的（默认那句、{parent}、绝对路径、`..` 用够）
+  for (const tpl of ["../{repo}-wt/{branch}", "{parent}/wt/{branch}", "/tmp/wt/{branch}", "../x/{branch}"]) {
+    assert.equal(layoutInsideRepo(tpl), false, tpl);
+    assert.equal(layoutOk(tpl), true, tpl);
+  }
+  // 没填算能用（= 默认布局）；没 {branch} 是另一条理由
+  assert.equal(layoutOk(""), true);
+  assert.equal(convProblems({ worktree: "foo/bar" }).worktree, "no-branch");
+});
+
+check("约定：远端名按 git 能用的放行，只拦真的会出事的字符", () => {
+  // 以前只放行 [A-Za-z0-9._-/]：`@`、`+`、中文都被判非法，而提示语写的是「不能带空格或引号」
+  for (const ok of ["", "origin", "up-stream", "team/up", "user@host:x", "u+1", "上游"]) {
+    assert.equal(remoteNameOk(ok), true, ok);
+    assert.equal(normalizeConventions({ remote: ok }).remote, ok.trim(), ok);
+  }
+  for (const bad of ["up stream", 'a"b', "a'b", "a;b", "a&&b", "a$b", "a\\b"]) {
+    assert.equal(remoteNameOk(bad), false, bad);
+    assert.equal(normalizeConventions({ remote: bad }).remote, "", bad);
+    assert.equal(convProblems({ remote: bad }).remote, "chars", bad);
+  }
 });
 
 check("约定：老状态（没有 conv 这一格）读出来补默认", () => {

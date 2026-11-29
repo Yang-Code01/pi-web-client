@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convStoreKey, CONV_EMPTY } =
+const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convProblems, convStoreKey, CONV_EMPTY } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -209,12 +209,15 @@ test("底行：已经停下但缺 endedAt 的记录，用时不再一直往上�
 test("仓库约定：认不出的值退回默认（与桥端 normalizeConventions 同口径）", () => {
   assert.deepEqual(convClean(undefined), CONV_EMPTY);
   assert.deepEqual(convClean({ remote: "up stream", mergeMethod: "ff", worktree: "../wt", check: "  " }), CONV_EMPTY);
-  assert.deepEqual(convClean({ check: "go test ./...", remote: "upstream", mergeMethod: "squash", worktree: "src/{repo}-wt/{branch}" }), {
+  assert.deepEqual(convClean({ check: "go test ./...", remote: "upstream", mergeMethod: "squash", worktree: "../{repo}-wt/{branch}" }), {
     check: "go test ./...",
     remote: "upstream",
     mergeMethod: "squash",
-    worktree: "src/{repo}-wt/{branch}",
+    worktree: "../{repo}-wt/{branch}",
   });
+  // 落在主检出里面的布局与「带空格的远端名」一样：清洗时退回默认（面板上另有红字挡住开始）
+  assert.equal(convClean({ worktree: "{repo}-wt/{branch}" }).worktree, "");
+  assert.equal(convProblems({ worktree: "{repo}-wt/{branch}" }).worktree, "inside");
   // 长度上限与桥端同一个数：面板先截，省得看着像填进去了
   assert.equal(convClean({ check: "x".repeat(500) }).check.length, 200);
 });

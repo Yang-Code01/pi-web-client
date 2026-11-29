@@ -34,50 +34,28 @@ export interface AutoModelRef {
   label: string;
 }
 
-export type MergeMethod = "merge" | "squash" | "rebase";
+// 「仓库约定」的规则只有一份，住在桥端 `review-conv.ts`（与 `review-verdicts.ts` 同一个路数）：
+// 面板与桥分开实现时，加一种合并方式或改一次远端名规则，漏改一边就会出现「面板说没问题、
+// 桥静默退回默认」—— 远端回到 origin、检出建到默认位置，用户看到什么就不算什么。
+import {
+  CONV_MAX_LEN,
+  EMPTY_CONV,
+  MERGE_METHODS,
+  convProblems,
+  layoutInsideRepo,
+  layoutOk,
+  mergeMethodLabel,
+  normalizeConventions,
+  remoteNameOk,
+} from "../../bridge/src/review-conv.ts";
+import type { AutoConventions, ConvProblems, MergeMethod } from "../../bridge/src/review-conv.ts";
 
-/**
- * 「这个仓库的约定」（桥端 `AutoConventions` 的页面镜像，D462 的「仓库约定」补记）。
- * 四项都可以**留空 = 用默认那句**（`typecheck / 相关单测`、`origin`、merge commit、`../<repo>-wt/<分支>`），
- * 所以不填跟以前一字不差；拼进提示词与 git 命令的判定在桥端（`normalizeConventions`）。
- */
-export interface AutoConventionsView {
-  check: string;
-  remote: string;
-  mergeMethod: MergeMethod;
-  worktree: string;
-}
-
-export const CONV_EMPTY: AutoConventionsView = { check: "", remote: "", mergeMethod: "merge", worktree: "" };
-/** 与桥端 `CONV_MAX_LEN` 同值：太长的那两格本来也会被截断，面板先截省得看着像填进去了。 */
-export const CONV_MAX_LEN = 200;
-const REMOTE_OK = /^[A-Za-z0-9._\-/]+$/;
-
-/**
- * 面板 / localStorage 来的那半截约定 → 能发出去的值。与桥端 `normalizeConventions` 同口径：
- * 认不出的（远端名带空格、模板里没有 `{branch}`、mergeMethod 是别的值）一律退回默认。
- */
-export function convClean(raw: unknown): AutoConventionsView {
-  const r = (raw ?? {}) as Record<string, unknown>;
-  const text = (v: unknown): string => String(v ?? "").trim().slice(0, CONV_MAX_LEN);
-  const remote = text(r.remote);
-  const worktree = text(r.worktree);
-  const mm = r.mergeMethod;
-  return {
-    check: text(r.check),
-    remote: REMOTE_OK.test(remote) ? remote : "",
-    mergeMethod: mm === "squash" || mm === "rebase" ? mm : "merge",
-    worktree: worktree.includes("{branch}") ? worktree : "",
-  };
-}
-
-/**
- * 合并方式在面板上的叫法：自动合并那句与分段按钮共用这一份 —— 各写一遍的话，改文案或加一种
- * 合并方式时总会漏一处，同一项就出现两种叫法。
- */
-export function mergeMethodLabel(m: MergeMethod): string {
-  return m === "merge" ? "merge commit" : m;
-}
+export { CONV_MAX_LEN, MERGE_METHODS, convProblems, layoutInsideRepo, mergeMethodLabel };
+export type { ConvProblems, MergeMethod };
+/** 面板侧沿用这两个名字：与桥端同一份实现，`convClean` = 桥的 `normalizeConventions`。 */
+export const CONV_EMPTY = EMPTY_CONV;
+export const convClean = normalizeConventions;
+export type AutoConventionsView = AutoConventions;
 
 /** 这套约定存在哪：按评审目录分开记（同一个仓库下次打开面板就填好，跨仓库不串）。 */
 export function convStoreKey(dir: string): string {
@@ -573,6 +551,7 @@ export class AutoSettingsSheet {
   private readonly panel: HTMLElement;
   private readonly body: HTMLElement;
   private readonly start: HTMLButtonElement;
+  private footNote!: HTMLElement;
   private readonly values: AutoSettingsValues;
   private readonly opts: AutoSettingsOpts;
   private popEsc: (() => void) | null = null;
@@ -620,12 +599,16 @@ export class AutoSettingsSheet {
     this.body = el("div", "rv-auto-sheet-body");
 
     const foot = el("footer", "rv-auto-sheet-foot");
-    const note = el("span", "rv-auto-foot-note", editing ? tr("已经开始的轮次不动；改的是后面的模型与上限") : tr("最少 2 轮：同一份 diff 上两家各签收一次"));
+    this.footNote = el("span", "rv-auto-foot-note", "");
+    const note = this.footNote;
     const right = el("div", "rv-auto-foot-right");
     this.start = el("button", "btn primary", editing ? tr("保存后续轮次") : tr("开始自动评审")) as HTMLButtonElement;
     this.start.type = "button";
     this.start.onclick = () => {
       if (!this.values.models.b.model) return;
+      // 约定里有填了但认不出的值就不开始：`convClean` 会把它们换成默认，等于**用户看到的**
+      // 与真正生效的不是一回事（远端回到 origin、检出建到默认位置），而且事后没有任何提示。
+      if (this.convBlocked()) return;
       this.opts.onStart({ models: { a: { ...this.values.models.a }, b: { ...this.values.models.b } }, maxRounds: this.values.maxRounds, autoMerge: this.values.autoMerge && this.opts.canMerge, conv: convClean(this.values.conv) });
     };
     right.append(this.start);
@@ -779,7 +762,28 @@ export class AutoSettingsSheet {
     );
 
     this.body.append(top, conv, preview);
-    this.start.disabled = !this.values.models.a.model || !this.values.models.b.model;
+    this.syncConvGate();
+  }
+
+  /** 约定里有「填了但认不出」的格子（规则与桥端同一份：`convProblems`）。 */
+  private convBlocked(): boolean {
+    const p = convProblems(this.values.conv);
+    return Boolean(p.remote || p.worktree);
+  }
+
+  /**
+   * 约定填错时挡住「开始」并把底注换成原因。**输入时就调**：`render()` 只在挑模型 / 切自动合并时
+   * 重画，光靠它的话红字出来了、按钮还是能按。
+   */
+  private syncConvGate(): void {
+    const blocked = this.convBlocked();
+    this.start.disabled = !this.values.models.a.model || !this.values.models.b.model || blocked;
+    if (!this.footNote) return;
+    this.footNote.textContent = blocked
+      ? tr("先把「仓库约定」里标红的那格改对再开始：填错的值不会生效")
+      : this.editing()
+        ? tr("已经开始的轮次不动；改的是后面的模型与上限")
+        : tr("最少 2 轮：同一份 diff 上两家各签收一次");
   }
 
   /**
@@ -811,6 +815,7 @@ export class AutoSettingsSheet {
         err.textContent = msg;
         err.hidden = !msg;
         input.classList.toggle("bad", Boolean(msg));
+        this.syncConvGate();
       };
       // 不在这里 render()：每敲一个字重建一次输入框会把焦点与光标位置丢掉。
       input.oninput = () => {
@@ -823,13 +828,12 @@ export class AutoSettingsSheet {
     };
     grid.append(
       text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
-      text(tr("推送远端"), this.values.conv.remote, "origin", (v) => { this.values.conv.remote = v; }, (v) => {
-        const t = v.trim();
-        return t && !REMOTE_OK.test(t) ? tr("远端名不能带空格或引号：否则按 origin 算") : "";
-      }),
+      text(tr("推送远端"), this.values.conv.remote, "origin", (v) => { this.values.conv.remote = v; }, (v) =>
+        remoteNameOk(v) ? "" : tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 origin 算"),
+      ),
       text(tr("新建检出放在"), this.values.conv.worktree, "../{repo}-wt/{branch}", (v) => { this.values.conv.worktree = v; }, (v) => {
-        const t = v.trim();
-        return t && !t.includes("{branch}") ? tr("模板里要含 {branch}：否则按默认布局建") : "";
+        if (layoutOk(v)) return "";
+        return layoutInsideRepo(v) ? tr("不能建在主检出里面：模板里加个 .. 或 {parent} 换到外面") : tr("模板里要含 {branch}：否则按默认布局建");
       }),
     );
     // 这里**不能**用 `<label>`：label 会关联到第一个可标注后代（就是 merge 那颗按钮），
@@ -837,7 +841,7 @@ export class AutoSettingsSheet {
     const segWrap = el("div", "rv-auto-inp");
     segWrap.append(el("span", "k", tr("合并方式")));
     const seg = el("div", "rv-auto-seg");
-    for (const m of ["merge", "squash", "rebase"] as const) {
+    for (const m of MERGE_METHODS) {
       const b = el("button", `rv-auto-segb ${this.values.conv.mergeMethod === m ? "on" : ""}`, mergeMethodLabel(m)) as HTMLButtonElement;
       b.type = "button";
       b.disabled = readOnly;

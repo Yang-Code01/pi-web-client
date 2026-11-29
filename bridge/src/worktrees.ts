@@ -112,7 +112,8 @@ export const DEFAULT_LAYOUT = "../{repo}-wt/{branch}";
  * 新建检出放哪。`layout` 是仓库约定里的模板（`AutoConventions.worktree`），认三个占位符：
  *   `{parent}` 主检出的上一级、`{repo}` 主仓目录名、`{branch}` 分支名
  * 相对模板以**主检出目录**为根（`../{repo}-wt/{branch}` 就是「在主检出旁边」，与 AGENTS 的约定同形），
- * 绝对路径原样用；留空 / 不含 `{branch}` 的模板退回 `DEFAULT_LAYOUT`。
+ * 绝对路径原样用；留空 / 不含 `{branch}` 的模板退回 `DEFAULT_LAYOUT`，解析后落在主检出**里面**的
+ * 直接报错（`layout_inside_repo`）。
  *
  * 以前这里只有 `../<repo>-wt/<branch>` 一份写死的布局（本仓库的 AGENTS 约定），别的项目用它
  * 就会在旁边凭空多出一个 `<repo>-wt/`：现在可以按仓库改。
@@ -128,7 +129,15 @@ export function checkoutPathFor(dir: string, branch: string, layout?: string): s
     .split("{parent}").join(parent)
     .split("{repo}").join(repo)
     .split("{branch}").join(want);
-  return path.resolve(root, out);
+  const abs = path.resolve(root, out);
+  // 落在主检出**里面**的模板（`{branch}`、`worktrees/{branch}`）：`git worktree add` 会成功，但那份
+  // 检出的全部文件在主检出的 `git status` 里是未跟踪文件 —— 后面的 diff / 构建 / 清理会把它当成本仓
+  // 内容。直接报错（不静默退回默认：用户以为换过位置了）。
+  const rel = path.relative(root, abs);
+  if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+    fail("layout_inside_repo", `布局模板不能把检出建在主检出里面（${abs}）：模板里写个 .. 或 {parent} 换到外面去`);
+  }
+  return abs;
 }
 
 function hasLocalBranch(dir: string, branch: string): boolean {

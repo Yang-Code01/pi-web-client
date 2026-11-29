@@ -90,12 +90,17 @@ await check("checkoutPathFor：布局模板认 {parent} / {repo} / {branch}（�
   // 主检出是 <root>/widgets：相对模板以它为根（`../` 就是主检出旁边），{parent} 是再上一级。
   const here = path.join(fs.realpathSync(root), "widgets");
   const parent = fs.realpathSync(root);
-  assert.equal(checkoutPathFor(repo, "feat/one", "worktrees/{repo}/{branch}"), path.join(here, "worktrees", "widgets", "feat/one"));
+  assert.equal(checkoutPathFor(repo, "feat/one", "../worktrees/{repo}/{branch}"), path.join(parent, "worktrees", "widgets", "feat/one"));
   assert.equal(checkoutPathFor(repo, "feat/one", "../worktrees/{branch}"), path.join(parent, "worktrees", "feat/one"));
   assert.equal(checkoutPathFor(repo, "feat/one", "{parent}/flat/{branch}"), path.join(parent, "flat", "feat/one"));
   assert.equal(checkoutPathFor(repo, "feat/one", "/tmp/pi-web-layout/{branch}"), path.resolve("/tmp/pi-web-layout/feat/one"));
   // 没有 {branch} 的模板认不出该建哪份检出：退回默认布局，别在别的目录里乱建。
   assert.equal(checkoutPathFor(repo, "feat/one", "../wt"), path.join(parent, "widgets-wt", "feat/one"));
+  // 落在主检出**里面**的模板（`{branch}` / `worktrees/{branch}`）直接报错：建成功了那些文件会变成
+  // 主检出的未跟踪内容。不静默退回默认 —— 用户以为换过位置了。
+  for (const tpl of ["{branch}", "worktrees/{branch}", "a/../{branch}"]) {
+    assert.throws(() => checkoutPathFor(repo, "feat/one", tpl), /主检出里面/, tpl);
+  }
 });
 
 let made = "";
@@ -120,9 +125,9 @@ await check("ensureCheckout：本地没有这条分支时说清楚，不凭空�
 
 git(repo, ["branch", "feat/two"]);
 await check("ensureCheckout：建在哪由仓库约定说了算（不是写死的路径）", () => {
-  const out = ensureCheckout(repo, "feat/two", { layout: "flat-wt/{branch}" });
+  const out = ensureCheckout(repo, "feat/two", { layout: "../flat-wt/{branch}" });
   assert.equal(out.created, true);
-  assert.equal(out.path, path.join(fs.realpathSync(root), "widgets", "flat-wt", "feat/two"));
+  assert.equal(out.path, path.join(fs.realpathSync(root), "flat-wt", "feat/two"));
   assert.equal(git(out.path, ["rev-parse", "--abbrev-ref", "HEAD"]), "feat/two");
 });
 

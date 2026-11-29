@@ -23,6 +23,12 @@ import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+import { convMergeFlag, convRemote, normalizeConventions } from "./review-conv.ts";
+import type { AutoConventions, MergeMethod } from "./review-conv.ts";
+
+// 「仓库约定」的规则住在 `review-conv.ts`（页面也引那一份）：这里转出去，调用方仍然只认本模块。
+export { CONV_MAX_LEN, EMPTY_CONV, MERGE_METHODS, convMergeFlag, convRemote, convProblems, layoutInsideRepo, layoutOk, mergeMethodLabel, normalizeConventions, remoteNameOk } from "./review-conv.ts";
+export type { AutoConventions, ConvProblems, MergeMethod } from "./review-conv.ts";
 
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
 // 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
@@ -45,30 +51,6 @@ export interface AutoScope {
   target: string;
   commit: string;
   pr: number;
-}
-
-export type MergeMethod = "merge" | "squash" | "rebase";
-
-/**
- * 「这个仓库的约定」（D462 的「仓库约定」补记）：以前这几条是按本仓库 + GitHub 写死在提示词里的 ——
- * `typecheck / 相关单测`、`origin`、`gh pr merge --merge`、`../<repo>-wt/<分支>`。换一个项目
- * 要么命令跑错、要么推到错的远端、要么在旁边凭空建出一份 worktree。
- *
- * 每一项**留空 = 用默认那句**，所以不填跟以前的行为一字不差；面板（`AutoSettingsSheet`）只负责
- * 把用户写的填进来，判定全在 `normalizeConventions()`。
- */
-export interface AutoConventions {
-  /** 改完跑什么检查；空 = 默认那句「与改动相关的检查（typecheck / 相关单测）」。 */
-  check: string;
-  /** 推到哪个远端；空 = `origin`。 */
-  remote: string;
-  /** 合并方式（`gh pr merge --<method>`）；认不出 = `merge`。 */
-  mergeMethod: MergeMethod;
-  /**
-   * 新建检出的布局模板；空 = `../<repo>-wt/<branch>`。认 `{parent}`（主检出的上一级）、
-   * `{repo}`（主仓目录名）、`{branch}` 三个占位符，必须含 `{branch}`（否则退回默认布局）。
-   */
-  worktree: string;
 }
 
 export interface AutoConfig extends AutoScope {
@@ -264,43 +246,6 @@ export const DEFAULT_MAX_ROUNDS = 10;
 
 /** 注入进会话的那段话的抬头标记：页面靠它把长提示词折成一张轮次卡。 */
 export const AUTO_MARK = "[pi-web:auto]";
-
-export const MERGE_METHODS: readonly MergeMethod[] = ["merge", "squash", "rebase"];
-/** 约定每一格的长度上限：这两句会被拼进提示词，别让人把整段话塞进去。 */
-export const CONV_MAX_LEN = 200;
-/** 留空的约定（= 一切照旧）。 */
-export const EMPTY_CONV: AutoConventions = { check: "", remote: "", mergeMethod: "merge", worktree: "" };
-
-/** 远端名只认一个普通的 ref 前缀：带空格 / 引号的照 git 的规矩本来也不合法，直接当没填。 */
-const REMOTE_OK = /^[A-Za-z0-9._\-/]+$/;
-
-/**
- * 面板 / 盘上来的那半截约定 → 能直接拼进提示词与 git 命令的值。
- * 认不出的（老状态没有 `conv`、手改过的 json、`mergeMethod: "ff"`）一律退回默认，不抛。
- */
-export function normalizeConventions(raw: unknown): AutoConventions {
-  const r = (raw ?? {}) as Record<string, unknown>;
-  const text = (v: unknown): string => String(v ?? "").trim().slice(0, CONV_MAX_LEN);
-  const remote = text(r.remote);
-  const worktree = text(r.worktree);
-  return {
-    check: text(r.check),
-    remote: REMOTE_OK.test(remote) ? remote : "",
-    mergeMethod: MERGE_METHODS.includes(r.mergeMethod as MergeMethod) ? (r.mergeMethod as MergeMethod) : "merge",
-    // 模板里没有 `{branch}` 就认不出该建哪份检出：退回默认布局，别在别的目录里乱建。
-    worktree: worktree.includes("{branch}") ? worktree : "",
-  };
-}
-
-/** push / ls-remote 用的远端名（约定留空就是 `origin`）。 */
-export function convRemote(conv: AutoConventions | undefined): string {
-  return conv?.remote || "origin";
-}
-
-/** `gh pr merge` 的那个参数（`--merge` / `--squash` / `--rebase`）。 */
-export function convMergeFlag(conv: AutoConventions | undefined): string {
-  return `--${conv?.mergeMethod || "merge"}`;
-}
 
 export function clampRounds(n: unknown): number {
   const v = Math.floor(Number(n) || 0);
