@@ -615,7 +615,8 @@ export const githubApi = {
     ),
   /** 聊天里的链接卡只要一行（一次 REST，不拉文件差异）。仓库直接拿链接里的那个，不按会话算。 */
   card: (repo: string, number: number, kind: "pull" | "issue" = "pull") =>
-    req<{ ok: boolean; pull?: PullRow; issue?: IssueRow }>(
+    // issue 撞上 PR 号时桥明确回 `issue: null`（不是缺字段）：类型得照实写。
+    req<{ ok: boolean; pull?: PullRow | null; issue?: IssueRow | null }>(
       `/api/github/card?repo=${encodeURIComponent(repo)}&number=${number}${kind === "issue" ? "&kind=issue" : ""}`,
     ),
   /** 列表第二颗页签：本仓库所有开着的 issue（桥已经把 PR 滤掉）。 */

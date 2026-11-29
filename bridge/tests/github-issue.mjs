@@ -96,6 +96,18 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => rows.pull(2000 + i))));
     return;
   }
+  // 翻到第二页才坏掉的仓库：第一页已经有真 issue，第二页 403（额度用完）。
+  if (url.pathname === "/repos/acme/flaky/issues") {
+    if (url.searchParams.get("page") === "1") {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        link: '<https://api.github.com/repos/acme/flaky/issues?page=2>; rel="next"',
+      });
+      res.end(JSON.stringify([rows.issue(21), ...Array.from({ length: 99 }, (_, i) => rows.pull(3000 + i))]));
+      return;
+    }
+    return send(403, { message: "API rate limit exceeded" });
+  }
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
   if (url.pathname === "/repos/acme/demo/pulls/8") return send(200, rows.pull(8));
@@ -200,10 +212,10 @@ test("卡片：kind=issue 撞上 PR 号时不给 issue 标题（不能把 PR 报
   // `/issues/8` 也返回对象，但它是 PR：按 issue 行缓存会把标题、标签、评论数都算错一套。
   assert.equal(r.body.issue, null);
   assert.equal(r.body.pull, undefined);
-  // 读完这一次就够，不缓存：缓存了下一张卡还会拿到同一条错数据。
+  // 第二次直接吃缓存：`issue: null` 本身就是正确答案，不用再打一次 REST。
   const again = await call(getCard, { repo: "acme/demo", number: "8", kind: "issue" });
   assert.equal(again.body.issue, null);
-  assert.equal(seen.filter((p) => p === "/repos/acme/demo/issues/8").length, 2);
+  assert.equal(seen.filter((p) => p === "/repos/acme/demo/issues/8").length, 1);
 });
 
 test("issue 列表：PR 占满前一页时继续翻，不许把名单滤成空的", async () => {
@@ -224,5 +236,14 @@ test("issue 列表：翻到页数上限仍全是 PR 时，响应要标没读全"
   const r = await call(getIssues, { repo: "acme/buried" });
   assert.deepEqual(r.body.issues, []);
   // 空名单 + 没标记 = 页面画「这个仓库没有开着的 issue」，而这里明明只是没翻到。
+  assert.equal(r.body.issuesTruncated, true);
+});
+
+test("issue 列表：第二页撞额度时，第一页读到的照出、只标没读全", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/flaky" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.ok, true);
+  assert.deepEqual(r.body.issues.map((i) => i.number), [21]);
   assert.equal(r.body.issuesTruncated, true);
 });

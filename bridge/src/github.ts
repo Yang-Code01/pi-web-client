@@ -843,14 +843,24 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
   if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const rows: any[] = [];
   let page: number | null = 1;
+  /** 翻页翻到一半断了（额度用完 / 网络抖）：已经读到的照出，只标没读全。 */
+  let cutShort = false;
   const seen = new Set<number>();
   while (page !== null && seen.size < ISSUE_LIST_PAGES && rows.length < ISSUE_LIST_LIMIT) {
     seen.add(page);
-    const pageRes = await requestRaw(
-      ctx,
-      token,
-      `/repos/${repo}/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}&sort=updated&direction=desc`,
-    );
+    let pageRes: GithubPage;
+    try {
+      pageRes = await requestRaw(
+        ctx,
+        token,
+        `/repos/${repo}/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}&sort=updated&direction=desc`,
+      );
+    } catch (err) {
+      // 第一页就失败：那是真错，交给调用方画错误；后面几页失败不该把第一页的名单也吞掉。
+      if (rows.length === 0) throw err;
+      cutShort = true;
+      break;
+    }
     const raw = Array.isArray(pageRes.body) ? pageRes.body : [];
     rows.push(...raw.filter(isIssueOnly));
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
@@ -865,7 +875,7 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
     // 撞了页数上限还有下一页、而且真 issue 没凑满：页面要说「后面可能还有」，
     // 不能拿一页空名单冒充「这个仓库没有 issue」。
-    issuesTruncated: page !== null && rows.length < ISSUE_LIST_LIMIT,
+    issuesTruncated: cutShort || (page !== null && rows.length < ISSUE_LIST_LIMIT),
   });
 }
 
@@ -920,7 +930,7 @@ export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCt
  * `kind=issue` 时查 issue：GitHub 的 issue 与 PR 共用一套编号，缓存键必须带上 kind，
  * 否则 PR #12 的标题会贴到同一仓库的 issue #12 上。
  */
-const cardCache = new Map<string, { at: number; kind: "pull" | "issue"; row: PullRow | IssueRow }>();
+const cardCache = new Map<string, { at: number; kind: "pull" | "issue"; row: PullRow | IssueRow | null }>();
 
 export async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const repo = repoParam(url);
@@ -941,6 +951,8 @@ export async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx
     // `/issues/{n}` 对 PR 号也返回对象（带 `pull_request`）。按 issue 行缓存并画出来，
     // 等于把一只 PR 报成 issue：标题、标签、评论数都按错的那一套算。宁可不给标题。
     if (raw?.pull_request) {
+      // `issue: null` 本身是正确答案，缓存它：否则同一张卡每次重画都再打一次 REST。
+      remember(cardCache, key, { at: Date.now(), kind, row: null });
       json(res, 200, { ok: true, issue: null });
       return;
     }

@@ -38,6 +38,18 @@ import "./github-panel.css";
 /** 文件状态 → 清单里那枚字母（GitHub 的 A/D/R/M 口径）；不认识的状态按 M 画。 */
 const FILE_LETTER: Record<string, string> = { added: "A", removed: "D", renamed: "R", modified: "M", copied: "C", changed: "M" };
 
+/**
+ * 读上次停在哪一侧。构造函数就会跑：禁用站点数据 / 沙箱 iframe 里 `getItem` 会抛
+ * SecurityError，不能让它把整个面板（乃至 app 初始化）带下去 —— 读不到就当 PR 侧。
+ */
+function readStoredTab(): GhTab {
+  try {
+    return tabFromStored(localStorage.getItem(GH_TAB_KEY));
+  } catch {
+    return "pulls";
+  }
+}
+
 export interface GithubPanelHost {
   sessionId(): string;
   cwd(): string;
@@ -77,7 +89,7 @@ export class GithubPanel {
   /** 名单撞了翻页上限、真 issue 没凑满：空名单不能冒充「没有 issue」。 */
   private issuesTruncated = false;
   /** 列表页签：PR 与 issue 各一份，选中项记住（同一台机器上翻在哪一侧是个稳定偏好）。 */
-  private tab: GhTab = tabFromStored(localStorage.getItem(GH_TAB_KEY));
+  private tab: GhTab = readStoredTab();
   /** 按返回键该回到哪一侧：从 issue 链接进来就是 issue，哪怕这个号其实是 PR。 */
   private returnTab: GhTab | null = null;
   /** issue 详情；`kind: "pull"` 的响应会被转成 `detail`，不会落在这里。 */
@@ -295,7 +307,12 @@ export class GithubPanel {
   /** 「在 GitHub 打开」的去向：详情紧跟那一条，列表落在当前页签的列表页。 */
   private headUrl(repo: string): string {
     if (this.view === "pull" && this.detail) return this.detail.pull.url;
-    if (this.view === "issue" && this.issueDetail) return this.issueDetail.issue?.url ?? "";
+    if (this.view === "issue") {
+      if (this.issueDetail?.issue?.url) return this.issueDetail.issue.url;
+      // 详情还没到 / 读失败时别退回 `this.tab` 拼列表：从 issue 卡进来时那一侧可能还停在 pulls，
+      // 按钮会把人送去 PR 列表。号码在手，两条路都能拼出这条 issue。
+      if (repo && this.number) return `https://github.com/${repo}/issues/${this.number}`;
+    }
     if (!repo) return "";
     return `https://github.com/${repo}/${this.tab === "issues" ? "issues" : "pulls"}`;
   }
@@ -463,7 +480,11 @@ export class GithubPanel {
         cells.push(
           el("div", "ghp-empty", this.issuesTruncated ? tr("issue 列表没读全，后面可能还有") : tr("这个仓库没有开着的 issue。")),
         );
-      else cells.push(...this.issues.map((it) => this.issueRow(it)));
+      else {
+        cells.push(...this.issues.map((it) => this.issueRow(it)));
+        // 名单非空也可能没读全（翻页断了 / 撞了上限）：不说的话用户以为已经到底了。
+        if (this.issuesTruncated) cells.push(el("div", "ghp-empty ghp-note", tr("issue 列表没读全，后面可能还有")));
+      }
       return cells;
     }
     if (this.busy && this.pulls.length === 0) cells.push(el("div", "ghp-empty", tr("正在读 PR…")));
