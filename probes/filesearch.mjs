@@ -90,6 +90,9 @@ const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
     PI_WEB_TUNNEL: "0",
     PI_AGENT_DIR: AGENT,
     PI_WEB_FILEINDEX_ROOTS: WORK,
+    // D395：临时状态目录默认不扫盘（测试 / 探针 / 第二实例几百份会一起扫满盘）。
+    // 这个探针就是要验索引，必须把它打开，否则面板永远停在「未建索引」。
+    PI_WEB_FILEINDEX: "1",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -226,10 +229,53 @@ try {
   assert(!hiddenCols, "窄版应藏掉「位置」列");
   assert(!narrow.some((r) => r.overlap), "窄版名称与行尾动作重叠了");
   assert(narrow.every((r) => r.badge), "窄版类型徽章应该还在");
+  // 窄版藏掉的是列表里的两列，表头不能跟着藏 —— 藏了之后「大小 / 修改时间」再也点不到，
+  // 而默认排序就是修改时间（评审提的回归）。窄版表头是一条三颗按钮的排序条。
+  const narrowHeads = await page.locator(".fse-headrow .fse-hbtn").evaluateAll((els) => els.filter((e) => e.offsetParent !== null).length);
+  assert(narrowHeads === 3, `窄版表头应仍有三颗排序按钮（实际 ${narrowHeads}）`);
   await page.screenshot({ path: path.join(OUT, "2d-narrow.png"), animations: "disabled" });
   log("2d 窄版：名称与行尾动作不重叠，徽章仍在");
   await page.setViewportSize({ width: 1280, height: 860 });
   await sleep(300);
+
+  // ---- 2e. 表头排序（#777）：三列常驻 ⇅、位置列不是按钮、点一下换序、同列再点反向
+  await page.locator(".fse-clear").click();
+  await until(async () => (await page.locator(".fse-body .fse-row").count()) >= 4, 15000, "空查询列表");
+  const headInfo = await page.$$eval(".fse-headrow [role='columnheader']", (cells) =>
+    cells.map((cell) => {
+      const b = cell.querySelector(".fse-hbtn");
+      return {
+        sort: b?.getAttribute("data-sort") ?? null,
+        label: (cell.querySelector(".fse-hbtn__label") ?? cell).textContent.trim(),
+        icon: cell.querySelector(".fse-sort-ic")?.textContent.trim() ?? "",
+        // aria-sort 只在 role="columnheader" 上有效，挂在 button 上读屏器不理。
+        aria: cell.getAttribute("aria-sort"),
+      };
+    }),
+  );
+  const sortable = headInfo.filter((h) => h.sort);
+  assert(sortable.length === 3, `表头应有三颗排序按钮（实际 ${sortable.length}）`);
+  assert(sortable.map((h) => h.sort).join(",") === "name,size,mtime", `三列顺序不对：${sortable.map((h) => h.sort).join(",")}`);
+  assert(sortable.every((h) => h.icon), `没选中的列也应常驻 ⇅（实际 ${JSON.stringify(sortable)}）`);
+  assert(headInfo.some((h) => !h.sort && h.label === "位置"), "位置列应仍是纯文字");
+  assert((await page.locator('.fse-headrow .fse-hbtn[data-sort="pos"]').count()) === 0, "位置列不该是按钮（没有 path 索引）");
+  // 从没选过时 = 修改时间 ↓（最新改动的在上）
+  assert(sortable.find((h) => h.sort === "mtime").aria === "descending", `默认应按修改时间倒序（实际 ${JSON.stringify(sortable)}）`);
+  const cellAria = (col) => page.locator(`.fse-headrow [role='columnheader']:has(button[data-sort="${col}"])`).getAttribute("aria-sort");
+  const firstRowName = async () => (await page.locator(".fse-body .fse-row .fse-label").first().textContent()).trim();
+  const lastRowName = async () => (await page.locator(".fse-body .fse-row .fse-label").last().textContent()).trim();
+  await page.locator('.fse-hbtn[data-sort="size"]').click();
+  await until(async () => (await firstRowName()) === "quarterly-report.md", 15000, "大小倒序首行");
+  assert((await cellAria("size")) === "descending", "点一下「大小」应是 descending");
+  await page.locator('.fse-hbtn[data-sort="size"]').click();
+  await until(async () => (await lastRowName()) === "quarterly-report.md", 15000, "大小升序末行");
+  assert((await cellAria("size")) === "ascending", "再点一下应反转成 ascending");
+  assert((await cellAria("mtime")) === null, "没选中的列不该带 aria-sort");
+  // 目录的体积不采集：显示「—」而不是 0 B
+  const dirSizeText = await page.locator(".fse-row", { hasText: "subfolder" }).first().locator(".fse-c3").textContent();
+  assert(dirSizeText.trim() === "—", `目录的体积应显示「—」（实际「${dirSizeText.trim()}」）`);
+  await page.screenshot({ path: path.join(OUT, "2e-sort.png"), animations: "disabled" });
+  log("2e 表头排序 ok：常驻 ⇅、大小 ↓ / ↑、位置列不可点、目录体积「—」");
 
   // ---- 3. 点一行 → 引用到输入框（路径进 composer）
   await page.locator(".fse-input").fill("quarterly");
@@ -252,9 +298,10 @@ try {
   await page.locator(".fse-input").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Control+Enter");
-  await until(async () => (await page.locator(".fse-back").count()) === 0, 10000, "面板关闭");
-  const viewerCount = await page.locator(".viewer, .image-view").count();
-  assert(viewerCount > 0, "Ctrl+Enter 之后预览层应出现");
+  // 预览是层叠在搜索面板之上的：面板关不关归 openPreview 管，这里只验 Ctrl+Enter 真把文件打开了。
+  await until(async () => (await page.locator(".viewer, .image-view").count()) > 0, 10000, "预览层出现");
+  const shownFile = await page.locator(".viewer").filter({ hasText: "quarterly-report" }).count();
+  assert(shownFile > 0, `预览里应是 quarterly-report.md（实际找到了 ${shownFile} 个）`);
   await page.screenshot({ path: path.join(OUT, "4-preview.png"), animations: "disabled" });
   log("4 搜索词记忆 + Ctrl+Enter 预览 ok");
 
@@ -268,13 +315,19 @@ try {
   await page.locator(".fse-back .fse-console").waitFor({ timeout: 10000 });
   const afterReload = await page.locator(".fse-input").inputValue();
   assert(afterReload === "quarterly", `刷新页面后也应记住搜索词 "quarterly"（实际「${afterReload}」）`);
+  // 排序偏好也在 localStorage：上一步停在「大小 ↑」，刷新后应还是它（#777）。
+  const keptSort = await page
+    .locator('.fse-headrow [role="columnheader"]:has(button[data-sort="size"])')
+    .getAttribute("aria-sort");
+  assert(keptSort === "ascending", `刷新后应记住排序（大小 ↑，实际 ${keptSort}）`);
   await page.locator(".fse-clear").click();
   assert((await page.locator(".fse-input").inputValue()) === "", "点 × 应清空搜索词");
   await page.locator(".fse-input").fill("subfolder");
   await until(async () => (await page.locator(".fse-body .fse-row").count()) === 1, 15000, "目录结果");
   await page.locator(".fse-row .fse-act", { hasText: "打开目录" }).first().click();
-  await until(async () => (await page.locator(".fse-back").count()) === 0, 10000, "搜索面板关掉");
-  await page.waitForSelector(".viewer", { timeout: 10000 });
+  // app.ts 里的 openDir 是故意的：文件管理器压在搜索面板**之上**，搜索面板留着当「← / Esc 回退」。
+  // 所以这里等项目录真的进到那一层，而不是等搜索面板消失（那条断言跟实现对不上，主检出上也跑不过）。
+  await until(async () => (await page.locator(".viewer").filter({ hasText: "subfolder" }).count()) > 0, 15000, "文件管理器落在 subfolder");
   const shown = await page.locator(".viewer").first().innerText();
   assert(shown.includes("subfolder"), `文件管理器应落在 subfolder 这一层（实际：${shown.slice(0, 200)}）`);
   log("5 刷新记忆 + 目录 → 打开目录 ok");

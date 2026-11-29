@@ -10,7 +10,7 @@
  * `documentElement.scrollWidth == 视口宽`。D332（2026-11-19）之后宽度不再决定默认：
  * 文件管理器在任何宽度都默认不画、Everything 默认画；560 那条媒体查询只管显式 `true` 顶开。
  *
- * 下沿四颗（#290）与 Aa 里的开关墙（#291）、窄屏强制显示（#292）不在这里验。D468 的「显示名称」
+ * 下沿四颗（#290）与 Aa 里的开关墙（#291）、窄屏强制显示（#292）不在这里验。D469 的「显示名称」
  * 关掉后顶栏那排收成 28px 方块、真变短，在本文件里量；下沿那半在 `chrome-bottom.mjs`。
  *
  * Run: npm run build:web && node probes/chrome-topbar.mjs
@@ -61,7 +61,7 @@ const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
 const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { "f:/proj-01": GROUP.id, "f:/proj-02": GROUP.id } });
 
-/** 桥端那份偏好：`undefined` 表示删键（回默认）。`labels` 是 D468 的「显示名称」。 */
+/** 桥端那份偏好：`undefined` 表示删键（回默认）。`labels` 是 D469 的「显示名称」。 */
 let chrome = {};
 let labels = true;
 const uiPayload = () => ({ showExtButton: chrome.ext !== false, chrome: { ...chrome }, labels });
@@ -111,7 +111,7 @@ async function setChrome(patch) {
   broadcast({ type: "ui", ui: uiPayload() });
   await sleep(150);
 }
-/** D468：另一台设备关掉 / 打开「显示名称」。 */
+/** D469：另一台设备关掉 / 打开「显示名称」。 */
 async function setLabels(on) {
   labels = on;
   broadcast({ type: "ui", ui: uiPayload() });
@@ -304,7 +304,7 @@ const newPage = async (width) => {
   await page.context().close();
 }
 
-// ---------------------------------------------------------------- 显示名称（D468）：关掉就只留图标
+// ---------------------------------------------------------------- 显示名称（D469）：关掉就只留图标
 {
   chrome = {};
   labels = true;
@@ -339,7 +339,7 @@ const newPage = async (width) => {
   ok(r.attr === "off", '关掉后根元素带 data-chrome-labels="off"');
   ok(r.widths.every((w) => w === 28), `每颗收成 28px 方块（${r.widths.join("/")}）`);
   ok(r.labelsShown === 0 && r.ariaOk, "文字全收，title / aria-label 仍在（看不见字也认得出）");
-  // D468 实测默认壳下 530 → 224（图标 + 文字的那一排）。不写死像素：给上下界就够证明「真变短了」。
+  // D469 实测默认壳下 530 → 224（图标 + 文字的那一排）。不写死像素：给上下界就够证明「真变短了」。
   ok(wideTotal >= 500 && r.total <= 245, `顶栏这一排真的变短了（${wideTotal} → ${r.total}）`);
   ok(docFits(r), `关掉名称后页面不横向溢出（${r.docScroll} <= ${r.viewport}）`);
 

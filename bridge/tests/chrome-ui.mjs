@@ -95,7 +95,7 @@ try {
   await term.waitFor({ state: "hidden", timeout: 10000 });
   check(true, "刷新后 hello 带回偏好，仍然藏着");
 
-  // D468：labels 与可见性走同一条门 —— 关掉后根标记在、顶栏收成 28px，刷新仍是关。
+  // D469：labels 与可见性走同一条门 —— 关掉后根标记在、顶栏收成 28px，刷新仍是关。
   control.send(JSON.stringify({ type: "ui.set", labels: false }));
   await until(() => ctrlSeen.some((m) => m.type === "ui" && m.ui.labels === false), 10000, "labels ack");
   await until(() => page.evaluate(() => document.documentElement.dataset.chromeLabels === "off"), 10000, "labels attr");

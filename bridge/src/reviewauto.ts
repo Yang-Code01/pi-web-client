@@ -18,9 +18,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
+import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictList } from "./review-verdicts.ts";
+import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+
+// 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
+// 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -66,8 +71,6 @@ export interface AutoConfig extends AutoScope {
   baseSha: string;
   lang: ReviewLang;
 }
-
-export type VerdictKind = "fixed" | "false-positive" | "wontfix";
 
 export interface Verdict {
   path: string;
@@ -359,37 +362,6 @@ export function scopeForRound(config: AutoConfig, n: number): AutoScope {
   return { ...base, mode: "range", base: config.baseSha, target: "HEAD" };
 }
 
-const VERDICT_KINDS: VerdictKind[] = ["fixed", "false-positive", "wontfix"];
-
-/** 把模型回执里那些宽松写法归一：`false positive` / `false_positive` / `FP` 都算误报。 */
-export function normVerdict(raw: unknown): VerdictKind | "" {
-  const t = String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-");
-  if (VERDICT_KINDS.includes(t as VerdictKind)) return t as VerdictKind;
-  if (["fp", "falsepositive", "误报", "invalid", "no"].includes(t)) return "false-positive";
-  if (["fix", "fixed", "修了", "已修", "done", "yes"].includes(t)) return "fixed";
-  if (["skip", "wontfix", "won-t-fix", "不改", "不值得改", "later"].includes(t)) return "wontfix";
-  return "";
-}
-
-/**
- * 从一条 JSON 里挑出 verdicts 数组（容忍模型少写一层、或者键名变体）。
- *
- * 参数是 `any`：这是模型写的自由文本解析出来的 JSON，进来时形状完全未知，
- * 只能逐层 `Array.isArray` 探。**出去**以后一律按 `Verdict` 收口，`any` 不出这个函数。
- */
-function verdictList(raw: any): any[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (Array.isArray(raw.verdicts)) return raw.verdicts;
-  if (Array.isArray(raw.items)) return raw.items;
-  if (Array.isArray(raw.findings)) return raw.findings;
-  if (raw.verdicts && typeof raw.verdicts === "object") return Object.values(raw.verdicts);
-  return [];
-}
-
 /**
  * 解析修复轮的回执。
  *
@@ -400,33 +372,37 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const raw = String(text ?? "");
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
-  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(m[1]);
-  // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
-  // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
-  const starts: number[] = [];
-  for (let i = raw.length - 1; i >= 0 && starts.length < 40; i--) if (raw[i] === "{") starts.push(i);
-  for (const start of starts) {
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
-    for (let i = start; i < raw.length; i++) {
-      const ch = raw[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === "\\") esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
-          candidates.push(raw.slice(start, i + 1));
-          break;
-        }
-      }
-    }
+  const spans: { from: number; to: number; terminal: boolean }[] = [];
+  // 围栏按行配对，不能把每一处 ``` 都当开口：收尾的 ``` 同样满足开口样式，
+  // 一旦把它当开口，span 会一路盖到全文，把后面合法的裸回执全拉黑。
+  // 行首的 ``` 才算围栏，行内的 ``` 是正文引用（why 里的示例）。
+  const blocks = fenceBlocks(raw);
+  const tail = blocks[blocks.length - 1];
+  // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
+  // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
+  // 桥却已经按它签收了。漏写收尾 ```（流式被截断）时后面本来就没东西，按末尾处理：
+  // 页面 receiptIn 的 dangling 分支会折它，桥不认的话用户就看到「卡已出现、这轮没签收」。
+  const terminal = !!tail && (tail.closed ? tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "" : true);
+  const fenced: string[] = [];
+  for (const b of blocks) {
+    const isTerminal = terminal && b === tail;
+    // 非末尾围栏里的 `{` 不当裸 JSON 起点：那等于绕开上面那条口径，页面又不会折它。
+    // 末尾围栏仍允许兜底去捞（body 可能尾逗号之类解析不了，但里面的对象还能救）。
+    spans.push({ from: b.bodyStart, to: isTerminal ? b.closeStart : b.closeEnd, terminal: isTerminal });
+    if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
+  }
+  candidates.push(...fenced.reverse());
+  // 没有围栏（或围栏里不是我们要的形状）：一遍扫出顶层 JSON（O(n)），从后往前试，
+  // 取的是**最后**一份：正文先贴一份形似回执的示例、真正的回执裸写在后面时，别拿示例签收。
+  // 每个 range 都是配平好的最外层值，内层 [{"path":…}] 不会混进来把 note 吃掉。
+  for (const range of topLevelJsonRanges(raw).slice().reverse()) {
+    // 同样要求顶到结尾：页面 receiptIn 对裸回执也是 parse 到结尾才认。
+    // 带尾巴的即使能解析也不签收，免得桥已收、页面却把原文摊在气泡里。
+    // 末尾围栏里兜底捞出来的那份例外：它后面本来还隔着收尾的围栏行。
+    const inFence = spans.some((s) => s.terminal && range.start >= s.from && range.start < s.to);
+    if (!inFence && raw.slice(range.end).trim()) continue;
+    if (spans.some((s) => !s.terminal && range.start >= s.from && range.start < s.to)) continue;
+    candidates.push(raw.slice(range.start, range.end));
   }
   for (const text of candidates) {
     // `any`：这是模型自由文本里抠出来的 JSON，形状未知，逐层探（`verdictList` 才是收口的地方）
@@ -436,18 +412,13 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     } catch {
       continue;
     }
-    const list = verdictList(parsed);
+    const list = verdictList<Record<string, unknown>>(parsed);
     if (!list.length) continue;
     const verdicts: Verdict[] = [];
     for (const item of list) {
-      const v = normVerdict(item?.verdict ?? item?.result ?? item?.status);
-      if (!v) continue;
-      verdicts.push({
-        path: String(item?.path ?? item?.file ?? "").trim(),
-        line: Number(item?.line ?? item?.startLine ?? item?.start_line ?? 0) || 0,
-        verdict: v,
-        why: String(item?.why ?? item?.reason ?? item?.note ?? "").trim(),
-      });
+      const f = verdictFields(item);
+      if (!f.verdict) continue;
+      verdicts.push({ path: f.path, line: f.line, verdict: f.verdict, why: f.why });
     }
     if (!verdicts.length) continue;
     return { ok: true, verdicts, note: String(parsed?.note ?? parsed?.summary ?? "").trim() };
@@ -503,6 +474,8 @@ export function markerLine(kind: "round" | "merge", a: number, b = 0): string {
   return kind === "round" ? `${AUTO_MARK} round=${a} findings=${b}` : `${AUTO_MARK} merge pr=${a}`;
 }
 
+const SUMMARY_LANG: Record<ReviewLang, string> = { zh: "中文", en: "英文", ja: "日文" };
+
 /**
  * 注入会话的修复提示词（D462 第 3 条）：逐条意见 + 规矩 + 最后那段固定 JSON 回执。
  * 开头必须是 `AUTO_MARK`：页面靠它把这段折成一张轮次卡。
@@ -547,8 +520,13 @@ export function fixPrompt(o: {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
     lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
-  lines.push("- 最后**只输出一个 JSON 对象**，不要解释、不要寒暄，形状：");
+  // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
+  lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
+  // 行内不再写 ```json：它会和下面的示例围栏配对成一段跨行代码，边界看着像已经开了一个围栏。
+  lines.push("- 小结后面紧跟一个 json 代码围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：");
+  lines.push("  ```json");
   lines.push('  {"verdicts":[{"path":"相对路径","line":42,"verdict":"fixed|false-positive|wontfix","why":"一句话"}],"note":"这一轮做了什么"}');
+  lines.push("  ```");
   lines.push("- `verdict` 只能是三个值之一：`fixed`（按意见改了）/ `false-positive`（意见不成立）/ `wontfix`（成立但不该在这一轮改）。");
   return lines.join("\n");
 }

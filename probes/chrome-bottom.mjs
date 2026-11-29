@@ -9,7 +9,7 @@
  *   4. 逐颗关技能 / 上下文 / 文件 / 模型：每关一颗只少那一颗；
  *   5. 五颗全关 → `.hint-tools` 整行不占位（不是留一条空行），开回一颗 → 整行回来；
  *   6. 刷新后 hello 带回同一份 chrome，五颗仍然全关；
- *   7. D468「显示名称」：名称开着是「图标 + 文字」、关掉后四颗 28×28 且模型 chip 与插件角标原样不动，
+ *   7. D469「显示名称」：名称开着是「图标 + 文字」、关掉后四颗 28×28 且模型 chip 与插件角标原样不动，
  *      刷新后仍是关，390px 视口下名称为开也只画图标。
  *
  * Run: npm run build:web && node probes/chrome-bottom.mjs
@@ -51,7 +51,7 @@ const ITEMS = [{ kind: "user", id: "u1", ts: Date.now() - 60_000, text: "下沿"
 const MANAGE = { pin: [], order: [SES.id, SES_RO.id], archived: [] };
 
 /** 桩桥状态：`chrome` 就是 `ui.json` 里那一份；`sets` 记下页面发来的 ui.set。
- *  D468 的 `labels` 也在同一份偏好里（键缺失 = 显示名称）。 */
+ *  D469 的 `labels` 也在同一份偏好里（键缺失 = 显示名称）。 */
 const world = { chrome: {}, labels: true, sets: [], helloLegacy: false, sockets: new Set() };
 const uiNow = () => ({ type: "ui", ui: { chrome: { ...world.chrome }, labels: world.labels } });
 const pushUi = () => {
@@ -181,7 +181,7 @@ const openExtSettings = async (page) => {
   await input.fill("/settings");
   await input.press("Enter");
   await until(() => page.locator(".settings-sheet").count().then((n) => n === 1), 5000, "settings sheet");
-  // 页签早就改名成「插件与 MCP」了（按钮也叫插件），这里跟着改：这条断言跟 D468 无关，只是老选择器已经点不到。
+  // 页签早就改名成「插件与 MCP」了（按钮也叫插件），这里跟着改：这条断言跟 D469 无关，只是老选择器已经点不到。
   await page.getByRole("button", { name: "插件与 MCP", exact: true }).click();
   await until(() => page.locator(".ext-switch input").count().then((n) => n === 1), 5000, "ext switch");
 };
@@ -270,7 +270,7 @@ try {
   await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer legacy");
   await until(() => toolsShown(page), 5000, "hint tools legacy");
   ok(await shown(page, SEL.ext), "hello 只有旧 showExtButton:false、chrome 为空 → 扩展仍按默认画（旧字段不是数据源）");
-  // 7) D468「显示名称」：关掉后下沿四颗收成 28×28、模型 chip 与角标原样不动（角标不是名称）
+  // 7) D469「显示名称」：关掉后下沿四颗收成 28×28、模型 chip 与角标原样不动（角标不是名称）
   world.chrome = {};
   world.labels = true;
   world.helloLegacy = false;

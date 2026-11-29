@@ -100,13 +100,13 @@ test("chromeFrom：只收白名单里的布尔值", () => {
   assert.deepEqual(chromeFrom({ terminal: false, showExtButton: false }), { terminal: false });
 });
 
-test("labelsOn：只有显式 false 算关，其余一律当开（D468）", () => {
+test("labelsOn：只有显式 false 算关，其余一律当开（D469）", () => {
   assert.equal(labelsOn(false), false, "关掉");
   // 页面只认一个布尔：桥端文件里没这个键、或桥太旧根本不发，都必须是「显示名称」（上面的 undefined 就是这一条）。
   for (const v of [undefined, null, true, "false", 0, 1, {}, [], "off"]) assert.equal(labelsOn(v), true, `意外当成关：${JSON.stringify(v)}`);
 });
 
-test("uiPrefsFrom：hello / ui 两份帧共用这一个入口（D468）", () => {
+test("uiPrefsFrom：hello / ui 两份帧共用这一个入口（D469）", () => {
   // 工厂存在的理由：以后再加字段只改这里一处，别让两份帧各拼一遍、漏接一份。
   assert.deepEqual(uiPrefsFrom({ chrome: { terminal: false, nonsense: true }, labels: false }), { chrome: { terminal: false }, labels: false });
   assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true }), { chrome: { peer: true }, labels: true });

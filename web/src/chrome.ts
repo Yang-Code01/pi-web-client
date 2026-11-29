@@ -95,7 +95,7 @@ export function uiPrefsFrom(ui: unknown): PageUiPrefs {
 }
 
 /**
- * D468：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。与 `chrome` 同一套语义 —— 键缺失 = 显示
+ * D469：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。与 `chrome` 同一套语义 —— 键缺失 = 显示
  * （默认），只有显式 `false` 算关。页面把这**一个**布尔写成根元素的 `data-chrome-labels`，其余全交给
  * 样式；不要在渲染点各拼一遍条件。
  */

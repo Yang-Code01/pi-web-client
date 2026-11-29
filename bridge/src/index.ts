@@ -91,7 +91,7 @@ import { listFiles, rankFiles } from "./filesearch.ts";
 import { AUTO_MARK, AutoRunner, checksGate, mergeResult, type AutoHost, type AutoModel } from "./reviewauto.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
-import { FileIndex, autoScanOnBoot } from "./fileindex.ts";
+import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
 import { RotatingLog, LogStorm, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
 import { changelog, installLockExt, lockExtStatus, readSettings, setTrust, trustInfo, uninstallLockExt, writeSettings } from "./pisettings.ts";
 import { markWhatsnewSeen, selfChangelog, setWhatsnewPopup, takeWhatsnew, whatsnewStatus } from "./whatsnew.ts";
@@ -3849,11 +3849,13 @@ async function main(): Promise<void> {
           }
           case "filesearch.query": {
             const id = msg.id ?? null;
-            const sort = msg.sort === "size" || msg.sort === "mtime" ? msg.sort : "name";
+            // 排序的白名单只写在 fileindex 里一份（sort / dir 各自的脏值回落也在那里）。
+            const { col: sort, dir } = normalizeSort(msg.sort, msg.dir);
             try {
               const result = fileIndex.query(String(msg.q ?? ""), {
                 volumes: Array.isArray(msg.volumes) ? msg.volumes.map(String) : undefined,
                 sort,
+                dir,
                 offset: Number.isFinite(msg.offset) ? Number(msg.offset) : 0,
                 limit: Number.isFinite(msg.limit) ? Number(msg.limit) : undefined,
               });
@@ -4257,7 +4259,7 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             // #288：新报文 `{ chrome: { id: boolean|null } }`（null = 删键）；旧的 `{ showExtButton }`
             // 继续接受，映射进 chrome.ext。白名单过滤在 writeUiPrefs 里。
-            // D468：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
+            // D469：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
             const prefs = writeUiPrefs({
               chrome: msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome) ? (msg.chrome as Record<string, unknown>) : undefined,
               showExtButton: typeof msg.showExtButton === "boolean" ? msg.showExtButton : undefined,

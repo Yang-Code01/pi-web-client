@@ -318,7 +318,7 @@ const TOPBAR_ICON = {
 } satisfies Record<string, IconName>;
 
 /**
- * 输入框下沿那四颗按钮的图标（D468）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
+ * 输入框下沿那四颗按钮的图标（D469）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
  * 开着名称时也是「图标 + 文字」，切换只让文字进出，形状与位置不跳。
  */
 const HINT_ICON = {
@@ -5703,7 +5703,7 @@ export class App {
       btn.disabled = offline;
       btn.title = tr("点一下隐藏「{p1}」", { p1: name });
       btn.setAttribute("aria-label", btn.title);
-      // D468：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
+      // D469：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
       const ic = hintIcon(id);
       if (ic) {
         const box = el("span", "ic");
@@ -5735,7 +5735,7 @@ export class App {
     }
     bar.append(seg);
     /**
-     * D468：名称（`labels`）显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
+     * D469：名称（`labels`）显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
      * 点一下当场写 `ui.set`，等桥的广播回来再重画 —— 和点亮方块同一条路，本地不留副本。
      */
     const names = el("input", "") as HTMLInputElement;
@@ -5948,7 +5948,7 @@ export class App {
     if (forcedNarrow.length) root.dataset.chromeNarrow = forcedNarrow.join(" ");
     else delete root.dataset.chromeNarrow;
     /**
-     * D468：名称显不显示也只是一个根标记（`data-chrome-labels="off"`），不重建任何按钮 ——
+     * D469：名称显不显示也只是一个根标记（`data-chrome-labels="off"`），不重建任何按钮 ——
      * 「宽屏也照窄屏那样只画图标」就靠样式表那一条选择器，两处共用一套。
      */
     if (this.uiPrefs.labels) delete root.dataset.chromeLabels;
