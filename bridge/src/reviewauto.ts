@@ -1,6 +1,6 @@
 /**
- * 自动评审（D462）：两个模型交替轮值，评 → 修 → 再评，直到同一份 diff 上两家都签收，
- * 或者撞上熔断 / 你按停。
+ * 自动评审（D462 / D477）：**每一轮两家同评同一份 diff**，意见合并成一次修，修完再评，
+ * 直到一轮里两家都签收，或者撞上熔断 / 你按停。
  *
  * 形态：**由 ticker 驱动的状态机**，不是一条长跑 async 函数。理由与 D446 同一套 ——
  * 换脑、崩溃、页面关掉都得能接回来，而「现在停在等哪一步」是可以落盘的一句话：
@@ -20,8 +20,9 @@ import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
 import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictList } from "./review-verdicts.ts";
 import type { VerdictKind } from "./review-verdicts.ts";
-import { sessionKey } from "./review.ts";
-import type { ReviewLang } from "./review.ts";
+import { sanitizeHistory, sessionKey } from "./review.ts";
+import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
+import { mergeTwinFindings } from "./frames.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
 
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
@@ -144,6 +145,18 @@ export interface AutoFix {
 
 export type RoundStatus = "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
 
+/**
+ * 同一轮里的第二家（D477）：两家并行评同一个 sha，意见并起来只修一次。
+ *
+ * 老记录没有它 —— 那就是旧的交替模式，签收仍按「末两轮」判。
+ */
+export interface AutoTwin {
+  runId: string;
+  model: string;
+  provider: string;
+  label: string;
+}
+
 export interface AutoRound {
   /** 从 1 开始。 */
   n: number;
@@ -152,15 +165,27 @@ export interface AutoRound {
   provider: string;
   label: string;
   runId: string;
+  /** 同一轮并行评的第二家（D477）；老记录 / 第二家没起来时为空。 */
+  twin?: AutoTwin;
   at: string;
   finishedAt: string;
   status: RoundStatus;
   /** 这一轮评的是哪个 sha（workspace 模式第一轮是当时的 HEAD）。 */
   sha: string;
   findings: number;
+  /** 其中够「阻塞」的那几条（见 `blockingFindings`）：只有它们才让轮次继续。 */
+  blocking?: number;
+  /** 这一轮里「可评但模型既没给意见也没说 skip」的文件数：评没评全，签收要看它。 */
+  notReported?: number;
   severity: Record<string, number>;
   /** 意见的 `findingKey`：认「还是那一条」（跨轮判「原地打转」）。 */
   keys: string[];
+  /**
+   * 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。
+   * `keys` 里带着命中的原文片段，代码一改就变 —— 27 轮里 22 对相邻意见轮一个相同的 key 都没有，
+   * 所以「原地打转」的熔断从来没触发过（D476）。主题键在改了几个字之后仍能对上。
+   */
+  themes?: string[];
   tokens: number;
   ms: number;
   /** 失败原因 / 「判为误报」这类一句话。 */
@@ -211,11 +236,20 @@ export interface AutoHost {
     session: string;
     model: AutoModel;
     lang: ReviewLang;
+    /** 前几轮判过的意见（D476）：拼进提示词，换一家模型时才不会把同一件事再提一遍。 */
+    history?: ReviewHistoryItem[];
+    /** D477：这一条是同一轮的第二家（并行的两条评同一个 PR，不算重复开）。 */
+    twin?: boolean;
   }): Promise<{ runId: string; repo: string }>;
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
   /** 评审 run 现在到哪了（进度帧那份；没有进度就看记录）。 */
   progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number; errorCode?: string; error?: string } | null;
+  /**
+   * 这一轮评得全不全：可评几个文件、交代了几个、其中「模型没提」的几个。
+   * 收尾判干净时要它 —— 只数 `findings` 会把「只评了 1/11 个文件」记成干净轮。
+   */
+  coverage?(repo: string, session: string, runId: string): { total: number; reviewed: number; notReported: number; missing?: string[] } | null;
   cancel(repo: string, session: string, runId: string): void;
   /** 会话：在不在跑、发一句话、最后一条 assistant 文本、这一轮有没有报错。 */
   session(id: string): {
@@ -303,16 +337,43 @@ export function slotOf(n: number): "A" | "B" {
 }
 
 /**
- * 这一批意见算不算「没意见」：0 条就是。**判为误报 / 不值得改**由修复轮的回执决定，
- * 那一路走 `isCleanRound(round)`。
+ * 哪些意见算「阻塞」：只有它们才值得再开一轮。
+ *
+ * critical / high 一律算；medium 只在 bug / security / performance 上算 —— 风格、可维护性、
+ * 注释位置、测试没登记这类 medium 是「建议」，让它们也能拖住轮次，一条 1000 行的 PR 就永远签不了收。
+ * low 一律不算（52/66 条是 low 的那条 PR：每一条都得清零，于是 27 轮）。
  */
-export function isCleanRound(r: Pick<AutoRound, "status">): boolean {
-  return r.status === "clean";
+const BLOCKING_ALWAYS = new Set(["critical", "high"]);
+const BLOCKING_MEDIUM = new Set(["bug", "security", "performance"]);
+
+export function isBlockingFinding(f: Pick<ReviewFinding, "severity" | "category">): boolean {
+  const sev = String(f.severity ?? "").toLowerCase();
+  if (BLOCKING_ALWAYS.has(sev)) return true;
+  if (sev !== "medium") return false;
+  return BLOCKING_MEDIUM.has(String(f.category ?? "").toLowerCase());
+}
+
+/** 这一批意见里真正要改的那些（顺序不变）。 */
+export function blockingFindings<T extends Pick<ReviewFinding, "severity" | "category">>(findings: readonly T[]): T[] {
+  return findings.filter(isBlockingFinding);
 }
 
 /**
- * 「同一份 diff 上两家各签一次」：末两轮都干净、且评的是同一个 sha。
- * 交替轮值下这两轮的模型必然不同（`slotOf`），所以不用再比槽位。
+ * 这一批意见算不算「没意见」：①没有阻塞意见；②这一轮的文件都交代过了。
+ * **判为误报 / 不值得改**由修复轮的回执决定，那一路也走 `isCleanRound(round)`。
+ */
+export function isCleanRound(r: Pick<AutoRound, "status" | "notReported">): boolean {
+  if (r.status !== "clean") return false;
+  // 「可评但没交代」= 这一轮没看全：当干净轮会让签收签在没评过的代码上（第 10 轮只交代了 1/11 个文件）。
+  return !r.notReported;
+}
+
+/**
+ * 「同一份 sha 上两家都签过」。
+ *
+ * 两种形态：
+ * - 一轮两家同评（D477，`twin` 里有 runId）：这一轮干净就够了；第二家没起来的那一轮不算（不能让单家签收）。
+ * - 老记录 / 第二家没起来：末两轮都干净、且评的是同一个 sha；交替轮值下这两轮的模型必然不同（`slotOf`）。
  *
  * 「同一份 diff」只按 head sha 比，不看 base 有没有动（PR 模式下 base 前进了、merge base 变了，
  * 这一条仍算签收）：真去核 base 只能靠每次轮询问远端，代价远大于收益 —— 两家评的都是
@@ -320,6 +381,11 @@ export function isCleanRound(r: Pick<AutoRound, "status">): boolean {
  */
 export function signedOff(rounds: readonly AutoRound[]): boolean {
   const list = rounds.filter((r) => r.status !== "running" && r.status !== "skipped");
+  if (!list.length) return false;
+  // D477：一轮里两家都在（`twin`）且干净 —— 这一份 sha 上两家都已经签过，不用再等下一轮。
+  const last = list[list.length - 1];
+  // 只有「第二家真跑起来了」（有 runId）才算两家都签过；单家退回的那一轮不能一轮签收。
+  if (last.twin?.runId && isCleanRound(last)) return Boolean(last.sha);
   if (list.length < 2) return false;
   const [a, b] = list.slice(-2).reverse();
   if (!isCleanRound(a) || !isCleanRound(b)) return false;
@@ -336,11 +402,50 @@ export function repeatedKeys(rounds: readonly AutoRound[]): string[] {
   return done[done.length - 1].keys.filter((k) => prev.has(k));
 }
 
+/** 主题键里的行号分桶：同一件事挪了几行仍算同一件。 */
+export const THEME_BUCKET = 10;
+
+/**
+ * 一条意见的「主题」：**文件 + 类别 + 行号桶**。
+ *
+ * 与 `findingKey` 的区别是它不含命中的原文片段 —— 那一段一改，key 就变了，跨轮就对不上了
+ * （#778 的 22 对相邻意见轮里，`findingKey` 的交集是 0）。主题键的用途只有一个：
+ * 判「这轮说的还是上轮那件事」，以及给下一家模型看的历史（D476）。标记 / 合并仍用 `findingKey`。
+ */
+export function themeOf(f: Pick<ReviewFinding, "path" | "category" | "startLine">): string {
+  const line = Math.floor(Number(f.startLine) || 0);
+  // 行号 ≤ 0 是「定位不到行」（提示词允许），它跟 1–9 行不是同一处：单独一档，别混进 0 号桶。
+  const bucket = line > 0 ? Math.floor(line / THEME_BUCKET) : -1;
+  return `${String(f.path ?? "")}\0${String(f.category ?? "")}\0${bucket}`;
+}
+
+function themeHead(t: string): { head: string; n: number } {
+  const parts = String(t ?? "").split("\0");
+  const n = Number(parts.pop()) || 0;
+  return { head: parts.join("\0"), n };
+}
+
+/** 同一个文件、同一个类别、行号桶相差不超过一档（±10 行）就算「同一处」。 */
+function themeNear(set: ReadonlySet<string>, t: string): boolean {
+  const { head, n } = themeHead(t);
+  // 定位不到行的（n < 0）只跟同样定位不到的认「同一处」，不参与 ±1 桶的容差。
+  const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
+  return buckets.some((i) => set.has(`${head}\0${i}`));
+}
+
+/** 熔断之二：同一处（见 `themeOf`）连续两轮还在 —— 换了说法、挪了几行也算。 */
+export function repeatedThemes(rounds: readonly AutoRound[]): string[] {
+  const done = rounds.filter((r) => r.status === "findings");
+  if (done.length < 2) return [];
+  const prev = new Set(done[done.length - 2].themes ?? []);
+  return (done[done.length - 1].themes ?? []).filter((t) => themeNear(prev, t));
+}
+
 /** 熔断检查：返回原因码，没撞线就是空串。 */
 export function fuseReason(state: Pick<AutoState, "rounds" | "config">): { code: string; keys: string[] } | null {
   const counted = state.rounds.filter((r) => r.status !== "skipped");
   if (counted.length >= clampRounds(state.config.maxRounds)) return { code: "max-rounds", keys: [] };
-  const dup = repeatedKeys(state.rounds);
+  const dup = [...repeatedKeys(state.rounds), ...repeatedThemes(state.rounds)];
   if (dup.length) return { code: "repeat", keys: dup };
   return null;
 }
@@ -800,13 +905,28 @@ export function normalizeAuto(raw: any): AutoState {
     provider: String(r?.provider ?? ""),
     label: String(r?.label ?? ""),
     runId: String(r?.runId ?? ""),
+    // D477：同一轮的第二家。老记录没有这一项 —— 那就是交替模式，签收按「末两轮」判。
+    // 两个字段有一个就留着：第二家可能还没起来（只有固化的模型），重跑时要按它再来一次。
+    ...(r?.twin && typeof r.twin === "object" && (String(r.twin.runId ?? "") || String(r.twin.model ?? ""))
+      ? {
+          twin: {
+            runId: String(r.twin.runId ?? ""),
+            model: String(r.twin.model ?? ""),
+            provider: String(r.twin.provider ?? ""),
+            label: String(r.twin.label ?? ""),
+          },
+        }
+      : {}),
     at: String(r?.at ?? ""),
     finishedAt: String(r?.finishedAt ?? ""),
     status: ["running", "clean", "findings", "failed", "skipped", "stopped"].includes(r?.status) ? r.status : "running",
     sha: String(r?.sha ?? ""),
     findings: Number(r?.findings) || 0,
     severity: normalizeSeverity(r?.severity),
+    blocking: Number(r?.blocking) || 0,
+    notReported: Number(r?.notReported) || 0,
     keys: Array.isArray(r?.keys) ? r.keys.map((k: unknown) => String(k ?? "")).filter(Boolean) : [],
+    themes: Array.isArray(r?.themes) ? r.themes.map((k: unknown) => String(k ?? "")).filter(Boolean) : [],
     tokens: Number(r?.tokens) || 0,
     ms: Number(r?.ms) || 0,
     note: String(r?.note ?? ""),
@@ -1008,7 +1128,7 @@ export class AutoRunner {
     if (input.models) {
       const a = input.models.a;
       const b = input.models.b;
-      if (!a?.model || !b?.model) return { ok: false, code: "no_model", error: "两个模型都要选：交替轮值不能缺一个", state };
+      if (!a?.model || !b?.model) return { ok: false, code: "no_model", error: "两个模型都要选：每一轮两家同评，缺一个就开不了", state };
     }
     this.states.set(session, state);
     if (input.models) {
@@ -1028,8 +1148,8 @@ export class AutoRunner {
     if (!session) return { ok: false, code: "no_session", error: "没有会话：自动评审评的是它的目录", state: null };
     const cur = this.states.get(session);
     if (cur && cur.status === "running") return { ok: false, code: "busy", error: "这个会话已经有一条自动评审在跑了", state: cur };
-    if (!config.models.a.model) return { ok: false, code: "no_model", error: "第一个模型没选：交替轮值要两个", state: null };
-    if (!config.models.b.model) return { ok: false, code: "no_model", error: "第二个模型没选：交替轮值要两个", state: null };
+    if (!config.models.a.model) return { ok: false, code: "no_model", error: "第一个模型没选：每一轮两家同评，要两个", state: null };
+    if (!config.models.b.model) return { ok: false, code: "no_model", error: "第二个模型没选：每一轮两家同评，要两个", state: null };
     if (!config.repo) return { ok: false, code: "not_git", error: "这个目录不是 git 仓库，没有东西可评。", state: null };
     const state: AutoState = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1069,7 +1189,7 @@ export class AutoRunner {
       state.stopping = true;
       if (state.wait === "review") {
         const round = this.roundOf(state);
-        if (round?.runId) this.host.cancel(state.config.repo, session, round.runId);
+        if (round) this.cancelRound(state, round);
         // 这一轮还没给出结论：记成「已停止」，别让它永远停在 running 上（复现：手停后轮次窗还写「评审中」）。
         if (round) {
           round.status = "stopped";
@@ -1114,7 +1234,7 @@ export class AutoRunner {
       const round = this.roundOf(state);
       if (state.wait === "review") {
         // 这一轮没跑完：作废（继续时会同号重跑），别让它继续烧 token
-        if (round?.runId) this.host.cancel(state.config.repo, session, round.runId);
+        if (round) this.cancelRound(state, round);
         if (round) {
           round.status = "skipped";
           round.note = "takeover";
@@ -1154,6 +1274,8 @@ export class AutoRunner {
         // 上一次那一轮没跑完：同号重跑（签收要的是「这一份 diff 上」的结论，重跑不改语义）
         if (round) {
           round.runId = "";
+          // 第二家也同号重跑：只清 runId，模型留着（冻结在轮次里，跟主评审一致）。
+          if (round.twin) round.twin = { ...round.twin, runId: "" };
           round.status = "running";
           round.note = "";
           round.errorCode = "";
@@ -1220,8 +1342,8 @@ export class AutoRunner {
         if (sess?.running) return false;
       }
       if (round && (state.wait === "review" || state.wait === "fix")) {
-        // 评审 run 早就结束了，这里 cancel 的是「万一还没跑完」；修复轮没有 run 可取消。
-        if (round.runId && state.wait === "review") this.host.cancel(state.config.repo, session, round.runId);
+        // 评审 run 早就结束了，这里 cancel 的是「万一还没跑完」（两家都在时两条一起）；修复轮没有 run 可取消。
+        if (state.wait === "review") this.cancelRound(state, round);
         round.status = "skipped";
         round.note = "skipped";
         round.finishedAt = nowIso();
@@ -1296,26 +1418,30 @@ export class AutoRunner {
   private stepReview(state: AutoState): void {
     const round = this.roundOf(state);
     if (!round || !round.runId) return;
-    const p = this.host.progress(state.config.repo, state.session, round.runId);
-    if (!p || p.status === "running") return;
+    // 两家并行时两条 run 都看：任何一家还在跑就继续等；两家都完了才收这一轮（D477）。
+    const ids = this.runIdsOf(round);
+    const ps = ids.map((id) => this.host.progress(state.config.repo, state.session, id));
+    if (ps.some((p) => !p || p.status === "running")) return;
     if (state.stopping) {
-      this.host.cancel(state.config.repo, state.session, round.runId);
+      this.cancelRound(state, round);
       round.status = "stopped";
       round.note = "user-stopped";
       round.finishedAt = nowIso();
       this.stopNow(state);
       return;
     }
-    if (p.status !== "done") {
+    const bad = ps.find((p) => p && p.status !== "done");
+    if (bad) {
       round.status = "failed";
-      round.note = p.status;
-      round.errorCode = String(p.errorCode ?? "");
-      round.error = String(p.error ?? "");
+      round.note = bad.status;
+      round.errorCode = String(bad.errorCode ?? "");
+      round.error = String(bad.error ?? "");
       round.finishedAt = nowIso();
-      this.pause(state, p.status === "stale" ? "review-stale" : "review-failed", round.note);
+      this.pause(state, bad.status === "stale" ? "review-stale" : "review-failed", round.note);
       return;
     }
-    this.completeReview(state, round, p.findings ?? [], p.tokens ?? 0);
+    const tokens = ps.reduce((sum, p) => sum + (p?.tokens ?? 0), 0);
+    this.completeReview(state, round, this.findingsFor(state, round), tokens);
   }
 
   private stepFix(state: AutoState): void {
@@ -1427,12 +1553,50 @@ export class AutoRunner {
       const model = round.model
         ? { provider: round.provider || slotModel.provider, model: round.model, label: round.label || slotModel.label }
         : slotModel;
-      const out = await this.host.start({ dir: state.config.repo, scope, session: state.session, model, lang: state.config.lang });
+      const out = await this.host.start({
+        dir: state.config.repo,
+        scope,
+        session: state.session,
+        model,
+        lang: state.config.lang,
+        history: this.historyFor(state),
+      });
       round.runId = out.runId;
       // 起的过程中被按停 / 接管：状态已经不是 running 了，这条 run 没人会去读 —— 取消掉，
       // 别让它在后台把一整轮 token 烧完（stop() 那边拿不到 runId，取消不了）。
       if (state.status !== "running") {
-        this.host.cancel(state.config.repo, state.session, out.runId);
+        this.cancelRound(state, round);
+        return;
+      }
+      // 第二家（D477）：与主评审并行评同一个 sha。起不来（会话里已经有两条在评 / 重复 PR 被拒）
+      // 就只跑这一家 —— 并行是省轮次的手段，不该变成「这一轮能不能跑」的前提。
+      // 重跑（暂停后「继续」）要用轮次里固化的那一家，跟主评审一个道理。
+      const other = slot === "A" ? state.config.models.b : state.config.models.a;
+      const twinModel = round.twin?.model
+        ? { provider: round.twin.provider || other.provider, model: round.twin.model, label: round.twin.label || other.label }
+        : other;
+      if (twinModel.model) {
+        try {
+          const twin = await this.host.start({
+            dir: state.config.repo,
+            scope,
+            session: state.session,
+            model: twinModel,
+            lang: state.config.lang,
+            history: this.historyFor(state),
+            twin: true,
+          });
+          round.twin = { runId: twin.runId, model: twinModel.model, provider: twinModel.provider, label: twinModel.label };
+        } catch (err: any) {
+          // 只记一条日志、只清 runId：固化的那一家人还在，重跑时照它再试一次，不会被新配置换掉。
+          round.twin = { runId: "", model: twinModel.model, provider: twinModel.provider, label: twinModel.label };
+          this.host.log(
+            `auto-review ${state.session.slice(0, 8)} · 第 ${round.n} 轮的第二家没起来（${String(err?.code ?? "twin-failed")}）：${String(err?.message ?? err)}`,
+          );
+        }
+      }
+      if (state.status !== "running") {
+        this.cancelRound(state, round);
         return;
       }
       round.sha = this.host.head(state.config.cwd) || round.sha;
@@ -1453,14 +1617,35 @@ export class AutoRunner {
     round.finishedAt = nowIso();
     round.tokens = tokens;
     round.findings = findings.length;
-    round.keys = findings.map((f) => String(f.key ?? ""));
     round.severity = {};
     for (const f of findings) round.severity[f.severity] = (round.severity[f.severity] ?? 0) + 1;
+    const blocking = blockingFindings(findings);
+    round.blocking = blocking.length;
+    // 熔断只记**阻塞**意见：非阻塞的不拦轮次、修复轮也不要求改（只修阻塞项），把「同一批 low
+    // 连续两轮还在」也算原地打转，就会反复暂停一个本来能签收的评审。
+    round.keys = blocking.map((f) => String(f.key ?? ""));
+    round.themes = blocking.map((f) => themeOf(f));
+    // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
+    // 两家并行时按「两家都没交代」算 —— 只要有一家认真评过那个文件，就不算没人看（D477）。
+    round.notReported = this.coverOf(state, round);
     state.tokens = state.rounds.reduce((sum, r) => sum + (r.tokens || 0), 0);
     state.rounds = state.rounds.map((r) => (r.n === round.n ? round : r));
-    if (!findings.length) {
+    if (!blocking.length) {
+      // 只剩非阻塞意见：不再开修复轮。它们会跟着后面真需要改的那一轮一起修；没那一轮就留在
+      // 面板上（记 `advisory`），不拿「还有 3 条 low」拖住签收 —— 那也是这次 27 轮的大头。
       round.status = "clean";
+      // 只带一条说明：没评全 / 只剩非阻塞 / 真零意见。
+      round.note = "";
+      if (round.notReported) round.note = "unreviewed";
+      else if (findings.length) round.note = "advisory";
       this.save(state);
+      // 没评全：这一轮没有任何修复动作，同一份 sha 再自动评一遍只会拿到同样的「漏报」，
+      // 一路烧到轮数上限才停、还把真正原因藏在上限文案后面 —— 停下来让人看一眼。
+      // 继续 = 同一份 sha 重评（wait 仍是 review）。
+      if (round.notReported) {
+        this.pause(state, "unreviewed", `有 ${round.notReported} 个文件模型没交代，这一轮不算评过`);
+        return;
+      }
       // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
       // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。
       if (signedOff(state.rounds)) return this.settle(state);
@@ -1889,8 +2074,69 @@ export class AutoRunner {
     return state.rounds.find((r) => r.n === state.cur) ?? null;
   }
 
+  /** 这一轮全部的 run：单家一条，两家同评两条（第二家没起来时只剩主的那条）。 */
+  private runIdsOf(round: AutoRound): string[] {
+    return [round.runId, round.twin?.runId].filter(Boolean) as string[];
+  }
+
   private findingsFor(state: AutoState, round: AutoRound): ReviewFinding[] {
-    return this.host.findings(state.config.repo, state.session, round.runId) ?? [];
+    // 两家并行时并起来（D477）：同一件事只修一次。口径在 `frames.mergeTwinFindings()` 里，
+    // 页面画轮次详细窗用的是同一份 —— 不一致时会出现「详细窗 2 条、只修 1 条」。
+    const ids = this.runIdsOf(round);
+    const [main = [], twin = []] = ids.map((id) => this.host.findings(state.config.repo, state.session, id) ?? []);
+    return mergeTwinFindings(main, twin);
+  }
+
+  /** 这一轮漏了几个文件没人交代（单家：就是那家的；两家：两家都没交代的才算）。 */
+  private coverOf(state: AutoState, round: AutoRound): number {
+    const ids = this.runIdsOf(round);
+    const covers = ids.map((id) => this.host.coverage?.(state.config.repo, state.session, id) ?? null);
+    if (covers.length === 1) return Math.max(0, Number(covers[0]?.notReported ?? 0));
+    const [a, b] = covers;
+    // 交集：两家都有 missing 名单时，才算「这个文件没人评」。名单拿不到就退回取大者（宁可多等一轮）。
+    if (a?.missing && b?.missing) {
+      const other = new Set(b.missing);
+      return a.missing.filter((p) => other.has(p)).length;
+    }
+    return Math.max(0, Number(a?.notReported ?? 0), Number(b?.notReported ?? 0));
+  }
+
+  /** 取消这一轮的 run（两家都在时两条一起取消）。 */
+  private cancelRound(state: AutoState, round: AutoRound): void {
+    for (const id of this.runIdsOf(round)) {
+      this.host.cancel(state.config.repo, state.session, id);
+    }
+  }
+
+  /**
+   * 前几轮判过的（D476）：只用**有回执**的轮次 —— 回执里才有「误报 / 不值得改 + 为什么」。
+   *
+   * 只带「已经判过」的：修复轮本身改了什么，后面那轮的 diff 里看得到，不必再写一遍。
+   * 意见原文从那一轮的 run 里按 path + 行号配回来，让下一家看到的是同一条意见，而不是干巴巴一句判定。
+   */
+  private historyFor(state: AutoState): ReviewHistoryItem[] {
+    const judged = state.rounds.filter((r) => r.status !== "running" && r.verdicts.length);
+    const out: ReviewHistoryItem[] = [];
+    // 只带最近三轮：再往前就是上一版代码上的结论，留着只会挤占这次要评的 diff。
+    // 从新往旧排：`sanitizeHistory` 超 24 条是从尾部砍，排反了会把刚判完、最该交接的挤掉。
+    for (const round of judged.slice(-3).reverse()) {
+      const findings = this.findingsFor(state, round);
+      for (const v of round.verdicts) {
+        const hit =
+          findings.find((f) => f.path === v.path && v.line >= Math.min(f.startLine, f.endLine) && v.line <= Math.max(f.startLine, f.endLine) + 1) ??
+          findings.find((f) => f.path === v.path);
+        out.push({
+          path: v.path,
+          line: v.line,
+          category: hit?.category ?? "",
+          content: hit?.content ?? "",
+          verdict: v.verdict,
+          why: v.why,
+          round: round.n,
+        });
+      }
+    }
+    return sanitizeHistory(out);
   }
 
   /** 包一层：同一个会话同一时刻只让一个动作进来。 */

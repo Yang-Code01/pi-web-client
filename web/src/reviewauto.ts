@@ -72,9 +72,15 @@ export interface AutoRoundView {
   model: string;
   provider: string;
   runId: string;
+  /** 同一轮并行评的第二家（D477）；第二家没起来时为空。 */
+  twin?: { runId: string; model: string; provider: string; label: string };
   status: "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
   sha: string;
   findings: number;
+  /** 其中够阻塞的几条（只有它们才让轮次继续）；老记录没有。 */
+  blocking?: number;
+  /** 可评但模型没交代的文件数（拿它判「评了个全」）；老记录没有。 */
+  notReported?: number;
   severity: Record<string, number>;
   note: string;
   /** 评审层为什么把这一轮判成失败（`child_failed` / `start-failed` …）；老记录没有。 */
@@ -86,6 +92,12 @@ export interface AutoRoundView {
 }
 
 export type AutoStatus = "running" | "paused" | "signed" | "merged" | "stopped" | "failed";
+
+/**
+ * 两家并意见的容差与并法不在这里写（D477）：桥端发修复提示词、页面画轮次详细窗必须同一套口径，
+ * 统一放在 `frames.ts` 里，两侧各自 import。
+ */
+export { MERGE_LINES, mergeTwinFindings } from "./frames.ts";
 
 export interface AutoStateView {
   session: string;
@@ -147,7 +159,12 @@ const STATUS_LABEL: Record<AutoRoundView["status"], string> = {
   stopped: "已停止",
 };
 
-export function roundStatusLabel(r: Pick<AutoRoundView, "status">): string {
+export function roundStatusLabel(r: Pick<AutoRoundView, "status" | "note">): string {
+  // clean 底下有三种：真零意见 / 只剩非阻塞意见 / 没评全（后者不算签收，不能写「零意见」）。
+  if (r.status === "clean") {
+    if (r.note === "advisory") return tr("只有非阻塞");
+    if (r.note === "unreviewed") return tr("没评全");
+  }
   return tr(STATUS_LABEL[r.status] ?? r.status);
 }
 
@@ -264,23 +281,39 @@ export function errorText(r: Pick<AutoRoundView, "errorCode" | "error">): string
 const CLEAN_TEXT: Record<string, string> = {
   dismissed: "判为误报 · 签收",
   "no-changes": "没改动 · 签收",
+  // 有可评文件模型没交代：这一轮没评全，不能算签收（`isCleanRound` 那边也是这么判的）。
+  unreviewed: "有文件没交代 · 不算签收",
   "": "零意见 · 签收",
 };
 
 /** 一轮的结论（**不含** `#3 A` 抬头）：阶段条的 title 与明细行拼的是这一份。 */
 export function roundResult(r: AutoRoundView): string {
-  if (r.status === "clean") return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
+  if (r.status === "clean") {
+    if (r.note === "advisory") return tr("只有 {p1} 条非阻塞意见 · 签收", { p1: String(r.findings) });
+    // 没评全的那一轮：条数比「有文件没交代」更能说清差多少（老记录没有这个数字）。
+    if (r.note === "unreviewed" && r.notReported) return tr("有 {p1} 个文件没交代 · 不算签收", { p1: String(r.notReported) });
+    return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
+  }
   if (r.status === "skipped") return `${tr("已跳过")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "stopped") return `${tr("已停止")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "failed") return `${tr("失败")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "running") return tr("正在评");
   const fixed = r.fix ? tr("→ 已修 {p1} 个文件", { p1: String(r.fix.files) }) : "";
-  return `${tr("{p1} 条意见", { p1: String(r.findings) })} ${fixed}`.trim();
+  // 说了大部分、但其中几条是低级别噪声时，分开说明：不阻塞的那几条也会跟着这一轮一起修。
+  const head = r.blocking
+    ? tr("{p1} 条意见（{p2} 条阻塞）", { p1: String(r.findings), p2: String(r.blocking) })
+    : tr("{p1} 条意见", { p1: String(r.findings) });
+  return `${head} ${fixed}`.trim();
 }
 
-/** 一轮的「#3 A · 2 条意见 → 已修」。 */
+/** 一轮的「#3 A+B · 2 条意见 → 已修」。 */
 export function roundLine(r: AutoRoundView): string {
-  return `#${r.n} ${r.slot} · ${roundResult(r)}`;
+  return `#${r.n} ${slotName(r)} · ${roundResult(r)}`;
+}
+
+/** 这一轮的槽位写法：两家都真跑起来了才写 `A+B`；第二家没起来（`twin.runId` 为空）不算（老记录也只有一家）。 */
+export function slotName(r: Pick<AutoRoundView, "slot" | "twin">): string {
+  return r.twin?.runId ? `${r.slot}+${r.slot === "A" ? "B" : "A"}` : r.slot;
 }
 
 /**
@@ -327,7 +360,7 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
   entry.type = "button";
   entry.disabled = !input.canStart && !input.canEdit;
   if (input.canEdit) entry.title = tr("调整后续轮次的模型与上限；已经开始的轮次不动");
-  else if (input.canStart) entry.title = tr("两个模型交替评，修完再评，直到两家都没意见");
+  else if (input.canStart) entry.title = tr("两家同评每一轮，意见合并、修一次再评，直到两家都没阻塞意见");
   else entry.title = input.why;
   entry.onclick = () => actions.onSettings();
   box.append(entry);
@@ -366,7 +399,7 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
       chip.title = roundLine(r);
       chip.onclick = () => actions.onOpenRound(r.n);
       const top = el("div", "rv-auto-stage-top");
-      top.append(el("b", "", `#${r.n} ${r.slot}`), el("span", "rv-auto-stage-st", roundStatusLabel(r)));
+      top.append(el("b", "", `#${r.n} ${slotName(r)}`), el("span", "rv-auto-stage-st", roundStatusLabel(r)));
       chip.append(top);
       chip.append(el("div", "rv-auto-stage-sub", stageSub(r)));
       const bar = el("span", "rv-auto-stage-bar");
@@ -387,7 +420,7 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
     row.type = "button";
     row.onclick = () => actions.onOpenRound(r.n);
     const line1 = el("div", "rv-auto-row1");
-    line1.append(el("span", "rv-auto-no", `#${r.n}`), el("span", `rv-auto-slot ${r.slot === "B" ? "b" : "a"}`, r.slot), el("span", "rv-auto-model", r.label || `${r.provider}/${r.model}`), el("span", "rv-auto-res", roundResult(r)));
+    line1.append(el("span", "rv-auto-no", `#${r.n}`), el("span", `rv-auto-slot ${r.slot === "B" ? "b" : "a"}`, slotName(r)), el("span", "rv-auto-model", r.label || `${r.provider}/${r.model}`), el("span", "rv-auto-res", roundResult(r)));
     const line2 = el("div", "rv-auto-row2");
     if (r.sha) line2.append(el("span", "rv-auto-sha", r.sha.slice(0, 7)));
     if (r.fix && (r.fix.files || r.fix.added || r.fix.removed)) {
@@ -483,7 +516,7 @@ function pushHint(fix: Pick<AutoFixView, "pushed" | "remoteError" | "checked" | 
  */
 export function stageClass(r: AutoRoundView, state: Pick<AutoStateView, "cur" | "status">): string {
   if (r.status === "running") return "now";
-  if (r.status === "clean") return "ok";
+  if (r.status === "clean") return r.note === "unreviewed" ? "wait" : "ok";
   if (r.status === "skipped") return "skip";
   if (r.status === "stopped") return "skip";
   if (r.status === "failed") return "bad";
@@ -571,7 +604,7 @@ export class AutoSettingsSheet {
     this.body = el("div", "rv-auto-sheet-body");
 
     const foot = el("footer", "rv-auto-sheet-foot");
-    const note = el("span", "rv-auto-foot-note", editing ? tr("已经开始的轮次不动；改的是后面的模型与上限") : tr("最少 2 轮：同一份 diff 上两家各签收一次"));
+    const note = el("span", "rv-auto-foot-note", editing ? tr("已经开始的轮次不动；改的是后面的模型与上限") : tr("最少 2 轮：同一份 diff 上两家一起评，都零阻塞意见就签收"));
     const right = el("div", "rv-auto-foot-right");
     this.start = el("button", "btn primary", editing ? tr("保存后续轮次") : tr("开始自动评审")) as HTMLButtonElement;
     this.start.type = "button";
@@ -620,13 +653,6 @@ export class AutoSettingsSheet {
     return this.editing() ? Math.max(ROUNDS_MIN, Math.floor(this.opts.cur ?? 0)) : ROUNDS_MIN;
   }
 
-  /** 这个槽位下一次被用到是第几轮（上限内没有就返回 0）。 */
-  private nextUse(slot: "a" | "b"): number {
-    const from = Math.max(1, Math.floor(this.opts.cur ?? 0) + 1);
-    for (let n = from; n <= this.values.maxRounds; n++) if ((n % 2 === 1 ? "a" : "b") === slot) return n;
-    return 0;
-  }
-
   render(): void {
     this.body.textContent = "";
     const editing = this.editing();
@@ -644,12 +670,11 @@ export class AutoSettingsSheet {
       if (m.provider) chip.append(el("span", "pid", m.provider));
       chip.append(el("span", "chev", "▾"));
       chip.onclick = () => this.opts.onPick(slot);
-      const next = this.nextUse(slot);
-      const hint = el("span", "rv-auto-next", next ? tr("下一次：第 {p1} 轮", { p1: String(next) }) : tr("上限内不再用到"));
+      const hint = el("span", "rv-auto-next", tr("每一轮都评"));
       row.append(who, chip, hint);
       models.append(row);
     }
-    models.append(el("div", "rv-auto-lede", tr("顺序 A → B → A → B 交替；任何改动落盘，两家签收一起作废。")));
+    models.append(el("div", "rv-auto-lede", tr("每一轮两家同评同一份 diff，意见合并成一次修；任何改动落盘，两家签收一起作废。")));
 
     const limits = el("div", "rv-auto-fld");
     limits.append(el("div", "rv-auto-lab", tr("上限")));
@@ -704,13 +729,12 @@ export class AutoSettingsSheet {
     if (editing) {
       // 已经跑过的轮次不会重跑：预演从当前轮的下一轮起，别再把 #1 / #2 画一遍。
       const from = Math.max(1, (this.opts.cur ?? 0) + 1);
-      rail.append(el("span", "nd", tr("从第 {p1} 轮起按 A/B 交替继续；有意见就修 → 提交 → 复评", { p1: String(from) })));
+      rail.append(el("span", "nd", tr("从第 {p1} 轮起两家同评；有意见就修 → 提交 → 复评", { p1: String(from) })));
     } else {
       const nodes: { text: string }[] = [
-        { text: tr("#1 {p1} 评", { p1: "A" }) },
-        { text: tr("#2 {p1} 评", { p1: "B" }) },
-        { text: tr("#3 有意见就修 → 提交") },
-        { text: tr("#4 A 复评 …") },
+        { text: tr("#1 A + B 同评") },
+        { text: tr("#2 有意见就修 → 提交") },
+        { text: tr("#3 A + B 复评 …") },
       ];
       for (const [i, node] of nodes.entries()) {
         if (i) rail.append(el("span", "ar", "→"));
@@ -721,7 +745,7 @@ export class AutoSettingsSheet {
     }
     preview.append(rail);
     preview.append(
-      el("div", "rv-auto-tail", tr("末两轮必须评同一份 diff 且两家都零意见；最多 {p1} 轮，撞线或意见重复就停下来等你。", { p1: String(this.values.maxRounds) })),
+      el("div", "rv-auto-tail", tr("一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，撞线或同一件事反复被提就停下来等你。", { p1: String(this.values.maxRounds) })),
     );
 
     this.body.append(top, preview);
