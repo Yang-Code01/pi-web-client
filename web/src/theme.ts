@@ -119,7 +119,8 @@ export function accentFor(theme: ThemeId, accent: string, tone: AccentTone): { a
 }
 
 /** 粗算相对亮度，只用来给强调色底挑黑字还是白字。 */
-function luminance(hex: string): number {
+/** WCAG 的相对亮度（0～1）。标签字色与强调色选字共用这一份，别各写一版。 */
+export function luminance(hex: string): number {
   const v = hex.replace("#", "");
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255);
   const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);

@@ -133,6 +133,11 @@ const server = http.createServer((req, res) => {
     }
     return send(200, []);
   }
+  // 代理剥掉了 Link：满页（100 条）没给 next，也得自己再问一页。
+  if (url.pathname === "/repos/acme/nolink/issues") {
+    if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 100 }, (_, i) => rows.pull(6000 + i)));
+    return send(200, [rows.issue(41)]);
+  }
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
   if (url.pathname === "/repos/acme/demo/pulls/8") return send(200, rows.pull(8));
@@ -290,4 +295,13 @@ test("issue 列表：Link 还说有下一页但本页是空的，就当到底（
   assert.equal(r.body.issuesTruncated, false);
   // 只该打两页：第一页 + 空的那一页。
   assert.equal(seen.filter((p) => p === "/repos/acme/hollow/issues").length, 2);
+});
+
+test("issue 列表：满页但上游没给 Link，也要自己翻下一页，不能静默丢", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/nolink" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues.map((i) => i.number), [41]);
+  assert.equal(r.body.issuesTruncated, false);
+  assert.equal(seen.filter((p) => p === "/repos/acme/nolink/issues").length, 2);
 });

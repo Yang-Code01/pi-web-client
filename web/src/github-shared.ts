@@ -6,6 +6,7 @@
  */
 
 import { tr } from "./i18n/index.ts";
+import { luminance } from "./theme.ts";
 
 export interface GhAccountView {
   login: string;
@@ -190,24 +191,12 @@ export function issueLabelsShown(labels: IssueLabel[], max = 2): { shown: IssueL
  * 所以直接比两个候选各自的对比度，取高的那个。颜色不认识时交给主题的 `--text`。
  */
 export function labelInk(color: string): string {
-  const bg = relLum(color);
-  if (bg === null) return "var(--text)";
-  const dark = relLum("1f2328") as number;
-  const light = relLum("f0f3f6") as number;
+  const hex = String(color ?? "").replace(/^#/, "");
+  // 认不出的颜色交给主题的 `--text`（`luminance` 只吃六位十六进制，先自己把关）。
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return "var(--text)";
+  const bg = luminance(hex);
   const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  return ratio(bg, dark) >= ratio(bg, light) ? "#1f2328" : "#f0f3f6";
-}
-
-/** WCAG 的相对亮度（0～1）；认不出的颜色给 null。 */
-function relLum(color: string): number | null {
-  const m = /^([0-9a-f]{6})$/i.exec(String(color ?? "").replace(/^#/, ""));
-  if (!m) return null;
-  const n = parseInt(m[1], 16);
-  const lin = (c: number) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return ratio(bg, luminance("1f2328")) >= ratio(bg, luminance("f0f3f6")) ? "#1f2328" : "#f0f3f6";
 }
 
 /**

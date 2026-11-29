@@ -874,7 +874,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
       break;
     }
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
-    const next = pageRes.nextPage;
+    // 反过来，满页却没给 `Link` 时也得再问一页（代理 / 测试缝会剥掉这个头），
+    // 否则后面的 issue 会静默丢掉，页面还报「没有更多」。
+    const next: number | null = pageRes.nextPage ?? (raw.length >= ISSUE_PAGE_SIZE ? page + 1 : null);
     page = next !== null && !seen.has(next) ? next : null;
   }
   json(res, 200, {

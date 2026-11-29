@@ -725,6 +725,8 @@ export class GithubPanel {
     if (n || d.commentsTruncated) cells.push(commentSection({ items: d.comments, count: n, truncated: d.commentsTruncated }));
 
     const foot = el("div", "ghp-foot");
+    // 宿主可能没接交接（两颗都是可选的）：那时底部只剩外链，脚注就成了没有对应动作的假承诺。
+    let handoff = false;
     if (d.state === "open") {
       // 已关闭的 issue 不接交棒：「去改这个已关闭的东西」是一道要人先想清楚的题，不靠一颗钮代答。
       const text = issuePrompt(it.url);
@@ -732,17 +734,19 @@ export class GithubPanel {
         const mine = el("button", "ghp-merge", tr("交给当前会话")) as HTMLButtonElement;
         mine.onclick = () => this.host.prefill?.(text, `issue-${it.number}`);
         foot.append(mine);
+        handoff = true;
       }
       if (this.host.newSessionWith) {
         const fresh = el("button", "ghp-btn", tr("新会话")) as HTMLButtonElement;
         fresh.onclick = () => this.host.newSessionWith?.(text, `issue-${it.number}`);
         foot.append(fresh);
+        handoff = true;
       }
     }
     const out = el("button", "ghp-btn", tr("在 GitHub 打开 ↗")) as HTMLButtonElement;
     out.onclick = () => this.host.openExternal(it.url);
     foot.append(out);
-    if (d.state === "open") foot.append(el("span", "ghp-foot-note", tr("只填进输入框，不自动发送")));
+    if (handoff) foot.append(el("span", "ghp-foot-note", tr("只填进输入框，不自动发送")));
     cells.push(foot);
     return cells;
   }
