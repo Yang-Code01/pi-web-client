@@ -21,7 +21,7 @@ export { normVerdict };
 export interface ReceiptItem {
   path: string;
   line: number;
-  verdict: ReceiptKind | "";
+  verdict: ReceiptKind;
   why: string;
 }
 
@@ -62,7 +62,7 @@ export function asReceipt(raw: unknown): ReceiptView | null {
   if (!items.length) return null;
   // 计数走 VerdictKind 全集：词表新增一类时这里的 Record 少键会直接类型报错，不会静默漏计。
   const tally: Record<VerdictKind, number> = { fixed: 0, "false-positive": 0, wontfix: 0 };
-  for (const it of items) if (it.verdict) tally[it.verdict] += 1;
+  for (const it of items) tally[it.verdict] += 1;
   const counts = { fixed: tally.fixed, fp: tally["false-positive"], wont: tally.wontfix };
   return {
     raw: JSON.stringify(raw, null, 2),
@@ -200,6 +200,6 @@ export function streamingProse(text: string): string | null {
   }
   // 没有（可用的）围栏：老写法的裸 JSON 贴在末尾也得先藏，receiptIn 最终会折它。
   const at = bareReceiptStart(src);
-  if (at < 0 || !jsonTailOnly(src, at)) return null;
+  if (at < 0) return null;
   return src.slice(0, at).trimEnd();
 }
