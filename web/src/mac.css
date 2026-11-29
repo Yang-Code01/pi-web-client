@@ -477,6 +477,15 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
   background: var(--accent);
   color: var(--accent-ink);
   border-radius: 6px;
+  /* 平时压暗的菜单行（已读提醒、静音 / 失效的一条）hover 时回满：0.62 的透明度会把
+     「强调色实底 + 字」一起洗淡，在实底上比不 hover 还难认（D464）。 */
+  opacity: 1;
+}
+/* 行内自己写了颜色的东西（副标题的 `--faint`、元信息的 `--dim`、状态色的 `--ok`）也得跟着换墨水：
+   底色已经是实心强调色，它们还留着一身暗字就是「hover 上去只剩标题看得见」（D464）。
+   用 `*` 而不是逐个点名：以后往菜单行里塞新的小字，不用再回来补名单。 */
+html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not(:disabled):hover * {
+  color: inherit;
 }
 
 /* 右栏的卡片（需要你 / 执行）：发丝线 + 圆角，悬停微微浮起。 */

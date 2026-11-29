@@ -9347,3 +9347,20 @@ if (stop >= 0) {
 **可改。** ① 哪天要「窗口也能拖走」，schema 里已经有 `l` / `t` 的位置，补一条写入路径即可（这正是当初留它的原因）。② 抓手挂在遮罩上这件事可以退回去：若哪天真把每扇面板都改成不滚动的三段 grid，挂回面板能省掉 rect 计算与那十几帧。③ 底栏那 10px 是统一让的；如果某扇窗的底栏因此看着空，单独给它写过内边距也认。
 
 **代价。** ① 42 扇窗的底栏整体左移 10px，是一处看得见的视觉变化（留了截图）。② 三栏控制台与瀑布流（邮箱 / Jira / 记录 / 文件控制台 / 插件市场 / 技能商店）对宽高敏感，拉大拉小后要逐扇看一眼。③ 终端从自带实现换成公共骨架，是这次回归面最大的一处 —— 虽然逻辑等价（移动 / 右下角 / 顶边三条手势的参数照抄）。
+
+## D464 菜单行 hover 成强调色实底时，行内自己也换了颜色的小字一起换墨水（用户 2026-11-29 截图「选中后，字内容看不清」）
+
+**问题。** 菜单 / 浮层统一打标 `data-mac-surface="menu"`，`mac.css` 那条 `:is(button,[role="menuitem"]):hover` 把整行涂成 `var(--accent)`、字换成 `var(--accent-ink)` —— 但只换了按钮**自己**的 `color`。行内自己写了颜色的东西不继承：Jira「交给 agent」菜单的 `.handoff-label`（`--text`）+ `.handoff-hint`（`--faint`）、提醒清单的 `.remind-row-body`（`--dim`）+ `.remind-row-meta`（`--faint`）+ `.remind-outcome`（`--ok`）。深色主题 + 绿色强调色实测：标题 1.86:1、副标题 1.27:1、提醒正文 **1.02:1**（正文与底色几乎同亮）、时间 1.27:1。已读行 `.remind-row.settled` 还带 `opacity: .62`，整行的底色与字一起洗淡，降到 1.0–1.2:1。
+
+**决定。**
+
+- **一条兜底规则**挂在 `mac.css` 那条 hover 规则后面：`[data-mac-surface="menu"] :is(button,[role="menuitem"]):not(:disabled):hover * { color: inherit }`。所有后代一起跟到强调色上的字色，不逐个点类名 —— 项目里已经有「18 + 5 个类名的两张名单」这个教训（#644），以后往菜单行里塞新的小字不用再回来补名单。
+- **语义图标同步退回文字色**：`.ico-danger / .ico-warn / .ico-ok` 加进 `styles.css` 里那串 `--ico-tint: currentColor` 名单（那段注释本来就写着「新的实心强调色面记得也加进这一串」）。
+- **压暗的菜单行 hover 时回满**：`opacity: 1` 写进同一条 hover 规则。0.62 / 0.72 的透明度会把「实心强调色 + 字」一起洗淡，hover 之后比不 hover 还难认；macOS 的菜单也不把悬停那一行dim着。`:not(:disabled)` 把失效行（`.remind-row.missing`）留在外面 —— 那种行没有 hover 面，本来就该是灰的。
+- **不改成半透明强调色、也不把菜单 hover 换成 `--panel-2`**：macOS 菜单就是实心强调色 + 反相字，改了等于把这个风格本身拆掉；修的是「只有一半字跟着换」。
+
+**守卫。** 新探针 `probes/menu-hover-ink.mjs`：真桥 + 真 Chromium，Jira 的几个 HTTP 口在浏览器层拦成假数据，把两处真的 hover 起来（Jira 交接菜单的第一项、提醒清单里未结算的一行、点成已读之后再 hover 一次），量**每个自带文字的元素**在它自己那层底色上的对比度。底色从 body 往下按 src-over 叠 `backgroundColor`，字色把祖先（含自己）的 `opacity` 乘进 alpha —— 偏保守（真实底色更暗、对比更高）。四组：mac-dark/midnight/light 配绿（用户截图那颗，深字 ink）+ mac-dark 配默认蓝（白字 ink 的一侧），每条 ≥ 3:1。修前这些字实测 1.00–1.86:1（标题 1.86、副标题 1.27、提醒正文 1.02），修后 56 条全绿（绿底深字 8.32、绿底白字 4.40、蓝底白字 3.65）。回归：`reminders` / `mac-dialogs` / `mac-chat`（整页扫对比度 < 2）/ `queue-tabs-contrast` / `pin-menu-archive-repaint` / `term-shell-menu` 全绿。
+
+**顺带发现（不在这次范围）。** `jira-handoff-name` 与 `notes-handoff` 在 main 上就已经是红的：两个探针的 `/api/jira/**` 兜底回 `{}`，而 `jira.ts:1555` 的 `recentUnread()` 直接读 `this.recent.mentions.items.filter` —— `items` 是 undefined 就抛，面板停在半画状态，`.jira-issue` 永远不出现。桥自己的 `/api/jira/recent` 总是带 `items`，所以用户侧碰不到；要修的话是「探针补上真形状」+「`recentUnread` 加个 `?? []`」两件小事。
+
+**可改。** ① 已读行的 `.62` 是既有设计（灰着表示处理过），这次只是 hover 时让位；想让它平时也没那么淡，另调。② `color: inherit` 把行内所有小字拉成同一个墨色，副标题与正文就只靠字号/字重区分；若哪天要「悬停时副标题仍淡一档但读得出」，改成 `color-mix(in srgb, var(--accent-ink) 72%, var(--accent))` 这种也行，地板仍是 3:1。
