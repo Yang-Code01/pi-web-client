@@ -19,6 +19,7 @@ import { ghAccountPair } from "./github-shared.ts";
 import { refreshGithubCards } from "./github-cards.ts";
 import { githubFeature } from "./github-settings.ts";
 import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
+import { openModalShell } from "./modalshell.ts";
 import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
 import { HL_MAX_BYTES, highlightFragment, langOf } from "./highlight.ts";
@@ -3847,7 +3848,12 @@ export class App {
       // #197 / D178: 气泡上那枚「处理中…」是推出来的（运行态 + 最后一条用户消息），不新增协议字段。
       this.chat.setRunning(state.running === true);
       // Q-021: 一轮结束正是模型可能刚跑完 `git checkout` 的时刻。
-      if (prev?.running && !state.running) void this.refreshGit(true);
+      if (prev?.running && !state.running) {
+        // D472：这一轮结束就是「这段文字到头了」—— 相位收回 idle，开着的阅读框才会冻住
+        // （否则光标一直闪、秒数一直涨），下一次 delta 也才会走「切进流式」那条重置。
+        this.setExecPhase("idle");
+        void this.refreshGit(true);
+      }
       // The writer bar (接管 / 停止运行) and the status line both hang off these two flags.
       // `starting` 不在其中：它只喂状态行（「pi 正在启动…」/ 撤回），`fillHintStatus()` 就够了。
       // 把它算进重画理由会整体重建 composer，正在打字的人被甩出输入框（D178 起启动期可输入）。
@@ -21347,8 +21353,9 @@ export class App {
     card.append(el("h2", "", title));
     if (view.now.kind === "thinking" || view.now.kind === "writing") {
       const label = view.now.kind === "thinking" ? tr("思考中") : tr("正在写回复");
-      const thinking = hasThinkingText(this.execThinkText) ? () => this.openThink(true) : null;
-      card.append(this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), thinking));
+      // 只要还在流就点得开：刷新 / 重连之后内存里那段正文是空的，但这一行不该变成点不动的死行 ——
+      // 打开后就跟着之后的流长（重连之前那半段桥不会重发，见 D472 的代价）。
+      card.append(this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), () => this.openThink(true)));
       if (view.now.summary) card.append(el("div", "exec-now-summary", `“${view.now.summary}”`));
       for (const active of view.now.activeTools) card.append(this.execActiveTool(active));
     } else if (view.now.kind === "tool") {
@@ -21433,12 +21440,16 @@ export class App {
    */
   private openThink(live: boolean, frozen = ""): void {
     const text = live ? this.execThinkText : frozen;
-    if (!hasThinkingText(text)) return;
+    // 还在流的时候允许正文暂时是空的（刷新 / 重连之后那半段不在手上），窗会跟着后续的流长；
+    // 冻结的那份必须是真有东西，否则点开是一扇空窗。
+    if (!live && !hasThinkingText(text)) return;
     this.thinkDialog?.close();
     this.thinkLive = live;
     const chars = Array.from(text).length;
+    let title = tr("上一轮思考");
+    if (live) title = this.execPhase === "writing" ? tr("正在写回复") : tr("思考中");
     this.thinkDialog = openThinkDialog({
-      title: live ? (this.execPhase === "writing" ? tr("正在写回复") : tr("思考中")) : tr("上一轮思考"),
+      title,
       text,
       live,
       stats: { chars, elapsedMs: live && this.execThinkAt ? Math.max(0, Date.now() - this.execThinkAt) : null },
@@ -21515,10 +21526,6 @@ export class App {
    */
   private openArgsDialog(opts: { title: string; meta?: string; tool?: string; blocks: ArgBlock[]; facts?: ArgFact[] }): void {
     this.argsDialogClose?.();
-    const scrim = el("div", "modal argdialog");
-    scrim.setAttribute("role", "dialog");
-    scrim.setAttribute("aria-modal", "true");
-    scrim.setAttribute("aria-label", opts.title);
     const panel = el("div", "argdialog-panel");
     const head = el("div", "argdialog-head");
     const glyph = el("span", "argdialog-glyph");
@@ -21575,49 +21582,25 @@ export class App {
       body.append(section);
     }
     panel.append(head, body);
-    scrim.append(panel);
 
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // 背景整个 inert：不然读屏 / Tab 还能走到遮罩后面的面板上。要等遮罩挂进 DOM 才知道兄弟是谁。
-    const inerted: Element[] = [];
-    const shut = () => {
-      window.removeEventListener("keydown", onKey, true);
-      for (const node of inerted) node.removeAttribute("inert");
-      scrim.remove();
-      if (this.argsDialogClose === shut) this.argsDialogClose = null;
-      if (back?.isConnected) back.focus();
-    };
-    /** Tab 循环里的可聚焦节点：先放「复制」「✕」，抓手挂上之后再加进去（见下面）。 */
-    const tabStops: HTMLElement[] = [copy, close];
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Tab") {
-        // 模态就得把焦点关在里面：面板里是「复制」和「✕」，加上右下角那只抓手（窄屏不装就没有）。
-        const at = tabStops.indexOf(document.activeElement as HTMLButtonElement);
-        ev.preventDefault();
-        tabStops[(at + (ev.shiftKey ? tabStops.length - 1 : 1)) % tabStops.length].focus();
-        return;
-      }
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      // 捕获阶段截住：底下的 Esc 归 sheet / 面板管，别关完对话框又顺手关掉一层。
-      ev.stopImmediatePropagation();
-      shut();
-    };
-    close.onclick = shut;
-    // 这扇窗的面板是 `.argdialog-panel`，遮罩就是 `scrim`（不是别处那个 `back`，那是「关掉之后焦点还给谁」）。
-    const argsGeom = attachWindowGeom("args", { back: scrim, panel, min: [420, 300] });
-    // 模态的 Tab 循环得把抓手也排进去：它是可聚焦的（方向键能改大小），只认「复制 / ✕」两颗的话
-    // 键盘永远到不了它（评审打出来的）。抓手不在这扇窗里时（窄屏不装）循环里就不放它。
-    tabStops.push(...(argsGeom ? [argsGeom.grip] : []));
-    this.overlay(scrim);
-    for (const node of [...(scrim.parentElement?.children ?? [])]) {
-      if (node === scrim) continue;
-      node.setAttribute("inert", "");
-      inerted.push(node);
-    }
-    window.addEventListener("keydown", onKey, true);
-    this.argsDialogClose = shut;
-    close.focus();
+    // 遮罩 / 背景 inert / Esc / Tab 循环 / 抓手都归 `modalshell.ts`（与「思考」阅读框同一份，
+    // D472 复审第 3 条：这套无障碍逻辑以前在这两扇窗里各写了一遍）。
+    // Tab 循环里是「复制 / ✕」加右下角那只抓手 —— 抓手是可聚焦的（方向键能改大小），漏了它键盘
+    // 永远到不了（评审打出来的）；窄屏不装抓手时循环里自然少一颗。
+    const shell = openModalShell({
+      className: "argdialog",
+      label: opts.title,
+      panel,
+      geomId: "args",
+      min: [420, 300],
+      stops: (grip) => [copy, close, ...(grip ? [grip] : [])],
+      initialFocus: () => close,
+      onClose: () => {
+        if (this.argsDialogClose === shell.close) this.argsDialogClose = null;
+      },
+    });
+    close.onclick = () => shell.close();
+    this.argsDialogClose = shell.close;
   }
 
   private execArgs(args: unknown): string {

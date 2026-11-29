@@ -1,0 +1,115 @@
+/**
+ * D472（复审第 3 条）：模态窗的外壳只写一份。
+ *
+ * 「遮罩 + 面板 + 背景 inert + 捕获阶段截 Esc + Tab 里打转 + 关窗还焦点 + 记忆窗口尺寸」这一套
+ * 原来在 `app.ts` 的 `openArgsDialog()` 与 `thinkdialog.ts` 里各写了一遍 —— 而这里每一行都是
+ * 无障碍关键逻辑：给抓手补一个 Tab 停靠点，当时就得在两个文件里各改一次；漏一处，其中一扇窗的
+ * 键盘 / 读屏行为就悄悄退化（第 1 条复审就是这么发现的）。
+ *
+ * 这里只管**壳**：窗里面长什么样（工具栏 / 正文 / 底栏）由调用方自己拼好传进来。
+ *
+ * 与 `app.overlay()` 的分工：那一个是「挂哪儿 + 哪一档材质」的收口，这里调用同样两个帮手
+ * （`markSurface` + `mountOverlay`）。`.st-console` 那种自己管缩放的外壳不会走这扇窗。
+ */
+import { attachWindowGeom, type DialogId } from "./dialoggeom.ts";
+import { markSurface, mountOverlay } from "./modal.ts";
+
+export interface ModalShellOpts {
+  /** 遮罩上的附加类（`.argdialog` / `.thinkdialog`）：探针按它认是哪一扇窗。 */
+  className: string;
+  /** 读屏念的那句话，一般就是窗口标题。 */
+  label: string;
+  /** 窗里面的面板（调用方拼好：抬头 / 正文 / 底栏都随它）。 */
+  panel: HTMLElement;
+  /** 窗口尺寸记在哪个键上（D463）。 */
+  geomId: DialogId;
+  /** 面板的最小宽高。 */
+  min?: [number, number];
+  /**
+   * Tab 循环里**当下真的能按**的控件。每次按 Tab 现算 —— 隐藏的、已经摘掉的别放进来
+   * （「跳到底部」流式时才长出来，抓手窄屏没有）。
+   */
+  stops: (grip: HTMLElement | null) => HTMLElement[];
+  /** 开窗后先给焦点谁；默认取 `stops()` 的第一个。 */
+  initialFocus?: (grip: HTMLElement | null) => HTMLElement | null;
+  /** 窗关掉了（✕ / Esc）：调用方借此清掉自己手里那把 handle。 */
+  onClose?: () => void;
+}
+
+export interface ModalShell {
+  scrim: HTMLElement;
+  panel: HTMLElement;
+  /** 右下角那只缩放抓手；窄屏 / 不需要装的时候是 null。 */
+  grip: HTMLElement | null;
+  /** 已经关掉了？关掉的壳再调 `close()` 是空操作。 */
+  readonly closed: boolean;
+  close(): void;
+}
+
+export function openModalShell(opts: ModalShellOpts): ModalShell {
+  const scrim = document.createElement("div");
+  scrim.className = `modal ${opts.className}`;
+  scrim.setAttribute("role", "dialog");
+  scrim.setAttribute("aria-modal", "true");
+  scrim.setAttribute("aria-label", opts.label);
+  scrim.append(opts.panel);
+
+  /** 关掉之后焦点还给谁：开窗时正拿着焦点的那个。 */
+  const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const inerted: Element[] = [];
+  let shut = false;
+  // id 是变量（每一扇窗自己报上来）：按 D463 的约定用标记行声明这一处动态接线覆盖了谁。
+  // dialog-geom-ids: args thinking
+  const geom = attachWindowGeom(opts.geomId, { back: scrim, panel: opts.panel, min: opts.min });
+  const grip = geom?.grip ?? null;
+
+  const close = () => {
+    if (shut) return;
+    shut = true;
+    window.removeEventListener("keydown", onKey, true);
+    geom?.dispose();
+    for (const node of inerted) node.removeAttribute("inert");
+    scrim.remove();
+    if (back?.isConnected) back.focus();
+    opts.onClose?.();
+  };
+
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === "Tab") {
+      const stops = opts.stops(grip).filter((node) => node.isConnected);
+      if (!stops.length) return;
+      // 焦点落在表外的节点（刚摘掉一颗、或者还在地板上）时：正向走第一颗，反向走最后一颗。
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      ev.preventDefault();
+      stops[(at + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+      return;
+    }
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    // 捕获阶段截住：底下的 Esc 归 sheet / 面板管，别关完对话框又顺手关掉一层（D437）。
+    ev.stopImmediatePropagation();
+    close();
+  };
+
+  markSurface(scrim, "window");
+  mountOverlay(scrim);
+  // 背景整个 inert：不然读屏 / Tab 还能走到遮罩后面的面板上。要等遮罩挂进 DOM 才知道兄弟是谁。
+  for (const node of [...(scrim.parentElement?.children ?? [])]) {
+    if (node === scrim) continue;
+    node.setAttribute("inert", "");
+    inerted.push(node);
+  }
+  window.addEventListener("keydown", onKey, true);
+  const first = opts.initialFocus?.(grip) ?? opts.stops(grip).find((node) => node.isConnected) ?? null;
+  first?.focus();
+
+  return {
+    scrim,
+    panel: opts.panel,
+    grip,
+    get closed() {
+      return shut;
+    },
+    close,
+  };
+}

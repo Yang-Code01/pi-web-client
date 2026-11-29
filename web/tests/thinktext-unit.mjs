@@ -37,6 +37,14 @@ test("分界里夹空格 / 制表符也算空行", () => {
   assert.deepEqual(splitThinking("a\n \t \nb"), { done: ["a"], tail: "b" });
 });
 
+test("连着几个只有空白的行是同一个分界，不许漏进下一段", () => {
+  // 只认「一个空行」的写法会在这里停住，把中间的 "  \n" 并进第二段。
+  const split = splitThinking("a\n \n  \n b");
+  assert.deepEqual(split.done, ["a"]);
+  // 尾段只剩下一行自己的缩进（那个空格属于下一段的首行），空白行一个都没漏进来。
+  assert.equal(split.tail, " b");
+});
+
 test("定稿段落去掉首尾换行，但不吃掉段内的缩进", () => {
   assert.deepEqual(splitThinking("\n\n  indented start\nsecond line\n\n"), {
     done: ["  indented start\nsecond line"],

@@ -14,10 +14,9 @@
  * - 窗看的是**打开那一刻的那一段**思考。这一段结束时冻在原地（`finish()`），不跟着下一段清空 ——
  *   那会把用户正在读的东西从眼皮底下抽走。
  */
-import { attachWindowGeom } from "./dialoggeom.ts";
 import { icon } from "./icons.ts";
 import { tr } from "./i18n/index.ts";
-import { markSurface, mountOverlay } from "./modal.ts";
+import { openModalShell } from "./modalshell.ts";
 import { splitThinking, visibleTail } from "./thinktext.ts";
 
 export interface ThinkDialogStats {
@@ -68,11 +67,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 
 export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   // 只复用 `.argdialog-*` 那套内部件（抬头 / 徽章 / 按钮 / 胶囊）的样式类，不借用 `.argdialog` 这个
-  // 遮罩类名：那是「参数」窗的标记，探针要按它数参数窗开没开。
-  const scrim = el("div", "modal thinkdialog");
-  scrim.setAttribute("role", "dialog");
-  scrim.setAttribute("aria-modal", "true");
-  scrim.setAttribute("aria-label", opts.title);
+  // 遮罩类名：那是「参数」窗的标记，探针要按它数参数窗开没开。壳（遮罩 / inert / Esc / Tab / 抓手）
+  // 与 `.argdialog` 共用 `modalshell.ts` 那一份。
   const panel = el("div", "argdialog-panel thinkdialog-panel");
 
   // ── 抬头：徽章 + 标题 / 字数 · 秒数 + 复制 · 跟随 · 关 ─────────────────
@@ -192,7 +188,6 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   };
 
   panel.append(head, body, ...(hasFoot ? [foot] : []));
-  scrim.append(panel);
   paint(text);
   paintSub();
   paintFollow();
@@ -209,38 +204,29 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
   followBtn.onclick = () => setFollow(!follow);
   jump.onclick = () => setFollow(true);
 
-  // ── 关窗：Esc / ✕ / 背景 inert（与「参数」对话框同一套写法，D232） ───
-  const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const inerted: Element[] = [];
-  let shut = false;
-  const onKey = (ev: KeyboardEvent) => {
-    if (ev.key === "Tab") {
-      // 模态的 Tab 循环得把**当下真能按的东西**都排进去：流式时多一颗「跟随最新」，暂停时长出
-      // 「跳到底部」（不然键盘用户停在那儿就回不去了），右下角那只抓手也得够得着（参数窗同理）。
-      const stops: HTMLElement[] = [
-        copy,
-        ...(followBtn.isConnected ? [followBtn] : []),
-        ...(jump.isConnected && !jump.hidden ? [jump] : []),
-        close,
-        ...(geom?.grip ? [geom.grip] : []),
-      ];
-      const at = stops.indexOf(document.activeElement as HTMLElement);
-      ev.preventDefault();
-      stops[(at + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
-      return;
-    }
-    if (ev.key !== "Escape") return;
-    ev.preventDefault();
-    // 捕获阶段截住：底下的 Esc 归 sheet / 面板管，别关完对话框又顺手关掉一层。
-    ev.stopImmediatePropagation();
-    handle.close();
-  };
-
-  const geom = attachWindowGeom("thinking", { back: scrim, panel, min: [420, 320] });
+  // ── 壳：Esc / ✕ / 背景 inert / Tab 都在 `modalshell.ts`（与「参数」对话框同一份，D232） ───
+  const shell = openModalShell({
+    className: "thinkdialog",
+    label: opts.title,
+    panel,
+    geomId: "thinking",
+    min: [420, 320],
+    // Tab 循环里是**当下真能按的东西**：流式时多一颗「跟随最新」，暂停时长出「跳到底部」
+    //（不然键盘用户停在那儿就回不去了），右下角那只抓手也得够得着。
+    stops: (grip) => [
+      copy,
+      ...[followBtn].filter((node) => node.isConnected),
+      ...[jump].filter((node) => node.isConnected && !node.hidden),
+      close,
+      ...(grip ? [grip] : []),
+    ],
+    initialFocus: () => close,
+    onClose: () => opts.onClose?.(),
+  });
 
   const handle: ThinkDialogHandle = {
     append(chunk) {
-      if (!chunk || shut || !tailEl) return;
+      if (!chunk || shell.closed || !tailEl) return;
       text += chunk;
       const split = splitThinking(pending + chunk);
       for (const part of split.done) reader.insertBefore(el("p", "think-p", part), tailEl);
@@ -250,19 +236,19 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       syncJump();
     },
     setText(next) {
-      if (shut) return;
+      if (shell.closed) return;
       text = next;
       paint(text);
       if (follow) body.scrollTop = body.scrollHeight;
       syncJump();
     },
     setStats(next) {
-      if (shut) return;
+      if (shell.closed) return;
       stats = next;
       paintSub();
     },
     finish() {
-      if (shut || !live) return;
+      if (shell.closed || !live) return;
       live = false;
       caret.remove();
       followBtn.remove();
@@ -273,30 +259,14 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       jump.hidden = true;
     },
     close() {
-      if (shut) return;
-      shut = true;
-      window.removeEventListener("keydown", onKey, true);
-      geom?.dispose();
-      for (const node of inerted) node.removeAttribute("inert");
-      scrim.remove();
-      if (back?.isConnected) back.focus();
-      opts.onClose?.();
+      shell.close();
     },
   };
 
-  close.onclick = () => handle.close();
+  close.onclick = () => shell.close();
 
-  // 模态：背景整个 inert，不然读屏 / Tab 还能走到遮罩后面的面板上。挂进 DOM 之后才知道兄弟是谁。
-  markSurface(scrim, "window");
-  mountOverlay(scrim);
-  for (const node of [...(scrim.parentElement?.children ?? [])]) {
-    if (node === scrim) continue;
-    node.setAttribute("inert", "");
-    inerted.push(node);
-  }
-  window.addEventListener("keydown", onKey, true);
+  // 壳挂上去之后才知道视口与兄弟节点，所以「贴底 / 同步跳到底部」放在壳的构造函数之后。
   if (follow) body.scrollTop = body.scrollHeight;
   syncJump();
-  close.focus();
   return handle;
 }

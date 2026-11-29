@@ -227,10 +227,11 @@ try {
   // 摘要那一行（`.exec-now-summary`）要等有句子才出现，卡的高度会跟着多一行 —— 量高度前先等它到场。
   await page.locator(".exec-now .exec-now-summary").waitFor({ timeout: 20000 });
   check("the thinking line is an openable row", await thinkRow.evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-haspopup") === "dialog" && node.querySelector(".exec-now-open") !== null));
-  const thinkCardHeight = (await page.locator(".exec-now").boundingBox())?.height ?? 0;
   await thinkRow.click();
   await page.waitForSelector(".thinkdialog", { timeout: 5000 });
-  check("the now card keeps its height while the thinking reader is up", ((await page.locator(".exec-now").boundingBox())?.height ?? 0) === thinkCardHeight);
+  // 流式时「现在」卡的正文每秒都在变（摘要、子代理行），卡高不可比 —— 这里守的是 D232 的不变量：
+  // 点开**不许把正文塞回卡里**，读全文只在模态里。
+  check("opening the reader does not expand the now card in place", (await page.locator(".exec-now .think-text, .exec-now .argdialog-body").count()) === 0);
   check("the reader reads as prose, not the mono args paper", (await page.locator(".thinkdialog .argdialog-text").count()) === 0
     && (await page.locator(".thinkdialog .think-p").count()) >= 1
     && await page.locator(".thinkdialog .think-text").evaluate((node) => getComputedStyle(node).fontFamily.toLowerCase().includes("mono") === false));
@@ -293,8 +294,11 @@ try {
   await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-think")?.textContent?.includes("上一轮思考"), null, { timeout: 40000 });
   const idleRow = page.locator(".exec-now .exec-now-think").first();
   check("after the round the card keeps a way back to the thinking", (await idleRow.innerText()).includes("字"));
+  // 空闲卡是静态的，这里才比得动高度：点开阅读框不该让卡自己长高。
+  const idleCardHeight = (await page.locator(".exec-now").boundingBox())?.height ?? 0;
   await idleRow.click();
   await page.waitForSelector(".thinkdialog", { timeout: 5000 });
+  check("the idle card keeps its height while the reader is up", ((await page.locator(".exec-now").boundingBox())?.height ?? 0) === idleCardHeight, `${idleCardHeight}`);
   check("a finished reader has no follow button and no caret", (await page.locator(".thinkdialog-follow").count()) === 0
     && (await page.locator(".thinkdialog .think-caret").count()) === 0);
   const frozenText = await page.locator(".thinkdialog .think-text").innerText();
