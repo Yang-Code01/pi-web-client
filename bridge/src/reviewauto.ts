@@ -55,6 +55,11 @@ export interface AutoConfig extends AutoScope {
    * 里提交、桥却在主检出里找 commit。
    */
   cwd: string;
+  /**
+   * 这份检出是不是本次自动评审新建的（`ensureCheckout().created`）。只有它会在合并成功后
+   * 交给会话删掉；原本就有的检出、以及 agent 自己的会话目录，一律留着（D468）。
+   */
+  created: boolean;
   /** 要改的那条分支（PR 模式 = PR 的 head）。 */
   branch: string;
   /** 这个仓库的 `owner/name`（从 origin 认，认不出空串）：限时授权拿它拒掉同名别仓。 */
@@ -310,20 +315,22 @@ export interface AutoCheck {
  * 合并前的 checks 闸。
  *
  * 与右栏 PR 详情**同一口径**：一条检查都没有（仓库没接 CI）算过；有就一律要求 success。
- * `mergeable === false` 直接不过；`null`（GitHub 还在算）不当「能合」也不当「不能合」——
- * 真去合并那一步会自己报错并停下来，不在这里提前否定。
+ * `mergeable === false`（有冲突 / 被锁）**不再在这里判死**（D468）：合并那一步会先 `git merge
+ * origin/<base>` 解冲突、跑检查、再合；它真解不了会在会话里停下并报告。`null` 同理不预判。
+ * 这里只管 checks —— 那是解冲突也补不出来的东西。
  * `truncated` = checks 没读全（翻页中途出错 / 到页数上限）：那就不能说「全绿」。
  *
  * 判定写在这里（而不是脑的 `prChecks` 里），是因为它曾经拿一份**没有 `checks` 字段**的
  * PR 结构去读：`info.checks` 恒为 `undefined`，于是「CI 没过」静默判成「没有 checks」。
  */
 export function checksGate(checks: readonly AutoCheck[], mergeable: boolean | null, truncated = false): { ok: boolean; note: string } {
-  if (mergeable === false) return { ok: false, note: "PR 现在合不了：有冲突或者被锁住了" };
   if (truncated) return { ok: false, note: "checks 没读全（翻页中途出错），看不出是不是全绿" };
   const bad = checks.filter((c) => c.state !== "success");
   if (bad.length) {
     return { ok: false, note: `${bad.length} 个 check 没过：${bad.slice(0, 3).map((c) => `${c.name}（${c.state}）`).join("、")}` };
   }
+  // 冲突 / 锁交给合并那一步去解（D468）：它解不了会停下报告，比在这里提前否定多一条出路。
+  if (mergeable === false) return { ok: true, note: "PR 有冲突：交给合并那一步先去解" };
   return { ok: true, note: checks.length ? `${checks.length} 个 check 全过` : "没有 checks" };
 }
 
@@ -553,14 +560,49 @@ export function fixPrompt(o: {
   return lines.join("\n");
 }
 
-/** 合并那一步交给会话的那句话：只做合并，别顺手干别的（D462 第 15 条）。 */
-export function mergePrompt(o: { pr: number; rounds: number; models: string }): string {
-  return [
+/**
+ * 合并那一步交给会话的那句话（D468 取代 D462 第 15 条）：有冲突先解、跑相关检查、再合；
+ * 合成功后删掉**本次新建**的检出。会话开着的地方由它自己 `pwd -P` 判，不要在这里猜。
+ */
+export function mergePrompt(o: {
+  pr: number;
+  rounds: number;
+  models: string;
+  cwd: string;
+  branch: string;
+  repo: string;
+  created: boolean;
+}): string {
+  const tool = o.repo ? path.join(o.repo, "tools", "worktree-remove.mjs") : "";
+  const hasTool = Boolean(tool) && fs.existsSync(tool);
+  const lines = [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,
-    `合并方式用 merge commit：\`gh pr merge ${o.pr} --merge\`。`,
-    "只做合并这一件事：不要拉本地 main、不要删远端分支、不要动代码。",
-  ].join("\n");
+    `这次的检出是 \`${o.cwd}\`（分支 \`${o.branch}\`，${o.created ? "本次自动评审新建的" : "原本就有的，不要删"}）。`,
+    "",
+    "按顺序做完这几件事，别顺手干别的：",
+    `1. 先看 PR 现状：\`gh pr view ${o.pr} --json merged,mergeable,isDraft,baseRefName\`（把 baseRefName 记下来，下面用 <baseRefName> 指它）。已经 merged 就跳到第 5 步；还是 draft 就停下报告，不要合并；mergeable 是 UNKNOWN 就隔几秒再查（最多 4 次）。`,
+    `2. 只有 mergeable=CONFLICTING 才解冲突，都在检出目录里做：\`cd "${o.cwd}"\`，\`git fetch origin <baseRefName>\`，\`git merge origin/<baseRefName>\`。`,
+    "   冲突按语义解决，不许简单选一侧；文档、编号类冲突按这个仓库 AGENTS.md 与 docs/agents 的约定处理（例如 docs/DECISIONS.md 的 D 编号被占了就顺延，并同步改引用）。",
+    "   解不了就 `git merge --abort` 恢复干净，然后停下报告，不要硬提交。",
+    "   解完把与冲突文件相关的 typecheck / 单测跑一遍（按仓库 package.json 与 AGENTS.md 的约定）；不过就停下报告，不要推、不要合。",
+    `   过了就提交成 merge commit，并 \`git push origin ${o.branch}\`。`,
+    "3. 没有冲突就不要动代码，直接往下走。",
+    `4. 先等 GitHub 重算完再合（刚推完时它还在算）：\`gh pr view ${o.pr} --json mergeable -q .mergeable\` 到 MERGEABLE 为止，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告。然后 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
+    `5. 确认真的合上了：\`gh pr view ${o.pr} --json merged -q .merged\` 输出 true 才继续；不是 true 就停下报告，不要删检出。`,
+    o.created
+      ? [
+          "6. 删掉本次自动评审新建的那份检出（只删这一份）：",
+          `   - 先 \`pwd -P\` 确认自己不在 \`${o.cwd}\` 里；会话开在那儿就不要删（删了会把自己弄断），报告取消即可。`,
+          hasTool
+            ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node "${tool}" "${o.cwd}"\`。`
+            : `   - 仓库里没有 tools/worktree-remove.mjs：先确认检出里没有指向外面的链接，再 \`git worktree remove "${o.cwd}"\`。`,
+          "   - 不要加 `--force`。删不掉就停下报告、把检出留着，不要硬删。",
+        ].join("\n")
+      : "6. 这份检出不是本次新建的，**不要删**它，也不要删任何别的检出。",
+    "只动这份检出和这个 PR：不要拉本地 main、不要删远端或本地分支、不要碰其它检出。",
+  ];
+  return lines.join("\n");
 }
 
 /** 会话里那条结论消息（收尾时挂到自动评审卡上；也发一条 notice）。 */
@@ -697,6 +739,7 @@ export function normalizeAuto(raw: any): AutoState {
     autoMerge: Boolean(raw?.config?.autoMerge),
     repo: String(raw?.config?.repo ?? ""),
     cwd: String(raw?.config?.cwd ?? ""),
+    created: raw?.config?.created === true,
     branch: String(raw?.config?.branch ?? ""),
     slug: String(raw?.config?.slug ?? ""),
     baseSha: String(raw?.config?.baseSha ?? ""),
@@ -1606,6 +1649,10 @@ export class AutoRunner {
           pr,
           rounds: state.rounds.length,
           models: [state.config.models.a, state.config.models.b].map((m) => m.label || `${m.provider}/${m.model}`).join(" / "),
+          cwd: state.config.cwd,
+          branch: state.config.branch,
+          repo: state.config.repo,
+          created: state.config.created,
         }),
       );
     } catch (err: any) {

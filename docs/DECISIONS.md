@@ -9416,3 +9416,17 @@ if (stop >= 0) {
 **守卫。** `probes/composer-busy-row.mjs`（新，桩桥）：运行中 `.act-spin` 恰一枚、无 `.act-text`/`.act-time`/`.act-pop`、圈的描边色等于行色且等于 accent、行高 <40；点 `中断` 桥收到 `abort`；`approval.add` 后切到 `.hint-status.busy.wait`，文案「等你批准」、有秒数、圈 `animation-name: none`；`approval.remove` 后文案与秒数一起消失。另改 `probes/round1-ui.mjs`、`probes/round15-git.mjs` 里依赖旧文字的断言，删掉 `probes/round11-liveinfo.mjs`（专测悬停卡）。
 
 **代价。** 不看右栏的人失去了「现在在跑哪个工具」的一眼可见性——要点开「执行 → 现在」。这是用户选定的方向：他们要在 composer 上方删掉这一块。
+
+## D468 自动评审合并这一步先解冲突：checks 只挡 CI，冲突交给会话解完再合；只删本次新建的检出
+
+**问题。** D462 第 15 条把「PR mergeable」也做成合并前的硬闸：`checksGate` 见 `mergeable === false` 就暂停。可 base 一旦往前走，任何改过 `docs/DECISIONS.md` 尾部、`CHANGELOG.md` 顶部这类「人人往里追加」位置的分支都会变成 CONFLICTING —— 而两家模型签收的是**改之前**那份 diff，冲突本身通常只是编号顺延。结果是自动评审跑完十几轮、两家全签收，卡在最后一步等人手工解冲突（#779 的现场：`docs/DECISIONS.md` 两侧都在文件末尾追加 D 条目，`gh pr merge --merge` 报 "the merge commit cannot be cleanly created"，REST 也回 405 "Pull Request has merge conflicts"）。
+
+**决定。**
+
+- `checksGate` 不再因为 `mergeable === false` 判死，只对 checks（未跑完 / 没过 / 没读全）说不；有冲突时 `note` 写明「交给合并那一步先去解」。
+- `mergePrompt` 从「只做合并这一件事」改成一条有序流程：①`gh pr view --json merged,mergeable,isDraft,baseRefName`；已合就跳到验合，draft 停下报告，UNKNOWN 隔几秒重查；②只有 CONFLICTING 才在 `config.cwd` 里 `git fetch origin <base>` + `git merge origin/<base>`，按语义解（文档 / 编号类按 AGENTS.md 与 `docs/agents` 的约定，D 编号被占就顺延并同步改引用），解不了 `git merge --abort` 后停下报告，解完跑与冲突文件相关的 typecheck / 单测，不过就停下、不推不合，过了提交 merge commit 并 `git push origin <branch>`；③无冲突直接往下；④等 GitHub 把 mergeable 重算成 MERGEABLE（刚推完还在算）再 `gh pr merge --merge`，被 ruleset 报 base branch policy 时改走 `gh api -X PUT .../pulls/N/merge -f merge_method=merge`；⑤`gh pr view --json merged` 为 true 才算合上；⑥**只有 `config.created === true`（`ensureCheckout` 本次新建的那份检出）才删**：先 `pwd -P` 确认会话不在里面，优先 `node <repo>/tools/worktree-remove.mjs <cwd>`，没有脚本才确认无外链后用 `git worktree remove`，不加 `--force`，删不掉就报告并留着。
+- `AutoConfig` 新增 `created: boolean`（旧状态 / 半截写入由 `normalizeAuto` 补 `false`），启动时写入 `ensureCheckout().created`，非 PR 模式恒 `false`；远端与本地分支都不删。
+
+**为什么。** ①把「合并」当成一步有副作用的工作，而不是一条命令：冲突、ruleset 拒合、检查回归都是这条路正常会遇到的岔口，让会话在岔口上走完，比把控制权丢回给人再点一次「继续」便宜。②解冲突后先跑检查是唯一能自证没错的办法：merge 之后的 diff 已经不等于两家签收的那份，至少让 typecheck / 单测兜住机械错误。③删除范围必须窄：会话常常就开在那条 PR 的检出里（截图里是 `F:/pi-web-client-wt/feat/composer-status-row`），删掉会话的 cwd 会把正在跑的任务弄断；原本就有的检出也可能有人正用着。只删「本次评审自己建、又确认合完了」的这一份，其余一律留着并报告。
+
+**代价 / 可改。** 解出来的冲突不再经过第二轮双模型评审（那会多烧一轮 token），正确性由检查与合并后的 main 承担；`gh pr merge` 仍可能因为分支保护（必需 review、必需签名）失败，那种情况给的是报告，不是自动绕规则。

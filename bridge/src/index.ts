@@ -4787,6 +4787,8 @@ async function main(): Promise<void> {
                 // 现在：已有的检出就复用，没有就按 AGENTS 的约定建一份（`ensureCheckout`，不碰主检出）。
                 let work = repo;
                 let branch = gitOut(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+                // 这份检出是不是本次新建的：只有它会交给合并那一步删（D468）。
+                let created = false;
                 if (mode === "pr") {
                   if (!pr) throw new Error("先选一个 PR：自动评审要知道合哪一个");
                   const { view, reason } = await autoPrView(repo, pr, session);
@@ -4796,6 +4798,7 @@ async function main(): Promise<void> {
                   const checkout = ensureCheckout(repo, view.headRefName);
                   work = checkout.path;
                   branch = view.headRefName;
+                  created = checkout.created;
                   if (checkout.created) log(`auto-review: 为 ${branch} 建了一份检出 ${work}`);
                 }
                 const out = autoRunner.start({
@@ -4812,6 +4815,7 @@ async function main(): Promise<void> {
                     repo,
                     // 修复轮落在这份检出里（PR 模式 = 那条分支的检出）；评审（ocr delegate）仍按 `repo` 的远端 ref 走。
                     cwd: work,
+                    created,
                     branch,
                     // 限时授权拿它拒掉「同名的别的仓库」（闸门那边对显式点名的仓库逐字比）；
                     // `repo` 记**被改的那份检出**，闸门的 insideRepo 对同一仓库的 worktree 也认（见 grant-match.ts）。
