@@ -34,6 +34,58 @@ export interface AutoModelRef {
   label: string;
 }
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+/**
+ * 「这个仓库的约定」（桥端 `AutoConventions` 的页面镜像，D462 的「仓库约定」补记）。
+ * 四项都可以**留空 = 用默认那句**（`typecheck / 相关单测`、`origin`、merge commit、`../<repo>-wt/<分支>`），
+ * 所以不填跟以前一字不差；拼进提示词与 git 命令的判定在桥端（`normalizeConventions`）。
+ */
+export interface AutoConventionsView {
+  check: string;
+  remote: string;
+  mergeMethod: MergeMethod;
+  worktree: string;
+}
+
+export const CONV_EMPTY: AutoConventionsView = { check: "", remote: "", mergeMethod: "merge", worktree: "" };
+/** 与桥端 `CONV_MAX_LEN` 同值：太长的那两格本来也会被截断，面板先截省得看着像填进去了。 */
+export const CONV_MAX_LEN = 200;
+const REMOTE_OK = /^[A-Za-z0-9._\-/]+$/;
+
+/**
+ * 面板 / localStorage 来的那半截约定 → 能发出去的值。与桥端 `normalizeConventions` 同口径：
+ * 认不出的（远端名带空格、模板里没有 `{branch}`、mergeMethod 是别的值）一律退回默认。
+ */
+export function convClean(raw: unknown): AutoConventionsView {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const text = (v: unknown): string => String(v ?? "").trim().slice(0, CONV_MAX_LEN);
+  const remote = text(r.remote);
+  const worktree = text(r.worktree);
+  const mm = r.mergeMethod;
+  return {
+    check: text(r.check),
+    remote: REMOTE_OK.test(remote) ? remote : "",
+    mergeMethod: mm === "squash" || mm === "rebase" ? mm : "merge",
+    worktree: worktree.includes("{branch}") ? worktree : "",
+  };
+}
+
+/** 这套约定存在哪：按评审目录分开记（同一个仓库下次打开面板就填好，跨仓库不串）。 */
+export function convStoreKey(dir: string): string {
+  return `pi.review.conv.${String(dir ?? "").trim()}`;
+}
+
+/** localStorage 里那一段 → 约定；没存过 / 读坏了都是空（= 默认）。 */
+export function convFromJson(text: string | null | undefined): AutoConventionsView {
+  if (!text) return { ...CONV_EMPTY };
+  try {
+    return convClean(JSON.parse(text));
+  } catch {
+    return { ...CONV_EMPTY };
+  }
+}
+
 export interface AutoVerdict {
   path: string;
   line: number;
@@ -98,6 +150,8 @@ export interface AutoStateView {
     branch: string;
     maxRounds: number;
     autoMerge: boolean;
+    /** 仓库约定；老状态（「仓库约定」补记之前落的盘）没有这一格。 */
+    conv?: AutoConventionsView;
     models: { a: AutoModelRef; b: AutoModelRef };
     repo: string;
   };
@@ -482,6 +536,8 @@ export interface AutoSettingsValues {
   models: { a: AutoModelRef; b: AutoModelRef };
   maxRounds: number;
   autoMerge: boolean;
+  /** 仓库约定（`start` 时生效；`edit` 模式只读）。 */
+  conv: AutoConventionsView;
 }
 
 export interface AutoSettingsOpts {
@@ -528,6 +584,8 @@ export class AutoSettingsSheet {
       },
       maxRounds: Math.max(floor, opts.last?.maxRounds || ROUNDS_DEFAULT),
       autoMerge: Boolean(opts.last?.autoMerge),
+      // 约定只按仓库取：没有上一次的就拿宿主给的（按评审目录存的），不拿别的仓库那套。
+      conv: convClean(opts.last?.conv ?? CONV_EMPTY),
     };
 
     // dialog-geom: 抓手由挂它的人接（app.ts 的 `openAutoSettings()`）—— 这个文件要能在 node 下加载，顶层不 import DOM 模块
@@ -560,7 +618,7 @@ export class AutoSettingsSheet {
     this.start.type = "button";
     this.start.onclick = () => {
       if (!this.values.models.b.model) return;
-      this.opts.onStart({ models: { a: { ...this.values.models.a }, b: { ...this.values.models.b } }, maxRounds: this.values.maxRounds, autoMerge: this.values.autoMerge && this.opts.canMerge });
+      this.opts.onStart({ models: { a: { ...this.values.models.a }, b: { ...this.values.models.b } }, maxRounds: this.values.maxRounds, autoMerge: this.values.autoMerge && this.opts.canMerge, conv: convClean(this.values.conv) });
     };
     right.append(this.start);
     foot.append(note, right);
@@ -663,9 +721,10 @@ export class AutoSettingsSheet {
     swCard.type = "button";
     swCard.disabled = mergeLocked;
     const txt = el("span", "txt");
+    const how = this.values.conv.mergeMethod === "merge" ? "merge commit" : this.values.conv.mergeMethod;
     txt.append(
       el("b", "", tr("自动合并 PR")),
-      el("i", "", this.editing() ? tr("评审中不能改自动合并") : this.opts.canMerge ? tr("checks 全绿 + mergeable 才合，用 merge commit") : tr("这次评的不是 PR，没有可合的")),
+      el("i", "", this.editing() ? tr("评审中不能改自动合并") : this.opts.canMerge ? tr("checks 全绿 + mergeable 才合，用 {p1}", { p1: how }) : tr("这次评的不是 PR，没有可合的")),
     );
     const sw = el("span", `sw ${this.values.autoMerge && !mergeLocked ? "on" : ""}`);
     swCard.append(txt, sw);
@@ -678,6 +737,9 @@ export class AutoSettingsSheet {
 
     const top = el("div", "rv-auto-cols");
     top.append(models, limits, merge);
+
+    // ---- 仓库约定（留空 = 默认；这几项以前是按本仓库 + GitHub 写死在提示词里的）
+    const conv = this.renderConv(editing);
 
     // ---- 预演：按下开始之后会发生什么
     const preview = el("div", "rv-auto-rehearse");
@@ -706,8 +768,63 @@ export class AutoSettingsSheet {
       el("div", "rv-auto-tail", tr("末两轮必须评同一份 diff 且两家都零意见；最多 {p1} 轮，撞线或意见重复就停下来等你。", { p1: String(this.values.maxRounds) })),
     );
 
-    this.body.append(top, preview);
+    this.body.append(top, conv, preview);
     this.start.disabled = !this.values.models.a.model || !this.values.models.b.model;
+  }
+
+  /**
+   * 「仓库约定」那一块：四项都能留空（= 默认那句）。`edit` 模式只改后续轮次的模型与上限，
+   * 这四项置灰（发出去的 `review.auto.update` 也不带它）。
+   */
+  private renderConv(readOnly: boolean): HTMLElement {
+    const box = el("div", "rv-auto-fld rv-auto-conv");
+    box.append(el("div", "rv-auto-lab", tr("仓库约定")));
+    const grid = el("div", "rv-auto-convgrid");
+    const text = (label: string, value: string, ph: string, write: (v: string) => void): HTMLElement => {
+      const wrap = el("label", "rv-auto-inp");
+      wrap.append(el("span", "k", label));
+      const input = el("input", "") as HTMLInputElement;
+      input.type = "text";
+      input.value = value;
+      input.placeholder = ph;
+      input.spellcheck = false;
+      input.disabled = readOnly;
+      // 不在这里 render()：每敲一个字重建一次输入框会把焦点与光标位置丢掉。
+      input.oninput = () => write(input.value);
+      wrap.append(input);
+      return wrap;
+    };
+    grid.append(
+      text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
+      text(tr("推送远端"), this.values.conv.remote, "origin", (v) => { this.values.conv.remote = v; }),
+      text(tr("新建检出放在"), this.values.conv.worktree, "../{repo}-wt/{branch}", (v) => { this.values.conv.worktree = v; }),
+    );
+    const segWrap = el("label", "rv-auto-inp");
+    segWrap.append(el("span", "k", tr("合并方式")));
+    const seg = el("div", "rv-auto-seg");
+    for (const m of ["merge", "squash", "rebase"] as const) {
+      const b = el("button", `rv-auto-segb ${this.values.conv.mergeMethod === m ? "on" : ""}`, m === "merge" ? "merge commit" : m) as HTMLButtonElement;
+      b.type = "button";
+      b.disabled = readOnly;
+      b.onclick = () => {
+        this.values.conv.mergeMethod = m;
+        this.render();
+      };
+      seg.append(b);
+    }
+    segWrap.append(seg);
+    grid.append(segWrap);
+    box.append(grid);
+    box.append(
+      el(
+        "div",
+        "rv-auto-lede",
+        readOnly
+          ? tr("开跑之后这几项不能改：要换就等这一条结束再开新的。")
+          : tr("留空就用默认那句（检查 = typecheck / 相关单测，远端 = origin，布局 = ../{repo}-wt/{branch}）。换一个项目时在这里改：写错了就照错的来。"),
+      ),
+    );
+    return box;
   }
 }
 

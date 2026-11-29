@@ -47,7 +47,33 @@ export interface AutoScope {
   pr: number;
 }
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+/**
+ * 「这个仓库的约定」（D462 的「仓库约定」补记）：以前这几条是按本仓库 + GitHub 写死在提示词里的 ——
+ * `typecheck / 相关单测`、`origin`、`gh pr merge --merge`、`../<repo>-wt/<分支>`。换一个项目
+ * 要么命令跑错、要么推到错的远端、要么在旁边凭空建出一份 worktree。
+ *
+ * 每一项**留空 = 用默认那句**，所以不填跟以前的行为一字不差；面板（`AutoSettingsSheet`）只负责
+ * 把用户写的填进来，判定全在 `normalizeConventions()`。
+ */
+export interface AutoConventions {
+  /** 改完跑什么检查；空 = 默认那句「与改动相关的检查（typecheck / 相关单测）」。 */
+  check: string;
+  /** 推到哪个远端；空 = `origin`。 */
+  remote: string;
+  /** 合并方式（`gh pr merge --<method>`）；认不出 = `merge`。 */
+  mergeMethod: MergeMethod;
+  /**
+   * 新建检出的布局模板；空 = `../<repo>-wt/<branch>`。认 `{parent}`（主检出的上一级）、
+   * `{repo}`（主仓目录名）、`{branch}` 三个占位符，必须含 `{branch}`（否则退回默认布局）。
+   */
+  worktree: string;
+}
+
 export interface AutoConfig extends AutoScope {
+  /** 仓库约定（面板可改；老状态没有这一格，读的时候补默认）。 */
+  conv: AutoConventions;
   models: { a: AutoModel; b: AutoModel };
   /** 轮数上限（熔断之一）。最小 2：双签至少要两轮。 */
   maxRounds: number;
@@ -200,11 +226,12 @@ export interface AutoHost {
   /** 某个提交的标题（`git log -1 --format=%s`）：页面「本轮改动」显示真实的那句。 */
   subject(cwd: string, sha: string): string;
   /**
-   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）；读不到给空串。
+   * 远端那条分支现在指着哪个提交（`git ls-remote --heads <remote> <branch>`）；读不到给空串。
+   * `remote` 是仓库约定里的远端（`conv.remote`），空 = `origin`。
    * PR 模式靠它核对「这一轮提交真的推上去了」—— D462 第 20① 补记：推送交给会话里的 agent，
    * 桥只核对（它就在那份检出里，没人比它更清楚该推什么）。
    */
-  remoteHead(cwd: string, branch: string): Promise<string>;
+  remoteHead(cwd: string, branch: string, remote?: string): Promise<string>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
   prChecks(config: AutoConfig, session: string): Promise<{ ok: boolean; note: string }>;
   prState(config: AutoConfig, session: string): Promise<{ merged: boolean; note: string }>;
@@ -237,6 +264,43 @@ export const DEFAULT_MAX_ROUNDS = 10;
 
 /** 注入进会话的那段话的抬头标记：页面靠它把长提示词折成一张轮次卡。 */
 export const AUTO_MARK = "[pi-web:auto]";
+
+export const MERGE_METHODS: readonly MergeMethod[] = ["merge", "squash", "rebase"];
+/** 约定每一格的长度上限：这两句会被拼进提示词，别让人把整段话塞进去。 */
+export const CONV_MAX_LEN = 200;
+/** 留空的约定（= 一切照旧）。 */
+export const EMPTY_CONV: AutoConventions = { check: "", remote: "", mergeMethod: "merge", worktree: "" };
+
+/** 远端名只认一个普通的 ref 前缀：带空格 / 引号的照 git 的规矩本来也不合法，直接当没填。 */
+const REMOTE_OK = /^[A-Za-z0-9._\-/]+$/;
+
+/**
+ * 面板 / 盘上来的那半截约定 → 能直接拼进提示词与 git 命令的值。
+ * 认不出的（老状态没有 `conv`、手改过的 json、`mergeMethod: "ff"`）一律退回默认，不抛。
+ */
+export function normalizeConventions(raw: unknown): AutoConventions {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const text = (v: unknown): string => String(v ?? "").trim().slice(0, CONV_MAX_LEN);
+  const remote = text(r.remote);
+  const worktree = text(r.worktree);
+  return {
+    check: text(r.check),
+    remote: REMOTE_OK.test(remote) ? remote : "",
+    mergeMethod: MERGE_METHODS.includes(r.mergeMethod as MergeMethod) ? (r.mergeMethod as MergeMethod) : "merge",
+    // 模板里没有 `{branch}` 就认不出该建哪份检出：退回默认布局，别在别的目录里乱建。
+    worktree: worktree.includes("{branch}") ? worktree : "",
+  };
+}
+
+/** push / ls-remote 用的远端名（约定留空就是 `origin`）。 */
+export function convRemote(conv: AutoConventions | undefined): string {
+  return conv?.remote || "origin";
+}
+
+/** `gh pr merge` 的那个参数（`--merge` / `--squash` / `--rebase`）。 */
+export function convMergeFlag(conv: AutoConventions | undefined): string {
+  return `--${conv?.mergeMethod || "merge"}`;
+}
 
 export function clampRounds(n: unknown): number {
   const v = Math.floor(Number(n) || 0);
@@ -509,7 +573,9 @@ export function fixPrompt(o: {
   lines.push("");
   lines.push("自动评审的规矩（必读）：");
   lines.push("- 只改这些意见涉及的地方，不顺手重构、不改无关文件。");
-  lines.push("- 改完跑一次与改动相关的检查（typecheck / 相关单测），失败了先修到过；不跑全量、不跑 e2e。");
+  // 「跑什么检查」是仓库各自的约定（`conv.check`）：留空才是默认那句，填了就照用户写的来。
+  const check = config.conv?.check || "typecheck / 相关单测";
+  lines.push(`- 改完跑一次与改动相关的检查（${check}），失败了先修到过；不跑全量、不跑 e2e。`);
   lines.push(`- 把这一轮的改动提交成一个 commit，提交信息用 \`fix(review): …\`。`);
   if (config.cwd) {
     // 修一轮必须落在**指定的那份检出**里（可能是 `../<repo>-wt/<分支>`）：不写的话 agent 会按
@@ -518,7 +584,8 @@ export function fixPrompt(o: {
   }
   if (config.mode === "pr") {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
-    lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
+    // 远端名是仓库约定（`conv.remote`）：fork / 多 remote 的仓库里写死 `origin` 会推到错的地方。
+    lines.push(`- 提交完把它推上去：\`git push ${convRemote(config.conv)} ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
   // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
   lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
@@ -532,11 +599,13 @@ export function fixPrompt(o: {
 }
 
 /** 合并那一步交给会话的那句话：只做合并，别顺手干别的（D462 第 15 条）。 */
-export function mergePrompt(o: { pr: number; rounds: number; models: string }): string {
+export function mergePrompt(o: { pr: number; rounds: number; models: string; conv?: AutoConventions }): string {
+  const flag = convMergeFlag(o.conv);
+  const how = flag === "--merge" ? "merge commit" : flag.slice(2);
   return [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,
-    `合并方式用 merge commit：\`gh pr merge ${o.pr} --merge\`。`,
+    `合并方式用 ${how}：\`gh pr merge ${o.pr} ${flag}\`。`,
     "只做合并这一件事：不要拉本地 main、不要删远端分支、不要动代码。",
   ].join("\n");
 }
@@ -671,6 +740,7 @@ export function normalizeAuto(raw: any): AutoState {
     target: String(raw?.config?.target ?? ""),
     commit: String(raw?.config?.commit ?? ""),
     pr: Number(raw?.config?.pr) || 0,
+    conv: normalizeConventions(raw?.config?.conv),
     maxRounds: clampRounds(raw?.config?.maxRounds),
     autoMerge: Boolean(raw?.config?.autoMerge),
     repo: String(raw?.config?.repo ?? ""),
@@ -906,7 +976,7 @@ export class AutoRunner {
     const state: AutoState = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       session,
-      config: { ...config, maxRounds: clampRounds(config.maxRounds) },
+      config: { ...config, conv: normalizeConventions(config.conv), maxRounds: clampRounds(config.maxRounds) },
       status: "running",
       wait: "",
       cur: 0,
@@ -1443,7 +1513,7 @@ export class AutoRunner {
       this.busy.add(state.session);
       let remote = "";
       try {
-        remote = await this.host.remoteHead(state.config.cwd, state.config.branch);
+        remote = await this.host.remoteHead(state.config.cwd, state.config.branch, convRemote(state.config.conv));
       } catch {
         remote = "";
       } finally {
@@ -1583,6 +1653,7 @@ export class AutoRunner {
         mergePrompt({
           pr,
           rounds: state.rounds.length,
+          conv: state.config.conv,
           models: [state.config.models.a, state.config.models.b].map((m) => m.label || `${m.provider}/${m.model}`).join(" / "),
         }),
       );

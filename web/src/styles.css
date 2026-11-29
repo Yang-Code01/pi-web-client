@@ -6819,6 +6819,30 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .rv-auto-mchip .chev { color: var(--faint); font-size: 10px; }
 /* 设置 dialog 里的说明句：**多行**显示（不能沿用明细行的单行省略，长句会被截成一行）。 */
 .rv-auto-lede { font-size: 11px; color: var(--faint); line-height: 1.5; white-space: normal; }
+/* 「仓库约定」：四个输入排成两列（容器窄了退回一列，用 @container 不用 @media）。 */
+.rv-auto-conv { gap: 6px; }
+.rv-auto-convgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; }
+@container (max-width: 460px) {
+  .rv-auto-convgrid { grid-template-columns: 1fr; }
+}
+.rv-auto-inp { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rv-auto-inp .k { font-size: 10px; color: var(--faint); }
+.rv-auto-inp input {
+  min-width: 0; padding: 5px 8px; border-radius: 8px; font: inherit; font-size: 11.5px;
+  font-family: var(--mono); background: var(--panel); color: var(--text);
+  border: 0.5px solid var(--line-strong);
+}
+.rv-auto-inp input::placeholder { color: var(--faint); font-family: inherit; }
+.rv-auto-inp input:focus { outline: none; border-color: var(--accent); }
+.rv-auto-inp input:disabled { opacity: 0.6; }
+.rv-auto-seg { display: flex; gap: 4px; }
+.rv-auto-segb {
+  flex: 1; min-width: 0; padding: 5px 6px; border-radius: 8px; font: inherit; font-size: 11px; cursor: pointer;
+  background: var(--panel); color: var(--dim); border: 0.5px solid var(--line-strong);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rv-auto-segb.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.rv-auto-segb:disabled { cursor: default; opacity: 0.6; }
 .rv-auto-stepper { display: flex; align-items: center; gap: 6px; }
 .rv-auto-stepper button {
   width: 26px; height: 26px; border-radius: 7px; font: inherit; font-size: 13px; cursor: pointer;

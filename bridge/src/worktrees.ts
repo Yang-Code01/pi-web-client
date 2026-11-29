@@ -105,10 +105,30 @@ function mainCheckoutOf(dir: string): string {
   }
 }
 
-/** 新建检出放哪：与 AGENTS 的约定一致（`../<主仓名>-wt/<分支>`）。 */
-export function checkoutPathFor(dir: string, branch: string): string {
+/** 默认布局：与 AGENTS 的约定一致（`../<主仓名>-wt/<分支>`）。 */
+export const DEFAULT_LAYOUT = "../{repo}-wt/{branch}";
+
+/**
+ * 新建检出放哪。`layout` 是仓库约定里的模板（`AutoConventions.worktree`），认三个占位符：
+ *   `{parent}` 主检出的上一级、`{repo}` 主仓目录名、`{branch}` 分支名
+ * 相对模板以**主检出目录**为根（`../{repo}-wt/{branch}` 就是「在主检出旁边」，与 AGENTS 的约定同形），
+ * 绝对路径原样用；留空 / 不含 `{branch}` 的模板退回 `DEFAULT_LAYOUT`。
+ *
+ * 以前这里只有 `../<repo>-wt/<branch>` 一份写死的布局（本仓库的 AGENTS 约定），别的项目用它
+ * 就会在旁边凭空多出一个 `<repo>-wt/`：现在可以按仓库改。
+ */
+export function checkoutPathFor(dir: string, branch: string, layout?: string): string {
   const root = mainCheckoutOf(dir);
-  return path.join(path.dirname(root), `${path.basename(root)}-wt`, String(branch ?? "").trim());
+  const parent = path.dirname(root);
+  const repo = path.basename(root);
+  const want = String(branch ?? "").trim();
+  const tpl = String(layout ?? "").trim();
+  const use = tpl.includes("{branch}") ? tpl : DEFAULT_LAYOUT;
+  const out = use
+    .split("{parent}").join(parent)
+    .split("{repo}").join(repo)
+    .split("{branch}").join(want);
+  return path.resolve(root, out);
 }
 
 function hasLocalBranch(dir: string, branch: string): boolean {
@@ -127,27 +147,35 @@ export interface Checkout {
   created: boolean;
 }
 
+export interface CheckoutOpts {
+  /** 新建检出的布局模板（`AutoConventions.worktree`）；留空 = `DEFAULT_LAYOUT`。 */
+  layout?: string;
+  /** 拉分支时用哪个远端；留空 = `origin`。 */
+  remote?: string;
+}
+
 /**
  * 保证「检出了 `branch` 的目录」存在：已有就复用，没有就建一份。
  *
  * 建之前先确认分支在本地：`git worktree add` 只认本地 ref，而 PR 的 head 分支不一定在这台机器上
  * 检过（别人推的、或刚 fetch 过没建 ref 的）。拉不到就抛 `branch_missing`，别在本地凭空造一条。
  */
-export function ensureCheckout(dir: string, branch: string): Checkout {
+export function ensureCheckout(dir: string, branch: string, opts: CheckoutOpts = {}): Checkout {
   const want = String(branch ?? "").trim();
   if (!want) fail("bad_branch", "没有分支名：不知道该在哪份检出里改");
+  const remote = String(opts.remote ?? "").trim() || "origin";
   const existing = findCheckout(dir, want);
   if (existing) return { path: existing, created: false };
 
   if (!hasLocalBranch(dir, want)) {
     try {
-      git(dir, ["fetch", "origin", `refs/heads/${want}:refs/heads/${want}`], 120_000);
+      git(dir, ["fetch", remote, `refs/heads/${want}:refs/heads/${want}`], 120_000);
     } catch {
-      fail("branch_missing", `本地没有分支 ${want}，也拉不下来：先 \`git fetch origin ${want}\` 再试`);
+      fail("branch_missing", `本地没有分支 ${want}，也从 ${remote} 拉不下来：先 \`git fetch ${remote} ${want}\` 再试`);
     }
   }
 
-  const target = checkoutPathFor(dir, want);
+  const target = checkoutPathFor(dir, want, opts.layout);
   if (fs.existsSync(target)) {
     fail("checkout_busy", `${target} 已经有东西了，但它检出的不是 ${want}；先把它挪走或用 \`git worktree list\` 看看`);
   }

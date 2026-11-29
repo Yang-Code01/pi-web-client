@@ -79,7 +79,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
+import { AutoRoundSheet, AutoSettingsSheet, CONV_EMPTY, convClean, convFromJson, convStoreKey, type AutoConventionsView, type AutoModelRef, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
 import { PrSheet, type PrInfo } from "./pr-sheet.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -20730,14 +20730,25 @@ export class App {
     const editing = live !== null && this.autoCanEdit();
     // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
     // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
+    const prev = this.autoSettingsLast;
+    const blank: AutoModelRef = { provider: "", model: "", label: "" };
     const last: AutoSettingsValues | null =
       editing && live
         ? {
             models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
             maxRounds: live.config.maxRounds,
             autoMerge: live.config.autoMerge,
+            // 编辑模式跟的是这条自己的约定（跑起来之后不能再改，这里只是把它显示成灰的）。
+            conv: convClean(live.config.conv),
           }
-        : this.autoSettingsLast;
+        : {
+            // 模型与轮数接着上一次用过的（同一个会话里再打开就填好），
+            // 但约定只按**这个仓库**取：换一个目录开，就不该带上一套项目的检查命令与布局。
+            models: prev?.models ?? { a: blank, b: blank },
+            maxRounds: prev?.maxRounds ?? 0,
+            autoMerge: Boolean(prev?.autoMerge),
+            conv: this.reviewConvSaved(this.reviewDir()),
+          };
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
@@ -20820,6 +20831,8 @@ export class App {
     const dir = this.reviewDir();
     if (!sessionId || !dir) return;
     this.autoSettingsLast = values;
+    // 按评审目录记住这套约定（同一个仓库下次开面板直接填好）。
+    this.saveReviewConv(dir, values.conv);
     this.autoTakeover = false;
     this.socket.send({
       type: "review.auto.start",
@@ -20833,9 +20846,34 @@ export class App {
       models: values.models,
       maxRounds: values.maxRounds,
       autoMerge: values.autoMerge,
+      conv: convClean(values.conv),
       lang: getLang(),
     });
     this.renderQueue();
+  }
+
+  /** 这个评审仓库上次用的约定；没存过 / 读坏了就是空（= 全默认）。 */
+  private reviewConvSaved(dir: string): AutoConventionsView {
+    if (!dir) return { ...CONV_EMPTY };
+    try {
+      return convFromJson(window.localStorage.getItem(convStoreKey(dir)));
+    } catch {
+      return { ...CONV_EMPTY };
+    }
+  }
+
+  private saveReviewConv(dir: string, conv: AutoConventionsView): void {
+    if (!dir) return;
+    try {
+      const clean = convClean(conv);
+      const key = convStoreKey(dir);
+      // 全默认就不写：省得每个点过一次的仓库都留一行空的。
+      const isDefault = clean.check === "" && clean.remote === "" && clean.worktree === "" && clean.mergeMethod === "merge";
+      if (isDefault) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, JSON.stringify(clean));
+    } catch {
+      /* localStorage 满了 / 被禁用：约定没记住不影响这一条怎么跑 */
+    }
   }
 
   /** 这条自动评审现有的轮号（升序）。轮号不保证连续：跳过 / 旧记录被裁都会留空档。 */

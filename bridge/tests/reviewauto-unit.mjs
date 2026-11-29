@@ -20,6 +20,9 @@ const {
   checksGate,
   clampRounds,
   clampRoundsForEdit,
+  convMergeFlag,
+  convRemote,
+  EMPTY_CONV,
   mergeResult,
   dismissalMarks,
   fixPrompt,
@@ -29,6 +32,7 @@ const {
   mergePrompt,
   nextRoundNo,
   normalizeAuto,
+  normalizeConventions,
   parseVerdict,
   readAuto,
   repeatedKeys,
@@ -341,6 +345,44 @@ check("合并提示词：只让它合并、别顺手干别的", () => {
   assert.match(text, /gh pr merge 747 --merge/);
   assert.match(text, /不要拉本地 main/);
   assert.ok(text.startsWith(AUTO_MARK));
+});
+
+// ---------------------------------------------------------------- 仓库约定（D462 补记 2）
+
+check("约定：一项都不填 = 完全照旧（typecheck / origin / --merge）", () => {
+  const text = fixPrompt({ round: 1, findings: [], config: cfg({ mode: "pr", pr: 7 }), where: "" });
+  assert.match(text, /（typecheck \/ 相关单测）/);
+  assert.match(text, /git push origin feat\/x/);
+  assert.match(mergePrompt({ pr: 7, rounds: 2, models: "A / B" }), /gh pr merge 7 --merge/);
+});
+
+check("约定：填了就照填的来（检查命令 / 推送远端 / 合并方式）", () => {
+  const conv = normalizeConventions({ check: "go test ./...", remote: "upstream", mergeMethod: "squash" });
+  const text = fixPrompt({ round: 1, findings: [], config: cfg({ mode: "pr", pr: 7, conv }), where: "" });
+  assert.match(text, /（go test \.\/\.\.\.）/);
+  assert.match(text, /git push upstream feat\/x/);
+  assert.doesNotMatch(text, /git push origin/);
+  const merge = mergePrompt({ pr: 7, rounds: 2, models: "A / B", conv });
+  assert.match(merge, /gh pr merge 7 --squash/);
+  assert.doesNotMatch(merge, /--merge/);
+});
+
+check("约定：认不出的值退回默认（不抛，也不把垃圾拼进提示词）", () => {
+  const conv = normalizeConventions({ remote: "up stream; rm -rf /", mergeMethod: "ff", worktree: "../wt", check: "   " });
+  assert.equal(conv.remote, "");
+  assert.equal(conv.mergeMethod, "merge");
+  assert.equal(conv.worktree, "", "模板没有 {branch} 就退回默认布局");
+  assert.equal(conv.check, "");
+  assert.equal(convRemote(conv), "origin");
+  assert.equal(convMergeFlag(conv), "--merge");
+  assert.equal(normalizeConventions({ worktree: "../worktrees/{repo}/{branch}" }).worktree, "../worktrees/{repo}/{branch}");
+  assert.equal(normalizeConventions({ check: "x".repeat(500) }).check.length, 200, "单格有长度上限");
+  assert.equal(normalizeConventions({ mergeMethod: "rebase" }).mergeMethod, "rebase");
+});
+
+check("约定：老状态（没有 conv 这一格）读出来补默认", () => {
+  assert.deepEqual(normalizeAuto({ session: "s", config: cfg() }).config.conv, EMPTY_CONV);
+  assert.equal(normalizeAuto({ session: "s", config: cfg({ conv: { remote: " up " } }) }).config.conv.remote, "up", "两头空白去掉，别的照旧");
 });
 
 check("whereOf 四种范围各说各的", () => {

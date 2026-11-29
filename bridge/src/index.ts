@@ -88,7 +88,7 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import { AUTO_MARK, AutoRunner, checksGate, mergeResult, normalizeConventions, type AutoHost, type AutoModel } from "./reviewauto.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
@@ -2966,13 +2966,13 @@ async function main(): Promise<void> {
       const removed = Number(/(\d+)\s+deletions?\(-\)/.exec(text)?.[1] ?? 0);
       return { files, added, removed };
     },
-    async remoteHead(cwd, branch) {
-      // `ls-remote --heads origin <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
+    async remoteHead(cwd, branch, remote) {
+      // `ls-remote --heads <remote> <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
       // 输出形如 `<sha>\trefs/heads/<branch>`；读不到（没网 / 没权限 / 分支不在）给空串。
       const out = await new Promise<string>((resolve) => {
         execFile(
           "git",
-          ["ls-remote", "--heads", "origin", branch],
+          ["ls-remote", "--heads", remote || "origin", branch],
           { cwd, encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 },
           (err, stdout) => resolve(err ? "" : String(stdout ?? "")),
         );
@@ -4785,10 +4785,12 @@ async function main(): Promise<void> {
                 // 会话目录 `dir` 不是同一个）。
                 const { repo } = effectiveReviewDir(dir, session);
                 const pr = Number(msg.pr) || 0;
+                // 仓库约定（`conv`）：面板给的就用它，没给 / 认不出 = 默认（与以前一字不差）。
+                const conv = normalizeConventions(msg.conv);
                 // PR 模式：被改的是**那条 head 分支的检出**，不是会话 cwd（D462 补记）。会话开在主检出上、
                 // 修改一直在 worktree 里做是本仓库的常态 —— 以前这里要求「会话目录当前分支 = PR head」，
                 // 在主检出上点就永远开不了；就算把评审仓库钉到 worktree，桥记账 / 推送盯的仍是 `repo`。
-                // 现在：已有的检出就复用，没有就按 AGENTS 的约定建一份（`ensureCheckout`，不碰主检出）。
+                // 现在：已有的检出就复用，没有就按约定的布局建一份（`ensureCheckout`，不碰主检出）。
                 let work = repo;
                 let branch = gitOut(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
                 if (mode === "pr") {
@@ -4797,7 +4799,7 @@ async function main(): Promise<void> {
                   if (!view) throw new Error(`拿不到 PR #${pr} 的状态：${reason}`);
                   // 认不出 PR 的 head 就不能往下走：没有分支名就找不到该改哪份检出。
                   if (!view.headRefName) throw new Error(`读不到 PR #${pr} 的 head 分支，没法确认该改哪条分支`);
-                  const checkout = ensureCheckout(repo, view.headRefName);
+                  const checkout = ensureCheckout(repo, view.headRefName, { layout: conv.worktree, remote: conv.remote });
                   work = checkout.path;
                   branch = view.headRefName;
                   if (checkout.created) log(`auto-review: 为 ${branch} 建了一份检出 ${work}`);
@@ -4810,6 +4812,7 @@ async function main(): Promise<void> {
                     target: String(msg.target ?? ""),
                     commit: String(msg.commit ?? ""),
                     pr,
+                    conv,
                     models,
                     maxRounds: Number(msg.maxRounds) || 0,
                     autoMerge: Boolean(msg.autoMerge),
