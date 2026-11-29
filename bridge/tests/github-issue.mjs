@@ -169,3 +169,17 @@ test("卡片：kind=issue 读 issue，且与同号 PR 各存各的缓存", async
   // 7 号没有 PR：卡片取不到就是 404，不能把 issue 的标题贴上去。
   assert.equal(asPull.status, 404);
 });
+
+test("卡片：kind=issue 撞上 PR 号时不给 issue 标题（不能把 PR 报成 issue）", async () => {
+  seen.length = 0;
+  const r = await call(getCard, { repo: "acme/demo", number: "8", kind: "issue" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.ok, true);
+  // `/issues/8` 也返回对象，但它是 PR：按 issue 行缓存会把标题、标签、评论数都算错一套。
+  assert.equal(r.body.issue, null);
+  assert.equal(r.body.pull, undefined);
+  // 读完这一次就够，不缓存：缓存了下一张卡还会拿到同一条错数据。
+  const again = await call(getCard, { repo: "acme/demo", number: "8", kind: "issue" });
+  assert.equal(again.body.issue, null);
+  assert.equal(seen.filter((p) => p === "/repos/acme/demo/issues/8").length, 2);
+});

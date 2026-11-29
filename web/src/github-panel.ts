@@ -26,7 +26,7 @@ import {
   type PullDetailView,
   type PullRow,
 } from "./github-shared.ts";
-import { labelChips } from "./gh-labelchip.ts";
+import { labelChips } from "./github-cards.ts";
 import { errText, tr } from "./i18n/index.ts";
 import { renderGhCard, type GhCardActions, type GhCardData } from "./gh-setup.ts";
 import { renderMarkdown } from "./md.ts";
@@ -249,27 +249,12 @@ export class GithubPanel {
     }
     const repo = this.repo || this.state?.repo || "";
     const title = el("div", "ghp-headline");
-    // 列表视图的标题就是仓库名：页签已经说清了这一侧是 PR 还是 issue，
-    // 再写「我的 PR」既和页签重复、又因为列表本来就不按作者过滤而不准。
-    const name =
-      this.view === "pull" && this.detail
-        ? `#${this.detail.pull.number}`
-        : this.view === "issue" && this.number
-          ? `#${this.number}`
-          : repo || "GitHub";
-    title.append(el("span", "ghp-title", name));
+    title.append(el("span", "ghp-title", this.headName(repo)));
     if (repo && this.view !== "list") title.append(el("span", "ghp-repo", repo));
     cells.push(title);
     cells.push(this.accountChip());
 
-    const url =
-      this.view === "pull" && this.detail
-        ? this.detail.pull.url
-        : this.view === "issue" && this.issueDetail
-          ? this.issueDetail.issue?.url ?? ""
-          : repo
-            ? `https://github.com/${repo}/${this.tab === "issues" ? "issues" : "pulls"}`
-            : "";
+    const url = this.headUrl(repo);
     if (url) {
       const open = el("button", "ghp-open", tr("在 GitHub 打开")) as HTMLButtonElement;
       open.onclick = () => this.host.openExternal(url);
@@ -280,6 +265,24 @@ export class GithubPanel {
     close.onclick = () => this.close();
     cells.push(close);
     return cells;
+  }
+
+  /**
+   * 头部标题：详情写号，列表写仓库名。
+   * 列表不再写「我的 PR」—— 页签已经说清是哪一侧，而列表本来就不按作者过滤。
+   */
+  private headName(repo: string): string {
+    if (this.view === "pull" && this.detail) return `#${this.detail.pull.number}`;
+    if (this.view === "issue" && this.number) return `#${this.number}`;
+    return repo || "GitHub";
+  }
+
+  /** 「在 GitHub 打开」的去向：详情紧跟那一条，列表落在当前页签的列表页。 */
+  private headUrl(repo: string): string {
+    if (this.view === "pull" && this.detail) return this.detail.pull.url;
+    if (this.view === "issue" && this.issueDetail) return this.issueDetail.issue?.url ?? "";
+    if (!repo) return "";
+    return `https://github.com/${repo}/${this.tab === "issues" ? "issues" : "pulls"}`;
   }
 
   /** 「现在是谁」常驻在标题旁：用错账号是这套东西最想消灭的失败，不能只在设置里看得见。 */

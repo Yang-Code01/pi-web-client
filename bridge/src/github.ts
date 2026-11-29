@@ -767,25 +767,30 @@ function cwdOf(url: URL, ctx: GithubCtx): string {
   return (sessionId ? ctx.sessionCwd?.(sessionId) : null) || cwdParam(url);
 }
 
-async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+/**
+ * 列表与详情共用的那段上下文：会话目录、仓库、账号、令牌。
+ * 四份抄写会在改鉴权或仓库回退口径时漏掉一处，于是「列表能看到、详情打不开」。
+ * 这里不抛错：缺仓库的提示语各有各的口径（列表 409、详情 400），交给调用方。
+ */
+async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ cwd: string; repo: string; pick: AccountPick; token: string | null }> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
   const cwd = cwdOf(url, ctx);
-  const repo = repoParam(url) || (await repoOf(cwd));
-  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
+  const repo = repoParam(url) || (await repoOf(cwd)) || "";
   const pick = await pickAccount(cwd, sessionId, ctx);
-  const token = await tokenOf(pick, ctx);
+  return { cwd, repo, pick, token: await tokenOf(pick, ctx) };
+}
+
+async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  const { repo, pick, token } = await repoAccess(url, ctx);
+  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const raw = await request(ctx, token, `/repos/${repo}/pulls?state=open&per_page=20&sort=updated&direction=desc`);
   json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, pulls: Array.isArray(raw) ? raw.map(pullRowOf) : [] });
 }
 
 async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
-  const sessionId = url.searchParams.get("sessionId") ?? "";
-  const cwd = cwdOf(url, ctx);
-  const repo = repoParam(url) || (await repoOf(cwd));
+  const { repo, pick, token } = await repoAccess(url, ctx);
   const number = Number(url.searchParams.get("number") ?? "");
   if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
-  const pick = await pickAccount(cwd, sessionId, ctx);
-  const token = await tokenOf(pick, ctx);
   const [raw, files] = await Promise.all([
     request(ctx, token, `/repos/${repo}/pulls/${number}`),
     request(ctx, token, `/repos/${repo}/pulls/${number}/files?per_page=100`),
@@ -827,12 +832,8 @@ async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Prom
  * 唯一的差别是必须自己滤掉 PR —— GitHub 的这个端点两种东西一起给。
  */
 export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
-  const sessionId = url.searchParams.get("sessionId") ?? "";
-  const cwd = cwdOf(url, ctx);
-  const repo = repoParam(url) || (await repoOf(cwd));
+  const { repo, pick, token } = await repoAccess(url, ctx);
   if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
-  const pick = await pickAccount(cwd, sessionId, ctx);
-  const token = await tokenOf(pick, ctx);
   const raw = await request(ctx, token, `/repos/${repo}/issues?state=open&per_page=20&sort=updated&direction=desc`);
   const rows = Array.isArray(raw) ? raw.filter(isIssueOnly) : [];
   json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, issues: rows.map(issueRowOf) });
@@ -846,13 +847,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
  * 硬当成 issue 画会得到一张没有标签、评论数对不上的半成品，页面据此改走 PR 详情。
  */
 export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
-  const sessionId = url.searchParams.get("sessionId") ?? "";
-  const cwd = cwdOf(url, ctx);
-  const repo = repoParam(url) || (await repoOf(cwd));
+  const { repo, token } = await repoAccess(url, ctx);
   const number = Number(url.searchParams.get("number") ?? "");
   if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
-  const pick = await pickAccount(cwd, sessionId, ctx);
-  const token = await tokenOf(pick, ctx);
   const raw = await request(ctx, token, `/repos/${repo}/issues/${number}`);
   if (raw?.pull_request) {
     json(res, 200, {
@@ -911,6 +908,12 @@ export async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx
   const token = await tokenOf(pick, ctx);
   const raw = await request(ctx, token, `/repos/${repo}/${kind === "issue" ? "issues" : "pulls"}/${number}`);
   if (kind === "issue") {
+    // `/issues/{n}` 对 PR 号也返回对象（带 `pull_request`）。按 issue 行缓存并画出来，
+    // 等于把一只 PR 报成 issue：标题、标签、评论数都按错的那一套算。宁可不给标题。
+    if (raw?.pull_request) {
+      json(res, 200, { ok: true, issue: null });
+      return;
+    }
     const row = issueRowOf(raw);
     remember(cardCache, key, { at: Date.now(), kind, row });
     json(res, 200, { ok: true, issue: row });

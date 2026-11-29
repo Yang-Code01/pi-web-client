@@ -28,13 +28,15 @@ import {
   ghCardLinks,
   ghChurn,
   ghLinksIn,
+  issueLabelsShown,
+  labelInk,
   reviewAffordance,
   type GhLink,
+  type IssueLabel,
   type IssueRow,
   type PullRow,
   type ReviewAffordance,
 } from "./github-shared.ts";
-import { labelChips } from "./gh-labelchip.ts";
 import { tr } from "./i18n/index.ts";
 import "./github-panel.css";
 
@@ -43,6 +45,26 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (cls) node.className = cls;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/**
+ * issue 标签的 chip：聊天卡片与面板列表共用这一份，样式和折行规则不许各写一套。
+ * 放在这里而不是单独一个文件：单独那份要 import chat.ts 的 `createEl`，而 chat.ts 反过来
+ * import 本文件，会成环（见文件头）。颜色是 GitHub 给的十六进制（桥已去掉 `#`），
+ * 字色按亮度反算；没有颜色的标签不硬编一个色，交给主题的 `--text`。
+ */
+export function labelChips(labels: IssueLabel[], max = 2): HTMLElement[] {
+  const { shown, more } = issueLabelsShown(labels, max);
+  const chips = shown.map((l) => {
+    const chip = el("span", "gh-label", l.name);
+    if (l.color) {
+      chip.style.background = `#${l.color}`;
+      chip.style.color = labelInk(l.color);
+    }
+    return chip;
+  });
+  if (more > 0) chips.push(el("span", "gh-label gh-label-more", `+${more}`));
+  return chips;
 }
 
 /** 一行卡片的缓存数据：PR 与 issue 共用编号空间，键里带 kind 分开存。 */
@@ -192,7 +214,9 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   const isIssue = link.kind === "issue" && Number.isFinite(number) && number > 0;
   /** 号是正文里猜的（`PR #669`）：仓库要会话补全，也得桥确认是真 PR 才留卡。 */
   const guess = link.weak === true;
-  const keyOf = () => cardCacheKey("pull", link.repo, number);
+  const keyOf = () => `${link.repo.toLowerCase()}#${number}`;
+  /** 缓存键带上 kind：PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
+  const cacheKey = () => cardCacheKey("pull", link.repo, number);
   card.onclick = () => {
     // 猜测卡在会话仓库问回来之前只有号：这时点开只会把空仓库发给桥。
     if (isPull) {
@@ -244,7 +268,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     }
     paintTitle();
     const run = () => {
-      void hydrate(keyOf(), link.repo, number, "pull").then((row) => {
+      void hydrate(cacheKey(), link.repo, number, "pull").then((row) => {
         if (!node.isConnected) return;
         if (row) {
           fillIt(row);
@@ -279,7 +303,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     node.remove();
     return node;
   }
-  const cached = rowCache.get(keyOf());
+  const cached = rowCache.get(cacheKey());
   if (cached) {
     fillIt(cached);
     return node;
