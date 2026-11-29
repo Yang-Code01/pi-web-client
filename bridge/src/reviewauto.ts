@@ -27,6 +27,26 @@ import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./f
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
 // 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
 
+/**
+ * 把 git 的错误输出变成能给用户看的一句话。
+ *
+ * ①只取第一行：`fatal:` 那一句就够定位，堆一整个堆栈进面板没人看。
+ * ②**必须把 URL 里的凭据抹掉**：git 报连接失败时会把 origin 的 URL 原样打印
+ *  （`fatal: unable to access 'https://<user>:<token>@host/repo/'`），而这句话会落进自动评审的
+ *  状态文件、桥日志与面板提示 —— HTTPS 令牌挂在 origin 里是常见做法，漏出去就是凭据外泄。
+ */
+export function redactGitError(raw: string): string {
+  const first = String(raw ?? "").trim().split("\n")[0].trim();
+  if (!first) return "";
+  return (
+    first
+      // scheme://userinfo@host → scheme://<REDACTED>@host
+      .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, "$1<REDACTED>@")
+      // ?access_token=… / &token=… 这类查询参数
+      .replace(/([?&](?:access_token|private_token|token|auth|key)=)[^\s&'"]+/gi, "$1<REDACTED>")
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 类型
 // ---------------------------------------------------------------------------
@@ -101,6 +121,18 @@ export interface AutoFix {
   subject?: string;
   /** 提交了但会话没按格式回执（git 事实兜底；这种轮次不会走「误报签收」）。 */
   noReceipt?: boolean;
+  /**
+   * 重试过之后**仍然读不到**远端时，`git ls-remote` 给的那句话。
+   *
+   * 与 `pushed: false` 分开存：`pushed: false` 有两种完全不同的处境 —— 「核对了，远端确实没有它」
+   * 与「压根没核对成（网络 / 代理 / 权限）」。混成一句话就会把网络抖动说成「没推上去」，
+   * 页面也跟着在 PR 模式下写「只在本地」（#783 22:03 那次）。
+   */
+  remoteError?: string;
+  /** 核对过远端（读到了，不论指到哪）；`pushed: false` + `checked: false` + 无 `remoteError` = 根本没核（非 PR 模式）。 */
+  checked?: boolean;
+  /** 核对时远端那条分支指着哪个提交（空 = 远端没这条分支）。只有 `checked` 时才有意义。 */
+  remoteSha?: string;
   /**
    * 「改了没提交」那句话已经补过一次了（只补一次，第二次直接暂停）。
    *
@@ -205,11 +237,16 @@ export interface AutoHost {
   /** 某个提交的标题（`git log -1 --format=%s`）：页面「本轮改动」显示真实的那句。 */
   subject(cwd: string, sha: string): string;
   /**
-   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）；读不到给空串。
+   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）。
+   *
    * PR 模式靠它核对「这一轮提交真的推上去了」—— D462 第 20① 补记：推送交给会话里的 agent，
    * 桥只核对（它就在那份检出里，没人比它更清楚该推什么）。
+   *
+   * 三个结果要分得开，别都收成空串：`sha` 有值 = 读到了；`sha` 空 + `error` 空 = 远端确实没有这条
+   * 分支；`error` 有值 = **没读到**（网络 / 代理 / 权限），这句话要原样显示给用户看，不能拿来断言
+   * 「没推上去」。
    */
-  remoteHead(cwd: string, branch: string): Promise<string>;
+  remoteHead(cwd: string, branch: string): Promise<{ sha: string; error: string }>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
   prChecks(config: AutoConfig, session: string): Promise<{ ok: boolean; note: string }>;
   prState(config: AutoConfig, session: string): Promise<{ merged: boolean; note: string }>;
@@ -724,6 +761,9 @@ function normalizeFix(raw: any): AutoFix {
     subject: String(raw?.subject ?? ""),
     noReceipt: Boolean(raw?.noReceipt),
     nudged: Boolean(raw?.nudged),
+    remoteError: String(raw?.remoteError ?? ""),
+    checked: Boolean(raw?.checked),
+    remoteSha: String(raw?.remoteSha ?? ""),
   };
 }
 
@@ -884,6 +924,25 @@ export class AutoRunner {
   private enteredAt = new Map<string, number>();
   /** 每个会话当前正在 await 的外部动作（起评审 / 发提示词 / 合并）：防重入。 */
   private busy = new Set<string>();
+  /**
+   * 正在跑「修复收尾」的会话（completeFix 整段）。与 `busy` 分开记：`completeFixInner` 尾部会
+   * `void` 起下一个动作（beginRound / settle→beginMerge / nudgeCommit），那些会自己 `busy.add`；
+   * 如果收尾也往 `busy` 里写，它返回时的 `delete` 会把刚起的那个动作的标记一起抹掉（加删不配对），
+   * 防重入反而在这几个窗口失效。
+   */
+  private settling = new Set<string>();
+  /**
+   * 核推送时「读远端」失败的重试间隔（ms）：第 n 次失败后等 `pushRetryMs[n]` 再试，总次数 = 长度 + 1。
+   * 单测里置空数组 = 不重试；默认一共试 3 次、加起来最多等 ~4 秒 —— 代理抖一下不该把整轮判死，
+   * 但也不该为了等网络把面板挂上一分钟。
+   */
+  pushRetryMs: number[] = [1_200, 2_800];
+  /**
+   * 整个重试窗口的上限（从第一次 ls-remote 开始数）：过了这个时长就拿着最后一次的结果收口。
+   * 没有它的话，单次 `remoteHead` 自己带 20s 超时，三次就是半分钟到一分钟 —— 面板会卡在「核对中」，
+   * 而这段时间的结论一般人根本不会去看。
+   */
+  pushRetryBudgetMs = 15_000;
   private host: AutoHost;
 
   constructor(host: AutoHost) {
@@ -1082,6 +1141,8 @@ export class AutoRunner {
     if (!state) return { ok: false, code: "none", error: "这个会话没有自动评审", state: null };
     return this.act(session, state, () => {
       if (state.status !== "paused") return false;
+      // 待会儿要清 reasonCode，先把它存下来：「继续」做什么取决于刚才是哪种暂停。
+      const wasCode = state.reasonCode;
       state.status = "running";
       state.stopping = false;
       state.pauseAfterRound = false;
@@ -1106,6 +1167,15 @@ export class AutoRunner {
         return true;
       }
       if (state.wait === "fix") {
+        // 「读不到远端」只差**核对**这一步：agent 已经把话修完提交、也推了（回执里有 sha），
+        // 停住的只是桥没读到。再发一遍修复指令会让 agent 回「上一轮已修」，人就以为它在原地打转
+        // （#783 22:03 那次就是：继续 → 它回「已修无需改动」→ 再暂停）。这里直接重核一次。
+        const sess = this.host.session(session);
+        if (wasCode === "push-unreadable" && round && round.fix && sess) {
+          void this.completeFix(state, round, sess);
+          this.save(state);
+          return true;
+        }
         // 继续 = 让它把这一轮再修一次（上一次没跑完 / 卡在没提交）
         const findings = round ? this.findingsFor(state, round) : [];
         if (round && findings.length) {
@@ -1209,7 +1279,7 @@ export class AutoRunner {
   // ------------------------------------------------------------------ 步骤
 
   private async step(state: AutoState): Promise<void> {
-    if (this.busy.has(state.session)) return;
+    if (this.busy.has(state.session) || this.settling.has(state.session)) return;
     const session = this.host.session(state.session);
     if (!session) {
       // 名册里有、对象还没有：多半是换脑后壳里的会话还没被认领进来（`activate` 比 `resume` 晚几秒）。
@@ -1414,7 +1484,23 @@ export class AutoRunner {
     void this.injectFix(state, round, findings);
   }
 
+  /**
+   * 收尾这一轮修复：解析回执 → 看 git 事实 → （PR 模式）核远端 → 开下一轮。
+   *
+   * 整个方法持 `busy`：以前只在「核远端」那一段加，前面的解析与收尾依旧能被 800ms 后的 tick
+   * 再进来一次 —— `continue()` 重核与 tick 撞上时，两条各开一轮评审、白烧 token（#788 评审）。
+   */
   private async completeFix(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
+    if (this.busy.has(state.session) || this.settling.has(state.session)) return; // 已经在收尾里
+    this.settling.add(state.session);
+    try {
+      await this.completeFixInner(state, round, sess);
+    } finally {
+      this.settling.delete(state.session);
+    }
+  }
+
+  private async completeFixInner(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
     const fix = round.fix;
     if (!fix) return;
     // 一次取回：各读一次的话，两次之间 items 被追加，文本与报错就会落在不同的消息上。
@@ -1509,29 +1595,36 @@ export class AutoRunner {
     if (state.config.mode === "pr") {
       // 推送由会话里的 agent 做（D462 第 20① 补记）：它就在那份检出里，commit 与 push 是同一口气；
       // 桥只读远端核对 —— 「指望 agent 记得推」那一类失败由这次核对兜住。
-      this.busy.add(state.session);
-      let remote = "";
-      try {
-        remote = await this.host.remoteHead(state.config.cwd, state.config.branch);
-      } catch {
-        remote = "";
-      } finally {
-        this.busy.delete(state.session);
-      }
-      fix.pushed = Boolean(remote) && remote === shaAfter;
+      const read = await this.readRemote(state, shaAfter);
+      fix.pushed = Boolean(read.sha) && read.sha === shaAfter;
+      fix.remoteError = read.error;
+      // 读到了才算「核对过」：页面据此区分「远端还停在上一轮」与「压根没核对成 / 不用推」。
+      fix.checked = !read.error;
+      fix.remoteSha = fix.checked ? read.sha : "";
       if (!fix.pushed) {
         this.save(state);
         if (state.stopping) {
           this.stopNow(state);
           return;
         }
+        // 读不到 ≠ 没推上去。这一格以前把两者合成了同一句「没有推上去」—— 代理抖一下、
+        // ls-remote 报一次错，面板就断言一件它并不知道的事，用户只能看着旁边「已推送」的
+        // 回执发懵（#783）。现在分开报，并原样带上 git 的那句话。
+        if (read.error) {
+          this.pause(
+            state,
+            "push-unreadable",
+            `读不到远端 ${state.config.branch}（${read.error}）：核对不了这一轮的提交推没推，本地是 ${shaAfter.slice(0, 7)}`,
+          );
+          return;
+        }
         // 两个都报出来：只看到其中一头时，人没法判断是「没推」还是「推了别的分支」。
         this.pause(
           state,
           "push-failed",
-          remote
-            ? `这一轮的提交没推上去：远端 ${remote.slice(0, 7)}，本地 ${shaAfter.slice(0, 7)}`
-            : `读不到远端 ${state.config.branch}：这一轮的提交没有推上去`,
+          read.sha
+            ? `这一轮的提交没推上去：远端 ${read.sha.slice(0, 7)}，本地 ${shaAfter.slice(0, 7)}`
+            : `远端 ${state.config.branch} 上没有这条分支：这一轮的提交没有推上去`,
         );
         return;
       }
@@ -1539,6 +1632,42 @@ export class AutoRunner {
     this.save(state);
     if (this.holdAfterRound(state, MEMORY_DONE)) return;
     void this.beginRound(state);
+  }
+
+  /**
+   * 读远端那条分支，失败就等一会儿再试（`pushRetryMs`）。
+   *
+   * 两种「还没对」都重试：读失败（网络 / 代理抖一下）与远端还不是 `want`（agent 刚 commit、
+   * push 正在路上）。每次失败都写进桥日志 —— 以前那个 `catch { remote = "" }` 把 stderr 吞了，
+   * 面板只能说「读不到」，下一次还是没人知道为什么。
+   */
+  private async readRemote(state: AutoState, want: string): Promise<{ sha: string; error: string }> {
+    const started = Date.now();
+    let last: { sha: string; error: string } = { sha: "", error: "" };
+    for (let attempt = 0; attempt <= this.pushRetryMs.length; attempt++) {
+      if (attempt) {
+        // 用户按了停止 / 已经不在这条评审里：别再等网络，赶快交回上面去收口。
+        if (state.stopping || state.status !== "running") break;
+        // 总时长的预算：单次 ls-remote 自己也会耗时间（见 `pushRetryBudgetMs`），不能只看间隔。
+        const wait = this.pushRetryMs[attempt - 1];
+        if (Date.now() - started + wait >= this.pushRetryBudgetMs) break;
+        await new Promise((r) => setTimeout(r, wait));
+      }
+      try {
+        const read = await this.host.remoteHead(state.config.cwd, state.config.branch);
+        // 不信任调用方已脱敏：这句话会落盘、进日志、上屏幕，统一在这里过一道。
+        last = { sha: String(read?.sha ?? ""), error: redactGitError(String(read?.error ?? "")) };
+      } catch (err: any) {
+        // 抛上来的异常里同样可能带着 origin 的 URL（含凭据）：脱敏后才进日志与 `fix.remoteError`。
+        last = { sha: "", error: redactGitError(String(err?.message ?? err)) };
+      }
+      if (!last.error && last.sha === want) return last;
+      this.host.log(
+        `auto-review ls-remote ${state.config.branch} try ${attempt + 1}/${this.pushRetryMs.length + 1} ` +
+          (last.error ? `failed: ${redactGitError(last.error)}` : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
+      );
+    }
+    return last;
   }
 
   private async injectFix(state: AutoState, round: AutoRound, findings: ReviewFinding[]): Promise<void> {

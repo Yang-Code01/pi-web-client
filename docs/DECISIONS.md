@@ -9561,3 +9561,23 @@ if (stop >= 0) {
 **可改。** ① 页签记忆想按仓库分，键改成 `pi.ghpTab:<repo>` 即可，眼下全局一条更省事。② 已关闭的 issue 目前也能点进详情（kicker 写「已关闭」），只是不给交接钮；哪天想连详情也挡住，在卡片点击处判一下 `state` 即可。③ `read` 那套预填文案是「先读再打算」的口气，想更硬（「直接改」）改 `issuePrompt()` 一处。
 
 **代价。** 列表多一行页签、卡片多一次懒加载请求；issue 详情比 PR 少两块（文件清单、checks），版式上要保证它短的时候不像「加载失败」。
+
+
+## D474 自动评审核推送：读不到远端 ≠ 没推上去，重试三次、分开报，再点「继续」只重新核一遍
+
+**问题。** `completeFix` 在 PR 模式收尾时用 `git ls-remote --heads origin <branch>` 核对「这一轮的提交真推上去了」。旧实现（`bridge/src/index.ts` 的 `remoteHead`）把三种结果都收成空串：读到了 / **远端没有这条分支** / **命令失败**（DNS、代理、鉴权、超时），并且 `catch` 把 stderr 吞了。于是 `pushed = Boolean(remote) && remote === shaAfter` 一为假就暂停，文案是「读不到远端 …：这一轮的提交没有推上去」—— 把一次网络抖动说成了一件它并不知道的事。现场（#783 第 12 轮）：agent 在 22:03:02 提交、22:03:05 远端 reflog 记到 `update by push`，桥在 22:03:41 却读到空、暂停；同一会话里紧挨着就是 agent「提交 5853f30e 已推送」的回执，人只能对着两句话互掐。更糟的是点「继续」走的是 `wait === "fix"` 分支 —— **重发修复指令**，agent 回「上一轮已修」，看起来像在原地打转。
+
+**决定。**
+
+- `AutoHost.remoteHead` 改签名 `Promise<{ sha: string; error: string }>`，三种结果分得开：`sha` 有值 = 读到了；`sha` 空 + `error` 空 = 远端确实没这条分支；`error` 有值 = 没读到，`error` 是 git stderr 的第一行（`fatal: …`），同时进桥日志。
+- `AutoRunner.readRemote(state, want)` 带重试：`pushRetryMs = [1200, 2800]`（一共三次、最多等 ~4 秒），读失败与「远端还不是本轮提交」都重试 —— 后一种覆盖 agent 刚 commit、push 还在路上；每次失败写一行桥日志（`auto-review ls-remote <branch> try n/3 …`）。
+- 暂停原因分两个 `reasonCode`：`push-unreadable`（没核对成，文案「读不到远端 x（<git 原话>）：核对不了这一轮的提交推没推，本地是 abc1234」）与 `push-failed`（核对过：远端是别的提交，或远端没有这条分支）。
+- `AutoFix.remoteError` 落盘（`normalizeFix` 白名单里补一个键），页面据此把「只在本地」改成「没能核对远端（<原因>）」；`pushed`/`remoteError` 两者都不会互相冒充。
+- `continue()` 遇到 `push-unreadable` **只重新核对**（再次 `completeFix`），不重发修复提示词 —— 代码已经改完提交推过了，缺的只是那一次读。
+- 重试有上限：单次 `ls-remote` 的超时收到 20s，`readRemote` 另有总时长预算 `pushRetryBudgetMs = 15s`，并且每次重试前检查 `state.stopping` / `state.status` —— 按了停止就不再等网络。
+- 错误日志里**抹掉凭据**：`redactGitError()` 只取第一行，并把 `scheme://user:token@host` 的 userinfo 与 `?access_token=` 这类参数替换成 `<REDACTED>`。git 报连接失败时会把 origin 的 URL 原样打印，而这句话会进状态文件、桥日志与面板。
+- 收尾的防重入用独立的 `settling` 集合，不借 `busy`：`completeFixInner` 尾部 `void` 起的下一个动作（`beginRound` / `beginMerge` / `nudgeCommit`）自己会 `busy.add`，收尾若也往 `busy` 里写，返回时的 `delete` 会把它们刚打的标记一起抹掉。
+
+**为什么。** ①「我核对失败」和「事情没发生」是两句话，混成一句会让用户去排查一件没问题的事，也让紧挨着的回执变成「假话」。②核对的目的是兜住「agent 忘了推」，一次网络抖动就判死会把兜底逻辑变成新的故障源；三次、四秒，够跨过一次代理抖动又不至于让面板停在那儿。③「继续」的语义应当接着刚才那一步往下，而不是把整段重来：重发修复的代价是 agent 再跑一遍无用功，并且给人「它不认账」的错觉。
+
+**代价 / 可改。** 读远端失败时最多多等 ~4 秒；`pushRetryMs` 是实例字段，单测里置空 = 只试一次。旧状态文件没有 `remoteError`，`normalizeFix` 补空串，行为等同旧版（只是不再冒充「没推」）。`push-unreadable` 仍然要人来点一下「继续」——不自动重试到最后，因为「读不到」常常是持续性的（代理没起来），自动连点只会刷屏。
