@@ -8478,8 +8478,9 @@ export class App {
       this.workspaces,
       this.filter,
       this.currentId,
-      // #790 默认收起：只有 prefs 里显式展开过的组打开。探针默认摊开（见 `wsOpenAll()`）。
-      this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
+      // #790 默认收起：只有 prefs 里显式展开过的组打开。过滤时一律摊开（否则命中卡片被 folded 藏起来）；
+      // 探针默认也摊开（见 `wsOpenAll()`）。
+      this.filter.trim() || this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
     );
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
@@ -8590,6 +8591,8 @@ export class App {
     const open = () => {
       if (row.groupId) this.expandWs(row.groupId);
       this.openFromList(s.id);
+      // 点的就是当前会话时 `openSession` 会早退，不会重画左栏；展开要在这里自己落到画面上。
+      if (this.currentId === s.id) this.renderSessions();
     };
     card.setAttribute("role", "button");
     card.tabIndex = 0;
@@ -8620,6 +8623,8 @@ export class App {
   }
 
   private toggleLive(): void {
+    // 过滤时这一段强制摊开；此时点组头不写偏好，否则清掉过滤后会莫名变成收起。
+    if (this.filter.trim()) return;
     this.prefs = { ...this.prefs, wsLiveFolded: !this.prefs.wsLiveFolded };
     savePrefs(this.prefs);
     this.renderSessions();
@@ -23774,6 +23779,7 @@ export class App {
   private gotoGroup(group: TreeGroup<SessionState>): void {
     const landing = this.wsLanding(group.id);
     if (landing) {
+      this.expandWs(group.id);
       this.openFromList(landing);
       return;
     }

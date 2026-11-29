@@ -317,6 +317,7 @@ await sleep(300);
 t = await tree();
 ok(t.groups.length === 1 && t.groups[0].name === "pi-web-client", `打组名 pi-web-client：只留这一组（${t.groups.map((g) => g.name).join(" / ")}）`);
 ok(t.groups[0]?.cardsAll.length === 6, "整组留下：6 条一条不少");
+ok(t.groups[0]?.cardsVisible.length === 6 && t.groups[0]?.folded === false, "过滤时命中的组摊开（默认收起不会把命中卡片藏起来）");
 ok(!t.groups[0]?.empty, "有内容的组不显示空态");
 await page.fill(".session-filter", "worktree 99");
 await sleep(300);
@@ -465,12 +466,20 @@ await page.locator('.live-card[data-id="s-blog"]').click();
 await sleep(400);
 ok((await live()).rows[0]?.active, "点行后该行高亮（当前会话）");
 ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === false, "点行后所属工作区已展开");
+await page.locator(`.ws-sec[data-ws="${BLOG.id}"] .ws-head`).click();
+await sleep(250);
+await page.locator('.live-card[data-id="s-blog"]').click();
+await sleep(300);
+ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === false, "点的就是当前会话时也会重画并展开组");
 
 // 过滤：打会话名 → 只留命中；无命中 → 整段不画
 await page.fill(".session-filter", "写篇博客");
 await sleep(300);
 l = await live();
 ok(l.rows.length === 1 && l.rows[0].id === "s-blog", `过滤按会话名收窄（${l.rows.length}）`);
+await page.locator(".live-head").click();
+await sleep(200);
+ok((await live()).folded === false && (await tree()).prefs.wsLiveFolded === false, "过滤中点组头不写展开偏好");
 await page.fill(".session-filter", "没有这条");
 await sleep(300);
 ok(!(await live()).present, "过滤无命中时整段不画，不留空组头");
