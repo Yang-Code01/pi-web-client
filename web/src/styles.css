@@ -4434,11 +4434,34 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .scratch-remind.strong { background: var(--danger-bg); border-color: var(--danger-dim); color: var(--danger); }
 .scratch-remind-text { flex: 1; min-width: 0; }
 .scratch-remind .scratch-dismiss { padding: 2px 8px; font-size: 11px; }
-.scratch-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px; display: grid; gap: 12px; align-content: start; }
-.sc-row { display: grid; gap: 4px; }
+/* 列要钉成 `minmax(0, 1fr)`：不写列时那条隐式 auto 轨按 max-content 长，正文里只要有一块
+   不可断的东西（代码块的一行、宽表、大图），**整列**就跟着变宽，于是每一行都按那个宽度排版、
+   在面板右边缘被裁掉，列表底下还冒一条横向滚动条（2026-11-29 用户截图）。`.sheet` 的列
+   钉死也是为了同一个毛病。 */
+.scratch-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.sc-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+/* 顶住自己的 min-content：行钉住了列，但格子里的内容还按 min-content 撑大时照样会溢出。 */
+.sc-row > .sc-text { min-width: 0; }
 .sc-who { font: 11px/1 var(--mono); color: var(--faint); }
 .sc-text { font-size: 13px; line-height: 1.62; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc-user .sc-text { background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 8px; }
+/* 助手那条是 markdown 渲染出来的：`.sc-text` 的 pre-wrap 是给纯文本（用户气泡）用的，块级元素
+   得按聊天区 `.msg .body` 那一套画 —— 尤其 `pre` / 表格要自己横滚、图片要缩进面板，否则
+   它们就是上面那条 min-content 撑宽整列的源头。 */
+.sc-text.md { white-space: normal; }
+.sc-text.md p { margin: 0 0 8px; }
+.sc-text.md p:last-child { margin-bottom: 0; }
+.sc-text.md ul, .sc-text.md ol { margin: 4px 0; padding-left: 20px; }
+.sc-text.md pre { overflow-x: auto; max-width: 100%; margin: 8px 0; padding: 8px 12px; background: var(--sunken); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.5 var(--mono); }
+.sc-text.md code { font-family: var(--mono); font-size: 12px; background: var(--accent-bg); padding: 1px 4px; border-radius: 6px; }
+.sc-text.md pre code { background: none; padding: 0; }
+.sc-text.md .md-table { overflow-x: auto; max-width: 100%; margin: 8px 0; }
+.sc-text.md table { border-collapse: collapse; font-size: 13px; }
+.sc-text.md th, .sc-text.md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.sc-text.md th { background: var(--panel-2); font-weight: 500; }
+.sc-text.md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--dim); }
+.sc-text.md img { max-width: 100%; border-radius: 8px; }
+.sc-text.md h3, .sc-text.md h4, .sc-text.md h5, .sc-text.md h6 { margin: 12px 0 4px; font-size: 14px; }
 .sc-dim { color: var(--faint); }
 .sc-twoline { font: 11px/1.5 var(--mono); color: var(--faint); padding-left: 2px; overflow-wrap: anywhere; }
 .sc-notice .sc-twoline { color: var(--dim); }

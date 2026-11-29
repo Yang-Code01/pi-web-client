@@ -56,6 +56,7 @@
     "probe:github-card": "node probes/github-card-review.mjs",
     "probe:review-session": "node probes/review-session-leak.mjs",
     "probe:scratch-input": "node probes/scratch-input.mjs",
+    "probe:scratch-wrap": "node probes/scratch-wrap.mjs",
     "test:translate:e2e": "npm run build:bridge && node bridge/tests/translate-e2e.mjs",
     "test:image": "node --experimental-strip-types bridge/tests/session-image-unit.mjs && node bridge/tests/session-image.mjs",
     "test:slides": "node --experimental-strip-types bridge/tests/slides-unit.mjs",
