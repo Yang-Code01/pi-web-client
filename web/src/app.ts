@@ -3753,6 +3753,8 @@ export class App {
         for (const run of this.pending.splice(0)) run();
         if (this.stepResync && this.currentId) this.socket.send({ type: "subscribe", sessionId: this.currentId });
         this.stepResync = false;
+        // 桥可能已经把那次写入丢了（窗口不一致时回的是 `need-stepup`）：拨杆得回到桥那份真值。
+        this.repaintDisplayAfterStepUp();
         break;
       case "mkdir.result":
       case "mkfile.result": {
@@ -3920,7 +3922,7 @@ export class App {
       // Dismissed: whatever was waiting for the passphrase is abandoned, not sent later.
       this.pending = [];
       this.closeModal();
-      this.repaintAfterCanceledWrite();
+      this.repaintDisplayAfterStepUp();
     };
     form.append(h, p, input, err, submit, cancel);
     modal.append(form);
@@ -3935,7 +3937,7 @@ export class App {
     pushEscLayer({ el: modal, onEsc: () => {
       this.pending = [];
       modal.remove();
-      this.repaintAfterCanceledWrite();
+      this.repaintDisplayAfterStepUp();
     } });
     input.focus();
   }
@@ -3945,10 +3947,12 @@ export class App {
   }
 
   /**
-   * 等授权被打断时，那次写入从来没发生：表单类控件（比如「界面元素」里那颗「显示名称」拨杆）
-   * 已经被浏览器自己翻成了新值，桥却不会广播回来。这里把开着的设置页按桥那份真值重画一遍。
+   * 等授权那条路的统一收尾（验证通过 / 取消 / Esc）：表单类控件（「界面元素」里那颗「显示名称」拨杆）
+   * 是浏览器自己翻的，而这次写入要么已经被桥按 `need-stepup` 丢掉、要么根本没发出去 —— 桥都不会广播
+   * 回来。所以三种结局都按桥那份真值把开着的设置页重画一遍，别让面板停在一个不存在的状态上
+   * （方块的显隐不受影响：它们从来只认 `chrome`，不在本地翻）。
    */
-  private repaintAfterCanceledWrite(): void {
+  private repaintDisplayAfterStepUp(): void {
     if (this.sheetKind === "display") this.paintChromePane();
   }
 

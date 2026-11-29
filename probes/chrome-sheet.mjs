@@ -354,7 +354,7 @@ const newPage = async (width) => {
   const wideTop = d.topBtn;
   ok(d.names.inBar && !d.names.inWall, "E 拨杆在预览下方那行工具里，不在开关墙里");
   ok(d.names.checked === true, "E 默认就是打开的（键缺失 = 显示名称）");
-  ok(d.pvNames.shown > 0 && d.wallNames.shown === d.wallNames.total, `E 默认：预览带名字、开关墙方块名都在（${d.pvNames.shown} / ${d.wallNames.shown}）`);
+  ok(d.pvNames.shown > 0 && d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total, `E 默认：预览带名字、开关墙方块名都在（${d.pvNames.shown} / ${d.wallNames.shown}/${d.wallNames.total}）`);
 
   await page.locator(".chrome-labels input").uncheck();
   await sleep(300);
@@ -364,7 +364,7 @@ const newPage = async (width) => {
   ok(labels === false, "E 桥端那份偏好移成关");
   ok(d.labelsOff === "off", 'E 根元素带 data-chrome-labels="off"（页面对这枚设置的唯一输出）');
   ok(d.pvNames.shown === 1 && d.pvNames.modelShown && d.pvNames.total > 1, `E 预览里只剩模型 chip 的名字（${d.pvNames.shown}/${d.pvNames.total}）—— 它是信息不是名字`);
-  ok(d.wallNames.shown === d.wallNames.total, `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`);
+  ok(d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total, `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`);
   ok(d.topBtn < wideTop - 30 && d.topBtn === 28, `E 真顶栏那颗收成 28px（${wideTop} → ${d.topBtn}）`);
   const row = await page.evaluate(() => {
     // 布局 px：`#app` 上的 zoom 不进 offsetWidth，28 就是这个 28。
