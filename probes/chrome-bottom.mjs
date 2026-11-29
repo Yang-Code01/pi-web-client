@@ -272,7 +272,7 @@ try {
   world.chrome = {};
   world.labels = true;
   world.helloLegacy = false;
-  pushUi();
+  // 不用 pushUi()：这条广播发给的是马上要被 reload 销毁的旧页面，新页面拿的是 hello 里那份。
   await page.reload({ waitUntil: "networkidle" });
   await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card for labels");
   await openSession(page, SES.id);

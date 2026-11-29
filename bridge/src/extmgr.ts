@@ -417,7 +417,10 @@ export interface UiPrefs {
 export interface UiPatch {
   chrome?: Record<string, unknown>;
   showExtButton?: boolean;
-  /** 与 `chrome` 的键同一套语义：`true` / `null` 都是「回默认」，文件里只留 `false`。 */
+  /**
+   * **不**是 `chrome` 那套三态：`chrome` 里 `true` 是「显式显示」而且会写盘，只有 `null` 删键；
+   * `labels` 的默认本来就是「显示」，所以 `true` / `null` 都按「回默认」处理（删键），文件里只留 `false`。
+   */
   labels?: boolean | null;
 }
 

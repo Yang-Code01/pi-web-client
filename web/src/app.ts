@@ -3920,6 +3920,7 @@ export class App {
       // Dismissed: whatever was waiting for the passphrase is abandoned, not sent later.
       this.pending = [];
       this.closeModal();
+      this.repaintAfterCanceledWrite();
     };
     form.append(h, p, input, err, submit, cancel);
     modal.append(form);
@@ -3934,12 +3935,21 @@ export class App {
     pushEscLayer({ el: modal, onEsc: () => {
       this.pending = [];
       modal.remove();
+      this.repaintAfterCanceledWrite();
     } });
     input.focus();
   }
 
   private closeModal(): void {
     document.querySelector(".modal")?.remove();
+  }
+
+  /**
+   * 等授权被打断时，那次写入从来没发生：表单类控件（比如「界面元素」里那颗「显示名称」拨杆）
+   * 已经被浏览器自己翻成了新值，桥却不会广播回来。这里把开着的设置页按桥那份真值重画一遍。
+   */
+  private repaintAfterCanceledWrite(): void {
+    if (this.sheetKind === "display") this.paintChromePane();
   }
 
   // ---------------------------------------------------------------- actions
@@ -5778,7 +5788,7 @@ export class App {
     const bottomItems: [ChromeId, string][] = [
       ["skills", tr("技能")],
       ["context", tr("上下文")],
-      ["ext", tr("扩展")],
+      ["ext", tr("插件")],
       ["attach", tr("文件")],
       ["model", tr("模型")],
     ];
@@ -5834,6 +5844,9 @@ export class App {
     names.disabled = offline;
     names.setAttribute("aria-label", tr("显示名称"));
     names.onchange = () => {
+      // 复选框是浏览器自己翻的，所以两条「不会广播回来」的路要各自收尾：
+      // 断桥时这颗是真 `disabled`（点不动）；公网关门被取消时由 `askStepUp()` 的取消分支重画这块，
+      // 让拨杆回到桥那份真值。别在这里同步拨回 —— 那样点击永远等不到选中状态。
       if (!this.connected) return;
       this.act(() => this.socket.send({ type: "ui.set", labels: names.checked }));
     };
