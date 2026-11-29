@@ -215,6 +215,43 @@ function bareReceiptStart(src: string): number {
  * 只认「回执形状」的开头（`{"verdicts":` / `[{"path":` …），正文里举例的
  * 普通代码块照旧实时显示。
  */
+/**
+ * 从 start 到结尾是否还在一段 JSON 里（含只写到一半）。
+ * 正文中间引一句 `{"verdicts": …}` 后面又接中文时返回 false —— 那段示例不该被藏起来。
+ */
+function jsonTailOnly(src: string, start: number): boolean {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < src.length; i += 1) {
+    const ch = src[i] ?? "";
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      depth += 1;
+      continue;
+    }
+    if (ch === "}" || ch === "]") {
+      depth -= 1;
+      if (depth < 0) return false;
+      continue;
+    }
+    // JSON 字符串外只允许数字、空白、结构符号与 true/false/null 的字母；
+    // 中文等裸字符说明 JSON 已经结束、后面又接了正文。
+    if (/[\s0-9a-zA-Z+eE.,:\-]/.test(ch)) continue;
+    return false;
+  }
+  return true;
+}
+
 export function streamingProse(text: string): string | null {
   const src = String(text ?? "");
   const opens = fenceOpens(src);
@@ -222,14 +259,18 @@ export function streamingProse(text: string): string | null {
     // 没有围栏的老写法（裸 JSON 贴在末尾）也得先藏：receiptIn 最终会折它，
     // 流式中途不能先把原始 JSON 完整摊一遍再变成卡。
     const at = bareReceiptStart(src);
-    if (at < 0) return null;
+    if (at < 0 || !jsonTailOnly(src, at)) return null;
     return src.slice(0, at).trimEnd();
   }
-  const last = opens[opens.length - 1];
-  const start = last?.index ?? 0;
-  const body = src.slice(start + (last?.[0].length ?? 0));
-  const looksReceipt =
+  const looksReceipt = (body: string) =>
     /^\s*\{\s*"(verdicts|items|findings)"\s*:/.test(body) || /^\s*\[\s*\{\s*"path"\s*:/.test(body);
-  if (!looksReceipt) return null;
-  return src.slice(0, start).trimEnd();
+  // 从后往前找：文本以收尾围栏（``` + 换行）结束时，最后一条 fence 是闭合而不是开口，
+  // 它的 body 是空的；跳过它继续找真正的开口，别让整段原始 JSON 又摊回气泡。
+  for (let i = opens.length - 1; i >= 0; i -= 1) {
+    const start = opens[i]?.index ?? 0;
+    const body = src.slice(start + (opens[i]?.[0].length ?? 0));
+    if (!looksReceipt(body)) continue;
+    return src.slice(0, start).trimEnd();
+  }
+  return null;
 }

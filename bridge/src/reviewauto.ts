@@ -373,23 +373,33 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
   const spans: { from: number; to: number; terminal: boolean }[] = [];
-  // 围栏的收尾取**最后一个** ```，不是正则非贪婪匹配到第一个：回执的 why/note
-  // 里常引代码围栏，第一次出现的 ``` 多半在 JSON 字符串里，提前收会把 body 截断。
-  // 页面 `receiptIn` 用同一套判定（开头正则 + lastIndexOf 闭合）。
-  const opens = [...raw.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g)];
-  const close = raw.lastIndexOf("```");
+  // 围栏按行配对，不能把每一处 ``` 都当开口：收尾的 ``` 同样满足开口样式，
+  // 一旦把它当开口，span 会一路盖到全文，把后面合法的裸回执全拉黑。
+  // 行首的 ``` 才算围栏，行内的 ``` 是正文引用（why 里的示例）。
+  const blocks: { bodyStart: number; closeStart: number; closeEnd: number }[] = [];
+  let bodyStart = -1;
+  for (const m of raw.matchAll(/^[ \t]*```[^\n]*\r?\n?/gm)) {
+    const at = m.index ?? 0;
+    const end = at + m[0].length;
+    if (bodyStart < 0) bodyStart = end;
+    else {
+      blocks.push({ bodyStart, closeStart: at, closeEnd: end });
+      bodyStart = -1;
+    }
+  }
+  if (bodyStart >= 0) blocks.push({ bodyStart, closeStart: raw.length, closeEnd: raw.length });
+  const tail = blocks[blocks.length - 1];
   // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
   // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
   // 桥却已经按它签收了。
-  const terminal = close >= 0 && raw.slice(close + 3).trim() === "";
+  const terminal = !!tail && tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "";
   const fenced: string[] = [];
-  for (const o of opens) {
-    const at = o.index ?? 0;
-    const bodyAt = at + o[0].length;
-    // 非末尾围栏整段（到结尾）都不当裸 JSON：那等于绕开上面那条口径，页面又不会折它；
+  for (const b of blocks) {
+    const isTerminal = terminal && b === tail;
+    // 非末尾围栏里的 `{` 不当裸 JSON 起点：那等于绕开上面那条口径，页面又不会折它。
     // 末尾围栏仍允许兜底去捞（body 可能尾逗号之类解析不了，但里面的对象还能救）。
-    spans.push({ from: bodyAt, to: terminal ? close + 3 : raw.length, terminal });
-    if (terminal && close >= bodyAt) fenced.push(raw.slice(bodyAt, close));
+    spans.push({ from: b.bodyStart, to: isTerminal ? b.closeStart : b.closeEnd, terminal: isTerminal });
+    if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
   }
   candidates.push(...fenced.reverse());
   // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。

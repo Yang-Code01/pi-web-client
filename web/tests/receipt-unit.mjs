@@ -236,6 +236,17 @@ test("streamingProse：正在写的回执先藏起来，只留小结", () => {
   assert.equal(streamingProse(arr), "说明。");
 });
 
+test("streamingProse：回执已收尾（闭合围栏后还有换行）仍只画小结", () => {
+  // 收尾的 ``` 也满足开口样式；只取最后一个开口时 body 为空，函数会误判成「不是回执」。
+  const done = '改了 3 处。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed"}]}\n```\n';
+  assert.equal(streamingProse(done), "改了 3 处。");
+});
+
+test("streamingProse：正文中间引的裸回执示例后面还接话时不藏", () => {
+  const text = '示例：\n{"verdicts":[{"path":"a.ts"}]}\n这段是解释，不是回执';
+  assert.equal(streamingProse(text), null);
+});
+
 test("streamingProse：普通代码块 / 还没到围栏的正文照旧实时显示", () => {
   assert.equal(streamingProse("看看这个：\n```ts\nconst x = 1;\n```"), null);
   assert.equal(streamingProse("正在改 web/src/chat.ts"), null);

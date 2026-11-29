@@ -1391,14 +1391,8 @@ check("开跑前两个模型都要选（A 空着到不了第一轮就该拒）",
   assert.equal(host.runs.length, 0);
 });
 
-if (failures) {
-  console.error(`\n${failures} 项失败`);
-  process.exit(1);
-}
-console.log("\n全部通过");
-
-check("回执：why 里引用 ``` 也能解析（闭合取最后一个，与页面同一套）", () => {
-  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed","why":"示例 ```ts\nconst x=1\n``` 已同步"}],"note":"ok"}\n```';
+check("回执：why 里引用代码围栏也能解析（转义换行不构成围栏，闭合取最后一个）", () => {
+  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed","why":"示例 ```ts\\nconst x=1\\n``` 已同步"}],"note":"ok"}\n```';
   const out = parseVerdict(text);
   assert.equal(out.ok, true);
   assert.equal(out.verdicts[0].why, "示例 ```ts\nconst x=1\n``` 已同步");
@@ -1410,3 +1404,18 @@ check("回执：末尾围栏整体解析失败时，仍允许从里面捞回一�
   assert.equal(out.ok, true);
   assert.equal(out.note, "救回来");
 });
+
+check("回执：正文里先贴一段代码块，回执以裸 JSON 结尾也能解析", () => {
+  // 收尾的 ``` 也满足「围栏开口」样式；如果把它当开口，span 会盖到全文，
+  // 把后面的裸回执整份拉黑（第 19 轮实测）。
+  const text = '改了。\n先看这段：\n```ts\nconst x = 1;\n```\n{"verdicts":[{"path":"c.ts","verdict":"fixed","why":"补了"}],"note":"ok"}';
+  const out = parseVerdict(text);
+  assert.equal(out.ok, true);
+  assert.equal(out.verdicts[0].path, "c.ts");
+});
+
+if (failures) {
+  console.error(`\n${failures} 项失败`);
+  process.exit(1);
+}
+console.log("\n全部通过");
