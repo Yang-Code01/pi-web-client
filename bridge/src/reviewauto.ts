@@ -18,8 +18,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
-import { sessionKey } from "./review.ts";
-import type { ReviewLang } from "./review.ts";
+import { sanitizeHistory, sessionKey } from "./review.ts";
+import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
 
 // ---------------------------------------------------------------------------
@@ -125,6 +125,12 @@ export interface AutoRound {
   severity: Record<string, number>;
   /** 意见的 `findingKey`：认「还是那一条」（跨轮判「原地打转」）。 */
   keys: string[];
+  /**
+   * 意见的**主题**（`themeOf`：文件 + 类别 + 十行一档的桶）。
+   * `keys` 里带着命中的原文片段，代码一改就变 —— 27 轮里 22 对相邻意见轮一个相同的 key 都没有，
+   * 所以「原地打转」的熔断从来没触发过（D469）。主题键在改了几个字之后仍能对上。
+   */
+  themes?: string[];
   tokens: number;
   ms: number;
   /** 失败原因 / 「判为误报」这类一句话。 */
@@ -175,6 +181,8 @@ export interface AutoHost {
     session: string;
     model: AutoModel;
     lang: ReviewLang;
+    /** 前几轮判过的意见（D469）：拼进提示词，换一家模型时才不会把同一件事再提一遍。 */
+    history?: ReviewHistoryItem[];
   }): Promise<{ runId: string; repo: string }>;
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
@@ -324,11 +332,46 @@ export function repeatedKeys(rounds: readonly AutoRound[]): string[] {
   return done[done.length - 1].keys.filter((k) => prev.has(k));
 }
 
+/** 主题键里的行号分桶：同一件事挪了几行仍算同一件。 */
+export const THEME_BUCKET = 10;
+
+/**
+ * 一条意见的「主题」：**文件 + 类别 + 行号桶**。
+ *
+ * 与 `findingKey` 的区别是它不含命中的原文片段 —— 那一段一改，key 就变了，跨轮就对不上了
+ * （#778 的 22 对相邻意见轮里，`findingKey` 的交集是 0）。主题键的用途只有一个：
+ * 判「这轮说的还是上轮那件事」，以及给下一家模型看的历史（D469）。标记 / 合并仍用 `findingKey`。
+ */
+export function themeOf(f: Pick<ReviewFinding, "path" | "category" | "startLine">): string {
+  const line = Math.max(0, Math.floor(Number(f.startLine) || 0));
+  return `${String(f.path ?? "")}\0${String(f.category ?? "")}\0${Math.floor(line / THEME_BUCKET)}`;
+}
+
+function themeHead(t: string): { head: string; n: number } {
+  const parts = String(t ?? "").split("\0");
+  const n = Number(parts.pop()) || 0;
+  return { head: parts.join("\0"), n };
+}
+
+/** 同一个文件、同一个类别、行号桶相差不超过一档（±10 行）就算「同一处」。 */
+function themeNear(set: ReadonlySet<string>, t: string): boolean {
+  const { head, n } = themeHead(t);
+  return [n - 1, n, n + 1].some((i) => set.has(`${head}\0${i}`));
+}
+
+/** 熔断之二：同一处（见 `themeOf`）连续两轮还在 —— 换了说法、挪了几行也算。 */
+export function repeatedThemes(rounds: readonly AutoRound[]): string[] {
+  const done = rounds.filter((r) => r.status === "findings");
+  if (done.length < 2) return [];
+  const prev = new Set(done[done.length - 2].themes ?? []);
+  return (done[done.length - 1].themes ?? []).filter((t) => themeNear(prev, t));
+}
+
 /** 熔断检查：返回原因码，没撞线就是空串。 */
 export function fuseReason(state: Pick<AutoState, "rounds" | "config">): { code: string; keys: string[] } | null {
   const counted = state.rounds.filter((r) => r.status !== "skipped");
   if (counted.length >= clampRounds(state.config.maxRounds)) return { code: "max-rounds", keys: [] };
-  const dup = repeatedKeys(state.rounds);
+  const dup = [...repeatedKeys(state.rounds), ...repeatedThemes(state.rounds)];
   if (dup.length) return { code: "repeat", keys: dup };
   return null;
 }
@@ -755,6 +798,7 @@ export function normalizeAuto(raw: any): AutoState {
     blocking: Number(r?.blocking) || 0,
     notReported: Number(r?.notReported) || 0,
     keys: Array.isArray(r?.keys) ? r.keys.map((k: unknown) => String(k ?? "")).filter(Boolean) : [],
+    themes: Array.isArray(r?.themes) ? r.themes.map((k: unknown) => String(k ?? "")).filter(Boolean) : [],
     tokens: Number(r?.tokens) || 0,
     ms: Number(r?.ms) || 0,
     note: String(r?.note ?? ""),
@@ -1345,7 +1389,14 @@ export class AutoRunner {
       const model = round.model
         ? { provider: round.provider || slotModel.provider, model: round.model, label: round.label || slotModel.label }
         : slotModel;
-      const out = await this.host.start({ dir: state.config.repo, scope, session: state.session, model, lang: state.config.lang });
+      const out = await this.host.start({
+        dir: state.config.repo,
+        scope,
+        session: state.session,
+        model,
+        lang: state.config.lang,
+        history: this.historyFor(state),
+      });
       round.runId = out.runId;
       // 起的过程中被按停 / 接管：状态已经不是 running 了，这条 run 没人会去读 —— 取消掉，
       // 别让它在后台把一整轮 token 烧完（stop() 那边拿不到 runId，取消不了）。
@@ -1372,6 +1423,7 @@ export class AutoRunner {
     round.tokens = tokens;
     round.findings = findings.length;
     round.keys = findings.map((f) => String(f.key ?? ""));
+    round.themes = findings.map((f) => themeOf(f));
     round.severity = {};
     for (const f of findings) round.severity[f.severity] = (round.severity[f.severity] ?? 0) + 1;
     // 评得全不全：漏报的文件也算「没评」（桥端 `unaccounted()` 已经把 not_reported 算好了）。
@@ -1754,6 +1806,36 @@ export class AutoRunner {
 
   private findingsFor(state: AutoState, round: AutoRound): ReviewFinding[] {
     return this.host.findings(state.config.repo, state.session, round.runId) ?? [];
+  }
+
+  /**
+   * 前几轮判过的（D469）：只用**有回执**的轮次 —— 回执里才有「误报 / 不值得改 + 为什么」。
+   *
+   * 只带「已经判过」的：修复轮本身改了什么，后面那轮的 diff 里看得到，不必再写一遍。
+   * 意见原文从那一轮的 run 里按 path + 行号配回来，让下一家看到的是同一条意见，而不是干巴巴一句判定。
+   */
+  private historyFor(state: AutoState): ReviewHistoryItem[] {
+    const judged = state.rounds.filter((r) => r.status !== "running" && r.verdicts.length);
+    const out: ReviewHistoryItem[] = [];
+    // 只带最近三轮：再往前就是上一版代码上的结论，留着只会挤占这次要评的 diff。
+    for (const round of judged.slice(-3)) {
+      const findings = this.findingsFor(state, round);
+      for (const v of round.verdicts) {
+        const hit =
+          findings.find((f) => f.path === v.path && v.line >= Math.min(f.startLine, f.endLine) && v.line <= Math.max(f.startLine, f.endLine) + 1) ??
+          findings.find((f) => f.path === v.path);
+        out.push({
+          path: v.path,
+          line: v.line,
+          category: hit?.category ?? "",
+          content: hit?.content ?? "",
+          verdict: v.verdict,
+          why: v.why,
+          round: round.n,
+        });
+      }
+    }
+    return sanitizeHistory(out);
   }
 
   /** 包一层：同一个会话同一时刻只让一个动作进来。 */

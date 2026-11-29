@@ -2898,7 +2898,7 @@ async function main(): Promise<void> {
   };
 
   const autoHost: AutoHost = {
-    async start({ dir, scope, session, model, lang }) {
+    async start({ dir, scope, session, model, lang, history }) {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || dir, session);
       const started = startReview({
         dir,
@@ -2913,6 +2913,7 @@ async function main(): Promise<void> {
         provider: model.provider,
         lang,
         auto: true,
+        history,
       });
       return { runId: started.runId, repo: started.repo };
     },

@@ -9440,3 +9440,22 @@ if (stop >= 0) {
 **代价。** ①非阻塞意见可能永远没人改 —— 面板上看得见，但不进签收；②「评全了」只信 `ocr delegate preview` 的可评清单，模型漏报完全相同的路径会被算成没交代（宁可多一轮，也不签在没评过的代码上）；③一轮里既有阻塞意见又有漏报文件时，只记阻塞那一面（漏报留到下一次评审再说）。
 
 **守卫。** `bridge/tests/reviewauto-unit.mjs`：阻塞判定的真值表（critical/high 任意类别、medium 三类、medium 其余不算、low 不算）、`isCleanRound` 的 `notReported` 分支、状态机「只剩 low → 不开修复轮、两家看过即签收（2 轮、0 条修复提示词）」「第 1 轮只交代 1/11 个文件 → 不签收，要另一家评全才签（3 轮）」。`npm --prefix bridge run typecheck`、`npm --prefix web run typecheck`（i18n 两条新文案）、`npm run test:review:auto` 全绿。
+
+## D469 自动评审换家之前先「交接」：判过什么写进提示词，熔断按主题而不是字面片段（用户 2026-11-29 → 选「L4」）
+
+**问题。** #778 的 27 轮里，相邻两轮意见（A 提、修、B 提）的 `findingKey` 交集是 **0/22 对**：`findingKey` = `path + category + 命中原文片段的 sha1`，修复轮改几个字，键就变了。后果有两个：
+
+1. 「同一批意见连续两轮还在」的熔断（`repeatedKeys` / `fuseReason`）从来没触发过 —— 它按字面比，而字面每轮都在变。
+2. 评审进程是 `--no-session --no-context-files -ne --thinking low`（`reviewArgs()`）：换到另一家时，它**不知道**上一家判过什么、为什么判成误报。于是同一件事被重新提一遍，换个说法再提一遍。66 条意见里 27 条在讲围栏，`normVerdict` 两份实现被提 7 次（第 1、7、11、17、21、23 轮）。
+
+**决定。**
+
+- **主题键**（`themeOf`，`bridge/src/reviewauto.ts`）：`文件 + 类别 + 行号桶（10 行一档）`，不含命中原文；`AutoRound.themes` 逐轮落盘。`repeatedThemes()` 比较最后两个意见轮，同一文件、同一类别、桶相差 ≤ 1 算「同一处」，并入 `fuseReason` 的 `repeat`。`findingKey` 不动 —— 标记、`mergeFindings`、「修掉了没」仍按它认，换键会让已有标记全部失效。
+- **历史交接**（`ReviewHistoryItem`，`bridge/src/review.ts`）：`AutoRunner.historyFor()` 从最近三轮**有回执**的轮次里，把「判定 + 理由」按 path+行号配回该轮的意见原文，`sanitizeHistory()` 逐条剪短（意见 140 字、理由 200 字、最多 24 条），经 `AutoHost.start` → `StartOptions.history` → `ReviewJobOpts.history` 落进 job 文件，worker 里 `buildPrompt(..., history)` 拼成一段「前几轮已经判定过的（不要重开）」，明确写「只有①这次改动引入新问题，或②那条判定事实上错了，才再提；原样重提、换个说法再提都算噪声」。
+- 手评不带历史：`history` 为空时提示词里一个字都不多。
+
+**为什么用「历史」而不是让评审进程直接看上一轮的会话。** 评审子进程刻意 `--no-session -ne`：它只看 diff 与规则，不看本仓库的自述，也不该把上一轮的推理带进来（那还会让 token 随轮次线性涨）。只交接「结论 + 理由」这一小段，既够认出「这条判过了」，也不把上一轮的噪声再喂一遍。
+
+**代价。** ①历史里只有**判过**的（有回执的）那些；没人判过的意见不会出现，下一家仍可能重提 —— 这是有意的，只拦「已经决定过的」。②主题键把同一函数里相距 10 行内的两个不同问题算成一件事，熔断会更早触发（暂停而不是硬跑），面板上按「继续」仍能接着跑。③历史会占提示词的一小截（最多 24 条），比白跑一轮便宜。
+
+**守卫。** `bridge/tests/review-unit.mjs`：`buildPrompt` 带历史时写出路径:行号、轮次、判定理由、意见原文，且没有历史时不多出空标题；`sanitizeHistory` 丢没有路径的条目、负行号归零、超长剪短、总量封顶。`bridge/tests/reviewauto-unit.mjs`：`themeOf` 的分桶与类别区分、`repeatedThemes`（±10 行命中、隔得远 / 别的文件不命中）、`fuseReason` 在字面键对不上时仍按主题熔断、状态机「第一轮不带历史，修完的下一轮把 `wontfix + why + 原意见` 交给另一家」。

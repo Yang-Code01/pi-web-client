@@ -35,6 +35,8 @@ const {
   parseVerdict,
   readAuto,
   repeatedKeys,
+  repeatedThemes,
+  themeOf,
   markerLine,
   scopeForRound,
   signedOff,
@@ -79,7 +81,7 @@ check("轮数上限：默认 10，最小 2，封顶 30", () => {
   assert.equal(clampRounds(500), 30);
 });
 
-const round = (n, status, sha, keys = []) => ({
+const round = (n, status, sha, keys = [], themes = []) => ({
   n,
   slot: n % 2 === 1 ? "A" : "B",
   model: "m",
@@ -93,6 +95,7 @@ const round = (n, status, sha, keys = []) => ({
   findings: keys.length,
   severity: {},
   keys,
+  ...(themes.length ? { themes } : {}),
   tokens: 0,
   ms: 0,
   note: "",
@@ -162,6 +165,32 @@ check("熔断 · 同一个 key 连续两轮还在", () => {
 check("熔断 · 跳过的那一轮不进计数", () => {
   const state = { config: { maxRounds: 2 }, rounds: [round(1, "findings", "s0", ["a"]), round(2, "skipped", "s0")] };
   assert.equal(fuseReason(state), null);
+});
+
+check("主题键：同一处换了说法、挪了几行，仍算同一件事", () => {
+  assert.equal(themeOf({ path: "a.ts", category: "bug", startLine: 41 }), `a.ts\0bug\0${4}`);
+  assert.equal(themeOf({ path: "a.ts", category: "bug", startLine: 1 }), themeOf({ path: "a.ts", category: "bug", startLine: 9 }), "同一桶");
+  assert.notEqual(themeOf({ path: "a.ts", category: "bug", startLine: 12 }), themeOf({ path: "a.ts", category: "style", startLine: 12 }), "类别不同不是一件事");
+  const t = (path, line, category = "bug") => themeOf({ path, category, startLine: line });
+  // 27 轮里 22 对相邻意见轮 findingKey 交集为 0：代码改了几个字，键就变了。
+  const state = {
+    config: { maxRounds: 10 },
+    rounds: [round(1, "findings", "s0", ["k1"], [t("a.ts", 40)]), round(2, "findings", "s1", ["k2"], [t("a.ts", 44)])],
+  };
+  assert.deepEqual(repeatedKeys(state.rounds), [], "字面键确实对不上");
+  assert.equal(repeatedThemes(state.rounds).length, 1, "主题键要对上（±10 行）");
+  assert.equal(fuseReason(state)?.code, "repeat");
+  // 隔得太远、或在别的文件里，不能误判成原地打转。
+  const far = {
+    config: { maxRounds: 10 },
+    rounds: [round(1, "findings", "s0", [], [t("a.ts", 10)]), round(2, "findings", "s1", [], [t("a.ts", 60)])],
+  };
+  assert.deepEqual(repeatedThemes(far.rounds), []);
+  const other = {
+    config: { maxRounds: 10 },
+    rounds: [round(1, "findings", "s0", [], [t("a.ts", 10)]), round(2, "findings", "s1", [], [t("b.ts", 10)])],
+  };
+  assert.deepEqual(repeatedThemes(other.rounds), []);
 });
 
 check("下一轮号取最大值 +1（跳过后不倒退）", () => {
@@ -420,9 +449,9 @@ function makeHost(over = {}) {
     finished: [],
     cancelled: [],
     state: { running: false, last: "", err: "", head: "s0", dirty: false },
-    async start({ scope, model }) {
+    async start({ scope, model, history }) {
       const runId = `run-${this.runs.length + 1}`;
-      this.runs.push({ runId, scope, model });
+      this.runs.push({ runId, scope, model, history });
       return { runId, repo: "/repo" };
     },
     progress(repo, session, runId) {
@@ -566,6 +595,29 @@ await checkAsync("状态机：A 有意见 → 修 → B 干净 → A 干净 → 
   assert.equal(st.rounds.length, 3);
   assert.match(st.summary, /两家签收/);
   assert.equal(host.finished.at(-1).status, "signed");
+});
+
+await checkAsync("历史注入：第一轮不带，修完后的下一轮把「判过什么 + 为什么」带给另一家", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 779 }) });
+  await reviewRound(runner, host, ["k1"]);
+  assert.deepEqual(host.runs[0].history, [], "第一轮没有历史可带");
+  assert.equal(host.runs[0].history.length, 0);
+
+  host.state.running = false;
+  host.state.head = "s1";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"wontfix","why":"这行就是给人看的示例"}],"note":"不改"}';
+  runner.tick();
+  await flush();
+  await flush();
+  const second = host.runs[1];
+  assert.equal(second.history?.length, 1, "下一家要看到上一轮判过的那一条");
+  assert.equal(second.history[0].path, "f0.ts");
+  assert.equal(second.history[0].verdict, "wontfix");
+  assert.equal(second.history[0].why, "这行就是给人看的示例");
+  assert.equal(second.history[0].round, 1);
+  assert.equal(second.history[0].content, "问题", "意见原文要按路径配回来");
 });
 
 /** 一轮评审跑完，意见由调用方给全（严重度 / 类别自己定），可顺带给「评得全不全」。 */

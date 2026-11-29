@@ -29,6 +29,8 @@ import {
   toFindings,
   writeReviewState,
   buildPrompt,
+  sanitizeHistory,
+  HISTORY_MAX,
   chunkFiles,
   expectRepoMismatch,
   cancelReview,
@@ -263,6 +265,37 @@ check("buildPrompt 不带 merge base 时（工作区模式）用 git diff HEAD",
   const p = parsePreview(JSON.stringify({ mode: "workspace", files: [{ path: "a.ts" }] }));
   const cmd = diffCommandFor(p, "a.ts");
   assert.equal(cmd, "git --no-pager diff HEAD -- a.ts");
+});
+
+check("buildPrompt 带历史时把「判过的」写进去，并说清什么时候才该重提", () => {
+  const p = parsePreview(JSON.stringify({ mode: "workspace", files: [{ path: "a.ts" }] }));
+  const history = sanitizeHistory([
+    { path: "bridge/src/receipt.ts", line: 398, category: "bug", verdict: "fixed", why: "改成一遍扫完", content: "每个 } 都扫一次", round: 24 },
+    { path: "web/src/receipt.ts", line: 12, category: "style", verdict: "wontfix", why: "这行就是给人看的示例", round: 25 },
+  ]);
+  const text = buildPrompt(p, "zh", "", undefined, history);
+  assert.ok(text.includes("前几轮已经判定过的"), "要有这一段");
+  assert.ok(text.includes("bridge/src/receipt.ts:398"), "要带路径与行号");
+  assert.ok(text.includes("第 24 轮"), "要带轮次");
+  assert.ok(text.includes("改成一遍扫完"), "判定理由要带上");
+  assert.ok(text.includes("原意见：每个 } 都扫一次"), "意见原文要带上，下一家才认得出是同一条");
+  assert.ok(text.includes("算噪声"), "要明确重提算噪声");
+  // 没历史时不能多出一截空标题（手评走的就是这条路）。
+  assert.ok(!buildPrompt(p, "zh", "").includes("前几轮已经判定过的"));
+});
+
+check("sanitizeHistory：坏条目丢掉、长文本剪短、总量封顶", () => {
+  assert.deepEqual(sanitizeHistory(null), []);
+  assert.deepEqual(sanitizeHistory([{ line: 3, verdict: "fixed", why: "没有路径" }]), []);
+  const long = sanitizeHistory([{ path: "a.ts", line: -4, why: "x".repeat(500), content: "y".repeat(500), verdict: "verdict-very-long-name" }]);
+  assert.equal(long[0].line, 0, "负行号归零");
+  assert.ok(long[0].why.length <= 200, "理由剪到 200 字");
+  assert.ok(long[0].content.length <= 140, "意见剪到 140 字");
+  assert.ok(long[0].verdict.length <= 24);
+  const many = sanitizeHistory(
+    Array.from({ length: 100 }, (_, i) => ({ path: `f${i}.ts`, line: i, verdict: "fixed", why: "改了" })),
+  );
+  assert.equal(many.length, HISTORY_MAX, "历史总量封顶");
 });
 
 // ---------------------------------------------------------------- 子进程参数
