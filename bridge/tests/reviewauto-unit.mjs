@@ -1428,6 +1428,16 @@ check("回执：裸的顶层数组（条目 >= 40）也能解析", () => {
   assert.equal(out.verdicts.length, 41);
 });
 
+check("回执：前面带冒号 / 键序不是 first 的裸回执也能解析", () => {
+  const a = parseVerdict('Receipt: {"verdicts":[{"path":"a.ts","verdict":"fixed"}]}');
+  assert.equal(a.ok, true);
+  const b = parseVerdict('done. {"note":"ok","verdicts":[{"path":"b.ts","verdict":"fixed"}]}');
+  assert.equal(b.ok, true);
+  const c = parseVerdict('done. [{"verdict":"fixed","path":"c.ts"}]');
+  assert.equal(c.ok, true);
+  assert.equal(c.verdicts[0].path, "c.ts");
+});
+
 if (failures) {
   console.error(`\n${failures} 项失败`);
   process.exit(1);

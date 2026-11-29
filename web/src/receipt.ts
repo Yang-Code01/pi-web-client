@@ -12,7 +12,7 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { fenceBlocks, normVerdict, receiptStarts, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import { fenceBlocks, normVerdict, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;
@@ -167,13 +167,32 @@ export function receiptIn(text: string): ReceiptSplit | null {
 }
 
 /**
+ * 流式中途能确认「这段是回执」的判据：键序与别名都比 asReceipt 宽，
+ * 目的只是别把原始 JSON 一点点摊出来，最终折不折仍由 receiptIn 决定。
+ */
+function looksReceipt(body: string): boolean {
+  if (!/^\s*[{[]/.test(body)) return false;
+  if (/"(?:verdicts|items|findings)"\s*:/.test(body)) return true;
+  // 顶层数组：path/file 与 verdict/result/status 都出现就算，键序不限。
+  return /^\s*\[\s*\{/.test(body) && /"(?:path|file)"\s*:/.test(body) && /"(?:verdict|result|status)"\s*:/.test(body);
+}
+
+/**
  * 裸回执（没有围栏）从哪里开始。
  *
- * 只取最外层：`{"verdicts":[{"path":…` 里内层数组也会命中正则，但它的前一颗
- * 非空白字符是 `:`，跳过；跳过之后拿到的就是回执起点。
+ * 从头往后找第一个「后面整段都是 JSON（或还没写完）」且内含回执键的括号起点：
+ * `Receipt: {"verdicts":…}` 这种前面带冒号的、以及键序不是 first 的都能认；
+ * 正文中间引一句然后又接正文时 jsonTailOnly 为 false，不会藏。
  */
 function bareReceiptStart(src: string): number {
-  return receiptStarts(src)[0] ?? -1;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch !== "{" && ch !== "[") continue;
+    if (!jsonTailOnly(src, i)) continue;
+    if (!looksReceipt(src.slice(i))) continue;
+    return i;
+  }
+  return -1;
 }
 
 /**
@@ -217,13 +236,11 @@ function jsonTailOnly(src: string, start: number): boolean {
  * 流式期间用：末尾的回执围栏还在一行行写出来时，只画它前面的小结。
  * `delta()` 是逐段追加的，不先藏起来的话，用户在「正在修」的整段时间里看到的
  * 正是这次要消掉的那坨原始 JSON；流式中途断开时它还会一直留在气泡里。
- * 只认「回执形状」的开头（`{"verdicts":` / `[{"path":` …），正文里举例的
- * 普通代码块照旧实时显示。
+ * 只认「回执形状」的开头（含 verdicts/items/findings 键，或带 path + verdict 的
+ * 顶层数组），键序与别名不限；正文里举例的普通代码块照旧实时显示。
  */
 export function streamingProse(text: string): string | null {
   const src = String(text ?? "");
-  const looksReceipt = (body: string) =>
-    /^\s*\{\s*"(verdicts|items|findings)"\s*:/.test(body) || /^\s*\[\s*\{\s*"path"\s*:/.test(body);
   // 与 receiptIn 同一口径：只认延伸到回复结尾的围栏。正文中间引一份已闭合的回执示例、
   // 后面继续写小结时，不能把后面的正文一直藏着。
   for (const b of fenceBlocks(src).slice().reverse()) {

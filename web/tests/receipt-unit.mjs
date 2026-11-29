@@ -252,6 +252,12 @@ test("receiptIn：与小结同一行的 ```json 不算围栏（桥端也只认�
   assert.equal(receiptIn(text), null);
 });
 
+test("streamingProse：键序不是 first / 前面带冒号的裸回执也先藏", () => {
+  assert.equal(streamingProse('Receipt: {"verdicts":[{"path":"a.ts","verdict":"fixed"}]}'), "Receipt:");
+  assert.equal(streamingProse('Done. {"note":"ok","verdicts":[{"path":"b.ts","verdict":"fixed"}]}'), "Done.");
+  assert.equal(streamingProse('Done. [{"verdict":"fixed","path":"c.ts"}]'), "Done.");
+});
+
 test("streamingProse：正文中间引的裸回执示例后面还接话时不藏", () => {
   const text = '示例：\n{"verdicts":[{"path":"a.ts"}]}\n这段是解释，不是回执';
   assert.equal(streamingProse(text), null);

@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
-import { VERDICT_KINDS, fenceBlocks, normVerdict, receiptStarts, verdictFields, verdictList } from "./review-verdicts.ts";
+import { VERDICT_KINDS, fenceBlocks, verdictFields, verdictList } from "./review-verdicts.ts";
 import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
@@ -391,10 +391,16 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
   }
   candidates.push(...fenced.reverse());
-  // 没有围栏（或围栏里不是我们要的形状）：从后往前按「回执开头」找候选，再配平括号。
-  // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
-  // 候选只认回执形状，不按数量截断：条目 ≥40 时旧窗口会把外层括号挤出扫描范围。
-  for (const start of receiptStarts(raw).reverse()) {
+  // 没有围栏（或围栏里不是我们要的形状）：从前往后枚举每个 `{` / `[`，配平后试解析。
+  // 先试外层：内层 `[{"path":…}]` 会先解析成顶层数组、把 note 丢掉（第 23 轮实测）。
+  // 不看键序、也不按数量截断：`{"note":…,"verdicts":…}` 与顶层数组都要能认，
+  // 条目很多时外层括号也不能被挤出窗口。嵌套起点解析不出判定列表，无害。
+  const starts: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "{" || ch === "[") starts.push(i);
+  }
+  for (const start of starts) {
     if (spans.some((s) => !s.terminal && start >= s.from && start < s.to)) continue;
     const open = raw[start];
     const close = open === "{" ? "}" : "]";

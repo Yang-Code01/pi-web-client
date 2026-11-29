@@ -51,21 +51,6 @@ export function verdictFields(raw: unknown): VerdictFields {
   };
 }
 
-/** 回执 JSON 的开头形状：`{"verdicts":` / `[{"path":` 等，外层嵌套的不算。 */export function receiptStarts(src: string): number[] {
-  const re = /[{[]\s*"(?:verdicts|items|findings)"\s*:|\[\s*\{\s*"path"\s*:/g;
-  const out: number[] = [];
-  for (const m of src.matchAll(re)) {
-    const at = m.index ?? -1;
-    if (at < 0) continue;
-    let p = at - 1;
-    while (p >= 0 && /\s/.test(src[p] ?? "")) p -= 1;
-    const prev = p >= 0 ? (src[p] ?? "") : "";
-    if (prev === ":" || prev === "," || prev === "{" || prev === "[") continue;
-    out.push(at);
-  }
-  return out;
-}
-
 /**
  * 围栏块。桥端签收与页面折叠必须用同一份配对：都只认行首围栏，
  * 收尾的 ` ``` ` 不能当成下一块的开口。
