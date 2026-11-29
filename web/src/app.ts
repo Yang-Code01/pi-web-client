@@ -545,6 +545,8 @@ export class App {
   private autoTakeover = false;
   /** 编辑自动评审后等桥回一帧：回执到了才说「已更新」，别抢在保存前报成功。 */
   private autoUpdatePending: { sessionId: string; id: string } | null = null;
+  /** 保存回执的超时定时器：回执到了要清掉，别留一个 10 秒后才跑的空回调。 */
+  private autoUpdateTimer: number | null = null;
   /** 定时补问一次：页面重连后没人触发重画时，光靠 render 里的自愈等不到下一次重画。 */
   private reviewRetryTimer: number | null = null;
   /**
@@ -2898,13 +2900,13 @@ export class App {
         const ack = this.autoUpdatePending;
         if (msg.error) {
           // 只有本次 update 的回执才清掉 pending；别的广播 / 别的请求出错不能替它收尾。
-          if (ack && ack.sessionId === sessionId && updateId && ack.id === updateId) this.autoUpdatePending = null;
+          if (ack && ack.sessionId === sessionId && updateId && ack.id === updateId) this.clearAutoUpdate();
           this.flashToast(String(msg.error), true, 8000);
         }
         // 桥每次状态迁移都会广播 review.auto；必须用 updateId 认出「这是 update 的回执」，
         // 否则跑着的任意一轮推进都会被当成保存成功。
         if (ack && ack.id === updateId && ack.sessionId === sessionId && sessionId === this.currentId && !msg.error) {
-          this.autoUpdatePending = null;
+          this.clearAutoUpdate();
           this.flashToast(tr("已更新后续轮次"), false, 4000);
         }
         if (sessionId === this.currentId) {
@@ -20434,6 +20436,15 @@ export class App {
     return state.status === "running" || state.status === "paused";
   }
 
+  /** 收掉「等保存回执」那点状态，连同 10 秒兜底定时器。 */
+  private clearAutoUpdate(): void {
+    this.autoUpdatePending = null;
+    if (this.autoUpdateTimer !== null) {
+      window.clearTimeout(this.autoUpdateTimer);
+      this.autoUpdateTimer = null;
+    }
+  }
+
   /** 只算评审面板那份「现在能不能开跑」的视图（`reviewView` 的其余字段这里用不上）。 */
   private reviewViewNow(): ReturnType<typeof reviewView> {
     return reviewView({
@@ -20769,16 +20780,17 @@ export class App {
     const effective = this.reviewEffectiveModel();
     const canMerge = this.reviewMode === "pr" && Number(this.reviewPr) > 0;
     const live = this.reviewAuto;
-    const editing = this.autoCanEdit();
+    const editing = live !== null && this.autoCanEdit();
     // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
     // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
-    const last: AutoSettingsValues | null = editing
-      ? {
-          models: { a: { ...live!.config.models.a }, b: { ...live!.config.models.b } },
-          maxRounds: live!.config.maxRounds,
-          autoMerge: live!.config.autoMerge,
-        }
-      : this.autoSettingsLast;
+    const last: AutoSettingsValues | null =
+      editing && live
+        ? {
+            models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
+            maxRounds: live.config.maxRounds,
+            autoMerge: live.config.autoMerge,
+          }
+        : this.autoSettingsLast;
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
@@ -20790,7 +20802,7 @@ export class App {
       mode: editing ? "edit" : "start",
       // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
       // 而新的一条是从第 1 轮开始的。
-      cur: editing ? live?.cur ?? 0 : 0,
+      cur: editing && live ? live.cur : 0,
       onPick: (slot) => {
         // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
         this.openModelSheet(false, {
@@ -20815,8 +20827,10 @@ export class App {
           });
           // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
           if (pending) {
-            window.setTimeout(() => {
+            if (this.autoUpdateTimer !== null) window.clearTimeout(this.autoUpdateTimer);
+            this.autoUpdateTimer = window.setTimeout(() => {
               if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
+              this.autoUpdateTimer = null;
             }, 10_000);
           }
           return;

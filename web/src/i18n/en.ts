@@ -4747,7 +4747,7 @@ export const en: Dict = {
   "失败原因：{p1}": "Failure reason: {p1}",
   "你按了停止，这一轮没有结论。": "You stopped the review; this round has no conclusion.",
   "自动评审期间不回收会话": "Do not reap sessions during auto review",
-    "关闭后与以前一样：空闲 / 归档 / 水位三条规则照常收会话；正在评的一轮可能被收掉。": "When off, idle / archive / watermark reap sessions as before; a running review round may be reaped.",
+  "关闭后与以前一样：空闲 / 归档 / 水位三条规则照常收会话；正在评的一轮可能被收掉。": "When off, idle / archive / watermark reap sessions as before; a running review round may be reaped.",
   "其中 {p1} 个正在自动评审。": "{p1} of them are running an auto review. ",
     "先关掉上面那扇窗：这条消息还没发出去。": "Close the window above first — this message has not been sent.",
   "这是只读的更新组：只有 {p1} 能发公告": "This update group is read-only: only {p1} can post",
