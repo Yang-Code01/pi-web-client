@@ -100,8 +100,10 @@ page.on("console", (m) => {
   if (m.type() === "error" && !m.text().includes("401 (Unauthorized)")) errors.push(m.text().slice(0, 200));
 });
 // 这个探针的几何断言是拿「视觉 px」跟「布局 px」直接对账的（写在默认字号还是 100% 的时候）。
-// 外观字号默认已经是 125%，几何换算会把每一处都挪 1/1.25 —— 这里把字号钉回 100%，让两种 px 相等；
-// 真在 125% 下验换算的是 `web/tests/dialog-geom-browser.mjs`。
+// 外观字号默认已经是 125%：这里**尽量**把 `pi.prefs.scale` 钉回 100%，让两种 px 相等、读数好认。
+// 但它不保证钉得住（`about:blank` / 跨源导航时 `localStorage` 会抛、被吞掉）—— 所以下面每条几何断言
+// 仍然除以真实读到的 `uiScale()`。**别删那些 `÷ s`**：它们才是这条探针对 125% 的回归防线。
+// 真在 150% / 控制台式宿主下验换算的是 `web/tests/dialog-geom-browser.mjs`。
 await page.addInitScript(() => {
   try {
     localStorage.setItem("pi.prefs", JSON.stringify({ ...(JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {}), scale: 1 }));

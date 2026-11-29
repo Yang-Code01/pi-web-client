@@ -95,11 +95,14 @@ function readAll(): Record<string, Geom> {
   }
 }
 
-function writeAll(all: Record<string, Geom>): void {
+/** 写整张表；成功与否要告诉调用方 —— 迁移靠它决定「记不记已搬标记」（写失败还记就丢记忆）。 */
+function writeAll(all: Record<string, Geom>): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(all));
+    return true;
   } catch {
     // 存不下也不影响这一次使用
+    return false;
   }
 }
 
@@ -209,10 +212,17 @@ export function migrateOldGeom(): void {
   put("sheet", parse("pi.sheetGeom"));
   put("slides", parse("pi.slidesGeom"));
 
-  if (dirty) {
-    writeAll(all);
-    geomCache.clear();
+  if (!dirty) {
+    // 没有要搬的（第一次用、或者早搬过）：记一下「搬过了」，下次不用再翻旧键。
+    try {
+      localStorage.setItem(MIGRATED, "1");
+    } catch {
+      // 写不进去就下次再翻一遍（幂等）
+    }
+    return;
   }
+  if (!writeAll(all)) return; // 配额满了 / 被禁：**别**记标记 —— 否则旧键永远不会再被搬过来
+  geomCache.clear();
   try {
     localStorage.setItem(MIGRATED, "1");
   } catch {
@@ -337,9 +347,14 @@ function clearBox(panel: HTMLElement): void {
   for (const prop of ["width", "height", "max-height"]) panel.style.removeProperty(prop);
 }
 
-function measureBox(panel: HTMLElement, sp: Spaces): { w: number; h: number } {
-  const r = panel.getBoundingClientRect();
-  return { w: r.width / sp.panel, h: r.height / sp.panel };
+/**
+ * 面板现在的宽高（面板自己的 px）。用 `offsetWidth / offsetHeight`，**不用** `getBoundingClientRect()`：
+ * rect 把 `transform`（入场动画的 `scale: 0.94 → 1`）也算进去，而 CSS `zoom` 链里没那一层、除不掉 ——
+ * 动画中途拖一下 / 敲一下方向键，量到的就是缩小后的尺寸，存盘跟着错（233px 那种）。
+ * `offsetWidth` 是布局尺寸：不吃 transform、已经是面板空间的 px，也不用再除。
+ */
+function measureBox(panel: HTMLElement): { w: number; h: number } {
+  return { w: panel.offsetWidth, h: panel.offsetHeight };
 }
 
 // ---------------------------------------------------------------- 窗口
@@ -352,6 +367,8 @@ interface LiveWindow {
   apply: () => void;
   place: () => void;
   drop: () => void;
+  /** 这扇窗自己复原：忘掉它的记忆、摘掉拖出来的 inline 尺寸（「还原所有」时逐扇调）。 */
+  reset: () => void;
 }
 
 const live = new Map<HTMLElement, LiveWindow>();
@@ -361,6 +378,18 @@ function bindWindowResize(): void {
   if (resizeBound) return;
   resizeBound = true;
   window.addEventListener("resize", onWindowResize);
+}
+
+/**
+ * 「还原所有窗口尺寸」的第二半：`resetAllWindowGeom()` 只清存储，这里让**正开着**的窗也当场回到默认
+ * （每一扇各自 `reset()`：忘记忆 + 摘 inline + 抓手复位）。不叫的话面板上拖过的尺寸还留着，
+ * 用户下一次碰抓手又把它写回盘 —— 那就不叫还原。隐藏着的（`hidden` 收起）窗跳过，显示出来自然铺默认。
+ */
+export function resetOpenWindowGeom(): void {
+  for (const [panel, win] of live) {
+    if (!panel.isConnected) continue;
+    win.reset();
+  }
 }
 
 /** 把已经从文档里摘掉的窗口收摊（观察器断开、登记项删掉）。开窗与 resize 时各跑一次。 */
@@ -494,11 +523,14 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   };
 
   const save = (): void => {
-    const { w, h } = measureBox(panel, spaces());
+    const { w, h } = measureBox(panel);
     saveGeom(id, { w: Math.round(w), h: Math.round(h) });
   };
 
   const reset = (): void => {
+    // 最大化期间抓手是收起的（看不见、tabIndex -1），但焦点可能还停在它身上：这一下 Enter / 双击
+    // 不该清掉这扇窗的记忆 —— `apply()` 在 suspended 时本来也不铺尺寸，清了就是白丢。
+    if (suspended) return;
     clearGeom(id);
     apply();
   };
@@ -576,7 +608,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     ev.preventDefault();
     ev.stopPropagation();
     newTick();
-    const now = measureBox(panel, spaces());
+    const now = measureBox(panel);
     fitBox(now.w + dx, now.h + dy);
     save();
     place();
@@ -603,7 +635,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   ro.observe(panel);
 
   pruneDeadWindows();
-  live.set(panel, { apply, place, drop: () => ro.disconnect() });
+  live.set(panel, { apply, place, drop: () => ro.disconnect(), reset });
   bindWindowResize();
 
   const dispose = (): void => {

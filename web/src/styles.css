@@ -541,7 +541,6 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 .ws-delete-path { margin-top: 4px; color: var(--faint); font-size: 11px; overflow-wrap: anywhere; }
 .ws-delete-badge { color: var(--faint); font-size: 11px; }
 .ws-delete-empty { padding: 18px; color: var(--faint); font-size: 12px; text-align: center; }
-.sheet.ws-delete-sheet .sheet-foot { padding: 12px var(--win-grip-foot-pad) 16px 16px; }
 
 /* ---------------------------------------------------------------- session manager */
 .sheet-back.center { align-items: center; justify-items: center; padding: 16px; }
@@ -3408,7 +3407,7 @@ body.win-resizing, body.win-resizing .term-grip, body.win-resizing .win-grip { c
 
    只用**直接子元素**（`>`）：仓库与分支面板会嵌套（嵌入的 BranchSheet 自己没有抓手），
    后代选择器会把里面那层 `.branch-foot` 也一起挤窄。 */
-.win-grip-panel > :is(.sheet-foot, .st-foot, .sys-foot, .mc-foot, .jc-foot, .hot-foot, .notes-foot, .scratch-foot, .branch-foot, .repos-foot, .rv-foot, .rv-sheet-foot, .mgr-foot, .skill-foot, .whatsnew-foot, .repopick-foot, .jira-picker-foot, .peer-confirm-foot) {
+.win-grip-panel > :is(.sheet-foot, .st-foot, .sys-foot, .mc-foot, .jc-foot, .hot-foot, .notes-foot, .scratch-foot, .branch-foot, .repos-foot, .rv-sheet-foot, .mgr-foot, .skill-foot, .whatsnew-foot, .repopick-foot, .jira-picker-foot, .peer-confirm-foot) {
   padding-right: var(--win-grip-foot-pad);
 }
 /* Q-026 · D93: 终端高度可拖 —— 顶边一条 7px 的抓取带（只改高），右下角那只角同时改宽高。 */

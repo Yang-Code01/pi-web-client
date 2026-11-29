@@ -205,9 +205,9 @@ export class ScratchChat {
   open(): void {
     if (!this.root) this.build();
     this.root!.hidden = false;
-    // 面板从 `hidden` 到可见：记忆里的宽高与抓手位置要重新落一次（隐藏态下量到的 rect 全是 0，
-    // 几何模块那一刻是跳过的）。
-    this.geom?.apply();
+    // 上一次 `close()` 把几何句柄收摊了：重新接上。`root` 就是遮罩、面板是它的第一个子元素 ——
+    // 挂上那一刻面板已可见，几何模块当场铺记忆尺寸、摆抓手（隐藏态它是跳过的，所以不能只在 build 时接一次）。
+    this.geom ??= attachWindowGeom("scratch", { back: this.root!, min: [480, 360] });
     if (!this.escPop && this.root) this.escPop = pushEscLayer({ el: this.root, onEsc: () => this.onEscape() });
     if (!this.asked) {
       this.asked = true;
@@ -222,6 +222,9 @@ export class ScratchChat {
 
   close(): void {
     if (this.root) this.root.hidden = true;
+    // 收起期间面板是 hidden 的，几何模块的观察者在这段时间没有活可干：当场收摊；再打开时 `open()` 重新接。
+    this.geom?.dispose();
+    this.geom = null;
     this.escPop?.();
     this.escPop = null;
   }

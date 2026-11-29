@@ -255,7 +255,9 @@ try {
     page.evaluate(() => {
       const all = JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "null") ?? {};
       delete all.sheet;
-      localStorage.setItem("pi.dialogGeom", JSON.stringify(all));
+      // 表空了就整个拿掉，别留一个 `{}`：空表与「从没存过」是一回事（产品的 `clearGeom` 也这么处理）。
+      if (Object.keys(all).length) localStorage.setItem("pi.dialogGeom", JSON.stringify(all));
+      else localStorage.removeItem("pi.dialogGeom");
     });
   const cellText = (r, c) =>
     page.evaluate(

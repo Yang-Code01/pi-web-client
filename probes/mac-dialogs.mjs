@@ -115,9 +115,11 @@ const MEASURE = (sel) => {
     inApp: Boolean(back.closest("#app")),
     // D450：`.st-console`（设置 / 模型 / 产物 / 本机管理…）是**量尺**，故意 1:1 挂在 body 上、
     // 不跟字号缩放。「必须挂在 #app 里」这条对它们不成立 —— 别把 D450 判成回归。
-    // 认「这层里装着一块 .st-console」就行，不要求它是遮罩的**直接**子元素：中间隔一层容器时
-    // `:scope >` 会静默量不到、豁免失效，D450 又被当成回归。
-    measuring: Boolean(back.querySelector(".st-console")),
+    // 认「这块遮罩本身是 .st-console，或者它的第一个子元素是」：从遮罩任意深度找的话，设置窗里再开的
+    // 子弹层（挂在同一个 back 下）也会被连带豁免「挂在 #app 里」那条检查，真回归就漏了。
+    measuring:
+      back.matches(".st-console") ||
+      (back.firstElementChild instanceof HTMLElement && back.firstElementChild.matches(".st-console")),
     back: {
       bg: cs(back, "backgroundColor"),
       blur: cs(back, "backdropFilter"),

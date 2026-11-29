@@ -43,21 +43,83 @@ function walk(dir, out = []) {
 }
 
 /**
+ * 一段「引号里的东西」走到它的结尾：字符串（`"` / `'` / `` ` ``，反斜杠转义）。
+ * 没走到结尾（未闭合）返回 -1：调用方**报一条 FAIL**，不许无声继续。
+ */
+function skipQuoted(src, i, closer) {
+  let j = i + 1;
+  while (j < src.length) {
+    if (src[j] === "\\") {
+      j += 2;
+      continue;
+    }
+    if (src[j] === closer) return j + 1;
+    if (closer !== "`" && src[j] === "\n") return -1; // 普通字符串不跨行
+    j += 1;
+  }
+  return -1;
+}
+
+/** `i` 处的 `/` 是不是正则字面量的开头（不是除号）：前一个非空白是运算符 / 括号 / 逗号 / 行首，或上一个词是 `return` / `case` 这类关键字。 */
+function regexCanStart(src, i) {
+  let k = i - 1;
+  while (k >= 0 && /\s/.test(src[k])) k -= 1;
+  if (k < 0) return true;
+  if ("(=:[!&|?{;,+-*%<>~^".includes(src[k])) return true;
+  const word = /[A-Za-z_$][\w$]*$/.exec(src.slice(Math.max(0, k - 10), k + 1))?.[0];
+  return ["return", "case", "typeof", "in", "of", "delete", "void", "new"].includes(word);
+}
+
+let unclosed = [];
+/**
+ * 跳过一串「非代码」区域（字符串 / 模板串 / **正则字面量**），返回它之后的位置；未闭合记一条、返回 -1。
+ *
+ * 正则也得认：源码里有 `/["'`]/`、`` /`([^`\n]+)`/ `` 这种带引号的正则，不认的话扫描器会把里面那个引号
+ * 当成字符串开头、把后面大段代码（连同 `markSurface(… "window")`）一起吞掉 —— 那个文件创建点数变 0、
+ * 守卫静默全绿，正是这个文件要防的假绿（评审打出来的）。
+ */
+function skipToken(src, i, where) {
+  const c = src[i];
+  if (c === "/") {
+    let j = i + 1;
+    let inClass = false;
+    while (j < src.length) {
+      const d = src[j];
+      if (d === "\\") {
+        j += 2;
+        continue;
+      }
+      if (d === "\n") break;
+      if (d === "[") inClass = true;
+      else if (d === "]") inClass = false;
+      else if (d === "/" && !inClass) {
+        while (j + 1 < src.length && /[a-z]/.test(src[j + 1])) j += 1; // 旗
+        return j + 1;
+      }
+      j += 1;
+    }
+    unclosed.push(`${where}: 第 ${src.slice(0, i).split("\n").length} 行的正则没闭合`);
+    return -1;
+  }
+  const end = skipQuoted(src, i, c);
+  if (end < 0) unclosed.push(`${where}: 第 ${src.slice(0, i).split("\n").length} 行的字符串没闭合`);
+  return end;
+}
+
+/**
  * 把注释换成等长的空白（**行数与列号一个不动**，报错时指得到原位置），但两类标记原样留下：
  * `// dialog-geom: <理由>` 与 `// dialog-geom-ids: a b` 本身就是豁免 / 接线的信号。
- * 字符串里的 `//` 与 `/*` 不算注释（先过一遍字符串）。
+ * 字符串 / 正则里的 `//` 与 `/*` 不算注释（先过一遍）。
+ *
+ * 块注释里**只有标记行本身**留下：以前整块保留，于是同一段 JSDoc 里顺带写的示例
+ * `attachWindowGeom("x", …)` 会留在剥过注释的文本里被当成真接线 —— 漏接的窗因此假绿（评审打出来的）。
+ * 返回 null = 有未闭合的字符串 / 正则，扫描器不可信（调用方报 FAIL）。
  */
-function stripComments(src) {
+function stripComments(src, where = "") {
   let out = "";
   for (let i = 0; i < src.length; ) {
     const c = src[i];
-    if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      while (j < src.length && src[j] !== c) j += src[j] === "\\" ? 2 : 1;
-      out += src.slice(i, j + 1);
-      i = j + 1;
-      continue;
-    }
+    // 注释先于正则判断：`/**` 的第一个 `/` 不然会被当成正则的开头。
     if (src.startsWith("//", i)) {
       let j = src.indexOf("\n", i);
       if (j < 0) j = src.length;
@@ -70,9 +132,20 @@ function stripComments(src) {
       let j = src.indexOf("*/", i + 2);
       j = j < 0 ? src.length : j + 2;
       const block = src.slice(i, j);
-      // 块注释里也可能写标记（多行 JSDoc 里）
-      out += /dialog-geom(-ids)?:/.test(block) ? block : block.replace(/[^\n]/g, " ");
+      // 只留标记行本身（`* // dialog-geom: …` 那一行），其余抹成空白、保住换行。
+      const kept = block
+        .split("\n")
+        .map((line) => (/^\s*\*?\s*\/\/?\s*dialog-geom(-ids)?:/.test(line) ? line : line.replace(/[^\n]/g, " ")))
+        .join("\n");
+      out += kept;
       i = j;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`" || (c === "/" && regexCanStart(src, i))) {
+      const end = skipToken(src, i, where);
+      if (end < 0) return null;
+      out += src.slice(i, end);
+      i = end;
       continue;
     }
     out += c;
@@ -81,17 +154,26 @@ function stripComments(src) {
   return out;
 }
 
-const files = walk(SRC).map((p) => {
+const allPaths = walk(SRC);
+const files = [];
+for (const p of allPaths) {
   const raw = fs.readFileSync(p, "utf8");
-  const code = stripComments(raw);
-  return {
+  const code = stripComments(raw, p);
+  if (code === null) {
+    // 未闭合的字符串 / 正则：扫描器已经不可信。报出来，**并且别把这个文件当「0 个创建点」静默跳过** ——
+    // 那正是假绿；下面按「这个文件的创建点数对不上」再记一条，保证这一轮一定红。
+    for (const msg of unclosed.splice(0)) fail(`扫描器读不下去 —— ${msg}`);
+    fail(`${path.relative(SRC, p)}：扫描器没读完，这个文件的创建点无法对账`);
+    continue;
+  }
+  files.push({
     rel: path.relative(SRC, p).replace(/\\/g, "/"),
     raw,
     code,
     /** 行号 → 原始行（报错用）。 */
     lineText: (pos) => raw.slice(0, pos).split("\n").length,
-  };
-});
+  });
+}
 
 const ids = new Set([...WINDOW_IDS, ...DOCK_IDS]);
 const exempt = new Set(EXEMPT_IDS);
@@ -114,6 +196,13 @@ for (const f of files) {
 const wired = new Set(wiredIds.map((w) => w.id));
 const missing = [...WINDOW_IDS].filter((id) => !wired.has(id));
 ok(missing.length === 0, `id 表里的 ${WINDOW_IDS.length} 个窗口 id 都在源码里接上了${missing.length ? `（缺：${missing.join(", ")}）` : ""}`);
+// dock 那四个不走 attachWindowGeom（它们自己管拖拽、只借存储）：在源码里按 `saveDockGeom("id"` / `loadGeom("id"` / `clearGeom("id"` / `saveGeom("id"` 认。
+const dockUsed = new Set();
+for (const f of files) {
+  for (const m of f.code.matchAll(/\b(?:saveDockGeom|loadGeom|clearGeom|saveGeom)\(\s*(["'`])([\w-]+)\1/g)) dockUsed.add(m[2]);
+}
+const dockMissing = [...DOCK_IDS].filter((id) => !dockUsed.has(id));
+ok(dockMissing.length === 0, `dock 的 ${DOCK_IDS.length} 个 id 都在源码里用到了${dockMissing.length ? `（缺：${dockMissing.join(", ")}）` : ""}`);
 
 const unknown = [...wired].filter((id) => !ids.has(id) && !exempt.has(id));
 ok(unknown.length === 0, `源码里没有表外的 id${unknown.length ? `（多出：${unknown.join(", ")}）` : ""}`);
@@ -134,7 +223,8 @@ const WIRED_OR_EXEMPT = /attachWindowGeom\(|\/\/\s*dialog-geom:/g;
  * 括号上永远匹配不上；不限长懒匹配会把一处 menu 调用（甚至注释里的示例）连到几十行外的 `"window"`。
  */
 function calls(text) {
-  const re = /(?:markSurface|\.overlay)\(/g;
+  // 词边界：别把 `markSurfaceX(` / `.overlayLayer(` 这种同前缀方法算成创建点。
+  const re = /(?:\bmarkSurface|\.overlay)\(/g;
   const out = [];
   let m;
   while ((m = re.exec(text))) {
@@ -204,22 +294,42 @@ function wiredMarks(text) {
 const MAX_LINES = 150;
 function pairUp(text, sites, marks) {
   const lineOf = (pos) => text.slice(0, pos).split("\n").length;
-  const taken = new Set();
-  const orphans = [];
-  for (const site of sites) {
-    const line = lineOf(site.at);
-    let best = -1;
-    let bestDist = Infinity;
-    for (let i = 0; i < marks.length; i++) {
-      if (taken.has(i)) continue;
-      const d = Math.abs(lineOf(marks[i]) - line);
-      if (d < bestDist) {
-        bestDist = d;
-        best = i;
+  const dists = sites.map((site) => marks.map((m) => Math.abs(lineOf(m) - lineOf(site.at))));
+  /**
+   * 一对一配对要的是**能不能全部配得上**，不是「按文件顺序谁先到谁挑最近的」：贪心在交叉距离下会误判 ——
+   * A 离 m1 最近、B 也离 m1 最近，A 先抢了 m1，B 只剩太远的 m2，可其实 A 配 m2、B 配 m1 两边都在上限内。
+   * 创建点很少（一个文件个位数），直接穷举（marks 的排列数）找「配得最多的方案」，剩下的才是孤儿。
+   */
+  const n = sites.length;
+  const best = { matched: -1, assign: Array(n).fill(-1) };
+  const used = new Set();
+  const assign = Array(n).fill(-1);
+  const rec = (i, count) => {
+    if (count + (n - i) <= best.matched) return; // 剪枝：剩下的全配上也超不过
+    if (i === n) {
+      if (count > best.matched) {
+        best.matched = count;
+        best.assign = assign.slice();
       }
+      return;
     }
-    if (best < 0 || bestDist > MAX_LINES) orphans.push({ site, line, bestDist: Number.isFinite(bestDist) ? bestDist : null });
-    else taken.add(best);
+    for (let m = 0; m < marks.length; m++) {
+      if (used.has(m) || dists[i][m] > MAX_LINES) continue;
+      used.add(m);
+      assign[i] = m;
+      rec(i + 1, count + 1);
+      used.delete(m);
+      assign[i] = -1;
+    }
+    rec(i + 1, count); // 这一扇不配
+  };
+  rec(0, 0);
+  const orphans = [];
+  for (let i = 0; i < n; i++) {
+    if (best.assign[i] >= 0) continue;
+    const line = lineOf(sites[i].at);
+    const nearest = Math.min(...dists[i]);
+    orphans.push({ site: sites[i], line, bestDist: Number.isFinite(nearest) ? nearest : null });
   }
   return orphans;
 }
@@ -268,32 +378,55 @@ for (const f of files) {
   ok(wiredMarks('// dialog-geom: 不装 —— 几行字\n').length === 1, "豁免标记算一处去处");
   // 标记本身在剥过注释的文本里要留下来。
   ok(stripComments('// dialog-geom: 不装\nconst a = 1; // 普通注释 attachWindowGeom(\n').includes("dialog-geom"), "剥注释时保留 dialog-geom 标记");
+  // 含引号的正则：不认的话里面那个引号会被当成字符串开头、把后面整个文件吞掉（创建点数变 0、静默假绿）。
+  const withRegex = 'const Q = /["\'`]/g;\nconst QUOTED = /`([^`\n]+)`|"([^"\n]+)"/g;\nconst a = b / c;\nmarkSurface(el("div", "x"), "window");\n';
+  ok(sites(withRegex) === 1, "带引号的正则不吞掉后面的创建点");
+  // 未闭合的字符串：扫描器报出来、不无声继续。
+  ok(stripComments('const a = "没闭合\nmarkSurface(x, "window");\n', "t.ts") === null, "未闭合的字符串让扫描器报 FAIL（返回 null）而不是静默");
+  // 块注释里顺带写的示例不算接线：只有标记行本身留下。
+  ok(
+    wiredMarks(stripComments('/**\n * 例：attachWindowGeom("x", {})\n * 不装\n */\nmarkSurface(x, "window");\n')).length === 0,
+    "块注释里顺带写的示例 attachWindowGeom( 不算接线",
+  );
+  ok(
+    wiredMarks(stripComments('/**\n * // dialog-geom: 不装 —— 几行字\n */\n')).length === 1,
+    "块注释里的标记行本身留下（算一处豁免）",
+  );
+  // 同前缀方法不算创建点。
+  ok(sites('markSurfaceX(a, "window");\nfoo.overlayLayer(b, "window");\n') === 0, "markSurfaceX( / .overlayLayer( 不算创建点");
+  // 交叉距离：贪心会误判，穷举找得到合法配对。
+  const crossed = 'markSurface(a, "window");\n' + "x\n".repeat(30) + 'attachWindowGeom("p", {});\n' + "x\n".repeat(10) + 'markSurface(b, "window");\n' + "x\n".repeat(10) + '// dialog-geom: b 的豁免\n';
+  ok(pairUp(crossed, windowSites(crossed), wiredMarks(crossed)).length === 0, "交叉距离下也找得到一对一的合法配对（贪心会误判）");
 }
 
 // ---------------------------------------------------------------- 4. 抓手真的存在，两个页面都拿得到
 {
-  /** 文件不在了报一条 FAIL 就好（守卫自己不该先崩）。 */
+  /** 文件不在了报一条 FAIL 就好（守卫自己不该先崩）；调用方拿 `null` 判断要不要跳过本节其余断言。 */
   const read = (rel) => {
     const p = path.join(SRC, rel);
     if (!fs.existsSync(p)) {
       fail(`${rel} 不存在：抓手样式搬走了？这一节跟着改`);
-      return "";
+      return null;
     }
     return fs.readFileSync(p, "utf8");
   };
   const grip = read("wingrip.css");
   const css = read("styles.css");
   const peer = read("peer/peer.css");
-  // 只问「规则在不在、是不是直接子元素」，不绑死 `:is(` 的书写形态。
-  const padRule = /\.win-grip-panel\s*>[^{]*\{[^}]*--win-grip-foot-pad[^}]*\}/;
-  ok(/\.win-grip\s*\{/.test(grip), "wingrip.css 里有 `.win-grip` 的样式");
-  ok(/--win-grip-size\s*:/.test(grip), "抓手边长只有 `--win-grip-size` 一个来源");
-  ok(padRule.test(css) && padRule.test(grip), "底栏给抓手让位那条在（主界面在 styles.css、内网通在 wingrip.css），而且是直接子元素");
-  // 内网通页面只加载 peer.css：那里不 import 的话，选文件浮层上的抓手是个 0 尺寸、无定位的空 div。
-  ok(/@import\s+["'][^"']*wingrip\.css["']/.test(peer), "peer.css 也 import 了 wingrip.css（内网通页面拿得到抓手样式）");
-  ok(/@import\s+["'][^"']*wingrip\.css["']/.test(css), "styles.css import 了 wingrip.css");
-  const allSrc = files.map((f) => f.raw).join("\n");
-  ok(!/\.term-resize/.test(css) && !/\.term-resize/.test(allSrc), "旧类名 `.term-resize` 已并进 `.win-grip`");
+  if (grip === null || css === null || peer === null) {
+    console.log("     （样式表有缺，第 4 节其余断言跳过 —— 同一个原因不连报）");
+  } else {
+    // 只问「规则在不在、是不是直接子元素」，不绑死 `:is(` 的书写形态。
+    const padRule = /\.win-grip-panel\s*>[^{]*\{[^}]*--win-grip-foot-pad[^}]*\}/;
+    ok(/\.win-grip\s*\{/.test(grip), "wingrip.css 里有 `.win-grip` 的样式");
+    ok(/--win-grip-size\s*:/.test(grip), "抓手边长只有 `--win-grip-size` 一个来源");
+    ok(padRule.test(css) && padRule.test(grip), "底栏给抓手让位那条在（主界面在 styles.css、内网通在 wingrip.css），而且是直接子元素");
+    // 内网通页面只加载 peer.css：那里不 import 的话，选文件浮层上的抓手是个 0 尺寸、无定位的空 div。
+    ok(/@import\s+["'][^"']*wingrip\.css["']/.test(peer), "peer.css 也 import 了 wingrip.css（内网通页面拿得到抓手样式）");
+    ok(/@import\s+["'][^"']*wingrip\.css["']/.test(css), "styles.css import 了 wingrip.css");
+    const allSrc = files.map((f) => f.raw).join("\n");
+    ok(!/\.term-resize/.test(css) && !/\.term-resize/.test(allSrc), "旧类名 `.term-resize` 已并进 `.win-grip`");
+  }
 }
 
 console.log(bad === 0 ? "\n全部通过" : `\n${bad} 条未通过`);

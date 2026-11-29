@@ -717,7 +717,7 @@ export const en: Dict = {
   "每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇": "Sizes you drag from the grip in the bottom-right corner are remembered in this browser; double-clicking that grip restores only this one window",
   "还原所有窗口尺寸": "Reset all window sizes",
   "把所有窗口拉过的大小都忘掉（终端与表格浮窗的位置也算），下次打开各自回到默认": "Forget every window size you have dragged (terminal and spreadsheet positions too); each window opens at its default size next time",
-  "窗口尺寸已全部还原：已经开着的窗保持现在的样子，重新打开就是默认大小": "All window sizes reset — windows already open keep their current size; reopening gives the default",
+  "窗口尺寸已全部还原：开着的窗也当场回到默认大小": "All window sizes reset — windows that are open have gone back to their default size too",
   "拖动调整终端高度（双击复原）": "Drag to resize the terminal height (double-click to restore)",
   "按 GBK 编码写出，但内容里有无 GBK 字符": "Written as GBK, but the content has characters GBK can't encode",
   "按下组合键…": "Press the key combination…",

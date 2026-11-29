@@ -141,7 +141,7 @@ import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
 import { appZoom, escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
-import { attachWindowGeom, clearGeom, loadGeom, resetAllWindowGeom, saveDockGeom, saveGeom, type Geom, type WindowGeomHandle } from "./dialoggeom.ts";
+import { attachWindowGeom, clearGeom, loadGeom, resetAllWindowGeom, resetOpenWindowGeom, saveDockGeom, saveGeom, type Geom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { dragFloat, pinFloat } from "./floatwin.ts";
 import {
   buildMatrix,
@@ -5210,11 +5210,11 @@ export class App {
     winReset.title = tr("把所有窗口拉过的大小都忘掉（终端与表格浮窗的位置也算），下次打开各自回到默认");
     winReset.onclick = () => {
       resetAllWindowGeom();
-      // 开着的终端 dock 上 inline 位置 / `pinned` 类都还在：不摘的话下一次拖动又把老位置写回盘，
-      // 与下面那句「重新打开就是默认大小」也不符。`resetTermGeom()` 把缓存、inline、pinned 一起清，
-      // 正好就是这一下要做的事（它自己也调 clearGeom，幂等）。
+      // 开着的窗**当场**回到默认（不是「保持现在的样子」）：只清记忆的话，面板上拖过的 inline 尺寸还在，
+      // 用户下一次碰抓手就又把老尺寸写回盘 —— 那就不叫「还原」。终端 dock 与其它窗口同一个规矩。
+      resetOpenWindowGeom();
       this.resetTermGeom();
-      this.flashSettings(tr("窗口尺寸已全部还原：已经开着的窗保持现在的样子，重新打开就是默认大小"));
+      this.flashSettings(tr("窗口尺寸已全部还原：开着的窗也当场回到默认大小"));
     };
     langPanel.append(
       this.stRow(

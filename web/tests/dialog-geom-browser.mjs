@@ -25,11 +25,19 @@ import { loadPlaywright } from "../../tools/playwright.mjs";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
-/** 主界面所有「挂了抓手的窗」的底栏类（与 styles.css 让位规则里那张表同一份；改那边就改这边）。 */
-const FOOT_CLASSES = [
-  "sheet-foot", "st-foot", "sys-foot", "mc-foot", "jc-foot", "hot-foot", "notes-foot", "scratch-foot", "branch-foot",
-  "repos-foot", "rv-sheet-foot", "mgr-foot", "skill-foot", "whatsnew-foot", "repopick-foot", "jira-picker-foot", "peer-confirm-foot",
-];
+/**
+ * 主界面所有「挂了抓手的窗」的底栏类 —— **从 styles.css 的让位规则里解析**，不手抄一份。
+ * 手抄的话 styles.css 新增一个底栏类、这边忘了改，第 12 段照样全绿（假绿）；解析出来则是「规则里有谁就量谁」。
+ */
+const FOOT_CLASSES = (() => {
+  const rule = /\.win-grip-panel\s*>\s*:is\(([^)]*)\)\s*\{[^}]*--win-grip-foot-pad[^}]*\}/.exec(
+    fs.readFileSync(here("../src/styles.css"), "utf8"),
+  );
+  assert.ok(rule, "styles.css 里找不到 `.win-grip-panel > :is(…) { … --win-grip-foot-pad }` 这条让位规则");
+  const classes = rule[1].split(",").map((x) => x.trim().replace(/^\./, "")).filter(Boolean);
+  assert.ok(classes.length >= 10, `让位规则里解析出来的类太少（${classes.length}）：规则改了写法？`);
+  return classes;
+})();
 
 const bundled = await build({
   entryPoints: [here("../src/dialoggeom.ts")],
@@ -190,7 +198,7 @@ try {
   let box = await gripBox();
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   s = await size();
-  ok(s.w === 420 && s.h === 320, `双击抓手感复原成样式表尺寸 ${s.w}×${s.h}（期望 420×320）`);
+  ok(s.w === 420 && s.h === 320, `双击抓手复原成样式表尺寸 ${s.w}×${s.h}（期望 420×320）`);
   ok((await stored("settings")) === null, `复原后条目被删（剩 ${JSON.stringify(await stored("settings"))}）`);
   ok((await stored("notes"))?.w === 760, "复原一扇窗不影响另一扇");
   await mount("notes", { width: 700, height: 500, min: [320, 240] });
@@ -215,9 +223,6 @@ try {
 
   // ---------------------------------------------------------------- 5b. 遮罩与面板缩放不相等（控制台式宿主，D463）
   // 遮罩挂 body（不缩放）、面板自己 `zoom: 1.5`：位置要按遮罩那套算、尺寸要按面板那套存。
-  await page.evaluate(() => {
-    document.getElementById("app").style.zoom = "";
-  });
   await clear();
   await mount("settings", { width: 400, height: 300, min: [320, 240], panelZoom: 1.5, onBody: true });
   const consoleGeom = await page.evaluate(() => {
@@ -238,16 +243,14 @@ try {
     `两个缩放不相等时也按面板 px 存：${JSON.stringify(g)}（期望 400+150/1.5=500 × 300+90/1.5=360）`,
   );
 
-  // ---------------------------------------------------------------- 5c. 入场动画期间（面板带 transform: scale）量到的缩放不许被带进尺寸
-  // `mac-window-in` 是 `scale: 0.94 → 1` 的弹簧。缩放若按 `rect ÷ offsetWidth` 推，挂载那一刻正好
-  // 量在 0.94 —— 记忆里的 500px 会被写成 532px，而 `apply()` 只跑这一次，要到下次 resize 才纠正。
+  // ---------------------------------------------------------------- 5c. 入场动画期间（面板带 transform: scale）缩放不许被 transform 带偏
+  // `mac-window-in` 是 `scale: 0.94 → 1` 的弹簧。缩放若按 `rect ÷ offsetWidth` 推，在动画中途量的那一刀就是错的：
+  // `save()` 把面板量成「视觉 ÷ 缩放」存盘 —— 0.667 的缩放会把 500px 存成 750px，抓手位置也偏。
+  // `apply()` 本身不吃缩放（记忆值直接铺），所以这一段要验的是「动画中途挂上、再动一下，**存盘**的仍是面板 px」。
   //
-  // 这一段要**真的量在动画中途**才有鉴别力：`mount()` 为了等入场稳定会睡 320ms，600ms 的动画到那时已经
-  // 演了 53%，再睡 250ms 就是 95%（面板几乎原大）—— 那样 `visual < 500` 也会过，但什么都没证明
-  // （上一版就是这样，评审打出来的）。所以这里不等 `mount()` 的那一觉，动画起点自己数。
-  await page.evaluate(() => {
-    document.getElementById("app").style.zoom = "";
-  });
+  // 两件事要钉住，否则这段什么都没证明（上一版就是这样，评审打出来的）：
+  //   ① 动画进度不靠真实时间 —— 拿 Animation 对象、pause、把 currentTime 钉在 200ms（CI 机器负载高时 setTimeout 会拖）；
+  //   ② **在这一刻才 attach** —— 几何模块挂载那一刻就量缩放、铺尺寸；先挂再钉进度，它量到的是动画还没开始时的 1。
   await clear();
   await page.evaluate(() =>
     localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 500, h: 360 } })),
@@ -258,6 +261,8 @@ try {
   const midAnim = await page.evaluate(async () => {
     const app = document.getElementById("app");
     app.replaceChildren();
+    // 5b 把窗挂在了 body 上，`replaceChildren(#app)` 清不掉它 —— 与 `mount()` 一样顺手清，否则下面 `.win-grip` 匹配到两个。
+    for (const old of document.querySelectorAll("body > .sheet-back")) old.remove();
     const back = document.createElement("div");
     back.className = "sheet-back center";
     const panel = document.createElement("div");
@@ -266,38 +271,56 @@ try {
     panel.style.setProperty("--test-h", "320px");
     back.append(panel);
     app.append(back);
-    const t0 = performance.now();
-    window.DialogGeom.attachWindowGeom("settings", { back, panel, min: [320, 240] });
-    // 600ms 线性动画演到 1/3（scale 0.5 → 1 之间、此刻约 0.67）：面板**明显**被缩小，但挂载时写的 inline
-    // 尺寸必须是 500 / 360 这两个 CSS px —— 缩放只要不吃 transform 就能做到。
-    await new Promise((r) => setTimeout(r, 200));
-    const p = panel;
-    const rect = p.getBoundingClientRect();
-    const ratioNow = rect.width / p.offsetWidth; // 这一刻 `rect ÷ offsetWidth` 推出来的「缩放」
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const anim = panel.getAnimations().find((a) => a.animationName === "test-zoom-in");
+    if (!anim) throw new Error("没找到 test-zoom-in 动画：样式表没挂上？");
+    anim.pause();
+    anim.currentTime = 200; // 600ms 线性 scale 0.5→1 的 1/3 处：0.667
+    await new Promise((r) => requestAnimationFrame(r));
+    const rect = panel.getBoundingClientRect();
+    const ratioNow = rect.width / panel.offsetWidth; // 这一刻按 `rect ÷ offsetWidth` 推出来的「缩放」
+    window.__grip = window.DialogGeom.attachWindowGeom("settings", { back, panel, min: [320, 240] });
     return {
-      w: p.style.width,
-      h: p.style.height,
-      visual: Math.round(rect.width),
+      w: panel.style.width,
+      h: panel.style.height,
       ratioNow: Number(ratioNow.toFixed(3)),
-      atMs: Math.round(performance.now() - t0),
+      atMs: Math.round(Number(anim.currentTime)),
+      playState: anim.playState,
     };
   });
-  ok(
-    midAnim.atMs >= 180 && midAnim.atMs <= 320,
-    `量的那一刻确实在动画中途（挂载后 ${midAnim.atMs}ms / 600ms）`,
-  );
+  ok(midAnim.playState === "paused" && midAnim.atMs === 200, `量的那一刻钉在动画的 ${midAnim.atMs}ms / 600ms（按 currentTime 钉住，不看真实时间）`);
   ok(
     midAnim.ratioNow < 0.85,
-    `（对照组：此刻按 rect ÷ offsetWidth 推出来的缩放是 ${midAnim.ratioNow}，不是 1 —— 用它算尺寸就错了）`,
+    `（对照组：此刻按 rect ÷ offsetWidth 推出来的缩放是 ${midAnim.ratioNow}，不是 1 —— 吃 transform 的实现会拿它算）`,
   );
   ok(midAnim.w === "500px" && midAnim.h === "360px", `动画中途挂上，inline 尺寸就是记忆值（${midAnim.w} × ${midAnim.h}）`);
-  await page.waitForTimeout(500);
+  // 挂上之后动一下（键盘 +16px）：`save()` 把面板量回「面板 px」存盘 —— 吃 transform 的实现会存成 500/0.667 ≈ 768。
+  await page.locator(".win-grip").focus();
+  await page.keyboard.press("ArrowRight");
+  const savedMidAnim = await stored("settings");
+  ok(
+    savedMidAnim && savedMidAnim.w === 516 && savedMidAnim.h === 360,
+    `动画中途按 → 之后存盘是面板 px：${JSON.stringify(savedMidAnim)}（期望 516×360；吃 transform 会是 ~774）`,
+  );
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "516px",
+    "动画中途 inline 宽也是面板 px（516px）",
+  );
+  // 抓手位置按面板 rect 算 —— 那一刻面板被 transform 缩小了，抓手也得跟着缩小的面板走（它量的是 rect，故意的）。
+  const midGrip = await page.evaluate(() => {
+    const p = document.querySelector(".sheet").getBoundingClientRect();
+    const g = document.querySelector(".win-grip").getBoundingClientRect();
+    return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom) };
+  });
+  ok(midGrip.dx === 0 && midGrip.dy === 0, `动画中途抓手也贴着（被缩小的）面板角（差 ${midGrip.dx},${midGrip.dy}）`);
+  // 动画演完 + 样式撤掉之后，视觉宽回到 516 —— 顺手确认 inline 没被后面哪一步改坏。
+  await page.evaluate(() => document.querySelector(".sheet").getAnimations().forEach((a) => a.play()));
+  await page.waitForTimeout(700);
   await page.evaluate(() => {
     for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-zoom-in")) tag.remove();
   });
-  // 动画演完 + 样式撤掉之后，视觉宽回到 500 —— 顺手确认 inline 没被后面哪一步改坏。
   const settled = await size();
-  ok(settled.w === 500 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 500×360）`);
+  ok(settled.w === 516 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 516×360）`);
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
@@ -375,9 +398,6 @@ try {
   // ---------------------------------------------------------------- 5f. 遮罩有留白、拖到视口上限：抓手仍贴在面板角上
   // `.sys-back` 那类遮罩有 20px padding：面板被 `viewBox()` 夹在「视口 − padding」里。抓手的位置是
   // 按面板**实际的 rect** 算的，所以上限那一对边也贴得住 —— 这一段就是证明两种算法不打架。
-  await page.evaluate(() => {
-    document.getElementById("app").style.zoom = "";
-  });
   await clear();
   await page.addStyleTag({ content: ".sheet-back.padded { padding: 20px; }" });
   await page.evaluate(() => {
@@ -406,9 +426,6 @@ try {
   // ---------------------------------------------------------------- 5g. 窗开着的时候改字号：缩放缓存必须跟着失效
   // 字号滑杆改的是 `--ui-scale`，**不触发 window resize**。缩放缓存若只认 resize 帧，开着的窗在改完
   // 字号后会一直拿旧倍率铺尺寸、摆抓手（评审打出来的）。这一段不调 resize，只改 `--ui-scale` 再 `apply()`。
-  await page.evaluate(() => {
-    document.getElementById("app").style.zoom = "";
-  });
   // 视口要够宽：1280 ÷ 1.5 = 853 < 900 会落进「窄屏收起」那一档（那是设计，不是缓存）。
   await page.setViewportSize({ width: 1920, height: 1000 });
   await clear();
@@ -438,15 +455,19 @@ try {
   // `apply()` 一直是 `Math.min(min, view)`；拖拽与键盘原来是硬 `min` —— 横过来的手机高度不到 240px 时
   // 一拖就被撑到 minH、溢出屏幕（评审打出来的）。三处现在走同一个 `fitBox`。
   await clear();
-  await page.setViewportSize({ width: 1280, height: 180 }); // 高 180 < minH 240
+  const TINY_VH = 180; // 高 180 < minH 240
+  await page.setViewportSize({ width: 1280, height: TINY_VH });
   await mount("settings", { width: 400, height: 150, min: [320, 240] });
+  // 遮罩上下各留 16px（`.sheet-back.center` 的 padding），所以面板最高 = 视口 − 32 —— 这个数从页面上量，不手算。
+  const maxH = await page.evaluate(() => window.innerHeight - 2 * Number.parseFloat(getComputedStyle(document.querySelector(".sheet-back")).paddingTop));
+  ok(maxH === TINY_VH - 32, `（对照）遮罩留白量出来面板上限是 ${maxH}`);
   await drag(0, 300); // 往下拖：硬下限会把它撑到 240，溢出 180 的视口
   let tiny = await size();
-  ok(tiny.h <= 180 - 32, `视口 180 高时往下拖，面板高 ${tiny.h} 没顶出视口（≤ 148）`);
+  ok(tiny.h <= maxH, `视口 ${TINY_VH} 高时往下拖，面板高 ${tiny.h} 没顶出视口（≤ ${maxH}）`);
   await page.locator(".win-grip").focus();
   await page.keyboard.press("Shift+ArrowDown"); // +64：同样要被视口夹住
   tiny = await size();
-  ok(tiny.h <= 180 - 32, `键盘 Shift+↓ 也被视口夹住（高 ${tiny.h}）`);
+  ok(tiny.h <= maxH, `键盘 Shift+↓ 也被视口夹住（高 ${tiny.h}）`);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(120);
   // 视口回到正常：下限恢复成 min，往上拖不会低于 240。
@@ -577,6 +598,11 @@ try {
     ok(Boolean(cssFile), `web/dist 里有主样式表（真打包产物的层叠顺序才量得出让位；没有就先 npm --prefix web run build）`);
     if (cssFile) {
       const page2 = await (await browser.newContext({ locale: "zh-CN" })).newPage();
+      // 也听报错：往页面塞了整份 dist CSS，出错要计入末尾那条「页面无 JS 报错」，覆盖别比主 page 弱。
+      page2.on("pageerror", (err) => errors.push(`[dist 页] ${String(err)}`));
+      page2.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(`[dist 页] ${msg.text()}`);
+      });
       await page2.route("http://dialog-geom.test/dist", (route) =>
         route.fulfill({ contentType: "text/html", body: '<!doctype html><html><body><div id="app"></div></body></html>' }),
       );
