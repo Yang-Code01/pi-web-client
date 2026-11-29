@@ -1,7 +1,8 @@
 /**
- * 按钮可见性（#281 / #288）：桥端那份 `ui.json` 的 `chrome` 三态。
+ * 按钮可见性（#281 / #288）与「显示名称」（D464）：桥端那份 `ui.json` 的 `chrome` 三态 + `labels`。
  *
- * 覆盖：旧 `showExtButton` 的迁移、白名单过滤、`null`/`undefined` 删键、写盘只留 `chrome`、
+ * 覆盖：旧 `showExtButton` 的迁移、白名单过滤、`null`/`undefined` 删键、写盘只留 `chrome` 与 `labels`
+ * （`labels` 只在关掉时落盘，`true`/`null` 都把键删掉）、
  * `hello` 带回、`ui.set` 落盘并广播、公网连接先 step-up。裸 `undefined` 走不了 JSON，所以线上
  * 用 `null` 表达「删掉这个键」，两者在 `writeUiPrefs` 里同义。
  *

@@ -3,10 +3,10 @@
  *
  * 桩桥只讲 `chrome`，**故意不发**派生值 `showExtButton`：页面若还在读旧字段就会露馅。
  *   1. 默认全画；`hello.ui.chrome = {}` 和带 `showExtButton:false` 但 chrome 为空的 hello 都不该藏扩展；
- *   2. 设置面板 → 扩展与 MCP：勾选框是「开」；点掉 → 页面发 `ui.set { chrome: { ext: false } }`（不带旧字段），
+ *   2. 设置面板 → 插件与 MCP：勾选框是「开」；点掉 → 页面发 `ui.set { chrome: { ext: false } }`（不带旧字段），
  *      回执后下沿那颗消失、面板里的勾也跟着变；
  *   3. 桥广播 `chrome.ext = true`（另一个客户端用 ui.set 改回）→ 面板里的勾变回「开」，下沿那颗回来；
- *   4. 逐颗关技能 / 文件 / 模型：每关一颗只少那一颗；
+ *   4. 逐颗关技能 / 上下文 / 文件 / 模型：每关一颗只少那一颗；
  *   5. 五颗全关 → `.hint-tools` 整行不占位（不是留一条空行），开回一颗 → 整行回来；
  *   6. 刷新后 hello 带回同一份 chrome，五颗仍然全关；
  *   7. D464「显示名称」：名称开着是「图标 + 文字」、关掉后四颗 28×28 且模型 chip 与插件角标原样不动，
@@ -44,9 +44,9 @@ const until = async (fn, ms, what) => {
 const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-290", name: "下沿四颗", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "chrome" };
+const SES = { id: "probe-290", name: "下沿五颗", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "chrome" };
 // 只读会话：owned:false 时 composer 里没有 `release-btn`，五颗全关后 `.hint-tools` 应该真是空的。
-const SES_RO = { ...SES, id: "probe-290-ro", name: "下沿四颗（只读）", owned: false, origin: "disk", preview: "chrome" };
+const SES_RO = { ...SES, id: "probe-290-ro", name: "下沿五颗（只读）", owned: false, origin: "disk", preview: "chrome" };
 const ITEMS = [{ kind: "user", id: "u1", ts: Date.now() - 60_000, text: "下沿" }];
 const MANAGE = { pin: [], order: [SES.id, SES_RO.id], archived: [] };
 
@@ -351,6 +351,12 @@ try {
   await sleep(300);
   s = await shape();
   ok(s.attr === "" && s.skills.w === 28 && s.skills.lb === "none", `390px、名称开着：下沿也是 28px 纯图标（${s.skills.w}px）`);
+  // 窄屏这一档与 `html[data-chrome-labels="off"]` 是逐字重复的两组声明：内距与缝也得是同一套（0）。
+  const narrowStyle = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('.hint-tools [data-act="skills"]'));
+    return { pad: cs.paddingLeft, gap: cs.columnGap };
+  });
+  ok(narrowStyle.pad === "0px" && narrowStyle.gap === "0px", `390px：与关掉名称那一档同一套尺寸（padding ${narrowStyle.pad} / gap ${narrowStyle.gap}）`);
   ok(s.docScroll <= s.viewport, `390px：不横向溢出（${s.docScroll} <= ${s.viewport}）`);
 } catch (e) {
   bad += 1;

@@ -380,6 +380,13 @@ const newPage = async (width) => {
       chipParts: chip?.querySelectorAll(":scope > span").length ?? 0,
     };
   });
+  // 四条 `html[data-chrome-labels="off"]` 与 560px 那一档是逐字重复的两组声明（CSS 没法把媒体查询
+  // 并进选择器）。这里把「同一套尺寸」里样式表写不出来的部分钉住：内距与缝都必须是 0。
+  const offStyle = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('.hint-tools [data-act="skills"]'));
+    return { pad: cs.paddingLeft, gap: cs.columnGap };
+  });
+  ok(offStyle.pad === "0px" && offStyle.gap === "0px", `E 与窄屏那一档同一套尺寸（padding ${offStyle.pad} / gap ${offStyle.gap}）`);
   const boxes = Object.entries(row.buttons);
   ok(
     boxes.every(([, x]) => x.w === 28 && x.h === 28 && x.lb === "none"),

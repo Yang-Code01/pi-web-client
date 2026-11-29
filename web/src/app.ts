@@ -3751,10 +3751,13 @@ export class App {
         this.stepUntil = ttl > 0 ? Date.now() + ttl - 60_000 : (Number(msg.until) - 60_000 || 0);
         this.closeModal();
         for (const run of this.pending.splice(0)) run();
+        // `stepResync` 为真 = 刚才有过一次被桥丢掉的写入（它回的是 `need-stepup`）。只有这条路要按
+        // 桥那份真值重画；正常验证通过时 pending 里的写入已经发出，等 `ui` 广播来重画即可 ——
+        // 否则会拿旧值先画一遍、再被广播翻回去。
+        const droppedWrite = this.stepResync;
         if (this.stepResync && this.currentId) this.socket.send({ type: "subscribe", sessionId: this.currentId });
         this.stepResync = false;
-        // 桥可能已经把那次写入丢了（窗口不一致时回的是 `need-stepup`）：拨杆得回到桥那份真值。
-        this.repaintDisplayAfterStepUp();
+        if (droppedWrite) this.repaintDisplayAfterStepUp();
         break;
       case "mkdir.result":
       case "mkfile.result": {
