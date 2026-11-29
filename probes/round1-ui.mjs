@@ -163,11 +163,12 @@ try {
   const ta = page.locator(".composer textarea");
   await ta.fill("用 bash 等待 8 秒，然后回一句好了");
   await ta.press("Enter");
-  await until(async () => (await page.locator(".hint-status.busy").count()) > 0, 90000, "busy hint line");
+  await until(async () => (await page.locator(".hint-status.busy:not(.wait)").count()) > 0, 90000, "busy hint line");
   log("turn started");
 
-  // 状态行只留「转圈 + 中断」：活动文字、秒数、悬停卡都搬到了右栏「执行 → 现在」（D 待补）。
-  const hint = page.locator(".hint-status.busy").first();
+  // 状态行只留「转圈 + 中断」：活动文字、秒数、悬停卡都搬到了右栏「执行 → 现在」（D466）。
+  // 等待提问 / 批准同样是 .busy.wait 且必然带文字和秒数，所以这里只挑非 wait 的跑态。
+  const hint = page.locator(".hint-status.busy:not(.wait)").first();
   assert((await hint.locator(".act-spin").count()) === 1, "the running line keeps the spinner");
   assert((await hint.locator(".act-text").count()) === 0, "the running line no longer names the activity");
   assert((await hint.locator(".act-time").count()) === 0, "the running line no longer counts seconds");
