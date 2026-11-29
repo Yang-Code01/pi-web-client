@@ -589,6 +589,40 @@ export function pullRowOf(raw: any): PullRow {
   };
 }
 
+/** 面板要用的一行 issue。与 `web/src/github-shared.ts` 的 `IssueRow` 逐字对应。 */
+export interface IssueRow {
+  number: number;
+  title: string;
+  author: string;
+  labels: { name: string; color: string }[];
+  comments: number;
+  updatedAt: string;
+  url: string;
+}
+
+export function issueRowOf(raw: any): IssueRow {
+  return {
+    number: Number(raw?.number ?? 0),
+    title: String(raw?.title ?? ""),
+    author: String(raw?.user?.login ?? ""),
+    labels: (Array.isArray(raw?.labels) ? raw.labels : []).map((l: any) => ({
+      name: String(l?.name ?? ""),
+      color: String(l?.color ?? "").replace(/^#/, ""),
+    })),
+    comments: Number(raw?.comments ?? 0),
+    updatedAt: String(raw?.updated_at ?? ""),
+    url: String(raw?.html_url ?? ""),
+  };
+}
+
+/**
+ * GitHub 的 `/issues` 把 PR 也当 issue 返回（每只 PR 的行里带 `pull_request`）。
+ * issue 页签只要真的 issue：不滤就会把一半 PR 列表再画一遍，而且点进去是 PR 详情。
+ */
+export function isIssueOnly(raw: any): boolean {
+  return !raw?.pull_request;
+}
+
 /** 一条检查。来源有两处：check-runs（GitHub Actions 等）与老的 commit status；`state` 统一成 success / failure / pending，其余原样小写。 */
 export interface PullCheck {
   name: string;
@@ -789,26 +823,101 @@ async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Prom
 }
 
 /**
+ * issue 列表：与 `getPulls` 同一套口径（本仓库、open、按 updated 倒序、20 条）。
+ * 唯一的差别是必须自己滤掉 PR —— GitHub 的这个端点两种东西一起给。
+ */
+export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  const sessionId = url.searchParams.get("sessionId") ?? "";
+  const cwd = cwdOf(url, ctx);
+  const repo = repoParam(url) || (await repoOf(cwd));
+  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
+  const pick = await pickAccount(cwd, sessionId, ctx);
+  const token = await tokenOf(pick, ctx);
+  const raw = await request(ctx, token, `/repos/${repo}/issues?state=open&per_page=20&sort=updated&direction=desc`);
+  const rows = Array.isArray(raw) ? raw.filter(isIssueOnly) : [];
+  json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, issues: rows.map(issueRowOf) });
+}
+
+/**
+ * issue 详情：正文 + 全部评论。不拉 `/timeline` —— 评论在 timeline 里会重复出现，
+ * 而这次要的是「读到讨论了什么」，不是一份事件流。
+ *
+ * `kind: "pull"` 是给页面的路标：`/issues/{n}` 对 PR 号也返回对象（带 `pull_request`），
+ * 硬当成 issue 画会得到一张没有标签、评论数对不上的半成品，页面据此改走 PR 详情。
+ */
+export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  const sessionId = url.searchParams.get("sessionId") ?? "";
+  const cwd = cwdOf(url, ctx);
+  const repo = repoParam(url) || (await repoOf(cwd));
+  const number = Number(url.searchParams.get("number") ?? "");
+  if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
+  const pick = await pickAccount(cwd, sessionId, ctx);
+  const token = await tokenOf(pick, ctx);
+  const raw = await request(ctx, token, `/repos/${repo}/issues/${number}`);
+  if (raw?.pull_request) {
+    json(res, 200, {
+      ok: true,
+      kind: "pull",
+      issue: null,
+      body: "",
+      state: String(raw?.state ?? "open"),
+      stateReason: null,
+      comments: [],
+    });
+    return;
+  }
+  // 评论拿不到（令牌没权限、仓库关了 issue 评论）不拖详情：没评论就是 0 条，正文照样能读。
+  const comments = await fetchAll(ctx, token, `/repos/${repo}/issues/${number}/comments`).catch(() => null);
+  const rows = Array.isArray(comments?.rows) ? comments.rows : [];
+  json(res, 200, {
+    ok: true,
+    kind: "issue",
+    issue: issueRowOf(raw),
+    body: String(raw?.body ?? ""),
+    state: String(raw?.state ?? "open"),
+    stateReason: raw?.state_reason ? String(raw.state_reason) : null,
+    comments: rows.map((c: any) => ({
+      author: String(c?.user?.login ?? ""),
+      body: String(c?.body ?? ""),
+      at: String(c?.created_at ?? ""),
+    })),
+    // 取评论失败也标「没读全」：「拿不到」和「真的一条都没有」不能画成同一个样子。
+    commentsTruncated: comments === null || !comments.complete,
+  });
+}
+
+/**
  * 聊天里的链接卡只要一行（一次 REST）。缓存 60 秒：历史消息里同一个 PR 可能出现在十几条输出里。
  * 这里**不**按会话算仓库 —— 卡片属于那条链接，不属于当前会话的 cwd。
+ *
+ * `kind=issue` 时查 issue：GitHub 的 issue 与 PR 共用一套编号，缓存键必须带上 kind，
+ * 否则 PR #12 的标题会贴到同一仓库的 issue #12 上。
  */
-const cardCache = new Map<string, { at: number; pull: PullRow }>();
+const cardCache = new Map<string, { at: number; kind: "pull" | "issue"; row: PullRow | IssueRow }>();
 
-async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+export async function getCard(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const repo = repoParam(url);
   const number = Number(url.searchParams.get("number") ?? "");
   if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
-  const key = `${repo}#${number}`;
+  const kind: "pull" | "issue" = url.searchParams.get("kind") === "issue" ? "issue" : "pull";
+  const key = `${kind}:${repo.toLowerCase()}#${number}`;
   const hit = cardCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) {
-    json(res, 200, { ok: true, pull: hit.pull });
+    json(res, 200, hit.kind === "pull" ? { ok: true, pull: hit.row } : { ok: true, issue: hit.row });
     return;
   }
   // 卡片没有会话：用全局设置里的账号（有就带上，没有就匿名读公开仓库）。
   const pick = await pickAccount("", "", ctx);
   const token = await tokenOf(pick, ctx);
-  const pull = pullRowOf(await request(ctx, token, `/repos/${repo}/pulls/${number}`));
-  remember(cardCache, key, { at: Date.now(), pull });
+  const raw = await request(ctx, token, `/repos/${repo}/${kind === "issue" ? "issues" : "pulls"}/${number}`);
+  if (kind === "issue") {
+    const row = issueRowOf(raw);
+    remember(cardCache, key, { at: Date.now(), kind, row });
+    json(res, 200, { ok: true, issue: row });
+    return;
+  }
+  const pull = pullRowOf(raw);
+  remember(cardCache, key, { at: Date.now(), kind, row: pull });
   json(res, 200, { ok: true, pull });
 }
 
@@ -1082,6 +1191,14 @@ export async function handleGithub(req: http.IncomingMessage, res: http.ServerRe
       case "/api/github/pr":
         if (method !== "GET") break;
         await getPull(res, url, ctx);
+        return true;
+      case "/api/github/issues":
+        if (method !== "GET") break;
+        await getIssues(res, url, ctx);
+        return true;
+      case "/api/github/issue":
+        if (method !== "GET") break;
+        await getIssue(res, url, ctx);
         return true;
       case "/api/github/card":
         if (method !== "GET") break;

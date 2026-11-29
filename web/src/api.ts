@@ -4,7 +4,7 @@ import type { MailAccountInput, MailAccountView, MailConfigView, MailDetailView,
 import type { AttendanceCancelResult, AttendanceLeave, AttendanceReminder, AttendanceReminderRule, AttendanceOvertime, AttendanceRecords, AttendanceState, AttendanceSubmitResult, DnsResult, SysNetwork, WinnatResult, SysOverview, SysPorts, SysServices, SysWorkclock, WorkclockAgentResult, WorkclockBackfill, WorkclockSettings } from "./sysmanage-types.ts";
 import type { HotdeployRemoveResult, HotdeployRun, HotdeploySnapshot } from "./hotdeploy-types.ts";
 import type { CtxInsightData } from "./context-insight-types.ts";
-import type { GithubStateView, PullDetailView, PullRow, PullsView } from "./github-shared.ts";
+import type { GithubStateView, IssueDetailView, IssueRow, IssuesView, PullDetailView, PullRow, PullsView } from "./github-shared.ts";
 
 /** 上传暂存区落盘后回给页面的那份文件。 */
 export type UploadedFile = { path: string; name: string; size: number };
@@ -614,8 +614,25 @@ export const githubApi = {
         (repo ? `&repo=${encodeURIComponent(repo)}` : ""),
     ),
   /** 聊天里的链接卡只要一行（一次 REST，不拉文件差异）。仓库直接拿链接里的那个，不按会话算。 */
-  card: (repo: string, number: number) =>
-    req<{ ok: boolean; pull: PullRow }>(`/api/github/card?repo=${encodeURIComponent(repo)}&number=${number}`),
+  card: (repo: string, number: number, kind: "pull" | "issue" = "pull") =>
+    req<{ ok: boolean; pull?: PullRow; issue?: IssueRow }>(
+      `/api/github/card?repo=${encodeURIComponent(repo)}&number=${number}${kind === "issue" ? "&kind=issue" : ""}`,
+    ),
+  /** 列表第二颗页签：本仓库所有开着的 issue（桥已经把 PR 滤掉）。 */
+  issues: (sessionId: string, cwd: string, repo?: string) =>
+    req<IssuesView>(
+      `/api/github/issues?sessionId=${encodeURIComponent(sessionId)}&cwd=${encodeURIComponent(cwd)}` +
+        (repo ? `&repo=${encodeURIComponent(repo)}` : ""),
+    ),
+  /**
+   * issue 详情。跟 `pull` 一样，`repo` 来自链接卡（卡片可能指向别的仓库）。
+   * 返回 `kind: "pull"` 时说明这一号其实是 PR，调用方改走 `pull()`。
+   */
+  issue: (sessionId: string, cwd: string, number: number, repo?: string) =>
+    req<IssueDetailView>(
+      `/api/github/issue?sessionId=${encodeURIComponent(sessionId)}&cwd=${encodeURIComponent(cwd)}&number=${number}` +
+        (repo ? `&repo=${encodeURIComponent(repo)}` : ""),
+    ),
   /** 会话级临时换号；`login` 给空串就回到「继承工作区」。 */
   setAccount: (sessionId: string, login: string) => postJson<{ ok: true }>("/api/github/account", { sessionId, login }),
   /** 记成这个**工作区**的默认账号（写 `<cwd>/.pi/settings.json`，跟着仓库走）。 */

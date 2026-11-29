@@ -1,0 +1,49 @@
+/**
+ * issue 预览的前端纯函数（#769）：页签记忆、卡片缓存键、标签折行/配色、交接预填文案。
+ * 这一层不碰 DOM：能在这里断言的东西不该靠探针去量像素。
+ *
+ * Run: node --experimental-strip-types web/tests/github-issue-unit.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cardCacheKey, GH_TAB_KEY, issueLabelsShown, issuePrompt, labelInk, tabFromStored } from "../src/github-shared.ts";
+
+test("页签记忆：只认 issues，脏值与没存过一律回 PR", () => {
+  assert.equal(GH_TAB_KEY, "pi.ghpTab");
+  assert.equal(tabFromStored("issues"), "issues");
+  assert.equal(tabFromStored("pulls"), "pulls");
+  assert.equal(tabFromStored(null), "pulls");
+  assert.equal(tabFromStored(""), "pulls");
+  assert.equal(tabFromStored("Issue"), "pulls");
+});
+
+test("卡片缓存键：同号的 PR 与 issue 各存各的，仓库名不分成大小写", () => {
+  assert.notEqual(cardCacheKey("pull", "Acme/Widgets", 12), cardCacheKey("issue", "Acme/Widgets", 12));
+  assert.equal(cardCacheKey("issue", "Acme/Widgets", 12), cardCacheKey("issue", "acme/widgets", 12));
+});
+
+test("标签折行：只露前 max 颗，余下折成 +N", () => {
+  const labels = ["a", "b", "c", "d"].map((name) => ({ name, color: "ededed" }));
+  assert.deepEqual(issueLabelsShown(labels, 2).shown.map((l) => l.name), ["a", "b"]);
+  assert.equal(issueLabelsShown(labels, 2).more, 2);
+  assert.equal(issueLabelsShown(labels, 9).more, 0);
+  // 空标签（GitHub 允许 name 为空的脏数据）不该占一颗位置。
+  assert.equal(issueLabelsShown([{ name: "", color: "" }, { name: "x", color: "" }], 2).shown.length, 1);
+  assert.equal(issueLabelsShown([], 2).more, 0);
+  assert.equal(issueLabelsShown(undefined, 2).shown.length, 0);
+});
+
+test("标签字色：深底白字、浅底黑字，颜色不认识就交回主题", () => {
+  // GitHub 的 bug 红（深）与经典淡紫（浅）—— 后者配白字实测读不出来，这就是这条要测的原因。
+  assert.equal(labelInk("d73a4a"), "#f0f3f6");
+  assert.equal(labelInk("d4c5f9"), "#1f2328");
+  assert.equal(labelInk("#d73a4a"), "#f0f3f6");
+  assert.equal(labelInk(""), "var(--text)");
+  assert.equal(labelInk("not-a-color"), "var(--text)");
+});
+
+test("交接文案：URL 进正文，且明说先读再打算（不自动动手）", () => {
+  const text = issuePrompt("https://github.com/acme/demo/issues/7");
+  assert.match(text, /https:\/\/github\.com\/acme\/demo\/issues\/7/);
+  assert.match(text, /我确认后再动手/);
+});

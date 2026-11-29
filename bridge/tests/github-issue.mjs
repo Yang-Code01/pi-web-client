@@ -1,0 +1,171 @@
+/**
+ * issue 读数（#769）：issue 页签只列真 issue、`/issues/{n}` 撞上 PR 号要能说出来、
+ * 评论拿不到时不许冒充「没有评论」。
+ *
+ * 用本地假 GitHub（`ctx.upstreamApi` 这个桥内测试缝）打真 HTTP，不碰网络、不碰账号。
+ *
+ *   node --experimental-strip-types bridge/tests/github-issue.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "pi-gh-issue-")));
+// pickAccount / tokenOf 会读状态目录：指到临时目录，别让用例看到这台机器上真的 PAT。
+process.env.PI_WEB_STATE = path.join(tmp, "state");
+process.env.PI_AGENT_DIR = path.join(tmp, "agent");
+fs.mkdirSync(process.env.PI_WEB_STATE, { recursive: true });
+fs.mkdirSync(process.env.PI_AGENT_DIR, { recursive: true });
+
+const { getCard, getIssue, getIssues } = await import("../src/github.ts");
+
+const rows = {
+  issue: (n, extra = {}) => ({
+    number: n,
+    title: `issue ${n}`,
+    user: { login: "alice" },
+    labels: [{ name: "bug", color: "d73a4a" }],
+    comments: 2,
+    updated_at: "2026-11-28T10:00:00Z",
+    html_url: `https://github.com/acme/demo/issues/${n}`,
+    state: "open",
+    body: "正文 **粗体**",
+    state_reason: null,
+    ...extra,
+  }),
+  pull: (n) => ({
+    number: n,
+    title: `PR ${n}`,
+    user: { login: "bob" },
+    labels: [],
+    updated_at: "2026-11-29T10:00:00Z",
+    html_url: `https://github.com/acme/demo/pull/${n}`,
+    draft: false,
+    head: { ref: "feat" },
+    base: { ref: "main" },
+    additions: 3,
+    deletions: 1,
+    changed_files: 2,
+    // `/issues` 里 PR 就长这样：多一个 pull_request 字段。
+    pull_request: { url: "https://api.github.com/repos/acme/demo/pulls/8" },
+  }),
+};
+
+/** 记录每条被请求的路径：断言「PR 号没去读评论」这类事只能看它。 */
+const seen = [];
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, "http://127.0.0.1");
+  seen.push(url.pathname);
+  const send = (status, body) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (url.pathname === "/repos/acme/demo/issues") return send(200, [rows.issue(7), rows.pull(8)]);
+  if (url.pathname === "/repos/acme/demo/issues/7") return send(200, rows.issue(7));
+  if (url.pathname === "/repos/acme/demo/issues/7/comments") {
+    return send(200, [
+      { user: { login: "carol" }, body: "第一条", created_at: "2026-11-28T11:00:00Z" },
+      { user: { login: "dave" }, body: "第二条", created_at: "2026-11-28T12:00:00Z" },
+    ]);
+  }
+  // 评论端点坏了：详情仍要能读，但必须说「没读全」。
+  if (url.pathname === "/repos/acme/demo/issues/9") return send(200, rows.issue(9));
+  if (url.pathname === "/repos/acme/demo/issues/9/comments") return send(500, { message: "boom" });
+  // 8 号其实是 PR。
+  if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
+  if (url.pathname === "/repos/acme/demo/pulls/8") return send(200, rows.pull(8));
+  return send(404, { message: `no route ${url.pathname}` });
+});
+
+let ctx;
+before(async () => {
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  ctx = {
+    publicReq: false,
+    send: () => {},
+    byLoopbackToken: () => null,
+    upstreamApi: `http://127.0.0.1:${server.address().port}`,
+    ghPath: null,
+  };
+});
+
+after(() => {
+  server.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+/** 跑一个路由处理器，拿它写回去的状态与 JSON。 */
+async function call(fn, params) {
+  const url = new URL(`http://x/api?${new URLSearchParams({ cwd: process.cwd(), ...params })}`);
+  return await new Promise((resolve) => {
+    const res = {
+      status: 0,
+      writeHead(status) {
+        this.status = status;
+      },
+      end(body) {
+        resolve({ status: this.status, body: JSON.parse(String(body)) });
+      },
+    };
+    // 路由层平时在 handleGithub 里接住 GithubError；用例里自己接，才能断言状态码。
+    Promise.resolve(fn(res, url, ctx)).catch((err) => resolve({ status: err?.status ?? 0, err }));
+  });
+}
+
+test("issue 列表：GitHub 把 PR 塞进来的那些行要滤掉", async () => {
+  const r = await call(getIssues, { repo: "acme/demo" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.ok, true);
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [7],
+  );
+  assert.equal(r.body.issues[0].labels[0].name, "bug");
+  // 桥去掉 `#`：页面按 `#${color}` 直接拼，留着会变成 `##d73a4a`。
+  assert.equal(r.body.issues[0].labels[0].color, "d73a4a");
+});
+
+test("issue 详情：正文、状态、评论都映射成页面认识的名字", async () => {
+  const r = await call(getIssue, { repo: "acme/demo", number: "7" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.kind, "issue");
+  assert.equal(r.body.issue.number, 7);
+  assert.equal(r.body.state, "open");
+  assert.match(r.body.body, /粗体/);
+  assert.deepEqual(
+    r.body.comments.map((c) => c.author),
+    ["carol", "dave"],
+  );
+  assert.equal(r.body.commentsTruncated, false);
+});
+
+test("issue 号撞上 PR：直接说这是 PR，别当一页残掉的 issue 画", async () => {
+  seen.length = 0;
+  const r = await call(getIssue, { repo: "acme/demo", number: "8" });
+  assert.equal(r.body.kind, "pull");
+  assert.equal(r.body.issue, null);
+  // 既然是 PR，就不该再去读 issue 评论（那会拿到 PR 时间线里的半份东西）。
+  assert.equal(
+    seen.some((p) => p.endsWith("/comments")),
+    false,
+  );
+});
+
+test("评论端点坏了：详情照出，但标明没读全", async () => {
+  const r = await call(getIssue, { repo: "acme/demo", number: "9" });
+  assert.equal(r.body.kind, "issue");
+  assert.deepEqual(r.body.comments, []);
+  assert.equal(r.body.commentsTruncated, true);
+});
+
+test("卡片：kind=issue 读 issue，且与同号 PR 各存各的缓存", async () => {
+  const asIssue = await call(getCard, { repo: "acme/demo", number: "7", kind: "issue" });
+  assert.equal(asIssue.body.issue.title, "issue 7");
+  assert.equal(asIssue.body.pull, undefined);
+  const asPull = await call(getCard, { repo: "acme/demo", number: "7" });
+  // 7 号没有 PR：卡片取不到就是 404，不能把 issue 的标题贴上去。
+  assert.equal(asPull.status, 404);
+});

@@ -22,6 +22,7 @@
  */
 import { githubApi } from "./api.ts";
 import {
+  cardCacheKey,
   ghAge,
   ghAgeText,
   ghCardLinks,
@@ -29,9 +30,11 @@ import {
   ghLinksIn,
   reviewAffordance,
   type GhLink,
+  type IssueRow,
   type PullRow,
   type ReviewAffordance,
 } from "./github-shared.ts";
+import { labelChips } from "./gh-labelchip.ts";
 import { tr } from "./i18n/index.ts";
 import "./github-panel.css";
 
@@ -42,15 +45,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return node;
 }
 
-/** 一行 PR 缓存：重绘聊天时同一张卡不用再问一次桥。 */
-const rowCache = new Map<string, PullRow>();
+/** 一行卡片的缓存数据：PR 与 issue 共用编号空间，键里带 kind 分开存。 */
+type CardRow = { kind: "pull"; pull: PullRow } | { kind: "issue"; issue: IssueRow };
+
+/** 一行卡片缓存：重绘聊天时同一张卡不用再问一次桥。 */
+const rowCache = new Map<string, CardRow>();
 /** 正在飞的请求：同一条消息重绘两次时不要打两发。 */
-const inFlight = new Map<string, Promise<PullRow | null>>();
+const inFlight = new Map<string, Promise<CardRow | null>>();
 
 /** 宿主给的两个入口（应用没接上评审入口时退化成 #661 那张纯链接卡）。 */
 export interface GithubCardHosts {
-  /** 主区：在右栏的 GitHub 面板里看这个 PR。 */
-  open: (repo: string, number: number) => void;
+  /** 主区：在右栏的 GitHub 面板里看这个 PR / issue（`kind` 缺省当 PR）。 */
+  open: (repo: string, number: number, kind?: "pull" | "issue") => void;
   /** 右缘那颗「代码评审」：把号交给右栏的评审页签（**不**自动开跑）。 */
   review?: (repo: string, number: number) => void;
   /**
@@ -85,16 +91,18 @@ function ensureObserver(): IntersectionObserver | null {
   return observer;
 }
 
-function hydrate(key: string, repo: string, number: number): Promise<PullRow | null> {
+function hydrate(key: string, repo: string, number: number, kind: "pull" | "issue"): Promise<CardRow | null> {
   const hit = rowCache.get(key);
   if (hit) return Promise.resolve(hit);
   const flying = inFlight.get(key);
   if (flying) return flying;
   const p = githubApi
-    .card(repo, number)
-    .then((r) => {
-      rowCache.set(key, r.pull);
-      return r.pull;
+    .card(repo, number, kind)
+    .then((r): CardRow | null => {
+      const row: CardRow | null =
+        kind === "pull" ? (r.pull ? { kind: "pull", pull: r.pull } : null) : r.issue ? { kind: "issue", issue: r.issue } : null;
+      if (row) rowCache.set(key, row);
+      return row;
     })
     .catch(() => null)
     .finally(() => inFlight.delete(key));
@@ -120,6 +128,55 @@ export function githubCards(text: string, hosts: GithubCardHosts): HTMLElement[]
   return links.map((link) => cardFor(link, hosts, exact));
 }
 
+/** 卡片上最多显示几颗标签（spec #769：再多就折成 `+N`）。 */
+const CARD_LABELS = 2;
+
+/**
+ * issue 卡：跟 PR 卡一样进视口才取一次（标题 + 标签），取不到就明说。
+ * 标签插在 meta 之前 —— 卡片是 `top / labels / meta` 三行，标签空着时不占位。
+ */
+function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title: HTMLElement, meta: HTMLElement): HTMLElement {
+  card.title = tr("在右栏打开 {p1}#{p2}", { p1: link.repo, p2: String(number) });
+  const labels = el("div", "ghlink-labels");
+  labels.hidden = true;
+  card.insertBefore(labels, meta);
+  const key = cardCacheKey("issue", link.repo, number);
+  const fill = (row: IssueRow) => {
+    if (row.title) title.textContent = row.title;
+    const age = ghAge(row.updatedAt);
+    meta.textContent = [row.author, row.comments ? tr("{p1} 条评论", { p1: String(row.comments) }) : "", age ? ghAgeText(age) : ""]
+      .filter(Boolean)
+      .join(" · ");
+    const chips = labelChips(row.labels, CARD_LABELS);
+    labels.replaceChildren(...chips);
+    labels.hidden = chips.length === 0;
+  };
+  /** 缓存与懒加载两条入口共用：命中就当场填，没命中就等进了视口再问桥。 */
+  const cached = rowCache.get(key);
+  if (cached?.kind === "issue") {
+    fill(cached.issue);
+    return card;
+  }
+  const run = () => {
+    void hydrate(key, link.repo, number, "issue").then((row) => {
+      if (!card.isConnected) return;
+      if (row?.kind === "issue") {
+        fill(row.issue);
+        return;
+      }
+      // 跟 PR 卡一样：取不到别伪装成已有内容，写明这是取不到。
+      card.classList.add("ghlink-err");
+      meta.textContent = tr("取不到标题，点开看");
+    });
+  };
+  const io = ensureObserver();
+  if (io) {
+    waiting.set(card, run);
+    io.observe(card);
+  } else run();
+  return card;
+}
+
 function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTMLElement {
   const card = el("button", "ghlink") as HTMLButtonElement;
   card.type = "button";
@@ -132,17 +189,24 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
 
   const number = Number(link.id);
   const isPull = link.kind === "pull" && Number.isFinite(number) && number > 0;
+  const isIssue = link.kind === "issue" && Number.isFinite(number) && number > 0;
   /** 号是正文里猜的（`PR #669`）：仓库要会话补全，也得桥确认是真 PR 才留卡。 */
   const guess = link.weak === true;
-  const keyOf = () => `${link.repo.toLowerCase()}#${number}`;
+  const keyOf = () => cardCacheKey("pull", link.repo, number);
   card.onclick = () => {
     // 猜测卡在会话仓库问回来之前只有号：这时点开只会把空仓库发给桥。
     if (isPull) {
       if (link.repo) hosts.open(link.repo, number);
       return;
     }
+    // issue 跟 PR 走同一个面板，只是落的视图不同；commit 没有只读详情可看，还是交给 GitHub 自己。
+    if (isIssue) {
+      if (link.repo) hosts.open(link.repo, number, "issue");
+      return;
+    }
     window.open(link.url, "_blank", "noopener");
   };
+  if (isIssue) return issueCard(card, link, number, title, meta);
   if (!isPull) {
     card.title = link.url;
     return card;
@@ -156,10 +220,17 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
   const affordance = reviewAffordance({ kind: link.kind, cardRepo: link.repo, sessionRepo: hosts.sessionRepo?.() ?? "" });
   const node = withReview(card, link, number, hosts, affordance);
-  const fillIt = (row: PullRow) => {
-    if (row.title) title.textContent = row.title;
-    const age = ghAge(row.updatedAt);
-    meta.textContent = [row.author, ghChurn(row.additions, row.deletions), age ? ghAgeText(age) : ""].filter(Boolean).join(" · ");
+  const fillIt = (row: CardRow) => {
+    if (row.kind === "issue") {
+      // 单行卡不重绘第二条分支：issue 卡由 issueCard() 自己填，能走到这里只剩防御。
+      if (row.issue.title) title.textContent = row.issue.title;
+      return;
+    }
+    if (row.pull.title) title.textContent = row.pull.title;
+    const age = ghAge(row.pull.updatedAt);
+    meta.textContent = [row.pull.author, ghChurn(row.pull.additions, row.pull.deletions), age ? ghAgeText(age) : ""]
+      .filter(Boolean)
+      .join(" · ");
   };
 
   let armed = false;
@@ -173,7 +244,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     }
     paintTitle();
     const run = () => {
-      void hydrate(keyOf(), link.repo, number).then((row) => {
+      void hydrate(keyOf(), link.repo, number, "pull").then((row) => {
         if (!node.isConnected) return;
         if (row) {
           fillIt(row);

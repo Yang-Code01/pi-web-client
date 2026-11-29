@@ -11,7 +11,22 @@
  */
 import { githubApi } from "./api.ts";
 import { createEl as el } from "./chat.ts";
-import { ghAge, ghAgeText, ghChurn, type GhSessionAccount, type GithubStateView, type PullDetailView, type PullRow } from "./github-shared.ts";
+import {
+  GH_TAB_KEY,
+  ghAge,
+  ghAgeText,
+  ghChurn,
+  issuePrompt,
+  tabFromStored,
+  type GhSessionAccount,
+  type GhTab,
+  type GithubStateView,
+  type IssueDetailView,
+  type IssueRow,
+  type PullDetailView,
+  type PullRow,
+} from "./github-shared.ts";
+import { labelChips } from "./gh-labelchip.ts";
 import { errText, tr } from "./i18n/index.ts";
 import { renderGhCard, type GhCardActions, type GhCardData } from "./gh-setup.ts";
 import { renderMarkdown } from "./md.ts";
@@ -28,13 +43,17 @@ export interface GithubPanelHost {
   openExternal(url: string): void;
   /** 把一句话当成下一条用户消息发给当前会话（合并走这里，于是要过审批闸）。 */
   askAgent?(text: string): void;
+  /** 交接：只填进输入框，不发送（与 branchsheet 的「交给 agent」同一语义）。 */
+  prefill?(text: string, name?: string): void;
+  /** 交接：新开一扇会话面板并预填首句。 */
+  newSessionWith?(text: string, name?: string): void;
   /** 「gh 没就绪」那张卡（D428）：数据和动作都由 app 的 store 给，面板不认识桥。 */
   ghCard?(): GhCardData | null;
   ghActions?: GhCardActions;
   onClose?(): void;
 }
 
-type View = "list" | "pull";
+type View = "list" | "pull" | "issue";
 
 const WIDTH_KEY = "pi.ghpW";
 const MIN_W = 380;
@@ -52,6 +71,11 @@ export class GithubPanel {
   private state: GithubStateView | null = null;
   private detail: PullDetailView | null = null;
   private pulls: PullRow[] = [];
+  private issues: IssueRow[] = [];
+  /** 列表页签：PR 与 issue 各一份，选中项记住（同一台机器上翻在哪一侧是个稳定偏好）。 */
+  private tab: GhTab = tabFromStored(localStorage.getItem(GH_TAB_KEY));
+  /** issue 详情；`kind: "pull"` 的响应会被转成 `detail`，不会落在这里。 */
+  private issueDetail: IssueDetailView | null = null;
   private error = "";
   private busy = false;
   private seq = 0;
@@ -67,8 +91,8 @@ export class GithubPanel {
     return this.root !== null;
   }
 
-  /** 打开面板。`number` 有值就进详情，否则停在列表。 */
-  async open(opts: { repo?: string; number?: number } = {}): Promise<void> {
+  /** 打开面板。`number` 有值就进详情（`kind` 说进哪一种），否则停在列表。 */
+  async open(opts: { repo?: string; number?: number; kind?: "pull" | "issue" } = {}): Promise<void> {
     if (!this.root) this.mount();
     const prevRepo = this.repo;
     this.repo = opts.repo || this.repo;
@@ -76,8 +100,11 @@ export class GithubPanel {
     // 而且这次请求一失败，旧内容会一直挂在面板上（列表行那条路径一直是对的，这里是漏的）。
     const switched = (opts.number ?? 0) !== this.number || this.repo !== prevRepo;
     this.number = opts.number ?? 0;
-    if (switched) this.detail = null;
-    this.view = this.number ? "pull" : "list";
+    if (switched) {
+      this.detail = null;
+      this.issueDetail = null;
+    }
+    this.view = this.number ? (opts.kind === "issue" ? "issue" : "pull") : "list";
     this.error = "";
     await this.reload();
   }
@@ -160,10 +187,27 @@ export class GithubPanel {
       if (this.view === "pull" && this.number) {
         this.detail = await githubApi.pull(sessionId, cwd, this.number, this.repo || undefined);
         if (seq !== this.seq) return;
+      } else if (this.view === "issue" && this.number) {
+        const detail = await githubApi.issue(sessionId, cwd, this.number, this.repo || undefined);
+        if (seq !== this.seq) return;
+        if (detail.kind === "pull") {
+          // issue 号与 PR 号共用一套编号：这个号其实是一只 PR，改走 PR 详情，
+          // 硬当 issue 画会少掉文件清单、checks 与合并入口，读起来像一张残页。
+          this.view = "pull";
+          this.detail = await githubApi.pull(sessionId, cwd, this.number, this.repo || undefined);
+          if (seq !== this.seq) return;
+        } else {
+          this.issueDetail = detail;
+        }
       } else {
         // 列表要跟着头部的仓库走：从别的仓库的链接卡进来时，`this.repo` 才是那个仓库，
         // 不传它就变成「头写 A 仓、内容是本仓的 PR」。
-        this.pulls = this.repo || state.repo ? (await githubApi.pulls(sessionId, cwd, this.repo || undefined)).pulls : [];
+        const known = this.repo || state.repo;
+        if (this.tab === "issues") {
+          this.issues = known ? (await githubApi.issues(sessionId, cwd, this.repo || undefined)).issues : [];
+        } else {
+          this.pulls = known ? (await githubApi.pulls(sessionId, cwd, this.repo || undefined)).pulls : [];
+        }
         if (seq !== this.seq) return;
       }
       this.error = "";
@@ -188,31 +232,44 @@ export class GithubPanel {
 
   private headCells(): HTMLElement[] {
     const cells: HTMLElement[] = [];
-    if (this.view === "pull") {
+    if (this.view !== "list") {
       const back = el("button", "ghp-icon ghp-back", "←") as HTMLButtonElement;
-      back.title = tr("回到 PR 列表");
+      back.title = this.view === "issue" ? tr("回到 issue 列表") : tr("回到 PR 列表");
       back.onclick = () => {
+        const wasIssue = this.view === "issue";
         this.view = "list";
         this.number = 0;
         this.detail = null;
+        this.issueDetail = null;
+        // 从来处回去：从 issue 详情按回，落到的是 issue 页签，而不是「上次记住的那一侧」。
+        if (wasIssue) this.setTab("issues");
         void this.reload();
       };
       cells.push(back);
     }
-    const title = el("div", "ghp-headline");
-    const name = this.view === "pull" && this.detail ? `#${this.detail.pull.number}` : tr("我的 PR");
-    title.append(el("span", "ghp-title", name));
     const repo = this.repo || this.state?.repo || "";
-    if (repo) title.append(el("span", "ghp-repo", repo));
+    const title = el("div", "ghp-headline");
+    // 列表视图的标题就是仓库名：页签已经说清了这一侧是 PR 还是 issue，
+    // 再写「我的 PR」既和页签重复、又因为列表本来就不按作者过滤而不准。
+    const name =
+      this.view === "pull" && this.detail
+        ? `#${this.detail.pull.number}`
+        : this.view === "issue" && this.number
+          ? `#${this.number}`
+          : repo || "GitHub";
+    title.append(el("span", "ghp-title", name));
+    if (repo && this.view !== "list") title.append(el("span", "ghp-repo", repo));
     cells.push(title);
     cells.push(this.accountChip());
 
     const url =
       this.view === "pull" && this.detail
         ? this.detail.pull.url
-        : repo
-          ? `https://github.com/${repo}/pulls`
-          : "";
+        : this.view === "issue" && this.issueDetail
+          ? this.issueDetail.issue?.url ?? ""
+          : repo
+            ? `https://github.com/${repo}/${this.tab === "issues" ? "issues" : "pulls"}`
+            : "";
     if (url) {
       const open = el("button", "ghp-open", tr("在 GitHub 打开")) as HTMLButtonElement;
       open.onclick = () => this.host.openExternal(url);
@@ -362,6 +419,7 @@ export class GithubPanel {
       return cells;
     }
     if (this.view === "pull") cells.push(...this.detailCells());
+    else if (this.view === "issue") cells.push(...this.issueCells());
     else cells.push(...this.listCells());
     return cells;
   }
@@ -379,9 +437,80 @@ export class GithubPanel {
   }
 
   private listCells(): HTMLElement[] {
-    if (this.busy && this.pulls.length === 0) return [el("div", "ghp-empty", tr("正在读 PR…"))];
-    if (this.pulls.length === 0) return [el("div", "ghp-empty", tr("这个仓库没有开着的 PR。"))];
-    return this.pulls.map((pr) => this.listRow(pr));
+    // 页签在列表最上头，跟内容一起重画：切页签只换内容，页签本身不动位置。
+    const cells: HTMLElement[] = [this.tabBar()];
+    if (this.tab === "issues") {
+      if (this.busy && this.issues.length === 0) cells.push(el("div", "ghp-empty", tr("正在读 issue…")));
+      else if (this.issues.length === 0) cells.push(el("div", "ghp-empty", tr("这个仓库没有开着的 issue。")));
+      else cells.push(...this.issues.map((it) => this.issueRow(it)));
+      return cells;
+    }
+    if (this.busy && this.pulls.length === 0) cells.push(el("div", "ghp-empty", tr("正在读 PR…")));
+    else if (this.pulls.length === 0) cells.push(el("div", "ghp-empty", tr("这个仓库没有开着的 PR。")));
+    else cells.push(...this.pulls.map((pr) => this.listRow(pr)));
+    return cells;
+  }
+
+  /** PR / Issue 两颗页签。选中项写进 `localStorage`，下次开面板还是上次那一侧。 */
+  private tabBar(): HTMLElement {
+    const bar = el("div", "ghp-tabs");
+    const tab = (id: GhTab, label: string) => {
+      const b = el("button", `ghp-tab${this.tab === id ? " on" : ""}`, label) as HTMLButtonElement;
+      b.type = "button";
+      b.setAttribute("aria-selected", this.tab === id ? "true" : "false");
+      b.onclick = () => this.switchTab(id);
+      return b;
+    };
+    // 「PR」「Issue」是 GitHub 自己的名字，三种语言里都用原词，不走 tr（否则词典里多两条同值噪音）。
+    bar.append(tab("pulls", "PR"), tab("issues", "Issue"));
+    return bar;
+  }
+
+  private switchTab(tab: GhTab): void {
+    if (this.tab === tab) return;
+    this.setTab(tab);
+    // 另一侧的数据可能还是上一次读的：切过去必须重读，不能拿旧的冒充。
+    void this.reload();
+  }
+
+  /** 认下这一侧并记住；重读由调用方决定（详情页按回只是换页签，不用另发一次请求之前的等待）。 */
+  private setTab(tab: GhTab): void {
+    this.tab = tab;
+    try {
+      localStorage.setItem(GH_TAB_KEY, tab);
+    } catch {
+      /* 隐私模式 / 配额满：记不住就记不住，这侧仍然能用 */
+    }
+  }
+
+  /** issue 行：号 + 标题 + 标签 + 作者/评论数/时间。形状跟 PR 行一样，眼睛不用重新学一遍。 */
+  private issueRow(it: IssueRow): HTMLElement {
+    const row = el("button", "ghp-row") as HTMLButtonElement;
+    row.type = "button";
+    const top = el("div", "ghp-row-top");
+    top.append(el("span", "ghp-num", `#${it.number}`), el("span", "ghp-row-title", it.title));
+    row.append(top);
+    const chips = labelChips(it.labels, 3);
+    if (chips.length) {
+      const labels = el("div", "ghp-row-labels");
+      labels.append(...chips);
+      row.append(labels);
+    }
+    const age = ghAge(it.updatedAt);
+    const meta = el("div", "ghp-row-meta");
+    meta.append(
+      el("span", undefined, [it.author || "—", it.comments ? tr("{p1} 条评论", { p1: String(it.comments) }) : "", age ? ghAgeText(age) : ""]
+        .filter(Boolean)
+        .join(" · ")),
+    );
+    row.append(meta);
+    row.onclick = () => {
+      this.view = "issue";
+      this.number = it.number;
+      this.issueDetail = null;
+      void this.reload();
+    };
+    return row;
   }
 
   private listRow(pr: PullRow): HTMLElement {
@@ -518,6 +647,89 @@ export class GithubPanel {
     const openDiff = el("button", "ghp-btn", tr("在 GitHub 看差异 ↗")) as HTMLButtonElement;
     openDiff.onclick = () => this.host.openExternal(`${d.pull.url}/files`);
     foot.append(openDiff, el("span", "ghp-foot-note", tr("合并会走审批闸")));
+    cells.push(foot);
+    return cells;
+  }
+
+  /**
+   * issue 详情：同一套报告版式（kicker → 标题 → 署名 → 正文 → 讨论 → 出口），
+   * 但没有文件清单、没有 checks —— issue 说的是一件事，不是一串改动。
+   *
+   * 底部两颗交接钮**只预填不发送**：这里交出去的是读与打算改什么，不是已经想好的动作；
+   * 直接发一条 steer 进去等于替用户开了口，而合并那颗敢直接发是因为它本来就是一条命令。
+   */
+  private issueCells(): HTMLElement[] {
+    const d = this.issueDetail;
+    if (!d || !d.issue) return [el("div", "ghp-empty", tr("正在读 issue…"))];
+    const it = d.issue;
+    const cells: HTMLElement[] = [];
+
+    const kicker = el("div", "ghp-kicker");
+    kicker.append(el("span", "ghp-kicker-num", `#${it.number}`), el("span", "ghp-kicker-sep", "·"));
+    kicker.append(el("span", `ghp-kicker-state ${d.state}`, d.state === "open" ? tr("打开") : tr("已关闭")));
+    const chips = labelChips(it.labels, 4);
+    if (chips.length) kicker.append(el("span", "ghp-kicker-sep", "·"), ...chips);
+    cells.push(kicker);
+
+    cells.push(el("h2", "ghp-doc-title", it.title));
+
+    const by = el("div", "ghp-doc-by");
+    by.append(el("span", undefined, it.author || "—"));
+    const age = ghAge(it.updatedAt);
+    if (age) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, tr("{p1}更新", { p1: ghAgeText(age) })));
+    const n = d.comments.length;
+    if (n) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, tr("{p1} 条评论", { p1: String(n) })));
+    cells.push(by, el("div", "ghp-rule"));
+
+    if (d.body.trim()) {
+      const doc = el("div", "ghp-doc");
+      doc.append(renderMarkdown(d.body, { doc: true }));
+      cells.push(doc);
+    } else {
+      cells.push(el("div", "ghp-hint", tr("这个 issue 没有写描述")));
+    }
+
+    if (n) {
+      const sec = el("section", "ghp-commentsec");
+      const ch = el("div", "ghp-h");
+      ch.append(el("span", "ghp-h-t", tr("评论 · {p1}", { p1: String(n) })));
+      if (d.commentsTruncated) ch.append(el("span", "ghp-h-more", tr("后面的没取到，列表不全")));
+      sec.append(ch);
+      const thread = el("div", "ghp-thread");
+      for (const c of d.comments) {
+        const when = ghAge(c.at);
+        const post = el("div", "ghp-post");
+        const head = el("div", "ghp-post-head");
+        head.append(el("b", undefined, c.author || "—"));
+        if (when) head.append(el("span", undefined, ghAgeText(when)));
+        const body = el("div", "ghp-post-body");
+        body.append(renderMarkdown(c.body));
+        post.append(head, body);
+        thread.append(post);
+      }
+      sec.append(thread);
+      cells.push(sec);
+    }
+
+    const foot = el("div", "ghp-foot");
+    if (d.state === "open") {
+      // 已关闭的 issue 不接交棒：「去改这个已关闭的东西」是一道要人先想清楚的题，不靠一颗钮代答。
+      const text = issuePrompt(it.url);
+      if (this.host.prefill) {
+        const mine = el("button", "ghp-merge", tr("交给当前会话")) as HTMLButtonElement;
+        mine.onclick = () => this.host.prefill?.(text, `issue-${it.number}`);
+        foot.append(mine);
+      }
+      if (this.host.newSessionWith) {
+        const fresh = el("button", "ghp-btn", tr("新会话")) as HTMLButtonElement;
+        fresh.onclick = () => this.host.newSessionWith?.(text, `issue-${it.number}`);
+        foot.append(fresh);
+      }
+    }
+    const out = el("button", "ghp-btn", tr("在 GitHub 打开 ↗")) as HTMLButtonElement;
+    out.onclick = () => this.host.openExternal(it.url);
+    foot.append(out);
+    if (d.state === "open") foot.append(el("span", "ghp-foot-note", tr("只填进输入框，不自动发送")));
     cells.push(foot);
     return cells;
   }

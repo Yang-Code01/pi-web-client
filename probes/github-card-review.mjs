@@ -7,6 +7,7 @@
  *   3. 判据到了：同仓卡的钮可点；跨仓卡灰掉、title 写明两个仓库；issue 卡根本没有这颗钮。
  *   4. 点同仓卡的钮：右栏切到「代码评审」、号填好、**没开跑**、GitHub 面板关掉、右栏从折叠变展开。
  *   5. 点跨仓卡的灰钮：什么都不发生。
+ *   6. issue 卡（#769）：点开落右栏 issue 详情、标签画在卡上、交接只预填不发送、页签记住 issue。
  *
  * 为什么不驱动 `github.pr` 那一帧：「建完 PR 自动开面板」是壳看见子进程跑 `gh pr create` 之后发的帧，
  * 假 gh 顶不出真实会话里的那一轮（要真模型）。那一条的判断逻辑只有 `githubFeature()` 一处，
@@ -183,9 +184,50 @@ try {
 
   // 标题那一行由 `/api/github/card` 填。真打 GitHub 会让这条探针依赖网络与一个不存在的仓库，
   // 所以直接给一行固定的：这层不在本探针要验的行为里。
+  // issue 列表 / 详情（#769）：也挂在路由上，探针不依赖真 GitHub 上 acme/widgets 有没有 issue 7。
+  const issueRow = {
+    number: 7,
+    title: "issue 卡片也要能点开预览",
+    author: "acme",
+    labels: [
+      { name: "enhancement", color: "a2eeef" },
+      { name: "ready-for-agent", color: "0e8a16" },
+    ],
+    comments: 1,
+    updatedAt: new Date(Date.now() - 26 * 60_000).toISOString(),
+    url: "https://github.com/acme/widgets/issues/7",
+  };
+  await page.route(/\/api\/github\/issues\?/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, repo: "acme/widgets", login: "acme", anonymous: false, issues: [issueRow] }),
+    }),
+  );
+  await page.route(/\/api\/github\/issue\?/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        kind: "issue",
+        issue: issueRow,
+        body: "现在点开直接跳浏览器，希望也能在右栏里读。\n\n- 正文要看全\n- 评论也列出来",
+        state: "open",
+        stateReason: null,
+        comments: [{ author: "bob", body: "同意，顺手把页签也加上。", at: new Date(Date.now() - 10 * 60_000).toISOString() }],
+      }),
+    }),
+  );
+
   await page.route("**/api/github/card*", (route) => {
     const url = new URL(route.request().url());
     const number = Number(url.searchParams.get("number")) || 0;
+    // issue 卡也要拿真标题与标签：同一个端点靠 kind 分开（同号 PR / issue 不能互相贴）。
+    if (url.searchParams.get("kind") === "issue") {
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, issue: { ...issueRow, number } }),
+      });
+    }
     route.fulfill({
       contentType: "application/json",
       // 桥对「这个号不是 PR」的回答就是 pull: null（不是 404），正文里猜出来的卡按它撤。
@@ -296,6 +338,50 @@ try {
   await foreignBtn.evaluate((el) => el.click());
   await sleep(300);
   check("点灰钮什么都不发生", (await tab.getAttribute("aria-selected")) === before && (await page.locator(".ghp").count()) === 0, "");
+
+  // ------------------------------------------------ 5b) issue 卡：点开在右栏预览（#769）
+  await until(async () => (await issueCard.locator(".gh-label").count()) >= 2, 15000, "issue card labels");
+  check("issue 卡补上了真标签（不是只有仓库名）", (await issueCard.locator(".gh-label").count()) >= 2, "");
+  const chipBg = await issueCard.locator(".gh-label").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  check("标签用的是 GitHub 的色卡当底", chipBg !== "rgba(0, 0, 0, 0)", chipBg);
+
+  const usersBefore = await page.locator(".msg.user").count();
+  const pagesBefore = context.pages().length;
+  await issueCard.click();
+  await page.locator(".ghp").waitFor({ timeout: 15000 });
+  check("点 issue 卡开的是右栏面板，没有新开浏览器标签", context.pages().length === pagesBefore, "");
+  await page.locator(".ghp .ghp-doc-title").waitFor({ timeout: 15000 });
+  check("详情标题是 issue 的真标题", ((await page.locator(".ghp .ghp-doc-title").textContent()) ?? "").includes("点开预览"), "");
+  const kicker = (await page.locator(".ghp .ghp-kicker").textContent()) ?? "";
+  check("kicker 写清号与状态", kicker.includes("#7") && kicker.includes("打开"), kicker);
+  check("评论列出来了", (await page.locator(".ghp .ghp-post").count()) === 1, "");
+  check("issue 详情不画 PR 的文件清单", (await page.locator(".ghp .ghp-filesec").count()) === 0, "");
+  const footText = (await page.locator(".ghp .ghp-foot").textContent()) ?? "";
+  check(
+    "底部有两颗交接钮与外链",
+    footText.includes("交给当前会话") && footText.includes("新会话") && footText.includes("在 GitHub 打开"),
+    footText,
+  );
+  check("写明只预填、不自动发送", footText.includes("只填进输入框，不自动发送"), "");
+
+  await page.locator(".ghp .ghp-merge").click();
+  const draft = await page.locator(".composer-input textarea").first().inputValue();
+  check("「交给当前会话」把 issue URL 填进输入框", draft.includes("https://github.com/acme/widgets/issues/7"), draft.slice(0, 100));
+  check("点了交接也没有替用户发消息", (await page.locator(".msg.user").count()) === usersBefore, "");
+
+  await page.locator(".ghp .ghp-back").click();
+  await page.locator(".ghp .ghp-tabs").waitFor({ timeout: 10000 });
+  const issueTab = page.locator(".ghp .ghp-tab", { hasText: "Issue" });
+  check("从 issue 详情按回，落到 issue 页签", (await issueTab.getAttribute("aria-selected")) === "true", "");
+  check("页签记住了 issue", (await page.evaluate(() => localStorage.getItem("pi.ghpTab"))) === "issues", "");
+  // 列表是重读回来的（back 会等一次 /api/github/issues）：等到行真的画出来再断言，不是当场数。
+  await until(async () => (await page.locator(".ghp .ghp-row").count()) === 1, 10000, "issue rows").catch(() => {});
+  check("issue 列表有行（读的是 /api/github/issues）", (await page.locator(".ghp .ghp-row").count()) === 1, "");
+  const panelBox = await page.locator(".ghp").boundingBox();
+  check("面板在视口里（底部没被推出屏幕）", panelBox !== null && panelBox.y + panelBox.height <= 900, panelBox ? String(Math.round(panelBox.y + panelBox.height)) : "");
+  await page.screenshot({ path: path.join(SHOTS, "github-issue-preview.png") }).catch(() => {});
+  await page.locator(".ghp .ghp-close").click();
+  await page.locator(".ghp").waitFor({ state: "detached", timeout: 8000 });
 
   // ------------------------------------------------ 6) 设置里的默认值与持久化
   const openSettings = async () => {

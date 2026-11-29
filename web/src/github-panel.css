@@ -208,6 +208,35 @@
 
 .ghp-row-meta { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 行里的标签：最多三颗，多了折成 +N（与卡片同一套 chip） */
+.ghp-row-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* PR / Issue 页签：贴列表顶端，选中项压一道强调色下划线。
+   放在列表**里面**（不钉在头部）是因为头部的行位有限，而切页签只换内容不动外壳。 */
+.ghp-tabs {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ghp-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--faint);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 2px 0;
+  cursor: pointer;
+}
+
+.ghp-tab:hover { color: var(--text); }
+.ghp-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+
 /* ---------------------------------------------------------------- 详情（文档式）
 
    面板是一篇短报告：kicker → 大标题 → 署名行 → 描述全文 → 文件清单 → 讨论。
@@ -601,6 +630,29 @@
 }
 
 .ghlink-meta { font-size: 11px; color: var(--faint); }
+
+/* issue 卡上的标签行：放在 meta 之前，空的时候 `[hidden]` 不占位。
+   注意 `display: flex` 会盖掉 `hidden` 自带的 `display: none`，所以这条必须显式写回来。 */
+.ghlink-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.ghlink-labels[hidden] { display: none; }
+
+/* 标签 chip：GitHub 的色卡当底（颜色与字色由 inline style 给），没色时退回主题。 */
+.gh-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-label-more { background: transparent; color: var(--faint); padding: 0 2px; }
 /* 取标题失败：留一条看得见的痕迹（边框换色 + 文案在 meta 里），不要假装还在加载。 */
 .ghlink-err { border-left-color: var(--warn, #c08a2e); }
 .ghlink-err .ghlink-meta { color: var(--warn, #c08a2e); }

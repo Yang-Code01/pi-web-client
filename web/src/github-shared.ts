@@ -105,6 +105,107 @@ export interface PullsView {
   pulls: PullRow[];
 }
 
+/** GitHub 给标签的原色（6 位十六进制、不带 `#`），页面据此上色。 */
+export interface IssueLabel {
+  name: string;
+  color: string;
+}
+
+/** 列表里的一行 issue。与桥的 `IssueRow` 逐字对应。 */
+export interface IssueRow {
+  number: number;
+  title: string;
+  author: string;
+  labels: IssueLabel[];
+  /** 评论条数（GitHub 的 `comments`，不含 timeline 事件）。 */
+  comments: number;
+  updatedAt: string;
+  url: string;
+}
+
+export interface IssueComment {
+  author: string;
+  body: string;
+  at: string;
+}
+
+/**
+ * issue 详情。`kind` 不总是 `issue`：GitHub 把 PR 也算 issue，`/issues/12` 可能返回一只 PR。
+ * 那种情况桥给 `kind: "pull"`，页面改走 PR 详情，免得画出半截空白。
+ */
+export interface IssueDetailView {
+  ok: boolean;
+  kind: "issue" | "pull";
+  issue: IssueRow | null;
+  body: string;
+  /** open / closed。已关闭的 issue 也能看详情，页头写「已关闭」。 */
+  state: string;
+  /** GitHub 的 `state_reason`：completed / not_planned / reopened / null。 */
+  stateReason: string | null;
+  /** 只列评论，不拉 timeline 事件（评论在 timeline 里会重复出现）。 */
+  comments: IssueComment[];
+  /** 这条评论流没读全（翻页中途出错、或翻到页数上限）。 */
+  commentsTruncated?: boolean;
+}
+
+export interface IssuesView {
+  ok: boolean;
+  repo: string;
+  login: string | null;
+  anonymous: boolean;
+  /** 已经滤掉带 `pull_request` 的行：GitHub 的 `/issues` 会把 PR 一起返回。 */
+  issues: IssueRow[];
+}
+
+/** 面板列表停在哪一页签。值进 localStorage，所以是稳定 id、不翻译。 */
+export type GhTab = "pulls" | "issues";
+
+/** 面板列表页签的记忆键（全局一条，不按仓库分）。 */
+export const GH_TAB_KEY = "pi.ghpTab";
+
+/** 脏值 / 没存过一律回落 `pulls`：新用户第一眼看到的仍是 PR 列表。 */
+export function tabFromStored(value: string | null): GhTab {
+  return value === "issues" ? "issues" : "pulls";
+}
+
+/**
+ * 链接卡的缓存键：PR 与 issue 共用一套编号，同号必须分开存，否则 PR #12 的标题会贴到 issue #12 上。
+ * 仓库名不分大小写，键里统一小写。
+ */
+export function cardCacheKey(kind: "pull" | "issue", repo: string, number: number): string {
+  return `${kind}:${(repo ?? "").toLowerCase()}#${number}`;
+}
+
+/** 卡片与列表上最多露几个标签，余下压成 `+N`。 */
+export function issueLabelsShown(labels: IssueLabel[], max = 2): { shown: IssueLabel[]; more: number } {
+  const all = Array.isArray(labels) ? labels.filter((l) => l && l.name) : [];
+  return { shown: all.slice(0, Math.max(0, max)), more: Math.max(0, all.length - max) };
+}
+
+/**
+ * 标签底色上该用什么色的字：GitHub 的标签色是浅色居多，白字在 `#d4c5f9` 上读不出来。
+ * 按 sRGB 相对亮度切一刀（0.5），深底白字、浅底黑字；颜色不认识时交给主题的 `--text`。
+ */
+export function labelInk(color: string): string {
+  const m = /^([0-9a-f]{6})$/i.exec(String(color ?? "").replace(/^#/, ""));
+  if (!m) return "var(--text)";
+  const n = parseInt(m[1], 16);
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const l = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return l > 0.5 ? "#1f2328" : "#f0f3f6";
+}
+
+/**
+ * 「交给 agent 读这条 issue」那句话。只带 URL 与一句指令：
+ * 标题会过期、正文贴进来是旧快照且吃上下文 —— agent 自己用 `gh` 读到的才是最新。
+ */
+export function issuePrompt(url: string): string {
+  return tr("读一下 {p1}，先看正文与评论，给我要点、影响面与打算怎么改，我确认后再动手。", { p1: url });
+}
+
 /** 面板要认的那些 GitHub 链接。与桥的 `seenLinks()` 同一条正则口径。 */
 export type GhLinkKind = "pull" | "issue" | "commit";
 
