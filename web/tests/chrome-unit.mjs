@@ -102,9 +102,8 @@ test("chromeFrom：只收白名单里的布尔值", () => {
 
 test("labelsOn：只有显式 false 算关，其余一律当开（D464）", () => {
   assert.equal(labelsOn(false), false, "关掉");
+  // 页面只认一个布尔：桥端文件里没这个键、或桥太旧根本不发，都必须是「显示名称」（上面的 undefined 就是这一条）。
   for (const v of [undefined, null, true, "false", 0, 1, {}, [], "off"]) assert.equal(labelsOn(v), true, `意外当成关：${JSON.stringify(v)}`);
-  // 页面只认一个布尔：桥端文件里没这个键、或桥太旧根本不发，都必须是「显示名称」。
-  assert.equal(labelsOn(undefined), true, "旧桥 / 缺键 = 默认开");
 });
 
 test("uiPrefsFrom：hello / ui 两份帧共用这一个入口（D464）", () => {

@@ -98,10 +98,16 @@ check(JSON.stringify(disk()) === JSON.stringify({ chrome: { terminal: false }, l
 
 p = extmgr.writeUiPrefs({ labels: true });
 check(p.labels === true && disk().labels === undefined, "写 true 等于回默认：键从文件里消失");
+// null 这条要先让文件里真有 `labels:false`，否则「键不见了」是上一步留下的、断的是空条件。
+p = extmgr.writeUiPrefs({ labels: false });
+check(p.labels === false && disk().labels === false, "（为下一条铺路）先写回 false");
 p = extmgr.writeUiPrefs({ labels: null });
-check(p.labels === true && disk().labels === undefined, "null 删键（线上表达回默认）");
+check(p.labels === true && disk().labels === undefined, "null 把已经写下的 false 删掉（线上表达回默认）");
+// 非布尔同理：先写回 false，再发一个字符串，键必须原样留着。
+p = extmgr.writeUiPrefs({ labels: false });
+check(p.labels === false && disk().labels === false, "（为下一条铺路）再写回 false");
 p = extmgr.writeUiPrefs({ labels: "false" });
-check(p.labels === true && disk().labels === undefined, `非布尔 patch 被忽略 (${JSON.stringify(disk())})`);
+check(p.labels === false && disk().labels === false, `非布尔 patch 被忽略（既不改值、也不删键）(${JSON.stringify(disk())})`);
 
 // ------------------------------------------------------------------ B. WS 协议
 log("B. hello / ui.set / 广播");
@@ -214,8 +220,10 @@ try {
   await onC;
   check(ui.ui.labels === true && disk().labels === undefined, `打开回到默认：键删掉、广播给所有连接 (${JSON.stringify(disk())})`);
 
+  ui = await a.ask({ type: "ui.set", labels: false }, (m) => m.type === "ui", "ui.set labels off again");
+  check(ui.ui.labels === false && disk().labels === false, "再关一次：广播与文件都回到 false（为下一条铺路）");
   ui = await a.ask({ type: "ui.set", labels: null }, (m) => m.type === "ui", "ui.set labels delete");
-  check(ui.ui.labels === true && disk().labels === undefined, "null 删键后仍是开、文件里没有该键");
+  check(ui.ui.labels === true && disk().labels === undefined, "null 把已经写下的 false 删掉：广播回默认、文件里没有该键");
 
   const before = fs.readFileSync(UI, "utf8");
   const refused = await pub.ask({ type: "ui.set", chrome: { terminal: false } }, (m) => m.type === "need-stepup", "public ui.set");
