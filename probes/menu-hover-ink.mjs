@@ -137,7 +137,11 @@ const audit = (page, rootSel) =>
           if (c && c[3] > 0) bg = over(c, bg);
         }
         let op = 1;
-        for (const n of chain) op *= Number(getComputedStyle(n).opacity) || 1;
+        for (const n of chain) {
+          const v = Number(getComputedStyle(n).opacity);
+          /* `|| 1` 会把 opacity: 0（淡出中 / 已隐藏）当成 1，把一条根本看不见的行算成「看得见且够对比」。 */
+          op *= Number.isFinite(v) ? v : 1;
+        }
         const fg = parse(getComputedStyle(el).color) ?? [255, 255, 255, 1];
         const ink = over([fg[0], fg[1], fg[2], fg[3] * op], bg);
         items.push({
@@ -216,14 +220,19 @@ try {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ passphrase: PASS }),
   });
+  if (!login.ok) throw new Error(`/api/login ${login.status}：${(await login.text()).slice(0, 200)}`);
   const [cookieName, cookieValue] = (login.headers.get("set-cookie") ?? "").split(";")[0].split("=");
   const token = fs.readFileSync(path.join(STATE, "notify-token"), "utf8").trim();
-  const push = (title, body) =>
-    fetch(`${BASE}/api/notify`, {
+  /* 推提醒失败要把状态码与回包带出来：只看「超时：.remind-bell」排查不出是 403 还是 400。 */
+  const push = async (title, body) => {
+    const res = await fetch(`${BASE}/api/notify`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-notify-token": token },
       body: JSON.stringify({ title, body, source: "构建" }),
     });
+    if (!res.ok) throw new Error(`/api/notify ${res.status}：${(await res.text()).slice(0, 200)}`);
+    return res;
+  };
   // 提醒是全局状态（点过就读了），所以每一轮主题都现推几条新的，别指望上一轮剩下的。
   let batch = 0;
 
@@ -246,8 +255,13 @@ try {
     page.on("pageerror", (e) => console.log("  page error:", e.stack ?? e.message));
     await page.route("**/api/jira/**", async (route) => {
       const p = new URL(route.request().url()).pathname;
-      const body = JIRA_ROUTES[p] ? JIRA_ROUTES[p](route.request().url()) : p.endsWith("/download") || p.endsWith("/downloaded") ? { dir: "", items: [] } : {};
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+      const stub = JIRA_ROUTES[p];
+      if (stub) {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stub(route.request().url())) });
+        return;
+      }
+      const download = p.endsWith("/download") || p.endsWith("/downloaded");
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(download ? { dir: "", items: [] } : {}) });
     });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-act="jira"]', { timeout: 20000 });
@@ -319,6 +333,13 @@ try {
     await settled.hover();
     await sleep(180);
     const settledAudit = await audit(page, ".remind-pop .remind-row.settled");
+    /* 已读行也要验底色：`.remind-row.settled` 若被 reminders.css 的 `--panel-2` 抢回背景，
+       光量字色会「暗字落在浅底上照样 ≥ 3」而漏掉本次要守的回归。 */
+    check(
+      `${label}：已读行 hover 的底色是强调色`,
+      rgbKey(settledAudit.hoverBg) === rgbKey(accentRgb),
+      `${settledAudit.hoverBg} vs --accent ${accentRgb}`,
+    );
     check(`${label}：已读行 hover 后至少两处字可量`, settledAudit.items.length >= 2, describe(settledAudit.items));
     for (const it of settledAudit.items) check(`${label}：已读行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg} / 不透明度 ${it.opacity}）`);
     await shotOf(".remind-pop", "remind-settled");
