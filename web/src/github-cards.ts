@@ -114,6 +114,17 @@ function ensureObserver(): IntersectionObserver | null {
   return observer;
 }
 
+/** 进视口再跑一次（卡片懒加载）：没有 IntersectionObserver 就直接跑。 */
+function whenVisible(card: HTMLElement, run: () => void): void {
+  const io = ensureObserver();
+  if (!io) {
+    run();
+    return;
+  }
+  waiting.set(card, run);
+  io.observe(card);
+}
+
 function hydrate(key: string, repo: string, number: number, kind: "pull" | "issue"): Promise<CardRow | null> {
   const hit = rowCache.get(key);
   if (hit) return Promise.resolve(hit);
@@ -122,8 +133,12 @@ function hydrate(key: string, repo: string, number: number, kind: "pull" | "issu
   const p = githubApi
     .card(repo, number, kind)
     .then((r): CardRow | null => {
-      const row: CardRow | null =
-        kind === "pull" ? (r.pull ? { kind: "pull", pull: r.pull } : null) : r.issue ? { kind: "issue", issue: r.issue } : null;
+      let row: CardRow | null = null;
+      if (kind === "pull") {
+        if (r.pull) row = { kind: "pull", pull: r.pull };
+      } else if (r.issue) {
+        row = { kind: "issue", issue: r.issue };
+      }
       if (row) rowCache.set(key, row);
       return row;
     })
@@ -198,11 +213,7 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
       meta.textContent = tr("取不到标题，点开看");
     });
   };
-  const io = ensureObserver();
-  if (io) {
-    waiting.set(card, run);
-    io.observe(card);
-  } else run();
+  whenVisible(card, run);
   return card;
 }
 
@@ -291,11 +302,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
         meta.textContent = tr("取不到标题，点开看");
       });
     };
-    const io = ensureObserver();
-    if (io) {
-      waiting.set(card, run);
-      io.observe(card);
-    } else run();
+    whenVisible(card, run);
   };
 
   // 猜出来的卡要先过两道关，**再**看缓存：缓存命中会直接把卡画出来，两条判据一起被绕过。

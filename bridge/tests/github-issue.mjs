@@ -121,6 +121,18 @@ const server = http.createServer((req, res) => {
     }
     return send(403, { message: "API rate limit exceeded" });
   }
+  // Link 说还有下一页、但下一页是空的：到底了，别再问第三页。
+  if (url.pathname === "/repos/acme/hollow/issues") {
+    if (url.searchParams.get("page") === "1") {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        link: '<https://api.github.com/repos/acme/hollow/issues?page=2>; rel="next"',
+      });
+      res.end(JSON.stringify([rows.issue(31), ...Array.from({ length: 99 }, (_, i) => rows.pull(5000 + i))]));
+      return;
+    }
+    return send(200, []);
+  }
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
   if (url.pathname === "/repos/acme/demo/pulls/8") return send(200, rows.pull(8));
@@ -268,4 +280,14 @@ test("issue 列表：首页全是 PR、第二页撞额度，也是 200 + 没读�
   assert.deepEqual(r.body.issues, []);
   assert.equal(r.body.issuesTruncated, true);
   assert.equal(seen.filter((p) => p === "/repos/acme/pronly/issues").length, 2);
+});
+
+test("issue 列表：Link 还说有下一页但本页是空的，就当到底（不再问、也不标没读全）", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/hollow" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues.map((i) => i.number), [31]);
+  assert.equal(r.body.issuesTruncated, false);
+  // 只该打两页：第一页 + 空的那一页。
+  assert.equal(seen.filter((p) => p === "/repos/acme/hollow/issues").length, 2);
 });

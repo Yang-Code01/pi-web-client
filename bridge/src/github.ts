@@ -770,7 +770,7 @@ function cwdOf(url: URL, ctx: GithubCtx): string {
 /**
  * 列表与详情共用的那段上下文：会话目录、仓库、账号、令牌。
  * 四份抄写会在改鉴权或仓库回退口径时漏掉一处，于是「列表能看到、详情打不开」。
- * 这里不抛错：缺仓库的提示语各有各的口径（列表 409、详情 400），交给调用方。
+ * 缺仓库在这里就抛 409（列表与详情同一个口径），调用方只需要校验自己的参数。
  */
 async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ repo: string; pick: AccountPick; token: string | null }> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
@@ -791,7 +791,7 @@ async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Pro
 async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const { repo, pick, token } = await repoAccess(url, ctx);
   const number = Number(url.searchParams.get("number") ?? "");
-  if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
+  if (!Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 number");
   const [raw, files] = await Promise.all([
     request(ctx, token, `/repos/${repo}/pulls/${number}`),
     request(ctx, token, `/repos/${repo}/pulls/${number}/files?per_page=100`),
@@ -868,6 +868,11 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     firstPage = false;
     const raw = Array.isArray(pageRes.body) ? pageRes.body : [];
     rows.push(...raw.filter(isIssueOnly));
+    // 空页就是到底：`Link` 偶尔还会说下一页，照着问只会白打请求，还会把 truncated 误标成 true。
+    if (raw.length === 0) {
+      page = null;
+      break;
+    }
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
     const next = pageRes.nextPage;
     page = next !== null && !seen.has(next) ? next : null;

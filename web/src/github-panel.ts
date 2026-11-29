@@ -128,7 +128,9 @@ export class GithubPanel {
     }
     this.view = nextView;
     // 从来处回去：issue 链接卡进来的，就算这个号其实是 PR，按回也落到 issue 页签。
-    this.returnTab = this.number ? (kind === "issue" ? "issues" : "pulls") : null;
+    if (!this.number) this.returnTab = null;
+    else if (kind === "issue") this.returnTab = "issues";
+    else this.returnTab = "pulls";
     this.error = "";
     await this.reload();
   }
@@ -684,7 +686,12 @@ export class GithubPanel {
    */
   private issueCells(): HTMLElement[] {
     const d = this.issueDetail;
-    if (!d || !d.issue) return [el("div", "ghp-empty", tr("正在读 issue…"))];
+    if (!d || !d.issue) {
+      // 失败时 finally 已经把 busy 放掉，但 issueDetail 还是 null：再写「正在读」就永远在读了。
+      // 错误横幅由 bodyCells 统一画，这里不再重复一句自己。
+      if (this.error) return [];
+      return [el("div", "ghp-empty", tr("正在读 issue…"))];
+    }
     const it = d.issue;
     const cells: HTMLElement[] = [];
 
