@@ -118,7 +118,6 @@ export function accentFor(theme: ThemeId, accent: string, tone: AccentTone): { a
   return Object.hasOwn(mac, accent) ? mac[accent] : mac[DEFAULT_MAC_ACCENT];
 }
 
-/** 粗算相对亮度，只用来给强调色底挑黑字还是白字。 */
 /** WCAG 的相对亮度（0～1）。标签字色与强调色选字共用这一份，别各写一版。 */
 export function luminance(hex: string): number {
   const v = hex.replace("#", "");

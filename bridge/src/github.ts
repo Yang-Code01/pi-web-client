@@ -874,10 +874,15 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
       break;
     }
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
-    // 反过来，满页却没给 `Link` 时也得再问一页（代理 / 测试缝会剥掉这个头），
-    // 否则后面的 issue 会静默丢掉，页面还报「没有更多」。
-    const next: number | null = pageRes.nextPage ?? (raw.length >= ISSUE_PAGE_SIZE ? page + 1 : null);
-    page = next !== null && !seen.has(next) ? next : null;
+    // 没有 `Link` 时不能只拿「本页有没有 100 条」当末页判据：代理会把 `per_page` 压到 30 再剥掉
+    // `Link`，那一页是「短页」，照请求页长判会静默丢掉后面所有 issue。页长是 10 的整数倍
+    // （GitHub 的 30 / 50 / 100，或代理压出来的 30）就当它可能被截断了，再问一页确认：
+    // 空页即到底（不算没读全），有内容就继续，最多问满 ISSUE_LIST_PAGES 页。
+    const looksCapped = raw.length >= 30 && raw.length % 10 === 0;
+    const next: number | null = pageRes.nextPage;
+    if (next !== null && !seen.has(next)) page = next;
+    else if (next === null && looksCapped && seen.size < ISSUE_LIST_PAGES) page += 1;
+    else page = null;
   }
   json(res, 200, {
     ok: true,

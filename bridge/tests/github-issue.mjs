@@ -64,7 +64,11 @@ const server = http.createServer((req, res) => {
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   };
-  if (url.pathname === "/repos/acme/demo/issues") return send(200, [rows.issue(7), rows.pull(8)]);
+  if (url.pathname === "/repos/acme/demo/issues") {
+    // 只有一个短页：没有 Link，桥会再问一页确认到底。
+    if (Number(url.searchParams.get("page") ?? 1) > 1) return send(200, []);
+    return send(200, [rows.issue(7), rows.pull(8)]);
+  }
   if (url.pathname === "/repos/acme/demo/issues/7") return send(200, rows.issue(7));
   if (url.pathname === "/repos/acme/demo/issues/7/comments") {
     return send(200, [
@@ -86,7 +90,8 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => rows.pull(1000 + i))));
       return;
     }
-    return send(200, [rows.issue(11), rows.pull(1001)]);
+    if (url.searchParams.get("page") === "2") return send(200, [rows.issue(11), rows.pull(1001)]);
+    return send(200, []);
   }
   // 一只「永远还有下一页」的仓库：翻到页数上限仍全是 PR，列表必须说没读全。
   if (url.pathname === "/repos/acme/buried/issues") {
@@ -136,7 +141,18 @@ const server = http.createServer((req, res) => {
   // 代理剥掉了 Link：满页（100 条）没给 next，也得自己再问一页。
   if (url.pathname === "/repos/acme/nolink/issues") {
     if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 100 }, (_, i) => rows.pull(6000 + i)));
-    return send(200, [rows.issue(41)]);
+    if (url.searchParams.get("page") === "2") return send(200, [rows.issue(41)]);
+    return send(200, []);
+  }
+  // 上游把 per_page 压到 30 又剥掉 Link：短页也不能当末页。
+  if (url.pathname === "/repos/acme/capped/issues") {
+    if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(7000 + i)));
+    if (url.searchParams.get("page") === "2") return send(200, [rows.issue(51)]);
+    return send(200, []);
+  }
+  // 列表的 page>1 默认是空页（到底）：各用例自己覆盖需要第二页的那些仓库。
+  if (/\/repos\/[^/]+\/[^/]+\/issues$/.test(url.pathname) && Number(url.searchParams.get("page") ?? 1) > 1) {
+    return send(200, []);
   }
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
@@ -256,10 +272,7 @@ test("issue 列表：PR 占满前一页时继续翻，不许把名单滤成空�
     [11],
   );
   // 第二页真去要了：只取一页再本地滤，这条会红。
-  assert.deepEqual(
-    seen.filter((p) => p === "/repos/acme/crowded/issues"),
-    ["/repos/acme/crowded/issues", "/repos/acme/crowded/issues"],
-  );
+  assert.equal(seen.filter((p) => p === "/repos/acme/crowded/issues").length, 2);
 });
 
 test("issue 列表：翻到页数上限仍全是 PR 时，响应要标没读全", async () => {
@@ -303,5 +316,14 @@ test("issue 列表：满页但上游没给 Link，也要自己翻下一页，不
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.issues.map((i) => i.number), [41]);
   assert.equal(r.body.issuesTruncated, false);
+  // 第一页（满 100 条、无 Link）→ 第二页（1 条 issue，不像被截断，收工）。
   assert.equal(seen.filter((p) => p === "/repos/acme/nolink/issues").length, 2);
+});
+
+test("issue 列表：上游压小 per_page 又没 Link，短页也要继续翻（按实际页长，不按请求页长）", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/capped" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues.map((i) => i.number), [51]);
+  assert.equal(r.body.issuesTruncated, false);
 });
