@@ -350,6 +350,21 @@ try {
     (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "476px",
     "挂着循环动画时抓手照常拖（476px = 456+20，不抛 InvalidStateError）",
   );
+  // 这条样式标签得摘掉：它晚于 styles.css、选择器同是 `.sheet`，留着就把 `sheet-up` 顶掉了，
+  // 后面 5d 靠入场动画中途量偏移那一条会变成空跑（面板根本不动，差 0 怎么都成立）。
+  await page.evaluate(() => {
+    for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-pulse")) tag.remove();
+  });
+  // 5c-quater. `playbackRate` 归零的动画 `finish()` 也抛 InvalidStateError（spec 明文），同样得能拖。
+  await page.evaluate(() => {
+    const anim = document.querySelector(".sheet").animate([{ opacity: 1 }, { opacity: 0.9 }], { duration: 400 });
+    anim.playbackRate = 0;
+  });
+  await drag(20, 0);
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "496px",
+    "挂着 playbackRate=0 的动画时抓手照常拖（496px）",
+  );
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
@@ -370,6 +385,7 @@ try {
     // 显示出来那一刻入场动画（`sheet-up`，260ms）照样会演：**动画中途**也要贴着 ——
     // 首次挂载那轮 rAF 早就收工了，只靠 ResizeObserver 那一下（量在动画第一帧）会差一个位移。
     await new Promise((r) => setTimeout(r, 100));
+    const animName = getComputedStyle(panel).animationName;
     const mid = panel.getBoundingClientRect();
     const midGrip = grip.getBoundingClientRect();
     const midDy = Math.round(mid.bottom - midGrip.bottom);
@@ -377,6 +393,7 @@ try {
     const p = panel.getBoundingClientRect();
     const g = grip.getBoundingClientRect();
     return {
+      animName,
       midDy,
       w: Math.round(p.width),
       h: Math.round(p.height),
@@ -386,6 +403,10 @@ try {
   });
   ok(reopened.w === 600 && reopened.h === 430, `hidden 再显示后尺寸是拖过的 ${reopened.w}×${reopened.h}（期望 560+40 × 400+30）`);
   ok(reopened.dx === 0 && reopened.dy === 0, `hidden 再显示后抓手重新贴角（差 ${reopened.dx},${reopened.dy}）`);
+  ok(
+    reopened.animName === "sheet-up",
+    `5d 的前提成立：重开时演的是入场动画 ${reopened.animName}（被别的规则顶掉就成了空跑）`,
+  );
   ok(Math.abs(reopened.midDy) <= 2, `hidden 再显示后，入场动画**中途**抓手也贴着面板（差 ${reopened.midDy}）`);
 
   // ---------------------------------------------------------------- 5e. 挂上去的时候就是 hidden（内网通选文件浮层 / 随手问起步就是这种）
