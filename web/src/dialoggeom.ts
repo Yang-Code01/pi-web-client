@@ -685,6 +685,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
       place();
     },
     // `dragFloat` 的 `scale` 是「视觉 px → 面板 px」，与存盘同一套。
+    // 入场动画由 `dragFloat` 在按下时先演完，起点 rect 就是面板尺寸，不用另给布局尺寸（D463）。
     { scale: () => spaces().panel, inset: () => 0, pin: false, save },
   );
 

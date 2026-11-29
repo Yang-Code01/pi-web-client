@@ -413,14 +413,58 @@ try {
     return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom) };
   });
   ok(midGrip.dx === 0 && midGrip.dy === 0, `动画中途抓手也贴着（被缩小的）面板角（差 ${midGrip.dx},${midGrip.dy}）`);
-  // 动画演完 + 样式撤掉之后，视觉宽回到 516 —— 顺手确认 inline 没被后面哪一步改坏。
+  // 5c-bis. 同一刻**拖抓手**（不是按方向键）：按下就得先把入场动画演完，起点才是面板 px。
+  // 这一刻面板被 test-zoom-in 缩到 344；不演完就拿 rect 当起点，往回拖 60px 会存成 min 320。
+  // 现在 pointerdown 里 finish() 掉了动画（516），拖完是 456，动画也不会在后面再跳一下。
+  await drag(-60, 0);
+  const draggedMidAnim = await stored("settings");
+  ok(
+    draggedMidAnim && draggedMidAnim.w === 456 && draggedMidAnim.h === 360,
+    `动画中途拖抓手，起点是面板 px：${JSON.stringify(draggedMidAnim)}（期望 456×360 = 516−60；吃 rect 的会掉到 min 320）`,
+  );
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "456px",
+    "动画中途拖完 inline 宽也是面板 px（456px）",
+  );
+  // 这条测试页只挂了最小的 sheet 骨架（没有 mac-base.css），跑的是上面注入的 test-zoom-in（动 `transform`）。
+  // 所以要看的是 transform 回到 none，不是 `scale` 长属性（页面里压根没有 mac-window-in，那个永远是 none）。
+  ok(
+    (await page.evaluate(() => getComputedStyle(document.querySelector(".sheet")).transform)) === "none",
+    "按下抓手立刻把正在跑的入场动画演完（transform 回到 none；不 finish 会停在 .667 的 matrix）",
+  );
+  // 动画演完 + 样式撤掉之后，视觉宽回到 456 —— 顺手确认 inline 没被后面哪一步改坏。
   await page.evaluate(() => document.querySelector(".sheet").getAnimations().forEach((a) => a.play()));
   await page.waitForTimeout(700);
   await page.evaluate(() => {
     for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-zoom-in")) tag.remove();
   });
   const settled = await size();
-  ok(settled.w === 516 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 516×360）`);
+  ok(settled.w === 456 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 456×360）`);
+  // 5c-ter. 面板上挂着无限循环动画：`finish()` 对没终点的动画会抛 InvalidStateError，整次拖拽会断在
+  // pointerdown 里。现在只 finish 有终点的，拖着照常（这一条贴着 5c-bis 守同一个 finish() 调用）。
+  await page.addStyleTag({
+    content: "@keyframes test-pulse { 50% { opacity: .55; } } .sheet { animation: test-pulse 1s infinite; }",
+  });
+  await drag(20, 0);
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "476px",
+    "挂着循环动画时抓手照常拖（476px = 456+20，不抛 InvalidStateError）",
+  );
+  // 这条样式标签得摘掉：它晚于 styles.css、选择器同是 `.sheet`，留着就把 `sheet-up` 顶掉了，
+  // 后面 5d 靠入场动画中途量偏移那一条会变成空跑（面板根本不动，差 0 怎么都成立）。
+  await page.evaluate(() => {
+    for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-pulse")) tag.remove();
+  });
+  // 5c-quater. `playbackRate` 归零的动画 `finish()` 也抛 InvalidStateError（spec 明文），同样得能拖。
+  await page.evaluate(() => {
+    const anim = document.querySelector(".sheet").animate([{ opacity: 1 }, { opacity: 0.9 }], { duration: 400 });
+    anim.playbackRate = 0;
+  });
+  await drag(20, 0);
+  ok(
+    (await page.evaluate(() => document.querySelector(".sheet").style.width)) === "496px",
+    "挂着 playbackRate=0 的动画时抓手照常拖（496px）",
+  );
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
@@ -441,6 +485,7 @@ try {
     // 显示出来那一刻入场动画（`sheet-up`，260ms）照样会演：**动画中途**也要贴着 ——
     // 首次挂载那轮 rAF 早就收工了，只靠 ResizeObserver 那一下（量在动画第一帧）会差一个位移。
     await new Promise((r) => setTimeout(r, 100));
+    const animName = getComputedStyle(panel).animationName;
     const mid = panel.getBoundingClientRect();
     const midGrip = grip.getBoundingClientRect();
     const midDy = Math.round(mid.bottom - midGrip.bottom);
@@ -448,6 +493,7 @@ try {
     const p = panel.getBoundingClientRect();
     const g = grip.getBoundingClientRect();
     return {
+      animName,
       midDy,
       w: Math.round(p.width),
       h: Math.round(p.height),
@@ -457,6 +503,10 @@ try {
   });
   ok(reopened.w === 600 && reopened.h === 430, `hidden 再显示后尺寸是拖过的 ${reopened.w}×${reopened.h}（期望 560+40 × 400+30）`);
   ok(reopened.dx === 0 && reopened.dy === 0, `hidden 再显示后抓手重新贴角（差 ${reopened.dx},${reopened.dy}）`);
+  ok(
+    reopened.animName === "sheet-up",
+    `5d 的前提成立：重开时演的是入场动画 ${reopened.animName}（被别的规则顶掉就成了空跑）`,
+  );
   ok(Math.abs(reopened.midDy) <= 2, `hidden 再显示后，入场动画**中途**抓手也贴着面板（差 ${reopened.midDy}）`);
 
   // ---------------------------------------------------------------- 5e. 挂上去的时候就是 hidden（内网通选文件浮层 / 随手问起步就是这种）

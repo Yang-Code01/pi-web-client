@@ -65,9 +65,27 @@ export function dragFloat(
     // 标题栏里的按钮要能点，只有空白处才是「拖走」。
     if (kind === "move" && (ev.target as HTMLElement).closest("button")) return;
     ev.preventDefault();
+    // 入场动画（mac-window-in：`translate 0 -26px` + `scale .94`、`.sheet` 的 sheet-up）没演完时，rect 的
+    // 宽高和位置都被 transform 改过；拿它当起点，松手后动画一结束窗口就会跳一下。按在抓手上的第一件事
+    // 就是把它演完，之后 rect 与布局尺寸一致，位置也不用再猜。
+    // 只收拾「演得完的入场动画」：
+    // - 无限循环的没有终点，`finish()` 抛 InvalidStateError（playbackRate 归零也一样，见下）；
+    // - 主题切换那类过渡（CSSTransition）一路跑到终态会闪，跳过 —— 它们动的是颜色，不影响 rect。
+    // 剩下的一旦抛（`finish()` 在无限循环、playbackRate === 0 时都会抛 InvalidStateError），
+    // 吞掉继续拖：宁可起点差几个 px，也别把整次拖拽断在 pointerdown 里。
+    for (const anim of dock.getAnimations()) {
+      if (anim instanceof CSSTransition) continue;
+      const end = anim.effect?.getComputedTiming().endTime;
+      if (typeof end !== "number" || !Number.isFinite(end)) continue;
+      try {
+        anim.finish();
+      } catch {
+        /* 演不完（playbackRate 归零 / 外部暂停）就让它继续跑 */
+      }
+    }
     const s = opts.scale();
-    const measured = measureFloat(dock, s);
-    const box = opts.pin === false ? measured : pinFloat(dock, measured, s, opts.inset());
+    const start: FloatBox = measureFloat(dock, s);
+    const box = opts.pin === false ? start : pinFloat(dock, start, s, opts.inset());
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     const view = { vw: window.innerWidth / s, vh: window.innerHeight / s - opts.inset() };

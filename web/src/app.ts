@@ -7995,7 +7995,14 @@ export class App {
     nameField.placeholder = tr("新会话");
     nameField.maxLength = 120;
     // #487：交接过来的名字先填上，可改可清；空串等于不填（票号取完是空的时候）。
-    nameField.value = (preset?.name?.trim() ?? "").slice(0, nameField.maxLength);
+    // `maxLength` 只管打字、管不到程序赋值，所以自己截：120 个 UTF-16 码元（桥在 `sessions.ts:1409`
+    // 也是按单位数拒的），切点正落在代理对中间时少收一个，否则名字里会留半个 emoji。
+    const presetName = preset?.name?.trim() ?? "";
+    const budget =
+      presetName.length > nameField.maxLength && /[\uD800-\uDBFF]/.test(presetName.charAt(nameField.maxLength - 1))
+        ? nameField.maxLength - 1
+        : nameField.maxLength;
+    nameField.value = presetName.slice(0, budget);
     // 名字旁边给它一个标签：这排三个框（名字 / 路径 / 筛选）以前长得一模一样，分不出哪个是必填的。
     const nameLabel = el("label", "ns-namelbl", tr("名字"));
     nameLabel.htmlFor = nameField.id;
@@ -12131,8 +12138,8 @@ export class App {
       const notesHost: NotesHost = {
         send: (msg) => this.socket.send(msg),
         notes: () => this.notes,
-        prefill: (text) => this.prefill(text),
-        newSessionWith: (text) => this.newSessionWith(text),
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
       };
       const sheet = new NotesSheet(notesHost);
       sheet.onClose = () => {
