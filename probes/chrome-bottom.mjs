@@ -161,8 +161,10 @@ const toolsShown = (page) =>
     const n = document.querySelector(".hint-tools");
     return Boolean(n) && n.getClientRects().length > 0;
   });
-const quartet = async (page) => ({
+/** 下沿那五颗（#384 之后多了「上下文」）：显不显示都走 `chrome`，一颗都不能漏量。 */
+const bottomRow = async (page) => ({
   skills: await shown(page, SEL.skills),
+  context: await shown(page, SEL.context),
   ext: await shown(page, SEL.ext),
   attach: await shown(page, SEL.attach),
   model: await shown(page, SEL.model),
@@ -194,7 +196,7 @@ try {
   await until(() => toolsShown(page), 5000, "hint tools");
 
   // 1) 默认：四颗都在，整行也在
-  ok(JSON.stringify(await quartet(page)) === JSON.stringify({ skills: true, ext: true, attach: true, model: true }), `默认四颗全画（${JSON.stringify(await quartet(page))}）`);
+  ok(JSON.stringify(await bottomRow(page)) === JSON.stringify({ skills: true, context: true, ext: true, attach: true, model: true }), `默认五颗全画（${JSON.stringify(await bottomRow(page))}）`);
 
   // 2) 设置面板往返：勾 → 取消勾 → 下沿消失 → 勾回来
   await openExtSettings(page);
@@ -202,7 +204,7 @@ try {
   await page.locator(".ext-switch input").uncheck();
   await until(async () => !(await shown(page, SEL.ext)), 5000, "ext button hidden after uncheck");
   ok(!(await shown(page, SEL.ext)), "面板里关掉 → 下沿那颗扩展消失");
-  ok((await quartet(page)).skills && (await quartet(page)).attach && (await quartet(page)).model, "只少扩展，另外三颗不动");
+  ok((await bottomRow(page)).skills && (await bottomRow(page)).context && (await bottomRow(page)).attach && (await bottomRow(page)).model, "只少扩展，另外四颗不动");
   await until(async () => (await extChecked(page)) === false, 5000, "switch stays off after repaint");
   const first = world.sets.at(-1);
   ok(first?.chrome?.ext === false && !("showExtButton" in first), `页面发的是 chrome.ext=false，不带旧字段（${JSON.stringify(first)}）`);
@@ -219,12 +221,12 @@ try {
 
   // 3) 逐颗关：每关一颗只少那一颗
   const off = new Set();
-  for (const id of ["skills", "attach", "model"]) {
+  for (const id of ["skills", "context", "attach", "model"]) {
     world.chrome[id] = false;
     off.add(id);
     pushUi();
     await until(async () => !(await shown(page, SEL[id])), 5000, `${id} hidden`);
-    const q = await quartet(page);
+    const q = await bottomRow(page);
     ok(q[id] === false && Object.entries(q).every(([k, v]) => v === !off.has(k)), `关掉 ${id} 只少这一颗（${JSON.stringify(q)}）`);
   }
 
@@ -255,7 +257,7 @@ try {
   await openSession(page, SES_RO.id);
   await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer after reload");
   await until(async () => !(await toolsShown(page)), 5000, "collapsed after reload");
-  ok(!(await toolsShown(page)) && Object.values(await quartet(page)).every((v) => !v), "刷新后 hello 的 chrome 生效，五颗仍然全关");
+  ok(!(await toolsShown(page)) && Object.values(await bottomRow(page)).every((v) => !v), "刷新后 hello 的 chrome 生效，五颗仍然全关（含「上下文」）");
 
   // 6) 老客户端只发 showExtButton、chrome 里没有 ext：页面不拿它当第二真源
   world.chrome = {};
