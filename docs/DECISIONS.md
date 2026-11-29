@@ -9355,12 +9355,13 @@ if (stop >= 0) {
 **决定。**
 
 - `attachWindowGeom(id, { …, edge: "left" })`：抓手从右下角挪到**面板左缘一条与面板等高的竖条**（`.win-grip win-grip-x`），`cursor: ew-resize`、`aria-orientation: vertical`、文案「拖动左缘调整宽度（双击复原）」；方向键同样只改宽（← 更宽、→ 更窄），Enter / 双击复原。
-- 只拉宽的那条路**从不写高度**：`fitWidth()` 每次先 `clearBox(panel)`（宽、高、`max-height` 一起摘）再写宽，所以旧版本在这扇窗上存过的 `h` 也不生效、不用迁移。`apply()` 在 `edge: "left"` 时只认 `geom.w`，`save()` 只写 `{ w }`。
+- 只拉宽的那条路**从不写高度**：`fitWidth()` 每次先 `clearBox(panel)`（宽、高、`max-height` 一起摘）再写宽，所以旧版本在这扇窗上存过的 `h` 也不生效、不用迁移（那条记录要等下一次真拉出宽度时被 `{ w }` 整条覆盖）。`apply()` 在 `edge: "left"` 时只认 `geom.w`，`save()` 只写 `{ w }`。
+- 宽度**只在真改过时落盘**：抓手按一下就松、纯纵向拖、↑/↓ 都不该把样式表给的默认宽度记成用户的记忆（否则抽屉从此不再跟样式表）。所以 `save()` 先摘掉 inline 宽量出基准宽，跟当前宽相等就直接 `clearGeom`；`wireGripKeys` 里 `dx === 0` 也直接当没按过。
 - 抓手位置仍在遮罩空间里按面板 rect 摆（`left/top/height` 都除以遮罩缩放），宽度归 CSS 的 `--win-grip-x: 12px`；中间那道 3×46 的圆角短竖条默认半透明露着（全藏起来没人知道这儿能拉），悬停 / 拖动 / 聚焦变强调色。
 - 宽度下限从 480 降到 360（高度下限不再有意义，占位保留）。随手问是窄聊天栏，480 在小屏上已经拉不动。
 
 **为什么。** ① 抽屉的高度不是「用户的尺寸」而是壳的一部分 —— 它满高贴着视口，任何写死的高度都只是把它挂到半空。② 抽屉的边界在左边：右缘就是屏幕右缘，抓它等于抓不到；左缘那 12px 正好是它和内容之间的缝，拖它就是在改「抽屉占多宽」。③ 键与既有记忆格式不动（D463 的 `pi.dialogGeom`），退回旧构建时宽度照样认得，只是高度会被旧版本写回去 —— 可接受，旧版本里那扇窗本来就能拉高。
 
-**守卫。** ① `web/tests/dialog-geom-browser.mjs` 第 4b 段 10 条：带 `win-grip-x`、`aria-orientation=vertical`、`cursor: ew-resize`、抓手贴左缘且与面板等高、左拖 160 → 620×800 变 780×800 高度不变、只落 `{w:780}`、重开按记忆铺宽、旧记忆里的 `h` 被忽略仍满高、双击复原成样式表宽度、复原后条目删除。② `bridge/tests/scratch-ui.mjs` 真界面 5 条：`.win-grip-x` 在左缘且与 `.scratch-sheet` 等高、真鼠标左拖 160 宽度 +160、高度不变、`pi.dialogGeom.scratch` 里只有 `w`、关了再开宽度还在、双击复原。③ 把 `dialoggeom.ts` / `wingrip.css` / `scratch.ts` 三处改动 stash 掉重跑 ①：7 条当场红（含「旧记忆 h 被忽略：700×360」），说明守卫抓得住这次的问题。
+**守卫。** ① `web/tests/dialog-geom-browser.mjs` 第 4b 段：带 `win-grip-x`、`aria-orientation=vertical`、`cursor: ew-resize`、拖动全程都是左右箭头、抓手贴左缘且与面板等高、斜着左拖 (−160,+120) → 620×800 变 780×800 且 inline 高度为空、只落 `{w:780}`、重开按记忆铺宽、旧记忆里的 `h` 被忽略仍满高、双击复原成样式表宽度、复原后条目删除、↑/↓ 既不落盘也不写 inline 宽、← 仍是 +16。② `bridge/tests/scratch-ui.mjs` 真界面 5 条：`.win-grip-x` 在左缘且与 `.scratch-sheet` 等高、真鼠标左拖 160 宽度 +160、高度不变、`pi.dialogGeom.scratch` 里只有 `w`、关了再开宽度还在、双击复原。③ 把 `dialoggeom.ts` / `wingrip.css` / `scratch.ts` 三处改动 stash 掉重跑 ①：7 条当场红（含「旧记忆 h 被忽略：700×360」），说明守卫抓得住这次的问题。
 
 **代价。** 抽屉上不再有右下角那只角 —— 「从右下角拉高」这个手势在随手问上消失了；它本来是满高的，拉高只会得到空白。其它窗口不受影响（`edge` 缺省即旧行为）。

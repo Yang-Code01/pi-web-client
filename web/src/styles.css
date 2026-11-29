@@ -3406,12 +3406,14 @@ body.win-resizing-x, body.win-resizing-x .win-grip-x { cursor: ew-resize; user-s
    styles.css，恰好绕开了这里会出的问题）。
 
    列的是主界面专有的 footer 类；内网通那页（只加载 `peer.css`）的 `.pfoot` 在 wingrip.css。
+   随手问的抓手在**左缘**（D464），右下角没有东西要躲，所以 `.scratch-foot` 不在名单里 ——
+   它自己的 `8px 16px` 就与上方聊天区的右边界对齐，加进来反而多缩 10px。
    没有底栏、按钮 / 列表直接顶到角上的窗（Jira 确认框、选人浮层）由它们自己的表让位。
    加新的 footer 类：主界面的加在这里；内网通那页的加在 wingrip.css。
 
    只用**直接子元素**（`>`）：仓库与分支面板会嵌套（嵌入的 BranchSheet 自己没有抓手），
    后代选择器会把里面那层 `.branch-foot` 也一起挤窄。 */
-.win-grip-panel > :is(.sheet-foot, .st-foot, .sys-foot, .mc-foot, .jc-foot, .hot-foot, .notes-foot, .scratch-foot, .branch-foot, .repos-foot, .rv-sheet-foot, .mgr-foot, .skill-foot, .whatsnew-foot, .repopick-foot, .jira-picker-foot, .peer-confirm-foot) {
+.win-grip-panel > :is(.sheet-foot, .st-foot, .sys-foot, .mc-foot, .jc-foot, .hot-foot, .notes-foot, .branch-foot, .repos-foot, .rv-sheet-foot, .mgr-foot, .skill-foot, .whatsnew-foot, .repopick-foot, .jira-picker-foot, .peer-confirm-foot) {
   padding-right: var(--win-grip-foot-pad);
 }
 /* Q-026 · D93: 终端高度可拖 —— 顶边一条 7px 的抓取带（只改高），右下角那只角同时改宽高。 */

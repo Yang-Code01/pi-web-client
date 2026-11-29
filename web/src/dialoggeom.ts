@@ -528,7 +528,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
 
   /**
    * 只拉宽（`edge: "left"`）：高度永远归样式表，inline 高度一缕不留 —— 抽屉是 `height: 100%`，
-   * 写死一个高度就成了半截悬在半空。旧版本在这扇窗上存过 `h` 的，也在这里被一起摘掉。
+   * 写死一个高度就成了半截悬在半空。旧版本在这扇窗上存过的 `h` 不必迁移：`apply()` 只认 `w`，
+   * 那条记录不生效，等下一次真拖出宽度时被 `{ w }` 整条覆盖掉。
    */
   const fitWidth = (w: number): void => {
     const { vw } = viewBox(spaces(), back);
@@ -587,8 +588,26 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   };
 
   const save = (): void => {
+    // 只拉宽的窗：宽度没变过（抓手上一按一松、纯纵向拖、↑/↓）就不落盘 —— 此刻量到的只是
+    // 样式表给的默认宽度，记下来等于把它钉死，抽屉从此不再跟样式表。
+    if (edgeX) {
+      const inline = panel.style.width;
+      const w = Math.round(panel.offsetWidth);
+      panel.style.width = "";
+      const base = Math.round(panel.offsetWidth); // 这一下顺带强制回流
+      panel.style.width = inline;
+      if (!inline) return;
+      // 拉回样式表那个宽度 = 用户把记忆“拉没了”：清掉条目，下次照样式表铺，
+      // 而不是把默认宽度记下来（那样一改样式表，抽屉就不跟了）。
+      if (w === base) {
+        clearGeom(id);
+        return;
+      }
+      saveGeom(id, { w });
+      return;
+    }
     const { w, h } = measureBox(panel);
-    saveGeom(id, edgeX ? { w: Math.round(w) } : { w: Math.round(w), h: Math.round(h) });
+    saveGeom(id, { w: Math.round(w), h: Math.round(h) });
   };
 
   const reset = (): void => {
@@ -649,7 +668,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     "size",
     (box, dx, dy) => {
       newTick();
-      // 左缘往左拖 = 更宽，所以位移取反。
+      // 左缘往左拖 = 更宽，所以位移取反。`dx === 0` 也要走：`fitWidth` 写的是**绝对值**，
+      // 拖出去再拖回原处时这一帧不重写，宽度就停在上一帧那个值上了。
       if (edgeX) fitWidth(box.w - dx);
       else fitBox(box.w + dx, box.h + dy);
       place();
@@ -661,6 +681,9 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   grip.addEventListener("dblclick", reset);
   wireGripKeys(grip, {
     step: (dx, dy) => {
+      // 抽屉的抓手只认左右：↑/↓、Shift+↑/↓ 的 `dx` 都是 0，直接当没按过 —— 不然下面那句
+      // `save()` 会把「当前（样式表给的）宽度」当成用户选的宽度存下来，抽屉从此不再跟样式表。
+      if (edgeX && dx === 0) return;
       newTick();
       const now = measureBox(panel);
       if (edgeX) fitWidth(now.w - dx);
