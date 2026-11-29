@@ -13,6 +13,13 @@ import { markSurface } from "./modal.ts";
  */
 
 type SortKey = "name" | "size" | "mtime";
+type SortDir = "asc" | "desc";
+
+/** 排序状态永远有值：表头是开关，不是筛选项（#777）。 */
+interface SortState {
+  col: SortKey;
+  dir: SortDir;
+}
 
 interface Row {
   path: string;
@@ -39,6 +46,8 @@ interface StatusView {
   dbBytes: number;
   lastScanAt: number;
   message: string;
+  /** 目录 mtime 的后台补数进度（#777）；老桥不送，所以是可选的。 */
+  dirBackfill?: { done: number; total: number } | null;
 }
 
 export interface FileSearchOpts {
@@ -64,7 +73,35 @@ export interface FileSearchHandle {
 const LIMIT = 200;
 const DEBOUNCE_MS = 120;
 const QUERY_STORAGE_KEY = "pi.filesearch.query";
-const SORT_LABEL: Record<SortKey, string> = { name: "名称", size: "大小", mtime: "修改时间" };
+const SORT_STORAGE_KEY = "pi.filesearch.sort";
+const SORT_COLS: SortKey[] = ["name", "size", "mtime"];
+/** 第一次点某一列往哪个方向排：名字升序、大小与时间倒序（点「大小」的人不是要看最小文件）。 */
+const FIRST_DIR: Record<SortKey, SortDir> = { name: "asc", size: "desc", mtime: "desc" };
+/** 从没选过时：最新改动的在上面（Everything / 文件管理器的默认）。 */
+const DEFAULT_SORT: SortState = { col: "mtime", dir: "desc" };
+
+function isSortKey(v: unknown): v is SortKey {
+  return typeof v === "string" && (SORT_COLS as string[]).includes(v);
+}
+
+/** 存成 `"mtime:desc"`。读不出来就回落默认，且不回写（#777）。 */
+function loadSort(): SortState {
+  try {
+    const [col, dir] = (localStorage.getItem(SORT_STORAGE_KEY) ?? "").split(":");
+    if (isSortKey(col) && (dir === "asc" || dir === "desc")) return { col, dir };
+  } catch {
+    /* 隐私模式或存储受限时忽略 */
+  }
+  return { ...DEFAULT_SORT };
+}
+
+function saveSort(sort: SortState): void {
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, `${sort.col}:${sort.dir}`);
+  } catch {
+    /* 同上 */
+  }
+}
 
 function loadSavedQuery(): string {
   try {
@@ -122,24 +159,12 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   input.spellcheck = false;
   input.autocomplete = "off";
   input.value = loadSavedQuery();
-  const chips = el("div", "fse-chips");
   const clearBtn = el("button", "fse-clear", "×") as HTMLButtonElement;
   clearBtn.type = "button";
   clearBtn.title = tr("清空");
   clearBtn.hidden = !input.value;
-  searchRow.append(input, clearBtn, chips);
-
-  const sortChip = (key: SortKey): HTMLButtonElement => {
-    const b = el("button", "fse-chip", tr(SORT_LABEL[key])) as HTMLButtonElement;
-    b.type = "button";
-    b.dataset.sort = key;
-    b.onclick = () => {
-      sort = key;
-      paintChips();
-      void run();
-    };
-    return b;
-  };
+  // 排序入口只剩表头这一处：以前这里还有三颗 chip，跟着表头双重高亮、两边得同步（#777）。
+  searchRow.append(input, clearBtn);
 
   // ---------------------------------------------------------------- body
   const nav = el("nav", "sys-nav fse-nav");
@@ -148,17 +173,56 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   main.append(nav, pane);
 
   const table = el("div", "fse-table");
+  // 带 role=table 的是里面这层（只装表头与列表）：空态（.fse-empty）留在外面 ——
+  // table 的直接子节点只允许 row / rowgroup，把空态挂进去会被读屏器当非法节点丢掉。
+  const grid = el("div", "fse-grid");
+  grid.setAttribute("role", "table");
+  // 表头是 role=row 而不是 grid：只有 columnheader 的上下文是 row 时，读屏器才当它是表头，
+  // aria-sort 也才有意义（孤立写一个 columnheader 等于什么都没有）。
   const thead = el("div", "fse-headrow");
+  thead.setAttribute("role", "row");
+  // 三列可选、位置列不可选。没选中的列也常驻一个 ⇅（灰的）：只靠悬停或三角号，
+  // 用户看不出「这列能点」（#777 的验收口径）。字形自己占位，所以这列变宽不再挤别的列。
+  const headButtons = new Map<SortKey, HTMLButtonElement>();
+  const headCells = new Map<SortKey, HTMLElement>();
+  const headCell = (key: SortKey, cls: string, label: string): HTMLElement => {
+    // aria-sort 只认 role="columnheader" 的元素，挂在 <button> 上读屏器不理（评审提的，WAI-ARIA 表头语义）。
+    const cell = el("div", `fse-hcell ${cls}`);
+    cell.setAttribute("role", "columnheader");
+    const b = el("button", "fse-hbtn") as HTMLButtonElement;
+    b.type = "button";
+    b.dataset.sort = key;
+    b.append(el("span", "fse-hbtn__label", label), el("span", "fse-sort-ic", "⇅"));
+    b.title = tr("按{p1}排序", { p1: label });
+    b.onclick = () => {
+      // 同列再点 = 反向；换列 = 这列的默认方向。
+      if (sort.col === key) sort = { col: key, dir: sort.dir === "asc" ? "desc" : "asc" };
+      else sort = { col: key, dir: FIRST_DIR[key] };
+      saveSort(sort);
+      paintHead();
+      run();
+    };
+    cell.append(b);
+    headButtons.set(key, b);
+    headCells.set(key, cell);
+    return cell;
+  };
+  const posCell = el("div", "fse-hcell fse-c2");
+  posCell.setAttribute("role", "columnheader");
+  posCell.append(el("span", "fse-hbtn--static", tr("位置")));
   thead.append(
-    el("span", "fse-c1", tr("名称")),
-    el("span", "fse-c2", tr("位置")),
-    el("span", "fse-c3", tr("大小")),
-    el("span", "fse-c4", tr("修改时间")),
+    headCell("name", "fse-c1", tr("名称")),
+    // 位置列没有 path 索引，按它排 = 2M 行临时 B 树（D324 的同步阻塞），所以不渲染成按钮。
+    posCell,
+    headCell("size", "fse-c3", tr("大小")),
+    headCell("mtime", "fse-c4", tr("修改时间")),
     el("span", "fse-c5", ""),
   );
   const body = el("div", "fse-body");
+  body.setAttribute("role", "rowgroup");
   const empty = el("div", "fse-empty");
-  table.append(thead, body, empty);
+  grid.append(thead, body);
+  table.append(grid, empty);
   pane.append(table);
 
   const foot = el("footer", "sys-foot");
@@ -174,10 +238,14 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   let status: StatusView | null = null;
   let rows: Row[] = [];
   let sel = -1;
-  let sort: SortKey = "name";
+  let sort: SortState = loadSort();
   let qid = 0;
   let lastMs = 0;
   let volumeSig = "";
+  // 补目录时间的进度单独一个节点：#777 的补数每 200 行 publish 一次，把它拼进 volumeSig
+  // 就会让整个左栏（卷列表、按钮）跟着重画一遍，跟“卷列表变了”是两码事。
+  const backfillNote = el("div", "fse-nav-note dim");
+  backfillNote.hidden = true;
   const active = new Set<string>();
   // 卷集合是「显式清单」：空集 = 用户把卷全勾掉了（后端也是这么理解的），不是「不限范围」。
   // 第一次收到 status 时按机器上的卷填满，之后只跟着用户点。
@@ -187,13 +255,21 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   const allVolIds = (): string[] => (status?.volumes ?? []).map((v) => v.id);
   let timer = 0;
 
-  function paintChips(): void {
-    chips.replaceChildren();
-    for (const key of ["name", "size", "mtime"] as SortKey[]) {
-      const b = sortChip(key);
-      b.classList.toggle("on", sort === key);
-      b.title = tr("按{p1}排序", { p1: tr(SORT_LABEL[key]) });
-      chips.append(b);
+  /** 表头状态：选中列亮起 + ▲/▼，其余列常驻灰 ⇅（一眼看出哪几列能点、现在按什么排）。 */
+  function paintHead(): void {
+    for (const [key, b] of headButtons) {
+      const on = sort.col === key;
+      b.classList.toggle("on", on);
+      const ic = b.querySelector(".fse-sort-ic");
+      if (ic) {
+        if (!on) ic.textContent = "⇅";
+        else ic.textContent = sort.dir === "asc" ? "▲" : "▼";
+      }
+      // 只有选中的那一列带状态：三列都写 aria-sort 会让读屏器以为排了三遍。
+      const cell = headCells.get(key);
+      if (!cell) continue;
+      if (on) cell.setAttribute("aria-sort", sort.dir === "asc" ? "ascending" : "descending");
+      else cell.removeAttribute("aria-sort");
     }
   }
 
@@ -269,8 +345,22 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     else if (st.state === "error") line.textContent = st.message || tr("索引不可用");
     else line.textContent = tr("就绪 · {p1} 项", { p1: countText(st.indexed) });
     nav.append(line);
+    nav.append(backfillNote);
+    paintBackfillNote();
     if (st && st.dbBytes) nav.append(el("div", "fse-nav-note dim", tr("索引文件 {p1}", { p1: fmtSize(st.dbBytes) })));
     if (st?.currentPath) nav.append(el("div", "fse-nav-note dim", st.currentPath));
+  }
+
+  /** 老库升级：目录的 mtime 正在后台补（#777）。不挡搜索，只是告诉人「时间列还在齐」。 */
+  function paintBackfillNote(): void {
+    const dirBackfill = status?.dirBackfill;
+    if (!dirBackfill || dirBackfill.total <= 0) {
+      backfillNote.hidden = true;
+      return;
+    }
+    const pct = Math.min(100, Math.round((dirBackfill.done / dirBackfill.total) * 100));
+    backfillNote.hidden = false;
+    backfillNote.textContent = tr("补目录时间 {p1}%", { p1: String(pct) });
   }
 
   function paintStatus(): void {
@@ -308,7 +398,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     // 不是「先看一句提示、非要你输字才肯干活」。
     if (status?.state === "ready" && !seeded) {
       seeded = true;
-      void run();
+      run();
     }
   }
 
@@ -319,17 +409,30 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     paintStatus();
   }
 
-  async function run(): Promise<void> {
+  /** 发一次查询但不动滚动位置：用于「重查一遍但不动界面」（#777 补目录时间）。 */
+  let requeryKeep: { id: number; path: string | null } | null = null;
+  function requery(): void {
+    // 行重排之后下标已经没意义了，盯住原来选中的那个路径，回包时按路径找到它的新位置。
+    // 带上 id：这条回包被丢掉（用户此刻又改词了）时，下一次普通查询不会误用它。
     qid += 1;
-    const id = qid;
-    opts.send({ type: "filesearch.query", id, q: input.value, volumes: [...active], sort, limit: LIMIT });
+    requeryKeep = { id: qid, path: rows[sel]?.path ?? null };
+    opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
+  }
+
+  // 同步函数：发请求就完事，回包在 opts.onMessage 里处理（早先这里有个永远不成立的
+  // `if (id !== qid) return;`，把 async 撑成「看着像有竞态防护」）。
+  function run(): void {
+    qid += 1;
+    // 换了搜索词 / 换了排序就是一张新表：回到顶部（放在发请求这一步，而不是 paintRows 里 ——
+    // 索引状态一刷新就重画一遍，那不该把用户挑好的滚动位置抢走）。
+    body.scrollTop = 0;
+    opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
     clearBtn.hidden = !input.value;
-    if (id !== qid) return;
   }
 
   function schedule(): void {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => void run(), DEBOUNCE_MS);
+    timer = window.setTimeout(() => run(), DEBOUNCE_MS);
   }
 
   // ---------------------------------------------------------------- render
@@ -344,6 +447,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     const needle = input.value.trim();
     rows.forEach((row, i) => {
       const node = el("div", "fse-row");
+      node.setAttribute("role", "row");
       node.dataset.abs = row.path;
       node.classList.toggle("on", i === sel);
       const name = el("span", "fse-c1 fse-name");
@@ -399,7 +503,9 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
           () => opts.onReveal(row.path, row.isDir),
         ),
       );
-      node.append(name, dir, el("span", "fse-c3", row.isDir ? "" : fmtSize(row.size)), el("span", "fse-c4", fmtTime(row.mtime)), acts);
+      node.append(name, dir, el("span", "fse-c3", row.isDir ? "—" : fmtSize(row.size)), el("span", "fse-c4", fmtTime(row.mtime)), acts);
+      // 网格的每一格都是 cell：row 的子元素不带 role 时，读屏器会把整行读成一串散字。
+      for (const c of node.children) c.setAttribute("role", "cell");
       node.onclick = () => {
         select(i);
         // 整行点击还是样张 A 的规矩「点一行 = 引用到输入框」，顺序同文件弹层：先收面板再插入。
@@ -493,7 +599,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     saveQuery("");
     clearBtn.hidden = true;
     input.focus();
-    void run();
+    run();
   };
   scanBtn.onclick = () => {
     if (status?.state === "scanning") opts.send({ type: "filesearch.pause" });
@@ -507,7 +613,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     }
   };
 
-  paintChips();
+  paintHead();
   paintNav();
   paintStatus();
   paintEmpty();
@@ -521,16 +627,28 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     },
     push: (msg: any) => {
       if (msg?.type === "filesearch.status") {
+        // 补目录时间刚跑完：不管现在按哪列排都重查一遍 —— 顺序只有「按修改时间」会变，但目录的
+        // 时间格子（记 0 时渲染成空白）每一列都在显示，不重查就得等用户改词才刷。
+        const wasFilling = Boolean(status?.dirBackfill && status.dirBackfill.total > 0);
         status = msg.status as StatusView;
+        const filled = wasFilling && !(status.dirBackfill && status.dirBackfill.total > 0);
         paintStatus();
+        paintBackfillNote();
         if (!rows.length) paintEmpty();
+        if (filled) requery();
         return;
       }
       if (msg?.type === "filesearch.result") {
         if (msg.id !== qid) return;
         rows = Array.isArray(msg.rows) ? (msg.rows as Row[]) : [];
         lastMs = Number(msg.ms ?? 0);
-        sel = rows.length ? 0 : -1;
+        // 静默重查（补数跑完）不该把键盘选中行踢回第一行：按原来的路径找回它的新下标。
+        // 只认自己那条回包：用户又输词了的话，这次查询的回包会带着旧 id 被丢掉。
+        const keep = requeryKeep && requeryKeep.id === msg.id ? requeryKeep : null;
+        requeryKeep = null;
+        const kept = keep?.path ? rows.findIndex((r) => r.path === keep.path) : -1;
+        if (kept >= 0) sel = kept;
+        else sel = rows.length ? 0 : -1;
         paintRows();
         paintStatus();
       }
