@@ -115,6 +115,34 @@ export interface EscLayer {
 const layers: EscLayer[] = [];
 let installed = false;
 
+/** 「层堆变了」的订阅者。窄屏顶栏那颗返回键靠它决定该不该出现（推送 / 摘下 / 剪掉断开的层都算）。 */
+const watchers = new Set<() => void>();
+
+function notifyLayers(): void {
+  for (const fn of watchers) fn();
+}
+
+/** 订阅层堆的变化；返回退订。回调里只改自己那颗键，不要再推/摘层。 */
+export function onEscLayersChange(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => {
+    watchers.delete(fn);
+  };
+}
+
+/**
+ * 现在有没有一层肯接 Esc。窄屏的「返回」= Esc，所以这颗键显不显示看它 ——
+ * 判据与 `escapeTopLayer()` 完全同一套（`focusScoped` 的层只在焦点落进去时才算）。
+ */
+export function hasEscLayer(): boolean {
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const layer = layers[i];
+    if (layer.el && !layer.el.isConnected) continue;
+    if (acceptsEsc(layer)) return true;
+  }
+  return false;
+}
+
 function acceptsEsc(layer: EscLayer): boolean {
   if (!layer.focusScoped) return true;
   const active = document.activeElement;
@@ -132,6 +160,7 @@ export function escapeTopLayer(ev?: KeyboardEvent): boolean {
     // 挂着的那扇已经从页面上拿掉（小框被取消 / 面板被替换）：顺手摘掉，别让它挡住下面的层。
     if (layer.el && !layer.el.isConnected) {
       layers.splice(i, 1);
+      notifyLayers();
       continue;
     }
     if (!acceptsEsc(layer)) continue;
@@ -154,9 +183,13 @@ export function pushEscLayer(layer: EscLayer): () => void {
     installed = true;
   }
   layers.push(layer);
+  notifyLayers();
   return () => {
     const i = layers.indexOf(layer);
-    if (i >= 0) layers.splice(i, 1);
+    if (i >= 0) {
+      layers.splice(i, 1);
+      notifyLayers();
+    }
   };
 }
 

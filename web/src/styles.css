@@ -1913,6 +1913,8 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 :where(html[data-compact="true"]) .topbar > .icon-btn.wide,
 :where(html[data-compact="true"]) .topbar > .icon-btn.set-btn,
 :where(html[data-compact="true"]) .topbar > .icon-btn.side-toggle { display: none; }
+/* 窄版的「返回」不是页面里的一颗键：手机上那颗是系统后退手势 / 安卓返回键，
+   `web/src/mobile-back.ts` 往历史里压一条假记录把它接过来，界面上不多一个按钮。 */
 /* 键盘开着把底栏让出来：多出来的几十 px 给输入框和消息区，收起键盘就自己回来（app-height.ts 写
    data-keyboard）。行是 auto，空着就是 0 高，不用改 grid-template-rows。 */
 :where(html[data-compact="true"][data-keyboard="true"]) .tabs { display: none; }
@@ -1938,6 +1940,7 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 .tool-tile[hidden] { display: none; }
 /* 桌面不画宫格：这是窄屏的第四格，顶栏那排按钮就是它的等价物（renderPanes 也会把它 hidden）。 */
 :where(html:not([data-compact="true"])) .tools-pane { display: none; }
+
 
 /* ---------------------------------------------------------------- settings drawer */
 /* 顶栏那颗齿轮（以前是 Aa）：13px 的 ⚙ 在这个等宽字体里糊成一圈，16px 才看得出八颗齿。 */
@@ -2729,6 +2732,13 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
 .viewer.full { left: 0; right: 0; width: auto; border-left: 0; }
 /* 待答的题还在「需要你」栏：浮窗让出那一栏，边看预览边答题（`syncViewerBesideAsk`）。全屏不让。 */
 .viewer.beside-ask:not(.full) { right: var(--ask-right, 0px); max-width: calc(var(--vw1) * 100 - var(--ask-right, 0px)); }
+/* 窄屏的预览是一整页（push 进来的），不是右栏那扇浮窗：左右都撑满、不留分栏线、也不给「需要你」
+   栏让位（那一栏这时在别的格里，不跟预览并排）；分隔条没有「调宽度」可言，藏掉。
+   写在 `.viewer` 本尊**之后**：:where() 不贡献特指度，靠位置也只能一样大 —— 放到前面会被
+   `.viewer` 那条 `border-left` 盖掉（实测 0.8px 还剩一条）。退出靠预览自己的 ← 与手机的后退。 */
+:where(html[data-compact="true"]) .viewer,
+:where(html[data-compact="true"]) .viewer.beside-ask:not(.full) { left: 0; right: 0; width: auto; border-left: 0; }
+:where(html[data-compact="true"]) .viewer-grip { display: none; }
 .viewer.resizing { user-select: none; }
 .viewer.resizing iframe { pointer-events: none; }
 .viewer-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 2; }

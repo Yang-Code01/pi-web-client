@@ -5,6 +5,7 @@ import "./settings-console.css";
 import { type ConsolePeek, PEEK_MIN_PX, peekFor } from "./console-peek.ts";
 import { api, githubApi, type DepPackageId, type DepsReport } from "./api.ts";
 import { installAppHeight } from "./app-height.ts";
+import { installMobileBack } from "./mobile-back.ts";
 import { icon, face, isIconName, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
@@ -1159,6 +1160,9 @@ export class App {
     this.socket.connect();
     // 手机软键盘只改 visual viewport（D460）：根高度得自己跟着它写，否则输入框被压在键盘下面。
     installAppHeight();
+    // 手机的「返回」是系统那颗（后退手势 / 安卓返回键）：浮层开着时先压一条假记录，
+    // 后退拿来关层，别把整页带离这个会话。
+    installMobileBack(() => this.compact());
     this.routeFromHash();
   }
 
