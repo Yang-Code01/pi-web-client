@@ -27,6 +27,11 @@ export interface Lifecycle {
   archiveIdleMs: number;
   /** Total resident bytes of all our pi processes before the longest-idle ones sleep (#79). */
   watermarkBytes: number;
+  /**
+   * D462：自动评审跑到一半时，别让空闲 / 归档 / 水位这三把刀把它回收掉。默认开；关掉就是
+   * 改动前的行为。它只豁免会话，手动「全部休眠」仍然能睡（页面会先问一句）。
+   */
+  autoReviewExempt: boolean;
 }
 
 /**
@@ -41,6 +46,8 @@ export const DEFAULT_ABORT_GRACE_MS = 60 * 1000;
 /** D430: 归档后五分钟释放；用户可在「回收阈值」里改，0 关掉这条规则。 */
 export const DEFAULT_ARCHIVE_IDLE_MS = 5 * 60 * 1000;
 export const DEFAULT_WATERMARK_BYTES = 5 * 1024 ** 3;
+/** D462：自动评审豁免默认开——长评审最怕的就是会话被后台规则收走。 */
+export const DEFAULT_AUTO_REVIEW_EXEMPT = true;
 
 /**
  * How long a pi that was just started or just woken is off limits to the watermark (#79). Not a
@@ -55,7 +62,7 @@ export const CAP_PROTECT_MS = 60 * 1000;
  * `abortGraceMs` is not in here on purpose — it is the watchdog's test seam, and the page has no
  * business with it.
  */
-export type LifecycleThresholds = Pick<Lifecycle, "idleMs" | "archiveIdleMs" | "watermarkBytes">;
+export type LifecycleThresholds = Pick<Lifecycle, "idleMs" | "archiveIdleMs" | "watermarkBytes" | "autoReviewExempt">;
 
 /** A threshold, or null when it is not one: `true` is not 1 ms, and 0 would mean "reap at once". */
 function positive(raw: unknown): number | null {
@@ -69,6 +76,21 @@ function nonNegative(raw: unknown): number | null {
   if (typeof raw !== "number" && typeof raw !== "string") return null;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+}
+
+/** A boolean from JSON, an env seam, or a checkbox: anything else is "not a value I understand". */
+function booleanFlag(raw: unknown): boolean | null {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") {
+    if (raw === 1) return true;
+    if (raw === 0) return false;
+    return null;
+  }
+  if (typeof raw !== "string") return null;
+  const value = raw.trim().toLowerCase();
+  if (["1", "true", "on", "yes"].includes(value)) return true;
+  if (["0", "false", "off", "no"].includes(value)) return false;
+  return null;
 }
 
 /** The protection window, squeezed for tests exactly like the tick and the thresholds above. */
@@ -86,10 +108,13 @@ export function gcTickMs(): number {
 }
 
 export function lifecycle(): Lifecycle {
-  const file = readJson<{ idleMs?: unknown; scratchIdleMs?: unknown; watermarkBytes?: unknown; archiveIdleMs?: unknown }>(
-    statePath("lifecycle.json"),
-    {},
-  );
+  const file = readJson<{
+    idleMs?: unknown;
+    scratchIdleMs?: unknown;
+    watermarkBytes?: unknown;
+    archiveIdleMs?: unknown;
+    autoReviewExempt?: unknown;
+  }>(statePath("lifecycle.json"), {});
   return {
     // Environment first: a test must win over whatever the state dir happens to hold.
     idleMs: positive(process.env.PI_WEB_IDLE_MS) ?? positive(file?.idleMs) ?? DEFAULT_IDLE_MS,
@@ -97,6 +122,8 @@ export function lifecycle(): Lifecycle {
     abortGraceMs: positive(process.env.PI_WEB_ABORT_GRACE_MS) ?? DEFAULT_ABORT_GRACE_MS,
     archiveIdleMs: nonNegative(process.env.PI_WEB_ARCHIVE_IDLE_MS) ?? nonNegative(file?.archiveIdleMs) ?? DEFAULT_ARCHIVE_IDLE_MS,
     watermarkBytes: positive(process.env.PI_WEB_WATERMARK_BYTES) ?? positive(file?.watermarkBytes) ?? DEFAULT_WATERMARK_BYTES,
+    autoReviewExempt:
+      booleanFlag(process.env.PI_WEB_AUTO_REVIEW_EXEMPT) ?? booleanFlag(file?.autoReviewExempt) ?? DEFAULT_AUTO_REVIEW_EXEMPT,
   };
 }
 
@@ -105,6 +132,7 @@ export interface LifecyclePatch {
   idleMs?: unknown;
   archiveIdleMs?: unknown;
   watermarkBytes?: unknown;
+  autoReviewExempt?: unknown;
 }
 
 /**
@@ -120,17 +148,20 @@ export function writeLifecycle(patch: LifecyclePatch): Lifecycle | null {
   const idleMs = positive(patch.idleMs);
   const archiveIdleMs = nonNegative(patch.archiveIdleMs);
   const watermarkBytes = positive(patch.watermarkBytes);
+  const autoReviewExempt = booleanFlag(patch.autoReviewExempt);
   // `undefined` is "the patch says nothing about this field"; anything else is a value to judge.
   if (patch.idleMs !== undefined && idleMs === null) return null;
   if (patch.archiveIdleMs !== undefined && archiveIdleMs === null) return null;
   if (patch.watermarkBytes !== undefined && watermarkBytes === null) return null;
-  if (idleMs === null && archiveIdleMs === null && watermarkBytes === null) return null;
+  if (patch.autoReviewExempt !== undefined && autoReviewExempt === null) return null;
+  if (idleMs === null && archiveIdleMs === null && watermarkBytes === null && autoReviewExempt === null) return null;
   const file = statePath("lifecycle.json");
   const current = readJson<Record<string, unknown>>(file, {});
   const next: Record<string, unknown> = current && typeof current === "object" && !Array.isArray(current) ? { ...current } : {};
   if (idleMs !== null) next.idleMs = idleMs;
   if (archiveIdleMs !== null) next.archiveIdleMs = archiveIdleMs;
   if (watermarkBytes !== null) next.watermarkBytes = watermarkBytes;
+  if (autoReviewExempt !== null) next.autoReviewExempt = autoReviewExempt;
   try {
     writeJson(file, next);
   } catch {

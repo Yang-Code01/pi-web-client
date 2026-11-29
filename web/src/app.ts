@@ -543,6 +543,10 @@ export class App {
   private autoRoundNo = 0;
   /** 用户在自动评审跑着时按了发送、并在确认框里选了「接管」：这一下不再弹第二次。 */
   private autoTakeover = false;
+  /** 编辑自动评审后等桥回一帧：回执到了才说「已更新」，别抢在保存前报成功。 */
+  private autoUpdatePending: { sessionId: string; id: string } | null = null;
+  /** 保存回执的超时定时器：回执到了要清掉，别留一个 10 秒后才跑的空回调。 */
+  private autoUpdateTimer: number | null = null;
   /** 定时补问一次：页面重连后没人触发重画时，光靠 render 里的自愈等不到下一次重画。 */
   private reviewRetryTimer: number | null = null;
   /**
@@ -2124,6 +2128,8 @@ export class App {
     }
     this.switchDraft(id);
     this.currentId = id;
+    // 换会话了：上一个会话的「等保存回执」不能跨过来误弹。
+    this.autoUpdatePending = null;
     // D374：打开会话就归它所在的那一组 —— 页面记的空工作区让位（否则横杠会晚一拍才跟上）。
     this.setSelectedWs(null);
     if (this.sessionReclaimId !== id && this.sessionReclaimEl) this.sessionReclaimEl.hidden = true;
@@ -2433,6 +2439,7 @@ export class App {
             this.switchDraft(nextId);
           }
           this.currentId = nextId;
+          this.autoUpdatePending = null;
           // D374：有会话就有归属 —— 页面记的空工作区让位（新建的会话也是从这条帧进来的，
           // 它不走 `openSession()`，所以这一句不能只写在那边）。
           this.setSelectedWs(null);
@@ -2843,6 +2850,7 @@ export class App {
             idleMs: Number(msg.lifecycle?.idleMs ?? 0),
             archiveIdleMs: Number(msg.lifecycle?.archiveIdleMs ?? 0),
             watermarkBytes: Number(msg.lifecycle?.watermarkBytes ?? 0),
+            autoReviewExempt: msg.lifecycle?.autoReviewExempt !== false,
           },
         };
         // D120 / #78：`saved` 只在回答一次阈值写入时出现。
@@ -2888,7 +2896,19 @@ export class App {
         const state = (msg.state ?? null) as AutoStateView | null;
         if (state) this.reviewAutoStates.set(sessionId, state);
         else this.reviewAutoStates.delete(sessionId);
-        if (msg.error) this.flashToast(String(msg.error), true, 8000);
+        const updateId = String(msg.updateId ?? "");
+        const ack = this.autoUpdatePending;
+        if (msg.error) {
+          // 只有本次 update 的回执才清掉 pending；别的广播 / 别的请求出错不能替它收尾。
+          if (ack && ack.sessionId === sessionId && updateId && ack.id === updateId) this.clearAutoUpdate();
+          this.flashToast(String(msg.error), true, 8000);
+        }
+        // 桥每次状态迁移都会广播 review.auto；必须用 updateId 认出「这是 update 的回执」，
+        // 否则跑着的任意一轮推进都会被当成保存成功。
+        if (ack && ack.id === updateId && ack.sessionId === sessionId && sessionId === this.currentId && !msg.error) {
+          this.clearAutoUpdate();
+          this.flashToast(tr("已更新后续轮次"), false, 4000);
+        }
         if (sessionId === this.currentId) {
           const before = this.reviewAuto?.status ?? "";
           this.reviewAuto = state;
@@ -15484,6 +15504,8 @@ export class App {
     sleepAll.title = tr("把所有空闲的会话休眠掉：消息都在，下一条消息唤醒；正在跑的一轮不动。");
     sleepAll.disabled = stats.running === 0;
     sleepAll.onclick = () => {
+      const reviewing = this.activeAutoReviewCount();
+      if (reviewing > 0 && !window.confirm(tr("有 {p1} 个会话正在自动评审：它们会被休眠（这是手动操作，不受豁免开关影响）。继续吗？", { p1: String(reviewing) }))) return;
       this.sleepAllReceipt = null;
       this.socket.send({ type: "runtime.sleepAll" });
       this.paintSettings();
@@ -15493,7 +15515,9 @@ export class App {
     const stopAll = el("button", "btn danger", tr("全部停止")) as HTMLButtonElement;
     stopAll.title = tr("把壳、桥和所有会话一起停掉：页面会断，要重新启动才回来。");
     stopAll.onclick = () => {
-      if (!window.confirm(tr("这会停掉壳、桥和所有会话（包括正在跑的一轮）。继续吗？"))) return;
+      const reviewing = this.activeAutoReviewCount();
+      const extra = reviewing > 0 ? tr("其中 {p1} 个正在自动评审。", { p1: String(reviewing) }) : "";
+      if (!window.confirm(tr("这会停掉壳、桥和所有会话（包括正在跑的一轮）。{p1}继续吗？", { p1: extra }))) return;
       this.stopAllReceipt = tr("正在停：壳会先收会话再退出。");
       void api.hostStop().then(
         () => {
@@ -15510,6 +15534,7 @@ export class App {
     const actions = el("div", "runtime-actions");
     actions.append(sleepAll, stopAll);
     body.append(this.stSection(tr("进程"), actions));
+    body.append(this.stSection(tr("自动评审"), this.runtimeAutoReview(stats)));
     if (this.sleepAllReceipt) body.append(el("div", "runtime-sleep-all", sleepAllText(this.sleepAllReceipt)));
     if (this.stopAllReceipt) body.append(el("div", "runtime-sleep-all", this.stopAllReceipt));
     body.append(
@@ -15535,6 +15560,46 @@ export class App {
       body.append(list);
     }
     body.append(this.stSection(tr("回收阈值")), this.runtimeThresholds(stats));
+  }
+
+  /** 运行时里那颗「自动评审豁免」开关：默认开，关掉就回到今天的三条回收规则。 */
+  private runtimeAutoReview(stats: RuntimeStats): HTMLElement {
+    const on = stats.lifecycle.autoReviewExempt;
+    const box = el("div", "runtime-exempt");
+    const card = el("button", `rv-auto-sw-card ${on ? "on" : ""}`) as HTMLButtonElement;
+    card.type = "button";
+    const txt = el("span", "txt");
+    txt.append(
+      el("b", "", tr("自动评审期间不回收会话")),
+      el(
+        "i",
+        "",
+        on
+          ? tr("空闲休眠、归档后释放、内存水位都不碰在跑的自动评审；到水位的 2 倍只暂停后续轮次，不取消当前轮。不保护：评审子进程的 30 分钟闸与 90 秒无输出闸；审批 / 询问的过期照旧。")
+          : tr("关闭后与以前一样：空闲 / 归档 / 水位三条规则照常收会话；正在评的一轮可能被收掉。"),
+      ),
+    );
+    card.append(txt, el("span", `sw ${on ? "on" : ""}`));
+    card.onclick = () => {
+      this.act(() =>
+        this.socket.send({
+          type: "runtime.settings",
+          idleMs: stats.lifecycle.idleMs,
+          archiveIdleMs: stats.lifecycle.archiveIdleMs,
+          watermarkBytes: stats.lifecycle.watermarkBytes,
+          autoReviewExempt: !on,
+        }),
+      );
+    };
+    box.append(card);
+    return box;
+  }
+
+  /** 有几个会话正在自动评审（运行时的手动操作提示用；状态帧可能只到过部分会话）。 */
+  private activeAutoReviewCount(): number {
+    let n = 0;
+    for (const state of this.reviewAutoStates.values()) if (state.status === "running") n++;
+    return n;
   }
 
   /**
@@ -20341,7 +20406,10 @@ export class App {
    * 那条 head 分支的检出 —— 以前页面拿「分支还没读到」当「对得上」放行，也是同一个漏洞。
    */
   private autoWhy(view: { missingWhy: string }): string {
-    if (this.reviewAuto?.status === "running") return tr("这个会话已经有一条自动评审在跑了");
+    const st = this.reviewAuto;
+    if (st?.status === "running" && st.stopping) return tr("正在等这一轮改完再停，暂时不能再开一条");
+    if (st?.status === "running" && st.wait === "merge") return tr("正在合并 PR，等合并结束再改");
+    if (st?.status === "running") return tr("这个会话已经有一条自动评审在跑了");
     return view.missingWhy || "";
   }
 
@@ -20355,6 +20423,26 @@ export class App {
     const view = this.reviewViewNow();
     const running = this.reviewAuto?.status === "running";
     return { canStart: view.canRun && !running, why: this.autoWhy({ missingWhy: view.missingWhy }) };
+  }
+
+  /**
+   * 「现在能不能改后续轮次」：跑着（且没在合并 / 收尾）或暂停着都行；终态只能重新开一条。
+   * 与桥端 `AutoRunner.update()` 的闸保持同一套判据 —— 页面先拦一次，桥再兜底。
+   */
+  private autoCanEdit(): boolean {
+    const state = this.reviewAuto;
+    if (!state) return false;
+    if (state.stopping || state.wait === "merge") return false;
+    return state.status === "running" || state.status === "paused";
+  }
+
+  /** 收掉「等保存回执」那点状态，连同 10 秒兜底定时器。 */
+  private clearAutoUpdate(): void {
+    this.autoUpdatePending = null;
+    if (this.autoUpdateTimer !== null) {
+      window.clearTimeout(this.autoUpdateTimer);
+      this.autoUpdateTimer = null;
+    }
   }
 
   /** 只算评审面板那份「现在能不能开跑」的视图（`reviewView` 的其余字段这里用不上）。 */
@@ -20412,6 +20500,7 @@ export class App {
         panel: {
           state: this.reviewAuto,
           ...this.autoGate(),
+          canEdit: this.autoCanEdit(),
           modeName: modeLabel(this.reviewAuto?.config.mode || this.reviewMode),
         },
         actions: {
@@ -20679,7 +20768,8 @@ export class App {
    * 可选链不能写成 `last?.models.a.provider`：`last` 在、`models` 不在时那一下会抛。
    */
   private autoSlotStart(slot: "a" | "b"): string {
-    const pick = slot === "a" ? this.autoSettingsLast?.models?.a : null;
+    const live = this.autoCanEdit() ? this.reviewAuto?.config.models[slot] : null;
+    const pick = live ?? (slot === "a" ? this.autoSettingsLast?.models?.a : null);
     if (!pick?.model) return "";
     return pick.provider ? `${pick.provider}/${pick.model}` : pick.model;
   }
@@ -20689,14 +20779,30 @@ export class App {
     if (!this.currentId) return;
     const effective = this.reviewEffectiveModel();
     const canMerge = this.reviewMode === "pr" && Number(this.reviewPr) > 0;
+    const live = this.reviewAuto;
+    const editing = live !== null && this.autoCanEdit();
+    // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
+    // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
+    const last: AutoSettingsValues | null =
+      editing && live
+        ? {
+            models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
+            maxRounds: live.config.maxRounds,
+            autoMerge: live.config.autoMerge,
+          }
+        : this.autoSettingsLast;
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
     const sheet = new AutoSettingsSheet({
       defaultModel: effective ? { provider: effective.provider, model: effective.id, label: effective.name } : null,
-      last: this.autoSettingsLast,
+      last,
       where,
       canMerge,
+      mode: editing ? "edit" : "start",
+      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 而新的一条是从第 1 轮开始的。
+      cur: editing && live ? live.cur : 0,
       onPick: (slot) => {
         // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
         this.openModelSheet(false, {
@@ -20705,6 +20811,30 @@ export class App {
         });
       },
       onStart: (values) => {
+        if (editing) {
+          // 只发桥端接受的字段：模式 / 范围 / 自动合并都不在这张窗里改。
+          sheet.close();
+          const pending = this.currentId
+            ? { sessionId: this.currentId, id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
+            : null;
+          this.autoUpdatePending = pending;
+          this.socket.send({
+            type: "review.auto.update",
+            sessionId: this.currentId,
+            updateId: pending?.id ?? "",
+            models: values.models,
+            maxRounds: values.maxRounds,
+          });
+          // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
+          if (pending) {
+            if (this.autoUpdateTimer !== null) window.clearTimeout(this.autoUpdateTimer);
+            this.autoUpdateTimer = window.setTimeout(() => {
+              if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
+              this.autoUpdateTimer = null;
+            }, 10_000);
+          }
+          return;
+        }
         // 与面板那颗按钮同一份判定（dialog 开着的时候状态帧还会回来）
         const gate = this.autoGate();
         if (!gate.canStart) {
@@ -23872,6 +24002,7 @@ export class App {
     // #224 复审：告诉桥「这张页面不再看它了」。否则桥还会对已关掉的页面投递、并把它当成功。
     this.socket.send({ type: "unsubscribe", sessionId: this.currentId });
     this.currentId = null;
+    this.autoUpdatePending = null;
     this.session = null;
     // 与 `openSession()` 换会话时清的是同一批：否则上一颗的待批 / 待答会挂进空态。
     this.resetSessionView();
