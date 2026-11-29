@@ -232,6 +232,10 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   let qid = 0;
   let lastMs = 0;
   let volumeSig = "";
+  // 补目录时间的进度单独一个节点：#777 的补数每 200 行 publish 一次，把它拼进 volumeSig
+  // 就会让整个左栏（卷列表、按钮）跟着重画一遍，跟“卷列表变了”是两码事。
+  const backfillNote = el("div", "fse-nav-note dim");
+  backfillNote.hidden = true;
   const active = new Set<string>();
   // 卷集合是「显式清单」：空集 = 用户把卷全勾掉了（后端也是这么理解的），不是「不限范围」。
   // 第一次收到 status 时按机器上的卷填满，之后只跟着用户点。
@@ -328,14 +332,22 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     else if (st.state === "error") line.textContent = st.message || tr("索引不可用");
     else line.textContent = tr("就绪 · {p1} 项", { p1: countText(st.indexed) });
     nav.append(line);
-    // 老库升级：目录的 mtime 正在后台补（#777）。不挡搜索，只是告诉人「时间列还在齐」。
-    const dirBackfill = st?.dirBackfill;
-    if (dirBackfill && dirBackfill.total > 0) {
-      const pct = Math.min(100, Math.round((dirBackfill.done / dirBackfill.total) * 100));
-      nav.append(el("div", "fse-nav-note dim", tr("补目录时间 {p1}%", { p1: String(pct) })));
-    }
+    nav.append(backfillNote);
+    paintBackfillNote();
     if (st && st.dbBytes) nav.append(el("div", "fse-nav-note dim", tr("索引文件 {p1}", { p1: fmtSize(st.dbBytes) })));
     if (st?.currentPath) nav.append(el("div", "fse-nav-note dim", st.currentPath));
+  }
+
+  /** 老库升级：目录的 mtime 正在后台补（#777）。不挡搜索，只是告诉人「时间列还在齐」。 */
+  function paintBackfillNote(): void {
+    const dirBackfill = status?.dirBackfill;
+    if (!dirBackfill || dirBackfill.total <= 0) {
+      backfillNote.hidden = true;
+      return;
+    }
+    const pct = Math.min(100, Math.round((dirBackfill.done / dirBackfill.total) * 100));
+    backfillNote.hidden = false;
+    backfillNote.textContent = tr("补目录时间 {p1}%", { p1: String(pct) });
   }
 
   function paintStatus(): void {
@@ -364,9 +376,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         p3: String(lastMs),
       });
     }
-    const sig =
-      (status?.volumes ?? []).map((v) => `${v.id}:${v.count}:${v.enabled ? 1 : 0}`).join("|") +
-      `|${active.size}|bf:${status?.dirBackfill ? `${status.dirBackfill.done}/${status.dirBackfill.total}` : ""}`;
+    const sig = (status?.volumes ?? []).map((v) => `${v.id}:${v.count}:${v.enabled ? 1 : 0}`).join("|") + `|${active.size}`;
     if (sig !== volumeSig) {
       volumeSig = sig;
       paintNav();
@@ -387,11 +397,12 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   }
 
   /** 发一次查询但不动滚动位置：至于「重查一遍但不动界面」（#777 补目录时间）。 */
-  let requeryKeepPath: string | null = null;
+  let requeryKeep: { id: number; path: string | null } | null = null;
   function requery(): void {
     // 行重排之后下标已经没意义了，盯住原来选中的那个路径，回包时按路径找到它的新位置。
-    requeryKeepPath = rows[sel]?.path ?? null;
+    // 带上 id：这条回包被丢掉（用户此刻又改词了）时，下一次普通查询不会误用它。
     qid += 1;
+    requeryKeep = { id: qid, path: rows[sel]?.path ?? null };
     opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
   }
 
@@ -606,6 +617,7 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         status = msg.status as StatusView;
         const filled = wasFilling && !(status.dirBackfill && status.dirBackfill.total > 0);
         paintStatus();
+        paintBackfillNote();
         if (!rows.length) paintEmpty();
         if (filled) requery();
         return;
@@ -615,9 +627,10 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         rows = Array.isArray(msg.rows) ? (msg.rows as Row[]) : [];
         lastMs = Number(msg.ms ?? 0);
         // 静默重查（补数跑完）不该把键盘选中行踢回第一行：按原来的路径找回它的新下标。
-        const keep = requeryKeepPath;
-        requeryKeepPath = null;
-        const kept = keep ? rows.findIndex((r) => r.path === keep) : -1;
+        // 只认自己那条回包：用户又输词了的话，这次查询的回包会带着旧 id 被丢掉。
+        const keep = requeryKeep && requeryKeep.id === msg.id ? requeryKeep : null;
+        requeryKeep = null;
+        const kept = keep?.path ? rows.findIndex((r) => r.path === keep.path) : -1;
         sel = kept >= 0 ? kept : rows.length ? 0 : -1;
         paintRows();
         paintStatus();
