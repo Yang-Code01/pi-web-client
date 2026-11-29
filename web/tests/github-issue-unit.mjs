@@ -6,7 +6,18 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cardCacheKey, ghCardLinks, GH_TAB_KEY, issueLabelsShown, issuePrompt, labelInk, tabFromStored } from "../src/github-shared.ts";
+import {
+  cardCacheKey,
+  ghCardLinks,
+  ghIssueUrl,
+  ghListUrl,
+  ghPullUrl,
+  GH_TAB_KEY,
+  issueLabelsShown,
+  issuePrompt,
+  labelInk,
+  tabFromStored,
+} from "../src/github-shared.ts";
 // 直接查英文词典里的函数条目：setLang 会写 document，纯函数测试不碰 DOM。
 import { en } from "../src/i18n/en.ts";
 
@@ -74,4 +85,11 @@ test("同号的 issue 链接与猜测 PR 卡只画一张（issue 与 PR 共用�
     pullsOnly.map((l) => `${l.kind}:${l.id}`),
     ["pull:5"],
   );
+});
+
+test("面板外链的地址拼法集中在一处", () => {
+  assert.equal(ghPullUrl("acme/demo", 5), "https://github.com/acme/demo/pull/5");
+  assert.equal(ghIssueUrl("acme/demo", 5), "https://github.com/acme/demo/issues/5");
+  assert.equal(ghListUrl("acme/demo", "issues"), "https://github.com/acme/demo/issues");
+  assert.equal(ghListUrl("acme/demo", "pulls"), "https://github.com/acme/demo/pulls");
 });

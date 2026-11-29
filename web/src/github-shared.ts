@@ -201,6 +201,20 @@ export function labelInk(color: string): string {
  * 「交给 agent 读这条 issue」那句话。只带 URL 与一句指令：
  * 标题会过期、正文贴进来是旧快照且吃上下文 —— agent 自己用 `gh` 读到的才是最新。
  */
+/** GitHub 地址拼法只留一份：面板外链、企业版域名要换的时候改这里。 */
+export function ghRepoUrl(repo: string): string {
+  return `https://github.com/${repo}`;
+}
+export function ghPullUrl(repo: string, number: number): string {
+  return `${ghRepoUrl(repo)}/pull/${number}`;
+}
+export function ghIssueUrl(repo: string, number: number): string {
+  return `${ghRepoUrl(repo)}/issues/${number}`;
+}
+export function ghListUrl(repo: string, tab: GhTab): string {
+  return `${ghRepoUrl(repo)}/${tab === "issues" ? "issues" : "pulls"}`;
+}
+
 export function issuePrompt(url: string): string {
   return tr("读一下 {p1}，先看正文与评论，给我要点、影响面与打算怎么改，我确认后再动手。", { p1: url });
 }

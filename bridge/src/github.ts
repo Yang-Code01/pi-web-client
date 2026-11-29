@@ -913,11 +913,10 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     login: pick.login || null,
     anonymous: !token,
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
-    // 没读全的四种情形：翻页中途出错（cutShort）、超过 20 条被 slice（rows 超限）、
-    // 还有一页等确认（confirmMore）、以及停在中途（page 非空且「Link 说后面还有」或「本页不足 20 条」）。
-    // 都不沾才算「这就是全部」。
-    issuesTruncated:
-      cutShort || rows.length > ISSUE_LIST_LIMIT || confirmMore || (page !== null && (linkSaidMore || rows.length < ISSUE_LIST_LIMIT)),
+    // 没读全的三种情形：翻页中途出错（cutShort）、超过 20 条被 slice（rows 超限）、
+    // 还有一页等着读（page 非空 —— 只有 Link 能把它推到下一页，所以它必然意味着「后面还有」）。
+    // 都不沾才算「这就是全部」（凑满 20 条、又没 Link 说还有，就是那种情况）。
+    issuesTruncated: cutShort || rows.length > ISSUE_LIST_LIMIT || (page !== null && linkSaidMore),
   });
 }
 

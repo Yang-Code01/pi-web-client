@@ -17,6 +17,9 @@ import {
   ghAge,
   ghAgeText,
   ghChurn,
+  ghIssueUrl,
+  ghListUrl,
+  ghPullUrl,
   issueMetaLine,
   issuePrompt,
   tabFromStored,
@@ -240,7 +243,13 @@ export class GithubPanel {
           // issue 号与 PR 号共用一套编号：这个号其实是一只 PR，改走 PR 详情，
           // 硬当 issue 画会少掉文件清单、checks 与合并入口，读起来像一张残页。
           this.view = "pull";
-          this.detail = await githubApi.pull(sessionId, cwd, this.number, this.repo || undefined);
+          try {
+            this.detail = await githubApi.pull(sessionId, cwd, this.number, this.repo || undefined);
+          } catch (err) {
+            // 回退失败就退回 issue 视图：留在 "pull" 而 detail 是 null，只会一直画「正在读 PR…」。
+            this.view = "issue";
+            throw err;
+          }
           if (seq !== this.seq) return;
         } else {
           this.issueDetail = detail;
@@ -335,16 +344,16 @@ export class GithubPanel {
     if (this.view === "pull") {
       if (this.detail) return this.detail.pull.url;
       // 同 issue 分支：详情没到 / 读失败时按号码拼，别退回 this.tab（可能是 issues）。
-      if (repo && this.number) return `https://github.com/${repo}/pull/${this.number}`;
+      if (repo && this.number) return ghPullUrl(repo, this.number);
     }
     if (this.view === "issue") {
       if (this.issueDetail?.issue?.url) return this.issueDetail.issue.url;
       // 详情还没到 / 读失败时别退回 `this.tab` 拼列表：从 issue 卡进来时那一侧可能还停在 pulls，
       // 按钮会把人送去 PR 列表。号码在手，两条路都能拼出这条 issue。
-      if (repo && this.number) return `https://github.com/${repo}/issues/${this.number}`;
+      if (repo && this.number) return ghIssueUrl(repo, this.number);
     }
     if (!repo) return "";
-    return `https://github.com/${repo}/${this.tab === "issues" ? "issues" : "pulls"}`;
+    return ghListUrl(repo, this.tab);
   }
 
   /** 「现在是谁」常驻在标题旁：用错账号是这套东西最想消灭的失败，不能只在设置里看得见。 */
