@@ -4440,7 +4440,7 @@ export const en: Dict = {
   "交给当前会话": "Hand to this session",
   "回到 issue 列表": "Back to the issue list",
   "在 GitHub 打开 ↗": "Open on GitHub ↗",
-  "正在读 issue…": "Reading issues…",
+  "正在读 issue…": "Reading the issue…",
   "读一下 {p1}，先看正文与评论，给我要点、影响面与打算怎么改，我确认后再动手。": "Read {p1} — look at the description and the comments first, then give me the key points, the blast radius and how you plan to change it; I'll confirm before you start.",
   "这个 issue 没有写描述": "This issue has no description",
   "这个仓库没有开着的 issue。": "No open issues in this repository.",

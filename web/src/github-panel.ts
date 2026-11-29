@@ -78,6 +78,8 @@ export class GithubPanel {
   private issuesTruncated = false;
   /** 列表页签：PR 与 issue 各一份，选中项记住（同一台机器上翻在哪一侧是个稳定偏好）。 */
   private tab: GhTab = tabFromStored(localStorage.getItem(GH_TAB_KEY));
+  /** 按返回键该回到哪一侧：从 issue 链接进来就是 issue，哪怕这个号其实是 PR。 */
+  private returnTab: GhTab | null = null;
   /** issue 详情；`kind: "pull"` 的响应会被转成 `detail`，不会落在这里。 */
   private issueDetail: IssueDetailView | null = null;
   private error = "";
@@ -102,13 +104,19 @@ export class GithubPanel {
     this.repo = opts.repo || this.repo;
     // 换了号（或换了仓库）就得丢掉上一条的详情：否则先画出来的是上一个 PR 的标题/文件/评论，
     // 而且这次请求一失败，旧内容会一直挂在面板上（列表行那条路径一直是对的，这里是漏的）。
-    const switched = (opts.number ?? 0) !== this.number || this.repo !== prevRepo;
+    // 换了号、换了仓库、或换了种类都要丢上一条详情：否则先画出来的是上一条（可能是另一种
+    // 卡片）的标题/文件/评论，请求一失败旧内容还会一直挂着。
+    const kind: "pull" | "issue" = opts.kind === "issue" ? "issue" : "pull";
+    const nextView: View = opts.number ? kind : "list";
+    const switched = (opts.number ?? 0) !== this.number || this.repo !== prevRepo || nextView !== this.view;
     this.number = opts.number ?? 0;
     if (switched) {
       this.detail = null;
       this.issueDetail = null;
     }
-    this.view = this.number ? (opts.kind === "issue" ? "issue" : "pull") : "list";
+    this.view = nextView;
+    // 从来处回去：issue 链接卡进来的，就算这个号其实是 PR，按回也落到 issue 页签。
+    this.returnTab = this.number ? (kind === "issue" ? "issues" : "pulls") : null;
     this.error = "";
     await this.reload();
   }
@@ -242,14 +250,14 @@ export class GithubPanel {
       const back = el("button", "ghp-icon ghp-back", "←") as HTMLButtonElement;
       back.title = this.view === "issue" ? tr("回到 issue 列表") : tr("回到 PR 列表");
       back.onclick = () => {
-        const wasIssue = this.view === "issue";
+        // 来处优先：issue 号其实是 PR 时 view 已被改成 pull，但来时那一侧还是 issue 页签。
+        const backTab = this.returnTab ?? (this.view === "issue" ? "issues" : "pulls");
         this.view = "list";
         this.number = 0;
         this.detail = null;
         this.issueDetail = null;
-        // 从来处回去：从 issue 详情按回落到 issue 页签，PR 详情落到 PR 页签；
-        // 否则按钮上的「回到 X 列表」和实际落脚的那一侧会不一致。
-        this.setTab(wasIssue ? "issues" : "pulls");
+        this.returnTab = null;
+        this.setTab(backTab);
         void this.reload();
       };
       cells.push(back);

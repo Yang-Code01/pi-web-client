@@ -846,15 +846,15 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
   const seen = new Set<number>();
   while (page !== null && seen.size < ISSUE_LIST_PAGES && rows.length < ISSUE_LIST_LIMIT) {
     seen.add(page);
-    const res = await requestRaw(
+    const pageRes = await requestRaw(
       ctx,
       token,
       `/repos/${repo}/issues?state=open&per_page=${ISSUE_PAGE_SIZE}&page=${page}&sort=updated&direction=desc`,
     );
-    const raw = Array.isArray(res.body) ? res.body : [];
+    const raw = Array.isArray(pageRes.body) ? pageRes.body : [];
     rows.push(...raw.filter(isIssueOnly));
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
-    const next = res.nextPage;
+    const next = pageRes.nextPage;
     page = next !== null && !seen.has(next) ? next : null;
   }
   json(res, 200, {
