@@ -6,7 +6,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cardCacheKey, GH_TAB_KEY, issueLabelsShown, issuePrompt, labelInk, tabFromStored } from "../src/github-shared.ts";
+import { cardCacheKey, ghCardLinks, GH_TAB_KEY, issueLabelsShown, issuePrompt, labelInk, tabFromStored } from "../src/github-shared.ts";
 // 直接查英文词典里的函数条目：setLang 会写 document，纯函数测试不碰 DOM。
 import { en } from "../src/i18n/en.ts";
 
@@ -59,4 +59,19 @@ test("评论数：英文 1 条用单数，其余用复数", () => {
   assert.equal(entry({ p1: "1" }), "1 comment");
   assert.equal(entry({ p1: "2" }), "2 comments");
   assert.equal(entry({ p1: 0 }), "0 comments");
+});
+
+test("同一段里 issue 链接不吞掉猜测的 PR 卡，同号的 PR 链接才会", () => {
+  const issueUrl = "https://github.com/acme/demo/issues/5";
+  const pullUrl = "https://github.com/acme/demo/pull/5";
+  const issuesOnly = ghCardLinks(`${issueUrl} 以及 PR #5`, "acme/demo", 3);
+  assert.deepEqual(
+    issuesOnly.map((l) => `${l.kind}:${l.id}`),
+    ["issue:5", "pull:5"],
+  );
+  const pullsOnly = ghCardLinks(`${pullUrl} 以及 PR #5`, "acme/demo", 3);
+  assert.deepEqual(
+    pullsOnly.map((l) => `${l.kind}:${l.id}`),
+    ["pull:5"],
+  );
 });
