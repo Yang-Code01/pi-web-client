@@ -1385,12 +1385,11 @@ export class ChatView {
   delta(id: string, field: "text" | "thinking", text: string): void {
     const node = this.cards.get(id);
     if (!node) return;
-    const buf = this.draftBuffers.get(id) ?? { text: "" };
-    // 思考流只用来触发滚动，不再进缓冲：悬停卡删掉后没人读它，攒着只是白占内存。
-    if (field === "text") buf.text += text;
-    this.draftBuffers.set(id, buf);
-
     if (field === "text") {
+      // 思考流不进缓冲：悬停卡删掉后没人读它，攒着只是白占内存。
+      const buf = this.draftBuffers.get(id) ?? { text: "" };
+      buf.text += text;
+      this.draftBuffers.set(id, buf);
       node.classList.remove("no-text");
       let stream = node.querySelector<HTMLElement>(".stream");
       if (!stream) {
