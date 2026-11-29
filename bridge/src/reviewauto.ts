@@ -102,6 +102,14 @@ export interface AutoFix {
   /** 提交了但会话没按格式回执（git 事实兜底；这种轮次不会走「误报签收」）。 */
   noReceipt?: boolean;
   /**
+   * 重试过之后**仍然读不到**远端时，`git ls-remote` 给的那句话。
+   *
+   * 与 `pushed: false` 分开存：`pushed: false` 有两种完全不同的处境 —— 「核对了，远端确实没有它」
+   * 与「压根没核对成（网络 / 代理 / 权限）」。混成一句话就会把网络抖动说成「没推上去」，
+   * 页面也跟着在 PR 模式下写「只在本地」（#783 22:03 那次）。
+   */
+  remoteError?: string;
+  /**
    * 「改了没提交」那句话已经补过一次了（只补一次，第二次直接暂停）。
    *
    * 单独一格，不拿 `note` 兼任：`note` 也装回执里的理由 / `uncommitted` 这类码，一旦混用，
@@ -205,11 +213,16 @@ export interface AutoHost {
   /** 某个提交的标题（`git log -1 --format=%s`）：页面「本轮改动」显示真实的那句。 */
   subject(cwd: string, sha: string): string;
   /**
-   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）；读不到给空串。
+   * 远端那条分支现在指着哪个提交（`git ls-remote --heads origin <branch>`）。
+   *
    * PR 模式靠它核对「这一轮提交真的推上去了」—— D462 第 20① 补记：推送交给会话里的 agent，
    * 桥只核对（它就在那份检出里，没人比它更清楚该推什么）。
+   *
+   * 三个结果要分得开，别都收成空串：`sha` 有值 = 读到了；`sha` 空 + `error` 空 = 远端确实没有这条
+   * 分支；`error` 有值 = **没读到**（网络 / 代理 / 权限），这句话要原样显示给用户看，不能拿来断言
+   * 「没推上去」。
    */
-  remoteHead(cwd: string, branch: string): Promise<string>;
+  remoteHead(cwd: string, branch: string): Promise<{ sha: string; error: string }>;
   /** PR 的 checks 绿不绿、合没合（PR 模式 + 自动合并用）。 */
   prChecks(config: AutoConfig, session: string): Promise<{ ok: boolean; note: string }>;
   prState(config: AutoConfig, session: string): Promise<{ merged: boolean; note: string }>;
@@ -724,6 +737,7 @@ function normalizeFix(raw: any): AutoFix {
     subject: String(raw?.subject ?? ""),
     noReceipt: Boolean(raw?.noReceipt),
     nudged: Boolean(raw?.nudged),
+    remoteError: String(raw?.remoteError ?? ""),
   };
 }
 
@@ -884,6 +898,12 @@ export class AutoRunner {
   private enteredAt = new Map<string, number>();
   /** 每个会话当前正在 await 的外部动作（起评审 / 发提示词 / 合并）：防重入。 */
   private busy = new Set<string>();
+  /**
+   * 核推送时「读远端」失败的重试间隔（ms）：第 n 次失败后等 `pushRetryMs[n]` 再试，总次数 = 长度 + 1。
+   * 单测里置空数组 = 不重试；默认一共试 3 次、加起来最多等 ~4 秒 —— 代理抖一下不该把整轮判死，
+   * 但也不该为了等网络把面板挂上一分钟。
+   */
+  pushRetryMs: number[] = [1_200, 2_800];
   private host: AutoHost;
 
   constructor(host: AutoHost) {
@@ -1082,6 +1102,8 @@ export class AutoRunner {
     if (!state) return { ok: false, code: "none", error: "这个会话没有自动评审", state: null };
     return this.act(session, state, () => {
       if (state.status !== "paused") return false;
+      // 待会儿要清 reasonCode，先把它存下来：「继续」做什么取决于刚才是哪种暂停。
+      const wasCode = state.reasonCode;
       state.status = "running";
       state.stopping = false;
       state.pauseAfterRound = false;
@@ -1106,6 +1128,15 @@ export class AutoRunner {
         return true;
       }
       if (state.wait === "fix") {
+        // 「读不到远端」只差**核对**这一步：agent 已经把话修完提交、也推了（回执里有 sha），
+        // 停住的只是桥没读到。再发一遍修复指令会让 agent 回「上一轮已修」，人就以为它在原地打转
+        // （#783 22:03 那次就是：继续 → 它回「已修无需改动」→ 再暂停）。这里直接重核一次。
+        const sess = this.host.session(session);
+        if (wasCode === "push-unreadable" && round && round.fix && sess) {
+          void this.completeFix(state, round, sess);
+          this.save(state);
+          return true;
+        }
         // 继续 = 让它把这一轮再修一次（上一次没跑完 / 卡在没提交）
         const findings = round ? this.findingsFor(state, round) : [];
         if (round && findings.length) {
@@ -1510,28 +1541,38 @@ export class AutoRunner {
       // 推送由会话里的 agent 做（D462 第 20① 补记）：它就在那份检出里，commit 与 push 是同一口气；
       // 桥只读远端核对 —— 「指望 agent 记得推」那一类失败由这次核对兜住。
       this.busy.add(state.session);
-      let remote = "";
+      let read: { sha: string; error: string };
       try {
-        remote = await this.host.remoteHead(state.config.cwd, state.config.branch);
-      } catch {
-        remote = "";
+        read = await this.readRemote(state, shaAfter);
       } finally {
         this.busy.delete(state.session);
       }
-      fix.pushed = Boolean(remote) && remote === shaAfter;
+      fix.pushed = Boolean(read.sha) && read.sha === shaAfter;
+      fix.remoteError = read.error;
       if (!fix.pushed) {
         this.save(state);
         if (state.stopping) {
           this.stopNow(state);
           return;
         }
+        // 读不到 ≠ 没推上去。这一格以前把两者合成了同一句「没有推上去」—— 代理抖一下、
+        // ls-remote 报一次错，面板就断言一件它并不知道的事，用户只能看着旁边「已推送」的
+        // 回执发懵（#783）。现在分开报，并原样带上 git 的那句话。
+        if (read.error) {
+          this.pause(
+            state,
+            "push-unreadable",
+            `读不到远端 ${state.config.branch}（${read.error}）：核对不了这一轮的提交推没推，本地是 ${shaAfter.slice(0, 7)}`,
+          );
+          return;
+        }
         // 两个都报出来：只看到其中一头时，人没法判断是「没推」还是「推了别的分支」。
         this.pause(
           state,
           "push-failed",
-          remote
-            ? `这一轮的提交没推上去：远端 ${remote.slice(0, 7)}，本地 ${shaAfter.slice(0, 7)}`
-            : `读不到远端 ${state.config.branch}：这一轮的提交没有推上去`,
+          read.sha
+            ? `这一轮的提交没推上去：远端 ${read.sha.slice(0, 7)}，本地 ${shaAfter.slice(0, 7)}`
+            : `远端 ${state.config.branch} 上没有这条分支：这一轮的提交没有推上去`,
         );
         return;
       }
@@ -1539,6 +1580,32 @@ export class AutoRunner {
     this.save(state);
     if (this.holdAfterRound(state, MEMORY_DONE)) return;
     void this.beginRound(state);
+  }
+
+  /**
+   * 读远端那条分支，失败就等一会儿再试（`pushRetryMs`）。
+   *
+   * 两种「还没对」都重试：读失败（网络 / 代理抖一下）与远端还不是 `want`（agent 刚 commit、
+   * push 正在路上）。每次失败都写进桥日志 —— 以前那个 `catch { remote = "" }` 把 stderr 吞了，
+   * 面板只能说「读不到」，下一次还是没人知道为什么。
+   */
+  private async readRemote(state: AutoState, want: string): Promise<{ sha: string; error: string }> {
+    let last: { sha: string; error: string } = { sha: "", error: "" };
+    for (let attempt = 0; attempt <= this.pushRetryMs.length; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, this.pushRetryMs[attempt - 1]));
+      try {
+        const read = await this.host.remoteHead(state.config.cwd, state.config.branch);
+        last = { sha: String(read?.sha ?? ""), error: String(read?.error ?? "") };
+      } catch (err: any) {
+        last = { sha: "", error: String(err?.message ?? err) };
+      }
+      if (!last.error && last.sha === want) return last;
+      this.host.log(
+        `auto-review ls-remote ${state.config.branch} try ${attempt + 1}/${this.pushRetryMs.length + 1} ` +
+          (last.error ? `failed: ${last.error}` : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
+      );
+    }
+    return last;
   }
 
   private async injectFix(state: AutoState, round: AutoRound, findings: ReviewFinding[]): Promise<void> {

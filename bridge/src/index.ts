@@ -2968,21 +2968,32 @@ async function main(): Promise<void> {
     },
     async remoteHead(cwd, branch) {
       // `ls-remote --heads origin <branch>` 走网络：和 push 同一类，异步、不堵 ws 循环。
-      // 输出形如 `<sha>\trefs/heads/<branch>`；读不到（没网 / 没权限 / 分支不在）给空串。
-      const out = await new Promise<string>((resolve) => {
+      //
+      // 输出形如 `<sha>\trefs/heads/<branch>`。三种结果必须分得开（#783 那次误报的根源）：
+      //   sha 有值      → 读到了
+      //   sha 空 + 无错 → 远端确实没有这条分支
+      //   error 有值    → **没读到**（DNS / 代理 / 鉴权 / 超时），不能当成「没推上去」
+      // 以前第二、三种都收成空串，`completeFix` 于是拿一次网络抖动去断言「提交没推上去」。
+      const res = await new Promise<{ out: string; err: string }>((resolve) => {
         execFile(
           "git",
           ["ls-remote", "--heads", "origin", branch],
           { cwd, encoding: "utf8", timeout: 60_000, windowsHide: true, maxBuffer: 1 << 20 },
-          (err, stdout) => resolve(err ? "" : String(stdout ?? "")),
+          (err, stdout, stderr) =>
+            resolve({
+              out: err ? "" : String(stdout ?? ""),
+              // 只要第一行：git 计划里的 `fatal:` 就够定位，堆一整个堆栈进面板没人看。
+              err: err ? String(stderr ?? "").trim().split("\n")[0] || String(err.message ?? "") : "",
+            }),
         );
       });
+      if (res.err) return { sha: "", error: res.err };
       const want = `refs/heads/${branch}`;
-      for (const line of out.split("\n")) {
+      for (const line of res.out.split("\n")) {
         const [sha, ref] = line.trim().split(/\s+/);
-        if (ref === want) return sha ?? "";
+        if (ref === want) return { sha: sha ?? "", error: "" };
       }
-      return "";
+      return { sha: "", error: "" };
     },
     async prChecks(config, session) {
       const { view, reason } = await autoPrView(config.repo, config.pr, session);

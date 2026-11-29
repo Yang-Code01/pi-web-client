@@ -4693,6 +4693,7 @@ export const en: Dict = {
   "选一个模型": "Pick a model",
   "已跳过": "Skipped",
   "已推到远端": "Pushed to the remote",
+  "没能核对远端（{p1}）": "Couldn't check the remote ({p1})",
   "已修 / 误报 / 不改": "Fixed / false positive / won't fix",
   "已修": "Fixed",
   "已暂停 · 第 {p1} 轮": "Paused · round {p1}",
