@@ -9,6 +9,7 @@ import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
 import { longCardCounts } from "./longcard.ts";
 import { receiptIn, streamingProse, type ReceiptKind, type ReceiptView } from "./receipt.ts";
+import { verdictLabel } from "./reviewauto.ts";
 import { mountTurnRail, type TurnRail } from "./turns.ts";
 import type { BashItem, Item, SessionHistory, SkillItem, ToolItem, UserItem } from "./types.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
@@ -107,7 +108,6 @@ function reminderBody(text: string): string | null {
  */
 function receiptCard(r: ReceiptView): HTMLElement {
   const box = el("section", "auto-receipt rc-card");
-  const label: Record<ReceiptKind, string> = { fixed: tr("已修"), "false-positive": tr("误报"), wontfix: tr("不改") };
   const tint: Record<ReceiptKind, string> = { fixed: "ok", "false-positive": "fp", wontfix: "wont" };
 
   const head = el("div", "rc-head");
@@ -140,7 +140,7 @@ function receiptCard(r: ReceiptView): HTMLElement {
   ];
   for (const [kind, n] of cells) {
     const cell = el("div", `rc-stat ${tint[kind]}`);
-    cell.append(el("b", "rc-n", String(n)), el("span", "rc-l", label[kind]));
+    cell.append(el("b", "rc-n", String(n)), el("span", "rc-l", verdictLabel(kind)));
     stats.append(cell);
   }
 
@@ -154,7 +154,7 @@ function receiptCard(r: ReceiptView): HTMLElement {
     if (!n) continue;
     const seg = el("i", tint[kind]);
     seg.style.flex = String(n);
-    seg.title = `${label[kind]} ${n}`;
+    seg.title = `${verdictLabel(kind)} ${n}`;
     bar.append(seg);
   }
 
@@ -172,20 +172,33 @@ function receiptCard(r: ReceiptView): HTMLElement {
     path.title = it.path;
     const meta = el("span", "rc-meta");
     if (it.line > 0) meta.append(el("span", "rc-ln", `:${it.line}`));
-    meta.append(el("span", `rc-chip ${tint[it.verdict]}`, label[it.verdict]));
+    meta.append(el("span", `rc-chip ${tint[it.verdict]}`, verdictLabel(it.verdict)));
     row.append(el("span", `rc-dot ${tint[it.verdict]}`), path, meta, el("span", "rc-why", it.why));
     const toggle = () => {
       const open = row.classList.toggle("open");
       row.setAttribute("aria-expanded", String(open));
     };
     // 拖选 / Shift 点选时 mouseup 之后同样会派发 click：选区有一端在这行里就别把行收了（收/展开都算误触）
-    row.addEventListener("click", () => {
+    // 双击选词的第一下 detail=1、选区还没展开：等一小会儿再 toggle，第二下（detail>1）来了就作废
+    let clickTimer = 0;
+    const toggleLater = () => {
+      window.clearTimeout(clickTimer);
+      clickTimer = window.setTimeout(toggle, 250);
+    };
+    row.addEventListener("click", (e) => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) return toggle();
       const inside = (n: Node | null) => Boolean(n && row.contains(n));
-      if (inside(sel.anchorNode) || inside(sel.focusNode)) return;
-      toggle();
+      if (sel && !sel.isCollapsed && (inside(sel.anchorNode) || inside(sel.focusNode))) {
+        window.clearTimeout(clickTimer);
+        return;
+      }
+      if (e.detail > 1) {
+        window.clearTimeout(clickTimer);
+        return;
+      }
+      toggleLater();
     });
+    row.addEventListener("dblclick", () => window.clearTimeout(clickTimer));
     row.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();

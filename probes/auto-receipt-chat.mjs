@@ -240,7 +240,7 @@ try {
     wrap: getComputedStyle(r.querySelector(".rc-why")).whiteSpace,
   }));
   await firstRow.click();
-  await sleep(120);
+  await sleep(420);
   const after = await firstRow.evaluate((r) => ({
     expanded: r.getAttribute("aria-expanded"),
     wrap: getComputedStyle(r.querySelector(".rc-why")).whiteSpace,
@@ -284,6 +284,14 @@ try {
     return { expanded: r.getAttribute("aria-expanded"), anchorInside: inside(s?.anchorNode), focusInside: inside(s?.focusNode), len: s?.toString().length ?? 0 };
   });
   check("锚点在行外时 Shift 点选也不展开行", crossSel.expanded === "false" && crossSel.anchorInside === false && crossSel.len > 0, JSON.stringify(crossSel));
+
+  // 双击选词复制 path：第一下 detail=1、选区还是空的，也不能把行 toggle 掉（#786 第 5 轮）
+  const thirdRow = firstCard.locator(".rc-row").nth(2);
+  const tb = await thirdRow.locator(".rc-path").boundingBox();
+  if (tb) await page.mouse.dblclick(tb.x + Math.min(tb.width / 2, 60), tb.y + tb.height / 2);
+  await sleep(420);
+  const dbl = await thirdRow.evaluate((r) => ({ expanded: r.getAttribute("aria-expanded"), sel: (window.getSelection()?.toString() ?? "").length }));
+  check("双击选词不会把行收/展开", dbl.expanded === "false" && dbl.sel > 0, JSON.stringify(dbl));
 
   // 小结那句话不能被 `.msg .body p` 的 margin 压掉（#786 评审第 1 条）：左右留白与上方间隙必须生效
   const note = await firstCard.evaluate((fd) => {
