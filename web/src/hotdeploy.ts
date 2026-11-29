@@ -7,6 +7,7 @@
  *
  * 版式是原型 A（单栏 880px，`.scratch/hot-deploy/prototype/a-single.html`）。
  */
+import { attachWindowGeom } from "./dialoggeom.ts";
 import { api } from "./api.ts";
 import { createEl as el } from "./chat.ts";
 import type { HotdeployBranch, HotdeployPhase, HotdeployRun, HotdeploySnapshot } from "./hotdeploy-types.ts";
@@ -155,6 +156,8 @@ class HotdeployPanel {
     this.console.setAttribute("aria-label", tr("热部署"));
     this.build();
     this.root.append(this.console);
+    // 缩放不用在这里交代：几何模块沿祖先链实测（挂在哪儿、有没有 zoom 层都自动算进去）。
+    attachWindowGeom("hotdeploy", { back: this.root, panel: this.console, min: [520, 380] });
     document.body.append(this.root);
     document.addEventListener("keydown", this.keyHandler, true);
     document.documentElement.classList.add("hot-open");

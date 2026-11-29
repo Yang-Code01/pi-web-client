@@ -153,6 +153,36 @@ try {
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   check("copy hands back the real command text", copied.split("\n").length >= 10 && copied.startsWith("cd /Users/") && !copied.includes("\\n"), JSON.stringify(copied.slice(0, 60)));
 
+  // ---- 3b. #755：右下角那只抓手在 Tab 循环里（以前只认「复制 / ✕」两颗，键盘永远到不了抓手）
+  {
+    const tabPath = await page.evaluate(async () => {
+      const seen = [];
+      const press = () => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      const label = () => {
+        const el = document.activeElement;
+        if (!el) return "none";
+        if (el.classList.contains("win-grip")) return "grip";
+        if (el.classList.contains("argdialog-copy")) return "copy";
+        if (el.classList.contains("argdialog-close")) return "close";
+        return el.className || el.tagName;
+      };
+      for (let i = 0; i < 5; i++) {
+        press();
+        await new Promise((r) => setTimeout(r, 0));
+        seen.push(label());
+      }
+      return seen;
+    });
+    check("焦点循环里有抓手（复制 → ✕ → 抓手 → 复制 …）", tabPath.includes("grip"), JSON.stringify(tabPath));
+    check("焦点循环回到复制（转了一圈）", tabPath.includes("copy"), JSON.stringify(tabPath));
+    // 抓手上方向键能改大小
+    const before = await page.locator(".argdialog-panel").boundingBox();
+    await page.locator(".argdialog .win-grip").focus();
+    await page.keyboard.press("ArrowRight");
+    const after = await page.locator(".argdialog-panel").boundingBox();
+    check("抓手上的 → 把对话框拉宽了 16px（按缩放换算）", after.width > before.width, `${Math.round(before.width)} → ${Math.round(after.width)}`);
+  }
+
   // ---- 4. mac 窗口材质
   const shell = await page.evaluate(() => {
     const scrim = document.querySelector(".argdialog");

@@ -7,6 +7,7 @@
  * - 成功后 fresh 重拉 history / 仓库信息 / state / refs；失败给退出码、原始 stderr、argv 与交给 agent。
  * - 图解、红色确认卡、脏区三选一、冲突逐文件标记、交给 agent 两个出口，都在这一张卡里收口。
  */
+import { attachWindowGeom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
 import { icon, face, type IconName } from "./icons.ts";
 import { api } from "./api.ts";
@@ -75,6 +76,8 @@ export class BranchSheet {
   private dir: string;
   private fallback: string;
   private readonly embedded: boolean;
+  /** 窗口几何句柄：关窗时把它的 ResizeObserver 当场断掉（不等下一次开窗 / resize 才收摊）。 */
+  private geom: WindowGeomHandle | null = null;
   private readonly refreshChip: (() => void) | null;
   private readonly handoff: { prefill: (text: string, name?: string) => void; newSessionWith: (text: string, name?: string) => void } | null;
   private readonly root: HTMLElement;
@@ -212,6 +215,8 @@ export class BranchSheet {
     this.sidePop.hidden = true;
     this.sheet.append(head, this.cmpEl, this.tabsEl, this.colsEl, foot, this.sidePop, this.opLayer);
     this.root.append(this.sheet);
+    // 嵌在别处（`embedded`）时它不是一扇独立的窗，谈不上拉大小。
+    if (!this.embedded) this.geom = attachWindowGeom("branch", { back: this.root, panel: this.sheet, min: [520, 380] });
     this.paintLoading();
   }
 
@@ -240,6 +245,8 @@ export class BranchSheet {
     // embedded 时 `sheet` 是别的面板里的一块子区域，退场会把整张父面板一起拖下水，只能直接拆。
     if (this.embedded) this.sheet.remove();
     else retireOverlay(this.root);
+    this.geom?.dispose();
+    this.geom = null;
     this.onClose?.();
   }
 
