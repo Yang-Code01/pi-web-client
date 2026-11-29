@@ -10730,7 +10730,7 @@ export class App {
   /** 主开关关掉时连「挂卡」这一步都不做（不是画出来再藏起来）：重画一遍聊天即可。 */
   private syncGithubCards(): void {
     const on = githubFeature(this.prefs).cards;
-    this.chat.onGithubOpen = on ? (repo, number) => this.openGithubPanel(number, repo) : null;
+    this.chat.onGithubOpen = on ? (repo, number, kind) => this.openGithubPanel(number, repo, kind ?? "pull") : null;
     // #666：卡片右缘那颗「代码评审」。主开关关掉时整张卡都不画，这颗钮自然也不在。
     this.chat.onGithubReview = on ? (repo, number) => this.openReviewForPull(repo, number) : null;
     this.chat.githubSessionRepo = on ? () => this.githubSessionRepo() : null;
@@ -10832,7 +10832,7 @@ export class App {
    *
    * 打开前先把预览收起：两扇都是右栏 dock，叠在一起分不清谁是谁（反方向在 `ensureViewer()` 里）。
    */
-  private openGithubPanel(number?: number, repo?: string): void {
+  private openGithubPanel(number?: number, repo?: string, kind: "pull" | "issue" = "pull"): void {
     if (this.viewer) this.closeViewer();
     if (!this.githubPanel) {
       this.githubPanel = new GithubPanel({
@@ -10840,6 +10840,9 @@ export class App {
         cwd: () => this.session?.cwd ?? "",
         openExternal: (url) => openExternal(url),
         askAgent: (text) => this.askAgent(text),
+        // 交接只预填：与 branchsheet 的「交给 agent」同一对出口，不在这里另造一套。
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
         ghCard: () => this.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
         onClose: () => {
@@ -10847,7 +10850,7 @@ export class App {
         },
       });
     }
-    void this.githubPanel.open({ number, repo });
+    void this.githubPanel.open({ number, repo, kind });
   }
 
   /** gh 状态一变（探测回来 / 安装登录有进展）：重画面板，刚登录上就重读账号与 PR 列表。 */

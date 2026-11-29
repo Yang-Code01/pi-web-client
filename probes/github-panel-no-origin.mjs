@@ -162,7 +162,8 @@ try {
   await card.waitFor({ timeout: 20000 });
   await card.click();
   await page.locator(".ghp").waitFor({ timeout: 15000 });
-  await until(async () => (await page.locator(".ghp-title").textContent())?.includes("#18131"), 15000, "detail loaded");
+  // 标题现在一开面板就是号（详情没到也不再退回仓库名），等不来临没来：要等正文真的画出来。
+  await until(async () => ((await page.locator(".ghp .ghp-doc").textContent()) ?? "").includes("PR 正文"), 15000, "detail loaded");
 
   check("前提：会话目录没有 origin（state.repo 是空的）", stateRepos.length > 0 && stateRepos.every((s) => !("bad" in s) && !s.repo), JSON.stringify(stateRepos));
   check("详情按卡上的仓库去取", pullAsks.includes("acme/widgets"), JSON.stringify(pullAsks));
@@ -176,8 +177,8 @@ try {
     route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, repo: "acme/widgets", login: "acme", anonymous: false, pulls: [row] }) }),
   );
   await page.locator(".ghp .ghp-back").click();
-  await until(async () => (await page.locator(".ghp-title").textContent())?.includes("我的 PR"), 10000, "list view");
-  // 「我的 PR」在 pulls 请求回来前就画了，得等那一行真的落地再断言（等不到就让下面的 check 报红）。
+  await until(async () => (await page.locator(".ghp-title").textContent())?.includes("acme/widgets"), 10000, "list view");
+  // 仓库名在 pulls 请求回来前就画了，得等那一行真的落地再断言（等不到就让下面的 check 报红）。
   await until(async () => ((await page.locator(".ghp").textContent()) ?? "").includes("期間一括変更時"), 10000, "list row").catch(() => {});
   const listText = (await page.locator(".ghp").textContent()) ?? "";
   check("列表页也不说「没有远端」", !listText.includes("没有 GitHub 远端"), "");
