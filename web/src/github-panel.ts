@@ -13,9 +13,11 @@ import { githubApi } from "./api.ts";
 import { createEl as el } from "./chat.ts";
 import {
   GH_TAB_KEY,
+  commentCountText,
   ghAge,
   ghAgeText,
   ghChurn,
+  issueMetaLine,
   issuePrompt,
   tabFromStored,
   type GhSessionAccount,
@@ -499,13 +501,8 @@ export class GithubPanel {
       labels.append(...chips);
       row.append(labels);
     }
-    const age = ghAge(it.updatedAt);
     const meta = el("div", "ghp-row-meta");
-    meta.append(
-      el("span", undefined, [it.author || "—", it.comments ? tr("{p1} 条评论", { p1: String(it.comments) }) : "", age ? ghAgeText(age) : ""]
-        .filter(Boolean)
-        .join(" · ")),
-    );
+    meta.append(el("span", undefined, issueMetaLine(it)));
     row.append(meta);
     row.onclick = () => {
       this.view = "issue";
@@ -681,7 +678,7 @@ export class GithubPanel {
     const age = ghAge(it.updatedAt);
     if (age) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, tr("{p1}更新", { p1: ghAgeText(age) })));
     const n = d.comments.length;
-    if (n) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, tr("{p1} 条评论", { p1: String(n) })));
+    if (n) by.append(el("span", "ghp-kicker-sep", "·"), el("span", undefined, commentCountText(n)));
     cells.push(by, el("div", "ghp-rule"));
 
     if (d.body.trim()) {

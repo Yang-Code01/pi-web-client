@@ -29,6 +29,7 @@ import {
   ghChurn,
   ghLinksIn,
   issueLabelsShown,
+  issueMetaLine,
   labelInk,
   reviewAffordance,
   type GhLink,
@@ -165,10 +166,7 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
   const key = cardCacheKey("issue", link.repo, number);
   const fill = (row: IssueRow) => {
     if (row.title) title.textContent = row.title;
-    const age = ghAge(row.updatedAt);
-    meta.textContent = [row.author, row.comments ? tr("{p1} 条评论", { p1: String(row.comments) }) : "", age ? ghAgeText(age) : ""]
-      .filter(Boolean)
-      .join(" · ");
+    meta.textContent = issueMetaLine(row);
     const chips = labelChips(row.labels, CARD_LABELS);
     labels.replaceChildren(...chips);
     labels.hidden = chips.length === 0;

@@ -324,6 +324,22 @@ export function ghAgeText(age: { unit: "now" | "min" | "hour" | "day"; n: number
   return tr("{p1} 天前", { p1: age.n });
 }
 
+/** 「N 条评论」：卡片、列表行与详情署名行三处用同一句话，别让单位词两边各写一半。 */
+export function commentCountText(n: number): string {
+  return tr("{p1} 条评论", { p1: String(n) });
+}
+
+/**
+ * issue 的一行小字：`作者 · N 条评论 · 3 小时前`。
+ * 卡片与面板列表共用它 —— 同一个 issue 在两处显示的格式必须一样。
+ */
+export function issueMetaLine(it: Pick<IssueRow, "author" | "comments" | "updatedAt">): string {
+  const age = ghAge(it.updatedAt);
+  return [it.author || "—", it.comments ? commentCountText(it.comments) : "", age ? ghAgeText(age) : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** `+128 −42`；两个都是 0 时给空串（草稿 PR 常常还没有差异）。 */export function ghChurn(additions: number, deletions: number): string {
   if (!additions && !deletions) return "";
   return `+${additions} −${deletions}`;
