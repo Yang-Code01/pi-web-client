@@ -409,7 +409,7 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     } catch {
       continue;
     }
-    const list = verdictList<any>(parsed);
+    const list = verdictList<Record<string, unknown>>(parsed);
     if (!list.length) continue;
     const verdicts: Verdict[] = [];
     for (const item of list) {

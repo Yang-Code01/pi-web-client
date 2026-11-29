@@ -158,6 +158,14 @@ test("条目很多（超过旧窗口 40）时尾扫也认得出外层括号", ()
   assert.equal(cut.receipt.items.length, 60);
 });
 
+test("CRLF 换行的围栏也认", () => {
+  const receipt = { verdicts: [{ path: "a.ts", verdict: "fixed" }] };
+  const cut = receiptIn(`小结。\r\n\`\`\`json\r\n${JSON.stringify(receipt, null, 2).replace(/\n/g, "\r\n")}\r\n\`\`\``);
+  assert.ok(cut);
+  assert.equal(cut.prose, "小结。");
+  assert.equal(cut.receipt.fixed, 1);
+});
+
 test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", () => {
   const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: "把 `{a:1}` 换成对象" }], note: "含 } 的说明" };
   const cut = receiptIn(`说明。\n\`\`\`json\n${JSON.stringify(tricky)}\n\`\`\``);
@@ -190,6 +198,6 @@ test("asReceipt 直接喂非对象 / 空数组一律 null；非空顶层数组�
 // 桥端是判定的权威实现，页面这一份只用来计数。两边名单一旦走散，卡片上的数字就和
 // 签收判断对不上（#778 第 3 条意见）；这里逐值比一遍，改名单时两边必须一起改。
 test("normVerdict 与桥端逐值一致", () => {
-  const words = ["fixed", "FIXED", "fix", "done", "yes", "false positive", "false_positive", "FP", "invalid", "no", "误报", "修了", "已修", "不改", "不值得改", "wontfix", "WONT FIX", "wont-fix", "skip", "later", "随便", "", "  Fixed  "];
+  const words = ["fixed", "FIXED", "fix", "done", "yes", "false positive", "false_positive", "FP", "invalid", "no", "误报", "修了", "已修", "不改", "不值得改", "wontfix", "WONT FIX", "wont-fix", "won't fix", "won’t fix", "skip", "later", "随便", "", "  Fixed  "];
   for (const w of words) assert.equal(normVerdict(w), bridgeNormVerdict(w), JSON.stringify(w));
 });

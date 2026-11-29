@@ -151,7 +151,7 @@ export function receiptIn(text: string): ReceiptSplit | null {
 
   // 围栏的收尾取**最后一个** ```，不是正则非贪婪匹配到第一个：回执的 why/note
   // 里常引代码围栏，第一次出现的 ``` 多半在 JSON 字符串里面，提前收会把 body 截断。
-  const opens = [...src.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\n/g)];
+  const opens = [...src.matchAll(/```[ \t]*(?:json|JSON)?[ \t]*\r?\n/g)];
   const close = src.lastIndexOf("```");
   for (let i = opens.length - 1; i >= 0; i -= 1) {
     const start = opens[i]?.index ?? 0;
