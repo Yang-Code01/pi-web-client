@@ -177,7 +177,12 @@ const STATUS_LABEL: Record<AutoRoundView["status"], string> = {
   stopped: "已停止",
 };
 
-export function roundStatusLabel(r: Pick<AutoRoundView, "status">): string {
+export function roundStatusLabel(r: Pick<AutoRoundView, "status" | "note">): string {
+  // clean 底下有三种：真零意见 / 只剩非阻塞意见 / 没评全（后者不算签收，不能写「零意见」）。
+  if (r.status === "clean") {
+    if (r.note === "advisory") return tr("只有非阻塞");
+    if (r.note === "unreviewed") return tr("没评全");
+  }
   return tr(STATUS_LABEL[r.status] ?? r.status);
 }
 
@@ -521,7 +526,7 @@ function pushHint(pushed: boolean): string {
  */
 export function stageClass(r: AutoRoundView, state: Pick<AutoStateView, "cur" | "status">): string {
   if (r.status === "running") return "now";
-  if (r.status === "clean") return "ok";
+  if (r.status === "clean") return r.note === "unreviewed" ? "wait" : "ok";
   if (r.status === "skipped") return "skip";
   if (r.status === "stopped") return "skip";
   if (r.status === "failed") return "bad";

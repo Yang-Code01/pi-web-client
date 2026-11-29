@@ -4669,6 +4669,8 @@ export const en: Dict = {
   "零意见 · 签收": "No findings · signed off",
   "只有 {p1} 条非阻塞意见 · 签收": "Only {p1} non-blocking finding(s) · signed off",
   "有文件没交代 · 不算签收": "Some files not reported · not signed off",
+  "只有非阻塞": "Non-blocking only",
+  "没评全": "Incomplete",
   "零意见": "No findings",
   "轮": "rounds",
   "没改动 · 签收": "No changes · signed off",

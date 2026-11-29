@@ -395,6 +395,10 @@ check("旧状态 / 半截写入补齐成现在的形状", () => {
   assert.equal(s.rounds[0].status, "running");
   assert.equal(s.status, "paused");
   assert.equal(s.merge.state, "waiting");
+  // 第二家只固化了模型、runId 还没拿到：不能写成字符串 "undefined"（那会让这一轮永远轮询不到 run）。
+  const twin = normalizeAuto({ session: "s1", rounds: [{ n: 1, status: "running", twin: { model: "b", runId: undefined } }] });
+  assert.equal(twin.rounds[0].twin?.runId, "");
+  assert.equal(twin.rounds[0].twin?.model, "b");
 });
 
 check("盘上被写坏的字段：严重度 / 标记 / 回执都收口成合法值", () => {
@@ -704,12 +708,19 @@ await checkAsync("状态机：两家都没交代的文件才不算评过", async
   const r1 = runner.get(S).rounds[0];
   assert.equal(r1.notReported, 10);
   assert.equal(r1.note, "unreviewed");
-  assert.equal(runner.get(S).status, "running", "不能凭这一轮签收");
-  // #2：两家都评全了、0 条意见 → 一轮签收
+  // 没评全、又没有任何修复动作：同一份 sha 再自动评一遍只会拿到同样的漏报，
+  // 所以停下来问，而不是一路烧到轮数上限。
+  assert.equal(runner.get(S).status, "paused");
+  assert.equal(runner.get(S).reasonCode, "unreviewed");
+  assert.equal(runner.get(S).wait, "review", "继续 = 同一份 sha 重评");
+  // 继续 → 同号重评，这次两家都评全了、0 条意见 → 一轮签收
+  runner.continue(S);
+  await flush();
+  assert.equal(runner.get(S).rounds.length, 1, "同号重跑，不开新一轮");
   await reviewRoundWith(runner, host, [], { total: 11, reviewed: 11, notReported: 0 });
   const st = runner.get(S);
   assert.equal(st.status, "signed");
-  assert.equal(st.rounds.length, 2);
+  assert.equal(st.rounds.length, 1);
 });
 
 await checkAsync("状态机：一家漏了、另一家评过 → 不算漏报", async () => {
@@ -1443,7 +1454,7 @@ await checkAsync("第二家没起来：这一轮只跑一家、不一轮签收�
   assert.equal(st.rounds.length, 2, "两家各签一次才算签收");
 });
 
-await checkAsync("两家引的原文不同、行号挨着：仍只修一次；隔得远才是两条", async () => {
+await checkAsync("两家引的原文不同、行号挨着：同一处并成一条，隔开的仍是两条", async () => {
   const mk = (key, line, content) => ({
     key,
     path: "f0.ts",
@@ -1463,15 +1474,16 @@ await checkAsync("两家引的原文不同、行号挨着：仍只修一次；�
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 747, maxRounds: 10 }) });
   await flush();
   const [a, b] = host.runs;
-  const main = [mk("k1", 10, "数组越界")];
-  const twin = [mk("k2", 11, "越界读了一格")];
+  const main = [mk("k1", 10, "数组越界"), mk("k3", 30, "另一处问题")];
+  const twin = [mk("k2", 11, "越界读了一格"), mk("k4", 31, "另一处的另一种说法")];
   host.findingsByRun.set(a.runId, main);
   host.progressMap.set(a.runId, { status: "done", findings: main, tokens: 1 });
   host.findingsByRun.set(b.runId, twin);
   host.progressMap.set(b.runId, { status: "done", findings: twin, tokens: 1 });
   runner.tick();
   await flush();
-  assert.match(host.prompts[0], /round=1 findings=1/, "同文件同类别、行号差 1 → 认作同一件事");
+  // 两对各自挨着：并成 2 条。若 MERGE_LINES 退化成「同文件同类别一律并」，这里会变成 1。
+  assert.match(host.prompts[0], /round=1 findings=2/, "同文件同类别、行号差 1 → 认作同一件事；隔 20 行的仍是两条");
 });
 
 await checkAsync("运行中改轮数：夹到当前轮，不能把上限改到历史里", async () => {

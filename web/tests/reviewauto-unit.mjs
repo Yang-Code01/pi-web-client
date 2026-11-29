@@ -80,6 +80,13 @@ test("状态词：跳过 ≠ 签收", () => {
   assert.equal(roundStatusLabel({ status: "skipped" }), "已跳过");
   assert.equal(roundStatusLabel({ status: "stopped" }), "已停止");
   assert.equal(roundStatusLabel({ status: "clean" }), "零意见");
+  // clean 不等于「零意见」：只剩非阻塞 / 没评全各说各的，阶段条不能和结论打架。
+  assert.equal(roundStatusLabel({ status: "clean", note: "advisory" }), "只有非阻塞");
+  assert.equal(roundStatusLabel({ status: "clean", note: "unreviewed" }), "没评全");
+  const miss = round(2, { status: "clean", note: "unreviewed", notReported: 3 });
+  assert.equal(stageClass(miss, state({ rounds: [miss], cur: 2, status: "running" })), "wait", "没评全不给通过色");
+  const adv = round(3, { status: "clean", note: "advisory", findings: 2 });
+  assert.equal(stageClass(adv, state({ rounds: [adv], cur: 3, status: "running" })), "ok", "只有非阻塞仍算这条线上的通过");
   assert.notEqual(roundStatusLabel({ status: "skipped" }), roundStatusLabel({ status: "clean" }));
 });
 

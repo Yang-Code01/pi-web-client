@@ -822,7 +822,7 @@ export function normalizeAuto(raw: any): AutoState {
     ...(r?.twin && typeof r.twin === "object" && (String(r.twin.runId ?? "") || String(r.twin.model ?? ""))
       ? {
           twin: {
-            runId: String(r.twin.runId),
+            runId: String(r.twin.runId ?? ""),
             model: String(r.twin.model ?? ""),
             provider: String(r.twin.provider ?? ""),
             label: String(r.twin.label ?? ""),
@@ -1519,6 +1519,13 @@ export class AutoRunner {
       if (round.notReported) round.note = "unreviewed";
       else if (findings.length) round.note = "advisory";
       this.save(state);
+      // 没评全：这一轮没有任何修复动作，同一份 sha 再自动评一遍只会拿到同样的「漏报」，
+      // 一路烧到轮数上限才停、还把真正原因藏在上限文案后面 —— 停下来让人看一眼。
+      // 继续 = 同一份 sha 重评（wait 仍是 review）。
+      if (round.notReported) {
+        this.pause(state, "unreviewed", `有 ${round.notReported} 个文件模型没交代，这一轮不算评过`);
+        return;
+      }
       // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
       // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。
       if (signedOff(state.rounds)) return this.settle(state);
