@@ -314,3 +314,27 @@ test("浮层一律挂进 #app：笔记的两个浮层不再往 body 上塞", () 
   const src = fs.readFileSync(path.join(REPO, "web/src/notesheet.ts"), "utf8");
   assert.ok(!/document\.body\.append/.test(src), "notesheet.ts 还在往 body 上挂浮层 —— 它们不会跟着字号缩放");
 });
+
+/**
+ * D470：首帧白闪。两个页面都在 `<head>` 里先按 `pi.prefs` 把深色主题挂上（CSS 的 `:root` 兜底是
+ * Mac 浅色，`bootTheme()` 之前那一帧就是深色用户看到的白屏）。那段脚本里的 id 是手抄的，加一套
+ * 新的深色主题时漏改不会有任何报错 —— 所以这里拿 theme.ts 的表对着核。浅色 id 不许出现：
+ * 浅色就是 CSS 的默认，写了等于把「不设」变成「设成浅色」，将来默认变了会跟着错。
+ */
+test("两个页面在 head 里预挂深色主题（D470）：id 表与 theme.ts 同步", () => {
+  const dark = THEME_IDS.filter((id) => !themeInfo(id).light).sort();
+  for (const rel of ["web/peer.html", "web/index.html"]) {
+    const html = fs.readFileSync(path.join(REPO, rel), "utf8");
+    const at = html.search(/<script>[^<]*pi\.prefs/);
+    assert.ok(at > 0, `${rel} 里没有读 pi.prefs 的预挂脚本 —— 深色主题打开时又会先闪一帧白`);
+    const end = html.indexOf("</script>", at);
+    const snippet = html.slice(at, end);
+    const listed = [...snippet.matchAll(/t\s*===\s*"([\w-]+)"/g)].map((m) => m[1]).sort();
+    assert.deepEqual(listed, dark, `${rel} 的预挂主题表与 theme.ts 的深色主题不一致`);
+    // 必须在样式表 / 模块脚本之前：跑到它们后面就等于没预挂（那时主题早就该由 JS 挂了）。
+    for (const marker of ["<link rel=\"stylesheet\"", "<script type=\"module\""]) {
+      const m = html.indexOf(marker);
+      if (m >= 0) assert.ok(at < m, `${rel} 的预挂脚本跑到了 ${marker} 后面`);
+    }
+  }
+});

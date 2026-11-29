@@ -9480,3 +9480,31 @@ if (stop >= 0) {
 **不做。** 不给「释放会话」配图标；不让它管左栏 / ★ 行 / 标签行 / 底部 tab；不做第三态（「跟随窗口宽度」）；不动 560px 阈值与 `chrome` 的可见性语义；不做每设备覆盖。
 
 **顺带修的两条假红。** `probes/chrome-bottom.mjs` 在 main 上本来就是红的：① 设置页签早改名成「插件与 MCP」，探针还在点「扩展与 MCP」；② #384 之后下沿多了一颗「上下文」，而「五颗全关 → 整行收起来」那段只关四颗。两条都在这条里改掉（与 `labels` 无关，只是同一份探针）。
+
+## D470 首帧就在 `<head>` 里挂主题：深色用户打开内网通不再先闪一下白屏（用户报障 2026-11-29「有时候打开会闪一下白屏」）
+
+**现象。** 打开内网通（顶栏那颗，弹框里是 `/peer` 这个独立文档），深色主题下会闪一下白的，**有时候**才有。逐帧采样（`probes/first-paint.mjs`）：
+
+- 未修：首帧 `data-theme` 还是 null，画下去是 `#f5f5f7`；内网通的列表栏底色是 `--panel`，浅色下就是 **`#ffffff`** —— 截图读中心像素实测 `255,255,255,255`。
+- 不卡网络时错 2–5 帧（16–60 ms）；把 JS bundle 卡住 200 ms，错 15/25 帧、连续 ≈217 ms；卡 400 ms 时 ≈464 ms。**「有时候」就是这个竞态**：慢一档就看得见，快一档刚好被跳过。
+- 主界面（`/`）同一个窗口：冷启 / 刷新时错 14/32 帧 ≈216 ms。
+
+**根因。** 颜色 token 的唯一真源 `theme-tokens.css` 里，`:root` 是 **Mac 浅色**（这是刻意的：脚本没跑起来之前别让浅色用户先闪一下黑），深色 / 午夜蓝挂在 `:root[data-theme=…]` 上，而 `data-theme` 只有 `bootTheme()` 会挂 —— 它在 `main.ts` 顶部，可它前面还有整张模块图（内网通那份 bundle 到 `md.ts` / 表格 / 主题 / i18n 全拉进来）。CSS 是 render-blocking、ESM 不是：**样式已经生效、`data-theme` 还没到**的这一帧，画的就是 Mac 浅色。
+
+**为什么不是别的地方。** 三条都实测过（同一套探针的早期版本，结论留在 PR 里）：
+
+1. **不是 iframe 自己先画白。** 外层是一块深色 sheet、把 `/peer` 的 HTML 卡住 800 ms 再逐帧读像素：iframe 那块始终是 sheet 的玻璃色（`29,35,48`），文档到达之后才换成页面自己的底 —— Chromium 不会在子文档首帧之前涂白。
+2. **不是浏览器缓存 / `no-store`。** `/peer?v=…` 每次都重取 HTML 是事实（那是为了不吃旧 bundle 哈希），但它只影响「慢到哪一档」，不是白的来源：不卡网络也照样错 2–5 帧。
+3. **不是内网通独有的。** 主界面同一段窗口、同一套机制，只是它一般只加载一次，而内网通每开一次都是新文档。
+
+**决定。**
+
+- 两个页面（`web/peer.html`、`web/index.html`）在 `<head>` 最前面放一段**阻塞的**内联脚本：照同一份 `pi.prefs` 读出 `theme`，是深色就把 `data-theme` 与行内 `color-scheme: dark` 先挂上；`bootTheme()` 跑起来之后原样覆盖，认不出的 id（老版本存的七套配色主题）什么都不做，交给 `migrateThemePrefs()`。
+- `paintTheme()` 里补一句 `html.style.removeProperty("color-scheme")`：**行内那份只该活到主题真正落地**。留着它的话，运行中换主题（主界面改外观 → `storage` 事件 → 内网通重画）会被旧值盖住：`data-theme` 换了、画布与表单控件还是上一套明暗。
+- 浅色不设：`:root` 就是浅色，写进去等于把「默认」变成「显式」，将来默认变了会跟着错。
+
+**为什么是内联脚本而不是别的。** `<script type="module">` 与 `bootTheme()` 都是延迟执行的，救不了这一帧；纯 CSS 又没法读 `pi.prefs`（`@media (prefers-color-scheme)` 跟的是系统，不是本应用选的）。内联脚本是这一帧里唯一能跑的东西。代价是主题 id 在 HTML 里手抄了一份 —— 由 `web/tests/theme-unit.mjs` 一条测试对着 `THEME_IDS` / `themeInfo().light` 核，漏一套新的深色主题、或者多抄一个浅色 id 都会红。
+
+**取舍。** ① 深色用户首帧拿到的是「深底 + 默认蓝强调色」，强调色要到 `bootTheme()` 才换成他自己那颗 —— 这一帧里页面上还没有任何内容（骨架是 JS 画的），看不出色差。② 老版本存的七套配色主题（`dusk` / `fjord` …）首帧还是浅色，`bootTheme()` 迁移过来之后才对 —— 一次性、且这些人本来就刚升上来。③ 主界面这扇现在也顺手治了：冷启 / 刷新不再先白一帧。
+
+**验证。** `node probes/first-paint.mjs`（`npm run probe:first-paint`）：两个页面 × 深 / 浅两套主题 × 3 轮，逐帧断言「实际画下去的颜色」与主题同明暗（body 底 → html 底 → 画布 `color-scheme`，与浏览器叠层同序），外加一段「运行中深 → 浅」检查行内值有没有残留。默认卡 JS 200 ms（不卡的话这个竞态可能被跳过，探针会假绿）：main 上 4 处红（两个页面的深色主题、每次 14–15 帧 ≈217 ms），这条分支上全绿；`--delay 2000` 也全绿。`node --experimental-strip-types --test web/tests/theme-unit.mjs`（新增一条核 id 表）、`node bridge/tests/peer-ui.mjs`、`node --experimental-strip-types --test bridge/tests/window-title-unit.mjs web/tests/window-title-unit.mjs` 通过。
