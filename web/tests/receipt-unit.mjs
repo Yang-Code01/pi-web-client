@@ -166,6 +166,14 @@ test("条目很多（超过旧窗口 40）时尾扫也认得出外层括号", ()
   assert.equal(cut.receipt.items.length, 60);
 });
 
+test("why 以 ``` 结尾也不会把收尾围栏认成字符串里的反引号", () => {
+  const receipt = { verdicts: [{ path: "a.ts", verdict: "fixed", why: "a```" }], note: "带 ```" };
+  const cut = receiptIn(`小结。\n\`\`\`json\n${JSON.stringify(receipt)}\n\`\`\``);
+  assert.ok(cut);
+  assert.equal(cut.prose, "小结。");
+  assert.equal(cut.receipt.fixed, 1);
+});
+
 test("CRLF 换行的围栏也认", () => {
   const receipt = { verdicts: [{ path: "a.ts", verdict: "fixed" }] };
   const cut = receiptIn(`小结。\r\n\`\`\`json\r\n${JSON.stringify(receipt, null, 2).replace(/\n/g, "\r\n")}\r\n\`\`\``);
