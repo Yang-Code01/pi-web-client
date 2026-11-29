@@ -169,6 +169,27 @@ function basenameOf(abs: string): string {
   return i >= 0 ? abs.slice(i + 1) : abs;
 }
 
+/**
+ * 码位序比较（= UTF-8 字节序 = SQLite 的 `ORDER BY nlow` 那把尺子）。
+ * JS 的 `a < b` 比的是 UTF-16 码元：碰到补充平面字符（emoji）会把它排到 U+E000–U+FFFF
+ * 那些汉字之后面，而库里排的是前面。两边尺子不一致时，每段 SQL 取 `limit + offset + 1` 行
+ * 截掉的那行，就跟这里认为该进第一页的不是同一行 —— 结果页会漏行。
+ */
+function compareCodePoints(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const ca = a.codePointAt(i) ?? 0;
+    const cb = b.codePointAt(j) ?? 0;
+    if (ca !== cb) return ca < cb ? -1 : 1;
+    i += ca > 0xffff ? 2 : 1;
+    j += cb > 0xffff ? 2 : 1;
+  }
+  if (i < a.length) return 1;
+  if (j < b.length) return -1;
+  return 0;
+}
+
 function dirOf(abs: string): string {
   const i = Math.max(abs.lastIndexOf("/"), abs.lastIndexOf("\\"));
   return i > 0 ? abs.slice(0, i) : abs;
@@ -754,19 +775,18 @@ export class FileIndex {
     // 同值再用路径兜一层 —— 结果与「哪一段先命中」无关，同一份库上可复现。
     const { sort, dir } = plan;
     const sign = dir === "asc" ? 1 : -1;
-    const keyOf = (row: RawRow): string | number => {
-      if (sort === "size") return Number(row.size ?? 0);
-      if (sort === "mtime") return Number(row.mtime ?? 0);
-      return String(row.nlow ?? "");
-    };
+    // 名字排的是 nlow，跟库里 `ORDER BY nlow` 同一把尺子（码位序）—— 不能用 JS 的 `<`，
+    // 那把尺子在补充平面字符上跟 SQLite 相反（见 compareCodePoints）。
     out.sort((a, b) => {
-      const ka = keyOf(a);
-      const kb = keyOf(b);
-      if (ka < kb) return -sign;
-      if (ka > kb) return sign;
-      const pa = String(a.path);
-      const pb = String(b.path);
-      return pa < pb ? -1 : pa > pb ? 1 : 0;
+      if (sort === "name") {
+        const c = compareCodePoints(String(a.nlow ?? ""), String(b.nlow ?? ""));
+        if (c !== 0) return c * sign;
+      } else {
+        const ka = Number((sort === "size" ? a.size : a.mtime) ?? 0);
+        const kb = Number((sort === "size" ? b.size : b.mtime) ?? 0);
+        if (ka !== kb) return ka < kb ? -sign : sign;
+      }
+      return compareCodePoints(String(a.path), String(b.path));
     });
     const page = out.slice(plan.offset, plan.offset + plan.limit);
     return this.toResult(page, out.length > plan.offset + plan.limit, started);
