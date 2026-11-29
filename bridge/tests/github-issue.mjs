@@ -27,7 +27,8 @@ const rows = {
     number: n,
     title: `issue ${n}`,
     user: { login: "alice" },
-    labels: [{ name: "bug", color: "d73a4a" }],
+    // 真 GitHub 的颜色带 #：这里必须带，否则「桥去掉 #」那条断言删了实现也照样绿。
+    labels: [{ name: "bug", color: "#d73a4a" }],
     comments: 2,
     updated_at: "2026-11-28T10:00:00Z",
     html_url: `https://github.com/acme/demo/issues/${n}`,
@@ -104,6 +105,18 @@ const server = http.createServer((req, res) => {
         link: '<https://api.github.com/repos/acme/flaky/issues?page=2>; rel="next"',
       });
       res.end(JSON.stringify([rows.issue(21), ...Array.from({ length: 99 }, (_, i) => rows.pull(3000 + i))]));
+      return;
+    }
+    return send(403, { message: "API rate limit exceeded" });
+  }
+  // 首页一条 issue 都没有（全是 PR）、第二页才撞额度：这不是「首页失败」，不能整单报错。
+  if (url.pathname === "/repos/acme/pronly/issues") {
+    if (url.searchParams.get("page") === "1") {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        link: '<https://api.github.com/repos/acme/pronly/issues?page=2>; rel="next"',
+      });
+      res.end(JSON.stringify(Array.from({ length: 100 }, (_, i) => rows.pull(4000 + i))));
       return;
     }
     return send(403, { message: "API rate limit exceeded" });
@@ -246,4 +259,13 @@ test("issue 列表：第二页撞额度时，第一页读到的照出、只标�
   assert.equal(r.body.ok, true);
   assert.deepEqual(r.body.issues.map((i) => i.number), [21]);
   assert.equal(r.body.issuesTruncated, true);
+});
+
+test("issue 列表：首页全是 PR、第二页撞额度，也是 200 + 没读全，不是整单错误", async () => {
+  seen.length = 0;
+  const r = await call(getIssues, { repo: "acme/pronly" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues, []);
+  assert.equal(r.body.issuesTruncated, true);
+  assert.equal(seen.filter((p) => p === "/repos/acme/pronly/issues").length, 2);
 });

@@ -776,13 +776,14 @@ async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ repo: string; pic
   const sessionId = url.searchParams.get("sessionId") ?? "";
   const cwd = cwdOf(url, ctx);
   const repo = repoParam(url) || (await repoOf(cwd)) || "";
+  // 缺仓库只有这一处判：列表与详情共用，免得改提示语时只改到一半。
+  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const pick = await pickAccount(cwd, sessionId, ctx);
   return { repo, pick, token: await tokenOf(pick, ctx) };
 }
 
 async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const { repo, pick, token } = await repoAccess(url, ctx);
-  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const raw = await request(ctx, token, `/repos/${repo}/pulls?state=open&per_page=20&sort=updated&direction=desc`);
   json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, pulls: Array.isArray(raw) ? raw.map(pullRowOf) : [] });
 }
@@ -840,9 +841,10 @@ const ISSUE_PAGE_SIZE = 100;
  */
 export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const { repo, pick, token } = await repoAccess(url, ctx);
-  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const rows: any[] = [];
   let page: number | null = 1;
+  /** 还一页都没读成功：这时失败才是真错，之后失败只算没读全。 */
+  let firstPage = true;
   /** 翻页翻到一半断了（额度用完 / 网络抖）：已经读到的照出，只标没读全。 */
   let cutShort = false;
   const seen = new Set<number>();
@@ -857,10 +859,13 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
       );
     } catch (err) {
       // 第一页就失败：那是真错，交给调用方画错误；后面几页失败不该把第一页的名单也吞掉。
-      if (rows.length === 0) throw err;
+      // 判据是「读成功过几页」，不是「过滤出几条 issue」——首页 100 条全是 PR 时
+      // rows 也是空的，可第二页失败并不该整单变错。
+      if (firstPage) throw err;
       cutShort = true;
       break;
     }
+    firstPage = false;
     const raw = Array.isArray(pageRes.body) ? pageRes.body : [];
     rows.push(...raw.filter(isIssueOnly));
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
@@ -889,7 +894,7 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
 export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const { repo, token } = await repoAccess(url, ctx);
   const number = Number(url.searchParams.get("number") ?? "");
-  if (!repo || !Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 repo 或 number");
+  if (!Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 number");
   const raw = await request(ctx, token, `/repos/${repo}/issues/${number}`);
   if (raw?.pull_request) {
     json(res, 200, {

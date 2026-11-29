@@ -229,6 +229,8 @@ export class GithubPanel {
         const known = this.repo || state.repo;
         if (this.tab === "issues") {
           const v = known ? await githubApi.issues(sessionId, cwd, this.repo || undefined) : null;
+          // 先判「还是不是最后一次」：晚到的旧仓库名单不能写进来，不然新标题下会先画一遍旧列表。
+          if (seq !== this.seq) return;
           this.issues = v?.issues ?? [];
           this.issuesTruncated = v?.issuesTruncated === true;
         } else {
@@ -260,10 +262,11 @@ export class GithubPanel {
     const cells: HTMLElement[] = [];
     if (this.view !== "list") {
       const back = el("button", "ghp-icon ghp-back", "←") as HTMLButtonElement;
-      back.title = this.view === "issue" ? tr("回到 issue 列表") : tr("回到 PR 列表");
+      // 来处优先：issue 号其实是 PR 时 view 已被改成 pull，但按回落的是来时的 issue 页签，
+      // 提示语得跟实际去向一致，否则悬停说「PR 列表」、按下去却回了 issue。
+      const backTab = this.returnTab ?? (this.view === "issue" ? "issues" : "pulls");
+      back.title = backTab === "issues" ? tr("回到 issue 列表") : tr("回到 PR 列表");
       back.onclick = () => {
-        // 来处优先：issue 号其实是 PR 时 view 已被改成 pull，但来时那一侧还是 issue 页签。
-        const backTab = this.returnTab ?? (this.view === "issue" ? "issues" : "pulls");
         this.view = "list";
         this.number = 0;
         this.detail = null;
@@ -483,7 +486,7 @@ export class GithubPanel {
       else {
         cells.push(...this.issues.map((it) => this.issueRow(it)));
         // 名单非空也可能没读全（翻页断了 / 撞了上限）：不说的话用户以为已经到底了。
-        if (this.issuesTruncated) cells.push(el("div", "ghp-empty ghp-note", tr("issue 列表没读全，后面可能还有")));
+        if (this.issuesTruncated) cells.push(el("div", "ghp-note", tr("issue 列表没读全，后面可能还有")));
       }
       return cells;
     }

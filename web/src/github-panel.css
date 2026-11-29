@@ -168,6 +168,8 @@
 }
 
 .ghp-empty { padding: 22px 6px; text-align: center; font-size: 12.5px; color: var(--faint); }
+/* 列表末尾的脚注（「没读全，后面可能还有」）：跟着行的左缘，不是空态那种居中大留白。 */
+.ghp-note { padding: 6px 2px 2px; font-size: 11.5px; color: var(--faint); }
 
 /* ---------------------------------------------------------------- 列表 */
 
