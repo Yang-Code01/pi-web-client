@@ -647,6 +647,8 @@
   border-radius: 999px;
   background: var(--panel-3);
   color: var(--dim);
+  /* 父容器可能是等宽（.ghp-kicker）：标签在卡上与详情里得是同一种字。 */
+  font-family: var(--sans);
   font-size: 10.5px;
   line-height: 1.5;
   overflow: hidden;

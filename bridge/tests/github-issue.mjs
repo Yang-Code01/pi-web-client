@@ -64,7 +64,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(body));
   };
   if (url.pathname === "/repos/acme/demo/issues") {
-    // 只有一个短页：没有 Link，桥会再问一页确认到底。
+    // 只有一个短页（2 条、没有 Link）：判到底，不会再问第二页。
     if (Number(url.searchParams.get("page") ?? 1) > 1) return send(200, []);
     return send(200, [rows.issue(7), rows.pull(8)]);
   }
@@ -148,6 +148,15 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(7000 + i)));
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(51)]);
     return send(200, []);
+  }
+  // 正好 20 条真 issue 且 Link 还有下一页：凑满上限提前收工，也是没读全。
+  if (url.pathname === "/repos/acme/exact20/issues") {
+    res.writeHead(200, {
+      "content-type": "application/json",
+      link: '<https://api.github.com/repos/acme/exact20/issues?page=2>; rel="next"',
+    });
+    res.end(JSON.stringify(Array.from({ length: 20 }, (_, i) => rows.issue(200 + i))));
+    return;
   }
   // 一页就 25 条真 issue：slice(0,20) 截掉 5 条，也要标没读全。
   if (url.pathname === "/repos/acme/many/issues") return send(200, Array.from({ length: 25 }, (_, i) => rows.issue(100 + i)));
@@ -365,5 +374,12 @@ test("issue 列表：一页超过 20 条被截掉时，也要标没读全", asyn
   assert.equal(r.status, 200);
   assert.equal(r.body.issues.length, 20);
   assert.equal(r.body.issues[0].number, 100);
+  assert.equal(r.body.issuesTruncated, true);
+});
+
+test("issue 列表：正好凑满 20 条而 Link 还有下一页时，也要标没读全", async () => {
+  const r = await call(getIssues, { repo: "acme/exact20" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.issues.length, 20);
   assert.equal(r.body.issuesTruncated, true);
 });

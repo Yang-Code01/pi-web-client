@@ -125,10 +125,14 @@ export class GithubPanel {
     if (switched) {
       this.detail = null;
       this.issueDetail = null;
-      // 名单也一起清：换到 B 仓后请求失败时，绝不能把 A 仓的 issue 挂在 B 仓标题下。
-      this.issues = [];
-      this.issuesTruncated = false;
-      this.pulls = [];
+      // 名单只在换仓库时清：换到 B 仓后请求失败，绝不能把 A 仓的名单挂在 B 仓标题下。
+      // 同仓从列表点进详情（list → pull/issue）不清 —— 回来时那次请求失败的话，
+      // 刚看过的列表就会被清成「这个仓库没有开着的 PR」，比留着旧（同仓）名单更误导。
+      if (this.repo !== prevRepo) {
+        this.issues = [];
+        this.issuesTruncated = false;
+        this.pulls = [];
+      }
     }
     this.view = nextView;
     // 从来处回去：issue 链接卡进来的，就算这个号其实是 PR，按回也落到 issue 页签。
@@ -252,9 +256,10 @@ export class GithubPanel {
           this.issues = v?.issues ?? [];
           this.issuesTruncated = v?.issuesTruncated === true;
         } else {
-          this.pulls = known ? (await githubApi.pulls(sessionId, cwd, this.repo || undefined)).pulls : [];
+          const v = known ? await githubApi.pulls(sessionId, cwd, this.repo || undefined) : null;
+          if (seq !== this.seq) return;
+          this.pulls = v?.pulls ?? [];
         }
-        if (seq !== this.seq) return;
       }
       this.error = "";
     } catch (err) {

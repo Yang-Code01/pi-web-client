@@ -901,10 +901,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     login: pick.login || null,
     anonymous: !token,
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
-    // 撞了页数上限还有下一页、而且真 issue 没凑满：页面要说「后面可能还有」，
-    // 不能拿一页空名单冒充「这个仓库没有 issue」。
-    // slice 掉的也算没读全：一页滤出 21 条 issue 时用户看到的只有前 20 条。
-    issuesTruncated: cutShort || rows.length > ISSUE_LIST_LIMIT || (page !== null && rows.length < ISSUE_LIST_LIMIT),
+    // 只要还停在中途（page 非空：撞上限、或凑满 20 条提前收工）就算没读全；
+    // 加上打到一半出错，以及被 slice(0, 20) 截掉的那部分 —— 都不能冒充「这就是全部」。
+    issuesTruncated: cutShort || page !== null || rows.length > ISSUE_LIST_LIMIT,
   });
 }
 
