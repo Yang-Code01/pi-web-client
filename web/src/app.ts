@@ -868,6 +868,14 @@ export class App {
   private hintTools: HTMLElement | null = null;
   /** 窄屏那颗「更多」：下沿那排小按钮收进抽屉，点它弹出来。 */
   private hintMore: HTMLButtonElement | null = null;
+  /**
+   * 窄屏把整块输入区收成一条细条（「说点什么… ↑」）：手机上聊天区能多出两三百像素。
+   * 点细条展开，发完自动收回；桌面上这个字段不起作用（规则全在 `data-compact` 里）。
+   */
+  private composerFolded = true;
+  private composerMini: HTMLButtonElement | null = null;
+  private composerMiniText: HTMLElement | null = null;
+  private hintFold: HTMLButtonElement | null = null;
   private composerMoreBack: HTMLElement | null = null;
   private composerMoreEsc: (() => void) | null = null;
   /** 「释放会话 / 让回终端」那颗（只在网页写着这个会话时存在），给抽屉转发用。 */
@@ -1720,6 +1728,8 @@ export class App {
     const previousQueueTab = this.queueTab;
     if (changed) this.syncQueueTabMemory(true);
     if (this.queueTab !== previousQueueTab && this.els.queueInner) this.renderQueue();
+    // 宽窄一翻，输入区那条细条的显隐就跟着翻（窄屏收起、桌面永远展开）。
+    this.els.composerHost?.classList.toggle("folded", this.composerFolded && compact);
     return changed;
   }
 
@@ -2330,6 +2340,7 @@ export class App {
         break;
       case "placeholder":
         if (this.textarea) this.textarea.placeholder = this.composerPlaceholder();
+        if (this.composerMiniText) this.composerMiniText.textContent = this.composerPlaceholder();
         break;
     }
   }
@@ -4059,6 +4070,8 @@ export class App {
         this.images = [];
         this.pastes = [];
         this.chat.add({ id: clientId, kind: "user", text: text || tr("（图片）"), images: [], ...(skill ? { skill } : {}), ts: new Date().toISOString() });
+        // 手机上发完就把输入区收回去，把屏幕还给对话（重画时按这个字段决定折不折）。
+        if (this.compact()) this.composerFolded = true;
         this.renderChat();
         // D250: 按回车的是他本人 —— 读完旧文发一条，自己那条不能落在视口外面等一颗「有新内容」。
         this.chat.follow();
@@ -9797,6 +9810,16 @@ export class App {
     return s === "connecting" ? tr("正在重连…") : tr("断线了 · 点这里重连");
   }
 
+  /** 收起 / 展开输入区（只有窄屏真收起，桌面规则不认这个类）。展开时把焦点放回输入框。 */
+  private setComposerFolded(folded: boolean): void {
+    this.composerFolded = folded;
+    this.els.composerHost?.classList.toggle("folded", folded && this.compact());
+    if (folded) return;
+    this.textarea?.focus({ preventScroll: true });
+    // 键盘跟着上来，可视高要一帧后才缩到底：等它缩完再贴底。
+    requestAnimationFrame(() => this.chat.follow());
+  }
+
   private cardMenu(anchor: HTMLElement, s: SessionState): void {
     this.closeCardMenu();
     const menu = markSurface(el("div", "card-menu"), "menu");
@@ -14312,6 +14335,9 @@ export class App {
     this.cwdChip = null;
     this.modelChip = null;
     this.hintTools = null;
+    this.composerMini = null;
+    this.composerMiniText = null;
+    this.hintFold = null;
     this.skillButton = null;
     this.attachButton = null;
     this.extButton = null;
@@ -14485,6 +14511,14 @@ export class App {
     more.onclick = () => this.openComposerMore();
     hint.append(more);
     this.hintMore = more;
+    // 收起那颗：只在窄屏出现，紧跟在「⋯」后面（右边已没有它的位）。
+    const fold = el("button", "hint-fold", "▾") as HTMLButtonElement;
+    fold.type = "button";
+    fold.dataset.act = "composer-fold";
+    fold.title = tr("收起输入框，只看对话");
+    fold.onclick = () => this.setComposerFolded(true);
+    this.hintFold = fold;
+    hint.append(fold);
     this.fillModelChip();
     this.paintComposerChrome();
 
@@ -14494,7 +14528,17 @@ export class App {
     this.extBelow = extBelow;
     const queueBar = el("div", "queue-bar");
     this.queueBar = queueBar;
-    host.append(extAbove, queueBar, this.retellRow(), row, hint, extBelow);
+    // 收起时它就是整个输入区：一条假输入框（写着占位文案 + ↑），点一下展开。
+    const mini = el("button", "composer-mini") as HTMLButtonElement;
+    mini.type = "button";
+    mini.dataset.act = "composer-expand";
+    const miniText = el("span", "mini-text", this.composerPlaceholder());
+    mini.append(miniText, el("span", "mini-go", "↑"));
+    mini.onclick = () => this.setComposerFolded(false);
+    this.composerMini = mini;
+    this.composerMiniText = miniText;
+    host.append(extAbove, queueBar, this.retellRow(), mini, row, hint, extBelow);
+    host.classList.toggle("folded", this.composerFolded && this.compact());
     this.syncRetellBar();
     // D170: 提示条插在输入框上方（`row` 是锚点），重画后要重新挂回去。
     this.syncBgBar();
