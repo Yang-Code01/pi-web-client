@@ -174,9 +174,9 @@ export function githubCards(text: string, hosts: GithubCardHosts): HTMLElement[]
   const repo = (hosts.sessionRepo?.() ?? "").trim();
   const links = ghCardLinks(text, repo, hosts.max ?? 3);
   if (links.length === 0) return [];
-  // URL 自带仓库，给出的 `仓库#号` 是准的：同一段里已经有这条 PR 的链接时，猜出来的那张不再画。
-  // 同一个号在 issue 与 PR 上是两条不同的东西：判重键带上 kind，issue 链接不该压掉猜测的 PR 卡。
-  const exact = new Set(ghLinksIn(text).map((l) => `${l.kind}:${l.repo.toLowerCase()}#${l.id}`));
+  // URL 自带仓库，给出的 `仓库#号` 是准的：同一段里已经有这个号的链接时，猜出来的那张不再画。
+  // 号在 issue 与 PR 之间共用（`/issues/12` 可能是只 PR），所以键里不带 kind：一个号只画一张。
+  const exact = new Set(ghLinksIn(text).map((l) => `${l.repo.toLowerCase()}#${l.id}`));
   return links.map((link) => cardFor(link, hosts, exact));
 }
 
@@ -210,8 +210,10 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
     void hydrate(key, link.repo, number, "issue").then((row) => {
       if (!card.isConnected) return;
       if (row?.kind === "issue") {
-        // issue 为 null = 这号是 PR：标题先留着「仓库 #号」，点开照样落到 PR 详情，不画成失败。
+        // issue 为 null = 这号是 PR：标题留「仓库 #号」，meta 明说它是 PR（否则两行都是仓库名），
+        // 点开照样落到 PR 详情，不画成失败。
         if (row.issue) fill(row.issue);
+        else meta.textContent = tr("这是 PR，点开在右栏看");
         return;
       }
       // 跟 PR 卡一样：取不到别伪装成已有内容，写明这是取不到。

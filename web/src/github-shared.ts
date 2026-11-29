@@ -282,18 +282,18 @@ export function ghBareRefs(text: string, repo: string): GhLink[] {
 /**
  * 一段文本该挂哪几张卡：先 URL（有依据），再只有号的猜测（`weak`），同号去重、按 `max` 截断。
  *
- * 去重按 `kind + 仓库 + 号`：同一段里出现同一条 PR 的 URL 时，猜出来的那张不再画；
- * 但 `/issues/12/` 与猜测的 `PR #12` 是两条不同的东西，不能互相顶掉（卡片层同理）。
+ * 去重按 `仓库 + 号`：GitHub 的 issue 与 PR 共用一套编号（`/issues/12` 也可能是只 PR），
+ * 所以 `/issues/12/` 与猜测的 `PR #12` 指向同一个对象，只能画一次。
  * 不同仓库的同号不算重复（D399：跨仓的同号 PR 是两件事）。
  * 猜测卡在仓库还没问回来（`repo` 空）时排不进去重，交给卡片层在判据到达后再比一次。
  */
 export function ghCardLinks(text: string, repo: string, max: number): GhLink[] {
   const links = ghLinksIn(text);
-  // 猜测出来的只有号、且只猜 PR：键固定 `pull:`，与 URL 链接的 kind 对齐。
-  const seen = new Set(links.map((l) => `${l.kind}:${l.repo.toLowerCase()}#${l.id}`));
+  // 号在 issue / PR 之间是共用的，键里不带 kind：同号只有一个对象。
+  const seen = new Set(links.map((l) => `${l.repo.toLowerCase()}#${l.id}`));
   const out: GhLink[] = [...links];
   for (const ref of ghBareRefs(text, repo)) {
-    if (repo && seen.has(`pull:${repo.toLowerCase()}#${ref.id}`)) continue;
+    if (repo && seen.has(`${repo.toLowerCase()}#${ref.id}`)) continue;
     out.push(ref);
   }
   return out.slice(0, max);

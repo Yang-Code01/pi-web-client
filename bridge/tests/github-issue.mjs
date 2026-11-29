@@ -143,6 +143,10 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(41)]);
     return send(200, []);
   }
+  // 只有一页、正好 20 条 issue 又没 Link：凑满 20 条就收工，这不是「没读全」。
+  if (url.pathname === "/repos/acme/twenty/issues") {
+    return send(200, url.searchParams.get("page") === "1" ? Array.from({ length: 20 }, (_, i) => rows.issue(700 + i)) : []);
+  }
   // 上游把 per_page 压到 10 又剥掉 Link：更小的整数倍也得再问一页。
   if (url.pathname === "/repos/acme/capped10/issues") {
     if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 10 }, (_, i) => rows.pull(9500 + i)));
@@ -407,4 +411,11 @@ test("PR 详情：评论三路都取不到时，commentsTruncated 要是 true（
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.comments, []);
   assert.equal(r.body.commentsTruncated, true);
+});
+
+test("issue 列表：正好 20 条、无 Link，不该标成没读全", async () => {
+  const r = await call(getIssues, { repo: "acme/twenty" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.issues.length, 20);
+  assert.equal(r.body.issuesTruncated, false);
 });

@@ -640,8 +640,9 @@
 
 /* 标签 chip：GitHub 的色卡当底（颜色与字色由 inline style 给），没色时退回主题。 */
 .gh-label {
-  display: inline-flex;
-  align-items: center;
+  /* inline-block 而不是 inline-flex：flex 容器上 text-overflow 不生效，长标签会被硬切掉半个字。 */
+  display: inline-block;
+  vertical-align: middle;
   max-width: 100%;
   padding: 0 6px;
   border-radius: 999px;

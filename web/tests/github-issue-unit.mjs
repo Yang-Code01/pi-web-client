@@ -61,13 +61,13 @@ test("评论数：英文 1 条用单数，其余用复数", () => {
   assert.equal(entry({ p1: 0 }), "0 comments");
 });
 
-test("同一段里 issue 链接不吞掉猜测的 PR 卡，同号的 PR 链接才会", () => {
+test("同号的 issue 链接与猜测 PR 卡只画一张（issue 与 PR 共用编号）", () => {
   const issueUrl = "https://github.com/acme/demo/issues/5";
   const pullUrl = "https://github.com/acme/demo/pull/5";
   const issuesOnly = ghCardLinks(`${issueUrl} 以及 PR #5`, "acme/demo", 3);
   assert.deepEqual(
     issuesOnly.map((l) => `${l.kind}:${l.id}`),
-    ["issue:5", "pull:5"],
+    ["issue:5"],
   );
   const pullsOnly = ghCardLinks(`${pullUrl} 以及 PR #5`, "acme/demo", 3);
   assert.deepEqual(
