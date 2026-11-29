@@ -459,8 +459,10 @@ export function writeUiPrefs(patch: UiPatch): UiPrefs {
       else if (typeof choice === "boolean") chrome[id] = choice;
     }
   }
-  // D464：缺省就是「显示名称」，所以文件里只留关掉这一种状态；打开 / null 都把键删掉。
-  const labels = patch.labels === false ? false : patch.labels === true || patch.labels === null ? true : prev.labels;
+  // D464：缺省就是「显示名称」，所以文件里只留关掉这一种状态；`true` / `null` 都是回默认（删键）。
+  let labels = prev.labels;
+  if (patch.labels === false) labels = false;
+  else if (patch.labels === true || patch.labels === null) labels = true;
   writeJson(statePath("ui.json"), labels === false ? { chrome, labels } : { chrome });
   return { showExtButton: chrome.ext !== false, chrome, labels };
 }

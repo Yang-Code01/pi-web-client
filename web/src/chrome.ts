@@ -80,6 +80,20 @@ export function narrowForcedVisible(chrome: ChromeState | null | undefined): Chr
 }
 
 /**
+ * 页面那份 UI 偏好（`hello.ui` 与 `ui.ui` 两份帧是同一形状）。两份帧的处理点共用这一个工厂，
+ * 免得「新加一个字段只接了一处」这类事重演。
+ */
+export interface PageUiPrefs {
+  chrome: ChromeState;
+  labels: boolean;
+}
+
+export function uiPrefsFrom(ui: unknown): PageUiPrefs {
+  const value = (ui && typeof ui === "object" ? ui : {}) as { chrome?: unknown; labels?: unknown };
+  return { chrome: chromeFrom(value.chrome), labels: labelsOn(value.labels) };
+}
+
+/**
  * D464：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。与 `chrome` 同一套语义 —— 键缺失 = 显示
  * （默认），只有显式 `false` 算关。页面把这**一个**布尔写成根元素的 `data-chrome-labels`，其余全交给
  * 样式；不要在渲染点各拼一遍条件。

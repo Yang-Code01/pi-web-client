@@ -339,7 +339,8 @@ const newPage = async (width) => {
   ok(r.attr === "off", '关掉后根元素带 data-chrome-labels="off"');
   ok(r.widths.every((w) => w === 28), `每颗收成 28px 方块（${r.widths.join("/")}）`);
   ok(r.labelsShown === 0 && r.ariaOk, "文字全收，title / aria-label 仍在（看不见字也认得出）");
-  ok(wideTotal - r.total >= 150, `顶栏这一排真的变短了（${wideTotal} → ${r.total}）`);
+  // D464 实测默认壳下 530 → 224（图标 + 文字的那一排）。不写死像素：给上下界就够证明「真变短了」。
+  ok(wideTotal >= 500 && r.total <= 245, `顶栏这一排真的变短了（${wideTotal} → ${r.total}）`);
   ok(docFits(r), `关掉名称后页面不横向溢出（${r.docScroll} <= ${r.viewport}）`);
 
   // 别的偏好（哪颗显示）不受影响：关掉名称不会把按钮藏了。

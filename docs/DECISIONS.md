@@ -9372,9 +9372,9 @@ if (stop >= 0) {
 
 - `bridge/tests/chrome-prefs.mjs`：`labels` 缺省为开；只认布尔（`"false"` / 非布尔 patch 被忽略）；`false` 落盘、`true` / `null` 把键删掉；与 `chrome` 同住一份文件、`labels` 不进 `chrome` 字典；`hello` 与 `ui` 广播都带回；公网连接同样先要 step-up。
 - `web/tests/chrome-unit.mjs`：`labelsOn(undefined / null / true / "false" / 0 / 1 / {} / [])` 全是开，只有 `false` 是关。
-- `probes/chrome-sheet.mjs`：拨杆在预览下方那行工具里、不在开关墙里、默认打开；点一下发 `{labels:false}` 且不碰 `chrome`、根标记出现、预览里一个名字不剩、开关墙名字照旧、真顶栏那颗 78 → 28（**布局 px**：`#app` 上有 zoom，视觉 px 量出来是 35）、模型 chip 没被收成方块；再点回 = 删键，两边都复原；断桥时拨杆真 `disabled`。
-- `probes/chrome-topbar.mjs`：四档壳下关掉后每颗 28px、整排 530 → 224px、`title` / `aria-label` 仍在、只是收字不藏按钮、页面不横向溢出；打开回来宽度与文字都回原样。
-- `probes/chrome-bottom.mjs`：名称开着时下沿是「图标 + 文字」（63px）；关掉后四颗 28×28、文字 `display:none`、图标还在、模型 chip 仍六段信息、插件可更新角标照旧、刷新后仍关；390px 视口下名称为开也是 28px。
+- `probes/chrome-sheet.mjs`：拨杆在预览下方那行工具里、不在开关墙里、默认打开；点一下发 `{labels:false}` 且不碰 `chrome`、根标记出现、预览里只剩模型 chip 的名字（它是信息不是名字）、开关墙名字照旧、真顶栏那颗 78 → 28（**布局 px**：`#app` 上有 zoom，视觉 px 量出来是 35）、模型 chip 没被收成方块；再点回 = 删键，两边都复原；断桥时拨杆真 `disabled`。
+- `probes/chrome-topbar.mjs`：默认壳下关掉后每颗 28px、整排 530 → 224px（探针按上下界断言：≥500 → ≤245）、`title` / `aria-label` 仍在、只是收字不藏按钮、页面不横向溢出；打开回来宽度与文字都回原样。
+- `probes/chrome-bottom.mjs`：名称开着时下沿四颗都是「图标 + 文字」（63px）；关掉后四颗 28×28、文字 `display:none`、图标还在、模型 chip 仍六段信息、插件可更新角标照旧、刷新后仍关；390px 视口下名称为开也是 28px。
 - `bridge/tests/chrome-ui.mjs`：真桥 + 真页面，`ui.set {labels:false}` 后根标记在、顶栏那颗 28px、`ui.json` 里真的写成 `labels:false`、刷新后 hello 带回仍是关。
 
 **不做。** 不给「释放会话」配图标；不让它管左栏 / ★ 行 / 标签行 / 底部 tab；不做第三态（「跟随窗口宽度」）；不动 560px 阈值与 `chrome` 的可见性语义；不做每设备覆盖。

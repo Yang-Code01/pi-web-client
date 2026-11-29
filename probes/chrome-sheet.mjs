@@ -184,17 +184,19 @@ const snap = (page) =>
       pvNames: {
         shown: [...document.querySelectorAll(".chrome-pane .pv-name")].filter((n) => n.getClientRects().length > 0).length,
         total: document.querySelectorAll(".chrome-pane .pv-name").length,
+        // 预览里的模型 chip 不是按钮名字（它是一整条信息），关掉名称时它留着名字是**故意的**。
+        modelShown: Boolean(document.querySelector(".chrome-pane .chrome-pv-model .pv-name")?.getClientRects().length),
       },
       wallNames: {
         shown: [...document.querySelectorAll(".chrome-pane .chrome-tile-name")].filter((n) => n.getClientRects().length > 0).length,
         total: document.querySelectorAll(".chrome-pane .chrome-tile-name").length,
       },
       names: (() => {
-        const box = pane?.querySelector(".chrome-names");
+        const box = pane?.querySelector(".chrome-labels");
         const input = box?.querySelector("input");
         return {
-          inBar: Boolean(pane?.querySelector(".chrome-pv-bar .chrome-names")),
-          inWall: Boolean(pane?.querySelector(".chrome-wall .chrome-names")),
+          inBar: Boolean(pane?.querySelector(".chrome-pv-bar .chrome-labels")),
+          inWall: Boolean(pane?.querySelector(".chrome-wall .chrome-labels")),
           checked: input?.checked ?? null,
           disabled: input?.disabled ?? null,
         };
@@ -353,14 +355,14 @@ const newPage = async (width) => {
   ok(d.names.checked === true, "E 默认就是打开的（键缺失 = 显示名称）");
   ok(d.pvNames.shown > 0 && d.wallNames.shown === d.wallNames.total, `E 默认：预览带名字、开关墙方块名都在（${d.pvNames.shown} / ${d.wallNames.shown}）`);
 
-  await page.locator(".chrome-names input").uncheck();
+  await page.locator(".chrome-labels input").uncheck();
   await sleep(300);
   d = await snap(page);
   const patch = sent.at(-1);
   ok(patch?.type === "ui.set" && patch.labels === false && !("chrome" in patch), `E 点一下发的是 { labels:false }，不碰 chrome（${JSON.stringify(patch)}）`);
   ok(labels === false, "E 桥端那份偏好移成关");
   ok(d.labelsOff === "off", 'E 根元素带 data-chrome-labels="off"（页面对这枚设置的唯一输出）');
-  ok(d.pvNames.shown === 0 && d.pvNames.total > 0, `E 预览里一个名字不剩（${d.pvNames.shown}/${d.pvNames.total}）`);
+  ok(d.pvNames.shown === 1 && d.pvNames.modelShown && d.pvNames.total > 1, `E 预览里只剩模型 chip 的名字（${d.pvNames.shown}/${d.pvNames.total}）—— 它是信息不是名字`);
   ok(d.wallNames.shown === d.wallNames.total, `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`);
   ok(d.topBtn < wideTop - 30 && d.topBtn === 28, `E 真顶栏那颗收成 28px（${wideTop} → ${d.topBtn}）`);
   const row = await page.evaluate(() => {
@@ -380,7 +382,7 @@ const newPage = async (width) => {
   ok(row.chip !== 28 && row.chipParts >= 6, `E 模型 chip 原样（${row.chip}px、${row.chipParts} 段信息，未被收成方块）`);
   ok(docFits(d), `E 关掉名称后整页不溢出（${d.docScroll} <= ${d.viewport}）`);
 
-  await page.locator(".chrome-names input").check();
+  await page.locator(".chrome-labels input").check();
   await sleep(300);
   d = await snap(page);
   ok(labels === true && d.labelsOff === "", "E 再点回：桥端回默认（键删掉）、根标记消失");
@@ -442,7 +444,7 @@ const newPage = async (width) => {
   await page.evaluate(() => {
     document.querySelector('.chrome-tile[data-chrome="terminal"]')?.click();
     document.querySelector('.chrome-pv-btn[data-chrome="terminal"]')?.click();
-    document.querySelector(".chrome-names input")?.click();
+    document.querySelector(".chrome-labels input")?.click();
   });
   await sleep(250);
   ok(sent.length === before, "D 断桥时点击不发 ui.set");

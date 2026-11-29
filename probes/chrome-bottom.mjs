@@ -145,6 +145,7 @@ const browser = await chromium.launch();
 
 const SEL = {
   skills: '.hint-tools [data-act="skills"]',
+  context: '.hint-tools [data-act="context"]',
   ext: '.hint-tools [data-act="ext"]',
   attach: '.hint-tools [data-act="attach"]',
   model: ".hint-tools .model-chip",
@@ -292,6 +293,7 @@ try {
       return {
         attr: document.documentElement.dataset.chromeLabels ?? "",
         skills: one("skills"),
+        context: one("context"),
         attach: one("attach"),
         ext: one("ext"),
         chip: { w: chip?.offsetWidth ?? 0, parts: chip?.querySelectorAll(":scope > span").length ?? 0 },
@@ -303,15 +305,15 @@ try {
 
   let s = await shape();
   ok(s.attr === "" && s.skills.lb !== "none" && s.skills.icon, `名称开着：下沿是「图标 + 文字」（${s.skills.w}px，lb ${s.skills.lb}）`);
-  ok(s.skills.w > 28 && s.attach.w > 28 && s.ext.w > 28, `名称开着：三颗都是宽按钮（${s.skills.w}/${s.attach.w}/${s.ext.w}）`);
+  ok([s.skills, s.context, s.attach, s.ext].every((x) => x.w > 40 && x.lb !== "none" && x.icon), `名称开着：四颗都是「图标 + 文字」的宽按钮（${[s.skills.w, s.context.w, s.attach.w, s.ext.w].join("/")}）`);
 
   world.labels = false;
   pushUi();
   await sleep(250);
   s = await shape();
   ok(s.attr === "off", '关掉后根元素带 data-chrome-labels="off"');
-  ok(s.skills.w === 28 && s.skills.h === 28 && s.attach.w === 28 && s.ext.w === 28, `四颗 28×28（${s.skills.w}/${s.attach.w}/${s.ext.w}）`);
-  ok(s.skills.lb === "none" && s.skills.icon, "文字收掉、图标还在（title / aria-label 照旧）");
+  ok([s.skills, s.context, s.attach, s.ext].every((x) => x.w === 28 && x.h === 28), `四颗都是 28×28（${[s.skills.w, s.context.w, s.attach.w, s.ext.w].join("/")}）`);
+  ok([s.skills, s.context, s.attach, s.ext].every((x) => x.lb === "none" && x.icon), "文字全收掉、图标都还在（title / aria-label 照旧）");
   ok(s.chip.parts >= 6 && s.chip.w !== 28, `模型 chip 没被收成方块（${s.chip.w}px、${s.chip.parts} 段信息）`);
 
   // 角标不跟名称一起收：插件可更新数照旧贴在图标角上。

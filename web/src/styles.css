@@ -2269,8 +2269,7 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 .chrome-pv-bar-label { color: var(--dim); }
 /* D464：「显示名称」拨杆。开关本体是设置控制台那颗 `.st-switch`（键盘、读屏语义都在），
    这里只负责把它与它的标题排成一行。 */
-.chrome-names { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.chrome-names .st-switch { width: 28px; height: 16px; }
+.chrome-labels { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .chrome-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .chrome-seg button {
   border: 0; background: none; color: var(--faint);
@@ -2601,7 +2600,7 @@ html[data-chrome-labels="off"] .topbar .term-bars i { height: 7px; }
 /* 设置页上半那张预览是真顶栏的缩略画：名称关了，预览里的字也得跟着走，否则等于在说谎。
    下方开关墙的方块名不在此列 —— 那是设置项的名字，不是界面上的名称。 */
 html[data-chrome-labels="off"] .chrome-pv-btn .pv-name,
-html[data-chrome-labels="off"] .chrome-pv-tool .pv-name { display: none; }
+html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name { display: none; }
 .file-link { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; word-break: break-all; }
 .file-link:hover { text-decoration-style: solid; }
 .file-link.code code { color: var(--accent); }

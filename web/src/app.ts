@@ -89,7 +89,7 @@ import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
 import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mergedRecentModels, rememberRecentModel, rememberReviewModel, setModelGroupOpen } from "./modelgroups.ts";
 import { skillOf } from "./skill.ts";
-import { chromeFrom, isChromeVisible, isDefaultHidden, isSessionOnly, labelsOn, narrowForcedVisible, type ChromeContext, type ChromeId, type ChromeState } from "./chrome.ts";
+import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
 import { ContextInsightsView } from "./context-insights.ts";
@@ -326,7 +326,11 @@ const HINT_ICON = {
   context: "checklist",
   ext: "box",
   attach: "clip",
-} satisfies Record<string, IconName>;
+} as const satisfies Record<string, IconName>;
+/** 表里有这个 id 才取图标；模型 chip 不在表里（它是一整条信息，不配图标）。 */
+function hintIcon(id: ChromeId): IconName | null {
+  return id in HINT_ICON ? HINT_ICON[id as keyof typeof HINT_ICON] : null;
+}
 
 export class App {
   private socket = new Socket();
@@ -812,7 +816,7 @@ export class App {
   private lockExt: { installed: boolean; path: string } | null = null;
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
   /** D81 扩展 manager state. #290: 只有 `chrome` 一份真源（扩展开关就是 `chrome.ext`），没有旧布尔。 */
-  private uiPrefs: { chrome: ChromeState; labels: boolean } = { chrome: {}, labels: true };
+  private uiPrefs: PageUiPrefs = { chrome: {}, labels: true };
   private extUpdates = 0;
   private extTab: "installed" | "ext" | "mcp" | "market" = "ext";
   private extInv: ExtInventory | null = null;
@@ -2372,7 +2376,7 @@ export class App {
         this.bridgeCaps = Array.isArray(msg.caps) ? (msg.caps as unknown[]).filter((c): c is string => typeof c === "string") : [];
         this.publicAccess = msg.public === true;
         this.execChildSubscribed.clear();
-        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome), labels: labelsOn(msg.ui.labels) };
+        if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
         // D154：桥上的 build 换了，页面里的 JS 还是旧的 —— 提示刷新，不自动 reload。
         if (typeof msg.buildId === "string") this.checkBuild(msg.buildId);
         // D113: a dropped socket mid-stream would leave the ⟳ spinning forever (the flags gate the
@@ -3213,7 +3217,7 @@ export class App {
         break;
       }
       case "ui":
-        if (msg.ui) this.uiPrefs = { chrome: chromeFrom(msg.ui.chrome), labels: labelsOn(msg.ui.labels) };
+        if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
         // 可见性只认桥的回执：不本地先猜，否则广播与自己的补丁会打架。
         this.paintChrome();
         this.renderChat();
@@ -5790,7 +5794,7 @@ export class App {
       btn.title = tr("点一下隐藏「{p1}」", { p1: name });
       btn.setAttribute("aria-label", btn.title);
       // D464：真下沿那四颗带图标，预览得跟着 —— 否则关了名称的预览跟真下沿对不上。
-      const ic = (HINT_ICON as Record<string, IconName | undefined>)[id];
+      const ic = hintIcon(id);
       if (ic) {
         const box = el("span", "ic");
         box.append(icon(ic, { size: 9 }));
@@ -5821,12 +5825,12 @@ export class App {
     }
     bar.append(seg);
     /**
-     * D464：名称显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
+     * D464：名称（`labels`）显不显示是**单独一个布尔**，不在这张开关墙里（那片管的是「哪颗显不显示」）。
      * 点一下当场写 `ui.set`，等桥的广播回来再重画 —— 和点亮方块同一条路，本地不留副本。
      */
     const names = el("input", "") as HTMLInputElement;
     names.type = "checkbox";
-    names.dataset.act = "names";
+    names.dataset.act = "labels";
     names.checked = this.uiPrefs.labels;
     names.disabled = offline;
     names.setAttribute("aria-label", tr("显示名称"));
@@ -5834,7 +5838,7 @@ export class App {
       if (!this.connected) return;
       this.act(() => this.socket.send({ type: "ui.set", labels: names.checked }));
     };
-    const namesRow = el("label", "chrome-names");
+    const namesRow = el("label", "chrome-labels");
     namesRow.title = tr("关掉后顶栏与输入框下沿只显示图标；角标与模型名不变");
     namesRow.append(el("span", "chrome-pv-bar-label", tr("显示名称")), this.stSwitch(names));
     keep(names);
