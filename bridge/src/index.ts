@@ -2922,10 +2922,19 @@ async function main(): Promise<void> {
     },
     progress(repo, session, runId) {
       const live = reviewProgresses(repo, session).find((p) => p.runId === runId);
-      if (live) return { status: live.status, findings: live.findings ?? readReviewState(repo, session).runs.find((r) => r.id === runId)?.findings ?? [], tokens: live.tokens };
+      if (live) {
+        return {
+          status: live.status,
+          findings: live.findings ?? readReviewState(repo, session).runs.find((r) => r.id === runId)?.findings ?? [],
+          tokens: live.tokens,
+          errorCode: live.errorCode,
+          error: live.error,
+        };
+      }
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       if (!run) return null;
-      return { status: run.status, findings: run.findings ?? [], tokens: run.tokens };
+      // 真实 worker 的失败码 / 原文也要带出来，否则自动评审轮次里的「失败原因」永远是空的。
+      return { status: run.status, findings: run.findings ?? [], tokens: run.tokens, errorCode: run.errorCode, error: run.error };
     },
     cancel(repo, session, runId) {
       try {

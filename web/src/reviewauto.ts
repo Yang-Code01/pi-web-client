@@ -9,6 +9,7 @@
  * （阶段条怎么切、一行话怎么拼）留给 `web/tests/reviewauto-unit.mjs`。
  */
 import { tr } from "./i18n/index.ts";
+import { reviewErrorText } from "./review-errors.ts";
 import { markSurface, mountOverlay, pushEscLayer } from "./modal.ts";
 import type { ReviewFinding, ReviewRun, Severity } from "./review.ts";
 
@@ -232,7 +233,6 @@ const NOTE_TEXT: Record<string, string> = {
   skipped: "你跳过了这一轮",
   "user-stopped": "你按了停止",
   migrated: "早先停在这一轮，结果没收口",
-  "start-failed": "评审没能启动",
   // 「评审层把这一轮停掉了」与「这一轮评失败」是两件事，但都不用再细分到模型层
   stopped: "评审被停掉了",
   takeover: "你接管了会话",
@@ -246,18 +246,9 @@ export function noteText(note: string): string {
   return hit ? tr(hit) : note; // 认不出来的（老记录 / 模型写的理由）原样给，别吞掉
 }
 
-/** 失败码 → 人话；认不出来的退到原文（原文通常已经是桥写的人话）。 */
-const ERROR_TEXT: Record<string, string> = {
-  child_no_output: "评审进程 90 秒没有任何输出，被当成卡住中止",
-  child_failed: "评审进程异常退出",
-  "start-failed": "评审没能启动",
-};
-
+/** 失败码 → 人话；与代码评审面板共用一份映射（`review-errors.ts`）。 */
 export function errorText(r: Pick<AutoRoundView, "errorCode" | "error">): string {
-  const code = r.errorCode || "";
-  const hit = ERROR_TEXT[code];
-  if (hit) return tr(hit);
-  return r.error || code;
+  return reviewErrorText(r.errorCode || "", r.error || "") || r.errorCode || "";
 }
 
 /** 干净的一轮签收在哪一路（表驱动：加一种就加一行，别再往上叠三元）。 */
