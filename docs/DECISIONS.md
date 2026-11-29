@@ -9322,6 +9322,17 @@ if (stop >= 0) {
 
 **验证。** `web/tests/receipt-unit.mjs`（9 例：围栏、老形状、尾部、围栏后还有话、普通示例不折、对象映射、`items`、字符串里的花括号、空形状）；`probes/auto-receipt-chat.mjs`（假 WS 播三条 assistant：小结+围栏 / 纯 JSON / 普通示例，断言卡默认收起、正文无 `"verdicts"`、点开见原文、150% 字号不出屏；把 `chat.ts` / `styles.css` stash 后 build 跑红，恢复后跑绿）；`bridge/tests/reviewauto-unit.mjs` 补提示词断言（`2–4 行中文小结`、```json、不再出现「只输出一个 JSON」）。
 
+
+**补记（2026-11-29，用户：「自动评审的回执是 json 格式，希望用人能看懂的方式展现，要有 mac 风格的 ui」）。** 上一版只解决了「别把 JSON 摊出来」，卡本身仍是一行计数 + 一坨原文 —— 结论（修了几个、哪些判了误报）得点开原文自己数。先做四套真 HTML 样张（`.scratch/receipt-ui/prototype/`：清单卡 / 逐条批注 / 概览优先 / 访达列表），用户选了 **C 概览优先**：
+
+1. **卡的骨架换成概览卡**（`web/src/chat.ts` 的 `receiptCard()`）：抬头是「自动评审回执 · N 条意见 · M 条已修」+ 右上 `<> JSON` 按钮；下面三个大号数字（已修 / 误报 / 不改）与一条按计数分段的细比例条；`note` 有就铺成一句 accent 底的小结。
+2. **细节一行一条**：状态点 / `path` / `:line` / 结果 chip / 理由单行省略；点行（或回车 / 空格）展开理由全文，`aria-expanded` 跟着换。超过 6 行在卡内滚动（`max-height: 264px`），不再把对话拉长。
+3. **原始回执仍在卡里**，默认 `hidden`，点按钮才渲染出来；**解析路径与原文一个字节没动** —— 桥照旧按原回执解析，这一层纯展示。
+4. **不做**：筛选 / 排序（一轮通常 1–6 条）、复制按钮（`path:line` 本来就能选）、新色值（全部走 token：`--ok` / `--warn` / `--line-lit` / `--accent-bg`，三套主题自动跟）。
+5. **一个 CSS 坑**：`.msg .body pre` 给 pre 加的是 1px 全边框，新规则若只写 `.rc-card .rc-raw` 会输在优先级上，左侧也多出一条线；必须写成 `.msg.assistant .auto-receipt > .rc-raw`（3 个类）。probe 用 `borderLeftWidth === "0px"` 抓到过一次。
+
+**验证。** `probes/auto-receipt-chat.mjs` 改断言：三个数字 1/1/1、副标题「3 条意见 · 1 条已修」、3 行、点 JSON 出原文且数字不变、点行展开后 `white-space: normal`、150% 字号不出屏、页面无异常；另外留 `card.png` / `card-dark.png` 两张近景供人眼复核。守卫：`npm --prefix web run typecheck`（i18n 两语 + viewport）。
+
 ## D463 每一扇窗口都能拉大小并记住（`#755`）：右下角一只抓手，只记宽高
 
 **问题。** 网页里几乎每个窗口的宽高都是写死的：设置 720、模型 720、后台任务 760、上下文 1360、上下文洞察 1320、子窗 520，以及邮箱 / Jira / 记录 / 文件控制台 / 系统管理那几套三栏控制台 —— 全都只带一个 `max-height`，宽高由样式表一次定好。用户想把窗口拉开看全内容，**没有任何手段**。而能拉的那四扇（终端、文件预览、表格浮窗、幻灯片浮窗）各自一套实现、四个存储键：终端 `pi.termGeom` 记 `l/t/w/h`、预览 `pi.viewerW` 只记宽度、表格与幻灯片各一个键，拖拽骨架还是两份（`app.ts` 的 `dragTerm` 与 `floatwin.ts` 的 `dragFloat` 逐行几乎一样）。

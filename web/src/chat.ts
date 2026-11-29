@@ -8,7 +8,8 @@ import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
 import { longCardCounts } from "./longcard.ts";
-import { receiptIn, streamingProse, type ReceiptView } from "./receipt.ts";
+import { receiptIn, streamingProse, type ReceiptKind, type ReceiptView } from "./receipt.ts";
+import { verdictLabel } from "./reviewauto.ts";
 import { mountTurnRail, type TurnRail } from "./turns.ts";
 import type { BashItem, Item, SessionHistory, SkillItem, ToolItem, UserItem } from "./types.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
@@ -101,18 +102,115 @@ function reminderBody(text: string): string | null {
   return text.slice(REMIND_MARK.length).replace(/^\s+/, "");
 }
 
-/** 自动评审的回执（D462）：数字在抬头，原文原样摊在卡里（默认折起）。 */
+/**
+ * 自动评审的回执（D462）：先给结论 —— 三个大号数字、一条比例条、一句小结 —— 再一行一条
+ * 列细节（点行展开理由），原始 JSON 藏在右上角按钮后面。回执本体要给桥解析，所以原文一个字节都不删。
+ */
 function receiptCard(r: ReceiptView): HTMLElement {
-  const box = el("details", "summary-card auto-receipt") as HTMLDetailsElement;
-  box.append(
-    el(
-      "summary",
-      "",
-      tr("回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}", { p1: String(r.fixed), p2: String(r.fp), p3: String(r.wont) }),
-    ),
+  const box = el("section", "auto-receipt rc-card");
+  const tint: Record<ReceiptKind, string> = { fixed: "ok", "false-positive": "fp", wontfix: "wont" };
+
+  const head = el("div", "rc-head");
+  const title = el("div", "rc-titlewrap");
+  title.append(
+    el("div", "rc-title", tr("自动评审回执")),
+    el("div", "rc-sub", tr("{p1} 条意见 · {p2} 条已修", { p1: String(r.items.length), p2: String(r.fixed) })),
   );
+
+  const raw = el("pre", "rc-raw", r.raw);
+  raw.hidden = true;
+  const json = el("button", "rc-json") as HTMLButtonElement;
+  json.type = "button";
+  json.title = tr("回执原文");
+  json.setAttribute("aria-label", tr("回执原文"));
+  json.setAttribute("aria-expanded", "false");
+  json.append(icon("chevron", { size: 11, cls: "rc-chev" }), el("span", "", "JSON"));
+  json.addEventListener("click", () => {
+    raw.hidden = !raw.hidden;
+    json.setAttribute("aria-expanded", String(!raw.hidden));
+    box.classList.toggle("raw-open", !raw.hidden);
+  });
+  head.append(title, json);
+
+  const stats = el("div", "rc-stats");
+  const cells: [ReceiptKind, number][] = [
+    ["fixed", r.fixed],
+    ["false-positive", r.fp],
+    ["wontfix", r.wont],
+  ];
+  for (const [kind, n] of cells) {
+    const cell = el("div", `rc-stat ${tint[kind]}`);
+    cell.append(el("b", "rc-n", String(n)), el("span", "rc-l", verdictLabel(kind)));
+    stats.append(cell);
+  }
+
+  const bar = el("div", "rc-bar");
+  bar.setAttribute("role", "img");
+  bar.setAttribute(
+    "aria-label",
+    tr("回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}", { p1: String(r.fixed), p2: String(r.fp), p3: String(r.wont) }),
+  );
+  for (const [kind, n] of cells) {
+    if (!n) continue;
+    const seg = el("i", tint[kind]);
+    seg.style.flex = String(n);
+    seg.title = `${verdictLabel(kind)} ${n}`;
+    bar.append(seg);
+  }
+
+  box.append(head, stats, bar);
+  if (r.note) box.append(el("p", "rc-note", r.note));
+
   // 不要再套一个 `.body`：`.msg.assistant .body` 会同时命中它，卡片里会多出一层实线内框。
-  box.append(el("pre", "rv-auto-json", r.raw));
+  const tbl = el("div", "rc-tbl");
+  for (const it of r.items) {
+    const row = el("div", "rc-row");
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-expanded", "false");
+    const path = el("span", "rc-path", it.path);
+    path.title = it.path;
+    const meta = el("span", "rc-meta");
+    if (it.line > 0) meta.append(el("span", "rc-ln", `:${it.line}`));
+    meta.append(el("span", `rc-chip ${tint[it.verdict]}`, verdictLabel(it.verdict)));
+    row.append(el("span", `rc-dot ${tint[it.verdict]}`), path, meta, el("span", "rc-why", it.why));
+    const toggle = () => {
+      const open = row.classList.toggle("open");
+      row.setAttribute("aria-expanded", String(open));
+    };
+    // 拖选 / Shift 点选时 mouseup 之后同样会派发 click：选区有一端在这行里就别把行收了（收/展开都算误触）
+    // 双击选词的第一下 detail=1、选区还没展开：等一小会儿再 toggle，第二下（detail>1）来了就作废
+    let clickTimer = 0;
+    const toggleLater = () => {
+      window.clearTimeout(clickTimer);
+      clickTimer = window.setTimeout(toggle, 250);
+    };
+    row.addEventListener("click", (e) => {
+      const sel = window.getSelection();
+      const inside = (n: Node | null) => Boolean(n && row.contains(n));
+      if (sel && !sel.isCollapsed && (inside(sel.anchorNode) || inside(sel.focusNode))) {
+        window.clearTimeout(clickTimer);
+        return;
+      }
+      if (e.detail > 1) {
+        window.clearTimeout(clickTimer);
+        return;
+      }
+      toggleLater();
+    });
+    row.addEventListener("dblclick", () => window.clearTimeout(clickTimer));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        // 刚点过行（toggle 还在 250ms 队列里）就按键盘：作废计时器，否则两次 toggle 互相抵消
+        window.clearTimeout(clickTimer);
+        toggle();
+      }
+    });
+    tbl.append(row);
+  }
+
+  box.append(tbl, raw);
   return box;
 }
 
