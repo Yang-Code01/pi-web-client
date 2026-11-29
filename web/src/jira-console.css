@@ -321,13 +321,27 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-/* 头行放不下一排按钮时让它换行，而不是顶宽整张卡。 */
+/* 头行：操作排（刷新 / 关闭）钉在右上角，不参与换行 —— 否则标题和徽标一多就把「关闭」
+   挤到第二行甚至挤出可视区，手机上看起来就像「根本没有关闭按钮」。 */
 :where(html[data-console-narrow="true"]) .jc-head {
-  flex-wrap: wrap;
+  position: relative;
+  padding: 14px 12px 10px;
+  padding-right: 152px;
+  gap: 10px;
 }
 
 :where(html[data-console-narrow="true"]) .jc-head__actions {
-  flex-wrap: wrap;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding-top: 0;
+}
+
+:where(html[data-console-narrow="true"]) .jc-head__actions .btn {
+  min-width: 0;
+  padding: 0 10px;
+  height: 32px;
+  font-size: 12.5px;
 }
 
 :where(html[data-console-narrow="true"]) .jc-nav {

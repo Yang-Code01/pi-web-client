@@ -136,6 +136,23 @@ export function knownGhPaths(platform: NodeJS.Platform = process.platform, env: 
   return ["/usr/bin/gh", "/usr/local/bin/gh", "/snap/bin/gh", "/opt/gh/bin/gh", "/home/linuxbrew/.linuxbrew/bin/gh"];
 }
 
+/**
+ * 这个 `gh` 文件是不是我们自己写的壳？
+ *
+ * `ensureGithubBin()` 写的 `gh` / `gh.cmd` 头一句就是「pi-web-client 的 gh 壳」。壳再去 exec 自己
+ * 只会绕圈，所以解析真 gh 时必须跳过 —— 不只看当前状态目录：开发/测试实例的 bin 目录与正式那份
+ * 不是同一个，但 PATH 里挂的往往是正式那份的垫片（Windows 上 `gh.cmd` 直接交给 execFile 只会
+ * `spawn EINVAL`，Node ≥ 18.20.2 不让绕开 shell）。
+ */
+function looksLikeOurShim(file: string): boolean {
+  try {
+    const head = fs.readFileSync(file, "utf8").slice(0, 600);
+    return head.includes("pi-web-client 的 gh 壳");
+  } catch {
+    return false;
+  }
+}
+
 /** PATH 里找 `gh`，**跳过我们自己的 bin 目录**（否则解析出的是自己的壳，壳再去 exec 它）。 */
 function findRealGh(skipDir?: string): string | null {
   const exts = process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
@@ -147,7 +164,9 @@ function findRealGh(skipDir?: string): string | null {
       const file = path.join(dir, `gh${ext}`);
       try {
         fs.accessSync(file, fs.constants.X_OK);
-        if (fs.statSync(file).isFile()) return file;
+        if (!fs.statSync(file).isFile()) continue;
+        if (looksLikeOurShim(file)) continue;
+        return file;
       } catch {
         /* 继续找 */
       }
@@ -193,8 +212,11 @@ export function ghInvocation(ctx: Pick<GithubCtx, "ghPath"> = {}): { cmd: string
 }
 
 function runGh(gh: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {  const { cmd, prefix } = ghCommand(gh);
+  // Windows 上只找得到 `.cmd` / `.bat` 垫片时（没装官方 exe），execFile 直接 spawn 会 EINVAL ——
+  // Node ≥ 18.20.2 起不让在不开 shell 的情况下起批处理。交给 shell 跑，参数都是固定短词，安全。
+  const viaShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
   return new Promise((resolve) => {
-    execFile(cmd, [...prefix, ...args], { encoding: "utf8", timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(cmd, [...prefix, ...args], { encoding: "utf8", timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024, shell: viaShell }, (error, stdout, stderr) => {
       const code = error && typeof (error as { code?: unknown }).code === "number" ? ((error as { code: number }).code as number) : error ? 1 : 0;
       resolve({ code, stdout: stdout ?? "", stderr: stderr ?? "" });
     });
