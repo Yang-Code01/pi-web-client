@@ -44,7 +44,6 @@ export const WINDOW_IDS = [
   "handoff",
   "hotdeploy",
   "jira",
-  "jira-ask",
   "jira-picker",
   "mail",
   "notes",
@@ -74,10 +73,12 @@ export const DOCK_IDS = ["term", "preview", "sheet", "slides"] as const;
  * - `lightbox`：图片灯箱，图是等比缩放（`max-height: 86vh`），拉窗只是加黑边；
  * - `choose` / `translate-pick`：alert 形的「选一个」小框，几行字；
  * - `mail-confirm`：写信那一下的确认，几行字；
+ * - `jira-ask`：Jira 的确认框（覆盖 / 知道了 / 下载附件…），每次内容不同 —— 同一个 id 记一份尺寸会让后面每一个都写死；
  * - `stepup` / `lan-install` / `pi-update`：`.modal` 那族的确认框，里面的表单写死 `min(360px, 100%)`。
  */
 export const EXEMPT_IDS = [
   "lightbox",
+  "jira-ask",
   "choose",
   "translate-pick",
   "mail-confirm",

@@ -2095,7 +2095,8 @@ export class JiraPanel {
       }
       card.append(row);
       back.append(card);
-      attachWindowGeom("jira-ask", { back, panel: card, min: [420, 320] });
+      // dialog-geom: 不装抓手 —— 确认框（覆盖 / 知道了 / 下载附件…），每次内容不同、一两行到几段都有，
+      // 同一个 id 记一份尺寸会让后面每一个都写死成上一次的宽高。与写信确认同一条取舍。
       document.addEventListener("keydown", onKey, true);
       host.append(back);
       card.querySelector<HTMLElement>("button")?.focus();

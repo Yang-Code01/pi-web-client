@@ -155,7 +155,11 @@ try {
   // 几何按**布局 px** 存（`saveTermGeom()` 里除过 `--ui-scale`），`boundingBox()` 量到的是**视觉** px。
   // 外观字号默认 125%，不除这一下这条断言必然差 20%。
   const uiScale = await page.evaluate(
-    () => Number.parseFloat(getComputedStyle(document.getElementById("app")).getPropertyValue("--ui-scale")) || 1,
+    () => {
+      // `#app` 还没画出来时是 null：getComputedStyle(null) 会抛 —— 退回 1，别让一条辅助读数炸掉整个探针。
+      const app = document.getElementById("app");
+      return (app ? Number.parseFloat(getComputedStyle(app).getPropertyValue("--ui-scale")) : NaN) || 1;
+    },
   );
   log(`dock height: ${Math.round(before)} → ${Math.round(after)} | pi.dialogGeom.term.h=${savedH} (÷${uiScale})`);
   assert(after > before + 80, `dragging up grows the dock (${Math.round(before)} → ${Math.round(after)})`);

@@ -28,6 +28,13 @@ const GRIP_FALLBACK = 18;
 /** 每扇窗的默认地板：再小就只剩标题栏了。调用处可以覆写。 */
 const FLOOR_W = 320;
 const FLOOR_H = 240;
+/** 方向键各挪一步（Shift 把步子放大 4 倍，见 `keydown` 处理）。 */
+const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowRight: [1, 0],
+  ArrowLeft: [-1, 0],
+  ArrowDown: [0, 1],
+  ArrowUp: [0, -1],
+};
 /** 布局宽小于它就当作窄屏（与 `App.compact()` 同一个阈值）。 */
 const COMPACT = 900;
 /** 开场动画最多演这么久，这段时间里逐帧把抓手贴回角上。 */
@@ -61,6 +68,11 @@ export interface WindowGeomHandle {
    * 面板看不见时它是空操作（隐藏态 rect 全是 0，铺了也是错的）。
    */
   apply: () => void;
+  /**
+   * 这扇窗关掉了：当场断开 ResizeObserver、摘掉登记项。不调也行（下一次开窗 / resize 时会顺手收摊），
+   * 但关得掉、又不想等的话 —— 比如面板不是 `retireOverlay` 摘掉、而是长期 `hidden` 的 —— 叫一声更干净。
+   */
+  dispose: () => void;
 }
 
 // ---------------------------------------------------------------- 存盘
@@ -261,29 +273,38 @@ interface Spaces {
  * 挂载那一刻跑一次，错的尺寸要等到下一次窗口 resize 才被纠正。按祖先链上的 `zoom` 算与动画无关：
  * `zoom` 是布局属性，不受 transform 影响，隐藏时（`display: none`）也照样读得到。
  *
- * 读 computed style 要走整条祖先链。一个 resize 帧里 `apply()` 会调它好几次（`narrow()` 两次、
- * `viewBox()` 一次、`place()` 一次），所以结果**按帧缓存**：同一个元素、同一帧只读一遍。
- * 缓存只在帧内有效，字号 / 控制台倍率变了下一帧自然重算，不用谁去失效它。
+ * 读 computed style 要走整条祖先链。同一个同步任务里 `apply()` 会调它好几次（`narrow()` 两次、
+ * `viewBox()` 一次、`place()` 一次），所以结果**按「调度轮次」缓存**：同一轮里同一个元素只读一遍。
+ *
+ * 「轮次」= 一次同步的几何计算：`apply()` / `place()` / 拖拽的一步 / resize 的那一帧，各自是一个入口，
+ * 入口处把轮次号 +1。轮次号**不**挂在 window resize 上 —— 字号滑杆改的是 `--ui-scale` / `--st-zoom`，
+ * 那不会触发 window resize；只认 resize 的话开着的窗在改完字号后会一直拿旧倍率铺尺寸、摆抓手
+ * （评审打出来的）。每个入口都是「用户做了什么之后才算一次几何」，之间一定隔着任务边界。
+ * 用 WeakMap：窗口摘掉之后缓存项跟着元素被回收，不用谁去清。
  */
-const zoomCache = new Map<Element, { frame: number; zoom: number }>();
-let frameNo = 0;
+const zoomCache = new WeakMap<Element, { tick: number; zoom: number }>();
+let tickNo = 0;
+
+/** 开一轮新的几何计算：之后到下一次调用之前，同一个元素只读一遍 computed style。 */
+function newTick(): number {
+  tickNo += 1;
+  return tickNo;
+}
 
 function zoomOf(el: HTMLElement): number {
+  const tick = tickNo;
   const hit = zoomCache.get(el);
-  if (hit && hit.frame === frameNo) return hit.zoom;
+  if (hit && hit.tick === tick) return hit.zoom;
+  // 元素不在文档里（祖先链断在半路）时不拿半截乘积当真：退回 `--ui-scale`，那是它挂上去之后的倍率。
+  // 这种值**不缓存** —— 挂上去之后倍率会变，缓存了就得等下一次失效（评审打出来的）。
+  if (!el.isConnected) return appZoom();
   let zoom = 1;
-  let seen = false;
   for (let node: Element | null = el; node; node = node.parentElement) {
     const raw = Number.parseFloat(getComputedStyle(node).zoom);
-    if (Number.isFinite(raw) && raw > 0) {
-      zoom *= raw;
-      seen = true;
-    }
+    if (Number.isFinite(raw) && raw > 0) zoom *= raw;
   }
-  // 元素不在文档里（祖先链断在半路）时别拿半截乘积当真：退回 `--ui-scale`，那是它挂上去之后的倍率。
-  const value = seen && el.isConnected ? zoom : appZoom();
-  zoomCache.set(el, { frame: frameNo, zoom: value });
-  return value;
+  zoomCache.set(el, { tick, zoom });
+  return zoom;
 }
 
 function spacesOf(back: HTMLElement, panel: HTMLElement): Spaces {
@@ -362,7 +383,7 @@ function onWindowResize(): void {
   resizeQueued = true;
   requestAnimationFrame(() => {
     resizeQueued = false;
-    frameNo += 1;
+    newTick();
     geomCache.clear();
     resizeFrame = true;
     try {
@@ -420,17 +441,21 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
    *  面板看不见（`hidden`）时 rect 全是 0，摆了等于摆到左上角 —— 那一下跳过，等显示出来再摆。 */
   const place = (): void => {
     if (!shown()) return;
+    newTick();
     // 抓手是遮罩的直接子元素，`left/top` 在**遮罩空间**里（控制台窗口的遮罩与面板不是一个缩放）。
+    // 边长用它**自己在这个空间里的布局尺寸**（offsetWidth）：两边同一套单位，所以面板右缘减掉它正好落在角上；
+    // 别先 `Math.round` 再减 —— 缩放不是整数时（1.5×）视觉边缘落在小数上，四舍五入会差 1px。
     const size = grip.offsetWidth || GRIP_FALLBACK;
     const pr = panel.getBoundingClientRect();
     const br = back.getBoundingClientRect();
     const host = spaces().host;
-    grip.style.left = `${Math.round((pr.right - br.left) / host) - size}px`;
-    grip.style.top = `${Math.round((pr.bottom - br.top) / host) - size}px`;
+    grip.style.left = `${(pr.right - br.left) / host - size}px`;
+    grip.style.top = `${(pr.bottom - br.top) / host - size}px`;
   };
 
   const apply = (): void => {
     if (!shown()) return;
+    newTick();
     if (narrow()) {
       grip.hidden = true;
       grip.tabIndex = -1;
@@ -519,6 +544,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     panel,
     "size",
     (box, dx, dy) => {
+      newTick();
       const { vw, vh } = viewBox(spaces(), back);
       setBox(panel, clampNum(box.w + dx, minW, Math.max(minW, vw)), clampNum(box.h + dy, minH, Math.max(minH, vh)));
       place();
@@ -535,12 +561,14 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
       return;
     }
     const step = ev.shiftKey ? 64 : 16;
-    const dx = ev.key === "ArrowRight" ? step : ev.key === "ArrowLeft" ? -step : 0;
-    const dy = ev.key === "ArrowDown" ? step : ev.key === "ArrowUp" ? -step : 0;
+    const [ux, uy] = KEY_STEP[ev.key] ?? [0, 0];
+    const dx = ux * step;
+    const dy = uy * step;
     if (!dx && !dy) return;
     // 抓手上自己吃掉方向键：别让它穿到窗里的列表 / 表格（那里方向键是干活用的）。
     ev.preventDefault();
     ev.stopPropagation();
+    newTick();
     const sp = spaces();
     const { vw, vh } = viewBox(sp, back);
     const now = measureBox(panel, sp);
@@ -573,7 +601,13 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   live.set(panel, { apply, place, drop: () => ro.disconnect() });
   bindWindowResize();
 
-  return { grip, suspend, apply };
+  const dispose = (): void => {
+    const win = live.get(panel);
+    if (win) win.drop();
+    live.delete(panel);
+    grip.remove();
+  };
+  return { grip, suspend, apply, dispose };
 }
 
 /**

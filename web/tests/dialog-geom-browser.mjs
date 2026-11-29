@@ -369,6 +369,37 @@ try {
   ok(atMax.w === 1280 - 40, `拖到上限时面板宽 = 视口 − 遮罩留白（${atMax.w}，期望 1240）`);
   ok(atMax.dx === 0 && atMax.dy === 0, `拖到上限时抓手仍贴面板角（差 ${atMax.dx},${atMax.dy}）`);
 
+  // ---------------------------------------------------------------- 5g. 窗开着的时候改字号：缩放缓存必须跟着失效
+  // 字号滑杆改的是 `--ui-scale`，**不触发 window resize**。缩放缓存若只认 resize 帧，开着的窗在改完
+  // 字号后会一直拿旧倍率铺尺寸、摆抓手（评审打出来的）。这一段不调 resize，只改 `--ui-scale` 再 `apply()`。
+  await page.evaluate(() => {
+    document.getElementById("app").style.zoom = "";
+  });
+  // 视口要够宽：1280 ÷ 1.5 = 853 < 900 会落进「窄屏收起」那一档（那是设计，不是缓存）。
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await clear();
+  await mount("settings", { width: 400, height: 300, min: [320, 240] });
+  await drag(120, 90); // 100% 下：存 520×390
+  await page.evaluate(() => {
+    document.getElementById("app").style.zoom = "1.5"; // 不触发 window resize
+  });
+  await page.evaluate(() => window.__grip.apply());
+  // 重开同一扇窗（1.5 倍下）：记忆是 520×390 面板 px —— 若缓存没失效，会按 1.0 的倍率把它铺小 / 抓手偏。
+  await mount("settings", { width: 400, height: 300, min: [320, 240] });
+  s = await size();
+  ok(s.w === 780 && s.h === 585, `改字号后按新倍率铺：视觉 ${s.w}×${s.h}（期望 520×1.5 × 390×1.5）`);
+  const gripAfterZoom = await page.evaluate(() => {
+    const p = document.querySelector(".sheet").getBoundingClientRect();
+    const g = document.querySelector(".win-grip").getBoundingClientRect();
+    return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom) };
+  });
+  ok(gripAfterZoom.dx === 0 && gripAfterZoom.dy === 0, `改字号后抓手仍贴角（差 ${gripAfterZoom.dx},${gripAfterZoom.dy}）`);
+  await page.evaluate(() => {
+    document.getElementById("app").style.zoom = "";
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(120);
+
   // ---------------------------------------------------------------- 6. 越界夹回视口
   await clear();
   await page.evaluate(() =>
@@ -479,10 +510,11 @@ try {
   ok(geom.label.length > 4, `抓手有可读名字：「${geom.label}」`);
   ok(geom.cursor === "nwse-resize", `抓手光标是 ${geom.cursor}`);
 
-  // ---------------------------------------------------------------- 12. 底栏给抓手让位 —— 在**真 dist** 的 CSS 上量
+  // ---------------------------------------------------------------- 12. 底栏 / 无底栏窗给抓手让位 —— 在**真 dist** 的 CSS 上量
   // 只打 styles.css 的话恰好绕开会出问题的层叠：各功能表的 footer `padding` 简写（`.sys-foot{padding:8px 20px}`）
   // 是经各自的 TS `import "./x.css"` 进来的、排在 styles.css 之后。让位那条靠特定性 (0,2,0) > (0,1,0) 赢，
   // 不靠位置 —— 这一段就是在真打包产物上证明这件事（每换一次构建都重新证明一遍）。
+  // 期望值不写死 26px：从同一份 dist 的 `:root` 上读 `--win-grip-foot-pad`（边长改了测试跟着变）。
   {
     // 目录不在（没构建）就记一条 FAIL 跳过这一段 —— 别让 readdirSync 把后面几十条断言一起带走。
     const distDir = here("../dist/assets");
@@ -495,9 +527,15 @@ try {
       );
       await page2.goto("http://dialog-geom.test/dist");
       await page2.addStyleTag({ content: fs.readFileSync(path.join(distDir, cssFile), "utf8") });
-      const pads = await page2.evaluate((classes) => {
+      const measured = await page2.evaluate((classes) => {
         const app = document.getElementById("app");
-        const out = {};
+        // 自定义属性读回来是没解析的 `calc(18px + 8px)`，而 padding 是解析后的 `26px` —— 拿一个一次性
+        // 元素把 `--win-grip-foot-pad` 当 padding 铺一次再读，两边才是同一套单位。
+        const probe = document.createElement("div");
+        probe.style.paddingRight = "var(--win-grip-foot-pad)";
+        app.replaceChildren(probe);
+        const want = getComputedStyle(probe).paddingRight;
+        const pads = {};
         for (const cls of classes) {
           app.replaceChildren();
           const panel = document.createElement("div");
@@ -506,27 +544,28 @@ try {
           foot.className = cls;
           panel.append(foot);
           app.append(panel);
-          out[cls] = getComputedStyle(foot).paddingRight;
+          pads[cls] = getComputedStyle(foot).paddingRight;
         }
-        return out;
+        // 没有底栏的窗：选人浮层的列表自己让位（`notes.css`，同样只在真 dist 里）。
+        app.replaceChildren();
+        const panel = document.createElement("div");
+        panel.className = "win-grip-panel";
+        const list = document.createElement("div");
+        list.className = "peer-pick-list";
+        panel.append(list);
+        app.append(panel);
+        return { want, pads, list: getComputedStyle(list).paddingRight };
       }, FOOT_CLASSES);
-      const bad = Object.entries(pads).filter(([, v]) => v !== "26px");
-      ok(bad.length === 0, `真 dist 里 ${FOOT_CLASSES.length} 个 footer 类全部让出 26px${bad.length ? `（没让：${bad.map(([k, v]) => `${k}=${v}`).join(", ")}）` : ""}`);
+      ok(Boolean(measured.want), `dist 的 :root 上读得到 --win-grip-foot-pad（${measured.want || "空"}）`);
+      const notPadded = Object.entries(measured.pads).filter(([, v]) => v !== measured.want);
+      ok(
+        notPadded.length === 0,
+        `真 dist 里 ${FOOT_CLASSES.length} 个 footer 类全部让出 ${measured.want}${notPadded.length ? `（没让：${notPadded.map(([k, v]) => `${k}=${v}`).join(", ")}）` : ""}`,
+      );
+      ok(measured.list === measured.want, `没有底栏的窗（选人浮层的列表）也让出 ${measured.want}（${measured.list}）`);
       await page2.context().close();
     }
   }
-  // 没有底栏、按钮 / 列表直接顶到角的窗：由它们自己的表让位（jira-ask 的按钮行、选人浮层的列表）。
-  await mount("settings", { width: 420, height: 320, min: [320, 240] });
-  await page.evaluate(() => {
-    const panel = document.querySelector(".sheet");
-    panel.replaceChildren();
-    const actions = document.createElement("div");
-    actions.className = "jira-ask-actions";
-    panel.append(actions);
-  });
-  await page.addStyleTag({ content: ".win-grip-panel > .jira-ask-actions { padding-right: var(--win-grip-foot-pad, 26px); }" });
-  const jiraPad = await page.evaluate(() => getComputedStyle(document.querySelector(".jira-ask-actions")).paddingRight);
-  ok(jiraPad === "26px", `没有底栏的窗（Jira 确认框的按钮行）也让出 26px（${jiraPad}）`);
 
   // ---------------------------------------------------------------- 13. 面板自己滚的时候抓手仍钉在角上
   await mount("settings", { width: 420, height: 320, min: [320, 240] });

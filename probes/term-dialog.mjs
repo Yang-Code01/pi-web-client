@@ -88,7 +88,9 @@ const page = await (await browser.newContext({ viewport: { width: 1280, height: 
  */
 const uiScale = async () =>
   page.evaluate(() => {
-    const raw = Number.parseFloat(getComputedStyle(document.getElementById("app")).getPropertyValue("--ui-scale"));
+    // `#app` 还没画出来时是 null：getComputedStyle(null) 会抛 —— 退回 1。
+    const app = document.getElementById("app");
+    const raw = app ? Number.parseFloat(getComputedStyle(app).getPropertyValue("--ui-scale")) : NaN;
     return Number.isFinite(raw) && raw > 0 ? raw : 1;
   });
 const errors = [];
@@ -221,7 +223,9 @@ const moved = await geom();
   );
 }
 
-const corner = page.locator(".win-grip");
+// `.win-grip` 是全站共用的抓手类（内网通 / 记录 / 表格浮层都有）：限定在终端 dock 里，页面上同时开着
+// 别的窗时 `boundingBox()` 才不会因为匹配到多个而抛错、量的也才是终端自己那只。
+const corner = page.locator(".term-dock > .win-grip");
 const cb = await corner.boundingBox();
 await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
 await page.mouse.down();

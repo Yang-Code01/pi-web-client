@@ -5210,8 +5210,10 @@ export class App {
     winReset.title = tr("把所有窗口拉过的大小都忘掉（终端与表格浮窗的位置也算），下次打开各自回到默认");
     winReset.onclick = () => {
       resetAllWindowGeom();
-      // 终端几何在 App 上还缓存着一份（`loadTermGeom()`），不清的话重开终端还是老位置。
-      this.termGeom = null;
+      // 开着的终端 dock 上 inline 位置 / `pinned` 类都还在：不摘的话下一次拖动又把老位置写回盘，
+      // 与下面那句「重新打开就是默认大小」也不符。`resetTermGeom()` 把缓存、inline、pinned 一起清，
+      // 正好就是这一下要做的事（它自己也调 clearGeom，幂等）。
+      this.resetTermGeom();
       this.flashSettings(tr("窗口尺寸已全部还原：已经开着的窗保持现在的样子，重新打开就是默认大小"));
     };
     langPanel.append(
@@ -6271,7 +6273,9 @@ export class App {
     this.contextInsights = null;
     this.mgrRefresh = null;
     this.imageSheetPaint = null;
-    // 内网通那扇的几何句柄：面板都摘了就别留着 —— 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
+    // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
+    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
+    this.peerGeom?.dispose();
     this.peerGeom = null;
     this.wsPane = null;
     this.chromePane = null;
@@ -22494,6 +22498,10 @@ export class App {
     const bodies = el("div", "term-bodies");
     // D93: 右下角那颗抓取带拖宽 + 拖高；标题栏空白处拖走整个 dialog。
     const resize = el("div", "win-grip");
+    // 可访问性与 `attachWindowGeom` 装出来的抓手一致（role / 名字 / 可聚焦），别让终端那只成为例外。
+    resize.setAttribute("role", "separator");
+    resize.setAttribute("aria-label", tr("拖动调整终端大小（双击复原）"));
+    resize.tabIndex = 0;
     resize.title = tr("拖动调整终端大小（双击复原）");
     dock.append(grip, head, bodies, resize);
     this.wireWindowRaise(dock);
