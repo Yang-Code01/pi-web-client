@@ -30,25 +30,25 @@ export interface ThinkingSplit {
  */
 const PARA_BREAK = /\n(?:[ \t]*\n)+/;
 
-/** 只清掉首尾的换行：段内换行是作者有意排的（短行对齐的片段、缩进），一个都不能动。 */
-function trimNewlines(text: string): string {
-  return text.replace(/^\n+|\n+$/g, "");
+/**
+ * 一段正文用来显示的样子：开头残留的空白行、首尾的换行都不画，段内的换行与缩进一个都不动
+ * （模型的思考常用短行对齐、缩进）。定稿段落与还在长的尾段用的是同一把尺子 ——
+ * 分块追加出来的结果才会跟「一次给全文」长得一模一样。
+ *
+ * 开头的空白行是**分块**的产物：分界那一串空白行逐字到达时，先到空格、后到换行，
+ * 一小段（`"  \n"`）会先落在待定的那一段里。
+ */
+export function visibleTail(text: string): string {
+  return text.replace(/^(?:[ \t]*\n)+/, "").replace(/\n+$/, "");
 }
 
 /** 整段正文 → 定稿段落 + 还在长的最后一段（原样）。 */
 export function splitThinking(text: string): ThinkingSplit {
   const parts = text.split(PARA_BREAK);
   const tail = parts.pop() ?? "";
-  const done = parts.map(trimNewlines).filter((part) => part.trim() !== "");
+  // 定稿段落与尾段用同一把尺子（`visibleTail`）：分块追加与整段切的结果必须一致。
+  const done = parts.map(visibleTail).filter((part) => part.trim() !== "");
   return { done, tail };
-}
-
-/**
- * tail 用来显示的样子：首尾的换行不画。`pre-wrap` 里末尾那个换行会多占一行空行，
- * 而流式时正文本来就停在半行上 —— 显示的结尾不该比实际多出一行。
- */
-export function visibleTail(tail: string): string {
-  return trimNewlines(tail);
 }
 
 /** 一段正文里有没有可读的东西（纯空白 / 只有空行不算）。入口按钮据此决定点不点得开。 */

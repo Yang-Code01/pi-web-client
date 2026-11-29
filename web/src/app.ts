@@ -21446,6 +21446,15 @@ export class App {
       if (from < 0) return "";
       const next = items.findIndex((item, index) => index > from && item.kind === "user");
       if (next > 0) to = next;
+    } else {
+      // 没选轮次 = 当前这一轮：起点夹到它自己的那条用户消息，别越过它去翻上一轮的 thinking
+      //（最后一轮只调工具、没思考时，越过边界就等于把更早一轮的正文标成「上一轮思考」）。
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        if (items[i].kind === "user") {
+          from = Math.max(from, i);
+          break;
+        }
+      }
     }
     // 空闲卡每秒重画一次：没选轮次时只往回扫最近 40 条，别为了找一句思考把整份转录挨个 trim 一遍。
     for (let i = to - 1; i >= from; i -= 1) {
@@ -21543,9 +21552,11 @@ export class App {
    * D232: 长参数 / 子代理步骤详情走一次模态对话框，读完就关。跟口令框同一层（`.modal`，z-index 50），
    * Esc、右上角 ✕ 都关（点遮罩不关，D437）。
    *
-   * D460 重排：窗口材质还是 `overlay()` 打的 `window` 标记（mac.css 的玻璃遮罩 + 14px 窗 + 弹簧入场），
-   * 里面改成一条工具栏（工具徽章 / 标题 / 耗时 / 复制 / ✕）+ 事实胶囊 + 代码纸面，正文按工具参数
-   * 拆块（`argview.ts`），不再是 `JSON.stringify` 的一坨。
+   * D460 重排：里面是一条工具栏（工具徽章 / 标题 / 耗时 / 复制 / ✕）+ 事实胶囊 + 代码纸面，
+   * 正文按工具参数拆块（`argview.ts`），不再是 `JSON.stringify` 的一坨。
+   *
+   * 窗口材质（mac.css 的玻璃遮罩 + 14px 窗 + 弹簧入场）由 `openModalShell()` 打的 `window` 标记负责，
+   * 不在这段函数里 —— 外壳与「思考」阅读框共用一份（`modalshell.ts`）。
    */
   private openArgsDialog(opts: { title: string; meta?: string; tool?: string; blocks: ArgBlock[]; facts?: ArgFact[] }): void {
     this.argsDialogClose?.();

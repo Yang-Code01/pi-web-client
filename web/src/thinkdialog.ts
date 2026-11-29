@@ -264,16 +264,16 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
       if (shell.closed || !live) return;
       live = false;
       caret.remove();
-      // 焦点要是正停在「跟随最新」上，这一颗马上要被摘掉：先交给 ✕，不然焦点掉回 body
-      //（遮罩外全是 inert），键盘用户当场失去落点。
-      const hadFocus = document.activeElement === followBtn;
+      // 收尾要摘掉「跟随最新」、藏掉「跳到底部」：焦点要是正停在这两颗上（键盘用户刚 Tab 过去），
+      // 先交给 ✕ —— 不然焦点掉回 body（遮罩外全是 inert），当场失去落点与读屏提示。
+      const hadFocus = document.activeElement === followBtn || document.activeElement === jump;
       followBtn.remove();
+      jump.hidden = true;
       if (hadFocus) close.focus();
       // 最后一段本来就没内容（刚好停在空行 / 只有换行上）：别留一个空段落撑着高度。
       if (tailEl && visibleTail(pending) === "") tailEl.remove();
       tailEl = null;
       paintSub();
-      jump.hidden = true;
     },
     close() {
       shell.close();

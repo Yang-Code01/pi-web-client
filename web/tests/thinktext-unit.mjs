@@ -111,11 +111,22 @@ test("单换行单独成块：段内的换行不会被吞掉", () => {
 });
 
 test("逐字符喂进去：与一次给全文完全一致", () => {
-  const full = "para one\nline two\n\npara three\n\nfour";
+  // 分界里带**多个只有空白的行**：那是唯一会破坏「分块追加 == 一次给全文」的形状
+  //（空白先到、换行后到，一小段空白行会暂时落在 tail 里）。
+  const full = "para one\nline two\n \n  \n b\n\nfour";
   const streamed = appendLikeDialog(full, [...full].map((_, i) => i + 1));
   const whole = splitThinking(full);
   assert.deepEqual(streamed.done, whole.done);
   assert.equal(visibleTail(streamed.tail), visibleTail(whole.tail));
+  // 「 b」前面那个空格属于下一段的首行缩进，不是分界里的空白行 —— 两种切法都得留下它。
+  assert.deepEqual(streamed.done, ["para one\nline two", " b"]);
+  assert.equal(visibleTail(streamed.tail), "four");
+});
+
+test("visibleTail 吃掉开头残留的空白行，但不吃下一段自己的缩进", () => {
+  assert.equal(visibleTail("  \n b"), " b");
+  assert.equal(visibleTail("\n \t\n b"), " b");
+  assert.equal(visibleTail("  indented first line"), "  indented first line");
 });
 
 test("hasThinkingText：纯空白 / 只有空行不算可读", () => {
