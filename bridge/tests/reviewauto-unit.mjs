@@ -320,8 +320,20 @@ check("合并提示词：先解冲突、跑检查、合完删本次新建的检�
   assert.doesNotMatch(text, /--json merged/);
   assert.match(text, /git merge origin\//);
   assert.match(text, /git push origin feat\/x/);
-  assert.match(text, /tools\/worktree-remove\.mjs/, "仓库里有那个脚本就点名用它");
+  assert.match(text, /gh pr checks 747 --watch/, "推过代码要等新一轮 checks 跑完再合");
   assert.match(text, /不要拉本地 main/);
+});
+
+check("合并提示词：仓库里有删除脚本就点名用它，没有才退回裸 git worktree remove", () => {
+  const bare = mergePrompt(mergeArgs());
+  assert.match(bare, /没有 tools\/worktree-remove\.mjs/);
+  assert.match(bare, /git worktree remove/);
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-auto-repo-"));
+  fs.mkdirSync(path.join(repo, "tools"));
+  fs.writeFileSync(path.join(repo, "tools", "worktree-remove.mjs"), "");
+  const text = mergePrompt(mergeArgs({ repo }));
+  assert.match(text, /node ".*worktree-remove\.mjs"/, "有脚本时用 node 跑它");
+  assert.doesNotMatch(text, /git worktree remove/);
 });
 
 check("合并提示词：检出不是本次新建的就明确不许删", () => {

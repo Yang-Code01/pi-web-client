@@ -588,7 +588,7 @@ export function mergePrompt(o: {
     "   解完把与冲突文件相关的 typecheck / 单测跑一遍（按仓库 package.json 与 AGENTS.md 的约定）；不过就停下报告，不要推、不要合。",
     `   过了就提交成 merge commit，并 \`git push origin ${o.branch}\`。`,
     "3. 没有冲突就不要动代码，直接往下走。",
-    `4. 先等 GitHub 重算完再合（刚推完时它还在算）：\`gh pr view ${o.pr} --json mergeable -q .mergeable\` 到 MERGEABLE 为止，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告。然后 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
+    `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（仓库没接 CI 时会说没有 checks，直接往下），有失败就停下报告、不要合。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
     `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
     o.created
       ? [
