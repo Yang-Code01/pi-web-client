@@ -34,7 +34,6 @@ const rows = {
     html_url: `https://github.com/acme/demo/issues/${n}`,
     state: "open",
     body: "正文 **粗体**",
-    state_reason: null,
     ...extra,
   }),
   pull: (n) => ({

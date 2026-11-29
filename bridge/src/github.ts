@@ -915,7 +915,6 @@ export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCt
       issue: null,
       body: "",
       state: String(raw?.state ?? "open"),
-      stateReason: null,
       comments: [],
     });
     return;
@@ -929,7 +928,6 @@ export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCt
     issue: issueRowOf(raw),
     body: String(raw?.body ?? ""),
     state: String(raw?.state ?? "open"),
-    stateReason: raw?.state_reason ? String(raw.state_reason) : null,
     comments: rows.map((c: any) => ({
       author: String(c?.user?.login ?? ""),
       body: String(c?.body ?? ""),

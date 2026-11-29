@@ -141,8 +141,6 @@ export interface IssueDetailView {
   body: string;
   /** open / closed。已关闭的 issue 也能看详情，页头写「已关闭」。 */
   state: string;
-  /** GitHub 的 `state_reason`：completed / not_planned / reopened / null。 */
-  stateReason: string | null;
   /** 只列评论，不拉 timeline 事件（评论在 timeline 里会重复出现）。 */
   comments: IssueComment[];
   /** 这条评论流没读全（翻页中途出错、或翻到页数上限）。 */
