@@ -803,7 +803,7 @@ export class FileIndex {
     // 同值再按路径兜一层：但只在**取回来的这一窗**里成立 —— 每段只取 limit+offset+1 行，
     // 同值行（比如体积全是 0 的目录）跨窗的先后由库里索引顺序决定，两个方向取到的是不同的
     // 那一批。要真的全局定序，得在 SQL 里 ORDER BY 列, path，而那需要 (列, path) 复合索引
-    // ——2M 行上为这点 tie-break 多三个索引（磁盘 + 打开时重建）不值，取舍见 D466。
+    // ——2M 行上为这点 tie-break 多三个索引（磁盘 + 打开时重建）不值，取舍见 D468。
     const { sort, dir } = plan;
     const sign = dir === "asc" ? 1 : -1;
     // 名字排的是 nlow，跟库里 `ORDER BY nlow` 同一把尺子（码位序）—— 不能用 JS 的 `<`，

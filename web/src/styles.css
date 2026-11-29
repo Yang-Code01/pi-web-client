@@ -774,12 +774,12 @@ html[data-ui="mac"] .peer-frame { background: transparent; }
    Both the bubble and the 随手问 transcript draw it, so the rule carries both selectors. */
 .msg.user .msg-skill, .sc-text .msg-skill { display: inline-block; padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); font-size: 12px; line-height: 1.6; white-space: normal; }
 .msg.assistant .body { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 4px 12px 12px 12px; padding: 12px 16px; }
-.msg .body p { margin: 0 0 8px; }
-.msg .body p:last-child { margin-bottom: 0; }
-.msg .body ul, .msg .body ol { margin: 4px 0; padding-left: 20px; }
-.msg .body pre { background: var(--sunken); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; overflow-x: auto; font: 12px/1.5 var(--mono); margin: 8px 0; }
-.msg .body code { font-family: var(--mono); font-size: 12px; background: var(--accent-bg); padding: 1px 4px; border-radius: 6px; }
-.msg .body pre code { background: none; padding: 0; }
+.msg .body p, .sc-text.md p { margin: 0 0 8px; }
+.msg .body p:last-child, .sc-text.md p:last-child { margin-bottom: 0; }
+.msg .body ul, .msg .body ol, .sc-text.md ul, .sc-text.md ol { margin: 4px 0; padding-left: 20px; }
+.msg .body pre, .sc-text.md pre { background: var(--sunken); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; overflow-x: auto; font: 12px/1.5 var(--mono); margin: 8px 0; }
+.msg .body code, .sc-text.md code { font-family: var(--mono); font-size: 12px; background: var(--accent-bg); padding: 1px 4px; border-radius: 6px; }
+.msg .body pre code, .sc-text.md pre code { background: none; padding: 0; }
 .msg.assistant.no-text { display: none; }
 .msg .msg-error { margin-top: 6px; padding: 8px 12px; border: 1px solid var(--danger-dim); border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 /* #375：已知原因的报错下面补一句怎么办 */
@@ -1096,33 +1096,6 @@ html[data-ui="mac"] .peer-frame { background: transparent; }
   animation: act-spin 0.8s linear infinite;
 }
 .composer .hint-status.wait .act-spin { animation: none; border-right-color: currentColor; opacity: 0.8; }
-/* Hover detail for the activity line (Q-006): the untruncated step plus the running clock. */
-.composer .hint-status { position: relative; }
-.composer .hint-status .act-pop {
-  position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 40;
-  display: none; gap: 4px; padding: 8px 12px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--panel-2); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  font-size: 12px; line-height: 1.45; color: var(--dim);
-  min-width: 160px; max-width: min(560px, calc(var(--vw1) * 80)); pointer-events: none;
-}
-/* Q-029: 不再跟着 :hover 走 —— 悬停满 3 秒由 JS 打上 .peek（web/src/app.ts 的 wireHintPeek），
-   此后鼠标离开也不消失，点卡片外面才关。:focus-within 保留给键盘（焦点在「中断」上立刻可读）。 */
-.composer .hint-status.busy.peek .act-pop, .composer .hint-status.busy:focus-within .act-pop { display: grid; pointer-events: auto; }
-.composer .hint-status .act-pop-main { color: var(--text); font-family: var(--mono); word-break: break-word; }
-/* Q-017: 参数 / 输出 / 思考 三类附加行。标签窄列，值可折行；输出保留换行并限高。 */
-.composer .hint-status .act-pop-row {
-  display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px;
-  align-items: baseline; padding-top: 4px; border-top: 1px solid var(--line);
-}
-.composer .hint-status .act-pop-label { color: var(--faint); font-size: 11px; }
-.composer .hint-status .act-pop-val {
-  font-family: var(--mono); word-break: break-word; white-space: pre-wrap; overflow: hidden;
-}
-/* 行数限制用 max-height + em 表达（不用 line-clamp，它的 vendor 前缀常年被 lint 念叨）。 */
-.composer .hint-status .act-pop-row.args .act-pop-val { max-height: 2.9em; }
-.composer .hint-status .act-pop-row.out .act-pop-val { max-height: 8.7em; color: var(--dim); }
-.composer .hint-status .act-pop-row.think .act-pop-val { max-height: 4.4em; font-style: italic; }
-.composer .hint-status .act-pop-meta { color: var(--faint); font-family: var(--mono); }
 @keyframes act-spin { to { transform: rotate(360deg); } }
 /* the compact + model buttons sit at the far right of the hint row, past the keyboard hint */
 .composer .hint-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
@@ -2658,16 +2631,16 @@ html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not
 .ac-act:hover { background: var(--panel-3); color: var(--text); }
 .ac-act.quote:hover { color: var(--accent); background: var(--accent-bg); }
 
-.msg .body .md-table, .md-doc .md-table { overflow-x: auto; margin: 8px 0; }
-.msg .body table, .md-doc table { border-collapse: collapse; font-size: 13px; }
-.msg .body th, .msg .body td, .md-doc th, .md-doc td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
-.msg .body th, .md-doc th { background: var(--panel-2); font-weight: 500; }
-.msg .body blockquote, .md-doc blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--dim); }
-.msg .body img, .md-doc img { max-width: 100%; border-radius: 8px; }
-.msg .body hr, .md-doc hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
-.msg .body li.task, .md-doc li.task { list-style: none; margin-left: -18px; }
-.msg .body li.task input, .md-doc li.task input { margin-right: 6px; vertical-align: middle; }
-.msg .body h3, .msg .body h4, .msg .body h5, .msg .body h6 { margin: 12px 0 4px; font-size: 14px; }
+.msg .body .md-table, .md-doc .md-table, .sc-text.md .md-table { overflow-x: auto; margin: 8px 0; }
+.msg .body table, .md-doc table, .sc-text.md table { border-collapse: collapse; font-size: 13px; }
+.msg .body th, .msg .body td, .md-doc th, .md-doc td, .sc-text.md th, .sc-text.md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.msg .body th, .md-doc th, .sc-text.md th { background: var(--panel-2); font-weight: 500; }
+.msg .body blockquote, .md-doc blockquote, .sc-text.md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--dim); }
+.msg .body img, .md-doc img, .sc-text.md img { max-width: 100%; border-radius: 8px; }
+.msg .body hr, .md-doc hr, .sc-text.md hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
+.msg .body li.task, .md-doc li.task, .sc-text.md li.task { list-style: none; margin-left: -18px; }
+.msg .body li.task input, .md-doc li.task input, .sc-text.md li.task input { margin-right: 6px; vertical-align: middle; }
+.msg .body h3, .msg .body h4, .msg .body h5, .msg .body h6, .sc-text.md h3, .sc-text.md h4, .sc-text.md h5, .sc-text.md h6 { margin: 12px 0 4px; font-size: 14px; }
 
 .viewer {
   --viewer-w: min(760px, calc(var(--vw1) * 55));
@@ -4434,11 +4407,21 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .scratch-remind.strong { background: var(--danger-bg); border-color: var(--danger-dim); color: var(--danger); }
 .scratch-remind-text { flex: 1; min-width: 0; }
 .scratch-remind .scratch-dismiss { padding: 2px 8px; font-size: 11px; }
-.scratch-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px; display: grid; gap: 12px; align-content: start; }
-.sc-row { display: grid; gap: 4px; }
+/* 列要钉成 `minmax(0, 1fr)`：不写列时那条隐式 auto 轨按 max-content 长，正文里只要有一块
+   不可断的东西（代码块的一行、宽表、大图），**整列**就跟着变宽，于是每一行都按那个宽度排版、
+   在面板右边缘被裁掉，列表底下还冒一条横向滚动条（2026-11-29 用户截图）。`.sheet` 的列
+   钉死也是为了同一个毛病。 */
+.scratch-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.sc-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+/* 顶住自己的 min-content：行钉住了列，但格子里的内容还按 min-content 撑大时照样会溢出。 */
+.sc-row > .sc-text { min-width: 0; }
 .sc-who { font: 11px/1 var(--mono); color: var(--faint); }
 .sc-text { font-size: 13px; line-height: 1.62; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sc-user .sc-text { background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 8px 8px; }
+/* 助手那条是 markdown 渲染出来的：`.sc-text` 的 pre-wrap 是给纯文本（用户气泡）用的，块级元素
+   按聊天区 `.msg .body` 那一套画 —— 规则直接写在 `.msg .body` / `.md-doc` 那几组选择器里
+   （后面的 `.sc-text.md` 就是这只容器），别在这儿再抄一份。 */
+.sc-text.md { white-space: normal; }
 .sc-dim { color: var(--faint); }
 .sc-twoline { font: 11px/1.5 var(--mono); color: var(--faint); padding-left: 2px; overflow-wrap: anywhere; }
 .sc-notice .sc-twoline { color: var(--dim); }
