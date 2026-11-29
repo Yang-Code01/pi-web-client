@@ -45,10 +45,16 @@ export const EMPTY_CONV: AutoConventions = { check: "", remote: "", mergeMethod:
  */
 const REMOTE_BAD = /[\s"'`;&|<>()$\\]/;
 
-/** 这个远端名能不能用（空串 = 没填，算能用，走 `origin`）。 */
+/**
+ * 这个远端名能不能用（空串 = 没填，算能用，走 `origin`）。
+ *
+ * 除了禁用字符，**还不许以 `-` 开头**：`git push --upload-pack=…` / `git ls-remote --heads --xxx`
+ * 里那个位置会被当成选项而不是远端 —— 这就是把一个手滑的输入变成「换掉远端执行什么」的口子。
+ */
 export function remoteNameOk(v: unknown): boolean {
   const t = String(v ?? "").trim();
-  return !t || !REMOTE_BAD.test(t);
+  if (!t) return true;
+  return !REMOTE_BAD.test(t) && !t.startsWith("-");
 }
 
 /** 合并方式的口径：认不出就是 `merge`。 */
@@ -57,29 +63,40 @@ export function asMergeMethod(v: unknown): MergeMethod {
 }
 
 /**
- * 相对布局模板会不会落在主检出**里面**（`{branch}`、`a/{branch}`、`a/../{branch}` 这种）。
+ * 相对布局模板会不会落在主检出**里面**（`{branch}`、`a/{branch}`、`{parent}/{repo}/{branch}` 这种）。
  *
  * 落在里面就是 bug：`git worktree add <主检出>/xxx` 能成功，但那份检出的全部文件在主检出的
  * `git status` 里是未跟踪文件 —— 后续 diff / 构建 / 清理会把它当成本仓库的内容，也与
  * 「绝不碰主检出」那条约定相反。
  *
- * 按段走（`a/../..` 这种也认得）：中途要过根（`..` 让深度变负）就是跑到外面去了；绝对路径与
- * `{parent}` 开头的一律算外面。只看模板本身，最后那一下精确判定由 `worktrees.ts` 在解析之后做。
- */
+ * 只看模板本身（这是面板的判据；最后那一下精确判定由 `worktrees.ts` 在解析之后做），按段模拟：
+ *   `{parent}` = 上一层、`{repo}` = 这个仓库的目录名（所以 `{parent}/{repo}` 又回到主检出本身）、
+ *   `{branch}` 与其他段 = 普通的下一级目录、`..` 按通常语义。
+ * 结束时栈里还剩 `..` 就是跑到主检出外面去了；绝对路径一律算外面。
+ * **不能只看到 `{parent}` 就放行**：`{parent}/{repo}/{branch}` 展开后正好落在主检出里，
+ * 面板放过去、桥在 `git worktree add` 前抛 `layout_inside_repo`，是两个说法。 */
 export function layoutInsideRepo(tpl: unknown): boolean {
   const t = String(tpl ?? "").trim();
-  if (!t || t.includes("{parent}") || t.startsWith("/") || /^[A-Za-z]:[\\/]/.test(t)) return false;
-  let depth = 0;
+  if (!t || t.startsWith("/") || /^[A-Za-z]:[\\/]/.test(t)) return false;
+  const stack: string[] = [];
   for (const seg of t.split(/[\\/]+/)) {
     if (!seg || seg === ".") continue;
-    if (seg === "..") {
-      depth -= 1;
-      if (depth < 0) return false;
+    if (seg === "{parent}") {
+      stack.push("..");
       continue;
     }
-    depth += 1;
+    // `{repo}` 就是主检出自己：前面刚上一层的话，这一步又踩回主检出的位置。
+    if (seg === "{repo}" && stack[stack.length - 1] === "..") {
+      stack.pop();
+      continue;
+    }
+    if (seg === ".." && stack.length && stack[stack.length - 1] !== "..") {
+      stack.pop();
+      continue;
+    }
+    stack.push(seg);
   }
-  return depth >= 0;
+  return !stack.includes("..");
 }
 
 /** 布局模板能不能用：要含 `{branch}`，且不能落在主检出里面。 */
@@ -118,7 +135,9 @@ export function convProblems(raw: unknown): ConvProblems {
  */
 export function normalizeConventions(raw: unknown): AutoConventions {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const text = (v: unknown): string => String(v ?? "").trim().slice(0, CONV_MAX_LEN);
+  // 一行化：`check` 会原样拼进「必读」的提示词，值里带个换行就等于多插一条给 agent 的指令
+  // （手改过的状态文件 / 别的调用方都可能带进来）。`<input>` 本身敲不进换行，所以这里不算改写用户输入。
+  const text = (v: unknown): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, CONV_MAX_LEN);
   const remote = text(r.remote);
   const worktree = text(r.worktree);
   return {

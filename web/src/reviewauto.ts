@@ -779,11 +779,12 @@ export class AutoSettingsSheet {
     const blocked = this.convBlocked();
     this.start.disabled = !this.values.models.a.model || !this.values.models.b.model || blocked;
     if (!this.footNote) return;
-    this.footNote.textContent = blocked
-      ? tr("先把「仓库约定」里标红的那格改对再开始：填错的值不会生效")
-      : this.editing()
-        ? tr("已经开始的轮次不动；改的是后面的模型与上限")
-        : tr("最少 2 轮：同一份 diff 上两家各签收一次");
+    // 底注三句三个条件：拆开写（仓库规矩是不要嵌套三元，再加一种分支时也不会看错）
+    let note: string;
+    if (blocked) note = tr("先把「仓库约定」里标红的那格改对再开始：填错的值不会生效");
+    else if (this.editing()) note = tr("已经开始的轮次不动；改的是后面的模型与上限");
+    else note = tr("最少 2 轮：同一份 diff 上两家各签收一次");
+    this.footNote.textContent = note;
   }
 
   /**
