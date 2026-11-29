@@ -232,7 +232,7 @@ try {
     drawer.dx === 0 && drawer.dy === 0 && Math.abs(drawer.gripH - drawer.panelH) <= 1,
     `抓手贴左缘、与面板等高（left ${drawer.dx}, top ${drawer.dy}, ${drawer.gripH}/${drawer.panelH}）`,
   );
-  // 拖动全程指针都得是左右箭头：`styles.css` 的 `body.win-resizing .win-grip` 是 nwse-resize，会盖掉它（D464）。
+  // 拖动全程指针都得是左右箭头：`styles.css` 的 `body.win-resizing .win-grip` 是 nwse-resize，会盖掉它（D465）。
   const gx = await gripBox();
   const cx = gx.x + gx.width / 2;
   const cy = gx.y + gx.height / 2;
@@ -796,7 +796,7 @@ try {
         panel.append(list);
         app.append(panel);
         const peerPick = getComputedStyle(list).paddingRight;
-        // 随手问的抓手在左缘（D464）：底栏不该再多让一截，得跟上方列表同一条右边界。
+        // 随手问的抓手在左缘（D465）：底栏不该再多让一截，得跟上方列表同一条右边界。
         app.replaceChildren();
         const sp = document.createElement("div");
         sp.className = "win-grip-panel";

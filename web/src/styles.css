@@ -2557,6 +2557,7 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 /* 强烈实心底上语义色退回文字色：红桶压蓝底、白字里冒出黄闪电都是抱色（D3xx）。
    新的实心强调色面（背景 var(--accent) + 白字）记得也加进这一串，或就地给图标加 .ico-flat。 */
 :is(.btn.primary, .chip.on, .pin-chip.cur, .viewer-seg button.on, .chrome-pv-btn.on) :is(.ico-danger, .ico-warn, .ico-ok),
+html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not(:disabled):hover :is(.ico-danger, .ico-warn, .ico-ok),
 .ico-flat { --ico-tint: currentColor; }
 
 /* ---------------------------------------------------------------- file preview */
@@ -3391,7 +3392,7 @@ video.md-media { background: #000; max-height: calc(var(--vh1) * 70); }
 /* D93: 标题栏空白处是「拖走」，右下角那只角是「拖大拖小」。 */
 body.win-dragging, body.win-dragging .term-head { cursor: grabbing; user-select: none; }
 body.win-resizing, body.win-resizing .term-grip, body.win-resizing .win-grip { cursor: nwse-resize; user-select: none; }
-/* D464：抽屉那只抓手是左右拉，拖的全程都得是左右箭头 —— 上一条按 `.win-grip` 给的 `nwse-resize`
+/* D465：抽屉那只抓手是左右拉，拖的全程都得是左右箭头 —— 上一条按 `.win-grip` 给的 `nwse-resize`
    特定性 (0,2,1) 比 `.win-grip-x` 的 (0,1,0) 高，光在 wingrip.css 里写不够，得在这条之后盖回来。
    拖动时指针常已经离开那 12px，所以 body 上也要给对，否则一离开就跳成斜角。 */
 body.win-resizing-x, body.win-resizing-x .win-grip-x { cursor: ew-resize; user-select: none; }
@@ -3406,7 +3407,7 @@ body.win-resizing-x, body.win-resizing-x .win-grip-x { cursor: ew-resize; user-s
    styles.css，恰好绕开了这里会出的问题）。
 
    列的是主界面专有的 footer 类；内网通那页（只加载 `peer.css`）的 `.pfoot` 在 wingrip.css。
-   随手问的抓手在**左缘**（D464），右下角没有东西要躲，所以 `.scratch-foot` 不在名单里 ——
+   随手问的抓手在**左缘**（D465），右下角没有东西要躲，所以 `.scratch-foot` 不在名单里 ——
    它自己的 `8px 16px` 就与上方聊天区的右边界对齐，加进来反而多缩 10px。
    没有底栏、按钮 / 列表直接顶到角上的窗（Jira 确认框、选人浮层）由它们自己的表让位。
    加新的 footer 类：主界面的加在这里；内网通那页的加在 wingrip.css。
