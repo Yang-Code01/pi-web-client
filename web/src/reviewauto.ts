@@ -730,10 +730,12 @@ export class AutoSettingsSheet {
     swCard.disabled = mergeLocked;
     const txt = el("span", "txt");
     const how = mergeMethodLabel(this.values.conv.mergeMethod);
-    txt.append(
-      el("b", "", tr("自动合并 PR")),
-      el("i", "", this.editing() ? tr("评审中不能改自动合并") : this.opts.canMerge ? tr("checks 全绿 + mergeable 才合，用 {p1}", { p1: how }) : tr("这次评的不是 PR，没有可合的")),
-    );
+    // 三句文案三个条件：拆成 if/else（仓库的规矩是不写嵌套三元，再加一种分支时也不会漏改）
+    let mergeNote: string;
+    if (this.editing()) mergeNote = tr("评审中不能改自动合并");
+    else if (this.opts.canMerge) mergeNote = tr("checks 全绿 + mergeable 才合，用 {p1}", { p1: how });
+    else mergeNote = tr("这次评的不是 PR，没有可合的");
+    txt.append(el("b", "", tr("自动合并 PR")), el("i", "", mergeNote));
     const sw = el("span", `sw ${this.values.autoMerge && !mergeLocked ? "on" : ""}`);
     swCard.append(txt, sw);
     swCard.onclick = () => {
