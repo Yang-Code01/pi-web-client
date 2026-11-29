@@ -20747,7 +20747,7 @@ export class App {
             models: prev?.models ?? { a: blank, b: blank },
             maxRounds: prev?.maxRounds ?? 0,
             autoMerge: Boolean(prev?.autoMerge),
-            conv: this.reviewConvSaved(this.reviewDir()),
+            conv: this.reviewConvSaved(this.reviewRepoDir()),
           };
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
@@ -20831,8 +20831,9 @@ export class App {
     const dir = this.reviewDir();
     if (!sessionId || !dir) return;
     this.autoSettingsLast = values;
-    // 按评审目录记住这套约定（同一个仓库下次开面板直接填好）。
-    this.saveReviewConv(dir, values.conv);
+    // 按**真正被评的那个仓库**（钉住的优先）记住这套约定：桥上钉了别的仓库时，
+    // 会话目录与评审仓库不是同一个，按会话目录存会把 A 仓库的约定套到 B 仓库上。
+    this.saveReviewConv(this.reviewRepoDir(), values.conv);
     this.autoTakeover = false;
     this.socket.send({
       type: "review.auto.start",

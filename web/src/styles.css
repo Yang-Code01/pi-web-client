@@ -6835,6 +6835,8 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .rv-auto-inp input::placeholder { color: var(--faint); font-family: inherit; }
 .rv-auto-inp input:focus { outline: none; border-color: var(--accent); }
 .rv-auto-inp input:disabled { opacity: 0.6; }
+.rv-auto-inp input.bad { border-color: var(--danger); }
+.rv-auto-inp .rv-auto-err { font-size: 10px; line-height: 1.4; }
 .rv-auto-seg { display: flex; gap: 4px; }
 .rv-auto-segb {
   flex: 1; min-width: 0; padding: 5px 6px; border-radius: 8px; font: inherit; font-size: 11px; cursor: pointer;

@@ -71,6 +71,14 @@ export function convClean(raw: unknown): AutoConventionsView {
   };
 }
 
+/**
+ * 合并方式在面板上的叫法：自动合并那句与分段按钮共用这一份 —— 各写一遍的话，改文案或加一种
+ * 合并方式时总会漏一处，同一项就出现两种叫法。
+ */
+export function mergeMethodLabel(m: MergeMethod): string {
+  return m === "merge" ? "merge commit" : m;
+}
+
 /** 这套约定存在哪：按评审目录分开记（同一个仓库下次打开面板就填好，跨仓库不串）。 */
 export function convStoreKey(dir: string): string {
   return `pi.review.conv.${String(dir ?? "").trim()}`;
@@ -721,7 +729,7 @@ export class AutoSettingsSheet {
     swCard.type = "button";
     swCard.disabled = mergeLocked;
     const txt = el("span", "txt");
-    const how = this.values.conv.mergeMethod === "merge" ? "merge commit" : this.values.conv.mergeMethod;
+    const how = mergeMethodLabel(this.values.conv.mergeMethod);
     txt.append(
       el("b", "", tr("自动合并 PR")),
       el("i", "", this.editing() ? tr("评审中不能改自动合并") : this.opts.canMerge ? tr("checks 全绿 + mergeable 才合，用 {p1}", { p1: how }) : tr("这次评的不是 PR，没有可合的")),
@@ -780,7 +788,9 @@ export class AutoSettingsSheet {
     const box = el("div", "rv-auto-fld rv-auto-conv");
     box.append(el("div", "rv-auto-lab", tr("仓库约定")));
     const grid = el("div", "rv-auto-convgrid");
-    const text = (label: string, value: string, ph: string, write: (v: string) => void): HTMLElement => {
+    // `bad`：填了但认不出的当场标一行小字。**不能只靠发出前那份 `convClean`** —— 它会静默退回
+    // 默认，用户以为生效了，实际推到了 `origin` / 检出建到了默认位置（方向与预期相反且无感知）。
+    const text = (label: string, value: string, ph: string, write: (v: string) => void, bad?: (v: string) => string): HTMLElement => {
       const wrap = el("label", "rv-auto-inp");
       wrap.append(el("span", "k", label));
       const input = el("input", "") as HTMLInputElement;
@@ -789,21 +799,44 @@ export class AutoSettingsSheet {
       input.placeholder = ph;
       input.spellcheck = false;
       input.disabled = readOnly;
+      // 与 `convClean` 同一条上限：多了也不报错、不应生效，那就别让人敲进去
+      // （不然框里显示完整一行、开始之后被无声截掉，跑出来的检查跟看到的不是一条）。
+      input.maxLength = CONV_MAX_LEN;
+      const err = el("span", "rv-auto-err", "");
+      err.hidden = true;
+      const sync = (): void => {
+        const msg = bad ? bad(input.value) : "";
+        err.textContent = msg;
+        err.hidden = !msg;
+        input.classList.toggle("bad", Boolean(msg));
+      };
       // 不在这里 render()：每敲一个字重建一次输入框会把焦点与光标位置丢掉。
-      input.oninput = () => write(input.value);
-      wrap.append(input);
+      input.oninput = () => {
+        write(input.value);
+        sync();
+      };
+      sync();
+      wrap.append(input, err);
       return wrap;
     };
     grid.append(
       text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
-      text(tr("推送远端"), this.values.conv.remote, "origin", (v) => { this.values.conv.remote = v; }),
-      text(tr("新建检出放在"), this.values.conv.worktree, "../{repo}-wt/{branch}", (v) => { this.values.conv.worktree = v; }),
+      text(tr("推送远端"), this.values.conv.remote, "origin", (v) => { this.values.conv.remote = v; }, (v) => {
+        const t = v.trim();
+        return t && !REMOTE_OK.test(t) ? tr("远端名不能带空格或引号：否则按 origin 算") : "";
+      }),
+      text(tr("新建检出放在"), this.values.conv.worktree, "../{repo}-wt/{branch}", (v) => { this.values.conv.worktree = v; }, (v) => {
+        const t = v.trim();
+        return t && !t.includes("{branch}") ? tr("模板里要含 {branch}：否则按默认布局建") : "";
+      }),
     );
-    const segWrap = el("label", "rv-auto-inp");
+    // 这里**不能**用 `<label>`：label 会关联到第一个可标注后代（就是 merge 那颗按钮），
+    // 点一下「合并方式」这行标题就把合并方式改回 merge 并整窗重绘。
+    const segWrap = el("div", "rv-auto-inp");
     segWrap.append(el("span", "k", tr("合并方式")));
     const seg = el("div", "rv-auto-seg");
     for (const m of ["merge", "squash", "rebase"] as const) {
-      const b = el("button", `rv-auto-segb ${this.values.conv.mergeMethod === m ? "on" : ""}`, m === "merge" ? "merge commit" : m) as HTMLButtonElement;
+      const b = el("button", `rv-auto-segb ${this.values.conv.mergeMethod === m ? "on" : ""}`, mergeMethodLabel(m)) as HTMLButtonElement;
       b.type = "button";
       b.disabled = readOnly;
       b.onclick = () => {
@@ -821,7 +854,7 @@ export class AutoSettingsSheet {
         "rv-auto-lede",
         readOnly
           ? tr("开跑之后这几项不能改：要换就等这一条结束再开新的。")
-          : tr("留空就用默认那句（检查 = typecheck / 相关单测，远端 = origin，布局 = ../{repo}-wt/{branch}）。换一个项目时在这里改：写错了就照错的来。"),
+          : tr("留空就用默认那句（检查 = typecheck / 相关单测，远端 = origin，布局 = ../{repo}-wt/{branch}）。换一个项目时在这里改：填错了会当场标出来，不会无声跑默认值。"),
       ),
     );
     return box;

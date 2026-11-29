@@ -221,7 +221,8 @@ test("仓库约定：认不出的值退回默认（与桥端 normalizeConvention
 
 test("仓库约定：按评审目录分开存，读坏了退回默认", () => {
   assert.equal(convStoreKey("/a/b"), "pi.review.conv./a/b");
-  assert.equal(convStoreKey("/a/b"), convStoreKey("/a/b"));
+  // 首尾空白不算两个仓库（`reviewRepoDir()` 的几种来源会带空格）
+  assert.equal(convStoreKey("  /a/b  "), convStoreKey("/a/b"));
   assert.notEqual(convStoreKey("/a/b"), convStoreKey("/a/c"));
   assert.deepEqual(convFromJson(null), CONV_EMPTY);
   assert.deepEqual(convFromJson("{not json"), CONV_EMPTY);
