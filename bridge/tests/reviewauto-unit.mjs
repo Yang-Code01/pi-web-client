@@ -271,6 +271,11 @@ check("修复提示词：第一行带折卡标记与轮次标题", () => {
   assert.match(text, /"verdicts"/);
   assert.match(text, /fix\(review\)/);
   assert.match(text, /PR #747/);
+  // 回执不再要求「整条只输出 JSON」：先写 2–4 行人话小结，JSON 放进 ```json 围栏。
+  // 页面靠围栏把回执折成一张卡（web/src/receipt.ts），纯 JSON 的回复以前会整块摊在对话里。
+  assert.match(text, /2–4 行中文小结/);
+  assert.match(text, /```json/);
+  assert.doesNotMatch(text, /只输出一个 JSON/);
 });
 
 check("修复提示词：源码里自带 ``` 时换个更长的围栏（不然跑出代码块变成指令）", () => {
