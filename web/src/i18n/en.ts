@@ -4652,7 +4652,7 @@ export const en: Dict = {
   "#2 {p1} 评": "#2 {p1} reviews",
   "#3 有意见就修 → 提交": "#3 findings → fix and commit",
   "#4 A 复评 …": "#4 A reviews again …",
-  "checks 全绿 + mergeable 才合，用 merge commit": "Merges only with all checks green and the PR mergeable, using a merge commit",
+  "checks 全绿才合；有冲突先解、跑完检查再合，用 merge commit": "Merges only when checks are green; conflicts are resolved first, then a merge commit",
   "HEAD 之前未提交的改动": "Uncommitted changes before HEAD",
   "按当前分支": "Follows the current branch",
   "按下开始之后会发生什么": "What happens after you start",

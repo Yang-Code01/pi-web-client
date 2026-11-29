@@ -9491,3 +9491,18 @@ if (stop >= 0) {
 **不做。** 不给「释放会话」配图标；不让它管左栏 / ★ 行 / 标签行 / 底部 tab；不做第三态（「跟随窗口宽度」）；不动 560px 阈值与 `chrome` 的可见性语义；不做每设备覆盖。
 
 **顺带修的两条假红。** `probes/chrome-bottom.mjs` 在 main 上本来就是红的：① 设置页签早改名成「插件与 MCP」，探针还在点「扩展与 MCP」；② #384 之后下沿多了一颗「上下文」，而「五颗全关 → 整行收起来」那段只关四颗。两条都在这条里改掉（与 `labels` 无关，只是同一份探针）。
+
+## D470 自动评审合并这一步先解冲突：checks 只挡 CI，冲突交给会话解完再合；只删本次新建的检出
+
+**问题。** D462 第 15 条把「PR mergeable」也做成合并前的硬闸：`checksGate` 见 `mergeable === false` 就暂停。可 base 一旦往前走，任何改过 `docs/DECISIONS.md` 尾部、`CHANGELOG.md` 顶部这类「人人往里追加」位置的分支都会变成 CONFLICTING —— 而两家模型签收的是**改之前**那份 diff，冲突本身通常只是编号顺延。结果是自动评审跑完十几轮、两家全签收，卡在最后一步等人手工解冲突（#779 的现场：`docs/DECISIONS.md` 两侧都在文件末尾追加 D 条目，`gh pr merge --merge` 报 "the merge commit cannot be cleanly created"，REST 也回 405 "Pull Request has merge conflicts"）。
+
+**决定。**
+
+- `checksGate` 不再因为 `mergeable === false` 判死，只对 checks（未跑完 / 没过 / 没读全）说不；有冲突时 `note` 写明「交给合并那一步先去解」。
+- `mergePrompt` 从「只做合并这一件事」改成一条有序流程：①`gh pr view --json state,mergeable,isDraft,baseRefName`；state=MERGED 就跳到验合，draft 停下报告，UNKNOWN 隔几秒重查；②只有 CONFLICTING 才解冲突，**不 `cd`**：每条 git 命令都带 `git -C <config.cwd>`（shell 的 cwd 不保证跨调用保留，`cd` 进别处会把 base 合进别的检出），路径与分支名统一单引号包裹（`'` 转义成 `'\''`），分支名只挡「转义也救不了」的四种（空 / 开头是 `-`（会被 git 当选项）/ 含 `..` / 含控制字符）后就不拼命令、直接停并给出删检出步骤（headRefName 是 PR 作者可控的，双引号挡不住 `$(…)` / 反引号；但别按 ASCII 白名单卡，`feat/修复`、`release@2` 这类合法名字会被误伤）—— `git -C <cwd> fetch origin <base>` + `git -C <cwd> merge origin/<base>`，按语义解（文档 / 编号类按 AGENTS.md 与 `docs/agents` 的约定，D 编号被占就顺延并同步改引用），解不了 `git -C <cwd> merge --abort` 后停下报告；解完在检出的子 shell 里跑与冲突文件相关的 typecheck / 单测，**至少真跑过一项且通过**（仓库没有任何可跑的检查时不自动合：停下报告、把合并在检出里留着），不过就停下、不推不合，过了 `git -C <cwd> add -A` 把解完的文件入索引（冲突时索引里还是 unmerged，不 `add` 直接 commit 会报 "Committing is not possible because you have unmerged files"）、再 `git -C <cwd> commit --no-edit`、最后 `git -C <cwd> push origin <branch>`；③无冲突直接往下；④推过代码就先 `gh pr checks --watch` 等新一轮 checks 跑完（有失败就停下报告；仓库没接 CI 不算「全绿」，只靠第 2 步真跑过的本地检查拦着，一项都没跑成就停下报告），再等 mergeable 重算成 MERGEABLE 才 `gh pr merge --merge`，被 ruleset 报 base branch policy 时改走 `gh api -X PUT .../pulls/N/merge -f merge_method=merge`；⑤`gh pr view --json state` 为 MERGED 才算合上；⑥**只有 `config.created === true`（`ensureCheckout` 本次新建的那份检出）才删**：先 `pwd -P` 看会话自己开在哪（不在里面才删），优先 `node <repo>/tools/worktree-remove.mjs <cwd>`；**没有脚本就停下报告、留着，不给裸 `git worktree remove`**（它会在 Windows 上顺着指向主检出的 junction 删掉主检出的依赖），不加 `--force`，删不掉就报告并留着。
+- 限时授权与审批闸都得认 `git -C <路径> push`：`bridge/ext/grant-match.ts` 的 `PUSH` 允许夹**任意多个** `-C`（git 接受重复写法，只认一个就是后门），每个路径都要与授权仓库**按 common dir 判同一个仓库**（同一 worktree 算同仓，仓库里另 clone 的一份 / 子模块不算，路径前缀不算数），引号里带转义这种解析不干净的路径直接拒；`bridge/ext/approval-gate.ts` 的「推送到远端」规则同样认带 `-C` 的写法 —— 只认裸 `git push` 等于给「换个写法推」留后门。
+- `AutoConfig` 新增 `created: boolean`（旧状态 / 半截写入由 `normalizeAuto` 补 `false`），启动时写入 `ensureCheckout().created`，非 PR 模式恒 `false`；远端与本地分支都不删。
+
+**为什么。** ①把「合并」当成一步有副作用的工作，而不是一条命令：冲突、ruleset 拒合、检查回归都是这条路正常会遇到的岔口，让会话在岔口上走完，比把控制权丢回给人再点一次「继续」便宜。②解冲突后先跑检查是唯一能自证没错的办法：merge 之后的 diff 已经不等于两家签收的那份，至少让 typecheck / 单测兜住机械错误。③删除范围必须窄：会话常常就开在那条 PR 的检出里（截图里是 `F:/pi-web-client-wt/feat/composer-status-row`），删掉会话的 cwd 会把正在跑的任务弄断；原本就有的检出也可能有人正用着。只删「本次评审自己建、又确认合完了」的这一份，其余一律留着并报告。
+
+**代价 / 可改。** 解出来的冲突不再经过第二轮双模型评审（那会多烧一轮 token），正确性由检查与合并后的 main 承担；`gh pr merge` 仍可能因为分支保护（必需 review、必需签名）失败，那种情况给的是报告，不是自动绕规则。
