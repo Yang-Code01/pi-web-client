@@ -509,6 +509,9 @@ export class FileIndex {
     // 再拿它写进去，这批目录就落到了新代数上、扫描收尾的 `DELETE ... WHERE gen < scanGen` 删不掉，
     // 已删除的目录会赖在库里。用旧代数写，宁被清掉（扫描自己会给目录写真值）。
     const gen = this.gen;
+    // 有 lstat 报的是「读不成」而不是「不在了」（EPERM / EBUSY 之类）：那几行的 mtime 还停在 0，
+    // 不能把完成标记写上 —— 写了下一次开库就不再重试，它们永远缺时间。
+    let retry = false;
     try {
       for (;;) {
         // 只在本库「就绪」时补：扫描 / 暂停期间不抢事件循环（扫描自己会给目录写真值）。
@@ -519,30 +522,46 @@ export class FileIndex {
         if (!rows.length) break;
         floor = rows[rows.length - 1]?.path ?? floor;
         // 批内各目录互不相干，一次并发 stat（串行的话每批墙钟时间 = 200 次 lstat 之和）。
-        const stats = await Promise.all(rows.map((row) => fsp.lstat(row.path).catch(() => null)));
+        // 报错原样留着：ENOENT / ENOTDIR = 已经没了，跳过就行（下一次扫描按 gen 清）；
+        // 其它错误（EPERM / EBUSY）是临时的，记一笔、这一轮不写完成标记。
+        const stats = await Promise.all(rows.map((row) => fsp.lstat(row.path).catch((err: NodeJS.ErrnoException) => err)));
         // 算完再确认代数：扫描在补数期间开始了（`this.gen` 被抬到本轮 scanGen），它会自己给目录写真值，
         // 这批再写就是拿旧代数覆盖扫描刚写的新行，扫描收尾的 gen 清理会把那行删掉、
         // 目录从而从结果里消失到下一次全量扫描。就此收手。
         if (this.gen !== gen || this.cancelled) return;
         for (let i = 0; i < rows.length; i += 1) {
-          const st = stats[i];
-          // 目录已经不在了：不写，交给下一次扫描按 gen 清。
-          if (!st) continue;
+          const got = stats[i];
           const abs = rows[i]?.path ?? "";
-          if (!abs) continue;
-          // 体积仍然写 0（目录体积不参与排序），只把时间补真。
-          this.upsert?.run(abs, basenameOf(abs).toLowerCase(), 0, Math.round(st.mtimeMs), 1, volumeOf(abs), gen);
+          if (!abs || !got) continue;
+          if (got instanceof Error) {
+            const code = (got as NodeJS.ErrnoException).code;
+            if (code !== "ENOENT" && code !== "ENOTDIR") retry = true;
+            continue;
+          }
+          // 库停期间目录可能被换成了普通文件：按 lstat 的真实类型写回去，不然它会被当成文件夹
+          // 显示、走「打开目录」，且要等下一次全量扫描才纠正。体积也按真类型给（目录仍是 0）。
+          const isDir = got.isDirectory();
+          this.upsert?.run(
+            abs,
+            basenameOf(abs).toLowerCase(),
+            isDir ? 0 : got.size,
+            Math.round(got.mtimeMs),
+            isDir ? 1 : 0,
+            volumeOf(abs),
+            gen,
+          );
           if (this.dirBackfill) this.dirBackfill = { done: this.dirBackfill.done + 1, total: this.dirBackfill.total };
         }
         this.publish();
         await tick();
       }
+      if (retry) return;
       db.prepare("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(
         DIR_MTIME_META,
         String(Date.now()),
       );
     } catch {
-      // 补不上不算故障：下一次开库再试。
+      // 补不上不算故障：标记没写，下一次开库再试。
     } finally {
       this.dirBackfill = null;
       this.publish();

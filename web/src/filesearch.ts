@@ -386,8 +386,11 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     paintStatus();
   }
 
-  /** 发一次查询但不碰滚动位置与选中行：至于「重查一遍但不动界面」（#777 补目录时间）。 */
+  /** 发一次查询但不动滚动位置：至于「重查一遍但不动界面」（#777 补目录时间）。 */
+  let requeryKeepPath: string | null = null;
   function requery(): void {
+    // 行重排之后下标已经没意义了，盯住原来选中的那个路径，回包时按路径找到它的新位置。
+    requeryKeepPath = rows[sel]?.path ?? null;
     qid += 1;
     opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
   }
@@ -611,7 +614,11 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         if (msg.id !== qid) return;
         rows = Array.isArray(msg.rows) ? (msg.rows as Row[]) : [];
         lastMs = Number(msg.ms ?? 0);
-        sel = rows.length ? 0 : -1;
+        // 静默重查（补数跑完）不该把键盘选中行踢回第一行：按原来的路径找回它的新下标。
+        const keep = requeryKeepPath;
+        requeryKeepPath = null;
+        const kept = keep ? rows.findIndex((r) => r.path === keep) : -1;
+        sel = kept >= 0 ? kept : rows.length ? 0 : -1;
         paintRows();
         paintStatus();
       }
