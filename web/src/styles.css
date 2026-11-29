@@ -2557,6 +2557,7 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 /* 强烈实心底上语义色退回文字色：红桶压蓝底、白字里冒出黄闪电都是抱色（D3xx）。
    新的实心强调色面（背景 var(--accent) + 白字）记得也加进这一串，或就地给图标加 .ico-flat。 */
 :is(.btn.primary, .chip.on, .pin-chip.cur, .viewer-seg button.on, .chrome-pv-btn.on) :is(.ico-danger, .ico-warn, .ico-ok),
+html[data-ui="mac"] [data-mac-surface="menu"] :is(button, [role="menuitem"]):not(:disabled):hover :is(.ico-danger, .ico-warn, .ico-ok),
 .ico-flat { --ico-tint: currentColor; }
 
 /* ---------------------------------------------------------------- file preview */
