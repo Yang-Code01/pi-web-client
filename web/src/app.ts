@@ -14209,14 +14209,14 @@ export class App {
       const group = this.emptyWs();
       if (group) {
         box.append(el("div", "chat-empty-title", group.count ? tr("{p1}里的会话还没打开", { p1: group.name }) : tr("{p1}里还没有会话", { p1: group.name })));
-        box.append(el("div", "chat-empty-hint", tr("左边选一个，或者开一个新的")));
+        box.append(el("div", "chat-empty-hint", tr("在会话列表里选一个，或者开一个新的")));
         const here = el("button", "btn primary", tr("在{p1}里开一个会话", { p1: group.name })) as HTMLButtonElement;
         here.type = "button";
         here.onclick = () => this.openNewSessionSheet(this.wsPreset(group));
         box.append(here);
       } else {
         box.append(el("div", "chat-empty-title", tr("还没有打开会话")));
-        box.append(el("div", "chat-empty-hint", tr("左边选一个，或者开一个新的")));
+        box.append(el("div", "chat-empty-hint", tr("在会话列表里选一个，或者开一个新的")));
       }
       host.append(box);
       return;
@@ -24201,7 +24201,7 @@ export class App {
 
   /**
    * #190：★ 行里左右都没有邻居时，「归档它 = 离开它」的落点就是空态 —— `renderChat()` 里现成的
-   * 「还没有打开会话 / 左边选一个，或者开一个新的」，不加文案、不改样式。
+   * 「还没有打开会话 / 在会话列表里选一个，或者开一个新的」，不加文案、不改样式。
    * 草稿照存（`switchDraft(null)`），归档本身不动；之后从左侧点任意会话都能正常回去。
    *
    * D374：空态要归哪个工作区由调用方用 `setSelectedWs()` 先定下（删/归档当前会话时就是它原来

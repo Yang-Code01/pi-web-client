@@ -586,7 +586,7 @@ export const en: Dict = {
   "{p1}里的会话还没打开": "Nothing from {p1} is open yet",
   "在{p1}里开一个会话": "Start a session in {p1}",
   "已经跑了 {p1}": "Running for {p1}",
-  "左边选一个，或者开一个新的": "Pick one on the left, or start a new one",
+  "在会话列表里选一个，或者开一个新的": "Pick one in the session list, or start a new one",
   "已中断": "Stopped",
   "已从 pi 的全局扩展里移除": "Removed from pi's global extensions",
   "已保存 · {p1}": "Saved · {p1}",

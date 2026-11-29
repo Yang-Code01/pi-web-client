@@ -1974,6 +1974,18 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 /* 触屏没有 hover：按下那一刻就反馈。 */
 .tool-tile:active { background: var(--panel-2); border-color: var(--line-strong); transform: scale(0.97); }
 .tool-tile[hidden] { display: none; }
+/* 壳 A（`data-layout="a"`）把顶栏里的名字 / 小字 / 状态点藏掉，让位给标签行；窄屏把标签行藏了，
+   这三样就得回来 —— 否则顶栏只剩那颗分支 chip。 */
+html[data-compact="true"] .topbar > .title,
+html[data-compact="true"] .topbar > .sub,
+html[data-compact="true"] .topbar > .dot { display: revert; }
+/* 分支 chip 是 22ch 的宽话：窄屏压到四成，剩下的宽度留给会话名。 */
+:where(html[data-compact="true"]) .topbar > .branch-chip { flex: 0 1 auto; max-width: 42%; }
+
+/* 窄屏的顶栏只留「状态 + 会话名」：那条工作区标签行（`+` 与 `+22` 常驻）在手机上要吃掉
+   半条顶栏，而切工作区在会话列表里本来就按工作区分节，点两下就到。 */
+:where(html[data-compact="true"]) .topbar > .ws-tabs-row { display: none; }
+
 /* 会话卡不再给窄屏画那一排小按钮：★ 置顶 / 铅笔改名 / 归档 / 删除都收进一颗 ⋯ 的菜单。
    14~16px 的图标在 390px 宽的卡里点不中，还会把名字挤成半行。桌面一颗不藏。 */
 :where(html[data-compact="true"]) .session-card .grip,
