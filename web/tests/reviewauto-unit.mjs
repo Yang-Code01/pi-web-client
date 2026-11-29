@@ -116,6 +116,15 @@ test("一轮的标题行：两家同评写 A+B，老记录只有一家写 A", ()
   assert.match(roundLine(round(2, { twin })), /^#2 B\+A ·/, "槽位反过来时也是「自己+另一家」");
 });
 
+test("一轮的标题行：只剩非阻塞意见 / 有文件没交代，各说各的", () => {
+  assert.equal(roundResult(round(1, { status: "clean", note: "advisory", findings: 3 })), "只有 3 条非阻塞意见 · 签收");
+  assert.match(roundResult(round(1, { status: "clean", note: "unreviewed", notReported: 2 })), /2 个文件没交代/);
+  assert.match(roundResult(round(1, { status: "clean", note: "unreviewed" })), /有文件没交代 · 不算签收/);
+  // 有阻塞意见的那一轮：低级别噪声也列在总数里，不能让人以为「5 条都很严重」。
+  assert.match(roundResult(round(2, { status: "findings", findings: 5, blocking: 2 })), /5 条意见（2 条阻塞）/);
+  assert.match(roundResult(round(2, { status: "findings", findings: 2 })), /^2 条意见$/);
+});
+
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {
   assert.equal(statePill(state({ status: "running", cur: 3 })).text, "第 3 / 10 轮");
   assert.equal(statePill(state({ status: "signed" })).text, "两家已签收");

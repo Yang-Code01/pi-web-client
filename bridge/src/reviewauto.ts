@@ -335,7 +335,8 @@ export function signedOff(rounds: readonly AutoRound[]): boolean {
   if (!list.length) return false;
   // D470：一轮里两家都在（`twin`）且干净 —— 这一份 sha 上两家都已经签过，不用再等下一轮。
   const last = list[list.length - 1];
-  if (last.twin && isCleanRound(last)) return Boolean(last.sha);
+  // 只有「第二家真跑起来了」（有 runId）才算两家都签过；单家退回的那一轮不能一轮签收。
+  if (last.twin?.runId && isCleanRound(last)) return Boolean(last.sha);
   if (list.length < 2) return false;
   const [a, b] = list.slice(-2).reverse();
   if (!isCleanRound(a) || !isCleanRound(b)) return false;
@@ -363,8 +364,10 @@ export const THEME_BUCKET = 10;
  * 判「这轮说的还是上轮那件事」，以及给下一家模型看的历史（D469）。标记 / 合并仍用 `findingKey`。
  */
 export function themeOf(f: Pick<ReviewFinding, "path" | "category" | "startLine">): string {
-  const line = Math.max(0, Math.floor(Number(f.startLine) || 0));
-  return `${String(f.path ?? "")}\0${String(f.category ?? "")}\0${Math.floor(line / THEME_BUCKET)}`;
+  const line = Math.floor(Number(f.startLine) || 0);
+  // 行号 ≤ 0 是「定位不到行」（提示词允许），它跟 1–9 行不是同一处：单独一档，别混进 0 号桶。
+  const bucket = line > 0 ? Math.floor(line / THEME_BUCKET) : -1;
+  return `${String(f.path ?? "")}\0${String(f.category ?? "")}\0${bucket}`;
 }
 
 function themeHead(t: string): { head: string; n: number } {
@@ -376,8 +379,13 @@ function themeHead(t: string): { head: string; n: number } {
 /** 同一个文件、同一个类别、行号桶相差不超过一档（±10 行）就算「同一处」。 */
 function themeNear(set: ReadonlySet<string>, t: string): boolean {
   const { head, n } = themeHead(t);
-  return [n - 1, n, n + 1].some((i) => set.has(`${head}\0${i}`));
+  // 定位不到行的（n < 0）只跟同样定位不到的认「同一处」，不参与 ±1 桶的容差。
+  const buckets = n < 0 ? [-1] : [n - 1, n, n + 1].filter((i) => i >= 0);
+  return buckets.some((i) => set.has(`${head}\0${i}`));
 }
+
+/** 两家并意见时，同文件同类别、行号差在这个范围内就认作同一件事（再远宁可信是两件事）。 */
+export const MERGE_LINES = 2;
 
 /** 熔断之二：同一处（见 `themeOf`）连续两轮还在 —— 换了说法、挪了几行也算。 */
 export function repeatedThemes(rounds: readonly AutoRound[]): string[] {
@@ -810,7 +818,8 @@ export function normalizeAuto(raw: any): AutoState {
     label: String(r?.label ?? ""),
     runId: String(r?.runId ?? ""),
     // D470：同一轮的第二家。老记录没有这一项 —— 那就是交替模式，签收按「末两轮」判。
-    ...(r?.twin && typeof r.twin === "object" && String(r.twin.runId ?? "")
+    // 两个字段有一个就留着：第二家可能还没起来（只有固化的模型），重跑时要按它再来一次。
+    ...(r?.twin && typeof r.twin === "object" && (String(r.twin.runId ?? "") || String(r.twin.model ?? ""))
       ? {
           twin: {
             runId: String(r.twin.runId),
@@ -1461,8 +1470,8 @@ export class AutoRunner {
           });
           round.twin = { runId: twin.runId, model: twinModel.model, provider: twinModel.provider, label: twinModel.label };
         } catch (err: any) {
-          // 只记一条日志，不改这一轮的模型：重跑时还会试一次，成功就补上。
-          round.twin = undefined;
+          // 只记一条日志、只清 runId：固化的那一家人还在，重跑时照它再试一次，不会被新配置换掉。
+          round.twin = { runId: "", model: twinModel.model, provider: twinModel.provider, label: twinModel.label };
           this.host.log(
             `auto-review ${state.session.slice(0, 8)} · 第 ${round.n} 轮的第二家没起来（${String(err?.code ?? "twin-failed")}）：${String(err?.message ?? err)}`,
           );
@@ -1873,13 +1882,23 @@ export class AutoRunner {
   }
 
   private findingsFor(state: AutoState, round: AutoRound): ReviewFinding[] {
-    // 两家并行时并起来：按 key 去重（同一件事两家都提，只修一次），老记录没有 key 就按位置认（D470）。
+    // 两家并行时并起来（D470）：同一件事只修一次。
+    // 光按 key 认不够 —— key 含命中的原文片段，两家引的不会一模一样；第二家再看同文件同类别挨着的，也并掉。
     const ids = round.twin?.runId ? [round.runId, round.twin.runId] : [round.runId];
     const out = new Map<string, ReviewFinding>();
     for (const id of ids) {
+      const twin = id !== round.runId;
       for (const f of this.host.findings(state.config.repo, state.session, id) ?? []) {
         const key = String(f.key ?? "") || `${f.path}:${f.startLine}`;
-        if (!out.has(key)) out.set(key, f);
+        if (out.has(key)) continue;
+        if (twin) {
+          const line = Number(f.startLine) || 0;
+          const same = [...out.values()].some(
+            (x) => x.path === f.path && x.category === f.category && Math.abs((Number(x.startLine) || 0) - line) <= MERGE_LINES,
+          );
+          if (same) continue;
+        }
+        out.set(key, f);
       }
     }
     return [...out.values()];
@@ -1916,7 +1935,8 @@ export class AutoRunner {
     const judged = state.rounds.filter((r) => r.status !== "running" && r.verdicts.length);
     const out: ReviewHistoryItem[] = [];
     // 只带最近三轮：再往前就是上一版代码上的结论，留着只会挤占这次要评的 diff。
-    for (const round of judged.slice(-3)) {
+    // 从新往旧排：`sanitizeHistory` 超 24 条是从尾部砍，排反了会把刚判完、最该交接的挤掉。
+    for (const round of judged.slice(-3).reverse()) {
       const findings = this.findingsFor(state, round);
       for (const v of round.verdicts) {
         const hit =

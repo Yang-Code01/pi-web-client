@@ -20679,7 +20679,7 @@ export class App {
       where,
       canMerge,
       mode: editing ? "edit" : "start",
-      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
       // 而新的一条是从第 1 轮开始的。
       cur: editing && live ? live.cur : 0,
       onPick: (slot) => {

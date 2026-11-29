@@ -172,6 +172,13 @@ check("主题键：同一处换了说法、挪了几行，仍算同一件事", (
   assert.equal(themeOf({ path: "a.ts", category: "bug", startLine: 1 }), themeOf({ path: "a.ts", category: "bug", startLine: 9 }), "同一桶");
   assert.notEqual(themeOf({ path: "a.ts", category: "bug", startLine: 12 }), themeOf({ path: "a.ts", category: "style", startLine: 12 }), "类别不同不是一件事");
   const t = (path, line, category = "bug") => themeOf({ path, category, startLine: line });
+  // 定位不到行（0）是另一档：不能借 ±1 桶的容差，把「没行号的意见」和「第 8 行」当成同一处。
+  assert.notEqual(t("a.ts", 0), t("a.ts", 8), "行号 0 单独一档");
+  const noLine = {
+    config: { maxRounds: 10 },
+    rounds: [round(1, "findings", "s0", [], [t("a.ts", 0)]), round(2, "findings", "s1", [], [t("a.ts", 8)])],
+  };
+  assert.deepEqual(repeatedThemes(noLine.rounds), [], "定位不到行 ≠ 第 8 行，不该判成原地打转");
   // 27 轮里 22 对相邻意见轮 findingKey 交集为 0：代码改了几个字，键就变了。
   const state = {
     config: { maxRounds: 10 },
@@ -1092,9 +1099,7 @@ await checkAsync("继续时找不到那一轮的意见：暂停并收回授权�
   await flush();
   assert.equal(runner.get(S).status, "paused");
   assert.equal(runner.get(S).wait, "fix");
-  const run = host.runs.at(-1);
-  // 两家都丢：一对 run 里只要还有一份意见，「继续」就能接着修
-  for (const r of host.runs.filter((x) => x.runId && x.runId === run.runId)) host.findingsByRun.delete(r.runId);
+  // 两家都丢：一对 run 里只剩一份意见，「继续」也能接着修，所以这里要全删掉，才真的落到 lost-findings。
   for (const r of host.runs) if (host.findingsByRun.has(r.runId)) host.findingsByRun.delete(r.runId);
   const out = runner.continue(S);
   assert.equal(out.ok, true);
@@ -1404,6 +1409,69 @@ await checkAsync("运行中改后续轮次：改 config 不动已开始的轮次
   runner.tick();
   await flush();
   assert.deepEqual(host.runs.slice(-2).map((r) => r.model.model), ["b2", "a2"], "下一轮：主评审 B2，第二家 A2");
+});
+
+await checkAsync("第二家没起来：这一轮只跑一家、不一轮签收；下一轮照旧两家", async () => {
+  let busy = true;
+  const host = makeHost({
+    async start({ scope, model, history, twin }) {
+      if (twin && busy) throw Object.assign(new Error("会话里已经有两条在评"), { code: "busy" });
+      const runId = `run-${this.runs.length + 1}`;
+      this.runs.push({ runId, scope, model, history, twin: Boolean(twin) });
+      return { runId, repo: "/repo" };
+    },
+  });
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5, maxRounds: 10 }) });
+  await flush();
+  const st = runner.get(S);
+  const r1 = st.rounds[0];
+  assert.equal(host.runs.length, 1, "第二家没起来，这一轮就只有一条 run");
+  assert.equal(r1.twin?.runId, "", "没有 runId");
+  assert.equal(r1.twin?.model, "b", "模型照样固化下来，重跑不会被新配置换掉");
+  busy = false;
+  await finishRound(runner, host, []);
+  assert.equal(st.status, "running", "只跑了一家：再干净也不能一轮签收");
+  assert.equal(st.cur, 2);
+  assert.deepEqual(
+    host.runs.slice(-2).map((r) => [r.model.model, r.twin]),
+    [["b", false], ["a", true]],
+    "下一轮仍是两家同评（B 主、A 副）",
+  );
+  await finishRound(runner, host, []);
+  assert.equal(st.status, "signed");
+  assert.equal(st.rounds.length, 2, "两家各签一次才算签收");
+});
+
+await checkAsync("两家引的原文不同、行号挨着：仍只修一次；隔得远才是两条", async () => {
+  const mk = (key, line, content) => ({
+    key,
+    path: "f0.ts",
+    startLine: line,
+    endLine: line,
+    category: "bug",
+    severity: "high",
+    content,
+    existingCode: "",
+    suggestionCode: "",
+    anchored: true,
+    state: "new",
+    mark: "",
+  });
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 747, maxRounds: 10 }) });
+  await flush();
+  const [a, b] = host.runs;
+  const main = [mk("k1", 10, "数组越界")];
+  const twin = [mk("k2", 11, "越界读了一格")];
+  host.findingsByRun.set(a.runId, main);
+  host.progressMap.set(a.runId, { status: "done", findings: main, tokens: 1 });
+  host.findingsByRun.set(b.runId, twin);
+  host.progressMap.set(b.runId, { status: "done", findings: twin, tokens: 1 });
+  runner.tick();
+  await flush();
+  assert.match(host.prompts[0], /round=1 findings=1/, "同文件同类别、行号差 1 → 认作同一件事");
 });
 
 await checkAsync("运行中改轮数：夹到当前轮，不能把上限改到历史里", async () => {

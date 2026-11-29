@@ -261,8 +261,6 @@ export function errorText(r: Pick<AutoRoundView, "errorCode" | "error">): string
 const CLEAN_TEXT: Record<string, string> = {
   dismissed: "判为误报 · 签收",
   "no-changes": "没改动 · 签收",
-  // 只有非阻塞意见（low / 风格 / 注释 …）：不开修复轮，也算签收。
-  advisory: "只有非阻塞意见 · 签收",
   // 有可评文件模型没交代：这一轮没评全，不能算签收（`isCleanRound` 那边也是这么判的）。
   unreviewed: "有文件没交代 · 不算签收",
   "": "零意见 · 签收",
@@ -272,6 +270,8 @@ const CLEAN_TEXT: Record<string, string> = {
 export function roundResult(r: AutoRoundView): string {
   if (r.status === "clean") {
     if (r.note === "advisory") return tr("只有 {p1} 条非阻塞意见 · 签收", { p1: String(r.findings) });
+    // 没评全的那一轮：条数比「有文件没交代」更能说清差多少（老记录没有这个数字）。
+    if (r.note === "unreviewed" && r.notReported) return tr("有 {p1} 个文件没交代 · 不算签收", { p1: String(r.notReported) });
     return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
   }
   if (r.status === "skipped") return `${tr("已跳过")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
@@ -279,7 +279,11 @@ export function roundResult(r: AutoRoundView): string {
   if (r.status === "failed") return `${tr("失败")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "running") return tr("正在评");
   const fixed = r.fix ? tr("→ 已修 {p1} 个文件", { p1: String(r.fix.files) }) : "";
-  return `${tr("{p1} 条意见", { p1: String(r.findings) })} ${fixed}`.trim();
+  // 说了大部分、但其中几条是低级别噪声时，分开说明：不阻塞的那几条也会跟着这一轮一起修。
+  const head = r.blocking
+    ? tr("{p1} 条意见（{p2} 条阻塞）", { p1: String(r.findings), p2: String(r.blocking) })
+    : tr("{p1} 条意见", { p1: String(r.findings) });
+  return `${head} ${fixed}`.trim();
 }
 
 /** 一轮的「#3 A+B · 2 条意见 → 已修」。 */
@@ -572,7 +576,7 @@ export class AutoSettingsSheet {
     this.body = el("div", "rv-auto-sheet-body");
 
     const foot = el("footer", "rv-auto-sheet-foot");
-    const note = el("span", "rv-auto-foot-note", editing ? tr("已经开始的轮次不动；改的是后面的模型与上限") : tr("最少 1 轮：同一份 diff 上两家一起评、都零阻塞意见就签收"));
+    const note = el("span", "rv-auto-foot-note", editing ? tr("已经开始的轮次不动；改的是后面的模型与上限") : tr("最少 2 轮：同一份 diff 上两家一起评，都零阻塞意见就签收"));
     const right = el("div", "rv-auto-foot-right");
     this.start = el("button", "btn primary", editing ? tr("保存后续轮次") : tr("开始自动评审")) as HTMLButtonElement;
     this.start.type = "button";

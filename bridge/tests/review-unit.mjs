@@ -287,11 +287,11 @@ check("buildPrompt 带历史时把「判过的」写进去，并说清什么时�
 check("sanitizeHistory：坏条目丢掉、长文本剪短、总量封顶", () => {
   assert.deepEqual(sanitizeHistory(null), []);
   assert.deepEqual(sanitizeHistory([{ line: 3, verdict: "fixed", why: "没有路径" }]), []);
-  const long = sanitizeHistory([{ path: "a.ts", line: -4, why: "x".repeat(500), content: "y".repeat(500), verdict: "verdict-very-long-name" }]);
+  const long = sanitizeHistory([{ path: "a.ts", line: -4, why: "x".repeat(500), content: "y".repeat(500), verdict: "v".repeat(40) }]);
   assert.equal(long[0].line, 0, "负行号归零");
   assert.ok(long[0].why.length <= 200, "理由剪到 200 字");
   assert.ok(long[0].content.length <= 140, "意见剪到 140 字");
-  assert.ok(long[0].verdict.length <= 24);
+  assert.equal(long[0].verdict.length, 24, "判定剪到 24 字（原文 40 字，没生效时会剩 40）");
   const many = sanitizeHistory(
     Array.from({ length: 100 }, (_, i) => ({ path: `f${i}.ts`, line: i, verdict: "fixed", why: "改了" })),
   );
