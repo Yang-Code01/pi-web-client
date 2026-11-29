@@ -2003,6 +2003,19 @@ html[data-compact="true"] .topbar > .dot { display: revert; }
 /* 桌面不画宫格：这是窄屏的第四格，顶栏那排按钮就是它的等价物（renderPanes 也会把它 hidden）。 */
 :where(html:not([data-compact="true"])) .tools-pane { display: none; }
 
+/* 连不上的时候，顶栏那一行直接换成这条带子（只在窄屏）：手机锁屏回来最常见的一格就是半开连接，
+   不提示的话用户会对着旧内容接着打字，发出去全堆在队列里。点一下就是立刻重连。 */
+.net-bar {
+  flex: 1 1 auto; align-self: stretch;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; margin: 0; padding: 0 12px;
+  border: 0; background: var(--warn-bg, var(--panel-2)); color: var(--warn, var(--text));
+  font: 500 12.5px/1.2 var(--sans); text-align: center; cursor: pointer;
+}
+.net-bar:active { filter: brightness(0.96); }
+/* 顶上那条带子在的时候，顶栏本来的那几样（名字 / 状态 / 分支 chip / 图标）一并噂起来 */
+html[data-net="down"] .topbar > :not(.net-bar) { display: none; }
+
 
 /* ---------------------------------------------------------------- settings drawer */
 /* 顶栏那颗齿轮（以前是 Aa）：13px 的 ⚙ 在这个等宽字体里糊成一圈，16px 才看得出八颗齿。 */

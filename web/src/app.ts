@@ -1123,6 +1123,9 @@ export class App {
   private cardMenuEl: HTMLElement | null = null;
   private cardMenuOff: (() => void) | null = null;
   private cardMenuEsc: (() => void) | null = null;
+  /** 窄屏顶栏下那条「连不上」状态条，与它那 1.2s 的延迟（冷启动/快速重连不该闪一下）。 */
+  private netBar: HTMLButtonElement | null = null;
+  private netTimer = 0;
   private dragId: string | null = null;
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
@@ -2016,6 +2019,9 @@ export class App {
     });
     this.socket.onStatus((s) => {
       this.connected = s === "open";
+      // 连接状态写在 <html data-ws> 上：探针要断言「半开连接被换掉了」，人排查手机断线时也看它。
+      document.documentElement.dataset.ws = s;
+      this.paintNetBar(s);
       if (this.connected) this.reportPresence();
       if (this.connected) void this.refreshHotBranch();
       if (this.connected) void this.reminders?.refresh();
@@ -2028,6 +2034,19 @@ export class App {
     });
 
     window.addEventListener("hashchange", () => this.routeFromHash());
+    // 手机锁屏 / 切到别的 App 再回来 / 网络恢复：立即探一次活（半开连接自己会换掉），
+    // 并把状态条重新算一遍 —— 不然用户会对着旧内容接着打字，发出去才发现全堆在队列里。
+    const resume = (): void => {
+      this.socket.wake();
+      this.paintNetBar(this.socket.status);
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") resume();
+    });
+    window.addEventListener("online", resume);
+    window.addEventListener("pageshow", (ev) => {
+      if ((ev as PageTransitionEvent).persisted) resume();
+    });
     // 预览的返回 / 前进（D63）：Alt+← / Alt+→ 顺手，但浏览器的默认后退要挡掉。
     window.addEventListener(
       "keydown",
@@ -9675,6 +9694,50 @@ export class App {
    * 桌面上这四颗直接摆在卡上（`.card-more` 由 CSS 藏掉），窄屏一颗都放不下。
    * 菜单挂 `markSurface(…, "menu")` 那一层：Esc 与手机的返回都先关它，不走 modal 的面板栈。
    */
+  /**
+   * 顶栏下沿那条细状态条（只在窄屏画）：连不上 1.2s 之后才显身，点一下就是立刻重连。
+   *
+   * 冷启动、换构建后的重连都能在几百毫秒内完成，所以不马上弹 —— 一闪一闪比不提示更烦。
+   */
+  private paintNetBar(s: "open" | "closed" | "connecting"): void {
+    if (s === "open") {
+      window.clearTimeout(this.netTimer);
+      this.netTimer = 0;
+      this.netBar?.remove();
+      this.netBar = null;
+      delete document.documentElement.dataset.net;
+      return;
+    }
+    if (!this.compact()) return;
+    if (this.netBar) {
+      this.netBar.textContent = this.netBarText(s);
+      return;
+    }
+    // 已经排上了就别重排：重连每失败一次都会再报一次 closed，从头计时就永远弹不出来。
+    if (this.netTimer) return;
+    this.netTimer = window.setTimeout(() => {
+      this.netTimer = 0;
+      if (this.socket.status === "open" || !this.compact() || this.netBar) return;
+      const bar = el("button", "net-bar") as HTMLButtonElement;
+      bar.type = "button";
+      bar.textContent = this.netBarText(this.socket.status);
+      bar.onclick = () => {
+        this.socket.wake();
+        bar.textContent = this.netBarText("connecting");
+      };
+      // 直接顶掉顶栏这一行（不盖在上面）：手机断线时「连不上」比会话名重要，
+      // 而盖上去会把标题、状态点和分支 chip 切得半遮半掩。
+      const topbar = document.querySelector(".topbar");
+      (topbar ?? document.getElementById("app"))?.append(bar);
+      if (topbar) document.documentElement.dataset.net = "down";
+      this.netBar = bar;
+    }, 1200);
+  }
+
+  private netBarText(s: "open" | "closed" | "connecting"): string {
+    return s === "connecting" ? tr("正在重连…") : tr("断线了 · 点这里重连");
+  }
+
   private cardMenu(anchor: HTMLElement, s: SessionState): void {
     this.closeCardMenu();
     const menu = markSurface(el("div", "card-menu"), "menu");

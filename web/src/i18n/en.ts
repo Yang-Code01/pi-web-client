@@ -443,6 +443,8 @@ export const en: Dict = {
   "再点一次删除": "Delete (tap again)",
   "取消归档": "Unarchive",
   "更多操作": "More actions",
+  "正在重连…": "Reconnecting…",
+  "断线了 · 点这里重连": "Disconnected · tap to reconnect",
   "删除于 {p1}": "Deleted {p1}",
   "删除会话": "Delete session",
   "删除（{p1} 个可删）": "Delete ({p1} deletable)",

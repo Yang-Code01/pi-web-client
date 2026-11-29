@@ -3413,6 +3413,12 @@ async function main(): Promise<void> {
             reportPresence(ws, msg.active === true);
             return;
           }
+          case "ping": {
+            // 页面回前台时的探活（`web/src/ws.ts` 的 `wake()`）：锁屏回来 socket 常常是半死的，
+            // 浏览器不会为它发 onclose，所以那条链接要不要换掉只能靠这一问。不回业务。
+            send({ type: "pong" });
+            return;
+          }
           case "lang": {
             // 只有推送标题用得上，别的什么都不用动，所以不需要 step-up。
             if (msg.lang === "zh-Hans" || msg.lang === "en" || msg.lang === "ja") uiLang = msg.lang;
