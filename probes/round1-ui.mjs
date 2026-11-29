@@ -2,7 +2,8 @@
  * Probe: the four items of this round against a throwaway bridge.
  *
  * Q-003 column grips (drag, remember, double-click reset), Q-005 the 文件管理器 label,
- * Q-006 the hover detail on the activity line, and Q-001's UI half: deleting a live
+ * Q-006 the running line no longer has a hover card (only chip + spinner + 中断; waiting still
+ * gets its label), and Q-001's UI half: deleting a live
  * session must say why inside the sheet and must not silently do nothing.
  *
  * Runs its own bridge on 7881 with a temp agent dir, so the real ~/.pi/agent is never touched.

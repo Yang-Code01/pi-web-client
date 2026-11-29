@@ -14,12 +14,13 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { REPO, DIST, wsWrapper } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
+import { freePort } from "../tools/free-port.mjs";
 
 const { chromium } = await loadPlaywright();
 const wsMod = await import(pathToFileURL(wsWrapper()).href);
 const { WebSocketServer } = wsMod;
 
-const PORT = Number(process.env.PI_WEB_PORT ?? 7908);
+const PORT = Number(process.env.PI_WEB_PORT ?? (await freePort()));
 const OUT = path.join(REPO, ".scratch/composer-busy-row/shots");
 const BASE = `http://127.0.0.1:${PORT}`;
 fs.rmSync(path.dirname(OUT), { recursive: true, force: true });
