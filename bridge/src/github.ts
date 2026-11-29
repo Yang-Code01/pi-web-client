@@ -876,9 +876,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     // 末页听 `Link`，不看行数：上游可能把 `per_page` 压小，一页没满也不代表没下一页。
     // 没有 `Link` 时不能只拿「本页有没有 100 条」当末页判据：代理会把 `per_page` 压到 30 再剥掉
     // `Link`，那一页是「短页」，照请求页长判会静默丢掉后面所有 issue。页长是 10 的整数倍
-    // （GitHub 的 30 / 50 / 100，或代理压出来的 30）就当它可能被截断了，再问一页确认：
+    // （GitHub 的 30 / 50 / 100，或代理压出来的 10 / 20 / 30）就当它可能被截断了，再问一页确认：
     // 空页即到底（不算没读全），有内容就继续，最多问满 ISSUE_LIST_PAGES 页。
-    const looksCapped = raw.length >= 30 && raw.length % 10 === 0;
+    const looksCapped = raw.length >= 10 && raw.length % 10 === 0;
     const next: number | null = pageRes.nextPage;
     if (next !== null) {
       // `Link` 指回读过的页：上游在绕圈，后面的页读不到了 —— 这是「没读全」，不是「到底了」。

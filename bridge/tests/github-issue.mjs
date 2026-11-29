@@ -143,6 +143,12 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(41)]);
     return send(200, []);
   }
+  // 上游把 per_page 压到 10 又剥掉 Link：更小的整数倍也得再问一页。
+  if (url.pathname === "/repos/acme/capped10/issues") {
+    if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 10 }, (_, i) => rows.pull(9500 + i)));
+    if (url.searchParams.get("page") === "2") return send(200, [rows.issue(61)]);
+    return send(200, []);
+  }
   // 上游把 per_page 压到 30 又剥掉 Link：短页也不能当末页。
   if (url.pathname === "/repos/acme/capped/issues") {
     if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(7000 + i)));
@@ -382,4 +388,11 @@ test("issue 列表：正好凑满 20 条而 Link 还有下一页时，也要标�
   assert.equal(r.status, 200);
   assert.equal(r.body.issues.length, 20);
   assert.equal(r.body.issuesTruncated, true);
+});
+
+test("issue 列表：上游把 per_page 压到 10 又没 Link，也要再问一页", async () => {
+  const r = await call(getIssues, { repo: "acme/capped10" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.issues.map((i) => i.number), [61]);
+  assert.equal(r.body.issuesTruncated, false);
 });
