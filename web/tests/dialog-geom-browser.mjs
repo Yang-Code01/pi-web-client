@@ -241,6 +241,10 @@ try {
   // ---------------------------------------------------------------- 5c. 入场动画期间（面板带 transform: scale）量到的缩放不许被带进尺寸
   // `mac-window-in` 是 `scale: 0.94 → 1` 的弹簧。缩放若按 `rect ÷ offsetWidth` 推，挂载那一刻正好
   // 量在 0.94 —— 记忆里的 500px 会被写成 532px，而 `apply()` 只跑这一次，要到下次 resize 才纠正。
+  //
+  // 这一段要**真的量在动画中途**才有鉴别力：`mount()` 为了等入场稳定会睡 320ms，600ms 的动画到那时已经
+  // 演了 53%，再睡 250ms 就是 95%（面板几乎原大）—— 那样 `visual < 500` 也会过，但什么都没证明
+  // （上一版就是这样，评审打出来的）。所以这里不等 `mount()` 的那一觉，动画起点自己数。
   await page.evaluate(() => {
     document.getElementById("app").style.zoom = "";
   });
@@ -251,19 +255,49 @@ try {
   await page.addStyleTag({
     content: "@keyframes test-zoom-in { from { transform: scale(0.5); } to { transform: scale(1); } } .sheet { animation: test-zoom-in 600ms linear backwards; }",
   });
-  await mount("settings", { width: 420, height: 320, min: [320, 240] });
-  // 动画演到一半（面板此刻视觉上只有一半大）就量：写进去的必须是 500 / 360 这两个 CSS px。
-  await page.waitForTimeout(250);
-  const midAnim = await page.evaluate(() => {
-    const p = document.querySelector(".sheet");
-    return { w: p.style.width, h: p.style.height, visual: Math.round(p.getBoundingClientRect().width) };
+  const midAnim = await page.evaluate(async () => {
+    const app = document.getElementById("app");
+    app.replaceChildren();
+    const back = document.createElement("div");
+    back.className = "sheet-back center";
+    const panel = document.createElement("div");
+    panel.className = "sheet";
+    panel.style.setProperty("--test-w", "420px");
+    panel.style.setProperty("--test-h", "320px");
+    back.append(panel);
+    app.append(back);
+    const t0 = performance.now();
+    window.DialogGeom.attachWindowGeom("settings", { back, panel, min: [320, 240] });
+    // 600ms 线性动画演到 1/3（scale 0.5 → 1 之间、此刻约 0.67）：面板**明显**被缩小，但挂载时写的 inline
+    // 尺寸必须是 500 / 360 这两个 CSS px —— 缩放只要不吃 transform 就能做到。
+    await new Promise((r) => setTimeout(r, 200));
+    const p = panel;
+    const rect = p.getBoundingClientRect();
+    const ratioNow = rect.width / p.offsetWidth; // 这一刻 `rect ÷ offsetWidth` 推出来的「缩放」
+    return {
+      w: p.style.width,
+      h: p.style.height,
+      visual: Math.round(rect.width),
+      ratioNow: Number(ratioNow.toFixed(3)),
+      atMs: Math.round(performance.now() - t0),
+    };
   });
+  ok(
+    midAnim.atMs >= 180 && midAnim.atMs <= 320,
+    `量的那一刻确实在动画中途（挂载后 ${midAnim.atMs}ms / 600ms）`,
+  );
+  ok(
+    midAnim.ratioNow < 0.85,
+    `（对照组：此刻按 rect ÷ offsetWidth 推出来的缩放是 ${midAnim.ratioNow}，不是 1 —— 用它算尺寸就错了）`,
+  );
   ok(midAnim.w === "500px" && midAnim.h === "360px", `动画中途挂上，inline 尺寸就是记忆值（${midAnim.w} × ${midAnim.h}）`);
-  ok(midAnim.visual < 500, `（对照组：面板此刻确实被动画缩小了，视觉宽 ${midAnim.visual}）`);
   await page.waitForTimeout(500);
   await page.evaluate(() => {
     for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-zoom-in")) tag.remove();
   });
+  // 动画演完 + 样式撤掉之后，视觉宽回到 500 —— 顺手确认 inline 没被后面哪一步改坏。
+  const settled = await size();
+  ok(settled.w === 500 && settled.h === 360, `动画演完后视觉回到 ${settled.w}×${settled.h}（期望 500×360）`);
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
@@ -399,6 +433,27 @@ try {
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(120);
+
+  // ---------------------------------------------------------------- 5h. 视口比最小尺寸还矮：拖拽 / 键盘的下限要跟着视口缩，不许把窗顶出屏幕
+  // `apply()` 一直是 `Math.min(min, view)`；拖拽与键盘原来是硬 `min` —— 横过来的手机高度不到 240px 时
+  // 一拖就被撑到 minH、溢出屏幕（评审打出来的）。三处现在走同一个 `fitBox`。
+  await clear();
+  await page.setViewportSize({ width: 1280, height: 180 }); // 高 180 < minH 240
+  await mount("settings", { width: 400, height: 150, min: [320, 240] });
+  await drag(0, 300); // 往下拖：硬下限会把它撑到 240，溢出 180 的视口
+  let tiny = await size();
+  ok(tiny.h <= 180 - 32, `视口 180 高时往下拖，面板高 ${tiny.h} 没顶出视口（≤ 148）`);
+  await page.locator(".win-grip").focus();
+  await page.keyboard.press("Shift+ArrowDown"); // +64：同样要被视口夹住
+  tiny = await size();
+  ok(tiny.h <= 180 - 32, `键盘 Shift+↓ 也被视口夹住（高 ${tiny.h}）`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(120);
+  // 视口回到正常：下限恢复成 min，往上拖不会低于 240。
+  await mount("settings", { width: 400, height: 320, min: [320, 240] });
+  await drag(0, -400);
+  tiny = await size();
+  ok(tiny.h === 240, `视口正常后下限回到 min（往上拖到 ${tiny.h}，期望 240）`);
 
   // ---------------------------------------------------------------- 6. 越界夹回视口
   await clear();

@@ -479,10 +479,18 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
       place();
       return;
     }
-    const sp = spaces();
-    const { vw, vh } = viewBox(sp, back);
-    setBox(panel, clampNum(geom.w, Math.min(minW, vw), vw), clampNum(geom.h, Math.min(minH, vh), vh));
+    fitBox(geom.w, geom.h);
     place();
+  };
+
+  /**
+   * 把宽高夹进「这扇窗在当前视口里能占的范围」。下限是 `min`，**但视口本身比 `min` 还小时下限跟着视口缩**
+   * （横过来的手机高度不到 240px：硬守 `minH` 窗口就溢出屏幕了 —— 拖拽与键盘原先这么干，
+   * 与 `apply()` 的夹法不一致，评审打出来的）。上限是视口扣掉遮罩留白。
+   */
+  const fitBox = (w: number, h: number): void => {
+    const { vw, vh } = viewBox(spaces(), back);
+    setBox(panel, clampNum(w, Math.min(minW, vw), vw), clampNum(h, Math.min(minH, vh), vh));
   };
 
   const save = (): void => {
@@ -545,8 +553,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     "size",
     (box, dx, dy) => {
       newTick();
-      const { vw, vh } = viewBox(spaces(), back);
-      setBox(panel, clampNum(box.w + dx, minW, Math.max(minW, vw)), clampNum(box.h + dy, minH, Math.max(minH, vh)));
+      fitBox(box.w + dx, box.h + dy);
       place();
     },
     // `dragFloat` 的 `scale` 是「视觉 px → 面板 px」，与存盘同一套。
@@ -569,10 +576,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     ev.preventDefault();
     ev.stopPropagation();
     newTick();
-    const sp = spaces();
-    const { vw, vh } = viewBox(sp, back);
-    const now = measureBox(panel, sp);
-    setBox(panel, clampNum(now.w + dx, minW, Math.max(minW, vw)), clampNum(now.h + dy, minH, Math.max(minH, vh)));
+    const now = measureBox(panel, spaces());
+    fitBox(now.w + dx, now.h + dy);
     save();
     place();
   });
