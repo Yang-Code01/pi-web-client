@@ -12,45 +12,11 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { normVerdict, receiptStarts, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import { fenceBlocks, normVerdict, receiptStarts, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;
 export { normVerdict };
-
-/**
- * 围栏行（行首 ` ``` ` / ` ```json `，允许行尾空白与 CRLF）。
- * 必须带行首锚点：桥端 `parseVerdict` 只认行首围栏，页面在这里放宽会让
- * 「小结 ```json」这种写法被折成卡、桥端却判成没回执。
- */
-const FENCE_OPEN = /^[ \t]*```[^\n]*\r?\n?/gm;
-
-interface FenceBlock {
-  openStart: number;
-  bodyStart: number;
-  closeStart: number;
-  closeEnd: number;
-  closed: boolean;
-}
-
-/** 围栏按行配对：收尾的 ` ``` ` 不能当成下一块的开口。 */
-function fenceBlocks(src: string): FenceBlock[] {
-  const blocks: FenceBlock[] = [];
-  let open: { at: number; bodyAt: number } | null = null;
-  for (const m of src.matchAll(FENCE_OPEN)) {
-    const at = m.index ?? 0;
-    const end = at + m[0].length;
-    if (!open) open = { at, bodyAt: end };
-    else {
-      blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: at, closeEnd: end, closed: true });
-      open = null;
-    }
-  }
-  if (open) {
-    blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: src.length, closeEnd: src.length, closed: false });
-  }
-  return blocks;
-}
 
 export interface ReceiptItem {
   path: string;

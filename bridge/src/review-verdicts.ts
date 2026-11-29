@@ -51,8 +51,7 @@ export function verdictFields(raw: unknown): VerdictFields {
   };
 }
 
-/** 回执 JSON 的开头形状：`{"verdicts":` / `[{"path":` 等，外层嵌套的不算。 */
-export function receiptStarts(src: string): number[] {
+/** 回执 JSON 的开头形状：`{"verdicts":` / `[{"path":` 等，外层嵌套的不算。 */export function receiptStarts(src: string): number[] {
   const re = /[{[]\s*"(?:verdicts|items|findings)"\s*:|\[\s*\{\s*"path"\s*:/g;
   const out: number[] = [];
   for (const m of src.matchAll(re)) {
@@ -65,6 +64,38 @@ export function receiptStarts(src: string): number[] {
     out.push(at);
   }
   return out;
+}
+
+/**
+ * 围栏块。桥端签收与页面折叠必须用同一份配对：都只认行首围栏，
+ * 收尾的 ` ``` ` 不能当成下一块的开口。
+ */
+export interface FenceBlock {
+  openStart: number;
+  bodyStart: number;
+  closeStart: number;
+  closeEnd: number;
+  closed: boolean;
+}
+
+const FENCE_LINE = /^[ \t]*```[^\n]*\r?\n?/gm;
+
+export function fenceBlocks(src: string): FenceBlock[] {
+  const blocks: FenceBlock[] = [];
+  let open: { at: number; bodyAt: number } | null = null;
+  for (const m of src.matchAll(FENCE_LINE)) {
+    const at = m.index ?? 0;
+    const end = at + m[0].length;
+    if (!open) open = { at, bodyAt: end };
+    else {
+      blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: at, closeEnd: end, closed: true });
+      open = null;
+    }
+  }
+  if (open) {
+    blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: src.length, closeEnd: src.length, closed: false });
+  }
+  return blocks;
 }
 
 /**

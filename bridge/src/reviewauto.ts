@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
-import { VERDICT_KINDS, normVerdict, receiptStarts, verdictFields, verdictList } from "./review-verdicts.ts";
+import { VERDICT_KINDS, fenceBlocks, normVerdict, receiptStarts, verdictFields, verdictList } from "./review-verdicts.ts";
 import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
@@ -376,23 +376,12 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   // 围栏按行配对，不能把每一处 ``` 都当开口：收尾的 ``` 同样满足开口样式，
   // 一旦把它当开口，span 会一路盖到全文，把后面合法的裸回执全拉黑。
   // 行首的 ``` 才算围栏，行内的 ``` 是正文引用（why 里的示例）。
-  const blocks: { bodyStart: number; closeStart: number; closeEnd: number }[] = [];
-  let bodyStart = -1;
-  for (const m of raw.matchAll(/^[ \t]*```[^\n]*\r?\n?/gm)) {
-    const at = m.index ?? 0;
-    const end = at + m[0].length;
-    if (bodyStart < 0) bodyStart = end;
-    else {
-      blocks.push({ bodyStart, closeStart: at, closeEnd: end });
-      bodyStart = -1;
-    }
-  }
-  if (bodyStart >= 0) blocks.push({ bodyStart, closeStart: raw.length, closeEnd: raw.length });
+  const blocks = fenceBlocks(raw);
   const tail = blocks[blocks.length - 1];
   // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
   // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
   // 桥却已经按它签收了。
-  const terminal = !!tail && tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "";
+  const terminal = !!tail && tail.closed && tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "";
   const fenced: string[] = [];
   for (const b of blocks) {
     const isTerminal = terminal && b === tail;
