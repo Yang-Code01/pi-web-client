@@ -11,7 +11,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHROME_IDS, chromeFrom, isChromeVisible, isDefaultHidden, labelsOn, narrowForcedVisible } from "../src/chrome.ts";
+import { CHROME_IDS, chromeFrom, isChromeVisible, isDefaultHidden, labelsOn, narrowForcedVisible, uiPrefsFrom } from "../src/chrome.ts";
 
 const TOP = ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira", "mail", "filesearch"];
 const BOTTOM = ["skills", "context", "ext", "attach", "model"];
@@ -105,4 +105,14 @@ test("labelsOn：只有显式 false 算关，其余一律当开（D464）", () =
   for (const v of [undefined, null, true, "false", 0, 1, {}, [], "off"]) assert.equal(labelsOn(v), true, `意外当成关：${JSON.stringify(v)}`);
   // 页面只认一个布尔：桥端文件里没这个键、或桥太旧根本不发，都必须是「显示名称」。
   assert.equal(labelsOn(undefined), true, "旧桥 / 缺键 = 默认开");
+});
+
+test("uiPrefsFrom：hello / ui 两份帧共用这一个入口（D464）", () => {
+  // 工厂存在的理由：以后再加字段只改这里一处，别让两份帧各拼一遍、漏接一份。
+  assert.deepEqual(uiPrefsFrom({ chrome: { terminal: false, nonsense: true }, labels: false }), { chrome: { terminal: false }, labels: false });
+  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true }), { chrome: { peer: true }, labels: true });
+  assert.deepEqual(uiPrefsFrom({}), { chrome: {}, labels: true }, "缺 chrome / labels = 默认（哪颗都画、显示名称）");
+  assert.deepEqual(uiPrefsFrom(undefined), { chrome: {}, labels: true });
+  assert.deepEqual(uiPrefsFrom(null), { chrome: {}, labels: true });
+  assert.deepEqual(uiPrefsFrom({ chrome: "x", labels: "false" }), { chrome: {}, labels: true }, "脏数据一律当默认");
 });

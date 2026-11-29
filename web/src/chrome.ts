@@ -69,7 +69,8 @@ export function narrowForcedVisible(chrome: ChromeState | null | undefined): Chr
   return NARROW_CSS_HIDDEN.filter((id) => chrome?.[id] === true);
 }
 
-/** 页面收到 `hello.ui.chrome` / `ui.ui.chrome` 时归一：未知 id 与非布尔值都不进页面状态。 */export function chromeFrom(value: unknown): ChromeState {
+/** 页面收到 `hello.ui.chrome` / `ui.ui.chrome` 之一时归一：未知 id 与非布尔值都不进页面状态。 */
+export function chromeFrom(value: unknown): ChromeState {
   const out: ChromeState = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return out;
   for (const id of CHROME_IDS) {

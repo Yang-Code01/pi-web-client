@@ -271,7 +271,6 @@ try {
   world.labels = true;
   world.helloLegacy = false;
   pushUi();
-  await page.evaluate(() => document.documentElement.removeAttribute("data-chrome-labels"));
   await page.reload({ waitUntil: "networkidle" });
   await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card for labels");
   await openSession(page, SES.id);
@@ -298,6 +297,15 @@ try {
         ext: one("ext"),
         chip: { w: chip?.offsetWidth ?? 0, parts: chip?.querySelectorAll(":scope > span").length ?? 0 },
         badge: Boolean(document.querySelector('.hint-tools [data-act="ext"] .ext-badge')?.getClientRects().length),
+        // 角标挂在按钮自己的右上角上（不是浮到整个输入框行的角上）：量它相对按钮的位置。
+        badgePos: (() => {
+          const btn = document.querySelector('.hint-tools [data-act="ext"]');
+          const badge = btn?.querySelector(".ext-badge");
+          if (!btn || !badge) return null;
+          const a = btn.getBoundingClientRect();
+          const b = badge.getBoundingClientRect();
+          return { dx: Math.round(b.right - a.right), dy: Math.round(b.top - a.top) };
+        })(),
         docScroll: Math.round(document.documentElement.scrollWidth),
         viewport: Math.round(document.documentElement.clientWidth),
       };
@@ -321,6 +329,7 @@ try {
   await sleep(250);
   s = await shape();
   ok(s.badge, "关掉名称后插件可更新角标照旧画着（角标不是名称）");
+  ok(s.badgePos && Math.abs(s.badgePos.dx) <= 6 && Math.abs(s.badgePos.dy) <= 6, `角标贴在按钮自己的右上角（dx ${s.badgePos?.dx} / dy ${s.badgePos?.dy}）—— 按钮上是 .icon-btn.wide 的 position:relative`);
   ok(await shown(page, SEL.model), "模型 chip 仍然占着位置（没被隐藏）");
 
   // 刷新：hello 带回 labels:false，仍是纯图标。
