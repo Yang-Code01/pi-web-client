@@ -2,8 +2,8 @@
  * Probe D462 补记：自动评审修复轮的回复在对话里长什么样。
  *
  * 以前那条回复整段就是 `{"verdicts":[…]}`，一坨原始 JSON 摊在气泡里（用户截图那种）。
- * 现在：人话小结照常排开，回执折成一张「回执 · 已修 1 · 误报 1 · 不改 1」的卡，
- * 默认收起、点开才看得到原文；老会话里整条只有 JSON 的回复也一样折。
+ * 现在：人话小结照常排开，回执折成一张概览卡 —— 三个大号数字 + 比例条 + 一句话小结，
+ * 细节一行一条（点开看理由），原始 JSON 藏在右上角 JSON 按钮后面；老会话里整条只有 JSON 的回复也一样折。
  *
  * 为什么不起真桥：这里验的是 DOM（哪一段可见、卡有没有收起、普通回答有没有被误折），
  * 跑一轮真自动评审要 ocr + 真模型。用假 WS 把三条 assistant 消息播进去即可。
@@ -158,21 +158,28 @@ try {
     return msgs.map((m) => {
       const body = m.querySelector(".body");
       const fd = m.querySelector(".auto-receipt");
+      const raw = fd?.querySelector(".rc-raw");
       return {
         visible: (body?.innerText ?? "").trim(),
         hasCard: Boolean(fd),
-        cardOpen: fd ? fd.hasAttribute("open") : null,
-        cardTitle: fd?.querySelector("summary")?.textContent?.trim() ?? "",
-        cardRaw: fd?.querySelector("pre")?.textContent?.trim() ?? "",
+        stats: [...(fd?.querySelectorAll(".rc-stat .rc-n") ?? [])].map((n) => n.textContent?.trim() ?? ""),
+        sub: fd?.querySelector(".rc-sub")?.textContent?.trim() ?? "",
+        rows: fd?.querySelectorAll(".rc-row").length ?? 0,
+        firstPath: fd?.querySelector(".rc-path")?.textContent ?? "",
+        cardRaw: raw?.textContent?.trim() ?? "",
+        rawHidden: raw ? Boolean(raw.hidden) : null,
         rawShown: (m.innerText ?? "").includes('"verdicts"'),
       };
     });
   });
 
   const prose = shape[0];
-  check("人话小结那条：有折叠卡", prose?.hasCard === true);
-  check("人话小结那条：默认收起", prose?.cardOpen === false);
-  check("卡的抬头是计数", prose?.cardTitle === "回执 · 已修 1 · 误报 1 · 不改 1", prose?.cardTitle);
+  check("人话小结那条：有回执卡", prose?.hasCard === true);
+  check("默认收起原始回执", prose?.rawHidden === true, JSON.stringify(prose?.rawHidden));
+  check("三个数字是计数", (prose?.stats ?? []).join("/") === "1/1/1", JSON.stringify(prose?.stats));
+  check("副标题是总条数与已修数", prose?.sub === "3 条意见 · 1 条已修", prose?.sub);
+  check("一行一条列细节", prose?.rows === 3, String(prose?.rows));
+  check("第一行是文件路径", prose?.firstPath === "bridge/src/github.ts", prose?.firstPath);
   check("卡里是原始回执", (prose?.cardRaw ?? "").includes('"path": "bridge/src/github.ts"'));
   check("正文看得见小结", (prose?.visible ?? "").includes("第 9 轮 6 条意见全部核实"), prose?.visible?.slice(0, 40));
   check("正文不再摊出原始 JSON", !(prose?.visible ?? "").includes("verdicts"), prose?.visible?.slice(0, 60));
@@ -180,8 +187,9 @@ try {
 
   const legacy = shape[1];
   check("老会话纯 JSON 那条：也折成卡", legacy?.hasCard === true);
+  check("老会话纯 JSON 那条：一行一条", legacy?.rows === 1, String(legacy?.rows));
   check("老会话纯 JSON 那条：没有可见的 JSON 正文", !(legacy?.visible ?? "").includes("verdicts"), legacy?.visible?.slice(0, 60));
-  // 只看 .body 看不到 <summary> 之外的隐藏节点，整条消息扫一遍才证明真的没摊出来
+  // 隐藏元素不进 innerText，整条消息扫一遍才证明真的没摊出来
   check("收起时整条消息里看不到回执原文", prose?.rawShown === false && legacy?.rawShown === false, `prose=${prose?.rawShown} legacy=${legacy?.rawShown}`);
 
   const plain = shape[2];
@@ -210,19 +218,40 @@ try {
   check("流式中：小结已经看得见", live.includes("正在改 3 处"), live.slice(-60));
   check("流式中：回执原文还没摊出来", !live.includes("verdicts"), live.slice(-60));
 
-  // 点开卡：原文出来，抬头数字不变
+  // 留一张卡的近景，人眼复核用
+  await page.locator(".chat-scroll .msg.assistant .auto-receipt").first().screenshot({ path: path.join(OUT, "card.png") });
+
+  // 点 JSON 按钮：原文出来，数字不变
   const firstCard = page.locator(".chat-scroll .msg.assistant .auto-receipt").first();
-  await firstCard.locator("summary").click();
+  await firstCard.locator(".rc-json").click();
   await sleep(200);
   const expanded = await firstCard.evaluate((fd) => ({
-    open: fd.hasAttribute("open"),
-    raw: fd.querySelector("pre")?.innerText?.includes('"verdicts"') ?? false,
+    rawOpen: fd.querySelector(".rc-raw")?.hidden === false,
+    raw: fd.querySelector(".rc-raw")?.textContent?.includes('"verdicts"') ?? false,
+    stats: [...fd.querySelectorAll(".rc-n")].map((n) => n.textContent?.trim()),
   }));
-  check("点开卡能看到回执原文", expanded.open === true && expanded.raw === true, JSON.stringify(expanded));
+  check("点 JSON 能看到回执原文", expanded.rawOpen === true && expanded.raw === true, JSON.stringify(expanded));
+  check("展开原文后数字不变", (expanded.stats ?? []).join("/") === "1/1/1", JSON.stringify(expanded.stats));
+
+  // 点一行展开理由：收起时单行省略，展开后换行
+  const firstRow = firstCard.locator(".rc-row").first();
+  const before = await firstRow.evaluate((r) => ({
+    expanded: r.getAttribute("aria-expanded"),
+    wrap: getComputedStyle(r.querySelector(".rc-why")).whiteSpace,
+  }));
+  await firstRow.click();
+  await sleep(120);
+  const after = await firstRow.evaluate((r) => ({
+    expanded: r.getAttribute("aria-expanded"),
+    wrap: getComputedStyle(r.querySelector(".rc-why")).whiteSpace,
+    open: r.classList.contains("open"),
+  }));
+  check("行收起时理由不换行", before.expanded === "false" && before.wrap === "nowrap", JSON.stringify(before));
+  check("点行展开理由", after.expanded === "true" && after.open === true && after.wrap === "normal", JSON.stringify(after));
 
   // 卡里不能再套一层 `.body`：`.msg.assistant .body` 会同时命中它，多出一层实线内框（#778 第 4 条）。
   const framed = await firstCard.evaluate((fd) => {
-    const pre = fd.querySelector("pre");
+    const pre = fd.querySelector(".rc-raw");
     const cs = pre ? getComputedStyle(pre) : null;
     return { innerBody: Boolean(fd.querySelector(".body")), left: cs?.borderLeftWidth ?? "", top: cs?.borderTopWidth ?? "" };
   });
@@ -245,6 +274,17 @@ try {
     return r.right > innerWidth + 1 || r.left < -1 ? `${r.left.toFixed(0)}..${r.right.toFixed(0)} / ${innerWidth}` : "";
   });
   check("字号 150%：回执卡不出屏", overflow === "", String(overflow));
+  // 深色下再留一张：三套主题共用 token，这里抽查最极端的深色底
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}");
+    p.scale = 1;
+    p.theme = "mac-dark";
+    localStorage.setItem("pi.prefs", JSON.stringify(p));
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".chat-scroll .msg.assistant .auto-receipt", { timeout: 8000 });
+  await sleep(400);
+  await page.locator(".chat-scroll .msg.assistant .auto-receipt").first().screenshot({ path: path.join(OUT, "card-dark.png") });
   check("页面没有 JS 异常", errors.length === 0, errors.slice(0, 3).join(" | "));
 
   await page.screenshot({ path: path.join(OUT, "chat.png"), fullPage: false });
