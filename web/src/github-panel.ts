@@ -564,6 +564,7 @@ export class GithubPanel {
       this.view = "issue";
       this.number = it.number;
       this.issueDetail = null;
+      this.returnTab = this.tab;
       void this.reload();
     };
     return row;
@@ -592,6 +593,8 @@ export class GithubPanel {
       this.view = "pull";
       this.number = pr.number;
       this.detail = null;
+      // 从列表点进去，返回就该回这张列表所在的页签（可能刚在列表里切过）。
+      this.returnTab = this.tab;
       void this.reload();
     };
     return row;

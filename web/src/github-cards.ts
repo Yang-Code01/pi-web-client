@@ -174,7 +174,8 @@ export function githubCards(text: string, hosts: GithubCardHosts): HTMLElement[]
   const links = ghCardLinks(text, repo, hosts.max ?? 3);
   if (links.length === 0) return [];
   // URL 自带仓库，给出的 `仓库#号` 是准的：同一段里已经有这条 PR 的链接时，猜出来的那张不再画。
-  const exact = new Set(ghLinksIn(text).map((l) => `${l.repo.toLowerCase()}#${l.id}`));
+  // 同一个号在 issue 与 PR 上是两条不同的东西：判重键带上 kind，issue 链接不该压掉猜测的 PR 卡。
+  const exact = new Set(ghLinksIn(text).map((l) => `${l.kind}:${l.repo.toLowerCase()}#${l.id}`));
   return links.map((link) => cardFor(link, hosts, exact));
 }
 
@@ -237,10 +238,10 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   /** 号是正文里猜的（`PR #669`）：仓库要会话补全，也得桥确认是真 PR 才留卡。 */
   const guess = link.weak === true;
   /**
-   * 判重集合（`exact`）用的键：**只有仓库与号**，不带 kind —— 猜出来的 `PR #12` 要能和
-   * 正文里那条链接卡对上。别拿它去查 `rowCache`，两个 key 空间不通用。
+   * 判重集合（`exact`）用的键：kind + 仓库 + 号。猜出来的 `PR #12` 要和正文里那条**PR**链接卡
+   * 对上，但不能跟 `/issues/12/` 那条 issue 卡混为一谈。别拿它去查 `rowCache`，两个 key 空间不通用。
    */
-  const dedupeKey = () => `${link.repo.toLowerCase()}#${number}`;
+  const dedupeKey = () => `${isIssue ? "issue" : "pull"}:${link.repo.toLowerCase()}#${number}`;
   /** 标题缓存 / 请求去重的键：带 kind，PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
   const cacheKey = () => cardCacheKey("pull", link.repo, number);
   card.onclick = () => {
