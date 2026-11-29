@@ -1262,13 +1262,6 @@ export class AutoRunner {
   private async beginRound(state: AutoState): Promise<void> {
     if (state.status !== "running") return;
     if (this.holdAfterRound(state, MEMORY_BEFORE)) return;
-    // 「停止」落在收尾途中（推一次可能要几分钟，期间 `step()` 一直在等 busy）：
-    // 修完就停，别再起一轮新的评审去烧 token —— 那正是 stop() 的字面语义。
-    // 要排在轮数上限**前面**：上限与停止同时发生时，「停止」才是用户的最后一条指令。
-    if (state.stopping) {
-      this.stopNow(state);
-      return;
-    }
     // 轮数上限在这里也要查一次：以前只在「有意见」的分支查，两轮都干净但 sha 不同时会开出
     // 第 maxRounds+1 轮 —— 上限实际比设置的多一轮。
     const cap = clampRounds(state.config.maxRounds);
@@ -1351,14 +1344,17 @@ export class AutoRunner {
     if (!findings.length) {
       round.status = "clean";
       this.save(state);
-      if (this.holdAfterRound(state, MEMORY_DONE)) return;
+      // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
+      // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。
       if (signedOff(state.rounds)) return this.settle(state);
+      if (this.holdAfterRound(state, MEMORY_DONE)) return;
       void this.beginRound(state);
       return;
     }
     round.status = "findings";
     this.save(state);
-    if (this.holdAfterRound(state, MEMORY_DONE)) return;
+    // 意见还没交给会话：继续时仍要回到「修这一轮」，不能直接开下一轮。
+    if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
     const fuse = fuseReason(state);
     if (fuse) {
       this.pause(
@@ -1412,17 +1408,19 @@ export class AutoRunner {
       fix.fixed = parsed.verdicts.filter((v) => v.verdict === "fixed").length;
       fix.note = parsed.note;
       this.save(state);
+      // 两家都签收了：交给 settle，别再在这里先按内存闸暂停（会丢掉「接下来该合并」）。
+      if (signedOff(state.rounds)) return this.settle(state);
       // 按了停止：结果照常落盘，但不再签收 / 起下一轮。
       if (this.holdAfterRound(state, MEMORY_DONE)) return;
-      if (signedOff(state.rounds)) return this.settle(state);
       void this.beginRound(state);
       return;
     }
 
     if (dirty) {
       // 按了停止：不提醒、不推、不再起下一轮；这一轮已经拿到的状态原样留在记录里。
-      // 内存闸：这一轮已经改了但没提交，别再发提醒（又是一轮），直接停在这里。
-      if (this.holdAfterRound(state, MEMORY_DONE)) return;
+      // 内存闸：这一轮改了但没提交，不能跳去评下一轮（评的是不含脏改动的 HEAD）；
+      // wait 留成 fix，继续时重走这一轮。
+      if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
       // 工作区还脏着（不管有没有提交）：改了没提交，或者提交了一部分、还留着半截没提交。
       // 两种都不能往下走 —— 推上去 / 开下一轮评的都是**不含脏改动**的 HEAD，签收后合并的
       // 就是个不完整的修复。再提醒一次（只提醒一次，第二次还没提交就停下来）。
@@ -1548,9 +1546,26 @@ export class AutoRunner {
   /** 签收：要么直接结束，要么进合并那一步。 */
   private settle(state: AutoState): void {
     // 按停之后即使两家刚好签收，也不合 PR：停止优先于自动合并。
-    // 内存闸同理：签收也先停，别自动合 PR（等内存恢复、人点继续再合）。
-    if (this.holdAfterRound(state, MEMORY_NO_MERGE)) return;
+    if (state.stopping) {
+      this.stopNow(state);
+      return;
+    }
     const pr = state.config.mode === "pr" ? state.config.pr : 0;
+    // 内存闸：签收也先停，别自动合 PR；但要把「继续就合并」记在 wait 上，
+    // 否则 continue() 会当成轮次空档去开下一轮（到上限就永远合不了）。
+    if (state.pauseAfterRound) {
+      if (!state.config.autoMerge || !pr) {
+        // 没有合并这一步：签收本来就是终点，不用再为内存停一次。
+        state.status = "signed";
+        state.wait = "";
+        this.finish(state);
+        return;
+      }
+      state.wait = "merge";
+      state.merge.state = "waiting";
+      this.pause(state, "memory-2x", MEMORY_NO_MERGE);
+      return;
+    }
     if (!state.config.autoMerge || !pr) {
       state.status = "signed";
       state.wait = "";
@@ -1606,15 +1621,14 @@ export class AutoRunner {
   // ------------------------------------------------------------------ 收尾与工具
 
   /** 一轮结束后的两道闸：按停 > 内存暂停。命中就处理掉并告诉调用方「别再往下走」。 */
-  private holdAfterRound(state: AutoState, memoryReason: string): boolean {
+  private holdAfterRound(state: AutoState, memoryReason: string, nextWait: "" | "fix" = ""): boolean {
     if (state.stopping) {
       this.stopNow(state);
       return true;
     }
     if (state.pauseAfterRound) {
-      // 这一轮已经收尾了（clean/findings/修复完成）：把 wait 清掉，点「继续」才是开下一轮，
-      // 而不是按原步骤把这一轮重跑一遍（修复轮会重复发修复提示词）。
-      state.wait = "";
+      // 这一轮已经收尾了：把 wait 改成下一步该做的事，点「继续」才不会重跑 / 跳步。
+      state.wait = nextWait;
       this.pause(state, "memory-2x", memoryReason);
       return true;
     }

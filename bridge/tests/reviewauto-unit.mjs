@@ -1253,6 +1253,50 @@ await checkAsync("2 倍水位：当前轮跑完再暂停，不取消当前轮", 
   assert.equal(host.cancelled.length, 0);
 });
 
+await checkAsync("2 倍水位落在签收那一轮：继续去合并，不再开一轮", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5, autoMerge: true, maxRounds: 2 }) });
+  await flush(); // A 第 1 轮
+  await finishRound(runner, host, []); // 干净 → 起 B 第 2 轮
+  assert.equal(runner.get(S).rounds.length, 2);
+  assert.equal(runner.pauseForMemory(), 1);
+  await finishRound(runner, host, []); // B 也干净，同一 sha → 两家签收
+  let st = runner.get(S);
+  assert.equal(st.status, "paused");
+  assert.equal(st.reasonCode, "memory-2x");
+  assert.equal(st.wait, "merge", "继续时该去合并，不能当成轮次空档");
+  assert.equal(st.merge.state, "waiting");
+  const runs = host.runs.length;
+  assert.equal(runner.continue(S).ok, true);
+  await flush();
+  assert.equal(host.runs.length, runs, "继续是去合并，不是开第 3 轮");
+  assert.ok(host.prompts.some((p) => p.includes("合并")), "发了合并提示词");
+  assert.ok(host.grants.some((g) => g && g.pr === 5), "合并前重新授权");
+});
+
+await checkAsync("2 倍水位落在没提交的修复轮：继续重走这一轮", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]); // 有意见 → 发修复提示词
+  host.state.running = false;
+  host.state.dirty = true; // 改了但没提交
+  assert.equal(runner.pauseForMemory(), 1);
+  runner.tick();
+  await flush();
+  let st = runner.get(S);
+  assert.equal(st.status, "paused");
+  assert.equal(st.reasonCode, "memory-2x");
+  assert.equal(st.wait, "fix", "继续时要回到这一轮的修复，不是评 HEAD");
+  const runs = host.runs.length;
+  assert.equal(runner.continue(S).ok, true);
+  await flush();
+  st = runner.get(S);
+  assert.equal(st.wait, "fix");
+  assert.equal(host.runs.length, runs, "没有跳到下一轮评审");
+});
+
 await checkAsync("停止与轮数上限同时发生：停止优先", async () => {
   const host = makeHost();
   const runner = new AutoRunner(host);

@@ -4816,6 +4816,7 @@ async function main(): Promise<void> {
           }
           case "review.auto.update": {
             const session = String(msg.sessionId ?? "");
+            const updateId = String(msg.updateId ?? "");
             const models = msg.models;
             const input: { models?: { a: { provider: string; model: string; label: string }; b: { provider: string; model: string; label: string } }; maxRounds?: number } = {};
             if (models && typeof models === "object") {
@@ -4828,7 +4829,8 @@ async function main(): Promise<void> {
             }
             if (msg.maxRounds !== undefined) input.maxRounds = Number(msg.maxRounds);
             const out = autoRunner.update(session, input);
-            send({ type: "review.auto", sessionId: session, state: out.state, error: out.error, code: out.code });
+            // 回带 updateId：页面靠它认出「这是保存的回执」，而不是任意一轮的状态广播。
+            send({ type: "review.auto", sessionId: session, state: out.state, error: out.error, code: out.code, updateId });
             return;
           }
           case "review.auto.stop":

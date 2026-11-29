@@ -544,7 +544,7 @@ export class App {
   /** 用户在自动评审跑着时按了发送、并在确认框里选了「接管」：这一下不再弹第二次。 */
   private autoTakeover = false;
   /** 编辑自动评审后等桥回一帧：回执到了才说「已更新」，别抢在保存前报成功。 */
-  private autoUpdatePending: string | null = null;
+  private autoUpdatePending: { sessionId: string; id: string } | null = null;
   /** 定时补问一次：页面重连后没人触发重画时，光靠 render 里的自愈等不到下一次重画。 */
   private reviewRetryTimer: number | null = null;
   /**
@@ -2894,11 +2894,16 @@ export class App {
         const state = (msg.state ?? null) as AutoStateView | null;
         if (state) this.reviewAutoStates.set(sessionId, state);
         else this.reviewAutoStates.delete(sessionId);
+        const updateId = String(msg.updateId ?? "");
+        const ack = this.autoUpdatePending;
         if (msg.error) {
-          if (this.autoUpdatePending === sessionId) this.autoUpdatePending = null;
+          // 只有本次 update 的回执才清掉 pending；别的广播 / 别的请求出错不能替它收尾。
+          if (ack && ack.sessionId === sessionId && updateId && ack.id === updateId) this.autoUpdatePending = null;
           this.flashToast(String(msg.error), true, 8000);
         }
-        if (this.autoUpdatePending === sessionId && sessionId === this.currentId && !msg.error) {
+        // 桥每次状态迁移都会广播 review.auto；必须用 updateId 认出「这是 update 的回执」，
+        // 否则跑着的任意一轮推进都会被当成保存成功。
+        if (ack && ack.id === updateId && ack.sessionId === sessionId && sessionId === this.currentId && !msg.error) {
           this.autoUpdatePending = null;
           this.flashToast(tr("已更新后续轮次"), false, 4000);
         }
@@ -20783,7 +20788,9 @@ export class App {
       where,
       canMerge,
       mode: editing ? "edit" : "start",
-      cur: live?.cur ?? 0,
+      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 而新的一条是从第 1 轮开始的。
+      cur: editing ? live?.cur ?? 0 : 0,
       onPick: (slot) => {
         // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
         this.openModelSheet(false, {
@@ -20795,11 +20802,14 @@ export class App {
         if (editing) {
           // 只发桥端接受的字段：模式 / 范围 / 自动合并都不在这张窗里改。
           sheet.close();
-          const pending = this.currentId;
+          const pending = this.currentId
+            ? { sessionId: this.currentId, id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
+            : null;
           this.autoUpdatePending = pending;
           this.socket.send({
             type: "review.auto.update",
             sessionId: this.currentId,
+            updateId: pending?.id ?? "",
             models: values.models,
             maxRounds: values.maxRounds,
           });
