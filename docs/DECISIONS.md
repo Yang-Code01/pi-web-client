@@ -9313,6 +9313,15 @@ if (stop >= 0) {
 
 **验证计划。** 单测：排班与签收状态机（改动作废双签、误报签收、跳过不计签收）、回执解析（合法 / 缺字段 / 混杂自然语言 / 完全没有）、熔断两条线、起点 sha 的 range 升级。端到端探针（真桥 + 假 `ocr` + 假 `PI_BIN`）：一轮干净 → 两家签收 → 停止；一轮有意见 → 折成轮次卡发出 → 假 agent 回执「已修」→ push 被授权放行 → 第二轮干净 → 结束；按停 → 评审立即 cancel、修复轮跑完；关页面（关 ws）后 job 继续、重开接回；热部署换脑后 job 仍在（照 D446 的 `test:review-swap` 抄）；checks 红 → 暂停 + 三颗按钮；工作区模式第二轮评的是「起点..HEAD」而不是空 diff。守卫：`npm --prefix web run typecheck`（i18n + viewport）、`npm --prefix bridge run typecheck`。
 
+**补记（2026-11-29，用户截图：「自动Review 的 ai 回复内容格式很奇怪」）。** 第 3 条的回执协议只写了「强制最后一段固定 JSON」，提示词又把它收成「最后**只输出一个 JSON 对象**，不要解释、不要寒暄」；第 8 条只把**注入的提示词**折成轮次卡，「agent 的回复照常展开」—— 于是修复轮的回复就是截图里那一坨 `{"verdicts":[{"path":…}]}`。解析要的是数据，人要看的是小结，这两件事被压在同一条消息里了。
+
+1. **提示词不再要求整条只有 JSON**（`bridge/src/reviewauto.ts` `fixPrompt()`）：先写 2–4 行中文小结（改了哪些、哪条判误报 / 不改、跑了什么检查、提交推送号），然后 ```json 围栏里一个回执对象（`verdicts[]` + `note`）。verdict 的三值规则不变。
+2. **回执在对话里折成卡**（`web/src/receipt.ts` + `web/src/chat.ts`）：围栏回执与小结切成两段 —— 小结照常 markdown，回执折成「回执 · 已修 3 · 误报 2 · 不改 1」的卡（默认收起，点开是格式化原文，判定按 `normVerdict` 归一后计数）。与「折回」/ 技能组同一套折叠语言。
+3. **向后兼容**：除围栏外还认「整条只有 JSON」与「JSON 贴在小结末尾」两种老形状，历史会话里的回复同样折起来；普通回答里的 JSON 示例不折（至少要有一条带 `path` 或已知 verdict，且必须延伸到文本结尾）。
+4. **解析端一行不改**：`parseReceipt` 本来就是从文本里找第一段配平 JSON，包不包围栏都能认；`normVerdict` 顺手补 `wont-fix`。
+
+**验证。** `web/tests/receipt-unit.mjs`（9 例：围栏、老形状、尾部、围栏后还有话、普通示例不折、对象映射、`items`、字符串里的花括号、空形状）；`probes/auto-receipt-chat.mjs`（假 WS 播三条 assistant：小结+围栏 / 纯 JSON / 普通示例，断言卡默认收起、正文无 `"verdicts"`、点开见原文、150% 字号不出屏；把 `chat.ts` / `styles.css` stash 后 build 跑红，恢复后跑绿）；`bridge/tests/reviewauto-unit.mjs` 补提示词断言（`2–4 行中文小结`、```json、不再出现「只输出一个 JSON」）。
+
 ## D463 每一扇窗口都能拉大小并记住（`#755`）：右下角一只抓手，只记宽高
 
 **问题。** 网页里几乎每个窗口的宽高都是写死的：设置 720、模型 720、后台任务 760、上下文 1360、上下文洞察 1320、子窗 520，以及邮箱 / Jira / 记录 / 文件控制台 / 系统管理那几套三栏控制台 —— 全都只带一个 `max-height`，宽高由样式表一次定好。用户想把窗口拉开看全内容，**没有任何手段**。而能拉的那四扇（终端、文件预览、表格浮窗、幻灯片浮窗）各自一套实现、四个存储键：终端 `pi.termGeom` 记 `l/t/w/h`、预览 `pi.viewerW` 只记宽度、表格与幻灯片各一个键，拖拽骨架还是两份（`app.ts` 的 `dragTerm` 与 `floatwin.ts` 的 `dragFloat` 逐行几乎一样）。
@@ -9348,9 +9357,189 @@ if (stop >= 0) {
 
 **代价。** ① 42 扇窗的底栏整体左移 10px，是一处看得见的视觉变化（留了截图）。② 三栏控制台与瀑布流（邮箱 / Jira / 记录 / 文件控制台 / 插件市场 / 技能商店）对宽高敏感，拉大拉小后要逐扇看一眼。③ 终端从自带实现换成公共骨架，是这次回归面最大的一处 —— 虽然逻辑等价（移动 / 右下角 / 顶边三条手势的参数照抄）。
 
-## D465 聊天里的 issue 卡片也进右栏：面板分 PR / Issue 两页签，详情只读，交接只预填（用户 2026-11-29「issue 卡片点开后也能够预览」/ #769）
+## D464 菜单行 hover 成强调色实底时，行内自己也换了颜色的小字一起换墨水（用户 2026-11-29 截图「选中后，字内容看不清」）
 
-**编号。** 起笔时 main 尾部是 D463，本来自报 D464 —— 但 `fix/menu-hover-ink` 已经先用掉（11e1a780），本条改 **D465**；合入时若又被占就顺延。
+**问题。** 菜单 / 浮层统一打标 `data-mac-surface="menu"`，`mac.css` 那条 `:is(button,[role="menuitem"]):hover` 把整行涂成 `var(--accent)`、字换成 `var(--accent-ink)` —— 但只换了按钮**自己**的 `color`。行内自己写了颜色的东西不继承：Jira「交给 agent」菜单的 `.handoff-label`（`--text`）+ `.handoff-hint`（`--faint`）、提醒清单的 `.remind-row-body`（`--dim`）+ `.remind-row-meta`（`--faint`）+ `.remind-outcome`（`--ok`）。深色主题 + 绿色强调色实测：标题 1.86:1、副标题 1.27:1、提醒正文 **1.02:1**（正文与底色几乎同亮）、时间 1.27:1。已读行 `.remind-row.settled` 还带 `opacity: .62`，整行的底色与字一起洗淡，降到 1.0–1.2:1。
+
+**决定。**
+
+- **一条兜底规则**挂在 `mac.css` 那条 hover 规则后面：`[data-mac-surface="menu"] :is(button,[role="menuitem"]):not(:disabled):hover * { color: inherit }`。所有后代一起跟到强调色上的字色，不逐个点类名 —— 项目里已经有「18 + 5 个类名的两张名单」这个教训（#644），以后往菜单行里塞新的小字不用再回来补名单。
+- **行内自带不透明背景的表单控件不跟**：`[role="menuitem"]:hover :is(input, textarea, select) { color: var(--text) }`。置顶菜单「重命名」的就地输入框 `.pm-input`（`pinmenu.ts:72` 建、`styles.css:3819` 定样式：底 `--panel`、字 `--text`）就在一行 `button.pm-item.editing` 里，它没坐在强调色面上；跟着换成 `--accent-ink` 就是深字压深底 —— 深色主题 + 绿色强调色实测 **1.07:1**（评审提出，探针变异验证的也是 1.07）。虽然特异性与兜底那条同级（都是 3 个属性/类层），但它多一个元素层、又写在后面，所以稳赢；以后遇到另一种自带底色的控件再补进这条。
+- **语义图标同步退回文字色**：`.ico-danger / .ico-warn / .ico-ok` 加进 `styles.css` 里那串 `--ico-tint: currentColor` 名单（那段注释本来就写着「新的实心强调色面记得也加进这一串」）。
+- **压暗的菜单行 hover 时回满**：`opacity: 1` 写进同一条 hover 规则。0.62 / 0.72 的透明度会把「实心强调色 + 字」一起洗淡，hover 之后比不 hover 还难认；macOS 的菜单也不把悬停那一行dim着。`:not(:disabled)` 把失效行（`.remind-row.missing`）留在外面 —— 那种行没有 hover 面，本来就该是灰的。
+- **不改成半透明强调色、也不把菜单 hover 换成 `--panel-2`**：macOS 菜单就是实心强调色 + 反相字，改了等于把这个风格本身拆掉；修的是「只有一半字跟着换」。
+
+**守卫。** 新探针 `probes/menu-hover-ink.mjs`：真桥 + 真 Chromium，Jira 的几个 HTTP 口在浏览器层拦成假数据，把两处真的 hover 起来（Jira 交接菜单的第一项、提醒清单里未结算的一行、点成已读之后再 hover 一次），量**每个自带文字的元素**在它自己那层底色上的对比度。底色从 body 往下按 src-over 叠 `backgroundColor`，字色把祖先（含自己）的 `opacity` 乘进 alpha —— 偏保守（真实底色更暗、对比更高）。四组：mac-dark/midnight/light 配绿（用户截图那颗，深字 ink）+ mac-dark 配默认蓝（白字 ink 的一侧），每条 ≥ 3:1。修前这些字实测 1.00–1.86:1（标题 1.86、副标题 1.27、提醒正文 1.02），修后 **88 条全绿**（绿底深字 8.32、绿底白字 4.40、蓝底白字 3.65）。第四组量的是笔记 / 出错记录里那个「交给 agent」（`.note-handoff`，`notesheet.ts:1313` 的 `handoffMenu()`，出错记录的按钮也走它）—— 那扇要桥里先有一条笔记或一条失败账本才有按钮，所以在真页面里**逐字照抄那段标记**注入一支静态浮层：要验的是 `notes.css:471` 的 `.note-handoff button:hover { background: var(--line-soft) }` 会不会盖掉 mac 那条强调色 hover（特异性 0,3,3 : 0,2,1，不会），以及 `.handoff-label` / `.handoff-hint` 在这层实底上真的换了墨水；第五段是同一套注入法验 `.pin-menu` 的「重命名」行（`input.pm-input` 的字要仍等于 `--text`、对比度 ≥ 3）—— 去掉上面那条例外规则后这一段当场红（字 `rgb(29,29,31)` / 底 `rgb(35,35,37)` = 1.07:1）。每段的“量到几处字”都单独断言（`items.length >= N`），选择器一改到量不到东西就红，不会一条断言都不跑而静默全绿。回归：`reminders` / `mac-dialogs` / `mac-chat`（整页扫对比度 < 2）/ `queue-tabs-contrast` / `pin-menu-archive-repaint` / `term-shell-menu` 全绿。
+
+**顺带发现（不在这次范围）。** `jira-handoff-name` 与 `notes-handoff` 在 main 上就已经是红的：两个探针的 `/api/jira/**` 兜底回 `{}`，而 `jira.ts:1555` 的 `recentUnread()` 直接读 `this.recent.mentions.items.filter` —— `items` 是 undefined 就抛，面板停在半画状态，`.jira-issue` 永远不出现。桥自己的 `/api/jira/recent` 总是带 `items`，所以用户侧碰不到；要修的话是「探针补上真形状」+「`recentUnread` 加个 `?? []`」两件小事。
+
+**可改。** ① 已读行的 `.62` 是既有设计（灰着表示处理过），这次只是 hover 时让位；想让它平时也没那么淡，另调。② `color: inherit` 把行内所有小字拉成同一个墨色，副标题与正文就只靠字号/字重区分；若哪天要「悬停时副标题仍淡一档但读得出」，改成 `color-mix(in srgb, var(--accent-ink) 72%, var(--accent))` 这种也行，地板仍是 3:1。
+
+## D465 随手问（抽屉）改用左缘一条竖条拉宽，高度永远归样式表（D463 的补丁）
+
+**问题。** D463 写下「抽屉也一样能拉宽：同一只抓手，横向拖就改宽」，实测不成立。随手问是贴在右边、`height: 100%` 的满高抽屉，右下角那只角走的是 `fitBox(w+dx, h+dy)`：横拖时 `dy` 是 0，它照样把 `box.h + 0` 写进 inline `height` 并摘掉 `max-height` —— 抽屉当场缩成半截悬在右侧（实测旧记忆 `{w:700,h:300}` 打开后 700×300，而它本该满高）。它不是「拖歪了才半截」，是每次横拖都写。
+
+**决定。**
+
+- `attachWindowGeom(id, { …, edge: "left" })`：抓手从右下角挪到**面板左缘一条与面板等高的竖条**（`.win-grip win-grip-x`），`cursor: ew-resize`、`aria-orientation: vertical`、文案「拖动左缘调整宽度（双击复原）」；方向键同样只改宽（← 更宽、→ 更窄），Enter / 双击复原。
+- 只拉宽的那条路**从不写高度**：`fitWidth()` 每次先 `clearBox(panel)`（宽、高、`max-height` 一起摘）再写宽，所以旧版本在这扇窗上存过的 `h` 也不生效、不用迁移（那条记录要等下一次真拉出宽度时被 `{ w }` 整条覆盖）。`apply()` 在 `edge: "left"` 时只认 `geom.w`，`save()` 只写 `{ w }`。
+- 宽度**只在真改过时落盘**：抓手按一下就松、纯纵向拖、↑/↓（含 Shift 加大步）都不该把当前宽度记成用户的记忆（要么只是样式表默认值，要么是 `apply()` 按视口夹过的值 —— 后者存回去就是永久丢掉原来那个更大的记忆）。`save()` 拿「按下那一刻的宽度」比，相等就直接返回；只有真变了、且不等于样式表基准宽才写 `{ w }`（拉回默认宽则 `clearGeom`）。`wireGripKeys` 里 `dx === 0` 也直接当没按过。
+- 抓手位置仍在遮罩空间里按面板 rect 摆（`left/top/height` 都除以遮罩缩放），宽度归 CSS 的 `--win-grip-x: 12px`；中间那道 3×46 的圆角短竖条默认半透明露着（全藏起来没人知道这儿能拉），悬停 / 拖动 / 聚焦变强调色。
+- 宽度下限从 480 降到 360（高度下限不再有意义，占位保留）。随手问是窄聊天栏，480 在小屏上已经拉不动。
+
+**为什么。** ① 抽屉的高度不是「用户的尺寸」而是壳的一部分 —— 它满高贴着视口，任何写死的高度都只是把它挂到半空。② 抽屉的边界在左边：右缘就是屏幕右缘，抓它等于抓不到；左缘那 12px 正好是它和内容之间的缝，拖它就是在改「抽屉占多宽」。③ 键与既有记忆格式不动（D463 的 `pi.dialogGeom`），退回旧构建时宽度照样认得，只是高度会被旧版本写回去 —— 可接受，旧版本里那扇窗本来就能拉高。
+
+**守卫。** ① `web/tests/dialog-geom-browser.mjs` 第 4b 段：带 `win-grip-x`、`aria-orientation=vertical`、`cursor: ew-resize`、拖动全程都是左右箭头、抓手贴左缘且与面板等高、斜着左拖 (−160,+120) → 620×800 变 780×800 且 inline 高度为空、只落 `{w:780}`、重开按记忆铺宽、旧记忆里的 `h` 被忽略仍满高、双击复原成样式表宽度、复原后条目删除、↑/↓（含 Shift）既不落盘也不写 inline 宽、← 仍是 +16、抓手上一按一松不覆盖被视口夹小的旧记忆。② `bridge/tests/scratch-ui.mjs` 真界面 5 条：`.win-grip-x` 在左缘且与 `.scratch-sheet` 等高、真鼠标左拖 160 宽度 +160、高度不变、`pi.dialogGeom.scratch` 里只有 `w`、关了再开宽度还在、双击复原。③ 把 `dialoggeom.ts` / `wingrip.css` / `scratch.ts` 三处改动 stash 掉重跑 ①：7 条当场红（含「旧记忆 h 被忽略：700×360」），说明守卫抓得住这次的问题。
+
+**代价。** 抽屉上不再有右下角那只角 —— 「从右下角拉高」这个手势在随手问上消失了；它本来是满高的，拉高只会得到空白。其它窗口不受影响（`edge` 缺省即旧行为）。
+
+## D466 随手问的正文按面板宽度重排：列表的列钉成 `minmax(0, 1fr)`，markdown 块级元素补一套自己的画法（用户 2026-11-29 截图「回复内容没有根据我的窗口大小重新动态调整，反而出现了左右横拉条。非常影响阅读」）
+
+**问题。** 随手问里的回复整段不换行，长句被面板右边缘裁掉，列表底下多一条横向滚动条。探针量出来的数：`.scratch-list` 的 `clientWidth` 是 618，可每一行宽 682、正文墨迹到 1471（列表右缘 1398）。两处叠加才这样：① `.scratch-list` 只写了 `display: grid` 没写列，那条隐式 auto 轨按 max-content 长，只要正文里有一块不可断的东西（代码块的一行、宽表、大图），**整列**都跟着变宽，于是每一行都按那个宽度排版；② `.sc-text` 是给纯文本用的 `white-space: pre-wrap`，助手那条明明是 `renderMarkdown` 出来的 `<p>/<ul>/<pre>/<table>`，却一条块级规则都没有（聊天区的 `.msg .body pre { overflow-x: auto }`、`.md-table { overflow-x: auto }`、`img { max-width: 100% }` 全都管不到它）。
+
+**决定。**
+
+- `.scratch-list` 与 `.sc-row` 都写 `grid-template-columns: minmax(0, 1fr)`，`.sc-row > .sc-text { min-width: 0 }`：列永远只有面板那么宽，格子里的内容再宽也只在自己框里滚。这与 `.sheet` 已有的「列也钉住，不然隐式 auto 轨按 max-content 长」是同一条规矩。
+- `.sc-text.md` 加进聊天区那几组 markdown 选择器，不另抄一份：`p/ul/ol/pre/code` 在 `.msg .body` 那组（777 一带），`table/th/td`、`.md-table`、`blockquote`、`img`、`hr`、`li.task`、`h3-h6` 在 `.msg .body, .md-doc` 那组（2661 一带）。随手问自己只留一条 `.sc-text.md { white-space: normal }` —— pre-wrap 只给用户气泡那种纯文本用。
+- 没抽公共类（没把 `.md-body` 挂到两处）：只往既有选择器组里加一个容器，对话区自己的声明一条没改、也不新增一层类名。
+
+**为什么。** 这不是「某个回答太长」的个案：任何一次带代码块/表格/链图的回答都会把整块列撑开，而用户的直觉是「按窗口宽度重排」。修在列上（结构）能挡住所有未来内容，修在块级样式上（外观）让本该自己滚的东西自己滚 —— 只修其中一条都会留下另一种形态的横拉。
+
+**守卫。** `probes/scratch-wrap.mjs`（`npm run probe:scratch-wrap`，桩桥 + 真 Chromium）：桩回答里同时放长列表项、带长 URL 的段落、宽表、无断点的代码行，在 1400px / 900px / 900px+150% 字号三档量 `scrollWidth ≤ clientWidth`、每行不出右缘、长列表项与长段落真的换行（≥2 行）、`pre` 自己横滚、表格不出右缘。把 `styles.css` 的这次改动 `git checkout` 掉重跑：三档全红，第一项就是 `scrollWidth=714 clientWidth=618`。
+
+**代价 / 可改。** 现在两边共享同一组规则：改聊天区的 markdown 排版会同时改到随手问（这正是想要的，但改的时候要想到宽 360 的窄面板）。真到了需要两边不同尺度的那天，再抽 `.md-body` 并给随手问覆盖。
+
+## D467 运行态状态行只留「路径 chip + 转圈 + 中断」，悬停详情退场
+
+**问题。** composer 下面那行在运行时一直挂着「思考中 / 正在执行 bash · 43秒」，鼠标停在文字上还会弹一张展示工具、参数、输出、思考尾部的卡（Q-017/Q-029）。可同一份实时信息在右栏「执行 → 现在」已经有了一整块（`execNowCard()`），状态行只是复述；而且它占着一整行宽度，每个字都在动，光标停在那一带时还会自己弹卡。
+
+**决定。**
+
+- 运行态只剩三样：路径 chip（含分支标）、绿色转圈、`中断` 按钮。状态文字、秒数、整张 `.act-pop` 悬停卡删除；`act-text`/`act-time` 只在等待态出现。
+- 等待态（等你回答上面的问题 / 等你批准）不动：仍画静态圈 + 文案 + 秒数 + 中断 —— 那是全屏唯一一句「它在等你」。启动态（pi 正在启动 + 撤回）同样不动。
+- 一并清掉只喂这张卡的本地状态：`App.activity`、`App.stepCount`、`FrameView.activity/stepCount`（帧表 `pi.status` 不再写它们）、`ChatView.liveInfo()/live/compactArgs()`，以及 `app.ts` 里只被卡用的 `oneLine()/tailText()`。永久删除，不加设置开关（用户明说不要开关）。
+- 状态行按「mood」重建而不是每秒重建节点：`box.dataset.mood` 只在 `busy` / `wait` 之间切换时 `replaceChildren`，等待态的秒数仍由 1 秒闹钟原地更新。
+
+**为什么。** ① 一处实时详情就够了，右栏那张卡本来就能看到工具、参数、输出与思考，状态行那一行纯属重复。② 每次 delta 都会改文字、每秒都改秒数，等于用一整行的重排换一句读不完的话。③ 少一份 `live` 快照就少一处「流式输出在内存里再抄一遍」——`chat.ts` 不再为悬停卡保留 2000 字的输出尾巴。
+
+**守卫。** `probes/composer-busy-row.mjs`（新，桩桥）：运行中 `.act-spin` 恰一枚、无 `.act-text`/`.act-time`/`.act-pop`、圈的描边色等于行色且等于 accent、行高 <40；点 `中断` 桥收到 `abort`；`approval.add` 后切到 `.hint-status.busy.wait`，文案「等你批准」、有秒数、圈 `animation-name: none`；`approval.remove` 后文案与秒数一起消失。另改 `probes/round1-ui.mjs`、`probes/round15-git.mjs` 里依赖旧文字的断言，删掉 `probes/round11-liveinfo.mjs`（专测悬停卡）。
+
+**代价。** 不看右栏的人失去了「现在在跑哪个工具」的一眼可见性——要点开「执行 → 现在」。这是用户选定的方向：他们要在 composer 上方删掉这一块。
+
+## D468 文件搜索三列表头可点排序：排序是「列 + 方向」的状态，带词时靠内存重排换全局有序（#777）
+
+**问题。** Everything 面板（`filesearch.ts`）只能按名字升序：`sort` 在 :177 写死成常量、发查询时一路透传到桥；三颗 chip（`sortChip`）只是把同一个键重设一遍。更糟的是带搜索词时结果**根本不全局有序** —— `fileindex.ts` 的 `query()` 按「前缀命中的行 → 名字子串的行 → 路径子串的行」三段 push，每段自己的 `ORDER BY`，段间不重排，于是命中「前缀」的那两条永远排在更旧的那条前面。第三件：目录的 mtime 在扫描时被故意跳过（省掉一万次 lstat），全盘库里目录的修改时间全是 0 —— 按时间排会把所有目录钉在最前或最后。
+
+**决定。** 排序是一个永远有值的 `{ col, dir }`：
+
+- **表头就是唯一的排序入口**，chip 退场（两处入口要同步高亮，用户第一轮访谈就否掉了 chip）。`位置` 列不做按钮 —— 没有 path 索引，空查询按路径排 = 2M 行临时 B 树，对照 :571 那条「路径子串要全表扫，~1 s 同步阻塞桥」。
+- **每颗表头常驻一个 ⇅**，选中的列换成 ▲/▼ 并染强调色；`aria-sort` 写在 **`role="columnheader"` 的格子上**（挂在 `<button>` 上读屏器不理），且只给选中的那一列写。用户原话（paraphrased）：「每个支持排序的需要显示排序状态，让用户一看就知道能点击排序」—— 常驻字形比只在 hover 时出现的那套更稳，也是第二轮样张里他选的那张（D 方案）。窄版（<620px）里三个按钮排成一条**独立的排序条**（列表里的位置/大小/时间三列仍然藏掉，表头不能跟着藏，否则默认的「修改时间」就成了一个点不到的隐藏列）。
+- **首次点某列的方向按列给出**：名称 ↑、大小 ↓、修改时间 ↓（点「大小」的人不是要看最小文件）；同列再点反转。选择记在 `localStorage` 的 `pi.filesearch.sort` 键里（`mtime:desc` 这种），从没选过时默认 `mtime:desc`；坏值回落默认且不写回。
+- **目录与文件严格按列混排**（Everything 风格），不做目录置顶；目录的体积列显示「—」。目录的体积一律记 0（扫描与 watcher 两个写入点同一口径），所以**按体积升序时目录自然排在最前** —— 那是「按列混排」的结果，不是置顶；反方向时它自然落到最后。
+- **名称保持码位序**（nlow 就是 lower(name)，走索引；「file10 在 file2 前面」不引入自然排序）。
+- **桥端**：协议加 `dir`；白名单与方向回落只写在 `fileindex.ts` 的 `normalizeSort()` 一函数里（列回落 `name`、方向按列给默认：名称 ↑、大小/时间 ↓），`index.ts` 只是转手，别在别处再写一份；`ORDER BY` 只拼白名单字面量、方向同理；带词时每段取 `limit+offset+1`，跨段去重后在内存里按「列 + 方向、同值按路径」重排再切 `offset..offset+limit` —— 牺牲「前缀命中优先」换全局有序，几百行排序几毫秒。顺带修好带词时 **offset 被忽略** 的老缺陷。
+- **目录 mtime 补真值**：扫描循环对所有条目统一 lstat（目录 size 仍写 0），旧库靠 meta 标记 `dir_mtime_v1` 在 `open()` 之后后台只 stat `is_dir=1 AND mtime=0` 的行（200 条一批 keyset 翻页、每批 publish），左栏索引区显示「补目录时间 N%」，**不阻塞查询**。用户显式选了这条（另一条是「升级不补、等下次全盘扫描」）。
+
+**为什么。** ① 一列一个排序键、不拼 `, path` 兜底：第二排序键会让 SQLite 报 `USE TEMP B-TREE FOR LAST TERM`，2M 行全表排。② 全局有序必须离开 SQL 做：三段查询无法用一条 ORDER BY 表达（除非 UNION ALL 包一层，那又是临时表），而结果集被 limit 卡在几百行以内，内存排序最便宜。③ 排序只改一列，索引扫描直接出正反序，`explain()` 六种组合全是 `SCAN files USING INDEX idx_files_{nlow,size,mtime}`。④ 目录 mtime 是「按时间排」的前提，但它是可以用后台慢慢补的派生数据 —— 卡在打开那一刻做就变成阻塞。
+
+**守卫。** `bridge/tests/fileindex.mjs` 加 9 条：三列×两方向单调且重复查询一致、带词跨段有序（前缀命中的两条比子串那条旧，重排前是「200、100、300」）、同值按路径字典序、带词 offset 取页 = 全量 slice、越界回空、两方向 explain 都不走 `idx_files_vol` 且空查询无 TEMP B-TREE、目录采到真 mtime（size 仍 0）、老库升级回填 + 进度收起 + 再开不重补。`probes/filesearch.mjs` 第 2e 段：三颗表头都在、位置列不是按钮、默认 mtime 降序（从 `[role='columnheader']` 读 `aria-sort`）、点大小后最大文件在首行、再点反转、没选中的列不带 `aria-sort`、目录体积是「—」，第 2d 段验窄版表头仍有三颗按钮，第 5 段顺带验刷新后排序还记得。**另修探针本身两处陈旧断言**（Ctrl+Enter 后预览是层叠在面板之上的，面板不关；「打开目录」同样是压在面板上、面板留着当返回 —— 两条在 main 的旧构建上也跑不过）。
+
+**代价。** 带搜索词时不再「前缀命中优先」；表头三处比原来三颗 chip 细一档（小号大写字距）；窄版（<620px）列表只留名称一列，大小/时间/位置都得靠表头那条排序条去点，排序条本身挤在一行里、跟下面的行不再逐列对齐。
+
+**可改。** ① `FIRST_DIR` 里名称给 ↑ 是猜的；② 补目录时间的进度只在左栏一行、没有暂停按钮；③ 同值 tie-break 用的路径字典序可以换成大小写不敏感。
+
+## D469 界面元素加一颗「显示名称」：关掉只留图标，顶栏与输入框下沿同一档（#773，用户记录 2026-11-29「是否显示名称，默认打开，关掉只显示图标」）
+
+**现状。** 顶栏那 9 颗永远是「图标 + 文字」，「文件管理器」一颗就 90px，屏幕不宽时这一排把会话名与标签行挤没；窄到 560px 以下才靠一条 `@media` 把文字收掉，宽屏永远收不回来，也没得选。输入框下沿更极端：技能 / 上下文 / 插件 / 文件四颗只有文字、一枚图标都没有，想省空间只能把整颗关掉 —— 关掉就没入口了。
+
+**决定。**
+
+- 外观 →「界面元素」的预览下方那条工具行里加一颗拨杆「显示名称」（挨着「预览宽度 桌面 / 手机 390」）。拨下去同一秒预览里就能看到效果。
+- 值存在桥端 `ui.json` 的 `labels`，与「哪颗显示」那份 `chrome` **同一份文件、同一条 `ui.set` 广播**。语义也同一套：**键缺失 = 显示**（默认），`false` = 关；回默认 = 删键（`null`）。落盘只在关掉时写 `labels:false`，文件里不出现「等于默认」的值。
+- 管谁：顶栏 9 颗的 `.lb`、下沿那 4 颗按钮的文字。**不**管模型 chip（模型名 / 档位 / 上下文档是状态不是名字）、角标（内网通未读、记录待处理、插件可更新数）、`释放会话`（不在 `chrome` 表里，文字是句子），也不管左栏 / ★ 行 / 标签行 / 底部 tab。
+- 形状：关掉后两处都收成 28px 方块 —— 把 560px 那条规则从媒体查询里提出来，与 `html[data-chrome-labels="off"]` 并列（一条样式两种触发；CSS 没法把媒体查询并进选择器，所以那四条声明在两处逐字相同，探针两档都量）。
+- 下沿那 4 颗**固定带图标**（`sparkle` / `checklist` / `box` / `clip`）：开着名称时也画成「图标 + 文字」，切换只让文字进出，形状与位置不跳。
+- 窄屏 ≤560px：下沿也收方块（原来靠 `flex-wrap` 换行硬撑，手机上那行本来就挤）。
+- 设置页预览跟着收（顶栏那半与下沿那半的 `.pv-name` 一起隐），**开关墙的方块名保留** —— 那是设置项的名字，不是界面上的名称。
+- 页面对这枚设置的**全部输出是一个根标记** `data-chrome-labels="off"`（与 #292 的 `data-chrome-narrow` 同一族，别混）：样式据此收字，渲染点不各拼一遍条件。`labelsOn()` 是那一份纯函数（只有显式 `false` 算关），与 `chromeFrom()` / `isChromeVisible()` 同住页面那份 `chrome` 模块。
+- 「记录」那颗不受影响：`paintNotesBadge()` 本来就是 `replaceChildren(图标)`，它从来就没有文字。
+
+**为什么。** ① 这套形态本来就在跑（窄屏那排已经纯图标），缺的只是宽屏上的一条开关；做成「宽屏也照窄屏画」是一条选择器，而不是第二套渲染。② 模型 chip 与角标不跟着收：它们承载的是状态 —— 收了就丢信息（「现在用哪个模型、上下文还剩多少、有几条没读」一眼看不到）。③ 下沿四颗固定带图标，是为了让切换只改变「有没有字」，不改按钮的形状与位置；不带的话同一颗按钮在两种状态下看起来像两件东西。④ 设置页预览跟着收：预览是真顶栏的缩略画，不跟着收等于说谎；开关墙是「找不到按钮时的兜底」，名字必须留着。
+
+**取舍。** ① 默认外观也变了：下沿四颗从纯文字胶囊变成「图标 + 文字」的方块按钮（不然切过去是换了一整套东西）。② 关掉后顶栏是一排同形方块，靠图形辨认；产物（`layers`）与文件管理器（`folder`）本来就容易混，560px 那条「只留产物」的规则照旧。③ 一份桥上偏好、所有设备同一套，没有每设备覆盖。
+
+**守卫。**
+
+- `bridge/tests/chrome-prefs.mjs`：`labels` 缺省为开；只认布尔（`"false"` / 非布尔 patch 被忽略）；`false` 落盘、`true` / `null` 把键删掉；与 `chrome` 同住一份文件、`labels` 不进 `chrome` 字典；`hello` 与 `ui` 广播都带回；公网连接同样先要 step-up。
+- `web/tests/chrome-unit.mjs`：`labelsOn(undefined / null / true / "false" / 0 / 1 / {} / [])` 全是开，只有 `false` 是关。
+- `probes/chrome-sheet.mjs`：拨杆在预览下方那行工具里、不在开关墙里、默认打开；点一下发 `{labels:false}` 且不碰 `chrome`、根标记出现、预览里只剩模型 chip 的名字（它是信息不是名字）、开关墙名字照旧、真顶栏那颗 78 → 28（**布局 px**：`#app` 上有 zoom，视觉 px 量出来是 35）、模型 chip 没被收成方块；再点回 = 删键，两边都复原；断桥时拨杆真 `disabled`。
+- `probes/chrome-topbar.mjs`：默认壳下关掉后每颗 28px、整排 530 → 224px（探针按上下界断言：≥500 → ≤245）、`title` / `aria-label` 仍在、只是收字不藏按钮、页面不横向溢出；打开回来宽度与文字都回原样。
+- `probes/chrome-bottom.mjs`：名称开着时下沿四颗都是「图标 + 文字」（63px）；关掉后四颗 28×28、文字 `display:none`、图标还在、模型 chip 仍六段信息、插件可更新角标照旧、刷新后仍关；390px 视口下名称为开也是 28px。
+- `bridge/tests/chrome-ui.mjs`：真桥 + 真页面，`ui.set {labels:false}` 后根标记在、顶栏那颗 28px、`ui.json` 里真的写成 `labels:false`、刷新后 hello 带回仍是关。
+
+**不做。** 不给「释放会话」配图标；不让它管左栏 / ★ 行 / 标签行 / 底部 tab；不做第三态（「跟随窗口宽度」）；不动 560px 阈值与 `chrome` 的可见性语义；不做每设备覆盖。
+
+**顺带修的两条假红。** `probes/chrome-bottom.mjs` 在 main 上本来就是红的：① 设置页签早改名成「插件与 MCP」，探针还在点「扩展与 MCP」；② #384 之后下沿多了一颗「上下文」，而「五颗全关 → 整行收起来」那段只关四颗。两条都在这条里改掉（与 `labels` 无关，只是同一份探针）。
+
+## D470 自动评审合并这一步先解冲突：checks 只挡 CI，冲突交给会话解完再合；只删本次新建的检出
+
+**问题。** D462 第 15 条把「PR mergeable」也做成合并前的硬闸：`checksGate` 见 `mergeable === false` 就暂停。可 base 一旦往前走，任何改过 `docs/DECISIONS.md` 尾部、`CHANGELOG.md` 顶部这类「人人往里追加」位置的分支都会变成 CONFLICTING —— 而两家模型签收的是**改之前**那份 diff，冲突本身通常只是编号顺延。结果是自动评审跑完十几轮、两家全签收，卡在最后一步等人手工解冲突（#779 的现场：`docs/DECISIONS.md` 两侧都在文件末尾追加 D 条目，`gh pr merge --merge` 报 "the merge commit cannot be cleanly created"，REST 也回 405 "Pull Request has merge conflicts"）。
+
+**决定。**
+
+- `checksGate` 不再因为 `mergeable === false` 判死，只对 checks（未跑完 / 没过 / 没读全）说不；有冲突时 `note` 写明「交给合并那一步先去解」。
+- `mergePrompt` 从「只做合并这一件事」改成一条有序流程：①`gh pr view --json state,mergeable,isDraft,baseRefName`；state=MERGED 就跳到验合，draft 停下报告，UNKNOWN 隔几秒重查；②只有 CONFLICTING 才解冲突，**不 `cd`**：每条 git 命令都带 `git -C <config.cwd>`（shell 的 cwd 不保证跨调用保留，`cd` 进别处会把 base 合进别的检出），路径与分支名统一单引号包裹（`'` 转义成 `'\''`），分支名只挡「转义也救不了」的四种（空 / 开头是 `-`（会被 git 当选项）/ 含 `..` / 含控制字符）后就不拼命令、直接停并给出删检出步骤（headRefName 是 PR 作者可控的，双引号挡不住 `$(…)` / 反引号；但别按 ASCII 白名单卡，`feat/修复`、`release@2` 这类合法名字会被误伤）—— `git -C <cwd> fetch origin <base>` + `git -C <cwd> merge origin/<base>`，按语义解（文档 / 编号类按 AGENTS.md 与 `docs/agents` 的约定，D 编号被占就顺延并同步改引用），解不了 `git -C <cwd> merge --abort` 后停下报告；解完在检出的子 shell 里跑与冲突文件相关的 typecheck / 单测，**至少真跑过一项且通过**（仓库没有任何可跑的检查时不自动合：停下报告、把合并在检出里留着），不过就停下、不推不合，过了 `git -C <cwd> add -A` 把解完的文件入索引（冲突时索引里还是 unmerged，不 `add` 直接 commit 会报 "Committing is not possible because you have unmerged files"）、再 `git -C <cwd> commit --no-edit`、最后 `git -C <cwd> push origin <branch>`；③无冲突直接往下；④推过代码就先 `gh pr checks --watch` 等新一轮 checks 跑完（有失败就停下报告；仓库没接 CI 不算「全绿」，只靠第 2 步真跑过的本地检查拦着，一项都没跑成就停下报告），再等 mergeable 重算成 MERGEABLE 才 `gh pr merge --merge`，被 ruleset 报 base branch policy 时改走 `gh api -X PUT .../pulls/N/merge -f merge_method=merge`；⑤`gh pr view --json state` 为 MERGED 才算合上；⑥**只有 `config.created === true`（`ensureCheckout` 本次新建的那份检出）才删**：先 `pwd -P` 看会话自己开在哪（不在里面才删），优先 `node <repo>/tools/worktree-remove.mjs <cwd>`；**没有脚本就停下报告、留着，不给裸 `git worktree remove`**（它会在 Windows 上顺着指向主检出的 junction 删掉主检出的依赖），不加 `--force`，删不掉就报告并留着。
+- 限时授权与审批闸都得认 `git -C <路径> push`：`bridge/ext/grant-match.ts` 的 `PUSH` 允许夹**任意多个** `-C`（git 接受重复写法，只认一个就是后门），每个路径都要与授权仓库**按 common dir 判同一个仓库**（同一 worktree 算同仓，仓库里另 clone 的一份 / 子模块不算，路径前缀不算数），引号里带转义这种解析不干净的路径直接拒；`bridge/ext/approval-gate.ts` 的「推送到远端」规则同样认带 `-C` 的写法 —— 只认裸 `git push` 等于给「换个写法推」留后门。
+- `AutoConfig` 新增 `created: boolean`（旧状态 / 半截写入由 `normalizeAuto` 补 `false`），启动时写入 `ensureCheckout().created`，非 PR 模式恒 `false`；远端与本地分支都不删。
+
+**为什么。** ①把「合并」当成一步有副作用的工作，而不是一条命令：冲突、ruleset 拒合、检查回归都是这条路正常会遇到的岔口，让会话在岔口上走完，比把控制权丢回给人再点一次「继续」便宜。②解冲突后先跑检查是唯一能自证没错的办法：merge 之后的 diff 已经不等于两家签收的那份，至少让 typecheck / 单测兜住机械错误。③删除范围必须窄：会话常常就开在那条 PR 的检出里（截图里是 `F:/pi-web-client-wt/feat/composer-status-row`），删掉会话的 cwd 会把正在跑的任务弄断；原本就有的检出也可能有人正用着。只删「本次评审自己建、又确认合完了」的这一份，其余一律留着并报告。
+
+**代价 / 可改。** 解出来的冲突不再经过第二轮双模型评审（那会多烧一轮 token），正确性由检查与合并后的 main 承担；`gh pr merge` 仍可能因为分支保护（必需 review、必需签名）失败，那种情况给的是报告，不是自动绕规则。
+## D471 输入框下沿那行不再无故换行：状态行只预留「省略不掉」的宽度（用户 2026-11-30 截图「明明下方技能按钮，离左边还有空间，但是 chat 框下面的分支等信息和技能却不在同一行，换行了，导致很丑」）
+
+**现状。** `.composer .hint` 是 `flex-wrap: wrap` 的一行：左边 `.hint-status`（目录 / 分支 chip、运行中加转圈和「中断」、等你批准再加文案和秒数），右边 `.hint-tools`（技能 / 上下文 / 插件 / 文件 / 模型 chip / 释放会话，右对齐）。状态行当时是 `flex: 1 1 260px`。
+
+**为什么看着丑。** 换行只看每段的**假设主尺寸**（`flex-basis`），跟能不能收缩无关：状态行哪怕实际只有 130px，判定时也按 260px 算。于是「130 + 8 + 775 = 913 < 982」这种明明放得下的行，被算成 1043 放不下，整排按钮落到第二行；第二行又是 `justify-content: flex-end`，左边空出一大截 —— 就是用户看到的那张图。
+
+**决定。** `flex: 1 1 min-content`。`min-content` 恰好是这条线的下界：目录 chip 里的路径自己带省略号（`min-width: 0` + `text-overflow: ellipsis`），能收到几十像素；转圈和「中断」收不了。放不下时工具行照旧落到第二行右对齐（那是窄屏本来就要的排法），状态行独占第一行、不被压扁。
+
+**为什么不是别的两种写法。** ① 留在 260px：就是这次的 bug —— 任何「自然宽度够、但 260 + 工具行不够」的宽度都会无故换行，窗口随右栏展开收窄时最容易撞上。② 改成 `flex: 1 1 0`（或 `auto`）：`0` 会让状态行被工具行压到只剩几十像素，chip 与「中断」溢出自己的盒子（探针实测 1600px 溢出 40px、1440px 溢出 117px）；`auto` 会把目录 chip 的整条路径当成需求（nowrap，真实路径能到几千像素），于是永远换行。③ 把 `.hint` 改成两条轨的 grid：确实不会换行，但真放不下时它不会把工具行让下去，而是把状态行压成一条缝 —— 比换行更难看，也毁掉了窄屏右对齐那一版。
+
+**取舍。** 状态行不再「保证至少 260px」：等你批准那种长文案在窄窗口里会更早落到第二行（文案本身有省略号，不会撑破）。其余观感全是改善：同一行里状态贴左、按钮贴右，中间的空隙留在该留的那一侧。
+
+**守卫。** `probes/hint-row-wrap.mjs`（新，桩桥 + 真 Chromium，跑前先 `npm run build:web`）：三段状态（运行中 / 空闲 / 等你批准）× 九档视口逐档量 `slack = .hint 内容宽 - (状态行子元素自然宽度和 + 8 + 工具行宽)`，`slack >= 0` 时两段必须在同一条 flex 线（比**中心**，不比 `top`：空闲时状态行只有一颗 chip，两段高度不同，`align-items: center` 会让 `top` 差几像素）；另有一条恒成立的「状态行子元素不许溢出自己的盒子」。同一份探针用 `HINT_CSS='.composer .hint-status{flex:1 1 260px}'` 能在改后的构建上复现原症状（4 处红），用 `flex:1 1 0` 会红在溢出那一条（6 处）—— 两个被否掉的写法都留着回放能力，不用改文件。极窄（560 / 390px）那两档只断言「换行允许、但不许横向溢出 composer」。
+
+**可改。** ① 若以后状态行真需要「至少 N px」，用 `min-width` 而不是 `flex-basis`：`min-width` 参与断行但不会凭空多占。② 第二年若还想让第二行左对齐（而不是贴右），改 `.hint-tools` 的 `justify-content` 即可，与本条无关。
+## D472 首帧就在 `<head>` 里挂主题：深色用户打开内网通不再先闪一下白屏（用户报障 2026-11-29「有时候打开会闪一下白屏」）
+
+**现象。** 打开内网通（顶栏那颗，弹框里是 `/peer` 这个独立文档），深色主题下会闪一下白的，**有时候**才有。逐帧采样（`probes/first-paint.mjs`）：
+
+- 未修：首帧 `data-theme` 还是 null，画下去是 `#f5f5f7`；内网通的列表栏底色是 `--panel`，浅色下就是 **`#ffffff`** —— 截图读中心像素实测 `255,255,255,255`。
+- 不卡网络时错 2–5 帧（16–60 ms）；把 JS bundle 卡住 200 ms，错 15/25 帧、连续 ≈217 ms；卡 400 ms 时 ≈464 ms。**「有时候」就是这个竞态**：慢一档就看得见，快一档刚好被跳过。
+- 主界面（`/`）同一个窗口：冷启 / 刷新时错 14/32 帧 ≈216 ms。
+
+**根因。** 颜色 token 的唯一真源 `theme-tokens.css` 里，`:root` 是 **Mac 浅色**（这是刻意的：脚本没跑起来之前别让浅色用户先闪一下黑），深色 / 午夜蓝挂在 `:root[data-theme=…]` 上，而 `data-theme` 只有 `bootTheme()` 会挂 —— 它在 `main.ts` 顶部，可它前面还有整张模块图（内网通那份 bundle 到 `md.ts` / 表格 / 主题 / i18n 全拉进来）。CSS 是 render-blocking、ESM 不是：**样式已经生效、`data-theme` 还没到**的这一帧，画的就是 Mac 浅色。
+
+**为什么不是别的地方。** 三条都实测过（同一套探针的早期版本，结论留在 PR 里）：
+
+1. **不是 iframe 自己先画白。** 外层是一块深色 sheet、把 `/peer` 的 HTML 卡住 800 ms 再逐帧读像素：iframe 那块始终是 sheet 的玻璃色（`29,35,48`），文档到达之后才换成页面自己的底 —— Chromium 不会在子文档首帧之前涂白。
+2. **不是浏览器缓存 / `no-store`。** `/peer?v=…` 每次都重取 HTML 是事实（那是为了不吃旧 bundle 哈希），但它只影响「慢到哪一档」，不是白的来源：不卡网络也照样错 2–5 帧。
+3. **不是内网通独有的。** 主界面同一段窗口、同一套机制，只是它一般只加载一次，而内网通每开一次都是新文档。
+
+**决定。**
+
+- 两个页面（`web/peer.html`、`web/index.html`）在 `<head>` 最前面放一段**阻塞的**内联脚本：照同一份 `pi.prefs` 读出 `theme`，是深色就把 `data-theme` 与行内 `color-scheme: dark` 先挂上；`bootTheme()` 跑起来之后原样覆盖，认不出的 id（老版本存的七套配色主题）什么都不做，交给 `migrateThemePrefs()`。
+- `paintTheme()` 里补一句 `html.style.removeProperty("color-scheme")`：**行内那份只该活到主题真正落地**。留着它的话，运行中换主题（主界面改外观 → `storage` 事件 → 内网通重画）会被旧值盖住：`data-theme` 换了、画布与表单控件还是上一套明暗。
+- 浅色不设：`:root` 就是浅色，写进去等于把「默认」变成「显式」，将来默认变了会跟着错。
+
+**为什么是内联脚本而不是别的。** `<script type="module">` 与 `bootTheme()` 都是延迟执行的，救不了这一帧；纯 CSS 又没法读 `pi.prefs`（`@media (prefers-color-scheme)` 跟的是系统，不是本应用选的）。内联脚本是这一帧里唯一能跑的东西。代价是主题 id 在 HTML 里手抄了一份 —— 由 `web/tests/theme-unit.mjs` 一条测试对着 `THEME_IDS` / `themeInfo().light` 核，漏一套新的深色主题、或者多抄一个浅色 id 都会红。
+
+**取舍。** ① 深色用户首帧拿到的是「深底 + 默认蓝强调色」，强调色要到 `bootTheme()` 才换成他自己那颗 —— 这一帧里页面上还没有任何内容（骨架是 JS 画的），看不出色差。② 老版本存的七套配色主题（`dusk` / `fjord` …）首帧还是浅色，`bootTheme()` 迁移过来之后才对 —— 一次性、且这些人本来就刚升上来。③ 主界面这扇现在也顺手治了：冷启 / 刷新不再先白一帧。
+
+**验证。** `node probes/first-paint.mjs`（`npm run probe:first-paint`）：两个页面 × 三套主题（直接取 `theme.ts` 的 `THEME_IDS` / `themeInfo().light`，加新的深色主题自动多测一遍）× 3 轮，逐帧断言「实际画下去的颜色」与主题同明暗（body 底 → html 底 → 画布 `color-scheme`，与浏览器叠层同序），外加一段「运行中深 → 浅」检查行内值有没有残留。数字参数先校验（`--rounds 0` / 非数字当场 exit 2），一轮没跑成不算通过。默认卡 JS 200 ms（不卡的话这个竞态可能被跳过，探针会假绿）：main 上 4 处红（两个页面 × `mac-dark` / `mac-midnight`，每次 14–15 帧 ≈217 ms），这条分支上全绿；`--delay 2000` 也全绿。`node --experimental-strip-types --test web/tests/theme-unit.mjs`（新增一条核 id 表）、`node bridge/tests/peer-ui.mjs`、`node --experimental-strip-types --test bridge/tests/window-title-unit.mjs web/tests/window-title-unit.mjs` 通过。
+## D473 聊天里的 issue 卡片也进右栏：面板分 PR / Issue 两页签，详情只读，交接只预填（用户 2026-11-29「issue 卡片点开后也能够预览」/ #769）
+
+**编号。** 起笔时 main 尾部是 D463，本来自报 D464 —— 但 `fix/menu-hover-ink` 已经先用掉（11e1a780），改 D465；合并前 main 又涨到 D472（含另一条 D465「随手问拉宽」），本条顺延为 **D473**。
 
 **问题。** D400/#661 把 PR 链接做成了「点开在右栏里看」，但同一张卡上 issue 与 commit 仍是 `window.open` —— 一段正文里 issue 号出现得比 PR 还多，每次点都是一次离开对话、再回来找刚才读到哪。
 

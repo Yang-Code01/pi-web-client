@@ -18,9 +18,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, readJson, readJsonChecked, statePath, writeJson } from "./paths.ts";
+import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictList } from "./review-verdicts.ts";
+import type { VerdictKind } from "./review-verdicts.ts";
 import { sessionKey } from "./review.ts";
 import type { ReviewLang } from "./review.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
+
+// 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
+// 这里只 import 来用，不再转导一遍（转导出来也没人引，还会让人以为页面引的是本文件）。
 
 // ---------------------------------------------------------------------------
 // 类型
@@ -55,6 +60,11 @@ export interface AutoConfig extends AutoScope {
    * 里提交、桥却在主检出里找 commit。
    */
   cwd: string;
+  /**
+   * 这份检出是不是本次自动评审新建的（`ensureCheckout().created`）。只有它会在合并成功后
+   * 交给会话删掉；原本就有的检出、以及 agent 自己的会话目录，一律留着（D470）。
+   */
+  created: boolean;
   /** 要改的那条分支（PR 模式 = PR 的 head）。 */
   branch: string;
   /** 这个仓库的 `owner/name`（从 origin 认，认不出空串）：限时授权拿它拒掉同名别仓。 */
@@ -66,8 +76,6 @@ export interface AutoConfig extends AutoScope {
   baseSha: string;
   lang: ReviewLang;
 }
-
-export type VerdictKind = "fixed" | "false-positive" | "wontfix";
 
 export interface Verdict {
   path: string;
@@ -102,7 +110,7 @@ export interface AutoFix {
   nudged?: boolean;
 }
 
-export type RoundStatus = "running" | "clean" | "findings" | "failed" | "skipped";
+export type RoundStatus = "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
 
 export interface AutoRound {
   /** 从 1 开始。 */
@@ -125,6 +133,10 @@ export interface AutoRound {
   ms: number;
   /** 失败原因 / 「判为误报」这类一句话。 */
   note: string;
+  /** 评审 worker 给的错误码（`child_failed` / `child_no_output` / `start-failed` …）：失败时页面要能说出原因。 */
+  errorCode?: string;
+  /** worker 给的错误原文；老记录没有。 */
+  error?: string;
   fix?: AutoFix;
   /** 收尾时要打上去的标记（修掉的 → 接受，误报 → 误报）。 */
   marks: { key: string; mark: ReviewMark }[];
@@ -149,6 +161,8 @@ export interface AutoState {
   reasonCode: string;
   /** 按了「停止」但还在等修复轮跑完（D462 第 13 条）。 */
   stopping: boolean;
+  /** 内存到 2 倍水位：当前这一轮跑完再暂停，不中途取消（只影响下一轮）。 */
+  pauseAfterRound: boolean;
   startedAt: string;
   endedAt: string;
   tokens: number;
@@ -169,7 +183,7 @@ export interface AutoHost {
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
   /** 评审 run 现在到哪了（进度帧那份；没有进度就看记录）。 */
-  progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number } | null;
+  progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number; errorCode?: string; error?: string } | null;
   cancel(repo: string, session: string, runId: string): void;
   /** 会话：在不在跑、发一句话、最后一条 assistant 文本、这一轮有没有报错。 */
   session(id: string): {
@@ -217,6 +231,10 @@ export const MIN_ROUNDS = 2;
 export const NUDGE_GRACE_MS = 2 * 60 * 1000;
 /** 换脑后等壳里的会话被认领进来的宽限（`activate` 比 `resume` 晚几秒；超了才判「会话没了」）。 */
 export const SESSION_GRACE_MS = 60 * 1000;
+/** 2 倍水位暂停的三句固定理由（避免同一句在四五个收尾分支里各写一遍）。 */
+const MEMORY_DONE = "内存到了水位的 2 倍，自动评审停在这一轮之后";
+const MEMORY_NO_MERGE = "内存到了水位的 2 倍，自动评审停在这一轮之后（没有合并 PR）";
+const MEMORY_BEFORE = "内存到了水位的 2 倍，自动评审先停在这里（没有取消这一轮）";
 /** 合并那句话发出后，至少等这么久再去问 PR 状态（prompt 可能还排在会话的队里）。 */
 export const MERGE_MIN_WAIT_MS = 15 * 1000;
 export const MAX_ROUNDS_CAP = 30;
@@ -229,6 +247,17 @@ export function clampRounds(n: unknown): number {
   const v = Math.floor(Number(n) || 0);
   if (!Number.isFinite(v) || v < MIN_ROUNDS) return DEFAULT_MAX_ROUNDS;
   return Math.min(MAX_ROUNDS_CAP, v);
+}
+
+/**
+ * 运行中改轮数：不能低于**已经开始的轮次**（那等于改历史），也不能低于双签的 2 轮。
+ * 与新起一条时的 `clampRounds` 分开：那边 `1` 要退回默认 10，这边 `1` 是「这一轮结束就停」。
+ */
+export function clampRoundsForEdit(n: unknown, cur: unknown): number {
+  const floor = Math.max(MIN_ROUNDS, Math.floor(Number(cur) || 0));
+  const v = Math.floor(Number(n) || 0);
+  if (!Number.isFinite(v) || v <= 0) return floor;
+  return Math.min(MAX_ROUNDS_CAP, Math.max(floor, v));
 }
 
 /** 第 n 轮用哪个槽：A 先，之后交替（D462 第 1 条）。 */
@@ -289,20 +318,22 @@ export interface AutoCheck {
  * 合并前的 checks 闸。
  *
  * 与右栏 PR 详情**同一口径**：一条检查都没有（仓库没接 CI）算过；有就一律要求 success。
- * `mergeable === false` 直接不过；`null`（GitHub 还在算）不当「能合」也不当「不能合」——
- * 真去合并那一步会自己报错并停下来，不在这里提前否定。
+ * `mergeable === false`（有冲突 / 被锁）**不再在这里判死**（D470）：合并那一步会先 `git merge
+ * origin/<base>` 解冲突、跑检查、再合；它真解不了会在会话里停下并报告。`null` 同理不预判。
+ * 这里只管 checks —— 那是解冲突也补不出来的东西。
  * `truncated` = checks 没读全（翻页中途出错 / 到页数上限）：那就不能说「全绿」。
  *
  * 判定写在这里（而不是脑的 `prChecks` 里），是因为它曾经拿一份**没有 `checks` 字段**的
  * PR 结构去读：`info.checks` 恒为 `undefined`，于是「CI 没过」静默判成「没有 checks」。
  */
 export function checksGate(checks: readonly AutoCheck[], mergeable: boolean | null, truncated = false): { ok: boolean; note: string } {
-  if (mergeable === false) return { ok: false, note: "PR 现在合不了：有冲突或者被锁住了" };
   if (truncated) return { ok: false, note: "checks 没读全（翻页中途出错），看不出是不是全绿" };
   const bad = checks.filter((c) => c.state !== "success");
   if (bad.length) {
     return { ok: false, note: `${bad.length} 个 check 没过：${bad.slice(0, 3).map((c) => `${c.name}（${c.state}）`).join("、")}` };
   }
+  // 冲突 / 锁交给合并那一步去解（D470）：它解不了会停下报告，比在这里提前否定多一条出路。
+  if (mergeable === false) return { ok: true, note: "PR 有冲突：交给合并那一步先去解" };
   return { ok: true, note: checks.length ? `${checks.length} 个 check 全过` : "没有 checks" };
 }
 
@@ -338,37 +369,6 @@ export function scopeForRound(config: AutoConfig, n: number): AutoScope {
   return { ...base, mode: "range", base: config.baseSha, target: "HEAD" };
 }
 
-const VERDICT_KINDS: VerdictKind[] = ["fixed", "false-positive", "wontfix"];
-
-/** 把模型回执里那些宽松写法归一：`false positive` / `false_positive` / `FP` 都算误报。 */
-export function normVerdict(raw: unknown): VerdictKind | "" {
-  const t = String(raw ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-");
-  if (VERDICT_KINDS.includes(t as VerdictKind)) return t as VerdictKind;
-  if (["fp", "falsepositive", "误报", "invalid", "no"].includes(t)) return "false-positive";
-  if (["fix", "fixed", "修了", "已修", "done", "yes"].includes(t)) return "fixed";
-  if (["skip", "wontfix", "won-t-fix", "不改", "不值得改", "later"].includes(t)) return "wontfix";
-  return "";
-}
-
-/**
- * 从一条 JSON 里挑出 verdicts 数组（容忍模型少写一层、或者键名变体）。
- *
- * 参数是 `any`：这是模型写的自由文本解析出来的 JSON，进来时形状完全未知，
- * 只能逐层 `Array.isArray` 探。**出去**以后一律按 `Verdict` 收口，`any` 不出这个函数。
- */
-function verdictList(raw: any): any[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (Array.isArray(raw.verdicts)) return raw.verdicts;
-  if (Array.isArray(raw.items)) return raw.items;
-  if (Array.isArray(raw.findings)) return raw.findings;
-  if (raw.verdicts && typeof raw.verdicts === "object") return Object.values(raw.verdicts);
-  return [];
-}
-
 /**
  * 解析修复轮的回执。
  *
@@ -379,33 +379,37 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   const raw = String(text ?? "");
   if (!raw.trim()) return { ok: false, verdicts: [], note: "" };
   const candidates: string[] = [];
-  for (const m of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(m[1]);
-  // 没有围栏（或围栏里不是我们要的形状）：从后往前，给每个 `{` 找配对的 `}` 再试一次。
-  // 不能「就近找左括号」—— 那样会先撞上数组元素 `{"path":…}`，永远拼不出外层对象。
-  const starts: number[] = [];
-  for (let i = raw.length - 1; i >= 0 && starts.length < 40; i--) if (raw[i] === "{") starts.push(i);
-  for (const start of starts) {
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
-    for (let i = start; i < raw.length; i++) {
-      const ch = raw[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === "\\") esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
-          candidates.push(raw.slice(start, i + 1));
-          break;
-        }
-      }
-    }
+  const spans: { from: number; to: number; terminal: boolean }[] = [];
+  // 围栏按行配对，不能把每一处 ``` 都当开口：收尾的 ``` 同样满足开口样式，
+  // 一旦把它当开口，span 会一路盖到全文，把后面合法的裸回执全拉黑。
+  // 行首的 ``` 才算围栏，行内的 ``` 是正文引用（why 里的示例）。
+  const blocks = fenceBlocks(raw);
+  const tail = blocks[blocks.length - 1];
+  // 提示词要求回执是「回复的最后一段」，页面同样要求围栏后面没有任何内容。
+  // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
+  // 桥却已经按它签收了。漏写收尾 ```（流式被截断）时后面本来就没东西，按末尾处理：
+  // 页面 receiptIn 的 dangling 分支会折它，桥不认的话用户就看到「卡已出现、这轮没签收」。
+  const terminal = !!tail && (tail.closed ? tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "" : true);
+  const fenced: string[] = [];
+  for (const b of blocks) {
+    const isTerminal = terminal && b === tail;
+    // 非末尾围栏里的 `{` 不当裸 JSON 起点：那等于绕开上面那条口径，页面又不会折它。
+    // 末尾围栏仍允许兜底去捞（body 可能尾逗号之类解析不了，但里面的对象还能救）。
+    spans.push({ from: b.bodyStart, to: isTerminal ? b.closeStart : b.closeEnd, terminal: isTerminal });
+    if (isTerminal && b.closeStart > b.bodyStart) fenced.push(raw.slice(b.bodyStart, b.closeStart));
+  }
+  candidates.push(...fenced.reverse());
+  // 没有围栏（或围栏里不是我们要的形状）：一遍扫出顶层 JSON（O(n)），从后往前试，
+  // 取的是**最后**一份：正文先贴一份形似回执的示例、真正的回执裸写在后面时，别拿示例签收。
+  // 每个 range 都是配平好的最外层值，内层 [{"path":…}] 不会混进来把 note 吃掉。
+  for (const range of topLevelJsonRanges(raw).slice().reverse()) {
+    // 同样要求顶到结尾：页面 receiptIn 对裸回执也是 parse 到结尾才认。
+    // 带尾巴的即使能解析也不签收，免得桥已收、页面却把原文摊在气泡里。
+    // 末尾围栏里兜底捞出来的那份例外：它后面本来还隔着收尾的围栏行。
+    const inFence = spans.some((s) => s.terminal && range.start >= s.from && range.start < s.to);
+    if (!inFence && raw.slice(range.end).trim()) continue;
+    if (spans.some((s) => !s.terminal && range.start >= s.from && range.start < s.to)) continue;
+    candidates.push(raw.slice(range.start, range.end));
   }
   for (const text of candidates) {
     // `any`：这是模型自由文本里抠出来的 JSON，形状未知，逐层探（`verdictList` 才是收口的地方）
@@ -415,18 +419,13 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
     } catch {
       continue;
     }
-    const list = verdictList(parsed);
+    const list = verdictList<Record<string, unknown>>(parsed);
     if (!list.length) continue;
     const verdicts: Verdict[] = [];
     for (const item of list) {
-      const v = normVerdict(item?.verdict ?? item?.result ?? item?.status);
-      if (!v) continue;
-      verdicts.push({
-        path: String(item?.path ?? item?.file ?? "").trim(),
-        line: Number(item?.line ?? item?.startLine ?? item?.start_line ?? 0) || 0,
-        verdict: v,
-        why: String(item?.why ?? item?.reason ?? item?.note ?? "").trim(),
-      });
+      const f = verdictFields(item);
+      if (!f.verdict) continue;
+      verdicts.push({ path: f.path, line: f.line, verdict: f.verdict, why: f.why });
     }
     if (!verdicts.length) continue;
     return { ok: true, verdicts, note: String(parsed?.note ?? parsed?.summary ?? "").trim() };
@@ -482,6 +481,8 @@ export function markerLine(kind: "round" | "merge", a: number, b = 0): string {
   return kind === "round" ? `${AUTO_MARK} round=${a} findings=${b}` : `${AUTO_MARK} merge pr=${a}`;
 }
 
+const SUMMARY_LANG: Record<ReviewLang, string> = { zh: "中文", en: "英文", ja: "日文" };
+
 /**
  * 注入会话的修复提示词（D462 第 3 条）：逐条意见 + 规矩 + 最后那段固定 JSON 回执。
  * 开头必须是 `AUTO_MARK`：页面靠它把这段折成一张轮次卡。
@@ -526,20 +527,86 @@ export function fixPrompt(o: {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
     lines.push(`- 提交完把它推上去：\`git push origin ${config.branch}\`（自动评审只核对远端，不代推）。`);
   }
-  lines.push("- 最后**只输出一个 JSON 对象**，不要解释、不要寒暄，形状：");
+  // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
+  lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
+  // 行内不再写 ```json：它会和下面的示例围栏配对成一段跨行代码，边界看着像已经开了一个围栏。
+  lines.push("- 小结后面紧跟一个 json 代码围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：");
+  lines.push("  ```json");
   lines.push('  {"verdicts":[{"path":"相对路径","line":42,"verdict":"fixed|false-positive|wontfix","why":"一句话"}],"note":"这一轮做了什么"}');
+  lines.push("  ```");
   lines.push("- `verdict` 只能是三个值之一：`fixed`（按意见改了）/ `false-positive`（意见不成立）/ `wontfix`（成立但不该在这一轮改）。");
   return lines.join("\n");
 }
 
-/** 合并那一步交给会话的那句话：只做合并，别顺手干别的（D462 第 15 条）。 */
-export function mergePrompt(o: { pr: number; rounds: number; models: string }): string {
-  return [
+/**
+ * 合并那一步交给会话的那句话（D470 取代 D462 第 15 条）：有冲突先解、跑相关检查、再合；
+ * 合成功后删掉**本次新建**的检出。会话开着的地方由它自己 `pwd -P` 判，不要在这里猜。
+ */
+export function mergePrompt(o: {
+  pr: number;
+  rounds: number;
+  models: string;
+  cwd: string;
+  branch: string;
+  repo: string;
+  created: boolean;
+}): string {
+  // `repo` 正常是绝对路径（`gitRoot()` 会 `path.resolve`），但状态文件可能被手改 / 来自旧版本：
+  // 相对路径在这里会按**桥进程的 cwd** 解析，既可能命中别处同名脚本，也会让 AI 在自己的 cwd 里跑错文件。
+  const repoAbs = o.repo ? path.resolve(o.repo) : "";
+  const tool = repoAbs ? path.join(repoAbs, "tools", "worktree-remove.mjs") : "";
+  const hasTool = Boolean(tool) && fs.existsSync(tool);
+  // 分支名（PR 的 headRefName，作者可控）与路径都会被拼进要 AI 执行的 shell 命令：
+  // 双引号挡不住 `$(…)` / 反引号，所以统一单引号包裹并转义单引号；分支名带不认识的字符就不拼命令、直接停。
+  const shq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+  // 分支名（headRefName，作者可控）会被拼进 shell 命令，但内容已经单引号转义了，挡不住的东西
+  // 在这里只留「转义也救不了」的几种：空、开头是 `-`（会被 git 当选项）、含 `..`、含控制字符。
+  // 别再按 ASCII 白名单卡：`feat/修复`、`release@2`、`_wip` 都合法，卡掉只会让它们的自动合并永久失效。
+  const branchOk =
+    o.branch.length > 0 &&
+    !o.branch.startsWith("-") &&
+    !o.branch.includes("..") &&
+    !/[\u0000-\u001f\u007f]/.test(o.branch);
+  const cwd = shq(o.cwd);
+  const branch = shq(o.branch);
+  const toolQ = shq(tool);
+  const step6 = o.created
+    ? [
+        "6. 删掉本次自动评审新建的那份检出（只删这一份）：",
+        `   - 先 \`pwd -P\` 看会话自己开在哪；在里面就不要删（删了会把自己弄断），报告取消即可。`,
+        hasTool
+          ? `   - 用仓库自带的脚本删（它先拆外链再交给 git）：\`node ${toolQ} ${cwd}\`。`
+          : `   - 仓库里没有 tools/worktree-remove.mjs：**不要用裸 \`git worktree remove\`**（它会在 Windows 上顺着指向主检出的 junction 删掉主检出的依赖），停下报告、把检出留着，让人自己删。`,
+        "   - 不要加 `--force`。删不掉就停下报告、把检出留着，不要硬删。",
+      ]
+    : ["6. 这份检出不是本次新建的，**不要删**它，也不要删任何别的检出。"];
+  if (!branchOk) {
+    return [
+      markerLine("merge", o.pr),
+      `PR #${o.pr} 的 head 分支名是 ${JSON.stringify(o.branch)}，不是能拼进 shell 命令的分支名（空 / 开头是 - / 含 .. / 含控制字符）。`,
+      "停下报告，不要合并、不要碰代码；把这个分支名原样报给用户看。",
+      ...step6,
+    ].join("\n");
+  }
+  const lines = [
     markerLine("merge", o.pr),
     `两个模型都签收了同一份 diff（${o.rounds} 轮 · ${o.models}），checks 已经全绿。`,
-    `合并方式用 merge commit：\`gh pr merge ${o.pr} --merge\`。`,
-    "只做合并这一件事：不要拉本地 main、不要删远端分支、不要动代码。",
-  ].join("\n");
+    `这次的检出是 \`${o.cwd}\`（分支 \`${o.branch}\`，${o.created ? "本次自动评审新建的" : "原本就有的，不要删"}）。`,
+    "",
+    "按顺序做完这几件事，别顺手干别的：",
+    `1. 先看 PR 现状：\`gh pr view ${o.pr} --json state,mergeable,isDraft,baseRefName\`（把 baseRefName 记下来，下面用 <baseRefName> 指它）。state 是 MERGED 就跳到第 5 步；还是 draft 就停下报告，不要合并；mergeable 是 UNKNOWN 就隔几秒再查（最多 4 次）。`,
+    `2. 只有 mergeable=CONFLICTING 才解冲突。**不要 \`cd\` 进去**（shell 的当前目录不保证跨调用保留，cd 进别处会把 base 合进别的检出）：每条 git 命令都带 \`git -C ${cwd}\` —— \`git -C ${cwd} fetch origin <baseRefName>\`，\`git -C ${cwd} merge origin/<baseRefName>\`。`,
+    "   冲突按语义解决，不许简单选一侧；文档、编号类冲突按这个仓库 AGENTS.md 与 docs/agents 的约定处理（例如 docs/DECISIONS.md 的 D 编号被占了就顺延，并同步改引用）。",
+    `   解不了就 \`git -C ${cwd} merge --abort\` 恢复干净，然后停下报告，不要硬提交。`,
+    `   解完把与冲突文件相关的 typecheck / 单测在检出里跑一遍（写 \`(cd ${cwd} && <检查命令>)\`，子 shell 用完即退；用仓库 package.json 与 AGENTS.md 里的约定）。**至少真跑过一项且通过**；这个仓库没有任何可跑的检查（没有 typecheck / 单测这类脚本）时不要推也不要合，停下报告、把解好的合并在检出里留着给人看；检查不过也停下报告。`,
+    `   过了就把解完的文件 \`git -C ${cwd} add -A\` 入索引（冲突时索引里还是 unmerged，不 add 直接 commit 会报 "Committing is not possible because you have unmerged files"），再 \`git -C ${cwd} commit --no-edit\` 收尾 merge commit，最后 \`git -C ${cwd} push origin ${branch}\`。`,
+    "3. 没有冲突就不要动代码，直接往下走。",
+    `4. 第 2 步推过代码的话，新一轮 checks 还没跑：\`gh pr checks ${o.pr} --watch\` 等它跑完（有失败就停下报告、不要合；仓库没接 CI 时会说没有 checks，那**不算全绿**，只能靠第 2 步真跑过的本地检查挡着 —— 一项都没跑成就停下报告，不要合）。然后等 GitHub 把 mergeable 重算成 MERGEABLE（\`gh pr view ${o.pr} --json mergeable -q .mergeable\`，最多查 6 次、每次隔 5 秒；一直 CONFLICTING 说明没解干净，回第 2 步看，一直 UNKNOWN 就停下报告）。再 \`gh pr merge ${o.pr} --merge\`；被 ruleset 以 base branch policy 之类拒掉时，改用 \`gh api -X PUT repos/<owner/name>/pulls/${o.pr}/merge -f merge_method=merge\`（\`<owner/name>\` 用 \`gh repo view --json nameWithOwner -q .nameWithOwner\` 取）。合不上就停下报告，不要删检出。`,
+    `5. 确认真的合上了：\`gh pr view ${o.pr} --json state -q .state\` 输出 MERGED 才继续；不是 MERGED 就停下报告，不要删检出。`,
+    ...step6,
+    "只动这份检出和这个 PR：不要拉本地 main、不要删远端或本地分支、不要碰其它检出。",
+  ];
+  return lines.join("\n");
 }
 
 /** 会话里那条结论消息（收尾时挂到自动评审卡上；也发一条 notice）。 */
@@ -676,6 +743,7 @@ export function normalizeAuto(raw: any): AutoState {
     autoMerge: Boolean(raw?.config?.autoMerge),
     repo: String(raw?.config?.repo ?? ""),
     cwd: String(raw?.config?.cwd ?? ""),
+    created: raw?.config?.created === true,
     branch: String(raw?.config?.branch ?? ""),
     slug: String(raw?.config?.slug ?? ""),
     baseSha: String(raw?.config?.baseSha ?? ""),
@@ -694,7 +762,7 @@ export function normalizeAuto(raw: any): AutoState {
     runId: String(r?.runId ?? ""),
     at: String(r?.at ?? ""),
     finishedAt: String(r?.finishedAt ?? ""),
-    status: ["running", "clean", "findings", "failed", "skipped"].includes(r?.status) ? r.status : "running",
+    status: ["running", "clean", "findings", "failed", "skipped", "stopped"].includes(r?.status) ? r.status : "running",
     sha: String(r?.sha ?? ""),
     findings: Number(r?.findings) || 0,
     severity: normalizeSeverity(r?.severity),
@@ -702,11 +770,13 @@ export function normalizeAuto(raw: any): AutoState {
     tokens: Number(r?.tokens) || 0,
     ms: Number(r?.ms) || 0,
     note: String(r?.note ?? ""),
+    errorCode: String(r?.errorCode ?? ""),
+    error: String(r?.error ?? ""),
     marks: normalizeMarks(r?.marks),
     verdicts: normalizeVerdicts(r?.verdicts),
     ...(r?.fix && typeof r.fix === "object" ? { fix: normalizeFix(r.fix) } : {}),
   }));
-  return {
+  const out: AutoState = {
     id: String(raw?.id ?? ""),
     session: String(raw?.session ?? ""),
     config,
@@ -717,6 +787,7 @@ export function normalizeAuto(raw: any): AutoState {
     reason: String(raw?.reason ?? ""),
     reasonCode: String(raw?.reasonCode ?? ""),
     stopping: Boolean(raw?.stopping),
+    pauseAfterRound: Boolean(raw?.pauseAfterRound),
     startedAt: String(raw?.startedAt ?? ""),
     endedAt: String(raw?.endedAt ?? ""),
     tokens: Number(raw?.tokens) || 0,
@@ -728,6 +799,17 @@ export function normalizeAuto(raw: any): AutoState {
     },
     summary: String(raw?.summary ?? ""),
   };
+  // 老记录里父状态已经收了（停止 / 失败），却还挂着一条 running 的轮次：按父状态收口。
+  // 暂停不动 —— 暂停是「等人」，继续时那一轮要接着跑（同号重跑）。
+  if (out.status === "stopped" || out.status === "failed") {
+    for (const r of out.rounds) {
+      if (r.status !== "running") continue;
+      r.status = out.status;
+      if (!r.note) r.note = out.status === "stopped" ? "migrated" : "failed";
+      if (!r.finishedAt) r.finishedAt = out.endedAt || nowIso();
+    }
+  }
+  return out;
 }
 
 export function writeAuto(state: AutoState): void {
@@ -767,6 +849,12 @@ export function listAuto(): AutoState[] {
 export interface StartAutoInput {
   session: string;
   config: AutoConfig;
+}
+
+/** 运行中编辑：只允许改后续轮次的模型与总轮数（D462 补强）。 */
+export interface UpdateAutoInput {
+  models?: { a: AutoModel; b: AutoModel };
+  maxRounds?: number;
 }
 
 export interface AutoResult {
@@ -811,6 +899,70 @@ export class AutoRunner {
     return this.get(session) ?? readAuto(session);
   }
 
+  /** 生命周期豁免：这一刻真正处于「评审中」的会话。暂停 / 终态都不算。 */
+  runningSessions(): Set<string> {
+    const out = new Set<string>();
+    for (const state of this.states.values()) if (state.status === "running") out.add(state.session);
+    return out;
+  }
+
+  /**
+   * 2 倍内存水位：只暂停后续轮次，**不取消当前轮**。
+   *
+   * 取消当前 worker 等于主动把这一轮弄失败 —— 那正是这次要避免的事；让它在内存里跑完，
+   * 下一轮开始前停在 paused，人处理完内存再「继续」。返回停了几条。
+   */
+  pauseForMemory(): number {
+    let n = 0;
+    for (const state of [...this.states.values()]) {
+      if (state.status !== "running" || state.stopping) continue;
+      // 当前轮在跑：只记「跑完这一轮就停」，不 cancel、不立刻把状态改成 paused。
+      // 否则 tick 不再推进这一轮，`continue()` 会把它当成没跑完同号重跑 —— 等于主动取消。
+      if (state.wait === "review" || state.wait === "fix") {
+        // 幂等：已经记过就等这一轮跑完，别每个 tick 都 save 一次（会重复写盘 + 广播）。
+        if (state.pauseAfterRound) continue;
+        state.pauseAfterRound = true;
+        state.reasonCode = "memory-2x";
+        state.reason = "内存到了水位的 2 倍，自动评审跑完这一轮就停（没有取消这一轮）";
+        this.save(state);
+        n++;
+        continue;
+      }
+      // 正在合并：不打断（合并是一句话 + 查状态，马上结束）；两个轮次之间的空档直接停。
+      if (state.wait === "merge") continue;
+      this.pause(state, "memory-2x", MEMORY_BEFORE);
+      n++;
+    }
+    return n;
+  }
+
+  /** 运行中改后续轮次：已开始的轮次用轮次里固化的模型，这里改的只影响还没开始的轮。 */
+  update(session: string, input: UpdateAutoInput): AutoResult {
+    const state = this.states.get(session) ?? readAuto(session);
+    if (!state) return { ok: false, code: "none", error: "这个会话没有自动评审", state: null };
+    if (state.status !== "running" && state.status !== "paused") {
+      return { ok: false, code: "state", error: "这条自动评审已经结束了，改不了后续轮次", state };
+    }
+    if (state.wait === "merge") return { ok: false, code: "merging", error: "正在合并 PR，这时候不支持改轮次", state };
+    if (state.stopping) return { ok: false, code: "stopping", error: "已经按了停止，正在等这一轮收尾", state };
+    if (!input.models && input.maxRounds === undefined) return { ok: false, code: "noop", error: "没有要改的", state };
+    if (input.models) {
+      const a = input.models.a;
+      const b = input.models.b;
+      if (!a?.model || !b?.model) return { ok: false, code: "no_model", error: "两个模型都要选：交替轮值不能缺一个", state };
+    }
+    this.states.set(session, state);
+    if (input.models) {
+      state.config.models = {
+        a: { provider: input.models.a.provider, model: input.models.a.model, label: input.models.a.label },
+        b: { provider: input.models.b.provider, model: input.models.b.model, label: input.models.b.label },
+      };
+    }
+    if (input.maxRounds !== undefined) state.config.maxRounds = clampRoundsForEdit(input.maxRounds, state.cur);
+    this.save(state);
+    return { ok: true, code: "", error: "", state };
+  }
+
   start(input: StartAutoInput): AutoResult {
     const session = String(input.session ?? "");
     const config = input.config;
@@ -831,6 +983,7 @@ export class AutoRunner {
       reason: "",
       reasonCode: "",
       stopping: false,
+      pauseAfterRound: false,
       startedAt: nowIso(),
       endedAt: "",
       tokens: 0,
@@ -858,26 +1011,28 @@ export class AutoRunner {
       if (state.wait === "review") {
         const round = this.roundOf(state);
         if (round?.runId) this.host.cancel(state.config.repo, session, round.runId);
-        state.status = "stopped";
-        state.reason = "你按了停止";
-        state.reasonCode = "user-stopped";
-        this.finish(state);
+        // 这一轮还没给出结论：记成「已停止」，别让它永远停在 running 上（复现：手停后轮次窗还写「评审中」）。
+        if (round) {
+          round.status = "stopped";
+          round.note = "user-stopped";
+          round.finishedAt = nowIso();
+        }
+        this.stopNow(state);
         return true;
       }
       if (state.wait === "merge") {
-        state.status = "stopped";
-        state.reason = "你按了停止";
-        state.reasonCode = "user-stopped";
-        this.finish(state);
+        this.stopNow(state);
         return true;
       }
       // 已经暂停着（等人处理）时按停：没有「正在跑的那一轮」要等，当场收成 stopped ——
       // 否则 status 停在 paused、tick 不跑它，`stopping` 永远没人消费。
       if (state.status === "paused") {
-        state.status = "stopped";
-        state.reason = "你按了停止";
-        state.reasonCode = "user-stopped";
-        this.finish(state);
+        this.stopNow(state);
+        return true;
+      }
+      // wait 为空 = 两轮之间的空档，没有可等的轮次。
+      if (state.wait !== "fix") {
+        this.stopNow(state);
         return true;
       }
       // wait === "fix" 且还在跑：让它跑完（下面 tick 里 settle 之后收）
@@ -929,6 +1084,7 @@ export class AutoRunner {
       if (state.status !== "paused") return false;
       state.status = "running";
       state.stopping = false;
+      state.pauseAfterRound = false;
       state.reason = "";
       state.reasonCode = "";
       this.host.grant(session, state.config.autoMerge && state.config.mode === "pr" && state.config.pr ? { pr: state.config.pr, repo: state.config.cwd, branch: state.config.branch, slug: state.config.slug } : null);
@@ -939,6 +1095,8 @@ export class AutoRunner {
           round.runId = "";
           round.status = "running";
           round.note = "";
+          round.errorCode = "";
+          round.error = "";
           state.rounds = state.rounds.filter((r) => r.n <= state.cur);
           void this.beginReview(state, round);
         } else {
@@ -1072,18 +1230,17 @@ export class AutoRunner {
     if (!p || p.status === "running") return;
     if (state.stopping) {
       this.host.cancel(state.config.repo, state.session, round.runId);
-      round.status = "skipped";
-      round.note = "stopped";
+      round.status = "stopped";
+      round.note = "user-stopped";
       round.finishedAt = nowIso();
-      state.status = "stopped";
-      state.reason = "你按了停止";
-      state.reasonCode = "user-stopped";
-      this.finish(state);
+      this.stopNow(state);
       return;
     }
     if (p.status !== "done") {
       round.status = "failed";
       round.note = p.status;
+      round.errorCode = String(p.errorCode ?? "");
+      round.error = String(p.error ?? "");
       round.finishedAt = nowIso();
       this.pause(state, p.status === "stale" ? "review-stale" : "review-failed", round.note);
       return;
@@ -1092,18 +1249,21 @@ export class AutoRunner {
   }
 
   private stepFix(state: AutoState): void {
-    // 「停止」先消费：修复轮没有 `fix` 记录（发提示词那一步抛了、被暂停后又按停）时下面第一步
-    // 就 return 了，`stopping` 永远没人处理 —— 状态机停在 running + wait=fix 空转，按「停止」没反馈。
+    const round = this.roundOf(state);
+    const sess = this.host.session(state.session);
     if (state.stopping) {
-      state.status = "stopped";
-      state.reason = "你按了停止";
-      state.reasonCode = "user-stopped";
-      this.finish(state);
+      // 修复轮没有 `fix` 记录（发提示词那一步抛了 / 还没发出去）时没有「改完」可等，当场收；
+      // 有 fix 且会话还在跑：等它跑完（正在改的时候按停不 abort：会留半成品工作区）。
+      if (round?.fix && sess?.running) return;
+      if (round?.fix && sess && !this.busy.has(state.session)) {
+        void this.completeFix(state, round, sess);
+        return;
+      }
+      if (this.busy.has(state.session)) return;
+      this.stopNow(state);
       return;
     }
-    const round = this.roundOf(state);
     if (!round || !round.fix) return;
-    const sess = this.host.session(state.session);
     if (!sess) {
       this.pause(state, "session-gone", "会话没在运行，修完没修完看不出来");
       return;
@@ -1148,20 +1308,12 @@ export class AutoRunner {
   /** 起第 n 轮（n = 已有最大号 + 1）。 */
   private async beginRound(state: AutoState): Promise<void> {
     if (state.status !== "running") return;
+    if (this.holdAfterRound(state, MEMORY_BEFORE)) return;
     // 轮数上限在这里也要查一次：以前只在「有意见」的分支查，两轮都干净但 sha 不同时会开出
     // 第 maxRounds+1 轮 —— 上限实际比设置的多一轮。
     const cap = clampRounds(state.config.maxRounds);
     if (state.rounds.filter((r) => r.status !== "skipped").length >= cap) {
       this.pause(state, "max-rounds", `到了轮数上限（${cap} 轮）`);
-      return;
-    }
-    // 「停止」落在收尾途中（推一次可能要几分钟，期间 `step()` 一直在等 busy）：
-    // 修完就停，别再起一轮新的评审去烧 token —— 那正是 stop() 的字面语义。
-    if (state.stopping) {
-      state.status = "stopped";
-      state.reason = "你按了停止";
-      state.reasonCode = "user-stopped";
-      this.finish(state);
       return;
     }
     const n = nextRoundNo(state.rounds);
@@ -1199,7 +1351,12 @@ export class AutoRunner {
     try {
       const scope = scopeForRound(state.config, round.n);
       const slot = round.slot;
-      const model = slot === "A" ? state.config.models.a : state.config.models.b;
+      const slotModel = slot === "A" ? state.config.models.a : state.config.models.b;
+      // 用轮次里固化的模型：暂停后改槽位再「继续」，重跑的仍是这一轮开始时的那一个。
+      // 老记录 model 为空时才退回当前配置。
+      const model = round.model
+        ? { provider: round.provider || slotModel.provider, model: round.model, label: round.label || slotModel.label }
+        : slotModel;
       const out = await this.host.start({ dir: state.config.repo, scope, session: state.session, model, lang: state.config.lang });
       round.runId = out.runId;
       // 起的过程中被按停 / 接管：状态已经不是 running 了，这条 run 没人会去读 —— 取消掉，
@@ -1213,6 +1370,8 @@ export class AutoRunner {
     } catch (err: any) {
       round.status = "failed";
       round.note = String(err?.message ?? err);
+      round.errorCode = String(err?.code ?? "start-failed");
+      round.error = String(err?.message ?? err);
       round.finishedAt = nowIso();
       this.pause(state, String(err?.code ?? "start-failed"), round.note);
     } finally {
@@ -1232,12 +1391,17 @@ export class AutoRunner {
     if (!findings.length) {
       round.status = "clean";
       this.save(state);
+      // 两家都签收了：交给 settle 处理停止 / 内存闸 / 合并；
+      // 先判签收，避免内存暂停清掉 wait 后「继续」又去开一轮（到上限就永远合不了）。
       if (signedOff(state.rounds)) return this.settle(state);
+      if (this.holdAfterRound(state, MEMORY_DONE)) return;
       void this.beginRound(state);
       return;
     }
     round.status = "findings";
     this.save(state);
+    // 意见还没交给会话：继续时仍要回到「修这一轮」，不能直接开下一轮。
+    if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
     const fuse = fuseReason(state);
     if (fuse) {
       this.pause(
@@ -1264,6 +1428,10 @@ export class AutoRunner {
     const changed = Boolean(shaAfter && shaAfter !== fix.shaBefore);
 
     if (err && !parsed.ok) {
+      if (state.stopping) {
+        this.stopNow(state);
+        return;
+      }
       this.pause(state, "session-error", err.slice(0, 200));
       return;
     }
@@ -1275,7 +1443,8 @@ export class AutoRunner {
       const judged = parsed.ok ? dismissalMarks(findings, parsed.verdicts) : { all: false, marks: [] as { key: string; mark: ReviewMark }[] };
       if (!judged.all) {
         round.note = "no-evidence";
-        this.pause(state, "no-evidence", "这一轮既没有提交、也没有可用回执 —— 看不出它判了什么");
+        if (state.stopping) this.stopNow(state);
+        else this.pause(state, "no-evidence", "这一轮既没有提交、也没有可用回执 —— 看不出它判了什么");
         return;
       }
       round.status = "clean";
@@ -1286,12 +1455,19 @@ export class AutoRunner {
       fix.fixed = parsed.verdicts.filter((v) => v.verdict === "fixed").length;
       fix.note = parsed.note;
       this.save(state);
+      // 两家都签收了：交给 settle，别再在这里先按内存闸暂停（会丢掉「接下来该合并」）。
       if (signedOff(state.rounds)) return this.settle(state);
+      // 按了停止：结果照常落盘，但不再签收 / 起下一轮。
+      if (this.holdAfterRound(state, MEMORY_DONE)) return;
       void this.beginRound(state);
       return;
     }
 
     if (dirty) {
+      // 按了停止：不提醒、不推、不再起下一轮；这一轮已经拿到的状态原样留在记录里。
+      // 内存闸：这一轮改了但没提交，不能跳去评下一轮（评的是不含脏改动的 HEAD）；
+      // wait 留成 fix，继续时重走这一轮。
+      if (this.holdAfterRound(state, MEMORY_DONE, "fix")) return;
       // 工作区还脏着（不管有没有提交）：改了没提交，或者提交了一部分、还留着半截没提交。
       // 两种都不能往下走 —— 推上去 / 开下一轮评的都是**不含脏改动**的 HEAD，签收后合并的
       // 就是个不完整的修复。再提醒一次（只提醒一次，第二次还没提交就停下来）。
@@ -1307,7 +1483,8 @@ export class AutoRunner {
       // （会话在跑时它是 followUp），这时候立刻判死等于把它刚排上的队作废；但也不能无限等 ——
       // 过了宽限期还是没有动静，就按「改了没提交」停下来问人。
       if (!text && Date.now() - Date.parse(fix.promptAt || "") < NUDGE_GRACE_MS) return;
-      this.pause(state, "uncommitted", "这一轮改完没有提交（改了但没 commit）");
+      if (state.stopping) this.stopNow(state);
+      else this.pause(state, "uncommitted", "这一轮改完没有提交（改了但没 commit）");
       return;
     }
 
@@ -1344,6 +1521,10 @@ export class AutoRunner {
       fix.pushed = Boolean(remote) && remote === shaAfter;
       if (!fix.pushed) {
         this.save(state);
+        if (state.stopping) {
+          this.stopNow(state);
+          return;
+        }
         // 两个都报出来：只看到其中一头时，人没法判断是「没推」还是「推了别的分支」。
         this.pause(
           state,
@@ -1356,6 +1537,7 @@ export class AutoRunner {
       }
     }
     this.save(state);
+    if (this.holdAfterRound(state, MEMORY_DONE)) return;
     void this.beginRound(state);
   }
 
@@ -1410,7 +1592,27 @@ export class AutoRunner {
 
   /** 签收：要么直接结束，要么进合并那一步。 */
   private settle(state: AutoState): void {
+    // 按停之后即使两家刚好签收，也不合 PR：停止优先于自动合并。
+    if (state.stopping) {
+      this.stopNow(state);
+      return;
+    }
     const pr = state.config.mode === "pr" ? state.config.pr : 0;
+    // 内存闸：签收也先停，别自动合 PR；但要把「继续就合并」记在 wait 上，
+    // 否则 continue() 会当成轮次空档去开下一轮（到上限就永远合不了）。
+    if (state.pauseAfterRound) {
+      if (!state.config.autoMerge || !pr) {
+        // 没有合并这一步：签收本来就是终点，不用再为内存停一次。
+        state.status = "signed";
+        state.wait = "";
+        this.finish(state);
+        return;
+      }
+      state.wait = "merge";
+      state.merge.state = "waiting";
+      this.pause(state, "memory-2x", MEMORY_NO_MERGE);
+      return;
+    }
     if (!state.config.autoMerge || !pr) {
       state.status = "signed";
       state.wait = "";
@@ -1451,6 +1653,10 @@ export class AutoRunner {
           pr,
           rounds: state.rounds.length,
           models: [state.config.models.a, state.config.models.b].map((m) => m.label || `${m.provider}/${m.model}`).join(" / "),
+          cwd: state.config.cwd,
+          branch: state.config.branch,
+          repo: state.config.repo,
+          created: state.config.created,
         }),
       );
     } catch (err: any) {
@@ -1465,12 +1671,33 @@ export class AutoRunner {
 
   // ------------------------------------------------------------------ 收尾与工具
 
+  /** 一轮结束后的两道闸：按停 > 内存暂停。命中就处理掉并告诉调用方「别再往下走」。 */
+  private holdAfterRound(state: AutoState, memoryReason: string, nextWait: "" | "fix" = ""): boolean {
+    if (state.stopping) {
+      this.stopNow(state);
+      return true;
+    }
+    if (state.pauseAfterRound) {
+      // 这一轮已经收尾了：把 wait 改成下一步该做的事，点「继续」才不会重跑 / 跳步。
+      state.wait = nextWait;
+      this.pause(state, "memory-2x", memoryReason);
+      return true;
+    }
+    return false;
+  }
+
   private pause(state: AutoState, code: string, reason: string): void {
     if (state.status === "stopped" || state.status === "signed" || state.status === "merged") return;
+    // 已经按了停止：任何路径都不该再把状态落回 paused（那会让「停止」永远等不到收口）。
+    if (state.stopping) {
+      this.stopNow(state);
+      return;
+    }
     state.status = "paused";
     state.reasonCode = code;
     state.reason = reason;
     state.stopping = false;
+    state.pauseAfterRound = false;
     state.summary = summaryText(state);
     // 暂停就把授权收回去：「继续」会重新给 —— 授权跟着「正在跑」而不是跟着会话。
     this.host.grant(state.session, null);
@@ -1478,10 +1705,30 @@ export class AutoRunner {
     this.host.log(`auto-review pause ${state.session.slice(0, 8)} · ${code} · ${reason}`);
   }
 
+  /** 用户按停后的统一收口：父状态 stopped + 把还挂在 running 上的轮次一起收掉。 */
+  private stopNow(state: AutoState): void {
+    state.status = "stopped";
+    state.reason = "你按了停止";
+    state.reasonCode = "user-stopped";
+    this.finish(state);
+  }
+
   private finish(state: AutoState): void {
     state.endedAt = nowIso();
+    // 父状态已经收了，轮次还挂在 running 上（老版本的手动停止 / 进程消失）：按父状态补收。
+    // 暂停不在这里处理 —— 暂停的轮次要等「继续」同号重跑。
+    if (state.status === "stopped" || state.status === "failed") {
+      for (const round of state.rounds) {
+        if (round.status !== "running") continue;
+        round.status = state.status;
+        if (!round.note) round.note = state.status === "stopped" ? "user-stopped" : "failed";
+        if (!round.finishedAt) round.finishedAt = state.endedAt;
+        if (state.status === "failed" && !round.errorCode) round.errorCode = state.reasonCode || "";
+      }
+    }
     state.wait = "";
     state.stopping = false;
+    state.pauseAfterRound = false;
     state.summary = summaryText(state);
     this.host.grant(state.session, null);
     this.save(state);

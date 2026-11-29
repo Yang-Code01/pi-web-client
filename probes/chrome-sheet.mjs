@@ -6,6 +6,9 @@
  *   B 预览切「手机 390」只改排版、不改默认：文件管理器两档都不画，点亮方块后两档都画；
  *   C 每块「全部显示」= 删掉这组键（桥端真的少了 key，不是写 true），两块互不牵连；
  *   D 桥断了 → 整块置灰、一句说明、点什么都没反应；
+ *   E 「显示名称」（D469）：拨杆在预览下方那行工具里、不在开关墙里；关掉 → 预览里**只剩模型 chip
+ *     的名字**（它没有图标、是一整条信息，不是按钮名字）、根元素带 `data-chrome-labels="off"`、
+ *     真顶栏与下沿收成 28px，开关墙的方块名照旧；再点回 = 删键。
  * 另加票里两条硬约定：「恢复默认」不碰 `chrome`；`Aa` 不在开关墙里。手机宽度下不裁切。
  *
  * 桥是探针自己起的：`ui.set` 按 bridge 的规则落盘（`null` 删键），再照真桥那样广播 `ui`。
@@ -58,11 +61,12 @@ const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
 const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { "f:/proj-01": GROUP.id } });
 
-/** 桥端那份偏好：键缺失 = 默认。 */
+/** 桥端那份偏好：键缺失 = 默认。`labels` 是 D469 的「显示名称」，文件里只留关掉这一种状态。 */
 let chrome = {};
+let labels = true;
 /** 页面发过来的 `ui.set`，原样留着看它到底发了什么。 */
 let sent = [];
-const uiPayload = () => ({ showExtButton: chrome.ext !== false, chrome: { ...chrome } });
+const uiPayload = () => ({ showExtButton: chrome.ext !== false, chrome: { ...chrome }, labels });
 /** bridge/src/extmgr.ts 的落盘规则：`null` 删键，boolean 写值，其余忽略。 */
 function applyPatch(patch) {
   for (const [id, choice] of Object.entries(patch ?? {})) {
@@ -131,6 +135,9 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "ui.set") {
         sent.push(msg);
         applyPatch(msg.chrome);
+        // 桥端 `writeUiPrefs` 对 labels 的处理：true / null 都是「回默认」，只有 false 落盘。
+        if (msg.labels === null) labels = true;
+        else if (typeof msg.labels === "boolean") labels = msg.labels;
         broadcast({ type: "ui", ui: uiPayload() });
       }
     });
@@ -174,6 +181,29 @@ const snap = (page) =>
       topRight: Math.round(right),
       docScroll: Math.round(document.documentElement.scrollWidth),
       viewport: Math.round(document.documentElement.clientWidth),
+      labelsOff: document.documentElement.dataset.chromeLabels ?? "",
+      pvNames: {
+        shown: [...document.querySelectorAll(".chrome-pane .pv-name")].filter((n) => n.getClientRects().length > 0).length,
+        total: document.querySelectorAll(".chrome-pane .pv-name").length,
+        // 预览里的模型 chip 不是按钮名字（它是一整条信息），关掉名称时它留着名字是**故意的**。
+        modelShown: Boolean(document.querySelector(".chrome-pane .chrome-pv-model .pv-name")?.getClientRects().length),
+      },
+      wallNames: {
+        shown: [...document.querySelectorAll(".chrome-pane .chrome-tile-name")].filter((n) => n.getClientRects().length > 0).length,
+        total: document.querySelectorAll(".chrome-pane .chrome-tile-name").length,
+      },
+      names: (() => {
+        const box = pane?.querySelector(".chrome-labels");
+        const input = box?.querySelector("input");
+        return {
+          inBar: Boolean(pane?.querySelector(".chrome-pv-bar .chrome-labels")),
+          inWall: Boolean(pane?.querySelector(".chrome-wall .chrome-labels")),
+          checked: input?.checked ?? null,
+          disabled: input?.disabled ?? null,
+        };
+      })(),
+      // `#app` 上有 zoom（默认 1.25），28px 方块量出来要 35 —— 用**布局 px**（offsetWidth）才对得上。
+      topBtn: document.querySelector('.topbar [data-act="terminal"]')?.offsetWidth ?? 0,
     };
   }, ALL);
 
@@ -312,6 +342,67 @@ const newPage = async (width) => {
   await page.context().close();
 }
 
+// ---------------------------------------------------------------- E 「显示名称」拨杆（D469）
+{
+  chrome = {};
+  labels = true;
+  sent = [];
+  const page = await newPage(1440);
+  await openSession(page);
+  await openSheet(page);
+  let d = await snap(page);
+  const wideTop = d.topBtn;
+  ok(d.names.inBar && !d.names.inWall, "E 拨杆在预览下方那行工具里，不在开关墙里");
+  ok(d.names.checked === true, "E 默认就是打开的（键缺失 = 显示名称）");
+  ok(d.pvNames.shown > 0 && d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total, `E 默认：预览带名字、开关墙方块名都在（${d.pvNames.shown} / ${d.wallNames.shown}/${d.wallNames.total}）`);
+
+  await page.locator(".chrome-labels input").uncheck();
+  await sleep(300);
+  d = await snap(page);
+  const patch = sent.at(-1);
+  ok(patch?.type === "ui.set" && patch.labels === false && !("chrome" in patch), `E 点一下发的是 { labels:false }，不碰 chrome（${JSON.stringify(patch)}）`);
+  ok(labels === false, "E 桥端那份偏好移成关");
+  ok(d.labelsOff === "off", 'E 根元素带 data-chrome-labels="off"（页面对这枚设置的唯一输出）');
+  ok(d.pvNames.shown === 1 && d.pvNames.modelShown && d.pvNames.total > 1, `E 预览里只剩模型 chip 的名字（${d.pvNames.shown}/${d.pvNames.total}）—— 它是信息不是名字`);
+  ok(d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total, `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`);
+  ok(d.topBtn < wideTop - 30 && d.topBtn === 28, `E 真顶栏那颗收成 28px（${wideTop} → ${d.topBtn}）`);
+  const row = await page.evaluate(() => {
+    // 布局 px：`#app` 上的 zoom 不进 offsetWidth，28 就是这个 28。
+    const one = (id) => {
+      const b = document.querySelector(`.hint-tools [data-act="${id}"]`);
+      const lb = b?.querySelector(".lb");
+      return { w: b?.offsetWidth ?? 0, h: b?.offsetHeight ?? 0, lb: lb ? getComputedStyle(lb).display : "missing" };
+    };
+    const chip = document.querySelector(".hint-tools .model-chip");
+    return {
+      buttons: { skills: one("skills"), context: one("context"), ext: one("ext"), attach: one("attach") },
+      chip: chip?.offsetWidth ?? 0,
+      chipParts: chip?.querySelectorAll(":scope > span").length ?? 0,
+    };
+  });
+  // 四条 `html[data-chrome-labels="off"]` 与 560px 那一档是逐字重复的两组声明（CSS 没法把媒体查询
+  // 并进选择器）。这里把「同一套尺寸」里样式表写不出来的部分钉住：内距与缝都必须是 0。
+  const offStyle = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('.hint-tools [data-act="skills"]'));
+    return { pad: cs.paddingLeft, gap: cs.columnGap };
+  });
+  ok(offStyle.pad === "0px" && offStyle.gap === "0px", `E 与窄屏那一档同一套尺寸（padding ${offStyle.pad} / gap ${offStyle.gap}）`);
+  const boxes = Object.entries(row.buttons);
+  ok(
+    boxes.every(([, x]) => x.w === 28 && x.h === 28 && x.lb === "none"),
+    `E 下沿四颗都是 28×28、文字收掉（${boxes.map(([k, x]) => `${k} ${x.w}×${x.h}/${x.lb}`).join(" ")}）`,
+  );
+  ok(row.chip !== 28 && row.chipParts >= 6, `E 模型 chip 原样（${row.chip}px、${row.chipParts} 段信息，未被收成方块）`);
+  ok(docFits(d), `E 关掉名称后整页不溢出（${d.docScroll} <= ${d.viewport}）`);
+
+  await page.locator(".chrome-labels input").check();
+  await sleep(300);
+  d = await snap(page);
+  ok(labels === true && d.labelsOff === "", "E 再点回：桥端回默认（键删掉）、根标记消失");
+  ok(d.pvNames.shown > 0 && d.topBtn > 28, "E 名称回来了：预览与真顶栏都恢复图标 + 文字");
+  await page.context().close();
+}
+
 // ---------------------------------------------------------------- 恢复默认 / Aa
 {
   chrome = { terminal: false };
@@ -361,10 +452,12 @@ const newPage = async (width) => {
   ok(d.note.includes("桥") && d.note.length > 4, `D 断桥时有一句说明（${d.note}）`);
   ok(d.tiles.terminal === true, "D 置灰只是灰，内容还画着");
   ok(d.capsDisabled.every((x) => x === true) && d.tileDisabled.every((x) => x === true), "D 预览与方块都不可点");
+  ok(d.names.disabled === true, "D 断桥时「显示名称」拨杆也真的 disabled（键盘也进不去）");
 
   await page.evaluate(() => {
     document.querySelector('.chrome-tile[data-chrome="terminal"]')?.click();
     document.querySelector('.chrome-pv-btn[data-chrome="terminal"]')?.click();
+    document.querySelector(".chrome-labels input")?.click();
   });
   await sleep(250);
   ok(sent.length === before, "D 断桥时点击不发 ui.set");

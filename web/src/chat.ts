@@ -8,6 +8,7 @@ import { highlightFragment } from "./highlight.ts";
 import { extractMentionedPaths, renderMarkdown } from "./md.ts";
 import { fillUserBody } from "./skill.ts";
 import { longCardCounts } from "./longcard.ts";
+import { receiptIn, streamingProse, type ReceiptView } from "./receipt.ts";
 import { mountTurnRail, type TurnRail } from "./turns.ts";
 import type { BashItem, Item, SessionHistory, SkillItem, ToolItem, UserItem } from "./types.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
@@ -98,6 +99,21 @@ function autoMessage(text: string): { title: string; body: string } | null {
 function reminderBody(text: string): string | null {
   if (!text.startsWith(REMIND_MARK)) return null;
   return text.slice(REMIND_MARK.length).replace(/^\s+/, "");
+}
+
+/** 自动评审的回执（D462）：数字在抬头，原文原样摊在卡里（默认折起）。 */
+function receiptCard(r: ReceiptView): HTMLElement {
+  const box = el("details", "summary-card auto-receipt") as HTMLDetailsElement;
+  box.append(
+    el(
+      "summary",
+      "",
+      tr("回执 · 已修 {p1} · 误报 {p2} · 不改 {p3}", { p1: String(r.fixed), p2: String(r.fp), p3: String(r.wont) }),
+    ),
+  );
+  // 不要再套一个 `.body`：`.msg.assistant .body` 会同时命中它，卡片里会多出一层实线内框。
+  box.append(el("pre", "rv-auto-json", r.raw));
+  return box;
 }
 
 /** 刻度带上一行的截断长度，与桥的 `TURN_TEXT_MAX`（`bridge/src/history.ts`）对齐 —— 同一轮载入前后，tooltip 得是同一句。 */
@@ -201,28 +217,6 @@ function foldHead(cls = ""): HTMLButtonElement & { setOpen(open: boolean): void 
   return head;
 }
 
-/** What the run is doing right now, for the hover card in the composer (Q-017). */
-export interface LiveInfo {
-  name?: string;
-  args?: string;
-  summary?: string;
-  output?: string;
-  thinking?: string;
-  startedAt?: number;
-}
-
-/** One line, capped — tool args are for orientation, not for reading the whole object. */
-function compactArgs(args: unknown): string {
-  if (args == null) return "";
-  let text: string;
-  try {
-    text = typeof args === "string" ? args : JSON.stringify(args);
-  } catch {
-    text = String(args);
-  }
-  return text.replace(/\s+/g, " ").trim().slice(0, 400);
-}
-
 /**
  * 刻度带上的一格：一条用户消息，或一张问答卡。问卷也属于「用户的输入」，但**一份问卷只占一格**
  * （它的多道题是同一个工具调用）。
@@ -252,7 +246,7 @@ export class ChatView {
   private imageSource: ((itemId: string, index: number) => string | null) | null = null;
   /** 会话在跑一轮？用户气泡上的「处理中…」等于「运行态 + 这条是最后一条用户消息」。 */
   private running = false;
-  private draftBuffers = new Map<string, { text: string; thinking: string }>();
+  private draftBuffers = new Map<string, { text: string }>();
   /** One collapsed module per turn: every tool call lands here instead of the transcript. */
   private opsBody: HTMLElement | null = null;
   private opsTitle: HTMLElement | null = null;
@@ -352,16 +346,12 @@ export class ChatView {
   onScrollUp: (() => void) | null = null;
   /** 回到底部，而且是往下滚回来的 —— 收起的提问面板据此展开（往上滚回的不算，见 `resumeFollowing`）。 */
   onSettleBottom: (() => void) | null = null;
-  /** Live view of the running tool call — nothing here is rendered in the transcript. */
-  private live: LiveInfo = {};
   /**
    * 每条 assistant 条目自己的文本（id → 文本）。卡片上的「它当时在做」按**这条工具调用所属的消息**取，
    * 而不是「上一条」：模型一句话不说、直接再调一个工具时，上一条的独白是别的动作，拿来会误导。
    * tool item 的 id 是 `${entry.id}:${callId}`（items.ts:180），所以前缀就是它那条消息。
    */
   private assistantTexts = new Map<string, string>();
-  /** Which tool call the live output belongs to; a stale update must not overwrite a newer tool. */
-  private liveKey = "";
   /** This turn's written files, as chips under the ops module. */
   private opsFiles: HTMLElement | null = null;
   /**
@@ -935,8 +925,6 @@ export class ChatView {
     this.turnFails = [];
     this.written.clear();
     this.opsFiles = null;
-    this.live = {};
-    this.liveKey = "";
     this.assistantTexts.clear();
     this.turns = [];
     this.turnRail.clear();
@@ -1133,11 +1121,6 @@ export class ChatView {
       return;
     }
     this.scheduleScroll();
-  }
-
-  /** Snapshot for the composer's hover card. */
-  liveInfo(): LiveInfo {
-    return this.live;
   }
 
   /** The execution view is deliberately limited to items already present in the transcript. */
@@ -1418,12 +1401,11 @@ export class ChatView {
   delta(id: string, field: "text" | "thinking", text: string): void {
     const node = this.cards.get(id);
     if (!node) return;
-    const buf = this.draftBuffers.get(id) ?? { text: "", thinking: "" };
-    buf[field] += text;
-    this.draftBuffers.set(id, buf);
-    if (field === "thinking") this.live.thinking = buf.thinking.slice(-800);
-
     if (field === "text") {
+      // 思考流不进缓冲：悬停卡删掉后没人读它，攒着只是白占内存。
+      const buf = this.draftBuffers.get(id) ?? { text: "" };
+      buf.text += text;
+      this.draftBuffers.set(id, buf);
       node.classList.remove("no-text");
       let stream = node.querySelector<HTMLElement>(".stream");
       if (!stream) {
@@ -1431,7 +1413,7 @@ export class ChatView {
         stream.style.whiteSpace = "pre-wrap";
         node.append(stream);
       }
-      stream.textContent = buf.text;
+      stream.textContent = streamingProse(buf.text) ?? buf.text;
       // 实时会话里 assistant 条目到达时 `text` 还是空的，内容靠 delta 长出来；按 id 记下来，卡片才拿得到。
       // `_raw` 一起写，/copy 在实时会话里才拿得到东西。
       if (buf.text.trim()) {
@@ -1440,7 +1422,7 @@ export class ChatView {
       }
       (node as HTMLElement & { _raw?: string })._raw = buf.text;
     }
-    // reasoning is buffered but never painted: the transcript shows prose and tool calls only
+    // reasoning is not buffered or painted: the transcript shows prose and tool calls only
     this.scrollToEnd();
   }
 
@@ -1505,21 +1487,6 @@ export class ChatView {
       }
     }
     if (!card) return;
-
-    // Live snapshot for the hover card: name/summary once, output as it streams.
-    if (phase === "start" || this.liveKey !== key) {
-      this.liveKey = key;
-      this.live = {
-        name: String(data.name ?? "tool"),
-        args: compactArgs(data.args),
-        summary: String(data.summary ?? ""),
-        output: "",
-        thinking: this.live.thinking,
-        startedAt: Date.now(),
-      };
-    }
-    if (phase === "update" && data.partial) this.live.output = String(data.partial).slice(-2000);
-    if (phase === "end") this.live.output = String(data.result ?? this.live.output ?? "").slice(-2000);
 
     // A question card paints itself from the tool item (buildAsk): no stream, no raw output, and a
     // cancelled question is not a failure worth a red border.
@@ -1766,12 +1733,24 @@ export class ChatView {
       // an empty bubble there is pure noise. `delta()` appends `.stream` itself,
       // and removes `.no-text` so the header reappears with the first token.
       if ((item.text || "").trim()) {
+        // 自动评审修复轮的回复 = 人话小结 + 机器回执（D462）：回执折成一张卡，别把一整段
+        // 原始 JSON 摊在对话里（老会话的回复甚至整条就只有那个 JSON）。
+        const split = item.kind === "assistant" ? receiptIn(item.text) : null;
         const body = el("div", "body");
-        body.append(renderMarkdown(item.text));
+        if (split) {
+          body.append(receiptCard(split.receipt));
+          if (split.prose) body.append(renderMarkdown(split.prose));
+        } else {
+          body.append(renderMarkdown(item.text));
+        }
+        const prose = split ? split.prose : item.text;
         // 正文里的 PR 链接本来就能点（`md.ts` 会给裸 URL 加锚点），但点完要切浏览器。
         // 挂上卡片 = 当场看得见「这是哪个 PR」。每段最多两张。
-        if (this.onGithubOpen) body.append(...this.githubCardsFor(item.text, 2));
-        if (this.longCards.assistant) {
+        if (this.onGithubOpen && prose.trim()) body.append(...this.githubCardsFor(prose, 2));
+        if (split) {
+          // 回执已经自己折好了：外面再套一层折叠只会让「展开回答」与「展开回执」打架。
+          wrap.append(body);
+        } else if (this.longCards.assistant) {
           // D421：开了这一档就整条收成一张卡，老的 `msg-peek` 预览行与折叠钮让位（默认不开）。
           wrap.append(this.longCard(body, "assistant", item.id, item.text));
         } else {

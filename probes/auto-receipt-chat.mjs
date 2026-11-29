@@ -1,0 +1,263 @@
+/**
+ * Probe D462 补记：自动评审修复轮的回复在对话里长什么样。
+ *
+ * 以前那条回复整段就是 `{"verdicts":[…]}`，一坨原始 JSON 摊在气泡里（用户截图那种）。
+ * 现在：人话小结照常排开，回执折成一张「回执 · 已修 1 · 误报 1 · 不改 1」的卡，
+ * 默认收起、点开才看得到原文；老会话里整条只有 JSON 的回复也一样折。
+ *
+ * 为什么不起真桥：这里验的是 DOM（哪一段可见、卡有没有收起、普通回答有没有被误折），
+ * 跑一轮真自动评审要 ocr + 真模型。用假 WS 把三条 assistant 消息播进去即可。
+ *
+ * Run: npm --prefix web run build && node probes/auto-receipt-chat.mjs
+ */
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { REPO, DIST, wsWrapper } from "../tools/paths.mjs";
+import { loadPlaywright } from "../tools/playwright.mjs";
+
+const { chromium } = await loadPlaywright();
+const { WebSocketServer } = await import(pathToFileURL(wsWrapper()).href);
+
+const PORT = Number(process.env.PI_WEB_PORT ?? 0);
+const OUT = path.join(REPO, ".scratch/auto-receipt-chat");
+let BASE = `http://127.0.0.1:${PORT}`;
+fs.mkdirSync(OUT, { recursive: true });
+
+let bad = 0;
+const check = (name, ok, extra = "") => {
+  if (!ok) bad += 1;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? `  — ${extra}` : ""}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const now = Date.now();
+const RECEIPT = {
+  verdicts: [
+    { path: "bridge/src/github.ts", line: 849, verdict: "fixed", why: "缓存类型允许 row:null" },
+    { path: "web/src/git-panel.ts", line: 298, verdict: "false-positive", why: "列表已标 truncated" },
+    { path: "web/src/git-panel.ts", line: 460, verdict: "wontfix", why: "留到下一轮" },
+  ],
+  note: "6 条全部成立并修复；提交 9d04a7cb 已推送",
+};
+const LEGACY = { verdicts: [{ path: "web/src/github-cards.ts", line: 224, verdict: "fixed", why: "改名 dedupeKey" }], note: "提交 cedea8a 已推送" };
+
+const ITEMS = [
+  { id: "u0", kind: "user", images: [], ts: new Date(now - 180000).toISOString(), text: "自动评审跑起来" },
+  {
+    id: "a0",
+    kind: "assistant",
+    thinking: "",
+    model: "deepseek-v4.1-flash",
+    ts: new Date(now - 120000).toISOString(),
+    text: ["第 9 轮 6 条意见全部核实：缓存类型改成可空，视图详情缺失时回 repo+number；列表截断那条不成立，判误报。", "", "提交 9d04a7cb 已推送。", "", "```json", JSON.stringify(RECEIPT), "```"].join("\n"),
+  },
+  // 老会话的形状：整条就是一个 JSON（模型只回了回执）
+  { id: "a1", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date(now - 60000).toISOString(), text: JSON.stringify(LEGACY) },
+  // 对照：普通回答里提到一段 JSON 示例，不该被折走
+  { id: "a2", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date(now - 30000).toISOString(), text: '配置长这样：\n```json\n{"theme":"dark","size":14}\n```' },
+];
+
+const SID = "zz-auto-receipt";
+const SESSION = {
+  id: SID,
+  name: "自动评审回执",
+  cwd: path.join(REPO, ".scratch/probe-work"),
+  ws: "",
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: now,
+  approvals: 0,
+  asks: 0,
+  preview: "",
+  locked: false,
+};
+const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
+const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const manage = { pin: [SID], order: [], archived: [] };
+
+const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url ?? "/", BASE);
+  const json = (code, body) => {
+    res.writeHead(code, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (url.pathname === "/healthz") return json(200, { ok: true });
+  if (url.pathname === "/api/login" && req.method === "POST") {
+    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    return res.end('{"ok":true}');
+  }
+  if (url.pathname === "/api/me") return json(200, ME);
+  if (url.pathname === "/api/git") return json(200, { repo: null });
+  if (url.pathname === "/api/dirs") return json(200, { path: "", parent: "", dirs: [], files: [], error: "" });
+  const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
+  const file = path.join(DIST, rel);
+  if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404, { "content-type": "text/plain" }).end("nope");
+    return;
+  }
+  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+});
+const wss = new WebSocketServer({ noServer: true });
+server.on("upgrade", (req, socket, head) => {
+  if (!(req.url ?? "").startsWith("/ws")) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
+});
+let sock;
+wss.on("connection", (ws) => {
+  sock = ws;
+  ws.on("close", () => {
+    if (sock === ws) sock = undefined;
+  });
+  ws.on("message", (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    if (msg.type === "subscribe") {
+      ws.send(JSON.stringify({ type: "session", sessionId: SID, state: SESSION, items: ITEMS, approvals: [], asks: [], budget: null }));
+    }
+  });
+  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage, trash: [], tunnel: TUNNEL }));
+});
+await new Promise((resolve, reject) => {
+  // 端口被占时 listen 回调永远不会触发：不接 error 表现就像卡死。
+  server.once("error", reject);
+  server.listen(PORT, "127.0.0.1", resolve);
+});
+BASE = `http://127.0.0.1:${server.address().port}`;
+
+const errors = [];
+
+let browser;
+try {
+  browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(String(e.message)));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.waitForSelector(".session-card", { timeout: 8000 }).catch(() => {});
+  const card = page.locator(".session-card", { hasText: "自动评审回执" }).first();
+  if (await card.count()) await card.click();
+  await page.waitForSelector(".chat-scroll .msg.assistant", { timeout: 8000 });
+  await sleep(700);
+
+  const shape = await page.evaluate(() => {
+    const msgs = [...document.querySelectorAll(".chat-scroll .msg.assistant")];
+    return msgs.map((m) => {
+      const body = m.querySelector(".body");
+      const fd = m.querySelector(".auto-receipt");
+      return {
+        visible: (body?.innerText ?? "").trim(),
+        hasCard: Boolean(fd),
+        cardOpen: fd ? fd.hasAttribute("open") : null,
+        cardTitle: fd?.querySelector("summary")?.textContent?.trim() ?? "",
+        cardRaw: fd?.querySelector("pre")?.textContent?.trim() ?? "",
+        rawShown: (m.innerText ?? "").includes('"verdicts"'),
+      };
+    });
+  });
+
+  const prose = shape[0];
+  check("人话小结那条：有折叠卡", prose?.hasCard === true);
+  check("人话小结那条：默认收起", prose?.cardOpen === false);
+  check("卡的抬头是计数", prose?.cardTitle === "回执 · 已修 1 · 误报 1 · 不改 1", prose?.cardTitle);
+  check("卡里是原始回执", (prose?.cardRaw ?? "").includes('"path": "bridge/src/github.ts"'));
+  check("正文看得见小结", (prose?.visible ?? "").includes("第 9 轮 6 条意见全部核实"), prose?.visible?.slice(0, 40));
+  check("正文不再摊出原始 JSON", !(prose?.visible ?? "").includes("verdicts"), prose?.visible?.slice(0, 60));
+  check("小结里的提交说明还在", (prose?.visible ?? "").includes("提交 9d04a7cb 已推送"));
+
+  const legacy = shape[1];
+  check("老会话纯 JSON 那条：也折成卡", legacy?.hasCard === true);
+  check("老会话纯 JSON 那条：没有可见的 JSON 正文", !(legacy?.visible ?? "").includes("verdicts"), legacy?.visible?.slice(0, 60));
+  // 只看 .body 看不到 <summary> 之外的隐藏节点，整条消息扫一遍才证明真的没摊出来
+  check("收起时整条消息里看不到回执原文", prose?.rawShown === false && legacy?.rawShown === false, `prose=${prose?.rawShown} legacy=${legacy?.rawShown}`);
+
+  const plain = shape[2];
+  check("普通回答里的 JSON 示例不被折走", plain?.hasCard === false);
+  check("普通回答照旧显示示例", (plain?.visible ?? "").includes('"theme":"dark"'), plain?.visible?.slice(0, 40));
+
+  // 流式期间就藏：delta 逐段追加时不能把回执原文一点点摊出来（#778 第 15 轮第 1 条）。
+  // 等这轮结束 `replace()` 重建，才换成那张折叠卡。
+  sock?.send(
+    JSON.stringify({
+      type: "item.add",
+      sessionId: SID,
+      item: { id: "live1", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date().toISOString(), text: "" },
+    }),
+  );
+  await sleep(200);
+  for (const text of ["正在改 3 处。\n", "```json\n", '{"verdicts":[{"path":"a.ts","line":3,', '"verdict":"fixed"}]}']) {
+    sock?.send(JSON.stringify({ type: "delta", sessionId: SID, id: "live1", field: "text", text }));
+    await sleep(80);
+  }
+  await sleep(250);
+  const live = await page.evaluate(() => {
+    const m = [...document.querySelectorAll(".chat-scroll .msg.assistant")].find((n) => n.querySelector(".stream"));
+    return m ? (m.querySelector(".stream")?.textContent ?? "") : "no stream";
+  });
+  check("流式中：小结已经看得见", live.includes("正在改 3 处"), live.slice(-60));
+  check("流式中：回执原文还没摊出来", !live.includes("verdicts"), live.slice(-60));
+
+  // 点开卡：原文出来，抬头数字不变
+  const firstCard = page.locator(".chat-scroll .msg.assistant .auto-receipt").first();
+  await firstCard.locator("summary").click();
+  await sleep(200);
+  const expanded = await firstCard.evaluate((fd) => ({
+    open: fd.hasAttribute("open"),
+    raw: fd.querySelector("pre")?.innerText?.includes('"verdicts"') ?? false,
+  }));
+  check("点开卡能看到回执原文", expanded.open === true && expanded.raw === true, JSON.stringify(expanded));
+
+  // 卡里不能再套一层 `.body`：`.msg.assistant .body` 会同时命中它，多出一层实线内框（#778 第 4 条）。
+  const framed = await firstCard.evaluate((fd) => {
+    const pre = fd.querySelector("pre");
+    const cs = pre ? getComputedStyle(pre) : null;
+    return { innerBody: Boolean(fd.querySelector(".body")), left: cs?.borderLeftWidth ?? "", top: cs?.borderTopWidth ?? "" };
+  });
+  check("卡里没有嵌套 .body", framed.innerBody === false, JSON.stringify(framed));
+  check("回执原文只有上边一条分隔线", framed.left === "0px" && framed.top !== "0px", JSON.stringify(framed));
+
+  // 字号 150% 下卡与正文不溢出、不被裁
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}");
+    p.scale = 1.5;
+    localStorage.setItem("pi.prefs", JSON.stringify(p));
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".chat-scroll .msg.assistant .auto-receipt", { timeout: 8000 });
+  await sleep(600);
+  const overflow = await page.evaluate(() => {
+    const box = document.querySelector(".chat-scroll .msg.assistant .auto-receipt");
+    if (!box) return "no card";
+    const r = box.getBoundingClientRect();
+    return r.right > innerWidth + 1 || r.left < -1 ? `${r.left.toFixed(0)}..${r.right.toFixed(0)} / ${innerWidth}` : "";
+  });
+  check("字号 150%：回执卡不出屏", overflow === "", String(overflow));
+  check("页面没有 JS 异常", errors.length === 0, errors.slice(0, 3).join(" | "));
+
+  await page.screenshot({ path: path.join(OUT, "chat.png"), fullPage: false });
+  console.log(`\n截图：${path.join(OUT, "chat.png")}`);
+} finally {
+  await browser?.close();
+  server.close();
+  wss.close();
+}
+
+if (bad) {
+  console.log(`\n${bad} 项失败`);
+  process.exitCode = 1;
+} else {
+  console.log("\n全部通过");
+}

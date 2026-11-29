@@ -88,10 +88,10 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, type AutoHost } from "./reviewauto.ts";
+import { AUTO_MARK, AutoRunner, checksGate, mergeResult, type AutoHost, type AutoModel } from "./reviewauto.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
-import { FileIndex, autoScanOnBoot } from "./fileindex.ts";
+import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
 import { RotatingLog, LogStorm, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
 import { changelog, installLockExt, lockExtStatus, readSettings, setTrust, trustInfo, uninstallLockExt, writeSettings } from "./pisettings.ts";
 import { markWhatsnewSeen, selfChangelog, setWhatsnewPopup, takeWhatsnew, whatsnewStatus } from "./whatsnew.ts";
@@ -641,6 +641,16 @@ function handlePassphraseFlag(argv: string[]): boolean {
   console.log(`口令已改为：${value}`);
   console.log(`状态目录：${stateDir()}`);
   return true;
+}
+
+function autoModelSlots(raw: unknown): { a: AutoModel; b: AutoModel } {
+  const models = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const pick = (slot: "a" | "b"): AutoModel => {
+    const value = models[slot];
+    const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+    return { provider: String(row.provider ?? ""), model: String(row.model ?? ""), label: String(row.label ?? "") };
+  };
+  return { a: pick("a"), b: pick("b") };
 }
 
 async function main(): Promise<void> {
@@ -2912,10 +2922,19 @@ async function main(): Promise<void> {
     },
     progress(repo, session, runId) {
       const live = reviewProgresses(repo, session).find((p) => p.runId === runId);
-      if (live) return { status: live.status, findings: live.findings ?? readReviewState(repo, session).runs.find((r) => r.id === runId)?.findings ?? [], tokens: live.tokens };
+      if (live) {
+        return {
+          status: live.status,
+          findings: live.findings ?? readReviewState(repo, session).runs.find((r) => r.id === runId)?.findings ?? [],
+          tokens: live.tokens,
+          errorCode: live.errorCode,
+          error: live.error,
+        };
+      }
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       if (!run) return null;
-      return { status: run.status, findings: run.findings ?? [], tokens: run.tokens };
+      // 真实 worker 的失败码 / 原文也要带出来，否则自动评审轮次里的「失败原因」永远是空的。
+      return { status: run.status, findings: run.findings ?? [], tokens: run.tokens, errorCode: run.errorCode, error: run.error };
     },
     cancel(repo, session, runId) {
       try {
@@ -3015,6 +3034,11 @@ async function main(): Promise<void> {
   };
 
   const autoRunner = new AutoRunner(autoHost);
+  // D462：生命周期三把刀问 AutoRunner 要豁免名单；2 倍水位也只暂停编排，不取消当前轮。
+  sessions.setAutoReviewLifecycle({
+    active: () => autoRunner.runningSessions(),
+    pauseForMemory: () => autoRunner.pauseForMemory(),
+  });
   setInterval(() => autoRunner.tick(), 800).unref?.();
   const autoResumed = autoRunner.resume();
   if (autoResumed) log(`auto-review resumed ${autoResumed} run(s)`);
@@ -3825,11 +3849,13 @@ async function main(): Promise<void> {
           }
           case "filesearch.query": {
             const id = msg.id ?? null;
-            const sort = msg.sort === "size" || msg.sort === "mtime" ? msg.sort : "name";
+            // 排序的白名单只写在 fileindex 里一份（sort / dir 各自的脏值回落也在那里）。
+            const { col: sort, dir } = normalizeSort(msg.sort, msg.dir);
             try {
               const result = fileIndex.query(String(msg.q ?? ""), {
                 volumes: Array.isArray(msg.volumes) ? msg.volumes.map(String) : undefined,
                 sort,
+                dir,
                 offset: Number.isFinite(msg.offset) ? Number(msg.offset) : 0,
                 limit: Number.isFinite(msg.limit) ? Number(msg.limit) : undefined,
               });
@@ -4135,7 +4161,12 @@ async function main(): Promise<void> {
           // the old one).
           case "runtime.settings": {
             if (!(await requireStepUp())) return;
-            const saved = writeLifecycle({ idleMs: msg.idleMs, archiveIdleMs: msg.archiveIdleMs, watermarkBytes: msg.watermarkBytes });
+            const saved = writeLifecycle({
+              idleMs: msg.idleMs,
+              archiveIdleMs: msg.archiveIdleMs,
+              watermarkBytes: msg.watermarkBytes,
+              autoReviewExempt: msg.autoReviewExempt,
+            });
             send({ type: "runtime.stats", ...(await sessions.runtimeStats()), saved: saved !== null });
             return;
           }
@@ -4228,9 +4259,11 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             // #288：新报文 `{ chrome: { id: boolean|null } }`（null = 删键）；旧的 `{ showExtButton }`
             // 继续接受，映射进 chrome.ext。白名单过滤在 writeUiPrefs 里。
+            // D469：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
             const prefs = writeUiPrefs({
               chrome: msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome) ? (msg.chrome as Record<string, unknown>) : undefined,
               showExtButton: typeof msg.showExtButton === "boolean" ? msg.showExtButton : undefined,
+              labels: msg.labels === null || typeof msg.labels === "boolean" ? (msg.labels as boolean | null) : undefined,
             });
             broadcast({ type: "ui", ui: prefs });
             return;
@@ -4745,12 +4778,7 @@ async function main(): Promise<void> {
             const dir = String(msg.dir ?? "");
             const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode)) ? (String(msg.mode) as ReviewMode) : "pr";
             const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang)) ? (String(msg.lang) as ReviewLang) : "zh";
-            const models = msg.models ?? {};
-            const pick = (slot: "a" | "b") => ({
-              provider: String(models?.[slot]?.provider ?? ""),
-              model: String(models?.[slot]?.model ?? ""),
-              label: String(models?.[slot]?.label ?? ""),
-            });
+            const models = autoModelSlots(msg.models);
             void (async () => {
               try {
                 // 评审 / git 全部用**评的那个仓库根**（`effectiveReviewDir`：钉了别的仓库时它与
@@ -4763,6 +4791,8 @@ async function main(): Promise<void> {
                 // 现在：已有的检出就复用，没有就按 AGENTS 的约定建一份（`ensureCheckout`，不碰主检出）。
                 let work = repo;
                 let branch = gitOut(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+                // 这份检出是不是本次新建的：只有它会交给合并那一步删（D470）。
+                let created = false;
                 if (mode === "pr") {
                   if (!pr) throw new Error("先选一个 PR：自动评审要知道合哪一个");
                   const { view, reason } = await autoPrView(repo, pr, session);
@@ -4772,6 +4802,7 @@ async function main(): Promise<void> {
                   const checkout = ensureCheckout(repo, view.headRefName);
                   work = checkout.path;
                   branch = view.headRefName;
+                  created = checkout.created;
                   if (checkout.created) log(`auto-review: 为 ${branch} 建了一份检出 ${work}`);
                 }
                 const out = autoRunner.start({
@@ -4782,12 +4813,13 @@ async function main(): Promise<void> {
                     target: String(msg.target ?? ""),
                     commit: String(msg.commit ?? ""),
                     pr,
-                    models: { a: pick("a"), b: pick("b") },
+                    models,
                     maxRounds: Number(msg.maxRounds) || 0,
                     autoMerge: Boolean(msg.autoMerge),
                     repo,
                     // 修复轮落在这份检出里（PR 模式 = 那条分支的检出）；评审（ocr delegate）仍按 `repo` 的远端 ref 走。
                     cwd: work,
+                    created,
                     branch,
                     // 限时授权拿它拒掉「同名的别的仓库」（闸门那边对显式点名的仓库逐字比）；
                     // `repo` 记**被改的那份检出**，闸门的 insideRepo 对同一仓库的 worktree 也认（见 grant-match.ts）。
@@ -4802,6 +4834,20 @@ async function main(): Promise<void> {
                 send({ type: "review.auto", sessionId: session, state: autoRunner.read(session), error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
               }
             })();
+            return;
+          }
+          case "review.auto.update": {
+            const session = String(msg.sessionId ?? "");
+            const updateId = String(msg.updateId ?? "");
+            const models = msg.models;
+            const input: { models?: { a: AutoModel; b: AutoModel }; maxRounds?: number } = {};
+            if (models && typeof models === "object") {
+              input.models = autoModelSlots(models);
+            }
+            if (msg.maxRounds !== undefined) input.maxRounds = Number(msg.maxRounds);
+            const out = autoRunner.update(session, input);
+            // 回带 updateId：页面靠它认出「这是保存的回执」，而不是任意一轮的状态广播。
+            send({ type: "review.auto", sessionId: session, state: out.state, error: out.error, code: out.code, updateId });
             return;
           }
           case "review.auto.stop":

@@ -10,6 +10,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { fmtDate, fmtTime, tr } from "./i18n/index.ts";
+import { reviewErrorText } from "./review-errors.ts";
 import { icon, type IconName } from "./icons.ts";
 import { renderGhCard, type GhCardActions, type GhCardData } from "./gh-setup.ts";
 import { renderAutoPanel, type AutoActions, type AutoPanelInput } from "./reviewauto.ts";
@@ -271,28 +272,7 @@ export function repoFromUrl(raw: string): string {
  * 直接画 `run.error` 会让英文 / 日文界面里冒出一句桥写死的中文。
  */
 function errorText(run: ReviewRun | null, fallback: string): string {
-  const code = (run?.errorCode || "").trim();
-  const known: Record<string, string> = {
-    stopped: tr("已停止"),
-    "bridge-restart": tr("桥重启了，这次评审没跑完。重跑一次就行。"),
-    "worker-lost": tr("评审进程意外退出，这次评审没跑完"),
-    worker_spawn: tr("评审进程没起来"),
-    busy: tr("这个会话的评审额度满了，先停一个再开"),
-    dup_pr: tr("这个会话已经在评这个 PR 了"),
-    not_git: tr("这个目录不是 git 仓库，没有东西可评。"),
-    ocr_missing: tr("没装 ocr（代码评审要用）"),
-    ocr_too_old: tr("ocr 版本太老，需要 1.9.0 以上"),
-    ocr_failed: tr("ocr 出错，没能说清这次要评哪些文件"),
-    child_failed: tr("评审进程挂了"),
-    timeout: tr("评审超时了"),
-    cancelled: tr("已停止"),
-    not_reported: tr("模型没交代这个文件"),
-  };
-  if (code && known[code]) {
-    const detail = (run?.error || "").trim();
-    return detail && detail !== known[code] ? known[code] + tr("：{p1}", { p1: detail }) : known[code];
-  }
-  return (run?.error || fallback || "").trim();
+  return reviewErrorText(run?.errorCode || "", run?.error || "") || (fallback || "").trim();
 }
 
 /** 四块「评什么」的标签与说明：面板磁贴与自动评审卡共用一份（抄两份会漂）。 */

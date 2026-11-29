@@ -207,7 +207,9 @@ export class ScratchChat {
     this.root!.hidden = false;
     // 上一次 `close()` 把几何句柄收摊了：重新接上。`root` 就是遮罩、面板是它的第一个子元素 ——
     // 挂上那一刻面板已可见，几何模块当场铺记忆尺寸、摆抓手（隐藏态它是跳过的，所以不能只在 build 时接一次）。
-    this.geom ??= attachWindowGeom("scratch", { back: this.root!, min: [480, 360] });
+    // `edge: "left"`：它是贴右的满高抽屉，能拉的只有宽度 —— 左缘那条竖条（高度归样式表，
+    // 右下角那只角会连高度一起改，抽屉就成了半截）。
+    this.geom ??= attachWindowGeom("scratch", { back: this.root!, min: [360, 360], edge: "left" });
     if (!this.escPop && this.root) this.escPop = pushEscLayer({ el: this.root, onEsc: () => this.onEscape() });
     if (!this.asked) {
       this.asked = true;
@@ -542,8 +544,9 @@ export class ScratchChat {
     sheet.append(foot);
 
     back.append(sheet);
-    // 收起只是 `hidden = true`（不摘 DOM），再打开时把记忆里的尺寸重新铺一遍、抓手重新贴角。
-    this.geom = attachWindowGeom("scratch", { back, panel: sheet, min: [480, 360] });
+    // 收起只是 `hidden = true`（不摘 DOM），再打开时把记忆里的尺寸重新铺一遍、抓手重新贴边。
+    // 只拉宽：抓手在左缘，见 `open()` 那段注释。
+    this.geom = attachWindowGeom("scratch", { back, panel: sheet, min: [360, 360], edge: "left" });
     // 挂 `#app` 里，不挂 `document.body`：外观「字号」是 `#app { zoom: var(--ui-scale) }`，
     // 挂在 body 上的弹层不跟它缩（D36 实测：抽屉还是 100%，与背景不同步）。
     (document.getElementById("app") ?? document.body).append(back);

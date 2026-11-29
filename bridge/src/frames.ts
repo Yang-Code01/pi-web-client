@@ -277,6 +277,7 @@ export type ClientFrameType =
   | "review.auto.handover"
   | "review.auto.start"
   | "review.auto.stop"
+  | "review.auto.update"
   | "review.auto.continue"
   | "review.auto.skip"
   | "review.cancel"
