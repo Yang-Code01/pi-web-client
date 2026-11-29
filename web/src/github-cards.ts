@@ -244,7 +244,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
    */
   const dedupeKey = () => `${isIssue ? "issue" : "pull"}:${link.repo.toLowerCase()}#${number}`;
   /** 标题缓存 / 请求去重的键：带 kind，PR #12 与 issue #12 是两条记录，不能互相贴标题。 */
-  const cacheKey = () => cardCacheKey("pull", link.repo, number);
+  const cacheKey = () => cardCacheKey(isIssue ? "issue" : "pull", link.repo, number);
   card.onclick = () => {
     // 猜测卡在会话仓库问回来之前只有号：这时点开只会把空仓库发给桥。
     if (isPull) {

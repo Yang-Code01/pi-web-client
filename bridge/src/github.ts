@@ -725,8 +725,9 @@ async function commentsOf(ctx: GithubCtx, token: string | null, repo: string, nu
     list.push({ kind: "review", author: String(r?.user?.login ?? ""), body: String(r?.body ?? ""), at: String(r?.submitted_at ?? "") });
   }
   list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  // 三路里有一路没读全（翻页中途出错、或翻到页数上限），这条流就是缺了内容的。
-  const truncated = [issue, inline, reviews].some((part) => part !== null && !part.complete);
+  // 三路里有一路没读全（整路失败、翻页中途出错、或翻到页数上限），这条流就是缺了内容的。
+  // 整路失败给的是空数组：只看 length 会把「没取到」画成「没人讨论」（D465）。
+  const truncated = [issue, inline, reviews].some((part) => part === null || !part.complete);
   return { comments: list, truncated };
 }
 
@@ -788,10 +789,11 @@ async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Pro
   json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, pulls: Array.isArray(raw) ? raw.map(pullRowOf) : [] });
 }
 
-async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
-  const { repo, pick, token } = await repoAccess(url, ctx);
+export async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+  // 先校验再取号：非法 number 不该白跑一次 gh auth（隧道访客能反复打，冷的时候是近一秒的子进程）。
   const number = Number(url.searchParams.get("number") ?? "");
   if (!Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 number");
+  const { repo, token } = await repoAccess(url, ctx);
   const [raw, files] = await Promise.all([
     request(ctx, token, `/repos/${repo}/pulls/${number}`),
     request(ctx, token, `/repos/${repo}/pulls/${number}/files?per_page=100`),
@@ -915,9 +917,9 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
  * 硬当成 issue 画会得到一张没有标签、评论数对不上的半成品，页面据此改走 PR 详情。
  */
 export async function getIssue(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
-  const { repo, token } = await repoAccess(url, ctx);
   const number = Number(url.searchParams.get("number") ?? "");
   if (!Number.isFinite(number) || number <= 0) throw new GithubError("bad_args", 400, "缺 number");
+  const { repo, token } = await repoAccess(url, ctx);
   const raw = await request(ctx, token, `/repos/${repo}/issues/${number}`);
   if (raw?.pull_request) {
     json(res, 200, {

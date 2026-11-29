@@ -20,7 +20,7 @@ process.env.PI_AGENT_DIR = path.join(tmp, "agent");
 fs.mkdirSync(process.env.PI_WEB_STATE, { recursive: true });
 fs.mkdirSync(process.env.PI_AGENT_DIR, { recursive: true });
 
-const { getCard, getIssue, getIssues } = await import("../src/github.ts");
+const { getCard, getIssue, getIssues, getPull } = await import("../src/github.ts");
 
 const rows = {
   issue: (n, extra = {}) => ({
@@ -186,6 +186,11 @@ const server = http.createServer((req, res) => {
   // 8 号其实是 PR。
   if (url.pathname === "/repos/acme/demo/issues/8") return send(200, { ...rows.issue(8), pull_request: { url: "x" } });
   if (url.pathname === "/repos/acme/demo/pulls/8") return send(200, rows.pull(8));
+  // PR 详情：三路评论全挂（403），但详情本身要能打开，并明确说评论没取到。
+  if (url.pathname === "/repos/acme/comments/pulls/9") return send(200, { ...rows.pull(9), head: { sha: "abc123" } });
+  if (url.pathname === "/repos/acme/comments/pulls/9/files") return send(200, []);
+  if (/\/repos\/acme\/comments\/commits\/abc123\//.test(url.pathname)) return send(200, { total_count: 0, check_runs: [], statuses: [] });
+  if (/\/repos\/acme\/comments\/(issues|pulls)\/9\/(comments|reviews)$/.test(url.pathname)) return send(403, { message: "forbidden" });
   return send(404, { message: `no route ${url.pathname}` });
 });
 
@@ -395,4 +400,11 @@ test("issue 列表：上游把 per_page 压到 10 又没 Link，也要再问一�
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.issues.map((i) => i.number), [61]);
   assert.equal(r.body.issuesTruncated, false);
+});
+
+test("PR 详情：评论三路都取不到时，commentsTruncated 要是 true（别画成没人讨论）", async () => {
+  const r = await call(getPull, { repo: "acme/comments", number: "9" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.comments, []);
+  assert.equal(r.body.commentsTruncated, true);
 });
