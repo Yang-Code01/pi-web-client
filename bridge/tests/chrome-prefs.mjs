@@ -1,7 +1,8 @@
 /**
- * 按钮可见性（#281 / #288）：桥端那份 `ui.json` 的 `chrome` 三态。
+ * 按钮可见性（#281 / #288）与「显示名称」（D469）：桥端那份 `ui.json` 的 `chrome` 三态 + `labels`。
  *
- * 覆盖：旧 `showExtButton` 的迁移、白名单过滤、`null`/`undefined` 删键、写盘只留 `chrome`、
+ * 覆盖：旧 `showExtButton` 的迁移、白名单过滤、`null`/`undefined` 删键、写盘只留 `chrome` 与 `labels`
+ * （`labels` 只在关掉时落盘，`true`/`null` 都把键删掉）、
  * `hello` 带回、`ui.set` 落盘并广播、公网连接先 step-up。裸 `undefined` 走不了 JSON，所以线上
  * 用 `null` 表达「删掉这个键」，两者在 `writeUiPrefs` 里同义。
  *
@@ -75,6 +76,40 @@ check(JSON.stringify(disk()) === JSON.stringify({ chrome: { files: true, notes: 
 p = extmgr.writeUiPrefs({ chrome: { ext: true } });
 check(p.chrome.ext === true && p.showExtButton === true, "chrome.ext = true → 派生值 true");
 
+// ---------------------------------------------------------------- A2. labels（D469）
+log("A2. labels：缺省即开、只认布尔、关掉才落盘");
+fs.rmSync(UI, { force: true });
+check(extmgr.readUiPrefs().labels === true, "空文件 → labels 默认是开");
+put({ chrome: { terminal: false } });
+check(extmgr.readUiPrefs().labels === true, "只有 chrome 的文件 → labels 仍是开");
+put({ labels: "false" });
+check(extmgr.readUiPrefs().labels === true, `labels 非布尔（字符串）当开 (${extmgr.readUiPrefs().labels})`);
+put({ labels: false, chrome: {} });
+check(extmgr.readUiPrefs().labels === false, "labels:false 读回来是关");
+
+fs.rmSync(UI, { force: true });
+p = extmgr.writeUiPrefs({ labels: false });
+check(p.labels === false, "写 labels:false 立刻生效");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: {}, labels: false }), `关掉时落盘带 labels:false (${JSON.stringify(disk())})`);
+check(JSON.stringify(disk().chrome) === "{}", "labels 不进 chrome 字典（否则会被「全部显示」当成一颗按钮）");
+
+p = extmgr.writeUiPrefs({ chrome: { terminal: false } });
+check(p.labels === false && disk().labels === false, "只改 chrome 不会把 labels 冲掉");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: { terminal: false }, labels: false }), `两份偏好同住一份文件 (${JSON.stringify(disk())})`);
+
+p = extmgr.writeUiPrefs({ labels: true });
+check(p.labels === true && disk().labels === undefined, "写 true 等于回默认：键从文件里消失");
+// null 这条要先让文件里真有 `labels:false`，否则「键不见了」是上一步留下的、断的是空条件。
+p = extmgr.writeUiPrefs({ labels: false });
+check(p.labels === false && disk().labels === false, "（为下一条铺路）先写回 false");
+p = extmgr.writeUiPrefs({ labels: null });
+check(p.labels === true && disk().labels === undefined, "null 把已经写下的 false 删掉（线上表达回默认）");
+// 非布尔同理：先写回 false，再发一个字符串，键必须原样留着。
+p = extmgr.writeUiPrefs({ labels: false });
+check(p.labels === false && disk().labels === false, "（为下一条铺路）再写回 false");
+p = extmgr.writeUiPrefs({ labels: "false" });
+check(p.labels === false && disk().labels === false, `非布尔 patch 被忽略（既不改值、也不删键）(${JSON.stringify(disk())})`);
+
 // ------------------------------------------------------------------ B. WS 协议
 log("B. hello / ui.set / 广播");
 fs.rmSync(UI, { force: true });
@@ -141,6 +176,7 @@ try {
   const hello = await a.waitFor((m) => m.type === "hello", 5000, "hello");
   check(hello.ui?.chrome && JSON.stringify(hello.ui.chrome) === "{}", `hello 带 chrome（默认空字典）(${JSON.stringify(hello.ui?.chrome)})`);
   check(hello.ui?.showExtButton === true, "hello 仍带派生值 showExtButton");
+  check(hello.ui?.labels === true, `hello 带 labels（默认开）(${JSON.stringify(hello.ui?.labels)})`);
 
   let ui = await a.ask({ type: "ui.set", chrome: { terminal: false } }, (m) => m.type === "ui", "ui.set off");
   check(ui.ui.chrome.terminal === false && ui.ui.showExtButton === true, `ui.set 写入 terminal:false 并回 ui (${JSON.stringify(ui.ui.chrome)})`);
@@ -171,9 +207,30 @@ try {
 
   const pub = await page(cookie, { "cf-connecting-ip": "203.0.113.9" });
   await pub.waitFor((m) => m.type === "hello", 5000, "hello pub");
+  // ---- D469：labels 走同一条协议
+  ui = await a.ask({ type: "ui.set", labels: false }, (m) => m.type === "ui", "ui.set labels off");
+  check(ui.ui.labels === false, `ui.set 关掉名称并回 ui (${JSON.stringify(ui.ui.labels)})`);
+  check(JSON.stringify(disk()) === JSON.stringify({ chrome: { ext: true }, labels: false }), `labels:false 与 chrome 同住一份文件 (${JSON.stringify(disk())})`);
+
+  const c = await page(cookie);
+  const helloC = await c.waitFor((m) => m.type === "hello", 5000, "hello c");
+  check(helloC.ui?.labels === false, "另一台连上来，hello 带回 labels:false");
+
+  const onC = c.waitFor((m) => m.type === "ui" && m.ui.labels === true, 5000, "labels broadcast");
+  ui = await a.ask({ type: "ui.set", labels: true }, (m) => m.type === "ui", "ui.set labels on");
+  await onC;
+  check(ui.ui.labels === true && disk().labels === undefined, `打开回到默认：键删掉、广播给所有连接 (${JSON.stringify(disk())})`);
+
+  ui = await a.ask({ type: "ui.set", labels: false }, (m) => m.type === "ui", "ui.set labels off again");
+  check(ui.ui.labels === false && disk().labels === false, "再关一次：广播与文件都回到 false（为下一条铺路）");
+  ui = await a.ask({ type: "ui.set", labels: null }, (m) => m.type === "ui", "ui.set labels delete");
+  check(ui.ui.labels === true && disk().labels === undefined, "null 把已经写下的 false 删掉：广播回默认、文件里没有该键");
+
   const before = fs.readFileSync(UI, "utf8");
   const refused = await pub.ask({ type: "ui.set", chrome: { terminal: false } }, (m) => m.type === "need-stepup", "public ui.set");
   check(refused.type === "need-stepup" && fs.readFileSync(UI, "utf8") === before, "公网连接先要 step-up，文件不动");
+  const refusedLabels = await pub.ask({ type: "ui.set", labels: false }, (m) => m.type === "need-stepup", "public labels");
+  check(refusedLabels.type === "need-stepup" && fs.readFileSync(UI, "utf8") === before, "labels 走同一条 step-up 门，公网连接也拦")
 } catch (e) {
   failed = true;
   console.error("ERROR", e.message);

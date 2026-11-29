@@ -281,7 +281,7 @@ try {
   await page.locator(".new-sheet .sheet-head .btn.ghost", { hasText: "取消" }).click();
   log(`9c sheet picker scrolls ok (${Math.round(box.scroll)} > ${Math.round(box.client)})`);
 
-  await page.locator(".hint-tools .btn.ghost", { hasText: "文件" }).click();
+  await page.locator('.hint-tools [data-act="attach"]').click();
   await page.locator(".file-picker-body .dirpicker .file-row").first().waitFor({ timeout: 10000 });
   const fpRows = await page.locator(".file-picker-body .dirpicker .file-row").count();
   assert(fpRows >= 1, `attachment picker lists files (got ${fpRows})`);
