@@ -109,6 +109,10 @@ export interface AutoFix {
    * 页面也跟着在 PR 模式下写「只在本地」（#783 22:03 那次）。
    */
   remoteError?: string;
+  /** 核对过远端（读到了，不论指到哪）；`pushed: false` + `checked: false` + 无 `remoteError` = 根本没核（非 PR 模式）。 */
+  checked?: boolean;
+  /** 核对时远端那条分支指着哪个提交（空 = 远端没这条分支）。只有 `checked` 时才有意义。 */
+  remoteSha?: string;
   /**
    * 「改了没提交」那句话已经补过一次了（只补一次，第二次直接暂停）。
    *
@@ -738,6 +742,8 @@ function normalizeFix(raw: any): AutoFix {
     noReceipt: Boolean(raw?.noReceipt),
     nudged: Boolean(raw?.nudged),
     remoteError: String(raw?.remoteError ?? ""),
+    checked: Boolean(raw?.checked),
+    remoteSha: String(raw?.remoteSha ?? ""),
   };
 }
 
@@ -1445,7 +1451,23 @@ export class AutoRunner {
     void this.injectFix(state, round, findings);
   }
 
+  /**
+   * 收尾这一轮修复：解析回执 → 看 git 事实 → （PR 模式）核远端 → 开下一轮。
+   *
+   * 整个方法持 `busy`：以前只在「核远端」那一段加，前面的解析与收尾依旧能被 800ms 后的 tick
+   * 再进来一次 —— `continue()` 重核与 tick 撞上时，两条各开一轮评审、白烧 token（#788 评审）。
+   */
   private async completeFix(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
+    if (this.busy.has(state.session)) return; // 已经在收尾里（continue 重核 / tick 同时进来）
+    this.busy.add(state.session);
+    try {
+      await this.completeFixInner(state, round, sess);
+    } finally {
+      this.busy.delete(state.session);
+    }
+  }
+
+  private async completeFixInner(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
     const fix = round.fix;
     if (!fix) return;
     // 一次取回：各读一次的话，两次之间 items 被追加，文本与报错就会落在不同的消息上。
@@ -1540,15 +1562,12 @@ export class AutoRunner {
     if (state.config.mode === "pr") {
       // 推送由会话里的 agent 做（D462 第 20① 补记）：它就在那份检出里，commit 与 push 是同一口气；
       // 桥只读远端核对 —— 「指望 agent 记得推」那一类失败由这次核对兜住。
-      this.busy.add(state.session);
-      let read: { sha: string; error: string };
-      try {
-        read = await this.readRemote(state, shaAfter);
-      } finally {
-        this.busy.delete(state.session);
-      }
+      const read = await this.readRemote(state, shaAfter);
       fix.pushed = Boolean(read.sha) && read.sha === shaAfter;
       fix.remoteError = read.error;
+      // 读到了才算「核对过」：页面据此区分「远端还停在上一轮」与「压根没核对成 / 不用推」。
+      fix.checked = !read.error;
+      fix.remoteSha = fix.checked ? read.sha : "";
       if (!fix.pushed) {
         this.save(state);
         if (state.stopping) {

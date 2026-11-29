@@ -1671,6 +1671,44 @@ await checkAsync("push-unreadable 后点「继续」：只重核一次，不重�
   assert.equal(host.runs.length, runsBefore + 1, "直接往下走，开下一轮评审");
 });
 
+await checkAsync("收尾持 busy：push-unreadable 后「继续」与 tick 撞上，只收尾一次、只开一轮新评审", async () => {
+  let mode = "broken";
+  let release = null;
+  const host = makeHost({
+    async remoteHead() {
+      if (mode === "broken") return { sha: "", error: "fatal: unable to access: Failed to connect" };
+      // 「继续」那一次：卡在这里，模拟核对真的在跑（网络慢）
+      return new Promise((resolve) => {
+        release = () => resolve({ sha: this.state.head, error: "" });
+      });
+    },
+  });
+  const runner = mkRunner(host, [0]);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await reviewRound(runner, host, ["k1"]);
+  host.state.running = false;
+  host.state.head = "s1";
+  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed"}]}';
+  runner.tick();
+  await settle(60);
+  assert.equal(runner.get(S).reasonCode, "push-unreadable");
+  const runsBefore = host.runs.length;
+  mode = "slow";
+  runner.continue(S);
+  await flush();
+  assert.ok(release, "「继续」该已经在核远端上");
+  // 核对没回来之前，tick 再进两次也不许各跑一遍收尾（否则会各开一轮评审）
+  runner.tick();
+  runner.tick();
+  await flush();
+  release();
+  await settle(30);
+  const st = runner.get(S);
+  assert.equal(host.runs.length, runsBefore + 1, "只许开一轮新评审");
+  assert.equal(st.rounds[0].fix.pushed, true);
+  assert.equal(st.status, "running");
+});
+
 if (failures) {
   console.error(`\n${failures} 项失败`);
   process.exit(1);

@@ -54,6 +54,10 @@ export interface AutoFixView {
    * 「没推」，而是「没核对成」—— 两者在 PR 模式下能差出一个整轮误报（#783）。
    */
   remoteError?: string;
+  /** 核对过远端（读到了，不论指到哪）；`pushed: false` + `checked: false` + 无 `remoteError` = 根本没核（非 PR 模式）。 */
+  checked?: boolean;
+  /** 核对时远端那条分支指着哪个提交（空 = 远端没这条分支）。只有 `checked` 时才有意义。 */
+  remoteSha?: string;
   dismissed: number;
   fixed: number;
   note: string;
@@ -457,10 +461,16 @@ function stageSub(r: AutoRoundView): string {
 }
 
 /** 轮次窗里「这一轮推没推」那一行：只要这一轮有提交（`fix.shaAfter`）就一定给一句话，不看轮次状态。 */
-function pushHint(fix: Pick<AutoFixView, "pushed" | "remoteError">): string {
+function pushHint(fix: Pick<AutoFixView, "pushed" | "remoteError" | "checked" | "remoteSha">): string {
   if (fix.pushed) return tr("已推到远端");
   // 读不到 ≠ 没推：以前两件事都写「只在本地」，PR 模式下旁边那条「已推送」的回执因此看着像假话。
   if (fix.remoteError) return tr("没能核对远端（{p1}）", { p1: fix.remoteError });
+  // 核对过了、但远端不是它：PR 模式下不能说「这个范围不需要推送」（与暂停原因「没推上去」矛盾）。
+  if (fix.checked) {
+    return fix.remoteSha
+      ? tr("远端还停在 {p1}：这一轮没推上去", { p1: fix.remoteSha.slice(0, 7) })
+      : tr("远端没有这条分支：这一轮没推上去");
+  }
   return tr("只在本地（这个范围不需要推送）");
 }
 
