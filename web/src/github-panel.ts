@@ -544,6 +544,8 @@ export class GithubPanel {
   private switchTab(tab: GhTab): void {
     if (this.tab === tab) return;
     this.setTab(tab);
+    // 上一个页签的失败横幅别跟到这一侧来：新页签还在读的时候，它看起来像「这边也失败了」。
+    this.error = "";
     // 另一侧的数据可能还是上一次读的：切过去必须重读，不能拿旧的冒充。
     void this.reload();
   }
