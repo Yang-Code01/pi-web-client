@@ -66,8 +66,10 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/api/me") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
-  const file = path.join(DIST, rel);
-  if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  // 前缀要带目录分隔符，否则同级的 dist-evil/ 也会被 startsWith 放行。
+  const root = path.resolve(DIST);
+  const file = path.resolve(DIST, rel);
+  if ((file !== root && !file.startsWith(root + path.sep)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404, { "content-type": "text/plain" }).end("nope");
     return;
   }
