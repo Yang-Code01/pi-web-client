@@ -129,6 +129,11 @@ export function isHtmlType(type: string): boolean {
 export interface Transfer {
   id: string;
   peerId: string;
+  /**
+   * 群文件落在哪个群。1:1 没有这个字段 —— 页面用 `thread ?? peerId` 认「这条该画在哪个会话」：
+   * 群文件的两个方向 peerId 含义不同（发出去是群 id，收进来是发件人），只有这个字段对得上。
+   */
+  thread?: string;
   direction: "out" | "in";
   name: string;
   size: number;
@@ -312,6 +317,7 @@ export class Files {
       this.transfers.set(messageId, {
         id: messageId,
         peerId: from.nodeId,
+        ...(thread ? { thread } : {}),
         direction: "in",
         name,
         size,
@@ -430,6 +436,7 @@ export class Files {
     this.transfers.set(id, {
       id,
       peerId,
+      ...(isGroupId(peerId) ? { thread: peerId } : {}),
       direction: "out",
       name,
       size: stat.size,

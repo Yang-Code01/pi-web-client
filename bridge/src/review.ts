@@ -229,7 +229,13 @@ export function chunkFiles<T>(files: readonly T[], size = GROUP_FILES): T[][] {
 }
 
 /** 一次评审的提示词。规则来自 `ocr delegate rule`（可能为空），语言跟着界面走。 */
-export function buildPrompt(p: Preview, lang: ReviewLang, rules: string, group?: { index: number; total: number }): string {
+export function buildPrompt(
+  p: Preview,
+  lang: ReviewLang,
+  rules: string,
+  group?: { index: number; total: number },
+  history: readonly ReviewHistoryItem[] = [],
+): string {
   const files = p.files.map((f) => `- ${f.path}${f.status ? `（${f.status}）` : ""}`).join("\n");
   const cmd = diffCommandFor(p, "<文件>");
   const range =
@@ -241,6 +247,22 @@ export function buildPrompt(p: Preview, lang: ReviewLang, rules: string, group?:
           ? `这次评的是 ${p.from || "?"} 到 ${p.to || "HEAD"} 的改动（合并基准 ${p.mergeBase || "未知"}）。`
           : `这次评的是工作区里未提交的改动。`;
   const rulesBlock = rules.trim() ? `\n## 这个仓库命中的规则\n\n${rules.trim()}\n` : "";
+  // 自动评审换模型时不带记忆：不把「判过了」写进来，新的一家就会把同一件事再提一遍（D476）。
+  const historyBlock = history.length
+    ? [
+        "",
+        "## 前几轮已经判定过的（不要重开）",
+        "",
+        "下面是之前几轮里逐条的判定与理由，评的是同一份 PR 的早期版本。",
+        "只有当①这次的改动引入了新问题，或②那条判定事实上错了，才再提；提之前先写清是哪一条、错在哪。",
+        "原样重提、换个说法再提一遍，都算噪声。",
+        "",
+        ...history.map(
+          (h) =>
+            `- ${h.path}:${h.line || "-"} · ${h.category || "other"}${h.round ? ` · 第 ${h.round} 轮` : ""} · ${h.verdict || "judged"}：${h.why}${h.content ? `（原意见：${h.content}）` : ""}`,
+        ),
+      ].join("\n")
+    : "";
   return [
     PROTOCOL,
     "",
@@ -250,6 +272,7 @@ export function buildPrompt(p: Preview, lang: ReviewLang, rules: string, group?:
     `取 diff 的命令（把 <文件> 换成清单里的路径）：\`${cmd}\``,
     "需要更多上下文时，可以读整个文件、也可以在仓库里检索；不要改文件、不要跑测试、不要提交。",
     rulesBlock,
+    historyBlock,
     `## 要评的文件\n\n${files}`,
     "",
     `## 语言\n\ncontent / reason 用${LANG_NAME[lang]}写；existing_code 与 suggestion_code 必须是原文代码，不翻译。`,
@@ -760,6 +783,8 @@ export interface ReviewJobOpts {
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表、单独算留存预算）。 */
   auto?: boolean;
+  /** D476：前几轮判过的意见 —— 得跟着 job 一起落盘，worker 在另一个进程里拼提示词。 */
+  history?: ReviewHistoryItem[];
 }
 
 /**
@@ -822,6 +847,7 @@ function readJobOpts(raw: unknown): ReviewJobOpts | null {
   const lang = str(raw.lang);
   if (!MODES.has(mode as ReviewMode) || !Object.prototype.hasOwnProperty.call(LANG_NAME, lang)) return null;
   const pr = Number(raw.pr);
+  const history = sanitizeHistory(raw.history);
   return {
     mode: mode as ReviewMode,
     lang: lang as ReviewLang,
@@ -831,6 +857,7 @@ function readJobOpts(raw: unknown): ReviewJobOpts | null {
     pr: Number.isInteger(pr) && pr > 0 ? pr : undefined,
     model: str(raw.model) || undefined,
     provider: str(raw.provider) || undefined,
+    ...(history.length ? { history } : {}),
   };
 }
 
@@ -1422,6 +1449,56 @@ async function rulesFor(repo: string, files: string[], signal?: AbortSignal): Pr
   return out.join("\n\n").slice(0, 8000);
 }
 
+/**
+ * 前几轮已经判定过的意见（D476）。
+ *
+ * 自动评审每隔一轮换一家模型（`slotOf`），而评审进程是 `--no-session -ne` 的：新的一家看不到
+ * 上一家判过什么、上一轮修了什么。同一件事被反复提了 27 轮，其中 27/66 条在讲围栏。
+ * 把「判过 + 为什么」塞进提示词，才可能只对新问题提意见。
+ */
+export interface ReviewHistoryItem {
+  path: string;
+  line: number;
+  category: string;
+  content: string;
+  verdict: string;
+  why: string;
+  /** 第几轮判的（提示词里写出来，模型更容易把「旧判定」与「这次改动」分开）。 */
+  round?: number;
+}
+
+/** 历史最多带这么多条：再多就是拿旧结论挤掉这次要评的 diff。 */
+export const HISTORY_MAX = 24;
+
+/**
+ * 盘上的历史、或调用方传来的历史都可能半截：逐条剪短、丢掉没有路径的、总量封顶。
+ * 提示词是直接拼给人看的，不能让一个坏字段把整段撑爆。
+ */
+export function sanitizeHistory(raw: unknown): ReviewHistoryItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ReviewHistoryItem[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const path = str(item.path).trim();
+    if (!path) continue;
+    const verdict = str(item.verdict).trim();
+    const why = clip(str(item.why), 200);
+    if (!verdict && !why) continue;
+    const round = Number(item.round);
+    out.push({
+      path: clip(path, 240),
+      line: Math.max(0, Math.floor(num(item.line))),
+      category: clip(str(item.category), 24),
+      content: clip(str(item.content), 140),
+      verdict: clip(verdict, 24),
+      why,
+      ...(Number.isFinite(round) && round > 0 ? { round: Math.floor(round) } : {}),
+    });
+    if (out.length >= HISTORY_MAX) break;
+  }
+  return out;
+}
+
 export interface StartOptions {
   /** 会话 cwd 或仓库目录；桥自己找仓库根。 */
   dir: string;
@@ -1448,6 +1525,10 @@ export interface StartOptions {
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表，留存另算一份预算）。 */
   auto?: boolean;
+  /** D476：前几轮判过的意见（自动评审用；手评不带）。 */
+  history?: ReviewHistoryItem[];
+  /** D477：同一轮的第二家（两家并行评同一个 PR）—— 许可和同一份 diff 再开一条。 */
+  twin?: boolean;
 }
 
 /**
@@ -1481,8 +1562,8 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
   const prNumber = Number(o.pr) || 0;
 
   // D420：同一个号在本会话里正在评，就别再开一条 —— 同一份 diff 白烧一遍 token。
-  // 判在 fetch 之前，跟上面那道闸同一个理由。
-  if (prNumber > 0) {
+  // 判在 fetch 之前，跟上面那道闸同一个理由。（D477 的第二家例外：它就是要在同一份 diff 上并一条。）
+  if (prNumber > 0 && !o.twin) {
     const same = running.find(([, a]) => a.mode === "pr" && a.pr === prNumber && repoKey(a.repo) === repoKey(root));
     if (same) throw new ReviewError("dup_pr", `这个会话已经在评 #${prNumber} 了`, { p1: String(prNumber) });
   }
@@ -1540,6 +1621,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     model: o.model ?? "",
     provider: o.provider ?? "",
     lang: o.lang,
+    ...(Array.isArray(o.history) && o.history.length ? { history: sanitizeHistory(o.history) } : {}),
   };
   const job: ReviewJob = { runId, repo: root, session, startedAt, opts };
   // 先把「刚开始」那份进度落盘：worker 起来之前页面就能画出来，worker 起来之后接着这份写。
@@ -1853,7 +1935,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       emitPlan();
       note(`第 ${i + 1}/${groups.length} 组开始：${groups[i].length} 个文件`, i + 1);
       const sub: Preview = { ...preview, files: groups[i] };
-      const prompt = buildPrompt(sub, opts.lang, rules, { index: i + 1, total: groups.length });
+      const prompt = buildPrompt(sub, opts.lang, rules, { index: i + 1, total: groups.length }, opts.history ?? []);
       let res = await runChild(prompt);
       if (res.aborted) break;
       if (res.code !== 0) {
@@ -2637,6 +2719,7 @@ export async function runReviewJob(jobFile: string): Promise<void> {
         model: job.opts.model,
         provider: job.opts.provider,
         lang: job.opts.lang,
+        ...(job.opts.history?.length ? { history: job.opts.history } : {}),
       },
       signal: abort.signal,
       emit,

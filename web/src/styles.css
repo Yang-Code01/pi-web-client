@@ -1105,7 +1105,12 @@ html[data-ui="mac"] .peer-frame { background: transparent; }
 }
 .composer .hint { color: var(--faint); font-size: 11px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; row-gap: 4px; }
 .composer .hint kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 0 4px; }
-.composer .hint-status { display: flex; gap: 4px; align-items: center; min-width: 0; flex: 1 1 260px; }
+/* 状态行只预留「省略不掉的那么宽」，剩下的让给右边那排按钮（D471）：`flex-basis` 是换行判断唯一看
+   的数（`flex-wrap` 按假设主尺寸断行，和收缩无关）。写死 260px 时，自然宽度明明够、还空着几十像素，
+   整排工具按钮照样被挤到第二行；写 `auto` 又会按目录 chip 的整条路径量（路径是 nowrap 的，能到几千
+   像素），于是永远换行。`min-content` 正好是这条线：chip 里的路径自己带省略号可以收，转圈和「中断」
+   收不了。真放不下时工具行才落到第二行右对齐（窄屏本来就是这么排的）。 */
+.composer .hint-status { display: flex; gap: 4px; align-items: center; min-width: 0; flex: 1 1 min-content; }
 .composer .hint-status.busy { color: var(--accent); font-size: 12px; }
 .composer .hint-status.wait { color: var(--warn, var(--warn)); }
 .composer .hint-status .act-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
@@ -6929,7 +6934,58 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .msg.auto .summary-card summary { font-size: 12px; }
 .auto-turn-body { white-space: pre-wrap; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
 
-/* 修复轮的机器回执（D462）：对话里只占一张折叠卡，原文展开才看 */
+/* ---- 对话里的自动评审回执（D462 / 概览卡）：先结论后细节，原始 JSON 藏在按钮后面 ---- */
 .msg.assistant .auto-receipt { margin: 0 0 8px; }
-.msg.assistant .auto-receipt > summary { padding: 5px 10px; font-size: 11.5px; font-family: var(--mono); }
-.msg.assistant .auto-receipt > .rv-auto-json { margin: 0; border: 0; border-top: 1px solid var(--line-soft); border-radius: 0 0 8px 8px; padding: 8px 12px; background: var(--sunken); font: 11.5px/1.5 var(--mono); max-height: 300px; overflow: auto; }
+.rc-card { border: 0.5px solid var(--line-soft); border-radius: 11px; background: var(--panel); overflow: hidden; }
+.rc-head { display: flex; align-items: flex-start; gap: 8px; padding: 10px 13px 0; }
+.rc-titlewrap { flex: 1; min-width: 0; }
+.rc-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.rc-sub { margin-top: 1px; font-size: 10.5px; color: var(--faint); }
+.rc-json { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; font: inherit; font-size: 10.5px; color: var(--faint); background: transparent; border: 0.5px solid var(--line); border-radius: 6px; cursor: pointer; }
+.rc-json:hover { background: var(--panel-2); color: var(--dim); }
+.rc-json .rc-chev { transition: transform var(--dur-1) var(--ease); }
+.rc-card.raw-open .rc-json { color: var(--accent); border-color: var(--accent-dim); }
+.rc-card.raw-open .rc-chev { transform: rotate(90deg); }
+
+.rc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 3px 13px 0; }
+.rc-stat { min-width: 0; padding: 3px 0 5px; }
+.rc-stat + .rc-stat { border-left: 0.5px solid var(--line-soft); padding-left: 12px; }
+.rc-n { display: block; font-size: 26px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.rc-stat.ok .rc-n { color: var(--ok); }
+.rc-stat.fp .rc-n { color: var(--faint); }
+.rc-stat.wont .rc-n { color: var(--warn); }
+.rc-l { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--faint); }
+.rc-l::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.rc-stat.ok .rc-l::before { background: var(--ok); }
+.rc-stat.wont .rc-l::before { background: var(--warn); }
+
+.rc-bar { display: flex; gap: 2px; height: 5px; margin: 2px 13px 0; }
+.rc-bar i { height: 5px; min-width: 4px; border-radius: 3px; }
+.rc-bar .ok { background: var(--ok); }
+.rc-bar .fp { background: var(--line-lit); }
+.rc-bar .wont { background: var(--warn); }
+
+/* `.msg .body p`（特异性 0,2,1）会吃掉这条 margin：小结通栏贴边、上方 9px 间隙消失，所以连到 `.msg .body` 上写 */
+.msg .body p.rc-note { margin: 9px 13px 10px; padding: 7px 10px; border-radius: 8px; background: var(--accent-bg); color: var(--dim); font-size: 11.5px; line-height: 1.55; }
+
+.rc-tbl { max-height: 264px; overflow: auto; overscroll-behavior: contain; margin-top: 9px; border-top: 0.5px solid var(--line-soft); }
+.rc-row { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; align-items: center; padding: 6px 13px 7px; border-bottom: 0.5px solid var(--line-soft); cursor: pointer; }
+.rc-tbl > .rc-row:last-child { border-bottom: 0; }
+.rc-row:hover { background: var(--panel-2); }
+.rc-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rc-row.open { background: var(--accent-bg); }
+.rc-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-lit); }
+.rc-dot.ok { background: var(--ok); }
+.rc-dot.wont { background: var(--warn); }
+.rc-path { font-family: var(--mono); font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-meta { display: inline-flex; align-items: center; gap: 6px; }
+.rc-ln { font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rc-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 16px; padding: 0 6px; border-radius: 4px; font-size: 10px; line-height: 1; }
+.rc-chip.ok { background: var(--ok-bg); color: var(--ok); }
+.rc-chip.fp { background: var(--panel-3); color: var(--dim); }
+.rc-chip.wont { background: var(--warn-bg); color: var(--warn); }
+.rc-why { grid-column: 2 / 4; font-size: 11.5px; line-height: 1.5; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-row.open .rc-why { white-space: normal; }
+
+.msg.assistant .auto-receipt > .rc-raw { margin: 0; border: 0; border-top: 0.5px solid var(--line-soft); border-radius: 0; padding: 8px 12px; background: var(--sunken); font: 11px/1.55 var(--mono); color: var(--dim); max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.msg.assistant .auto-receipt > .rc-raw[hidden] { display: none; }
