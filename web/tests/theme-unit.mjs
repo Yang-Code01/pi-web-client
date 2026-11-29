@@ -250,7 +250,7 @@ const OLD_SHELLS = [
   "st-back", "sheet-back", "sys-back", "jc-back", "mc-back", "jira-ask-back", "jira-picker", "sheet-sub-back",
   "choose-back", "peer-pick", "image-view", "st-console", "sys-console", "jc-console", "mc-console", "mc-confirm",
   "argdialog-panel", "jira-ask", "peer-pick-panel", "branch-sheet", "repos-sheet", "jira-picker-box",
-  "ctx-menu", "pin-menu", "perm-menu", "term-menu", "fail-menu", "go-cmp-menu", "mk-menu", "ws-pop", "act-pop",
+  "ctx-menu", "pin-menu", "perm-menu", "term-menu", "fail-menu", "go-cmp-menu", "mk-menu", "ws-pop",
   "complete-pop", "jira-user-pop", "jira-handoff-pop", "skill-panel", "turn-note", "pin-note", "fail-toast", "update-bar",
 ];
 

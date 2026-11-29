@@ -2,7 +2,8 @@
  * Probe: the four items of this round against a throwaway bridge.
  *
  * Q-003 column grips (drag, remember, double-click reset), Q-005 the 文件管理器 label,
- * Q-006 the hover detail on the activity line, and Q-001's UI half: deleting a live
+ * Q-006 the running line no longer has a hover card (only chip + spinner + 中断; waiting still
+ * gets its label), and Q-001's UI half: deleting a live
  * session must say why inside the sheet and must not silently do nothing.
  *
  * Runs its own bridge on 7881 with a temp agent dir, so the real ~/.pi/agent is never touched.
@@ -163,18 +164,18 @@ try {
   const ta = page.locator(".composer textarea");
   await ta.fill("用 bash 等待 8 秒，然后回一句好了");
   await ta.press("Enter");
-  await until(async () => (await page.locator(".hint-status.busy").count()) > 0, 90000, "busy hint line");
+  await until(async () => (await page.locator(".hint-status.busy:not(.wait)").count()) > 0, 90000, "busy hint line");
   log("turn started");
 
-  // Q-029 follow-up: the hover target is the label, not the whole strip (the strip spans the
-  // composer, so binding the row made the card pop up on its own).
-  const hint = page.locator(".hint-status.busy .act-text");
-  await hint.hover();
-  await until(async () => (await page.locator(".act-pop").isVisible()) === true, 5000, "activity popover");
-  const popText = await page.locator(".act-pop").innerText();
-  assert(/已运行/.test(popText), `popover shows the clock (got ${JSON.stringify(popText)})`);
-  log("popover:", popText.replace(/\n/g, " | ").slice(0, 90));
-  await page.screenshot({ path: path.join(OUT, "3-activity-pop.png") });
+  // 状态行只留「转圈 + 中断」：活动文字、秒数、悬停卡都搬到了右栏「执行 → 现在」（D467）。
+  // 等待提问 / 批准同样是 .busy.wait 且必然带文字和秒数，所以这里只挑非 wait 的跑态。
+  const hint = page.locator(".hint-status.busy:not(.wait)").first();
+  assert((await hint.locator(".act-spin").count()) === 1, "the running line keeps the spinner");
+  assert((await hint.locator(".act-text").count()) === 0, "the running line no longer names the activity");
+  assert((await hint.locator(".act-time").count()) === 0, "the running line no longer counts seconds");
+  assert((await page.locator(".act-pop").count()) === 0, "the hover card is gone");
+  log("busy line:", (await hint.innerText()).trim());
+  await page.screenshot({ path: path.join(OUT, "3-busy-line.png") });
 
   // ---------------------------------------------------------------- Q-001 a live delete must explain itself
   await page.getByRole("button", { name: "管理", exact: true }).click();

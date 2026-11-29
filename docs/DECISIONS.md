@@ -9399,3 +9399,20 @@ if (stop >= 0) {
 **守卫。** `probes/scratch-wrap.mjs`（`npm run probe:scratch-wrap`，桩桥 + 真 Chromium）：桩回答里同时放长列表项、带长 URL 的段落、宽表、无断点的代码行，在 1400px / 900px / 900px+150% 字号三档量 `scrollWidth ≤ clientWidth`、每行不出右缘、长列表项与长段落真的换行（≥2 行）、`pre` 自己横滚、表格不出右缘。把 `styles.css` 的这次改动 `git checkout` 掉重跑：三档全红，第一项就是 `scrollWidth=714 clientWidth=618`。
 
 **代价 / 可改。** 现在两边共享同一组规则：改聊天区的 markdown 排版会同时改到随手问（这正是想要的，但改的时候要想到宽 360 的窄面板）。真到了需要两边不同尺度的那天，再抽 `.md-body` 并给随手问覆盖。
+
+## D467 运行态状态行只留「路径 chip + 转圈 + 中断」，悬停详情退场
+
+**问题。** composer 下面那行在运行时一直挂着「思考中 / 正在执行 bash · 43秒」，鼠标停在文字上还会弹一张展示工具、参数、输出、思考尾部的卡（Q-017/Q-029）。可同一份实时信息在右栏「执行 → 现在」已经有了一整块（`execNowCard()`），状态行只是复述；而且它占着一整行宽度，每个字都在动，光标停在那一带时还会自己弹卡。
+
+**决定。**
+
+- 运行态只剩三样：路径 chip（含分支标）、绿色转圈、`中断` 按钮。状态文字、秒数、整张 `.act-pop` 悬停卡删除；`act-text`/`act-time` 只在等待态出现。
+- 等待态（等你回答上面的问题 / 等你批准）不动：仍画静态圈 + 文案 + 秒数 + 中断 —— 那是全屏唯一一句「它在等你」。启动态（pi 正在启动 + 撤回）同样不动。
+- 一并清掉只喂这张卡的本地状态：`App.activity`、`App.stepCount`、`FrameView.activity/stepCount`（帧表 `pi.status` 不再写它们）、`ChatView.liveInfo()/live/compactArgs()`，以及 `app.ts` 里只被卡用的 `oneLine()/tailText()`。永久删除，不加设置开关（用户明说不要开关）。
+- 状态行按「mood」重建而不是每秒重建节点：`box.dataset.mood` 只在 `busy` / `wait` 之间切换时 `replaceChildren`，等待态的秒数仍由 1 秒闹钟原地更新。
+
+**为什么。** ① 一处实时详情就够了，右栏那张卡本来就能看到工具、参数、输出与思考，状态行那一行纯属重复。② 每次 delta 都会改文字、每秒都改秒数，等于用一整行的重排换一句读不完的话。③ 少一份 `live` 快照就少一处「流式输出在内存里再抄一遍」——`chat.ts` 不再为悬停卡保留 2000 字的输出尾巴。
+
+**守卫。** `probes/composer-busy-row.mjs`（新，桩桥）：运行中 `.act-spin` 恰一枚、无 `.act-text`/`.act-time`/`.act-pop`、圈的描边色等于行色且等于 accent、行高 <40；点 `中断` 桥收到 `abort`；`approval.add` 后切到 `.hint-status.busy.wait`，文案「等你批准」、有秒数、圈 `animation-name: none`；`approval.remove` 后文案与秒数一起消失。另改 `probes/round1-ui.mjs`、`probes/round15-git.mjs` 里依赖旧文字的断言，删掉 `probes/round11-liveinfo.mjs`（专测悬停卡）。
+
+**代价。** 不看右栏的人失去了「现在在跑哪个工具」的一眼可见性——要点开「执行 → 现在」。这是用户选定的方向：他们要在 composer 上方删掉这一块。
