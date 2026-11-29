@@ -256,8 +256,8 @@ test("正在工作：只收 owned、没被终端占用、没归档的会话", ()
 
 test("正在工作按「在等你 > 在跑 > 后台 > 评审 > 待命」排，同级按最近活动倒序", () => {
   const sessions = [
-    s("idle", LIB.id, { owned: true, updatedAt: 99 }),
-    s("done", LIB.id, { owned: true, done: true, updatedAt: 100 }),
+    s("idle-old", LIB.id, { owned: true, updatedAt: 99 }),
+    s("idle-new", LIB.id, { owned: true, updatedAt: 100 }),
     s("review", LIB.id, { owned: true, review: 1, updatedAt: 70 }),
     s("bg", LIB.id, { owned: true, bg: { n: 1 }, updatedAt: 60 }),
     s("start", LIB.id, { owned: true, starting: true, updatedAt: 50 }),
@@ -273,8 +273,8 @@ test("正在工作按「在等你 > 在跑 > 后台 > 评审 > 待命」排，�
     ["run", "run"],
     ["bg", "bg"],
     ["review", "review"],
-    ["done", "idle"],
-    ["idle", "idle"],
+    ["idle-new", "idle"],
+    ["idle-old", "idle"],
   ]);
 });
 

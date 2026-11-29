@@ -39,7 +39,6 @@ export interface TreeSession {
   locked?: boolean;
   starting?: boolean;
   running?: boolean;
-  done?: boolean;
   bg?: { n?: number; agent?: string } | null;
   review?: number | null;
 }
@@ -155,8 +154,6 @@ function liveKind(session: TreeSession): LiveKind {
   if (session.running) return "run";
   if (bgBusy(session)) return "bg";
   if ((Number(session.review) || 0) > 0) return "review";
-  // 完成的跟空转的一样写「待命」：live 段不用「完成」这个档（D472）。
-  if (session.done) return "idle";
   return "idle";
 }
 

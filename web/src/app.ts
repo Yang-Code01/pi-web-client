@@ -3502,6 +3502,8 @@ export class App {
           const born = this.workspaces.groups.find((g) => g.manual && !before.has(g.id));
           if (born) {
             this.wsCreatePending = false;
+            // #790：默认收起，新组不摊开就看不到改名输入框。
+            this.expandWs(born.id);
             this.wsRenameId = born.id;
             this.wsRenameDraft = "";
             this.wsRenameFocus = true;
@@ -8927,6 +8929,8 @@ export class App {
   }
 
   private toggleWs(id: string): void {
+    // 过滤时组头一律摊开，点它不写偏好（否则清掉过滤后会莫名变成收起）—— 与 toggleLive 同一口径。
+    if (this.filter.trim()) return;
     // #790 存的改成了「摊开过的组」：没在名单里 = 收起（也是新组的默认）。
     const open = this.prefs.wsExpanded.includes(id);
     const wsExpanded = open ? this.prefs.wsExpanded.filter((x) => x !== id) : [...this.prefs.wsExpanded, id];
@@ -23781,6 +23785,8 @@ export class App {
     if (landing) {
       this.expandWs(group.id);
       this.openFromList(landing);
+      // 落点就是当前会话时 `openSession` 会早退、不重画左栏；展开要在这里自己落到画面上。
+      if (this.currentId === landing) this.renderSessions();
       return;
     }
     // 先定归属再清中栏：`renderAll()` 里的空态与横杠都读它。

@@ -318,6 +318,14 @@ t = await tree();
 ok(t.groups.length === 1 && t.groups[0].name === "pi-web-client", `打组名 pi-web-client：只留这一组（${t.groups.map((g) => g.name).join(" / ")}）`);
 ok(t.groups[0]?.cardsAll.length === 6, "整组留下：6 条一条不少");
 ok(t.groups[0]?.cardsVisible.length === 6 && t.groups[0]?.folded === false, "过滤时命中的组摊开（默认收起不会把命中卡片藏起来）");
+const prefsBefore = t.prefs.wsExpanded.slice();
+await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-head`).click();
+await sleep(200);
+t = await tree();
+ok(
+  t.groups[0]?.folded === false && JSON.stringify(t.prefs.wsExpanded) === JSON.stringify(prefsBefore),
+  "过滤中点组头不写展开偏好",
+);
 ok(!t.groups[0]?.empty, "有内容的组不显示空态");
 await page.fill(".session-filter", "worktree 99");
 await sleep(300);
@@ -435,7 +443,7 @@ ok((await page.locator(".ws-rename-input").count()) === 0, "Esc 退出改名，�
 // 10) #790「正在工作」：跨工作区的活会话。桩桥里把两条标成 owned（真桥 = 有进程在写），其中 blog 还在跑。
 SESSIONS.find((s) => s.id === "s-blog").owned = true;
 SESSIONS.find((s) => s.id === "s-blog").running = true;
-SESSIONS.find((s) => s.id === "s-blog").asks = []; // 这份桩里它带一条待回答，先摘掉才能测「在跑」这一档
+SESSIONS.find((s) => s.id === "s-blog").asks = 0; // 这份桩里它带一条待回答，先摘掉才能测「在跑」这一档
 SESSIONS.find((s) => s.id === "s-tools").owned = true;
 await page.evaluate(() => {
   const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
