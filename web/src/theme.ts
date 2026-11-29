@@ -146,6 +146,10 @@ export function paintTheme(theme: ThemeId, accent: string, tone: AccentTone): vo
   // 外观只剩 Mac 风格，所以它恒挂 —— 留着这层是为了把 Mac 材质集中在那几个文件里，而不是在每条规则上加分支。
   html.dataset.ui = "mac";
   html.dataset.accentTone = tone;
+  // D472：两个页面在 <head> 里先挂过一次行内 `color-scheme`（防首帧白闪，那时 data-theme 还没到）。
+  // 它只该活到主题真正落地：到这里摘掉，深底 / 浅底由 theme-tokens.css 的 `[data-theme]` 决定 ——
+  // 否则运行中换主题（storage 事件）时，行里那份旧值会盖住新主题。
+  html.style.removeProperty("color-scheme");
   const a = accentFor(theme, accent, tone);
   html.style.setProperty("--accent", a.accent);
   html.style.setProperty("--accent-dim", a.dim);
