@@ -597,14 +597,14 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     },
     push: (msg: any) => {
       if (msg?.type === "filesearch.status") {
-        // 补目录时间刚跑完：目录的 mtime 从 0 变成真值，只有「按修改时间」的顺序会变。
-        // 不重查的话，面板就这么开着、行还按老顺序摆着，直到用户改搜索词或再点表头 —— 补数白补了。
+        // 补目录时间刚跑完：不管现在按哪列排都重查一遍 —— 顺序只有「按修改时间」会变，但目录的
+        // 时间格子（记 0 时渲染成空白）每一列都在显示，不重查就得等用户改词才刷。
         const wasFilling = Boolean(status?.dirBackfill && status.dirBackfill.total > 0);
         status = msg.status as StatusView;
         const filled = wasFilling && !(status.dirBackfill && status.dirBackfill.total > 0);
         paintStatus();
         if (!rows.length) paintEmpty();
-        if (filled && sort.col === "mtime") requery();
+        if (filled) requery();
         return;
       }
       if (msg?.type === "filesearch.result") {
