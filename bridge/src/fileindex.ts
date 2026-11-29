@@ -515,22 +515,23 @@ export class FileIndex {
         if (this.cancelled || !this.db || this.stateValue !== "ready") return;
         const rows = db
           .prepare("SELECT path FROM files WHERE is_dir = 1 AND mtime = 0 AND path > ? ORDER BY path LIMIT ?")
-          .all(floor, BACKFILL_BATCH) as any[];
+          .all(floor, BACKFILL_BATCH) as Array<{ path: string }>;
         if (!rows.length) break;
-        for (const row of rows) {
-          const abs = String(row.path);
-          floor = abs;
-          // 扫描在补数期间开始了（`this.gen` 被抬到本轮 scanGen）：它会自己给目录写真值，
-          // 这批再写就是拿旧代数覆盖扫描刚写的新行，扫描收尾的 gen 清理会把那行删掉、
-          // 目录从而从结果里消失到下一次全量扫描。就此收手。
-          if (this.gen !== gen) return;
-          try {
-            const st = await fsp.lstat(abs);
-            // 体积仍然写 0（目录体积不参与排序），只把时间补真；不存在的目录留着等下次扫描清掉。
-            this.upsert?.run(abs, basenameOf(abs).toLowerCase(), 0, Math.round(st.mtimeMs), 1, volumeOf(abs), gen);
-          } catch {
-            // 目录已经不在了：不删，交给下一次扫描按 gen 清。
-          }
+        floor = rows[rows.length - 1]?.path ?? floor;
+        // 批内各目录互不相干，一次并发 stat（串行的话每批墙钟时间 = 200 次 lstat 之和）。
+        const stats = await Promise.all(rows.map((row) => fsp.lstat(row.path).catch(() => null)));
+        // 算完再确认代数：扫描在补数期间开始了（`this.gen` 被抬到本轮 scanGen），它会自己给目录写真值，
+        // 这批再写就是拿旧代数覆盖扫描刚写的新行，扫描收尾的 gen 清理会把那行删掉、
+        // 目录从而从结果里消失到下一次全量扫描。就此收手。
+        if (this.gen !== gen || this.cancelled) return;
+        for (let i = 0; i < rows.length; i += 1) {
+          const st = stats[i];
+          // 目录已经不在了：不写，交给下一次扫描按 gen 清。
+          if (!st) continue;
+          const abs = rows[i]?.path ?? "";
+          if (!abs) continue;
+          // 体积仍然写 0（目录体积不参与排序），只把时间补真。
+          this.upsert?.run(abs, basenameOf(abs).toLowerCase(), 0, Math.round(st.mtimeMs), 1, volumeOf(abs), gen);
           if (this.dirBackfill) this.dirBackfill = { done: this.dirBackfill.done + 1, total: this.dirBackfill.total };
         }
         this.publish();
