@@ -42,6 +42,14 @@ const now = Date.now();
 const LONG_LINE =
   "艾伦在 2022 年拿到过英锦赛冠军。本赛季他几乎没参赛：5 月世锦赛半决赛 16-17 惜败吴宜泽，赛后他在 TNT 采访里情绪崩溃，说自己「看不到斯诺克里面的未来」，随后社交媒体又说他不会退赛，但谁也没等到一句官方口径。";
 const CODE_LINE = "a-very-long-single-line-of-code-that-has-no-break-opportunities-and-must-scroll-in-its-own-box.png";
+/** 26 列窄表：每一格的 min-content（字 + padding + 描边）加起来一定超过面板宽度，
+ *  用来看 `.md-table` 的外壳该不该自己横滚（单元格用无需换行的汉字，撑宽靠列数而不是长句）。 */
+const WIDE_COLS = Array.from({ length: 26 }, (_, i) => `C${i}`);
+const WIDE_TABLE = [
+  `| ${WIDE_COLS.join(" | ")} |`,
+  `| ${WIDE_COLS.map(() => "---").join(" | ")} |`,
+  `| ${WIDE_COLS.map((_, i) => `值${i}`).join(" | ")} |`,
+].join("\n");
 const ANSWER = [
   "**没有退赛 —— 至少到目前为止没有官方消息。**",
   "",
@@ -60,6 +68,8 @@ const ANSWER = [
   "| 选手 | 种子 | 对手 | 结果 |",
   "| --- | --- | --- | --- |",
   `| 马克·艾伦 | 11 | 袁思俊 | ${"待定 ".repeat(24)} |`,
+  "",
+  WIDE_TABLE,
   "",
   "```",
   CODE_LINE,
@@ -94,7 +104,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs") return json(200, { path: "", parent: "/", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -184,6 +194,11 @@ async function measure(page) {
       noteLines: lines(note),
       pre: box(".sc-text.md pre"),
       table: box(".sc-text.md .md-table"),
+      /** 26 列那张宽表的外壳：外壳该自己横滚，而不是把整块列表撑开 */
+      wideTable: (() => {
+        const el = [...list.querySelectorAll(".sc-text.md .md-table")].pop();
+        return el ? { scrollW: el.scrollWidth, clientW: el.clientWidth, right: el.getBoundingClientRect().right } : null;
+      })(),
       task: (() => {
         const el = list.querySelector(".sc-text.md li.task");
         if (!el) return null;
@@ -237,6 +252,8 @@ try {
     check(`${tag} 代码块在自己的框里横滚`, Boolean(m.pre) && m.pre.scrollW > m.pre.clientW, JSON.stringify(m.pre));
     check(`${tag} 代码块不出右边缘`, Boolean(m.pre) && m.pre.right <= m.right + 1, JSON.stringify(m.pre));
     check(`${tag} 表格不出右边缘`, Boolean(m.table) && m.table.right <= m.right + 1, JSON.stringify(m.table));
+    check(`${tag} 宽表在自己的框里横滚`, Boolean(m.wideTable) && m.wideTable.scrollW > m.wideTable.clientW + 1, JSON.stringify(m.wideTable));
+    check(`${tag} 宽表的外壳不出右边缘`, Boolean(m.wideTable) && m.wideTable.right <= m.right + 1, `wrapper=${m.wideTable?.right} listRight=${m.right}`);
     check(`${tag} 复选框列表项不带项目符号`, m.task?.listStyle === "none", JSON.stringify(m.task));
     // 浏览器默认的 hr 是四面 inset 的 3D 槽；聊天区那条是 border:0 + 1px solid 顶边。
     // 宽度不能断言成 "1px"：`#app` 有 zoom，150% 字号下计算值是 0.667px。
