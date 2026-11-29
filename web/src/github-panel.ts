@@ -156,7 +156,13 @@ export class GithubPanel {
     const root = markSurface(el("aside", "ghp"), "dock");
     root.dataset.ghp = "1";
     root.tabIndex = -1;
-    const saved = Number(localStorage.getItem(WIDTH_KEY));
+    // 跟 readStoredTab 同理：禁用站点数据 / 沙箱 iframe 里读也会抛，缺省 560 就够用。
+    let saved = NaN;
+    try {
+      saved = Number(localStorage.getItem(WIDTH_KEY));
+    } catch {
+      /* 读不到就用默认宽 */
+    }
     root.style.setProperty("--ghp-w", `${Number.isFinite(saved) && saved >= MIN_W ? Math.round(saved) : 560}px`);
 
     // 可拖的边：和预览面板同一个语言（左缘 8px 的命中带，看起来只有 3px 一道）。
@@ -183,7 +189,13 @@ export class GithubPanel {
           /* 已经松开 */
         }
         const w = parseInt(root.style.getPropertyValue("--ghp-w"), 10);
-        if (w >= MIN_W) localStorage.setItem(WIDTH_KEY, String(w));
+        if (w >= MIN_W) {
+          try {
+            localStorage.setItem(WIDTH_KEY, String(w));
+          } catch {
+            /* 记不住宽度不影响拖动 */
+          }
+        }
       };
       grip.addEventListener("pointermove", move);
       grip.addEventListener("pointerup", up);

@@ -149,6 +149,8 @@ const server = http.createServer((req, res) => {
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(51)]);
     return send(200, []);
   }
+  // 一页就 25 条真 issue：slice(0,20) 截掉 5 条，也要标没读全。
+  if (url.pathname === "/repos/acme/many/issues") return send(200, Array.from({ length: 25 }, (_, i) => rows.issue(100 + i)));
   // Link 绕回读过的页：不能当末页。
   if (url.pathname === "/repos/acme/loop/issues") {
     const page = url.searchParams.get("page");
@@ -356,4 +358,12 @@ test("issue 列表：Link 绕回读过的页时，标没读全而不是当末页
   assert.deepEqual(r.body.issues, []);
   assert.equal(r.body.issuesTruncated, true);
   assert.equal(seen.filter((p) => p === "/repos/acme/loop/issues").length, 2);
+});
+
+test("issue 列表：一页超过 20 条被截掉时，也要标没读全", async () => {
+  const r = await call(getIssues, { repo: "acme/many" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.issues.length, 20);
+  assert.equal(r.body.issues[0].number, 100);
+  assert.equal(r.body.issuesTruncated, true);
 });

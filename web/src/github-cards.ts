@@ -69,7 +69,9 @@ export function labelChips(labels: IssueLabel[], max = 2): HTMLElement[] {
 }
 
 /** 一行卡片的缓存数据：PR 与 issue 共用编号空间，键里带 kind 分开存。 */
-type CardRow = { kind: "pull"; pull: PullRow } | { kind: "issue"; issue: IssueRow };
+// issue 侧的 `null` 是桥的正式回答（这个号其实是 PR，见 getCard），不是「取不到」；
+// 取不到会走 hydrate 的 catch 返回 null 整体，两者在卡片上画法不同。
+type CardRow = { kind: "pull"; pull: PullRow } | { kind: "issue"; issue: IssueRow | null };
 
 /** 一行卡片缓存：重绘聊天时同一张卡不用再问一次桥。 */
 const rowCache = new Map<string, CardRow>();
@@ -136,8 +138,9 @@ function hydrate(key: string, repo: string, number: number, kind: "pull" | "issu
       let row: CardRow | null = null;
       if (kind === "pull") {
         if (r.pull) row = { kind: "pull", pull: r.pull };
-      } else if (r.issue) {
-        row = { kind: "issue", issue: r.issue };
+      } else {
+        // `ok` 而没有 issue：这个号其实是 PR。也进缓存，别每次重绘都再问一遍。
+        row = { kind: "issue", issue: r.issue ?? null };
       }
       if (row) rowCache.set(key, row);
       return row;
@@ -198,14 +201,15 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
   /** 缓存与懒加载两条入口共用：命中就当场填，没命中就等进了视口再问桥。 */
   const cached = rowCache.get(key);
   if (cached?.kind === "issue") {
-    fill(cached.issue);
+    if (cached.issue) fill(cached.issue);
     return card;
   }
   const run = () => {
     void hydrate(key, link.repo, number, "issue").then((row) => {
       if (!card.isConnected) return;
       if (row?.kind === "issue") {
-        fill(row.issue);
+        // issue 为 null = 这号是 PR：标题先留着「仓库 #号」，点开照样落到 PR 详情，不画成失败。
+        if (row.issue) fill(row.issue);
         return;
       }
       // 跟 PR 卡一样：取不到别伪装成已有内容，写明这是取不到。

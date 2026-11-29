@@ -903,7 +903,8 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
     issues: rows.slice(0, ISSUE_LIST_LIMIT).map(issueRowOf),
     // 撞了页数上限还有下一页、而且真 issue 没凑满：页面要说「后面可能还有」，
     // 不能拿一页空名单冒充「这个仓库没有 issue」。
-    issuesTruncated: cutShort || (page !== null && rows.length < ISSUE_LIST_LIMIT),
+    // slice 掉的也算没读全：一页滤出 21 条 issue 时用户看到的只有前 20 条。
+    issuesTruncated: cutShort || rows.length > ISSUE_LIST_LIMIT || (page !== null && rows.length < ISSUE_LIST_LIMIT),
   });
 }
 
