@@ -178,7 +178,12 @@ function receiptCard(r: ReceiptView): HTMLElement {
       const open = row.classList.toggle("open");
       row.setAttribute("aria-expanded", String(open));
     };
-    row.addEventListener("click", toggle);
+    // 拖选 `path:line` 复制时，mouseup 之后同样会派发 click：选区还在行内就别把行收了（收/展开都算误触）
+    row.addEventListener("click", () => {
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.anchorNode && row.contains(sel.anchorNode)) return;
+      toggle();
+    });
     row.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();

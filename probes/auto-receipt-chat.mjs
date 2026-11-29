@@ -249,6 +249,22 @@ try {
   check("行收起时理由不换行", before.expanded === "false" && before.wrap === "nowrap", JSON.stringify(before));
   check("点行展开理由", after.expanded === "true" && after.open === true && after.wrap === "normal", JSON.stringify(after));
 
+  // 拖选 `path:line` 复制时 mouseup 也会派发 click：不能顺手把行收了（#786 第 3 轮第 1 条）
+  const secondRow = firstCard.locator(".rc-row").nth(1);
+  const pb = await secondRow.locator(".rc-path").boundingBox();
+  if (pb) {
+    await page.mouse.move(pb.x + 2, pb.y + pb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pb.x + pb.width - 2, pb.y + pb.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await sleep(120);
+  }
+  const dragged = await secondRow.evaluate((r) => ({
+    expanded: r.getAttribute("aria-expanded"),
+    sel: (window.getSelection()?.toString() ?? "").length,
+  }));
+  check("拖选行内文字不会把行收/展开", dragged.expanded === "false" && dragged.sel > 0, JSON.stringify(dragged));
+
   // 小结那句话不能被 `.msg .body p` 的 margin 压掉（#786 评审第 1 条）：左右留白与上方间隙必须生效
   const note = await firstCard.evaluate((fd) => {
     const p = fd.querySelector(".rc-note");
@@ -294,6 +310,16 @@ try {
   await page.waitForSelector(".chat-scroll .msg.assistant .auto-receipt", { timeout: 8000 });
   await sleep(400);
   await page.locator(".chat-scroll .msg.assistant .auto-receipt").first().screenshot({ path: path.join(OUT, "card-dark.png") });
+  // 深色只是这张近景的存档：整页概览 chat.png 要浅色，把偏好恢复默认再截（#786 第 3 轮第 2 条）
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}");
+    p.scale = 1;
+    p.theme = "mac-light";
+    localStorage.setItem("pi.prefs", JSON.stringify(p));
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector(".chat-scroll .msg.assistant .auto-receipt", { timeout: 8000 });
+  await sleep(400);
   check("页面没有 JS 异常", errors.length === 0, errors.slice(0, 3).join(" | "));
 
   await page.screenshot({ path: path.join(OUT, "chat.png"), fullPage: false });
