@@ -329,7 +329,7 @@ const HINT_ICON = {
 } as const satisfies Record<string, IconName>;
 /** 表里有这个 id 才取图标；模型 chip 不在表里（它是一整条信息，不配图标）。 */
 function hintIcon(id: ChromeId): IconName | null {
-  return id in HINT_ICON ? HINT_ICON[id as keyof typeof HINT_ICON] : null;
+  return Object.prototype.hasOwnProperty.call(HINT_ICON, id) ? HINT_ICON[id as keyof typeof HINT_ICON] : null;
 }
 
 export class App {
@@ -5829,7 +5829,6 @@ export class App {
      * 点一下当场写 `ui.set`，等桥的广播回来再重画 —— 和点亮方块同一条路，本地不留副本。
      */
     const names = el("input", "") as HTMLInputElement;
-    names.type = "checkbox";
     names.dataset.act = "labels";
     names.checked = this.uiPrefs.labels;
     names.disabled = offline;
