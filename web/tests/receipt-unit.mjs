@@ -109,6 +109,12 @@ test("顶层数组（老会话整条就是数组）也认，与桥端 verdictLis
   assert.ok(fenced);
   assert.equal(fenced.prose, "小结。");
   assert.equal(fenced.receipt.fixed, 1);
+  // 无围栏、正文 + 换行 + 裸数组：尾扫也得认 `[`，否则原始 JSON 又会摊出来
+  const tailed = receiptIn(`小结。\n${JSON.stringify([{ path: "a.ts", verdict: "fixed", why: "含 ] 的说明" }])}`);
+  assert.ok(tailed);
+  assert.equal(tailed.prose, "小结。");
+  assert.equal(tailed.receipt.fixed, 1);
+  assert.equal(tailed.receipt.items[0].why, "含 ] 的说明");
 });
 
 test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", () => {

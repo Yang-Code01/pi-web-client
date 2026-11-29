@@ -108,8 +108,11 @@ export function asReceipt(raw: unknown): ReceiptView | null {
   };
 }
 
-/** 从一个 `{` 开始找配对的 `}`，返回 JSON 文本；找不到返回 null。 */
+/** 从 `{` 或 `[` 开始找配对的收尾符，返回 JSON 文本；字符串里的括号不计数。 */
 function balancedAt(src: string, start: number): string | null {
+  const open = src[start];
+  const close = open === "{" ? "}" : open === "[" ? "]" : "";
+  if (!close) return null;
   let depth = 0;
   let inStr = false;
   let esc = false;
@@ -122,8 +125,8 @@ function balancedAt(src: string, start: number): string | null {
       continue;
     }
     if (ch === '"') inStr = true;
-    else if (ch === "{") depth += 1;
-    else if (ch === "}") {
+    else if (ch === open) depth += 1;
+    else if (ch === close) {
       depth -= 1;
       if (depth === 0) return src.slice(start, i + 1);
     }
@@ -170,10 +173,12 @@ export function receiptIn(text: string): ReceiptSplit | null {
     if (receipt) return { prose: "", receipt };
   }
 
-  // 没有围栏：从后往前找最后一个能配平、且一直延伸到结尾的 JSON 对象。
+  // 没有围栏：从后往前找最后一个能配平、且一直延伸到结尾的 JSON（对象或顶层数组）。
   const tail = trimmed;
   const starts: number[] = [];
-  for (let i = tail.length - 1; i >= 0 && starts.length < 40; i -= 1) if (tail[i] === "{") starts.push(i);
+  for (let i = tail.length - 1; i >= 0 && starts.length < 40; i -= 1) {
+    if (tail[i] === "{" || tail[i] === "[") starts.push(i);
+  }
   for (const start of starts) {
     const body = balancedAt(tail, start);
     if (!body || tail.slice(start + body.length).trim()) continue;
