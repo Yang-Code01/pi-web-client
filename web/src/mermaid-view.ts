@@ -49,9 +49,10 @@ function ensureInit(mermaid: MermaidApi): void {
  * mermaid 的标签是 HTML（`htmlLabels` 默认开），`<img>` / `<br>` 这类 void 元素按 HTML 写法输出、
  * 不带自闭合斜杠。整段 SVG 当 XML 解析时这就是「标签没闭合」（`Opening and ending tag mismatch:
  * img line 1 and p`），parsererror 一来整张图就没了。补成 `<img …/>` 再解析即可；只碰这十几个
- * void 标签，属性值里的引号与 `>` 都按引号 eat 掉，不会截断在错的地方。
+ * void 标签（名字后面必须跟空白 / `/` / `>`，否则 `<colgroup>` 会被当成 `<col>` 改写掉），
+ * 属性值里的引号与 `>` 都按引号 eat 掉，不会截断在错的地方。
  */
-const VOID_TAG = /<(img|br|hr|input|wbr|source|area|col|embed|param|track)((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi;
+const VOID_TAG = /<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi;
 
 function selfCloseVoidTags(svg: string): string {
   return svg.replace(VOID_TAG, (m, tag: string, attrs: string) => (m.endsWith("/>") ? m : `<${tag}${attrs}/>`));
@@ -64,7 +65,13 @@ export function svgNode(svg: string): SVGSVGElement | null {
     const root = parsed.documentElement;
     if (!root || root.nodeName.toLowerCase() !== "svg" || parsed.getElementsByTagName("parsererror").length) return null;
     const node = document.importNode(root, true);
-    return node instanceof SVGSVGElement ? node : null;
+    if (!(node instanceof SVGSVGElement)) return null;
+    // 标签里的 <img src=…> 会真的发请求（strict 只清事件、不删地址）：拿掉地址，元素本身留着。
+    for (const img of node.querySelectorAll("img")) {
+      img.removeAttribute("src");
+      img.removeAttribute("srcset");
+    }
+    return node;
   };
   // 先按原样解析（绝大多数图本来就合法）；只有解析不了才动字符串，不给正常输出做无谓改写。
   return parse(svg) ?? parse(selfCloseVoidTags(svg));

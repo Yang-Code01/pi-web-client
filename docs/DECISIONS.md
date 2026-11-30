@@ -9761,14 +9761,15 @@ if (stop >= 0) {
 **决定。**
 
 - `web/src/mermaid-view.ts` 的 `svgNode()` 里拆出内部 `parse(s)`，主路径改成 `parse(svg) ?? parse(selfCloseVoidTags(svg))`：先按原样当 XML 解析，**只有解析不了**才动字符串再解析一次。
-- 新增 `selfCloseVoidTags()`：`/<(img|br|hr|input|wbr|source|area|col|embed|param|track)((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi` 把没带斜杠的这十几个 HTML void 标签补成 `<img …/>`；已经自闭合的原样返回。属性值里的 `>` 被引号吃掉，不会截断在错的地方。
+- 新增 `selfCloseVoidTags()`：`/<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi` 把没带斜杠的这十几个 HTML void 标签补成 `<img …/>`；已经自闭合的原样返回。`(?=[\s/>])` 是名字的左界：`<colgroup>` 前缀像 `<col>`，少了它会被改写成 `<colgroup/>`、闭合标签失去配对，第二次解析照样 parsererror。属性值里的 `>` 被引号吃掉，不会截断在错的地方。
+- `parse()` 里统一拿掉每个 `<img>` 的 `src` / `srcset`：`strict` 只清事件、不删地址，地址留着就是让文档内容（可能是 AI 输出或粘来的文本）向任意外链发请求，顺带把看的人 IP / UA 送出去。元素本身留着。
 
 **为什么是这样两步。** 根因是「mermaid 按 HTML 输出标签，`svgNode()` 按 XML 解析」：`htmlLabels` 默认开，标签进 `<foreignObject>`，mermaid 自带的 DOMPurify（`securityLevel: "strict"`）清掉 `onerror` / `<script>` 但保住 `<img>`，而 `<img>` 不带自闭合斜杠 → `error on line 1 at column 10359: Opening and ending tag mismatch: img line 1 and p` → `svgNode()` 返回 null，`mermaid-view.ts` 抛「图的输出无法解析」，整张图变成一段红字。补斜杠是让 XML 那一步能过的最小改动。
 
 **为什么不是直接改走 `parseFromString(svg, "text/html")`。** HTML 解析器把未知元素结尾的 `/>` 只当 `>`：`<tspan/>`、`<foreignObject/>` 这类自闭合标签会变成「开标签」，后面的内容全被嵌进前一个节点，文字位置与换行都会错。SVG 的正确解析器是 XML，只在它解析不了时做最小修补，比整体换解析器安全。
 
-**为什么不在这一步删 `<img>`。** strict 已经清掉 `onerror`，剩下的 `<img src=x>` 会画成一个破图占位；「外部图片一律不加载」是另一件事（要看 mermaid 允不允许、要不要连 `<iframe>` / `<video>` 一起处理），不夹带在修解析这条里。
+**为什么是「拿地址」而不是「删 `<img>`」。** 删标签就是换一种偷懒：解析失败被躲过去，但 mermaid 自己的输出（strict 放行 `<img>`）被我们改了一半，以后它对标签的处理一变，图会长得跟别处不一样。拿掉 `src` / `srcset` 只切网络请求这一条线，元素与排版都还是 mermaid 的决定；代价是破图占位。`<iframe>` / `<video>` 那些 strict 本来就不放行，不用另写。
 
-**代价 / 可改。** ①标签里的 `<img>` 现在会显示破图占位，不会是空白；要禁掉得另开一刀。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。
+**代价 / 可改。** ①标签里的 `<img>` 现在显示破图占位（地址被拿掉，不发请求、也不出图）；真要让标签里的图片能用，得先定一套白名单（`data:` / 同源），不在这一版。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。
 
-**验证。** `web/tests/mermaid-browser.mjs` 加第 4 个 fence（`flowchart LR` + `A["<img src=x onerror=alert(1)>请求"] --> B[好]`）与断言：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、正文「请求」还在。把这处源码改动撤掉时该用例红（`states` 变 `['ok','ok','error','error']`）。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。
+**验证。** `web/tests/mermaid-browser.mjs` 加两个 fence。①`flowchart LR` + `A["<img src=x onerror=alert(1)>请求"] --> B[好]`：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、`img` 仍存在（计数 1，不许靠删标签绕过）、`img[src]` 为 null、正文「请求」还在。②`flowchart LR` + 标签里一张带 `<colgroup>` 的表：`state=ok`、`colgroup` 计数 1、表格里的字还在 —— 少了名字左界这条就红（2026-11-30 自动评审第 1 条）。撤掉 `selfCloseVoidTags()` 这条兜底时 ① 的 `states` 变 `['ok','ok','error','error']`；撤掉拿 `src` 那几行时 ① 红在 `img[src]` 变 `'x'`。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。
