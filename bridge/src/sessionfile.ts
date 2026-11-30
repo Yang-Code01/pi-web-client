@@ -193,7 +193,7 @@ export function skillExpansion(raw: string): SkillExpansion | null {
   const name = NAME_ATTR.exec(block[1])?.[1];
   if (!name) return null;
   const location = LOCATION_ATTR.exec(block[1])?.[1];
-  // D483: 桥在交给 pi 的那一份末尾补过一段兼容说明（`skillcompat.ts`），这里剥掉 ——
+  // D487: 桥在交给 pi 的那一份末尾补过一段兼容说明（`skillcompat.ts`），这里剥掉 ——
   // 气泡、标题、撤回匹配要的是人打的那几个字。
   const args = stripSkillCompat(block[3]).trim();
   return {

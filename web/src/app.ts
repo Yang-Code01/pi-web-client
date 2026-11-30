@@ -216,6 +216,17 @@ const THINK_DIALOG_MAX = 256 * 1024;
 /** D170 详情的线上形状。见 `web/src/types.ts`（与左栏那份 `SessionState` 摆在一起）。 */
 type BgRunDto = BgRunView;
 
+/** 右栏整栏重画前记下的焦点：从面板根往里那串子节点下标 + 文本控件里的选区（D481 / D485）。 */
+type QueueFocus = {
+  path: number[];
+  /** 结构一变，下标路径就可能落到别的节点上；tag + class 是这颗控件重画后的身份。 */
+  key: string;
+  selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null;
+};
+
+const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
+const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
+
 /// `/api/changelog?scope=self` 的回包：`log` / `repo` 是 D195 后来由桥端结构化解析出来的，
 /// 旧桥只给 `text`（markdown），没有前两项就退回 markdown 画法。
 interface selfChangelogOut {
@@ -832,8 +843,14 @@ export class App {
     sel: number;
     node: HTMLElement;
   } | null = null;
+  /**
+   * #799：`/` 菜单里点了技能行的「查看」，预览会拿走焦点 —— 菜单得留着，好接着挑下一个。
+   * 置起它，`input.onblur` 的「焦点走了就关」就跳过；重新输入或关菜单时清掉。放在 App 上而不是
+   * `this.complete` 里：`showComplete()` 每敲一个字都会把那一份整个重造。
+   */
+  private completePinned = false;
   /** pi's commands for the current session (get_commands), for the `/` menu. */
-  private piCommands: { sessionId: string; at: number; list: { name: string; description: string; source: string }[] } | null = null;
+  private piCommands: { sessionId: string; at: number; list: { name: string; description: string; source: string; viewable?: boolean }[] } | null = null;
   private fileQuerySeq = 0;
   /** A fork / clone is being done by pi (a throwaway child takes a second or two). */
   private branching = false;
@@ -14252,6 +14269,7 @@ export class App {
     this.pasteHost = pasteHost;
     box.append(pasteHost, input);
     input.oninput = () => {
+      this.completePinned = false; // #799：重新输入就是「换回普通补全」，别再钉住
       this.composerText = input.value;
       this.noteDraft();
       this.fitComposer();
@@ -14262,6 +14280,7 @@ export class App {
     input.onscroll = () => this.syncComposerFade();
     // A click on a suggestion blurs the field first: give the click time to land.
     input.onblur = () => setTimeout(() => {
+      if (this.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
       if (document.activeElement !== this.textarea) this.closeComplete();
     }, 150);
     input.onpaste = (ev) => {
@@ -18279,7 +18298,15 @@ export class App {
     const tagOf: Record<string, string> = { extension: tr("扩展"), prompt: tr("模板"), skill: tr("技能") };
     for (const c of this.piCommands?.list ?? []) {
       if (all.some((x) => x.label === `/${c.name}`)) continue;
-      all.push({ insert: `/${c.name} `, label: `/${c.name}`, desc: c.description, tag: tagOf[c.source] ?? c.source });
+      const isSkill = c.source === "skill";
+      all.push({
+        insert: `/${c.name} `,
+        label: `/${c.name}`,
+        desc: c.description,
+        tag: tagOf[c.source] ?? c.source,
+        // #799：技能行多带一份「能不能看」，桥上按同一套盘上扫描算好推过来（缺省当能看）。
+        ...(isSkill ? { skill: c.name.replace(/^skill:/, ""), viewable: c.viewable !== false } : {}),
+      });
     }
     return filterCommands(all, query);
   }
@@ -18315,13 +18342,17 @@ export class App {
       return;
     }
     c.items.forEach((item, i) => {
-      const row = el("button", `complete-row${i === c.sel ? " on" : ""}`) as HTMLButtonElement;
-      row.type = "button";
+      const cls = `complete-row${i === c.sel ? " on" : ""}`;
+      // #462 的规矩沿用到 #799：技能行里放了一个真按钮，按钮不能嵌按钮 —— 这一行只能用 div。
+      const row = item.skill ? el("div", cls) : (el("button", cls) as HTMLButtonElement);
+      if (row instanceof HTMLButtonElement) row.type = "button";
+      else row.tabIndex = -1;
       row.append(el("span", "complete-label", item.label));
       if (item.tag) row.append(el("span", "complete-tag", item.tag));
       if (item.desc) row.append(el("span", "complete-desc", item.desc));
       row.onmousedown = (ev) => ev.preventDefault(); // keep the caret in the textarea
       row.onclick = () => this.pickComplete(i);
+      if (item.skill) row.append(this.completeViewButton(item, i));
       c.node.append(row);
     });
     c.node.querySelector(".complete-row.on")?.scrollIntoView({ block: "nearest" });
@@ -18376,7 +18407,31 @@ export class App {
     this.fitComposer();
   }
 
+  /**
+   * #799：`/` 菜单技能行的「查看」。和技能面板的 `.sk-view` 走同一个出口（`skill:` 预览），
+   * 区别只有一处：点完菜单留着、并且钉住（`completePinned`），不影响「行本身 = 使用」。
+   */
+  private completeViewButton(item: CommandItem, index: number): HTMLButtonElement {
+    const btn = el("button", "complete-view") as HTMLButtonElement;
+    btn.type = "button";
+    btn.tabIndex = -1; // 键盘入口先不做：↑↓/Enter 仍是「使用」
+    btn.textContent = tr("查看");
+    btn.disabled = item.viewable === false;
+    btn.title = btn.disabled ? tr("扩展提供的技能，本机没有它的 SKILL.md") : tr("查看 SKILL.md");
+    btn.onmousedown = (ev) => ev.preventDefault(); // 别把 caret / 选区抢走（也盖住行的 mousedown）
+    btn.onclick = (ev) => {
+      ev.stopPropagation(); // 否则冒泡到行上，变成「使用」
+      if (!item.skill || item.viewable === false) return;
+      this.completePinned = true;
+      if (this.complete) this.complete.sel = index;
+      this.paintComplete();
+      void this.openPreview(`skill:${item.skill}`);
+    };
+    return btn;
+  }
+
   private closeComplete(): void {
+    this.completePinned = false;
     this.complete?.node.remove();
     this.complete = null;
   }
@@ -20689,7 +20744,6 @@ export class App {
 
   /** 面板与「评审详情」dialog 共用同一份输入。 */
   private reviewPanelInput(): ReviewPanelInput {
-    const dir = this.reviewDir();
     const view = this.reviewViewNow();
     const effective = this.reviewEffectiveModel();
     return {
@@ -22279,16 +22333,17 @@ export class App {
   }
 
   /**
-   * 右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
-   * 重建之后它就掉回 body，键盘用户按不到（D481：「思考中」那一行就是这么变成「只能用鼠标点」的）。
+   * 整栏重画之前记下的焦点；`renderQueue()` 画完用它接回焦点（`refreshExecClock` 自己接）。
    *
+   * D481：右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
+   * 重建之后它就掉回 body，键盘用户按不到（「思考中」那一行就是这么变成「只能用鼠标点」的）。
    * 记的是**从面板根往里那串子节点下标**：重画后的结构几乎一样，按同一串下标走过去就是同一颗。
-   * 走不到（那一颗没了）就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
+   * 结构一变（D485 的 gh 卡、菜单、加载态）下标就可能落空，那时按 tag + class 找唯一的同一颗；
+   * 找不到独一无二的就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
    */
-  /** 整栏重画之前记下的焦点路径；`renderQueue()` 画完用它接回焦点（`refreshExecClock` 自己接）。 */
-  private queueFocusPending: number[] | null = null;
+  private queueFocusPending: QueueFocus | null = null;
 
-  private queueFocusPath(): number[] | null {
+  private queueFocusPath(): QueueFocus | null {
     const host = this.els.queueInner;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !host || active === host || !host.contains(active)) return null;
@@ -22302,18 +22357,48 @@ export class App {
       path.unshift(index);
       node = parent;
     }
-    return path;
+    // 光标也一起记：旧节点换掉后新节点一聚焦会（评审面板那颗 combobox）全选，
+    // 不还原选区的话紧接着敲的那个字会把刚输入的内容整段替换（D485）。
+    let selection: QueueFocus["selection"] = null;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      try {
+        const start = active.selectionStart;
+        const end = active.selectionEnd;
+        if (start != null && end != null) selection = { start, end, direction: active.selectionDirection ?? "none" };
+      } catch {
+        // number / date 这类 input 本来就没有可保的光标，读 selectionStart 会抛：忽略。
+      }
+    }
+    const key = queueFocusKey(active);
+    return { path, key, selection };
   }
 
-  private restoreQueueFocus(path: number[] | null): void {
-    if (!path) return;
-    let node: Element | null = this.els.queueInner ?? null;
-    for (const index of path) {
+  private restoreQueueFocus(focus: QueueFocus | null): void {
+    if (!focus) return;
+    const host = this.els.queueInner;
+    if (!host) return;
+    let node: Element | null = host;
+    for (const index of focus.path) {
       node = node?.children[index] ?? null;
-      if (!node) return;
+      if (!node) break;
     }
-    // 只把焦点还给「本来就能拿焦点」的东西：结构变了一点时别把焦点丢给一个 div。
-    if (node instanceof HTMLElement && node.matches("button, a[href], input, textarea, select, [tabindex]")) node.focus();
+    let target: HTMLElement | null = node instanceof HTMLElement && node.matches(QUEUE_FOCUSABLE) ? node : null;
+    // 路径落空（gh 卡检查完插入/移除、菜单、加载态都会挪位置）就按控件身份找，但只认独一无二的那颗：
+    // 宁可这次不还原，也别把焦点塞给别的按钮，把后面的按键喂错地方。
+    if (!target) {
+      const same = [...host.querySelectorAll<HTMLElement>(QUEUE_FOCUSABLE)].filter((el) => queueFocusKey(el) === focus.key);
+      if (same.length !== 1) return;
+      target = same[0];
+    }
+    target.focus();
+    // 焦点回来之后再把光标放回原处：`focus()` 触发的 `select()` 已经把它全选成 0..n 了。
+    if (focus.selection && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+      try {
+        target.setSelectionRange(focus.selection.start, focus.selection.end, focus.selection.direction);
+      } catch {
+        // 不支持选区的控件（number / date）就别硬设。
+      }
+    }
   }
 
   private refreshExecClock(): void {
@@ -25471,7 +25556,7 @@ function settingFields(): SettingField[] {
     defaultText: tr("开"),
     hint: tr("agent 停下前，如果它是在正文里向你提问、却没调用 ask_user_question，就让它改走表单再停一次（同一段问句只提醒一次，整会话最多两次，会多花一次请求）。改了立即生效"),
   },
-  // D483: `Skill` 工具在 pi 里不存在。默认开，只有显式 false 才关；桥在发 prompt 时现读全局设置。
+  // D487: `Skill` 工具在 pi 里不存在。默认开，只有显式 false 才关；桥在发 prompt 时现读全局设置。
   {
     key: "web.skillCompatHint",
     label: tr("技能兼容提示"),

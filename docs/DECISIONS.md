@@ -9755,7 +9755,89 @@ if (stop >= 0) {
 **代价 / 可改。** ①分区栏那颗 `«`（`.nc-nav-fold`）还是旧样式 —— 它是「收成 44px 图标条」的 rail 模式，不是隐藏，语义与这颗不同；要统一得先定 rail 用哪颗图标，这版没动。②账本视图里头部比之前空一截（开关藏了），标题会左移 8px 左右。③按下态沿用 `.icon-btn[aria-pressed="true"]` 的 `--faint`，收起时图标变淡，与主页面一致但不显眼。
 
 **验证。** `web/tests/notes-sheet-browser.mjs` 新增一段（初态 `aria-pressed=false` / `title=收起列表` / `aria-controls=notes-list` / 内有 svg 图标 → 点一下 `list-off` + `notes.list=closed` + `aria-pressed=true` + title 变展开 → 再点回来；`.nc-rail-tab` 计数为 0），并顺带修了这个文件在 origin/main 上本来就红的四处陈旧断言（`.fail-wrap` 第四个孩子、截图数 emoji 换 SVG、状态菜单 emoji 换 SVG、账本视图里 `.notes-console` 不再整块隐藏）。`npm run test:notes` 绿；`npm --prefix web run typecheck`（tsc + i18n 4734 键 × 3 语 + viewport 守卫 + 单元测试）绿。隔离实例上截图核对：展开 / 收起 / 悬停 / 账本四张，`.scratch/notes-toggle/shots/`。
-## D483 `/skill:` 调起的技能如果写着「Call the Skill tool」，交给 pi 的那一份在末尾补一句真实路径（用户 2026-11-30 截图「我使用了一个 skill。但是模型没有按照该 skill 的流程走下去，就直接修改了代码」→ 查出根因后选「本仓库侧：`/skill:` 发送时在 UI / 注入层加提示」）
+
+## D483 mermaid 的 SVG 先按原样解析，解析不了才给 void 标签补自闭合再试一次（用户 2026-11-30 截图：预览里标签带 `<img>` 的流程图整张不出，红字「Mermaid 图渲染失败：图的输出无法解析」）
+
+**决定。**
+
+- `web/src/mermaid-view.ts` 的 `svgNode()` 里拆出内部 `parse(s)`，主路径改成 `parse(svg) ?? parse(selfCloseVoidTags(svg))`：先按原样当 XML 解析，**只有解析不了**才动字符串再解析一次。
+- 新增 `selfCloseVoidTags()`：`/<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi` 把没带斜杠的这十几个 HTML void 标签补成 `<img …/>`；已经自闭合的原样返回。`(?=[\s/>])` 是名字的左界：`<colgroup>` 前缀像 `<col>`，少了它会被改写成 `<colgroup/>`、闭合标签失去配对，第二次解析照样 parsererror。属性值里的 `>` 被引号吃掉，不会截断在错的地方。
+- `ensureInit()` 给 `mermaid.initialize()` 带上 `dompurifyConfig`（`DP_CONFIG`）：`FORBID_TAGS: ["style", "img", "video", "audio", "source", "track", "iframe", "embed", "object", "link", "image", "use"]`、`FORBID_ATTR: ["style", "src", "srcset", "poster", "data"]`。标签是文档内容（AI 输出 / 粘来的文本），`strict` 的 DOMPurify 只清事件与 `<script>`，`<img src>` / `<video src>` / `<link href>` / `<use href>` 照样放行、真发请求。它被覆盖后 mermaid 默认那套 `FORBID_TAGS: ["style"]` 不会合并，所以照样列上；作者写的 `style` 也一并禁（`background:url(…)` 是同一条泄露面）。
+
+**为什么是这样两步。** 根因是「mermaid 按 HTML 输出标签，`svgNode()` 按 XML 解析」：`htmlLabels` 默认开，标签进 `<foreignObject>`，mermaid 自带的 DOMPurify（`securityLevel: "strict"`）清掉 `onerror` / `<script>` 但保住 `<img>`，而 `<img>` 不带自闭合斜杠 → `error on line 1 at column 10359: Opening and ending tag mismatch: img line 1 and p` → `svgNode()` 返回 null，`mermaid-view.ts` 抛「图的输出无法解析」，整张图变成一段红字。补斜杠是让 XML 那一步能过的最小改动。
+
+**为什么不是直接改走 `parseFromString(svg, "text/html")`。** HTML 解析器把未知元素结尾的 `/>` 只当 `>`：`<tspan/>`、`<foreignObject/>` 这类自闭合标签会变成「开标签」，后面的内容全被嵌进前一个节点，文字位置与换行都会错。SVG 的正确解析器是 XML，只在它解析不了时做最小修补，比整体换解析器安全。
+
+**为什么地址要掐在 `dompurifyConfig`，而不是 `svgNode()` 之后。** 请求根本不是插图时才发的：mermaid 量标签尺寸时会先把标签 HTML 插进页面，`<img src>` / `<video src>` 那一刻就发出去了，等 `svgNode()` 拿到 SVG 字符串已经晚了（实测 9 个用例里 `p.png` / `v.mp4` / `a.mp3` / `s.mp4` 全在这一步被请求，拦在 `svgNode()` 的版本一条也挡不住）。`dompurifyConfig` 是 mermaid 自家的清理入口（`sanitizeText()` 里 `DOMPurify.sanitize(text, config.dompurifyConfig)`），在插入测量节点之前跑，是唯一能真正不发请求的一层。
+**那为什么连元素也删。** 地址拿掉之后留着的 `<img>` 只是破图占位、`<video>` 是 300×150 的空框，对读图的人只有噪声；同一门里能发请求的标签一起禁掉，规则才好讲清楚（「文档内容里的外部资源一律不加载、也不留壳」）。代价：被禁的容器标签连里面的字一起没（`<video …>乙` 实测渲染成空），相当于作者那句话没人看得见——能接受。
+
+**代价 / 可改。** ①标签里的图片、视频、`<link>` 现在整只没了（连破图占位都没有）；真要让标签里的图片能用，得先定一套白名单（`data:` / 同源），不在这一版。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。③作者写的内联样式在标签里也失效（`FORBID_ATTR` 里有 `style`）。
+
+**验证。** `web/tests/mermaid-browser.mjs` 加三个 fence。①`flowchart LR` + `A["第一行<br>第二行"] --> B[好]`：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、`br` 计数 1（`<br>` 是正常排版，不许靠删掉它绕过解析失败）、两行字都在 —— 这是补自闭合那条兜底的钉子。②`flowchart LR` + 标签里一张带 `<colgroup>` 的表：`state=ok`、`colgroup` 计数 1、表格里的字还在 —— 少了名字左界这条就红（2026-11-30 自动评审第 1 条）。③四个节点分别带 `<img src>` / `<video src>` / `<link href>` / `<use href>`：`state=ok`、那些元素计数 0、`[src]/[srcset]/[poster]/[data]` 计数 0、标签外的字（甲丙丁）还在，并且 `page.route` 全程记录下来的外链请求数组为**空**（这一条是第 2 轮评审的钉子：`svgNode()` 那一层拦不住，只有 `dompurifyConfig` 能）。撤掉 `selfCloseVoidTags()` 这条兜底时 ① 的 `states` 变 `['ok','ok','error','error']`；撤掉 `dompurifyConfig` 时 ③ 红在元素计数与外链请求两条。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。
+
+## D484 评审子进程的「沉默判活」按有没有工具在跑分两档；被守卫杀掉时把真因写进失败文案（用户 2026-11-30「评审失败了，先查一下原因」→ 查出来是它把正在跑长命令的子进程杀了）
+
+**决定。**
+
+- `bridge/src/review.ts` 的 `runChild()` 里，沉默守卫的窗口从写死的 90 秒改成 `silenceLimit(inFlight.size)`：没工具在跑还是 `REVIEW_SILENCE_MS`（默认 90 秒），有工具在跑放宽到 `REVIEW_TOOL_QUIET_MS`（默认 8 倍，12 分钟）。两道都可用 `PI_WEB_REVIEW_SILENCE_MS` 压下来（测试用 1 秒 / 8 秒）。
+- `inFlight: Set<toolCallId>` 由 stdout 事件流维护：`tool_execution_start` 加、`tool_execution_end` 删。检查间隔从写死的 5 秒改成 `min(5000, max(25, 窗口 / 18))` —— 默认还是 5 秒，压低窗口时跟着压。
+- 硬失败分支的原因从 `res.error || res.stderr` 改成 `childWhy(res)`，文案从「第 1 组的评审进程退出码 null」改成「第 1 组失败：90 秒没有任何输出」。`failed` 的类型也从 `{ code, stderr }` 收成 `{ why }`。
+
+**为什么。** 真机上四次失败（123.7s / 126.0s / 133.5s / 152.4s）都只差在「干活时长」，90 秒刚好卡在后面。复刻同一条 run（同 prompt、同 argv、同 model）跑通了：第 32.8 秒它起了一条 `grep -rn "FAKE_GH_ACCOUNTS" --include=* -l .`，之后 **339 秒 stdout 一行都没有**，这条工具 6 分 5 秒才结束，整轮 531.7 秒自己跑完、退出码 0 —— 不杀它就能出结果。90 秒那一刀砍在中间。审掉的是「安静跑着的 grep」，不是「卡死的进程」。
+
+**为什么不是把 90 秒整体调大。** 那 90 秒管的是另一种事：真卡死（网关不吐字、工具死锁）。整体调大等于让真卡死也等十几分钟，还看不出来。分档之后每一档各管一种：模型不说话 = 90 秒够；工具在跑 = 它迟早会说话，等它。只有这一档会合法地静默几分钟。
+
+**为什么不是只改文案。** 只改文案能让人看懂，但每次全仓 grep 起来都白跑一轮（真机上 8 分钟、一次 15 万 token）。真因是判活，不是文案；文案顺手一起改是因为它原来把 `silent` 这个唯一的线索丢了 —— `childWhy()` 早就会说「90 秒没有任何输出」，硬失败分支却用 `res.error || res.stderr` 绕过它，于是面板只剩「退出码 null」（Windows 上 `proc.kill()` 的 close 事件就是 `code=null, signal=SIGTERM`，实测过）。
+
+**代价 / 可改。** ①工具自己卡死时现在要等 12 分钟，不是 90 秒 —— 故意的：一条 grep 可以合法跑到 6 分钟，等不出心跳就只能按最长的一档兜。②真正干净的解法是让工具侧吐心跳（`tool_execution_update`），但 pi 的 grep / find 不吐；bash 吐的那点也要命令自己有输出。③12 分钟是拍的（基础窗口 × 8），真遇到更长的构建得再调 —— 有 `PI_WEB_REVIEW_SILENCE_MS` 这个口子。
+
+**验证。** `bridge/tests/review-connect-error-e2e.mjs` 加两个场景（都把窗口压到 1 秒）：①`tool-stall` —— 工具在途后安静 3 秒（3 倍基础窗口、低于工具窗口），整轮仍 `done`、这一组 `done`、假 pi 只起 1 次；②`idle-stall` —— 没工具、就是不说，1 秒后被杀，`status=failed`、`errorCode=child_failed`、文案匹配「没有任何输出」且不含「退出码 null」，且不重试。把 `silenceLimit(inFlight.size)` 退回 `REVIEW_SILENCE_MS` 重跑，①当场变红。`bridge/tests/review-unit.mjs` 加了 `silenceLimit(0/1/3)` 三档断言。`npm --prefix bridge run typecheck` 干净。
+
+## D485 评审面板的 PR 输入框能连续打字了：整栏重画接回焦点时连选区一起还原（用户 2026-11-30 报「输入一个字，然后紧接着输入第二个字，第一个字触发了检索，然后第一个字变成选中状态，第二个字输入的时候，自动清空了第一个字」）
+
+**现状。** 评审页签顶上那颗「输号或搜」是号 / 检索 / 列表三合一的 combobox（`web/src/review.ts`）：选过号之后框里显示 `#N`，`onfocus` 无条件 `input.select()` —— 一聚焦全选、接着打字即是搜索，这是有意的。
+
+右栏每次重画都走 `web/src/app.ts` 的 `renderQueue()` → `host.replaceChildren()`，D481 只把**焦点**按子节点路径接回去（`focus()`），不记选区。而 `oninput` 每敲一下都调 `actions.onPrMenu(true)`：第一次真的打开下拉 → `renderQueue()` → 新输入框被 `focus()` → `onfocus` 又全选一遍。于是第一字正常、第二字把第一字整段替换、第三字才接上 —— 用户看到的就是「第一个字变选中，第二个字把它清空」。
+
+这个坑探针早就撞见过：`probes/review-session-leak.mjs` 原来注释写着「面板每敲一下就会重画一次……实测打 `661` 只剩 `61`」，当时为了让探针跑下去改成直接塞 `value` + `dispatchEvent("input")`，回归就此没人接住。
+
+**决定。**
+
+- `queueFocusPath()` 记焦点路径的同时记下选区：`selectionStart` / `selectionEnd` / `selectionDirection`，只对 `HTMLInputElement` / `HTMLTextAreaElement`；`number` / `date` 这类读它会抛，就记 `null`。同时记一个控件身份 `key`（`tag + classList`）。
+- `restoreQueueFocus()` 先按路径落点，落不到能聚焦的控件就在整栏里找 `key` 相同且**只有一颗**的控件。gh 卡检查完插入/移除、下拉菜单、加载态都会挪位置：实测第三帧路径落空、焦点掉回 `body`，后面的字全丢；路径落对了仍直接认，不拿 `key` 复核，免得按钮的 `on` 这类状态 class 一变就把原本正常的焦点恢复弄丢。
+- 找到后 `focus()`（让 `onfocus` 的全选照常发生），再 `setSelectionRange()` 把光标 / 选区放回原处；控件不支持选区时只留焦点。
+- 形状抽成模块级 `type QueueFocus = { path, key, selection }`，`renderQueue()` 与 `refreshExecClock()` 两个调用点共用。
+- `review.ts` 的 `onfocus` 一个字不改：真聚焦时全选是「号就在框里，改号一按就替换」的语义，错的是整栏重画造成的**伪聚焦**被当成了用户点击。
+
+**为什么不是另外两种。**
+
+- 只在 `review.ts` 里「`prQuery` 非空就不全选」：`view` 是渲染快照，重画后可能陈旧；而且右栏其他输入框（范围、分支、提交、筛选）重画后光标照样跳到末尾，治不到根。
+- 让打开下拉不再整栏重画（原地显隐菜单）：`onPrMenu` 只是重画源之一，`review.state`、`review.prs`、`renderAll()`（会话事件）都会换掉节点，只堵一处仍会在别的帧丢字。
+
+**代价 / 可改。** ①按路径找不到时要求 `key`（tag + class）在整栏里唯一；不唯一就不还原（宁可丢这次焦点，也不把按键喂给别的控件）。class 里带动态状态（`on` / `hit`）的控件兜底会失效，与 D481 同一个边界。②组字（IME）跨节点搬不过去：正在用输入法打一个词时恰好整栏重画，组字仍会断，这次只保已上屏的字与光标。③只保 `input` / `textarea`，`contenteditable` 的选区没接。④`refreshExecClock()` 每秒换「现在」卡时也会多一次 `setSelectionRange`，代价可忽略。
+
+**验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
+## D486 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
+
+**现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
+
+**决定。**
+
+- **只有技能行多一枚「查看」**：`commandItems()` 遇到 `source === "skill"` 时带上 `skill`（剥掉 `skill:` 前缀）与 `viewable`。行从 `button` 降成 `div.complete-row`（#462 的老账：按钮不能嵌按钮），行尾一枚 `button.complete-view`（`type=button`、`tabIndex=-1`、`onmousedown` 里 `preventDefault()` 保住输入框焦点），点了 `stopPropagation()` 之后 `void this.openPreview(\`skill:${item.skill}\`)`。键盘入口不加（↑↓ 还得是选命令），鼠标点就行。
+- **盘上没有 SKILL.md 的置灰**：`viewable === false` 时按钮 `disabled`，`title` 写「扩展提供的技能，本机没有它的 SKILL.md」；点了什么也不做。
+- **桥只认盘上文件**：`bridge/src/sessions.ts` 抽出 `onDiskNames()`（`skillsHere()` 的名字集合），#462 的面板（`skillInfos()`）与 #799 的菜单（`commandRows()`）共用这一把尺。`commands()` 现在是 `this.commandRows((await this.piCommands()) ?? this.diskCommands())` —— 页面自己发 `{type:"commands"}` 问一次也要带 `viewable`，否则会盖掉 `pushCommands()` 推下去的置灰态。无会话的兜底帧（`bridge/src/index.ts`）照 `sk.viewable` 填。
+- **「钉住」是菜单自己的状态**：`completePinned` 放在 App 上而不是 `this.complete` 里（`showComplete()` 每次重建那个对象）。置位之后 `input.onblur` 的 150ms 收尾直接 return，菜单不再一点外头就消失；`input.oninput`（一打字）与 `closeComplete()`（Esc、选中一行、菜单关）清位。切会话、切面板都不额外清 —— 菜单已经重建，残留的 true 只会让下一次 blur 白等一次。
+- **点查看时把那一行标成选中**：置 `complete.sel = index` 再 `paintComplete()`，否则鼠标停在「查看」上、菜单还开着，看不出现在指的是哪一行。设计书没写这一笔，是实现时补的小加法。
+- **看不算用**：`uses` 只在 `sendPrompt()` 里数，开预览不算（沿用 #462）。
+- **模板行（`source === "prompt"`）与内建命令不做**：`get_commands` 只回 `name` / `description` / `source`，模板没有路径；要看模板得再加一条按名字扫模板目录的桥语义（像 `skill:` 那样），留另一张票。
+
+**为什么不是另外两种。** ①「一直留着」—— 点完查看菜单永远不收，用户没在挑命令的时候也占着屏幕下半截，还得记着按 Esc。②「点了就关」—— 正是这次要消掉的来回：刚看完一个、想再挑一个，又得回来打一次 `/`。只在「按下查看」这一下钉住，别的任何输入都收，才既不多占、也不逼人重打。
+
+**代价 / 可改。** ①`viewable` 只对技能行有意义，`CommandRow` 上仍是可选字段，别的行 `undefined` 与 `true` 同义；②菜单里这枚按钮 40×20 左右，缩放 150% 或触屏上偏小（技能面板那枚是 22px 高的常规按钮）；③`.complete-pop` 在同一提交里补了 `z-index: 70`（和 `github-panel.css` 注释里「70 = 菜单档」对齐），否则预览面板（z-index 47，`.viewer.front` 47）会盖住钉住的菜单；④钉住态没有视觉提示（不换底色、不加图标），只靠「菜单还在」表达。
+
+**验证。** `bridge/tests/skill-view-ui.mjs` 的 G 段：整份清单里只有技能行带 `.complete-view`、`/skill:pan` 点「查看」后菜单还在 + 输入框没被改 + 预览渲染出技能正文、失焦不关、`/skill:second` 点开替换同一扇预览、预览「←」退回上一份、打字解除钉住、`/skill:pha` 置灰且 title 是那句说明、真用 `page.mouse.click()` 点一下置灰按钮（先拿 `elementFromPoint` 确认那一点下面就是那枚按钮，不然「点了没变」可能只是点空了）输入框不动、点行本身仍然是「使用」、Esc 收菜单、`/model` 与 `/to-notes` 一行「查看」都没有、连看两份之后使用次数仍是 0；`npm --prefix web run typecheck`（含 i18n 4735 键 × 3 语、viewport 守卫）与 `npm --prefix bridge run typecheck` 绿。
+
+## D487 `/skill:` 调起的技能如果写着「Call the Skill tool」，交给 pi 的那一份在末尾补一句真实路径（用户 2026-11-30 截图「我使用了一个 skill。但是模型没有按照该 skill 的流程走下去，就直接修改了代码」→ 查出根因后选「本仓库侧：`/skill:` 发送时在 UI / 注入层加提示」）
 
 **现状。** `~/.agents/skills/grill-with-docs/SKILL.md` 的正文只有一行：`Call the Skill tool twice, for "grilling" and "domain-modeling".`。Claude Code 里有 `Skill` 工具，pi **没有** —— 模型看到这句话只能干瞪眼，于是「按自己的理解」直接开工：03:21:00 注入技能、03:21:21 第一个 thinking 里一个字都没提技能、03:24 问了两个实现细节就开始改代码。同一形态的还有 `grill-me`、`implement`、`retro`、`improve-codebase-architecture`、`wayfinder`（`~/.agents/skills` 下 6 个）。第二个问题是这些技能写 `disable-model-invocation: true`，pi 的 `formatSkillsForPrompt` 会把它们从 `<available_skills>` 里过滤掉，模型连 description 都看不到 —— 想「自己想不起来去读」也没戏。真正的失败点是**没加载**而不是「不遵守」：用户当晚指出后，模型 read 了 `grilling`，随后就按设计树连问了 5 轮 ask_user_question。
 

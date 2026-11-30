@@ -199,6 +199,9 @@ export interface AskOutcome {
 /** pi `get_commands` 回包里我们用到的那几列。 */
 type PiCommand = { name: string; description: string; source: string };
 
+/** 推给页面的命令行：技能行额外带「这份 SKILL.md 在不在盘上」（#799）。 */
+type CommandRow = PiCommand & { viewable?: boolean };
+
 interface PendingAsk extends AskRequest {
   resolve: (out: AskOutcome) => void;
 }
@@ -2374,7 +2377,7 @@ export class Session extends EventEmitter {
       this.bootQueue.push({ id: userId, text, images, behavior });
       return;
     }
-    // D483: `Call the Skill tool …` 在 pi 里没有这个工具 —— 交给 pi 的那一份在末尾补一句真实的
+    // D487: `Call the Skill tool …` 在 pi 里没有这个工具 —— 交给 pi 的那一份在末尾补一句真实的
     // SKILL.md 路径。气泡、队列与撤回都仍用原文（`skillCompatText` 只改出门的那一份）。
     const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, text) };
     // pi rejects a bare prompt while a run is active; queue it instead. `running` spans
@@ -2967,11 +2970,19 @@ export class Session extends EventEmitter {
     return rankSkills(scanSkills(this.state.cwd || process.cwd()));
   }
 
+  /**
+   * 盘上技能名集合：能不能看只有这一把尺 —— #462 的技能面板（`skillInfos`）与 #799 的 `/` 菜单
+   * （`commandRows`）都从这里取，别在两处各算一遍 `skillsHere()`。
+   */
+  private onDiskNames(): Set<string> {
+    return new Set(this.skillsHere().map((s) => s.name));
+  }
+
   /** pi 报的技能清单；「查看」能不能点按盘上的同一份扫描算（#462）。 */
   private skillInfos(all: PiCommand[]): SkillInfo[] {
     // #462：pi 的清单里也有盘上没有文件的（扩展自己带进来的技能）。两边认的是同一个名字（frontmatter
     // 的 `name:`，没有就用目录名），对得上就能开它那份 SKILL.md。
-    const onDisk = new Set(this.skillsHere().map((s) => s.name));
+    const onDisk = this.onDiskNames();
     const list: SkillInfo[] = [];
     for (const c of all) {
       if (c.source !== "skill") continue;
@@ -3017,8 +3028,21 @@ export class Session extends EventEmitter {
     // 空清单就是把页面上的磁盘清单盖成「没有」—— 宁可不推。
     if (!all?.length) return;
     this.dropSkillCache();
-    this.emitWs({ type: "commands", sessionId: this.state.id, commands: all });
+    this.emitWs({ type: "commands", sessionId: this.state.id, commands: this.commandRows(all) });
     this.emitWs({ type: "skills", sessionId: this.state.id, commands: this.skillInfos(all) });
+  }
+
+  /**
+   * #799：`/` 菜单的技能行也要能「查看」。能不能看跟技能面板同一把尺（`skillsHere()` 里有没有
+   * 同名的那份 SKILL.md），这里算好一起推过去，别让页面自己猜。
+   */
+  private commandRows(all: PiCommand[]): CommandRow[] {
+    const onDisk = this.onDiskNames();
+    return all.map((c) => {
+      if (c.source !== "skill") return c;
+      const name = c.name.replace(/^skill:/, "");
+      return { ...c, viewable: Boolean(name) && onDisk.has(name) };
+    });
   }
 
   /** pi 的原始命令表；没有活进程或这一问没答上来就是 null（调用方退回磁盘清单）。 */
@@ -3054,16 +3078,19 @@ export class Session extends EventEmitter {
    * D357：启动窗口里 pi 还没答得动，先给磁盘那份（几十毫秒），别让人对着「没有匹配的命令」干等 5 秒；
    * 启动完成后 `queueCommandsPush` 会把权威清单推回来。
    */
-  async commands(): Promise<{ name: string; description: string; source: string }[]> {
+  async commands(): Promise<CommandRow[]> {
     if (this.startingNow()) {
       this.queueCommandsPush();
       return this.diskCommands();
     }
-    return (await this.piCommands()) ?? this.diskCommands();
+    // 页面也会主动问一次（`/` 菜单的缓存过期、换会话）：这条路径同样要把 `viewable` 算上，
+    // 否则会把 `pushCommands()` 刚推过去的置灰信息盖成「都能看」。
+    return this.commandRows((await this.piCommands()) ?? this.diskCommands());
   }
 
-  private diskCommands(): { name: string; description: string; source: string }[] {
-    return this.diskSkills().map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill" }));
+  private diskCommands(): CommandRow[] {
+    // 磁盘清单本来就是扫出来的：每条都有 SKILL.md，`viewable` 恒真。
+    return this.diskSkills().map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill", viewable: true }));
   }
 
   /** 有活进程但还在启动：清单只能靠磁盘，别去问一个答不了的进程（D357）。 */

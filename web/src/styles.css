@@ -4082,7 +4082,7 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .msg .who .msg-fork { margin-left: 2px; }
 
 /* #25 `/` and `@` completion above the editor */
-.composer .complete-pop { margin-bottom: 6px; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.composer .complete-pop { position: relative; z-index: 70; margin-bottom: 6px; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
 .composer .complete-row { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; cursor: pointer; font-size: 13px; min-width: 0; }
 .composer .complete-row.on, .composer .complete-row:hover { background: var(--accent-bg); }
 .composer .complete-label { font-family: var(--mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
@@ -4093,6 +4093,10 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .composer .complete-tag { flex: none; font-size: 11px; color: var(--accent); border: 1px solid var(--line); border-radius: 6px; padding: 0 4px; }
 .composer .complete-desc { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .composer .complete-empty { padding: 4px 8px; color: var(--faint); font-size: 12px; }
+/* #799：技能行的「查看」。常显但压暗，行高亮或悬停时才亮 —— 不跟「使用」抢注意力。 */
+.composer .complete-view { flex: none; margin-left: auto; align-self: center; font: 11px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--accent); cursor: pointer; opacity: 0.72; }
+.composer .complete-view:hover, .composer .complete-row.on .complete-view { opacity: 1; }
+.composer .complete-view:disabled { opacity: 0.45; cursor: default; }
 
 /* #28 new-session 高级: the sheet grows past 78vh once 高级 is open — let it scroll */
 .sheet.new-sheet { overflow-y: auto; }
