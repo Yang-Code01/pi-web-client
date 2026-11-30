@@ -12,6 +12,8 @@
  *   3. 页面上是一句「没等到 pi 确认」，没有「pi 没收下 / 点重试会重新发」；
  *   4. 第一条的气泡没被标成失败，也没有被桥补发第二次（否则就是两条）；
  *   5. 第二条没在那一刻抢跑；等 pi 真开了一轮（`agent_start`）之后才按插话补齐。
+ *   6. D 段：`running` 已经为真时（`STAY` 把那一轮撑到 800ms）同样没等到回执 —— 泵停下之后，
+ *      后面那条不许被 `finally` 当场再送出去（旧代码就是在本例里抢到「命运未卜」那条前面）。
  *
  * Run: npm --prefix bridge run build && node bridge/tests/prompt-unconfirmed.mjs
  */
@@ -98,6 +100,11 @@ const records = () =>
 
 const FIRST = "HOLD 第一条（收下了，回执压 1.5 秒）";
 const SECOND = "第二条（排在它后面）";
+// 评审第 1 条：运行态已经翻真、泵还是没等到回执时，剩下的不许从它前头插队。
+// `STAY` 把第一轮撑到 800ms，回执窗口（300ms）就在这一轮中间过去 —— 那一刻 `running` 是真的。
+const STAY_TWO = "STAY 第四条（这一轮要撑过回执窗口）";
+const HELD_TWO = "HOLD 第五条（回执压在窗口外）";
+const LAST_TWO = "第六条（必须等真信号）";
 
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
@@ -198,8 +205,54 @@ try {
   const second = records().find((r) => r.t === "prompt" && r.text === SECOND);
   check(second?.behavior === "steer", `补上时按插话走（behavior=${JSON.stringify(second?.behavior ?? null)}）`);
 
+  // ---------------------------------------------------------------- 运行态为真时也得停下
+  log("D. 一轮正在跑时没等到回执：后面那条不能趁 `running` 为真从它前头插队");
+  const markD = seen.length;
+  send({ type: "create", cwd: REPO });
+  const created2 = await waitFor(
+    (m) => m.type === "session" && seen.indexOf(m) >= markD && (m.sessionId ?? m.state?.id) !== sid,
+    20000,
+    "第二个会话帧",
+  );
+  const sid2 = created2.sessionId ?? created2.state?.id;
+  for (const [i, text] of [STAY_TWO, HELD_TWO, LAST_TWO].entries()) {
+    send({ type: "prompt", sessionId: sid2, text, clientId: `local:d${i}` });
+  }
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid2 && m.session?.starting === false,
+    20000,
+    "第二个会话 starting=false",
+  );
+  const notice2 = await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid2 && /没等到 pi 确认/.test(String(m.text)),
+    15000,
+    "第二个会话的「没等到确认」",
+  ).catch(() => null);
+  check(Boolean(notice2), "运行态为真时没回执，同样只说「没等到确认」");
+  // 这一刻 `running` 还是真的（STAY 那一轮要 800ms 才收尾）：旧代码会在这里被 `finally`
+  // 重新拉起泵，最后一条当场发出去 —— 等于插到了「命运未卜」那条前面。
+  await sleep(250);
+  check(
+    !records().some((r) => r.t === "prompt" && r.text === LAST_TWO),
+    "那条还没落停时，最后一条没有抢跑（它等 `agent_settled` 那道真信号）",
+  );
+  const lastDelivered = await until(
+    () => records().some((r) => r.t === "prompt" && r.text === LAST_TWO),
+    15000,
+    "最后一条交付",
+  ).then(
+    () => true,
+    () => false,
+  );
+  check(lastDelivered, "真信号到了之后，最后一条还是交出去了");
+  check(
+    records().filter((r) => r.t === "prompt" && r.text === LAST_TWO).length === 1,
+    "最后一条只交了一次",
+  );
+
   // ---------------------------------------------------------------- 收尾
   send({ type: "abort", sessionId: sid });
+  send({ type: "abort", sessionId: sid2 });
   await until(() => records().some((r) => r.t === "abort"), 5000, "abort 到达 pi").catch(() => {});
   ws.close();
 } catch (err) {

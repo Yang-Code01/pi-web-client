@@ -177,10 +177,10 @@ try {
     15000,
     "第二句的去向",
   ).catch(() => null);
-  check(
-    settled?.type === "queue",
-    `第二句照常排进队列表（实际：${settled ? (settled.type === "queue" ? "已排队" : `页面报错「${settled.text}」`) : "15 秒内什么都没发生"}）`,
-  );
+  let outcome = "15 秒内什么都没发生";
+  if (settled?.type === "queue") outcome = "已排队";
+  else if (settled) outcome = `页面报错「${settled.text}」`;
+  check(settled?.type === "queue", `第二句照常排进队列表（实际：${outcome}）`);
 
   const second = records().find((r) => r.t === "prompt" && r.text === SECOND);
   check(Boolean(second), `桩 pi 收到了第二句（重发成功，没把它丢掉）；实际记录：${JSON.stringify(records().filter((r) => r.text === SECOND))}`);

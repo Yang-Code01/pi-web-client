@@ -1179,6 +1179,12 @@ export class Session extends EventEmitter {
   private bootBash: { itemId: string; command: string; excludeFromContext: boolean }[] = [];
   /** 补发泵一次只跑一条：并发跑会把顺序搅乱，也会把「这一轮开始了吗」的判断搞坏。 */
   private flushingBoot = false;
+  /**
+   * 泵里有一条「帧发出去了、却没等到回执」时置真：它可能已经排进 pi 的队列，后面几条这时送出去就是
+   * 从它前头插队（还可能每一条都烧掉一个回执窗口）。只有真的信号 —— `agent_start`、`agent_settled`、
+   * `get_state` 落地、用户点「重试」 —— 才把这个闸放下（`resumeBootQueue`）。
+   */
+  private bootHold = false;
   /** 启动窗口里的 `!` 同理，一次只跑一条。 */
   private flushingBash = false;
   /** #198：泵挂在等 `agent_start` 的时候放这里，`agent_start` / 进程退出时把它叫醒。 */
@@ -1657,8 +1663,8 @@ export class Session extends EventEmitter {
         // 这一行是「新会话为什么慢」的唯一可观测出口：桥日志里能直接看到每次冷启花了多久。
         console.log(`[boot] ${id} pi 启动完成 ${Date.now() - bootAt} ms`);
         this.setState({ starting: false }, { touch: false });
-        // #197 / D178: 启动窗口期收下的消息在这里交出去。
-        this.flushBootQueue();
+        // #197 / D178: 启动窗口期收下的消息在这里交出去（`get_state` 回来了 = 真信号，泵若在闸上就放行）。
+        this.resumeBootQueue();
         // #202 / D183: 启动窗口里敲的 `!` 同理，等通道通了再跑。
         this.flushBootBash();
       });
@@ -1863,7 +1869,7 @@ export class Session extends EventEmitter {
         // #197 / #200: 这一轮真的开始了，启动期（或失败重试）剩下没交出去的消息现在可以按插话送。
         // #198: 泵可能正挂在等这个信号 —— 先叫醒它（它在等的时候占着 `flushingBoot`）。
         this.wakeRunStart();
-        this.flushBootQueue();
+        this.resumeBootQueue();
         break;
       case "agent_end":
         // Not the end of the run: retries, overflow recovery, compaction, steering and follow-ups
@@ -1890,7 +1896,7 @@ export class Session extends EventEmitter {
         this.emitWs(piStatusFrame(this.state.id, false));
         // #200: 泵在「第一条开出的那一轮」里等过 agent_start；这一轮已经结束而队里还有东西（那条
         // 正好没赶上插话），就当下一轮的开头送出去 —— 别让它们等在一条再也不会出现的启动信号上。
-        this.flushBootQueue();
+        this.resumeBootQueue();
         void this.refreshStats();
         void this.refreshCopilot();
         void this.emitContextLog();
@@ -2590,8 +2596,16 @@ export class Session extends EventEmitter {
       this.flushingBoot = false;
       // 泵可能在 `agent_start` 刚到、运行态还没翻过来的那一瞬收工；队里还有就再走一遍，
       // 别把消息押在一个已经过去了的信号上。
-      if (this.state.running) this.flushBootQueue();
+      // `bootHold` 例外：那条命运未卜的消息可能已经在 pi 的队列里，这里趁 `running` 为真接着送，
+      // 后面几条就插到它前面去了 —— 等真的信号（见 `resumeBootQueue`）。
+      if (this.state.running && !this.bootHold) this.flushBootQueue();
     });
+  }
+
+  /** 真的信号来了：放下 `bootHold` 那道闸，把剩下没交的接着按序送。 */
+  private resumeBootQueue(): void {
+    this.bootHold = false;
+    this.flushBootQueue();
   }
 
   /**
@@ -2619,6 +2633,7 @@ export class Session extends EventEmitter {
           // 命运未卜：不能按「pi 没收下」标红（那句「点重试会重新发一次」会让人发两条），也不能
           // 接着送后面几条（它们会排到这条前面去）。剩下的留在 `bootQueue` 里，等 `agent_start` /
           // `agent_settled` 那两次 flush —— pi 真没动静，这句提示也告诉人可以先看右栏。
+          this.bootHold = true;
           this.emitWs({ type: "notice", sessionId: this.state.id, text: err.message, level: "warn" });
           return;
         }
@@ -2675,7 +2690,8 @@ export class Session extends EventEmitter {
     this.bootQueue.unshift(...retry);
     for (const entry of retry) this.markUserPending(entry.id, "booting");
     // 刚 spawn 的那一瞬 pi 连扩展都没加载完（`starting`）：等 get_state 落地后的那一次 flush。
-    if (!this.state.starting) this.flushBootQueue();
+    // 人已经点了「重试」，泵若停在「没等到回执」那道闸上也该放行。
+    if (!this.state.starting) this.resumeBootQueue();
   }
 
   /**

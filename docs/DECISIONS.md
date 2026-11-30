@@ -9868,6 +9868,7 @@ if (stop >= 0) {
 - 重发仍被判 `already processing` 时换中文提示；**等满 `PROMPT_ACK_MS`（60 秒）没回执的抛 `PromptUnconfirmed`** —— 帧已经写进管道，这条可能已经在 pi 的队列里，跟「pi 明确拒收」不是一回事；其它错误照旧上抛。
 - `prompt()` 与 `pumpBootQueue` 都走这一个入口。泵里不再把「pi 回绝」当「进程死了」：`rpc` 还活着就按 `refused` 标红、可重试；只有 `rpc.alive` 变假才 `failBoot(..., "boot")`。
 - **泵里 `PromptUnconfirmed` 单独一路**（评审意见 #804 第 1 条）：不标红、不进 `bootFailed`（「重试」会原样再发一条，用户一点就是两条），发一句 warn「没等到 pi 确认，先看右栏的队列」；同时**停泵**，剩下的留在 `bootQueue`，等 `agent_start` / `agent_settled` 那两次 flush 再交 —— 否则后面几条会绕过这条命运未卜的消息先到。
+- **停泵得真停下**（评审意见 #804 第 2 轮）：只 `return` 不够，`flushBootQueue` 的 `finally` 在看 `state.running` 为真时会立刻把泵再拉起来 —— 那一轮正在跑时，剩下的照样当场发出去，`running` 卡着不落时还会把整队逐条按 60 秒烧掉。加一道闸 `bootHold`：命中那一路就置真，`finally` 只在 `!bootHold` 时才重跑泵；放下它的只有真信号（`agent_start`、`agent_settled`、`get_state` 落地、用户点「重试」），四处统一走 `resumeBootQueue()`。
 - `prompt()` 正常路径补上「`disposition !== "queued"` 就 `unqueueUser`」（原来只在重发路径里做，会留下陈旧条目，撤回时多退一条进编辑器）。
 
 **为什么不是「桥定时问 pi 还在不在跑」。** `get_state` 里其实有 `isStreaming`（`rpc-mode.js` 的 `isStreaming: session.isStreaming`），但桥只在启动/接管时问一次 `get_state`，`absorbState` 也不收这一列；要拿它判「这一瞬间在不在跑」得先改成轮询，窗口期里多花一个往返、还可能撞上同一瞬间。真正的信号 pi 已经在拒绝里给了（「你该带 `streamingBehavior`」），照它说的重发一次就够；顺手把 `isStreaming` 吸收进 `state.running` 是另一张票。
@@ -9875,4 +9876,6 @@ if (stop >= 0) {
 **代价 / 可改。** ①判据是错误文本里出现 `already processing`，pi 改文案就失效 —— 那也只是退回「报错」的旧行为，不会误发；改文案时要同步 `bridge/src/sessions.ts` 里那两处正则与 `bridge/tests/prompt-desync.mjs`。②重发那一刻这一轮可能刚好结束：pi 会单开一轮（`disposition: "started"`），这条仍按「插话」语义发出，人看到的是消息照常出现，`unqueueUser` 把它从右栏队列里摘掉。③只覆盖 `prompt`；`abortBash` / `compact` 等命令没有同类语义。④「命运未卜」那一路宁可不重发：pi 真没排进去时，后面几条要等下一个 `agent_start` / `agent_settled` 才补，而那条本身没有「重试」可点 —— 靠那句提示让人自己看右栏决定。`PROMPT_ACK_MS` 能压短只是为了测。
 
 **验证。** `bridge/tests/fixtures/fake-pi.mjs` 新开 `FAKE_PI_HIDE_START=1`（跑起来但不发 `agent_start`，把窗口钉住），`bridge/tests/prompt-desync.mjs` 复现：修复前页面上正好是那句英文、桩 pi 只收到一次被拒的记录；修复后第二句带 `behavior: "steer"` 交付、队列表里有它、没有 notice、桥的 `running` 被纠正为真。回执超时那一路由 `bridge/tests/prompt-unconfirmed.mjs` 钉住（桩 pi 的 `HOLD` 压 1.5 秒回执 + `PI_WEB_PROMPT_ACK_MS=300`，启动窗口里连发两句）：绿的时候是一句 warn「没等到确认」、气泡不标红、第一条只收到一次、第二条等这一轮真开了才带 `steer` 补上；把泵里那一路分支短路掉再跑，7 条断言全红（正是评审说的那两条：反着说的提示 + 标红可重试，以及后面那条抢跑成裸发）。
+
+「停泵之后又被 `finally` 拉起来」由该测试的 D 段钉住：新会话里连发三条，第一条用桩 pi 的 `STAY`（那一轮撑 800ms，回执窗口 300ms 落在这一轮中间 —— 超时那一刻 `running` 是真的），第二条 `HOLD` 压过窗口；断言第二条的 warn 落地 250ms 后第三条**还没**交给 pi，之后靠 `agent_settled` 那道真信号补上、且只补一次。把 `bridge/dist/sessions.js` 里 `!this.bootHold` 那道闸摘掉重跑，正好红在这条断言上。
 
