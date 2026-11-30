@@ -237,17 +237,23 @@ try {
   // 整块 `replaceWith()` 会把这颗按钮换掉，而按下目标被移出文档之后浏览器连捕获阶段的 click 都不派发
   // （`document` 上的监听也收不到），人点起来就是「点了没反应」。这里按住、等一次重画窗口过去、再松手。
   const pressBox = await thinkRow.boundingBox();
+  if (!pressBox) throw new Error("the thinking row has no box to press (not laid out yet)");
+  const liveThinking = () => page.evaluate(() => (document.querySelector(".exec-now")?.textContent ?? "").includes("思考中"));
+  check("the card is still streaming when we press it", await liveThinking());
   await page.evaluate(() => {
     globalThis.__pressedThinkRow = document.querySelector(".exec-now .exec-now-think");
   });
   await page.mouse.move(pressBox.x + pressBox.width / 2, pressBox.y + pressBox.height / 2);
   await page.mouse.down();
+  // 最多按 1.2 秒（流式阶段每 100ms 重画一次、静止时靠 1 秒时钟），一旦节点真被换掉就提前收手。
+  // 再按下去只会撞上「这一轮跑完、卡片合法地变成空闲态」，那和本用例守的东西无关。
   let swapped = false;
-  for (let i = 0; i < 20 && !swapped; i += 1) {
+  for (let i = 0; i < 12 && !swapped; i += 1) {
     swapped = await page.evaluate(() => globalThis.__pressedThinkRow?.isConnected === false);
     if (!swapped) await sleep(100);
   }
   await page.mouse.up();
+  check("the round is still streaming after the press window", await liveThinking());
   await page.waitForSelector(".thinkdialog", { timeout: 3000 }).catch(() => {});
   check("holding the row through a repaint still opens the reader", (await page.locator(".thinkdialog").count()) === 1);
   check("the pressed row is patched in place instead of swapped out", swapped === false);
