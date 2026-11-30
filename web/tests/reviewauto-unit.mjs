@@ -14,7 +14,7 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, roundLine, roundResult, roundStatusLabel, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText } =
+const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, slotName, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convProblems, convStoreKey, CONV_EMPTY, DEFAULT_CHECK } =
   await import("../src/reviewauto.ts");
 
 /**
@@ -80,6 +80,13 @@ test("状态词：跳过 ≠ 签收", () => {
   assert.equal(roundStatusLabel({ status: "skipped" }), "已跳过");
   assert.equal(roundStatusLabel({ status: "stopped" }), "已停止");
   assert.equal(roundStatusLabel({ status: "clean" }), "零意见");
+  // clean 不等于「零意见」：只剩非阻塞 / 没评全各说各的，阶段条不能和结论打架。
+  assert.equal(roundStatusLabel({ status: "clean", note: "advisory" }), "只有非阻塞");
+  assert.equal(roundStatusLabel({ status: "clean", note: "unreviewed" }), "没评全");
+  const miss = round(2, { status: "clean", note: "unreviewed", notReported: 3 });
+  assert.equal(stageClass(miss, state({ rounds: [miss], cur: 2, status: "running" })), "wait", "没评全不给通过色");
+  const adv = round(3, { status: "clean", note: "advisory", findings: 2 });
+  assert.equal(stageClass(adv, state({ rounds: [adv], cur: 3, status: "running" })), "ok", "只有非阻塞仍算这条线上的通过");
   assert.notEqual(roundStatusLabel({ status: "skipped" }), roundStatusLabel({ status: "clean" }));
 });
 
@@ -107,6 +114,47 @@ test("一轮的标题行：四种状态各说各的", () => {
   assert.match(roundLine(round(2, { status: "skipped" })), /跳过/);
   assert.match(roundLine(round(2, { status: "failed" })), /失败/);
   assert.match(roundLine(round(2, { status: "findings", findings: 3, fix: { files: 2, added: 5, removed: 1 } })), /3 条意见.*2 个文件/s);
+});
+
+test("一轮的标题行：两家同评写 A+B，老记录只有一家写 A", () => {
+  assert.match(roundLine(round(1)), /^#1 A ·/);
+  const twin = { runId: "r1b", model: "m", provider: "p", label: "m2" };
+  assert.match(roundLine(round(1, { twin })), /^#1 A\+B ·/);
+  assert.match(roundLine(round(2, { twin })), /^#2 B\+A ·/, "槽位反过来时也是「自己+另一家」");
+  // 第二家启动失败时轮次里仍留着 twin（为了冻结模型），但 runId 是空的：不能写 A+B。
+  const dead = { runId: "", model: "m", provider: "p", label: "m2" };
+  assert.equal(slotName(round(1, { twin: dead })), "A", "第二家没跑起来就只写一家");
+});
+
+test("一轮的标题行：只剩非阻塞意见 / 有文件没交代，各说各的", () => {
+  assert.equal(roundResult(round(1, { status: "clean", note: "advisory", findings: 3 })), "只有 3 条非阻塞意见 · 签收");
+  assert.match(roundResult(round(1, { status: "clean", note: "unreviewed", notReported: 2 })), /2 个文件没交代/);
+  assert.match(roundResult(round(1, { status: "clean", note: "unreviewed" })), /有文件没交代 · 不算签收/);
+  // 有阻塞意见的那一轮：低级别噪声也列在总数里，不能让人以为「5 条都很严重」。
+  assert.match(roundResult(round(2, { status: "findings", findings: 5, blocking: 2 })), /5 条意见（2 条阻塞）/);
+  assert.match(roundResult(round(2, { status: "findings", findings: 2 })), /^2 条意见$/);
+});
+
+test("两家并意见：同文件同类别、行号挨着的并成一条（跟桥端一个口径）", () => {
+  const f = (key, line, content, category = "bug", severity = "high") => ({ key, path: "a.ts", startLine: line, endLine: line, category, severity, content });
+  const main = [f("k1", 10, "数组越界"), f("k2", 40, "别的问题")];
+  const merged = mergeTwinFindings(main, [f("k9", 11, "越界读了一格"), f("k8", 42, "同一个问题的另一种说法")]);
+  assert.deepEqual(merged.map((x) => x.key), ["k1", "k2"], "差 1 行、差 2 行都并掉");
+  const near3 = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 13, "另一处")]);
+  assert.deepEqual(near3.map((x) => x.key), ["k1", "k2"], "差 3 行超出容差，是两件事");
+  const far = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 60, "另一处")]);
+  assert.deepEqual(far.map((x) => x.key), ["k1", "k2"], "隔得远的是两件事");
+  const other = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 10, "写法", "style")]);
+  assert.equal(other.length, 2, "类别不同不并");
+  assert.deepEqual(mergeTwinFindings(main, [f("k1", 10, "数组越界")]).map((x) => x.key), ["k1", "k2"], "同 key 不重复进");
+  // 被「挨着」并掉的那条也记成见过：同一个 key 再出现一次（换了行号）不能再进。
+  const twice = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k9", 11, "挨着被并掉"), f("k9", 60, "同一条的另一种说法")]);
+  assert.deepEqual(twice.map((x) => x.key), ["k1"], "并掉的同一条再来一次也不进");
+  // 同一处留严重的那条：先把 low 收进来、第二家同一处报 critical，不能因为「先到」把高的丢了。
+  assert.deepEqual(mergeTwinFindings([f("k1", 10, "写法", "bug", "low")], [f("k2", 11, "越界读", "bug", "critical")]).map((x) => x.key), ["k2"], "同一处留级别高的");
+  assert.deepEqual(mergeTwinFindings([f("k1", 10, "越界读", "bug", "high")], [f("k2", 11, "写法", "bug", "low")]).map((x) => x.key), ["k1"], "已经收了高的就不再降级");
+  // 行号 0 = 定位不到：没法确认是同一处，不能按「差 0 行」并掉。
+  assert.equal(mergeTwinFindings([f("k1", 0, "数组越界")], [f("k2", 0, "另一处越界")]).length, 2, "定位不到的不能当同一处");
 });
 
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {
@@ -204,4 +252,40 @@ test("底行：已经停下但缺 endedAt 的记录，用时不再一直往上�
   assert.match(withEnd, /3 分钟/);
   // 还在跑 / 暂停中：用「现在」
   assert.match(footerText({ ...base, status: "paused" }), /分钟/);
+});
+
+test("仓库约定：认不出的值退回默认（与桥端 normalizeConventions 同口径）", () => {
+  assert.deepEqual(convClean(undefined), CONV_EMPTY);
+  assert.deepEqual(convClean({ remote: "up stream", mergeMethod: "ff", worktree: "../wt", check: "  " }), CONV_EMPTY);
+  assert.deepEqual(convClean({ check: "go test ./...", remote: "upstream", mergeMethod: "squash", worktree: "../{repo}-wt/{branch}" }), {
+    check: "go test ./...",
+    remote: "upstream",
+    mergeMethod: "squash",
+    worktree: "../{repo}-wt/{branch}",
+  });
+  // 落在主检出里面的布局与「带空格的远端名」一样：清洗时退回默认（面板上另有红字挡住开始）
+  assert.equal(convClean({ worktree: "{repo}-wt/{branch}" }).worktree, "");
+  assert.equal(convProblems({ worktree: "{repo}-wt/{branch}" }).worktree, "inside");
+  // 长度上限与桥端同一个数：面板先截，省得看着像填进去了
+  assert.equal(convClean({ check: "x".repeat(500) }).check.length, 200);
+});
+
+test("仓库约定：按评审目录分开存，读坏了退回默认", () => {
+  assert.equal(convStoreKey("/a/b"), "pi.review.conv./a/b");
+  // 首尾空白不算两个仓库（`reviewRepoDir()` 的几种来源会带空格）
+  assert.equal(convStoreKey("  /a/b  "), convStoreKey("/a/b"));
+  assert.notEqual(convStoreKey("/a/b"), convStoreKey("/a/c"));
+  assert.deepEqual(convFromJson(null), CONV_EMPTY);
+  assert.deepEqual(convFromJson("{not json"), CONV_EMPTY);
+  assert.deepEqual(convFromJson(JSON.stringify({ remote: "upstream" })), { ...CONV_EMPTY, remote: "upstream" });
+});
+
+test("检查命令的 placeholder 与桥端默认值是同一句（改一边就会红）", async () => {
+  // 面板那句走 `tr(DEFAULT_CHECK)` 才有英文日文，真正拼进提示词的是 `DEFAULT_CHECK`：
+  // 两本词典里必须**有这一条键**，否则英文界面拿到的是中文，或干脆退回键本身。
+  const { en } = await import("../src/i18n/en.ts");
+  const { ja } = await import("../src/i18n/ja.ts");
+  assert.ok(Object.hasOwn(en, DEFAULT_CHECK), "en 词典缺这一条");
+  assert.ok(Object.hasOwn(ja, DEFAULT_CHECK), "ja 词典缺这一条");
+  assert.ok(en[DEFAULT_CHECK].trim() && ja[DEFAULT_CHECK].trim(), "空串不算翻译");
 });

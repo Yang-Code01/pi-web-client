@@ -18,8 +18,8 @@ const PWC = ws("f:/pi-web-client", "", "F:/pi-web-client");
 const MANUAL = ws("manual:abc", "客户 A", "", true);
 
 const s = (id, group, extra = {}) => ({ id, name: id, cwd: "x", ws: group, updatedAt: 1, startedAt: "2024-01-01T00:00:00Z", ...extra });
-const tree = (sessions, manage = {}, workspace = null, filter = "") =>
-  buildTree(sessions, { pin: [], order: [], archived: [], ...manage }, workspace, filter);
+const tree = (sessions, manage = {}, workspace = null, filter = "", expanded = []) =>
+  buildTree(sessions, { pin: [], order: [], archived: [], ...manage }, workspace, filter, null, expanded);
 const ids = (list) => list.map((x) => x.id);
 const groups = (t) => t.groups.map((g) => [g.id, ids(g.sessions)]);
 
@@ -217,6 +217,91 @@ test("空的手建组：命中组名时留下（渲染层显示空态），不�
   assert.deepEqual(groups(t), [[MANUAL.id, []]]);
   const over = tree([s("l1", LIB.id)], {}, { groups: [LIB, MANUAL] }, "library");
   assert.deepEqual(groups(over), [[LIB.id, ["l1"]]]);
+});
+
+// ---------------------------------------------------------------- 默认收起（#790）
+
+test("默认全收起：prefs 没显式展开过的组都 collapsed", () => {
+  const t = tree([s("a", LIB.id), s("b", PWC.id)], {}, { groups: [LIB, PWC] });
+  assert.deepEqual(
+    t.groups.map((g) => [g.id, g.collapsed]),
+    [
+      [LIB.id, true],
+      [PWC.id, true],
+    ],
+  );
+});
+
+test("显式展开的那一组自己打开，别的组不受影响", () => {
+  const t = tree([s("a", LIB.id), s("b", PWC.id)], {}, { groups: [LIB, PWC] }, "", [PWC.id]);
+  const by = new Map(t.groups.map((g) => [g.id, g.collapsed]));
+  assert.equal(by.get(LIB.id), true);
+  assert.equal(by.get(PWC.id), false);
+});
+
+// ---------------------------------------------------------------- 正在工作（#790）
+
+const liveIds = (list) => list.map((r) => [r.session.id, r.kind]);
+
+test("正在工作：只收 owned、没被终端占用、没归档的会话", () => {
+  const sessions = [
+    s("work", LIB.id, { owned: true }),
+    s("sleep", LIB.id, { owned: false }),
+    s("locked", LIB.id, { owned: true, locked: true }),
+    s("old", LIB.id, { owned: true }),
+  ];
+  const t = tree(sessions, { archived: ["old"] }, { groups: [LIB] });
+  assert.deepEqual(liveIds(t.live), [["work", "idle"]]);
+});
+
+test("正在工作按「在等你 > 在跑 > 后台 > 评审 > 待命」排，同级按最近活动倒序", () => {
+  const sessions = [
+    s("idle-old", LIB.id, { owned: true, updatedAt: 99 }),
+    s("idle-new", LIB.id, { owned: true, updatedAt: 100 }),
+    s("review", LIB.id, { owned: true, review: 1, updatedAt: 70 }),
+    s("bg", LIB.id, { owned: true, bg: { n: 1 }, updatedAt: 60 }),
+    s("start", LIB.id, { owned: true, starting: true, updatedAt: 50 }),
+    s("run", LIB.id, { owned: true, running: true, updatedAt: 40 }),
+    s("approve", LIB.id, { owned: true, approvals: 1, updatedAt: 30 }),
+    s("ask", LIB.id, { owned: true, asks: 1, updatedAt: 20 }),
+  ];
+  const t = tree(sessions, {}, { groups: [LIB] });
+  assert.deepEqual(liveIds(t.live), [
+    ["ask", "ask"],
+    ["approve", "approve"],
+    ["start", "start"],
+    ["run", "run"],
+    ["bg", "bg"],
+    ["review", "review"],
+    ["idle-new", "idle"],
+    ["idle-old", "idle"],
+  ]);
+});
+
+test("正在工作的行带工作区名字：用户改名跟着变，没快照的按目录名", () => {
+  const named = { ...PWC, name: "网页客户端" };
+  const t = tree(
+    [s("a", PWC.id, { owned: true }), s("b", undefined, { owned: true, cwd: "C:/x/other" })],
+    {},
+    { groups: [named] },
+  );
+  assert.deepEqual(
+    t.live.map((r) => [r.session.id, r.groupId, r.group]),
+    [
+      ["a", PWC.id, "网页客户端"],
+      ["b", "c:/x/other", "other"],
+    ],
+  );
+});
+
+test("过滤同时打会话名与工作区名；筛空时这一带为空、组照旧", () => {
+  const list = [s("alpha", LIB.id, { owned: true }), s("beta", PWC.id, { owned: true, name: "beta" })];
+  const snap = { groups: [{ ...PWC, name: "网页客户端" }, LIB] };
+  assert.deepEqual(ids(tree(list, {}, snap, "alpha").live.map((r) => r.session)), ["alpha"]);
+  assert.deepEqual(ids(tree(list, {}, snap, "网页客").live.map((r) => r.session)), ["beta"]);
+  const none = tree(list, {}, snap, "没有这条");
+  assert.deepEqual(none.live, []);
+  assert.equal(none.groups.length, 0);
 });
 
 test("当前打开的会话优先显示在所属工作区最前面", () => {

@@ -219,7 +219,7 @@ try {
   check("Escape closes the child step dialog", (await page.locator(".argdialog").count()) === 0);
   await childToggle.click();
   check("child plan badge remains visible when collapsed", (await page.locator(".exec-subagent-plan").last().innerText()) === "计划 2/2");
-  // D472：「思考中 · 已 N 字」点开是**阅读框**（无衬线正文 / 跟随最新 / 跳到底部），不是参数窗；
+  // D481：「思考中 · 已 N 字」点开是**阅读框**（无衬线正文 / 跟随最新 / 跳到底部），不是参数窗；
   // 跑完之后那张卡上还留一个「上一轮思考」的入口，点开读到的是落定的全文。
   socket.send(JSON.stringify({ type: "prompt", sessionId, text: "THINKDIALOG" }));
   const thinkRow = page.locator(".exec-now .exec-now-think").first();
@@ -291,7 +291,7 @@ try {
     return peers.length > 0 && peers.every((node) => node.hasAttribute("inert"));
   }));
   // 这一段思考说完就转去跑工具：开着的窗必须当场冻住（光标与「跟随最新」退场、正文留在原地），
-  // 不能一边闪着光标一边字数秒数都不再动（D472 复审第 2 条）。
+  // 不能一边闪着光标一边字数秒数都不再动（D481 复审第 2 条）。
   await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-tool") !== null, null, { timeout: 30000 });
   const frozenWhileOpen = await page.evaluate(() => {
     const scrim = document.querySelector(".thinkdialog");

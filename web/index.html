@@ -6,6 +6,19 @@
     <meta name="theme-color" content="#f5f5f7" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- 首帧就挂主题（D472）：同一份道理与同一份代码见 peer.html —— 那边每开一次都露这一帧，主界面只在冷启 / 刷新时露。
+         两处的深色主题 id 表由 `web/tests/theme-unit.mjs` 对照 `theme.ts` 核。 -->
+    <script>
+      (function () {
+        try {
+          var t = (JSON.parse(localStorage.getItem("pi.prefs") || "null") || {}).theme;
+          if (t === "mac-dark" || t === "mac-midnight") {
+            document.documentElement.dataset.theme = t;
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>pi</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b0d10'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='%237dd3fc'>π</text></svg>" />

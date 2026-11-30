@@ -82,7 +82,7 @@ import { BranchSheet } from "./branchsheet.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
 import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
+import { AutoRoundSheet, AutoSettingsSheet, CONV_EMPTY, convClean, convFromJson, convStoreKey, mergeTwinFindings, type AutoConventionsView, type AutoModelRef, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
 import { PrSheet, type PrInfo } from "./pr-sheet.ts";
 import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
@@ -118,7 +118,7 @@ import {
   type ReviewRun,
 } from "./review.ts";
 import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
-import { buildTree, type Tree, type TreeGroup } from "./tree.ts";
+import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import { TABS_DEFAULT, TABS_MAX, TABS_MIN, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabRenameBox, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
 import { armFocus, consumeFocus, type PendingFocusState } from "./focusfollow.ts";
@@ -206,7 +206,7 @@ const WS_CREATE_DIR_CAP = "ws.create.dir";
 const WS_RESOLVE_DIR_CAP = "ws.resolve.dir";
 const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
 /**
- * D472：对话框读的那份思考正文的上限（字符）。一轮思考通常几千字，256 KB 足够把整轮装下。
+ * D481：对话框读的那份思考正文的上限（字符）。一轮思考通常几千字，256 KB 足够把整轮装下。
  *
  * **带滞回**：涨到两倍才砍回一倍，砍的那一下整段重画一次。每来一个 delta 就砍一次的话，
  * 流式越长每一段都越贵（O(n²)），而且用户眼前的内容会一格一格地无声消失。
@@ -441,7 +441,7 @@ export class App {
   private execStreamChars = 0;
   private execStreamText = "";
   /**
-   * D472：这一**段**思考的全文（对话框读的就是它）。`execStreamText` 只留尾巴给摘要，
+   * D481：这一**段**思考的全文（对话框读的就是它）。`execStreamText` 只留尾巴给摘要，
    * 这里留整段；换段 / 换轮时把旧的搬进 `execLastThink`，好让「空闲」时还能点开回看。
    */
   private execThinkText = "";
@@ -508,6 +508,11 @@ export class App {
   private reviewRerunRestore: { mode: ReviewMode; pr: string; base: string; target: string } | null = null;
   /** 那张快照拍摄时 HEAD 在哪条分支（桥的 `tipsBranch`）：`HEAD` 记录只跟同一条分支的 tip 比。 */
   private reviewTipsBranch = "";
+  /**
+   * 桥说的「主检出」路径（`review.state.mainCheckout`）：`reviewRepoDir()` 可能是某条分支的
+   * worktree，而 `checkoutPathFor()` 判布局内外用的基准是主检出。面板要用同一个基准。
+   */
+  private reviewMainCheckout = "";
   /** 「重新核对」等着结果：那颗钮先灰着（每点一下都是一次绕开缓存的 `ls-remote`）。 */
   private reviewTipsBusy = false;
   private reviewTipsTimer: number | null = null;
@@ -2683,7 +2688,7 @@ export class App {
         const text = String(msg.text ?? "");
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
-        // D472：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限（滞回，见常量注释）。
+        // D481：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限（滞回，见常量注释）。
         this.execThinkKind = field;
         this.execThinkText += text;
         if (this.execThinkText.length > THINK_DIALOG_MAX * 2) {
@@ -2997,6 +3002,8 @@ export class App {
           this.reviewTipsBranch = String(msg.tipsBranch ?? "");
         }
         if (Number(msg.cap) > 0) this.reviewCap = Number(msg.cap);
+        // 老桥不发这一格：空着就退回 `reviewRepoDir()`（见 `reviewConvRoot()`）。
+        if (typeof msg.mainCheckout === "string") this.reviewMainCheckout = msg.mainCheckout;
         // 盘上记的「评什么」：只在本会话头一份状态到达时恢复（以后以界面为准）。
         this.applyReviewPick();
         // 跑完的那一条自己收尾，**不动焦点**：你正看着 A 的时候 B 跑完，别把你从 A 上拽走（D420）。
@@ -3541,6 +3548,8 @@ export class App {
           const born = this.workspaces.groups.find((g) => g.manual && !before.has(g.id));
           if (born) {
             this.wsCreatePending = false;
+            // #790：默认收起，新组不摊开就看不到改名输入框。
+            this.expandWs(born.id);
             this.wsRenameId = born.id;
             this.wsRenameDraft = "";
             this.wsRenameFocus = true;
@@ -3565,6 +3574,9 @@ export class App {
         // #499：这颗是从「新会话」弹层左栏里按的 —— 不关弹层、也不切走，原地把它补进左栏。
         if (this.newSheetWsCreating) {
           this.newSheetWsCreating = false;
+          // #790：默认收起，新组不摊开就等于没建（弹出的左栏里看不到它）。
+          const freshId = String(msg.id ?? "");
+          if (msg.created !== false && freshId) this.expandWs(freshId);
           this.newSheetPicks?.();
           const fresh = buildTree(this.sessions, this.manage, this.workspaces, "").groups.find((g) => g.id === String(msg.id ?? ""));
           this.flashToast(
@@ -3579,6 +3591,7 @@ export class App {
         const id = String(msg.id ?? "");
         const created = msg.created !== false;
         if (id) {
+          this.expandWs(id);
           const group = buildTree(this.sessions, this.manage, this.workspaces, "").groups.find((g) => g.id === id);
           this.wsBirthId = id;
           this.wsBirthInTree = id;
@@ -3856,7 +3869,7 @@ export class App {
       this.chat.setRunning(state.running === true);
       // Q-021: 一轮结束正是模型可能刚跑完 `git checkout` 的时刻。
       if (prev?.running && !state.running) {
-        // D472：这一轮结束就是「这段文字到头了」—— 相位收回 idle，开着的阅读框才会冻住
+        // D481：这一轮结束就是「这段文字到头了」—— 相位收回 idle，开着的阅读框才会冻住
         // （否则光标一直闪、秒数一直涨），下一次 delta 也才会走「切进流式」那条重置。
         this.setExecPhase("idle");
         void this.refreshGit(true);
@@ -4354,7 +4367,7 @@ export class App {
     if (phase === this.execPhase) return;
     const wasStreaming = this.execPhase === "thinking" || this.execPhase === "writing";
     if (phase === "thinking" || phase === "writing") {
-      // D472：上一段的正文不丢 —— 空闲时「上一轮思考」那一行会用到它。
+      // D481：上一段的正文不丢 —— 空闲时「上一轮思考」那一行会用到它。
       // 只有思考那一类才配当「上一轮思考」：回复正文（writing）不往这儿搬。
       if (this.execThinkKind === "thinking" && hasThinkingText(this.execThinkText)) this.execLastThink = this.execThinkText;
       this.execStreamChars = 0;
@@ -4364,7 +4377,7 @@ export class App {
     }
     // 一段文字到头了就把开着的窗冻在原地（去掉光标与「跟随最新」），不管是接着写下一段
     // （thinking → writing）还是转去跑工具 —— 只在「切进」流式时冻的话，窗会一直闪着光标、
-    // 「跟随最新」还按着，字数与秒数却早已不走（D472 复审第 2 条）。
+    // 「跟随最新」还按着，字数与秒数却早已不走（D481 复审第 2 条）。
     // 正文不清空：那会把用户正在读的东西从眼皮底下抽走。
     if (wasStreaming) {
       this.thinkLive = false;
@@ -4982,7 +4995,7 @@ export class App {
     reset.onclick = () => {
       // 恢复默认只恢复字号/主题/颜色/布局：语言是「我是谁」，不该被配色重置带走；迁移预览也别再来一遍；
       // 停在哪一页同样是「我的选择」，不一起重置（否则一点恢复默认就被弹回外观页）。
-      this.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.prefs.lang, wsIntroSeen: this.prefs.wsIntroSeen, themeIntroSeen: this.prefs.themeIntroSeen, settingsTab: this.prefs.settingsTab };
+      this.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.prefs.lang, wsIntroSeen: this.prefs.wsIntroSeen, themeIntroSeen: this.prefs.themeIntroSeen, settingsTab: this.prefs.settingsTab, wsExpanded: this.prefs.wsExpanded, wsLiveFolded: this.prefs.wsLiveFolded };
       savePrefs(this.prefs);
       this.applyPrefs();
       this.openDisplaySheet();
@@ -8527,17 +8540,32 @@ export class App {
     this.wsMenu = null;
     host.replaceChildren();
 
-    const tree = buildTree(this.sessions, this.manage, this.workspaces, this.filter, this.currentId);
+    const tree = buildTree(
+      this.sessions,
+      this.manage,
+      this.workspaces,
+      this.filter,
+      this.currentId,
+      // #790 默认收起：只有 prefs 里显式展开过的组打开。过滤时一律摊开（否则命中卡片被 folded 藏起来）；
+      // 探针默认也摊开（见 `wsOpenAll()`）。
+      this.filter.trim() || this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
+    );
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
     // A deleted or now-hidden session must not stay "picked".
     if (this.sheetKind === "manage") this.mgrRefresh?.();
 
     if (!this.sessions.length) {
+      // 「正在工作」常驻（#790）：一条会话都没有时也留这一段和它的空态。
+      const live = this.liveSection(tree.live);
+      if (live) host.append(live);
       host.append(el("div", "empty", tr("还没有会话。上面开一个，或在终端里 pi 一下。")));
       host.append(this.wsCreateRow());
       return;
     }
+    // #790：跨工作区的「正在工作」永远在最上面；筛选没命中时整段不画。
+    const live = this.liveSection(tree.live);
+    if (live) host.append(live);
     for (const group of tree.groups) host.append(this.wsSection(group));
     if (!tree.groups.length) {
       // 有归档就提示去哪儿看；什么都没命中就直说没命中。
@@ -8559,6 +8587,117 @@ export class App {
     this.maybeWorkspaceIntro(tree);
     // #478：刚建 / 刚被带过去的组在左栏里滚到并闪一下（横条那一半已经在 renderWorkspaceTabs 里做完）。
     this.revealWsInTree();
+  }
+
+  /**
+   * #790 自动化默认把工作区都摊开：169 份既有探针都靠点 `.session-card` 走流程，默认收起会让它们
+   * 每份都先点一次组头。要验「真·默认收起」的探针在首次导航前往 sessionStorage 写
+   * `pi.probe.wsClosedDefault = "1"`，再刷新。跟主题引导弹窗（`maybeThemeIntro`）同一套约定。
+   */
+  private wsOpenAll(): boolean {
+    if (!navigator.webdriver) return false;
+    try {
+      return sessionStorage.getItem("pi.probe.wsClosedDefault") !== "1";
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * #790 左栏最上面那一条：跨工作区、不落盘（不进 prefs.manage，也没有目录）。只读 `owned`，
+   * 所以休眠 / 归档 / 终端占用的会话都不在这里；行只负责跳转，拖动与 ★ 都不接。
+   */
+  private liveSection(rows: LiveRow<SessionState>[]): HTMLElement | null {
+    const filtering = Boolean(this.filter.trim());
+    // 搜索没命中就整段消失：留一个空壳会让人以为「正在工作」里一条都没有。
+    if (filtering && !rows.length) return null;
+    const folded = !filtering && this.prefs.wsLiveFolded;
+    // 不用 .session-sec：hitAt() 把 .session-sec 一律当工作区组，多一个 data-ws 为空的「组」会把拖动落点算错。
+    const sec = el("div", "live-sec");
+    sec.dataset.sec = "live";
+    if (folded) sec.classList.add("folded");
+    const head = el("div", `sess-head ws-head live-head${folded ? " folded" : ""}`);
+    head.setAttribute("role", "button");
+    head.tabIndex = 0;
+    head.setAttribute("aria-expanded", String(!folded));
+    head.title = folded ? tr("展开正在工作") : tr("收起正在工作");
+    head.setAttribute(
+      "aria-label",
+      tr("正在工作，{p1} 个会话，{p2}", { p1: rows.length, p2: folded ? tr("已收起") : tr("已展开") }),
+    );
+    head.append(el("span", "chev", folded ? "▸" : "▾"));
+    head.append(el("span", "ws-dot live-dot"));
+    head.append(el("span", "label", tr("正在工作")));
+    head.append(el("span", "n", String(rows.length)));
+    const toggle = () => this.toggleLive();
+    head.onclick = toggle;
+    head.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        toggle();
+      }
+    };
+    sec.append(head);
+
+    const cards = el("div", "session-cards");
+    if (!rows.length) cards.append(el("div", "empty live-empty", tr("现在没有在工作的会话")));
+    for (const row of rows) cards.append(this.liveCard(row));
+    sec.append(cards);
+    return sec;
+  }
+
+  /**
+   * 「正在工作」的一行：工作区名 · 会话名 + 档位徽标。**不带 `.session-card` 类** —— 拖动 / 焦点 /
+   * 「跳到当前会话」那些选择器都按 `.session-card[data-id]` 取节点，同 id 出现两个会认错人。
+   */
+  private liveCard(row: LiveRow<SessionState>): HTMLElement {
+    const s = row.session;
+    const card = el("div", "live-card");
+    card.dataset.id = s.id;
+    if (s.id === this.currentId) card.classList.add("active");
+    // 点这一行 = 打开 + 跳到它所属工作区：组还收着就先展开，否则「跳过去」只落在一条折叠的组头上。
+    const open = () => {
+      if (row.groupId) this.expandWs(row.groupId);
+      this.openFromList(s.id);
+      // 点的就是当前会话时 `openSession` 会早退，不会重画左栏；展开要在这里自己落到画面上。
+      if (this.currentId === s.id) this.renderSessions();
+    };
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.title = `${row.group} · ${s.name || s.id.slice(0, 8)}`;
+    // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
+    card.setAttribute("aria-label", `${row.group} · ${s.name || s.id.slice(0, 8)} · ${this.liveText(s, row.kind)}`);
+    card.onclick = open;
+    card.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        open();
+      }
+    };
+    card.append(el("span", "live-ws", row.group));
+    card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
+    const badge = sessionBadge(s);
+    // 档位取色沿用它自己的 cls（`session-badge.ts` 是唯一判定）；只有 live 独有的两档要自己补。
+    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : badge?.cls ?? "idle";
+    card.append(el("span", `badge ${cls}`, this.liveText(s, row.kind)));
+    return card;
+  }
+
+  /** 这一档写什么字：共用的五档直接借 `sessionBadge()` 的文案，只有「启动中」「待命」是 live 独有。 */
+  private liveText(s: SessionState, kind: LiveKind): string {
+    if (kind === "start") return tr("启动中");
+    if (kind === "idle") return tr("待命");
+    return sessionBadge(s)?.text ?? tr("待命");
+  }
+
+  private toggleLive(): void {
+    // 过滤时这一段强制摊开；此时点组头不写偏好，否则清掉过滤后会莫名变成收起。
+    if (this.filter.trim()) return;
+    this.prefs = { ...this.prefs, wsLiveFolded: !this.prefs.wsLiveFolded };
+    savePrefs(this.prefs);
+    this.renderSessions();
+    // 重画换掉了组头，键盘用户按 Enter 收起后焦点得跟回去。
+    this.els.sessList.querySelector<HTMLElement>(".live-head")?.focus({ preventScroll: true });
   }
 
   /**
@@ -8755,13 +8894,13 @@ export class App {
     return row;
   }
 
-  /** 一个工作区的组头 + 组内卡片。组头可收起，收起状态记在 `pi.prefs.wsCollapsed` 里。 */
+  /** 一个工作区的组头 + 组内卡片。组头可收起，展开过的组记在 `pi.prefs.wsExpanded` 里（#790）。 */
   private wsSection(group: TreeGroup<SessionState>): HTMLElement {
     const sec = el("div", "session-sec ws-sec");
     // 仍是「会话区」：既有探针按 data-sec 取卡片，归档另有一段。
     sec.dataset.sec = "rest";
     sec.dataset.ws = group.id;
-    const collapsed = this.prefs.wsCollapsed.includes(group.id);
+    const collapsed = group.collapsed;
     if (collapsed) sec.classList.add("folded");
 
     const head = el("div", `sess-head ws-head${collapsed ? " folded" : ""}`);
@@ -8856,14 +8995,24 @@ export class App {
   }
 
   private toggleWs(id: string): void {
-    const has = this.prefs.wsCollapsed.includes(id);
-    const wsCollapsed = has ? this.prefs.wsCollapsed.filter((x) => x !== id) : [...this.prefs.wsCollapsed, id];
-    this.prefs = { ...this.prefs, wsCollapsed };
+    // 过滤时组头一律摊开，点它不写偏好（否则清掉过滤后会莫名变成收起）—— 与 toggleLive 同一口径。
+    if (this.filter.trim()) return;
+    // #790 存的改成了「摊开过的组」：没在名单里 = 收起（也是新组的默认）。
+    const open = this.prefs.wsExpanded.includes(id);
+    const wsExpanded = open ? this.prefs.wsExpanded.filter((x) => x !== id) : [...this.prefs.wsExpanded, id];
+    this.prefs = { ...this.prefs, wsExpanded };
     savePrefs(this.prefs);
     // 折叠 / 展开都从组头上的 Enter（或点击）发起：重画把组头换成了新节点，焦点得跟回去，
     // 否则键盘用户按一下 Enter 就掉到 body，Tab 又得从头数。折叠只有本地一次重画，预算 1。
     this.pendingFocus = armFocus("ws", id);
     this.renderSessions();
+  }
+
+  /** #790：把某个组摊开（新建 / 切过去 / 就地改名都要用）—— 默认收起下不摊开等于把它藏起来。 */
+  private expandWs(id: string): void {
+    if (this.prefs.wsExpanded.includes(id)) return;
+    this.prefs = { ...this.prefs, wsExpanded: [...this.prefs.wsExpanded, id] };
+    savePrefs(this.prefs);
   }
 
   /** 组头的 ⋯：改名 / 在横条中 / 移到最前 / 删除。做不了的置灰并在菜单里写明原因，不把这个选择藏起来。 */
@@ -8940,11 +9089,7 @@ export class App {
     this.wsRenameDraft = this.workspaces.groups.find((g) => g.id === id)?.name ?? "";
     this.wsRenameFocus = true;
     // 收起的组里改不了名：先展开再画输入框。
-    if (this.prefs.wsCollapsed.includes(id)) {
-      const wsCollapsed = this.prefs.wsCollapsed.filter((x) => x !== id);
-      this.prefs = { ...this.prefs, wsCollapsed };
-      savePrefs(this.prefs);
-    }
+    this.expandWs(id);
     this.renderSessions();
   }
 
@@ -9320,6 +9465,7 @@ export class App {
         // #478：已经在列表里也把「它在哪」指出来（与新建同一套定位指示，只是不说位置文案）。
         this.wsBirthId = action.existing.id;
         this.wsBirthInTree = action.existing.id;
+        this.expandWs(action.existing.id);
         this.switchToWsGroup(action.existing.id);
         this.renderSessions();
         this.flashToast(tr("这个工作区已经在列表里"), false, 3600);
@@ -10789,7 +10935,7 @@ export class App {
   /** 主开关关掉时连「挂卡」这一步都不做（不是画出来再藏起来）：重画一遍聊天即可。 */
   private syncGithubCards(): void {
     const on = githubFeature(this.prefs).cards;
-    this.chat.onGithubOpen = on ? (repo, number) => this.openGithubPanel(number, repo) : null;
+    this.chat.onGithubOpen = on ? (repo, number, kind) => this.openGithubPanel(number, repo, kind ?? "pull") : null;
     // #666：卡片右缘那颗「代码评审」。主开关关掉时整张卡都不画，这颗钮自然也不在。
     this.chat.onGithubReview = on ? (repo, number) => this.openReviewForPull(repo, number) : null;
     this.chat.githubSessionRepo = on ? () => this.githubSessionRepo() : null;
@@ -10891,7 +11037,7 @@ export class App {
    *
    * 打开前先把预览收起：两扇都是右栏 dock，叠在一起分不清谁是谁（反方向在 `ensureViewer()` 里）。
    */
-  private openGithubPanel(number?: number, repo?: string): void {
+  private openGithubPanel(number?: number, repo?: string, kind: "pull" | "issue" = "pull"): void {
     if (this.viewer) this.closeViewer();
     if (!this.githubPanel) {
       this.githubPanel = new GithubPanel({
@@ -10899,6 +11045,9 @@ export class App {
         cwd: () => this.session?.cwd ?? "",
         openExternal: (url) => openExternal(url),
         askAgent: (text) => this.askAgent(text),
+        // 交接只预填：与 branchsheet 的「交给 agent」同一对出口，不在这里另造一套。
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
         ghCard: () => this.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
         onClose: () => {
@@ -10906,7 +11055,7 @@ export class App {
         },
       });
     }
-    void this.githubPanel.open({ number, repo });
+    void this.githubPanel.open({ number, repo, kind });
   }
 
   /** gh 状态一变（探测回来 / 安装登录有进展）：重画面板，刚登录上就重读账号与 PR 列表。 */
@@ -19981,6 +20130,7 @@ export class App {
     this.reviewTips = {};
     this.reviewTipsAt = 0;
     this.reviewTipsBranch = "";
+    this.reviewMainCheckout = "";
     this.reviewPendingRuns.clear();
     this.reviewError = "";
     this.reviewNotGit = false;
@@ -20032,6 +20182,7 @@ export class App {
     this.reviewTips = {};
     this.reviewTipsAt = 0;
     this.reviewTipsBranch = "";
+    this.reviewMainCheckout = "";
     this.reviewPendingRuns.clear();
     this.reviewError = "";
     this.reviewNotGit = false;
@@ -20789,14 +20940,25 @@ export class App {
     const editing = live !== null && this.autoCanEdit();
     // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
     // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
+    const prev = this.autoSettingsLast;
+    const blank: AutoModelRef = { provider: "", model: "", label: "" };
     const last: AutoSettingsValues | null =
       editing && live
         ? {
             models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
             maxRounds: live.config.maxRounds,
             autoMerge: live.config.autoMerge,
+            // 编辑模式跟的是这条自己的约定（跑起来之后不能再改，这里只是把它显示成灰的）。
+            conv: convClean(live.config.conv),
           }
-        : this.autoSettingsLast;
+        : {
+            // 模型与轮数接着上一次用过的（同一个会话里再打开就填好），
+            // 但约定只按**这个仓库**取：换一个目录开，就不该带上一套项目的检查命令与布局。
+            models: prev?.models ?? { a: blank, b: blank },
+            maxRounds: prev?.maxRounds ?? 0,
+            autoMerge: Boolean(prev?.autoMerge),
+            conv: this.reviewConvSaved(this.reviewRepoDir()),
+          };
     const where = canMerge
       ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
       : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
@@ -20805,8 +20967,11 @@ export class App {
       last,
       where,
       canMerge,
+      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」：基准与桥端 `checkoutPathFor()` 同一个
+      // （桥给的主检出；老桥没有这一格才退回评审目录）。
+      repoRoot: this.reviewConvRoot(),
       mode: editing ? "edit" : "start",
-      // 新建一条时不要继承旧轮号：nextUse() 会照着它写出「下一次：第 6 轮」，
+      // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
       // 而新的一条是从第 1 轮开始的。
       cur: editing && live ? live.cur : 0,
       onPick: (slot) => {
@@ -20879,6 +21044,9 @@ export class App {
     const dir = this.reviewDir();
     if (!sessionId || !dir) return;
     this.autoSettingsLast = values;
+    // 按**真正被评的那个仓库**（钉住的优先）记住这套约定：桥上钉了别的仓库时，
+    // 会话目录与评审仓库不是同一个，按会话目录存会把 A 仓库的约定套到 B 仓库上。
+    this.saveReviewConv(this.reviewRepoDir(), values.conv);
     this.autoTakeover = false;
     this.socket.send({
       type: "review.auto.start",
@@ -20892,14 +21060,62 @@ export class App {
       models: values.models,
       maxRounds: values.maxRounds,
       autoMerge: values.autoMerge,
+      conv: convClean(values.conv),
       lang: getLang(),
     });
     this.renderQueue();
   }
 
+  /** 判布局内外用的基准：桥说的主检出，拿不到才退回评审目录。 */
+  private reviewConvRoot(): string {
+    return this.reviewMainCheckout || this.reviewRepoDir();
+  }
+
+  /** 这个评审仓库上次用的约定；没存过 / 读坏了就是空（= 全默认）。 */
+  private reviewConvSaved(dir: string): AutoConventionsView {
+    if (!dir) return { ...CONV_EMPTY };
+    try {
+      return convFromJson(window.localStorage.getItem(convStoreKey(dir)));
+    } catch {
+      return { ...CONV_EMPTY };
+    }
+  }
+
+  private saveReviewConv(dir: string, conv: AutoConventionsView): void {
+    if (!dir) return;
+    try {
+      const clean = convClean(conv);
+      const key = convStoreKey(dir);
+      // 全默认就不写：省得每个点过一次的仓库都留一行空的。
+      const isDefault = clean.check === "" && clean.remote === "" && clean.worktree === "" && clean.mergeMethod === "merge";
+      if (isDefault) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, JSON.stringify(clean));
+    } catch {
+      /* localStorage 满了 / 被禁用：约定没记住不影响这一条怎么跑 */
+    }
+  }
+
   /** 这条自动评审现有的轮号（升序）。轮号不保证连续：跳过 / 旧记录被裁都会留空档。 */
   private autoRoundNos(): number[] {
     return (this.reviewAuto?.rounds ?? []).map((r) => r.n).sort((a, b) => a - b);
+  }
+
+  /**
+   * 这一轮的评审记录：两家同评时把两条合起来（D477）。
+   *
+   * 轮次里存的 `runId` 只是主评审那条；第二家单独起了一条 run，它的意见得按 key 并进来，
+   * 否则轮次详细窗里永远只看得见一家挑的问题。
+   */
+  private autoRoundRun(round: AutoRoundView | null): ReviewRun | null {
+    if (!round) return null;
+    const runs = this.reviewState?.runs ?? [];
+    const one = (id: string): ReviewRun | null => (id ? runs.find((r) => r.id === id) ?? null : null);
+    const main = one(round.runId);
+    const twin = one(round.twin?.runId ?? "");
+    if (!main || !twin) return main ?? twin;
+    // 两家各一条 run：并意见的口径跟桥端 `findingsFor()` 一样（同文件同类别、行号差 ≤ 2 也并）。
+    const findings = mergeTwinFindings(main.findings ?? [], twin.findings ?? []);
+    return { ...main, findings, tokens: (main.tokens ?? 0) + (twin.tokens ?? 0) };
   }
 
   /** 轮次专用窗：点时间线上的某一轮打开（上一轮 / 下一轮也在同一扇窗里翻）。 */
@@ -20910,7 +21126,7 @@ export class App {
     const nos = this.autoRoundNos();
     this.autoRoundNo = nos.length ? nos.find((x) => x >= n) ?? nos[nos.length - 1] : n;
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = round ? (this.reviewState?.runs?.find((r) => r.id === round.runId) ?? null) : null;
+    const run = this.autoRoundRun(round);
     if (!this.autoRoundSheet) {
       const sheet = new AutoRoundSheet({ state, round, run });
       sheet.onClose = () => {
@@ -20941,8 +21157,7 @@ export class App {
       return;
     }
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = round ? (this.reviewState?.runs?.find((r) => r.id === round.runId) ?? null) : null;
-    this.autoRoundSheet.update({ state, round, run });
+    this.autoRoundSheet.update({ state, round, run: this.autoRoundRun(round) });
   }
 
   /**
@@ -21127,7 +21342,7 @@ export class App {
 
   private beginExecRound(item: Item): void {
     if (item.kind !== "user") return;
-    // D472：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
+    // D481：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
     this.execLastThink = "";
     // 插话可能正是在模型流式思考的时候到达：这时相位还是 thinking，`setExecPhase()` 会早退、
     // 不会再给 `execThinkAt` 赋值 —— 清掉它这一段就再也算不出秒数，缓冲清掉则重新点开只剩后半截。
@@ -21370,7 +21585,7 @@ export class App {
     if (view.now.kind === "thinking" || view.now.kind === "writing") {
       const label = view.now.kind === "thinking" ? tr("思考中") : tr("正在写回复");
       // 只要还在流就点得开：刷新 / 重连之后内存里那段正文是空的，但这一行不该变成点不动的死行 ——
-      // 打开后就跟着之后的流长（重连之前那半段桥不会重发，见 D472 的代价）。
+      // 打开后就跟着之后的流长（重连之前那半段桥不会重发，见 D481 的代价）。
       card.append(this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), () => this.openThink(true)));
       if (view.now.summary) card.append(el("div", "exec-now-summary", `“${view.now.summary}”`));
       for (const active of view.now.activeTools) card.append(this.execActiveTool(active));
@@ -21385,7 +21600,7 @@ export class App {
         ? tr("空闲 · 上一轮 {p1} · {p2}", { p1: duration, p2: result })
         : result ? tr("空闲 · {p1}", { p1: result }) : tr("空闲");
       card.append(el("div", "exec-now-line", message));
-      // D472：跑完也照样能点开回看这一轮的思考 —— 那时正文来自落定的转录，不受流缓冲影响。
+      // D481：跑完也照样能点开回看这一轮的思考 —— 那时正文来自落定的转录，不受流缓冲影响。
       const past = this.lastThinkingText();
       if (past) {
         const chars = Array.from(past).length;
@@ -21422,7 +21637,7 @@ export class App {
   }
 
   /**
-   * D472：「现在」卡上那行「思考中 · 已 N 字」—— 整行可点，点开看全文。
+   * D481：「现在」卡上那行「思考中 · 已 N 字」—— 整行可点，点开看全文。
    * 与工具行同一套：右侧一枚 ⤢，悬停变色，`aria-haspopup` 说明它会开窗（D232 的约定）。
    * 两个调用点都给得动（流式时哪怕正文还没到也能打开，跟着后续的流长；空闲时那一行本来就有正文）。
    */
@@ -21628,7 +21843,7 @@ export class App {
     panel.append(head, body);
 
     // 遮罩 / 背景 inert / Esc / Tab 循环 / 抓手都归 `modalshell.ts`（与「思考」阅读框同一份，
-    // D472 复审第 3 条：这套无障碍逻辑以前在这两扇窗里各写了一遍）。
+    // D481 复审第 3 条：这套无障碍逻辑以前在这两扇窗里各写了一遍）。
     // Tab 循环里是「复制 / ✕」加右下角那只抓手 —— 抓手是可聚焦的（方向键能改大小），漏了它键盘
     // 永远到不了（评审打出来的）；窄屏不装抓手时循环里自然少一颗。
     const shell = openModalShell({
@@ -22016,7 +22231,7 @@ export class App {
 
   /**
    * 右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
-   * 重建之后它就掉回 body，键盘用户按不到（D472：「思考中」那一行就是这么变成「只能用鼠标点」的）。
+   * 重建之后它就掉回 body，键盘用户按不到（D481：「思考中」那一行就是这么变成「只能用鼠标点」的）。
    *
    * 记的是**从面板根往里那串子节点下标**：重画后的结构几乎一样，按同一串下标走过去就是同一颗。
    * 走不到（那一颗没了）就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
@@ -22053,7 +22268,7 @@ export class App {
   }
 
   private refreshExecClock(): void {
-    // D472：阅读框可能开着、而用户这时切到了别的页签 —— 字数与秒数照样要动。
+    // D481：阅读框可能开着、而用户这时切到了别的页签 —— 字数与秒数照样要动。
     if (this.thinkLive && (this.execPhase === "thinking" || this.execPhase === "writing")) {
       this.thinkDialog?.setStats({
         chars: this.execStreamChars,
@@ -23845,14 +24060,17 @@ export class App {
   private gotoGroup(group: TreeGroup<SessionState>): void {
     const landing = this.wsLanding(group.id);
     if (landing) {
+      this.expandWs(group.id);
       this.openFromList(landing);
+      // 落点就是当前会话时 `openSession` 会早退、不重画左栏；展开要在这里自己落到画面上。
+      if (this.currentId === landing) this.renderSessions();
       return;
     }
     // 先定归属再清中栏：`renderAll()` 里的空态与横杠都读它。
     this.setSelectedWs(group.id);
     if (this.currentId) this.closeCurrentSession();
     if (this.collapsed.sessions) this.togglePane("sessions");
-    if (this.prefs.wsCollapsed.includes(group.id)) this.toggleWs(group.id);
+    this.expandWs(group.id);
     this.renderAll();
     this.go(this.tab);
   }
@@ -24784,8 +25002,10 @@ type Prefs = {
   /** 强调色饱和度（D438）：vivid = macOS 原色，muted = 同色相压过 chroma；默认鲜艳。 */
   accentTone: AccentTone;
   lang: Lang;
-  /** 收起的工作区（#95）：组 id 列表，跟 macAccent 一起存在 `pi.prefs` 里，不另开 storage key。 */
-  wsCollapsed: string[];
+  /** 收起的工作区（#790）：**展开过的**组 id 列表（空数组 = 全收起）。旧的 `wsCollapsed` 不再读。 */
+  wsExpanded: string[];
+  /** #790：左栏「正在工作」这一带收起着；默认展开。 */
+  wsLiveFolded: boolean;
   /** 设置抽屉停在哪一页（样张 V2 定的）：只记选择，不参与「恢复默认」。 */
   settingsTab: "look" | "conn";
   /** 工作区布局（#97）：稳定 id（a/b/c/d），标签过 `tr()`；读口在 `layout.ts`。 */
@@ -24829,7 +25049,8 @@ const DEFAULT_PREFS: Prefs = {
   macAccent: DEFAULT_MAC_ACCENT,
   accentTone: DEFAULT_ACCENT_TONE,
   lang: "zh-Hans",
-  wsCollapsed: [],
+  wsExpanded: [],
+  wsLiveFolded: false,
   layout: "a",
   settingsTab: "look",
   wsIntroSeen: false,
@@ -25549,7 +25770,8 @@ function readPrefs(): Prefs {
       ...migrateThemePrefs({ ...p, accent: legacyName ?? p?.accent }),
       // 没存过语言（第一次打开、或老版本升上来）就跟着浏览器走。
       lang: isLang(p?.lang) ? p.lang : detectLang(),
-      wsCollapsed: Array.isArray(p?.wsCollapsed) ? p.wsCollapsed.filter((x: unknown): x is string => typeof x === "string") : [],
+      wsExpanded: Array.isArray(p?.wsExpanded) ? p.wsExpanded.filter((x: unknown): x is string => typeof x === "string") : [],
+      wsLiveFolded: p?.wsLiveFolded === true,
       // #97：布局走 layout.ts 的读口（它自己处理乱值 / 大小写），这里不再写一遍白名单。
       layout: layoutPref(p),
       settingsTab: p?.settingsTab === "conn" ? "conn" : "look",

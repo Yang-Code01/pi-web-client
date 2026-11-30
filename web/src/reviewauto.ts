@@ -34,6 +34,45 @@ export interface AutoModelRef {
   label: string;
 }
 
+// 「仓库约定」的规则只有一份，住在桥端 `review-conv.ts`（与 `review-verdicts.ts` 同一个路数）：
+// 面板与桥分开实现时，加一种合并方式或改一次远端名规则，漏改一边就会出现「面板说没问题、
+// 桥静默退回默认」—— 远端回到 origin、检出建到默认位置，用户看到什么就不算什么。
+import {
+  CONV_MAX_LEN,
+  DEFAULT_CHECK,
+  DEFAULT_LAYOUT_TEMPLATE,
+  DEFAULT_REMOTE,
+  EMPTY_CONV,
+  MERGE_METHODS,
+  convProblems,
+  layoutInsideRepo,
+  mergeMethodLabel,
+  normalizeConventions,
+} from "../../bridge/src/review-conv.ts";
+import type { AutoConventions, ConvProblems, MergeMethod } from "../../bridge/src/review-conv.ts";
+
+export { CONV_MAX_LEN, DEFAULT_CHECK, MERGE_METHODS, convProblems, layoutInsideRepo, mergeMethodLabel };
+export type { ConvProblems, MergeMethod };
+/** 面板侧沿用这两个名字：与桥端同一份实现，`convClean` = 桥的 `normalizeConventions`。 */
+export const CONV_EMPTY = EMPTY_CONV;
+export const convClean = normalizeConventions;
+export type AutoConventionsView = AutoConventions;
+
+/** 这套约定存在哪：按评审目录分开记（同一个仓库下次打开面板就填好，跨仓库不串）。 */
+export function convStoreKey(dir: string): string {
+  return `pi.review.conv.${String(dir ?? "").trim()}`;
+}
+
+/** localStorage 里那一段 → 约定；没存过 / 读坏了都是空（= 默认）。 */
+export function convFromJson(text: string | null | undefined): AutoConventionsView {
+  if (!text) return { ...CONV_EMPTY };
+  try {
+    return convClean(JSON.parse(text));
+  } catch {
+    return { ...CONV_EMPTY };
+  }
+}
+
 export interface AutoVerdict {
   path: string;
   line: number;
@@ -49,6 +88,15 @@ export interface AutoFixView {
   added: number;
   removed: number;
   pushed: boolean;
+  /**
+   * 核「推没推」时**读不到远端**的那句话（网络 / 代理 / 权限）。有它就说明 `pushed: false` 不是
+   * 「没推」，而是「没核对成」—— 两者在 PR 模式下能差出一个整轮误报（#783）。
+   */
+  remoteError?: string;
+  /** 核对过远端（读到了，不论指到哪）；`pushed: false` + `checked: false` + 无 `remoteError` = 根本没核（非 PR 模式）。 */
+  checked?: boolean;
+  /** 核对时远端那条分支指着哪个提交（空 = 远端没这条分支）。只有 `checked` 时才有意义。 */
+  remoteSha?: string;
   dismissed: number;
   fixed: number;
   note: string;
@@ -63,9 +111,15 @@ export interface AutoRoundView {
   model: string;
   provider: string;
   runId: string;
+  /** 同一轮并行评的第二家（D477）；第二家没起来时为空。 */
+  twin?: { runId: string; model: string; provider: string; label: string };
   status: "running" | "clean" | "findings" | "failed" | "skipped" | "stopped";
   sha: string;
   findings: number;
+  /** 其中够阻塞的几条（只有它们才让轮次继续）；老记录没有。 */
+  blocking?: number;
+  /** 可评但模型没交代的文件数（拿它判「评了个全」）；老记录没有。 */
+  notReported?: number;
   severity: Record<string, number>;
   note: string;
   /** 评审层为什么把这一轮判成失败（`child_failed` / `start-failed` …）；老记录没有。 */
@@ -77,6 +131,12 @@ export interface AutoRoundView {
 }
 
 export type AutoStatus = "running" | "paused" | "signed" | "merged" | "stopped" | "failed";
+
+/**
+ * 两家并意见的容差与并法不在这里写（D477）：桥端发修复提示词、页面画轮次详细窗必须同一套口径，
+ * 统一放在 `frames.ts` 里，两侧各自 import。
+ */
+export { MERGE_LINES, mergeTwinFindings } from "./frames.ts";
 
 export interface AutoStateView {
   session: string;
@@ -98,6 +158,8 @@ export interface AutoStateView {
     branch: string;
     maxRounds: number;
     autoMerge: boolean;
+    /** 仓库约定；老状态（「仓库约定」补记之前落的盘）没有这一格。 */
+    conv?: AutoConventionsView;
     models: { a: AutoModelRef; b: AutoModelRef };
     repo: string;
   };
@@ -138,7 +200,12 @@ const STATUS_LABEL: Record<AutoRoundView["status"], string> = {
   stopped: "已停止",
 };
 
-export function roundStatusLabel(r: Pick<AutoRoundView, "status">): string {
+export function roundStatusLabel(r: Pick<AutoRoundView, "status" | "note">): string {
+  // clean 底下有三种：真零意见 / 只剩非阻塞意见 / 没评全（后者不算签收，不能写「零意见」）。
+  if (r.status === "clean") {
+    if (r.note === "advisory") return tr("只有非阻塞");
+    if (r.note === "unreviewed") return tr("没评全");
+  }
   return tr(STATUS_LABEL[r.status] ?? r.status);
 }
 
@@ -255,23 +322,39 @@ export function errorText(r: Pick<AutoRoundView, "errorCode" | "error">): string
 const CLEAN_TEXT: Record<string, string> = {
   dismissed: "判为误报 · 签收",
   "no-changes": "没改动 · 签收",
+  // 有可评文件模型没交代：这一轮没评全，不能算签收（`isCleanRound` 那边也是这么判的）。
+  unreviewed: "有文件没交代 · 不算签收",
   "": "零意见 · 签收",
 };
 
 /** 一轮的结论（**不含** `#3 A` 抬头）：阶段条的 title 与明细行拼的是这一份。 */
 export function roundResult(r: AutoRoundView): string {
-  if (r.status === "clean") return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
+  if (r.status === "clean") {
+    if (r.note === "advisory") return tr("只有 {p1} 条非阻塞意见 · 签收", { p1: String(r.findings) });
+    // 没评全的那一轮：条数比「有文件没交代」更能说清差多少（老记录没有这个数字）。
+    if (r.note === "unreviewed" && r.notReported) return tr("有 {p1} 个文件没交代 · 不算签收", { p1: String(r.notReported) });
+    return tr(CLEAN_TEXT[r.note] ?? CLEAN_TEXT[""]);
+  }
   if (r.status === "skipped") return `${tr("已跳过")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "stopped") return `${tr("已停止")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "failed") return `${tr("失败")}${r.note ? ` · ${noteText(r.note)}` : ""}`;
   if (r.status === "running") return tr("正在评");
   const fixed = r.fix ? tr("→ 已修 {p1} 个文件", { p1: String(r.fix.files) }) : "";
-  return `${tr("{p1} 条意见", { p1: String(r.findings) })} ${fixed}`.trim();
+  // 说了大部分、但其中几条是低级别噪声时，分开说明：不阻塞的那几条也会跟着这一轮一起修。
+  const head = r.blocking
+    ? tr("{p1} 条意见（{p2} 条阻塞）", { p1: String(r.findings), p2: String(r.blocking) })
+    : tr("{p1} 条意见", { p1: String(r.findings) });
+  return `${head} ${fixed}`.trim();
 }
 
-/** 一轮的「#3 A · 2 条意见 → 已修」。 */
+/** 一轮的「#3 A+B · 2 条意见 → 已修」。 */
 export function roundLine(r: AutoRoundView): string {
-  return `#${r.n} ${r.slot} · ${roundResult(r)}`;
+  return `#${r.n} ${slotName(r)} · ${roundResult(r)}`;
+}
+
+/** 这一轮的槽位写法：两家都真跑起来了才写 `A+B`；第二家没起来（`twin.runId` 为空）不算（老记录也只有一家）。 */
+export function slotName(r: Pick<AutoRoundView, "slot" | "twin">): string {
+  return r.twin?.runId ? `${r.slot}+${r.slot === "A" ? "B" : "A"}` : r.slot;
 }
 
 /**
@@ -318,7 +401,7 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
   entry.type = "button";
   entry.disabled = !input.canStart && !input.canEdit;
   if (input.canEdit) entry.title = tr("调整后续轮次的模型与上限；已经开始的轮次不动");
-  else if (input.canStart) entry.title = tr("两个模型交替评，修完再评，直到两家都没意见");
+  else if (input.canStart) entry.title = tr("两家同评每一轮，意见合并、修一次再评，直到两家都没阻塞意见");
   else entry.title = input.why;
   entry.onclick = () => actions.onSettings();
   box.append(entry);
@@ -357,7 +440,7 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
       chip.title = roundLine(r);
       chip.onclick = () => actions.onOpenRound(r.n);
       const top = el("div", "rv-auto-stage-top");
-      top.append(el("b", "", `#${r.n} ${r.slot}`), el("span", "rv-auto-stage-st", roundStatusLabel(r)));
+      top.append(el("b", "", `#${r.n} ${slotName(r)}`), el("span", "rv-auto-stage-st", roundStatusLabel(r)));
       chip.append(top);
       chip.append(el("div", "rv-auto-stage-sub", stageSub(r)));
       const bar = el("span", "rv-auto-stage-bar");
@@ -378,7 +461,7 @@ export function renderAutoPanel(input: AutoPanelInput, actions: AutoActions): HT
     row.type = "button";
     row.onclick = () => actions.onOpenRound(r.n);
     const line1 = el("div", "rv-auto-row1");
-    line1.append(el("span", "rv-auto-no", `#${r.n}`), el("span", `rv-auto-slot ${r.slot === "B" ? "b" : "a"}`, r.slot), el("span", "rv-auto-model", r.label || `${r.provider}/${r.model}`), el("span", "rv-auto-res", roundResult(r)));
+    line1.append(el("span", "rv-auto-no", `#${r.n}`), el("span", `rv-auto-slot ${r.slot === "B" ? "b" : "a"}`, slotName(r)), el("span", "rv-auto-model", r.label || `${r.provider}/${r.model}`), el("span", "rv-auto-res", roundResult(r)));
     const line2 = el("div", "rv-auto-row2");
     if (r.sha) line2.append(el("span", "rv-auto-sha", r.sha.slice(0, 7)));
     if (r.fix && (r.fix.files || r.fix.added || r.fix.removed)) {
@@ -452,8 +535,16 @@ function stageSub(r: AutoRoundView): string {
 }
 
 /** 轮次窗里「这一轮推没推」那一行：只要这一轮有提交（`fix.shaAfter`）就一定给一句话，不看轮次状态。 */
-function pushHint(pushed: boolean): string {
-  if (pushed) return tr("已推到远端");
+function pushHint(fix: Pick<AutoFixView, "pushed" | "remoteError" | "checked" | "remoteSha">): string {
+  if (fix.pushed) return tr("已推到远端");
+  // 读不到 ≠ 没推：以前两件事都写「只在本地」，PR 模式下旁边那条「已推送」的回执因此看着像假话。
+  if (fix.remoteError) return tr("没能核对远端（{p1}）", { p1: fix.remoteError });
+  // 核对过了、但远端不是它：PR 模式下不能说「这个范围不需要推送」（与暂停原因「没推上去」矛盾）。
+  if (fix.checked) {
+    return fix.remoteSha
+      ? tr("远端还停在 {p1}：这一轮没推上去", { p1: fix.remoteSha.slice(0, 7) })
+      : tr("远端没有这条分支：这一轮没推上去");
+  }
   return tr("只在本地（这个范围不需要推送）");
 }
 
@@ -466,7 +557,7 @@ function pushHint(pushed: boolean): string {
  */
 export function stageClass(r: AutoRoundView, state: Pick<AutoStateView, "cur" | "status">): string {
   if (r.status === "running") return "now";
-  if (r.status === "clean") return "ok";
+  if (r.status === "clean") return r.note === "unreviewed" ? "wait" : "ok";
   if (r.status === "skipped") return "skip";
   if (r.status === "stopped") return "skip";
   if (r.status === "failed") return "bad";
@@ -482,6 +573,8 @@ export interface AutoSettingsValues {
   models: { a: AutoModelRef; b: AutoModelRef };
   maxRounds: number;
   autoMerge: boolean;
+  /** 仓库约定（`start` 时生效；`edit` 模式只读）。 */
+  conv: AutoConventionsView;
 }
 
 export interface AutoSettingsOpts {
@@ -497,6 +590,11 @@ export interface AutoSettingsOpts {
   mode?: "start" | "edit";
   /** 已经跑到的轮号（`edit` 时下限从这里起）。 */
   cur?: number;
+  /**
+   * 评审的那个仓库目录（`reviewRepoDir()`）：绝对路径的布局模板要靠它判「是不是建在主检出里面」。
+   * 不传也不报错，只是那种模板改由桥在 `git worktree add` 之前拦（那时用户已经点了开始）。
+   */
+  repoRoot?: string;
   onPick: (slot: "a" | "b") => void;
   onStart: (values: AutoSettingsValues) => void;
 }
@@ -509,6 +607,7 @@ export class AutoSettingsSheet {
   private readonly panel: HTMLElement;
   private readonly body: HTMLElement;
   private readonly start: HTMLButtonElement;
+  private footNote!: HTMLElement;
   private readonly values: AutoSettingsValues;
   private readonly opts: AutoSettingsOpts;
   private popEsc: (() => void) | null = null;
@@ -528,6 +627,8 @@ export class AutoSettingsSheet {
       },
       maxRounds: Math.max(floor, opts.last?.maxRounds || ROUNDS_DEFAULT),
       autoMerge: Boolean(opts.last?.autoMerge),
+      // 约定只按仓库取：没有上一次的就拿宿主给的（按评审目录存的），不拿别的仓库那套。
+      conv: convClean(opts.last?.conv ?? CONV_EMPTY),
     };
 
     // dialog-geom: 抓手由挂它的人接（app.ts 的 `openAutoSettings()`）—— 这个文件要能在 node 下加载，顶层不 import DOM 模块
@@ -554,13 +655,18 @@ export class AutoSettingsSheet {
     this.body = el("div", "rv-auto-sheet-body");
 
     const foot = el("footer", "rv-auto-sheet-foot");
-    const note = el("span", "rv-auto-foot-note", editing ? tr("已经开始的轮次不动；改的是后面的模型与上限") : tr("最少 2 轮：同一份 diff 上两家各签收一次"));
+    // 底注的文字由 `syncConvGate()` 统一写（约定填错时要换成原因），这里先建好元素。
+    this.footNote = el("span", "rv-auto-foot-note", "");
+    const note = this.footNote;
     const right = el("div", "rv-auto-foot-right");
     this.start = el("button", "btn primary", editing ? tr("保存后续轮次") : tr("开始自动评审")) as HTMLButtonElement;
     this.start.type = "button";
     this.start.onclick = () => {
       if (!this.values.models.b.model) return;
-      this.opts.onStart({ models: { a: { ...this.values.models.a }, b: { ...this.values.models.b } }, maxRounds: this.values.maxRounds, autoMerge: this.values.autoMerge && this.opts.canMerge });
+      // 约定里有填了但认不出的值就不开始：`convClean` 会把它们换成默认，等于**用户看到的**
+      // 与真正生效的不是一回事（远端回到 origin、检出建到默认位置），而且事后没有任何提示。
+      if (this.convBlocked()) return;
+      this.opts.onStart({ models: { a: { ...this.values.models.a }, b: { ...this.values.models.b } }, maxRounds: this.values.maxRounds, autoMerge: this.values.autoMerge && this.opts.canMerge, conv: convClean(this.values.conv) });
     };
     right.append(this.start);
     foot.append(note, right);
@@ -603,13 +709,6 @@ export class AutoSettingsSheet {
     return this.editing() ? Math.max(ROUNDS_MIN, Math.floor(this.opts.cur ?? 0)) : ROUNDS_MIN;
   }
 
-  /** 这个槽位下一次被用到是第几轮（上限内没有就返回 0）。 */
-  private nextUse(slot: "a" | "b"): number {
-    const from = Math.max(1, Math.floor(this.opts.cur ?? 0) + 1);
-    for (let n = from; n <= this.values.maxRounds; n++) if ((n % 2 === 1 ? "a" : "b") === slot) return n;
-    return 0;
-  }
-
   render(): void {
     this.body.textContent = "";
     const editing = this.editing();
@@ -627,12 +726,11 @@ export class AutoSettingsSheet {
       if (m.provider) chip.append(el("span", "pid", m.provider));
       chip.append(el("span", "chev", "▾"));
       chip.onclick = () => this.opts.onPick(slot);
-      const next = this.nextUse(slot);
-      const hint = el("span", "rv-auto-next", next ? tr("下一次：第 {p1} 轮", { p1: String(next) }) : tr("上限内不再用到"));
+      const hint = el("span", "rv-auto-next", tr("每一轮都评"));
       row.append(who, chip, hint);
       models.append(row);
     }
-    models.append(el("div", "rv-auto-lede", tr("顺序 A → B → A → B 交替；任何改动落盘，两家签收一起作废。")));
+    models.append(el("div", "rv-auto-lede", tr("每一轮两家同评同一份 diff，意见合并成一次修；任何改动落盘，两家签收一起作废。")));
 
     const limits = el("div", "rv-auto-fld");
     limits.append(el("div", "rv-auto-lab", tr("上限")));
@@ -663,9 +761,11 @@ export class AutoSettingsSheet {
     swCard.type = "button";
     swCard.disabled = mergeLocked;
     const txt = el("span", "txt");
+    const how = mergeMethodLabel(this.values.conv.mergeMethod);
+    // 三句文案三个条件：拆成 if/else（仓库的规矩是不写嵌套三元，再加一种分支时也不会漏改）
     let mergeHint: string;
     if (this.editing()) mergeHint = tr("评审中不能改自动合并");
-    else if (this.opts.canMerge) mergeHint = tr("checks 全绿才合；有冲突先解、跑完检查再合，用 merge commit");
+    else if (this.opts.canMerge) mergeHint = tr("checks 全绿才合；有冲突先解、跑完检查再合，用 {p1}", { p1: how });
     else mergeHint = tr("这次评的不是 PR，没有可合的");
     txt.append(el("b", "", tr("自动合并 PR")), el("i", "", mergeHint));
     const sw = el("span", `sw ${this.values.autoMerge && !mergeLocked ? "on" : ""}`);
@@ -680,6 +780,9 @@ export class AutoSettingsSheet {
     const top = el("div", "rv-auto-cols");
     top.append(models, limits, merge);
 
+    // ---- 仓库约定（留空 = 默认；这几项以前是按本仓库 + GitHub 写死在提示词里的）
+    const conv = this.renderConv(editing);
+
     // ---- 预演：按下开始之后会发生什么
     const preview = el("div", "rv-auto-rehearse");
     preview.append(el("div", "rv-auto-cap", editing ? tr("保存之后会发生什么") : tr("按下开始之后会发生什么")));
@@ -687,13 +790,12 @@ export class AutoSettingsSheet {
     if (editing) {
       // 已经跑过的轮次不会重跑：预演从当前轮的下一轮起，别再把 #1 / #2 画一遍。
       const from = Math.max(1, (this.opts.cur ?? 0) + 1);
-      rail.append(el("span", "nd", tr("从第 {p1} 轮起按 A/B 交替继续；有意见就修 → 提交 → 复评", { p1: String(from) })));
+      rail.append(el("span", "nd", tr("从第 {p1} 轮起两家同评；有意见就修 → 提交 → 复评", { p1: String(from) })));
     } else {
       const nodes: { text: string }[] = [
-        { text: tr("#1 {p1} 评", { p1: "A" }) },
-        { text: tr("#2 {p1} 评", { p1: "B" }) },
-        { text: tr("#3 有意见就修 → 提交") },
-        { text: tr("#4 A 复评 …") },
+        { text: tr("#1 A + B 同评") },
+        { text: tr("#2 有意见就修 → 提交") },
+        { text: tr("#3 A + B 复评 …") },
       ];
       for (const [i, node] of nodes.entries()) {
         if (i) rail.append(el("span", "ar", "→"));
@@ -704,11 +806,126 @@ export class AutoSettingsSheet {
     }
     preview.append(rail);
     preview.append(
-      el("div", "rv-auto-tail", tr("末两轮必须评同一份 diff 且两家都零意见；最多 {p1} 轮，撞线或意见重复就停下来等你。", { p1: String(this.values.maxRounds) })),
+      el("div", "rv-auto-tail", tr("一轮两家同评，都零阻塞意见就签收；最多 {p1} 轮，撞线或同一件事反复被提就停下来等你。", { p1: String(this.values.maxRounds) })),
     );
 
-    this.body.append(top, preview);
-    this.start.disabled = !this.values.models.a.model || !this.values.models.b.model;
+    this.body.append(top, conv, preview);
+    this.syncConvGate();
+  }
+
+  /** 约定里有「填了但认不出」的格子（规则与桥端同一份：`convProblems`）。 */
+  private convBlocked(): boolean {
+    // 编辑模式只改后续轮次的模型与上限：约定那几格是只读的、`review.auto.update` 也不带它。
+    // 拿它挡住保存的话，历史配置里留着一条现在判为非法的布局（老桥没给主检出时没拦住）就会让
+    // 「调整后续轮次」永久存不下去 —— 用户既改不了那格，也保存不了别的。
+    if (this.editing()) return false;
+    const p = convProblems(this.values.conv, this.opts.repoRoot);
+    return Boolean(p.remote || p.worktree);
+  }
+
+  /**
+   * 约定填错时挡住「开始」并把底注换成原因。**输入时就调**：`render()` 只在挑模型 / 切自动合并时
+   * 重画，光靠它的话红字出来了、按钮还是能按。
+   */
+  private syncConvGate(): void {
+    const blocked = this.convBlocked();
+    this.start.disabled = !this.values.models.a.model || !this.values.models.b.model || blocked;
+    // 底注三句三个条件：拆开写（仓库规矩是不要嵌套三元，再加一种分支时也不会看错）
+    let note: string;
+    if (blocked) note = tr("先把「仓库约定」里标红的那格改对再开始：填错的值不会生效");
+    else if (this.editing()) note = tr("已经开始的轮次不动；改的是后面的模型与上限");
+    else note = tr("最少 2 轮：同一份 diff 上两家一起评，都零阻塞意见就签收");
+    this.footNote.textContent = note;
+  }
+
+  /**
+   * 「仓库约定」那一块：四项都能留空（= 默认那句）。`edit` 模式只改后续轮次的模型与上限，
+   * 这四项置灰（发出去的 `review.auto.update` 也不带它）。
+   */
+  private renderConv(readOnly: boolean): HTMLElement {
+    const box = el("div", "rv-auto-fld rv-auto-conv");
+    box.append(el("div", "rv-auto-lab", tr("仓库约定")));
+    const grid = el("div", "rv-auto-convgrid");
+    // `bad`：填了但认不出的当场标一行小字。**不能只靠发出前那份 `convClean`** —— 它会静默退回
+    // 默认，用户以为生效了，实际推到了 `origin` / 检出建到了默认位置（方向与预期相反且无感知）。
+    const text = (label: string, value: string, ph: string, write: (v: string) => void, bad?: (v: string) => string): HTMLElement => {
+      const wrap = el("label", "rv-auto-inp");
+      wrap.append(el("span", "k", label));
+      const input = el("input", "") as HTMLInputElement;
+      input.type = "text";
+      input.value = value;
+      input.placeholder = ph;
+      input.spellcheck = false;
+      input.disabled = readOnly;
+      // 与 `convClean` 同一条上限：多了也不报错、不应生效，那就别让人敲进去
+      // （不然框里显示完整一行、开始之后被无声截掉，跑出来的检查跟看到的不是一条）。
+      input.maxLength = CONV_MAX_LEN;
+      const err = el("span", "rv-auto-err", "");
+      err.hidden = true;
+      const sync = (): void => {
+        const msg = bad ? bad(input.value) : "";
+        err.textContent = msg;
+        err.hidden = !msg;
+        input.classList.toggle("bad", Boolean(msg));
+        this.syncConvGate();
+      };
+      // 不在这里 render()：每敲一个字重建一次输入框会把焦点与光标位置丢掉。
+      input.oninput = () => {
+        write(input.value);
+        sync();
+      };
+      sync();
+      wrap.append(input, err);
+      return wrap;
+    };
+    grid.append(
+      // placeholder 就是桥端真正会用的那个默认值：远端 / 布局是 ASCII 常量直接用；检查那句是人话，
+      // 走 `tr()` 才有英文日文（`web/tests/reviewauto-unit.mjs` 钉着它与 `DEFAULT_CHECK` 是同一个值）。
+      text(tr("检查命令"), this.values.conv.check, tr("typecheck / 相关单测"), (v) => { this.values.conv.check = v; }),
+      text(tr("推送远端"), this.values.conv.remote, DEFAULT_REMOTE, (v) => { this.values.conv.remote = v; }, (v) => {
+        // 与 `convProblems()` 同一份理由：`chars` 和 `dash` 是两件事，笼统说一句会让人按提示改了也没用
+        const problem = convProblems({ remote: v }).remote;
+        if (problem === "dash") return tr("远端名不能以 - 开头：那一格会被 git 当成选项");
+        if (problem === "chars") return tr("远端名不能带空格、引号或 shell 符号（像 ; & $ 这种）：否则按 {p1} 算", { p1: DEFAULT_REMOTE });
+        return "";
+      }),
+      text(tr("新建检出放在"), this.values.conv.worktree, DEFAULT_LAYOUT_TEMPLATE, (v) => { this.values.conv.worktree = v; }, (v) => {
+        // 红字跟着 `convProblems()` 的结论走（先「缺 {branch}」再「在里面」）：自己另判一遍的话，
+        // 「wt」这种两样都占的值会被提示成「加个 .. 就好」，照着改还是同一条红字。
+        const problem = convProblems({ worktree: v }, this.opts.repoRoot).worktree;
+        if (problem === "no-branch") return tr("模板里要含 {branch}：否则按默认布局建");
+        if (problem === "inside") return tr("不能建在主检出里面：模板里加个 .. 或 {parent} 换到外面");
+        return "";
+      }),
+    );
+    // 这里**不能**用 `<label>`：label 会关联到第一个可标注后代（就是 merge 那颗按钮），
+    // 点一下「合并方式」这行标题就把合并方式改回 merge 并整窗重绘。
+    const segWrap = el("div", "rv-auto-inp");
+    segWrap.append(el("span", "k", tr("合并方式")));
+    const seg = el("div", "rv-auto-seg");
+    for (const m of MERGE_METHODS) {
+      const b = el("button", `rv-auto-segb ${this.values.conv.mergeMethod === m ? "on" : ""}`, mergeMethodLabel(m)) as HTMLButtonElement;
+      b.type = "button";
+      b.disabled = readOnly;
+      b.onclick = () => {
+        this.values.conv.mergeMethod = m;
+        this.render();
+      };
+      seg.append(b);
+    }
+    segWrap.append(seg);
+    grid.append(segWrap);
+    box.append(grid);
+    box.append(
+      el(
+        "div",
+        "rv-auto-lede",
+        readOnly
+          ? tr("开跑之后这几项不能改：要换就等这一条结束再开新的。")
+          : tr("留空就各用各自的默认（灰字就是默认值）。换一个项目时在这里改：填错了会当场标出来，不会无声跑默认值。"),
+      ),
+    );
+    return box;
   }
 }
 
@@ -872,7 +1089,7 @@ export class AutoRoundSheet {
       const top = el("div", "rv-auto-fixrow");
       top.append(el("span", "rv-auto-sha", fx.shaAfter.slice(0, 7)), el("span", "add", `+${fx.added}`), el("span", "del", `−${fx.removed}`), el("span", "dim", tr("{p1} 个文件", { p1: String(fx.files) })));
       cbody.append(top);
-      cbody.append(el("div", "rv-auto-hint", pushHint(fx.pushed)));
+      cbody.append(el("div", "rv-auto-hint", pushHint(fx)));
       const commit = el("div", "rv-auto-json");
       // 桥给了真实提交标题就显示它；老记录没有这一格时退回「约定的格式」，不要伪装成真提交。
       commit.textContent = fx.subject || tr("约定：fix(review): 按第 {p1} 轮评审意见修复", { p1: String(r.n) });

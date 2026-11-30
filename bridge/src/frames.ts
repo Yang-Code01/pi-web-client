@@ -372,6 +372,55 @@ export interface ReviewFinding {
   group?: number;
 }
 
+/** 两家同评时并意见（D477）：「同一处」的行号容差。桥端发修复提示词、页面画轮次详细窗共用。 */
+export const MERGE_LINES = 2;
+
+/** 一轮里两家的意见并在一次（D477）：先按 key 认，第二家再按「同文件同类别、行号差 ≤ MERGE_LINES」并掉。 */
+const SEVERITY_RANK: Record<ReviewSeverity, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+
+/** 同一处只剩一条时留哪个：级别高的那条。主评审在附近报 low、第二家报 high 时，不能因为先到就把高的丢了。 */
+const weightOf = (f: ReviewFinding): number => SEVERITY_RANK[f.severity] ?? 0;
+
+/** 「同一处」的判据：两边都定位得到行，同文件同类别、行号差 ≤ MERGE_LINES。行号 0（定位不到）一律不算。 */
+function nearSamePlace(a: ReviewFinding, b: ReviewFinding): boolean {
+  const la = Number(a.startLine) || 0;
+  const lb = Number(b.startLine) || 0;
+  if (la <= 0 || lb <= 0) return false;
+  return a.path === b.path && a.category === b.category && Math.abs(la - lb) <= MERGE_LINES;
+}
+
+/**
+ * 把一轮里两家的意见并在一次：先按 key 认，第二家再按「同一处」（`nearSamePlace`）并掉，留级别高的那条。
+ *
+ * 为什么放在这个叶子文件里：桥端 `findingsFor()` 与页面 `autoRoundRun()` 必须用同一套口径，
+ * 各写一份就会漂 —— 页面显示 2 条、实际只修 1 条。
+ */
+export function mergeTwinFindings(main: readonly ReviewFinding[], twin: readonly ReviewFinding[]): ReviewFinding[] {
+  const out: ReviewFinding[] = [];
+  const seen = new Set<string>();
+  const keyOf = (f: ReviewFinding): string => String(f.key ?? "") || `${f.path}:${f.startLine}`;
+  for (const f of main) {
+    const k = keyOf(f);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(f);
+  }
+  for (const f of twin) {
+    const k = keyOf(f);
+    // 并掉的也记成「见过」：同一个 key 再来一条（换了行号）不能再进结果。
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const at = out.findIndex((x) => nearSamePlace(x, f));
+    if (at < 0) {
+      out.push(f);
+      continue;
+    }
+    // 同一处只留一条：留严重的那条，否则「附近一条 low」会把第二家的 high 挤掉、整轮误判成干净。
+    if (weightOf(f) > weightOf(out[at])) out[at] = f;
+  }
+  return out;
+}
+
 /** 一次评审把文件分成几组、每组跑完没有 —— 详情窗的分段进度全靠它。 */
 export interface ReviewGroupPlan {
   /** 从 1 开始。 */

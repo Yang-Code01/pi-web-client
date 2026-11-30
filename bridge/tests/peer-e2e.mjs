@@ -1017,6 +1017,12 @@ try {
   if (gotFile.file.sha256 !== wantHash) throw new Error("文件卡片里的哈希不对");
   log(`ok 文件送到对端（${Math.round(gotFile.file.size / 1024)} KB，哈希一致）`);
 
+  // 页面靠 `thread ?? peerId` 认「这条该画在哪个会话」；1:1 没有 thread，靠 peerId 就是对方 nodeId。
+  const sentTr = (await (await fetch("http://127.0.0.1:17965/transfers")).json()).transfers?.find((t) => t.id === gotFile.id);
+  if (!sentTr || sentTr.thread !== undefined) throw new Error(`1:1 的传输不该带 thread：${JSON.stringify(sentTr)}`);
+  if (sentTr.peerId !== sb) throw new Error(`1:1 的传输 peerId 应是对方 nodeId：${JSON.stringify(sentTr)}`);
+  log("ok 传输记录带对了会话身份（1:1 靠 peerId）");
+
   const stored = await (await fetch(`http://127.0.0.1:17966/files?id=${gotFile.id}`)).arrayBuffer();
   const gotHash = createHash("sha256").update(Buffer.from(stored)).digest("hex");
   if (gotHash !== wantHash) throw new Error("落盘内容与源文件不一致");

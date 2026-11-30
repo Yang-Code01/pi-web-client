@@ -4,6 +4,24 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>内网通 · pi</title>
+    <!-- 首帧就挂主题（D472）：颜色 token 的兜底是 Mac 浅色（`theme-tokens.css` 的 `:root`），深色 / 午夜蓝靠
+         `[data-theme]`，而 `data-theme` 只有 `bootTheme()` 会挂 —— 它前面还有整张模块图。CSS 是阻塞渲染的、
+         ESM 不是，于是「样式已生效、主题还没到」这一帧画的是浅底，深色用户看到的就是「打开闪一下白屏」。
+         这里在样式表 / 模块脚本之前按同一份 `pi.prefs` 先把 data-theme 与 color-scheme 挂上；
+         `bootTheme()` 跑起来之后原样覆盖（行内 color-scheme 由 `paintTheme()` 摘掉）。
+         认不出的 id（老版本存的七套配色主题）什么都不做，交给 `migrateThemePrefs()`。
+         主题 id 表由 `web/tests/theme-unit.mjs` 守着：加一套新的深色主题、这里漏写就会红。 -->
+    <script>
+      (function () {
+        try {
+          var t = (JSON.parse(localStorage.getItem("pi.prefs") || "null") || {}).theme;
+          if (t === "mac-dark" || t === "mac-midnight") {
+            document.documentElement.dataset.theme = t;
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="stylesheet" href="/src/peer/peer.css" />
   </head>
   <body>
