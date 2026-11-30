@@ -9810,4 +9810,4 @@ if (stop >= 0) {
 
 **代价 / 可改。** ①`viewable` 只对技能行有意义，`CommandRow` 上仍是可选字段，别的行 `undefined` 与 `true` 同义；②菜单里这枚按钮 40×20 左右，缩放 150% 或触屏上偏小（技能面板那枚是 22px 高的常规按钮）；③`.complete-pop` 在同一提交里补了 `z-index: 70`（和 `github-panel.css` 注释里「70 = 菜单档」对齐），否则预览面板（z-index 47，`.viewer.front` 47）会盖住钉住的菜单；④钉住态没有视觉提示（不换底色、不加图标），只靠「菜单还在」表达。
 
-**验证。** `bridge/tests/skill-view-ui.mjs` 的 G 段：整份清单里只有技能行带 `.complete-view`、`/skill:pan` 点「查看」后菜单还在 + 输入框没被改 + 预览渲染出技能正文、失焦不关、`/skill:second` 点开替换同一扇预览、打字解除钉住、`/skill:pha` 置灰且 title 是那句说明、点行本身仍然是「使用」、Esc 收菜单、`/model` 与 `/to-notes` 一行「查看」都没有；`npm --prefix web run typecheck`（含 i18n 4735 键 × 3 语、viewport 守卫）与 `npm --prefix bridge run typecheck` 绿。
+**验证。** `bridge/tests/skill-view-ui.mjs` 的 G 段：整份清单里只有技能行带 `.complete-view`、`/skill:pan` 点「查看」后菜单还在 + 输入框没被改 + 预览渲染出技能正文、失焦不关、`/skill:second` 点开替换同一扇预览、预览「←」退回上一份、打字解除钉住、`/skill:pha` 置灰且 title 是那句说明、真用 `page.mouse.click()` 点一下置灰按钮（先拿 `elementFromPoint` 确认那一点下面就是那枚按钮，不然「点了没变」可能只是点空了）输入框不动、点行本身仍然是「使用」、Esc 收菜单、`/model` 与 `/to-notes` 一行「查看」都没有、连看两份之后使用次数仍是 0；`npm --prefix web run typecheck`（含 i18n 4735 键 × 3 语、viewport 守卫）与 `npm --prefix bridge run typecheck` 绿。

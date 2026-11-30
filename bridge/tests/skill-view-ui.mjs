@@ -370,7 +370,21 @@ try {
   await until(async () => (await menuRow("/skill:phantom-skill").count()) === 1, 8000, "phantom 行");
   check(await menuView("/skill:phantom-skill").isDisabled(), "phantom-skill 的查看置灰");
   check((await menuView("/skill:phantom-skill").getAttribute("title")) === "扩展提供的技能，本机没有它的 SKILL.md", "置灰时说明原因");
-  check((await textarea.inputValue()) === "/skill:pha", "置灰的查看没有动输入框");
+  // 真点一下：`disabled` 的按钮既不派发鼠标事件、也不往祖先合成一遍 —— 但它下面的
+  // `.complete-row` 绑着 `pickComplete`（点行 = 使用）。这一条钉住「点置灰的查看不会被当成使用」。
+  const greyBox = await menuView("/skill:phantom-skill").boundingBox();
+  check(greyBox !== null, "置灰的查看算得出点击位置");
+  const cx = greyBox.x + greyBox.width / 2;
+  const cy = greyBox.y + greyBox.height / 2;
+  // 先确认那一点下面真是那枚置灰的按钮 —— 否则「点了没变」可能只是点空了，假绿。
+  const hit = await page.evaluate(({ x, y }) => {
+    const e = document.elementFromPoint(x, y);
+    return e ? `${e.tagName.toLowerCase()}.${e.className}` : "null";
+  }, { x: cx, y: cy });
+  check(hit.includes("complete-view"), `点击位置下面是置灰的查看按钮：${hit}`);
+  await page.mouse.click(cx, cy);
+  await sleep(300);
+  check((await textarea.inputValue()) === "/skill:pha", "点置灰的查看没有动输入框");
   await page.screenshot({ path: path.join(SHOTS, "7-slash-grey.png") });
 
   // 行本身还是「使用」：点名字就把命令插进输入框
