@@ -64,6 +64,15 @@ import { renumberCtxLog } from "./ctxlog-seq.ts";
  */
 const BOOT_STATE_MS = Number(process.env.PI_WEB_BOOT_STATE_MS) || 30_000;
 
+/**
+ * 一条 prompt 等 pi 回执的窗口。pi 收到 prompt 通常几十毫秒就回 `disposition`，等满这么久说明它
+ * 已经卡住 —— 这一条有没有排进去、只有 pi 自己知道。环境变量只给测试压短用。
+ */
+const PROMPT_ACK_MS = Number(process.env.PI_WEB_PROMPT_ACK_MS) || 60_000;
+
+/** 帧写进了管道、却没等到 pi 回执时交给人的那句话。别在这里加上「点重试」—— 命运未卜，重发就是两条。 */
+const PROMPT_UNCONFIRMED = "这条消息没等到 pi 确认，说不准排进去了没有：先看右栏的队列，在里面就等着，不在再发一次。";
+
 /** The approval gate ships next to the bridge sources, not inside dist. */
 function approvalGatePath(): string {
   return process.env.PI_WEB_GATE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "approval-gate.ts");
@@ -951,6 +960,12 @@ type BootEntry = { id: string; text: string; images?: { data: string; mimeType: 
 
 /** #200：失败的原因决定那句人话怎么说 —— 界面不出现 exit code 这类内部话术。 */
 type BootFailure = "boot" | "stopped" | "refused";
+
+/**
+ * 帧已经写进管道、却没等到 pi 的回执：这一条到底排没排进去只有 pi 知道。
+ * 和「pi 明确拒收」（`success: false`）必须分开 —— 后者可以安心让人点「重试」，前者一点重发就是两条。
+ */
+class PromptUnconfirmed extends Error {}
 
 /**
  * #198：交下一条之前等「这一轮真的开始」的上限。等不到就裸发 —— 宁可让 pi 自己开一轮，也不能
@@ -2409,35 +2424,51 @@ export class Session extends EventEmitter {
   ): Promise<any> {
     if (!rpc?.alive) throw new Error("会话没在运行");
     try {
-      const res = await rpc.request<any>("prompt", { ...message }, 60000);
-      // 防御：要是哪天 pi 改成「就地报错」，也走下面同一条重发路。
-      if (res?.disposition === "handled" && res?.error) throw new Error(String(res.error));
-      return res;
+      return await this.promptOnce(rpc, message);
     } catch (err) {
       const said = String((err as Error)?.message ?? err);
+      // 帧已经写进管道，pi 却没回执：这条可能已经在它队列里。重发就是两条，所以不在这里重发。
+      if (/^timeout after /.test(said)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
       if (!/already processing/i.test(said) || message.streamingBehavior) throw err;
-      // pi 说它还在跑：把状态纠正过来，这条按发送时按下的那个键（Enter / Alt+Enter）重发。
-      this.setState({ running: true });
-      // 重发就是一条插话：先登记，steer 途中进程退出时才会走既有的排队失败路径。
-      this.queuedUser.push({ id: userId, text });
-      try {
-        const retry = await rpc.request<any>("prompt", { ...message, streamingBehavior: behavior }, 60000);
-        if (retry?.disposition === "handled" && retry?.error) throw new Error(String(retry.error));
-        // 没进 pi 的队列（那一轮在送出的瞬间结束了，pi 单开了一轮）：撤回时别再把它算进去。
-        if (retry?.disposition !== "queued") this.unqueueUser(userId);
-        return retry;
-      } catch (again) {
-        const why = String((again as Error)?.message ?? again);
-        // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
-        // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
-        if (/^timeout after /.test(why)) {
-          throw new Error("消息已经发出，但 60 秒内没等到 pi 确认；它可能已经在队列里，先看右栏，别重复发送");
-        }
-        this.unqueueUser(userId);
-        // 极少见：重发时 pi 又说还在跑。别把第二句英文丢给人。
-        if (/already processing/i.test(why)) throw new Error("pi 还在忙这一轮，这条消息没能排进去；等它这一轮结束后再发一次");
-        throw again;
-      }
+      return await this.retryAsSteer(rpc, message, userId, text, behavior);
+    }
+  }
+
+  /** 发一帧 prompt、回 pi 给的 `disposition`；pi 在成功响应里夹着的错误照旧按失败抛。 */
+  private async promptOnce(rpc: RpcChild, message: any): Promise<any> {
+    const res = await rpc.request<any>("prompt", { ...message }, PROMPT_ACK_MS);
+    // 防御：要是哪天 pi 改成「就地报错」，也走同一条重发路。
+    if (res?.disposition === "handled" && res?.error) throw new Error(String(res.error));
+    return res;
+  }
+
+  /**
+   * pi 说它还在跑：把状态纠正过来，这条按发送时按下的那个键（Enter / Alt+Enter）重发一次。
+   */
+  private async retryAsSteer(
+    rpc: RpcChild,
+    message: any,
+    userId: string,
+    text: string,
+    behavior: "steer" | "followUp",
+  ): Promise<any> {
+    this.setState({ running: true });
+    // 重发就是一条插话：先登记，steer 途中进程退出时才会走既有的排队失败路径。
+    this.queuedUser.push({ id: userId, text });
+    try {
+      const retry = await this.promptOnce(rpc, { ...message, streamingBehavior: behavior });
+      // 没进 pi 的队列（那一轮在送出的瞬间结束了，pi 单开了一轮）：撤回时别再把它算进去。
+      if (retry?.disposition !== "queued") this.unqueueUser(userId);
+      return retry;
+    } catch (again) {
+      const why = String((again as Error)?.message ?? again);
+      // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
+      // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
+      if (/^timeout after /.test(why)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
+      this.unqueueUser(userId);
+      // 极少见：重发时 pi 又说还在跑。别把第二句英文丢给人。
+      if (/already processing/i.test(why)) throw new Error("pi 还在忙这一轮，这条消息没能排进去；等它这一轮结束后再发一次");
+      throw again;
     }
   }
 
@@ -2575,10 +2606,17 @@ export class Session extends EventEmitter {
       let res: any;
       try {
         res = await this.sendPrompt(message, next.id, next.text, next.behavior, rpc);
-      } catch {
+      } catch (err) {
         if (!rpc.alive || rpc !== this.rpc) {
           // 交出去的那一刻 pi 死了：这一条和后面的一起算没发出去，人可以点「重试」再来一遍。
           this.failBoot([next, ...this.bootQueue.splice(0)], "boot");
+          return;
+        }
+        if (err instanceof PromptUnconfirmed) {
+          // 命运未卜：不能按「pi 没收下」标红（那句「点重试会重新发一次」会让人发两条），也不能
+          // 接着送后面几条（它们会排到这条前面去）。剩下的留在 `bootQueue` 里，等 `agent_start` /
+          // `agent_settled` 那两次 flush —— pi 真没动静，这句提示也告诉人可以先看右栏。
+          this.emitWs({ type: "notice", sessionId: this.state.id, text: err.message, level: "warn" });
           return;
         }
         // pi 起来了但不收这一条（比如模型那头拒了）：同样的失败路 —— 保留、标红、可重试。

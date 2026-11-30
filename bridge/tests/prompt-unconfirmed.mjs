@@ -1,0 +1,213 @@
+/**
+ * 启动泵里「帧发出去了、却没等到 pi 回执」那一条：不能按「pi 没收下」报（那句会让人点重试 → 发两条），
+ * 也不能让后面的消息抢到它前面去。
+ *
+ * 现场是评审意见挑出来的自相矛盾：`sendPrompt` 等满 `PROMPT_ACK_MS` 没回执时说的话是「可能已经排进去了，
+ * 别急着重发」，而 `pumpBootQueue` 的 catch 把所有非进程死亡都当成「pi 明确拒收」——`failBoot(..., "refused")`
+ * 说的是「pi 没收下。点「重试」会重新发一次。」，气泡也跟着标红成可重试。两条路正好反着说。
+ *
+ * 这里用桩 pi 的 `HOLD`（收下这一句、压 1500ms 才回回执，再开一轮）+ 把回执窗口压到 300ms 把它钉住：
+ *   1. 启动窗口里连发两句（都进桥自己的 `bootQueue`）；
+ *   2. 第一条压回执压过了窗口 → 桥认作「命运未卜」；
+ *   3. 页面上是一句「没等到 pi 确认」，没有「pi 没收下 / 点重试会重新发」；
+ *   4. 第一条的气泡没被标成失败，也没有被桥补发第二次（否则就是两条）；
+ *   5. 第二条没在那一刻抢跑；等 pi 真开了一轮（`agent_start`）之后才按插话补齐。
+ *
+ * Run: npm --prefix bridge run build && node bridge/tests/prompt-unconfirmed.mjs
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { WebSocket } from "ws";
+import { freePort } from "../../tools/free-port.mjs";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const ROOT = path.join(REPO, ".scratch", "prompt-unconfirmed");
+const STATE = path.join(ROOT, "state");
+const AGENT = path.join(ROOT, "agent");
+const PI_LOG = path.join(ROOT, "fake-pi.jsonl");
+const PORT = Number(process.env.PI_WEB_PORT ?? (await freePort()));
+const BASE = `http://127.0.0.1:${PORT}`;
+/** 回执窗口：桩 pi 的 HOLD 要压 1500ms，这里压得更短，那条就一定是「没回执」。 */
+const ACK_MS = 300;
+
+fs.rmSync(ROOT, { recursive: true, force: true });
+fs.mkdirSync(STATE, { recursive: true });
+fs.mkdirSync(path.join(AGENT, "sessions"), { recursive: true });
+
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+let failed = 0;
+const check = (cond, msg) => {
+  if (cond) log("  ok  ", msg);
+  else {
+    failed += 1;
+    console.error("  FAIL", msg);
+  }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms, what) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      if (await fn()) return;
+    } catch {
+      /* bridge not up yet */
+    }
+    await sleep(50);
+  }
+  throw new Error(`timeout waiting for ${what}`);
+};
+
+// 从 pi 里面跑这套测试时，环境里带着真实那份壳的 `PI_HOST_LINK` / 回环口：桥会去接管壳而不是监听
+// 自己的端口，`/healthz` 永远等不到。测试要的是一份独立的桥。
+const bridgeEnv = { ...process.env };
+for (const key of ["PI_HOST_LINK", "PI_HOST_PID", "PI_WEB_LOOPBACK", "PI_WEB_LOOPBACK_TOKEN", "PI_WEB_SETTINGS_FILE"]) {
+  delete bridgeEnv[key];
+}
+
+const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
+  cwd: REPO,
+  env: {
+    ...bridgeEnv,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_WEB_TUNNEL: "0",
+    PI_AGENT_DIR: AGENT,
+    PI_BIN: path.join(REPO, "bridge", "tests", "fixtures", "fake-pi.mjs"),
+    FAKE_PI_LOG: PI_LOG,
+    // 桩 pi 冷启要 800ms 才答 `get_state`：这两句正好落在启动窗口里，进桥自己的队列。
+    FAKE_PI_BOOT_MS: "800",
+    PI_WEB_PROMPT_ACK_MS: String(ACK_MS),
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+const bridgeOut = [];
+bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
+bridge.stderr.on("data", (b) => bridgeOut.push(b.toString()));
+
+/** 桩 pi 写下的每一行：prompt / prompt-rejected / turn …… 是「交没交出去」的证据。 */
+const records = () =>
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
+
+const FIRST = "HOLD 第一条（收下了，回执压 1.5 秒）";
+const SECOND = "第二条（排在它后面）";
+
+try {
+  await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
+  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
+  const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
+  const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+
+  const seen = [];
+  const waits = new Set();
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
+  ws.on("message", (buf) => {
+    const msg = JSON.parse(buf.toString());
+    msg._at = Date.now();
+    seen.push(msg);
+    for (const w of [...waits]) {
+      if (w.pred(msg)) {
+        waits.delete(w);
+        clearTimeout(w.timer);
+        w.resolve(msg);
+      }
+    }
+  });
+  await new Promise((r, j) => {
+    ws.once("open", r);
+    ws.once("error", (e) => j(new Error(`ws: ${e.message}`)));
+  });
+  const waitFor = (pred, ms, label) => {
+    const hit = seen.find(pred);
+    if (hit) return Promise.resolve(hit);
+    return new Promise((resolve, reject) => {
+      const entry = { pred, resolve };
+      entry.timer = setTimeout(() => {
+        waits.delete(entry);
+        reject(new Error(`timeout: ${label}`));
+      }, ms);
+      waits.add(entry);
+    });
+  };
+  const send = (msg) => ws.send(JSON.stringify(msg));
+
+  // ---------------------------------------------------------------- 启动窗口里连发两句
+  log("A. 建会话，趁 pi 还没启动完连发两句（都进桥自己的队列）");
+  send({ type: "create", cwd: REPO });
+  const created = await waitFor((m) => m.type === "session", 20000, "session 帧");
+  const sid = created.sessionId ?? created.state?.id;
+  send({ type: "prompt", sessionId: sid, text: FIRST, clientId: "local:1" });
+  send({ type: "prompt", sessionId: sid, text: SECOND, clientId: "local:2" });
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false,
+    20000,
+    "starting=false",
+  );
+  check(true, "pi 启动完成，启动泵开始交这两条");
+
+  // ---------------------------------------------------------------- 第一条没等到回执
+  log("B. 第一条压在窗口里没回执：页面上必须是一句「没等到确认」，不是「pi 没收下」");
+  const notice = await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && /没等到 pi 确认|没收下/.test(String(m.text)),
+    15000,
+    "启动泵的 notice",
+  ).catch(() => null);
+  check(Boolean(notice), "pi 没回执时给了一句人话");
+  check(/没等到 pi 确认/.test(String(notice?.text)), `说的是「没等到确认」（实际：${notice?.text}）`);
+  check(!/没收下/.test(String(notice?.text)), "没有说成「pi 没收下」");
+  check(!/重试」会重新发一次/.test(String(notice?.text)), "没有让人点重试重发（那会发两条）");
+  check(notice?.level === "warn", `提示是 warn 级（实际：${notice?.level}）`);
+
+  // ---------------------------------------------------------------- 第一条不许被补发、不许标红
+  const first = records().filter((r) => r.text === FIRST);
+  check(
+    first.filter((r) => r.t === "prompt").length === 1,
+    `桥没把第一条补发第二次（桩 pi 收到 ${first.filter((r) => r.t === "prompt").length} 次）`,
+  );
+  const bubble = seen.find((m) => m.type === "item.add" && m.item?.text === FIRST)?.item;
+  check(Boolean(bubble?.id), "第一条的气泡落地了");
+  check(
+    !seen.some((m) => m.type === "item.replace" && m.id === bubble?.id && m.item?.pending === "failed"),
+    "第一条的气泡没被标成发送失败（它是「命运未卜」，不是「没发出去」）",
+  );
+
+  // ---------------------------------------------------------------- 后面那条不许抢跑
+  log("C. 第二条不许抢到这条前面去：等这一轮真的开始了才交");
+  await sleep(400);
+  check(
+    !records().some((r) => r.t === "prompt" && r.text === SECOND),
+    "回执窗口刚过时，第二条还压在桥上（没有抢跑）",
+  );
+  const delivered = await until(() => records().some((r) => r.t === "prompt" && r.text === SECOND), 8000, "第二条交付").then(
+    () => true,
+    () => false,
+  );
+  check(delivered, "pi 真开了一轮之后，第二条补上了");
+  const second = records().find((r) => r.t === "prompt" && r.text === SECOND);
+  check(second?.behavior === "steer", `补上时按插话走（behavior=${JSON.stringify(second?.behavior ?? null)}）`);
+
+  // ---------------------------------------------------------------- 收尾
+  send({ type: "abort", sessionId: sid });
+  await until(() => records().some((r) => r.t === "abort"), 5000, "abort 到达 pi").catch(() => {});
+  ws.close();
+} catch (err) {
+  failed += 1;
+  console.error("ERROR", err?.message ?? err);
+  console.error(bridgeOut.join("").slice(-1500));
+} finally {
+  bridge.kill();
+}
+log(failed ? `FAILED (${failed})` : "PASS");
+process.exit(failed ? 1 : 0);
