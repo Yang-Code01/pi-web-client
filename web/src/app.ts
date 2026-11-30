@@ -216,6 +216,17 @@ const THINK_DIALOG_MAX = 256 * 1024;
 /** D170 详情的线上形状。见 `web/src/types.ts`（与左栏那份 `SessionState` 摆在一起）。 */
 type BgRunDto = BgRunView;
 
+/** 右栏整栏重画前记下的焦点：从面板根往里那串子节点下标 + 文本控件里的选区（D481 / D485）。 */
+type QueueFocus = {
+  path: number[];
+  /** 结构一变，下标路径就可能落到别的节点上；tag + class 是这颗控件重画后的身份。 */
+  key: string;
+  selection: { start: number; end: number; direction: "forward" | "backward" | "none" } | null;
+};
+
+const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
+const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
+
 /// `/api/changelog?scope=self` 的回包：`log` / `repo` 是 D195 后来由桥端结构化解析出来的，
 /// 旧桥只给 `text`（markdown），没有前两项就退回 markdown 画法。
 interface selfChangelogOut {
@@ -20733,7 +20744,6 @@ export class App {
 
   /** 面板与「评审详情」dialog 共用同一份输入。 */
   private reviewPanelInput(): ReviewPanelInput {
-    const dir = this.reviewDir();
     const view = this.reviewViewNow();
     const effective = this.reviewEffectiveModel();
     return {
@@ -22323,16 +22333,17 @@ export class App {
   }
 
   /**
-   * 右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
-   * 重建之后它就掉回 body，键盘用户按不到（D481：「思考中」那一行就是这么变成「只能用鼠标点」的）。
+   * 整栏重画之前记下的焦点；`renderQueue()` 画完用它接回焦点（`refreshExecClock` 自己接）。
    *
+   * D481：右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
+   * 重建之后它就掉回 body，键盘用户按不到（「思考中」那一行就是这么变成「只能用鼠标点」的）。
    * 记的是**从面板根往里那串子节点下标**：重画后的结构几乎一样，按同一串下标走过去就是同一颗。
-   * 走不到（那一颗没了）就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
+   * 结构一变（D485 的 gh 卡、菜单、加载态）下标就可能落空，那时按 tag + class 找唯一的同一颗；
+   * 找不到独一无二的就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
    */
-  /** 整栏重画之前记下的焦点路径；`renderQueue()` 画完用它接回焦点（`refreshExecClock` 自己接）。 */
-  private queueFocusPending: number[] | null = null;
+  private queueFocusPending: QueueFocus | null = null;
 
-  private queueFocusPath(): number[] | null {
+  private queueFocusPath(): QueueFocus | null {
     const host = this.els.queueInner;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !host || active === host || !host.contains(active)) return null;
@@ -22346,18 +22357,48 @@ export class App {
       path.unshift(index);
       node = parent;
     }
-    return path;
+    // 光标也一起记：旧节点换掉后新节点一聚焦会（评审面板那颗 combobox）全选，
+    // 不还原选区的话紧接着敲的那个字会把刚输入的内容整段替换（D485）。
+    let selection: QueueFocus["selection"] = null;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      try {
+        const start = active.selectionStart;
+        const end = active.selectionEnd;
+        if (start != null && end != null) selection = { start, end, direction: active.selectionDirection ?? "none" };
+      } catch {
+        // number / date 这类 input 本来就没有可保的光标，读 selectionStart 会抛：忽略。
+      }
+    }
+    const key = queueFocusKey(active);
+    return { path, key, selection };
   }
 
-  private restoreQueueFocus(path: number[] | null): void {
-    if (!path) return;
-    let node: Element | null = this.els.queueInner ?? null;
-    for (const index of path) {
+  private restoreQueueFocus(focus: QueueFocus | null): void {
+    if (!focus) return;
+    const host = this.els.queueInner;
+    if (!host) return;
+    let node: Element | null = host;
+    for (const index of focus.path) {
       node = node?.children[index] ?? null;
-      if (!node) return;
+      if (!node) break;
     }
-    // 只把焦点还给「本来就能拿焦点」的东西：结构变了一点时别把焦点丢给一个 div。
-    if (node instanceof HTMLElement && node.matches("button, a[href], input, textarea, select, [tabindex]")) node.focus();
+    let target: HTMLElement | null = node instanceof HTMLElement && node.matches(QUEUE_FOCUSABLE) ? node : null;
+    // 路径落空（gh 卡检查完插入/移除、菜单、加载态都会挪位置）就按控件身份找，但只认独一无二的那颗：
+    // 宁可这次不还原，也别把焦点塞给别的按钮，把后面的按键喂错地方。
+    if (!target) {
+      const same = [...host.querySelectorAll<HTMLElement>(QUEUE_FOCUSABLE)].filter((el) => queueFocusKey(el) === focus.key);
+      if (same.length !== 1) return;
+      target = same[0];
+    }
+    target.focus();
+    // 焦点回来之后再把光标放回原处：`focus()` 触发的 `select()` 已经把它全选成 0..n 了。
+    if (focus.selection && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+      try {
+        target.setSelectionRange(focus.selection.start, focus.selection.end, focus.selection.direction);
+      } catch {
+        // 不支持选区的控件（number / date）就别硬设。
+      }
+    }
   }
 
   private refreshExecClock(): void {

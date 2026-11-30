@@ -120,6 +120,10 @@ const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
     PI_CODING_AGENT_SESSION_DIR: SESSIONS,
     // 假 gh：`pr list` 直接失败（这个探针不看列表，只要它别去打网络、别动真登录态）。
     PI_WEB_GH_JS: fakeGh,
+    // 必须有账号：假 gh 不带账号时 `auth status` 只印「Logged in to github.com」，
+    // 解析出来是 0 个账号 = 未登录，评审面板会在探测回来的那一刻把 PR 输入框换成登录卡，
+    // 探针就得和这次重画抢时间（实测 10 次里有 3 次在输入途中被换掉）。
+    FAKE_GH_ACCOUNTS: JSON.stringify([{ login: "probe", active: true }]),
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -202,15 +206,14 @@ try {
   await openReviewTab(page);
   const input = page.locator(".rv-prq").first();
   await input.waitFor({ timeout: 20000 });
-  // 直接把事件打给输入框，而不是 `fill()` / 逐字 `type()`：面板每敲一下就会重画一次（弹层打开），
-  // 真人的输入法跟得上，合成按键会丢字符（实测打 "661" 只剩 "61"）。这里要走的是【填好号之后的状态】，
-  // 不是测输入框本身 —— 事件走的是同一批 handler。
-  await page.evaluate(() => {
-    const el = document.querySelector(".rv-prq");
-    el.value = "661";
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await sleep(200);
+  // 真实逐键输入（不再直接塞 value 绕过重画）：第一下就会打开下拉、整栏重画一次。
+  // 焦点接回输入框时若不还原光标，新节点一聚焦就会全选，下一个字把刚才的字整段替换 ——
+  // 实测打 "661" 只剩 "61"（D485）。这条路径本身就是回归守卫：值不对就是又丢字了。
+  await input.focus();
+  await page.keyboard.type("661", { delay: 80 });
+  await sleep(150);
+  const typed = await input.inputValue();
+  check("逐字打 661：一个字都不被吞掉", typed === "661", typed);
   await page.evaluate(() => {
     document.querySelector(".rv-prq").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
@@ -231,8 +234,9 @@ try {
   const runBtn = page.locator(".rv-run").first();
   await runBtn.waitFor({ timeout: 20000 });
   check("没号时「开始评审」是灰的（人点不下去）", await runBtn.isDisabled(), "");
-  const reviewDir = path.join(STATE, "review");
-  const runs = fs.existsSync(reviewDir) ? fs.readdirSync(reviewDir) : [];
+  // 跑落在 review/jobs 里；review/<repo>/<session>.json 是「评什么」的存档，填号就会建，不能当跑。
+  const jobsDir = path.join(STATE, "review", "jobs");
+  const runs = fs.existsSync(jobsDir) ? fs.readdirSync(jobsDir) : [];
   check("桥上没收到 review.run（没拿 A 的号去评 B）", runs.length === 0, runs.join(","));
 
   // ------------------------------------------------ 4) A 里挑评审模型
