@@ -45,6 +45,13 @@ const src = [
   "this is not a diagram",
   "```",
   "",
+  // mermaid 把 flowchart 的标签当 HTML 放进 <foreignObject>，<img> 按 HTML 写法输出、不带自闭合斜杠：
+  // 整段 SVG 当 XML 解析就报 tag mismatch、整张图白丢。D439 当时只覆盖了时序图那一类（标签走 <text>）。
+  "```mermaid",
+  "flowchart LR",
+  '  A["<img src=x onerror=alert(1)>请求"] --> B[好]',
+  "```",
+  "",
   "```js",
   "const a = 1;",
   "```",
@@ -79,6 +86,11 @@ try {
       seqText: boxes[1]?.textContent ?? "",
       errPre: boxes[2]?.querySelector("pre")?.textContent ?? "",
       errMsg: boxes[2]?.querySelector(".md-mermaid-err")?.textContent ?? "",
+      flowState: boxes[3]?.dataset.state ?? null,
+      flowSvgNs: boxes[3]?.querySelector("svg")?.namespaceURI ?? null,
+      flowHasOnerror: boxes[3]?.querySelectorAll("[onerror]").length ?? -1,
+      flowHasScript: boxes[3]?.querySelectorAll("script").length ?? -1,
+      flowText: boxes[3]?.textContent ?? "",
       jsPre: doc.querySelectorAll(":scope > pre").length,
       chatMermaid: chat.querySelectorAll(".md-mermaid").length,
       chatPre: chat.querySelectorAll("pre").length,
@@ -91,8 +103,8 @@ try {
 }
 
 assert.equal(out.pending, 0, "20 秒内没有图还停在 pending（渲染卡住时先看这条）");
-assert.deepEqual(out.states, ["ok", "ok", "error"], "两张合法图渲染成功、坏图标成 error");
-assert.deepEqual(out.svgs, [1, 1, 0], "成功的块里是一张 svg，失败的块里没有");
+assert.deepEqual(out.states, ["ok", "ok", "error", "ok"], "三张合法图渲染成功、坏图标成 error");
+assert.deepEqual(out.svgs, [1, 1, 0, 1], "成功的块里是一张 svg，失败的块里没有");
 assert.ok(out.classText.includes("Foo") && out.classText.includes("bar()"), "类图里有类名和方法名");
 assert.ok(out.svgViewBox > 0 && Number(out.svgWidth) === Math.ceil(out.svgViewBox), "svg 按 viewBox 原始宽铺开（不是 width=100%，宽图靠横向滚动）");
 assert.equal(out.seqHasImg, 0, "strict 模式下标签里的 <img> 被清掉");
@@ -100,6 +112,11 @@ assert.equal(out.seqHasOnerror, 0, "没有带 onerror 属性的元素进入页�
 assert.ok(out.seqText.includes("hi"), "清掉标签后正文还在");
 assert.equal(out.errPre, "this is not a diagram", "坏图保留源码");
 assert.match(out.errMsg, /^Mermaid 图渲染失败：/, "坏图下面写失败原因");
+assert.equal(out.flowState, "ok", "flowchart 标签里的 <img> 不能让整张图失败（XML 解析前先补 void 标签的自闭合）");
+assert.equal(out.flowSvgNs, "http://www.w3.org/2000/svg", "兜底解析出来的还是 SVG 命名空间，不是 HTML 里的一个块");
+assert.equal(out.flowHasOnerror, 0, "img 上的 onerror 被 strict 清掉");
+assert.equal(out.flowHasScript, 0, "没有 script 进页面");
+assert.ok(out.flowText.includes("请求"), "标签里的正文还在");
 assert.equal(out.jsPre, 1, "普通代码块不受影响");
 assert.equal(out.chatMermaid, 0, "聊天模式不画图");
 assert.equal(out.chatPre, 1, "聊天模式照旧是代码块");

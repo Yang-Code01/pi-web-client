@@ -9755,3 +9755,20 @@ if (stop >= 0) {
 **代价 / 可改。** ①分区栏那颗 `«`（`.nc-nav-fold`）还是旧样式 —— 它是「收成 44px 图标条」的 rail 模式，不是隐藏，语义与这颗不同；要统一得先定 rail 用哪颗图标，这版没动。②账本视图里头部比之前空一截（开关藏了），标题会左移 8px 左右。③按下态沿用 `.icon-btn[aria-pressed="true"]` 的 `--faint`，收起时图标变淡，与主页面一致但不显眼。
 
 **验证。** `web/tests/notes-sheet-browser.mjs` 新增一段（初态 `aria-pressed=false` / `title=收起列表` / `aria-controls=notes-list` / 内有 svg 图标 → 点一下 `list-off` + `notes.list=closed` + `aria-pressed=true` + title 变展开 → 再点回来；`.nc-rail-tab` 计数为 0），并顺带修了这个文件在 origin/main 上本来就红的四处陈旧断言（`.fail-wrap` 第四个孩子、截图数 emoji 换 SVG、状态菜单 emoji 换 SVG、账本视图里 `.notes-console` 不再整块隐藏）。`npm run test:notes` 绿；`npm --prefix web run typecheck`（tsc + i18n 4734 键 × 3 语 + viewport 守卫 + 单元测试）绿。隔离实例上截图核对：展开 / 收起 / 悬停 / 账本四张，`.scratch/notes-toggle/shots/`。
+
+## D483 mermaid 的 SVG 先按原样解析，解析不了才给 void 标签补自闭合再试一次（用户 2026-11-30 截图：预览里标签带 `<img>` 的流程图整张不出，红字「Mermaid 图渲染失败：图的输出无法解析」）
+
+**决定。**
+
+- `web/src/mermaid-view.ts` 的 `svgNode()` 里拆出内部 `parse(s)`，主路径改成 `parse(svg) ?? parse(selfCloseVoidTags(svg))`：先按原样当 XML 解析，**只有解析不了**才动字符串再解析一次。
+- 新增 `selfCloseVoidTags()`：`/<(img|br|hr|input|wbr|source|area|col|embed|param|track)((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi` 把没带斜杠的这十几个 HTML void 标签补成 `<img …/>`；已经自闭合的原样返回。属性值里的 `>` 被引号吃掉，不会截断在错的地方。
+
+**为什么是这样两步。** 根因是「mermaid 按 HTML 输出标签，`svgNode()` 按 XML 解析」：`htmlLabels` 默认开，标签进 `<foreignObject>`，mermaid 自带的 DOMPurify（`securityLevel: "strict"`）清掉 `onerror` / `<script>` 但保住 `<img>`，而 `<img>` 不带自闭合斜杠 → `error on line 1 at column 10359: Opening and ending tag mismatch: img line 1 and p` → `svgNode()` 返回 null，`mermaid-view.ts` 抛「图的输出无法解析」，整张图变成一段红字。补斜杠是让 XML 那一步能过的最小改动。
+
+**为什么不是直接改走 `parseFromString(svg, "text/html")`。** HTML 解析器把未知元素结尾的 `/>` 只当 `>`：`<tspan/>`、`<foreignObject/>` 这类自闭合标签会变成「开标签」，后面的内容全被嵌进前一个节点，文字位置与换行都会错。SVG 的正确解析器是 XML，只在它解析不了时做最小修补，比整体换解析器安全。
+
+**为什么不在这一步删 `<img>`。** strict 已经清掉 `onerror`，剩下的 `<img src=x>` 会画成一个破图占位；「外部图片一律不加载」是另一件事（要看 mermaid 允不允许、要不要连 `<iframe>` / `<video>` 一起处理），不夹带在修解析这条里。
+
+**代价 / 可改。** ①标签里的 `<img>` 现在会显示破图占位，不会是空白；要禁掉得另开一刀。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。
+
+**验证。** `web/tests/mermaid-browser.mjs` 加第 4 个 fence（`flowchart LR` + `A["<img src=x onerror=alert(1)>请求"] --> B[好]`）与断言：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、正文「请求」还在。把这处源码改动撤掉时该用例红（`states` 变 `['ok','ok','error','error']`）。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。

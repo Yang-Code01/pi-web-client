@@ -45,13 +45,29 @@ function ensureInit(mermaid: MermaidApi): void {
   initedTheme = theme;
 }
 
+/**
+ * mermaid 的标签是 HTML（`htmlLabels` 默认开），`<img>` / `<br>` 这类 void 元素按 HTML 写法输出、
+ * 不带自闭合斜杠。整段 SVG 当 XML 解析时这就是「标签没闭合」（`Opening and ending tag mismatch:
+ * img line 1 and p`），parsererror 一来整张图就没了。补成 `<img …/>` 再解析即可；只碰这十几个
+ * void 标签，属性值里的引号与 `>` 都按引号 eat 掉，不会截断在错的地方。
+ */
+const VOID_TAG = /<(img|br|hr|input|wbr|source|area|col|embed|param|track)((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi;
+
+function selfCloseVoidTags(svg: string): string {
+  return svg.replace(VOID_TAG, (m, tag: string, attrs: string) => (m.endsWith("/>") ? m : `<${tag}${attrs}/>`));
+}
+
 /** 把 mermaid 给的 SVG 文本解析成节点；解析不了返回 null。 */
 export function svgNode(svg: string): SVGSVGElement | null {
-  const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
-  const root = parsed.documentElement;
-  if (!root || root.nodeName.toLowerCase() !== "svg" || parsed.getElementsByTagName("parsererror").length) return null;
-  const node = document.importNode(root, true);
-  return node instanceof SVGSVGElement ? node : null;
+  const parse = (s: string): SVGSVGElement | null => {
+    const parsed = new DOMParser().parseFromString(s, "image/svg+xml");
+    const root = parsed.documentElement;
+    if (!root || root.nodeName.toLowerCase() !== "svg" || parsed.getElementsByTagName("parsererror").length) return null;
+    const node = document.importNode(root, true);
+    return node instanceof SVGSVGElement ? node : null;
+  };
+  // 先按原样解析（绝大多数图本来就合法）；只有解析不了才动字符串，不给正常输出做无谓改写。
+  return parse(svg) ?? parse(selfCloseVoidTags(svg));
 }
 
 /**
