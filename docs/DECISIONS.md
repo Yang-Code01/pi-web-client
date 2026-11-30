@@ -9739,3 +9739,19 @@ if (stop >= 0) {
 **代价 / 可改。** ①「一段」的粒度意味着跨工具调用的多段思考要等这一轮跑完、从「上一轮思考」里读全 —— 想在同一轮里边跑边看全部，得让桥补一个 `thinking.tail` 之类的协议，这版没做。②跟着长时每秒重画一次标题（字数、秒数走 app 那个 1 秒的表），跟正文追加是两条路。③`finish()` 之后标题仍写着「思考中」，要更准就得让 app 在收尾时改标题。④「跳到底部」的显隐靠 `[hidden]`，而那上面挂着 `display: inline-flex` 的类规则 —— 不补一条 `[hidden] { display: none }` 它就永远亮着（探针第一版就是这么绿的）。
 
 **验证。** `bridge/tests/exec-panel-ui.mjs` 加 `THINKDIALOG` 场景（fake-pi 吐一段带空行的长思考，吐完赖 6 秒不走）与 16 条断言：那一行是带 `⤢` / `aria-haspopup` 的 button、开窗后「现在」卡高度不变、正文是无衬线的 `.think-p` 而不是 `.argdialog-text`、流式时有光标且「跟随最新」为按下态、标题栏写 `N 字 · M 秒`、点「跟随最新」能暂停、暂停后滚上去冒出「跳到底部」且 `scrollTop` 不被新正文抢回 0、点它恢复跟随、空行切出 ≥3 段、背景 inert、✕ 与 Esc 都能关、跑完后卡片留「上一轮思考」入口、冻结版没有跟随按钮与光标且正文是全文。`web/tests/thinktext-unit.mjs` 10 条（单段 / 空行 / 段内换行 / 三个换行 / 夹空格 / 首尾清换行 / 停在空行 / 纯空白段 / 对半追加等价 / `hasThinkingText`）挂进 `npm --prefix web run typecheck`。三套主题截图在 `.scratch/thinking-dialog/shots/`。
+## D482 记录面板的列表开合搬到面板头最左：外观与语义都照主页面顶栏那颗侧栏开关（用户 2026-11-30 截图「记录面板显示不了既存信息了」→ 查出是自己折叠了 →「重新设计折叠显示按钮，保持和主页面一致」）
+
+**现状。** 列表收起之后，唯一的展开入口是正文头最右边那颗 `»`（`.nc-rail-tab`），22×22、颜色 `--dim`、平时不显眼；收起的那一刻它还跟着换位置（从列表头那颗 `«` 换成正文头的 `»`）。用户就是这么被坑的：折叠完回来，以为是数据丢了（截图里左栏计数 13/3/7/9 都在，中栏却是空的）。
+
+**决定。**
+
+- **一颗常驻开关，放面板头最左**：`.icon-btn.notes-list-toggle`，图标用全局 `icon("sidebar")`，与主页面顶栏 `.side-toggle` 同一颗（同一套 28×28 / 描边 / hover / `aria-pressed="true"` 变 `--faint`）。收起与展开都是同一颗、同一个位置，不再换地方。
+- **语义照主页面 `setToggle()` 抄**：`title` 与 `aria-label` 在 `收起列表` / `展开列表` 之间切，`aria-pressed` 表示「收着」，`aria-controls="notes-list"`（`nc-list` 同时补了 `id="notes-list"`）。
+- **旧的 `«` / `»` 全撤**：列表头的 `«` 与正文头的 `»` 都不再画，`.nc-rail-tab` 那套样式整段删掉；`Ctrl/⌘+\` 快捷键、`notes.list` 的落盘与重开还原都不动。
+- **`[hidden]` 要自己补**：`.icon-btn` 是 `display: grid`，会盖掉 UA 的 `[hidden] { display: none }`；进「AI 出错记录」时中栏让给账本、这颗开关按下去什么也看不见，所以 `paintListToggle()` 里 `hidden = view === "failures" && !searching()`，CSS 再补一条 `.notes-list-toggle[hidden] { display: none }`。
+
+**为什么不是另外两种。** ①给收起态在列表位置留一条色点窄条（主页面左栏 `.ws-strip` 那样）：记录列表没有「用色点代表一条记录」的映射，留出来只是根空条。②保留正文头那颗 `»`、只把它换成 icon-btn：入口仍然在收起的一瞬间换位置，正是这次的坑。
+
+**代价 / 可改。** ①分区栏那颗 `«`（`.nc-nav-fold`）还是旧样式 —— 它是「收成 44px 图标条」的 rail 模式，不是隐藏，语义与这颗不同；要统一得先定 rail 用哪颗图标，这版没动。②账本视图里头部比之前空一截（开关藏了），标题会左移 8px 左右。③按下态沿用 `.icon-btn[aria-pressed="true"]` 的 `--faint`，收起时图标变淡，与主页面一致但不显眼。
+
+**验证。** `web/tests/notes-sheet-browser.mjs` 新增一段（初态 `aria-pressed=false` / `title=收起列表` / `aria-controls=notes-list` / 内有 svg 图标 → 点一下 `list-off` + `notes.list=closed` + `aria-pressed=true` + title 变展开 → 再点回来；`.nc-rail-tab` 计数为 0），并顺带修了这个文件在 origin/main 上本来就红的四处陈旧断言（`.fail-wrap` 第四个孩子、截图数 emoji 换 SVG、状态菜单 emoji 换 SVG、账本视图里 `.notes-console` 不再整块隐藏）。`npm run test:notes` 绿；`npm --prefix web run typecheck`（tsc + i18n 4734 键 × 3 语 + viewport 守卫 + 单元测试）绿。隔离实例上截图核对：展开 / 收起 / 悬停 / 账本四张，`.scratch/notes-toggle/shots/`。

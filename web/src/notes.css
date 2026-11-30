@@ -13,6 +13,8 @@
 .notes-back { align-items: center; justify-items: center; }
 
 .notes-sheet {
+  /* 自己也当容器：头部的换行档位看的是面板宽度，不是视口（D263）。 */
+  container: sheet / inline-size;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(1420px, calc(var(--vw1) * 94));
   height: calc(var(--vh1) * 88);
@@ -39,6 +41,16 @@
 .notes-head-badge[hidden] { display: none; }
 .notes-head-sub { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes-head-new { height: 28px; padding: 0 11px; }
+/* 列表开合（D482）：骨相直接用全局 `.icon-btn`（28×28、描边、hover 与主页面顶栏那颗同一套），
+   按下态也沿用 `.icon-btn[aria-pressed="true"]`。这里只补 `[hidden]` —— `display: grid` 会把 UA 的
+   `[hidden] { display: none }` 盖掉，账本视图里这颗得真的藏起来。 */
+.notes-list-toggle[hidden] { display: none; }
+/* 手机宽度（面板自己不到 520px）：头部一行真的放不下，换行摊开 —— 宁可多一行，也不要把
+   「记一条 / 关闭」推到视口外面（430px 上实测头部溢出 87px，没有这颗开关时就开始了）。
+   桌面 / 字号放大时面板仍在一行里挤（检索框收窄），别把这套换行带去那里。 */
+@container sheet (max-width: 520px) {
+  .notes-head { flex-wrap: wrap; }
+}
 /* 全局检索（D331）：吃掉标题与按钮之间的空档，自己也不抢宽度；窄到挤不下时才让位。 */
 .notes-head > .grow { flex: 1; min-width: 0; }
 .notes-head-search {
@@ -147,9 +159,9 @@
   border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-soft);
   font: 10px/1 var(--mono); color: var(--dim);
 }
-.nc-list-top > .nc-rail-tab { margin-left: auto; }
 /* 全局检索的「清除」：贴在列表头最右边，只在结果视图里露。 */
 .nc-gclear {
+  margin-left: auto;
   flex: none; display: grid; place-items: center; width: 18px; height: 18px;
   padding: 0; border: 0; border-radius: 5px; background: transparent;
   color: var(--faint); font: 11px/1 var(--sans); cursor: pointer;
@@ -204,7 +216,6 @@
   border: 0; border-radius: 4px; background: transparent; color: var(--warn); font-size: 10px; cursor: pointer;
 }
 .nc-banner-x:hover { background: var(--panel-2); }
-.nc-list-head > .nc-rail-tab { margin-left: auto; }
 
 .nc-items { overflow: auto; padding: 4px 6px 8px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 .nc-empty-list { padding: 26px 10px; text-align: center; color: var(--faint); font-size: 12px; }
@@ -278,16 +289,6 @@
 .nc-status.pending { color: var(--warn); border-color: var(--warn-dim); background: var(--warn-bg); }
 .nc-status.done { color: var(--ok); border-color: var(--ok-dim); background: var(--ok-bg); }
 .nc-status.dropped { color: var(--faint); }
-/* 窄条上的「展开这一栏」：只在对应栏收起时出现。 */
-.nc-rail-tab {
-  flex: none; width: 22px; height: 22px; display: grid; place-items: center;
-  border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2);
-  color: var(--dim); font-size: 11px; cursor: pointer;
-}
-.nc-rail-tab[hidden] { display: none; }
-/* 正文头这颗只在列表收起时出现，贴右边，别和分区头那颗箭头挤在一起。 */
-.nc-doc-head > .nc-rail-tab { margin-left: auto; }
-.nc-rail-tab:hover { color: var(--text); border-color: var(--line-strong); }
 .nc-doc-scroll { overflow: auto; min-height: 0; padding-inline: max(18px, calc((100% - 800px) / 2)); }
 
 .nc-empty {
