@@ -760,6 +760,33 @@ export function cleanRuns(repo: string, session = ""): ReviewState {
 
 const REVIEW_TIMEOUT_MS = 30 * 60_000;
 
+/**
+ * 一行输出都没有多久算这孩子卡住了。
+ *
+ * 正常跑着的 pi 最迟几秒就会吐 session/turn_start 或流式 message_update，所以 90 秒够判断
+ * 「它一句话都不说了」；但**工具在跑的时候不适用**（见 `REVIEW_TOOL_QUIET_MS`）。
+ * 测试用 `PI_WEB_REVIEW_SILENCE_MS` 把它压进秒级。
+ */
+export const REVIEW_SILENCE_MS = Number(process.env.PI_WEB_REVIEW_SILENCE_MS ?? 90_000) || 90_000;
+
+/**
+ * 有工具正在跑时的静默上限（默认是基础窗口的 8 倍，12 分钟）。
+ *
+ * 一条 `grep -rn "x" --include=* .` 在整仓上（含 node_modules、.git）实测安静跑 6 分 5 秒，
+ * 期间一行 stdout 都没有 —— 按 90 秒那条规则会把正常干活的孩子杀掉，面板只剩
+ * 「第 1 组的评审进程退出码 null」（D484）。工具的开始 / 结束 / 每段输出都会刷新计时，
+ * 所以这一条只用来兜「工具自己卡死」。
+ */
+export const REVIEW_TOOL_QUIET_MS = REVIEW_SILENCE_MS * 8;
+
+/** 沉默了该不该杀：有工具在跑就放宽到 `REVIEW_TOOL_QUIET_MS`。 */
+export function silenceLimit(toolsInFlight: number): number {
+  return toolsInFlight > 0 ? REVIEW_TOOL_QUIET_MS : REVIEW_SILENCE_MS;
+}
+
+/** 检查间隔：默认 5 秒（基础窗口的 1/18）；测试把窗口压短时跟着压。 */
+const SILENCE_TICK_MS = Math.max(25, Math.min(5_000, Math.floor(REVIEW_SILENCE_MS / 18)));
+
 /** 一个会话最多同时在评几条（D420）。数的是**会话**，不是仓库：换个仓库也共用这份额度。 */
 export const MAX_RUNS_PER_SESSION = 2;
 
@@ -1384,7 +1411,7 @@ export interface ChildResult {
 export function childWhy(res: Partial<ChildResult>): string {
   const own = String(res.error ?? "").trim();
   if (own) return own;
-  if (res.silent) return "90 秒没有任何输出";
+  if (res.silent) return `${Math.round(REVIEW_SILENCE_MS / 1000)} 秒没有任何输出`;
   return firstLine(String(res.stderr ?? "")) || `退出码 ${res.code ?? "-"}、输出 ${res.lines ?? 0} 行`;
 }
 
@@ -1790,6 +1817,8 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       let outLines = 0;
       let silent = false;
       let lastOut = Date.now();
+      /** 还没结束的工具调用（toolCallId）：有它在跑的时候不算「沉默」，工具本身可能几分钟不吐字。 */
+      const inFlight = new Set<string>();
       const touched = new Set<string>();
       let settled = false;
       const finishChild = (code: number | null) => {
@@ -1812,9 +1841,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           /* 已经退了 */
         }
       }, REVIEW_TIMEOUT_MS);
-      // 一行输出都没有超过 90 秒：正常跑着的 pi 最迟几秒就会吐 session/turn_start。
+      // 一行输出都没有超过 `silenceLimit()`：正常跑着的 pi 最迟几秒就会吐 session/turn_start。
+      // 有工具在跑时窗口放宽 —— 安静跑几分钟的 grep / find / git 是正常的干活，不是卡住（D484）。
       const silence = setInterval(() => {
-        if (Date.now() - lastOut < 90_000) return;
+        if (Date.now() - lastOut < silenceLimit(inFlight.size)) return;
         silent = true;
         clearInterval(silence);
         try {
@@ -1822,7 +1852,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
         } catch {
           /* 已经退了 */
         }
-      }, 5_000);
+      }, SILENCE_TICK_MS);
       const onAbort = () => {
         try {
           proc.kill();
@@ -1843,6 +1873,11 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           ev = JSON.parse(line);
         } catch {
           return;
+        }
+        // 工具在跑 = 它还活着：一条 grep / find / git 可以几分钟不吐字（D484）。
+        if ((ev?.type === "tool_execution_start" || ev?.type === "tool_execution_end") && typeof ev.toolCallId === "string") {
+          if (ev.type === "tool_execution_start") inFlight.add(ev.toolCallId);
+          else inFlight.delete(ev.toolCallId);
         }
         if (ev?.type === "tool_execution_start") {
           const rel = relativeTo(root, ev.args?.path || ev.args?.pattern || ev.args?.command || "");
@@ -1925,7 +1960,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     let lastChildWhy = "";
     /** 有哪几组一个字都没交回来：有它就说明覆盖不全，这次不能记成 done（哪怕别的组给了意见）。 */
     const unresolvedGroups: { group: number; why: string }[] = [];
-    let failed: { code: number | null; stderr: string; group: number } | null = null;
+    let failed: { why: string; group: number } | null = null;
 
     for (let i = 0; i < groups.length; i += 1) {
       if (signal.aborted) break;
@@ -1941,7 +1976,9 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       if (res.code !== 0) {
         // 子进程崩了（或守卫把它杀了）也照样以它自己报的原话为先：网关掉线时它可能先吐了
         // `EHOSTDOWN` 再非 0 退出，只报「退出码 N、stderr 首行」等于把原因丢了（D454 二轮评审意见 6）。
-        failed = { code: res.code, stderr: res.error || res.stderr, group: i + 1 };
+        // 没有原话时交给 childWhy 说清是哪一种：被沉默守卫杀掉的那种原来只剩「退出码 null」，
+        // 真因（它多久没说话）就丢了（D484）。
+        failed = { why: childWhy(res), group: i + 1 };
         plan[i].state = "failed";
         plan[i].finishedAt = new Date().toISOString();
         emitPlan();
@@ -1972,7 +2009,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
         res = await runChild(nudge);
         if (res.aborted) break;
         if (res.code !== 0) {
-          failed = { code: res.code, stderr: res.stderr, group: i + 1 };
+          failed = { why: childWhy(res), group: i + 1 };
           // 重试也挂掉依旧是「这一组失败」：不标就会在计划里一直挂着 running（落盘后失败详情会显示成进行中）。
           markGroupFailed(i, childWhy(res));
           break;
@@ -2033,7 +2070,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
         prTitle: run.prTitle,
         prHead: run.prHead,
         prBase: run.prBase,
-        error: firstLine(failed.stderr) || `第 ${failed.group} 组的评审进程退出码 ${failed.code}`,
+        error: `第 ${failed.group} 组失败：${failed.why}`,
         errorCode: "child_failed",
       });
       return;

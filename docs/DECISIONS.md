@@ -9774,7 +9774,25 @@ if (stop >= 0) {
 **代价 / 可改。** ①标签里的图片、视频、`<link>` 现在整只没了（连破图占位都没有）；真要让标签里的图片能用，得先定一套白名单（`data:` / 同源），不在这一版。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。③作者写的内联样式在标签里也失效（`FORBID_ATTR` 里有 `style`）。
 
 **验证。** `web/tests/mermaid-browser.mjs` 加三个 fence。①`flowchart LR` + `A["第一行<br>第二行"] --> B[好]`：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、`br` 计数 1（`<br>` 是正常排版，不许靠删掉它绕过解析失败）、两行字都在 —— 这是补自闭合那条兜底的钉子。②`flowchart LR` + 标签里一张带 `<colgroup>` 的表：`state=ok`、`colgroup` 计数 1、表格里的字还在 —— 少了名字左界这条就红（2026-11-30 自动评审第 1 条）。③四个节点分别带 `<img src>` / `<video src>` / `<link href>` / `<use href>`：`state=ok`、那些元素计数 0、`[src]/[srcset]/[poster]/[data]` 计数 0、标签外的字（甲丙丁）还在，并且 `page.route` 全程记录下来的外链请求数组为**空**（这一条是第 2 轮评审的钉子：`svgNode()` 那一层拦不住，只有 `dompurifyConfig` 能）。撤掉 `selfCloseVoidTags()` 这条兜底时 ① 的 `states` 变 `['ok','ok','error','error']`；撤掉 `dompurifyConfig` 时 ③ 红在元素计数与外链请求两条。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。
-## D484 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
+
+## D484 评审子进程的「沉默判活」按有没有工具在跑分两档；被守卫杀掉时把真因写进失败文案（用户 2026-11-30「评审失败了，先查一下原因」→ 查出来是它把正在跑长命令的子进程杀了）
+
+**决定。**
+
+- `bridge/src/review.ts` 的 `runChild()` 里，沉默守卫的窗口从写死的 90 秒改成 `silenceLimit(inFlight.size)`：没工具在跑还是 `REVIEW_SILENCE_MS`（默认 90 秒），有工具在跑放宽到 `REVIEW_TOOL_QUIET_MS`（默认 8 倍，12 分钟）。两道都可用 `PI_WEB_REVIEW_SILENCE_MS` 压下来（测试用 1 秒 / 8 秒）。
+- `inFlight: Set<toolCallId>` 由 stdout 事件流维护：`tool_execution_start` 加、`tool_execution_end` 删。检查间隔从写死的 5 秒改成 `min(5000, max(25, 窗口 / 18))` —— 默认还是 5 秒，压低窗口时跟着压。
+- 硬失败分支的原因从 `res.error || res.stderr` 改成 `childWhy(res)`，文案从「第 1 组的评审进程退出码 null」改成「第 1 组失败：90 秒没有任何输出」。`failed` 的类型也从 `{ code, stderr }` 收成 `{ why }`。
+
+**为什么。** 真机上四次失败（123.7s / 126.0s / 133.5s / 152.4s）都只差在「干活时长」，90 秒刚好卡在后面。复刻同一条 run（同 prompt、同 argv、同 model）跑通了：第 32.8 秒它起了一条 `grep -rn "FAKE_GH_ACCOUNTS" --include=* -l .`，之后 **339 秒 stdout 一行都没有**，这条工具 6 分 5 秒才结束，整轮 531.7 秒自己跑完、退出码 0 —— 不杀它就能出结果。90 秒那一刀砍在中间。审掉的是「安静跑着的 grep」，不是「卡死的进程」。
+
+**为什么不是把 90 秒整体调大。** 那 90 秒管的是另一种事：真卡死（网关不吐字、工具死锁）。整体调大等于让真卡死也等十几分钟，还看不出来。分档之后每一档各管一种：模型不说话 = 90 秒够；工具在跑 = 它迟早会说话，等它。只有这一档会合法地静默几分钟。
+
+**为什么不是只改文案。** 只改文案能让人看懂，但每次全仓 grep 起来都白跑一轮（真机上 8 分钟、一次 15 万 token）。真因是判活，不是文案；文案顺手一起改是因为它原来把 `silent` 这个唯一的线索丢了 —— `childWhy()` 早就会说「90 秒没有任何输出」，硬失败分支却用 `res.error || res.stderr` 绕过它，于是面板只剩「退出码 null」（Windows 上 `proc.kill()` 的 close 事件就是 `code=null, signal=SIGTERM`，实测过）。
+
+**代价 / 可改。** ①工具自己卡死时现在要等 12 分钟，不是 90 秒 —— 故意的：一条 grep 可以合法跑到 6 分钟，等不出心跳就只能按最长的一档兜。②真正干净的解法是让工具侧吐心跳（`tool_execution_update`），但 pi 的 grep / find 不吐；bash 吐的那点也要命令自己有输出。③12 分钟是拍的（基础窗口 × 8），真遇到更长的构建得再调 —— 有 `PI_WEB_REVIEW_SILENCE_MS` 这个口子。
+
+**验证。** `bridge/tests/review-connect-error-e2e.mjs` 加两个场景（都把窗口压到 1 秒）：①`tool-stall` —— 工具在途后安静 3 秒（3 倍基础窗口、低于工具窗口），整轮仍 `done`、这一组 `done`、假 pi 只起 1 次；②`idle-stall` —— 没工具、就是不说，1 秒后被杀，`status=failed`、`errorCode=child_failed`、文案匹配「没有任何输出」且不含「退出码 null」，且不重试。把 `silenceLimit(inFlight.size)` 退回 `REVIEW_SILENCE_MS` 重跑，①当场变红。`bridge/tests/review-unit.mjs` 加了 `silenceLimit(0/1/3)` 三档断言。`npm --prefix bridge run typecheck` 干净。
+## D485 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
 
 **现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
 
