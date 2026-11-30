@@ -6,6 +6,13 @@
 <!-- 写到 dfee34c4 · 2026-11-29 -->
 <!-- 下一批从这里往后读：git log --first-parent dfee34c4..origin/main；只读已合进 main 的，没合的不写。 -->
 
+## 未发布 · 运行中再发一句：消息会排进队，不再只弹一句英文（#804 D486）
+
+### 修复
+
+- agent 正在处理时又发一条消息，页面不再弹出 `Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.` 那行英文：桥发现这一轮其实在跑之后，会按发送时按下的那个键重发（Enter 插话、Alt+Enter 等这轮做完），消息进右栏的队列条 #804 D486
+- 桥不知道自己正在跑的那几种时候（换脑接管、接手终端里起的一轮、`agent_start` 落在两次连接之间）也一样；启动窗口里同一处误判导致的「消息被标成发送失败」不会再有 #804 D486
+
 ## 未发布 · 自动评审不再把「安静跑着的长命令」当卡死，挂了也说清是为什么（#802 D484）
 
 ### 修复
