@@ -703,6 +703,7 @@ export const en: Dict = {
   "pi 正在启动（加载扩展，通常几秒）…技能表随后到": "pi is starting up (loading extensions — usually a few seconds)… its skill list lands right after",
   "使用": "Use",
   "查看": "View",
+  "查看 SKILL.md": "View SKILL.md",
   "扩展提供的技能，本机没有它的 SKILL.md": "Provided by an extension — there is no SKILL.md on this machine",
   "技能注册成 /skill:名字": "Register skills as /skill:name",
   "技能说明": "Skill details",

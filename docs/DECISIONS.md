@@ -9817,3 +9817,22 @@ if (stop >= 0) {
 **代价 / 可改。** ①按路径找不到时要求 `key`（tag + class）在整栏里唯一；不唯一就不还原（宁可丢这次焦点，也不把按键喂给别的控件）。class 里带动态状态（`on` / `hit`）的控件兜底会失效，与 D481 同一个边界。②组字（IME）跨节点搬不过去：正在用输入法打一个词时恰好整栏重画，组字仍会断，这次只保已上屏的字与光标。③只保 `input` / `textarea`，`contenteditable` 的选区没接。④`refreshExecClock()` 每秒换「现在」卡时也会多一次 `setSelectionRange`，代价可忽略。
 
 **验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
+## D486 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
+
+**现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
+
+**决定。**
+
+- **只有技能行多一枚「查看」**：`commandItems()` 遇到 `source === "skill"` 时带上 `skill`（剥掉 `skill:` 前缀）与 `viewable`。行从 `button` 降成 `div.complete-row`（#462 的老账：按钮不能嵌按钮），行尾一枚 `button.complete-view`（`type=button`、`tabIndex=-1`、`onmousedown` 里 `preventDefault()` 保住输入框焦点），点了 `stopPropagation()` 之后 `void this.openPreview(\`skill:${item.skill}\`)`。键盘入口不加（↑↓ 还得是选命令），鼠标点就行。
+- **盘上没有 SKILL.md 的置灰**：`viewable === false` 时按钮 `disabled`，`title` 写「扩展提供的技能，本机没有它的 SKILL.md」；点了什么也不做。
+- **桥只认盘上文件**：`bridge/src/sessions.ts` 抽出 `onDiskNames()`（`skillsHere()` 的名字集合），#462 的面板（`skillInfos()`）与 #799 的菜单（`commandRows()`）共用这一把尺。`commands()` 现在是 `this.commandRows((await this.piCommands()) ?? this.diskCommands())` —— 页面自己发 `{type:"commands"}` 问一次也要带 `viewable`，否则会盖掉 `pushCommands()` 推下去的置灰态。无会话的兜底帧（`bridge/src/index.ts`）照 `sk.viewable` 填。
+- **「钉住」是菜单自己的状态**：`completePinned` 放在 App 上而不是 `this.complete` 里（`showComplete()` 每次重建那个对象）。置位之后 `input.onblur` 的 150ms 收尾直接 return，菜单不再一点外头就消失；`input.oninput`（一打字）与 `closeComplete()`（Esc、选中一行、菜单关）清位。切会话、切面板都不额外清 —— 菜单已经重建，残留的 true 只会让下一次 blur 白等一次。
+- **点查看时把那一行标成选中**：置 `complete.sel = index` 再 `paintComplete()`，否则鼠标停在「查看」上、菜单还开着，看不出现在指的是哪一行。设计书没写这一笔，是实现时补的小加法。
+- **看不算用**：`uses` 只在 `sendPrompt()` 里数，开预览不算（沿用 #462）。
+- **模板行（`source === "prompt"`）与内建命令不做**：`get_commands` 只回 `name` / `description` / `source`，模板没有路径；要看模板得再加一条按名字扫模板目录的桥语义（像 `skill:` 那样），留另一张票。
+
+**为什么不是另外两种。** ①「一直留着」—— 点完查看菜单永远不收，用户没在挑命令的时候也占着屏幕下半截，还得记着按 Esc。②「点了就关」—— 正是这次要消掉的来回：刚看完一个、想再挑一个，又得回来打一次 `/`。只在「按下查看」这一下钉住，别的任何输入都收，才既不多占、也不逼人重打。
+
+**代价 / 可改。** ①`viewable` 只对技能行有意义，`CommandRow` 上仍是可选字段，别的行 `undefined` 与 `true` 同义；②菜单里这枚按钮 40×20 左右，缩放 150% 或触屏上偏小（技能面板那枚是 22px 高的常规按钮）；③`.complete-pop` 在同一提交里补了 `z-index: 70`（和 `github-panel.css` 注释里「70 = 菜单档」对齐），否则预览面板（z-index 47，`.viewer.front` 47）会盖住钉住的菜单；④钉住态没有视觉提示（不换底色、不加图标），只靠「菜单还在」表达。
+
+**验证。** `bridge/tests/skill-view-ui.mjs` 的 G 段：整份清单里只有技能行带 `.complete-view`、`/skill:pan` 点「查看」后菜单还在 + 输入框没被改 + 预览渲染出技能正文、失焦不关、`/skill:second` 点开替换同一扇预览、预览「←」退回上一份、打字解除钉住、`/skill:pha` 置灰且 title 是那句说明、真用 `page.mouse.click()` 点一下置灰按钮（先拿 `elementFromPoint` 确认那一点下面就是那枚按钮，不然「点了没变」可能只是点空了）输入框不动、点行本身仍然是「使用」、Esc 收菜单、`/model` 与 `/to-notes` 一行「查看」都没有、连看两份之后使用次数仍是 0；`npm --prefix web run typecheck`（含 i18n 4735 键 × 3 语、viewport 守卫）与 `npm --prefix bridge run typecheck` 绿。

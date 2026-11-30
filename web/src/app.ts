@@ -843,8 +843,14 @@ export class App {
     sel: number;
     node: HTMLElement;
   } | null = null;
+  /**
+   * #799：`/` 菜单里点了技能行的「查看」，预览会拿走焦点 —— 菜单得留着，好接着挑下一个。
+   * 置起它，`input.onblur` 的「焦点走了就关」就跳过；重新输入或关菜单时清掉。放在 App 上而不是
+   * `this.complete` 里：`showComplete()` 每敲一个字都会把那一份整个重造。
+   */
+  private completePinned = false;
   /** pi's commands for the current session (get_commands), for the `/` menu. */
-  private piCommands: { sessionId: string; at: number; list: { name: string; description: string; source: string }[] } | null = null;
+  private piCommands: { sessionId: string; at: number; list: { name: string; description: string; source: string; viewable?: boolean }[] } | null = null;
   private fileQuerySeq = 0;
   /** A fork / clone is being done by pi (a throwaway child takes a second or two). */
   private branching = false;
@@ -14263,6 +14269,7 @@ export class App {
     this.pasteHost = pasteHost;
     box.append(pasteHost, input);
     input.oninput = () => {
+      this.completePinned = false; // #799：重新输入就是「换回普通补全」，别再钉住
       this.composerText = input.value;
       this.noteDraft();
       this.fitComposer();
@@ -14273,6 +14280,7 @@ export class App {
     input.onscroll = () => this.syncComposerFade();
     // A click on a suggestion blurs the field first: give the click time to land.
     input.onblur = () => setTimeout(() => {
+      if (this.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
       if (document.activeElement !== this.textarea) this.closeComplete();
     }, 150);
     input.onpaste = (ev) => {
@@ -18290,7 +18298,15 @@ export class App {
     const tagOf: Record<string, string> = { extension: tr("扩展"), prompt: tr("模板"), skill: tr("技能") };
     for (const c of this.piCommands?.list ?? []) {
       if (all.some((x) => x.label === `/${c.name}`)) continue;
-      all.push({ insert: `/${c.name} `, label: `/${c.name}`, desc: c.description, tag: tagOf[c.source] ?? c.source });
+      const isSkill = c.source === "skill";
+      all.push({
+        insert: `/${c.name} `,
+        label: `/${c.name}`,
+        desc: c.description,
+        tag: tagOf[c.source] ?? c.source,
+        // #799：技能行多带一份「能不能看」，桥上按同一套盘上扫描算好推过来（缺省当能看）。
+        ...(isSkill ? { skill: c.name.replace(/^skill:/, ""), viewable: c.viewable !== false } : {}),
+      });
     }
     return filterCommands(all, query);
   }
@@ -18326,13 +18342,17 @@ export class App {
       return;
     }
     c.items.forEach((item, i) => {
-      const row = el("button", `complete-row${i === c.sel ? " on" : ""}`) as HTMLButtonElement;
-      row.type = "button";
+      const cls = `complete-row${i === c.sel ? " on" : ""}`;
+      // #462 的规矩沿用到 #799：技能行里放了一个真按钮，按钮不能嵌按钮 —— 这一行只能用 div。
+      const row = item.skill ? el("div", cls) : (el("button", cls) as HTMLButtonElement);
+      if (row instanceof HTMLButtonElement) row.type = "button";
+      else row.tabIndex = -1;
       row.append(el("span", "complete-label", item.label));
       if (item.tag) row.append(el("span", "complete-tag", item.tag));
       if (item.desc) row.append(el("span", "complete-desc", item.desc));
       row.onmousedown = (ev) => ev.preventDefault(); // keep the caret in the textarea
       row.onclick = () => this.pickComplete(i);
+      if (item.skill) row.append(this.completeViewButton(item, i));
       c.node.append(row);
     });
     c.node.querySelector(".complete-row.on")?.scrollIntoView({ block: "nearest" });
@@ -18387,7 +18407,31 @@ export class App {
     this.fitComposer();
   }
 
+  /**
+   * #799：`/` 菜单技能行的「查看」。和技能面板的 `.sk-view` 走同一个出口（`skill:` 预览），
+   * 区别只有一处：点完菜单留着、并且钉住（`completePinned`），不影响「行本身 = 使用」。
+   */
+  private completeViewButton(item: CommandItem, index: number): HTMLButtonElement {
+    const btn = el("button", "complete-view") as HTMLButtonElement;
+    btn.type = "button";
+    btn.tabIndex = -1; // 键盘入口先不做：↑↓/Enter 仍是「使用」
+    btn.textContent = tr("查看");
+    btn.disabled = item.viewable === false;
+    btn.title = btn.disabled ? tr("扩展提供的技能，本机没有它的 SKILL.md") : tr("查看 SKILL.md");
+    btn.onmousedown = (ev) => ev.preventDefault(); // 别把 caret / 选区抢走（也盖住行的 mousedown）
+    btn.onclick = (ev) => {
+      ev.stopPropagation(); // 否则冒泡到行上，变成「使用」
+      if (!item.skill || item.viewable === false) return;
+      this.completePinned = true;
+      if (this.complete) this.complete.sel = index;
+      this.paintComplete();
+      void this.openPreview(`skill:${item.skill}`);
+    };
+    return btn;
+  }
+
   private closeComplete(): void {
+    this.completePinned = false;
     this.complete?.node.remove();
     this.complete = null;
   }
