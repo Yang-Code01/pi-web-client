@@ -9817,3 +9817,22 @@ if (stop >= 0) {
 **代价 / 可改。** ①按路径找不到时要求 `key`（tag + class）在整栏里唯一；不唯一就不还原（宁可丢这次焦点，也不把按键喂给别的控件）。class 里带动态状态（`on` / `hit`）的控件兜底会失效，与 D481 同一个边界。②组字（IME）跨节点搬不过去：正在用输入法打一个词时恰好整栏重画，组字仍会断，这次只保已上屏的字与光标。③只保 `input` / `textarea`，`contenteditable` 的选区没接。④`refreshExecClock()` 每秒换「现在」卡时也会多一次 `setSelectionRange`，代价可忽略。
 
 **验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
+
+## D486 「运行中再发一句」不再只回一句英文：桥认不出这一轮在跑时，照 pi 的话按插话重发（用户 2026-11-30 报「agent 正在处理时又发了一句，页面只弹出 `Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.`，消息既没发出去、也没排队」）
+
+**现状。** 桥的「这一轮在跑」只有一个来源：pi 的 `agent_start` 事件（`bridge/src/sessions.ts` 的 `state.running`）。它可能对不上：换脑接管、壳重启后桥重新拉起 `pi --mode rpc` 并接手一轮、桥接手不归它起的 pi、`agent_start` 正好落在两次连接之间。这时页面发下一句，桥按 `running === false` 裸发 `prompt`；pi 的 `_preparePrompt` 在 `isStreaming` 时抛 `Agent is already processing…`（`_isAgentRunActive` 在 `agent.prompt()` 之前就已置真），RPC 把它变成 `success:false` 的 response，`RpcChild.request` 因此 **reject**。
+
+`prompt()` 里本来就有一条「already processing → `setState({running:true})` → 按 `steer` 重发」的兜底，但它只认 `{ disposition: "handled", error }` —— 那种形状只有 pi 自己把一条就地处理掉并报错时才有，而「运行中裸发」走的是 reject。兜底因此是死代码，错误冒到 `bridge/src/index.ts` 的统一 catch，变成 `{ type: "notice", level: "error" }`：整页居中一行英文，消息既没发出去也没进队列。启动泵 `pumpBootQueue` 里同一处误判更糟 —— 它把拒绝 catch 成「进程死了」，把这条标红成 `pending: "failed"`。
+
+**决定。**
+
+- 抽 `Session.sendPrompt(message, userId, text, behavior, rpc)`：发一帧 prompt；**catch 到 `/already processing/i` 且这条原本没带 `streamingBehavior`** 时，`setState({ running: true })`（纠正桥自己的状态）、把这条登记进 `queuedUser`、再发一次并带上 `streamingBehavior: behavior`（Enter = `steer`、Alt+Enter = `followUp`，沿用发送时按下的那个键）。
+- 重发仍被判 `already processing` 时换中文提示；60 秒超时沿用原来那句「消息已经发出，但 60 秒内没等到 pi 确认…」（这时不能把 `queuedUser` 撤掉）；其它错误照旧上抛。
+- `prompt()` 与 `pumpBootQueue` 都走这一个入口。泵里不再把「pi 回绝」当「进程死了」：`rpc` 还活着就按 `refused` 标红、可重试；只有 `rpc.alive` 变假才 `failBoot(..., "boot")`。
+- `prompt()` 正常路径补上「`disposition !== "queued"` 就 `unqueueUser`」（原来只在重发路径里做，会留下陈旧条目，撤回时多退一条进编辑器）。
+
+**为什么不是「桥定时问 pi 还在不在跑」。** RPC 没有暴露运行态查询（`get_state` 不带它）；现造轮询只会在窗口期里多花一个往返，还可能撞上同一瞬间。真正的信号 pi 已经在拒绝里给了（「你该带 `streamingBehavior`」），照它说的重发一次就够。
+
+**代价 / 可改。** ①判据是错误文本里出现 `already processing`，pi 改文案就失效 —— 那也只是退回「报错」的旧行为，不会误发；改文案时要同步 `bridge/src/sessions.ts` 里那两处正则与 `bridge/tests/prompt-desync.mjs`。②重发那一刻这一轮可能刚好结束：pi 会单开一轮（`disposition: "started"`），这条仍按「插话」语义发出，人看到的是消息照常出现，`unqueueUser` 把它从右栏队列里摘掉。③只覆盖 `prompt`；`abortBash` / `compact` 等命令没有同类语义。
+
+**验证。** `bridge/tests/fixtures/fake-pi.mjs` 新开 `FAKE_PI_HIDE_START=1`（跑起来但不发 `agent_start`，把窗口钉住），`bridge/tests/prompt-desync.mjs` 复现：修复前页面上正好是那句英文、桩 pi 只收到一次被拒的记录；修复后第二句带 `behavior: "steer"` 交付、队列表里有它、没有 notice、桥的 `running` 被纠正为真。

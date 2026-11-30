@@ -2382,32 +2382,59 @@ export class Session extends EventEmitter {
       message.images = images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
     }
     if (message.streamingBehavior) this.queuedUser.push({ id: userId, text });
-    const res = await this.rpc.request<any>("prompt", { ...message }, 60000);
-    if (res?.disposition === "handled" && res?.error) {
-      const said = String(res.error);
-      // 换脑交接的竞态：页面以为这一轮结束了（running 没跟上），pi 却说还在跑。
-      // 把状态纠正过来，按「插话」再发一次 —— 用户看到的是消息照常发出去，而不是一句英文报错。
-      if (/already processing/i.test(said) && !message.streamingBehavior) {
-        this.setState({ running: true });
-        // 重发就是一条插话：先登记，steer 途中进程退出时才会走既有的排队失败路径。
-        this.queuedUser.push({ id: userId, text });
-        try {
-          const retry = await this.rpc.request<any>("prompt", { ...message, streamingBehavior: "steer" }, 60000);
-          if (retry?.disposition === "handled" && retry?.error) throw new Error(String(retry.error));
-          // 没进 pi 的队列（那条路已经结束，pi 单开了一轮）：撤回时别再把它算进去。
-          if (retry?.disposition !== "queued") this.unqueueUser(userId);
-          return;
-        } catch (err) {
-          // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
-          // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
-          if (/^timeout after /.test(String((err as Error)?.message ?? err))) {
-            throw new Error("消息已经发出，但 60 秒内没等到 pi 确认；它可能已经在队列里，先看右栏，别重复发送");
-          }
-          this.unqueueUser(userId);
-          throw err;
+    const res = await this.sendPrompt(message, userId, text, behavior);
+    // #198: 它带着插话标记却没进队列 = 那一轮在送出去的瞬间已经结束，pi 单开了新一轮。
+    // 这一条就不在队列里了，右栏不能说它还排着。
+    if (message.streamingBehavior && res?.disposition !== "queued") this.unqueueUser(userId);
+  }
+
+  /**
+   * 把一帧 prompt 交给 pi；pi 说「还在跑」时改按插话重发。
+   *
+   * pi 的 RPC 在 `session.prompt()` 抛错时回的是 `success:false`（rpc-mode.js 把抛错原样变成
+   * `success:false` 的 response），桥的 `RpcChild.request` 因此是 **reject**，不是
+   * `{ disposition: "handled", error }`。早先的兜底只认后一种，永远轮不到，于是桥的 `running`
+   * 一旦落后于 pi（换脑接管、接手别的进程起的一轮、`agent_start` 落在两次连接之间），人只会收到
+   * 一句 `Agent is already processing…` 的英文，消息也没排进去。
+   */
+  private async sendPrompt(
+    message: any,
+    userId: string,
+    text: string,
+    behavior: "steer" | "followUp",
+    rpc: RpcChild | null = this.rpc,
+  ): Promise<any> {
+    if (!rpc?.alive) throw new Error("会话没在运行");
+    try {
+      const res = await rpc.request<any>("prompt", { ...message }, 60000);
+      // 防御：要是哪天 pi 改成「就地报错」，也走下面同一条重发路。
+      if (res?.disposition === "handled" && res?.error) throw new Error(String(res.error));
+      return res;
+    } catch (err) {
+      const said = String((err as Error)?.message ?? err);
+      if (!/already processing/i.test(said) || message.streamingBehavior) throw err;
+      // pi 说它还在跑：把状态纠正过来，这条按发送时按下的那个键（Enter / Alt+Enter）重发。
+      this.setState({ running: true });
+      // 重发就是一条插话：先登记，steer 途中进程退出时才会走既有的排队失败路径。
+      this.queuedUser.push({ id: userId, text });
+      try {
+        const retry = await rpc.request<any>("prompt", { ...message, streamingBehavior: behavior }, 60000);
+        if (retry?.disposition === "handled" && retry?.error) throw new Error(String(retry.error));
+        // 没进 pi 的队列（那一轮在送出的瞬间结束了，pi 单开了一轮）：撤回时别再把它算进去。
+        if (retry?.disposition !== "queued") this.unqueueUser(userId);
+        return retry;
+      } catch (again) {
+        const why = String((again as Error)?.message ?? again);
+        // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
+        // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
+        if (/^timeout after /.test(why)) {
+          throw new Error("消息已经发出，但 60 秒内没等到 pi 确认；它可能已经在队列里，先看右栏，别重复发送");
         }
+        this.unqueueUser(userId);
+        // 极少见：重发时 pi 又说还在跑。别把第二句英文丢给人。
+        if (/already processing/i.test(why)) throw new Error("pi 还在忙这一轮，这条消息没能排进去；等它这一轮结束后再发一次");
+        throw again;
       }
-      throw new Error(said);
     }
   }
 
@@ -2544,13 +2571,13 @@ export class Session extends EventEmitter {
       this.markUserPending(next.id, "sent");
       let res: any;
       try {
-        res = await rpc.request<any>("prompt", { ...message }, 60000);
+        res = await this.sendPrompt(message, next.id, next.text, next.behavior, rpc);
       } catch {
-        // 交出去的那一刻 pi 死了：这一条和后面的一起算没发出去，人可以点「重试」再来一遍。
-        this.failBoot([next, ...this.bootQueue.splice(0)], "boot");
-        return;
-      }
-      if (res?.disposition === "handled" && res?.error) {
+        if (!rpc.alive || rpc !== this.rpc) {
+          // 交出去的那一刻 pi 死了：这一条和后面的一起算没发出去，人可以点「重试」再来一遍。
+          this.failBoot([next, ...this.bootQueue.splice(0)], "boot");
+          return;
+        }
         // pi 起来了但不收这一条（比如模型那头拒了）：同样的失败路 —— 保留、标红、可重试。
         this.failBoot([next], "refused");
         continue;
