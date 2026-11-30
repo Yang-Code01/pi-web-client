@@ -9755,3 +9755,21 @@ if (stop >= 0) {
 **代价 / 可改。** ①分区栏那颗 `«`（`.nc-nav-fold`）还是旧样式 —— 它是「收成 44px 图标条」的 rail 模式，不是隐藏，语义与这颗不同；要统一得先定 rail 用哪颗图标，这版没动。②账本视图里头部比之前空一截（开关藏了），标题会左移 8px 左右。③按下态沿用 `.icon-btn[aria-pressed="true"]` 的 `--faint`，收起时图标变淡，与主页面一致但不显眼。
 
 **验证。** `web/tests/notes-sheet-browser.mjs` 新增一段（初态 `aria-pressed=false` / `title=收起列表` / `aria-controls=notes-list` / 内有 svg 图标 → 点一下 `list-off` + `notes.list=closed` + `aria-pressed=true` + title 变展开 → 再点回来；`.nc-rail-tab` 计数为 0），并顺带修了这个文件在 origin/main 上本来就红的四处陈旧断言（`.fail-wrap` 第四个孩子、截图数 emoji 换 SVG、状态菜单 emoji 换 SVG、账本视图里 `.notes-console` 不再整块隐藏）。`npm run test:notes` 绿；`npm --prefix web run typecheck`（tsc + i18n 4734 键 × 3 语 + viewport 守卫 + 单元测试）绿。隔离实例上截图核对：展开 / 收起 / 悬停 / 账本四张，`.scratch/notes-toggle/shots/`。
+## D483 `/skill:` 调起的技能如果写着「Call the Skill tool」，交给 pi 的那一份在末尾补一句真实路径（用户 2026-11-30 截图「我使用了一个 skill。但是模型没有按照该 skill 的流程走下去，就直接修改了代码」→ 查出根因后选「本仓库侧：`/skill:` 发送时在 UI / 注入层加提示」）
+
+**现状。** `~/.agents/skills/grill-with-docs/SKILL.md` 的正文只有一行：`Call the Skill tool twice, for "grilling" and "domain-modeling".`。Claude Code 里有 `Skill` 工具，pi **没有** —— 模型看到这句话只能干瞪眼，于是「按自己的理解」直接开工：03:21:00 注入技能、03:21:21 第一个 thinking 里一个字都没提技能、03:24 问了两个实现细节就开始改代码。同一形态的还有 `grill-me`、`implement`、`retro`、`improve-codebase-architecture`、`wayfinder`（`~/.agents/skills` 下 6 个）。第二个问题是这些技能写 `disable-model-invocation: true`，pi 的 `formatSkillsForPrompt` 会把它们从 `<available_skills>` 里过滤掉，模型连 description 都看不到 —— 想「自己想不起来去读」也没戏。真正的失败点是**没加载**而不是「不遵守」：用户当晚指出后，模型 read 了 `grilling`，随后就按设计树连问了 5 轮 ask_user_question。
+
+**决定。**
+
+- **桥补一句，不改 pi 包、不改技能文件。** `bridge/src/skillcompat.ts` 的 `skillCompatText()` 挂在 `sessions.prompt()`（以及 boot 期的 `pumpBootQueue()`）上：文本以 `/skill:<name>` 开头、且该 SKILL.md 正文命中 `/\bSkill\s+tool\b/i` 时，在末尾补 `（pi 环境说明：…上面这份技能正文里的 \`Skill\` 工具在 pi 里不存在 —— pi 的「加载技能」就是用 read 工具读技能的 SKILL.md。…）`。
+- **补在末尾，因为只能补在末尾。** pi 的 `_expandSkillCommand` 要求 `/skill:` 在开头，注入只能落进 args（它会把 args 原样贴在 `</skill>` 之后）—— 而末尾正好贴着模型要执行的下一句动作。
+- **只救「引用 Skill 工具」的技能。** 正文没提这个工具的一个字节不加（`grilling`、`domain-modeling` 这类完全不动），不给所有技能塞一段噪音。
+- **把被点名的技能换成盘上真实路径。** 只在提到 Skill 工具的那一行里取引号内的小写名字（`` ` `` 与 `"` 都认，retro 用反引号），且必须是 `scanSkillEntries()` 里真实存在的技能：`improve-codebase-architecture` 同一段还写着 `don't drift into "component," "service," "API,"`，靠「确实是个技能」这一层筛掉；一个都没解析到时退回一句通用说明（告诉模型去 `<available_skills>` 的 `<location>` 里按名字找）。
+- **气泡只看人打的字。** pi 会把注入段一起存进会话文件，所以 `sessionfile.skillExpansion()` 折 `/skill:` 时用 `stripSkillCompat()` 剥掉（`lastIndexOf("（pi 环境说明：")` 之后切掉再 trim）—— 气泡、标题、`normalizeUserText` 的撤回匹配都仍是 `/skill:grill-with-docs`。
+- **默认开，设置里可关**：`web.skillCompatHint`（设置 → 工具，只认全局 settings.json，只有显式 `false` 才关；读不到 / 坏 JSON 兜底开）。改了立即生效，桥每次发 prompt 现读。
+
+**为什么不是另外三条。** ①改 pi 的 dist（给 pi 真加一个 `Skill` 工具）：那是别人的包，热部署一升级就没了，也没人会去维护第二份「读技能」的实现。②改技能文件（把 `Call the Skill tool …` 换成本机的绝对路径）：6 个技能都是用户自己的资产，跨机器路径不同，且下一个人复制粘贴还是会写「Call the Skill tool」。③只在网页端提示气泡上画一行「这个技能需要手动加载」：气泡是给眼睛看的，而这里卡住的是模型。
+
+**代价 / 可改。** ①每次 `/skill:` 都要扫一遍技能目录（几十个小 SKILL.md，只为找到那个正文）：一条路径一次，没加缓存。②会多花一点上下文（一句说明 + 被点名技能的路径，实测百字级）。③「技能确实存在」这个判据意味着技能没装到本机时只能给通用说明 —— 这反而是对的，装不上的技能读也读不了。④`stripSkillCompat` 依赖注入段固定开头；以后改文案要同步改那个常量（`SKILL_NOTE_HEAD`），否则气泡里会多出一段。
+
+**验证。** `bridge/tests/skill-compat-unit.mjs` 22 条（只写 Skill 工具才注入、两个名字换成真实路径、教的是 read、正文没提就一个字节不加、非 `/skill:` 不动、开关关掉不动、反引号写法、散文引号词不误判、没装到时给通用说明、用户自己打的字在前、`stripSkillCompat` 两种还原、注入段不进气泡、开关读设置四种情形）挂在 `npm run test:skill-compat`。`npm run typecheck`（tsc + i18n 4736 键 × 3 语 + viewport 守卫 + 单元测试）绿。
