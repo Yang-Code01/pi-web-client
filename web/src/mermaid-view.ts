@@ -37,18 +37,30 @@ export function mermaidTheme(theme: string | undefined): "default" | "dark" {
   return isTheme(theme) && themeInfo(theme).light ? "default" : "dark";
 }
 
+/**
+ * 标签里的 HTML 是文档内容（可能是 AI 输出、粘来的文本），`securityLevel: "strict"` 下的 DOMPurify
+ * 只清事件与 `<script>`：`<img src>` / `<video src>` / `<link href>` / `<use href>` 这类照样放行，
+ * 而请求是在** mermaid 量标签尺寸的时候就发了**，比 `svgNode()` 早得多 —— 地址只能在这一层掐掉。
+ * 作者写的 `style` 也一并禁：`background:url(…)` 与 `<img>` 是同一条泄露面。
+ * 默认那套 `FORBID_TAGS: ["style"]` 在被覆盖后不会合并，所以照样列上。
+ */
+const DP_CONFIG = {
+  FORBID_TAGS: ["style", "img", "video", "audio", "source", "track", "iframe", "embed", "object", "link", "image", "use"],
+  FORBID_ATTR: ["style", "src", "srcset", "poster", "data"],
+};
+
 /** 主题变了才 initialize：mermaid 的配置是全局的，每个围栏重复配一遍纯属浪费。 */
 function ensureInit(mermaid: MermaidApi): void {
   const theme = mermaidTheme(document.documentElement.dataset.theme);
   if (initedTheme === theme) return;
-  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme });
+  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme, dompurifyConfig: DP_CONFIG });
   initedTheme = theme;
 }
 
 /**
- * mermaid 的标签是 HTML（`htmlLabels` 默认开），`<img>` / `<br>` 这类 void 元素按 HTML 写法输出、
+ * mermaid 的标签是 HTML（`htmlLabels` 默认开），`<br>` / `<hr>` 这类 void 元素按 HTML 写法输出、
  * 不带自闭合斜杠。整段 SVG 当 XML 解析时这就是「标签没闭合」（`Opening and ending tag mismatch:
- * img line 1 and p`），parsererror 一来整张图就没了。补成 `<img …/>` 再解析即可；只碰这十几个
+ * br line 1 and p`），parsererror 一来整张图就没了。补成 `<br …/>` 再解析即可；只碰这十几个
  * void 标签（名字后面必须跟空白 / `/` / `>`，否则 `<colgroup>` 会被当成 `<col>` 改写掉），
  * 属性值里的引号与 `>` 都按引号 eat 掉，不会截断在错的地方。
  */
@@ -65,13 +77,7 @@ export function svgNode(svg: string): SVGSVGElement | null {
     const root = parsed.documentElement;
     if (!root || root.nodeName.toLowerCase() !== "svg" || parsed.getElementsByTagName("parsererror").length) return null;
     const node = document.importNode(root, true);
-    if (!(node instanceof SVGSVGElement)) return null;
-    // 标签里的 <img src=…> 会真的发请求（strict 只清事件、不删地址）：拿掉地址，元素本身留着。
-    for (const img of node.querySelectorAll("img")) {
-      img.removeAttribute("src");
-      img.removeAttribute("srcset");
-    }
-    return node;
+    return node instanceof SVGSVGElement ? node : null;
   };
   // 先按原样解析（绝大多数图本来就合法）；只有解析不了才动字符串，不给正常输出做无谓改写。
   return parse(svg) ?? parse(selfCloseVoidTags(svg));
