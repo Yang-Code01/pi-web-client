@@ -35,6 +35,9 @@ import {
   expectRepoMismatch,
   cancelReview,
   childWhy,
+  REVIEW_SILENCE_MS,
+  REVIEW_TOOL_QUIET_MS,
+  silenceLimit,
   clip,
   noOutputMessage,
   readChildEvent,
@@ -1211,6 +1214,16 @@ check("childWhy：没原话才退到沉默/退出码", () => {
   assert.equal(childWhy({ error: "", silent: true, stderr: "", code: null, lines: 0 }), "90 秒没有任何输出");
   assert.equal(childWhy({ error: "", silent: false, stderr: "boom\nmore", code: 1, lines: 3 }), "boom");
   assert.equal(childWhy({ error: "", silent: false, stderr: "", code: 0, lines: 37 }), "退出码 0、输出 37 行");
+});
+
+// D484：真机那次全仓 grep 安静跑了 6 分 5 秒（一行输出都没有），90 秒一刀切会把正常干活的子进程杀掉，
+// 面板只剩「第 1 组的评审进程退出码 null」。有工具在跑就放宽，没工具才按基础窗口。
+check("沉默判活：没工具 90 秒，有工具在跑放宽到 12 分钟", () => {
+  assert.equal(REVIEW_SILENCE_MS, 90_000);
+  assert.equal(REVIEW_TOOL_QUIET_MS, 720_000);
+  assert.equal(silenceLimit(0), 90_000);
+  assert.equal(silenceLimit(1), 720_000);
+  assert.equal(silenceLimit(3), 720_000);
 });
 
 check("unreachable：只认「连不上」，单次请求的瞬时毛病留给重试", () => {
