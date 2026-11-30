@@ -5306,7 +5306,7 @@ async function main(): Promise<void> {
             const session = sessions.get(sessionId);
             const commands = session
               ? await session.commands()
-              : (await sessions.skillsFor(sessionId, msg.cwd ? String(msg.cwd) : undefined)).map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill", viewable: true }));
+              : (await sessions.skillsFor(sessionId, msg.cwd ? String(msg.cwd) : undefined)).map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill", viewable: sk.viewable !== false }));
             send({ type: "commands", sessionId, commands });
             return;
           }

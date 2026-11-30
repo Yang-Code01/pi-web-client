@@ -352,6 +352,11 @@ try {
   check((await page.locator(".viewer").count()) === 1, "预览只有一扇，换掉了上一份");
   check((await menu.count()) === 1, "连看第二个时菜单仍钉住");
 
+  // 预览自己的「←」能退回上一份（历史栈照旧走 pushStep）：连看两份之后退回去还是第一份的正文。
+  await page.locator(".viewer .viewer-nav button").first().click();
+  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"), 10000, "「←」退回 panel-skill");
+  check((await menu.count()) === 1, "点预览的「←」不会把钉住的菜单收掉");
+
   // 打字解除钉住：这之后失焦 150ms 就该关
   await textarea.click();
   await textarea.type("x");
@@ -386,6 +391,12 @@ try {
   await until(async () => (await menu.count()) === 1, 3000, "菜单还开着");
   await page.keyboard.press("Escape");
   await until(async () => (await menu.count()) === 0, 3000, "Esc 关掉钉住的菜单");
+
+  // 看不算用：连着看了两份 SKILL.md，两个技能的计数都还是 0。
+  const usageAfterViews = fs.existsSync(usageFile) ? JSON.parse(fs.readFileSync(usageFile, "utf8")) : {};
+  for (const name of ["panel-skill", "second-skill"]) {
+    check((Number(usageAfterViews[name]?.count) || 0) === 0, `看不算用：${name} ${JSON.stringify(usageAfterViews[name] ?? null)}`);
+  }
 
   await ctx.close();
 } catch (e) {

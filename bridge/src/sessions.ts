@@ -2967,11 +2967,19 @@ export class Session extends EventEmitter {
     return rankSkills(scanSkills(this.state.cwd || process.cwd()));
   }
 
+  /**
+   * 盘上技能名集合：能不能看只有这一把尺 —— #462 的技能面板（`skillInfos`）与 #799 的 `/` 菜单
+   * （`commandRows`）都从这里取，别在两处各算一遍 `skillsHere()`。
+   */
+  private onDiskNames(): Set<string> {
+    return new Set(this.skillsHere().map((s) => s.name));
+  }
+
   /** pi 报的技能清单；「查看」能不能点按盘上的同一份扫描算（#462）。 */
   private skillInfos(all: PiCommand[]): SkillInfo[] {
     // #462：pi 的清单里也有盘上没有文件的（扩展自己带进来的技能）。两边认的是同一个名字（frontmatter
     // 的 `name:`，没有就用目录名），对得上就能开它那份 SKILL.md。
-    const onDisk = new Set(this.skillsHere().map((s) => s.name));
+    const onDisk = this.onDiskNames();
     const list: SkillInfo[] = [];
     for (const c of all) {
       if (c.source !== "skill") continue;
@@ -3026,7 +3034,7 @@ export class Session extends EventEmitter {
    * 同名的那份 SKILL.md），这里算好一起推过去，别让页面自己猜。
    */
   private commandRows(all: PiCommand[]): CommandRow[] {
-    const onDisk = new Set(this.skillsHere().map((s) => s.name));
+    const onDisk = this.onDiskNames();
     return all.map((c) => {
       if (c.source !== "skill") return c;
       const name = c.name.replace(/^skill:/, "");
