@@ -1822,7 +1822,8 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
 .modal input { padding: 12px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-family: var(--mono); }
 
 /* D232 / D460: 长参数 / 子代理步骤详情的对话框。遮罩与窗体材质由 mac.css 的
-   `[data-mac-surface="window"]` 负责（openArgsDialog 走 overlay() 打的 window 标记），这里只管窗口
+   `[data-mac-surface="window"]` 负责（openArgsDialog 走 `openModalShell()` → `markSurface()` 打的
+   window 标记），这里只管窗口
    里面怎么排：一条工具栏（工具徽章 + 标题 / 耗时 + 复制 / ✕）、一行事实胶囊、剩下都是代码纸面。
    正文按真文本铺开（不再是一段 JSON），所以等宽字体给到 12.5px / 1.7 —— 11px 的旧尺寸读长命令太挤。 */
 .argdialog-panel { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(720px, 100%); max-height: min(calc(var(--vh1) * 84), 760px); overflow: hidden; border-radius: 14px; }
@@ -1859,6 +1860,46 @@ button.exec-now-tool:hover .exec-now-open, button.exec-now-child:hover .exec-now
   background: var(--sunken); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
   color: var(--text); font: 12.5px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: break-word; tab-size: 2;
 }
+
+/* D481：「思考中 · 已 N 字」这一行可点，点开是阅读框（不是 D460 那扇参数窗 —— 思考是要读的正文）。
+   入口沿用工具行的约定：整行 button + 右侧 ⤢ + 悬停变色，`aria-haspopup=dialog`。 */
+/* 这一行恒为按钮（`execThinkLine` 只产 button）：手型光标直接给，不再有「不可点的 div」那一态。 */
+.exec-now-think { width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: 4px; cursor: pointer; }
+.exec-now-think:hover .exec-think-label { color: var(--text); }
+.exec-now-think:hover .exec-now-open { color: var(--accent); }
+.exec-now-think:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.exec-think-label { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 阅读框：壳与「参数」窗同档（同一个 `.argdialog-head` 工具栏、同一档玻璃材质），只换正文排版与底部一行。 */
+.thinkdialog-panel { width: min(760px, 100%); max-height: min(calc(var(--vh1) * 84), 820px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.thinkdialog-body { padding: 16px 20px 18px; }
+/* 正文自己能拿焦点（Tab 得过去、PageDown 才滚得动）：键盘走到它时给一圈看得见的内描边。 */
+.thinkdialog-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0; }
+.think-text { width: 100%; max-width: 60ch; margin: 0 auto; color: var(--text); font: 13.3px/1.75 var(--sans); }
+/* 段内换行原样保留（模型的思考里常有短行对齐的片段），长串不留着横向撑开。 */
+.think-p { margin: 0 0 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.think-p:last-child { margin-bottom: 0; }
+.think-caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -0.16em; background: var(--accent); animation: think-blink 1.05s steps(2, start) infinite; }
+@keyframes think-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .think-caret { animation: none; } }
+/* 「跟随最新」：开着时是强调色 + 一颗实心点，暂停时只留灰色描边。 */
+.thinkdialog-follow { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 0.5px solid var(--mac-control-line); background: var(--mac-control); color: var(--dim); font: 500 11.5px/1 var(--sans); cursor: pointer; }
+.thinkdialog-follow[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-dim); }
+.thinkdialog-follow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.thinkdialog-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.35; }
+.thinkdialog-dot.on { opacity: 1; }
+.thinkdialog-foot { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 12px; border-top: 0.5px solid var(--mac-glass-line); }
+.thinkdialog-facts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.thinkdialog-jump {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; height: 24px; padding: 0 10px;
+  border-radius: 999px; border: 0.5px solid var(--mac-control-line); background: var(--mac-control); color: var(--text);
+  font: 500 11.5px/1 var(--sans); cursor: pointer;
+}
+.thinkdialog-jump:hover { filter: brightness(1.06); }
+/* `[hidden]` 的 UA 规则是 `display: none`，优先级跟上面那条单类选择器一样 —— 不显式写回来，
+   作者样式会把「跳到底部」永远显示出来（探针第一版就是这么绿的）。 */
+.thinkdialog-jump[hidden] { display: none; }
+.thinkdialog-jump:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------------------------------------------------------------- desktop */
 /* 桌面三栏。判据不是视口宽度，而是「有效宽度」= 视口 / 字号缩放：`#app` 上挂着 zoom，

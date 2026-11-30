@@ -312,6 +312,41 @@ async function turn(text) {
     out({ type: "agent_end", messages: [], willRetry: false });
     return;
   }
+  if (text.startsWith("THINKDIALOG")) {
+    // D481：一段带空行的思考，边吐边停 —— 「现在」卡上「思考中 · 已 N 字」那一行点开要能看到全文。
+    // 吐完之后故意赖着不走（一直是「思考中」），好让探针有稳定的窗口去断言「跟随 / 暂停 / 跳到底部」；
+    // 到点才收尾，收尾之后卡片变成「空闲 + 上一轮思考」。
+    const paras = [
+      "Let's check around 1480-1560 and 3320-3340 to confirm the offset is consistent.",
+      "如果 exec-now-summary 只留最后 120 个字，用户看到的就是断掉的一句 —— 得把整轮缓冲下来，带一个上限。",
+      "两处选择：app 里留缓冲，或者让桥补一个 thinking.tail。前者不动协议，先试它。",
+    ];
+    out({ type: "message_start", message: assistant("") });
+    for (const [index, para] of paras.entries()) {
+      const chunk = `${index ? "\n\n" : ""}${para}`;
+      for (let at = 0; at < chunk.length; at += 12) {
+        if (abortRequested) break;
+        out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: chunk.slice(at, at + 12) } });
+        await sleep(100);
+      }
+    }
+    const thinking = paras.join("\n\n");
+    // 12 秒而不是 6 秒：探针要在「还在流」的窗口里点开关、量滚动位置，机器慢一点 6 秒不够，
+    // 一旦这一轮先结束、窗被冻住，「跳到底部」就再也长不出来了。
+    const until = Date.now() + 12000;
+    while (!abortRequested && Date.now() < until) await sleep(100);
+    out({ type: "message_end", message: assistant("", { content: [{ type: "thinking", thinking }], stopReason: "toolUse" }) });
+    // 思考接着说一句工具调用：这一段思考到头了，开着的那扇阅读框必须当场冻住
+    //（光标与「跟随最新」退场、正文留在原地）—— D481 复审第 2 条就是这么发现的。
+    const args = { command: ["cd /tmp", "for i in 1 2 3 4 5 6 7 8; do", "  echo \"step $i\"", "  sleep 0.2", "done"].join("\n"), cwd: "/tmp", description: "想完就动手" };
+    out({ type: "message_start", message: assistant("") });
+    out({ type: "message_end", message: assistant("", { content: [{ type: "toolCall", id: "call-think-bash", name: "bash", arguments: args }], stopReason: "toolUse" }) });
+    out({ type: "tool_execution_start", toolCallId: "call-think-bash", toolName: "bash", args });
+    for (let i = 0; i < 15 && !abortRequested; i += 1) await sleep(100);
+    out({ type: "tool_execution_end", toolCallId: "call-think-bash", toolName: "bash", isError: false, result: "step 1 …" });
+    out({ type: "agent_end", messages: [], willRetry: false });
+    return;
+  }
   if (text.startsWith("BGCHILD")) {
     const runId = process.env.FAKE_PI_CHILD_RUN_ID || `del_fake_${process.pid}`;
     const root = path.join(os.tmpdir(), "acp-delegate");

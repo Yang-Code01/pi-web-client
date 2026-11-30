@@ -219,6 +219,108 @@ try {
   check("Escape closes the child step dialog", (await page.locator(".argdialog").count()) === 0);
   await childToggle.click();
   check("child plan badge remains visible when collapsed", (await page.locator(".exec-subagent-plan").last().innerText()) === "计划 2/2");
+  // D481：「思考中 · 已 N 字」点开是**阅读框**（无衬线正文 / 跟随最新 / 跳到底部），不是参数窗；
+  // 跑完之后那张卡上还留一个「上一轮思考」的入口，点开读到的是落定的全文。
+  socket.send(JSON.stringify({ type: "prompt", sessionId, text: "THINKDIALOG" }));
+  const thinkRow = page.locator(".exec-now .exec-now-think").first();
+  await thinkRow.waitFor({ timeout: 20000 });
+  // 摘要那一行（`.exec-now-summary`）要等有句子才出现，卡的高度会跟着多一行 —— 量高度前先等它到场。
+  await page.locator(".exec-now .exec-now-summary").waitFor({ timeout: 20000 });
+  check("the thinking line is an openable row", await thinkRow.evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-haspopup") === "dialog" && node.querySelector(".exec-now-open") !== null));
+  await thinkRow.click();
+  await page.waitForSelector(".thinkdialog", { timeout: 5000 });
+  // 流式时「现在」卡的正文每秒都在变（摘要、子代理行），卡高不可比 —— 这里守的是 D232 的不变量：
+  // 点开**不许把正文塞回卡里**，读全文只在模态里。
+  check("opening the reader does not expand the now card in place", (await page.locator(".exec-now .think-text, .exec-now .argdialog-body").count()) === 0);
+  check("the reader reads as prose, not the mono args paper", (await page.locator(".thinkdialog .argdialog-text").count()) === 0
+    && (await page.locator(".thinkdialog .think-p").count()) >= 1
+    && await page.locator(".thinkdialog .think-text").evaluate((node) => getComputedStyle(node).fontFamily.toLowerCase().includes("mono") === false));
+  // 开窗要把**已经流出的那半段**一起交进来：只覆盖「开窗后新到的 delta」的话，空正文也能过上面那条
+  //（`paint()` 无论如何都会挂一个空尾段）。所以拿卡片上写的字数当尺子量一次正文长度。
+  const charsAtOpen = Number((/已 ?([\d,]+) 字/.exec(await thinkRow.innerText())?.[1] ?? "0").replace(/,/g, ""));
+  const handedOver = ((await page.locator(".thinkdialog .think-text").evaluate((node) => node.textContent ?? "")).length);
+  check("the reader is handed the text that already streamed", charsAtOpen > 0 && handedOver >= charsAtOpen - 20, `${charsAtOpen} 字 → ${handedOver} 字符`);
+  check("a streaming reader is marked live (caret + follow pressed)", (await page.locator(".thinkdialog .think-caret").count()) === 1
+    && await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "true"));
+  const thinkSub = await page.locator(".thinkdialog .argdialog-sub").innerText();
+  check("the reader labels chars and seconds", /\d+ 字 · \d+\.\d 秒/.test(thinkSub), thinkSub);
+  // 跟随 / 暂停：先点那颗开关（暂停是确定态），再撑高正文、滚上去，验证「跳到底部」与滚动位置。
+  await page.locator(".thinkdialog-follow").click();
+  check("the follow switch pauses on click", await page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed") === "false"));
+  const scrollBox = page.locator(".thinkdialog .argdialog-body");
+  const followPressed = () => page.locator(".thinkdialog-follow").evaluate((node) => node.getAttribute("aria-pressed"));
+  // 正文短的时候滚不动：塞一块「不许缩」的占位把纸面撑高（flex 列里 height 会被压扁）。
+  await scrollBox.evaluate((node) => {
+    const filler = document.createElement("div");
+    filler.style.flex = "0 0 600px";
+    node.append(filler);
+  });
+  // 用真滚轮滚到底（程序式设 scrollTop 会被合并、偶尔不派发 scroll 事件）：到底了跟随自己回来。
+  for (let i = 0; i < 10 && (await followPressed()) !== "true"; i += 1) {
+    await scrollBox.hover();
+    await page.mouse.wheel(0, 400);
+    await sleep(150);
+  }
+  const backToBottom = await scrollBox.evaluate((node) => ({ top: Math.round(node.scrollTop), height: node.scrollHeight, client: node.clientHeight }));
+  check("scrolling back to the bottom resumes the follow on its own", (await followPressed()) === "true", JSON.stringify(backToBottom));
+  // 再真的往上滚：位置一变，跟随停、露出「跳到底部」。
+  // 流还在走，偶尔会有一颗 delta 抢在 scroll 事件之前把位置拉回底部 —— 那就再滚一次，
+  // 直到「暂停」真的立住（真人也一样，滚一下没停住就再滚一下）。
+  for (let i = 0; i < 12 && (await followPressed()) === "true"; i += 1) {
+    await scrollBox.hover();
+    await page.mouse.wheel(0, -120);
+    await sleep(150);
+  }
+  await sleep(200);
+  const pausedTop = await scrollBox.evaluate((node) => node.scrollTop);
+  const boxMetrics = await scrollBox.evaluate((node) => ({ height: node.scrollHeight, client: node.clientHeight, top: node.scrollTop }));
+  check("scrolling up pauses the follow and offers the jump", (await followPressed()) === "false"
+    && (await page.locator(".thinkdialog-jump").isVisible()), JSON.stringify(boxMetrics));
+  await sleep(500);
+  check("a paused reader stays where the user left it", (await scrollBox.evaluate((node) => node.scrollTop)) === pausedTop, `scrollTop=${pausedTop}`);
+  await page.locator(".thinkdialog-jump").click();
+  await sleep(150);
+  check("jump-to-bottom resumes the follow", (await followPressed()) === "true"
+    && (await page.locator(".thinkdialog-jump").isHidden()));
+  // 三个段落是按空行切出来的（前两段定稿、最后一段还在长）。
+  await page.waitForFunction(() => document.querySelectorAll(".thinkdialog .think-p").length >= 3, null, { timeout: 20000 });
+  check("blank lines split the thinking into paragraphs", (await page.locator(".thinkdialog .think-p").count()) >= 3);
+  check("everything behind the thinking reader is inert", await page.evaluate(() => {
+    const scrim = document.querySelector(".thinkdialog");
+    const peers = [...(scrim?.parentElement?.children ?? [])].filter((node) => node !== scrim);
+    return peers.length > 0 && peers.every((node) => node.hasAttribute("inert"));
+  }));
+  // 这一段思考说完就转去跑工具：开着的窗必须当场冻住（光标与「跟随最新」退场、正文留在原地），
+  // 不能一边闪着光标一边字数秒数都不再动（D481 复审第 2 条）。
+  await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-tool") !== null, null, { timeout: 30000 });
+  const frozenWhileOpen = await page.evaluate(() => {
+    const scrim = document.querySelector(".thinkdialog");
+    return {
+      caret: scrim?.querySelectorAll(".think-caret").length ?? -1,
+      follow: scrim?.querySelectorAll(".thinkdialog-follow").length ?? -1,
+      text: scrim?.querySelector(".think-text")?.textContent ?? "",
+    };
+  });
+  check("the reader freezes the moment the thinking stretch ends", frozenWhileOpen.caret === 0 && frozenWhileOpen.follow === 0
+    && frozenWhileOpen.text.includes("thinking.tail"), JSON.stringify({ ...frozenWhileOpen, text: undefined }));
+  await page.locator(".thinkdialog .argdialog-close").click();
+  check("the close button dismisses the thinking reader", (await page.locator(".thinkdialog").count()) === 0);
+
+  // 这一轮跑完：卡片变回「空闲」，但留一行「上一轮思考 · N 字」，点开是全量、冻结的正文。
+  await page.waitForFunction(() => document.querySelector(".exec-now .exec-now-think")?.textContent?.includes("上一轮思考"), null, { timeout: 40000 });
+  const idleRow = page.locator(".exec-now .exec-now-think").first();
+  check("after the round the card keeps a way back to the thinking", (await idleRow.innerText()).includes("字"));
+  // 空闲卡是静态的，这里才比得动高度：点开阅读框不该让卡自己长高。
+  const idleCardHeight = (await page.locator(".exec-now").boundingBox())?.height ?? 0;
+  await idleRow.click();
+  await page.waitForSelector(".thinkdialog", { timeout: 5000 });
+  check("the idle card keeps its height while the reader is up", ((await page.locator(".exec-now").boundingBox())?.height ?? 0) === idleCardHeight, `${idleCardHeight}`);
+  check("a finished reader has no follow button and no caret", (await page.locator(".thinkdialog-follow").count()) === 0
+    && (await page.locator(".thinkdialog .think-caret").count()) === 0);
+  const frozenText = await page.locator(".thinkdialog .think-text").innerText();
+  check("the finished reader shows the whole thinking text", frozenText.includes("thinking.tail") && frozenText.includes("exec-now-summary"), frozenText.slice(0, 120));
+  await page.keyboard.press("Escape");
+  check("Escape dismisses the thinking reader and leaves the panel on screen", (await page.locator(".thinkdialog").count()) === 0 && (await page.locator(".exec-now").count()) === 1);
   socket.send(JSON.stringify({ type: "prompt", sessionId, text: "NOWARGS" }));
   // 子代理那轮还在推更新，面板会重渲染；等「现在」卡真换上 ask_user_question 那一行再量。
   await page.waitForFunction(() => {

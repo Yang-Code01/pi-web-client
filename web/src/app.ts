@@ -19,6 +19,9 @@ import { ghAccountPair } from "./github-shared.ts";
 import { refreshGithubCards } from "./github-cards.ts";
 import { githubFeature } from "./github-settings.ts";
 import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
+import { openModalShell } from "./modalshell.ts";
+import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
+import { hasThinkingText } from "./thinktext.ts";
 import { HL_MAX_BYTES, highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
@@ -202,6 +205,13 @@ const WS_CREATE_DIR_CAP = "ws.create.dir";
 /** #278：桥的 hello `caps` 里表示「ws.resolve 能把子目录 / worktree 折回已有组」。旧桥没有这项。 */
 const WS_RESOLVE_DIR_CAP = "ws.resolve.dir";
 const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
+/**
+ * D481：对话框读的那份思考正文的上限（字符）。一轮思考通常几千字，256 KB 足够把整轮装下。
+ *
+ * **带滞回**：涨到两倍才砍回一倍，砍的那一下整段重画一次。每来一个 delta 就砍一次的话，
+ * 流式越长每一段都越贵（O(n²)），而且用户眼前的内容会一格一格地无声消失。
+ */
+const THINK_DIALOG_MAX = 256 * 1024;
 
 /** D170 详情的线上形状。见 `web/src/types.ts`（与左栏那份 `SessionState` 摆在一起）。 */
 type BgRunDto = BgRunView;
@@ -430,6 +440,22 @@ export class App {
   private execPhase: ExecPhase = "idle";
   private execStreamChars = 0;
   private execStreamText = "";
+  /**
+   * D481：这一**段**思考的全文（对话框读的就是它）。`execStreamText` 只留尾巴给摘要，
+   * 这里留整段；换段 / 换轮时把旧的搬进 `execLastThink`，好让「空闲」时还能点开回看。
+   */
+  private execThinkText = "";
+  private execLastThink = "";
+  /**
+   * 这一段攒的是思考还是写回复。`execLastThink` 只收思考：delta 把两种正文都写进
+   * `execThinkText`，不分开的话「只有回复、没有思考」的一轮会把回复正文当成「上一轮思考」。
+   */
+  private execThinkKind: "thinking" | "writing" = "thinking";
+  /** 这一段开始的时刻（对话框标题栏的「N 秒」）。 */
+  private execThinkAt = 0;
+  private thinkDialog: ThinkDialogHandle | null = null;
+  /** 开着的窗还在跟流（`finish()` 之后为 false，别再往里追加新的思考段）。 */
+  private thinkLive = false;
   private chat!: ChatView;
   private pending: (() => void)[] = [];
   /** Local-clock end of the step-up window; 0 = must verify before the next write (public only). */
@@ -2489,6 +2515,10 @@ export class App {
         this.execSelectedRound = null;
         this.execStreamChars = 0;
         this.execStreamText = "";
+        this.execThinkText = "";
+        this.execLastThink = "";
+        this.execThinkKind = "thinking";
+        this.thinkDialog?.close();
         this.setExecPhase(this.session?.running ? "waiting" : "idle");
         if (this.currentWs()) {
           this.failWsAsked = this.currentWs();
@@ -2658,6 +2688,15 @@ export class App {
         const text = String(msg.text ?? "");
         this.execStreamChars += Array.from(text).length;
         this.execStreamText = (this.execStreamText + text).slice(-2000);
+        // D481：摘要只留尾巴，对话框要整段 —— 这里单独攒一份，带上限（滞回，见常量注释）。
+        this.execThinkKind = field;
+        this.execThinkText += text;
+        if (this.execThinkText.length > THINK_DIALOG_MAX * 2) {
+          this.execThinkText = this.execThinkText.slice(-THINK_DIALOG_MAX);
+          if (this.thinkLive) this.thinkDialog?.setText(this.execThinkText);
+        } else if (this.thinkLive) {
+          this.thinkDialog?.append(text);
+        }
         this.refreshExecClock();
         break;
       // 帧表：usage / stats / copilot / ctxlog 这四个臂的「改哪些字段 + 重画哪些东西」都搬进了
@@ -3829,7 +3868,12 @@ export class App {
       // #197 / D178: 气泡上那枚「处理中…」是推出来的（运行态 + 最后一条用户消息），不新增协议字段。
       this.chat.setRunning(state.running === true);
       // Q-021: 一轮结束正是模型可能刚跑完 `git checkout` 的时刻。
-      if (prev?.running && !state.running) void this.refreshGit(true);
+      if (prev?.running && !state.running) {
+        // D481：这一轮结束就是「这段文字到头了」—— 相位收回 idle，开着的阅读框才会冻住
+        // （否则光标一直闪、秒数一直涨），下一次 delta 也才会走「切进流式」那条重置。
+        this.setExecPhase("idle");
+        void this.refreshGit(true);
+      }
       // The writer bar (接管 / 停止运行) and the status line both hang off these two flags.
       // `starting` 不在其中：它只喂状态行（「pi 正在启动…」/ 撤回），`fillHintStatus()` 就够了。
       // 把它算进重画理由会整体重建 composer，正在打字的人被甩出输入框（D178 起启动期可输入）。
@@ -4320,9 +4364,24 @@ export class App {
   }
 
   private setExecPhase(phase: ExecPhase): void {
-    if (phase !== this.execPhase && (phase === "thinking" || phase === "writing")) {
+    if (phase === this.execPhase) return;
+    const wasStreaming = this.execPhase === "thinking" || this.execPhase === "writing";
+    if (phase === "thinking" || phase === "writing") {
+      // D481：上一段的正文不丢 —— 空闲时「上一轮思考」那一行会用到它。
+      // 只有思考那一类才配当「上一轮思考」：回复正文（writing）不往这儿搬。
+      if (this.execThinkKind === "thinking" && hasThinkingText(this.execThinkText)) this.execLastThink = this.execThinkText;
       this.execStreamChars = 0;
       this.execStreamText = "";
+      this.execThinkText = "";
+      this.execThinkAt = Date.now();
+    }
+    // 一段文字到头了就把开着的窗冻在原地（去掉光标与「跟随最新」），不管是接着写下一段
+    // （thinking → writing）还是转去跑工具 —— 只在「切进」流式时冻的话，窗会一直闪着光标、
+    // 「跟随最新」还按着，字数与秒数却早已不走（D481 复审第 2 条）。
+    // 正文不清空：那会把用户正在读的东西从眼皮底下抽走。
+    if (wasStreaming) {
+      this.thinkLive = false;
+      this.thinkDialog?.finish();
     }
     this.execPhase = phase;
   }
@@ -21283,6 +21342,22 @@ export class App {
 
   private beginExecRound(item: Item): void {
     if (item.kind !== "user") return;
+    // D481：新一轮开始，旧的「上一轮思考」就该退场（否则空闲时点开看到的是两轮前的内容）。
+    this.execLastThink = "";
+    // 插话可能正是在模型流式思考的时候到达：这时相位还是 thinking，`setExecPhase()` 会早退、
+    // 不会再给 `execThinkAt` 赋值 —— 清掉它这一段就再也算不出秒数，缓冲清掉则重新点开只剩后半截。
+    // 所以「清缓冲 + 冻住窗」只在**没在流**的时候做；正在流的时候这一轮还是原来那一段。
+    // `execThinkKind` 必须跟缓冲一起清：不清缓冲却把它改成 thinking，等于把「正在写回复」的正文
+    // 打上思考的标签，下一条思考 delta 会把这堆回复正文整段搬进 `execLastThink`。
+    if (this.execPhase !== "thinking" && this.execPhase !== "writing") {
+      this.execThinkText = "";
+      this.execThinkAt = 0;
+      this.execThinkKind = "thinking";
+      // 已经开着的窗不动：那是用户手里的东西，让他自己关 —— 但要连同 `thinkLive` 一起熄掉：
+      // 只 `finish()` 的话那扇窗的正文停在上一轮，字数却会被 `refreshExecClock()` 按新流继续刷。
+      this.thinkLive = false;
+      this.thinkDialog?.finish();
+    }
     const snapshot = this.execStatsSnapshot();
     const hasSnapshot = snapshot.tokens !== null || snapshot.cost !== null || snapshot.credits != null || snapshot.contextTokens !== null || snapshot.contextWindow !== null;
     this.execRoundStats[item.id] = { baseline: hasSnapshot ? snapshot : null, final: hasSnapshot ? snapshot : null };
@@ -21509,7 +21584,9 @@ export class App {
     card.append(el("h2", "", title));
     if (view.now.kind === "thinking" || view.now.kind === "writing") {
       const label = view.now.kind === "thinking" ? tr("思考中") : tr("正在写回复");
-      card.append(el("div", "exec-now-line", tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters })));
+      // 只要还在流就点得开：刷新 / 重连之后内存里那段正文是空的，但这一行不该变成点不动的死行 ——
+      // 打开后就跟着之后的流长（重连之前那半段桥不会重发，见 D481 的代价）。
+      card.append(this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), () => this.openThink(true)));
       if (view.now.summary) card.append(el("div", "exec-now-summary", `“${view.now.summary}”`));
       for (const active of view.now.activeTools) card.append(this.execActiveTool(active));
     } else if (view.now.kind === "tool") {
@@ -21523,6 +21600,12 @@ export class App {
         ? tr("空闲 · 上一轮 {p1} · {p2}", { p1: duration, p2: result })
         : result ? tr("空闲 · {p1}", { p1: result }) : tr("空闲");
       card.append(el("div", "exec-now-line", message));
+      // D481：跑完也照样能点开回看这一轮的思考 —— 那时正文来自落定的转录，不受流缓冲影响。
+      const past = this.lastThinkingText();
+      if (past) {
+        const chars = Array.from(past).length;
+        card.append(this.execThinkLine(tr("上一轮思考 · {p1} 字", { p1: chars }), () => this.openThink(false, past)));
+      }
     }
     for (const child of view.runningChildren) {
       const label = child.agent || child.task;
@@ -21551,6 +21634,99 @@ export class App {
       card.append(line);
     }
     return card;
+  }
+
+  /**
+   * D481：「现在」卡上那行「思考中 · 已 N 字」—— 整行可点，点开看全文。
+   * 与工具行同一套：右侧一枚 ⤢，悬停变色，`aria-haspopup` 说明它会开窗（D232 的约定）。
+   * 两个调用点都给得动（流式时哪怕正文还没到也能打开，跟着后续的流长；空闲时那一行本来就有正文）。
+   */
+  private execThinkLine(text: string, open: () => void): HTMLElement {
+    const line = el("button", "exec-now-line exec-now-think") as HTMLButtonElement;
+    line.type = "button";
+    line.title = tr("点开看这次思考的全文");
+    line.setAttribute("aria-haspopup", "dialog");
+    line.append(el("span", "exec-think-label", text), el("span", "exec-now-open", "⤢"));
+    line.onclick = open;
+    return line;
+  }
+
+  /**
+   * 「上一轮思考」的正文：**转录里的真值优先**（落定的那一份，重开页面也在），内存里那段只在
+   * 转录还没落定时兜底。顺序反过来的话，thinking → writing 的一轮会拿「写回复的正文」冒充思考。
+   *
+   * 范围跟着**选中的那一轮**走：右栏选中历史轮时，这一行必须是那一轮的思考，
+   * 不能拿最近一轮的顶上（那一轮的边界是「下一条用户消息之前」）。
+   */
+  private lastThinkingText(): string {
+    const items = this.chat.loadedItems();
+    const picked = this.execSelectedRound;
+    let from = Math.max(0, items.length - 40);
+    let to = items.length;
+    if (picked) {
+      from = items.findIndex((item) => item.id === picked);
+      if (from < 0) return "";
+      const next = items.findIndex((item, index) => index > from && item.kind === "user");
+      if (next > 0) to = next;
+    } else {
+      // 没选轮次 = 当前这一轮：起点夹到它自己的那条用户消息，别越过它去翻上一轮的 thinking
+      //（最后一轮只调工具、没思考时，越过边界就等于把更早一轮的正文标成「上一轮思考」）。
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        if (items[i].kind === "user") {
+          from = Math.max(from, i);
+          break;
+        }
+      }
+    }
+    // 空闲卡每秒重画一次：没选轮次时只往回扫最近 40 条，别为了找一句思考把整份转录挨个 trim 一遍。
+    for (let i = to - 1; i >= from; i -= 1) {
+      const item = items[i];
+      if (item.kind === "assistant" && hasThinkingText(item.thinking ?? "")) return item.thinking;
+    }
+    // 选中历史轮时不拿内存里那份：那是最近一轮的。
+    if (picked) return "";
+    return hasThinkingText(this.execLastThink) ? this.execLastThink : "";
+  }
+
+  /**
+   * 打开「思考」阅读框。`live` 时正文就是 `execThinkText`（还在长），
+   * 否则是传进来的那一份（已经落定的上一轮）。
+   */
+  private openThink(live: boolean, frozen = ""): void {
+    const text = live ? this.execThinkText : frozen;
+    // 还在流的时候允许正文暂时是空的（刷新 / 重连之后那半段不在手上），窗会跟着后续的流长；
+    // 冻结的那份必须是真有东西，否则点开是一扇空窗。
+    if (!live && !hasThinkingText(text)) return;
+    this.thinkDialog?.close();
+    this.thinkLive = live;
+    const chars = Array.from(text).length;
+    let title = tr("上一轮思考");
+    if (live) title = this.execPhase === "writing" ? tr("正在写回复") : tr("思考中");
+    this.thinkDialog = openThinkDialog({
+      title,
+      text,
+      live,
+      stats: { chars, elapsedMs: live && this.execThinkAt ? Math.max(0, Date.now() - this.execThinkAt) : null },
+      facts: this.thinkFacts(),
+      toast: (message, bad) => this.flashToast(message, bad === true, 1600),
+      onClose: () => {
+        if (this.thinkDialog) this.thinkDialog = null;
+        this.thinkLive = false;
+      },
+      // 入口那一行每秒都被 `refreshExecClock()` 换成新节点：开窗时记下的那颗早没了，
+      // 关窗时按现在这一颗接回焦点。
+      restoreFocus: () => this.els.queueInner?.querySelector<HTMLElement>(".exec-now .exec-now-think") ?? null,
+    });
+  }
+
+  /** 阅读框底部那行事实：模型与思考档位（有就写，没有就不占位）。 */
+  private thinkFacts(): { key: string; value: string }[] {
+    const out: { key: string; value: string }[] = [];
+    const model = this.session?.modelName || this.session?.model || "";
+    if (model) out.push({ key: tr("模型"), value: model });
+    const level = this.session?.thinkingLevel ?? "";
+    if (level) out.push({ key: tr("思考档位"), value: level });
+    return out;
   }
 
   private execActiveTool(active: { name: string; args: unknown; elapsedMs: number }): HTMLElement {
@@ -21601,16 +21777,14 @@ export class App {
    * D232: 长参数 / 子代理步骤详情走一次模态对话框，读完就关。跟口令框同一层（`.modal`，z-index 50），
    * Esc、右上角 ✕ 都关（点遮罩不关，D437）。
    *
-   * D460 重排：窗口材质还是 `overlay()` 打的 `window` 标记（mac.css 的玻璃遮罩 + 14px 窗 + 弹簧入场），
-   * 里面改成一条工具栏（工具徽章 / 标题 / 耗时 / 复制 / ✕）+ 事实胶囊 + 代码纸面，正文按工具参数
-   * 拆块（`argview.ts`），不再是 `JSON.stringify` 的一坨。
+   * D460 重排：里面是一条工具栏（工具徽章 / 标题 / 耗时 / 复制 / ✕）+ 事实胶囊 + 代码纸面，
+   * 正文按工具参数拆块（`argview.ts`），不再是 `JSON.stringify` 的一坨。
+   *
+   * 窗口材质（mac.css 的玻璃遮罩 + 14px 窗 + 弹簧入场）由 `openModalShell()` 打的 `window` 标记负责，
+   * 不在这段函数里 —— 外壳与「思考」阅读框共用一份（`modalshell.ts`）。
    */
   private openArgsDialog(opts: { title: string; meta?: string; tool?: string; blocks: ArgBlock[]; facts?: ArgFact[] }): void {
     this.argsDialogClose?.();
-    const scrim = el("div", "modal argdialog");
-    scrim.setAttribute("role", "dialog");
-    scrim.setAttribute("aria-modal", "true");
-    scrim.setAttribute("aria-label", opts.title);
     const panel = el("div", "argdialog-panel");
     const head = el("div", "argdialog-head");
     const glyph = el("span", "argdialog-glyph");
@@ -21667,49 +21841,25 @@ export class App {
       body.append(section);
     }
     panel.append(head, body);
-    scrim.append(panel);
 
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // 背景整个 inert：不然读屏 / Tab 还能走到遮罩后面的面板上。要等遮罩挂进 DOM 才知道兄弟是谁。
-    const inerted: Element[] = [];
-    const shut = () => {
-      window.removeEventListener("keydown", onKey, true);
-      for (const node of inerted) node.removeAttribute("inert");
-      scrim.remove();
-      if (this.argsDialogClose === shut) this.argsDialogClose = null;
-      if (back?.isConnected) back.focus();
-    };
-    /** Tab 循环里的可聚焦节点：先放「复制」「✕」，抓手挂上之后再加进去（见下面）。 */
-    const tabStops: HTMLElement[] = [copy, close];
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Tab") {
-        // 模态就得把焦点关在里面：面板里是「复制」和「✕」，加上右下角那只抓手（窄屏不装就没有）。
-        const at = tabStops.indexOf(document.activeElement as HTMLButtonElement);
-        ev.preventDefault();
-        tabStops[(at + (ev.shiftKey ? tabStops.length - 1 : 1)) % tabStops.length].focus();
-        return;
-      }
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      // 捕获阶段截住：底下的 Esc 归 sheet / 面板管，别关完对话框又顺手关掉一层。
-      ev.stopImmediatePropagation();
-      shut();
-    };
-    close.onclick = shut;
-    // 这扇窗的面板是 `.argdialog-panel`，遮罩就是 `scrim`（不是别处那个 `back`，那是「关掉之后焦点还给谁」）。
-    const argsGeom = attachWindowGeom("args", { back: scrim, panel, min: [420, 300] });
-    // 模态的 Tab 循环得把抓手也排进去：它是可聚焦的（方向键能改大小），只认「复制 / ✕」两颗的话
-    // 键盘永远到不了它（评审打出来的）。抓手不在这扇窗里时（窄屏不装）循环里就不放它。
-    tabStops.push(...(argsGeom ? [argsGeom.grip] : []));
-    this.overlay(scrim);
-    for (const node of [...(scrim.parentElement?.children ?? [])]) {
-      if (node === scrim) continue;
-      node.setAttribute("inert", "");
-      inerted.push(node);
-    }
-    window.addEventListener("keydown", onKey, true);
-    this.argsDialogClose = shut;
-    close.focus();
+    // 遮罩 / 背景 inert / Esc / Tab 循环 / 抓手都归 `modalshell.ts`（与「思考」阅读框同一份，
+    // D481 复审第 3 条：这套无障碍逻辑以前在这两扇窗里各写了一遍）。
+    // Tab 循环里是「复制 / ✕」加右下角那只抓手 —— 抓手是可聚焦的（方向键能改大小），漏了它键盘
+    // 永远到不了（评审打出来的）；窄屏不装抓手时循环里自然少一颗。
+    const shell = openModalShell({
+      className: "argdialog",
+      label: opts.title,
+      panel,
+      geomId: "args",
+      min: [420, 300],
+      stops: (grip) => [copy, close, ...(grip ? [grip] : [])],
+      initialFocus: () => close,
+      onClose: () => {
+        if (this.argsDialogClose === shell.close) this.argsDialogClose = null;
+      },
+    });
+    close.onclick = () => shell.close();
+    this.argsDialogClose = shell.close;
   }
 
   private execArgs(args: unknown): string {
@@ -22079,13 +22229,60 @@ export class App {
     return panel;
   }
 
+  /**
+   * 右栏每一秒都在换「现在」卡、每个事件还可能整栏重建 —— 焦点要是正落在其中一颗按钮上，
+   * 重建之后它就掉回 body，键盘用户按不到（D481：「思考中」那一行就是这么变成「只能用鼠标点」的）。
+   *
+   * 记的是**从面板根往里那串子节点下标**：重画后的结构几乎一样，按同一串下标走过去就是同一颗。
+   * 走不到（那一颗没了）就不硬凑 —— 焦点留在原地，别丢给一颗不相干的按钮。
+   */
+  /** 整栏重画之前记下的焦点路径；`renderQueue()` 画完用它接回焦点（`refreshExecClock` 自己接）。 */
+  private queueFocusPending: number[] | null = null;
+
+  private queueFocusPath(): number[] | null {
+    const host = this.els.queueInner;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !host || active === host || !host.contains(active)) return null;
+    const path: number[] = [];
+    let node: HTMLElement | null = active;
+    while (node && node !== host) {
+      const parent: HTMLElement | null = node.parentElement;
+      if (!parent) return null;
+      const index = [...parent.children].indexOf(node);
+      if (index < 0) return null;
+      path.unshift(index);
+      node = parent;
+    }
+    return path;
+  }
+
+  private restoreQueueFocus(path: number[] | null): void {
+    if (!path) return;
+    let node: Element | null = this.els.queueInner ?? null;
+    for (const index of path) {
+      node = node?.children[index] ?? null;
+      if (!node) return;
+    }
+    // 只把焦点还给「本来就能拿焦点」的东西：结构变了一点时别把焦点丢给一个 div。
+    if (node instanceof HTMLElement && node.matches("button, a[href], input, textarea, select, [tabindex]")) node.focus();
+  }
+
   private refreshExecClock(): void {
+    // D481：阅读框可能开着、而用户这时切到了别的页签 —— 字数与秒数照样要动。
+    if (this.thinkLive && (this.execPhase === "thinking" || this.execPhase === "writing")) {
+      this.thinkDialog?.setStats({
+        chars: this.execStreamChars,
+        elapsedMs: this.execThinkAt ? Math.max(0, Date.now() - this.execThinkAt) : null,
+      });
+    }
     if (this.queueTab !== "exec") return;
     const slot = this.els.queueInner?.querySelector<HTMLElement>(".exec-now-slot");
     if (slot) {
+      const focus = this.queueFocusPath();
       const next = this.execNowCard(this.execModel());
       next.classList.add("exec-now-slot");
       slot.replaceWith(next);
+      this.restoreQueueFocus(focus);
     }
     const duration = this.els.queueInner?.querySelector<HTMLElement>("[data-exec-duration]");
     if (duration) duration.textContent = this.execDuration(this.execModel().metrics.durationMs) || "–";
@@ -22579,6 +22776,8 @@ export class App {
     this.queueDrawing = true;
     try {
       this.drawQueue();
+      this.restoreQueueFocus(this.queueFocusPending);
+      this.queueFocusPending = null;
       // 画完了才算「这页已经画过」：面板渲染途中抛异常时不该记账，否则下次同一页签重画会把半截
       // 内容的滚动位置当成阅读位置留着（归零的判据是 `queueDrawnTab`，见 `drawQueue()`）。
       this.queueDrawnTab = this.queueTab;
@@ -22600,6 +22799,8 @@ export class App {
     // 重入闸），回头由外层再画一遍，所以 `queueDrawnTab` 不会在画到一半时被改成别的页签。
     // 这一页画完才由 `renderQueue()` 记进 `queueDrawnTab`（抛异常就不算画过），这里只读。
     const kept = this.queueDrawnTab === this.queueTab ? this.els.queuePane.scrollTop : 0;
+    // 整栏重建会把焦点一起扫掉（每个工具事件都可能走这条路）—— 记下来，`renderQueue()` 画完接回去。
+    this.queueFocusPending = this.queueFocusPath();
     host.replaceChildren();
     // 页签条外面套一层：贴顶、铺满整栏宽度、带主题玻璃底的都是这层，分段控件（`.exec-tabs`）
     // 仍是里面那条灰槽 —— 探针与样式都按 `.exec-tabs button` 找按钮，别把这一层合并掉。
