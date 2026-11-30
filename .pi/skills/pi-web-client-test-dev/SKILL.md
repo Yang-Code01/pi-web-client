@@ -38,6 +38,7 @@ node <skill>/bin/env.mjs ports [--peers 2]
 - **口令恒为 `test`**：脚本用 `node bridge/dist/index.js --passphrase test` 先写进该实例自己的 state，再正常启动。没有改口令的参数，也不要去改。
 - **端口先探再用**：从 17864 起，每个实例要 bridge / peer / announce(UDP) 三个端口（`--peers N` 再各加两个）。探测分两步——先对 127.0.0.1 真连一次，再以 `exclusive` 独占绑定（Windows 上只靠 `listen` 会因为 SO_REUSEADDR「绑得上但抢别人端口」），UDP 单独探。7864 / 7865 / 7866 永远保留给正式实例。
 - 端口与实例登记在 `~/.pi/agent/state/pi-web-test-dev/instances.json`，不同 worktree 的实例都在同一张表里，所以多开不需要人工指定端口。
+- **state 放哪块盘由你定**：默认 `~/.pi/agent/state/pi-web-test-dev`（Windows 上是 C 盘用户目录）。不想让测试数据占 C 盘就设环境变量 `PI_TEST_STATE_DIR`（如 `E:\yqm\pi-web-test-dev`），`instances.json` 和各实例 state 会整体落在那里；不设就是原来的行为。换机器时按那台机器的磁盘情况决定，脚本不会自己挑盘。
 - 缺 `dist` 会自动装依赖并 `npm run build`；已有构建默认复用（输出里写明「复用已有构建 @HEAD」），要重建加 `--build`；工作区脏会提示。
 - 启动末尾会**真的 POST `/api/login` 试口令**，打印 `登录自检 HTTP 200（口令 test 生效）`——不是只看 pid。
 - **tab 标题是「测试 <实例名>」**：桥按 `PI_WEB_WINDOW_TITLE` 改写主页面标题（D360；`/peer` 页的例外与细节见下面「窗口」一节）。
@@ -53,7 +54,7 @@ curl -s -m 3 -o /dev/null -w "%{http_code}\n" -X POST -H 'content-type: applicat
 curl -s -m 3 http://127.0.0.1:<peer>/status                             # 期望 ok:true + 昵称
 ```
 
-失败先看 `~/.pi/agent/state/pi-web-test-dev/<id>/bridge.err.log`（peer 的日志在同目录 `peer-*.out.log`）。
+失败先看 `<state 根目录>/<id>/bridge.err.log`（peer 的日志在同目录 `peer-*.out.log`；默认根目录 `~/.pi/agent/state/pi-web-test-dev`）。
 
 ## 窗口：脚本自己开，tab 是「测试 <实例名>」
 
@@ -76,7 +77,7 @@ curl -s -m 3 http://127.0.0.1:<peer>/status                             # 期望
 
 ## 收尾
 
-`stop --all` 之后告诉用户两件事：① 端口已经放掉；② state 目录 `~/.pi/agent/state/pi-web-test-dev/<id>/` 还在（登录状态、peer 的 nodeId、内网通的历史与收件箱），要干净就删。
+`stop --all` 之后告诉用户两件事：① 端口已经放掉；② state 目录 `<state 根目录>/<id>/` 还在（登录状态、peer 的 nodeId、内网通的历史与收件箱；默认根目录 `~/.pi/agent/state/pi-web-test-dev`），要干净就删。
 
 ## 坑
 
