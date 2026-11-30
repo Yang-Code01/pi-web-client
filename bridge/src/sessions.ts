@@ -6,6 +6,7 @@ import path from "node:path";
 import { RpcChild } from "./rpc.ts";
 import { brainLink } from "./brainlink.ts";
 import { displayUserText, loadEntries, loadEntryImage, listSessionFiles, normalizeUserText, readMeta, titleFromUserText, typedSkill, type SessionEntry, type SessionFileMeta } from "./sessionfile.ts";
+import { skillCompatText } from "./skillcompat.ts";
 import { CopilotTally, fetchCopilotAccount, type CopilotAccountView, type CopilotView } from "./copilot-credits.ts";
 import {
   approvalAddFrame,
@@ -2391,7 +2392,9 @@ export class Session extends EventEmitter {
       this.bootQueue.push({ id: userId, text, images, behavior });
       return;
     }
-    const message: any = { type: "prompt", message: text };
+    // D487: `Call the Skill tool …` 在 pi 里没有这个工具 —— 交给 pi 的那一份在末尾补一句真实的
+    // SKILL.md 路径。气泡、队列与撤回都仍用原文（`skillCompatText` 只改出门的那一份）。
+    const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, text) };
     // pi rejects a bare prompt while a run is active; queue it instead. `running` spans
     // agent_start … agent_settled, so retries and overflow recovery count as running too.
     // Like the terminal: Enter steers the current task, Alt+Enter waits until it is done (#14).
@@ -2598,7 +2601,7 @@ export class Session extends EventEmitter {
   private async pumpBootQueue(rpc: RpcChild): Promise<void> {
     while (this.bootQueue.length && rpc === this.rpc && rpc.alive) {
       const next = this.bootQueue.shift() as BootEntry;
-      const message: any = { type: "prompt", message: next.text };
+      const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, next.text) };
       if (this.state.running) message.streamingBehavior = next.behavior === "followUp" ? "followUp" : "steer";
       if (next.images?.length) message.images = next.images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
       if (message.streamingBehavior) this.queuedUser.push({ id: next.id, text: next.text });

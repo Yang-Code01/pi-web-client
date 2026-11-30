@@ -25556,6 +25556,15 @@ function settingFields(): SettingField[] {
     defaultText: tr("开"),
     hint: tr("agent 停下前，如果它是在正文里向你提问、却没调用 ask_user_question，就让它改走表单再停一次（同一段问句只提醒一次，整会话最多两次，会多花一次请求）。改了立即生效"),
   },
+  // D487: `Skill` 工具在 pi 里不存在。默认开，只有显式 false 才关；桥在发 prompt 时现读全局设置。
+  {
+    key: "web.skillCompatHint",
+    label: tr("技能兼容提示"),
+    kind: "bool",
+    globalOnly: true,
+    defaultText: tr("开"),
+    hint: tr("用 /skill: 调用的技能，正文里如果写着 Call the Skill tool（Claude Code 的写法），发送时在末尾补一句「pi 没有这个工具，先用 read 读完被点名的 SKILL.md」。不写这句，模型往往直接开工、不读技能（会多花一点上下文）。改了立即生效"),
+  },
   { key: "defaultTools", label: tr("默认工具"), kind: "list", group: tr("工具与脚本"), hint: tr("逗号分隔；普通名字＝只用这些，+x / -x＝在默认基础上增减"), placeholder: tr("例如 read, bash, +codemode") },
   { key: "codemode.mode", label: tr("codemode 工具模式"), kind: "select", options: ["on", "only"], hint: tr("on = 已声明的工具照常直接调；only = 只留 codemode，所有工具都从脚本里调") },
   { key: "codemode.inlineBudget", label: tr("codemode 工具清单预算"), kind: "number", hint: tr("最多花多少 token（字符数 ÷ 4）列工具；挤不下的靠 searchTools 找，0 = 只列命名空间") },
