@@ -41,6 +41,12 @@ const env = {
   PI_BIN: FAKE_PI,
   FAKE_PI_EMPTY_DONE_FILE: DONE_FILE,
 };
+// 在 bridge 自己拉起的 pi 会话里跑这份测试时，环境里带着 `PI_HOST_LINK` / `PI_HOST_PID`（指向真正在跑
+// 的那个壳）：桩 bridge 会拿它去连真壳的 brain 管道、握手被拒（`host 连不上壳 … 壳拒绝握手：unexpected`），
+// 之后健康检查就永远等不到。这份测试要的是一套独立的桩环境，探针脚本里也是这么清掉的。
+delete env.PI_HOST_LINK;
+delete env.PI_HOST_PID;
+
 execFileSync(process.execPath, [DIST, "--passphrase", PASS], { env, stdio: "ignore" });
 const bridge = spawn(process.execPath, [DIST], { env, stdio: ["ignore", "pipe", "pipe"] });
 let bridgeLog = "";
@@ -227,6 +233,32 @@ try {
   // 摘要那一行（`.exec-now-summary`）要等有句子才出现，卡的高度会跟着多一行 —— 量高度前先等它到场。
   await page.locator(".exec-now .exec-now-summary").waitFor({ timeout: 20000 });
   check("the thinking line is an openable row", await thinkRow.evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-haspopup") === "dialog" && node.querySelector(".exec-now-open") !== null));
+  // D481 复审：按住这一行的 200 毫秒里卡片会被重画（每个 delta 与每秒时钟都走 `refreshExecClock()`）。
+  // 整块 `replaceWith()` 会把这颗按钮换掉，而按下目标被移出文档之后浏览器连捕获阶段的 click 都不派发
+  // （`document` 上的监听也收不到），人点起来就是「点了没反应」。这里按住、等一次重画窗口过去、再松手。
+  const pressBox = await thinkRow.boundingBox();
+  if (!pressBox) throw new Error("the thinking row has no box to press (not laid out yet)");
+  const liveThinking = () => page.evaluate(() => (document.querySelector(".exec-now")?.textContent ?? "").includes("思考中"));
+  check("the card is still streaming when we press it", await liveThinking());
+  await page.evaluate(() => {
+    globalThis.__pressedThinkRow = document.querySelector(".exec-now .exec-now-think");
+  });
+  await page.mouse.move(pressBox.x + pressBox.width / 2, pressBox.y + pressBox.height / 2);
+  await page.mouse.down();
+  // 最多按 1.2 秒（流式阶段每 100ms 重画一次、静止时靠 1 秒时钟），一旦节点真被换掉就提前收手。
+  // 再按下去只会撞上「这一轮跑完、卡片合法地变成空闲态」，那和本用例守的东西无关。
+  let swapped = false;
+  for (let i = 0; i < 12 && !swapped; i += 1) {
+    swapped = await page.evaluate(() => globalThis.__pressedThinkRow?.isConnected === false);
+    if (!swapped) await sleep(100);
+  }
+  await page.mouse.up();
+  check("the round is still streaming after the press window", await liveThinking());
+  await page.waitForSelector(".thinkdialog", { timeout: 3000 }).catch(() => {});
+  check("holding the row through a repaint still opens the reader", (await page.locator(".thinkdialog").count()) === 1);
+  check("the pressed row is patched in place instead of swapped out", swapped === false);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".thinkdialog", { state: "detached", timeout: 3000 }).catch(() => {});
   await thinkRow.click();
   await page.waitForSelector(".thinkdialog", { timeout: 5000 });
   // 流式时「现在」卡的正文每秒都在变（摘要、子代理行），卡高不可比 —— 这里守的是 D232 的不变量：
@@ -311,10 +343,18 @@ try {
   const idleRow = page.locator(".exec-now .exec-now-think").first();
   check("after the round the card keeps a way back to the thinking", (await idleRow.innerText()).includes("字"));
   // 空闲卡是静态的，这里才比得动高度：点开阅读框不该让卡自己长高。
-  const idleCardHeight = (await page.locator(".exec-now").boundingBox())?.height ?? 0;
+  // 刚关掉上一扇窗时这一栏可能正在重画：量到 0 是「还没画出来」，不是「卡变矮了」，先等它落地。
+  // 高度是带小数的布局尺寸，比的时候留 1px 余量，别拿浮点相等当判据（实测 133.875 / 134 会在两帧之间跳）。
+  const nowHeight = async () => (await page.locator(".exec-now").boundingBox())?.height ?? 0;
+  let idleCardHeight = 0;
+  for (let i = 0; i < 20 && idleCardHeight <= 0; i += 1) {
+    idleCardHeight = await nowHeight();
+    if (idleCardHeight <= 0) await sleep(100);
+  }
   await idleRow.click();
   await page.waitForSelector(".thinkdialog", { timeout: 5000 });
-  check("the idle card keeps its height while the reader is up", ((await page.locator(".exec-now").boundingBox())?.height ?? 0) === idleCardHeight, `${idleCardHeight}`);
+  const openCardHeight = await nowHeight();
+  check("the idle card keeps its height while the reader is up", Math.abs(openCardHeight - idleCardHeight) <= 1, `${idleCardHeight} → ${openCardHeight}`);
   check("a finished reader has no follow button and no caret", (await page.locator(".thinkdialog-follow").count()) === 0
     && (await page.locator(".thinkdialog .think-caret").count()) === 0);
   const frozenText = await page.locator(".thinkdialog .think-text").innerText();
