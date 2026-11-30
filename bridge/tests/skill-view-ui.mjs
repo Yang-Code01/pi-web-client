@@ -73,6 +73,8 @@ function skillDir(dir, name, description, marker) {
 
 // 面板里的那个技能：项目里，盘上真的有文件。
 skillDir(path.join(PROJECT, ".pi", "skills", "panel-skill"), "panel-skill", "面板里的那个", "面板正文标记-PANEL");
+// `/` 菜单里「连续查看两个技能」用：第二个盘上真有文件的技能。
+skillDir(path.join(PROJECT, ".pi", "skills", "second-skill"), "second-skill", "第二个能看的", "第二个正文标记-SECOND");
 // 同名撞车：用户目录一份、项目里一份 —— pi 的规则是项目那份先被看见。
 skillDir(path.join(AGENT, "skills", "shadowed"), "shadowed", "用户目录里的同名技能", "用户版本-USER");
 skillDir(path.join(PROJECT, ".pi", "skills", "shadowed"), "shadowed", "项目里的同名技能", "项目版本-PROJECT");
@@ -82,10 +84,27 @@ skillDir(path.join(PROJECT, ".pi", "skills", "shadowed"), "shadowed", "项目里
 const FAKE_COMMANDS = JSON.stringify([
   { name: "skill:panel-skill", description: "面板里的那个", source: "skill" },
   { name: "skill:phantom-skill", description: "扩展报上来的那个", source: "skill" },
+  { name: "skill:second-skill", description: "第二个能看的", source: "skill" },
+  { name: "to-notes", description: "把这件事整理成笔记模板", source: "prompt" },
 ]);
 
 const env = { ...process.env };
 for (const k of Object.keys(env)) if (/_API_KEY$|_TOKEN$/.test(k)) delete env[k];
+// 这个 e2e 可能从某个正在跑的 pi 会话里被调起：那套 PI_HOST_LINK / PI_SESSION_FILE /
+// 回环地址 / 允许清单 都是**宿主**桥的，带进临时环境会让测试桥去找宿主的壳（实测
+// `host: 连不上壳 \\.\pipe\pi-web-brain-7864：壳拒绝握手`，bridge up 一路超时）。
+for (const k of [
+  "PI_HOST_LINK",
+  "PI_HOST_PID",
+  "PI_WEB_LOOPBACK",
+  "PI_WEB_LOOPBACK_TOKEN",
+  "PI_SESSION_FILE",
+  "PI_SESSION_ID",
+  "PI_WEB_ALLOW_FILE",
+  "PI_WEB_SETTINGS_FILE",
+  "PI_PEER_PORT",
+  "PI_BUILD_ID",
+]) delete env[k];
 const bridgeOut = [];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
   cwd: REPO,
@@ -166,6 +185,11 @@ try {
   await until(async () => (await skillsBtn.count()) === 1, 20000, "composer 里的技能按钮");
   check(true, "会话打开，输入框在");
 
+  // 会话历史 reset 完再发。`ChatView.push()` 把节点插在 jump 按钮前面，而 jump 要等 reset 的
+  // `mountChrome()` 才挂进 DOM —— 打开会话后立刻发送会撞上 `insertBefore` 的 NotFoundError
+  // （既有 race，与 #799 无关，但会让 prepare 这一步随机失败）。
+  await page.waitForSelector(".chat-jump", { state: "attached", timeout: 20000 });
+
   // 先说一句：`get_commands` 的回答带缓存，pi 得真跑过一轮才稳。
   await textarea.fill("你好");
   await textarea.press("Enter");
@@ -176,7 +200,7 @@ try {
   await skillsBtn.click();
   await until(async () => (await palette.count()) === 1, 5000, "面板打开");
   await until(async () => (await rowNames()).length >= 2, 10000, "技能列表到齐");
-  check((await rowNames()).sort().join(",") === "panel-skill,phantom-skill", `列出桥给的两条：${JSON.stringify(await rowNames())}`);
+  check((await rowNames()).sort().join(",") === "panel-skill,phantom-skill,second-skill", `列出桥给的三条：${JSON.stringify(await rowNames())}`);
   for (const name of await rowNames()) {
     const r = row(name);
     check((await r.locator("button.sk-use").count()) === 1, `${name}：有「使用」`);
@@ -266,6 +290,102 @@ try {
   check((pub.body?.abs ?? "x") === "" && (pub.body?.root ?? "x") === "", `公网不递技能目录：abs=${JSON.stringify(pub.body?.abs)} root=${JSON.stringify(pub.body?.root)}`);
   const gone = await callPreview({ path: "skill:phantom-skill" });
   check(gone.status === 400 && /不在盘上/.test(String(gone.body?.error ?? "")), `盘上没有的名字被拒：${JSON.stringify(gone.body?.error)}`);
+
+  // ---- G. `/` 菜单里的技能行：「查看」（#799） ----------------------------
+  log("G. `/` 菜单：技能行带查看");
+  const menu = page.locator(".complete-pop");
+  const menuRow = (name) => menu.locator(".complete-row").filter({ has: page.locator(".complete-label", { hasText: name }) });
+  const menuView = (name) => menuRow(name).locator("button.complete-view");
+
+  // E 段留下的商店 sheet 还开着（D308：Esc 只收预览，商店留在那儿）。不关它输入框点不到。
+  await page.keyboard.press("Escape");
+  await until(async () => (await page.locator(".skill-sheet").count()) === 0, 5000, "商店关掉");
+
+  // 内建行不带查看：`/model` 只命中内建（`/scoped-models` 也是内建）。
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/model");
+  await until(async () => (await menu.locator(".complete-row").count()) > 0, 8000, "`/model` 菜单");
+  check((await menu.locator(".complete-view").count()) === 0, "内建行没有查看");
+
+  // 模板行也不带查看：查询精确命中模板名，行在、按钮不在。
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/to-notes");
+  await until(async () => (await menuRow("/to-notes").count()) === 1, 8000, "`/to-notes` 模板行");
+  check((await menu.locator(".complete-view").count()) === 0, "模板行没有查看");
+
+  // 技能查询下列表全是技能行，每行都有查看。
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/skill");
+  await until(async () => (await menu.locator(".complete-row").count()) >= 3, 8000, "`/skill` 菜单");
+  const rowsWithView = await menu.locator(".complete-row:has(.complete-view)").count();
+  const skillRows = await menu.locator(".complete-row").count();
+  check(rowsWithView === skillRows && skillRows === 3, `技能行都带查看：${rowsWithView}/${skillRows}`);
+
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/skill:pan");
+  await until(async () => (await menuRow("/skill:panel-skill").count()) === 1, 8000, "`/` 菜单列出 panel-skill");
+  check((await menuRow("/skill:panel-skill").locator("button.complete-view").count()) === 1, "技能行有「查看」");
+  check((await menuView("/skill:panel-skill").innerText()).trim() === "查看", "按钮写着查看");
+  await page.screenshot({ path: path.join(SHOTS, "5-slash-menu.png") });
+
+  // 看不算用：打开后输入框不动，菜单钉住（真失焦 400ms 也不关）
+  await menuView("/skill:panel-skill").click();
+  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"), 10000, "`/` 菜单的查看打开了 SKILL.md");
+  check((await menu.count()) === 1, "查看之后 `/` 菜单还开着");
+  check((await textarea.inputValue()) === "/skill:pan", `查看不改输入框：${JSON.stringify(await textarea.inputValue())}`);
+  await textarea.blur(); // 真失焦：预览面板占住了对话区，点 .msg 会先撞上它
+  await sleep(400);
+  check((await menu.count()) === 1, "失焦 400ms 后仍钉住");
+  await page.screenshot({ path: path.join(SHOTS, "6-slash-pinned.png") });
+
+  // 连续查看：预览换成第二个技能那份（替换，不是叠两个）
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/skill:second");
+  await until(async () => (await menuRow("/skill:second-skill").count()) === 1, 8000, "second-skill 行");
+  await menuView("/skill:second-skill").click();
+  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("第二个正文标记-SECOND"), 10000, "预览换成 second-skill");
+  check((await page.locator(".viewer").count()) === 1, "预览只有一扇，换掉了上一份");
+  check((await menu.count()) === 1, "连看第二个时菜单仍钉住");
+
+  // 打字解除钉住：这之后失焦 150ms 就该关
+  await textarea.click();
+  await textarea.type("x");
+  await textarea.blur();
+  await until(async () => (await menu.count()) === 0, 5000, "打字解除钉住后，失焦即关");
+
+  // 盘上没有的那个：查看置灰、有说明、点了不动输入框
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/skill:pha");
+  await until(async () => (await menuRow("/skill:phantom-skill").count()) === 1, 8000, "phantom 行");
+  check(await menuView("/skill:phantom-skill").isDisabled(), "phantom-skill 的查看置灰");
+  check((await menuView("/skill:phantom-skill").getAttribute("title")) === "扩展提供的技能，本机没有它的 SKILL.md", "置灰时说明原因");
+  check((await textarea.inputValue()) === "/skill:pha", "置灰的查看没有动输入框");
+  await page.screenshot({ path: path.join(SHOTS, "7-slash-grey.png") });
+
+  // 行本身还是「使用」：点名字就把命令插进输入框
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/skill:pan");
+  await until(async () => (await menuRow("/skill:panel-skill").count()) === 1, 8000, "再列 panel-skill");
+  await menuRow("/skill:panel-skill").locator(".complete-label").click();
+  await until(async () => (await textarea.inputValue()) === "/skill:panel-skill ", 3000, "点行 = 使用");
+  check((await menu.count()) === 0, "选完之后菜单关掉");
+
+  // 钉住状态下 Esc 也能关
+  await textarea.fill("");
+  await textarea.click();
+  await textarea.type("/skill:pan");
+  await until(async () => (await menuRow("/skill:panel-skill").count()) === 1, 8000, "第三次列 panel-skill");
+  await menuView("/skill:panel-skill").click();
+  await until(async () => (await menu.count()) === 1, 3000, "菜单还开着");
+  await page.keyboard.press("Escape");
+  await until(async () => (await menu.count()) === 0, 3000, "Esc 关掉钉住的菜单");
 
   await ctx.close();
 } catch (e) {

@@ -10,7 +10,16 @@
  * 能命中 `claude-handoff` 里的 `handoff`。用户自己敲了 `skill:` 也照样能剥掉，
  * `/skill:hand` 和 `/hand` 是一回事。
  */
-export type CommandItem = { insert: string; label: string; desc?: string; tag?: string };
+export type CommandItem = {
+  insert: string;
+  label: string;
+  desc?: string;
+  tag?: string;
+  /** 技能行才有：`skill:` 后面那段名字，`/` 菜单的「查看」用它拼 `skill:<name>`（#799）。 */
+  skill?: string;
+  /** 技能行才有：这份 SKILL.md 在不在盘上，false 时「查看」置灰（#799）。 */
+  viewable?: boolean;
+};
 
 /** 菜单最多列这么多行（空输入和窄查询都按它截）。 */
 const MAX_ITEMS = 40;
