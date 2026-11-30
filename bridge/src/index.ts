@@ -2837,14 +2837,6 @@ async function main(): Promise<void> {
     }
   };
 
-  /** 一步要走网络的 git（push）：异步，别堵住 ws 循环。 */
-  const gitRun = (cwd: string, args: string[], timeoutMs = 120_000): Promise<{ ok: boolean; err: string }> =>
-    new Promise((resolve) => {
-      execFile("git", args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 << 20 }, (err, _stdout, stderr) =>
-        resolve({ ok: !err, err: String(stderr || err?.message || "").trim() }),
-      );
-    });
-
   /**
    * 这个会话里、我们最后一次发进去的那句话之后的一条 assistant 消息（回执与「这一轮有没有报错」都读它）。
    *
@@ -4292,8 +4284,10 @@ async function main(): Promise<void> {
             // #288：新报文 `{ chrome: { id: boolean|null } }`（null = 删键）；旧的 `{ showExtButton }`
             // 继续接受，映射进 chrome.ext。白名单过滤在 writeUiPrefs 里。
             // D469：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
+            // 右栏页签用 `panelTabs`（只认 browser/review/workflow），`null` 同样删键。
             const prefs = writeUiPrefs({
               chrome: msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome) ? (msg.chrome as Record<string, unknown>) : undefined,
+              panelTabs: msg.panelTabs && typeof msg.panelTabs === "object" && !Array.isArray(msg.panelTabs) ? (msg.panelTabs as Record<string, unknown>) : undefined,
               showExtButton: typeof msg.showExtButton === "boolean" ? msg.showExtButton : undefined,
               labels: msg.labels === null || typeof msg.labels === "boolean" ? (msg.labels as boolean | null) : undefined,
             });

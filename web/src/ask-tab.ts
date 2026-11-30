@@ -1,5 +1,7 @@
-/** `browser` = 第三颗 tab「浏览器」(#503)：浏览器工具调用的时间线；`review` = 第四颗「代码评审」(#651)。 */
-export type QueueTab = "needs" | "exec" | "browser" | "review";
+/** 页签的稳定 id 在 `panel-tabs.ts`（可见性也在那里）；`workflow` 是第五颗「工作流」。 */
+import type { PanelTabId } from "./panel-tabs";
+
+export type QueueTab = PanelTabId;
 
 export function askQuestionCount(asks: readonly { questions: readonly unknown[] }[]): number {
   return asks.reduce((total, ask) => total + ask.questions.length, 0);

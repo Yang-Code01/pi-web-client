@@ -1583,6 +1583,9 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
    12 迟早会漂。`display: grid` 不是那条铺满的前提 —— 换成 block 实测也是「auto 宽度先减负边距」，
    量到的条宽一样；改成 flex 列才要重看。 */
 .queue { --queue-pad: 12px; padding: var(--queue-pad) var(--queue-pad) 20px; display: grid; gap: 0; }
+/* 页签字号 / 内边距按**栏自己的宽度**收（不是视口）：右栏拖到 220 时五颗标签要缩字换行。
+   `inline-size` 只做尺寸查询，不改变 `.queue` 的宽度来源（仍是 grid 列）。 */
+.queue { container-type: inline-size; }
 .exec-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line-soft); margin: 0 0 12px; }
 .exec-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--faint); padding: 7px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .exec-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
@@ -1590,7 +1593,7 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
    （`white-space` 默认可换行，四个标签一起缩）。分段控件让每个标签等宽、一行，窄栏也只是字小。
    只作用于右栏这四颗（`.queue .exec-tabs`），别处的 `.tabs` 不动。 */
 .queue .exec-tabs {
-  display: flex; gap: 2px; margin: 0; padding: 2px;
+  display: flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 2px;
   border-bottom: 0; border-radius: 9px; background: var(--mac-fill-2);
 }
 /* 页签条贴顶（#744）：右栏滚到底也一直看得见四颗页签。桌面三栏里它用负边距吃掉 `.queue` 的
@@ -1617,7 +1620,9 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
   border-bottom: 0.5px solid var(--mac-glass-line);
 }
 .queue .exec-tabs button {
-  flex: 1 1 0; min-width: 0; padding: 4px 2px; font-size: 12px; font-weight: 500;
+  /* content-sized：五颗标签按字宽排，300 一行放得下；窄档换行，不把末字压到角标下面。
+     以前是 `flex:1 1 0` 等宽，五颗中文标签在 220 会互相挤。 */
+  flex: 1 1 auto; min-width: max-content; padding: 4px 3px; font-size: 12px; font-weight: 500;
   color: var(--text); white-space: nowrap; border: 0; border-radius: 7px; background: transparent;
   transition: background var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
@@ -1636,6 +1641,119 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
 .queue .exec-tabs .exec-pip { width: 6px; height: 6px; margin-left: 3px; vertical-align: 0; }
 .exec-tabs .pip { display: inline-block; min-width: 16px; height: 16px; margin-left: 6px; border-radius: 8px; background: var(--warn); color: var(--warn-ink); font-size: 11px; line-height: 16px; font-weight: 700; text-align: center; vertical-align: 1px; }
 .exec-pip { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
+
+/* 窄栏（220 左右）把页签字号降一档；pip 也跟着小，别再顶到标签末字上。
+   五颗时按三列摆（3+2），别让最后一颗独占一整行。 */
+@container (max-width: 260px) {
+  .queue .exec-tabs button { flex: 1 1 calc(33.333% - 4px); padding: 4px 2px; font-size: 10.5px; }
+  .queue .exec-tabs .pip { min-width: 12px; height: 12px; margin-left: 2px; font-size: 9px; line-height: 12px; }
+  .queue .exec-tabs .exec-pip { width: 5px; height: 5px; margin-left: 2px; }
+}
+
+/* ---------------------------------------------------------------- 工作流页签 */
+/* 只回答「现在在哪、下一步是什么」：选择器 + 进度 + 步骤清单；窄栏换行、不横向滚。 */
+.wf-panel { display: grid; gap: 10px; min-width: 0; }
+.wf-picker { position: relative; display: flex; min-width: 0; }
+.wf-select {
+  width: 100%; min-width: 0; appearance: none; -webkit-appearance: none;
+  padding: 6px 26px 6px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--text); font: 500 12px/1.3 var(--sans); cursor: pointer;
+}
+.wf-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wf-picker > svg {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%) rotate(90deg);
+  color: var(--faint); pointer-events: none;
+}
+.wf-summary { color: var(--faint); font-size: 11px; line-height: 1.45; }
+.wf-bar { overflow: hidden; height: 4px; border-radius: 4px; background: var(--line); }
+.wf-bar-fill { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 180ms var(--ease); }
+.wf-count { display: flex; justify-content: space-between; gap: 8px; margin-top: -4px; color: var(--faint); font-size: 10.5px; }
+.wf-count-done { color: var(--ok); }
+.wf-steps { display: grid; }
+.wf-step {
+  position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px;
+  min-width: 0; padding: 7px 0;
+}
+.wf-step:not(:last-child)::before {
+  content: ""; position: absolute; left: 7px; top: 24px; bottom: -6px; width: 1px; background: var(--line-soft);
+}
+.wf-step.cur {
+  margin: 0 -6px; padding: 8px 6px; border: 1px solid var(--accent-dim); border-radius: 8px;
+  background: var(--accent-bg);
+}
+.wf-step.cur:not(:last-child)::before { left: 13px; top: 28px; }
+.wf-dot {
+  display: grid; place-items: center; width: 16px; height: 16px; margin-top: 1px; padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 50%; background: var(--panel);
+  color: transparent; font: 10px/1 var(--sans); cursor: pointer;
+}
+.wf-dot:hover { border-color: var(--accent); }
+.wf-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wf-step.done .wf-dot { border-color: var(--ok); background: var(--ok); color: var(--accent-ink); }
+.wf-step.opt:not(.done) .wf-dot { border-style: dashed; color: var(--faint); }
+.wf-body { display: grid; gap: 3px; min-width: 0; }
+.wf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.wf-title { color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+.wf-step:not(.done):not(.cur) .wf-title { color: var(--dim); font-weight: 500; }
+.wf-skill {
+  padding: 1px 4px; border: 1px solid var(--line-soft); border-radius: 4px;
+  background: var(--panel-2); color: var(--faint); font: 9.5px/1.35 var(--mono);
+}
+.wf-opt {
+  padding: 0 4px; border: 1px dashed var(--line); border-radius: 4px;
+  color: var(--faint); font-size: 9.5px; line-height: 1.5;
+}
+.wf-desc { color: var(--faint); font-size: 11.5px; line-height: 1.45; }
+.wf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--faint); font-size: 9.5px; line-height: 1.4; }
+.wf-auto { color: var(--ok); }
+.wf-manual { color: var(--warn); }
+.wf-reset {
+  padding: 0; border: 0; background: none; color: var(--faint);
+  font: 9.5px/1.4 var(--sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.wf-reset:hover { color: var(--text); }
+.wf-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.wf-btn {
+  padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--text); font: 11px/1.4 var(--sans); cursor: pointer;
+}
+.wf-btn:hover { border-color: var(--accent-dim); }
+.wf-btn.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wf-all-done {
+  display: grid; gap: 2px; padding: 8px; border: 1px dashed var(--ok-dim); border-radius: 8px;
+  background: var(--ok-bg); color: var(--text); font-size: 11.5px; line-height: 1.45;
+}
+.wf-branches { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px; border-top: 1px dashed var(--line-soft); }
+.wf-branch-title { width: 100%; color: var(--faint); font-size: 10px; }
+.wf-branch {
+  padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; color: var(--faint); font: 10.5px/1.5 var(--sans); cursor: pointer;
+}
+.wf-branch:hover { border-color: var(--accent-dim); color: var(--text); }
+.wf-branch-hint { width: 100%; color: var(--faint); font-size: 9.5px; line-height: 1.4; }
+
+/* 设置 → 外观 → 界面元素：右栏面板那一块。 */
+.panel-tabs-group { margin-top: 10px; }
+.panel-tabs-list { display: grid; }
+.panel-tab-row {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.panel-tab-row:last-child { border-bottom: 0; }
+.panel-tab-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.panel-tab-name { color: var(--text); font-size: 12px; }
+.panel-tab-help { color: var(--faint); font-size: 10.5px; line-height: 1.35; }
+.panel-tab-lock {
+  flex: none; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--faint); font-size: 10px; line-height: 1.25;
+}
+.panel-tab-preview { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.panel-tab-pill {
+  padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--panel); color: var(--text); font-size: 10px; line-height: 1.4;
+}
+.panel-tab-pill.off { border-style: dashed; background: transparent; color: var(--faint); opacity: 0.55; }
+.panel-tab-hint { margin-top: 3px; color: var(--faint); font-size: 10.5px; line-height: 1.45; }
 .exec-panel { display: grid; gap: 10px; min-width: 0; }
 .exec-ask-hint { display: block; width: 100%; min-width: 0; padding: 6px 2px; border: 0; background: none; color: var(--warn); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .exec-ask-hint:hover { text-decoration: underline; }

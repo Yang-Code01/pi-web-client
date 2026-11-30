@@ -9855,3 +9855,25 @@ if (stop >= 0) {
 **代价 / 可改。** ①每次 `/skill:` 都要扫一遍技能目录（几十个小 SKILL.md，只为找到那个正文）：一条路径一次，没加缓存。②会多花一点上下文（一句说明 + 被点名技能的路径，实测百字级）。③「技能确实存在」这个判据意味着技能没装到本机时只能给通用说明 —— 这反而是对的，装不上的技能读也读不了。④`stripSkillCompat` 靠三个特征认自己补的那段；以后改文案要同步改 `SKILL_NOTE_HEAD` / 指纹那句，改漏了就是气泡里多出一段（不会误砍）。⑤「读全局 settings.json 里的 `web.*` 布尔开关」在本仓库已有三份实现（这里、`ext/ask-nudge.ts`、`ext/plan-nudge.ts`），三份的默认值与 `PI_WEB_SETTINGS_FILE` 未设时的兜底**并不一致**（这两个开关默认关 / 默认开各自是当初定的），合并要同时动两个无关特性，这一版没做。⑥开关判断放在 `/skill:` 前缀后面：这个方法挂在每一次 prompt 上，放前面等于每条普通 prompt 都同步读一次 settings.json 堵住事件循环。
 
 **验证。** `bridge/tests/skill-compat-unit.mjs` 26 条（只写 Skill 工具才注入、两个名字换成真实路径、教的是 read、正文没提就一个字节不加、非 `/skill:` 不动、开关关掉不动、反引号写法、首字母大写名字、命名空间写法按最后一段找、散文引号词不误判、没装到时给通用说明、用户自己打的字在前、`stripSkillCompat` 两种还原 + 引用同一句开头却不属桥补的两种情形（不以空行开段 / 不以 `）` 收尾）都不剥、注入段不进气泡、开关读设置四种情形）挂在 `npm run test:skill-compat`。`npm run typecheck`（tsc + i18n 4736 键 × 3 语 + viewport 守卫 + 单元测试）绿。
+
+## D488 右栏页签改成注册表 + 三态可见性，新增「工作流」页签（用户 2026-11-30「右栏面板做成动态设置……再加入一个工作流」「先做几套原型设计」）
+
+**现状。** 右栏顶部那排页签在 `web/src/app.ts` 的 `drawQueue()` 里写死四颗（需要你 / 执行 / 浏览器 / 代码评审），四颗永远都在，设置里没有开关；窄到 220px 时五颗中文标签放不下。仓库里也没有「工作流」这个概念：用户得自己记得 Matt Pocock 那套技能走到哪一步。
+
+**决定。**
+
+- **页签是一份注册表，不是四个 if。** 新 `web/src/panel-tabs.ts` 导出 `PANEL_TAB_IDS`（needs / exec / browser / review / workflow）、`PANEL_TAB_REQUIRED`（needs / exec）与 `DEFAULT_HIDDEN`（browser）。`drawQueue()` 按注册表循环、只画 `isPanelTabVisible()` 为真的；当前页签被关掉时 `visiblePanelTab()` 回落 needs，`tabMemory.recall` 一并清掉。以后加页签只动注册表与 `drawQueue` 的一个渲染分支。
+- **可见性走和 chrome 同一套三态。** `panelTabs` 写进 `ui.json`：键缺失 = 默认（浏览器关，代码评审 / 工作流开），`false` = 关，`true` = 显式开；常驻页签即使写了 `false` 也不生效，前端 `panelTabsFrom()` 干脆不把 needs/exec 收进来。桥端 `bridge/src/extmgr.ts` 的 `PANEL_TAB_IDS` / `pickPanelTabs` 是白名单，`ui.set.panelTabs` 与 hello 一起下发给页面；没写过的旧文件不新增空 `panelTabs` 键，形状不变。设置入口在「外观 → 界面元素 → 右栏面板」：常驻两行是锁 + 「常驻」，另外三颗是开关，底下五颗预览。
+- **页签按内容定宽，220px 折 3+2。** 去掉 `flex:1 1 0` 的等宽分段控件，改成 `flex:1 1 auto; min-width:max-content` + `flex-wrap:wrap`；`.queue` 开容器查询，`@container (max-width:260px)` 时字号降到 10.5px、每颗 `flex-basis:calc(33.333% - 4px)`。300px 一行五颗，220px 排 3+2，末两颗不再被 flex-grow 拉成 180px 独占一行。
+- **工作流只回答「在哪、下一步」，不复制执行时间线。** 新 `web/src/workflow.ts` 放三套内置流程（Matt 主流程 7 步 / 修 bug 4 步 / 架构 8 步），步骤用 id + 中文 label + 技能名描述；`prototype` 标 optional，不计入分母、不挡当前步。进度先看当前会话里跑过的技能（显式 `item.skill`、`kind:"skill"` 的 `name`、文本里的 `/skill:` 兜底），再由 `WorkflowState.overrides` 手动压过；手动覆盖按 `workflowId → stepId` 分开存，切换流程不丢。状态存 `localStorage` 的 `pi.workflow.<sessionId>`，只对当前会话有意义，不经过桥。
+- **界面按原型 A。** 选择器 + 进度条 + 竖向步骤清单；当前步展开成小卡，给「插入命令」（光标处写 `/skill:<主技能> `）与「看方法」（`openPreview('skill:<name>')`）；点步骤圆点手动完成 / 撤销，手动过的步骤出现「恢复自动」；底部「另一条路」列出另外两套流程，只切选择、不重置各自进度。
+
+**为什么不是另外三种。**
+
+- **四颗写死、只加第五颗**：用户要的是「浏览器 / 代码评审可开关」，写死就还得再改一次 `drawQueue`；窄栏五颗等宽也放不下。
+- **五颗等宽、装不下就横向滚**：滚动的页签永远把首尾藏起来，红点也可能在视野外；实测 220px 等宽五颗每颗 36px，中文全裁。图标模式虽然最矮，但新用户认不出「代码评审」与「工作流」的图标，且红点数字退化成小点。
+- **把工作流进度塞进执行面板**：执行面板是「刚刚发生了什么」的时间线，工作流是「现在在哪、下一步做什么」；混在一起会让时间线多出一层与工具调用无关的状态，且执行面板已经有 Now / 计划 / 子代理三块。
+
+**代价 / 可改。** ①页签不等宽，视觉上不是标准分段控件；220px 下折两行、条高 54.5px。②加页签要同时改前端注册表与桥白名单（两边注释已互相指向）。③自动证据只认技能名，技能改名 / 用别名 / 手工跑同样的事会漏；漏了就用圆点手动补。④手动覆盖按流程分开存，切流程不会串，但也意味着「同一件事在两套流程里」要各点一次。⑤`localStorage` 在隐私模式写不进去，刷新后回自动判定（页面内仍可点）。⑥optional 步骤手动打勾只显示完成、不进 `done/total`，因为分母只算必做步。⑦第一版没有用户自定义流程、拖拽排序与跨设备同步；`WORKFLOWS` 的数组结构留了口，下一版给 `Workflow` 加 `source` 字段再展开，不用动页面骨架。
+
+**验证。** `web/tests/panel-tabs-unit.mjs` 7 条（默认隐藏 / 三态 / 常驻 / 未知 id）、`web/tests/workflow-unit.mjs` 9 条（证据 / 手动覆盖 / optional / ISO 时间 / 脏状态）；`bridge/tests/chrome-prefs.mjs` 新增 A3 与 WS 段（白名单、落盘、null 删键、hello / 广播）；`probes/workflow-panel.mjs` 用 stub 桥跑默认四颗、2/6 自动进度、插入命令、手动 3/6、切流程 0/4、设置开关、评审页签关闭回落、220px 3+2（五颗均 `clipped:false`）、刷新后 3/6。`npm --prefix web run typecheck`（含 i18n 4800 键 × 3 语、viewport）与 `npm run build:web`、`npm --prefix bridge run typecheck` 均绿。

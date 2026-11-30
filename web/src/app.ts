@@ -5,7 +5,7 @@ import "./settings-console.css";
 import { type ConsolePeek, PEEK_MIN_PX, peekFor } from "./console-peek.ts";
 import { api, githubApi, type DepPackageId, type DepsReport } from "./api.ts";
 import { icon, face, isIconName, fileIcon, type IconName } from "./icons.ts";
-import { ChatView, createEl as el } from "./chat.ts";
+import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
 import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan, type CommandItem } from "./commands.ts";
 import { documentTitle } from "./window-title.ts";
@@ -93,6 +93,8 @@ import { SelAsk } from "./selask.ts";
 import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mergedRecentModels, rememberRecentModel, rememberReviewModel, setModelGroupOpen } from "./modelgroups.ts";
 import { skillOf } from "./skill.ts";
 import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
+import { isPanelTabRequired, isPanelTabVisible, type PanelTabId } from "./panel-tabs.ts";
+import { WORKFLOWS, defaultWorkflowState, parseWorkflowState, setOverride, skillEvidence, stepSkills, workflowById, workflowProgress, type WorkflowItemLike, type WorkflowState } from "./workflow.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
 import { ContextInsightsView } from "./context-insights.ts";
@@ -917,7 +919,7 @@ export class App {
   private lockExt: { installed: boolean; path: string } | null = null;
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
   /** D81 扩展 manager state. #290: 只有 `chrome` 一份真源（扩展开关就是 `chrome.ext`），没有旧布尔。 */
-  private uiPrefs: PageUiPrefs = { chrome: {}, labels: true };
+  private uiPrefs: PageUiPrefs = { chrome: {}, labels: true, panelTabs: {} };
   private extUpdates = 0;
   private extTab: "installed" | "ext" | "mcp" | "market" = "ext";
   private extInv: ExtInventory | null = null;
@@ -1840,6 +1842,10 @@ export class App {
   private applyQueueTabEvent(event: TabEvent): void {
     const previous = this.queueTab;
     this.tabMemory = reduce(this.tabMemory, event, { compact: this.compact() });
+    // 自动跳转也可能落到一颗已隐藏的页签（recall 是关掉之前记下的）：这里统一收口到常驻页签。
+    if (!isPanelTabVisible(this.tabMemory.tab, this.uiPrefs.panelTabs)) {
+      this.tabMemory = { ...this.tabMemory, tab: "needs", recall: null };
+    }
     this.queueTab = this.tabMemory.tab;
     if (previous === "exec" && this.queueTab !== "exec") this.stopExecChildWatches();
   }
@@ -3335,6 +3341,8 @@ export class App {
         // 可见性只认桥的回执：不本地先猜，否则广播与自己的补丁会打架。
         this.paintChrome();
         this.renderChat();
+        // 页签的显隐也在这份回执里：关掉当前页签要当场回落，新打开的也要立刻画出来。
+        this.renderQueue();
         if (this.sheetKind === "display") this.paintChromePane();
         if (this.sheetKind === "settings" && this.settingsTab === "ext") this.paintSettings();
         break;
@@ -5445,7 +5453,7 @@ export class App {
           { sec: "chat", label: tr("对话"), sub: tr("「重讲」那一行、超长消息的卡片") },
           { sec: "theme", label: tr("主题与强调色"), sub: tr("三套 macOS 观感，加一组强调色") },
           { sec: "layout", label: tr("工作区"), sub: tr("工作区布局与标签行") },
-          { sec: "chrome", label: tr("界面元素"), sub: tr("顶栏与输入框下沿的按钮；点预览里的按钮就收起 / 放回") },
+          { sec: "chrome", label: tr("界面元素"), sub: tr("顶栏、输入框下沿与右栏页签；点预览里的按钮就收起 / 放回") },
         ],
       },
       {
@@ -5954,6 +5962,53 @@ export class App {
       wall.append(box);
     }
     pane.append(wall);
+
+    // ---- 右栏面板：需要你 / 执行常驻，另外三颗可关（浏览器默认关）。
+    const ptBox = el("div", "chrome-group panel-tabs-group");
+    const ptHead = el("div", "chrome-head");
+    ptHead.append(el("span", "levels-label", tr("右栏面板")));
+    const ptReset = el("button", "chrome-all", tr("恢复默认")) as HTMLButtonElement;
+    ptReset.type = "button";
+    ptReset.dataset.act = "pt-reset";
+    ptReset.disabled = offline;
+    ptReset.title = tr("浏览器关、代码评审与工作流开");
+    ptReset.onclick = () => {
+      if (!this.connected) return;
+      this.act(() => this.socket.send({ type: "ui.set", panelTabs: { browser: null, review: null, workflow: null } }));
+    };
+    ptHead.append(keep(ptReset));
+    ptBox.append(ptHead);
+    const ptList = el("div", "panel-tabs-list");
+    for (const tab of PANEL_TABS) {
+      const row = el("div", "panel-tab-row");
+      const text = el("div", "panel-tab-text");
+      text.append(el("span", "panel-tab-name", tr(tab.label)), el("span", "panel-tab-help", tr(tab.help)));
+      row.append(text);
+      if (isPanelTabRequired(tab.id)) {
+        row.append(el("span", "panel-tab-lock", tr("常驻")));
+      } else {
+        const input = el("input", "") as HTMLInputElement;
+        input.dataset.act = `pt-${tab.id}`;
+        input.checked = isPanelTabVisible(tab.id, this.uiPrefs.panelTabs);
+        input.disabled = offline;
+        input.setAttribute("aria-label", tr("显示「{p1}」", { p1: tr(tab.label) }));
+        input.onchange = () => {
+          if (!this.connected) return;
+          this.act(() => this.socket.send({ type: "ui.set", panelTabs: { [tab.id]: input.checked } }));
+        };
+        row.append(this.stSwitch(input));
+        keep(input);
+      }
+      ptList.append(row);
+    }
+    ptBox.append(ptList);
+    const ptPreview = el("div", "panel-tab-preview");
+    for (const tab of PANEL_TABS) {
+      const on = isPanelTabVisible(tab.id, this.uiPrefs.panelTabs);
+      ptPreview.append(el("span", `panel-tab-pill${on ? "" : " off"}`, tr(tab.label)));
+    }
+    ptBox.append(ptPreview, el("div", "panel-tab-hint", tr("浏览器默认关闭；隐藏当前页签会回到「需要你」。")));
+    pane.append(ptBox);
 
     if (offline) {
       pane.append(el("div", "chrome-offline", tr("连上桥才能改可见性：现在点了不会有反应")));
@@ -7148,8 +7203,11 @@ export class App {
   /** Drop `/skill:<name> ` where the caret is. A pick is not a use yet: `sendPrompt()` counts it. */
   private pickSkill(skill: SkillInfo): void {
     this.closeSkillPalette();
+    this.insertComposerCommand(`/skill:${skill.name} `);
+  }
 
-    const command = `/skill:${skill.name} `;
+  /** 把一条命令插到光标处（工作流的「插入命令」与技能面板共用）。 */
+  private insertComposerCommand(command: string): void {
     const field = this.textarea;
     const text = this.composerText;
     if (!field) {
@@ -20199,6 +20257,8 @@ export class App {
   }
 
   private selectQueueTab(tab: QueueTab): void {
+    // 设置里关掉的页签不能再从代码里切过去（链接卡、问卷跳转都会走到这里）。
+    if (!isPanelTabVisible(tab, this.uiPrefs.panelTabs)) tab = "needs";
     this.applyQueueTabEvent({ type: "user-tab", tab });
     if (tab === "review") this.loadReview();
     try {
@@ -22246,6 +22306,155 @@ export class App {
     return wrap;
   }
 
+  /** 工作流进度只跟当前会话走：localStorage 里存选择 + 手动覆盖，自动部分每次从聊天条目重算。 */
+  private workflowStorageKey(): string | null {
+    return this.currentId ? `pi.workflow.${this.currentId}` : null;
+  }
+
+  private readWorkflowState(): WorkflowState {
+    const key = this.workflowStorageKey();
+    if (!key) return defaultWorkflowState();
+    try {
+      return parseWorkflowState(JSON.parse(localStorage.getItem(key) ?? "null"));
+    } catch {
+      return defaultWorkflowState();
+    }
+  }
+
+  private writeWorkflowState(state: WorkflowState): void {
+    const key = this.workflowStorageKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      // 隐私模式存不了：这次页面里仍然能点，只是刷新后回到自动判定。
+    }
+  }
+
+  /**
+   * 第五颗页签：**现在在哪一步、下一步是什么**（执行面板回答的是「刚刚发生了什么」）。
+   * 进度先看跑过的技能，再让手动覆盖压过自动；两套数据都只作用于当前会话。
+   */
+  private renderWorkflowPanel(): HTMLElement {
+    const panel = el("div", "wf-panel");
+    if (!this.currentId) {
+      panel.append(el("div", "empty", tr("打开一个会话后，工作流会跟着这个会话记录进度。")));
+      return panel;
+    }
+    const state = this.readWorkflowState();
+    const workflow = workflowById(state.selected);
+    const evidence = skillEvidence(this.chat.loadedItems() as WorkflowItemLike[]);
+    const progress = workflowProgress(workflow, evidence, state.overrides[workflow.id]);
+
+    const picker = el("div", "wf-picker");
+    const select = el("select", "wf-select") as HTMLSelectElement;
+    select.setAttribute("aria-label", tr("选择工作流"));
+    for (const w of WORKFLOWS) {
+      const option = el("option", "", tr(w.name)) as HTMLOptionElement;
+      option.value = w.id;
+      option.selected = w.id === workflow.id;
+      select.append(option);
+    }
+    select.onchange = () => {
+      this.writeWorkflowState({ ...state, selected: workflowById(select.value).id });
+      this.renderQueue();
+    };
+    picker.append(select, icon("chevron", { size: 12 }));
+    panel.append(picker, el("div", "wf-summary", tr(workflow.summary)));
+
+    const bar = el("div", "wf-bar");
+    const fill = el("span", "wf-bar-fill");
+    fill.style.width = `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%`;
+    bar.append(fill);
+    const count = el("div", "wf-count");
+    count.append(el("span", "", tr("{p1} / {p2} 步", { p1: progress.done, p2: progress.total })));
+    if (progress.current < 0) count.append(el("span", "wf-count-done", tr("全部完成")));
+    panel.append(bar, count);
+
+    const list = el("div", "wf-steps");
+    progress.steps.forEach((row, index) => {
+      const step = row.step;
+      const current = index === progress.current;
+      const item = el("div", `wf-step${row.done ? " done" : ""}${current ? " cur" : ""}${row.optional ? " opt" : ""}`);
+      const dot = el("button", "wf-dot") as HTMLButtonElement;
+      dot.type = "button";
+      dot.dataset.act = `wf-${step.id}`;
+      dot.setAttribute("aria-pressed", String(row.done));
+      dot.title = row.done ? tr("点一下改回未完成") : tr("点一下标记完成");
+      dot.textContent = row.done ? "✓" : row.optional ? "·" : "";
+      dot.onclick = () => {
+        this.writeWorkflowState(setOverride(state, workflow.id, step.id, !row.done));
+        this.renderQueue();
+      };
+
+      const body = el("div", "wf-body");
+      const line = el("div", "wf-line");
+      line.append(el("span", "wf-title", tr(step.label)));
+      for (const skill of stepSkills(step)) line.append(el("code", "wf-skill", skill));
+      if (row.optional) line.append(el("span", "wf-opt", tr("可跳过")));
+      body.append(line, el("div", "wf-desc", tr(step.desc)));
+
+      const meta = el("div", "wf-meta");
+      if (row.evidenceTs) {
+        meta.append(el("span", "wf-auto", tr("自动 · {p1}", { p1: stampOf(new Date(row.evidenceTs).toISOString()) })));
+      }
+      if (row.manual !== null) {
+        meta.append(el("span", "wf-manual", row.manual ? tr("手动完成") : tr("手动未完成")));
+        const reset = el("button", "wf-reset", tr("恢复自动")) as HTMLButtonElement;
+        reset.type = "button";
+        reset.onclick = () => {
+          this.writeWorkflowState(setOverride(state, workflow.id, step.id, null));
+          this.renderQueue();
+        };
+        meta.append(reset);
+      }
+      if (meta.childElementCount) body.append(meta);
+
+      if (current) {
+        const primary = stepSkills(step)[0];
+        if (primary) {
+          const acts = el("div", "wf-acts");
+          const insert = el("button", "wf-btn primary", tr("插入命令")) as HTMLButtonElement;
+          insert.type = "button";
+          insert.title = tr("把 /skill:{p1} 插到输入框", { p1: primary });
+          insert.onclick = () => this.insertComposerCommand(`/skill:${primary} `);
+          const open = el("button", "wf-btn", tr("看方法")) as HTMLButtonElement;
+          open.type = "button";
+          open.onclick = () => void this.openPreview(`skill:${primary}`);
+          acts.append(insert, open);
+          body.append(acts);
+        }
+      }
+
+      item.append(dot, body);
+      list.append(item);
+    });
+    panel.append(list);
+
+    if (progress.current < 0) {
+      const done = el("div", "wf-all-done");
+      done.append(el("b", "", tr("这条路走完了。")), el("span", "", tr("可以换一条，或点上面的步骤重跑。")));
+      panel.append(done);
+    }
+
+    const branches = el("div", "wf-branches");
+    branches.append(el("div", "wf-branch-title", tr("另一条路")));
+    for (const w of WORKFLOWS) {
+      if (w.id === workflow.id) continue;
+      const chip = el("button", "wf-branch", tr(w.name)) as HTMLButtonElement;
+      chip.type = "button";
+      chip.title = tr(w.summary);
+      chip.onclick = () => {
+        this.writeWorkflowState({ ...state, selected: w.id });
+        this.renderQueue();
+      };
+      branches.append(chip);
+    }
+    branches.append(el("div", "wf-branch-hint", tr("切换工作流不会丢进度；每套各记各的。")));
+    panel.append(branches);
+    return panel;
+  }
+
   private renderExecPanel(): HTMLElement {
     this.ensureExecRuns();
     const model = this.execModel();
@@ -22894,9 +23103,9 @@ export class App {
     return card;
   }
 
-  /** 两个「执行类」tab 都吃执行事件；renderQueue 画的是当前选中的那个。 */
+  /** 执行类页签与工作流都吃执行事件；renderQueue 画的是当前选中的那个。 */
   private execTabLive(): boolean {
-    return this.queueTab === "exec" || this.queueTab === "browser";
+    return this.queueTab === "exec" || this.queueTab === "browser" || this.queueTab === "workflow";
   }
 
   /**
@@ -22929,6 +23138,15 @@ export class App {
 
   private drawQueue(): void {
     const host = this.els.queueInner;
+    // 设置里刚关掉的页签可能正是当前这颗：先回落到常驻的「需要你」，否则会把一页再也点不到的
+    // 内容留在栏里。`recall` 也要一起清 —— 问卷答完后它会把人带回一颗已隐藏的页签。
+    if (!isPanelTabVisible(this.queueTab, this.uiPrefs.panelTabs)) {
+      this.queueTab = "needs";
+      this.tabMemory = { ...this.tabMemory, tab: "needs", recall: null };
+    }
+    if (this.tabMemory.recall && !isPanelTabVisible(this.tabMemory.recall, this.uiPrefs.panelTabs)) {
+      this.tabMemory = { ...this.tabMemory, recall: null };
+    }
     // 答一份问卷会重画整栏；把阅读位置留着，别让人每点一次选项就回到顶部。换页签是另一回事：
     // 页签条贴顶之后它一直看得见（#744），切过去就该从头看 —— 接着上一页的中段只会让人接在原地。
     // 手点页签与链接卡那种程序式切换都走 renderQueue()，所以判据放在这里而不是 selectQueueTab()。
@@ -22943,53 +23161,46 @@ export class App {
     // 仍是里面那条灰槽 —— 探针与样式都按 `.exec-tabs button` 找按钮，别把这一层合并掉。
     const tabsBar = el("div", "exec-tabs-bar");
     const tabs = el("div", "exec-tabs");
-    const needs = el("button", this.queueTab === "needs" ? "on" : "", tr("需要你")) as HTMLButtonElement;
-    needs.type = "button";
-    needs.dataset.execTab = "needs";
-    needs.setAttribute("aria-selected", String(this.queueTab === "needs"));
-    needs.onclick = () => this.selectQueueTab("needs");
-    const { count: questionCount, text } = askBadge(this.asks);
-    if (text && this.queueTab !== "needs") {
-      const pip = el("span", "pip", text);
-      pip.title = tr("{p1} 道题待回答", { p1: questionCount });
-      pip.setAttribute("aria-label", tr("{p1} 道题待回答", { p1: questionCount }));
-      needs.append(pip);
-    }
-    const execution = el("button", this.queueTab === "exec" ? "on" : "", tr("执行")) as HTMLButtonElement;
-    execution.type = "button";
-    execution.dataset.execTab = "exec";
-    execution.setAttribute("aria-selected", String(this.queueTab === "exec"));
-    execution.onclick = () => this.selectQueueTab("exec");
-    if (this.queueTab === "needs" && this.session?.running) {
-      const pip = el("span", "exec-pip");
-      pip.title = tr("执行中");
-      pip.setAttribute("aria-label", tr("执行中"));
-      execution.append(pip);
-    }
-    const browser = el("button", this.queueTab === "browser" ? "on" : "", tr("浏览器")) as HTMLButtonElement;
-    browser.type = "button";
-    browser.dataset.execTab = "browser";
-    browser.setAttribute("aria-selected", String(this.queueTab === "browser"));
-    browser.onclick = () => this.selectQueueTab("browser");
-    if (this.queueTab !== "browser" && this.browserRunning()) {
-      const pip = el("span", "exec-pip");
-      pip.title = tr("正在操作浏览器");
-      pip.setAttribute("aria-label", tr("正在操作浏览器"));
-      browser.append(pip);
-    }
-    const review = el("button", this.queueTab === "review" ? "on" : "", tr("代码评审")) as HTMLButtonElement;
-    review.type = "button";
-    review.dataset.execTab = "review";
-    review.setAttribute("aria-selected", String(this.queueTab === "review"));
-    review.onclick = () => this.selectQueueTab("review");
     const reviewRunning = this.reviewProgresses.some((item) => item.status === "running");
-    if (this.queueTab !== "review" && reviewRunning) {
-      const pip = el("span", "exec-pip");
-      pip.title = tr("正在评审");
-      pip.setAttribute("aria-label", tr("正在评审"));
-      review.append(pip);
+    const { count: questionCount, text } = askBadge(this.asks);
+    for (const meta of PANEL_TABS) {
+      if (!isPanelTabVisible(meta.id, this.uiPrefs.panelTabs)) continue;
+      const button = el("button", this.queueTab === meta.id ? "on" : "", tr(meta.label)) as HTMLButtonElement;
+      button.type = "button";
+      button.dataset.execTab = meta.id;
+      button.setAttribute("aria-selected", String(this.queueTab === meta.id));
+      button.onclick = () => this.selectQueueTab(meta.id);
+      if (meta.id === "needs") {
+        if (text && this.queueTab !== "needs") {
+          const pip = el("span", "pip", text);
+          pip.title = tr("{p1} 道题待回答", { p1: questionCount });
+          pip.setAttribute("aria-label", tr("{p1} 道题待回答", { p1: questionCount }));
+          button.append(pip);
+        }
+      } else if (meta.id === "exec") {
+        if (this.queueTab === "needs" && this.session?.running) {
+          const pip = el("span", "exec-pip");
+          pip.title = tr("执行中");
+          pip.setAttribute("aria-label", tr("执行中"));
+          button.append(pip);
+        }
+      } else if (meta.id === "browser") {
+        if (this.queueTab !== "browser" && this.browserRunning()) {
+          const pip = el("span", "exec-pip");
+          pip.title = tr("正在操作浏览器");
+          pip.setAttribute("aria-label", tr("正在操作浏览器"));
+          button.append(pip);
+        }
+      } else if (meta.id === "review") {
+        if (this.queueTab !== "review" && reviewRunning) {
+          const pip = el("span", "exec-pip");
+          pip.title = tr("正在评审");
+          pip.setAttribute("aria-label", tr("正在评审"));
+          button.append(pip);
+        }
+      }
+      tabs.append(button);
     }
-    tabs.append(needs, execution, browser, review);
     tabsBar.append(tabs);
     host.append(tabsBar);
     if (this.queueTab === "exec") {
@@ -23004,6 +23215,11 @@ export class App {
     }
     if (this.queueTab === "review") {
       host.append(this.renderReviewPanel());
+      this.els.queuePane.scrollTop = kept;
+      return;
+    }
+    if (this.queueTab === "workflow") {
+      host.append(this.renderWorkflowPanel());
       this.els.queuePane.scrollTop = kept;
       return;
     }
@@ -24996,10 +25212,19 @@ function writeBrowserCfg(cfg: BrowserCfg): void {
   } catch { /* 存不了就用默认值 */ }
 }
 
+/** 页签的文案表：`tr()` 在使用处调，id 才是稳定键。顺序就是从左到右。 */
+const PANEL_TABS: readonly { id: PanelTabId; label: string; help: string }[] = [
+  { id: "needs", label: "需要你", help: "提问调度与等待确认" },
+  { id: "exec", label: "执行", help: "工具调用、子代理与计划" },
+  { id: "browser", label: "浏览器", help: "远程页面预览与操作" },
+  { id: "review", label: "代码评审", help: "分支 / PR 的评审面板" },
+  { id: "workflow", label: "工作流", help: "方法流程与下一步" },
+];
+
 function readQueueTab(): QueueTab {
   try {
     const saved = localStorage.getItem("pi.queueTab");
-    return saved === "exec" || saved === "browser" || saved === "review" ? saved : "needs";
+    return saved === "exec" || saved === "browser" || saved === "review" || saved === "workflow" ? saved : "needs";
   } catch {
     return "needs";
   }

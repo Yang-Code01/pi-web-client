@@ -1,0 +1,146 @@
+/**
+ * 工作流页签的纯逻辑（# 工作流页签）。
+ *
+ * 这一页的可信度全靠「进度从哪来」：技能真的跑过才算自动完成，手动点击只压过自动证据，
+ * 可选步不进分母。这里把这几条钉死，页面只负责画。
+ *
+ * Run: node --experimental-strip-types web/tests/workflow-unit.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_WORKFLOW_ID,
+  WORKFLOWS,
+  defaultWorkflowState,
+  normalizeSkill,
+  parseWorkflowState,
+  setOverride,
+  skillEvidence,
+  stepSkills,
+  workflowById,
+  workflowProgress,
+} from "../src/workflow.ts";
+
+const main = workflowById("matt-main");
+const ids = (workflow) => workflow.steps.map((step) => step.id);
+
+test("内置三套工作流与步骤顺序", () => {
+  assert.deepEqual(WORKFLOWS.map((w) => w.id), ["matt-main", "matt-bug", "matt-arch"]);
+  assert.deepEqual(ids(main), ["grill", "prototype", "spec", "tickets", "implement", "review", "ship"]);
+  assert.deepEqual(ids(workflowById("matt-bug")), ["diagnose", "tdd", "review", "ship"]);
+  assert.deepEqual(ids(workflowById("matt-arch")), ["scan", "design", "prototype", "spec", "tickets", "implement", "review", "ship"]);
+  assert.equal(workflowById("nope").id, WORKFLOWS[0].id, "未知 id 回落第一套，页面不白屏");
+  assert.equal(DEFAULT_WORKFLOW_ID, "matt-main");
+});
+
+test("技能名归一：/skill:foo、skill:foo、foo 都是 foo", () => {
+  assert.equal(normalizeSkill("/skill:to-spec"), "to-spec");
+  assert.equal(normalizeSkill("skill:to-spec"), "to-spec");
+  assert.equal(normalizeSkill(" to-spec "), "to-spec");
+  assert.equal(normalizeSkill(undefined), "");
+  assert.deepEqual(stepSkills(main.steps[6]), ["pr", "retro"]);
+  assert.deepEqual(stepSkills(main.steps[0]), ["grill-with-docs"]);
+});
+
+test("技能证据：显式 / 隐式 / 文本兜底，取最后一次时间", () => {
+  const evidence = skillEvidence([
+    { kind: "skill", name: "grill-with-docs", ts: "2026-11-30T03:00:00.000Z" },
+    { kind: "user", skill: "grill-with-docs", ts: "2026-11-30T05:00:00.000Z" },
+    { kind: "user", skill: "to-spec", ts: 200 },
+    { kind: "assistant", text: "先 /skill:prototype 试一版", ts: 400 },
+    { kind: "assistant", text: "还要 /skill:prototype 再来一次", ts: 150 },
+    { kind: "assistant", text: "没有技能", ts: 999 },
+  ]);
+  assert.equal(evidence.get("grill-with-docs"), Date.parse("2026-11-30T05:00:00.000Z"), "会话条目的 ISO 时间要换算成毫秒");
+  assert.equal(evidence.get("to-spec"), 200);
+  assert.equal(evidence.get("prototype"), 400, "文本兜底也取最新");
+  assert.equal(evidence.size, 3);
+});
+
+test("初始进度：6 个必做步，当前拷问需求", () => {
+  const p = workflowProgress(main, new Map(), undefined);
+  assert.equal(p.total, 6, "7 步里 prototype 可跳过，不进分母");
+  assert.equal(p.done, 0);
+  assert.equal(p.current, 0);
+  assert.equal(p.steps[1].optional, true);
+});
+
+test("自动证据推进当前步；可选步完成不挡路也不加分", () => {
+  const evidence = new Map([
+    ["grill-with-docs", 10],
+    ["to-spec", 20],
+    ["prototype", 30],
+  ]);
+  const p = workflowProgress(main, evidence, undefined);
+  assert.equal(p.done, 2);
+  assert.equal(p.steps[1].done, true, "可选步自己有完成态");
+  assert.equal(p.current, 3, "prototype 不计入分母，当前直接到拆成票");
+});
+
+test("全部必做步有证据：current = -1", () => {
+  const evidence = new Map([
+    ["grill-with-docs", 10],
+    ["to-spec", 20],
+    ["to-tickets", 30],
+    ["implement", 40],
+    ["code-review", 50],
+    ["pr", 60],
+  ]);
+  const p = workflowProgress(main, evidence, undefined);
+  assert.equal(p.done, 6);
+  assert.equal(p.total, 6);
+  assert.equal(p.current, -1);
+});
+
+test("手动完成压过自动；手动未完成压过证据；恢复自动回到证据", () => {
+  const evidence = new Map([["grill-with-docs", 10]]);
+  const done = workflowProgress(main, evidence, { grill: true, spec: true });
+  assert.equal(done.steps[0].manual, true);
+  assert.equal(done.steps[0].done, true);
+  assert.equal(done.steps[2].auto, false);
+  assert.equal(done.steps[2].done, true, "没跑过也能手动标记完成");
+  assert.equal(done.done, 2);
+  assert.equal(done.current, 3);
+
+  const undone = workflowProgress(main, evidence, { grill: false });
+  assert.equal(undone.steps[0].auto, true);
+  assert.equal(undone.steps[0].done, false, "手动未完成必须压过自动证据");
+  assert.equal(undone.current, 0);
+
+  const reset = workflowProgress(main, evidence, {});
+  assert.equal(reset.steps[0].manual, null);
+  assert.equal(reset.steps[0].done, true);
+});
+
+test("setOverride 不改原状态；null 删键并清掉空工作流", () => {
+  const base = defaultWorkflowState();
+  const one = setOverride(base, "matt-main", "grill", true);
+  assert.deepEqual(base.overrides, {}, "原状态不动");
+  assert.deepEqual(one.overrides, { "matt-main": { grill: true } });
+  const two = setOverride(one, "matt-main", "spec", false);
+  assert.deepEqual(two.overrides, { "matt-main": { grill: true, spec: false } });
+  const three = setOverride(two, "matt-main", "grill", null);
+  assert.deepEqual(three.overrides, { "matt-main": { spec: false } });
+  const four = setOverride(three, "matt-main", "spec", null);
+  assert.deepEqual(four.overrides, {}, "最后一个覆盖删掉后不留空对象");
+});
+
+test("parseWorkflowState：只收已知工作流 / 步骤 / 布尔", () => {
+  assert.deepEqual(parseWorkflowState(undefined), defaultWorkflowState());
+  assert.deepEqual(parseWorkflowState(null), defaultWorkflowState());
+  assert.deepEqual(parseWorkflowState([]), defaultWorkflowState());
+  assert.deepEqual(parseWorkflowState("matt-bug"), defaultWorkflowState());
+  assert.deepEqual(
+    parseWorkflowState({
+      selected: "matt-bug",
+      overrides: { "matt-bug": { diagnose: true, tdd: false }, "matt-main": { grill: "yes", nope: true }, unknown: { x: true } },
+    }),
+    { selected: "matt-bug", overrides: { "matt-bug": { diagnose: true, tdd: false } } },
+    "未知工作流 / 未知步骤 / 非布尔全丢掉",
+  );
+  assert.deepEqual(
+    parseWorkflowState({ selected: "unknown", overrides: { "matt-main": { grill: true } } }),
+    { selected: "matt-main", overrides: { "matt-main": { grill: true } } },
+    "selected 不认识就回到默认，但合法覆盖保留",
+  );
+});
