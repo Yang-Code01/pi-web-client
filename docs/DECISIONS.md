@@ -9756,7 +9756,25 @@ if (stop >= 0) {
 
 **验证。** `web/tests/notes-sheet-browser.mjs` 新增一段（初态 `aria-pressed=false` / `title=收起列表` / `aria-controls=notes-list` / 内有 svg 图标 → 点一下 `list-off` + `notes.list=closed` + `aria-pressed=true` + title 变展开 → 再点回来；`.nc-rail-tab` 计数为 0），并顺带修了这个文件在 origin/main 上本来就红的四处陈旧断言（`.fail-wrap` 第四个孩子、截图数 emoji 换 SVG、状态菜单 emoji 换 SVG、账本视图里 `.notes-console` 不再整块隐藏）。`npm run test:notes` 绿；`npm --prefix web run typecheck`（tsc + i18n 4734 键 × 3 语 + viewport 守卫 + 单元测试）绿。隔离实例上截图核对：展开 / 收起 / 悬停 / 账本四张，`.scratch/notes-toggle/shots/`。
 
-## D483 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
+## D483 mermaid 的 SVG 先按原样解析，解析不了才给 void 标签补自闭合再试一次（用户 2026-11-30 截图：预览里标签带 `<img>` 的流程图整张不出，红字「Mermaid 图渲染失败：图的输出无法解析」）
+
+**决定。**
+
+- `web/src/mermaid-view.ts` 的 `svgNode()` 里拆出内部 `parse(s)`，主路径改成 `parse(svg) ?? parse(selfCloseVoidTags(svg))`：先按原样当 XML 解析，**只有解析不了**才动字符串再解析一次。
+- 新增 `selfCloseVoidTags()`：`/<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi` 把没带斜杠的这十几个 HTML void 标签补成 `<img …/>`；已经自闭合的原样返回。`(?=[\s/>])` 是名字的左界：`<colgroup>` 前缀像 `<col>`，少了它会被改写成 `<colgroup/>`、闭合标签失去配对，第二次解析照样 parsererror。属性值里的 `>` 被引号吃掉，不会截断在错的地方。
+- `ensureInit()` 给 `mermaid.initialize()` 带上 `dompurifyConfig`（`DP_CONFIG`）：`FORBID_TAGS: ["style", "img", "video", "audio", "source", "track", "iframe", "embed", "object", "link", "image", "use"]`、`FORBID_ATTR: ["style", "src", "srcset", "poster", "data"]`。标签是文档内容（AI 输出 / 粘来的文本），`strict` 的 DOMPurify 只清事件与 `<script>`，`<img src>` / `<video src>` / `<link href>` / `<use href>` 照样放行、真发请求。它被覆盖后 mermaid 默认那套 `FORBID_TAGS: ["style"]` 不会合并，所以照样列上；作者写的 `style` 也一并禁（`background:url(…)` 是同一条泄露面）。
+
+**为什么是这样两步。** 根因是「mermaid 按 HTML 输出标签，`svgNode()` 按 XML 解析」：`htmlLabels` 默认开，标签进 `<foreignObject>`，mermaid 自带的 DOMPurify（`securityLevel: "strict"`）清掉 `onerror` / `<script>` 但保住 `<img>`，而 `<img>` 不带自闭合斜杠 → `error on line 1 at column 10359: Opening and ending tag mismatch: img line 1 and p` → `svgNode()` 返回 null，`mermaid-view.ts` 抛「图的输出无法解析」，整张图变成一段红字。补斜杠是让 XML 那一步能过的最小改动。
+
+**为什么不是直接改走 `parseFromString(svg, "text/html")`。** HTML 解析器把未知元素结尾的 `/>` 只当 `>`：`<tspan/>`、`<foreignObject/>` 这类自闭合标签会变成「开标签」，后面的内容全被嵌进前一个节点，文字位置与换行都会错。SVG 的正确解析器是 XML，只在它解析不了时做最小修补，比整体换解析器安全。
+
+**为什么地址要掐在 `dompurifyConfig`，而不是 `svgNode()` 之后。** 请求根本不是插图时才发的：mermaid 量标签尺寸时会先把标签 HTML 插进页面，`<img src>` / `<video src>` 那一刻就发出去了，等 `svgNode()` 拿到 SVG 字符串已经晚了（实测 9 个用例里 `p.png` / `v.mp4` / `a.mp3` / `s.mp4` 全在这一步被请求，拦在 `svgNode()` 的版本一条也挡不住）。`dompurifyConfig` 是 mermaid 自家的清理入口（`sanitizeText()` 里 `DOMPurify.sanitize(text, config.dompurifyConfig)`），在插入测量节点之前跑，是唯一能真正不发请求的一层。
+**那为什么连元素也删。** 地址拿掉之后留着的 `<img>` 只是破图占位、`<video>` 是 300×150 的空框，对读图的人只有噪声；同一门里能发请求的标签一起禁掉，规则才好讲清楚（「文档内容里的外部资源一律不加载、也不留壳」）。代价：被禁的容器标签连里面的字一起没（`<video …>乙` 实测渲染成空），相当于作者那句话没人看得见——能接受。
+
+**代价 / 可改。** ①标签里的图片、视频、`<link>` 现在整只没了（连破图占位都没有）；真要让标签里的图片能用，得先定一套白名单（`data:` / 同源），不在这一版。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。③作者写的内联样式在标签里也失效（`FORBID_ATTR` 里有 `style`）。
+
+**验证。** `web/tests/mermaid-browser.mjs` 加三个 fence。①`flowchart LR` + `A["第一行<br>第二行"] --> B[好]`：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、`br` 计数 1（`<br>` 是正常排版，不许靠删掉它绕过解析失败）、两行字都在 —— 这是补自闭合那条兜底的钉子。②`flowchart LR` + 标签里一张带 `<colgroup>` 的表：`state=ok`、`colgroup` 计数 1、表格里的字还在 —— 少了名字左界这条就红（2026-11-30 自动评审第 1 条）。③四个节点分别带 `<img src>` / `<video src>` / `<link href>` / `<use href>`：`state=ok`、那些元素计数 0、`[src]/[srcset]/[poster]/[data]` 计数 0、标签外的字（甲丙丁）还在，并且 `page.route` 全程记录下来的外链请求数组为**空**（这一条是第 2 轮评审的钉子：`svgNode()` 那一层拦不住，只有 `dompurifyConfig` 能）。撤掉 `selfCloseVoidTags()` 这条兜底时 ① 的 `states` 变 `['ok','ok','error','error']`；撤掉 `dompurifyConfig` 时 ③ 红在元素计数与外链请求两条。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。
+## D484 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
 
 **现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
 
