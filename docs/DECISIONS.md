@@ -9792,3 +9792,28 @@ if (stop >= 0) {
 **代价 / 可改。** ①工具自己卡死时现在要等 12 分钟，不是 90 秒 —— 故意的：一条 grep 可以合法跑到 6 分钟，等不出心跳就只能按最长的一档兜。②真正干净的解法是让工具侧吐心跳（`tool_execution_update`），但 pi 的 grep / find 不吐；bash 吐的那点也要命令自己有输出。③12 分钟是拍的（基础窗口 × 8），真遇到更长的构建得再调 —— 有 `PI_WEB_REVIEW_SILENCE_MS` 这个口子。
 
 **验证。** `bridge/tests/review-connect-error-e2e.mjs` 加两个场景（都把窗口压到 1 秒）：①`tool-stall` —— 工具在途后安静 3 秒（3 倍基础窗口、低于工具窗口），整轮仍 `done`、这一组 `done`、假 pi 只起 1 次；②`idle-stall` —— 没工具、就是不说，1 秒后被杀，`status=failed`、`errorCode=child_failed`、文案匹配「没有任何输出」且不含「退出码 null」，且不重试。把 `silenceLimit(inFlight.size)` 退回 `REVIEW_SILENCE_MS` 重跑，①当场变红。`bridge/tests/review-unit.mjs` 加了 `silenceLimit(0/1/3)` 三档断言。`npm --prefix bridge run typecheck` 干净。
+
+## D485 评审面板的 PR 输入框能连续打字了：整栏重画接回焦点时连选区一起还原（用户 2026-11-30 报「输入一个字，然后紧接着输入第二个字，第一个字触发了检索，然后第一个字变成选中状态，第二个字输入的时候，自动清空了第一个字」）
+
+**现状。** 评审页签顶上那颗「输号或搜」是号 / 检索 / 列表三合一的 combobox（`web/src/review.ts`）：选过号之后框里显示 `#N`，`onfocus` 无条件 `input.select()` —— 一聚焦全选、接着打字即是搜索，这是有意的。
+
+右栏每次重画都走 `web/src/app.ts` 的 `renderQueue()` → `host.replaceChildren()`，D481 只把**焦点**按子节点路径接回去（`focus()`），不记选区。而 `oninput` 每敲一下都调 `actions.onPrMenu(true)`：第一次真的打开下拉 → `renderQueue()` → 新输入框被 `focus()` → `onfocus` 又全选一遍。于是第一字正常、第二字把第一字整段替换、第三字才接上 —— 用户看到的就是「第一个字变选中，第二个字把它清空」。
+
+这个坑探针早就撞见过：`probes/review-session-leak.mjs` 原来注释写着「面板每敲一下就会重画一次……实测打 `661` 只剩 `61`」，当时为了让探针跑下去改成直接塞 `value` + `dispatchEvent("input")`，回归就此没人接住。
+
+**决定。**
+
+- `queueFocusPath()` 记焦点路径的同时记下选区：`selectionStart` / `selectionEnd` / `selectionDirection`，只对 `HTMLInputElement` / `HTMLTextAreaElement`；`number` / `date` 这类读它会抛，就记 `null`。同时记一个控件身份 `key`（`tag + classList`）。
+- `restoreQueueFocus()` 先按路径落点，落不到能聚焦的控件就在整栏里找 `key` 相同且**只有一颗**的控件。gh 卡检查完插入/移除、下拉菜单、加载态都会挪位置：实测第三帧路径落空、焦点掉回 `body`，后面的字全丢；路径落对了仍直接认，不拿 `key` 复核，免得按钮的 `on` 这类状态 class 一变就把原本正常的焦点恢复弄丢。
+- 找到后 `focus()`（让 `onfocus` 的全选照常发生），再 `setSelectionRange()` 把光标 / 选区放回原处；控件不支持选区时只留焦点。
+- 形状抽成模块级 `type QueueFocus = { path, key, selection }`，`renderQueue()` 与 `refreshExecClock()` 两个调用点共用。
+- `review.ts` 的 `onfocus` 一个字不改：真聚焦时全选是「号就在框里，改号一按就替换」的语义，错的是整栏重画造成的**伪聚焦**被当成了用户点击。
+
+**为什么不是另外两种。**
+
+- 只在 `review.ts` 里「`prQuery` 非空就不全选」：`view` 是渲染快照，重画后可能陈旧；而且右栏其他输入框（范围、分支、提交、筛选）重画后光标照样跳到末尾，治不到根。
+- 让打开下拉不再整栏重画（原地显隐菜单）：`onPrMenu` 只是重画源之一，`review.state`、`review.prs`、`renderAll()`（会话事件）都会换掉节点，只堵一处仍会在别的帧丢字。
+
+**代价 / 可改。** ①按路径找不到时要求 `key`（tag + class）在整栏里唯一；不唯一就不还原（宁可丢这次焦点，也不把按键喂给别的控件）。class 里带动态状态（`on` / `hit`）的控件兜底会失效，与 D481 同一个边界。②组字（IME）跨节点搬不过去：正在用输入法打一个词时恰好整栏重画，组字仍会断，这次只保已上屏的字与光标。③只保 `input` / `textarea`，`contenteditable` 的选区没接。④`refreshExecClock()` 每秒换「现在」卡时也会多一次 `setSelectionRange`，代价可忽略。
+
+**验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
