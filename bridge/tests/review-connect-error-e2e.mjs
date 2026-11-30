@@ -11,6 +11,8 @@
  *   2. 子进程报了错就不重试（假 pi 只被起一次）—— 省掉「四组各 25 秒」；
  *   3. 没答但也没报错 → 照旧重试一次；重试还不行才算失败（不让「答上了」的组被误判）；
  *   4. 正常答 JSON 的那条路仍然是 done（没顺手改坏）。
+ *   5. 工具在跑、几分钟不说话（D484）：不许当卡死杀掉；没工具还一直不说话：照旧杀，
+ *      并且文案要说清「1 秒没有任何输出」而不是「退出码 null」。
  *
  * 跑：node --experimental-strip-types bridge/tests/review-connect-error-e2e.mjs
  */
@@ -109,6 +111,23 @@ fs.writeFileSync(
     "  // 单次限流：第一次报 429，重试就恢复了 —— 验「非网络错照旧再问一次」",
     "  if (list.length === 1) out({ type: 'message_end', message: { role: 'assistant', content: [], usage: { totalTokens: 0 }, stopReason: 'error', errorMessage: '429 Too Many Requests: rate limit exceeded' } });",
     "  else out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "} else if (mode === 'tool-stall') {",
+    "  // D484：工具在途、长时间一句话不说（真机那条全仓 grep 安静跑了 6 分 5 秒）。",
+    "  out({ type: 'turn_start' });",
+    "  out({ type: 'message_start', message: { role: 'assistant', content: [] } });",
+    "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-stall', name: 'bash', arguments: { command: 'grep -rn x .' } }], usage: { totalTokens: 3 }, stopReason: 'toolUse' } });",
+    "  out({ type: 'tool_execution_start', toolCallId: 'call-stall', toolName: 'bash', args: { command: 'grep -rn x .' } });",
+    "  // 3 倍于压缩后的基础窗口（1 秒），低于工具窗口（8 秒）：跑完就是「没被杀」。",
+    "  await new Promise((r) => setTimeout(r, 3000));",
+    "  out({ type: 'tool_execution_end', toolCallId: 'call-stall', toolName: 'bash', isError: false, result: 'ok' });",
+    "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "} else if (mode === 'idle-stall') {",
+    "  // 没工具、就是一句话不说：基础窗口仍要杀（放宽的只是「工具在跑」那一档）。",
+    "  out({ type: 'turn_start' });",
+    "  // 光 await 一个永不结束的 promise 不够：事件循环空了 node 会自己退出（还会往 stderr 吐",
+    "  // unsettled top-level await 警告）—— 挂个定时器让它真的活着。",
+    "  setInterval(() => {}, 1000);",
+    "  await new Promise(() => {});",
     "} else {",
     "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
     "}",
@@ -124,6 +143,9 @@ const childEnv = (mode, scenario) => ({
   FAKE_PI_CALLS: path.join(TMP, `calls-${scenario}.json`),
   // 拆成两组要有 GROUP_FILES + 1 个文件；跟着常量算，不写死 9（改分组阈值时这条不该莫名其妙变红）。
   FAKE_OCR_FILE_COUNT: scenario === "split" ? String(review.GROUP_FILES + 1) : "1",
+  // D484：沉默窗口默认 90 秒（工具在跑时 8 倍）—— 测试里压到 1 秒 / 8 秒，
+  // 免得「工具在跑」那一档要真等 12 分钟才出结果。
+  ...(scenario.endsWith("-stall") ? { PI_WEB_REVIEW_SILENCE_MS: "1000" } : {}),
   PATH: `${BIN}${path.delimiter}${process.env.PATH ?? ""}`,
 });
 
@@ -287,6 +309,40 @@ try {
     check("限流后重试成功：整轮是 done，不是 failed", () => {
       assert.equal(run.status, "done");
       assert.equal(run.error, "");
+    });
+  });
+
+  // ---- 2d. 工具在跑、三四秒不说话（D484）：不许当卡死杀掉 --------------------------
+  await scenario("工具在跑", async () => {
+    const session = "s-tool-stall";
+    const runId = start(session);
+    await runWorker(runId, "tool-stall", "tool-stall");
+    const run = await waitRun(session, runId);
+    const calls = callsOf("tool-stall");
+
+    check("工具在跑 3 倍基础窗口：没被沉默守卫杀掉，这一组照旧 done", () => {
+      assert.equal(run.status, "done", `实际：${run.status} / ${run.error}`);
+      assert.equal(run.plan?.[0]?.state, "done", `实际：${JSON.stringify(run.plan)}`);
+      assert.equal(calls.length, 1, `实际起了 ${calls.length} 次`);
+    });
+  });
+
+  // ---- 2e. 没工具却一直不说话：基础窗口照旧杀，文案说清「几秒没输出」 ----------
+  await scenario("无工具沉默", async () => {
+    const session = "s-idle-stall";
+    const runId = start(session);
+    await runWorker(runId, "idle-stall", "idle-stall");
+    const run = await waitRun(session, runId);
+    const calls = callsOf("idle-stall");
+
+    check("无工具沉默：被杀 → failed，文案是「1 秒没有任何输出」而不是「退出码 null」", () => {
+      assert.equal(run.status, "failed");
+      assert.equal(run.errorCode, "child_failed");
+      assert.match(run.error, /没有任何输出/, `实际：${run.error}`);
+      assert.doesNotMatch(run.error, /退出码 null|的评审进程退出码/, `实际：${run.error}`);
+    });
+    check("沉默被杀：不重试（退出码非 0 直接判失败）", () => {
+      assert.equal(calls.length, 1, `实际起了 ${calls.length} 次`);
     });
   });
 
