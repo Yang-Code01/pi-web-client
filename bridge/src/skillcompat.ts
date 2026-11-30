@@ -20,12 +20,18 @@ export const SKILL_NOTE_HEAD = "（pi 环境说明：";
 /** `Call the Skill tool …` / `calls the Skill tool for …` —— Claude Code 的写法。 */
 const SKILL_TOOL = /\bSkill\s+tool\b/i;
 
+/** 注入段的指纹：开头那句里的「工具在 pi 里不存在」。`stripSkillCompat` 拿它确认尾部确实是桥补的那段。 */
+const SKILL_NOTE_MARK = "工具在 pi 里不存在";
+
 /**
- * 反引号或双引号里的小写名字。只在提到 Skill 工具的那一行里找：`improve-codebase-architecture` 正文
+ * 反引号或双引号里点名的技能名。只在提到 Skill 工具的那一行里找：`improve-codebase-architecture` 正文
  * 同一段还写着 `don't drift into "component," "service," "API,"`，靠「这个名字确实是个技能」再筛一道，
  * 那类词自然落空（带逗号的引号也匹配不上）。
+ *
+ * 大小写都收：Claude Code 的插件技能有写成 `"Grilling"` 的，只收小写会让 refs 恒为空、只剥一句通用说明。
+ * `superpowers:brainstorming` 这种带命名空间的写法整段收下，解析时再按最后一段找（pi 的技能名没有命名空间）。
  */
-const QUOTED_NAME = /[`"]([a-z0-9][a-z0-9-]*)[`"]/g;
+const QUOTED_NAME = /[`"]([A-Za-z0-9][\w.:-]*)[`"]/g;
 
 /** 一个技能正文里被 `Skill` 工具点名的技能名，按出现顺序去重。 */
 export function skillToolNames(body: string): string[] {
@@ -73,9 +79,10 @@ export function skillCompatText(
   text: string,
   opts: { enabled?: boolean; skills?: SkillEntry[] } = {},
 ): string {
-  if (!(opts.enabled ?? skillCompatEnabled())) return text;
+  // 前缀判断在前：这个方法挂在每一次 prompt 上，而开关要同步读一遍全局 settings.json。
   const m = /^\/skill:([^\s]+)/.exec(text);
   if (!m) return text;
+  if (!(opts.enabled ?? skillCompatEnabled())) return text;
   const name = m[1];
   const skills = opts.skills ?? scanSkillEntries(cwd);
   const self = skills.find((s) => s.name === name);
@@ -89,11 +96,20 @@ export function skillCompatText(
   if (!SKILL_TOOL.test(body)) return text;
   const refs: { name: string; file: string }[] = [];
   for (const ref of skillToolNames(body)) {
-    if (ref === name) continue;
-    const hit = skills.find((s) => s.name.toLowerCase() === ref.toLowerCase());
-    if (hit) refs.push({ name: hit.name, file: path.join(hit.path, "SKILL.md") });
+    const hit = findSkill(skills, ref);
+    if (!hit || hit.name === name) continue;
+    if (refs.some((r) => r.name === hit.name)) continue;
+    refs.push({ name: hit.name, file: path.join(hit.path, "SKILL.md") });
   }
   return `${text.replace(/\s+$/, "")}\n\n${skillCompatNote(refs)}`;
+}
+
+/** 名字大小写不敏感；`ns:name` 先按整名找，找不到再按最后一段找。 */
+function findSkill(skills: SkillEntry[], ref: string): SkillEntry | undefined {
+  const want = ref.toLowerCase();
+  const bare = want.includes(":") ? want.slice(want.lastIndexOf(":") + 1) : want;
+  const same = (name: string) => name.toLowerCase();
+  return skills.find((s) => same(s.name) === want) ?? skills.find((s) => same(s.name) === bare);
 }
 
 /**
@@ -102,5 +118,12 @@ export function skillCompatText(
  */
 export function stripSkillCompat(text: string): string {
   const at = text.lastIndexOf(SKILL_NOTE_HEAD);
-  return at < 0 ? text : text.slice(0, at).replace(/\s+$/, "");
+  if (at < 0) return text;
+  const tail = text.slice(at);
+  const before = text.slice(0, at);
+  // 只在「整段确实是桥补的」时剥：三个条件都命中才算 —— 指纹在、以 `）` 收尾、前面正好是桥拼的那个
+  // 空行边界。用户在 args 里粘贴或引用这句开头时（聊天里讨论这条提示就会发生），后面的真实输入
+  // 不该被静默砍掉。
+  if (!tail.includes(SKILL_NOTE_MARK) || !tail.trimEnd().endsWith("）") || !before.endsWith("\n\n")) return text;
+  return before.replace(/\s+$/, "");
 }
