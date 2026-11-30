@@ -9756,7 +9756,44 @@ if (stop >= 0) {
 
 **验证。** `web/tests/notes-sheet-browser.mjs` 新增一段（初态 `aria-pressed=false` / `title=收起列表` / `aria-controls=notes-list` / 内有 svg 图标 → 点一下 `list-off` + `notes.list=closed` + `aria-pressed=true` + title 变展开 → 再点回来；`.nc-rail-tab` 计数为 0），并顺带修了这个文件在 origin/main 上本来就红的四处陈旧断言（`.fail-wrap` 第四个孩子、截图数 emoji 换 SVG、状态菜单 emoji 换 SVG、账本视图里 `.notes-console` 不再整块隐藏）。`npm run test:notes` 绿；`npm --prefix web run typecheck`（tsc + i18n 4734 键 × 3 语 + viewport 守卫 + 单元测试）绿。隔离实例上截图核对：展开 / 收起 / 悬停 / 账本四张，`.scratch/notes-toggle/shots/`。
 
-## D483 评审面板的 PR 输入框能连续打字了：整栏重画接回焦点时连选区一起还原（用户 2026-11-30 报「输入一个字，然后紧接着输入第二个字，第一个字触发了检索，然后第一个字变成选中状态，第二个字输入的时候，自动清空了第一个字」）
+## D483 mermaid 的 SVG 先按原样解析，解析不了才给 void 标签补自闭合再试一次（用户 2026-11-30 截图：预览里标签带 `<img>` 的流程图整张不出，红字「Mermaid 图渲染失败：图的输出无法解析」）
+
+**决定。**
+
+- `web/src/mermaid-view.ts` 的 `svgNode()` 里拆出内部 `parse(s)`，主路径改成 `parse(svg) ?? parse(selfCloseVoidTags(svg))`：先按原样当 XML 解析，**只有解析不了**才动字符串再解析一次。
+- 新增 `selfCloseVoidTags()`：`/<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi` 把没带斜杠的这十几个 HTML void 标签补成 `<img …/>`；已经自闭合的原样返回。`(?=[\s/>])` 是名字的左界：`<colgroup>` 前缀像 `<col>`，少了它会被改写成 `<colgroup/>`、闭合标签失去配对，第二次解析照样 parsererror。属性值里的 `>` 被引号吃掉，不会截断在错的地方。
+- `ensureInit()` 给 `mermaid.initialize()` 带上 `dompurifyConfig`（`DP_CONFIG`）：`FORBID_TAGS: ["style", "img", "video", "audio", "source", "track", "iframe", "embed", "object", "link", "image", "use"]`、`FORBID_ATTR: ["style", "src", "srcset", "poster", "data"]`。标签是文档内容（AI 输出 / 粘来的文本），`strict` 的 DOMPurify 只清事件与 `<script>`，`<img src>` / `<video src>` / `<link href>` / `<use href>` 照样放行、真发请求。它被覆盖后 mermaid 默认那套 `FORBID_TAGS: ["style"]` 不会合并，所以照样列上；作者写的 `style` 也一并禁（`background:url(…)` 是同一条泄露面）。
+
+**为什么是这样两步。** 根因是「mermaid 按 HTML 输出标签，`svgNode()` 按 XML 解析」：`htmlLabels` 默认开，标签进 `<foreignObject>`，mermaid 自带的 DOMPurify（`securityLevel: "strict"`）清掉 `onerror` / `<script>` 但保住 `<img>`，而 `<img>` 不带自闭合斜杠 → `error on line 1 at column 10359: Opening and ending tag mismatch: img line 1 and p` → `svgNode()` 返回 null，`mermaid-view.ts` 抛「图的输出无法解析」，整张图变成一段红字。补斜杠是让 XML 那一步能过的最小改动。
+
+**为什么不是直接改走 `parseFromString(svg, "text/html")`。** HTML 解析器把未知元素结尾的 `/>` 只当 `>`：`<tspan/>`、`<foreignObject/>` 这类自闭合标签会变成「开标签」，后面的内容全被嵌进前一个节点，文字位置与换行都会错。SVG 的正确解析器是 XML，只在它解析不了时做最小修补，比整体换解析器安全。
+
+**为什么地址要掐在 `dompurifyConfig`，而不是 `svgNode()` 之后。** 请求根本不是插图时才发的：mermaid 量标签尺寸时会先把标签 HTML 插进页面，`<img src>` / `<video src>` 那一刻就发出去了，等 `svgNode()` 拿到 SVG 字符串已经晚了（实测 9 个用例里 `p.png` / `v.mp4` / `a.mp3` / `s.mp4` 全在这一步被请求，拦在 `svgNode()` 的版本一条也挡不住）。`dompurifyConfig` 是 mermaid 自家的清理入口（`sanitizeText()` 里 `DOMPurify.sanitize(text, config.dompurifyConfig)`），在插入测量节点之前跑，是唯一能真正不发请求的一层。
+**那为什么连元素也删。** 地址拿掉之后留着的 `<img>` 只是破图占位、`<video>` 是 300×150 的空框，对读图的人只有噪声；同一门里能发请求的标签一起禁掉，规则才好讲清楚（「文档内容里的外部资源一律不加载、也不留壳」）。代价：被禁的容器标签连里面的字一起没（`<video …>乙` 实测渲染成空），相当于作者那句话没人看得见——能接受。
+
+**代价 / 可改。** ①标签里的图片、视频、`<link>` 现在整只没了（连破图占位都没有）；真要让标签里的图片能用，得先定一套白名单（`data:` / 同源），不在这一版。②属性值里出现裸 `<` 这种更罕见的非法输出仍解析不出、照旧落红字 —— 这次只覆盖「void 标签按 HTML 写法输出」这一种。③作者写的内联样式在标签里也失效（`FORBID_ATTR` 里有 `style`）。
+
+**验证。** `web/tests/mermaid-browser.mjs` 加三个 fence。①`flowchart LR` + `A["第一行<br>第二行"] --> B[好]`：`state=ok`、`namespaceURI` 仍是 `http://www.w3.org/2000/svg`、`[onerror]` 计数 0、`script` 计数 0、`br` 计数 1（`<br>` 是正常排版，不许靠删掉它绕过解析失败）、两行字都在 —— 这是补自闭合那条兜底的钉子。②`flowchart LR` + 标签里一张带 `<colgroup>` 的表：`state=ok`、`colgroup` 计数 1、表格里的字还在 —— 少了名字左界这条就红（2026-11-30 自动评审第 1 条）。③四个节点分别带 `<img src>` / `<video src>` / `<link href>` / `<use href>`：`state=ok`、那些元素计数 0、`[src]/[srcset]/[poster]/[data]` 计数 0、标签外的字（甲丙丁）还在，并且 `page.route` 全程记录下来的外链请求数组为**空**（这一条是第 2 轮评审的钉子：`svgNode()` 那一层拦不住，只有 `dompurifyConfig` 能）。撤掉 `selfCloseVoidTags()` 这条兜底时 ① 的 `states` 变 `['ok','ok','error','error']`；撤掉 `dompurifyConfig` 时 ③ 红在元素计数与外链请求两条。`npm run test:mermaid` 绿、`npx tsc --noEmit -p web/tsconfig.json` 干净。真页面：`.scratch/mermaid-test.md` 第 7 节从红字变成一张 266px 宽的图，全篇 15 块里 13 块 ok（第 6 节语法错、第 8 节空围栏照旧红，那两条是设计如此）。
+
+## D484 评审子进程的「沉默判活」按有没有工具在跑分两档；被守卫杀掉时把真因写进失败文案（用户 2026-11-30「评审失败了，先查一下原因」→ 查出来是它把正在跑长命令的子进程杀了）
+
+**决定。**
+
+- `bridge/src/review.ts` 的 `runChild()` 里，沉默守卫的窗口从写死的 90 秒改成 `silenceLimit(inFlight.size)`：没工具在跑还是 `REVIEW_SILENCE_MS`（默认 90 秒），有工具在跑放宽到 `REVIEW_TOOL_QUIET_MS`（默认 8 倍，12 分钟）。两道都可用 `PI_WEB_REVIEW_SILENCE_MS` 压下来（测试用 1 秒 / 8 秒）。
+- `inFlight: Set<toolCallId>` 由 stdout 事件流维护：`tool_execution_start` 加、`tool_execution_end` 删。检查间隔从写死的 5 秒改成 `min(5000, max(25, 窗口 / 18))` —— 默认还是 5 秒，压低窗口时跟着压。
+- 硬失败分支的原因从 `res.error || res.stderr` 改成 `childWhy(res)`，文案从「第 1 组的评审进程退出码 null」改成「第 1 组失败：90 秒没有任何输出」。`failed` 的类型也从 `{ code, stderr }` 收成 `{ why }`。
+
+**为什么。** 真机上四次失败（123.7s / 126.0s / 133.5s / 152.4s）都只差在「干活时长」，90 秒刚好卡在后面。复刻同一条 run（同 prompt、同 argv、同 model）跑通了：第 32.8 秒它起了一条 `grep -rn "FAKE_GH_ACCOUNTS" --include=* -l .`，之后 **339 秒 stdout 一行都没有**，这条工具 6 分 5 秒才结束，整轮 531.7 秒自己跑完、退出码 0 —— 不杀它就能出结果。90 秒那一刀砍在中间。审掉的是「安静跑着的 grep」，不是「卡死的进程」。
+
+**为什么不是把 90 秒整体调大。** 那 90 秒管的是另一种事：真卡死（网关不吐字、工具死锁）。整体调大等于让真卡死也等十几分钟，还看不出来。分档之后每一档各管一种：模型不说话 = 90 秒够；工具在跑 = 它迟早会说话，等它。只有这一档会合法地静默几分钟。
+
+**为什么不是只改文案。** 只改文案能让人看懂，但每次全仓 grep 起来都白跑一轮（真机上 8 分钟、一次 15 万 token）。真因是判活，不是文案；文案顺手一起改是因为它原来把 `silent` 这个唯一的线索丢了 —— `childWhy()` 早就会说「90 秒没有任何输出」，硬失败分支却用 `res.error || res.stderr` 绕过它，于是面板只剩「退出码 null」（Windows 上 `proc.kill()` 的 close 事件就是 `code=null, signal=SIGTERM`，实测过）。
+
+**代价 / 可改。** ①工具自己卡死时现在要等 12 分钟，不是 90 秒 —— 故意的：一条 grep 可以合法跑到 6 分钟，等不出心跳就只能按最长的一档兜。②真正干净的解法是让工具侧吐心跳（`tool_execution_update`），但 pi 的 grep / find 不吐；bash 吐的那点也要命令自己有输出。③12 分钟是拍的（基础窗口 × 8），真遇到更长的构建得再调 —— 有 `PI_WEB_REVIEW_SILENCE_MS` 这个口子。
+
+**验证。** `bridge/tests/review-connect-error-e2e.mjs` 加两个场景（都把窗口压到 1 秒）：①`tool-stall` —— 工具在途后安静 3 秒（3 倍基础窗口、低于工具窗口），整轮仍 `done`、这一组 `done`、假 pi 只起 1 次；②`idle-stall` —— 没工具、就是不说，1 秒后被杀，`status=failed`、`errorCode=child_failed`、文案匹配「没有任何输出」且不含「退出码 null」，且不重试。把 `silenceLimit(inFlight.size)` 退回 `REVIEW_SILENCE_MS` 重跑，①当场变红。`bridge/tests/review-unit.mjs` 加了 `silenceLimit(0/1/3)` 三档断言。`npm --prefix bridge run typecheck` 干净。
+
+## D485 评审面板的 PR 输入框能连续打字了：整栏重画接回焦点时连选区一起还原（用户 2026-11-30 报「输入一个字，然后紧接着输入第二个字，第一个字触发了检索，然后第一个字变成选中状态，第二个字输入的时候，自动清空了第一个字」）
 
 **现状。** 评审页签顶上那颗「输号或搜」是号 / 检索 / 列表三合一的 combobox（`web/src/review.ts`）：选过号之后框里显示 `#N`，`onfocus` 无条件 `input.select()` —— 一聚焦全选、接着打字即是搜索，这是有意的。
 
