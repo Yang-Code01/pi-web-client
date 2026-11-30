@@ -301,7 +301,8 @@ export class NotesSheet {
   private emptyEl!: HTMLElement;
   private statusBtn!: HTMLButtonElement;
   private docTimeEl!: HTMLElement;
-  private railList!: HTMLButtonElement;
+  /** 头部那颗「收起 / 展开列表」，语义与外观同主页面顶栏的侧栏开关。 */
+  private listToggle!: HTMLButtonElement;
   private editor: RichEditor | null = null;
   /** 正文区现在填的是哪条：同一个 id 重画时不重置 innerHTML。 */
   private paintedId: string | null = null;
@@ -353,6 +354,14 @@ export class NotesSheet {
   /** 头部：一行说清「这是记录 + 现在几条在眼前 + 能干的三件事」。 */
   private head(): HTMLElement {
     const head = el("div", "sheet-head notes-head");
+    // 列表的收起 / 展开（D482）：照主页面顶栏那颗抄 —— 同一颗 `sidebar` 图标、同一套 `aria-pressed`
+    // 与「收起X / 展开X」的 title。它常驻在同一个位置，所以收起之后展开钮不会消失、也不会跑到别处。
+    const listToggle = el("button", "icon-btn notes-list-toggle") as HTMLButtonElement;
+    listToggle.type = "button";
+    listToggle.append(icon("sidebar", { size: 15 }));
+    listToggle.setAttribute("aria-controls", "notes-list");
+    listToggle.onclick = () => this.setList(this.layout.list === "closed" ? "open" : "closed");
+    this.listToggle = listToggle;
     const title = el("div", "notes-head-title");
     const headGlyph = el("span", "notes-head-glyph");
     headGlyph.append(icon("bug", { size: 15 }));
@@ -380,7 +389,7 @@ export class NotesSheet {
     };
     this.gsearchEl = gsearch;
 
-    head.append(title, this.headBadgeEl, this.headCountEl, el("div", "grow"), gsearch, nb, closeButton(tr("关闭"), () => this.close()));
+    head.append(listToggle, title, this.headBadgeEl, this.headCountEl, el("div", "grow"), gsearch, nb, closeButton(tr("关闭"), () => this.close()));
     return head;
   }
 
@@ -406,21 +415,18 @@ export class NotesSheet {
 
     // 第二栏：记录列表。
     const list = el("section", "nc-list") as HTMLElement;
+    list.id = "notes-list";
     const listHead = el("div", "nc-list-head");
     const top = el("div", "nc-list-top");
     this.listCountEl = el("span", "nc-list-count", "");
     this.listTitleEl = el("span", "nc-list-title", tr("记录"));
-    const collapseList = el("button", "nc-rail-tab", "«");
-    collapseList.title = tr("收起列表");
-    collapseList.setAttribute("aria-label", tr("收起列表"));
-    collapseList.onclick = () => this.setList("closed");
     this.gclearEl = el("button", "nc-gclear") as HTMLButtonElement;
     this.gclearEl.append(icon("close", { size: 13 }));
     this.gclearEl.type = "button";
     this.gclearEl.title = tr("清除搜索");
     this.gclearEl.setAttribute("aria-label", tr("清除搜索"));
     this.gclearEl.onclick = () => this.clearSearch(true);
-    top.append(this.listTitleEl, this.listCountEl, collapseList, this.gclearEl);
+    top.append(this.listTitleEl, this.listCountEl, this.gclearEl);
 
     const search = el("input", "ns-input nc-search") as HTMLInputElement;
     search.type = "search";
@@ -445,16 +451,11 @@ export class NotesSheet {
 
   private docHead(): HTMLElement {
     const head = el("div", "nc-doc-head");
-    // 分区栏收起后，展开按钮就换成它自己头行那颗箭头（见 paintNav）：不再在正文头再摆一颗，免得两个箭头挨着。
-    this.railList = el("button", "nc-rail-tab", "»");
-    this.railList.title = tr("展开列表");
-    this.railList.setAttribute("aria-label", tr("展开列表"));
-    this.railList.onclick = () => this.setList("open");
     this.statusBtn = el("button", "nc-status", STATUS_GLYPH.pending) as HTMLButtonElement;
     this.statusBtn.hidden = true;
     this.statusBtn.onclick = () => this.statusMenu(this.statusBtn);
     this.docTimeEl = el("span", "nc-doc-time", "");
-    head.append(this.statusBtn, this.docTimeEl, this.railList);
+    head.append(this.statusBtn, this.docTimeEl);
     return head;
   }
 
@@ -511,7 +512,7 @@ export class NotesSheet {
     const rail = this.layout.nav === "rail";
     this.consoleEl.classList.toggle("nav-rail", rail);
     this.consoleEl.classList.toggle("list-off", this.layout.list === "closed");
-    this.paintRails();
+    this.paintListToggle();
   }
 
   private setNav(nav: NotesLayout["nav"]): void {
@@ -529,9 +530,15 @@ export class NotesSheet {
     if (list === "open" && focus && !this.searchEl.hidden) this.searchEl.focus();
   }
 
-  /** 窄条上的展开按钮只在列表收起时出现。 */
-  private paintRails(): void {
-    this.railList.hidden = this.layout.list !== "closed";
+  /** 头部那颗开关：按下态 = 列表收着（和主页面侧栏开关同一套语义）。 */
+  private paintListToggle(): void {
+    const closed = this.layout.list === "closed";
+    const label = closed ? tr("展开列表") : tr("收起列表");
+    this.listToggle.title = label;
+    this.listToggle.setAttribute("aria-label", label);
+    this.listToggle.setAttribute("aria-pressed", String(closed));
+    // 「AI 出错记录」把中栏让给账本：这时这颗按下去什么也看不见，先藏起来。
+    this.listToggle.hidden = this.view === "failures" && !this.searching();
   }
 
   // ---------------------------------------------------------------- 第一栏
@@ -633,6 +640,8 @@ export class NotesSheet {
     this.consoleEl.classList.toggle("in-fail", fail);
     this.failEl.hidden = !fail;
     this.root.firstElementChild?.classList.toggle("in-failures", fail);
+    // 账本视图里中栏不是列表，头部那颗开关跟着藏（见 paintListToggle）。
+    this.paintListToggle();
   }
 
   // ---------------------------------------------------------------- 选 / 存

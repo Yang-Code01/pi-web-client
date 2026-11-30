@@ -78,7 +78,7 @@ const out = await page.evaluate(async () => {
   const result = {};
 
   localStorage.clear();
-  const sheet = new Notes.NotesSheet(host);
+  const sheet = new globalThis.Notes.NotesSheet(host);
   sheet.mount(document.getElementById("app"));
 
   // 1. 三栏骨架
@@ -114,7 +114,7 @@ const out = await page.evaluate(async () => {
 
   // 6. 状态药丸 → 菜单 → 已处理
   q(".nc-status").click();
-  result.statusMenu = qa(".note-handoff .handoff-label").map((b) => b.textContent);
+  result.statusMenu = qa(".note-handoff .handoff-label").map((b) => b.textContent.trim());
   qa(".note-handoff button")[1].click();
   result.statusMsg = sent.filter((m) => m.type === "notes.status").at(-1) ?? null;
 
@@ -130,7 +130,31 @@ const out = await page.evaluate(async () => {
   q(".nc-nav-fold").click();
   result.navBack = !consoleEl.classList.contains("nav-rail");
 
-  // 9. Ctrl+\ 收起列表（键盘手势），再按一次回来
+  // 9. 头部那颗列表开关：骨相照主页面顶栏那颗抄（sidebar 图标 + aria-pressed + 收起/展开 title）
+  const listToggle = q(".notes-list-toggle");
+  result.toggleOpen = {
+    icon: !!listToggle?.querySelector("svg"),
+    pressed: listToggle?.getAttribute("aria-pressed"),
+    label: listToggle?.title,
+    controls: listToggle?.getAttribute("aria-controls"),
+  };
+  listToggle.click();
+  result.toggleClosed = {
+    off: consoleEl.classList.contains("list-off"),
+    stored: localStorage.getItem("notes.list"),
+    pressed: listToggle.getAttribute("aria-pressed"),
+    label: listToggle.title,
+  };
+  listToggle.click();
+  result.toggleBack = {
+    off: consoleEl.classList.contains("list-off"),
+    pressed: listToggle.getAttribute("aria-pressed"),
+    label: listToggle.title,
+  };
+  // 两栏头上那些字符箭头（« / »）已撤：只留头部这一颗，收起后它不会消失、也不会换位置。
+  result.railTabs = qa(".nc-rail-tab").length;
+
+  // 9b. Ctrl+\ 收起列表（键盘手势），再按一次回来
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "\\", ctrlKey: true, bubbles: true }));
   result.listOff = consoleEl.classList.contains("list-off");
   result.storedList = localStorage.getItem("notes.list");
@@ -204,7 +228,7 @@ const out = await page.evaluate(async () => {
 
   // 13b. 「AI 出错记录」视图里输入全局检索：中栏交给结果，账本让开；Esc 后回账本
   q('.nc-nav-item[data-key="failures"]').click();
-  result.gFailBefore = { console: q(".notes-console").hidden, fail: q(".fail-wrap").hidden };
+  result.gFailBefore = { console: q(".notes-console").hidden, fail: q(".fail-wrap").hidden, toggleHidden: q(".notes-list-toggle").hidden };
   gs.value = "别的分区";
   fire(gs, "input");
   result.gFailSearch = {
@@ -212,6 +236,7 @@ const out = await page.evaluate(async () => {
     failHidden: q(".fail-wrap").hidden,
     rows: qa(".nc-row").length,
     listTitle: q(".nc-list-title")?.textContent ?? null,
+    toggleBack: !q(".notes-list-toggle").hidden,
   };
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   result.gFailAfterEsc = { console: q(".notes-console").hidden, fail: q(".fail-wrap").hidden, value: gs.value };
@@ -223,7 +248,7 @@ const out = await page.evaluate(async () => {
   sheet.close();
   result.closed = !document.querySelector(".notes-sheet");
 
-  const sheet2 = new Notes.NotesSheet(host);
+  const sheet2 = new globalThis.Notes.NotesSheet(host);
   sheet2.mount(document.getElementById("app"));
   sheet2.setNotes(notes);
   result.memoryRestored = {
@@ -241,7 +266,7 @@ const out = await page.evaluate(async () => {
   };
   sheet2.close();
 
-  const sheet3 = new Notes.NotesSheet(host);
+  const sheet3 = new globalThis.Notes.NotesSheet(host);
   sheet3.mount(document.getElementById("app"));
   sheet3.setNotes(notes);
   result.memoryReopen = {
@@ -278,7 +303,7 @@ const out = await page.evaluate(async () => {
     return null;
   };
   localStorage.removeItem("notes.memory");
-  const sheet4 = new Notes.NotesSheet(host);
+  const sheet4 = new globalThis.Notes.NotesSheet(host);
   sheet4.mount(document.getElementById("app"));
   const peerFeed = [note({ id: "n9", title: "连动这条", body: "<p><strong>粗</strong> 与 <code>码</code></p>", shots: ["/tmp/a.png"] })];
   host.notes = () => peerFeed;
@@ -330,11 +355,12 @@ const out = await page.evaluate(async () => {
 
 await browser.close();
 
-assert.deepEqual(out.columns, ["nc-nav", "nc-list", "nc-doc"], "三栏：分区 / 列表 / 正文");
+// 账本（fail-wrap）与三栏同级挂在 consoleEl 上（进「AI 出错记录」时只换中栏+正文），所以它是第四个孩子，只是默认藏着。
+assert.deepEqual(out.columns, ["nc-nav", "nc-list", "nc-doc", "fail-wrap"], "三栏：分区 / 列表 / 正文（外加默认藏着的账本）");
 assert.deepEqual(out.rows, ["旧标题", "已处理的那条"], "默认「全部」：待处理和已处理都在");
 assert.deepEqual(out.segCounts, [["all", "2"], ["pending", "1"], ["done", "1"], ["dropped", "0"]], "分段控件的计数");
 assert.equal(out.rowMeta?.words, "5 字", "行上显示字数（第一段 + 要点 = 5 个非空白字符）");
-assert.equal(out.rowMeta?.shots, "🖼 0", "行上显示截图数");
+assert.equal(out.rowMeta?.shots.trim(), "0", "行上显示截图数（图标换成了 SVG，只剩数字）");
 assert.ok(out.rowMeta?.time, "行上有时间");
 assert.match(out.banner ?? "", /这一类还有 1 条待处理/, "顶部黄条报待处理条数");
 assert.equal(out.navBugCount, "1", "分区计数 = 待处理的条数");
@@ -346,12 +372,16 @@ assert.ok(out.save, "点保存要发 notes.save");
 assert.equal(out.save.id, "n1", "改已有条目带 id");
 assert.equal(out.save.title, "改过的标题", "标题跟着输入走");
 assert.match(out.save.body, /<p>/, `正文是 HTML，实际 ${out.save.body}`);
-assert.deepEqual(out.statusMenu, ["○ 待处理", "✓ 已处理", "− 已忽略", "📦 归档", "🗑️ 删除"], "状态菜单五项");
+assert.deepEqual(out.statusMenu, ["○ 待处理", "✓ 已处理", "− 已忽略", "归档", "删除"], "状态菜单五项（图标是 SVG，不再是 emoji）");
 assert.equal(out.statusMsg?.status, "done", "点「已处理」发 notes.status");
 assert.equal(out.lifeMsg?.life, "archived", "行上归档发 notes.life");
 assert.equal(out.navRail, true, "第一栏能收成图标条");
 assert.equal(out.storedNav, "rail", "折叠状态落 localStorage");
 assert.equal(out.navBack, true, "窄条上点一下展开");
+assert.deepEqual(out.toggleOpen, { icon: true, pressed: "false", label: "收起列表", controls: "notes-list" }, "头部列表开关：sidebar 图标 + 未按下 + 指向中栏");
+assert.deepEqual(out.toggleClosed, { off: true, stored: "closed", pressed: "true", label: "展开列表" }, "点一下：收起、落 localStorage、按下态与 title 跟着变");
+assert.deepEqual(out.toggleBack, { off: false, pressed: "false", label: "收起列表" }, "再点一下回来");
+assert.equal(out.railTabs, 0, "两栏头上的字符箭头已撤，只剩头部这一颗");
 assert.equal(out.listOff, true, "Ctrl+\\ 收起列表");
 assert.equal(out.storedList, "closed", "列表折叠状态落 localStorage");
 assert.equal(out.listBack, true, "再按一次回来");
@@ -379,9 +409,9 @@ assert.equal(out.gEsc?.rows, 2, "清搜索后回到原分区原列表");
 assert.equal(out.gJump?.kindOn, true, "点结果切到它所在分区");
 assert.equal(out.gJump?.query, "", "点结果清空搜索");
 assert.equal(out.gJump?.title, "别的分区", "点结果选中那一条")
-assert.deepEqual(out.gFailBefore, { console: true, fail: false }, "进 AI 出错账本时列表让位");
-assert.deepEqual(out.gFailSearch, { consoleBack: true, failHidden: true, rows: 1, listTitle: "搜索结果" }, "账本视图里搜索也出结果");
-assert.deepEqual(out.gFailAfterEsc, { console: true, fail: false, value: "" }, "Esc 清搜索后回到账本");
+assert.deepEqual(out.gFailBefore, { console: false, fail: false, toggleHidden: true }, "进 AI 出错账本：中栏让给账本、分区栏留着、头部开关先藏");
+assert.deepEqual(out.gFailSearch, { consoleBack: true, failHidden: true, rows: 1, listTitle: "搜索结果", toggleBack: true }, "账本视图里搜索也出结果，开关回来");
+assert.deepEqual(out.gFailAfterEsc, { console: false, fail: false, value: "" }, "Esc 清搜索后回到账本");
 assert.deepEqual(out.metaLabels, ["状态", "分类", "创建", "改动"], "正文下只剩这四格：issue / commit / 会话 已退场");
 assert.deepEqual(out.memoryStored, { kind: "bug", view: "active", sel: "n1" }, "记忆落 notes.memory：分区 + 去向 + 选中");
 assert.equal(out.memoryRestored.kindOn, true, "重开回到上次的分区");
