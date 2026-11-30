@@ -9817,8 +9817,27 @@ if (stop >= 0) {
 **代价 / 可改。** ①按路径找不到时要求 `key`（tag + class）在整栏里唯一；不唯一就不还原（宁可丢这次焦点，也不把按键喂给别的控件）。class 里带动态状态（`on` / `hit`）的控件兜底会失效，与 D481 同一个边界。②组字（IME）跨节点搬不过去：正在用输入法打一个词时恰好整栏重画，组字仍会断，这次只保已上屏的字与光标。③只保 `input` / `textarea`，`contenteditable` 的选区没接。④`refreshExecClock()` 每秒换「现在」卡时也会多一次 `setSelectionRange`，代价可忽略。
 
 **验证。** `probes/review-session-leak.mjs` 第 1 步从「直接塞 value」改成真实逐键输入 `661`（`delay: 80`），断言框里仍是 `661`，再 Enter 仍是 `#661`。插桩量过：只还原路径的版本第三帧 `restoreQueueFocus()` 走不到节点、焦点掉回 `body`，值停在 `66`；加 `key` 兜底后同一探针全绿（`probe_exit=0`）。
+## D486 `/` 菜单的技能行也能看 SKILL.md：点开就把菜单钉住，Esc / 打字 / 选一行才收（#799，用户 2026-11-30「想要有和技能 dialog 里面的查看功能一样，给 SKILL 加上查看按钮」）
 
-## D486 「运行中再发一句」不再只回一句英文：桥认不出这一轮在跑时，照 pi 的话按插话重发（用户 2026-11-30 报「agent 正在处理时又发了一句，页面只弹出 `Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.`，消息既没发出去、也没排队」）
+**现状。** `/` 菜单（`.complete-pop`，`paintComplete()`）每行只有名字、标签、描述，点哪一行都等于「选中它」—— 把 `/skill:<名字> ` 插进输入框（`pickComplete()`）。想先看看这个技能到底怎么用，只能先去技能面板（`.skill-pop`，D115）找到同名那行按「查看」（#462 给的 `openSkillView()`），或者去技能商店「已安装」里找。两个地方都会用技能，入口却不一样。
+
+**决定。**
+
+- **只有技能行多一枚「查看」**：`commandItems()` 遇到 `source === "skill"` 时带上 `skill`（剥掉 `skill:` 前缀）与 `viewable`。行从 `button` 降成 `div.complete-row`（#462 的老账：按钮不能嵌按钮），行尾一枚 `button.complete-view`（`type=button`、`tabIndex=-1`、`onmousedown` 里 `preventDefault()` 保住输入框焦点），点了 `stopPropagation()` 之后 `void this.openPreview(\`skill:${item.skill}\`)`。键盘入口不加（↑↓ 还得是选命令），鼠标点就行。
+- **盘上没有 SKILL.md 的置灰**：`viewable === false` 时按钮 `disabled`，`title` 写「扩展提供的技能，本机没有它的 SKILL.md」；点了什么也不做。
+- **桥只认盘上文件**：`bridge/src/sessions.ts` 抽出 `onDiskNames()`（`skillsHere()` 的名字集合），#462 的面板（`skillInfos()`）与 #799 的菜单（`commandRows()`）共用这一把尺。`commands()` 现在是 `this.commandRows((await this.piCommands()) ?? this.diskCommands())` —— 页面自己发 `{type:"commands"}` 问一次也要带 `viewable`，否则会盖掉 `pushCommands()` 推下去的置灰态。无会话的兜底帧（`bridge/src/index.ts`）照 `sk.viewable` 填。
+- **「钉住」是菜单自己的状态**：`completePinned` 放在 App 上而不是 `this.complete` 里（`showComplete()` 每次重建那个对象）。置位之后 `input.onblur` 的 150ms 收尾直接 return，菜单不再一点外头就消失；`input.oninput`（一打字）与 `closeComplete()`（Esc、选中一行、菜单关）清位。切会话、切面板都不额外清 —— 菜单已经重建，残留的 true 只会让下一次 blur 白等一次。
+- **点查看时把那一行标成选中**：置 `complete.sel = index` 再 `paintComplete()`，否则鼠标停在「查看」上、菜单还开着，看不出现在指的是哪一行。设计书没写这一笔，是实现时补的小加法。
+- **看不算用**：`uses` 只在 `sendPrompt()` 里数，开预览不算（沿用 #462）。
+- **模板行（`source === "prompt"`）与内建命令不做**：`get_commands` 只回 `name` / `description` / `source`，模板没有路径；要看模板得再加一条按名字扫模板目录的桥语义（像 `skill:` 那样），留另一张票。
+
+**为什么不是另外两种。** ①「一直留着」—— 点完查看菜单永远不收，用户没在挑命令的时候也占着屏幕下半截，还得记着按 Esc。②「点了就关」—— 正是这次要消掉的来回：刚看完一个、想再挑一个，又得回来打一次 `/`。只在「按下查看」这一下钉住，别的任何输入都收，才既不多占、也不逼人重打。
+
+**代价 / 可改。** ①`viewable` 只对技能行有意义，`CommandRow` 上仍是可选字段，别的行 `undefined` 与 `true` 同义；②菜单里这枚按钮 40×20 左右，缩放 150% 或触屏上偏小（技能面板那枚是 22px 高的常规按钮）；③`.complete-pop` 在同一提交里补了 `z-index: 70`（和 `github-panel.css` 注释里「70 = 菜单档」对齐），否则预览面板（z-index 47，`.viewer.front` 47）会盖住钉住的菜单；④钉住态没有视觉提示（不换底色、不加图标），只靠「菜单还在」表达。
+
+**验证。** `bridge/tests/skill-view-ui.mjs` 的 G 段：整份清单里只有技能行带 `.complete-view`、`/skill:pan` 点「查看」后菜单还在 + 输入框没被改 + 预览渲染出技能正文、失焦不关、`/skill:second` 点开替换同一扇预览、预览「←」退回上一份、打字解除钉住、`/skill:pha` 置灰且 title 是那句说明、真用 `page.mouse.click()` 点一下置灰按钮（先拿 `elementFromPoint` 确认那一点下面就是那枚按钮，不然「点了没变」可能只是点空了）输入框不动、点行本身仍然是「使用」、Esc 收菜单、`/model` 与 `/to-notes` 一行「查看」都没有、连看两份之后使用次数仍是 0；`npm --prefix web run typecheck`（含 i18n 4735 键 × 3 语、viewport 守卫）与 `npm --prefix bridge run typecheck` 绿。
+
+## D487 「运行中再发一句」不再只回一句英文：桥认不出这一轮在跑时，照 pi 的话按插话重发（用户 2026-11-30 报「agent 正在处理时又发了一句，页面只弹出 `Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.`，消息既没发出去、也没排队」）
 
 **现状。** 桥的「这一轮在跑」只有一个来源：pi 的 `agent_start` 事件（`bridge/src/sessions.ts` 的 `state.running`）。它可能对不上：换脑接管、壳重启后桥重新拉起 `pi --mode rpc` 并接手一轮、桥接手不归它起的 pi、`agent_start` 正好落在两次连接之间。这时页面发下一句，桥按 `running === false` 裸发 `prompt`；pi 的 `_preparePrompt` 在 `isStreaming` 时抛 `Agent is already processing…`（`_isAgentRunActive` 在 `agent.prompt()` 之前就已置真），RPC 把它变成 `success:false` 的 response，`RpcChild.request` 因此 **reject**。
 
@@ -9827,12 +9846,14 @@ if (stop >= 0) {
 **决定。**
 
 - 抽 `Session.sendPrompt(message, userId, text, behavior, rpc)`：发一帧 prompt；**catch 到 `/already processing/i` 且这条原本没带 `streamingBehavior`** 时，`setState({ running: true })`（纠正桥自己的状态）、把这条登记进 `queuedUser`、再发一次并带上 `streamingBehavior: behavior`（Enter = `steer`、Alt+Enter = `followUp`，沿用发送时按下的那个键）。
-- 重发仍被判 `already processing` 时换中文提示；60 秒超时沿用原来那句「消息已经发出，但 60 秒内没等到 pi 确认…」（这时不能把 `queuedUser` 撤掉）；其它错误照旧上抛。
+- 重发仍被判 `already processing` 时换中文提示；**等满 `PROMPT_ACK_MS`（60 秒）没回执的抛 `PromptUnconfirmed`** —— 帧已经写进管道，这条可能已经在 pi 的队列里，跟「pi 明确拒收」不是一回事；其它错误照旧上抛。
 - `prompt()` 与 `pumpBootQueue` 都走这一个入口。泵里不再把「pi 回绝」当「进程死了」：`rpc` 还活着就按 `refused` 标红、可重试；只有 `rpc.alive` 变假才 `failBoot(..., "boot")`。
+- **泵里 `PromptUnconfirmed` 单独一路**（评审意见 #804 第 1 条）：不标红、不进 `bootFailed`（「重试」会原样再发一条，用户一点就是两条），发一句 warn「没等到 pi 确认，先看右栏的队列」；同时**停泵**，剩下的留在 `bootQueue`，等 `agent_start` / `agent_settled` 那两次 flush 再交 —— 否则后面几条会绕过这条命运未卜的消息先到。
 - `prompt()` 正常路径补上「`disposition !== "queued"` 就 `unqueueUser`」（原来只在重发路径里做，会留下陈旧条目，撤回时多退一条进编辑器）。
 
-**为什么不是「桥定时问 pi 还在不在跑」。** RPC 没有暴露运行态查询（`get_state` 不带它）；现造轮询只会在窗口期里多花一个往返，还可能撞上同一瞬间。真正的信号 pi 已经在拒绝里给了（「你该带 `streamingBehavior`」），照它说的重发一次就够。
+**为什么不是「桥定时问 pi 还在不在跑」。** `get_state` 里其实有 `isStreaming`（`rpc-mode.js` 的 `isStreaming: session.isStreaming`），但桥只在启动/接管时问一次 `get_state`，`absorbState` 也不收这一列；要拿它判「这一瞬间在不在跑」得先改成轮询，窗口期里多花一个往返、还可能撞上同一瞬间。真正的信号 pi 已经在拒绝里给了（「你该带 `streamingBehavior`」），照它说的重发一次就够；顺手把 `isStreaming` 吸收进 `state.running` 是另一张票。
 
-**代价 / 可改。** ①判据是错误文本里出现 `already processing`，pi 改文案就失效 —— 那也只是退回「报错」的旧行为，不会误发；改文案时要同步 `bridge/src/sessions.ts` 里那两处正则与 `bridge/tests/prompt-desync.mjs`。②重发那一刻这一轮可能刚好结束：pi 会单开一轮（`disposition: "started"`），这条仍按「插话」语义发出，人看到的是消息照常出现，`unqueueUser` 把它从右栏队列里摘掉。③只覆盖 `prompt`；`abortBash` / `compact` 等命令没有同类语义。
+**代价 / 可改。** ①判据是错误文本里出现 `already processing`，pi 改文案就失效 —— 那也只是退回「报错」的旧行为，不会误发；改文案时要同步 `bridge/src/sessions.ts` 里那两处正则与 `bridge/tests/prompt-desync.mjs`。②重发那一刻这一轮可能刚好结束：pi 会单开一轮（`disposition: "started"`），这条仍按「插话」语义发出，人看到的是消息照常出现，`unqueueUser` 把它从右栏队列里摘掉。③只覆盖 `prompt`；`abortBash` / `compact` 等命令没有同类语义。④「命运未卜」那一路宁可不重发：pi 真没排进去时，后面几条要等下一个 `agent_start` / `agent_settled` 才补，而那条本身没有「重试」可点 —— 靠那句提示让人自己看右栏决定。`PROMPT_ACK_MS` 能压短只是为了测。
 
-**验证。** `bridge/tests/fixtures/fake-pi.mjs` 新开 `FAKE_PI_HIDE_START=1`（跑起来但不发 `agent_start`，把窗口钉住），`bridge/tests/prompt-desync.mjs` 复现：修复前页面上正好是那句英文、桩 pi 只收到一次被拒的记录；修复后第二句带 `behavior: "steer"` 交付、队列表里有它、没有 notice、桥的 `running` 被纠正为真。
+**验证。** `bridge/tests/fixtures/fake-pi.mjs` 新开 `FAKE_PI_HIDE_START=1`（跑起来但不发 `agent_start`，把窗口钉住），`bridge/tests/prompt-desync.mjs` 复现：修复前页面上正好是那句英文、桩 pi 只收到一次被拒的记录；修复后第二句带 `behavior: "steer"` 交付、队列表里有它、没有 notice、桥的 `running` 被纠正为真。回执超时那一路由 `bridge/tests/prompt-unconfirmed.mjs` 钉住（桩 pi 的 `HOLD` 压 1.5 秒回执 + `PI_WEB_PROMPT_ACK_MS=300`，启动窗口里连发两句）：绿的时候是一句 warn「没等到确认」、气泡不标红、第一条只收到一次、第二条等这一轮真开了才带 `steer` 补上；把泵里那一路分支短路掉再跑，7 条断言全红（正是评审说的那两条：反着说的提示 + 标红可重试，以及后面那条抢跑成裸发）。
+
