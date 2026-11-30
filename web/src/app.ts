@@ -342,6 +342,37 @@ function hintIcon(id: ChromeId): IconName | null {
   return Object.prototype.hasOwnProperty.call(HINT_ICON, id) ? HINT_ICON[id as keyof typeof HINT_ICON] : null;
 }
 
+/**
+ * 同形状就地更新：把 `next` 上的属性与文字搬到 `old` 上，**节点本身留在原地**。
+ *
+ * 「现在」卡每个流式 delta 和每秒时钟都要重画一次，以前是整块 `replaceWith()` —— 用户按住
+ * 「思考中 · 已 N 字」的那 100–200 毫秒里按钮几乎必然被换成新节点，而按下目标一旦被移出文档，
+ * 浏览器连捕获阶段的 click 都不派发（`document` 上的监听同样收不到），点击就成了「点了没反应」。
+ * 同样的形状只改字，按下与松开落在同一个节点上，click 照常派发（D481）。
+ *
+ * 形状（标签 / class / 属性个数 / 子元素个数）有一处对不上就返回 false，调用方照旧整块换掉；
+ * 途中已经搬过去的属性留在原地不影响结果 —— 接下来那块整个就没影了。
+ */
+function patchSameShape(old: Element, next: Element): boolean {
+  if (old.tagName !== next.tagName || old.className !== next.className) return false;
+  if (old.attributes.length !== next.attributes.length) return false;
+  for (const attr of next.attributes) {
+    if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
+  }
+  const kids = old.children;
+  if (kids.length !== next.children.length) return false;
+  if (kids.length === 0) {
+    if (old.textContent !== next.textContent) old.textContent = next.textContent;
+    return true;
+  }
+  for (let i = 0; i < kids.length; i += 1) {
+    const kid = kids[i];
+    const fresh = next.children[i];
+    if (!kid || !fresh || !patchSameShape(kid, fresh)) return false;
+  }
+  return true;
+}
+
 export class App {
   private socket = new Socket();
   private me: Me;
@@ -22278,11 +22309,14 @@ export class App {
     if (this.queueTab !== "exec") return;
     const slot = this.els.queueInner?.querySelector<HTMLElement>(".exec-now-slot");
     if (slot) {
-      const focus = this.queueFocusPath();
       const next = this.execNowCard(this.execModel());
       next.classList.add("exec-now-slot");
-      slot.replaceWith(next);
-      this.restoreQueueFocus(focus);
+      // D481：同样的形状只改字，别换节点 —— 按下期间被换掉的按钮收不到 click。
+      if (!patchSameShape(slot, next)) {
+        const focus = this.queueFocusPath();
+        slot.replaceWith(next);
+        this.restoreQueueFocus(focus);
+      }
     }
     const duration = this.els.queueInner?.querySelector<HTMLElement>("[data-exec-duration]");
     if (duration) duration.textContent = this.execDuration(this.execModel().metrics.durationMs) || "–";
