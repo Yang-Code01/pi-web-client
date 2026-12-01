@@ -1,0 +1,178 @@
+/*
+ * 台前调度的缩略图条（D498）。样式只在这里：左栏树（`.session-card`）还是老样子，两套不共用选择器。
+ *
+ * 倾斜用 `perspective + rotateY(正角)`：右边缘**后退**、卡片收窄；负角会让右边缘朝观察者放大，
+ * 宽度超出左栏被裁（实测 285 > 276）。hover 回正、右移 4px，是 mac 那个招牌动作（D498）。
+ * 角度与焦距（38° / 480px）是在真客户端里量出来的：30°/640 太弱，缩略图看起来只是普通圆角卡片。
+ */
+.stage-sec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 2px 4px 16px;
+}
+
+.stage-ws {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 2px 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.stage-ws:first-child { margin-top: 4px; }
+.stage-ws .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+.stage-ws .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-ws .n { margin-left: auto; font-family: var(--mono); font-size: 9.5px; opacity: 0.75; }
+
+.stage-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  transform-origin: 0 50%;
+  transform: perspective(480px) rotateY(38deg);
+  transition: transform 0.28s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  -webkit-tap-highlight-color: transparent;
+}
+.stage-thumb:hover,
+.stage-thumb:focus-visible {
+  transform: perspective(480px) rotateY(0deg) translateX(4px);
+  outline: none;
+}
+
+.stage-mini {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 7%), 0 0 0 0.5px rgb(0 0 0 / 3%);
+  overflow: hidden;
+  transition: box-shadow 0.28s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.2s;
+}
+.stage-thumb:hover .stage-mini,
+.stage-thumb:focus-visible .stage-mini {
+  border-color: var(--line-strong);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 13%);
+}
+
+.stage-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
+}
+.stage-bar .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+.stage-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage-state { margin-left: auto; flex: none; font-size: 9px; color: var(--faint); }
+.stage-badge {
+  margin-left: auto;
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 9px;
+  color: var(--dim);
+  transition: opacity 0.15s;
+}
+.stage-badge.wait { color: var(--warn); border-color: var(--warn-dim); background: var(--warn-bg); }
+.stage-badge.run { color: var(--accent); border-color: var(--accent-dim); background: var(--accent-bg); }
+
+.stage-body { display: flex; flex-direction: column; min-height: 72px; padding: 7px 8px 6px; }
+.stage-line {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.stage-input {
+  margin-top: auto;
+  height: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.stage-x {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+.stage-thumb:hover .stage-x,
+.stage-thumb:focus-visible .stage-x { opacity: 1; }
+.stage-thumb:hover .stage-badge { opacity: 0; }
+.stage-x:hover,
+.stage-x.armed { background: var(--warn-bg); color: var(--warn); }
+.stage-x.armed { opacity: 1; }
+
+.stage-empty { padding: 10px 8px; font-size: 11.5px; line-height: 1.55; color: var(--faint); }
+
+.stage-hits { display: grid; gap: 1px; padding: 2px 2px 14px; }
+.stage-hint { padding: 6px 8px 3px; font-size: 10.5px; color: var(--faint); }
+.stage-hit {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.stage-hit:hover { background: var(--panel-2); }
+.stage-hit .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+.stage-hit .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text);
+}
+.stage-hit .meta { margin-left: auto; flex: none; font-size: 10px; color: var(--faint); }
+
+/* 开新会话下面那行模式开关：显示当前模式与在跑条数，点一下换模式。 */
+.stage-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stage-toggle:hover { border-color: var(--line-strong); background: var(--panel-2); color: var(--text); }
+.stage-toggle .n { font-family: var(--mono); font-size: 10px; color: var(--faint); }

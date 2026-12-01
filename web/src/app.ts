@@ -67,7 +67,8 @@ import { mergeWorkflows, type SourcedWorkflow, type WorkflowOrigin } from "./wor
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
 import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
-import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
+import { buildTree, type Tree, type TreeGroup } from "./tree.ts";
+import { renderStageStrip } from "./stage-strip.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
 import { armFocus, consumeFocus, type PendingFocusState } from "./focusfollow.ts";
@@ -1159,6 +1160,9 @@ export class App {
   /** 预览历史，按会话分开（D63）：关预览保留、刷新页面清空、切会话各自一份。 */
   private vhist = new Map<string, { steps: VStep[]; at: number }>();
   private cardDelArm: { id: string; at: number } | null = null;
+  /** D498：左栏是台前调度（默认）还是全部会话树。初次取值见文末 `initialStageMode()`。 */
+  private stageMode = initialStageMode();
+  private stageBtn: HTMLButtonElement | null = null;
   private dragId: string | null = null;
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
@@ -1346,6 +1350,12 @@ export class App {
     newBtn.dataset.act = "new";
     newBtn.onclick = () => this.newSheet.open();
     create.append(newBtn);
+    // D498：左栏两种模式换一个开关 —— 台前调度（缩略图条）与「全部会话」（原来的工作区树）。
+    const stageBtn = el("button", "stage-toggle") as HTMLButtonElement;
+    stageBtn.dataset.act = "stage-mode";
+    stageBtn.onclick = () => this.setStageMode(!this.stageMode);
+    create.append(stageBtn);
+    this.stageBtn = stageBtn;
     // The filter must not lose focus on every keystroke, so it lives outside the repainted list.
     const manageBar = el("div", "manage-bar");
     const sessFilter = el("input", "session-filter");
@@ -5121,22 +5131,26 @@ export class App {
       // 探针默认也摊开（见 `wsOpenAll()`）。
       this.filter.trim() || this.wsOpenAll() ? "all" : this.prefs.wsExpanded,
     );
+    this.syncStageBtn(tree.live.length);
     if (this.renameId && !this.sessions.some((s) => s.id === this.renameId)) this.renameId = null;
     if (this.wsRenameId && !this.workspaces.groups.some((g) => g.id === this.wsRenameId)) this.wsRenameId = null;
     // A deleted or now-hidden session must not stay "picked".
     if (this.sheetKind === "manage") this.manager.mgrRefresh?.();
 
     if (!this.sessions.length) {
-      // 「正在工作」常驻（#790）：一条会话都没有时也留这一段和它的空态。
-      const live = this.liveSection(tree.live);
-      if (live) host.append(live);
+      if (this.stageMode) {
+        this.renderStage(tree);
+        return;
+      }
+      // 「正在工作」常驻（#790）已在 D498 移除：在跑的会话只在台前调度的缩略图条上。
       host.append(el("div", "empty", tr("还没有会话。上面开一个，或在终端里 pi 一下。")));
       host.append(this.wsCreateRow());
       return;
     }
-    // #790：跨工作区的「正在工作」永远在最上面；筛选没命中时整段不画。
-    const live = this.liveSection(tree.live);
-    if (live) host.append(live);
+    if (this.stageMode) {
+      this.renderStage(tree);
+      return;
+    }
     for (const group of tree.groups) host.append(this.wsSection(group));
     if (!tree.groups.length) {
       // 有归档就提示去哪儿看；什么都没命中就直说没命中。
@@ -5175,100 +5189,53 @@ export class App {
   }
 
   /**
-   * #790 左栏最上面那一条：跨工作区、不落盘（不进 prefs.manage，也没有目录）。只读 `owned`，
-   * 所以休眠 / 归档 / 终端占用的会话都不在这里；行只负责跳转，拖动与 ★ 都不接。
+   * D498 台前调度：左栏只有一列倾斜的缩略图（在跑的会话，当前这个在中栏所以不在条上）。
+   * 拖拽 / 折叠 / 归档这些树的能力在台前调度里不提供 —— 要看那些就点开关切回「全部会话」。
    */
-  private liveSection(rows: LiveRow<SessionState>[]): HTMLElement | null {
+  private renderStage(tree: Tree<SessionState>): void {
     const filtering = Boolean(this.filter.trim());
-    // 搜索没命中就整段消失：留一个空壳会让人以为「正在工作」里一条都没有。
-    if (filtering && !rows.length) return null;
-    const folded = !filtering && this.prefs.wsLiveFolded;
-    // 不用 .session-sec：hitAt() 把 .session-sec 一律当工作区组，多一个 data-ws 为空的「组」会把拖动落点算错。
-    const sec = el("div", "live-sec");
-    sec.dataset.sec = "live";
-    if (folded) sec.classList.add("folded");
-    const head = el("div", `sess-head ws-head live-head${folded ? " folded" : ""}`);
-    head.setAttribute("role", "button");
-    head.tabIndex = 0;
-    head.setAttribute("aria-expanded", String(!folded));
-    head.title = folded ? tr("展开正在工作") : tr("收起正在工作");
-    head.setAttribute(
-      "aria-label",
-      tr("正在工作，{p1} 个会话，{p2}", { p1: rows.length, p2: folded ? tr("已收起") : tr("已展开") }),
+    this.els.sessList.append(
+      renderStageStrip({
+        rows: tree.live,
+        hits: filtering ? this.stageHits() : null,
+        filter: this.filter,
+        currentId: this.currentId,
+        armedId: this.cardDelArm?.id ?? null,
+        groups: this.workspaces.groups.map((g) => ({ id: g.id, name: g.name })),
+        onOpen: (id, groupId) => {
+          if (groupId) this.expandWs(groupId);
+          this.openFromList(id);
+          // 点的就是当前会话时 `openSession` 会早退，不会重画左栏；展开要在这里自己落到画面上。
+          if (this.currentId === id) this.renderSessions();
+        },
+        onKill: (id) => this.deleteOne(id),
+      }),
     );
-    head.append(el("span", "chev", folded ? "▸" : "▾"));
-    head.append(el("span", "ws-dot live-dot"));
-    head.append(el("span", "label", tr("正在工作")));
-    head.append(el("span", "n", String(rows.length)));
-    const toggle = () => this.toggleLive();
-    head.onclick = toggle;
-    head.onkeydown = (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        toggle();
-      }
-    };
-    sec.append(head);
-
-    const cards = el("div", "session-cards");
-    if (!rows.length) cards.append(el("div", "empty live-empty", tr("现在没有在工作的会话")));
-    for (const row of rows) cards.append(this.liveCard(row));
-    sec.append(cards);
-    return sec;
   }
 
-  /**
-   * 「正在工作」的一行：工作区名 · 会话名 + 档位徽标。**不带 `.session-card` 类** —— 拖动 / 焦点 /
-   * 「跳到当前会话」那些选择器都按 `.session-card[data-id]` 取节点，同 id 出现两个会认错人。
-   */
-  private liveCard(row: LiveRow<SessionState>): HTMLElement {
-    const s = row.session;
-    const card = el("div", "live-card");
-    card.dataset.id = s.id;
-    if (s.id === this.currentId) card.classList.add("active");
-    // 点这一行 = 打开 + 跳到它所属工作区：组还收着就先展开，否则「跳过去」只落在一条折叠的组头上。
-    const open = () => {
-      if (row.groupId) this.expandWs(row.groupId);
-      this.openFromList(s.id);
-      // 点的就是当前会话时 `openSession` 会早退，不会重画左栏；展开要在这里自己落到画面上。
-      if (this.currentId === s.id) this.renderSessions();
-    };
-    card.setAttribute("role", "button");
-    card.tabIndex = 0;
-    card.title = `${row.group} · ${s.name || s.id.slice(0, 8)}`;
-    // 读屏念全：工作区名、会话名、状态（spec 第 6 条）。
-    card.setAttribute("aria-label", `${row.group} · ${s.name || s.id.slice(0, 8)} · ${this.liveText(s, row.kind)}`);
-    card.onclick = open;
-    card.onkeydown = (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        open();
-      }
-    };
-    card.append(el("span", "live-ws", row.group));
-    card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
-    const badge = sessionBadge(s);
-    // 档位取色沿用它自己的 cls（`session-badge.ts` 是唯一判定）；只有 live 独有的两档要自己补。
-    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : badge?.cls ?? "idle";
-    card.append(el("span", `badge ${cls}`, this.liveText(s, row.kind)));
-    return card;
+  /** 台前调度下过滤命中的会话（含休眠）：`name` / `cwd`，与树的过滤同一口径。 */
+  private stageHits(): SessionState[] {
+    const q = this.filter.trim().toLowerCase();
+    return this.sessions
+      .filter((s) => !s.scratch && `${s.name ?? ""} ${s.cwd ?? ""}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   }
 
-  /** 这一档写什么字：共用的五档直接借 `sessionBadge()` 的文案，只有「启动中」「待命」是 live 独有。 */
-  private liveText(s: SessionState, kind: LiveKind): string {
-    if (kind === "start") return tr("启动中");
-    if (kind === "idle") return tr("待命");
-    return sessionBadge(s)?.text ?? tr("待命");
+  private syncStageBtn(running: number): void {
+    const btn = this.stageBtn;
+    if (!btn) return;
+    btn.replaceChildren();
+    btn.append(el("span", "label", this.stageMode ? tr("台前调度") : tr("全部会话")));
+    if (this.stageMode) btn.append(el("span", "n", String(running)));
+    btn.title = this.stageMode ? tr("切到全部会话：工作区、归档、拖拽都在那边") : tr("切到台前调度：只放在跑的会话");
+    btn.setAttribute("aria-label", btn.title);
   }
 
-  private toggleLive(): void {
-    // 过滤时这一段强制摊开；此时点组头不写偏好，否则清掉过滤后会莫名变成收起。
-    if (this.filter.trim()) return;
-    this.prefs = { ...this.prefs, wsLiveFolded: !this.prefs.wsLiveFolded };
+  private setStageMode(on: boolean): void {
+    this.stageMode = on;
+    this.prefs = { ...this.prefs, stageMode: on };
     savePrefs(this.prefs);
     this.renderSessions();
-    // 重画换掉了组头，键盘用户按 Enter 收起后焦点得跟回去。
-    this.els.sessList.querySelector<HTMLElement>(".live-head")?.focus({ preventScroll: true });
   }
 
   /**
@@ -16310,3 +16277,22 @@ function policyErrorText(error: any): string {
   return String(error?.message ?? error ?? tr("保存失败"));
 }
 
+
+/**
+ * D498：左栏第一次画的时候用哪种模式。
+ *
+ * 默认台前调度；但自动化探针（169 份）都按 `.session-card` 走工作区树，`navigator.webdriver`
+ * 为真时默认「全部会话」，不给每份探针都加一步。要验台前调度的探针在首次导航前往
+ * `sessionStorage` 写 `pi.probe.stageMode = "stage"`（与 `pi.probe.wsClosedDefault` 同一套约定）。
+ */
+function initialStageMode(): boolean {
+  try {
+    const forced = sessionStorage.getItem("pi.probe.stageMode");
+    if (forced === "stage") return true;
+    if (forced === "tree") return false;
+  } catch {
+    /* 隐私模式下 sessionStorage 会抛，按默认走 */
+  }
+  if (navigator.webdriver) return false;
+  return readPrefs().stageMode !== false;
+}
