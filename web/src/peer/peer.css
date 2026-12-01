@@ -8,6 +8,9 @@
  */
 
 @import "../theme-tokens.css";
+/* PR / issue 卡片与详情（#808）：聊天的右栏面板那份样式，选择器全是 `.ghp` / `.ghlink`，
+   这一页没有 `.ghp` 节点，只有卡片与弹层内的那块报告会吃到。不 import 的话卡片是一堆裸文字。 */
+@import "../github-panel.css";
 /* 抓手（#755）：这一页只加载 peer.css，主界面那套 styles.css 它没有 —— 不 import 的话
    选文件浮层上挂出来的是个 0 尺寸、无定位的空 div。 */
 @import "../wingrip.css";
@@ -1108,6 +1111,26 @@ body.embedded .brand .nm { display: none; }
 .fbot .fbtns .act { margin-left: 0; }
 .fbot button.act { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .fbot button.act:hover { text-decoration: underline; }
+
+/* ---------------------------------------------------------------- PR / issue 详情弹层（#808）
+ *
+ * 内网通没有会话 cwd，点开卡片不开新标签、也不跳主界面：本页弹一层，内容与聊天右栏同一份报告。
+ * 必须在 `.modal` 上加两样东西 —— 宽度（460px 装不下一张 PR 的差量行与两列文件）与滚动容器
+ * （描述 + 文件 + 讨论能长过屏幕）。长度走 `--vw1` / `--vh1`，不写裸 vh / vw。 */
+.modal.ghdetail {
+  width: min(680px, calc(var(--vw1) * 100 - 40px));
+  max-height: calc(var(--vh1) * 84);
+  display: flex;
+  flex-direction: column;
+}
+.modal.ghdetail header { flex: none; }
+.modal.ghdetail header .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal.ghdetail .body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 16px;
+}
 
 /* ---------------------------------------------------------------- 预览 dialog / 折叠列表（D302）
  *

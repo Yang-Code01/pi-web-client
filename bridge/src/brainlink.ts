@@ -49,9 +49,51 @@ interface Watcher {
   exit: (reason: string) => void;
 }
 
+/** 壳那侧终端的登记条目（#813 A）。与 terminal.ts 的 OpenedTerm 同形，但列在脑侧不带 cwd。
+ * 确切地说：list / open 的回包都带 shell/cwd，这里只声明页面要用得到的字段。 */
+export interface TermOpened {
+  id: string;
+  shell: string;
+  cwd: string;
+  cols: number;
+  rows: number;
+  admin?: boolean;
+  /** AI 标签（#815）的附加字段，见 terminal.ts 的 OpenedTerm。 */
+  ai?: boolean;
+  owner?: string;
+  command?: string;
+  running?: boolean;
+  exitCode?: number | null;
+  startedAt?: number;
+  endedAt?: number | null;
+  logPath?: string;
+}
+
+/** history 回包里附的描述；换了脑或终端已关闭时是 null。 */
+export interface TermMeta {
+  shell: string;
+  cwd: string;
+  admin?: boolean;
+  ai?: boolean;
+  owner?: string;
+  command?: string;
+  running?: boolean;
+  exitCode?: number | null;
+  startedAt?: number;
+  endedAt?: number | null;
+  logPath?: string;
+}
+
+interface TermWatcher {
+  onData: (id: string, data: string) => void;
+  onExit: (id: string, code: number) => void;
+  onGone?: (id: string) => void;
+}
+
 export class BrainLink extends EventEmitter {
   private readonly conn: ControlConn;
   private readonly watchers = new Map<string, Watcher>();
+  private readonly termWatchers = new Set<TermWatcher>();
   private readonly asks = new Map<string, AskEntry>();
   private rid = 0;
   /** 壳的构建指纹（面板用来提示「壳也变了」）。 */
@@ -167,6 +209,60 @@ export class BrainLink extends EventEmitter {
     return this.ask<AttachResult>({ t: "attach", sessionId }, "attached", "attach-failed");
   }
 
+  /** 开一个终端（#813 A）：真正起 shell 的是壳。管理员版要等用户答 UAC，给足超时。 */
+  termOpen(spec: Record<string, unknown>, admin: boolean): Promise<{ opened: TermOpened }> {
+    return this.ask<{ opened: TermOpened }>(
+      { t: "term-open", spec, admin },
+      "term-opened",
+      "term-open-failed",
+      admin ? 150_000 : undefined,
+    );
+  }
+
+  /** 壳那边的终端历史 + 描述；壳已经不认得这个 id（换脑 / 关过）时 data 和 meta 都是 null。 */
+  termHistory(id: string): Promise<{ data: string | null; meta: TermMeta | null }> {
+    return this.ask<{ data: string | null; meta: TermMeta | null }>(
+      { t: "term-history", id },
+      "term-history-r",
+      "term-history-r",
+    );
+  }
+
+  termList(): Promise<{ items: TermOpened[]; shells: { id: string; label: string }[] }> {
+    return this.ask<{ items: TermOpened[]; shells: { id: string; label: string }[] }>(
+      { t: "term-list" },
+      "term-listed",
+      "term-listed",
+    );
+  }
+
+  termInput(id: string, data: string): boolean {
+    return this.send({ t: "term-input", id, data });
+  }
+
+  termResize(id: string, cols: number, rows: number): boolean {
+    return this.send({ t: "term-resize", id, cols, rows });
+  }
+
+  termClose(id: string): boolean {
+    return this.send({ t: "term-close", id });
+  }
+
+  /** 停掉 AI 标签的命令但保留标签（#815）。 */
+  termKill(id: string): boolean {
+    return this.send({ t: "term-kill", id });
+  }
+
+  termAdminDrop(owner: string): boolean {
+    return this.send({ t: "term-admin-drop", owner });
+  }
+
+  /** 订阅终端的推送（term-data / term-exit）。返回退订函数。 */
+  watchTerm(w: TermWatcher): () => void {
+    this.termWatchers.add(w);
+    return () => this.termWatchers.delete(w);
+  }
+
   /** 写一帧到 pi 的 stdin；壳是唯一的写者（换脑时老脑排队的帧不会跟着它消失）。 */
   stdin(sessionId: string, data: string): boolean {
     if (!this.connected) return false;
@@ -194,13 +290,13 @@ export class BrainLink extends EventEmitter {
     this.send({ t: "shutdown", scope });
   }
 
-  private ask<T>(payload: Record<string, unknown>, okType: string, failType: string): Promise<T> {
+  private ask<T>(payload: Record<string, unknown>, okType: string, failType: string, timeoutMs = 15_000): Promise<T> {
     const rid = `q${++this.rid}`;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.asks.delete(rid);
         reject(new Error(`壳 ${okType} 超时`));
-      }, 15_000);
+      }, timeoutMs);
       this.asks.set(rid, { resolve: (v) => resolve(v as T), reject, timer, failType });
       if (!this.send({ ...payload, rid })) {
         this.asks.delete(rid);
@@ -287,6 +383,34 @@ export class BrainLink extends EventEmitter {
       case "attached":
         this.settle(String(msg.rid), (e) => e.resolve(msg));
         return;
+      case "term-opened":
+        this.settle(String(msg.rid), (e) => e.resolve(msg));
+        return;
+      case "term-open-failed":
+        // errCode 要带回去：term_run 靠它分辨「要授权」「平台不支持」「UAC 取消」（#816）。
+        this.settle(String(msg.rid), (e) => e.reject(Object.assign(new Error(String(msg.reason ?? "开终端失败")), { errCode: msg.errCode, errParams: msg.errParams })));
+        return;
+      case "term-history-r":
+      case "term-listed":
+        this.settle(String(msg.rid), (e) => e.resolve(msg));
+        return;
+      case "term-data": {
+        const id = String(msg.id ?? "");
+        const data = String(msg.data ?? "");
+        for (const w of this.termWatchers) w.onData(id, data);
+        return;
+      }
+      case "term-gone": {
+        const id = String(msg.id ?? "");
+        for (const w of this.termWatchers) w.onGone?.(id);
+        return;
+      }
+      case "term-exit": {
+        const id = String(msg.id ?? "");
+        const code = Number(msg.code ?? 0);
+        for (const w of this.termWatchers) w.onExit(id, code);
+        return;
+      }
       case "spawn-failed":
       case "attach-failed":
         this.settle(String(msg.rid), (e) => {

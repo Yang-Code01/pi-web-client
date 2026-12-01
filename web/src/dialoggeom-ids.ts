@@ -27,6 +27,8 @@ export const WINDOW_IDS = [
   "ws-delete",
   "ws-new",
   "artifacts",
+  "workflow-step",
+  "workflow-graph",
   "diff",
   "manager",
   "settings",

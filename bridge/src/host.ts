@@ -21,6 +21,7 @@ import { Children, type SpawnSpec } from "./host/children.ts";
 import { BrainProxy } from "./host/proxy.ts";
 import { CONTROL_PROTO, ControlConn, controlPath, serveControl, type ControlMessage } from "./host/control.ts";
 import { UsageLedger } from "./host/ledger.ts";
+import { Terminals } from "./terminal.ts";
 
 /** pi 会等回答的扩展 UI 方法（docs/rpc-extension-ui.md 的 dialog methods）。其余都是只播报的。 */
 const AWAITED_UI_METHODS = new Set(["select", "confirm", "input", "editor"]);
@@ -57,6 +58,8 @@ interface DeployState {
   ok?: boolean;
   reason?: string;
   buildId?: string;
+  /** worker 报「已是最新」：本轮没编译也没换脑，面板据此说人话（D497）。 */
+  nochange?: boolean;
   /** 新脑 pid，面板爱显示就显示 */
   brainPid?: number;
 }
@@ -264,6 +267,20 @@ async function main(): Promise<void> {
       }
     }
   }
+
+  // 终端也归壳持有（#813 A）：热部署换代只换脑，终端进程和它的历史输出原地不动，
+  // 新脑接手后 list / history / 写入都还能看到同一个会话。回调只发给当前脑，无脑丢弃。
+  const terminals = new Terminals({
+    onData(id, data) {
+      brain?.conn.send({ t: "term-data", id, data });
+    },
+    onExit(id, code) {
+      brain?.conn.send({ t: "term-exit", id, code });
+    },
+    onGone(id) {
+      brain?.conn.send({ t: "term-gone", id });
+    },
+  });
 
   const children = new Children(broker, {
     line(sessionId, seq, line) {
@@ -663,6 +680,66 @@ async function main(): Promise<void> {
         void stop(msg.scope === "group" ? "group" : "all");
         return;
       }
+      case "term-open": {
+        // 换脑后老脑还挂着的那几秒，它开的请求别接：终端归当前脑。
+        if (b !== brain) return;
+        const spec = msg.spec && typeof msg.spec === "object" ? { ...(msg.spec as Record<string, unknown>) } : {};
+        void (async () => {
+          // openAdmin 要等 UAC（最长 2 分钟），所以回包在异步里慢慢等，控制通道不阻塞。
+          const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
+          if ("error" in opened) {
+            b.conn.send({ t: "term-open-failed", rid: msg.rid, reason: String(opened.error), errCode: opened.errCode, errParams: opened.errParams });
+          } else {
+            b.conn.send({ t: "term-opened", rid: msg.rid, opened });
+          }
+        })();
+        return;
+      }
+      case "term-history": {
+        if (b !== brain) return;
+        const id = String(msg.id ?? "");
+        b.conn.send({
+          t: "term-history-r",
+          rid: msg.rid,
+          data: terminals.history(id),
+          meta: terminals.describe(id),
+        });
+        return;
+      }
+      case "term-list": {
+        if (b !== brain) return;
+        b.conn.send({ t: "term-listed", rid: msg.rid, items: terminals.list(), shells: terminals.shells() });
+        return;
+      }
+      case "term-input": {
+        if (b !== brain) return;
+        terminals.write(String(msg.id ?? ""), String(msg.data ?? ""));
+        return;
+      }
+      case "term-resize": {
+        if (b !== brain) return;
+        terminals.resize(String(msg.id ?? ""), Number(msg.cols), Number(msg.rows));
+        return;
+      }
+      case "term-kill": {
+        if (b !== brain) return;
+        terminals.kill(String(msg.id ?? ""));
+        return;
+      }
+      case "term-admin-drop": {
+        // 会话关了：它的管理员授权作废（#816），中转进程连同还在跑的提权命令一起退出。
+        if (b !== brain) return;
+        terminals.dropAdmin(String(msg.owner ?? ""));
+        return;
+      }
+      case "term-close": {
+        if (b !== brain) return;
+        // Terminals.close() 先删登记再杀进程，onExit 不会再转发（避免重复投递）；
+        // 页面靠 term.exit 写「[进程已退出]」：这里替它补发一条。
+        const closedId = String(msg.id ?? "");
+        if (terminals.close(closedId)) b.conn.send({ t: "term-exit", id: closedId, code: 0 });
+        return;
+      }
       case "bye": {
         b.conn.close();
         return;
@@ -781,6 +858,9 @@ async function main(): Promise<void> {
     const args = [path.join(root, "scripts", "hotdeploy.mjs"), "--mode", "brain", "--port", String(port)];
     if (branch) args.push("--branch", branch);
     if (stash) args.push("--stash");
+    // 「已是最新」要比的是正在跑的脑，不是磁盘上的产物：上一轮编好了、换脑失败时两者不一样。
+    // 没有脑（传空串）就不短路。
+    args.push("--running", brain?.buildId ?? "");
     log(`部署开始：node ${args.join(" ")}`);
     const child = spawn(process.execPath, args, {
       cwd: root,
@@ -822,7 +902,24 @@ async function main(): Promise<void> {
       publishDeploy({ phase: "needs-group-restart", at: Date.now(), ok: false, reason: "壳的代码也变了，需要整组重启" });
       return;
     }
+    // worker 报「已是最新」（目标提交就是正在跑的那份）：什么都没变，别再白换一代脑 ——
+    // 换脑本身只要 1 秒，但会断掉面板上正在观察的这一轮，还会把 deploy 记成 switched。
+    if (workerResult() === "nochange") {
+      log("worker 报「已是最新」，跳过换脑");
+      publishDeploy({ phase: "switched", at: Date.now(), ok: true, nochange: true });
+      return;
+    }
     spawnBrain({ swap: true });
+  }
+
+  /** worker 写在 state.json 里的本轮结果（只有 `ok` / `nochange` 两种终点）。 */
+  function workerResult(): string {
+    try {
+      const st = JSON.parse(fs.readFileSync(path.join(root, ".scratch", "hot-deploy", "state.json"), "utf8"));
+      return typeof st?.result === "string" ? st.result : "";
+    } catch {
+      return "";
+    }
   }
 
   // ---------------------------------------------------------------- 脑进程
@@ -967,6 +1064,7 @@ async function main(): Promise<void> {
       }
     }
     children.killAll();
+    terminals.closeAll();
     try {
       publicServer.close();
       control.close();

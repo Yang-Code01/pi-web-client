@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonChecked } from "./paths.ts";
 import { brainLink } from "./brainlink.ts";
+import { BUILD_ID } from "./build-id.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** `bridge/dist/hotdeploy.js` → 仓库根。桥在哪个检出里跑，热部署就管哪个检出。 */
@@ -55,6 +56,8 @@ export interface RunState {
   branch?: string;
   step?: number;
   phase?: "running" | "ok" | "fail";
+  /** 这一轮的实际结果：`ok` 部署并换了进程；`nochange` 目标提交已经在跑（什么都没动，但算成功）。 */
+  result?: string;
   startedAt?: string;
   finishedAt?: string | null;
   fromBranch?: string;
@@ -398,6 +401,8 @@ async function startRun(req: http.IncomingMessage, res: http.ServerResponse, ctx
     const fd = fs.openSync(LOG, "a");
     const args = [WORKER, "--dir", REPO, "--branch", branch, "--port", String(ctx.port)];
     if (stash) args.push("--stash");
+    // 「已是最新」比的是本进程的 build id，不只是磁盘上的：编好但没换上去时两者不同。
+    args.push("--running", BUILD_ID);
     const child = spawn(process.execPath, args, {
       cwd: REPO,
       detached: true,
@@ -459,7 +464,7 @@ async function removeWorktree(req: http.IncomingMessage, res: http.ServerRespons
  * `stage` 原样带上：面板用它说明「正在观察」「已切换」。
  */
 function shellRun(
-  st: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string },
+  st: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string; nochange?: boolean },
   hostBuildId: string,
   port: number,
 ): Record<string, unknown> {
@@ -471,6 +476,8 @@ function shellRun(
     // 步骤表里「换进程」那一行：有壳时编译、拉新脑、观察、切换都在这一步里。
     step: 4,
     phase: live ? "running" : st.phase === "needs-group-restart" ? "ok" : st.ok ? "ok" : "fail",
+    // 壳知道这一轮其实什么都没换（worker 报 nochange）：面板据此说「已是最新」。
+    result: st.nochange ? "nochange" : undefined,
     startedAt: at,
     finishedAt: live ? null : at,
     updatedAt: at,
@@ -480,6 +487,23 @@ function shellRun(
     port,
     stage: st.phase,
   };
+}
+
+export function pickRun(
+  workerRun: RunState | null,
+  deploy: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string; nochange?: boolean },
+  hostBuildId: string,
+  port: number,
+): Record<string, unknown> | null {
+  if (deploy.phase === "idle") return (workerRun ?? null) as Record<string, unknown> | null;
+  // 「已是最新」那一轮 worker 在换脑之前就退了，壳那边压根不知道，还会留着上一轮的
+  // switched。这时看壳的记录会让面板说「已切换到新脑」—— 拿 worker 那份说「已是最新」。
+  const finished = Date.parse(String(workerRun?.finishedAt ?? ""));
+  const live = deploy.phase === "running" || deploy.phase === "observing";
+  if (!live && workerRun?.result === "nochange" && Number.isFinite(finished) && finished > Number(deploy.at ?? 0)) {
+    return workerRun as Record<string, unknown>;
+  }
+  return shellRun(deploy, hostBuildId, port);
 }
 
 export async function handleHotdeploy(
@@ -504,7 +528,7 @@ export async function handleHotdeploy(
           hostBuildId: host.hostBuildId,
           hostStale: host.hostStale,
           busy: host.deployState.phase === "running" || host.deployState.phase === "observing",
-          run: host.deployState.phase === "idle" ? snap.run : shellRun(host.deployState, host.hostBuildId, host.publicPort || ctx.port),
+          run: pickRun(snap.run as RunState | null, host.deployState, host.hostBuildId, host.publicPort || ctx.port),
         });
         return true;
       }

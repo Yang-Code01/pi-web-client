@@ -19,10 +19,11 @@ export interface UserItem extends ItemBase {
   images: { mimeType: string; size?: number }[];
   /**
    * #197: 启动期发出的消息在桥里的位置。`booting` 是「收了、还没交给 pi」，`sent` 是「交出去了」
-   * （气泡上那枚「处理中…」由前端按运行态推，不再看这个字段），`failed` 是「没交出去」。
+   * （气泡上那枚「处理中…」由前端按运行态推，不再看这个字段），`failed` 是「没交出去」，
+   * `unconfirmed` 是「发出去了、回执没等到」（D488：可能排进了 pi 的队列，也可能没有）。
    * 正常（pi 已经在跑）发出的消息不带这个字段。
    */
-  pending?: "booting" | "sent" | "failed";
+  pending?: "booting" | "sent" | "failed" | "unconfirmed";
 }
 export interface AssistantItem extends ItemBase {
   kind: "assistant";

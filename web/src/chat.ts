@@ -20,6 +20,10 @@ import { icon } from "./icons.ts";
 const BASH_SHOW = 20000;
 /** D421：超长条目收成摘要卡的高度阈值，和 `foldable` 的 240 同一把尺子。 */
 const LONG_CARD_PX = 240;
+/** 跑在网页终端 AI 标签里的工具（bridge/ext/web-terminal.ts）：卡上挂「在终端里看」。 */
+const TERM_TOOLS = new Set(["term_run", "term_read", "term_send", "term_kill"]);
+/** 终端标签 id（terminal.ts 的 `t<seq>-<time>`）。 */
+const TERM_ID = /\b(t[0-9a-z]+-[0-9a-z]{6,})\b/;
 // 高度是主尺子，但只按高度会漏掉「很宽的一欄里那段几百字」：铺不到 240px，卡就不弹 ——
 // 用户明明觉得「输入过多」（2026-11-26 截图报的就是这个）。所以再加一道原文的尺子：
 // 400 字在 760px 宽的欄里约 230px，正好在 240px 门槛下面一点点 —— 这一档就是给宽欄兜底的；
@@ -363,6 +367,8 @@ export class ChatView {
    * 同一张卡会在 live 事件、item.replace、reset 重放里各建一次，聊天区只画一张，账本也只能算一次。
    */
   onFail: ((f: { id: string; tool: string; cmd: string; out: string; at?: string; live?: boolean }) => void) | null = null;
+  /** 工具卡「在终端里看」（#815）：把那个 AI 终端标签拿到前台。 */
+  onOpenTerm: ((q: { id?: string; command?: string }) => void) | null = null;
   /** Set by the app: compact plan cards open the execution pane. */
   onTodoClick: (() => void) | null = null;
   /**
@@ -1226,6 +1232,11 @@ export class ChatView {
     return [...this.loaded];
   }
 
+  /** 更早的历史还没分页加载进来（工作流据此提示「自动判定可能偏低」）。 */
+  hasOlderHistory(): boolean {
+    return this.hasOlder;
+  }
+
   private remember(item: Item): void {
     const index = this.loaded.findIndex((loaded) => loaded.id === item.id || (loaded.kind === "tool" && item.kind === "tool" && loaded.toolCallId === item.toolCallId));
     if (index < 0) this.loaded.push(item);
@@ -1414,6 +1425,8 @@ export class ChatView {
    * #197 / D178: 用户气泡上那枚状态徽标，三种说法：
    *   `booting` → 「正在启动 pi…」：桥收下了，还没交给 pi；
    *   `failed`  → 「没发出去」+ 一颗「重试」（#200）：文本还在、可复制，点重试先把 pi 拉起来再补发；
+   *   `unconfirmed` → 「没等到确认」（D488）：帧发出去了、pi 那边没回执，可能排进了队列也可能没有；
+   *                 这条不给「重试」（会双发），要拿回去就点「退回输入框」。
    *   最后一条 + 运行态 → 「处理中…」：这一枚是推出来的，不写进协议，多端各自算出来都一样。
    * 交给 pi 之后徽标就不见了，本轮结束同样消失。
    */
@@ -1426,6 +1439,7 @@ export class ChatView {
       let state = "";
       if (entry.item.pending === "booting") state = "booting";
       else if (entry.item.pending === "failed") state = "failed";
+      else if (entry.item.pending === "unconfirmed") state = "unconfirmed";
       else if (entry === last && this.running) state = "running";
       let badge = who.querySelector<HTMLElement>(".msg-pending");
       if (!state) {
@@ -1436,7 +1450,7 @@ export class ChatView {
         badge = el("span", "msg-pending");
         who.append(badge);
       }
-      badge.className = state === "failed" ? "msg-pending failed" : "msg-pending";
+      badge.className = state === "failed" ? "msg-pending failed" : state === "unconfirmed" ? "msg-pending unconfirmed" : "msg-pending";
       if (state === "failed") {
         const retry = el("button", "msg-retry", tr("重试")) as HTMLButtonElement;
         retry.type = "button";
@@ -1447,6 +1461,14 @@ export class ChatView {
         back.title = tr("把这条没发出去的消息放回输入框");
         back.onclick = () => this.onWithdraw?.();
         badge.replaceChildren(el("span", "", tr("没发出去")), retry, back);
+        continue;
+      }
+      if (state === "unconfirmed") {
+        const back = el("button", "msg-retry", tr("退回输入框")) as HTMLButtonElement;
+        back.type = "button";
+        back.title = tr("把这条消息从桥那边拿回输入框；pi 若已经排上，也一并撤掉");
+        back.onclick = () => this.onWithdraw?.();
+        badge.replaceChildren(el("span", "", tr("没等到确认")), back);
         continue;
       }
       const label = state === "booting" ? tr("正在启动 pi…") : tr("处理中…");
@@ -2413,6 +2435,18 @@ export class ChatView {
         openPreview(path);
       };
       head.append(view);
+    }
+    if (TERM_TOOLS.has(item.name) && this.onOpenTerm) {
+      // AI 跑在网页终端里的命令：不自动弹终端，点了才跳过去（#815）。
+      const go = el("button", "tool-preview tool-term", tr("在终端里看"));
+      go.onclick = (ev) => {
+        ev.stopPropagation();
+        const args = (item.args ?? {}) as Record<string, unknown>;
+        // term_run 的 id 只在结果文字里（「终端标签 t…」）；点的时候再从卡上读，结果可能是后来才到的。
+        const id = typeof args.id === "string" ? args.id : TERM_ID.exec(card.textContent ?? "")?.[1];
+        this.onOpenTerm?.({ id, command: typeof args.command === "string" ? args.command : undefined });
+      };
+      head.append(go);
     }
     card.append(head);
 

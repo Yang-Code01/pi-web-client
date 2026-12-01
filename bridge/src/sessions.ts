@@ -26,6 +26,7 @@ import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions
 import { lessonFile } from "./lessons.ts";
 import { DELIVERY_HINT, PLAN_HINT } from "./delivery.ts";
 import { forgetSession } from "./artifacts.ts";
+import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
 import { agentDir, ensureDir, quarantineStateFile, scratchCwd, scratchSessionsDir, sessionsRoot, sessionsRootInfo, statePath, readJson, readJsonChecked, writeJson } from "./paths.ts";
 import { fetchModels, type ModelInfo } from "./pi.ts";
@@ -65,6 +66,15 @@ import { renumberCtxLog } from "./ctxlog-seq.ts";
  */
 const BOOT_STATE_MS = Number(process.env.PI_WEB_BOOT_STATE_MS) || 30_000;
 
+/**
+ * 一条 prompt 等 pi 回执的窗口。pi 收到 prompt 通常几十毫秒就回 `disposition`，等满这么久说明它
+ * 已经卡住 —— 这一条有没有排进去、只有 pi 自己知道。环境变量只给测试压短用。
+ */
+const PROMPT_ACK_MS = Number(process.env.PI_WEB_PROMPT_ACK_MS) || 60_000;
+
+/** 帧写进了管道、却没等到 pi 回执时交给人的那句话。别在这里加上「点重试」—— 命运未卜，重发就是两条。 */
+const PROMPT_UNCONFIRMED = "这条消息没等到 pi 确认，说不准排进去了没有：先看右栏的队列，在里面就等着，不在再发一次。";
+
 /** The approval gate ships next to the bridge sources, not inside dist. */
 function approvalGatePath(): string {
   return process.env.PI_WEB_GATE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "approval-gate.ts");
@@ -73,6 +83,11 @@ function approvalGatePath(): string {
 /** #224：`open_preview` 只属于网页会话 —— 它做的事就是把文件交给网页的预览面板。 */
 function previewToolPath(): string {
   return process.env.PI_WEB_PREVIEW_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "open-preview.ts");
+}
+
+/** #815：term_run 四件套，命令跑在网页终端的 AI 标签里（不开桌面窗口）。只在网页会话里挂。 */
+function webTerminalToolPath(): string {
+  return process.env.PI_WEB_TERMINAL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "web-terminal.ts");
 }
 
 /** D208：写入前留原文。和预览工具一样只在网页会话里挂 —— 终端里的 pi 没有这个弹窗。 */
@@ -93,6 +108,11 @@ function askNudgePath(): string {
 /** 邮箱工具（`mail_*`）：和预览工具一样只挂网页会话 —— 终端里的 pi 没有邮箱面板可确认。 */
 function mailToolPath(): string {
   return process.env.PI_WEB_MAIL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "mail.ts");
+}
+
+/** 工作流合约：每轮把「现在在哪一步」注入系统提示词，并在收尾前做一次软纠偏。 */
+function workflowGuardPath(): string {
+  return process.env.PI_WEB_WORKFLOW_GUARD ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "workflow-guard.ts");
 }
 
 /** #384：Context 面板的数据源（`context_with_system`），每次 LLM 调用前把六类组成估算落盘。模板里的
@@ -948,10 +968,21 @@ const SCRATCH_THINKING = "off";
  * #197 / #200：启动窗口期收下、还没交给 pi 的一条消息。气泡已经落地（`pending: "booting"`），
  * 消息本体留在桥里；失败后原件挪进 `bootFailed`，重试时按原顺序送回队首。
  */
-type BootEntry = { id: string; text: string; images?: { data: string; mimeType: string }[]; behavior: "steer" | "followUp" };
+/**
+ * `unsure`：这一条发到 pi 了、回执没等到 —— 它可能已经排进队列，也可能没进去。这种条目不进
+ * `bootFailed`（重试会双发），而是带着这个记号留在 `bootQueue` 里，让撤回 / 退出 / 读回磁盘都还
+ * 认得出它；泵走到它就停，等一个真信号（`resumeBootQueue`）再放下。
+ */
+type BootEntry = { id: string; text: string; images?: { data: string; mimeType: string }[]; behavior: "steer" | "followUp"; unsure?: boolean };
 
 /** #200：失败的原因决定那句人话怎么说 —— 界面不出现 exit code 这类内部话术。 */
 type BootFailure = "boot" | "stopped" | "refused";
+
+/**
+ * 帧已经写进管道、却没等到 pi 的回执：这一条到底排没排进去只有 pi 知道。
+ * 和「pi 明确拒收」（`success: false`）必须分开 —— 后者可以安心让人点「重试」，前者一点重发就是两条。
+ */
+class PromptUnconfirmed extends Error {}
 
 /**
  * #198：交下一条之前等「这一轮真的开始」的上限。等不到就裸发 —— 宁可让 pi 自己开一轮，也不能
@@ -985,6 +1016,12 @@ export interface CtxLine {
   kind?: string;
   [key: string]: any;
 }
+
+/**
+ * 会话的 pi 进程关了（让回终端、休眠、重载、删除、桥退出都走 `Session.close`）：发 `closed`（会话 id）。
+ * 终端靠它作废这个会话的管理员授权（#816 / D496）。
+ */
+export const sessionLifecycle = new EventEmitter();
 
 export class Session extends EventEmitter {
   readonly state: SessionState;
@@ -1164,6 +1201,12 @@ export class Session extends EventEmitter {
   private bootBash: { itemId: string; command: string; excludeFromContext: boolean }[] = [];
   /** 补发泵一次只跑一条：并发跑会把顺序搅乱，也会把「这一轮开始了吗」的判断搞坏。 */
   private flushingBoot = false;
+  /**
+   * 泵里有一条「帧发出去了、却没等到回执」时置真：它可能已经排进 pi 的队列，后面几条这时送出去就是
+   * 从它前头插队（还可能每一条都烧掉一个回执窗口）。只有真的信号 —— `agent_start`、`agent_settled`、
+   * `get_state` 落地、用户点「重试」 —— 才把这个闸放下（`resumeBootQueue`）。
+   */
+  private bootHold = false;
   /** 启动窗口里的 `!` 同理，一次只跑一条。 */
   private flushingBash = false;
   /** #198：泵挂在等 `agent_start` 的时候放这里，`agent_start` / 进程退出时把它叫醒。 */
@@ -1453,6 +1496,8 @@ export class Session extends EventEmitter {
       // 进程没了，等「这一轮开始」的那条路也断了：先放它下来，它自己会看到 rpc 已死并标红剩下的。
       this.wakeRunStart();
       // #197 / D178: 启动期收下的消息跟着这个进程一起没戏了 —— 气泡标红、给一句人话，不静默吞掉。
+      // 命运未卜的那几条也算在这批里：进程都死了，pi 那边的队列跟着没，宁可标红让人决定要不要再发。
+      this.bootHold = false;
       const lost = this.bootQueue.splice(0);
       if (lost.length) this.failBoot(lost, closing ? "stopped" : "boot");
       releaseLock(id);
@@ -1558,6 +1603,7 @@ export class Session extends EventEmitter {
     if (process.env.PI_WEB_NO_EXT === "1") args.push("-ne");
     args.push("-e", approvalGatePath());
     args.push("-e", previewToolPath());
+    args.push("-e", webTerminalToolPath());
     args.push("-e", artifactToolPath());
     // #357：计划收尾核对。总是挂上，开不开由它每次自己读全局设置 `web.planNudge`（默认关）。
     args.push("-e", planNudgePath());
@@ -1567,6 +1613,8 @@ export class Session extends EventEmitter {
     args.push("-e", ensureContextLogExt());
     // 邮箱：读、写、发用户的邮箱。发送前的确认由桥推给正在看这个会话的页面，不走审批弹窗。
     args.push("-e", mailToolPath());
+    // 工作流合约：始终挂上；没有 hint 文件时它什么都不做（终端会话 / 没开工作流的网页会话）。
+    args.push("-e", workflowGuardPath());
     const cwd = opts.cwd || this.state.cwd || process.cwd();
     // D370: RPC 里 ask 等同 never，网页又弹不了提示 —— 没保存决定的目录会被静默丢掉项目配置。
     // 这里把网页的语义统一成「未决定 = 信任」：只对这类目录补 --approve，显式保存的决定
@@ -1612,6 +1660,8 @@ export class Session extends EventEmitter {
         PI_WEB_ALLOW_FILE: allowFile(id),
         // #357：plan-nudge 扩展读这份全局设置看开关；桥和子进程对 agentDir 的认定以桥为准。
         PI_WEB_SETTINGS_FILE: path.join(agentDir(), "settings.json"),
+        // 工作流页签写的「当前在哪一步」；扩展每轮重读，不靠 prompt 携带。
+        PI_WEB_WORKFLOW_FILE: workflowHintFile(id),
         // The ask-user / preview extensions post here instead of opening a dialog (see PLAN-ask.md).
         ...(this.loopbackUrl ? { PI_WEB_LOOPBACK: this.loopbackUrl, PI_WEB_LOOPBACK_TOKEN: this.loopbackToken } : {}),
         // GitHub 通道：PATH 前面插一个只装着 `gh` 壳的目录 —— 模型照旧敲 `gh pr create`，壳去问桥
@@ -1642,8 +1692,8 @@ export class Session extends EventEmitter {
         // 这一行是「新会话为什么慢」的唯一可观测出口：桥日志里能直接看到每次冷启花了多久。
         console.log(`[boot] ${id} pi 启动完成 ${Date.now() - bootAt} ms`);
         this.setState({ starting: false }, { touch: false });
-        // #197 / D178: 启动窗口期收下的消息在这里交出去。
-        this.flushBootQueue();
+        // #197 / D178: 启动窗口期收下的消息在这里交出去（`get_state` 回来了 = 真信号，泵若在闸上就放行）。
+        this.resumeBootQueue();
         // #202 / D183: 启动窗口里敲的 `!` 同理，等通道通了再跑。
         this.flushBootBash();
       });
@@ -1848,7 +1898,7 @@ export class Session extends EventEmitter {
         // #197 / #200: 这一轮真的开始了，启动期（或失败重试）剩下没交出去的消息现在可以按插话送。
         // #198: 泵可能正挂在等这个信号 —— 先叫醒它（它在等的时候占着 `flushingBoot`）。
         this.wakeRunStart();
-        this.flushBootQueue();
+        this.resumeBootQueue();
         break;
       case "agent_end":
         // Not the end of the run: retries, overflow recovery, compaction, steering and follow-ups
@@ -1875,7 +1925,7 @@ export class Session extends EventEmitter {
         this.emitWs(piStatusFrame(this.state.id, false));
         // #200: 泵在「第一条开出的那一轮」里等过 agent_start；这一轮已经结束而队里还有东西（那条
         // 正好没赶上插话），就当下一轮的开头送出去 —— 别让它们等在一条再也不会出现的启动信号上。
-        this.flushBootQueue();
+        this.resumeBootQueue();
         void this.refreshStats();
         void this.refreshCopilot();
         void this.emitContextLog();
@@ -1975,6 +2025,8 @@ export class Session extends EventEmitter {
           }
           const tool: ToolItem = {
             id: `live-tool:${call.id}`,
+            // 跟这条助手消息同一时刻：重放历史时工具条目也取所在消息的时间，工作流按时间窗归属产物要靠它。
+            ts,
             kind: "tool",
             toolCallId: String(call.id ?? ""),
             name: String(call.name ?? "tool"),
@@ -2347,6 +2399,12 @@ export class Session extends EventEmitter {
     for (const id of [...this.asks.keys()]) this.cancelAsk(id, "这一轮结束了");
   }
 
+  /** 网页工作流页签推进时调用：只写合约文件，下一轮扩展自己读。 */
+  setWorkflowHint(hint: unknown): void {
+    if (!this.state.id) return;
+    writeWorkflowHint(this.state.id, hint);
+  }
+
   // ---------------------------------------------------------------- commands
   /**
    * `clientId` is the id the sending page gave its optimistic bubble: the broadcast carries it so
@@ -2388,32 +2446,75 @@ export class Session extends EventEmitter {
       message.images = images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
     }
     if (message.streamingBehavior) this.queuedUser.push({ id: userId, text });
-    const res = await this.rpc.request<any>("prompt", { ...message }, 60000);
-    if (res?.disposition === "handled" && res?.error) {
-      const said = String(res.error);
-      // 换脑交接的竞态：页面以为这一轮结束了（running 没跟上），pi 却说还在跑。
-      // 把状态纠正过来，按「插话」再发一次 —— 用户看到的是消息照常发出去，而不是一句英文报错。
-      if (/already processing/i.test(said) && !message.streamingBehavior) {
-        this.setState({ running: true });
-        // 重发就是一条插话：先登记，steer 途中进程退出时才会走既有的排队失败路径。
-        this.queuedUser.push({ id: userId, text });
-        try {
-          const retry = await this.rpc.request<any>("prompt", { ...message, streamingBehavior: "steer" }, 60000);
-          if (retry?.disposition === "handled" && retry?.error) throw new Error(String(retry.error));
-          // 没进 pi 的队列（那条路已经结束，pi 单开了一轮）：撤回时别再把它算进去。
-          if (retry?.disposition !== "queued") this.unqueueUser(userId);
-          return;
-        } catch (err) {
-          // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
-          // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
-          if (/^timeout after /.test(String((err as Error)?.message ?? err))) {
-            throw new Error("消息已经发出，但 60 秒内没等到 pi 确认；它可能已经在队列里，先看右栏，别重复发送");
-          }
-          this.unqueueUser(userId);
-          throw err;
-        }
-      }
-      throw new Error(said);
+    const res = await this.sendPrompt(message, userId, text, behavior);
+    // #198: 它带着插话标记却没进队列 = 那一轮在送出去的瞬间已经结束，pi 单开了新一轮。
+    // 这一条就不在队列里了，右栏不能说它还排着。
+    if (message.streamingBehavior && res?.disposition !== "queued") this.unqueueUser(userId);
+  }
+
+  /**
+   * 把一帧 prompt 交给 pi；pi 说「还在跑」时改按插话重发。
+   *
+   * pi 的 RPC 在 `session.prompt()` 抛错时回的是 `success:false`（rpc-mode.js 把抛错原样变成
+   * `success:false` 的 response），桥的 `RpcChild.request` 因此是 **reject**，不是
+   * `{ disposition: "handled", error }`。早先的兜底只认后一种，永远轮不到，于是桥的 `running`
+   * 一旦落后于 pi（换脑接管、接手别的进程起的一轮、`agent_start` 落在两次连接之间），人只会收到
+   * 一句 `Agent is already processing…` 的英文，消息也没排进去。
+   */
+  private async sendPrompt(
+    message: any,
+    userId: string,
+    text: string,
+    behavior: "steer" | "followUp",
+    rpc: RpcChild | null = this.rpc,
+  ): Promise<any> {
+    if (!rpc?.alive) throw new Error("会话没在运行");
+    try {
+      return await this.promptOnce(rpc, message);
+    } catch (err) {
+      const said = String((err as Error)?.message ?? err);
+      // 帧已经写进管道，pi 却没回执：这条可能已经在它队列里。重发就是两条，所以不在这里重发。
+      if (/^timeout after /.test(said)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
+      if (!/already processing/i.test(said) || message.streamingBehavior) throw err;
+      return await this.retryAsSteer(rpc, message, userId, text, behavior);
+    }
+  }
+
+  /** 发一帧 prompt、回 pi 给的 `disposition`；pi 在成功响应里夹着的错误照旧按失败抛。 */
+  private async promptOnce(rpc: RpcChild, message: any): Promise<any> {
+    const res = await rpc.request<any>("prompt", { ...message }, PROMPT_ACK_MS);
+    // 防御：要是哪天 pi 改成「就地报错」，也走同一条重发路。
+    if (res?.disposition === "handled" && res?.error) throw new Error(String(res.error));
+    return res;
+  }
+
+  /**
+   * pi 说它还在跑：把状态纠正过来，这条按发送时按下的那个键（Enter / Alt+Enter）重发一次。
+   */
+  private async retryAsSteer(
+    rpc: RpcChild,
+    message: any,
+    userId: string,
+    text: string,
+    behavior: "steer" | "followUp",
+  ): Promise<any> {
+    this.setState({ running: true });
+    // 重发就是一条插话：先登记，steer 途中进程退出时才会走既有的排队失败路径。
+    this.queuedUser.push({ id: userId, text });
+    try {
+      const retry = await this.promptOnce(rpc, { ...message, streamingBehavior: behavior });
+      // 没进 pi 的队列（那一轮在送出的瞬间结束了，pi 单开了一轮）：撤回时别再把它算进去。
+      if (retry?.disposition !== "queued") this.unqueueUser(userId);
+      return retry;
+    } catch (again) {
+      const why = String((again as Error)?.message ?? again);
+      // 60 秒没等到应答不等于 pi 没收到：帧已经写进管道，steer 可能已经进了它的队列。
+      // 这时把人从 queuedUser 里删掉再报「失败」，右栏与撤回都会和 pi 的真实状态对不上。
+      if (/^timeout after /.test(why)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
+      this.unqueueUser(userId);
+      // 极少见：重发时 pi 又说还在跑。别把第二句英文丢给人。
+      if (/already processing/i.test(why)) throw new Error("pi 还在忙这一轮，这条消息没能排进去；等它这一轮结束后再发一次");
+      throw again;
     }
   }
 
@@ -2532,8 +2633,26 @@ export class Session extends EventEmitter {
       this.flushingBoot = false;
       // 泵可能在 `agent_start` 刚到、运行态还没翻过来的那一瞬收工；队里还有就再走一遍，
       // 别把消息押在一个已经过去了的信号上。
-      if (this.state.running) this.flushBootQueue();
+      // `bootHold` 例外：那条命运未卜的消息可能已经在 pi 的队列里，这里趁 `running` 为真接着送，
+      // 后面几条就插到它前面去了 —— 等真的信号（见 `resumeBootQueue`）。
+      if (this.state.running && !this.bootHold) this.flushBootQueue();
     });
+  }
+
+  /**
+   * 真的信号来了：放下 `bootHold` 那道闸，把剩下没交的接着按序送。
+   *
+   * 命运未卜的那几条这时退出队列：信号说明 pi 动过，它们要么已经在那边的队列里（随后会以
+   * `queue_update` / 历史的形式出现），要么根本没送到 —— D488 的取舍是宁可不重发，所以不给重试。
+   */
+  private resumeBootQueue(): void {
+    this.bootHold = false;
+    const unsure = this.bootQueue.filter((q) => q.unsure);
+    if (unsure.length) {
+      this.bootQueue = this.bootQueue.filter((q) => !q.unsure);
+      for (const q of unsure) this.markUserPending(q.id, "sent");
+    }
+    this.flushBootQueue();
   }
 
   /**
@@ -2542,6 +2661,8 @@ export class Session extends EventEmitter {
    */
   private async pumpBootQueue(rpc: RpcChild): Promise<void> {
     while (this.bootQueue.length && rpc === this.rpc && rpc.alive) {
+      // 命运未卜的那条压在队首（见下面的 `PromptUnconfirmed`）：后面几条这时送出去就是从它前头插队。
+      if (this.bootQueue[0].unsure) return;
       const next = this.bootQueue.shift() as BootEntry;
       const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, next.text) };
       if (this.state.running) message.streamingBehavior = next.behavior === "followUp" ? "followUp" : "steer";
@@ -2550,13 +2671,25 @@ export class Session extends EventEmitter {
       this.markUserPending(next.id, "sent");
       let res: any;
       try {
-        res = await rpc.request<any>("prompt", { ...message }, 60000);
-      } catch {
-        // 交出去的那一刻 pi 死了：这一条和后面的一起算没发出去，人可以点「重试」再来一遍。
-        this.failBoot([next, ...this.bootQueue.splice(0)], "boot");
-        return;
-      }
-      if (res?.disposition === "handled" && res?.error) {
+        res = await this.sendPrompt(message, next.id, next.text, next.behavior, rpc);
+      } catch (err) {
+        if (!rpc.alive || rpc !== this.rpc) {
+          // 交出去的那一刻 pi 死了：这一条和后面的一起算没发出去，人可以点「重试」再来一遍。
+          this.failBoot([next, ...this.bootQueue.splice(0)], "boot");
+          return;
+        }
+        if (err instanceof PromptUnconfirmed) {
+          // 命运未卜：不能按「pi 没收下」标红（那句「点重试会重新发一次」会让人发两条），也不能
+          // 接着送后面几条（它们会排到这条前面去）。这条放回队首、打上 `unsure`：撤回会把它退回
+          // 输入框，pi 退出时它跟着整队转进 `bootFailed`，读回磁盘也吞不掉它（`keepUnsentBubbles`）
+          // —— 一次都没送到时，这段文本只剩这几条路能回来。
+          next.unsure = true;
+          this.bootQueue.unshift(next);
+          this.bootHold = true;
+          this.markUserPending(next.id, "unconfirmed");
+          this.emitWs({ type: "notice", sessionId: this.state.id, text: err.message, level: "warn" });
+          return;
+        }
         // pi 起来了但不收这一条（比如模型那头拒了）：同样的失败路 —— 保留、标红、可重试。
         this.failBoot([next], "refused");
         continue;
@@ -2610,7 +2743,8 @@ export class Session extends EventEmitter {
     this.bootQueue.unshift(...retry);
     for (const entry of retry) this.markUserPending(entry.id, "booting");
     // 刚 spawn 的那一瞬 pi 连扩展都没加载完（`starting`）：等 get_state 落地后的那一次 flush。
-    if (!this.state.starting) this.flushBootQueue();
+    // 人已经点了「重试」，泵若停在「没等到回执」那道闸上也该放行。
+    if (!this.state.starting) this.resumeBootQueue();
   }
 
   /**
@@ -2676,6 +2810,7 @@ export class Session extends EventEmitter {
     // 失败的那批发得更早（启动期整批失手或补发被拒），退回文本里排在 bootQueue 前面。
     const failed = this.bootFailed.splice(0);
     const booted = this.bootQueue.splice(0);
+    this.bootHold = false;
     const bootTexts = [...failed, ...booted].map((q) => q.text);
     const bootIds = [...failed, ...booted].map((q) => q.id);
     // 进程已经没了：pi 那边没有队列可清，但桥自己记着的这两批仍然要还给人（#202 AC）。
@@ -2706,6 +2841,12 @@ export class Session extends EventEmitter {
     // pi expands the command before it queues it, so `clear_queue` hands back the whole SKILL.md;
     // fold it back on the way to the editor, and compare the same way the bubbles were recorded.
     const piTexts = [...(data?.steering ?? []), ...(data?.followUp ?? [])].map((t) => normalizeUserText(String(t))).filter((t) => t.trim());
+    // 命运未卜那条如果其实排进了 pi 的队列，`clear_queue` 会把它再交一遍 —— 正文只还一次。
+    const once = new Set(booted.filter((q) => q.unsure).map((q) => normalizeUserText(q.text)));
+    for (let i = piTexts.length - 1; i >= 0; i -= 1) {
+      if (!once.delete(piTexts[i])) continue;
+      piTexts.splice(i, 1);
+    }
     const texts = [...bootTexts, ...piTexts];
     if (!texts.length) return 0;
     this.restoreWithdrawn(texts, bootIds, queued);
@@ -3322,6 +3463,7 @@ export class Session extends EventEmitter {
   }
 
   async close(opts: { quiet?: boolean } = {}): Promise<void> {
+    sessionLifecycle.emit("closed", this.state.id);
     this.clearApprovals();
     this.clearAsks();
     this.stopTail();
@@ -4648,6 +4790,20 @@ export class SessionManager extends EventEmitter {
     return this.ensure(id).acceptBeforeBoot(text, images, clientId, behavior);
   }
 
+  /**
+   * 工作流 hint 在 `openLive()` 之前就要落盘：prompt 会先进 `acceptBeforeOpen` 的待发队列，
+   * 等 pi 起来时 `before_agent_start` 已经要读文件了。会话还没起来时直接写状态目录，不 ensure。
+   */
+  setWorkflowHint(id: string, hint: unknown): void {
+    if (!id) return;
+    const live = this.sessions.get(id);
+    if (live) {
+      live.setWorkflowHint(hint);
+      return;
+    }
+    if (this.known(id)) writeWorkflowHint(id, hint);
+  }
+
   /** Opens an existing session as the live writer (resumes it if pi already wrote it). */
   private async openLiveNow(id: string): Promise<Session> {
     if (!this.known(id)) throw new Error("找不到这个会话");
@@ -5008,6 +5164,12 @@ export class SessionManager extends EventEmitter {
       forgetFinished(it.id);
       // D208: 产物基线跟着会话一起走，别在状态目录里留一堆没人认领的 .orig。
       forgetSession(it.id);
+      // 工作流合约的 hint 文件同理：永久删除才清，放进回收站时保留（restore 后仍在同一步）。
+      try {
+        clearWorkflowHint(it.id);
+      } catch {
+        /* 删不掉不影响清回收站 */
+      }
     }
     if (purged.length) {
       const gone = new Set(purged);

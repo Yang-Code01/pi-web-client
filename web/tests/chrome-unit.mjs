@@ -108,10 +108,11 @@ test("labelsOn：只有显式 false 算关，其余一律当开（D469）", () =
 
 test("uiPrefsFrom：hello / ui 两份帧共用这一个入口（D469）", () => {
   // 工厂存在的理由：以后再加字段只改这里一处，别让两份帧各拼一遍、漏接一份。
-  assert.deepEqual(uiPrefsFrom({ chrome: { terminal: false, nonsense: true }, labels: false }), { chrome: { terminal: false }, labels: false });
-  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true }), { chrome: { peer: true }, labels: true });
-  assert.deepEqual(uiPrefsFrom({}), { chrome: {}, labels: true }, "缺 chrome / labels = 默认（哪颗都画、显示名称）");
-  assert.deepEqual(uiPrefsFrom(undefined), { chrome: {}, labels: true });
-  assert.deepEqual(uiPrefsFrom(null), { chrome: {}, labels: true });
-  assert.deepEqual(uiPrefsFrom({ chrome: "x", labels: "false" }), { chrome: {}, labels: true }, "脏数据一律当默认");
+  assert.deepEqual(uiPrefsFrom({ chrome: { terminal: false, nonsense: true }, labels: false }), { chrome: { terminal: false }, labels: false, panelTabs: {} });
+  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true }), { chrome: { peer: true }, labels: true, panelTabs: {} });
+  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true, panelTabs: { browser: false, review: true, workflow: "off", nonsense: true } }), { chrome: { peer: true }, labels: true, panelTabs: { browser: false, review: true } }, "右栏页签只认白名单布尔");
+  assert.deepEqual(uiPrefsFrom({}), { chrome: {}, labels: true, panelTabs: {} }, "缺 chrome / labels / panelTabs = 默认（哪颗都画、显示名称、浏览器隐藏）");
+  assert.deepEqual(uiPrefsFrom(undefined), { chrome: {}, labels: true, panelTabs: {} });
+  assert.deepEqual(uiPrefsFrom(null), { chrome: {}, labels: true, panelTabs: {} });
+  assert.deepEqual(uiPrefsFrom({ chrome: "x", labels: "false", panelTabs: [] }), { chrome: {}, labels: true, panelTabs: {} }, "脏数据一律当默认");
 });

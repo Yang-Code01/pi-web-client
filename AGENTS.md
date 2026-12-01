@@ -93,6 +93,10 @@ gh api -X PUT repos/Yang-Code01/pi-web-client/pulls/<n>/merge -f merge_method=me
 - 要在别处（左栏、输入框、别的面板）拖选时不弹，就把监听挂 `document` 的捕获阶段并在 `sync()` 里判断 range 是否落在自己的容器里 —— mouseup / mousedown 会被里面的组件 `stopPropagation`。
 - **材质跟主题走，别用 `--panel` 死色**（D418）：底色 `--mac-glass-strong`、模糊 `--mac-blur`、描边 `0.5px solid var(--mac-glass-line)`、投影 `var(--mac-shadow-menu)` —— 跟 `.chat-jump`、助手气泡同一套。写死的 `rgba(0,0,0,.22)` 投影在三套主题里长得一样，等于没跟主题。`probes/sel-ask-chip.mjs` 第 7 段按主题量像素（玻璃必须透、描边必须半透明、三套主题投影必须各不相同）。
 
+### 体积：`app.ts` 只许变小
+
+`web/size-budget.json` 给 `web/src/app.ts` 定了行数上限（`npm --prefix web run typecheck` 里跑 `size-budget.mjs`），超了就报错。新功能写成独立模块（`XxxHost` 接口 + 类，照 `notesheet.ts`），`App` 里只留转调：面板走 `sheetHost()`（`web/src/sheet-host.ts`），WS 帧在 `msgRouter.add()` 认领（`web/src/msg-router.ts`），不往 `onMessage` 的 switch 里加 `case`。拆分 PR 顺手把预算收紧到新行数。路线图见 `docs/PLAN-app-split.md`。
+
 ### 列表刷新：已显示的内容不许变暗、不许先清空
 
 点了排序 / 筛选 / 新建目录之后「闪一下」，根因永远是同一个：把「忙碌」画在**已经显示好的内容**上（`.busy` 压暗、`clearRows()` 再挂「读取中…」）。列表要 stale-while-revalidate —— 拿到新数据前不动一个像素：

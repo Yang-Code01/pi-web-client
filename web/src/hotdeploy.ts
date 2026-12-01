@@ -521,7 +521,13 @@ class HotdeployPanel {
       const box = this.banner("ok");
       const body = el("div", "hot-banner__body");
       const line = el("div", "");
-      if (run?.stage === "needs-group-restart") {
+      if (run?.result === "nochange") {
+        // 目标提交就是正在跑的那份：没编译也没换进程，不能说「已切换」。
+        line.append(
+          el("b", "", tr("已是最新")),
+          el("span", "", tr(" —— {branch} 上没有新提交，这次没编译、也没换进程。", { branch: run.branch ?? "" })),
+        );
+      } else if (run?.stage === "needs-group-restart") {
         // 构建成功但壳自己也变了：不能说「已切换到新脑」，那是另一条路径的结论。
         line.append(
           el("b", "", tr("构建完成，需要整组重启")),
@@ -547,7 +553,10 @@ class HotdeployPanel {
       body.append(line, acts);
       box.append(body);
       banners.push(box);
-      if (this.mine() && this.countdown === null && run?.stage !== "needs-group-restart") this.startCountdown();
+      // 没编译也没换进程（nochange）时不需要刷新这把页面。
+      if (this.mine() && this.countdown === null && run?.stage !== "needs-group-restart" && run?.result !== "nochange") {
+        this.startCountdown();
+      }
     } else if (phase === "fail") {
       const box = this.banner("err");
       const body = el("div", "hot-banner__body");

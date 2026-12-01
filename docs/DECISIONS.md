@@ -9855,3 +9855,176 @@ if (stop >= 0) {
 **代价 / 可改。** ①每次 `/skill:` 都要扫一遍技能目录（几十个小 SKILL.md，只为找到那个正文）：一条路径一次，没加缓存。②会多花一点上下文（一句说明 + 被点名技能的路径，实测百字级）。③「技能确实存在」这个判据意味着技能没装到本机时只能给通用说明 —— 这反而是对的，装不上的技能读也读不了。④`stripSkillCompat` 靠三个特征认自己补的那段；以后改文案要同步改 `SKILL_NOTE_HEAD` / 指纹那句，改漏了就是气泡里多出一段（不会误砍）。⑤「读全局 settings.json 里的 `web.*` 布尔开关」在本仓库已有三份实现（这里、`ext/ask-nudge.ts`、`ext/plan-nudge.ts`），三份的默认值与 `PI_WEB_SETTINGS_FILE` 未设时的兜底**并不一致**（这两个开关默认关 / 默认开各自是当初定的），合并要同时动两个无关特性，这一版没做。⑥开关判断放在 `/skill:` 前缀后面：这个方法挂在每一次 prompt 上，放前面等于每条普通 prompt 都同步读一次 settings.json 堵住事件循环。
 
 **验证。** `bridge/tests/skill-compat-unit.mjs` 26 条（只写 Skill 工具才注入、两个名字换成真实路径、教的是 read、正文没提就一个字节不加、非 `/skill:` 不动、开关关掉不动、反引号写法、首字母大写名字、命名空间写法按最后一段找、散文引号词不误判、没装到时给通用说明、用户自己打的字在前、`stripSkillCompat` 两种还原 + 引用同一句开头却不属桥补的两种情形（不以空行开段 / 不以 `）` 收尾）都不剥、注入段不进气泡、开关读设置四种情形）挂在 `npm run test:skill-compat`。`npm run typecheck`（tsc + i18n 4736 键 × 3 语 + viewport 守卫 + 单元测试）绿。
+
+## D488 「运行中再发一句」不再只回一句英文：桥认不出这一轮在跑时，照 pi 的话按插话重发（用户 2026-11-30 报「agent 正在处理时又发了一句，页面只弹出 `Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.`，消息既没发出去、也没排队」）
+
+**现状。** 桥的「这一轮在跑」只有一个来源：pi 的 `agent_start` 事件（`bridge/src/sessions.ts` 的 `state.running`）。它可能对不上：换脑接管、壳重启后桥重新拉起 `pi --mode rpc` 并接手一轮、桥接手不归它起的 pi、`agent_start` 正好落在两次连接之间。这时页面发下一句，桥按 `running === false` 裸发 `prompt`；pi 的 `_preparePrompt` 在 `isStreaming` 时抛 `Agent is already processing…`（`_isAgentRunActive` 在 `agent.prompt()` 之前就已置真），RPC 把它变成 `success:false` 的 response，`RpcChild.request` 因此 **reject**。
+
+`prompt()` 里本来就有一条「already processing → `setState({running:true})` → 按 `steer` 重发」的兜底，但它只认 `{ disposition: "handled", error }` —— 那种形状只有 pi 自己把一条就地处理掉并报错时才有，而「运行中裸发」走的是 reject。兜底因此是死代码，错误冒到 `bridge/src/index.ts` 的统一 catch，变成 `{ type: "notice", level: "error" }`：整页居中一行英文，消息既没发出去也没进队列。启动泵 `pumpBootQueue` 里同一处误判更糟 —— 它把拒绝 catch 成「进程死了」，把这条标红成 `pending: "failed"`。
+
+**决定。**
+
+- 抽 `Session.sendPrompt(message, userId, text, behavior, rpc)`：发一帧 prompt；**catch 到 `/already processing/i` 且这条原本没带 `streamingBehavior`** 时，`setState({ running: true })`（纠正桥自己的状态）、把这条登记进 `queuedUser`、再发一次并带上 `streamingBehavior: behavior`（Enter = `steer`、Alt+Enter = `followUp`，沿用发送时按下的那个键）。
+- 重发仍被判 `already processing` 时换中文提示；**等满 `PROMPT_ACK_MS`（60 秒）没回执的抛 `PromptUnconfirmed`** —— 帧已经写进管道，这条可能已经在 pi 的队列里，跟「pi 明确拒收」不是一回事；其它错误照旧上抛。
+- `prompt()` 与 `pumpBootQueue` 都走这一个入口。泵里不再把「pi 回绝」当「进程死了」：`rpc` 还活着就按 `refused` 标红、可重试；只有 `rpc.alive` 变假才 `failBoot(..., "boot")`。
+- **泵里 `PromptUnconfirmed` 单独一路**（评审意见 #804 第 1 条）：不标红、不进 `bootFailed`（「重试」会原样再发一条，用户一点就是两条），发一句 warn「没等到 pi 确认，先看右栏的队列」；同时**停泵**，剩下的留在 `bootQueue`，等 `agent_start` / `agent_settled` 那两次 flush 再交 —— 否则后面几条会绕过这条命运未卜的消息先到。
+- **停泵得真停下**（评审意见 #804 第 2 轮）：只 `return` 不够，`flushBootQueue` 的 `finally` 在看 `state.running` 为真时会立刻把泵再拉起来 —— 那一轮正在跑时，剩下的照样当场发出去，`running` 卡着不落时还会把整队逐条按 60 秒烧掉。加一道闸 `bootHold`：命中那一路就置真，`finally` 只在 `!bootHold` 时才重跑泵；放下它的只有真信号（`agent_start`、`agent_settled`、`get_state` 落地、用户点「重试」），四处统一走 `resumeBootQueue()`。
+- **命运未卜那条得留在桥的账上**（评审意见 #804 第 3 轮）：最初那一路把它从 `bootQueue` 摘掉又不进 `bootFailed`，非插话情形连 `queuedUser` 都没登记 —— 撤回（#199）、重试（#200）、`keepUnsentBubbles`（#201）三处都认不出它，气泡的 `pending` 还先被改成 `sent`（客户端对 `sent` 不画徽标，看着像已送达）；pi 随后退出、tail 重读磁盘就把这个气泡吞掉，文本彻底回不来。现在这条带 `unsure` 记号**放回 `bootQueue` 队首**、气泡挂 `pending: "unconfirmed"`（「没等到确认」，一颗「退回输入框」、没有「重试」）：泵走到它就停（`while` 开头看一眼队首），撤回会把文本退回编辑器、pi 退出时它跟着整队转进 `bootFailed`、读回磁盘时 `keepUnsentBubbles` 认得出它。信号真来了（`resumeBootQueue`）才把它从队列里摘走、气泡改回 `sent` —— 那时它要么已经在 pi 那边，要么就是没送到，D488 的取舍是宁可不重发。
+- `prompt()` 正常路径补上「`disposition !== "queued"` 就 `unqueueUser`」（原来只在重发路径里做，会留下陈旧条目，撤回时多退一条进编辑器）。
+
+**为什么不是「桥定时问 pi 还在不在跑」。** `get_state` 里其实有 `isStreaming`（`rpc-mode.js` 的 `isStreaming: session.isStreaming`），但桥只在启动/接管时问一次 `get_state`，`absorbState` 也不收这一列；要拿它判「这一瞬间在不在跑」得先改成轮询，窗口期里多花一个往返、还可能撞上同一瞬间。真正的信号 pi 已经在拒绝里给了（「你该带 `streamingBehavior`」），照它说的重发一次就够；顺手把 `isStreaming` 吸收进 `state.running` 是另一张票。
+
+**代价 / 可改。** ①判据是错误文本里出现 `already processing`，pi 改文案就失效 —— 那也只是退回「报错」的旧行为，不会误发；改文案时要同步 `bridge/src/sessions.ts` 里那两处正则与 `bridge/tests/prompt-desync.mjs`。②重发那一刻这一轮可能刚好结束：pi 会单开一轮（`disposition: "started"`），这条仍按「插话」语义发出，人看到的是消息照常出现，`unqueueUser` 把它从右栏队列里摘掉。③只覆盖 `prompt`；`abortBash` / `compact` 等命令没有同类语义。④「命运未卜」那一路宁可不重发：pi 真没排进去时，后面几条要等下一个 `agent_start` / `agent_settled` 才补，而那条本身没有「重试」可点，只有「退回输入框」与 pi 退出后的自动标红 —— 靠那句提示让人自己看右栏决定；它其实排进 pi 队列时，撤回会把 `clear_queue` 交回来的同一句按正文去重，只还一次。`PROMPT_ACK_MS` 能压短只是为了测。
+
+**验证。** `bridge/tests/fixtures/fake-pi.mjs` 新开 `FAKE_PI_HIDE_START=1`（跑起来但不发 `agent_start`，把窗口钉住），`bridge/tests/prompt-desync.mjs` 复现：修复前页面上正好是那句英文、桩 pi 只收到一次被拒的记录；修复后第二句带 `behavior: "steer"` 交付、队列表里有它、没有 notice、桥的 `running` 被纠正为真。回执超时那一路由 `bridge/tests/prompt-unconfirmed.mjs` 钉住（桩 pi 的 `HOLD` 压 1.5 秒回执 + `PI_WEB_PROMPT_ACK_MS=300`，启动窗口里连发两句）：绿的时候是一句 warn「没等到确认」、气泡不标红、第一条只收到一次、第二条等这一轮真开了才带 `steer` 补上；把泵里那一路分支短路掉再跑，7 条断言全红（正是评审说的那两条：反着说的提示 + 标红可重试，以及后面那条抢跑成裸发）。
+
+「停泵之后又被 `finally` 拉起来」由该测试的 D 段钉住：新会话里连发三条，第一条用桩 pi 的 `STAY`（那一轮撑 800ms，回执窗口 300ms 落在这一轮中间 —— 超时那一刻 `running` 是真的），第二条 `HOLD` 压过窗口；断言第二条的 warn 落地 250ms 后第三条**还没**交给 pi，之后靠 `agent_settled` 那道真信号补上、且只补一次。把 `bridge/dist/sessions.js` 里 `!this.bootHold` 那道闸摘掉重跑，正好红在这条断言上。
+「命运未卜那条不能凭空消失」由同一测试的 E 段钉住：新会话里只裸发一条 `HOLD`（没有插话标记，`running` 为假），断言 warn 之后气泡是 `pending: "unconfirmed"`；再把这条会话的桩 pi 杀掉，断言同一个气泡转成 `failed`、文本还在 —— 这正是「从 `bootQueue` 掉出去、随后被 tail 读丢」的那个洞。把泵里 `next.unsure = true; this.bootQueue.unshift(next);` 与 `markUserPending(next.id, "unconfirmed")` 摘掉重跑，E 段两条断言全红（并多等 15 秒等一个永远不来的 `failed` 气泡）。
+
+
+## D489 终端「管理员」在网页里开标签，不再弹桌面窗口（用户 2026-12-01 截图：点「管理员」多出一个系统的 Administrator PowerShell，工作目录还是 system32，「不能在本工程里面管理」）
+
+**决定**：「管理员」发 `term.open { admin: true }`。桥（未提权）开一条一次性命名管道 `\.\pipe\pi-web-term-<随机>`，用 `Start-Process -Verb RunAs -WindowStyle Hidden` 拉起 `bridge/src/term-elevated-host.ts`（提权，只弹 UAC、不出控制台窗口）；中转进程连回管道、先报 token 握手，再自己用 node-pty 起 shell，输入输出按行 JSON 转发。桥把它当普通标签（`Terminals.openAdmin`），页面上标「管理员」徽标，沿用当前标签的 shell 与目录。
+
+**为什么**：Q-008 的结论「未提权的父进程接管不了提权子进程的控制台」仍然成立，但那只排除了「桥直接 spawn 提权 shell」；让提权的一方自己持有 ConPTY、只把字节流交回来，就绕开了这条限制（gsudo 同一思路）。管道断了中转进程杀掉 shell 自己退出，关标签 / 桥退出不留孤儿。UAC 点取消时启动器退出码 1223，立刻报错，不干等（超时上限 2 分钟）。
+
+**没变的**：右键「以管理员运行」脚本（`open.script`）仍是桌面窗口（`openConsole`）；旧页面发的 `term.elevate` 桥照旧接。
+
+**边界**：管道名与 token 只在启动时出现，同一用户的其他中等完整性进程理论上能抢先连 / 读命令行 —— UAC 本来就不是安全边界，这里不加更重的认证。守卫：`bridge/tests/term-elevated-unit.mjs`（不弹 UAC，换掉 launch 验协议 + 真跑一次去掉 RunAs 的启动脚本），`probes/round14-admin.mjs`（页面发 admin `term.open`、出现带徽标的标签、不再发 `term.elevate`）。
+
+## D490 审批闸挡下「开桌面窗口」的写法，引导改用 term_run（#814 / spec #812 §4，用户 2026-12-01 定：bash 开桌面窗口挡下并提示改用 term_run）
+
+**决定**：`bridge/ext/approval-gate.ts` 的 shell 工具命令里出现开桌面窗口的写法——`Start-Process`、别名 `saps`、裸 `start`（只认它自己是一条命令：行首、`; & | (` 之后或 `cmd /c` 之后）、`cmd(.exe) /c start`、`start ""`、`-Verb RunAs`——**任何模式（含 auto / readonly）都直接挡下**，不走审批卡：人点了「允许」窗口照样弹出来，审批解决不了问题。reason 固定引导「改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true」。`term_run` 加进 `SHELL_TOOLS`：危险命令规则照常判定、strict 下要确认、只读模式下被拒（term_run 工具本身由 #813/#815 实现，这里只是让闸把它当 shell 工具，命令在 `input.command`）。
+
+**为什么不是规则表里加一条**：`SHELL_PATTERNS` 的命中走审批卡，auto 模式下整个短路（`if (mode === "auto") return undefined`）——开窗口这种「允许了也不该发生」的事必须在 auto 短路之前拦，所以单独一组 `WINDOW_PATTERNS` + 固定 reason，在 riskOf 里也优先于其它危险规则（同一条命令既开窗口又删文件时，先告诉它别开窗口）。
+
+**别误伤**：`start` 只是命令词时才算开窗口，`npm start`、`npm run start`、`git start-replay`、`systemctl start nginx`、`docker start web` 照常放行。
+
+**验证。** `bridge/tests/gate-window.mjs`（驱动方式同 gate-modes.mjs：假 pi + 假 confirm，`node bridge/tests/gate-window.mjs`）21 条：四档模式下开窗口写法全被挡且 reason 提 term_run、不给审批卡；`npm start` 等五条不挡；`term_run` 带 `rm -rf` 在 ask 要确认、只读被拒、auto 与 bash 同口径。`gate-modes.mjs` 37 条照旧绿（原有行为没动）。
+
+## D491 右栏页签改成注册表 + 三态可见性，新增「工作流」页签（用户 2026-11-30「右栏面板做成动态设置……再加入一个工作流」「先做几套原型设计」）
+
+**现状。** 右栏顶部那排页签在 `web/src/app.ts` 的 `drawQueue()` 里写死四颗（需要你 / 执行 / 浏览器 / 代码评审），四颗永远都在，设置里没有开关；窄到 220px 时五颗中文标签放不下。仓库里也没有「工作流」这个概念：用户得自己记得 Matt Pocock 那套技能走到哪一步。
+
+**决定。**
+
+- **页签是一份注册表，不是四个 if。** 新 `web/src/panel-tabs.ts` 导出 `PANEL_TAB_IDS`（needs / exec / browser / review / workflow）、`PANEL_TAB_REQUIRED`（needs / exec）与 `DEFAULT_HIDDEN`（browser）。`drawQueue()` 按注册表循环、只画 `isPanelTabVisible()` 为真的；当前页签被关掉时 `visiblePanelTab()` 回落 needs，`tabMemory.recall` 一并清掉。以后加页签只动注册表与 `drawQueue` 的一个渲染分支。
+- **可见性走和 chrome 同一套三态。** `panelTabs` 写进 `ui.json`：键缺失 = 默认（浏览器关，代码评审 / 工作流开），`false` = 关，`true` = 显式开；常驻页签即使写了 `false` 也不生效，前端 `panelTabsFrom()` 干脆不把 needs/exec 收进来。桥端 `bridge/src/extmgr.ts` 的 `PANEL_TAB_IDS` / `pickPanelTabs` 是白名单，`ui.set.panelTabs` 与 hello 一起下发给页面；没写过的旧文件不新增空 `panelTabs` 键，形状不变。设置入口在「外观 → 界面元素 → 右栏面板」：常驻两行是锁 + 「常驻」，另外三颗是开关，底下五颗预览。
+- **页签按内容定宽，220px 折 3+2。** 去掉 `flex:1 1 0` 的等宽分段控件，改成 `flex:1 1 auto; min-width:max-content` + `flex-wrap:wrap`；`.queue` 开容器查询，`@container (max-width:260px)` 时字号降到 10.5px、每颗 `flex-basis:calc(33.333% - 4px)`。300px 一行五颗，220px 排 3+2，末两颗不再被 flex-grow 拉成 180px 独占一行。
+- **工作流只回答「在哪、下一步」，不复制执行时间线。** 新 `web/src/workflow.ts` 放三套内置流程（Matt 主流程 7 步 / 修 bug 4 步 / 架构 8 步；D492 扩成四套并加分支），步骤用 id + 中文 label + 技能名描述；`prototype` 标 optional，不计入分母、不挡当前步。进度先看当前会话里跑过的技能（显式 `item.skill`、`kind:"skill"` 的 `name`、文本里的 `/skill:` 兜底），再由 `WorkflowState.overrides` 手动压过；手动覆盖按 `workflowId → stepId` 分开存，切换流程不丢。状态存 `localStorage` 的 `pi.workflow.<sessionId>`，只对当前会话有意义，不经过桥。
+- **界面按原型 A。** 选择器 + 进度条 + 竖向步骤清单；当前步展开成小卡，给「插入命令」（光标处写 `/skill:<主技能> `）与「看方法」（`openPreview('skill:<name>')`）；点步骤圆点手动完成 / 撤销，手动过的步骤出现「恢复自动」；底部「另一条路」列出另外两套流程，只切选择、不重置各自进度。
+
+**为什么不是另外三种。**
+
+- **四颗写死、只加第五颗**：用户要的是「浏览器 / 代码评审可开关」，写死就还得再改一次 `drawQueue`；窄栏五颗等宽也放不下。
+- **五颗等宽、装不下就横向滚**：滚动的页签永远把首尾藏起来，红点也可能在视野外；实测 220px 等宽五颗每颗 36px，中文全裁。图标模式虽然最矮，但新用户认不出「代码评审」与「工作流」的图标，且红点数字退化成小点。
+- **把工作流进度塞进执行面板**：执行面板是「刚刚发生了什么」的时间线，工作流是「现在在哪、下一步做什么」；混在一起会让时间线多出一层与工具调用无关的状态，且执行面板已经有 Now / 计划 / 子代理三块。
+
+**代价 / 可改。** ①页签不等宽，视觉上不是标准分段控件；220px 下折两行、条高 54.5px。②加页签要同时改前端注册表与桥白名单（两边注释已互相指向）。③自动证据只认技能名，技能改名 / 用别名 / 手工跑同样的事会漏；漏了就用圆点手动补。④手动覆盖按流程分开存，切流程不会串，但也意味着「同一件事在两套流程里」要各点一次。⑤`localStorage` 在隐私模式写不进去，刷新后回自动判定（页面内仍可点）。⑥optional 步骤手动打勾只显示完成、不进 `done/total`，因为分母只算必做步。⑦第一版没有用户自定义流程、拖拽排序与跨设备同步；`WORKFLOWS` 的数组结构留了口，下一版给 `Workflow` 加 `source` 字段再展开，不用动页面骨架。
+
+**验证。** `web/tests/panel-tabs-unit.mjs` 7 条（默认隐藏 / 三态 / 常驻 / 未知 id）、`web/tests/workflow-unit.mjs` 当时 9 条（证据 / 手动覆盖 / optional / ISO 时间 / 脏状态；D492 扩到 12 条）；`bridge/tests/chrome-prefs.mjs` 新增 A3 与 WS 段（白名单、落盘、null 删键、hello / 广播）；`probes/workflow-panel.mjs` 用 stub 桥跑默认四颗、2/6 自动进度、插入命令、手动 3/6、切流程 0/4、设置开关、评审页签关闭回落、220px 3+2（五颗均 `clipped:false`）、刷新后 3/6。`npm --prefix web run typecheck`（含 i18n 4800 键 × 3 语、viewport）与 `npm run build:web`、`npm --prefix bridge run typecheck` 均绿。
+
+## D492 工作流有合约、每步能查产物、主流程可分叉（用户 2026-12-01「用户选认可就直接开工，跳出了工作流」「每步加产物按钮」「工作流不该固定」→ 选 1B / 2B / 3A）
+
+**现状。** D491 的工作流只是一张右栏清单：进度靠技能条目自动判定，模型看不到它；用户对拷问结果说一句「认可」，模型就直接开始写代码，规格和票都没落；`to-spec` 的产物在聊天里、票在 issue 里，想按步骤回看只能翻整段对话；`grill→prototype→spec→tickets→implement→review→ship` 是写死的一条线，想省掉规格、或票多时改走 `implement-spec`，只能靠用户自己记。
+
+**决定。**
+
+- **合约是软的，不是闸。** 网页把当前工作流/步骤写成 per-session 的 `workflow/<sessionId>.json`；桥在 `prompt` / `answer` 前落盘，并在 `startLive` 时挂 `-e bridge/ext/workflow-guard.ts`，用 `PI_WEB_WORKFLOW_FILE` 指给它。扩展在 `before_agent_start` 往系统提示词注入 `pi-web-workflow` 段（路线、进度、当前步、下一步、纪律），在 `agent_before_settle` 发现「当前是 spec/tickets，但这一轮写过了 `web/src`、`bridge/src`、`web/tests`、`bridge/tests`、`probes` 下的文件」时，追加一条 `display:false` 的 custom_message 让模型续跑一次，要求回去补当前步或先说明跳过。**不 block 工具**：工作流是用户的路线，不是安全边界；用户明确说「先写代码」时仍要能走。
+- **每步一个独立详情弹窗。** `renderWorkflowPanel` 每步加「产物」；弹窗分四段：本步文件（按技能证据时间窗从 `ToolItem` 的 write/edit/multiedit 与 `open_preview` 归集，复用产物弹窗的行、改动与预览）、issue/PR 外链、本步命令与结果、窗口内助手摘要；底部「看全部产物」接回 `openArtifactsSheet`。时间窗从该步最早证据到下一步最早证据（最后一步到 now），没有证据就空态，不猜。
+- **主流程是带选择的路径，不是一张树图。** `WorkflowStep.next` + `WorkflowState.choices`；`workflowPath()` 沿选择走，`workflowProgress()` 只对选中路径算分母/当前步。分叉只在当前步露出来：拷问后可「原型 / 写规格 / 直接实现」，写规格后可「拆票 / 直接实现」，拆票后可「逐票实现 / 并行实现（implement-spec）」；选中项高亮，切回原路不丢已打的勾。另加 `matt-quick`（grill-me → implement → review → ship），覆盖「我只想快速拷问再实现」。`review` 步叫「评审与修复」而不是「代码评审」：`implement` / `implement-spec` 会自动调 `code-review`，所以这一步不要求再跑一次评审，只确认结论并修掉问题（普通 `implement` 的正文没有「修完再提交」，`implement-spec` 才明确修）。
+- **状态仍按会话存页面 `localStorage`**（`pi.workflow.<sessionId>` 的 selected / overrides / choices），不经过桥；桥只存当前轮的 hint，跨设备不同步。
+
+**为什么不是另外三种。**
+
+- **只加一句提示词 / 硬拦到 spec 完成**：前者模型会忽略；后者把「用户明确要求先写代码」也一起拦住，且工具调用失败会把一轮对话打断。软合约 + 只纠偏一次，既让模型看见路线，又保留用户的最终决定权。
+- **复用现有产物弹窗、不加步骤弹窗**：产物弹窗回答「这个会话改了什么」，没有「哪一步、哪条命令、哪个 issue」；步骤弹窗需要时间窗、命令与对话上下文，硬塞进去会让产物弹窗变成第二个工作流面板。
+- **完整 DAG 画布 / 用户自定义编辑器**：第一版只需要在关键节点二选一，画布会把右栏变成一张要维护的图；`choices` 只记用户选过的边，默认路径仍是原主流程。自定义流程留到 `Workflow` 加 `source` 字段之后。
+
+**代价 / 可改。** ①产物归属靠技能时间窗估算，跨步骤改同一文件会各步都列；`to-spec` 的真实产物可能是 GitHub issue 而非本地文件，所以必须有外链区。②纠偏只认源码目录，文档/原型不触发；每步只提醒一次，模型仍可选择忽略并在回复里说明。③合约每轮多一段系统提示词；文件很小，但会增加 token。④分叉选择按流程各存，同一件事在两套流程里要各选一次。⑤没有「跳过并记住原因」的字段，跳过只体现在 choices 上；也没有每步的产物索引，弹窗是现算的。⑥桥端 hint 是 best-effort：session 未 known 时 `workflow.set` 不落盘，页面打开后再发一次即可。
+
+**评审后收紧（PR #806 评审，2026-12-01）。**
+- **合约默认关，按会话开。** `WorkflowState.active` 缺省 `false`，面板顶上一个勾选框「让模型按这条流程走」；只有 `active` 且工作流页签在设置里没被关掉（`shouldSendWorkflowHint`）时页面才发 hint，否则发 `null`、桥删 hint 文件。之前任何网页会话（翻译、查资料）都会被注入「主流程 · 当前步：拷问 · 先别写代码」，界面上看不出来，模型行为却变了。`ui` 回执里也同步一次，设置里关掉页签当场撤掉注入。
+- **源码判定不写死本仓库目录。** `isSourcePath` 改成按代码扩展名认，排除 `docs/`、`.scratch/`、`.pi/`、`prototype(s)/`、`dist/`、`build/`、`node_modules/`、`vendor/` 等；原来只认 `web/src`、`bridge/src`、`probes`，别的工程里纠偏永远不触发。「本轮写了源码」的计数在每次 `before_agent_start` 清零，「同一步只提醒一次」不变。
+- **分页不再把进度算低。** 自动证据 = 已加载条目 ∪ `WorkflowState.seen`（见过一次就记下的技能最后时间）；更早记录还没加载时面板提示「自动判定可能偏低」，hint 带 `partial: true`，系统提示词里提醒以用户说的为准。
+- **hint 文件跟着会话走。** 回收站永久删除时 `clearWorkflowHint`，与 D208 的产物基线同一处；写文件改成临时文件 + 改名，扩展不会读到半份。
+- 删掉 guard 里无用的 `ctx.sessionManager.getBranch()`。技能名（`grill-me` / `to-spec` / `to-tickets` / `implement` / `implement-spec` / `code-review` / `pr` / `retro` 等）已核对本机 `~/.agents/skills` 都在。
+- 验证：`workflow-unit` +2、`workflow-guard-unit` 35 条、`probes/workflow-panel.mjs` 新增「合约开关缺省关 / 没开只发 null / 开了才发当前步」三条，全绿。
+
+**说明 · 流程图（用户 2026-12-01「步骤里加说明按钮，看说明和树状流程」→ 四套原型选 C 弹窗流程图）**：「步骤」标题旁一颗「说明 · 流程图」，打开大弹窗：左边竖向节点图（`web/src/workflow-graph.ts`：最长路径分层，汇合点落在两条来路的下一层；跨层边走左侧通道不压节点），蓝色实线是当前选择下要走的路、虚线是另一条；右边是点中节点的说明、技能、状态、来自 / 去向，以及整条流程的说明和图例。不在当前路线上的步骤也画出来（半透明），否则看不出「另一条路」长什么样。同轮：「看方法」改名「查看 skill 原文」；实时追加的工具条目带上时间（`bridge/src/sessions.ts` message_end 补 `ts`，前端 `inheritTs` 兜底旧数据），否则没重载过的会话里产物弹窗按时间窗筛不出文件。
+
+**自定义工作流（用户 2026-12-01「在流程中插入自定义的 skill，能实现自定义化」→ 三套原型选 A：图上「+」插 skill + 右侧检查器，且要 Mac 风格控件）**：流程存两处——全局 `<agentDir>/workflows/*.json`、项目 `<cwd>/.pi/workflows/*.json`；页面合并时项目 > 全局 > 内置（同 id 覆盖，内置被覆盖标「已改」，可「还原内置」= 删掉那份覆盖）。桥 `bridge/src/workflows.ts` 只做读写与清洗（id 白名单、最多 60 步、悬空 / 自指的去向丢掉、`/skill:` 前缀剥掉），WS 帧 `workflows.list / save / delete` 一律回整份 `workflows` 帧。编辑是纯函数 `web/src/workflow-edit.ts`（插入 / 追加 / 删除时把前驱改连到后继 / 加分叉 / 设默认去向），弹窗只管画；合约 hint 仍由页面按当前流程生成，所以 guard 不用改。没有项目目录的会话只能存全局。
+- 不做拖拽排序与跨设备同步：插入点就是连线，顺序由图决定；跨设备靠项目目录进 git。
+- 验证：`workflows-unit`（桥）、`workflow-edit-unit` 9 条、`probes/workflow-panel.mjs`「自定义工作流」段（插入 tdd 到拆成票与实现之间、存到项目、面板多一步、还原内置回 7 步）。
+
+## D494 终端搬进壳：热部署换代不再杀终端（#813 / spec #812 §A）
+
+**决定**：`Terminals` 从脑（index.js）挪到壳（host.js）。壳起一份真终端池，回调（`term-data` / `term-exit`）只发给当前脑、无脑丢弃；控制通道加帧 `term-open{rid,spec,admin}` → `term-opened{rid,opened}` / `term-open-failed{rid,reason}`、`term-history{rid,id}` → `term-history-r{rid,data,meta}`、`term-list{rid}` → `term-listed{rid,items,shells}`，以及单向的 `term-input` / `term-resize` / `term-close`（老脑发来的直接忽略——终端归当前脑，跟 spawn/kill 同一口径）。脑侧新文件 `bridge/src/term-remote.ts`：`RemoteTerminals` 方法名与 `Terminals` 一一对应，读操作走 BrainLink 的 ask（管理员开终端要等 UAC，超时放宽到 150s ≥ ELEVATE_WAIT_MS 的 120s），推送由 `watchTerm` 订阅、换脑 `reattach()` 后挂到新 link；`index.ts` 按 `PI_HOST_LINK` 选实现（有壳遥控、单进程照旧本机起），WS 分支读操作一律 `await`。`term-close` 成功后壳补发一条 `term-exit{code:0}`：`Terminals.close()` 先删登记再杀进程、`onExit` 不会再转发，而页面靠 `term.exit` 写「[进程已退出]」。脑的 `retire` 路径**不**调 `closeAll()`（终端活在壳里，新脑接着用）；壳自己的 `stop()` 才 `terminals.closeAll()`。spec 整包透传，#815 的 owner/ai/command 字段直接往里加。
+
+**为什么**：终端是页面上的长活标签，热部署换代不该把它一起杀了——跟 D407「会话管道归壳」同一个理由。脑子只是协议翻译，终端进程、输出缓冲（KEEP_BYTES 200KB）、shell 列表都在壳手里，换代之后 `term.list` / `term-history` 拿到的还是同一批标签。
+
+**验证。** `bridge/tests/host-term-e2e.mjs`（真壳 + 假脑：开终端→echo 随机串→换脑→新脑 term-list 仍有它、term-history 含那个串→新脑输入只有新脑收到回显、老脑收不到换脑后的 term-data→term-close→term-exit→list 变空）。回归：`test:term-elevated`（7 过）、`host-shell-e2e`、`host-broker-unit`、`brainlink-unit`、bridge typecheck 全绿。
+
+## D495 AI 在网页终端里跑命令：term_run 开「AI 标签」，不弹窗、不抢焦点（#815 / spec #812 §B）
+
+**决定。** 会话里的 pi 多一组工具 `term_run / term_read / term_send / term_kill`（`bridge/ext/web-terminal.ts`），经 loopback 路由 `POST /api/term/{run,read,send,kill}`（`bridge/src/term-api.ts`，只认本会话的 loopback token）落到终端：`term_run` 开一个**单条命令**的 pty（Windows 用 pwsh/powershell `-Command`，把 `$LASTEXITCODE` / `$?` 折成退出码；其他平台 `$SHELL -lc`），在 dock 里是带「AI」标记的标签。
+
+- 标签归属：`owner = sessionId`，别的会话读 / 写 / 杀一律 `not-found`；每会话最多 6 个 AI 标签（不占用户的 4 个），满了收掉最早结束的那个并广播 `term.gone`。
+- 退出后标签**留着**（退出码 + 起止时间），让用户事后翻输出；`term_kill` 用 `taskkill /T /F` 杀整棵树（node-pty 的 kill 在 ConPTY 下会 `AttachConsole failed` 提前失败、留下孙进程）。
+- 页面：AI 标签到达时 dock 收着就不弹、开着就不切过去（焦点留在用户的 shell）；标签显示 `…` / `✓` / `✗码`，顶栏终端按钮挂「AI n」在跑计数。
+- `term_read` 长轮询（`waitMs` ≤ 25s，剥 ANSI，默认尾 8000 字）；扩展里循环读到退出或 `timeoutSec`（默认 600），热部署换脑时重试，命令不断（终端在壳里，D494）。
+- `admin: true` 在 #816 之前回 `admin-unsupported`。
+- 完整输出落文件（`bridge/src/term-log.ts`）：系统临时目录 `pi-web-term/<id>.log`（`PI_WEB_TERM_LOG_DIR` 可改），跑时原样追加、退出后换成去控制码的纯文本（>20MB 留原样），7 天前的顺手清；`read` 回 `logPath`，结果文字里写「完整输出：<路径>」。
+- 工具卡上挂「在终端里看」（`term_*` 四个工具）：按 `args.id` 或结果里的标签 id、再按 `args.command` 找 AI 标签，点了才弹 dock 并切过去；标签已关就提示。
+
+**为什么。** 用户要的是「AI 开的命令看得见、不打断输入、能后台跑、能看状态」（spec #812）；桌面窗口（D490 已挡）满足不了。不动 bash / bg_run：短命令照旧。
+
+**验证。** `bridge/tests/term-api-unit.mjs`（6 过：跑 / 读 / 退出码 / 归属 / 配额收旧 + term.gone / kill）、`bridge/tests/term-run-bridge.mjs`（真 bridge + 假 pi：路由鉴权 403、跨会话 not-found、kill→exited、term.list 带 ai 字段）、`probes/term-ai-tab.mjs`（dock 收着不弹、开着不抢标签、计数徽标、退出码、term.gone 删标签）。
+
+## D496 AI 的管理员命令：每会话授权一次 + UAC 一次，空闲 30 分钟或会话关闭作废（#816 / spec #812 §C）
+
+**决定。** `term_run({admin:true})` 跑在**每会话一个**的常驻提权中转上（`ElevatedBroker`，`bridge/src/terminal.ts`）：
+
+- 会话没有活着的中转 → `/api/term/run` 回 `needs-grant`；扩展（`bridge/ext/web-terminal.ts` 的 `askGrant`）用 `ctx.ui.confirm` 在网页上弹授权卡（和审批闸同一通道，5 分钟超时，无界面就不提权），同意后带 `grant:true` 重发，这时才弹一次 UAC。卡上拒绝 → `denied`；UAC 取消 → `admin-failed`（立刻返回）。
+- 中转（`term-elevated-host.ts`）在 `spawn` 带 `keep:true` 时进入常驻模式：同一条管道上按 `tid` 起多个提权进程，各自 `ready/data/exit`，`kill{tid}` 由中转自己 `taskkill /T /F`（未提权的桥杀不动提权进程）。不带 `tid` 的一次性模式（D489 的「管理员」按钮）行为不变。
+- 作废：没有命令在跑、`ADMIN_IDLE_MS`（30 分钟）没动静；或会话的 pi 关闭（`Session.close` → `sessionLifecycle` 的 `closed` → `terminals.dropAdmin(id)`，壳模式经 `term-admin-drop` 帧）；或中转自己断了。作废时中转退出、带走还在跑的提权命令，下次重新授权。命令在跑时不因空闲作废。
+- 休眠 / 重载也走 `Session.close`，所以也会作废授权 —— 宁可多问一次。
+- 非 Windows：`admin-unsupported`。管理员 AI 标签同时带「AI」「管理员」两个徽标（页面已有的两个标记叠加）。
+- 壳模式下 `term-open-failed` 现在带 `errCode`，`RemoteTerminals` 还原成失败值，`needs-grant` 等才分得出来。
+
+**为什么。** 用户要「管理员不用每次确认」，又不想授权无限期挂着（spec #812）。授权粒度选会话：跨会话共用中转等于一个会话替另一个会话提权。
+
+**验证。** `npm run test:term-admin`（`bridge/tests/term-admin-broker-unit.mjs`，6 过，不弹 UAC：launch 换成不提权起中转并计数）：没授权不 launch；授权后两条命令只 launch 一次、输出/退出码对、标签 admin+ai；别的会话仍要授权；kill 不作废、dropAdmin 让中转退出；空闲超时后重新授权重新 launch；命令在跑不作废；UAC 取消。回归 `test:term-elevated` 7、`test:term-api` 6、`host-term-e2e`、`term-run-bridge`、`test:spawn-hidden`、bridge typecheck 全绿。**未验证**：真 UAC 点「是」后提权中转连回管道（需人工在测试环境点一次）；壳模式下管理员 AI 命令的端到端。
+
+## D497 热部署提速：没变化就别编译，改了哪个包只编哪个包（用户 2026-12-01「热部署十分耗时，有没有优化方案」）
+
+**决定**：热部署（`scripts/hotdeploy.mjs` + `scripts/hotdeploy-git.mjs` + `scripts/build.mjs`）三段一起改。
+
+- **stash 只存已跟踪改动**：`stashPush` 去掉 `--include-untracked`。主检出根下有 `ggml-large-v3-turbo.bin`（1.6GB）、`ggml-base.bin`（148MB）这类不归 git 管的大文件，`git stash push -u` 每次都把它们搬进对象库再搬回来（实测 13s 存 + 14s 取）。**未跟踪文件不参与 switch 的检查**：真正挡住 checkout 的未跟踪文件还是照老规矩报 `switch-failed`，不冒险。
+- **fetch 路线记忆**：成功的路线（`direct` / `proxy <url>` / `ssh`）记进 `.scratch/hot-deploy/route.json`，下一轮 `orderCandidates()` 先试它。直连上限 20s → **4s**（`FETCH_DIRECT_TIMEOUT_MS`），只有重试轮才用 `FETCH_DIRECT_TIMEOUT_SLOW_MS`（20s）——离线机器不会因为首轮太短而彻底失败。为什么不是「干脆不走直连」：直连成功时 0.3s，只是平时被墙掉；记路线比猜快。
+- **「已是最新」短路**：`noChangeHit()` 看三件事 —— 目标的 sha 等于当前 `bridge/dist/build-id.json` 里记的 sha（`startsWith` 比前 7 位，build-id 存的是 `rev-parse --short`）、`bridge/dist` 存在、没有上一轮遗留的 stash。命中就 **不 stash、不编译、不换进程**，`finish("nochange")`（`phase` 仍记 `ok`，退出码 0，另带 `result` 字段让面板说「已是最新」而不是「已切换」）。**上一轮 stash 还没恢复时不短路** —— 那种情况必须走进恢复那一步去报错/收拾。
+- **按包编译**：`changedPackages()` 把改动文件映射到 `bridge / peer / web`；根 `package.json`、`package-lock.json`、以及 `scripts/` 这类包外文件一律**全量**（宁可多编，不可漏编 —— 依赖变了就必须重建）。判断用 `build-id 的 sha..目标` 的 `git diff --name-only`，build-id 缺失或不是目标的祖先（比如刚 reset 过）也走全量。
+- **构建并行**：`scripts/build.mjs` 收 `--only a,b`，三包 `Promise.all` 并行；web 内部 `tsc --noEmit` 与 `vite build` 也并行（`web/scripts/build.mjs`，`web` 的 `build` 脚本换成它）。**类型门禁不放松**：tsc 红了仍然让整条构建失败（只是不再串行等它）。
+- build-id 改成「只要 `bridge/dist` 在、且本轮全部成功就写」：否则只编 web 时不写 build-id，短路永远走不上。
+
+**为什么**：一次热部署 62–106s（中位 ≈85s），分段是 stash 27s + fetch 24s + build 49s + 换脑 1s —— 而这三段在「其实什么都没变」时也是全价。热部署的语义是「把正在跑的那份换成目标提交的构建」，目标已经在跑就是无事可做。
+
+**实测**（隔离测试环境，worktree `fix/hotdeploy-speed`，`--mode brain`，取 state.json 的 `finishedAt - startedAt`）：
+
+| 场景 | 改前 | 改后 |
+| --- | --- | --- |
+| 目标已在跑（无变化） | 85s（照跑全流程） | **6.9s** |
+| 只改 bridge | ≈85s | **9.1s**（fetch 1.8s + build 7.0s） |
+| 只改 web | ≈85s | **16.8s**（fetch 1.6s + build 15.0s） |
+| 全量（三包） | 49s 构建 + 36s | **17.6s 构建**（并行前 35s+） |
+
+fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6–1.8s（直连不通时先撞 4s 就换代理，而不是 20s）。
+
+**验证**：`npm run test:hotdeploy` —— `hotdeploy-unit` 新增 ⑨直连常量区间 ⑩路线记忆/路线文件 ⑪buildSha + noChangeHit ⑫changedPackages + 三条 worker 源码守卫；`hotdeploy-stash-unit` ① 改成「只暂存已跟踪改动」（断言 stash 里只有 `a.txt`、`new.txt` 与 4096B 的假模型文件原地不动）、⑤ worker 端到端「已是最新」（`--stash` 起，断言没编译、没造 stash、本地改动没被动、`result === "nochange"`）。回归：`npm run typecheck` 全绿（含 `i18n-check`、`size-budget`）。换脑那一步也在隔离测试环境里真跑过一轮（壳 `stage: switched`、`/healthz` 里新脑 `ready: true`、全流程 17.5s）；剩下只在 7864 上记一次生产计时。
+
+**评审后补的三条**：
+- **按包编译后 web 的 id 单独记**：web 的 build id 是 vite 编译时嵌进 bundle 的，只编 bridge 时 `build-id.json` 的 `id` 换了、bundle 里的没换，页面会一直弹「服务已更新，刷新后生效」，刷新也消不掉。现在 `build-id.json` 多一个 `webId`（编了 web 才更新，否则沿用上一份），桥在 hello 里带 `webBuildId`，页面拿它比（旧桥没有就退回 `buildId`）。
+- **「已是最新」也要看正在跑的脑**：只看磁盘上的 `build-id.json`，上一轮编好但换脑失败时会被永远判成「已是最新」。bridge / 壳起 worker 时用 `--running` 传当前脑的 build id，`noChangeHit` 要求磁盘和在跑的都是目标才短路；传了空值（壳里还没有脑）就不短路，没带这个开关的旧调用方才只看磁盘。
+- `occupiedBy` 改成比较真实路径：Windows 临时目录常是 8.3 短名，git 给长名，只比字面会把自己当成「被别处检出」（`hotdeploy-stash-unit` 在这类机器上因此挂在 step 1）。
+- **「要不要暂存」与「暂存干净没有」按同一口径**：stash 去掉 `-u` 之后，两处判断还在数未跟踪文件 —— 工作区里只要有一个（模型文件、临时脚本），`--stash` 就稳定报 `stash-failed`；只有未跟踪文件时 `stash push` 还是空操作、随后找不到 stash。现在两处都只看已跟踪文件（`changedFiles({ untracked: false })`）；不带 `--stash` 时的「有未提交改动」拦截口径不变。`hotdeploy-stash-unit` ③ 断言真走到编译、新增 ③b「只有未跟踪文件」。
+- **web 先编到 `dist.next`，过了门禁才换成 `dist`**：桥直接从磁盘给页面，tsc 与 vite 并行后 tsc 失败时 `dist` 已经被换掉，旧脑会把没过类型检查的包发给刷新的用户。`web/scripts/promote-dist.mjs` 负责换（两次 rename，Windows 上 rename 被占用时退回清空再拷）；根 `scripts/build.mjs` 传 `PI_WEB_DEFER_PROMOTE=1`，**所有**包都过了才换 —— 否则 bridge 编挂、web 已换新也是同一个问题。实测：注入一个 TS 错误后 `web/dist` 的 mtime 不变；`--only bridge,web` 里 bridge 编挂时 `web/dist` 也不变。
