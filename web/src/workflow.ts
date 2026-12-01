@@ -20,12 +20,16 @@ export interface WorkflowStep {
   skills?: readonly string[];
   /** 可跳过：不计入分母，也不挡当前步。 */
   optional?: boolean;
+  /** 这一步之后可以走哪几步；不写就是数组里的下一项。第一个是默认路线。 */
+  next?: readonly string[];
 }
 
 export interface Workflow {
   id: string;
   name: string;
   summary: string;
+  /** 第一步；不写就是 steps[0]。 */
+  start?: string;
   steps: readonly WorkflowStep[];
 }
 
@@ -36,12 +40,30 @@ export const WORKFLOWS: readonly Workflow[] = [
     name: "Matt Pocock · 主流程",
     summary: "从想法到 PR 的一条主路；原型只在需要摸到答案时插进来。",
     steps: [
-      { id: "grill", label: "拷问需求", desc: "把想法和边界问清，决定当场写进文档", skill: "grill-with-docs" },
-      { id: "prototype", label: "可运行原型", desc: "需要看到或摸到答案时先做一版；可跳过", skill: "prototype", optional: true },
-      { id: "spec", label: "写规格", desc: "PRD：目标、非目标、验收标准", skill: "to-spec" },
-      { id: "tickets", label: "拆成票", desc: "每张票可独立交付、可独立验证", skill: "to-tickets" },
-      { id: "implement", label: "实现", desc: "一轮一票：TDD → 自检 → 提交", skill: "implement" },
-      { id: "review", label: "代码评审", desc: "Standards + Spec 两轴并行", skill: "code-review" },
+      {
+        id: "grill",
+        label: "拷问需求",
+        desc: "把想法和边界问清，决定当场写进文档",
+        skill: "grill-with-docs",
+        next: ["prototype", "spec", "implement"],
+      },
+      { id: "prototype", label: "可运行原型", desc: "需要看到或摸到答案时先做一版；可跳过", skill: "prototype", optional: true, next: ["spec"] },
+      { id: "spec", label: "写规格", desc: "PRD：目标、非目标、验收标准", skill: "to-spec", next: ["tickets", "implement"] },
+      { id: "tickets", label: "拆成票", desc: "每张票可独立交付、可独立验证", skill: "to-tickets", next: ["implement", "implement-spec"] },
+      { id: "implement", label: "实现", desc: "一轮一票：TDD → 自检 → 提交", skill: "implement", next: ["review"] },
+      { id: "implement-spec", label: "并行实现", desc: "票多时按任务图并行实现，再统一评审", skill: "implement-spec", next: ["review"] },
+      { id: "review", label: "代码评审", desc: "Standards + Spec 两轴并行", skill: "code-review", next: ["ship"] },
+      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
+    ],
+  },
+  {
+    id: "matt-quick",
+    name: "Matt Pocock · 快速通道",
+    summary: "需求已经清楚时走最短的一条：拷问、实现、评审、开 PR。",
+    steps: [
+      { id: "grill", label: "快速拷问", desc: "把目标和边界问清，不再单独写规格", skill: "grill-me", next: ["implement"] },
+      { id: "implement", label: "实现", desc: "直接做，过程中用测试守住", skill: "implement", next: ["review"] },
+      { id: "review", label: "代码评审", desc: "Standards + Spec 两轴并行", skill: "code-review", next: ["ship"] },
       { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
     ],
   },
@@ -79,10 +101,12 @@ export interface WorkflowState {
   selected: string;
   /** 手动覆盖：true = 手动完成，false = 手动未完成；缺键 = 信自动证据。 */
   overrides: Record<string, Record<string, boolean>>;
+  /** 分叉选择：workflowId → stepId → 下一步的 stepId；缺键 = 走 next[0]。 */
+  choices: Record<string, Record<string, string>>;
 }
 
 export function defaultWorkflowState(): WorkflowState {
-  return { selected: DEFAULT_WORKFLOW_ID, overrides: {} };
+  return { selected: DEFAULT_WORKFLOW_ID, overrides: {}, choices: {} };
 }
 
 export function workflowById(id: string, workflows: readonly Workflow[] = WORKFLOWS): Workflow {
@@ -97,6 +121,41 @@ export function normalizeSkill(value: string | undefined): string {
 export function stepSkills(step: WorkflowStep): string[] {
   const out = [step.skill, ...(step.skills ?? [])].map(normalizeSkill).filter(Boolean);
   return [...new Set(out)];
+}
+
+/** 这一步允许的下一步；显式 next 优先，否则就是数组里的下一项。 */
+export function stepNextIds(workflow: Workflow, step: WorkflowStep): string[] {
+  const ids = step.next ?? (() => {
+    const at = workflow.steps.indexOf(step);
+    return at >= 0 && at + 1 < workflow.steps.length ? [workflow.steps[at + 1]!.id] : [];
+  })();
+  const known = new Set(workflow.steps.map((s) => s.id));
+  return [...new Set(ids.filter((id) => known.has(id)))];
+}
+
+/**
+ * 当前选择下实际要走的那条路。choice 不合法（旧数据 / 步骤被删）就回落到 next[0]；
+ * 环路直接截断，页面不会因为一条坏选择转圈。
+ */
+export function workflowPath(workflow: Workflow, choices: Record<string, Record<string, string>> | undefined): WorkflowStep[] {
+  const byId = new Map(workflow.steps.map((step) => [step.id, step] as const));
+  const picked = choices?.[workflow.id] ?? {};
+  const out: WorkflowStep[] = [];
+  const seen = new Set<string>();
+  let currentId: string | undefined = workflow.start ?? workflow.steps[0]?.id;
+  while (currentId && !seen.has(currentId)) {
+    const step = byId.get(currentId);
+    if (!step) break;
+    seen.add(currentId);
+    out.push(step);
+    const nextIds = stepNextIds(workflow, step);
+    if (!nextIds.length) break;
+    const chosen: string | undefined = picked[currentId];
+    const nextId: string | undefined = chosen !== undefined && nextIds.includes(chosen) ? chosen : nextIds[0];
+    if (!nextId) break;
+    currentId = nextId;
+  }
+  return out;
 }
 
 /** 只取工作流需要的那几个字段，避免 workflow.ts 依赖 types.ts。 */
@@ -118,12 +177,9 @@ export function skillEvidence(items: readonly WorkflowItemLike[]): Map<string, n
   const add = (raw: string | undefined, ts: number | string | undefined) => {
     const skill = normalizeSkill(raw);
     if (!skill) return;
-    const at =
-      typeof ts === "number" && Number.isFinite(ts)
-        ? ts
-        : typeof ts === "string"
-          ? Date.parse(ts) || 0
-          : 0;
+    let at = 0;
+    if (typeof ts === "number" && Number.isFinite(ts)) at = ts;
+    else if (typeof ts === "string") at = Date.parse(ts) || 0;
     if ((out.get(skill) ?? -1) <= at) out.set(skill, at);
   };
   for (const item of items) {
@@ -143,8 +199,10 @@ export interface StepProgress {
   auto: boolean;
   /** 用户手动改过：true / false；没改过是 null。 */
   manual: boolean | null;
-  /** 证据时间（毫秒），没有证据就是 undefined。 */
+  /** 证据时间（毫秒，最后一次），没有证据就是 undefined。 */
   evidenceTs?: number;
+  /** 证据时间（毫秒，第一次）：给「这一步的产物」划时间窗用。 */
+  evidenceFrom?: number;
   /** 可选步：完成与否都不进分母。 */
   optional: boolean;
 }
@@ -162,16 +220,18 @@ export function workflowProgress(
   workflow: Workflow,
   evidence: ReadonlyMap<string, number>,
   overrides: Record<string, boolean> | undefined,
+  choices?: Record<string, Record<string, string>>,
 ): WorkflowProgress {
-  const rows: StepProgress[] = workflow.steps.map((step) => {
+  const rows: StepProgress[] = workflowPath(workflow, choices).map((step) => {
     const hits = stepSkills(step)
       .map((skill) => [skill, evidence.get(skill)] as const)
       .filter(([, ts]) => ts !== undefined);
     const auto = hits.length > 0;
     const evidenceTs = auto ? Math.max(...hits.map(([, ts]) => ts ?? 0)) : undefined;
+    const evidenceFrom = auto ? Math.min(...hits.map(([, ts]) => ts ?? 0)) : undefined;
     const manual = Object.prototype.hasOwnProperty.call(overrides ?? {}, step.id) ? Boolean(overrides?.[step.id]) : null;
     const done = manual === null ? auto : manual;
-    return { step, done, auto, manual, evidenceTs, optional: Boolean(step.optional) };
+    return { step, done, auto, manual, evidenceTs, evidenceFrom, optional: Boolean(step.optional) };
   });
   const required = rows.filter((r) => !r.optional);
   const done = required.filter((r) => r.done).length;
@@ -190,11 +250,22 @@ export function setOverride(state: WorkflowState, workflowId: string, stepId: st
   return { ...state, overrides };
 }
 
+/** 改一份分叉选择；`null` = 删键、回到 next[0]。 */
+export function setChoice(state: WorkflowState, workflowId: string, stepId: string, value: string | null): WorkflowState {
+  const choices: Record<string, Record<string, string>> = { ...state.choices };
+  const forWorkflow = { ...(choices[workflowId] ?? {}) };
+  if (value === null) delete forWorkflow[stepId];
+  else forWorkflow[stepId] = value;
+  if (Object.keys(forWorkflow).length) choices[workflowId] = forWorkflow;
+  else delete choices[workflowId];
+  return { ...state, choices };
+}
+
 /** 读 localStorage 时校验：未知工作流 / 未知步骤 / 非布尔都不进页面状态。 */
 export function parseWorkflowState(raw: unknown, workflows: readonly Workflow[] = WORKFLOWS): WorkflowState {
   const out = defaultWorkflowState();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-  const value = raw as { selected?: unknown; overrides?: unknown };
+  const value = raw as { selected?: unknown; overrides?: unknown; choices?: unknown };
   if (typeof value.selected === "string" && workflows.some((w) => w.id === value.selected)) out.selected = value.selected;
   if (value.overrides && typeof value.overrides === "object" && !Array.isArray(value.overrides)) {
     for (const [workflowId, steps] of Object.entries(value.overrides as Record<string, unknown>)) {
@@ -205,6 +276,19 @@ export function parseWorkflowState(raw: unknown, workflows: readonly Workflow[] 
         if (workflow.steps.some((s) => s.id === stepId) && typeof choice === "boolean") kept[stepId] = choice;
       }
       if (Object.keys(kept).length) out.overrides[workflowId] = kept;
+    }
+  }
+  if (value.choices && typeof value.choices === "object" && !Array.isArray(value.choices)) {
+    for (const [workflowId, steps] of Object.entries(value.choices as Record<string, unknown>)) {
+      const workflow = workflows.find((w) => w.id === workflowId);
+      if (!workflow || !steps || typeof steps !== "object" || Array.isArray(steps)) continue;
+      const kept: Record<string, string> = {};
+      for (const [stepId, choice] of Object.entries(steps as Record<string, unknown>)) {
+        const step = workflow.steps.find((s) => s.id === stepId);
+        if (!step || typeof choice !== "string") continue;
+        if (stepNextIds(workflow, step).includes(choice)) kept[stepId] = choice;
+      }
+      if (Object.keys(kept).length) out.choices[workflowId] = kept;
     }
   }
   return out;

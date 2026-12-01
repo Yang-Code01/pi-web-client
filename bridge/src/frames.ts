@@ -268,6 +268,7 @@ export type ClientFrameType =
   | "presence"
   | "preview.open.done"
   | "prompt"
+  | "workflow.set"
   | "reload"
   | "reminder.mute"
   | "reminder.read"

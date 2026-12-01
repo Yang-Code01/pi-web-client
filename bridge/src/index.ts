@@ -3643,9 +3643,14 @@ async function main(): Promise<void> {
             void session.refreshCopilot();
             return;
           }
+          case "workflow.set": {
+            sessions.setWorkflowHint(String(msg.sessionId ?? ""), msg.workflow);
+            return;
+          }
           case "prompt": {
             if (!(await requireStepUp())) return;
             const sessionId = String(msg.sessionId);
+            if (msg.workflow !== undefined) sessions.setWorkflowHint(sessionId, msg.workflow);
             const text = String(msg.text ?? "");
             const images = msg.images as { data: string; mimeType: string }[] | undefined;
             const clientId = typeof msg.clientId === "string" ? msg.clientId.slice(0, 80) : undefined;

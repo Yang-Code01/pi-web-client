@@ -48,6 +48,7 @@ const APPROVALS = [{ id: "ap-1", sessionId: "probe-workflow", title: "一条批�
 const ITEMS = [
   { id: "u1", kind: "user", text: "/skill:grill-with-docs 先把需求问清楚", skill: "grill-with-docs", images: [], ts: "2026-11-30T03:00:00.000Z" },
   { id: "s1", kind: "skill", name: "to-spec", description: "写一份规格", why: "需求问完了", path: "C:/skills/to-spec/SKILL.md", ts: "2026-11-30T05:00:00.000Z" },
+  { id: "t1", kind: "tool", name: "write", args: { path: "docs/spec.md" }, result: "wrote docs/spec.md", status: "ok", ts: "2026-11-30T05:30:00.000Z" },
 ];
 const SESSION = { id: "probe-workflow", name: "工作流页签探针", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: APPROVALS.length, asks: 0, locked: false, preview: "验工作流页签" };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
@@ -64,6 +65,17 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
     return res.end(JSON.stringify(ME));
+  }
+  if (url.pathname === "/api/artifacts/list" && req.method === "POST") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({
+      items: [{
+        path: "docs/spec.md", abs: path.join(REPO, "docs/spec.md"), status: "new", tool: "write", writes: 1,
+        added: 42, removed: 0, estimate: false, binary: false, diffable: true, sizeBefore: 0, sizeAfter: 1200,
+      }],
+      summary: { new: 1, modified: 0, same: 0, deleted: 0, unknown: 0, added: 42, removed: 0 },
+      baseline: "exact",
+    }));
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.resolve(DIST, rel);
@@ -163,6 +175,28 @@ try {
   ok(await clickTab("workflow"), "点得到工作流页签");
   ok((await page.locator(".pane[data-region='queue'] .wf-panel").count()) === 1, "画出了工作流面板");
   ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7, "主流程七步都在");
+
+  console.log("\n— 分叉");
+  ok((await page.locator('[data-act="wf-next-implement-spec"]').count()) === 1, "拆票步给「并行实现」分叉");
+  await page.locator('[data-act="wf-next-implement-spec"]').click();
+  ok((await page.locator('.wf-title:has-text("并行实现")').count()) === 1, "选并行实现后路径里出现并行实现");
+  ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7, "并行路径替换实现步，仍是七步");
+  await page.locator(".pane[data-region='queue']").screenshot({ path: path.join(OUT, "workflow-branch.png") });
+  await page.locator('[data-act="wf-next-implement"]').click();
+  ok((await page.locator('.wf-title:has-text("并行实现")').count()) === 0, "切回逐票后并行实现从路径里消失");
+  ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7, "逐票路径回到七步");
+
+  console.log("\n— 步骤产物");
+  await page.locator('.wf-step:has-text("写规格") .wf-art').click();
+  await page.waitForSelector(".wf-sheet");
+  ok((await page.locator(".wf-sheet").count()) === 1, "产物弹窗打开");
+  await until(async () => (await page.locator('.wf-sheet .art-row:has-text("spec.md")').count()) === 1, 8000, "artifact row");
+  ok((await page.locator('.wf-sheet .art-row:has-text("spec.md")').count()) === 1, "弹窗列出这一步的文件");
+  ok((await page.locator('.wf-sheet .wf-sec-title:has-text("这一步的文件")').count()) === 1, "有文件分区");
+  ok((await page.locator('.wf-sheet .wf-sec-title:has-text("对话摘要")').count()) === 1, "有对话摘要分区");
+  await page.locator(".wf-sheet").screenshot({ path: path.join(OUT, "workflow-step.png") });
+  await page.locator('.wf-sheet .sheet-head .btn').click();
+  await until(async () => (await page.locator(".wf-sheet").count()) === 0, 8000, "wf sheet closed");
   const count0 = (await page.locator(".pane[data-region='queue'] .wf-count").innerText()).trim();
   ok(count0.includes("2 / 6"), `自动证据算进进度：${count0}`);
   const cur0 = (await page.locator(".pane[data-region='queue'] .wf-step.cur .wf-title").innerText()).trim();

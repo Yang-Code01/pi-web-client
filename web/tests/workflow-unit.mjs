@@ -14,23 +14,55 @@ import {
   defaultWorkflowState,
   normalizeSkill,
   parseWorkflowState,
+  setChoice,
   setOverride,
   skillEvidence,
+  stepNextIds,
   stepSkills,
   workflowById,
+  workflowPath,
   workflowProgress,
 } from "../src/workflow.ts";
 
 const main = workflowById("matt-main");
 const ids = (workflow) => workflow.steps.map((step) => step.id);
 
-test("内置三套工作流与步骤顺序", () => {
-  assert.deepEqual(WORKFLOWS.map((w) => w.id), ["matt-main", "matt-bug", "matt-arch"]);
-  assert.deepEqual(ids(main), ["grill", "prototype", "spec", "tickets", "implement", "review", "ship"]);
+test("内置工作流与步骤顺序", () => {
+  assert.deepEqual(WORKFLOWS.map((w) => w.id), ["matt-main", "matt-quick", "matt-bug", "matt-arch"]);
+  assert.deepEqual(ids(main), ["grill", "prototype", "spec", "tickets", "implement", "implement-spec", "review", "ship"]);
+  assert.deepEqual(ids(workflowById("matt-quick")), ["grill", "implement", "review", "ship"]);
   assert.deepEqual(ids(workflowById("matt-bug")), ["diagnose", "tdd", "review", "ship"]);
   assert.deepEqual(ids(workflowById("matt-arch")), ["scan", "design", "prototype", "spec", "tickets", "implement", "review", "ship"]);
   assert.equal(workflowById("nope").id, WORKFLOWS[0].id, "未知 id 回落第一套，页面不白屏");
   assert.equal(DEFAULT_WORKFLOW_ID, "matt-main");
+});
+
+test("分叉：默认走 next[0]，显式选择才换路", () => {
+  assert.deepEqual(stepNextIds(main, main.steps[0]), ["prototype", "spec", "implement"]);
+  assert.deepEqual(workflowPath(main, undefined).map((s) => s.id), ["grill", "prototype", "spec", "tickets", "implement", "review", "ship"]);
+  assert.deepEqual(
+    workflowPath(main, { "matt-main": { grill: "implement" } }).map((s) => s.id),
+    ["grill", "implement", "review", "ship"],
+    "直接实现：4 步",
+  );
+  assert.deepEqual(
+    workflowPath(main, { "matt-main": { tickets: "implement-spec" } }).map((s) => s.id),
+    ["grill", "prototype", "spec", "tickets", "implement-spec", "review", "ship"],
+    "并行实现：仍是 6 步",
+  );
+  assert.deepEqual(
+    workflowPath(main, { "matt-main": { grill: "nope" } }).map((s) => s.id),
+    ["grill", "prototype", "spec", "tickets", "implement", "review", "ship"],
+    "旧数据里的坏选择回落到默认，不白屏",
+  );
+});
+
+test("进度只算选中路径：直接实现是 4 步", () => {
+  const choices = { "matt-main": { grill: "implement" } };
+  const p = workflowProgress(main, new Map(), undefined, choices);
+  assert.equal(p.total, 4);
+  assert.deepEqual(p.steps.map((r) => r.step.id), ["grill", "implement", "review", "ship"]);
+  assert.equal(p.current, 0);
 });
 
 test("技能名归一：/skill:foo、skill:foo、foo 都是 foo", () => {
@@ -38,7 +70,7 @@ test("技能名归一：/skill:foo、skill:foo、foo 都是 foo", () => {
   assert.equal(normalizeSkill("skill:to-spec"), "to-spec");
   assert.equal(normalizeSkill(" to-spec "), "to-spec");
   assert.equal(normalizeSkill(undefined), "");
-  assert.deepEqual(stepSkills(main.steps[6]), ["pr", "retro"]);
+  assert.deepEqual(stepSkills(main.steps[7]), ["pr", "retro"]);
   assert.deepEqual(stepSkills(main.steps[0]), ["grill-with-docs"]);
 });
 
@@ -112,6 +144,19 @@ test("手动完成压过自动；手动未完成压过证据；恢复自动回�
   assert.equal(reset.steps[0].done, true);
 });
 
+test("setChoice 不改原状态；null 删键并清掉空工作流", () => {
+  const base = defaultWorkflowState();
+  const one = setChoice(base, "matt-main", "grill", "implement");
+  assert.deepEqual(base.choices, {}, "原状态不动");
+  assert.deepEqual(one.choices, { "matt-main": { grill: "implement" } });
+  const two = setChoice(one, "matt-main", "spec", "implement");
+  assert.deepEqual(two.choices, { "matt-main": { grill: "implement", spec: "implement" } });
+  const three = setChoice(two, "matt-main", "grill", null);
+  assert.deepEqual(three.choices, { "matt-main": { spec: "implement" } });
+  const four = setChoice(three, "matt-main", "spec", null);
+  assert.deepEqual(four.choices, {}, "最后一个选择删掉后不留空对象");
+});
+
 test("setOverride 不改原状态；null 删键并清掉空工作流", () => {
   const base = defaultWorkflowState();
   const one = setOverride(base, "matt-main", "grill", true);
@@ -135,12 +180,30 @@ test("parseWorkflowState：只收已知工作流 / 步骤 / 布尔", () => {
       selected: "matt-bug",
       overrides: { "matt-bug": { diagnose: true, tdd: false }, "matt-main": { grill: "yes", nope: true }, unknown: { x: true } },
     }),
-    { selected: "matt-bug", overrides: { "matt-bug": { diagnose: true, tdd: false } } },
-    "未知工作流 / 未知步骤 / 非布尔全丢掉",
+    {
+      selected: "matt-bug",
+      overrides: { "matt-bug": { diagnose: true, tdd: false } },
+      choices: {},
+    },
+    "未知工作流 / 未知步骤 / 非布尔全丢掉，choices 补空",
   );
   assert.deepEqual(
     parseWorkflowState({ selected: "unknown", overrides: { "matt-main": { grill: true } } }),
-    { selected: "matt-main", overrides: { "matt-main": { grill: true } } },
+    { selected: "matt-main", overrides: { "matt-main": { grill: true } }, choices: {} },
     "selected 不认识就回到默认，但合法覆盖保留",
+  );
+  assert.deepEqual(
+    parseWorkflowState({
+      choices: {
+        "matt-main": { grill: "implement", spec: "nope", tickets: "implement-spec" },
+        "matt-bug": { diagnose: "tdd" },
+        unknown: { grill: "implement" },
+      },
+    }).choices,
+    {
+      "matt-main": { grill: "implement", tickets: "implement-spec" },
+      "matt-bug": { diagnose: "tdd" },
+    },
+    "只保留该步 next 里真的存在的选择",
   );
 });
