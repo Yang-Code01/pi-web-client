@@ -430,8 +430,8 @@ export class PeerHost {
     return this.request("POST", "/note", { peer, note });
   }
 
-  sendMixed(peer: string, parts: unknown[]): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
-    return this.request("POST", "/send/mixed", { peer, parts });
+  sendMixed(peer: string, parts: unknown[], replyTo?: unknown): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
+    return this.request("POST", "/send/mixed", { peer, parts, ...(replyTo ? { replyTo } : {}) });
   }
 
   retryMixedFile(peer: string, id: string): Promise<{ ok: boolean; id: string }> {

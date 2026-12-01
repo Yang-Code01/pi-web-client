@@ -204,7 +204,7 @@ export class Messages {
     return { ok: true, id, at, seq };
   }
 
-  sendMixed(peerId: string, rawParts: unknown): { ok: true; id: string; at: number; seq: number } {
+  sendMixed(peerId: string, rawParts: unknown, replyTo?: Entry["replyTo"]): { ok: true; id: string; at: number; seq: number } {
     if (!Array.isArray(rawParts) || rawParts.length < 2) throw new Error("混合消息至少需要两个内容片段");
     const parts: MixedPart[] = rawParts.map((part) => {
       if (!part || typeof part !== "object") throw new Error("混合内容格式无效");
@@ -231,7 +231,7 @@ export class Messages {
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
-    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq });
+    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq, ...(replyTo ? { replyTo } : {}) });
     this.ctx.history.append(peerId, entry);
     this.enqueue(peerId, id, "mixed", entry, at, targets);
     return { ok: true, id, at, seq };

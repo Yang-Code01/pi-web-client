@@ -1142,7 +1142,7 @@ async function main(): Promise<void> {
       const body = await readBody(req).catch(() => ({}));
       try {
         if (!Array.isArray(body?.parts)) return json(res, 400, { error: "混合内容格式无效" });
-        return json(res, 200, await peer.sendMixed(String(body?.peer ?? ""), body.parts));
+        return json(res, 200, await peer.sendMixed(String(body?.peer ?? ""), body.parts, body?.replyTo));
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }

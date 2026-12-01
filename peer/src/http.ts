@@ -765,7 +765,11 @@ export function createPeerServer(ctx: PeerContext): http.Server {
               parts.push(part);
             }
           }
-          return json(res, 200, messages.sendMixed(peerId, parts));
+          const replyTo =
+            body?.replyTo && typeof body.replyTo === "object" && typeof body.replyTo.id === "string"
+              ? { id: String(body.replyTo.id), from: String(body.replyTo.from ?? ""), excerpt: String(body.replyTo.excerpt ?? "").slice(0, 120) }
+              : undefined;
+          return json(res, 200, messages.sendMixed(peerId, parts, replyTo));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }

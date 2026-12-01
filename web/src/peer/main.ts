@@ -4099,7 +4099,8 @@ async function send(): Promise<void> {
   try {
     if (mixed) {
       const parts = await buildMixedParts(id, html, files);
-      await postJson("/api/peer/send/mixed", { peer: id, parts });
+      const replyTo = reply ? { id: reply.id, from: nameOf(reply.from.nodeId, reply.from.nickname), excerpt: excerptOf(reply) } : undefined;
+      await postJson("/api/peer/send/mixed", { peer: id, parts, ...(replyTo ? { replyTo } : {}) });
       for (const item of files) unstage(id, item.key);
       window.clearTimeout(draftTimer);
       ed.setHtml("");

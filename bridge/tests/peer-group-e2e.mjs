@@ -253,6 +253,15 @@ try {
     });
   }
   log("ok 文字片段合并为单条消息");
+  const replyMixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [{ kind: "text", text: "回复混合消息" }, { kind: "text", text: "并保留引用" }],
+    replyTo: { id: textMixed.id, from: "甲", excerpt: "前文" },
+  });
+  await until("混合消息回复引用投递", async () =>
+    (await msgs(PB, gid)).some((entry) => entry.id === replyMixed.id && entry.kind === "mixed" && entry.replyTo?.id === textMixed.id),
+  );
+  log("ok 混合消息作为一条可回复消息");
 
   // ---- 混版群：旧版成员收到旧格式文本与升级提示，不收到新 mixed kind。 ----
   await post(PA, "/peer/hello", { proto: 1, nodeId: c, nickname: "丙", hostname: "c", port: PC, capabilities: [] });
