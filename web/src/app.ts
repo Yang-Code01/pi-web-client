@@ -124,6 +124,7 @@ import { SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
 import { type BgRunDto, bgElapsedText } from "./bg-runs.ts";
 import { BgRuns, type BgRunsHost } from "./bg-runs.ts";
 import { BrowserPanel, type BrowserPanelHost } from "./browser-panel.ts";
+import { LoginPage, type LoginHost } from "./settings-login.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -710,8 +711,22 @@ export class App {
   private sleepAllReceipt: SleepAllReceipt | null = null;
   /** D407 / story 13：「全部停止」的回执。关了窗口之后，这是唯一说得出口的关机口。 */
   private stopAllReceipt: string | null = null;
-  /** #27 the 登录 tab: providers as pi sees them, a filter, and the login running right now. */
-  private authProviders: AuthProvider[] | null = null;
+  /** settings-login.ts */
+  private readonly loginPage = new LoginPage(this.hostLoginPage());
+
+  private hostLoginPage(): LoginHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      get settingsTab() { return app.settingsTab; },
+      flashSettings: (...a) => this.flashSettings(...a),
+      get sheetKind() { return app.sheetKind; },
+    };
+  }
+
   /** #30: is the terminal session-lock extension in pi's global extensions? */
   private lockExt: { installed: boolean; path: string } | null = null;
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
@@ -793,8 +808,6 @@ export class App {
   private piUpd: { latest: string | null; source?: string; checkedAt: number; update: boolean; error?: string } | null = null;
   private piChecking = false;
   private piUpdRun: "running" | "ok" | "fail" | null = null;
-  private authFilter = "";
-  private login: { loginId: string | null; provider: string; method: string; events: AuthEventView[]; prompt: { promptId: string; prompt: AuthPromptView } | null; result: string | null; ok: boolean } | null = null;
   private afterOpen: { id: string; text: string } | null = null;
   /** term-dock.ts */
   private readonly term = new TermDock(this.hostTermDock());
@@ -1095,6 +1108,7 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.loginPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
@@ -2844,34 +2858,6 @@ export class App {
         }
         this.extMgr.paintExtIfOpen();
         break;
-      case "auth.providers":
-        this.authProviders = Array.isArray(msg.providers) ? msg.providers : [];
-        if (this.sheetKind === "settings" && this.settingsTab === "login") this.paintSettings();
-        break;
-      case "auth.started":
-        this.login = { loginId: String(msg.loginId), provider: String(msg.provider), method: String(msg.method), events: [], prompt: null, result: null, ok: false };
-        this.paintLoginIfOpen();
-        break;
-      case "auth.event":
-        if (this.login && this.login.loginId === msg.loginId && msg.event) this.login.events.push(msg.event as AuthEventView);
-        this.paintLoginIfOpen();
-        break;
-      case "auth.prompt":
-        if (this.login && this.login.loginId === msg.loginId) this.login.prompt = { promptId: String(msg.promptId), prompt: msg.prompt as AuthPromptView };
-        this.paintLoginIfOpen();
-        break;
-      case "auth.prompt.cancel":
-        if (this.login && this.login.prompt?.promptId === msg.promptId) this.login.prompt = null;
-        this.paintLoginIfOpen();
-        break;
-      case "auth.done":
-        if (this.login && (this.login.loginId === msg.loginId || msg.loginId === null)) {
-          this.login.prompt = null;
-          this.login.ok = Boolean(msg.ok);
-          this.login.result = msg.ok ? tr("已登录 {p1}，凭据由 pi 存进 auth.json。正在运行的会话「重新加载」后用上新凭据。", { p1: msg.provider }) : tr("没有登录成功：{p1}", { p1: msg.error ?? "未知原因" });
-        } else if (!msg.ok && msg.error) this.flashSettings(String(msg.error), true);
-        this.paintLoginIfOpen();
-        break;
       case "settings.error":
         this.flashSettings(String(msg.message ?? tr("保存失败")), true);
         break;
@@ -3515,7 +3501,7 @@ export class App {
         return done();
       case "login":
       case "logout":
-        this.authFilter = arg;
+        this.loginPage.authFilter = arg;
         this.openSettingsSheet("login");
         return done();
       // #293: 顶栏按钮可以关掉，这三条是找回来的路 —— 走快捷键同一张动作表，不另写打开逻辑。
@@ -8625,7 +8611,7 @@ export class App {
     this.settingsSnapshots.clear();
     this.settingsCompare = false;
     this.settingsOnlyOverrides = false;
-    if (tab === "login") this.authProviders = null; // re-read: someone may have logged in from the terminal
+    if (tab === "login") this.loginPage.authProviders = null; // re-read: someone may have logged in from the terminal
     if (tab === "runtime") {
       // 上一次按按钮的回执已经过期了：打开面板时重新问数字，也从一张白纸开始。
       this.sleepAllReceipt = null;
@@ -8786,7 +8772,7 @@ export class App {
     pane.replaceChildren();
     const tab = this.settingsTab;
     if (tab === "trust") return this.paintTrust(pane);
-    if (tab === "login") return this.paintLogin(pane);
+    if (tab === "login") return this.loginPage.paint(pane);
     if (tab === "passphrase") return this.passphrasePage.paintPassphrase(pane);
     if (tab === "ext") return this.paintExtSettings(pane);
     if (tab === "notify") return this.paintNotify(pane);
@@ -10333,165 +10319,6 @@ export class App {
     // dialog-geom: 不装抓手 —— alert 形确认：同上（更新 pi 的确认）
     this.overlay(modal);
     pushEscLayer({ el: modal, onEsc: () => modal.remove() });
-  }
-
-  private paintLoginIfOpen(): void {
-    if (this.sheetKind === "settings" && this.settingsTab === "login") this.paintSettings();
-  }
-
-  /** #27: pi's providers with their login methods, and the login in progress (prompts / URLs / codes). */
-  private paintLogin(body: HTMLElement): void {
-    if (!this.authProviders) {
-      body.append(el("div", "empty", tr("读取中…")));
-      this.socket.send({ type: "auth.list" });
-      return;
-    }
-    const run = this.login;
-    if (run) {
-      const box = el("div", "login-run");
-      box.append(el("div", "login-title", tr("登录 {p1}（{p2}）", { p1: run.provider, p2: run.method === "oauth" ? "OAuth" : "API key" })));
-      for (const ev of run.events) {
-        const line = el("div", "login-event");
-        if (ev.type === "auth_url") {
-          const a = el("a", "", ev.url) as HTMLAnchorElement;
-          a.href = ev.url;
-          a.target = "_blank";
-          a.rel = "noopener";
-          line.append(el("span", "", tr("在浏览器里打开：")), a);
-          if (ev.instructions) line.append(el("div", "settings-hint", ev.instructions));
-        } else if (ev.type === "device_code") {
-          const a = el("a", "", ev.verificationUri) as HTMLAnchorElement;
-          a.href = ev.verificationUri;
-          a.target = "_blank";
-          a.rel = "noopener";
-          line.append(el("span", "", tr("打开 ")), a, el("span", "", tr(" 输入：")), el("code", "login-code", ev.userCode));
-        } else {
-          line.append(el("span", ev.type === "progress" ? "settings-hint" : "", ev.message));
-          for (const l of ev.type === "info" ? (ev.links ?? []) : []) {
-            const a = el("a", "", l.label ?? l.url) as HTMLAnchorElement;
-            a.href = l.url;
-            a.target = "_blank";
-            a.rel = "noopener";
-            line.append(el("span", "", " "), a);
-          }
-        }
-        box.append(line);
-      }
-      const p = run.prompt;
-      if (p) {
-        const form = el("div", "login-prompt");
-        form.append(el("div", "", p.prompt.message));
-        if (p.prompt.type === "select") {
-          const opts = el("div", "settings-trust-opts");
-          for (const o of p.prompt.options ?? []) {
-            const b = el("button", "btn", o.label) as HTMLButtonElement;
-            if (o.description) b.title = o.description;
-            b.onclick = () => this.answerLogin(o.id);
-            opts.append(b);
-          }
-          form.append(opts);
-        } else {
-          const input = el("input", "ns-input mono") as HTMLInputElement;
-          input.type = p.prompt.type === "secret" ? "password" : "text";
-          input.autocomplete = "off";
-          input.placeholder = p.prompt.placeholder ?? (p.prompt.type === "manual_code" ? tr("把浏览器最后跳转到的网址（或授权码）粘贴到这里") : "");
-          const go = el("button", "btn primary", tr("提交")) as HTMLButtonElement;
-          const submit = () => {
-            if (!input.value.trim()) return;
-            this.answerLogin(input.value.trim());
-          };
-          go.onclick = submit;
-          input.onkeydown = (ev) => {
-            if (ev.key === "Enter" && !ev.isComposing) submit();
-          };
-          const row = el("div", "info-compact");
-          row.append(input, go);
-          form.append(row);
-          queueMicrotask(() => input.focus());
-        }
-        box.append(form);
-      }
-      if (run.result) box.append(el("div", `login-result${run.ok ? "" : " bad"}`, run.result));
-      const foot = el("div", "settings-foot");
-      if (!run.result) {
-        const cancel = el("button", "btn ghost", tr("取消登录")) as HTMLButtonElement;
-        cancel.onclick = () => {
-          if (run.loginId) this.socket.send({ type: "auth.cancel", loginId: run.loginId });
-        };
-        foot.append(cancel);
-      } else {
-        const back = el("button", "btn ghost", tr("返回列表")) as HTMLButtonElement;
-        back.onclick = () => {
-          this.login = null;
-          this.paintSettings();
-        };
-        foot.append(back);
-      }
-      box.append(foot);
-      body.append(box);
-      if (!run.result) return;
-    }
-    const provs = this.authProviders ?? [];
-    const configured = provs.filter((p) => p.configured).length;
-    body.append(
-      stCards([
-        { label: tr("Provider"), value: String(provs.length), sub: tr("pi 认得的") },
-        { label: tr("已配置"), value: String(configured), sub: tr("登录或环境变量") },
-        { label: tr("auth.json 里"), value: String(provs.filter((p) => p.stored).length), sub: tr("网页 / 终端登录的") },
-      ]),
-    );
-    body.append(
-      el("div", "st-note", tr("和终端的 /login 一样，凭据由 pi 写进 ~/.pi/agent/auth.json，网页只转达提示、不保存也不回显密钥。OAuth 的回调落在运行 bridge 的这台电脑上；在别的设备上登录时，按提示把浏览器最后跳转到的网址粘贴回来。")),
-    );
-    const filter = el("input", "ns-input") as HTMLInputElement;
-    filter.placeholder = tr("按名字筛选 provider…");
-    filter.value = this.authFilter;
-    const list = el("div", "login-list");
-    const paintList = () => {
-      list.replaceChildren();
-      const q = filter.value.trim().toLowerCase();
-      for (const p of this.authProviders ?? []) {
-        if (q && !p.id.toLowerCase().includes(q) && !p.name.toLowerCase().includes(q)) continue;
-        const row = el("div", `login-row${p.configured ? " on" : ""}`);
-        const name = el("div", "login-name");
-        name.append(el("span", "", p.name), el("span", "settings-hint", ` ${p.id}`));
-        const where = p.stored ? tr("已登录（auth.json · {p1}）", { p1: p.stored === "oauth" ? "OAuth" : "API key" }) : p.configured ? tr("已配置（{p1}）", { p1: p.label ?? p.source ?? tr("环境") }) : tr("未配置");
-        row.append(name, el("span", `login-status${p.configured ? " ok" : ""}`, where));
-        const acts = el("div", "login-acts");
-        for (const m of p.methods) {
-          const b = el("button", "btn", m.type === "oauth" ? tr("OAuth 登录") : tr("填 API key")) as HTMLButtonElement;
-          b.title = m.label;
-          b.disabled = Boolean(this.login && !this.login.result);
-          b.onclick = () => this.act(() => this.socket.send({ type: "auth.login", provider: p.id, method: m.type }));
-          acts.append(b);
-        }
-        if (!p.methods.length) acts.append(el("span", "settings-hint", tr("只能用环境变量等方式配置")));
-        if (p.stored) {
-          const out = el("button", "btn ghost", tr("登出")) as HTMLButtonElement;
-          out.title = tr("从 auth.json 删掉这个 provider 的凭据（不会撤销 provider 那边的授权，也不动环境变量）");
-          out.onclick = () => this.act(() => this.socket.send({ type: "auth.logout", provider: p.id }));
-          acts.append(out);
-        }
-        row.append(acts);
-        list.append(row);
-      }
-      if (!list.childElementCount) list.append(el("div", "empty", tr("没有匹配的 provider")));
-    };
-    filter.oninput = () => {
-      this.authFilter = filter.value;
-      paintList();
-    };
-    paintList();
-    body.append(stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), filter, list);
-  }
-
-  private answerLogin(value: string): void {
-    const run = this.login;
-    const p = run?.prompt;
-    if (!run?.loginId || !p) return;
-    run.prompt = null;
-    this.act(() => this.socket.send({ type: "auth.answer", loginId: run.loginId, promptId: p.promptId, value }));
-    this.paintLoginIfOpen();
   }
 
   // ---------------------------------------------------------------- tree / fork / clone (#17)
@@ -14854,29 +14681,6 @@ function mergeInventory(prev: ExtInventory | null, next: ExtInventory): ExtInven
     }),
   };
 }
-interface AuthProvider {
-  id: string;
-  name: string;
-  methods: { type: "api_key" | "oauth"; label: string }[];
-  configured: boolean;
-  source: string | null;
-  label: string | null;
-  stored: "api_key" | "oauth" | null;
-}
-
-type AuthEventView =
-  | { type: "info"; message: string; links?: { url: string; label?: string }[] }
-  | { type: "auth_url"; url: string; instructions?: string }
-  | { type: "device_code"; userCode: string; verificationUri: string; expiresInSeconds?: number }
-  | { type: "progress"; message: string };
-
-interface AuthPromptView {
-  type: "text" | "secret" | "select" | "manual_code";
-  message: string;
-  placeholder: string | null;
-  options: { id: string; label: string; description: string | null }[] | null;
-}
-
 /** 设置文件里的一格（JSON 的形状）：叶子 + 嵌套对象 / 数组，读不出来就是 undefined。 */
 type SettingsCell = string | number | boolean | null | undefined | SettingsCell[] | SettingsCellOf;
 type SettingsCellOf = { [key: string]: SettingsCell };
