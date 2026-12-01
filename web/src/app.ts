@@ -170,8 +170,7 @@ import { applyLang, errText, fmtDate, fmtNum, fmtTime, getLang, type Lang } from
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
-import { termAiOf } from "./term-dock.ts";
-import { TermDock, type TermDockHost } from "./term-dock.ts";
+import { TermDock, type TermDockHost, termAiOf } from "./term-dock.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
