@@ -2490,8 +2490,8 @@ export class App {
         // 自定义工作流：断线重连后重新要一次列表（上一次可能没发出去，或文件已在别处改过）。
         this.workflowStoreAsked = "";
         if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
-        // D154：桥上的 build 换了，页面里的 JS 还是旧的 —— 提示刷新，不自动 reload。
-        if (typeof msg.buildId === "string") this.checkBuild(msg.buildId);
+        // D154：桥上的 build 换了，页面里的 JS 还是旧的 —— 提示刷新，不自动 reload。webBuildId 是桥当前对外给的 bundle 的 id（D497），旧桥没有就看 buildId。
+        if (typeof (msg.webBuildId ?? msg.buildId) === "string") this.checkBuild(String(msg.webBuildId ?? msg.buildId));
         // D113: a dropped socket mid-stream would leave the ⟳ spinning forever (the flags gate the
         // next request), so a fresh connection forgets them and asks again.
         this.extInvLoading = false;

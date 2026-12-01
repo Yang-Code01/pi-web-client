@@ -320,6 +320,12 @@ assert.equal(noChangeHit({ ...ok, distExists: false }), null, "dist 没了就不
 assert.equal(noChangeHit({ ...ok, stashPending: true }), null, "本地还留着上一轮的 stash：不短路");
 assert.equal(noChangeHit({ ...ok, buildSha: "dev" }), null, "dev 构建不算任何提交");
 assert.equal(noChangeHit({ ...ok, targetSha: "" }), null, "不知道目标 sha 就不猜");
+// 磁盘是新的、跑的还是旧脑（上一轮编好了但换脑失败）：必须继续走完换脑，不能说「已是最新」。
+assert.match(noChangeHit({ ...ok, runningId: "f4148e95-aaaa" }), /f4148e95/, "跑的与磁盘都是目标：跳过");
+assert.equal(noChangeHit({ ...ok, runningId: "0badc0de-aaaa" }), null, "磁盘已是目标、脑还是旧的：要继续");
+assert.equal(noChangeHit({ ...ok, runningId: "" }), null, "传了空串 = 不知道谁在跑：不短路");
+assert.equal(noChangeHit({ ...ok, runningId: "0.3.1" }), null, "版号当 id（没 dist 跑源码）不算任何提交");
+assert.equal(noChangeHit({ ...ok, buildSha: "0badc0de-x", runningId: "f4148e95-aaaa" }), null, "脑是目标但磁盘不是：下次重启会载错产物，也要编");
 
 // ------------------------------------------------- ⑫ 按改动文件决定编哪几个包
 
@@ -345,6 +351,19 @@ assert.ok(
   "「已是最新」的判断要在 stash 之前，否则省的只是编译那一段",
 );
 assert.ok(/\.\.\.changedPackages\(|changedPackages\(/.test(workerSrc), "worker 要按改动文件选包");
+// 「已是最新」比的是正在跑的脑：两个起 worker 的地方都要传 --running，worker 要交给 noChangeHit。
+assert.ok(/runningId:\s*RUNNING/.test(workerSrc), "worker 要把 --running 交给 noChangeHit");
+for (const name of ["hotdeploy.ts", "host.ts"]) {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", name), "utf8");
+  assert.ok(/args\.push\("--running"/.test(src), `${name} 起 worker 时要传 --running`);
+}
+// 按包编译后页面拿自己 bundle 的 id 比：只编 bridge 时 id 已经换了，web 的没换。
+const buildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "build.mjs"), "utf8");
+assert.ok(/targets\.includes\("web"\) \? id : previousWebId\(\)/.test(buildSrc), "没编 web 时 webId 沿用上一份");
+const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
+assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
+const appSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "src", "app.ts"), "utf8");
+assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSrc), "页面先看 webBuildId");
 
 // ------------------------------------------------- ⑬ 有壳时面板看谁的记录
 {

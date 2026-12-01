@@ -26,12 +26,6 @@ import path from "node:path";
 const root = path.resolve(import.meta.dirname, "..");
 const PACKAGES = ["bridge", "peer", "web"];
 
-function argOf(name) {
-  const i = process.argv.indexOf(name);
-  const v = i >= 0 ? process.argv[i + 1] : undefined;
-  return v && !v.startsWith("--") ? v : undefined;
-}
-
 /** `--only a,b` 与多次 `--only a --only b` 都认。 */
 function onlyTargets() {
   const picked = [];
@@ -128,11 +122,26 @@ if (failed.length) {
 
 // 写在 tsc 之后：tsc 不清理 dist，但 build-id 必须描述这次产物。
 // 只编 web/peer 时也要写：热部署靠它知道「正在跑的是哪个提交」。
+// `webId` 单独记：web 的 id 是 vite 编译时嵌进 bundle 的，这次没编 web 就还是上一份的。
+// 桥把它当 `webBuildId` 发给页面，页面拿它和自己的 `__BUILD_ID__` 比——拿 `id` 比的话，
+// 只编 bridge 之后两边永远对不上，「服务已更新，刷新后生效」刷新也消不掉。
+const idFile = path.join(root, "bridge", "dist", "build-id.json");
+function previousWebId() {
+  try {
+    const prev = JSON.parse(fs.readFileSync(idFile, "utf8"));
+    // 旧格式没有 webId：那时候每次都是三包一起编（或只编 bridge 做测试），`id` 是最接近的猜测。
+    const v = typeof prev.webId === "string" && prev.webId ? prev.webId : prev.id;
+    return typeof v === "string" && v ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const webId = targets.includes("web") ? id : previousWebId();
 if (fs.existsSync(path.join(root, "bridge", "dist"))) {
   try {
     fs.writeFileSync(
-      path.join(root, "bridge", "dist", "build-id.json"),
-      JSON.stringify({ id, sha, at: new Date().toISOString() }, null, 2) + "\n",
+      idFile,
+      JSON.stringify({ id, sha, ...(webId ? { webId } : {}), at: new Date().toISOString() }, null, 2) + "\n",
     );
   } catch (e) {
     console.error(`写 bridge/dist/build-id.json 失败：${e.message}`);

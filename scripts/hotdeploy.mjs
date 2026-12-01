@@ -36,6 +36,11 @@ const PORT = Number(argOf("--port", process.env.PI_WEB_PORT || 7864));
 const STASH = process.argv.includes("--stash");
 /** full = 老路子（自己杀桥、自己起进程）；brain = 只拉代码 + 编译，换脑交给壳（#634）。 */
 const MODE = argOf("--mode", "full");
+/**
+ * 正在跑的脑的 build id（起 worker 的人传）。没带这个开关 = 旧调用方，只看磁盘；
+ * 带了但是空值 = 不知道谁在跑，不短路。
+ */
+const RUNNING = process.argv.includes("--running") ? argOf("--running", "") : undefined;
 /** 与前端 STEPS 里的「恢复本地改动」一致。 */
 const RESTORE_STEP = 3;
 // 拉起来的子进程必须落在我们盯着的端口上，否则它去抢 7864，我们永远等不到自己那个端口。
@@ -442,7 +447,7 @@ function fetchOrigin() {
   log(`代理候选 ${proxies.length} 个`, proxies.join("、") || "（没读到）");
   // 只能顶替 GitHub 的 HTTPS 远程：origin 是 SSH 或别的宿主时这条路没意义（D377）。
   const insteadOf = ssh443InsteadOf(String(git(["remote", "get-url", "origin"]).stdout ?? ""));
-  // 上次走通的路排最前：本机 GitHub 直连常年不通，每次都从直连开始就是白等 4~20s（D4xx）。
+  // 上次走通的路排最前：本机 GitHub 直连常年不通，每次都从直连开始就是白等 4~20s（D497）。
   const remembered = readRoute(ROUTE);
   const steps = orderCandidates(remembered, { proxies, ssh: Boolean(insteadOf) });
   if (remembered && steps[0].kind !== "direct") {
@@ -473,10 +478,19 @@ function fetchOrigin() {
 }
 function occupiedBy(branch) {
   const out = git(["worktree", "list", "--porcelain"]).stdout ?? "";
+  // 比真实路径：Windows 临时目录常是 8.3 短名（`YANGQM~1.HYR`），git 给的是长名，只比字面会把自己当成别人。
+  const real = (p) => {
+    try {
+      return fs.realpathSync.native(p).toLowerCase();
+    } catch {
+      return path.resolve(p).toLowerCase();
+    }
+  };
+  const self = real(REPO);
   let cur = "";
   for (const line of String(out).split(/\r?\n/)) {
     if (line.startsWith("worktree ")) cur = line.slice("worktree ".length);
-    else if (line.trim() === `branch refs/heads/${branch}` && path.resolve(cur).toLowerCase() !== path.resolve(REPO).toLowerCase()) {
+    else if (line.trim() === `branch refs/heads/${branch}` && real(cur) !== self) {
       return cur;
     }
   }
@@ -605,6 +619,7 @@ async function main() {
   const skip = noChangeHit({
     targetSha: target,
     buildSha: running,
+    runningId: RUNNING,
     distExists: fs.existsSync(path.join(REPO, "bridge", "dist")),
     stashPending: Boolean(prevStash),
   });

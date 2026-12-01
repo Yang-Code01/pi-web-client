@@ -10021,3 +10021,8 @@ if (stop >= 0) {
 fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6–1.8s（直连不通时先撞 4s 就换代理，而不是 20s）。
 
 **验证**：`npm run test:hotdeploy` —— `hotdeploy-unit` 新增 ⑨直连常量区间 ⑩路线记忆/路线文件 ⑪buildSha + noChangeHit ⑫changedPackages + 三条 worker 源码守卫；`hotdeploy-stash-unit` ① 改成「只暂存已跟踪改动」（断言 stash 里只有 `a.txt`、`new.txt` 与 4096B 的假模型文件原地不动）、⑤ worker 端到端「已是最新」（`--stash` 起，断言没编译、没造 stash、本地改动没被动、`result === "nochange"`）。回归：`npm run typecheck` 全绿（含 `i18n-check`、`size-budget`）。换脑那一步也在隔离测试环境里真跑过一轮（壳 `stage: switched`、`/healthz` 里新脑 `ready: true`、全流程 17.5s）；剩下只在 7864 上记一次生产计时。
+
+**评审后补的三条**：
+- **按包编译后 web 的 id 单独记**：web 的 build id 是 vite 编译时嵌进 bundle 的，只编 bridge 时 `build-id.json` 的 `id` 换了、bundle 里的没换，页面会一直弹「服务已更新，刷新后生效」，刷新也消不掉。现在 `build-id.json` 多一个 `webId`（编了 web 才更新，否则沿用上一份），桥在 hello 里带 `webBuildId`，页面拿它比（旧桥没有就退回 `buildId`）。
+- **「已是最新」也要看正在跑的脑**：只看磁盘上的 `build-id.json`，上一轮编好但换脑失败时会被永远判成「已是最新」。bridge / 壳起 worker 时用 `--running` 传当前脑的 build id，`noChangeHit` 要求磁盘和在跑的都是目标才短路；传了空值（壳里还没有脑）就不短路，没带这个开关的旧调用方才只看磁盘。
+- `occupiedBy` 改成比较真实路径：Windows 临时目录常是 8.3 短名，git 给长名，只比字面会把自己当成「被别处检出」（`hotdeploy-stash-unit` 在这类机器上因此挂在 step 1）。

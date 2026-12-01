@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJsonChecked } from "./paths.ts";
 import { brainLink } from "./brainlink.ts";
+import { BUILD_ID } from "./build-id.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** `bridge/dist/hotdeploy.js` → 仓库根。桥在哪个检出里跑，热部署就管哪个检出。 */
@@ -400,6 +401,8 @@ async function startRun(req: http.IncomingMessage, res: http.ServerResponse, ctx
     const fd = fs.openSync(LOG, "a");
     const args = [WORKER, "--dir", REPO, "--branch", branch, "--port", String(ctx.port)];
     if (stash) args.push("--stash");
+    // 「已是最新」比的是本进程的 build id，不只是磁盘上的：编好但没换上去时两者不同。
+    args.push("--running", BUILD_ID);
     const child = spawn(process.execPath, args, {
       cwd: REPO,
       detached: true,

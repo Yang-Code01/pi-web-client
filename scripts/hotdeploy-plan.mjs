@@ -28,13 +28,21 @@ export function buildSha(buildId) {
  * - `distExists`：dist 被删/没构建过时，build-id 可能还留着旧值，跳过就等于部署了个空壳。
  * - `stashPending`：上一轮失败留下的 stash 还没恢复，先让流程走完（它会报恢复失败），别悄悄跳过。
  * - 只比前缀：build id 里存的是 `rev-parse --short`，目标 sha 是全长，`startsWith` 才是对的比较。
+ * - `runningId`：**正在跑的脑**的 build id（bridge 起 worker 时用 `--running` 传下来）。
+ *   磁盘上的 `build-id.json` 只说明「编好了什么」，不说明「换上去了没有」：上一轮编译成功、
+ *   换脑失败时磁盘已是新 sha、跑的还是旧脑，只看磁盘会把这种情况永远判成「已是最新」。
+ *   所以给了 `runningId` 就要求它和磁盘**都**是目标；没给（旧调用方）才只看磁盘。
  */
-export function noChangeHit({ targetSha, buildSha: running, distExists, stashPending }) {
+export function noChangeHit({ targetSha, buildSha: running, runningId, distExists, stashPending }) {
   if (!distExists || stashPending) return null;
   const want = String(targetSha ?? "").trim().toLowerCase();
   const have = buildSha(running);
   if (!want || !have) return null;
   if (!want.startsWith(have)) return null;
+  if (runningId !== undefined) {
+    const live = buildSha(runningId);
+    if (!live || !want.startsWith(live)) return null;
+  }
   return `${have} 已经在跑，跳过构建`;
 }
 

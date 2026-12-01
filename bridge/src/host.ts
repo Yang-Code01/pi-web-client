@@ -858,6 +858,9 @@ async function main(): Promise<void> {
     const args = [path.join(root, "scripts", "hotdeploy.mjs"), "--mode", "brain", "--port", String(port)];
     if (branch) args.push("--branch", branch);
     if (stash) args.push("--stash");
+    // 「已是最新」要比的是正在跑的脑，不是磁盘上的产物：上一轮编好了、换脑失败时两者不一样。
+    // 没有脑（传空串）就不短路。
+    args.push("--running", brain?.buildId ?? "");
     log(`部署开始：node ${args.join(" ")}`);
     const child = spawn(process.execPath, args, {
       cwd: root,
