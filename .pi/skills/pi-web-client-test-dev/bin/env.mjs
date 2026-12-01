@@ -16,8 +16,15 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 
-const HOME = path.join(os.homedir(), ".pi", "agent", "state", "pi-web-test-dev");
+// state 根目录：默认 ~/.pi/agent/state/pi-web-test-dev；设了 PI_TEST_STATE_DIR 就用它（换盘 / 换机器时自己决定放哪）。
+const HOME = resolveStateHome();
 const REGISTRY = path.join(HOME, "instances.json");
+
+function resolveStateHome() {
+  const override = process.env.PI_TEST_STATE_DIR?.trim();
+  if (override) return path.resolve(override);
+  return path.join(os.homedir(), ".pi", "agent", "state", "pi-web-test-dev");
+}
 const BASE_FIRST = 17864;
 const BASE_LIMIT = 18600;
 const PASSPHRASE = "test";
@@ -457,6 +464,7 @@ async function cmdStart(opts) {
 }
 
 function cmdList() {
+  say(`state 根目录：${HOME}`);
   const reg = readRegistry();
   if (!reg.instances.length) {
     say("没有在跑的测试实例。");

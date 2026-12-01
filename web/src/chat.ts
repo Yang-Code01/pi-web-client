@@ -1419,6 +1419,8 @@ export class ChatView {
    * #197 / D178: 用户气泡上那枚状态徽标，三种说法：
    *   `booting` → 「正在启动 pi…」：桥收下了，还没交给 pi；
    *   `failed`  → 「没发出去」+ 一颗「重试」（#200）：文本还在、可复制，点重试先把 pi 拉起来再补发；
+   *   `unconfirmed` → 「没等到确认」（D488）：帧发出去了、pi 那边没回执，可能排进了队列也可能没有；
+   *                 这条不给「重试」（会双发），要拿回去就点「退回输入框」。
    *   最后一条 + 运行态 → 「处理中…」：这一枚是推出来的，不写进协议，多端各自算出来都一样。
    * 交给 pi 之后徽标就不见了，本轮结束同样消失。
    */
@@ -1431,6 +1433,7 @@ export class ChatView {
       let state = "";
       if (entry.item.pending === "booting") state = "booting";
       else if (entry.item.pending === "failed") state = "failed";
+      else if (entry.item.pending === "unconfirmed") state = "unconfirmed";
       else if (entry === last && this.running) state = "running";
       let badge = who.querySelector<HTMLElement>(".msg-pending");
       if (!state) {
@@ -1441,7 +1444,7 @@ export class ChatView {
         badge = el("span", "msg-pending");
         who.append(badge);
       }
-      badge.className = state === "failed" ? "msg-pending failed" : "msg-pending";
+      badge.className = state === "failed" ? "msg-pending failed" : state === "unconfirmed" ? "msg-pending unconfirmed" : "msg-pending";
       if (state === "failed") {
         const retry = el("button", "msg-retry", tr("重试")) as HTMLButtonElement;
         retry.type = "button";
@@ -1452,6 +1455,14 @@ export class ChatView {
         back.title = tr("把这条没发出去的消息放回输入框");
         back.onclick = () => this.onWithdraw?.();
         badge.replaceChildren(el("span", "", tr("没发出去")), retry, back);
+        continue;
+      }
+      if (state === "unconfirmed") {
+        const back = el("button", "msg-retry", tr("退回输入框")) as HTMLButtonElement;
+        back.type = "button";
+        back.title = tr("把这条消息从桥那边拿回输入框；pi 若已经排上，也一并撤掉");
+        back.onclick = () => this.onWithdraw?.();
+        badge.replaceChildren(el("span", "", tr("没等到确认")), back);
         continue;
       }
       const label = state === "booting" ? tr("正在启动 pi…") : tr("处理中…");

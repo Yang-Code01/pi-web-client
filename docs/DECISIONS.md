@@ -9856,6 +9856,42 @@ if (stop >= 0) {
 
 **验证。** `bridge/tests/skill-compat-unit.mjs` 26 条（只写 Skill 工具才注入、两个名字换成真实路径、教的是 read、正文没提就一个字节不加、非 `/skill:` 不动、开关关掉不动、反引号写法、首字母大写名字、命名空间写法按最后一段找、散文引号词不误判、没装到时给通用说明、用户自己打的字在前、`stripSkillCompat` 两种还原 + 引用同一句开头却不属桥补的两种情形（不以空行开段 / 不以 `）` 收尾）都不剥、注入段不进气泡、开关读设置四种情形）挂在 `npm run test:skill-compat`。`npm run typecheck`（tsc + i18n 4736 键 × 3 语 + viewport 守卫 + 单元测试）绿。
 
+## D488 「运行中再发一句」不再只回一句英文：桥认不出这一轮在跑时，照 pi 的话按插话重发（用户 2026-11-30 报「agent 正在处理时又发了一句，页面只弹出 `Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.`，消息既没发出去、也没排队」）
+
+**现状。** 桥的「这一轮在跑」只有一个来源：pi 的 `agent_start` 事件（`bridge/src/sessions.ts` 的 `state.running`）。它可能对不上：换脑接管、壳重启后桥重新拉起 `pi --mode rpc` 并接手一轮、桥接手不归它起的 pi、`agent_start` 正好落在两次连接之间。这时页面发下一句，桥按 `running === false` 裸发 `prompt`；pi 的 `_preparePrompt` 在 `isStreaming` 时抛 `Agent is already processing…`（`_isAgentRunActive` 在 `agent.prompt()` 之前就已置真），RPC 把它变成 `success:false` 的 response，`RpcChild.request` 因此 **reject**。
+
+`prompt()` 里本来就有一条「already processing → `setState({running:true})` → 按 `steer` 重发」的兜底，但它只认 `{ disposition: "handled", error }` —— 那种形状只有 pi 自己把一条就地处理掉并报错时才有，而「运行中裸发」走的是 reject。兜底因此是死代码，错误冒到 `bridge/src/index.ts` 的统一 catch，变成 `{ type: "notice", level: "error" }`：整页居中一行英文，消息既没发出去也没进队列。启动泵 `pumpBootQueue` 里同一处误判更糟 —— 它把拒绝 catch 成「进程死了」，把这条标红成 `pending: "failed"`。
+
+**决定。**
+
+- 抽 `Session.sendPrompt(message, userId, text, behavior, rpc)`：发一帧 prompt；**catch 到 `/already processing/i` 且这条原本没带 `streamingBehavior`** 时，`setState({ running: true })`（纠正桥自己的状态）、把这条登记进 `queuedUser`、再发一次并带上 `streamingBehavior: behavior`（Enter = `steer`、Alt+Enter = `followUp`，沿用发送时按下的那个键）。
+- 重发仍被判 `already processing` 时换中文提示；**等满 `PROMPT_ACK_MS`（60 秒）没回执的抛 `PromptUnconfirmed`** —— 帧已经写进管道，这条可能已经在 pi 的队列里，跟「pi 明确拒收」不是一回事；其它错误照旧上抛。
+- `prompt()` 与 `pumpBootQueue` 都走这一个入口。泵里不再把「pi 回绝」当「进程死了」：`rpc` 还活着就按 `refused` 标红、可重试；只有 `rpc.alive` 变假才 `failBoot(..., "boot")`。
+- **泵里 `PromptUnconfirmed` 单独一路**（评审意见 #804 第 1 条）：不标红、不进 `bootFailed`（「重试」会原样再发一条，用户一点就是两条），发一句 warn「没等到 pi 确认，先看右栏的队列」；同时**停泵**，剩下的留在 `bootQueue`，等 `agent_start` / `agent_settled` 那两次 flush 再交 —— 否则后面几条会绕过这条命运未卜的消息先到。
+- **停泵得真停下**（评审意见 #804 第 2 轮）：只 `return` 不够，`flushBootQueue` 的 `finally` 在看 `state.running` 为真时会立刻把泵再拉起来 —— 那一轮正在跑时，剩下的照样当场发出去，`running` 卡着不落时还会把整队逐条按 60 秒烧掉。加一道闸 `bootHold`：命中那一路就置真，`finally` 只在 `!bootHold` 时才重跑泵；放下它的只有真信号（`agent_start`、`agent_settled`、`get_state` 落地、用户点「重试」），四处统一走 `resumeBootQueue()`。
+- **命运未卜那条得留在桥的账上**（评审意见 #804 第 3 轮）：最初那一路把它从 `bootQueue` 摘掉又不进 `bootFailed`，非插话情形连 `queuedUser` 都没登记 —— 撤回（#199）、重试（#200）、`keepUnsentBubbles`（#201）三处都认不出它，气泡的 `pending` 还先被改成 `sent`（客户端对 `sent` 不画徽标，看着像已送达）；pi 随后退出、tail 重读磁盘就把这个气泡吞掉，文本彻底回不来。现在这条带 `unsure` 记号**放回 `bootQueue` 队首**、气泡挂 `pending: "unconfirmed"`（「没等到确认」，一颗「退回输入框」、没有「重试」）：泵走到它就停（`while` 开头看一眼队首），撤回会把文本退回编辑器、pi 退出时它跟着整队转进 `bootFailed`、读回磁盘时 `keepUnsentBubbles` 认得出它。信号真来了（`resumeBootQueue`）才把它从队列里摘走、气泡改回 `sent` —— 那时它要么已经在 pi 那边，要么就是没送到，D488 的取舍是宁可不重发。
+- `prompt()` 正常路径补上「`disposition !== "queued"` 就 `unqueueUser`」（原来只在重发路径里做，会留下陈旧条目，撤回时多退一条进编辑器）。
+
+**为什么不是「桥定时问 pi 还在不在跑」。** `get_state` 里其实有 `isStreaming`（`rpc-mode.js` 的 `isStreaming: session.isStreaming`），但桥只在启动/接管时问一次 `get_state`，`absorbState` 也不收这一列；要拿它判「这一瞬间在不在跑」得先改成轮询，窗口期里多花一个往返、还可能撞上同一瞬间。真正的信号 pi 已经在拒绝里给了（「你该带 `streamingBehavior`」），照它说的重发一次就够；顺手把 `isStreaming` 吸收进 `state.running` 是另一张票。
+
+**代价 / 可改。** ①判据是错误文本里出现 `already processing`，pi 改文案就失效 —— 那也只是退回「报错」的旧行为，不会误发；改文案时要同步 `bridge/src/sessions.ts` 里那两处正则与 `bridge/tests/prompt-desync.mjs`。②重发那一刻这一轮可能刚好结束：pi 会单开一轮（`disposition: "started"`），这条仍按「插话」语义发出，人看到的是消息照常出现，`unqueueUser` 把它从右栏队列里摘掉。③只覆盖 `prompt`；`abortBash` / `compact` 等命令没有同类语义。④「命运未卜」那一路宁可不重发：pi 真没排进去时，后面几条要等下一个 `agent_start` / `agent_settled` 才补，而那条本身没有「重试」可点，只有「退回输入框」与 pi 退出后的自动标红 —— 靠那句提示让人自己看右栏决定；它其实排进 pi 队列时，撤回会把 `clear_queue` 交回来的同一句按正文去重，只还一次。`PROMPT_ACK_MS` 能压短只是为了测。
+
+**验证。** `bridge/tests/fixtures/fake-pi.mjs` 新开 `FAKE_PI_HIDE_START=1`（跑起来但不发 `agent_start`，把窗口钉住），`bridge/tests/prompt-desync.mjs` 复现：修复前页面上正好是那句英文、桩 pi 只收到一次被拒的记录；修复后第二句带 `behavior: "steer"` 交付、队列表里有它、没有 notice、桥的 `running` 被纠正为真。回执超时那一路由 `bridge/tests/prompt-unconfirmed.mjs` 钉住（桩 pi 的 `HOLD` 压 1.5 秒回执 + `PI_WEB_PROMPT_ACK_MS=300`，启动窗口里连发两句）：绿的时候是一句 warn「没等到确认」、气泡不标红、第一条只收到一次、第二条等这一轮真开了才带 `steer` 补上；把泵里那一路分支短路掉再跑，7 条断言全红（正是评审说的那两条：反着说的提示 + 标红可重试，以及后面那条抢跑成裸发）。
+
+「停泵之后又被 `finally` 拉起来」由该测试的 D 段钉住：新会话里连发三条，第一条用桩 pi 的 `STAY`（那一轮撑 800ms，回执窗口 300ms 落在这一轮中间 —— 超时那一刻 `running` 是真的），第二条 `HOLD` 压过窗口；断言第二条的 warn 落地 250ms 后第三条**还没**交给 pi，之后靠 `agent_settled` 那道真信号补上、且只补一次。把 `bridge/dist/sessions.js` 里 `!this.bootHold` 那道闸摘掉重跑，正好红在这条断言上。
+「命运未卜那条不能凭空消失」由同一测试的 E 段钉住：新会话里只裸发一条 `HOLD`（没有插话标记，`running` 为假），断言 warn 之后气泡是 `pending: "unconfirmed"`；再把这条会话的桩 pi 杀掉，断言同一个气泡转成 `failed`、文本还在 —— 这正是「从 `bootQueue` 掉出去、随后被 tail 读丢」的那个洞。把泵里 `next.unsure = true; this.bootQueue.unshift(next);` 与 `markUserPending(next.id, "unconfirmed")` 摘掉重跑，E 段两条断言全红（并多等 15 秒等一个永远不来的 `failed` 气泡）。
+
+
+## D489 终端「管理员」在网页里开标签，不再弹桌面窗口（用户 2026-12-01 截图：点「管理员」多出一个系统的 Administrator PowerShell，工作目录还是 system32，「不能在本工程里面管理」）
+
+**决定**：「管理员」发 `term.open { admin: true }`。桥（未提权）开一条一次性命名管道 `\.\pipe\pi-web-term-<随机>`，用 `Start-Process -Verb RunAs -WindowStyle Hidden` 拉起 `bridge/src/term-elevated-host.ts`（提权，只弹 UAC、不出控制台窗口）；中转进程连回管道、先报 token 握手，再自己用 node-pty 起 shell，输入输出按行 JSON 转发。桥把它当普通标签（`Terminals.openAdmin`），页面上标「管理员」徽标，沿用当前标签的 shell 与目录。
+
+**为什么**：Q-008 的结论「未提权的父进程接管不了提权子进程的控制台」仍然成立，但那只排除了「桥直接 spawn 提权 shell」；让提权的一方自己持有 ConPTY、只把字节流交回来，就绕开了这条限制（gsudo 同一思路）。管道断了中转进程杀掉 shell 自己退出，关标签 / 桥退出不留孤儿。UAC 点取消时启动器退出码 1223，立刻报错，不干等（超时上限 2 分钟）。
+
+**没变的**：右键「以管理员运行」脚本（`open.script`）仍是桌面窗口（`openConsole`）；旧页面发的 `term.elevate` 桥照旧接。
+
+**边界**：管道名与 token 只在启动时出现，同一用户的其他中等完整性进程理论上能抢先连 / 读命令行 —— UAC 本来就不是安全边界，这里不加更重的认证。守卫：`bridge/tests/term-elevated-unit.mjs`（不弹 UAC，换掉 launch 验协议 + 真跑一次去掉 RunAs 的启动脚本），`probes/round14-admin.mjs`（页面发 admin `term.open`、出现带徽标的标签、不再发 `term.elevate`）。
+
 ## D491 右栏页签改成注册表 + 三态可见性，新增「工作流」页签（用户 2026-11-30「右栏面板做成动态设置……再加入一个工作流」「先做几套原型设计」）
 
 **现状。** 右栏顶部那排页签在 `web/src/app.ts` 的 `drawQueue()` 里写死四颗（需要你 / 执行 / 浏览器 / 代码评审），四颗永远都在，设置里没有开关；窄到 220px 时五颗中文标签放不下。仓库里也没有「工作流」这个概念：用户得自己记得 Matt Pocock 那套技能走到哪一步。

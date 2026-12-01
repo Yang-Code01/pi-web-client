@@ -3861,7 +3861,7 @@ export class App {
         if (!msg.sessionId || msg.sessionId === this.currentId) this.chat.add({ id: `n:${Date.now()}:${Math.random()}`, kind: "notice", text: msg.code ? errText(msg) : msg.text, level: msg.level ?? "info" });
         break;
       case "term.opened": {
-        this.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""));
+        this.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true);
         break;
       }
       case "term.list": {
@@ -3873,7 +3873,7 @@ export class App {
       }
       case "term.replay": {
         const id = String(msg.id ?? "");
-        const view = this.termTabs.get(id) ?? this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""));
+        const view = this.termTabs.get(id) ?? this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true);
         // Replay is the whole buffer: reset first or a reconnect appends the history twice.
         view.term.reset();
         view.term.write(String(msg.data ?? ""));
@@ -24318,12 +24318,18 @@ export class App {
     more.title = tr("再开一个终端（最多 4 个），可选 shell");
     more.onclick = () => this.openShellMenu(more);
     const admin = el("button", "term-btn", tr("管理员")) as HTMLButtonElement;
-    admin.title = tr("给当前标签开一个管理员 PowerShell 窗口（提权进程的输出浏览器接管不了，所以它在桌面上）");
+    admin.title = tr("在这里再开一个管理员终端标签（弹一次 UAC，点「是」后就在网页里用）");
     admin.onclick = () => {
       const active = this.termActive ? this.termTabs.get(this.termActive) : null;
-      // Q-023: without admin:true the bridge never added -Verb RunAs, so this opened a plain shell
-      // under an "管理员" label. The flag is the whole point of the button.
-      this.act(() => this.socket.send({ type: "term.elevate", cwd: active?.cwd ?? this.session?.cwd ?? "", admin: true }));
+      // 管理员终端也是网页里的一个标签：桥用 UAC 拉起提权的中转进程，经管道把 shell 转回来，
+      // 不再在桌面上另开一个窗口。沿用当前标签的 shell 与目录。
+      const shell = active ? this.termShells.find((s) => s.label === active.shell)?.id : undefined;
+      const cwd = active?.cwd || this.session?.cwd || "";
+      this.act(() => {
+        this.termWantAt = Date.now();
+        this.socket.send({ type: "term.open", admin: true, cols: 100, rows: 26, cwd, ...(shell ? { shell } : {}) });
+        this.flashToast(tr("等你在 UAC 里点「是」……管理员终端会作为新标签出现在这里"), false, 6000);
+      });
     };
     // D92: 收起 ≠ 关掉。这颗把视图藏起来，shell 继续跑；要真结束，用标签上的 × 或「关闭」。
     const min = el("button", "term-btn min-btn", tr("－")) as HTMLButtonElement;
@@ -24379,7 +24385,7 @@ export class App {
     for (const view of this.termTabs.values()) view.term.options.theme = palette;
   }
 
-  private addTermTab(id: string, shell: string, cwd: string): TermTab {
+  private addTermTab(id: string, shell: string, cwd: string, admin = false): TermTab {
     const existing = this.termTabs.get(id);
     if (existing) return existing;
     const dock = this.ensureTermDock();
@@ -24410,7 +24416,11 @@ export class App {
 
     const tab = el("button", "term-tab") as HTMLButtonElement;
     tab.dataset.id = id;
-    tab.title = cwd ? `${shell} · ${cwd}` : shell;
+    tab.title = (cwd ? `${shell} · ${cwd}` : shell) + (admin ? ` · ${tr("管理员")}` : "");
+    if (admin) {
+      tab.classList.add("term-tab-admin");
+      tab.append(el("span", "term-tab-admin-mark", tr("管理员")));
+    }
     tab.append(el("span", "term-tab-label", name));
     const kill = el("span", "term-tab-x", "×");
     kill.title = tr("关掉这个终端");

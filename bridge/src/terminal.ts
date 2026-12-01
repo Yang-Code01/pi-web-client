@@ -10,13 +10,18 @@
  * - a shell is a child of this process: it keeps working across a page reload (the buffer is
  *   replayed on `attach`) but never survives the bridge.
  *
- * Elevation (Q-008) is deliberately *not* done by piping into an elevated process — Windows cannot
- * redirect the console of an elevated child, so that path only ever produced a dead terminal. The
- * elevated case opens a real console window on the desktop instead (see `elevatedShell`).
+ * Elevation: Windows cannot hand a non-elevated parent the console of an elevated child, so an
+ * admin tab is not spawned here directly. The bridge opens a one-off named pipe and lets UAC start
+ * `term-elevated-host` elevated; that process spawns the shell under its own ConPTY and relays it back
+ * over the pipe (see `spawnElevated`). To the page it is just another tab, marked `admin`.
+ * `openConsole` (a real desktop window) is still used for "run this script as administrator".
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import net from "node:net";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
 
@@ -31,12 +36,22 @@ export interface OpenedTerm {
   cwd: string;
   cols: number;
   rows: number;
+  /** Runs elevated (through `term-elevated-host`). */
+  admin?: boolean;
+}
+
+/** What a tab drives: a local pty, or the pipe to an elevated host. */
+export interface TermProc {
+  write(data: string): void;
+  resize(cols: number, rows: number): void;
+  kill(): void;
 }
 
 interface Term {
-  proc: pty.IPty;
+  proc: TermProc;
   shell: string;
   cwd: string;
+  admin: boolean;
   /** Recent output, replayed when the page reconnects. */
   buf: string;
 }
@@ -91,6 +106,15 @@ function pickShell(wanted?: string): ShellChoice | null {
   return all.find((s) => s.id === wanted) ?? all[0] ?? null;
 }
 
+/** The environment a shell starts with: the bridge's own, minus pi's private `PI_*` keys. */
+function shellEnv(): Record<string, string> {
+  const env = { ...process.env } as Record<string, string>;
+  for (const key of Object.keys(env)) if (key.startsWith("PI_") || env[key] === undefined) delete env[key];
+  env.TERM = "xterm-256color";
+  env.COLORTERM = "truecolor";
+  return env;
+}
+
 function resolveCwd(wanted: string | undefined): string {
   if (wanted) {
     try {
@@ -113,7 +137,7 @@ export class Terminals {
   }
 
   list(): OpenedTerm[] {
-    return [...this.terms].map(([id, term]) => ({ id, shell: term.shell, cwd: term.cwd, cols: 0, rows: 0 }));
+    return [...this.terms].map(([id, term]) => ({ id, shell: term.shell, cwd: term.cwd, cols: 0, rows: 0, ...(term.admin ? { admin: true } : {}) }));
   }
 
   /** What the ＋ menu offers. */
@@ -124,17 +148,14 @@ export class Terminals {
   open(opts: { cols?: number; rows?: number; cwd?: string; shell?: string }):
     | OpenedTerm
     | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
-    if (this.terms.size >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
+    if (this.terms.size + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
     const picked = pickShell(opts.shell);
     if (!picked) return { error: "这台电脑上没找到可用的 shell", errCode: "term_no_shell" };
     const { file, args, label } = picked;
-    const env = { ...process.env } as Record<string, string>;
-    for (const key of Object.keys(env)) if (key.startsWith("PI_") || env[key] === undefined) delete env[key];
-    env.TERM = "xterm-256color";
-    env.COLORTERM = "truecolor";
+    const env = shellEnv();
 
     let proc: pty.IPty;
     try {
@@ -142,19 +163,81 @@ export class Terminals {
     } catch (err) {
       return { error: `启动终端失败：${(err as Error).message}`, errCode: "term_spawn_failed", errParams: { p1: (err as Error).message } };
     }
+    const { id, onData, onExit } = this.register(proc, label, cwd, false);
+    proc.onData(onData);
+    proc.onExit(({ exitCode }) => onExit(exitCode));
+    return { id, shell: label, cwd, cols, rows };
+  }
+
+  /**
+   * An administrator tab inside the page (not a desktop window): UAC once, then the elevated host
+   * relays the shell over a pipe. Resolves after the user answered UAC and the shell started.
+   */
+  async openAdmin(
+    opts: { cols?: number; rows?: number; cwd?: string; shell?: string },
+    elevate: typeof spawnElevated = spawnElevated,
+  ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
+    if (process.platform !== "win32" && elevate === spawnElevated) return { error: "管理员终端只支持 Windows", errCode: "term_admin_unsupported" };
+    if (this.terms.size + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
+    const cols = clamp(opts.cols ?? 100, 20, 400);
+    const rows = clamp(opts.rows ?? 30, 5, 200);
+    const cwd = resolveCwd(opts.cwd);
+    const picked = pickShell(opts.shell);
+    if (!picked) return { error: "这台电脑上没找到可用的 shell", errCode: "term_no_shell" };
+    // Output can arrive between "the host is ready" and "the tab is registered": hold it until then.
+    let sink: { onData: (d: string) => void; onExit: (code: number) => void } | null = null;
+    const early: string[] = [];
+    let earlyExit: number | null = null;
+    this.starting += 1;
+    let res: TermProc | { error: string };
+    try {
+      res = await elevate(
+        { file: picked.file, args: picked.args, cwd, cols, rows, env: shellEnv() },
+        {
+          onData: (d) => {
+            if (sink) sink.onData(d);
+            else early.push(d);
+          },
+          onExit: (code) => {
+            if (sink) sink.onExit(code);
+            else earlyExit = code;
+          },
+        },
+      );
+    } finally {
+      this.starting -= 1;
+    }
+    if ("error" in res) return { error: res.error, errCode: "term_admin_failed", errParams: { p1: res.error } };
+    const reg = this.register(res, picked.label, cwd, true);
+    sink = reg;
+    for (const d of early) reg.onData(d);
+    // 先让调用方广播 term.opened，再报退出：否则 term.exit 发给一个页面还不认识的 id 被丢掉，
+    // 随后的 term.opened 会画出一个已经死了、却不显示「已退出」的幽灵标签。
+    const exitedEarly = earlyExit;
+    if (exitedEarly !== null) setImmediate(() => reg.onExit(exitedEarly));
+    return { id: reg.id, shell: picked.label, cwd, cols, rows, admin: true };
+  }
+
+  /** Admin tabs waiting on UAC: they count against `MAX_TERMS` before they exist. */
+  private starting = 0;
+
+  private register(proc: TermProc, shell: string, cwd: string, admin: boolean): { id: string; onData: (d: string) => void; onExit: (code: number) => void } {
     this.seq += 1;
     const id = `t${this.seq.toString(36)}-${Date.now().toString(36)}`;
-    const term: Term = { proc, shell: label, cwd, buf: "" };
+    const term: Term = { proc, shell, cwd, admin, buf: "" };
     this.terms.set(id, term);
-    proc.onData((data) => {
-      term.buf = (term.buf + data).slice(-KEEP_BYTES);
-      this.hooks.onData(id, data);
-    });
-    proc.onExit(({ exitCode }) => {
-      this.terms.delete(id);
-      this.hooks.onExit(id, exitCode);
-    });
-    return { id, shell: label, cwd, cols, rows };
+    return {
+      id,
+      onData: (data) => {
+        term.buf = (term.buf + data).slice(-KEEP_BYTES);
+        this.hooks.onData(id, data);
+      },
+      onExit: (code) => {
+        if (this.terms.get(id) !== term) return;
+        this.terms.delete(id);
+        this.hooks.onExit(id, code);
+      },
+    };
   }
 
   /** Output so far, so a reloaded page can show what happened while it was away. */
@@ -163,9 +246,9 @@ export class Terminals {
   }
 
   /** What to print in the panel header when a page re-attaches to a shell it did not open. */
-  describe(id: string): { shell: string; cwd: string } | null {
+  describe(id: string): { shell: string; cwd: string; admin?: boolean } | null {
     const term = this.terms.get(id);
-    return term ? { shell: term.shell, cwd: term.cwd } : null;
+    return term ? { shell: term.shell, cwd: term.cwd, ...(term.admin ? { admin: true } : {}) } : null;
   }
 
   write(id: string, data: string): boolean {
@@ -200,6 +283,164 @@ export class Terminals {
   closeAll(): void {
     for (const id of [...this.terms.keys()]) this.close(id);
   }
+}
+
+/** How long the user gets to answer the UAC prompt before the attempt is dropped. */
+const ELEVATE_WAIT_MS = 120_000;
+
+type ElevatedSpec = { file: string; args: string[]; cwd: string; cols: number; rows: number; env: Record<string, string> };
+
+/**
+ * Start `spec` as administrator and relay it over a one-off named pipe.
+ *
+ * - the pipe name and the token are random per attempt; the first line the host sends must carry the
+ *   token, anything else is dropped, and the server stops listening once one host is accepted;
+ * - the launcher is Windows PowerShell's `Start-Process -Verb RunAs -WindowStyle Hidden`: no console
+ *   window, only the UAC prompt. It exits non-zero when UAC is cancelled, which ends the wait at once;
+ * - the host kills its shell when the pipe closes, so a closed tab or a dead bridge leaves no orphan.
+ *
+ * `launch` is the seam tests replace (they start the host un-elevated, no UAC).
+ */
+export function spawnElevated(
+  spec: ElevatedSpec,
+  hooks: { onData: (data: string) => void; onExit: (code: number) => void },
+  launch: (pipe: string, token: string) => Promise<number> = launchElevatedHost,
+): Promise<TermProc | { error: string }> {
+  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\pi-web-term-${randomBytes(12).toString("hex")}` : path.join(os.tmpdir(), `pi-web-term-${randomBytes(12).toString("hex")}.sock`);
+  const token = randomBytes(16).toString("hex");
+  return new Promise((resolve) => {
+    let settled = false;
+    const server = net.createServer();
+    const finish = (value: TermProc | { error: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      server.close();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish({ error: "等 UAC 确认超时（2 分钟），没有开成管理员终端" }), ELEVATE_WAIT_MS);
+    server.on("error", (err) => finish({ error: `开不了管道：${err.message}` }));
+    server.on("connection", (sock) => {
+      if (settled) {
+        sock.destroy();
+        return;
+      }
+      wireHost(sock, spec, token, hooks, finish);
+    });
+    server.listen(pipe, () => {
+      launch(pipe, token).then(
+        (code) => {
+          // 1223 = ERROR_CANCELLED: the user said no to UAC.
+          if (code !== 0) finish({ error: code === 1223 ? "UAC 里点了取消，没有开管理员终端" : `提权启动失败（exit ${code}）` });
+        },
+        (err: Error) => finish({ error: `提权启动失败：${err.message}` }),
+      );
+    });
+  });
+}
+
+/** One connection from an elevated host: hello(token) → spawn → ready, then data / exit. */
+function wireHost(
+  sock: net.Socket,
+  spec: ElevatedSpec,
+  token: string,
+  hooks: { onData: (data: string) => void; onExit: (code: number) => void },
+  finish: (value: TermProc | { error: string }) => void,
+): void {
+  sock.setEncoding("utf8");
+  let stage: "hello" | "spawn" | "live" = "hello";
+  let exited = false;
+  let pending = "";
+  const send = (msg: Record<string, unknown>) => {
+    if (!sock.destroyed) sock.write(`${JSON.stringify(msg)}\n`);
+  };
+  const exit = (code: number) => {
+    if (exited) return;
+    exited = true;
+    hooks.onExit(code);
+  };
+  const proc: TermProc = {
+    write: (d) => send({ t: "input", d }),
+    resize: (cols, rows) => send({ t: "resize", cols, rows }),
+    kill: () => {
+      send({ t: "kill" });
+      sock.end();
+    },
+  };
+  const onLine = (line: string) => {
+    let msg: { t?: string; token?: string; d?: string; code?: number; message?: string };
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (stage === "hello") {
+      if (msg.t !== "hello" || msg.token !== token) {
+        sock.destroy();
+        return;
+      }
+      stage = "spawn";
+      send({ t: "spawn", ...spec });
+    } else if (stage === "spawn") {
+      if (msg.t === "ready") {
+        stage = "live";
+        finish(proc);
+      } else if (msg.t === "error") {
+        finish({ error: `启动终端失败：${msg.message ?? "?"}` });
+        sock.destroy();
+      }
+    } else if (msg.t === "data") hooks.onData(String(msg.d ?? ""));
+    else if (msg.t === "exit") exit(Number(msg.code ?? 0));
+  };
+  sock.on("data", (chunk: string) => {
+    pending += chunk;
+    let nl = pending.indexOf("\n");
+    while (nl >= 0) {
+      onLine(pending.slice(0, nl));
+      pending = pending.slice(nl + 1);
+      nl = pending.indexOf("\n");
+    }
+  });
+  sock.on("error", () => sock.destroy());
+  sock.on("close", () => {
+    if (stage === "spawn") finish({ error: "管理员进程连上又断开了" });
+    if (stage === "live") exit(-1);
+  });
+}
+
+/** Path of the elevated host next to this module (`.js` from dist, `.ts` under strip-types). */
+export function elevatedHostScript(): string {
+  const self = fileURLToPath(import.meta.url);
+  return path.join(path.dirname(self), `term-elevated-host${path.extname(self)}`);
+}
+
+/** The PowerShell the launcher runs. `runAs: false` is the same line without UAC, for tests. */
+export function elevateLaunchScript(pipe: string, token: string, runAs = true): string {
+  const quote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
+  // Start-Process joins -ArgumentList with plain spaces, so each argument carries its own "…".
+  const argList = [elevatedHostScript(), pipe, token].map((a) => quote(`"${a}"`)).join(",");
+  return [
+    "try {",
+    `  Start-Process -FilePath ${quote(process.execPath)} -ArgumentList ${argList}${runAs ? " -Verb RunAs" : ""} -WindowStyle Hidden -ErrorAction Stop`,
+    "  exit 0",
+    "} catch {",
+    "  if ($_.Exception.NativeErrorCode -eq 1223 -or $_.Exception.HResult -eq -2147023673) { exit 1223 }",
+    "  exit 1",
+    "}",
+  ].join("\n");
+}
+
+/** Run the UAC launcher and resolve with its exit code (0 = the elevated host was started). */
+export function launchElevatedHost(pipe: string, token: string, runAs = true): Promise<number> {
+  const encoded = Buffer.from(elevateLaunchScript(pipe, token, runAs), "utf16le").toString("base64");
+  return new Promise((resolve, reject) => {
+    const child = spawn("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.on("error", reject);
+    child.on("exit", (code) => resolve(code ?? 1));
+  });
 }
 
 /**

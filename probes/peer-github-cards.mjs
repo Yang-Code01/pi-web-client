@@ -1,0 +1,321 @@
+/**
+ * Probe：#808 —— 内网通聊天气泡里的 PR / issue 链接折成卡，点开是本页的详情弹层。
+ *
+ * 真桥 + 真 Chromium + 一份**播种好的** peer state（`PI_PEER_STATE` 指到临时目录：
+ * `nodeId` / `config.json` / `history/<对方>.jsonl` 都是探针自己写的），不需要第二份实例。
+ * 卡的标题与详情由 `page.route` 顶（与 `github-card-review.mjs` 同一个口径：这一层不验真网络）。
+ *
+ * 验的是外部行为：
+ *   1. 对方发的 PR / issue 链接各出一张卡，标题 / 状态取到；
+ *   2. 只写裸号（没有 URL）不出卡 —— 内网通没有会话仓库可补，不猜；
+ *   3. 自己发的气泡也出卡；
+ *   4. 卡上文案是弹层版（「点开看详情」），不是右栏版（「在右栏里看」）；
+ *   5. 点卡 → 本页 `.modal.ghdetail`，里面是聊天右栏同一份报告（文件 / checks / 讨论），
+ *      弹层是滚动容器、宽度不再是 `.modal` 那 460px；
+ *   6. 点卡不会被气泡的「点击复制全文」吃掉；
+ *   7. 折叠的长消息里卡一直露着（折的只是正文）；
+ *   8. Esc 关掉弹层，`#layer` 清空；
+ *   9. issue 卡点开画 issue 详情，且没有「交给当前会话 / 新会话」（内网通没有会话可交接）。
+ *
+ * Run: npm run build && PW_PATH=<playwright> node probes/peer-github-cards.mjs
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { REPO } from "../tools/paths.mjs";
+import { loadPlaywright } from "../tools/playwright.mjs";
+
+const { chromium } = await loadPlaywright();
+const PORT = Number(process.env.PI_WEB_PORT ?? 7884);
+const PEER_PORT = Number(process.env.PI_PEER_TEST_PORT ?? 17765);
+const BASE = `http://127.0.0.1:${PORT}`;
+const ROOT = path.join(REPO, ".scratch", "peer-gh-probe");
+const STATE = path.join(ROOT, "state");
+const SESSIONS = path.join(ROOT, "sessions");
+const PEER_STATE = path.join(ROOT, "peer");
+const SHOTS = path.join(REPO, ".scratch", "shots");
+
+const ME = "11111111-2222-7333-8444-555555555555";
+const FRIEND = "66666666-7777-7888-8999-aaaaaaaaaaaa";
+const PR = "https://github.com/acme/widgets/pull/661";
+const ISSUE = "https://github.com/acme/widgets/issues/7";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms, label) {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch {
+      /* retry */
+    }
+    await sleep(150);
+  }
+  throw new Error(`timeout waiting for ${label}`);
+}
+
+let failures = 0;
+const check = (name, ok, detail = "") => {
+  if (!ok) failures++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`);
+};
+
+// ---------------------------------------------------------------- peer 的种子状态
+
+fs.rmSync(ROOT, { recursive: true, force: true });
+for (const d of [STATE, SESSIONS, PEER_STATE, path.join(PEER_STATE, "history"), SHOTS]) fs.mkdirSync(d, { recursive: true });
+fs.writeFileSync(path.join(PEER_STATE, "nodeId"), `${ME}\n`);
+fs.writeFileSync(
+  path.join(PEER_STATE, "config.json"),
+  JSON.stringify({ port: PEER_PORT, nickname: "探针自己", bind: "127.0.0.1", hidden: true, dnd: true, pauseFiles: true }),
+);
+
+const at = Date.now() - 60_000;
+const from = { nodeId: FRIEND, nickname: "老李", hostname: "li-pc", port: 17999 };
+const mine = { nodeId: ME, nickname: "探针自己", hostname: "probe", port: PEER_PORT };
+const text = (id, who, body, offset) => ({
+  id,
+  at: at + offset,
+  from: who,
+  to: { kind: "node", id: who.nodeId === ME ? FRIEND : ME },
+  kind: "text",
+  text: body,
+});
+const long = `这条先说点别的：${`正文很长，所以会折叠起来。`.repeat(120)}\n\n然后才是链接 ${PR}`;
+const entries = [
+  text("e1", from, `看看这个 ${PR} 要不要一起做`, 0),
+  // 裸号：内网通里没有「本会话仓库」，不该猜出一张卡来。
+  text("e2", from, "顺带一提，PR：#661 已经合了", 1_000),
+  text("e3", from, `还有个老 issue：${ISSUE}`, 2_000),
+  // 自己发的也要出卡（群发 / 转述给自己看的那种）。
+  text("e4", mine, `我刚提的：${PR}`, 3_000),
+  // 长消息（会折叠）+ 自己发的链接：折的只是正文，卡一直露着。
+  text("e5", mine, long, 4_000),
+];
+fs.writeFileSync(path.join(PEER_STATE, "history", `${FRIEND}.jsonl`), `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
+
+// ---------------------------------------------------------------- 桥
+
+const out = [];
+const { PI_HOST_LINK: _hostLink, ...baseEnv } = process.env;
+const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
+  cwd: REPO,
+  env: {
+    ...baseEnv,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_WEB_TUNNEL: "0",
+    PI_WEB_WHATS_NEW: "0",
+    PI_CODING_AGENT_SESSION_DIR: SESSIONS,
+    // peer 子进程：state 指到临时目录，端口换掉，组播地址也换掉，不碰本机真在跑的那一份。
+    // PI_PEER_STATE 三个都得给：漏了它 peer 会去读写真的 `~/.pi-peer`（播种的历史也就看不见了）。
+    PI_PEER_STATE: PEER_STATE,
+    PI_PEER_PORT: String(PEER_PORT),
+    PI_PEER_ANNOUNCE_PORT: String(PEER_PORT + 1),
+    PI_PEER_GROUP: "239.255.42.199",
+    PI_PEER_BIND: "127.0.0.1",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+bridge.stdout.on("data", (b) => out.push(String(b)));
+bridge.stderr.on("data", (b) => out.push(String(b)));
+
+async function login() {
+  await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
+  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 25000, "bridge healthz");
+  const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
+  const res = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
+  if (!res.ok) throw new Error(`登录失败 HTTP ${res.status}`);
+  return (res.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
+const pullRow = {
+  number: 661,
+  title: "链接卡上加一颗「代码评审」",
+  draft: false,
+  author: "acme",
+  head: "feat/gh-card",
+  base: "main",
+  updatedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+  url: PR,
+  additions: 105,
+  deletions: 21,
+  changedFiles: 2,
+};
+const issueRow = {
+  number: 7,
+  title: "issue 卡片也要能点开预览",
+  author: "acme",
+  labels: [{ name: "enhancement", color: "a2eeef" }],
+  comments: 1,
+  updatedAt: new Date(Date.now() - 26 * 60_000).toISOString(),
+  url: ISSUE,
+};
+const pullDetail = {
+  ok: true,
+  pull: pullRow,
+  body: "把「在右栏打开」换成跟宿主走的那句。",
+  state: "open",
+  merged: false,
+  mergedAt: null,
+  mergeable: true,
+  files: [
+    { path: "web/src/github-cards.ts", status: "modified", additions: 88, deletions: 20, patch: "" },
+    { path: "web/src/peer/main.ts", status: "modified", additions: 17, deletions: 1, patch: "" },
+  ],
+  checks: [
+    { name: "web", state: "success" },
+    { name: "bridge", state: "failure" },
+  ],
+  comments: [{ kind: "issue", author: "bob", body: "弹层里能读到差量就行。", at: new Date(Date.now() - 9 * 60_000).toISOString() }],
+};
+
+let browser = null;
+
+try {
+  const cookie = await login();
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+  await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => console.log("pageerror", e.message));
+
+  await page.route("**/api/github/card*", (route) => {
+    const url = new URL(route.request().url());
+    const number = Number(url.searchParams.get("number")) || 0;
+    if (url.searchParams.get("kind") === "issue") {
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, issue: { ...issueRow, number } }) });
+    }
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, pull: { ...pullRow, number, title: number === 661 ? pullRow.title : `另一个 PR #${number}` } }),
+    });
+  });
+  await page.route(/\/api\/github\/pr\?/, (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify(pullDetail) }),
+  );
+  await page.route(/\/api\/github\/issue\?/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        kind: "issue",
+        issue: issueRow,
+        body: "现在点开直接跳浏览器，希望也能在弹层里读。",
+        state: "open",
+        stateReason: null,
+        comments: [{ author: "bob", body: "同意。", at: new Date(Date.now() - 10 * 60_000).toISOString() }],
+      }),
+    }),
+  );
+
+  await page.goto(`${BASE}/peer`, { waitUntil: "domcontentloaded" });
+  const row = page.locator(`.row[data-id="${FRIEND}"]`);
+  await row.waitFor({ timeout: 30000 });
+  await row.click();
+
+  // ------------------------------------------------ 1) 卡片：谁发的都出，裸号不出
+  await page.locator(".bub .ghlink").first().waitFor({ timeout: 20000 });
+  const prCards = page.locator(".bub .ghlink", { hasText: "#661" });
+  await until(async () => ((await prCards.first().locator(".ghlink-title").textContent()) ?? "").includes("代码评审"), 15000, "pr card title");
+  const friendBub = page.locator(".msg", { hasText: "要不要一起做" });
+  check("对方发的 PR 链接出卡并取到标题", (await friendBub.locator(".ghlink").count()) === 1, `count=${await friendBub.locator(".ghlink").count()}`);
+  const issueCard = page.locator(".bub .ghlink", { hasText: "#7" });
+  await until(async () => (await issueCard.count()) === 1, 15000, "issue card");
+  check("issue 链接也出卡，标签画在卡上", (await issueCard.locator(".ghlink-labels .gh-label").count()) > 0, "");
+  check("自己发的气泡也出卡（e4 + e5 两条 PR 卡）", (await prCards.count()) >= 2, `count=${await prCards.count()}`);
+
+  // 裸号那条：气泡里有「#661」但没有 .ghlink。
+  const bare = page.locator(".msg", { hasText: "PR：#661 已经合了" });
+  check("只写裸号不出卡（没有会话仓库可补）", (await bare.locator(".ghlink").count()) === 0, "");
+
+  // ------------------------------------------------ 2) 文案是弹层版，不是右栏版
+  const title = (await prCards.first().getAttribute("title")) ?? "";
+  check("卡的 title 用弹层文案", title.includes("打开") && !title.includes("右栏"), title);
+  const meta = (await prCards.first().locator(".ghlink-meta").textContent()) ?? "";
+  check("卡内提示也不说「右栏」", !meta.includes("右栏"), meta);
+
+  // ------------------------------------------------ 3) 点开 PR 卡 → 本页弹层
+  await page.screenshot({ path: path.join(SHOTS, "peer-gh-cards.png") });
+  await prCards.first().click();
+  const modal = page.locator(".modal.ghdetail");
+  await modal.waitFor({ timeout: 15000 });
+  check("点卡开的是本页弹层，不是新标签", (await context.pages().length) === 1, `pages=${context.pages().length}`);
+  check("弹层标题写着仓库与号", ((await modal.locator("header").textContent()) ?? "").includes("acme/widgets#661"), "");
+  await until(async () => (await modal.locator(".ghp-doc-title").count()) === 1, 15000, "detail painted");
+  check("弹层里是右栏那份报告：标题 / 文件 / checks / 讨论", (await modal.locator(".ghp-doc-title").textContent()) === pullRow.title, "");
+  check("文件行画出来了", (await modal.locator(".ghp-frow").count()) === 2, "");
+  check("checks 计数在 kicker 里", ((await modal.locator(".ghp-kicker").textContent()) ?? "").includes("1/2"), "");
+  check("讨论也列出来了", ((await modal.locator(".body").textContent()) ?? "").includes("差量"), "");
+  const overflow = await modal.locator(".body").evaluate((el) => getComputedStyle(el).overflowY);
+  check("弹层正文是个滚动容器（长 PR 不会顶出屏幕）", overflow === "auto", overflow);
+  const box = await modal.evaluate((el) => el.getBoundingClientRect().width);
+  check("弹层比 .modal 那 460px 宽", box > 600, `${Math.round(box)}px`);
+
+  // 卡片不吃气泡的「点击复制全文」：弹层开的那一下，气泡没有换文案 / 没出复制提示。
+  const toastShown = await page.locator(".toast.on").count();
+  check("点卡没有触发「点击复制全文」", toastShown === 0, `toast=${toastShown}`);
+
+  await page.screenshot({ path: path.join(SHOTS, "peer-gh-detail.png") });
+
+  // ------------------------------------------------ 4) Esc 关掉
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  check("Esc 关掉弹层", (await page.locator(".modal.ghdetail").count()) === 0, "");
+  check("关掉后 #layer 清空", (await page.locator("#layer").innerHTML()).trim() === "", "");
+
+  // ------------------------------------------------ 5) issue 卡：不画交接钮
+  await issueCard.first().click();
+  await page.locator(".modal.ghdetail").waitFor({ timeout: 15000 });
+  const issueModal = page.locator(".modal.ghdetail");
+  await until(async () => (await issueModal.locator(".ghp-doc-title").count()) === 1, 15000, "issue detail painted");
+  check("issue 卡开的是 issue 详情", (await issueModal.locator(".ghp-doc-title").textContent()) === issueRow.title, "");
+  check(
+    "弹层里没有「交给当前会话 / 新会话」（内网通没有会话可交接）",
+    (await issueModal.locator(".ghp-merge").count()) === 0 &&
+      (await issueModal.locator(".ghp-btn").count()) === 1 &&
+      (await issueModal.locator(".ghp-foot-note").count()) === 0,
+    "",
+  );
+  await page.screenshot({ path: path.join(SHOTS, "peer-gh-issue.png") });
+
+  // ------------------------------------------------ 6) 折叠的长消息：卡还在
+  await page.keyboard.press("Escape");
+  const folded = page.locator(".bub", { hasText: "正文很长" }).first();
+  check("长消息折起来了（正文里有「显示全文」）", (await folded.locator(".bub-more").count()) === 1, "");
+  check("折起来之后卡还露着", await folded.locator(".ghlink").first().isVisible(), "");
+
+  // ------------------------------------------------ 7) 主题：弹层跟着主题走（不写死颜色）
+  // peer 页主题是 `mac-dark` / `mac-midnight`（不是 `dark`）：随便写个 data-theme 值等于把变量全拿掉，
+  // 那时 `var(--panel-2)` 解析不出来，底色会变成透明 —— 这条也会跟着红，别误以为是弹层没上色。
+  const dyes = [];
+  const themeBefore = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+  for (const theme of ["mac-light", "mac-dark"]) {
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    await prCards.first().click();
+    const m = page.locator(".modal.ghdetail");
+    await m.waitFor({ timeout: 15000 });
+    const bg = await m.evaluate((el) => getComputedStyle(el).backgroundColor);
+    dyes.push(bg);
+    check(`${theme} 主题下弹层底色不是全透明`, bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent", bg);
+    await page.keyboard.press("Escape");
+    await page.locator(".modal.ghdetail").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  }
+  check("两套主题的弹层底色不一样（没写死颜色）", dyes[0] !== dyes[1], dyes.join(" vs "));
+  if (themeBefore) await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), themeBefore);
+} catch (err) {
+  failures++;
+  console.log("FAIL 探针中断：", err?.message ?? err);
+  console.log(out.join("").split("\n").slice(-30).join("\n"));
+} finally {
+  await browser?.close().catch(() => {});
+  bridge.kill();
+}
+
+console.log(failures === 0 ? "\n全部通过" : `\n${failures} 项失败`);
+process.exit(failures === 0 ? 0 : 1);
