@@ -123,8 +123,7 @@ import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
 import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
 import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
-import { type ExtInventory, idleLabel } from "./ext-manager.ts";
-import { ExtManager, type ExtManagerHost } from "./ext-manager.ts";
+import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from "./ext-manager.ts";
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
 
 type Tab = "sessions" | "chat" | "queue";
