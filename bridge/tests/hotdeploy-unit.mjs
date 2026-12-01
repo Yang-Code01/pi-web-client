@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, tailLines } from "../src/hotdeploy.ts";
+import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, pickRun, tailLines } from "../src/hotdeploy.ts";
 import { DEFAULT_HOTDEPLOY_PROXY, FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_DIRECT_TIMEOUT_SLOW_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, orderCandidates, parseScutilProxy, parseWindowsProxyServer, proxyCandidates, readRoute, SSH_443_INSTEADOF, ssh443InsteadOf, writeRoute } from "../../scripts/hotdeploy-git.mjs";
 import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
@@ -345,5 +345,46 @@ assert.ok(
   "「已是最新」的判断要在 stash 之前，否则省的只是编译那一段",
 );
 assert.ok(/\.\.\.changedPackages\(|changedPackages\(/.test(workerSrc), "worker 要按改动文件选包");
+
+// ------------------------------------------------- ⑬ 有壳时面板看谁的记录
+{
+  const worker = (result, finishedAt) => ({
+    pid: 1234,
+    branch: "main",
+    step: 1,
+    phase: "ok",
+    result,
+    startedAt: finishedAt,
+    finishedAt,
+  });
+  const swapped = { phase: "switched", at: Date.parse("2026-12-01T10:00:00Z"), ok: true, buildId: "aaa1111-x" };
+
+  // 壳还空着（没跑过）：看见 worker 写的那份。
+  assert.equal(pickRun(worker("nochange", "2026-12-01T10:00:00Z"), { phase: "idle" }, "host", 7864)?.branch, "main");
+
+  // 壳的 switched 是上一轮留下的，worker 这一轮「已是最新」更新：拿 worker 的。
+  const newer = pickRun(worker("nochange", "2026-12-01T10:05:00Z"), swapped, "host", 7864);
+  assert.equal(newer?.result, "nochange", "已是最新不能被上一轮的 switched 盖掉");
+  assert.equal(newer?.stage, undefined);
+
+  // 真的换过脑：shell 的记录更权威（哪怕 worker 那份是 ok）。
+  const okRun = pickRun(worker("ok", "2026-12-01T10:05:00Z"), swapped, "host", 7864);
+  assert.equal(okRun?.stage, "switched", "真换了脑就看壳的阶段");
+  assert.equal(okRun?.result, undefined, "壳的记录里没有 result，别凭空造");
+
+  // 壳刚跑完一轮、worker 的「已是最新」反而更旧（上一轮留下的）：看壳。
+  const older = pickRun(worker("nochange", "2026-12-01T09:00:00Z"), swapped, "host", 7864);
+  assert.equal(older?.stage, "switched", "时间戳比壳早就不算这一轮的");
+
+  // 壳自己记下了 nochange（runDeploy 跳过换脑那条路）：壳的记录也要说「已是最新」。
+  const byShell = pickRun(worker("ok", "2026-12-01T09:00:00Z"), { phase: "switched", at: Date.parse("2026-12-01T10:00:00Z"), ok: true, nochange: true }, "host", 7864);
+  assert.equal(byShell?.result, "nochange", "壳的 nochange 要透给面板");
+  assert.equal(byShell?.phase, "ok");
+
+  // 壳正在跑：running 映射成面板的 running，别被 worker 的旧状态抢走。
+  const live = pickRun(worker("nochange", "2026-12-01T10:05:00Z"), { phase: "running", at: Date.parse("2026-12-01T10:00:00Z") }, "host", 7864);
+  assert.equal(live?.phase, "running");
+  assert.equal(live?.stage, "running");
+}
 
 console.log("hotdeploy-unit: ok");

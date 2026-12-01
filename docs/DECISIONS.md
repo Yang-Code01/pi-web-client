@@ -10020,4 +10020,4 @@ if (stop >= 0) {
 
 fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6–1.8s（直连不通时先撞 4s 就换代理，而不是 20s）。
 
-**验证**：`npm run test:hotdeploy` —— `hotdeploy-unit` 新增 ⑨直连常量区间 ⑩路线记忆/路线文件 ⑪buildSha + noChangeHit ⑫changedPackages + 三条 worker 源码守卫；`hotdeploy-stash-unit` ① 改成「只暂存已跟踪改动」（断言 stash 里只有 `a.txt`、`new.txt` 与 4096B 的假模型文件原地不动）、⑤ worker 端到端「已是最新」（`--stash` 起，断言没编译、没造 stash、本地改动没被动、`result === "nochange"`）。回归：`npm run typecheck` 全绿（含 `i18n-check`、`size-budget`）。**未在本次验证**：真的换脑那一步（测试环境用 `--mode brain` 跳过 swap），留到合并后在 7864 上跑一次确认。
+**验证**：`npm run test:hotdeploy` —— `hotdeploy-unit` 新增 ⑨直连常量区间 ⑩路线记忆/路线文件 ⑪buildSha + noChangeHit ⑫changedPackages + 三条 worker 源码守卫；`hotdeploy-stash-unit` ① 改成「只暂存已跟踪改动」（断言 stash 里只有 `a.txt`、`new.txt` 与 4096B 的假模型文件原地不动）、⑤ worker 端到端「已是最新」（`--stash` 起，断言没编译、没造 stash、本地改动没被动、`result === "nochange"`）。回归：`npm run typecheck` 全绿（含 `i18n-check`、`size-budget`）。换脑那一步也在隔离测试环境里真跑过一轮（壳 `stage: switched`、`/healthz` 里新脑 `ready: true`、全流程 17.5s）；剩下只在 7864 上记一次生产计时。

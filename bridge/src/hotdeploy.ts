@@ -461,7 +461,7 @@ async function removeWorktree(req: http.IncomingMessage, res: http.ServerRespons
  * `stage` 原样带上：面板用它说明「正在观察」「已切换」。
  */
 function shellRun(
-  st: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string },
+  st: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string; nochange?: boolean },
   hostBuildId: string,
   port: number,
 ): Record<string, unknown> {
@@ -473,6 +473,8 @@ function shellRun(
     // 步骤表里「换进程」那一行：有壳时编译、拉新脑、观察、切换都在这一步里。
     step: 4,
     phase: live ? "running" : st.phase === "needs-group-restart" ? "ok" : st.ok ? "ok" : "fail",
+    // 壳知道这一轮其实什么都没换（worker 报 nochange）：面板据此说「已是最新」。
+    result: st.nochange ? "nochange" : undefined,
     startedAt: at,
     finishedAt: live ? null : at,
     updatedAt: at,
@@ -482,6 +484,23 @@ function shellRun(
     port,
     stage: st.phase,
   };
+}
+
+export function pickRun(
+  workerRun: RunState | null,
+  deploy: { phase: string; at?: number; ok?: boolean; reason?: string; buildId?: string; nochange?: boolean },
+  hostBuildId: string,
+  port: number,
+): Record<string, unknown> | null {
+  if (deploy.phase === "idle") return (workerRun ?? null) as Record<string, unknown> | null;
+  // 「已是最新」那一轮 worker 在换脑之前就退了，壳那边压根不知道，还会留着上一轮的
+  // switched。这时看壳的记录会让面板说「已切换到新脑」—— 拿 worker 那份说「已是最新」。
+  const finished = Date.parse(String(workerRun?.finishedAt ?? ""));
+  const live = deploy.phase === "running" || deploy.phase === "observing";
+  if (!live && workerRun?.result === "nochange" && Number.isFinite(finished) && finished > Number(deploy.at ?? 0)) {
+    return workerRun as Record<string, unknown>;
+  }
+  return shellRun(deploy, hostBuildId, port);
 }
 
 export async function handleHotdeploy(
@@ -506,7 +525,7 @@ export async function handleHotdeploy(
           hostBuildId: host.hostBuildId,
           hostStale: host.hostStale,
           busy: host.deployState.phase === "running" || host.deployState.phase === "observing",
-          run: host.deployState.phase === "idle" ? snap.run : shellRun(host.deployState, host.hostBuildId, host.publicPort || ctx.port),
+          run: pickRun(snap.run as RunState | null, host.deployState, host.hostBuildId, host.publicPort || ctx.port),
         });
         return true;
       }

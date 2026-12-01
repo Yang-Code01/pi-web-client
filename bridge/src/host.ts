@@ -58,6 +58,8 @@ interface DeployState {
   ok?: boolean;
   reason?: string;
   buildId?: string;
+  /** worker 报「已是最新」：本轮没编译也没换脑，面板据此说人话（D497）。 */
+  nochange?: boolean;
   /** 新脑 pid，面板爱显示就显示 */
   brainPid?: number;
 }
@@ -897,7 +899,24 @@ async function main(): Promise<void> {
       publishDeploy({ phase: "needs-group-restart", at: Date.now(), ok: false, reason: "壳的代码也变了，需要整组重启" });
       return;
     }
+    // worker 报「已是最新」（目标提交就是正在跑的那份）：什么都没变，别再白换一代脑 ——
+    // 换脑本身只要 1 秒，但会断掉面板上正在观察的这一轮，还会把 deploy 记成 switched。
+    if (workerResult() === "nochange") {
+      log("worker 报「已是最新」，跳过换脑");
+      publishDeploy({ phase: "switched", at: Date.now(), ok: true, nochange: true });
+      return;
+    }
     spawnBrain({ swap: true });
+  }
+
+  /** worker 写在 state.json 里的本轮结果（只有 `ok` / `nochange` 两种终点）。 */
+  function workerResult(): string {
+    try {
+      const st = JSON.parse(fs.readFileSync(path.join(root, ".scratch", "hot-deploy", "state.json"), "utf8"));
+      return typeof st?.result === "string" ? st.result : "";
+    } catch {
+      return "";
+    }
   }
 
   // ---------------------------------------------------------------- 脑进程
