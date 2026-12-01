@@ -11649,7 +11649,7 @@ export class App {
    * #487：`name` 直接落到面板的名字框里，面板一关就没，不需要额外的待填状态。
    */
   private newSessionWith(text: string, name?: string): void {
-    // 先开面板再记待填文字：openNewSessionSheet() 头一句 closeSheet() 会清掉上一次的
+    // 先开面板再记待填文字：newSheet.open() 头一句 sheet.begin("new") 会调 closeSheet()，清掉上一次的
     // prefillNext（上一扇新会话面板还开着的时候，那句清理会把刚记下的文字吞掉）。
     this.newSheet.open(name?.trim() ? { name } : undefined);
     this.prefillNext = text;
