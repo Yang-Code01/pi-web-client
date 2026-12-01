@@ -171,8 +171,7 @@ import { paintSubagentsPage, type SubagentScan } from "./subagents.ts";
 import type { AcpDelegatePatch, AcpDelegateView } from "./subagents-acp.ts";
 import { applyLang, errText, fmtDate, fmtNum, fmtTime, getLang, type Lang } from "./i18n/index.ts";
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
-import { HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
-import { DisplaySheet, type DisplayHost } from "./display-sheet.ts";
+import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
