@@ -38,7 +38,7 @@ function makeRepo() {
   return repo;
 }
 
-// ------------------------------------------------- ① 暂存后工作区干净，恢复后内容和未跟踪文件都回来
+// ------------------------------------------------- ① 只暂存已跟踪改动，未跟踪原地不动
 {
   const repo = makeRepo();
   // 先放一个旧 stash，确认按 message 找，不会误取 stash@{0}。
@@ -48,19 +48,24 @@ function makeRepo() {
 
   write(repo, "a.txt", "local change\n");
   write(repo, "new.txt", "untracked\n");
+  write(repo, "ggml-large-v3-turbo.bin", "x".repeat(4096));
   const msg = "hotdeploy-test-1";
   const pushed = stashPush(repo, msg);
   assert.equal(pushed.ok, true, "stash push 成功");
-  assert.equal(git(repo, "status", "--porcelain"), "", "暂存后工作区应该干净");
-  assert.equal(read(repo, "a.txt"), "base\n");
-  assert.equal(fs.existsSync(path.join(repo, "new.txt")), false);
+  // 未跟踪文件不参与 stash：省掉那一次几十秒的搬运（主检出根下真有 1.6GB 的模型文件）。
+  assert.equal(git(repo, "status", "--porcelain"), "?? ggml-large-v3-turbo.bin\n?? new.txt", "暂存后只剩未跟踪文件");
+  assert.equal(read(repo, "a.txt"), "base\n", "已跟踪改动进了 stash");
+  assert.equal(read(repo, "new.txt"), "untracked\n", "未跟踪文件原地不动");
+  assert.equal(read(repo, "ggml-large-v3-turbo.bin").length, 4096, "大文件也别动");
   assert.ok(findStash(repo, msg), "按 message 能找到新 stash");
   assert.ok(findStash(repo, "old-stash"), "旧 stash 还在");
+  // stash 里只有已跟踪的那个改动（`stash show` 列的就是 stash 内容）。
+  assert.equal(git(repo, "stash", "show", "--name-only", findStash(repo, msg).ref), "a.txt", "stash 里不能混进未跟踪文件");
 
   const restored = stashRestore(repo, msg);
   assert.equal(restored.ok, true, "stash pop 成功");
   assert.equal(read(repo, "a.txt"), "local change\n");
-  assert.equal(read(repo, "new.txt"), "untracked\n", "未跟踪文件也要恢复");
+  assert.equal(read(repo, "new.txt"), "untracked\n", "未跟踪文件全程没动过");
   assert.equal(findStash(repo, msg), null, "pop 后新 stash 应该消失");
   assert.ok(findStash(repo, "old-stash"), "旧 stash 不能被动到");
 
@@ -117,9 +122,48 @@ function makeRepo() {
     encoding: "utf8",
   });
   assert.notEqual(run.status, 0, "build 失败时 worker 必须报错");
+  // 必须真的走到编译那一步：工作区里有未跟踪文件时，stash 后的校验不能把它们当成「没暂存干净」。
+  const state = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
+  assert.equal(state.result, "build-failed", `应该挂在编译，实际是 ${state.result}：${state.error}`);
   assert.equal(read(repo, "tracked.txt"), "base\nlocal\n", "失败后 tracked 改动要恢复");
   assert.equal(read(repo, "new.txt"), "untracked\n", "失败后未跟踪文件要恢复");
   assert.equal(git(repo, "stash", "list"), "", "失败恢复后不应留下本轮 stash");
+
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(remote, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ③b 只有未跟踪文件：不暂存，也不能因此卡在 stash
+{
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-worker-untracked-"));
+  const remote = `${repo}-remote.git`;
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "hotdeploy@example.test");
+  git(repo, "config", "user.name", "hotdeploy test");
+  git(repo, "config", "core.autocrlf", "false");
+  fs.mkdirSync(path.join(repo, "bridge"));
+  write(repo, "bridge/package.json", JSON.stringify({ name: "fake-bridge", private: true }));
+  write(repo, "build.mjs", "process.exit(1);\n");
+  write(repo, "package.json", JSON.stringify({ name: "fake", private: true, scripts: { build: "node build.mjs" } }));
+  write(repo, ".gitignore", ".scratch/\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "base");
+  fs.mkdirSync(remote, { recursive: true });
+  git(remote, "init", "-q", "--bare");
+  git(repo, "remote", "add", "origin", remote);
+  git(repo, "push", "-q", "-u", "origin", "main");
+
+  write(repo, "model.bin", "pretend-1.6GB\n");
+  const worker = fileURLToPath(new URL("../../scripts/hotdeploy.mjs", import.meta.url));
+  spawnSync(process.execPath, [worker, "--dir", repo, "--branch", "main", "--port", "65531", "--stash"], {
+    cwd: path.resolve(path.dirname(worker), ".."),
+    encoding: "utf8",
+  });
+  const state = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
+  assert.equal(state.result, "build-failed", `应该走到编译，实际是 ${state.result}：${state.error}`);
+  assert.ok(!state.stash, "只有未跟踪文件时不该造 stash");
+  assert.equal(git(repo, "stash", "list"), "");
+  assert.equal(read(repo, "model.bin"), "pretend-1.6GB\n", "未跟踪文件原地不动");
 
   fs.rmSync(repo, { recursive: true, force: true });
   fs.rmSync(remote, { recursive: true, force: true });
@@ -173,6 +217,61 @@ function makeRepo() {
   assert.ok(!read(repo, ".scratch/hot-deploy/worker.log").includes("杀掉旧 bridge"), "不能进入换进程");
 
   git(repo, "reset", "--hard", "HEAD");
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(remote, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ⑤ worker 端到端：目标提交已经在跑 → 不编译、不暂存
+{
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-worker-skip-"));
+  const remote = `${repo}-remote.git`;
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "hotdeploy@example.test");
+  git(repo, "config", "user.name", "hotdeploy test");
+  git(repo, "config", "core.autocrlf", "false");
+  fs.mkdirSync(path.join(repo, "bridge"));
+  write(repo, "bridge/package.json", JSON.stringify({ name: "fake-bridge", private: true }));
+  // 只要 build 被真的调用就留下证据（而且失败），否则「已是最新」这条快路径验不出来。
+  write(repo, "build.mjs", [
+    'import fs from "node:fs";',
+    'fs.mkdirSync(".scratch", { recursive: true });',
+    'fs.writeFileSync(".scratch/build-ran", "1");',
+    "process.exit(9);",
+    "",
+  ].join("\n"));
+  write(repo, "package.json", JSON.stringify({ name: "fake", private: true, scripts: { build: "node build.mjs" } }));
+  write(repo, ".gitignore", ".scratch/\nbridge/dist/\n");
+  write(repo, "tracked.txt", "base\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "base");
+  fs.mkdirSync(remote, { recursive: true });
+  git(remote, "init", "-q", "--bare");
+  git(repo, "remote", "add", "origin", remote);
+  git(repo, "push", "-q", "-u", "origin", "main");
+
+  // 模拟「上一轮已经把这个提交编译过并换上来了」：dist 在，build-id 的 sha 就是 HEAD。
+  const head = git(repo, "rev-parse", "--short", "HEAD");
+  fs.mkdirSync(path.join(repo, "bridge", "dist"), { recursive: true });
+  write(repo, "bridge/dist/index.js", "// built\n");
+  write(repo, "bridge/dist/build-id.json", JSON.stringify({ id: `${head}-manual`, sha: head }));
+  // 工作区还脏着：按老流程这里要先 stash（十几秒），而目标就是当前产物，根本不需要动它。
+  write(repo, "tracked.txt", "local\n");
+
+  const worker = fileURLToPath(new URL("../../scripts/hotdeploy.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [worker, "--dir", repo, "--branch", "main", "--port", "65532", "--stash", "--mode", "brain"], {
+    cwd: path.resolve(path.dirname(worker), ".."),
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, `已是最新应该算成功：${run.stdout}${run.stderr}`);
+  const last = JSON.parse(read(repo, ".scratch/hot-deploy/last-run.json"));
+  assert.equal(last.result, "nochange", "结果要标明这次只是「已是最新」，而不是部署成功");
+  assert.equal(fs.existsSync(path.join(repo, ".scratch", "build-ran")), false, "一条快路径：不能跑构建");
+  assert.equal(read(repo, "tracked.txt"), "local\n", "本地改动不需要暂存");
+  assert.equal(git(repo, "stash", "list"), "", "也不能造出一个 stash");
+  const state = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
+  assert.equal(state.phase, "ok");
+  assert.equal(state.step, 1, "停在「拉取所选分支」这一步就收工");
+
   fs.rmSync(repo, { recursive: true, force: true });
   fs.rmSync(remote, { recursive: true, force: true });
 }

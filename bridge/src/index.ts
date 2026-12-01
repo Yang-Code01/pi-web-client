@@ -51,7 +51,7 @@ import { anyPresent, dropClient, reportPresence } from "./presence.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
 import { APP_NAME, VERSION, ensureStateDirs, readJson, resetScratchDir, stateDirIsDefault, statePath, sessionsRootInfo } from "./paths.ts";
-import { BUILD_ID } from "./build-id.ts";
+import { BUILD_ID, WEB_BUILD_ID } from "./build-id.ts";
 import { removePidFile, writePidFile } from "./pidfile.ts";
 import { clipboardFiles, listDirPage, listDirs, makeDir, makeFile, statFiles, statPath } from "./dirs.ts";
 import { MAX_UPLOAD_BYTES, pruneUploads, removeUpload, saveUpload } from "./uploads.ts";
@@ -3410,6 +3410,8 @@ async function main(): Promise<void> {
       type: "hello",
       version: VERSION,
       buildId: BUILD_ID,
+      // 页面拿这个和自己 bundle 里的 id 比：按包编译后它可能不等于 buildId（D497）。
+      webBuildId: WEB_BUILD_ID,
       pi: piVersion,
       sessions: sessions.list(),
       manage: sessions.manage.snapshot(),

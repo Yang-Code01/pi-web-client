@@ -9995,3 +9995,36 @@ if (stop >= 0) {
 **为什么。** 用户要「管理员不用每次确认」，又不想授权无限期挂着（spec #812）。授权粒度选会话：跨会话共用中转等于一个会话替另一个会话提权。
 
 **验证。** `npm run test:term-admin`（`bridge/tests/term-admin-broker-unit.mjs`，6 过，不弹 UAC：launch 换成不提权起中转并计数）：没授权不 launch；授权后两条命令只 launch 一次、输出/退出码对、标签 admin+ai；别的会话仍要授权；kill 不作废、dropAdmin 让中转退出；空闲超时后重新授权重新 launch；命令在跑不作废；UAC 取消。回归 `test:term-elevated` 7、`test:term-api` 6、`host-term-e2e`、`term-run-bridge`、`test:spawn-hidden`、bridge typecheck 全绿。**未验证**：真 UAC 点「是」后提权中转连回管道（需人工在测试环境点一次）；壳模式下管理员 AI 命令的端到端。
+
+## D497 热部署提速：没变化就别编译，改了哪个包只编哪个包（用户 2026-12-01「热部署十分耗时，有没有优化方案」）
+
+**决定**：热部署（`scripts/hotdeploy.mjs` + `scripts/hotdeploy-git.mjs` + `scripts/build.mjs`）三段一起改。
+
+- **stash 只存已跟踪改动**：`stashPush` 去掉 `--include-untracked`。主检出根下有 `ggml-large-v3-turbo.bin`（1.6GB）、`ggml-base.bin`（148MB）这类不归 git 管的大文件，`git stash push -u` 每次都把它们搬进对象库再搬回来（实测 13s 存 + 14s 取）。**未跟踪文件不参与 switch 的检查**：真正挡住 checkout 的未跟踪文件还是照老规矩报 `switch-failed`，不冒险。
+- **fetch 路线记忆**：成功的路线（`direct` / `proxy <url>` / `ssh`）记进 `.scratch/hot-deploy/route.json`，下一轮 `orderCandidates()` 先试它。直连上限 20s → **4s**（`FETCH_DIRECT_TIMEOUT_MS`），只有重试轮才用 `FETCH_DIRECT_TIMEOUT_SLOW_MS`（20s）——离线机器不会因为首轮太短而彻底失败。为什么不是「干脆不走直连」：直连成功时 0.3s，只是平时被墙掉；记路线比猜快。
+- **「已是最新」短路**：`noChangeHit()` 看三件事 —— 目标的 sha 等于当前 `bridge/dist/build-id.json` 里记的 sha（`startsWith` 比前 7 位，build-id 存的是 `rev-parse --short`）、`bridge/dist` 存在、没有上一轮遗留的 stash。命中就 **不 stash、不编译、不换进程**，`finish("nochange")`（`phase` 仍记 `ok`，退出码 0，另带 `result` 字段让面板说「已是最新」而不是「已切换」）。**上一轮 stash 还没恢复时不短路** —— 那种情况必须走进恢复那一步去报错/收拾。
+- **按包编译**：`changedPackages()` 把改动文件映射到 `bridge / peer / web`；根 `package.json`、`package-lock.json`、以及 `scripts/` 这类包外文件一律**全量**（宁可多编，不可漏编 —— 依赖变了就必须重建）。判断用 `build-id 的 sha..目标` 的 `git diff --name-only`，build-id 缺失或不是目标的祖先（比如刚 reset 过）也走全量。
+- **构建并行**：`scripts/build.mjs` 收 `--only a,b`，三包 `Promise.all` 并行；web 内部 `tsc --noEmit` 与 `vite build` 也并行（`web/scripts/build.mjs`，`web` 的 `build` 脚本换成它）。**类型门禁不放松**：tsc 红了仍然让整条构建失败（只是不再串行等它）。
+- build-id 改成「只要 `bridge/dist` 在、且本轮全部成功就写」：否则只编 web 时不写 build-id，短路永远走不上。
+
+**为什么**：一次热部署 62–106s（中位 ≈85s），分段是 stash 27s + fetch 24s + build 49s + 换脑 1s —— 而这三段在「其实什么都没变」时也是全价。热部署的语义是「把正在跑的那份换成目标提交的构建」，目标已经在跑就是无事可做。
+
+**实测**（隔离测试环境，worktree `fix/hotdeploy-speed`，`--mode brain`，取 state.json 的 `finishedAt - startedAt`）：
+
+| 场景 | 改前 | 改后 |
+| --- | --- | --- |
+| 目标已在跑（无变化） | 85s（照跑全流程） | **6.9s** |
+| 只改 bridge | ≈85s | **9.1s**（fetch 1.8s + build 7.0s） |
+| 只改 web | ≈85s | **16.8s**（fetch 1.6s + build 15.0s） |
+| 全量（三包） | 49s 构建 + 36s | **17.6s 构建**（并行前 35s+） |
+
+fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6–1.8s（直连不通时先撞 4s 就换代理，而不是 20s）。
+
+**验证**：`npm run test:hotdeploy` —— `hotdeploy-unit` 新增 ⑨直连常量区间 ⑩路线记忆/路线文件 ⑪buildSha + noChangeHit ⑫changedPackages + 三条 worker 源码守卫；`hotdeploy-stash-unit` ① 改成「只暂存已跟踪改动」（断言 stash 里只有 `a.txt`、`new.txt` 与 4096B 的假模型文件原地不动）、⑤ worker 端到端「已是最新」（`--stash` 起，断言没编译、没造 stash、本地改动没被动、`result === "nochange"`）。回归：`npm run typecheck` 全绿（含 `i18n-check`、`size-budget`）。换脑那一步也在隔离测试环境里真跑过一轮（壳 `stage: switched`、`/healthz` 里新脑 `ready: true`、全流程 17.5s）；剩下只在 7864 上记一次生产计时。
+
+**评审后补的三条**：
+- **按包编译后 web 的 id 单独记**：web 的 build id 是 vite 编译时嵌进 bundle 的，只编 bridge 时 `build-id.json` 的 `id` 换了、bundle 里的没换，页面会一直弹「服务已更新，刷新后生效」，刷新也消不掉。现在 `build-id.json` 多一个 `webId`（编了 web 才更新，否则沿用上一份），桥在 hello 里带 `webBuildId`，页面拿它比（旧桥没有就退回 `buildId`）。
+- **「已是最新」也要看正在跑的脑**：只看磁盘上的 `build-id.json`，上一轮编好但换脑失败时会被永远判成「已是最新」。bridge / 壳起 worker 时用 `--running` 传当前脑的 build id，`noChangeHit` 要求磁盘和在跑的都是目标才短路；传了空值（壳里还没有脑）就不短路，没带这个开关的旧调用方才只看磁盘。
+- `occupiedBy` 改成比较真实路径：Windows 临时目录常是 8.3 短名，git 给长名，只比字面会把自己当成「被别处检出」（`hotdeploy-stash-unit` 在这类机器上因此挂在 step 1）。
+- **「要不要暂存」与「暂存干净没有」按同一口径**：stash 去掉 `-u` 之后，两处判断还在数未跟踪文件 —— 工作区里只要有一个（模型文件、临时脚本），`--stash` 就稳定报 `stash-failed`；只有未跟踪文件时 `stash push` 还是空操作、随后找不到 stash。现在两处都只看已跟踪文件（`changedFiles({ untracked: false })`）；不带 `--stash` 时的「有未提交改动」拦截口径不变。`hotdeploy-stash-unit` ③ 断言真走到编译、新增 ③b「只有未跟踪文件」。
+- **web 先编到 `dist.next`，过了门禁才换成 `dist`**：桥直接从磁盘给页面，tsc 与 vite 并行后 tsc 失败时 `dist` 已经被换掉，旧脑会把没过类型检查的包发给刷新的用户。`web/scripts/promote-dist.mjs` 负责换（两次 rename，Windows 上 rename 被占用时退回清空再拷）；根 `scripts/build.mjs` 传 `PI_WEB_DEFER_PROMOTE=1`，**所有**包都过了才换 —— 否则 bridge 编挂、web 已换新也是同一个问题。实测：注入一个 TS 错误后 `web/dist` 的 mtime 不变；`--only bridge,web` 里 bridge 编挂时 `web/dist` 也不变。

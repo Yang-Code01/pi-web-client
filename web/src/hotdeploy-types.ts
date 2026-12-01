@@ -19,6 +19,8 @@ export interface HotdeployRun {
   branch?: string;
   step?: number;
   phase?: HotdeployPhase;
+  /** 这一轮的实际结果：`ok` 部署并换了进程；`nochange` 目标提交已经在跑（什么都没动，但算成功）。 */
+  result?: string;
   /** 有壳时壳走到哪一步：`running|observing|switched|failed|needs-group-restart`（面板据此说人话）。 */
   stage?: string;
   startedAt?: string;

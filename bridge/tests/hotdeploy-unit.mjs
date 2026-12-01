@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, tailLines } from "../src/hotdeploy.ts";
-import { DEFAULT_HOTDEPLOY_PROXY, FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, parseScutilProxy, parseWindowsProxyServer, proxyCandidates, SSH_443_INSTEADOF, ssh443InsteadOf } from "../../scripts/hotdeploy-git.mjs";
+import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, pickRun, tailLines } from "../src/hotdeploy.ts";
+import { DEFAULT_HOTDEPLOY_PROXY, FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_DIRECT_TIMEOUT_SLOW_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, orderCandidates, parseScutilProxy, parseWindowsProxyServer, proxyCandidates, readRoute, SSH_443_INSTEADOF, ssh443InsteadOf, writeRoute } from "../../scripts/hotdeploy-git.mjs";
+import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
 
 const TAB = String.fromCharCode(9);
@@ -155,8 +156,8 @@ assert.deepEqual(parseScutilProxy("ProxyAutoConfigEnable : 1\n"), [], "PAC 自�
 // ------------------------------------------------- ④ fetch 每次尝试都有上限（D375）
 
 assert.ok(
-  Number.isInteger(FETCH_DIRECT_TIMEOUT_MS) && FETCH_DIRECT_TIMEOUT_MS >= 5_000 && FETCH_DIRECT_TIMEOUT_MS <= 60_000,
-  `直连上限要在 5~60s 之间，现在是 ${FETCH_DIRECT_TIMEOUT_MS}`,
+  Number.isInteger(FETCH_DIRECT_TIMEOUT_MS) && FETCH_DIRECT_TIMEOUT_MS >= 3_000 && FETCH_DIRECT_TIMEOUT_MS <= 60_000,
+  `直连上限要有，20s 太长、1s 太短（首轮上限见 ⑨），现在是 ${FETCH_DIRECT_TIMEOUT_MS}`,
 );
 assert.ok(
   Number.isInteger(FETCH_PROXY_TIMEOUT_MS) && FETCH_PROXY_TIMEOUT_MS > FETCH_DIRECT_TIMEOUT_MS,
@@ -171,7 +172,7 @@ const fetchCalls = [...workerSrc.matchAll(/git\(\s*\[[^\]]*"fetch"[^\]]*\]/g)].m
 assert.equal(fetchCalls.length, 3, "worker 里是直连、代理、换传输三次 fetch");
 for (const call of fetchCalls) {
   assert.ok(
-    /timeout: [^\n]*FETCH_(DIRECT|PROXY|SSH)_TIMEOUT_MS/.test(call),
+    /timeout: [^\n]*FETCH_(DIRECT|PROXY|SSH)_TIMEOUT(_SLOW)?_MS|timeout: [^\n]*budget\(limit\)/.test(call),
     `fetch 调用没带上限（直连被墙时会坐满 300s）：${call.slice(0, 120)}`,
   );
   assert.ok(/timeout: budget\(/.test(call), `fetch 的上限要经过总预算（D376），否则候选一多又回到五分钟：${call.slice(0, 120)}`);
@@ -242,6 +243,179 @@ for (const name of ["hotdeploy.mjs", "hotdeploy-git.mjs", "hotdeploy-window.mjs"
   if (oldDisable === undefined) delete process.env.PI_HOST_DISABLE;
   else process.env.PI_HOST_DISABLE = oldDisable;
   fs.rmSync(repo, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ⑨ 直连上限：首轮短、重试轮放宽（D4xx）
+
+assert.ok(
+  Number.isInteger(FETCH_DIRECT_TIMEOUT_MS) && FETCH_DIRECT_TIMEOUT_MS >= 3_000 && FETCH_DIRECT_TIMEOUT_MS <= 8_000,
+  `直连首轮要够短（被墙时每轮都在白等），现在是 ${FETCH_DIRECT_TIMEOUT_MS}`,
+);
+assert.ok(
+  Number.isInteger(FETCH_DIRECT_TIMEOUT_SLOW_MS) && FETCH_DIRECT_TIMEOUT_SLOW_MS >= 15_000,
+  `网络慢时直连也要给机会：重试轮的上限现在是 ${FETCH_DIRECT_TIMEOUT_SLOW_MS}`,
+);
+
+// ------------------------------------------------- ⑩ 路线记忆：上次成功的传输排最前
+
+const steps = (list) => list.map((s) => (s.kind === "proxy" ? `proxy:${s.proxy}` : s.kind));
+
+assert.deepEqual(
+  steps(orderCandidates(null, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"], ssh: true })),
+  ["direct", "proxy:http://127.0.0.1:7899", "proxy:http://127.0.0.1:18791", "ssh"],
+  "没有记忆时顺序照旧：直连 → 代理 → 换传输",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "proxy", proxy: "http://127.0.0.1:18791/" }, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"] })),
+  ["proxy:http://127.0.0.1:18791", "direct", "proxy:http://127.0.0.1:7899"],
+  "上次走通的代理提到最前（URL 写法不同也算同一个），其余保持原序",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "ssh" }, { proxies: ["http://127.0.0.1:7899"], ssh: true })),
+  ["ssh", "direct", "proxy:http://127.0.0.1:7899"],
+  "上次走 SSH 换传输，这次先试它",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "direct" }, { proxies: ["http://127.0.0.1:7899"] })),
+  ["direct", "proxy:http://127.0.0.1:7899"],
+  "上次直连：本来就在最前，不动",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "proxy", proxy: "http://127.0.0.1:1080" }, { proxies: ["http://127.0.0.1:7899"] })),
+  ["direct", "proxy:http://127.0.0.1:7899"],
+  "记忆里的代理这次不在候选里（换了机器/关了代理）就当没记忆",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "ssh" }, { proxies: ["http://127.0.0.1:7899"], ssh: false })),
+  ["direct", "proxy:http://127.0.0.1:7899"],
+  "这次换不了传输（origin 不是 GitHub HTTPS）就不给 ssh 步骤",
+);
+
+// 路线文件：坏 JSON / 缺字段都当没有记忆，绝不让坏文件卡住部署
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-route-"));
+  const file = path.join(dir, "route.json");
+  assert.equal(readRoute(file), null, "文件不存在 → 没有记忆");
+  assert.equal(writeRoute(file, { kind: "proxy", proxy: "http://127.0.0.1:7899" }), true);
+  assert.deepEqual(readRoute(file), { kind: "proxy", proxy: "http://127.0.0.1:7899" }, "写进去的能读回来");
+  fs.writeFileSync(file, "{ 不是 json");
+  assert.equal(readRoute(file), null, "坏 JSON 当没有记忆");
+  fs.writeFileSync(file, JSON.stringify({ kind: "奇怪的路线" }));
+  assert.equal(readRoute(file), null, "不认识的 kind 当没有记忆");
+  fs.writeFileSync(file, JSON.stringify({ kind: "proxy", proxy: "  " }));
+  assert.equal(readRoute(file), null, "空代理当没有记忆");
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ⑪ 构建产物的 sha / 「已是最新」短路
+
+assert.equal(buildSha("f4148e95-mx4qnz7q"), "f4148e95", "build id 的 sha 前缀");
+assert.equal(buildSha("dev"), "", "dev 构建没有 sha");
+assert.equal(buildSha(undefined), "");
+
+const ok = { targetSha: "f4148e95abcdef", buildSha: "f4148e95-mx4qnz7q", distExists: true, stashPending: false };
+assert.match(noChangeHit(ok), /f4148e95/, "目标 sha 就是正在跑的 sha：跳过");
+assert.equal(noChangeHit({ ...ok, targetSha: "abcdef12" }), null, "目标与在跑的不同：要编译");
+assert.equal(noChangeHit({ ...ok, distExists: false }), null, "dist 没了就不能算「已是最新」");
+assert.equal(noChangeHit({ ...ok, stashPending: true }), null, "本地还留着上一轮的 stash：不短路");
+assert.equal(noChangeHit({ ...ok, buildSha: "dev" }), null, "dev 构建不算任何提交");
+assert.equal(noChangeHit({ ...ok, targetSha: "" }), null, "不知道目标 sha 就不猜");
+// 磁盘是新的、跑的还是旧脑（上一轮编好了但换脑失败）：必须继续走完换脑，不能说「已是最新」。
+assert.match(noChangeHit({ ...ok, runningId: "f4148e95-aaaa" }), /f4148e95/, "跑的与磁盘都是目标：跳过");
+assert.equal(noChangeHit({ ...ok, runningId: "0badc0de-aaaa" }), null, "磁盘已是目标、脑还是旧的：要继续");
+assert.equal(noChangeHit({ ...ok, runningId: "" }), null, "传了空串 = 不知道谁在跑：不短路");
+assert.equal(noChangeHit({ ...ok, runningId: "0.3.1" }), null, "版号当 id（没 dist 跑源码）不算任何提交");
+assert.equal(noChangeHit({ ...ok, buildSha: "0badc0de-x", runningId: "f4148e95-aaaa" }), null, "脑是目标但磁盘不是：下次重启会载错产物，也要编");
+
+// ------------------------------------------------- ⑫ 按改动文件决定编哪几个包
+
+assert.equal(changedPackages([]).full, true, "空 diff 说明不了什么，交给调用方（它不会走到这里）");
+assert.deepEqual(changedPackages(["web/src/app.ts"]), { full: false, packages: ["web"], why: "web" });
+assert.deepEqual(
+  changedPackages(["web\\src\\app.ts", "bridge/src/hotdeploy.ts"]),
+  { full: false, packages: ["bridge", "web"], why: "bridge, web" },
+  "Windows 分隔符也要认；结果按固定顺序",
+);
+assert.deepEqual(changedPackages(["peer/src/http.ts"]).packages, ["peer"]);
+assert.equal(changedPackages(["package-lock.json"]).full, true, "根锁文件变了：依赖可能整体变了");
+assert.equal(changedPackages(["package.json"]).full, true);
+assert.equal(changedPackages(["scripts/build.mjs"]).full, true, "构建脚本自己变了");
+assert.equal(changedPackages(["README.md"]).full, true, "落到包外面又不认识的文件：宁可全量");
+assert.deepEqual(changedPackages(["web/package-lock.json"]).packages, ["web"], "包自己的锁只影响它自己");
+assert.deepEqual(changedPackages(["bridge/tsconfig.json"]).packages, ["bridge"], "包的 tsconfig 只影响它自己");
+
+// worker 真的用上了这些（源码守卫）：跳包要传 --only，短路要在 stash 之前。
+assert.ok(/--only/.test(workerSrc), "worker 要把选中的包传给 build.mjs");
+assert.ok(
+  workerSrc.indexOf("noChangeHit(") > 0 && workerSrc.indexOf("noChangeHit(") < workerSrc.indexOf("stashPush("),
+  "「已是最新」的判断要在 stash 之前，否则省的只是编译那一段",
+);
+assert.ok(/\.\.\.changedPackages\(|changedPackages\(/.test(workerSrc), "worker 要按改动文件选包");
+// 「已是最新」比的是正在跑的脑：两个起 worker 的地方都要传 --running，worker 要交给 noChangeHit。
+assert.ok(/runningId:\s*RUNNING/.test(workerSrc), "worker 要把 --running 交给 noChangeHit");
+for (const name of ["hotdeploy.ts", "host.ts"]) {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "src", name), "utf8");
+  assert.ok(/args\.push\("--running"/.test(src), `${name} 起 worker 时要传 --running`);
+}
+// 按包编译后页面拿自己 bundle 的 id 比：只编 bridge 时 id 已经换了，web 的没换。
+const buildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scripts", "build.mjs"), "utf8");
+assert.ok(/targets\.includes\("web"\) \? id : previousWebId\(\)/.test(buildSrc), "没编 web 时 webId 沿用上一份");
+const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
+assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
+// 并行编译不能让没过门禁的页面先上线：桥直接从磁盘的 web/dist 给页面。
+const webBuildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "scripts", "build.mjs"), "utf8");
+assert.ok(/"--outDir", STAGE/.test(webBuildSrc), "vite 要编到 dist.next，不能直接写 dist");
+assert.ok(
+  webBuildSrc.indexOf("if (tsc || vite)") > 0 && webBuildSrc.indexOf("if (tsc || vite)") < webBuildSrc.indexOf("promoteDist()"),
+  "tsc / vite 任一失败都在换上去之前退出",
+);
+assert.ok(/PI_WEB_DEFER_PROMOTE: "1"/.test(buildSrc), "根构建要让 web 先不换");
+assert.ok(
+  buildSrc.indexOf("if (failed.length)") > 0 && buildSrc.indexOf("if (failed.length)") < buildSrc.indexOf("promoteDist()"),
+  "根构建要等所有包都过了再换 web/dist",
+);
+const appSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "src", "app.ts"), "utf8");
+assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSrc), "页面先看 webBuildId");
+
+// ------------------------------------------------- ⑬ 有壳时面板看谁的记录
+{
+  const worker = (result, finishedAt) => ({
+    pid: 1234,
+    branch: "main",
+    step: 1,
+    phase: "ok",
+    result,
+    startedAt: finishedAt,
+    finishedAt,
+  });
+  const swapped = { phase: "switched", at: Date.parse("2026-12-01T10:00:00Z"), ok: true, buildId: "aaa1111-x" };
+
+  // 壳还空着（没跑过）：看见 worker 写的那份。
+  assert.equal(pickRun(worker("nochange", "2026-12-01T10:00:00Z"), { phase: "idle" }, "host", 7864)?.branch, "main");
+
+  // 壳的 switched 是上一轮留下的，worker 这一轮「已是最新」更新：拿 worker 的。
+  const newer = pickRun(worker("nochange", "2026-12-01T10:05:00Z"), swapped, "host", 7864);
+  assert.equal(newer?.result, "nochange", "已是最新不能被上一轮的 switched 盖掉");
+  assert.equal(newer?.stage, undefined);
+
+  // 真的换过脑：shell 的记录更权威（哪怕 worker 那份是 ok）。
+  const okRun = pickRun(worker("ok", "2026-12-01T10:05:00Z"), swapped, "host", 7864);
+  assert.equal(okRun?.stage, "switched", "真换了脑就看壳的阶段");
+  assert.equal(okRun?.result, undefined, "壳的记录里没有 result，别凭空造");
+
+  // 壳刚跑完一轮、worker 的「已是最新」反而更旧（上一轮留下的）：看壳。
+  const older = pickRun(worker("nochange", "2026-12-01T09:00:00Z"), swapped, "host", 7864);
+  assert.equal(older?.stage, "switched", "时间戳比壳早就不算这一轮的");
+
+  // 壳自己记下了 nochange（runDeploy 跳过换脑那条路）：壳的记录也要说「已是最新」。
+  const byShell = pickRun(worker("ok", "2026-12-01T09:00:00Z"), { phase: "switched", at: Date.parse("2026-12-01T10:00:00Z"), ok: true, nochange: true }, "host", 7864);
+  assert.equal(byShell?.result, "nochange", "壳的 nochange 要透给面板");
+  assert.equal(byShell?.phase, "ok");
+
+  // 壳正在跑：running 映射成面板的 running，别被 worker 的旧状态抢走。
+  const live = pickRun(worker("nochange", "2026-12-01T10:05:00Z"), { phase: "running", at: Date.parse("2026-12-01T10:00:00Z") }, "host", 7864);
+  assert.equal(live?.phase, "running");
+  assert.equal(live?.stage, "running");
 }
 
 console.log("hotdeploy-unit: ok");

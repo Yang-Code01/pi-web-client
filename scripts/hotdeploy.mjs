@@ -17,7 +17,8 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, resolveProxyCandidates, ssh443InsteadOf, stashPush, stashRestore } from "./hotdeploy-git.mjs";
+import { FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_DIRECT_TIMEOUT_SLOW_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, orderCandidates, readRoute, resolveProxyCandidates, ssh443InsteadOf, stashPush, stashRestore, writeRoute } from "./hotdeploy-git.mjs";
+import { PACKAGES, buildSha, changedPackages, noChangeHit } from "./hotdeploy-plan.mjs";
 import { bridgeEntry, isShellEntry } from "./bridge-entry.mjs";
 import { psQuote, windowHostOf, windowScript } from "./hotdeploy-window.mjs";
 
@@ -35,6 +36,11 @@ const PORT = Number(argOf("--port", process.env.PI_WEB_PORT || 7864));
 const STASH = process.argv.includes("--stash");
 /** full = 老路子（自己杀桥、自己起进程）；brain = 只拉代码 + 编译，换脑交给壳（#634）。 */
 const MODE = argOf("--mode", "full");
+/**
+ * 正在跑的脑的 build id（起 worker 的人传）。没带这个开关 = 旧调用方，只看磁盘；
+ * 带了但是空值 = 不知道谁在跑，不短路。
+ */
+const RUNNING = process.argv.includes("--running") ? argOf("--running", "") : undefined;
 /** 与前端 STEPS 里的「恢复本地改动」一致。 */
 const RESTORE_STEP = 3;
 // 拉起来的子进程必须落在我们盯着的端口上，否则它去抢 7864，我们永远等不到自己那个端口。
@@ -45,6 +51,8 @@ const LOG = path.join(WORK, "worker.log");
 const STATE = path.join(WORK, "state.json");
 const LAST = path.join(WORK, "last-run.json");
 const LOCK = path.join(WORK, "lock");
+/** 上次走通的是哪条传输（直连 / 某个代理 / ssh443）：下次先试它，别每次都从被墙的直连开始。 */
+const ROUTE = path.join(WORK, "route.json");
 const LIVE = path.join(WORK, "bridge-live.log");
 /** 循环窗口脚本：node 退出后看到 RELAUNCH 标记就在同一扇窗口里再起一次。文件名带端口，多开互不干扰。 */
 const WINDOW_SCRIPT = path.join(WORK, `bridge-window-${PORT}.ps1`);
@@ -148,8 +156,12 @@ function gitReason(result, timeoutMs = 0) {
   return String(result.stderr || result.stdout || result.error?.message || "无输出").trim().slice(0, 300);
 }
 
-function changedFiles() {
-  const dirty = String(git(["status", "--porcelain", "--untracked-files=normal"]).stdout ?? "").trim();
+/**
+ * 工作区改动。`untracked: false` 只看已跟踪文件 —— 暂存只收这些（`stashPush` 不带 `-u`，D497），
+ * 「要不要暂存」与「暂存干净了没有」都必须按同一口径判断，否则一个未跟踪文件就让 --stash 稳定失败。
+ */
+function changedFiles({ untracked = true } = {}) {
+  const dirty = String(git(["status", "--porcelain", `--untracked-files=${untracked ? "normal" : "no"}`]).stdout ?? "").trim();
   return dirty ? dirty.split(/\r?\n/).map((l) => l.slice(3).trim()).filter(Boolean) : [];
 }
 
@@ -307,8 +319,9 @@ function lockFresh() {
 }
 
 function finish(result, extra = {}) {
-  const phase = result === "ok" ? "ok" : "fail";
-  writeState({ phase, finishedAt: new Date().toISOString(), ...extra });
+  // nochange：什么都没动，进程也没换，但它是**成功**的一次判断，不是失败。
+  const phase = result === "ok" || result === "nochange" ? "ok" : "fail";
+  writeState({ phase, result, finishedAt: new Date().toISOString(), ...extra });
   const payload = {
     at: startedAt,
     finishedAt: new Date().toISOString(),
@@ -335,7 +348,7 @@ function finish(result, extra = {}) {
   try {
     if (lockOwned) fs.rmSync(LOCK, { force: true });
   } catch {}
-  process.exit(result === "ok" ? 0 : 1);
+  process.exit(phase === "ok" ? 0 : 1);
 }
 
 function fail(step, result, code, message) {
@@ -363,15 +376,15 @@ function failAfterStash(step, result, code, message) {
  * 候选不能只看 env：worker 的 env 通常是空的（bridge 是手起的），只看 env 等于只试那个写死的
  * 18791 —— 它现在多数机器上都不在监听。所以先读 pi 设置里的 httpProxy，再读系统代理（D376）。
  */
-/** 直连：清掉代理变量，上限见 FETCH_DIRECT_TIMEOUT_MS（D375）。 */
-function fetchDirectOnce(nth, budget) {
-  log(`git fetch 直连，最多等 ${FETCH_DIRECT_TIMEOUT_MS / 1000}s${nth}`);
+/** 直连：清掉代理变量，上限见 FETCH_DIRECT_TIMEOUT_MS（D375）。首轮短、重试轮才放宽。 */
+function fetchDirectOnce(nth, budget, limit = FETCH_DIRECT_TIMEOUT_MS) {
+  log(`git fetch 直连，最多等 ${limit / 1000}s${nth}`);
   const result = git(
     ["-c", "http.proxy=", "-c", "https.proxy=", "fetch", "--prune", "--quiet", "origin"],
     proxyFreeEnv(),
-    { timeout: budget(FETCH_DIRECT_TIMEOUT_MS) },
+    { timeout: budget(limit) },
   );
-  return result.status === 0 ? { ok: true } : { reason: gitReason(result, FETCH_DIRECT_TIMEOUT_MS) };
+  return result.status === 0 ? { ok: true } : { reason: gitReason(result, limit) };
 }
 
 /** 走一个候选代理（D376）。 */
@@ -394,33 +407,38 @@ function fetchSshOnce(insteadOf, budget) {
   return result.status === 0 ? { ok: true } : { reason: gitReason(result, FETCH_SSH_TIMEOUT_MS) };
 }
 
-/** 一轮：直连 → 每个候选代理 → 换传输。任一成功即返回，失败原因都记进 failures。 */
-function fetchRound({ nth, proxies, insteadOf, left, budget, failures }) {
-  if (left() < 1_000) return null;
-  const direct = fetchDirectOnce(nth, budget);
-  if (direct.ok) return direct;
-  failures.push(`直连${nth}：${direct.reason}`);
-  log("git fetch 直连失败，改用代理", direct.reason);
-  for (const proxy of proxies) {
-    if (left() < 1_000) break;
-    const viaProxy = fetchProxyOnce(proxy, budget);
-    if (viaProxy.ok) {
-      log("git fetch 代理成功", proxy);
-      return viaProxy;
+/**
+ * 一轮：按 `orderCandidates()` 给的顺序（上次走通的那条在最前）逐条试，任一成功即返回那条路线。
+ * 失败原因都记进 failures，最后拼给用户看。
+ */
+function fetchRound({ nth, steps, insteadOf, left, budget, limit, failures }) {
+  for (const step of steps) {
+    if (left() < 1_000) return null;
+    if (step.kind === "direct") {
+      const direct = fetchDirectOnce(nth, budget, limit);
+      if (direct.ok) return step;
+      failures.push(`直连${nth}：${direct.reason}`);
+      log("git fetch 直连失败，试下一条路", direct.reason);
+    } else if (step.kind === "proxy") {
+      const viaProxy = fetchProxyOnce(step.proxy, budget);
+      if (viaProxy.ok) {
+        log("git fetch 代理成功", step.proxy);
+        return step;
+      }
+      failures.push(`代理 ${step.proxy}${nth}：${viaProxy.reason}`);
+      log("git fetch 代理失败", step.proxy, viaProxy.reason);
+    } else if (step.kind === "ssh" && insteadOf) {
+      // 换传输：HTTPS 被整段掉线、代理全不通时，GitHub 的 SSH 端点还常能从 443 走通（D377）。
+      log(`git fetch 换传输 ssh.github.com:443，最多等 ${FETCH_SSH_TIMEOUT_MS / 1000}s${nth}`);
+      const viaSsh = fetchSshOnce(insteadOf, budget);
+      if (viaSsh.ok) {
+        log("git fetch 走 SSH 443 成功");
+        return step;
+      }
+      failures.push(`ssh.github.com:443${nth}：${viaSsh.reason}`);
+      log("git fetch 走 SSH 443 失败", viaSsh.reason, /publickey/i.test(viaSsh.reason) ? "（这台机器的 SSH key 没登记到 GitHub，这条路要先加 key）" : "");
     }
-    failures.push(`代理 ${proxy}${nth}：${viaProxy.reason}`);
-    log("git fetch 代理失败", proxy, viaProxy.reason);
   }
-  // 换传输：HTTPS 被整段掉线、代理全不通时，GitHub 的 SSH 端点还常能从 443 走通（D377）。
-  if (!insteadOf || left() < 1_000) return null;
-  log(`git fetch 换传输 ssh.github.com:443，最多等 ${FETCH_SSH_TIMEOUT_MS / 1000}s${nth}`);
-  const viaSsh = fetchSshOnce(insteadOf, budget);
-  if (viaSsh.ok) {
-    log("git fetch 走 SSH 443 成功");
-    return viaSsh;
-  }
-  failures.push(`ssh.github.com:443${nth}：${viaSsh.reason}`);
-  log("git fetch 走 SSH 443 失败", viaSsh.reason, /publickey/i.test(viaSsh.reason) ? "（这台机器的 SSH key 没登记到 GitHub，这条路要先加 key）" : "");
   return null;
 }
 
@@ -430,9 +448,15 @@ function fetchRound({ nth, proxies, insteadOf, left, budget, failures }) {
  */
 function fetchOrigin() {
   const proxies = resolveProxyCandidates();
-  log(`代理候选 ${proxies.length} 个`, proxies.join("、"));
+  log(`代理候选 ${proxies.length} 个`, proxies.join("、") || "（没读到）");
   // 只能顶替 GitHub 的 HTTPS 远程：origin 是 SSH 或别的宿主时这条路没意义（D377）。
   const insteadOf = ssh443InsteadOf(String(git(["remote", "get-url", "origin"]).stdout ?? ""));
+  // 上次走通的路排最前：本机 GitHub 直连常年不通，每次都从直连开始就是白等 4~20s（D497）。
+  const remembered = readRoute(ROUTE);
+  const steps = orderCandidates(remembered, { proxies, ssh: Boolean(insteadOf) });
+  if (remembered && steps[0].kind !== "direct") {
+    log(`上次走通的是 ${remembered.kind === "proxy" ? remembered.proxy : remembered.kind}，这次先试它`);
+  }
   const deadline = Date.now() + FETCH_TOTAL_BUDGET_MS;
   const left = () => deadline - Date.now();
   // 又要受总预算约束，否则候选一多，两轮能把「检查更新」拖回五分钟（D376）。
@@ -445,8 +469,12 @@ function fetchOrigin() {
       sleepSync(FETCH_RETRY_DELAY_MS);
     }
     const nth = FETCH_ATTEMPTS > 1 ? `，第 ${attempt}/${FETCH_ATTEMPTS} 轮` : "";
-    if (fetchRound({ nth, proxies, insteadOf, left, budget, failures })) {
+    // 首轮直连给短（被墙时别干等），重试轮才放宽：真慢的网也该有一次机会。
+    const limit = attempt === 1 ? FETCH_DIRECT_TIMEOUT_MS : FETCH_DIRECT_TIMEOUT_SLOW_MS;
+    const hit = fetchRound({ nth, steps, insteadOf, left, budget, limit, failures });
+    if (hit) {
       if (attempt > 1) log(`第 ${attempt} 轮通了`);
+      writeRoute(ROUTE, hit);
       return { ok: true };
     }
   }
@@ -454,10 +482,19 @@ function fetchOrigin() {
 }
 function occupiedBy(branch) {
   const out = git(["worktree", "list", "--porcelain"]).stdout ?? "";
+  // 比真实路径：Windows 临时目录常是 8.3 短名（`YANGQM~1.HYR`），git 给的是长名，只比字面会把自己当成别人。
+  const real = (p) => {
+    try {
+      return fs.realpathSync.native(p).toLowerCase();
+    } catch {
+      return path.resolve(p).toLowerCase();
+    }
+  };
+  const self = real(REPO);
   let cur = "";
   for (const line of String(out).split(/\r?\n/)) {
     if (line.startsWith("worktree ")) cur = line.slice("worktree ".length);
-    else if (line.trim() === `branch refs/heads/${branch}` && path.resolve(cur).toLowerCase() !== path.resolve(REPO).toLowerCase()) {
+    else if (line.trim() === `branch refs/heads/${branch}` && real(cur) !== self) {
       return cur;
     }
   }
@@ -481,12 +518,44 @@ function distBuildId() {
   }
 }
 
-function build() {
+/** 目标提交实际会是哪个 sha：origin 的，除非本地还留着没推上去的提交（ff-only 合完 HEAD 就是本地那个）。 */
+function revParse(ref) {
+  const r = git(["rev-parse", "--verify", "--quiet", ref]);
+  return r.status === 0 ? String(r.stdout ?? "").trim() : "";
+}
+
+function targetShaOf() {
+  const remote = revParse(`refs/remotes/origin/${BRANCH}`);
+  const local = revParse(`refs/heads/${BRANCH}`);
+  if (!remote) return local;
+  if (local && local !== remote && git(["merge-base", "--is-ancestor", remote, local]).status === 0) return local;
+  return remote;
+}
+
+/**
+ * 这次编哪几个包：从「正在跑的产物 sha → 目标 sha」的改动清单里选。
+ * 选不准就全量 —— 漏编的代价是「新脑带着旧包上桌」，没人看得见。
+ */
+function planFor(target) {
+  const full = (why) => ({ full: true, packages: [...PACKAGES], why });
+  const base = buildSha(distBuildId());
+  if (!base || !target) return full("没有可用的构建基线");
+  if (target.startsWith(base)) return full("目标与在跑的相同（本地还留着 stash 要恢复）");
+  if (git(["merge-base", "--is-ancestor", base, target]).status !== 0) return full(`在跑的 ${base} 不是目标的祖先`);
+  const r = git(["diff", "--name-only", base, target]);
+  if (r.status !== 0) return full(`拿不到 ${base}..${target.slice(0, 7)} 的改动清单`);
+  const files = String(r.stdout ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return changedPackages(files);
+}
+
+function build(plan) {
   // Node 在 Windows 上不能直接 spawn .cmd（EINVAL），整条命令过 shell；输出走日志文件，不占终端。
+  const args = plan.full ? ["run", "build"] : ["run", "build", "--", "--only", plan.packages.join(",")];
+  log(`编译 ${plan.full ? "三个包（全量）" : plan.packages.join(" + ")}：${plan.why}`);
   const out = fs.openSync(LOG, "a");
   const opts = { stdio: ["ignore", out, out], env: process.env };
   if (WIN) opts.shell = true;
-  const r = sh("npm", ["run", "build"], opts);
+  const r = sh("npm", args, opts);
   fs.closeSync(out);
   if (r.error) return { code: 1, why: r.error.message };
   const code = r.status ?? 1;
@@ -495,6 +564,16 @@ function build() {
     return { code, why: tail.slice(-1200) };
   }
   return { code: 0, why: "" };
+}
+
+/** 上一轮遗留的 stash（恢复失败才会留下，见 `finish`）：有它就别短路，让流程走进恢复那一步去报错/收拾。 */
+function previousStash() {
+  try {
+    const prev = JSON.parse(fs.readFileSync(STATE, "utf8"));
+    return prev?.stash && !prev.stashRestored ? String(prev.stash) : "";
+  } catch {
+    return "";
+  }
 }
 
 async function main() {
@@ -506,6 +585,8 @@ async function main() {
   } catch {}
   if (!takeLock()) fail(0, "busy", null, `拿不到 ${LOCK}`);
   log(`=== hotdeploy ${REPO} → ${BRANCH} :${PORT} ===`);
+  // 读在写之前：`writeState({step:0})` 会把上一轮的 stash 字段盖掉。
+  const prevStash = previousStash();
   writeState({ step: 0 });
 
   const cur = (git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout ?? "").trim();
@@ -523,6 +604,41 @@ async function main() {
     if (cur === "HEAD" || cur !== BRANCH) {
       fail(0, "stash-branch", null, `暂存只能用在当前分支上：现在在 ${cur === "HEAD" ? "(detached)" : cur}，目标是 ${BRANCH}`);
     }
+  }
+
+  const fetched = fetchOrigin();
+  if (!fetched.ok) fail(0, "fetch-failed", null, `git fetch 失败：${String(fetched.err || "")}`);
+  const has = localBranch(BRANCH) || git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).status === 0;
+  if (!has) fail(0, "no-branch", null, `本地和 origin 都没有这条分支：${BRANCH}`);
+  log("fetch ok");
+
+  // ---- 1. 拉取所选分支
+  writeState({ step: 1 });
+  const taken = occupiedBy(BRANCH);
+  if (taken) fail(1, "occupied", null, `${BRANCH} 已经被 ${taken} 检出；先去那个目录收掉它，或换一条分支`);
+
+  // 目标就是正在跑的那份：不切分支、不暂存、不编译。实测一次 85s 里有 60s 花在无事可做上。
+  const target = targetShaOf();
+  const running = distBuildId();
+  const skip = noChangeHit({
+    targetSha: target,
+    buildSha: running,
+    runningId: RUNNING,
+    distExists: fs.existsSync(path.join(REPO, "bridge", "dist")),
+    stashPending: Boolean(prevStash),
+  });
+  if (skip) {
+    state.toSha = target.slice(0, 7);
+    state.buildId = running;
+    writeState({});
+    log(`跳过：${skip}`);
+    finish("nochange");
+  }
+
+  // 暂存放在拉取与短路之后：目标就是当前产物时，这一步也一起省掉。
+  // 只有未跟踪文件时不暂存：stash 不收它们，push 会是空操作（再去找 stash 就找不到）。
+  const tracked = changedFiles({ untracked: false });
+  if (tracked.length) {
     const msg = `hotdeploy-${process.pid}-${Date.now().toString(36)}`;
     const pushed = stashPush(REPO, msg);
     if (!pushed.ok) {
@@ -530,30 +646,19 @@ async function main() {
         state.stash = msg;
         state.stashRestored = false;
         writeState({});
-        failAfterStash(0, "stash-failed", null, `${pushed.why}\nstash 可能已经创建：${msg}`);
+        failAfterStash(1, "stash-failed", null, `${pushed.why}\nstash 可能已经创建：${msg}`);
       }
-      fail(0, "stash-failed", null, pushed.why);
+      fail(1, "stash-failed", null, pushed.why);
     }
     state.stash = msg;
     state.stashRestored = false;
     writeState({});
-    const left = changedFiles();
+    const left = changedFiles({ untracked: false });
     if (left.length) {
-      failAfterStash(0, "stash-failed", null, `git stash 后工作区仍有改动（${changedLabel(left)}）`);
+      failAfterStash(1, "stash-failed", null, `git stash 后工作区仍有改动（${changedLabel(left)}）`);
     }
-    log(`已暂存 ${files.length} 个改动：${msg}`);
+    log(`已暂存 ${tracked.length} 个改动：${msg}`);
   }
-
-  const fetched = fetchOrigin();
-  if (!fetched.ok) failAfterStash(0, "fetch-failed", null, `git fetch 失败：${String(fetched.err || "")}`);
-  const has = localBranch(BRANCH) || git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).status === 0;
-  if (!has) failAfterStash(0, "no-branch", null, `本地和 origin 都没有这条分支：${BRANCH}`);
-  log("fetch ok");
-
-  // ---- 1. 拉取所选分支
-  writeState({ step: 1 });
-  const taken = occupiedBy(BRANCH);
-  if (taken) failAfterStash(1, "occupied", null, `${BRANCH} 已经被 ${taken} 检出；先去那个目录收掉它，或换一条分支`);
 
   if (localBranch(BRANCH)) {
     if (cur !== BRANCH) {
@@ -577,7 +682,8 @@ async function main() {
 
   // ---- 2. 编译（失败就停在这里：旧进程照跑，窗口期为零）
   writeState({ step: 2 });
-  const built = build();
+  const plan = planFor(target);
+  const built = build(plan);
   if (built.code !== 0) failAfterStash(2, "build-failed", built.code, String(built.why || "").slice(0, 1200));
   state.buildId = distBuildId();
   writeState({});
