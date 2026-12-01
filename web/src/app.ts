@@ -94,7 +94,7 @@ import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mer
 import { skillOf } from "./skill.ts";
 import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
 import { isPanelTabRequired, isPanelTabVisible, type PanelTabId } from "./panel-tabs.ts";
-import { defaultWorkflowState, evidenceChanged, mergeEvidence, normalizeSkill, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowProgress, type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState, type WorkflowStep } from "./workflow.ts";
+import { defaultWorkflowState, evidenceChanged, mergeEvidence, normalizeSkill, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowProgress, type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
 import { stepSources, workflowGraph } from "./workflow-graph.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
 import { addNext, appendAfter, blankWorkflow, copyWorkflow, explicitNext, insertBetween, makeDefaultNext, mergeWorkflows, plainWorkflow, removeNext, removeStep, updateStep, workflowProblems, type NewStep, type SourcedWorkflow, type WorkflowDraft, type WorkflowOrigin } from "./workflow-edit.ts";
@@ -149,6 +149,8 @@ import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
 import { appZoom, escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
+import { MsgRouter } from "./msg-router.ts";
+import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { attachWindowGeom, clearGeom, loadGeom, resetAllWindowGeom, resetOpenWindowGeom, saveDockGeom, saveGeom, wireGripKeys, type Geom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { dragFloat, pinFloat } from "./floatwin.ts";
 import {
@@ -554,6 +556,8 @@ export class App {
   private els: Record<string, HTMLElement> = {};
   /** #86：随手问。它的帧不走当前会话那条路，自己认领；模型目录也是现成的。 */
   private readonly scratch = new ScratchChat({ send: (msg) => this.socket.send(msg), models: () => this.models });
+  /** 拆出去的模块在这里认领自己的帧，先于 onMessage 的 switch（docs/PLAN-app-split.md）。 */
+  private readonly msgRouter = new MsgRouter();
   /** D416：聊天区拖选后那颗「问一下」。选区识别与落位在 `selask.ts` 里，这里只接「点了怎么办」。 */
   private selAsk: SelAsk | null = null;
   /** #248：Jira 面板。第一次点才建；关闭后整块移除，下次打开重新问桥。 */
@@ -822,7 +826,7 @@ export class App {
    * 重开时没有新的回调，要把这份接着用，否则一开就是一屏空态。
    */
   private modelPick: { start: string; provider?: string; level?: string; onPick: (model: ModelInfo, level: string) => void } | null = null;
-  private sheetKind: "model" | "display" | "new" | "manage" | "keys" | "tree" | "settings" | "share" | "ext" | "skillstore" | "peer" | "intro" | "theme-intro" | "bg" | "wsnew" | "wsdelete" | "context" | "context-insights" | "filesearch" | null = null;
+  private sheetKind: SheetKind | null = null;
   /** 内网通未读：顶栏那颗按钮上的件数徽标（D300 起文件也算未读）。 */
   private peerUnread = 0;
   private peerBadge: HTMLElement | null = null;
@@ -1093,7 +1097,7 @@ export class App {
   /** #291 设置面板的「预览 + 开关墙」那块；`ui` 回执与断线时只重画这一个小面。 */
   private chromePane: HTMLElement | null = null;
   /** 当前面板关掉之后要回到哪里（从齿轮设置的「工具」打开的子面板）；kind 变了就作废。 */
-  private sheetReturn: { kind: NonNullable<App["sheetKind"]>; run: () => void } | null = null;
+  private sheetReturn: { kind: SheetKind; run: () => void } | null = null;
   /** 齿轮设置里每个大类上次停在哪个子类（只记这次打开的页面）。 */
   private displaySec: Partial<Record<Prefs["settingsTab"], string>> = {};
   /**
@@ -1243,6 +1247,8 @@ export class App {
   constructor(me: Me) {
     this.me = me;
     this.tunnel = me.tunnel;
+    // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
+    this.msgRouter.add((msg) => this.scratch.handle(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.loadAskDrafts();
@@ -2381,8 +2387,7 @@ export class App {
 
   // ---------------------------------------------------------------- ws
   private onMessage(msg: any): void {
-    // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，下面那些 case 本来也会忽略它。
-    if (this.scratch.handle(msg)) return;
+    if (this.msgRouter.dispatch(msg)) return;
     // `as ServerFrameType` 是这一行的全部作用：case 标签只要不在帧词表里（拼错、已被删的帧），
     // 这里当场 TS2678，不用等运行到那一帧才发现。臂里的 `msg.foo` 仍是 any。
     switch (msg.type as ServerFrameType) {
@@ -6473,8 +6478,35 @@ export class App {
   }
 
   private sheetEscPop: (() => void) | null = null;
+  /** `SheetHost.mount` 登记的清理：面板被关 / 被替换时调一次。 */
+  private sheetCleanup: (() => void) | null = null;
+
+  /** 给拆出去的弹层模块用的面板接口（sheet-host.ts）。 */
+  private sheetHost(): SheetHost {
+    return {
+      begin: (kind) => {
+        this.closeSheet();
+        this.sheetKind = kind;
+      },
+      mount: (back, onClose) => {
+        this.sheetCleanup?.();
+        this.sheetCleanup = onClose ?? null;
+        // dialog-geom: 转发 —— 抓手由调用方模块在自己建窗的地方 attachWindowGeom
+        this.overlay(back);
+        this.setSheet(back);
+      },
+      close: () => this.closeSheet(),
+      isCurrent: (back) => this.sheet === back,
+      kind: () => this.sheetKind,
+      // dialog-geom: 转发 —— 小菜单 / alert 形弹窗的抓手由调用方决定
+      overlay: (node, kind, opts) => this.overlay(node, kind, opts),
+    };
+  }
 
   private closeSheet(): void {
+    const cleanup = this.sheetCleanup;
+    this.sheetCleanup = null;
+    cleanup?.();
     // 子层是压在面板上的，面板没了它也不该留着（程序性关面板时很容易漏下这一层）。
     this.closeSubSheet();
     this.sheetEscPop?.();
