@@ -4,7 +4,6 @@ import { api, githubApi } from "./api.ts";
 import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
-import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan, type CommandItem } from "./commands.ts";
 import { documentTitle } from "./window-title.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import { copilotFromFrame, creditsToUsd, formatAge, formatCredits, formatReset, isMixed, usedPercent, type CopilotView } from "./copilot.ts";
@@ -97,7 +96,7 @@ import {
   type SettingsJson,
 } from "./settings-matrix.ts";
 import { type SubagentScan } from "./subagents.ts";
-import { applyLang, errText, fmtDate, fmtNum, fmtTime, type Lang } from "./i18n/index.ts";
+import { applyLang, errText, fmtNum, type Lang } from "./i18n/index.ts";
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
@@ -127,9 +126,9 @@ import { BrowserPanel, type BrowserPanelHost } from "./browser-panel.ts";
 import { LoginPage, type LoginHost } from "./settings-login.ts";
 import { DepsPanel, type DepsHost } from "./settings-deps.ts";
 import { PiUpdatePanel, type PiUpdateHost } from "./settings-pi-update.ts";
-import { BUILTIN_COMMANDS } from "./composer-complete.ts";
 import { ComposerComplete, type ComposerCompleteHost } from "./composer-complete.ts";
 import { ShareSheet, type ShareSheetHost } from "./share-sheet.ts";
+import { TreeSheet, type TreeSheetHost } from "./tree-sheet.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -633,8 +632,27 @@ export class App {
     };
   }
 
-  /** A fork / clone is being done by pi (a throwaway child takes a second or two). */
-  private branching = false;
+  /** tree-sheet.ts */
+  private readonly treeSheet = new TreeSheet(this.hostTreeSheet());
+
+  private hostTreeSheet(): TreeSheetHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get chat() { return app.chat; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      get currentId() { return app.currentId; },
+      // dialog-geom: 转发 —— /tree 会话树表，几何在 TreeSheet.open() 里 attachWindowGeom
+      overlay: (...a) => this.overlay(...a),
+      setSheet: (...a) => this.setSheet(...a),
+      get sheet() { return app.sheet; },
+      get sheetKind() { return app.sheetKind; },
+      set sheetKind(v) { app.sheetKind = v; },
+    };
+  }
+
   /** #21: trust state of the current session's folder (from the session snapshot). */
   private trust: TrustState | null = null;
   /** #26: last settings read per scope, and which tab the settings sheet shows. */
@@ -1143,6 +1161,7 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.treeSheet.handleMsg(msg));
     this.msgRouter.add((msg) => this.shareSheets.handleMsg(msg));
     this.msgRouter.add((msg) => this.completer.handleMsg(msg));
     this.msgRouter.add((msg) => this.piUpdate.handleMsg(msg));
@@ -1554,7 +1573,7 @@ export class App {
     });
     this.chat.onBashStop = () => this.act(() => this.socket.send({ type: "abortBash", sessionId: this.currentId }));
     this.syncGithubCards();
-    this.chat.onFork = (item, index) => this.forkAt({ entryId: item.id, index, text: item.text });
+    this.chat.onFork = (item, index) => this.treeSheet.forkAt({ entryId: item.id, index, text: item.text });
     // 账本要的是「这次会话里所有失败」，聊天区只画本轮的红卡：两边各收各的，按 toolCallId 去重。
     this.chat.onFail = (f) => this.fails.recordFail(f);
     this.chat.onOpenTerm = (q) => this.term.showAiTerm(q);
@@ -2851,12 +2870,9 @@ export class App {
         this.renderChat();
         break;
       }
-      case "tree":
-        if (msg.sessionId === this.currentId && this.sheetKind === "tree") this.fillTreeSheet(Array.isArray(msg.nodes) ? msg.nodes : [], Boolean(msg.truncated));
-        break;
       case "branch.result":
       case "import.result": {
-        this.branching = false;
+        this.treeSheet.branching = false;
         if (msg.error) {
           this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("{p1}失败：{p2}", { p1: msg.type === "import.result" ? "导入" : "分叉 / 复制", p2: msg.error }), level: "error" });
           break;
@@ -3447,10 +3463,10 @@ export class App {
       case "tree":
       case "fork":
         // The terminal's /fork is a picker over the user messages; the tree sheet is that picker.
-        this.openTreeSheet();
+        this.treeSheet.open();
         return done();
       case "clone":
-        this.cloneSession();
+        this.treeSheet.clone();
         return done();
       case "import":
         if (!arg) {
@@ -8421,7 +8437,7 @@ export class App {
       if (s.file) {
         const tree = el("button", "btn ghost", tr("会话树 / 分叉")) as HTMLButtonElement;
         tree.title = tr("看分支、从任意一条消息分叉、复制当前分支（/tree /fork /clone）");
-        tree.onclick = () => this.openTreeSheet();
+        tree.onclick = () => this.treeSheet.open();
         links.append(tree);
       }
       box.append(links);
@@ -9988,96 +10004,6 @@ export class App {
     body.append(host);
     if (!this.extMgr.extInv && !this.extMgr.extInvLoading) this.extMgr.loadExtInventory();
     this.extMgr.paintExtManager(host);
-  }
-
-  // ---------------------------------------------------------------- tree / fork / clone (#17)
-  private forkAt(target: { entryId: string; index?: number; text?: string }): void {
-    const sessionId = this.currentId;
-    if (!sessionId || this.branching) return;
-    this.act(() => {
-      this.branching = true;
-      this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("正在分叉（pi 在写新的会话文件）…"), level: "info" });
-      this.socket.send({ type: "fork", sessionId, ...target });
-    });
-  }
-
-  private cloneSession(): void {
-    const sessionId = this.currentId;
-    if (!sessionId || this.branching) return;
-    this.act(() => {
-      this.branching = true;
-      this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("正在复制当前分支为新会话…"), level: "info" });
-      this.socket.send({ type: "clone", sessionId });
-    });
-  }
-
-  /** The session's user messages as a tree; every one is a fork point (#17). */
-  private openTreeSheet(): void {
-    if (!this.currentId) return;
-    this.closeSheet();
-    this.sheetKind = "tree";
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet tree-sheet");
-    const head = el("div", "sheet-head");
-    head.append(el("div", "sheet-title", tr("会话树")));
-    const clone = el("button", "btn ghost", tr("复制当前分支")) as HTMLButtonElement;
-    clone.title = tr("把当前这条分支整个复制成一个新会话（/clone）");
-    clone.onclick = () => this.cloneSession();
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    head.append(clone, close);
-    const body = el("div", "tree-body", tr("读取中…"));
-    sheet.append(head, body);
-    back.append(sheet);
-    attachWindowGeom("tree", {
-      back,
-      panel: sheet,
-    });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    this.socket.send({ type: "tree", sessionId: this.currentId });
-  }
-
-  private fillTreeSheet(nodes: { id: string; parent: string | null; text: string; ts: string | null; current: boolean }[], truncated: boolean): void {
-    const body = this.sheet?.querySelector(".tree-body");
-    if (!body) return;
-    body.replaceChildren();
-    if (!nodes.length) {
-      body.append(el("div", "empty", tr("这个会话还没有写到磁盘的消息。")));
-      return;
-    }
-    body.append(
-      el(
-        "div",
-        "tree-hint",
-        tr("每条是你发过的一条消息，缩进表示分支。⑂ = 从这条消息之前分叉成新会话（消息放回输入框）；● = pi 会接着走的那条分支。终端里 /tree 切到的分支，要在终端里继续，或者分叉出来。"),
-      ),
-    );
-    if (truncated) body.append(el("div", "tree-hint warn", tr("会话文件太大，只读了后半段：更早的分支没有画出来。")));
-    const kids = new Map<string | null, typeof nodes>();
-    for (const n of nodes) {
-      const key = n.parent && nodes.some((m) => m.id === n.parent) ? n.parent : null;
-      if (!kids.has(key)) kids.set(key, []);
-      kids.get(key)!.push(n);
-    }
-    const walk = (parent: string | null, depth: number) => {
-      for (const n of kids.get(parent) ?? []) {
-        const row = el("div", `tree-row${n.current ? " current" : ""}`);
-        row.style.paddingLeft = `${8 + Math.min(depth, 12) * 16}px`;
-        row.append(el("span", "tree-dot", n.current ? "●" : "○"), el("span", "tree-text", n.text));
-        const when = n.ts ? new Date(n.ts) : null;
-        if (when && !Number.isNaN(when.getTime())) row.append(el("span", "tree-ts", `${fmtDate(when)} ${fmtTime(when)}`));
-        const fork = el("button", "tool-btn", tr("⑂ 分叉")) as HTMLButtonElement;
-        fork.title = tr("从这条消息之前分叉成新会话，消息放回输入框");
-        fork.onclick = () => this.forkAt({ entryId: n.id, text: n.text });
-        row.append(fork);
-        row.title = n.text;
-        body.append(row);
-        // Indent only where the path splits: a straight chain stays flat.
-        walk(n.id, (kids.get(n.id)?.length ?? 0) > 1 ? depth + 1 : depth);
-      }
-    };
-    walk(null, 0);
   }
 
   /** What pi has queued for after the current step / run, with a way to take it back (#14). */

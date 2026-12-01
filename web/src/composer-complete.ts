@@ -5,14 +5,13 @@
  */
 import { tr } from "./i18n/index.ts";
 import { atSpan, type CommandItem, filterCommands, PANEL_COMMANDS, slashSpan } from "./commands.ts";
-import { api } from "./api.ts";
 import { markSurface } from "./modal.ts";
 import { createEl as el } from "./chat.ts";
 import { type SessionState } from "./types.ts";
 import { type ServerFrameType } from "./frames.ts";
 
 /** `/` menu entries the page runs itself (see runBuiltinCommand), with what they do. */
-export const BUILTIN_COMMANDS: [string, string][] = [
+const BUILTIN_COMMANDS: [string, string][] = [
   ["new", tr("开新会话")],
   ["resume", tr("到会话列表里选一个")],
   ["model", tr("选模型 / 思考档位")],
