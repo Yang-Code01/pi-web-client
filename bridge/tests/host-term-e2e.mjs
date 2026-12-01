@@ -158,7 +158,7 @@ try {
   await brainOf(curPid);
 
   const listed = await until(() => {
-    void brainGet("/term-list", curPid);
+    void brainGet("/term-list", curPid).catch(() => {});
     const s = readBrain(curPid);
     return s?.termListed?.items?.some((it) => it.id === opened.id) ? s.termListed : null;
   }, "新脑 term-list 还能看到换脑前开的终端");
@@ -189,7 +189,7 @@ try {
     "壳把 term-exit 发给脑",
   );
   await until(async () => {
-    void brainGet("/term-list", curPid);
+    void brainGet("/term-list", curPid).catch(() => {});
     const s = readBrain(curPid);
     return s?.termListed && !s.termListed.items.some((it) => it.id === opened.id) ? s.termListed : null;
   }, "关掉的终端从 list 里消失");
