@@ -295,7 +295,7 @@ test("每个浮层创建点都打了标记，且打的是这一面该有的材�
     ["web/src/app.ts", "skill-panel", "menu"],
     ["web/src/app.ts", "update-bar", "toast"],
     ["web/src/app.ts", "fail-toast", "toast"],
-    ["web/src/app.ts", "ws-tab-rename-input", "paper"],
+    ["web/src/ws-tree.ts", "ws-tab-rename-input", "paper"],
   ];
   for (const [rel, cls, kind] of MARKED) {
     const src = fs.readFileSync(path.join(REPO, rel), "utf8");
