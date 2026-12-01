@@ -81,6 +81,12 @@ export class WorkflowGraphSheet {
     this.wfSkillMenuFill?.();
   }
 
+  /**
+   * 「说明 · 流程图」：整条工作流的竖向节点图 + 右侧详情；「编辑」模式就地改流程（D492）。
+   * 查看：蓝色实线是当前选择下要走的路，虚线是另一条可选的路；点节点看那一步的说明、来自与去向。
+   * 编辑：连线中点的「+」插一步（选技能或空步骤），末尾步骤下面的「+」接一步，节点角上「×」删掉；
+   * 右侧改名字、技能、说明、可跳过与去向。改内置流程 = 存一份同 id 的副本，「还原内置」删掉它。
+   */
   open(workflowId: string, startMode: "view" | "edit" = "view"): void {
     type Draft = WorkflowDraft;
     let current: SourcedWorkflow = this.host.workflowFor(workflowId);
