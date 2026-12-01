@@ -1,5 +1,5 @@
 /**
- * 提权终端的「另一半」：被 `-Verb RunAs` 拉起来、以管理员身份跑的小进程（D489 / D493）。
+ * 提权终端的「另一半」：被 `-Verb RunAs` 拉起来、以管理员身份跑的小进程（D489 / D496）。
  *
  * Windows 不让未提权的父进程接管提权子进程的控制台，所以网页里的管理员终端不是桥直接 spawn 的：
  * 桥开一条随机名字的命名管道，用 UAC 拉起本脚本；本脚本（已提权）连回管道、自己用 node-pty 起 shell，
@@ -7,7 +7,7 @@
  *
  * 两种用法：
  * - 一次性（D489，用户点「管理员」）：消息不带 `tid`，只起一个 shell，它退出本进程就退出；
- * - 常驻中转（D493，AI 的 `term_run({admin:true})`）：`spawn` 带 `keep: true` 与任务 id `tid`，
+ * - 常驻中转（D496，AI 的 `term_run({admin:true})`）：`spawn` 带 `keep: true` 与任务 id `tid`，
  *   同一条管道上可以起多个提权进程，各自退出不影响中转；管道断了才退出。
  *
  * 用法：node term-elevated-host.(js|ts) <pipe> <token>

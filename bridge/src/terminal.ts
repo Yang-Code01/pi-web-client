@@ -207,7 +207,7 @@ export class Terminals {
   private seq = 0;
 
   private hooks: TermHooks;
-  /** Per-session elevated brokers (D493): the grant lives as long as the broker does. */
+  /** Per-session elevated brokers (D496): the grant lives as long as the broker does. */
   private brokers = new Map<string, ElevatedBroker>();
   private readonly makeBroker: (onClosed: () => void) => ElevatedBroker;
   /** Tests inject a broker that needs no UAC; only then may admin commands run off Windows. */
@@ -656,7 +656,7 @@ export const ADMIN_IDLE_MS = 30 * 60_000;
 type TaskHooks = { onData: (d: string) => void; onExit: (code: number) => void };
 
 /**
- * One elevated host per session that may start many elevated commands (D493): UAC once, then every
+ * One elevated host per session that may start many elevated commands (D496): UAC once, then every
  * `term_run({admin:true})` of that session reuses the same pipe (each command has its own `tid`).
  *
  * It closes — and the host with it, killing whatever still runs — when nothing has run for

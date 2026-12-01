@@ -9902,7 +9902,62 @@ if (stop >= 0) {
 
 **验证。** `bridge/tests/gate-window.mjs`（驱动方式同 gate-modes.mjs：假 pi + 假 confirm，`node bridge/tests/gate-window.mjs`）21 条：四档模式下开窗口写法全被挡且 reason 提 term_run、不给审批卡；`npm start` 等五条不挡；`term_run` 带 `rm -rf` 在 ask 要确认、只读被拒、auto 与 bash 同口径。`gate-modes.mjs` 37 条照旧绿（原有行为没动）。
 
-## D491 终端搬进壳：热部署换代不再杀终端（#813 / spec #812 §A）
+## D491 右栏页签改成注册表 + 三态可见性，新增「工作流」页签（用户 2026-11-30「右栏面板做成动态设置……再加入一个工作流」「先做几套原型设计」）
+
+**现状。** 右栏顶部那排页签在 `web/src/app.ts` 的 `drawQueue()` 里写死四颗（需要你 / 执行 / 浏览器 / 代码评审），四颗永远都在，设置里没有开关；窄到 220px 时五颗中文标签放不下。仓库里也没有「工作流」这个概念：用户得自己记得 Matt Pocock 那套技能走到哪一步。
+
+**决定。**
+
+- **页签是一份注册表，不是四个 if。** 新 `web/src/panel-tabs.ts` 导出 `PANEL_TAB_IDS`（needs / exec / browser / review / workflow）、`PANEL_TAB_REQUIRED`（needs / exec）与 `DEFAULT_HIDDEN`（browser）。`drawQueue()` 按注册表循环、只画 `isPanelTabVisible()` 为真的；当前页签被关掉时 `visiblePanelTab()` 回落 needs，`tabMemory.recall` 一并清掉。以后加页签只动注册表与 `drawQueue` 的一个渲染分支。
+- **可见性走和 chrome 同一套三态。** `panelTabs` 写进 `ui.json`：键缺失 = 默认（浏览器关，代码评审 / 工作流开），`false` = 关，`true` = 显式开；常驻页签即使写了 `false` 也不生效，前端 `panelTabsFrom()` 干脆不把 needs/exec 收进来。桥端 `bridge/src/extmgr.ts` 的 `PANEL_TAB_IDS` / `pickPanelTabs` 是白名单，`ui.set.panelTabs` 与 hello 一起下发给页面；没写过的旧文件不新增空 `panelTabs` 键，形状不变。设置入口在「外观 → 界面元素 → 右栏面板」：常驻两行是锁 + 「常驻」，另外三颗是开关，底下五颗预览。
+- **页签按内容定宽，220px 折 3+2。** 去掉 `flex:1 1 0` 的等宽分段控件，改成 `flex:1 1 auto; min-width:max-content` + `flex-wrap:wrap`；`.queue` 开容器查询，`@container (max-width:260px)` 时字号降到 10.5px、每颗 `flex-basis:calc(33.333% - 4px)`。300px 一行五颗，220px 排 3+2，末两颗不再被 flex-grow 拉成 180px 独占一行。
+- **工作流只回答「在哪、下一步」，不复制执行时间线。** 新 `web/src/workflow.ts` 放三套内置流程（Matt 主流程 7 步 / 修 bug 4 步 / 架构 8 步；D492 扩成四套并加分支），步骤用 id + 中文 label + 技能名描述；`prototype` 标 optional，不计入分母、不挡当前步。进度先看当前会话里跑过的技能（显式 `item.skill`、`kind:"skill"` 的 `name`、文本里的 `/skill:` 兜底），再由 `WorkflowState.overrides` 手动压过；手动覆盖按 `workflowId → stepId` 分开存，切换流程不丢。状态存 `localStorage` 的 `pi.workflow.<sessionId>`，只对当前会话有意义，不经过桥。
+- **界面按原型 A。** 选择器 + 进度条 + 竖向步骤清单；当前步展开成小卡，给「插入命令」（光标处写 `/skill:<主技能> `）与「看方法」（`openPreview('skill:<name>')`）；点步骤圆点手动完成 / 撤销，手动过的步骤出现「恢复自动」；底部「另一条路」列出另外两套流程，只切选择、不重置各自进度。
+
+**为什么不是另外三种。**
+
+- **四颗写死、只加第五颗**：用户要的是「浏览器 / 代码评审可开关」，写死就还得再改一次 `drawQueue`；窄栏五颗等宽也放不下。
+- **五颗等宽、装不下就横向滚**：滚动的页签永远把首尾藏起来，红点也可能在视野外；实测 220px 等宽五颗每颗 36px，中文全裁。图标模式虽然最矮，但新用户认不出「代码评审」与「工作流」的图标，且红点数字退化成小点。
+- **把工作流进度塞进执行面板**：执行面板是「刚刚发生了什么」的时间线，工作流是「现在在哪、下一步做什么」；混在一起会让时间线多出一层与工具调用无关的状态，且执行面板已经有 Now / 计划 / 子代理三块。
+
+**代价 / 可改。** ①页签不等宽，视觉上不是标准分段控件；220px 下折两行、条高 54.5px。②加页签要同时改前端注册表与桥白名单（两边注释已互相指向）。③自动证据只认技能名，技能改名 / 用别名 / 手工跑同样的事会漏；漏了就用圆点手动补。④手动覆盖按流程分开存，切流程不会串，但也意味着「同一件事在两套流程里」要各点一次。⑤`localStorage` 在隐私模式写不进去，刷新后回自动判定（页面内仍可点）。⑥optional 步骤手动打勾只显示完成、不进 `done/total`，因为分母只算必做步。⑦第一版没有用户自定义流程、拖拽排序与跨设备同步；`WORKFLOWS` 的数组结构留了口，下一版给 `Workflow` 加 `source` 字段再展开，不用动页面骨架。
+
+**验证。** `web/tests/panel-tabs-unit.mjs` 7 条（默认隐藏 / 三态 / 常驻 / 未知 id）、`web/tests/workflow-unit.mjs` 当时 9 条（证据 / 手动覆盖 / optional / ISO 时间 / 脏状态；D492 扩到 12 条）；`bridge/tests/chrome-prefs.mjs` 新增 A3 与 WS 段（白名单、落盘、null 删键、hello / 广播）；`probes/workflow-panel.mjs` 用 stub 桥跑默认四颗、2/6 自动进度、插入命令、手动 3/6、切流程 0/4、设置开关、评审页签关闭回落、220px 3+2（五颗均 `clipped:false`）、刷新后 3/6。`npm --prefix web run typecheck`（含 i18n 4800 键 × 3 语、viewport）与 `npm run build:web`、`npm --prefix bridge run typecheck` 均绿。
+
+## D492 工作流有合约、每步能查产物、主流程可分叉（用户 2026-12-01「用户选认可就直接开工，跳出了工作流」「每步加产物按钮」「工作流不该固定」→ 选 1B / 2B / 3A）
+
+**现状。** D491 的工作流只是一张右栏清单：进度靠技能条目自动判定，模型看不到它；用户对拷问结果说一句「认可」，模型就直接开始写代码，规格和票都没落；`to-spec` 的产物在聊天里、票在 issue 里，想按步骤回看只能翻整段对话；`grill→prototype→spec→tickets→implement→review→ship` 是写死的一条线，想省掉规格、或票多时改走 `implement-spec`，只能靠用户自己记。
+
+**决定。**
+
+- **合约是软的，不是闸。** 网页把当前工作流/步骤写成 per-session 的 `workflow/<sessionId>.json`；桥在 `prompt` / `answer` 前落盘，并在 `startLive` 时挂 `-e bridge/ext/workflow-guard.ts`，用 `PI_WEB_WORKFLOW_FILE` 指给它。扩展在 `before_agent_start` 往系统提示词注入 `pi-web-workflow` 段（路线、进度、当前步、下一步、纪律），在 `agent_before_settle` 发现「当前是 spec/tickets，但这一轮写过了 `web/src`、`bridge/src`、`web/tests`、`bridge/tests`、`probes` 下的文件」时，追加一条 `display:false` 的 custom_message 让模型续跑一次，要求回去补当前步或先说明跳过。**不 block 工具**：工作流是用户的路线，不是安全边界；用户明确说「先写代码」时仍要能走。
+- **每步一个独立详情弹窗。** `renderWorkflowPanel` 每步加「产物」；弹窗分四段：本步文件（按技能证据时间窗从 `ToolItem` 的 write/edit/multiedit 与 `open_preview` 归集，复用产物弹窗的行、改动与预览）、issue/PR 外链、本步命令与结果、窗口内助手摘要；底部「看全部产物」接回 `openArtifactsSheet`。时间窗从该步最早证据到下一步最早证据（最后一步到 now），没有证据就空态，不猜。
+- **主流程是带选择的路径，不是一张树图。** `WorkflowStep.next` + `WorkflowState.choices`；`workflowPath()` 沿选择走，`workflowProgress()` 只对选中路径算分母/当前步。分叉只在当前步露出来：拷问后可「原型 / 写规格 / 直接实现」，写规格后可「拆票 / 直接实现」，拆票后可「逐票实现 / 并行实现（implement-spec）」；选中项高亮，切回原路不丢已打的勾。另加 `matt-quick`（grill-me → implement → review → ship），覆盖「我只想快速拷问再实现」。`review` 步叫「评审与修复」而不是「代码评审」：`implement` / `implement-spec` 会自动调 `code-review`，所以这一步不要求再跑一次评审，只确认结论并修掉问题（普通 `implement` 的正文没有「修完再提交」，`implement-spec` 才明确修）。
+- **状态仍按会话存页面 `localStorage`**（`pi.workflow.<sessionId>` 的 selected / overrides / choices），不经过桥；桥只存当前轮的 hint，跨设备不同步。
+
+**为什么不是另外三种。**
+
+- **只加一句提示词 / 硬拦到 spec 完成**：前者模型会忽略；后者把「用户明确要求先写代码」也一起拦住，且工具调用失败会把一轮对话打断。软合约 + 只纠偏一次，既让模型看见路线，又保留用户的最终决定权。
+- **复用现有产物弹窗、不加步骤弹窗**：产物弹窗回答「这个会话改了什么」，没有「哪一步、哪条命令、哪个 issue」；步骤弹窗需要时间窗、命令与对话上下文，硬塞进去会让产物弹窗变成第二个工作流面板。
+- **完整 DAG 画布 / 用户自定义编辑器**：第一版只需要在关键节点二选一，画布会把右栏变成一张要维护的图；`choices` 只记用户选过的边，默认路径仍是原主流程。自定义流程留到 `Workflow` 加 `source` 字段之后。
+
+**代价 / 可改。** ①产物归属靠技能时间窗估算，跨步骤改同一文件会各步都列；`to-spec` 的真实产物可能是 GitHub issue 而非本地文件，所以必须有外链区。②纠偏只认源码目录，文档/原型不触发；每步只提醒一次，模型仍可选择忽略并在回复里说明。③合约每轮多一段系统提示词；文件很小，但会增加 token。④分叉选择按流程各存，同一件事在两套流程里要各选一次。⑤没有「跳过并记住原因」的字段，跳过只体现在 choices 上；也没有每步的产物索引，弹窗是现算的。⑥桥端 hint 是 best-effort：session 未 known 时 `workflow.set` 不落盘，页面打开后再发一次即可。
+
+**评审后收紧（PR #806 评审，2026-12-01）。**
+- **合约默认关，按会话开。** `WorkflowState.active` 缺省 `false`，面板顶上一个勾选框「让模型按这条流程走」；只有 `active` 且工作流页签在设置里没被关掉（`shouldSendWorkflowHint`）时页面才发 hint，否则发 `null`、桥删 hint 文件。之前任何网页会话（翻译、查资料）都会被注入「主流程 · 当前步：拷问 · 先别写代码」，界面上看不出来，模型行为却变了。`ui` 回执里也同步一次，设置里关掉页签当场撤掉注入。
+- **源码判定不写死本仓库目录。** `isSourcePath` 改成按代码扩展名认，排除 `docs/`、`.scratch/`、`.pi/`、`prototype(s)/`、`dist/`、`build/`、`node_modules/`、`vendor/` 等；原来只认 `web/src`、`bridge/src`、`probes`，别的工程里纠偏永远不触发。「本轮写了源码」的计数在每次 `before_agent_start` 清零，「同一步只提醒一次」不变。
+- **分页不再把进度算低。** 自动证据 = 已加载条目 ∪ `WorkflowState.seen`（见过一次就记下的技能最后时间）；更早记录还没加载时面板提示「自动判定可能偏低」，hint 带 `partial: true`，系统提示词里提醒以用户说的为准。
+- **hint 文件跟着会话走。** 回收站永久删除时 `clearWorkflowHint`，与 D208 的产物基线同一处；写文件改成临时文件 + 改名，扩展不会读到半份。
+- 删掉 guard 里无用的 `ctx.sessionManager.getBranch()`。技能名（`grill-me` / `to-spec` / `to-tickets` / `implement` / `implement-spec` / `code-review` / `pr` / `retro` 等）已核对本机 `~/.agents/skills` 都在。
+- 验证：`workflow-unit` +2、`workflow-guard-unit` 35 条、`probes/workflow-panel.mjs` 新增「合约开关缺省关 / 没开只发 null / 开了才发当前步」三条，全绿。
+
+**说明 · 流程图（用户 2026-12-01「步骤里加说明按钮，看说明和树状流程」→ 四套原型选 C 弹窗流程图）**：「步骤」标题旁一颗「说明 · 流程图」，打开大弹窗：左边竖向节点图（`web/src/workflow-graph.ts`：最长路径分层，汇合点落在两条来路的下一层；跨层边走左侧通道不压节点），蓝色实线是当前选择下要走的路、虚线是另一条；右边是点中节点的说明、技能、状态、来自 / 去向，以及整条流程的说明和图例。不在当前路线上的步骤也画出来（半透明），否则看不出「另一条路」长什么样。同轮：「看方法」改名「查看 skill 原文」；实时追加的工具条目带上时间（`bridge/src/sessions.ts` message_end 补 `ts`，前端 `inheritTs` 兜底旧数据），否则没重载过的会话里产物弹窗按时间窗筛不出文件。
+
+**自定义工作流（用户 2026-12-01「在流程中插入自定义的 skill，能实现自定义化」→ 三套原型选 A：图上「+」插 skill + 右侧检查器，且要 Mac 风格控件）**：流程存两处——全局 `<agentDir>/workflows/*.json`、项目 `<cwd>/.pi/workflows/*.json`；页面合并时项目 > 全局 > 内置（同 id 覆盖，内置被覆盖标「已改」，可「还原内置」= 删掉那份覆盖）。桥 `bridge/src/workflows.ts` 只做读写与清洗（id 白名单、最多 60 步、悬空 / 自指的去向丢掉、`/skill:` 前缀剥掉），WS 帧 `workflows.list / save / delete` 一律回整份 `workflows` 帧。编辑是纯函数 `web/src/workflow-edit.ts`（插入 / 追加 / 删除时把前驱改连到后继 / 加分叉 / 设默认去向），弹窗只管画；合约 hint 仍由页面按当前流程生成，所以 guard 不用改。没有项目目录的会话只能存全局。
+- 不做拖拽排序与跨设备同步：插入点就是连线，顺序由图决定；跨设备靠项目目录进 git。
+- 验证：`workflows-unit`（桥）、`workflow-edit-unit` 9 条、`probes/workflow-panel.mjs`「自定义工作流」段（插入 tdd 到拆成票与实现之间、存到项目、面板多一步、还原内置回 7 步）。
+
+## D494 终端搬进壳：热部署换代不再杀终端（#813 / spec #812 §A）
 
 **决定**：`Terminals` 从脑（index.js）挪到壳（host.js）。壳起一份真终端池，回调（`term-data` / `term-exit`）只发给当前脑、无脑丢弃；控制通道加帧 `term-open{rid,spec,admin}` → `term-opened{rid,opened}` / `term-open-failed{rid,reason}`、`term-history{rid,id}` → `term-history-r{rid,data,meta}`、`term-list{rid}` → `term-listed{rid,items,shells}`，以及单向的 `term-input` / `term-resize` / `term-close`（老脑发来的直接忽略——终端归当前脑，跟 spawn/kill 同一口径）。脑侧新文件 `bridge/src/term-remote.ts`：`RemoteTerminals` 方法名与 `Terminals` 一一对应，读操作走 BrainLink 的 ask（管理员开终端要等 UAC，超时放宽到 150s ≥ ELEVATE_WAIT_MS 的 120s），推送由 `watchTerm` 订阅、换脑 `reattach()` 后挂到新 link；`index.ts` 按 `PI_HOST_LINK` 选实现（有壳遥控、单进程照旧本机起），WS 分支读操作一律 `await`。`term-close` 成功后壳补发一条 `term-exit{code:0}`：`Terminals.close()` 先删登记再杀进程、`onExit` 不会再转发，而页面靠 `term.exit` 写「[进程已退出]」。脑的 `retire` 路径**不**调 `closeAll()`（终端活在壳里，新脑接着用）；壳自己的 `stop()` 才 `terminals.closeAll()`。spec 整包透传，#815 的 owner/ai/command 字段直接往里加。
 
@@ -9910,14 +9965,14 @@ if (stop >= 0) {
 
 **验证。** `bridge/tests/host-term-e2e.mjs`（真壳 + 假脑：开终端→echo 随机串→换脑→新脑 term-list 仍有它、term-history 含那个串→新脑输入只有新脑收到回显、老脑收不到换脑后的 term-data→term-close→term-exit→list 变空）。回归：`test:term-elevated`（7 过）、`host-shell-e2e`、`host-broker-unit`、`brainlink-unit`、bridge typecheck 全绿。
 
-## D492 AI 在网页终端里跑命令：term_run 开「AI 标签」，不弹窗、不抢焦点（#815 / spec #812 §B）
+## D495 AI 在网页终端里跑命令：term_run 开「AI 标签」，不弹窗、不抢焦点（#815 / spec #812 §B）
 
 **决定。** 会话里的 pi 多一组工具 `term_run / term_read / term_send / term_kill`（`bridge/ext/web-terminal.ts`），经 loopback 路由 `POST /api/term/{run,read,send,kill}`（`bridge/src/term-api.ts`，只认本会话的 loopback token）落到终端：`term_run` 开一个**单条命令**的 pty（Windows 用 pwsh/powershell `-Command`，把 `$LASTEXITCODE` / `$?` 折成退出码；其他平台 `$SHELL -lc`），在 dock 里是带「AI」标记的标签。
 
 - 标签归属：`owner = sessionId`，别的会话读 / 写 / 杀一律 `not-found`；每会话最多 6 个 AI 标签（不占用户的 4 个），满了收掉最早结束的那个并广播 `term.gone`。
 - 退出后标签**留着**（退出码 + 起止时间），让用户事后翻输出；`term_kill` 用 `taskkill /T /F` 杀整棵树（node-pty 的 kill 在 ConPTY 下会 `AttachConsole failed` 提前失败、留下孙进程）。
 - 页面：AI 标签到达时 dock 收着就不弹、开着就不切过去（焦点留在用户的 shell）；标签显示 `…` / `✓` / `✗码`，顶栏终端按钮挂「AI n」在跑计数。
-- `term_read` 长轮询（`waitMs` ≤ 25s，剥 ANSI，默认尾 8000 字）；扩展里循环读到退出或 `timeoutSec`（默认 600），热部署换脑时重试，命令不断（终端在壳里，D491）。
+- `term_read` 长轮询（`waitMs` ≤ 25s，剥 ANSI，默认尾 8000 字）；扩展里循环读到退出或 `timeoutSec`（默认 600），热部署换脑时重试，命令不断（终端在壳里，D494）。
 - `admin: true` 在 #816 之前回 `admin-unsupported`。
 - 完整输出落文件（`bridge/src/term-log.ts`）：系统临时目录 `pi-web-term/<id>.log`（`PI_WEB_TERM_LOG_DIR` 可改），跑时原样追加、退出后换成去控制码的纯文本（>20MB 留原样），7 天前的顺手清；`read` 回 `logPath`，结果文字里写「完整输出：<路径>」。
 - 工具卡上挂「在终端里看」（`term_*` 四个工具）：按 `args.id` 或结果里的标签 id、再按 `args.command` 找 AI 标签，点了才弹 dock 并切过去；标签已关就提示。
@@ -9926,7 +9981,7 @@ if (stop >= 0) {
 
 **验证。** `bridge/tests/term-api-unit.mjs`（6 过：跑 / 读 / 退出码 / 归属 / 配额收旧 + term.gone / kill）、`bridge/tests/term-run-bridge.mjs`（真 bridge + 假 pi：路由鉴权 403、跨会话 not-found、kill→exited、term.list 带 ai 字段）、`probes/term-ai-tab.mjs`（dock 收着不弹、开着不抢标签、计数徽标、退出码、term.gone 删标签）。
 
-## D493 AI 的管理员命令：每会话授权一次 + UAC 一次，空闲 30 分钟或会话关闭作废（#816 / spec #812 §C）
+## D496 AI 的管理员命令：每会话授权一次 + UAC 一次，空闲 30 分钟或会话关闭作废（#816 / spec #812 §C）
 
 **决定。** `term_run({admin:true})` 跑在**每会话一个**的常驻提权中转上（`ElevatedBroker`，`bridge/src/terminal.ts`）：
 

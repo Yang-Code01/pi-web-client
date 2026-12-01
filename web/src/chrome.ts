@@ -80,6 +80,8 @@ export function chromeFrom(value: unknown): ChromeState {
   return out;
 }
 
+import { panelTabsFrom, type PanelTabState } from "./panel-tabs.ts";
+
 /**
  * 页面那份 UI 偏好（`hello.ui` 与 `ui.ui` 两份帧是同一形状）。两份帧的处理点共用这一个工厂，
  * 免得「新加一个字段只接了一处」这类事重演。
@@ -87,11 +89,13 @@ export function chromeFrom(value: unknown): ChromeState {
 export interface PageUiPrefs {
   chrome: ChromeState;
   labels: boolean;
+  /** 右栏页签的可见性（需要你 / 执行常驻，浏览器默认不显示）。 */
+  panelTabs: PanelTabState;
 }
 
 export function uiPrefsFrom(ui: unknown): PageUiPrefs {
-  const value = (ui && typeof ui === "object" ? ui : {}) as { chrome?: unknown; labels?: unknown };
-  return { chrome: chromeFrom(value.chrome), labels: labelsOn(value.labels) };
+  const value = (ui && typeof ui === "object" ? ui : {}) as { chrome?: unknown; labels?: unknown; panelTabs?: unknown };
+  return { chrome: chromeFrom(value.chrome), labels: labelsOn(value.labels), panelTabs: panelTabsFrom(value.panelTabs) };
 }
 
 /**
