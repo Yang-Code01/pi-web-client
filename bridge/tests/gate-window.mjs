@@ -1,0 +1,79 @@
+/**
+ * #814 / spec #812 §4：审批闸挡下「开桌面窗口」的写法（任何模式，含 auto），
+ * reason 引导改用 term_run；term_run 本身按 shell 工具判定（危险规则照常、只读被拒）。
+ * 驱动方式同 gate-modes.mjs：假 pi 收集钩子，假 ctx.ui.confirm 记录要不要问。
+ *
+ *   node bridge/tests/gate-window.mjs
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import approvalGate from "../ext/approval-gate.ts";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-window-"));
+const allow = path.join(dir, "allow.json");
+process.env.PI_WEB_ALLOW_FILE = allow;
+const setMode = (mode, patterns = []) => fs.writeFileSync(allow, JSON.stringify({ mode, patterns }));
+
+const handlers = {};
+approvalGate({ on: (ev, fn) => (handlers[ev] = fn), getAllTools: () => [], registerTool: () => {} });
+const asked = [];
+const ctx = { cwd: dir, hasUI: true, ui: { confirm: async (title, message) => (asked.push(`${title} | ${message}`), false) } };
+const call = async (toolName, input = {}) => {
+  asked.length = 0;
+  const r = await handlers.tool_call({ toolName, input }, ctx);
+  return { blocked: Boolean(r?.block), asked: asked.length > 0, reason: String(r?.reason ?? "") };
+};
+let n = 0;
+let failed = false;
+const expect = (got, want, label) => {
+  const ok = got.blocked === want.blocked && got.asked === want.asked;
+  if (!ok) failed = true;
+  console.log(`${ok ? "  ok" : "  FAIL"} ${++n}  ${label}  (blocked=${got.blocked} asked=${got.asked})`);
+  return ok;
+};
+
+console.log("开桌面窗口的写法：任何模式都挡下，reason 提 term_run（#814）");
+setMode("auto");
+{
+  const startProcess = await call("bash", { command: "Start-Process notepad" });
+  expect(startProcess, { blocked: true, asked: false }, "auto: Start-Process 挡下");
+  if (!/term_run/.test(startProcess.reason)) { failed = true; console.log(`  FAIL ${n}  reason 提 term_run（实际：${startProcess.reason}）`); }
+  else console.log(`  ok ${n}  reason 提 term_run: ${startProcess.reason.slice(0, 60)}…`);
+
+  expect(await call("bash", { command: 'start "" "C:\\tools\\x.exe"' }), { blocked: true, asked: false }, "auto: start \"\" 挡下");
+  expect(await call("bash", { command: "start notepad" }), { blocked: true, asked: false }, "auto: 裸 start 挡下");
+  expect(await call("bash", { command: "cmd /c start notepad" }), { blocked: true, asked: false }, "auto: cmd /c start 挡下");
+  expect(await call("bash", { command: "cmd.exe /c start calc" }), { blocked: true, asked: false }, "auto: cmd.exe /c start 挡下");
+  expect(await call("bash", { command: "saps notepad" }), { blocked: true, asked: false }, "auto: saps 别名挡下");
+  expect(await call("bash", { command: "Start-Process powershell -Verb RunAs" }), { blocked: true, asked: false }, "auto: -Verb RunAs 挡下");
+  expect(await call("powershell", { command: "Start-Process foo" }), { blocked: true, asked: false }, "auto: powershell 工具里也挡");
+  expect(await call("bash", { command: "foo && start bar" }), { blocked: true, asked: false }, "auto: 链式里的 start 挡下");
+
+  // 别误伤：start 只是别人命令的参数时不开窗口。
+  expect(await call("bash", { command: "npm start" }), { blocked: false, asked: false }, "auto: npm start 不挡");
+  expect(await call("bash", { command: "npm run start" }), { blocked: false, asked: false }, "auto: npm run start 不挡");
+  expect(await call("bash", { command: "git start-replay HEAD" }), { blocked: false, asked: false }, "auto: git start-replay 不挡");
+  expect(await call("bash", { command: "systemctl start nginx" }), { blocked: false, asked: false }, "auto: systemctl start 不挡");
+  expect(await call("bash", { command: "docker start web" }), { blocked: false, asked: false }, "auto: docker start 不挡");
+}
+
+setMode("ask");
+expect(await call("bash", { command: "Start-Process notepad" }), { blocked: true, asked: false }, "ask: Start-Process 挡下（不给审批卡）");
+setMode("strict");
+expect(await call("bash", { command: "start notepad" }), { blocked: true, asked: false }, "strict: start 挡下");
+setMode("readonly");
+expect(await call("bash", { command: "cmd /c start notepad" }), { blocked: true, asked: false }, "readonly: cmd /c start 挡下");
+
+console.log("term_run 按 shell 工具判定（#814）");
+setMode("readonly");
+expect(await call("term_run", { command: "ls" }), { blocked: true, asked: false }, "readonly: term_run 被拒");
+setMode("ask");
+expect(await call("term_run", { command: "rm -rf x" }), { blocked: true, asked: true }, "ask: term_run 带 rm -rf 要确认");
+expect(await call("term_run", { command: "ls" }), { blocked: false, asked: false }, "ask: term_run 普通命令不问");
+setMode("auto");
+expect(await call("term_run", { command: "rm -rf x" }), { blocked: false, asked: false }, "auto: term_run 危险命令放行（与 bash 同口径）");
+
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(failed ? "FAILED" : "PASS");
+process.exit(failed ? 1 : 0);

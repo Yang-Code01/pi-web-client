@@ -9892,6 +9892,16 @@ if (stop >= 0) {
 
 **边界**：管道名与 token 只在启动时出现，同一用户的其他中等完整性进程理论上能抢先连 / 读命令行 —— UAC 本来就不是安全边界，这里不加更重的认证。守卫：`bridge/tests/term-elevated-unit.mjs`（不弹 UAC，换掉 launch 验协议 + 真跑一次去掉 RunAs 的启动脚本），`probes/round14-admin.mjs`（页面发 admin `term.open`、出现带徽标的标签、不再发 `term.elevate`）。
 
+## D490 审批闸挡下「开桌面窗口」的写法，引导改用 term_run（#814 / spec #812 §4，用户 2026-12-01 定：bash 开桌面窗口挡下并提示改用 term_run）
+
+**决定**：`bridge/ext/approval-gate.ts` 的 shell 工具命令里出现开桌面窗口的写法——`Start-Process`、别名 `saps`、裸 `start`（只认它自己是一条命令：行首、`; & | (` 之后或 `cmd /c` 之后）、`cmd(.exe) /c start`、`start ""`、`-Verb RunAs`——**任何模式（含 auto / readonly）都直接挡下**，不走审批卡：人点了「允许」窗口照样弹出来，审批解决不了问题。reason 固定引导「改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true」。`term_run` 加进 `SHELL_TOOLS`：危险命令规则照常判定、strict 下要确认、只读模式下被拒（term_run 工具本身由 #813/#815 实现，这里只是让闸把它当 shell 工具，命令在 `input.command`）。
+
+**为什么不是规则表里加一条**：`SHELL_PATTERNS` 的命中走审批卡，auto 模式下整个短路（`if (mode === "auto") return undefined`）——开窗口这种「允许了也不该发生」的事必须在 auto 短路之前拦，所以单独一组 `WINDOW_PATTERNS` + 固定 reason，在 riskOf 里也优先于其它危险规则（同一条命令既开窗口又删文件时，先告诉它别开窗口）。
+
+**别误伤**：`start` 只是命令词时才算开窗口，`npm start`、`npm run start`、`git start-replay`、`systemctl start nginx`、`docker start web` 照常放行。
+
+**验证。** `bridge/tests/gate-window.mjs`（驱动方式同 gate-modes.mjs：假 pi + 假 confirm，`node bridge/tests/gate-window.mjs`）21 条：四档模式下开窗口写法全被挡且 reason 提 term_run、不给审批卡；`npm start` 等五条不挡；`term_run` 带 `rm -rf` 在 ask 要确认、只读被拒、auto 与 bash 同口径。`gate-modes.mjs` 37 条照旧绿（原有行为没动）。
+
 ## D491 右栏页签改成注册表 + 三态可见性，新增「工作流」页签（用户 2026-11-30「右栏面板做成动态设置……再加入一个工作流」「先做几套原型设计」）
 
 **现状。** 右栏顶部那排页签在 `web/src/app.ts` 的 `drawQueue()` 里写死四颗（需要你 / 执行 / 浏览器 / 代码评审），四颗永远都在，设置里没有开关；窄到 220px 时五颗中文标签放不下。仓库里也没有「工作流」这个概念：用户得自己记得 Matt Pocock 那套技能走到哪一步。
@@ -9946,3 +9956,42 @@ if (stop >= 0) {
 **自定义工作流（用户 2026-12-01「在流程中插入自定义的 skill，能实现自定义化」→ 三套原型选 A：图上「+」插 skill + 右侧检查器，且要 Mac 风格控件）**：流程存两处——全局 `<agentDir>/workflows/*.json`、项目 `<cwd>/.pi/workflows/*.json`；页面合并时项目 > 全局 > 内置（同 id 覆盖，内置被覆盖标「已改」，可「还原内置」= 删掉那份覆盖）。桥 `bridge/src/workflows.ts` 只做读写与清洗（id 白名单、最多 60 步、悬空 / 自指的去向丢掉、`/skill:` 前缀剥掉），WS 帧 `workflows.list / save / delete` 一律回整份 `workflows` 帧。编辑是纯函数 `web/src/workflow-edit.ts`（插入 / 追加 / 删除时把前驱改连到后继 / 加分叉 / 设默认去向），弹窗只管画；合约 hint 仍由页面按当前流程生成，所以 guard 不用改。没有项目目录的会话只能存全局。
 - 不做拖拽排序与跨设备同步：插入点就是连线，顺序由图决定；跨设备靠项目目录进 git。
 - 验证：`workflows-unit`（桥）、`workflow-edit-unit` 9 条、`probes/workflow-panel.mjs`「自定义工作流」段（插入 tdd 到拆成票与实现之间、存到项目、面板多一步、还原内置回 7 步）。
+
+## D494 终端搬进壳：热部署换代不再杀终端（#813 / spec #812 §A）
+
+**决定**：`Terminals` 从脑（index.js）挪到壳（host.js）。壳起一份真终端池，回调（`term-data` / `term-exit`）只发给当前脑、无脑丢弃；控制通道加帧 `term-open{rid,spec,admin}` → `term-opened{rid,opened}` / `term-open-failed{rid,reason}`、`term-history{rid,id}` → `term-history-r{rid,data,meta}`、`term-list{rid}` → `term-listed{rid,items,shells}`，以及单向的 `term-input` / `term-resize` / `term-close`（老脑发来的直接忽略——终端归当前脑，跟 spawn/kill 同一口径）。脑侧新文件 `bridge/src/term-remote.ts`：`RemoteTerminals` 方法名与 `Terminals` 一一对应，读操作走 BrainLink 的 ask（管理员开终端要等 UAC，超时放宽到 150s ≥ ELEVATE_WAIT_MS 的 120s），推送由 `watchTerm` 订阅、换脑 `reattach()` 后挂到新 link；`index.ts` 按 `PI_HOST_LINK` 选实现（有壳遥控、单进程照旧本机起），WS 分支读操作一律 `await`。`term-close` 成功后壳补发一条 `term-exit{code:0}`：`Terminals.close()` 先删登记再杀进程、`onExit` 不会再转发，而页面靠 `term.exit` 写「[进程已退出]」。脑的 `retire` 路径**不**调 `closeAll()`（终端活在壳里，新脑接着用）；壳自己的 `stop()` 才 `terminals.closeAll()`。spec 整包透传，#815 的 owner/ai/command 字段直接往里加。
+
+**为什么**：终端是页面上的长活标签，热部署换代不该把它一起杀了——跟 D407「会话管道归壳」同一个理由。脑子只是协议翻译，终端进程、输出缓冲（KEEP_BYTES 200KB）、shell 列表都在壳手里，换代之后 `term.list` / `term-history` 拿到的还是同一批标签。
+
+**验证。** `bridge/tests/host-term-e2e.mjs`（真壳 + 假脑：开终端→echo 随机串→换脑→新脑 term-list 仍有它、term-history 含那个串→新脑输入只有新脑收到回显、老脑收不到换脑后的 term-data→term-close→term-exit→list 变空）。回归：`test:term-elevated`（7 过）、`host-shell-e2e`、`host-broker-unit`、`brainlink-unit`、bridge typecheck 全绿。
+
+## D495 AI 在网页终端里跑命令：term_run 开「AI 标签」，不弹窗、不抢焦点（#815 / spec #812 §B）
+
+**决定。** 会话里的 pi 多一组工具 `term_run / term_read / term_send / term_kill`（`bridge/ext/web-terminal.ts`），经 loopback 路由 `POST /api/term/{run,read,send,kill}`（`bridge/src/term-api.ts`，只认本会话的 loopback token）落到终端：`term_run` 开一个**单条命令**的 pty（Windows 用 pwsh/powershell `-Command`，把 `$LASTEXITCODE` / `$?` 折成退出码；其他平台 `$SHELL -lc`），在 dock 里是带「AI」标记的标签。
+
+- 标签归属：`owner = sessionId`，别的会话读 / 写 / 杀一律 `not-found`；每会话最多 6 个 AI 标签（不占用户的 4 个），满了收掉最早结束的那个并广播 `term.gone`。
+- 退出后标签**留着**（退出码 + 起止时间），让用户事后翻输出；`term_kill` 用 `taskkill /T /F` 杀整棵树（node-pty 的 kill 在 ConPTY 下会 `AttachConsole failed` 提前失败、留下孙进程）。
+- 页面：AI 标签到达时 dock 收着就不弹、开着就不切过去（焦点留在用户的 shell）；标签显示 `…` / `✓` / `✗码`，顶栏终端按钮挂「AI n」在跑计数。
+- `term_read` 长轮询（`waitMs` ≤ 25s，剥 ANSI，默认尾 8000 字）；扩展里循环读到退出或 `timeoutSec`（默认 600），热部署换脑时重试，命令不断（终端在壳里，D494）。
+- `admin: true` 在 #816 之前回 `admin-unsupported`。
+- 完整输出落文件（`bridge/src/term-log.ts`）：系统临时目录 `pi-web-term/<id>.log`（`PI_WEB_TERM_LOG_DIR` 可改），跑时原样追加、退出后换成去控制码的纯文本（>20MB 留原样），7 天前的顺手清；`read` 回 `logPath`，结果文字里写「完整输出：<路径>」。
+- 工具卡上挂「在终端里看」（`term_*` 四个工具）：按 `args.id` 或结果里的标签 id、再按 `args.command` 找 AI 标签，点了才弹 dock 并切过去；标签已关就提示。
+
+**为什么。** 用户要的是「AI 开的命令看得见、不打断输入、能后台跑、能看状态」（spec #812）；桌面窗口（D490 已挡）满足不了。不动 bash / bg_run：短命令照旧。
+
+**验证。** `bridge/tests/term-api-unit.mjs`（6 过：跑 / 读 / 退出码 / 归属 / 配额收旧 + term.gone / kill）、`bridge/tests/term-run-bridge.mjs`（真 bridge + 假 pi：路由鉴权 403、跨会话 not-found、kill→exited、term.list 带 ai 字段）、`probes/term-ai-tab.mjs`（dock 收着不弹、开着不抢标签、计数徽标、退出码、term.gone 删标签）。
+
+## D496 AI 的管理员命令：每会话授权一次 + UAC 一次，空闲 30 分钟或会话关闭作废（#816 / spec #812 §C）
+
+**决定。** `term_run({admin:true})` 跑在**每会话一个**的常驻提权中转上（`ElevatedBroker`，`bridge/src/terminal.ts`）：
+
+- 会话没有活着的中转 → `/api/term/run` 回 `needs-grant`；扩展（`bridge/ext/web-terminal.ts` 的 `askGrant`）用 `ctx.ui.confirm` 在网页上弹授权卡（和审批闸同一通道，5 分钟超时，无界面就不提权），同意后带 `grant:true` 重发，这时才弹一次 UAC。卡上拒绝 → `denied`；UAC 取消 → `admin-failed`（立刻返回）。
+- 中转（`term-elevated-host.ts`）在 `spawn` 带 `keep:true` 时进入常驻模式：同一条管道上按 `tid` 起多个提权进程，各自 `ready/data/exit`，`kill{tid}` 由中转自己 `taskkill /T /F`（未提权的桥杀不动提权进程）。不带 `tid` 的一次性模式（D489 的「管理员」按钮）行为不变。
+- 作废：没有命令在跑、`ADMIN_IDLE_MS`（30 分钟）没动静；或会话的 pi 关闭（`Session.close` → `sessionLifecycle` 的 `closed` → `terminals.dropAdmin(id)`，壳模式经 `term-admin-drop` 帧）；或中转自己断了。作废时中转退出、带走还在跑的提权命令，下次重新授权。命令在跑时不因空闲作废。
+- 休眠 / 重载也走 `Session.close`，所以也会作废授权 —— 宁可多问一次。
+- 非 Windows：`admin-unsupported`。管理员 AI 标签同时带「AI」「管理员」两个徽标（页面已有的两个标记叠加）。
+- 壳模式下 `term-open-failed` 现在带 `errCode`，`RemoteTerminals` 还原成失败值，`needs-grant` 等才分得出来。
+
+**为什么。** 用户要「管理员不用每次确认」，又不想授权无限期挂着（spec #812）。授权粒度选会话：跨会话共用中转等于一个会话替另一个会话提权。
+
+**验证。** `npm run test:term-admin`（`bridge/tests/term-admin-broker-unit.mjs`，6 过，不弹 UAC：launch 换成不提权起中转并计数）：没授权不 launch；授权后两条命令只 launch 一次、输出/退出码对、标签 admin+ai；别的会话仍要授权；kill 不作废、dropAdmin 让中转退出；空闲超时后重新授权重新 launch；命令在跑不作废；UAC 取消。回归 `test:term-elevated` 7、`test:term-api` 6、`host-term-e2e`、`term-run-bridge`、`test:spawn-hidden`、bridge typecheck 全绿。**未验证**：真 UAC 点「是」后提权中转连回管道（需人工在测试环境点一次）；壳模式下管理员 AI 命令的端到端。

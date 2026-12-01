@@ -21,6 +21,7 @@ import { Children, type SpawnSpec } from "./host/children.ts";
 import { BrainProxy } from "./host/proxy.ts";
 import { CONTROL_PROTO, ControlConn, controlPath, serveControl, type ControlMessage } from "./host/control.ts";
 import { UsageLedger } from "./host/ledger.ts";
+import { Terminals } from "./terminal.ts";
 
 /** pi 会等回答的扩展 UI 方法（docs/rpc-extension-ui.md 的 dialog methods）。其余都是只播报的。 */
 const AWAITED_UI_METHODS = new Set(["select", "confirm", "input", "editor"]);
@@ -264,6 +265,20 @@ async function main(): Promise<void> {
       }
     }
   }
+
+  // 终端也归壳持有（#813 A）：热部署换代只换脑，终端进程和它的历史输出原地不动，
+  // 新脑接手后 list / history / 写入都还能看到同一个会话。回调只发给当前脑，无脑丢弃。
+  const terminals = new Terminals({
+    onData(id, data) {
+      brain?.conn.send({ t: "term-data", id, data });
+    },
+    onExit(id, code) {
+      brain?.conn.send({ t: "term-exit", id, code });
+    },
+    onGone(id) {
+      brain?.conn.send({ t: "term-gone", id });
+    },
+  });
 
   const children = new Children(broker, {
     line(sessionId, seq, line) {
@@ -663,6 +678,66 @@ async function main(): Promise<void> {
         void stop(msg.scope === "group" ? "group" : "all");
         return;
       }
+      case "term-open": {
+        // 换脑后老脑还挂着的那几秒，它开的请求别接：终端归当前脑。
+        if (b !== brain) return;
+        const spec = msg.spec && typeof msg.spec === "object" ? { ...(msg.spec as Record<string, unknown>) } : {};
+        void (async () => {
+          // openAdmin 要等 UAC（最长 2 分钟），所以回包在异步里慢慢等，控制通道不阻塞。
+          const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
+          if ("error" in opened) {
+            b.conn.send({ t: "term-open-failed", rid: msg.rid, reason: String(opened.error), errCode: opened.errCode, errParams: opened.errParams });
+          } else {
+            b.conn.send({ t: "term-opened", rid: msg.rid, opened });
+          }
+        })();
+        return;
+      }
+      case "term-history": {
+        if (b !== brain) return;
+        const id = String(msg.id ?? "");
+        b.conn.send({
+          t: "term-history-r",
+          rid: msg.rid,
+          data: terminals.history(id),
+          meta: terminals.describe(id),
+        });
+        return;
+      }
+      case "term-list": {
+        if (b !== brain) return;
+        b.conn.send({ t: "term-listed", rid: msg.rid, items: terminals.list(), shells: terminals.shells() });
+        return;
+      }
+      case "term-input": {
+        if (b !== brain) return;
+        terminals.write(String(msg.id ?? ""), String(msg.data ?? ""));
+        return;
+      }
+      case "term-resize": {
+        if (b !== brain) return;
+        terminals.resize(String(msg.id ?? ""), Number(msg.cols), Number(msg.rows));
+        return;
+      }
+      case "term-kill": {
+        if (b !== brain) return;
+        terminals.kill(String(msg.id ?? ""));
+        return;
+      }
+      case "term-admin-drop": {
+        // 会话关了：它的管理员授权作废（#816），中转进程连同还在跑的提权命令一起退出。
+        if (b !== brain) return;
+        terminals.dropAdmin(String(msg.owner ?? ""));
+        return;
+      }
+      case "term-close": {
+        if (b !== brain) return;
+        // Terminals.close() 先删登记再杀进程，onExit 不会再转发（避免重复投递）；
+        // 页面靠 term.exit 写「[进程已退出]」：这里替它补发一条。
+        const closedId = String(msg.id ?? "");
+        if (terminals.close(closedId)) b.conn.send({ t: "term-exit", id: closedId, code: 0 });
+        return;
+      }
       case "bye": {
         b.conn.close();
         return;
@@ -967,6 +1042,7 @@ async function main(): Promise<void> {
       }
     }
     children.killAll();
+    terminals.closeAll();
     try {
       publicServer.close();
       control.close();

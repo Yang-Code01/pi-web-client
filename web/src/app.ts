@@ -1645,6 +1645,7 @@ export class App {
     this.chat.onFork = (item, index) => this.forkAt({ entryId: item.id, index, text: item.text });
     // 账本要的是「这次会话里所有失败」，聊天区只画本轮的红卡：两边各收各的，按 toolCallId 去重。
     this.chat.onFail = (f) => this.recordFail(f);
+    this.chat.onOpenTerm = (q) => this.showAiTerm(q);
     this.chat.onTodoClick = () => this.openExecPlanFromChat();
     // 复盘那一轮的回写（D164 延伸）：模型把规矩写在回答末尾，这里捡出来交给桥。
     this.chat.onAnswer = (text) => this.takeRules(text);
@@ -3861,7 +3862,7 @@ export class App {
         if (!msg.sessionId || msg.sessionId === this.currentId) this.chat.add({ id: `n:${Date.now()}:${Math.random()}`, kind: "notice", text: msg.code ? errText(msg) : msg.text, level: msg.level ?? "info" });
         break;
       case "term.opened": {
-        this.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true);
+        this.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
         break;
       }
       case "term.list": {
@@ -3873,7 +3874,12 @@ export class App {
       }
       case "term.replay": {
         const id = String(msg.id ?? "");
-        const view = this.termTabs.get(id) ?? this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true);
+        const view = this.termTabs.get(id) ?? this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
+        const ai = termAiOf(msg);
+        if (ai && view.ai) {
+          view.ai = ai;
+          this.paintAiTab(view);
+        }
         // Replay is the whole buffer: reset first or a reconnect appends the history twice.
         view.term.reset();
         view.term.write(String(msg.data ?? ""));
@@ -3884,7 +3890,12 @@ export class App {
         break;
       }
       case "term.exit": {
-        this.termTabs.get(String(msg.id ?? ""))?.term.write(tr("\r\n[进程已退出，exit {p1}]\r\n", { p1: Number(msg.code ?? 0) }));
+        const exited = this.termTabs.get(String(msg.id ?? ""));
+        exited?.term.write(tr("\r\n[进程已退出，exit {p1}]\r\n", { p1: Number(msg.code ?? 0) }));
+        if (exited?.ai) {
+          exited.ai = { ...exited.ai, running: false, exitCode: Number(msg.code ?? 0), endedAt: Date.now() };
+          this.paintAiTab(exited);
+        }
         break;
       }
       case "term.gone": {
@@ -24202,6 +24213,20 @@ export class App {
     this.requestTerminal();
   }
 
+  /** 工具卡「在终端里看」（#815）：把那个 AI 标签切到前台、打开终端。只有这里会把终端弹出来。 */
+  private showAiTerm(q: { id?: string; command?: string }): void {
+    let view = q.id ? this.termTabs.get(q.id) : undefined;
+    if (!view && q.command) {
+      view = [...this.termTabs.values()].filter((t) => t.ai?.command === q.command).sort((a, b) => b.ai!.startedAt - a.ai!.startedAt)[0];
+    }
+    if (!view) {
+      this.flashToast(tr("这个终端标签已经关掉了"), false, 3000);
+      return;
+    }
+    this.showTermDock();
+    this.activateTerm(view.id);
+  }
+
   /** 把 dialog 拿出来并重新 fit：它 display:none 的时候 xterm 量不出尺寸。 */
   private showTermDock(): void {
     const dock = this.ensureTermDock();
@@ -24242,6 +24267,14 @@ export class App {
     const n = this.termTabs.size;
     const state = n === 0 ? "off" : this.termOpen ? "open" : "min";
     this.setWideLabel(btn, TOPBAR_ICON.terminal, n > 1 ? tr("终端 {p1}", { p1: n }) : tr("终端"));
+    // #815：AI 在终端里跑着几条命令，按钮上挂个计数（不弹出终端，用户想看再点）。
+    const aiRunning = [...this.termTabs.values()].filter((t) => t.ai?.running).length;
+    btn.dataset.aiRunning = String(aiRunning);
+    if (aiRunning > 0) {
+      const badge = el("span", "term-ai-count", `AI ${aiRunning}`);
+      badge.title = tr("AI 在终端里跑着 {p1} 条命令", { p1: aiRunning });
+      btn.append(badge);
+    }
     btn.classList.toggle("term-live", n > 0);
     btn.dataset.termState = state;
     // 不嵌套三元：三个状态三条句子，日后加状态往上加一行就行。
@@ -24385,13 +24418,15 @@ export class App {
     for (const view of this.termTabs.values()) view.term.options.theme = palette;
   }
 
-  private addTermTab(id: string, shell: string, cwd: string, admin = false): TermTab {
+  private addTermTab(id: string, shell: string, cwd: string, admin = false, ai?: TermAi): TermTab {
     const existing = this.termTabs.get(id);
     if (existing) return existing;
     const dock = this.ensureTermDock();
     // D92: 标签可能在 dialog 收起时到达（刷新后接管上一个页面留下的 shell）。xterm 在挂载时就量
     // 字符宽，display:none 的容器量出来是 0 —— 所以先让它可见再挂，没人在等就同一个任务里收回去。
-    const keep = this.termWantAt > 0 || this.termOpen;
+    // AI 标签（#815）从不把终端弹出来：用户在干别的，命令在后台跑，想看再点。
+    const keep = !ai && (this.termWantAt > 0 || this.termOpen);
+    const wasOpen = this.termOpen;
     dock.hidden = false;
     // The tab shows the directory (the dock is obviously a shell; the shell name lives in the title),
     // plus an ordinal — two shells in the same cwd would otherwise read identically, and "…#2" appended
@@ -24421,7 +24456,16 @@ export class App {
       tab.classList.add("term-tab-admin");
       tab.append(el("span", "term-tab-admin-mark", tr("管理员")));
     }
+    let aiState: HTMLElement | undefined;
+    if (ai) {
+      tab.classList.add("term-tab-ai");
+      tab.append(el("span", "term-tab-ai-mark", "AI"));
+    }
     tab.append(el("span", "term-tab-label", name));
+    if (ai) {
+      aiState = el("span", "term-tab-ai-state");
+      tab.append(aiState);
+    }
     const kill = el("span", "term-tab-x", "×");
     kill.title = tr("关掉这个终端");
     kill.onclick = (ev) => {
@@ -24432,8 +24476,9 @@ export class App {
     tab.onclick = () => this.activateTerm(id);
     this.termTabStrip!.append(tab);
 
-    const view: TermTab = { id, shell, cwd, term, fit, body, tab };
+    const view: TermTab = { id, shell, cwd, term, fit, body, tab, ...(ai ? { ai, aiState } : {}) };
     this.termTabs.set(id, view);
+    if (ai) this.paintAiTab(view);
     this.paintTermButton();
     term.onData((data) => this.socket.send({ type: "term.input", id, data }));
     term.onResize(({ cols, rows }) => this.socket.send({ type: "term.resize", id, cols, rows }));
@@ -24441,7 +24486,16 @@ export class App {
     new ResizeObserver(() => {
       if (this.termOpen && this.termActive === id) this.fitTerm(view);
     }).observe(body);
-    this.activateTerm(id);
+    // AI 标签不抢当前标签：已有别的标签在前台时只挂上去，不切过去（也就不抢焦点）。
+    const steal = !ai || !this.termActive || !this.termTabs.has(this.termActive);
+    if (steal) this.activateTerm(id);
+    else body.hidden = true;
+    if (ai && wasOpen) {
+      // dock 本来就开着：保持开着，焦点留在用户原来的标签上。
+      dock.hidden = false;
+      this.termOpen = true;
+      return view;
+    }
     // `keep` was read before mounting: the tab may have arrived for a minimized dialog, and a
     // terminal nobody asked for must not pop up on its own.
     if (keep) {
@@ -24460,6 +24514,22 @@ export class App {
     } catch {
       // the panel can be hidden mid-layout; the next resize event retries
     }
+  }
+
+  /** AI 标签的状态：在跑（转圈）/ 退出码 + 耗时；终端按钮跟着刷新计数。 */
+  private paintAiTab(view: TermTab): void {
+    const ai = view.ai;
+    if (!ai || !view.aiState) return;
+    const secs = Math.max(0, Math.round(((ai.endedAt ?? Date.now()) - ai.startedAt) / 1000));
+    const dur = secs >= 60 ? `${Math.floor(secs / 60)}m${secs % 60}s` : `${secs}s`;
+    view.tab.classList.toggle("term-tab-ai-running", ai.running);
+    view.tab.classList.toggle("term-tab-ai-failed", !ai.running && ai.exitCode !== 0);
+    view.aiState.textContent = ai.running ? "…" : ai.exitCode === 0 ? "✓" : `✗${ai.exitCode ?? ""}`;
+    const state = ai.running ? tr("运行中") : tr("已退出，exit {p1}", { p1: ai.exitCode ?? "?" });
+    view.tab.title = `AI · ${ai.command}
+${state} · ${dur}
+${view.cwd}`;
+    this.paintTermButton();
   }
 
   private activateTerm(id: string): void {
@@ -27159,10 +27229,32 @@ type ViewerPane = "browse" | "preview" | "edit" | "translate";
 const MAX_TRANSLATE_BYTES = 512 * 1024;
 
 /** D70: one open shell — its xterm, its body, its tab button. */
+/** AI 标签（#815）：term_run 开的单条命令，退出后留着。 */
+interface TermAi {
+  running: boolean;
+  exitCode: number | null;
+  startedAt: number;
+  endedAt: number | null;
+  command: string;
+}
+
+function termAiOf(msg: any): TermAi | undefined {
+  if (msg?.ai !== true) return undefined;
+  return {
+    running: msg.running !== false,
+    exitCode: typeof msg.exitCode === "number" ? msg.exitCode : null,
+    startedAt: Number(msg.startedAt) || Date.now(),
+    endedAt: typeof msg.endedAt === "number" ? msg.endedAt : null,
+    command: String(msg.command ?? ""),
+  };
+}
+
 interface TermTab {
   id: string;
   shell: string;
   cwd: string;
+  ai?: TermAi;
+  aiState?: HTMLElement;
   term: Terminal;
   fit: FitAddon;
   body: HTMLElement;

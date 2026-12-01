@@ -29,7 +29,10 @@ import { pageBefore } from "./history.ts";
 import type { StateFailure } from "./statefile.ts";
 import { writeLifecycle } from "./lifecycle.ts";
 import { Terminals, openConsole, openWithApp, revealInFileManager } from "./terminal.ts";
-import { SessionManager, contextLogDir, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
+import { RemoteTerminals, type TerminalsLike } from "./term-remote.ts";
+import { handleTermApi, type TermAction } from "./term-api.ts";
+import { BrainLink, setBrainLink } from "./brainlink.ts";
+import { SessionManager, contextLogDir, sessionLifecycle, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
@@ -49,7 +52,6 @@ import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
 import { APP_NAME, VERSION, ensureStateDirs, readJson, resetScratchDir, stateDirIsDefault, statePath, sessionsRootInfo } from "./paths.ts";
 import { BUILD_ID } from "./build-id.ts";
-import { BrainLink, setBrainLink } from "./brainlink.ts";
 import { removePidFile, writePidFile } from "./pidfile.ts";
 import { clipboardFiles, listDirPage, listDirs, makeDir, makeFile, statFiles, statPath } from "./dirs.ts";
 import { MAX_UPLOAD_BYTES, pruneUploads, removeUpload, saveUpload } from "./uploads.ts";
@@ -955,6 +957,32 @@ async function main(): Promise<void> {
       }
       log(`preview.open ${sid.slice(0, 8)} → no ack (${ack.reason ?? "?"})`);
       return json(res, 200, { ok: false, reason: "no-ack", text: "页面没有回应这次打开（可能刚关掉会话或在处理别的操作）。" });
+    }
+
+    // ------------------------------------------------------------ term_run 的回环口（#815 B）
+    // 鉴权同 /api/preview/open：只认本机回环 + 会话 token；逻辑在 term-api.ts。
+    const termAction = /^\/api\/term\/(run|read|send|kill)$/.exec(url.pathname)?.[1] as TermAction | undefined;
+    if (termAction && req.method === "POST") {
+      if (publicReq) return json(res, 403, { ok: false, reason: "tunnel", text: "终端只接受本机回环的请求。" });
+      const peer = peerOf(req);
+      if (!isLoopbackPeer(peer)) return json(res, 403, { ok: false, reason: "non-loopback", text: "终端只接受本机回环的请求。" });
+      const body = await readBody(req).catch(() => ({}));
+      const session = sessions.byLoopbackToken(String(body.token ?? ""));
+      if (!session) {
+        log(`term.${termAction} rejected: bad token from ${peer}`);
+        return json(res, 403, { ok: false, reason: "bad-token", text: "回环凭据不对。" });
+      }
+      const sid = session.state.id;
+      const reply = await handleTermApi(termAction, body, {
+        terminals,
+        sessionId: sid,
+        sessionCwd: session.state.cwd,
+        announce: (opened) => {
+          broadcast({ type: "term.opened", ...opened });
+          log(`terminal ${String(opened.id)} opened for AI (${sid.slice(0, 8)}) in ${String(opened.cwd)}`);
+        },
+      });
+      return json(res, reply.status, reply.body);
     }
 
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
@@ -3184,10 +3212,21 @@ async function main(): Promise<void> {
   };
 
   // Terminals live in the bridge, not in a connection: a page reload re-attaches and replays output.
-  const terminals = new Terminals({
-    onData: (id, data) => broadcast({ type: "term.data", id, data }),
-    onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
-  });
+  // 有壳时（#813 A）真正起 shell 的是壳：脑只留一个遥控器（RemoteTerminals），换脑不丢终端。
+  const terminals: TerminalsLike = process.env.PI_HOST_LINK
+    ? new RemoteTerminals({
+        onData: (id, data) => broadcast({ type: "term.data", id, data }),
+        onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+        onGone: (id) => broadcast({ type: "term.gone", id }),
+      })
+    : new Terminals({
+        onData: (id, data) => broadcast({ type: "term.data", id, data }),
+        onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+        onGone: (id) => broadcast({ type: "term.gone", id }),
+      });
+
+  // 会话关了，它的管理员授权跟着作废（#816）：中转进程退出，下次要重新授权。
+  sessionLifecycle.on("closed", (id: string) => terminals.dropAdmin(id));
 
   sessions.on("ws", broadcast);
   /**
@@ -3508,7 +3547,7 @@ async function main(): Promise<void> {
               shell: msg.shell ? String(msg.shell) : undefined,
             };
             // 管理员标签：等 UAC 点完才有结果；提权的 shell 经管道转回来，跟普通标签一样在网页里用。
-            const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
+            const opened = await (msg.admin ? terminals.openAdmin(spec) : terminals.open(spec));
             if ("error" in opened) {
               send({ type: "term.error", message: opened.error });
               return;
@@ -3519,8 +3558,8 @@ async function main(): Promise<void> {
           }
           case "term.attach": {
             const id = String(msg.id ?? "");
-            const history = terminals.history(id);
-            const meta = terminals.describe(id);
+            const history = await terminals.history(id);
+            const meta = await terminals.describe(id);
             if (history === null || !meta) send({ type: "term.gone", id });
             else send({ type: "term.replay", id, data: history, ...meta });
             return;
@@ -3539,7 +3578,7 @@ async function main(): Promise<void> {
             return;
           }
           case "term.list": {
-            send({ type: "term.list", items: terminals.list(), shells: terminals.shells() });
+            send({ type: "term.list", items: await terminals.list(), shells: await terminals.shells() });
             return;
           }
           case "term.elevate":
@@ -5560,6 +5599,8 @@ async function main(): Promise<void> {
         const link = await BrainLink.connect(linkedPath);
         const welcome = await link.hello({ buildId: BUILD_ID, internalPort });
         setBrainLink(link);
+        // 终端推送改走新 link（#813 A）：换代之后壳发来的 term-data/term-exit 才到得了新脑。
+        if (terminals instanceof RemoteTerminals) terminals.reattach();
         if (welcome.publicPort) pagePort = welcome.publicPort;
         // 壳叫停：先收会话再退，子进程的生死本来就在壳手里。
         link.on("shutdown", () => void shutdown());

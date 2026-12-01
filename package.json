@@ -23,6 +23,8 @@
     "notices": "node tools/notices.mjs",
     "test:spawn-hidden": "node tools/check-spawn-hidden.mjs --self-test && node tools/check-spawn-hidden.mjs",
     "test:term-elevated": "node --experimental-strip-types --test bridge/tests/term-elevated-unit.mjs",
+    "test:term-admin": "node --experimental-strip-types --test bridge/tests/term-admin-broker-unit.mjs",
+    "test:term-api": "node --experimental-strip-types --test bridge/tests/term-api-unit.mjs",
     "test:notices": "node --experimental-strip-types bridge/tests/notices-unit.mjs",
     "test": "node bridge/tests/e2e.mjs",
     "test:all": "node tools/run-tests.mjs",
