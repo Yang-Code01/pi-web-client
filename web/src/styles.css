@@ -3511,6 +3511,19 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
   flex: none; padding: 0 5px; border-radius: 4px;
   font-size: 10px; line-height: 16px; color: var(--warn); border: 1px solid currentColor;
 }
+/* #815 AI 标签：term_run 开的单条命令 */
+.term-tab-ai-mark {
+  flex: none; padding: 0 5px; border-radius: 4px;
+  font-size: 10px; line-height: 16px; color: var(--accent); border: 1px solid currentColor;
+}
+.term-tab-ai-state { flex: none; font-size: 11px; color: var(--ok, var(--dim)); }
+.term-tab-ai-running .term-tab-ai-state { color: var(--accent); animation: term-ai-pulse 1.2s ease-in-out infinite; }
+.term-tab-ai-failed .term-tab-ai-state { color: var(--danger); }
+@keyframes term-ai-pulse { 50% { opacity: 0.35; } }
+.term-ai-count {
+  margin-left: 4px; padding: 0 5px; border-radius: 8px;
+  font-size: 10px; line-height: 15px; color: var(--accent-ink); background: var(--accent);
+}
 .term-tab-x:hover { color: var(--danger); background: var(--danger-bg); }
 .term-new {
   flex: none; width: 22px; height: 22px; display: grid; place-items: center;
