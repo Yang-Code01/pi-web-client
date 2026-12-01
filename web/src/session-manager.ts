@@ -266,7 +266,14 @@ export class SessionManager {
       this.saveMgr();
       paint();
     };
-    const select = <K extends keyof MgrView>(key: K, label: string, opts: [string, string][]) => {
+    // 下拉框给的是任意字符串：只认 opts 里列出的值（按字段的类型），别的不写进 this.mgr（它会存进 localStorage）。
+    // 「目录」的选项是后来按会话动态填的，它自己传 pick。
+    const select = <K extends keyof MgrView>(
+      key: K,
+      label: string,
+      opts: [MgrView[K] & string, string][],
+      pick: (v: string) => MgrView[K] | undefined = (v) => opts.find(([o]) => o === v)?.[0],
+    ) => {
       const wrap = el("label", "mgr-field");
       wrap.append(el("span", "", label));
       const s = el("select", "") as HTMLSelectElement;
@@ -277,7 +284,9 @@ export class SessionManager {
       }
       s.value = String(this.mgr[key]);
       s.onchange = () => {
-        (this.mgr as any)[key] = s.value;
+        const v = pick(s.value);
+        if (v === undefined) return;
+        this.mgr[key] = v;
         if (key === "sort") {
           this.mgr.desc = s.value === "updated" || s.value === "created";
           syncDir();
@@ -291,7 +300,7 @@ export class SessionManager {
     const origin = select("origin", tr("来源"), [["all", tr("全部")], ["web", tr("网页")], ["cli", "CLI"]]);
     const status = select("status", tr("状态"), [["all", tr("全部")], ["active", tr("未归档")], ["pin", tr("置顶")], ["normal", tr("普通")], ["archived", tr("已归档")]]);
     const time = select("time", tr("更新"), [["all", tr("全部")], ["today", tr("今天")], ["week", tr("本周")], ["older", tr("更早")]]);
-    const cwd = select("cwd", tr("目录"), [["", tr("全部")]]);
+    const cwd = select("cwd", tr("目录"), [["", tr("全部")]], (v) => v);
     const group = select("group", tr("分组"), [["none", tr("不分组")], ["cwd", tr("按目录")], ["origin", tr("按来源")], ["status", tr("按状态")], ["time", tr("按时间")]]);
     const sort = select("sort", tr("排序"), [["updated", tr("最近更新")], ["created", tr("创建时间")], ["name", tr("名称")], ["cwd", tr("工作目录")]]);
     const dir = el("button", "btn ghost mgr-dir") as HTMLButtonElement;
