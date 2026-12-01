@@ -22546,7 +22546,7 @@ export class App {
 
       const art = el("button", "wf-art") as HTMLButtonElement;
       art.type = "button";
-      art.title = tr("看这一步的产物、命令与对话");
+      art.title = tr("看这一步的产物与对话");
       art.setAttribute("aria-label", tr("产物"));
       art.append(icon("fileText", { size: 14 }));
       art.onclick = () => void this.openWorkflowStepSheet(progress, index);
@@ -22578,7 +22578,7 @@ export class App {
   }
 
   /**
-   * 2B：这一步的独立详情 —— 文件、命令、对话、issue/PR。
+   * 2B：这一步的独立详情 —— 文件、对话、issue/PR（命令不列：那是过程，不是产物）。
    * 归属靠技能证据的时间窗；没有窗口就直说，不从别的步骤借记录。
    */
   private async openWorkflowStepSheet(progress: WorkflowProgress, index: number): Promise<void> {
@@ -22634,27 +22634,14 @@ export class App {
       body.append(section(tr("外部链接"), links));
     }
 
-    const cmds = el("div", "wf-cmds");
-    if (!bundle.commands.length) cmds.append(empty(tr("这一步没有可显示的命令。")));
-    else {
-      for (const cmd of bundle.commands.slice(-12)) {
-        const details = el("details", "wf-cmd") as HTMLDetailsElement;
-        const summary = el("summary", "");
-        summary.append(el("span", "wf-cmd-name", cmd.name), el("span", "wf-cmd-label", cmd.label));
-        if (cmd.error) summary.append(el("span", "wf-cmd-err", tr("失败")));
-        details.append(summary);
-        if (cmd.result.trim()) details.append(el("pre", "wf-cmd-out", cmd.result.slice(0, 6000)));
-        cmds.append(details);
-      }
-    }
-    body.append(section(tr("这一步的命令"), cmds));
-
     const said = el("div", "wf-said");
     if (!bundle.transcript.length) said.append(empty(tr("这一步没有留下助手消息。")));
     else {
       for (const line of bundle.transcript) {
         const item = el("div", "wf-say");
-        item.append(el("span", "wf-say-time", stampOf(new Date(line.ts).toISOString())), el("div", "wf-say-text", line.text));
+        const text = el("div", "wf-say-text");
+        text.append(renderMarkdown(line.text, { openPath: (p) => void this.openPreview(p) }));
+        item.append(el("span", "wf-say-time", stampOf(new Date(line.ts).toISOString())), text);
         said.append(item);
       }
     }
