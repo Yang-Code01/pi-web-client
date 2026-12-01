@@ -1,0 +1,735 @@
+import { rankOf, sortCards } from "./cards.ts";
+import { deal } from "./deal.ts";
+import { suggestMove } from "./ai.ts";
+import { canPlay, parseCombo, type Combo } from "./rules.ts";
+import { BASE_SCORE, multiplier, settle } from "./score.ts";
+
+/**
+ * 一张斗地主桌的全部权威状态（D488：状态只活在开桌那台机器的 peer 进程内存里）。
+ *
+ * 这个类不碰网络、不碰文件、不碰时钟：超时由外面的定时器调 `tick(now)` 推，
+ * 结算与投递由 `onRoundEnd` 回调交给 GameService。这样测试可以直接把 `now` 往后拨。
+ */
+
+export type Seat = 0 | 1 | 2;
+export const SEATS: readonly Seat[] = [0, 1, 2];
+export type Phase = "room" | "bidding" | "playing" | "ended";
+
+/** 每一手的思考时间（D489）。 */
+export const TURN_MS = 15_000;
+/** 这么久没有请求就当掉线：进托管、结算后释放座位。 */
+export const OFFLINE_MS = 45_000;
+/** 连续这么多次超时就一直托管到本局结束。 */
+export const MAX_TIMEOUTS = 3;
+/** 桌号 4 位数字、桌令牌 16 位十六进制（D490）。 */
+export const TABLE_ID_RE = /^\d{4}$/;
+export const TOKEN_RE = /^[0-9a-f]{16}$/;
+
+export interface SeatState {
+  nodeId: string;
+  nickname: string;
+  ready: boolean;
+  /** 托管：连续超时 3 次或 45 秒没请求。 */
+  auto: boolean;
+  timeouts: number;
+  lastSeen: number;
+  joinedAt: number;
+  /** 本桌累计得分（页面展示用；权威成绩在各自的 peer 上）。 */
+  score: number;
+}
+
+export interface SeatView {
+  seat: Seat;
+  nodeId: string;
+  nickname: string;
+  ready: boolean;
+  auto: boolean;
+  online: boolean;
+  cardCount: number;
+  score: number;
+  isHost: boolean;
+}
+
+export type TableEvent =
+  | { type: "emote"; from: Seat; to: Seat; id: string; at: number }
+  | { type: "quick"; from: Seat; id: string; at: number }
+  | { type: "join"; seat: Seat; nickname: string; at: number }
+  | { type: "leave"; seat: Seat; at: number }
+  | { type: "deal"; roundId: string; at: number }
+  | { type: "landlord"; seat: Seat; grabs: number; at: number }
+  | { type: "bomb"; seat: Seat; at: number };
+
+export interface RoundResult {
+  roundId: string;
+  landlord: Seat;
+  landlordWin: boolean;
+  multiplier: number;
+  unit: number;
+  /** 按座位排：地主 +2u，农民 -u，反之亦然。 */
+  deltas: number[];
+  spring: boolean;
+  antiSpring: boolean;
+  at: number;
+}
+
+export interface LastPlay {
+  seat: Seat;
+  cards: number[];
+  combo: Combo;
+}
+
+export interface TableSnapshot {
+  tableId: string;
+  rev: number;
+  roundId: string;
+  phase: Phase;
+  host: string;
+  seat: Seat | null;
+  hand: number[];
+  seats: SeatView[];
+  turn: Seat | null;
+  deadlineAt: number;
+  landlord: Seat | null;
+  bottom: number[] | null;
+  grabs: number;
+  multiplier: number;
+  /** 叫牌阶段细分：null = 不在叫牌；call = 叫地主；rob = 抢地主（页面靠它决定按钮是哪一个）。 */
+  bidStage: "call" | "rob" | null;
+  lastPlay: LastPlay | null;
+  passCount: number;
+  result: RoundResult | null;
+  events: TableEvent[];
+  now: number;
+}
+
+export type TableAction =
+  | { kind: "ready"; on: boolean }
+  | { kind: "call"; yes: boolean }
+  | { kind: "rob"; yes: boolean }
+  | { kind: "play"; cards: number[] }
+  | { kind: "pass" }
+  | { kind: "emote"; to: Seat; id: string }
+  | { kind: "quick"; id: string }
+  | { kind: "leave" }
+  | { kind: "close" };
+
+export class TableError extends Error {
+  readonly status: number;
+  readonly snapshot: TableSnapshot | null;
+
+  constructor(message: string, status = 400, snapshot: TableSnapshot | null = null) {
+    super(message);
+    this.name = "TableError";
+    this.status = status;
+    this.snapshot = snapshot;
+  }
+}
+
+interface BidState {
+  stage: "call" | "rob";
+  order: Seat[];
+  pos: number;
+  robQueue: Seat[];
+  candidate: Seat | null;
+}
+
+export interface TableOptions {
+  tableId: string;
+  token: string;
+  host: string;
+  hostNickname: string;
+  /** 一局结算完：把每个人的 delta 交给服务去落成绩 / 投递。 */
+  onRoundEnd?: (table: Table, result: RoundResult) => void;
+  log?: (msg: string) => void;
+  now?: () => number;
+}
+
+const QUICK_RE = /^q\d{1,2}$/;
+const EMOTE_RE = /^[\w-]{1,16}$/;
+
+export class Table {
+  readonly tableId: string;
+  readonly token: string;
+  readonly host: string;
+
+  private readonly opts: TableOptions;
+  private readonly seats: (SeatState | null)[] = [null, null, null];
+  private phase: Phase = "room";
+  private rev = 1;
+  private roundId = "";
+  private roundSeq = 0;
+  private turn: Seat | null = null;
+  private deadlineAt = 0;
+  private hands: [number[], number[], number[]] = [[], [], []];
+  private bottom: number[] = [];
+  private landlord: Seat | null = null;
+  private grabs = 0;
+  private bombs = 0;
+  private rocket = false;
+  private lastPlay: LastPlay | null = null;
+  private passCount = 0;
+  private bid: BidState | null = null;
+  private result: RoundResult | null = null;
+  private events: TableEvent[] = [];
+  private closed = false;
+  /** 已经生效过的 act（`roundId:rev:seat`）：同一个请求重发时直接回当前状态，不 409。 */
+  private readonly applied = new Set<string>();
+  private landlordPlays = 0;
+  private farmerPlays = 0;
+
+  constructor(opts: TableOptions) {
+    if (!TABLE_ID_RE.test(opts.tableId)) throw new Error("桌号是 4 位数字");
+    if (!TOKEN_RE.test(opts.token)) throw new Error("桌令牌是 16 位十六进制");
+    this.tableId = opts.tableId;
+    this.token = opts.token;
+    this.host = opts.host;
+    this.opts = opts;
+    this.roundId = `${opts.tableId}-0`;
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  get currentPhase(): Phase {
+    return this.phase;
+  }
+
+  get round(): string {
+    return this.roundId;
+  }
+
+  private now(): number {
+    return this.opts.now?.() ?? Date.now();
+  }
+
+  private log(msg: string): void {
+    this.opts.log?.(`[桌 ${this.tableId}] ${msg}`);
+  }
+
+  // ---------------------------------------------------------------- 座位
+
+  seatOf(nodeId: string): Seat | null {
+    for (const seat of SEATS) if (this.seats[seat]?.nodeId === nodeId) return seat;
+    return null;
+  }
+
+  /** 拿不到座位时给一句人话（join 与 act 复用）。 */
+  private requireSeat(nodeId: string): Seat {
+    const seat = this.seatOf(nodeId);
+    if (seat === null) throw new TableError("你还没有坐上这一桌", 403);
+    this.touch(seat, this.now());
+    return seat;
+  }
+
+  private touch(seat: Seat, now: number): void {
+    const s = this.seats[seat];
+    if (s) s.lastSeen = now;
+  }
+
+  join(nodeId: string, nickname: string, now = this.now()): TableSnapshot {
+    if (this.closed) throw new TableError("这张桌已经散了", 410);
+    const existing = this.seatOf(nodeId);
+    if (existing !== null) {
+      this.touch(existing, now);
+      const s = this.seats[existing]!;
+      if (nickname && nickname !== s.nickname) s.nickname = nickname;
+      return this.snapshot(nodeId, now);
+    }
+    if (this.phase === "bidding" || this.phase === "playing") throw new TableError("这桌已经开打了", 409);
+    const free = SEATS.find((seat) => this.seats[seat] === null);
+    if (free === undefined) throw new TableError("这桌坐满了", 409);
+    this.seats[free] = {
+      nodeId,
+      nickname: nickname || nodeId.slice(0, 8),
+      ready: false,
+      auto: false,
+      timeouts: 0,
+      lastSeen: now,
+      joinedAt: now,
+      score: 0,
+    };
+    this.events.push({ type: "join", seat: free, nickname: this.seats[free]!.nickname, at: now });
+    this.rev++;
+    this.log(`${this.seats[free]!.nickname} 坐上 ${free + 1} 号位`);
+    return this.snapshot(nodeId, now);
+  }
+
+  /** 心跳：state 轮询也算（D488），所以托管的人自己回来拉一次就恢复了「在线」。 */
+  heartbeat(nodeId: string, now = this.now()): void {
+    const seat = this.seatOf(nodeId);
+    if (seat !== null) this.touch(seat, now);
+  }
+
+  private releaseSeat(seat: Seat, now: number): void {
+    const s = this.seats[seat];
+    if (!s) return;
+    this.seats[seat] = null;
+    this.events.push({ type: "leave", seat, at: now });
+    this.rev++;
+    this.log(`${s.nickname} 的座位被释放（${seat + 1} 号位）`);
+  }
+
+  // ---------------------------------------------------------------- act 入口
+
+  apply(nodeId: string, act: TableAction, opts: { rev?: number; roundId?: string } = {}, now = this.now()): TableSnapshot {
+    if (this.closed) throw new TableError("这张桌已经散了", 410);
+    const seat = this.requireSeat(nodeId);
+    const roundId = typeof opts.roundId === "string" && opts.roundId ? opts.roundId : this.roundId;
+    const rev = Number(opts.rev);
+
+    // 幂等：同一个 act（同一轮、同一个 rev、同一个人）重复到达时不再执行一次。
+    const key = `${roundId}:${Number.isFinite(rev) ? rev : "-"}:${seat}`;
+    if (Number.isFinite(rev) && this.applied.has(key)) return this.snapshot(nodeId, now);
+
+    if (act.kind !== "ready" && act.kind !== "leave" && act.kind !== "close" && act.kind !== "emote" && act.kind !== "quick") {
+      if (roundId !== this.roundId) throw new TableError("这一局已经结束了", 409, this.snapshot(nodeId, now));
+    }
+    if (Number.isFinite(rev) && rev !== this.rev) {
+      throw new TableError("状态落后了，已经刷新", 409, this.snapshot(nodeId, now));
+    }
+
+    switch (act.kind) {
+      case "ready":
+        this.readyAct(seat, act.on !== false, now);
+        break;
+      case "call":
+        this.bidAct(seat, act.yes, "call", now);
+        break;
+      case "rob":
+        this.bidAct(seat, act.yes, "rob", now);
+        break;
+      case "play":
+        this.play(seat, Array.isArray(act.cards) ? act.cards : [], now, false);
+        break;
+      case "pass":
+        this.pass(seat, now, false);
+        break;
+      case "emote":
+        this.emote(seat, act, now);
+        break;
+      case "quick":
+        this.quick(seat, act.id, now);
+        break;
+      case "leave":
+        this.leave(seat, now);
+        break;
+      case "close":
+        this.close(seat, now);
+        break;
+      default:
+        throw new TableError("不认识的动作");
+    }
+    if (Number.isFinite(rev)) this.applied.add(key);
+    return this.snapshot(nodeId, now);
+  }
+
+  private readyAct(seat: Seat, on: boolean, now: number): void {
+    this.seats[seat]!.ready = on;
+    this.seats[seat]!.timeouts = 0;
+    if (on && this.phase === "ended") this.phase = "room";
+    this.rev++;
+    if (this.phase === "room" && this.seats.every((s) => s !== null) && this.seats.every((s) => s!.ready)) {
+      this.startRound(now);
+    }
+  }
+
+  private startRound(now: number): void {
+    this.roundSeq++;
+    this.roundId = `${this.tableId}-${this.roundSeq}`;
+    const dealt = deal();
+    this.hands = [dealt.hands[0], dealt.hands[1], dealt.hands[2]];
+    this.bottom = dealt.bottom;
+    this.phase = "bidding";
+    this.landlord = null;
+    this.grabs = 0;
+    this.bombs = 0;
+    this.rocket = false;
+    this.lastPlay = null;
+    this.passCount = 0;
+    this.result = null;
+    this.landlordPlays = 0;
+    this.farmerPlays = 0;
+    this.applied.clear();
+    for (const s of this.seats) if (s) s.ready = false;
+    const first = (this.roundSeq - 1) % 3 as Seat;
+    const order: Seat[] = [first, ((first + 1) % 3) as Seat, ((first + 2) % 3) as Seat];
+    this.bid = { stage: "call", order, pos: 0, robQueue: [], candidate: null };
+    this.turn = first;
+    this.deadlineAt = now + TURN_MS;
+    this.rev++;
+    this.events.push({ type: "deal", roundId: this.roundId, at: now });
+    this.log(`第 ${this.roundSeq} 局发牌，${order[0]! + 1} 号位先叫`);
+  }
+
+  private bidAct(seat: Seat, yes: boolean, stage: "call" | "rob", now: number, auto = false): void {
+    const bid = this.bid;
+    if (!bid) throw new TableError("现在不是叫牌的时候", 400);
+    if (this.turn !== seat) throw new TableError("还没轮到你", 400);
+    if (bid.stage !== stage) throw new TableError(stage === "call" ? "现在是抢地主" : "现在是叫地主", 400);
+    const me = this.seats[seat];
+    if (me && !auto) {
+      me.timeouts = 0;
+      me.auto = false;
+    }
+    if (bid.stage === "call") {
+      if (yes) {
+        bid.candidate = seat;
+        bid.stage = "rob";
+        bid.robQueue = [((seat + 1) % 3) as Seat, ((seat + 2) % 3) as Seat];
+        bid.pos = 0;
+        this.turn = bid.robQueue[0]!;
+      } else {
+        bid.pos++;
+        if (bid.pos >= bid.order.length) {
+          // 三家都不叫：重发（D489）。
+          this.log("三家都不叫，重发");
+          this.startRound(now);
+          return;
+        }
+        this.turn = bid.order[bid.pos]!;
+      }
+    } else {
+      if (yes) {
+        this.grabs++;
+        bid.candidate = seat;
+      }
+      bid.pos++;
+      if (bid.pos >= bid.robQueue.length) {
+        this.finishBidding(now);
+        return;
+      }
+      this.turn = bid.robQueue[bid.pos]!;
+    }
+    this.deadlineAt = now + TURN_MS;
+    this.rev++;
+  }
+
+  private finishBidding(now: number): void {
+    const seat = this.bid?.candidate;
+    if (seat === null || seat === undefined) throw new TableError("还没有人叫地主", 400);
+    this.landlord = seat;
+    this.hands[seat] = sortCards([...this.hands[seat], ...this.bottom]);
+    this.bid = null;
+    this.phase = "playing";
+    this.turn = seat;
+    this.lastPlay = null;
+    this.passCount = 0;
+    this.deadlineAt = now + TURN_MS;
+    this.events.push({ type: "landlord", seat, grabs: this.grabs, at: now });
+    this.rev++;
+    this.log(`${seat + 1} 号位当地主（抢了 ${this.grabs} 次）`);
+  }
+
+  private play(seat: Seat, cards: number[], now: number, auto: boolean): void {
+    if (this.phase !== "playing") throw new TableError("现在不是出牌的时候", 400);
+    if (this.turn !== seat) throw new TableError("还没轮到你", 400);
+    const hand = this.hands[seat];
+    const sorted = sortCards(cards);
+    if (!sorted.length) throw new TableError("选几张牌再出", 400);
+    const left = [...hand];
+    for (const card of sorted) {
+      const i = left.indexOf(card);
+      if (i < 0) throw new TableError("手里没有这几张牌", 400);
+      left.splice(i, 1);
+    }
+    const prev = this.lastPlay && this.lastPlay.seat !== seat ? this.lastPlay.combo : null;
+    const combo = canPlay(sorted, prev);
+    if (!combo) throw new TableError(prev ? "压不住上家的牌" : "这不是一手合法的牌", 400);
+
+    this.hands[seat] = left;
+    this.lastPlay = { seat, cards: sorted, combo };
+    this.passCount = 0;
+    if (!auto) {
+      const s = this.seats[seat];
+      if (s) {
+        s.timeouts = 0;
+        s.auto = false;
+      }
+    }
+    if (combo.kind === "bomb") {
+      this.bombs++;
+      this.events.push({ type: "bomb", seat, at: now });
+    }
+    if (combo.kind === "rocket") this.rocket = true;
+    if (seat === this.landlord) this.landlordPlays++;
+    else this.farmerPlays++;
+
+    if (!left.length) {
+      this.finishRound(seat, now);
+      return;
+    }
+    this.turn = ((seat + 1) % 3) as Seat;
+    this.deadlineAt = now + TURN_MS;
+    this.rev++;
+  }
+
+  private pass(seat: Seat, now: number, auto: boolean): void {
+    if (this.phase !== "playing") throw new TableError("现在不是出牌的时候", 400);
+    if (this.turn !== seat) throw new TableError("还没轮到你", 400);
+    if (!this.lastPlay || this.lastPlay.seat === seat) throw new TableError("轮到你领出，必须出牌", 400);
+    const leader = this.lastPlay.seat;
+    this.passCount++;
+    if (!auto) {
+      const s = this.seats[seat];
+      if (s) {
+        s.timeouts = 0;
+        s.auto = false;
+      }
+    }
+    if (this.passCount >= 2) {
+      this.lastPlay = null;
+      this.passCount = 0;
+      this.turn = leader;
+    } else {
+      this.turn = ((seat + 1) % 3) as Seat;
+    }
+    this.deadlineAt = now + TURN_MS;
+    this.rev++;
+  }
+
+  private finishRound(winner: Seat, now: number): void {
+    const landlord = this.landlord;
+    if (landlord === null) throw new Error("没有地主就结算了");
+    const landlordWin = winner === landlord;
+    const spring = landlordWin && this.farmerPlays === 0;
+    const antiSpring = !landlordWin && this.landlordPlays <= 1;
+    const score = settle({ landlordWin, grabs: this.grabs, bombs: this.bombs, rocket: this.rocket, spring, antiSpring });
+    const deltas = SEATS.map((seat) => (seat === landlord ? score.landlord : score.farmers[seat > landlord ? seat - 1 : seat]));
+    this.result = {
+      roundId: this.roundId,
+      landlord,
+      landlordWin,
+      multiplier: score.multiplier,
+      unit: score.unit,
+      deltas,
+      spring,
+      antiSpring,
+      at: now,
+    };
+    for (const seat of SEATS) {
+      const s = this.seats[seat];
+      if (s) s.score += deltas[seat]!;
+    }
+    this.phase = "ended";
+    this.turn = null;
+    this.deadlineAt = 0;
+    this.bid = null;
+    this.rev++;
+    this.log(`第 ${this.roundSeq} 局结束：${landlordWin ? "地主" : "农民"}赢，倍数 ${score.multiplier}`);
+    // 掉线/托管的人结算后自动释放座位（D489）。
+    for (const seat of SEATS) {
+      const s = this.seats[seat];
+      if (s && (s.auto || now - s.lastSeen > OFFLINE_MS)) this.releaseSeat(seat, now);
+    }
+    for (const s of this.seats) if (s) s.ready = false;
+    try {
+      this.opts.onRoundEnd?.(this, this.result);
+    } catch (err) {
+      this.log(`结算回调失败：${(err as Error).message}`);
+    }
+  }
+
+  private emote(seat: Seat, act: { to: Seat; id: string }, now: number): void {
+    if (!EMOTE_RE.test(act.id)) throw new TableError("不认识的表情");
+    const to = Number(act.to);
+    if (!SEATS.includes(to as Seat)) throw new TableError("不认识的人");
+    this.events.push({ type: "emote", from: seat, to: to as Seat, id: act.id, at: now });
+    this.trimEvents();
+    this.rev++;
+  }
+
+  private quick(seat: Seat, id: string, now: number): void {
+    if (!QUICK_RE.test(id)) throw new TableError("不认识的快捷语");
+    this.events.push({ type: "quick", from: seat, id, at: now });
+    this.trimEvents();
+    this.rev++;
+  }
+
+  private leave(seat: Seat, now: number): void {
+    const s = this.seats[seat];
+    if (!s) return;
+    if (s.nodeId === this.host) {
+      // 房主走了，这张桌就没了（没人能关它）。
+      this.closed = true;
+      this.phase = "ended";
+      this.turn = null;
+      this.deadlineAt = 0;
+      this.rev++;
+      this.log("房主走了，桌子散了");
+      return;
+    }
+    if (this.phase === "bidding" || this.phase === "playing") {
+      // 局中离开：交给托管打完，座位立刻释放（D489）。
+      s.auto = true;
+      s.lastSeen = now - OFFLINE_MS - 1;
+      this.releaseSeat(seat, now);
+      this.deadlineAt = Math.min(this.deadlineAt || now, now);
+      this.rev++;
+      return;
+    }
+    this.releaseSeat(seat, now);
+  }
+
+  private close(seat: Seat, now: number): void {
+    if (this.seats[seat]?.nodeId !== this.host) throw new TableError("只有房主能关桌", 403);
+    this.closeByHost(now);
+  }
+
+  /** 房主关桌；service 手里没有座位号，也走这条（权限在 apply 里已核过）。 */
+  closeByHost(now = this.now()): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.phase = "ended";
+    this.turn = null;
+    this.deadlineAt = 0;
+    this.rev++;
+    this.log("房主关桌了");
+    void now;
+  }
+
+  // ---------------------------------------------------------------- 时钟
+
+  /**
+   * 定时器每 500ms 调一次。做三件事：
+   * 1. 该走的超时动作（叫/抢/出/不出）；
+   * 2. 45 秒没请求的人进托管；
+   * 3. 房间/结算阶段把掉线的人清出去，好让剩下的人再邀一个。
+   */
+  tick(now = this.now()): void {
+    if (this.closed) return;
+    for (const seat of SEATS) {
+      const s = this.seats[seat];
+      if (!s) continue;
+      if (now - s.lastSeen > OFFLINE_MS && !s.auto) {
+        s.auto = true;
+        this.rev++;
+        this.log(`${s.nickname} 掉线了，进托管`);
+      }
+    }
+    if (this.phase === "room" || this.phase === "ended") {
+      for (const seat of SEATS) {
+        const s = this.seats[seat];
+        if (s && now - s.lastSeen > OFFLINE_MS) this.releaseSeat(seat, now);
+      }
+    }
+    let guard = 0;
+    while ((this.phase === "bidding" || this.phase === "playing") && this.deadlineAt > 0 && now >= this.deadlineAt && guard++ < 8) {
+      this.autoAct(now);
+    }
+  }
+
+  /** 超时 / 托管的一手。第一两次超时保守（能不出就不出），托管以后按贪心。 */
+  private autoAct(now: number): void {
+    const seat = this.turn;
+    if (seat === null) {
+      this.deadlineAt = 0;
+      return;
+    }
+    const s = this.seats[seat];
+    // 座位已经释放（局中离开）时，剩下的牌照样由托管打完。
+    const greedy = s ? s.auto || now - s.lastSeen > OFFLINE_MS : true;
+    if (s) {
+      s.timeouts++;
+      if (s.timeouts >= MAX_TIMEOUTS) s.auto = true;
+    }
+    if (this.phase === "bidding") {
+      const stage = this.bid?.stage;
+      this.bidAct(seat, false, stage === "rob" ? "rob" : "call", now, true);
+      return;
+    }
+    const prev = this.lastPlay && this.lastPlay.seat !== seat ? this.lastPlay.combo : null;
+    if (prev && !greedy) {
+      this.pass(seat, now, true);
+      return;
+    }
+    const move = suggestMove(this.hands[seat], prev);
+    if (!move) {
+      this.pass(seat, now, true);
+      return;
+    }
+    try {
+      this.play(seat, move, now, true);
+    } catch {
+      // 兜底：算出来的牌万一不合法（不该发生），宁可不出。
+      if (prev) this.pass(seat, now, true);
+      else this.deadlineAt = now + TURN_MS;
+    }
+  }
+
+  // ---------------------------------------------------------------- 快照
+
+  private currentMultiplier(): number {
+    return multiplier({ landlordWin: true, grabs: this.grabs, bombs: this.bombs, rocket: this.rocket, spring: false, antiSpring: false });
+  }
+
+  private trimEvents(): void {
+    if (this.events.length > 40) this.events = this.events.slice(-40);
+  }
+
+  snapshot(nodeId: string | null, now = this.now()): TableSnapshot {
+    const seat = nodeId ? this.seatOf(nodeId) : null;
+    return {
+      tableId: this.tableId,
+      rev: this.rev,
+      roundId: this.roundId,
+      phase: this.phase,
+      host: this.host,
+      seat,
+      hand: seat === null ? [] : [...this.hands[seat]],
+      seats: SEATS.map((s) => {
+        const info = this.seats[s];
+        return {
+          seat: s,
+          nodeId: info?.nodeId ?? "",
+          nickname: info?.nickname ?? "",
+          ready: info?.ready ?? false,
+          auto: info?.auto ?? false,
+          online: info ? now - info.lastSeen <= OFFLINE_MS : false,
+          cardCount: this.roundSeq > 0 ? this.hands[s].length : 0,
+          score: info?.score ?? 0,
+          isHost: info?.nodeId === this.host,
+        };
+      }),
+      turn: this.turn,
+      deadlineAt: this.deadlineAt,
+      landlord: this.landlord,
+      bottom: this.landlord === null ? null : [...this.bottom],
+      grabs: this.grabs,
+      multiplier: this.currentMultiplier(),
+      bidStage: this.bid?.stage ?? null,
+      lastPlay: this.lastPlay ? { seat: this.lastPlay.seat, cards: [...this.lastPlay.cards], combo: this.lastPlay.combo } : null,
+      passCount: this.passCount,
+      result: this.result,
+      events: this.events.slice(-20),
+      now,
+    };
+  }
+
+  /** 页面要画「牌点」：告诉它某张牌现在在哪手里（作弊不做，只是给测试用）。 */
+  handOf(seat: Seat): number[] {
+    return [...this.hands[seat]];
+  }
+
+  seatInfo(seat: Seat): SeatState | null {
+    return this.seats[seat];
+  }
+
+  /** 所有人都在房间阶段且坐满了吗（开桌的提示用）。 */
+  get seated(): number {
+    return this.seats.filter(Boolean).length;
+  }
+
+  hasNode(nodeId: string): boolean {
+    return this.seatOf(nodeId) !== null;
+  }
+
+  /** 发牌之后底牌还在桌上时的展示（D489：确定地主后才亮）。 */
+  peekBottom(): number[] {
+    return [...this.bottom];
+  }
+
+  rankOfCard(card: number): number {
+    return rankOf(card);
+  }
+}

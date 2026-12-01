@@ -1,0 +1,65 @@
+import { TABLE_ID_RE, TOKEN_RE } from "./table.ts";
+
+/**
+ * 邀请卡与成绩条挂在**普通文字消息**上（D490）：旧版本不认识这两个字段，就照常显示 `text`。
+ * 形状校验放在这里，`/send` 与 `/peer/inbox` 两边共用 —— 发出去的和收到的必须是同一套标准。
+ */
+
+export interface GameInvite {
+  tableId: string;
+  token: string;
+  /** 房主的 nodeId：加入时要靠它找到那台机器。 */
+  host: string;
+  hostName?: string;
+}
+
+export interface GameResultPayload {
+  tableId: string;
+  roundId: string;
+  delta: number;
+  at?: number;
+  multiplier?: number;
+  landlordWin?: boolean;
+  seat?: number;
+  /** 这一局自己是不是地主（成绩列表里标「地主 / 农民」用）。 */
+  landlord?: boolean;
+}
+
+const NODE_RE = /^[0-9a-zA-Z_-]{6,80}$/;
+
+export function normalizeInvite(raw: unknown): GameInvite | null {
+  if (!raw || typeof raw !== "object") return null;
+  const it = raw as Record<string, unknown>;
+  const tableId = typeof it.tableId === "string" ? it.tableId : "";
+  const token = typeof it.token === "string" ? it.token : "";
+  const host = typeof it.host === "string" ? it.host : "";
+  if (!TABLE_ID_RE.test(tableId) || !TOKEN_RE.test(token) || !NODE_RE.test(host)) return null;
+  const hostName = typeof it.hostName === "string" && it.hostName.trim() ? it.hostName.trim().slice(0, 40) : undefined;
+  return { tableId, token, host, ...(hostName ? { hostName } : {}) };
+}
+
+export function normalizeResult(raw: unknown): GameResultPayload | null {
+  if (!raw || typeof raw !== "object") return null;
+  const it = raw as Record<string, unknown>;
+  const tableId = typeof it.tableId === "string" ? it.tableId : "";
+  const roundId = typeof it.roundId === "string" ? it.roundId : "";
+  const delta = Number(it.delta);
+  if (!TABLE_ID_RE.test(tableId) || !roundId || !Number.isFinite(delta) || Math.abs(delta) > 100_000) return null;
+  const out: GameResultPayload = { tableId, roundId, delta };
+  if (Number.isFinite(Number(it.at))) out.at = Number(it.at);
+  if (Number.isFinite(Number(it.multiplier))) out.multiplier = Number(it.multiplier);
+  if (typeof it.landlordWin === "boolean") out.landlordWin = it.landlordWin;
+  if (Number.isInteger(Number(it.seat))) out.seat = Number(it.seat);
+  if (typeof it.landlord === "boolean") out.landlord = it.landlord;
+  return out;
+}
+
+/** 邀请卡上那句给旧版本看的正文。 */
+export function inviteText(hostName: string): string {
+  return `${hostName || "有人"} 邀请你来打斗地主`;
+}
+
+export function resultText(delta: number, multiplier: number): string {
+  const sign = delta > 0 ? "+" : "";
+  return `斗地主成绩：${sign}${delta}（${multiplier} 倍）`;
+}

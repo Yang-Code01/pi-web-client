@@ -446,6 +446,39 @@ export class PeerHost {
     return this.request("POST", "/send", body);
   }
 
+  /** 斗地主（D488）：桥只转发「页面 ↔ 本机 peer」这一段，远端由本机 peer 出站。 */
+  gameScores(): Promise<any> {
+    return this.request("GET", "/game/scores");
+  }
+
+  gameOpen(): Promise<any> {
+    return this.call("/game/open");
+  }
+
+  gameInvite(to: string[]): Promise<any> {
+    return this.call("/game/invite", { to });
+  }
+
+  gameJoin(invite: unknown): Promise<any> {
+    return this.call("/game/join", invite);
+  }
+
+  gameState(): Promise<any> {
+    return this.request("GET", "/game/state");
+  }
+
+  gameAct(act: unknown, rev: number, roundId: string): Promise<any> {
+    return this.call("/game/act", { act, rev, roundId });
+  }
+
+  gameLeave(): Promise<any> {
+    return this.call("/game/leave");
+  }
+
+  gameClose(): Promise<any> {
+    return this.call("/game/close");
+  }
+
   /** P2：重发同一条消息（同一个 id），不造新消息。 */
   retrySend(peer: string, id: string): Promise<{ ok: boolean }> {
     return this.request("POST", "/send/retry", { peer, id });

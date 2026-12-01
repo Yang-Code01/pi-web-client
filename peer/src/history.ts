@@ -3,6 +3,7 @@ import path from "node:path";
 import { statePath } from "./config.ts";
 import type { AnnouncePayload } from "./announce.ts";
 import type { ThreadMeta } from "./threads.ts";
+import type { GameInvite, GameResultPayload } from "./game/card.ts";
 
 /**
  * 一条消息 / 一条回执 / 一条撤回，就是 JSONL 里的一行（D97）。
@@ -95,6 +96,13 @@ export interface Entry {
    * 这里只让认识它的页面把气泡画成卡片。
    */
   announce?: AnnouncePayload;
+  /**
+   * 斗地主邀请卡（D490）：同样是 `kind:"text"`，旧版本看到的是 `text` 那句
+   * 「XXX 邀请你来打斗地主」，认识它的页面画成带「加入」的卡片。
+   */
+  game?: GameInvite;
+  /** 一局的成绩（房主按人投递，D490）：本机收到后记进 `game/scores.json`。 */
+  gameResult?: GameResultPayload;
 }
 
 /** 折叠后挂在消息上的表情回应：每个表情一组，`who` 是点了它的 nodeId（按先后）。 */

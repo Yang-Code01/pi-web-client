@@ -23,6 +23,8 @@ import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { optOutIds } from "./groups.ts";
+import { GameService } from "./game/service.ts";
+import type { TableAction } from "./game/table.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -36,6 +38,7 @@ export interface PeerContext {
   threads: Threads;
   activity: LocalActivity;
   groups: Groups;
+  game: GameService;
 }
 
 const MAX_BODY = 1024 * 1024;
@@ -96,6 +99,18 @@ function json(res: http.ServerResponse, status: number, body: unknown, extra: Re
   const payload = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
   res.end(payload);
+}
+
+/**
+ * 牌局 / 牌桌的错：`GameError` 与 `TableError` 都带 `status`，TableError 还带最新快照
+ * —— 409「状态落后了」时把最新 state 一起回给页面，省一次往返。
+ */
+function gameFail(res: http.ServerResponse, err: unknown): void {
+  const anyErr = err as { status?: unknown; message?: unknown; snapshot?: unknown };
+  const status = typeof anyErr?.status === "number" ? anyErr.status : 400;
+  const body: Record<string, unknown> = { error: String(anyErr?.message ?? "牌桌出错了") };
+  if (anyErr?.snapshot) body.state = anyErr.snapshot;
+  json(res, status, body);
 }
 
 /**
@@ -177,7 +192,7 @@ function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
 }
 
 export function createPeerServer(ctx: PeerContext): http.Server {
-  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups } = ctx;
+  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, game } = ctx;
 
   /**
    * 按 nodeId 取头像字节：「我」直接读自己 `cfg.avatar` 对应的文件；对端先看本地缓存，
@@ -501,6 +516,109 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         if (!body) return json(res, 400, { error: "bad body", retryable: false });
         const result = await messages.accept(from, body);
         return json(res, result.status, result.body);
+      }
+
+      // 斗地主（D488）：三条局域网口和 /peer/inbox 一样被局域网信任，但要比对桌号 + 桌令牌；
+      // 身份是来源地址 + 自报 nodeId（与消息同模型）。
+      if (url.pathname === "/peer/game/join" && req.method === "POST") {
+        const body = await readBody(req).catch(() => null);
+        if (!body) return json(res, 400, { error: "bad join", retryable: false });
+        try {
+          return json(res, 200, { state: game.lanJoin(body) });
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/peer/game/state" && req.method === "GET") {
+        try {
+          return json(res, 200, {
+            state: game.lanState({ tableId: url.searchParams.get("tableId"), token: url.searchParams.get("token"), nodeId: url.searchParams.get("nodeId") }),
+          });
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/peer/game/act" && req.method === "POST") {
+        const body = await readBody(req).catch(() => null);
+        if (!body) return json(res, 400, { error: "bad act", retryable: false });
+        try {
+          return json(res, 200, { state: game.lanAct(body) });
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      // 下面几条只给本机页面用（页面永远不直连远端 peer）。
+      if (url.pathname.startsWith("/game/") && !loopback) return json(res, 403, { error: "只对回环开放" });
+
+      if (url.pathname === "/game/scores" && req.method === "GET") {
+        return json(res, 200, game.scoresView());
+      }
+
+      if (url.pathname === "/game/open" && req.method === "POST") {
+        try {
+          return json(res, 200, game.open());
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/game/invite" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const list = Array.isArray(body?.to) ? body.to : [body?.to];
+        const targets = list.map((x: unknown) => String(x ?? "")).filter(Boolean);
+        if (!targets.length) return json(res, 400, { error: "要发给谁？" });
+        try {
+          return json(res, 200, game.invite(targets));
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/game/join" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        try {
+          return json(res, 200, await game.join(body));
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/game/state" && req.method === "GET") {
+        try {
+          return json(res, 200, await game.state());
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/game/act" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const act = body?.act;
+        if (!act || typeof act !== "object" || typeof act.kind !== "string") return json(res, 400, { error: "act 格式不对" });
+        try {
+          return json(res, 200, await game.act(act as TableAction, Number(body?.rev), String(body?.roundId ?? "")));
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/game/leave" && req.method === "POST") {
+        try {
+          return json(res, 200, await game.leave());
+        } catch (err) {
+          return gameFail(res, err);
+        }
+      }
+
+      if (url.pathname === "/game/close" && req.method === "POST") {
+        try {
+          return json(res, 200, game.close());
+        } catch (err) {
+          return gameFail(res, err);
+        }
       }
 
       // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin（决定 13/24）：

@@ -1167,6 +1167,39 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    // 斗地主（D488）：只给本机页面用；错误状态（403/404/409/410）要原样带回去，
+    // 邀请卡靠 404/409/410 判断「这张桌已经满了 / 开打了 / 散了」。
+    const gameFail = (err: unknown) => {
+      const status = typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : 400;
+      return json(res, status, { error: (err as Error).message });
+    };
+    if (url.pathname.startsWith("/api/peer/game/") && (req.method === "GET" || req.method === "POST")) {
+      const body = req.method === "POST" ? await readBody(req).catch(() => ({})) : {};
+      try {
+        switch (url.pathname) {
+          case "/api/peer/game/scores":
+            return json(res, 200, await peer.gameScores());
+          case "/api/peer/game/open":
+            return json(res, 200, await peer.gameOpen());
+          case "/api/peer/game/invite": {
+            const to = (Array.isArray(body?.to) ? body.to : [body?.to]).map((x: unknown) => String(x ?? "")).filter(Boolean);
+            return json(res, 200, await peer.gameInvite(to));
+          }
+          case "/api/peer/game/join":
+            return json(res, 200, await peer.gameJoin(body));
+          case "/api/peer/game/state":
+            return json(res, 200, await peer.gameState());
+          case "/api/peer/game/act":
+            return json(res, 200, await peer.gameAct(body?.act, Number(body?.rev), String(body?.roundId ?? "")));
+          case "/api/peer/game/leave":
+            return json(res, 200, await peer.gameLeave());
+          case "/api/peer/game/close":
+            return json(res, 200, await peer.gameClose());
+        }
+      } catch (err) {
+        return gameFail(err);
+      }
+    }
     // 固定消息 + 群聊（create / rename / invite / leave）：原样转给 peer。
     if (url.pathname === "/api/peer/pin" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));

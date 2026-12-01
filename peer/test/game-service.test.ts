@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// 成绩默认落在 `~/.pi-peer/game/scores.json`；测试绝不能碰用户的真目录。
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-peer-game-"));
+process.env.PI_PEER_STATE = tmp;
+
+const { GameService } = await import("../src/game/service.ts");
+
+function makeService(clock = { now: 5_000_000 }) {
+  const sent: any[] = [];
+  const service = new GameService({
+    nodeId: "n-host",
+    nickname: () => "房主",
+    discovery: { byId: () => null },
+    messages: { send: (...args: any[]) => sent.push(args) } as any,
+    log: () => {},
+  });
+  return { service, sent, clock };
+}
+
+test("开桌：桌号 4 位、令牌 16 位十六进制，再开一张会被拒", () => {
+  const { service } = makeService();
+  const current = service.open();
+  assert.match(current.tableId, /^\d{4}$/);
+  assert.match(current.token, /^[0-9a-f]{16}$/);
+  assert.equal(current.role, "host");
+  service.stop();
+});
+
+test("邀请：每张卡都是 text + game payload，卡片里带桌号与令牌", () => {
+  const { service, sent } = makeService();
+  const current = service.open();
+  service.invite(["n-b", "n-c"]);
+  assert.equal(sent.length, 2);
+  const [to, text, , , opts] = sent[0]!;
+  assert.equal(to, "n-b");
+  assert.match(text, /邀请你/);
+  assert.equal(opts.game.tableId, current.tableId);
+  assert.equal(opts.game.token, current.token);
+  assert.equal(opts.game.host, "n-host");
+  service.stop();
+});
+
+test("房主自己坐上桌，两个客人经 LAN 口进来，三家准备后开叫", async () => {
+  const { service } = makeService();
+  const current = service.open();
+  let state = (await service.join({ tableId: current.tableId, token: current.token, host: "n-host" })).state;
+  assert.equal(state.seat, 0);
+
+  service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-b", nickname: "乙" });
+  state = service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-c", nickname: "丙" });
+  assert.equal(state.seats.filter((s: any) => s.nodeId).length, 3);
+
+  const seatNode = (seat: number) => state.seats[seat].nodeId;
+  for (const seat of [0, 1, 2]) {
+    state = service.lanAct({
+      tableId: current.tableId,
+      token: current.token,
+      nodeId: seatNode(seat),
+      act: { kind: "ready", on: true },
+      rev: state.rev,
+      roundId: state.roundId,
+    });
+  }
+  assert.equal(state.phase, "bidding");
+  assert.equal(state.seats.every((s: any) => typeof s.cardCount === "number"), true);
+  service.stop();
+});
+
+test("桌令牌不对回 403，桌号不对回 404", () => {
+  const { service } = makeService();
+  const current = service.open();
+  assert.throws(() => service.lanJoin({ tableId: current.tableId, token: "0000000000000000", nodeId: "n-b" }), (err: any) => err.status === 403);
+  assert.throws(() => service.lanJoin({ tableId: "9999", token: current.token, nodeId: "n-b" }), (err: any) => err.status === 404);
+  service.stop();
+});
+
+test("成绩：同一局同一轮重复投递只记一次，最近 20 局", () => {
+  const { service } = makeService();
+  const base = { tableId: "1234", multiplier: 2, landlordWin: true, seat: 1 };
+  assert.equal(service.recordResult({ ...base, roundId: "1234-1", delta: 4 }), true);
+  assert.equal(service.recordResult({ ...base, roundId: "1234-1", delta: 4 }), false);
+  for (let i = 2; i <= 25; i++) service.recordResult({ ...base, roundId: `1234-${i}`, delta: 1 });
+  const view = service.scoresView();
+  assert.equal(view.me, "n-host");
+  assert.equal(view.recent.length, 20, "只留最近 20 局");
+  assert.equal(view.total, 4 + 24);
+  service.stop();
+});
+
+test("没有牌局时取状态回 404", async () => {
+  const { service } = makeService();
+  await assert.rejects(() => service.state(), (err: any) => err.status === 404);
+  service.stop();
+});

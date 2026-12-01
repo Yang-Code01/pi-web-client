@@ -13,6 +13,7 @@ import { Files } from "./files.ts";
 import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
+import { GameService } from "./game/service.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -122,7 +123,17 @@ const files = new Files({
   },
 });
 
-const server = createPeerServer({ cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups });
+const game = new GameService({
+  nodeId,
+  nickname: () => cfg.nickname,
+  discovery,
+  messages,
+  log,
+});
+// 别人投过来的成绩（D490）：本机自己不参战也是记在这一台机器上。
+messages.gameResultHook = (payload) => game.recordResult(payload);
+
+const server = createPeerServer({ cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, game });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   // 端口被占 = 已经有一份 peer 在跑。直接退出而不是自动换端口：bridge 要能看出「没起来」。
@@ -136,10 +147,12 @@ server.listen(cfg.port, cfg.bind, () => {
   if (cfg.hidden) log("隐身：只收不发，不会出现在别人的在线列表里");
   discovery.start();
   outbox.start();
+  game.start();
 });
 
 const shutdown = (sig: string): void => {
   log(`收到 ${sig}，退出`);
+  game.stop();
   discovery.stop();
   outbox.stop();
   server.close(() => process.exit(0));

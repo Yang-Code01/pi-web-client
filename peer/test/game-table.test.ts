@@ -1,0 +1,185 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Table, TURN_MS, type TableSnapshot } from "../src/game/table.ts";
+import { rankOf } from "../src/game/cards.ts";
+
+/** 假时钟：状态机不碰 Date.now，测试直接把 now 往后拨。 */
+function makeTable() {
+  const clock = { now: 1_000_000 };
+  const table = new Table({
+    tableId: "1234",
+    token: "0123456789abcdef",
+    host: "node-host",
+    hostNickname: "房主",
+    now: () => clock.now,
+  });
+  return { table, clock };
+}
+
+function seatUp(table: Table, who: { node: string; name: string }[]) {
+  for (const p of who) table.join(p.node, p.name);
+}
+
+const ME = { node: "node-host", name: "房主" };
+const B = { node: "node-b", name: "乙" };
+const C = { node: "node-c", name: "丙" };
+
+function readyAll(table: Table, now: number): TableSnapshot {
+  let snap = table.snapshot(ME.node, now);
+  for (const p of [ME, B, C]) snap = table.apply(p.node, { kind: "ready", on: true }, { rev: snap.rev, roundId: snap.roundId }, now);
+  return snap;
+}
+
+test("三人准备后发牌，叫地主一轮，抢地主每人一次", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = readyAll(table, clock.now);
+
+  assert.equal(snap.phase, "bidding");
+  assert.equal(snap.turn, 0);
+  assert.equal(snap.hand[0] !== undefined, true);
+
+  snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.phase, "bidding", "有人叫了之后还要给另外两家抢的机会");
+  assert.equal(snap.turn, 1);
+
+  snap = table.apply(B.node, { kind: "rob", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.grabs, 1);
+  assert.equal(snap.turn, 2);
+
+  snap = table.apply(C.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.phase, "playing");
+  assert.equal(snap.landlord, 1);
+  assert.equal(snap.grabs, 1);
+  assert.equal(snap.turn, 1);
+  assert.equal(snap.seats[1]!.cardCount, 20);
+  assert.equal(snap.bottom?.length, 3, "地主定了才亮底牌");
+  assert.equal(snap.hand.length, 17, "我的视角还是 17 张（我不是地主）");
+  assert.equal(snap.multiplier, 2);
+});
+
+test("三家都不叫重发：roundId 变了，倍数归零", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = readyAll(table, clock.now);
+  const firstRound = snap.roundId;
+  snap = table.apply(ME.node, { kind: "call", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(B.node, { kind: "call", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(C.node, { kind: "call", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.phase, "bidding");
+  assert.notEqual(snap.roundId, firstRound);
+  assert.equal(snap.grabs, 0);
+  assert.equal(snap.landlord, null);
+});
+
+test("rev 落后回 409 并带最新状态；同一 act 重发不重复执行", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = readyAll(table, clock.now);
+
+  const stale = snap.rev;
+  snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: stale, roundId: snap.roundId }, clock.now);
+  assert.throws(
+    () => table.apply(B.node, { kind: "rob", yes: true }, { rev: stale, roundId: snap.roundId }, clock.now),
+    (err: any) => err.status === 409 && err.snapshot?.rev === snap.rev,
+  );
+
+  // 同一个请求再发一遍：回当前状态，不再抢第二次。
+  const again = table.apply(ME.node, { kind: "call", yes: true }, { rev: stale, roundId: snap.roundId }, clock.now);
+  assert.equal(again.rev, snap.rev);
+  assert.equal(again.grabs, 0);
+  assert.equal(again.turn, 1);
+});
+
+test("轮到你领出必须出牌，两人不出后回到领出的人", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = readyAll(table, clock.now);
+  snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(B.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(C.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.landlord, 0);
+
+  const hand = table.handOf(0);
+  const lead = [hand[0]!];
+  snap = table.apply(ME.node, { kind: "play", cards: lead }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.lastPlay?.seat, 0);
+  assert.equal(snap.turn, 1);
+
+  snap = table.apply(B.node, { kind: "pass" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(C.node, { kind: "pass" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.lastPlay, null);
+  assert.equal(snap.turn, 0, "两家都不出，回到领出的人");
+
+  assert.throws(
+    () => table.apply(ME.node, { kind: "pass" }, { rev: snap.rev, roundId: snap.roundId }, clock.now),
+    /领出/,
+  );
+});
+
+test("超时自动出牌：领出时出最小单张，压牌时第一两次保守不出", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = readyAll(table, clock.now);
+  snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(B.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(C.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+
+  // 地主（0 号位）超时：自动化最小单张。
+  const handBefore = table.handOf(0);
+  clock.now += TURN_MS + 1;
+  table.tick(clock.now);
+  snap = table.snapshot(ME.node, clock.now);
+  assert.equal(snap.lastPlay?.seat, 0);
+  assert.equal(snap.lastPlay?.cards.length, 1);
+  assert.equal(rankOf(snap.lastPlay!.cards[0]!), Math.min(...handBefore.map(rankOf)));
+
+  // 下家超时：第一两次超时保守，能不出就不出。
+  clock.now += TURN_MS + 1;
+  table.tick(clock.now);
+  snap = table.snapshot(B.node, clock.now);
+  assert.equal(snap.lastPlay?.seat, 0, "乙没有压牌");
+  assert.equal(snap.passCount, 1);
+});
+
+test("45 秒没有请求进托管", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  readyAll(table, clock.now);
+  clock.now += 46_000;
+  table.tick(clock.now);
+  const snap = table.snapshot(ME.node, clock.now);
+  // 三家都超过 45 秒没请求，全部托管。
+  assert.deepEqual(snap.seats.map((s) => s.auto), [true, true, true]);
+});
+
+test("只有两个人的桌子不能开局", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B]);
+  let snap = table.snapshot(ME.node, clock.now);
+  for (const p of [ME, B]) snap = table.apply(p.node, { kind: "ready", on: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.phase, "room");
+  assert.equal(snap.landlord, null);
+});
+
+test("局中离开：座位释放，牌交给托管", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = readyAll(table, clock.now);
+  snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(B.node, { kind: "leave" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.seats[1]!.nodeId, "");
+  assert.equal(snap.phase, "bidding");
+  // 桌面上轮到他，座位已经释放：定时器一拍把他这一手交出去，轮到下一家。
+  table.tick(clock.now);
+  snap = table.snapshot(ME.node, clock.now);
+  assert.equal(snap.turn, 2);
+});
+
+test("房主关桌：桌子散了", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B]);
+  const snap = table.apply(ME.node, { kind: "close" }, {}, clock.now);
+  assert.equal(table.isClosed, true);
+  assert.equal(snap.phase, "ended");
+});
