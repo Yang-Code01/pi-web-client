@@ -1651,104 +1651,169 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
 }
 
 /* ---------------------------------------------------------------- 工作流页签 */
-/* 只回答「现在在哪、下一步是什么」：选择器 + 进度 + 步骤清单；窄栏换行、不横向滚。 */
-.wf-panel { display: grid; gap: 10px; min-width: 0; }
-.wf-picker { position: relative; display: flex; min-width: 0; }
+/* 只回答「现在在哪、下一步是什么」。macOS 系统设置的写法：弹出按钮 + 开关行 + inset 分组列表，
+   发丝线分隔、强调色只给「当前步」和主按钮；窄栏换行、不横向滚。非 mac 主题靠 var() 的回退值。 */
+.wf-panel { display: grid; gap: 12px; min-width: 0; }
+.wf-head, .wf-contract, .wf-steps, .wf-all-done {
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 10px;
+  background: var(--mac-glass-solid, var(--panel));
+}
+.wf-head { display: grid; gap: 7px; min-width: 0; padding: 10px 12px 11px; }
+
+/* 弹出按钮：内容宽、右端一块强调色的上下箭头（NSPopUpButton）。 */
+.wf-picker { position: relative; justify-self: start; display: flex; max-width: 100%; min-width: 0; }
 .wf-select {
-  width: 100%; min-width: 0; appearance: none; -webkit-appearance: none;
-  padding: 6px 26px 6px 9px; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--panel); color: var(--text); font: 500 12px/1.3 var(--sans); cursor: pointer;
+  max-width: 100%; min-width: 0; appearance: none; -webkit-appearance: none;
+  padding: 3px 28px 3px 9px; border: 0.5px solid var(--mac-control-line, var(--line));
+  border-radius: 6px; background: var(--mac-control, var(--panel)); color: var(--text);
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08);
+  font: 600 12.5px/1.45 var(--sans); text-overflow: ellipsis; cursor: pointer;
 }
-.wf-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.wf-picker > svg {
-  position: absolute; right: 8px; top: 50%; transform: translateY(-50%) rotate(90deg);
-  color: var(--faint); pointer-events: none;
+.wf-select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+.wf-caret {
+  position: absolute; right: 3px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%);
+  border-radius: 4px; background: var(--accent); pointer-events: none;
 }
-.wf-summary { color: var(--faint); font-size: 11px; line-height: 1.45; }
-.wf-bar { overflow: hidden; height: 4px; border-radius: 4px; background: var(--line); }
-.wf-bar-fill { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 180ms var(--ease); }
-.wf-count { display: flex; justify-content: space-between; gap: 8px; margin-top: -4px; color: var(--faint); font-size: 10.5px; }
-.wf-count-done { color: var(--ok); }
-.wf-steps { display: grid; }
+.wf-caret::before, .wf-caret::after {
+  content: ""; position: absolute; left: 5.5px; width: 4px; height: 4px;
+  border: solid var(--accent-ink); border-width: 1.4px 0 0 1.4px;
+}
+.wf-caret::before { top: 3.6px; transform: rotate(45deg); }
+.wf-caret::after { bottom: 3.6px; transform: rotate(-135deg); }
+.wf-summary { color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+.wf-progress { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 2px; }
+.wf-bar { flex: 1; overflow: hidden; height: 4px; border-radius: 4px; background: var(--mac-track, var(--line)); }
+.wf-bar-fill {
+  display: block; height: 100%; border-radius: inherit; background: var(--accent);
+  transition: width 320ms var(--mac-ease, var(--ease));
+}
+.wf-count { display: flex; gap: 6px; flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wf-count-done { color: var(--ok); font-weight: 600; }
+
+/* 合约：设置行 —— 左边标题 + 说明，右边开关。 */
+.wf-contract {
+  display: flex; align-items: center; gap: 12px; min-width: 0; padding: 9px 12px; cursor: pointer;
+}
+.wf-contract-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.wf-contract-title { color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.35; }
+.wf-contract-hint { color: var(--faint); font-size: 10.5px; line-height: 1.45; }
+.wf-contract input {
+  appearance: none; -webkit-appearance: none; flex: none; width: 34px; height: 20px; margin: 0;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background-color: var(--mac-track, var(--line-strong));
+  background-image: radial-gradient(circle, var(--mac-knob, #fff) 0 7.5px, rgba(0, 0, 0, 0.14) 8px, transparent 9px);
+  background-size: 20px 20px; background-repeat: no-repeat; background-position: 0 50%;
+  transition: background-color 220ms var(--mac-ease, var(--ease)), background-position 320ms var(--mac-spring, var(--ease));
+}
+.wf-contract input:checked { background-color: var(--accent); background-position: 14px 50%; }
+.wf-contract input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.wf-partial {
+  padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn); font-size: 10.5px; line-height: 1.45;
+}
+
+/* 分组标题：小号、灰、缩进到卡片内文的起点，紧贴下面的卡片。 */
+.wf-sec-label { margin: 2px 0 -6px; padding: 0 12px; color: var(--faint); font-size: 11px; font-weight: 600; }
+
+/* 步骤：inset 分组列表，行间发丝线从文字起点开始（跟系统设置一样不穿过圆点列）。 */
+.wf-steps { display: grid; overflow: hidden; min-width: 0; }
 .wf-step {
-  position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px;
-  min-width: 0; padding: 7px 0;
+  position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start; gap: 10px; min-width: 0; padding: 9px 8px 9px 12px;
 }
-.wf-step:not(:last-child)::before {
-  content: ""; position: absolute; left: 7px; top: 24px; bottom: -6px; width: 1px; background: var(--line-soft);
+.wf-step + .wf-step::before {
+  content: ""; position: absolute; top: 0; left: 40px; right: 0; height: 0.5px;
+  background: var(--mac-glass-line, var(--line-soft));
 }
-.wf-step.cur {
-  margin: 0 -6px; padding: 8px 6px; border: 1px solid var(--accent-dim); border-radius: 8px;
-  background: var(--accent-bg);
-}
-.wf-step.cur:not(:last-child)::before { left: 13px; top: 28px; }
+.wf-step.cur { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .wf-dot {
-  display: grid; place-items: center; width: 16px; height: 16px; margin-top: 1px; padding: 0;
-  border: 1px solid var(--line-strong); border-radius: 50%; background: var(--panel);
-  color: transparent; font: 10px/1 var(--sans); cursor: pointer;
+  display: grid; place-items: center; width: 18px; height: 18px; margin-top: 0; padding: 0;
+  border: 1.5px solid var(--line-strong); border-radius: 50%; background: transparent;
+  color: transparent; font: 700 10px/1 var(--sans); cursor: pointer;
+  transition: background-color 160ms var(--mac-ease, var(--ease)), border-color 160ms var(--mac-ease, var(--ease));
 }
 .wf-dot:hover { border-color: var(--accent); }
-.wf-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.wf-step.done .wf-dot { border-color: var(--ok); background: var(--ok); color: var(--accent-ink); }
-.wf-step.opt:not(.done) .wf-dot { border-style: dashed; color: var(--faint); }
+.wf-dot:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.wf-step.cur .wf-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px); }
+.wf-step.done .wf-dot { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.wf-step.opt:not(.done):not(.cur) .wf-dot { border-style: dashed; }
 .wf-body { display: grid; gap: 3px; min-width: 0; }
-.wf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.wf-title { color: var(--text); font-size: 12.5px; font-weight: 600; line-height: 1.35; }
-.wf-step:not(.done):not(.cur) .wf-title { color: var(--dim); font-weight: 500; }
-.wf-skill {
-  padding: 1px 4px; border: 1px solid var(--line-soft); border-radius: 4px;
-  background: var(--panel-2); color: var(--faint); font: 9.5px/1.35 var(--mono);
+.wf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; min-height: 18px; }
+.wf-title { color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.4; }
+.wf-step.cur .wf-title { font-weight: 600; }
+.wf-step.done:not(.cur) .wf-title { color: var(--dim); }
+.wf-skill, .wf-opt {
+  padding: 0 5px; border-radius: 4px; background: var(--mac-fill, var(--panel-2));
+  color: var(--faint); font-size: 10px; line-height: 1.6;
 }
-.wf-opt {
-  padding: 0 4px; border: 1px dashed var(--line); border-radius: 4px;
-  color: var(--faint); font-size: 9.5px; line-height: 1.5;
-}
-.wf-desc { color: var(--faint); font-size: 11.5px; line-height: 1.45; }
-.wf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--faint); font-size: 9.5px; line-height: 1.4; }
-.wf-auto { color: var(--ok); }
+.wf-skill { font-family: var(--mono); font-size: 9.5px; }
+.wf-desc { color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+.wf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
 .wf-manual { color: var(--warn); }
+.wf-manual.on { color: var(--faint); }
 .wf-reset {
-  padding: 0; border: 0; background: none; color: var(--faint);
-  font: 9.5px/1.4 var(--sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  padding: 0; border: 0; background: none; color: var(--accent);
+  font: inherit; cursor: pointer;
 }
-.wf-reset:hover { color: var(--text); }
-.wf-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.wf-reset:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* 推按钮：渐变底 + 发丝线；主按钮实心强调色。 */
+.wf-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .wf-btn {
-  padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--panel); color: var(--text); font: 11px/1.4 var(--sans); cursor: pointer;
+  padding: 2px 11px; border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 6px;
+  background: var(--mac-control, var(--panel)); color: var(--text);
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08); font: 500 11.5px/1.6 var(--sans); cursor: pointer;
 }
-.wf-btn:hover { border-color: var(--accent-dim); }
-.wf-btn.primary { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.wf-all-done {
-  display: grid; gap: 2px; padding: 8px; border: 1px dashed var(--ok-dim); border-radius: 8px;
-  background: var(--ok-bg); color: var(--text); font-size: 11.5px; line-height: 1.45;
+.wf-btn:active { filter: brightness(0.94); }
+.wf-btn.primary {
+  border-color: color-mix(in srgb, var(--accent) 70%, #000);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+  color: var(--accent-ink);
 }
-.wf-branches { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px; border-top: 1px dashed var(--line-soft); }
-.wf-branch-title { width: 100%; color: var(--faint); font-size: 10px; }
-.wf-branch {
-  padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px;
-  background: transparent; color: var(--faint); font: 10.5px/1.5 var(--sans); cursor: pointer;
-}
-.wf-branch:hover { border-color: var(--accent-dim); color: var(--text); }
-.wf-branch-hint { width: 100%; color: var(--faint); font-size: 9.5px; line-height: 1.4; }
+.wf-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
 
-/* 每一步自己的「产物」入口；放在标题行末，窄栏自己换行。 */
+/* 「产物」：行尾的图标按钮，悬停才有底色。 */
 .wf-art {
-  margin-left: auto; padding: 0; border: 0; background: none; color: var(--faint);
-  font: 9.5px/1.5 var(--sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  display: grid; place-items: center; width: 24px; height: 24px; margin: -3px 0; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--faint); cursor: pointer;
 }
-.wf-art:hover { color: var(--text); }
+.wf-art:hover { background: var(--mac-fill, var(--panel-2)); color: var(--text); }
+.wf-art:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
 
-/* 分叉：只在当前步出现，选了哪条就高亮哪条；未选的也看得见。 */
-.wf-next { display: grid; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line-soft); }
-.wf-next-title { color: var(--faint); font-size: 9.5px; }
-.wf-next-btn {
-  justify-self: start; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px;
-  background: var(--panel); color: var(--faint); font: 10.5px/1.6 var(--sans); cursor: pointer;
+/* 分叉：分段控件，只在当前步出现；窄栏两段各自换行。 */
+.wf-next { display: grid; gap: 5px; margin-top: 8px; }
+.wf-next-title { color: var(--faint); font-size: 10.5px; }
+.wf-seg {
+  display: flex; flex-wrap: wrap; gap: 2px; justify-self: start; max-width: 100%;
+  padding: 2px; border-radius: 7px; background: var(--mac-fill, var(--panel-2));
 }
-.wf-next-btn:hover { border-color: var(--accent-dim); color: var(--text); }
-.wf-next-btn.on { border-color: var(--accent); background: var(--accent-bg); color: var(--text); font-weight: 600; }
-.wf-next-hint { color: var(--faint); font-size: 9.5px; line-height: 1.4; }
+.wf-next-btn {
+  flex: 1 1 auto; min-width: 0; padding: 2px 12px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--dim); font: 500 11.5px/1.6 var(--sans); cursor: pointer;
+}
+.wf-next-btn:hover:not(.on) { color: var(--text); }
+.wf-next-btn.on {
+  background: var(--mac-glass-solid, var(--panel)); color: var(--text); font-weight: 600;
+  box-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.wf-next-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+.wf-next-hint { color: var(--faint); font-size: 10.5px; line-height: 1.4; }
+
+.wf-all-done {
+  display: grid; gap: 2px; padding: 10px 12px; color: var(--text); font-size: 11.5px; line-height: 1.45;
+  background: color-mix(in srgb, var(--ok) 9%, var(--mac-glass-solid, var(--panel)));
+}
+
+/* 其他流程：胶囊，一行排不下就换行。 */
+.wf-branches { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-branch {
+  padding: 3px 11px; border: 0; border-radius: 999px; background: var(--mac-fill, var(--panel-2));
+  color: var(--dim); font: 500 11.5px/1.5 var(--sans); cursor: pointer;
+}
+.wf-branch:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.wf-branch:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.wf-branch-hint { margin-top: -6px; padding: 0 12px; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
 
 /* 2B：步骤详情弹窗。 */
 .wf-sheet { width: min(640px, calc(var(--vw1) * 100 - 32px)); }
