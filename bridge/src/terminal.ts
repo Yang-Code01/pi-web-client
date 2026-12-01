@@ -59,6 +59,8 @@ export interface TermOpenSpec {
   shell?: string;
   command?: string;
   owner?: string;
+  /** Admin AI command (#816): the user just granted it, so UAC may be raised if no broker is live. */
+  grant?: boolean;
 }
 
 /** What `describe` returns. */
@@ -201,9 +203,29 @@ export class Terminals {
   private seq = 0;
 
   private hooks: TermHooks;
+  /** Per-session elevated brokers (D493): the grant lives as long as the broker does. */
+  private brokers = new Map<string, ElevatedBroker>();
+  private readonly makeBroker: (onClosed: () => void) => ElevatedBroker;
+  /** Tests inject a broker that needs no UAC; only then may admin commands run off Windows. */
+  private readonly customBroker: boolean;
 
-  constructor(hooks: TermHooks) {
+  constructor(hooks: TermHooks, opts: { makeBroker?: (onClosed: () => void) => ElevatedBroker } = {}) {
     this.hooks = hooks;
+    this.customBroker = !!opts.makeBroker;
+    this.makeBroker = opts.makeBroker ?? ((onClosed) => new ElevatedBroker(launchElevatedHost, ADMIN_IDLE_MS, onClosed));
+  }
+
+  /** Whether `owner` holds a live admin grant (an elevated broker that is still up). */
+  adminGranted(owner: string): boolean {
+    return this.brokers.get(owner)?.live === true;
+  }
+
+  /** Revoke `owner`'s admin grant (session closed): the elevated host exits with its commands. */
+  dropAdmin(owner: string): void {
+    const broker = this.brokers.get(owner);
+    if (!broker) return;
+    this.brokers.delete(owner);
+    broker.close();
   }
 
   list(): OpenedTerm[] {
@@ -289,9 +311,10 @@ export class Terminals {
    * relays the shell over a pipe. Resolves after the user answered UAC and the shell started.
    */
   async openAdmin(
-    opts: { cols?: number; rows?: number; cwd?: string; shell?: string },
+    opts: TermOpenSpec,
     elevate: typeof spawnElevated = spawnElevated,
   ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
+    if (typeof opts.command === "string" && opts.command.trim()) return this.openAdminCommand({ ...opts, command: opts.command });
     if (process.platform !== "win32" && elevate === spawnElevated) return { error: "管理员终端只支持 Windows", errCode: "term_admin_unsupported" };
     if (this.userCount() + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
     const cols = clamp(opts.cols ?? 100, 20, 400);
@@ -335,6 +358,59 @@ export class Terminals {
 
   /** Admin tabs waiting on UAC: they count against `MAX_TERMS` before they exist. */
   private starting = 0;
+
+  /**
+   * An admin AI tab (#816): runs on the session's elevated broker. No live broker and no `grant` →
+   * `term_admin_needs_grant` (the tool asks the user first); with `grant` → UAC once, then reuse.
+   */
+  private async openAdminCommand(opts: TermOpenSpec & { command: string }): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
+    if (process.platform !== "win32" && !this.customBroker) return { error: "本平台暂不支持管理员命令（只有 Windows 有 UAC 中转）", errCode: "term_admin_unsupported" };
+    const owner = String(opts.owner ?? "");
+    let broker = this.brokers.get(owner);
+    if (!broker?.live) {
+      if (!opts.grant) return { error: "这个会话还没有管理员授权，先问用户", errCode: "term_admin_needs_grant" };
+      if (!broker) {
+        const fresh = this.makeBroker(() => {
+          if (this.brokers.get(owner) === fresh) this.brokers.delete(owner);
+        });
+        broker = fresh;
+        this.brokers.set(owner, fresh);
+      }
+      const started = await broker.start();
+      if ("error" in started) return { error: started.error, errCode: "term_admin_failed", errParams: { p1: started.error } };
+    }
+    if (!this.makeRoomForAi(owner)) return { error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`, errCode: "term_ai_limit", errParams: { p1: MAX_AI_TERMS } };
+    const cols = clamp(opts.cols ?? 120, 20, 400);
+    const rows = clamp(opts.rows ?? 30, 5, 200);
+    const cwd = resolveCwd(opts.cwd);
+    const picked = commandShell(opts.command);
+    if (!picked) return { error: "这台电脑上没找到可用的 shell", errCode: "term_no_shell" };
+    let sink: { onData: (d: string) => void; onExit: (code: number) => void } | null = null;
+    const early: string[] = [];
+    let earlyExit: number | null = null;
+    const res = await broker.runTask(
+      { file: picked.file, args: picked.args, cwd, cols, rows, env: shellEnv() },
+      {
+        onData: (d) => {
+          if (sink) sink.onData(d);
+          else early.push(d);
+        },
+        onExit: (code) => {
+          if (sink) sink.onExit(code);
+          else earlyExit = code;
+        },
+      },
+    );
+    if ("error" in res) return { error: res.error, errCode: "term_admin_failed", errParams: { p1: res.error } };
+    // No pid: the elevated host kills the process tree itself (an un-elevated taskkill cannot).
+    const ai = { owner, command: opts.command, startedAt: Date.now(), endedAt: null, exitCode: null };
+    const reg = this.register(res, picked.label, cwd, true, ai);
+    sink = reg;
+    for (const d of early) reg.onData(d);
+    const exitedEarly = earlyExit;
+    if (exitedEarly !== null) setImmediate(() => reg.onExit(exitedEarly));
+    return { id: reg.id, cols, rows, ...metaOf(this.terms.get(reg.id)!) };
+  }
 
   private register(proc: TermProc, shell: string, cwd: string, admin: boolean, ai?: Term["ai"]): { id: string; onData: (d: string) => void; onExit: (code: number) => void } {
     this.seq += 1;
@@ -427,28 +503,32 @@ const ELEVATE_WAIT_MS = 120_000;
 
 type ElevatedSpec = { file: string; args: string[]; cwd: string; cols: number; rows: number; env: Record<string, string> };
 
+/** A line-JSON pipe to an elevated host that already proved it holds the token. */
+interface HostLink {
+  sock: net.Socket;
+  send(msg: Record<string, unknown>): void;
+  /** Replaced by the caller once the handshake is done. */
+  onMessage: (msg: HostMsg) => void;
+}
+
+type HostMsg = { t?: string; tid?: string; token?: string; d?: string; code?: number; message?: string; pid?: number };
+
 /**
- * Start `spec` as administrator and relay it over a one-off named pipe.
+ * Listen on a random pipe, launch the elevated host through `launch` (UAC), and resolve with the one
+ * connection that says hello with the right token.
  *
- * - the pipe name and the token are random per attempt; the first line the host sends must carry the
- *   token, anything else is dropped, and the server stops listening once one host is accepted;
+ * - the pipe name and the token are random per attempt; a connection with any other first line is
+ *   dropped, and the server stops listening once the right host is accepted;
  * - the launcher is Windows PowerShell's `Start-Process -Verb RunAs -WindowStyle Hidden`: no console
- *   window, only the UAC prompt. It exits non-zero when UAC is cancelled, which ends the wait at once;
- * - the host kills its shell when the pipe closes, so a closed tab or a dead bridge leaves no orphan.
- *
- * `launch` is the seam tests replace (they start the host un-elevated, no UAC).
+ *   window, only the UAC prompt. It exits non-zero when UAC is cancelled, which ends the wait at once.
  */
-export function spawnElevated(
-  spec: ElevatedSpec,
-  hooks: { onData: (data: string) => void; onExit: (code: number) => void },
-  launch: (pipe: string, token: string) => Promise<number> = launchElevatedHost,
-): Promise<TermProc | { error: string }> {
+function acceptElevatedHost(launch: (pipe: string, token: string) => Promise<number>): Promise<HostLink | { error: string }> {
   const pipe = process.platform === "win32" ? `\\\\.\\pipe\\pi-web-term-${randomBytes(12).toString("hex")}` : path.join(os.tmpdir(), `pi-web-term-${randomBytes(12).toString("hex")}.sock`);
   const token = randomBytes(16).toString("hex");
   return new Promise((resolve) => {
     let settled = false;
     const server = net.createServer();
-    const finish = (value: TermProc | { error: string }) => {
+    const finish = (value: HostLink | { error: string }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -462,7 +542,44 @@ export function spawnElevated(
         sock.destroy();
         return;
       }
-      wireHost(sock, spec, token, hooks, finish);
+      sock.setEncoding("utf8");
+      let hello = false;
+      let pending = "";
+      const link: HostLink = {
+        sock,
+        send: (msg) => {
+          if (!sock.destroyed) sock.write(`${JSON.stringify(msg)}\n`);
+        },
+        onMessage: () => {},
+      };
+      const onLine = (line: string) => {
+        let msg: HostMsg;
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (hello) {
+          link.onMessage(msg);
+          return;
+        }
+        if (msg.t !== "hello" || msg.token !== token || settled) {
+          sock.destroy();
+          return;
+        }
+        hello = true;
+        finish(link);
+      };
+      sock.on("data", (chunk: string) => {
+        pending += chunk;
+        let nl = pending.indexOf("\n");
+        while (nl >= 0) {
+          onLine(pending.slice(0, nl));
+          pending = pending.slice(nl + 1);
+          nl = pending.indexOf("\n");
+        }
+      });
+      sock.on("error", () => sock.destroy());
     });
     server.listen(pipe, () => {
       launch(pipe, token).then(
@@ -476,73 +593,184 @@ export function spawnElevated(
   });
 }
 
-/** One connection from an elevated host: hello(token) → spawn → ready, then data / exit. */
-function wireHost(
-  sock: net.Socket,
+/**
+ * Start `spec` as administrator and relay it over a one-off named pipe (D489: the 「管理员」 tab).
+ * The host kills its shell when the pipe closes, so a closed tab or a dead bridge leaves no orphan.
+ *
+ * `launch` is the seam tests replace (they start the host un-elevated, no UAC).
+ */
+export async function spawnElevated(
   spec: ElevatedSpec,
-  token: string,
   hooks: { onData: (data: string) => void; onExit: (code: number) => void },
-  finish: (value: TermProc | { error: string }) => void,
-): void {
-  sock.setEncoding("utf8");
-  let stage: "hello" | "spawn" | "live" = "hello";
-  let exited = false;
-  let pending = "";
-  const send = (msg: Record<string, unknown>) => {
-    if (!sock.destroyed) sock.write(`${JSON.stringify(msg)}\n`);
-  };
-  const exit = (code: number) => {
-    if (exited) return;
-    exited = true;
-    hooks.onExit(code);
-  };
-  const proc: TermProc = {
-    write: (d) => send({ t: "input", d }),
-    resize: (cols, rows) => send({ t: "resize", cols, rows }),
-    kill: () => {
-      send({ t: "kill" });
-      sock.end();
-    },
-  };
-  const onLine = (line: string) => {
-    let msg: { t?: string; token?: string; d?: string; code?: number; message?: string };
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      return;
-    }
-    if (stage === "hello") {
-      if (msg.t !== "hello" || msg.token !== token) {
-        sock.destroy();
-        return;
-      }
-      stage = "spawn";
-      send({ t: "spawn", ...spec });
-    } else if (stage === "spawn") {
-      if (msg.t === "ready") {
-        stage = "live";
-        finish(proc);
-      } else if (msg.t === "error") {
-        finish({ error: `启动终端失败：${msg.message ?? "?"}` });
-        sock.destroy();
-      }
-    } else if (msg.t === "data") hooks.onData(String(msg.d ?? ""));
-    else if (msg.t === "exit") exit(Number(msg.code ?? 0));
-  };
-  sock.on("data", (chunk: string) => {
-    pending += chunk;
-    let nl = pending.indexOf("\n");
-    while (nl >= 0) {
-      onLine(pending.slice(0, nl));
-      pending = pending.slice(nl + 1);
-      nl = pending.indexOf("\n");
-    }
+  launch: (pipe: string, token: string) => Promise<number> = launchElevatedHost,
+): Promise<TermProc | { error: string }> {
+  const link = await acceptElevatedHost(launch);
+  if ("error" in link) return link;
+  return new Promise((resolve) => {
+    let stage: "spawn" | "live" = "spawn";
+    let exited = false;
+    const exit = (code: number) => {
+      if (exited) return;
+      exited = true;
+      hooks.onExit(code);
+    };
+    const proc: TermProc = {
+      write: (d) => link.send({ t: "input", d }),
+      resize: (cols, rows) => link.send({ t: "resize", cols, rows }),
+      kill: () => {
+        link.send({ t: "kill" });
+        link.sock.end();
+      },
+    };
+    link.onMessage = (msg) => {
+      if (stage === "spawn") {
+        if (msg.t === "ready") {
+          stage = "live";
+          resolve(proc);
+        } else if (msg.t === "error") {
+          resolve({ error: `启动终端失败：${msg.message ?? "?"}` });
+          link.sock.destroy();
+        }
+      } else if (msg.t === "data") hooks.onData(String(msg.d ?? ""));
+      else if (msg.t === "exit") exit(Number(msg.code ?? 0));
+    };
+    link.sock.on("close", () => {
+      if (stage === "spawn") resolve({ error: "管理员进程连上又断开了" });
+      else exit(-1);
+    });
+    link.send({ t: "spawn", ...spec });
   });
-  sock.on("error", () => sock.destroy());
-  sock.on("close", () => {
-    if (stage === "spawn") finish({ error: "管理员进程连上又断开了" });
-    if (stage === "live") exit(-1);
-  });
+}
+
+/** An admin grant goes stale after this long with nothing running (spec #812 §C). */
+export const ADMIN_IDLE_MS = 30 * 60_000;
+
+type TaskHooks = { onData: (d: string) => void; onExit: (code: number) => void };
+
+/**
+ * One elevated host per session that may start many elevated commands (D493): UAC once, then every
+ * `term_run({admin:true})` of that session reuses the same pipe (each command has its own `tid`).
+ *
+ * It closes — and the host with it, killing whatever still runs — when nothing has run for
+ * `idleMs`, when the session closes (`close()`), or when the host dies. After that the session must
+ * be granted again.
+ */
+export class ElevatedBroker {
+  private link: HostLink | null = null;
+  private starting: Promise<{ ok: true } | { error: string }> | null = null;
+  private readonly tasks = new Map<string, { hooks: TaskHooks; ready?: (r: { ok: true } | { error: string }) => void }>();
+  private seq = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private closed = false;
+  private readonly launch: (pipe: string, token: string) => Promise<number>;
+  private readonly idleMs: number;
+  private readonly onClosed: () => void;
+
+  constructor(launch: (pipe: string, token: string) => Promise<number> = launchElevatedHost, idleMs = ADMIN_IDLE_MS, onClosed: () => void = () => {}) {
+    this.launch = launch;
+    this.idleMs = idleMs;
+    this.onClosed = onClosed;
+  }
+
+  get live(): boolean {
+    return !this.closed && this.link !== null && !this.link.sock.destroyed;
+  }
+
+  /** UAC + handshake. Concurrent callers share the same attempt. */
+  start(): Promise<{ ok: true } | { error: string }> {
+    if (this.live) return Promise.resolve({ ok: true });
+    if (this.closed) return Promise.resolve({ error: "授权已作废" });
+    this.starting ??= acceptElevatedHost(this.launch).then((link) => {
+      this.starting = null;
+      if ("error" in link) {
+        this.close();
+        return link;
+      }
+      if (this.closed) {
+        link.sock.destroy();
+        return { error: "授权已作废" };
+      }
+      this.link = link;
+      link.onMessage = (msg) => this.onMessage(msg);
+      link.sock.on("close", () => this.close());
+      this.touch();
+      return { ok: true as const };
+    });
+    return this.starting;
+  }
+
+  /** Start one elevated process on the live pipe. */
+  runTask(spec: ElevatedSpec, hooks: TaskHooks): Promise<TermProc | { error: string }> {
+    const link = this.link;
+    if (!this.live || !link) return Promise.resolve({ error: "授权已作废，需要重新授权" });
+    this.seq += 1;
+    const tid = String(this.seq);
+    return new Promise((resolve) => {
+      this.tasks.set(tid, {
+        hooks,
+        ready: (r) => {
+          if ("error" in r) {
+            this.tasks.delete(tid);
+            resolve({ error: `启动终端失败：${r.error}` });
+            return;
+          }
+          resolve({
+            write: (d) => link.send({ t: "input", tid, d }),
+            resize: (cols, rows) => link.send({ t: "resize", tid, cols, rows }),
+            kill: () => link.send({ t: "kill", tid }),
+          });
+        },
+      });
+      this.touch();
+      link.send({ t: "spawn", tid, keep: true, ...spec });
+    });
+  }
+
+  /** Revoke: the host exits and takes every elevated process with it. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    const link = this.link;
+    this.link = null;
+    link?.sock.end();
+    link?.sock.destroy();
+    for (const [tid, task] of this.tasks) {
+      this.tasks.delete(tid);
+      if (task.ready) task.ready({ error: "管理员中转断开了" });
+      else task.hooks.onExit(-1);
+    }
+    this.onClosed();
+  }
+
+  private onMessage(msg: HostMsg): void {
+    const tid = String(msg.tid ?? "");
+    const task = this.tasks.get(tid);
+    if (!task) return;
+    if (msg.t === "ready" && task.ready) {
+      const ready = task.ready;
+      task.ready = undefined;
+      ready({ ok: true });
+    } else if (msg.t === "error" && task.ready) {
+      task.ready({ error: String(msg.message ?? "?") });
+    } else if (msg.t === "data") task.hooks.onData(String(msg.d ?? ""));
+    else if (msg.t === "exit") {
+      this.tasks.delete(tid);
+      this.touch();
+      task.hooks.onExit(Number(msg.code ?? 0));
+    }
+  }
+
+  /** Something happened: the idle clock starts over. While commands run the grant never lapses. */
+  private touch(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (this.tasks.size > 0) this.touch();
+      else this.close();
+    }, this.idleMs);
+    this.idleTimer.unref?.();
+  }
 }
 
 /** Path of the elevated host next to this module (`.js` from dist, `.ts` under strip-types). */

@@ -73,6 +73,23 @@ function describe(r: ReadReply, id: string): string {
 }
 
 /** 长轮询直到退出、超时或被取消；中间断线重试几次（热部署换脑时会断一下）。 */
+/**
+ * 管理员授权（#816）：走 pi 的确认通道（网页上是审批卡，和 approval-gate 同一套）。
+ * 没有界面（hasUI=false）就不提权——不替用户做这个决定。
+ */
+async function askGrant(ctx: any, command: string): Promise<{ ok: true } | { ok: false; reason: string; text: string }> {
+  if (!ctx?.ui?.confirm || ctx.hasUI === false) {
+    return { ok: false, reason: "no-ui", text: "这个会话没有可用的审批界面，没法问用户要管理员权限；把命令告诉用户，让他自己跑。" };
+  }
+  const ok = await ctx.ui.confirm(
+    "允许 AI 以管理员身份跑命令？",
+    `第一条：${command}\n同意后会弹一次 UAC。本会话内之后的管理员命令不再询问；空闲 30 分钟或会话关闭后作废。`,
+    { timeout: 5 * 60 * 1000 },
+  );
+  if (!ok) return { ok: false, reason: "denied", text: "用户没有同意管理员权限，命令没有跑。别换法子提权，把命令告诉用户或换不需要管理员的做法。" };
+  return { ok: true };
+}
+
 async function waitFor(id: string, timeoutSec: number, signal: AbortSignal | undefined, onUpdate: ((u: any) => void) | undefined): Promise<ReadReply> {
   const until = Date.now() + timeoutSec * 1000;
   let last: ReadReply = { ok: true, id, running: true, output: "" };
@@ -112,19 +129,26 @@ const termRun = {
     properties: {
       command: { type: "string", description: "要跑的命令（Windows 上是 PowerShell 语法）" },
       cwd: { type: "string", description: "工作目录，默认会话目录" },
-      admin: { type: "boolean", description: "以管理员身份运行（Windows；会弹一次 UAC）" },
+      admin: { type: "boolean", description: "以管理员身份运行（Windows）。会话第一次用时会先问用户、再弹一次 UAC；之后本会话内不再询问，空闲 30 分钟作废" },
       wait: { type: "boolean", description: "等命令结束再返回，默认 true" },
       timeoutSec: { type: "number", description: "wait 时最多等多少秒，默认 600" },
     },
     required: ["command"],
     additionalProperties: false,
   },
-  async execute(_id: string, params: any, signal?: AbortSignal, onUpdate?: (u: any) => void) {
+  async execute(_id: string, params: any, signal?: AbortSignal, onUpdate?: (u: any) => void, ctx?: any) {
     const command = String(params?.command ?? "");
     if (!command.trim()) return textResult("command 不能为空。", { ok: false, reason: "command" });
+    const admin = params?.admin === true;
     let run: any;
     try {
-      run = await post("run", { command, cwd: params?.cwd, admin: params?.admin === true }, params?.admin === true ? 160_000 : 15_000);
+      run = await post("run", { command, cwd: params?.cwd, admin }, admin ? 160_000 : 15_000);
+      if (admin && !run.ok && run.reason === "needs-grant") {
+        // #816：会话第一次用管理员——先在网页上问用户（审批卡），同意了才弹 UAC。授权在本会话内有效，空闲 30 分钟作废。
+        const granted = await askGrant(ctx, command);
+        if (!granted.ok) return textResult(granted.text, { ok: false, reason: granted.reason });
+        run = await post("run", { command, cwd: params?.cwd, admin, grant: true }, 160_000);
+      }
     } catch (err) {
       return textResult(`没跑起来：${String((err as Error)?.message ?? err)}`, { ok: false, reason: "channel" });
     }

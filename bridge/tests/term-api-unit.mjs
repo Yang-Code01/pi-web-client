@@ -80,7 +80,7 @@ test("后台命令：read 在跑 → send 输入 → 读到回显 → kill", asy
   }
 });
 
-test("别的会话拿不到这个 id：not-found；admin 本工单先拒", async () => {
+test("别的会话拿不到这个 id：not-found；admin 没授权先回 needs-grant（非 Windows：admin-unsupported）", async () => {
   const a = rig("sess-a");
   const run = await handleTermApi("run", { command: nodeCmd("setTimeout(()=>{},3000)") }, a.deps);
   const other = { ...a.deps, sessionId: "sess-b" };
@@ -88,7 +88,7 @@ test("别的会话拿不到这个 id：not-found；admin 本工单先拒", async
     assert.equal((await handleTermApi(action, { id: run.body.id, text: "x" }, other)).body.reason, "not-found", action);
   }
   assert.equal((await handleTermApi("read", { id: "nope" }, a.deps)).body.reason, "not-found");
-  assert.equal((await handleTermApi("run", { command: "echo", admin: true }, a.deps)).body.reason, "admin-unsupported");
+  assert.equal((await handleTermApi("run", { command: "echo", admin: true }, a.deps)).body.reason, process.platform === "win32" ? "needs-grant" : "admin-unsupported");
   assert.equal((await handleTermApi("run", { command: "  " }, a.deps)).body.reason, "command");
   a.terminals.closeAll();
 });

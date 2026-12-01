@@ -27,7 +27,16 @@ export interface TerminalsLike {
   close(id: string): boolean;
   /** 停掉 AI 标签的命令、保留标签（#815）。 */
   kill(id: string): boolean;
+  /** 作废某个会话的管理员授权（#816）。 */
+  dropAdmin(owner: string): void;
   closeAll(): void;
+}
+
+/** 壳回的 term-open-failed 带 errCode（brainlink 挂在 Error 上）：还原成和本机一样的失败值。 */
+function openFailure(err: unknown): OpenResult {
+  const e = err as Error & { errCode?: unknown; errParams?: unknown };
+  if (typeof e?.errCode !== "string") throw err;
+  return { error: e.message, errCode: e.errCode, ...(e.errParams && typeof e.errParams === "object" ? { errParams: e.errParams as Record<string, unknown> } : {}) };
 }
 
 export class RemoteTerminals {
@@ -49,13 +58,19 @@ export class RemoteTerminals {
   }
 
   async open(opts: TermOpenSpec = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
-    const res = await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, false);
-    return res.opened;
+    try {
+      return (await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, false)).opened;
+    } catch (err) {
+      return openFailure(err);
+    }
   }
 
   async openAdmin(opts: TermOpenSpec = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
-    const res = await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, true);
-    return res.opened;
+    try {
+      return (await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, true)).opened;
+    } catch (err) {
+      return openFailure(err);
+    }
   }
 
   async history(id: string): Promise<string | null> {
@@ -88,6 +103,10 @@ export class RemoteTerminals {
 
   kill(id: string): boolean {
     return brainLink()?.termKill(id) ?? false;
+  }
+
+  dropAdmin(owner: string): void {
+    brainLink()?.termAdminDrop(owner);
   }
 
   closeAll(): void {

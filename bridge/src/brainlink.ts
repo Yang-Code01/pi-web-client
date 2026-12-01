@@ -251,6 +251,10 @@ export class BrainLink extends EventEmitter {
     return this.send({ t: "term-kill", id });
   }
 
+  termAdminDrop(owner: string): boolean {
+    return this.send({ t: "term-admin-drop", owner });
+  }
+
   /** 订阅终端的推送（term-data / term-exit）。返回退订函数。 */
   watchTerm(w: TermWatcher): () => void {
     this.termWatchers.add(w);
@@ -381,7 +385,8 @@ export class BrainLink extends EventEmitter {
         this.settle(String(msg.rid), (e) => e.resolve(msg));
         return;
       case "term-open-failed":
-        this.settle(String(msg.rid), (e) => e.reject(new Error(String(msg.reason ?? "开终端失败"))));
+        // errCode 要带回去：term_run 靠它分辨「要授权」「平台不支持」「UAC 取消」（#816）。
+        this.settle(String(msg.rid), (e) => e.reject(Object.assign(new Error(String(msg.reason ?? "开终端失败")), { errCode: msg.errCode, errParams: msg.errParams })));
         return;
       case "term-history-r":
       case "term-listed":
