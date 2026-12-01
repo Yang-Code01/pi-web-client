@@ -97,8 +97,7 @@ import {
   type SettingSource,
   type SettingsJson,
 } from "./settings-matrix.ts";
-import { paintSubagentsPage, type SubagentScan } from "./subagents.ts";
-import type { AcpDelegatePatch, AcpDelegateView } from "./subagents-acp.ts";
+import { type SubagentScan } from "./subagents.ts";
 import { applyLang, errText, fmtDate, fmtNum, fmtTime, type Lang } from "./i18n/index.ts";
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
@@ -118,6 +117,8 @@ import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
 import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
 import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
+import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
+import { type SettingsView } from "./settings-view.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -743,17 +744,32 @@ export class App {
   private settingsOnlyOverrides = false;
   /** #212 子代理页：进 tab 时问一次盘的结果，以及这一页自己的 scope（不是第三个 settings scope）。 */
   private subagentsScan: SubagentScan | null = null;
-  private subagentsScanFor = "";
-  private subagentsScope: "global" | "project" = "global";
-  /**
-   * #215 acp_delegate 那一半：写的是 billion-context 的配置文件，与上面 settingsView 无关。
-   * `subagentsAcpLoadError` 是「连文件都没读到」（RPC 自己失败），与回包里的 `view.error`
-   * （文件读不懂）分开存，前者时整片只剩错误 + 重试。
-   */
-  private subagentsAcp: AcpDelegateView | null = null;
-  private subagentsAcpLoadError: { path: string; message: string } | null = null;
-  private subagentsAcpSaveError: string | null = null;
-  private subagentsAcpSaving = false;
+  /** settings-subagents.ts */
+  private readonly subagentsPage = new SubagentsPage(this.hostSubagentsPage());
+
+  private hostSubagentsPage(): SubagentsHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get deps() { return app.deps; },
+      get depsAt() { return app.depsAt; },
+      get depsLoading() { return app.depsLoading; },
+      loadDeps: (...a) => this.loadDeps(...a),
+      get models() { return app.models; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      paintSettingsJson: (...a) => this.paintSettingsJson(...a),
+      get session() { return app.session; },
+      get settingsView() { return app.settingsView; },
+      get subagentsScan() { return app.subagentsScan; },
+      set subagentsScan(v) { app.subagentsScan = v; },
+      flashSettings: (...a) => this.flashSettings(...a),
+      sheetKind: () => this.sheetKind,
+      settingsTab: () => this.settingsTab,
+    };
+  }
+
   /**
    * D161: 设置面板底部那块「把现有会话也改掉」。`permDefaultsFor` 是已经问过桥的 cwd key
    * （空串 = 全局页），这样重绘不会一直重问同一个问题。
@@ -1169,6 +1185,7 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
@@ -2948,46 +2965,6 @@ export class App {
       case "settings.error":
         this.flashSettings(String(msg.message ?? tr("保存失败")), true);
         break;
-      // ------------------------------------------------------- 子代理扫盘（#212）
-      case "subagents.agents": {
-        // 只接当前会话 cwd 的那份：慢回答不能把这一页换成别的项目的扫描结果。
-        const scan = msg as SubagentScan;
-        if ((scan.cwd ?? "") !== (this.session?.cwd ?? "")) break;
-        this.subagentsScan = scan;
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
-      case "subagents.acp": {
-        this.subagentsAcp = {
-          path: String(msg.path ?? ""),
-          exists: Boolean(msg.exists),
-          error: msg.error == null ? null : String(msg.error),
-          config: (msg.config ?? { enabled: null, maxDepth: null, maxConcurrent: null, thinkingLevel: null }) as AcpDelegateView["config"],
-          neverPreserveRecentTools: Array.isArray(msg.neverPreserveRecentTools) ? msg.neverPreserveRecentTools.map(String) : null,
-        };
-        this.subagentsAcpLoadError = null;
-        this.subagentsAcpSaving = false;
-        this.subagentsAcpSaveError = null;
-        if (msg.saved === "thinkingFix") {
-          this.flashSettings(
-            this.subagentsAcp.neverPreserveRecentTools?.length === 0
-              ? tr("绕法已应用：下一次压缩起生效，不用重启")
-              : tr("绕法已撤销，回到 billion-context 的默认"),
-          );
-        } else if (msg.saved) this.flashSettings(tr("acp_delegate 已保存（写的是 billion-context 的配置文件，对新会话生效）"));
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
-      case "subagents.acp.error": {
-        const path = String(msg.path ?? "");
-        const message = String(msg.message ?? tr("读不了这个文件"));
-        // 还没拿到任何视图 = 读就失败了，整片给错误 + 重试；已经有视图 = 刚保存失败，保住表单内容。
-        if (!this.subagentsAcp) this.subagentsAcpLoadError = { path, message };
-        else this.subagentsAcpSaveError = message;
-        this.subagentsAcpSaving = false;
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
       case "trust": {
         if (this.session && msg.cwd === this.session.cwd) this.trust = (msg.trust as TrustState) ?? null;
         if (msg.saved) this.flashSettings(tr("信任决定已保存（写在 trust.json，终端里的 pi 也认）"));
@@ -8834,8 +8811,8 @@ export class App {
     }
     if (this.settingsTab === "runtime") this.socket.send({ type: "runtime.stats" });
     if (this.settingsTab === "subagents") {
-      this.requestSubagentsAgents();
-      this.requestSubagentsAcp();
+      this.subagentsPage.requestSubagentsAgents();
+      this.subagentsPage.requestSubagentsAcp();
     }
     this.paintSettings();
   }
@@ -8872,8 +8849,8 @@ export class App {
       // 进 tab 时把 settings.json 也重问一遍：路径与字段不能是开 panel 那一刻的旧值。
       this.socket.send({ type: "settings.get", scope: "global" });
       if (cwd) this.socket.send({ type: "settings.get", scope: "project", cwd });
-      this.requestSubagentsAgents();
-      this.requestSubagentsAcp();
+      this.subagentsPage.requestSubagentsAgents();
+      this.subagentsPage.requestSubagentsAcp();
     }
     this.paintSettings();
   }
@@ -8911,7 +8888,7 @@ export class App {
     if (tab === "preview") return this.paintPreviewSettings(pane);
     if (tab === "runtime") return this.paintRuntime(pane);
     if (tab === "changelog" || tab === "whatsnew") return this.paintSettingsChangelog(pane);
-    if (tab === "subagents") return this.paintSubagents(pane);
+    if (tab === "subagents") return this.subagentsPage.paintSubagents(pane);
     // #286: the compare table reads both layers, so it does not depend on the current scope's view.
     if (this.settingsCompare) {
       const globalView = this.settingsView.global;
@@ -9353,82 +9330,6 @@ export class App {
     const where = [out.version, [out.branch, out.commit].filter(Boolean).join("@")].filter(Boolean).join(" · ");
     if (where) wrap.append(el("div", "cl-settings__meta", tr("当前版本 {p1}", { p1: where })));
     return wrap;
-  }
-
-  /**
-   * `#212`：这一页只问一次盘 —— 进 tab 问，换出去再回来重问（文件可能刚在编辑器里改过）。
-   * 扫盘是机器级的，和页内 global / project 开关无关，所以只在进 tab 时发。
-   */
-  private requestSubagentsAgents(): void {
-    const cwd = this.session?.cwd ?? "";
-    this.subagentsScanFor = cwd;
-    this.subagentsScan = null;
-    this.socket.send({ type: "subagents.agents", cwd: cwd || null });
-  }
-
-  /**
-   * `#215`：acp_delegate 那一半写的是 billion-context 的配置文件，和 settings.json 不同一份，
-   * 所以进 tab 时单独问一次；页内的 global / project 开关对它不生效。
-   */
-  private requestSubagentsAcp(): void {
-    this.subagentsAcpLoadError = null;
-    this.socket.send({ type: "subagents.acp.get" });
-  }
-
-  private paintSubagents(body: HTMLElement): void {
-    // 这一页要用「有没有装 billion-context」决定灰不灰；先进这里的人也得把答案拿到。
-    if (!this.deps && !this.depsLoading && Date.now() - this.depsAt > 30_000) this.loadDeps(false);
-    const cwd = this.session?.cwd ?? "";
-    const scope = this.subagentsScope === "project" && cwd ? "project" : "global";
-    const view = this.settingsView[scope];
-    // 项目视图可能还是上一个会话的（view.cwd 不匹配），拿来当当前路径行就是抹谎。
-    const ready = view && (scope === "global" || view.cwd === cwd) ? view : null;
-    paintSubagentsPage(body, {
-      scope,
-      cwd,
-      view: ready,
-      scan: this.subagentsScanFor === cwd ? this.subagentsScan : null,
-      models: this.models.map((model) => ({ provider: model.provider, id: model.id })),
-      projectEnabled: Boolean(cwd),
-      onScope: (next) => {
-        this.subagentsScope = next;
-        this.paintSettings();
-      },
-      onEditJson: () => {
-        if (ready) this.paintSettingsJson(body, ready);
-      },
-      onSave: (patch) => {
-        if (!ready) return;
-        this.act(() =>
-          this.socket.send({ type: "settings.set", scope, ...(scope === "project" ? { cwd: ready.cwd } : {}), patch }),
-        );
-      },
-      acp: {
-        view: this.subagentsAcp,
-        loadError: this.subagentsAcpLoadError,
-        // 没装 billion-context 时这一区灰掉：开关存得下，但子代理不会注册 acp_delegate。
-        providerInstalled: this.deps?.optional.find((o) => o.id === "acp")?.installed,
-        providerSource: this.deps?.optional.find((o) => o.id === "acp")?.name
-          ? `npm:${this.deps.optional.find((o) => o.id === "acp")!.name}`
-          : undefined,
-        saving: this.subagentsAcpSaving,
-        saveError: this.subagentsAcpSaveError,
-        // 对外到公网时写文件要过 step-up；本机 / 局域网 act() 直接跑。
-        onSave: (patch: AcpDelegatePatch) => {
-          this.subagentsAcpSaving = true;
-          this.subagentsAcpSaveError = null;
-          this.act(() => this.socket.send({ type: "subagents.acp.set", patch }));
-          this.paintSettings();
-        },
-        onThinkingFix: (apply: boolean) => {
-          this.subagentsAcpSaving = true;
-          this.subagentsAcpSaveError = null;
-          this.act(() => this.socket.send({ type: "subagents.acp.thinkingFix", apply }));
-          this.paintSettings();
-        },
-        onReload: () => this.requestSubagentsAcp(),
-      },
-    });
   }
 
   /**
@@ -16169,19 +16070,6 @@ interface AuthPromptView {
   message: string;
   placeholder: string | null;
   options: { id: string; label: string; description: string | null }[] | null;
-}
-
-interface SettingsView {
-  scope: "global" | "project";
-  cwd: string | null;
-  path: string;
-  exists: boolean;
-  raw: string;
-  json: Record<string, unknown> | null;
-  error: string | null;
-  writable: boolean;
-  /** pi's own defaults, dotted keys — the bridge reads them from the installed pi package. */
-  defaults?: Record<string, unknown>;
 }
 
 /** 设置文件里的一格（JSON 的形状）：叶子 + 嵌套对象 / 数组，读不出来就是 undefined。 */
