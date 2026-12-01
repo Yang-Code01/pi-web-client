@@ -1662,6 +1662,7 @@ export const en: Dict = {
   "pi 代发": "sent by pi",
   "「{p1}」太大（上限 64 MB），用「+」从磁盘选": "\"{p1}\" is too big (64 MB max) — pick it from disk with \"+\"",
   "附件总量不能超过 10 GB": "Attachments cannot exceed 10 GB in total",
+  "附件上传结果不对": "Unexpected attachment upload result",
   "主机名": "Hostname",
   "从左边的联系人里选一个人开始聊": "Pick someone on the left to start chatting",
   "传文件": "Send files",

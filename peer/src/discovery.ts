@@ -6,6 +6,7 @@ import { knownAvatar } from "./avatars.ts";
 import { PROTO, VERSION, type PeerConfig } from "./config.ts";
 import { optOutIds } from "./groups.ts";
 import { isRepo } from "./repo.ts";
+import { MIXED_CAPABILITY } from "./mixed-message.ts";
 
 /** announce 里的更新组身份（D451）：两个接口共用同一形状，免得分头漂移（评审 #37）。 */
 export interface AnnounceUpdates {
@@ -36,14 +37,14 @@ function normUpdates(raw: unknown): AnnounceUpdates | null {
   return buildUpdates(repo, r?.publisher === true, optOut);
 }
 
-/** announce 里带的东西：对端据此渲染在线列表、据此把 `from` 反查成身份（决定 7/10）。 */
-const SUPPORTED_CAPABILITIES = new Set(["mixed-message-v1"]);
+const SUPPORTED_CAPABILITIES = new Set([MIXED_CAPABILITY]);
 
 function normCapabilities(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return [...new Set(raw.filter((value): value is string => typeof value === "string" && SUPPORTED_CAPABILITIES.has(value)))];
 }
 
+/** announce 里带的东西：对端据此渲染在线列表、据此把 `from` 反查成身份（决定 7/10）。 */
 export interface Announce {
   proto: number;
   t: "hello" | "hello-reply";
@@ -190,7 +191,7 @@ export class Discovery extends EventEmitter {
       status: this.localStatus(),
       avatar: this.cfg.avatar || undefined,
       updates: buildUpdates(this.cfg.updates.repo, this.cfg.updates.publisher, this.cfg.updates.repo ? [...optOutIds()] : []) ?? undefined,
-      capabilities: ["mixed-message-v1"],
+      capabilities: [MIXED_CAPABILITY],
     };
   }
 

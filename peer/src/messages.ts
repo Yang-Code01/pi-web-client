@@ -12,7 +12,7 @@ import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
 import { afterWatermark } from "./history.ts";
 import { covered, type Reads } from "./reads.ts";
-import { validateMixedAttachmentSizes } from "./mixed-message.ts";
+import { MIXED_CAPABILITY, normalizeMixedParts, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 /** 单条文本上限（决定 25）：再长就让用户改发文件，协议这边硬拒 32 KB。 */
 export const MAX_TEXT_BYTES = 32 * 1024;
@@ -204,25 +204,15 @@ export class Messages {
     return { ok: true, id, at, seq };
   }
 
-  sendMixed(peerId: string, rawParts: unknown, replyTo?: Entry["replyTo"]): { ok: true; id: string; at: number; seq: number } {
+  sendMixed(
+    peerId: string,
+    rawParts: unknown,
+    replyTo?: Entry["replyTo"],
+    opts: { priority?: unknown } = {},
+  ): { ok: true; id: string; at: number; seq: number } {
     if (!Array.isArray(rawParts) || rawParts.length < 2) throw new Error("混合消息至少需要两个内容片段");
-    const parts: MixedPart[] = rawParts.map((part) => {
-      if (!part || typeof part !== "object") throw new Error("混合内容格式无效");
-      const value = part as Record<string, unknown>;
-      if (value.kind === "text" && typeof value.text === "string" && value.text.trim()) return { kind: "text", text: value.text };
-      if (value.kind === "file" && typeof value.fileId === "string" && value.fileId && value.file && typeof value.file === "object") {
-        const rawFile = value.file as Record<string, unknown>;
-        if (typeof rawFile.name === "string" && typeof rawFile.mime === "string" && typeof rawFile.size === "number") {
-          return { kind: "file", fileId: value.fileId, file: {
-            name: rawFile.name, mime: rawFile.mime, size: rawFile.size,
-            ...(typeof rawFile.sha256 === "string" ? { sha256: rawFile.sha256 } : {}),
-            ...(typeof rawFile.w === "number" ? { w: rawFile.w } : {}),
-            ...(typeof rawFile.h === "number" ? { h: rawFile.h } : {}),
-          } };
-        }
-      }
-      throw new Error("混合内容片段格式无效");
-    });
+    const parts = normalizeMixedParts(rawParts);
+    if (!parts) throw new Error("混合内容片段格式无效");
     const bytes = Buffer.byteLength(parts.map((part) => (part.kind === "text" ? part.text : "")).join(""), "utf8");
     validateMixedAttachmentSizes(parts.flatMap((part) => (part.kind === "file" ? [part.file.size] : [])));
     if (bytes > MAX_TEXT_BYTES) throw new Error("太长（上限 32 KB）");
@@ -231,7 +221,8 @@ export class Messages {
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
-    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq, ...(replyTo ? { replyTo } : {}) });
+    const priority = normPriority(opts.priority);
+    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
     this.ctx.history.append(peerId, entry);
     this.enqueue(peerId, id, "mixed", entry, at, targets);
     return { ok: true, id, at, seq };
@@ -407,7 +398,8 @@ export class Messages {
     return (this.ctx.outbox?.pendingFor(peerId) ?? []).some((item) => item.kind === "text" || item.kind === "mixed" || item.kind === "note");
   }
 
-  private async deliverLegacyMixed(item: Queued, group: Group): Promise<Verdict> {
+  /** 对方不认识 `kind:"mixed"`：退成一条带升级提示的纯文字（附件仍按文件单独到达）。 */
+  private async deliverLegacyMixed(item: Queued, group: Group | null): Promise<Verdict> {
     const message = item.payload as Entry;
     const text = Array.isArray(message.parts)
       ? message.parts.filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n")
@@ -422,7 +414,7 @@ export class Messages {
       const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ proto: PROTO, kind: "text", message: fallback, group: snapshot(group) }),
+        body: JSON.stringify({ proto: PROTO, kind: "text", message: fallback, ...(group ? { group: snapshot(group) } : {}) }),
         signal: AbortSignal.timeout(4000),
       });
       const reply = (await res.json().catch(() => ({}))) as { error?: string; retryable?: boolean };
@@ -431,6 +423,17 @@ export class Messages {
     } catch (err) {
       return { ok: false, retryable: true, error: why(err) };
     }
+  }
+
+  /**
+   * 这个收件人要不要收降级文字。群里沿用原口径（在线表里没声明能力就降级）；
+   * 1:1 发送前已经预检过能力，这里只兜「入队后对方换回旧版」—— 必须在线表里看得到他且没声明能力，
+   * 离线时不知道版本，照发 mixed。
+   */
+  private legacyMixedTarget(peerId: string, group: boolean): boolean {
+    const live = this.ctx.discovery.byId(peerId);
+    if (group) return !live?.capabilities.includes(MIXED_CAPABILITY);
+    return Boolean(live) && !live?.capabilities.includes(MIXED_CAPABILITY);
   }
 
   /** outbox 的投递器：一次 HTTP POST，4xx 里带 `retryable` 决定「等 24 小时」还是「立刻红」。 */
@@ -444,16 +447,15 @@ export class Messages {
         const fileIds = Array.isArray(parts) ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : [])) : [];
         if (this.mixedFilePending(item.peerId, fileIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
       }
-      if (item.kind === "mixed" && group && !this.ctx.discovery.byId(item.peerId)?.capabilities.includes("mixed-message-v1")) {
+      if (item.kind === "mixed" && this.legacyMixedTarget(item.peerId, Boolean(group))) {
         return this.deliverLegacyMixed(item, group);
       }
       const extra = group ? { group: snapshot(group) } : {};
-      const body =
-        item.kind === "text"
-          ? { proto: PROTO, kind: "text", message: item.payload, ...extra }
-          : item.kind === "mixed"
-            ? { proto: PROTO, kind: "mixed", message: item.payload, ...extra }
-            : { proto: PROTO, kind: item.kind, control: item.payload, ...extra };
+      // text / mixed 带整条消息，其余是控制消息体。
+      const carriesMessage = item.kind === "text" || item.kind === "mixed";
+      const body = carriesMessage
+        ? { proto: PROTO, kind: item.kind, message: item.payload, ...extra }
+        : { proto: PROTO, kind: item.kind, control: item.payload, ...extra };
       const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -857,19 +859,17 @@ export class Messages {
   private async acceptMixed(fromAddr: string, message: any, snap?: unknown): Promise<InboxResult> {
     const id = String(message?.id ?? "");
     const claimed = message?.from as PeerIdentity | undefined;
-    const parts = message?.parts;
-    if (!id || !claimed?.nodeId || !Array.isArray(parts) || parts.length < 2 || parts.some((p) =>
-      p?.kind === "text" ? typeof p.text !== "string" || !p.text.trim() :
-      p?.kind === "file" ? typeof p.fileId !== "string" || !p.fileId || !p.file || typeof p.file.name !== "string" || typeof p.file.mime !== "string" : true,
-    )) {
+    // 白名单重建：对端塞的额外字段 / 类型不对的 sha256、w、h 不进历史，也不下发给页面。
+    const parts = normalizeMixedParts(message?.parts);
+    if (!id || !claimed?.nodeId || !parts) {
       return { status: 400, body: { error: "bad mixed message", retryable: false } };
     }
     try {
-      validateMixedAttachmentSizes(parts.flatMap((p: MixedPart) => (p.kind === "file" ? [p.file.size] : [])));
+      validateMixedAttachmentSizes(parts.flatMap((p) => (p.kind === "file" ? [p.file.size] : [])));
     } catch (err) {
       return { status: 400, body: { error: (err as Error).message, retryable: false } };
     }
-    if (Buffer.byteLength(parts.map((p: MixedPart) => p.kind === "text" ? p.text : "").join(""), "utf8") > MAX_TEXT_BYTES) {
+    if (Buffer.byteLength(parts.map((p) => (p.kind === "text" ? p.text : "")).join(""), "utf8") > MAX_TEXT_BYTES) {
       return { status: 413, body: { error: "太长", retryable: false } };
     }
     const check = await this.verifySource(fromAddr, claimed);
@@ -885,10 +885,13 @@ export class Messages {
     if (this.ctx.history.recentIds(thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
     const at = Number(message?.at) || Date.now();
     const seq = Number(message?.seq);
+    const replyTo = normalizeReplyTo(message?.replyTo);
+    const priority = normPriority(message?.priority);
     this.ctx.history.append(thread, this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
-      parts: parts as MixedPart[],
+      parts,
       ...(Number.isFinite(seq) ? { seq } : {}),
-      ...(message?.replyTo && typeof message.replyTo === "object" ? { replyTo: message.replyTo } : {}),
+      ...(replyTo ? { replyTo } : {}),
+      ...(priority ? { priority } : {}),
     }));
     return { status: 200, body: { ok: true, id } };
   }

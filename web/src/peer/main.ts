@@ -437,6 +437,8 @@ interface Staged {
   path?: string;
   /** 图片缩略图地址（blob 的 object URL，或本机文件的 fs/raw）。 */
   thumb?: string;
+  /** 混合消息里已经上传过的片段：发送失败重试时复用，别把同一份 blob 再传一次、留下孤儿附件。 */
+  uploaded?: Record<string, unknown>;
 }
 const staged = new Map<string, Staged[]>();
 let trayHost: HTMLElement | null = null;
@@ -4143,10 +4145,16 @@ function onComposeChange(peerId: string): void {
 
 async function buildMixedParts(id: string, html: string, files: Staged[]): Promise<Record<string, unknown>[]> {
   const parts: Record<string, unknown>[] = [];
+  const byKey = new Map(files.map((item) => [item.key, item]));
   for (const part of splitMixedComposeHtml(html, files)) {
     if (part.kind === "text") parts.push(part);
     else if (part.path) parts.push({ kind: "file", path: part.path, name: part.name });
     else if (part.blob) {
+      const item = byKey.get(part.key);
+      if (item?.uploaded) {
+        parts.push(item.uploaded);
+        continue;
+      }
       const response = await fetch(`/api/peer/upload/mixed?peer=${encodeURIComponent(id)}&name=${encodeURIComponent(part.name)}`, {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },
@@ -4154,6 +4162,8 @@ async function buildMixedParts(id: string, html: string, files: Staged[]): Promi
       });
       const uploaded = (await response.json().catch(() => ({}))) as { kind?: string; fileId?: string; file?: unknown; error?: string };
       if (!response.ok) throw new Error(uploaded.error ?? `HTTP ${response.status}`);
+      if (uploaded.kind !== "file" || typeof uploaded.fileId !== "string" || !uploaded.fileId) throw new Error(tr("附件上传结果不对"));
+      if (item) item.uploaded = uploaded;
       parts.push(uploaded);
     }
   }
@@ -4182,7 +4192,8 @@ async function send(): Promise<void> {
     if (mixed) {
       const parts = await buildMixedParts(id, html, files);
       const replyTo = reply ? { id: reply.id, from: nameOf(reply.from.nodeId, reply.from.nickname), excerpt: excerptOf(reply) } : undefined;
-      await postJson("/api/peer/send/mixed", { peer: id, parts, ...(replyTo ? { replyTo } : {}) });
+      const priority = composePrio.get(id);
+      await postJson("/api/peer/send/mixed", { peer: id, parts, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
       for (const item of files) unstage(id, item.key);
       window.clearTimeout(draftTimer);
       ed.setHtml("");
@@ -4203,8 +4214,8 @@ async function send(): Promise<void> {
         return;
       }
       const body: Record<string, unknown> = { peer: id, text };
-    const priority = composePrio.get(id);
-    if (priority) body.priority = priority;
+      const priority = composePrio.get(id);
+      if (priority) body.priority = priority;
       if (reply) {
         body.replyTo = {
           id: reply.id,

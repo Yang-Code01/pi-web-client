@@ -122,7 +122,7 @@ const files = new Files({
   },
 });
 messages.setMixedFilePending((peerId, fileIds) => files.mixedPendingFor(peerId, fileIds));
-files.onMixedReady(() => outbox.nudgeKind("mixed"));
+files.onMixedReady((fileIds) => outbox.nudgeMixedFiles(fileIds));
 
 const server = createPeerServer({ cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups });
 

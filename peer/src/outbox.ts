@@ -144,9 +144,18 @@ export class Outbox {
     return true;
   }
 
-  /** 混合消息的附件刚就绪：把排队中的混合消息所在的队列提前到现在重试，别让它退避到一分钟后。 */
-  nudgeKind(kind: Queued["kind"]): void {
-    const peers = new Set(this.items.filter((item) => item.kind === kind).map((item) => item.peerId));
+  /**
+   * 混合消息的附件刚就绪（或被放弃）：只把**引用了这些附件**的混合消息所在的队列提前到现在，
+   * 别让它退避到一分钟后。同一个人的队列是串行的，所以要提前的是整条队列（和 `nudge` 一样），
+   * 不是只提前那一条；别的人的队列不动。
+   */
+  nudgeMixedFiles(fileIds: string[]): void {
+    const wanted = new Set(fileIds);
+    const refs = (item: Queued): boolean => {
+      const parts = (item.payload as { parts?: unknown } | null)?.parts;
+      return Array.isArray(parts) && parts.some((p) => p?.kind === "file" && wanted.has(p.fileId));
+    };
+    const peers = new Set(this.items.filter((item) => item.kind === "mixed" && refs(item)).map((item) => item.peerId));
     if (!peers.size) return;
     for (const other of this.items) if (peers.has(other.peerId)) other.nextAt = 0;
     this.save();

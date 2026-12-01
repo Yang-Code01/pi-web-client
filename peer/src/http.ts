@@ -23,7 +23,7 @@ import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
-import { validateMixedAttachmentSizes } from "./mixed-message.ts";
+import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -231,7 +231,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       version: VERSION,
       status: activity.status(),
       avatar: cfg.avatar,
-      capabilities: ["mixed-message-v1"],
+      capabilities: [MIXED_CAPABILITY],
       // hello 应答也要带 opt-out 名单：只靠手动地址单向认识的机器，看不到我们退过哪些组（评审 #9）。
       ...(updates ? { updates } : {}),
     };
@@ -241,7 +241,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     const peer = discovery.byId(peerId);
     // 离线时根本拿不到对方的能力声明：别说成「对方不支持」，那会让人去催对方升级。
     if (!peer) throw new Error("对方不在线；带附件的混合消息要对方在线时发送（消息和附件已保留）");
-    if (!peer.capabilities.includes("mixed-message-v1")) {
+    if (!peer.capabilities.includes(MIXED_CAPABILITY)) {
       throw new Error("对方尚不支持混合消息；升级后可发送（消息和附件已保留）");
     }
   };
@@ -767,7 +767,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
             if (!stat?.isFile()) throw new Error("附件不是有效文件");
             sizes.push(stat.size);
           }
-          for (const part of body.parts) if (part?.kind === "file" && typeof part.file?.size === "number") sizes.push(part.file.size);
+          // 带 path 的片段上面已按 stat 计过，这里只算已上传（只有 file 元数据）的，别重复计。
+          for (const part of body.parts) {
+            if (part?.kind === "file" && typeof part.path !== "string" && typeof part.file?.size === "number") sizes.push(part.file.size);
+          }
           validateMixedAttachmentSizes(sizes);
           const parts = [];
           for (const part of body.parts) {
@@ -778,11 +781,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
               parts.push(part);
             }
           }
-          const replyTo =
-            body?.replyTo && typeof body.replyTo === "object" && typeof body.replyTo.id === "string"
-              ? { id: String(body.replyTo.id), from: String(body.replyTo.from ?? ""), excerpt: String(body.replyTo.excerpt ?? "").slice(0, 120) }
-              : undefined;
-          return json(res, 200, messages.sendMixed(peerId, parts, replyTo));
+          return json(res, 200, messages.sendMixed(peerId, parts, normalizeReplyTo(body?.replyTo), { priority: body?.priority }));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }

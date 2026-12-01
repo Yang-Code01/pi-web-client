@@ -430,8 +430,8 @@ export class PeerHost {
     return this.request("POST", "/note", { peer, note });
   }
 
-  sendMixed(peer: string, parts: unknown[], replyTo?: unknown): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
-    return this.request("POST", "/send/mixed", { peer, parts, ...(replyTo ? { replyTo } : {}) });
+  sendMixed(peer: string, parts: unknown[], replyTo?: unknown, priority?: unknown): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
+    return this.request("POST", "/send/mixed", { peer, parts, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
   }
 
   retryMixedFile(peer: string, id: string): Promise<{ ok: boolean; id: string }> {
@@ -447,8 +447,15 @@ export class PeerHost {
       signal: AbortSignal.timeout(30_000),
     });
     const text = await res.text();
-    const parsed = text ? JSON.parse(text) : null;
+    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
+    let parsed: any = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
+    }
     if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
+    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string") throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     return parsed;
   }
 
@@ -544,8 +551,15 @@ export class PeerHost {
       signal: AbortSignal.timeout(30_000),
     });
     const text = await res.text();
-    const parsed = text ? JSON.parse(text) : null;
+    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
+    let parsed: any = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
+    }
     if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
+    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string") throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     return parsed;
   }
 
@@ -562,8 +576,15 @@ export class PeerHost {
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
-    const parsed = text ? JSON.parse(text) : null;
+    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
+    let parsed: any = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
+    }
     if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
+    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string") throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     return parsed;
   }
 
