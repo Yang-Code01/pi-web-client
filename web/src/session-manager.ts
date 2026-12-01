@@ -8,12 +8,13 @@
  */
 import { face, icon, type IconName } from "./icons.ts";
 import { createEl as el } from "./chat.ts";
-import type { ManageState, SessionState, TrashItem } from "./types.ts";
+import type { DeleteReport, ManageState, SessionState, TrashItem } from "./types.ts";
 import type { SessionBadge } from "./session-badge.ts";
 import { fmtDate, fmtRelative, fmtTime, tr } from "./i18n/index.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { fmtSize } from "./fmtsize.ts";
 import type { SheetHost } from "./sheet-host.ts";
+import { type ServerFrameType } from "./frames.ts";
 
 type TimeBucket = "today" | "week" | "older";
 
@@ -738,5 +739,50 @@ export class SessionManager {
 
     row.append(box, main, times, acts);
     return row;
+  }
+
+  /** 桥对删除 / 还原 / 彻底删除的回执（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 2 阶段）；认领了返回 true，否则交回 App。 */
+  handleMsg(msg: any): boolean {
+    switch (msg.type as ServerFrameType) {
+      case "delete.result": {
+        // The sheet covers the transcript, so a failed/skipped delete is reported inside the sheet.
+        const removed: string[] = Array.isArray(msg.removed) ? msg.removed.map(String) : [];
+        const skipped: DeleteReport["skipped"] = Array.isArray(msg.skipped) ? msg.skipped : [];
+        const parts: string[] = [];
+        // 旧桥没有 binned：那时候 removed 里的都搬进了箱。
+        const binned: string[] = Array.isArray(msg.binned) ? msg.binned.map(String) : removed;
+        if (binned.length) parts.push(tr("已移入垃圾箱 {p1} 个", { p1: binned.length }));
+        const released: string[] = Array.isArray(msg.released) ? msg.released.map(String) : [];
+        if (released.length) parts.push(tr("其中 {p1} 个已先停止", { p1: released.length }));
+        // 刚建、还没说话的会话没有文件可搬：它真的没了，别让「已移入垃圾箱」替它撒谎。
+        if (removed.length > binned.length) parts.push(tr("另有 {p1} 个还没有内容，已直接删除", { p1: removed.length - binned.length }));
+        if (skipped.length) {
+          const names = skipped.slice(0, 3).map((s: DeleteReport["skipped"][number]) => tr("{p1}（{p2}）", { p1: s.name, p2: s.reason })).join(tr("、"));
+          parts.push(tr("{p1} 个没删：{p2}{p3}", { p1: skipped.length, p2: names, p3: skipped.length > 3 ? " 等" : "" }));
+        }
+        this.mgrNote = parts.join(" · ");
+        this.mgrRefresh?.();
+        break;
+      }
+      case "restore.result": {
+        const restored: string[] = Array.isArray(msg.restored) ? msg.restored.map(String) : [];
+        const skipped: { id: string; reason: string }[] = Array.isArray(msg.skipped) ? msg.skipped : [];
+        const parts: string[] = [];
+        if (restored.length) parts.push(tr("已还原 {p1} 个", { p1: restored.length }));
+        if (skipped.length) parts.push(tr("{p1} 个没还原：{p2}", { p1: skipped.length, p2: skipped.slice(0, 3).map((s) => s.reason).join("、") }));
+        this.mgrNote = parts.join(" · ");
+        this.mgrRefresh?.();
+        break;
+      }
+      case "purge.result": {
+        const purged: string[] = Array.isArray(msg.purged) ? msg.purged.map(String) : [];
+        this.mgrNote = purged.length ? tr("已彻底删除 {p1} 个", { p1: purged.length }) : tr("垃圾箱里没有可删除的东西");
+        this.mgrRefresh?.();
+        break;
+      }
+      default:
+        return false;
+    }
+    return true;
   }
 }

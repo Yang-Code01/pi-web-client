@@ -90,6 +90,8 @@ export class ModelSheet {
 
 第 1 阶段每搬一个模块，就把对应的 `case` 一起带走。这一阶段把剩下的按消息前缀（`review.*` 10 种、`ext.*` / `term.*` 各 7 种、`skill.*` 6 种、`auth.*` 6 种…）先在 `app.ts` 里改成 `handleReviewMsg(msg)` 这样的私有方法，`switch` 只剩分派；之后随第 3 阶段把这些方法搬走。
 
+**调整（第 2 阶段第一个 PR 起）**：先在 `app.ts` 里改成私有方法会让 `app.ts` 净增（每组多出方法头、内层 `switch`、分派标签），与 `size-budget`「只许变小」冲突，所以不走这一步。改成：帧归哪个模块，就由那个模块的 `handleMsg(msg): boolean` 认领（`msgRouter.add`），`case` 原样搬过去；状态还在 `App` 里的前缀组，等第 3 阶段建模块时连同 `case` 一起搬。第一批：`term.*` → `TermDock`，`delete.result` / `restore.result` / `purge.result` → `SessionManager`。
+
 ### 第 3 阶段：有共享状态的领域控制器（约 -16,000 行）
 
 这些块依赖多，要先把用到的状态整理成 Host 方法。**每块可能需要 2–3 个 PR。**
