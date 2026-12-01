@@ -4,7 +4,7 @@ import { normAddr } from "./addr.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
-import { foldEntries, type Entry, type History, type NotePayload, type PeerIdentity, type SysInfo, type ViewEntry } from "./history.ts";
+import { foldEntries, type Entry, type History, type MixedPart, type NotePayload, type PeerIdentity, type SysInfo, type ViewEntry } from "./history.ts";
 import { GROUP_PREFIX, MAX_GROUP_MEMBERS, canWriteGroup, isGroupId, normalizeGroup, optOutIds, setOptOut, snapshot, type Group, type Groups } from "./groups.ts";
 import { normalizeAnnounce, type AnnouncePayload } from "./announce.ts";
 import { normalizeInvite, normalizeResult, type GameInvite } from "./game/card.ts";
@@ -13,6 +13,7 @@ import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
 import { afterWatermark } from "./history.ts";
 import { covered, type Reads } from "./reads.ts";
+import { MIXED_CAPABILITY, normalizeMixedParts, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 /** 单条文本上限（决定 25）：再长就让用户改发文件，协议这边硬拒 32 KB。 */
 export const MAX_TEXT_BYTES = 32 * 1024;
@@ -106,6 +107,7 @@ export class Messages {
   private readonly replayed = new Map<string, Set<string>>();
   /** 收到斗地主成绩时外面（GameService）来记一笔；history 不依赖游戏模块。 */
   gameResultHook: ((payload: unknown) => void) | null = null;
+  private mixedFilePending: (peerId: string, fileIds: string[]) => boolean = () => false;
 
   constructor(
     private readonly ctx: {
@@ -124,6 +126,10 @@ export class Messages {
   /** outbox 的 `deliver` 反过来要调本类，所以两边只能先建后接。 */
   attachOutbox(outbox: Outbox): void {
     this.ctx.outbox = outbox;
+  }
+
+  setMixedFilePending(check: (peerId: string, fileIds: string[]) => boolean): void {
+    this.mixedFilePending = check;
   }
 
   private me(): PeerIdentity {
@@ -198,6 +204,30 @@ export class Messages {
     const outbox = this.ctx.outbox;
     if (!outbox) throw new Error("outbox 还没准备好");
     outbox.add({ id, peerId, addr: peer.addr, port: peer.port, kind: "note", payload: entry, at, tries: 0, nextAt: 0 });
+    return { ok: true, id, at, seq };
+  }
+
+  sendMixed(
+    peerId: string,
+    rawParts: unknown,
+    replyTo?: Entry["replyTo"],
+    opts: { priority?: unknown } = {},
+  ): { ok: true; id: string; at: number; seq: number } {
+    if (!Array.isArray(rawParts) || rawParts.length < 2) throw new Error("混合消息至少需要两个内容片段");
+    const parts = normalizeMixedParts(rawParts);
+    if (!parts) throw new Error("混合内容片段格式无效");
+    const bytes = Buffer.byteLength(parts.map((part) => (part.kind === "text" ? part.text : "")).join(""), "utf8");
+    validateMixedAttachmentSizes(parts.flatMap((part) => (part.kind === "file" ? [part.file.size] : [])));
+    if (bytes > MAX_TEXT_BYTES) throw new Error("太长（上限 32 KB）");
+    this.assertWritable(peerId);
+    const targets = this.targets(peerId);
+    const at = Date.now();
+    const id = uuidv7(at);
+    const seq = this.ctx.history.nextSeq(peerId);
+    const priority = normPriority(opts.priority);
+    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
+    this.ctx.history.append(peerId, entry);
+    this.enqueue(peerId, id, "mixed", entry, at, targets);
     return { ok: true, id, at, seq };
   }
 
@@ -283,7 +313,7 @@ export class Messages {
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
     if (entry.from.nodeId !== this.ctx.nodeId) throw new Error("只能撤回自己发的");
-    if (entry.kind !== "text" && entry.kind !== "file") throw new Error("这条撤不回");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed") throw new Error("这条撤不回");
     if (this.isRecalled(peerId, id)) throw new Error("已经撤回过了");
     const at = Date.now();
     if (at - entry.at > RECALL_MS) throw new Error("超过撤回时间，不能被撤回");
@@ -312,7 +342,7 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "note") throw new Error("这条不能回应");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能回应");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on }));
     // 对方不在线时只在本机生效（和撤回一样）：outbox 需要地址，离线的人没有。群里照样排队。
@@ -332,7 +362,7 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "note") throw new Error("这条不能固定");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能固定");
     if (on && this.isRecalled(peerId, id)) throw new Error("撤回了的消息不能固定");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on }));
@@ -375,7 +405,45 @@ export class Messages {
 
   /** 这个会话里还有没送到的消息（页面拿它画「发送中」）。 */
   pending(peerId: string): boolean {
-    return (this.ctx.outbox?.pendingFor(peerId) ?? []).some((item) => item.kind === "text" || item.kind === "note");
+    return (this.ctx.outbox?.pendingFor(peerId) ?? []).some((item) => item.kind === "text" || item.kind === "mixed" || item.kind === "note");
+  }
+
+  /** 对方不认识 `kind:"mixed"`：退成一条带升级提示的纯文字（附件仍按文件单独到达）。 */
+  private async deliverLegacyMixed(item: Queued, group: Group | null): Promise<Verdict> {
+    const message = item.payload as Entry;
+    const text = Array.isArray(message.parts)
+      ? message.parts.filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n")
+      : "";
+    const fallback = {
+      ...message,
+      id: `${message.id}:legacy-text`,
+      kind: "text",
+      text: `此消息含有序混合内容，建议升级内网通以获得完整显示。${text ? `\n\n${text}` : ""}`,
+    };
+    try {
+      const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ proto: PROTO, kind: "text", message: fallback, ...(group ? { group: snapshot(group) } : {}) }),
+        signal: AbortSignal.timeout(4000),
+      });
+      const reply = (await res.json().catch(() => ({}))) as { error?: string; retryable?: boolean };
+      if (res.ok) return { ok: true };
+      return { ok: false, retryable: reply.retryable !== false, error: reply.error ?? `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, retryable: true, error: why(err) };
+    }
+  }
+
+  /**
+   * 这个收件人要不要收降级文字。群里沿用原口径（在线表里没声明能力就降级）；
+   * 1:1 发送前已经预检过能力，这里只兜「入队后对方换回旧版」—— 必须在线表里看得到他且没声明能力，
+   * 离线时不知道版本，照发 mixed。
+   */
+  private legacyMixedTarget(peerId: string, group: boolean): boolean {
+    const live = this.ctx.discovery.byId(peerId);
+    if (group) return !live?.capabilities.includes(MIXED_CAPABILITY);
+    return Boolean(live) && !live?.capabilities.includes(MIXED_CAPABILITY);
   }
 
   /** outbox 的投递器：一次 HTTP POST，4xx 里带 `retryable` 决定「等 24 小时」还是「立刻红」。 */
@@ -384,11 +452,20 @@ export class Messages {
     if (!item.addr || !item.port) return { ok: false, retryable: true, error: "对方不在线" };
     try {
       const group = item.thread ? this.ctx.groups.get(item.thread) : null;
+      if (item.kind === "mixed") {
+        const parts = (item.payload as Entry)?.parts;
+        const fileIds = Array.isArray(parts) ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : [])) : [];
+        if (this.mixedFilePending(item.peerId, fileIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
+      }
+      if (item.kind === "mixed" && this.legacyMixedTarget(item.peerId, Boolean(group))) {
+        return this.deliverLegacyMixed(item, group);
+      }
       const extra = group ? { group: snapshot(group) } : {};
-      const body =
-        item.kind === "text"
-          ? { proto: PROTO, kind: "text", message: item.payload, ...extra }
-          : { proto: PROTO, kind: item.kind, control: item.payload, ...extra };
+      // text / mixed 带整条消息，其余是控制消息体。
+      const carriesMessage = item.kind === "text" || item.kind === "mixed";
+      const body = carriesMessage
+        ? { proto: PROTO, kind: item.kind, message: item.payload, ...extra }
+        : { proto: PROTO, kind: item.kind, control: item.payload, ...extra };
       const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -409,6 +486,7 @@ export class Messages {
     if (body?.proto !== PROTO) return { status: 400, body: { error: `proto 不匹配（我这边 ${PROTO}）`, retryable: false } };
     const kind = String(body.kind ?? "");
     if (kind === "text") return this.acceptText(fromAddr, body.message, body.group);
+    if (kind === "mixed") return this.acceptMixed(fromAddr, body.message, body.group);
     if (kind === "receipt") return this.acceptReceipt(body.receipt);
     if (kind === "friend-request") return this.acceptFriendRequest(fromAddr, body.control);
     if (kind === "friend-accept") return this.acceptFriendAccept(fromAddr, body.control);
@@ -786,6 +864,46 @@ export class Messages {
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
     this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false }));
     return { status: 200, body: { ok: true } };
+  }
+
+  private async acceptMixed(fromAddr: string, message: any, snap?: unknown): Promise<InboxResult> {
+    const id = String(message?.id ?? "");
+    const claimed = message?.from as PeerIdentity | undefined;
+    // 白名单重建：对端塞的额外字段 / 类型不对的 sha256、w、h 不进历史，也不下发给页面。
+    const parts = normalizeMixedParts(message?.parts);
+    if (!id || !claimed?.nodeId || !parts) {
+      return { status: 400, body: { error: "bad mixed message", retryable: false } };
+    }
+    try {
+      validateMixedAttachmentSizes(parts.flatMap((p) => (p.kind === "file" ? [p.file.size] : [])));
+    } catch (err) {
+      return { status: 400, body: { error: (err as Error).message, retryable: false } };
+    }
+    if (Buffer.byteLength(parts.map((p) => (p.kind === "text" ? p.text : "")).join(""), "utf8") > MAX_TEXT_BYTES) {
+      return { status: 413, body: { error: "太长", retryable: false } };
+    }
+    const check = await this.verifySource(fromAddr, claimed);
+    if (check) return check;
+    const groupId = message?.to?.kind === "group" ? String(message.to.id ?? "") : "";
+    if (groupId) {
+      const gate = this.admitGroup(groupId, claimed, snap);
+      if (gate) return gate;
+    }
+    const thread = groupId || claimed.nodeId;
+    const blocked = this.writeGate(thread, claimed);
+    if (blocked) return blocked;
+    if (this.ctx.history.recentIds(thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
+    const at = Number(message?.at) || Date.now();
+    const seq = Number(message?.seq);
+    const replyTo = normalizeReplyTo(message?.replyTo);
+    const priority = normPriority(message?.priority);
+    this.ctx.history.append(thread, this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
+      parts,
+      ...(Number.isFinite(seq) ? { seq } : {}),
+      ...(replyTo ? { replyTo } : {}),
+      ...(priority ? { priority } : {}),
+    }));
+    return { status: 200, body: { ok: true, id } };
   }
 
   private async acceptText(fromAddr: string, message: any, snap?: unknown): Promise<InboxResult> {

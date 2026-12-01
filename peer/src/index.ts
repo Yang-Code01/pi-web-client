@@ -73,7 +73,7 @@ const outbox = new Outbox({
   settled: (item, verdict) => {
     // 文字与记录包是「一条消息」，要回执（页面靠它画已送达 / 发送失败 + 重发）；
     // 好友请求/接受在通讯录里已经有了自己的状态。记录包以前漏在这里：送达后状态一直是空的。
-    if (item.kind !== "text" && item.kind !== "note") {
+    if (item.kind !== "text" && item.kind !== "mixed" && item.kind !== "note") {
       if (!verdict.ok) log(`控制消息 ${item.kind} → ${item.addr}:${item.port} 没送到：${verdict.error}`);
       return;
     }
@@ -122,6 +122,8 @@ const files = new Files({
     };
   },
 });
+messages.setMixedFilePending((peerId, fileIds) => files.mixedPendingFor(peerId, fileIds));
+files.onMixedReady((fileIds) => outbox.nudgeMixedFiles(fileIds));
 
 const game = new GameService({
   nodeId,

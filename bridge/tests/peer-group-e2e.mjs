@@ -61,6 +61,17 @@ async function post(port, p, body, expect = 200) {
   if (res.status !== expect) throw new Error(`${p} 应 ${expect}，实际 ${res.status} ${JSON.stringify(data)}`);
   return data;
 }
+async function postRaw(port, p, bytes, contentType = "application/octet-stream") {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, {
+    method: "POST",
+    headers: { "content-type": contentType },
+    body: bytes,
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${p} 应 2xx，实际 ${res.status} ${JSON.stringify(data)}`);
+  return data;
+}
 const status = async (port) => {
   try {
     return await get(port, "/status");
@@ -90,7 +101,7 @@ let failed = null;
 try {
   start("a", PA, ANN, "甲");
   start("b", PB, ANN, "乙");
-  start("c", PC, ANN, "丙");
+  let procC = start("c", PC, ANN, "丙");
   const a = await until("A 起来", async () => (await status(PA))?.nodeId);
   const b = await until("B 起来", async () => (await status(PB))?.nodeId);
   const c = await until("C 起来", async () => (await status(PC))?.nodeId);
@@ -105,6 +116,14 @@ try {
     });
   }
   log("ok 三台互见");
+  const discovered = (await status(PA)).online?.find((peer) => peer.nodeId === b);
+  if (!discovered?.capabilities?.includes("mixed-message-v1")) throw new Error("新版本 peer 发现信息必须声明 mixed-message-v1 能力");
+  log("ok 新版本能力出现在发现列表");
+  await post(PA, "/peer/hello", { proto: 1, nodeId: b, nickname: "乙", hostname: "b", port: PB, capabilities: [] });
+  const legacyDenied = await post(PA, "/send/mixed", { peer: b, parts: [{ kind: "text", text: "保留" }, { kind: "file", path: "/missing/must-not-upload" }] }, 400);
+  if (!String(legacyDenied.error).includes("升级")) throw new Error(`旧版 1:1 混合消息应先提示升级且不能开始附件传输，实际 ${JSON.stringify(legacyDenied)}`);
+  await post(PA, "/peer/hello", { proto: 1, nodeId: b, nickname: "乙", hostname: "b", port: PB, capabilities: ["mixed-message-v1"] });
+  log("ok 1:1 旧版能力预检先于附件传输");
 
   // ---- 备注：会话列表里的名字跟着通讯录备注走，不再被对方自报的昵称盖掉。 ----
   await post(PA, "/send", { peer: b, text: "你好乙" });
@@ -172,6 +191,31 @@ try {
     png,
     Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
   );
+
+  // ---- 单附件失败仍创建同一条 mixed Entry；恢复对端后可按 fileId 单独重试。 ----
+  await post(PA, "/peer/hello", { proto: 1, nodeId: b, nickname: "乙", hostname: "b", port: 1, capabilities: ["mixed-message-v1"] });
+  const partial = await post(PA, "/send/mixed", {
+    peer: b,
+    parts: [{ kind: "text", text: "保留这条消息" }, { kind: "file", path: png, name: "retry.png" }],
+  });
+  const failedFileId = await until("本地混合消息保留附件引用", async () => {
+    const entry = (await msgs(PA, b)).find((candidate) => candidate.id === partial.id && candidate.kind === "mixed");
+    return entry?.parts?.find((part) => part.kind === "file")?.fileId ?? false;
+  });
+  await until("单附件传输标记失败", async () => {
+    const transfers = (await get(PA, "/transfers"))?.transfers ?? [];
+    return transfers.find((transfer) => transfer.id === failedFileId)?.status === "failed";
+  });
+  await post(PA, "/peer/hello", { proto: 1, nodeId: b, nickname: "乙", hostname: "b", port: PB, capabilities: ["mixed-message-v1"] });
+  await post(PA, "/files/retry-mixed", { peer: b, id: failedFileId });
+  await until("单附件重试后对端取到字节", async () => (await get(PB, `/files/meta?id=${encodeURIComponent(failedFileId)}`)).ok);
+  await until("部分失败消息投递给对端", async () => (await msgs(PB, a)).some((entry) => entry.id === partial.id && entry.kind === "mixed"));
+  await until("部分失败消息仍只有一条", async () => {
+    const entries = await msgs(PA, b);
+    return entries.filter((entry) => entry.id === partial.id && entry.kind === "mixed").length === 1;
+  });
+  log("ok 单附件失败后保留消息并按附件单独重试");
+
   const file = await post(PA, "/files/send", { peer: gid, path: png, name: "dot.png" });
   for (const port of [PB, PC]) {
     await until(`${port} 收到群文件`, async () => (await msgs(port, gid)).some((e) => e.id === file.id && e.kind === "file"));
@@ -185,6 +229,117 @@ try {
   if (gotTr?.thread !== gid || gotTr?.peerId === gid)
     throw new Error(`B 收到的群文件应带 thread=${gid}、peerId 是发件人，实际 ${JSON.stringify(gotTr)}`);
   log("ok 群文件");
+
+  // ---- HTTP seam：10 GB 聚合上限按元数据验证，不创建或传输巨型文件。 ----
+  const overLimit = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [
+      { kind: "file", fileId: "synthetic-large-a", file: { name: "a.bin", size: 6 * 1024 ** 3, mime: "application/octet-stream" } },
+      { kind: "file", fileId: "synthetic-large-b", file: { name: "b.bin", size: 5 * 1024 ** 3, mime: "application/octet-stream" } },
+    ],
+  }, 400);
+  if (!String(overLimit?.error ?? "").includes("10 GB")) throw new Error(`超限应由 HTTP API 拒绝：${JSON.stringify(overLimit)}`);
+  log("ok HTTP 混合附件聚合上限（仅元数据）");
+
+  // ---- 混合消息：文字片段作为单条消息投递并保序。 ----
+  const textMixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [{ kind: "text", text: "前文" }, { kind: "text", text: "后文" }],
+  });
+  for (const port of [PA, PB, PC]) {
+    await until(`${port} 收到文字混合消息`, async () => {
+      const entry = (await msgs(port, gid)).find((e) => e.id === textMixed.id);
+      return entry?.kind === "mixed" && entry.parts?.length === 2 ? entry : false;
+    });
+  }
+  log("ok 文字片段合并为单条消息");
+  const replyMixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [{ kind: "text", text: "回复混合消息" }, { kind: "text", text: "并保留引用" }],
+    replyTo: { id: textMixed.id, from: "甲", excerpt: "前文" },
+  });
+  await until("混合消息回复引用投递", async () =>
+    (await msgs(PB, gid)).some((entry) => entry.id === replyMixed.id && entry.kind === "mixed" && entry.replyTo?.id === textMixed.id),
+  );
+  log("ok 混合消息作为一条可回复消息");
+  await until("C 收到可操作的混合消息", async () => (await msgs(PC, gid)).some((entry) => entry.id === replyMixed.id));
+  await post(PC, "/react", { peer: gid, id: replyMixed.id, emoji: "👍", on: true });
+  await until("混合消息回应同步", async () => (await msgs(PA, gid)).find((entry) => entry.id === replyMixed.id)?.reactions?.[0]?.who?.includes(c));
+  await post(PC, "/pin", { peer: gid, id: replyMixed.id, on: true });
+  await until("混合消息固定同步", async () => (await msgs(PB, gid)).find((entry) => entry.id === replyMixed.id)?.pinned);
+  const recalledMixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [{ kind: "text", text: "等待撤回" }, { kind: "text", text: "的混合消息" }],
+  });
+  await until("接收端收到待撤回混合消息", async () => (await msgs(PC, gid)).some((entry) => entry.id === recalledMixed.id));
+  await post(PA, "/recall", { peer: gid, id: recalledMixed.id });
+  await until("混合消息撤回同步", async () => (await msgs(PC, gid)).find((entry) => entry.id === recalledMixed.id)?.recalled);
+  log("ok 混合消息的回应 / 固定 / 撤回作用于整条消息");
+
+  // ---- 混版群：旧版成员收到旧格式文本与升级提示，不收到新 mixed kind。 ----
+  await post(PA, "/peer/hello", { proto: 1, nodeId: c, nickname: "丙", hostname: "c", port: PC, capabilities: [] });
+  const legacyGroup = await post(PA, "/send/mixed", { peer: gid, parts: [{ kind: "text", text: "旧版前文" }, { kind: "text", text: "旧版后文" }] });
+  await until("旧版群成员收到拆分文本", async () => {
+    const entries = await msgs(PC, gid);
+    return entries.some((entry) => entry.kind === "text" && entry.text?.includes("旧版前文") && entry.text?.includes("旧版后文") && entry.text?.includes("升级"));
+  });
+  if ((await msgs(PC, gid)).some((entry) => entry.id === legacyGroup.id && entry.kind === "mixed")) throw new Error("旧版群成员不应收到 mixed kind");
+  await post(PA, "/peer/hello", { proto: 1, nodeId: c, nickname: "丙", hostname: "c", port: PC, capabilities: ["mixed-message-v1"] });
+  log("ok 群旧版能力降级成文本并提示升级");
+
+  // ---- 群离线成员上线后，原混合消息及附件都应补齐。 ----
+  procC.kill();
+  await until("C 停机", async () => (await status(PC)) === null, 8000);
+  const offlineMixed = await post(PA, "/send/mixed", { peer: gid, parts: [{ kind: "text", text: "离线正文" }, { kind: "file", path: png, name: "offline.png" }] });
+  procC = start("c", PC, ANN, "丙");
+  await until("C 重启", async () => (await status(PC))?.nodeId === c, 10000);
+  await until("离线成员补齐混合消息", async () => (await msgs(PC, gid)).some((entry) => entry.id === offlineMixed.id && entry.kind === "mixed"));
+  const offlineEntry = (await msgs(PC, gid)).find((entry) => entry.id === offlineMixed.id);
+  const offlineFileId = offlineEntry?.parts?.find((part) => part.kind === "file")?.fileId;
+  await until("离线成员补齐附件字节", async () => (await get(PC, `/files/meta?id=${encodeURIComponent(offlineFileId ?? "")}`)).ok);
+  log("ok 群离线成员收到混合消息与附件");
+
+  // ---- 混合消息：多段文字和图片保序，整个群里只出现一条消息。 ----
+  const mixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [
+      { kind: "text", text: "前文" },
+      { kind: "file", path: png, name: "dot.png" },
+      { kind: "text", text: "后文" },
+    ],
+  });
+  for (const port of [PA, PB, PC]) {
+    await until(`${port} 收到单条混合消息`, async () => {
+      const entries = await msgs(port, gid);
+      const entry = entries.find((e) => e.id === mixed.id);
+      return entry?.kind === "mixed" && entry.parts?.length === 3 ? entry : false;
+    });
+  }
+  const mixedParts = (await msgs(PB, gid)).find((e) => e.id === mixed.id)?.parts;
+  if (mixedParts?.[0]?.text !== "前文" || mixedParts?.[1]?.kind !== "file" || mixedParts?.[2]?.text !== "后文") {
+    throw new Error(`混合消息内容顺序不正确：${JSON.stringify(mixedParts)}`);
+  }
+  if ((await msgs(PB, gid)).filter((e) => e.id === mixed.id).length !== 1) throw new Error("混合内容必须只占一条消息");
+  log("ok 单条混合消息保序");
+
+  // ---- 原始字节上传只传附件，不单独落文件消息；后续混合消息引用其文件 id。 ----
+  const uploadedPart = await postRaw(PA, `/files/upload?peer=${encodeURIComponent(gid)}&name=clip.png&mixed=true`, fs.readFileSync(png));
+  if (uploadedPart?.kind !== "file" || !uploadedPart.fileId) throw new Error(`混合附件上传应返回 file part：${JSON.stringify(uploadedPart)}`);
+  const localBlob = await fetch(`http://127.0.0.1:${PA}/files?id=${encodeURIComponent(uploadedPart.fileId)}`);
+  if (!localBlob.ok) throw new Error(`剪贴板附件应保留在发送端，预览实际 HTTP ${localBlob.status}`);
+  const uploadedMixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [{ kind: "text", text: "剪贴板图片" }, uploadedPart],
+  });
+  for (const port of [PA, PB, PC]) {
+    await until(`${port} 收到上传图片混合消息`, async () => {
+      const entries = await msgs(port, gid);
+      const entry = entries.find((e) => e.id === uploadedMixed.id);
+      return entry?.kind === "mixed" && entry.parts?.length === 2 ? entry : false;
+    });
+  }
+  if ((await msgs(PB, gid)).some((e) => e.kind === "file" && e.id === uploadedPart.fileId)) throw new Error("混合上传不应生成独立文件消息");
+  log("ok 混合附件原始字节上传");
 
   // ---- 改名 + 退群。 ----
   await post(PB, "/groups", { action: "rename", id: gid, name: "新项目组" });

@@ -107,16 +107,71 @@ export class RichEditor {
   }
 
   /** 换一条记录：直接换 HTML（进门前已经净化过）。 */
-  setHtml(html: string): void {
+  setHtml(html: string, tokenLabel?: (key: string) => string): void {
     this.body.replaceChildren(parseHtml(sanitizeRich(html)));
+    const walker = document.createTreeWalker(this.body, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode()) texts.push(walker.currentNode as Text);
+    const token = /\[\[peer-file:(s\d+)\]\]/g;
+    for (const text of texts) {
+      if (!token.test(text.data)) { token.lastIndex = 0; continue; }
+      token.lastIndex = 0;
+      const fragment = document.createDocumentFragment();
+      let last = 0;
+      for (let match = token.exec(text.data); match; match = token.exec(text.data)) {
+        if (match.index > last) fragment.append(document.createTextNode(text.data.slice(last, match.index)));
+        fragment.append(this.atomicToken(match[1]!, tokenLabel?.(match[1]!) ?? tr("附件")));
+        last = match.index + match[0].length;
+      }
+      if (last < text.data.length) fragment.append(document.createTextNode(text.data.slice(last)));
+      text.replaceWith(fragment);
+    }
     this.ensureBlock();
     this.savedRange = null;
     this.closePop();
   }
 
-  /** 读回当前正文（净化过）。 */
+  /** 读回净化正文；附件 token 序列化为稳定标记，供草稿及有序发送复用。 */
   html(): string {
-    return sanitizeRich(this.body.innerHTML);
+    const clone = this.body.cloneNode(true) as HTMLElement;
+    for (const node of clone.querySelectorAll<HTMLElement>("[data-rich-token]")) {
+      node.replaceWith(document.createTextNode(`[[peer-file:${node.dataset.richToken}]]`));
+    }
+    return sanitizeRich(clone.innerHTML);
+  }
+
+  /** 在当前/最近光标处插入不可编辑的附件标记。 */
+  insertAttachmentToken(key: string, label: string): void {
+    const range = this.range() ?? document.createRange();
+    if (!this.body.contains(range.startContainer)) {
+      range.selectNodeContents(this.body);
+      range.collapse(false);
+    }
+    range.deleteContents();
+    const token = this.atomicToken(key, label);
+    const spacer = document.createTextNode(" ");
+    range.insertNode(spacer);
+    range.insertNode(token);
+    range.setStartAfter(spacer);
+    range.collapse(true);
+    this.restore(range);
+    this.onChange();
+  }
+
+  removeAttachmentToken(key: string): void {
+    const token = this.body.querySelector<HTMLElement>(`[data-rich-token="${CSS.escape(key)}"]`);
+    if (!token) return;
+    token.replaceWith(document.createTextNode(""));
+    this.onChange();
+  }
+
+  private atomicToken(key: string, label: string): HTMLSpanElement {
+    const token = document.createElement("span");
+    token.className = "rich-attachment-token";
+    token.dataset.richToken = key;
+    token.contentEditable = "false";
+    token.textContent = label;
+    return token;
   }
 
   focus(): void {

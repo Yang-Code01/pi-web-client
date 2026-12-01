@@ -6,31 +6,28 @@ import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
 import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan, type CommandItem } from "./commands.ts";
 import { documentTitle } from "./window-title.ts";
-import { applyFrame, lostAskHere, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
+import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import { copilotFromFrame, creditsToUsd, formatAge, formatCredits, formatReset, isMixed, usedPercent, type CopilotView } from "./copilot.ts";
 import { fileNameOf, hasPathToken, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
 import { GithubPanel } from "./github-panel.ts";
 import { GhSetupStore, type GhCardActions } from "./gh-setup.ts";
-import { ghAccountPair } from "./github-shared.ts";
 import { refreshGithubCards } from "./github-cards.ts";
 import { githubFeature } from "./github-settings.ts";
 import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
 import { openModalShell } from "./modalshell.ts";
 import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
-import { HL_MAX_BYTES, highlightFragment, langOf } from "./highlight.ts";
+import { highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
-import { cardPieces } from "./ask-text.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
-import { guessTrLang, openSyncReview, openTrPicker, paintTranslate, resolveTrModel, trElapsed, trNote, trPendingHead, type TrAct, type TrView } from "./translateview.ts";
+import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
-import { previewTargetOf } from "./ask-preview.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { BROWSER_OPS_DEFAULTS, BROWSER_TOOL_PATTERNS, browserOpsView, foldedSteps, markKeyword, type BrowserOpCard, type BrowserOpStep, type BrowserOpsSummary, type BrowserOpsThresholds } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -44,47 +41,18 @@ import { JiraPanel } from "./jira.ts";
 import { MailPanel } from "./mail.ts";
 import { MailConfirmDialog } from "./mailconfirm.ts";
 import type { MailConfirmFrame } from "./mail-shared.ts";
-import {
-  BLOCKED_KEY,
-  FAVORITES_KEY,
-  RECENT_HIDDEN_KEY,
-  loadMarketSet,
-  renderPluginMarket,
-  saveMarketSet,
-  type MarketActions,
-  type MarketDir,
-  type MarketSort,
-  type MarketTab,
-  type MarketViewState,
-} from "./pluginmarket.ts";
-import {
-  renderMcpMarket,
-  type McpCategory,
-  type McpDir,
-  type McpMarketActions,
-  type McpMarketState,
-  type McpSort,
-  type McpTab,
-} from "./mcpmarket.ts";
-import { checkName, freeName, secretVarName, serverNameFor } from "./mcpstore.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
-import { renderLogHead, renderLogPage, type SelfLog } from "./changelog.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
 import { BranchSheet } from "./branchsheet.ts";
-import { RepoPicker } from "./repopicker.ts";
 import { ReposSheet } from "./repossheet.ts";
-import { ReviewSheet } from "./review-sheet.ts";
-import { AutoRoundSheet, AutoSettingsSheet, CONV_EMPTY, convClean, convFromJson, convStoreKey, mergeTwinFindings, type AutoConventionsView, type AutoModelRef, type AutoRoundView, type AutoSettingsValues, type AutoStateView } from "./reviewauto.ts";
-import { PrSheet, type PrInfo } from "./pr-sheet.ts";
-import { HandoffSheet } from "./handoff-sheet.ts";
 import { SheetDialog } from "./sheet/dialog.ts";
 import { SlidesDialog } from "./slides/dialog.ts";
 import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./sheet/csv.ts";
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
-import { appendModelOptions, rememberReviewModel } from "./modelgroups.ts";
+import { appendModelOptions } from "./modelgroups.ts";
 import { compactSize, modelMultiplier, ModelSheet, sameModel, shortModelName, type ModelSheetHost } from "./model-sheet.ts";
 import { NewSessionSheet, WS_CREATE_DIR_CAP, type NewSessionHost } from "./new-session-sheet.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
@@ -97,56 +65,22 @@ import { defaultWorkflowState, evidenceChanged, mergeEvidence, parseWorkflowStat
 import { stepBundle } from "./workflow-artifacts.ts";
 import { mergeWorkflows, type SourcedWorkflow, type WorkflowOrigin } from "./workflow-edit.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
-import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
-import { ContextInsightsView } from "./context-insights.ts";
 import { Socket } from "./ws.ts";
-import {
-  fixPrompt as reviewFixPrompt,
-  fixPromptMany as reviewFixManyPrompt,
-  modeLabel,
-  repoFromUrl as reviewRepoFromUrl,
-  type FixContext as ReviewFixContext,
-  type PullRequest as ReviewPr,
-  renderReview,
-  reviewView,
-  runTarget,
-  type Mark as ReviewMark,
-  type OcrStatus as ReviewOcr,
-  type ReviewFinding,
-  type ReviewActions,
-  type ReviewMode,
-  type ReviewPanelInput,
-  type ReviewProgress,
-  type ReviewState,
-  type ReviewRun,
-} from "./review.ts";
 import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
 import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
-import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabRenameBox, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
+import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
 import { armFocus, consumeFocus, type PendingFocusState } from "./focusfollow.ts";
 import { openWsMenu, type WsMenuHandle } from "./wsmenu.ts";
 import { stickMenu } from "./menuplace.ts";
 import { newerTunnel } from "./tunnel-snapshot.ts";
-import {
-  WS_NAME_MAX,
-  cleanDirPath,
-  dirBaseName,
-  dropBlocker,
-  dropHint,
-  hasRowMembership,
-  renameIntent,
-  wsCreateAction,
-  wsNeighborsAfterDrop,
-  workspaceDeleteReason,
-  type DirResolution,
-} from "./wsmanage.ts";
-import { hitTest, keyMovePlan, keyShiftIndex, moveTo, planDrop, type DropHit } from "./drag.ts";
-import type { AskAnswer, AskQuestion, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import { WS_NAME_MAX, cleanDirPath, dirBaseName, dropBlocker, dropHint, hasRowMembership, wsCreateAction, wsNeighborsAfterDrop, workspaceDeleteReason, type DirResolution } from "./wsmanage.ts";
+import { moveTo } from "./drag.ts";
+import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
-import { appZoom, escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
+import { escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet, wfT } from "./workflow-graph-sheet.ts";
@@ -162,9 +96,8 @@ import {
   type SettingSource,
   type SettingsJson,
 } from "./settings-matrix.ts";
-import { paintSubagentsPage, type SubagentScan } from "./subagents.ts";
-import type { AcpDelegatePatch, AcpDelegateView } from "./subagents-acp.ts";
-import { applyLang, errText, fmtDate, fmtNum, fmtTime, getLang, type Lang } from "./i18n/index.ts";
+import { type SubagentScan } from "./subagents.ts";
+import { applyLang, errText, fmtDate, fmtNum, fmtTime, type Lang } from "./i18n/index.ts";
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
@@ -173,14 +106,23 @@ import { Shortcuts, type ShortcutsHost } from "./shortcuts.ts";
 import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 import { ArtifactsSheet, type ArtifactsHost } from "./artifacts-sheet.ts";
 import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
+import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
+import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from "./ext-manager.ts";
+import { ContextSheet, type ContextHost } from "./context-sheet.ts";
+import { AskDock, type AskDockHost } from "./ask-dock.ts";
+import { WsTree, type WsTreeHost } from "./ws-tree.ts";
+import { type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
+import { MAX_EDIT_BYTES } from "./file-editor.ts";
+import { FileEditor, type FileEditorHost } from "./file-editor.ts";
+import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
+import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
+import { type SettingsView } from "./settings-view.ts";
+import { resolveFromRoot } from "./settings-changelog.ts";
+import { ChangelogPage, type ChangelogHost } from "./settings-changelog.ts";
+import { SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
 
 type Tab = "sessions" | "chat" | "queue";
-
-/**
- * 评审模型按会话记的条数上限（D409）：切回某个会话还记得自己那个模型，一次页面见过的会话就那么多；
- * 会话删了没人来回收这条 Map，所以留个上限，超了丢最早挑的那条（那一次会话回落到默认模型）。
- */
-const REVIEW_MODEL_MEMORY = 200;
 
 /**
  * 点了「继续」之后多久内不再认第二次点击（D159）。`pi.status(running)` 回到页面之前按钮还亮着，
@@ -231,20 +173,6 @@ type QueueFocus = {
 
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
-/// `/api/changelog?scope=self` 的回包：`log` / `repo` 是 D195 后来由桥端结构化解析出来的，
-/// 旧桥只给 `text`（markdown），没有前两项就退回 markdown 画法。
-interface selfChangelogOut {
-  version?: string;
-  branch?: string;
-  commit?: string;
-  root?: string;
-  text?: string;
-  log?: SelfLog;
-  repo?: { owner: string; name: string } | null;
-  whatsnewSeen?: string;
-  whatsnewEnabled?: boolean;
-}
 
 interface ExecChildState {
   items: Item[];
@@ -386,8 +314,40 @@ export class App {
   private sessionReclaimEl: HTMLElement | null = null;
   /** #484：旧会话顶部的「已交给新会话」条（平时 hidden）。 */
   private handoffBannerEl: HTMLElement | null = null;
-  /** #484：交接进行到哪一步（interrupting/writing/forking/starting），子弹窗据此显示状态。 */
-  private handoffPhase: string | null = null;
+  /** context-sheet.ts */
+  /** #384：当前会话的组成日志（ctxlog 消息累积），面板数据源。留在 App：applyFrame 把 App 当 FrameView 直接写它。 */
+  private ctxLogs = new Map<string, CtxLine[]>();
+  private readonly ctxSheet = new ContextSheet(this.hostContextSheet());
+
+  private hostContextSheet(): ContextHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      get ctxLogs() { return app.ctxLogs; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      get currentId() { return app.currentId; },
+      flashToast: (...a) => this.flashToast(...a),
+      openFromList: (...a) => this.openFromList(...a),
+      openSubSheet: (...a) => this.openSubSheet(...a),
+      // dialog-geom: 转发 —— 上下文弹窗的 attachWindowGeom 在 context-sheet.ts 里接
+      overlay: (...a) => this.overlay(...a),
+      get policy() { return app.policy; },
+      get session() { return app.session; },
+      setSheet: (...a) => this.setSheet(...a),
+      get sheetKind() { return app.sheetKind; },
+      set sheetKind(v) { app.sheetKind = v; },
+      get sheetReturn() { return app.sheetReturn; },
+      set sheetReturn(v) { app.sheetReturn = v; },
+      get stats() { return app.stats; },
+      get subSheetKind() { return app.subSheetKind; },
+      get subSheetPaint() { return app.subSheetPaint; },
+      set subSheetPaint(v) { app.subSheetPaint = v; },
+      get usage() { return app.usage; },
+      wideBtn: (...a) => this.wideBtn(...a),
+    };
+  }
+
   /**
    * #484：这次离开当前会话是因为它刚被归档 —— 交接成功后桥收走旧会话就是这个形状。
    * 归档回声可能比 done 先到，那时 `currentId` 已经不再是它；done 到了就据此把页面接到新会话。
@@ -429,9 +389,56 @@ export class App {
    */
   private askAutoOpened = false;
   private askDockMuted = false;
-  /** 展开提问时写进 `--queue-w` 的宽度（答完还回去；用户中途拖过就不还了）。 */
-  private askWidth: string | null = null;
-  private askWidthBefore: string | null = null;
+  /** ask-dock.ts */
+  private readonly askDockUi = new AskDock(this.hostAskDock());
+
+  private hostAskDock(): AskDockHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get askAutoFolded() { return app.askAutoFolded; },
+      set askAutoFolded(v) { app.askAutoFolded = v; },
+      get askAutoOpened() { return app.askAutoOpened; },
+      set askAutoOpened(v) { app.askAutoOpened = v; },
+      get askDockMuted() { return app.askDockMuted; },
+      set askDockMuted(v) { app.askDockMuted = v; },
+      get askDrafts() { return app.askDrafts; },
+      get askFolded() { return app.askFolded; },
+      set askFolded(v) { app.askFolded = v; },
+      get askLost() { return app.askLost; },
+      set askLost(v) { app.askLost = v; },
+      get asks() { return app.asks; },
+      set asks(v) { app.asks = v; },
+      get chat() { return app.chat; },
+      get collapsed() { return app.collapsed; },
+      compact: (...a) => this.compact(...a),
+      composerPlaceholder: (...a) => this.composerPlaceholder(...a),
+      get composerText() { return app.composerText; },
+      set composerText(v) { app.composerText = v; },
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      get fails() { return app.fails; },
+      fillHintStatus: (...a) => this.fillHintStatus(...a),
+      fitComposer: (...a) => this.fitComposer(...a),
+      frameView: (...a) => this.frameView(...a),
+      go: (...a) => this.go(...a),
+      get lastAnsweredAsk() { return app.lastAnsweredAsk; },
+      set lastAnsweredAsk(v) { app.lastAnsweredAsk = v; },
+      noteDraft: (...a) => this.noteDraft(...a),
+      openPreview: (...a) => this.openPreview(...a),
+      renderPanes: (...a) => this.renderPanes(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      renderTabs: (...a) => this.renderTabs(...a),
+      renderTop: (...a) => this.renderTop(...a),
+      syncWorkflowHint: (...a) => this.syncWorkflowHint(...a),
+      get textarea() { return app.textarea; },
+      uiScale: (...a) => this.uiScale(...a),
+      get viewer() { return app.viewer; },
+    };
+  }
+
   private connected = false;
   private tab: Tab = "sessions";
   private queueTab: QueueTab = readQueueTab();
@@ -520,156 +527,43 @@ export class App {
   private mail: MailPanel | null = null;
   /** D264：AI 发信前的确认框。跟 MailPanel 分开：没开邮箱面板也得能弹。 */
   private mailConfirm: MailConfirmDialog | null = null;
-  // #651 代码评审：桥发来的状态 + 面板自己的那点选择（模式 / 对照分支 / 提交 / 模型）。
-  private reviewState: ReviewState | null = null;
-  /** 在跑的那几条，一条一份（D420：按 runId 认，不再「一个会话只有一份进度」）。 */
-  private reviewProgresses: ReviewProgress[] = [];
-  /**
-   * 这些 ref 现在各指向哪个提交（#741）：key 是记录里的 `to`。
-   *
-   * 桥在 `review.state` 帧里当**兄弟字段**发（不在 `state` 里 —— 那是盘上的形状）。
-   * 帧不带它的时候（标一条意见、清理历史这些）**保留上一次的**：那些帧只改 records，
-   * 不该把标弄消失。
-   */
-  private reviewTips: Record<string, string> = {};
-  /** 上面那张快照是什么时候拍的（桥的 `tipsAt`）：比某条记录还旧的快照不能拿来判过时。 */
-  private reviewTipsAt = 0;
-  /**
-   * 点「重新评审」之前「评什么」是什么样（#741）。
-   *
-   * 那个动作会先把这一格换成记录自己的范围再开跑；桥**异步**拒掉（`dup_pr` / `busy` 竞态、
-   * 断线）时，要把它恢复回来 —— 不然面板上那一格被一条旧记录静默改掉并落了盘。
-   * 开跑被接受（`review.started`）或已经恢复过就清掉。
-   */
-  private reviewRerunRestore: { mode: ReviewMode; pr: string; base: string; target: string } | null = null;
-  /** 那张快照拍摄时 HEAD 在哪条分支（桥的 `tipsBranch`）：`HEAD` 记录只跟同一条分支的 tip 比。 */
-  private reviewTipsBranch = "";
-  /**
-   * 桥说的「主检出」路径（`review.state.mainCheckout`）：`reviewRepoDir()` 可能是某条分支的
-   * worktree，而 `checkoutPathFor()` 判布局内外用的基准是主检出。面板要用同一个基准。
-   */
-  private reviewMainCheckout = "";
-  /** 「重新核对」等着结果：那颗钮先灰着（每点一下都是一次绕开缓存的 `ls-remote`）。 */
-  private reviewTipsBusy = false;
-  private reviewTipsTimer: number | null = null;
-  /** 一个会话同时最多几条（桥发来的上限）；缺省 2，跟桥上的 MAX_RUNS_PER_SESSION 对齐。 */
-  private reviewCap = 2;
-  private reviewOcr: ReviewOcr | null = null;
-  private reviewInstalling = false;
-  private reviewInstallLog: string[] = [];
-  private reviewError = "";
-  private reviewNotGit = false;
-  /** 默认「GitHub PR」：从 PR 里挑一个来评是主要用法。 */
-  private reviewMode: ReviewMode = "pr";
-  private reviewBase = "main";
-  private reviewTarget = "HEAD";
-  private reviewCommit = "";
-  private reviewPr = "";
-  private reviewPrQuery = "";
-  private reviewPrMenu = false;
-  private reviewSheet: ReviewSheet | null = null;
-  private reviewPrSheet: PrSheet | null = null;
-  /** 「PR 信息」dialog 的数据（按号缓存一次；点开时才拉）。 */
-  private reviewPrInfo: { number: number; info: PrInfo | null; error: string } = { number: 0, info: null, error: "" };
-  private reviewPrs: ReviewPr[] = [];
-  private reviewPrsLoading = false;
-  private reviewPrError = "";
-  private reviewPrsAsked = "";
-  private reviewPrsAt = 0;
-  /**
-   * 评审按哪个 gh 账号查 PR：多账号机器上「机器 gh 登的是谁」与「这个会话该用谁」常常不是
-   * 一个人，私有仓换个号就是 `Could not resolve to a Repository`（#17545）。
-   *
-   * 存的是**人显式选的那个**（`accounts.json` 的会话映射，空 = 跟随工作区）。实际查询用的是哪个
-   * 号在 `reviewAccountUsed` 里 —— 两者混用的话，下拉会永远停在具体账号上，「跟随工作区」选不中。
-   */
-  private reviewAccount = "";
-  /** 按当前设置**实际**用的号（会话 → 工作区 → 全局 → gh active）：只用来把号写给人看。 */
-  private reviewAccountUsed = "";
-  /** 能切到的账号（`githubApi.state()` 那份，带「有没有存 PAT」）。 */
-  private reviewAccounts: { login: string; pat: boolean }[] = [];
-  /** 上面那份是按哪个会话/目录问的：面板重画很频繁，不能每次都打一遍桥。 */
-  private reviewAccountsFor = "";
-  /** 本仓库在 GitHub 上的 `owner/name`（桥从 origin 认出来的），用来比对粘贴的链接。 */
-  private reviewRemoteRepo = "";
-  /**
-   * #666：这一次的 PR 号是从**哪张链接卡**来的（`owner/name`）。桥拿它拒掉别仓的号。
-   * 手输、从 PR 列表里选、切范围都算「人自己决定的号」，当场清掉（`clearReviewExpectRepo()`）。
-   */
-  private reviewExpectRepo = "";
-  /**
-   * 这一次**我们**点的「开始评审」各自换来的 runId（D420：一次可能开两条，所以是一个集合）。
-   * 只有这里面的跑完才弹提示 —— 别的页签发起的别来抢话。
-   */
-  private reviewPendingRuns = new Set<string>();
-  /**
-   * 「完整详情」浮层现在看的是哪一次评审（`ReviewRun.id`，空串 = 没开浮层，按最新那一次算）。
-   * 记录卡不再是入口（D429）：点卡底那颗「完整详情」把它设成那张卡的那一次，关掉浮层就清空。
-   */
-  private reviewFocus = "";
-  /** 本会话的「评什么」已经从盘上恢复过没有（每个会话只恢复一次）。 */
-  private reviewPickRestored = "";
-  /** 上一次真发出去的「评什么」（JSON）：一样的就不再发，敲字/重画不会把状态文件反复重写。 */
-  private reviewPickSent = "";
-  private reviewToasted = new Set<string>();
-  /** `会话id|cwd`：变了就把面板状态清空（评审按会话分开）。 */
-  private reviewSessionKey = "";
-  /** 当前会话的自动评审（D462）。桥按会话存一份，切会话时重新问一次。 */
-  private reviewAuto: AutoStateView | null = null;
-  /** 每个会话的自动评审状态：切会话时面板按它换卡片（「评审中 / 评审通过」徽标那一版没做，见 D462 第 20 条）。 */
-  private reviewAutoStates = new Map<string, AutoStateView>();
-  private autoSettings: AutoSettingsSheet | null = null;
-  /** 同一个会话里再打开设置时接着上次填的值（刷新页面就没了，与 D409 的模型口径一致）。 */
-  private autoSettingsLast: AutoSettingsValues | null = null;
-  private autoRoundSheet: AutoRoundSheet | null = null;
-  private autoRoundNo = 0;
-  /** 用户在自动评审跑着时按了发送、并在确认框里选了「接管」：这一下不再弹第二次。 */
-  private autoTakeover = false;
-  /** 编辑自动评审后等桥回一帧：回执到了才说「已更新」，别抢在保存前报成功。 */
-  private autoUpdatePending: { sessionId: string; id: string } | null = null;
-  /** 保存回执的超时定时器：回执到了要清掉，别留一个 10 秒后才跑的空回调。 */
-  private autoUpdateTimer: number | null = null;
-  /** 定时补问一次：页面重连后没人触发重画时，光靠 render 里的自愈等不到下一次重画。 */
-  private reviewRetryTimer: number | null = null;
-  /**
-   * 评审用的模型，**按会话记**（`会话id → provider/id`）。它是「这个会话拿什么去评」，跟号、范围、
-   * 分支一样属于会话：A 里挑过的模型不许被 B 挑的顶掉，切回 A 还是 A 自己那个（D404 第 2 条据此改）。
-   * 只活在这一次页面里 —— 刷新后回「默认模型」，不落 localStorage（那是「这台机器」的偏好，不是会话的）。
-   * 条数有上限，见 `REVIEW_MODEL_MEMORY`。
-   */
-  private reviewModels = new Map<string, string>();
-  private get reviewModel(): string {
-    return this.reviewModels.get(this.currentId ?? "") ?? "";
+  /** review-panel.ts */
+  private readonly review = new ReviewPanel(this.hostReviewPanel());
+
+  private hostReviewPanel(): ReviewHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      get branchSheet() { return app.branchSheet; },
+      set branchSheet(v) { app.branchSheet = v; },
+      closeModal: (...a) => this.closeModal(...a),
+      get collapsed() { return app.collapsed; },
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      flashToast: (...a) => this.flashToast(...a),
+      ghCardActions: (...a) => this.ghCardActions(...a),
+      get ghSetup() { return app.ghSetup; },
+      get git() { return app.git; },
+      get githubPanel() { return app.githubPanel; },
+      get githubRepoAsked() { return app.githubRepoAsked; },
+      get githubRepos() { return app.githubRepos; },
+      get models() { return app.models; },
+      get modelSheet() { return app.modelSheet; },
+      newSessionWith: (...a) => this.newSessionWith(...a),
+      openFromList: (...a) => this.openFromList(...a),
+      // dialog-geom: 转发 —— 评审相关弹窗的 attachWindowGeom 在 review-panel.ts 里接
+      overlay: (...a) => this.overlay(...a),
+      prefill: (...a) => this.prefill(...a),
+      get queueTab() { return app.queueTab; },
+      refreshGit: (...a) => this.refreshGit(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      selectQueueTab: (...a) => this.selectQueueTab(...a),
+      get session() { return app.session; },
+      togglePane: (...a) => this.togglePane(...a),
+    };
   }
-  private set reviewModel(model: string) {
-    const key = this.currentId;
-    if (!key) return; // 没会话就没有「这个会话的模型」，别落到空 key 上
-    // 先删再塞：重新插入 = 记成最近用过的那条（Map 保留插入顺序，下面按它丢最早的）。
-    this.reviewModels.delete(key);
-    if (!model) return;
-    this.reviewModels.set(key, model);
-    while (this.reviewModels.size > REVIEW_MODEL_MEMORY) {
-      const oldest = this.reviewModels.keys().next().value;
-      if (oldest === undefined) break;
-      this.reviewModels.delete(oldest);
-    }
-  }
-  private reviewRefs: string[] = [];
-  private reviewAsked = "";
-  /** 上一次向桥要过自动评审状态的会话（按会话判重，见 `askAuto`）。 */
-  private autoAsked = "";
-  /** 桥算出来的仓库根（页面只给 cwd）；帧用它做过滤。 */
-  private reviewRepo = "";
-  /**
-   * 「评审仓库」：人从子目录里挑的那个仓库根（`review.pinned` 帧的 `dir`）。空串 = 跟着会话目录走。
-   * 它在**桥上**按会话落盘（`review/pins/<session>.json`），所以刷新、换页签、重启桥都还在；
-   * 页面这边只跟着帧走，别自己猜。
-   */
-  private reviewPin = "";
-  /** 仓库选择器：同时只开一扇。 */
-  private reviewPicker: RepoPicker | null = null;
-  /** `reviewRefs` 是按哪个目录拉回来的：换了仓库要重拉（不然那几格留着上一个仓库的分支）。 */
-  private reviewRefsFor = "";
+
   private models: ModelInfo[] = [];
   /** D150：目录是两段式（快的先到、带扩展的补上），所以记住最近一次失败原因与「什么时候问过」。 */
   private modelsError = "";
@@ -785,12 +679,6 @@ export class App {
   /** Session whose claim is in flight: spawning pi takes a few seconds. */
   private claiming: string | null = null;
   private usage: { contextTokens: number | null; contextWindow: number | null } = { contextTokens: null, contextWindow: null };
-  /** #384：当前会话的组成日志（ctxlog 消息累积），面板数据源。 */
-  private ctxLogs = new Map<string, CtxLine[]>();
-  /** #384：Context 面板实例；关闭 sheet 时一起丢掉，展开状态不跨会话。 */
-  private contextPanel: ContextPanel | null = null;
-  /** 设置 → 工具 → 上下文洞察（跨会话）。 */
-  private contextInsights: ContextInsightsView | null = null;
   /** #484：当前会话解析后的两条阈值（会话 > 项目 > 全局，再按当前窗口夹取）。 */
   private policy: CtxPolicy | null = null;
   /** Extension status lines / widgets / title for the current session (#18). */
@@ -844,31 +732,56 @@ export class App {
   private settingsOnlyOverrides = false;
   /** #212 子代理页：进 tab 时问一次盘的结果，以及这一页自己的 scope（不是第三个 settings scope）。 */
   private subagentsScan: SubagentScan | null = null;
-  private subagentsScanFor = "";
-  private subagentsScope: "global" | "project" = "global";
-  /**
-   * #215 acp_delegate 那一半：写的是 billion-context 的配置文件，与上面 settingsView 无关。
-   * `subagentsAcpLoadError` 是「连文件都没读到」（RPC 自己失败），与回包里的 `view.error`
-   * （文件读不懂）分开存，前者时整片只剩错误 + 重试。
-   */
-  private subagentsAcp: AcpDelegateView | null = null;
-  private subagentsAcpLoadError: { path: string; message: string } | null = null;
-  private subagentsAcpSaveError: string | null = null;
-  private subagentsAcpSaving = false;
+  /** settings-subagents.ts */
+  private readonly subagentsPage = new SubagentsPage(this.hostSubagentsPage());
+
+  private hostSubagentsPage(): SubagentsHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get deps() { return app.deps; },
+      get depsAt() { return app.depsAt; },
+      get depsLoading() { return app.depsLoading; },
+      loadDeps: (...a) => this.loadDeps(...a),
+      get models() { return app.models; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      paintSettingsJson: (...a) => this.paintSettingsJson(...a),
+      get session() { return app.session; },
+      get settingsView() { return app.settingsView; },
+      get subagentsScan() { return app.subagentsScan; },
+      set subagentsScan(v) { app.subagentsScan = v; },
+      flashSettings: (...a) => this.flashSettings(...a),
+      sheetKind: () => this.sheetKind,
+      settingsTab: () => this.settingsTab,
+    };
+  }
+
   /**
    * D161: 设置面板底部那块「把现有会话也改掉」。`permDefaultsFor` 是已经问过桥的 cwd key
    * （空串 = 全局页），这样重绘不会一直重问同一个问题。
    */
   private permDefaults: { cwd: string | null; mode: string; source: string; path: string | null; total: number } | null = null;
   private permDefaultsFor: string | null = null;
-  /** `#89` 口令页：桥报的那一份快照（null = 还没读到，或刚被别的页面改掉而作废）。 */
-  private passphraseView: PassphraseView | null = null;
-  /** 明文只写在 `••••••••` 和真值之间切，拷走值仍要过 `passphrase.get` 那道门。 */
-  private passphraseShown = false;
-  /** 输入框里的草稿；重画（回执、广播）不能把它抹掉。 */
-  private passphraseDraft = "";
-  /** 「随机生成一个」刚给的候选值（同一个字符串也在草稿里），用来让人先看清再保存。 */
-  private passphraseFresh: string | null = null;
+  /** settings-passphrase.ts */
+  private readonly passphrasePage = new PassphrasePage(this.hostPassphrasePage());
+
+  private hostPassphrasePage(): PassphraseHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      flashSettings: (...a) => this.flashSettings(...a),
+      get me() { return app.me; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      get stepUntil() { return app.stepUntil; },
+      sheetKind: () => this.sheetKind,
+      settingsTab: () => this.settingsTab,
+    };
+  }
+
   /** D120 / #77：`runtime.stats` 的最后一帧；null = 还没问过（「读取中…」）。 */
   private runtimeStats: RuntimeStats | null = null;
   /** D120 / #80：「全部休眠」的最后一次回执（null = 这次打开面板还没按过）。 */
@@ -882,10 +795,37 @@ export class App {
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
   /** D81 扩展 manager state. #290: 只有 `chrome` 一份真源（扩展开关就是 `chrome.ext`），没有旧布尔。 */
   private uiPrefs: PageUiPrefs = { chrome: {}, labels: true, panelTabs: {} };
-  private extUpdates = 0;
-  private extTab: "installed" | "ext" | "mcp" | "market" = "ext";
-  private extInv: ExtInventory | null = null;
-  private extInvLoading = false;
+  /** ext-manager.ts */
+  private readonly extMgr = new ExtManager(this.hostExtManager());
+
+  private hostExtManager(): ExtManagerHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get cliOps() { return app.cliOps; },
+      get cliRun() { return app.cliRun; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      get currentId() { return app.currentId; },
+      flashSettings: (...a) => this.flashSettings(...a),
+      flashToast: (...a) => this.flashToast(...a),
+      get me() { return app.me; },
+      opFor: (...a) => this.opFor(...a),
+      opLabel: (...a) => this.opLabel(...a),
+      // dialog-geom: 转发 —— 扩展管理器与市场弹窗的 attachWindowGeom 在 ext-manager.ts 里接
+      overlay: (...a) => this.overlay(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      piCli: (...a) => this.piCli(...a),
+      get session() { return app.session; },
+      setSheet: (...a) => this.setSheet(...a),
+      get settingsTab() { return app.settingsTab; },
+      get sheet() { return app.sheet; },
+      get sheetKind() { return app.sheetKind; },
+      set sheetKind(v) { app.sheetKind = v; },
+    };
+  }
+
   /** “本项目需要”那一块（/api/deps）：pi 版本 + 四个扩展。null = 还没问到。 */
   private deps: DepsReport | null = null;
   private depsLoading = false;
@@ -893,52 +833,9 @@ export class App {
   private depsError: string | null = null;
   /** 上一次问的时刻（成功或失败都算）：30 秒内不重复问，免得每次重画都 spawn 一次 pi list。 */
   private depsAt = 0;
-  /** D113: a 「联网检查更新」 request is in flight (drives the spinner and the 「检查中…」 tags). */
-  private extCheckLoading = false;
-  /** An inventory was asked for while one was still streaming; re-ask when it lands. */
-  private extReloadPending = false;
-  private extStore: { query: string; limit: number; items: StorePkg[] | null; error?: string; inflight?: string | null } = { query: "", limit: 250, items: null };
-  /** 插件市场（照 dshmarket 重画）：内层页签 / 分类 / 排序 / 收藏与屏蔽都只存在本机。 */
-  private marketTab: MarketTab = "discover";
-  private marketCategory = "all";
-  private marketSort: MarketSort = "downloads";
-  private marketDir: MarketDir = "desc";
-  private marketOnlyInstalled = false;
-  private marketVisible = 30;
-  private marketFavorites: Set<string> = loadMarketSet(FAVORITES_KEY);
-  private marketBlocked: Set<string> = loadMarketSet(BLOCKED_KEY);
-  private marketQueryTimer: ReturnType<typeof setTimeout> | null = null;
-  private marketRecentHidden = (() => {
-    try {
-      return localStorage.getItem(RECENT_HIDDEN_KEY) === "1";
-    } catch {
-      return false;
-    }
-  })();
-  private mcpStore: { query: string; limit: number; items: StoreMcpItem[] | null; error?: string; building?: boolean; starsComplete?: boolean; hasToken?: boolean; truncated?: boolean; inflight?: string | null } = { query: "", limit: 100, items: null };
-  private mcpCategory: McpCategory = "all";
-  private mcpSort: McpSort = "stars";
-  private mcpDir: McpDir = "desc";
-  private mcpVisible = 30;
-  private mcpTab: McpTab = "discover";
-  private mcpQueryTimer: ReturnType<typeof setTimeout> | null = null;
-  private extScope: "global" | "project" = "global";
-  private extArm: { key: string; until: number } | null = null;
-  private extDirty = false;
-  private mcpForm: { name: string; option: number; values: Record<string, string>; exposure: string; description: string; local: boolean; item: string } | null = null;
-  private extVars: string[] = [];
-  private extButton: HTMLButtonElement | null = null;
-  /** D248: 局域网市场的列表 / 发布来源 / 写操作回执。 */
-  private lanMarket: { items: LanMarketItem[]; peers: LanMarketPeer[]; self: { nodeId: string; nickname: string; hostname: string } | null; generatedAt: number; truncated?: boolean; error?: string; loading?: boolean; inflight?: string | null } = { items: [], peers: [], self: null, generatedAt: 0 };
-  private lanSources: { skills: LanMarketSource[]; extensions: LanMarketSource[]; mcp: LanMarketSource[]; loaded?: boolean; inflight?: string | null } = { skills: [], extensions: [], mcp: [] };
-  private lanPublish: { kind: "installed" | "zip"; source: string; id: string; name: string; category: string; description: string; version: number; scope: "global" | "project"; file: File | null } | null = null;
-  private lanBusy: string | null = null;
-  private lanProgress: string | null = null;
   /** #290：下沿那一行与另外三颗，`paintComposerChrome()` 只改它们的 `hidden`，不重建。 */
   private hintTools: HTMLElement | null = null;
   private skillButton: HTMLButtonElement | null = null;
-  /** #384：下沿「上下文」按钮，`paintComposerChrome()` 只改 `hidden`。 */
-  private contextBtn: HTMLButtonElement | null = null;
   private attachButton: HTMLButtonElement | null = null;
   private cliRun: { runId: string | null; op: string; out: string; code: number | null | undefined; error?: string } | null = null;
   /**
@@ -1034,15 +931,48 @@ export class App {
   private wsRenameDraft = "";
   private wsRenameFocus = false;
   private wsRenameCaret: number | null = null;
-  /**
-   * #277 横条标签改名：浮层挂在 body 上（不进标签槽，不撑高整行），这里只留组 id 与输入框。
-   * `away` 是捕获阶段的 pointerdown：点浮层外面就等于提交。
-   */
-  private wsTabRename: { id: string; input: HTMLInputElement; away: (ev: PointerEvent) => void } | null = null;
+  /** ws-tree.ts */
+  private readonly wsTree = new WsTree(this.hostWsTree());
+
+  private hostWsTree(): WsTreeHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get dragId() { return app.dragId; },
+      set dragId(v) { app.dragId = v; },
+      get dragPool() { return app.dragPool; },
+      set dragPool(v) { app.dragPool = v; },
+      get dragScope() { return app.dragScope; },
+      get dropLine() { return app.dropLine; },
+      set dropLine(v) { app.dropLine = v; },
+      get els() { return app.els; },
+      expandWs: (...a) => this.expandWs(...a),
+      get filter() { return app.filter; },
+      flashToast: (...a) => this.flashToast(...a),
+      get manage() { return app.manage; },
+      set manage(v) { app.manage = v; },
+      matchesFilter: (...a) => this.matchesFilter(...a),
+      get pendingFocus() { return app.pendingFocus; },
+      set pendingFocus(v) { app.pendingFocus = v; },
+      projectNameOf: (...a) => this.projectNameOf(...a),
+      renderSessions: (...a) => this.renderSessions(...a),
+      get sessions() { return app.sessions; },
+      get workspaces() { return app.workspaces; },
+      get wsPopBody() { return app.wsPopBody; },
+      get wsRenameDraft() { return app.wsRenameDraft; },
+      set wsRenameDraft(v) { app.wsRenameDraft = v; },
+      get wsRenameFocus() { return app.wsRenameFocus; },
+      set wsRenameFocus(v) { app.wsRenameFocus = v; },
+      get wsRenameId() { return app.wsRenameId; },
+      set wsRenameId(v) { app.wsRenameId = v; },
+      socketStatus: () => this.socket.status,
+    };
+  }
+
   /** #277 两下规则：上一次点击落在哪颗、什么时候；第二下落在同一颗且够快才进编辑。 */
   private tabClickLast: { id: string; at: number } | null = null;
-  /** #277 桥不回声：发出改名后等下一份快照确认；名字没变回来就说一声（原值本来就没被改过）。 */
-  private wsRenameAck: { id: string; name: string; timer: number } | null = null;
   /** 组头的 ⋯ 菜单最多一张；树重画前先关掉它（锚点要被换掉）。 */
   private wsMenu: WsMenuHandle | null = null;
   /** 点了「新建工作区」：等桥把新组广播回来，就立刻进改名态（组的 id 只有桥知道）。 */
@@ -1089,7 +1019,7 @@ export class App {
       get foldsFrozen() { return app.foldsFrozen; },
       set foldsFrozen(v) { app.foldsFrozen = v; },
       get me() { return app.me; },
-      openContextInsightSheet: (...a) => this.openContextInsightSheet(...a),
+      openContextInsightSheet: (...a) => this.ctxSheet.openContextInsightSheet(...a),
       openSettingsSheet: (...a) => this.openSettingsSheet(...a),
       paintConsoleFolds: (...a) => this.paintConsoleFolds(...a),
       paintRegionScales: (...a) => this.paintRegionScales(...a),
@@ -1222,8 +1152,8 @@ export class App {
     (frame) => this.socket.send(frame),
     () => this.onGhSetupChanged(),
     () => {
-      this.reviewAccountsFor = "";
-      this.loadReviewAccounts();
+      this.review.reviewAccountsFor = "";
+      this.review.loadReviewAccounts();
     },
   );
   /** 预览历史，按会话分开（D63）：关预览保留、刷新页面清空、切会话各自一份。 */
@@ -1233,7 +1163,6 @@ export class App {
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
   private dragPool: HTMLElement | null = null;
-  private dragCleanup: (() => void) | null = null;
   /** #102 键盘等价的焦点跟随：Alt+方向键 / 折叠组之后，重画完把焦点还给那张卡 / 那个组头。
    *  pending 带消费预算（见 `focusfollow.ts`）：一次键盘动作连来的几条重画各还一次，预算见底即清，
    *  之后的普通重画（改名、收推送…）不再抢焦点。 */
@@ -1244,18 +1173,22 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
+    this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
+    this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
+    this.msgRouter.add((msg) => this.review.handleMsg(msg));
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
     this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
-    this.loadAskDrafts();
+    this.askDockUi.loadAskDrafts();
     this.build();
     this.wire();
     // A pending question card in the transcript jumps to the composer panel; the card itself has
     // no reference to the app and must not gain one.
-    window.addEventListener("pi-ask-open", () => this.focusAsk());
+    window.addEventListener("pi-ask-open", () => this.askDockUi.focusAsk());
     window.addEventListener("pagehide", () => this.noteDraft());
     window.addEventListener("pi-preview", (ev) => {
       const path = (ev as CustomEvent<{ path?: string }>).detail?.path;
@@ -1662,8 +1595,8 @@ export class App {
     // 只负责转发：这一页还认不认（`before` 是不是当前 `topId`）由 ChatView 自己判断。
     this.chat.onLoadOlder = (before) => this.socket.send({ type: "history.before", sessionId: this.currentId, before });
     // D190: 折叠态的提问条 —— 上滑读历史就收成一行，回到底部再展开。
-    this.chat.onScrollUp = () => this.foldAskForReading();
-    this.chat.onSettleBottom = () => this.unfoldAskAtBottom();
+    this.chat.onScrollUp = () => this.askDockUi.foldAskForReading();
+    this.chat.onSettleBottom = () => this.askDockUi.unfoldAskAtBottom();
     this.wireGrip(gripL, "sessions");
     this.wireGrip(gripR, "queue");
   }
@@ -1887,7 +1820,7 @@ export class App {
     }
     this.renderPanes();
     this.renderTop();
-    if (side === "queue") this.renderAsks();
+    if (side === "queue") this.askDockUi.renderAsks();
   }
 
   private leftText(deadline: number): string {
@@ -2035,7 +1968,7 @@ export class App {
         paneFrame = 0;
         this.syncCompact();
         this.renderPanes();
-        this.syncViewerBesideAsk();
+        this.askDockUi.syncViewerBesideAsk();
         // #316: the composer's cap switched between half and 40% of the pane. A width-only change
         // does not resize the pane, so the pane's ResizeObserver never fires and the box would keep
         // the old cap.
@@ -2043,7 +1976,7 @@ export class App {
         // 顶栏布局跟着壳 / 紧凑模式变；虽已没有「宽度决定默认」的规则，重算一次仍是最省心的。
         this.paintChrome();
         // 右栏宽度是按布局宽算的 px（D189），跨过断点或改窗口大小都得重算。
-        if (this.asks.length) this.syncAskDock();
+        if (this.asks.length) this.askDockUi.syncAskDock();
       });
     });
     this.renderAll();
@@ -2094,7 +2027,7 @@ export class App {
   }
 
   private persistDrafts(): void {
-    this.saveAskDrafts();
+    this.askDockUi.saveAskDrafts();
     // Text + paste blocks only: pasted images are too big for localStorage and are kept in memory for this tab.
     const keep = [...this.drafts]
       .filter(([, d]) => d.text.trim() || d.pastes.length)
@@ -2118,7 +2051,7 @@ export class App {
     this.switchDraft(id);
     this.currentId = id;
     // 换会话了：上一个会话的「等保存回执」不能跨过来误弹。
-    this.autoUpdatePending = null;
+    this.review.autoUpdatePending = null;
     // D374：打开会话就归它所在的那一组 —— 页面记的空工作区让位（否则横杠会晚一拍才跟上）。
     this.setSelectedWs(null);
     if (this.sessionReclaimId !== id && this.sessionReclaimEl) this.sessionReclaimEl.hidden = true;
@@ -2198,7 +2131,7 @@ export class App {
         this.renderApprovals();
         break;
       case "asks":
-        this.renderAsks();
+        this.askDockUi.renderAsks();
         break;
       case "queue":
         this.renderQueue();
@@ -2222,7 +2155,7 @@ export class App {
         this.fillModelChip();
         break;
       case "context":
-        this.paintContextIfOpen();
+        this.ctxSheet.paintContextIfOpen();
         break;
       case "top":
         this.renderTop();
@@ -2312,11 +2245,11 @@ export class App {
         if (typeof (msg.webBuildId ?? msg.buildId) === "string") this.checkBuild(String(msg.webBuildId ?? msg.buildId));
         // D113: a dropped socket mid-stream would leave the ⟳ spinning forever (the flags gate the
         // next request), so a fresh connection forgets them and asks again.
-        this.extInvLoading = false;
-        this.extCheckLoading = false;
-        if (this.extReloadPending || this.sheetKind === "ext") {
-          this.extReloadPending = false;
-          this.loadExtInventory();
+        this.extMgr.extInvLoading = false;
+        this.extMgr.extCheckLoading = false;
+        if (this.extMgr.extReloadPending || this.sheetKind === "ext") {
+          this.extMgr.extReloadPending = false;
+          this.extMgr.loadExtInventory();
         }
         if (Array.isArray(msg.notes)) this.setNotes(msg.notes as Note[]);
         // #86：断线重连时桥可能重启过，随手问的对话可能已经没了——重新问一次桥，它说什么就是什么。
@@ -2347,12 +2280,12 @@ export class App {
         //
         // 放在 renderAll() 之前：renderReviewPanel() 会检查 `!reviewOcr` 并挂一次 2.5 秒重试，
         // 这样新脑的 ocr 帧丢了也有人补问。旧脑的 ocr 不能留：它会让上面的检查误以为已经收到。
-        if (this.currentId && this.reviewAsked) {
-          const reviewDir = this.reviewDir();
+        if (this.currentId && this.review.reviewAsked) {
+          const reviewDir = this.review.reviewDir();
           if (reviewDir) {
-            this.reviewOcr = null;
+            this.review.reviewOcr = null;
             // force：这是新连接 / 新脑，同一目录也得再问一遍，不能沿用上一代的去重状态。
-            this.askReview(reviewDir, true);
+            this.review.askReview(reviewDir, true);
           }
         }
         this.renderAll();
@@ -2379,7 +2312,7 @@ export class App {
             this.switchDraft(nextId);
           }
           this.currentId = nextId;
-          this.autoUpdatePending = null;
+          this.review.autoUpdatePending = null;
           // D374：有会话就有归属 —— 页面记的空工作区让位（新建的会话也是从这条帧进来的，
           // 它不走 `openSession()`，所以这一句不能只写在那边）。
           this.setSelectedWs(null);
@@ -2616,8 +2549,8 @@ export class App {
         this.policy = (msg.policy as CtxPolicy | null) ?? this.policy;
         if (msg.error) this.flashToast(policyErrorText(msg.error), true, 6000);
         this.fillModelChip();
-        this.paintContextIfOpen();
-        this.paintPolicySheetIfOpen();
+        this.ctxSheet.paintContextIfOpen();
+        this.ctxSheet.paintPolicySheetIfOpen();
         break;
       case "handoff.state": {
         const phase = String(msg.phase ?? "");
@@ -2629,11 +2562,11 @@ export class App {
         // 那张「交接进行中」的子弹窗不能因此永远留在屏幕上。
         if (phase === "done" || phase === "failed") {
           this.leftForArchiveId = null;
-          this.handoffPhase = null;
+          this.ctxSheet.handoffPhase = null;
           this.closeSubSheet();
         } else if (mine) {
-          this.handoffPhase = phase;
-          this.paintHandoffSheetIfOpen();
+          this.ctxSheet.handoffPhase = phase;
+          this.ctxSheet.paintHandoffSheetIfOpen();
         }
         if (phase === "done" && msg.newId) {
           // 别的会话的交接不把用户拽走；但页面已经被归档回声带进空态（currentId=null）时，
@@ -2696,7 +2629,7 @@ export class App {
         // ctx.ui.setEditorText: the extension replaces what is in the editor, like in the terminal.
         if (msg.sessionId !== this.currentId) break;
         this.composerText = "";
-        this.putInComposer(String(msg.text ?? ""));
+        this.askDockUi.putInComposer(String(msg.text ?? ""));
         break;
       }
       case "settings": {
@@ -2736,34 +2669,6 @@ export class App {
         if (this.sheetKind === "settings") this.paintSettings();
         break;
       }
-      // ---------------------------------------------------------------- 口令（#89）
-      case "passphrase":
-        this.passphraseView = { value: typeof msg.value === "string" ? msg.value : null, dir: String(msg.dir ?? "") };
-        this.passphraseShown = false;
-        if (msg.saved === true) {
-          this.passphraseDraft = "";
-          this.passphraseFresh = null;
-          // 已登录的设备不会被踢：cookie 用另一把 secret 签名，改口令只让旧口令进不来。
-          this.flashSettings(tr("已保存：旧口令立刻失效，已经登录的浏览器不用重新登录。"));
-        }
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") this.paintSettings();
-        break;
-      case "passphrase.suggest":
-        this.passphraseFresh = String(msg.value ?? "");
-        this.passphraseDraft = this.passphraseFresh;
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") this.paintSettings();
-        break;
-      case "passphrase.changed":
-        // 只收到「变了」：明文得按各自的 step-up 门槛重新取，不能从广播里白拿。
-        this.passphraseView = null;
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") {
-          this.askPassphrase();
-          this.paintSettings();
-        }
-        break;
-      case "passphrase.error":
-        this.flashSettings(String(msg.message ?? tr("保存失败")), true);
-        break;
       case "attendance.reminder":
         this.showAttendanceReminder(String(msg.title ?? tr("加班申请提醒")), String(msg.body ?? ""), String(msg.tag ?? ""));
         break;
@@ -2829,186 +2734,6 @@ export class App {
         window.open(String(msg.url), "_blank", "noopener");
         break;
       }
-      // ------------------------------------------------ 代码评审（#651）
-      case "review.auto": {
-        // D462：一条自动评审的整份状态（桥每次迁移都会广播；页面只负责画）。
-        const sessionId = String(msg.sessionId ?? "");
-        const state = (msg.state ?? null) as AutoStateView | null;
-        if (state) this.reviewAutoStates.set(sessionId, state);
-        else this.reviewAutoStates.delete(sessionId);
-        const updateId = String(msg.updateId ?? "");
-        const ack = this.autoUpdatePending;
-        if (msg.error) {
-          // 只有本次 update 的回执才清掉 pending；别的广播 / 别的请求出错不能替它收尾。
-          if (ack && ack.sessionId === sessionId && updateId && ack.id === updateId) this.clearAutoUpdate();
-          this.flashToast(String(msg.error), true, 8000);
-        }
-        // 桥每次状态迁移都会广播 review.auto；必须用 updateId 认出「这是 update 的回执」，
-        // 否则跑着的任意一轮推进都会被当成保存成功。
-        if (ack && ack.id === updateId && ack.sessionId === sessionId && sessionId === this.currentId && !msg.error) {
-          this.clearAutoUpdate();
-          this.flashToast(tr("已更新后续轮次"), false, 4000);
-        }
-        if (sessionId === this.currentId) {
-          const before = this.reviewAuto?.status ?? "";
-          this.reviewAuto = state;
-          // 「刚接管过」这个标记只在**新起一条**（变回 running）时清：以前任何 status 变化都清，
-          // 接管那一句刚发出去、帧把 running → paused 写回来，之后再变一次就把标记静默抹掉，
-          // 下一条消息又会被拦下来问一遍 —— 拦不拦取决于帧到达的时序。
-          if (state?.status === "running" && before !== "running") this.autoTakeover = false;
-          this.syncAutoRoundSheet();
-          // 全屏评审浮层里画的也是这张自动评审卡：别的评审帧都刷它，这一帧不刷就会停在上一次的状态。
-          this.syncReviewSheet();
-          if (this.queueTab === "review") this.renderQueue();
-        }
-        break;
-      }
-      case "review.state": {
-        const dir = this.reviewDir();
-        // 评审按会话分开存：别的会话的帧不许动这一个（以前只按仓库分，切会话还看得到上一份）。
-        const session = String(msg.sessionId ?? "");
-        if (session && this.currentId && session !== this.currentId) break;
-        // 「评审仓库」变了：先把这一份清零，下面这帧就是新仓库的（顺序反过来就会把旧的留在屏幕上）。
-        if (typeof msg.pinned === "string") this.applyReviewPin(msg.pinned);
-        // 帧可能来自「刚才那个目录」（换仓库那一下还在路上的）：只认当前这个。
-        const want = this.reviewRepo || this.reviewPin || dir;
-        if (msg.dir && want && String(msg.dir) !== want && String(msg.dir) !== dir) break;
-        if (msg.error) {
-          this.reviewError = errText(msg);
-          // 「重新评审」被桥拒了（`dup_pr` / `busy` / 别的）：把「评什么」还给点之前的样子。
-          this.restoreRerunPick();
-          this.reviewState = null;
-          this.reviewProgresses = [];
-          this.reviewTips = {};
-          this.reviewTipsAt = 0;
-          this.reviewTipsBranch = "";
-          this.reviewNotGit = msg.code === "not_git";
-          if (this.queueTab === "review") this.renderQueue();
-          break;
-        }
-        this.reviewError = "";
-        this.reviewNotGit = false;
-        if (msg.dir) this.reviewRepo = String(msg.dir);
-        this.reviewState = (msg.state ?? null) as ReviewState | null;
-        this.reviewProgresses = Array.isArray(msg.progresses) ? (msg.progresses as ReviewProgress[]) : [];
-        // #741：tips 是帧的兄弟字段（不在 `state` 里）。规则就两条：
-        // 带了就**整份替换**（桥每次给的都是那一刻的完整快照，`{}` 也算一份）；
-        // 不带（标意见 / 清理历史 / 停一条这些只改记录的帧）就保留上一次的 ——
-        // 那些帧不该把「有新提交」那颗标弄消失。
-        if (msg.tips && typeof msg.tips === "object") {
-          this.reviewTips = msg.tips as Record<string, string>;
-          this.reviewTipsAt = Number(msg.tipsAt) || 0;
-          this.reviewTipsBranch = String(msg.tipsBranch ?? "");
-        }
-        if (Number(msg.cap) > 0) this.reviewCap = Number(msg.cap);
-        // 老桥不发这一格：空着就退回 `reviewRepoDir()`（见 `reviewConvRoot()`）。
-        if (typeof msg.mainCheckout === "string") this.reviewMainCheckout = msg.mainCheckout;
-        // 盘上记的「评什么」：只在本会话头一份状态到达时恢复（以后以界面为准）。
-        this.applyReviewPick();
-        // 跑完的那一条自己收尾，**不动焦点**：你正看着 A 的时候 B 跑完，别把你从 A 上拽走（D420）。
-        this.announceReviewDone();
-        // 桥重启打断了几条：桥只在 boot 时扫一次，数着带过来（只报一次）。
-        const swept = Number(msg.swept) || 0;
-        if (swept > 0) this.flashToast(tr("桥重启了，{p1} 条评审被中断", { p1: swept }), true, 8000);
-        if (this.queueTab === "review") this.renderQueue();
-        this.syncReviewSheet();
-        break;
-      }
-      case "review.started": {
-        // 桥把这次「开始评审」换来的 runId 说一声：之后它跑完才认得出是自己开的哪一条。
-        if (String(msg.sessionId ?? "") && this.currentId && String(msg.sessionId) !== this.currentId) break;
-        const id = String(msg.runId ?? "");
-        if (!id) break;
-        // 这一次重评真的开出去了：不再需要恢复「评什么」。
-        this.reviewRerunRestore = null;
-        this.reviewPendingRuns.add(id);
-        if (this.queueTab === "review") this.renderQueue();
-        this.syncReviewSheet();
-        break;
-      }
-      case "review.prs": {
-        // 不按 `reviewRepo` 丢（它空着时整帧会被扔掉，面板「点开没有数据」），而是按**这次问的是什么**认：
-        // 回帧带着请求时的会话与目录，只收「当前会话、最近一次问的那个目录」的。
-        // 不认就会出现会话 17556 那种：切会话前没回来的 PR 列表迟到，把「评审仓库」「PR 列表」「账号」
-        // 全换成上一个会话的仓库，而历史记录还是这一个的。
-        if (String(msg.sessionId ?? "") !== (this.currentId ?? "")) break;
-        if (String(msg.asked ?? "") !== this.reviewPrsAsked) break;
-        if (msg.dir) this.reviewRepo = String(msg.dir);
-        this.reviewPrs = Array.isArray(msg.prs) ? (msg.prs as ReviewPr[]) : [];
-        this.reviewRemoteRepo = String(msg.repo ?? "");
-        this.reviewPrsAt = Date.now();
-        // 桥回的是「实际按谁查的」：解析结果可能来自工作区 / 全局设置，与面板本地猜的不一致。
-        // 只记进 `reviewAccountUsed`（写给人看）；`reviewAccount` 是**人选的那个**，被它盖掉下拉就永远
-        // 停在具体账号上、「跟随工作区」选不中。空号也得写回去，否则会留着上一个账号。
-        this.reviewAccountUsed = msg.login ? String(msg.login) : "";
-        this.reviewPrError = msg.ok ? "" : errText(msg) || String(msg.error ?? "");
-        this.reviewPrsLoading = false;
-        // 手输的号不在列表里时不要被第一项悄悄顶掉：只在没选过时挑一个。
-        // 先认「当前分支对应的那个 PR」—— 用户选了「自动带上当前分支的 PR」；
-        // 拿不到再退到列表第一项（旧的保守行为）。
-        if (!this.reviewPr && this.reviewPrs.length) {
-          const branch = (this.git?.branch ?? "").trim();
-          const mine = branch ? this.reviewPrs.find((item) => item.headRefName === branch) : null;
-          this.reviewPr = String((mine ?? this.reviewPrs[0]).number);
-        }
-        if (this.queueTab === "review") this.renderQueue();
-        break;
-      }
-      case "review.prinfo": {
-        // 同上：上一个会话迟到的 PR 信息不能画到这一个的 dialog 里。
-        if (String(msg.sessionId ?? "") !== (this.currentId ?? "")) break;
-        const number = Number(msg.pr) || 0;
-        this.reviewPrInfo = { number, info: (msg.info ?? null) as PrInfo | null, error: msg.ok ? "" : errText(msg) || String(msg.error ?? "") };
-        this.reviewPrSheet?.set(number, this.reviewPrInfo.info, this.reviewPrInfo.error);
-        break;
-      }
-      case "review.pinned": {
-        // 钉住的仓库换了（本页签选的、别的页签选的、或者失效被桥清掉的都走这一帧）。
-        if (msg.sessionId && this.currentId && String(msg.sessionId) !== this.currentId) break;
-        const error = String(msg.error ?? "").trim();
-        if (error) {
-          // 认不出仓库（路径打错了 / 那儿不是仓库）：窗口留着让人改，别把上一份钉子画上去。
-          this.flashToast(errText(msg) || error, true, 7000);
-          break;
-        }
-        this.applyReviewPin(String(msg.dir ?? ""));
-        this.reviewPicker?.close();
-        void this.loadReview();
-        if (this.queueTab === "review") this.renderQueue();
-        break;
-      }
-      case "review.ocr":
-        if (this.reviewRetryTimer !== null) {
-          window.clearTimeout(this.reviewRetryTimer);
-          this.reviewRetryTimer = null;
-        }
-        this.reviewOcr = (msg.ocr ?? null) as ReviewOcr | null;
-        if (this.queueTab === "review") this.renderQueue();
-        this.syncReviewSheet();
-        break;
-      case "review.progress": {
-        if (String(msg.sessionId ?? "") && this.currentId && String(msg.sessionId) !== this.currentId) break;
-        const progress = msg.progress as ReviewProgress | null | undefined;
-        if (progress && progress.runId) {
-          // 按 runId 换掉那一条：两条同时在跑时，谁的一帧只动谁自己。
-          const at = this.reviewProgresses.findIndex((item) => item.runId === progress.runId);
-          if (at >= 0) this.reviewProgresses[at] = progress;
-          else this.reviewProgresses.push(progress);
-        }
-        if (this.queueTab === "review") this.renderQueue();
-        this.syncReviewSheet();
-        break;
-      }
-      case "review.install.log":
-        this.reviewInstallLog = [...this.reviewInstallLog, String(msg.line ?? "")].slice(-50);
-        if (this.queueTab === "review") this.renderQueue();
-        break;
-      case "review.install.done":
-        this.reviewInstalling = false;
-        this.reviewOcr = (msg.ocr ?? null) as ReviewOcr | null;
-        if (!msg.ok) this.reviewError = errText(msg) || tr("没有装上");
-        if (this.queueTab === "review") this.renderQueue();
-        break;
       // 装 gh / 登录 gh（D428）：设备码只发给发起登录的那条连接，所以这里只交给 store。
       case "gh.setup.status":
       case "gh.setup.event":
@@ -3065,7 +2790,7 @@ export class App {
           if (mine) mine.state = "running";
         }
         this.cliRun = { runId: String(msg.runId), op: String(msg.op), out: "", code: undefined };
-        this.paintExtIfOpen();
+        this.extMgr.paintExtIfOpen();
         break;
       case "picli.out":
         if (this.cliRun && this.cliRun.runId === msg.runId) {
@@ -3074,7 +2799,7 @@ export class App {
           if (pre) {
             pre.textContent = this.cliRun.out;
             pre.scrollTop = pre.scrollHeight;
-          } else this.paintExtIfOpen();
+          } else this.extMgr.paintExtIfOpen();
         }
         break;
       case "picli.done": {
@@ -3092,10 +2817,10 @@ export class App {
           this.cliRun.code = typeof msg.code === "number" ? msg.code : null;
           if (msg.error) this.cliRun.error = errText(msg);
         } else if (msg.error) this.flashSettings(errText(msg), true);
-        if (Array.isArray(msg.vars) && msg.vars.length) this.extVars = msg.vars.map(String);
+        if (Array.isArray(msg.vars) && msg.vars.length) this.extMgr.extVars = msg.vars.map(String);
         if (msg.code === 0) {
-          this.extDirty = true;
-          if (op === "mcp.add") this.mcpForm = null;
+          this.extMgr.extDirty = true;
+          if (op === "mcp.add") this.extMgr.mcpForm = null;
         }
         if (op === "pkg.update" && this.piUpdRun === "running") {
           this.piUpdRun = msg.code === 0 && !msg.error ? "ok" : "fail";
@@ -3104,8 +2829,8 @@ export class App {
           if (this.piUpdRun === "ok") this.checkPiUpdate();
         }
         // Re-read what changed (and whether updates are left).
-        this.loadExtInventory();
-        this.paintExtIfOpen();
+        this.extMgr.loadExtInventory();
+        this.extMgr.paintExtIfOpen();
         break;
       }
       case "ext.op": {
@@ -3124,7 +2849,7 @@ export class App {
           }
         }
         if (msg.state === "done" && msg.error) this.flashSettings(String(msg.error), true);
-        this.paintExtIfOpen();
+        this.extMgr.paintExtIfOpen();
         break;
       }
       case "ui":
@@ -3140,8 +2865,8 @@ export class App {
         if (this.sheetKind === "settings" && this.settingsTab === "ext") this.paintSettings();
         break;
       case "ext.updates":
-        this.extUpdates = Number(msg.count) || 0;
-        this.paintExtButton();
+        this.extMgr.extUpdates = Number(msg.count) || 0;
+        this.extMgr.paintExtButton();
         break;
       case "pi.update.status": {
         this.piChecking = false;
@@ -3153,7 +2878,7 @@ export class App {
           update: msg.update === true,
           ...(msg.error ? { error: String(msg.error) } : {}),
         };
-        this.paintExtIfOpen();
+        this.extMgr.paintExtIfOpen();
         this.renderQueue();
         break;
       }
@@ -3161,14 +2886,14 @@ export class App {
         // #49: `pi update` replaced the package on disk; the bridge re-read its version for us.
         if (msg.version) {
           this.me.pi = String(msg.version);
-          this.paintExtIfOpen();
+          this.extMgr.paintExtIfOpen();
           this.renderQueue();
         }
         break;
       case "ext.inventory":
         if (msg.error) {
-          this.extInvLoading = false;
-          this.extCheckLoading = false;
+          this.extMgr.extInvLoading = false;
+          this.extMgr.extCheckLoading = false;
           this.flashSettings(errText(msg), true);
           break;
         }
@@ -3177,104 +2902,25 @@ export class App {
         // re-check does not blank out the 更新 buttons it is about to confirm.
         // SAFETY: 桥端扩展清单的字段由 `bridge/src/extensions.ts` 序列化，
         // `Inventory` 与这里的 `ExtInventory` 是同一份契约，RPC 只是丢了类型。
-        this.extInv = mergeInventory(this.extInv, msg as unknown as ExtInventory);
+        this.extMgr.extInv = mergeInventory(this.extMgr.extInv, msg as unknown as ExtInventory);
         // 失败卡片要靠「装了什么」给插件点名：pi 的 RPC 不提供 extensionId，只有文本可用。
         setKnownPlugins([
-          ...this.extInv.packages.map((p) => p.name ?? ""),
-          ...this.extInv.extensions.flatMap((e) => [e.id, e.label]),
+          ...this.extMgr.extInv.packages.map((p) => p.name ?? ""),
+          ...this.extMgr.extInv.extensions.flatMap((e) => [e.id, e.label]),
         ].map((n) => n.split(/[\\/]/).pop() ?? n).map((n) => n.replace(/\.(ts|js|mjs|cjs)$/i, "")));
-        if (this.extInv.mcpReady) this.extInvLoading = false;
-        if (this.extInv.versionsChecked) {
-          this.extCheckLoading = false;
-          if (this.extReloadPending) {
-            this.extReloadPending = false;
-            this.loadExtInventory();
+        if (this.extMgr.extInv.mcpReady) this.extMgr.extInvLoading = false;
+        if (this.extMgr.extInv.versionsChecked) {
+          this.extMgr.extCheckLoading = false;
+          if (this.extMgr.extReloadPending) {
+            this.extMgr.extReloadPending = false;
+            this.extMgr.loadExtInventory();
           }
         }
         if (typeof msg.updates === "number") {
-          this.extUpdates = msg.updates;
-          this.paintExtButton();
+          this.extMgr.extUpdates = msg.updates;
+          this.extMgr.paintExtButton();
         }
-        this.paintExtIfOpen();
-        break;
-      case "ext.store":
-        // #308: cleared before the guard — a reply for the previous query still ends that request.
-        this.extStore.inflight = null;
-        if (String(msg.query ?? "") !== this.extStore.query) break;
-        this.extStore.items = Array.isArray(msg.items) ? msg.items : [];
-        this.extStore.error = msg.error ? errText(msg) : msg.error;
-        this.paintExtIfOpen();
-        break;
-      case "mcp.index":
-        // D81/D171: the ranked index finished building in the background — forget what is on screen (and
-        // what the tab switch would show later) so the next paint re-asks. Unranked registry results
-        // become the ranking without a retype. `paintMcpMarket` sends `mcp.store` itself when `items` is null.
-        this.mcpStore.items = null;
-        this.mcpStore.inflight = null;
-        this.mcpStore.building = false;
-        // A failed first search left `error` set; `paintMcpMarket` only re-asks when there is no error, so
-        // keeping it would pin the page on 「没读出来」 forever and the index would never show up.
-        this.mcpStore.error = undefined;
-        if (this.extTab === "mcp" && (this.sheetKind === "ext" || (this.sheetKind === "settings" && this.settingsTab === "ext"))) this.paintExtIfOpen();
-        break;
-      case "mcp.store":
-        this.mcpStore.inflight = null;
-        if (String(msg.query ?? "") !== this.mcpStore.query) break;
-        this.mcpStore = { ...this.mcpStore, items: Array.isArray(msg.items) ? msg.items : [], error: msg.error ? errText(msg) : msg.error, building: Boolean(msg.building), starsComplete: Boolean(msg.starsComplete), hasToken: Boolean(msg.hasToken), truncated: Boolean(msg.truncated) };
-        this.paintExtIfOpen();
-        break;
-      case "ext.changed":
-        this.extDirty = true;
-        if (Array.isArray(msg.vars) && msg.vars.length) this.extVars = msg.vars.map(String);
-        this.loadExtInventory();
-        break;
-      case "ext.error":
-        this.flashSettings(String(msg.message ?? tr("操作失败")), true);
-        break;
-      case "market.list": {
-        const rid = typeof msg.reqId === "string" ? msg.reqId : null;
-        if (rid && this.lanMarket.inflight !== rid) break;
-        this.lanMarket = {
-          items: Array.isArray(msg.items) ? (msg.items as LanMarketItem[]) : [],
-          peers: Array.isArray(msg.peers) ? (msg.peers as LanMarketPeer[]) : [],
-          self: msg.self && typeof msg.self === "object" ? (msg.self as { nodeId: string; nickname: string; hostname: string }) : null,
-          generatedAt: Number(msg.generatedAt) || 0,
-          truncated: Boolean(msg.truncated),
-          error: msg.error ? String(msg.error) : undefined,
-        };
-        this.paintExtIfOpen();
-        break;
-      }
-      case "market.sources": {
-        const rid = typeof msg.reqId === "string" ? msg.reqId : null;
-        if (rid && this.lanSources.inflight !== rid) break;
-        this.lanSources = {
-          skills: Array.isArray(msg.skills) ? (msg.skills as LanMarketSource[]) : [],
-          extensions: Array.isArray(msg.extensions) ? (msg.extensions as LanMarketSource[]) : [],
-          mcp: Array.isArray(msg.mcp) ? (msg.mcp as LanMarketSource[]) : [],
-          loaded: true,
-        };
-        this.paintExtIfOpen();
-        break;
-      }
-      case "market.progress":
-        this.lanProgress = String(msg.text ?? "");
-        this.paintExtIfOpen();
-        break;
-      case "market.op": {
-        const rid = typeof msg.reqId === "string" ? msg.reqId : null;
-        if (rid) this.lanBusy = this.lanBusy === rid ? null : this.lanBusy;
-        else this.lanBusy = null;
-        this.lanProgress = null;
-        const ok = Boolean(msg.ok);
-        this.flashSettings(ok ? tr("已保存") : String(msg.error ?? tr("操作失败")), !ok);
-        if (ok && String(msg.op) === "market.publish") this.lanPublish = null;
-        this.requestLanMarket();
-        this.paintExtIfOpen();
-        break;
-      }
-      case "market.changed":
-        this.requestLanMarket();
+        this.extMgr.paintExtIfOpen();
         break;
       case "auth.providers":
         this.authProviders = Array.isArray(msg.providers) ? msg.providers : [];
@@ -3307,46 +2953,6 @@ export class App {
       case "settings.error":
         this.flashSettings(String(msg.message ?? tr("保存失败")), true);
         break;
-      // ------------------------------------------------------- 子代理扫盘（#212）
-      case "subagents.agents": {
-        // 只接当前会话 cwd 的那份：慢回答不能把这一页换成别的项目的扫描结果。
-        const scan = msg as SubagentScan;
-        if ((scan.cwd ?? "") !== (this.session?.cwd ?? "")) break;
-        this.subagentsScan = scan;
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
-      case "subagents.acp": {
-        this.subagentsAcp = {
-          path: String(msg.path ?? ""),
-          exists: Boolean(msg.exists),
-          error: msg.error == null ? null : String(msg.error),
-          config: (msg.config ?? { enabled: null, maxDepth: null, maxConcurrent: null, thinkingLevel: null }) as AcpDelegateView["config"],
-          neverPreserveRecentTools: Array.isArray(msg.neverPreserveRecentTools) ? msg.neverPreserveRecentTools.map(String) : null,
-        };
-        this.subagentsAcpLoadError = null;
-        this.subagentsAcpSaving = false;
-        this.subagentsAcpSaveError = null;
-        if (msg.saved === "thinkingFix") {
-          this.flashSettings(
-            this.subagentsAcp.neverPreserveRecentTools?.length === 0
-              ? tr("绕法已应用：下一次压缩起生效，不用重启")
-              : tr("绕法已撤销，回到 billion-context 的默认"),
-          );
-        } else if (msg.saved) this.flashSettings(tr("acp_delegate 已保存（写的是 billion-context 的配置文件，对新会话生效）"));
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
-      case "subagents.acp.error": {
-        const path = String(msg.path ?? "");
-        const message = String(msg.message ?? tr("读不了这个文件"));
-        // 还没拿到任何视图 = 读就失败了，整片给错误 + 重试；已经有视图 = 刚保存失败，保住表单内容。
-        if (!this.subagentsAcp) this.subagentsAcpLoadError = { path, message };
-        else this.subagentsAcpSaveError = message;
-        this.subagentsAcpSaving = false;
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
       case "trust": {
         if (this.session && msg.cwd === this.session.cwd) this.trust = (msg.trust as TrustState) ?? null;
         if (msg.saved) this.flashSettings(tr("信任决定已保存（写在 trust.json，终端里的 pi 也认）"));
@@ -3368,7 +2974,7 @@ export class App {
         if (!id) break;
         this.closeSheet();
         this.openSession(id);
-        if (typeof msg.text === "string" && msg.text.trim()) this.putInComposer(msg.text);
+        if (typeof msg.text === "string" && msg.text.trim()) this.askDockUi.putInComposer(msg.text);
         // Said once the new session's snapshot is in: the snapshot resets the transcript.
         this.afterOpen = {
           id,
@@ -3380,7 +2986,7 @@ export class App {
         // Stop cleared pi's queue (#9): like the terminal's Esc, the unsent text comes back to the editor.
         if (msg.sessionId !== this.currentId) break;
         const texts = Array.isArray(msg.texts) ? msg.texts.map(String).filter((t: string) => t.trim()) : [];
-        if (texts.length) this.putInComposer(texts.join("\n\n"));
+        if (texts.length) this.askDockUi.putInComposer(texts.join("\n\n"));
         break;
       }
       // 帧表：运行状态。见 web/src/frames.ts 的 pi.status —— 改字段、算重画都搬过去了。
@@ -3409,7 +3015,7 @@ export class App {
         const orderBefore = this.wsGroupOrder();
         this.workspaces = (msg.workspace as WorkspaceState) ?? { groups: [], overrides: {}, keys: {} };
         // #277：改名发出后等的那份快照到了 —— 名字对上 / 组没了在这里收尾。
-        this.settleWsRename();
+        this.wsTree.settleWsRename();
         // #100：刚点的「新建工作区」回来了 —— 空组已经进树，接着让人给它起个名字。
         if (this.wsCreatePending) {
           const born = this.workspaces.groups.find((g) => g.manual && !before.has(g.id));
@@ -3737,7 +3343,7 @@ export class App {
   private openBadge(s: SessionState): void {
     this.closeWsPop();
     if (this.badgeOf(s)?.kind === "bg") this.openBgSheet(s.id);
-    else this.openReviewForSession(s.id);
+    else this.review.openReviewForSession(s.id);
   }
 
   /**
@@ -3819,8 +3425,8 @@ export class App {
     if (!this.currentId) return;
     // 自动评审跑着时你自己发言 = 接管（D462 第 14 条）：先问一次，再决定停不停它。
     // `reviewAuto` 只装当前会话那一份（帧按 sessionId 过滤、切会话时按 id 重取），不用再比一次 session。
-    if (!this.autoTakeover && this.reviewAuto && this.reviewAuto.status === "running") {
-      this.confirmAutoTakeover(() => this.sendPrompt(behavior));
+    if (!this.review.autoTakeover && this.review.reviewAuto && this.review.reviewAuto.status === "running") {
+      this.review.confirmAutoTakeover(() => this.sendPrompt(behavior));
       return;
     }
     const typed = this.composerText.trim();
@@ -3829,7 +3435,7 @@ export class App {
     const pasted = this.pastes.map((p) => (p.text.trim() ? p.text : "")).filter(Boolean);
     const text = [...pasted, typed].filter(Boolean).join("\n\n");
     if (!text && !this.images.length) return;
-    if (typed && !pasted.length && !this.images.length && this.answerFromComposer(typed)) return;
+    if (typed && !pasted.length && !this.images.length && this.askDockUi.answerFromComposer(typed)) return;
     if (typed && !pasted.length && !this.images.length && this.runBuiltinCommand(typed)) return;
     // `/skill:<name>` at the head of what pi receives is exactly what pi expands (agent-session
     // `_expandSkillCommand`), no matter which entry point produced it: the palette, the `/` menu,
@@ -4532,8 +4138,8 @@ export class App {
       if (btn) btn.hidden = !isChromeVisible(id, this.uiPrefs.chrome, ctx);
     };
     show(this.skillButton, "skills");
-    show(this.contextBtn, "context");
-    show(this.extButton, "ext");
+    show(this.ctxSheet.contextBtn, "context");
+    show(this.extMgr.extButton, "ext");
     show(this.attachButton, "attach");
     show(this.modelChip, "model");
     tools.hidden = !Array.from(tools.children).some((child) => !(child as HTMLElement).hidden);
@@ -4889,8 +4495,8 @@ export class App {
     this.sheetKind = null;
     this.syncViewerLayer();
     this.fileSearch = null;
-    this.contextPanel = null;
-    this.contextInsights = null;
+    this.ctxSheet.contextPanel = null;
+    this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
     // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
@@ -5227,112 +4833,6 @@ export class App {
     document.body.append(bar);
   }
 
-  // ---------------------------------------------------------------- #384 Context 面板
-
-  /** 下沿的「上下文」按钮：和技能同排，点开 Context 面板（D 样张，issue #384）。 */
-  private contextButton(): HTMLButtonElement {
-    const btn = this.wideBtn(HINT_ICON.context, tr("上下文"));
-    btn.dataset.act = "context";
-    btn.title = tr("上下文：组成、Token、耗时、趋势与浏览器");
-    btn.onclick = () => this.openContextSheet();
-    this.contextBtn = btn;
-    return btn;
-  }
-
-  /** 设置 → 工具 → 上下文洞察：跨会话总览，点会话卡片直接跳过去。 */
-  private openContextInsightSheet(): void {
-    this.closeSheet();
-    this.sheetKind = "context-insights";
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet settings-sheet context-insight-sheet");
-    const head = el("div", "sheet-head");
-    head.append(el("div", "sheet-title", tr("上下文洞察")));
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    head.append(close);
-    const body = el("div", "settings-body");
-    const host = el("div", "ci-host");
-    body.append(host);
-    sheet.append(head, body);
-    back.append(sheet);
-    attachWindowGeom("insight", {
-      back,
-      panel: sheet,
-      min: [560, 420],
-    });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    const view = new ContextInsightsView(host, {
-      currentId: this.currentId,
-      openSession: (id) => {
-        // 从设置 → 工具进来时挂着 sheetReturn：不摘掉的话 closeSheet 的微任务会把设置面板重新打开，
-        // 盖住刚切过去的会话，看起来就是「点了没反应」。跳会话是离开设置，不是关子面板回去。
-        this.sheetReturn = null;
-        this.closeSheet();
-        // 走列表那条路：窄屏要切到对话页，hash 也要跟上（只调 openSession 两样都不做）。
-        this.openFromList(id);
-      },
-    });
-    this.contextInsights = view;
-    void view.load();
-  }
-
-  /** 面板（sheet，同技能商店形态）：KPI + 组成 / 事件 / 趋势 / 文件 / 命令 / provider 计量。 */
-  private openContextSheet(): void {
-    this.closeSheet();
-    this.sheetKind = "context";
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet settings-sheet context-sheet");
-    const head = el("div", "sheet-head");
-    // #484：头栏右侧三个入口 —— 阈值设置 / 立即压缩 / 交接。
-    const actions = el("div", "sheet-actions");
-    const policyBtn = el("button", "btn ghost", tr("自动压缩")) as HTMLButtonElement;
-    policyBtn.dataset.act = "context-policy";
-    policyBtn.title = tr("按窗口百分比设置自动压缩 / 自动交接的阈值");
-    policyBtn.onclick = () => this.openPolicySheet();
-    const compactBtn = el("button", "btn ghost", tr("压缩")) as HTMLButtonElement;
-    compactBtn.dataset.act = "context-compact";
-    compactBtn.title = tr("立刻压缩当前会话的上下文");
-    compactBtn.onclick = () => this.compactNow();
-    const handoffBtn = el("button", "btn ghost", tr("交接")) as HTMLButtonElement;
-    handoffBtn.dataset.act = "context-handoff";
-    handoffBtn.title = tr("把现场写成交接文档，在新会话里继续");
-    handoffBtn.onclick = () => this.openHandoffSheet();
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    actions.append(policyBtn, compactBtn, handoffBtn, close);
-    head.append(el("div", "sheet-title", tr("上下文")), actions);
-    const body = el("div", "settings-body");
-    const host = el("div", "ctx-host");
-    body.append(host);
-    sheet.append(head, body);
-    back.append(sheet);
-    attachWindowGeom("context", {
-      back,
-      panel: sheet,
-      min: [560, 420],
-    });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    this.contextPanel = new ContextPanel(host);
-    this.contextPanel.update(this.contextPanelData());
-    // 打开就问一次：stats 只在 pi 跑着时刷新，冷会话也得看得到当前生效的线。
-    if (this.currentId) this.socket.send({ type: "context.policy.get", sessionId: this.currentId });
-  }
-
-  /** 立即压缩：运行中的话先停这一轮（pi 跑着的时候压缩没有意义）。 */
-  private compactNow(): void {
-    const sessionId = this.currentId;
-    if (!sessionId) return;
-    if (this.session?.running) {
-      const ok = window.confirm(tr("这一轮还在跑。压缩会先中断它（已经写下的文件会保留）。继续吗？"));
-      if (!ok) return;
-      this.socket.send({ type: "abort", sessionId });
-    }
-    this.socket.send({ type: "compact", sessionId });
-    this.flashToast(tr("正在压缩…"), false, 3000);
-  }
-
   // ---------------------------------------------------------------- #484 上下文阈值 / 交接
 
   private subSheet: HTMLElement | null = null;
@@ -5381,245 +4881,6 @@ export class App {
     this.subSheetEscPop = pushEscLayer({ el: back, onEsc: () => this.closeSubSheet() });
   }
 
-  private paintPolicySheetIfOpen(): void {
-    if (this.subSheetKind !== "policy") return;
-    this.subSheetPaint?.();
-  }
-
-  private paintHandoffSheetIfOpen(): void {
-    if (this.subSheetKind !== "handoff") return;
-    this.subSheetPaint?.();
-  }
-
-  /** 百分比输入 + 来源提示 + 「恢复跟随」。返回当前值（空 = 跟随）。 */
-  private policyPercentRow(
-    parent: HTMLElement,
-    label: string,
-    value: number | null,
-    source: string,
-    effective: string,
-    onInput: (value: number | null) => void,
-    role: string,
-  ): HTMLElement {
-    const row = el("div", "sub-row");
-    row.dataset.role = role;
-    row.append(el("div", "sub-label", label));
-    const input = el("input", "sub-input") as HTMLInputElement;
-    input.dataset.role = role;
-    input.type = "number";
-    input.min = "5";
-    input.max = "90";
-    input.placeholder = value == null ? tr("跟随中：{p1}", { p1: source }) : String(value);
-    if (value != null) input.value = String(value);
-    input.oninput = () => onInput(input.value.trim() === "" ? null : Number(input.value));
-    const reset = el("button", "btn ghost sub-mini", tr("恢复跟随")) as HTMLButtonElement;
-    reset.disabled = value == null;
-    reset.onclick = () => {
-      input.value = "";
-      onInput(null);
-      reset.disabled = true;
-    };
-    const right = el("div", "sub-right");
-    right.append(input, el("span", "sub-unit", "%"), reset);
-    row.append(right);
-    row.append(el("div", "sub-hint", tr("跟随中：{p1} · 生效：{p2}", { p1: source, p2: effective })));
-    parent.append(row);
-    return row;
-  }
-
-  private sourceLabel(from: string | undefined): string {
-    if (from === "session") return tr("当前会话");
-    if (from === "project") return tr("项目");
-    if (from === "global") return tr("全局");
-    return tr("默认值");
-  }
-
-  private policyLineText(line: { percent: number; line: number } | null, fallback: string): string {
-    if (!line) return fallback;
-    return tr("{p1}% ≈ {p2}", { p1: String(Math.round(line.percent)), p2: compactSize(line.line) });
-  }
-
-  /** 阈值子弹窗：只改会话级；项目 / 全局去设置台（`web.*` 键）。 */
-  private openPolicySheet(): void {
-    this.openSubSheet("policy", tr("自动压缩与交接"), (body) => {
-      const paint = (): void => {
-        const policy = this.policy;
-        const scroll = body.scrollTop;
-        body.textContent = "";
-        const window = policy?.window ?? this.usage.contextWindow;
-        body.append(
-          el(
-            "div",
-            "sub-note",
-            window
-              ? tr("当前模型窗口 {p1}：两条线都按它的百分比算，且不会越过 pi 自己的压缩线。", { p1: compactSize(window) })
-              : tr("还没拿到窗口大小：发一条消息或在有 pi 在跑的会话里打开。"),
-          ),
-        );
-
-        const draft = {
-          compact: policy?.policy.compactFrom === "session" ? policy.policy.compactPercent : null,
-          handoffOn: policy?.policy.handoffFrom === "session" ? !!policy.policy.handoffOn : null as boolean | null,
-          handoff: policy?.policy.handoffFrom === "session" ? policy.policy.handoffPercent : null,
-        };
-        const error = el("div", "sub-error");
-
-        this.policyPercentRow(
-          body,
-          tr("自动压缩"),
-          draft.compact,
-          this.sourceLabel(policy?.policy.compactFrom),
-          this.policyLineText(policy?.compact ?? null, tr("未开启")),
-          (value) => {
-            draft.compact = value;
-          },
-          "compact-percent",
-        );
-
-        // 自动交接：跟随 / 开 / 关 + 百分比（三者一起算会话级覆盖）。
-        const hRow = el("div", "sub-row");
-        hRow.append(el("div", "sub-label", tr("自动交接")));
-        const mode = el("select", "sub-select") as HTMLSelectElement;
-        mode.dataset.act = "handoff-mode";
-        for (const value of ["follow", "on", "off"] as const) {
-          const opt = el("option", "", value === "follow" ? tr("跟随（{p1}）", { p1: this.sourceLabel(policy?.policy.handoffFrom) }) : value === "on" ? tr("开") : tr("关")) as HTMLOptionElement;
-          opt.value = value;
-          mode.append(opt);
-        }
-        mode.value = draft.handoffOn == null ? "follow" : draft.handoffOn ? "on" : "off";
-        mode.onchange = () => {
-          draft.handoffOn = mode.value === "follow" ? null : mode.value === "on";
-        };
-        hRow.append(mode);
-        hRow.append(el("div", "sub-hint", tr("生效：{p1}", { p1: this.policyLineText(policy?.handoff ?? null, tr("未武装（到不了这条线就不会交接）")) })));
-        body.append(hRow);
-
-        this.policyPercentRow(
-          body,
-          tr("自动交接阈值"),
-          draft.handoff,
-          this.sourceLabel(policy?.policy.handoffFrom),
-          this.policyLineText(policy?.handoff ?? null, tr("未武装")),
-          (value) => {
-            draft.handoff = value;
-          },
-          "handoff-percent",
-        );
-
-        const foot = el("div", "sub-foot");
-        const save = el("button", "btn primary", tr("保存")) as HTMLButtonElement;
-        save.dataset.act = "policy-save";
-        save.onclick = () => {
-          const patch: Record<string, number | boolean | null> = { autoCompactPercent: draft.compact };
-          patch.autoHandoffPercent = draft.handoff;
-          if (draft.handoffOn !== null) patch.autoHandoffEnabled = draft.handoffOn;
-          const local = validatePolicyDraft(draft.compact, draft.handoff, draft.handoffOn ?? false);
-          if (local) {
-            error.textContent = local;
-            return;
-          }
-          error.textContent = "";
-          if (!this.currentId) return;
-          this.socket.send({ type: "context.policy.set", sessionId: this.currentId, patch });
-          this.flashToast(tr("已保存会话级阈值"), false, 3000);
-        };
-        foot.append(error, save);
-        body.append(foot);
-        body.append(
-          el(
-            "div",
-            "sub-note sub-note-dim",
-            tr("项目 / 全局的默认值在「设置 → 消息与压缩」里改（web.autoCompactPercent 等）；这里只覆盖当前会话，清空即恢复跟随。"),
-          ),
-        );
-        body.scrollTop = scroll;
-      };
-      this.subSheetPaint = paint;
-      paint();
-    });
-  }
-
-  /** 交接子弹窗：说明 + 手动交接 + 自动交接设置。 */
-  private openHandoffSheet(): void {
-    this.openSubSheet("handoff", tr("交接"), (body) => {
-      const paint = (): void => {
-        const policy = this.policy;
-        const scroll = body.scrollTop;
-        body.textContent = "";
-        body.append(
-          el("div", "sub-note", tr("交接 = 把这一摊现场写成交接文档，再开一个同目录的新会话读它继续。旧会话会停下并归档，翻回去只是读历史。")),
-          el("div", "sub-note sub-note-dim", tr("手动交接：停当前任务 → 生成交接文档 → 新会话读文档继续。自动交接：上下文到阈值时自动做同一件事（可以连着交接多轮）。")),
-        );
-
-        const busy = this.handoffPhase !== null;
-        if (busy) {
-          const step: Record<string, string> = {
-            interrupting: tr("正在中断当前任务…"),
-            writing: tr("正在生成交接文档…"),
-            forking: tr("正在建新会话…"),
-            starting: tr("正在把交接文档交给新会话…"),
-          };
-          body.append(el("div", "sub-note sub-status", step[this.handoffPhase ?? ""] ?? tr("交接进行中…")));
-        }
-        const manual = el("button", "btn primary sub-wide", busy ? tr("交接进行中…") : tr("手动交接")) as HTMLButtonElement;
-        manual.disabled = busy;
-        manual.dataset.act = "handoff-now";
-        let armed = false;
-        manual.onclick = () => {
-          if (!this.currentId || this.handoffPhase) return;
-          if (!armed) {
-            armed = true;
-            manual.textContent = tr("确认交接（会停止当前任务）");
-            window.setTimeout(() => {
-              armed = false;
-              if (manual.isConnected) manual.textContent = tr("手动交接");
-            }, 5000);
-            return;
-          }
-          this.socket.send({ type: "handoff.start", sessionId: this.currentId });
-          this.flashToast(tr("交接已开始：正在中断并生成交接文档…"), false, 4000);
-        };
-        body.append(manual);
-
-        const hRow = el("div", "sub-row");
-        hRow.append(el("div", "sub-label", tr("自动交接")));
-        const on = policy?.handoff != null;
-        hRow.append(el("div", "sub-value", on ? tr("已开启：{p1}", { p1: this.policyLineText(policy!.handoff, "") }) : tr("未开启")));
-        body.append(hRow);
-        body.append(el("div", "sub-hint", tr("自动交接和自动压缩的阈值不能是同一个值，也不会同时触发：交接在达到阈值时立即中断当前轮，压缩则等这一轮结束。")));
-        const config = el("button", "btn ghost", tr("设置阈值…"));
-        config.onclick = () => this.openPolicySheet();
-        const foot = el("div", "sub-foot");
-        foot.append(config);
-        body.append(foot);
-        body.scrollTop = scroll;
-      };
-      this.subSheetPaint = paint;
-      paint();
-    });
-  }
-
-  /** ctxlog / stats 到了就重画（面板开着才画）。 */
-  private paintContextIfOpen(): void {
-    if (this.sheetKind !== "context") return;
-    this.contextPanel?.update(this.contextPanelData());
-  }
-
-  /** 面板需要的全部数据：ctxlog + 当前会话的 provider 计量 + 预算。 */
-  private contextPanelData(): ContextPanelData {
-    const lines = this.currentId ? (this.ctxLogs.get(this.currentId) ?? []) : [];
-    return {
-      lines,
-      contextWindow: this.usage.contextWindow,
-      measured: this.usage.contextTokens,
-      policy: this.policy,
-      model: this.session?.model ?? "",
-      tokens: this.stats.tokens,
-      cost: this.stats.cost,
-      owned: !!this.session?.owned,
-    };
-  }
-
   /** 新建会话弹层（new-session-sheet.ts）。 */
   private readonly newSheet = new NewSessionSheet(this.newSessionHost());
 
@@ -5653,7 +4914,7 @@ export class App {
     this.renderSessions();
     this.renderChat();
     this.renderApprovals();
-    this.renderAsks();
+    this.askDockUi.renderAsks();
     this.renderQueue();
     this.renderPanes();
     this.renderTabs();
@@ -5887,8 +5148,8 @@ export class App {
     host.append(this.wsCreateRow());
     if (tree.archived.length) host.append(this.sessionSection("archived", tr("已归档"), this.archivedOpen ? tree.archived : []));
     // 「放回工程」只在拖动时出现；socket 推送顺手重画一次也不会把它弄丢。
-    if (this.dragId) this.showPool(this.dragId);
-    this.wireTreeDrops(host);
+    if (this.dragId) this.wsTree.showPool(this.dragId);
+    this.wsTree.wireTreeDrops(host);
     this.renameFocus = false;
     this.wsRenameFocus = false;
     // #102：键盘动作（Alt+方向键、折叠）换掉的 DOM 到此全部就位，把焦点还给该在的地方。
@@ -6241,14 +5502,14 @@ export class App {
         ev.stopPropagation();
         if (ev.key === "Enter") {
           ev.preventDefault();
-          this.commitWsRename();
+          this.wsTree.commitWsRename();
         } else if (ev.key === "Escape") {
           ev.preventDefault();
-          this.cancelWsRename();
+          this.wsTree.cancelWsRename();
         }
       };
       field.onblur = () => {
-        if (this.wsRenameId === group.id) this.commitWsRename();
+        if (this.wsRenameId === group.id) this.wsTree.commitWsRename();
       };
       if (this.wsRenameFocus || this.wsRenameCaret != null) {
         const at = this.wsRenameFocus ? null : this.wsRenameCaret;
@@ -6349,7 +5610,7 @@ export class App {
           : undefined,
       // #279：有会话（包括归档会话）时说明删除效果；空组不需要多一行提示。
       dropHint: info && this.sessions.some((s) => wsOf(s, this.workspaces, s.ws)?.id === group.id) ? dropHint(info) : undefined,
-      onRename: () => this.startWsRename(group.id),
+      onRename: () => this.wsTree.startWsRename(group.id),
       onFront: () => this.moveWsToFront(group.id),
       onDrop: () => this.dropWs(group.id),
     });
@@ -6392,168 +5653,6 @@ export class App {
     const next = moveToFront(this.wsGroupOrder(), id);
     if (!next) return;
     this.act(() => this.socket.send({ type: "manage", action: "ws.tabs", order: next }));
-  }
-
-  private startWsRename(id: string): void {
-    this.wsRenameId = id;
-    this.wsRenameDraft = this.workspaces.groups.find((g) => g.id === id)?.name ?? "";
-    this.wsRenameFocus = true;
-    // 收起的组里改不了名：先展开再画输入框。
-    this.expandWs(id);
-    this.renderSessions();
-  }
-
-  private cancelWsRename(): void {
-    this.wsRenameId = null;
-    this.wsRenameDraft = "";
-    this.renderSessions();
-  }
-
-  /** 提交组名：空串 = 恢复成目录名（桥那边存空，显示时由 buildTree 回落）。名字没变就一个字都不发。 */
-  private commitWsRename(): void {
-    const id = this.wsRenameId;
-    if (!id) return;
-    const draft = this.wsRenameDraft;
-    this.wsRenameId = null;
-    this.wsRenameDraft = "";
-    this.renderSessions();
-    this.sendWsRename(id, draft);
-  }
-
-  /**
-   * #277 左栏组头与横条浮层共用这一条改名提交：空串回落目录名、同名不发。
-   *
-   * 桥的 `ws.rename` 没有失败回执 —— 组不在了它只是不写、照样广播。页面这边能看见的拒绝有两种：
-   * 发之前组已经没了，和发之后下一份快照里名字还是旧的。两种都提示并保留原值（页面从不先改名字，
-   * 快照才是唯一来源）。等确认的那段时间里名字要是先被别的客户端改了，也算没存下。
-   */
-  private sendWsRename(id: string, draft: string): void {
-    const group = this.workspaces.groups.find((g) => g.id === id);
-    if (!group) {
-      this.flashToast(tr("这个工作区不在了，名字没改"), true, 4000);
-      return;
-    }
-    const next = renameIntent(group.name, draft);
-    if (next == null) return;
-    this.act(() => {
-      if (this.socket.status !== "open") {
-        this.flashToast(tr("改名没存下 · 还是原来的名字"), true, 4000);
-        return;
-      }
-      this.expectWsRename(id, next);
-      this.socket.send({ type: "manage", action: "ws.rename", id, name: next });
-    });
-  }
-
-  /** 发出改名后盯着下一份快照；1.5 秒还没见到新名字就按「桥没收下」处理。 */
-  private expectWsRename(id: string, name: string): void {
-    if (this.wsRenameAck) window.clearTimeout(this.wsRenameAck.timer);
-    const timer = window.setTimeout(() => {
-      const ack = this.wsRenameAck;
-      if (!ack || ack.id !== id || ack.name !== name) return;
-      this.wsRenameAck = null;
-      const group = this.workspaces.groups.find((g) => g.id === id);
-      if (!group) this.flashToast(tr("这个工作区不在了，名字没改"), true, 4000);
-      else if (group.name !== name) this.flashToast(tr("改名没存下 · 还是原来的名字"), true, 4000);
-    }, 1500);
-    this.wsRenameAck = { id, name, timer };
-  }
-
-  /** 每份工作区快照都过一眼：名字对上了就撤销确认计时；组没了就当场提示。 */
-  private settleWsRename(): void {
-    const ack = this.wsRenameAck;
-    if (!ack) return;
-    const group = this.workspaces.groups.find((g) => g.id === ack.id);
-    if (!group) {
-      window.clearTimeout(ack.timer);
-      this.wsRenameAck = null;
-      this.flashToast(tr("这个工作区不在了，名字没改"), true, 4000);
-    } else if (group.name === ack.name) {
-      window.clearTimeout(ack.timer);
-      this.wsRenameAck = null;
-    }
-  }
-
-  /**
-   * #277 横条标签双击改名：浮层是挂进 #app 的 fixed 输入框，锚在标签的视口矩形上（`tabRenameBox()`），
-   * 不插进 `.ws-tabs`，所以不会把整行撑高或推走；窄窗口由几何函数夹回视口。
-   *
-   * 双击非当前组时第一下只切组（见 `tab.onclick` 的两下判断），第二下才进编辑 ——
-   * 浮层出现时组已经切过去了。
-   */
-  private startWsTabRename(group: TreeGroup<SessionState>): void {
-    this.cancelWsTabRename();
-    const raw = this.workspaces.groups.find((g) => g.id === group.id)?.name ?? "";
-    const input = markSurface(el("input", "rename-input ws-tab-rename-input") as HTMLInputElement, "paper");
-    input.value = raw;
-    // 还没起名的组：输入框留空，占位显示目录名，和左栏改名的手感一致。
-    input.placeholder = group.name;
-    input.spellcheck = false;
-    input.autocomplete = "off";
-    input.maxLength = WS_NAME_MAX;
-    input.setAttribute("aria-label", tr("工作区名（留空就恢复成目录名）"));
-    input.onkeydown = (ev) => {
-      ev.stopPropagation();
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        this.commitWsTabRename();
-      } else if (ev.key === "Escape") {
-        ev.preventDefault();
-        this.cancelWsTabRename();
-      }
-    };
-    input.onblur = () => {
-      if (this.wsTabRename?.input === input) this.commitWsTabRename();
-    };
-    const away = (ev: PointerEvent) => {
-      if (ev.target === input) return;
-      this.commitWsTabRename();
-    };
-    this.wsTabRename = { id: group.id, input, away };
-    mountOverlay(input);
-    // 捕获阶段：点标签 / 左栏 / 空白都先提交，再让那一下自己的点击继续走。
-    document.addEventListener("pointerdown", away, true);
-    this.placeWsTabRename();
-    queueMicrotask(() => {
-      input.focus();
-      input.select();
-    });
-  }
-
-  /** 只拆浮层，不提交（Esc / 组没了 / 换一颗标签时用）。 */
-  private cancelWsTabRename(): void {
-    const st = this.wsTabRename;
-    if (!st) return;
-    this.wsTabRename = null;
-    document.removeEventListener("pointerdown", st.away, true);
-    st.input.remove();
-  }
-
-  /** Enter / 点别处 / 失焦：先拆浮层，再走和左栏同一条提交。 */
-  private commitWsTabRename(): void {
-    const st = this.wsTabRename;
-    if (!st) return;
-    const draft = st.input.value;
-    this.cancelWsTabRename();
-    this.sendWsRename(st.id, draft);
-  }
-
-  /** 标签重画 / 窗口缩放之后重新贴一次；组或标签没了就收起浮层，不拿旧坐标硬撑。 */
-  private placeWsTabRename(): void {
-    const st = this.wsTabRename;
-    if (!st) return;
-    const tabs = this.els.wsTabs;
-    const tab = tabs ? [...tabs.querySelectorAll<HTMLElement>(".ws-tab")].find((n) => n.dataset.ws === st.id) : null;
-    if (!tab || !this.workspaces.groups.some((g) => g.id === st.id)) {
-      this.cancelWsTabRename();
-      return;
-    }
-    const box = tabRenameBox(tab.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
-    // 挂进 #app 后要按 zoom 换算：`tabRenameBox()` 给的是视觉 px。
-    const z = appZoom();
-    st.input.style.left = `${box.left / z}px`;
-    st.input.style.top = `${box.top / z}px`;
-    st.input.style.width = `${box.width / z}px`;
   }
 
   private dropWs(id: string): void {
@@ -6860,7 +5959,7 @@ export class App {
           // 全局 Alt+←/→ 是预览的后退 / 前进（D63）：卡片上的组间搬运要拦在它前面。
           ev.preventDefault();
           ev.stopPropagation();
-          this.keyNudge(card, ev);
+          this.wsTree.keyNudge(card, ev);
           return;
         }
       }
@@ -6873,12 +5972,12 @@ export class App {
     if (!this.filter && !archived) {
       card.draggable = true;
       card.ondragstart = (ev) => {
-        this.beginDrag(s.id);
+        this.wsTree.beginDrag(s.id);
         card.classList.add("dragging");
         ev.dataTransfer?.setData("text/plain", s.id);
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
       };
-      card.ondragend = () => this.endDrag();
+      card.ondragend = () => this.wsTree.endDrag();
     }
 
     const row = el("div", "row");
@@ -7011,57 +6110,6 @@ export class App {
     return this.sessions.filter((s) => this.manage.archived.includes(s.id) && this.matchesFilter(s)).length;
   }
 
-  private dragNode(id: string): HTMLElement | null {
-    return this.els.sessList.querySelector<HTMLElement>(`.session-card[data-id="${id}"]`);
-  }
-
-  /** #99：拖动开始 —— 挂上「放回工程」落点 + Esc / 窗口失焦的清理。 */
-  private beginDrag(id: string): void {
-    this.dragId = id;
-    this.showPool(id);
-    this.dragCleanup?.();
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      // 拖动中的 Esc 只结束拖动，不往下传给弹层栈。
-      ev.preventDefault();
-      this.endDrag();
-    };
-    const onBlur = () => this.endDrag();
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("blur", onBlur);
-    this.dragCleanup = () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("blur", onBlur);
-      this.dragCleanup = null;
-    };
-  }
-
-  /** 拖完 / 取消 / 失焦：高亮、落点、监听全清掉；dragId 归零后松手不再动作。 */
-  private endDrag(): void {
-    this.dragId = null;
-    this.clearDropLine();
-    this.dragPool?.remove();
-    this.dragPool = null;
-    this.dragCleanup?.();
-    for (const node of (this.dragScope?.el ?? this.els.sessList).querySelectorAll(".dragging")) node.classList.remove("dragging");
-  }
-
-  /** 「放回工程」：只在拖动时出现 —— 拖到它上面 = 删掉 override，回到 cwd 推导。 */
-  private showPool(id: string): void {
-    if (this.dragPool) return;
-    const session = this.sessions.find((s) => s.id === id);
-    if (!session) return;
-    const pool = el("div", "ws-pool");
-    pool.append(el("span", "label", tr("放回工程")));
-    const name = this.projectNameOf(session);
-    pool.append(el("span", "sub", name ? tr("按 cwd 回到「{p1}」", { p1: name }) : tr("按 cwd 回到推导出来的组")));
-    const host = this.dropScope().el;
-    const archived = host.querySelector<HTMLElement>('.session-sec[data-sec="archived"]');
-    if (archived) host.insertBefore(pool, archived);
-    else host.append(pool);
-    this.dragPool = pool;
-  }
-
   /** 会话的 cwd 本来会落在哪个组（忽略 override）：给「放回工程」落点写目标名。 */
   private projectNameOf(session: SessionState): string {
     const cwd = normalizeWsPath(session.cwd ?? "");
@@ -7069,185 +6117,6 @@ export class App {
     const root = normalizeWsPath(this.workspaces.keys?.[cwd.toLowerCase()] ?? cwd);
     const id = root.toLowerCase();
     return (this.workspaces.groups ?? []).find((g) => g.id === id)?.name || "";
-  }
-
-  /**
-   * #98：拖动落点的「量尺」。默认是左栏那棵树；B 那张浮层开着时换成浮层 —— 组 / 段头 / 行的
-   * 类名不同，但量出来的 `DropHit` 与真正的落点判定（`hitTest()`）是同一份。
-   */
-  private dropScope(): { el: HTMLElement; group: string; head: string; item: string } {
-    return this.dragScope ?? { el: this.els.sessList, group: ".ws-sec", head: ".ws-head", item: ".session-card" };
-  }
-
-  /**
-   * #102：拖拽的键盘等价。卡片上 Alt+←/→ 搬到相邻组（发 `ws.move`，与指针跨组拖同一条路、
-   * 同一个 `planDrop()`），Alt+↑/↓ 组内换位（重排后发 `arrange`，与指针同组拖同一条路）。
-   * 到了边界（第一组的 ←、末组的 →、组顶 / 组底）就不动也不发；焦点由 renderSessions
-   * 末尾的 `consumePendingFocus()` 还给移动后的那张卡。
-   */
-  private keyNudge(card: HTMLElement, ev: KeyboardEvent): void {
-    const id = card.dataset.id ?? "";
-    if (!id) return;
-    const dir = ev.key === "ArrowRight" || ev.key === "ArrowDown" ? 1 : -1;
-    const sideways = ev.key === "ArrowLeft" || ev.key === "ArrowRight";
-    // 树序（buildTree 的输出序）就是组在左栏里的先后；现在开着浮层时卡片还没变，树还是那棵树。
-    const tree = buildTree(this.sessions, this.manage, this.workspaces, this.filter);
-    const wsIds = tree.groups.map((g) => g.id);
-    if (sideways) {
-      const plan = keyMovePlan(id, this.cardWs(id), wsIds, dir as -1 | 1);
-      if (!plan) return;
-      this.pendingFocus = armFocus("card", id);
-      this.act(() => this.socket.send({ type: "manage", action: "ws.move", ids: plan.ids, wsId: plan.wsId }));
-      return;
-    }
-    // 组内重排：先算出目标位，够不着（顶 / 底）就别折腾 DOM。
-    const section = card.closest<HTMLElement>(".ws-sec");
-    const cards = section?.querySelectorAll<HTMLElement>(".session-card");
-    if (!section || !cards) return;
-    const ids = [...cards].map((n) => n.dataset.id ?? "");
-    const at = ids.indexOf(id);
-    const to = keyShiftIndex(at, dir as -1 | 1, ids.length);
-    if (to == null) return;
-    // 与指针同组拖同一套：moveTo 重排（这段 DOM 直接摆），再 commitArrangement() 读 DOM 发 arrange。
-    const after = moveTo(ids, id, to);
-    for (const otherId of after) {
-      const other = Array.from(cards).find((n) => n.dataset.id === otherId);
-      if (other) section.querySelector(".session-cards")?.append(other);
-    }
-    this.pendingFocus = armFocus("card", id);
-    this.commitArrangement();
-  }
-
-  /** 一整块树（或浮层）接管 dragover / drop：落点判定交给 `hitTest()`（纯函数，单测在 `web/tests/drag-unit.mjs`）。 */
-  private wireTreeDrops(host: HTMLElement): void {
-    host.ondragover = (ev) => {
-      if (!this.dragId) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-      this.paintDrop(this.hitAt(ev.clientY, host), host);
-    };
-    host.ondragleave = (ev) => {
-      if (!this.dragId) return;
-      // 在组与卡片之间移动也会冒 dragleave：只有真的离开树才清高亮。
-      const to = ev.relatedTarget as Node | null;
-      if (to && host.contains(to)) return;
-      this.clearDropLine();
-    };
-    host.ondrop = (ev) => this.onTreeDrop(ev, host);
-  }
-
-  private onTreeDrop(ev: DragEvent, host: HTMLElement): void {
-    const id = this.dragId;
-    if (!id) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const hit = this.hitAt(ev.clientY, host);
-    const fromWs = this.cardWs(id);
-    this.endDrag();
-    if (!hit) return;
-    const plan = planDrop(id, fromWs, hit);
-    if (plan.action === "move" || plan.action === "restore") {
-      // 跨组 / 放回工程都只发 ws.move：不重写 order，别的组的顺序一根手指都不碰。
-      this.act(() => this.socket.send({ type: "manage", action: "ws.move", ids: plan.ids, wsId: plan.wsId }));
-      return;
-    }
-    const node = this.dragNode(id);
-    const cards = node?.parentElement;
-    if (!node || !cards) return;
-    const nodes = new Map([...cards.querySelectorAll<HTMLElement>(".session-card")].map((n) => [n.dataset.id ?? "", n]));
-    // 组内重排：按落点插进去，再把这一组的新顺序读出来交给 arrange。
-    for (const otherId of moveTo([...nodes.keys()], id, plan.index)) {
-      const other = nodes.get(otherId);
-      if (other) cards.append(other);
-    }
-    this.commitArrangement();
-  }
-
-  private paintDrop(hit: DropHit | null, host: HTMLElement = this.els.sessList): void {
-    if (!hit) {
-      this.clearDropLine();
-      return;
-    }
-    // 落点线挂在「用户正在拖的那块」里：树的线不能画到浮层上（坐标是两套）。
-    if (this.dropLine && this.dropLine.parentElement !== host) this.clearDropLine();
-    let line = this.dropLine;
-    if (!line) {
-      line = el("div", "drop-line");
-      host.append(line);
-      this.dropLine = line;
-    }
-    line.style.top = `${Math.round(hit.line - host.getBoundingClientRect().top)}px`;
-    line.dataset.ws = hit.wsId;
-    line.dataset.index = String(hit.index);
-    line.dataset.pool = String(hit.pool);
-    line.title = hit.pool ? tr("放回工程") : "";
-    this.dragPool?.classList.toggle("over", hit.pool);
-  }
-
-  private clearDropLine(): void {
-    this.dropLine?.remove();
-    this.dropLine = null;
-    this.dragPool?.classList.remove("over");
-  }
-
-  /** 量一遍树：组、组里可见卡片（剔除拖动源自己）、「放回工程」。 */
-  private hitAt(clientY: number, host: HTMLElement = this.dropScope().el): DropHit | null {
-    const scope = this.dropScope();
-    const groups = [...host.querySelectorAll<HTMLElement>(scope.group)].map((sec) => {
-      const box = sec.getBoundingClientRect();
-      const head = sec.querySelector<HTMLElement>(scope.head);
-      const items = [...sec.querySelectorAll<HTMLElement>(scope.item)]
-        .filter((card) => card.dataset.id !== this.dragId)
-        .map((card) => {
-          const r = card.getBoundingClientRect();
-          return { id: card.dataset.id ?? "", top: r.top, bottom: r.bottom };
-        })
-        .filter((item) => item.bottom > item.top); // 收起的组：卡片量出来是 0 高，不算落点
-      return {
-        wsId: sec.dataset.ws ?? "",
-        top: box.top,
-        bottom: box.bottom,
-        contentTop: head ? head.getBoundingClientRect().bottom : box.top,
-        items,
-      };
-    });
-    const poolEl = host.querySelector<HTMLElement>(".ws-pool");
-    const pool = poolEl ? poolEl.getBoundingClientRect() : null;
-    return hitTest(clientY, groups, pool ? { top: pool.top, bottom: pool.bottom } : null);
-  }
-
-  private cardWs(id: string): string {
-    // 拖的可能是浮层里那一行：树里同名卡片与它同属一个组，先找树，再退回浮层。
-    const node = this.dragNode(id) ?? this.wsPopBody?.querySelector<HTMLElement>(`.ws-pop-item[data-id="${id}"]`) ?? null;
-    return node?.closest<HTMLElement>(this.dropScope().group)?.dataset.ws ?? "";
-  }
-
-  /** Read pin/order straight off the DOM after a drop: the DOM is what the user just arranged. */
-  private commitArrangement(): void {
-    const pin: string[] = [];
-    const order: string[] = [];
-    // 卡片的顺序是树里的顺序；★ 位置决定它进 pin 还是 order（★ 只在组内生效）。
-    for (const card of this.els.sessList.querySelectorAll<HTMLElement>('.session-sec:not([data-sec="archived"]) .session-card')) {
-      const id = card.dataset.id;
-      if (!id) continue;
-      if (this.manage.pin.includes(id)) pin.push(id);
-      else order.push(id);
-    }
-    // The DOM cannot say where the cards the filter hides belong; keep their slots behind the rest.
-    for (const s of this.sessions) {
-      if (this.manage.archived.includes(s.id) || !this.matchesFilter(s)) continue;
-      if (pin.includes(s.id) || order.includes(s.id)) continue;
-      if (this.manage.pin.includes(s.id)) pin.push(s.id);
-      else order.push(s.id);
-    }
-    this.sendArrangement(pin, order);
-  }
-
-  private sendArrangement(pin: string[], order: string[]): void {
-    this.manage = { ...this.manage, pin, order };
-    this.renderSessions();
-    this.act(() => this.socket.send({ type: "manage", action: "arrange", pin, order }));
   }
 
   private togglePin(id: string): void {
@@ -7259,7 +6128,7 @@ export class App {
       pin.unshift(id);
       order.unshift(id);
     }
-    this.sendArrangement(pin, order);
+    this.wsTree.sendArrangement(pin, order);
   }
 
   /** artifacts-sheet.ts */
@@ -7398,7 +6267,7 @@ export class App {
     // 编辑中直接点别的文件：先问一句未保存的改动（D50）。
     const open = this.viewer;
     if (open?.pane === "edit" && open.dirty && open.info?.abs !== path) {
-      if (!(await this.leaveEditor(open))) return false;
+      if (!(await this.editor.leaveEditor(open))) return false;
     }
     const overParent = this.viewerOverParent();
     const enteringParent = overParent && (!open || !open.root.classList.contains("hi"));
@@ -7437,7 +6306,7 @@ export class App {
     v.mode = "render";
     // 换了一份文件：上一个文件的译文状态（含轮询）跟着走。
     if (switched) {
-      this.stopTrPoll(v);
+      this.trPane.stopTrPoll(v);
       v.tr = null;
     }
     this.paintViewer();
@@ -7716,7 +6585,7 @@ export class App {
     const on = githubFeature(this.prefs).cards;
     this.chat.onGithubOpen = on ? (repo, number, kind) => this.openGithubPanel(number, repo, kind ?? "pull") : null;
     // #666：卡片右缘那颗「代码评审」。主开关关掉时整张卡都不画，这颗钮自然也不在。
-    this.chat.onGithubReview = on ? (repo, number) => this.openReviewForPull(repo, number) : null;
+    this.chat.onGithubReview = on ? (repo, number) => this.review.openReviewForPull(repo, number) : null;
     this.chat.githubSessionRepo = on ? () => this.githubSessionRepo() : null;
   }
 
@@ -7729,7 +6598,7 @@ export class App {
   private githubRepoKey(): string {
     const id = this.currentId ?? "";
     // 跟着「评的那个目录」走：钉了子仓库之后，卡片那颗钮该问的是子仓库有没有远端。
-    const dir = this.reviewRepoDir();
+    const dir = this.review.reviewRepoDir();
     return id && dir ? `${id}|${dir}` : "";
   }
 
@@ -7751,7 +6620,7 @@ export class App {
   private learnGithubRepo(key: string): void {
     if (this.githubRepoAsked.has(key)) return;
     const id = this.currentId ?? "";
-    const dir = this.reviewRepoDir();
+    const dir = this.review.reviewRepoDir();
     if (!id || !dir) return;
     this.githubRepoAsked.add(key);
     void githubApi
@@ -7766,48 +6635,6 @@ export class App {
         // 问不到就让它一直空着：钮是亮的，真点下去由桥拒并说清楚。
         this.githubRepoAsked.delete(key);
       });
-  }
-
-  /**
-   * D453：「评审中」那枚徽标点开 —— 切到那个会话 + 右栏切到代码评审页签。
-   *
-   * 顺序不能反：`selectQueueTab("review")` 会 `loadReview()`，它拿的是**当前会话**的目录，
-   * 先换页签再换会话就等于去上一个会话的仓库里找进度。先 `openSession`（已经是当前会话就是空转），
-   * 再结算一次会话键，最后才换页签。
-   */
-  private openReviewForSession(id: string): void {
-    if (this.currentId !== id) this.openFromList(id);
-    if (this.collapsed.queue) this.togglePane("queue");
-    this.syncReviewSession();
-    this.selectQueueTab("review");
-  }
-
-  /**
-   * 链接卡右缘那颗「代码评审」（#666）。只做「把号交过去」：关掉挡着的 GitHub 面板、右栏收着就
-   * 展开、范围选 GitHub PR、号填好，然后切到评审页签 —— **不**自动开跑（一次几分钟、烧额度，
-   * 误点的代价是钱和时间；而且同一仓库同时只允许一次评审）。
-   */
-  private openReviewForPull(repo: string, number: number): void {
-    const n = Number(number) || 0;
-    if (n <= 0) return;
-    this.githubPanel?.close();
-    if (this.collapsed.queue) this.togglePane("queue");
-    // 先把「当前会话」结算掉：首次画评审面板时 `reviewSessionKey` 还是空的，`syncReviewSession()`
-    // 会把这一组状态当成上一个会话的残留清掉 —— 包括下面刚设的号（#674）。
-    this.syncReviewSession();
-    this.reviewMode = "pr";
-    this.reviewPr = String(n);
-    this.reviewPrQuery = "";
-    this.reviewPrMenu = false;
-    this.selectQueueTab("review");
-    // 一定要在切页签**之后**：首次画评审面板会走 `syncReviewSession()`，那里会把「期望仓库」清掉
-    // （它属于上一个会话）。先设再切 = 刚设完就被清，桥上就再也拒不了别仓的号。
-    this.reviewExpectRepo = repo.trim();
-  }
-
-  /** 人自己换了号 / 换了范围：那张卡的「期望仓库」不再适用。 */
-  private clearReviewExpectRepo(): void {
-    this.reviewExpectRepo = "";
   }
 
   /**
@@ -7827,7 +6654,7 @@ export class App {
         // 交接只预填：与 branchsheet 的「交给 agent」同一对出口，不在这里另造一套。
         prefill: (text, name) => this.prefill(text, name),
         newSessionWith: (text, name) => this.newSessionWith(text, name),
-        ghCard: () => this.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
+        ghCard: () => this.ghSetup.card(Boolean(this.review.reviewAccountUsed) || this.review.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
         onClose: () => {
           this.githubPanel = null;
@@ -7844,8 +6671,8 @@ export class App {
     // 每帧都重拉就等于点一次「重新检测」白跑两轮 `github.state`（评审 #31）。
     const ready = Boolean(this.ghSetup.setup?.installed && this.ghSetup.setup.loggedIn);
     if (ready && !this.ghSetupReady) {
-      this.reviewAccountsFor = "";
-      this.loadReviewAccounts();
+      this.review.reviewAccountsFor = "";
+      this.review.loadReviewAccounts();
     }
     this.ghSetupReady = ready;
     // 逐行日志也会走到这里：跑着的时候不重拉面板，等 done / status 那次再刷。
@@ -7861,8 +6688,8 @@ export class App {
       login: () => this.ghSetup.login(),
       cancel: () => this.ghSetup.cancel(),
       refresh: () => {
-        this.reviewAccountsFor = "";
-        this.loadReviewAccounts();
+        this.review.reviewAccountsFor = "";
+        this.review.loadReviewAccounts();
         this.ghSetup.refresh();
       },
       dismiss: () => this.ghSetup.dismiss(),
@@ -7979,7 +6806,7 @@ export class App {
       trTimer: null,
       parentFloor: -1,
     };
-    this.syncViewerBesideAsk();
+    this.askDockUi.syncViewerBesideAsk();
     return this.viewer;
   }
 
@@ -8031,13 +6858,13 @@ export class App {
     if (!v) return;
     // 编辑中关掉面板：先问一下未保存的改动（D50）。
     if (v.pane === "edit" && v.dirty) {
-      void this.leaveEditor(v).then((ok) => {
+      void this.editor.leaveEditor(v).then((ok) => {
         if (ok) this.closeViewer();
       });
       return;
     }
     if (this.winFront === v.root) this.winFront = null;
-    this.stopTrPoll(v);
+    this.trPane.stopTrPoll(v);
     v.tr = null;
     stopMedia(v.root);
     v.root.remove();
@@ -8183,8 +7010,8 @@ export class App {
     const v = this.viewer;
     if (!v) return;
     if (step.browseDir !== undefined) {
-      if (!(await this.leaveEditor(v))) return;
-      this.stopTrPoll(v);
+      if (!(await this.editor.leaveEditor(v))) return;
+      this.trPane.stopTrPoll(v);
       const want = step.browseDir;
       const changed = !samePath(v.lastDir, want);
       v.lastDir = want;
@@ -8321,7 +7148,7 @@ export class App {
       ["translate", tr("对照")],
     ] as const) {
       const b = el("button", v.pane === p ? "on" : "", label) as HTMLButtonElement;
-      if (p === "edit" && !this.editable(v)) {
+      if (p === "edit" && !this.editor.editable(v)) {
         b.disabled = true;
         b.title = !info
           ? tr("先预览一个文本文件")
@@ -8332,7 +7159,7 @@ export class App {
               : tr("只有 md / text 能编辑");
       }
       if (p === "preview" && !info) b.disabled = true;
-      if (p === "translate" && !this.translatable(v)) {
+      if (p === "translate" && !this.trPane.translatable(v)) {
         b.disabled = true;
         b.title = !info
           ? tr("先预览一个文本文件")
@@ -8344,13 +7171,13 @@ export class App {
       panes.append(b);
     }
     tools.append(panes);
-    if (this.translatable(v)) {
+    if (this.trPane.translatable(v)) {
       tbtn(
         tr("译"),
         tr("翻译对照：翻成别的语言，左右对着看"),
         () => {
-          if (v.tr?.doc || v.pane === "translate") void this.openTrPane(v);
-          else this.trPicker(v);
+          if (v.tr?.doc || v.pane === "translate") void this.trPane.openTrPane(v);
+          else this.trPane.trPicker(v);
         },
         v.pane === "translate",
       );
@@ -8392,7 +7219,7 @@ export class App {
     }
     if (v.pane === "edit") {
       v.frame = null;
-      this.mountEditor(v);
+      this.editor.mountEditor(v);
       return;
     }
     if (v.pane === "translate") {
@@ -8400,7 +7227,7 @@ export class App {
       v.frame = null;
       body.removeAttribute("data-edit-path");
       body.className = "viewer-body tr-body";
-      paintTranslate(body, this.trOf(v), this.trAct(v));
+      paintTranslate(body, this.trPane.trOf(v), this.trPane.trAct(v));
       return;
     }
     body.removeAttribute("data-edit-path");
@@ -8581,15 +7408,21 @@ export class App {
     body.append(pre);
   }
 
-  // ---------------------------------------------------------------- file explorer (D50)
-  /** md / text 且 ≤ 2 MB（与桥端 rememberEditable 的判定一致）。 */
-  private editable(v: Viewer): boolean {
-    const info = v.info;
-    if (!info) return false;
-    if (info.kind !== "markdown" && info.kind !== "text") return false;
-    return info.size <= MAX_EDIT_BYTES;
+  /** file-editor.ts */
+  private readonly editor = new FileEditor(this.hostFileEditor());
+
+  private hostFileEditor(): FileEditorHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      choose: (...a) => this.choose(...a),
+      openPreview: (...a) => this.openPreview(...a),
+      get viewer() { return app.viewer; },
+      warn: (...a) => this.warn(...a),
+    };
   }
 
+  // ---------------------------------------------------------------- file explorer (D50)
   /** 📁 文件：viewer 直接停在浏览态，接着上次的目录。 */
   // ---------------------------------------------------------------- 记录（D108）
   // ---------------------------------------------------------------- AI 出错记录（D164）
@@ -8788,7 +7621,7 @@ export class App {
     const v = this.ensureViewer();
     v.sessionId = this.currentId;
     if (v.pane === "edit" && v.dirty) {
-      void this.leaveEditor(v).then((ok) => {
+      void this.editor.leaveEditor(v).then((ok) => {
         if (ok) this.openFiles(start);
       });
       return;
@@ -9174,15 +8007,15 @@ export class App {
   /** 浏览里点了一个文件：交给现有五种 kind 打开。 */
   private async pickFromBrowser(v: Viewer, abs: string): Promise<void> {
     if (this.viewer !== v) return;
-    if (!(await this.leaveEditor(v))) return;
+    if (!(await this.editor.leaveEditor(v))) return;
     await this.openPreview(abs, v.sessionId);
   }
 
   private async setPane(pane: ViewerPane): Promise<void> {
     const v = this.viewer;
     if (!v || v.pane === pane) return;
-    if (pane === "edit" && !this.editable(v)) return;
-    if (!(await this.leaveEditor(v))) return;
+    if (pane === "edit" && !this.editor.editable(v)) return;
+    if (!(await this.editor.leaveEditor(v))) return;
     if (pane === "edit") {
       v.draft = v.text;
       v.conflict = null;
@@ -9190,561 +8023,40 @@ export class App {
     }
     if (pane === "translate") {
       v.pane = "translate";
-      void this.openTrPane(v);
+      void this.trPane.openTrPane(v);
       return;
     }
     // 离开对照态就停下轮询：任务在桥那边照跑，回来接着看（openTrPane 会重新接上）。
-    this.stopTrPoll(v);
+    this.trPane.stopTrPoll(v);
     v.pane = pane;
     if (pane === "browse" && !v.lastDir) v.lastDir = localStorage.getItem("pi.fsDir") ?? this.session?.cwd ?? "";
     this.paintViewer();
   }
 
-  /** 离开编辑态前问一句：保存 / 放弃 / 取消。true = 可以走。 */
-  private async leaveEditor(v: Viewer): Promise<boolean> {
-    if (v.pane !== "edit" || !v.dirty) return true;
-    const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (ta) v.draft = ta.value;
-    const name = v.info?.name ?? tr("文件");
-    const choice = await this.choose(tr("「{p1}」还没保存", { p1: name }), [
-      { id: "save", label: tr("保存"), primary: true },
-      { id: "drop", label: tr("放弃改动") },
-      { id: "cancel", label: tr("取消") },
-    ]);
-    if (choice === "save") return this.saveViewer();
-    if (choice === "drop") {
-      v.dirty = false;
-      v.draft = v.text;
-      return true;
-    }
-    return false;
-  }
+  /** translate-pane.ts */
+  private readonly trPane = new TranslatePane(this.hostTranslatePane());
 
-  private mountEditor(v: Viewer): void {
-    const info = v.info;
-    if (!info) return;
-    const body = v.body;
-    // 重绘不重建：重建会丢光标、滚动位置与撤销栈。
-    if (body.dataset.editPath === info.abs && body.querySelector(".ed-ta")) return;
-    body.replaceChildren();
-    body.className = "viewer-body edit";
-    body.dataset.editPath = info.abs;
-    const wrap = el("div", "ed");
-    const gutter = el("div", "ed-gutter");
-    // Q-034: 编辑态也上色 —— 底下铺一层同字体、同 padding 的 <pre><code class="hl">，
-    // textarea 自己的文字保持透明，只负责光标、选区、输入法；三层（行号 / 高亮 / 输入）一起滚动。
-    const code = el("div", "ed-code");
-    const pre = el("pre", "ed-hl hl");
-    const hl = el("code", "hl");
-    pre.append(hl);
-    const ta = el("textarea", "ed-ta") as HTMLTextAreaElement;
-    ta.value = v.draft ?? v.text ?? "";
-    ta.wrap = "off";
-    ta.spellcheck = false;
-    const useHl = Boolean(langOf(info.name));
-    code.classList.toggle("plain", !useHl);
-    let hlTimer = 0;
-    const paintHl = (): void => {
-      if (!useHl) return;
-      // 结尾换行时 textarea 会多显示一行空行，这里补一个零宽字符让 <pre> 也占住那一行。
-      const text = ta.value.endsWith("\n") ? `${ta.value}\u200b` : ta.value;
-      const frag = ta.value.length > HL_MAX_BYTES ? null : highlightFragment(text, info.name);
-      hl.replaceChildren();
-      if (frag) hl.append(frag);
-      else hl.textContent = text;
-    };
-    const scheduleHl = (): void => {
-      if (!useHl) return;
-      window.clearTimeout(hlTimer);
-      hlTimer = window.setTimeout(paintHl, 60);
-    };
-    const sync = (): void => {
-      const n = ta.value.split("\n").length;
-      if (gutter.dataset.n !== String(n)) {
-        gutter.dataset.n = String(n);
-        let s = "";
-        for (let i = 1; i <= n; i++) s += `${i}\n`;
-        gutter.textContent = s;
-      }
-      gutter.scrollTop = ta.scrollTop;
-    };
-    ta.oninput = () => {
-      v.draft = ta.value;
-      v.dirty = true;
-      v.conflict = null;
-      sync();
-      scheduleHl();
-    };
-    ta.onscroll = () => {
-      gutter.scrollTop = ta.scrollTop;
-      pre.scrollTop = ta.scrollTop;
-      pre.scrollLeft = ta.scrollLeft;
-    };
-    // 输入法组字期间没法把透明文字和下层高亮对齐（候选框里的字只有 textarea 自己有），
-    // 先把自己的字显出来、把高亮层藏起来，组完字再切回去。
-    ta.addEventListener("compositionstart", () => code.classList.add("composing"));
-    ta.addEventListener("compositionend", () => {
-      code.classList.remove("composing");
-      scheduleHl();
-    });
-    ta.onkeydown = (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
-        ev.preventDefault();
-        void this.saveViewer();
-        return;
-      }
-      // Esc 只退出输入框，不该把整块面板关掉（未保存的改动会没）。
-      if (ev.key === "Escape") {
-        ev.stopPropagation();
-        ta.blur();
-        return;
-      }
-      if (ev.key === "Tab") {
-        ev.preventDefault();
-        ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end");
-        v.draft = ta.value;
-        v.dirty = true;
-        sync();
-      }
-    };
-    sync();
-    paintHl();
-    code.append(pre, ta);
-    wrap.append(gutter, code);
-
-    const path = el("div", "ed-path", info.abs);
-    path.title = info.abs;
-    const msg = el("div", "ed-msg", "");
-    const foot = el("div", "ed-foot");
-    const drop = el("button", "btn ghost", tr("放弃"));
-    drop.onclick = async () => {
-      if (!v.dirty) return;
-      const ok = await this.choose(tr("放弃「{p1}」的改动？", { p1: info.name }), [
-        { id: "yes", label: tr("放弃"), danger: true },
-        { id: "cancel", label: tr("取消"), primary: true },
-      ]);
-      if (ok !== "yes") return;
-      v.dirty = false;
-      v.draft = null;
-      await this.openPreview(info.abs, v.sessionId);
-    };
-    const save = el("button", "btn primary", tr("保存"));
-    save.title = "Ctrl / ⌘ + S";
-    save.onclick = () => void this.saveViewer();
-    foot.append(path, msg, drop, save);
-    body.append(wrap, foot);
-    if (v.conflict) this.paintConflict(v, info.abs);
-  }
-
-  /** 磁盘上的文件被 pi 改过了：覆盖 / 另存副本 / 放弃（重新读取）。 */
-  private paintConflict(v: Viewer, abs: string): void {
-    const body = v.body;
-    body.querySelector(".ed-conflict")?.remove();
-    const bar = el("div", "ed-conflict");
-    bar.append(el("div", "ed-conflict-txt", tr("这个文件在你编辑期间被改过了（可能是 pi 写的）")));
-    const row = el("div", "ed-conflict-row");
-    const overwrite = el("button", "btn ghost", tr("覆盖磁盘上的版本"));
-    overwrite.onclick = () => void this.overwriteFile(v, abs);
-    const copy = el("button", "btn ghost", tr("另存副本"));
-    copy.onclick = () => void this.saveAsCopy(v, abs);
-    const reload = el("button", "btn ghost", tr("放弃我的改动"));
-    reload.onclick = () => {
-      v.dirty = false;
-      v.draft = null;
-      v.conflict = null;
-      void this.openPreview(abs, v.sessionId);
-    };
-    row.append(overwrite, copy, reload);
-    bar.append(row);
-    body.append(bar);
-  }
-
-  private async overwriteFile(v: Viewer, abs: string): Promise<void> {
-    const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (!ta) return;
-    v.draft = ta.value;
-    // 重新拿一份 mtime/size，保存就不会再撞 409（用户明确选了「覆盖」）。
-    try {
-      v.info = await api.preview(v.sessionId, abs);
-    } catch (err: any) {
-      this.toastInEditor(v, errText(err));
-      return;
-    }
-    v.conflict = null;
-    if (v.info.kind !== "markdown" && v.info.kind !== "text") {
-      this.toastInEditor(v, tr("文件已经不是文本了，没法再编辑"));
-      return;
-    }
-    await this.saveViewer();
-  }
-
-  private async saveAsCopy(v: Viewer, abs: string): Promise<void> {
-    const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (!ta || !v.info) return;
-    try {
-      const r = await api.save(v.sessionId, { path: abs, text: ta.value, mtime: v.info.mtime, size: v.info.size, copy: true });
-      v.dirty = false;
-      v.draft = null;
-      v.conflict = null;
-      await this.openPreview(r.path, v.sessionId);
-      this.warn(tr("已另存为 {p1}", { p1: r.path }));
-    } catch (err: any) {
-      this.toastInEditor(v, errText(err));
-    }
-  }
-
-  private toastInEditor(v: Viewer, text: string): void {
-    const msg = v.body.querySelector<HTMLElement>(".ed-msg");
-    if (!msg) return;
-    msg.textContent = text;
-    msg.className = "ed-msg err";
-  }
-
-  /** 写回：带乐观锁（mtime + size），409 就换成冲突条。 */
-  private async saveViewer(): Promise<boolean> {
-    const v = this.viewer;
-    const ta = v?.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (!v?.info || !ta) return false;
-    const text = ta.value;
-    v.draft = text;
-    const msg = v.body.querySelector<HTMLElement>(".ed-msg");
-    try {
-      const r = await api.save(v.sessionId, { path: v.info.abs, text, mtime: v.info.mtime, size: v.info.size });
-      v.text = text;
-      v.info = { ...v.info, mtime: r.mtime, size: r.size };
-      v.dirty = false;
-      v.conflict = null;
-      if (msg) {
-        msg.textContent = tr("已保存 · {p1}", { p1: fmtTime() });
-        msg.className = "ed-msg ok";
-      }
-      return true;
-    } catch (err: any) {
-      if (err?.status === 409) {
-        v.conflict = errText(err);
-        // 上一条「已保存」此刻已经过时，别让它和冲突条并排站着。
-        if (msg) {
-          msg.textContent = "";
-          msg.className = "ed-msg";
-        }
-        this.paintConflict(v, v.info.abs);
-        return false;
-      }
-      this.toastInEditor(v, errText(err));
-      return false;
-    }
-  }
-
-  // ---------------------------------------------------------------- 翻译对照（D245）
-
-  /** 只有 md / text 且在大小上限内能翻：跟「编辑」同一个门槛，只是卡在 512 KB。 */
-  private translatable(v: Viewer): boolean {
-    const info = v.info;
-    if (!info) return false;
-    if (info.kind !== "markdown" && info.kind !== "text") return false;
-    return info.size <= MAX_TRANSLATE_BYTES;
-  }
-
-  private trOf(v: Viewer): TrView {
-    if (!v.tr) v.tr = { lang: "", doc: null, job: null, busy: false, editing: false, draft: null, dirty: false, stale: false, error: "", msg: "" };
-    return v.tr;
-  }
-
-  private trAct(v: Viewer): TrAct {
+  private hostTranslatePane(): TranslateHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
     return {
-      start: () => this.trPicker(v),
-      update: (force) => {
-        const t = this.trOf(v);
-        const doc = t.doc;
-        if (!doc) {
-          this.trPicker(v);
-          return;
-        }
-        void this.startTr(v, t.lang, doc.provider, doc.model, force);
-      },
-      cancel: () => {
-        const t = this.trOf(v);
-        const job = t.job;
-        if (!job) return;
-        void api.trCancel(job.id).catch(() => undefined);
-        this.stopTrPoll(v);
-        t.job = { ...job, status: "cancelled" };
-        t.msg = tr("停下了，已经翻好的节留着");
-        this.paintViewer();
-      },
-      edit: (on) => {
-        const t = this.trOf(v);
-        if (!on && t.dirty && !confirm(tr("译文还没保存，放弃这些改动？"))) return;
-        t.editing = on;
-        t.draft = null;
-        t.dirty = false;
-        this.paintViewer();
-      },
-      save: (text) => void this.saveTr(v, text),
-      sync: () => void this.syncTr(v),
-      picker: () => this.trPicker(v),
-      back: () => void this.setPane("preview"),
+      loadViewerText: (...a) => this.loadViewerText(...a),
+      get models() { return app.models; },
+      // dialog-geom: 转发 —— 翻译模型选择与同步评审窗的抓手在 translateview.ts / review-sheet 里接
+      overlay: (...a) => this.overlay(...a),
+      paintViewer: (...a) => this.paintViewer(...a),
+      get session() { return app.session; },
+      setPane: (...a) => this.setPane(...a),
+      get trConcurrency() { return app.trConcurrency; },
+      set trConcurrency(v) { app.trConcurrency = v; },
+      get trDefaultModel() { return app.trDefaultModel; },
+      set trDefaultModel(v) { app.trDefaultModel = v; },
+      get trModelPref() { return app.trModelPref; },
+      set trModelPref(v) { app.trModelPref = v; },
+      get viewer() { return app.viewer; },
     };
   }
 
-  /** 进对照态：先读缓存（有就立刻显示），再把源文当前的样子跟它比一下。 */
-  private async openTrPane(v: Viewer, lang = ""): Promise<void> {
-    const info = v.info;
-    if (!info) return;
-    const t = this.trOf(v);
-    if (lang) t.lang = lang;
-    if (!t.lang) t.lang = guessTrLang(v.text ?? "");
-    v.pane = "translate";
-    // 对照要宽度：进来自动全屏，但不持久化（关掉面板回到原来的宽度）。
-    v.full = true;
-    this.paintViewer();
-    try {
-      const res = await api.trDoc(v.sessionId, info.abs, t.lang);
-      if (this.viewer !== v) return;
-      t.doc = res.doc;
-      t.stale = res.stale;
-      t.job = res.job;
-      t.error = "";
-      this.trModelPref = res.prefs?.model ?? this.trModelPref;
-      this.trDefaultModel = res.defaultModel ?? this.trDefaultModel;
-      this.trConcurrency = res.prefs?.concurrency ?? this.trConcurrency;
-      if (res.job?.status === "running") this.pollTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v) return;
-      t.error = errText(err);
-    }
-    this.paintViewer();
-  }
-
-  /** 语言 + 模型的选择器：模型目录是会话里那份（便宜的也在一起）。 */
-  private trPicker(v: Viewer): void {
-    const t = this.trOf(v);
-    // D245 / D392: 默认模型是桥那边记的偏好，没有就跟随 pi 全局设置，再没有才退到当前会话的模型。
-    const sessionModel = this.models.find((m) => sameModel(m, { provider: this.session?.provider, id: this.session?.model }));
-    const pref = this.trModelPref || (t.doc ? `${t.doc.provider}/${t.doc.model}` : "") || this.trDefaultModel;
-    const values = this.models.map((m) => `${m.provider}/${m.id}`);
-    openTrPicker(
-      {
-        lang: t.lang,
-        fallbackLang: guessTrLang(v.text ?? ""),
-        pref,
-        models: values,
-        fillModels: (sel, model) => {
-          appendModelOptions(sel, this.models, undefined, (m) => shortModelName(m.name), tr("当前使用"));
-          const guess = model || (sessionModel ? `${sessionModel.provider}/${sessionModel.id}` : "");
-          const hit = guess && [...sel.options].find((o) => o.value === guess);
-          if (hit) sel.value = hit.value;
-          else if (sel.options.length) sel.value = sel.options[0].value;
-        },
-        onStart: (lang, provider, model) => void this.startTr(v, lang, provider, model, false),
-      },
-    // dialog-geom: 不装抓手 —— 窗由 translateview 自己的 `.choose-back` 接（见那边的 attach）
-      (node) => this.overlay(node),
-    );
-  }
-
-  private async startTr(v: Viewer, lang: string, provider: string, model: string, force: boolean): Promise<void> {
-    const info = v.info;
-    if (!info) return;
-    // 视口在整篇的哪个位置：要在切到对照面板**之前**量，切了之后滚动容器就换了。
-    const at = this.scrollRatio(v.body);
-    const t = this.trOf(v);
-    t.lang = lang;
-    t.busy = true;
-    t.error = "";
-    t.msg = "";
-    t.editing = false;
-    v.pane = "translate";
-    v.full = true;
-    this.paintViewer();
-    try {
-      const { job } = await api.trStart(v.sessionId, { path: info.abs, lang, provider, model, force, at });
-      // 选过一次就记住，下次直接用它（设置页里能改回去）。
-      this.rememberTrModel(`${provider}/${model}`);
-      if (this.viewer !== v) return;
-      t.job = job;
-      t.busy = false;
-      this.pollTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v) return;
-      t.busy = false;
-      t.error = errText(err);
-    }
-    this.paintViewer();
-  }
-
-  /**
-   * 视口在整篇的 0–1 位置（D392 修订）：桥拿它决定先翻哪一节 —— 滚到中间点「译」，
-   * 就先翻你正在看的那节，而不是从头开始。量不出来（不能滚 / 太短）就返回 undefined。
-   */
-  private scrollRatio(box: HTMLElement | null): number | undefined {
-    if (!box) return undefined;
-    const span = box.scrollHeight - box.clientHeight;
-    if (span <= 4) return undefined;
-    return Math.min(1, Math.max(0, box.scrollTop / span));
-  }
-
-  /** 进度轮询：只刷条上的字；新的一节到了才重画（重画会重建 DOM，保住滚动位置）。 */
-  private pollTr(v: Viewer): void {
-    this.stopTrPoll(v);
-    const t = v.tr;
-    if (!t?.job || t.job.status !== "running") return;
-    const id = t.job.id;
-    const tick = async (): Promise<void> => {
-      if (this.viewer !== v || v.tr !== t) return;
-      try {
-        const { job } = await api.trJob(id);
-        if (this.viewer !== v || v.tr !== t) return;
-        const wasDone = t.job?.done ?? -1;
-        const wasStatus = t.job?.status;
-        t.job = job;
-        if (job.status === "running") {
-          if (job.done !== wasDone) await this.refreshTr(v);
-          else this.paintTrLive(v);
-          v.trTimer = window.setTimeout(() => void tick(), 1200);
-          return;
-        }
-        if (job.status === "done") t.msg = tr("翻完了，可以直接改译文");
-        else if (job.status === "error") t.error = job.error || tr("翻译失败了");
-        if (v.pane === "translate") await this.refreshTr(v);
-        else if (wasStatus === "running") this.paintViewer();
-      } catch (err: any) {
-        if (this.viewer !== v || v.tr !== t) return;
-        t.error = errText(err);
-        if (v.pane === "translate") this.paintViewer();
-      }
-    };
-    v.trTimer = window.setTimeout(() => void tick(), 700);
-  }
-
-  private stopTrPoll(v: Viewer): void {
-    if (v.trTimer == null) return;
-    window.clearTimeout(v.trTimer);
-    v.trTimer = null;
-  }
-
-  /** 只把进度那几行改掉：重画整块会把滚动位置和展开的东西都弄丢。 */
-  private paintTrLive(v: Viewer): void {
-    const t = v.tr;
-    const job = t?.job;
-    if (!t || !job) return;
-    const brief = v.body.querySelector(".tr-brief");
-    if (brief) {
-      brief.textContent = job.status === "running" ? tr("翻译中 {done}/{total}", { done: job.done, total: job.total || "?" }) : job.note || brief.textContent;
-    }
-    const note = v.body.querySelector(".tr-note");
-    const noteText = job.status === "running" ? trNote(job) : "";
-    if (note) {
-      note.textContent = noteText;
-      note.setAttribute("title", noteText);
-      (note as HTMLElement).hidden = !noteText;
-    }
-    const fill = v.body.querySelector<HTMLElement>(".tr-prog-fill");
-    if (fill && job.total) fill.style.width = `${Math.round((job.done / job.total) * 100)}%`;
-    const elapsed = v.body.querySelector(".tr-elapsed");
-    if (elapsed) elapsed.textContent = trElapsed(job);
-    // 队尾那句「还差几节 · 正在翻几块」也要跟着走，不然它停在起飞时那一刻的样子。
-    const pending = v.body.querySelector(".tr-pending-head");
-    if (pending && job.total) {
-      const left = Math.max(0, job.total - (t.doc?.sections.length ?? 0));
-      pending.textContent = trPendingHead(left, job.inflight ?? 0);
-    }
-  }
-
-  /** 重画时保住滚动位置：每翻完一节都会重画一遍。 */
-  private repaintKeepScroll(v: Viewer): void {
-    const y = v.body.scrollTop;
-    this.paintViewer();
-    v.body.scrollTop = y;
-  }
-
-  private async refreshTr(v: Viewer): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t) return;
-    try {
-      const res = await api.trDoc(v.sessionId, info.abs, t.lang);
-      if (this.viewer !== v || v.tr !== t) return;
-      t.doc = res.doc;
-      t.stale = res.stale;
-      if (res.job) t.job = res.job;
-    } catch {
-      /* 下一轮再试 */
-    }
-    if (v.pane === "translate") this.repaintKeepScroll(v);
-  }
-
-  /** 改译文只写缓存（`out`），不碰原文 —— 写回原文是另一颗按钮。 */
-  private async saveTr(v: Viewer, text: string): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t) return;
-    t.busy = true;
-    this.paintViewer();
-    try {
-      const { doc } = await api.trSave(v.sessionId, { path: info.abs, lang: t.lang, text });
-      if (this.viewer !== v || v.tr !== t) return;
-      t.doc = doc;
-      t.draft = null;
-      t.dirty = false;
-      t.editing = false;
-      t.error = "";
-      t.msg = tr("译文已保存（只改缓存，原文没动）");
-    } catch (err: any) {
-      if (this.viewer !== v || v.tr !== t) return;
-      t.error = errText(err);
-      t.busy = false;
-      this.paintViewer();
-      return;
-    }
-    t.busy = false;
-    this.paintViewer();
-  }
-
-  /** 同步回原文：先让桥算一遍（调模型把改动折回去），再把差异给人确认。 */
-  private async syncTr(v: Viewer): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t?.doc || t.busy) return;
-    t.busy = true;
-    t.error = "";
-    t.msg = tr("正在把改动折回原文…");
-    this.paintViewer();
-    try {
-      const res = await api.trSync(v.sessionId, { path: info.abs, lang: t.lang, provider: t.doc.provider, model: t.doc.model });
-      if (this.viewer !== v || v.tr !== t) return;
-      t.busy = false;
-      t.msg = "";
-      this.paintViewer();
-    // dialog-geom: 不装抓手 —— 窗由 review-sheet 自己接（这里只是把它挂上去）
-      openSyncReview(res, info.abs, () => void this.applyTr(v, res.id), (node) => this.overlay(node));
-    } catch (err: any) {
-      if (this.viewer !== v || v.tr !== t) return;
-      t.busy = false;
-      t.msg = "";
-      t.error = errText(err);
-      this.paintViewer();
-    }
-  }
-
-  private async applyTr(v: Viewer, id: string): Promise<void> {
-    const t = v.tr;
-    try {
-      const res = await api.trApply(id);
-      if (this.viewer !== v || !t) return;
-      t.error = "";
-      t.msg = tr("已写回原文，备份在 {p1}", { p1: res.backup });
-      if (v.info) v.info = { ...v.info, mtime: res.mtime, size: res.size };
-      // 原文变了：预览正文重新读一遍，译文缓存跟着重算 stale。
-      v.text = null;
-      await this.loadViewerText();
-      await this.refreshTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v || !t) return;
-      t.error = errText(err);
-      this.paintViewer();
-    }
-  }
 
   /** 两三个选项的小弹窗，返回选中的 id（背景点击 / Esc 算 cancel）。 */
   private choose(title: string, buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[]): Promise<string> {
@@ -9780,7 +8092,7 @@ export class App {
     if (!ids.length) return;
     const pin = on ? [...ids, ...this.manage.pin.filter((id) => !ids.includes(id))] : this.manage.pin.filter((id) => !ids.includes(id));
     const order = on ? this.manage.order.filter((id) => !ids.includes(id)) : [...ids, ...this.manage.order.filter((id) => !ids.includes(id))];
-    this.sendArrangement(pin, order);
+    this.wsTree.sendArrangement(pin, order);
   }
 
   private archiveIds(ids: string[], on: boolean): void {
@@ -9946,7 +8258,7 @@ export class App {
     this.hintTools = null;
     this.skillButton = null;
     this.attachButton = null;
-    this.extButton = null;
+    this.extMgr.extButton = null;
     this.textarea = null;
     this.continueBtn = null;
     this.retellBar = null;
@@ -10093,10 +8405,10 @@ export class App {
     const extBtn = this.wideBtn(HINT_ICON.ext, tr("插件")) as HTMLButtonElement;
     extBtn.dataset.act = "ext";
     extBtn.title = tr("已安装的插件与 MCP、插件市场、MCP 市场（可在 pi 设置 → 插件与 MCP 里隐藏这个按钮）");
-    extBtn.onclick = () => this.openExtManager();
-    this.extButton = extBtn;
-    this.paintExtButton();
-    tools.append(skillBtn, this.contextButton(), extBtn, pathBtn, chip);
+    extBtn.onclick = () => this.extMgr.openExtManager();
+    this.extMgr.extButton = extBtn;
+    this.extMgr.paintExtButton();
+    tools.append(skillBtn, this.ctxSheet.contextButton(), extBtn, pathBtn, chip);
     if (s?.owned) {
       // The explanation lives in the tooltip so it no longer costs the composer a whole row.
       const fromWeb = s.origin === "web";
@@ -10126,7 +8438,7 @@ export class App {
     this.fitComposer();
     this.renderPastes();
     if (this.approvals.length) host.append(this.approvalNode());
-    this.renderAsks();
+    this.askDockUi.renderAsks();
     this.syncCwdChip();
     this.fails.placeFailCta();
     if (caret && this.textarea) {
@@ -10402,7 +8714,7 @@ export class App {
       this.sleepAllReceipt = null;
       this.socket.send({ type: "runtime.stats" });
     }
-    if (tab === "passphrase") this.askPassphrase();
+    if (tab === "passphrase") this.passphrasePage.askPassphrase();
     const back = el("div", "st-back");
     // 根节点留着 .settings-sheet：styles.css 里 `.settings-sheet .settings-*` 那一段是各页 painter
     // 的样式，换壳只换容器。不加 .sheet —— `.sheet.settings-sheet` 会把宽度钉回 720px。
@@ -10487,8 +8799,8 @@ export class App {
     }
     if (this.settingsTab === "runtime") this.socket.send({ type: "runtime.stats" });
     if (this.settingsTab === "subagents") {
-      this.requestSubagentsAgents();
-      this.requestSubagentsAcp();
+      this.subagentsPage.requestSubagentsAgents();
+      this.subagentsPage.requestSubagentsAcp();
     }
     this.paintSettings();
   }
@@ -10520,13 +8832,13 @@ export class App {
           /* 读不到就按目录第一项显示 */
         });
     }
-    if (tab === "passphrase") this.askPassphrase();
+    if (tab === "passphrase") this.passphrasePage.askPassphrase();
     if (tab === "subagents") {
       // 进 tab 时把 settings.json 也重问一遍：路径与字段不能是开 panel 那一刻的旧值。
       this.socket.send({ type: "settings.get", scope: "global" });
       if (cwd) this.socket.send({ type: "settings.get", scope: "project", cwd });
-      this.requestSubagentsAgents();
-      this.requestSubagentsAcp();
+      this.subagentsPage.requestSubagentsAgents();
+      this.subagentsPage.requestSubagentsAcp();
     }
     this.paintSettings();
   }
@@ -10558,13 +8870,13 @@ export class App {
     const tab = this.settingsTab;
     if (tab === "trust") return this.paintTrust(pane);
     if (tab === "login") return this.paintLogin(pane);
-    if (tab === "passphrase") return this.paintPassphrase(pane);
+    if (tab === "passphrase") return this.passphrasePage.paintPassphrase(pane);
     if (tab === "ext") return this.paintExtSettings(pane);
     if (tab === "notify") return this.paintNotify(pane);
     if (tab === "preview") return this.paintPreviewSettings(pane);
     if (tab === "runtime") return this.paintRuntime(pane);
-    if (tab === "changelog" || tab === "whatsnew") return this.paintSettingsChangelog(pane);
-    if (tab === "subagents") return this.paintSubagents(pane);
+    if (tab === "changelog" || tab === "whatsnew") return this.changelogPage.paintSettingsChangelog(pane);
+    if (tab === "subagents") return this.subagentsPage.paintSubagents(pane);
     // #286: the compare table reads both layers, so it does not depend on the current scope's view.
     if (this.settingsCompare) {
       const globalView = this.settingsView.global;
@@ -10702,7 +9014,7 @@ export class App {
     const counts = this.settingsCounts(cwd);
     if (counts.globalKeys) badges.append(badge(tr("{p1} 个键", { p1: counts.globalKeys })));
     if (counts.projectOverrides) badges.append(badge(tr("{p1} 个被项目覆盖", { p1: counts.projectOverrides })));
-    if (this.extInv) badges.append(badge(tr("{p1} 个扩展", { p1: this.extInv.packages.length })));
+    if (this.extMgr.extInv) badges.append(badge(tr("{p1} 个扩展", { p1: this.extMgr.extInv.packages.length })));
     if (this.subagentsScan) badges.append(badge(tr("{p1} 个子代理", { p1: this.subagentsScan.agents.length })));
   }
 
@@ -10712,7 +9024,7 @@ export class App {
     if (!nav) return;
     const active = this.settingsNavKey(this.settingsTab);
     const counts = this.settingsCounts(cwd);
-    const extCount = this.extInv ? this.extInv.packages.length : 0;
+    const extCount = this.extMgr.extInv ? this.extMgr.extInv.packages.length : 0;
     const agentCount = this.subagentsScan ? this.subagentsScan.agents.length : 0;
     const groups: { label: string; items: [SettingsTab, string, number][] }[] = [
       {
@@ -10831,410 +9143,24 @@ export class App {
     return b;
   }
 
-  /**
-   * #283：两个更新日志合成一页，pi 那份与本项目那份用页内分段切，深链仍按 tab id 落到对应段。
-   *
-   * 现在是「阅读态」：页头自己画（‹ 设置 / 分段 / 标题 / 一行说明 + 右侧筛选），设置页的左栏、
-   * 控制台头部与底栏都由 `changelog.css` 收起 —— 版面照 vibe-hub 那一页，正文得拿满宽度。
-   */
-  private paintSettingsChangelog(pane: HTMLElement): void {
-    const current: "changelog" | "whatsnew" = this.settingsTab === "whatsnew" ? "whatsnew" : "changelog";
+  /** settings-changelog.ts */
+  private readonly changelogPage = new ChangelogPage(this.hostChangelogPage());
 
-    const back = el("button", "cl-back") as HTMLButtonElement;
-    back.type = "button";
-    back.title = tr("回到设置");
-    back.append(icon("chevron", { size: 11 }), el("span", undefined, tr("设置")));
-    back.onclick = () => {
-      const to = this.settingsReturnTab;
-      this.selectSettingsTab(to === "changelog" || to === "whatsnew" ? "global" : to);
+  private hostChangelogPage(): ChangelogHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      get chat() { return app.chat; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      selectSettingsTab: (...a) => this.selectSettingsTab(...a),
+      get settingsReturnTab() { return app.settingsReturnTab; },
+      settingsSegButton: (...a) => this.settingsSegButton(...a),
+      get settingsTab() { return app.settingsTab; },
+      set settingsTab(v) { app.settingsTab = v; },
     };
-
-    const seg = el("div", "st-seg");
-    seg.setAttribute("role", "group");
-    const make = (id: "changelog" | "whatsnew", label: string): HTMLButtonElement => {
-      const b = this.settingsSegButton("tab", id, label, current === id);
-      b.onclick = () => {
-        if (this.settingsTab === id) return;
-        this.settingsTab = id;
-        this.paintSettings();
-      };
-      return b;
-    };
-    seg.append(make("changelog", "pi"), make("whatsnew", tr("本项目")));
-
-    // 阅读态没有头部那颗「关闭」，✕ 跟着页头右上角走（版面上就在筛选右边）。
-    const close = el("button", "cl-close") as HTMLButtonElement;
-    close.type = "button";
-    close.title = tr("关闭设置");
-    close.setAttribute("aria-label", tr("关闭设置"));
-    close.append(icon("close", { size: 13 }));
-    close.onclick = () => this.closeSheet();
-
-    const prefix: Node[] = [back, seg, close];
-    if (current === "changelog") {
-      const page = el("div", "cl-page");
-      const body = el("div", "cl-markdown");
-      body.append(el("div", "empty", tr("读取中…")));
-      page.append(
-        renderLogHead({
-          prefix,
-          title: tr("更新日志"),
-          subtitle: tr("这个 pi 包里带的改动记录，跟着发版走。"),
-        }),
-        body,
-      );
-      pane.append(page);
-      fetch("/api/changelog", { credentials: "same-origin" })
-        .then((r) => r.json())
-        .then((out: { version?: string; text?: string }) => {
-          if (this.settingsTab !== "changelog") return;
-          body.replaceChildren();
-          body.append(el("div", "settings-path", tr("当前 pi {p1}", { p1: out.version ?? "" })));
-          body.append(renderMarkdown(out.text || tr("（这个 pi 包里没有 CHANGELOG.md）")));
-        })
-        .catch((err: Error) => {
-          if (this.settingsTab !== "changelog") return;
-          body.replaceChildren(el("div", "empty", tr("读不到更新日志：{p1}", { p1: err.message })));
-        });
-      return;
-    }
-    // 本项目那一侧要等一次 HTTP（月份、统计都在解析结果里），所以正文由它自己画。
-    this.paintSelfChangelog(pane, prefix);
   }
 
-  /**
-   * D195：本项目的 `CHANGELOG.md`，桥端已解析成 `log`（批次 / 组 / 引用）。
-   *
-   * #588：这个提示的开关与「上次看到」还在这页，但按用户要求放到**页面最下方** —— 页头让给
-   * 标题与筛选，设置项不抢眼。
-   */
-  private paintSelfChangelog(pane: HTMLElement, prefix: Node[]): void {
-    pane.append(el("div", "empty", tr("读取中…")));
-    fetch("/api/changelog?scope=self", { credentials: "same-origin" })
-      .then((r) => r.json())
-      .then((out: selfChangelogOut) => {
-        if (this.settingsTab !== "whatsnew") return;
-        pane.replaceChildren();
-        const root = out.root ?? "";
-        const log: SelfLog | undefined = out.log;
-        if (!log || !log.batches.length) {
-          // 桥不认（旧版）或检出里没有 CHANGELOG.md：退回 markdown，这一页不能空着。
-          const page = el("div", "cl-page");
-          const body = el("div", "cl-markdown");
-          body.append(
-            renderMarkdown(out.text || tr("（这个检出里还没有 CHANGELOG.md）"), {
-              // D308：正文里的 `docs/DECISIONS.md` 是可点的文件链接；链路相对**仓库根**写，
-              // 会话 cwd 可能不在这个仓库里（旧桥没有结构化日志时只剩这条路可走）。
-              openPath: (file) => {
-                window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: resolveFromRoot(root, file) } }));
-              },
-            }),
-          );
-          page.append(
-            renderLogHead({
-              prefix,
-              title: tr("更新日志"),
-              subtitle: tr("本项目的每一批改动：新增了什么、修掉了什么、改过哪些设计决定。"),
-            }),
-            body,
-          );
-          pane.append(page, this.whatsnewPrefs(out));
-          return;
-        }
-        const page = renderLogPage(log, {
-          repo: out.repo ?? null,
-          seenTitle: out.whatsnewSeen || undefined,
-          scrollRoot: pane,
-          headPrefix: prefix,
-          title: tr("更新日志"),
-          subtitle: tr("本项目的每一批改动：新增了什么、修掉了什么、改过哪些设计决定。"),
-          footNote: tr("更早的记录与每条的出处都在 CHANGELOG.md · 共 {p1} 批", { p1: String(log.stats.batches) }),
-          // `D365` 只开文件：预览没有行锚点，跳不到那一行，标题里说清楚落在哪一份。
-          onOpenDecision: (n) => {
-            this.chat.add({
-              id: `n:${Date.now()}`,
-              kind: "notice",
-              text: tr("打开 docs/DECISIONS.md，搜 D{p1} 看这条决定的全文。", { p1: String(n) }),
-              level: "info",
-            });
-            window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: resolveFromRoot(root, "docs/DECISIONS.md") } }));
-          },
-        });
-        page.append(this.whatsnewPrefs(out));
-        pane.append(page);
-      })
-      .catch((err: Error) => {
-        if (this.settingsTab !== "whatsnew") return;
-        pane.replaceChildren(el("div", "empty", tr("读不到本项目的更新日志：{p1}", { p1: err.message })));
-      });
-  }
-
-  /**
-   * 页底那一块：「启动时的提示」开关 + 「上次看到」。D367 的小节头 + `.settings-panel` 的写法照旧，
-   * 只是从页首挪到了时间线下面，外框换成 `.cl-settings`（跟着页面的左右内边距走）。
-   */
-  private whatsnewPrefs(out: selfChangelogOut): HTMLElement {
-    const wrap = el("div", "cl-settings");
-    wrap.append(stSection(tr("启动时的提示"), tr("桥启动后第一次有人连上时才判一次；两次弹出之间至少隔一天")));
-    const panel = el("div", "settings-panel");
-    const toggle = el("input", "") as HTMLInputElement;
-    toggle.type = "checkbox";
-    toggle.checked = out.whatsnewEnabled !== false;
-    toggle.onchange = () => {
-      void fetch("/api/changelog/popup", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled: toggle.checked }),
-      }).catch(() => {
-        /* 桥不在就当没点过：下次打开这一页会照盘上的真值重画 */
-      });
-    };
-    panel.append(
-      stRow(
-        tr("启动时自动打开更新日志"),
-        tr("关掉之后不再自动弹；这一页照样能看，关着期间攒下的批次等你重新打开还会出现"),
-        stSwitch(toggle),
-      ),
-    );
-    // 「上次看到」是只读的值，不是可点的路径：长了就省略，全文进 title。
-    const seen = el("span", "settings-value", out.whatsnewSeen || tr("还没看过任何一批"));
-    if (out.whatsnewSeen) seen.title = out.whatsnewSeen;
-    panel.append(stRow(tr("上次看到"), tr("弹窗打开的那一刻就记下；自己在这一页翻完不算"), seen));
-    wrap.append(panel);
-    // 版本号原来在页首「当前版本 …」那一行，这里补一行，别把「现在跑的是哪一版」丢了。
-    const where = [out.version, [out.branch, out.commit].filter(Boolean).join("@")].filter(Boolean).join(" · ");
-    if (where) wrap.append(el("div", "cl-settings__meta", tr("当前版本 {p1}", { p1: where })));
-    return wrap;
-  }
-
-  /**
-   * `#212`：这一页只问一次盘 —— 进 tab 问，换出去再回来重问（文件可能刚在编辑器里改过）。
-   * 扫盘是机器级的，和页内 global / project 开关无关，所以只在进 tab 时发。
-   */
-  private requestSubagentsAgents(): void {
-    const cwd = this.session?.cwd ?? "";
-    this.subagentsScanFor = cwd;
-    this.subagentsScan = null;
-    this.socket.send({ type: "subagents.agents", cwd: cwd || null });
-  }
-
-  /**
-   * `#215`：acp_delegate 那一半写的是 billion-context 的配置文件，和 settings.json 不同一份，
-   * 所以进 tab 时单独问一次；页内的 global / project 开关对它不生效。
-   */
-  private requestSubagentsAcp(): void {
-    this.subagentsAcpLoadError = null;
-    this.socket.send({ type: "subagents.acp.get" });
-  }
-
-  private paintSubagents(body: HTMLElement): void {
-    // 这一页要用「有没有装 billion-context」决定灰不灰；先进这里的人也得把答案拿到。
-    if (!this.deps && !this.depsLoading && Date.now() - this.depsAt > 30_000) this.loadDeps(false);
-    const cwd = this.session?.cwd ?? "";
-    const scope = this.subagentsScope === "project" && cwd ? "project" : "global";
-    const view = this.settingsView[scope];
-    // 项目视图可能还是上一个会话的（view.cwd 不匹配），拿来当当前路径行就是抹谎。
-    const ready = view && (scope === "global" || view.cwd === cwd) ? view : null;
-    paintSubagentsPage(body, {
-      scope,
-      cwd,
-      view: ready,
-      scan: this.subagentsScanFor === cwd ? this.subagentsScan : null,
-      models: this.models.map((model) => ({ provider: model.provider, id: model.id })),
-      projectEnabled: Boolean(cwd),
-      onScope: (next) => {
-        this.subagentsScope = next;
-        this.paintSettings();
-      },
-      onEditJson: () => {
-        if (ready) this.paintSettingsJson(body, ready);
-      },
-      onSave: (patch) => {
-        if (!ready) return;
-        this.act(() =>
-          this.socket.send({ type: "settings.set", scope, ...(scope === "project" ? { cwd: ready.cwd } : {}), patch }),
-        );
-      },
-      acp: {
-        view: this.subagentsAcp,
-        loadError: this.subagentsAcpLoadError,
-        // 没装 billion-context 时这一区灰掉：开关存得下，但子代理不会注册 acp_delegate。
-        providerInstalled: this.deps?.optional.find((o) => o.id === "acp")?.installed,
-        providerSource: this.deps?.optional.find((o) => o.id === "acp")?.name
-          ? `npm:${this.deps.optional.find((o) => o.id === "acp")!.name}`
-          : undefined,
-        saving: this.subagentsAcpSaving,
-        saveError: this.subagentsAcpSaveError,
-        // 对外到公网时写文件要过 step-up；本机 / 局域网 act() 直接跑。
-        onSave: (patch: AcpDelegatePatch) => {
-          this.subagentsAcpSaving = true;
-          this.subagentsAcpSaveError = null;
-          this.act(() => this.socket.send({ type: "subagents.acp.set", patch }));
-          this.paintSettings();
-        },
-        onThinkingFix: (apply: boolean) => {
-          this.subagentsAcpSaving = true;
-          this.subagentsAcpSaveError = null;
-          this.act(() => this.socket.send({ type: "subagents.acp.thinkingFix", apply }));
-          this.paintSettings();
-        },
-        onReload: () => this.requestSubagentsAcp(),
-      },
-    });
-  }
-
-  /**
-   * `#89`：读明文和写明文都过 `act()`（前端对公网的 step-up 门，D15）—— 公网只读会话能把
-   * 整个聊天看完，但不该看一眼就知道门锁的钥匙。本机 / 局域网 `act()` 直接跑，零摩擦。
-   */
-  private askPassphrase(): void {
-    this.act(() => this.socket.send({ type: "passphrase.get" }));
-  }
-
-  /**
-   * `#89` 口令页：看当前口令（默认遮住）+ 换一个。页上没有任何一条消息是「打开就自己发出去」
-   * 的，全部由打开 tab / 按按钮发起 —— 所以「读取中…」只是一帧，不是等一个永远不会回来的回答。
-   */
-  private paintPassphrase(body: HTMLElement): void {
-    const view = this.passphraseView;
-    if (!view) {
-      // 公网且窗口已过：写「读取中…」就是撒谎，给一颗按钮让人自己开门。
-      if (this.me.public && Date.now() >= this.stepUntil) {
-        body.append(el("div", "hint", tr("公网访问下，看口令明文要先验一次口令。")));
-        const open = el("button", "btn", tr("再验一次口令")) as HTMLButtonElement;
-        open.onclick = () => this.askPassphrase();
-        const wrap = el("div", "passphrase-actions");
-        wrap.append(open);
-        body.append(wrap);
-      } else {
-        body.append(el("div", "empty", tr("读取中…")));
-      }
-      return;
-    }
-
-    const value = view.value;
-    body.append(
-      stCards([
-        { label: tr("口令文件"), value: value === null ? tr("读不到") : tr("在"), sub: "passphrase.txt", cls: value === null ? "warn" : "" },
-        { label: tr("访问方式"), value: this.me.public ? tr("公网") : tr("本机 / 局域网"), sub: this.me.public ? tr("看明文要先验一次") : tr("可直接查看") },
-      ]),
-    );
-    body.append(stSection(tr("口令"), view.dir));
-    const panel = el("div", "settings-panel");
-    body.append(panel);
-    const row = el("div", "settings-row");
-    row.append(el("span", "settings-label", tr("当前口令")));
-    const holder = el("div", "passphrase-now");
-    const shown = el("code", "passphrase-value mono", value === null ? tr("读不到 passphrase.txt") : this.passphraseShown ? value : "••••••••");
-    holder.append(shown);
-    // 读不到 passphrase.txt（比如手删了）时只给「换一个新的」这条路：没有值可显、也没有值可拷。
-    if (value !== null) {
-      const tools = el("div", "passphrase-tools");
-      const toggle = el("button", "btn ghost", this.passphraseShown ? tr("隐藏") : tr("显示")) as HTMLButtonElement;
-      toggle.onclick = () => {
-        this.passphraseShown = !this.passphraseShown;
-        this.paintSettings();
-      };
-      const copy = el("button", "btn ghost", tr("复制")) as HTMLButtonElement;
-      copy.onclick = () => this.copyPassphrase(value, shown);
-      tools.append(toggle, copy);
-      holder.append(tools);
-    }
-    holder.classList.add("settings-ctl");
-    row.append(holder);
-    panel.append(row);
-
-    const edit = el("label", "settings-row");
-    edit.append(el("span", "settings-label", tr("新口令")));
-    const input = el("input", "ns-input mono") as HTMLInputElement;
-    input.type = "password";
-    input.autocomplete = "new-password";
-    input.placeholder = tr("至少 4 个字符");
-    input.value = this.passphraseDraft;
-    input.oninput = () => (this.passphraseDraft = input.value);
-    edit.append(input);
-    panel.append(edit);
-
-    // 随机出来的值在输入框里是遮住的；这行让人先看清再决定保不保存。
-    if (this.passphraseFresh) {
-      const fresh = el("div", "settings-row");
-      fresh.append(el("span", "settings-label", tr("刚生成的")));
-      const box = el("div", "passphrase-now");
-      const code = el("code", "passphrase-value mono", this.passphraseFresh);
-      const copy = el("button", "btn ghost", tr("复制")) as HTMLButtonElement;
-      copy.onclick = () => this.copyPassphrase(this.passphraseFresh ?? "", code);
-      const tools = el("div", "passphrase-tools");
-      tools.append(copy);
-      box.append(code, tools);
-      box.classList.add("settings-ctl");
-      fresh.append(box);
-      panel.append(fresh);
-    }
-
-    const actions = el("div", "passphrase-actions");
-    const rnd = el("button", "btn ghost", tr("随机生成一个")) as HTMLButtonElement;
-    rnd.title = tr("只填进输入框：点保存才真的换掉口令。");
-    rnd.onclick = () => this.socket.send({ type: "passphrase.suggest" });
-    const save = el("button", "btn primary", tr("保存")) as HTMLButtonElement;
-    save.onclick = () => {
-      const next = this.passphraseDraft.trim();
-      // 与 `--passphrase` 同一个门槛（≥ 4），前端先卡一道，免得白跑一趟桥。
-      if (next.length < 4) {
-        this.flashSettings(tr("口令至少 4 个字符"), true);
-        input.focus();
-        return;
-      }
-      this.act(() => this.socket.send({ type: "passphrase.set", value: next }));
-    };
-    actions.append(rnd, save);
-    panel.append(actions);
-
-    body.append(
-      el(
-        "div",
-        "st-note",
-        tr("忘了口令：在终端里跑 {p1} --passphrase <新口令>。口令写在 {p2} 的 passphrase.txt。", {
-          p1: "node bridge/dist/index.js",
-          p2: view.dir,
-        }),
-      ),
-    );
-  }
-
-  /**
-   * `navigator.clipboard` 在局域网 http 地址下**不存在**，所以可选链要包住调用而不是属性；
-   * 拿不到剪贴板就退化成「选中让用户自己按 Ctrl+C」，绝不假报一句「已复制」。
-   */
-  private copyPassphrase(text: string, node: HTMLElement): void {
-    const done = navigator.clipboard?.writeText(text);
-    if (!done) {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-      this.flashSettings(tr("这台机器是 http 打开的，浏览器不给复制：已选中，按 Ctrl+C 拿走"));
-      return;
-    }
-    void done.then(() => this.flashSettings(tr("已复制"))).catch(() => this.flashSettings(tr("复制失败：手动选中它复制"), true));
-  }
-
-  /** D91: one switch for both channels; the page in front never gets pinged anyway. */
-  /** D245: 记住翻译用的模型（存在桥的状态目录里，不进 settings.json）。 */
-  private rememberTrModel(model: string): void {
-    if (!model) return;
-    this.trModelPref = model;
-    void api
-      .trPrefs(model)
-      .then((res) => {
-        this.trModelPref = res.prefs.model;
-        this.trDefaultModel = res.defaultModel;
-      })
-      .catch(() => {
-        /* 记不住不影响这一次翻译 */
-      });
-  }
 
   /**
    * D245 / D392: 预览里的翻译默认用哪个模型。默认**跟随 pi 全局设置**里的 `defaultProvider` +
@@ -11261,14 +9187,14 @@ export class App {
     if (resolved) sel.value = resolved;
     else if (sel.options.length) sel.value = sel.options[0].value;
     sel.onchange = () => {
-      this.rememberTrModel(sel.value);
+      this.trPane.rememberTrModel(sel.value);
       this.flashSettings(tr("以后翻译默认用 {p1}", { p1: sel.options[sel.selectedIndex]?.textContent ?? sel.value }));
     };
     const reset = el("button", "btn", tr("恢复默认（{p1}）", { p1: fallback || "—" })) as HTMLButtonElement;
     reset.disabled = !fallback;
     reset.onclick = () => {
       if (!fallback) return;
-      this.rememberTrModel(fallback);
+      this.trPane.rememberTrModel(fallback);
       this.flashSettings(tr("已恢复默认模型"));
       this.paintSettings();
     };
@@ -11519,7 +9445,7 @@ export class App {
   /** 有几个会话正在自动评审（运行时的手动操作提示用；状态帧可能只到过部分会话）。 */
   private activeAutoReviewCount(): number {
     let n = 0;
-    for (const state of this.reviewAutoStates.values()) if (state.status === "running") n++;
+    for (const state of this.review.reviewAutoStates.values()) if (state.status === "running") n++;
     return n;
   }
 
@@ -12184,35 +10110,6 @@ export class App {
     body.append(foot);
   }
 
-  private paintExtIfOpen(): void {
-    const dialog = this.sheetKind === "ext";
-    if (!dialog && !(this.sheetKind === "settings" && this.settingsTab === "ext")) return;
-    // #308: both hosts are rebuilt from scratch below, so the scroll position, the focused search box
-    // and its caret are saved here and restored after the paint. The settings pane used to repaint
-    // bare — every inventory stage or search reply threw the page back to the top and dropped focus.
-    // `.ext-host` itself does not scroll: the dialog scrolls in `.settings-body`, the console in `.st-pane`.
-    const host = this.sheet?.querySelector<HTMLElement>(".ext-host") ?? null;
-    const scrollerOf = () => (dialog ? (this.sheet?.querySelector<HTMLElement>(".ext-host")?.parentElement ?? null) : (this.sheet?.querySelector<HTMLElement>(".st-pane") ?? null));
-    const before = scrollerOf();
-    const top = before?.scrollTop ?? 0;
-    const active = document.activeElement;
-    const focused = active instanceof HTMLInputElement && host?.contains(active) ? active : null;
-    const placeholder = focused?.placeholder ?? null;
-    const caret = focused?.selectionStart ?? null;
-    if (dialog) {
-      if (!host) return;
-      this.paintExtManager(host);
-    } else this.paintSettings();
-    const after = scrollerOf();
-    // Restore focus first: `focus()` scrolls the input into view, so the scroll must be re-applied after.
-    if (placeholder) {
-      const again = after ? [...after.querySelectorAll<HTMLInputElement>("input")].find((i) => i.placeholder === placeholder) : undefined;
-      again?.focus({ preventScroll: true });
-      if (again && caret !== null) again.setSelectionRange(caret, caret);
-    }
-    if (after) after.scrollTop = top;
-  }
-
   /**
    * Run one of pi's maintenance subcommands (bridge/src/picli.ts); the console shows its output.
    * D113: `key` names the row (or the pi row) this belongs to — it is how the repaint knows which
@@ -12228,291 +10125,7 @@ export class App {
       this.cliRun = { runId: null, op, out: "", code: undefined };
       // `req` may carry its own `type` (mcp.install); it wins over the default `picli` below.
       this.socket.send({ type: "picli", reqId, ...(cwd ? { cwd } : {}), ...req });
-      this.paintExtIfOpen();
-    });
-  }
-
-  /**
-   * D113: a write that just edits a file (启用 / 停用 an extension or MCP server, bump a channel's
-   * version). No console: the bridge answers with `ext.op` running / done for this `reqId`.
-   */
-  private extWrite(req: Record<string, unknown>, key: string): void {
-    const cwd = this.session?.cwd;
-    const reqId = `op_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    this.act(() => {
-      this.cliOps.set(reqId, { key, op: String(req.type ?? ""), state: "queued" });
-      this.socket.send({ ...req, reqId, ...(cwd ? { cwd } : {}) });
-      this.paintExtIfOpen();
-    });
-  }
-
-  private lanReqId(): string {
-    return `lm_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  }
-
-  /** D248: 打开局域网市场 tab 时才拉一次在线节点清单，不新增后台同步。 */
-  private requestLanMarket(): void {
-    if (this.extTab !== "market") return;
-    const reqId = this.lanReqId();
-    this.lanMarket.inflight = reqId;
-    this.lanMarket.loading = true;
-    this.socket.send({ type: "market.list", reqId, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) });
-  }
-
-  private requestLanSources(): void {
-    const reqId = this.lanReqId();
-    this.lanSources.inflight = reqId;
-    this.socket.send({ type: "market.sources", reqId, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) });
-  }
-
-  private lanOp(req: Record<string, unknown>): void {
-    const reqId = this.lanReqId();
-    this.lanBusy = reqId;
-    this.lanProgress = null;
-    this.act(() => {
-      this.socket.send({ ...req, reqId, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) });
-      this.paintExtIfOpen();
-    });
-  }
-
-  private lanBytes(n: number): string {
-    const v = Number(n) || 0;
-    if (v < 1024) return `${v} B`;
-    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
-    return `${(v / 1024 / 1024).toFixed(1)} MB`;
-  }
-
-  /** D248 第四 tab：公告与 blobs 解耦，确认页分列原发布者与提供字节的镜像。 */
-  private paintLanMarket(host: HTMLElement): void {
-    const ro = Boolean(this.me.public);
-    const state = this.lanMarket;
-    if (!this.lanSources.loaded && !this.lanSources.inflight) this.requestLanSources();
-    const bar = el("div", "settings-foot");
-    const refresh = el("button", "btn", state.loading ? tr("查询中…") : tr("刷新")) as HTMLButtonElement;
-    refresh.disabled = Boolean(state.loading || this.lanBusy);
-    refresh.onclick = () => this.requestLanMarket();
-    const self = state.self;
-    bar.append(el("span", "settings-hint", self ? tr("本机：{p1}", { p1: `${self.nickname || self.hostname} · ${self.nodeId.slice(0, 8)}` }) : tr("正在连接局域网…")), el("span", "spacer"), refresh);
-    host.append(bar);
-    if (self) {
-      const peers = state.peers.filter((p) => !p.self);
-      const good = peers.filter((p) => p.ok && !p.unsupported).length;
-      const old = peers.filter((p) => p.unsupported).length;
-      host.append(el("div", "settings-hint", tr("在线节点 {p1} 个，其中 {p2} 个支持市场、{p3} 个是旧节点。", { p1: peers.length, p2: good, p3: old })));
-    }
-    if (state.error) host.append(el("div", "takeover warn", state.error));
-    if (this.lanProgress) host.append(el("div", "settings-hint", this.lanProgress));
-    if (state.truncated) host.append(el("div", "takeover warn", tr("有节点的清单太长被截断了，旧条目可能没显示。")));
-    if (!state.items.length) {
-      host.append(el("div", "settings-hint", state.loading ? tr("查询中…") : tr("没有找到")));
-    } else {
-      const list = el("div", "login-list");
-      for (const it of state.items) list.append(this.lanMarketRow(it, ro));
-      host.append(list);
-    }
-    this.lanPublishForm(host, ro);
-  }
-
-  private lanMarketRow(it: LanMarketItem, ro: boolean): HTMLElement {
-    const row = el("div", "login-row");
-    const name = el("div", "login-name");
-    const tags: string[] = [it.type === "skill" ? tr("技能") : it.type === "extension" ? tr("扩展") : tr("MCP 服务"), `v${it.version}`];
-    if (it.needsNetwork) tags.push(tr("需联网"));
-    if (it.needsVars) tags.push(tr("需填变量"));
-    if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
-    name.append(el("strong", "", it.name || it.id), el("span", "ext-kind", ` · ${tags.join(" · ")}`));
-    name.append(el("div", "ext-desc", [it.description, it.category ? tr("分类：{p1}", { p1: it.category }) : "", it.delivery === "archive" ? this.lanBytes(it.size) : tr("无实体包")].filter(Boolean).join(" · ")));
-    name.append(el("div", "ext-desc", tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", { p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`, p2: it.providerLabel || tr("本机"), p3: it.sha256.slice(0, 12) })));
-    if (it.dependencies) name.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
-    if (it.notes) name.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));
-    const acts = el("div", "login-acts");
-    const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary", it.installed && it.hasUpdate ? tr("更新") : tr("安装")) as HTMLButtonElement;
-    install.disabled = ro || Boolean(this.lanBusy) || (it.delivery === "archive" && !it.providers.length);
-    install.onclick = () => this.openLanInstall(it);
-    acts.append(install);
-    if (it.installed) {
-      const rm = el("button", "btn ghost", tr("卸载")) as HTMLButtonElement;
-      rm.disabled = ro || Boolean(this.lanBusy);
-      rm.onclick = () => {
-        if (!this.extArmed(`market-uninstall:${it.key}`)) { this.paintExtIfOpen(); return; }
-        this.lanOp({ type: "market.uninstall", publisher: it.publisher, id: it.id });
-      };
-      acts.append(rm);
-    }
-    if (this.lanMarket.self?.nodeId === it.publisher) {
-      const del = el("button", "btn ghost", tr("删除")) as HTMLButtonElement;
-      del.disabled = ro || Boolean(this.lanBusy);
-      del.onclick = () => {
-        if (!this.extArmed(`market-delete:${it.key}`)) { this.paintExtIfOpen(); return; }
-        this.lanOp({ type: "market.delete", publisher: it.publisher, id: it.id });
-      };
-      acts.append(del);
-    }
-    row.append(name, acts);
-    return row;
-  }
-
-  /** D248 安装前明示：原发布者 / 镜像主机 / 风险 / MCP 要自己填的变量。 */
-  private openLanInstall(it: LanMarketItem): void {
-    if (document.querySelector(".modal")) return;
-    const modal = el("div", "modal hi");
-    const form = el("form");
-    form.onsubmit = (ev) => { ev.preventDefault(); go(); };
-    const title = el("h2", "", tr("确认安装「{p1}」", { p1: it.name || it.id }));
-    title.style.margin = "0";
-    title.style.fontSize = "16px";
-    const facts = [
-      tr("原发布者：{p1}", { p1: `${it.nickname || it.hostname} · ${it.publisher}` }),
-      tr("提供字节：{p1}", { p1: it.providerLabel || tr("本机") }),
-      tr("版本：{p1} · 类型：{p2} · 校验：{p3}", { p1: it.version, p2: it.type, p3: it.sha256.slice(0, 16) }),
-      tr("风险：局域网内没有签名验证，包字节只用清单里的 sha256 与大小核对。只装你信得过的。"),
-    ];
-    if (it.dependencies) facts.push(tr("依赖：{p1}", { p1: it.dependencies }));
-    if (it.notes) facts.push(tr("备注：{p1}", { p1: it.notes }));
-    if (it.needsNetwork) facts.push(tr("这个条目要联网安装包，镜像不提供字节。"));
-    form.append(title, ...facts.map((t) => el("p", "settings-hint", t)));
-    const vars: Record<string, string> = {};
-    for (const v of it.requiredVars ?? []) {
-      const input = el("input") as HTMLInputElement;
-      input.type = "text";
-      input.placeholder = tr("{p1}（只写进本机的配置）", { p1: v });
-      input.oninput = () => (vars[v] = input.value);
-      form.append(this.formRow(v, input));
-    }
-    const err = el("div", "err");
-    const foot = el("div", "settings-foot");
-    const cancel = el("button", "btn ghost", tr("取消")) as HTMLButtonElement;
-    cancel.type = "button";
-    cancel.onclick = () => modal.remove();
-    const goBtn = el("button", "btn primary", tr("确认安装")) as HTMLButtonElement;
-    goBtn.type = "submit";
-    const go = () => {
-      for (const v of it.requiredVars ?? []) {
-        if (!vars[v]?.trim()) { err.textContent = tr("请填完所有变量再安装。"); return; }
-      }
-      goBtn.disabled = true;
-      modal.remove();
-      this.lanOp({ type: "market.install", publisher: it.publisher, id: it.id, scope: this.extScope, vars });
-    };
-    foot.append(err, el("span", "spacer"), cancel, goBtn);
-    form.append(foot);
-    modal.append(form);
-    // dialog-geom: 不装抓手 —— alert 形确认：同上（安装变量的表单）
-    this.overlay(modal);
-    pushEscLayer({ el: modal, onEsc: () => modal.remove() });
-  }
-
-  /** D248 两种发布入口：从已安装一键发布 + 上传手工 zip（共用 manifest.json）。 */
-  private lanPublishForm(host: HTMLElement, ro: boolean): void {
-    const wrap = el("details", "ext-form");
-    wrap.open = true;
-    wrap.append(el("summary", "", tr("发布到局域网市场")));
-    const hint = el("div", "settings-hint", tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"));
-    wrap.append(hint);
-    const p = this.lanPublish ?? { kind: "installed" as const, source: "", id: "", name: "", category: tr("其他"), description: "", version: 1, scope: this.extScope, file: null };
-    const kind = el("select", "ns-input") as HTMLSelectElement;
-    kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("上传手工 zip"), "zip"));
-    kind.value = p.kind;
-    wrap.append(this.formRow(tr("发布方式"), kind));
-    const source = el("select", "ns-input") as HTMLSelectElement;
-    const id = el("input", "ns-input") as HTMLInputElement;
-    const name = el("input", "ns-input") as HTMLInputElement;
-    const category = el("input", "ns-input") as HTMLInputElement;
-    const description = el("input", "ns-input") as HTMLInputElement;
-    const version = el("input", "ns-input") as HTMLInputElement;
-    const file = el("input") as HTMLInputElement;
-    const scope = el("select", "ns-input") as HTMLSelectElement;
-    const sync = () => {
-      this.lanPublish = {
-        kind: kind.value === "zip" ? "zip" : "installed", source: source.value, id: id.value.trim(), name: name.value.trim(),
-        category: category.value.trim(), description: description.value.trim(), version: Number(version.value) || 1,
-        scope: scope.value === "project" ? "project" : "global", file: file.files?.[0] ?? p.file,
-      };
-    };
-    const fillSources = () => {
-      source.replaceChildren();
-      if (kind.value === "zip") {
-        source.append(new Option(tr("zip 根目录要有 manifest.json，文件放 payload/"), ""));
-        return;
-      }
-      const groups: [string, LanMarketSource[]][] = [[tr("技能"), this.lanSources.skills], [tr("扩展"), this.lanSources.extensions], [tr("MCP 服务"), this.lanSources.mcp]];
-      for (const [label, list] of groups) for (const s of list) {
-        const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
-        source.append(new Option(label + " · " + s.name + suffix, label + ":" + s.path));
-      }
-      if (!source.options.length) source.append(new Option(tr("没有找到"), ""));
-    };
-    kind.onchange = () => { sync(); fillSources(); this.paintExtIfOpen(); };
-    scope.append(new Option(tr("装到全局"), "global"), new Option(tr("装到当前项目"), "project"));
-    scope.value = p.scope;
-    scope.disabled = !this.session?.cwd;
-    scope.onchange = () => { sync(); this.extScope = scope.value === "project" ? "project" : "global"; };
-    id.placeholder = tr("标识（同一发布者内唯一）");
-    name.placeholder = tr("名称");
-    category.placeholder = tr("分类（例：公司 / 项目 / 其他）");
-    description.placeholder = tr("描述（可选）");
-    version.type = "number";
-    version.min = "1";
-    version.value = String(p.version);
-    file.type = "file";
-    file.accept = ".zip,application/zip";
-    id.value = p.id;
-    name.value = p.name;
-    category.value = p.category;
-    description.value = p.description;
-    for (const input of [id, name, category, description, version, file, source]) input.onchange = () => sync();
-    fillSources();
-    source.value = p.source;
-    if (kind.value === "installed") {
-      const chosen = this.lanSources.skills.concat(this.lanSources.extensions, this.lanSources.mcp).find((s) => p.source.endsWith(s.path));
-      if (chosen && !p.name) { name.value = chosen.name; id.value = chosen.id; }
-      wrap.append(this.formRow(tr("来源"), source), this.formRow(tr("标识"), id), this.formRow(tr("名称"), name), this.formRow(tr("分类"), category), this.formRow(tr("描述"), description), this.formRow(tr("版本"), version));
-    } else {
-      wrap.append(this.formRow(tr("zip 文件"), file), el("div", "settings-hint", tr("手工 zip 的发布者、昵称、主机名、时间以本机为准。")));
-    }
-    wrap.append(this.formRow(tr("装到"), scope));
-    const submit = el("button", "btn primary", tr("发布")) as HTMLButtonElement;
-    submit.disabled = ro || Boolean(this.lanBusy);
-    submit.onclick = () => { sync(); this.submitLanPublish(); };
-    const foot = el("div", "settings-foot");
-    foot.append(el("span", "spacer"), submit);
-    wrap.append(foot);
-    host.append(wrap);
-  }
-
-  private async submitLanPublish(): Promise<void> {
-    const p = this.lanPublish;
-    if (!p) return;
-    const reqId = this.lanReqId();
-    this.lanBusy = reqId;
-    if (p.kind === "zip") {
-      if (!p.file) { this.flashSettings(tr("请先选一个 zip 文件。"), true); this.lanBusy = null; return; }
-      try {
-        const res = await fetch("/api/market/publish-zip", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: p.file });
-        const out = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
-        this.lanBusy = null;
-        this.flashSettings(out.ok ? tr("已保存") : String(out.error ?? tr("操作失败")), !out.ok);
-        if (out.ok) this.lanPublish = null;
-        this.requestLanMarket();
-        this.paintExtIfOpen();
-      } catch (err: any) {
-        this.lanBusy = null;
-        this.flashSettings(String(err?.message ?? err), true);
-        this.paintExtIfOpen();
-      }
-      return;
-    }
-    const [label, ...rest] = p.source.split(":");
-    const sourcePath = rest.join(":");
-    if (!sourcePath) { this.flashSettings(tr("请先选一个来源。"), true); this.lanBusy = null; return; }
-    const sk = label === tr("技能"), mcp = label === tr("MCP 服务");
-    this.lanOp({
-      type: "market.publish",
-      input: {
-        item: { id: p.id || p.name, name: p.name, type: sk ? "skill" : mcp ? "mcp" : "extension", delivery: mcp ? "config-fragment" : "archive", category: p.category, description: p.description, version: p.version },
-        source: { kind: sk ? "skill" : mcp ? "mcp" : "extension", path: sourcePath, name: p.name },
-        scope: p.scope, cwd: this.session?.cwd ?? null,
-      },
+      this.extMgr.paintExtIfOpen();
     });
   }
 
@@ -12546,8 +10159,8 @@ export class App {
     body.append(row);
     const host = el("div", "ext-host");
     body.append(host);
-    if (!this.extInv && !this.extInvLoading) this.loadExtInventory();
-    this.paintExtManager(host);
+    if (!this.extMgr.extInv && !this.extMgr.extInvLoading) this.extMgr.loadExtInventory();
+    this.extMgr.paintExtManager(host);
   }
 
   /**
@@ -12751,7 +10364,7 @@ export class App {
    */
   private paintDepsSurface(): void {
     if (this.sheetKind === "settings") this.paintSettings();
-    else this.paintExtIfOpen();
+    else this.extMgr.paintExtIfOpen();
   }
 
   private checkPiUpdate(force = false): void {
@@ -12761,7 +10374,7 @@ export class App {
     // #308: this runs *inside* paintPiUpdate → paintExtSettings → paintSettings. Repainting here would
     // replace the pane synchronously and let the outer frame keep appending to the detached node —
     // two switches and two managers on the first paint. One microtask later the outer paint is done.
-    queueMicrotask(() => this.paintExtIfOpen());
+    queueMicrotask(() => this.extMgr.paintExtIfOpen());
   }
 
   /** The update replaces the globally installed pi: say what that costs before running it. */
@@ -12803,901 +10416,6 @@ export class App {
     // dialog-geom: 不装抓手 —— alert 形确认：同上（更新 pi 的确认）
     this.overlay(modal);
     pushEscLayer({ el: modal, onEsc: () => modal.remove() });
-  }
-
-  /** The dialog the composer's 扩展 button opens. */
-  private openExtManager(tab: "installed" | "ext" | "mcp" | "market" = "ext"): void {
-    this.closeSheet();
-    this.sheetKind = "ext";
-    this.extTab = tab;
-    this.extDirty = false;
-    this.extVars = [];
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet settings-sheet ext-sheet");
-    const head = el("div", "sheet-head");
-    head.append(el("div", "sheet-title", tr("插件与 MCP")));
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    head.append(close);
-    const body = el("div", "settings-body");
-    const host = el("div", "ext-host");
-    body.append(host);
-    sheet.append(head, el("div", "settings-tabs"), el("div", "settings-note"), body);
-    back.append(sheet);
-    attachWindowGeom("ext", {
-      back,
-      panel: sheet,
-      min: [560, 420],
-    });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    // D113: keep the last inventory on screen (it is the fastest thing we have); the bridge pushes a
-    // fresh one in stages, so 「联网检查」 never hides the rows again.
-    this.loadExtInventory();
-    this.paintExtManager(host);
-  }
-
-  /**
-   * Fresh inventory with online version checks. The bridge answers in stages — installed rows first,
-   * then MCP servers, then versions — so this only starts the request; the spinner state lives in
-   * `extInvLoading` (rows are being read) and `extCheckLoading` (the registries are being asked).
-   */
-  private loadExtInventory(): void {
-    // One inventory at a time: a second request while the first is still streaming would run the
-    // MCP connections and the registry lookups twice. Remember it and re-ask when this one lands.
-    if (this.extCheckLoading) {
-      this.extReloadPending = true;
-      return;
-    }
-    this.extInvLoading = true;
-    this.extCheckLoading = true;
-    this.socket.send({ type: "ext.inventory", check: true, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) });
-  }
-
-  private paintExtButton(): void {
-    const btn = this.extButton;
-    if (!btn) return;
-    btn.querySelector(".ext-badge")?.remove();
-    if (this.extUpdates > 0) {
-      const badge = el("span", "ext-badge", String(this.extUpdates));
-      badge.title = tr("{p1} 个可以更新", { p1: this.extUpdates });
-      btn.append(badge);
-    }
-  }
-
-  private extArmed(key: string): boolean {
-    if (this.extArm && this.extArm.key === key && Date.now() < this.extArm.until) {
-      this.extArm = null;
-      return true;
-    }
-    this.extArm = { key, until: Date.now() + 4000 };
-    setTimeout(() => {
-      if (this.extArm?.key === key && Date.now() >= this.extArm.until) {
-        this.extArm = null;
-        this.paintExtIfOpen();
-      }
-    }, 4100);
-    return false;
-  }
-
-  private paintExtManager(host: HTMLElement): void {
-    host.replaceChildren();
-    const tabs = el("div", "settings-tabs ext-tabs");
-    if (this.extTab === "installed") this.extTab = "ext";
-    const def: ["ext" | "mcp" | "market", string][] = [
-      ["ext", tr("插件市场")],
-      ["mcp", tr("MCP 市场")],
-      ["market", tr("局域网市场")],
-    ];
-    for (const [id, label] of def) {
-      const b = el("button", `chip${this.extTab === id ? " on" : ""}`, label) as HTMLButtonElement;
-      b.onclick = () => {
-        this.extTab = id;
-        if (id === "market") this.requestLanMarket();
-        this.paintExtIfOpen();
-      };
-      tabs.append(b);
-    }
-    host.append(tabs);
-    if (this.me.public) host.append(el("div", "takeover warn", tr("通过公网访问：这里只能查看，安装 / 卸载 / 更新 / 启停请在本机或局域网操作。")));
-    if (this.extDirty) {
-      const bar = el("div", "takeover ext-reload");
-      bar.append(el("span", "", tr("改动要「重新加载」后，正在运行的会话才看得到（新开的会话直接生效）。")));
-      if (this.session?.owned) {
-        const b = el("button", "btn", tr("重新加载当前会话")) as HTMLButtonElement;
-        b.disabled = Boolean(this.session.running);
-        b.title = this.session.running ? tr("这一轮结束后再重新加载") : "/reload";
-        b.onclick = () => {
-          const sessionId = this.currentId;
-          if (!sessionId) return;
-          this.act(() => this.socket.send({ type: "reload", sessionId }));
-          this.extDirty = false;
-          this.paintExtIfOpen();
-        };
-        bar.append(b);
-      }
-      host.append(bar);
-    }
-    if (this.extVars.length) {
-      host.append(
-        el("div", "takeover warn", tr("这个 MCP 服务要用到密钥，mcp.json 里只写了变量引用。请在系统环境变量里设置：{p1}，然后重启 bridge（或至少重新加载会话）。", { p1: this.extVars.join(tr("、")) })),
-      );
-    }
-    if (this.extTab === "ext") this.paintPluginMarket(host);
-    else if (this.extTab === "mcp") this.paintMcpMarket(host);
-    else this.paintLanMarket(host);
-    // console of the last command
-    const run = this.cliRun;
-    if (run && run.op !== "pkg.list" && run.op !== "mcp.list") {
-      // D113: a queued command has no run id yet — say so instead of «正在运行» for something that
-      // is still waiting for the resource lock.
-      const queued = run.runId === null && run.code === undefined && !run.error;
-      const status = run.error
-        ? tr("没跑起来：{p1}", { p1: run.error })
-        : queued
-          ? tr("已排队 {p1}（桥按资源一个接一个跑）", { p1: run.op })
-          : run.code === undefined
-            ? tr("正在运行 {p1}…", { p1: run.op })
-            : run.code === 0
-              ? tr("{p1} 完成", { p1: run.op })
-              : tr("{p1} 退出码 {p2}", { p1: run.op, p2: run.code ?? -1 });
-      host.append(el("div", `login-result${run.error || (run.code !== undefined && run.code !== 0) ? " bad" : ""}`, status));
-      const pre = el("pre", "cli-out", run.out || "");
-      host.append(pre);
-      queueMicrotask(() => (pre.scrollTop = pre.scrollHeight));
-    }
-  }
-
-  /**
-   * The 已安装 page, embedded in a market's inner tab: `plugins` (pi packages + loose extensions) in
-   * the plugin market, `mcp` (servers + the manual add form) in the MCP market. Rows use the market's
-   * card look (`.ext-row`), not the old settings rows, so the two halves of the dialog read as one.
-   */
-  private paintExtInstalled(host: HTMLElement, part: "plugins" | "mcp"): void {
-    const inv = this.extInv;
-    // D113: no global busy flag any more — each row waits for its own operation, the rest stay live.
-    const ro = Boolean(this.me.public);
-    const cwd = this.session?.cwd;
-    const top = el("div", "ext-inst-top");
-    const hint = el("span", "ext-inst-hint");
-    const connecting = part === "mcp" && inv && !inv.mcpReady;
-    const listing = part === "plugins" && inv?.packagesReady === false;
-    if (!inv) {
-      // The very first read (no cache): say what is happening, not that the network is slow.
-      hint.append(el("span", "act-spin"), el("span", "", tr("读取已安装的包和扩展…")));
-    } else if (listing) hint.append(el("span", "act-spin"), el("span", "", tr("读取已安装的包和扩展…")));
-    else if (connecting) hint.append(el("span", "act-spin"), el("span", "", tr("后台连接 MCP 服务器中，连上一个更新一个状态…")));
-    else if (this.extCheckLoading && !(part === "plugins" && inv.packagesChecked)) hint.append(el("span", "act-spin"), el("span", "", tr("联网检查版本中…")));
-    else hint.textContent = tr("检查于 {p1}", { p1: fmtTime(inv.checkedAt) });
-    top.append(hint, el("span", "mk-grow"));
-    const updatable = !inv
-      ? []
-      : part === "plugins"
-        ? inv.packages.filter((p) => p.update).map((p) => ({ kind: "pkg" as const, p }))
-        : inv.mcp.filter((m) => m.version.update).map((m) => ({ kind: "mcp" as const, m }));
-    const rowKey = (u: (typeof updatable)[number]) => (u.kind === "pkg" ? `pkg:${u.p.source}` : `mcp:${u.m.source}:${u.m.name}`);
-    if (updatable.length) {
-      const all = el("button", "mk-install primary", tr("全部更新（{p1}）", { p1: updatable.length })) as HTMLButtonElement;
-      all.type = "button";
-      all.title = tr("一次全点下去：桥按资源排队跑，不会两个同时改同一个目录");
-      all.disabled = ro || updatable.every((u) => this.opFor(rowKey(u)));
-      all.onclick = () => {
-        for (const u of updatable) {
-          if (u.kind === "pkg") this.piCli({ op: "pkg.update", target: this.pkgRef(u.p) }, `pkg:${u.p.source}`);
-          else if (u.m.version.latest) this.extWrite({ type: "mcp.bump", file: u.m.source, name: u.m.name, version: u.m.version.latest }, `mcp:${u.m.source}:${u.m.name}`);
-        }
-      };
-      top.append(all);
-    }
-    const refresh = el("button", "mk-install", tr("刷新")) as HTMLButtonElement;
-    refresh.type = "button";
-    refresh.onclick = () => {
-      this.loadExtInventory();
-      this.paintExtIfOpen();
-    };
-    top.append(refresh);
-    host.append(top);
-    if (!inv) return;
-    const section = (title: string, count: number | null) => {
-      const head = el("div", "ext-inst-label", title);
-      if (count !== null) head.append(el("span", "mk-pill-count", ` ${count}`));
-      host.append(head);
-      const list = el("div", "ext-inst-list");
-      host.append(list);
-      return list;
-    };
-
-    if (part === "plugins") {
-      const pkgs = section(tr("pi 包"), listing ? null : inv.packages.length);
-      if (listing) pkgs.append(el("div", "mk-empty-text", tr("读取中…")));
-      else if (!inv.packages.length) pkgs.append(el("div", "mk-empty-text", tr("还没有装任何包，去「发现」看看")));
-      for (const p of inv.packages) pkgs.append(this.pkgRow(p, ro));
-      const exts = section(tr("插件（内置 / 单独的文件）"), inv.extensions.length);
-      for (const x of inv.extensions) exts.append(this.extRow(x, ro, cwd));
-      return;
-    }
-
-    const mcp = section(tr("MCP 服务器"), inv.mcp.length);
-    if (inv.mcpReady) {
-      if (inv.mcpError) mcp.append(el("div", "mk-note mk-note-bad", tr("pi mcp list 出错：{p1}", { p1: inv.mcpError })));
-      // pi drops entries it cannot parse from `servers` and lists them here; silence made them vanish.
-      for (const bad of inv.mcpErrors ?? []) mcp.append(el("div", "mk-note", tr("pi 跳过了这个 MCP 条目：{p1}", { p1: bad })));
-      // The project's .pi/mcp.json only counts when pi trusts the project (D171).
-      if (inv.mcpNote)
-        mcp.append(
-          el(
-            "div",
-            "mk-note",
-            /not trusted/i.test(inv.mcpNote) ? tr("项目未受信任：pi 不会读这里的 .pi/mcp.json，装在本项目的 MCP 不生效（在该项目里启动一次 pi 即可信任）。") : inv.mcpNote,
-          ),
-        );
-    }
-    // The rows come from mcp.json right away (D113 follow-up); `pi mcp list` only fills in the states.
-    if (!inv.mcp.length) mcp.append(el("div", "mk-empty-text", tr("没有配置 MCP 服务器，去「发现」看看")));
-    for (const m of inv.mcp) mcp.append(this.mcpRow(m, ro));
-
-    const adapter = inv.mcpAdapter ?? [];
-    if (adapter.length) {
-      const list = section(tr("pi-mcp-adapter 的服务器"), adapter.length);
-      list.append(el("div", "mk-note", tr("这些写在 pi-mcp-adapter 自己的配置里，由那个扩展在会话里连接；pi mcp 管不到，这里只列出来。用 /mcp-adapter 管理。")));
-      for (const a of adapter) {
-        const row = el("div", `ext-row${a.enabled ? "" : " off"}`);
-        const main = el("div", "ext-row-main");
-        const title = el("div", "ext-row-title");
-        title.append(el("span", "ext-row-name", a.name), el("span", "ext-row-meta", tr("pi-mcp-adapter")));
-        main.append(title, el("div", "ext-row-sub", a.transport ?? ""));
-        main.title = a.file;
-        row.append(main, el("span", "ext-state", a.enabled ? tr("由扩展管理") : tr("已停用")));
-        list.append(row);
-      }
-    }
-    this.paintMcpAdd(host, ro);
-  }
-
-  /** One row of the 已安装 lists: title + meta, a one-line sub, a state chip, and its buttons. */
-  private extRowShell(o: { on: boolean; off?: boolean; name: string; meta: string; sub: string; title?: string; state: string; tone?: "ok" | "warn" | "bad" | "busy" | "" }): { row: HTMLElement; acts: HTMLElement } {
-    const row = el("div", `ext-row${o.on ? " on" : ""}${o.off ? " off" : ""}`);
-    const main = el("div", "ext-row-main");
-    const title = el("div", "ext-row-title");
-    title.append(el("span", "ext-row-name", o.name));
-    if (o.meta) title.append(el("span", "ext-row-meta", o.meta));
-    main.append(title);
-    if (o.sub) main.append(el("div", "ext-row-sub", o.sub));
-    if (o.title) main.title = o.title;
-    const state = el("span", `ext-state${o.tone ? ` ${o.tone}` : ""}`);
-    if (o.tone === "busy") state.append(el("span", "act-spin"));
-    state.append(document.createTextNode(o.state));
-    const acts = el("div", "ext-row-acts");
-    row.append(main, state, acts);
-    return { row, acts };
-  }
-
-  private extBtn(label: string, kind: "" | "primary" | "danger" = ""): HTMLButtonElement {
-    const b = el("button", `mk-install compact${kind ? ` ${kind}` : ""}`, label) as HTMLButtonElement;
-    b.type = "button";
-    return b;
-  }
-
-  /** One pkg row: name, status, and the buttons that only wait for this row. */
-  private pkgRow(p: ExtPackage, ro: boolean): HTMLElement {
-    const key = `pkg:${p.source}`;
-    const checking = this.extCheckLoading && !this.extInv?.packagesChecked;
-    // While the registries are being asked, an unchanged row is 「检查中」 — not 「最新」, which it
-    // only knows after the answer comes back.
-    const tag = p.disabled
-      ? tr("已停用") + (p.alsoEnabled ? (p.scope === "project" ? tr(" · 全局仍在加载") : tr(" · 项目里仍启用")) : "") + (p.update ? tr(" · 可更新到 {p1}", { p1: p.latest ?? "" }) : "")
-      : p.update
-        ? tr("可更新到 {p1}", { p1: p.latest ?? "" })
-        : p.origin === "local"
-          ? tr("本地")
-          : p.checkError
-            ? tr("没查到最新版")
-            : p.pinned
-              ? tr("固定版本")
-              : checking
-                ? tr("检查中…")
-                : tr("最新");
-    const tone = p.update ? "warn" : p.disabled || p.origin === "local" || p.checkError || p.pinned ? "" : checking ? "busy" : "ok";
-    const { row, acts } = this.extRowShell({
-      on: !p.disabled,
-      off: p.disabled,
-      name: p.name ?? p.source,
-      meta: [p.version ? `v${p.version}` : "", p.scope === "project" ? tr("项目") : tr("全局")].filter(Boolean).join(" · "),
-      sub: p.source,
-      title: `${p.source}${p.path ? `\n${p.path}` : ""}`,
-      state: tag,
-      tone,
-    });
-    if (p.update) {
-      const label = this.opLabel(key, tr("更新中…"));
-      const up = this.extBtn(label ?? tr("更新"), "primary");
-      up.disabled = ro || Boolean(label);
-      up.onclick = () => this.piCli({ op: "pkg.update", target: this.pkgRef(p) }, key);
-      acts.append(up);
-    }
-    // 停用 keeps the package installed and updatable; it only stops pi from loading anything from it,
-    // so the user can put an extension aside without losing the entry or its filters (#469).
-    const tk = this.opLabel(key, p.disabled ? tr("启用中…") : tr("停用中…"));
-    const tg = this.extBtn(tk ?? (p.disabled ? tr("启用") : tr("停用")));
-    tg.disabled = ro || Boolean(tk);
-    tg.onclick = () => this.extWrite({ type: "pkg.toggle", scope: p.scope, source: p.source, enable: p.disabled }, key);
-    acts.append(tg);
-    const armed = this.extArm?.key === key;
-    // While this row's own operation runs, its other buttons wait too — but they keep their own
-    // label (a 卸载 button saying 「更新中…」 would be a lie), and no other row is affected.
-    const rm = this.extBtn(armed ? tr("确认卸载？") : tr("卸载"), armed ? "danger" : "");
-    rm.disabled = ro || Boolean(this.opFor(key));
-    rm.onclick = () => {
-      if (this.extArmed(key)) this.piCli({ op: "pkg.remove", source: this.pkgRef(p), local: p.scope === "project" }, key);
-      this.paintExtIfOpen();
-    };
-    acts.append(rm);
-    return row;
-  }
-
-  /** One ext row: name, status, and the buttons that only wait for this row. */
-  private extRow(x: ExtLoose, ro: boolean, cwd: string | undefined): HTMLElement {
-    const key = `ext:${x.id}`;
-    const { row, acts } = this.extRowShell({
-      on: x.enabled,
-      off: !x.enabled,
-      name: x.label,
-      meta: [x.scope === "builtin" ? tr("内置") : x.scope === "project" ? tr("项目") : tr("全局"), x.how === "listed" ? tr("settings 里列出") : x.how === "discovered" ? tr("extensions 目录") : ""].filter(Boolean).join(" · "),
-      sub: x.scope === "builtin" ? "" : x.id,
-      title: x.id,
-      state: x.enabled ? tr("启用") : tr("已停用"),
-      tone: x.enabled ? "ok" : "",
-    });
-    const label = this.opLabel(key, x.enabled ? tr("停用中…") : tr("启用中…"));
-    const t = this.extBtn(label ?? (x.enabled ? tr("停用") : tr("启用")));
-    t.disabled = ro || Boolean(label);
-    t.onclick = () => this.extWrite({ type: "ext.toggle", id: x.id, scope: x.scope, how: x.how, enable: !x.enabled, ...(cwd ? { cwd } : {}) }, key);
-    acts.append(t);
-    return row;
-  }
-
-  /** One mcp row: name, status, and the buttons that only wait for this row. */
-  private mcpRow(m: ExtMcp, ro: boolean): HTMLElement {
-    const key = `mcp:${m.source}:${m.name}`;
-    const v = m.version;
-    const connecting = m.enabled && m.state === "connecting";
-    const state = !m.enabled
-      ? tr("已停用")
-      : connecting
-        ? tr("连接中…")
-        : m.state === "connected"
-          ? tr("已连接 · {p1} 个工具", { p1: m.tools.length })
-          : m.state === "needs-auth"
-            ? tr("需要登录")
-            : (m.state ?? tr("状态未知"));
-    const bad = m.enabled && !connecting && m.state !== "connected";
-    const { row, acts } = this.extRowShell({
-      on: m.state === "connected",
-      off: !m.enabled,
-      name: m.name,
-      meta: [m.scope === "project" ? tr("项目") : m.scope === "global" ? tr("全局") : m.scope, v.version ? `v${v.version}` : v.identifier ? tr("始终用最新") : "", m.exposure ?? ""].filter(Boolean).join(" · "),
-      sub: m.transport ?? "",
-      title: `${m.transport ?? ""}\n${m.source}`,
-      state: v.update ? tr("可更新到 {p1} · {p2}", { p1: v.latest ?? "", p2: state }) : state,
-      tone: v.update ? "warn" : connecting ? "busy" : m.state === "connected" ? "ok" : bad ? "bad" : "",
-    });
-    if (v.update && v.latest) {
-      const label = this.opLabel(key, tr("更新中…"));
-      const up = this.extBtn(label ?? tr("更新"), "primary");
-      up.disabled = ro || Boolean(label);
-      up.onclick = () => this.extWrite({ type: "mcp.bump", file: m.source, name: m.name, version: v.latest }, key);
-      acts.append(up);
-    }
-    const t = this.extBtn(m.enabled ? tr("停用") : tr("启用"));
-    t.disabled = ro || Boolean(this.opFor(key));
-    t.onclick = () => this.extWrite({ type: "mcp.toggle", file: m.source, name: m.name, enable: !m.enabled }, key);
-    acts.append(t);
-    // OAuth only means something for a URL server; offering it on a stdio command just failed.
-    if (/^https?:/i.test(m.transport ?? "")) {
-      const login = this.extBtn(tr("OAuth 登录"), m.state === "needs-auth" ? "primary" : "");
-      login.title = tr("pi mcp login：在这台电脑上打开浏览器完成授权");
-      login.disabled = ro || Boolean(this.opFor(key));
-      login.onclick = () => this.piCli({ op: "mcp.login", name: m.name }, key);
-      acts.append(login);
-    }
-    const armed = this.extArm?.key === key;
-    const rm = this.extBtn(armed ? tr("确认删除？") : tr("删除"), armed ? "danger" : "");
-    rm.disabled = ro || Boolean(this.opFor(key));
-    rm.onclick = () => {
-      if (this.extArmed(key)) this.piCli({ op: "mcp.remove", name: m.name, local: m.scope === "project" }, key);
-      this.paintExtIfOpen();
-    };
-    acts.append(rm);
-    if (m.error || m.tools.length) {
-      const extra = el("div", "ext-row-extra");
-      if (m.error) extra.append(el("div", "ext-row-err", m.error.slice(0, 300)));
-      if (m.tools.length) {
-        const tools = el("details", "ext-tools");
-        tools.append(el("summary", "", tr("工具（{p1}）", { p1: m.tools.length })), el("div", "ext-row-sub wrap", m.tools.join(" · ")));
-        extra.append(tools);
-      }
-      row.append(extra);
-    }
-    return row;
-  }
-
-  /** 手动添加 MCP 服务器：市场里没有的、自己写命令或 URL 的。 */
-  private paintMcpAdd(host: HTMLElement, ro: boolean): void {
-    const box = el("div", "mk-adv-card");
-    box.append(el("div", "mk-adv-title", tr("手动添加 MCP 服务器")), el("div", "mk-adv-hint", tr("市场里没有的服务：填 URL（HTTP 服务器）或启动命令（stdio 服务器），写进 pi 的 mcp.json。")));
-    const mName = el("input", "mk-input mono") as HTMLInputElement;
-    mName.placeholder = tr("MCP 服务名，例如 github");
-    const mUrl = el("input", "mk-input mono") as HTMLInputElement;
-    mUrl.placeholder = tr("HTTP 服务器 URL（stdio 服务器留空，填下面的命令）");
-    const mCmd = el("input", "mk-input mono") as HTMLInputElement;
-    mCmd.placeholder = tr("启动命令 + 参数（空格分隔），例如 npx -y @modelcontextprotocol/server-everything");
-    const mGo = el("button", "mk-install primary", tr("添加 MCP")) as HTMLButtonElement;
-    mGo.type = "button";
-    mGo.disabled = ro;
-    mGo.onclick = () => {
-      const parts = mCmd.value.trim().split(/\s+/).filter(Boolean);
-      const name = mName.value.trim();
-      // Without a name or anything to run, `pi mcp add` only fails in the console below; say it here.
-      if (!name || (!mUrl.value.trim() && !parts.length)) {
-        this.flashToast(tr("填服务名，再填 URL 或启动命令"), true, 2500);
-        return;
-      }
-      this.piCli({ op: "mcp.add", name, url: mUrl.value.trim() || undefined, command: parts[0], args: parts.slice(1), local: this.extScope === "project" }, `mcpadd:${name}`);
-    };
-    const grid = el("div", "ext-add-grid");
-    grid.append(mName, mUrl, mCmd);
-    const foot = el("div", "mk-adv-form");
-    foot.append(el("span", "mk-grow"), mGo);
-    box.append(grid, foot);
-    host.append(box);
-  }
-
-  /** A local package is stored relative to its settings file: hand pi the resolved path. */
-  private pkgRef(p: { source: string; path: string | null }): string {
-    return /^(npm:|git:|https?:|ssh:)/.test(p.source) ? p.source : (p.path ?? p.source);
-  }
-
-  private storeHeader(host: HTMLElement, store: { query: string; limit: number }, placeholder: string, run: () => void): void {
-    const bar = el("div", "info-compact");
-    const q = el("input", "ns-input") as HTMLInputElement;
-    q.placeholder = placeholder;
-    q.value = store.query;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    q.oninput = () => {
-      // #308: keep the store in step with every keystroke. A repaint restores `q.value` from
-      // `store.query`, so syncing only after the debounce let a repaint mid-typing put the old text
-      // back (and pin the caret at the old offset).
-      store.query = q.value;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(run, 350);
-    };
-    const scope = el("select", "ns-input") as HTMLSelectElement;
-    scope.append(new Option(tr("装到全局"), "global"), new Option(tr("装到当前项目"), "project"));
-    scope.value = this.extScope;
-    scope.style.flex = "0 0 auto";
-    scope.style.width = "auto";
-    scope.disabled = !this.session?.cwd;
-    scope.onchange = () => (this.extScope = scope.value === "project" ? "project" : "global");
-    bar.append(q, scope);
-    host.append(bar);
-    const chips = el("div", "settings-trust-opts");
-    chips.append(el("span", "settings-hint", store.query ? tr("搜索结果，按热度排：") : tr("热度前")));
-    for (const n of [10, 20, 50]) {
-      const b = el("button", `chip${store.limit === n ? " on" : ""}`, String(n)) as HTMLButtonElement;
-      b.onclick = () => {
-        store.limit = n;
-        run();
-      };
-      chips.append(b);
-    }
-    host.append(chips);
-    queueMicrotask(() => {
-      if (document.activeElement === document.body) q.focus();
-    });
-  }
-
-  /**
-   * #308: the one place that asks for a store page. One request per (query, limit) in flight: the
-   * painters run on every repaint, and before this the tab switch, each inventory stage and the
-   * search itself each fired their own request (five `mcp.store` calls for one tab switch).
-   */
-  private requestExtStore(): void {
-    const store = this.extStore;
-    const key = `${store.query}\u0000${store.limit}`;
-    if (store.inflight === key) return;
-    store.inflight = key;
-    store.error = undefined;
-    this.socket.send({ type: "ext.store", query: store.query, limit: store.limit });
-  }
-
-  private requestMcpStore(): void {
-    const store = this.mcpStore;
-    const key = `${store.query}\u0000${store.limit}`;
-    if (store.inflight === key) return;
-    store.inflight = key;
-    store.error = undefined;
-    this.socket.send({ type: "mcp.store", query: store.query, limit: store.limit });
-  }
-
-  /** 插件市场：照 dshmarket 的发现页重画。数据仍是 pi 的 npm 商店。 */
-  private paintPluginMarket(host: HTMLElement): void {
-    const store = this.extStore;
-    // Painting never sends by itself; this is the same 「opened with nothing to show yet」 case.
-    if (store.items === null && !store.error && !store.inflight) this.requestExtStore();
-    const installed = new Set((this.extInv?.packages ?? []).map((p) => p.name).filter((name): name is string => Boolean(name)));
-    const state: MarketViewState = {
-      tab: this.marketTab,
-      query: store.query,
-      category: this.marketCategory,
-      sort: this.marketSort,
-      dir: this.marketDir,
-      onlyInstalled: this.marketOnlyInstalled,
-      items: store.items,
-      error: store.error ?? null,
-      loading: Boolean(store.inflight) || (store.items === null && !store.error),
-      installed,
-      favorites: this.marketFavorites,
-      blocked: this.marketBlocked,
-      visible: this.marketVisible,
-      scope: this.extScope,
-      canProject: Boolean(this.session?.cwd),
-      readOnly: Boolean(this.me.public),
-      updates: this.extUpdates,
-      ops: [...this.cliOps.values()],
-      recentHidden: this.marketRecentHidden,
-      moreRemote: !store.error && (((store.items?.length ?? 0) >= store.limit && store.limit < 1000) || (Boolean(store.inflight) && (store.items?.length ?? 0) > 0)),
-    };
-    const actions: MarketActions = {
-      onTab: (tab) => {
-        this.marketTab = tab;
-        this.paintExtIfOpen();
-      },
-      onQuery: (query) => {
-        // 输入立刻写进状态（切分类 / 点卡片不会把刚打的字丢回旧值），请求仍防抖 300ms。
-        this.extStore.query = query;
-        this.extStore.limit = 250;
-        this.marketVisible = 30;
-        if (this.marketQueryTimer) clearTimeout(this.marketQueryTimer);
-        this.marketQueryTimer = setTimeout(() => {
-          this.marketQueryTimer = null;
-          this.requestExtStore();
-          this.paintExtIfOpen();
-        }, 300);
-      },
-      onCategory: (category) => {
-        this.marketCategory = category;
-        this.marketVisible = 30;
-        this.paintExtIfOpen();
-      },
-      onSort: (sort, dir) => {
-        if (this.marketSort === sort && this.marketDir === dir) return;
-        this.marketSort = sort;
-        this.marketDir = dir;
-        this.paintExtIfOpen();
-      },
-      onOnlyInstalled: (only) => {
-        this.marketOnlyInstalled = only;
-        this.paintExtIfOpen();
-      },
-      onVisible: (n) => {
-        this.marketVisible = n;
-        this.paintExtIfOpen();
-      },
-      onMoreRemote: () => {
-        this.extStore.limit = Math.min(1000, this.extStore.limit + 250);
-        this.marketVisible += 30;
-        this.requestExtStore();
-        this.paintExtIfOpen();
-      },
-      onInstall: (pkg) => {
-        this.piCli({ op: "pkg.install", source: `npm:${pkg.name}`, local: this.extScope === "project" }, `install:${pkg.name}`);
-      },
-      onToggleFavorite: (name) => {
-        if (this.marketFavorites.has(name)) this.marketFavorites.delete(name);
-        else this.marketFavorites.add(name);
-        saveMarketSet(FAVORITES_KEY, this.marketFavorites);
-        this.paintExtIfOpen();
-      },
-      onToggleBlock: (name) => {
-        if (this.marketBlocked.has(name)) this.marketBlocked.delete(name);
-        else this.marketBlocked.add(name);
-        saveMarketSet(BLOCKED_KEY, this.marketBlocked);
-        this.paintExtIfOpen();
-      },
-      onUnblock: (name) => {
-        this.marketBlocked.delete(name);
-        saveMarketSet(BLOCKED_KEY, this.marketBlocked);
-        this.paintExtIfOpen();
-      },
-      renderInstalled: (host) => {
-        this.paintExtInstalled(host, "plugins");
-      },
-      onRefresh: () => {
-        if (this.marketQueryTimer) {
-          clearTimeout(this.marketQueryTimer);
-          this.marketQueryTimer = null;
-        }
-        this.extStore.items = null;
-        this.extStore.error = undefined;
-        this.extStore.inflight = null;
-        this.requestExtStore();
-        this.paintExtIfOpen();
-      },
-      onScope: (scope) => {
-        this.extScope = scope;
-        this.paintExtIfOpen();
-      },
-      onInstallSource: (source) => {
-        this.piCli({ op: "pkg.install", source, local: this.extScope === "project" }, `install:${source}`);
-      },
-      onExportLog: () => this.exportPluginMarketLog(),
-      onToggleRecent: (hidden) => {
-        this.marketRecentHidden = hidden;
-        try {
-          localStorage.setItem(RECENT_HIDDEN_KEY, hidden ? "1" : "");
-        } catch {
-          // Private mode: the choice only lasts this page.
-        }
-        this.paintExtIfOpen();
-      },
-    };
-    host.append(renderPluginMarket(state, actions));
-  }
-
-  /** 插件市场的「导出日志」：当前目录 + 已装清单 + 在途操作，纯文本，不上传。 */
-  private exportPluginMarketLog(): void {
-    const lines: string[] = [
-      "# pi plugin market",
-      `generated: ${new Date().toISOString()}`,
-      `query: ${this.extStore.query || "(empty)"}`,
-      `tab: ${this.marketTab}`,
-      `category: ${this.marketCategory}`,
-      `installed: ${(this.extInv?.packages ?? []).map((p) => `${p.name}@${p.version ?? "?"}`).join(", ") || "(none)"}`,
-      `ops: ${[...this.cliOps.values()].map((op) => `${op.op}:${op.state}`).join(", ") || "(none)"}`,
-      `catalog: ${this.extStore.items?.length ?? 0} packages`,
-      "",
-    ];
-    for (const p of this.extStore.items ?? []) {
-      lines.push(`${p.name}\t${p.version}\t${p.monthly}\t${p.owner ?? p.publisher ?? ""}\t${p.link}`);
-    }
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "pi-plugin-market.txt";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  /** MCP 市场：沿用插件市场的卡片/瀑布流外观，数据来自官方 MCP Registry。 */
-  private paintMcpMarket(host: HTMLElement): void {
-    const store = this.mcpStore;
-    if (store.items === null && !store.error && !store.inflight) this.requestMcpStore();
-    const installedText = [...(this.extInv?.mcp ?? []).flatMap((m) => [m.version?.identifier ?? "", m.transport ?? ""]), ...(this.extInv?.mcpAdapter ?? []).map((a) => a.transport ?? "")]
-      .filter(Boolean)
-      .join("\n");
-    const state: McpMarketState = {
-      query: store.query,
-      category: this.mcpCategory,
-      sort: this.mcpSort,
-      dir: this.mcpDir,
-      items: store.items,
-      error: store.error ?? null,
-      loading: Boolean(store.inflight) || (store.items === null && !store.error),
-      formItem: this.mcpForm?.item ?? null,
-      installedText,
-      readOnly: Boolean(this.me.public),
-      building: Boolean(store.building),
-      starsComplete: Boolean(store.starsComplete),
-      hasToken: Boolean(store.hasToken),
-      truncated: Boolean(store.truncated),
-      visible: this.mcpVisible,
-      tab: this.mcpTab,
-      installedCount: (this.extInv?.mcp.length ?? 0) + (this.extInv?.mcpAdapter?.length ?? 0),
-    };
-    const actions: McpMarketActions = {
-      onQuery: (query) => {
-        this.mcpStore.query = query;
-        this.mcpVisible = 30;
-        if (this.mcpQueryTimer) clearTimeout(this.mcpQueryTimer);
-        this.mcpQueryTimer = setTimeout(() => {
-          this.mcpQueryTimer = null;
-          this.requestMcpStore();
-          this.paintExtIfOpen();
-        }, 300);
-      },
-      onCategory: (category) => {
-        this.mcpCategory = category;
-        this.mcpVisible = 30;
-        this.paintExtIfOpen();
-      },
-      onSort: (sort, dir) => {
-        if (this.mcpSort === sort && this.mcpDir === dir) return;
-        this.mcpSort = sort;
-        this.mcpDir = dir;
-        this.paintExtIfOpen();
-      },
-      onVisible: (n) => {
-        this.mcpVisible = n;
-        this.paintExtIfOpen();
-      },
-      onOpenInstall: (item) => {
-        const first = Math.max(0, item.options.findIndex((o) => !o.unavailable));
-        this.mcpForm = { item: item.name, name: freeName(serverNameFor(item.name, item.title), this.extInv?.mcp ?? []), option: first, values: {}, exposure: "", description: "", local: this.extScope === "project" };
-        this.paintExtIfOpen();
-      },
-      renderInstallForm: (panel, item) => {
-        panel.append(this.mcpInstallForm(item));
-      },
-      onExportLog: () => this.exportMcpMarketLog(),
-      onTab: (tab) => {
-        this.mcpTab = tab;
-        this.paintExtIfOpen();
-      },
-      renderInstalled: (host) => this.paintExtInstalled(host, "mcp"),
-      isInstalled: (identifier) => this.mcpInstalled(identifier, installedText),
-      onRefresh: () => {
-        if (this.mcpQueryTimer) {
-          clearTimeout(this.mcpQueryTimer);
-          this.mcpQueryTimer = null;
-        }
-        this.mcpStore.items = null;
-        this.mcpStore.error = undefined;
-        this.mcpStore.inflight = null;
-        this.requestMcpStore();
-        this.paintExtIfOpen();
-      },
-    };
-    host.append(renderMcpMarket(state, actions));
-  }
-
-  /** MCP 市场的导出日志：当前目录 + 已装 MCP + 在途操作。 */
-  private exportMcpMarketLog(): void {
-    const lines: string[] = [
-      "# pi MCP market",
-      `generated: ${new Date().toISOString()}`,
-      `query: ${this.mcpStore.query || "(empty)"}`,
-      `category: ${this.mcpCategory}`,
-      `installed: ${(this.extInv?.mcp ?? []).map((m) => `${m.name}@${m.version?.version ?? "?"}`).join(", ") || "(none)"}`,
-      `catalog: ${this.mcpStore.items?.length ?? 0} servers`,
-      "",
-    ];
-    for (const m of this.mcpStore.items ?? []) {
-      lines.push(`${m.name}\t${m.version}\t${m.stars}\t${m.repo ?? ""}\t${m.title}`);
-    }
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "pi-mcp-market.txt";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  /** #308: whole-token match, so `exa` never counts as installed because `exa-search` is. */
-  private mcpInstalled(identifier: string, haystack: string): boolean {
-    const esc = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?:^|[\\s="'([{])${esc}(?=$|[\\s@/"'\\]),:])`).test(haystack);
-  }
-
-  /** Name, required fields (secrets become ${VAR}), scope; advanced: exposure, description. */
-  private mcpInstallForm(m: StoreMcpItem): HTMLElement {
-    const f = this.mcpForm!;
-    const box = el("div", "ext-form");
-    if (m.options.length > 1) {
-      const pick = el("select", "ns-input") as HTMLSelectElement;
-      m.options.forEach((o, i) => {
-        const opt = new Option(tr("{p1}{p2}", { p1: o.label, p2: o.unavailable ? tr("（{p1}）", { p1: o.unavailable.split("：")[0] }) : "" }), String(i));
-        opt.disabled = Boolean(o.unavailable);
-        pick.append(opt);
-      });
-      pick.value = String(f.option);
-      pick.onchange = () => {
-        f.option = Number(pick.value);
-        // 已填的值不清：换一种运行方式（npm ↔ docker）问的往往是同一批 env，清空只会让人重填。
-        this.paintExtIfOpen();
-      };
-      box.append(this.formRow(tr("运行方式"), pick));
-    }
-    // #308: a reindex or a new search can replace the row under an open form; a stale index must not
-    // make this throw on `opt.env` and take the whole manager down with it.
-    if (!m.options[f.option]) f.option = 0;
-    const opt = m.options[f.option];
-    if (!opt) return box;
-    const name = el("input", "ns-input mono") as HTMLInputElement;
-    name.value = f.name;
-    name.placeholder = tr("字母、数字、「-」和「_」");
-    const nameHint = el("div", "ext-namehint");
-    box.append(this.formRow(tr("服务名"), name), nameHint);
-    const secretHints: { node: HTMLElement; field: McpFieldView; isHeader: boolean }[] = [];
-    const field = (key: string, fd: McpFieldView) => {
-      if (fd.secret) {
-        const hintNode = el("span", "settings-hint");
-        secretHints.push({ node: hintNode, field: fd, isHeader: !key.startsWith("env:") });
-        box.append(this.formRow(`${fd.name}${fd.required ? " *" : ""}`, hintNode));
-        return;
-      }
-      const input = el("input", "ns-input mono") as HTMLInputElement;
-      input.placeholder = fd.description || (fd.required ? tr("必填") : tr("可选"));
-      input.value = f.values[key] ?? fd.default ?? "";
-      if (input.value) f.values[key] = input.value;
-      input.oninput = () => (f.values[key] = input.value);
-      box.append(this.formRow(`${fd.name}${fd.required ? " *" : ""}`, input));
-    };
-    for (const e of opt.env) field(`env:${e.name}`, e);
-    for (const h of opt.headers) field(`header:${h.name}`, h);
-    if (opt.kind === "remote") box.append(this.formRow(tr("地址"), el("code", "settings-hint", opt.url ?? "")));
-    else box.append(this.formRow(tr("包"), el("code", "settings-hint", `${opt.identifier}${opt.version ? ` ${opt.version}` : ""}`)));
-    const adv = el("details", "ns-advanced");
-    adv.append(el("summary", "", tr("高级")));
-    const exp = el("select", "ns-input") as HTMLSelectElement;
-    // D161: 「codemode」跟 pi 的 codemode.mode 撞名，这里其实是 MCP 的暴露方式；空值就是 pi 的默认
-    // codemode（模型自己写脚本调），以前这条写成了 deferred，照它选会白降一档（D379）。
-    exp.append(new Option(tr("默认（codemode：模型自己写脚本调，也能用 searchTools 找）"), ""), new Option("deferred", "deferred"), new Option("direct", "direct"), new Option("hidden", "hidden"));
-    exp.value = f.exposure;
-    exp.onchange = () => (f.exposure = exp.value);
-    const desc = el("input", "ns-input") as HTMLInputElement;
-    desc.placeholder = tr("描述（写进系统提示词，帮模型知道它能做什么）");
-    desc.value = f.description;
-    desc.oninput = () => (f.description = desc.value);
-    const advGrid = el("div", "ns-adv-grid");
-    advGrid.append(this.formRow(tr("MCP 暴露方式"), exp), this.formRow(tr("描述"), desc));
-    adv.append(advGrid);
-    box.append(adv);
-    const foot = el("div", "settings-foot");
-    const cancel = el("button", "btn ghost", tr("取消")) as HTMLButtonElement;
-    cancel.onclick = () => {
-      this.mcpForm = null;
-      this.paintExtIfOpen();
-    };
-    const go = el("button", "btn primary", this.opLabel(`mcpadd:${f.item}`, tr("安装中…")) ?? tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") })) as HTMLButtonElement;
-    const idleLabel = tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") });
-    const installed = this.extInv?.mcp ?? [];
-    // D379: 名字是可编辑的，所以「这一装会不会替换掉谁」必须跟着输入重算；空名 / 非法字符点下去
-    // 只会让 pi 报一句 stderr，按钮当场拦住。替换不禁用按钮 —— 把话写清楚，让人自己决定。
-    // 同名分两种：同目标档（项目/全局）才是替换，项目档里面的同名只会盖住全局的。
-    const target = this.extScope;
-    // 输入事件与点击看同一份判断：点击前先 syncName() 一遍，比再算一次更不容易漂。
-    let check = checkName(f.name, installed, target);
-    const syncName = () => {
-      f.name = name.value.trim();
-      check = checkName(f.name, installed, target);
-      const running = this.opLabel(`mcpadd:${f.item}`, tr("安装中…"));
-      nameHint.textContent = !check.ok
-        ? (check.problem ?? "")
-        : check.taken
-          ? tr("已有同名服务器（{p1}）：这一装会替换它的配置。", { p1: check.taken.name })
-          : check.shadow
-            ? tr("全局已有同名服务器（{p1}）：项目档会盖住它。", { p1: check.shadow.name })
-            : "";
-      nameHint.classList.toggle("warn", check.ok && Boolean(check.taken));
-      nameHint.classList.toggle("bad", !check.ok);
-      for (const h of secretHints) {
-        h.node.textContent = tr("密钥：mcp.json 里写成 ${{p1}}，请在系统环境变量里设置它。{p2}", { p1: secretVarName(f.name, h.field.name, h.isHeader), p2: h.field.description ? ` ${h.field.description}` : "" });
-      }
-      go.disabled = Boolean(this.me.public) || Boolean(running) || Boolean(opt.unavailable) || !check.ok;
-      go.textContent = running ?? (check.ok && check.taken ? tr("替换安装") : idleLabel);
-    };
-    go.onclick = () => {
-      syncName();
-      if (!check.ok) return;
-      this.piCli(
-        { type: "mcp.install", option: opt, name: f.name, overwrite: Boolean(check.taken), values: f.values, local: this.extScope === "project", exposure: f.exposure, description: f.description },
-        `mcpadd:${f.item}`,
-      );
-    };
-    foot.append(el("span", "spacer"), cancel, go);
-    box.append(foot);
-    name.oninput = syncName;
-    // 撞名 / 空名的第一屏就要说清楚，别等点了按钮退回来才提示。
-    syncName();
-    return box;
-  }
-
-  private formRow(label: string, input: HTMLElement): HTMLElement {
-    const row = el("label", "settings-row");
-    row.append(el("span", "settings-label", label), input);
-    return row;
   }
 
   private paintLoginIfOpen(): void {
@@ -15422,1704 +12140,21 @@ export class App {
    * 等 pi 起来再交出去，所以「Enter 发送」在启动期也是真的。所有写 placeholder 的地方都走这里。
    */
   private composerPlaceholder(): string {
-    if (this.asks.length) return this.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
+    if (this.asks.length) return this.askDockUi.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
     return this.session?.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
-  }
-
-  /**
-   * D189: on a wide screen the question is answered in the 「需要你」 column, so the composer only
-   * keeps the textarea. Narrow screens and a collapsed right column fall back to the panel the
-   * composer has always drawn (PLAN-ask.md).
-   */
-  private askDock(): boolean {
-    return this.askWanted() && !this.collapsed.queue;
-  }
-
-  /**
-   * 预览浮窗铺在右缘，会把「需要你」栏整栏盖住。题目还住在那一栏时，浮窗往左让出它：
-   * 否则问卷里点了「在预览里打开」，下一题立刻被压在预览底下，又回到「没法边看边答」。
-   * 全屏预览不让（那是用户自己要的一整屏，CSS 里 `.full` 优先）；题答完就回到右缘。
-   */
-  private syncViewerBesideAsk(): void {
-    const v = this.viewer;
-    if (!v) return;
-    const pane = this.els.queuePane;
-    const beside = this.askDock() && Boolean(pane?.offsetWidth);
-    v.root.classList.toggle("beside-ask", beside);
-    if (!beside) return;
-    // getBoundingClientRect 是视觉 px，写进 #app 里的 style 要换算成布局 px（D123）。
-    const right = Math.max(0, (window.innerWidth - pane.getBoundingClientRect().left) / this.uiScale());
-    v.root.style.setProperty("--ask-right", `${Math.round(right)}px`);
-  }
-
-  private askWanted(): boolean {
-    return Boolean(this.asks.length && this.currentId && !this.compact() && !this.askDockMuted);
-  }
-
-  /** 340 是「能读」的下限，420 是再加宽也没用处的点：1280 布局宽下落在 384。 */
-  private askWidthPx(): number {
-    return Math.round(Math.min(420, Math.max(340, (window.innerWidth / this.uiScale()) * 0.3)));
-  }
-
-  /**
-   * Keep the right column in the shape the answer needs: open it when the question lands (only if
-   * we opened it, so the user's own 收起 is respected), widen it to a readable width, and put both
-   * back once the last question is answered. A width the user drags mid-answer wins over ours.
-   */
-  private syncAskDock(): void {
-    const main = this.els.main;
-    const open = this.askWanted() && this.collapsed.queue && !this.askAutoOpened;
-    // 这一趟刚把它打开的话，宽度要在同一趟写进去：否则它先按 CSS 默认的 300px 露一下，
-    // 要等下一次渲染才跳到 384。
-    const want = this.askDock() || open;
-    const current = main.style.getPropertyValue("--queue-w").trim();
-    const target = `${this.askWidthPx()}px`;
-    // 从没写过宽度时只加宽：用户自己拖到 600px 的栏，不该因为来了一道题被压回 384。
-    const wider = !current || (parseFloat(current) || 0) < parseFloat(target);
-    const ours = this.askWidth !== null && current === this.askWidth;
-    const widen = want && (ours || (this.askWidth === null && wider)) && target !== this.askWidth;
-    const restore = !want && this.askWidth !== null;
-    const done = !this.asks.length && (this.askDockMuted || this.askAutoOpened);
-    if (!open && !widen && !restore && !done) return;
-    // 列宽一变，转录就按新宽度重排；`overflow-anchor: none`（D188）之下浏览器不会自己补，
-    // 所以先把顶端那条消息钉住，改完再补回来（跟流时交给 ResizeObserver 重新贴底）。
-    const unpin = this.chat.pinTop();
-    if (open) {
-      this.collapsed.queue = false;
-      this.askAutoOpened = true;
-      this.renderPanes();
-      this.renderTop();
-    }
-    if (widen) {
-      if (this.askWidth === null) this.askWidthBefore = current || null;
-      main.style.setProperty("--queue-w", target);
-      this.askWidth = target;
-    }
-    if (restore) {
-      // Only undo our own width: a drag during the answer already wrote the user's number.
-      if (main.style.getPropertyValue("--queue-w") === this.askWidth) {
-        if (this.askWidthBefore) main.style.setProperty("--queue-w", this.askWidthBefore);
-        else main.style.removeProperty("--queue-w");
-      }
-      this.askWidth = null;
-      this.askWidthBefore = null;
-    }
-    if (done) {
-      this.askDockMuted = false;
-      if (this.askAutoOpened) {
-        this.askAutoOpened = false;
-        this.collapsed.queue = true;
-        this.renderPanes();
-        this.renderTop();
-      }
-    }
-    unpin();
-  }
-
-  /**
-   * 卡片上的文字：反引号包住的片段走 `<code>`（不再露出反引号），字面 `\n` 折成真换行。
-   * 题干和选项说明都是模型给的自由文本，纯文本渲染会把这两种痕迹原样摊给用户（D408）。
-   * 会话里那张「需要你回答」卡（`askCard`）与题目 tab 走同一个入口，否则同一段文字两处长得不一样。
-   */
-  private askText(tag: keyof HTMLElementTagNameMap, cls: string, text: string): HTMLElement {
-    const node = el(tag, cls);
-    this.appendAskText(node, text);
-    return node;
-  }
-
-  private appendAskText(node: HTMLElement, text: string): void {
-    for (const p of cardPieces(text)) {
-      node.append(p.kind === "code" ? el("code", "", p.text) : document.createTextNode(p.text));
-    }
-  }
-
-  /**
-   * 一块面板两个家（D189 / D190）：宽屏答在「需要你」右栏，会话保持原高度；窄屏与收起的右栏
-   * 得到输入框上方的面板，收起时只剩一行（`askStrip`）。两种位置都能直接打字作答。用户去别的
-   * 会话转一圈回来，桥会重发待答的题目；到货时右栏自己打开一次，除此之外不弹任何东西。
-   */
-  private renderAsks(): void {
-    const host = this.els.composerHost;
-    host.querySelector(".ask-slot, .ask-strip")?.remove();
-    // 槽一删，寄居在里面的 ⚡ 按钮也跟着没了（后面的分支还可能提前 return），先把它捞出来。
-    this.fails.placeFailCta();
-    this.syncAskDock();
-    this.syncViewerBesideAsk();
-    this.fillHintStatus();
-    if (this.textarea) this.textarea.placeholder = this.composerPlaceholder();
-    // Q-010b: 残影只画给「问卷死在那个会话里」的那个会话 —— 整页一份的话，切到别的会话它还在，
-    // 点「放进输入框」就把上一个会话的答案倒进这个会话的草稿里。
-    const lost = lostAskHere(this.frameView());
-    if (lost) {
-      const box = this.askLostBlock(lost);
-      const row = host.querySelector(".row");
-      if (row) host.insertBefore(box, row);
-      else host.append(box);
-    }
-    const ask = this.asks[0];
-    if (!ask || !this.currentId) return;
-    if (this.askDock()) {
-      // The panel lives in the right column now; the composer keeps the textarea (typing still answers).
-      this.renderQueue();
-      return;
-    }
-    const slot = this.askFolded ? this.askStrip(ask) : this.askPanel(ask, "composer");
-    const row = host.querySelector(".row");
-    if (row) host.insertBefore(slot, row);
-    else host.append(slot);
-    this.fails.placeFailCta();
-  }
-
-  /**
-   * One panel, two homes: above the composer (narrow / collapsed column) or inside 「需要你」.
-   * The head only carries 收起 above the composer — folding it in the column would leave nothing
-   * to answer with.
-   */
-  private askPanel(ask: AskRequest, place: "composer" | "queue"): HTMLElement {
-    const st = this.askState(ask);
-    const total = ask.questions.length;
-    const q = ask.questions[st.active];
-    const slot = el("div", "ask-slot");
-    const head = el("div", "ask-head");
-    const more = place === "composer" && this.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.asks.length - 1 }) : "";
-    head.append(el("span", "t", tr("{p1}{p2}", { p1: total > 1 ? tr("需要你回答 · {p1} 题", { p1: total }) : tr("需要你回答"), p2: more })));
-    if (place === "composer") {
-      const fold = el("button", "btn ghost", tr("收起"));
-      fold.onclick = () => {
-        this.askFolded = true;
-        this.askAutoFolded = false;
-        this.renderAsks();
-      };
-      head.append(fold);
-    }
-    head.append(this.askCancelBtn(ask));
-    slot.append(head);
-
-    if (total > 1) {
-      const tabs = el("div", "ask-tabs");
-      ask.questions.forEach((x, i) => {
-        const tab = this.askText("button", "ask-tab", `${x.label ?? `Q${i + 1}`}${st.drafts.has(x.id) ? " ✓" : ""}`) as HTMLButtonElement;
-        if (i === st.active) tab.classList.add("on");
-        if (st.drafts.has(x.id)) tab.classList.add("done");
-        tab.onclick = () => {
-          st.active = i;
-          this.renderAsks();
-        };
-        tabs.append(tab);
-      });
-      slot.append(tabs);
-    }
-    slot.append(this.askText("div", "ask-prompt", q.prompt));
-    const chosen = st.drafts.get(q.id);
-    if (q.options.length) {
-      const list = el("div", "ask-opts");
-      q.options.forEach((opt, i) => {
-        const btn = el("button", "ask-opt");
-        const on = q.multiSelect ? Boolean(chosen?.picks?.includes(i + 1)) : Boolean(chosen && !chosen.wasCustom && chosen.value === opt.value);
-        if (on) btn.classList.add("on");
-        btn.append(this.askText("div", "l", `${q.multiSelect ? (on ? "☑ " : "☐ ") : ""}${opt.label}`));
-        if (opt.description) btn.append(this.askText("div", "d", opt.description));
-        btn.onclick = () => {
-          // 「在预览里打开」当场打开：多题问卷要全答完模型才拿得到答案，不能让用户没看就答下一题（ask-preview.ts）。
-          const target = q.multiSelect ? null : previewTargetOf(q.prompt, opt);
-          if (target) void this.openPreview(target, ask.sessionId);
-          if (q.multiSelect) this.togglePick(ask, q, i + 1);
-          else this.pickAnswer(ask, { id: q.id, value: opt.value, label: opt.label, index: i + 1 });
-        };
-        list.append(btn);
-      });
-      slot.append(list);
-    }
-    if (q.multiSelect) slot.append(el("div", "ask-note", tr("可以多选；也可以在输入框里另外写几句。")));
-    if (chosen?.wasCustom) slot.append(this.askText("div", "ask-draft", tr("已填：{p1}", { p1: chosen.label })));
-    if (chosen?.text) slot.append(this.askText("div", "ask-draft", tr("另写：{p1}", { p1: chosen.text })));
-    if (q.allowOther === false) slot.append(el("div", "ask-note", tr("这题只能从选项里选。")));
-    if (total > 1 || q.multiSelect) {
-      const missing = ask.questions.filter((x) => !st.drafts.has(x.id)).length;
-      const submit = el("button", "btn primary", missing ? (total > 1 ? tr("还差 {p1} 题", { p1: missing }) : tr("先选一项或写几句")) : total > 1 ? tr("提交全部回答") : tr("提交"));
-      submit.disabled = missing > 0;
-      submit.onclick = () => {
-        const answers = ask.questions.map((x) => st.drafts.get(x.id)).filter(Boolean) as AskAnswer[];
-        if (answers.length === total) this.answerAsk(ask, answers);
-      };
-      const foot = el("div", "ask-foot");
-      foot.append(submit);
-      slot.append(foot);
-    }
-    return slot;
-  }
-
-  /**
-   * D190: 折叠态就是一行 —— 题干 +「回答」+「取消提问」，34px。点「回答」展开；手动收起的也落在这里。
-   * 收起不动草稿：`askDrafts` 与输入框都还在，展开回来原样。
-   */
-  private askStrip(ask: AskRequest): HTMLElement {
-    const q = ask.questions[this.askState(ask).active];
-    const more = this.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.asks.length - 1 }) : "";
-    const strip = el("div", "ask-strip");
-    strip.append(el("span", "k", tr("提问")));
-    // 收起只剩一行：折行交给 `cardPieces` 分段做（代码片段里的 `\n` 不折），再取真实的第一行。
-    const oneLine = cardPieces(q.prompt).map((p) => p.text).join("").split("\n")[0];
-    strip.append(el("span", "q", `${oneLine}${more}`));
-    strip.append(el("span", "grow"));
-    const open = el("button", "btn primary", tr("回答"));
-    open.onclick = () => {
-      this.askFolded = false;
-      this.askAutoFolded = false;
-      this.renderAsks();
-    };
-    const cancel = this.askCancelBtn(ask);
-    strip.append(open, cancel);
-    return strip;
-  }
-
-  private askCancelBtn(ask: AskRequest): HTMLElement {
-    const cancel = el("button", "btn ghost danger-text", tr("取消提问"));
-    cancel.title = tr("告诉模型你不回答这次提问");
-    cancel.onclick = () => this.answerAsk(ask, null);
-    return cancel;
-  }
-
-  /**
-   * D190: 题目住在输入区上方时，往上一滚就收成一行 —— 读历史的人先要回那两百多像素。
-   * 只收自动的：用户自己按过「收起」，就不再抢（`askAutoFolded`）。
-   */
-  private foldAskForReading(): void {
-    if (this.askDock() || !this.asks.length || this.askFolded) return;
-    this.askFolded = true;
-    this.askAutoFolded = true;
-    this.renderAsks();
-  }
-
-  /** 回到底部（而且是往下滚回来的）：自动收起的纸条展开回完整面板。 */
-  private unfoldAskAtBottom(): void {
-    if (this.askDock() || !this.asks.length || !this.askFolded || !this.askAutoFolded) return;
-    this.askFolded = false;
-    this.askAutoFolded = false;
-    this.renderAsks();
-  }
-
-  private askLostBlock(lost: NonNullable<FrameView["askLost"]>): HTMLElement {
-    const box = el("div", "ask-slot ask-lost");
-    box.append(el("div", "ask-lost-head", tr("问卷没答完就关闭了：{p1}", { p1: lost.reason })));
-    box.append(el("div", "ask-lost-sub", tr("你已填的 {p1} 题还留着，可以接着用。", { p1: lost.lines.length })));
-    const actions = el("div", "ask-lost-actions");
-    const put = el("button", "btn", tr("把已填答案放进输入框"));
-    put.onclick = () => {
-      this.putInComposer(lost.lines.join("\n\n"));
-      this.askLost = null;
-      this.renderAsks();
-    };
-    const dismiss = el("button", "tool-btn", tr("忽略"));
-    dismiss.onclick = () => {
-      this.askLost = null;
-      this.renderAsks();
-    };
-    actions.append(put, dismiss);
-    box.append(actions);
-    return box;
-  }
-
-  private putInComposer(text: string): void {
-    const cur = this.composerText;
-    const next = cur.trim() ? `${cur}${cur.endsWith("\n") ? "" : "\n\n"}${text}` : text;
-    this.composerText = next;
-    this.noteDraft();
-    const field = this.textarea;
-    if (field) {
-      field.value = next;
-      field.focus();
-      field.setSelectionRange(next.length, next.length);
-    }
-    this.fitComposer();
-  }
-
-  /** Drafts outlive the panel: a reload or a re-appearing ask gets the same answers back. */
-  private saveAskDrafts(): void {
-    try {
-      const keep: unknown[] = [];
-      for (const [id, st] of [...this.askDrafts].slice(-30)) {
-        if (!st.drafts.size) continue;
-        keep.push({ id, active: st.active, answers: [...st.drafts.values()] });
-      }
-      if (keep.length) localStorage.setItem("pi.askDrafts", JSON.stringify(keep));
-      else localStorage.removeItem("pi.askDrafts");
-    } catch {
-      /* quota / private mode */
-    }
-  }
-
-  private loadAskDrafts(): void {
-    try {
-      const raw = JSON.parse(localStorage.getItem("pi.askDrafts") ?? "[]") as unknown;
-      if (!Array.isArray(raw)) return;
-      for (const row of raw) {
-        const r = row as { id?: unknown; active?: unknown; answers?: unknown };
-        if (typeof r?.id !== "string" || !Array.isArray(r.answers)) continue;
-        const drafts = new Map<string, AskAnswer>();
-        for (const a of r.answers as AskAnswer[]) if (a && typeof a.id === "string") drafts.set(a.id, a);
-        if (drafts.size) this.askDrafts.set(r.id, { active: Number(r.active) || 0, drafts });
-      }
-    } catch {
-      /* corrupt storage must not break the panel */
-    }
-  }
-
-  private askState(ask: AskRequest): { active: number; drafts: Map<string, AskAnswer> } {
-    let st = this.askDrafts.get(ask.id);
-    if (!st) {
-      st = { active: 0, drafts: new Map() };
-      this.askDrafts.set(ask.id, st);
-    }
-    return st;
-  }
-
-  /** One question answers at once; several collect drafts and wait for 提交. */
-  private pickAnswer(ask: AskRequest, answer: AskAnswer): void {
-    if (ask.questions.length === 1) {
-      this.answerAsk(ask, [answer]);
-      return;
-    }
-    const st = this.askState(ask);
-    st.drafts.set(answer.id, answer);
-    const next = ask.questions.findIndex((x, i) => i > st.active && !st.drafts.has(x.id));
-    if (next >= 0) st.active = next;
-    else {
-      const left = ask.questions.findIndex((x) => !st.drafts.has(x.id));
-      if (left >= 0) st.active = left;
-    }
-    this.saveAskDrafts();
-    this.renderAsks();
-  }
-
-  /** Multi-select: a click toggles one option; nothing is sent until 提交. */
-  private togglePick(ask: AskRequest, q: AskQuestion, n: number): void {
-    const st = this.askState(ask);
-    const prev = st.drafts.get(q.id);
-    const picks = new Set(prev?.picks ?? []);
-    if (picks.has(n)) picks.delete(n);
-    else picks.add(n);
-    this.setMultiDraft(ask, q, [...picks].sort((a, b) => a - b), prev?.text ?? "");
-    this.saveAskDrafts();
-    this.renderAsks();
-  }
-
-  private setMultiDraft(ask: AskRequest, q: AskQuestion, picks: number[], text: string): void {
-    const st = this.askState(ask);
-    if (!picks.length && !text) {
-      st.drafts.delete(q.id);
-      return;
-    }
-    const label = [...picks.map((n) => q.options[n - 1]?.label ?? String(n)), ...(text ? [text] : [])].join(tr("、"));
-    st.drafts.set(q.id, { id: q.id, value: label, label, picks, ...(text ? { text } : {}) });
-  }
-
-  /** Text typed in the composer while a question is open answers the active question. */
-  private answerFromComposer(text: string): boolean {
-    const ask = this.asks[0];
-    if (!ask) return false;
-    const q = ask.questions[this.askState(ask).active];
-    if (!q || q.allowOther === false) return false;
-    this.composerText = "";
-    this.noteDraft();
-    if (this.textarea) {
-      this.textarea.value = "";
-      this.fitComposer();
-    }
-    this.askFolded = false;
-    if (q.multiSelect) {
-      // The typed words join the ticked options; the question still waits for 提交.
-      this.setMultiDraft(ask, q, this.askState(ask).drafts.get(q.id)?.picks ?? [], text);
-      this.saveAskDrafts();
-      this.renderAsks();
-      return true;
-    }
-    this.pickAnswer(ask, { id: q.id, value: text, label: text, wasCustom: true });
-    return true;
-  }
-
-  private focusAsk(): void {
-    if (!this.asks.length) return;
-    if (this.askDock()) {
-      this.askFolded = false;
-      this.renderAsks();
-      this.els.queueInner.querySelector(".ask-slot")?.scrollIntoView({ block: "nearest" });
-      this.textarea?.focus();
-      return;
-    }
-    this.go("chat");
-    this.askFolded = false;
-    this.renderAsks();
-    this.els.composerHost.querySelector(".ask-slot")?.scrollIntoView({ block: "nearest" });
-    this.textarea?.focus();
-  }
-
-  private askCard(ask: AskRequest): HTMLElement {
-    const card = el("div", "approval");
-    /* D389：提醒中心点一条要滚到这张卡，靠这个 id 找它。 */
-    card.dataset.reminderId = ask.id;
-    const t = el("div", "t", ask.questions.length > 1 ? tr("需要你回答 · {p1} 题", { p1: ask.questions.length }) : tr("需要你回答"));
-    // Q-033: 提问不设上限；发问方若给了时长，只在 tooltip 里交代一句。
-    if (ask.timeoutMs) t.title = tr("发问方要求 {p1} 秒内作答，已忽略（提问不设上限）", { p1: Math.round(ask.timeoutMs / 1000) });
-    card.append(t);
-    // 会话里这张卡（D408）：标题 + 题干与面板同源渲染，否则同一段 `\n`/反引号在历史里又露一遍。
-    const body = el("div", "m");
-    ask.questions.forEach((q, i) => {
-      if (i) body.append(document.createTextNode("\n"));
-      if (ask.questions.length > 1) this.appendAskText(body, tr("{p1}：", { p1: q.label ?? `Q${i + 1}` }));
-      this.appendAskText(body, q.prompt);
-    });
-    card.append(body);
-    const actions = el("div", "actions");
-    const go = el("button", "btn primary", tr("去回答"));
-    go.onclick = () => this.focusAsk();
-    const cancel = el("button", "btn danger", tr("取消这次提问"));
-    cancel.onclick = () => this.answerAsk(ask, null);
-    actions.append(cancel, go);
-    card.append(actions);
-    return card;
-  }
-  /** `null` answers = the user cancelled the whole questionnaire. */
-  private answerAsk(ask: AskRequest, answers: AskAnswer[] | null): void {
-    // Our own submit is not a loss: remember it so ask.remove does not report it as one.
-    this.lastAnsweredAsk = ask.id;
-    if (answers) this.askDrafts.delete(ask.id);
-    this.saveAskDrafts();
-    const payload = answers
-      ? { type: "answer", sessionId: ask.sessionId, askId: ask.id, answers }
-      : { type: "answer", sessionId: ask.sessionId, askId: ask.id, answers: [], cancelled: true };
-    // 回答会直接续跑同一轮：先把当前步同步给桥，扩展下一轮才读得到。
-    this.syncWorkflowHint();
-    this.act(() => this.socket.send(payload));
-    // Optimistic: `ask.remove` from the bridge has the final say for every other tab.
-    this.asks = this.asks.filter((a) => a.id !== ask.id);
-    this.renderAsks();
-    this.renderQueue();
-    this.renderTabs();
   }
 
   private selectQueueTab(tab: QueueTab): void {
     // 设置里关掉的页签不能再从代码里切过去（链接卡、问卷跳转都会走到这里）。
     if (!isPanelTabVisible(tab, this.uiPrefs.panelTabs)) tab = "needs";
     this.applyQueueTabEvent({ type: "user-tab", tab });
-    if (tab === "review") this.loadReview();
+    if (tab === "review") this.review.loadReview();
     try {
       localStorage.setItem("pi.queueTab", tab);
     } catch {
       // Private browsing may disable storage; the current page still remembers the selection.
     }
     this.renderQueue();
-  }
-
-  // ---------------------------------------------------------------- 代码评审（#651）
-
-  /** 会话所在的目录（`review.get` 等帧一律带它；实际评哪个仓库由桥按钉子解析）。 */
-  private reviewDir(): string {
-    return (this.session?.cwd ?? "").trim();
-  }
-
-  /** 面板真正评的那**一个目录**：钉住的仓库优先，没有钉子才是会话目录。 */
-  private reviewRepoDir(): string {
-    return this.reviewPin || this.reviewDir();
-  }
-
-  /**
-   * 桥上钉住的仓库变了（人选的、或者失效被桥清掉的）：这一份状态全归零，重新问一次。
-   * 不清就等于把上一个仓库的记录 / PR 号画在新仓库上 —— 那是最像「结论正常、其实全是别人的」的错。
-   */
-  private applyReviewPin(pin: string): void {
-    const next = pin.trim();
-    if (next === this.reviewPin) return;
-    this.reviewPin = next;
-    this.reviewState = null;
-    this.reviewProgresses = [];
-    this.reviewTips = {};
-    this.reviewTipsAt = 0;
-    this.reviewTipsBranch = "";
-    this.reviewMainCheckout = "";
-    this.reviewPendingRuns.clear();
-    this.reviewError = "";
-    this.reviewNotGit = false;
-    this.reviewAsked = "";
-    this.reviewRepo = "";
-    this.reviewRemoteRepo = "";
-    this.reviewRefs = [];
-    this.reviewRefsFor = "";
-    this.reviewPrs = [];
-    this.reviewPrsAsked = "";
-    this.reviewPrsLoading = false;
-    this.reviewPrError = "";
-    this.reviewPrInfo = { number: 0, info: null, error: "" };
-    this.reviewFocus = "";
-    this.reviewPickRestored = "";
-    this.reviewPickSent = "";
-    this.reviewPrMenu = false;
-    this.reviewSheet?.close();
-    this.reviewPrSheet?.close();
-    // #666 那颗钮的判据跟着评审目录走：换了仓库就得重新认一次（旧的期望仓库也作废）。
-    this.reviewExpectRepo = "";
-    this.githubRepos.clear();
-    this.githubRepoAsked.clear();
-    refreshGithubCards();
-  }
-
-  /**
-   * 会话或目录变了：把面板状态清干净，否则会把上一个会话的评审画在这一次上面。
-   *
-   * 「评什么」——PR 号、范围、分支、提交、拉回来的 PR 列表 —— **都属于这一次会话**（#674）。
-   * 留着它们，换会话后点「开始评审」就会拿上一个会话的号去评这个目录的仓库：号碰巧存在，
-   * 就会得到一份**看起来正常**的别人的结论（用户报的就是「新会话还挂着上一个会话的 PR 号」）。
-   * 所以这里不是「顺便清一下」，而是这条面板的硬规矩：进新会话 = 从默认值开始。
-   * 模型也跟着会话走，但它不是清成默认值，而是**每个会话各记一份**（`reviewModels`）：
-   * 切回原来那个会话时还是它自己挑的那个；没挑过的会话从「默认模型」开始。
-   * 剩下的偏好（ocr 装没装）不在此列，它们在下面继续活着。
-   */
-  private syncReviewSession(): void {
-    const key = `${this.currentId ?? ""}|${this.reviewDir()}`;
-    if (key === this.reviewSessionKey) return;
-    this.reviewSessionKey = key;
-    this.reviewState = null;
-    // D462：自动评审按会话各一条 —— 切会话时换成那个会话的那份（没跑过就是 null，卡片不出现）。
-    this.reviewAuto = this.reviewAutoStates.get(this.currentId ?? "") ?? null;
-    this.autoTakeover = false;
-    this.autoRoundSheet?.close();
-    this.autoRoundSheet = null;
-    this.reviewProgresses = [];
-    this.reviewTips = {};
-    this.reviewTipsAt = 0;
-    this.reviewTipsBranch = "";
-    this.reviewMainCheckout = "";
-    this.reviewPendingRuns.clear();
-    this.reviewError = "";
-    this.reviewNotGit = false;
-    this.reviewAsked = "";
-    this.reviewPrMenu = false;
-    this.reviewExpectRepo = "";
-    // —— 记录列表：回到列表页；「评什么」等 state 到了再从盘上恢复（只恢复一次）。
-    this.reviewFocus = "";
-    this.reviewPickRestored = "";
-    // 新会话的「评什么」要重新发一次（去重表里的那份是上一个会话的）。
-    this.reviewPickSent = "";
-    // —— 「评什么」：一律回到默认值（默认值见字段声明处）。
-    this.reviewMode = "pr";
-    this.reviewBase = "main";
-    this.reviewTarget = "HEAD";
-    this.reviewCommit = "";
-    this.reviewPr = "";
-    this.reviewPrQuery = "";
-    this.reviewPrInfo = { number: 0, info: null, error: "" };
-    // —— 上一个目录拉回来的东西：列表、仓库名、分支名册，全部作废（页签一打开会重新拉）。
-    this.reviewPrs = [];
-    this.reviewPrsLoading = false;
-    this.reviewPrError = "";
-    this.reviewPrsAsked = "";
-    this.reviewPrsAt = 0;
-    this.reviewAccounts = [];
-    this.reviewAccount = "";
-    this.reviewAccountUsed = "";
-    this.reviewAccountsFor = "";
-    this.reviewRepo = "";
-    this.reviewPin = "";
-    this.reviewRemoteRepo = "";
-    this.reviewRefs = [];
-    this.reviewRefsFor = "";
-    this.reviewSheet?.close();
-    this.reviewPrSheet?.close();
-    this.reviewPicker?.close();
-  }
-
-  /** 把「评什么」还给「重新评审」点之前的样子（没真开出去时必须做，别静默改掉人选的格）。 */
-  private restoreRerunPick(): void {
-    const before = this.reviewRerunRestore;
-    if (!before) return;
-    this.reviewRerunRestore = null;
-    this.reviewMode = before.mode;
-    this.reviewPr = before.pr;
-    this.reviewBase = before.base;
-    this.reviewTarget = before.target;
-    this.saveReviewPick();
-    if (this.queueTab === "review") this.renderQueue();
-  }
-
-  /** 「重新核对」的冷却时间到了：那颗刷新钮恢复可点。 */
-  private clearReviewTipsBusy(): void {
-    if (this.reviewTipsTimer !== null) {
-      window.clearTimeout(this.reviewTipsTimer);
-      this.reviewTipsTimer = null;
-    }
-    if (!this.reviewTipsBusy) return;
-    this.reviewTipsBusy = false;
-    if (this.queueTab === "review") this.renderQueue();
-  }
-
-  /**
-   * 问一次桥的评审状态。默认按目录去重；`force` 用于重连 / 插件变更 / 重新进页签 ——
-   * 那些路径面对的是新连接或新状态，同一目录也必须重发。只在这里维护 `reviewAsked`，
-   * 别让调用方各自拼这份状态。
-   *
-   * `fresh` 交给桥（#741）：绕开「有没有新提交」那次核对的 60 秒缓存 —— 人都点了「再看一眼」，
-   * 撞缓存等于白点。
-   */
-  private askReview(dir: string, force = false, fresh = false): boolean {
-    // 自动评审的「问过了」按**会话**判：评审记录按目录去重，同一个仓库下从 A 切到 B 时
-    // 它不会再问 —— 而 B 的自动评审是另一条（`syncReviewSession` 把 `reviewAuto` 换成了
-    // B 的缓存，多半是 null），不补问一句，B 的卡片就缺、接管拦截也按 null 放行。
-    this.askAuto(force);
-    if (!force && this.reviewAsked === dir) return false;
-    this.reviewAsked = dir;
-    this.socket.send({ type: "review.get", dir, sessionId: this.currentId, fresh });
-    return true;
-  }
-
-  /** 向桥要这个会话的自动评审状态；同一个会话只问一次（`force` 给重连 / 换脑）。 */
-  private askAuto(force = false): boolean {
-    const session = this.currentId ?? "";
-    if (!session) return false;
-    if (!force && this.autoAsked === session) return false;
-    this.autoAsked = session;
-    this.socket.send({ type: "review.auto.get", sessionId: session });
-    return true;
-  }
-
-  private loadReview(fresh = false): void {
-    const dir = this.reviewDir();
-    if (!dir) {
-      this.reviewError = tr("先打开一个会话：评审评的是它的目录。");
-      this.reviewState = null;
-      this.reviewProgresses = [];
-      this.reviewTips = {};
-      this.reviewTipsAt = 0;
-      this.reviewTipsBranch = "";
-      return;
-    }
-    // `fresh` 只影响「有没有新提交」那一次核对（绕开桥里的 60 秒缓存）。
-    this.askReview(dir, true, fresh);
-    // PR 列表按**评的那个仓库**排队（钉了子仓库时它与会话目录不是一回事）。
-    const ask = this.reviewPin || dir;
-    if (this.reviewPrsAsked !== ask) this.loadPullRequests(ask);
-    // 分支名册按**评的那个仓库**拉（钉住的子仓库和会话目录不是一套分支）。
-    const repo = this.reviewRepo || this.reviewPin || dir;
-    if (this.reviewRefsFor === repo) return;
-    this.reviewRefsFor = repo;
-    void api.gitRefs(repo).then((refs) => {
-      // 换仓库 / 换会话之后回来的旧响应不能再写：它会把新仓库的分支名册盖成上一个仓库的。
-      if (this.reviewRefsFor !== repo) return;
-      const all = refs.groups.flatMap((g) => g.refs.map((r) => r.name)).filter(Boolean);
-      this.reviewRefs = all.slice(0, 60);
-      if (!this.reviewBase || this.reviewBase === "main") {
-        const base = (refs.defaultBase || "").trim();
-        if (base) this.reviewBase = base;
-      }
-      if (this.queueTab === "review") this.renderQueue();
-    }).catch(() => {
-      // 没拉到就当没问过：换仓库 / 换会话时还要能重试。
-      if (this.reviewRefsFor === repo) this.reviewRefsFor = "";
-    });
-  }
-
-  /** 「选一个仓库」：从会话目录往下挑（也可以直接交一个路径），选中的那个钉在桥上。 */
-  private openRepoPicker(): void {
-    if (this.reviewPicker) return;
-    // 从「现在评的那个仓库」起手（没钉过就是会话目录）：换仓库时人在原地，不用再一路点回来。
-    const start = this.reviewPin || this.reviewDir();
-    if (!start) {
-      this.flashToast(tr("先打开一个会话：评审评的是它的目录。"), true, 6000);
-      return;
-    }
-    const picker = new RepoPicker({
-      start,
-      current: this.reviewPin,
-      onPick: (dir) => {
-        // 交给桥去归一（`gitRoot`）与落盘：认不出仓库就退回来一句话，窗口留着让人改路径。
-        this.socket.send({ type: "review.pin", sessionId: this.currentId, dir });
-      },
-    });
-    picker.onClose = () => {
-      if (this.reviewPicker === picker) this.reviewPicker = null;
-    };
-    picker.mount();
-    this.reviewPicker = picker;
-  }
-
-  /** 回到「评会话目录」：桥那边把钉子删掉（删完会回一帧 `review.pinned`，`dir` 是空串）。 */
-  private clearReviewRepo(): void {
-    this.socket.send({ type: "review.pin", sessionId: this.currentId, dir: "" });
-  }
-
-  /**
-   * `reviewModel` 存的是 `provider/id`；弹层与目录用 `id`，这里来回换。
-   *
-   * 老记录 / 老版本只存了 id（没有 `/`）：这时候不能直接 `find((m) => m.id === want)` ——
-   * 它稳定命中目录里第一个同 id 的来源（本机是 wb2api），等于把 D454 的问题从另一条路绕回来。
-   * 先按会话自己的 provider 认，再退回目录第一个。
-   */
-  private reviewModelInfo(): ModelInfo | null {
-    const want = this.reviewModel.trim();
-    if (!want) return null;
-    const byKey = this.models.find((m) => `${m.provider}/${m.id}` === want);
-    if (byKey) return byKey;
-    return this.models.find((m) => sameModel(m, { provider: this.session?.provider, id: want })) ?? null;
-  }
-
-  /** 这一轮真正会用的模型：面板上挑过的优先，没挑就用会话当前那个（两处都读它，别各拼一份）。 */
-  private reviewEffectiveModel(): ModelInfo | null {
-    return this.reviewModelInfo() ?? this.reviewDefaultModel();
-  }
-
-  /**
-   * 面板没单独挑模型时，评审真正会用的那个：跟着会话当前的模型走。
-   *
-   * 不显示 / 不记录它的话，记录卡上只能写「没记模型」—— 用户点开详情问的第一件事就是「用的什么模型」。
-   * **按 provider/id 认，不只按 id**：两个 provider 可以卖同一个 id（本机 wb2api 与 wb2_mac 都卖
-   * `cn:glm-5.4`），只按 id `find()` 会把评审派到另一个来源上——那次就是掉线的远端网关（D454）。
-   */
-  private reviewDefaultModel(): ModelInfo | null {
-    const id = (this.session?.model ?? "").trim();
-    if (!id) return null;
-    const provider = (this.session?.provider ?? "").trim();
-    return this.models.find((m) => sameModel(m, { provider, id })) ?? null;
-  }
-
-  /**
-   * 记录卡上的模型名字（按 `run.id` 索引）。
-   *
-   * 视图不做目录查询（不然它的单测就得养一份假目录），所以在这里把 `provider/id` 换成目录里的
-   * 模型名；查不到（模型下架了、老记录没记 provider）就不给，界面回退显示 id 本身。
-   */
-  private reviewModelLabels(): Record<string, string> {
-    // 先把目录建成两张表：`reviewPanelInput()` 是高频调用（`renderQueue()` / 重画浮层都走它），
-    // 每条记录再双遍 `find()` 太浪费了。
-    const byFull = new Map(this.models.map((m) => [`${m.provider}/${m.id}`, m.name]));
-    const byId = new Map(this.models.map((m) => [m.id, m.name]));
-    const out: Record<string, string> = {};
-    for (const run of this.reviewState?.runs ?? []) {
-      const id = (run.model ?? "").trim();
-      if (!id) continue;
-      const full = (run.provider ?? "").trim() ? `${run.provider}/${id}` : id;
-      const hit = byFull.get(full) ?? byId.get(id);
-      if (hit) out[run.id] = hit;
-    }
-    return out;
-  }
-
-  /** 面板现在该看哪一次（空 = 没开浮层，就取最新那一次；两者都没就 null）。 */
-  private reviewActiveRun(): ReviewRun | null {
-    const runs = this.reviewState?.runs ?? [];
-    if (!runs.length) return null;
-    if (this.reviewFocus) return runs.find((r) => r.id === this.reviewFocus) ?? runs[runs.length - 1];
-    return runs[runs.length - 1];
-  }
-
-  /** 「评什么」（mode / PR 号 / 分支 / 提交）落盘：切会话再回来、刷新页面都不该丢。 */
-  private saveReviewPick(): void {
-    const dir = this.reviewDir();
-    if (!dir || !this.currentId) return;
-    const pick = {
-      mode: this.reviewMode,
-      pr: Number(this.reviewPr) || 0,
-      base: this.reviewBase,
-      target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
-    };
-    // 去重比防抖重要：`input` 事件里每敲一个字符都发一帧，桥那边要把整份状态文件读一遍写一遍（同步 IO）。
-    // 只发「真的变了」的那几次 —— 粘一条 PR 链接本来就是一个事件，手敲号也就几次小写。
-    // （用过防抖：停手 400ms 才发，结果「填完号立刻刷新」就丢了那一格，正是不该丢的那种。）
-    const payload = JSON.stringify(pick);
-    if (payload === this.reviewPickSent) return;
-    this.reviewPickSent = payload;
-    this.socket.send({
-      type: "review.pick",
-      dir,
-      sessionId: this.currentId,
-      ...pick,
-    });
-  }
-
-  /** 从盘上恢复本会话的「评什么」——每个会话只恢复一次，之后以界面为准。 */
-  private applyReviewPick(): void {
-    const dir = this.reviewDir();
-    const key = `${this.currentId ?? ""}|${dir}`;
-    if (!dir || !this.currentId || this.reviewPickRestored === key) return;
-    this.reviewPickRestored = key;
-    const pick = this.reviewState?.pick;
-    if (!pick) return;
-    // 一律照盘上那份填，不判空：用户把 target / commit 清空过，盘上就是空串，
-    // 恢复时再「空则跳过」就等于拿同步默认值偷偷改掉他离开时的界面。
-    this.reviewMode = pick.mode;
-    this.reviewPr = pick.pr ? String(pick.pr) : "";
-    this.reviewBase = pick.base;
-    this.reviewTarget = pick.target;
-    this.reviewCommit = pick.commit;
-    // 恢复出来的 PR 号要能看到标题、也要能带出「评什么」，所以顺手把列表拉一次。
-    const repo = this.reviewRepoDir();
-    if (this.reviewMode === "pr" && !this.reviewPrs.length && this.reviewPrsAsked !== repo) this.loadPullRequests(repo);
-  }
-
-  /**
-   * 跑完了说一句。以前评审结束只换一下面板内容：跑失败的、一条意见都没有的，看上去都像「没反应」。
-   * 只announce自己点的那一次，别人的页签发起的不要抢话。
-   */
-  private announceReviewDone(): void {
-    if (!this.reviewPendingRuns.size) return;
-    const runs = this.reviewState?.runs ?? [];
-    // 边遍历边删（Set 允许），所以不用先拷一份名单。
-    for (const id of this.reviewPendingRuns) {
-      const run = runs.find((item) => item.id === id);
-      // 这一帧里还没有它 / 它还在跑：等下一份状态。
-      if (!run || run.status === "running") continue;
-      this.reviewPendingRuns.delete(id);
-      if (this.reviewToasted.has(run.id)) continue;
-      this.reviewToasted.add(run.id);
-      // 一次开两条时，两句都要能分清是哪一条（D420：带上 PR 号 / 范围）。
-      const target = runTarget(run);
-      const count = run.findings?.length ?? 0;
-      if (run.status === "done") {
-        if (!count) {
-          this.flashToast(tr("评审完成：{p1} 没有发现意见", { p1: target }), false, 6000);
-          continue;
-        }
-        let critical = 0;
-        let high = 0;
-        for (const f of run.findings) {
-          if (f.severity === "critical") critical += 1;
-          else if (f.severity === "high") high += 1;
-        }
-        const detail = [critical ? tr("严重 {p1}", { p1: critical }) : "", high ? tr("高 {p1}", { p1: high }) : ""]
-          .filter(Boolean)
-          .join(tr(" · "));
-        this.flashToast(
-          tr("评审完成：{p1}，{p2} 条意见（{p3}）", { p1: target, p2: count, p3: detail || tr("都能点开看") }),
-          false,
-          7000,
-        );
-      } else if (run.status === "failed") {
-        this.flashToast(tr("评审失败：{p1}，{p2}", { p1: target, p2: run.error || run.errorCode || "" }), true, 9000);
-      } else if (run.status === "stopped") {
-        this.flashToast(tr("评审已停止：{p1}，已收到的意见还在", { p1: target }), false, 5000);
-      }
-    }
-  }
-
-  private loadPullRequests(dir: string): void {
-    this.reviewPrsAsked = dir;
-    this.reviewPrsAt = Date.now();
-    this.reviewPrsLoading = true;
-    this.reviewPrError = "";
-    // 带 sessionId：桥上按会话解析有效的评审目录（钉住的仓库可能有，也可能没有）。
-    this.socket.send({ type: "review.prs.get", dir, sessionId: this.currentId });
-  }
-
-  /**
-   * 读一会话能用的 gh 账号（评审面板的「账号」下拉）。
-   *
-   * 只在会话 / 目录换了之后问一次：面板重画频繁，每次都发请求会打满桥；而且请求回来时
-   * 人可能已经换回上一个会话了，所以回来先核对 `reviewAccountsFor` 再落盘。
-   */
-  private loadReviewAccounts(): void {
-    const sessionId = this.currentId ?? "";
-    const cwd = this.reviewDir();
-    const key = `${sessionId}|${cwd}`;
-    if (!sessionId || !cwd || key === this.reviewAccountsFor) return;
-    this.reviewAccountsFor = key;
-    void githubApi
-      .state(sessionId, cwd)
-      .then((state) => {
-        if (this.reviewAccountsFor !== key) return;
-        const pats = state.pats ?? [];
-        this.reviewAccounts = (state.accounts ?? []).map((a) => ({ login: a.login, pat: pats.includes(a.login) }));
-        // `state.session` 是**解析结果**（会话 → 工作区 → 全局 → gh active）：拆成「人选的」与「实际用的」。
-        const pair = ghAccountPair(state.session ?? null);
-        this.reviewAccount = pair.account;
-        this.reviewAccountUsed = pair.accountUsed;
-        if (this.queueTab === "review") this.renderQueue();
-      })
-      .catch(() => {
-        // 问不到就当没问过：下拉不画，下次重画还能再试。
-        if (this.reviewAccountsFor === key) this.reviewAccountsFor = "";
-      });
-  }
-
-  private renderReviewPanel(): HTMLElement {
-    this.syncReviewSession();
-    // 装 gh / 登录 gh 的状态只问一次；之后靠 gh.setup.status 帧（桥在装完 / 登录完会广播）。
-    this.ghSetup.ensure();
-    const dir = this.reviewDir();
-    // 账号下拉要用它：评审按会话账号查 PR，不把号摆出来又只能猜（#17545）。
-    this.loadReviewAccounts();
-    // 换过会话 / 第一次进这一页：问一次桥。放在这里是因为面板可能是「记住上次页签」直接打开的，
-    // 那一路不会走 selectQueueTab()。
-    if (dir && !this.askReview(dir) && !this.reviewOcr && this.reviewRetryTimer === null) {
-      // ocr 那一帧丢了（桥重启、页面重连、连接刚建就被打断）：面板会永远停在「正在读评审状态」。
-      // 页面重连后不会有人再触发重画，所以这里挂一次定时补问，而不是等下一次 render。
-      this.reviewRetryTimer = window.setTimeout(() => {
-        this.reviewRetryTimer = null;
-        if (!this.reviewOcr) this.loadReview();
-      }, 2500);
-    }
-    return renderReview(this.reviewPanelInput());
-  }
-
-  /**
-   * 「自动评审这颗按钮为什么开不了」：按优先级挑一句话（已有一条在跑 > 缺前提）。
-   *
-   * 两分支写成方法而不是叠三元：再加一种不可开跑的理由时只加一行。
-   *
-   * 这里**不再**比「本地当前分支 = PR head」（D462 第 16 条，已废）：会话开在主检出上、修改一直在
-   * worktree 里做是本仓库的常态，那道闸让 PR 模式在主检出上永远开不了。改成桥那边去找（没有就建）
-   * 那条 head 分支的检出 —— 以前页面拿「分支还没读到」当「对得上」放行，也是同一个漏洞。
-   */
-  private autoWhy(view: { missingWhy: string }): string {
-    const st = this.reviewAuto;
-    if (st?.status === "running" && st.stopping) return tr("正在等这一轮改完再停，暂时不能再开一条");
-    if (st?.status === "running" && st.wait === "merge") return tr("正在合并 PR，等合并结束再改");
-    if (st?.status === "running") return tr("这个会话已经有一条自动评审在跑了");
-    return view.missingWhy || "";
-  }
-
-  /**
-   * 「自动评审现在能不能开跑、不能是为什么」：面板上那颗按钮与设置 dialog 的「开始」**同一份**。
-   *
-   * dialog 开着的时候状态帧 / PR info 还会回来：已经有一条在跑了，按钮那头灰了，dialog 这头却
-   * 还能把请求发出去 —— 桥会拒，但那是把判定留给了报错。
-   */
-  private autoGate(): { canStart: boolean; why: string } {
-    const view = this.reviewViewNow();
-    const running = this.reviewAuto?.status === "running";
-    return { canStart: view.canRun && !running, why: this.autoWhy({ missingWhy: view.missingWhy }) };
-  }
-
-  /**
-   * 「现在能不能改后续轮次」：跑着（且没在合并 / 收尾）或暂停着都行；终态只能重新开一条。
-   * 与桥端 `AutoRunner.update()` 的闸保持同一套判据 —— 页面先拦一次，桥再兜底。
-   */
-  private autoCanEdit(): boolean {
-    const state = this.reviewAuto;
-    if (!state) return false;
-    if (state.stopping || state.wait === "merge") return false;
-    return state.status === "running" || state.status === "paused";
-  }
-
-  /** 收掉「等保存回执」那点状态，连同 10 秒兜底定时器。 */
-  private clearAutoUpdate(): void {
-    this.autoUpdatePending = null;
-    if (this.autoUpdateTimer !== null) {
-      window.clearTimeout(this.autoUpdateTimer);
-      this.autoUpdateTimer = null;
-    }
-  }
-
-  /** 只算评审面板那份「现在能不能开跑」的视图（`reviewView` 的其余字段这里用不上）。 */
-  private reviewViewNow(): ReturnType<typeof reviewView> {
-    return reviewView({
-      state: this.reviewState,
-      progresses: this.reviewProgresses,
-      cap: this.reviewCap,
-      ocr: this.reviewOcr,
-      installing: this.reviewInstalling,
-      error: this.reviewDir() ? this.reviewError : tr("先打开一个会话：评审评的是它的目录。"),
-      notGit: this.reviewNotGit,
-      mode: this.reviewMode,
-      base: this.reviewBase,
-      target: this.reviewTarget,
-      commit: this.reviewCommit,
-      pr: this.reviewPr,
-      prQuery: this.reviewPrQuery,
-      prMenuOpen: this.reviewPrMenu,
-      prs: this.reviewPrs,
-      prsLoading: this.reviewPrsLoading,
-      prError: this.reviewPrError,
-      account: this.reviewAccount,
-      accountUsed: this.reviewAccountUsed,
-      accounts: this.reviewAccounts,
-      gh: this.ghSetup.card(Boolean(this.reviewAccountUsed) || this.reviewAccounts.some((a) => a.pat)),
-      model: this.reviewModel,
-      focus: this.reviewFocus,
-      repo: this.reviewRepo || this.reviewPin,
-      repoPinned: Boolean(this.reviewPin),
-      modelLabels: this.reviewModelLabels(),
-      tips: this.reviewTips,
-      tipsAt: this.reviewTipsAt,
-      tipsBusy: this.reviewTipsBusy,
-      tipsBranch: this.reviewTipsBranch,
-    });
-  }
-
-  /** 面板与「评审详情」dialog 共用同一份输入。 */
-  private reviewPanelInput(): ReviewPanelInput {
-    const view = this.reviewViewNow();
-    const effective = this.reviewEffectiveModel();
-    return {
-      view,
-      modelName: effective?.name ?? "",
-      modelId: this.reviewModel || (effective ? `${effective.provider}/${effective.id}` : ""),
-      refs: this.reviewRefs,
-      installLog: this.reviewInstallLog,
-      markLabels: { accept: tr("接受"), ignore: tr("忽略"), "false-positive": tr("误报") },
-      severityLabels: { critical: tr("严重"), high: tr("高"), medium: tr("中"), low: tr("低") },
-      // 同一组动作直接给面板：不再在 ReviewActions 里再抄一份（评审 #33）。
-      ghActions: this.ghCardActions(),
-      auto: {
-        panel: {
-          state: this.reviewAuto,
-          ...this.autoGate(),
-          canEdit: this.autoCanEdit(),
-          modeName: modeLabel(this.reviewAuto?.config.mode || this.reviewMode),
-        },
-        actions: {
-          onSettings: () => this.openAutoSettings(),
-          onStop: () => this.socket.send({ type: "review.auto.stop", sessionId: this.currentId }),
-          onContinue: () => this.socket.send({ type: "review.auto.continue", sessionId: this.currentId }),
-          onSkip: () => this.socket.send({ type: "review.auto.skip", sessionId: this.currentId }),
-          onOpenRound: (n: number) => this.openAutoRound(n),
-        },
-      },
-      actions: this.reviewActions(),
-    };
-  }
-
-  private reviewActions(): ReviewActions {
-    return {
-      onMode: (mode) => {
-        this.reviewMode = mode;
-        this.saveReviewPick();
-        // #666：范围是人自己换的，那张链接卡带来的「期望仓库」不再适用。
-        this.clearReviewExpectRepo();
-        // 去重键和请求参数都用**评的那个仓库**：钉了子仓库时它才是桥真正会用的目录。
-        const dir = this.reviewRepoDir();
-        if (mode === "pr" && dir && !this.reviewPrs.length && this.reviewPrsAsked !== dir) this.loadPullRequests(dir);
-        this.renderQueue();
-      },
-      onBase: (value) => {
-        this.reviewBase = value;
-        this.saveReviewPick();
-      },
-      onTarget: (value) => {
-        this.reviewTarget = value;
-        this.saveReviewPick();
-      },
-      onPr: (value) => {
-        this.reviewPr = value;
-        this.saveReviewPick();
-        this.clearReviewExpectRepo();
-        // 选完把检索词清掉：下次展开看到的是完整列表，而不是被「#658」筛成一条。
-        this.reviewPrQuery = "";
-        this.reviewPrMenu = false;
-        this.renderQueue();
-      },
-      onPrInput: (value) => {
-        this.reviewPr = value;
-        // 落盘带「值没变就不发」的去重（见 `saveReviewPick`），所以每敲一下调它也不会反复写盘。
-        this.saveReviewPick();
-        this.clearReviewExpectRepo();
-        const raw = this.reviewPrQuery;
-        const fromUrl = reviewRepoFromUrl(raw);
-        if (fromUrl && this.reviewRemoteRepo && fromUrl !== this.reviewRemoteRepo) {
-          // 粘了别的仓库的 PR 链接：号能认出来，但那是**另一个仓库**的同一个号，不能默默当成本仓库的。
-          this.flashToast(
-            tr("这个链接属于 {p1}，不是本仓库（{p2}）；要评请换本仓库的 PR 链接或直接填号", {
-              p1: fromUrl,
-              p2: this.reviewRemoteRepo,
-            }),
-            true,
-            9000,
-          );
-        }
-      },
-      onPrQuery: (value) => {
-        // 只记值、不重画：每敲一个字就重画会把输入框换成新节点、光标乱跳。
-        this.reviewPrQuery = value;
-      },
-      onPrMenu: (open) => {
-        // 只在开关那一刻重画（有焦点要留住，所以打开时把焦点还给输入框）。
-        if (this.reviewPrMenu === open) return;
-        this.reviewPrMenu = open;
-        const dir = this.reviewRepoDir();
-        const stale = Date.now() - this.reviewPrsAt > 60_000;
-        if (open && dir && (!this.reviewPrs.length || stale || this.reviewPrError)) this.loadPullRequests(dir);
-        this.renderQueue();
-        if (open) {
-          requestAnimationFrame(() => this.els.queueInner?.querySelector<HTMLInputElement>(".rv-prq")?.focus());
-        }
-      },
-      onRefreshPrs: () => {
-        const dir = this.reviewRepoDir();
-        if (dir) this.loadPullRequests(dir);
-      },
-      onAccount: (login) => {
-        const sessionId = this.currentId ?? "";
-        if (!sessionId) return;
-        // 存的是**会话级**映射（与 GitHub 面板同一份）：评审那边按它取令牌（`sessionGhAccount`）。
-        void githubApi
-          .setAccount(sessionId, login)
-          .then(async () => {
-            this.reviewAccount = login;
-            // 换了号，旧列表与详情属于上一个账号：全部作废，按新号重拉一次。
-            this.reviewPrs = [];
-            this.reviewPrsAsked = "";
-            this.reviewPrsAt = 0;
-            this.reviewPrError = "";
-            this.reviewPrInfo = { number: 0, info: null, error: "" };
-            this.reviewAccountsFor = "";
-            this.loadReviewAccounts();
-            const dir = this.reviewRepoDir();
-            if (dir) this.loadPullRequests(dir);
-            this.renderQueue();
-          })
-          .catch((err) => this.flashToast(errText(err), true, 8000));
-      },
-      onCommit: (value) => {
-        this.reviewCommit = value;
-        this.saveReviewPick();
-      },
-      onPickModel: () => {
-        // 复用输入框那颗 chip 背后的同一个弹层（模型与思考），只是「确认」把模型交回面板。
-        const cur = this.reviewModelInfo() ?? this.reviewDefaultModel();
-        this.modelSheet.open(false, {
-          start: cur?.id ?? "",
-          // provider 一并交进去：目录里另一个来源可能卖同一个 id，只给 id 的话开场就预选错那一行。
-          provider: cur?.provider ?? "",
-          onPick: (m) => {
-            this.reviewModel = `${m.provider}/${m.id}`;
-            this.renderQueue();
-            this.syncReviewSheet();
-          },
-        });
-      },
-      onRun: () => this.startReview(),
-      onStopRun: (runId: string) =>
-        this.socket.send({ type: "review.cancel", dir: this.reviewDir(), sessionId: this.currentId, runId }),
-      onMark: (key, mark: ReviewMark | "") => this.socket.send({ type: "review.mark", dir: this.reviewDir(), sessionId: this.currentId, key, mark }),
-      onOpen: (path, line) => this.openReviewFinding(path, line),
-      onFix: (f: ReviewFinding) => {
-        this.reviewHandoff(reviewFixPrompt(f, this.reviewFixContext()));
-      },
-      onFixMany: (list) => {
-        if (!list.length) return;
-        this.reviewHandoff(reviewFixManyPrompt(list, this.reviewFixContext()), list.length);
-      },
-      onPrInfo: () => this.openPrInfo(),
-      onInstall: () => {
-        this.reviewInstalling = true;
-        this.reviewInstallLog = [];
-        this.reviewError = "";
-        this.socket.send({ type: "review.install" });
-        this.renderQueue();
-      },
-      // 装 gh / 登录 gh（D428）：卡片的动作由 `reviewPanelInput()` 直接传 `ghCardActions()`。
-      // 记录卡不再是入口（D429）：点卡底那颗「完整详情」打开那一次。
-      onDetails: (runId) => this.openReviewSheet(runId),
-      onRerun: (runId) => this.rerunReview(runId),
-      onRefreshTips: () => {
-        // 连点几下就是几次 `ls-remote`（`fresh` 绕开 60 秒缓存）：点下去先灰一小会儿。
-        // 用固定时长而不是「等某一帧」——面板平常就一直在收 `review.state`（标意见、跑完、
-        // 别的页签），拿帧当解除信号的话这颗钮几乎立刻就会恢复，等于没拦。
-        this.reviewTipsBusy = true;
-        if (this.reviewTipsTimer !== null) window.clearTimeout(this.reviewTipsTimer);
-        this.reviewTipsTimer = window.setTimeout(() => this.clearReviewTipsBusy(), 1500);
-        this.renderQueue();
-        this.loadReview(true);
-      },
-      onPickRepo: () => this.openRepoPicker(),
-      onClearRepo: () => this.clearReviewRepo(),
-    };
-  }
-
-  /** 「交给 agent」那段话的上下文：哪个仓库、哪个 PR / 分支（认的是**展开的那一次**，不是面板现在选着的范围）。 */
-  private reviewFixContext(): ReviewFixContext {
-    const run = this.reviewActiveRun();
-    return {
-      repo: this.reviewRemoteRepo || this.reviewRepo || this.reviewDir(),
-      pr: run?.pr || Number(this.reviewPr) || 0,
-      prTitle: run?.prTitle ?? "",
-      prHead: run?.prHead ?? "",
-      prBase: run?.prBase ?? "",
-      mode: run?.mode ?? this.reviewMode,
-      from: run?.from ?? this.reviewBase,
-      to: run?.to ?? this.reviewTarget,
-    };
-  }
-
-  /** 新开会话的默认名字：PR 就用 tag（`#636`），其余用分支名 / 「代码评审」。 */
-  private reviewHandoffName(): string {
-    if (this.reviewMode === "pr") return `#${Number(this.reviewPr) || 0}`;
-    const run = this.reviewActiveRun();
-    const branch = (this.git?.branch ?? "").trim() || (run?.prHead ?? "").trim();
-    return branch ? tr("评审 {p1}", { p1: branch }) : tr("代码评审");
-  }
-
-  /**
-   * 「交给 agent」先问去处：当前会话 / 新开会话。
-   * 多个 PR 的评审全塞进同一个会话会把上下文搅在一起，所以新开会话是常用那条路。
-   */
-  private reviewHandoff(text: string, count = 1): void {
-    const name = this.reviewHandoffName();
-    const sheet = new HandoffSheet({
-      text,
-      name,
-      onPick: (target, body) => {
-        if (target === "new") {
-          this.newSessionWith(body, name);
-          return;
-        }
-        this.prefill(body);
-        this.flashToast(
-          count > 1 ? tr("已把 {p1} 条意见放进输入框（还没发）", { p1: count }) : tr("已放进输入框（还没发）"),
-          false,
-          count > 1 ? 3500 : 3000,
-        );
-      },
-    });
-    sheet.mount();
-  }
-
-  /** 「PR 信息」dialog：标题 / 描述 / 统计 / 文件清单 / 提交时间线（不显示 diff）。 */
-  private openPrInfo(): void {
-    const dir = this.reviewDir();
-    const number = Number(this.reviewPr) || 0;
-    if (!dir || !number) return;
-    if (this.reviewPrInfo.number !== number && this.reviewPrSheet) {
-      this.reviewPrSheet.close();
-      this.reviewPrSheet = null;
-    }
-    if (!this.reviewPrSheet) {
-      const sheet = new PrSheet(number);
-      sheet.onClose = () => {
-        if (this.reviewPrSheet === sheet) this.reviewPrSheet = null;
-      };
-      sheet.mount();
-      this.reviewPrSheet = sheet;
-    }
-    const cached = this.reviewPrInfo.number === number ? this.reviewPrInfo : null;
-    if (cached) this.reviewPrSheet.set(number, cached.info, cached.error);
-    else this.reviewPrSheet.setLoading();
-    this.socket.send({ type: "review.prinfo.get", dir, sessionId: this.currentId, pr: number });
-  }
-
-  /** 「评审详情」dialog：看**点开的那一张卡**（跑着看时间线，跑完看结果）；同一个会话只开一扇。 */
-  private openReviewSheet(runId: string): void {
-    // D429：浮层看的是这张卡对应的那一次，不是「最新那一次」；焦点只活到浮层关掉为止。
-    this.reviewFocus = runId;
-    if (this.reviewSheet) {
-      this.reviewSheet.update(this.reviewPanelInput());
-      return;
-    }
-    const sheet = new ReviewSheet(this.reviewPanelInput());
-    sheet.onClose = () => {
-      // 只收尾「现在这一扇」：窗被人关掉又重开过时，`reviewSheet` 已经不是它，状态归新那扇管。
-      if (this.reviewSheet !== sheet) return;
-      this.reviewSheet = null;
-      // 焦点只活到浮层关掉为止。中途从这张卡换看另一张（reviewFocus 换了 runId、窗还是这扇）
-      // 也要清掉 —— 否则关窗后 reviewActiveRun() 一直按旧那一次算，直到换会话。
-      this.reviewFocus = "";
-      if (this.queueTab === "review") this.renderQueue();
-    };
-    sheet.mount();
-    this.reviewSheet = sheet;
-  }
-
-  /** 帧到了就同步 dialog（没开着就什么都不做）。 */
-  private syncReviewSheet(): void {
-    this.reviewSheet?.update(this.reviewPanelInput());
-  }
-
-  // ---------------------------------------------------------------- 自动评审（D462）
-
-  /**
-   * 「模型 A 该从哪个模型起手」：`provider/id`；没有就空串（B 一直从空开始，要人另选一个）。
-   *
-   * 可选链不能写成 `last?.models.a.provider`：`last` 在、`models` 不在时那一下会抛。
-   */
-  private autoSlotStart(slot: "a" | "b"): string {
-    const live = this.autoCanEdit() ? this.reviewAuto?.config.models[slot] : null;
-    const pick = live ?? (slot === "a" ? this.autoSettingsLast?.models?.a : null);
-    if (!pick?.model) return "";
-    return pick.provider ? `${pick.provider}/${pick.model}` : pick.model;
-  }
-
-  /** 设置 dialog（原型选的 B：上半设置、下半预演）。 */
-  private openAutoSettings(): void {
-    if (!this.currentId) return;
-    const effective = this.reviewEffectiveModel();
-    const canMerge = this.reviewMode === "pr" && Number(this.reviewPr) > 0;
-    const live = this.reviewAuto;
-    const editing = live !== null && this.autoCanEdit();
-    // 编辑模式从**当前这条**自动评审起手：别拿 `autoSettingsLast` 覆盖掉跑着的那套，
-    // 否则打开窗的一瞬间就显示成另一次用的模型 / 上限。
-    const prev = this.autoSettingsLast;
-    const blank: AutoModelRef = { provider: "", model: "", label: "" };
-    const last: AutoSettingsValues | null =
-      editing && live
-        ? {
-            models: { a: { ...live.config.models.a }, b: { ...live.config.models.b } },
-            maxRounds: live.config.maxRounds,
-            autoMerge: live.config.autoMerge,
-            // 编辑模式跟的是这条自己的约定（跑起来之后不能再改，这里只是把它显示成灰的）。
-            conv: convClean(live.config.conv),
-          }
-        : {
-            // 模型与轮数接着上一次用过的（同一个会话里再打开就填好），
-            // 但约定只按**这个仓库**取：换一个目录开，就不该带上一套项目的检查命令与布局。
-            models: prev?.models ?? { a: blank, b: blank },
-            maxRounds: prev?.maxRounds ?? 0,
-            autoMerge: Boolean(prev?.autoMerge),
-            conv: this.reviewConvSaved(this.reviewRepoDir()),
-          };
-    const where = canMerge
-      ? tr("PR #{p1} · {p2}", { p1: String(Number(this.reviewPr) || 0), p2: this.reviewBranchHint() })
-      : tr("{p1} · {p2}", { p1: tr("自动评审"), p2: this.reviewScopeHint() });
-    const sheet = new AutoSettingsSheet({
-      defaultModel: effective ? { provider: effective.provider, model: effective.id, label: effective.name } : null,
-      last,
-      where,
-      canMerge,
-      // 绝对路径的布局模板要靠它判「是不是建在主检出里面」：基准与桥端 `checkoutPathFor()` 同一个
-      // （桥给的主检出；老桥没有这一格才退回评审目录）。
-      repoRoot: this.reviewConvRoot(),
-      mode: editing ? "edit" : "start",
-      // 新建一条时不要继承旧轮号：设置窗会拿 cur 算「从第几轮起」，
-      // 而新的一条是从第 1 轮开始的。
-      cur: editing && live ? live.cur : 0,
-      onPick: (slot) => {
-        // 复用输入框那颗 chip 背后的同一个「模型与思考」弹层：挑完回到这张 dialog。
-        this.modelSheet.open(false, {
-          start: this.autoSlotStart(slot),
-          onPick: (m) => sheet.setModel(slot, { provider: m.provider, model: m.id, label: m.name }),
-        });
-      },
-      onStart: (values) => {
-        if (editing) {
-          // 只发桥端接受的字段：模式 / 范围 / 自动合并都不在这张窗里改。
-          sheet.close();
-          const pending = this.currentId
-            ? { sessionId: this.currentId, id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }
-            : null;
-          this.autoUpdatePending = pending;
-          this.socket.send({
-            type: "review.auto.update",
-            sessionId: this.currentId,
-            updateId: pending?.id ?? "",
-            models: values.models,
-            maxRounds: values.maxRounds,
-          });
-          // 帧丢了 / 断线时不能永远挂着：超时就当没保存成功，下一次广播不再误报。
-          if (pending) {
-            if (this.autoUpdateTimer !== null) window.clearTimeout(this.autoUpdateTimer);
-            this.autoUpdateTimer = window.setTimeout(() => {
-              if (this.autoUpdatePending === pending) this.autoUpdatePending = null;
-              this.autoUpdateTimer = null;
-            }, 10_000);
-          }
-          return;
-        }
-        // 与面板那颗按钮同一份判定（dialog 开着的时候状态帧还会回来）
-        const gate = this.autoGate();
-        if (!gate.canStart) {
-          this.flashToast(gate.why || tr("现在不能开自动评审"), true, 6000);
-          return;
-        }
-        sheet.close();
-        this.startAutoReview(values);
-      },
-    });
-    sheet.onClose = () => {
-      if (this.autoSettings === sheet) this.autoSettings = null;
-    };
-    // #755：窗口几何在这里接（`reviewauto.ts` 要能在 node 下加载，顶层不 import DOM 模块）。
-    sheet.mount(document.getElementById("app") ?? document.body, (back, panel) =>
-      attachWindowGeom("auto-review", { back, panel, min: [560, 420] }),
-    );
-    this.autoSettings = sheet;
-  }
-
-  /** 「PR #747 · feat/x → main」那一行（只有 PR 模式才有两条分支）。 */
-  private reviewBranchHint(): string {
-    const info = this.reviewPrInfo.number === Number(this.reviewPr) ? this.reviewPrInfo.info : null;
-    if (!info) return tr("按当前分支");
-    return `${info.headRefName || "?"} → ${info.baseRefName || "?"}`;
-  }
-
-  private reviewScopeHint(): string {
-    if (this.reviewMode === "range") return `${this.reviewTarget || "HEAD"} ← ${this.reviewBase || "main"}`;
-    if (this.reviewMode === "commit") return this.reviewCommit || tr("一个提交");
-    return tr("HEAD 之前未提交的改动");
-  }
-
-  private startAutoReview(values: AutoSettingsValues): void {
-    const sessionId = this.currentId;
-    const dir = this.reviewDir();
-    if (!sessionId || !dir) return;
-    this.autoSettingsLast = values;
-    // 按**真正被评的那个仓库**（钉住的优先）记住这套约定：桥上钉了别的仓库时，
-    // 会话目录与评审仓库不是同一个，按会话目录存会把 A 仓库的约定套到 B 仓库上。
-    this.saveReviewConv(this.reviewRepoDir(), values.conv);
-    this.autoTakeover = false;
-    this.socket.send({
-      type: "review.auto.start",
-      sessionId,
-      dir,
-      mode: this.reviewMode,
-      base: this.reviewBase,
-      target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
-      pr: Number(this.reviewPr) || 0,
-      models: values.models,
-      maxRounds: values.maxRounds,
-      autoMerge: values.autoMerge,
-      conv: convClean(values.conv),
-      lang: getLang(),
-    });
-    this.renderQueue();
-  }
-
-  /** 判布局内外用的基准：桥说的主检出，拿不到才退回评审目录。 */
-  private reviewConvRoot(): string {
-    return this.reviewMainCheckout || this.reviewRepoDir();
-  }
-
-  /** 这个评审仓库上次用的约定；没存过 / 读坏了就是空（= 全默认）。 */
-  private reviewConvSaved(dir: string): AutoConventionsView {
-    if (!dir) return { ...CONV_EMPTY };
-    try {
-      return convFromJson(window.localStorage.getItem(convStoreKey(dir)));
-    } catch {
-      return { ...CONV_EMPTY };
-    }
-  }
-
-  private saveReviewConv(dir: string, conv: AutoConventionsView): void {
-    if (!dir) return;
-    try {
-      const clean = convClean(conv);
-      const key = convStoreKey(dir);
-      // 全默认就不写：省得每个点过一次的仓库都留一行空的。
-      const isDefault = clean.check === "" && clean.remote === "" && clean.worktree === "" && clean.mergeMethod === "merge";
-      if (isDefault) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, JSON.stringify(clean));
-    } catch {
-      /* localStorage 满了 / 被禁用：约定没记住不影响这一条怎么跑 */
-    }
-  }
-
-  /** 这条自动评审现有的轮号（升序）。轮号不保证连续：跳过 / 旧记录被裁都会留空档。 */
-  private autoRoundNos(): number[] {
-    return (this.reviewAuto?.rounds ?? []).map((r) => r.n).sort((a, b) => a - b);
-  }
-
-  /**
-   * 这一轮的评审记录：两家同评时把两条合起来（D477）。
-   *
-   * 轮次里存的 `runId` 只是主评审那条；第二家单独起了一条 run，它的意见得按 key 并进来，
-   * 否则轮次详细窗里永远只看得见一家挑的问题。
-   */
-  private autoRoundRun(round: AutoRoundView | null): ReviewRun | null {
-    if (!round) return null;
-    const runs = this.reviewState?.runs ?? [];
-    const one = (id: string): ReviewRun | null => (id ? runs.find((r) => r.id === id) ?? null : null);
-    const main = one(round.runId);
-    const twin = one(round.twin?.runId ?? "");
-    if (!main || !twin) return main ?? twin;
-    // 两家各一条 run：并意见的口径跟桥端 `findingsFor()` 一样（同文件同类别、行号差 ≤ 2 也并）。
-    const findings = mergeTwinFindings(main.findings ?? [], twin.findings ?? []);
-    return { ...main, findings, tokens: (main.tokens ?? 0) + (twin.tokens ?? 0) };
-  }
-
-  /** 轮次专用窗：点时间线上的某一轮打开（上一轮 / 下一轮也在同一扇窗里翻）。 */
-  private openAutoRound(n: number): void {
-    const state = this.reviewAuto;
-    if (!state) return;
-    // 按**存在的那几个号**夹：以前拿 `rounds.length` 当上界，轮号一旦不连续就会切到不存在的轮。
-    const nos = this.autoRoundNos();
-    this.autoRoundNo = nos.length ? nos.find((x) => x >= n) ?? nos[nos.length - 1] : n;
-    const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    const run = this.autoRoundRun(round);
-    if (!this.autoRoundSheet) {
-      const sheet = new AutoRoundSheet({ state, round, run });
-      sheet.onClose = () => {
-        if (this.autoRoundSheet === sheet) this.autoRoundSheet = null;
-      };
-      sheet.onStep = (delta) => {
-        const nos = this.autoRoundNos();
-        const at = nos.indexOf(this.autoRoundNo);
-        const go = at < 0 ? undefined : nos[at + delta];
-        if (go !== undefined) this.openAutoRound(go);
-      };
-      sheet.mount(document.getElementById("app") ?? document.body, (back, panel) =>
-        attachWindowGeom("auto-round", { back, panel, min: [520, 380] }),
-      );
-      this.autoRoundSheet = sheet;
-    } else {
-      this.autoRoundSheet.update({ state, round, run });
-    }
-  }
-
-  /** 帧来了：浮层开着就跟着刷（意见要等评审记录回来才有，那时也会再刷一次）。 */
-  private syncAutoRoundSheet(): void {
-    if (!this.autoRoundSheet) return;
-    const state = this.reviewAuto;
-    if (!state) {
-      this.autoRoundSheet.close();
-      this.autoRoundSheet = null;
-      return;
-    }
-    const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
-    this.autoRoundSheet.update({ state, round, run: this.autoRoundRun(round) });
-  }
-
-  /**
-   * 自动评审跑着时你按发送（D462 第 14 条）：先问一次「接管并发送 / 取消」——
-   * 接管就把那条自动评审停在原地，进度不丢，回来还能【继续】。
-   */
-  private confirmAutoTakeover(after: () => void): void {
-    // 已经开着一扇窗：不叠第二扇，但也不能**静默丢掉**这条消息 —— 输入框里的字还在，
-    // 人以为发出去了，其实什么都没发生（点了发送却像卡死）。说一句，让他先关窗再发。
-    if (document.querySelector(".modal")) {
-      this.flashToast(tr("先关掉上面那扇窗：这条消息还没发出去。"), true, 6000);
-      return;
-    }
-    const modal = el("div", "modal hi rv-auto-takeover");
-    const form = el("form");
-    const h = el("h2", "", tr("自动评审正在跑"));
-    const p = el("p", "", tr("你这条消息会接管这个会话：自动评审会停在当前这一轮（进度都在，之后能继续）。"));
-    const btns = el("div", "settings-foot");
-    btns.append(el("span", "spacer"));
-    const cancel = el("button", "btn ghost", tr("取消"));
-    cancel.type = "button";
-    const ok = el("button", "btn primary", tr("接管并发送"));
-    ok.type = "submit";
-    btns.append(cancel, ok);
-    form.append(h, p, btns);
-    modal.append(form);
-    // 关窗必须把 Esc 层一起摘掉：只删 DOM 的话栈里留着一条 `el` 已断连的残骸，下一次按 Esc
-    // 先被它吃掉一次（`escapeTopLayer` 顺手 splice 掉然后 continue），真正在顶的那层要按两次才关。
-    const pop = pushEscLayer({ el: modal, onEsc: () => this.closeModal() });
-    const close = (): void => {
-      pop();
-      this.closeModal();
-    };
-    cancel.onclick = close;
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      close();
-      this.socket.send({ type: "review.auto.handover", sessionId: this.currentId });
-      this.autoTakeover = true;
-      after();
-    };
-    // dialog-geom: 不装抓手 —— `.modal` 里那张表单写死 `min(360px, 100%)`（接管自动评审的确认框，同口令 / 安装那三个）
-    this.overlay(modal);
-  }
-
-  /**
-   * 「重新评审」：按**那条记录自己的范围**再跑一次（#741）。
-   *
-   * 不复用面板上现在选着的那一格 —— 那张卡可能是一条旧记录，人现在在看的是别的范围。
-   * 真正开跑走 `startReview()` 同一条路：闸门、模型、错误提示全复用，不做第二个入口。
-   */
-  private rerunReview(runId: string): void {
-    const run = (this.reviewState?.runs ?? []).find((item) => item.id === runId);
-    if (!run) return;
-    const before = { mode: this.reviewMode, pr: this.reviewPr, base: this.reviewBase, target: this.reviewTarget };
-    // 桥那边是异步裁决的（`dup_pr` / `busy` 都可能在这里才拒），所以那份要恢复的选择得先记住。
-    this.reviewRerunRestore = { ...before };
-    this.reviewMode = run.mode;
-    if (run.mode === "pr") {
-      // 记录里没有 PR 号（老记录 / 坏数据）就别猜：沿用手上这个号等于拿**另一条** PR 去评，
-      // 而且结果会安静地写进列表里 —— 正是 #666 那道闸要防的那类错。
-      if (run.pr <= 0) return;
-      this.reviewPr = String(run.pr);
-    } else if (run.mode === "range") {
-      this.reviewBase = run.from;
-      this.reviewTarget = run.to || "HEAD";
-    }
-    // 这一下是「人自己决定的范围」：链接卡带来的「期望仓库」不再适用（与换范围同一个口径）。
-    this.clearReviewExpectRepo();
-    this.saveReviewPick();
-    this.renderQueue();
-    if (this.startReview()) return;
-    // 页面这一侧就没开出去（缺东西 / 没目录）：当场恢复，不必等桥回话。
-    this.restoreRerunPick();
-    this.renderQueue();
-  }
-
-  private startReview(): boolean {
-    const dir = this.reviewDir();
-    if (!dir) return false;
-    const mode = this.reviewMode;
-    if (mode === "commit" && !this.reviewCommit.trim()) {
-      this.flashToast(tr("先填一个提交号"), true, 4000);
-      return false;
-    }
-    // `#636` 是 PR 号的手感：commitish() 会拒掉它（`--commit "#636" is not a valid commit ref`），
-    // 与其让 ocr 报一句看不懂的，不如当场说清该切哪个模式。
-    if (mode === "commit" && /^#\s*\d+$/.test(this.reviewCommit.trim())) {
-      this.flashToast(tr("提交号别带 #：要评 PR 请切到「GitHub PR」"), true, 5000);
-      return false;
-    }
-    if (mode === "pr" && !this.reviewPr.trim()) {
-      this.flashToast(tr("先选一个 PR（或填个号）"), true, 4000);
-      return false;
-    }
-    this.reviewError = "";
-    this.reviewPrMenu = false;
-    const modelInfo = this.reviewEffectiveModel();
-    // D423：这次真要拿去跑的模型也算「评审用过的」——没单独挑时它跟着会话走，
-    // 记下来的作用是把「确认过但还没跑」和「刚跑过」的次序理顺，下次打开就在最近里。
-    if (modelInfo) rememberReviewModel(modelInfo.provider, modelInfo.id);
-    // 新开一条：不再自动把人拽到某一次上（D429）—— 停在记录列表，在跑那张卡自己显示进度。
-    // 浮层开着时**不清** reviewFocus：那一位是「正在看的那一次」，与新开这条无关；
-    // 没开浮层时它本来就是空串，清了也没有意义。
-    // （以前这里会乐观塞一份 runId 空串的进度；并发以后那样会跟另一条的进度混在一起。）
-    this.saveReviewPick();
-    this.socket.send({
-      type: "review.run",
-      dir,
-      sessionId: this.currentId,
-      mode,
-      base: this.reviewBase,
-      target: this.reviewTarget,
-      commit: this.reviewCommit.trim(),
-      // #666：从链接卡点过来的那一次，带上「这张卡属于哪个仓库」；桥上拿它拒掉别仓的号。
-      expectRepo: mode === "pr" ? this.reviewExpectRepo : "",
-      pr: Number(this.reviewPr) || 0,
-      // 没单独挑模型就把会话当前那个说明白：评审子进程用它跑，记录卡上也记的是它。
-      // provider 单独发（不再拼 ``provider/id`` 让桥去切：目录里的 id 本身可能带 `/`）。
-      model: modelInfo ? modelInfo.id : this.reviewModel,
-      provider: modelInfo?.provider ?? "",
-      lang: getLang(),
-    });
-    this.renderQueue();
-    return true;
-  }
-
-  /** 一条意见 → 分支工作台的「差异」页签，选中那个文件并把命中的那段代码标出来。 */
-  private openReviewFinding(path: string, line: number): void {
-    // 差异工作台要在**评的那个仓库**里开：钉住的子仓库和会话目录不是一套 diff。
-    const dir = this.reviewRepo || this.reviewRepoDir();
-    if (!dir) return;
-    const run = this.reviewActiveRun();
-    const finding = run?.findings?.find((f) => f.path === path && (line === 0 || f.startLine === line)) ?? null;
-    const code = finding?.existingCode ?? "";
-    // 工作区模式比的是「工作区 vs HEAD」，提交模式比的是「这条提交 vs 父提交」——
-    // 都别拿对照分支硬套，否则 diff 是空的、跳过去只剩一句「两边没有差异」。
-    const base = run?.mode === "commit" || run?.mode === "workspace" ? "" : run?.mergeBase || this.reviewBase;
-    const commit = run?.mode === "commit" ? run.to : "";
-    const worktree = run?.mode === "workspace";
-    const open = (sheet: BranchSheet) => void sheet.openDiffAt({ base, commit, worktree, path, line, code });
-    if (this.branchSheet) {
-      open(this.branchSheet);
-      return;
-    }
-    const sheet = new BranchSheet({
-      dir,
-      branch: this.git?.branch ?? "",
-      refreshChip: () => { void this.refreshGit(true); },
-      handoff: { prefill: (text, name) => this.prefill(text, name), newSessionWith: (text, name) => this.newSessionWith(text, name) },
-    });
-    sheet.onClose = () => {
-      if (this.branchSheet === sheet) this.branchSheet = null;
-    };
-    sheet.mount(document.getElementById("app") ?? document.body);
-    this.branchSheet = sheet;
-    open(sheet);
   }
 
   private openExecPlanFromChat(): void {
@@ -19083,7 +14118,7 @@ export class App {
     // 仍是里面那条灰槽 —— 探针与样式都按 `.exec-tabs button` 找按钮，别把这一层合并掉。
     const tabsBar = el("div", "exec-tabs-bar");
     const tabs = el("div", "exec-tabs");
-    const reviewRunning = this.reviewProgresses.some((item) => item.status === "running");
+    const reviewRunning = this.review.reviewProgresses.some((item) => item.status === "running");
     const { count: questionCount, text } = askBadge(this.asks);
     for (const meta of PANEL_TABS) {
       if (!isPanelTabVisible(meta.id, this.uiPrefs.panelTabs)) continue;
@@ -19136,7 +14171,7 @@ export class App {
       return;
     }
     if (this.queueTab === "review") {
-      host.append(this.renderReviewPanel());
+      host.append(this.review.renderReviewPanel());
       this.els.queuePane.scrollTop = kept;
       return;
     }
@@ -19151,11 +14186,11 @@ export class App {
     } else {
       if (this.asks.length) {
         host.append(el("h2", "", tr("等你回答")));
-        if (this.askDock()) {
-          host.append(this.askPanel(this.asks[0], "queue"));
+        if (this.askDockUi.askDock()) {
+          host.append(this.askDockUi.askPanel(this.asks[0], "queue"));
           if (this.asks.length > 1) host.append(el("div", "hint", tr("还有 {p1} 份等着，答完这份再来。", { p1: this.asks.length - 1 })));
         } else {
-          for (const a of this.asks) host.append(this.askCard(a));
+          for (const a of this.asks) host.append(this.askDockUi.askCard(a));
         }
       }
       if (pending.length) {
@@ -19412,7 +14447,7 @@ export class App {
       // 横条不画时这些提示没有出口，别攒到下一次渲染（B/C/D 的「在左栏指出它」另走 `wsBirthInTree`）。
       this.wsNewNoteId = null;
       this.wsBirthId = null;
-      this.cancelWsTabRename();
+      this.wsTree.cancelWsTabRename();
       return;
     }
     const byId = new Map(tree.groups.map((group) => [group.id, group]));
@@ -19467,7 +14502,7 @@ export class App {
         this.tabClickLast = { id: group.id, at: performance.now() };
         if (dbl) {
           this.tabClickLast = null;
-          this.startWsTabRename(group);
+          this.wsTree.startWsTabRename(group);
           return;
         }
         this.gotoGroup(group);
@@ -19521,7 +14556,7 @@ export class App {
       wsTabsMore.classList.remove("fresh");
     }
     // #277 标签重建过一轮：浮层挂在 body 上没被换掉，位置要按新标签再贴一次。
-    this.placeWsTabRename();
+    this.wsTree.placeWsTabRename();
     // 量宽要等布局落地：hidden 刚摘掉的那一帧 clientWidth 还是 0。
     requestAnimationFrame(() => this.paintWsTabFade());
   }
@@ -20005,7 +15040,7 @@ export class App {
       for (const s of group.sessions) sec.append(this.wsPopItem(s));
       body.append(sec);
     }
-    this.wireTreeDrops(body);
+    this.wsTree.wireTreeDrops(body);
   }
 
   /** 浮层里的一行：与树里同一套视觉语言（在线点 / 待处理角标 / 当前高亮）。 */
@@ -20035,12 +15070,12 @@ export class App {
     // 浮层里也能拖（票面要求）；归档的会话不在任何组里，自然进不来。
     item.draggable = !this.filter;
     item.ondragstart = (ev) => {
-      this.beginDrag(s.id);
+      this.wsTree.beginDrag(s.id);
       item.classList.add("dragging");
       ev.dataTransfer?.setData("text/plain", s.id);
       if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
     };
-    item.ondragend = () => this.endDrag();
+    item.ondragend = () => this.wsTree.endDrag();
     return item;
   }
 
@@ -20170,7 +15205,7 @@ export class App {
     // #224 复审：告诉桥「这张页面不再看它了」。否则桥还会对已关掉的页面投递、并把它当成功。
     this.socket.send({ type: "unsubscribe", sessionId: this.currentId });
     this.currentId = null;
-    this.autoUpdatePending = null;
+    this.review.autoUpdatePending = null;
     this.session = null;
     // 与 `openSession()` 换会话时清的是同一批：否则上一颗的待批 / 待答会挂进空态。
     this.resetSessionView();
@@ -20804,67 +15839,6 @@ const BUILTIN_COMMANDS: [string, string][] = [
   ...PANEL_COMMANDS.map((c): [string, string] => [c.id, tr(c.desc)]),
 ];
 
-const SETTINGS_TABS = ["global", "project", "trust", "login", "passphrase", "ext", "subagents", "notify", "preview", "runtime", "changelog", "whatsnew"] as const;
-export type SettingsTab = (typeof SETTINGS_TABS)[number];
-
-interface ExtPackage {
-  scope: "user" | "project";
-  source: string;
-  path: string | null;
-  name: string | null;
-  version: string | null;
-  origin: "npm" | "git" | "local";
-  pinned: boolean;
-  latest: string | null;
-  update: boolean;
-  checkError?: string;
-  /** 停用 = still installed, pi loads nothing from it (#469). */
-  disabled: boolean;
-  /** A project entry of the same source would load it anyway — only set on a stopped user row. */
-  alsoEnabled: boolean;
-}
-interface ExtLoose {
-  id: string;
-  label: string;
-  scope: "user" | "project" | "builtin";
-  how: "builtin" | "discovered" | "listed";
-  enabled: boolean;
-}
-interface ExtMcp {
-  name: string;
-  scope: string;
-  source: string;
-  enabled: boolean;
-  exposure: string | null;
-  transport: string | null;
-  state: string | null;
-  tools: string[];
-  error: string | null;
-  version: { registry: string | null; identifier: string | null; version: string | null; latest: string | null; update: boolean };
-}
-interface ExtInventory {
-  packages: ExtPackage[];
-  extensions: ExtLoose[];
-  mcp: ExtMcp[];
-  mcpError: string | null;
-  /** Server entries pi could not parse: dropped from `mcp`, explained here. */
-  mcpErrors?: string[];
-  /** pi's note on the run, e.g. the project's .pi/mcp.json is ignored because the project is untrusted. */
-  mcpNote?: string | null;
-  /** Servers only pi-mcp-adapter knows about (its own config files): listed read-only. */
-  mcpAdapter?: { name: string; file: string; transport: string | null; enabled: boolean }[];
-  updates: number;
-  checkedAt: number;
-  /** D113: `pi mcp list` has answered. Before that `mcp` holds the rows read from mcp.json, state "connecting". */
-  mcpReady: boolean;
-  /** `pi list` has answered; before that `packages` is empty for want of an answer. Absent = old bridge = ready. */
-  packagesReady?: boolean;
-  /** Package versions are final even if MCP versions are still being checked. */
-  packagesChecked?: boolean;
-  /** The npm / PyPI / git answers are in: `latest` and `update` are final. */
-  versionsChecked: boolean;
-}
-
 /**
  * D113: the bridge pushes the inventory in stages. A stage that has not asked the registries yet
  * reports `update: false` for every row, so keep the previous answer for rows whose version did not
@@ -20902,103 +15876,6 @@ function mergeInventory(prev: ExtInventory | null, next: ExtInventory): ExtInven
     }),
   };
 }
-/** D248：局域网共享市场。公告（published）与字节可得性（blobs）在 bridge 侧合并后发到页面。 */
-interface LanMarketProvider {
-  nodeId: string;
-  nickname: string;
-  hostname: string;
-  addr: string;
-  port: number;
-}
-interface LanMarketPeer extends LanMarketProvider {
-  ok: boolean;
-  self: boolean;
-  unsupported: boolean;
-  error?: string;
-}
-interface LanMarketItem {
-  key: string;
-  schema: string;
-  action: "publish";
-  publisher: string;
-  id: string;
-  type: "skill" | "extension" | "mcp";
-  name: string;
-  description: string;
-  version: number;
-  category: string;
-  nickname: string;
-  hostname: string;
-  at: number;
-  delivery: "archive" | "source-ref" | "config-fragment";
-  size: number;
-  sha256: string;
-  dependencies?: string;
-  notes?: string;
-  source?: string;
-  requiresNetwork?: boolean;
-  config?: { mcpServers?: Record<string, Record<string, unknown>> };
-  requiredVars?: string[];
-  providers: LanMarketProvider[];
-  providerLabel: string;
-  installed: boolean;
-  installedVersion: number | null;
-  hasUpdate: boolean;
-  needsNetwork: boolean;
-  needsVars: boolean;
-}
-interface LanMarketSource {
-  id: string;
-  name: string;
-  description: string;
-  path: string;
-  scope: "global" | "project";
-  kind: string;
-}
-interface StorePkg {
-  name: string;
-  version: string;
-  description: string;
-  monthly: number;
-  weekly: number;
-  link: string;
-  publisher: string | null;
-  owner?: string | null;
-  repository?: string | null;
-  homepage?: string | null;
-  published?: number;
-  keywords?: string[];
-}
-interface McpFieldView {
-  name: string;
-  description: string;
-  required: boolean;
-  secret: boolean;
-  default: string | null;
-  template?: string | null;
-}
-interface McpOptionView {
-  kind: "npm" | "pypi" | "oci" | "remote";
-  label: string;
-  identifier: string;
-  version: string | null;
-  url?: string;
-  transport: string;
-  env: McpFieldView[];
-  headers: McpFieldView[];
-  args: string[];
-  unavailable?: string;
-}
-interface StoreMcpItem {
-  name: string;
-  title: string;
-  description: string;
-  version: string;
-  repo: string | null;
-  stars: number;
-  options: McpOptionView[];
-}
-
 interface AuthProvider {
   id: string;
   name: string;
@@ -21020,19 +15897,6 @@ interface AuthPromptView {
   message: string;
   placeholder: string | null;
   options: { id: string; label: string; description: string | null }[] | null;
-}
-
-interface SettingsView {
-  scope: "global" | "project";
-  cwd: string | null;
-  path: string;
-  exists: boolean;
-  raw: string;
-  json: Record<string, unknown> | null;
-  error: string | null;
-  writable: boolean;
-  /** pi's own defaults, dotted keys — the bridge reads them from the installed pi package. */
-  defaults?: Record<string, unknown>;
 }
 
 /** 设置文件里的一格（JSON 的形状）：叶子 + 嵌套对象 / 数组，读不出来就是 undefined。 */
@@ -21207,52 +16071,6 @@ function openSameOrigin(url: string): void {
   a.click();
 }
 
-type ViewerPane = "browse" | "preview" | "edit" | "translate";
-
-/** 预览里的翻译：和 2 MB 的手改上限不同，翻一份只到 512 KB（桥的 `MAX_TRANSLATE_BYTES`）。 */
-const MAX_TRANSLATE_BYTES = 512 * 1024;
-
-/** 浏览器里能改的上限；桥端 `preview.ts` 的 MAX_EDIT_BYTES 必须与它一致。 */
-const MAX_EDIT_BYTES = 2 * 1024 * 1024;
-
-interface Viewer {
-  root: HTMLElement;
-  head: HTMLElement;
-  body: HTMLElement;
-  sessionId: string;
-  path: string;
-  info: PreviewInfo | null;
-  error: string;
-  text: string | null;
-  mode: "render" | "source";
-  full: boolean;
-  /** 浏览（走目录）/ 预览（现有五种 kind）/ 编辑（文本写回，D50）。 */
-  pane: ViewerPane;
-  /** 编辑中的草稿；重绘时用它而不用磁盘上那份。 */
-  draft: string | null;
-  dirty: boolean;
-  /** 浏览态停在哪；下次打开接着来。 */
-  lastDir: string;
-  /** 409 冲突说明，有值就显示冲突条。 */
-  conflict: string | null;
-  /** 当前挂着的 html iframe；只看它发来的 postMessage（D63）。 */
-  frame: HTMLIFrameElement | null;
-  /** iframe 里**实际显示**的文件与它当初用哪个 token 取的。导航后两者都会变，
-   *  所以不能拿 v.info 现算（D63）。 */
-  framePath: string;
-  frameToken: string;
-  /** 外链 / 越界占位：这一格没法在应用里预览，只给个出口。 */
-  ext: { url: string; label: string } | null;
-  /** 回到一步 html 预览时要回放的滚动位置，等 iframe load 再发（D63）。 */
-  pendingScroll: number;
-  /** 这一份的翻译状态（D245）；没翻过是 null，换文件就丢。 */
-  tr: TrView | null;
-  /** 轮询翻译进度的定时器。 */
-  trTimer: number | null;
-  /** 从父弹层（Everything / 附件 / 产物 / 设置 / Jira 等）新打开浮窗时，历史栈里的入口下标；-1 表示非父层打开。 */
-  parentFloor: number;
-}
-
 /** 预览历史里的一步（D63）。`browseDir` 表示浏览态的某一个目录；`path` 为空且非浏览态表示「外链 / 越界」。 */
 interface VStep {
   path: string | null;
@@ -21313,20 +16131,6 @@ function rawUrl(info: PreviewInfo): string {
   return `/raw/${info.token}/${info.rel}`;
 }
 
-/** 日志正文里的链接是相对仓库根写的：会话 cwd 不在那个仓库里也得点得开（D195）。 */
-function resolveFromRoot(root: string, p: string): string {
-  let target = p;
-  try {
-    target = decodeURIComponent(p);
-  } catch {
-    /* keep */
-  }
-  if (/^[A-Za-z]:[\\/]/.test(target) || target.startsWith("/") || target.startsWith("\\")) return target;
-  if (!root) return target;
-  const sep = root.includes("\\") ? "\\" : "/";
-  return `${root.replace(/[\\/]+$/, "")}${sep}${target.replace(/[/\\]+/g, sep)}`;
-}
-
 /** A link inside a previewed document is relative to that document, not to the session cwd. */
 function resolveFrom(docAbs: string, p: string): string {
   let target = p;
@@ -21385,13 +16189,6 @@ function absFromRel(root: string, rel: string): string {
     out += sep + seg;
   }
   return out;
-}
-
-/** 运行时面板里的一行「闲了多久」（D120 / #77）：秒 / 分 / 时三个粒度就够，单位走词典。 */
-function idleLabel(ms: number): string {
-  if (ms < 60_000) return tr("{p1} 秒", { p1: fmtNum(Math.max(0, Math.round(ms / 1000))) });
-  if (ms < 3_600_000) return tr("{p1} 分钟", { p1: fmtNum(Math.round(ms / 60_000)) });
-  return tr("{p1} 小时", { p1: fmtNum(Math.round(ms / 3_600_000)) });
 }
 
 /** D120 / #78：运行时阈值的两个单位。GB 与 `fmtSize` 同一套（1024 进制）。 */
@@ -21513,25 +16310,3 @@ function policyErrorText(error: any): string {
   return String(error?.message ?? error ?? tr("保存失败"));
 }
 
-/** #484：子弹窗保存前的本地校验（和桥同一条规则，省一次往返）。 */
-/**
- * 本地先拦一次明显的错（省一次往返）。**桥才是权威**：它按解析后的两条线校验
- * （会话覆盖可能与项目的另一条线撞车），所以这里只判「都显式填了」的情形。
- */
-function validatePolicyDraft(compact: number | null, handoff: number | null, handoffOn: boolean): string | null {
-  for (const [value, which] of [
-    [compact, "compact"],
-    [handoffOn ? handoff : null, "handoff"],
-  ] as const) {
-    if (value == null) continue;
-    if (!Number.isFinite(value) || value < 5 || value > 90) {
-      return which === "handoff" ? tr("自动交接阈值要在 5% 到 90% 之间") : tr("自动压缩阈值要在 5% 到 90% 之间");
-    }
-  }
-  if (compact != null && handoffOn && handoff != null && Math.abs(compact - handoff) < 5) {
-    return Math.abs(compact - handoff) === 0
-      ? tr("两条阈值不能相同：同一时间只能执行其中一个")
-      : tr("两条阈值至少要差 5 个百分点");
-  }
-  return null;
-}

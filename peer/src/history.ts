@@ -14,7 +14,7 @@ import type { GameInvite, GameResultPayload } from "./game/card.ts";
  *
  * D299 之后这是**加性**扩展：新字段全部可选，旧版本读新文件只是看不见它们。
  */
-export type EntryKind = "text" | "receipt" | "file" | "recall" | "note" | "react" | "pin" | "sys";
+export type EntryKind = "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys";
 
 /** 群里的系统灰条：谁建了群 / 改了名 / 拉了谁 / 退了群 / 换了发布者。页面按 `op` 翻译，不落中文原句。 */
 export interface SysInfo {
@@ -58,6 +58,10 @@ export interface ReplyRef {
   excerpt: string;
 }
 
+export type MixedPart =
+  | { kind: "text"; text: string }
+  | { kind: "file"; fileId: string; file: { name: string; size: number; mime: string; sha256?: string; w?: number; h?: number } };
+
 export interface Entry {
   id: string;
   at: number;
@@ -65,6 +69,8 @@ export interface Entry {
   to: { kind: "node" | "group"; id: string };
   kind: EntryKind;
   text?: string;
+  /** `kind:"mixed"` 的有序文字与附件片段。 */
+  parts?: MixedPart[];
   ack?: { id: string; status: "delivered" | "failed"; error?: string };
   /**
    * `kind:"file"` 的元数据。文件本体不在历史里，只留一份能被 UI 画成卡片的描述（D106）。
@@ -196,7 +202,7 @@ function safeName(nodeId: string): string {
 
 /** 视图里要显示的三种「一条消息」：回执不占位，撤回也不单独占位（它把原气泡换掉）。 */
 function isMessage(entry: Entry): boolean {
-  return entry.kind === "text" || entry.kind === "file" || entry.kind === "note";
+  return entry.kind === "text" || entry.kind === "file" || entry.kind === "mixed" || entry.kind === "note";
 }
 
 /**
@@ -214,7 +220,7 @@ export function foldEntries(entries: Entry[], me: string, pending: Set<string>, 
   const byId = new Map<string, ViewEntry>();
   const out: ViewEntry[] = [];
   for (const entry of entries) {
-    if (entry.kind === "text" || entry.kind === "file" || entry.kind === "note" || entry.kind === "sys") {
+    if (entry.kind === "text" || entry.kind === "file" || entry.kind === "mixed" || entry.kind === "note" || entry.kind === "sys") {
       const view: ViewEntry = { ...entry };
       byId.set(entry.id, view);
       out.push(view);
@@ -404,9 +410,12 @@ export class History {
         if (meta.readAt !== undefined && !afterWatermark(entry, meta.readAt, meta.readId ?? "")) continue;
         unread += 1;
         if (entry.priority === "urgent") urgent = true;
-        if (entry.kind === "text" && mentioned(entry.text ?? "", input.meName)) mention = true;
+        if (
+          (entry.kind === "text" && mentioned(entry.text ?? "", input.meName)) ||
+          (entry.kind === "mixed" && entry.parts?.some((part) => part.kind === "text" && mentioned(part.text, input.meName)))
+        ) mention = true;
       }
-      const texts = tail.filter((entry) => entry.kind === "text").length;
+      const texts = tail.filter((entry) => entry.kind === "text" || entry.kind === "mixed").length;
       const anyOnline = group ? group.members.some((m) => m.nodeId !== input.me && byId.has(m.nodeId)) : false;
       out.push({
         nodeId,
