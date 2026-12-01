@@ -6,7 +6,7 @@ import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
 import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan, type CommandItem } from "./commands.ts";
 import { documentTitle } from "./window-title.ts";
-import { applyFrame, lostAskHere, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
+import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import { copilotFromFrame, creditsToUsd, formatAge, formatCredits, formatReset, isMixed, usedPercent, type CopilotView } from "./copilot.ts";
 import { fileNameOf, hasPathToken, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
@@ -21,7 +21,6 @@ import { hasThinkingText } from "./thinktext.ts";
 import { HL_MAX_BYTES, highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
-import { cardPieces } from "./ask-text.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
 import { guessTrLang, openSyncReview, openTrPicker, paintTranslate, resolveTrModel, trElapsed, trNote, trPendingHead, type TrAct, type TrView } from "./translateview.ts";
@@ -29,7 +28,6 @@ import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
-import { previewTargetOf } from "./ask-preview.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { BROWSER_OPS_DEFAULTS, BROWSER_TOOL_PATTERNS, browserOpsView, foldedSteps, markKeyword, type BrowserOpCard, type BrowserOpStep, type BrowserOpsSummary, type BrowserOpsThresholds } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -91,7 +89,7 @@ import {
   type DirResolution,
 } from "./wsmanage.ts";
 import { hitTest, keyMovePlan, keyShiftIndex, moveTo, planDrop, type DropHit } from "./drag.ts";
-import type { AskAnswer, AskQuestion, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
@@ -125,6 +123,7 @@ import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
 import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
 import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from "./ext-manager.ts";
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
+import { AskDock, type AskDockHost } from "./ask-dock.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -407,9 +406,56 @@ export class App {
    */
   private askAutoOpened = false;
   private askDockMuted = false;
-  /** 展开提问时写进 `--queue-w` 的宽度（答完还回去；用户中途拖过就不还了）。 */
-  private askWidth: string | null = null;
-  private askWidthBefore: string | null = null;
+  /** ask-dock.ts */
+  private readonly askDockUi = new AskDock(this.hostAskDock());
+
+  private hostAskDock(): AskDockHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get askAutoFolded() { return app.askAutoFolded; },
+      set askAutoFolded(v) { app.askAutoFolded = v; },
+      get askAutoOpened() { return app.askAutoOpened; },
+      set askAutoOpened(v) { app.askAutoOpened = v; },
+      get askDockMuted() { return app.askDockMuted; },
+      set askDockMuted(v) { app.askDockMuted = v; },
+      get askDrafts() { return app.askDrafts; },
+      get askFolded() { return app.askFolded; },
+      set askFolded(v) { app.askFolded = v; },
+      get askLost() { return app.askLost; },
+      set askLost(v) { app.askLost = v; },
+      get asks() { return app.asks; },
+      set asks(v) { app.asks = v; },
+      get chat() { return app.chat; },
+      get collapsed() { return app.collapsed; },
+      compact: (...a) => this.compact(...a),
+      composerPlaceholder: (...a) => this.composerPlaceholder(...a),
+      get composerText() { return app.composerText; },
+      set composerText(v) { app.composerText = v; },
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      get fails() { return app.fails; },
+      fillHintStatus: (...a) => this.fillHintStatus(...a),
+      fitComposer: (...a) => this.fitComposer(...a),
+      frameView: (...a) => this.frameView(...a),
+      go: (...a) => this.go(...a),
+      get lastAnsweredAsk() { return app.lastAnsweredAsk; },
+      set lastAnsweredAsk(v) { app.lastAnsweredAsk = v; },
+      noteDraft: (...a) => this.noteDraft(...a),
+      openPreview: (...a) => this.openPreview(...a),
+      renderPanes: (...a) => this.renderPanes(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      renderTabs: (...a) => this.renderTabs(...a),
+      renderTop: (...a) => this.renderTop(...a),
+      syncWorkflowHint: (...a) => this.syncWorkflowHint(...a),
+      get textarea() { return app.textarea; },
+      uiScale: (...a) => this.uiScale(...a),
+      get viewer() { return app.viewer; },
+    };
+  }
+
   private connected = false;
   private tab: Tab = "sessions";
   private queueTab: QueueTab = readQueueTab();
@@ -1095,12 +1141,12 @@ export class App {
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
-    this.loadAskDrafts();
+    this.askDockUi.loadAskDrafts();
     this.build();
     this.wire();
     // A pending question card in the transcript jumps to the composer panel; the card itself has
     // no reference to the app and must not gain one.
-    window.addEventListener("pi-ask-open", () => this.focusAsk());
+    window.addEventListener("pi-ask-open", () => this.askDockUi.focusAsk());
     window.addEventListener("pagehide", () => this.noteDraft());
     window.addEventListener("pi-preview", (ev) => {
       const path = (ev as CustomEvent<{ path?: string }>).detail?.path;
@@ -1507,8 +1553,8 @@ export class App {
     // 只负责转发：这一页还认不认（`before` 是不是当前 `topId`）由 ChatView 自己判断。
     this.chat.onLoadOlder = (before) => this.socket.send({ type: "history.before", sessionId: this.currentId, before });
     // D190: 折叠态的提问条 —— 上滑读历史就收成一行，回到底部再展开。
-    this.chat.onScrollUp = () => this.foldAskForReading();
-    this.chat.onSettleBottom = () => this.unfoldAskAtBottom();
+    this.chat.onScrollUp = () => this.askDockUi.foldAskForReading();
+    this.chat.onSettleBottom = () => this.askDockUi.unfoldAskAtBottom();
     this.wireGrip(gripL, "sessions");
     this.wireGrip(gripR, "queue");
   }
@@ -1732,7 +1778,7 @@ export class App {
     }
     this.renderPanes();
     this.renderTop();
-    if (side === "queue") this.renderAsks();
+    if (side === "queue") this.askDockUi.renderAsks();
   }
 
   private leftText(deadline: number): string {
@@ -1880,7 +1926,7 @@ export class App {
         paneFrame = 0;
         this.syncCompact();
         this.renderPanes();
-        this.syncViewerBesideAsk();
+        this.askDockUi.syncViewerBesideAsk();
         // #316: the composer's cap switched between half and 40% of the pane. A width-only change
         // does not resize the pane, so the pane's ResizeObserver never fires and the box would keep
         // the old cap.
@@ -1888,7 +1934,7 @@ export class App {
         // 顶栏布局跟着壳 / 紧凑模式变；虽已没有「宽度决定默认」的规则，重算一次仍是最省心的。
         this.paintChrome();
         // 右栏宽度是按布局宽算的 px（D189），跨过断点或改窗口大小都得重算。
-        if (this.asks.length) this.syncAskDock();
+        if (this.asks.length) this.askDockUi.syncAskDock();
       });
     });
     this.renderAll();
@@ -1939,7 +1985,7 @@ export class App {
   }
 
   private persistDrafts(): void {
-    this.saveAskDrafts();
+    this.askDockUi.saveAskDrafts();
     // Text + paste blocks only: pasted images are too big for localStorage and are kept in memory for this tab.
     const keep = [...this.drafts]
       .filter(([, d]) => d.text.trim() || d.pastes.length)
@@ -2043,7 +2089,7 @@ export class App {
         this.renderApprovals();
         break;
       case "asks":
-        this.renderAsks();
+        this.askDockUi.renderAsks();
         break;
       case "queue":
         this.renderQueue();
@@ -2541,7 +2587,7 @@ export class App {
         // ctx.ui.setEditorText: the extension replaces what is in the editor, like in the terminal.
         if (msg.sessionId !== this.currentId) break;
         this.composerText = "";
-        this.putInComposer(String(msg.text ?? ""));
+        this.askDockUi.putInComposer(String(msg.text ?? ""));
         break;
       }
       case "settings": {
@@ -2954,7 +3000,7 @@ export class App {
         if (!id) break;
         this.closeSheet();
         this.openSession(id);
-        if (typeof msg.text === "string" && msg.text.trim()) this.putInComposer(msg.text);
+        if (typeof msg.text === "string" && msg.text.trim()) this.askDockUi.putInComposer(msg.text);
         // Said once the new session's snapshot is in: the snapshot resets the transcript.
         this.afterOpen = {
           id,
@@ -2966,7 +3012,7 @@ export class App {
         // Stop cleared pi's queue (#9): like the terminal's Esc, the unsent text comes back to the editor.
         if (msg.sessionId !== this.currentId) break;
         const texts = Array.isArray(msg.texts) ? msg.texts.map(String).filter((t: string) => t.trim()) : [];
-        if (texts.length) this.putInComposer(texts.join("\n\n"));
+        if (texts.length) this.askDockUi.putInComposer(texts.join("\n\n"));
         break;
       }
       // 帧表：运行状态。见 web/src/frames.ts 的 pi.status —— 改字段、算重画都搬过去了。
@@ -3415,7 +3461,7 @@ export class App {
     const pasted = this.pastes.map((p) => (p.text.trim() ? p.text : "")).filter(Boolean);
     const text = [...pasted, typed].filter(Boolean).join("\n\n");
     if (!text && !this.images.length) return;
-    if (typed && !pasted.length && !this.images.length && this.answerFromComposer(typed)) return;
+    if (typed && !pasted.length && !this.images.length && this.askDockUi.answerFromComposer(typed)) return;
     if (typed && !pasted.length && !this.images.length && this.runBuiltinCommand(typed)) return;
     // `/skill:<name>` at the head of what pi receives is exactly what pi expands (agent-session
     // `_expandSkillCommand`), no matter which entry point produced it: the palette, the `/` menu,
@@ -4894,7 +4940,7 @@ export class App {
     this.renderSessions();
     this.renderChat();
     this.renderApprovals();
-    this.renderAsks();
+    this.askDockUi.renderAsks();
     this.renderQueue();
     this.renderPanes();
     this.renderTabs();
@@ -7178,7 +7224,7 @@ export class App {
       trTimer: null,
       parentFloor: -1,
     };
-    this.syncViewerBesideAsk();
+    this.askDockUi.syncViewerBesideAsk();
     return this.viewer;
   }
 
@@ -9325,7 +9371,7 @@ export class App {
     this.fitComposer();
     this.renderPastes();
     if (this.approvals.length) host.append(this.approvalNode());
-    this.renderAsks();
+    this.askDockUi.renderAsks();
     this.syncCwdChip();
     this.fails.placeFailCta();
     if (caret && this.textarea) {
@@ -13413,480 +13459,8 @@ export class App {
    * 等 pi 起来再交出去，所以「Enter 发送」在启动期也是真的。所有写 placeholder 的地方都走这里。
    */
   private composerPlaceholder(): string {
-    if (this.asks.length) return this.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
+    if (this.asks.length) return this.askDockUi.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
     return this.session?.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
-  }
-
-  /**
-   * D189: on a wide screen the question is answered in the 「需要你」 column, so the composer only
-   * keeps the textarea. Narrow screens and a collapsed right column fall back to the panel the
-   * composer has always drawn (PLAN-ask.md).
-   */
-  private askDock(): boolean {
-    return this.askWanted() && !this.collapsed.queue;
-  }
-
-  /**
-   * 预览浮窗铺在右缘，会把「需要你」栏整栏盖住。题目还住在那一栏时，浮窗往左让出它：
-   * 否则问卷里点了「在预览里打开」，下一题立刻被压在预览底下，又回到「没法边看边答」。
-   * 全屏预览不让（那是用户自己要的一整屏，CSS 里 `.full` 优先）；题答完就回到右缘。
-   */
-  private syncViewerBesideAsk(): void {
-    const v = this.viewer;
-    if (!v) return;
-    const pane = this.els.queuePane;
-    const beside = this.askDock() && Boolean(pane?.offsetWidth);
-    v.root.classList.toggle("beside-ask", beside);
-    if (!beside) return;
-    // getBoundingClientRect 是视觉 px，写进 #app 里的 style 要换算成布局 px（D123）。
-    const right = Math.max(0, (window.innerWidth - pane.getBoundingClientRect().left) / this.uiScale());
-    v.root.style.setProperty("--ask-right", `${Math.round(right)}px`);
-  }
-
-  private askWanted(): boolean {
-    return Boolean(this.asks.length && this.currentId && !this.compact() && !this.askDockMuted);
-  }
-
-  /** 340 是「能读」的下限，420 是再加宽也没用处的点：1280 布局宽下落在 384。 */
-  private askWidthPx(): number {
-    return Math.round(Math.min(420, Math.max(340, (window.innerWidth / this.uiScale()) * 0.3)));
-  }
-
-  /**
-   * Keep the right column in the shape the answer needs: open it when the question lands (only if
-   * we opened it, so the user's own 收起 is respected), widen it to a readable width, and put both
-   * back once the last question is answered. A width the user drags mid-answer wins over ours.
-   */
-  private syncAskDock(): void {
-    const main = this.els.main;
-    const open = this.askWanted() && this.collapsed.queue && !this.askAutoOpened;
-    // 这一趟刚把它打开的话，宽度要在同一趟写进去：否则它先按 CSS 默认的 300px 露一下，
-    // 要等下一次渲染才跳到 384。
-    const want = this.askDock() || open;
-    const current = main.style.getPropertyValue("--queue-w").trim();
-    const target = `${this.askWidthPx()}px`;
-    // 从没写过宽度时只加宽：用户自己拖到 600px 的栏，不该因为来了一道题被压回 384。
-    const wider = !current || (parseFloat(current) || 0) < parseFloat(target);
-    const ours = this.askWidth !== null && current === this.askWidth;
-    const widen = want && (ours || (this.askWidth === null && wider)) && target !== this.askWidth;
-    const restore = !want && this.askWidth !== null;
-    const done = !this.asks.length && (this.askDockMuted || this.askAutoOpened);
-    if (!open && !widen && !restore && !done) return;
-    // 列宽一变，转录就按新宽度重排；`overflow-anchor: none`（D188）之下浏览器不会自己补，
-    // 所以先把顶端那条消息钉住，改完再补回来（跟流时交给 ResizeObserver 重新贴底）。
-    const unpin = this.chat.pinTop();
-    if (open) {
-      this.collapsed.queue = false;
-      this.askAutoOpened = true;
-      this.renderPanes();
-      this.renderTop();
-    }
-    if (widen) {
-      if (this.askWidth === null) this.askWidthBefore = current || null;
-      main.style.setProperty("--queue-w", target);
-      this.askWidth = target;
-    }
-    if (restore) {
-      // Only undo our own width: a drag during the answer already wrote the user's number.
-      if (main.style.getPropertyValue("--queue-w") === this.askWidth) {
-        if (this.askWidthBefore) main.style.setProperty("--queue-w", this.askWidthBefore);
-        else main.style.removeProperty("--queue-w");
-      }
-      this.askWidth = null;
-      this.askWidthBefore = null;
-    }
-    if (done) {
-      this.askDockMuted = false;
-      if (this.askAutoOpened) {
-        this.askAutoOpened = false;
-        this.collapsed.queue = true;
-        this.renderPanes();
-        this.renderTop();
-      }
-    }
-    unpin();
-  }
-
-  /**
-   * 卡片上的文字：反引号包住的片段走 `<code>`（不再露出反引号），字面 `\n` 折成真换行。
-   * 题干和选项说明都是模型给的自由文本，纯文本渲染会把这两种痕迹原样摊给用户（D408）。
-   * 会话里那张「需要你回答」卡（`askCard`）与题目 tab 走同一个入口，否则同一段文字两处长得不一样。
-   */
-  private askText(tag: keyof HTMLElementTagNameMap, cls: string, text: string): HTMLElement {
-    const node = el(tag, cls);
-    this.appendAskText(node, text);
-    return node;
-  }
-
-  private appendAskText(node: HTMLElement, text: string): void {
-    for (const p of cardPieces(text)) {
-      node.append(p.kind === "code" ? el("code", "", p.text) : document.createTextNode(p.text));
-    }
-  }
-
-  /**
-   * 一块面板两个家（D189 / D190）：宽屏答在「需要你」右栏，会话保持原高度；窄屏与收起的右栏
-   * 得到输入框上方的面板，收起时只剩一行（`askStrip`）。两种位置都能直接打字作答。用户去别的
-   * 会话转一圈回来，桥会重发待答的题目；到货时右栏自己打开一次，除此之外不弹任何东西。
-   */
-  private renderAsks(): void {
-    const host = this.els.composerHost;
-    host.querySelector(".ask-slot, .ask-strip")?.remove();
-    // 槽一删，寄居在里面的 ⚡ 按钮也跟着没了（后面的分支还可能提前 return），先把它捞出来。
-    this.fails.placeFailCta();
-    this.syncAskDock();
-    this.syncViewerBesideAsk();
-    this.fillHintStatus();
-    if (this.textarea) this.textarea.placeholder = this.composerPlaceholder();
-    // Q-010b: 残影只画给「问卷死在那个会话里」的那个会话 —— 整页一份的话，切到别的会话它还在，
-    // 点「放进输入框」就把上一个会话的答案倒进这个会话的草稿里。
-    const lost = lostAskHere(this.frameView());
-    if (lost) {
-      const box = this.askLostBlock(lost);
-      const row = host.querySelector(".row");
-      if (row) host.insertBefore(box, row);
-      else host.append(box);
-    }
-    const ask = this.asks[0];
-    if (!ask || !this.currentId) return;
-    if (this.askDock()) {
-      // The panel lives in the right column now; the composer keeps the textarea (typing still answers).
-      this.renderQueue();
-      return;
-    }
-    const slot = this.askFolded ? this.askStrip(ask) : this.askPanel(ask, "composer");
-    const row = host.querySelector(".row");
-    if (row) host.insertBefore(slot, row);
-    else host.append(slot);
-    this.fails.placeFailCta();
-  }
-
-  /**
-   * One panel, two homes: above the composer (narrow / collapsed column) or inside 「需要你」.
-   * The head only carries 收起 above the composer — folding it in the column would leave nothing
-   * to answer with.
-   */
-  private askPanel(ask: AskRequest, place: "composer" | "queue"): HTMLElement {
-    const st = this.askState(ask);
-    const total = ask.questions.length;
-    const q = ask.questions[st.active];
-    const slot = el("div", "ask-slot");
-    const head = el("div", "ask-head");
-    const more = place === "composer" && this.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.asks.length - 1 }) : "";
-    head.append(el("span", "t", tr("{p1}{p2}", { p1: total > 1 ? tr("需要你回答 · {p1} 题", { p1: total }) : tr("需要你回答"), p2: more })));
-    if (place === "composer") {
-      const fold = el("button", "btn ghost", tr("收起"));
-      fold.onclick = () => {
-        this.askFolded = true;
-        this.askAutoFolded = false;
-        this.renderAsks();
-      };
-      head.append(fold);
-    }
-    head.append(this.askCancelBtn(ask));
-    slot.append(head);
-
-    if (total > 1) {
-      const tabs = el("div", "ask-tabs");
-      ask.questions.forEach((x, i) => {
-        const tab = this.askText("button", "ask-tab", `${x.label ?? `Q${i + 1}`}${st.drafts.has(x.id) ? " ✓" : ""}`) as HTMLButtonElement;
-        if (i === st.active) tab.classList.add("on");
-        if (st.drafts.has(x.id)) tab.classList.add("done");
-        tab.onclick = () => {
-          st.active = i;
-          this.renderAsks();
-        };
-        tabs.append(tab);
-      });
-      slot.append(tabs);
-    }
-    slot.append(this.askText("div", "ask-prompt", q.prompt));
-    const chosen = st.drafts.get(q.id);
-    if (q.options.length) {
-      const list = el("div", "ask-opts");
-      q.options.forEach((opt, i) => {
-        const btn = el("button", "ask-opt");
-        const on = q.multiSelect ? Boolean(chosen?.picks?.includes(i + 1)) : Boolean(chosen && !chosen.wasCustom && chosen.value === opt.value);
-        if (on) btn.classList.add("on");
-        btn.append(this.askText("div", "l", `${q.multiSelect ? (on ? "☑ " : "☐ ") : ""}${opt.label}`));
-        if (opt.description) btn.append(this.askText("div", "d", opt.description));
-        btn.onclick = () => {
-          // 「在预览里打开」当场打开：多题问卷要全答完模型才拿得到答案，不能让用户没看就答下一题（ask-preview.ts）。
-          const target = q.multiSelect ? null : previewTargetOf(q.prompt, opt);
-          if (target) void this.openPreview(target, ask.sessionId);
-          if (q.multiSelect) this.togglePick(ask, q, i + 1);
-          else this.pickAnswer(ask, { id: q.id, value: opt.value, label: opt.label, index: i + 1 });
-        };
-        list.append(btn);
-      });
-      slot.append(list);
-    }
-    if (q.multiSelect) slot.append(el("div", "ask-note", tr("可以多选；也可以在输入框里另外写几句。")));
-    if (chosen?.wasCustom) slot.append(this.askText("div", "ask-draft", tr("已填：{p1}", { p1: chosen.label })));
-    if (chosen?.text) slot.append(this.askText("div", "ask-draft", tr("另写：{p1}", { p1: chosen.text })));
-    if (q.allowOther === false) slot.append(el("div", "ask-note", tr("这题只能从选项里选。")));
-    if (total > 1 || q.multiSelect) {
-      const missing = ask.questions.filter((x) => !st.drafts.has(x.id)).length;
-      const submit = el("button", "btn primary", missing ? (total > 1 ? tr("还差 {p1} 题", { p1: missing }) : tr("先选一项或写几句")) : total > 1 ? tr("提交全部回答") : tr("提交"));
-      submit.disabled = missing > 0;
-      submit.onclick = () => {
-        const answers = ask.questions.map((x) => st.drafts.get(x.id)).filter(Boolean) as AskAnswer[];
-        if (answers.length === total) this.answerAsk(ask, answers);
-      };
-      const foot = el("div", "ask-foot");
-      foot.append(submit);
-      slot.append(foot);
-    }
-    return slot;
-  }
-
-  /**
-   * D190: 折叠态就是一行 —— 题干 +「回答」+「取消提问」，34px。点「回答」展开；手动收起的也落在这里。
-   * 收起不动草稿：`askDrafts` 与输入框都还在，展开回来原样。
-   */
-  private askStrip(ask: AskRequest): HTMLElement {
-    const q = ask.questions[this.askState(ask).active];
-    const more = this.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.asks.length - 1 }) : "";
-    const strip = el("div", "ask-strip");
-    strip.append(el("span", "k", tr("提问")));
-    // 收起只剩一行：折行交给 `cardPieces` 分段做（代码片段里的 `\n` 不折），再取真实的第一行。
-    const oneLine = cardPieces(q.prompt).map((p) => p.text).join("").split("\n")[0];
-    strip.append(el("span", "q", `${oneLine}${more}`));
-    strip.append(el("span", "grow"));
-    const open = el("button", "btn primary", tr("回答"));
-    open.onclick = () => {
-      this.askFolded = false;
-      this.askAutoFolded = false;
-      this.renderAsks();
-    };
-    const cancel = this.askCancelBtn(ask);
-    strip.append(open, cancel);
-    return strip;
-  }
-
-  private askCancelBtn(ask: AskRequest): HTMLElement {
-    const cancel = el("button", "btn ghost danger-text", tr("取消提问"));
-    cancel.title = tr("告诉模型你不回答这次提问");
-    cancel.onclick = () => this.answerAsk(ask, null);
-    return cancel;
-  }
-
-  /**
-   * D190: 题目住在输入区上方时，往上一滚就收成一行 —— 读历史的人先要回那两百多像素。
-   * 只收自动的：用户自己按过「收起」，就不再抢（`askAutoFolded`）。
-   */
-  private foldAskForReading(): void {
-    if (this.askDock() || !this.asks.length || this.askFolded) return;
-    this.askFolded = true;
-    this.askAutoFolded = true;
-    this.renderAsks();
-  }
-
-  /** 回到底部（而且是往下滚回来的）：自动收起的纸条展开回完整面板。 */
-  private unfoldAskAtBottom(): void {
-    if (this.askDock() || !this.asks.length || !this.askFolded || !this.askAutoFolded) return;
-    this.askFolded = false;
-    this.askAutoFolded = false;
-    this.renderAsks();
-  }
-
-  private askLostBlock(lost: NonNullable<FrameView["askLost"]>): HTMLElement {
-    const box = el("div", "ask-slot ask-lost");
-    box.append(el("div", "ask-lost-head", tr("问卷没答完就关闭了：{p1}", { p1: lost.reason })));
-    box.append(el("div", "ask-lost-sub", tr("你已填的 {p1} 题还留着，可以接着用。", { p1: lost.lines.length })));
-    const actions = el("div", "ask-lost-actions");
-    const put = el("button", "btn", tr("把已填答案放进输入框"));
-    put.onclick = () => {
-      this.putInComposer(lost.lines.join("\n\n"));
-      this.askLost = null;
-      this.renderAsks();
-    };
-    const dismiss = el("button", "tool-btn", tr("忽略"));
-    dismiss.onclick = () => {
-      this.askLost = null;
-      this.renderAsks();
-    };
-    actions.append(put, dismiss);
-    box.append(actions);
-    return box;
-  }
-
-  private putInComposer(text: string): void {
-    const cur = this.composerText;
-    const next = cur.trim() ? `${cur}${cur.endsWith("\n") ? "" : "\n\n"}${text}` : text;
-    this.composerText = next;
-    this.noteDraft();
-    const field = this.textarea;
-    if (field) {
-      field.value = next;
-      field.focus();
-      field.setSelectionRange(next.length, next.length);
-    }
-    this.fitComposer();
-  }
-
-  /** Drafts outlive the panel: a reload or a re-appearing ask gets the same answers back. */
-  private saveAskDrafts(): void {
-    try {
-      const keep: unknown[] = [];
-      for (const [id, st] of [...this.askDrafts].slice(-30)) {
-        if (!st.drafts.size) continue;
-        keep.push({ id, active: st.active, answers: [...st.drafts.values()] });
-      }
-      if (keep.length) localStorage.setItem("pi.askDrafts", JSON.stringify(keep));
-      else localStorage.removeItem("pi.askDrafts");
-    } catch {
-      /* quota / private mode */
-    }
-  }
-
-  private loadAskDrafts(): void {
-    try {
-      const raw = JSON.parse(localStorage.getItem("pi.askDrafts") ?? "[]") as unknown;
-      if (!Array.isArray(raw)) return;
-      for (const row of raw) {
-        const r = row as { id?: unknown; active?: unknown; answers?: unknown };
-        if (typeof r?.id !== "string" || !Array.isArray(r.answers)) continue;
-        const drafts = new Map<string, AskAnswer>();
-        for (const a of r.answers as AskAnswer[]) if (a && typeof a.id === "string") drafts.set(a.id, a);
-        if (drafts.size) this.askDrafts.set(r.id, { active: Number(r.active) || 0, drafts });
-      }
-    } catch {
-      /* corrupt storage must not break the panel */
-    }
-  }
-
-  private askState(ask: AskRequest): { active: number; drafts: Map<string, AskAnswer> } {
-    let st = this.askDrafts.get(ask.id);
-    if (!st) {
-      st = { active: 0, drafts: new Map() };
-      this.askDrafts.set(ask.id, st);
-    }
-    return st;
-  }
-
-  /** One question answers at once; several collect drafts and wait for 提交. */
-  private pickAnswer(ask: AskRequest, answer: AskAnswer): void {
-    if (ask.questions.length === 1) {
-      this.answerAsk(ask, [answer]);
-      return;
-    }
-    const st = this.askState(ask);
-    st.drafts.set(answer.id, answer);
-    const next = ask.questions.findIndex((x, i) => i > st.active && !st.drafts.has(x.id));
-    if (next >= 0) st.active = next;
-    else {
-      const left = ask.questions.findIndex((x) => !st.drafts.has(x.id));
-      if (left >= 0) st.active = left;
-    }
-    this.saveAskDrafts();
-    this.renderAsks();
-  }
-
-  /** Multi-select: a click toggles one option; nothing is sent until 提交. */
-  private togglePick(ask: AskRequest, q: AskQuestion, n: number): void {
-    const st = this.askState(ask);
-    const prev = st.drafts.get(q.id);
-    const picks = new Set(prev?.picks ?? []);
-    if (picks.has(n)) picks.delete(n);
-    else picks.add(n);
-    this.setMultiDraft(ask, q, [...picks].sort((a, b) => a - b), prev?.text ?? "");
-    this.saveAskDrafts();
-    this.renderAsks();
-  }
-
-  private setMultiDraft(ask: AskRequest, q: AskQuestion, picks: number[], text: string): void {
-    const st = this.askState(ask);
-    if (!picks.length && !text) {
-      st.drafts.delete(q.id);
-      return;
-    }
-    const label = [...picks.map((n) => q.options[n - 1]?.label ?? String(n)), ...(text ? [text] : [])].join(tr("、"));
-    st.drafts.set(q.id, { id: q.id, value: label, label, picks, ...(text ? { text } : {}) });
-  }
-
-  /** Text typed in the composer while a question is open answers the active question. */
-  private answerFromComposer(text: string): boolean {
-    const ask = this.asks[0];
-    if (!ask) return false;
-    const q = ask.questions[this.askState(ask).active];
-    if (!q || q.allowOther === false) return false;
-    this.composerText = "";
-    this.noteDraft();
-    if (this.textarea) {
-      this.textarea.value = "";
-      this.fitComposer();
-    }
-    this.askFolded = false;
-    if (q.multiSelect) {
-      // The typed words join the ticked options; the question still waits for 提交.
-      this.setMultiDraft(ask, q, this.askState(ask).drafts.get(q.id)?.picks ?? [], text);
-      this.saveAskDrafts();
-      this.renderAsks();
-      return true;
-    }
-    this.pickAnswer(ask, { id: q.id, value: text, label: text, wasCustom: true });
-    return true;
-  }
-
-  private focusAsk(): void {
-    if (!this.asks.length) return;
-    if (this.askDock()) {
-      this.askFolded = false;
-      this.renderAsks();
-      this.els.queueInner.querySelector(".ask-slot")?.scrollIntoView({ block: "nearest" });
-      this.textarea?.focus();
-      return;
-    }
-    this.go("chat");
-    this.askFolded = false;
-    this.renderAsks();
-    this.els.composerHost.querySelector(".ask-slot")?.scrollIntoView({ block: "nearest" });
-    this.textarea?.focus();
-  }
-
-  private askCard(ask: AskRequest): HTMLElement {
-    const card = el("div", "approval");
-    /* D389：提醒中心点一条要滚到这张卡，靠这个 id 找它。 */
-    card.dataset.reminderId = ask.id;
-    const t = el("div", "t", ask.questions.length > 1 ? tr("需要你回答 · {p1} 题", { p1: ask.questions.length }) : tr("需要你回答"));
-    // Q-033: 提问不设上限；发问方若给了时长，只在 tooltip 里交代一句。
-    if (ask.timeoutMs) t.title = tr("发问方要求 {p1} 秒内作答，已忽略（提问不设上限）", { p1: Math.round(ask.timeoutMs / 1000) });
-    card.append(t);
-    // 会话里这张卡（D408）：标题 + 题干与面板同源渲染，否则同一段 `\n`/反引号在历史里又露一遍。
-    const body = el("div", "m");
-    ask.questions.forEach((q, i) => {
-      if (i) body.append(document.createTextNode("\n"));
-      if (ask.questions.length > 1) this.appendAskText(body, tr("{p1}：", { p1: q.label ?? `Q${i + 1}` }));
-      this.appendAskText(body, q.prompt);
-    });
-    card.append(body);
-    const actions = el("div", "actions");
-    const go = el("button", "btn primary", tr("去回答"));
-    go.onclick = () => this.focusAsk();
-    const cancel = el("button", "btn danger", tr("取消这次提问"));
-    cancel.onclick = () => this.answerAsk(ask, null);
-    actions.append(cancel, go);
-    card.append(actions);
-    return card;
-  }
-  /** `null` answers = the user cancelled the whole questionnaire. */
-  private answerAsk(ask: AskRequest, answers: AskAnswer[] | null): void {
-    // Our own submit is not a loss: remember it so ask.remove does not report it as one.
-    this.lastAnsweredAsk = ask.id;
-    if (answers) this.askDrafts.delete(ask.id);
-    this.saveAskDrafts();
-    const payload = answers
-      ? { type: "answer", sessionId: ask.sessionId, askId: ask.id, answers }
-      : { type: "answer", sessionId: ask.sessionId, askId: ask.id, answers: [], cancelled: true };
-    // 回答会直接续跑同一轮：先把当前步同步给桥，扩展下一轮才读得到。
-    this.syncWorkflowHint();
-    this.act(() => this.socket.send(payload));
-    // Optimistic: `ask.remove` from the bridge has the final say for every other tab.
-    this.asks = this.asks.filter((a) => a.id !== ask.id);
-    this.renderAsks();
-    this.renderQueue();
-    this.renderTabs();
   }
 
   private selectQueueTab(tab: QueueTab): void {
@@ -15931,11 +15505,11 @@ export class App {
     } else {
       if (this.asks.length) {
         host.append(el("h2", "", tr("等你回答")));
-        if (this.askDock()) {
-          host.append(this.askPanel(this.asks[0], "queue"));
+        if (this.askDockUi.askDock()) {
+          host.append(this.askDockUi.askPanel(this.asks[0], "queue"));
           if (this.asks.length > 1) host.append(el("div", "hint", tr("还有 {p1} 份等着，答完这份再来。", { p1: this.asks.length - 1 })));
         } else {
-          for (const a of this.asks) host.append(this.askCard(a));
+          for (const a of this.asks) host.append(this.askDockUi.askCard(a));
         }
       }
       if (pending.length) {
