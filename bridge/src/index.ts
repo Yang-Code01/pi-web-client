@@ -1167,6 +1167,23 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    if (url.pathname === "/api/peer/send/mixed" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      try {
+        if (!Array.isArray(body?.parts)) return json(res, 400, { error: "混合内容格式无效" });
+        return json(res, 200, await peer.sendMixed(String(body?.peer ?? ""), body.parts, body?.replyTo, body?.priority));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
+    if (url.pathname === "/api/peer/files/retry-mixed" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      try {
+        return json(res, 200, await peer.retryMixedFile(String(body?.peer ?? ""), String(body?.id ?? "")));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
     // 固定消息 + 群聊（create / rename / invite / leave）：原样转给 peer。
     if (url.pathname === "/api/peer/pin" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));
@@ -1364,6 +1381,15 @@ async function main(): Promise<void> {
       if (!raw) return;
       try {
         return json(res, 200, await peer.upload(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
+    if (url.pathname === "/api/peer/upload/mixed" && req.method === "POST") {
+      const raw = await readRawOr(res, req, MAX_UPLOAD_BYTES, "太大了（上限 64 MB）");
+      if (!raw) return;
+      try {
+        return json(res, 200, await peer.uploadMixed(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw));
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }

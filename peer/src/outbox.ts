@@ -9,14 +9,14 @@ export interface Queued {
   addr: string;
   port: number;
   /** 信封类型：`text` 要收据，好友/快捷/撤回这些控制消息不要。 */
-  kind: "text" | "note" | "friend-request" | "friend-accept" | "friend-quick" | "recall" | "react" | "pin" | "group" | "read";
+  kind: "text" | "mixed" | "note" | "friend-request" | "friend-accept" | "friend-quick" | "recall" | "react" | "pin" | "group" | "read";
   /**
    * 群消息才有：这条属于哪个会话（群 id）、原消息 id 是什么。一条群消息会拆成每个成员
    * 一条（`id` = `<原 id>@<成员>`），各按各的人补投；页面和回执只认 `msgId`。
    */
   thread?: string;
   msgId?: string;
-  /** text 时是整条 Entry，其余是控制消息体。 */
+  /** text / mixed 时是整条 Entry，其余是控制消息体。 */
   payload: unknown;
   at: number;
   tries: number;
@@ -142,6 +142,24 @@ export class Outbox {
     this.save();
     void this.flush();
     return true;
+  }
+
+  /**
+   * 混合消息的附件刚就绪（或被放弃）：只把**引用了这些附件**的混合消息所在的队列提前到现在，
+   * 别让它退避到一分钟后。同一个人的队列是串行的，所以要提前的是整条队列（和 `nudge` 一样），
+   * 不是只提前那一条；别的人的队列不动。
+   */
+  nudgeMixedFiles(fileIds: string[]): void {
+    const wanted = new Set(fileIds);
+    const refs = (item: Queued): boolean => {
+      const parts = (item.payload as { parts?: unknown } | null)?.parts;
+      return Array.isArray(parts) && parts.some((p) => p?.kind === "file" && wanted.has(p.fileId));
+    };
+    const peers = new Set(this.items.filter((item) => item.kind === "mixed" && refs(item)).map((item) => item.peerId));
+    if (!peers.size) return;
+    for (const other of this.items) if (peers.has(other.peerId)) other.nextAt = 0;
+    this.save();
+    void this.flush();
   }
 
   pending(): Queued[] {
