@@ -23,6 +23,8 @@ export interface WorkflowHint {
   done: number;
   total: number;
   next: WorkflowNext[];
+  /** 网页还有更早的对话没加载：自动判定可能偏低。 */
+  partial?: boolean;
   /** 每次写文件时由桥重打，扩展据此判断「换了新 hint」。 */
   updatedAt: string;
 }
@@ -65,6 +67,7 @@ export function sanitizeWorkflowHint(raw: unknown): WorkflowHint | null {
     done: Math.round(done),
     total: Math.round(total),
     next,
+    ...(value.partial === true ? { partial: true } : {}),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -78,7 +81,10 @@ export function writeWorkflowHint(sessionId: string, raw: unknown): WorkflowHint
   }
   const file = workflowHintFile(sessionId);
   ensureDir(path.dirname(file));
-  fs.writeFileSync(file, JSON.stringify(hint));
+  // 先写临时文件再改名：扩展可能正好在读，不让它读到半份。
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(hint));
+  fs.renameSync(tmp, file);
   return hint;
 }
 

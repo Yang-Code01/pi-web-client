@@ -26,6 +26,8 @@ export interface WorkflowHint {
   done: number;
   total: number;
   next: { id: string; label: string }[];
+  /** 网页还有更早的对话没加载：自动判定可能偏低。 */
+  partial?: boolean;
   updatedAt: string;
 }
 
@@ -50,6 +52,7 @@ export function workflowSection(hint: WorkflowHint): string {
     `工作流：${hint.workflowName}（${hint.workflow}）`,
     `进度：${hint.done}/${hint.total} 步`,
     `当前步：${hint.stepLabel}（${hint.stepId}）`,
+    ...(hint.partial ? ["注意：网页还没加载更早的对话，进度是按已加载部分估的，可能偏低；与实际不符时以用户说的为准。"] : []),
     `这一步之后可以走：${next}`,
     "纪律：当前步没完成前，不要开始写实现代码；用户明确要求跳过时，先说明会跳过哪一步。",
     "用户说「认可」「按这个做」不等于跳过工作流：认可只表示需求方向对，下一步仍应是当前步。",
@@ -57,12 +60,18 @@ export function workflowSection(hint: WorkflowHint): string {
   ].join("\n");
 }
 
-/** 一笔记账：哪次工具调用算「改了实现代码」。 */
+/**
+ * 一笔记账：哪次工具调用算「改了实现代码」。按扩展名认代码文件，不写死某个仓库的目录布局
+ * （别的工程可能只有 `src/`、`lib/`、`app/`）；文档、草稿、原型、构建产物与依赖目录排除在外。
+ */
+const CODE_EXT = /\.(c|cc|cpp|cs|cxx|dart|ex|exs|go|h|hpp|java|js|jsx|kt|kts|lua|m|mjs|cjs|mm|php|py|rb|rs|scala|swift|ts|tsx|mts|cts|vue|svelte|sql|sh|ps1)$/i;
+const NOT_SOURCE_DIR = /(^|\/)(docs?|\.scratch|\.pi|prototypes?|web\/prototype|dist|build|out|node_modules|vendor|\.git|target|coverage)\//i;
+
 export function isSourcePath(raw: unknown): boolean {
   if (typeof raw !== "string" || !raw.trim()) return false;
-  const p = raw.replace(/\\/g, "/").replace(/^[A-Za-z]:\//, "");
-  if (/(^|\/)(docs|\.scratch|web\/prototype|web\/dist|dist)\//.test(p)) return false;
-  return /(^|\/)(web\/src|bridge\/src|web\/tests|bridge\/tests|probes)\//.test(p);
+  const p = raw.trim().replace(/\\/g, "/").replace(/^[A-Za-z]:\//, "");
+  if (NOT_SOURCE_DIR.test(p)) return false;
+  return CODE_EXT.test(p);
 }
 
 export function toolPath(input: unknown): string {
@@ -108,6 +117,8 @@ export default function workflowGuard(pi: any): void {
 
   pi.on("before_agent_start", async (event: any) => {
     const hint = sync();
+    // 「本轮写了源码」按一次 agent 运行计；同一步只提醒一次的 `nudged` 不在这里清。
+    writes = 0;
     if (!hint) return;
     const options = event.systemPromptOptions;
     if (!options) return;
@@ -124,18 +135,12 @@ export default function workflowGuard(pi: any): void {
     writes += 1;
   });
 
-  pi.on("agent_before_settle", async (event: any, ctx: any) => {
+  pi.on("agent_before_settle", async (event: any) => {
     if (event?.outcome !== "completed" || event?.context?.canContinue === false) return;
     const hint = sync();
     if (!needsNudge(hint, writes, nudged)) return;
     nudged = true;
-    console.error(`[workflow-guard] 当前 ${hint!.stepId}，本轮已写源码 ${writes} 次 → 软纠偏一次`);
-    // 读一下分支只为了确认这是一次真实运行；读不到也照样提醒（工作流是用户路线，不是安全判断）。
-    try {
-      ctx.sessionManager.getBranch();
-    } catch {
-      // ignore
-    }
+    console.error(`[workflow-guard] 当前 ${hint!.stepId}，已写源码 ${writes} 次 → 软纠偏一次`);
     return {
       entries: [
         ...(event.entries ?? []),

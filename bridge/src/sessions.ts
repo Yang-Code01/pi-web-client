@@ -26,7 +26,7 @@ import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions
 import { lessonFile } from "./lessons.ts";
 import { DELIVERY_HINT, PLAN_HINT } from "./delivery.ts";
 import { forgetSession } from "./artifacts.ts";
-import { workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
+import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
 import { agentDir, ensureDir, quarantineStateFile, scratchCwd, scratchSessionsDir, sessionsRoot, sessionsRootInfo, statePath, readJson, readJsonChecked, writeJson } from "./paths.ts";
 import { fetchModels, type ModelInfo } from "./pi.ts";
@@ -5038,6 +5038,12 @@ export class SessionManager extends EventEmitter {
       forgetFinished(it.id);
       // D208: 产物基线跟着会话一起走，别在状态目录里留一堆没人认领的 .orig。
       forgetSession(it.id);
+      // 工作流合约的 hint 文件同理：永久删除才清，放进回收站时保留（restore 后仍在同一步）。
+      try {
+        clearWorkflowHint(it.id);
+      } catch {
+        /* 删不掉不影响清回收站 */
+      }
     }
     if (purged.length) {
       const gone = new Set(purged);

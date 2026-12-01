@@ -12,6 +12,9 @@ import {
   DEFAULT_WORKFLOW_ID,
   WORKFLOWS,
   defaultWorkflowState,
+  evidenceChanged,
+  mergeEvidence,
+  shouldSendWorkflowHint,
   normalizeSkill,
   parseWorkflowState,
   setChoice,
@@ -182,14 +185,16 @@ test("parseWorkflowState：只收已知工作流 / 步骤 / 布尔", () => {
     }),
     {
       selected: "matt-bug",
+      active: false,
       overrides: { "matt-bug": { diagnose: true, tdd: false } },
       choices: {},
+      seen: {},
     },
     "未知工作流 / 未知步骤 / 非布尔全丢掉，choices 补空",
   );
   assert.deepEqual(
     parseWorkflowState({ selected: "unknown", overrides: { "matt-main": { grill: true } } }),
-    { selected: "matt-main", overrides: { "matt-main": { grill: true } }, choices: {} },
+    { selected: "matt-main", active: false, overrides: { "matt-main": { grill: true } }, choices: {}, seen: {} },
     "selected 不认识就回到默认，但合法覆盖保留",
   );
   assert.deepEqual(
@@ -206,4 +211,23 @@ test("parseWorkflowState：只收已知工作流 / 步骤 / 布尔", () => {
     },
     "只保留该步 next 里真的存在的选择",
   );
+});
+
+test("合约开关：缺省关；只有 active 且页签可见才发 hint", () => {
+  assert.equal(defaultWorkflowState().active, false, "没碰过工作流的会话不注入");
+  assert.equal(parseWorkflowState({ active: true }).active, true);
+  assert.equal(parseWorkflowState({ active: "yes" }).active, false, "非 true 一律关");
+  const on = { ...defaultWorkflowState(), active: true };
+  assert.equal(shouldSendWorkflowHint(defaultWorkflowState(), true), false);
+  assert.equal(shouldSendWorkflowHint(on, true), true);
+  assert.equal(shouldSendWorkflowHint(on, false), false, "页签在设置里关掉时也不发");
+});
+
+test("证据合并：记下的与已加载的各取最后一次；分页没加载的不丢", () => {
+  const seen = { "to-spec": 100, "grill-me": 50 };
+  const merged = mergeEvidence(seen, new Map([["grill-me", 40], ["to-tickets", 200]]));
+  assert.deepEqual(Object.fromEntries(merged), { "to-spec": 100, "grill-me": 50, "to-tickets": 200 });
+  assert.equal(evidenceChanged(seen, merged), true);
+  assert.equal(evidenceChanged(seen, mergeEvidence(seen, new Map([["to-spec", 90]]))), false, "更早的证据不触发回写");
+  assert.deepEqual(parseWorkflowState({ seen: { "to-spec": 5, bad: "x", neg: -1 } }).seen, { "to-spec": 5 });
 });

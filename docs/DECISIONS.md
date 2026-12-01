@@ -9896,3 +9896,11 @@ if (stop >= 0) {
 - **完整 DAG 画布 / 用户自定义编辑器**：第一版只需要在关键节点二选一，画布会把右栏变成一张要维护的图；`choices` 只记用户选过的边，默认路径仍是原主流程。自定义流程留到 `Workflow` 加 `source` 字段之后。
 
 **代价 / 可改。** ①产物归属靠技能时间窗估算，跨步骤改同一文件会各步都列；`to-spec` 的真实产物可能是 GitHub issue 而非本地文件，所以必须有外链区。②纠偏只认源码目录，文档/原型不触发；每步只提醒一次，模型仍可选择忽略并在回复里说明。③合约每轮多一段系统提示词；文件很小，但会增加 token。④分叉选择按流程各存，同一件事在两套流程里要各选一次。⑤没有「跳过并记住原因」的字段，跳过只体现在 choices 上；也没有每步的产物索引，弹窗是现算的。⑥桥端 hint 是 best-effort：session 未 known 时 `workflow.set` 不落盘，页面打开后再发一次即可。
+
+**评审后收紧（PR #806 评审，2026-12-01）。**
+- **合约默认关，按会话开。** `WorkflowState.active` 缺省 `false`，面板顶上一个勾选框「让模型按这条流程走」；只有 `active` 且工作流页签在设置里没被关掉（`shouldSendWorkflowHint`）时页面才发 hint，否则发 `null`、桥删 hint 文件。之前任何网页会话（翻译、查资料）都会被注入「主流程 · 当前步：拷问 · 先别写代码」，界面上看不出来，模型行为却变了。`ui` 回执里也同步一次，设置里关掉页签当场撤掉注入。
+- **源码判定不写死本仓库目录。** `isSourcePath` 改成按代码扩展名认，排除 `docs/`、`.scratch/`、`.pi/`、`prototype(s)/`、`dist/`、`build/`、`node_modules/`、`vendor/` 等；原来只认 `web/src`、`bridge/src`、`probes`，别的工程里纠偏永远不触发。「本轮写了源码」的计数在每次 `before_agent_start` 清零，「同一步只提醒一次」不变。
+- **分页不再把进度算低。** 自动证据 = 已加载条目 ∪ `WorkflowState.seen`（见过一次就记下的技能最后时间）；更早记录还没加载时面板提示「自动判定可能偏低」，hint 带 `partial: true`，系统提示词里提醒以用户说的为准。
+- **hint 文件跟着会话走。** 回收站永久删除时 `clearWorkflowHint`，与 D208 的产物基线同一处；写文件改成临时文件 + 改名，扩展不会读到半份。
+- 删掉 guard 里无用的 `ctx.sessionManager.getBranch()`。技能名（`grill-me` / `to-spec` / `to-tickets` / `implement` / `implement-spec` / `code-review` / `pr` / `retro` 等）已核对本机 `~/.agents/skills` 都在。
+- 验证：`workflow-unit` +2、`workflow-guard-unit` 35 条、`probes/workflow-panel.mjs` 新增「合约开关缺省关 / 没开只发 null / 开了才发当前步」三条，全绿。

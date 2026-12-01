@@ -96,6 +96,8 @@ server.on("upgrade", (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 });
+/** 页面发给桥的工作流 hint（workflow.set 与 prompt 携带的都记）：最后一份是什么。 */
+const HINTS = [];
 wss.on("connection", (ws) => {
   ws.on("message", (raw) => {
     let msg;
@@ -104,6 +106,7 @@ wss.on("connection", (ws) => {
     } catch {
       return;
     }
+    if (msg.type === "workflow.set") HINTS.push(msg.workflow ?? null);
     if (msg.type === "subscribe") {
       ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: ITEMS, approvals: APPROVALS, asks: [], budget: null }));
     }
@@ -175,6 +178,13 @@ try {
   ok(await clickTab("workflow"), "点得到工作流页签");
   ok((await page.locator(".pane[data-region='queue'] .wf-panel").count()) === 1, "画出了工作流面板");
   ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7, "主流程七步都在");
+
+  console.log("\n— 合约开关");
+  ok((await page.locator('[data-act="wf-active"]').isChecked()) === false, "合约开关缺省关");
+  ok(HINTS.length > 0 && HINTS.every((h) => h === null), `没开合约时只发 null（${JSON.stringify(HINTS)}）`);
+  await page.locator('[data-act="wf-active"]').check();
+  await until(async () => HINTS.at(-1) !== null && HINTS.at(-1) !== undefined, 8000, "hint after active");
+  ok(HINTS.at(-1)?.workflow === "matt-main", `开了合约才发当前步（${JSON.stringify(HINTS.at(-1))}）`);
 
   console.log("\n— 分叉");
   ok((await page.locator('[data-act="wf-next-implement-spec"]').count()) === 1, "拆票步给「并行实现」分叉");

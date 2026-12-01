@@ -99,14 +99,43 @@ export const DEFAULT_WORKFLOW_ID = "matt-main";
 
 export interface WorkflowState {
   selected: string;
+  /**
+   * 用户有没有把这条流程交给模型（合约开关）。缺省 false：只在右栏看进度，模型那边什么都不注入——
+   * 没碰过工作流的会话（翻译、查资料）不能被「先别写代码」绑住。
+   */
+  active: boolean;
   /** 手动覆盖：true = 手动完成，false = 手动未完成；缺键 = 信自动证据。 */
   overrides: Record<string, Record<string, boolean>>;
   /** 分叉选择：workflowId → stepId → 下一步的 stepId；缺键 = 走 next[0]。 */
   choices: Record<string, Record<string, string>>;
+  /**
+   * 见过的技能证据（技能名 → 最后一次的毫秒时间）。聊天是分页加载的，较早的条目不在页面里时
+   * 光靠已加载的条目会把进度算低；见过一次就记下，之后与已加载的合并。
+   */
+  seen: Record<string, number>;
 }
 
 export function defaultWorkflowState(): WorkflowState {
-  return { selected: DEFAULT_WORKFLOW_ID, overrides: {}, choices: {} };
+  return { selected: DEFAULT_WORKFLOW_ID, active: false, overrides: {}, choices: {}, seen: {} };
+}
+
+/** 要不要把当前步告诉模型：用户启用了合约，且工作流页签没在设置里关掉。 */
+export function shouldSendWorkflowHint(state: WorkflowState, tabVisible: boolean): boolean {
+  return state.active && tabVisible;
+}
+
+/** 已加载条目的证据与记下的证据合并（各取最后一次）。 */
+export function mergeEvidence(seen: Readonly<Record<string, number>>, live: ReadonlyMap<string, number>): Map<string, number> {
+  const out = new Map<string, number>(Object.entries(seen));
+  for (const [skill, ts] of live) if ((out.get(skill) ?? -1) < ts) out.set(skill, ts);
+  return out;
+}
+
+/** 合并后的证据比记下的多（新技能或更晚的时间）才需要回写。 */
+export function evidenceChanged(seen: Readonly<Record<string, number>>, merged: ReadonlyMap<string, number>): boolean {
+  if (merged.size !== Object.keys(seen).length) return true;
+  for (const [skill, ts] of merged) if (seen[skill] !== ts) return true;
+  return false;
 }
 
 export function workflowById(id: string, workflows: readonly Workflow[] = WORKFLOWS): Workflow {
@@ -265,8 +294,14 @@ export function setChoice(state: WorkflowState, workflowId: string, stepId: stri
 export function parseWorkflowState(raw: unknown, workflows: readonly Workflow[] = WORKFLOWS): WorkflowState {
   const out = defaultWorkflowState();
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
-  const value = raw as { selected?: unknown; overrides?: unknown; choices?: unknown };
+  const value = raw as { selected?: unknown; active?: unknown; overrides?: unknown; choices?: unknown; seen?: unknown };
   if (typeof value.selected === "string" && workflows.some((w) => w.id === value.selected)) out.selected = value.selected;
+  out.active = value.active === true;
+  if (value.seen && typeof value.seen === "object" && !Array.isArray(value.seen)) {
+    for (const [skill, ts] of Object.entries(value.seen as Record<string, unknown>)) {
+      if (skill && typeof ts === "number" && Number.isFinite(ts) && ts >= 0) out.seen[skill] = ts;
+    }
+  }
   if (value.overrides && typeof value.overrides === "object" && !Array.isArray(value.overrides)) {
     for (const [workflowId, steps] of Object.entries(value.overrides as Record<string, unknown>)) {
       const workflow = workflows.find((w) => w.id === workflowId);

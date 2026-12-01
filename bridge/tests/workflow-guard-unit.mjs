@@ -44,6 +44,11 @@ check("docs 不算", !isSourcePath("docs/spec.md"));
 check(".scratch 不算", !isSourcePath(".scratch/x.ts"));
 check("prototype 不算", !isSourcePath("web/prototype/x.ts"));
 check("dist 不算", !isSourcePath("web/dist/assets/x.js"));
+check("别的工程的 src/ 也算", isSourcePath("src/main.py"));
+check("根目录的 Go 文件也算", isSourcePath("/home/u/proj/cmd/server.go"));
+check("markdown 不算", !isSourcePath("README.md"));
+check("node_modules 不算", !isSourcePath("node_modules/x/index.js"));
+check("prototypes 不算", !isSourcePath("prototypes/demo.tsx"));
 check("toolPath 认 path", toolPath({ path: "a.ts" }) === "a.ts");
 check("toolPath 认 file_path", toolPath({ file_path: "b.ts" }) === "b.ts");
 check("toolPath 不认空", toolPath({ path: "  " }) === "");
@@ -59,6 +64,8 @@ check("没有 hint → 不提醒", !needsNudge(null, 1, false));
 // ---- 文案
 const section = workflowSection(hint("spec"));
 check("section 带当前步", section.includes("写规格") && section.includes("spec"));
+check("partial 时提示进度可能偏低", workflowSection({ ...hint("spec"), partial: true }).includes("可能偏低"));
+check("非 partial 不提", !workflowSection(hint("spec")).includes("可能偏低"));
 check("section 说明认可不等于跳过", section.includes("认可") && section.includes("不等于跳过"));
 check("nudge 说明不假装完成", nudgeText(hint("spec")).includes("不要假装当前步已经完成"));
 
@@ -93,6 +100,14 @@ const second = await handlers.agent_before_settle(
   { sessionManager: { getBranch() {} } },
 );
 check("同一步只提醒一次", second === undefined);
+
+// 写源码计数按一次 agent 运行算：新一轮没写就不算
+fs.writeFileSync(file, JSON.stringify({ ...hint("spec"), updatedAt: "2026-12-01T00:00:30.000Z" }), "utf8");
+await handlers.before_agent_start({ systemPromptOptions: { sections: {} } });
+await handlers.tool_call({ toolName: "write", input: { path: "src/a.ts" } });
+await handlers.before_agent_start({ systemPromptOptions: { sections: {} } });
+const fresh = await handlers.agent_before_settle({ outcome: "completed", context: { canContinue: true }, entries: [] }, {});
+check("上一轮写的源码不算到新一轮", fresh === undefined);
 
 // 换步（updatedAt 变）后可以再提醒
 fs.writeFileSync(file, JSON.stringify({ ...hint("tickets"), updatedAt: "2026-12-01T00:01:00.000Z" }), "utf8");

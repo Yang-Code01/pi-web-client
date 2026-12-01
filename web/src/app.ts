@@ -94,7 +94,7 @@ import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mer
 import { skillOf } from "./skill.ts";
 import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
 import { isPanelTabRequired, isPanelTabVisible, type PanelTabId } from "./panel-tabs.ts";
-import { WORKFLOWS, defaultWorkflowState, parseWorkflowState, setChoice, setOverride, skillEvidence, stepNextIds, stepSkills, workflowById, workflowProgress, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
+import { WORKFLOWS, defaultWorkflowState, evidenceChanged, mergeEvidence, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowById, workflowProgress, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
@@ -3339,6 +3339,8 @@ export class App {
       }
       case "ui":
         if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
+        // 工作流页签被关掉时不会再画面板，这里主动同步一次（关 → 发 null，桥删 hint）。
+        this.syncWorkflowHint();
         // 可见性只认桥的回执：不本地先猜，否则广播与自己的补丁会打架。
         this.paintChrome();
         this.renderChat();
@@ -22335,12 +22337,37 @@ export class App {
     this.syncWorkflowHint();
   }
 
-  /** 右栏的进度同步给桥：扩展在下一轮 `before_agent_start` 读它，不靠用户停在哪个页签。 */
+  /**
+   * 自动证据 = 已加载条目 + 之前见过的（`state.seen`）。聊天分页加载，只看已加载的会在长会话里把进度算低；
+   * 合并出新东西就顺手记回 localStorage（只写盘，不触发同步，避免与 syncWorkflowHint 互相调用）。
+   */
+  private workflowEvidence(state: WorkflowState): Map<string, number> {
+    const merged = mergeEvidence(state.seen, skillEvidence(this.chat.loadedItems() as WorkflowItemLike[]));
+    if (evidenceChanged(state.seen, merged)) {
+      state.seen = Object.fromEntries(merged);
+      const key = this.workflowStorageKey();
+      if (key) {
+        try {
+          localStorage.setItem(key, JSON.stringify(state));
+        } catch {
+          // 存不了就只信已加载的条目。
+        }
+      }
+    }
+    return merged;
+  }
+
+  /**
+   * 右栏的进度同步给桥：扩展在下一轮 `before_agent_start` 读它。
+   * 只有用户在工作流页签里打开了「告诉模型」、且页签没在设置里关掉时才发；否则发 null，
+   * 桥会删掉 hint 文件——没碰过工作流的会话不能被注入「当前步没完成前不要写代码」。
+   */
   private buildWorkflowHint(): Record<string, unknown> | null {
     if (!this.currentId) return null;
     const state = this.readWorkflowState();
+    if (!shouldSendWorkflowHint(state, isPanelTabVisible("workflow", this.uiPrefs.panelTabs))) return null;
     const workflow = workflowById(state.selected);
-    const evidence = skillEvidence(this.chat.loadedItems() as WorkflowItemLike[]);
+    const evidence = this.workflowEvidence(state);
     const progress = workflowProgress(workflow, evidence, state.overrides[workflow.id], state.choices);
     const row = progress.current >= 0 ? progress.steps[progress.current] : null;
     if (!row) return null;
@@ -22351,6 +22378,8 @@ export class App {
       stepLabel: tr(row.step.label),
       done: progress.done,
       total: progress.total,
+      // 更早的记录还没加载：自动判定可能偏低，让模型以用户说的为准。
+      partial: this.chat.hasOlderHistory(),
       next: stepNextIds(workflow, row.step)
         .map((id) => workflow.steps.find((step) => step.id === id))
         .filter((step): step is NonNullable<typeof step> => Boolean(step))
@@ -22382,7 +22411,7 @@ export class App {
     }
     const state = this.readWorkflowState();
     const workflow = workflowById(state.selected);
-    const evidence = skillEvidence(this.chat.loadedItems() as WorkflowItemLike[]);
+    const evidence = this.workflowEvidence(state);
     const progress = workflowProgress(workflow, evidence, state.overrides[workflow.id], state.choices);
 
     const picker = el("div", "wf-picker");
@@ -22400,6 +22429,23 @@ export class App {
     };
     picker.append(select, icon("chevron", { size: 12 }));
     panel.append(picker, el("div", "wf-summary", tr(workflow.summary)));
+
+    // 合约开关：缺省关。关着时右栏只是进度板，模型那边不注入任何东西。
+    const contract = el("label", "wf-contract");
+    const toggle = el("input") as HTMLInputElement;
+    toggle.type = "checkbox";
+    toggle.checked = state.active;
+    toggle.dataset.act = "wf-active";
+    toggle.onchange = () => {
+      this.writeWorkflowState({ ...state, active: toggle.checked });
+      this.renderQueue();
+    };
+    contract.append(toggle, el("span", "", tr("让模型按这条流程走")));
+    contract.title = tr("打开后每轮把当前步告诉模型，并在写规格 / 拆票步偷写代码时提醒一次；关着时只在右栏记进度。");
+    panel.append(contract);
+    if (this.chat.hasOlderHistory()) {
+      panel.append(el("div", "wf-partial", tr("更早的记录还没加载，自动判定可能偏低；不对就手动点步骤。")));
+    }
 
     const bar = el("div", "wf-bar");
     const fill = el("span", "wf-bar-fill");
