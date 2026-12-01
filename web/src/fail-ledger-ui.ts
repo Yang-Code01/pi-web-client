@@ -53,9 +53,6 @@ export class FailLedgerUi {
   /** 右下角那颗「⚡ 总结本轮错误」；每轮结束按 pending 亮灭。 */
   failCta: HTMLButtonElement | null = null;
 
-  /** ⚡ 按钮现在寄居在哪块容器里（`null` = 浮在输入框右上角）。 */
-  private failCtaHost: HTMLElement | null = null;
-
   /** 点开 CTA 的那张小卡（两个举动：记进账本 / 发到会话复盘）。 */
   private failMenu: HTMLElement | null = null;
 
@@ -217,7 +214,6 @@ export class FailLedgerUi {
     if (btn.hidden) {
       // 没东西可总结：别在条里占着位子（接管条会为它留着换行的空当）。
       btn.classList.remove("inline", "stacked");
-      this.failCtaHost = null;
       return;
     }
     const kids = ([...host.children] as HTMLElement[]).slice(0, [...host.children].indexOf(row));
@@ -233,7 +229,6 @@ export class FailLedgerUi {
     // ⚡ 按钮插到它前面，而不是把主动作挤到里面去。卡片、队列行这类尾巴不是按钮的宿主照旧接在末尾。
     const tail = target.lastElementChild;
     const before = tail && tail !== btn && tail.tagName === "BUTTON" ? tail : null;
-    this.failCtaHost = target === row ? null : target;
     if (btn.parentElement !== target) {
       if (before) target.insertBefore(btn, before);
       else target.append(btn);
@@ -433,6 +428,7 @@ export class FailLedgerUi {
     this.syncFailCta();
   }
 
+  // `msg` 是桥的原始帧，和 App.onMessage 一样没有逐帧类型（帧词表只有 `ServerFrameType` 名字表）。
   private failSaved(msg: any): void {
     if (msg.error) {
       this.host.flashToast(tr("没记进账本：{p1}", { p1: String(msg.error) }), true, 6000);
@@ -453,7 +449,8 @@ export class FailLedgerUi {
     this.host.flashToast(tr("已记进账本 · {p1} 次 · 可撤销", { p1: n }), false, 10000, String(msg.token ?? ""));
   }
 
-  /** 账本 / 规矩 / 复盘 / 提醒的回包（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 3 阶段）；认领了返回 true，否则交回 App。 */
+  /** 账本 / 规矩 / 复盘 / 提醒的回包（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 3 阶段）；认领了返回 true，否则交回 App。
+   *  `msg: any` 与 App.onMessage / scratch.handle 同一约定：帧只有类型名表，字段没有逐帧类型；case 标签仍由 `ServerFrameType` 检查。 */
   handleMsg(msg: any): boolean {
     switch (msg.type as ServerFrameType) {
       case "failures":
