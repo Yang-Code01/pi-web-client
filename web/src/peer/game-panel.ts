@@ -69,6 +69,8 @@ export interface GamePanelHost {
   /** 点了邀请卡「加入牌桌」：把页面切到游戏页（面板自己不会 go 页面）。 */
   openGame(): void;
   contacts(): { nodeId: string; nickname: string; online: boolean }[];
+  /** 群会话：邀请卡也能发到群里（D490「群聊同一条路」）。 */
+  groups(): { id: string; name: string }[];
   nameOf(nodeId: string): string;
   toast(msg: string): void;
 }
@@ -215,6 +217,9 @@ export class GamePanel {
 
   /** 点别人的邀请卡：直接进这张桌（D490 的「加入」）。 */
   async join(invite: GameInvite): Promise<void> {
+    if (this.snap && this.snap.tableId !== invite.tableId && !window.confirm(tr("你已经在一张桌上了，离开当前这张去新的？"))) {
+      return;
+    }
     const res = await this.api("/api/peer/game/join", invite);
     if (res.status !== 200) {
       this.host.toast(res.data?.error ?? tr("这张桌进不去"));
@@ -581,7 +586,8 @@ export class GamePanel {
 
   private inviteModal(): void {
     const people = this.host.contacts().filter((c) => !this.snap?.seats.some((s) => s.nodeId === c.nodeId));
-    if (!people.length) {
+    const chats = this.host.groups();
+    if (!people.length && !chats.length) {
       this.host.toast(tr("通讯录里没有能邀请的人"));
       return;
     }
@@ -600,6 +606,21 @@ export class GamePanel {
       });
       row.append(box, h("span", "", p.nickname || p.nodeId.slice(0, 6)), h("span", "ddz-muted", p.online ? tr("在线") : tr("离线")));
       pop.append(row);
+    }
+    if (chats.length) {
+      pop.append(h("div", "ddz-invite-h", tr("群聊")));
+      for (const g of chats) {
+        const row = h("label", "ddz-invite-row");
+        const box = h("input") as HTMLInputElement;
+        box.type = "checkbox";
+        box.checked = this.invited.has(g.id);
+        box.addEventListener("change", () => {
+          if (box.checked) this.invited.add(g.id);
+          else this.invited.delete(g.id);
+        });
+        row.append(box, h("span", "", g.name || g.id.slice(0, 6)));
+        pop.append(row);
+      }
     }
     const foot = h("div", "ddz-invite-foot");
     foot.append(this.btn(tr("取消"), "btn", () => pop.remove()));

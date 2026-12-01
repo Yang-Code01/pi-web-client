@@ -5108,4 +5108,6 @@ export const en: Dict = {
   "牌桌请求失败（{p1}）": "Table request failed ({p1})",
   "{p1}：": "{p1}:",
   "{p1}：{p2}": "{p1}: {p2}",
+  "群聊": "Group chat",
+  "你已经在一张桌上了，离开当前这张去新的？": "You are already at a table. Leave it and join the new one?",
 };

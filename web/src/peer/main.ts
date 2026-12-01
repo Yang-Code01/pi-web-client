@@ -1080,6 +1080,7 @@ function gameUI(): GamePanel {
         nickname: c.nickname,
         online: Boolean(S.view?.status?.online.find((p) => p.nodeId === c.nodeId)),
       })),
+    groups: () => S.threads.filter((th) => th.group && !th.group.left).map((th) => ({ id: th.nodeId, name: th.nickname })),
     nameOf: (id) => nameOf(id),
     toast: (msg) => toast(msg),
     openGame: () => go("game"),
