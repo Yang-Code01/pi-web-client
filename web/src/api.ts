@@ -619,6 +619,15 @@ export const githubApi = {
     req<{ ok: boolean; pull?: PullRow | null; issue?: IssueRow | null }>(
       `/api/github/card?repo=${encodeURIComponent(repo)}&number=${number}${kind === "issue" ? "&kind=issue" : ""}`,
     ),
+  /**
+   * 没有会话的页（内网通的详情弹层）用的 PR 详情：仓库来自卡片的链接，不传 cwd / sessionId
+   * —— 桥那边 `repoAccess()` 只在**没有** `repo` 时才按 cwd 算，账号自然也回落到全局设置。
+   */
+  pullDetail: (repo: string, number: number) =>
+    req<PullDetailView>(`/api/github/pr?repo=${encodeURIComponent(repo)}&number=${number}`),
+  /** 同上，issue 一侧。返回 `kind: "pull"` 时说明这一号其实是 PR，调用方改走 `pullDetail()`。 */
+  issueDetail: (repo: string, number: number) =>
+    req<IssueDetailView>(`/api/github/issue?repo=${encodeURIComponent(repo)}&number=${number}`),
   /** 列表第二颗页签：本仓库所有开着的 issue（桥已经把 PR 滤掉）。 */
   issues: (sessionId: string, cwd: string, repo?: string) =>
     req<IssuesView>(
