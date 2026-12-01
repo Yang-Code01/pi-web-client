@@ -9901,3 +9901,11 @@ if (stop >= 0) {
 **别误伤**：`start` 只是命令词时才算开窗口，`npm start`、`npm run start`、`git start-replay`、`systemctl start nginx`、`docker start web` 照常放行。
 
 **验证。** `bridge/tests/gate-window.mjs`（驱动方式同 gate-modes.mjs：假 pi + 假 confirm，`node bridge/tests/gate-window.mjs`）21 条：四档模式下开窗口写法全被挡且 reason 提 term_run、不给审批卡；`npm start` 等五条不挡；`term_run` 带 `rm -rf` 在 ask 要确认、只读被拒、auto 与 bash 同口径。`gate-modes.mjs` 37 条照旧绿（原有行为没动）。
+
+## D491 终端搬进壳：热部署换代不再杀终端（#813 / spec #812 §A）
+
+**决定**：`Terminals` 从脑（index.js）挪到壳（host.js）。壳起一份真终端池，回调（`term-data` / `term-exit`）只发给当前脑、无脑丢弃；控制通道加帧 `term-open{rid,spec,admin}` → `term-opened{rid,opened}` / `term-open-failed{rid,reason}`、`term-history{rid,id}` → `term-history-r{rid,data,meta}`、`term-list{rid}` → `term-listed{rid,items,shells}`，以及单向的 `term-input` / `term-resize` / `term-close`（老脑发来的直接忽略——终端归当前脑，跟 spawn/kill 同一口径）。脑侧新文件 `bridge/src/term-remote.ts`：`RemoteTerminals` 方法名与 `Terminals` 一一对应，读操作走 BrainLink 的 ask（管理员开终端要等 UAC，超时放宽到 150s ≥ ELEVATE_WAIT_MS 的 120s），推送由 `watchTerm` 订阅、换脑 `reattach()` 后挂到新 link；`index.ts` 按 `PI_HOST_LINK` 选实现（有壳遥控、单进程照旧本机起），WS 分支读操作一律 `await`。`term-close` 成功后壳补发一条 `term-exit{code:0}`：`Terminals.close()` 先删登记再杀进程、`onExit` 不会再转发，而页面靠 `term.exit` 写「[进程已退出]」。脑的 `retire` 路径**不**调 `closeAll()`（终端活在壳里，新脑接着用）；壳自己的 `stop()` 才 `terminals.closeAll()`。spec 整包透传，#815 的 owner/ai/command 字段直接往里加。
+
+**为什么**：终端是页面上的长活标签，热部署换代不该把它一起杀了——跟 D407「会话管道归壳」同一个理由。脑子只是协议翻译，终端进程、输出缓冲（KEEP_BYTES 200KB）、shell 列表都在壳手里，换代之后 `term.list` / `term-history` 拿到的还是同一批标签。
+
+**验证。** `bridge/tests/host-term-e2e.mjs`（真壳 + 假脑：开终端→echo 随机串→换脑→新脑 term-list 仍有它、term-history 含那个串→新脑输入只有新脑收到回显、老脑收不到换脑后的 term-data→term-close→term-exit→list 变空）。回归：`test:term-elevated`（7 过）、`host-shell-e2e`、`host-broker-unit`、`brainlink-unit`、bridge typecheck 全绿。
