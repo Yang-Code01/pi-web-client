@@ -3894,6 +3894,8 @@ export class App {
         this.stepResync = true;
         this.chat.add({ id: `n:${Date.now()}:${Math.random()}`, kind: "notice", text: tr("口令验证已过期，刚才的操作没有执行，验证后请重做一次"), level: "warn" });
         this.askStepUp();
+        // 流程图弹窗还在等保存 / 删除的回包：那次写被桥丢了，把按钮从「保存中…」放出来。
+        this.onWorkflowStore?.({ error: tr("口令验证已过期，刚才的操作没有执行，验证后请重做一次") });
         break;
       case "stepup-ok":
         // D186: follow the bridge's own deadline. `ttl` is a duration, so a phone whose clock is off
@@ -23308,13 +23310,18 @@ export class App {
     };
 
     const send = (kind: "save" | "delete", scope: "global" | "project"): void => {
-      if (!this.currentId) return;
-      pending = kind;
-      error = "";
-      const base = { sessionId: this.currentId, scope, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) };
-      if (kind === "save") this.socket.send({ type: "workflows.save", ...base, workflow: plainWorkflow(draft().draft) });
-      else this.socket.send({ type: "workflows.delete", ...base, id: current.id });
-      paintFoot();
+      const sessionId = this.currentId;
+      if (!sessionId) return;
+      // 写盘：公网页面要先过 step-up（桥端同样拦）；排在验证框后面，过了才真发、才进 pending。
+      const payload = kind === "save" ? { workflow: plainWorkflow(draft().draft) } : { id: current.id };
+      this.act(() => {
+        if (this.sheet !== back) return;
+        pending = kind;
+        error = "";
+        const base = { sessionId, scope, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) };
+        this.socket.send({ type: kind === "save" ? "workflows.save" : "workflows.delete", ...base, ...payload });
+        paintFoot();
+      });
     };
 
     this.onWorkflowStore = (msg) => {
