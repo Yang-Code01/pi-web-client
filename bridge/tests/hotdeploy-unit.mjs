@@ -10,7 +10,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, tailLines } from "../src/hotdeploy.ts";
-import { DEFAULT_HOTDEPLOY_PROXY, FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, parseScutilProxy, parseWindowsProxyServer, proxyCandidates, SSH_443_INSTEADOF, ssh443InsteadOf } from "../../scripts/hotdeploy-git.mjs";
+import { DEFAULT_HOTDEPLOY_PROXY, FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_DIRECT_TIMEOUT_SLOW_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, orderCandidates, parseScutilProxy, parseWindowsProxyServer, proxyCandidates, readRoute, SSH_443_INSTEADOF, ssh443InsteadOf, writeRoute } from "../../scripts/hotdeploy-git.mjs";
+import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
 
 const TAB = String.fromCharCode(9);
@@ -155,8 +156,8 @@ assert.deepEqual(parseScutilProxy("ProxyAutoConfigEnable : 1\n"), [], "PAC 自�
 // ------------------------------------------------- ④ fetch 每次尝试都有上限（D375）
 
 assert.ok(
-  Number.isInteger(FETCH_DIRECT_TIMEOUT_MS) && FETCH_DIRECT_TIMEOUT_MS >= 5_000 && FETCH_DIRECT_TIMEOUT_MS <= 60_000,
-  `直连上限要在 5~60s 之间，现在是 ${FETCH_DIRECT_TIMEOUT_MS}`,
+  Number.isInteger(FETCH_DIRECT_TIMEOUT_MS) && FETCH_DIRECT_TIMEOUT_MS >= 3_000 && FETCH_DIRECT_TIMEOUT_MS <= 60_000,
+  `直连上限要有，20s 太长、1s 太短（首轮上限见 ⑨），现在是 ${FETCH_DIRECT_TIMEOUT_MS}`,
 );
 assert.ok(
   Number.isInteger(FETCH_PROXY_TIMEOUT_MS) && FETCH_PROXY_TIMEOUT_MS > FETCH_DIRECT_TIMEOUT_MS,
@@ -171,7 +172,7 @@ const fetchCalls = [...workerSrc.matchAll(/git\(\s*\[[^\]]*"fetch"[^\]]*\]/g)].m
 assert.equal(fetchCalls.length, 3, "worker 里是直连、代理、换传输三次 fetch");
 for (const call of fetchCalls) {
   assert.ok(
-    /timeout: [^\n]*FETCH_(DIRECT|PROXY|SSH)_TIMEOUT_MS/.test(call),
+    /timeout: [^\n]*FETCH_(DIRECT|PROXY|SSH)_TIMEOUT(_SLOW)?_MS|timeout: [^\n]*budget\(limit\)/.test(call),
     `fetch 调用没带上限（直连被墙时会坐满 300s）：${call.slice(0, 120)}`,
   );
   assert.ok(/timeout: budget\(/.test(call), `fetch 的上限要经过总预算（D376），否则候选一多又回到五分钟：${call.slice(0, 120)}`);
@@ -242,6 +243,68 @@ for (const name of ["hotdeploy.mjs", "hotdeploy-git.mjs", "hotdeploy-window.mjs"
   if (oldDisable === undefined) delete process.env.PI_HOST_DISABLE;
   else process.env.PI_HOST_DISABLE = oldDisable;
   fs.rmSync(repo, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ⑨ 直连上限：首轮短、重试轮放宽（D4xx）
+
+assert.ok(
+  Number.isInteger(FETCH_DIRECT_TIMEOUT_MS) && FETCH_DIRECT_TIMEOUT_MS >= 3_000 && FETCH_DIRECT_TIMEOUT_MS <= 8_000,
+  `直连首轮要够短（被墙时每轮都在白等），现在是 ${FETCH_DIRECT_TIMEOUT_MS}`,
+);
+assert.ok(
+  Number.isInteger(FETCH_DIRECT_TIMEOUT_SLOW_MS) && FETCH_DIRECT_TIMEOUT_SLOW_MS >= 15_000,
+  `网络慢时直连也要给机会：重试轮的上限现在是 ${FETCH_DIRECT_TIMEOUT_SLOW_MS}`,
+);
+
+// ------------------------------------------------- ⑩ 路线记忆：上次成功的传输排最前
+
+const steps = (list) => list.map((s) => (s.kind === "proxy" ? `proxy:${s.proxy}` : s.kind));
+
+assert.deepEqual(
+  steps(orderCandidates(null, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"], ssh: true })),
+  ["direct", "proxy:http://127.0.0.1:7899", "proxy:http://127.0.0.1:18791", "ssh"],
+  "没有记忆时顺序照旧：直连 → 代理 → 换传输",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "proxy", proxy: "http://127.0.0.1:18791/" }, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"] })),
+  ["proxy:http://127.0.0.1:18791", "direct", "proxy:http://127.0.0.1:7899"],
+  "上次走通的代理提到最前（URL 写法不同也算同一个），其余保持原序",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "ssh" }, { proxies: ["http://127.0.0.1:7899"], ssh: true })),
+  ["ssh", "direct", "proxy:http://127.0.0.1:7899"],
+  "上次走 SSH 换传输，这次先试它",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "direct" }, { proxies: ["http://127.0.0.1:7899"] })),
+  ["direct", "proxy:http://127.0.0.1:7899"],
+  "上次直连：本来就在最前，不动",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "proxy", proxy: "http://127.0.0.1:1080" }, { proxies: ["http://127.0.0.1:7899"] })),
+  ["direct", "proxy:http://127.0.0.1:7899"],
+  "记忆里的代理这次不在候选里（换了机器/关了代理）就当没记忆",
+);
+assert.deepEqual(
+  steps(orderCandidates({ kind: "ssh" }, { proxies: ["http://127.0.0.1:7899"], ssh: false })),
+  ["direct", "proxy:http://127.0.0.1:7899"],
+  "这次换不了传输（origin 不是 GitHub HTTPS）就不给 ssh 步骤",
+);
+
+// 路线文件：坏 JSON / 缺字段都当没有记忆，绝不让坏文件卡住部署
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-route-"));
+  const file = path.join(dir, "route.json");
+  assert.equal(readRoute(file), null, "文件不存在 → 没有记忆");
+  assert.equal(writeRoute(file, { kind: "proxy", proxy: "http://127.0.0.1:7899" }), true);
+  assert.deepEqual(readRoute(file), { kind: "proxy", proxy: "http://127.0.0.1:7899" }, "写进去的能读回来");
+  fs.writeFileSync(file, "{ 不是 json");
+  assert.equal(readRoute(file), null, "坏 JSON 当没有记忆");
+  fs.writeFileSync(file, JSON.stringify({ kind: "奇怪的路线" }));
+  assert.equal(readRoute(file), null, "不认识的 kind 当没有记忆");
+  fs.writeFileSync(file, JSON.stringify({ kind: "proxy", proxy: "  " }));
+  assert.equal(readRoute(file), null, "空代理当没有记忆");
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log("hotdeploy-unit: ok");

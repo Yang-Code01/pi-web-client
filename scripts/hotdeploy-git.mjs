@@ -25,8 +25,12 @@ export { DEFAULT_HOTDEPLOY_PROXY };
  * `git fetch` 每次尝试的等待上限（D375）。libcurl 的连接超时是 300s，直连被墙时
  * 「检查更新」会静默坐满五分钟、界面看起来就是卡死；部署用的 fetch 宁可早点判不通。
  * 直连给得短（本机直连一旦通，握手在 1~2s 内完成）；代理给得长，首次拉取要传对象。
+ *
+ * 首轮直连被墙时每轮都在白等 20s（D4xx）：路线记忆（`route.json`）把上次成功的路排最前，
+ * 首轮直连只给 4s，重试轮才放宽回 20s 给真慢的网。两轮都受总预算约束。
  */
-export const FETCH_DIRECT_TIMEOUT_MS = 20_000;
+export const FETCH_DIRECT_TIMEOUT_MS = 4_000;
+export const FETCH_DIRECT_TIMEOUT_SLOW_MS = 20_000;
 export const FETCH_PROXY_TIMEOUT_MS = 90_000;
 
 /**
@@ -43,7 +47,56 @@ export const FETCH_RETRY_DELAY_MS = 3_000;
 export const FETCH_TOTAL_BUDGET_MS = 240_000;
 
 /**
- * 换传输兜底（D377）：HTTPS 被整段掉线时，GitHub 的 SSH 端点还常能从 443 走通。
+ * 路线记忆：上次走通的是哪条路，下次把它排到最前。只记「kind + 代理地址」，不记时间戳之类会变的东西 ——
+ * 读完直接跟 `orderCandidates()` 比。坏 JSON / 不认识的 kind 一律当没有记忆：部署不能被一个坏文件卡住。
+ */
+export function readRoute(file) {
+  try {
+    return normalizedRoute(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/** 记忆的统一写法：不认识的 kind、空代理都归成「没有记忆」，两边（读文件 / 直接传）用同一套判断。 */
+function normalizedRoute(raw) {
+  const kind = String(raw?.kind ?? "").trim();
+  if (kind === "direct" || kind === "ssh") return { kind };
+  if (kind !== "proxy") return null;
+  const proxy = normalizeProxy(raw?.proxy);
+  return proxy ? { kind: "proxy", proxy } : null;
+}
+
+/** 记下这次走通的路。写不进去就算了：它只是省几十秒，不该让部署失败。 */
+export function writeRoute(file, route) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...route, at: new Date().toISOString() }, null, 2)}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 这次要按什么顺序试：直连 → 代理（按 `proxyCandidates()` 的顺序）→ 换传输 ssh443。
+ * 上次走通的那一步提到最前 —— 本机 GitHub 直连常年不通，每次先白等一轮是热部署里纯亏的一段。
+ * 记忆里的代理这次不在候选里（关了代理、换了机器）就当没记忆，不往里塞。
+ */
+export function orderCandidates(route, { proxies = [], ssh = false } = {}) {
+  const steps = [{ kind: "direct" }, ...proxies.map((proxy) => ({ kind: "proxy", proxy }))];
+  if (ssh) steps.push({ kind: "ssh" });
+  const wanted = normalizedRoute(route);
+  const same = (step) => {
+    if (!wanted || step.kind !== wanted.kind) return false;
+    return wanted.kind !== "proxy" || step.proxy === wanted.proxy;
+  };
+  const hit = steps.findIndex(same);
+  if (hit > 0) steps.unshift(...steps.splice(hit, 1));
+  return steps;
+}
+
+/** 换传输兜底（D377）：HTTPS 被整段掉线时，GitHub 的 SSH 端点还常能从 443 走通。
  * 这是一条独立于代理的路 —— 上面所有代理都不通时再试它。
  */
 export const FETCH_SSH_TIMEOUT_MS = 25_000;
@@ -175,9 +228,13 @@ export function findStash(repo, message) {
   return null;
 }
 
-/** 暂存全部改动（含未跟踪、不含 ignored），成功后必须能在 stash list 里按 message 找到。 */
+/**
+ * 暂存已跟踪的改动。**不带 `--include-untracked`**：主检出里常有 1.6GB 的模型文件、临时脚本，
+ * 把它们打进 stash 再 pop 回来是几十秒的纯搬运（实测 stash push 13s / pop 14s）。未跟踪文件原地不动，
+ * 不参与 stash。代价：切分支时如果有同名未跟踪文件挡路，git 会拒绝切换，worker 报 `switch-failed`。
+ */
 export function stashPush(repo, message) {
-  const r = gitIn(repo, ["stash", "push", "--include-untracked", "-m", message]);
+  const r = gitIn(repo, ["stash", "push", "-m", message]);
   if (!r.ok) return { ok: false, created: false, why: `git stash push 失败：${(r.err || r.out).trim().slice(-800)}` };
   const entry = findStash(repo, message);
   // push 已经成功、只是 find 不到：create 标记让 worker 把 message 写进状态，至少用户知道去哪找。
