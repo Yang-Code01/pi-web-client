@@ -138,7 +138,8 @@ async function routed(
       if (out.code === 0) return { ok: true, value: out };
       const reason = failureLine(out.stderr) || `${cmd} 退出码 ${out.code}`;
       // 仓库看不到 / 没权限：答案已经拿到了，换代理只会再拿一次同一句话。
-      return { ok: false, err: reason, stop: ANSWERED_FAILURE.test(out.stderr) };
+      // 本地 ref 被另一个 git 抢了锁：与网络无关，换路也没用，交给调用方等一下重取。
+      return { ok: false, err: reason, stop: ANSWERED_FAILURE.test(out.stderr) || /cannot lock ref/i.test(out.stderr) };
     },
     {
       proxies: opts.proxies ?? resolveProxyCandidates,
@@ -405,20 +406,72 @@ export interface ResolvedPr {
 }
 
 /**
+ * 本地抢锁：同一个仓库里另有一个 `git fetch` 刚好也在写这条 `refs/pi-web/pr-N`
+ * （同一 PR 的两次评审、或同一仓库的另一个 worktree —— worktree 共用 refs）。
+ * git 读到旧值、上锁时值已被别人改掉，就报
+ * `cannot lock ref 'refs/pi-web/pr-N': is at <新> but expected <旧>`。
+ * 这不是网络问题：换代理没用，过一会儿重取一次就好（那时读到的就是别人写好的新值）。
+ */
+export function isRefLockRace(stderr: string, ref: string): boolean {
+  const text = `${stderr}`;
+  return /cannot lock ref/i.test(text) && text.includes(ref);
+}
+
+/** 同一个仓库（按 git common dir 认，worktree 共用一份）+ 同一个 PR：一次只让一个 fetch 去写。 */
+const fetchLocks = new Map<string, Promise<unknown>>();
+
+async function refLockKey(dir: string, ref: string): Promise<string> {
+  const out = await run("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"], dir, 5000);
+  const common = out.code === 0 ? out.stdout.trim() : "";
+  const base = (common || dir).replace(/\\/g, "/").replace(/\/+$/, "");
+  return `${process.platform === "win32" ? base.toLowerCase() : base}|${ref}`;
+}
+
+async function serialized<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = fetchLocks.get(key) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.catch(() => {});
+  fetchLocks.set(key, tail);
+  try {
+    return await next;
+  } finally {
+    if (fetchLocks.get(key) === tail) fetchLocks.delete(key);
+  }
+}
+
+/** 抢锁之后最多再取几次、每次隔多久（别的进程的 fetch 一般几秒内写完）。 */
+const LOCK_RACE_RETRIES = 3;
+const LOCK_RACE_DELAY_MS = 1500;
+
+/**
  * 把 PR 的 head 取到 `refs/pi-web/pr-N` 上（评审最先倒下的那一步）。
  *
  * 先前这里只有一条直连：直连被重置就整次评审失败，界面只看到 git 的 stderr 首行。现在走
  * `routed()`（直连 → 代理候选 → 整轮重试），失败时把每一条路的原因都带出来。
+ *
+ * 同一仓库同一 PR 在本进程里排队取；别的进程（另一个 bridge / 手工 git）抢了锁就等一下重取，
+ * 不把「cannot lock ref」当成取不到（自动评审第 2 轮实际倒在这上面过）。
  */
 export async function fetchPullRequestRef(dir: string, number: number, onLog?: (line: string) => void, opts: RouteOptions = {}): Promise<string> {
   const to = `refs/pi-web/pr-${number}`;
-  onLog?.(`git fetch origin refs/pull/${number}/head → ${to}`);
-  const head = await routed("git", ["-C", dir, "fetch", "origin", `refs/pull/${number}/head:${to}`, "--no-tags", "--force"], dir, FETCH_PLAN, onLog, opts);
-  if (head.code !== 0) {
-    // 走到这里的 stderr 已经是「每一次尝试」的汇总（直连：…；代理 http://…：…），原样给人看。
-    throw Object.assign(new Error(`取不到 PR #${number} 的提交：${head.stderr}`), { code: "pr_fetch_failed" });
-  }
-  return to;
+  const key = await refLockKey(dir, to);
+  return serialized(key, async () => {
+    let head: CmdResult = { stdout: "", stderr: "", code: 1 };
+    for (let i = 0; i <= LOCK_RACE_RETRIES; i += 1) {
+      if (i > 0) {
+        onLog?.(`${to} 正被另一个 git 进程写，${LOCK_RACE_DELAY_MS / 1000}s 后重取（第 ${i} 次）`);
+        await new Promise((r) => setTimeout(r, LOCK_RACE_DELAY_MS));
+      }
+      onLog?.(`git fetch origin refs/pull/${number}/head → ${to}`);
+      head = await routed("git", ["-C", dir, "fetch", "origin", `refs/pull/${number}/head:${to}`, "--no-tags", "--force"], dir, FETCH_PLAN, onLog, opts);
+      if (head.code === 0 || !isRefLockRace(head.stderr, to)) break;
+    }
+    if (head.code !== 0) {
+      // 走到这里的 stderr 已经是「每一次尝试」的汇总（直连：…；代理 http://…：…），原样给人看。
+      throw Object.assign(new Error(`取不到 PR #${number} 的提交：${head.stderr}`), { code: "pr_fetch_failed" });
+    }
+    return to;
+  });
 }
 
 /**
