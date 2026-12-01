@@ -40,6 +40,7 @@ import { copilotFromEntries } from "./copilot-credits.ts";
 import { planReplayFromEntries, type PlanSnapshot } from "./execplan.ts";
 import { defaultPermission } from "./permissiondefault.ts";
 import { bumpSkillUsage } from "./skills.ts";
+import { deleteWorkflow, listWorkflows, saveWorkflow, workflowDir } from "./workflows.ts";
 import { describeStoreSkills, installSkill, installedSkills, previewSource, removeSkill, searchSkillStore } from "./skillstore.ts";
 import { Notifier } from "./notify.ts";
 import { diskReminders, type Reminder, type ReminderSettings } from "./reminders.ts";
@@ -2837,14 +2838,6 @@ async function main(): Promise<void> {
     }
   };
 
-  /** 一步要走网络的 git（push）：异步，别堵住 ws 循环。 */
-  const gitRun = (cwd: string, args: string[], timeoutMs = 120_000): Promise<{ ok: boolean; err: string }> =>
-    new Promise((resolve) => {
-      execFile("git", args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 << 20 }, (err, _stdout, stderr) =>
-        resolve({ ok: !err, err: String(stderr || err?.message || "").trim() }),
-      );
-    });
-
   /**
    * 这个会话里、我们最后一次发进去的那句话之后的一条 assistant 消息（回执与「这一轮有没有报错」都读它）。
    *
@@ -3653,9 +3646,45 @@ async function main(): Promise<void> {
             void session.refreshCopilot();
             return;
           }
+          case "workflows.list":
+          case "workflows.save":
+          case "workflows.delete": {
+            // 自定义工作流（D492）：项目那份跟着会话的目录走。只认桥自己记的会话目录（live 或磁盘元数据），
+            // 不信页面报的 cwd，否则客户端能拿任意目录读写 `.pi/workflows`。
+            // 存 / 删是写盘，与别的写操作同一道 step-up；列表只读不拦。
+            if (msg.type !== "workflows.list" && !(await requireStepUp())) return;
+            const sid = String(msg.sessionId ?? "");
+            const cwd = (sid && sessions.locate(sid)?.cwd) || null;
+            const scope = msg.scope === "global" ? "global" : "project";
+            let error: string | undefined;
+            let saved: string | undefined;
+            try {
+              if (msg.type === "workflows.save") saved = saveWorkflow(scope, cwd, msg.workflow).id;
+              else if (msg.type === "workflows.delete") deleteWorkflow(scope, cwd, msg.id);
+            } catch (err: any) {
+              error = String(err?.message ?? err);
+            }
+            send({
+              type: "workflows",
+              sessionId: sid || null,
+              global: listWorkflows(workflowDir("global", cwd)),
+              project: listWorkflows(workflowDir("project", cwd)),
+              hasProject: !!cwd,
+              ...(saved ? { saved, scope } : {}),
+              ...(error ? { error } : {}),
+            });
+            return;
+          }
+          case "workflow.set": {
+            // 页面每次切步骤都会自动发；没过 step-up 的公网连接静默丢掉，不弹验证框。
+            if (!(Date.now() < ((ws as any).stepUntil ?? 0))) return;
+            sessions.setWorkflowHint(String(msg.sessionId ?? ""), msg.workflow);
+            return;
+          }
           case "prompt": {
             if (!(await requireStepUp())) return;
             const sessionId = String(msg.sessionId);
+            if (msg.workflow !== undefined) sessions.setWorkflowHint(sessionId, msg.workflow);
             const text = String(msg.text ?? "");
             const images = msg.images as { data: string; mimeType: string }[] | undefined;
             const clientId = typeof msg.clientId === "string" ? msg.clientId.slice(0, 80) : undefined;
@@ -4294,8 +4323,10 @@ async function main(): Promise<void> {
             // #288：新报文 `{ chrome: { id: boolean|null } }`（null = 删键）；旧的 `{ showExtButton }`
             // 继续接受，映射进 chrome.ext。白名单过滤在 writeUiPrefs 里。
             // D469：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
+            // 右栏页签用 `panelTabs`（只认 browser/review/workflow），`null` 同样删键。
             const prefs = writeUiPrefs({
               chrome: msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome) ? (msg.chrome as Record<string, unknown>) : undefined,
+              panelTabs: msg.panelTabs && typeof msg.panelTabs === "object" && !Array.isArray(msg.panelTabs) ? (msg.panelTabs as Record<string, unknown>) : undefined,
               showExtButton: typeof msg.showExtButton === "boolean" ? msg.showExtButton : undefined,
               labels: msg.labels === null || typeof msg.labels === "boolean" ? (msg.labels as boolean | null) : undefined,
             });

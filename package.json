@@ -182,7 +182,8 @@
     "test:note": "node --experimental-strip-types --test bridge/tests/peer-note-unit.mjs && npm run build:peer && node bridge/tests/peer-e2e.mjs && node bridge/tests/peer-ui.mjs",
     "test:audit-state": "npm run build:peer && npm run build:bridge && node bridge/tests/peer-state-corrupt.mjs && node bridge/tests/trash-corrupt.mjs && node bridge/tests/peer-tunnel-gate.mjs",
     "test:reminders": "node --experimental-strip-types bridge/tests/reminders-unit.mjs && node probes/reminders.mjs",
-    "test:gh-setup": "node --experimental-strip-types bridge/tests/gh-setup-unit.mjs && node --experimental-strip-types bridge/tests/gitpr-rest-e2e.mjs"
+    "test:gh-setup": "node --experimental-strip-types bridge/tests/gh-setup-unit.mjs && node --experimental-strip-types bridge/tests/gitpr-rest-e2e.mjs",
+    "test:workflow": "node --experimental-strip-types web/tests/panel-tabs-unit.mjs && node --experimental-strip-types web/tests/workflow-unit.mjs && node --experimental-strip-types web/tests/workflow-artifacts-unit.mjs && node --experimental-strip-types web/tests/workflow-graph-unit.mjs && node --experimental-strip-types web/tests/workflow-edit-unit.mjs && node --experimental-strip-types bridge/tests/workflow-guard-unit.mjs && node --experimental-strip-types bridge/tests/workflows-unit.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

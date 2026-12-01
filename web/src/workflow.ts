@@ -1,0 +1,330 @@
+/**
+ * 右栏「工作流」页签的数据（# 工作流页签）。
+ *
+ * 它只回答两件事：**现在在哪一步、下一步是什么**。执行面板回答的是「刚刚发生了什么」，
+ * 两边的数据源不同：这里读的是已经跑过的技能（`/skill:<name>` 与读 SKILL.md 的隐式触发），
+ * 执行面板读的是工具调用时间线。
+ *
+ * 纯函数，单测在 `web/tests/workflow-unit.mjs`。桥不参与：一条工作流的进度只对当前会话有意义，
+ * 存在页面 localStorage 里（`pi.workflow.<sessionId>`），换会话就换一份。
+ */
+
+export interface WorkflowStep {
+  id: string;
+  /** 中文原文即 i18n 键，渲染处包 `tr()`。 */
+  label: string;
+  desc: string;
+  /** 主动完成后要插进输入框的技能（`/skill:<name> `）。 */
+  skill?: string;
+  /** 任一技能跑过都算这一步有证据（收尾那种一步含两个技能的）。 */
+  skills?: readonly string[];
+  /** 可跳过：不计入分母，也不挡当前步。 */
+  optional?: boolean;
+  /** 这一步之后可以走哪几步；不写就是数组里的下一项。第一个是默认路线。 */
+  next?: readonly string[];
+}
+
+export interface Workflow {
+  id: string;
+  name: string;
+  summary: string;
+  /** 第一步；不写就是 steps[0]。 */
+  start?: string;
+  steps: readonly WorkflowStep[];
+}
+
+/** 第一版内置三套。结构留口：加一套只是往这个数组里加一项，页面与桥都不用动。 */
+export const WORKFLOWS: readonly Workflow[] = [
+  {
+    id: "matt-main",
+    name: "Matt Pocock · 主流程",
+    summary: "从想法到 PR 的一条主路；原型只在需要摸到答案时插进来。",
+    steps: [
+      {
+        id: "grill",
+        label: "拷问需求",
+        desc: "把想法和边界问清，决定当场写进文档",
+        skill: "grill-with-docs",
+        next: ["prototype", "spec", "implement"],
+      },
+      { id: "prototype", label: "可运行原型", desc: "需要看到或摸到答案时先做一版；可跳过", skill: "prototype", optional: true, next: ["spec"] },
+      { id: "spec", label: "写规格", desc: "PRD：目标、非目标、验收标准", skill: "to-spec", next: ["tickets", "implement"] },
+      { id: "tickets", label: "拆成票", desc: "每张票可独立交付、可独立验证", skill: "to-tickets", next: ["implement", "implement-spec"] },
+      { id: "implement", label: "实现", desc: "一轮一票：TDD → 自检 → 提交", skill: "implement", next: ["review"] },
+      { id: "implement-spec", label: "并行实现", desc: "票多时按任务图并行实现，再统一评审", skill: "implement-spec", next: ["review"] },
+      { id: "review", label: "评审与修复", desc: "实现会自动调 code-review；看结论并修掉问题", skill: "code-review", next: ["ship"] },
+      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
+    ],
+  },
+  {
+    id: "matt-quick",
+    name: "Matt Pocock · 快速通道",
+    summary: "需求已经清楚时走最短的一条：拷问、实现、评审、开 PR。",
+    steps: [
+      { id: "grill", label: "快速拷问", desc: "把目标和边界问清，不再单独写规格", skill: "grill-me", next: ["implement"] },
+      { id: "implement", label: "实现", desc: "直接做，过程中用测试守住", skill: "implement", next: ["review"] },
+      { id: "review", label: "评审与修复", desc: "实现会自动调 code-review；看结论并修掉问题", skill: "code-review", next: ["ship"] },
+      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后记下这次学到什么", skills: ["pr", "retro"] },
+    ],
+  },
+  {
+    id: "matt-bug",
+    name: "Matt Pocock · 修 bug",
+    summary: "先复现再改；测试先行，PR 说清根因。",
+    steps: [
+      { id: "diagnose", label: "诊断", desc: "先复现、找证据，再改代码", skill: "diagnosing-bugs" },
+      { id: "tdd", label: "测试先行", desc: "先写会失败的测试，再让它变绿", skill: "tdd" },
+      { id: "review", label: "评审与修复", desc: "看回归风险与测试覆盖；有问题就修", skill: "code-review" },
+      { id: "ship", label: "PR", desc: "小步提交，说明根因与验证", skill: "pr" },
+    ],
+  },
+  {
+    id: "matt-arch",
+    name: "Matt Pocock · 架构",
+    summary: "先找该加深的模块，再定接口；实现按票推进。",
+    steps: [
+      { id: "scan", label: "找深化点", desc: "从调用点看哪些模块该合并或加深", skill: "improve-codebase-architecture" },
+      { id: "design", label: "设计接口", desc: "先定接口与缝，再写实现", skill: "codebase-design" },
+      { id: "prototype", label: "可运行原型", desc: "接口拿不准时先做一版；可跳过", skill: "prototype", optional: true },
+      { id: "spec", label: "写规格", desc: "把目标与非目标写清楚", skill: "to-spec" },
+      { id: "tickets", label: "拆成票", desc: "按可独立验证的切片拆", skill: "to-tickets" },
+      { id: "implement", label: "实现", desc: "一轮一票，保持可运行", skill: "implement" },
+      { id: "review", label: "评审与修复", desc: "看接口是否变浅、测试是否够；有问题就修", skill: "code-review" },
+      { id: "ship", label: "PR + 复盘", desc: "开 PR；合入后复盘设计债", skills: ["pr", "retro"] },
+    ],
+  },
+];
+
+export const DEFAULT_WORKFLOW_ID = "matt-main";
+
+export interface WorkflowState {
+  selected: string;
+  /**
+   * 用户有没有把这条流程交给模型（合约开关）。缺省 false：只在右栏看进度，模型那边什么都不注入——
+   * 没碰过工作流的会话（翻译、查资料）不能被「先别写代码」绑住。
+   */
+  active: boolean;
+  /** 手动覆盖：true = 手动完成，false = 手动未完成；缺键 = 信自动证据。 */
+  overrides: Record<string, Record<string, boolean>>;
+  /** 分叉选择：workflowId → stepId → 下一步的 stepId；缺键 = 走 next[0]。 */
+  choices: Record<string, Record<string, string>>;
+  /**
+   * 见过的技能证据（技能名 → 最后一次的毫秒时间）。聊天是分页加载的，较早的条目不在页面里时
+   * 光靠已加载的条目会把进度算低；见过一次就记下，之后与已加载的合并。
+   */
+  seen: Record<string, number>;
+}
+
+export function defaultWorkflowState(): WorkflowState {
+  return { selected: DEFAULT_WORKFLOW_ID, active: false, overrides: {}, choices: {}, seen: {} };
+}
+
+/** 要不要把当前步告诉模型：用户启用了合约，且工作流页签没在设置里关掉。 */
+export function shouldSendWorkflowHint(state: WorkflowState, tabVisible: boolean): boolean {
+  return state.active && tabVisible;
+}
+
+/** 已加载条目的证据与记下的证据合并（各取最后一次）。 */
+export function mergeEvidence(seen: Readonly<Record<string, number>>, live: ReadonlyMap<string, number>): Map<string, number> {
+  const out = new Map<string, number>(Object.entries(seen));
+  for (const [skill, ts] of live) if ((out.get(skill) ?? -1) < ts) out.set(skill, ts);
+  return out;
+}
+
+/** 合并后的证据比记下的多（新技能或更晚的时间）才需要回写。 */
+export function evidenceChanged(seen: Readonly<Record<string, number>>, merged: ReadonlyMap<string, number>): boolean {
+  if (merged.size !== Object.keys(seen).length) return true;
+  for (const [skill, ts] of merged) if (seen[skill] !== ts) return true;
+  return false;
+}
+
+export function workflowById(id: string, workflows: readonly Workflow[] = WORKFLOWS): Workflow {
+  return workflows.find((w) => w.id === id) ?? workflows[0];
+}
+
+/** 页面上真的会跑的技能名；`/skill:foo` 与裸 `foo` 都归一成 `foo`。 */
+export function normalizeSkill(value: string | undefined): string {
+  return (value ?? "").trim().replace(/^\/?skill:/i, "");
+}
+
+export function stepSkills(step: WorkflowStep): string[] {
+  const out = [step.skill, ...(step.skills ?? [])].map(normalizeSkill).filter(Boolean);
+  return [...new Set(out)];
+}
+
+/** 这一步允许的下一步；显式 next 优先，否则就是数组里的下一项。 */
+export function stepNextIds(workflow: Workflow, step: WorkflowStep): string[] {
+  const ids = step.next ?? (() => {
+    const at = workflow.steps.indexOf(step);
+    return at >= 0 && at + 1 < workflow.steps.length ? [workflow.steps[at + 1]!.id] : [];
+  })();
+  const known = new Set(workflow.steps.map((s) => s.id));
+  return [...new Set(ids.filter((id) => known.has(id)))];
+}
+
+/**
+ * 当前选择下实际要走的那条路。choice 不合法（旧数据 / 步骤被删）就回落到 next[0]；
+ * 环路直接截断，页面不会因为一条坏选择转圈。
+ */
+export function workflowPath(workflow: Workflow, choices: Record<string, Record<string, string>> | undefined): WorkflowStep[] {
+  const byId = new Map(workflow.steps.map((step) => [step.id, step] as const));
+  const picked = choices?.[workflow.id] ?? {};
+  const out: WorkflowStep[] = [];
+  const seen = new Set<string>();
+  let currentId: string | undefined = workflow.start ?? workflow.steps[0]?.id;
+  while (currentId && !seen.has(currentId)) {
+    const step = byId.get(currentId);
+    if (!step) break;
+    seen.add(currentId);
+    out.push(step);
+    const nextIds = stepNextIds(workflow, step);
+    if (!nextIds.length) break;
+    const chosen: string | undefined = picked[currentId];
+    const nextId: string | undefined = chosen !== undefined && nextIds.includes(chosen) ? chosen : nextIds[0];
+    if (!nextId) break;
+    currentId = nextId;
+  }
+  return out;
+}
+
+/** 只取工作流需要的那几个字段，避免 workflow.ts 依赖 types.ts。 */
+export interface WorkflowItemLike {
+  kind: string;
+  /** 会话条目里是 ISO 字符串；单测里也允许毫秒数。 */
+  ts?: number | string;
+  skill?: string;
+  name?: string;
+  text?: string;
+}
+
+/**
+ * 从会话条目里收「哪个技能跑过、最后一次是什么时候」。
+ * 显式 `/skill:` 看 `item.skill`；隐式触发看 skill 条目的 `name`；最后再从文本里兜一次。
+ */
+export function skillEvidence(items: readonly WorkflowItemLike[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (raw: string | undefined, ts: number | string | undefined) => {
+    const skill = normalizeSkill(raw);
+    if (!skill) return;
+    let at = 0;
+    if (typeof ts === "number" && Number.isFinite(ts)) at = ts;
+    else if (typeof ts === "string") at = Date.parse(ts) || 0;
+    if ((out.get(skill) ?? -1) <= at) out.set(skill, at);
+  };
+  for (const item of items) {
+    if (item.kind === "skill") add(item.name, item.ts);
+    if (item.skill) add(item.skill, item.ts);
+    if (item.text) {
+      for (const m of item.text.matchAll(/\/skill:([\w.-]+)/g)) add(m[1], item.ts);
+    }
+  }
+  return out;
+}
+
+export interface StepProgress {
+  step: WorkflowStep;
+  done: boolean;
+  /** 自动证据说跑过。 */
+  auto: boolean;
+  /** 用户手动改过：true / false；没改过是 null。 */
+  manual: boolean | null;
+  /** 证据时间（毫秒，最后一次），没有证据就是 undefined。 */
+  evidenceTs?: number;
+  /** 证据时间（毫秒，第一次）：给「这一步的产物」划时间窗用。 */
+  evidenceFrom?: number;
+  /** 可选步：完成与否都不进分母。 */
+  optional: boolean;
+}
+
+export interface WorkflowProgress {
+  /** 必做步里完成了几个。 */
+  done: number;
+  total: number;
+  /** 当前步在 `steps` 里的下标；全部完成是 -1。 */
+  current: number;
+  steps: StepProgress[];
+}
+
+export function workflowProgress(
+  workflow: Workflow,
+  evidence: ReadonlyMap<string, number>,
+  overrides: Record<string, boolean> | undefined,
+  choices?: Record<string, Record<string, string>>,
+): WorkflowProgress {
+  const rows: StepProgress[] = workflowPath(workflow, choices).map((step) => {
+    const hits = stepSkills(step)
+      .map((skill) => [skill, evidence.get(skill)] as const)
+      .filter(([, ts]) => ts !== undefined);
+    const auto = hits.length > 0;
+    const evidenceTs = auto ? Math.max(...hits.map(([, ts]) => ts ?? 0)) : undefined;
+    const evidenceFrom = auto ? Math.min(...hits.map(([, ts]) => ts ?? 0)) : undefined;
+    const manual = Object.prototype.hasOwnProperty.call(overrides ?? {}, step.id) ? Boolean(overrides?.[step.id]) : null;
+    const done = manual === null ? auto : manual;
+    return { step, done, auto, manual, evidenceTs, evidenceFrom, optional: Boolean(step.optional) };
+  });
+  const required = rows.filter((r) => !r.optional);
+  const done = required.filter((r) => r.done).length;
+  const current = rows.findIndex((r) => !r.optional && !r.done);
+  return { done, total: required.length, current, steps: rows };
+}
+
+/** 改一份手动覆盖；`null` = 删键、恢复自动。 */
+export function setOverride(state: WorkflowState, workflowId: string, stepId: string, value: boolean | null): WorkflowState {
+  const overrides: Record<string, Record<string, boolean>> = { ...state.overrides };
+  const forWorkflow = { ...(overrides[workflowId] ?? {}) };
+  if (value === null) delete forWorkflow[stepId];
+  else forWorkflow[stepId] = value;
+  if (Object.keys(forWorkflow).length) overrides[workflowId] = forWorkflow;
+  else delete overrides[workflowId];
+  return { ...state, overrides };
+}
+
+/** 改一份分叉选择；`null` = 删键、回到 next[0]。 */
+export function setChoice(state: WorkflowState, workflowId: string, stepId: string, value: string | null): WorkflowState {
+  const choices: Record<string, Record<string, string>> = { ...state.choices };
+  const forWorkflow = { ...(choices[workflowId] ?? {}) };
+  if (value === null) delete forWorkflow[stepId];
+  else forWorkflow[stepId] = value;
+  if (Object.keys(forWorkflow).length) choices[workflowId] = forWorkflow;
+  else delete choices[workflowId];
+  return { ...state, choices };
+}
+
+/** 读 localStorage 时校验：未知工作流 / 未知步骤 / 非布尔都不进页面状态。 */
+export function parseWorkflowState(raw: unknown, workflows: readonly Workflow[] = WORKFLOWS): WorkflowState {
+  const out = defaultWorkflowState();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const value = raw as { selected?: unknown; active?: unknown; overrides?: unknown; choices?: unknown; seen?: unknown };
+  if (typeof value.selected === "string" && workflows.some((w) => w.id === value.selected)) out.selected = value.selected;
+  out.active = value.active === true;
+  if (value.seen && typeof value.seen === "object" && !Array.isArray(value.seen)) {
+    for (const [skill, ts] of Object.entries(value.seen as Record<string, unknown>)) {
+      if (skill && typeof ts === "number" && Number.isFinite(ts) && ts >= 0) out.seen[skill] = ts;
+    }
+  }
+  if (value.overrides && typeof value.overrides === "object" && !Array.isArray(value.overrides)) {
+    for (const [workflowId, steps] of Object.entries(value.overrides as Record<string, unknown>)) {
+      const workflow = workflows.find((w) => w.id === workflowId);
+      if (!workflow || !steps || typeof steps !== "object" || Array.isArray(steps)) continue;
+      const kept: Record<string, boolean> = {};
+      for (const [stepId, choice] of Object.entries(steps as Record<string, unknown>)) {
+        if (workflow.steps.some((s) => s.id === stepId) && typeof choice === "boolean") kept[stepId] = choice;
+      }
+      if (Object.keys(kept).length) out.overrides[workflowId] = kept;
+    }
+  }
+  if (value.choices && typeof value.choices === "object" && !Array.isArray(value.choices)) {
+    for (const [workflowId, steps] of Object.entries(value.choices as Record<string, unknown>)) {
+      const workflow = workflows.find((w) => w.id === workflowId);
+      if (!workflow || !steps || typeof steps !== "object" || Array.isArray(steps)) continue;
+      const kept: Record<string, string> = {};
+      for (const [stepId, choice] of Object.entries(steps as Record<string, unknown>)) {
+        const step = workflow.steps.find((s) => s.id === stepId);
+        if (!step || typeof choice !== "string") continue;
+        if (stepNextIds(workflow, step).includes(choice)) kept[stepId] = choice;
+      }
+      if (Object.keys(kept).length) out.choices[workflowId] = kept;
+    }
+  }
+  return out;
+}

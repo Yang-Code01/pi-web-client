@@ -404,6 +404,14 @@ export type ChromeId = (typeof CHROME_IDS)[number];
 /** 三态：键缺失 = 默认行为，false = 隐藏，true = 显式显示（窄屏也显示）。 */
 export type ChromeState = Partial<Record<ChromeId, boolean>>;
 
+/**
+ * 右栏可关的三颗页签；需要你 / 执行常驻，不写盘。页面那份白名单与默认值在
+ * `web/src/panel-tabs.ts`，两边要一致。
+ */
+export const PANEL_TAB_IDS = ["browser", "review", "workflow"] as const;
+export type PanelTabId = (typeof PANEL_TAB_IDS)[number];
+export type PanelTabState = Partial<Record<PanelTabId, boolean>>;
+
 export interface UiPrefs {
   /** The 扩展 button under the composer (D81): on unless turned off in settings. */
   showExtButton: boolean;
@@ -411,12 +419,15 @@ export interface UiPrefs {
   chrome: ChromeState;
   /** D469：顶栏与输入框下沿显不显示按钮的名称（`.lb`）。缺省（键不在文件里）= 显示。 */
   labels: boolean;
+  /** 右栏页签可见性：缺键 = 默认（浏览器默认关，其余默认开）。 */
+  panelTabs: PanelTabState;
 }
 
 /** `ui.set` 的一份补丁：只认白名单 id；`null` / `undefined` 表示删键（回到默认行为）。 */
 export interface UiPatch {
   chrome?: Record<string, unknown>;
   showExtButton?: boolean;
+  panelTabs?: Record<string, unknown>;
   /**
    * **不**是 `chrome` 那套三态：`chrome` 里 `true` 是「显式显示」而且会写盘，只有 `null` 删键；
    * `labels` 的默认本来就是「显示」，所以 `true` / `null` 都按「回默认」处理（删键），文件里只留 `false`。
@@ -435,6 +446,17 @@ function pickChrome(value: unknown): ChromeState {
   return out;
 }
 
+/** 右栏页签同理：只认三颗可关的，布尔值才收。 */
+function pickPanelTabs(value: unknown): PanelTabState {
+  const out: PanelTabState = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const id of PANEL_TAB_IDS) {
+    const choice = (value as Record<string, unknown>)[id];
+    if (typeof choice === "boolean") out[id] = choice;
+  }
+  return out;
+}
+
 export function readUiPrefs(): UiPrefs {
   const raw = readJson<Record<string, unknown>>(statePath("ui.json"), {});
   // 旧文件（只有 showExtButton）迁移一次：关掉的扩展按钮变成 chrome.ext = false。
@@ -444,11 +466,16 @@ export function readUiPrefs(): UiPrefs {
     : raw.showExtButton === false
       ? { ext: false }
       : {};
-  return { showExtButton: chrome.ext !== false, chrome, labels: raw.labels !== false };
+  return {
+    showExtButton: chrome.ext !== false,
+    chrome,
+    labels: raw.labels !== false,
+    panelTabs: pickPanelTabs(raw.panelTabs),
+  };
 }
 
 /**
- * 读-合并-整份写。只写 `chrome` 与 `labels`：`showExtButton` 是派生值，落盘会让旧值像僵尸一样被读回来。
+ * 读-合并-整份写。只写 `chrome`、`panelTabs` 与 `labels`：`showExtButton` 是派生值，落盘会让旧值像僵尸一样被读回来。
  */
 export function writeUiPrefs(patch: UiPatch): UiPrefs {
   const prev = readUiPrefs();
@@ -462,10 +489,23 @@ export function writeUiPrefs(patch: UiPatch): UiPrefs {
       else if (typeof choice === "boolean") chrome[id] = choice;
     }
   }
+  const panelTabs: PanelTabState = { ...prev.panelTabs };
+  if (patch.panelTabs) {
+    for (const id of PANEL_TAB_IDS) {
+      if (!Object.prototype.hasOwnProperty.call(patch.panelTabs, id)) continue;
+      const choice = patch.panelTabs[id];
+      if (choice === undefined || choice === null) delete panelTabs[id];
+      else if (typeof choice === "boolean") panelTabs[id] = choice;
+    }
+  }
   // D469：缺省就是「显示名称」，所以文件里只留关掉这一种状态；`true` / `null` 都是回默认（删键）。
   let labels = prev.labels;
   if (patch.labels === false) labels = false;
   else if (patch.labels === true || patch.labels === null) labels = true;
-  writeJson(statePath("ui.json"), labels === false ? { chrome, labels } : { chrome });
-  return { showExtButton: chrome.ext !== false, chrome, labels };
+  const file: Record<string, unknown> = { chrome };
+  // 没动过就不写空的 `panelTabs`，旧文件的形状保持不变；写过才留，空字典也删掉。
+  if (Object.keys(panelTabs).length) file.panelTabs = panelTabs;
+  if (labels === false) file.labels = false;
+  writeJson(statePath("ui.json"), file);
+  return { showExtButton: chrome.ext !== false, chrome, panelTabs, labels };
 }

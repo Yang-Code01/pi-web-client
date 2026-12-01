@@ -26,6 +26,7 @@ import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions
 import { lessonFile } from "./lessons.ts";
 import { DELIVERY_HINT, PLAN_HINT } from "./delivery.ts";
 import { forgetSession } from "./artifacts.ts";
+import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
 import { agentDir, ensureDir, quarantineStateFile, scratchCwd, scratchSessionsDir, sessionsRoot, sessionsRootInfo, statePath, readJson, readJsonChecked, writeJson } from "./paths.ts";
 import { fetchModels, type ModelInfo } from "./pi.ts";
@@ -102,6 +103,11 @@ function askNudgePath(): string {
 /** 邮箱工具（`mail_*`）：和预览工具一样只挂网页会话 —— 终端里的 pi 没有邮箱面板可确认。 */
 function mailToolPath(): string {
   return process.env.PI_WEB_MAIL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "mail.ts");
+}
+
+/** 工作流合约：每轮把「现在在哪一步」注入系统提示词，并在收尾前做一次软纠偏。 */
+function workflowGuardPath(): string {
+  return process.env.PI_WEB_WORKFLOW_GUARD ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "workflow-guard.ts");
 }
 
 /** #384：Context 面板的数据源（`context_with_system`），每次 LLM 调用前把六类组成估算落盘。模板里的
@@ -1595,6 +1601,8 @@ export class Session extends EventEmitter {
     args.push("-e", ensureContextLogExt());
     // 邮箱：读、写、发用户的邮箱。发送前的确认由桥推给正在看这个会话的页面，不走审批弹窗。
     args.push("-e", mailToolPath());
+    // 工作流合约：始终挂上；没有 hint 文件时它什么都不做（终端会话 / 没开工作流的网页会话）。
+    args.push("-e", workflowGuardPath());
     const cwd = opts.cwd || this.state.cwd || process.cwd();
     // D370: RPC 里 ask 等同 never，网页又弹不了提示 —— 没保存决定的目录会被静默丢掉项目配置。
     // 这里把网页的语义统一成「未决定 = 信任」：只对这类目录补 --approve，显式保存的决定
@@ -1640,6 +1648,8 @@ export class Session extends EventEmitter {
         PI_WEB_ALLOW_FILE: allowFile(id),
         // #357：plan-nudge 扩展读这份全局设置看开关；桥和子进程对 agentDir 的认定以桥为准。
         PI_WEB_SETTINGS_FILE: path.join(agentDir(), "settings.json"),
+        // 工作流页签写的「当前在哪一步」；扩展每轮重读，不靠 prompt 携带。
+        PI_WEB_WORKFLOW_FILE: workflowHintFile(id),
         // The ask-user / preview extensions post here instead of opening a dialog (see PLAN-ask.md).
         ...(this.loopbackUrl ? { PI_WEB_LOOPBACK: this.loopbackUrl, PI_WEB_LOOPBACK_TOKEN: this.loopbackToken } : {}),
         // GitHub 通道：PATH 前面插一个只装着 `gh` 壳的目录 —— 模型照旧敲 `gh pr create`，壳去问桥
@@ -2003,6 +2013,8 @@ export class Session extends EventEmitter {
           }
           const tool: ToolItem = {
             id: `live-tool:${call.id}`,
+            // 跟这条助手消息同一时刻：重放历史时工具条目也取所在消息的时间，工作流按时间窗归属产物要靠它。
+            ts,
             kind: "tool",
             toolCallId: String(call.id ?? ""),
             name: String(call.name ?? "tool"),
@@ -2373,6 +2385,12 @@ export class Session extends EventEmitter {
   clearAsks(): void {
     this.questionnaires.clear();
     for (const id of [...this.asks.keys()]) this.cancelAsk(id, "这一轮结束了");
+  }
+
+  /** 网页工作流页签推进时调用：只写合约文件，下一轮扩展自己读。 */
+  setWorkflowHint(hint: unknown): void {
+    if (!this.state.id) return;
+    writeWorkflowHint(this.state.id, hint);
   }
 
   // ---------------------------------------------------------------- commands
@@ -4759,6 +4777,20 @@ export class SessionManager extends EventEmitter {
     return this.ensure(id).acceptBeforeBoot(text, images, clientId, behavior);
   }
 
+  /**
+   * 工作流 hint 在 `openLive()` 之前就要落盘：prompt 会先进 `acceptBeforeOpen` 的待发队列，
+   * 等 pi 起来时 `before_agent_start` 已经要读文件了。会话还没起来时直接写状态目录，不 ensure。
+   */
+  setWorkflowHint(id: string, hint: unknown): void {
+    if (!id) return;
+    const live = this.sessions.get(id);
+    if (live) {
+      live.setWorkflowHint(hint);
+      return;
+    }
+    if (this.known(id)) writeWorkflowHint(id, hint);
+  }
+
   /** Opens an existing session as the live writer (resumes it if pi already wrote it). */
   private async openLiveNow(id: string): Promise<Session> {
     if (!this.known(id)) throw new Error("找不到这个会话");
@@ -5119,6 +5151,12 @@ export class SessionManager extends EventEmitter {
       forgetFinished(it.id);
       // D208: 产物基线跟着会话一起走，别在状态目录里留一堆没人认领的 .orig。
       forgetSession(it.id);
+      // 工作流合约的 hint 文件同理：永久删除才清，放进回收站时保留（restore 后仍在同一步）。
+      try {
+        clearWorkflowHint(it.id);
+      } catch {
+        /* 删不掉不影响清回收站 */
+      }
     }
     if (purged.length) {
       const gone = new Set(purged);

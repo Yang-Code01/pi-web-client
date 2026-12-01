@@ -110,6 +110,31 @@ check(p.labels === false && disk().labels === false, "（为下一条铺路）�
 p = extmgr.writeUiPrefs({ labels: "false" });
 check(p.labels === false && disk().labels === false, `非布尔 patch 被忽略（既不改值、也不删键）(${JSON.stringify(disk())})`);
 
+// ---------------------------------------------------------------- A3. panelTabs
+log("A3. panelTabs：右栏页签只认 browser/review/workflow，空字典不落盘");
+fs.rmSync(UI, { force: true });
+check(JSON.stringify(extmgr.readUiPrefs().panelTabs) === "{}", "空文件 → 没有右栏页签偏好");
+put({ chrome: {}, panelTabs: { browser: false, review: true, workflow: "yes", nonsense: true } });
+check(JSON.stringify(extmgr.readUiPrefs().panelTabs) === JSON.stringify({ browser: false, review: true }), `白名单过滤未知 id 与非布尔 (${JSON.stringify(extmgr.readUiPrefs().panelTabs)})`);
+
+fs.rmSync(UI, { force: true });
+p = extmgr.writeUiPrefs({ panelTabs: { browser: true } });
+check(p.panelTabs.browser === true, "写 browser:true 立刻生效");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: {}, panelTabs: { browser: true } }), `写过才落盘 panelTabs (${JSON.stringify(disk())})`);
+check(disk().panelTabs.review === undefined, "没写过的页签不凭空出现");
+
+p = extmgr.writeUiPrefs({ chrome: { terminal: false } });
+check(p.panelTabs.browser === true && disk().panelTabs.browser === true, "只改 chrome 不会把 panelTabs 冲掉");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: { terminal: false }, panelTabs: { browser: true } }), `两份偏好同住一份文件 (${JSON.stringify(disk())})`);
+
+p = extmgr.writeUiPrefs({ panelTabs: { browser: null } });
+check(p.panelTabs.browser === undefined && disk().panelTabs === undefined, "null 删掉最后一个页签键，空字典不落盘");
+check(JSON.stringify(disk()) === JSON.stringify({ chrome: { terminal: false } }), `回到旧文件形状 (${JSON.stringify(disk())})`);
+
+put({ chrome: {}, panelTabs: { browser: false } });
+p = extmgr.writeUiPrefs({ panelTabs: { browser: "false" } });
+check(p.panelTabs.browser === false && disk().panelTabs.browser === false, `非布尔 patch 被忽略（既不改值、也不删键）(${JSON.stringify(disk())})`);
+
 // ------------------------------------------------------------------ B. WS 协议
 log("B. hello / ui.set / 广播");
 fs.rmSync(UI, { force: true });
@@ -177,6 +202,7 @@ try {
   check(hello.ui?.chrome && JSON.stringify(hello.ui.chrome) === "{}", `hello 带 chrome（默认空字典）(${JSON.stringify(hello.ui?.chrome)})`);
   check(hello.ui?.showExtButton === true, "hello 仍带派生值 showExtButton");
   check(hello.ui?.labels === true, `hello 带 labels（默认开）(${JSON.stringify(hello.ui?.labels)})`);
+  check(hello.ui?.panelTabs && JSON.stringify(hello.ui.panelTabs) === "{}", `hello 带 panelTabs（默认空字典）(${JSON.stringify(hello.ui?.panelTabs)})`);
 
   let ui = await a.ask({ type: "ui.set", chrome: { terminal: false } }, (m) => m.type === "ui", "ui.set off");
   check(ui.ui.chrome.terminal === false && ui.ui.showExtButton === true, `ui.set 写入 terminal:false 并回 ui (${JSON.stringify(ui.ui.chrome)})`);
@@ -197,6 +223,19 @@ try {
 
   ui = await a.ask({ type: "ui.set", chrome: { look: false, nonsense: false, peer: "yes" } }, (m) => m.type === "ui", "ui.set whitelist");
   check(JSON.stringify(ui.ui.chrome) === "{}" && JSON.stringify(disk()) === JSON.stringify({ chrome: {} }), "白名单外的 id 与非布尔值都不会写进文件");
+
+  ui = await a.ask({ type: "ui.set", panelTabs: { browser: true, needs: false, nonsense: true } }, (m) => m.type === "ui", "ui.set panel tabs");
+  check(JSON.stringify(ui.ui.panelTabs) === JSON.stringify({ browser: true }), `ui.set 写入右栏页签 (${JSON.stringify(ui.ui.panelTabs)})`);
+  check(JSON.stringify(disk()) === JSON.stringify({ chrome: {}, panelTabs: { browser: true } }), `panelTabs 落盘 (${JSON.stringify(disk())})`);
+
+  const onPanel = b.waitFor((m) => m.type === "ui" && m.ui.panelTabs?.browser === true, 5000, "panel broadcast");
+  ui = await a.ask({ type: "ui.set", panelTabs: { browser: true } }, (m) => m.type === "ui", "ui.set panel again");
+  await onPanel;
+  check(ui.ui.panelTabs.browser === true, "panelTabs 也广播给所有连接");
+
+  ui = await a.ask({ type: "ui.set", panelTabs: { browser: null } }, (m) => m.type === "ui", "ui.set panel delete");
+  check(!Object.prototype.hasOwnProperty.call(ui.ui.panelTabs, "browser"), "panelTabs 的 null 也删键");
+  check(JSON.stringify(disk()) === JSON.stringify({ chrome: {} }), `磁盘同步删除 panelTabs (${JSON.stringify(disk())})`);
 
   ui = await a.ask({ type: "ui.set", showExtButton: false }, (m) => m.type === "ui", "ui.set legacy");
   check(ui.ui.chrome.ext === false && ui.ui.showExtButton === false, `旧报文写进 chrome.ext (${JSON.stringify(ui.ui.chrome)})`);

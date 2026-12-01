@@ -1226,6 +1226,11 @@ export class ChatView {
     return [...this.loaded];
   }
 
+  /** 更早的历史还没分页加载进来（工作流据此提示「自动判定可能偏低」）。 */
+  hasOlderHistory(): boolean {
+    return this.hasOlder;
+  }
+
   private remember(item: Item): void {
     const index = this.loaded.findIndex((loaded) => loaded.id === item.id || (loaded.kind === "tool" && item.kind === "tool" && loaded.toolCallId === item.toolCallId));
     if (index < 0) this.loaded.push(item);

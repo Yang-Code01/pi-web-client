@@ -1583,6 +1583,9 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
    12 迟早会漂。`display: grid` 不是那条铺满的前提 —— 换成 block 实测也是「auto 宽度先减负边距」，
    量到的条宽一样；改成 flex 列才要重看。 */
 .queue { --queue-pad: 12px; padding: var(--queue-pad) var(--queue-pad) 20px; display: grid; gap: 0; }
+/* 页签字号 / 内边距按**栏自己的宽度**收（不是视口）：右栏拖到 220 时五颗标签要缩字换行。
+   `inline-size` 只做尺寸查询，不改变 `.queue` 的宽度来源（仍是 grid 列）。 */
+.queue { container-type: inline-size; }
 .exec-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line-soft); margin: 0 0 12px; }
 .exec-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--faint); padding: 7px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 .exec-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
@@ -1590,7 +1593,7 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
    （`white-space` 默认可换行，四个标签一起缩）。分段控件让每个标签等宽、一行，窄栏也只是字小。
    只作用于右栏这四颗（`.queue .exec-tabs`），别处的 `.tabs` 不动。 */
 .queue .exec-tabs {
-  display: flex; gap: 2px; margin: 0; padding: 2px;
+  display: flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 2px;
   border-bottom: 0; border-radius: 9px; background: var(--mac-fill-2);
 }
 /* 页签条贴顶（#744）：右栏滚到底也一直看得见四颗页签。桌面三栏里它用负边距吃掉 `.queue` 的
@@ -1617,7 +1620,9 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
   border-bottom: 0.5px solid var(--mac-glass-line);
 }
 .queue .exec-tabs button {
-  flex: 1 1 0; min-width: 0; padding: 4px 2px; font-size: 12px; font-weight: 500;
+  /* content-sized：五颗标签按字宽排，300 一行放得下；窄档换行，不把末字压到角标下面。
+     以前是 `flex:1 1 0` 等宽，五颗中文标签在 220 会互相挤。 */
+  flex: 1 1 auto; min-width: max-content; padding: 4px 3px; font-size: 12px; font-weight: 500;
   color: var(--text); white-space: nowrap; border: 0; border-radius: 7px; background: transparent;
   transition: background var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
@@ -1636,6 +1641,456 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
 .queue .exec-tabs .exec-pip { width: 6px; height: 6px; margin-left: 3px; vertical-align: 0; }
 .exec-tabs .pip { display: inline-block; min-width: 16px; height: 16px; margin-left: 6px; border-radius: 8px; background: var(--warn); color: var(--warn-ink); font-size: 11px; line-height: 16px; font-weight: 700; text-align: center; vertical-align: 1px; }
 .exec-pip { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
+
+/* 窄栏（220 左右）把页签字号降一档；pip 也跟着小，别再顶到标签末字上。
+   五颗时按三列摆（3+2），别让最后一颗独占一整行。 */
+@container (max-width: 260px) {
+  .queue .exec-tabs button { flex: 1 1 calc(33.333% - 4px); padding: 4px 2px; font-size: 10.5px; }
+  .queue .exec-tabs .pip { min-width: 12px; height: 12px; margin-left: 2px; font-size: 9px; line-height: 12px; }
+  .queue .exec-tabs .exec-pip { width: 5px; height: 5px; margin-left: 2px; }
+}
+
+/* ---------------------------------------------------------------- 工作流页签 */
+/* 只回答「现在在哪、下一步是什么」。macOS 系统设置的写法：弹出按钮 + 开关行 + inset 分组列表，
+   发丝线分隔、强调色只给「当前步」和主按钮；窄栏换行、不横向滚。非 mac 主题靠 var() 的回退值。 */
+.wf-panel { display: grid; gap: 12px; min-width: 0; }
+.wf-head, .wf-contract, .wf-steps, .wf-all-done {
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 10px;
+  background: var(--mac-glass-solid, var(--panel));
+}
+.wf-head { display: grid; gap: 7px; min-width: 0; padding: 10px 12px 11px; }
+
+/* 弹出按钮：内容宽、右端一块强调色的上下箭头（NSPopUpButton）。 */
+.wf-picker { position: relative; justify-self: start; display: flex; max-width: 100%; min-width: 0; }
+.wf-select {
+  max-width: 100%; min-width: 0; appearance: none; -webkit-appearance: none;
+  padding: 3px 28px 3px 9px; border: 0.5px solid var(--mac-control-line, var(--line));
+  border-radius: 6px; background: var(--mac-control, var(--panel)); color: var(--text);
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08);
+  font: 600 12.5px/1.45 var(--sans); text-overflow: ellipsis; cursor: pointer;
+}
+.wf-select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+.wf-caret {
+  position: absolute; right: 3px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%);
+  border-radius: 4px; background: var(--accent); pointer-events: none;
+}
+.wf-caret::before, .wf-caret::after {
+  content: ""; position: absolute; left: 5.5px; width: 4px; height: 4px;
+  border: solid var(--accent-ink); border-width: 1.4px 0 0 1.4px;
+}
+.wf-caret::before { top: 3.6px; transform: rotate(45deg); }
+.wf-caret::after { bottom: 3.6px; transform: rotate(-135deg); }
+.wf-summary { color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+.wf-progress { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 2px; }
+.wf-bar { flex: 1; overflow: hidden; height: 4px; border-radius: 4px; background: var(--mac-track, var(--line)); }
+.wf-bar-fill {
+  display: block; height: 100%; border-radius: inherit; background: var(--accent);
+  transition: width 320ms var(--mac-ease, var(--ease));
+}
+.wf-count { display: flex; gap: 6px; flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wf-count-done { color: var(--ok); font-weight: 600; }
+
+/* 合约：设置行 —— 左边标题 + 说明，右边开关。 */
+.wf-contract {
+  display: flex; align-items: center; gap: 12px; min-width: 0; padding: 9px 12px; cursor: pointer;
+}
+.wf-contract-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.wf-contract-title { color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.35; }
+.wf-contract-hint { color: var(--faint); font-size: 10.5px; line-height: 1.45; }
+.wf-contract input {
+  appearance: none; -webkit-appearance: none; flex: none; width: 34px; height: 20px; margin: 0;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background-color: var(--mac-track, var(--line-strong));
+  background-image: radial-gradient(circle, var(--mac-knob, #fff) 0 7.5px, rgba(0, 0, 0, 0.14) 8px, transparent 9px);
+  background-size: 20px 20px; background-repeat: no-repeat; background-position: 0 50%;
+  transition: background-color 220ms var(--mac-ease, var(--ease)), background-position 320ms var(--mac-spring, var(--ease));
+}
+.wf-contract input:checked { background-color: var(--accent); background-position: 14px 50%; }
+.wf-contract input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.wf-partial {
+  padding: 7px 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--warn); font-size: 10.5px; line-height: 1.45;
+}
+
+/* 分组标题：小号、灰、缩进到卡片内文的起点，紧贴下面的卡片。 */
+.wf-sec-label { margin: 2px 0 -6px; padding: 0 12px; color: var(--faint); font-size: 11px; font-weight: 600; }
+.wf-sec-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 -6px; min-width: 0; }
+.wf-sec-row > .wf-sec-label { margin: 0; }
+.wf-explain-btn {
+  padding: 2px 9px; border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 6px;
+  background: var(--mac-control, var(--panel)); color: var(--text); font: inherit; font-size: 11px; cursor: pointer;
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08);
+}
+.wf-explain-btn:hover { color: var(--accent); }
+.wf-explain-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* 步骤：inset 分组列表，行间发丝线从文字起点开始（跟系统设置一样不穿过圆点列）。 */
+.wf-steps { display: grid; overflow: hidden; min-width: 0; }
+.wf-step {
+  position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start; gap: 10px; min-width: 0; padding: 9px 8px 9px 12px;
+}
+.wf-step + .wf-step::before {
+  content: ""; position: absolute; top: 0; left: 40px; right: 0; height: 0.5px;
+  background: var(--mac-glass-line, var(--line-soft));
+}
+.wf-step.cur { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.wf-dot {
+  display: grid; place-items: center; width: 18px; height: 18px; margin-top: 0; padding: 0;
+  border: 1.5px solid var(--line-strong); border-radius: 50%; background: transparent;
+  color: transparent; font: 700 10px/1 var(--sans); cursor: pointer;
+  transition: background-color 160ms var(--mac-ease, var(--ease)), border-color 160ms var(--mac-ease, var(--ease));
+}
+.wf-dot:hover { border-color: var(--accent); }
+.wf-dot:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.wf-step.cur .wf-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px); }
+.wf-step.done .wf-dot { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.wf-step.opt:not(.done):not(.cur) .wf-dot { border-style: dashed; }
+.wf-body { display: grid; gap: 3px; min-width: 0; }
+.wf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; min-height: 18px; }
+.wf-title { color: var(--text); font-size: 12.5px; font-weight: 500; line-height: 1.4; }
+.wf-step.cur .wf-title { font-weight: 600; }
+.wf-step.done:not(.cur) .wf-title { color: var(--dim); }
+.wf-skill, .wf-opt {
+  padding: 0 5px; border-radius: 4px; background: var(--mac-fill, var(--panel-2));
+  color: var(--faint); font-size: 10px; line-height: 1.6;
+}
+.wf-skill { font-family: var(--mono); font-size: 9.5px; }
+.wf-desc { color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+.wf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
+.wf-manual { color: var(--warn); }
+.wf-manual.on { color: var(--faint); }
+.wf-reset {
+  padding: 0; border: 0; background: none; color: var(--accent);
+  font: inherit; cursor: pointer;
+}
+.wf-reset:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* 推按钮：渐变底 + 发丝线；主按钮实心强调色。 */
+.wf-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.wf-btn {
+  padding: 2px 11px; border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 6px;
+  background: var(--mac-control, var(--panel)); color: var(--text);
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08); font: 500 11.5px/1.6 var(--sans); cursor: pointer;
+}
+.wf-btn:active { filter: brightness(0.94); }
+.wf-btn.primary {
+  border-color: color-mix(in srgb, var(--accent) 70%, #000);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+  color: var(--accent-ink);
+}
+.wf-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+
+/* 「产物」：行尾的图标按钮，悬停才有底色。 */
+.wf-art {
+  display: grid; place-items: center; width: 24px; height: 24px; margin: -3px 0; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--faint); cursor: pointer;
+}
+.wf-art:hover { background: var(--mac-fill, var(--panel-2)); color: var(--text); }
+.wf-art:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+
+/* 分叉：分段控件，只在当前步出现；窄栏两段各自换行。 */
+.wf-next { display: grid; gap: 5px; margin-top: 8px; }
+.wf-next-title { color: var(--faint); font-size: 10.5px; }
+.wf-seg {
+  display: flex; flex-wrap: wrap; gap: 2px; justify-self: start; max-width: 100%;
+  padding: 2px; border-radius: 7px; background: var(--mac-fill, var(--panel-2));
+}
+.wf-next-btn {
+  flex: 1 1 auto; min-width: 0; padding: 2px 12px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--dim); font: 500 11.5px/1.6 var(--sans); cursor: pointer;
+}
+.wf-next-btn:hover:not(.on) { color: var(--text); }
+.wf-next-btn.on {
+  background: var(--mac-glass-solid, var(--panel)); color: var(--text); font-weight: 600;
+  box-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.wf-next-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+.wf-next-hint { color: var(--faint); font-size: 10.5px; line-height: 1.4; }
+
+.wf-all-done {
+  display: grid; gap: 2px; padding: 10px 12px; color: var(--text); font-size: 11.5px; line-height: 1.45;
+  background: color-mix(in srgb, var(--ok) 9%, var(--mac-glass-solid, var(--panel)));
+}
+
+/* 其他流程：胶囊，一行排不下就换行。 */
+.wf-branches { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-branch {
+  padding: 3px 11px; border: 0; border-radius: 999px; background: var(--mac-fill, var(--panel-2));
+  color: var(--dim); font: 500 11.5px/1.5 var(--sans); cursor: pointer;
+}
+.wf-branch:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.wf-branch:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+.wf-branch-hint { margin-top: -6px; padding: 0 12px; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
+
+/* 2B：步骤详情弹窗。 */
+.sheet.wf-sheet { width: min(640px, calc(var(--vw1) * 100 - 32px)); }
+
+/* 说明 · 流程图：左边竖向节点图（可滚动），右边选中节点的详情与整条流程的说明。 */
+.sheet.wf-graph-sheet {
+  width: min(880px, calc(var(--vw1) * 100 - 32px));
+  height: min(640px, calc(var(--vh1) * 88)); max-height: calc(var(--vh1) * 88);
+  /* flex 列而不是多轨 grid：attachWindowGeom 会往里挂拖角，它会占掉一行。 */
+  display: flex; flex-direction: column;
+}
+.wf-graph-sheet { container-type: inline-size; }
+.wf-graph-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 260px; min-height: 0; }
+@container (max-width: 620px) {
+  .wf-graph-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .wf-graph-side { border-left: 0; border-top: 0.5px solid var(--mac-glass-line, var(--line)); }
+}
+.wf-graph {
+  overflow: auto; min-height: 0;
+  background-color: color-mix(in srgb, var(--text) 2%, transparent);
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+.wf-graph-stage { position: relative; margin: 0 auto; }
+.wf-graph-stage > svg { position: absolute; inset: 0; overflow: visible; }
+.wf-g-edge { fill: none; stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.wf-g-edge.on { stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+.wf-g-tip { fill: color-mix(in srgb, var(--text) 35%, transparent); }
+.wf-g-tip.on { fill: var(--accent); }
+.wf-g-node {
+  position: absolute; display: grid; align-content: center; gap: 2px; padding: 4px 10px; text-align: left;
+  border: 0.5px solid var(--mac-glass-line, var(--line)); border-radius: 9px;
+  background: var(--mac-glass-solid, var(--panel)); color: var(--text); font: inherit; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: box-shadow var(--dur-1, 0.12s) var(--mac-ease, ease), transform var(--dur-1, 0.12s) var(--mac-ease, ease);
+}
+.wf-g-node:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12); }
+.wf-g-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-g-node.optional { border-style: dashed; border-width: 1px; }
+.wf-g-node.done { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.wf-g-node.cur { border: 1.5px solid var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.wf-g-node.off { opacity: 0.55; }
+.wf-g-node.sel { background: color-mix(in srgb, var(--accent) 10%, var(--mac-glass-solid, var(--panel))); }
+.wf-g-label { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.wf-g-check { margin-right: 3px; color: var(--accent); }
+.wf-g-skill { overflow: hidden; color: var(--faint); font-family: var(--mono, ui-monospace, monospace); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.wf-graph-side {
+  display: grid; align-content: start; gap: 12px; overflow: auto; min-height: 0; padding: 14px 16px;
+  border-left: 0.5px solid var(--mac-glass-line, var(--line)); font-size: 12px;
+}
+.wf-g-name { font-size: 14px; font-weight: 600; }
+.wf-g-desc { margin-top: 4px; color: var(--muted, var(--text)); line-height: 1.5; }
+.wf-g-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
+.wf-g-info dt { color: var(--faint); }
+.wf-g-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.wf-g-about { display: grid; gap: 6px; padding-top: 12px; border-top: 0.5px solid var(--mac-glass-line, var(--line)); color: var(--muted, var(--text)); line-height: 1.55; }
+.wf-g-about p { margin: 0; }
+.wf-g-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--faint); font-size: 11px; }
+.wf-g-key { display: inline-flex; align-items: center; gap: 4px; }
+.wf-g-swatch { width: 9px; height: 9px; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%; }
+.wf-g-swatch.done { border-color: var(--accent); background: var(--accent); }
+.wf-g-swatch.cur { border: 1.5px solid var(--accent); }
+.wf-g-swatch.opt { border-style: dashed; }
+.wf-g-swatch.off { opacity: 0.5; }
+
+/* ---- 自定义工作流编辑器（D492）：mac 控件 —— 分段控件、弹出按钮、开关、发丝线输入框、细滚动条。 */
+.wf-sec-tools { display: flex; gap: 4px; }
+.wf-graph-head { flex-wrap: wrap; row-gap: 6px; }
+.wf-graph-head .wf-sheet-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wf-g-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-g-badge {
+  flex: none; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 500; line-height: 1.6;
+  background: var(--mac-fill, var(--panel-2)); color: var(--dim);
+}
+.wf-g-badge[data-origin="modified"], .wf-g-badge[data-origin="fresh"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.wf-g-badge[data-origin="project"], .wf-g-badge[data-origin="global"] { background: color-mix(in srgb, var(--ok, var(--accent)) 14%, transparent); color: var(--ok, var(--accent)); }
+.wf-mode { flex: none; }
+.wf-mode .wf-next-btn { flex: none; padding: 1px 14px; }
+.wf-mode .wf-next-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* 细滚动条：只在这几块，透明轨道 + 圆角拇指（跟 mac 主题的全局滚动条同一套观感，非 mac 主题也适用）。 */
+:is(.wf-graph, .wf-graph-side, .wf-skill-list) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
+:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar-thumb {
+  border: 3px solid transparent; border-radius: 999px; background-clip: content-box;
+  background-color: color-mix(in srgb, var(--text) 22%, transparent);
+}
+:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 38%, transparent); }
+:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar-track, :is(.wf-graph, .wf-graph-side)::-webkit-scrollbar-corner { background: transparent; }
+
+/* 编辑态的图：连线变实线灰，中点一颗「+」；节点右上角一颗「×」。 */
+.wf-g-edge.edit { stroke-dasharray: none; stroke: color-mix(in srgb, var(--text) 26%, transparent); }
+.wf-g-plus, .wf-g-del {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
+  border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 50%;
+  background: var(--mac-glass-solid, var(--panel)); color: var(--dim);
+  box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.14); font: 600 13px/1 var(--sans); cursor: pointer;
+  transition: transform 160ms var(--mac-spring, ease), background-color var(--dur-1, 0.12s) var(--mac-ease, ease), color var(--dur-1, 0.12s);
+}
+.wf-g-plus:hover { transform: scale(1.18); background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.wf-g-plus:focus-visible, .wf-g-del:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 0; }
+.wf-g-del { width: 16px; height: 16px; font-size: 12px; opacity: 0; }
+.wf-graph-stage:has(.wf-g-node:hover) .wf-g-del, .wf-g-del:hover, .wf-g-del:focus-visible { opacity: 1; }
+.wf-g-del:hover { background: var(--danger, #ff3b30); color: #fff; border-color: transparent; }
+.wf-graph-sheet.editing .wf-g-node:hover { transform: none; }
+
+/* 「+」的技能菜单：玻璃材质，跟主题走（见 AGENTS「选区的浮动动作」那条材质约定）。 */
+.wf-skill-menu {
+  position: absolute; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr); width: 240px; max-height: 300px;
+  padding: 6px; border: 0.5px solid var(--mac-glass-line, var(--line)); border-radius: 10px;
+  background: var(--mac-glass-strong, var(--panel)); backdrop-filter: var(--mac-blur, none); -webkit-backdrop-filter: var(--mac-blur, none);
+  box-shadow: var(--mac-shadow-menu, 0 8px 24px rgba(0, 0, 0, 0.18));
+}
+.wf-skill-search {
+  width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 4px 9px;
+  border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 6px;
+  background: var(--mac-glass-solid, var(--panel)); color: var(--text); font: 12px/1.5 var(--sans); outline: none;
+}
+.wf-skill-search:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent); }
+.wf-skill-list { overflow: auto; min-height: 0; }
+.wf-skill-group { padding: 6px 8px 2px; color: var(--faint); font-size: 10.5px; font-weight: 600; }
+.wf-skill-item {
+  display: grid; gap: 1px; width: 100%; padding: 4px 8px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.wf-skill-item:hover, .wf-skill-item:focus-visible { background: var(--accent); color: var(--accent-ink); outline: none; }
+.wf-skill-item:hover .wf-skill-sub, .wf-skill-item:focus-visible .wf-skill-sub { color: color-mix(in srgb, var(--accent-ink) 80%, transparent); }
+.wf-skill-name { overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.wf-skill-item.skill .wf-skill-name { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; }
+.wf-skill-sub { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
+.wf-skill-empty { padding: 8px; color: var(--faint); font-size: 11px; }
+
+/* 右侧检查器：分组卡 + 标签在上的字段。 */
+.wf-ed-sec { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 0.5px solid var(--mac-glass-line, var(--line)); }
+.wf-ed-sec:last-child { border-bottom: 0; }
+.wf-ed-title { color: var(--faint); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; }
+.wf-ed-empty { color: var(--faint); font-size: 11.5px; line-height: 1.5; }
+.wf-field { display: grid; gap: 4px; min-width: 0; }
+.wf-field-label { color: var(--dim); font-size: 11px; }
+.wf-field-note { color: var(--faint); font-size: 10.5px; }
+.sheet .wf-input, .wf-input {
+  width: 100%; box-sizing: border-box; padding: 4px 8px; margin: 0;
+  border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 6px;
+  background: var(--mac-glass-solid, var(--panel)); color: var(--text);
+  box-shadow: inset 0 0.5px 1px rgba(0, 0, 0, 0.06); font: 12px/1.5 var(--sans); outline: none; resize: vertical;
+  transition: box-shadow var(--dur-1, 0.12s) var(--mac-ease, ease), border-color var(--dur-1, 0.12s) var(--mac-ease, ease);
+}
+.wf-input:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent); }
+textarea.wf-input { min-height: 44px; }
+.wf-popup { justify-self: stretch; }
+.wf-popup .wf-select { width: 100%; font-weight: 500; }
+.sheet .wf-popup .wf-select { border-radius: 6px; background: var(--mac-control, var(--panel)); }
+
+/* 开关行：左文字、右开关（与右栏合约开关同一套）。 */
+.wf-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text); font-size: 12px; cursor: pointer; }
+.wf-switch {
+  appearance: none; -webkit-appearance: none; flex: none; width: 34px; height: 20px; margin: 0;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background-color: var(--mac-track, var(--line-strong));
+  background-image: radial-gradient(circle, var(--mac-knob, #fff) 0 7.5px, rgba(0, 0, 0, 0.14) 8px, transparent 9px);
+  background-size: 20px 20px; background-repeat: no-repeat; background-position: 0 50%;
+  transition: background-color 220ms var(--mac-ease, var(--ease)), background-position 320ms var(--mac-spring, var(--ease));
+}
+.wf-switch:checked { background-color: var(--accent); background-position: 14px 50%; }
+.wf-switch:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; }
+
+/* 去向：token 胶囊，第一个是默认（强调色描边）。 */
+.wf-ed-nexts { display: grid; gap: 6px; }
+.wf-ed-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.wf-ed-chip {
+  display: inline-flex; align-items: center; overflow: hidden; max-width: 100%;
+  border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 999px;
+  background: var(--mac-control, var(--panel)); box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.06);
+}
+.wf-ed-chip.primary { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 10%, var(--mac-glass-solid, var(--panel))); }
+.wf-ed-chip-main {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 4px 2px 10px; border: 0;
+  background: transparent; color: var(--text); font: 500 11.5px/1.6 var(--sans); cursor: pointer;
+}
+.wf-ed-chip-main:disabled { cursor: default; }
+.wf-ed-chip-main:not(:disabled):hover { color: var(--accent); }
+.wf-ed-chip-tag { padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 9.5px; line-height: 1.5; }
+.wf-ed-chip-x {
+  display: grid; place-items: center; width: 18px; height: 18px; margin-right: 3px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--faint); font: 13px/1 var(--sans); cursor: pointer;
+}
+.wf-ed-chip-x:hover { background: var(--mac-fill, var(--panel-2)); color: var(--text); }
+.wf-btn.danger { color: var(--danger, #ff3b30); }
+.wf-btn:disabled { opacity: 0.45; cursor: default; filter: none; }
+.wf-ed-sec > .wf-btn.danger { justify-self: start; }
+
+/* 底栏：左边「复制 / 新建 / 还原 / 删除」，右边状态 + 保存位置 + 保存。 */
+.sheet-foot.wf-graph-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.wf-graph-foot[hidden] { display: none; }
+.wf-foot-left, .wf-foot-right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.wf-foot-right .wf-popup { width: auto; }
+.wf-foot-note { color: var(--faint); font-size: 11px; }
+.wf-foot-note.err { color: var(--danger, #ff3b30); }
+.wf-sheet-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wf-sheet-kicker { color: var(--faint); font-size: 11px; }
+.wf-sheet-hint { flex: 1; min-width: 0; overflow: hidden; color: var(--faint); font-size: 10px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.wf-sheet-body { display: grid; gap: 14px; overflow: auto; padding: 12px 16px; }
+.wf-sec { display: grid; gap: 6px; min-width: 0; }
+.wf-sec-title { color: var(--faint); font-size: 10px; letter-spacing: 0.04em; }
+.wf-files, .wf-links, .wf-said { display: grid; gap: 5px; min-width: 0; }
+.wf-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+  padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel-2); color: var(--text); font: 11px/1.4 var(--sans); cursor: pointer;
+}
+.wf-link:hover { border-color: var(--accent-dim); }
+.wf-link-url { overflow: hidden; color: var(--faint); font: 9.5px/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.wf-said { gap: 10px; }
+.wf-say {
+  display: grid; gap: 4px; min-width: 0; padding: 8px 12px 10px;
+  border: 0.5px solid var(--mac-glass-line, var(--line-soft)); border-radius: 10px;
+  background: var(--mac-glass-solid, var(--panel));
+}
+.wf-say-time { color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+/* 助手原文是 Markdown：按文档排版（标题、表格、列表、代码），不再把 ## / | / ** 原样露出来。 */
+.wf-say-text { min-width: 0; color: var(--text); font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.wf-say-text > :first-child { margin-top: 0; }
+.wf-say-text > :last-child { margin-bottom: 0; }
+.wf-say-text p { margin: 0 0 8px; }
+.wf-say-text :is(h1, h2, h3, h4, h5, h6) { margin: 14px 0 6px; color: var(--text); font-weight: 600; line-height: 1.35; }
+.wf-say-text h1 { font-size: 15px; }
+.wf-say-text h2 { font-size: 14px; }
+.wf-say-text :is(h3, h4, h5, h6) { font-size: 13px; }
+.wf-say-text :is(ul, ol) { margin: 4px 0 8px; padding-left: 20px; }
+.wf-say-text li { margin: 2px 0; }
+.wf-say-text code { padding: 1px 4px; border-radius: 4px; background: var(--mac-fill, var(--panel-2)); font: 11.5px/1.4 var(--mono); }
+.wf-say-text pre {
+  margin: 8px 0; padding: 8px 10px; overflow-x: auto; border-radius: 8px;
+  background: var(--mac-fill, var(--sunken)); font: 11.5px/1.5 var(--mono);
+}
+.wf-say-text pre code { padding: 0; background: none; }
+.wf-say-text .md-table { margin: 8px 0; overflow-x: auto; }
+.wf-say-text table { border-collapse: collapse; font-size: 12px; }
+.wf-say-text :is(th, td) { padding: 4px 8px; border: 0.5px solid var(--line); text-align: left; vertical-align: top; }
+.wf-say-text th { background: var(--mac-fill, var(--panel-2)); font-weight: 600; }
+.wf-say-text blockquote { margin: 8px 0; padding: 2px 10px; border-left: 3px solid var(--line); color: var(--dim); }
+.wf-say-text hr { margin: 12px 0; border: 0; border-top: 0.5px solid var(--line); }
+.wf-say-text li.task { margin-left: -18px; list-style: none; }
+.wf-sheet-foot { align-items: center; justify-content: space-between; gap: 10px; }
+.wf-sheet-foot-hint { max-width: 72%; color: var(--faint); font-size: 9.5px; line-height: 1.4; }
+
+/* 设置 → 外观 → 界面元素：右栏面板那一块。 */
+.panel-tabs-group { margin-top: 10px; }
+.panel-tabs-list { display: grid; }
+.panel-tab-row {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.panel-tab-row:last-child { border-bottom: 0; }
+.panel-tab-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.panel-tab-name { color: var(--text); font-size: 12px; }
+.panel-tab-help { color: var(--faint); font-size: 10.5px; line-height: 1.35; }
+.panel-tab-lock {
+  flex: none; padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--faint); font-size: 10px; line-height: 1.25;
+}
+.panel-tab-preview { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.panel-tab-pill {
+  padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--panel); color: var(--text); font-size: 10px; line-height: 1.4;
+}
+.panel-tab-pill.off { border-style: dashed; background: transparent; color: var(--faint); opacity: 0.55; }
+.panel-tab-hint { margin-top: 3px; color: var(--faint); font-size: 10.5px; line-height: 1.45; }
 .exec-panel { display: grid; gap: 10px; min-width: 0; }
 .exec-ask-hint { display: block; width: 100%; min-width: 0; padding: 6px 2px; border: 0; background: none; color: var(--warn); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
 .exec-ask-hint:hover { text-decoration: underline; }
@@ -2981,6 +3436,36 @@ video.md-media { background: #000; max-height: calc(var(--vh1) * 70); }
 }
 .st-console.art-sheet .art-go { color: var(--accent); border-color: var(--accent-dim); }
 .st-console.art-sheet .art-open { color: var(--dim); }
+/* 步骤弹窗里的产物行：复用产物弹窗那套行，但它不在 .st-console.art-sheet 里，
+   不补这几条就退回成一行内联 span，路径会和计数、按钮挤在一起。 */
+.wf-sheet .art-row.settings-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 76px; align-items: center; gap: 2px 12px;
+  width: 100%; padding: 8px 0; border-top: 1px solid var(--line-soft); cursor: pointer;
+}
+.wf-sheet .art-row.settings-row:first-child { border-top: 0; }
+.wf-sheet .art-row.settings-row:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.wf-sheet .art-row.settings-row > .settings-label {
+  grid-column: 1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0;
+}
+.wf-sheet .art-row > .settings-hint { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-width: 0; }
+.wf-sheet .art-row.settings-row > .settings-ctl {
+  grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: flex-end; gap: 6px; min-width: 0;
+}
+.wf-sheet .art-row.settings-row > .art-badge { grid-column: 3; grid-row: 1 / span 2; justify-self: end; }
+.wf-sheet .art-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-sheet .art-path,
+.wf-sheet .art-why { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-sheet .art-path { font: 10.5px/1.5 var(--mono); color: var(--faint); }
+.wf-sheet .art-why { font-size: 11px; line-height: 1.5; color: var(--warn); }
+.wf-sheet .art-tools { font: 10px var(--mono); color: var(--faint); white-space: nowrap; }
+.wf-sheet .art-go,
+.wf-sheet .art-open {
+  flex: none; padding: 2px 8px; font-family: inherit; font-size: 11px; line-height: 1.5; white-space: nowrap;
+  border: 1px solid var(--line); border-radius: 6px; background: transparent; cursor: pointer; color: var(--dim);
+}
+.wf-sheet .art-go { color: var(--accent); border-color: var(--accent-dim); }
+
 /* 状态胶囊（产物弹窗与改动弹窗共用） */
 .art-badge {
   flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 7px;
