@@ -3098,6 +3098,7 @@ export const en: Dict = {
   "已收掉 {path}": "Removed {path}",
   "已被 worktree 占用": "taken by a worktree",
   "已部署 {branch}": "Deployed {branch}",
+  " —— {branch} 上没有新提交，这次没编译、也没换进程。": " — nothing new on {branch}, so nothing was built or restarted this time.",
   "当前部署": "Deployed",
   "把这条桥换成某条分支上的构建：编译、换进程、等健康检查（会切断正在跑的会话）": "Switch this bridge to a branch's build: compile, swap the process, wait for health (running sessions are cut)",
   "拉取所选分支": "Fetch the selected branch",

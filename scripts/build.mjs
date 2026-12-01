@@ -6,15 +6,20 @@
  * 就知道页面里跑的是不是重启前的老 JS（不一致就提示刷新，不自动 reload）。
  *
  * 三个包分开构建时没人能保证它们拿到同一个 id，所以 id 在这里生成、通过 `PI_BUILD_ID`
- * 传给 web（vite define），并在 bridge 编译完写进 `bridge/dist/build-id.json`。
+ * 传给 web（vite define），并在编译完写进 `bridge/dist/build-id.json`。
  *
- *   node scripts/build.mjs                 # 三个包，共用一个 id
- *   node scripts/build.mjs --only bridge   # 只编一个（`npm run build:bridge` 走这里）
+ *   node scripts/build.mjs                     # 三个包，共用一个 id
+ *   node scripts/build.mjs --only bridge       # 只编一个（`npm run build:bridge` 走这里）
+ *   node scripts/build.mjs --only bridge,web   # 只编这两个（热部署按改动范围传）
  *
- * 单编 bridge 也刷新 build-id.json：`bridge/tests/*` 和 probes 都只跑 `build:bridge`，
- * 否则 `/healthz` 会一直报上一份产物的 id。
+ * 三个包互不依赖（bridge 只被 node 跑、peer 自己一个 tsc、web 只读自己的 src），
+ * 串行纯粹是历史写法：实测全量 49s 里有 20s 是排队。现在并行 spawn，等最慢的那个。
+ *
+ * build-id 在**全部成功后**才写：只编 web 时也写，否则热部署拿不到新 sha，
+ * 「目标提交已经在跑」这个快路径永远走不上。
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -27,25 +32,42 @@ function argOf(name) {
   return v && !v.startsWith("--") ? v : undefined;
 }
 
-const only = argOf("--only");
-if (only && !PACKAGES.includes(only)) {
-  console.error(`--only 只认 ${PACKAGES.join(" / ")}，收到 ${only}`);
-  process.exit(2);
+/** `--only a,b` 与多次 `--only a --only b` 都认。 */
+function onlyTargets() {
+  const picked = [];
+  process.argv.forEach((arg, i) => {
+    if (arg !== "--only") return;
+    const v = process.argv[i + 1];
+    if (!v || v.startsWith("--")) return;
+    for (const name of v.split(",").map((s) => s.trim()).filter(Boolean)) picked.push(name);
+  });
+  const bad = picked.filter((name) => !PACKAGES.includes(name));
+  if (bad.length) {
+    console.error(`--only 只认 ${PACKAGES.join(" / ")}，收到 ${bad.join(" / ")}`);
+    process.exit(2);
+  }
+  // 保持固定顺序：同一个 --only 集合输出的顺序一致，日志好比对。
+  return picked.length ? PACKAGES.filter((pkg) => picked.includes(pkg)) : [...PACKAGES];
 }
-const targets = only ? [only] : PACKAGES;
 
-function npm(args, env) {
+const targets = onlyTargets();
+
+function npm(pkg, env) {
   // Node 在 Windows 上不允许直接 spawn .cmd（EINVAL，CVE-2024-27980 之后），只能过 shell；
   // 整条命令当一个字符串传，避免 DEP0190 的「args 不转义」。
-  const win = process.platform === "win32";
-  const r = win
-    ? spawnSync(`npm ${args.join(" ")}`, { cwd: root, stdio: "inherit", env, shell: true, windowsHide: true })
-    : spawnSync("npm", args, { cwd: root, stdio: "inherit", env, windowsHide: true });
-  if (r.error) {
-    console.error(r.error.message);
-    return 1;
-  }
-  return r.status ?? 1;
+  return new Promise((done) => {
+    const win = process.platform === "win32";
+    const args = ["--prefix", pkg, "run", "build"];
+    const opts = { cwd: root, stdio: "inherit", env, windowsHide: true };
+    const child = win
+      ? spawn(`npm ${args.join(" ")}`, { ...opts, shell: true })
+      : spawn("npm", args, opts);
+    child.on("error", (e) => {
+      console.error(`✗ ${pkg} 起不来：${e.message}`);
+      done(1);
+    });
+    child.on("exit", (code, signal) => done(code ?? (signal ? 1 : 0)));
+  });
 }
 
 function shortSha() {
@@ -96,19 +118,24 @@ if (stale.length) {
   process.exit(1);
 }
 
-for (const pkg of targets) {
-  const code = npm(["--prefix", pkg, "run", "build"], env);
-  if (code) process.exit(code);
-  // 写在 tsc 之后：tsc 不清理 dist，但 build-id 必须描述这次产物。
-  if (pkg === "bridge") {
-    try {
-      fs.writeFileSync(
-        path.join(root, "bridge", "dist", "build-id.json"),
-        JSON.stringify({ id, sha, at: new Date().toISOString() }, null, 2) + "\n",
-      );
-    } catch (e) {
-      console.error(`写 bridge/dist/build-id.json 失败：${e.message}`);
-      process.exit(1);
-    }
+if (targets.length < PACKAGES.length) console.log(`只编 ${targets.join(" / ")}（--only）`);
+const codes = await Promise.all(targets.map((pkg) => npm(pkg, env)));
+const failed = targets.filter((_, i) => codes[i] !== 0);
+if (failed.length) {
+  console.error(`✗ 构建失败：${failed.join(" / ")}`);
+  process.exit(codes.find((code) => code) ?? 1);
+}
+
+// 写在 tsc 之后：tsc 不清理 dist，但 build-id 必须描述这次产物。
+// 只编 web/peer 时也要写：热部署靠它知道「正在跑的是哪个提交」。
+if (fs.existsSync(path.join(root, "bridge", "dist"))) {
+  try {
+    fs.writeFileSync(
+      path.join(root, "bridge", "dist", "build-id.json"),
+      JSON.stringify({ id, sha, at: new Date().toISOString() }, null, 2) + "\n",
+    );
+  } catch (e) {
+    console.error(`写 bridge/dist/build-id.json 失败：${e.message}`);
+    process.exit(1);
   }
 }

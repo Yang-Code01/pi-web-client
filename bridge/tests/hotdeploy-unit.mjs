@@ -307,4 +307,43 @@ assert.deepEqual(
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// ------------------------------------------------- ⑪ 构建产物的 sha / 「已是最新」短路
+
+assert.equal(buildSha("f4148e95-mx4qnz7q"), "f4148e95", "build id 的 sha 前缀");
+assert.equal(buildSha("dev"), "", "dev 构建没有 sha");
+assert.equal(buildSha(undefined), "");
+
+const ok = { targetSha: "f4148e95abcdef", buildSha: "f4148e95-mx4qnz7q", distExists: true, stashPending: false };
+assert.match(noChangeHit(ok), /f4148e95/, "目标 sha 就是正在跑的 sha：跳过");
+assert.equal(noChangeHit({ ...ok, targetSha: "abcdef12" }), null, "目标与在跑的不同：要编译");
+assert.equal(noChangeHit({ ...ok, distExists: false }), null, "dist 没了就不能算「已是最新」");
+assert.equal(noChangeHit({ ...ok, stashPending: true }), null, "本地还留着上一轮的 stash：不短路");
+assert.equal(noChangeHit({ ...ok, buildSha: "dev" }), null, "dev 构建不算任何提交");
+assert.equal(noChangeHit({ ...ok, targetSha: "" }), null, "不知道目标 sha 就不猜");
+
+// ------------------------------------------------- ⑫ 按改动文件决定编哪几个包
+
+assert.equal(changedPackages([]).full, true, "空 diff 说明不了什么，交给调用方（它不会走到这里）");
+assert.deepEqual(changedPackages(["web/src/app.ts"]), { full: false, packages: ["web"], why: "web" });
+assert.deepEqual(
+  changedPackages(["web\\src\\app.ts", "bridge/src/hotdeploy.ts"]),
+  { full: false, packages: ["bridge", "web"], why: "bridge, web" },
+  "Windows 分隔符也要认；结果按固定顺序",
+);
+assert.deepEqual(changedPackages(["peer/src/http.ts"]).packages, ["peer"]);
+assert.equal(changedPackages(["package-lock.json"]).full, true, "根锁文件变了：依赖可能整体变了");
+assert.equal(changedPackages(["package.json"]).full, true);
+assert.equal(changedPackages(["scripts/build.mjs"]).full, true, "构建脚本自己变了");
+assert.equal(changedPackages(["README.md"]).full, true, "落到包外面又不认识的文件：宁可全量");
+assert.deepEqual(changedPackages(["web/package-lock.json"]).packages, ["web"], "包自己的锁只影响它自己");
+assert.deepEqual(changedPackages(["bridge/tsconfig.json"]).packages, ["bridge"], "包的 tsconfig 只影响它自己");
+
+// worker 真的用上了这些（源码守卫）：跳包要传 --only，短路要在 stash 之前。
+assert.ok(/--only/.test(workerSrc), "worker 要把选中的包传给 build.mjs");
+assert.ok(
+  workerSrc.indexOf("noChangeHit(") > 0 && workerSrc.indexOf("noChangeHit(") < workerSrc.indexOf("stashPush("),
+  "「已是最新」的判断要在 stash 之前，否则省的只是编译那一段",
+);
+assert.ok(/\.\.\.changedPackages\(|changedPackages\(/.test(workerSrc), "worker 要按改动文件选包");
+
 console.log("hotdeploy-unit: ok");

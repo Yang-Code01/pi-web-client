@@ -55,6 +55,8 @@ export interface RunState {
   branch?: string;
   step?: number;
   phase?: "running" | "ok" | "fail";
+  /** 这一轮的实际结果：`ok` 部署并换了进程；`nochange` 目标提交已经在跑（什么都没动，但算成功）。 */
+  result?: string;
   startedAt?: string;
   finishedAt?: string | null;
   fromBranch?: string;
