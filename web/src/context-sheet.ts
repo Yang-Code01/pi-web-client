@@ -43,6 +43,8 @@ export function validatePolicyDraft(compact: number | null, handoff: number | nu
 }
 
 export interface ContextHost {
+  /** 在 App 上：frames.ts 的 applyFrame 把 App 当 FrameView 直接写它（ctxlog 帧）。 */
+  readonly ctxLogs: Map<string, CtxLine[]>;
   send(msg: unknown): void;
   closeSheet: () => void;
   readonly currentId: string | null;
@@ -71,9 +73,6 @@ export class ContextSheet {
 
   /** #484：交接进行到哪一步（interrupting/writing/forking/starting），子弹窗据此显示状态。 */
   handoffPhase: string | null = null;
-
-  /** #384：当前会话的组成日志（ctxlog 消息累积），面板数据源。 */
-  private ctxLogs = new Map<string, CtxLine[]>();
 
   /** #384：Context 面板实例；关闭 sheet 时一起丢掉，展开状态不跨会话。 */
   contextPanel: ContextPanel | null = null;
@@ -416,7 +415,7 @@ export class ContextSheet {
 
   /** 面板需要的全部数据：ctxlog + 当前会话的 provider 计量 + 预算。 */
   private contextPanelData(): ContextPanelData {
-    const lines = this.host.currentId ? (this.ctxLogs.get(this.host.currentId) ?? []) : [];
+    const lines = this.host.currentId ? (this.host.ctxLogs.get(this.host.currentId) ?? []) : [];
     return {
       lines,
       contextWindow: this.host.usage.contextWindow,

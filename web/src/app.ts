@@ -67,7 +67,7 @@ import { isPanelTabVisible } from "./panel-tabs.ts";
 import { defaultWorkflowState, evidenceChanged, mergeEvidence, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowProgress, type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
 import { mergeWorkflows, type SourcedWorkflow, type WorkflowOrigin } from "./workflow-edit.ts";
-import { type CtxPolicy } from "./context.ts";
+import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
 import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
 import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
@@ -334,6 +334,8 @@ export class App {
   /** #484：旧会话顶部的「已交给新会话」条（平时 hidden）。 */
   private handoffBannerEl: HTMLElement | null = null;
   /** context-sheet.ts */
+  /** #384：当前会话的组成日志（ctxlog 消息累积），面板数据源。留在 App：applyFrame 把 App 当 FrameView 直接写它。 */
+  private ctxLogs = new Map<string, CtxLine[]>();
   private readonly ctxSheet = new ContextSheet(this.hostContextSheet());
 
   private hostContextSheet(): ContextHost {
@@ -341,6 +343,7 @@ export class App {
     const app = this;
     return {
       send: (msg) => this.socket.send(msg),
+      get ctxLogs() { return app.ctxLogs; },
       closeSheet: (...a) => this.closeSheet(...a),
       get currentId() { return app.currentId; },
       flashToast: (...a) => this.flashToast(...a),
