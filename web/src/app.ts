@@ -6,7 +6,7 @@ import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
 import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan, type CommandItem } from "./commands.ts";
 import { documentTitle } from "./window-title.ts";
-import { applyFrame, lostAskHere, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
+import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import { copilotFromFrame, creditsToUsd, formatAge, formatCredits, formatReset, isMixed, usedPercent, type CopilotView } from "./copilot.ts";
 import { fileNameOf, hasPathToken, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
@@ -18,18 +18,16 @@ import { openFileSearch, type FileSearchHandle } from "./filesearch.ts";
 import { openModalShell } from "./modalshell.ts";
 import { openThinkDialog, type ThinkDialogHandle } from "./thinkdialog.ts";
 import { hasThinkingText } from "./thinktext.ts";
-import { HL_MAX_BYTES, highlightFragment, langOf } from "./highlight.ts";
+import { highlightFragment, langOf } from "./highlight.ts";
 import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingImage } from "./images.ts";
 import { flyImagesToBadge } from "./pastefly.ts";
-import { cardPieces } from "./ask-text.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
-import { guessTrLang, openSyncReview, openTrPicker, paintTranslate, resolveTrModel, trElapsed, trNote, trPendingHead, type TrAct, type TrView } from "./translateview.ts";
+import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
-import { previewTargetOf } from "./ask-preview.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
 import { BROWSER_OPS_DEFAULTS, BROWSER_TOOL_PATTERNS, browserOpsView, foldedSteps, markKeyword, type BrowserOpCard, type BrowserOpStep, type BrowserOpsSummary, type BrowserOpsThresholds } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
@@ -46,7 +44,6 @@ import type { MailConfirmFrame } from "./mail-shared.ts";
 import { NotesSheet, type NotesHost } from "./notesheet.ts";
 import { openSysmanage } from "./sysmanage.ts";
 import { queueWhatsnew } from "./whatsnew.ts";
-import { renderLogHead, renderLogPage, type SelfLog } from "./changelog.ts";
 import { openHotdeploy } from "./hotdeploy.ts";
 import { BranchSheet } from "./branchsheet.ts";
 import { ReposSheet } from "./repossheet.ts";
@@ -72,30 +69,18 @@ import { Socket } from "./ws.ts";
 import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
 import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
-import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabRenameBox, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
+import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
 import { armFocus, consumeFocus, type PendingFocusState } from "./focusfollow.ts";
 import { openWsMenu, type WsMenuHandle } from "./wsmenu.ts";
 import { stickMenu } from "./menuplace.ts";
 import { newerTunnel } from "./tunnel-snapshot.ts";
-import {
-  WS_NAME_MAX,
-  cleanDirPath,
-  dirBaseName,
-  dropBlocker,
-  dropHint,
-  hasRowMembership,
-  renameIntent,
-  wsCreateAction,
-  wsNeighborsAfterDrop,
-  workspaceDeleteReason,
-  type DirResolution,
-} from "./wsmanage.ts";
-import { hitTest, keyMovePlan, keyShiftIndex, moveTo, planDrop, type DropHit } from "./drag.ts";
-import type { AskAnswer, AskQuestion, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import { WS_NAME_MAX, cleanDirPath, dirBaseName, dropBlocker, dropHint, hasRowMembership, wsCreateAction, wsNeighborsAfterDrop, workspaceDeleteReason, type DirResolution } from "./wsmanage.ts";
+import { moveTo } from "./drag.ts";
+import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
-import { appZoom, escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
+import { escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet, wfT } from "./workflow-graph-sheet.ts";
@@ -111,8 +96,7 @@ import {
   type SettingSource,
   type SettingsJson,
 } from "./settings-matrix.ts";
-import { paintSubagentsPage, type SubagentScan } from "./subagents.ts";
-import type { AcpDelegatePatch, AcpDelegateView } from "./subagents-acp.ts";
+import { type SubagentScan } from "./subagents.ts";
 import { applyLang, errText, fmtDate, fmtNum, fmtTime, type Lang } from "./i18n/index.ts";
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
@@ -125,6 +109,18 @@ import { SkillStore, type SkillStoreHost } from "./skill-store.ts";
 import { ReviewPanel, type ReviewHost } from "./review-panel.ts";
 import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from "./ext-manager.ts";
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
+import { AskDock, type AskDockHost } from "./ask-dock.ts";
+import { WsTree, type WsTreeHost } from "./ws-tree.ts";
+import { type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
+import { MAX_EDIT_BYTES } from "./file-editor.ts";
+import { FileEditor, type FileEditorHost } from "./file-editor.ts";
+import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
+import { SubagentsPage, type SubagentsHost } from "./settings-subagents.ts";
+import { type SettingsView } from "./settings-view.ts";
+import { resolveFromRoot } from "./settings-changelog.ts";
+import { ChangelogPage, type ChangelogHost } from "./settings-changelog.ts";
+import { SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -177,20 +173,6 @@ type QueueFocus = {
 
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
-/// `/api/changelog?scope=self` 的回包：`log` / `repo` 是 D195 后来由桥端结构化解析出来的，
-/// 旧桥只给 `text`（markdown），没有前两项就退回 markdown 画法。
-interface selfChangelogOut {
-  version?: string;
-  branch?: string;
-  commit?: string;
-  root?: string;
-  text?: string;
-  log?: SelfLog;
-  repo?: { owner: string; name: string } | null;
-  whatsnewSeen?: string;
-  whatsnewEnabled?: boolean;
-}
 
 interface ExecChildState {
   items: Item[];
@@ -407,9 +389,56 @@ export class App {
    */
   private askAutoOpened = false;
   private askDockMuted = false;
-  /** 展开提问时写进 `--queue-w` 的宽度（答完还回去；用户中途拖过就不还了）。 */
-  private askWidth: string | null = null;
-  private askWidthBefore: string | null = null;
+  /** ask-dock.ts */
+  private readonly askDockUi = new AskDock(this.hostAskDock());
+
+  private hostAskDock(): AskDockHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get askAutoFolded() { return app.askAutoFolded; },
+      set askAutoFolded(v) { app.askAutoFolded = v; },
+      get askAutoOpened() { return app.askAutoOpened; },
+      set askAutoOpened(v) { app.askAutoOpened = v; },
+      get askDockMuted() { return app.askDockMuted; },
+      set askDockMuted(v) { app.askDockMuted = v; },
+      get askDrafts() { return app.askDrafts; },
+      get askFolded() { return app.askFolded; },
+      set askFolded(v) { app.askFolded = v; },
+      get askLost() { return app.askLost; },
+      set askLost(v) { app.askLost = v; },
+      get asks() { return app.asks; },
+      set asks(v) { app.asks = v; },
+      get chat() { return app.chat; },
+      get collapsed() { return app.collapsed; },
+      compact: (...a) => this.compact(...a),
+      composerPlaceholder: (...a) => this.composerPlaceholder(...a),
+      get composerText() { return app.composerText; },
+      set composerText(v) { app.composerText = v; },
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      get fails() { return app.fails; },
+      fillHintStatus: (...a) => this.fillHintStatus(...a),
+      fitComposer: (...a) => this.fitComposer(...a),
+      frameView: (...a) => this.frameView(...a),
+      go: (...a) => this.go(...a),
+      get lastAnsweredAsk() { return app.lastAnsweredAsk; },
+      set lastAnsweredAsk(v) { app.lastAnsweredAsk = v; },
+      noteDraft: (...a) => this.noteDraft(...a),
+      openPreview: (...a) => this.openPreview(...a),
+      renderPanes: (...a) => this.renderPanes(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      renderTabs: (...a) => this.renderTabs(...a),
+      renderTop: (...a) => this.renderTop(...a),
+      syncWorkflowHint: (...a) => this.syncWorkflowHint(...a),
+      get textarea() { return app.textarea; },
+      uiScale: (...a) => this.uiScale(...a),
+      get viewer() { return app.viewer; },
+    };
+  }
+
   private connected = false;
   private tab: Tab = "sessions";
   private queueTab: QueueTab = readQueueTab();
@@ -703,31 +732,56 @@ export class App {
   private settingsOnlyOverrides = false;
   /** #212 子代理页：进 tab 时问一次盘的结果，以及这一页自己的 scope（不是第三个 settings scope）。 */
   private subagentsScan: SubagentScan | null = null;
-  private subagentsScanFor = "";
-  private subagentsScope: "global" | "project" = "global";
-  /**
-   * #215 acp_delegate 那一半：写的是 billion-context 的配置文件，与上面 settingsView 无关。
-   * `subagentsAcpLoadError` 是「连文件都没读到」（RPC 自己失败），与回包里的 `view.error`
-   * （文件读不懂）分开存，前者时整片只剩错误 + 重试。
-   */
-  private subagentsAcp: AcpDelegateView | null = null;
-  private subagentsAcpLoadError: { path: string; message: string } | null = null;
-  private subagentsAcpSaveError: string | null = null;
-  private subagentsAcpSaving = false;
+  /** settings-subagents.ts */
+  private readonly subagentsPage = new SubagentsPage(this.hostSubagentsPage());
+
+  private hostSubagentsPage(): SubagentsHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get deps() { return app.deps; },
+      get depsAt() { return app.depsAt; },
+      get depsLoading() { return app.depsLoading; },
+      loadDeps: (...a) => this.loadDeps(...a),
+      get models() { return app.models; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      paintSettingsJson: (...a) => this.paintSettingsJson(...a),
+      get session() { return app.session; },
+      get settingsView() { return app.settingsView; },
+      get subagentsScan() { return app.subagentsScan; },
+      set subagentsScan(v) { app.subagentsScan = v; },
+      flashSettings: (...a) => this.flashSettings(...a),
+      sheetKind: () => this.sheetKind,
+      settingsTab: () => this.settingsTab,
+    };
+  }
+
   /**
    * D161: 设置面板底部那块「把现有会话也改掉」。`permDefaultsFor` 是已经问过桥的 cwd key
    * （空串 = 全局页），这样重绘不会一直重问同一个问题。
    */
   private permDefaults: { cwd: string | null; mode: string; source: string; path: string | null; total: number } | null = null;
   private permDefaultsFor: string | null = null;
-  /** `#89` 口令页：桥报的那一份快照（null = 还没读到，或刚被别的页面改掉而作废）。 */
-  private passphraseView: PassphraseView | null = null;
-  /** 明文只写在 `••••••••` 和真值之间切，拷走值仍要过 `passphrase.get` 那道门。 */
-  private passphraseShown = false;
-  /** 输入框里的草稿；重画（回执、广播）不能把它抹掉。 */
-  private passphraseDraft = "";
-  /** 「随机生成一个」刚给的候选值（同一个字符串也在草稿里），用来让人先看清再保存。 */
-  private passphraseFresh: string | null = null;
+  /** settings-passphrase.ts */
+  private readonly passphrasePage = new PassphrasePage(this.hostPassphrasePage());
+
+  private hostPassphrasePage(): PassphraseHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      flashSettings: (...a) => this.flashSettings(...a),
+      get me() { return app.me; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      get stepUntil() { return app.stepUntil; },
+      sheetKind: () => this.sheetKind,
+      settingsTab: () => this.settingsTab,
+    };
+  }
+
   /** D120 / #77：`runtime.stats` 的最后一帧；null = 还没问过（「读取中…」）。 */
   private runtimeStats: RuntimeStats | null = null;
   /** D120 / #80：「全部休眠」的最后一次回执（null = 这次打开面板还没按过）。 */
@@ -877,15 +931,48 @@ export class App {
   private wsRenameDraft = "";
   private wsRenameFocus = false;
   private wsRenameCaret: number | null = null;
-  /**
-   * #277 横条标签改名：浮层挂在 body 上（不进标签槽，不撑高整行），这里只留组 id 与输入框。
-   * `away` 是捕获阶段的 pointerdown：点浮层外面就等于提交。
-   */
-  private wsTabRename: { id: string; input: HTMLInputElement; away: (ev: PointerEvent) => void } | null = null;
+  /** ws-tree.ts */
+  private readonly wsTree = new WsTree(this.hostWsTree());
+
+  private hostWsTree(): WsTreeHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get dragId() { return app.dragId; },
+      set dragId(v) { app.dragId = v; },
+      get dragPool() { return app.dragPool; },
+      set dragPool(v) { app.dragPool = v; },
+      get dragScope() { return app.dragScope; },
+      get dropLine() { return app.dropLine; },
+      set dropLine(v) { app.dropLine = v; },
+      get els() { return app.els; },
+      expandWs: (...a) => this.expandWs(...a),
+      get filter() { return app.filter; },
+      flashToast: (...a) => this.flashToast(...a),
+      get manage() { return app.manage; },
+      set manage(v) { app.manage = v; },
+      matchesFilter: (...a) => this.matchesFilter(...a),
+      get pendingFocus() { return app.pendingFocus; },
+      set pendingFocus(v) { app.pendingFocus = v; },
+      projectNameOf: (...a) => this.projectNameOf(...a),
+      renderSessions: (...a) => this.renderSessions(...a),
+      get sessions() { return app.sessions; },
+      get workspaces() { return app.workspaces; },
+      get wsPopBody() { return app.wsPopBody; },
+      get wsRenameDraft() { return app.wsRenameDraft; },
+      set wsRenameDraft(v) { app.wsRenameDraft = v; },
+      get wsRenameFocus() { return app.wsRenameFocus; },
+      set wsRenameFocus(v) { app.wsRenameFocus = v; },
+      get wsRenameId() { return app.wsRenameId; },
+      set wsRenameId(v) { app.wsRenameId = v; },
+      socketStatus: () => this.socket.status,
+    };
+  }
+
   /** #277 两下规则：上一次点击落在哪颗、什么时候；第二下落在同一颗且够快才进编辑。 */
   private tabClickLast: { id: string; at: number } | null = null;
-  /** #277 桥不回声：发出改名后等下一份快照确认；名字没变回来就说一声（原值本来就没被改过）。 */
-  private wsRenameAck: { id: string; name: string; timer: number } | null = null;
   /** 组头的 ⋯ 菜单最多一张；树重画前先关掉它（锚点要被换掉）。 */
   private wsMenu: WsMenuHandle | null = null;
   /** 点了「新建工作区」：等桥把新组广播回来，就立刻进改名态（组的 id 只有桥知道）。 */
@@ -1076,7 +1163,6 @@ export class App {
   /** #99：那条 2px 落点线 + 拖动时才出现的「放回工程」落点，以及拖动期间挂上的 Esc / blur 监听。 */
   private dropLine: HTMLElement | null = null;
   private dragPool: HTMLElement | null = null;
-  private dragCleanup: (() => void) | null = null;
   /** #102 键盘等价的焦点跟随：Alt+方向键 / 折叠组之后，重画完把焦点还给那张卡 / 那个组头。
    *  pending 带消费预算（见 `focusfollow.ts`）：一次键盘动作连来的几条重画各还一次，预算见底即清，
    *  之后的普通重画（改名、收推送…）不再抢焦点。 */
@@ -1087,6 +1173,8 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
+    this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
@@ -1095,12 +1183,12 @@ export class App {
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
-    this.loadAskDrafts();
+    this.askDockUi.loadAskDrafts();
     this.build();
     this.wire();
     // A pending question card in the transcript jumps to the composer panel; the card itself has
     // no reference to the app and must not gain one.
-    window.addEventListener("pi-ask-open", () => this.focusAsk());
+    window.addEventListener("pi-ask-open", () => this.askDockUi.focusAsk());
     window.addEventListener("pagehide", () => this.noteDraft());
     window.addEventListener("pi-preview", (ev) => {
       const path = (ev as CustomEvent<{ path?: string }>).detail?.path;
@@ -1507,8 +1595,8 @@ export class App {
     // 只负责转发：这一页还认不认（`before` 是不是当前 `topId`）由 ChatView 自己判断。
     this.chat.onLoadOlder = (before) => this.socket.send({ type: "history.before", sessionId: this.currentId, before });
     // D190: 折叠态的提问条 —— 上滑读历史就收成一行，回到底部再展开。
-    this.chat.onScrollUp = () => this.foldAskForReading();
-    this.chat.onSettleBottom = () => this.unfoldAskAtBottom();
+    this.chat.onScrollUp = () => this.askDockUi.foldAskForReading();
+    this.chat.onSettleBottom = () => this.askDockUi.unfoldAskAtBottom();
     this.wireGrip(gripL, "sessions");
     this.wireGrip(gripR, "queue");
   }
@@ -1732,7 +1820,7 @@ export class App {
     }
     this.renderPanes();
     this.renderTop();
-    if (side === "queue") this.renderAsks();
+    if (side === "queue") this.askDockUi.renderAsks();
   }
 
   private leftText(deadline: number): string {
@@ -1880,7 +1968,7 @@ export class App {
         paneFrame = 0;
         this.syncCompact();
         this.renderPanes();
-        this.syncViewerBesideAsk();
+        this.askDockUi.syncViewerBesideAsk();
         // #316: the composer's cap switched between half and 40% of the pane. A width-only change
         // does not resize the pane, so the pane's ResizeObserver never fires and the box would keep
         // the old cap.
@@ -1888,7 +1976,7 @@ export class App {
         // 顶栏布局跟着壳 / 紧凑模式变；虽已没有「宽度决定默认」的规则，重算一次仍是最省心的。
         this.paintChrome();
         // 右栏宽度是按布局宽算的 px（D189），跨过断点或改窗口大小都得重算。
-        if (this.asks.length) this.syncAskDock();
+        if (this.asks.length) this.askDockUi.syncAskDock();
       });
     });
     this.renderAll();
@@ -1939,7 +2027,7 @@ export class App {
   }
 
   private persistDrafts(): void {
-    this.saveAskDrafts();
+    this.askDockUi.saveAskDrafts();
     // Text + paste blocks only: pasted images are too big for localStorage and are kept in memory for this tab.
     const keep = [...this.drafts]
       .filter(([, d]) => d.text.trim() || d.pastes.length)
@@ -2043,7 +2131,7 @@ export class App {
         this.renderApprovals();
         break;
       case "asks":
-        this.renderAsks();
+        this.askDockUi.renderAsks();
         break;
       case "queue":
         this.renderQueue();
@@ -2541,7 +2629,7 @@ export class App {
         // ctx.ui.setEditorText: the extension replaces what is in the editor, like in the terminal.
         if (msg.sessionId !== this.currentId) break;
         this.composerText = "";
-        this.putInComposer(String(msg.text ?? ""));
+        this.askDockUi.putInComposer(String(msg.text ?? ""));
         break;
       }
       case "settings": {
@@ -2581,34 +2669,6 @@ export class App {
         if (this.sheetKind === "settings") this.paintSettings();
         break;
       }
-      // ---------------------------------------------------------------- 口令（#89）
-      case "passphrase":
-        this.passphraseView = { value: typeof msg.value === "string" ? msg.value : null, dir: String(msg.dir ?? "") };
-        this.passphraseShown = false;
-        if (msg.saved === true) {
-          this.passphraseDraft = "";
-          this.passphraseFresh = null;
-          // 已登录的设备不会被踢：cookie 用另一把 secret 签名，改口令只让旧口令进不来。
-          this.flashSettings(tr("已保存：旧口令立刻失效，已经登录的浏览器不用重新登录。"));
-        }
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") this.paintSettings();
-        break;
-      case "passphrase.suggest":
-        this.passphraseFresh = String(msg.value ?? "");
-        this.passphraseDraft = this.passphraseFresh;
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") this.paintSettings();
-        break;
-      case "passphrase.changed":
-        // 只收到「变了」：明文得按各自的 step-up 门槛重新取，不能从广播里白拿。
-        this.passphraseView = null;
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") {
-          this.askPassphrase();
-          this.paintSettings();
-        }
-        break;
-      case "passphrase.error":
-        this.flashSettings(String(msg.message ?? tr("保存失败")), true);
-        break;
       case "attendance.reminder":
         this.showAttendanceReminder(String(msg.title ?? tr("加班申请提醒")), String(msg.body ?? ""), String(msg.tag ?? ""));
         break;
@@ -2893,46 +2953,6 @@ export class App {
       case "settings.error":
         this.flashSettings(String(msg.message ?? tr("保存失败")), true);
         break;
-      // ------------------------------------------------------- 子代理扫盘（#212）
-      case "subagents.agents": {
-        // 只接当前会话 cwd 的那份：慢回答不能把这一页换成别的项目的扫描结果。
-        const scan = msg as SubagentScan;
-        if ((scan.cwd ?? "") !== (this.session?.cwd ?? "")) break;
-        this.subagentsScan = scan;
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
-      case "subagents.acp": {
-        this.subagentsAcp = {
-          path: String(msg.path ?? ""),
-          exists: Boolean(msg.exists),
-          error: msg.error == null ? null : String(msg.error),
-          config: (msg.config ?? { enabled: null, maxDepth: null, maxConcurrent: null, thinkingLevel: null }) as AcpDelegateView["config"],
-          neverPreserveRecentTools: Array.isArray(msg.neverPreserveRecentTools) ? msg.neverPreserveRecentTools.map(String) : null,
-        };
-        this.subagentsAcpLoadError = null;
-        this.subagentsAcpSaving = false;
-        this.subagentsAcpSaveError = null;
-        if (msg.saved === "thinkingFix") {
-          this.flashSettings(
-            this.subagentsAcp.neverPreserveRecentTools?.length === 0
-              ? tr("绕法已应用：下一次压缩起生效，不用重启")
-              : tr("绕法已撤销，回到 billion-context 的默认"),
-          );
-        } else if (msg.saved) this.flashSettings(tr("acp_delegate 已保存（写的是 billion-context 的配置文件，对新会话生效）"));
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
-      case "subagents.acp.error": {
-        const path = String(msg.path ?? "");
-        const message = String(msg.message ?? tr("读不了这个文件"));
-        // 还没拿到任何视图 = 读就失败了，整片给错误 + 重试；已经有视图 = 刚保存失败，保住表单内容。
-        if (!this.subagentsAcp) this.subagentsAcpLoadError = { path, message };
-        else this.subagentsAcpSaveError = message;
-        this.subagentsAcpSaving = false;
-        if (this.sheetKind === "settings" && this.settingsTab === "subagents") this.paintSettings();
-        break;
-      }
       case "trust": {
         if (this.session && msg.cwd === this.session.cwd) this.trust = (msg.trust as TrustState) ?? null;
         if (msg.saved) this.flashSettings(tr("信任决定已保存（写在 trust.json，终端里的 pi 也认）"));
@@ -2954,7 +2974,7 @@ export class App {
         if (!id) break;
         this.closeSheet();
         this.openSession(id);
-        if (typeof msg.text === "string" && msg.text.trim()) this.putInComposer(msg.text);
+        if (typeof msg.text === "string" && msg.text.trim()) this.askDockUi.putInComposer(msg.text);
         // Said once the new session's snapshot is in: the snapshot resets the transcript.
         this.afterOpen = {
           id,
@@ -2966,7 +2986,7 @@ export class App {
         // Stop cleared pi's queue (#9): like the terminal's Esc, the unsent text comes back to the editor.
         if (msg.sessionId !== this.currentId) break;
         const texts = Array.isArray(msg.texts) ? msg.texts.map(String).filter((t: string) => t.trim()) : [];
-        if (texts.length) this.putInComposer(texts.join("\n\n"));
+        if (texts.length) this.askDockUi.putInComposer(texts.join("\n\n"));
         break;
       }
       // 帧表：运行状态。见 web/src/frames.ts 的 pi.status —— 改字段、算重画都搬过去了。
@@ -2995,7 +3015,7 @@ export class App {
         const orderBefore = this.wsGroupOrder();
         this.workspaces = (msg.workspace as WorkspaceState) ?? { groups: [], overrides: {}, keys: {} };
         // #277：改名发出后等的那份快照到了 —— 名字对上 / 组没了在这里收尾。
-        this.settleWsRename();
+        this.wsTree.settleWsRename();
         // #100：刚点的「新建工作区」回来了 —— 空组已经进树，接着让人给它起个名字。
         if (this.wsCreatePending) {
           const born = this.workspaces.groups.find((g) => g.manual && !before.has(g.id));
@@ -3415,7 +3435,7 @@ export class App {
     const pasted = this.pastes.map((p) => (p.text.trim() ? p.text : "")).filter(Boolean);
     const text = [...pasted, typed].filter(Boolean).join("\n\n");
     if (!text && !this.images.length) return;
-    if (typed && !pasted.length && !this.images.length && this.answerFromComposer(typed)) return;
+    if (typed && !pasted.length && !this.images.length && this.askDockUi.answerFromComposer(typed)) return;
     if (typed && !pasted.length && !this.images.length && this.runBuiltinCommand(typed)) return;
     // `/skill:<name>` at the head of what pi receives is exactly what pi expands (agent-session
     // `_expandSkillCommand`), no matter which entry point produced it: the palette, the `/` menu,
@@ -4894,7 +4914,7 @@ export class App {
     this.renderSessions();
     this.renderChat();
     this.renderApprovals();
-    this.renderAsks();
+    this.askDockUi.renderAsks();
     this.renderQueue();
     this.renderPanes();
     this.renderTabs();
@@ -5128,8 +5148,8 @@ export class App {
     host.append(this.wsCreateRow());
     if (tree.archived.length) host.append(this.sessionSection("archived", tr("已归档"), this.archivedOpen ? tree.archived : []));
     // 「放回工程」只在拖动时出现；socket 推送顺手重画一次也不会把它弄丢。
-    if (this.dragId) this.showPool(this.dragId);
-    this.wireTreeDrops(host);
+    if (this.dragId) this.wsTree.showPool(this.dragId);
+    this.wsTree.wireTreeDrops(host);
     this.renameFocus = false;
     this.wsRenameFocus = false;
     // #102：键盘动作（Alt+方向键、折叠）换掉的 DOM 到此全部就位，把焦点还给该在的地方。
@@ -5482,14 +5502,14 @@ export class App {
         ev.stopPropagation();
         if (ev.key === "Enter") {
           ev.preventDefault();
-          this.commitWsRename();
+          this.wsTree.commitWsRename();
         } else if (ev.key === "Escape") {
           ev.preventDefault();
-          this.cancelWsRename();
+          this.wsTree.cancelWsRename();
         }
       };
       field.onblur = () => {
-        if (this.wsRenameId === group.id) this.commitWsRename();
+        if (this.wsRenameId === group.id) this.wsTree.commitWsRename();
       };
       if (this.wsRenameFocus || this.wsRenameCaret != null) {
         const at = this.wsRenameFocus ? null : this.wsRenameCaret;
@@ -5590,7 +5610,7 @@ export class App {
           : undefined,
       // #279：有会话（包括归档会话）时说明删除效果；空组不需要多一行提示。
       dropHint: info && this.sessions.some((s) => wsOf(s, this.workspaces, s.ws)?.id === group.id) ? dropHint(info) : undefined,
-      onRename: () => this.startWsRename(group.id),
+      onRename: () => this.wsTree.startWsRename(group.id),
       onFront: () => this.moveWsToFront(group.id),
       onDrop: () => this.dropWs(group.id),
     });
@@ -5633,168 +5653,6 @@ export class App {
     const next = moveToFront(this.wsGroupOrder(), id);
     if (!next) return;
     this.act(() => this.socket.send({ type: "manage", action: "ws.tabs", order: next }));
-  }
-
-  private startWsRename(id: string): void {
-    this.wsRenameId = id;
-    this.wsRenameDraft = this.workspaces.groups.find((g) => g.id === id)?.name ?? "";
-    this.wsRenameFocus = true;
-    // 收起的组里改不了名：先展开再画输入框。
-    this.expandWs(id);
-    this.renderSessions();
-  }
-
-  private cancelWsRename(): void {
-    this.wsRenameId = null;
-    this.wsRenameDraft = "";
-    this.renderSessions();
-  }
-
-  /** 提交组名：空串 = 恢复成目录名（桥那边存空，显示时由 buildTree 回落）。名字没变就一个字都不发。 */
-  private commitWsRename(): void {
-    const id = this.wsRenameId;
-    if (!id) return;
-    const draft = this.wsRenameDraft;
-    this.wsRenameId = null;
-    this.wsRenameDraft = "";
-    this.renderSessions();
-    this.sendWsRename(id, draft);
-  }
-
-  /**
-   * #277 左栏组头与横条浮层共用这一条改名提交：空串回落目录名、同名不发。
-   *
-   * 桥的 `ws.rename` 没有失败回执 —— 组不在了它只是不写、照样广播。页面这边能看见的拒绝有两种：
-   * 发之前组已经没了，和发之后下一份快照里名字还是旧的。两种都提示并保留原值（页面从不先改名字，
-   * 快照才是唯一来源）。等确认的那段时间里名字要是先被别的客户端改了，也算没存下。
-   */
-  private sendWsRename(id: string, draft: string): void {
-    const group = this.workspaces.groups.find((g) => g.id === id);
-    if (!group) {
-      this.flashToast(tr("这个工作区不在了，名字没改"), true, 4000);
-      return;
-    }
-    const next = renameIntent(group.name, draft);
-    if (next == null) return;
-    this.act(() => {
-      if (this.socket.status !== "open") {
-        this.flashToast(tr("改名没存下 · 还是原来的名字"), true, 4000);
-        return;
-      }
-      this.expectWsRename(id, next);
-      this.socket.send({ type: "manage", action: "ws.rename", id, name: next });
-    });
-  }
-
-  /** 发出改名后盯着下一份快照；1.5 秒还没见到新名字就按「桥没收下」处理。 */
-  private expectWsRename(id: string, name: string): void {
-    if (this.wsRenameAck) window.clearTimeout(this.wsRenameAck.timer);
-    const timer = window.setTimeout(() => {
-      const ack = this.wsRenameAck;
-      if (!ack || ack.id !== id || ack.name !== name) return;
-      this.wsRenameAck = null;
-      const group = this.workspaces.groups.find((g) => g.id === id);
-      if (!group) this.flashToast(tr("这个工作区不在了，名字没改"), true, 4000);
-      else if (group.name !== name) this.flashToast(tr("改名没存下 · 还是原来的名字"), true, 4000);
-    }, 1500);
-    this.wsRenameAck = { id, name, timer };
-  }
-
-  /** 每份工作区快照都过一眼：名字对上了就撤销确认计时；组没了就当场提示。 */
-  private settleWsRename(): void {
-    const ack = this.wsRenameAck;
-    if (!ack) return;
-    const group = this.workspaces.groups.find((g) => g.id === ack.id);
-    if (!group) {
-      window.clearTimeout(ack.timer);
-      this.wsRenameAck = null;
-      this.flashToast(tr("这个工作区不在了，名字没改"), true, 4000);
-    } else if (group.name === ack.name) {
-      window.clearTimeout(ack.timer);
-      this.wsRenameAck = null;
-    }
-  }
-
-  /**
-   * #277 横条标签双击改名：浮层是挂进 #app 的 fixed 输入框，锚在标签的视口矩形上（`tabRenameBox()`），
-   * 不插进 `.ws-tabs`，所以不会把整行撑高或推走；窄窗口由几何函数夹回视口。
-   *
-   * 双击非当前组时第一下只切组（见 `tab.onclick` 的两下判断），第二下才进编辑 ——
-   * 浮层出现时组已经切过去了。
-   */
-  private startWsTabRename(group: TreeGroup<SessionState>): void {
-    this.cancelWsTabRename();
-    const raw = this.workspaces.groups.find((g) => g.id === group.id)?.name ?? "";
-    const input = markSurface(el("input", "rename-input ws-tab-rename-input") as HTMLInputElement, "paper");
-    input.value = raw;
-    // 还没起名的组：输入框留空，占位显示目录名，和左栏改名的手感一致。
-    input.placeholder = group.name;
-    input.spellcheck = false;
-    input.autocomplete = "off";
-    input.maxLength = WS_NAME_MAX;
-    input.setAttribute("aria-label", tr("工作区名（留空就恢复成目录名）"));
-    input.onkeydown = (ev) => {
-      ev.stopPropagation();
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        this.commitWsTabRename();
-      } else if (ev.key === "Escape") {
-        ev.preventDefault();
-        this.cancelWsTabRename();
-      }
-    };
-    input.onblur = () => {
-      if (this.wsTabRename?.input === input) this.commitWsTabRename();
-    };
-    const away = (ev: PointerEvent) => {
-      if (ev.target === input) return;
-      this.commitWsTabRename();
-    };
-    this.wsTabRename = { id: group.id, input, away };
-    mountOverlay(input);
-    // 捕获阶段：点标签 / 左栏 / 空白都先提交，再让那一下自己的点击继续走。
-    document.addEventListener("pointerdown", away, true);
-    this.placeWsTabRename();
-    queueMicrotask(() => {
-      input.focus();
-      input.select();
-    });
-  }
-
-  /** 只拆浮层，不提交（Esc / 组没了 / 换一颗标签时用）。 */
-  private cancelWsTabRename(): void {
-    const st = this.wsTabRename;
-    if (!st) return;
-    this.wsTabRename = null;
-    document.removeEventListener("pointerdown", st.away, true);
-    st.input.remove();
-  }
-
-  /** Enter / 点别处 / 失焦：先拆浮层，再走和左栏同一条提交。 */
-  private commitWsTabRename(): void {
-    const st = this.wsTabRename;
-    if (!st) return;
-    const draft = st.input.value;
-    this.cancelWsTabRename();
-    this.sendWsRename(st.id, draft);
-  }
-
-  /** 标签重画 / 窗口缩放之后重新贴一次；组或标签没了就收起浮层，不拿旧坐标硬撑。 */
-  private placeWsTabRename(): void {
-    const st = this.wsTabRename;
-    if (!st) return;
-    const tabs = this.els.wsTabs;
-    const tab = tabs ? [...tabs.querySelectorAll<HTMLElement>(".ws-tab")].find((n) => n.dataset.ws === st.id) : null;
-    if (!tab || !this.workspaces.groups.some((g) => g.id === st.id)) {
-      this.cancelWsTabRename();
-      return;
-    }
-    const box = tabRenameBox(tab.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight });
-    // 挂进 #app 后要按 zoom 换算：`tabRenameBox()` 给的是视觉 px。
-    const z = appZoom();
-    st.input.style.left = `${box.left / z}px`;
-    st.input.style.top = `${box.top / z}px`;
-    st.input.style.width = `${box.width / z}px`;
   }
 
   private dropWs(id: string): void {
@@ -6101,7 +5959,7 @@ export class App {
           // 全局 Alt+←/→ 是预览的后退 / 前进（D63）：卡片上的组间搬运要拦在它前面。
           ev.preventDefault();
           ev.stopPropagation();
-          this.keyNudge(card, ev);
+          this.wsTree.keyNudge(card, ev);
           return;
         }
       }
@@ -6114,12 +5972,12 @@ export class App {
     if (!this.filter && !archived) {
       card.draggable = true;
       card.ondragstart = (ev) => {
-        this.beginDrag(s.id);
+        this.wsTree.beginDrag(s.id);
         card.classList.add("dragging");
         ev.dataTransfer?.setData("text/plain", s.id);
         if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
       };
-      card.ondragend = () => this.endDrag();
+      card.ondragend = () => this.wsTree.endDrag();
     }
 
     const row = el("div", "row");
@@ -6252,57 +6110,6 @@ export class App {
     return this.sessions.filter((s) => this.manage.archived.includes(s.id) && this.matchesFilter(s)).length;
   }
 
-  private dragNode(id: string): HTMLElement | null {
-    return this.els.sessList.querySelector<HTMLElement>(`.session-card[data-id="${id}"]`);
-  }
-
-  /** #99：拖动开始 —— 挂上「放回工程」落点 + Esc / 窗口失焦的清理。 */
-  private beginDrag(id: string): void {
-    this.dragId = id;
-    this.showPool(id);
-    this.dragCleanup?.();
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      // 拖动中的 Esc 只结束拖动，不往下传给弹层栈。
-      ev.preventDefault();
-      this.endDrag();
-    };
-    const onBlur = () => this.endDrag();
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("blur", onBlur);
-    this.dragCleanup = () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("blur", onBlur);
-      this.dragCleanup = null;
-    };
-  }
-
-  /** 拖完 / 取消 / 失焦：高亮、落点、监听全清掉；dragId 归零后松手不再动作。 */
-  private endDrag(): void {
-    this.dragId = null;
-    this.clearDropLine();
-    this.dragPool?.remove();
-    this.dragPool = null;
-    this.dragCleanup?.();
-    for (const node of (this.dragScope?.el ?? this.els.sessList).querySelectorAll(".dragging")) node.classList.remove("dragging");
-  }
-
-  /** 「放回工程」：只在拖动时出现 —— 拖到它上面 = 删掉 override，回到 cwd 推导。 */
-  private showPool(id: string): void {
-    if (this.dragPool) return;
-    const session = this.sessions.find((s) => s.id === id);
-    if (!session) return;
-    const pool = el("div", "ws-pool");
-    pool.append(el("span", "label", tr("放回工程")));
-    const name = this.projectNameOf(session);
-    pool.append(el("span", "sub", name ? tr("按 cwd 回到「{p1}」", { p1: name }) : tr("按 cwd 回到推导出来的组")));
-    const host = this.dropScope().el;
-    const archived = host.querySelector<HTMLElement>('.session-sec[data-sec="archived"]');
-    if (archived) host.insertBefore(pool, archived);
-    else host.append(pool);
-    this.dragPool = pool;
-  }
-
   /** 会话的 cwd 本来会落在哪个组（忽略 override）：给「放回工程」落点写目标名。 */
   private projectNameOf(session: SessionState): string {
     const cwd = normalizeWsPath(session.cwd ?? "");
@@ -6310,185 +6117,6 @@ export class App {
     const root = normalizeWsPath(this.workspaces.keys?.[cwd.toLowerCase()] ?? cwd);
     const id = root.toLowerCase();
     return (this.workspaces.groups ?? []).find((g) => g.id === id)?.name || "";
-  }
-
-  /**
-   * #98：拖动落点的「量尺」。默认是左栏那棵树；B 那张浮层开着时换成浮层 —— 组 / 段头 / 行的
-   * 类名不同，但量出来的 `DropHit` 与真正的落点判定（`hitTest()`）是同一份。
-   */
-  private dropScope(): { el: HTMLElement; group: string; head: string; item: string } {
-    return this.dragScope ?? { el: this.els.sessList, group: ".ws-sec", head: ".ws-head", item: ".session-card" };
-  }
-
-  /**
-   * #102：拖拽的键盘等价。卡片上 Alt+←/→ 搬到相邻组（发 `ws.move`，与指针跨组拖同一条路、
-   * 同一个 `planDrop()`），Alt+↑/↓ 组内换位（重排后发 `arrange`，与指针同组拖同一条路）。
-   * 到了边界（第一组的 ←、末组的 →、组顶 / 组底）就不动也不发；焦点由 renderSessions
-   * 末尾的 `consumePendingFocus()` 还给移动后的那张卡。
-   */
-  private keyNudge(card: HTMLElement, ev: KeyboardEvent): void {
-    const id = card.dataset.id ?? "";
-    if (!id) return;
-    const dir = ev.key === "ArrowRight" || ev.key === "ArrowDown" ? 1 : -1;
-    const sideways = ev.key === "ArrowLeft" || ev.key === "ArrowRight";
-    // 树序（buildTree 的输出序）就是组在左栏里的先后；现在开着浮层时卡片还没变，树还是那棵树。
-    const tree = buildTree(this.sessions, this.manage, this.workspaces, this.filter);
-    const wsIds = tree.groups.map((g) => g.id);
-    if (sideways) {
-      const plan = keyMovePlan(id, this.cardWs(id), wsIds, dir as -1 | 1);
-      if (!plan) return;
-      this.pendingFocus = armFocus("card", id);
-      this.act(() => this.socket.send({ type: "manage", action: "ws.move", ids: plan.ids, wsId: plan.wsId }));
-      return;
-    }
-    // 组内重排：先算出目标位，够不着（顶 / 底）就别折腾 DOM。
-    const section = card.closest<HTMLElement>(".ws-sec");
-    const cards = section?.querySelectorAll<HTMLElement>(".session-card");
-    if (!section || !cards) return;
-    const ids = [...cards].map((n) => n.dataset.id ?? "");
-    const at = ids.indexOf(id);
-    const to = keyShiftIndex(at, dir as -1 | 1, ids.length);
-    if (to == null) return;
-    // 与指针同组拖同一套：moveTo 重排（这段 DOM 直接摆），再 commitArrangement() 读 DOM 发 arrange。
-    const after = moveTo(ids, id, to);
-    for (const otherId of after) {
-      const other = Array.from(cards).find((n) => n.dataset.id === otherId);
-      if (other) section.querySelector(".session-cards")?.append(other);
-    }
-    this.pendingFocus = armFocus("card", id);
-    this.commitArrangement();
-  }
-
-  /** 一整块树（或浮层）接管 dragover / drop：落点判定交给 `hitTest()`（纯函数，单测在 `web/tests/drag-unit.mjs`）。 */
-  private wireTreeDrops(host: HTMLElement): void {
-    host.ondragover = (ev) => {
-      if (!this.dragId) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
-      this.paintDrop(this.hitAt(ev.clientY, host), host);
-    };
-    host.ondragleave = (ev) => {
-      if (!this.dragId) return;
-      // 在组与卡片之间移动也会冒 dragleave：只有真的离开树才清高亮。
-      const to = ev.relatedTarget as Node | null;
-      if (to && host.contains(to)) return;
-      this.clearDropLine();
-    };
-    host.ondrop = (ev) => this.onTreeDrop(ev, host);
-  }
-
-  private onTreeDrop(ev: DragEvent, host: HTMLElement): void {
-    const id = this.dragId;
-    if (!id) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const hit = this.hitAt(ev.clientY, host);
-    const fromWs = this.cardWs(id);
-    this.endDrag();
-    if (!hit) return;
-    const plan = planDrop(id, fromWs, hit);
-    if (plan.action === "move" || plan.action === "restore") {
-      // 跨组 / 放回工程都只发 ws.move：不重写 order，别的组的顺序一根手指都不碰。
-      this.act(() => this.socket.send({ type: "manage", action: "ws.move", ids: plan.ids, wsId: plan.wsId }));
-      return;
-    }
-    const node = this.dragNode(id);
-    const cards = node?.parentElement;
-    if (!node || !cards) return;
-    const nodes = new Map([...cards.querySelectorAll<HTMLElement>(".session-card")].map((n) => [n.dataset.id ?? "", n]));
-    // 组内重排：按落点插进去，再把这一组的新顺序读出来交给 arrange。
-    for (const otherId of moveTo([...nodes.keys()], id, plan.index)) {
-      const other = nodes.get(otherId);
-      if (other) cards.append(other);
-    }
-    this.commitArrangement();
-  }
-
-  private paintDrop(hit: DropHit | null, host: HTMLElement = this.els.sessList): void {
-    if (!hit) {
-      this.clearDropLine();
-      return;
-    }
-    // 落点线挂在「用户正在拖的那块」里：树的线不能画到浮层上（坐标是两套）。
-    if (this.dropLine && this.dropLine.parentElement !== host) this.clearDropLine();
-    let line = this.dropLine;
-    if (!line) {
-      line = el("div", "drop-line");
-      host.append(line);
-      this.dropLine = line;
-    }
-    line.style.top = `${Math.round(hit.line - host.getBoundingClientRect().top)}px`;
-    line.dataset.ws = hit.wsId;
-    line.dataset.index = String(hit.index);
-    line.dataset.pool = String(hit.pool);
-    line.title = hit.pool ? tr("放回工程") : "";
-    this.dragPool?.classList.toggle("over", hit.pool);
-  }
-
-  private clearDropLine(): void {
-    this.dropLine?.remove();
-    this.dropLine = null;
-    this.dragPool?.classList.remove("over");
-  }
-
-  /** 量一遍树：组、组里可见卡片（剔除拖动源自己）、「放回工程」。 */
-  private hitAt(clientY: number, host: HTMLElement = this.dropScope().el): DropHit | null {
-    const scope = this.dropScope();
-    const groups = [...host.querySelectorAll<HTMLElement>(scope.group)].map((sec) => {
-      const box = sec.getBoundingClientRect();
-      const head = sec.querySelector<HTMLElement>(scope.head);
-      const items = [...sec.querySelectorAll<HTMLElement>(scope.item)]
-        .filter((card) => card.dataset.id !== this.dragId)
-        .map((card) => {
-          const r = card.getBoundingClientRect();
-          return { id: card.dataset.id ?? "", top: r.top, bottom: r.bottom };
-        })
-        .filter((item) => item.bottom > item.top); // 收起的组：卡片量出来是 0 高，不算落点
-      return {
-        wsId: sec.dataset.ws ?? "",
-        top: box.top,
-        bottom: box.bottom,
-        contentTop: head ? head.getBoundingClientRect().bottom : box.top,
-        items,
-      };
-    });
-    const poolEl = host.querySelector<HTMLElement>(".ws-pool");
-    const pool = poolEl ? poolEl.getBoundingClientRect() : null;
-    return hitTest(clientY, groups, pool ? { top: pool.top, bottom: pool.bottom } : null);
-  }
-
-  private cardWs(id: string): string {
-    // 拖的可能是浮层里那一行：树里同名卡片与它同属一个组，先找树，再退回浮层。
-    const node = this.dragNode(id) ?? this.wsPopBody?.querySelector<HTMLElement>(`.ws-pop-item[data-id="${id}"]`) ?? null;
-    return node?.closest<HTMLElement>(this.dropScope().group)?.dataset.ws ?? "";
-  }
-
-  /** Read pin/order straight off the DOM after a drop: the DOM is what the user just arranged. */
-  private commitArrangement(): void {
-    const pin: string[] = [];
-    const order: string[] = [];
-    // 卡片的顺序是树里的顺序；★ 位置决定它进 pin 还是 order（★ 只在组内生效）。
-    for (const card of this.els.sessList.querySelectorAll<HTMLElement>('.session-sec:not([data-sec="archived"]) .session-card')) {
-      const id = card.dataset.id;
-      if (!id) continue;
-      if (this.manage.pin.includes(id)) pin.push(id);
-      else order.push(id);
-    }
-    // The DOM cannot say where the cards the filter hides belong; keep their slots behind the rest.
-    for (const s of this.sessions) {
-      if (this.manage.archived.includes(s.id) || !this.matchesFilter(s)) continue;
-      if (pin.includes(s.id) || order.includes(s.id)) continue;
-      if (this.manage.pin.includes(s.id)) pin.push(s.id);
-      else order.push(s.id);
-    }
-    this.sendArrangement(pin, order);
-  }
-
-  private sendArrangement(pin: string[], order: string[]): void {
-    this.manage = { ...this.manage, pin, order };
-    this.renderSessions();
-    this.act(() => this.socket.send({ type: "manage", action: "arrange", pin, order }));
   }
 
   private togglePin(id: string): void {
@@ -6500,7 +6128,7 @@ export class App {
       pin.unshift(id);
       order.unshift(id);
     }
-    this.sendArrangement(pin, order);
+    this.wsTree.sendArrangement(pin, order);
   }
 
   /** artifacts-sheet.ts */
@@ -6639,7 +6267,7 @@ export class App {
     // 编辑中直接点别的文件：先问一句未保存的改动（D50）。
     const open = this.viewer;
     if (open?.pane === "edit" && open.dirty && open.info?.abs !== path) {
-      if (!(await this.leaveEditor(open))) return false;
+      if (!(await this.editor.leaveEditor(open))) return false;
     }
     const overParent = this.viewerOverParent();
     const enteringParent = overParent && (!open || !open.root.classList.contains("hi"));
@@ -6678,7 +6306,7 @@ export class App {
     v.mode = "render";
     // 换了一份文件：上一个文件的译文状态（含轮询）跟着走。
     if (switched) {
-      this.stopTrPoll(v);
+      this.trPane.stopTrPoll(v);
       v.tr = null;
     }
     this.paintViewer();
@@ -7178,7 +6806,7 @@ export class App {
       trTimer: null,
       parentFloor: -1,
     };
-    this.syncViewerBesideAsk();
+    this.askDockUi.syncViewerBesideAsk();
     return this.viewer;
   }
 
@@ -7230,13 +6858,13 @@ export class App {
     if (!v) return;
     // 编辑中关掉面板：先问一下未保存的改动（D50）。
     if (v.pane === "edit" && v.dirty) {
-      void this.leaveEditor(v).then((ok) => {
+      void this.editor.leaveEditor(v).then((ok) => {
         if (ok) this.closeViewer();
       });
       return;
     }
     if (this.winFront === v.root) this.winFront = null;
-    this.stopTrPoll(v);
+    this.trPane.stopTrPoll(v);
     v.tr = null;
     stopMedia(v.root);
     v.root.remove();
@@ -7382,8 +7010,8 @@ export class App {
     const v = this.viewer;
     if (!v) return;
     if (step.browseDir !== undefined) {
-      if (!(await this.leaveEditor(v))) return;
-      this.stopTrPoll(v);
+      if (!(await this.editor.leaveEditor(v))) return;
+      this.trPane.stopTrPoll(v);
       const want = step.browseDir;
       const changed = !samePath(v.lastDir, want);
       v.lastDir = want;
@@ -7520,7 +7148,7 @@ export class App {
       ["translate", tr("对照")],
     ] as const) {
       const b = el("button", v.pane === p ? "on" : "", label) as HTMLButtonElement;
-      if (p === "edit" && !this.editable(v)) {
+      if (p === "edit" && !this.editor.editable(v)) {
         b.disabled = true;
         b.title = !info
           ? tr("先预览一个文本文件")
@@ -7531,7 +7159,7 @@ export class App {
               : tr("只有 md / text 能编辑");
       }
       if (p === "preview" && !info) b.disabled = true;
-      if (p === "translate" && !this.translatable(v)) {
+      if (p === "translate" && !this.trPane.translatable(v)) {
         b.disabled = true;
         b.title = !info
           ? tr("先预览一个文本文件")
@@ -7543,13 +7171,13 @@ export class App {
       panes.append(b);
     }
     tools.append(panes);
-    if (this.translatable(v)) {
+    if (this.trPane.translatable(v)) {
       tbtn(
         tr("译"),
         tr("翻译对照：翻成别的语言，左右对着看"),
         () => {
-          if (v.tr?.doc || v.pane === "translate") void this.openTrPane(v);
-          else this.trPicker(v);
+          if (v.tr?.doc || v.pane === "translate") void this.trPane.openTrPane(v);
+          else this.trPane.trPicker(v);
         },
         v.pane === "translate",
       );
@@ -7591,7 +7219,7 @@ export class App {
     }
     if (v.pane === "edit") {
       v.frame = null;
-      this.mountEditor(v);
+      this.editor.mountEditor(v);
       return;
     }
     if (v.pane === "translate") {
@@ -7599,7 +7227,7 @@ export class App {
       v.frame = null;
       body.removeAttribute("data-edit-path");
       body.className = "viewer-body tr-body";
-      paintTranslate(body, this.trOf(v), this.trAct(v));
+      paintTranslate(body, this.trPane.trOf(v), this.trPane.trAct(v));
       return;
     }
     body.removeAttribute("data-edit-path");
@@ -7780,15 +7408,21 @@ export class App {
     body.append(pre);
   }
 
-  // ---------------------------------------------------------------- file explorer (D50)
-  /** md / text 且 ≤ 2 MB（与桥端 rememberEditable 的判定一致）。 */
-  private editable(v: Viewer): boolean {
-    const info = v.info;
-    if (!info) return false;
-    if (info.kind !== "markdown" && info.kind !== "text") return false;
-    return info.size <= MAX_EDIT_BYTES;
+  /** file-editor.ts */
+  private readonly editor = new FileEditor(this.hostFileEditor());
+
+  private hostFileEditor(): FileEditorHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      choose: (...a) => this.choose(...a),
+      openPreview: (...a) => this.openPreview(...a),
+      get viewer() { return app.viewer; },
+      warn: (...a) => this.warn(...a),
+    };
   }
 
+  // ---------------------------------------------------------------- file explorer (D50)
   /** 📁 文件：viewer 直接停在浏览态，接着上次的目录。 */
   // ---------------------------------------------------------------- 记录（D108）
   // ---------------------------------------------------------------- AI 出错记录（D164）
@@ -7987,7 +7621,7 @@ export class App {
     const v = this.ensureViewer();
     v.sessionId = this.currentId;
     if (v.pane === "edit" && v.dirty) {
-      void this.leaveEditor(v).then((ok) => {
+      void this.editor.leaveEditor(v).then((ok) => {
         if (ok) this.openFiles(start);
       });
       return;
@@ -8373,15 +8007,15 @@ export class App {
   /** 浏览里点了一个文件：交给现有五种 kind 打开。 */
   private async pickFromBrowser(v: Viewer, abs: string): Promise<void> {
     if (this.viewer !== v) return;
-    if (!(await this.leaveEditor(v))) return;
+    if (!(await this.editor.leaveEditor(v))) return;
     await this.openPreview(abs, v.sessionId);
   }
 
   private async setPane(pane: ViewerPane): Promise<void> {
     const v = this.viewer;
     if (!v || v.pane === pane) return;
-    if (pane === "edit" && !this.editable(v)) return;
-    if (!(await this.leaveEditor(v))) return;
+    if (pane === "edit" && !this.editor.editable(v)) return;
+    if (!(await this.editor.leaveEditor(v))) return;
     if (pane === "edit") {
       v.draft = v.text;
       v.conflict = null;
@@ -8389,561 +8023,40 @@ export class App {
     }
     if (pane === "translate") {
       v.pane = "translate";
-      void this.openTrPane(v);
+      void this.trPane.openTrPane(v);
       return;
     }
     // 离开对照态就停下轮询：任务在桥那边照跑，回来接着看（openTrPane 会重新接上）。
-    this.stopTrPoll(v);
+    this.trPane.stopTrPoll(v);
     v.pane = pane;
     if (pane === "browse" && !v.lastDir) v.lastDir = localStorage.getItem("pi.fsDir") ?? this.session?.cwd ?? "";
     this.paintViewer();
   }
 
-  /** 离开编辑态前问一句：保存 / 放弃 / 取消。true = 可以走。 */
-  private async leaveEditor(v: Viewer): Promise<boolean> {
-    if (v.pane !== "edit" || !v.dirty) return true;
-    const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (ta) v.draft = ta.value;
-    const name = v.info?.name ?? tr("文件");
-    const choice = await this.choose(tr("「{p1}」还没保存", { p1: name }), [
-      { id: "save", label: tr("保存"), primary: true },
-      { id: "drop", label: tr("放弃改动") },
-      { id: "cancel", label: tr("取消") },
-    ]);
-    if (choice === "save") return this.saveViewer();
-    if (choice === "drop") {
-      v.dirty = false;
-      v.draft = v.text;
-      return true;
-    }
-    return false;
-  }
+  /** translate-pane.ts */
+  private readonly trPane = new TranslatePane(this.hostTranslatePane());
 
-  private mountEditor(v: Viewer): void {
-    const info = v.info;
-    if (!info) return;
-    const body = v.body;
-    // 重绘不重建：重建会丢光标、滚动位置与撤销栈。
-    if (body.dataset.editPath === info.abs && body.querySelector(".ed-ta")) return;
-    body.replaceChildren();
-    body.className = "viewer-body edit";
-    body.dataset.editPath = info.abs;
-    const wrap = el("div", "ed");
-    const gutter = el("div", "ed-gutter");
-    // Q-034: 编辑态也上色 —— 底下铺一层同字体、同 padding 的 <pre><code class="hl">，
-    // textarea 自己的文字保持透明，只负责光标、选区、输入法；三层（行号 / 高亮 / 输入）一起滚动。
-    const code = el("div", "ed-code");
-    const pre = el("pre", "ed-hl hl");
-    const hl = el("code", "hl");
-    pre.append(hl);
-    const ta = el("textarea", "ed-ta") as HTMLTextAreaElement;
-    ta.value = v.draft ?? v.text ?? "";
-    ta.wrap = "off";
-    ta.spellcheck = false;
-    const useHl = Boolean(langOf(info.name));
-    code.classList.toggle("plain", !useHl);
-    let hlTimer = 0;
-    const paintHl = (): void => {
-      if (!useHl) return;
-      // 结尾换行时 textarea 会多显示一行空行，这里补一个零宽字符让 <pre> 也占住那一行。
-      const text = ta.value.endsWith("\n") ? `${ta.value}\u200b` : ta.value;
-      const frag = ta.value.length > HL_MAX_BYTES ? null : highlightFragment(text, info.name);
-      hl.replaceChildren();
-      if (frag) hl.append(frag);
-      else hl.textContent = text;
-    };
-    const scheduleHl = (): void => {
-      if (!useHl) return;
-      window.clearTimeout(hlTimer);
-      hlTimer = window.setTimeout(paintHl, 60);
-    };
-    const sync = (): void => {
-      const n = ta.value.split("\n").length;
-      if (gutter.dataset.n !== String(n)) {
-        gutter.dataset.n = String(n);
-        let s = "";
-        for (let i = 1; i <= n; i++) s += `${i}\n`;
-        gutter.textContent = s;
-      }
-      gutter.scrollTop = ta.scrollTop;
-    };
-    ta.oninput = () => {
-      v.draft = ta.value;
-      v.dirty = true;
-      v.conflict = null;
-      sync();
-      scheduleHl();
-    };
-    ta.onscroll = () => {
-      gutter.scrollTop = ta.scrollTop;
-      pre.scrollTop = ta.scrollTop;
-      pre.scrollLeft = ta.scrollLeft;
-    };
-    // 输入法组字期间没法把透明文字和下层高亮对齐（候选框里的字只有 textarea 自己有），
-    // 先把自己的字显出来、把高亮层藏起来，组完字再切回去。
-    ta.addEventListener("compositionstart", () => code.classList.add("composing"));
-    ta.addEventListener("compositionend", () => {
-      code.classList.remove("composing");
-      scheduleHl();
-    });
-    ta.onkeydown = (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
-        ev.preventDefault();
-        void this.saveViewer();
-        return;
-      }
-      // Esc 只退出输入框，不该把整块面板关掉（未保存的改动会没）。
-      if (ev.key === "Escape") {
-        ev.stopPropagation();
-        ta.blur();
-        return;
-      }
-      if (ev.key === "Tab") {
-        ev.preventDefault();
-        ta.setRangeText("  ", ta.selectionStart, ta.selectionEnd, "end");
-        v.draft = ta.value;
-        v.dirty = true;
-        sync();
-      }
-    };
-    sync();
-    paintHl();
-    code.append(pre, ta);
-    wrap.append(gutter, code);
-
-    const path = el("div", "ed-path", info.abs);
-    path.title = info.abs;
-    const msg = el("div", "ed-msg", "");
-    const foot = el("div", "ed-foot");
-    const drop = el("button", "btn ghost", tr("放弃"));
-    drop.onclick = async () => {
-      if (!v.dirty) return;
-      const ok = await this.choose(tr("放弃「{p1}」的改动？", { p1: info.name }), [
-        { id: "yes", label: tr("放弃"), danger: true },
-        { id: "cancel", label: tr("取消"), primary: true },
-      ]);
-      if (ok !== "yes") return;
-      v.dirty = false;
-      v.draft = null;
-      await this.openPreview(info.abs, v.sessionId);
-    };
-    const save = el("button", "btn primary", tr("保存"));
-    save.title = "Ctrl / ⌘ + S";
-    save.onclick = () => void this.saveViewer();
-    foot.append(path, msg, drop, save);
-    body.append(wrap, foot);
-    if (v.conflict) this.paintConflict(v, info.abs);
-  }
-
-  /** 磁盘上的文件被 pi 改过了：覆盖 / 另存副本 / 放弃（重新读取）。 */
-  private paintConflict(v: Viewer, abs: string): void {
-    const body = v.body;
-    body.querySelector(".ed-conflict")?.remove();
-    const bar = el("div", "ed-conflict");
-    bar.append(el("div", "ed-conflict-txt", tr("这个文件在你编辑期间被改过了（可能是 pi 写的）")));
-    const row = el("div", "ed-conflict-row");
-    const overwrite = el("button", "btn ghost", tr("覆盖磁盘上的版本"));
-    overwrite.onclick = () => void this.overwriteFile(v, abs);
-    const copy = el("button", "btn ghost", tr("另存副本"));
-    copy.onclick = () => void this.saveAsCopy(v, abs);
-    const reload = el("button", "btn ghost", tr("放弃我的改动"));
-    reload.onclick = () => {
-      v.dirty = false;
-      v.draft = null;
-      v.conflict = null;
-      void this.openPreview(abs, v.sessionId);
-    };
-    row.append(overwrite, copy, reload);
-    bar.append(row);
-    body.append(bar);
-  }
-
-  private async overwriteFile(v: Viewer, abs: string): Promise<void> {
-    const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (!ta) return;
-    v.draft = ta.value;
-    // 重新拿一份 mtime/size，保存就不会再撞 409（用户明确选了「覆盖」）。
-    try {
-      v.info = await api.preview(v.sessionId, abs);
-    } catch (err: any) {
-      this.toastInEditor(v, errText(err));
-      return;
-    }
-    v.conflict = null;
-    if (v.info.kind !== "markdown" && v.info.kind !== "text") {
-      this.toastInEditor(v, tr("文件已经不是文本了，没法再编辑"));
-      return;
-    }
-    await this.saveViewer();
-  }
-
-  private async saveAsCopy(v: Viewer, abs: string): Promise<void> {
-    const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (!ta || !v.info) return;
-    try {
-      const r = await api.save(v.sessionId, { path: abs, text: ta.value, mtime: v.info.mtime, size: v.info.size, copy: true });
-      v.dirty = false;
-      v.draft = null;
-      v.conflict = null;
-      await this.openPreview(r.path, v.sessionId);
-      this.warn(tr("已另存为 {p1}", { p1: r.path }));
-    } catch (err: any) {
-      this.toastInEditor(v, errText(err));
-    }
-  }
-
-  private toastInEditor(v: Viewer, text: string): void {
-    const msg = v.body.querySelector<HTMLElement>(".ed-msg");
-    if (!msg) return;
-    msg.textContent = text;
-    msg.className = "ed-msg err";
-  }
-
-  /** 写回：带乐观锁（mtime + size），409 就换成冲突条。 */
-  private async saveViewer(): Promise<boolean> {
-    const v = this.viewer;
-    const ta = v?.body.querySelector<HTMLTextAreaElement>(".ed-ta");
-    if (!v?.info || !ta) return false;
-    const text = ta.value;
-    v.draft = text;
-    const msg = v.body.querySelector<HTMLElement>(".ed-msg");
-    try {
-      const r = await api.save(v.sessionId, { path: v.info.abs, text, mtime: v.info.mtime, size: v.info.size });
-      v.text = text;
-      v.info = { ...v.info, mtime: r.mtime, size: r.size };
-      v.dirty = false;
-      v.conflict = null;
-      if (msg) {
-        msg.textContent = tr("已保存 · {p1}", { p1: fmtTime() });
-        msg.className = "ed-msg ok";
-      }
-      return true;
-    } catch (err: any) {
-      if (err?.status === 409) {
-        v.conflict = errText(err);
-        // 上一条「已保存」此刻已经过时，别让它和冲突条并排站着。
-        if (msg) {
-          msg.textContent = "";
-          msg.className = "ed-msg";
-        }
-        this.paintConflict(v, v.info.abs);
-        return false;
-      }
-      this.toastInEditor(v, errText(err));
-      return false;
-    }
-  }
-
-  // ---------------------------------------------------------------- 翻译对照（D245）
-
-  /** 只有 md / text 且在大小上限内能翻：跟「编辑」同一个门槛，只是卡在 512 KB。 */
-  private translatable(v: Viewer): boolean {
-    const info = v.info;
-    if (!info) return false;
-    if (info.kind !== "markdown" && info.kind !== "text") return false;
-    return info.size <= MAX_TRANSLATE_BYTES;
-  }
-
-  private trOf(v: Viewer): TrView {
-    if (!v.tr) v.tr = { lang: "", doc: null, job: null, busy: false, editing: false, draft: null, dirty: false, stale: false, error: "", msg: "" };
-    return v.tr;
-  }
-
-  private trAct(v: Viewer): TrAct {
+  private hostTranslatePane(): TranslateHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
     return {
-      start: () => this.trPicker(v),
-      update: (force) => {
-        const t = this.trOf(v);
-        const doc = t.doc;
-        if (!doc) {
-          this.trPicker(v);
-          return;
-        }
-        void this.startTr(v, t.lang, doc.provider, doc.model, force);
-      },
-      cancel: () => {
-        const t = this.trOf(v);
-        const job = t.job;
-        if (!job) return;
-        void api.trCancel(job.id).catch(() => undefined);
-        this.stopTrPoll(v);
-        t.job = { ...job, status: "cancelled" };
-        t.msg = tr("停下了，已经翻好的节留着");
-        this.paintViewer();
-      },
-      edit: (on) => {
-        const t = this.trOf(v);
-        if (!on && t.dirty && !confirm(tr("译文还没保存，放弃这些改动？"))) return;
-        t.editing = on;
-        t.draft = null;
-        t.dirty = false;
-        this.paintViewer();
-      },
-      save: (text) => void this.saveTr(v, text),
-      sync: () => void this.syncTr(v),
-      picker: () => this.trPicker(v),
-      back: () => void this.setPane("preview"),
+      loadViewerText: (...a) => this.loadViewerText(...a),
+      get models() { return app.models; },
+      // dialog-geom: 转发 —— 翻译模型选择与同步评审窗的抓手在 translateview.ts / review-sheet 里接
+      overlay: (...a) => this.overlay(...a),
+      paintViewer: (...a) => this.paintViewer(...a),
+      get session() { return app.session; },
+      setPane: (...a) => this.setPane(...a),
+      get trConcurrency() { return app.trConcurrency; },
+      set trConcurrency(v) { app.trConcurrency = v; },
+      get trDefaultModel() { return app.trDefaultModel; },
+      set trDefaultModel(v) { app.trDefaultModel = v; },
+      get trModelPref() { return app.trModelPref; },
+      set trModelPref(v) { app.trModelPref = v; },
+      get viewer() { return app.viewer; },
     };
   }
 
-  /** 进对照态：先读缓存（有就立刻显示），再把源文当前的样子跟它比一下。 */
-  private async openTrPane(v: Viewer, lang = ""): Promise<void> {
-    const info = v.info;
-    if (!info) return;
-    const t = this.trOf(v);
-    if (lang) t.lang = lang;
-    if (!t.lang) t.lang = guessTrLang(v.text ?? "");
-    v.pane = "translate";
-    // 对照要宽度：进来自动全屏，但不持久化（关掉面板回到原来的宽度）。
-    v.full = true;
-    this.paintViewer();
-    try {
-      const res = await api.trDoc(v.sessionId, info.abs, t.lang);
-      if (this.viewer !== v) return;
-      t.doc = res.doc;
-      t.stale = res.stale;
-      t.job = res.job;
-      t.error = "";
-      this.trModelPref = res.prefs?.model ?? this.trModelPref;
-      this.trDefaultModel = res.defaultModel ?? this.trDefaultModel;
-      this.trConcurrency = res.prefs?.concurrency ?? this.trConcurrency;
-      if (res.job?.status === "running") this.pollTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v) return;
-      t.error = errText(err);
-    }
-    this.paintViewer();
-  }
-
-  /** 语言 + 模型的选择器：模型目录是会话里那份（便宜的也在一起）。 */
-  private trPicker(v: Viewer): void {
-    const t = this.trOf(v);
-    // D245 / D392: 默认模型是桥那边记的偏好，没有就跟随 pi 全局设置，再没有才退到当前会话的模型。
-    const sessionModel = this.models.find((m) => sameModel(m, { provider: this.session?.provider, id: this.session?.model }));
-    const pref = this.trModelPref || (t.doc ? `${t.doc.provider}/${t.doc.model}` : "") || this.trDefaultModel;
-    const values = this.models.map((m) => `${m.provider}/${m.id}`);
-    openTrPicker(
-      {
-        lang: t.lang,
-        fallbackLang: guessTrLang(v.text ?? ""),
-        pref,
-        models: values,
-        fillModels: (sel, model) => {
-          appendModelOptions(sel, this.models, undefined, (m) => shortModelName(m.name), tr("当前使用"));
-          const guess = model || (sessionModel ? `${sessionModel.provider}/${sessionModel.id}` : "");
-          const hit = guess && [...sel.options].find((o) => o.value === guess);
-          if (hit) sel.value = hit.value;
-          else if (sel.options.length) sel.value = sel.options[0].value;
-        },
-        onStart: (lang, provider, model) => void this.startTr(v, lang, provider, model, false),
-      },
-    // dialog-geom: 不装抓手 —— 窗由 translateview 自己的 `.choose-back` 接（见那边的 attach）
-      (node) => this.overlay(node),
-    );
-  }
-
-  private async startTr(v: Viewer, lang: string, provider: string, model: string, force: boolean): Promise<void> {
-    const info = v.info;
-    if (!info) return;
-    // 视口在整篇的哪个位置：要在切到对照面板**之前**量，切了之后滚动容器就换了。
-    const at = this.scrollRatio(v.body);
-    const t = this.trOf(v);
-    t.lang = lang;
-    t.busy = true;
-    t.error = "";
-    t.msg = "";
-    t.editing = false;
-    v.pane = "translate";
-    v.full = true;
-    this.paintViewer();
-    try {
-      const { job } = await api.trStart(v.sessionId, { path: info.abs, lang, provider, model, force, at });
-      // 选过一次就记住，下次直接用它（设置页里能改回去）。
-      this.rememberTrModel(`${provider}/${model}`);
-      if (this.viewer !== v) return;
-      t.job = job;
-      t.busy = false;
-      this.pollTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v) return;
-      t.busy = false;
-      t.error = errText(err);
-    }
-    this.paintViewer();
-  }
-
-  /**
-   * 视口在整篇的 0–1 位置（D392 修订）：桥拿它决定先翻哪一节 —— 滚到中间点「译」，
-   * 就先翻你正在看的那节，而不是从头开始。量不出来（不能滚 / 太短）就返回 undefined。
-   */
-  private scrollRatio(box: HTMLElement | null): number | undefined {
-    if (!box) return undefined;
-    const span = box.scrollHeight - box.clientHeight;
-    if (span <= 4) return undefined;
-    return Math.min(1, Math.max(0, box.scrollTop / span));
-  }
-
-  /** 进度轮询：只刷条上的字；新的一节到了才重画（重画会重建 DOM，保住滚动位置）。 */
-  private pollTr(v: Viewer): void {
-    this.stopTrPoll(v);
-    const t = v.tr;
-    if (!t?.job || t.job.status !== "running") return;
-    const id = t.job.id;
-    const tick = async (): Promise<void> => {
-      if (this.viewer !== v || v.tr !== t) return;
-      try {
-        const { job } = await api.trJob(id);
-        if (this.viewer !== v || v.tr !== t) return;
-        const wasDone = t.job?.done ?? -1;
-        const wasStatus = t.job?.status;
-        t.job = job;
-        if (job.status === "running") {
-          if (job.done !== wasDone) await this.refreshTr(v);
-          else this.paintTrLive(v);
-          v.trTimer = window.setTimeout(() => void tick(), 1200);
-          return;
-        }
-        if (job.status === "done") t.msg = tr("翻完了，可以直接改译文");
-        else if (job.status === "error") t.error = job.error || tr("翻译失败了");
-        if (v.pane === "translate") await this.refreshTr(v);
-        else if (wasStatus === "running") this.paintViewer();
-      } catch (err: any) {
-        if (this.viewer !== v || v.tr !== t) return;
-        t.error = errText(err);
-        if (v.pane === "translate") this.paintViewer();
-      }
-    };
-    v.trTimer = window.setTimeout(() => void tick(), 700);
-  }
-
-  private stopTrPoll(v: Viewer): void {
-    if (v.trTimer == null) return;
-    window.clearTimeout(v.trTimer);
-    v.trTimer = null;
-  }
-
-  /** 只把进度那几行改掉：重画整块会把滚动位置和展开的东西都弄丢。 */
-  private paintTrLive(v: Viewer): void {
-    const t = v.tr;
-    const job = t?.job;
-    if (!t || !job) return;
-    const brief = v.body.querySelector(".tr-brief");
-    if (brief) {
-      brief.textContent = job.status === "running" ? tr("翻译中 {done}/{total}", { done: job.done, total: job.total || "?" }) : job.note || brief.textContent;
-    }
-    const note = v.body.querySelector(".tr-note");
-    const noteText = job.status === "running" ? trNote(job) : "";
-    if (note) {
-      note.textContent = noteText;
-      note.setAttribute("title", noteText);
-      (note as HTMLElement).hidden = !noteText;
-    }
-    const fill = v.body.querySelector<HTMLElement>(".tr-prog-fill");
-    if (fill && job.total) fill.style.width = `${Math.round((job.done / job.total) * 100)}%`;
-    const elapsed = v.body.querySelector(".tr-elapsed");
-    if (elapsed) elapsed.textContent = trElapsed(job);
-    // 队尾那句「还差几节 · 正在翻几块」也要跟着走，不然它停在起飞时那一刻的样子。
-    const pending = v.body.querySelector(".tr-pending-head");
-    if (pending && job.total) {
-      const left = Math.max(0, job.total - (t.doc?.sections.length ?? 0));
-      pending.textContent = trPendingHead(left, job.inflight ?? 0);
-    }
-  }
-
-  /** 重画时保住滚动位置：每翻完一节都会重画一遍。 */
-  private repaintKeepScroll(v: Viewer): void {
-    const y = v.body.scrollTop;
-    this.paintViewer();
-    v.body.scrollTop = y;
-  }
-
-  private async refreshTr(v: Viewer): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t) return;
-    try {
-      const res = await api.trDoc(v.sessionId, info.abs, t.lang);
-      if (this.viewer !== v || v.tr !== t) return;
-      t.doc = res.doc;
-      t.stale = res.stale;
-      if (res.job) t.job = res.job;
-    } catch {
-      /* 下一轮再试 */
-    }
-    if (v.pane === "translate") this.repaintKeepScroll(v);
-  }
-
-  /** 改译文只写缓存（`out`），不碰原文 —— 写回原文是另一颗按钮。 */
-  private async saveTr(v: Viewer, text: string): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t) return;
-    t.busy = true;
-    this.paintViewer();
-    try {
-      const { doc } = await api.trSave(v.sessionId, { path: info.abs, lang: t.lang, text });
-      if (this.viewer !== v || v.tr !== t) return;
-      t.doc = doc;
-      t.draft = null;
-      t.dirty = false;
-      t.editing = false;
-      t.error = "";
-      t.msg = tr("译文已保存（只改缓存，原文没动）");
-    } catch (err: any) {
-      if (this.viewer !== v || v.tr !== t) return;
-      t.error = errText(err);
-      t.busy = false;
-      this.paintViewer();
-      return;
-    }
-    t.busy = false;
-    this.paintViewer();
-  }
-
-  /** 同步回原文：先让桥算一遍（调模型把改动折回去），再把差异给人确认。 */
-  private async syncTr(v: Viewer): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t?.doc || t.busy) return;
-    t.busy = true;
-    t.error = "";
-    t.msg = tr("正在把改动折回原文…");
-    this.paintViewer();
-    try {
-      const res = await api.trSync(v.sessionId, { path: info.abs, lang: t.lang, provider: t.doc.provider, model: t.doc.model });
-      if (this.viewer !== v || v.tr !== t) return;
-      t.busy = false;
-      t.msg = "";
-      this.paintViewer();
-    // dialog-geom: 不装抓手 —— 窗由 review-sheet 自己接（这里只是把它挂上去）
-      openSyncReview(res, info.abs, () => void this.applyTr(v, res.id), (node) => this.overlay(node));
-    } catch (err: any) {
-      if (this.viewer !== v || v.tr !== t) return;
-      t.busy = false;
-      t.msg = "";
-      t.error = errText(err);
-      this.paintViewer();
-    }
-  }
-
-  private async applyTr(v: Viewer, id: string): Promise<void> {
-    const t = v.tr;
-    try {
-      const res = await api.trApply(id);
-      if (this.viewer !== v || !t) return;
-      t.error = "";
-      t.msg = tr("已写回原文，备份在 {p1}", { p1: res.backup });
-      if (v.info) v.info = { ...v.info, mtime: res.mtime, size: res.size };
-      // 原文变了：预览正文重新读一遍，译文缓存跟着重算 stale。
-      v.text = null;
-      await this.loadViewerText();
-      await this.refreshTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v || !t) return;
-      t.error = errText(err);
-      this.paintViewer();
-    }
-  }
 
   /** 两三个选项的小弹窗，返回选中的 id（背景点击 / Esc 算 cancel）。 */
   private choose(title: string, buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[]): Promise<string> {
@@ -8979,7 +8092,7 @@ export class App {
     if (!ids.length) return;
     const pin = on ? [...ids, ...this.manage.pin.filter((id) => !ids.includes(id))] : this.manage.pin.filter((id) => !ids.includes(id));
     const order = on ? this.manage.order.filter((id) => !ids.includes(id)) : [...ids, ...this.manage.order.filter((id) => !ids.includes(id))];
-    this.sendArrangement(pin, order);
+    this.wsTree.sendArrangement(pin, order);
   }
 
   private archiveIds(ids: string[], on: boolean): void {
@@ -9325,7 +8438,7 @@ export class App {
     this.fitComposer();
     this.renderPastes();
     if (this.approvals.length) host.append(this.approvalNode());
-    this.renderAsks();
+    this.askDockUi.renderAsks();
     this.syncCwdChip();
     this.fails.placeFailCta();
     if (caret && this.textarea) {
@@ -9601,7 +8714,7 @@ export class App {
       this.sleepAllReceipt = null;
       this.socket.send({ type: "runtime.stats" });
     }
-    if (tab === "passphrase") this.askPassphrase();
+    if (tab === "passphrase") this.passphrasePage.askPassphrase();
     const back = el("div", "st-back");
     // 根节点留着 .settings-sheet：styles.css 里 `.settings-sheet .settings-*` 那一段是各页 painter
     // 的样式，换壳只换容器。不加 .sheet —— `.sheet.settings-sheet` 会把宽度钉回 720px。
@@ -9686,8 +8799,8 @@ export class App {
     }
     if (this.settingsTab === "runtime") this.socket.send({ type: "runtime.stats" });
     if (this.settingsTab === "subagents") {
-      this.requestSubagentsAgents();
-      this.requestSubagentsAcp();
+      this.subagentsPage.requestSubagentsAgents();
+      this.subagentsPage.requestSubagentsAcp();
     }
     this.paintSettings();
   }
@@ -9719,13 +8832,13 @@ export class App {
           /* 读不到就按目录第一项显示 */
         });
     }
-    if (tab === "passphrase") this.askPassphrase();
+    if (tab === "passphrase") this.passphrasePage.askPassphrase();
     if (tab === "subagents") {
       // 进 tab 时把 settings.json 也重问一遍：路径与字段不能是开 panel 那一刻的旧值。
       this.socket.send({ type: "settings.get", scope: "global" });
       if (cwd) this.socket.send({ type: "settings.get", scope: "project", cwd });
-      this.requestSubagentsAgents();
-      this.requestSubagentsAcp();
+      this.subagentsPage.requestSubagentsAgents();
+      this.subagentsPage.requestSubagentsAcp();
     }
     this.paintSettings();
   }
@@ -9757,13 +8870,13 @@ export class App {
     const tab = this.settingsTab;
     if (tab === "trust") return this.paintTrust(pane);
     if (tab === "login") return this.paintLogin(pane);
-    if (tab === "passphrase") return this.paintPassphrase(pane);
+    if (tab === "passphrase") return this.passphrasePage.paintPassphrase(pane);
     if (tab === "ext") return this.paintExtSettings(pane);
     if (tab === "notify") return this.paintNotify(pane);
     if (tab === "preview") return this.paintPreviewSettings(pane);
     if (tab === "runtime") return this.paintRuntime(pane);
-    if (tab === "changelog" || tab === "whatsnew") return this.paintSettingsChangelog(pane);
-    if (tab === "subagents") return this.paintSubagents(pane);
+    if (tab === "changelog" || tab === "whatsnew") return this.changelogPage.paintSettingsChangelog(pane);
+    if (tab === "subagents") return this.subagentsPage.paintSubagents(pane);
     // #286: the compare table reads both layers, so it does not depend on the current scope's view.
     if (this.settingsCompare) {
       const globalView = this.settingsView.global;
@@ -10030,410 +9143,24 @@ export class App {
     return b;
   }
 
-  /**
-   * #283：两个更新日志合成一页，pi 那份与本项目那份用页内分段切，深链仍按 tab id 落到对应段。
-   *
-   * 现在是「阅读态」：页头自己画（‹ 设置 / 分段 / 标题 / 一行说明 + 右侧筛选），设置页的左栏、
-   * 控制台头部与底栏都由 `changelog.css` 收起 —— 版面照 vibe-hub 那一页，正文得拿满宽度。
-   */
-  private paintSettingsChangelog(pane: HTMLElement): void {
-    const current: "changelog" | "whatsnew" = this.settingsTab === "whatsnew" ? "whatsnew" : "changelog";
+  /** settings-changelog.ts */
+  private readonly changelogPage = new ChangelogPage(this.hostChangelogPage());
 
-    const back = el("button", "cl-back") as HTMLButtonElement;
-    back.type = "button";
-    back.title = tr("回到设置");
-    back.append(icon("chevron", { size: 11 }), el("span", undefined, tr("设置")));
-    back.onclick = () => {
-      const to = this.settingsReturnTab;
-      this.selectSettingsTab(to === "changelog" || to === "whatsnew" ? "global" : to);
+  private hostChangelogPage(): ChangelogHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      get chat() { return app.chat; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      selectSettingsTab: (...a) => this.selectSettingsTab(...a),
+      get settingsReturnTab() { return app.settingsReturnTab; },
+      settingsSegButton: (...a) => this.settingsSegButton(...a),
+      get settingsTab() { return app.settingsTab; },
+      set settingsTab(v) { app.settingsTab = v; },
     };
-
-    const seg = el("div", "st-seg");
-    seg.setAttribute("role", "group");
-    const make = (id: "changelog" | "whatsnew", label: string): HTMLButtonElement => {
-      const b = this.settingsSegButton("tab", id, label, current === id);
-      b.onclick = () => {
-        if (this.settingsTab === id) return;
-        this.settingsTab = id;
-        this.paintSettings();
-      };
-      return b;
-    };
-    seg.append(make("changelog", "pi"), make("whatsnew", tr("本项目")));
-
-    // 阅读态没有头部那颗「关闭」，✕ 跟着页头右上角走（版面上就在筛选右边）。
-    const close = el("button", "cl-close") as HTMLButtonElement;
-    close.type = "button";
-    close.title = tr("关闭设置");
-    close.setAttribute("aria-label", tr("关闭设置"));
-    close.append(icon("close", { size: 13 }));
-    close.onclick = () => this.closeSheet();
-
-    const prefix: Node[] = [back, seg, close];
-    if (current === "changelog") {
-      const page = el("div", "cl-page");
-      const body = el("div", "cl-markdown");
-      body.append(el("div", "empty", tr("读取中…")));
-      page.append(
-        renderLogHead({
-          prefix,
-          title: tr("更新日志"),
-          subtitle: tr("这个 pi 包里带的改动记录，跟着发版走。"),
-        }),
-        body,
-      );
-      pane.append(page);
-      fetch("/api/changelog", { credentials: "same-origin" })
-        .then((r) => r.json())
-        .then((out: { version?: string; text?: string }) => {
-          if (this.settingsTab !== "changelog") return;
-          body.replaceChildren();
-          body.append(el("div", "settings-path", tr("当前 pi {p1}", { p1: out.version ?? "" })));
-          body.append(renderMarkdown(out.text || tr("（这个 pi 包里没有 CHANGELOG.md）")));
-        })
-        .catch((err: Error) => {
-          if (this.settingsTab !== "changelog") return;
-          body.replaceChildren(el("div", "empty", tr("读不到更新日志：{p1}", { p1: err.message })));
-        });
-      return;
-    }
-    // 本项目那一侧要等一次 HTTP（月份、统计都在解析结果里），所以正文由它自己画。
-    this.paintSelfChangelog(pane, prefix);
   }
 
-  /**
-   * D195：本项目的 `CHANGELOG.md`，桥端已解析成 `log`（批次 / 组 / 引用）。
-   *
-   * #588：这个提示的开关与「上次看到」还在这页，但按用户要求放到**页面最下方** —— 页头让给
-   * 标题与筛选，设置项不抢眼。
-   */
-  private paintSelfChangelog(pane: HTMLElement, prefix: Node[]): void {
-    pane.append(el("div", "empty", tr("读取中…")));
-    fetch("/api/changelog?scope=self", { credentials: "same-origin" })
-      .then((r) => r.json())
-      .then((out: selfChangelogOut) => {
-        if (this.settingsTab !== "whatsnew") return;
-        pane.replaceChildren();
-        const root = out.root ?? "";
-        const log: SelfLog | undefined = out.log;
-        if (!log || !log.batches.length) {
-          // 桥不认（旧版）或检出里没有 CHANGELOG.md：退回 markdown，这一页不能空着。
-          const page = el("div", "cl-page");
-          const body = el("div", "cl-markdown");
-          body.append(
-            renderMarkdown(out.text || tr("（这个检出里还没有 CHANGELOG.md）"), {
-              // D308：正文里的 `docs/DECISIONS.md` 是可点的文件链接；链路相对**仓库根**写，
-              // 会话 cwd 可能不在这个仓库里（旧桥没有结构化日志时只剩这条路可走）。
-              openPath: (file) => {
-                window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: resolveFromRoot(root, file) } }));
-              },
-            }),
-          );
-          page.append(
-            renderLogHead({
-              prefix,
-              title: tr("更新日志"),
-              subtitle: tr("本项目的每一批改动：新增了什么、修掉了什么、改过哪些设计决定。"),
-            }),
-            body,
-          );
-          pane.append(page, this.whatsnewPrefs(out));
-          return;
-        }
-        const page = renderLogPage(log, {
-          repo: out.repo ?? null,
-          seenTitle: out.whatsnewSeen || undefined,
-          scrollRoot: pane,
-          headPrefix: prefix,
-          title: tr("更新日志"),
-          subtitle: tr("本项目的每一批改动：新增了什么、修掉了什么、改过哪些设计决定。"),
-          footNote: tr("更早的记录与每条的出处都在 CHANGELOG.md · 共 {p1} 批", { p1: String(log.stats.batches) }),
-          // `D365` 只开文件：预览没有行锚点，跳不到那一行，标题里说清楚落在哪一份。
-          onOpenDecision: (n) => {
-            this.chat.add({
-              id: `n:${Date.now()}`,
-              kind: "notice",
-              text: tr("打开 docs/DECISIONS.md，搜 D{p1} 看这条决定的全文。", { p1: String(n) }),
-              level: "info",
-            });
-            window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: resolveFromRoot(root, "docs/DECISIONS.md") } }));
-          },
-        });
-        page.append(this.whatsnewPrefs(out));
-        pane.append(page);
-      })
-      .catch((err: Error) => {
-        if (this.settingsTab !== "whatsnew") return;
-        pane.replaceChildren(el("div", "empty", tr("读不到本项目的更新日志：{p1}", { p1: err.message })));
-      });
-  }
-
-  /**
-   * 页底那一块：「启动时的提示」开关 + 「上次看到」。D367 的小节头 + `.settings-panel` 的写法照旧，
-   * 只是从页首挪到了时间线下面，外框换成 `.cl-settings`（跟着页面的左右内边距走）。
-   */
-  private whatsnewPrefs(out: selfChangelogOut): HTMLElement {
-    const wrap = el("div", "cl-settings");
-    wrap.append(stSection(tr("启动时的提示"), tr("桥启动后第一次有人连上时才判一次；两次弹出之间至少隔一天")));
-    const panel = el("div", "settings-panel");
-    const toggle = el("input", "") as HTMLInputElement;
-    toggle.type = "checkbox";
-    toggle.checked = out.whatsnewEnabled !== false;
-    toggle.onchange = () => {
-      void fetch("/api/changelog/popup", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled: toggle.checked }),
-      }).catch(() => {
-        /* 桥不在就当没点过：下次打开这一页会照盘上的真值重画 */
-      });
-    };
-    panel.append(
-      stRow(
-        tr("启动时自动打开更新日志"),
-        tr("关掉之后不再自动弹；这一页照样能看，关着期间攒下的批次等你重新打开还会出现"),
-        stSwitch(toggle),
-      ),
-    );
-    // 「上次看到」是只读的值，不是可点的路径：长了就省略，全文进 title。
-    const seen = el("span", "settings-value", out.whatsnewSeen || tr("还没看过任何一批"));
-    if (out.whatsnewSeen) seen.title = out.whatsnewSeen;
-    panel.append(stRow(tr("上次看到"), tr("弹窗打开的那一刻就记下；自己在这一页翻完不算"), seen));
-    wrap.append(panel);
-    // 版本号原来在页首「当前版本 …」那一行，这里补一行，别把「现在跑的是哪一版」丢了。
-    const where = [out.version, [out.branch, out.commit].filter(Boolean).join("@")].filter(Boolean).join(" · ");
-    if (where) wrap.append(el("div", "cl-settings__meta", tr("当前版本 {p1}", { p1: where })));
-    return wrap;
-  }
-
-  /**
-   * `#212`：这一页只问一次盘 —— 进 tab 问，换出去再回来重问（文件可能刚在编辑器里改过）。
-   * 扫盘是机器级的，和页内 global / project 开关无关，所以只在进 tab 时发。
-   */
-  private requestSubagentsAgents(): void {
-    const cwd = this.session?.cwd ?? "";
-    this.subagentsScanFor = cwd;
-    this.subagentsScan = null;
-    this.socket.send({ type: "subagents.agents", cwd: cwd || null });
-  }
-
-  /**
-   * `#215`：acp_delegate 那一半写的是 billion-context 的配置文件，和 settings.json 不同一份，
-   * 所以进 tab 时单独问一次；页内的 global / project 开关对它不生效。
-   */
-  private requestSubagentsAcp(): void {
-    this.subagentsAcpLoadError = null;
-    this.socket.send({ type: "subagents.acp.get" });
-  }
-
-  private paintSubagents(body: HTMLElement): void {
-    // 这一页要用「有没有装 billion-context」决定灰不灰；先进这里的人也得把答案拿到。
-    if (!this.deps && !this.depsLoading && Date.now() - this.depsAt > 30_000) this.loadDeps(false);
-    const cwd = this.session?.cwd ?? "";
-    const scope = this.subagentsScope === "project" && cwd ? "project" : "global";
-    const view = this.settingsView[scope];
-    // 项目视图可能还是上一个会话的（view.cwd 不匹配），拿来当当前路径行就是抹谎。
-    const ready = view && (scope === "global" || view.cwd === cwd) ? view : null;
-    paintSubagentsPage(body, {
-      scope,
-      cwd,
-      view: ready,
-      scan: this.subagentsScanFor === cwd ? this.subagentsScan : null,
-      models: this.models.map((model) => ({ provider: model.provider, id: model.id })),
-      projectEnabled: Boolean(cwd),
-      onScope: (next) => {
-        this.subagentsScope = next;
-        this.paintSettings();
-      },
-      onEditJson: () => {
-        if (ready) this.paintSettingsJson(body, ready);
-      },
-      onSave: (patch) => {
-        if (!ready) return;
-        this.act(() =>
-          this.socket.send({ type: "settings.set", scope, ...(scope === "project" ? { cwd: ready.cwd } : {}), patch }),
-        );
-      },
-      acp: {
-        view: this.subagentsAcp,
-        loadError: this.subagentsAcpLoadError,
-        // 没装 billion-context 时这一区灰掉：开关存得下，但子代理不会注册 acp_delegate。
-        providerInstalled: this.deps?.optional.find((o) => o.id === "acp")?.installed,
-        providerSource: this.deps?.optional.find((o) => o.id === "acp")?.name
-          ? `npm:${this.deps.optional.find((o) => o.id === "acp")!.name}`
-          : undefined,
-        saving: this.subagentsAcpSaving,
-        saveError: this.subagentsAcpSaveError,
-        // 对外到公网时写文件要过 step-up；本机 / 局域网 act() 直接跑。
-        onSave: (patch: AcpDelegatePatch) => {
-          this.subagentsAcpSaving = true;
-          this.subagentsAcpSaveError = null;
-          this.act(() => this.socket.send({ type: "subagents.acp.set", patch }));
-          this.paintSettings();
-        },
-        onThinkingFix: (apply: boolean) => {
-          this.subagentsAcpSaving = true;
-          this.subagentsAcpSaveError = null;
-          this.act(() => this.socket.send({ type: "subagents.acp.thinkingFix", apply }));
-          this.paintSettings();
-        },
-        onReload: () => this.requestSubagentsAcp(),
-      },
-    });
-  }
-
-  /**
-   * `#89`：读明文和写明文都过 `act()`（前端对公网的 step-up 门，D15）—— 公网只读会话能把
-   * 整个聊天看完，但不该看一眼就知道门锁的钥匙。本机 / 局域网 `act()` 直接跑，零摩擦。
-   */
-  private askPassphrase(): void {
-    this.act(() => this.socket.send({ type: "passphrase.get" }));
-  }
-
-  /**
-   * `#89` 口令页：看当前口令（默认遮住）+ 换一个。页上没有任何一条消息是「打开就自己发出去」
-   * 的，全部由打开 tab / 按按钮发起 —— 所以「读取中…」只是一帧，不是等一个永远不会回来的回答。
-   */
-  private paintPassphrase(body: HTMLElement): void {
-    const view = this.passphraseView;
-    if (!view) {
-      // 公网且窗口已过：写「读取中…」就是撒谎，给一颗按钮让人自己开门。
-      if (this.me.public && Date.now() >= this.stepUntil) {
-        body.append(el("div", "hint", tr("公网访问下，看口令明文要先验一次口令。")));
-        const open = el("button", "btn", tr("再验一次口令")) as HTMLButtonElement;
-        open.onclick = () => this.askPassphrase();
-        const wrap = el("div", "passphrase-actions");
-        wrap.append(open);
-        body.append(wrap);
-      } else {
-        body.append(el("div", "empty", tr("读取中…")));
-      }
-      return;
-    }
-
-    const value = view.value;
-    body.append(
-      stCards([
-        { label: tr("口令文件"), value: value === null ? tr("读不到") : tr("在"), sub: "passphrase.txt", cls: value === null ? "warn" : "" },
-        { label: tr("访问方式"), value: this.me.public ? tr("公网") : tr("本机 / 局域网"), sub: this.me.public ? tr("看明文要先验一次") : tr("可直接查看") },
-      ]),
-    );
-    body.append(stSection(tr("口令"), view.dir));
-    const panel = el("div", "settings-panel");
-    body.append(panel);
-    const row = el("div", "settings-row");
-    row.append(el("span", "settings-label", tr("当前口令")));
-    const holder = el("div", "passphrase-now");
-    const shown = el("code", "passphrase-value mono", value === null ? tr("读不到 passphrase.txt") : this.passphraseShown ? value : "••••••••");
-    holder.append(shown);
-    // 读不到 passphrase.txt（比如手删了）时只给「换一个新的」这条路：没有值可显、也没有值可拷。
-    if (value !== null) {
-      const tools = el("div", "passphrase-tools");
-      const toggle = el("button", "btn ghost", this.passphraseShown ? tr("隐藏") : tr("显示")) as HTMLButtonElement;
-      toggle.onclick = () => {
-        this.passphraseShown = !this.passphraseShown;
-        this.paintSettings();
-      };
-      const copy = el("button", "btn ghost", tr("复制")) as HTMLButtonElement;
-      copy.onclick = () => this.copyPassphrase(value, shown);
-      tools.append(toggle, copy);
-      holder.append(tools);
-    }
-    holder.classList.add("settings-ctl");
-    row.append(holder);
-    panel.append(row);
-
-    const edit = el("label", "settings-row");
-    edit.append(el("span", "settings-label", tr("新口令")));
-    const input = el("input", "ns-input mono") as HTMLInputElement;
-    input.type = "password";
-    input.autocomplete = "new-password";
-    input.placeholder = tr("至少 4 个字符");
-    input.value = this.passphraseDraft;
-    input.oninput = () => (this.passphraseDraft = input.value);
-    edit.append(input);
-    panel.append(edit);
-
-    // 随机出来的值在输入框里是遮住的；这行让人先看清再决定保不保存。
-    if (this.passphraseFresh) {
-      const fresh = el("div", "settings-row");
-      fresh.append(el("span", "settings-label", tr("刚生成的")));
-      const box = el("div", "passphrase-now");
-      const code = el("code", "passphrase-value mono", this.passphraseFresh);
-      const copy = el("button", "btn ghost", tr("复制")) as HTMLButtonElement;
-      copy.onclick = () => this.copyPassphrase(this.passphraseFresh ?? "", code);
-      const tools = el("div", "passphrase-tools");
-      tools.append(copy);
-      box.append(code, tools);
-      box.classList.add("settings-ctl");
-      fresh.append(box);
-      panel.append(fresh);
-    }
-
-    const actions = el("div", "passphrase-actions");
-    const rnd = el("button", "btn ghost", tr("随机生成一个")) as HTMLButtonElement;
-    rnd.title = tr("只填进输入框：点保存才真的换掉口令。");
-    rnd.onclick = () => this.socket.send({ type: "passphrase.suggest" });
-    const save = el("button", "btn primary", tr("保存")) as HTMLButtonElement;
-    save.onclick = () => {
-      const next = this.passphraseDraft.trim();
-      // 与 `--passphrase` 同一个门槛（≥ 4），前端先卡一道，免得白跑一趟桥。
-      if (next.length < 4) {
-        this.flashSettings(tr("口令至少 4 个字符"), true);
-        input.focus();
-        return;
-      }
-      this.act(() => this.socket.send({ type: "passphrase.set", value: next }));
-    };
-    actions.append(rnd, save);
-    panel.append(actions);
-
-    body.append(
-      el(
-        "div",
-        "st-note",
-        tr("忘了口令：在终端里跑 {p1} --passphrase <新口令>。口令写在 {p2} 的 passphrase.txt。", {
-          p1: "node bridge/dist/index.js",
-          p2: view.dir,
-        }),
-      ),
-    );
-  }
-
-  /**
-   * `navigator.clipboard` 在局域网 http 地址下**不存在**，所以可选链要包住调用而不是属性；
-   * 拿不到剪贴板就退化成「选中让用户自己按 Ctrl+C」，绝不假报一句「已复制」。
-   */
-  private copyPassphrase(text: string, node: HTMLElement): void {
-    const done = navigator.clipboard?.writeText(text);
-    if (!done) {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-      this.flashSettings(tr("这台机器是 http 打开的，浏览器不给复制：已选中，按 Ctrl+C 拿走"));
-      return;
-    }
-    void done.then(() => this.flashSettings(tr("已复制"))).catch(() => this.flashSettings(tr("复制失败：手动选中它复制"), true));
-  }
-
-  /** D91: one switch for both channels; the page in front never gets pinged anyway. */
-  /** D245: 记住翻译用的模型（存在桥的状态目录里，不进 settings.json）。 */
-  private rememberTrModel(model: string): void {
-    if (!model) return;
-    this.trModelPref = model;
-    void api
-      .trPrefs(model)
-      .then((res) => {
-        this.trModelPref = res.prefs.model;
-        this.trDefaultModel = res.defaultModel;
-      })
-      .catch(() => {
-        /* 记不住不影响这一次翻译 */
-      });
-  }
 
   /**
    * D245 / D392: 预览里的翻译默认用哪个模型。默认**跟随 pi 全局设置**里的 `defaultProvider` +
@@ -10460,14 +9187,14 @@ export class App {
     if (resolved) sel.value = resolved;
     else if (sel.options.length) sel.value = sel.options[0].value;
     sel.onchange = () => {
-      this.rememberTrModel(sel.value);
+      this.trPane.rememberTrModel(sel.value);
       this.flashSettings(tr("以后翻译默认用 {p1}", { p1: sel.options[sel.selectedIndex]?.textContent ?? sel.value }));
     };
     const reset = el("button", "btn", tr("恢复默认（{p1}）", { p1: fallback || "—" })) as HTMLButtonElement;
     reset.disabled = !fallback;
     reset.onclick = () => {
       if (!fallback) return;
-      this.rememberTrModel(fallback);
+      this.trPane.rememberTrModel(fallback);
       this.flashSettings(tr("已恢复默认模型"));
       this.paintSettings();
     };
@@ -13413,480 +12140,8 @@ export class App {
    * 等 pi 起来再交出去，所以「Enter 发送」在启动期也是真的。所有写 placeholder 的地方都走这里。
    */
   private composerPlaceholder(): string {
-    if (this.asks.length) return this.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
+    if (this.asks.length) return this.askDockUi.askDock() ? ASK_DOCK_PLACEHOLDER : ASK_PLACEHOLDER;
     return this.session?.running ? RUNNING_PLACEHOLDER : IDLE_PLACEHOLDER;
-  }
-
-  /**
-   * D189: on a wide screen the question is answered in the 「需要你」 column, so the composer only
-   * keeps the textarea. Narrow screens and a collapsed right column fall back to the panel the
-   * composer has always drawn (PLAN-ask.md).
-   */
-  private askDock(): boolean {
-    return this.askWanted() && !this.collapsed.queue;
-  }
-
-  /**
-   * 预览浮窗铺在右缘，会把「需要你」栏整栏盖住。题目还住在那一栏时，浮窗往左让出它：
-   * 否则问卷里点了「在预览里打开」，下一题立刻被压在预览底下，又回到「没法边看边答」。
-   * 全屏预览不让（那是用户自己要的一整屏，CSS 里 `.full` 优先）；题答完就回到右缘。
-   */
-  private syncViewerBesideAsk(): void {
-    const v = this.viewer;
-    if (!v) return;
-    const pane = this.els.queuePane;
-    const beside = this.askDock() && Boolean(pane?.offsetWidth);
-    v.root.classList.toggle("beside-ask", beside);
-    if (!beside) return;
-    // getBoundingClientRect 是视觉 px，写进 #app 里的 style 要换算成布局 px（D123）。
-    const right = Math.max(0, (window.innerWidth - pane.getBoundingClientRect().left) / this.uiScale());
-    v.root.style.setProperty("--ask-right", `${Math.round(right)}px`);
-  }
-
-  private askWanted(): boolean {
-    return Boolean(this.asks.length && this.currentId && !this.compact() && !this.askDockMuted);
-  }
-
-  /** 340 是「能读」的下限，420 是再加宽也没用处的点：1280 布局宽下落在 384。 */
-  private askWidthPx(): number {
-    return Math.round(Math.min(420, Math.max(340, (window.innerWidth / this.uiScale()) * 0.3)));
-  }
-
-  /**
-   * Keep the right column in the shape the answer needs: open it when the question lands (only if
-   * we opened it, so the user's own 收起 is respected), widen it to a readable width, and put both
-   * back once the last question is answered. A width the user drags mid-answer wins over ours.
-   */
-  private syncAskDock(): void {
-    const main = this.els.main;
-    const open = this.askWanted() && this.collapsed.queue && !this.askAutoOpened;
-    // 这一趟刚把它打开的话，宽度要在同一趟写进去：否则它先按 CSS 默认的 300px 露一下，
-    // 要等下一次渲染才跳到 384。
-    const want = this.askDock() || open;
-    const current = main.style.getPropertyValue("--queue-w").trim();
-    const target = `${this.askWidthPx()}px`;
-    // 从没写过宽度时只加宽：用户自己拖到 600px 的栏，不该因为来了一道题被压回 384。
-    const wider = !current || (parseFloat(current) || 0) < parseFloat(target);
-    const ours = this.askWidth !== null && current === this.askWidth;
-    const widen = want && (ours || (this.askWidth === null && wider)) && target !== this.askWidth;
-    const restore = !want && this.askWidth !== null;
-    const done = !this.asks.length && (this.askDockMuted || this.askAutoOpened);
-    if (!open && !widen && !restore && !done) return;
-    // 列宽一变，转录就按新宽度重排；`overflow-anchor: none`（D188）之下浏览器不会自己补，
-    // 所以先把顶端那条消息钉住，改完再补回来（跟流时交给 ResizeObserver 重新贴底）。
-    const unpin = this.chat.pinTop();
-    if (open) {
-      this.collapsed.queue = false;
-      this.askAutoOpened = true;
-      this.renderPanes();
-      this.renderTop();
-    }
-    if (widen) {
-      if (this.askWidth === null) this.askWidthBefore = current || null;
-      main.style.setProperty("--queue-w", target);
-      this.askWidth = target;
-    }
-    if (restore) {
-      // Only undo our own width: a drag during the answer already wrote the user's number.
-      if (main.style.getPropertyValue("--queue-w") === this.askWidth) {
-        if (this.askWidthBefore) main.style.setProperty("--queue-w", this.askWidthBefore);
-        else main.style.removeProperty("--queue-w");
-      }
-      this.askWidth = null;
-      this.askWidthBefore = null;
-    }
-    if (done) {
-      this.askDockMuted = false;
-      if (this.askAutoOpened) {
-        this.askAutoOpened = false;
-        this.collapsed.queue = true;
-        this.renderPanes();
-        this.renderTop();
-      }
-    }
-    unpin();
-  }
-
-  /**
-   * 卡片上的文字：反引号包住的片段走 `<code>`（不再露出反引号），字面 `\n` 折成真换行。
-   * 题干和选项说明都是模型给的自由文本，纯文本渲染会把这两种痕迹原样摊给用户（D408）。
-   * 会话里那张「需要你回答」卡（`askCard`）与题目 tab 走同一个入口，否则同一段文字两处长得不一样。
-   */
-  private askText(tag: keyof HTMLElementTagNameMap, cls: string, text: string): HTMLElement {
-    const node = el(tag, cls);
-    this.appendAskText(node, text);
-    return node;
-  }
-
-  private appendAskText(node: HTMLElement, text: string): void {
-    for (const p of cardPieces(text)) {
-      node.append(p.kind === "code" ? el("code", "", p.text) : document.createTextNode(p.text));
-    }
-  }
-
-  /**
-   * 一块面板两个家（D189 / D190）：宽屏答在「需要你」右栏，会话保持原高度；窄屏与收起的右栏
-   * 得到输入框上方的面板，收起时只剩一行（`askStrip`）。两种位置都能直接打字作答。用户去别的
-   * 会话转一圈回来，桥会重发待答的题目；到货时右栏自己打开一次，除此之外不弹任何东西。
-   */
-  private renderAsks(): void {
-    const host = this.els.composerHost;
-    host.querySelector(".ask-slot, .ask-strip")?.remove();
-    // 槽一删，寄居在里面的 ⚡ 按钮也跟着没了（后面的分支还可能提前 return），先把它捞出来。
-    this.fails.placeFailCta();
-    this.syncAskDock();
-    this.syncViewerBesideAsk();
-    this.fillHintStatus();
-    if (this.textarea) this.textarea.placeholder = this.composerPlaceholder();
-    // Q-010b: 残影只画给「问卷死在那个会话里」的那个会话 —— 整页一份的话，切到别的会话它还在，
-    // 点「放进输入框」就把上一个会话的答案倒进这个会话的草稿里。
-    const lost = lostAskHere(this.frameView());
-    if (lost) {
-      const box = this.askLostBlock(lost);
-      const row = host.querySelector(".row");
-      if (row) host.insertBefore(box, row);
-      else host.append(box);
-    }
-    const ask = this.asks[0];
-    if (!ask || !this.currentId) return;
-    if (this.askDock()) {
-      // The panel lives in the right column now; the composer keeps the textarea (typing still answers).
-      this.renderQueue();
-      return;
-    }
-    const slot = this.askFolded ? this.askStrip(ask) : this.askPanel(ask, "composer");
-    const row = host.querySelector(".row");
-    if (row) host.insertBefore(slot, row);
-    else host.append(slot);
-    this.fails.placeFailCta();
-  }
-
-  /**
-   * One panel, two homes: above the composer (narrow / collapsed column) or inside 「需要你」.
-   * The head only carries 收起 above the composer — folding it in the column would leave nothing
-   * to answer with.
-   */
-  private askPanel(ask: AskRequest, place: "composer" | "queue"): HTMLElement {
-    const st = this.askState(ask);
-    const total = ask.questions.length;
-    const q = ask.questions[st.active];
-    const slot = el("div", "ask-slot");
-    const head = el("div", "ask-head");
-    const more = place === "composer" && this.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.asks.length - 1 }) : "";
-    head.append(el("span", "t", tr("{p1}{p2}", { p1: total > 1 ? tr("需要你回答 · {p1} 题", { p1: total }) : tr("需要你回答"), p2: more })));
-    if (place === "composer") {
-      const fold = el("button", "btn ghost", tr("收起"));
-      fold.onclick = () => {
-        this.askFolded = true;
-        this.askAutoFolded = false;
-        this.renderAsks();
-      };
-      head.append(fold);
-    }
-    head.append(this.askCancelBtn(ask));
-    slot.append(head);
-
-    if (total > 1) {
-      const tabs = el("div", "ask-tabs");
-      ask.questions.forEach((x, i) => {
-        const tab = this.askText("button", "ask-tab", `${x.label ?? `Q${i + 1}`}${st.drafts.has(x.id) ? " ✓" : ""}`) as HTMLButtonElement;
-        if (i === st.active) tab.classList.add("on");
-        if (st.drafts.has(x.id)) tab.classList.add("done");
-        tab.onclick = () => {
-          st.active = i;
-          this.renderAsks();
-        };
-        tabs.append(tab);
-      });
-      slot.append(tabs);
-    }
-    slot.append(this.askText("div", "ask-prompt", q.prompt));
-    const chosen = st.drafts.get(q.id);
-    if (q.options.length) {
-      const list = el("div", "ask-opts");
-      q.options.forEach((opt, i) => {
-        const btn = el("button", "ask-opt");
-        const on = q.multiSelect ? Boolean(chosen?.picks?.includes(i + 1)) : Boolean(chosen && !chosen.wasCustom && chosen.value === opt.value);
-        if (on) btn.classList.add("on");
-        btn.append(this.askText("div", "l", `${q.multiSelect ? (on ? "☑ " : "☐ ") : ""}${opt.label}`));
-        if (opt.description) btn.append(this.askText("div", "d", opt.description));
-        btn.onclick = () => {
-          // 「在预览里打开」当场打开：多题问卷要全答完模型才拿得到答案，不能让用户没看就答下一题（ask-preview.ts）。
-          const target = q.multiSelect ? null : previewTargetOf(q.prompt, opt);
-          if (target) void this.openPreview(target, ask.sessionId);
-          if (q.multiSelect) this.togglePick(ask, q, i + 1);
-          else this.pickAnswer(ask, { id: q.id, value: opt.value, label: opt.label, index: i + 1 });
-        };
-        list.append(btn);
-      });
-      slot.append(list);
-    }
-    if (q.multiSelect) slot.append(el("div", "ask-note", tr("可以多选；也可以在输入框里另外写几句。")));
-    if (chosen?.wasCustom) slot.append(this.askText("div", "ask-draft", tr("已填：{p1}", { p1: chosen.label })));
-    if (chosen?.text) slot.append(this.askText("div", "ask-draft", tr("另写：{p1}", { p1: chosen.text })));
-    if (q.allowOther === false) slot.append(el("div", "ask-note", tr("这题只能从选项里选。")));
-    if (total > 1 || q.multiSelect) {
-      const missing = ask.questions.filter((x) => !st.drafts.has(x.id)).length;
-      const submit = el("button", "btn primary", missing ? (total > 1 ? tr("还差 {p1} 题", { p1: missing }) : tr("先选一项或写几句")) : total > 1 ? tr("提交全部回答") : tr("提交"));
-      submit.disabled = missing > 0;
-      submit.onclick = () => {
-        const answers = ask.questions.map((x) => st.drafts.get(x.id)).filter(Boolean) as AskAnswer[];
-        if (answers.length === total) this.answerAsk(ask, answers);
-      };
-      const foot = el("div", "ask-foot");
-      foot.append(submit);
-      slot.append(foot);
-    }
-    return slot;
-  }
-
-  /**
-   * D190: 折叠态就是一行 —— 题干 +「回答」+「取消提问」，34px。点「回答」展开；手动收起的也落在这里。
-   * 收起不动草稿：`askDrafts` 与输入框都还在，展开回来原样。
-   */
-  private askStrip(ask: AskRequest): HTMLElement {
-    const q = ask.questions[this.askState(ask).active];
-    const more = this.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.asks.length - 1 }) : "";
-    const strip = el("div", "ask-strip");
-    strip.append(el("span", "k", tr("提问")));
-    // 收起只剩一行：折行交给 `cardPieces` 分段做（代码片段里的 `\n` 不折），再取真实的第一行。
-    const oneLine = cardPieces(q.prompt).map((p) => p.text).join("").split("\n")[0];
-    strip.append(el("span", "q", `${oneLine}${more}`));
-    strip.append(el("span", "grow"));
-    const open = el("button", "btn primary", tr("回答"));
-    open.onclick = () => {
-      this.askFolded = false;
-      this.askAutoFolded = false;
-      this.renderAsks();
-    };
-    const cancel = this.askCancelBtn(ask);
-    strip.append(open, cancel);
-    return strip;
-  }
-
-  private askCancelBtn(ask: AskRequest): HTMLElement {
-    const cancel = el("button", "btn ghost danger-text", tr("取消提问"));
-    cancel.title = tr("告诉模型你不回答这次提问");
-    cancel.onclick = () => this.answerAsk(ask, null);
-    return cancel;
-  }
-
-  /**
-   * D190: 题目住在输入区上方时，往上一滚就收成一行 —— 读历史的人先要回那两百多像素。
-   * 只收自动的：用户自己按过「收起」，就不再抢（`askAutoFolded`）。
-   */
-  private foldAskForReading(): void {
-    if (this.askDock() || !this.asks.length || this.askFolded) return;
-    this.askFolded = true;
-    this.askAutoFolded = true;
-    this.renderAsks();
-  }
-
-  /** 回到底部（而且是往下滚回来的）：自动收起的纸条展开回完整面板。 */
-  private unfoldAskAtBottom(): void {
-    if (this.askDock() || !this.asks.length || !this.askFolded || !this.askAutoFolded) return;
-    this.askFolded = false;
-    this.askAutoFolded = false;
-    this.renderAsks();
-  }
-
-  private askLostBlock(lost: NonNullable<FrameView["askLost"]>): HTMLElement {
-    const box = el("div", "ask-slot ask-lost");
-    box.append(el("div", "ask-lost-head", tr("问卷没答完就关闭了：{p1}", { p1: lost.reason })));
-    box.append(el("div", "ask-lost-sub", tr("你已填的 {p1} 题还留着，可以接着用。", { p1: lost.lines.length })));
-    const actions = el("div", "ask-lost-actions");
-    const put = el("button", "btn", tr("把已填答案放进输入框"));
-    put.onclick = () => {
-      this.putInComposer(lost.lines.join("\n\n"));
-      this.askLost = null;
-      this.renderAsks();
-    };
-    const dismiss = el("button", "tool-btn", tr("忽略"));
-    dismiss.onclick = () => {
-      this.askLost = null;
-      this.renderAsks();
-    };
-    actions.append(put, dismiss);
-    box.append(actions);
-    return box;
-  }
-
-  private putInComposer(text: string): void {
-    const cur = this.composerText;
-    const next = cur.trim() ? `${cur}${cur.endsWith("\n") ? "" : "\n\n"}${text}` : text;
-    this.composerText = next;
-    this.noteDraft();
-    const field = this.textarea;
-    if (field) {
-      field.value = next;
-      field.focus();
-      field.setSelectionRange(next.length, next.length);
-    }
-    this.fitComposer();
-  }
-
-  /** Drafts outlive the panel: a reload or a re-appearing ask gets the same answers back. */
-  private saveAskDrafts(): void {
-    try {
-      const keep: unknown[] = [];
-      for (const [id, st] of [...this.askDrafts].slice(-30)) {
-        if (!st.drafts.size) continue;
-        keep.push({ id, active: st.active, answers: [...st.drafts.values()] });
-      }
-      if (keep.length) localStorage.setItem("pi.askDrafts", JSON.stringify(keep));
-      else localStorage.removeItem("pi.askDrafts");
-    } catch {
-      /* quota / private mode */
-    }
-  }
-
-  private loadAskDrafts(): void {
-    try {
-      const raw = JSON.parse(localStorage.getItem("pi.askDrafts") ?? "[]") as unknown;
-      if (!Array.isArray(raw)) return;
-      for (const row of raw) {
-        const r = row as { id?: unknown; active?: unknown; answers?: unknown };
-        if (typeof r?.id !== "string" || !Array.isArray(r.answers)) continue;
-        const drafts = new Map<string, AskAnswer>();
-        for (const a of r.answers as AskAnswer[]) if (a && typeof a.id === "string") drafts.set(a.id, a);
-        if (drafts.size) this.askDrafts.set(r.id, { active: Number(r.active) || 0, drafts });
-      }
-    } catch {
-      /* corrupt storage must not break the panel */
-    }
-  }
-
-  private askState(ask: AskRequest): { active: number; drafts: Map<string, AskAnswer> } {
-    let st = this.askDrafts.get(ask.id);
-    if (!st) {
-      st = { active: 0, drafts: new Map() };
-      this.askDrafts.set(ask.id, st);
-    }
-    return st;
-  }
-
-  /** One question answers at once; several collect drafts and wait for 提交. */
-  private pickAnswer(ask: AskRequest, answer: AskAnswer): void {
-    if (ask.questions.length === 1) {
-      this.answerAsk(ask, [answer]);
-      return;
-    }
-    const st = this.askState(ask);
-    st.drafts.set(answer.id, answer);
-    const next = ask.questions.findIndex((x, i) => i > st.active && !st.drafts.has(x.id));
-    if (next >= 0) st.active = next;
-    else {
-      const left = ask.questions.findIndex((x) => !st.drafts.has(x.id));
-      if (left >= 0) st.active = left;
-    }
-    this.saveAskDrafts();
-    this.renderAsks();
-  }
-
-  /** Multi-select: a click toggles one option; nothing is sent until 提交. */
-  private togglePick(ask: AskRequest, q: AskQuestion, n: number): void {
-    const st = this.askState(ask);
-    const prev = st.drafts.get(q.id);
-    const picks = new Set(prev?.picks ?? []);
-    if (picks.has(n)) picks.delete(n);
-    else picks.add(n);
-    this.setMultiDraft(ask, q, [...picks].sort((a, b) => a - b), prev?.text ?? "");
-    this.saveAskDrafts();
-    this.renderAsks();
-  }
-
-  private setMultiDraft(ask: AskRequest, q: AskQuestion, picks: number[], text: string): void {
-    const st = this.askState(ask);
-    if (!picks.length && !text) {
-      st.drafts.delete(q.id);
-      return;
-    }
-    const label = [...picks.map((n) => q.options[n - 1]?.label ?? String(n)), ...(text ? [text] : [])].join(tr("、"));
-    st.drafts.set(q.id, { id: q.id, value: label, label, picks, ...(text ? { text } : {}) });
-  }
-
-  /** Text typed in the composer while a question is open answers the active question. */
-  private answerFromComposer(text: string): boolean {
-    const ask = this.asks[0];
-    if (!ask) return false;
-    const q = ask.questions[this.askState(ask).active];
-    if (!q || q.allowOther === false) return false;
-    this.composerText = "";
-    this.noteDraft();
-    if (this.textarea) {
-      this.textarea.value = "";
-      this.fitComposer();
-    }
-    this.askFolded = false;
-    if (q.multiSelect) {
-      // The typed words join the ticked options; the question still waits for 提交.
-      this.setMultiDraft(ask, q, this.askState(ask).drafts.get(q.id)?.picks ?? [], text);
-      this.saveAskDrafts();
-      this.renderAsks();
-      return true;
-    }
-    this.pickAnswer(ask, { id: q.id, value: text, label: text, wasCustom: true });
-    return true;
-  }
-
-  private focusAsk(): void {
-    if (!this.asks.length) return;
-    if (this.askDock()) {
-      this.askFolded = false;
-      this.renderAsks();
-      this.els.queueInner.querySelector(".ask-slot")?.scrollIntoView({ block: "nearest" });
-      this.textarea?.focus();
-      return;
-    }
-    this.go("chat");
-    this.askFolded = false;
-    this.renderAsks();
-    this.els.composerHost.querySelector(".ask-slot")?.scrollIntoView({ block: "nearest" });
-    this.textarea?.focus();
-  }
-
-  private askCard(ask: AskRequest): HTMLElement {
-    const card = el("div", "approval");
-    /* D389：提醒中心点一条要滚到这张卡，靠这个 id 找它。 */
-    card.dataset.reminderId = ask.id;
-    const t = el("div", "t", ask.questions.length > 1 ? tr("需要你回答 · {p1} 题", { p1: ask.questions.length }) : tr("需要你回答"));
-    // Q-033: 提问不设上限；发问方若给了时长，只在 tooltip 里交代一句。
-    if (ask.timeoutMs) t.title = tr("发问方要求 {p1} 秒内作答，已忽略（提问不设上限）", { p1: Math.round(ask.timeoutMs / 1000) });
-    card.append(t);
-    // 会话里这张卡（D408）：标题 + 题干与面板同源渲染，否则同一段 `\n`/反引号在历史里又露一遍。
-    const body = el("div", "m");
-    ask.questions.forEach((q, i) => {
-      if (i) body.append(document.createTextNode("\n"));
-      if (ask.questions.length > 1) this.appendAskText(body, tr("{p1}：", { p1: q.label ?? `Q${i + 1}` }));
-      this.appendAskText(body, q.prompt);
-    });
-    card.append(body);
-    const actions = el("div", "actions");
-    const go = el("button", "btn primary", tr("去回答"));
-    go.onclick = () => this.focusAsk();
-    const cancel = el("button", "btn danger", tr("取消这次提问"));
-    cancel.onclick = () => this.answerAsk(ask, null);
-    actions.append(cancel, go);
-    card.append(actions);
-    return card;
-  }
-  /** `null` answers = the user cancelled the whole questionnaire. */
-  private answerAsk(ask: AskRequest, answers: AskAnswer[] | null): void {
-    // Our own submit is not a loss: remember it so ask.remove does not report it as one.
-    this.lastAnsweredAsk = ask.id;
-    if (answers) this.askDrafts.delete(ask.id);
-    this.saveAskDrafts();
-    const payload = answers
-      ? { type: "answer", sessionId: ask.sessionId, askId: ask.id, answers }
-      : { type: "answer", sessionId: ask.sessionId, askId: ask.id, answers: [], cancelled: true };
-    // 回答会直接续跑同一轮：先把当前步同步给桥，扩展下一轮才读得到。
-    this.syncWorkflowHint();
-    this.act(() => this.socket.send(payload));
-    // Optimistic: `ask.remove` from the bridge has the final say for every other tab.
-    this.asks = this.asks.filter((a) => a.id !== ask.id);
-    this.renderAsks();
-    this.renderQueue();
-    this.renderTabs();
   }
 
   private selectQueueTab(tab: QueueTab): void {
@@ -15931,11 +14186,11 @@ export class App {
     } else {
       if (this.asks.length) {
         host.append(el("h2", "", tr("等你回答")));
-        if (this.askDock()) {
-          host.append(this.askPanel(this.asks[0], "queue"));
+        if (this.askDockUi.askDock()) {
+          host.append(this.askDockUi.askPanel(this.asks[0], "queue"));
           if (this.asks.length > 1) host.append(el("div", "hint", tr("还有 {p1} 份等着，答完这份再来。", { p1: this.asks.length - 1 })));
         } else {
-          for (const a of this.asks) host.append(this.askCard(a));
+          for (const a of this.asks) host.append(this.askDockUi.askCard(a));
         }
       }
       if (pending.length) {
@@ -16192,7 +14447,7 @@ export class App {
       // 横条不画时这些提示没有出口，别攒到下一次渲染（B/C/D 的「在左栏指出它」另走 `wsBirthInTree`）。
       this.wsNewNoteId = null;
       this.wsBirthId = null;
-      this.cancelWsTabRename();
+      this.wsTree.cancelWsTabRename();
       return;
     }
     const byId = new Map(tree.groups.map((group) => [group.id, group]));
@@ -16247,7 +14502,7 @@ export class App {
         this.tabClickLast = { id: group.id, at: performance.now() };
         if (dbl) {
           this.tabClickLast = null;
-          this.startWsTabRename(group);
+          this.wsTree.startWsTabRename(group);
           return;
         }
         this.gotoGroup(group);
@@ -16301,7 +14556,7 @@ export class App {
       wsTabsMore.classList.remove("fresh");
     }
     // #277 标签重建过一轮：浮层挂在 body 上没被换掉，位置要按新标签再贴一次。
-    this.placeWsTabRename();
+    this.wsTree.placeWsTabRename();
     // 量宽要等布局落地：hidden 刚摘掉的那一帧 clientWidth 还是 0。
     requestAnimationFrame(() => this.paintWsTabFade());
   }
@@ -16785,7 +15040,7 @@ export class App {
       for (const s of group.sessions) sec.append(this.wsPopItem(s));
       body.append(sec);
     }
-    this.wireTreeDrops(body);
+    this.wsTree.wireTreeDrops(body);
   }
 
   /** 浮层里的一行：与树里同一套视觉语言（在线点 / 待处理角标 / 当前高亮）。 */
@@ -16815,12 +15070,12 @@ export class App {
     // 浮层里也能拖（票面要求）；归档的会话不在任何组里，自然进不来。
     item.draggable = !this.filter;
     item.ondragstart = (ev) => {
-      this.beginDrag(s.id);
+      this.wsTree.beginDrag(s.id);
       item.classList.add("dragging");
       ev.dataTransfer?.setData("text/plain", s.id);
       if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
     };
-    item.ondragend = () => this.endDrag();
+    item.ondragend = () => this.wsTree.endDrag();
     return item;
   }
 
@@ -17584,9 +15839,6 @@ const BUILTIN_COMMANDS: [string, string][] = [
   ...PANEL_COMMANDS.map((c): [string, string] => [c.id, tr(c.desc)]),
 ];
 
-const SETTINGS_TABS = ["global", "project", "trust", "login", "passphrase", "ext", "subagents", "notify", "preview", "runtime", "changelog", "whatsnew"] as const;
-export type SettingsTab = (typeof SETTINGS_TABS)[number];
-
 /**
  * D113: the bridge pushes the inventory in stages. A stage that has not asked the registries yet
  * reports `update: false` for every row, so keep the previous answer for rows whose version did not
@@ -17645,19 +15897,6 @@ interface AuthPromptView {
   message: string;
   placeholder: string | null;
   options: { id: string; label: string; description: string | null }[] | null;
-}
-
-interface SettingsView {
-  scope: "global" | "project";
-  cwd: string | null;
-  path: string;
-  exists: boolean;
-  raw: string;
-  json: Record<string, unknown> | null;
-  error: string | null;
-  writable: boolean;
-  /** pi's own defaults, dotted keys — the bridge reads them from the installed pi package. */
-  defaults?: Record<string, unknown>;
 }
 
 /** 设置文件里的一格（JSON 的形状）：叶子 + 嵌套对象 / 数组，读不出来就是 undefined。 */
@@ -17832,52 +16071,6 @@ function openSameOrigin(url: string): void {
   a.click();
 }
 
-type ViewerPane = "browse" | "preview" | "edit" | "translate";
-
-/** 预览里的翻译：和 2 MB 的手改上限不同，翻一份只到 512 KB（桥的 `MAX_TRANSLATE_BYTES`）。 */
-const MAX_TRANSLATE_BYTES = 512 * 1024;
-
-/** 浏览器里能改的上限；桥端 `preview.ts` 的 MAX_EDIT_BYTES 必须与它一致。 */
-const MAX_EDIT_BYTES = 2 * 1024 * 1024;
-
-interface Viewer {
-  root: HTMLElement;
-  head: HTMLElement;
-  body: HTMLElement;
-  sessionId: string;
-  path: string;
-  info: PreviewInfo | null;
-  error: string;
-  text: string | null;
-  mode: "render" | "source";
-  full: boolean;
-  /** 浏览（走目录）/ 预览（现有五种 kind）/ 编辑（文本写回，D50）。 */
-  pane: ViewerPane;
-  /** 编辑中的草稿；重绘时用它而不用磁盘上那份。 */
-  draft: string | null;
-  dirty: boolean;
-  /** 浏览态停在哪；下次打开接着来。 */
-  lastDir: string;
-  /** 409 冲突说明，有值就显示冲突条。 */
-  conflict: string | null;
-  /** 当前挂着的 html iframe；只看它发来的 postMessage（D63）。 */
-  frame: HTMLIFrameElement | null;
-  /** iframe 里**实际显示**的文件与它当初用哪个 token 取的。导航后两者都会变，
-   *  所以不能拿 v.info 现算（D63）。 */
-  framePath: string;
-  frameToken: string;
-  /** 外链 / 越界占位：这一格没法在应用里预览，只给个出口。 */
-  ext: { url: string; label: string } | null;
-  /** 回到一步 html 预览时要回放的滚动位置，等 iframe load 再发（D63）。 */
-  pendingScroll: number;
-  /** 这一份的翻译状态（D245）；没翻过是 null，换文件就丢。 */
-  tr: TrView | null;
-  /** 轮询翻译进度的定时器。 */
-  trTimer: number | null;
-  /** 从父弹层（Everything / 附件 / 产物 / 设置 / Jira 等）新打开浮窗时，历史栈里的入口下标；-1 表示非父层打开。 */
-  parentFloor: number;
-}
-
 /** 预览历史里的一步（D63）。`browseDir` 表示浏览态的某一个目录；`path` 为空且非浏览态表示「外链 / 越界」。 */
 interface VStep {
   path: string | null;
@@ -17936,20 +16129,6 @@ function loadDrafts(): Map<string, Draft> {
 
 function rawUrl(info: PreviewInfo): string {
   return `/raw/${info.token}/${info.rel}`;
-}
-
-/** 日志正文里的链接是相对仓库根写的：会话 cwd 不在那个仓库里也得点得开（D195）。 */
-function resolveFromRoot(root: string, p: string): string {
-  let target = p;
-  try {
-    target = decodeURIComponent(p);
-  } catch {
-    /* keep */
-  }
-  if (/^[A-Za-z]:[\\/]/.test(target) || target.startsWith("/") || target.startsWith("\\")) return target;
-  if (!root) return target;
-  const sep = root.includes("\\") ? "\\" : "/";
-  return `${root.replace(/[\\/]+$/, "")}${sep}${target.replace(/[/\\]+/g, sep)}`;
 }
 
 /** A link inside a previewed document is relative to that document, not to the session cwd. */

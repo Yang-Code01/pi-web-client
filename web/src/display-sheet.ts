@@ -16,7 +16,7 @@ import { api } from "./api.ts";
 import { TABS_DEFAULT, TABS_MAX, TABS_MIN } from "./wstabs.ts";
 import { type SheetHost, type SheetKind } from "./sheet-host.ts";
 import { type Me, type TunnelState, type WorkspaceState } from "./types.ts";
-import type { SettingsTab } from "./app.ts";
+import type { SettingsTab } from "./settings-view.ts";
 
 /**
  * 输入框下沿那四颗按钮的图标（D469）。关掉「显示名称」之后它们只剩图标，所以这四枚是必须的；
