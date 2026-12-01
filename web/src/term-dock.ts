@@ -5,13 +5,14 @@ import { clampNum, shortDir } from "./ui-util.ts";
 import { dragFloat, pinFloat } from "./floatwin.ts";
 import { tr } from "./i18n/index.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
-import { createEl as el } from "./chat.ts";
+import { type ChatView, createEl as el } from "./chat.ts";
 import { markSurface, pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
 import { stickMenu } from "./menuplace.ts";
 import { accentFor, TERM_THEMES } from "./theme.ts";
 import { type Prefs } from "./prefs.ts";
 import { type SessionState } from "./types.ts";
 import { type IconName } from "./icons.ts";
+import { type ServerFrameType } from "./frames.ts";
 
 /** D70: one open shell — its xterm, its body, its tab button. */
 /** AI 标签（#815）：term_run 开的单条命令，退出后留着。 */
@@ -52,6 +53,8 @@ export type TermGeom = Geom;
 export interface TermDockHost {
   send(msg: unknown): void;
   act(run: () => void): void;
+  /** `term.error` 往对话里插一条错误提示。 */
+  readonly chat: ChatView;
   compact(): boolean;
   readonly els: Record<string, HTMLElement>;
   flashToast(text: string, bad: boolean, ms: number, token?: string, onUndo?: () => void): void;
@@ -624,5 +627,61 @@ ${view.cwd}`;
     this.termOpen = false;
     this.termWantAt = 0;
     this.paintTermButton();
+  }
+
+  /** 桥发来的 `term.*` 帧（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 2 阶段）；认领了返回 true，否则交回 App。 */
+  handleMsg(msg: any): boolean {
+    switch (msg.type as ServerFrameType) {
+      case "term.opened": {
+        this.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
+        break;
+      }
+      case "term.list": {
+        if (Array.isArray(msg.shells)) this.termShells = msg.shells.map((x: { id?: unknown; label?: unknown }) => ({ id: String(x.id ?? ""), label: String(x.label ?? x.id ?? "") }));
+        // D70: the shells outlive the page. Adopt whatever the bridge still has, then replay each.
+        const items = Array.isArray(msg.items) ? (msg.items as { id?: unknown }[]) : [];
+        for (const item of items) if (item?.id) this.host.send({ type: "term.attach", id: String(item.id) });
+        break;
+      }
+      case "term.replay": {
+        const id = String(msg.id ?? "");
+        const view = this.termTabs.get(id) ?? this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
+        const ai = termAiOf(msg);
+        if (ai && view.ai) {
+          view.ai = ai;
+          this.paintAiTab(view);
+        }
+        // Replay is the whole buffer: reset first or a reconnect appends the history twice.
+        view.term.reset();
+        view.term.write(String(msg.data ?? ""));
+        break;
+      }
+      case "term.data": {
+        this.termTabs.get(String(msg.id ?? ""))?.term.write(String(msg.data ?? ""));
+        break;
+      }
+      case "term.exit": {
+        const exited = this.termTabs.get(String(msg.id ?? ""));
+        exited?.term.write(tr("\r\n[进程已退出，exit {p1}]\r\n", { p1: Number(msg.code ?? 0) }));
+        if (exited?.ai) {
+          exited.ai = { ...exited.ai, running: false, exitCode: Number(msg.code ?? 0), endedAt: Date.now() };
+          this.paintAiTab(exited);
+        }
+        break;
+      }
+      case "term.gone": {
+        this.closeTermTab(String(msg.id ?? ""), false);
+        break;
+      }
+      case "term.error": {
+        // 那个 shell 没开成：把在飞的标记清掉，不然按钮会以为还有一次在启动中。
+        this.termWantAt = 0;
+        this.host.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: String(msg.message ?? tr("终端启动失败")), level: "error" });
+        break;
+      }
+      default:
+        return false;
+    }
+    return true;
   }
 }

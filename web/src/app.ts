@@ -144,7 +144,7 @@ import {
   type DirResolution,
 } from "./wsmanage.ts";
 import { hitTest, keyMovePlan, keyShiftIndex, moveTo, planDrop, type DropHit } from "./drag.ts";
-import type { ArtifactDiff, ArtifactDiffLine, ArtifactHunk, ArtifactList, ArtifactRow, ArtifactWhy, AskAnswer, AskQuestion, AskRequest, ApprovalRequest, DeleteReport, ExtUi, GitInfo, InstalledSkill, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SkillSourceItem, SkillStoreItem, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import type { ArtifactDiff, ArtifactDiffLine, ArtifactHunk, ArtifactList, ArtifactRow, ArtifactWhy, AskAnswer, AskQuestion, AskRequest, ApprovalRequest, ExtUi, GitInfo, InstalledSkill, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SkillSourceItem, SkillStoreItem, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
@@ -170,7 +170,7 @@ import { applyLang, errText, fmtDate, fmtNum, fmtTime, getLang, type Lang } from
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
-import { TermDock, type TermDockHost, termAiOf } from "./term-dock.ts";
+import { TermDock, type TermDockHost } from "./term-dock.ts";
 import { Shortcuts, type ShortcutsHost } from "./shortcuts.ts";
 
 type Tab = "sessions" | "chat" | "queue";
@@ -977,6 +977,7 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
+      get chat() { return app.chat; },
       compact: (...a) => this.compact(...a),
       get els() { return app.els; },
       flashToast: (...a) => this.flashToast(...a),
@@ -1234,6 +1235,8 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.manager.handleMsg(msg));
+    this.msgRouter.add((msg) => this.term.handleMsg(msg));
     applyLang(this.prefs.lang);
     this.applyPrefs();
     this.loadAskDrafts();
@@ -3636,45 +3639,9 @@ export class App {
         }
         break;
       }
-      case "delete.result": {
-        // The sheet covers the transcript, so a failed/skipped delete is reported inside the sheet.
-        const removed: string[] = Array.isArray(msg.removed) ? msg.removed.map(String) : [];
-        const skipped: DeleteReport["skipped"] = Array.isArray(msg.skipped) ? msg.skipped : [];
-        const parts: string[] = [];
-        // 旧桥没有 binned：那时候 removed 里的都搬进了箱。
-        const binned: string[] = Array.isArray(msg.binned) ? msg.binned.map(String) : removed;
-        if (binned.length) parts.push(tr("已移入垃圾箱 {p1} 个", { p1: binned.length }));
-        const released: string[] = Array.isArray(msg.released) ? msg.released.map(String) : [];
-        if (released.length) parts.push(tr("其中 {p1} 个已先停止", { p1: released.length }));
-        // 刚建、还没说话的会话没有文件可搬：它真的没了，别让「已移入垃圾箱」替它撒谎。
-        if (removed.length > binned.length) parts.push(tr("另有 {p1} 个还没有内容，已直接删除", { p1: removed.length - binned.length }));
-        if (skipped.length) {
-          const names = skipped.slice(0, 3).map((s: DeleteReport["skipped"][number]) => tr("{p1}（{p2}）", { p1: s.name, p2: s.reason })).join(tr("、"));
-          parts.push(tr("{p1} 个没删：{p2}{p3}", { p1: skipped.length, p2: names, p3: skipped.length > 3 ? " 等" : "" }));
-        }
-        this.manager.mgrNote = parts.join(" · ");
-        this.manager.mgrRefresh?.();
-        break;
-      }
       case "trash": {
         this.trash = Array.isArray(msg.items) ? (msg.items as TrashItem[]) : this.trash;
         this.renderBinCount();
-        this.manager.mgrRefresh?.();
-        break;
-      }
-      case "restore.result": {
-        const restored: string[] = Array.isArray(msg.restored) ? msg.restored.map(String) : [];
-        const skipped: { id: string; reason: string }[] = Array.isArray(msg.skipped) ? msg.skipped : [];
-        const parts: string[] = [];
-        if (restored.length) parts.push(tr("已还原 {p1} 个", { p1: restored.length }));
-        if (skipped.length) parts.push(tr("{p1} 个没还原：{p2}", { p1: skipped.length, p2: skipped.slice(0, 3).map((s) => s.reason).join("、") }));
-        this.manager.mgrNote = parts.join(" · ");
-        this.manager.mgrRefresh?.();
-        break;
-      }
-      case "purge.result": {
-        const purged: string[] = Array.isArray(msg.purged) ? msg.purged.map(String) : [];
-        this.manager.mgrNote = purged.length ? tr("已彻底删除 {p1} 个", { p1: purged.length }) : tr("垃圾箱里没有可删除的东西");
         this.manager.mgrRefresh?.();
         break;
       }
@@ -3711,53 +3678,6 @@ export class App {
         // D110：`code` 存在时按语言渲染，否则显示 bridge 给的原句（多数是 pi 产出的文本）。
         if (!msg.sessionId || msg.sessionId === this.currentId) this.chat.add({ id: `n:${Date.now()}:${Math.random()}`, kind: "notice", text: msg.code ? errText(msg) : msg.text, level: msg.level ?? "info" });
         break;
-      case "term.opened": {
-        this.term.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
-        break;
-      }
-      case "term.list": {
-        if (Array.isArray(msg.shells)) this.term.termShells = msg.shells.map((x: { id?: unknown; label?: unknown }) => ({ id: String(x.id ?? ""), label: String(x.label ?? x.id ?? "") }));
-        // D70: the shells outlive the page. Adopt whatever the bridge still has, then replay each.
-        const items = Array.isArray(msg.items) ? (msg.items as { id?: unknown }[]) : [];
-        for (const item of items) if (item?.id) this.socket.send({ type: "term.attach", id: String(item.id) });
-        break;
-      }
-      case "term.replay": {
-        const id = String(msg.id ?? "");
-        const view = this.term.termTabs.get(id) ?? this.term.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
-        const ai = termAiOf(msg);
-        if (ai && view.ai) {
-          view.ai = ai;
-          this.term.paintAiTab(view);
-        }
-        // Replay is the whole buffer: reset first or a reconnect appends the history twice.
-        view.term.reset();
-        view.term.write(String(msg.data ?? ""));
-        break;
-      }
-      case "term.data": {
-        this.term.termTabs.get(String(msg.id ?? ""))?.term.write(String(msg.data ?? ""));
-        break;
-      }
-      case "term.exit": {
-        const exited = this.term.termTabs.get(String(msg.id ?? ""));
-        exited?.term.write(tr("\r\n[进程已退出，exit {p1}]\r\n", { p1: Number(msg.code ?? 0) }));
-        if (exited?.ai) {
-          exited.ai = { ...exited.ai, running: false, exitCode: Number(msg.code ?? 0), endedAt: Date.now() };
-          this.term.paintAiTab(exited);
-        }
-        break;
-      }
-      case "term.gone": {
-        this.term.closeTermTab(String(msg.id ?? ""), false);
-        break;
-      }
-      case "term.error": {
-        // 那个 shell 没开成：把在飞的标记清掉，不然按钮会以为还有一次在启动中。
-        this.term.termWantAt = 0;
-        this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: String(msg.message ?? tr("终端启动失败")), level: "error" });
-        break;
-      }
       case "need-stepup":
         // Our window and the bridge's disagreed (e.g. after a reconnect): that write was dropped.
         this.stepUntil = 0;
