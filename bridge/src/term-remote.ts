@@ -8,7 +8,7 @@
  * RemoteTerminals 惰性取 brainLink()：它比连接本身先创建（module 顶层），连上之前
  * 所有调用都会失败，这是预期的 —— 有壳模式下页面本来也要等壳就绪才连得进来。
  */
-import type { OpenedTerm, ShellChoice, TermHooks } from "./terminal.ts";
+import type { OpenedTerm, ShellChoice, TermHooks, TermMeta, TermOpenSpec } from "./terminal.ts";
 import { brainLink } from "./brainlink.ts";
 
 /** 脑侧的终端接口：本机实现（Terminals）与遥控器（RemoteTerminals）都满足它。
@@ -16,15 +16,17 @@ import { brainLink } from "./brainlink.ts";
 type OpenResult = OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> };
 
 export interface TerminalsLike {
-  open(opts?: Partial<OpenedTerm>): OpenResult | Promise<OpenResult>;
-  openAdmin(opts?: Partial<OpenedTerm>): OpenResult | Promise<OpenResult>;
+  open(opts?: TermOpenSpec): OpenResult | Promise<OpenResult>;
+  openAdmin(opts?: TermOpenSpec): OpenResult | Promise<OpenResult>;
   history(id: string): string | null | Promise<string | null>;
-  describe(id: string): { shell: string; cwd: string; admin?: boolean } | null | Promise<{ shell: string; cwd: string; admin?: boolean } | null>;
+  describe(id: string): TermMeta | null | Promise<TermMeta | null>;
   list(): OpenedTerm[] | Promise<OpenedTerm[]>;
   shells(): Pick<ShellChoice, "id" | "label">[] | Promise<Pick<ShellChoice, "id" | "label">[]>;
   write(id: string, data: string): boolean;
   resize(id: string, cols: number, rows: number): void;
   close(id: string): boolean;
+  /** 停掉 AI 标签的命令、保留标签（#815）。 */
+  kill(id: string): boolean;
   closeAll(): void;
 }
 
@@ -45,12 +47,12 @@ export class RemoteTerminals {
     brainLink()?.watchTerm(this.watcher);
   }
 
-  async open(opts: Partial<OpenedTerm> = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
+  async open(opts: TermOpenSpec = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
     const res = await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, false);
     return res.opened;
   }
 
-  async openAdmin(opts: Partial<OpenedTerm> = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
+  async openAdmin(opts: TermOpenSpec = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
     const res = await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, true);
     return res.opened;
   }
@@ -59,7 +61,7 @@ export class RemoteTerminals {
     return (await this.mustLink().termHistory(id)).data;
   }
 
-  async describe(id: string): Promise<{ shell: string; cwd: string; admin?: boolean } | null> {
+  async describe(id: string): Promise<TermMeta | null> {
     return (await this.mustLink().termHistory(id)).meta;
   }
 
@@ -81,6 +83,10 @@ export class RemoteTerminals {
 
   close(id: string): boolean {
     return brainLink()?.termClose(id) ?? false;
+  }
+
+  kill(id: string): boolean {
+    return brainLink()?.termKill(id) ?? false;
   }
 
   closeAll(): void {

@@ -38,7 +38,29 @@ export interface OpenedTerm {
   rows: number;
   /** Runs elevated (through `term-elevated-host`). */
   admin?: boolean;
+  /** An AI tab (#815): one command started by `term_run`, kept after it exits. */
+  ai?: boolean;
+  /** Session id that started the AI tab; only that session's tools may read / drive it. */
+  owner?: string;
+  command?: string;
+  running?: boolean;
+  exitCode?: number | null;
+  startedAt?: number;
+  endedAt?: number | null;
 }
+
+/** What `open` accepts. `command` turns the tab into a single-command AI tab. */
+export interface TermOpenSpec {
+  cols?: number;
+  rows?: number;
+  cwd?: string;
+  shell?: string;
+  command?: string;
+  owner?: string;
+}
+
+/** What `describe` returns. */
+export type TermMeta = Omit<OpenedTerm, "id" | "cols" | "rows">;
 
 /** What a tab drives: a local pty, or the pipe to an elevated host. */
 export interface TermProc {
@@ -54,9 +76,12 @@ interface Term {
   admin: boolean;
   /** Recent output, replayed when the page reconnects. */
   buf: string;
+  ai?: { owner: string; command: string; startedAt: number; endedAt: number | null; exitCode: number | null };
 }
 
 const MAX_TERMS = 4;
+/** AI tabs (running or kept after exit) per session; they do not count against `MAX_TERMS`. */
+export const MAX_AI_TERMS = 6;
 const KEEP_BYTES = 200_000;
 
 export interface ShellChoice {
@@ -115,6 +140,39 @@ function shellEnv(): Record<string, string> {
   return env;
 }
 
+/**
+ * The process an AI tab runs (#815): the command itself under a non-interactive shell, still in a
+ * pty (ConPTY: no window). PowerShell's own exit code for `-Command` is 0/1, so the wrapper hands
+ * back the last native exit code when there is one.
+ */
+export function commandShell(command: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = fs.existsSync): ShellChoice | null {
+  if (platform === "win32") {
+    const ps = availableShells(platform, env, exists).find((s) => s.id === "pwsh" || s.id === "powershell");
+    if (!ps) return null;
+    const script = `$global:LASTEXITCODE = 0\n${command}\n$__ok = $?\nif ($global:LASTEXITCODE) { exit $global:LASTEXITCODE }\nif (-not $__ok) { exit 1 }\nexit 0`;
+    return { id: ps.id, label: ps.label, file: ps.file, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script] };
+  }
+  const sh = env.SHELL && exists(env.SHELL) ? env.SHELL : "/bin/sh";
+  return { id: "sh", label: sh.split("/").pop() ?? "sh", file: sh, args: ["-lc", command] };
+}
+
+function metaOf(term: Term): TermMeta {
+  const meta: TermMeta = { shell: term.shell, cwd: term.cwd };
+  if (term.admin) meta.admin = true;
+  if (term.ai) {
+    Object.assign(meta, {
+      ai: true,
+      owner: term.ai.owner,
+      command: term.ai.command,
+      running: term.ai.endedAt == null,
+      exitCode: term.ai.exitCode,
+      startedAt: term.ai.startedAt,
+      endedAt: term.ai.endedAt,
+    });
+  }
+  return meta;
+}
+
 function resolveCwd(wanted: string | undefined): string {
   if (wanted) {
     try {
@@ -137,7 +195,29 @@ export class Terminals {
   }
 
   list(): OpenedTerm[] {
-    return [...this.terms].map(([id, term]) => ({ id, shell: term.shell, cwd: term.cwd, cols: 0, rows: 0, ...(term.admin ? { admin: true } : {}) }));
+    return [...this.terms].map(([id, term]) => ({ id, cols: 0, rows: 0, ...metaOf(term) }));
+  }
+
+  /** Tabs a user opened (AI tabs have their own per-session quota). */
+  private userCount(): number {
+    let n = 0;
+    for (const t of this.terms.values()) if (!t.ai) n += 1;
+    return n;
+  }
+
+  /**
+   * Room for one more AI tab of `owner`: drop its oldest finished tab when at the limit;
+   * false when every one of them is still running.
+   */
+  private makeRoomForAi(owner: string): boolean {
+    const mine = [...this.terms].filter(([, t]) => t.ai?.owner === owner);
+    if (mine.length < MAX_AI_TERMS) return true;
+    const done = mine.filter(([, t]) => t.ai?.endedAt != null).sort((a, b) => (a[1].ai!.endedAt ?? 0) - (b[1].ai!.endedAt ?? 0));
+    if (!done.length) return false;
+    const [oldId, old] = done[0];
+    this.terms.delete(oldId);
+    this.hooks.onExit(oldId, old.ai!.exitCode ?? 0);
+    return true;
   }
 
   /** What the ＋ menu offers. */
@@ -145,10 +225,11 @@ export class Terminals {
     return availableShells().map(({ id, label }) => ({ id, label }));
   }
 
-  open(opts: { cols?: number; rows?: number; cwd?: string; shell?: string }):
+  open(opts: TermOpenSpec):
     | OpenedTerm
     | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
-    if (this.terms.size + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
+    if (typeof opts.command === "string" && opts.command.trim()) return this.openCommand({ ...opts, command: opts.command });
+    if (this.userCount() + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -169,6 +250,28 @@ export class Terminals {
     return { id, shell: label, cwd, cols, rows };
   }
 
+  /** An AI tab: run one command, keep the tab (and its output) after it exits. */
+  private openCommand(opts: TermOpenSpec & { command: string }): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
+    const owner = String(opts.owner ?? "");
+    if (!this.makeRoomForAi(owner)) return { error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`, errCode: "term_ai_limit", errParams: { p1: MAX_AI_TERMS } };
+    const cols = clamp(opts.cols ?? 120, 20, 400);
+    const rows = clamp(opts.rows ?? 30, 5, 200);
+    const cwd = resolveCwd(opts.cwd);
+    const picked = commandShell(opts.command);
+    if (!picked) return { error: "这台电脑上没找到可用的 shell", errCode: "term_no_shell" };
+    let proc: pty.IPty;
+    try {
+      proc = pty.spawn(picked.file, picked.args, { name: "xterm-256color", cols, rows, cwd, env: shellEnv() });
+    } catch (err) {
+      return { error: `启动终端失败：${(err as Error).message}`, errCode: "term_spawn_failed", errParams: { p1: (err as Error).message } };
+    }
+    const ai = { owner, command: opts.command, startedAt: Date.now(), endedAt: null, exitCode: null };
+    const { id, onData, onExit } = this.register(proc, picked.label, cwd, false, ai);
+    proc.onData(onData);
+    proc.onExit(({ exitCode }) => onExit(exitCode));
+    return { id, cols, rows, ...metaOf(this.terms.get(id)!) };
+  }
+
   /**
    * An administrator tab inside the page (not a desktop window): UAC once, then the elevated host
    * relays the shell over a pipe. Resolves after the user answered UAC and the shell started.
@@ -178,7 +281,7 @@ export class Terminals {
     elevate: typeof spawnElevated = spawnElevated,
   ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
     if (process.platform !== "win32" && elevate === spawnElevated) return { error: "管理员终端只支持 Windows", errCode: "term_admin_unsupported" };
-    if (this.terms.size + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
+    if (this.userCount() + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -221,10 +324,10 @@ export class Terminals {
   /** Admin tabs waiting on UAC: they count against `MAX_TERMS` before they exist. */
   private starting = 0;
 
-  private register(proc: TermProc, shell: string, cwd: string, admin: boolean): { id: string; onData: (d: string) => void; onExit: (code: number) => void } {
+  private register(proc: TermProc, shell: string, cwd: string, admin: boolean, ai?: Term["ai"]): { id: string; onData: (d: string) => void; onExit: (code: number) => void } {
     this.seq += 1;
     const id = `t${this.seq.toString(36)}-${Date.now().toString(36)}`;
-    const term: Term = { proc, shell, cwd, admin, buf: "" };
+    const term: Term = { proc, shell, cwd, admin, buf: "", ...(ai ? { ai } : {}) };
     this.terms.set(id, term);
     return {
       id,
@@ -234,7 +337,12 @@ export class Terminals {
       },
       onExit: (code) => {
         if (this.terms.get(id) !== term) return;
-        this.terms.delete(id);
+        if (term.ai) {
+          // AI tabs stay: the model reads the exit code and the output after the fact (#815).
+          if (term.ai.endedAt != null) return;
+          term.ai.endedAt = Date.now();
+          term.ai.exitCode = code;
+        } else this.terms.delete(id);
         this.hooks.onExit(id, code);
       },
     };
@@ -246,14 +354,14 @@ export class Terminals {
   }
 
   /** What to print in the panel header when a page re-attaches to a shell it did not open. */
-  describe(id: string): { shell: string; cwd: string; admin?: boolean } | null {
+  describe(id: string): TermMeta | null {
     const term = this.terms.get(id);
-    return term ? { shell: term.shell, cwd: term.cwd, ...(term.admin ? { admin: true } : {}) } : null;
+    return term ? metaOf(term) : null;
   }
 
   write(id: string, data: string): boolean {
     const term = this.terms.get(id);
-    if (!term) return false;
+    if (!term || term.ai?.endedAt != null) return false;
     term.proc.write(data);
     return true;
   }
@@ -272,6 +380,19 @@ export class Terminals {
     const term = this.terms.get(id);
     if (!term) return false;
     this.terms.delete(id);
+    if (term.ai?.endedAt != null) return true;
+    try {
+      term.proc.kill();
+    } catch {
+      /* already dead */
+    }
+    return true;
+  }
+
+  /** Stop an AI tab's command but keep the tab (exit code and output stay readable). */
+  kill(id: string): boolean {
+    const term = this.terms.get(id);
+    if (!term?.ai || term.ai.endedAt != null) return false;
     try {
       term.proc.kill();
     } catch {

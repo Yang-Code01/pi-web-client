@@ -716,6 +716,11 @@ async function main(): Promise<void> {
         terminals.resize(String(msg.id ?? ""), Number(msg.cols), Number(msg.rows));
         return;
       }
+      case "term-kill": {
+        if (b !== brain) return;
+        terminals.kill(String(msg.id ?? ""));
+        return;
+      }
       case "term-close": {
         if (b !== brain) return;
         // Terminals.close() 先删登记再杀进程，onExit 不会再转发（避免重复投递）；
