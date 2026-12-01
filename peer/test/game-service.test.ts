@@ -97,3 +97,29 @@ test("没有牌局时取状态回 404", async () => {
   await assert.rejects(() => service.state(), (err: any) => err.status === 404);
   service.stop();
 });
+
+test("做客时房主回 409，最新快照要一起带回来（不然页面没法重放那一下）", async () => {
+  const service = new GameService({
+    nodeId: "n-guest",
+    nickname: () => "客人",
+    discovery: { byId: () => ({ addr: "127.0.0.1", port: 9 }) } as any,
+    messages: { send: () => {} } as any,
+    log: () => {},
+  });
+  const snapshot = { tableId: "1234", rev: 9, phase: "room" };
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: "状态落后了，已经刷新", state: snapshot }), {
+      status: 409,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch;
+  try {
+    await assert.rejects(
+      () => service.join({ tableId: "1234", token: "0123456789abcdef", host: "n-host" }),
+      (err: any) => err.status === 409 && err.snapshot?.rev === 9,
+    );
+  } finally {
+    globalThis.fetch = orig;
+    service.stop();
+  }
+});

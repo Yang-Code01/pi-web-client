@@ -13,11 +13,14 @@ import { Table, TableError, TABLE_ID_RE, TOKEN_RE, type TableAction, type TableS
  */
 export class GameError extends Error {
   readonly status: number;
+  /** 409 时一起带回去的最新快照（guest 转发时也要能到页面）。 */
+  readonly snapshot?: unknown;
 
-  constructor(message: string, status = 400) {
+  constructor(message: string, status = 400, snapshot?: unknown) {
     super(message);
     this.name = "GameError";
     this.status = status;
+    if (snapshot !== undefined) this.snapshot = snapshot;
   }
 }
 
@@ -356,7 +359,7 @@ export class GameService {
       throw new GameError(`连不上房主：${err.message}`, 502);
     });
     const data = (await res.json().catch(() => ({}))) as { state?: T; error?: string };
-    if (!res.ok) throw new GameError(data?.error ?? `房主回 ${res.status}`, res.status);
+    if (!res.ok) throw new GameError(data?.error ?? `房主回 ${res.status}`, res.status, data?.state);
     if (!data?.state) throw new GameError("房主没回状态", 502);
     return data.state;
   }

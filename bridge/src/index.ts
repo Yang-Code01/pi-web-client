@@ -1188,7 +1188,10 @@ async function main(): Promise<void> {
     // 邀请卡靠 404/409/410 判断「这张桌已经满了 / 开打了 / 散了」。
     const gameFail = (err: unknown) => {
       const status = typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : 400;
-      return json(res, status, { error: (err as Error).message });
+      const body: Record<string, unknown> = { error: (err as Error).message };
+      // 409「状态落后」会把最新快照带回来，页面拿它重放那一下，别在这儿吃掉。
+      if ((err as { state?: unknown })?.state) body.state = (err as { state: unknown }).state;
+      return json(res, status, body);
     };
     if (url.pathname.startsWith("/api/peer/game/") && (req.method === "GET" || req.method === "POST")) {
       const body = req.method === "POST" ? await readBody(req).catch(() => ({})) : {};

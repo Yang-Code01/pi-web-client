@@ -91,11 +91,14 @@ const PORT_PROBE_MS = Number(process.env.PI_PEER_PORT_PROBE_MS ?? 30_000) || 30_
  */
 export class PeerRequestError extends Error {
   readonly status: number;
+  /** peer 出错时一起回的最新状态（斗地主 409 用；页面拿它重放那一下）。 */
+  readonly state?: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, state?: unknown) {
     super(message);
     this.name = "PeerRequestError";
     this.status = status;
+    if (state !== undefined) this.state = state;
   }
 }
 
@@ -336,7 +339,7 @@ export class PeerHost {
     }
     // 上游状态得带着走：桥的转口要能区分「peer 说 404」与「peer 连不上」，
     // 后者是 fetch 自己抛的 TypeError，不该被当成请求参数错误。
-    if (!res.ok) throw new PeerRequestError(parsed?.error ?? `peer 回 ${res.status}`, res.status);
+    if (!res.ok) throw new PeerRequestError(parsed?.error ?? `peer 回 ${res.status}`, res.status, parsed?.state);
     if (method === "POST" && opts.repoll !== false) await this.poll();
     return parsed;
   }
