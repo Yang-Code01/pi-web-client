@@ -312,7 +312,7 @@ export class Messages {
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
     if (entry.from.nodeId !== this.ctx.nodeId) throw new Error("只能撤回自己发的");
-    if (entry.kind !== "text" && entry.kind !== "file") throw new Error("这条撤不回");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed") throw new Error("这条撤不回");
     if (this.isRecalled(peerId, id)) throw new Error("已经撤回过了");
     const at = Date.now();
     if (at - entry.at > RECALL_MS) throw new Error("超过撤回时间，不能被撤回");
@@ -341,7 +341,7 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "note") throw new Error("这条不能回应");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能回应");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on }));
     // 对方不在线时只在本机生效（和撤回一样）：outbox 需要地址，离线的人没有。群里照样排队。
@@ -361,7 +361,7 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "note") throw new Error("这条不能固定");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能固定");
     if (on && this.isRecalled(peerId, id)) throw new Error("撤回了的消息不能固定");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on }));

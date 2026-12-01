@@ -262,6 +262,19 @@ try {
     (await msgs(PB, gid)).some((entry) => entry.id === replyMixed.id && entry.kind === "mixed" && entry.replyTo?.id === textMixed.id),
   );
   log("ok 混合消息作为一条可回复消息");
+  await until("C 收到可操作的混合消息", async () => (await msgs(PC, gid)).some((entry) => entry.id === replyMixed.id));
+  await post(PC, "/react", { peer: gid, id: replyMixed.id, emoji: "👍", on: true });
+  await until("混合消息回应同步", async () => (await msgs(PA, gid)).find((entry) => entry.id === replyMixed.id)?.reactions?.[0]?.who?.includes(c));
+  await post(PC, "/pin", { peer: gid, id: replyMixed.id, on: true });
+  await until("混合消息固定同步", async () => (await msgs(PB, gid)).find((entry) => entry.id === replyMixed.id)?.pinned);
+  const recalledMixed = await post(PA, "/send/mixed", {
+    peer: gid,
+    parts: [{ kind: "text", text: "等待撤回" }, { kind: "text", text: "的混合消息" }],
+  });
+  await until("接收端收到待撤回混合消息", async () => (await msgs(PC, gid)).some((entry) => entry.id === recalledMixed.id));
+  await post(PA, "/recall", { peer: gid, id: recalledMixed.id });
+  await until("混合消息撤回同步", async () => (await msgs(PC, gid)).find((entry) => entry.id === recalledMixed.id)?.recalled);
+  log("ok 混合消息的回应 / 固定 / 撤回作用于整条消息");
 
   // ---- 混版群：旧版成员收到旧格式文本与升级提示，不收到新 mixed kind。 ----
   await post(PA, "/peer/hello", { proto: 1, nodeId: c, nickname: "丙", hostname: "c", port: PC, capabilities: [] });
