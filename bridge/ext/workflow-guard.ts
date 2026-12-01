@@ -37,7 +37,17 @@ export function readWorkflowHint(file = process.env.PI_WEB_WORKFLOW_FILE): Workf
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!raw || typeof raw !== "object") return null;
     if (typeof raw.workflow !== "string" || typeof raw.stepId !== "string" || typeof raw.stepLabel !== "string") return null;
-    return raw as WorkflowHint;
+    // 手改 / 损坏的文件：缺字段就补空值，别让 workflowSection 在 before_agent_start 里抛。
+    const next = Array.isArray(raw.next)
+      ? raw.next.filter((row: any) => row && typeof row.id === "string" && typeof row.label === "string")
+      : [];
+    return {
+      ...raw,
+      workflowName: typeof raw.workflowName === "string" ? raw.workflowName : raw.workflow,
+      done: Number.isFinite(raw.done) ? raw.done : 0,
+      total: Number.isFinite(raw.total) ? raw.total : 0,
+      next,
+    } as WorkflowHint;
   } catch {
     // 文件还没写 / 写了一半 / 被删：这一轮不注入，下一轮再读。
     return null;

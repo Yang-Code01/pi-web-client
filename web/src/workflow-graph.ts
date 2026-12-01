@@ -87,8 +87,8 @@ export function workflowGraph(workflow: Workflow): WorkflowGraph {
   return {
     nodes,
     edges,
-    depth: Math.max(...nodes.map((node) => node.depth)) + 1,
-    breadth: Math.max(...[...rows.values()].map((row) => row.length)),
+    depth: nodes.length ? Math.max(...nodes.map((node) => node.depth)) + 1 : 0,
+    breadth: rows.size ? Math.max(...[...rows.values()].map((row) => row.length)) : 0,
   };
 }
 

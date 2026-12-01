@@ -222,6 +222,9 @@ const THINK_DIALOG_MAX = 256 * 1024;
 type BgRunDto = BgRunView;
 
 /** 右栏整栏重画前记下的焦点：从面板根往里那串子节点下标 + 文本控件里的选区（D481 / D485）。 */
+/** 桥回的 `workflows` 帧里流程图弹窗关心的两项。 */
+type WorkflowStoreReply = { saved?: unknown; error?: unknown };
+
 type QueueFocus = {
   path: number[];
   /** 结构一变，下标路径就可能落到别的节点上；tag + class 是这颗控件重画后的身份。 */
@@ -2491,6 +2494,8 @@ export class App {
         this.bridgeCaps = Array.isArray(msg.caps) ? (msg.caps as unknown[]).filter((c): c is string => typeof c === "string") : [];
         this.publicAccess = msg.public === true;
         this.execChildSubscribed.clear();
+        // 自定义工作流：断线重连后重新要一次列表（上一次可能没发出去，或文件已在别处改过）。
+        this.workflowStoreAsked = "";
         if (msg.ui) this.uiPrefs = uiPrefsFrom(msg.ui);
         // D154：桥上的 build 换了，页面里的 JS 还是旧的 —— 提示刷新，不自动 reload。
         if (typeof msg.buildId === "string") this.checkBuild(msg.buildId);
@@ -22410,9 +22415,17 @@ export class App {
   private workflowStoreAsked = "";
   private workflowDraft: WorkflowDraft | null = null;
   /** 流程图弹窗开着时接桥的回包（保存 / 删除的结果）。 */
-  private onWorkflowStore: ((msg: any) => void) | null = null;
+  private onWorkflowStore: ((msg: WorkflowStoreReply) => void) | null = null;
   /** 「+」技能菜单开着时，技能清单晚到了就重画一遍。 */
   private wfSkillMenuFill: (() => void) | null = null;
+
+  /** 弹窗标题旁的来源徽标文字。 */
+  private wfBadgeText(current: SourcedWorkflow, fresh: boolean): string {
+    if (fresh) return tr("新流程 · 未保存");
+    if (current.overridesBuiltin) return current.origin === "global" ? tr("内置 · 已改（全局）") : tr("内置 · 已改（项目）");
+    if (current.origin === "builtin") return tr("内置");
+    return current.origin === "global" ? tr("全局") : tr("项目");
+  }
 
   private requestWorkflows(): void {
     if (!this.currentId || this.workflowStoreAsked === this.currentId) return;
@@ -22744,9 +22757,9 @@ export class App {
       files.replaceChildren();
       if (!data.items.length) files.append(empty(tr("桥没有找到这些文件（可能已经删除）。")));
       for (const art of data.items) files.append(this.artifactRow(sessionId, art, data));
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (this.sheet !== back) return;
-      files.replaceChildren(empty(tr("读不到这一步的产物：{p1}", { p1: String(err?.message ?? err) })));
+      files.replaceChildren(empty(tr("读不到这一步的产物：{p1}", { p1: err instanceof Error ? err.message : String(err) })));
     }
   }
 
@@ -23334,22 +23347,20 @@ export class App {
       const d = mode === "edit" ? draft() : null;
       const fresh = d?.fresh === true;
       titleText.textContent = d ? d.draft.name || tr("（未命名）") : this.wfT(current, current.name);
-      badge.textContent = fresh
-        ? tr("新流程 · 未保存")
-        : current.overridesBuiltin
-          ? (current.origin === "global" ? tr("内置 · 已改（全局）") : tr("内置 · 已改（项目）"))
-          : current.origin === "builtin" ? tr("内置") : current.origin === "global" ? tr("全局") : tr("项目");
-      badge.dataset.origin = fresh ? "fresh" : current.overridesBuiltin ? "modified" : current.origin;
+      badge.textContent = this.wfBadgeText(current, fresh);
+      let origin: string = current.origin;
+      if (current.overridesBuiltin) origin = "modified";
+      if (fresh) origin = "fresh";
+      badge.dataset.origin = origin;
       viewBtn.classList.toggle("on", mode === "view");
       editBtn.classList.toggle("on", mode === "edit");
       viewBtn.setAttribute("aria-checked", String(mode === "view"));
       editBtn.setAttribute("aria-checked", String(mode === "edit"));
       viewBtn.disabled = fresh;
-      hint.textContent = mode === "edit"
-        ? (current.origin === "builtin" && !fresh
-            ? tr("改内置流程会存成同名的一份，随时能还原。点连线上的「+」插一步。")
-            : tr("点连线上的「+」插一步；点步骤在右边改。"))
-        : tr("蓝色实线 = 当前路线；虚线 = 可选的另一条路。点节点看说明。");
+      let hintText = tr("蓝色实线 = 当前路线；虚线 = 可选的另一条路。点节点看说明。");
+      if (mode === "edit" && current.origin === "builtin" && !fresh) hintText = tr("改内置流程会存成同名的一份，随时能还原。点连线上的「+」插一步。");
+      else if (mode === "edit") hintText = tr("点连线上的「+」插一步；点步骤在右边改。");
+      hint.textContent = hintText;
       sheet.classList.toggle("editing", mode === "edit");
       paintGraph();
       paintSide();

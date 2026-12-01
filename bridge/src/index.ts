@@ -3648,6 +3648,8 @@ async function main(): Promise<void> {
           case "workflows.save":
           case "workflows.delete": {
             // 自定义工作流（D492）：项目那份跟着会话的目录走；会话没起来时用网页报的 cwd。
+            // 存 / 删是写盘，与别的写操作同一道 step-up；列表只读不拦。
+            if (msg.type !== "workflows.list" && !(await requireStepUp())) return;
             const sid = String(msg.sessionId ?? "");
             const cwd = sessions.get(sid)?.state.cwd || (typeof msg.cwd === "string" && msg.cwd ? msg.cwd : null);
             const scope = msg.scope === "global" ? "global" : "project";
@@ -3671,6 +3673,8 @@ async function main(): Promise<void> {
             return;
           }
           case "workflow.set": {
+            // 页面每次切步骤都会自动发；没过 step-up 的公网连接静默丢掉，不弹验证框。
+            if (!(Date.now() < ((ws as any).stepUntil ?? 0))) return;
             sessions.setWorkflowHint(String(msg.sessionId ?? ""), msg.workflow);
             return;
           }
