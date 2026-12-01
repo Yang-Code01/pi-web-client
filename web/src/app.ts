@@ -126,6 +126,7 @@ import { BgRuns, type BgRunsHost } from "./bg-runs.ts";
 import { BrowserPanel, type BrowserPanelHost } from "./browser-panel.ts";
 import { LoginPage, type LoginHost } from "./settings-login.ts";
 import { DepsPanel, type DepsHost } from "./settings-deps.ts";
+import { PiUpdatePanel, type PiUpdateHost } from "./settings-pi-update.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -813,10 +814,31 @@ export class App {
     };
   }
 
-  /** #49 pi 本体：the version check's answer, the last self-update's outcome, and whether a check is in flight. */
-  private piUpd: { latest: string | null; source?: string; checkedAt: number; update: boolean; error?: string } | null = null;
-  private piChecking = false;
-  private piUpdRun: "running" | "ok" | "fail" | null = null;
+  /** settings-pi-update.ts */
+  private readonly piUpdate = new PiUpdatePanel(this.hostPiUpdatePanel());
+
+  private hostPiUpdatePanel(): PiUpdateHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      closeModal: (...a) => this.closeModal(...a),
+      get currentId() { return app.currentId; },
+      get extMgr() { return app.extMgr; },
+      get me() { return app.me; },
+      opFor: (...a) => this.opFor(...a),
+      // dialog-geom: 转发 —— 「更新 pi？」确认框，几何由 PiUpdatePanel 那一侧注明
+      overlay: (...a) => this.overlay(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      piCli: (...a) => this.piCli(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      get session() { return app.session; },
+      get settingsTab() { return app.settingsTab; },
+      set settingsTab(v) { app.settingsTab = v; },
+    };
+  }
+
   private afterOpen: { id: string; text: string } | null = null;
   /** term-dock.ts */
   private readonly term = new TermDock(this.hostTermDock());
@@ -1117,6 +1139,7 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.piUpdate.handleMsg(msg));
     this.msgRouter.add((msg) => this.loginPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
@@ -2767,11 +2790,11 @@ export class App {
           this.extMgr.extDirty = true;
           if (op === "mcp.add") this.extMgr.mcpForm = null;
         }
-        if (op === "pkg.update" && this.piUpdRun === "running") {
-          this.piUpdRun = msg.code === 0 && !msg.error ? "ok" : "fail";
+        if (op === "pkg.update" && this.piUpdate.piUpdRun === "running") {
+          this.piUpdate.piUpdRun = msg.code === 0 && !msg.error ? "ok" : "fail";
           // The bridge re-read the package's version after a successful update; ask again so the row
           // compares the new version instead of the one it saw before the install.
-          if (this.piUpdRun === "ok") this.checkPiUpdate();
+          if (this.piUpdate.piUpdRun === "ok") this.piUpdate.check();
         }
         // Re-read what changed (and whether updates are left).
         this.extMgr.loadExtInventory();
@@ -2813,20 +2836,6 @@ export class App {
         this.extMgr.extUpdates = Number(msg.count) || 0;
         this.extMgr.paintExtButton();
         break;
-      case "pi.update.status": {
-        this.piChecking = false;
-        if (msg.current) this.me.pi = String(msg.current);
-        this.piUpd = {
-          latest: msg.latest ? String(msg.latest) : null,
-          source: msg.source ? String(msg.source) : undefined,
-          checkedAt: Number(msg.checkedAt) || Date.now(),
-          update: msg.update === true,
-          ...(msg.error ? { error: String(msg.error) } : {}),
-        };
-        this.extMgr.paintExtIfOpen();
-        this.renderQueue();
-        break;
-      }
       case "pi.version":
         // #49: `pi update` replaced the package on disk; the bridge re-read its version for us.
         if (msg.version) {
@@ -10059,7 +10068,7 @@ export class App {
   /** Settings → 扩展与 MCP: the composer-button switch, then the same manager as the dialog. */
   private paintExtSettings(body: HTMLElement): void {
     // #49: pi itself sits above the inventory — it is the program doing all of the below.
-    this.paintPiUpdate(body);
+    this.piUpdate.paint(body);
     this.depsPanel.paint(body);
     const row = el("label", "ns-adv-flag ext-switch");
     const box = el("input") as HTMLInputElement;
@@ -10073,126 +10082,6 @@ export class App {
     body.append(host);
     if (!this.extMgr.extInv && !this.extMgr.extInvLoading) this.extMgr.loadExtInventory();
     this.extMgr.paintExtManager(host);
-  }
-
-  /**
-   * #49: one row for the CLI the bridge drives — current version, the latest release, and a single
-   * 更新 button that runs `pi update` through the same console as the extension operations. The
-   * check is lazy (first paint of this page, then the bridge's 30-minute cache) and 「重新检查」
-   * bypasses that cache.
-   */
-  private paintPiUpdate(body: HTMLElement): void {
-    const box = el("div", "ext-pi");
-    const row = el("div", "settings-foot");
-    row.append(el("span", "pi-name", tr("pi 本体")), el("span", "pi-ver", `pi ${this.me.pi}`));
-    const upd = this.piUpd;
-    const hint = el("span", "settings-hint");
-    if (this.piChecking) hint.textContent = tr("联网检查版本中…");
-    else if (!upd) hint.textContent = "";
-    else if (upd.error) hint.textContent = tr("没查到最新版：{p1}", { p1: upd.error });
-    else
-      hint.textContent = tr("最新 {p1}（{p2}） · 检查于 {p3}", {
-        p1: upd.latest ?? "",
-        p2: upd.source ?? "",
-        p3: new Date(upd.checkedAt).toLocaleTimeString(),
-      });
-    row.append(hint, el("span", "spacer"));
-    const recheck = el("button", "btn ghost", tr("重新检查")) as HTMLButtonElement;
-    recheck.disabled = this.piChecking;
-    recheck.title = tr("绕过桥的 30 分钟缓存，重新问一次");
-    recheck.onclick = () => this.checkPiUpdate(true);
-    row.append(recheck);
-    const busy = Boolean(this.me.public) || Boolean(this.opFor("pi")) || this.piUpdRun === "running";
-    if (upd?.update || (upd && upd.error)) {
-      const go = el("button", "btn primary", this.piUpdRun === "running" ? tr("更新中…") : tr("更新 pi")) as HTMLButtonElement;
-      go.disabled = busy;
-      go.onclick = () => this.confirmPiUpdate(false);
-      row.append(go);
-    } else if (upd && !upd.error) {
-      row.append(el("span", "settings-hint", tr("已是最新")));
-    }
-    box.append(row);
-    if (this.piUpdRun === "ok") {
-      box.append(el("div", "login-result", tr("已更新到 {p1}。已开着的会话仍是旧版本，新开的会话自动用新版。", { p1: this.me.pi })));
-      const tools = el("div", "settings-foot");
-      if (this.session?.owned) {
-        const again = el("button", "btn", tr("重启当前会话")) as HTMLButtonElement;
-        again.disabled = Boolean(this.session.running);
-        again.title = this.session.running ? tr("这一轮结束后再重启") : tr("重启这个会话的 pi，读到新版本");
-        again.onclick = () => {
-          const sessionId = this.currentId;
-          if (!sessionId) return;
-          this.act(() => this.socket.send({ type: "reload", sessionId }));
-        };
-        tools.append(again);
-      }
-      const log = el("button", "btn ghost", tr("看更新日志"));
-      log.onclick = () => {
-        this.settingsTab = "changelog";
-        this.paintSettings();
-      };
-      tools.append(log);
-      box.append(tools);
-    } else if (this.piUpdRun === "fail") {
-      box.append(el("div", "login-result bad", tr("更新失败：看下面的输出。常见原因是网络，或上一次更新只换了一半。")));
-      const force = el("button", "btn", tr("强制重装（--force）")) as HTMLButtonElement;
-      force.disabled = busy;
-      force.title = tr("不带 --force 时，已经是最新就什么都不做；强制重装会真的再装一遍");
-      force.onclick = () => this.confirmPiUpdate(true);
-      box.append(force);
-    }
-    body.append(box);
-  }
-
-  private checkPiUpdate(force = false): void {
-    if (this.piChecking) return;
-    this.piChecking = true;
-    this.socket.send({ type: "pi.update.check", ...(force ? { force: true } : {}) });
-    // #308: this runs *inside* paintPiUpdate → paintExtSettings → paintSettings. Repainting here would
-    // replace the pane synchronously and let the outer frame keep appending to the detached node —
-    // two switches and two managers on the first paint. One microtask later the outer paint is done.
-    queueMicrotask(() => this.extMgr.paintExtIfOpen());
-  }
-
-  /** The update replaces the globally installed pi: say what that costs before running it. */
-  private confirmPiUpdate(force: boolean): void {
-    if (document.querySelector(".modal")) return;
-    const modal = el("div", "modal hi");
-    const form = el("form");
-    const h = el("h2", "", force ? tr("强制重装 pi？") : tr("更新 pi？"));
-    h.style.margin = "0";
-    h.style.fontSize = "16px";
-    const latest =
-      this.piUpd?.latest && this.piUpd.update
-        ? tr("（{p1} → {p2}）", { p1: this.me.pi, p2: this.piUpd.latest })
-        : tr("（当前 {p1}）", { p1: this.me.pi });
-    const p = el(
-      "p",
-      "",
-      tr("要联网，可能几分钟；会替换全局安装的 pi{p1}。期间不要关页面；失败没有自动回滚，重装可再点一次。", { p1: latest }),
-    );
-    p.style.color = "var(--faint)";
-    p.style.fontSize = "13px";
-    p.style.margin = "0";
-    const btns = el("div", "settings-foot");
-    btns.append(el("span", "spacer"));
-    const cancel = el("button", "btn ghost", tr("取消"));
-    cancel.type = "button";
-    cancel.onclick = () => this.closeModal();
-    const ok = el("button", "btn primary", force ? tr("强制重装") : tr("更新"));
-    ok.type = "submit";
-    btns.append(cancel, ok);
-    form.append(h, p, btns);
-    modal.append(form);
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      this.closeModal();
-      this.piUpdRun = "running";
-      this.piCli({ op: "pkg.update", target: "self", ...(force ? { force: true } : {}) }, "pi");
-    };
-    // dialog-geom: 不装抓手 —— alert 形确认：同上（更新 pi 的确认）
-    this.overlay(modal);
-    pushEscLayer({ el: modal, onEsc: () => modal.remove() });
   }
 
   // ---------------------------------------------------------------- tree / fork / clone (#17)
