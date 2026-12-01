@@ -3647,11 +3647,12 @@ async function main(): Promise<void> {
           case "workflows.list":
           case "workflows.save":
           case "workflows.delete": {
-            // 自定义工作流（D492）：项目那份跟着会话的目录走；会话没起来时用网页报的 cwd。
+            // 自定义工作流（D492）：项目那份跟着会话的目录走。只认桥自己记的会话目录（live 或磁盘元数据），
+            // 不信页面报的 cwd，否则客户端能拿任意目录读写 `.pi/workflows`。
             // 存 / 删是写盘，与别的写操作同一道 step-up；列表只读不拦。
             if (msg.type !== "workflows.list" && !(await requireStepUp())) return;
             const sid = String(msg.sessionId ?? "");
-            const cwd = sessions.get(sid)?.state.cwd || (typeof msg.cwd === "string" && msg.cwd ? msg.cwd : null);
+            const cwd = (sid && sessions.locate(sid)?.cwd) || null;
             const scope = msg.scope === "global" ? "global" : "project";
             let error: string | undefined;
             let saved: string | undefined;

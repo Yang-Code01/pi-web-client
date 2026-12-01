@@ -225,6 +225,15 @@ type BgRunDto = BgRunView;
 /** 桥回的 `workflows` 帧里流程图弹窗关心的两项。 */
 type WorkflowStoreReply = { saved?: unknown; error?: unknown };
 
+/** 流程图节点在当前路线上的状态：不在路线上 / 做完 / 当前 / 可跳过 / 未开始。 */
+function wfNodeState(row: { done: boolean; optional?: boolean } | undefined, id: string, currentId: string | undefined): "off" | "done" | "cur" | "opt" | "todo" {
+  if (!row) return "off";
+  if (row.done) return "done";
+  if (id === currentId) return "cur";
+  if (row.optional) return "opt";
+  return "todo";
+}
+
 type QueueFocus = {
   path: number[];
   /** 结构一变，下标路径就可能落到别的节点上；tag + class 是这颗控件重画后的身份。 */
@@ -22785,8 +22794,11 @@ export class App {
       if (w.origin !== "builtin") return plain;
       return { ...plain, name: tr(w.name), summary: tr(w.summary), steps: plain.steps.map((s) => ({ ...s, label: tr(s.label), desc: tr(s.desc) })) };
     };
-    const defaultScope = (w: SourcedWorkflow): "global" | "project" =>
-      w.origin === "global" ? "global" : w.origin === "project" || this.workflowStore?.hasProject ? "project" : "global";
+    const defaultScope = (w: SourcedWorkflow): "global" | "project" => {
+      if (w.origin === "global") return "global";
+      if (w.origin === "project" || this.workflowStore?.hasProject) return "project";
+      return "global";
+    };
     const draft = (): Draft => {
       const kept = this.workflowDraft;
       if (kept && kept.baseId === current.id) return kept;
@@ -23018,7 +23030,7 @@ export class App {
         const step = workflow.steps.find((s) => s.id === node.id)!;
         const p = pos.get(node.id)!;
         const row = rowOf.get(node.id);
-        const state = editing ? "todo" : !row ? "off" : row.done ? "done" : node.id === currentId ? "cur" : row.optional ? "opt" : "todo";
+        const state = editing ? "todo" : wfNodeState(row, node.id, currentId);
         const button = el("button", `wf-g-node ${state}${step.optional ? " optional" : ""}${selected === node.id ? " sel" : ""}`) as HTMLButtonElement;
         button.type = "button";
         button.dataset.step = node.id;
@@ -23102,7 +23114,8 @@ export class App {
           const skills = stepSkills(step);
           if (skills.length) rowInfo(tr("技能"), skills.join(" · "));
           const row = rowOf.get(step.id);
-          rowInfo(tr("状态"), !row ? tr("不在当前路线上") : row.done ? tr("已完成") : step.id === currentId ? tr("当前步") : row.optional ? tr("可跳过") : tr("未开始"));
+          const stateLabel = { off: tr("不在当前路线上"), done: tr("已完成"), cur: tr("当前步"), opt: tr("可跳过"), todo: tr("未开始") };
+          rowInfo(tr("状态"), stateLabel[wfNodeState(row, step.id, currentId)]);
           const sources = stepSources(workflow, step.id);
           rowInfo(tr("来自"), sources.length ? sources.map(labelOf).join(tr("、")) : tr("起点"));
           const nexts = stepNextIds(workflow, step);
