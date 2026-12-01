@@ -1150,6 +1150,8 @@ export const en: Dict = {
   "管理全部会话：检索、筛选、排序、分组、批量操作": "Manage all sessions: search, filter, sort, group, bulk actions",
   "管理员": "Admin",
   "已退出，exit {p1}": "Exited, exit {p1}",
+  "在终端里看": "View in terminal",
+  "这个终端标签已经关掉了": "That terminal tab has been closed",
   "AI 在终端里跑着 {p1} 条命令": "AI is running {p1} command(s) in the terminal",
   "类型不对：参数个数或类型不匹配": "Wrong type: wrong number or type of arguments",
   "粘贴绝对路径跳过去（相对路径按当前目录算）：文件夹直接进入，文件跳到它所在的文件夹并标出那一行": "Paste an absolute path to jump there (a relative path is resolved against the current folder): a folder is entered, a file opens its folder with that row marked",

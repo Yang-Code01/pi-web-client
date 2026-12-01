@@ -28,6 +28,7 @@ interface ReadReply {
   truncated?: boolean;
   startedAt?: number;
   endedAt?: number | null;
+  logPath?: string | null;
 }
 
 /** 一次长轮询最多等多久（桥那边上限 25 秒）。 */
@@ -68,8 +69,10 @@ function describe(r: ReadReply, id: string): string {
     ? `命令还在跑（终端标签 ${id}）。之后用 term_read({id:"${id}"}) 看进度，term_send 输入，term_kill 停掉。`
     : `命令已结束，exit ${r.exitCode ?? "?"}（终端标签 ${id}）。`;
   const out = (r.output ?? "").trim();
-  const trunc = r.truncated ? "（只给了末尾，完整输出在网页终端的这个标签里）" : "";
-  return `${head}\n${out ? `输出${trunc}：\n${out}` : "没有输出。"}`;
+  const trunc = r.truncated ? "（只给了末尾）" : "";
+  // 完整输出落在文件里（命令结束后是去掉控制码的纯文本），要细看就 read 它。
+  const log = r.logPath ? `\n完整输出：${r.logPath}` : "";
+  return `${head}\n${out ? `输出${trunc}：\n${out}` : "没有输出。"}${log}`;
 }
 
 /** 长轮询直到退出、超时或被取消；中间断线重试几次（热部署换脑时会断一下）。 */

@@ -9919,6 +9919,8 @@ if (stop >= 0) {
 - 页面：AI 标签到达时 dock 收着就不弹、开着就不切过去（焦点留在用户的 shell）；标签显示 `…` / `✓` / `✗码`，顶栏终端按钮挂「AI n」在跑计数。
 - `term_read` 长轮询（`waitMs` ≤ 25s，剥 ANSI，默认尾 8000 字）；扩展里循环读到退出或 `timeoutSec`（默认 600），热部署换脑时重试，命令不断（终端在壳里，D491）。
 - `admin: true` 在 #816 之前回 `admin-unsupported`。
+- 完整输出落文件（`bridge/src/term-log.ts`）：系统临时目录 `pi-web-term/<id>.log`（`PI_WEB_TERM_LOG_DIR` 可改），跑时原样追加、退出后换成去控制码的纯文本（>20MB 留原样），7 天前的顺手清；`read` 回 `logPath`，结果文字里写「完整输出：<路径>」。
+- 工具卡上挂「在终端里看」（`term_*` 四个工具）：按 `args.id` 或结果里的标签 id、再按 `args.command` 找 AI 标签，点了才弹 dock 并切过去；标签已关就提示。
 
 **为什么。** 用户要的是「AI 开的命令看得见、不打断输入、能后台跑、能看状态」（spec #812）；桌面窗口（D490 已挡）满足不了。不动 bash / bg_run：短命令照旧。
 

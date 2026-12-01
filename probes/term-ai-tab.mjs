@@ -201,6 +201,22 @@ try {
   push({ type: "term.gone", id: "tai1" });
   await until(async () => (await dock.locator(".term-tab.term-tab-ai").count()) === 1, 4000, "term.gone removes the tab");
 
+  // 5. 工具卡「在终端里看」：dock 收着、用户标签在前台；点了才弹出来并切到那个 AI 标签（按 command 找）。
+  await userTab.click();
+  await page.locator(".term-dock .min-btn").click();
+  await until(async () => !(await dock.isVisible()), 4000, "dock minimized");
+  push({ type: "tool", sessionId: SESSION.id, phase: "start", toolCallId: "call-term-1", name: "term_run", args: { command: "ping -n 30 127.0.0.1" }, summary: "ping -n 30 127.0.0.1" });
+  const go = page.locator(".tool .tool-term").first();
+  await until(async () => (await go.count()) === 1, 4000, "在终端里看 button on the tool card");
+  await page.evaluate(() => document.querySelectorAll("details.ops").forEach((d) => (d.open = true)));
+  assert(!(await dock.isVisible()), "a term_run tool card alone must not pop the dock");
+  assert((await go.innerText()).includes("在终端里看"), "button label");
+  await go.click();
+  await until(async () => dock.isVisible(), 4000, "click opens the dock");
+  const aiTab = dock.locator(".term-tab.term-tab-ai").first();
+  await until(async () => (await aiTab.getAttribute("class")).includes("on"), 4000, "the AI tab is brought to front");
+  await page.screenshot({ path: path.join(OUT, "5-view-in-terminal.png") });
+
   log("ALL OK");
 } finally {
   await browser?.close();

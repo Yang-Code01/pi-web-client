@@ -4,6 +4,11 @@
  * 跑法：node --experimental-strip-types --test bridge/tests/term-api-unit.mjs
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+process.env.PI_WEB_TERM_LOG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "term-log-test-"));
 import { after, test } from "node:test";
 import { Terminals, MAX_AI_TERMS, commandShell } from "../src/terminal.ts";
 import { handleTermApi, plainTerminalText } from "../src/term-api.ts";
@@ -48,6 +53,16 @@ test("run + read(waitMs) 拿到输出和退出码；AI 标签退出后还在", a
   assert.equal(read.body.running, false);
   assert.equal(read.body.exitCode, 3);
   assert.match(read.body.output, /hi-1/);
+  // 完整输出落文件：退出后换成纯文本（没有 ESC）。
+  assert.ok(read.body.logPath, "read 带 logPath");
+  let log = "";
+  for (let i = 0; i < 50; i++) {
+    log = fs.readFileSync(read.body.logPath, "utf8");
+    if (/hi-1/.test(log) && !log.includes("\u001b")) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.match(log, /hi-1/);
+  assert.ok(!log.includes("\u001b"), "日志里不该有控制码");
   // 退出后标签仍在（页面能看、模型能再读），用户关掉才没。
   assert.ok(terminals.describe(run.body.id));
   terminals.closeAll();

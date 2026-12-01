@@ -66,6 +66,7 @@ export interface TermOpened {
   exitCode?: number | null;
   startedAt?: number;
   endedAt?: number | null;
+  logPath?: string;
 }
 
 /** history 回包里附的描述；换了脑或终端已关闭时是 null。 */
@@ -80,6 +81,7 @@ export interface TermMeta {
   exitCode?: number | null;
   startedAt?: number;
   endedAt?: number | null;
+  logPath?: string;
 }
 
 interface TermWatcher {

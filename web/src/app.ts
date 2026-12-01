@@ -1628,6 +1628,7 @@ export class App {
     this.chat.onFork = (item, index) => this.forkAt({ entryId: item.id, index, text: item.text });
     // 账本要的是「这次会话里所有失败」，聊天区只画本轮的红卡：两边各收各的，按 toolCallId 去重。
     this.chat.onFail = (f) => this.recordFail(f);
+    this.chat.onOpenTerm = (q) => this.showAiTerm(q);
     this.chat.onTodoClick = () => this.openExecPlanFromChat();
     // 复盘那一轮的回写（D164 延伸）：模型把规矩写在回答末尾，这里捡出来交给桥。
     this.chat.onAnswer = (text) => this.takeRules(text);
@@ -23056,6 +23057,20 @@ export class App {
     if (Date.now() - this.termWantAt < 6000) return;
     this.termWantAt = Date.now();
     this.requestTerminal();
+  }
+
+  /** 工具卡「在终端里看」（#815）：把那个 AI 标签切到前台、打开终端。只有这里会把终端弹出来。 */
+  private showAiTerm(q: { id?: string; command?: string }): void {
+    let view = q.id ? this.termTabs.get(q.id) : undefined;
+    if (!view && q.command) {
+      view = [...this.termTabs.values()].filter((t) => t.ai?.command === q.command).sort((a, b) => b.ai!.startedAt - a.ai!.startedAt)[0];
+    }
+    if (!view) {
+      this.flashToast(tr("这个终端标签已经关掉了"), false, 3000);
+      return;
+    }
+    this.showTermDock();
+    this.activateTerm(view.id);
   }
 
   /** 把 dialog 拿出来并重新 fit：它 display:none 的时候 xterm 量不出尺寸。 */

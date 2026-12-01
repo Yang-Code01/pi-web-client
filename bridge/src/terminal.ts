@@ -24,6 +24,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
+import { TermLog } from "./term-log.ts";
 
 export interface TermHooks {
   onData: (id: string, data: string) => void;
@@ -49,6 +50,8 @@ export interface OpenedTerm {
   exitCode?: number | null;
   startedAt?: number;
   endedAt?: number | null;
+  /** AI 标签的完整输出文件（#815）。 */
+  logPath?: string;
 }
 
 /** What `open` accepts. `command` turns the tab into a single-command AI tab. */
@@ -80,7 +83,7 @@ interface Term {
   admin: boolean;
   /** Recent output, replayed when the page reconnects. */
   buf: string;
-  ai?: { owner: string; command: string; startedAt: number; endedAt: number | null; exitCode: number | null; pid?: number };
+  ai?: { owner: string; command: string; startedAt: number; endedAt: number | null; exitCode: number | null; pid?: number; log?: TermLog };
 }
 
 const MAX_TERMS = 4;
@@ -182,6 +185,7 @@ function metaOf(term: Term): TermMeta {
       exitCode: term.ai.exitCode,
       startedAt: term.ai.startedAt,
       endedAt: term.ai.endedAt,
+      ...(term.ai.log ? { logPath: term.ai.log.path } : {}),
     });
   }
   return meta;
@@ -417,10 +421,12 @@ export class Terminals {
     const id = `t${this.seq.toString(36)}-${Date.now().toString(36)}`;
     const term: Term = { proc, shell, cwd, admin, buf: "", ...(ai ? { ai } : {}) };
     this.terms.set(id, term);
+    if (term.ai) term.ai.log = new TermLog(id);
     return {
       id,
       onData: (data) => {
         term.buf = (term.buf + data).slice(-KEEP_BYTES);
+        term.ai?.log?.append(data);
         this.hooks.onData(id, data);
       },
       onExit: (code) => {
@@ -430,6 +436,7 @@ export class Terminals {
           if (term.ai.endedAt != null) return;
           term.ai.endedAt = Date.now();
           term.ai.exitCode = code;
+          void term.ai.log?.finish();
         } else this.terms.delete(id);
         this.hooks.onExit(id, code);
       },
@@ -469,6 +476,7 @@ export class Terminals {
     if (!term) return false;
     this.terms.delete(id);
     if (term.ai?.endedAt != null) return true;
+    void term.ai?.log?.finish();
     killTree(term.ai?.pid);
     try {
       term.proc.kill();

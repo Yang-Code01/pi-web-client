@@ -11,6 +11,7 @@
  */
 import type { TerminalsLike } from "./term-remote.ts";
 import type { TermMeta } from "./terminal.ts";
+import { plainTerminalText } from "./term-log.ts";
 
 export type TermAction = "run" | "read" | "send" | "kill";
 
@@ -35,31 +36,7 @@ export const MAX_WAIT_MS = 25_000;
 const DEFAULT_TAIL = 8_000;
 const MAX_TAIL = 100_000;
 
-/**
- * 终端输出 → 给模型看的纯文本：去掉 CSI / OSC 控制序列，`\r\n` 归一，
- * 行内的 `\r`（进度条重画）只留最后一段。
- */
-// 控制字符用字符串里的 \u 转义拼正则（字面正则里写控制字符会被 lint 拦）。
-const OSC = new RegExp("\u001b\\][^\u0007\u001b]*(?:\u0007|\u001b\\\\)", "g");
-const CSI = new RegExp("\u001b\\[[0-9;?]*[ -/]*[@-~]", "g");
-const CHARSET = new RegExp("\u001b[()][0-9A-Za-z]", "g");
-const SHORT_ESC = new RegExp("\u001b[=>78MDEc]", "g");
-const CONTROL = new RegExp("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]", "g");
-
-export function plainTerminalText(raw: string): string {
-  const noEsc = raw.replace(OSC, "").replace(CSI, "").replace(CHARSET, "").replace(SHORT_ESC, "");
-  return noEsc
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => {
-      const parts = line.split("\r");
-      // 末尾的空段是「回车后还没写东西」，取最后一段有内容的。
-      for (let i = parts.length - 1; i >= 0; i--) if (parts[i]) return parts[i];
-      return "";
-    })
-    .join("\n")
-    .replace(CONTROL, "");
-}
+export { plainTerminalText };
 
 function notFound(): TermApiReply {
   return { status: 200, body: { ok: false, reason: "not-found", text: "没有这个终端（id 不对，或者已经被用户关掉了）。" } };
@@ -87,6 +64,7 @@ async function snapshot(deps: TermApiDeps, id: string, meta: TermMeta, tail: num
     cwd: meta.cwd,
     output: truncated ? text.slice(-tail) : text,
     truncated,
+    logPath: meta.logPath ?? null,
   };
 }
 
@@ -141,7 +119,11 @@ export async function handleTermApi(action: TermAction, body: Record<string, unk
       if (!meta) return notFound();
       if (!meta.running) return { status: 200, body: { ok: false, reason: "exited", text: `命令已经结束（exit ${meta.exitCode ?? "?"}），没法再输入。` } };
       const text = typeof body.text === "string" ? body.text : "";
-      deps.terminals.write(id, text);
+      if (!deps.terminals.write(id, text)) {
+        // 检查与写入之间命令刚好退了：别回 ok 把输入悄悄丢掉。
+        const after = await mine(deps, id);
+        return { status: 200, body: { ok: false, reason: "exited", text: `命令已经结束（exit ${after?.exitCode ?? "?"}），没法再输入。` } };
+      }
       return { status: 200, body: { ok: true } };
     }
     case "kill": {
