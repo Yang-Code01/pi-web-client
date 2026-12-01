@@ -32,7 +32,13 @@ const sock = net.connect(pipe);
 const send = (msg: Record<string, unknown>): void => {
   if (!sock.destroyed) sock.write(`${JSON.stringify(msg)}\n`);
 };
+let quitting = false;
 const quit = (code: number): void => {
+  // 只认第一次：之后管道 close 再触发的 quit(0) 不该把 spawn 失败的 quit(1) 盖掉。
+  if (quitting) return;
+  quitting = true;
+  // 事件循环自己空了、下面两条都没来得及跑时，Node 也按这个码退。
+  process.exitCode = code;
   try {
     proc?.kill();
   } catch {

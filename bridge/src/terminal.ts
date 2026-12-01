@@ -211,7 +211,10 @@ export class Terminals {
     const reg = this.register(res, picked.label, cwd, true);
     sink = reg;
     for (const d of early) reg.onData(d);
-    if (earlyExit !== null) reg.onExit(earlyExit);
+    // 先让调用方广播 term.opened，再报退出：否则 term.exit 发给一个页面还不认识的 id 被丢掉，
+    // 随后的 term.opened 会画出一个已经死了、却不显示「已退出」的幽灵标签。
+    const exitedEarly = earlyExit;
+    if (exitedEarly !== null) setImmediate(() => reg.onExit(exitedEarly));
     return { id: reg.id, shell: picked.label, cwd, cols, rows, admin: true };
   }
 
@@ -411,7 +414,6 @@ export function elevatedHostScript(): string {
   return path.join(path.dirname(self), `term-elevated-host${path.extname(self)}`);
 }
 
-/** Run the UAC launcher and resolve with its exit code (0 = the elevated host was started). */
 /** The PowerShell the launcher runs. `runAs: false` is the same line without UAC, for tests. */
 export function elevateLaunchScript(pipe: string, token: string, runAs = true): string {
   const quote = (value: string): string => `'${value.replace(/'/g, "''")}'`;

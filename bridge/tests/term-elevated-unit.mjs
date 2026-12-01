@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
-import { spawnElevated, elevatedHostScript, elevateLaunchScript, launchElevatedHost } from "../src/terminal.ts";
+import { Terminals, spawnElevated, elevatedHostScript, elevateLaunchScript, launchElevatedHost } from "../src/terminal.ts";
 
 const win = process.platform === "win32";
 const cmd = { file: process.env.ComSpec ?? "C:/Windows/System32/cmd.exe", cwd: process.cwd(), cols: 80, rows: 24, env: { ...process.env } };
@@ -110,4 +110,21 @@ test("启动脚本：带 -Verb RunAs、隐藏窗口、每个参数自带双引�
   assert.match(s, /-Verb RunAs -WindowStyle Hidden/);
   assert.ok(s.includes(`'"my pipe"','"tok"'`), s);
   assert.doesNotMatch(elevateLaunchScript("p", "t", false), /RunAs/);
+});
+
+test("shell 一启动就退出：先有 term.opened、再有 exit，不留幽灵标签", async () => {
+  const events = [];
+  const terms = new Terminals({ onData: (id, d) => events.push(["data", id, d]), onExit: (id, c) => events.push(["exit", id, c]) });
+  const opened = await terms.openAdmin({ cwd: process.cwd() }, (_spec, hooks) => {
+    hooks.onData("bye");
+    hooks.onExit(3);
+    return Promise.resolve({ write() {}, resize() {}, kill() {} });
+  });
+  assert.ok(!("error" in opened));
+  // 调用方（index.ts）拿到结果就同步广播 term.opened：这一刻还不该报退出。
+  events.push(["opened", opened.id]);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(events.map((e) => e[0]), ["data", "opened", "exit"]);
+  assert.equal(events[2][2], 3);
+  assert.equal(terms.list().length, 0);
 });
