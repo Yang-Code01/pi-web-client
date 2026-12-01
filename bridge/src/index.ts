@@ -3224,10 +3224,12 @@ async function main(): Promise<void> {
     ? new RemoteTerminals({
         onData: (id, data) => broadcast({ type: "term.data", id, data }),
         onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+        onGone: (id) => broadcast({ type: "term.gone", id }),
       })
     : new Terminals({
         onData: (id, data) => broadcast({ type: "term.data", id, data }),
         onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+        onGone: (id) => broadcast({ type: "term.gone", id }),
       });
 
   sessions.on("ws", broadcast);

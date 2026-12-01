@@ -85,6 +85,7 @@ export interface TermMeta {
 interface TermWatcher {
   onData: (id: string, data: string) => void;
   onExit: (id: string, code: number) => void;
+  onGone?: (id: string) => void;
 }
 
 export class BrainLink extends EventEmitter {
@@ -251,7 +252,7 @@ export class BrainLink extends EventEmitter {
   }
 
   /** 订阅终端的推送（term-data / term-exit）。返回退订函数。 */
-  watchTerm(w: { onData: (id: string, data: string) => void; onExit: (id: string, code: number) => void }): () => void {
+  watchTerm(w: TermWatcher): () => void {
     this.termWatchers.add(w);
     return () => this.termWatchers.delete(w);
   }
@@ -390,6 +391,11 @@ export class BrainLink extends EventEmitter {
         const id = String(msg.id ?? "");
         const data = String(msg.data ?? "");
         for (const w of this.termWatchers) w.onData(id, data);
+        return;
+      }
+      case "term-gone": {
+        const id = String(msg.id ?? "");
+        for (const w of this.termWatchers) w.onGone?.(id);
         return;
       }
       case "term-exit": {

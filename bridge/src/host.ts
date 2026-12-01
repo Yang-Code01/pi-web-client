@@ -275,6 +275,9 @@ async function main(): Promise<void> {
     onExit(id, code) {
       brain?.conn.send({ t: "term-exit", id, code });
     },
+    onGone(id) {
+      brain?.conn.send({ t: "term-gone", id });
+    },
   });
 
   const children = new Children(broker, {

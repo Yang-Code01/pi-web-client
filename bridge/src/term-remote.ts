@@ -36,6 +36,7 @@ export class RemoteTerminals {
   private readonly watcher = {
     onData: (id: string, data: string) => this.hooks.onData(id, data),
     onExit: (id: string, code: number) => this.hooks.onExit(id, code),
+    onGone: (id: string) => this.hooks.onGone?.(id),
   };
 
   constructor(hooks: TermHooks) {

@@ -13,7 +13,7 @@ after(() => setTimeout(() => process.exit(process.exitCode ?? 0), 1000).unref())
 
 function rig(sessionId = "sess-a") {
   const events = [];
-  const terminals = new Terminals({ onData: () => {}, onExit: (id, code) => events.push({ exit: id, code }) });
+  const terminals = new Terminals({ onData: () => {}, onExit: (id, code) => events.push({ exit: id, code }), onGone: (id) => events.push({ gone: id }) });
   const announced = [];
   const deps = { terminals, sessionId, sessionCwd: process.cwd(), announce: (o) => announced.push(o), pollMs: 50 };
   return { terminals, deps, announced, events };
@@ -108,6 +108,6 @@ test("AI 标签不占用户的 4 个名额；每会话上限满了先收最旧�
   const extra = await handleTermApi("run", { command: nodeCmd("process.exit(9)") }, deps);
   assert.equal(extra.body.ok, true);
   assert.equal(terminals.describe(ids[0]), null, "最旧的已结束标签被收掉");
-  assert.ok(events.some((e) => e.exit === ids[0]), "收掉时通知页面");
+  assert.ok(events.some((e) => e.gone === ids[0]), "收掉时通知页面（term.gone）");
   terminals.closeAll();
 });

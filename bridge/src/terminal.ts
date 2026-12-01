@@ -28,6 +28,8 @@ import * as pty from "node-pty";
 export interface TermHooks {
   onData: (id: string, data: string) => void;
   onExit: (id: string, code: number) => void;
+  /** The tab is gone for good (an old AI tab dropped to make room): the page closes it. */
+  onGone?: (id: string) => void;
 }
 
 export interface OpenedTerm {
@@ -224,9 +226,9 @@ export class Terminals {
     if (mine.length < MAX_AI_TERMS) return true;
     const done = mine.filter(([, t]) => t.ai?.endedAt != null).sort((a, b) => (a[1].ai!.endedAt ?? 0) - (b[1].ai!.endedAt ?? 0));
     if (!done.length) return false;
-    const [oldId, old] = done[0];
+    const [oldId] = done[0];
     this.terms.delete(oldId);
-    this.hooks.onExit(oldId, old.ai!.exitCode ?? 0);
+    this.hooks.onGone?.(oldId);
     return true;
   }
 
