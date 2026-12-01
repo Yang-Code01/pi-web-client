@@ -1,18 +1,16 @@
 /**
- * Probe: Q-023 — the terminal dock's 「管理员」 button must actually ask for elevation.
+ * Probe: Q-023 — the terminal dock's 「管理员」 button must actually ask for elevation, and the
+ * elevated shell must come back as a tab in the dock, not as a separate desktop window.
  *
  * A fake bridge serves `web/dist` and speaks just enough of the ws protocol to show one session and
  * to hand back a terminal. The dock's button only sends a ws message, so this probe records the
- * `term.elevate` frame instead of letting a real PowerShell window (and a UAC prompt) pop up on the
- * desktop.
+ * admin `term.open` frame instead of letting a real UAC prompt pop up on the desktop.
  *
  * Checks: opening the dock sends `term.open` with the session cwd, and clicking 「管理员」 sends
- * `term.elevate` with `admin: true` — the flag the bridge turns into `-Verb RunAs`
- * (bridge/src/terminal.ts:178). Without it the button opened a plain shell while still calling
- * itself 管理员; that is the whole defect.
+ * `term.open` with `admin: true` (the bridge turns it into UAC + an elevated relay, see
+ * `Terminals.openAdmin` in bridge/src/terminal.ts); the reply shows up as a marked tab.
  *
- * The notice wording is produced by the bridge (bridge/src/terminal.ts:192-199), not by the page, so
- * it cannot be asserted against a fake bridge — read it there.
+ * The UAC / relay side is covered by bridge/tests/term-elevated-unit.mjs.
  *
  * Run: node probes/round14-admin.mjs   (needs `npm run build:web` first)
  */
@@ -123,7 +121,8 @@ wss.on("connection", (ws) => {
     if (msg.type !== "term.data") log("client →", msg.type, msg.admin === undefined ? "" : `admin=${msg.admin}`);
     if (msg.type === "term.open") {
       seen.push(msg);
-      send({ type: "term.opened", id: "tprobe", shell: "powershell.exe", cwd: String(msg.cwd ?? "") });
+      if (msg.admin) send({ type: "term.opened", id: "tadmin", shell: "powershell.exe", cwd: String(msg.cwd ?? ""), admin: true });
+      else send({ type: "term.opened", id: "tprobe", shell: "powershell.exe", cwd: String(msg.cwd ?? "") });
       return;
     }
     if (msg.type === "term.elevate" || msg.type === "open.script") {
@@ -173,24 +172,26 @@ try {
   assert(open.cwd === CWD, `term.open carries the session cwd (got ${JSON.stringify(open.cwd)})`);
 
   const dock = page.locator(".term-dock");
-  const title = (await dock.locator(".term-title").innerText()).trim();
-  assert(title.includes(CWD), `dock header names the shell and its cwd (got ${title})`);
+  // 标题栏早拆了（D92），shell 与 cwd 写在标签的 title 上。
+  const title = String(await dock.locator(".term-tab").first().getAttribute("title"));
+  assert(title.includes(CWD), `the tab names the shell and its cwd (got ${title})`);
   log("dock:", title);
 
   const admin = dock.getByRole("button", { name: "管理员" });
   await until(async () => admin.isVisible(), 6000, "管理员 button");
   await admin.click();
-  await until(async () => seen.some((m) => m.type === "term.elevate"), 4000, "term.elevate on the wire");
+  await until(async () => seen.some((m) => m.type === "term.open" && m.admin === true), 4000, "admin term.open on the wire");
 
-  const sent = seen.find((m) => m.type === "term.elevate");
-  assert(sent.admin === true, `the admin flag must be on the wire (got admin=${JSON.stringify(sent.admin)})`);
-  assert(sent.cwd === CWD, `term.elevate carries the session cwd (got ${JSON.stringify(sent.cwd)})`);
-  assert(sent.file === undefined, `a bare terminal sends no script path (got ${JSON.stringify(sent.file)})`);
+  const sent = seen.find((m) => m.type === "term.open" && m.admin === true);
+  assert(sent.cwd === CWD, `admin term.open carries the tab cwd (got ${JSON.stringify(sent.cwd)})`);
+  assert(!seen.some((m) => m.type === "term.elevate"), "管理员 no longer asks for a desktop window (term.elevate)");
+  // 管理员终端是 dock 里的一个新标签，带「管理员」标记。
+  await until(async () => (await dock.locator(".term-tab.term-tab-admin").count()) === 1, 4000, "admin tab in the dock");
+  assert((await dock.locator(".term-tab").count()) === 2, "the admin tab is added next to the plain one");
   log("sent:", JSON.stringify(sent));
   await page.screenshot({ path: path.join(OUT, "1-admin.png") });
 
-  // The dock must survive elevation: Q-008 decided the current pane is not replaced.
-  assert((await dock.count()) === 1, "opening an elevated window must not close the dock");
+  assert((await dock.count()) === 1, "opening an admin tab must not close the dock");
 
   log("ALL OK");
 } finally {

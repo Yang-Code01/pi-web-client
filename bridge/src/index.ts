@@ -3508,18 +3508,20 @@ async function main(): Promise<void> {
               return;
             }
             if (!(await requireStepUp())) return;
-            const opened = terminals.open({
+            const spec = {
               cols: Number(msg.cols),
               rows: Number(msg.rows),
               cwd: msg.cwd ? String(msg.cwd) : undefined,
               shell: msg.shell ? String(msg.shell) : undefined,
-            });
+            };
+            // 管理员标签：等 UAC 点完才有结果；提权的 shell 经管道转回来，跟普通标签一样在网页里用。
+            const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
             if ("error" in opened) {
               send({ type: "term.error", message: opened.error });
               return;
             }
             broadcast({ type: "term.opened", ...opened });
-            log(`terminal ${opened.id} opened (${opened.shell}) in ${opened.cwd}`);
+            log(`terminal ${opened.id} opened (${opened.shell}${opened.admin ? ", admin" : ""}) in ${opened.cwd}`);
             return;
           }
           case "term.attach": {
