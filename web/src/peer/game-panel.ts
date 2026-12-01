@@ -76,6 +76,7 @@ export interface GamePanelHost {
 }
 
 const POLL_MS = 500;
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 const EMOTES = [
   { id: "smile", face: "😄", label: "笑一个" },
@@ -124,6 +125,9 @@ export class GamePanel {
   private invited = new Set<string>();
   private note = "";
   private busy = false;
+  /** 按住不放的时候不重画（重画换节点会把这一下点击弄丢）。 */
+  private pointerDown = false;
+  private renderPending = false;
   private active = false;
   private pollTimer: number | null = null;
   private tickTimer: number | null = null;
@@ -239,7 +243,6 @@ export class GamePanel {
       window.setTimeout(() => void this.act(act, optimistic), 120);
       return;
     }
-    const { rev, roundId } = this.snap;
     const before = this.snap;
     if (optimistic) {
       const copy = structuredClone(before);
@@ -250,12 +253,16 @@ export class GamePanel {
       this.render();
     }
     this.busy = true;
-    let res = await this.api("/api/peer/game/act", { act, rev, roundId });
-    // 409「状态落后」：服务端把最新快照一起回来了，拿它重放一次 —— 不然用户点的那一下
-    // 会被别人的操作挤掉（三家几乎同时点准备时必然发生）。
-    if (res.status === 409 && res.data?.state && res.data.state.roundId === roundId) {
+    // 409「状态落后」：服务端把最新快照一起回来了，拿它重放 —— 三个人几乎同时点准备时，
+    // 后点的那个必被前一个人的操作挤掉；一次不够，别人还可能再动一次。
+    let res: { status: number; data: any } = { status: 0, data: {} };
+    const round = before.roundId;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      res = await this.api("/api/peer/game/act", { act, rev: attempt === 0 ? before.rev : (res.data.state?.rev ?? before.rev), roundId: round });
+      if (res.status !== 409 || !res.data?.state) break;
       this.snap = res.data.state;
-      res = await this.api("/api/peer/game/act", { act, rev: res.data.state.rev, roundId });
+      if (res.data.state.roundId !== round) break; // 换局了就不重放
+      if (attempt < 3) await sleep(40 * (attempt + 1));
     }
     this.busy = false;
     if (res.status === 200 && res.data?.state) {
@@ -322,12 +329,31 @@ export class GamePanel {
     }
     host.replaceChildren(this.el);
     this.root = this.el;
+    this.el.addEventListener("pointerdown", () => {
+      this.pointerDown = true;
+    });
+    const up = () => {
+      this.pointerDown = false;
+    };
+    this.el.addEventListener("pointerup", up);
+    this.el.addEventListener("pointercancel", up);
     this.render();
   }
 
   private render(): void {
-
     if (!this.root) return;
+    // 重画会换掉按钮节点：手指/鼠标还没松开的这一下会跟着没（点不中）。
+    // 按住期间先记下来，松手后再画。
+    if (this.pointerDown) {
+      if (!this.renderPending) {
+        this.renderPending = true;
+        window.setTimeout(() => {
+          this.renderPending = false;
+          this.render();
+        }, 160);
+      }
+      return;
+    }
     this.renderedRev = this.snap?.rev ?? -1;
     this.root.replaceChildren();
     if (this.view === "table" && this.snap) {
