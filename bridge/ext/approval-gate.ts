@@ -15,9 +15,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { currentBranch, grantAllows, type AutoGrant } from "./grant-match.ts";
 
-const SHELL_TOOLS = new Set(["bash", "powershell", "shell", "run_command", "execute", "exec", "terminal"]);
+const SHELL_TOOLS = new Set(["bash", "powershell", "shell", "run_command", "execute", "exec", "terminal", "term_run"]);
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "apply_patch", "create_file", "str_replace"]);
 const COMPOUND = /[;&|`<>\r\n]|\$\(/;
+
+// #814 / spec #812 §4：这些写法会在桌面上弹命令行窗口（抢焦点、打断输入），审批卡解决不了
+// —— 就算人点了「允许」，窗口照样弹出来。所以任何模式（含 auto）都直接挡下，reason 引导
+// 改用 term_run（网页终端标签，不开窗口；需要管理员权限用 term_run 的 admin:true）。
+// `start` 只在它自己是一条命令（行首、; & | ( 之后、或 cmd /c 之后）时算开窗口：
+// `npm start`、`systemctl start nginx`、`docker start web` 里它是别人的参数，不碰。
+const WINDOW_PATTERNS: RegExp[] = [
+  /\bStart-Process\b/i,
+  /(^|[;&|(]\s*)saps\s/im,
+  /(^|[;&|(]\s*|\/c\s+"?\s*)start(\s|")/im,
+  /-Verb\s+RunAs\b/i,
+];
+const WINDOW_BLOCK_REASON =
+  "这条命令会在桌面上弹出命令行窗口（抢焦点、打断输入）。改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true。";
 
 const SHELL_PATTERNS: { re: RegExp; why: string }[] = [
   { re: /(^|[\s;&|(])(rm|rmdir|del|erase|unlink)\s+/i, why: "删除文件" },
@@ -153,6 +167,8 @@ function riskOf(toolName: string, input: Record<string, unknown>, cwd: string): 
     // 反斜杠续行在 shell 里是同一条命令，先接回去再匹配，否则 `gh -R a/b \` + 换行 +
     // `pr merge 12` 从换行处漏过去（规则里的 `[^\n]*` 就断在这儿）。报给用户的仍是原串。
     const flat = command.replace(/\\\r?\n/g, " ");
+    // #814：开桌面窗口的写法优先于其它危险规则，交给调用方的统一 reason（提 term_run）。
+    if (WINDOW_PATTERNS.some((re) => re.test(flat))) return { why: "开桌面窗口", detail: command };
     for (const rule of SHELL_PATTERNS) if (rule.re.test(flat)) return { why: rule.why, detail: command };
     return null;
   }
@@ -309,6 +325,17 @@ export default function approvalGate(pi: any): void {
           console.error("[approval-gate] handoff document allowed");
           return undefined;
         }
+      }
+    }
+
+    // #814：开桌面窗口在**任何**模式下都挡（含 auto / readonly），不走审批卡 ——
+    // 人点了「允许」窗口照样弹出来，所以这一检查要放在 auto 短路和 readonly 拦截之前。
+    if (SHELL_TOOLS.has(lower)) {
+      const command = shellCommand(input).trim();
+      const flat = command.replace(/\\\r?\n/g, " ");
+      if (command && WINDOW_PATTERNS.some((re) => re.test(flat))) {
+        console.error(`[approval-gate] window-opener blocked: ${redactForLog(command)}`);
+        return { block: true, reason: WINDOW_BLOCK_REASON };
       }
     }
 

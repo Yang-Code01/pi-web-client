@@ -9891,3 +9891,13 @@ if (stop >= 0) {
 **没变的**：右键「以管理员运行」脚本（`open.script`）仍是桌面窗口（`openConsole`）；旧页面发的 `term.elevate` 桥照旧接。
 
 **边界**：管道名与 token 只在启动时出现，同一用户的其他中等完整性进程理论上能抢先连 / 读命令行 —— UAC 本来就不是安全边界，这里不加更重的认证。守卫：`bridge/tests/term-elevated-unit.mjs`（不弹 UAC，换掉 launch 验协议 + 真跑一次去掉 RunAs 的启动脚本），`probes/round14-admin.mjs`（页面发 admin `term.open`、出现带徽标的标签、不再发 `term.elevate`）。
+
+## D490 审批闸挡下「开桌面窗口」的写法，引导改用 term_run（#814 / spec #812 §4，用户 2026-12-01 定：bash 开桌面窗口挡下并提示改用 term_run）
+
+**决定**：`bridge/ext/approval-gate.ts` 的 shell 工具命令里出现开桌面窗口的写法——`Start-Process`、别名 `saps`、裸 `start`（只认它自己是一条命令：行首、`; & | (` 之后或 `cmd /c` 之后）、`cmd(.exe) /c start`、`start ""`、`-Verb RunAs`——**任何模式（含 auto / readonly）都直接挡下**，不走审批卡：人点了「允许」窗口照样弹出来，审批解决不了问题。reason 固定引导「改用 term_run 在网页终端里跑；需要管理员权限用 term_run 的 admin:true」。`term_run` 加进 `SHELL_TOOLS`：危险命令规则照常判定、strict 下要确认、只读模式下被拒（term_run 工具本身由 #813/#815 实现，这里只是让闸把它当 shell 工具，命令在 `input.command`）。
+
+**为什么不是规则表里加一条**：`SHELL_PATTERNS` 的命中走审批卡，auto 模式下整个短路（`if (mode === "auto") return undefined`）——开窗口这种「允许了也不该发生」的事必须在 auto 短路之前拦，所以单独一组 `WINDOW_PATTERNS` + 固定 reason，在 riskOf 里也优先于其它危险规则（同一条命令既开窗口又删文件时，先告诉它别开窗口）。
+
+**别误伤**：`start` 只是命令词时才算开窗口，`npm start`、`npm run start`、`git start-replay`、`systemctl start nginx`、`docker start web` 照常放行。
+
+**验证。** `bridge/tests/gate-window.mjs`（驱动方式同 gate-modes.mjs：假 pi + 假 confirm，`node bridge/tests/gate-window.mjs`）21 条：四档模式下开窗口写法全被挡且 reason 提 term_run、不给审批卡；`npm start` 等五条不挡；`term_run` 带 `rm -rf` 在 ask 要确认、只读被拒、auto 与 bash 同口径。`gate-modes.mjs` 37 条照旧绿（原有行为没动）。
