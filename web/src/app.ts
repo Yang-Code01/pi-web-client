@@ -26,9 +26,7 @@ import { cardPieces } from "./ask-text.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
 import { guessTrLang, openSyncReview, openTrPicker, paintTranslate, resolveTrModel, trElapsed, trNote, trPendingHead, type TrAct, type TrView } from "./translateview.ts";
-import { diagnose, exitCodeOf, setKnownPlugins } from "./diagnose.ts";
-import { classify, ctaHost, entryKey, normalizeSig, reviewClasses, sameFail, toCommit, type ComposerChild, type FailLedger, type SeenFail } from "./failures.ts";
-import { parseRules, type RuleBook } from "./rules.ts";
+import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
@@ -172,6 +170,7 @@ import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } fr
 import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { TermDock, type TermDockHost } from "./term-dock.ts";
 import { Shortcuts, type ShortcutsHost } from "./shortcuts.ts";
+import { FailLedgerUi, type FailLedgerHost } from "./fail-ledger-ui.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -679,29 +678,24 @@ export class App {
   private branchSheet: BranchSheet | null = null;
   /** #392: 非 git cwd 的「目录与仓库」；同样只开一扇。 */
   private reposSheet: ReposSheet | null = null;
-  /** D164：AI 出错记录的账本（按工作区），以及这个会话里见过的失败（按 toolCallId 去重）。 */
-  private failLedger: FailLedger | null = null;
-  private failWs = "";
-  /** 已经按这个组 id 要过账本：`syncFailWs()` 不必为同一个 id 反复发请求。 */
-  private failWsAsked = "";
-  private sessionFails = new Map<string, SeenFail>();
-  /** 这个会话里已经叫住过的失败类别（keys）：同会话同一类只叫一次（桥那边还有一层节流）。 */
-  private failReminded = new Set<string>();
-  /** 已发出、还没等到桥回执的 key：回执失败就释放，否则桥丢掉一条会让这一类永久静音。 */
-  private failRemindPending = new Set<string>();
-  /** 右下角那颗「⚡ 总结本轮错误」；每轮结束按 pending 亮灭。 */
-  private failCta: HTMLButtonElement | null = null;
-  /** ⚡ 按钮现在寄居在哪块容器里（`null` = 浮在输入框右上角）。 */
-  private failCtaHost: HTMLElement | null = null;
-  /** 点开 CTA 的那张小卡（两个举动：记进账本 / 发到会话复盘）。 */
-  private failMenu: HTMLElement | null = null;
-  private failMenuAway: ((ev: Event) => void) | null = null;
-  private failMenuEsc: ((ev: KeyboardEvent) => void) | null = null;
-  /** 账本边上的「规矩」，与 `failLedger` 一起随 ws 走。 */
-  private failRules: RuleBook | null = null;
-  private failRulesWs = "";
-  /** 「发到会话复盘」在途：回包之前不能再点 —— 一下就是一轮 token。 */
-  private failReviewPending = false;
+  /** fail-ledger-ui.ts */
+  private readonly fails = new FailLedgerUi(this.hostFailLedgerUi());
+
+  private hostFailLedgerUi(): FailLedgerHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      get currentId() { return app.currentId; },
+      currentWs: (...a) => this.currentWs(...a),
+      get els() { return app.els; },
+      flashToast: (...a) => this.flashToast(...a),
+      get notesSheet() { return app.notesSheet; },
+      get session() { return app.session; },
+      get workspaces() { return app.workspaces; },
+    };
+  }
+
   private failToast: HTMLElement | null = null;
   private failToastTimer = 0;
   private notes: Note[] = [];
@@ -1235,6 +1229,7 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.fails.handleMsg(msg));
     this.msgRouter.add((msg) => this.manager.handleMsg(msg));
     this.msgRouter.add((msg) => this.term.handleMsg(msg));
     applyLang(this.prefs.lang);
@@ -1638,11 +1633,11 @@ export class App {
     this.syncGithubCards();
     this.chat.onFork = (item, index) => this.forkAt({ entryId: item.id, index, text: item.text });
     // 账本要的是「这次会话里所有失败」，聊天区只画本轮的红卡：两边各收各的，按 toolCallId 去重。
-    this.chat.onFail = (f) => this.recordFail(f);
+    this.chat.onFail = (f) => this.fails.recordFail(f);
     this.chat.onOpenTerm = (q) => this.term.showAiTerm(q);
     this.chat.onTodoClick = () => this.openExecPlanFromChat();
     // 复盘那一轮的回写（D164 延伸）：模型把规矩写在回答末尾，这里捡出来交给桥。
-    this.chat.onAnswer = (text) => this.takeRules(text);
+    this.chat.onAnswer = (text) => this.fails.takeRules(text);
     // #200: 失败气泡旁的「重试」，动作就是接管 —— 桥那边会先拉起 pi，再按原顺序补发没发出去的那几条。
     this.chat.onRetry = () => this.startClaim();
     // #202 / D183: 失败气泡上的第二条路 —— 不重试，把没发出去的那条放回输入框。
@@ -2225,7 +2220,7 @@ export class App {
         break;
       case "failcta":
         // D164：任务结束才问「要不要把这一轮的错误记下来」。
-        this.syncFailCta();
+        this.fails.syncFailCta();
         break;
       case "placeholder":
         if (this.textarea) this.textarea.placeholder = this.composerPlaceholder();
@@ -2460,13 +2455,7 @@ export class App {
         // Copilot 积分跟着会话帧一起下来（bridge 的 `snapshot()` 带了最近一份）：不要在这里清空 ——
         // 订阅（重连 / 切会话 / stepup 重同步）会重发会话帧，清掉就得到下一轮结束才回来。
         this.copilot = msg.copilot && typeof msg.copilot === "object" ? copilotFromFrame(msg.copilot) : null;
-        // 换了会话：上一份「见过的失败」不能带过来，否则按钮会按别人的失败亮着。
-        this.sessionFails.clear();
-        this.failReminded.clear();
-        this.failRemindPending.clear();
-        this.failReviewPending = false;
-        this.failLedger = this.failWs && this.failWs === (this.session?.ws ?? "") ? this.failLedger : null;
-        this.failRules = this.failRulesWs && this.failRulesWs === (this.session?.ws ?? "") ? this.failRules : null;
+        this.fails.resetFailsForSession();
         this.chat.reset((msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
         this.chat.setRunning(this.session?.running === true);
         this.execSelectedRound = null;
@@ -2478,7 +2467,7 @@ export class App {
         this.thinkDialog?.close();
         this.setExecPhase(this.session?.running ? "waiting" : "idle");
         if (this.currentWs()) {
-          this.failWsAsked = this.currentWs();
+          this.fails.failWsAsked = this.currentWs();
           this.socket.send({ type: "failures.get", ws: this.currentWs() });
           this.socket.send({ type: "rules.get", ws: this.currentWs() });
         }
@@ -2512,9 +2501,9 @@ export class App {
       }
       case "items":
         if (msg.sessionId !== this.currentId) break;
-        this.sessionFails.clear();
-        this.failReminded.clear();
-        this.failRemindPending.clear();
+        this.fails.sessionFails.clear();
+        this.fails.failReminded.clear();
+        this.fails.failRemindPending.clear();
         // #221: 带 `history` 的 items 帧（首帧 / 分支切换 / 唤醒续接 / 重连重订阅）是**末尾一整页**，
         // 永远整页替换；「载入更早」走的是另一条 `history` 帧，不从这里插进旧内容前面。
         // `history` 仍然要传：整页替换完，顶端那一行才知道后面还有没有更早的（#220）。
@@ -3095,42 +3084,6 @@ export class App {
       case "notes.shot":
         this.notesSheet?.shot(msg);
         break;
-      case "failures":
-        // 别的标签页在别的工作区入账时，广播会带着那本账过来；不能顶掉当前这本。
-        if (msg.ledger && (!this.currentWs() || (msg.ledger as FailLedger).ws === this.currentWs())) this.setFailLedger(msg.ledger as FailLedger);
-        break;
-      case "failures.saved":
-        if (msg.ws && this.currentWs() && msg.ws !== this.currentWs()) break;
-        this.failSaved(msg);
-        break;
-      case "rules":
-        if (msg.book && (!this.currentWs() || (msg.book as RuleBook).ws === this.currentWs())) this.setFailRules(msg.book as RuleBook);
-        break;
-      case "rules.saved":
-        if (msg.error) this.flashToast(tr("规矩没存下：{p1}", { p1: String(msg.error) }), true, 6000);
-        else if (msg.book) this.setFailRules(msg.book as RuleBook);
-        break;
-      case "failures.reviewed": {
-        if (msg.sessionId && msg.sessionId !== this.currentId) break;
-        this.failReviewPending = false;
-        this.syncFailCta();
-        if (!msg.ok) {
-          this.flashToast(tr("没发出去：{p1}", { p1: this.reviewWhy(String(msg.reason ?? "")) }), true, 6000);
-          break;
-        }
-        const ws = this.currentWs();
-        const sid = this.currentId ?? "";
-        const n = Number(msg.n ?? 0);
-        // 发出去了才记「这个会话已复盘 N 条」：发失败要留着让人重试，不能先占位。
-        if (ws && sid && n > 0) this.socket.send({ type: "rules.reviewed", ws, sid, n });
-        this.flashToast(tr("已发到会话 · 复盘 {p1} 类失败", { p1: Number(msg.classes ?? 0) }), false, 4000);
-        break;
-      }
-      case "failures.reminded":
-        // 桥的回执：成不成都要收回「在途」标记；成了才记成「这一类已提醒过」。
-        this.failRemindPending.delete(String(msg.key ?? ""));
-        if (msg.ok && msg.sessionId === this.currentId) this.failReminded.add(String(msg.key ?? ""));
-        break;
       case "bug.done": {
         if (msg.error) {
           this.flashShare(tr("没有提交成功：{p1}", { p1: errText(msg) }), true);
@@ -3525,7 +3478,7 @@ export class App {
         // #123：设置面板开着时，名额也跟着桥的快照对齐（校验发生在桥，页面只是镜子）。
         if (this.sheetKind === "display") this.display.paintWsTabsPane();
         // 组 id 可能刚从临时组换成真工程根：账本按组存，得跟着重取（否则 pill 永远不亮）。
-        this.syncFailWs();
+        this.fails.syncFailWs();
         break;
       }
       case "ws.created": {
@@ -3651,7 +3604,7 @@ export class App {
         this.renderSessions();
         this.manager.mgrRefresh?.();
         // 同 `workspaces`：组 id 换了就按新 id 重取失败账本。
-        this.syncFailWs();
+        this.fails.syncFailWs();
         break;
       }
       case "session.state":
@@ -9598,378 +9551,6 @@ export class App {
     return cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   }
 
-  private wsName(ws: string): string {
-    const named = this.workspaces.groups.find((g) => g.id === ws)?.name?.trim();
-    if (named) return named;
-    const cwd = String(this.session?.cwd ?? "").replace(/[\\/]+$/, "");
-    return cwd.split(/[\\/]/).pop() || ws;
-  }
-
-  /** 聊天区报来一次失败。按 toolCallId 去重：同一张卡会被 live 事件、item.replace、重放各建一次。 */
-  private recordFail(f: { id: string; tool: string; cmd: string; out: string; at?: string; live?: boolean }): void {
-    if (!this.currentId || !f.id || this.sessionFails.has(f.id)) return;
-    const seen: SeenFail = { callId: f.id, tool: f.tool, cmd: f.cmd, out: f.out, at: f.at || new Date().toISOString() };
-    this.sessionFails.set(f.id, seen);
-    // 只有刚跑完的那次才可能「当场叫住」：刷新页面回放历史时别再对着老失败念一遍。
-    if (f.live) this.maybeRemind(seen);
-    this.syncFailCta();
-  }
-
-  /**
-   * 当场叫住（D164 延伸）：同一轮里同类第二次出现 —— 或账本里这一类已经栽过 3 次 —— 时，
-   * 让桥往会话里补一条自动提醒。判节流在桥那边（同类每会话一次、整会话最多 3 次），
-   * 这里只决定「值不值得叫」：benign（grep 没命中这类半正常）和用户中断不叫，它们不是毛病。
-   */
-  private maybeRemind(f: SeenFail): void {
-    const sid = this.currentId;
-    if (!sid) return;
-    let key = "";
-    let sig = "";
-    let cause = "";
-    try {
-      const d = diagnose({ tool: f.tool, cmd: f.cmd, out: f.out });
-      if (d.level !== "fail" && d.level !== "warn") return;
-      cause = d.cause ?? "";
-      const code = classify(f.tool, f.out, exitCodeOf(f.out));
-      sig = normalizeSig(f.cmd, f.tool, f.out);
-      key = entryKey(f.tool, code, sig);
-    } catch {
-      return; // 诊断只是锦上添花：判不出来就安静
-    }
-    if (this.failReminded.has(key) || this.failRemindPending.has(key)) return;
-    // 同一类在这个会话里到第几次了（按同样的钥匙重算，不能拿 toolCallId 比）。
-    const same = [...this.sessionFails.values()].filter((o) => sameFail(o, key)).length;
-    const old = this.failLedger?.entries.find((e) => e.key === key);
-    const ripe = Boolean(old && old.count >= 3 && !old.fixedAt && !old.ignoredAt);
-    if (same < 2 && !ripe) return;
-    this.failRemindPending.add(key);
-    this.socket.send({
-      type: "failures.remind",
-      ws: this.currentWs() ?? "",
-      sid,
-      key,
-      tool: f.tool,
-      sig,
-      why: cause,
-      n: Math.max(same, old?.count ?? 0),
-    });
-  }
-
-  /**
-   * 账本挂在工作区组上，而组 id 会在页面活着的时候变：桥启动后补一次 git 缓存，worktree / 子目录
-   * 的「按 cwd 临时组」就换成真工程根那一组，`currentWs()` 跟着翻一次。
-   *
-   * 翻完如果不重取，`uncommittedFails()` 里 `failWs !== ws` 永远成立 → 「总结本轮错误」再也不亮
-   * （fail-cta-ui 在机器忙时间歇失败就是这个：git 子进程慢到页面先开完）。
-   */
-  private syncFailWs(): void {
-    const ws = this.currentWs();
-    if (!ws || !this.currentId || this.failWs === ws || this.failWsAsked === ws) return;
-    this.failWsAsked = ws;
-    this.socket.send({ type: "failures.get", ws });
-    this.socket.send({ type: "rules.get", ws });
-  }
-
-  /** 这个会话还有几次失败没进账本：见过的条数 - 上次入账时的条数（点完按钮、账本回包后归零）。 */
-  private uncommittedFails(): number {
-    const ws = this.currentWs();
-    const sid = this.currentId ?? "";
-    if (!ws || !sid || this.failWs !== ws) return 0;
-    const done = this.failLedger?.sessions[sid]?.n ?? 0;
-    return Math.max(0, this.sessionFails.size - done);
-  }
-
-  /** 只在「任务结束、还有没入账的失败」时亮；跑着的时候不打扰。 */
-  private syncFailCta(): void {
-    const btn = this.failCta;
-    if (!btn) return;
-    const n = this.uncommittedFails();
-    const s = this.session;
-    const show = Boolean(s) && !s?.running && !s?.starting && n > 0;
-    btn.hidden = !show;
-    btn.classList.toggle("busy", this.failReviewPending);
-    this.placeFailCta();
-    if (!show) {
-      this.closeFailMenu();
-      return;
-    }
-    if (this.failReviewPending) {
-      const glyph = el("span", "fail-cta-glyph");
-      glyph.append(icon("bolt", { size: 14 }));
-      btn.replaceChildren(glyph, el("span", "fail-cta-text", tr("复盘进行中…")), el("span", "fail-cta-n", String(n)));
-      btn.title = tr("正在把这一轮失败发给 pi 复盘");
-      return;
-    }
-    const reviewed = this.failReviewed();
-    const ctaGlyph = el("span", "fail-cta-glyph");
-    ctaGlyph.append(icon("bolt", { size: 14 }));
-    btn.replaceChildren(
-      ctaGlyph,
-      el("span", "fail-cta-text", tr("总结本轮错误")),
-      el("span", "fail-cta-n", String(n)),
-      el("span", "fail-cta-caret", "▾"),
-    );
-    btn.classList.toggle("done", reviewed >= n);
-    btn.title = tr("把这次会话里的 {p1} 次失败归并进「AI 出错记录」：同类只加次数", { p1: n });
-    if (this.failMenu) this.paintFailMenu();
-  }
-
-  /** 这个会话已经复盘过几条（桥落盘的数，刷新 / 换设备都还在）。 */
-  private failReviewed(): number {
-    const sid = this.currentId ?? "";
-    if (!sid || this.failRulesWs !== (this.currentWs() ?? "")) return 0;
-    return this.failRules?.reviewed?.[sid]?.n ?? 0;
-  }
-
-  /**
-   * 把 ⚡ 按钮挂到该挂的地方：输入框上方只要有条（接管条、信任条、后台条、排队条…），它就走条里，
-   * 和那条自己的按钮并排；没有东西时照旧浮在输入框右上角。浮着的时候它正好压住那条右端的按钮
-   * （用户报的就是「接管会话」被压住一半），所以不能靠 z-index 抢，得换位置。
-   */
-  private placeFailCta(): void {
-    const btn = this.failCta;
-    const host = this.els.composerHost;
-    const row = host.querySelector(".row") as HTMLElement | null;
-    if (!btn || !row) return;
-    if (btn.hidden) {
-      // 没东西可总结：别在条里占着位子（接管条会为它留着换行的空当）。
-      btn.classList.remove("inline", "stacked");
-      this.failCtaHost = null;
-      return;
-    }
-    const kids = ([...host.children] as HTMLElement[]).slice(0, [...host.children].indexOf(row));
-    const where = ctaHost(kids.map((n) => {
-      const style = getComputedStyle(n);
-      const child: ComposerChild = { cls: n.className, layout: "flow" };
-      if (style.position === "absolute" || style.position === "fixed") child.layout = "absolute";
-      else if (!n.getBoundingClientRect().height) child.layout = "hidden";
-      return child;
-    }));
-    const target = where.kind === "float" ? row : kids[where.index];
-    // 条尾那颗按钮（接管会话 / 决定是否信任 / 停止后台）是那条的主动作，让它留在最右边：
-    // ⚡ 按钮插到它前面，而不是把主动作挤到里面去。卡片、队列行这类尾巴不是按钮的宿主照旧接在末尾。
-    const tail = target.lastElementChild;
-    const before = tail && tail !== btn && tail.tagName === "BUTTON" ? tail : null;
-    this.failCtaHost = target === row ? null : target;
-    if (btn.parentElement !== target) {
-      if (before) target.insertBefore(btn, before);
-      else target.append(btn);
-    }
-    // inline = 不再浮着；stacked = 卡片里自成一脚。两个类都由容器决定，见 failures.ts 的 CTA_HOSTS。
-    // 条自己的版式（接管条要换行）用 CSS `:has(> .fail-cta)`,不再额外挂类。
-    btn.classList.toggle("inline", where.kind !== "float");
-    btn.classList.toggle("stacked", where.kind === "card");
-  }
-
-  private failButton(): HTMLButtonElement {
-    const btn = el("button", "fail-cta") as HTMLButtonElement;
-    btn.type = "button";
-    btn.hidden = true;
-    btn.setAttribute("aria-haspopup", "menu");
-    btn.onclick = (ev) => {
-      ev.stopPropagation();
-      if (this.failMenu) this.closeFailMenu();
-      else this.openFailMenu();
-    };
-    return btn;
-  }
-
-  /** 单击弹小卡：两个举动各自写清代价（记进账本花 0、复盘烧一轮 token）。 */
-  private openFailMenu(): void {
-    const btn = this.failCta;
-    // 小卡挂在 `.row` 里（宽度对齐 composer 的右边），纵向位置则按它真正的定位包含块实测 ——
-    // ⚡ 按钮并进条里以后还照旧用 `calc(100% + 46px)` 就会偏，见下。
-    const row = this.els.composerHost.querySelector(".row");
-    if (!btn || !row) return;
-    this.closeFailMenu();
-    const box = markSurface(el("div", "fail-menu"), "menu");
-    box.setAttribute("role", "menu");
-    row.append(box);
-    // ⚡ 按钮在哪，菜单就在它头顶 8px 之外：固定的 `calc(100% + 46px)` 只在它浮着时对。
-    // 量的是 `offsetParent`（真正的定位包含块）的底，不是 `.row` 的底：菜单挂在 `.row` 里也可能被
-    // 更近的定位祖先接住（`absolute` 只看最近的 `position != static` 的祖先），按 `.row` 算会偏出一条内边。
-    const block = (box.offsetParent as HTMLElement | null) ?? row;
-    const b = btn.getBoundingClientRect();
-    box.style.bottom = `${Math.round(block.getBoundingClientRect().bottom - b.top + 8)}px`;
-    // 上方就这么多空地：菜单再长也别顶出视口，超出的自己滚。
-    box.style.maxHeight = `${Math.max(120, Math.round(b.top - 8))}px`;
-    this.failMenu = box;
-    this.paintFailMenu();
-    const away = (ev: Event) => {
-      if (box.contains(ev.target as Node) || btn.contains(ev.target as Node)) return;
-      this.closeFailMenu();
-    };
-    const esc = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      this.closeFailMenu();
-    };
-    this.failMenuAway = away;
-    this.failMenuEsc = esc;
-    // 用 pointerdown 而不是 click：点在菜单外的地方时，菜单先收起，那一下才落地。
-    window.setTimeout(() => {
-      if (this.failMenu !== box) return;
-      document.addEventListener("pointerdown", away, true);
-      document.addEventListener("keydown", esc, true);
-    }, 0);
-  }
-
-  private closeFailMenu(): void {
-    this.failMenu?.remove();
-    this.failMenu = null;
-    if (this.failMenuAway) document.removeEventListener("pointerdown", this.failMenuAway, true);
-    if (this.failMenuEsc) document.removeEventListener("keydown", this.failMenuEsc, true);
-    this.failMenuAway = null;
-    this.failMenuEsc = null;
-  }
-
-  private paintFailMenu(): void {
-    const box = this.failMenu;
-    if (!box) return;
-    const n = this.uncommittedFails();
-    const classes = reviewClasses(this.sessionFails.values()).length;
-    const reviewed = this.failReviewed();
-    const head = el("div", "fail-menu-head");
-    head.append(el("span", "", tr("本轮 {p1} 次失败 · 归成 {p2} 类", { p1: n, p2: classes })));
-    if (reviewed > 0) head.append(el("span", `fail-menu-state${reviewed >= n ? " done" : ""}`, tr("已复盘 {p1}", { p1: reviewed })));
-
-    const item = (f: IconName | string, title: string, desc: string, act: () => void): HTMLButtonElement => {
-      const b = el("button", "fail-menu-item") as HTMLButtonElement;
-      b.type = "button";
-      b.setAttribute("role", "menuitem");
-      const t = el("div", "fail-menu-t");
-      const faceBox = el("span", "fail-menu-glyph");
-      faceBox.append(face(f));
-      t.append(faceBox, el("span", "", title));
-      b.append(t, el("div", "fail-menu-d", desc));
-      b.onclick = (ev) => {
-        ev.stopPropagation();
-        act();
-      };
-      return b;
-    };
-
-    const commit = item("box", tr("记进账本"), tr("同类只加次数，不花 token"), () => this.commitFails());
-    const review = item(
-      "bolt",
-      this.failReviewPending ? tr("正在复盘…") : tr("发到会话复盘"),
-      reviewed >= n && !this.failReviewPending
-        ? tr("这 {p1} 次已经复盘过；再发会再烧一轮 token", { p1: reviewed })
-        : tr("开一轮：{p1} 类账本视角 + 一句规矩", { p1: classes }),
-      () => this.reviewFails(),
-    );
-    if (this.failReviewPending) review.disabled = true;
-    box.replaceChildren(head, commit, review);
-  }
-
-  /**
-   * 「发到会话复盘」：把这个会话的失败归并成类交给桥，由桥把**账本视角**写成一段话发进来。
-   * 原文不用带:那几步就在同一个会话里，带一遍只是烧 token。
-   */
-  private reviewFails(): void {
-    const ws = this.currentWs();
-    const sid = this.currentId;
-    if (!ws || !sid || this.failReviewPending) return;
-    const classes = reviewClasses(this.sessionFails.values());
-    const n = this.sessionFails.size;
-    if (!classes.length || !n) {
-      this.flashToast(tr("这一轮没有可复盘的失败"), true, 2600);
-      return;
-    }
-    this.failReviewPending = true;
-    this.closeFailMenu();
-    this.syncFailCta();
-    this.socket.send({ type: "failures.review", ws, sid, n, classes: classes.slice(0, 20) });
-  }
-
-  /** 桥回不回得来都要告诉人一句：这一下动的是模型，不是账本。 */
-  private reviewWhy(reason: string): string {
-    if (reason === "offline") return tr("这个会话没在跑，先随便说一句话把它叫起来");
-    if (reason === "empty") return tr("这一轮没有可复盘的失败");
-    return reason || tr("桥那边没给理由");
-  }
-
-  /**
-   * 复盘回写的规矩：把 `[pi-web:rule]` 行交给桥（同键覆盖）。
-   * 已经存过的同键同文就跳过 —— 重放历史、刷新页面都会再撞`onAnswer` 一次，不能每次都写文件。
-   */
-  private takeRules(text: string): void {
-    const ws = this.currentWs();
-    if (!ws) return;
-    for (const r of parseRules(text)) {
-      if (this.failRules?.rules.some((o) => o.key === r.key && o.rule === r.rule)) continue;
-      this.socket.send({ type: "rules.set", ws, key: r.key, rule: r.rule });
-    }
-  }
-
-  private setFailRules(book: RuleBook | null): void {
-    this.failRules = book;
-    this.failRulesWs = book?.ws ?? "";
-    this.notesSheet?.setRules(book);
-    this.syncFailCta();
-  }
-
-  /** 点一下：每一条失败跑一遍 diagnose（拿「为什么没成」和修法），整批交给桥去归并。 */
-  private commitFails(): void {
-    const ws = this.currentWs();
-    const sid = this.currentId;
-    if (!ws || !sid || !this.sessionFails.size) return;
-    // 只送还没入账的那一段：账本按 key 累加，重发旧条目会把次数翻倍（审查发现）。
-    const done = this.failLedger?.sessions?.[sid]?.n ?? 0;
-    const fresh = [...this.sessionFails.values()].slice(Math.min(done, this.sessionFails.size));
-    const items = [];
-    for (const f of fresh) {
-      let why = "";
-      let fix = "";
-      try {
-        const d = diagnose({ tool: f.tool, cmd: f.cmd, out: f.out });
-        if (d.level === "fail" || d.level === "warn") why = d.cause ?? "";
-        fix = d.improve || d.needsYou || "";
-      } catch {
-        /* 诊断只是锦上添花：判不出来也要入账 */
-      }
-      items.push(toCommit(f, why, fix));
-    }
-    if (!items.length) return;
-    if (this.failCta) this.failCta.hidden = true;
-    this.socket.send({
-      type: "failures.commit",
-      ws,
-      label: this.wsName(ws),
-      sid,
-      sname: this.session?.name ?? "",
-      at: new Date().toISOString(),
-      entries: items,
-    });
-  }
-
-  private setFailLedger(ledger: FailLedger): void {
-    this.failLedger = ledger;
-    this.failWs = ledger.ws;
-    this.notesSheet?.setFailures(ledger);
-    this.syncFailCta();
-  }
-
-  private failSaved(msg: any): void {
-    if (msg.error) {
-      this.flashToast(tr("没记进账本：{p1}", { p1: String(msg.error) }), true, 6000);
-      return;
-    }
-    if (msg.ledger) this.setFailLedger(msg.ledger as FailLedger);
-    if (msg.undone) {
-      this.flashToast(tr("已撤销这次入账"), false, 2600);
-      return;
-    }
-    // 标已修复 / 忽略 / 删除的回包也走这条路：账本刷新就够了，别弹「没有新的失败」。
-    if (!msg.token) return;
-    const n = Number(msg.added ?? 0);
-    if (!n) {
-      this.flashToast(tr("这次没有新的失败"), false, 2600);
-      return;
-    }
-    this.flashToast(tr("已记进账本 · {p1} 次 · 可撤销", { p1: n }), false, 10000, String(msg.token ?? ""));
-  }
-
   /** 一条几秒后自己消失的小提示（入账可撤销 / #175 新建的组收进了 ＋N）。同一时刻只留一条。 */
   /**
    * D349：加班提醒到点时桥直接告诉开着的页面。以前只靠 Web Push，页面在眼前时会被吞掉（D91 的
@@ -10066,8 +9647,8 @@ export class App {
       };
       sheet.mount(document.getElementById("app") ?? document.body);
       this.notesSheet = sheet;
-      sheet.setFailures(this.failLedger);
-      sheet.setRules(this.failRules);
+      sheet.setFailures(this.fails.failLedger);
+      sheet.setRules(this.fails.failRules);
       this.act(() => this.socket.send({ type: "notes.list" }));
       if (this.currentWs()) {
         this.socket.send({ type: "failures.get", ws: this.currentWs() });
@@ -11412,7 +10993,7 @@ export class App {
     // so the whole button costs the transcript ~3.5px instead of a row.
     const side = el("div", "composer-side");
     side.append(this.continueButton(), this.permissionButton());
-    row.append(box, side, (this.failCta = this.failButton()));
+    row.append(box, side, (this.fails.failCta = this.fails.failButton()));
     if (this.images.length) {
       const badge = this.pendingImagesBadge();
       row.append(badge);
@@ -11492,7 +11073,7 @@ export class App {
     if (this.approvals.length) host.append(this.approvalNode());
     this.renderAsks();
     this.syncCwdChip();
-    this.placeFailCta();
+    this.fails.placeFailCta();
     if (caret && this.textarea) {
       this.textarea.focus({ preventScroll: true });
       this.textarea.setSelectionRange(caret.start, caret.end);
@@ -15510,7 +15091,7 @@ export class App {
     bar.hidden = !rows.length;
     if (!rows.length) {
       // 条藏了，寄居在里面的 pill 也会跟着看不见：先把它弄出来。
-      this.placeFailCta();
+      this.fails.placeFailCta();
       return;
     }
     const head = el("div", "queue-head");
@@ -15529,7 +15110,7 @@ export class App {
       line.title = row.text;
       bar.append(line);
     }
-    this.placeFailCta();
+    this.fails.placeFailCta();
   }
 
   /** Extension widgets above / below the editor, status lines below, title on the browser tab. */
@@ -15562,7 +15143,7 @@ export class App {
       this.extBelow.replaceChildren(...nodes);
     }
     // `replaceChildren` 会把寄居在扩展块里的 ⚡ 按钮一并带走：重新摆一次。
-    this.placeFailCta();
+    this.fails.placeFailCta();
   }
 
   // ---------------------------------------------------------------- continue (D159)
@@ -15691,7 +15272,7 @@ export class App {
     if (!live && !done) {
       this.bgBar?.remove();
       this.bgBar = null;
-      this.placeFailCta();
+      this.fails.placeFailCta();
       return;
     }
     if (!this.bgBar || !this.bgBar.isConnected) {
@@ -15735,7 +15316,7 @@ export class App {
       since.textContent = bgTookText(done.lastMs ?? 0);
     }
     // 条刚出现 / 刚走，pill 的落点跟着变。
-    this.placeFailCta();
+    this.fails.placeFailCta();
   }
 
   /**
@@ -16906,7 +16487,7 @@ export class App {
     const host = this.els.composerHost;
     host.querySelector(".ask-slot, .ask-strip")?.remove();
     // 槽一删，寄居在里面的 ⚡ 按钮也跟着没了（后面的分支还可能提前 return），先把它捞出来。
-    this.placeFailCta();
+    this.fails.placeFailCta();
     this.syncAskDock();
     this.syncViewerBesideAsk();
     this.fillHintStatus();
@@ -16931,7 +16512,7 @@ export class App {
     const row = host.querySelector(".row");
     if (row) host.insertBefore(slot, row);
     else host.append(slot);
-    this.placeFailCta();
+    this.fails.placeFailCta();
   }
 
   /**
