@@ -84,6 +84,11 @@ function previewToolPath(): string {
   return process.env.PI_WEB_PREVIEW_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "open-preview.ts");
 }
 
+/** #815：term_run 四件套，命令跑在网页终端的 AI 标签里（不开桌面窗口）。只在网页会话里挂。 */
+function webTerminalToolPath(): string {
+  return process.env.PI_WEB_TERMINAL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "web-terminal.ts");
+}
+
 /** D208：写入前留原文。和预览工具一样只在网页会话里挂 —— 终端里的 pi 没有这个弹窗。 */
 function artifactToolPath(): string {
   return process.env.PI_WEB_ARTIFACT_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "artifact-snapshot.ts");
@@ -1586,6 +1591,7 @@ export class Session extends EventEmitter {
     if (process.env.PI_WEB_NO_EXT === "1") args.push("-ne");
     args.push("-e", approvalGatePath());
     args.push("-e", previewToolPath());
+    args.push("-e", webTerminalToolPath());
     args.push("-e", artifactToolPath());
     // #357：计划收尾核对。总是挂上，开不开由它每次自己读全局设置 `web.planNudge`（默认关）。
     args.push("-e", planNudgePath());

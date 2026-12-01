@@ -76,7 +76,7 @@ interface Term {
   admin: boolean;
   /** Recent output, replayed when the page reconnects. */
   buf: string;
-  ai?: { owner: string; command: string; startedAt: number; endedAt: number | null; exitCode: number | null };
+  ai?: { owner: string; command: string; startedAt: number; endedAt: number | null; exitCode: number | null; pid?: number };
 }
 
 const MAX_TERMS = 4;
@@ -154,6 +154,16 @@ export function commandShell(command: string, platform: NodeJS.Platform = proces
   }
   const sh = env.SHELL && exists(env.SHELL) ? env.SHELL : "/bin/sh";
   return { id: "sh", label: sh.split("/").pop() ?? "sh", file: sh, args: ["-lc", command] };
+}
+
+/** Windows: take the whole process tree of an AI tab's shell (see `Terminals.kill`). */
+function killTree(pid: number | undefined): void {
+  if (process.platform !== "win32" || !pid) return;
+  try {
+    spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+  } catch {
+    /* pty.kill still runs */
+  }
 }
 
 function metaOf(term: Term): TermMeta {
@@ -265,7 +275,7 @@ export class Terminals {
     } catch (err) {
       return { error: `启动终端失败：${(err as Error).message}`, errCode: "term_spawn_failed", errParams: { p1: (err as Error).message } };
     }
-    const ai = { owner, command: opts.command, startedAt: Date.now(), endedAt: null, exitCode: null };
+    const ai = { owner, command: opts.command, startedAt: Date.now(), endedAt: null, exitCode: null, pid: proc.pid };
     const { id, onData, onExit } = this.register(proc, picked.label, cwd, false, ai);
     proc.onData(onData);
     proc.onExit(({ exitCode }) => onExit(exitCode));
@@ -381,6 +391,7 @@ export class Terminals {
     if (!term) return false;
     this.terms.delete(id);
     if (term.ai?.endedAt != null) return true;
+    killTree(term.ai?.pid);
     try {
       term.proc.kill();
     } catch {
@@ -393,6 +404,9 @@ export class Terminals {
   kill(id: string): boolean {
     const term = this.terms.get(id);
     if (!term?.ai || term.ai.endedAt != null) return false;
+    // ConPTY 的 kill 只靠 node-pty 枚举控制台进程；shell 刚起来时那一步会失败（AttachConsole failed），
+    // 子进程（比如 shell 里起的 node）就把 pty 撑着不退。Windows 上先按进程树收一遍。
+    killTree(term.ai.pid);
     try {
       term.proc.kill();
     } catch {
