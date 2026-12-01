@@ -21,6 +21,12 @@ import path from "node:path";
 
 const LOG = process.env.FAKE_PI_LOG || "";
 const COMPACT_MS = Number(process.env.FAKE_COMPACT_MS || 1000);
+/**
+ * `FAKE_PI_HIDE_START=1`：跑起来但**不发 `agent_start`** —— 桥的 `running` 靠这一句才翻真，
+ * 这一档模拟「这一轮开始了，但桥没看见」：换脑接管、接手别的进程起的轮、`agent_start` 丢在
+ * 两次连接之间。这时候桥会裸发下一句，pi 回 success:false（Agent is already processing…）。
+ */
+const HIDE_START = process.env.FAKE_PI_HIDE_START === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 const note = (obj) => {
@@ -898,7 +904,7 @@ async function run(first) {
   abortRequested = false;
   // 一轮一行（`turn` 只说明哪句话被处理，`run-start` 才说明它们是不是同一轮 —— #198）。
   note({ t: "run-start", pid: process.pid, text: first });
-  out({ type: "agent_start" });
+  if (!HIDE_START) out({ type: "agent_start" });
   await turn(first);
   // Queued messages keep the same run going, unless it was aborted.
   while (!abortRequested && (steering.length || followUp.length)) {

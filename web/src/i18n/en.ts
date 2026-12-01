@@ -1767,6 +1767,8 @@ export const en: Dict = {
   "先拉起 pi，再按原顺序补发没发出去的消息": "Start pi, then send the unsent messages in order",
   "退回输入框": "Return to input box",
   "把这条没发出去的消息放回输入框": "Put this unsent message back in the input box",
+  "没等到确认": "No confirmation yet",
+  "把这条消息从桥那边拿回输入框；pi 若已经排上，也一并撤掉": "Take this message back from the bridge; if pi already queued it, withdraw that too",
   "规矩没存下：{p1}": "Rule not saved: {p1}",
   "已发到会话 · 复盘 {p1} 类失败": "Sent to chat · reviewing {p1} kinds of failure",
   "复盘进行中…": "Reviewing…",

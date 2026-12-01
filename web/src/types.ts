@@ -13,9 +13,10 @@ export interface UserItem extends ItemBase {
   images: { mimeType: string; size?: number }[];
   /**
    * #197 / D178: 启动期发出的消息由桥收下、替用户排队时带这个字段（`booting` → `sent` / `failed`）。
+   * `unconfirmed` = 发出去了、回执没等到（D488），可能排进了 pi 的队列，也可能没有。
    * 正常发送的消息没有它 —— 气泡上的「处理中…」不看这里，而是从运行态推的。
    */
-  pending?: "booting" | "sent" | "failed";
+  pending?: "booting" | "sent" | "failed" | "unconfirmed";
 }
 export interface AssistantItem extends ItemBase {
   kind: "assistant";
