@@ -95,6 +95,7 @@ import { compactSize, modelMultiplier, ModelSheet, sameModel, shortModelName, ty
 import { NewSessionSheet, WS_CREATE_DIR_CAP, type NewSessionHost } from "./new-session-sheet.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
 import { fmtSize } from "./fmtsize.ts";
+import { stCards, stRow, stSection, stSwitch } from "./st-kit.ts";
 import { skillOf } from "./skill.ts";
 import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
 import { isPanelTabRequired, isPanelTabVisible, type PanelTabId } from "./panel-tabs.ts";
@@ -171,6 +172,7 @@ import {
 import { paintSubagentsPage, type SubagentScan } from "./subagents.ts";
 import type { AcpDelegatePatch, AcpDelegateView } from "./subagents-acp.ts";
 import { applyLang, detectLang, errText, fmtDate, fmtNum, fmtTime, getLang, isLang, LANGS, type Lang } from "./i18n/index.ts";
+import { DEFAULT_PREFS, DEFAULT_SCALE, type Prefs, REGION_DEFAULT_SCALE, REGION_IDS, REGION_STOPS, type RegionId, SIZE_MAX, SIZE_MIN, clampScale, readPrefs, regionScaleDefault, savePrefs } from "./prefs.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -4803,7 +4805,7 @@ export class App {
     const ctl = el("div", "size-ctl");
     ctl.append(smallAa, rail, bigAa, marks);
 
-    const row = this.stRow(o.label, o.hint, ctl);
+    const row = stRow(o.label, o.hint, ctl);
     row.classList.add("wide");
     row.querySelector(".settings-label")?.append(read);
 
@@ -5133,7 +5135,7 @@ export class App {
       chip.onclick = () => this.setPrefLang(code);
       langChips.append(chip);
     }
-    langPanel.append(this.stRow(tr("语言"), tr("界面文字、推送标题都跟着换"), langChips));
+    langPanel.append(stRow(tr("语言"), tr("界面文字、推送标题都跟着换"), langChips));
 
     // D365：重讲那一行是纯前端的东西，开关不放桥端 settings，进 `pi.prefs`（换浏览器就没了，
     // 但它本来就是「这台机器的输入区多不多一行」，跟着设备走更合理）。关掉时整个不画。
@@ -5146,10 +5148,10 @@ export class App {
       this.renderChat();
     };
     chatPanel.append(
-      this.stRow(
+      stRow(
         tr("输入框上方的「重讲」"),
         tr("先提供上下文，再用简体技术中文说明。默认开；关掉后输入框上面那一行不再出现"),
-        this.stSwitch(hintBox),
+        stSwitch(hintBox),
       ),
     );
 
@@ -5165,20 +5167,20 @@ export class App {
       return box;
     };
     chatPanel.append(
-      this.stRow(
+      stRow(
         tr("长用户消息收成卡片"),
         tr("默认开。占满一屏的粘贴收成一张卡（长消息 · 多少行 · 多少字），点一下在卡里铺开；关掉退回原来露 240px 的折叠"),
-        this.stSwitch(longCardBox("longCardUser")),
+        stSwitch(longCardBox("longCardUser")),
       ),
-      this.stRow(
+      stRow(
         tr("长回答收成卡片"),
         tr("默认关。管的是 AI 的正文：同样先收成卡，点开在卡里读；关着用回答右上那颗折叠钮"),
-        this.stSwitch(longCardBox("longCardAssistant")),
+        stSwitch(longCardBox("longCardAssistant")),
       ),
-      this.stRow(
+      stRow(
         tr("长的工具输出收成卡片"),
         tr("默认关。管的是工具卡的输出：关着是 260px 的内滚窗口，开着收成一张卡"),
-        this.stSwitch(longCardBox("longCardTool")),
+        stSwitch(longCardBox("longCardTool")),
       ),
     );
 
@@ -5202,15 +5204,15 @@ export class App {
       savePrefs(this.prefs);
     };
     chatPanel.append(
-      this.stRow(
+      stRow(
         tr("GitHub 链接变卡片"),
         tr("默认开。关掉后聊天里的 PR / issue / commit 链接退回普通链接：不认、不挂卡、右栏也不会被推开"),
-        this.stSwitch(cardsBox),
+        stSwitch(cardsBox),
       ),
-      this.stRow(
+      stRow(
         tr("建完 PR 自动打开面板"),
         tr("默认关。打开后建完 PR 右栏自己推开面板；关着就只挂一张卡，等你点它 —— 不抢栏位"),
-        this.stSwitch(autoBox),
+        stSwitch(autoBox),
       ),
     );
 
@@ -5248,7 +5250,7 @@ export class App {
 
     // 五块的分组头：叠乘关系说一次，五行各自的 hint 只讲「这一块是哪一块」，不重复念乘法。
     // 用 stSection 而不是手拼三层 —— 小节头只有一处样式的真源。
-    langPanel.append(this.stSection(tr("分区字号"), tr("各自叠在「字号」上相乘；拖动轨道时让开看真页面；双击轨道回 100%")));
+    langPanel.append(stSection(tr("分区字号"), tr("各自叠在「字号」上相乘；拖动轨道时让开看真页面；双击轨道回 100%")));
 
     const regionLabels: Record<RegionId, string> = {
       topbar: tr("顶栏"),
@@ -5321,7 +5323,7 @@ export class App {
       this.flashSettings(tr("窗口尺寸已全部还原：开着的窗也当场回到默认大小"));
     };
     langPanel.append(
-      this.stRow(
+      stRow(
         tr("窗口尺寸"),
         tr("每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇"),
         winReset,
@@ -5334,7 +5336,7 @@ export class App {
     const themeChips = el("div", "chips theme-chips");
     for (const t of THEMES) themeChips.append(themeChipEl(t, this.prefs.theme, () => this.sheet, (id) => this.pickTheme(id)));
     const themePanel = section("theme");
-    const themeRow = this.stRow(tr("外观主题"), tr("整套换成 macOS 的观感：毛玻璃、悬浮侧栏、圆角气泡、弹簧动效"), themeChips);
+    const themeRow = stRow(tr("外观主题"), tr("整套换成 macOS 的观感：毛玻璃、悬浮侧栏、圆角气泡、弹簧动效"), themeChips);
     themeRow.classList.add("wide");
     themePanel.append(themeRow);
     // Mac 主题下多出来的几颗快捷键（installShortcuts 里的 MAC_KEYS）：Mac 上显示 ⌘，别处显示 Ctrl。
@@ -5363,7 +5365,7 @@ export class App {
       };
       macSwatches.append(sw);
     }
-    const accentRow = this.stRow(tr("强调色"), tr("照 macOS「系统设置 → 外观」的八色；默认系统蓝"), macSwatches);
+    const accentRow = stRow(tr("强调色"), tr("照 macOS「系统设置 → 外观」的八色；默认系统蓝"), macSwatches);
     accentRow.dataset.role = "accent-row";
     themePanel.append(accentRow);
 
@@ -5385,11 +5387,11 @@ export class App {
       };
       toneChips.append(chip);
     }
-    const toneRow = this.stRow(tr("饱和度"), tr("同一颗色相，只把饱和度压低一档；色相不变"), toneChips);
+    const toneRow = stRow(tr("饱和度"), tr("同一颗色相，只把饱和度压低一档；色相不变"), toneChips);
     toneRow.dataset.role = "tone-row";
     themePanel.append(toneRow);
 
-    const keysRow = this.stRow(tr("Mac 快捷键"), tr("系统式快捷键，⌘ 与 Ctrl 都认；你在「快捷键」里绑过的组合优先"), keys);
+    const keysRow = stRow(tr("Mac 快捷键"), tr("系统式快捷键，⌘ 与 Ctrl 都认；你在「快捷键」里绑过的组合优先"), keys);
     keysRow.classList.add("wide");
     themePanel.append(keysRow);
 
@@ -5421,14 +5423,14 @@ export class App {
       }
       layoutChips.append(chip);
     }
-    const layoutRow = this.stRow(tr("工作区布局"), tr("会话列表、对话与侧栏怎么摆；灰的几种还没做好"), layoutChips);
+    const layoutRow = stRow(tr("工作区布局"), tr("会话列表、对话与侧栏怎么摆；灰的几种还没做好"), layoutChips);
     layoutRow.classList.add("wide");
     layoutPanel.append(layoutRow);
 
     // #123：标签行的名额。名额存在桥端（`ws.tabs`），不进 `pi.prefs` ——
     // 换浏览器打开还是同一个 N。改完即发，不等「确定」。
     this.wsPane = el("div", "ws-tabs-pane");
-    const wsRow = this.stRow(tr("标签行"), tr("存在桥上：换浏览器打开还是同一套"), this.wsPane);
+    const wsRow = stRow(tr("标签行"), tr("存在桥上：换浏览器打开还是同一套"), this.wsPane);
     wsRow.classList.add("wide");
     layoutPanel.append(wsRow);
     this.paintWsTabsPane();
@@ -5521,7 +5523,7 @@ export class App {
           : sec === "layout"
             ? [{ label: tr("工作区布局"), value: tr(layout), sub: tr("会话与侧栏的摆法") }]
             : [];
-    const cards = this.stCards(items);
+    const cards = stCards(items);
     cards.dataset.role = "look-cards";
     cards.hidden = items.length === 0;
     box.replaceWith(cards);
@@ -5604,7 +5606,7 @@ export class App {
       open.type = "button";
       open.setAttribute("aria-label", name);
       open.onclick = run;
-      tools.append(this.stRow(name, desc, open));
+      tools.append(stRow(name, desc, open));
     };
     // 从哪里来回哪里去：这里打开的面板关掉之后回到齿轮设置的「工具」这一页，而不是整个关掉。
     const back = (): void => this.reopenDisplaySheet();
@@ -5628,7 +5630,7 @@ export class App {
     const up = this.tunnel.status === "up";
     const chan = section(
       "chan",
-      this.stCards([
+      stCards([
         { label: tr("Web Push"), value: String(this.me.pushCount), sub: tr("台设备已订阅") },
         {
           label: tr("公网隧道"),
@@ -5647,7 +5649,7 @@ export class App {
       const res = await api.notifyTest().catch((e) => ({ push: 0, wechat: String(e.message ?? e) }));
       alert(tr("Web Push 送达 {p1} 台；微信：{p2}", { p1: res.push, p2: res.wechat }));
     };
-    chan.append(this.stRow(tr("Web Push"), tr("Web Push 订阅 {p1} 台设备", { p1: this.me.pushCount }), [push, test]));
+    chan.append(stRow(tr("Web Push"), tr("Web Push 订阅 {p1} 台设备", { p1: this.me.pushCount }), [push, test]));
     const tun = el("button", "btn", up ? tr("关掉公网隧道") : tr("开公网隧道")) as HTMLButtonElement;
     tun.type = "button";
     tun.onclick = async () => {
@@ -5666,7 +5668,7 @@ export class App {
         this.paintConnPage();
       }
     };
-    const tunRow = this.stRow(tr("公网隧道"), up ? "" : tr("开了之后手机不在局域网也能连上这条桥"), tun);
+    const tunRow = stRow(tr("公网隧道"), up ? "" : tr("开了之后手机不在局域网也能连上这条桥"), tun);
     if (this.tunnel.url) {
       const link = el("a", "set-link", this.tunnel.url);
       link.href = this.tunnel.url;
@@ -5678,7 +5680,7 @@ export class App {
     if (this.tunnel.error) chan.append(el("div", "notice warn", errText(this.tunnel)));
 
     // 关于：两行都能点一下复制（版本、会话目录），报问题时直接粘。
-    const about = section("about", this.stCards([{ label: tr("bridge"), value: this.me.version, sub: `pi ${this.me.pi}` }]));
+    const about = section("about", stCards([{ label: tr("bridge"), value: this.me.version, sub: `pi ${this.me.pi}` }]));
     about.classList.add("set-about");
     about.append(this.copyRow(tr("版本"), `pi ${this.me.pi} · bridge ${this.me.version}`));
     about.append(this.copyRow(tr("会话目录"), this.me.sessionsRoot));
@@ -5910,7 +5912,7 @@ export class App {
     };
     const namesRow = el("label", "chrome-labels");
     namesRow.title = tr("关掉后顶栏与输入框下沿只显示图标；角标与模型名不变");
-    namesRow.append(el("span", "chrome-pv-bar-label", tr("显示名称")), this.stSwitch(names));
+    namesRow.append(el("span", "chrome-pv-bar-label", tr("显示名称")), stSwitch(names));
     keep(names);
     bar.append(namesRow, el("span", "chrome-pv-hint", tr("点预览里的按钮可以直接关掉")));
     pane.append(bar);
@@ -6008,7 +6010,7 @@ export class App {
           if (!this.connected) return;
           this.act(() => this.socket.send({ type: "ui.set", panelTabs: { [tab.id]: input.checked } }));
         };
-        row.append(this.stSwitch(input));
+        row.append(stSwitch(input));
         keep(input);
       }
       ptList.append(row);
@@ -6545,8 +6547,8 @@ export class App {
       renderTop: () => this.renderTop(),
       claimButton: () => this.claimButton(),
       sessionInfoBox: () => this.sessionInfoBox(),
-      stSection: (label, meta) => this.stSection(label, meta),
-      stCards: (items) => this.stCards(items),
+      stSection: (label, meta) => stSection(label, meta),
+      stCards: (items) => stCards(items),
     };
   }
 
@@ -9377,7 +9379,7 @@ export class App {
     const paintCards = (): void => {
       const s = data?.summary;
       cardsHost.replaceChildren(
-        this.stCards([
+        stCards([
           { label: tr("新增"), value: String(s?.new ?? 0), sub: tr("会话开始前不存在") },
           { label: tr("修改"), value: String(s?.modified ?? 0), sub: tr("写入前后可逐行对比") },
           { label: tr("行数变化"), value: `+${s?.added ?? 0} −${s?.removed ?? 0}`, sub: tr("全部文件合计") },
@@ -9391,7 +9393,7 @@ export class App {
       if (sort === "path") rows.sort((a, b) => a.path.localeCompare(b.path));
       // 「全部」与各分类的计数跟着这一类走；排序段决定同一类里的先后。
       groupHost.replaceChildren(
-        this.stSection(
+        stSection(
           cur.label,
           tr("{p1} 个 · {p2}", { p1: rows.length, p2: sort === "path" ? tr("按路径") : tr("最近写入在前") }),
         ),
@@ -13680,48 +13682,6 @@ export class App {
     pane.append(cards, bar);
   }
 
-  /** 小节头：左边大写小标题，右边一行等宽小字（同本机管理的 .sys-section）。 */
-  private stSection(label: string, meta?: string | HTMLElement): HTMLElement {
-    const sec = el("div", "settings-group");
-    sec.append(el("span", "settings-group__label", label));
-    if (meta !== undefined) {
-      if (typeof meta === "string") sec.append(el("span", "settings-group__meta", meta));
-      else sec.append(meta);
-    }
-    return sec;
-  }
-
-  /** 一行设置：左名字 + 说明，右控件。控件可以是一组按钮。 */
-  private stRow(name: string, desc: string, controls: HTMLElement | HTMLElement[], tag: "div" | "label" = "div"): HTMLElement {
-    const line = el(tag, "settings-row");
-    const label = el("span", "settings-label");
-    label.append(el("span", "settings-name", name));
-    const ctl = el("span", "settings-ctl");
-    ctl.append(...(Array.isArray(controls) ? controls : [controls]));
-    line.append(label, ctl);
-    if (desc) line.append(el("span", "settings-hint", desc));
-    return line;
-  }
-
-  /** 统计卡一排。 */
-  private stCards(items: { label: string; value: string; sub: string; cls?: string }[]): HTMLElement {
-    const cards = el("div", "st-cards");
-    for (const it of items) {
-      const c = el("div", `st-card${it.cls ? ` ${it.cls}` : ""}`);
-      c.append(el("div", "st-card__label", it.label), el("div", "st-card__value", it.value), el("div", "st-card__sub", it.sub));
-      cards.append(c);
-    }
-    return cards;
-  }
-
-  /** 开关：checkbox 本体还在（键盘、表单语义照旧），长相是拨杆。 */
-  private stSwitch(input: HTMLInputElement): HTMLElement {
-    const wrap = el("span", "st-switch");
-    input.type = "checkbox";
-    wrap.append(input, el("span", "st-switch__track"));
-    return wrap;
-  }
-
   /** 两个页内分段控件（作用域 / 更新日志）共用同一种带选中态的按钮。 */
   private settingsSegButton(
     name: "scope" | "tab",
@@ -13880,7 +13840,7 @@ export class App {
    */
   private whatsnewPrefs(out: selfChangelogOut): HTMLElement {
     const wrap = el("div", "cl-settings");
-    wrap.append(this.stSection(tr("启动时的提示"), tr("桥启动后第一次有人连上时才判一次；两次弹出之间至少隔一天")));
+    wrap.append(stSection(tr("启动时的提示"), tr("桥启动后第一次有人连上时才判一次；两次弹出之间至少隔一天")));
     const panel = el("div", "settings-panel");
     const toggle = el("input", "") as HTMLInputElement;
     toggle.type = "checkbox";
@@ -13896,16 +13856,16 @@ export class App {
       });
     };
     panel.append(
-      this.stRow(
+      stRow(
         tr("启动时自动打开更新日志"),
         tr("关掉之后不再自动弹；这一页照样能看，关着期间攒下的批次等你重新打开还会出现"),
-        this.stSwitch(toggle),
+        stSwitch(toggle),
       ),
     );
     // 「上次看到」是只读的值，不是可点的路径：长了就省略，全文进 title。
     const seen = el("span", "settings-value", out.whatsnewSeen || tr("还没看过任何一批"));
     if (out.whatsnewSeen) seen.title = out.whatsnewSeen;
-    panel.append(this.stRow(tr("上次看到"), tr("弹窗打开的那一刻就记下；自己在这一页翻完不算"), seen));
+    panel.append(stRow(tr("上次看到"), tr("弹窗打开的那一刻就记下；自己在这一页翻完不算"), seen));
     wrap.append(panel);
     // 版本号原来在页首「当前版本 …」那一行，这里补一行，别把「现在跑的是哪一版」丢了。
     const where = [out.version, [out.branch, out.commit].filter(Boolean).join("@")].filter(Boolean).join(" · ");
@@ -14020,12 +13980,12 @@ export class App {
 
     const value = view.value;
     body.append(
-      this.stCards([
+      stCards([
         { label: tr("口令文件"), value: value === null ? tr("读不到") : tr("在"), sub: "passphrase.txt", cls: value === null ? "warn" : "" },
         { label: tr("访问方式"), value: this.me.public ? tr("公网") : tr("本机 / 局域网"), sub: this.me.public ? tr("看明文要先验一次") : tr("可直接查看") },
       ]),
     );
-    body.append(this.stSection(tr("口令"), view.dir));
+    body.append(stSection(tr("口令"), view.dir));
     const panel = el("div", "settings-panel");
     body.append(panel);
     const row = el("div", "settings-row");
@@ -14153,7 +14113,7 @@ export class App {
     );
     const fallback = this.trDefaultModel;
     pane.append(
-      this.stCards([
+      stCards([
         { label: tr("翻译模型"), value: resolved || want || "—", sub: this.trModelPref ? tr("你选的") : tr("跟随 pi 默认"), cls: "wide" },
         { label: tr("pi 默认模型"), value: fallback || "—", sub: fallback ? tr("恢复默认会回到它") : tr("pi 全局设置里没设"), cls: "wide" },
       ]),
@@ -14198,22 +14158,22 @@ export class App {
         });
       this.flashSettings(tr("以后同时翻 {n} 块", { n }));
     };
-    pane.append(this.stSection(tr("翻译")));
+    pane.append(stSection(tr("翻译")));
     const panel = el("div", "settings-panel");
     panel.append(
-      this.stRow(
+      stRow(
         tr("翻译用的默认模型"),
         tr("预览右上角的「译」会用这里选的模型：另起一个 pi 子进程翻，不占当前对话的上下文。译文只存在本机，原文不动；在对照里改的译文可以再写回原文。"),
         sel,
         "label",
       ),
-      this.stRow(
+      stRow(
         tr("同时翻几块"),
         tr("每个往返的固定等待（起进程 + 等模型开口）跟正文长短无关，所以几块一起翻才快；撞到模型限流会自动降并发、退避重发。"),
         conc,
         "label",
       ),
-      this.stRow(tr("恢复默认"), tr("换模型不会重翻已有的译文：点「更新」时才按新模型整篇重来。"), reset),
+      stRow(tr("恢复默认"), tr("换模型不会重翻已有的译文：点「更新」时才按新模型整篇重来。"), reset),
     );
     pane.append(panel);
   }
@@ -14231,7 +14191,7 @@ export class App {
         this.me.reminders = { ...settings, [key]: input.checked };
         this.flashSettings(input.checked ? tr("已打开「{p1}」", { p1: label }) : tr("已关掉「{p1}」", { p1: label }));
       };
-      const wrap = this.stRow(label, hint, this.stSwitch(input), "label");
+      const wrap = stRow(label, hint, stSwitch(input), "label");
       panel.append(wrap);
       return wrap;
     };
@@ -14244,7 +14204,7 @@ export class App {
   private paintNotify(body: HTMLElement): void {
     const on = this.me.notify !== false;
     body.append(
-      this.stCards([
+      stCards([
         { label: tr("通知"), value: on ? tr("开") : tr("关"), sub: tr("需要你时才发"), cls: on ? "" : "warn" },
         { label: tr("Web Push 设备"), value: String(this.me.pushCount), sub: tr("已订阅") },
       ]),
@@ -14255,13 +14215,13 @@ export class App {
       this.socket.send({ type: "notify.set", on: box.checked });
       this.flashSettings(box.checked ? tr("已打开通知") : tr("已关闭通知：不再推 Windows 通知，也不发微信"));
     };
-    body.append(this.stSection(tr("开关")));
+    body.append(stSection(tr("开关")));
     const panel = el("div", "settings-panel");
     panel.append(
-      this.stRow(
+      stRow(
         tr("需要你时发通知"),
         tr("等你批准或回答时，推送到 Windows 通知（Web Push）和微信。正看着这个页面时不发：只有切到别的标签页、最小化浏览器或切到别的程序时才发。一份问卷只发一条。"),
-        this.stSwitch(box),
+        stSwitch(box),
         "label",
       ),
     );
@@ -14273,16 +14233,16 @@ export class App {
       const res = await api.notifyTest().catch((e) => ({ push: 0, wechat: String(e.message ?? e) }));
       this.flashSettings(tr("测试通知：Web Push 送达 {p1} 台；微信：{p2}", { p1: res.push, p2: res.wechat }));
     };
-    body.append(this.stSection(tr("推送"), tr("{p1} 台设备", { p1: this.me.pushCount })));
+    body.append(stSection(tr("推送"), tr("{p1} 台设备", { p1: this.me.pushCount })));
     const panel2 = el("div", "settings-panel");
     panel2.append(
-      this.stRow(tr("这台设备"), tr("浏览器会先问一次授权；同意后这台设备才收得到 Windows 通知。"), push),
-      this.stRow(tr("发一条试试"), tr("Web Push 已订阅 {p1} 台设备。测试通知不受开关影响，页面在前也会弹。", { p1: this.me.pushCount }), test),
+      stRow(tr("这台设备"), tr("浏览器会先问一次授权；同意后这台设备才收得到 Windows 通知。"), push),
+      stRow(tr("发一条试试"), tr("Web Push 已订阅 {p1} 台设备。测试通知不受开关影响，页面在前也会弹。", { p1: this.me.pushCount }), test),
     );
     body.append(panel2);
 
     // D389：上面那组管「越过屏幕」，这一组管「就在屏幕里」—— 两件事，别混成一个开关。
-    body.append(this.stSection(tr("页面内提醒"), tr("别的会话在等你时，页面里叫到你")));
+    body.append(stSection(tr("页面内提醒"), tr("别的会话在等你时，页面里叫到你")));
     body.append(this.remindSettingRows());
   }
 
@@ -14303,7 +14263,7 @@ export class App {
     const cost = stats.unavailable ? tr("不可用") : stats.totalBytes === null ? "" : fmtSize(stats.totalBytes);
     const busy = stats.sessions.filter((x) => x.running).length;
     body.append(
-      this.stCards([
+      stCards([
         { label: tr("运行中 pi"), value: String(stats.running), sub: tr("{p1} 个在跑一轮", { p1: busy }) },
         { label: tr("占用内存"), value: cost || "—", sub: tr("桥拉起的子进程合计"), cls: stats.unavailable ? "warn" : "" },
         { label: tr("空闲休眠"), value: tr("{p1} 分钟", { p1: plainNumber(stats.lifecycle.idleMs / MINUTE_MS) }), sub: tr("闲够了就收") },
@@ -14359,8 +14319,8 @@ export class App {
     };
     const actions = el("div", "runtime-actions");
     actions.append(sleepAll, stopAll);
-    body.append(this.stSection(tr("进程"), actions));
-    body.append(this.stSection(tr("自动评审"), this.runtimeAutoReview(stats)));
+    body.append(stSection(tr("进程"), actions));
+    body.append(stSection(tr("自动评审"), this.runtimeAutoReview(stats)));
     if (this.sleepAllReceipt) body.append(el("div", "runtime-sleep-all", sleepAllText(this.sleepAllReceipt)));
     if (this.stopAllReceipt) body.append(el("div", "runtime-sleep-all", this.stopAllReceipt));
     body.append(
@@ -14385,7 +14345,7 @@ export class App {
       }
       body.append(list);
     }
-    body.append(this.stSection(tr("回收阈值")), this.runtimeThresholds(stats));
+    body.append(stSection(tr("回收阈值")), this.runtimeThresholds(stats));
   }
 
   /** 运行时里那颗「自动评审豁免」开关：默认开，关掉就回到今天的三条回收规则。 */
@@ -14985,13 +14945,13 @@ export class App {
       tr("决定写在 ~/.pi/agent/trust.json，和终端里的 /trust 是同一份。"),
     ];
     body.append(
-      this.stCards([
+      stCards([
         { label: tr("需要信任"), value: t.needed ? tr("是") : tr("否"), sub: t.needed ? tr("有项目级 pi 资源") : tr("信不信都不影响") },
         { label: tr("已保存的决定"), value: t.saved ? (t.saved.decision ? tr("信任") : tr("不信任")) : tr("没有"), sub: t.saved ? t.saved.path : `defaultProjectTrust = ${t.fallback} · ${fallbackText}` },
         { label: tr("现在"), value: t.effective ? tr("会加载") : tr("不会加载"), sub: tr("项目的 .pi 资源"), cls: t.needed && !t.effective ? "warn" : "" },
       ]),
     );
-    body.append(this.stSection(tr("决定"), cwd));
+    body.append(stSection(tr("决定"), cwd));
     const panel = el("div", "settings-panel settings-trust");
     body.append(panel);
     for (const l of lines) panel.append(el("div", "settings-hint", l));
@@ -16704,7 +16664,7 @@ export class App {
     const provs = this.authProviders ?? [];
     const configured = provs.filter((p) => p.configured).length;
     body.append(
-      this.stCards([
+      stCards([
         { label: tr("Provider"), value: String(provs.length), sub: tr("pi 认得的") },
         { label: tr("已配置"), value: String(configured), sub: tr("登录或环境变量") },
         { label: tr("auth.json 里"), value: String(provs.filter((p) => p.stored).length), sub: tr("网页 / 终端登录的") },
@@ -16752,7 +16712,7 @@ export class App {
       paintList();
     };
     paintList();
-    body.append(this.stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), filter, list);
+    body.append(stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), filter, list);
   }
 
   private answerLogin(value: string): void {
@@ -24227,102 +24187,6 @@ function writeWsLast(last: WsLast): void {
   }
 }
 
-/** D441：五块区域各自的字号倍率。字段与 CSS 的 `--rs-*`、标签节点的 `data-region` 取值一一对应。 */
-type RegionId = "topbar" | "sessions" | "chat" | "composer" | "queue";
-type RegionScale = Record<RegionId, number>;
-
-/** 画进设置面板的顺序（第一步只露 `chat` 一根，其余四块的变量已经在用、只是没有控件）。 */
-const REGION_IDS: readonly RegionId[] = ["topbar", "sessions", "chat", "composer", "queue"];
-
-/** 区域倍率的默认值：1.0 = 跟原来一模一样（整页缩放仍然只由全局那根决定）。 */
-const REGION_DEFAULT_SCALE = 1;
-
-/** 五块全 100%。**每次都要新拷一份**：`DEFAULT_PREFS` 会被展开复用到「恢复默认」/ 读不到偏好时的兜底，
- *  那三处都显式带上 `regionScale: regionScaleDefault()` —— 光展开一个共享的嵌套对象，谁哪天就地写一下
- *  就把模块级的 `DEFAULT_PREFS` 永久改了，而那种 bug 只在重启之后才看得见。 */
-const regionScaleDefault = (): RegionScale => ({
-  topbar: REGION_DEFAULT_SCALE,
-  sessions: REGION_DEFAULT_SCALE,
-  chat: REGION_DEFAULT_SCALE,
-  composer: REGION_DEFAULT_SCALE,
-  queue: REGION_DEFAULT_SCALE,
-});
-
-/** 区域滑杆的磁吸档位（**只当磁吸，不当刻度**，刻度六行共用 `SIZE_MARKS`）：100% 是默认，另三档是「缩一点 / 放大一点 / 放大很多」。 */
-const REGION_STOPS = [0.9, 1, 1.15, 1.3];
-
-type Prefs = {
-  scale: number;
-  /** 整套外观（theme.ts 的稳定 id）；只剩 Mac 浅色 / 深色 / 午夜蓝三套（D353），默认浅色。 */
-  theme: ThemeId;
-  /** 强调色（palette.ts 的 MAC_ACCENT_IDS，macOS 八色）；默认系统蓝。 */
-  macAccent: string;
-  /** 强调色饱和度（D438）：vivid = macOS 原色，muted = 同色相压过 chroma；默认鲜艳。 */
-  accentTone: AccentTone;
-  lang: Lang;
-  /** 收起的工作区（#790）：**展开过的**组 id 列表（空数组 = 全收起）。旧的 `wsCollapsed` 不再读。 */
-  wsExpanded: string[];
-  /** #790：左栏「正在工作」这一带收起着；默认展开。 */
-  wsLiveFolded: boolean;
-  /** 设置抽屉停在哪一页（样张 V2 定的）：只记选择，不参与「恢复默认」。 */
-  settingsTab: "look" | "conn";
-  /** 工作区布局（#97）：稳定 id（a/b/c/d），标签过 `tr()`；读口在 `layout.ts`。 */
-  layout: LayoutId;
-  /** #101 迁移预览只弹一次：用户点了「就这样开始」才写这个标记（取消不写，下次还弹）。 */
-  wsIntroSeen: boolean;
-  /** 第一次打开时的主题选择弹窗弹过没有（弹出即记，关掉也不再弹）。老用户（已有 pi.prefs、没这个键）当作弹过。 */
-  themeIntroSeen: boolean;
-  /** D365：输入框上方那一行「重讲」开着没有。默认开；关掉后整个不画（设置 → 对话里改）。 */
-  retellHint: boolean;
-  /** #661：聊天里的 GitHub 链接变卡片（主开关）。默认开；关掉后退回普通链接、右栏也不会被推开。 */
-  githubCards: boolean;
-  /** #666：AI 建完 PR 自动把右栏面板推开。默认关（只认显式 true）；主开关关掉时它跟着失效（`githubFeature()` 的连坐）。 */
-  githubAutoPanel: boolean;
-  /**
-   * D421：哪几类超长条目收成摘要卡（收起占三行，点卡展开）。默认只开用户消息 ——
-   * 一条黏满整屏的粘贴是光标时代最实在的痛，AI 回答和工具输出留给想要的人自己去开。
-   */
-  longCardUser: boolean;
-  longCardAssistant: boolean;
-  longCardTool: boolean;
-  /**
-   * D441：五块区域各自的字号倍率（叠在 `scale` 之上相乘）。新建的字段，没存过就是全 1.0 ——
-   * 升级上来的用户第一眼完全不变。范围与全局同（0.8–2.0），乘积不另设上限。
-   */
-  regionScale: RegionScale;
-  /**
-   * D457：`.st-console` 那一族自己的倍率（同样叠在 `scale` 上）。以前控制台是「量尺」、刻意 1:1，
-   * 结果 2.0 字号下设置页还是 10–12.5px 的小字。现在它整块跟着缩放，外框还能撑大（见
-   * `paintRegionScales()` / settings-console.css 那条 `--st-frame`）。没存过＝1.0。
-   */
-  consoleScale: number;
-};
-
-/** 默认字号只在这里写一份：滑杆刻度 `SIZE_STOPS` 也引用它，改默认值不会漏掉刻度。 */
-const DEFAULT_SCALE = 1.25;
-
-const DEFAULT_PREFS: Prefs = {
-  scale: DEFAULT_SCALE,
-  theme: DEFAULT_THEME,
-  macAccent: DEFAULT_MAC_ACCENT,
-  accentTone: DEFAULT_ACCENT_TONE,
-  lang: "zh-Hans",
-  wsExpanded: [],
-  wsLiveFolded: false,
-  layout: "a",
-  settingsTab: "look",
-  wsIntroSeen: false,
-  themeIntroSeen: false,
-  retellHint: true,
-  githubCards: true,
-  githubAutoPanel: false,
-  longCardUser: true,
-  longCardAssistant: false,
-  longCardTool: false,
-  regionScale: regionScaleDefault(),
-  consoleScale: 1,
-};
-
 /** #484：上下文阈值的三层设置在上下文面板里（会话 > 项目 > 全局）；模型弹窗不再有 token 预算。 */
 
 /** `/` menu entries the page runs itself (see runBuiltinCommand), with what they do. */
@@ -24889,15 +24753,6 @@ function openSameOrigin(url: string): void {
   a.click();
 }
 
-/**
- * 字号：一根连续滑杆（0.8–2.0，步长 1%），不再是四颗 chip。
- *
- * 老的四档没消失，改行「轨上的刻度」：`SIZE_STOPS` 既是刻度字的位置，也是磁吸点 ——
- * 指针拖到 ±1.2% 以内会吸上去，点刻度直接落档。键盘不吃磁吸（每按一下是 1%，吸了会永远卡在刻度上）。
- * 取舍与样张见 `.scratch/font-slider/`，D 记录见 docs/DECISIONS.md。
- */
-const SIZE_MIN = 0.8;
-const SIZE_MAX = 2;
 const SIZE_STEP = 0.01;
 const SIZE_STOPS = [0.9, 1, 1.12, DEFAULT_SCALE];
 /** 轨道上带数字的刻度：0.8 起每 0.2 一档。**六根滑杆共用这一套**（全局字号 + 五块），
@@ -24913,9 +24768,6 @@ const SIZE_SNAP = 0.012;
 /** 值 → 轨道位置 0..1（两端夹住，浮点误差不会把填充画到轨外）。 */
 const sizePct = (v: number): number => Math.min(1, Math.max(0, (v - SIZE_MIN) / (SIZE_MAX - SIZE_MIN)));
 
-
-/** 夹进 0.8–2.0 并取两位小数：prefs 里只存得下这种值（滑杆的 step 就是 1%）。 */
-const clampScale = (v: number): number => Math.round(Math.min(SIZE_MAX, Math.max(SIZE_MIN, v)) * 100) / 100;
 
 /**
  * 设置里每颗布局 chip 的那张小示意图（46×30，纯 CSS 画的块）。不引图片：设置面板要能离线
@@ -24974,100 +24826,6 @@ const ACCENT_TONE_LABELS: [AccentTone, string][] = [
   ["muted", tr("柔和")],
 ];
 
-/** D110 之前 `pi.prefs.accent` 存的是中文色名（六色那套），读到就换成旧 id（再由迁移表落成 macOS 八色）。 */
-const LEGACY_ACCENTS: Record<string, string> = {
-  冰蓝: "ice",
-  青绿: "teal",
-  紫: "violet",
-  琥珀: "amber",
-  玫瑰: "rose",
-  银灰: "slate",
-};
-
-/** 读取一个字号值：滑杆是连续的，只夹范围、留两位小数（老的 0.9 / 1 / 1.12 / 1.25 原样还能读回来）。 */
-function prefScale(raw: unknown): number {
-  const scale = Number(raw);
-  return Number.isFinite(scale) && scale > 0 ? clampScale(scale) : DEFAULT_PREFS.scale;
-}
-
-/**
- * D457：控制台倍率。与分区倍率同一套夹取（0.8–2.0，两位小数），缺字段 / 脏值回 1.0。
- */
-function prefConsoleScale(raw: unknown): number {
-  const v = Number(raw);
-  return Number.isFinite(v) && v > 0 ? clampScale(v) : 1;
-}
-
-/**
- * D441：区域倍率逐块归一化。缺字段（老版本升上来 / 手改 localStorage）一律回 1.0，
- * 不让一条脏记录把某一块弄成 0 或 NaN —— 那会让 `zoom` 失效、整块内容消失。
- */
-function prefRegionScale(raw: unknown): RegionScale {
-  const src = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const out = regionScaleDefault();
-  for (const id of REGION_IDS) {
-    const v = Number(src[id]);
-    if (Number.isFinite(v) && v > 0) out[id] = clampScale(v);
-  }
-  return out;
-}
-
-/**
- * 登录页在 `App` 之前就画出来了：先把已存或默认字号挂到 `#app` 上，
- * 否则新设备第一眼的登录页会停在 CSS 兜底的 100%。
- */
-export function bootScale(): number {
-  try {
-    const raw = localStorage.getItem("pi.prefs");
-    return raw ? prefScale(JSON.parse(raw)?.scale) : DEFAULT_PREFS.scale;
-  } catch {
-    return DEFAULT_PREFS.scale;
-  }
-}
-
-function readPrefs(): Prefs {
-  try {
-    const raw = localStorage.getItem("pi.prefs");
-    if (!raw) return { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: detectLang() };
-    const p = JSON.parse(raw);
-    // 中文色名（D110 前）→ 旧六色 id，剩下的一并交给纯函数（旧主题按明暗、旧强调色按最近色）。
-    const legacyName = LEGACY_ACCENTS[String(p?.accent)];
-    const next: Prefs = {
-      scale: prefScale(p?.scale),
-      ...migrateThemePrefs({ ...p, accent: legacyName ?? p?.accent }),
-      // 没存过语言（第一次打开、或老版本升上来）就跟着浏览器走。
-      lang: isLang(p?.lang) ? p.lang : detectLang(),
-      wsExpanded: Array.isArray(p?.wsExpanded) ? p.wsExpanded.filter((x: unknown): x is string => typeof x === "string") : [],
-      wsLiveFolded: p?.wsLiveFolded === true,
-      // #97：布局走 layout.ts 的读口（它自己处理乱值 / 大小写），这里不再写一遍白名单。
-      layout: layoutPref(p),
-      settingsTab: p?.settingsTab === "conn" ? "conn" : "look",
-      wsIntroSeen: p?.wsIntroSeen === true,
-      // 只有明确写着 false 的（新用户第一次存盘）才算没弹过；升级上来的老用户已经在用自己的主题，不打扰。
-      themeIntroSeen: p?.themeIntroSeen !== false,
-      // D365：只有明确写着 false 的才算关（老版本升上来没这个键＝开着）。
-      retellHint: p?.retellHint !== false,
-      // #661：同上 —— 老版本升上来没有这个键，当作开着。
-      githubCards: p?.githubCards !== false,
-      // #666：这个反过来了 —— 老版本升上来没有这个键按**关**（默认值翻了，只有显式 true 才算开）。
-      githubAutoPanel: p?.githubAutoPanel === true,
-      // D421：同样没有「旧版本没这个键」的问题 —— 三档都按默认值来（只有用户自己动过才有这个键）。
-      longCardUser: p?.longCardUser !== false,
-      longCardAssistant: p?.longCardAssistant === true,
-      longCardTool: p?.longCardTool === true,
-      // D441：五块区域倍率（叠在 scale 上相乘）。没存过就全 1.0。
-      regionScale: prefRegionScale(p?.regionScale),
-      // D457：控制台自己那层倍率，同上。
-      consoleScale: prefConsoleScale(p?.consoleScale),
-    };
-    // 迁移过的老值当场写回：不然 `pi.prefs` 会永远停在旧 id 上，每开一次都要现算一次。
-    if (p?.theme !== next.theme || p?.macAccent !== next.macAccent || p?.accentTone !== next.accentTone || p?.accent !== undefined || p?.text !== undefined) savePrefs(next);
-    return next;
-  } catch {
-    return { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: detectLang() };
-  }
-}
-
 /**
  * 带小样的主题 chip（设置抽屉与首跑弹窗共用一个，别再各抄一遍）：点一下立即换上并写回偏好。
  * `scope` 返回「哪些 chip 的亮着状态要一起改」—— 抽屉里是整张 sheet，弹窗里是那张弹窗。
@@ -25091,14 +24849,6 @@ function themeChipEl(t: ThemeInfo, current: ThemeId, scope: () => ParentNode | n
     for (const other of scope()?.querySelectorAll<HTMLElement>(".theme-chip") ?? []) other.classList.toggle("on", other.dataset.theme === t.id);
   };
   return chip;
-}
-
-function savePrefs(prefs: Prefs): void {
-  try {
-    localStorage.setItem("pi.prefs", JSON.stringify(prefs));
-  } catch {
-    // private mode: settings just won't be remembered.
-  }
 }
 
 type ViewerPane = "browse" | "preview" | "edit" | "translate";
