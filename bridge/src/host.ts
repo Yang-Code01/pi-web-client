@@ -275,6 +275,9 @@ async function main(): Promise<void> {
     onExit(id, code) {
       brain?.conn.send({ t: "term-exit", id, code });
     },
+    onGone(id) {
+      brain?.conn.send({ t: "term-gone", id });
+    },
   });
 
   const children = new Children(broker, {
@@ -714,6 +717,11 @@ async function main(): Promise<void> {
       case "term-resize": {
         if (b !== brain) return;
         terminals.resize(String(msg.id ?? ""), Number(msg.cols), Number(msg.rows));
+        return;
+      }
+      case "term-kill": {
+        if (b !== brain) return;
+        terminals.kill(String(msg.id ?? ""));
         return;
       }
       case "term-close": {

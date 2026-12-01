@@ -30,6 +30,7 @@ import type { StateFailure } from "./statefile.ts";
 import { writeLifecycle } from "./lifecycle.ts";
 import { Terminals, openConsole, openWithApp, revealInFileManager } from "./terminal.ts";
 import { RemoteTerminals, type TerminalsLike } from "./term-remote.ts";
+import { handleTermApi, type TermAction } from "./term-api.ts";
 import { BrainLink, setBrainLink } from "./brainlink.ts";
 import { SessionManager, contextLogDir, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
@@ -955,6 +956,32 @@ async function main(): Promise<void> {
       }
       log(`preview.open ${sid.slice(0, 8)} → no ack (${ack.reason ?? "?"})`);
       return json(res, 200, { ok: false, reason: "no-ack", text: "页面没有回应这次打开（可能刚关掉会话或在处理别的操作）。" });
+    }
+
+    // ------------------------------------------------------------ term_run 的回环口（#815 B）
+    // 鉴权同 /api/preview/open：只认本机回环 + 会话 token；逻辑在 term-api.ts。
+    const termAction = /^\/api\/term\/(run|read|send|kill)$/.exec(url.pathname)?.[1] as TermAction | undefined;
+    if (termAction && req.method === "POST") {
+      if (publicReq) return json(res, 403, { ok: false, reason: "tunnel", text: "终端只接受本机回环的请求。" });
+      const peer = peerOf(req);
+      if (!isLoopbackPeer(peer)) return json(res, 403, { ok: false, reason: "non-loopback", text: "终端只接受本机回环的请求。" });
+      const body = await readBody(req).catch(() => ({}));
+      const session = sessions.byLoopbackToken(String(body.token ?? ""));
+      if (!session) {
+        log(`term.${termAction} rejected: bad token from ${peer}`);
+        return json(res, 403, { ok: false, reason: "bad-token", text: "回环凭据不对。" });
+      }
+      const sid = session.state.id;
+      const reply = await handleTermApi(termAction, body, {
+        terminals,
+        sessionId: sid,
+        sessionCwd: session.state.cwd,
+        announce: (opened) => {
+          broadcast({ type: "term.opened", ...opened });
+          log(`terminal ${String(opened.id)} opened for AI (${sid.slice(0, 8)}) in ${String(opened.cwd)}`);
+        },
+      });
+      return json(res, reply.status, reply.body);
     }
 
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
@@ -3197,10 +3224,12 @@ async function main(): Promise<void> {
     ? new RemoteTerminals({
         onData: (id, data) => broadcast({ type: "term.data", id, data }),
         onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+        onGone: (id) => broadcast({ type: "term.gone", id }),
       })
     : new Terminals({
         onData: (id, data) => broadcast({ type: "term.data", id, data }),
         onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+        onGone: (id) => broadcast({ type: "term.gone", id }),
       });
 
   sessions.on("ws", broadcast);

@@ -9909,3 +9909,17 @@ if (stop >= 0) {
 **为什么**：终端是页面上的长活标签，热部署换代不该把它一起杀了——跟 D407「会话管道归壳」同一个理由。脑子只是协议翻译，终端进程、输出缓冲（KEEP_BYTES 200KB）、shell 列表都在壳手里，换代之后 `term.list` / `term-history` 拿到的还是同一批标签。
 
 **验证。** `bridge/tests/host-term-e2e.mjs`（真壳 + 假脑：开终端→echo 随机串→换脑→新脑 term-list 仍有它、term-history 含那个串→新脑输入只有新脑收到回显、老脑收不到换脑后的 term-data→term-close→term-exit→list 变空）。回归：`test:term-elevated`（7 过）、`host-shell-e2e`、`host-broker-unit`、`brainlink-unit`、bridge typecheck 全绿。
+
+## D492 AI 在网页终端里跑命令：term_run 开「AI 标签」，不弹窗、不抢焦点（#815 / spec #812 §B）
+
+**决定。** 会话里的 pi 多一组工具 `term_run / term_read / term_send / term_kill`（`bridge/ext/web-terminal.ts`），经 loopback 路由 `POST /api/term/{run,read,send,kill}`（`bridge/src/term-api.ts`，只认本会话的 loopback token）落到终端：`term_run` 开一个**单条命令**的 pty（Windows 用 pwsh/powershell `-Command`，把 `$LASTEXITCODE` / `$?` 折成退出码；其他平台 `$SHELL -lc`），在 dock 里是带「AI」标记的标签。
+
+- 标签归属：`owner = sessionId`，别的会话读 / 写 / 杀一律 `not-found`；每会话最多 6 个 AI 标签（不占用户的 4 个），满了收掉最早结束的那个并广播 `term.gone`。
+- 退出后标签**留着**（退出码 + 起止时间），让用户事后翻输出；`term_kill` 用 `taskkill /T /F` 杀整棵树（node-pty 的 kill 在 ConPTY 下会 `AttachConsole failed` 提前失败、留下孙进程）。
+- 页面：AI 标签到达时 dock 收着就不弹、开着就不切过去（焦点留在用户的 shell）；标签显示 `…` / `✓` / `✗码`，顶栏终端按钮挂「AI n」在跑计数。
+- `term_read` 长轮询（`waitMs` ≤ 25s，剥 ANSI，默认尾 8000 字）；扩展里循环读到退出或 `timeoutSec`（默认 600），热部署换脑时重试，命令不断（终端在壳里，D491）。
+- `admin: true` 在 #816 之前回 `admin-unsupported`。
+
+**为什么。** 用户要的是「AI 开的命令看得见、不打断输入、能后台跑、能看状态」（spec #812）；桌面窗口（D490 已挡）满足不了。不动 bash / bg_run：短命令照旧。
+
+**验证。** `bridge/tests/term-api-unit.mjs`（6 过：跑 / 读 / 退出码 / 归属 / 配额收旧 + term.gone / kill）、`bridge/tests/term-run-bridge.mjs`（真 bridge + 假 pi：路由鉴权 403、跨会话 not-found、kill→exited、term.list 带 ai 字段）、`probes/term-ai-tab.mjs`（dock 收着不弹、开着不抢标签、计数徽标、退出码、term.gone 删标签）。

@@ -58,6 +58,14 @@ export interface TermOpened {
   cols: number;
   rows: number;
   admin?: boolean;
+  /** AI 标签（#815）的附加字段，见 terminal.ts 的 OpenedTerm。 */
+  ai?: boolean;
+  owner?: string;
+  command?: string;
+  running?: boolean;
+  exitCode?: number | null;
+  startedAt?: number;
+  endedAt?: number | null;
 }
 
 /** history 回包里附的描述；换了脑或终端已关闭时是 null。 */
@@ -65,11 +73,19 @@ export interface TermMeta {
   shell: string;
   cwd: string;
   admin?: boolean;
+  ai?: boolean;
+  owner?: string;
+  command?: string;
+  running?: boolean;
+  exitCode?: number | null;
+  startedAt?: number;
+  endedAt?: number | null;
 }
 
 interface TermWatcher {
   onData: (id: string, data: string) => void;
   onExit: (id: string, code: number) => void;
+  onGone?: (id: string) => void;
 }
 
 export class BrainLink extends EventEmitter {
@@ -230,8 +246,13 @@ export class BrainLink extends EventEmitter {
     return this.send({ t: "term-close", id });
   }
 
+  /** 停掉 AI 标签的命令但保留标签（#815）。 */
+  termKill(id: string): boolean {
+    return this.send({ t: "term-kill", id });
+  }
+
   /** 订阅终端的推送（term-data / term-exit）。返回退订函数。 */
-  watchTerm(w: { onData: (id: string, data: string) => void; onExit: (id: string, code: number) => void }): () => void {
+  watchTerm(w: TermWatcher): () => void {
     this.termWatchers.add(w);
     return () => this.termWatchers.delete(w);
   }
@@ -370,6 +391,11 @@ export class BrainLink extends EventEmitter {
         const id = String(msg.id ?? "");
         const data = String(msg.data ?? "");
         for (const w of this.termWatchers) w.onData(id, data);
+        return;
+      }
+      case "term-gone": {
+        const id = String(msg.id ?? "");
+        for (const w of this.termWatchers) w.onGone?.(id);
         return;
       }
       case "term-exit": {
