@@ -430,6 +430,24 @@ export class PeerHost {
     return this.request("POST", "/note", { peer, note });
   }
 
+  sendMixed(peer: string, parts: unknown[]): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
+    return this.request("POST", "/send/mixed", { peer, parts });
+  }
+
+  /** 上传到混合消息的附件：传输文件但不单独创建文件消息。 */
+  async uploadMixed(peer: string, name: string, data: Buffer): Promise<unknown> {
+    const res = await fetch(`http://127.0.0.1:${this.opts.port}/files/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(name)}&mixed=true`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: data,
+      signal: AbortSignal.timeout(30_000),
+    });
+    const text = await res.text();
+    const parsed = text ? JSON.parse(text) : null;
+    if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
+    return parsed;
+  }
+
   sendText(
     peer: string,
     text: string,

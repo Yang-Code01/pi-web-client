@@ -37,6 +37,13 @@ function normUpdates(raw: unknown): AnnounceUpdates | null {
 }
 
 /** announce 里带的东西：对端据此渲染在线列表、据此把 `from` 反查成身份（决定 7/10）。 */
+const SUPPORTED_CAPABILITIES = new Set(["mixed-message-v1"]);
+
+function normCapabilities(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((value): value is string => typeof value === "string" && SUPPORTED_CAPABILITIES.has(value)))];
+}
+
 export interface Announce {
   proto: number;
   t: "hello" | "hello-reply";
@@ -56,6 +63,8 @@ export interface Announce {
    * 旧对端没有这个字段，按「不参与更新组」处理。
    */
   updates?: AnnounceUpdates;
+  /** Optional feature negotiation; absent means a legacy peer. */
+  capabilities?: string[];
 }
 
 export interface SeenPeer {
@@ -74,6 +83,8 @@ export interface SeenPeer {
   avatar?: string;
   /** 对端自报的更新组身份（D451），没报就是空。 */
   updates?: AnnounceUpdates;
+  /** 对端支持的可选 wire features；旧版 peer 没有此字段。 */
+  capabilities: string[];
 }
 
 /** 30 秒没 announce 就当离线（announce 间隔 10 秒，允许丢两包）。 */
@@ -179,6 +190,7 @@ export class Discovery extends EventEmitter {
       status: this.localStatus(),
       avatar: this.cfg.avatar || undefined,
       updates: buildUpdates(this.cfg.updates.repo, this.cfg.updates.publisher, this.cfg.updates.repo ? [...optOutIds()] : []) ?? undefined,
+      capabilities: ["mixed-message-v1"],
     };
   }
 
@@ -230,6 +242,7 @@ export class Discovery extends EventEmitter {
       // 没有 updates 字段 = 对端退出了更新组，或者是更老的版本：两种都该清掉旧值，
       // 否则对方降级后本机还一直把它算进更新组（评审 #2）。
       updates: normUpdates(msg.updates) ?? undefined,
+      capabilities: normCapabilities(msg.capabilities),
     };
     this.seen.set(msg.nodeId, peer);
   }
@@ -238,7 +251,7 @@ export class Discovery extends EventEmitter {
    * 对端把 announce 单播到 http 端口（`/peer/hello`）时也走这里：组播被交换机挡住时，
    * 手动地址那条路就靠它把对端拉进在线表。
    */
-  recordHello(msg: Pick<Announce, "nodeId" | "nickname" | "hostname" | "port"> & { status?: string; avatar?: string; updates?: unknown }, addr: string): void {
+  recordHello(msg: Pick<Announce, "nodeId" | "nickname" | "hostname" | "port"> & { status?: string; avatar?: string; updates?: unknown; capabilities?: unknown }, addr: string): void {
     if (!msg.nodeId || msg.nodeId === this.nodeId) return;
     this.remember(
       {
@@ -252,6 +265,7 @@ export class Discovery extends EventEmitter {
         status: msg.status,
         avatar: msg.avatar,
         updates: msg.updates,
+        capabilities: msg.capabilities as string[] | undefined,
       },
       addr,
     );
@@ -281,6 +295,7 @@ export class Discovery extends EventEmitter {
             status: typeof body.status === "string" ? body.status : undefined,
             avatar: typeof body.avatar === "string" ? body.avatar : undefined,
             updates: body.updates,
+            capabilities: body.capabilities,
           },
           addr,
         );

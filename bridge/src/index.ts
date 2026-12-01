@@ -1138,6 +1138,15 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    if (url.pathname === "/api/peer/send/mixed" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      try {
+        if (!Array.isArray(body?.parts)) return json(res, 400, { error: "混合内容格式无效" });
+        return json(res, 200, await peer.sendMixed(String(body?.peer ?? ""), body.parts));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
     // 固定消息 + 群聊（create / rename / invite / leave）：原样转给 peer。
     if (url.pathname === "/api/peer/pin" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));
@@ -1335,6 +1344,15 @@ async function main(): Promise<void> {
       if (!raw) return;
       try {
         return json(res, 200, await peer.upload(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
+    if (url.pathname === "/api/peer/upload/mixed" && req.method === "POST") {
+      const raw = await readRawOr(res, req, MAX_UPLOAD_BYTES, "太大了（上限 64 MB）");
+      if (!raw) return;
+      try {
+        return json(res, 200, await peer.uploadMixed(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw));
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -2836,14 +2854,6 @@ async function main(): Promise<void> {
       return "";
     }
   };
-
-  /** 一步要走网络的 git（push）：异步，别堵住 ws 循环。 */
-  const gitRun = (cwd: string, args: string[], timeoutMs = 120_000): Promise<{ ok: boolean; err: string }> =>
-    new Promise((resolve) => {
-      execFile("git", args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 << 20 }, (err, _stdout, stderr) =>
-        resolve({ ok: !err, err: String(stderr || err?.message || "").trim() }),
-      );
-    });
 
   /**
    * 这个会话里、我们最后一次发进去的那句话之后的一条 assistant 消息（回执与「这一轮有没有报错」都读它）。

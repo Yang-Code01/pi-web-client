@@ -14,6 +14,7 @@ import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
+import { splitMixedComposeHtml } from "./mixed-compose.ts";
 
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
@@ -110,7 +111,7 @@ interface Entry {
   at: number;
   from: { nodeId: string; nickname?: string; hostname?: string; port?: number; avatar?: string };
   to: { kind: "node" | "group"; id: string };
-  kind: "text" | "receipt" | "file" | "recall" | "note" | "react" | "pin" | "sys";
+  kind: "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys";
   /** 群灰条（建群 / 改名 / 拉人 / 退群 / 换发布者）。 */
   sys?: {
     op: "create" | "rename" | "invite" | "leave" | "publisher";
@@ -133,6 +134,7 @@ interface Entry {
   text?: string;
   ack?: { id: string; status: "delivered" | "failed"; error?: string };
   file?: { name: string; size: number; mime: string; sha256?: string; w?: number; h?: number };
+  parts?: ({ kind: "text"; text: string } | { kind: "file"; fileId: string; file: NonNullable<Entry["file"]> })[];
   via?: "pi";
   /** P2：会话内序号，同毫秒时当排序第二键。 */
   seq?: number;
@@ -402,7 +404,7 @@ const pickerClose = document.querySelector("#picker-close") as HTMLButtonElement
 
 let pickerDir = "";
 let pickerParent: string | null = null;
-let picked: BrowseEntry | null = null;
+let picked: BrowseEntry[] = [];
 let composeEl: HTMLElement | null = null;
 let composeFor = "";
 /** 消息列重画前的滚动位置：贴着底就继续贴底，翻历史就停在原处。 */
@@ -2544,6 +2546,27 @@ function sendStateMeta(e: Entry): (HTMLElement | SVGSVGElement)[] {
 let shownThread = "";
 const shownIds = new Set<string>();
 
+function mixedPartsNode(e: Entry, mine: boolean): HTMLElement {
+  const wrap = h("div", `mixed-parts${mine ? " mine" : ""}`);
+  for (const part of e.parts ?? []) {
+    if (part.kind === "text") {
+      const text = h("div", "mixed-text");
+      if (hasRichMarkup(part.text)) {
+        text.classList.add("rich");
+        text.append(richBubble(part.text));
+      } else {
+        text.classList.add("md");
+        text.append(renderMarkdown(part.text, MD_OPTS));
+      }
+      wrap.append(text);
+    } else {
+      const attachment: Entry = { ...e, id: part.fileId, kind: "file", file: part.file };
+      wrap.append(picKind(attachment) ? picBubble(attachment, mine) : fileCard(attachment, mine));
+    }
+  }
+  return wrap;
+}
+
 function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): HTMLElement {
   const mine = e.from.nodeId === myId();
   // 撤回（P3）：原气泡换成一整行灰条，原文不再显示（文件里还在，见 D299）。
@@ -2576,6 +2599,8 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     box.append(announceCard(e, e.announce));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
+  } else if (e.kind === "mixed" && e.parts) {
+    box.append(mixedPartsNode(e, mine));
   } else if (e.kind === "file" && e.file && picKind(e)) {
     box.append(picBubble(e, mine));
   } else if (e.kind === "file" && e.file) {
@@ -3944,7 +3969,7 @@ function composeBox(t: Thread): HTMLElement {
     say: (text) => toast(text),
   });
   // P1：草稿从会话元数据里恢复（现在存的是净化过的 HTML；老草稿是纯文本，setHtml 接得住）。
-  if (t.draft) ed.setHtml(t.draft);
+  if (t.draft) ed.setHtml(t.draft, (key) => staged.get(t.nodeId)?.find((item) => item.key === key)?.name ?? tr("附件"));
   body.dataset.empty = isRichEmpty(ed.html()) ? "1" : "0";
   composer = ed;
   textInput = body;
@@ -4028,51 +4053,86 @@ function onComposeChange(peerId: string): void {
 
 // ---------------------------------------------------------------- 发送
 
+async function buildMixedParts(id: string, html: string, files: Staged[]): Promise<Record<string, unknown>[]> {
+  const parts: Record<string, unknown>[] = [];
+  for (const part of splitMixedComposeHtml(html, files)) {
+    if (part.kind === "text") parts.push(part);
+    else if (part.path) parts.push({ kind: "file", path: part.path, name: part.name });
+    else if (part.blob) {
+      const response = await fetch(`/api/peer/upload/mixed?peer=${encodeURIComponent(id)}&name=${encodeURIComponent(part.name)}`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: part.blob,
+      });
+      const uploaded = (await response.json().catch(() => ({}))) as { kind?: string; fileId?: string; file?: unknown; error?: string };
+      if (!response.ok) throw new Error(uploaded.error ?? `HTTP ${response.status}`);
+      parts.push(uploaded);
+    }
+  }
+  return parts;
+}
+
 async function send(): Promise<void> {
   const id = S.thread;
   const ed = composer;
   if (!id || !ed || S.sending) return;
   const html = ed.html();
   const files = [...(staged.get(id) ?? [])];
-  const hasText = !isRichEmpty(html);
+  const withoutAttachmentTokens = html.replace(/\[\[peer-file:s\d+\]\]/g, "");
+  const hasText = !isRichEmpty(withoutAttachmentTokens);
   if (!hasText && !files.length) return;
   // 有格式就发 HTML（接收端按 hasRichMarkup 判定为富文本）；纯文字仍发纯文本，老气泡不变。
   const text = hasText ? (hasFormat(html) ? html : plainText(html)) : "";
   if (byteLen(text) > MAX_TEXT_BYTES) return toast(tr("太长（上限 32 KB），改用文件发"));
+  const mixed = (hasText && files.length > 0) || files.length > 1 || html.includes("[[peer-file:");
+  const attachmentBytes = files.reduce((total, item) => total + item.size, 0);
+  if (mixed && attachmentBytes > 10 * 1024 ** 3) return toast(tr("附件总量不能超过 10 GB"));
   S.sending = true;
   if (sendBtn) sendBtn.disabled = true;
   const reply = S.replyTo;
   try {
-    // 附件先走：一件一件发，发出去一件就从托盘里拿掉一件；中途失败停下，剩下的留着给用户重按。
-    for (const item of files) {
-      await sendStaged(id, item);
-      unstage(id, item.key);
-    }
-    if (!hasText) {
-      forceBottom = true;
-      await loadMessages(id);
-      renderMain();
-      return;
-    }
-    const body: Record<string, unknown> = { peer: id, text };
+    if (mixed) {
+      const parts = await buildMixedParts(id, html, files);
+      await postJson("/api/peer/send/mixed", { peer: id, parts });
+      for (const item of files) unstage(id, item.key);
+      window.clearTimeout(draftTimer);
+      ed.setHtml("");
+      if (textInput) textInput.dataset.empty = "1";
+      S.replyTo = null;
+      composePrio.delete(id);
+      void postJson("/api/peer/thread", { peer: id, draft: "" }).catch(() => {});
+    } else {
+      // 普通单附件保持既有文件消息；纯文字继续走原有发送入口。
+      for (const item of files) {
+        await sendStaged(id, item);
+        unstage(id, item.key);
+      }
+      if (!hasText) {
+        forceBottom = true;
+        await loadMessages(id);
+        renderMain();
+        return;
+      }
+      const body: Record<string, unknown> = { peer: id, text };
     const priority = composePrio.get(id);
     if (priority) body.priority = priority;
-    if (reply) {
-      body.replyTo = {
-        id: reply.id,
-        from: nameOf(reply.from.nodeId, reply.from.nickname),
-        excerpt: excerptOf(reply),
-      };
+      if (reply) {
+        body.replyTo = {
+          id: reply.id,
+          from: nameOf(reply.from.nodeId, reply.from.nickname),
+          excerpt: excerptOf(reply),
+        };
+      }
+      await postJson("/api/peer/send", body);
+      // 打完字 800ms 内就回车时，还在等的草稿定时器会把刚发出去的那段存回草稿，下次进会话又冒出来。
+      window.clearTimeout(draftTimer);
+      ed.setHtml("");
+      if (textInput) textInput.dataset.empty = "1";
+      S.replyTo = null;
+      composePrio.delete(id);
+      // 草稿跟着消息一起清掉；不刷会话列表（下一轮轮询会自己拉）。
+      void postJson("/api/peer/thread", { peer: id, draft: "" }).catch(() => {});
     }
-    await postJson("/api/peer/send", body);
-    // 打完字 800ms 内就回车时，还在等的草稿定时器会把刚发出去的那段存回草稿，下次进会话又冒出来。
-    window.clearTimeout(draftTimer);
-    ed.setHtml("");
-    if (textInput) textInput.dataset.empty = "1";
-    S.replyTo = null;
-    composePrio.delete(id);
-    // 草稿跟着消息一起清掉；不刷会话列表（下一轮轮询会自己拉）。
-    void postJson("/api/peer/thread", { peer: id, draft: "" }).catch(() => {});
     forceBottom = true;
     await loadMessages(id);
     await loadThreads();
@@ -4109,7 +4169,9 @@ function stageBlob(name: string, blob: Blob): void {
   if (!S.thread) return;
   if (blob.size > 64 * 1024 * 1024) return toast(tr("「{p1}」太大（上限 64 MB），用「+」从磁盘选", { p1: name }));
   const thumb = isPicName(name, blob.type) ? URL.createObjectURL(blob) : undefined;
-  stageList(S.thread).push({ key: `s${++stageSeq}`, name, size: blob.size, blob, thumb });
+  const item = { key: `s${++stageSeq}`, name, size: blob.size, blob, thumb };
+  stageList(S.thread).push(item);
+  composer?.insertAttachmentToken(item.key, item.name);
   persistStaged(S.thread);
   paintTray();
   textInput?.focus();
@@ -4120,13 +4182,15 @@ function stagePath(file: BrowseEntry): void {
   const list = stageList(S.thread);
   if (list.some((x) => x.path === file.path)) return;
   const pic = isPicName(file.name, file.mime ?? "");
-  list.push({
+  const item = {
     key: `s${++stageSeq}`,
     name: file.name,
     size: file.size,
     path: file.path,
     thumb: pic ? `/api/peer/fs/raw?path=${encodeURIComponent(file.path)}` : undefined,
-  });
+  };
+  list.push(item);
+  composer?.insertAttachmentToken(item.key, item.name);
   persistStaged(S.thread);
   paintTray();
 }
@@ -4136,6 +4200,7 @@ function unstage(id: string, key: string): void {
   if (!list) return;
   const i = list.findIndex((x) => x.key === key);
   if (i < 0) return;
+  composer?.removeAttachmentToken(key);
   const [gone] = list.splice(i, 1);
   if (gone?.blob && gone.thumb) URL.revokeObjectURL(gone.thumb);
   if (!list.length) staged.delete(id);
@@ -4148,7 +4213,7 @@ function persistStaged(id: string): void {
   const list = staged.get(id) ?? [];
   void saveStash(
     id,
-    list.map(({ name, size, blob, path }) => ({ name, size, blob, path })),
+    list.map(({ key, name, size, blob, path }) => ({ key, name, size, blob, path })),
   );
 }
 
@@ -4190,7 +4255,11 @@ function restoredItem(x: unknown): Staged | null {
     thumb = `/api/peer/fs/raw?path=${encodeURIComponent(path)}`;
   }
   const size = typeof r.size === "number" ? r.size : (blob?.size ?? 0);
-  return { key: `s${++stageSeq}`, name: r.name, size, blob, path, thumb };
+  const savedKey = typeof r.key === "string" && /^s\d+$/.test(r.key) ? r.key : null;
+  const key = savedKey ?? `s${++stageSeq}`;
+  const sequence = Number(key.slice(1));
+  if (Number.isSafeInteger(sequence)) stageSeq = Math.max(stageSeq, sequence);
+  return { key, name: r.name, size, blob, path, thumb };
 }
 
 /** 输入框上方的附件托盘：图片是缩略图，其它是文件条；每件右上角一个 ✕。 */
@@ -5390,7 +5459,7 @@ async function openPicker(peer: string, direct = false): Promise<void> {
 
 function closePicker(): void {
   picker.hidden = true;
-  picked = null;
+  picked = [];
 }
 
 async function browse(dir: string): Promise<void> {
@@ -5398,7 +5467,7 @@ async function browse(dir: string): Promise<void> {
     const data = await getJson<Browse & { ok: boolean }>(`/api/peer/fs?path=${encodeURIComponent(dir)}`);
     pickerDir = data.path ?? dir;
     pickerParent = data.parent ?? null;
-    picked = null;
+    picked = [];
     renderCrumbs();
     placesEl.replaceChildren(...(data.places ?? []).map((p) => placeItem(p.name, p.path)));
     rootsEl.replaceChildren(...(data.roots ?? []).map((p) => placeItem(p.name, p.path)));
@@ -5425,11 +5494,12 @@ function placeItem(name: string, path: string): HTMLLIElement {
 }
 
 function selectEntry(li: HTMLElement, entry: BrowseEntry): void {
-  for (const other of filesEl.children) other.classList.remove("on");
-  li.classList.add("on");
-  picked = entry;
-  pickerSendBtn.disabled = false;
-  pickerSel.textContent = entry.name;
+  const selected = picked.some((x) => x.path === entry.path);
+  if (selected) picked = picked.filter((x) => x.path !== entry.path);
+  else picked.push(entry);
+  li.classList.toggle("on", !selected);
+  pickerSendBtn.disabled = !picked.length;
+  pickerSel.textContent = picked.length ? tr("已选 {p1} 个文件", { p1: String(picked.length) }) : tr("还没选文件");
   pickerPath.value = entry.path;
   pickerPath.classList.remove("bad");
 }
@@ -5529,8 +5599,8 @@ pickerPath.addEventListener("keydown", (ev) => {
   }
 });
 pickerSendBtn.addEventListener("click", () => {
-  if (!picked || !S.thread) return;
-  stagePath(picked);
+  if (!picked.length || !S.thread) return;
+  for (const entry of picked) stagePath(entry);
   closePicker();
   renderMain();
   textInput?.focus();

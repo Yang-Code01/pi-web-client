@@ -488,6 +488,17 @@ body.embedded .brand .nm { display: none; }
   color: var(--faint);
   pointer-events: none;
 }
+.peer-rich .rich-attachment-token {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--dim);
+  vertical-align: baseline;
+  user-select: all;
+}
 /* 工具栏样式本来在 notes.css（这一页没加载）：只补 #515 用到的那几颗。 */
 .peer-tools.tb {
   display: flex;
@@ -1222,6 +1233,10 @@ body.embedded .brand .nm { display: none; }
 /* 图片 / 动图 / 表情包（D305）：聊天里直接是图，不再是文件卡片。
  * 小图按表情包画（无边框、右上限 150），大图按比例缩到气泡宽度以内。 */
 .pic { display: inline-block; line-height: 0; }
+.mixed-parts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-width: 100%; }
+.mixed-parts .mixed-text { max-width: 100%; overflow-wrap: anywhere; }
+.mixed-parts .pic { max-width: 100%; }
+.mixed-parts .fcard { max-width: min(100%, 360px); }
 .pic img {
   display: block; max-width: min(300px, 100%); max-height: 300px;
   border: 1px solid var(--line-soft); border-radius: 10px;

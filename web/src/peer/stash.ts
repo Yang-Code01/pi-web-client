@@ -8,6 +8,8 @@
  */
 
 export interface StashItem {
+  /** Stable composer token id; optional for legacy IndexedDB entries. */
+  key?: string;
   name: string;
   size: number;
   blob?: Blob;

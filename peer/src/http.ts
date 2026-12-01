@@ -22,7 +22,7 @@ import { MAX_MARKET_FRAME, ingest, manifestResponse, parseFrame, touchBlob } fro
 import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
-import { optOutIds } from "./groups.ts";
+import { isGroupId, optOutIds } from "./groups.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -230,9 +230,16 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       version: VERSION,
       status: activity.status(),
       avatar: cfg.avatar,
+      capabilities: ["mixed-message-v1"],
       // hello 应答也要带 opt-out 名单：只靠手动地址单向认识的机器，看不到我们退过哪些组（评审 #9）。
       ...(updates ? { updates } : {}),
     };
+  };
+  const assertMixedPeerSupport = (peerId: string): void => {
+    if (isGroupId(peerId)) return;
+    if (!discovery.byId(peerId)?.capabilities.includes("mixed-message-v1")) {
+      throw new Error("对方尚不支持混合消息；升级后可发送（消息和附件已保留）");
+    }
   };
   const configView = () => ({
     hidden: cfg.hidden,
@@ -740,6 +747,30 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         }
       }
 
+      if (url.pathname === "/send/mixed" && req.method === "POST") {
+        if (!loopback) return json(res, 403, { error: "只对回环开放" });
+        const body = await readBody(req).catch(() => ({}));
+        try {
+          activity.touch();
+          if (!Array.isArray(body?.parts)) throw new Error("混合内容格式无效");
+          const peerId = String(body?.peer ?? "");
+          assertMixedPeerSupport(peerId);
+          const parts = [];
+          for (const part of body.parts) {
+            if (part?.kind === "file" && typeof part.path === "string") {
+              const filePath = part.path;
+              if (!filePath || !fs.statSync(filePath).isFile()) throw new Error("附件不是有效文件");
+              parts.push(await files.sendMixedAttachment(peerId, filePath, String(part.name ?? path.basename(filePath))));
+            } else {
+              parts.push(part);
+            }
+          }
+          return json(res, 200, messages.sendMixed(peerId, parts));
+        } catch (err) {
+          return json(res, 400, { error: (err as Error).message });
+        }
+      }
+
       // 补发公告（D451）：发布者刚拉起一个成员时，把这个组里最近几条公告单播给他。
       if (url.pathname === "/announce/replay" && req.method === "POST") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
@@ -903,10 +934,23 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const peerId = url.searchParams.get("peer") ?? "";
         const name = url.searchParams.get("name") ?? "粘贴的图片.png";
         if (!peerId) return json(res, 400, { error: "缺 peer" });
+        const mixed = url.searchParams.get("mixed") === "true";
+        try {
+          if (mixed) assertMixedPeerSupport(peerId);
+        } catch (err) {
+          return json(res, 400, { error: (err as Error).message });
+        }
         const data = await readRaw(req, 64 * 1024 * 1024).catch(() => null);
         if (!data) return json(res, 413, { error: "太大了（上限 64 MB）" });
         const tmp = path.join(statePath("out"), `up-${randomUUID()}${path.extname(name)}`);
         fs.writeFileSync(tmp, data);
+        if (mixed) {
+          try {
+            return json(res, 200, await files.sendMixedAttachment(peerId, tmp, name));
+          } finally {
+            fs.rmSync(tmp, { force: true });
+          }
+        }
         return json(res, 200, await files.send(peerId, tmp, name));
       }
 

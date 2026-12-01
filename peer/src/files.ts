@@ -10,6 +10,7 @@ import type { Entry, History, PeerIdentity } from "./history.ts";
 import { canWriteGroup, isGroupId, type GroupGate } from "./groups.ts";
 import { uuidv7 } from "./messages.ts";
 import { imageSize, type ImageSize } from "./image.ts";
+import { validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 /** 分块大小：1 MB。局域网里 TCP 已经帮我们做了分片，再切细只多几个 RTT。 */
 export const CHUNK = 1024 * 1024;
@@ -154,6 +155,7 @@ interface Waiting {
   size: number;
   mime: string;
   sha256: string;
+  mixed?: boolean;
   part: string;
   received: number;
   at: number;
@@ -177,11 +179,14 @@ export interface FileResult {
  * 历史里只有一张卡片，文件本体不动。
  */
 type Stored = Record<string, { path: string; name: string; size: number; mime: string }>;
+type PendingMixedFile = { id: string; thread: string; path: string; name: string; size: number; sha256: string; peers: string[] };
 
 export class Files {
   private tokens = new Map<string, Waiting>();
   private transfers = new Map<string, Transfer>();
   private stored: Stored = {};
+  private mixedPending = new Map<string, PendingMixedFile>();
+  private flushingMixed = false;
 
   constructor(
     private readonly ctx: {
@@ -198,7 +203,12 @@ export class Files {
   ) {
     for (const dir of [this.inbox(), statePath("out")]) fs.mkdirSync(dir, { recursive: true });
     this.loadStored();
-    setInterval(() => this.prune(), 10_000).unref();
+    this.loadMixedPending();
+    this.ctx.discovery.on("change", () => void this.flushMixedPending());
+    setInterval(() => {
+      this.prune();
+      void this.flushMixedPending();
+    }, 5_000).unref();
   }
 
   inbox(): string {
@@ -214,6 +224,59 @@ export class Files {
       this.stored = JSON.parse(fs.readFileSync(this.filesFile(), "utf8")) as Stored;
     } catch {
       this.stored = {};
+    }
+  }
+
+  private mixedPendingFile(): string {
+    return statePath("mixed-files-outbox.json");
+  }
+
+  private loadMixedPending(): void {
+    try {
+      const rows = JSON.parse(fs.readFileSync(this.mixedPendingFile(), "utf8")) as PendingMixedFile[];
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        if (row && typeof row.id === "string" && typeof row.thread === "string" && typeof row.path === "string" && Array.isArray(row.peers)) {
+          this.mixedPending.set(row.id, { ...row, peers: row.peers.filter((peer): peer is string => typeof peer === "string") });
+        }
+      }
+    } catch {
+      /* first run */
+    }
+  }
+
+  private saveMixedPending(): void {
+    try {
+      fs.writeFileSync(this.mixedPendingFile(), JSON.stringify([...this.mixedPending.values()]));
+    } catch (err) {
+      this.ctx.log(`混合附件补投队列写不进去：${(err as Error).message}`);
+    }
+  }
+
+  mixedPendingFor(peerId: string, fileIds: string[]): boolean {
+    return fileIds.some((id) => this.mixedPending.get(id)?.peers.includes(peerId));
+  }
+
+  private async flushMixedPending(): Promise<void> {
+    if (this.flushingMixed || !this.mixedPending.size) return;
+    this.flushingMixed = true;
+    try {
+      for (const pending of this.mixedPending.values()) {
+        for (const peerId of [...pending.peers]) {
+          const peer = this.ctx.discovery.byId(peerId);
+          if (!peer || !fs.existsSync(pending.path)) continue;
+          try {
+            await this.push(peer, pending.path, pending.name, pending.id, pending.size, pending.sha256, pending.thread, true);
+            pending.peers = pending.peers.filter((id) => id !== peerId);
+          } catch (err) {
+            this.ctx.log(`混合附件 ${pending.name} → ${peer.nickname} 补投失败：${(err as Error).message}`);
+          }
+        }
+        if (!pending.peers.length) this.mixedPending.delete(pending.id);
+      }
+      this.saveMixedPending();
+    } finally {
+      this.flushingMixed = false;
     }
   }
 
@@ -309,6 +372,7 @@ export class Files {
         size,
         mime: mimeOf(name),
         sha256: String(body?.sha256 ?? ""),
+        mixed: body?.mixed === true,
         part,
         received: 0,
         at: Date.now(),
@@ -374,7 +438,7 @@ export class Files {
     this.stored[waiting.messageId] = { path: final, name: path.basename(final), size: waiting.size, mime: waiting.mime };
     this.saveStored();
     const dims: ImageSize | null = /^image\//.test(waiting.mime) ? imageSize(final) : null;
-    this.ctx.history.append(waiting.thread ?? waiting.peerId, {
+    if (!waiting.mixed) this.ctx.history.append(waiting.thread ?? waiting.peerId, {
       id: waiting.messageId,
       at: Date.now(),
       from: waiting.thread && waiting.from ? waiting.from : { nodeId: waiting.peerId },
@@ -427,8 +491,9 @@ export class Files {
    * 发一个文件：先算 sha256（大文件也只读一遍），再 begin → 逐块 POST → end。
    * 出错不抛给调用方：写进 transfers，让页面能显示「失败了 / 在传」。
    */
-  async send(peerId: string, localPath: string, name: string): Promise<{ ok: true; id: string }> {
+  async send(peerId: string, localPath: string, name: string, options: { mixed?: boolean } = {}): Promise<{ ok: true; id: string }> {
     const stat = fs.statSync(localPath);
+    validateMixedAttachmentSizes([stat.size]);
     const id = uuidv7();
     // 自己发的也要能被「预览 / 打开」找到：索引里指向原路径（不是副本，用户挪了就是挪了）。
     this.stored[id] = { path: localPath, name, size: stat.size, mime: mimeOf(name) };
@@ -444,14 +509,30 @@ export class Files {
       status: "sending",
       at: Date.now(),
     });
-    void this.run(peerId, localPath, name, id, stat.size).catch((err: Error) => {
+    void this.run(peerId, localPath, name, id, stat.size, options.mixed === true).catch((err: Error) => {
       this.fail(id, err.message);
       this.ctx.log(`发 ${name} 失败：${err.message}`);
     });
     return { ok: true, id };
   }
 
-  private async run(threadId: string, localPath: string, name: string, id: string, size: number): Promise<void> {
+  async sendMixedAttachment(peerId: string, localPath: string, name: string): Promise<Extract<import("./history.ts").MixedPart, { kind: "file" }>> {
+    const stat = fs.statSync(localPath);
+    validateMixedAttachmentSizes([stat.size]);
+    const id = uuidv7();
+    const mime = mimeOf(name);
+    this.stored[id] = { path: localPath, name, size: stat.size, mime };
+    this.saveStored();
+    this.transfers.set(id, {
+      id, peerId, ...(isGroupId(peerId) ? { thread: peerId } : {}), direction: "out", name,
+      size: stat.size, bytes: 0, status: "sending", at: Date.now(),
+    });
+    await this.run(peerId, localPath, name, id, stat.size, true);
+    const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(localPath) : null;
+    return { kind: "file", fileId: id, file: { name, size: stat.size, mime, sha256: await this.sha256(localPath), ...(dims ? { w: dims.w, h: dims.h } : {}) } };
+  }
+
+  private async run(threadId: string, localPath: string, name: string, id: string, size: number, mixed = false): Promise<void> {
     const group = isGroupId(threadId);
     if (group) {
       const gate = this.ctx.groupAnnounceOnly?.(threadId);
@@ -471,27 +552,34 @@ export class Files {
     let endName = name;
     let sent = 0;
     let lastError = "";
+    const pendingPeers: string[] = [];
     for (const peerId of targets) {
       const peer = this.ctx.discovery.byId(peerId);
       if (!peer) {
         lastError = "群里没有在线的人";
+        if (group && mixed) pendingPeers.push(peerId);
         continue;
       }
       try {
-        endName = await this.push(peer, localPath, name, id, size, sha256, group ? threadId : undefined);
+        endName = await this.push(peer, localPath, name, id, size, sha256, group ? threadId : undefined, mixed);
         sent += 1;
       } catch (err) {
         if (!group) throw err;
         lastError = (err as Error).message;
+        if (mixed) pendingPeers.push(peerId);
         this.ctx.log(`群文件 ${name} → ${peer.nickname} 没发出去：${lastError}`);
       }
     }
-    if (!sent) throw new Error(lastError || "群里没有在线的人");
+    if (group && mixed && pendingPeers.length) {
+      this.mixedPending.set(id, { id, thread: threadId, path: localPath, name, size, sha256, peers: [...new Set(pendingPeers)] });
+      this.saveMixedPending();
+    }
+    if (!sent && !(group && mixed && pendingPeers.length)) throw new Error(lastError || "群里没有在线的人");
 
     // 自己这边也留一张卡片：发出去的东西在对话里要看得见。
     const mime = mimeOf(name);
     const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(localPath) : null;
-    this.ctx.history.append(threadId, {
+    if (!mixed) this.ctx.history.append(threadId, {
       id,
       at: Date.now(),
       from: { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, port: this.ctx.cfg.port },
@@ -516,13 +604,14 @@ export class Files {
     size: number,
     sha256: string,
     group?: string,
+    mixed = false,
   ): Promise<string> {
     const me = { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, hostname: process.env.COMPUTERNAME ?? "", port: this.ctx.cfg.port };
     const base = `http://${peer.addr}:${peer.port}`;
     const beginRes = await fetch(`${base}/peer/file/begin`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ proto: PROTO, messageId: id, name, size, sha256, from: me, ...(group ? { group } : {}) }),
+      body: JSON.stringify({ proto: PROTO, messageId: id, name, size, sha256, from: me, ...(group ? { group } : {}), ...(mixed ? { mixed: true } : {}) }),
       signal: AbortSignal.timeout(8000),
     });
     const begin = (await beginRes.json().catch(() => ({}))) as { token?: string; offset?: number; error?: string };
