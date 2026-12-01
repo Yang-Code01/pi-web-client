@@ -1011,6 +1011,12 @@ export interface CtxLine {
   [key: string]: any;
 }
 
+/**
+ * 会话的 pi 进程关了（让回终端、休眠、重载、删除、桥退出都走 `Session.close`）：发 `closed`（会话 id）。
+ * 终端靠它作废这个会话的管理员授权（#816 / D493）。
+ */
+export const sessionLifecycle = new EventEmitter();
+
 export class Session extends EventEmitter {
   readonly state: SessionState;
   items: Item[] = [];
@@ -3439,6 +3445,7 @@ export class Session extends EventEmitter {
   }
 
   async close(opts: { quiet?: boolean } = {}): Promise<void> {
+    sessionLifecycle.emit("closed", this.state.id);
     this.clearApprovals();
     this.clearAsks();
     this.stopTail();

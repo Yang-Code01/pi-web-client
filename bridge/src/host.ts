@@ -686,7 +686,7 @@ async function main(): Promise<void> {
           // openAdmin 要等 UAC（最长 2 分钟），所以回包在异步里慢慢等，控制通道不阻塞。
           const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
           if ("error" in opened) {
-            b.conn.send({ t: "term-open-failed", rid: msg.rid, reason: String(opened.error) });
+            b.conn.send({ t: "term-open-failed", rid: msg.rid, reason: String(opened.error), errCode: opened.errCode, errParams: opened.errParams });
           } else {
             b.conn.send({ t: "term-opened", rid: msg.rid, opened });
           }
@@ -722,6 +722,12 @@ async function main(): Promise<void> {
       case "term-kill": {
         if (b !== brain) return;
         terminals.kill(String(msg.id ?? ""));
+        return;
+      }
+      case "term-admin-drop": {
+        // 会话关了：它的管理员授权作废（#816），中转进程连同还在跑的提权命令一起退出。
+        if (b !== brain) return;
+        terminals.dropAdmin(String(msg.owner ?? ""));
         return;
       }
       case "term-close": {

@@ -92,22 +92,30 @@ async function snapshot(deps: TermApiDeps, id: string, meta: TermMeta, tail: num
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 终端的 errCode → 给扩展的 reason。 */
+const RUN_REASON: Record<string, string> = {
+  term_ai_limit: "limit",
+  term_admin_needs_grant: "needs-grant",
+  term_admin_unsupported: "admin-unsupported",
+  term_admin_failed: "admin-failed",
+};
+
 export async function handleTermApi(action: TermAction, body: Record<string, unknown>, deps: TermApiDeps): Promise<TermApiReply> {
   switch (action) {
     case "run": {
       const command = typeof body.command === "string" ? body.command : "";
       if (!command.trim()) return { status: 200, body: { ok: false, reason: "command", text: "command 不能为空。" } };
-      if (body.admin === true) {
-        return { status: 200, body: { ok: false, reason: "admin-unsupported", text: "管理员模式还没接上（#816）；先不带 admin 跑，或者把命令告诉用户。" } };
-      }
       const cwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd : deps.sessionCwd;
+      const admin = body.admin === true;
       let opened: Awaited<ReturnType<TerminalsLike["open"]>>;
       try {
-        opened = await deps.terminals.open({ command, cwd, owner: deps.sessionId });
+        const spec = { command, cwd, owner: deps.sessionId };
+        // 管理员（#816）：会话没有授权时回 needs-grant，扩展先问用户、同意了再带 grant 重发（这时才弹 UAC）。
+        opened = admin ? await deps.terminals.openAdmin({ ...spec, grant: body.grant === true }) : await deps.terminals.open(spec);
       } catch (err) {
         return { status: 200, body: { ok: false, reason: "spawn", text: String((err as Error)?.message ?? err) } };
       }
-      if ("error" in opened) return { status: 200, body: { ok: false, reason: opened.errCode === "term_ai_limit" ? "limit" : "spawn", text: opened.error } };
+      if ("error" in opened) return { status: 200, body: { ok: false, reason: RUN_REASON[opened.errCode ?? ""] ?? "spawn", text: opened.error } };
       deps.announce({ ...opened });
       return { status: 200, body: { ok: true, id: opened.id, shell: opened.shell, cwd: opened.cwd } };
     }

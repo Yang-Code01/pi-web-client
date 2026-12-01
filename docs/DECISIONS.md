@@ -9923,3 +9923,18 @@ if (stop >= 0) {
 **为什么。** 用户要的是「AI 开的命令看得见、不打断输入、能后台跑、能看状态」（spec #812）；桌面窗口（D490 已挡）满足不了。不动 bash / bg_run：短命令照旧。
 
 **验证。** `bridge/tests/term-api-unit.mjs`（6 过：跑 / 读 / 退出码 / 归属 / 配额收旧 + term.gone / kill）、`bridge/tests/term-run-bridge.mjs`（真 bridge + 假 pi：路由鉴权 403、跨会话 not-found、kill→exited、term.list 带 ai 字段）、`probes/term-ai-tab.mjs`（dock 收着不弹、开着不抢标签、计数徽标、退出码、term.gone 删标签）。
+
+## D493 AI 的管理员命令：每会话授权一次 + UAC 一次，空闲 30 分钟或会话关闭作废（#816 / spec #812 §C）
+
+**决定。** `term_run({admin:true})` 跑在**每会话一个**的常驻提权中转上（`ElevatedBroker`，`bridge/src/terminal.ts`）：
+
+- 会话没有活着的中转 → `/api/term/run` 回 `needs-grant`；扩展（`bridge/ext/web-terminal.ts` 的 `askGrant`）用 `ctx.ui.confirm` 在网页上弹授权卡（和审批闸同一通道，5 分钟超时，无界面就不提权），同意后带 `grant:true` 重发，这时才弹一次 UAC。卡上拒绝 → `denied`；UAC 取消 → `admin-failed`（立刻返回）。
+- 中转（`term-elevated-host.ts`）在 `spawn` 带 `keep:true` 时进入常驻模式：同一条管道上按 `tid` 起多个提权进程，各自 `ready/data/exit`，`kill{tid}` 由中转自己 `taskkill /T /F`（未提权的桥杀不动提权进程）。不带 `tid` 的一次性模式（D489 的「管理员」按钮）行为不变。
+- 作废：没有命令在跑、`ADMIN_IDLE_MS`（30 分钟）没动静；或会话的 pi 关闭（`Session.close` → `sessionLifecycle` 的 `closed` → `terminals.dropAdmin(id)`，壳模式经 `term-admin-drop` 帧）；或中转自己断了。作废时中转退出、带走还在跑的提权命令，下次重新授权。命令在跑时不因空闲作废。
+- 休眠 / 重载也走 `Session.close`，所以也会作废授权 —— 宁可多问一次。
+- 非 Windows：`admin-unsupported`。管理员 AI 标签同时带「AI」「管理员」两个徽标（页面已有的两个标记叠加）。
+- 壳模式下 `term-open-failed` 现在带 `errCode`，`RemoteTerminals` 还原成失败值，`needs-grant` 等才分得出来。
+
+**为什么。** 用户要「管理员不用每次确认」，又不想授权无限期挂着（spec #812）。授权粒度选会话：跨会话共用中转等于一个会话替另一个会话提权。
+
+**验证。** `npm run test:term-admin`（`bridge/tests/term-admin-broker-unit.mjs`，6 过，不弹 UAC：launch 换成不提权起中转并计数）：没授权不 launch；授权后两条命令只 launch 一次、输出/退出码对、标签 admin+ai；别的会话仍要授权；kill 不作废、dropAdmin 让中转退出；空闲超时后重新授权重新 launch；命令在跑不作废；UAC 取消。回归 `test:term-elevated` 7、`test:term-api` 6、`host-term-e2e`、`term-run-bridge`、`test:spawn-hidden`、bridge typecheck 全绿。**未验证**：真 UAC 点「是」后提权中转连回管道（需人工在测试环境点一次）；壳模式下管理员 AI 命令的端到端。

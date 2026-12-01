@@ -32,7 +32,7 @@ import { Terminals, openConsole, openWithApp, revealInFileManager } from "./term
 import { RemoteTerminals, type TerminalsLike } from "./term-remote.ts";
 import { handleTermApi, type TermAction } from "./term-api.ts";
 import { BrainLink, setBrainLink } from "./brainlink.ts";
-import { SessionManager, contextLogDir, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
+import { SessionManager, contextLogDir, sessionLifecycle, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
@@ -3231,6 +3231,9 @@ async function main(): Promise<void> {
         onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
         onGone: (id) => broadcast({ type: "term.gone", id }),
       });
+
+  // 会话关了，它的管理员授权跟着作废（#816）：中转进程退出，下次要重新授权。
+  sessionLifecycle.on("closed", (id: string) => terminals.dropAdmin(id));
 
   sessions.on("ws", broadcast);
   /**
