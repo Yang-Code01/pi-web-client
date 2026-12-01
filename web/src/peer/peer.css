@@ -1235,6 +1235,7 @@ body.embedded .brand .nm { display: none; }
 .pic { display: inline-block; line-height: 0; }
 .mixed-parts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-width: 100%; }
 .mixed-parts .mixed-text { max-width: 100%; overflow-wrap: anywhere; }
+.mixed-parts .mixed-attachment { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; max-width: 100%; }
 .mixed-parts .pic { max-width: 100%; }
 .mixed-parts .fcard { max-width: min(100%, 360px); }
 .pic img {

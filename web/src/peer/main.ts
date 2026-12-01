@@ -2561,7 +2561,13 @@ function mixedPartsNode(e: Entry, mine: boolean): HTMLElement {
       wrap.append(text);
     } else {
       const attachment: Entry = { ...e, id: part.fileId, kind: "file", file: part.file };
-      wrap.append(picKind(attachment) ? picBubble(attachment, mine) : fileCard(attachment, mine));
+      const item = h("div", "mixed-attachment");
+      item.append(picKind(attachment) ? picBubble(attachment, mine) : fileCard(attachment, mine));
+      const transfer = mine ? S.transfers.find((candidate) => candidate.id === part.fileId) : undefined;
+      if (transfer?.status === "failed") {
+        item.append(actBtn(tr("重试附件"), () => void retryMixedAttachment(e.to.id, part.fileId)));
+      }
+      wrap.append(item);
     }
   }
   return wrap;
@@ -4142,6 +4148,16 @@ async function send(): Promise<void> {
   } finally {
     S.sending = false;
     if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+async function retryMixedAttachment(peerId: string, fileId: string): Promise<void> {
+  try {
+    await postJson("/api/peer/files/retry-mixed", { peer: peerId, id: fileId });
+    await Promise.all([loadTransfers(), loadMessages(peerId)]);
+    renderMain();
+  } catch (err) {
+    toast((err as Error).message);
   }
 }
 

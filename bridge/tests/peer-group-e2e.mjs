@@ -191,6 +191,31 @@ try {
     png,
     Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
   );
+
+  // ---- 单附件失败仍创建同一条 mixed Entry；恢复对端后可按 fileId 单独重试。 ----
+  await post(PA, "/peer/hello", { proto: 1, nodeId: b, nickname: "乙", hostname: "b", port: 1, capabilities: ["mixed-message-v1"] });
+  const partial = await post(PA, "/send/mixed", {
+    peer: b,
+    parts: [{ kind: "text", text: "保留这条消息" }, { kind: "file", path: png, name: "retry.png" }],
+  });
+  const failedFileId = await until("本地混合消息保留附件引用", async () => {
+    const entry = (await msgs(PA, b)).find((candidate) => candidate.id === partial.id && candidate.kind === "mixed");
+    return entry?.parts?.find((part) => part.kind === "file")?.fileId ?? false;
+  });
+  await until("单附件传输标记失败", async () => {
+    const transfers = (await get(PA, "/transfers"))?.transfers ?? [];
+    return transfers.find((transfer) => transfer.id === failedFileId)?.status === "failed";
+  });
+  await post(PA, "/peer/hello", { proto: 1, nodeId: b, nickname: "乙", hostname: "b", port: PB, capabilities: ["mixed-message-v1"] });
+  await post(PA, "/files/retry-mixed", { peer: b, id: failedFileId });
+  await until("单附件重试后对端取到字节", async () => (await get(PB, `/files/meta?id=${encodeURIComponent(failedFileId)}`)).ok);
+  await until("部分失败消息投递给对端", async () => (await msgs(PB, a)).some((entry) => entry.id === partial.id && entry.kind === "mixed"));
+  await until("部分失败消息仍只有一条", async () => {
+    const entries = await msgs(PA, b);
+    return entries.filter((entry) => entry.id === partial.id && entry.kind === "mixed").length === 1;
+  });
+  log("ok 单附件失败后保留消息并按附件单独重试");
+
   const file = await post(PA, "/files/send", { peer: gid, path: png, name: "dot.png" });
   for (const port of [PB, PC]) {
     await until(`${port} 收到群文件`, async () => (await msgs(port, gid)).some((e) => e.id === file.id && e.kind === "file"));
@@ -278,6 +303,8 @@ try {
   // ---- 原始字节上传只传附件，不单独落文件消息；后续混合消息引用其文件 id。 ----
   const uploadedPart = await postRaw(PA, `/files/upload?peer=${encodeURIComponent(gid)}&name=clip.png&mixed=true`, fs.readFileSync(png));
   if (uploadedPart?.kind !== "file" || !uploadedPart.fileId) throw new Error(`混合附件上传应返回 file part：${JSON.stringify(uploadedPart)}`);
+  const localBlob = await fetch(`http://127.0.0.1:${PA}/files?id=${encodeURIComponent(uploadedPart.fileId)}`);
+  if (!localBlob.ok) throw new Error(`剪贴板附件应保留在发送端，预览实际 HTTP ${localBlob.status}`);
   const uploadedMixed = await post(PA, "/send/mixed", {
     peer: gid,
     parts: [{ kind: "text", text: "剪贴板图片" }, uploadedPart],

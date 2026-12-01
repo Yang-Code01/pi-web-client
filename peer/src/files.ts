@@ -516,20 +516,52 @@ export class Files {
     return { ok: true, id };
   }
 
-  async sendMixedAttachment(peerId: string, localPath: string, name: string): Promise<Extract<import("./history.ts").MixedPart, { kind: "file" }>> {
+  async sendMixedAttachment(
+    peerId: string,
+    localPath: string,
+    name: string,
+    options: { keepLocalCopy?: boolean } = {},
+  ): Promise<Extract<import("./history.ts").MixedPart, { kind: "file" }>> {
     const stat = fs.statSync(localPath);
     validateMixedAttachmentSizes([stat.size]);
     const id = uuidv7();
     const mime = mimeOf(name);
-    this.stored[id] = { path: localPath, name, size: stat.size, mime };
+    const transferPath = options.keepLocalCopy ? path.join(statePath("out"), `${id}${path.extname(name)}`) : localPath;
+    if (options.keepLocalCopy) fs.copyFileSync(localPath, transferPath);
+    this.stored[id] = { path: transferPath, name, size: stat.size, mime };
     this.saveStored();
     this.transfers.set(id, {
       id, peerId, ...(isGroupId(peerId) ? { thread: peerId } : {}), direction: "out", name,
       size: stat.size, bytes: 0, status: "sending", at: Date.now(),
     });
-    await this.run(peerId, localPath, name, id, stat.size, true);
-    const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(localPath) : null;
-    return { kind: "file", fileId: id, file: { name, size: stat.size, mime, sha256: await this.sha256(localPath), ...(dims ? { w: dims.w, h: dims.h } : {}) } };
+    try {
+      await this.run(peerId, transferPath, name, id, stat.size, true);
+    } catch (err) {
+      this.fail(id, (err as Error).message);
+      this.ctx.log(`混合附件 ${name} 发送失败，可单独重试：${(err as Error).message}`);
+    }
+    const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(transferPath) : null;
+    return { kind: "file", fileId: id, file: { name, size: stat.size, mime, sha256: await this.sha256(transferPath), ...(dims ? { w: dims.w, h: dims.h } : {}) } };
+  }
+
+  async retryMixedAttachment(peerId: string, id: string): Promise<{ ok: true; id: string }> {
+    const stored = this.stored[id];
+    const transfer = this.transfers.get(id);
+    if (!stored || !transfer || transfer.direction !== "out" || transfer.peerId !== peerId) throw new Error("找不到可重试的混合附件");
+    if (transfer.status !== "failed") throw new Error("这个附件当前不需要重试");
+    const stat = fs.statSync(stored.path);
+    if (!stat.isFile()) throw new Error("原附件已不是文件，无法重试");
+    validateMixedAttachmentSizes([stat.size]);
+    transfer.status = "sending";
+    transfer.error = undefined;
+    transfer.bytes = 0;
+    try {
+      await this.run(peerId, stored.path, stored.name, id, stat.size, true);
+      return { ok: true, id };
+    } catch (err) {
+      this.fail(id, (err as Error).message);
+      throw err;
+    }
   }
 
   private async run(threadId: string, localPath: string, name: string, id: string, size: number, mixed = false): Promise<void> {

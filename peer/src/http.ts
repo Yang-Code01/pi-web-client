@@ -946,7 +946,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         fs.writeFileSync(tmp, data);
         if (mixed) {
           try {
-            return json(res, 200, await files.sendMixedAttachment(peerId, tmp, name));
+            return json(res, 200, await files.sendMixedAttachment(peerId, tmp, name, { keepLocalCopy: true }));
           } finally {
             fs.rmSync(tmp, { force: true });
           }
@@ -990,6 +990,19 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         try {
           const copy = stickerCopy(String(body?.id ?? ""));
           return json(res, 200, await files.send(peerId, copy.path, copy.name));
+        } catch (err) {
+          return json(res, 400, { error: (err as Error).message });
+        }
+      }
+
+      if (url.pathname === "/files/retry-mixed" && req.method === "POST") {
+        if (!loopback) return json(res, 403, { error: "只对回环开放" });
+        const body = await readBody(req).catch(() => ({}));
+        const peerId = String(body?.peer ?? "");
+        const id = String(body?.id ?? "");
+        try {
+          assertMixedPeerSupport(peerId);
+          return json(res, 200, await files.retryMixedAttachment(peerId, id));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }

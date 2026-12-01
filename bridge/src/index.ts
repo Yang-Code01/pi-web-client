@@ -1147,6 +1147,14 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    if (url.pathname === "/api/peer/files/retry-mixed" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}));
+      try {
+        return json(res, 200, await peer.retryMixedFile(String(body?.peer ?? ""), String(body?.id ?? "")));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
     // 固定消息 + 群聊（create / rename / invite / leave）：原样转给 peer。
     if (url.pathname === "/api/peer/pin" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));

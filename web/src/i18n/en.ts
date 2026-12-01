@@ -3720,6 +3720,7 @@ export const en: Dict = {
   "原消息不在这段历史里": "The original message is not in this part of the history",
   "原消息已撤回": "The original message was recalled",
   "重发": "Resend",
+  "重试附件": "Retry attachment",
   "桌面通知": "Desktop notifications",
   "桌面通知已关": "Desktop notifications off",
   "桌面通知已开": "Desktop notifications on",
