@@ -4054,6 +4054,8 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
   animation: act-spin 0.8s linear infinite;
 }
 .msg .who .msg-pending.failed { background: transparent; color: var(--danger); }
+/* D488: 发出去了、回执没等到 —— 不笃定「没发出去」，也不能像已送达那样什么也不画。 */
+.msg .who .msg-pending.unconfirmed { background: transparent; color: var(--warn); }
 /* #200: 失败气泡旁的「重试」—— 拉起 pi 再补发，和这句红字同一个语气，不做成主按钮。 */
 .msg .who .msg-pending .msg-retry {
   padding: 0 5px; border: 1px solid currentColor; border-radius: 7px; background: none;

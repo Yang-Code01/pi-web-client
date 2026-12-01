@@ -14,6 +14,8 @@
  *   5. 第二条没在那一刻抢跑；等 pi 真开了一轮（`agent_start`）之后才按插话补齐。
  *   6. D 段：`running` 已经为真时（`STAY` 把那一轮撑到 800ms）同样没等到回执 —— 泵停下之后，
  *      后面那条不许被 `finally` 当场再送出去（旧代码就是在本例里抢到「命运未卜」那条前面）。
+ *   7. E 段：命运未卜那条得被撤回 / pi 退出 / 读回磁盘三处认得出 —— 气泡挂「没等到确认」而不是
+ *      装作已送达，pi 一死它转成「没发出去」，文本还在（旧代码里它从 `bootQueue` 掉出去，只剩一行 warn）。
  *
  * Run: npm --prefix bridge run build && node bridge/tests/prompt-unconfirmed.mjs
  */
@@ -105,6 +107,8 @@ const SECOND = "第二条（排在它后面）";
 const STAY_TWO = "STAY 第四条（这一轮要撑过回执窗口）";
 const HELD_TWO = "HOLD 第五条（回执压在窗口外）";
 const LAST_TWO = "第六条（必须等真信号）";
+// E 段：裸发（`running` 为假）时命运未卜的那条，pi 随后就死 —— 它不能从记录里消失。
+const HELD_THREE = "HOLD 第七条（这条会话的 pi 一会儿就杀）";
 
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
@@ -248,6 +252,53 @@ try {
   check(
     records().filter((r) => r.t === "prompt" && r.text === LAST_TWO).length === 1,
     "最后一条只交了一次",
+  );
+
+  log("E. 命运未卜那条不能凭空消失：pi 这时退出，它得转成「没发出去 + 可重试」");
+  const markE = seen.length;
+  send({ type: "create", cwd: REPO });
+  const created3 = await waitFor(
+    (m) =>
+      m.type === "session" &&
+      seen.indexOf(m) >= markE &&
+      ![sid, sid2].includes(m.sessionId ?? m.state?.id),
+    20000,
+    "第三个会话帧",
+  );
+  const sid3 = created3.sessionId ?? created3.state?.id;
+  send({ type: "prompt", sessionId: sid3, text: HELD_THREE, clientId: "local:e0" });
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid3 && m.session?.starting === false,
+    20000,
+    "第三个会话 starting=false",
+  );
+  const notice3 = await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid3 && /没等到 pi 确认/.test(String(m.text)),
+    15000,
+    "第三个会话的「没等到确认」",
+  ).catch(() => null);
+  check(Boolean(notice3), "裸发（没有插话标记）没等到回执，也一样只说「没等到确认」");
+  const heldId = seen.filter((m) => m.type === "item.add" && m.item?.text === HELD_THREE).pop()?.item?.id;
+  check(Boolean(heldId), "这条的气泡已经落地");
+  check(
+    seen.some((m) => m.type === "item.replace" && m.id === heldId && m.item?.pending === "unconfirmed"),
+    "气泡挂着「没等到确认」，不再装作已经送达",
+  );
+  const pid3 = records().filter((r) => r.t === "prompt" && r.text === HELD_THREE).pop()?.pid;
+  check(Number.isFinite(pid3), "拿到了这个会话的 pi pid");
+  try {
+    process.kill(pid3);
+  } catch {
+    /* 已经没了 */
+  }
+  const deathBubble = await waitFor(
+    (m) => m.type === "item.replace" && m.id === heldId && m.item?.pending === "failed",
+    15000,
+    "命运未卜那条被标成没发出去",
+  ).catch(() => null);
+  check(
+    deathBubble?.item?.text === HELD_THREE,
+    "pi 退出后这条转成「没发出去」、文本还在（旧代码里它既不在 bootQueue 也不在 bootFailed，只剩一行 warn）",
   );
 
   // ---------------------------------------------------------------- 收尾

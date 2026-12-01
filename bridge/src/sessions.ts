@@ -957,7 +957,12 @@ const SCRATCH_THINKING = "off";
  * #197 / #200：启动窗口期收下、还没交给 pi 的一条消息。气泡已经落地（`pending: "booting"`），
  * 消息本体留在桥里；失败后原件挪进 `bootFailed`，重试时按原顺序送回队首。
  */
-type BootEntry = { id: string; text: string; images?: { data: string; mimeType: string }[]; behavior: "steer" | "followUp" };
+/**
+ * `unsure`：这一条发到 pi 了、回执没等到 —— 它可能已经排进队列，也可能没进去。这种条目不进
+ * `bootFailed`（重试会双发），而是带着这个记号留在 `bootQueue` 里，让撤回 / 退出 / 读回磁盘都还
+ * 认得出它；泵走到它就停，等一个真信号（`resumeBootQueue`）再放下。
+ */
+type BootEntry = { id: string; text: string; images?: { data: string; mimeType: string }[]; behavior: "steer" | "followUp"; unsure?: boolean };
 
 /** #200：失败的原因决定那句人话怎么说 —— 界面不出现 exit code 这类内部话术。 */
 type BootFailure = "boot" | "stopped" | "refused";
@@ -1474,6 +1479,8 @@ export class Session extends EventEmitter {
       // 进程没了，等「这一轮开始」的那条路也断了：先放它下来，它自己会看到 rpc 已死并标红剩下的。
       this.wakeRunStart();
       // #197 / D178: 启动期收下的消息跟着这个进程一起没戏了 —— 气泡标红、给一句人话，不静默吞掉。
+      // 命运未卜的那几条也算在这批里：进程都死了，pi 那边的队列跟着没，宁可标红让人决定要不要再发。
+      this.bootHold = false;
       const lost = this.bootQueue.splice(0);
       if (lost.length) this.failBoot(lost, closing ? "stopped" : "boot");
       releaseLock(id);
@@ -2602,9 +2609,19 @@ export class Session extends EventEmitter {
     });
   }
 
-  /** 真的信号来了：放下 `bootHold` 那道闸，把剩下没交的接着按序送。 */
+  /**
+   * 真的信号来了：放下 `bootHold` 那道闸，把剩下没交的接着按序送。
+   *
+   * 命运未卜的那几条这时退出队列：信号说明 pi 动过，它们要么已经在那边的队列里（随后会以
+   * `queue_update` / 历史的形式出现），要么根本没送到 —— D488 的取舍是宁可不重发，所以不给重试。
+   */
   private resumeBootQueue(): void {
     this.bootHold = false;
+    const unsure = this.bootQueue.filter((q) => q.unsure);
+    if (unsure.length) {
+      this.bootQueue = this.bootQueue.filter((q) => !q.unsure);
+      for (const q of unsure) this.markUserPending(q.id, "sent");
+    }
     this.flushBootQueue();
   }
 
@@ -2614,6 +2631,8 @@ export class Session extends EventEmitter {
    */
   private async pumpBootQueue(rpc: RpcChild): Promise<void> {
     while (this.bootQueue.length && rpc === this.rpc && rpc.alive) {
+      // 命运未卜的那条压在队首（见下面的 `PromptUnconfirmed`）：后面几条这时送出去就是从它前头插队。
+      if (this.bootQueue[0].unsure) return;
       const next = this.bootQueue.shift() as BootEntry;
       const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, next.text) };
       if (this.state.running) message.streamingBehavior = next.behavior === "followUp" ? "followUp" : "steer";
@@ -2631,9 +2650,13 @@ export class Session extends EventEmitter {
         }
         if (err instanceof PromptUnconfirmed) {
           // 命运未卜：不能按「pi 没收下」标红（那句「点重试会重新发一次」会让人发两条），也不能
-          // 接着送后面几条（它们会排到这条前面去）。剩下的留在 `bootQueue` 里，等 `agent_start` /
-          // `agent_settled` 那两次 flush —— pi 真没动静，这句提示也告诉人可以先看右栏。
+          // 接着送后面几条（它们会排到这条前面去）。这条放回队首、打上 `unsure`：撤回会把它退回
+          // 输入框，pi 退出时它跟着整队转进 `bootFailed`，读回磁盘也吞不掉它（`keepUnsentBubbles`）
+          // —— 一次都没送到时，这段文本只剩这几条路能回来。
+          next.unsure = true;
+          this.bootQueue.unshift(next);
           this.bootHold = true;
+          this.markUserPending(next.id, "unconfirmed");
           this.emitWs({ type: "notice", sessionId: this.state.id, text: err.message, level: "warn" });
           return;
         }
@@ -2757,6 +2780,7 @@ export class Session extends EventEmitter {
     // 失败的那批发得更早（启动期整批失手或补发被拒），退回文本里排在 bootQueue 前面。
     const failed = this.bootFailed.splice(0);
     const booted = this.bootQueue.splice(0);
+    this.bootHold = false;
     const bootTexts = [...failed, ...booted].map((q) => q.text);
     const bootIds = [...failed, ...booted].map((q) => q.id);
     // 进程已经没了：pi 那边没有队列可清，但桥自己记着的这两批仍然要还给人（#202 AC）。
@@ -2787,6 +2811,12 @@ export class Session extends EventEmitter {
     // pi expands the command before it queues it, so `clear_queue` hands back the whole SKILL.md;
     // fold it back on the way to the editor, and compare the same way the bubbles were recorded.
     const piTexts = [...(data?.steering ?? []), ...(data?.followUp ?? [])].map((t) => normalizeUserText(String(t))).filter((t) => t.trim());
+    // 命运未卜那条如果其实排进了 pi 的队列，`clear_queue` 会把它再交一遍 —— 正文只还一次。
+    const once = new Set(booted.filter((q) => q.unsure).map((q) => normalizeUserText(q.text)));
+    for (let i = piTexts.length - 1; i >= 0; i -= 1) {
+      if (!once.delete(piTexts[i])) continue;
+      piTexts.splice(i, 1);
+    }
     const texts = [...bootTexts, ...piTexts];
     if (!texts.length) return 0;
     this.restoreWithdrawn(texts, bootIds, queued);
