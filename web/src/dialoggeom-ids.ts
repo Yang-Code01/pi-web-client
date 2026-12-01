@@ -28,6 +28,7 @@ export const WINDOW_IDS = [
   "ws-new",
   "artifacts",
   "workflow-step",
+  "workflow-graph",
   "diff",
   "manager",
   "settings",

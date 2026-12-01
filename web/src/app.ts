@@ -94,7 +94,8 @@ import { appendModelOptions, groupByProvider, groupModels, isModelGroupOpen, mer
 import { skillOf } from "./skill.ts";
 import { isChromeVisible, isDefaultHidden, isSessionOnly, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
 import { isPanelTabRequired, isPanelTabVisible, type PanelTabId } from "./panel-tabs.ts";
-import { WORKFLOWS, defaultWorkflowState, evidenceChanged, mergeEvidence, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowById, workflowProgress, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
+import { WORKFLOWS, defaultWorkflowState, evidenceChanged, mergeEvidence, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowById, workflowProgress, type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState, type WorkflowStep } from "./workflow.ts";
+import { stepSources, workflowGraph } from "./workflow-graph.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { ContextPanel, type ContextPanelData } from "./context-panel.ts";
@@ -22465,7 +22466,14 @@ export class App {
     }
 
     // ---- 步骤：inset 分组列表，发丝线分隔；只有当前步展开说明、动作与分叉。
-    panel.append(el("div", "wf-sec-label", tr("步骤")));
+    const stepsHead = el("div", "wf-sec-row");
+    const explain = el("button", "wf-explain-btn", tr("说明 · 流程图")) as HTMLButtonElement;
+    explain.type = "button";
+    explain.dataset.act = "wf-explain";
+    explain.title = tr("看这条工作流怎么走、哪里有分叉");
+    explain.onclick = () => this.openWorkflowGraphSheet(workflow, progress);
+    stepsHead.append(el("div", "wf-sec-label", tr("步骤")), explain);
+    panel.append(stepsHead);
     const list = el("div", "wf-steps");
     progress.steps.forEach((row, index) => {
       const step = row.step;
@@ -22675,6 +22683,173 @@ export class App {
       if (this.sheet !== back) return;
       files.replaceChildren(empty(tr("读不到这一步的产物：{p1}", { p1: String(err?.message ?? err) })));
     }
+  }
+
+  /**
+   * 「说明 · 流程图」：整条工作流的竖向节点图 + 右侧详情。
+   * 蓝色实线是当前选择下要走的路，虚线是另一条可选的路；点节点看那一步的说明、来自与去向。
+   */
+  private openWorkflowGraphSheet(workflow: Workflow, progress: WorkflowProgress): void {
+    const graph = workflowGraph(workflow);
+    const route = progress.steps.map((row) => row.step.id);
+    const rowOf = new Map(progress.steps.map((row) => [row.step.id, row]));
+    const currentId = progress.current >= 0 ? progress.steps[progress.current]?.step.id : undefined;
+    const stepOf = (id: string): WorkflowStep | undefined => workflow.steps.find((step) => step.id === id);
+    const labelOf = (id: string): string => tr(stepOf(id)?.label ?? id);
+    const statusOf = (id: string): string => {
+      const row = rowOf.get(id);
+      if (!row) return tr("不在当前路线上");
+      if (row.done) return tr("已完成");
+      if (id === currentId) return tr("当前步");
+      return row.optional ? tr("可跳过") : tr("未开始");
+    };
+
+    this.closeSheet();
+    this.sheetKind = "display";
+    const back = el("div", "sheet-back");
+    const sheet = el("div", "sheet wf-graph-sheet");
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-modal", "true");
+    sheet.setAttribute("aria-label", tr("说明 · 流程图"));
+
+    const head = el("div", "sheet-head");
+    const title = el("div", "sheet-title wf-sheet-title");
+    title.append(el("span", "", tr(workflow.name)));
+    const hint = el("div", "wf-sheet-hint", tr("蓝色实线 = 当前路线；虚线 = 可选的另一条路。点节点看说明。"));
+    const close = el("button", "btn ghost", tr("关闭")) as HTMLButtonElement;
+    close.type = "button";
+    close.onclick = () => this.closeSheet();
+    head.append(title, hint, close);
+
+    // ---- 左：节点图。节点是绝对定位的按钮，边画在底下的 SVG 里。
+    const W = 132, H = 44, GX = 24, GY = 22, PAD = 20;
+    const lanes = graph.edges.reduce((max, edge) => Math.max(max, edge.lane), 0);
+    const laneSpace = lanes ? 16 + lanes * 12 : 0;
+    const rowWidth = graph.breadth * (W + GX) - GX;
+    const gw = PAD * 2 + laneSpace + rowWidth;
+    const gh = PAD * 2 + graph.depth * (H + GY) - GY;
+    const centerX = PAD + laneSpace + rowWidth / 2;
+    const pos = new Map(graph.nodes.map((node) => [node.id, {
+      x: centerX - W / 2 + (node.col - (node.width - 1) / 2) * (W + GX),
+      y: PAD + node.depth * (H + GY),
+    }]));
+    const minX = Math.min(...[...pos.values()].map((p) => p.x));
+
+    const canvas = el("div", "wf-graph");
+    const stage = el("div", "wf-graph-stage");
+    stage.style.width = `${gw}px`;
+    stage.style.height = `${gh}px`;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("width", String(gw));
+    svg.setAttribute("height", String(gh));
+    svg.setAttribute("aria-hidden", "true");
+    const defs = document.createElementNS(svgNS, "defs");
+    for (const [id, cls] of [["wfg-arr", "wf-g-tip"], ["wfg-arr-on", "wf-g-tip on"]] as const) {
+      const marker = document.createElementNS(svgNS, "marker");
+      for (const [k, v] of Object.entries({ id, viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto" })) marker.setAttribute(k, v);
+      const tip = document.createElementNS(svgNS, "path");
+      tip.setAttribute("d", "M0 0 8 4 0 8z");
+      tip.setAttribute("class", cls);
+      marker.append(tip);
+      defs.append(marker);
+    }
+    svg.append(defs);
+    for (const edge of graph.edges) {
+      const a = pos.get(edge.from)!, b = pos.get(edge.to)!;
+      const fromAt = route.indexOf(edge.from);
+      const on = fromAt >= 0 && route[fromAt + 1] === edge.to;
+      const path = document.createElementNS(svgNS, "path");
+      if (edge.skip) {
+        // 跨层的边走左侧通道，不压在中间的节点上；通道号越大越靠外。
+        const lx = minX - 10 - edge.lane * 12;
+        const y1 = a.y + H / 2, y2 = b.y + H / 2;
+        path.setAttribute("d", `M${a.x} ${y1} Q${lx} ${y1} ${lx} ${y1 + 12} L${lx} ${y2 - 12} Q${lx} ${y2} ${b.x - 2} ${y2}`);
+      } else {
+        const x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y - 2, my = (y1 + y2) / 2;
+        path.setAttribute("d", `M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}`);
+      }
+      path.setAttribute("class", `wf-g-edge${on ? " on" : ""}`);
+      path.setAttribute("marker-end", on ? "url(#wfg-arr-on)" : "url(#wfg-arr)");
+      path.dataset.edge = `${edge.from}>${edge.to}`;
+      svg.append(path);
+    }
+    stage.append(svg);
+
+    // ---- 右：选中节点的详情 + 整条流程的说明。
+    const side = el("div", "wf-graph-side");
+    const detail = el("div", "wf-g-detail");
+    const forks = workflow.steps.filter((step) => stepNextIds(workflow, step).length > 1).map((step) => tr(step.label));
+    const about = el("div", "wf-g-about");
+    about.append(
+      el("p", "", tr(workflow.summary)),
+      el("p", "", tr("每一步对应一个技能：右栏按会话里真的跑过的技能自动打勾，也可以手动点圆点改。")),
+    );
+    if (forks.length) {
+      about.append(el("p", "", tr("带分叉的步骤（{p1}）后面可以走不同的路；选哪条只影响后面的步数，已完成的不会丢。", { p1: forks.join(tr("、")) })));
+    }
+    const legend = el("div", "wf-g-legend");
+    for (const [cls, label] of [["done", tr("已完成")], ["cur", tr("当前")], ["opt", tr("可跳过")], ["off", tr("不在当前路线")]] as const) {
+      const item = el("span", "wf-g-key");
+      item.append(el("i", `wf-g-swatch ${cls}`), el("span", "", label));
+      legend.append(item);
+    }
+    about.append(legend);
+    side.append(detail, about);
+
+    const buttons = new Map<string, HTMLButtonElement>();
+    const select = (id: string): void => {
+      const step = stepOf(id);
+      if (!step) return;
+      for (const [key, button] of buttons) button.classList.toggle("sel", key === id);
+      const info = el("dl", "wf-g-info");
+      const rowInfo = (label: string, value: string | HTMLElement): void => {
+        const dd = el("dd");
+        dd.append(value);
+        info.append(el("dt", "", label), dd);
+      };
+      const skills = stepSkills(step);
+      if (skills.length) rowInfo(tr("技能"), skills.join(" · "));
+      rowInfo(tr("状态"), statusOf(id));
+      const sources = stepSources(workflow, id);
+      rowInfo(tr("来自"), sources.length ? sources.map(labelOf).join(tr("、")) : tr("起点"));
+      const nexts = stepNextIds(workflow, step);
+      rowInfo(tr("去向"), nexts.length
+        ? nexts.map((n, i) => (i === 0 && nexts.length > 1 ? tr("{p1}（默认）", { p1: labelOf(n) }) : labelOf(n))).join(tr("、"))
+        : tr("终点"));
+      detail.replaceChildren(el("div", "wf-g-name", tr(step.label)), el("div", "wf-g-desc", tr(step.desc)), info);
+    };
+
+    for (const node of graph.nodes) {
+      const step = stepOf(node.id)!;
+      const p = pos.get(node.id)!;
+      const row = rowOf.get(node.id);
+      const state = !row ? "off" : row.done ? "done" : node.id === currentId ? "cur" : row.optional ? "opt" : "todo";
+      const button = el("button", `wf-g-node ${state}${step.optional ? " optional" : ""}`) as HTMLButtonElement;
+      button.type = "button";
+      button.dataset.step = node.id;
+      button.style.left = `${p.x}px`;
+      button.style.top = `${p.y}px`;
+      button.style.width = `${W}px`;
+      button.style.height = `${H}px`;
+      const name = el("span", "wf-g-label");
+      if (row?.done) name.append(el("span", "wf-g-check", "✓"));
+      name.append(tr(step.label));
+      button.append(name, el("span", "wf-g-skill", stepSkills(step).join(" · ")));
+      button.onclick = () => select(node.id);
+      buttons.set(node.id, button);
+      stage.append(button);
+    }
+    canvas.append(stage);
+    select(currentId ?? workflow.steps[0]!.id);
+
+    const body = el("div", "wf-graph-body");
+    body.append(canvas, side);
+    sheet.append(head, body);
+    back.append(sheet);
+    attachWindowGeom("workflow-graph", { back, panel: sheet, min: [560, 420] });
+    this.overlay(back);
+    this.setSheet(back);
   }
 
   private renderExecPanel(): HTMLElement {

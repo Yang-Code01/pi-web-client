@@ -9904,3 +9904,5 @@ if (stop >= 0) {
 - **hint 文件跟着会话走。** 回收站永久删除时 `clearWorkflowHint`，与 D208 的产物基线同一处；写文件改成临时文件 + 改名，扩展不会读到半份。
 - 删掉 guard 里无用的 `ctx.sessionManager.getBranch()`。技能名（`grill-me` / `to-spec` / `to-tickets` / `implement` / `implement-spec` / `code-review` / `pr` / `retro` 等）已核对本机 `~/.agents/skills` 都在。
 - 验证：`workflow-unit` +2、`workflow-guard-unit` 35 条、`probes/workflow-panel.mjs` 新增「合约开关缺省关 / 没开只发 null / 开了才发当前步」三条，全绿。
+
+**说明 · 流程图（用户 2026-12-01「步骤里加说明按钮，看说明和树状流程」→ 四套原型选 C 弹窗流程图）**：「步骤」标题旁一颗「说明 · 流程图」，打开大弹窗：左边竖向节点图（`web/src/workflow-graph.ts`：最长路径分层，汇合点落在两条来路的下一层；跨层边走左侧通道不压节点），蓝色实线是当前选择下要走的路、虚线是另一条；右边是点中节点的说明、技能、状态、来自 / 去向，以及整条流程的说明和图例。不在当前路线上的步骤也画出来（半透明），否则看不出「另一条路」长什么样。同轮：「看方法」改名「查看 skill 原文」；实时追加的工具条目带上时间（`bridge/src/sessions.ts` message_end 补 `ts`，前端 `inheritTs` 兜底旧数据），否则没重载过的会话里产物弹窗按时间窗筛不出文件。

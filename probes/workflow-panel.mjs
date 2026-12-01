@@ -207,6 +207,25 @@ try {
   await page.locator(".wf-sheet").screenshot({ path: path.join(OUT, "workflow-step.png") });
   await page.locator('.wf-sheet .sheet-head .btn').click();
   await until(async () => (await page.locator(".wf-sheet").count()) === 0, 8000, "wf sheet closed");
+
+  console.log("\n— 说明 · 流程图");
+  await page.locator('[data-act="wf-explain"]').click();
+  await page.waitForSelector(".wf-graph-sheet");
+  ok((await page.locator(".wf-graph-sheet .wf-g-node").count()) === 8, "流程图列出主流程的全部 8 步（含不在当前路线上的）");
+  ok((await page.locator('.wf-graph-sheet .wf-g-node.off[data-step="implement-spec"]').count()) === 1, "没选的并行实现标成「不在当前路线」");
+  ok((await page.locator('.wf-graph-sheet .wf-g-node.cur[data-step="tickets"]').count()) === 1, "当前步高亮在拆成票");
+  ok((await page.locator('.wf-graph-sheet path.wf-g-edge.on[data-edge="tickets>implement"]').count()) === 1, "当前路线的边是实线");
+  ok((await page.locator('.wf-graph-sheet path.wf-g-edge:not(.on)[data-edge="tickets>implement-spec"]').count()) === 1, "另一条路是虚线");
+  ok((await page.locator(".wf-graph-sheet .wf-g-name").innerText()).includes("拆成票"), "打开时右侧是当前步");
+  await page.locator('.wf-graph-sheet .wf-g-node[data-step="review"]').click();
+  const from = await page.locator(".wf-graph-sheet .wf-g-info").innerText();
+  ok(from.includes("实现") && from.includes("并行实现"), `点汇合点：来自两条路 ${JSON.stringify(from)}`);
+  const boxes = await page.$$eval(".wf-graph-sheet .wf-g-node", (nodes) => nodes.map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+  const overlap = boxes.some((a, i) => boxes.some((b, j) => j > i && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
+  ok(!overlap, "节点互不重叠");
+  await page.locator(".wf-graph-sheet").screenshot({ path: path.join(OUT, "workflow-graph.png") });
+  await page.locator(".wf-graph-sheet .sheet-head .btn").click();
+  await until(async () => (await page.locator(".wf-graph-sheet").count()) === 0, 8000, "graph sheet closed");
   const count0 = (await page.locator(".pane[data-region='queue'] .wf-count").innerText()).trim();
   ok(count0.includes("2 / 6"), `自动证据算进进度：${count0}`);
   const cur0 = (await page.locator(".pane[data-region='queue'] .wf-step.cur .wf-title").innerText()).trim();

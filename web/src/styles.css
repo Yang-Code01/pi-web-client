@@ -1715,6 +1715,15 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
 
 /* 分组标题：小号、灰、缩进到卡片内文的起点，紧贴下面的卡片。 */
 .wf-sec-label { margin: 2px 0 -6px; padding: 0 12px; color: var(--faint); font-size: 11px; font-weight: 600; }
+.wf-sec-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 -6px; min-width: 0; }
+.wf-sec-row > .wf-sec-label { margin: 0; }
+.wf-explain-btn {
+  padding: 2px 9px; border: 0.5px solid var(--mac-control-line, var(--line)); border-radius: 6px;
+  background: var(--mac-control, var(--panel)); color: var(--text); font: inherit; font-size: 11px; cursor: pointer;
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.08);
+}
+.wf-explain-btn:hover { color: var(--accent); }
+.wf-explain-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* 步骤：inset 分组列表，行间发丝线从文字起点开始（跟系统设置一样不穿过圆点列）。 */
 .wf-steps { display: grid; overflow: hidden; min-width: 0; }
@@ -1816,7 +1825,68 @@ body.pin-dragging { cursor: grabbing; user-select: none; }
 .wf-branch-hint { margin-top: -6px; padding: 0 12px; color: var(--faint); font-size: 10.5px; line-height: 1.4; }
 
 /* 2B：步骤详情弹窗。 */
-.wf-sheet { width: min(640px, calc(var(--vw1) * 100 - 32px)); }
+.sheet.wf-sheet { width: min(640px, calc(var(--vw1) * 100 - 32px)); }
+
+/* 说明 · 流程图：左边竖向节点图（可滚动），右边选中节点的详情与整条流程的说明。 */
+.sheet.wf-graph-sheet {
+  width: min(880px, calc(var(--vw1) * 100 - 32px));
+  height: min(640px, calc(var(--vh1) * 88)); max-height: calc(var(--vh1) * 88);
+  /* flex 列而不是多轨 grid：attachWindowGeom 会往里挂拖角，它会占掉一行。 */
+  display: flex; flex-direction: column;
+}
+.wf-graph-sheet { container-type: inline-size; }
+.wf-graph-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 260px; min-height: 0; }
+@container (max-width: 620px) {
+  .wf-graph-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .wf-graph-side { border-left: 0; border-top: 0.5px solid var(--mac-glass-line, var(--line)); }
+}
+.wf-graph {
+  overflow: auto; min-height: 0;
+  background-color: color-mix(in srgb, var(--text) 2%, transparent);
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+.wf-graph-stage { position: relative; margin: 0 auto; }
+.wf-graph-stage > svg { position: absolute; inset: 0; overflow: visible; }
+.wf-g-edge { fill: none; stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.wf-g-edge.on { stroke: var(--accent); stroke-width: 2; stroke-dasharray: none; }
+.wf-g-tip { fill: color-mix(in srgb, var(--text) 35%, transparent); }
+.wf-g-tip.on { fill: var(--accent); }
+.wf-g-node {
+  position: absolute; display: grid; align-content: center; gap: 2px; padding: 4px 10px; text-align: left;
+  border: 0.5px solid var(--mac-glass-line, var(--line)); border-radius: 9px;
+  background: var(--mac-glass-solid, var(--panel)); color: var(--text); font: inherit; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: box-shadow var(--dur-1, 0.12s) var(--mac-ease, ease), transform var(--dur-1, 0.12s) var(--mac-ease, ease);
+}
+.wf-g-node:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12); }
+.wf-g-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wf-g-node.optional { border-style: dashed; border-width: 1px; }
+.wf-g-node.done { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.wf-g-node.cur { border: 1.5px solid var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.wf-g-node.off { opacity: 0.55; }
+.wf-g-node.sel { background: color-mix(in srgb, var(--accent) 10%, var(--mac-glass-solid, var(--panel))); }
+.wf-g-label { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.wf-g-check { margin-right: 3px; color: var(--accent); }
+.wf-g-skill { overflow: hidden; color: var(--faint); font-family: var(--mono, ui-monospace, monospace); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.wf-graph-side {
+  display: grid; align-content: start; gap: 12px; overflow: auto; min-height: 0; padding: 14px 16px;
+  border-left: 0.5px solid var(--mac-glass-line, var(--line)); font-size: 12px;
+}
+.wf-g-name { font-size: 14px; font-weight: 600; }
+.wf-g-desc { margin-top: 4px; color: var(--muted, var(--text)); line-height: 1.5; }
+.wf-g-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
+.wf-g-info dt { color: var(--faint); }
+.wf-g-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.wf-g-about { display: grid; gap: 6px; padding-top: 12px; border-top: 0.5px solid var(--mac-glass-line, var(--line)); color: var(--muted, var(--text)); line-height: 1.55; }
+.wf-g-about p { margin: 0; }
+.wf-g-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--faint); font-size: 11px; }
+.wf-g-key { display: inline-flex; align-items: center; gap: 4px; }
+.wf-g-swatch { width: 9px; height: 9px; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%; }
+.wf-g-swatch.done { border-color: var(--accent); background: var(--accent); }
+.wf-g-swatch.cur { border: 1.5px solid var(--accent); }
+.wf-g-swatch.opt { border-style: dashed; }
+.wf-g-swatch.off { opacity: 0.5; }
 .wf-sheet-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .wf-sheet-kicker { color: var(--faint); font-size: 11px; }
 .wf-sheet-hint { flex: 1; min-width: 0; overflow: hidden; color: var(--faint); font-size: 10px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
