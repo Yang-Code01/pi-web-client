@@ -301,14 +301,18 @@ export function ghBareRefs(text: string, repo: string): GhLink[] {
  * 不同仓库的同号不算重复（D399：跨仓的同号 PR 是两件事）。
  * 猜测卡在仓库还没问回来（`repo` 空）时排不进去重，交给卡片层在判据到达后再比一次。
  */
-export function ghCardLinks(text: string, repo: string, max: number): GhLink[] {
+export function ghCardLinks(text: string, repo: string, max: number, bare = true): GhLink[] {
   const links = ghLinksIn(text);
   // 号在 issue / PR 之间是共用的，键里不带 kind：同号只有一个对象。
   const seen = new Set(links.map((l) => `${l.repo.toLowerCase()}#${l.id}`));
   const out: GhLink[] = [...links];
-  for (const ref of ghBareRefs(text, repo)) {
-    if (repo && seen.has(`${repo.toLowerCase()}#${ref.id}`)) continue;
-    out.push(ref);
+  // `bare: false`：只要 URL。裸号是「拿本会话仓库去猜」，没有会话仓库的页面（内网通）猜不了、
+  // 也不该猜 —— 猜错就把 issue 说成了 PR。
+  if (bare) {
+    for (const ref of ghBareRefs(text, repo)) {
+      if (repo && seen.has(`${repo.toLowerCase()}#${ref.id}`)) continue;
+      out.push(ref);
+    }
   }
   return out.slice(0, max);
 }

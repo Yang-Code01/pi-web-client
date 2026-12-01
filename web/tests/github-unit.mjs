@@ -91,6 +91,12 @@ test("ghCardLinks：一张卡最多 max 张，URL 排在猜测卡前面", () => 
   assert.deepEqual(ghCardLinks(text, "a/b", 3).map((l) => l.id), ["1", "2", "3"]);
 });
 
+test("ghCardLinks：bare=false 只要 URL（内网通没有会话仓库可补，不猜裸号）", () => {
+  const text = "PR #669 与 https://github.com/a/b/issues/7";
+  assert.deepEqual(ghCardLinks(text, "a/b", 5, false).map((l) => [l.kind, l.id]), [["issue", "7"]]);
+  assert.deepEqual(ghCardLinks(text, "a/b", 5).map((l) => l.id), ["7", "669"], "缺省仍然猜");
+});
+
 test("ghAge：刚刚 / 分钟 / 小时 / 天 四档", () => {
   const now = Date.parse("2026-11-24T12:00:00Z");
   assert.deepEqual(ghAge("2026-11-24T11:59:40Z", now), { unit: "now", n: 0 });

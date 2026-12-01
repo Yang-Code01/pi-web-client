@@ -81,7 +81,7 @@ const inFlight = new Map<string, Promise<CardRow | null>>();
 
 /** 宿主给的两个入口（应用没接上评审入口时退化成 #661 那张纯链接卡）。 */
 export interface GithubCardHosts {
-  /** 主区：在右栏的 GitHub 面板里看这个 PR / issue（`kind` 缺省当 PR）。 */
+  /** 主区：打开这个 PR / issue 的详情（聊天里是右栏面板，内网通是弹层；`kind` 缺省当 PR）。 */
   open: (repo: string, number: number, kind?: "pull" | "issue") => void;
   /** 右缘那颗「代码评审」：把号交给右栏的评审页签（**不**自动开跑）。 */
   review?: (repo: string, number: number) => void;
@@ -92,6 +92,32 @@ export interface GithubCardHosts {
   sessionRepo?: () => string;
   /** 一张卡最多几张（工具卡输出给 3，正文 / 用户消息给 2）。 */
   max?: number;
+  /**
+   * 点开之后落在哪儿：缺省 / `panel` = 聊天右栏的 GitHub 面板，`dialog` = 内网通里的详情弹层。
+   * 卡片自己那几行文案得跟着改 —— 内网通里指着「右栏」说事，那边根本没有右栏。
+   */
+  where?: "panel" | "dialog";
+  /**
+   * 要不要把正文字里的裸号（`PR #669`）也画成卡：缺省要（聊天里有本会话仓库可补）。
+   * 内网通传 `false`：那边没有会话仓库，猜出来的卡不知道是哪仓，只能靠完整 URL。
+   */
+  bareRefs?: boolean;
+}
+
+/** 卡片文案里的「落到哪儿」：内网通是弹层，其余（聊天右栏）仍是面板。 */
+function whereHint(hosts: GithubCardHosts): { open: (repo: string, n: number) => string; look: string; pr: string } {
+  if (hosts.where === "dialog") {
+    return {
+      open: (repo, n) => tr("打开 {p1}#{p2} 的详情", { p1: repo, p2: String(n) }),
+      look: tr("点开看详情"),
+      pr: tr("这是 PR，点开看详情"),
+    };
+  }
+  return {
+    open: (repo, n) => tr("在右栏打开 {p1}#{p2}", { p1: repo, p2: String(n) }),
+    look: tr("点开在右栏里看"),
+    pr: tr("这是 PR，点开在右栏看"),
+  };
 }
 
 let observer: IntersectionObserver | null = null;
@@ -172,7 +198,7 @@ const KIND_LABEL: Record<GhLink["kind"], string> = { pull: "PR", issue: tr("Issu
  */
 export function githubCards(text: string, hosts: GithubCardHosts): HTMLElement[] {
   const repo = (hosts.sessionRepo?.() ?? "").trim();
-  const links = ghCardLinks(text, repo, hosts.max ?? 3);
+  const links = ghCardLinks(text, repo, hosts.max ?? 3, hosts.bareRefs !== false);
   if (links.length === 0) return [];
   // URL 自带仓库，给出的 `仓库#号` 是准的：同一段里已经有这个号的链接时，猜出来的那张不再画。
   // 号在 issue 与 PR 之间共用（`/issues/12` 可能是只 PR），所以键里不带 kind：一个号只画一张。
@@ -187,8 +213,9 @@ const CARD_LABELS = 2;
  * issue 卡：跟 PR 卡一样进视口才取一次（标题 + 标签），取不到就明说。
  * 标签插在 meta 之前 —— 卡片是 `top / labels / meta` 三行，标签空着时不占位。
  */
-function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title: HTMLElement, meta: HTMLElement): HTMLElement {
-  card.title = tr("在右栏打开 {p1}#{p2}", { p1: link.repo, p2: String(number) });
+function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title: HTMLElement, meta: HTMLElement, hosts: GithubCardHosts): HTMLElement {
+  const hint = whereHint(hosts);
+  card.title = hint.open(link.repo, number);
   const labels = el("div", "ghlink-labels");
   labels.hidden = true;
   card.insertBefore(labels, meta);
@@ -205,7 +232,7 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
   if (cached?.kind === "issue") {
     if (cached.issue) fill(cached.issue);
     // 同一张卡的第二次绘制（切会话、重画聊天）：跟懒加载那条路一样说清「这是 PR」。
-    else meta.textContent = tr("这是 PR，点开在右栏看");
+    else meta.textContent = hint.pr;
     return card;
   }
   const run = () => {
@@ -215,7 +242,7 @@ function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title:
         // issue 为 null = 这号是 PR：标题留「仓库 #号」，meta 明说它是 PR（否则两行都是仓库名），
         // 点开照样落到 PR 详情，不画成失败。
         if (row.issue) fill(row.issue);
-        else meta.textContent = tr("这是 PR，点开在右栏看");
+        else meta.textContent = hint.pr;
         return;
       }
       // 跟 PR 卡一样：取不到别伪装成已有内容，写明这是取不到。
@@ -234,7 +261,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   top.append(el("span", "ghlink-kind", KIND_LABEL[link.kind]), el("span", "ghlink-num", link.kind === "commit" ? link.id.slice(0, 7) : `#${link.id}`));
   const title = el("span", "ghlink-title", link.repo);
   top.append(title);
-  const meta = el("div", "ghlink-meta", link.kind === "pull" ? tr("点开在右栏里看") : link.repo);
+  const meta = el("div", "ghlink-meta", link.kind === "pull" ? whereHint(hosts).look : link.repo);
   card.append(top, meta);
 
   const number = Number(link.id);
@@ -263,15 +290,16 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
     }
     window.open(link.url, "_blank", "noopener");
   };
-  if (isIssue) return issueCard(card, link, number, title, meta);
+  if (isIssue) return issueCard(card, link, number, title, meta, hosts);
   if (!isPull) {
     card.title = link.url;
     return card;
   }
 
   // 仓库可能还没问回来（猜测卡先只有号）：取标题、点开都读 `link.repo` 的当时值。
+  const hint = whereHint(hosts);
   const paintTitle = () => {
-    card.title = tr("在右栏打开 {p1}#{p2}", { p1: link.repo, p2: String(number) });
+    card.title = hint.open(link.repo, number);
   };
   paintTitle();
   // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
