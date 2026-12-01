@@ -15,6 +15,7 @@
    选文件浮层上挂出来的是个 0 尺寸、无定位的空 div。 */
 @import "../wingrip.css";
 @import "./peer-mac.css";
+@import "./game.css";
 
 /* 这页自己的几个变量（导航四页各自的颜色）。底 / 线 / 字 / 信号色都在 theme-tokens.css。 */
 :root {
@@ -22,6 +23,7 @@
   --c-contacts: var(--ok);
   --c-transfers: color-mix(in srgb, var(--accent) 50%, #a78bfa);
   --c-me: var(--dim);
+  --c-game: color-mix(in srgb, var(--accent) 55%, #f0b429);
   /* 自己发的气泡：强调色往面板里调一点（午夜下约等于原来的 #123744 / #1d4f63）。 */
   --mine-bg: color-mix(in srgb, var(--accent) 16%, var(--panel-2));
   --mine-line: color-mix(in srgb, var(--accent) 30%, var(--line));

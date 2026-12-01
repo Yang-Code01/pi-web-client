@@ -18,6 +18,7 @@ import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
+import { GamePanel, type GameInvite } from "./game-panel.ts";
 
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
@@ -124,6 +125,10 @@ interface Entry {
   };
   /** D451：更新公告自带的机器可读那份（批次正文没被截断时卡片用它画）。 */
   announce?: { repo: string; commit: string; batches: { title: string; body: string }[]; howTo: "auto" };
+  /** D490：斗地主邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）。 */
+  game?: GameInvite;
+  /** D490：房主投过来的成绩（本机拿它在自己这台落盘）。 */
+  gameResult?: { tableId: string; roundId: string; delta: number; at?: number; multiplier?: number; landlordWin?: boolean; seat?: number };
   /** 视图字段：被固定在会话顶上（谁、何时）。 */
   pinned?: { by: string; at: number };
   /** 视图字段：比最近一页更早、只因为被固定才带回来的那条；消息流里不画。 */
@@ -262,7 +267,7 @@ interface Browse {
   entries: BrowseEntry[];
 }
 
-type Page = "msg" | "contacts" | "transfers" | "me";
+type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 
 const MAX_TEXT_BYTES = 32 * 1024;
 const NS = "http://www.w3.org/2000/svg";
@@ -309,6 +314,7 @@ const ICONS: Record<string, string[]> = {
   bang: ["M12 4.5v10", "M12 19.2h.01"],
   eye: ["M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z", "M12 9.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z"],
   select: ["M4.5 4.5h6v6h-6z", "M13.5 7.5H20", "M4.5 13.5h6v6h-6z", "M6 16.5l1.4 1.4L10 15.2", "M13.5 16.5H20"],
+  game: ["M6 8.5h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3h-1.2l-1.6-2H8.8l-1.6 2H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3Z", "M9 11.6v3", "M7.5 13.1h3", "M15 12.4h.01", "M17.2 14.2h.01"],
 };
 
 function ic(name: string, cls = ""): SVGSVGElement {
@@ -1045,12 +1051,71 @@ async function loadTransfers(): Promise<void> {
 
 // ---------------------------------------------------------------- 骨架渲染
 
-const PAGES: { id: Page; icon: string; label: string; color: string }[] = [
+const BASE_PAGES: { id: Page; icon: string; label: string; color: string }[] = [
   { id: "msg", icon: "msg", label: "消息", color: "var(--c-msg)" },
   { id: "contacts", icon: "contacts", label: "联系人", color: "var(--c-contacts)" },
   { id: "transfers", icon: "transfers", label: "传输", color: "var(--c-transfers)" },
   { id: "me", icon: "me", label: "我", color: "var(--c-me)" },
 ];
+
+/** D488：游戏页只在口令解锁后出现（解锁前 `PAGES` 里压根没有它）。 */
+const GAME_PAGE = { id: "game" as Page, icon: "game", label: "游戏", color: "var(--c-game)" };
+function gameUnlocked(): boolean {
+  return readFlag("peer.gameUnlocked");
+}
+function pages(): { id: Page; icon: string; label: string; color: string }[] {
+  return gameUnlocked() ? [...BASE_PAGES, GAME_PAGE] : BASE_PAGES;
+}
+
+let gamePanelInstance: GamePanel | null = null;
+function gameUI(): GamePanel {
+  gamePanelInstance ??= new GamePanel({
+    contacts: () =>
+      S.contacts.map((c) => ({
+        nodeId: c.nodeId,
+        nickname: c.nickname,
+        online: Boolean(S.view?.status?.online.find((p) => p.nodeId === c.nodeId)),
+      })),
+    nameOf: (id) => nameOf(id),
+    toast: (msg) => toast(msg),
+    openGame: () => go("game"),
+  });
+  return gamePanelInstance;
+}
+
+/** 「我 → 更新公告」 2 秒内连点 5 次：解锁游戏页（D488，入口不在任何列表里）。 */
+let secretTaps: number[] = [];
+function secretTap(): void {
+  const now = Date.now();
+  secretTaps = secretTaps.filter((t) => now - t < 2000);
+  secretTaps.push(now);
+  if (secretTaps.length < 5) return;
+  secretTaps = [];
+  if (gameUnlocked()) {
+    go("game");
+    return;
+  }
+  const ui = modalShell(tr("口令"));
+  const input = inputEl(tr("口令"));
+  ui.body.append(input);
+  const submit = (): void => {
+    if (input.value.trim() !== "tcyqm") {
+      toast(tr("口令不对"));
+      return;
+    }
+    writeFlag("peer.gameUnlocked", true);
+    closeLayer();
+    toast(tr("游戏页已经解锁"));
+    renderAll();
+    go("game");
+  };
+  input.addEventListener("keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Enter") submit();
+  });
+  ui.foot.append(btnEl(tr("确定"), "btn pri", submit));
+  ui.mount();
+  input.focus();
+}
 
 /** 折叠 / 展开会话列表：折叠后 `paintList` 不进 DOM，主区吃掉整块宽度（同一个 data-nolist）。 */
 function setListCollapsed(on: boolean): void {
@@ -1071,7 +1136,7 @@ function go(page: Page): void {
     } else S.mview = "list";
   }
   app.dataset.page = page;
-  app.dataset.mview = S.mview;
+  app.dataset.mview = page === "game" ? "chat" : S.mview;
   renderAll();
 }
 
@@ -1176,7 +1241,7 @@ function renderHint(): void {
 
 function renderRail(): void {
   railEl.replaceChildren();
-  for (const p of PAGES) {
+  for (const p of pages()) {
     const b = h("button", S.page === p.id ? "on" : "");
     b.type = "button";
     b.title = tr(p.label);
@@ -1190,7 +1255,7 @@ function renderRail(): void {
 
 function renderMobnav(): void {
   mobEl.replaceChildren();
-  for (const p of PAGES) {
+  for (const p of pages()) {
     const b = h("button", S.page === p.id ? "on" : "");
     b.type = "button";
     b.style.setProperty("--c", p.color);
@@ -1323,7 +1388,7 @@ function renderList(): void {
 function paintList(): void {
   listEl.replaceChildren();
   // 我页没有列表：整块宽度让给右侧。光把 list 隐藏不够 —— 网格会自动补位，main 会被挤到第二列。
-  const noList = S.page === "me" || S.listCollapsed;
+  const noList = S.page === "me" || S.page === "game" || S.listCollapsed;
   app.dataset.nolist = noList ? "1" : "0";
   listEl.style.display = noList ? "none" : "";
   if (noList) return;
@@ -1645,6 +1710,12 @@ function renderMain(): void {
 }
 
 function paintMain(): void {
+  if (S.page === "game") {
+    gameUI().setActive(true);
+    gameUI().mount(mainEl);
+    return;
+  }
+  gameUI().setActive(false);
   mainEl.replaceChildren();
   if (S.page === "msg") {
     renderChat();
@@ -2646,6 +2717,9 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
+  } else if (e.game) {
+    // D490：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
+    box.append(gameUI().inviteCard(e.game, who, mine));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "file" && e.file && picKind(e)) {
@@ -4935,7 +5009,9 @@ function renderMe(): void {
   // —— 更新公告（D451）：局域网里同一份仓库的机器会进这个只读群
   const sectionUpdates = (): HTMLElement => {
     const wrap = h("div", "me-sec");
-    wrap.append(meHead(tr("更新公告"), tr("局域网里同一个仓库的机器会进这个只读群")));
+    const head = meHead(tr("更新公告"), tr("局域网里同一个仓库的机器会进这个只读群"));
+    head.addEventListener("click", secretTap);
+    wrap.append(head);
     wrap.append(updatesCard());
     return wrap;
   };
