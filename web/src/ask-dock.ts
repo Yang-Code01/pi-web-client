@@ -5,6 +5,7 @@
  * 从 app.ts 拆出（docs/PLAN-app-split.md 第 3 阶段）。只搬代码不改逻辑：对 App 的依赖都在 `AskDockHost` 里；
  * `asks` / `askDrafts` / `askFolded` 等是 FrameView 的字段（frames.ts 直接读写 App），所以留在 App、经 Host 读写。
  */
+import { type Viewer } from "./viewer-state.ts";
 import { ChatView, createEl as el } from "./chat.ts";
 import { cardPieces } from "./ask-text.ts";
 import { type FrameView, lostAskHere } from "./frames.ts";
@@ -45,7 +46,7 @@ export interface AskDockHost {
   syncWorkflowHint: () => void;
   readonly textarea: HTMLTextAreaElement | null;
   uiScale: () => number;
-  readonly viewer: { root: HTMLElement } | null;
+  readonly viewer: Viewer | null;
 }
 
 export class AskDock {

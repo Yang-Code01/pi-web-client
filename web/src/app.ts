@@ -23,7 +23,7 @@ import { imageSrc, imagesFromFiles, pastedFilesFrom, splitImages, type PendingIm
 import { flyImagesToBadge } from "./pastefly.ts";
 import { shouldFoldPaste } from "./paste.ts";
 import { renderMarkdown } from "./md.ts";
-import { guessTrLang, openSyncReview, openTrPicker, paintTranslate, resolveTrModel, trElapsed, trNote, trPendingHead, type TrAct, type TrView } from "./translateview.ts";
+import { paintTranslate, resolveTrModel } from "./translateview.ts";
 import { setKnownPlugins } from "./diagnose.ts";
 import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
@@ -113,6 +113,8 @@ import { ExtManager, type ExtManagerHost, type ExtInventory, idleLabel } from ".
 import { ContextSheet, type ContextHost } from "./context-sheet.ts";
 import { AskDock, type AskDockHost } from "./ask-dock.ts";
 import { WsTree, type WsTreeHost } from "./ws-tree.ts";
+import { type Viewer, type ViewerPane } from "./viewer-state.ts";
+import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -6353,7 +6355,7 @@ export class App {
     v.mode = "render";
     // 换了一份文件：上一个文件的译文状态（含轮询）跟着走。
     if (switched) {
-      this.stopTrPoll(v);
+      this.trPane.stopTrPoll(v);
       v.tr = null;
     }
     this.paintViewer();
@@ -6911,7 +6913,7 @@ export class App {
       return;
     }
     if (this.winFront === v.root) this.winFront = null;
-    this.stopTrPoll(v);
+    this.trPane.stopTrPoll(v);
     v.tr = null;
     stopMedia(v.root);
     v.root.remove();
@@ -7058,7 +7060,7 @@ export class App {
     if (!v) return;
     if (step.browseDir !== undefined) {
       if (!(await this.leaveEditor(v))) return;
-      this.stopTrPoll(v);
+      this.trPane.stopTrPoll(v);
       const want = step.browseDir;
       const changed = !samePath(v.lastDir, want);
       v.lastDir = want;
@@ -7206,7 +7208,7 @@ export class App {
               : tr("只有 md / text 能编辑");
       }
       if (p === "preview" && !info) b.disabled = true;
-      if (p === "translate" && !this.translatable(v)) {
+      if (p === "translate" && !this.trPane.translatable(v)) {
         b.disabled = true;
         b.title = !info
           ? tr("先预览一个文本文件")
@@ -7218,13 +7220,13 @@ export class App {
       panes.append(b);
     }
     tools.append(panes);
-    if (this.translatable(v)) {
+    if (this.trPane.translatable(v)) {
       tbtn(
         tr("译"),
         tr("翻译对照：翻成别的语言，左右对着看"),
         () => {
-          if (v.tr?.doc || v.pane === "translate") void this.openTrPane(v);
-          else this.trPicker(v);
+          if (v.tr?.doc || v.pane === "translate") void this.trPane.openTrPane(v);
+          else this.trPane.trPicker(v);
         },
         v.pane === "translate",
       );
@@ -7274,7 +7276,7 @@ export class App {
       v.frame = null;
       body.removeAttribute("data-edit-path");
       body.className = "viewer-body tr-body";
-      paintTranslate(body, this.trOf(v), this.trAct(v));
+      paintTranslate(body, this.trPane.trOf(v), this.trPane.trAct(v));
       return;
     }
     body.removeAttribute("data-edit-path");
@@ -8064,11 +8066,11 @@ export class App {
     }
     if (pane === "translate") {
       v.pane = "translate";
-      void this.openTrPane(v);
+      void this.trPane.openTrPane(v);
       return;
     }
     // 离开对照态就停下轮询：任务在桥那边照跑，回来接着看（openTrPane 会重新接上）。
-    this.stopTrPoll(v);
+    this.trPane.stopTrPoll(v);
     v.pane = pane;
     if (pane === "browse" && !v.lastDir) v.lastDir = localStorage.getItem("pi.fsDir") ?? this.session?.cwd ?? "";
     this.paintViewer();
@@ -8309,316 +8311,30 @@ export class App {
     }
   }
 
-  // ---------------------------------------------------------------- 翻译对照（D245）
+  /** translate-pane.ts */
+  private readonly trPane = new TranslatePane(this.hostTranslatePane());
 
-  /** 只有 md / text 且在大小上限内能翻：跟「编辑」同一个门槛，只是卡在 512 KB。 */
-  private translatable(v: Viewer): boolean {
-    const info = v.info;
-    if (!info) return false;
-    if (info.kind !== "markdown" && info.kind !== "text") return false;
-    return info.size <= MAX_TRANSLATE_BYTES;
-  }
-
-  private trOf(v: Viewer): TrView {
-    if (!v.tr) v.tr = { lang: "", doc: null, job: null, busy: false, editing: false, draft: null, dirty: false, stale: false, error: "", msg: "" };
-    return v.tr;
-  }
-
-  private trAct(v: Viewer): TrAct {
+  private hostTranslatePane(): TranslateHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
     return {
-      start: () => this.trPicker(v),
-      update: (force) => {
-        const t = this.trOf(v);
-        const doc = t.doc;
-        if (!doc) {
-          this.trPicker(v);
-          return;
-        }
-        void this.startTr(v, t.lang, doc.provider, doc.model, force);
-      },
-      cancel: () => {
-        const t = this.trOf(v);
-        const job = t.job;
-        if (!job) return;
-        void api.trCancel(job.id).catch(() => undefined);
-        this.stopTrPoll(v);
-        t.job = { ...job, status: "cancelled" };
-        t.msg = tr("停下了，已经翻好的节留着");
-        this.paintViewer();
-      },
-      edit: (on) => {
-        const t = this.trOf(v);
-        if (!on && t.dirty && !confirm(tr("译文还没保存，放弃这些改动？"))) return;
-        t.editing = on;
-        t.draft = null;
-        t.dirty = false;
-        this.paintViewer();
-      },
-      save: (text) => void this.saveTr(v, text),
-      sync: () => void this.syncTr(v),
-      picker: () => this.trPicker(v),
-      back: () => void this.setPane("preview"),
+      loadViewerText: (...a) => this.loadViewerText(...a),
+      get models() { return app.models; },
+      // dialog-geom: 转发 —— 翻译模型选择与同步评审窗的抓手在 translateview.ts / review-sheet 里接
+      overlay: (...a) => this.overlay(...a),
+      paintViewer: (...a) => this.paintViewer(...a),
+      get session() { return app.session; },
+      setPane: (...a) => this.setPane(...a),
+      get trConcurrency() { return app.trConcurrency; },
+      set trConcurrency(v) { app.trConcurrency = v; },
+      get trDefaultModel() { return app.trDefaultModel; },
+      set trDefaultModel(v) { app.trDefaultModel = v; },
+      get trModelPref() { return app.trModelPref; },
+      set trModelPref(v) { app.trModelPref = v; },
+      get viewer() { return app.viewer; },
     };
   }
 
-  /** 进对照态：先读缓存（有就立刻显示），再把源文当前的样子跟它比一下。 */
-  private async openTrPane(v: Viewer, lang = ""): Promise<void> {
-    const info = v.info;
-    if (!info) return;
-    const t = this.trOf(v);
-    if (lang) t.lang = lang;
-    if (!t.lang) t.lang = guessTrLang(v.text ?? "");
-    v.pane = "translate";
-    // 对照要宽度：进来自动全屏，但不持久化（关掉面板回到原来的宽度）。
-    v.full = true;
-    this.paintViewer();
-    try {
-      const res = await api.trDoc(v.sessionId, info.abs, t.lang);
-      if (this.viewer !== v) return;
-      t.doc = res.doc;
-      t.stale = res.stale;
-      t.job = res.job;
-      t.error = "";
-      this.trModelPref = res.prefs?.model ?? this.trModelPref;
-      this.trDefaultModel = res.defaultModel ?? this.trDefaultModel;
-      this.trConcurrency = res.prefs?.concurrency ?? this.trConcurrency;
-      if (res.job?.status === "running") this.pollTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v) return;
-      t.error = errText(err);
-    }
-    this.paintViewer();
-  }
-
-  /** 语言 + 模型的选择器：模型目录是会话里那份（便宜的也在一起）。 */
-  private trPicker(v: Viewer): void {
-    const t = this.trOf(v);
-    // D245 / D392: 默认模型是桥那边记的偏好，没有就跟随 pi 全局设置，再没有才退到当前会话的模型。
-    const sessionModel = this.models.find((m) => sameModel(m, { provider: this.session?.provider, id: this.session?.model }));
-    const pref = this.trModelPref || (t.doc ? `${t.doc.provider}/${t.doc.model}` : "") || this.trDefaultModel;
-    const values = this.models.map((m) => `${m.provider}/${m.id}`);
-    openTrPicker(
-      {
-        lang: t.lang,
-        fallbackLang: guessTrLang(v.text ?? ""),
-        pref,
-        models: values,
-        fillModels: (sel, model) => {
-          appendModelOptions(sel, this.models, undefined, (m) => shortModelName(m.name), tr("当前使用"));
-          const guess = model || (sessionModel ? `${sessionModel.provider}/${sessionModel.id}` : "");
-          const hit = guess && [...sel.options].find((o) => o.value === guess);
-          if (hit) sel.value = hit.value;
-          else if (sel.options.length) sel.value = sel.options[0].value;
-        },
-        onStart: (lang, provider, model) => void this.startTr(v, lang, provider, model, false),
-      },
-    // dialog-geom: 不装抓手 —— 窗由 translateview 自己的 `.choose-back` 接（见那边的 attach）
-      (node) => this.overlay(node),
-    );
-  }
-
-  private async startTr(v: Viewer, lang: string, provider: string, model: string, force: boolean): Promise<void> {
-    const info = v.info;
-    if (!info) return;
-    // 视口在整篇的哪个位置：要在切到对照面板**之前**量，切了之后滚动容器就换了。
-    const at = this.scrollRatio(v.body);
-    const t = this.trOf(v);
-    t.lang = lang;
-    t.busy = true;
-    t.error = "";
-    t.msg = "";
-    t.editing = false;
-    v.pane = "translate";
-    v.full = true;
-    this.paintViewer();
-    try {
-      const { job } = await api.trStart(v.sessionId, { path: info.abs, lang, provider, model, force, at });
-      // 选过一次就记住，下次直接用它（设置页里能改回去）。
-      this.rememberTrModel(`${provider}/${model}`);
-      if (this.viewer !== v) return;
-      t.job = job;
-      t.busy = false;
-      this.pollTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v) return;
-      t.busy = false;
-      t.error = errText(err);
-    }
-    this.paintViewer();
-  }
-
-  /**
-   * 视口在整篇的 0–1 位置（D392 修订）：桥拿它决定先翻哪一节 —— 滚到中间点「译」，
-   * 就先翻你正在看的那节，而不是从头开始。量不出来（不能滚 / 太短）就返回 undefined。
-   */
-  private scrollRatio(box: HTMLElement | null): number | undefined {
-    if (!box) return undefined;
-    const span = box.scrollHeight - box.clientHeight;
-    if (span <= 4) return undefined;
-    return Math.min(1, Math.max(0, box.scrollTop / span));
-  }
-
-  /** 进度轮询：只刷条上的字；新的一节到了才重画（重画会重建 DOM，保住滚动位置）。 */
-  private pollTr(v: Viewer): void {
-    this.stopTrPoll(v);
-    const t = v.tr;
-    if (!t?.job || t.job.status !== "running") return;
-    const id = t.job.id;
-    const tick = async (): Promise<void> => {
-      if (this.viewer !== v || v.tr !== t) return;
-      try {
-        const { job } = await api.trJob(id);
-        if (this.viewer !== v || v.tr !== t) return;
-        const wasDone = t.job?.done ?? -1;
-        const wasStatus = t.job?.status;
-        t.job = job;
-        if (job.status === "running") {
-          if (job.done !== wasDone) await this.refreshTr(v);
-          else this.paintTrLive(v);
-          v.trTimer = window.setTimeout(() => void tick(), 1200);
-          return;
-        }
-        if (job.status === "done") t.msg = tr("翻完了，可以直接改译文");
-        else if (job.status === "error") t.error = job.error || tr("翻译失败了");
-        if (v.pane === "translate") await this.refreshTr(v);
-        else if (wasStatus === "running") this.paintViewer();
-      } catch (err: any) {
-        if (this.viewer !== v || v.tr !== t) return;
-        t.error = errText(err);
-        if (v.pane === "translate") this.paintViewer();
-      }
-    };
-    v.trTimer = window.setTimeout(() => void tick(), 700);
-  }
-
-  private stopTrPoll(v: Viewer): void {
-    if (v.trTimer == null) return;
-    window.clearTimeout(v.trTimer);
-    v.trTimer = null;
-  }
-
-  /** 只把进度那几行改掉：重画整块会把滚动位置和展开的东西都弄丢。 */
-  private paintTrLive(v: Viewer): void {
-    const t = v.tr;
-    const job = t?.job;
-    if (!t || !job) return;
-    const brief = v.body.querySelector(".tr-brief");
-    if (brief) {
-      brief.textContent = job.status === "running" ? tr("翻译中 {done}/{total}", { done: job.done, total: job.total || "?" }) : job.note || brief.textContent;
-    }
-    const note = v.body.querySelector(".tr-note");
-    const noteText = job.status === "running" ? trNote(job) : "";
-    if (note) {
-      note.textContent = noteText;
-      note.setAttribute("title", noteText);
-      (note as HTMLElement).hidden = !noteText;
-    }
-    const fill = v.body.querySelector<HTMLElement>(".tr-prog-fill");
-    if (fill && job.total) fill.style.width = `${Math.round((job.done / job.total) * 100)}%`;
-    const elapsed = v.body.querySelector(".tr-elapsed");
-    if (elapsed) elapsed.textContent = trElapsed(job);
-    // 队尾那句「还差几节 · 正在翻几块」也要跟着走，不然它停在起飞时那一刻的样子。
-    const pending = v.body.querySelector(".tr-pending-head");
-    if (pending && job.total) {
-      const left = Math.max(0, job.total - (t.doc?.sections.length ?? 0));
-      pending.textContent = trPendingHead(left, job.inflight ?? 0);
-    }
-  }
-
-  /** 重画时保住滚动位置：每翻完一节都会重画一遍。 */
-  private repaintKeepScroll(v: Viewer): void {
-    const y = v.body.scrollTop;
-    this.paintViewer();
-    v.body.scrollTop = y;
-  }
-
-  private async refreshTr(v: Viewer): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t) return;
-    try {
-      const res = await api.trDoc(v.sessionId, info.abs, t.lang);
-      if (this.viewer !== v || v.tr !== t) return;
-      t.doc = res.doc;
-      t.stale = res.stale;
-      if (res.job) t.job = res.job;
-    } catch {
-      /* 下一轮再试 */
-    }
-    if (v.pane === "translate") this.repaintKeepScroll(v);
-  }
-
-  /** 改译文只写缓存（`out`），不碰原文 —— 写回原文是另一颗按钮。 */
-  private async saveTr(v: Viewer, text: string): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t) return;
-    t.busy = true;
-    this.paintViewer();
-    try {
-      const { doc } = await api.trSave(v.sessionId, { path: info.abs, lang: t.lang, text });
-      if (this.viewer !== v || v.tr !== t) return;
-      t.doc = doc;
-      t.draft = null;
-      t.dirty = false;
-      t.editing = false;
-      t.error = "";
-      t.msg = tr("译文已保存（只改缓存，原文没动）");
-    } catch (err: any) {
-      if (this.viewer !== v || v.tr !== t) return;
-      t.error = errText(err);
-      t.busy = false;
-      this.paintViewer();
-      return;
-    }
-    t.busy = false;
-    this.paintViewer();
-  }
-
-  /** 同步回原文：先让桥算一遍（调模型把改动折回去），再把差异给人确认。 */
-  private async syncTr(v: Viewer): Promise<void> {
-    const info = v.info;
-    const t = v.tr;
-    if (!info || !t?.doc || t.busy) return;
-    t.busy = true;
-    t.error = "";
-    t.msg = tr("正在把改动折回原文…");
-    this.paintViewer();
-    try {
-      const res = await api.trSync(v.sessionId, { path: info.abs, lang: t.lang, provider: t.doc.provider, model: t.doc.model });
-      if (this.viewer !== v || v.tr !== t) return;
-      t.busy = false;
-      t.msg = "";
-      this.paintViewer();
-    // dialog-geom: 不装抓手 —— 窗由 review-sheet 自己接（这里只是把它挂上去）
-      openSyncReview(res, info.abs, () => void this.applyTr(v, res.id), (node) => this.overlay(node));
-    } catch (err: any) {
-      if (this.viewer !== v || v.tr !== t) return;
-      t.busy = false;
-      t.msg = "";
-      t.error = errText(err);
-      this.paintViewer();
-    }
-  }
-
-  private async applyTr(v: Viewer, id: string): Promise<void> {
-    const t = v.tr;
-    try {
-      const res = await api.trApply(id);
-      if (this.viewer !== v || !t) return;
-      t.error = "";
-      t.msg = tr("已写回原文，备份在 {p1}", { p1: res.backup });
-      if (v.info) v.info = { ...v.info, mtime: res.mtime, size: res.size };
-      // 原文变了：预览正文重新读一遍，译文缓存跟着重算 stale。
-      v.text = null;
-      await this.loadViewerText();
-      await this.refreshTr(v);
-    } catch (err: any) {
-      if (this.viewer !== v || !t) return;
-      t.error = errText(err);
-      this.paintViewer();
-    }
-  }
 
   /** 两三个选项的小弹窗，返回选中的 id（背景点击 / Esc 算 cancel）。 */
   private choose(title: string, buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[]): Promise<string> {
@@ -10094,22 +9810,6 @@ export class App {
     void done.then(() => this.flashSettings(tr("已复制"))).catch(() => this.flashSettings(tr("复制失败：手动选中它复制"), true));
   }
 
-  /** D91: one switch for both channels; the page in front never gets pinged anyway. */
-  /** D245: 记住翻译用的模型（存在桥的状态目录里，不进 settings.json）。 */
-  private rememberTrModel(model: string): void {
-    if (!model) return;
-    this.trModelPref = model;
-    void api
-      .trPrefs(model)
-      .then((res) => {
-        this.trModelPref = res.prefs.model;
-        this.trDefaultModel = res.defaultModel;
-      })
-      .catch(() => {
-        /* 记不住不影响这一次翻译 */
-      });
-  }
-
   /**
    * D245 / D392: 预览里的翻译默认用哪个模型。默认**跟随 pi 全局设置**里的 `defaultProvider` +
    * `defaultModel`（不再写死 copilot）；这里选过的会记住，存桥的本机偏好，不写 settings.json。
@@ -10135,14 +9835,14 @@ export class App {
     if (resolved) sel.value = resolved;
     else if (sel.options.length) sel.value = sel.options[0].value;
     sel.onchange = () => {
-      this.rememberTrModel(sel.value);
+      this.trPane.rememberTrModel(sel.value);
       this.flashSettings(tr("以后翻译默认用 {p1}", { p1: sel.options[sel.selectedIndex]?.textContent ?? sel.value }));
     };
     const reset = el("button", "btn", tr("恢复默认（{p1}）", { p1: fallback || "—" })) as HTMLButtonElement;
     reset.disabled = !fallback;
     reset.onclick = () => {
       if (!fallback) return;
-      this.rememberTrModel(fallback);
+      this.trPane.rememberTrModel(fallback);
       this.flashSettings(tr("已恢复默认模型"));
       this.paintSettings();
     };
@@ -17035,51 +16735,8 @@ function openSameOrigin(url: string): void {
   a.click();
 }
 
-type ViewerPane = "browse" | "preview" | "edit" | "translate";
-
-/** 预览里的翻译：和 2 MB 的手改上限不同，翻一份只到 512 KB（桥的 `MAX_TRANSLATE_BYTES`）。 */
-const MAX_TRANSLATE_BYTES = 512 * 1024;
-
 /** 浏览器里能改的上限；桥端 `preview.ts` 的 MAX_EDIT_BYTES 必须与它一致。 */
 const MAX_EDIT_BYTES = 2 * 1024 * 1024;
-
-interface Viewer {
-  root: HTMLElement;
-  head: HTMLElement;
-  body: HTMLElement;
-  sessionId: string;
-  path: string;
-  info: PreviewInfo | null;
-  error: string;
-  text: string | null;
-  mode: "render" | "source";
-  full: boolean;
-  /** 浏览（走目录）/ 预览（现有五种 kind）/ 编辑（文本写回，D50）。 */
-  pane: ViewerPane;
-  /** 编辑中的草稿；重绘时用它而不用磁盘上那份。 */
-  draft: string | null;
-  dirty: boolean;
-  /** 浏览态停在哪；下次打开接着来。 */
-  lastDir: string;
-  /** 409 冲突说明，有值就显示冲突条。 */
-  conflict: string | null;
-  /** 当前挂着的 html iframe；只看它发来的 postMessage（D63）。 */
-  frame: HTMLIFrameElement | null;
-  /** iframe 里**实际显示**的文件与它当初用哪个 token 取的。导航后两者都会变，
-   *  所以不能拿 v.info 现算（D63）。 */
-  framePath: string;
-  frameToken: string;
-  /** 外链 / 越界占位：这一格没法在应用里预览，只给个出口。 */
-  ext: { url: string; label: string } | null;
-  /** 回到一步 html 预览时要回放的滚动位置，等 iframe load 再发（D63）。 */
-  pendingScroll: number;
-  /** 这一份的翻译状态（D245）；没翻过是 null，换文件就丢。 */
-  tr: TrView | null;
-  /** 轮询翻译进度的定时器。 */
-  trTimer: number | null;
-  /** 从父弹层（Everything / 附件 / 产物 / 设置 / Jira 等）新打开浮窗时，历史栈里的入口下标；-1 表示非父层打开。 */
-  parentFloor: number;
-}
 
 /** 预览历史里的一步（D63）。`browseDir` 表示浏览态的某一个目录；`path` 为空且非浏览态表示「外链 / 越界」。 */
 interface VStep {
