@@ -3507,6 +3507,10 @@ body.row-resizing { cursor: ns-resize; user-select: none; }
 .term-tab.on { color: var(--text); background: var(--panel-2); border-color: var(--accent-dim); }
 .term-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
 .term-tab-x { flex: none; padding: 0 4px; border-radius: 4px; color: var(--faint); }
+.term-tab-admin-mark {
+  flex: none; padding: 0 5px; border-radius: 4px;
+  font-size: 10px; line-height: 16px; color: var(--warn); border: 1px solid currentColor;
+}
 .term-tab-x:hover { color: var(--danger); background: var(--danger-bg); }
 .term-new {
   flex: none; width: 22px; height: 22px; display: grid; place-items: center;

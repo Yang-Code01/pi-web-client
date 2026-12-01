@@ -9881,3 +9881,13 @@ if (stop >= 0) {
 「停泵之后又被 `finally` 拉起来」由该测试的 D 段钉住：新会话里连发三条，第一条用桩 pi 的 `STAY`（那一轮撑 800ms，回执窗口 300ms 落在这一轮中间 —— 超时那一刻 `running` 是真的），第二条 `HOLD` 压过窗口；断言第二条的 warn 落地 250ms 后第三条**还没**交给 pi，之后靠 `agent_settled` 那道真信号补上、且只补一次。把 `bridge/dist/sessions.js` 里 `!this.bootHold` 那道闸摘掉重跑，正好红在这条断言上。
 「命运未卜那条不能凭空消失」由同一测试的 E 段钉住：新会话里只裸发一条 `HOLD`（没有插话标记，`running` 为假），断言 warn 之后气泡是 `pending: "unconfirmed"`；再把这条会话的桩 pi 杀掉，断言同一个气泡转成 `failed`、文本还在 —— 这正是「从 `bootQueue` 掉出去、随后被 tail 读丢」的那个洞。把泵里 `next.unsure = true; this.bootQueue.unshift(next);` 与 `markUserPending(next.id, "unconfirmed")` 摘掉重跑，E 段两条断言全红（并多等 15 秒等一个永远不来的 `failed` 气泡）。
 
+
+## D489 终端「管理员」在网页里开标签，不再弹桌面窗口（用户 2026-12-01 截图：点「管理员」多出一个系统的 Administrator PowerShell，工作目录还是 system32，「不能在本工程里面管理」）
+
+**决定**：「管理员」发 `term.open { admin: true }`。桥（未提权）开一条一次性命名管道 `\.\pipe\pi-web-term-<随机>`，用 `Start-Process -Verb RunAs -WindowStyle Hidden` 拉起 `bridge/src/term-elevated-host.ts`（提权，只弹 UAC、不出控制台窗口）；中转进程连回管道、先报 token 握手，再自己用 node-pty 起 shell，输入输出按行 JSON 转发。桥把它当普通标签（`Terminals.openAdmin`），页面上标「管理员」徽标，沿用当前标签的 shell 与目录。
+
+**为什么**：Q-008 的结论「未提权的父进程接管不了提权子进程的控制台」仍然成立，但那只排除了「桥直接 spawn 提权 shell」；让提权的一方自己持有 ConPTY、只把字节流交回来，就绕开了这条限制（gsudo 同一思路）。管道断了中转进程杀掉 shell 自己退出，关标签 / 桥退出不留孤儿。UAC 点取消时启动器退出码 1223，立刻报错，不干等（超时上限 2 分钟）。
+
+**没变的**：右键「以管理员运行」脚本（`open.script`）仍是桌面窗口（`openConsole`）；旧页面发的 `term.elevate` 桥照旧接。
+
+**边界**：管道名与 token 只在启动时出现，同一用户的其他中等完整性进程理论上能抢先连 / 读命令行 —— UAC 本来就不是安全边界，这里不加更重的认证。守卫：`bridge/tests/term-elevated-unit.mjs`（不弹 UAC，换掉 launch 验协议 + 真跑一次去掉 RunAs 的启动脚本），`probes/round14-admin.mjs`（页面发 admin `term.open`、出现带徽标的标签、不再发 `term.elevate`）。
