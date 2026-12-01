@@ -22511,7 +22511,7 @@ export class App {
           insert.type = "button";
           insert.title = tr("把 /skill:{p1} 插到输入框", { p1: primary });
           insert.onclick = () => this.insertComposerCommand(`/skill:${primary} `);
-          const open = el("button", "wf-btn", tr("看方法")) as HTMLButtonElement;
+          const open = el("button", "wf-btn", tr("查看 skill 原文")) as HTMLButtonElement;
           open.type = "button";
           open.onclick = () => void this.openPreview(`skill:${primary}`);
           acts.append(insert, open);

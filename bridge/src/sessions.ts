@@ -1985,6 +1985,8 @@ export class Session extends EventEmitter {
           }
           const tool: ToolItem = {
             id: `live-tool:${call.id}`,
+            // 跟这条助手消息同一时刻：重放历史时工具条目也取所在消息的时间，工作流按时间窗归属产物要靠它。
+            ts,
             kind: "tool",
             toolCallId: String(call.id ?? ""),
             name: String(call.name ?? "tool"),

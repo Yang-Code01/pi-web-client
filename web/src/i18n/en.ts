@@ -4913,7 +4913,7 @@ export const en: Dict = {
   "测试先行": "Test first",
   "浏览器关、代码评审与工作流开": "Browser off; code review and workflow on",
   "浏览器默认关闭；隐藏当前页签会回到「需要你」。": "Browser is off by default; hiding the current tab falls back to “Needs you”.",
-  "看方法": "View method",
+  "查看 skill 原文": "View skill source",
   "自动 · {p1}": "Auto · {p1}",
   "设计接口": "Design the interface",
   "诊断": "Diagnose",

@@ -202,12 +202,28 @@ export function stepTranscript(items: readonly WorkflowToolLike[], window: StepW
   return rows.slice(-limit);
 }
 
+/**
+ * 旧桥实时推来的工具条目不带 ts（会话没重新载入时一直如此），按时间窗归属时会整批漏掉。
+ * 条目本来就按时间顺序排：缺 ts 的沿用前一条有 ts 的（通常就是发起它的那条助手消息）。
+ */
+export function inheritTs<T extends WorkflowToolLike>(items: readonly T[]): T[] {
+  let last: number | string | undefined;
+  return items.map((item) => {
+    if (toMs(item.ts) > 0) {
+      last = item.ts;
+      return item;
+    }
+    return last === undefined ? item : { ...item, ts: last };
+  });
+}
+
 export function stepBundle(
-  items: readonly WorkflowToolLike[],
+  raw: readonly WorkflowToolLike[],
   steps: readonly StepProgress[],
   index: number,
   now: number,
 ): StepBundle {
+  const items = inheritTs(raw);
   const window = stepTimeWindow(steps, index, now);
   return {
     window,

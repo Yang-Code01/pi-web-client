@@ -85,3 +85,19 @@ test("bundle 汇总，缺证据时全空", () => {
   const empty = stepBundle(items, steps, 2, 9000);
   assert.deepEqual(empty, { window: null, artifacts: [], links: [], commands: [], transcript: [] });
 });
+
+test("实时推来的工具条目没有 ts：沿用前一条，不整批漏掉（prototype 步无文件的 bug）", () => {
+  const live = [
+    { kind: "user", ts: "1970-01-01T00:00:01.000Z", text: "/skill:prototype" },
+    { kind: "assistant", ts: "1970-01-01T00:00:01.100Z", text: "先做逻辑原型。" },
+    { kind: "tool", name: "write", args: { path: "web/proto/logic.html" } },
+    { kind: "tool", name: "edit", args: { path: "web/proto/logic.html" } },
+    { kind: "assistant", ts: "1970-01-01T00:00:02.500Z", text: "下一步写规格。" },
+  ];
+  const liveSteps = [
+    { step: { id: "prototype" }, done: true, auto: true, manual: null, evidenceFrom: 1000, evidenceTs: 1000, optional: true },
+    { step: { id: "spec" }, done: false, auto: false, manual: null, optional: false },
+  ];
+  const bundle = stepBundle(live, liveSteps, 0, 9000);
+  assert.deepEqual(bundle.artifacts.map((art) => [art.path, art.tool]), [["web/proto/logic.html", "edit"]]);
+});
