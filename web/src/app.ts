@@ -77,7 +77,7 @@ import { stickMenu } from "./menuplace.ts";
 import { newerTunnel } from "./tunnel-snapshot.ts";
 import { WS_NAME_MAX, cleanDirPath, dirBaseName, dropBlocker, dropHint, hasRowMembership, wsCreateAction, wsNeighborsAfterDrop, workspaceDeleteReason, type DirResolution } from "./wsmanage.ts";
 import { moveTo } from "./drag.ts";
-import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PassphraseView, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
@@ -117,6 +117,7 @@ import { type Viewer, type ViewerPane } from "./viewer-state.ts";
 import { TranslatePane, type TranslateHost } from "./translate-pane.ts";
 import { MAX_EDIT_BYTES } from "./file-editor.ts";
 import { FileEditor, type FileEditorHost } from "./file-editor.ts";
+import { PassphrasePage, type PassphraseHost } from "./settings-passphrase.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -759,14 +760,24 @@ export class App {
    */
   private permDefaults: { cwd: string | null; mode: string; source: string; path: string | null; total: number } | null = null;
   private permDefaultsFor: string | null = null;
-  /** `#89` 口令页：桥报的那一份快照（null = 还没读到，或刚被别的页面改掉而作废）。 */
-  private passphraseView: PassphraseView | null = null;
-  /** 明文只写在 `••••••••` 和真值之间切，拷走值仍要过 `passphrase.get` 那道门。 */
-  private passphraseShown = false;
-  /** 输入框里的草稿；重画（回执、广播）不能把它抹掉。 */
-  private passphraseDraft = "";
-  /** 「随机生成一个」刚给的候选值（同一个字符串也在草稿里），用来让人先看清再保存。 */
-  private passphraseFresh: string | null = null;
+  /** settings-passphrase.ts */
+  private readonly passphrasePage = new PassphrasePage(this.hostPassphrasePage());
+
+  private hostPassphrasePage(): PassphraseHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      flashSettings: (...a) => this.flashSettings(...a),
+      get me() { return app.me; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      get stepUntil() { return app.stepUntil; },
+      sheetKind: () => this.sheetKind,
+      settingsTab: () => this.settingsTab,
+    };
+  }
+
   /** D120 / #77：`runtime.stats` 的最后一帧；null = 还没问过（「读取中…」）。 */
   private runtimeStats: RuntimeStats | null = null;
   /** D120 / #80：「全部休眠」的最后一次回执（null = 这次打开面板还没按过）。 */
@@ -1158,6 +1169,7 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
     this.msgRouter.add((msg) => this.review.handleMsg(msg));
     this.msgRouter.add((msg) => this.skillShop.handleMsg(msg));
@@ -2652,34 +2664,6 @@ export class App {
         if (this.sheetKind === "settings") this.paintSettings();
         break;
       }
-      // ---------------------------------------------------------------- 口令（#89）
-      case "passphrase":
-        this.passphraseView = { value: typeof msg.value === "string" ? msg.value : null, dir: String(msg.dir ?? "") };
-        this.passphraseShown = false;
-        if (msg.saved === true) {
-          this.passphraseDraft = "";
-          this.passphraseFresh = null;
-          // 已登录的设备不会被踢：cookie 用另一把 secret 签名，改口令只让旧口令进不来。
-          this.flashSettings(tr("已保存：旧口令立刻失效，已经登录的浏览器不用重新登录。"));
-        }
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") this.paintSettings();
-        break;
-      case "passphrase.suggest":
-        this.passphraseFresh = String(msg.value ?? "");
-        this.passphraseDraft = this.passphraseFresh;
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") this.paintSettings();
-        break;
-      case "passphrase.changed":
-        // 只收到「变了」：明文得按各自的 step-up 门槛重新取，不能从广播里白拿。
-        this.passphraseView = null;
-        if (this.sheetKind === "settings" && this.settingsTab === "passphrase") {
-          this.askPassphrase();
-          this.paintSettings();
-        }
-        break;
-      case "passphrase.error":
-        this.flashSettings(String(msg.message ?? tr("保存失败")), true);
-        break;
       case "attendance.reminder":
         this.showAttendanceReminder(String(msg.title ?? tr("加班申请提醒")), String(msg.body ?? ""), String(msg.tag ?? ""));
         break;
@@ -8765,7 +8749,7 @@ export class App {
       this.sleepAllReceipt = null;
       this.socket.send({ type: "runtime.stats" });
     }
-    if (tab === "passphrase") this.askPassphrase();
+    if (tab === "passphrase") this.passphrasePage.askPassphrase();
     const back = el("div", "st-back");
     // 根节点留着 .settings-sheet：styles.css 里 `.settings-sheet .settings-*` 那一段是各页 painter
     // 的样式，换壳只换容器。不加 .sheet —— `.sheet.settings-sheet` 会把宽度钉回 720px。
@@ -8883,7 +8867,7 @@ export class App {
           /* 读不到就按目录第一项显示 */
         });
     }
-    if (tab === "passphrase") this.askPassphrase();
+    if (tab === "passphrase") this.passphrasePage.askPassphrase();
     if (tab === "subagents") {
       // 进 tab 时把 settings.json 也重问一遍：路径与字段不能是开 panel 那一刻的旧值。
       this.socket.send({ type: "settings.get", scope: "global" });
@@ -8921,7 +8905,7 @@ export class App {
     const tab = this.settingsTab;
     if (tab === "trust") return this.paintTrust(pane);
     if (tab === "login") return this.paintLogin(pane);
-    if (tab === "passphrase") return this.paintPassphrase(pane);
+    if (tab === "passphrase") return this.passphrasePage.paintPassphrase(pane);
     if (tab === "ext") return this.paintExtSettings(pane);
     if (tab === "notify") return this.paintNotify(pane);
     if (tab === "preview") return this.paintPreviewSettings(pane);
@@ -9445,142 +9429,6 @@ export class App {
         onReload: () => this.requestSubagentsAcp(),
       },
     });
-  }
-
-  /**
-   * `#89`：读明文和写明文都过 `act()`（前端对公网的 step-up 门，D15）—— 公网只读会话能把
-   * 整个聊天看完，但不该看一眼就知道门锁的钥匙。本机 / 局域网 `act()` 直接跑，零摩擦。
-   */
-  private askPassphrase(): void {
-    this.act(() => this.socket.send({ type: "passphrase.get" }));
-  }
-
-  /**
-   * `#89` 口令页：看当前口令（默认遮住）+ 换一个。页上没有任何一条消息是「打开就自己发出去」
-   * 的，全部由打开 tab / 按按钮发起 —— 所以「读取中…」只是一帧，不是等一个永远不会回来的回答。
-   */
-  private paintPassphrase(body: HTMLElement): void {
-    const view = this.passphraseView;
-    if (!view) {
-      // 公网且窗口已过：写「读取中…」就是撒谎，给一颗按钮让人自己开门。
-      if (this.me.public && Date.now() >= this.stepUntil) {
-        body.append(el("div", "hint", tr("公网访问下，看口令明文要先验一次口令。")));
-        const open = el("button", "btn", tr("再验一次口令")) as HTMLButtonElement;
-        open.onclick = () => this.askPassphrase();
-        const wrap = el("div", "passphrase-actions");
-        wrap.append(open);
-        body.append(wrap);
-      } else {
-        body.append(el("div", "empty", tr("读取中…")));
-      }
-      return;
-    }
-
-    const value = view.value;
-    body.append(
-      stCards([
-        { label: tr("口令文件"), value: value === null ? tr("读不到") : tr("在"), sub: "passphrase.txt", cls: value === null ? "warn" : "" },
-        { label: tr("访问方式"), value: this.me.public ? tr("公网") : tr("本机 / 局域网"), sub: this.me.public ? tr("看明文要先验一次") : tr("可直接查看") },
-      ]),
-    );
-    body.append(stSection(tr("口令"), view.dir));
-    const panel = el("div", "settings-panel");
-    body.append(panel);
-    const row = el("div", "settings-row");
-    row.append(el("span", "settings-label", tr("当前口令")));
-    const holder = el("div", "passphrase-now");
-    const shown = el("code", "passphrase-value mono", value === null ? tr("读不到 passphrase.txt") : this.passphraseShown ? value : "••••••••");
-    holder.append(shown);
-    // 读不到 passphrase.txt（比如手删了）时只给「换一个新的」这条路：没有值可显、也没有值可拷。
-    if (value !== null) {
-      const tools = el("div", "passphrase-tools");
-      const toggle = el("button", "btn ghost", this.passphraseShown ? tr("隐藏") : tr("显示")) as HTMLButtonElement;
-      toggle.onclick = () => {
-        this.passphraseShown = !this.passphraseShown;
-        this.paintSettings();
-      };
-      const copy = el("button", "btn ghost", tr("复制")) as HTMLButtonElement;
-      copy.onclick = () => this.copyPassphrase(value, shown);
-      tools.append(toggle, copy);
-      holder.append(tools);
-    }
-    holder.classList.add("settings-ctl");
-    row.append(holder);
-    panel.append(row);
-
-    const edit = el("label", "settings-row");
-    edit.append(el("span", "settings-label", tr("新口令")));
-    const input = el("input", "ns-input mono") as HTMLInputElement;
-    input.type = "password";
-    input.autocomplete = "new-password";
-    input.placeholder = tr("至少 4 个字符");
-    input.value = this.passphraseDraft;
-    input.oninput = () => (this.passphraseDraft = input.value);
-    edit.append(input);
-    panel.append(edit);
-
-    // 随机出来的值在输入框里是遮住的；这行让人先看清再决定保不保存。
-    if (this.passphraseFresh) {
-      const fresh = el("div", "settings-row");
-      fresh.append(el("span", "settings-label", tr("刚生成的")));
-      const box = el("div", "passphrase-now");
-      const code = el("code", "passphrase-value mono", this.passphraseFresh);
-      const copy = el("button", "btn ghost", tr("复制")) as HTMLButtonElement;
-      copy.onclick = () => this.copyPassphrase(this.passphraseFresh ?? "", code);
-      const tools = el("div", "passphrase-tools");
-      tools.append(copy);
-      box.append(code, tools);
-      box.classList.add("settings-ctl");
-      fresh.append(box);
-      panel.append(fresh);
-    }
-
-    const actions = el("div", "passphrase-actions");
-    const rnd = el("button", "btn ghost", tr("随机生成一个")) as HTMLButtonElement;
-    rnd.title = tr("只填进输入框：点保存才真的换掉口令。");
-    rnd.onclick = () => this.socket.send({ type: "passphrase.suggest" });
-    const save = el("button", "btn primary", tr("保存")) as HTMLButtonElement;
-    save.onclick = () => {
-      const next = this.passphraseDraft.trim();
-      // 与 `--passphrase` 同一个门槛（≥ 4），前端先卡一道，免得白跑一趟桥。
-      if (next.length < 4) {
-        this.flashSettings(tr("口令至少 4 个字符"), true);
-        input.focus();
-        return;
-      }
-      this.act(() => this.socket.send({ type: "passphrase.set", value: next }));
-    };
-    actions.append(rnd, save);
-    panel.append(actions);
-
-    body.append(
-      el(
-        "div",
-        "st-note",
-        tr("忘了口令：在终端里跑 {p1} --passphrase <新口令>。口令写在 {p2} 的 passphrase.txt。", {
-          p1: "node bridge/dist/index.js",
-          p2: view.dir,
-        }),
-      ),
-    );
-  }
-
-  /**
-   * `navigator.clipboard` 在局域网 http 地址下**不存在**，所以可选链要包住调用而不是属性；
-   * 拿不到剪贴板就退化成「选中让用户自己按 Ctrl+C」，绝不假报一句「已复制」。
-   */
-  private copyPassphrase(text: string, node: HTMLElement): void {
-    const done = navigator.clipboard?.writeText(text);
-    if (!done) {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-      this.flashSettings(tr("这台机器是 http 打开的，浏览器不给复制：已选中，按 Ctrl+C 拿走"));
-      return;
-    }
-    void done.then(() => this.flashSettings(tr("已复制"))).catch(() => this.flashSettings(tr("复制失败：手动选中它复制"), true));
   }
 
   /**
