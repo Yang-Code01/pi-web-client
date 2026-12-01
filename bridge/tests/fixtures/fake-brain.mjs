@@ -31,6 +31,14 @@ const stats = {
   deploy: null,
   pending: null,
   paused: false,
+  termOpened: null,
+  termOpenFailed: null,
+  termData: [],
+  termExits: [],
+  termListed: null,
+  termHistory: null,
+  termInput: null,
+  unknown: null,
 };
 
 const writeStats = () => {
@@ -102,6 +110,24 @@ const server = http.createServer((req, res) => {
   } else if (url.pathname === "/bye") {
     send({ t: "bye" });
     body = { ok: true };
+  } else if (url.pathname === "/term-open") {
+    // 开终端：壳那边的 Terminals 起一个真 shell，spec 整包透传（#815 会加 owner/ai/command）。
+    const specRaw = url.searchParams.get("spec");
+    const spec = specRaw ? JSON.parse(specRaw) : {};
+    send({ t: "term-open", rid: url.searchParams.get("rid") ?? "r-term", spec, admin: url.searchParams.get("admin") === "1" });
+    body = { ok: true };
+  } else if (url.pathname === "/term-input") {
+    send({ t: "term-input", id: url.searchParams.get("id"), data: url.searchParams.get("data") ?? "" });
+    body = { ok: true };
+  } else if (url.pathname === "/term-list") {
+    send({ t: "term-list", rid: "r-term-list" });
+    body = { ok: true };
+  } else if (url.pathname === "/term-history") {
+    send({ t: "term-history", rid: "r-term-h", id: url.searchParams.get("id") });
+    body = { ok: true };
+  } else if (url.pathname === "/term-close") {
+    send({ t: "term-close", id: url.searchParams.get("id") });
+    body = { ok: true };
   } else if (url.pathname === "/echo") {
     // 把壳转进来的头原样回显：测试靠它判断 x-pi-peer 是谁写的。
     body = { path: url.pathname, peer: req.headers["x-pi-peer"] ?? null, host: req.headers.host ?? null };
@@ -172,6 +198,27 @@ function handle(msg) {
       break;
     case "deploy-state":
       stats.deploy = msg;
+      break;
+    case "term-opened":
+      stats.termOpened = msg.opened;
+      break;
+    case "term-open-failed":
+      stats.termOpenFailed = String(msg.reason ?? "");
+      break;
+    case "term-data":
+      stats.termData.push(String(msg.data ?? ""));
+      break;
+    case "term-exit":
+      stats.termExits.push({ id: msg.id, code: msg.code });
+      break;
+    case "term-listed":
+      stats.termListed = { items: msg.items, shells: msg.shells };
+      break;
+    case "term-history-r":
+      stats.termHistory = { data: msg.data, meta: msg.meta };
+      break;
+    case "term-input":
+      stats.termInput = String(msg.data ?? "");
       break;
     case "shutdown":
       process.exit(0);

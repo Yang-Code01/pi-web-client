@@ -29,6 +29,8 @@ import { pageBefore } from "./history.ts";
 import type { StateFailure } from "./statefile.ts";
 import { writeLifecycle } from "./lifecycle.ts";
 import { Terminals, openConsole, openWithApp, revealInFileManager } from "./terminal.ts";
+import { RemoteTerminals, type TerminalsLike } from "./term-remote.ts";
+import { BrainLink, setBrainLink } from "./brainlink.ts";
 import { SessionManager, contextLogDir, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
@@ -48,7 +50,6 @@ import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
 import { APP_NAME, VERSION, ensureStateDirs, readJson, resetScratchDir, stateDirIsDefault, statePath, sessionsRootInfo } from "./paths.ts";
 import { BUILD_ID } from "./build-id.ts";
-import { BrainLink, setBrainLink } from "./brainlink.ts";
 import { removePidFile, writePidFile } from "./pidfile.ts";
 import { clipboardFiles, listDirPage, listDirs, makeDir, makeFile, statFiles, statPath } from "./dirs.ts";
 import { MAX_UPLOAD_BYTES, pruneUploads, removeUpload, saveUpload } from "./uploads.ts";
@@ -3191,10 +3192,16 @@ async function main(): Promise<void> {
   };
 
   // Terminals live in the bridge, not in a connection: a page reload re-attaches and replays output.
-  const terminals = new Terminals({
-    onData: (id, data) => broadcast({ type: "term.data", id, data }),
-    onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
-  });
+  // 有壳时（#813 A）真正起 shell 的是壳：脑只留一个遥控器（RemoteTerminals），换脑不丢终端。
+  const terminals: TerminalsLike = process.env.PI_HOST_LINK
+    ? new RemoteTerminals({
+        onData: (id, data) => broadcast({ type: "term.data", id, data }),
+        onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+      })
+    : new Terminals({
+        onData: (id, data) => broadcast({ type: "term.data", id, data }),
+        onExit: (id, code) => broadcast({ type: "term.exit", id, code }),
+      });
 
   sessions.on("ws", broadcast);
   /**
@@ -3515,7 +3522,7 @@ async function main(): Promise<void> {
               shell: msg.shell ? String(msg.shell) : undefined,
             };
             // 管理员标签：等 UAC 点完才有结果；提权的 shell 经管道转回来，跟普通标签一样在网页里用。
-            const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
+            const opened = await (msg.admin ? terminals.openAdmin(spec) : terminals.open(spec));
             if ("error" in opened) {
               send({ type: "term.error", message: opened.error });
               return;
@@ -3526,8 +3533,8 @@ async function main(): Promise<void> {
           }
           case "term.attach": {
             const id = String(msg.id ?? "");
-            const history = terminals.history(id);
-            const meta = terminals.describe(id);
+            const history = await terminals.history(id);
+            const meta = await terminals.describe(id);
             if (history === null || !meta) send({ type: "term.gone", id });
             else send({ type: "term.replay", id, data: history, ...meta });
             return;
@@ -3546,7 +3553,7 @@ async function main(): Promise<void> {
             return;
           }
           case "term.list": {
-            send({ type: "term.list", items: terminals.list(), shells: terminals.shells() });
+            send({ type: "term.list", items: await terminals.list(), shells: await terminals.shells() });
             return;
           }
           case "term.elevate":
@@ -5529,6 +5536,8 @@ async function main(): Promise<void> {
         const link = await BrainLink.connect(linkedPath);
         const welcome = await link.hello({ buildId: BUILD_ID, internalPort });
         setBrainLink(link);
+        // 终端推送改走新 link（#813 A）：换代之后壳发来的 term-data/term-exit 才到得了新脑。
+        if (terminals instanceof RemoteTerminals) terminals.reattach();
         if (welcome.publicPort) pagePort = welcome.publicPort;
         // 壳叫停：先收会话再退，子进程的生死本来就在壳手里。
         link.on("shutdown", () => void shutdown());
