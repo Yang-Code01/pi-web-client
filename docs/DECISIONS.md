@@ -9886,7 +9886,7 @@ if (stop >= 0) {
 
 - **合约是软的，不是闸。** 网页把当前工作流/步骤写成 per-session 的 `workflow/<sessionId>.json`；桥在 `prompt` / `answer` 前落盘，并在 `startLive` 时挂 `-e bridge/ext/workflow-guard.ts`，用 `PI_WEB_WORKFLOW_FILE` 指给它。扩展在 `before_agent_start` 往系统提示词注入 `pi-web-workflow` 段（路线、进度、当前步、下一步、纪律），在 `agent_before_settle` 发现「当前是 spec/tickets，但这一轮写过了 `web/src`、`bridge/src`、`web/tests`、`bridge/tests`、`probes` 下的文件」时，追加一条 `display:false` 的 custom_message 让模型续跑一次，要求回去补当前步或先说明跳过。**不 block 工具**：工作流是用户的路线，不是安全边界；用户明确说「先写代码」时仍要能走。
 - **每步一个独立详情弹窗。** `renderWorkflowPanel` 每步加「产物」；弹窗分四段：本步文件（按技能证据时间窗从 `ToolItem` 的 write/edit/multiedit 与 `open_preview` 归集，复用产物弹窗的行、改动与预览）、issue/PR 外链、本步命令与结果、窗口内助手摘要；底部「看全部产物」接回 `openArtifactsSheet`。时间窗从该步最早证据到下一步最早证据（最后一步到 now），没有证据就空态，不猜。
-- **主流程是带选择的路径，不是一张树图。** `WorkflowStep.next` + `WorkflowState.choices`；`workflowPath()` 沿选择走，`workflowProgress()` 只对选中路径算分母/当前步。分叉只在当前步露出来：拷问后可「原型 / 写规格 / 直接实现」，写规格后可「拆票 / 直接实现」，拆票后可「逐票实现 / 并行实现（implement-spec）」；选中项高亮，切回原路不丢已打的勾。另加 `matt-quick`（grill-me → implement → review → ship），覆盖「我只想快速拷问再实现」。
+- **主流程是带选择的路径，不是一张树图。** `WorkflowStep.next` + `WorkflowState.choices`；`workflowPath()` 沿选择走，`workflowProgress()` 只对选中路径算分母/当前步。分叉只在当前步露出来：拷问后可「原型 / 写规格 / 直接实现」，写规格后可「拆票 / 直接实现」，拆票后可「逐票实现 / 并行实现（implement-spec）」；选中项高亮，切回原路不丢已打的勾。另加 `matt-quick`（grill-me → implement → review → ship），覆盖「我只想快速拷问再实现」。`review` 步叫「评审与修复」而不是「代码评审」：`implement` / `implement-spec` 会自动调 `code-review`，所以这一步不要求再跑一次评审，只确认结论并修掉问题（普通 `implement` 的正文没有「修完再提交」，`implement-spec` 才明确修）。
 - **状态仍按会话存页面 `localStorage`**（`pi.workflow.<sessionId>` 的 selected / overrides / choices），不经过桥；桥只存当前轮的 hint，跨设备不同步。
 
 **为什么不是另外三种。**
