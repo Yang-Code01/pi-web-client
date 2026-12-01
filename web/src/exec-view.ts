@@ -504,3 +504,12 @@ export function execView(input: ExecViewInput): ExecViewModel {
     copilot: input.copilot ?? null,
   };
 }
+
+/** 右栏「执行」页里一个子会话（exec.child.*）的快照：App 收帧时写，执行页与浏览器页读。 */
+export interface ExecChildState {
+  items: Item[];
+  plan: ExecPlanSnapshot | null;
+  stats: ExecStatsSnapshot | null;
+  state: "running" | "done" | "failed";
+  pending: boolean;
+}
