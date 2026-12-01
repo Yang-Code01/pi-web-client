@@ -40,6 +40,7 @@ import { copilotFromEntries } from "./copilot-credits.ts";
 import { planReplayFromEntries, type PlanSnapshot } from "./execplan.ts";
 import { defaultPermission } from "./permissiondefault.ts";
 import { bumpSkillUsage } from "./skills.ts";
+import { deleteWorkflow, listWorkflows, saveWorkflow, workflowDir } from "./workflows.ts";
 import { describeStoreSkills, installSkill, installedSkills, previewSource, removeSkill, searchSkillStore } from "./skillstore.ts";
 import { Notifier } from "./notify.ts";
 import { diskReminders, type Reminder, type ReminderSettings } from "./reminders.ts";
@@ -3641,6 +3642,32 @@ async function main(): Promise<void> {
             (ws as any).watching = session.state.id;
             send(frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }));
             void session.refreshCopilot();
+            return;
+          }
+          case "workflows.list":
+          case "workflows.save":
+          case "workflows.delete": {
+            // 自定义工作流（D492）：项目那份跟着会话的目录走；会话没起来时用网页报的 cwd。
+            const sid = String(msg.sessionId ?? "");
+            const cwd = sessions.get(sid)?.state.cwd || (typeof msg.cwd === "string" && msg.cwd ? msg.cwd : null);
+            const scope = msg.scope === "global" ? "global" : "project";
+            let error: string | undefined;
+            let saved: string | undefined;
+            try {
+              if (msg.type === "workflows.save") saved = saveWorkflow(scope, cwd, msg.workflow).id;
+              else if (msg.type === "workflows.delete") deleteWorkflow(scope, cwd, msg.id);
+            } catch (err: any) {
+              error = String(err?.message ?? err);
+            }
+            send({
+              type: "workflows",
+              sessionId: sid || null,
+              global: listWorkflows(workflowDir("global", cwd)),
+              project: listWorkflows(workflowDir("project", cwd)),
+              hasProject: !!cwd,
+              ...(saved ? { saved, scope } : {}),
+              ...(error ? { error } : {}),
+            });
             return;
           }
           case "workflow.set": {

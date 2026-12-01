@@ -98,6 +98,13 @@ server.on("upgrade", (req, socket, head) => {
 });
 /** 页面发给桥的工作流 hint（workflow.set 与 prompt 携带的都记）：最后一份是什么。 */
 const HINTS = [];
+/** 自定义工作流（D492）：桥那边的两处存储，用内存假装。 */
+const STORE = { global: [], project: [] };
+const SAVES = [];
+const SKILLS = [
+  { name: "diagnose", description: "排查 bug", source: "user", uses: 3, lastUsed: 0, viewable: true },
+  { name: "tdd", description: "测试先行", source: "user", uses: 1, lastUsed: 0, viewable: true },
+];
 wss.on("connection", (ws) => {
   ws.on("message", (raw) => {
     let msg;
@@ -107,6 +114,20 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "workflow.set") HINTS.push(msg.workflow ?? null);
+    if (msg.type === "skills") {
+      ws.send(JSON.stringify({ type: "skills", sessionId: SESSION.id, commands: SKILLS }));
+    }
+    if (typeof msg.type === "string" && msg.type.startsWith("workflows.")) {
+      const scope = msg.scope === "global" ? "global" : "project";
+      const reply = { type: "workflows", sessionId: SESSION.id };
+      if (msg.type === "workflows.save" && msg.workflow) {
+        SAVES.push({ scope, workflow: msg.workflow });
+        STORE[scope] = [...STORE[scope].filter((w) => w.id !== msg.workflow.id), msg.workflow];
+        Object.assign(reply, { saved: msg.workflow.id, scope });
+      }
+      if (msg.type === "workflows.delete") STORE[scope] = STORE[scope].filter((w) => w.id !== msg.id);
+      ws.send(JSON.stringify({ ...reply, global: STORE.global, project: STORE.project, hasProject: true }));
+    }
     if (msg.type === "subscribe") {
       ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: ITEMS, approvals: APPROVALS, asks: [], budget: null }));
     }
@@ -226,6 +247,57 @@ try {
   await page.locator(".wf-graph-sheet").screenshot({ path: path.join(OUT, "workflow-graph.png") });
   await page.locator(".wf-graph-sheet .sheet-head .btn").click();
   await until(async () => (await page.locator(".wf-graph-sheet").count()) === 0, 8000, "graph sheet closed");
+
+  console.log("\n— 自定义工作流：在流程里插入 skill");
+  await page.locator('[data-act="wf-edit"]').click();
+  await page.waitForSelector(".wf-graph-sheet");
+  ok((await page.locator('.wf-graph-sheet [data-act="wf-mode-edit"][aria-checked="true"]').count()) === 1, "「编辑流程」直接进编辑模式");
+  ok((await page.locator(".wf-graph-sheet .wf-g-plus").count()) > 0, "连线上有「+」");
+  ok((await page.locator('.wf-graph-sheet [data-act="wf-save"]').isDisabled()), "没改动时保存是灰的");
+  await page.locator('.wf-graph-sheet [data-act="wf-plus-tickets>implement"]').click();
+  await page.waitForSelector(".wf-skill-menu");
+  await until(async () => (await page.locator(".wf-skill-menu .wf-skill-item.skill").count()) >= 2, 8000, "skill list");
+  await page.locator(".wf-skill-menu .wf-skill-search").fill("tdd");
+  await sleep(80);
+  ok((await page.locator(".wf-skill-menu .wf-skill-item.skill").count()) === 1, "搜索能筛 skill");
+  await page.locator(".wf-graph-sheet").screenshot({ path: path.join(OUT, "workflow-edit-menu.png") });
+  await page.locator(".wf-skill-menu .wf-skill-item.skill").first().click();
+  await sleep(120);
+  ok((await page.locator(".wf-skill-menu").count()) === 0, "选完菜单收起");
+  ok((await page.locator(".wf-graph-sheet .wf-g-node").count()) === 9, "多了一步");
+  const skillSel = await page.locator('.wf-graph-sheet [data-act="wf-ed-skill"]').inputValue();
+  ok(skillSel === "tdd", `新步选中、skill 是 tdd：${skillSel}`);
+  await page.locator('.wf-graph-sheet [data-act="wf-ed-label"]').fill("测试先行");
+  await page.locator('.wf-graph-sheet [data-act="wf-ed-label"]').blur();
+  ok((await page.locator('.wf-graph-sheet [data-act="wf-restore"]').count()) === 0, "内置还没存，不出现「还原内置」");
+  await page.locator(".wf-graph-sheet").screenshot({ path: path.join(OUT, "workflow-edit.png") });
+  const saveBtn = page.locator('.wf-graph-sheet [data-act="wf-save"]');
+  ok(!(await saveBtn.isDisabled()), "改动后保存可点");
+  await saveBtn.click();
+  await until(async () => SAVES.length === 1, 8000, "save frame");
+  const saved = SAVES[0].workflow;
+  ok(SAVES[0].scope === "project" && saved.id === "matt-main", `默认存到项目、覆盖内置 id：${SAVES[0].scope} ${saved.id}`);
+  const ins = saved.steps.find((s) => s.skill === "tdd");
+  const tk = saved.steps.find((s) => s.id === "tickets");
+  ok(!!ins && ins.label === "测试先行" && ins.next?.[0] === "implement", `新步在拆成票与实现之间：${JSON.stringify(ins)}`);
+  ok(tk?.next?.includes(ins?.id) && !tk?.next?.includes("implement"), `拆成票改指向新步：${JSON.stringify(tk?.next)}`);
+  await until(async () => (await page.locator('.wf-graph-sheet [data-act="wf-mode-view"][aria-checked="true"]').count()) === 1, 8000, "back to view");
+  ok((await page.locator(".wf-graph-sheet .wf-g-badge").innerText()).includes("已改"), "徽标变成「内置·已改」");
+  await page.locator(".wf-graph-sheet .sheet-head .btn").click();
+  await until(async () => (await page.locator(".wf-graph-sheet").count()) === 0, 8000, "graph sheet closed 2");
+  ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 8, "面板按改过的流程画（多出一步）");
+  const optText = await page.locator(".pane[data-region='queue'] .wf-picker select").evaluate((s) => s.options[s.selectedIndex].text);
+  ok(optText.includes("已改"), `选择器标出已改：${optText}`);
+
+  // 还原内置：删项目里的覆盖，回到 7 步
+  await page.locator('[data-act="wf-edit"]').click();
+  await page.waitForSelector('.wf-graph-sheet [data-act="wf-restore"]');
+  page.once("dialog", (d) => void d.accept());
+  await page.locator('.wf-graph-sheet [data-act="wf-restore"]').click();
+  await until(async () => STORE.project.length === 0, 8000, "restore");
+  await page.locator(".wf-graph-sheet .sheet-head .btn").click();
+  await until(async () => (await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7, 8000, "restored steps");
+  ok(true, "还原内置后回到 7 步");
   const count0 = (await page.locator(".pane[data-region='queue'] .wf-count").innerText()).trim();
   ok(count0.includes("2 / 6"), `自动证据算进进度：${count0}`);
   const cur0 = (await page.locator(".pane[data-region='queue'] .wf-step.cur .wf-title").innerText()).trim();
