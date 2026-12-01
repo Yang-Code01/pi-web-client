@@ -228,7 +228,12 @@ export class GamePanel {
   }
 
   async act(act: Record<string, unknown>, optimistic?: (snap: TableSnapshot) => void): Promise<void> {
-    if (!this.snap || this.busy) return;
+    if (!this.snap) return;
+    if (this.busy) {
+      // 上一次请求还没回来：别把这一下吞掉 —— 等它回来再发一次，服务端的 rev 兜住重复。
+      window.setTimeout(() => void this.act(act, optimistic), 120);
+      return;
+    }
     const { rev, roundId } = this.snap;
     const before = this.snap;
     if (optimistic) {
