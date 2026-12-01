@@ -23,6 +23,7 @@ import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
+import { validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -237,7 +238,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
   };
   const assertMixedPeerSupport = (peerId: string): void => {
     if (isGroupId(peerId)) return;
-    if (!discovery.byId(peerId)?.capabilities.includes("mixed-message-v1")) {
+    const peer = discovery.byId(peerId);
+    // 离线时根本拿不到对方的能力声明：别说成「对方不支持」，那会让人去催对方升级。
+    if (!peer) throw new Error("对方不在线；带附件的混合消息要对方在线时发送（消息和附件已保留）");
+    if (!peer.capabilities.includes("mixed-message-v1")) {
       throw new Error("对方尚不支持混合消息；升级后可发送（消息和附件已保留）");
     }
   };
@@ -755,12 +759,21 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           if (!Array.isArray(body?.parts)) throw new Error("混合内容格式无效");
           const peerId = String(body?.peer ?? "");
           assertMixedPeerSupport(peerId);
+          // 先把所有附件验一遍再开始传：第二个文件不对时，第一个不该已经在后台传给对方。
+          const sizes: number[] = [];
+          for (const part of body.parts) {
+            if (part?.kind !== "file" || typeof part.path !== "string") continue;
+            const stat = part.path ? fs.statSync(part.path, { throwIfNoEntry: false }) : undefined;
+            if (!stat?.isFile()) throw new Error("附件不是有效文件");
+            sizes.push(stat.size);
+          }
+          for (const part of body.parts) if (part?.kind === "file" && typeof part.file?.size === "number") sizes.push(part.file.size);
+          validateMixedAttachmentSizes(sizes);
           const parts = [];
           for (const part of body.parts) {
             if (part?.kind === "file" && typeof part.path === "string") {
-              const filePath = part.path;
-              if (!filePath || !fs.statSync(filePath).isFile()) throw new Error("附件不是有效文件");
-              parts.push(await files.sendMixedAttachment(peerId, filePath, String(part.name ?? path.basename(filePath))));
+              // 只登记并在后台传，立刻返回：桥等这个请求只有 4 秒。
+              parts.push(files.sendMixedAttachment(peerId, part.path, String(part.name ?? path.basename(part.path))));
             } else {
               parts.push(part);
             }
@@ -950,7 +963,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         fs.writeFileSync(tmp, data);
         if (mixed) {
           try {
-            return json(res, 200, await files.sendMixedAttachment(peerId, tmp, name, { keepLocalCopy: true }));
+            return json(res, 200, files.sendMixedAttachment(peerId, tmp, name, { keepLocalCopy: true }));
           } finally {
             fs.rmSync(tmp, { force: true });
           }
@@ -1006,7 +1019,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const id = String(body?.id ?? "");
         try {
           assertMixedPeerSupport(peerId);
-          return json(res, 200, await files.retryMixedAttachment(peerId, id));
+          return json(res, 200, files.retryMixedAttachment(peerId, id));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }

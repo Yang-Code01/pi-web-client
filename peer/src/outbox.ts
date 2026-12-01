@@ -144,6 +144,15 @@ export class Outbox {
     return true;
   }
 
+  /** 混合消息的附件刚就绪：把排队中的混合消息所在的队列提前到现在重试，别让它退避到一分钟后。 */
+  nudgeKind(kind: Queued["kind"]): void {
+    const peers = new Set(this.items.filter((item) => item.kind === kind).map((item) => item.peerId));
+    if (!peers.size) return;
+    for (const other of this.items) if (peers.has(other.peerId)) other.nextAt = 0;
+    this.save();
+    void this.flush();
+  }
+
   pending(): Queued[] {
     return [...this.items];
   }

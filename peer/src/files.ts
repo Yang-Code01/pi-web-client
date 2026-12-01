@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
-import { statePath } from "./config.ts";
+import { statePath, writeJson } from "./config.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
@@ -179,7 +179,24 @@ export interface FileResult {
  * 历史里只有一张卡片，文件本体不动。
  */
 type Stored = Record<string, { path: string; name: string; size: number; mime: string }>;
-type PendingMixedFile = { id: string; thread: string; path: string; name: string; size: number; sha256: string; peers: string[] };
+type PendingMixedFile = {
+  id: string;
+  thread: string;
+  path: string;
+  name: string;
+  size: number;
+  sha256: string;
+  peers: string[];
+  /** 进补投队列的时间；超过 `MIXED_PENDING_MS` 就放弃。 */
+  at: number;
+  /** 按收件人记的失败次数与下次可试时间（退避）。 */
+  tries?: Record<string, number>;
+  nextAt?: Record<string, number>;
+};
+
+/** 群混合附件补投的期限，与 outbox 的 24 小时对齐。 */
+const MIXED_PENDING_MS = 24 * 3600_000;
+const MIXED_RETRY_MAX_MS = 10 * 60_000;
 
 export class Files {
   private tokens = new Map<string, Waiting>();
@@ -237,7 +254,11 @@ export class Files {
       if (!Array.isArray(rows)) return;
       for (const row of rows) {
         if (row && typeof row.id === "string" && typeof row.thread === "string" && typeof row.path === "string" && Array.isArray(row.peers)) {
-          this.mixedPending.set(row.id, { ...row, peers: row.peers.filter((peer): peer is string => typeof peer === "string") });
+          this.mixedPending.set(row.id, {
+            ...row,
+            peers: row.peers.filter((peer): peer is string => typeof peer === "string"),
+            at: Number.isFinite(row.at) ? row.at : Date.now(),
+          });
         }
       }
     } catch {
@@ -247,36 +268,68 @@ export class Files {
 
   private saveMixedPending(): void {
     try {
-      fs.writeFileSync(this.mixedPendingFile(), JSON.stringify([...this.mixedPending.values()]));
+      writeJson(this.mixedPendingFile(), [...this.mixedPending.values()]);
     } catch (err) {
       this.ctx.log(`混合附件补投队列写不进去：${(err as Error).message}`);
     }
   }
 
+  /**
+   * 这些附件对这个收件人还没就绪：还在传，或者在群补投队列里等他。
+   * outbox 据此挡住混合消息，避免对方先收到一条「附件不存在」的消息。
+   */
   mixedPendingFor(peerId: string, fileIds: string[]): boolean {
-    return fileIds.some((id) => this.mixedPending.get(id)?.peers.includes(peerId));
+    return fileIds.some((id) => {
+      const transfer = this.transfers.get(id);
+      if (transfer?.direction === "out" && transfer.status === "sending") return true;
+      return this.mixedPending.get(id)?.peers.includes(peerId) ?? false;
+    });
   }
 
   private async flushMixedPending(): Promise<void> {
     if (this.flushingMixed || !this.mixedPending.size) return;
     this.flushingMixed = true;
+    let delivered = false;
     try {
+      const now = Date.now();
       for (const pending of this.mixedPending.values()) {
+        // 和 outbox 同一个期限：消息 24 小时没送到就算失败，附件不该比它活得久。
+        if (now - pending.at > MIXED_PENDING_MS || !fs.existsSync(pending.path)) {
+          this.ctx.log(`混合附件 ${pending.name} 放弃补投（${pending.peers.length} 人未收到）：${fs.existsSync(pending.path) ? "超过 24 小时" : "原文件不见了"}`);
+          pending.peers = [];
+        }
         for (const peerId of [...pending.peers]) {
-          const peer = this.ctx.discovery.byId(peerId);
-          if (!peer || !fs.existsSync(pending.path)) continue;
-          try {
-            await this.push(peer, pending.path, pending.name, pending.id, pending.size, pending.sha256, pending.thread, true);
-            pending.peers = pending.peers.filter((id) => id !== peerId);
-          } catch (err) {
-            this.ctx.log(`混合附件 ${pending.name} → ${peer.nickname} 补投失败：${(err as Error).message}`);
-          }
+          if (await this.pushPending(pending, peerId, now)) delivered = true;
         }
         if (!pending.peers.length) this.mixedPending.delete(pending.id);
       }
       this.saveMixedPending();
     } finally {
       this.flushingMixed = false;
+      if (delivered) this.mixedReady();
+    }
+  }
+
+  /** 把一个待补投附件推给一个成员；推成返回 true。对方不在线 / 还在退避就跳过。 */
+  private async pushPending(pending: PendingMixedFile, peerId: string, now: number): Promise<boolean> {
+    const peer = this.ctx.discovery.byId(peerId);
+    if (!peer || now < (pending.nextAt?.[peerId] ?? 0)) return false;
+    try {
+      await this.push(peer, pending.path, pending.name, pending.id, pending.size, pending.sha256, pending.thread, true);
+      pending.peers = pending.peers.filter((id) => id !== peerId);
+      if (pending.nextAt) delete pending.nextAt[peerId];
+      return true;
+    } catch (err) {
+      // 推不过去的人退避（5 秒起翻倍，最多 10 分钟），不然每 5 秒重推整个文件、刷一行日志。
+      const tries = pending.tries ?? {};
+      const nextAt = pending.nextAt ?? {};
+      pending.tries = tries;
+      pending.nextAt = nextAt;
+      const n = (tries[peerId] ?? 0) + 1;
+      tries[peerId] = n;
+      nextAt[peerId] = Date.now() + Math.min(MIXED_RETRY_MAX_MS, 5_000 * 2 ** Math.min(n - 1, 7));
+      this.ctx.log(`混合附件 ${pending.name} → ${peer.nickname} 补投失败（第 ${n} 次）：${(err as Error).message}`);
+      return false;
     }
   }
 
@@ -493,7 +546,6 @@ export class Files {
    */
   async send(peerId: string, localPath: string, name: string, options: { mixed?: boolean } = {}): Promise<{ ok: true; id: string }> {
     const stat = fs.statSync(localPath);
-    validateMixedAttachmentSizes([stat.size]);
     const id = uuidv7();
     // 自己发的也要能被「预览 / 打开」找到：索引里指向原路径（不是副本，用户挪了就是挪了）。
     this.stored[id] = { path: localPath, name, size: stat.size, mime: mimeOf(name) };
@@ -516,12 +568,16 @@ export class Files {
     return { ok: true, id };
   }
 
-  async sendMixedAttachment(
+  /**
+   * 混合消息的附件：登记传输后**立刻返回**消息片段，字节在后台传（桥到 peer 的请求只等 4 秒）。
+   * 消息本身由 outbox 投递，`mixedPendingFor` 在附件传完前把它挡住，所以对方不会先看到缺图的消息。
+   */
+  sendMixedAttachment(
     peerId: string,
     localPath: string,
     name: string,
     options: { keepLocalCopy?: boolean } = {},
-  ): Promise<Extract<import("./history.ts").MixedPart, { kind: "file" }>> {
+  ): Extract<import("./history.ts").MixedPart, { kind: "file" }> {
     const stat = fs.statSync(localPath);
     validateMixedAttachmentSizes([stat.size]);
     const id = uuidv7();
@@ -534,17 +590,29 @@ export class Files {
       id, peerId, ...(isGroupId(peerId) ? { thread: peerId } : {}), direction: "out", name,
       size: stat.size, bytes: 0, status: "sending", at: Date.now(),
     });
-    try {
-      await this.run(peerId, transferPath, name, id, stat.size, true);
-    } catch (err) {
-      this.fail(id, (err as Error).message);
-      this.ctx.log(`混合附件 ${name} 发送失败，可单独重试：${(err as Error).message}`);
-    }
+    this.runMixed(peerId, transferPath, name, id, stat.size);
     const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(transferPath) : null;
-    return { kind: "file", fileId: id, file: { name, size: stat.size, mime, sha256: await this.sha256(transferPath), ...(dims ? { w: dims.w, h: dims.h } : {}) } };
+    return { kind: "file", fileId: id, file: { name, size: stat.size, mime, ...(dims ? { w: dims.w, h: dims.h } : {}) } };
   }
 
-  async retryMixedAttachment(peerId: string, id: string): Promise<{ ok: true; id: string }> {
+  /** 后台跑一次混合附件传输；成败都通知 outbox 重看被挡住的混合消息。 */
+  private runMixed(peerId: string, localPath: string, name: string, id: string, size: number): void {
+    void this.run(peerId, localPath, name, id, size, true)
+      .catch((err: Error) => {
+        this.fail(id, err.message);
+        this.ctx.log(`混合附件 ${name} 发送失败，可单独重试：${err.message}`);
+      })
+      .finally(() => this.mixedReady());
+  }
+
+  private mixedReady: () => void = () => {};
+
+  /** 附件传完（或失败）时的回调：index.ts 用它让 outbox 立刻重试被挡住的混合消息。 */
+  onMixedReady(cb: () => void): void {
+    this.mixedReady = cb;
+  }
+
+  retryMixedAttachment(peerId: string, id: string): { ok: true; id: string } {
     const stored = this.stored[id];
     const transfer = this.transfers.get(id);
     if (!stored || !transfer || transfer.direction !== "out" || transfer.peerId !== peerId) throw new Error("找不到可重试的混合附件");
@@ -555,13 +623,8 @@ export class Files {
     transfer.status = "sending";
     transfer.error = undefined;
     transfer.bytes = 0;
-    try {
-      await this.run(peerId, stored.path, stored.name, id, stat.size, true);
-      return { ok: true, id };
-    } catch (err) {
-      this.fail(id, (err as Error).message);
-      throw err;
-    }
+    this.runMixed(peerId, stored.path, stored.name, id, stat.size);
+    return { ok: true, id };
   }
 
   private async run(threadId: string, localPath: string, name: string, id: string, size: number, mixed = false): Promise<void> {
@@ -603,7 +666,7 @@ export class Files {
       }
     }
     if (group && mixed && pendingPeers.length) {
-      this.mixedPending.set(id, { id, thread: threadId, path: localPath, name, size, sha256, peers: [...new Set(pendingPeers)] });
+      this.mixedPending.set(id, { id, thread: threadId, path: localPath, name, size, sha256, peers: [...new Set(pendingPeers)], at: Date.now() });
       this.saveMixedPending();
     }
     if (!sent && !(group && mixed && pendingPeers.length)) throw new Error(lastError || "群里没有在线的人");
