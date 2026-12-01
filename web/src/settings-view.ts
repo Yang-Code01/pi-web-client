@@ -11,3 +11,7 @@ export interface SettingsView {
   /** pi's own defaults, dotted keys — the bridge reads them from the installed pi package. */
   defaults?: Record<string, unknown>;
 }
+
+export const SETTINGS_TABS = ["global", "project", "trust", "login", "passphrase", "ext", "subagents", "notify", "preview", "runtime", "changelog", "whatsnew"] as const;
+
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
