@@ -156,8 +156,12 @@ function gitReason(result, timeoutMs = 0) {
   return String(result.stderr || result.stdout || result.error?.message || "无输出").trim().slice(0, 300);
 }
 
-function changedFiles() {
-  const dirty = String(git(["status", "--porcelain", "--untracked-files=normal"]).stdout ?? "").trim();
+/**
+ * 工作区改动。`untracked: false` 只看已跟踪文件 —— 暂存只收这些（`stashPush` 不带 `-u`，D497），
+ * 「要不要暂存」与「暂存干净了没有」都必须按同一口径判断，否则一个未跟踪文件就让 --stash 稳定失败。
+ */
+function changedFiles({ untracked = true } = {}) {
+  const dirty = String(git(["status", "--porcelain", `--untracked-files=${untracked ? "normal" : "no"}`]).stdout ?? "").trim();
   return dirty ? dirty.split(/\r?\n/).map((l) => l.slice(3).trim()).filter(Boolean) : [];
 }
 
@@ -632,7 +636,9 @@ async function main() {
   }
 
   // 暂存放在拉取与短路之后：目标就是当前产物时，这一步也一起省掉。
-  if (files.length) {
+  // 只有未跟踪文件时不暂存：stash 不收它们，push 会是空操作（再去找 stash 就找不到）。
+  const tracked = changedFiles({ untracked: false });
+  if (tracked.length) {
     const msg = `hotdeploy-${process.pid}-${Date.now().toString(36)}`;
     const pushed = stashPush(REPO, msg);
     if (!pushed.ok) {
@@ -647,11 +653,11 @@ async function main() {
     state.stash = msg;
     state.stashRestored = false;
     writeState({});
-    const left = changedFiles();
+    const left = changedFiles({ untracked: false });
     if (left.length) {
       failAfterStash(1, "stash-failed", null, `git stash 后工作区仍有改动（${changedLabel(left)}）`);
     }
-    log(`已暂存 ${files.length} 个改动：${msg}`);
+    log(`已暂存 ${tracked.length} 个改动：${msg}`);
   }
 
   if (localBranch(BRANCH)) {

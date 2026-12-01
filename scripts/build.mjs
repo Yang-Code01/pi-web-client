@@ -20,6 +20,7 @@
  */
 import { spawn } from "node:child_process";
 import { execFileSync } from "node:child_process";
+import { discardStage, promoteDist } from "../web/scripts/promote-dist.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -74,7 +75,8 @@ function shortSha() {
 
 const sha = shortSha();
 const id = `${sha}-${Date.now().toString(36)}`;
-const env = { ...process.env, PI_BUILD_ID: id };
+// web 只编到 dist.next，等所有包都过了才在下面换上（见 web/scripts/promote-dist.mjs）。
+const env = { ...process.env, PI_BUILD_ID: id, PI_WEB_DEFER_PROMOTE: "1" };
 
 /**
  * pull 之后子包的依赖变了、但没跑 `npm install`：不挡的话 tsc / vite 只会报一句
@@ -116,9 +118,12 @@ if (targets.length < PACKAGES.length) console.log(`只编 ${targets.join(" / ")}
 const codes = await Promise.all(targets.map((pkg) => npm(pkg, env)));
 const failed = targets.filter((_, i) => codes[i] !== 0);
 if (failed.length) {
+  // 并行时别的包挂了，web 可能已经编好：别换上去，旧脑会直接从磁盘把新页面发出去。
+  if (targets.includes("web")) discardStage();
   console.error(`✗ 构建失败：${failed.join(" / ")}`);
   process.exit(codes.find((code) => code) ?? 1);
 }
+if (targets.includes("web")) promoteDist();
 
 // 写在 tsc 之后：tsc 不清理 dist，但 build-id 必须描述这次产物。
 // 只编 web/peer 时也要写：热部署靠它知道「正在跑的是哪个提交」。

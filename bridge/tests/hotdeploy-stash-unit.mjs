@@ -122,9 +122,48 @@ function makeRepo() {
     encoding: "utf8",
   });
   assert.notEqual(run.status, 0, "build 失败时 worker 必须报错");
+  // 必须真的走到编译那一步：工作区里有未跟踪文件时，stash 后的校验不能把它们当成「没暂存干净」。
+  const state = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
+  assert.equal(state.result, "build-failed", `应该挂在编译，实际是 ${state.result}：${state.error}`);
   assert.equal(read(repo, "tracked.txt"), "base\nlocal\n", "失败后 tracked 改动要恢复");
   assert.equal(read(repo, "new.txt"), "untracked\n", "失败后未跟踪文件要恢复");
   assert.equal(git(repo, "stash", "list"), "", "失败恢复后不应留下本轮 stash");
+
+  fs.rmSync(repo, { recursive: true, force: true });
+  fs.rmSync(remote, { recursive: true, force: true });
+}
+
+// ------------------------------------------------- ③b 只有未跟踪文件：不暂存，也不能因此卡在 stash
+{
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "hotdeploy-worker-untracked-"));
+  const remote = `${repo}-remote.git`;
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "hotdeploy@example.test");
+  git(repo, "config", "user.name", "hotdeploy test");
+  git(repo, "config", "core.autocrlf", "false");
+  fs.mkdirSync(path.join(repo, "bridge"));
+  write(repo, "bridge/package.json", JSON.stringify({ name: "fake-bridge", private: true }));
+  write(repo, "build.mjs", "process.exit(1);\n");
+  write(repo, "package.json", JSON.stringify({ name: "fake", private: true, scripts: { build: "node build.mjs" } }));
+  write(repo, ".gitignore", ".scratch/\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "base");
+  fs.mkdirSync(remote, { recursive: true });
+  git(remote, "init", "-q", "--bare");
+  git(repo, "remote", "add", "origin", remote);
+  git(repo, "push", "-q", "-u", "origin", "main");
+
+  write(repo, "model.bin", "pretend-1.6GB\n");
+  const worker = fileURLToPath(new URL("../../scripts/hotdeploy.mjs", import.meta.url));
+  spawnSync(process.execPath, [worker, "--dir", repo, "--branch", "main", "--port", "65531", "--stash"], {
+    cwd: path.resolve(path.dirname(worker), ".."),
+    encoding: "utf8",
+  });
+  const state = JSON.parse(read(repo, ".scratch/hot-deploy/state.json"));
+  assert.equal(state.result, "build-failed", `应该走到编译，实际是 ${state.result}：${state.error}`);
+  assert.ok(!state.stash, "只有未跟踪文件时不该造 stash");
+  assert.equal(git(repo, "stash", "list"), "");
+  assert.equal(read(repo, "model.bin"), "pretend-1.6GB\n", "未跟踪文件原地不动");
 
   fs.rmSync(repo, { recursive: true, force: true });
   fs.rmSync(remote, { recursive: true, force: true });

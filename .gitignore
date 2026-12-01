@@ -34,3 +34,7 @@ desktop.ini
 
 # fast-anything 的扫描/录制产物（cpuprofile、state.json、ports 的 target 等）
 .fast/*
+
+# web 构建先写 dist.next、过了门禁才换成 dist（web/scripts/promote-dist.mjs）
+web/dist.next/
+web/dist.old/

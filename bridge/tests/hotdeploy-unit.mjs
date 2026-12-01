@@ -362,6 +362,18 @@ const buildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "scr
 assert.ok(/targets\.includes\("web"\) \? id : previousWebId\(\)/.test(buildSrc), "没编 web 时 webId 沿用上一份");
 const indexSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
 assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
+// 并行编译不能让没过门禁的页面先上线：桥直接从磁盘的 web/dist 给页面。
+const webBuildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "scripts", "build.mjs"), "utf8");
+assert.ok(/"--outDir", STAGE/.test(webBuildSrc), "vite 要编到 dist.next，不能直接写 dist");
+assert.ok(
+  webBuildSrc.indexOf("if (tsc || vite)") > 0 && webBuildSrc.indexOf("if (tsc || vite)") < webBuildSrc.indexOf("promoteDist()"),
+  "tsc / vite 任一失败都在换上去之前退出",
+);
+assert.ok(/PI_WEB_DEFER_PROMOTE: "1"/.test(buildSrc), "根构建要让 web 先不换");
+assert.ok(
+  buildSrc.indexOf("if (failed.length)") > 0 && buildSrc.indexOf("if (failed.length)") < buildSrc.indexOf("promoteDist()"),
+  "根构建要等所有包都过了再换 web/dist",
+);
 const appSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "src", "app.ts"), "utf8");
 assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSrc), "页面先看 webBuildId");
 
