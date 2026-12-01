@@ -9995,3 +9995,29 @@ if (stop >= 0) {
 **为什么。** 用户要「管理员不用每次确认」，又不想授权无限期挂着（spec #812）。授权粒度选会话：跨会话共用中转等于一个会话替另一个会话提权。
 
 **验证。** `npm run test:term-admin`（`bridge/tests/term-admin-broker-unit.mjs`，6 过，不弹 UAC：launch 换成不提权起中转并计数）：没授权不 launch；授权后两条命令只 launch 一次、输出/退出码对、标签 admin+ai；别的会话仍要授权；kill 不作废、dropAdmin 让中转退出；空闲超时后重新授权重新 launch；命令在跑不作废；UAC 取消。回归 `test:term-elevated` 7、`test:term-api` 6、`host-term-e2e`、`term-run-bridge`、`test:spawn-hidden`、bridge typecheck 全绿。**未验证**：真 UAC 点「是」后提权中转连回管道（需人工在测试环境点一次）；壳模式下管理员 AI 命令的端到端。
+
+## D497 热部署提速：没变化就别编译，改了哪个包只编哪个包（用户 2026-12-01「热部署十分耗时，有没有优化方案」）
+
+**决定**：热部署（`scripts/hotdeploy.mjs` + `scripts/hotdeploy-git.mjs` + `scripts/build.mjs`）三段一起改。
+
+- **stash 只存已跟踪改动**：`stashPush` 去掉 `--include-untracked`。主检出根下有 `ggml-large-v3-turbo.bin`（1.6GB）、`ggml-base.bin`（148MB）这类不归 git 管的大文件，`git stash push -u` 每次都把它们搬进对象库再搬回来（实测 13s 存 + 14s 取）。**未跟踪文件不参与 switch 的检查**：真正挡住 checkout 的未跟踪文件还是照老规矩报 `switch-failed`，不冒险。
+- **fetch 路线记忆**：成功的路线（`direct` / `proxy <url>` / `ssh`）记进 `.scratch/hot-deploy/route.json`，下一轮 `orderCandidates()` 先试它。直连上限 20s → **4s**（`FETCH_DIRECT_TIMEOUT_MS`），只有重试轮才用 `FETCH_DIRECT_TIMEOUT_SLOW_MS`（20s）——离线机器不会因为首轮太短而彻底失败。为什么不是「干脆不走直连」：直连成功时 0.3s，只是平时被墙掉；记路线比猜快。
+- **「已是最新」短路**：`noChangeHit()` 看三件事 —— 目标的 sha 等于当前 `bridge/dist/build-id.json` 里记的 sha（`startsWith` 比前 7 位，build-id 存的是 `rev-parse --short`）、`bridge/dist` 存在、没有上一轮遗留的 stash。命中就 **不 stash、不编译、不换进程**，`finish("nochange")`（`phase` 仍记 `ok`，退出码 0，另带 `result` 字段让面板说「已是最新」而不是「已切换」）。**上一轮 stash 还没恢复时不短路** —— 那种情况必须走进恢复那一步去报错/收拾。
+- **按包编译**：`changedPackages()` 把改动文件映射到 `bridge / peer / web`；根 `package.json`、`package-lock.json`、以及 `scripts/` 这类包外文件一律**全量**（宁可多编，不可漏编 —— 依赖变了就必须重建）。判断用 `build-id 的 sha..目标` 的 `git diff --name-only`，build-id 缺失或不是目标的祖先（比如刚 reset 过）也走全量。
+- **构建并行**：`scripts/build.mjs` 收 `--only a,b`，三包 `Promise.all` 并行；web 内部 `tsc --noEmit` 与 `vite build` 也并行（`web/scripts/build.mjs`，`web` 的 `build` 脚本换成它）。**类型门禁不放松**：tsc 红了仍然让整条构建失败（只是不再串行等它）。
+- build-id 改成「只要 `bridge/dist` 在、且本轮全部成功就写」：否则只编 web 时不写 build-id，短路永远走不上。
+
+**为什么**：一次热部署 62–106s（中位 ≈85s），分段是 stash 27s + fetch 24s + build 49s + 换脑 1s —— 而这三段在「其实什么都没变」时也是全价。热部署的语义是「把正在跑的那份换成目标提交的构建」，目标已经在跑就是无事可做。
+
+**实测**（隔离测试环境，worktree `fix/hotdeploy-speed`，`--mode brain`，取 state.json 的 `finishedAt - startedAt`）：
+
+| 场景 | 改前 | 改后 |
+| --- | --- | --- |
+| 目标已在跑（无变化） | 85s（照跑全流程） | **6.9s** |
+| 只改 bridge | ≈85s | **9.1s**（fetch 1.8s + build 7.0s） |
+| 只改 web | ≈85s | **16.8s**（fetch 1.6s + build 15.0s） |
+| 全量（三包） | 49s 构建 + 36s | **17.6s 构建**（并行前 35s+） |
+
+fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6–1.8s（直连不通时先撞 4s 就换代理，而不是 20s）。
+
+**验证**：`npm run test:hotdeploy` —— `hotdeploy-unit` 新增 ⑨直连常量区间 ⑩路线记忆/路线文件 ⑪buildSha + noChangeHit ⑫changedPackages + 三条 worker 源码守卫；`hotdeploy-stash-unit` ① 改成「只暂存已跟踪改动」（断言 stash 里只有 `a.txt`、`new.txt` 与 4096B 的假模型文件原地不动）、⑤ worker 端到端「已是最新」（`--stash` 起，断言没编译、没造 stash、本地改动没被动、`result === "nochange"`）。回归：`npm run typecheck` 全绿（含 `i18n-check`、`size-budget`）。**未在本次验证**：真的换脑那一步（测试环境用 `--mode brain` 跳过 swap），留到合并后在 7864 上跑一次确认。
