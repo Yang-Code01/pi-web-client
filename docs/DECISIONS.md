@@ -10063,6 +10063,8 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **验证。** `bridge/tests/peer-e2e.mjs` 新增一段端到端（两台真 peer）：A 改一条已发消息 → 两边都看到新正文与 `edited`、`local:false`、原文仍在 A 的 JSONL 里；改别人的 / 改已撤回的 / 改成空都被 400 拒。`peer/test/edits.test.ts`（10 条：文字 / 文件 / 记录包 / 混合四种 patch 的白名单与拒绝、`applyEdit` 的字段覆盖、找不到原文时按字段判形状）；`bridge/tests/peer-notify-unit.mjs`（认领窗口 30 秒、跨会话互不影响、过期记录清理、标题条数与正文取值）；`probes/peer-message-edit.mjs`（假 API + 真 Chromium：一颗常显「⋯」+ 菜单含编辑、点气泡不再复制、混合消息四段各自一行且撑满气泡、编辑预填与 `/api/peer/edit` 载荷、输入框长高上限、通知先认领后弹）；旧探针同步改选择器（`peer-menu-fit.mjs` 的 `.msg-quick` → `.msg-more`；`updates-group.mjs` 只读群断言改成「看不到「⋯」」）。`npm run typecheck`（含 i18n 4917 键 × 3 语、size-budget）、`npm run build`、`npm run lint` 全绿。**没跑到的**：探针要 Playwright，这台机器上没装（`loadPlaywright` 报找不到），`probes/peer-message-edit.mjs` 只按 `peer-compose-ime.mjs` 的桩写法写、未实际执行；真机两端联调也没做。
 
+**看图器那条回归（修在 #849）。** 只按消息 id 收图的画廊碰不上混合消息的附件（它在 `parts[].fileId` 上）：点图 `findIndex` 得 -1、落到第 0 张。现在清单在 `web/src/peer/pics.ts`，`PicRef.id` 是取字节用的 id、`message` 是它所在的消息，`ViewerItem` 因此多一个 `fileId`（添加到表情按它取字节，转发 / 定位按 `entryId`）。守它的两件：`web/tests/pics-unit.mjs`（4 例，已挂进 web 的 typecheck 链）与 `probes/peer-viewer-mixed.mjs`（假 API + 真 Chromium 12 项，改前 7 红）。
+
 **已知缺口。** 群编辑只扇出到在线成员（与撤回同口径，离线成员一直看到旧文本）；文件卡改名只改显示字段（对端已落盘的文件名不动）；混合消息编辑不能增删附件、不能调顺序；旧版本在 JSONL 里但没有「修改记录」界面；记录包正文按纯文本编辑（没动正文时原样发回，改了就把富文本压成纯文本）。
 
 ## D500 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）

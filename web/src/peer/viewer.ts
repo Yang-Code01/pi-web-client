@@ -9,10 +9,13 @@ import { face as faceNode, type IconName } from "../icons.ts";
  */
 
 export interface ViewerItem {
+  /** 取字节的地址（普通图片消息按消息 id，混合消息里的图片按 `fileId`）。 */
   url: string;
   name: string;
-  /** 聊天里那条消息的 id（底栏按钮要用）。 */
+  /** 这张图属于哪条消息（底栏「转发」「在聊天里定位」要用）。 */
   entryId?: string;
+  /** 这张图自己的文件 id；没给就按 `entryId` 算（混合消息里两者不一样）。 */
+  fileId?: string;
 }
 
 export interface ViewerOpts {
