@@ -43,10 +43,8 @@ export type Prefs = {
   lang: Lang;
   /** 收起的工作区（#790）：**展开过的**组 id 列表（空数组 = 全收起）。旧的 `wsCollapsed` 不再读。 */
   wsExpanded: string[];
-  /** #790：左栏「正在工作」这一带收起着；默认展开。D498 起只在「全部会话」模式里用。 */
+  /** #790：左栏「正在工作」这一带收起着；默认展开。 */
   wsLiveFolded: boolean;
-  /** D498：左栏画台前调度（缩略图条）还是全部会话树；默认台前调度。 */
-  stageMode: boolean;
   /** 设置抽屉停在哪一页（样张 V2 定的）：只记选择，不参与「恢复默认」。 */
   settingsTab: "look" | "conn";
   /** 工作区布局（#97）：稳定 id（a/b/c/d），标签过 `tr()`；读口在 `layout.ts`。 */
@@ -92,7 +90,6 @@ export const DEFAULT_PREFS: Prefs = {
   lang: "zh-Hans",
   wsExpanded: [],
   wsLiveFolded: false,
-  stageMode: true,
   layout: "a",
   settingsTab: "look",
   wsIntroSeen: false,
@@ -186,7 +183,6 @@ export function readPrefs(): Prefs {
       lang: isLang(p?.lang) ? p.lang : detectLang(),
       wsExpanded: Array.isArray(p?.wsExpanded) ? p.wsExpanded.filter((x: unknown): x is string => typeof x === "string") : [],
       wsLiveFolded: p?.wsLiveFolded === true,
-      stageMode: p?.stageMode !== false,
       // #97：布局走 layout.ts 的读口（它自己处理乱值 / 大小写），这里不再写一遍白名单。
       layout: layoutPref(p),
       settingsTab: p?.settingsTab === "conn" ? "conn" : "look",

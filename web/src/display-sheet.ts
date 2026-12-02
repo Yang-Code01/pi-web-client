@@ -521,7 +521,7 @@ export class DisplaySheet {
     reset.onclick = () => {
       // 恢复默认只恢复字号/主题/颜色/布局：语言是「我是谁」，不该被配色重置带走；迁移预览也别再来一遍；
       // 停在哪一页同样是「我的选择」，不一起重置（否则一点恢复默认就被弹回外观页）。
-      this.host.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.host.prefs.lang, wsIntroSeen: this.host.prefs.wsIntroSeen, themeIntroSeen: this.host.prefs.themeIntroSeen, settingsTab: this.host.prefs.settingsTab, wsExpanded: this.host.prefs.wsExpanded, wsLiveFolded: this.host.prefs.wsLiveFolded, stageMode: this.host.prefs.stageMode };
+      this.host.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.host.prefs.lang, wsIntroSeen: this.host.prefs.wsIntroSeen, themeIntroSeen: this.host.prefs.themeIntroSeen, settingsTab: this.host.prefs.settingsTab, wsExpanded: this.host.prefs.wsExpanded, wsLiveFolded: this.host.prefs.wsLiveFolded };
       savePrefs(this.host.prefs);
       this.host.applyPrefs();
       this.open();
