@@ -288,9 +288,7 @@ export class TableView {
     this.pickedTip = h("span", "ddz-picked-tip");
     this.emoteRow = h("div", "ddz-emotes");
     for (const em of EMOTES) {
-      const b = btn(em.face, "ddz-emote", () =>
-        this.host.act({ kind: "emote", to: this.nextSeat(), id: em.id }),
-      );
+      const b = btn(em.face, "ddz-emote", () => this.host.act({ kind: "emote", to: this.nextSeat(), id: em.id }));
       b.title = tr(em.label);
       this.emoteRow.append(b);
     }
@@ -624,7 +622,11 @@ export class TableView {
         return;
       case "call":
         this.sfx.call(ev.yes);
-        this.stamp(ev.seat, ev.yes ? (ev.stage === "rob" ? tr("抢地主") : tr("叫地主")) : tr("不叫"), ev.yes ? "pri" : "");
+        this.stamp(
+          ev.seat,
+          ev.yes ? (ev.stage === "rob" ? tr("抢地主") : tr("叫地主")) : tr("不叫"),
+          ev.yes ? "pri" : "",
+        );
         return;
       case "double":
         this.sfx.double(ev.yes);
@@ -730,7 +732,9 @@ export class TableView {
     card.append(h("div", "ddz-result-rays"));
     const delta = me === null ? 0 : (r.deltas[me] ?? 0);
     card.append(h("div", "ddz-result-t", me === null ? tr("这一局结束") : win ? tr("胜利") : tr("失败")));
-    const bits: string[] = [tr("倍数 ×{p1}", { p1: String(r.multiplier) })];
+    const bits: string[] = [
+      tr("倍数 ×{p1}", { p1: String(me === null ? r.multiplier : (r.multipliers?.[me] ?? r.multiplier)) }),
+    ];
     if (r.spring) bits.push(tr("春天"));
     if (r.antiSpring) bits.push(tr("反春"));
     card.append(h("div", "ddz-result-m", bits.join(" · ")));
@@ -744,6 +748,8 @@ export class TableView {
       const row = h("div", `ddz-result-row${s.seat === r.landlord ? " lord" : ""}`);
       row.append(h("span", "n", s.nickname || s.nodeId.slice(0, 6)));
       row.append(h("span", "r", s.seat === r.landlord ? tr("地主") : tr("农民")));
+      const mult = r.multipliers?.[s.seat];
+      if (mult !== undefined && mult !== r.multiplier) row.append(h("span", "m", tr("×{p1}", { p1: String(mult) })));
       const d = r.deltas[s.seat] ?? 0;
       row.append(h("span", `d ${d >= 0 ? "up" : "down"}`, d >= 0 ? `+${d}` : String(d)));
       rows.append(row);

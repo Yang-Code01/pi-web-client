@@ -92,7 +92,7 @@ test("三人准备后发牌，叫地主一轮，抢地主每人一次", () => {
   assert.equal(snap.turn, 1);
   assert.equal(snap.seats[1]!.cardCount, 20);
   assert.equal(snap.hand.length, 17, "我的视角还是 17 张（我不是地主）");
-  assert.equal(snap.multiplier, 4, "抢一次 2 × 加倍一次 2");
+  assert.equal(snap.multiplier, 2, "抢一次 2；加倍只放大自己的那对，不改公共倍数");
   assert.equal(snap.seats[1]!.doubled, true);
   assert.equal(snap.bidStage, null);
 });
@@ -261,7 +261,8 @@ test("局中离开：座位释放，牌交给托管", () => {
   seatUp(table, [ME, B, C]);
   let snap = readyAll(table, clock.now);
   snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
-  snap = table.apply(B.node, { kind: "leave" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);  assert.equal(snap.seats[1]!.nodeId, "");
+  snap = table.apply(B.node, { kind: "leave" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.seats[1]!.nodeId, "");
   assert.equal(snap.phase, "bidding");
   // 桌面上轮到他，座位已经释放：定时器一拍把他这一手交出去，轮到下一家。
   table.tick(clock.now);

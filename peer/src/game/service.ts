@@ -162,32 +162,41 @@ export class GameService {
   /** 结算：自己那记录在本机；别人那按人投递（D490）。 */
   private settle(
     table: Table,
-    result: { roundId: string; deltas: number[]; multiplier: number; landlordWin: boolean; landlord: number },
+    result: {
+      roundId: string;
+      deltas: number[];
+      multiplier: number;
+      multipliers: number[];
+      landlordWin: boolean;
+      landlord: number;
+    },
   ): void {
     for (let seat = 0; seat < 3; seat++) {
       const info = table.seatInfo(seat as 0 | 1 | 2);
       if (!info) continue;
       const delta = result.deltas[seat] ?? 0;
+      // 成绩里的倍数是**这个人自己**的（农民单人加倍只放大自己那一对）。
+      const mine = result.multipliers[seat] ?? result.multiplier;
       if (info.nodeId === this.deps.nodeId) {
         this.scores.record({
           tableId: table.tableId,
           roundId: result.roundId,
           delta,
           at: Date.now(),
-          multiplier: result.multiplier,
+          multiplier: mine,
           landlordWin: result.landlordWin,
           seat,
         });
         continue;
       }
       try {
-        this.deps.messages.send(info.nodeId, resultText(delta, result.multiplier), undefined, undefined, {
+        this.deps.messages.send(info.nodeId, resultText(delta, mine), undefined, undefined, {
           gameResult: {
             tableId: table.tableId,
             roundId: result.roundId,
             delta,
             at: Date.now(),
-            multiplier: result.multiplier,
+            multiplier: mine,
             landlordWin: result.landlordWin,
             seat,
             landlord: seat === result.landlord,

@@ -87,9 +87,11 @@ export interface RoundResult {
   roundId: string;
   landlord: Seat;
   landlordWin: boolean;
+  /** 公共倍数（不含个人加倍）：结算面板上展示别人的那一栏用。 */
   multiplier: number;
-  unit: number;
-  /** 按座位排：地主 +2u，农民 -u，反之亦然。 */
+  /** 按座位：这个人自己这一局的倍数 = 公共倍数 × 他自己的加倍。 */
+  multipliers: number[];
+  /** 按座位排：地主赢从每家拿一份、农民赢从地主拿一份；两对的份可不同（农民单人加倍）。 */
   deltas: number[];
   spring: boolean;
   antiSpring: boolean;
@@ -622,25 +624,29 @@ export class Table {
     const landlordWin = winner === landlord;
     const spring = landlordWin && this.farmerPlays === 0;
     const antiSpring = !landlordWin && this.landlordPlays <= 1;
+    // 两个农民按座位升序，settle 的 farmers 也按这个顺序；各自加倍互不影响（D504）。
+    const farmerSeats = SEATS.filter((seat) => seat !== landlord);
     const score = settle({
       landlordWin,
       grabs: this.grabs,
-      doubles: this.doubles,
+      landlordDouble: this.doubled[landlord],
+      farmerDoubles: [this.doubled[farmerSeats[0]], this.doubled[farmerSeats[1]]],
       reveals: this.reveals,
       bombs: this.bombs,
       rocket: this.rocket,
       spring,
       antiSpring,
     });
-    const deltas = SEATS.map((seat) =>
-      seat === landlord ? score.landlord : score.farmers[seat > landlord ? seat - 1 : seat],
+    const deltas = SEATS.map((seat) => (seat === landlord ? score.landlord : score.farmers[farmerSeats.indexOf(seat)]));
+    const multipliers = SEATS.map((seat) =>
+      seat === landlord ? score.multipliers.landlord : score.multipliers.farmers[farmerSeats.indexOf(seat)],
     );
     this.result = {
       roundId: this.roundId,
       landlord,
       landlordWin,
       multiplier: score.multiplier,
-      unit: score.unit,
+      multipliers,
       deltas,
       spring,
       antiSpring,
@@ -829,7 +835,6 @@ export class Table {
     return multiplier({
       landlordWin: true,
       grabs: this.grabs,
-      doubles: this.doubles,
       reveals: this.reveals,
       bombs: this.bombs,
       rocket: this.rocket,

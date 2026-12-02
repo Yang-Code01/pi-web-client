@@ -129,7 +129,12 @@ async function act(i, action, s) {
 }
 
 async function actOrThrow(i, action, s) {
-  const r = await act(i, action, s);
+  let r = await act(i, action, s);
+  // 409 = 手上那份 rev 过期（托管 tick 或别人的动作刚推进过）：重拉一次再试，仍不行才算失败。
+  if (r.status === 409) {
+    const fresh = await snap(i);
+    r = await act(i, action, fresh);
+  }
   if (r.status !== 200)
     throw new Error(`act ${IDS[i].name} ${JSON.stringify(action)} → ${r.status} ${JSON.stringify(r.data)}`);
   return r.data.state;
@@ -150,11 +155,16 @@ function statePathOf(id) {
 log("bridge:", IDS.map((i) => `${i.name}=${i.bridge}`).join(" "));
 for (const id of IDS) await login(id);
 
-// 清掉上次留下的「我在那张桌」
-for (const id of IDS) await api(id, "/api/peer/game/leave", {});
+// 清掉上次留下的「我在那张桌」：客人离开，房主把桌关了（只 leave 的话桌子还开着，
+// 下一轮开桌会在旧桌上继续，UI 段一进去就是牌桌、等不到大厅）。
 for (const id of IDS) {
-  const st = await api(id, "/api/peer/game/state");
-  if (st.status === 200) await api(id, "/api/peer/game/leave", {});
+  for (let i = 0; i < 2; i++) {
+    const st = await api(id, "/api/peer/game/state");
+    if (st.status !== 200 || !st.data.state) break;
+    const s = st.data.state;
+    if (s.seat !== null && s.seats?.[s.seat]?.isHost) await api(id, "/api/peer/game/close", {});
+    else await api(id, "/api/peer/game/leave", {});
+  }
 }
 
 const nodes = [];
@@ -288,12 +298,14 @@ const result = s.result;
 check("有结算结果", Boolean(result));
 if (result) {
   check("三家守恒", result.deltas.reduce((a, b) => a + b, 0) === 0, JSON.stringify(result.deltas));
-  const wantLandlord = (result.landlordWin ? 2 : -2) * result.unit;
+  const lord = result.landlord;
+  const others = result.deltas.map((d, i) => ({ d, i })).filter((x) => x.i !== lord);
+  const sign = result.landlordWin ? -1 : 1; // 农民这一侧的方向
   check(
-    "地主按输赢拿两份 / 赔两份",
-    result.deltas[result.landlord] === wantLandlord &&
-      result.deltas.filter((_, i) => i !== result.landlord).every((d) => d === -wantLandlord / 2),
-    `unit=${result.unit} landlord=${result.deltas[result.landlord]}`,
+    "地主与两农民按各人倍数结算",
+    result.deltas[lord] === -others.reduce((a, x) => a + x.d, 0) &&
+      others.every(({ d, i }) => d === sign * (result.multipliers?.[i] ?? result.multiplier)),
+    `mult=${JSON.stringify(result.multipliers)} deltas=${JSON.stringify(result.deltas)}`,
   );
   check("倍数与抢地主一致", result.multiplier >= 2, String(result.multiplier));
 }
@@ -341,6 +353,8 @@ if (!NO_UI) {
     check(`${id.name} 页面登录`, login2.ok(), `HTTP ${login2.status()}`);
     const page = await ctx.newPage();
     page.on("pageerror", () => {});
+    // 关桌 / 换桌都会 confirm：不接的话 Playwright 默认 dismiss，点了等于没点。
+    page.on("dialog", (d) => void d.accept());
     await page.addInitScript(() => window.localStorage.setItem("peer.gameUnlocked", "1"));
     await page.goto(`http://127.0.0.1:${id.bridge}/peer`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#rail button", { timeout: 15000 });
@@ -351,8 +365,28 @@ if (!NO_UI) {
   const railLabels = await pages[0].page.$$eval("#rail button", (els) => els.map((e) => e.getAttribute("aria-label")));
   check("导航里出现「游戏」", railLabels.includes("游戏"), railLabels.join(" / "));
 
+  // 上次中途失败可能把页面留在牌桌上（不是大厅）：直接从页面里打 API 退桌/关桌，再重进。
   const openGame = async (page) => {
-    await page.locator('#rail button[aria-label="游戏"]').click();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.locator('#rail button[aria-label="游戏"]').click();
+      const got = await page.waitForSelector(".ddz-hall, .ddz-table", { timeout: 8000 }).catch(() => null);
+      if (!got) continue;
+      if (!(await page.locator(".ddz-table").count())) return;
+      await page.evaluate(async () => {
+        const j = await fetch("/api/peer/game/state")
+          .then((r) => r.json())
+          .catch(() => null);
+        const st = j?.state;
+        const me = st?.seat;
+        const isHost = me !== null && me !== undefined && st?.seats?.[me]?.isHost;
+        await fetch(isHost ? "/api/peer/game/close" : "/api/peer/game/leave", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        }).catch(() => {});
+      });
+      await page.waitForTimeout(500);
+    }
     await page.waitForSelector(".ddz-hall", { timeout: 8000 });
   };
 
@@ -432,7 +466,10 @@ if (!NO_UI) {
     .waitForFunction(
       () =>
         /叫地主|抢地主/.test(
-          [...document.querySelectorAll(".ddz-actions button")].filter((b) => !b.hidden).map((b) => b.textContent).join(" "),
+          [...document.querySelectorAll(".ddz-actions button")]
+            .filter((b) => !b.hidden)
+            .map((b) => b.textContent)
+            .join(" "),
         ),
       null,
       { timeout: 12000 },
@@ -540,9 +577,15 @@ if (!NO_UI) {
     const page = pages[myTurn].page;
     // 手牌是扇形重叠的（右边那张盖住左边那张的右半截），中心点会被邻居接走，
     // 所以点「露出来的左上角」——人也只能点这里。
-    const clickCard = (n = 0) => page.locator(".ddz-hand .pc").nth(n).click({ position: { x: 7, y: 18 } });
-    const cards = () => page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc")].map((x) => Number(x.dataset.card)));
-    const sel = () => page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc.sel")].map((x) => Number(x.dataset.card)));
+    const clickCard = (n = 0) =>
+      page
+        .locator(".ddz-hand .pc")
+        .nth(n)
+        .click({ position: { x: 7, y: 18 } });
+    const cards = () =>
+      page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc")].map((x) => Number(x.dataset.card)));
+    const sel = () =>
+      page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc.sel")].map((x) => Number(x.dataset.card)));
     const rankOf = (card) => Math.floor(card / 4);
     const all = await cards();
     const before = (await sel()).length;

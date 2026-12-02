@@ -50,7 +50,8 @@ export interface RoundResult {
   landlord: SeatNo;
   landlordWin: boolean;
   multiplier: number;
-  unit: number;
+  /** 按座位：每个人自己这一局的倍数（公共倍数 × 他自己的加倍）。 */
+  multipliers: number[];
   deltas: number[];
   spring: boolean;
   antiSpring: boolean;

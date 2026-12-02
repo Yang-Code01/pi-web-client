@@ -22,6 +22,7 @@ import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
+import { paintNav } from "./nav-rail.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -1165,29 +1166,11 @@ function gamePage(): GamePage {
 }
 
 function renderRail(): void {
-  railEl.replaceChildren();
-  for (const p of gamePage().pages()) {
-    const b = h("button", S.page === p.id ? "on" : "");
-    b.type = "button";
-    b.title = tr(p.label);
-    b.setAttribute("aria-label", tr(p.label));
-    b.style.setProperty("--c", p.color);
-    b.append(ic(p.icon), h("span", "tag", tr(p.label)));
-    b.addEventListener("click", () => go(p.id));
-    railEl.append(b);
-  }
+  paintNav(railEl, gamePage().pages(), S.page, go, "rail");
 }
 
 function renderMobnav(): void {
-  mobEl.replaceChildren();
-  for (const p of gamePage().pages()) {
-    const b = h("button", S.page === p.id ? "on" : "");
-    b.type = "button";
-    b.style.setProperty("--c", p.color);
-    b.append(ic(p.icon), h("span", "", tr(p.label)));
-    b.addEventListener("click", () => go(p.id));
-    mobEl.append(b);
-  }
+  paintNav(mobEl, gamePage().pages(), S.page, go, "mob");
 }
 
 /**

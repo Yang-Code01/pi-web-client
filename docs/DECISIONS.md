@@ -10123,3 +10123,29 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - **`GamePanel.render()` 的「按住期间不重画」只留在大厅**：牌桌是差量更新、不换节点；旧写法让选牌要等 160ms 才画出来（探针在 150ms 处读到 0 张选中，误报成「点了没反应」）。
 
 **验证**：`probes/dou-dizhu.mjs` 102 项全过 —— 新增「点一下按点数整组选中 / 按住拖动能连选 / 往回划能一起取消 / 不合法时出牌按钮照样能点并说明原因、被拒的牌没出去」；提示连点实测 8 次拿到 8 种不同牌。截图 `.scratch/dou-dizhu/shots/table.png`。
+
+## D504 结算按欢乐斗地主的「一对一分」：农民单人加倍只放大自己那一对，公共倍数里不再连乘加倍（用户 2026-12-02 要求把欢乐斗地主里的经典斗地主做进内网通）
+
+**事实来源**（craft-anything 0.6.1 CLI 的 `--deep`，项目 `.scratch/craft-ddz`；目标 `E:/WeGameApps/rail_apps/Hlddz3D(2002047)/Game`）：
+
+- `Game/Config/PlayModeRuleCfg3D.pbbin.app3d`（198560 B，protobuf 里夹 HTML 文案）「欢乐经典」结算段原文：「先出完手牌的阵营（地主、农民）为胜利方，**两个农民作为一个整体和地主进行结算**。」「最终结算倍数受局中打出炸弹数量、明牌、底牌牌型、玩家自己加倍倍数影响，其中**农民单人加倍倍数只对自己生效，不会影响另一个农民**。」
+- 同一份配置里「单机玩法」：无明牌、无加倍，底分 1，结算积分可为负；「不洗牌」牌型与经典相同、只改发牌。`ExplanationCfg` 的「叫分制」赛事规则（炸弹 +1、春天 +2、空炸才翻倍）**不是**经典场，不能套。
+- `global-metadata.dat`（IL2CPP v31）里中文字面量与 `CardType/CardRule/Doudizhu` 类型名都搜不到，客户端不含牌型判定明文；`StringInfoCfg3D` 只有 UI 串与错误文案（「您选择的牌型不符合规则」「您没有牌大过上家」）。
+
+**决定**：
+
+- `peer/src/game/score.ts`：`multiplier()` 只算**公共倍数** = 底分 1 × 2^抢地主 × 2^明牌 × 2^炸弹 × 王炸 × 春天；不再有 `doubles` 输入。`settle()` 收 `landlordDouble` 与 `farmerDoubles: [boolean, boolean]`，两对各算一份 `units[i] = 公共 × 地主加倍 × 该农民加倍`，地主收支 = ±(units[0]+units[1])，三人零和。`Settlement.multipliers` 给出每人**实收/实付倍数**（地主 = 公共 × 地主加倍；农民 = units[i]，已含地主加倍）。
+- `peer/src/game/table.ts` 的 `RoundResult` 用 `multipliers: number[]` 取代旧的 `unit`；每人的成绩与消息里的倍数都按自己那一份写（`service.ts` 用 `result.multipliers[seat]`）。
+- 前端结算面板显示自己的倍数，结果行只在「与我不同」时多挂一个 `×N` 小标。
+
+**为什么**：旧实现把所有人的加倍次数连乘进同一个全局倍数，再按「地主 ±2、农民 ∓1」分，结果是农民 A 加倍会把农民 B 与地主的输赢一起放大 —— 与官方文案直接矛盾。改成一对接一对之后，「农民 B 不加倍」时他的输赢与农民 A 的加倍无关，但地主从 A 收的确实是 A 那份放大后的分。
+
+**不做**：「底牌牌型」影响倍数在客户端配置里查不到口径（只有文案），不建模；叫抢阶段每人一次、被抢者不反抢，来自 UI 串里没有「反抢」而 `ExplanationCfg` 赛事规则里也没有。
+
+**验证**：`peer/test/game-score.test.ts`（公共倍数不含加倍、农民单加倍 [4,2] / 地主 6、地主加倍叠农民 [8,4] / 地主 12、零和）+ `game-table.test.ts` 加倍后公共倍数仍为 2；`npm --prefix peer test` 63 条全过；`probes/dou-dizhu.mjs` 106 项全过（三台真实例 + 真 Chromium，含结算 `mult=[8,8,8] deltas=[8,-16,8]` 与「地主与两农民按各人倍数结算」）。
+
+**探针顺带修的三处**（都在 `probes/dou-dizhu.mjs`，否则连跑两次必挂）：
+
+- 三份测试实例 announce 端口不同、互相发现不了：跑前 `POST /peer/add` 手动登记另两台 `127.0.0.1:<peer>`（`--peers 1` 的多开本来就没有共享组播端口）。
+- UI 段的「关桌 / 换桌」会弹 `confirm`，Playwright 默认 dismiss，等于点了没点：每个 page 注册 `dialog → accept()`。
+- 上次中途失败会把页面留在牌桌、或留下 409「状态落后了」：`actOrThrow` 遇 409 重拉一次再试；`openGame` 见 `.ddz-table` 就直接从页面里打 `close`/`leave` 再重进大厅；开跑前按座位 `isHost` 关桌（只 `leave` 关不掉房主的桌）。
