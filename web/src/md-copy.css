@@ -1,0 +1,74 @@
+/*
+ * 代码块 / 表格右上角那颗复制角标（`.scratch/rich-copy-spec.md`）。
+ *
+ * 独立成一份是因为它要被两个页面同时 import：主界面（`styles.css`）与内网通（`peer/peer.css`）——
+ * 两边都渲染 markdown，角标得在两边长得一样。跟 `theme-tokens.css` / `wingrip.css` 同一套做法。
+ *
+ * 鼠标移进代码块才浮出来（GitHub / ChatGPT 同款）；触屏没有 hover，`@media (hover: none)` 下一律常显，
+ * 并给 `pre` 右侧留出一条通道，免得盖住代码。
+ */
+
+.md-code,
+.md-table {
+  position: relative;
+}
+
+.md-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font: 12px/1 var(--mono, Consolas, monospace);
+  color: var(--fg, inherit);
+  cursor: pointer;
+  /* 材质跟主题走（D418）：玻璃底 + 发丝描边 + 菜单投影。非 mac 主题没有这些 token 时退回面板色。 */
+  background: var(--mac-glass-strong, var(--panel, #ffffff));
+  border: 0.5px solid var(--mac-glass-line, var(--line, #dedee3));
+  border-radius: 6px;
+  box-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+  -webkit-backdrop-filter: var(--mac-blur, none);
+  backdrop-filter: var(--mac-blur, none);
+  opacity: 0;
+  /* 隐着的时候别接鼠标：否则代码块右上角那几列选不中，拖选会莫名其妙停在角标上。 */
+  pointer-events: none;
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.md-code:hover .md-copy,
+.md-table:hover .md-copy,
+.md-copy:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-copy[data-state="ok"],
+.md-copy[data-state="fail"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-copy[data-state="ok"] {
+  color: var(--ok, #2f9e44);
+}
+
+.md-copy[data-state="fail"] {
+  color: var(--danger, #e03131);
+}
+
+/* 触屏：没有 hover，常显；给代码右侧留 26px，角标不压字。 */
+@media (hover: none) {
+  .md-copy {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .md-code pre {
+    padding-right: 34px;
+  }
+}

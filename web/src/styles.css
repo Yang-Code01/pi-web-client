@@ -1,5 +1,7 @@
 @import "./theme-tokens.css";
 @import "./wingrip.css";
+/* 代码块 / 表格右上角的复制角标（`.scratch/rich-copy-spec.md`）：内网通也渲染 markdown，两边共用这一份。 */
+@import "./md-copy.css";
 
 /*
  * D110: 日文要自己的字体栈。Windows 上 "Segoe UI" 根本没有 CJK 字形，日文会一路落到 Microsoft YaHei，
@@ -13399,6 +13401,51 @@ body.row-resizing {
   .msg .who .msg-copy {
     opacity: 0.7;
   }
+}
+/* 主 ⧉ 与它右边那颗 ▾（「原文 / 富文本」菜单，`copy-menu.ts`）：两颗黏在一起，间距收窄一点。 */
+.msg .who .msg-copy-group {
+  display: inline-flex;
+  align-items: center;
+}
+.msg .who .msg-copy-group .msg-copy {
+  margin-left: 0;
+}
+.msg .who .msg-copy-group .msg-copy:first-child {
+  margin-left: 6px;
+}
+.msg .who .msg-copy-more {
+  padding: 0 2px;
+  font-size: 9px;
+}
+/* 菜单挂 body 上、position: fixed —— 落位由 `stickMenu()` 算（不跟着 #app 的 zoom 走）。 */
+.msg-copy-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  min-width: 132px;
+  padding: 4px;
+  background: var(--mac-glass-strong, var(--panel));
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 10px;
+  box-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+  -webkit-backdrop-filter: var(--mac-blur, none);
+  backdrop-filter: var(--mac-blur, none);
+}
+.msg-copy-item {
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+.msg-copy-item:hover,
+.msg-copy-item:focus-visible {
+  background: var(--mac-fill, rgb(0 0 0 / 6%));
 }
 .session-info .info-links {
   display: flex;

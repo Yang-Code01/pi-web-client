@@ -9,6 +9,7 @@
  * caller). File paths in either mode become links that open the preview drawer.
  */
 
+import { copyChip } from "./copy-chip.ts";
 import { highlightFragment } from "./highlight.ts";
 import { tr } from "./i18n/index.ts";
 import { mermaidBlock } from "./mermaid-view.ts";
@@ -502,7 +503,16 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       }
       pre.appendChild(code);
       // 文档模式（预览 .md 等）里 ```mermaid 画成图；聊天气泡里照旧是代码块。
-      frag.appendChild(isMermaid ? mermaidBlock(text, pre) : pre);
+      if (isMermaid) {
+        frag.appendChild(mermaidBlock(text, pre));
+        continue;
+      }
+      // 代码块外面包一层定位容器，右上角挂「复制」角标（`.scratch/rich-copy-spec.md`）：
+      // 复制入口跟着围栏一起生，所以聊天 / 随手问 / 内网通 / PR 详情都有，不用各接一遍。
+      const shell = document.createElement("div");
+      shell.className = "md-code";
+      shell.append(pre, copyChip("code"));
+      frag.appendChild(shell);
       continue;
     }
 
@@ -575,6 +585,8 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       }
       table.appendChild(tbody);
       wrap.appendChild(table);
+      // 表格也挂一颗角标（真表格 + TSV 两份，贴 Word 保样式、贴 Excel 能分列）。
+      wrap.append(copyChip("table"));
       frag.appendChild(wrap);
       continue;
     }
