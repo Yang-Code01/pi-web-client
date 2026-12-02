@@ -471,7 +471,9 @@ export function paintSubagentsBasics(host: SubagentsBasicsHost, page: SubagentsP
 
   if (!scan) return editor;
   if (!scan.installed) {
-    host.discovery.append(el("div", "note", tr("这台机器上没有装 pi-subagents：包内的 agent 目录不存在。装好之后这一页会自动列出来。")));
+    host.discovery.append(
+      el("div", "note", tr("这台机器上没有装 pi-subagents：包内的 agent 目录不存在。装好之后这一页会自动列出来。")),
+    );
   }
   const dirs = el("div", "subagents-dirs");
   for (const dir of scan.directories) {
@@ -526,10 +528,20 @@ export function paintSubagentsPage(body: HTMLElement, page: SubagentsPage): void
   if (view?.error) wrap.append(el("div", "note warn", tr("这个文件读不了：{p1}", { p1: view.error })));
   if (page.scope === "project") {
     wrap.append(
-      el("div", "note warn", tr("项目 scope 的 subagents.* 写在 <cwd>/.pi/settings.json，随这个 worktree 一起消失；长期偏好请写全局。")),
+      el(
+        "div",
+        "note warn",
+        tr("项目 scope 的 subagents.* 写在 <cwd>/.pi/settings.json，随这个 worktree 一起消失；长期偏好请写全局。"),
+      ),
     );
     if (view && !view.writable) {
-      wrap.append(el("div", "note warn", tr("这个项目没有被信任：pi 不会读它的 .pi/settings.json，也拒绝写它。先到「项目信任」里信任它。")));
+      wrap.append(
+        el(
+          "div",
+          "note warn",
+          tr("这个项目没有被信任：pi 不会读它的 .pi/settings.json，也拒绝写它。先到「项目信任」里信任它。"),
+        ),
+      );
     }
   }
 
@@ -613,7 +625,9 @@ export function paintSubagentsAgents(box: HTMLElement, page: SubagentsPage, edit
       el(
         "div",
         "subagents-hint",
-        scan.installed ? tr("扫描目录里没找到 agent 定义。") : tr("没有可列的 agent —— 先装 pi-subagents，或者往上面的目录里放 .md。"),
+        scan.installed
+          ? tr("扫描目录里没找到 agent 定义。")
+          : tr("没有可列的 agent —— 先装 pi-subagents，或者往上面的目录里放 .md。"),
       ),
     );
     return;
@@ -661,7 +675,8 @@ export function paintSubagentsAgents(box: HTMLElement, page: SubagentsPage, edit
     const name = row.insertCell();
     name.className = "agent";
     name.append(document.createTextNode(agent.name));
-    if (!patchable) name.append(el("div", "subagents-hint", tr("名字里有「.」：点号键会插错层，这里只读，要改请用「编辑 JSON」。")));
+    if (!patchable)
+      name.append(el("div", "subagents-hint", tr("名字里有「.」：点号键会插错层，这里只读，要改请用「编辑 JSON」。")));
     const chip = el("span", "subagents-badge changed", tr("已改"));
     name.append(chip);
 
@@ -731,7 +746,6 @@ export function paintSubagentsAgents(box: HTMLElement, page: SubagentsPage, edit
     ),
   );
 }
-
 
 /**
  * 「高级」区（#216）：看门狗、按 provider 覆盖、设备。
@@ -813,7 +827,8 @@ export function paintSubagentsAdvanced(box: HTMLElement, page: SubagentsPage, ed
     const current = readSubagentsKey(json, `subagents.${key}`);
     select.value = typeof current === "boolean" ? String(current) : "";
     select.disabled = locked;
-    select.onchange = () => editor?.mark({ [`subagents.${key}`]: select.value === "" ? null : select.value === "true" });
+    select.onchange = () =>
+      editor?.mark({ [`subagents.${key}`]: select.value === "" ? null : select.value === "true" });
     return select;
   };
 

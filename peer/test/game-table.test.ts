@@ -26,7 +26,8 @@ const C = { node: "node-c", name: "丙" };
 
 function readyAll(table: Table, now: number): TableSnapshot {
   let snap = table.snapshot(ME.node, now);
-  for (const p of [ME, B, C]) snap = table.apply(p.node, { kind: "ready", on: true }, { rev: snap.rev, roundId: snap.roundId }, now);
+  for (const p of [ME, B, C])
+    snap = table.apply(p.node, { kind: "ready", on: true }, { rev: snap.rev, roundId: snap.roundId }, now);
   return snap;
 }
 
@@ -150,14 +151,18 @@ test("45 秒没有请求进托管", () => {
   table.tick(clock.now);
   const snap = table.snapshot(ME.node, clock.now);
   // 三家都超过 45 秒没请求，全部托管。
-  assert.deepEqual(snap.seats.map((s) => s.auto), [true, true, true]);
+  assert.deepEqual(
+    snap.seats.map((s) => s.auto),
+    [true, true, true],
+  );
 });
 
 test("只有两个人的桌子不能开局", () => {
   const { table, clock } = makeTable();
   seatUp(table, [ME, B]);
   let snap = table.snapshot(ME.node, clock.now);
-  for (const p of [ME, B]) snap = table.apply(p.node, { kind: "ready", on: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  for (const p of [ME, B])
+    snap = table.apply(p.node, { kind: "ready", on: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
   assert.equal(snap.phase, "room");
   assert.equal(snap.landlord, null);
 });

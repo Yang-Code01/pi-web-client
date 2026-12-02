@@ -17,7 +17,15 @@ const LIB = ws("c:/ai/library/performance/library", "", "C:/ai/library/performan
 const PWC = ws("f:/pi-web-client", "", "F:/pi-web-client");
 const MANUAL = ws("manual:abc", "客户 A", "", true);
 
-const s = (id, group, extra = {}) => ({ id, name: id, cwd: "x", ws: group, updatedAt: 1, startedAt: "2024-01-01T00:00:00Z", ...extra });
+const s = (id, group, extra = {}) => ({
+  id,
+  name: id,
+  cwd: "x",
+  ws: group,
+  updatedAt: 1,
+  startedAt: "2024-01-01T00:00:00Z",
+  ...extra,
+});
 const tree = (sessions, manage = {}, workspace = null, filter = "", expanded = []) =>
   buildTree(sessions, { pin: [], order: [], archived: [], ...manage }, workspace, filter, null, expanded);
 const ids = (list) => list.map((x) => x.id);
@@ -84,7 +92,11 @@ test("cwd 为空的脏会话不消失，落进「未分组」", () => {
 // ---------------------------------------------------------------- 归档
 
 test("归档是全局分区：不出现在任何工作区里，哪怕它还挂着 ★", () => {
-  const t = tree([s("a", LIB.id), s("old", LIB.id), s("b", PWC.id)], { pin: ["old"], archived: ["old"] }, { groups: [LIB, PWC] });
+  const t = tree(
+    [s("a", LIB.id), s("old", LIB.id), s("b", PWC.id)],
+    { pin: ["old"], archived: ["old"] },
+    { groups: [LIB, PWC] },
+  );
   assert.deepEqual(ids(t.groups[0].sessions), ["a"]);
   assert.deepEqual(ids(t.archived), ["old"]);
 });
@@ -160,16 +172,25 @@ test("★ 不跨组：一个组的 ★ 不影响另一个组的顺序", () => {
 test("组序按一份 order（左栏与横条共用），不看待处理 / 最近活动", () => {
   const sessions = [s("l1", LIB.id, { updatedAt: 900 }), s("p1", PWC.id, { updatedAt: 100, asks: 1 })];
   const t = tree(sessions, {}, { groups: [LIB, PWC], order: [LIB.id, PWC.id] });
-  assert.deepEqual(t.groups.map((g) => g.id), [LIB.id, PWC.id]);
+  assert.deepEqual(
+    t.groups.map((g) => g.id),
+    [LIB.id, PWC.id],
+  );
   assert.equal(t.groups.find((g) => g.id === PWC.id).pending, 1, "待处理角标照旧");
 });
 
 test("order 里没有的组排末尾，再按名字；旧桥没 order 时就是全按名字", () => {
   const sessions = [s("l1", LIB.id, { updatedAt: 100 }), s("p1", PWC.id, { updatedAt: 900 })];
   const ranked = tree(sessions, {}, { groups: [PWC, LIB], order: [PWC.id] });
-  assert.deepEqual(ranked.groups.map((g) => g.id), [PWC.id, LIB.id]);
+  assert.deepEqual(
+    ranked.groups.map((g) => g.id),
+    [PWC.id, LIB.id],
+  );
   const legacy = tree(sessions, {}, { groups: [PWC, LIB] });
-  assert.deepEqual(legacy.groups.map((g) => g.name), ["library", "pi-web-client"]);
+  assert.deepEqual(
+    legacy.groups.map((g) => g.name),
+    ["library", "pi-web-client"],
+  );
 });
 
 test("pending 只数组里在等你的会话（待回答 / 待确认）", () => {
@@ -200,7 +221,11 @@ test("组名匹配不分大小写，用户起的名字也算", () => {
 });
 
 test("打会话名：只留命中的那几条，没命中的组整个消失", () => {
-  const sessions = [s("l1", LIB.id, { name: "library 重构" }), s("l2", LIB.id, { name: "另一个" }), s("p1", PWC.id, { name: "别的" })];
+  const sessions = [
+    s("l1", LIB.id, { name: "library 重构" }),
+    s("l2", LIB.id, { name: "另一个" }),
+    s("p1", PWC.id, { name: "别的" }),
+  ];
   const t = tree(sessions, {}, { groups: [LIB, PWC] }, "重构");
   assert.deepEqual(groups(t), [[LIB.id, ["l1"]]]);
 });

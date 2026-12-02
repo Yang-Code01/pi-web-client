@@ -285,7 +285,8 @@ export function stampOf(ts?: string): string {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
-  const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  const today =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   return today ? fmtTime(d) : `${fmtDate(d)} ${fmtTime(d)}`;
 }
 
@@ -366,7 +367,8 @@ export class ChatView {
    * 会话级失败回传（D164）：除了一张红卡，账本还要一份它。按 id 去重是 app 的事 ——
    * 同一张卡会在 live 事件、item.replace、reset 重放里各建一次，聊天区只画一张，账本也只能算一次。
    */
-  onFail: ((f: { id: string; tool: string; cmd: string; out: string; at?: string; live?: boolean }) => void) | null = null;
+  onFail: ((f: { id: string; tool: string; cmd: string; out: string; at?: string; live?: boolean }) => void) | null =
+    null;
   /** 工具卡「在终端里看」（#815）：把那个 AI 终端标签拿到前台。 */
   onOpenTerm: ((q: { id?: string; command?: string }) => void) | null = null;
   /** Set by the app: compact plan cards open the execution pane. */
@@ -549,22 +551,34 @@ export class ChatView {
     // Intent first: a wheel/touch event is what the user meant, long before the (async, frame-coalesced)
     // scroll event lands. Waiting for `scroll` let the burst that was already in flight drag the view
     // back down — that was the "一卡一卡" tug of war.
-    root.addEventListener("wheel", (ev) => {
-      if ((ev as WheelEvent).deltaY < 0) this.holdUp();
-    }, { passive: true });
+    root.addEventListener(
+      "wheel",
+      (ev) => {
+        if ((ev as WheelEvent).deltaY < 0) this.holdUp();
+      },
+      { passive: true },
+    );
     let touchStartY: number | null = null;
-    root.addEventListener("touchstart", (ev) => {
-      touchStartY = (ev as TouchEvent).touches[0]?.clientY ?? null;
-      this.touching = true;
-    }, { passive: true });
-    root.addEventListener("touchmove", (ev) => {
-      const y = (ev as TouchEvent).touches[0]?.clientY ?? null;
-      // Compare with where the finger *started*, not with the previous sample (D68). A real drag
-      // arrives as dozens of 1–5px touchmove events, so a per-event 6px threshold never fires and the
-      // stream keeps pinning the view to the bottom under the user's finger. Finger down = the content
-      // is moving up = the user is reading history.
-      if (touchStartY !== null && y !== null && y - touchStartY > 6) this.stopFollowing();
-    }, { passive: true });
+    root.addEventListener(
+      "touchstart",
+      (ev) => {
+        touchStartY = (ev as TouchEvent).touches[0]?.clientY ?? null;
+        this.touching = true;
+      },
+      { passive: true },
+    );
+    root.addEventListener(
+      "touchmove",
+      (ev) => {
+        const y = (ev as TouchEvent).touches[0]?.clientY ?? null;
+        // Compare with where the finger *started*, not with the previous sample (D68). A real drag
+        // arrives as dozens of 1–5px touchmove events, so a per-event 6px threshold never fires and the
+        // stream keeps pinning the view to the bottom under the user's finger. Finger down = the content
+        // is moving up = the user is reading history.
+        if (touchStartY !== null && y !== null && y - touchStartY > 6) this.stopFollowing();
+      },
+      { passive: true },
+    );
     const endTouch = (): void => {
       touchStartY = null;
       this.touching = false;
@@ -585,7 +599,8 @@ export class ChatView {
       const top = this.root.scrollTop;
       const movingDown = top >= this.lastTop;
       this.lastTop = top;
-      if (!this.touching && movingDown && performance.now() >= this.holdFollow && this.nearBottom()) this.resumeFollowing();
+      if (!this.touching && movingDown && performance.now() >= this.holdFollow && this.nearBottom())
+        this.resumeFollowing();
       this.queueRailSync();
     });
 
@@ -627,7 +642,10 @@ export class ChatView {
 
   /** 节点首行在滚动内容里的位置（`scrollTop` 的单位）。倍数见 `layoutScale()`。 */
   private contentTopOf(node: HTMLElement): number {
-    return (node.getBoundingClientRect().top - this.root.getBoundingClientRect().top) / this.layoutScale() + this.root.scrollTop;
+    return (
+      (node.getBoundingClientRect().top - this.root.getBoundingClientRect().top) / this.layoutScale() +
+      this.root.scrollTop
+    );
   }
 
   /** Wheel / key up: stop following and keep the follow closed while the smooth-scroll animation plays out. */
@@ -674,7 +692,8 @@ export class ChatView {
   private settleScroll(): void {
     if (this.running || !this.following || this.touching || this.staging || this.pendingJump) return;
     const node = this.jump.previousElementSibling;
-    if (!(node instanceof HTMLElement) || !node.classList.contains("msg") || !node.classList.contains("assistant")) return;
+    if (!(node instanceof HTMLElement) || !node.classList.contains("msg") || !node.classList.contains("assistant"))
+      return;
     if (node.classList.contains("collapsed") || !this.hasRoomBelow()) return;
     const viewport = this.root.clientHeight;
     // 不到一屏的回答整段都看得见，收尾时再动一下只会让人以为页面抽了。
@@ -1041,7 +1060,9 @@ export class ChatView {
     // Chrome first: `push()` inserts before the jump button, so it has to be in the DOM already.
     this.mountChrome();
     const loadedIds = new Set(
-      items.filter((item) => item.kind === "user" || (item.kind === "tool" && this.isAskTool(item.name))).map((item) => item.id),
+      items
+        .filter((item) => item.kind === "user" || (item.kind === "tool" && this.isAskTool(item.name)))
+        .map((item) => item.id),
     );
     for (const item of items) this.add(item);
     // #243: 整段会话的索引里，这一页没载入的那些先以 ghost 占位在带子上沿。
@@ -1095,8 +1116,13 @@ export class ChatView {
       this.releaseTurnState(held);
     }
     const olderIds = new Set(items.map((item) => item.id));
-    const olderCalls = new Set(items.flatMap((item) => item.kind === "tool" ? [item.toolCallId] : []));
-    this.loaded = [...items, ...this.loaded.filter((item) => !olderIds.has(item.id) && !(item.kind === "tool" && olderCalls.has(item.toolCallId)))];
+    const olderCalls = new Set(items.flatMap((item) => (item.kind === "tool" ? [item.toolCallId] : [])));
+    this.loaded = [
+      ...items,
+      ...this.loaded.filter(
+        (item) => !olderIds.has(item.id) && !(item.kind === "tool" && olderCalls.has(item.toolCallId)),
+      ),
+    ];
     this.topId = items[0].id;
     this.hasOlder = hasMore;
     this.renderMore();
@@ -1177,7 +1203,10 @@ export class ChatView {
     const max = this.root.scrollHeight - this.root.clientHeight;
     const now = this.root.scrollTop;
     if (expected !== null && Math.abs(now - Math.min(max, Math.max(0, expected))) > 1) return now;
-    const want = Math.min(max, Math.max(0, now + (anchor.getBoundingClientRect().top - topBefore) / this.layoutScale()));
+    const want = Math.min(
+      max,
+      Math.max(0, now + (anchor.getBoundingClientRect().top - topBefore) / this.layoutScale()),
+    );
     this.root.scrollTop = want;
     return want;
   }
@@ -1238,7 +1267,11 @@ export class ChatView {
   }
 
   private remember(item: Item): void {
-    const index = this.loaded.findIndex((loaded) => loaded.id === item.id || (loaded.kind === "tool" && item.kind === "tool" && loaded.toolCallId === item.toolCallId));
+    const index = this.loaded.findIndex(
+      (loaded) =>
+        loaded.id === item.id ||
+        (loaded.kind === "tool" && item.kind === "tool" && loaded.toolCallId === item.toolCallId),
+    );
     if (index < 0) this.loaded.push(item);
     else this.loaded[index] = item;
   }
@@ -1450,7 +1483,8 @@ export class ChatView {
         badge = el("span", "msg-pending");
         who.append(badge);
       }
-      badge.className = state === "failed" ? "msg-pending failed" : state === "unconfirmed" ? "msg-pending unconfirmed" : "msg-pending";
+      badge.className =
+        state === "failed" ? "msg-pending failed" : state === "unconfirmed" ? "msg-pending unconfirmed" : "msg-pending";
       if (state === "failed") {
         const retry = el("button", "msg-retry", tr("重试")) as HTMLButtonElement;
         retry.type = "button";
@@ -1569,12 +1603,14 @@ export class ChatView {
       this.remember({
         ...prior,
         ...(phase === "update" && data.partial ? { partialResult: String(data.partial) } : {}),
-        ...(phase === "end" ? {
-          result: String(data.result ?? ""),
-          durationMs: Number(data.durationMs ?? 0),
-          isError: Boolean(data.isError),
-          status: data.isError ? "error" : "ok",
-        } : {}),
+        ...(phase === "end"
+          ? {
+              result: String(data.result ?? ""),
+              durationMs: Number(data.durationMs ?? 0),
+              isError: Boolean(data.isError),
+              status: data.isError ? "error" : "ok",
+            }
+          : {}),
       });
     }
     let card = this.toolCards.get(key);
@@ -1632,7 +1668,8 @@ export class ChatView {
       card.classList.toggle("err", Boolean(data.isError));
       card.dataset.running = "0";
       const status = card.querySelector<HTMLElement>(".status");
-      if (status) status.textContent = data.isError ? tr("失败") : `${Math.round(Number(data.durationMs ?? 0) / 100) / 10}s`;
+      if (status)
+        status.textContent = data.isError ? tr("失败") : `${Math.round(Number(data.durationMs ?? 0) / 100) / 10}s`;
       if (data.result) {
         let out = card.querySelector<HTMLElement>(".out");
         if (!out) {
@@ -1670,11 +1707,14 @@ export class ChatView {
     const cmd = card.querySelector<HTMLElement>(".cmd");
     if (cmd && item.args != null) {
       const args = item.args as Record<string, unknown>;
-      const summary = ["command", "cmd", "file_path", "path", "pattern", "query"].map((k) => args?.[k]).find((v) => typeof v === "string");
+      const summary = ["command", "cmd", "file_path", "path", "pattern", "query"]
+        .map((k) => args?.[k])
+        .find((v) => typeof v === "string");
       if (typeof summary === "string") setCommand(cmd, summary, item.name);
     }
     const status = card.querySelector<HTMLElement>(".status");
-    if (status && item.status && item.status !== "unknown") status.textContent = item.status === "error" ? tr("失败") : tr("完成");
+    if (status && item.status && item.status !== "unknown")
+      status.textContent = item.status === "error" ? tr("失败") : tr("完成");
     if (item.result) {
       let out = card.querySelector<HTMLElement>(".out");
       if (!out) out = this.toolOut(card);
@@ -1903,21 +1943,37 @@ export class ChatView {
       // A failed call usually has no prose at all: without this the turn ends in an empty bubble
       // and the reason (bad key, rate limit, context overflow…) is invisible.
       if (item.stopReason === "error") {
-        wrap.append(el("div", "msg-error", tr("模型调用出错：{p1}", { p1: item.errorMessage?.trim() || tr("pi 没有给出原因") })));
+        wrap.append(
+          el("div", "msg-error", tr("模型调用出错：{p1}", { p1: item.errorMessage?.trim() || tr("pi 没有给出原因") })),
+        );
         // #375：这条 400 几乎都是 billion-context 压缩拆开了签名 thinking，重试不会好；说清怎么办。
         if (THINKING_MODIFIED_RE.test(item.errorMessage ?? "")) {
           wrap.append(
             el(
               "div",
               "msg-error-hint",
-              tr("装了 billion-context 的话，这是它的已知问题：压缩拆开了带签名的思考块，重试不会好。换个模型就能接着聊；到「设置 → 子代理 → acp_delegate」点「应用绕法」可以避免以后再出现。"),
+              tr(
+                "装了 billion-context 的话，这是它的已知问题：压缩拆开了带签名的思考块，重试不会好。换个模型就能接着聊；到「设置 → 子代理 → acp_delegate」点「应用绕法」可以避免以后再出现。",
+              ),
             ),
           );
         }
-        this.onFail?.({ id: item.id, tool: "model", cmd: item.modelName ?? item.model ?? "", out: item.errorMessage ?? "", at: item.ts });
+        this.onFail?.({
+          id: item.id,
+          tool: "model",
+          cmd: item.modelName ?? item.model ?? "",
+          out: item.errorMessage ?? "",
+          at: item.ts,
+        });
       } else if (item.stopReason === "aborted") {
         // 用户按停止也算一次「没跑完」：进账本但折叠在「已中断」里，不计待修（D164）。
-        this.onFail?.({ id: item.id, tool: "model", cmd: item.modelName ?? item.model ?? "", out: "aborted", at: item.ts });
+        this.onFail?.({
+          id: item.id,
+          tool: "model",
+          cmd: item.modelName ?? item.model ?? "",
+          out: "aborted",
+          at: item.ts,
+        });
       }
     }
     return wrap;
@@ -2032,7 +2088,7 @@ export class ChatView {
   private syncOpsTabs(box: HTMLDetailsElement): void {
     const panel = this.opsPanelEl(box, "fail");
     const tabs = box.querySelector<HTMLElement>(".ops-tabs");
-    const failTab = box.querySelector<HTMLElement>(".ops-tab[data-panel=\"fail\"]");
+    const failTab = box.querySelector<HTMLElement>('.ops-tab[data-panel="fail"]');
     if (!panel || !tabs || !failTab) return;
     const n = panel.childElementCount;
     const cnt = failTab.querySelector(".cnt");
@@ -2063,7 +2119,9 @@ export class ChatView {
     }
     const parts = [...counts].map(([name, n]) => `${name} ×${n}`);
     if (cards.length) {
-      title.replaceChildren(document.createTextNode(tr("{p1} 个操作 · {p2}", { p1: cards.length, p2: parts.join(" · ") })));
+      title.replaceChildren(
+        document.createTextNode(tr("{p1} 个操作 · {p2}", { p1: cards.length, p2: parts.join(" · ") })),
+      );
     }
     if (fails) title.append(el("span", "ops-flag err", tr(" · {p1} 失败", { p1: fails })));
     if (running) title.append(el("span", "ops-flag live", tr(" · 运行中")));
@@ -2321,11 +2379,17 @@ export class ChatView {
   /** A `!cmd` the user ran: its own card, not part of the model's tool module (#16). */
   private buildBash(item: BashItem): HTMLElement {
     const wrap = el("div", `msg bash ${item.status}`);
-    wrap.append(el("div", "who", tr("你 · {p1} 命令 · {p2}", { p1: item.excludeFromContext ? "!!" : "!", p2: timeOf(item.ts) })));
+    wrap.append(
+      el("div", "who", tr("你 · {p1} 命令 · {p2}", { p1: item.excludeFromContext ? "!!" : "!", p2: timeOf(item.ts) })),
+    );
     const card = el("div", "bash-card");
     const head = el("div", "bash-head");
     head.append(el("code", "bash-cmd", `$ ${item.command}`));
-    const tag = el("span", `bash-tag${item.excludeFromContext ? " off" : ""}`, item.excludeFromContext ? tr("不进上下文") : tr("下一条消息时进上下文"));
+    const tag = el(
+      "span",
+      `bash-tag${item.excludeFromContext ? " off" : ""}`,
+      item.excludeFromContext ? tr("不进上下文") : tr("下一条消息时进上下文"),
+    );
     tag.title = item.excludeFromContext
       ? tr("!! 命令：输出存在会话里，但不会发给模型")
       : tr("! 命令：输出会在你发下一条消息时一起交给模型（pi 的规则）");
@@ -2358,7 +2422,14 @@ export class ChatView {
     const out = el("pre", "bash-out", item.output || (item.status === "done" ? tr("（没有输出）") : ""));
     card.append(head, out);
     if (item.error) card.append(el("div", "bash-foot bad", item.error));
-    if (item.truncated) card.append(el("div", "bash-foot", tr("输出太长，只显示末尾。完整内容：{p1}", { p1: item.fullOutputPath ?? tr("（pi 没给路径）") })));
+    if (item.truncated)
+      card.append(
+        el(
+          "div",
+          "bash-foot",
+          tr("输出太长，只显示末尾。完整内容：{p1}", { p1: item.fullOutputPath ?? tr("（pi 没给路径）") }),
+        ),
+      );
     wrap.append(card);
     return wrap;
   }
@@ -2523,7 +2594,8 @@ export class ChatView {
   private updateTodo(item: ToolItem): TodoGroup | null {
     const slot = this.todoRows.get(item.toolCallId);
     const group = slot?.group ?? this.todoGroup;
-    const hit = slot?.update ?? group?.updates.find((update) => update.key === item.toolCallId || update.item.id === item.id);
+    const hit =
+      slot?.update ?? group?.updates.find((update) => update.key === item.toolCallId || update.item.id === item.id);
     if (!group || !hit) return null;
     hit.item = item;
     hit.row.dataset.status = todoStatus(item);
@@ -2550,9 +2622,9 @@ export class ChatView {
   private todoText(item: ToolItem): string {
     const tasks = item.plan?.tasks.filter((task) => task.status !== "deleted") ?? [];
     const done = tasks.filter((task) => task.status === "completed").length;
-    const args = item.args && typeof item.args === "object" ? item.args as Record<string, unknown> : {};
+    const args = item.args && typeof item.args === "object" ? (item.args as Record<string, unknown>) : {};
     const task = item.plan?.tasks.find((candidate) => candidate.id === Number(args.id));
-    const subject = typeof args.subject === "string" ? args.subject : task?.subject ?? "";
+    const subject = typeof args.subject === "string" ? args.subject : (task?.subject ?? "");
     const action = String(args.action ?? "");
     const status = String(args.status ?? task?.status ?? "");
     let actionText = tr("更新计划");
@@ -2627,7 +2699,7 @@ type TodoGroup = {
 
 /** #341: 折叠卡里一行更新的状态 —— 与执行面板计划区同一套记号。 */
 function todoStatus(item: ToolItem): string {
-  const args = item.args && typeof item.args === "object" ? item.args as Record<string, unknown> : {};
+  const args = item.args && typeof item.args === "object" ? (item.args as Record<string, unknown>) : {};
   if (String(args.action ?? "") === "clear") return "cleared";
   const status = String(args.status ?? "");
   if (status === "completed" || status === "in_progress") return status;
@@ -2700,7 +2772,10 @@ function buildFailureItem(input: FailureInput, ms?: number): HTMLElement {
   }
 
   const raw = normalize(input.out) || tr("（没有输出）");
-  const meta = [keep.length ? tr("关键行 {p1} 行", { p1: keep.length }) : tr("输出为空，只有退出码"), durationText(ms)].filter(Boolean);
+  const meta = [
+    keep.length ? tr("关键行 {p1} 行", { p1: keep.length }) : tr("输出为空，只有退出码"),
+    durationText(ms),
+  ].filter(Boolean);
   const foot = el("div", "foot");
   const rawBox = el("details", "raw");
   const rawTop = el("summary", "raw-top");

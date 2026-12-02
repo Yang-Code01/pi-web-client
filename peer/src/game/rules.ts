@@ -61,7 +61,9 @@ function combo(kind: ComboKind, rank: number, size: number, chain = 1): Combo {
 }
 
 /** [点数, 张数]，按点数升序。 */
-function tally(cards: readonly number[]): Array<[number, number]> {
+type Tally = [number, number][];
+
+function tally(cards: readonly number[]): Tally {
   const counts = new Map<number, number>();
   for (const card of cards) {
     const rank = rankOf(card);
@@ -72,7 +74,7 @@ function tally(cards: readonly number[]): Array<[number, number]> {
 
 function consecutive(ranks: readonly number[]): boolean {
   for (let i = 1; i < ranks.length; i++) {
-    if (ranks[i]! !== ranks[i - 1]! + 1) return false;
+    if (ranks[i] !== ranks[i - 1] + 1) return false;
   }
   return true;
 }
@@ -84,70 +86,121 @@ function consecutive(ranks: readonly number[]): boolean {
  * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
  * 的带牌不设限（可以带 2、可以带王）。
  */
+/** 一张牌合法吗：0..53 的整数。 */
+function isCard(card: unknown): card is number {
+  return typeof card === "number" && Number.isInteger(card) && card >= 0 && card < DECK_SIZE;
+}
+
+/** 王炸：两张王。 */
+function rocketCombo(groups: Tally, n: number): Combo | null {
+  const ranks = groups.map(([rank]) => rank);
+  if (n === 2 && ranks.length === 2 && ranks[0] === 16 && ranks[1] === 17) return combo("rocket", 17, 2);
+  return null;
+}
+
+/** 单张 / 对 / 三 / 炸弹：全是一个点数。 */
+function sameRankCombo(groups: Tally, n: number): Combo | null {
+  if (groups.length !== 1) return null;
+  const rank = groups[0][0];
+  if (n === 1) return combo("single", rank, 1);
+  if (n === 2) return combo("pair", rank, 2);
+  if (n === 3) return combo("triple", rank, 3);
+  if (n === 4) return combo("bomb", rank, 4);
+  return null;
+}
+
+/** 三带一 / 三带二：一个 3 加一个 1 / 一个 2。 */
+function tripleWingCombo(groups: Tally, n: number): Combo | null {
+  if (groups.length !== 2) return null;
+  const three = groups.find(([, count]) => count === 3);
+  if (!three) return null;
+  if (n === 4 && groups.some(([, count]) => count === 1)) return combo("triple-one", three[0], 4);
+  if (n === 5 && groups.some(([, count]) => count === 2)) return combo("triple-pair", three[0], 5);
+  return null;
+}
+
+/** 顺子（每样一张）/ 连对（每样两张）：连号、最高不超过 A。 */
+function chainCombo(groups: Tally, n: number): Combo | null {
+  const ranks = groups.map(([rank]) => rank);
+  const top = ranks[ranks.length - 1];
+  if (top > CHAIN_MAX_RANK || !consecutive(ranks)) return null;
+  if (n >= 5 && groups.every(([, count]) => count === 1)) return combo("straight", top, n, n);
+  if (n >= 6 && ranks.length >= 3 && groups.every(([, count]) => count === 2)) {
+    return combo("pair-chain", top, n, ranks.length);
+  }
+  return null;
+}
+
+/** 四带二（6 张）/ 四带两对（8 张）：主体一个 4，带牌不设限（两对必须是两个对子）。 */
+function fourWingCombo(groups: Tally, cards: readonly number[]): Combo | null {
+  const n = cards.length;
+  const four = groups.find(([, count]) => count === 4);
+  if (!four || (n !== 6 && n !== 8)) return null;
+  const wings = cards.filter((card) => rankOf(card) !== four[0]);
+  if (n === 6) return wings.length === 2 ? combo("four-two", four[0], 6) : null;
+  const wingGroups = tally(wings);
+  const twoPairs = wings.length === 4 && wingGroups.length === 2 && wingGroups.every(([, count]) => count === 2);
+  return twoPairs ? combo("four-two-pair", four[0], 8) : null;
+}
+
+/**
+ * 认一手牌。认不出就是 `null`（不是抛异常）：玩家点错、AI 托管的候选、网络上来的脏 act
+ * 都走这里，用 `null` 一条路统一处理。
+ *
+ * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
+ * 的带牌不设限（可以带 2、可以带王）。
+ */
 export function parseCombo(cards: readonly number[]): Combo | null {
   if (!Array.isArray(cards) || cards.length === 0) return null;
-  const seen = new Set<number>();
-  for (const card of cards) {
-    if (!Number.isInteger(card) || card < 0 || card >= DECK_SIZE) return null;
-    if (seen.has(card)) return null; // 同一张牌出现两次：手上不可能有，直接不认
-    seen.add(card);
-  }
+  // Array.isArray 会把 readonly number[] 收窄成 any[]，这里另起一个名字拿回正经类型。
+  const list: readonly number[] = cards;
+  if (!list.every(isCard)) return null;
+  if (new Set(list).size !== list.length) return null; // 同一张牌出现两次：手上不可能有，直接不认
 
-  const groups = tally(cards);
-  const n = cards.length;
-  const ranks = groups.map(([rank]) => rank);
-  const sizes = groups.map(([, count]) => count);
+  const groups = tally(list);
+  const n = list.length;
+  const tripleRanks = groups
+    .filter(([, count]) => count === 3)
+    .map(([rank]) => rank)
+    .filter((rank) => rank <= CHAIN_MAX_RANK);
+  return (
+    rocketCombo(groups, n) ??
+    sameRankCombo(groups, n) ??
+    tripleWingCombo(groups, n) ??
+    chainCombo(groups, n) ??
+    findPlane(tripleRanks, list, n) ??
+    fourWingCombo(groups, list)
+  );
+}
 
-  // 王炸：两张王。单张 / 对 / 三 / 炸弹：全是一个点数。
-  if (n === 2 && ranks.length === 2 && ranks[0] === 16 && ranks[1] === 17) {
-    return combo("rocket", 17, 2);
-  }
-  if (ranks.length === 1) {
-    if (n === 1) return combo("single", ranks[0]!, 1);
-    if (n === 2) return combo("pair", ranks[0]!, 2);
-    if (n === 3) return combo("triple", ranks[0]!, 3);
-    if (n === 4) return combo("bomb", ranks[0]!, 4);
-    return null;
-  }
+/**
+ * 在一串「三张」的点数里找飞机。同一串里最长的那一段优先（4 组连三就是 4 组飞机，
+ * 不是「3 组飞机 + 3 张翅膀」）；张数对不上的解释一律不认。
+ */
+/** 飞机的三种翅膀：不带（3k）、带 k 张单（4k）、带 k 对（5k）。 */
+function planeShape(top: number, k: number, size: number, wings: number[]): Combo | null {
+  // 带单的 k 张不设限 —— 可以带 2、可以带王、两对拆成两张单也行；带对必须真是 k 个对子。
+  if (size === k * 3 && wings.length === 0) return combo("plane", top, size, k);
+  if (size === k * 4 && wings.length === k) return combo("plane-one", top, size, k);
+  if (size !== k * 5 || wings.length !== k * 2) return null;
+  const wingGroups = tally(wings);
+  if (wingGroups.length !== k || !wingGroups.every(([, count]) => count === 2)) return null;
+  return combo("plane-pair", top, size, k);
+}
 
-  // 三带一 / 三带二：一个 3 + 一个 1 / 一个 2。
-  if (n === 4 && sizes.length === 2 && sizes.includes(3)) {
-    return combo("triple-one", groups[sizes.indexOf(3)]![0], 4);
-  }
-  if (n === 5 && sizes.length === 2 && sizes.includes(3) && sizes.includes(2)) {
-    return combo("triple-pair", groups[sizes.indexOf(3)]![0], 5);
-  }
-
-  // 顺子：≥5 张、每样一张、连号、最高不超过 A。
-  if (n >= 5 && sizes.every((count) => count === 1) && consecutive(ranks) && ranks[ranks.length - 1]! <= CHAIN_MAX_RANK) {
-    return combo("straight", ranks[ranks.length - 1]!, n, n);
-  }
-
-  // 连对：≥3 对、连号、最高不超过 A。
-  if (n >= 6 && sizes.every((count) => count === 2) && ranks.length >= 3 && consecutive(ranks) && ranks[ranks.length - 1]! <= CHAIN_MAX_RANK) {
-    return combo("pair-chain", ranks[ranks.length - 1]!, n, ranks.length);
-  }
-
-  // 飞机：主体是一串「正好三张」的连号（≤A），翅膀按张数分三种。
-  // 三张的组里不能有 4 张（那是炸弹，拆开算作弊），所以只取张数恰好 3 的点数。
-  const tripleRanks = groups.filter(([, count]) => count === 3).map(([rank]) => rank).filter((rank) => rank <= CHAIN_MAX_RANK);
-  const plane = findPlane(tripleRanks, cards, n);
-  if (plane) return plane;
-
-  // 四带二（6 张）/ 四带两对（8 张）：主体一个 4，带牌不设限（两对必须是两个对子）。
-  const four = groups.find(([, count]) => count === 4);
-  if (four) {
-    const wings = cards.filter((card) => rankOf(card) !== four[0]);
-    if (n === 6 && wings.length === 2) return combo("four-two", four[0], 6);
-    if (n === 8 && wings.length === 4) {
-      const wingGroups = tally(wings);
-      if (wingGroups.length === 2 && wingGroups.every(([, count]) => count === 2)) {
-        return combo("four-two-pair", four[0], 8);
-      }
+/** 把点数串切成「连续段」。 */
+function runsOf(ranks: readonly number[]): number[][] {
+  const runs: number[][] = [];
+  let run: number[] = [];
+  for (const rank of ranks) {
+    if (run.length === 0 || rank === run[run.length - 1] + 1) run.push(rank);
+    else {
+      runs.push(run);
+      run = [rank];
     }
   }
-
-  return null;
+  if (run.length > 0) runs.push(run);
+  return runs;
 }
 
 /**
@@ -155,33 +208,13 @@ export function parseCombo(cards: readonly number[]): Combo | null {
  * 不是「3 组飞机 + 3 张翅膀」）；张数对不上的解释一律不认。
  */
 function findPlane(tripleRanks: readonly number[], cards: readonly number[], size: number): Combo | null {
-  const runs: number[][] = [];
-  let run: number[] = [];
-  for (const rank of tripleRanks) {
-    if (run.length === 0 || rank === run[run.length - 1]! + 1) run.push(rank);
-    else {
-      runs.push(run);
-      run = [rank];
-    }
-  }
-  if (run.length > 0) runs.push(run);
-
-  for (const ranks of runs) {
+  for (const ranks of runsOf(tripleRanks)) {
     for (let k = ranks.length; k >= 2; k--) {
       for (let start = 0; start + k <= ranks.length; start++) {
         const body = new Set(ranks.slice(start, start + k));
-        const top = ranks[start + k - 1]!;
         const wings = cards.filter((card) => !body.has(rankOf(card)));
-        // 翅膀按张数分三种：不带（3k）、带 k 张单（4k）、带 k 对（5k）。
-        // 带单的 k 张不设限 —— 可以带 2、可以带王、两对拆成两张单也行；带对必须真是 k 个对子。
-        if (size === k * 3 && wings.length === 0) return combo("plane", top, size, k);
-        if (size === k * 4 && wings.length === k) return combo("plane-one", top, size, k);
-        if (size === k * 5 && wings.length === k * 2) {
-          const wingGroups = tally(wings);
-          if (wingGroups.length === k && wingGroups.every(([, count]) => count === 2)) {
-            return combo("plane-pair", top, size, k);
-          }
-        }
+        const shape = planeShape(ranks[start + k - 1], k, size, wings);
+        if (shape) return shape;
       }
     }
   }

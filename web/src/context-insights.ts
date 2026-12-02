@@ -45,7 +45,7 @@ function button(cls: string, label: string, onClick: () => void): HTMLButtonElem
 function card(title: string, glyph: string, ...kids: Kids): HTMLElement {
   const box = el("section", "ci-card");
   box.append(div("ci-card-head", span("ci-card-title", span("ci-ico", glyph), title)));
-  box.append(...(kids.filter((kid): kid is Node | string => kid != null && kid !== false)));
+  box.append(...kids.filter((kid): kid is Node | string => kid != null && kid !== false));
   return box;
 }
 
@@ -98,7 +98,11 @@ function inRange(s: CtxInsightSession, range: Range): boolean {
   return !Object.keys(s.days).length && s.updatedAt >= rangeStart(range);
 }
 
-function sumDays(s: CtxInsightSession, range: Range, field: "tokens" | "cost" | "requests" | "toolCalls" | "toolsMs"): number {
+function sumDays(
+  s: CtxInsightSession,
+  range: Range,
+  field: "tokens" | "cost" | "requests" | "toolCalls" | "toolsMs",
+): number {
   if (range === "all") {
     if (field === "tokens") return s.tokens;
     if (field === "cost") return s.cost;
@@ -131,7 +135,11 @@ function projectOf(s: CtxInsightSession, data: CtxInsightData): Project {
   const ws = s.ws || data.workspace.overrides[s.id] || "";
   const group = ws ? data.workspace.groups.find((g) => g.id === ws) : undefined;
   if (group) {
-    return { id: group.id, name: group.name || baseName(group.key || s.cwd) || tr("未命名项目"), path: group.key || s.cwd };
+    return {
+      id: group.id,
+      name: group.name || baseName(group.key || s.cwd) || tr("未命名项目"),
+      path: group.key || s.cwd,
+    };
   }
   if (s.cwd) return { id: `cwd:${s.cwd}`, name: baseName(s.cwd) || s.cwd, path: s.cwd };
   return { id: "ungrouped", name: tr("未分组"), path: "" };
@@ -320,7 +328,8 @@ export class ContextInsightsView {
       if (this.search) {
         const q = this.search.toLowerCase();
         const project = projectOf(s, this.data!).name.toLowerCase();
-        if (![s.name, s.cwd, s.lastUser, project, s.model].some((v) => String(v).toLowerCase().includes(q))) return false;
+        if (![s.name, s.cwd, s.lastUser, project, s.model].some((v) => String(v).toLowerCase().includes(q)))
+          return false;
       }
       return true;
     });
@@ -329,7 +338,8 @@ export class ContextInsightsView {
   private render(): void {
     const top = this.host.closest<HTMLElement>(".settings-body")?.scrollTop ?? 0;
     const active = document.activeElement;
-    const focusKey = active instanceof HTMLInputElement && this.host.contains(active) ? active.dataset.ciKey ?? "" : "";
+    const focusKey =
+      active instanceof HTMLInputElement && this.host.contains(active) ? (active.dataset.ciKey ?? "") : "";
     const caret = focusKey ? (active as HTMLInputElement).selectionStart : null;
     this.host.replaceChildren();
     if (this.loading && !this.data) {
@@ -416,7 +426,13 @@ export class ContextInsightsView {
     left.append(chips);
     bar.append(left);
     const right = div("ci-toolbar-right");
-    if (this.dayFilter) right.append(button("ci-filter-tag", `${this.dayFilter} ×`, () => { this.dayFilter = ""; this.render(); }));
+    if (this.dayFilter)
+      right.append(
+        button("ci-filter-tag", `${this.dayFilter} ×`, () => {
+          this.dayFilter = "";
+          this.render();
+        }),
+      );
     if (this.tally) {
       right.append(
         button("ci-filter-tag", `${this.tally.name} ×`, () => {
@@ -436,7 +452,11 @@ export class ContextInsightsView {
     grid.append(
       this.kpi(tr("会话"), String(t.sessions), tr("请求 {p1}", { p1: String(t.requests) })),
       this.kpi(tr("Token 消耗"), ctxFmt(t.tokens), tr("provider 计费口径")),
-      this.kpi(tr("预估费用"), t.costKnown ? `$${t.cost.toFixed(t.cost < 1 ? 3 : 2)}` : "–", tr("已计价 {p1} 个会话", { p1: String(t.costKnown) })),
+      this.kpi(
+        tr("预估费用"),
+        t.costKnown ? `$${t.cost.toFixed(t.cost < 1 ? 3 : 2)}` : "–",
+        tr("已计价 {p1} 个会话", { p1: String(t.costKnown) }),
+      ),
       this.kpi(tr("缓存命中"), cache > 0 ? ctxPct((t.cacheRead / cache) * 100, 2) : "–", tr("缓存读 / 全部输入")),
       this.kpi(tr("轮次"), String(t.turns), tr("步数 {p1}", { p1: String(t.requests) })),
       this.kpi(tr("工具执行"), String(t.toolCalls), t.toolsMs > 0 ? ctxDur(t.toolsMs) : tr("无耗时数据")),
@@ -479,13 +499,23 @@ export class ContextInsightsView {
       cost.style.height = `${Math.max(1, (day.cost / maxCost) * 100)}%`;
       cost.title = `${day.key} · $${day.cost.toFixed(4)}`;
       bars.append(tok, cost);
-      col.append(bars, span("ci-usage-label", day.key.slice(5)), span("ci-usage-value", day.tokens ? ctxFmt(day.tokens) : "–"));
+      col.append(
+        bars,
+        span("ci-usage-label", day.key.slice(5)),
+        span("ci-usage-value", day.tokens ? ctxFmt(day.tokens) : "–"),
+      );
       chart.append(col);
     }
     usage.append(chart, div("ci-legend-note", span("ci-dot tokens"), tr("Token"), span("ci-dot cost"), tr("费用")));
 
     const comp = card(tr("Context 组成"), "◔");
-    const raw = CTX_BILL_CATS.map((c) => ({ id: c.id, label: tr(c.label), tokens: totals.bill[c.id], color: BILL_COLOR[c.id], cls: c.cls }));
+    const raw = CTX_BILL_CATS.map((c) => ({
+      id: c.id,
+      label: tr(c.label),
+      tokens: totals.bill[c.id],
+      color: BILL_COLOR[c.id],
+      cls: c.cls,
+    }));
     const billTotal = raw.reduce((n, r) => n + r.tokens, 0);
     const shownTotal = totals.tokens || billTotal;
     // 各类是逐请求估算的合计，provider 的计费总量是实际值：按比例缩到实际总量，
@@ -493,13 +523,24 @@ export class ContextInsightsView {
     const scale = billTotal > 0 ? shownTotal / billTotal : 1;
     const rows = raw.map((r) => ({ ...r, tokens: r.tokens * scale }));
     const body = div("ci-donut-row");
-    body.append(donut(rows.map((r) => ({ tokens: r.tokens, color: r.color })), ctxFmt(shownTotal), tr("计费 Token")));
+    body.append(
+      donut(
+        rows.map((r) => ({ tokens: r.tokens, color: r.color })),
+        ctxFmt(shownTotal),
+        tr("计费 Token"),
+      ),
+    );
     const legend = div("ci-legend");
     const denom = Math.max(1, billTotal);
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const line = div("ci-legend-row");
-      line.append(span("ci-dot"), span("ci-legend-label", r.label), span("ci-legend-pct", ctxPct((raw[i].tokens / denom) * 100)), span("ci-legend-sub", ctxFmt(r.tokens)));
+      line.append(
+        span("ci-dot"),
+        span("ci-legend-label", r.label),
+        span("ci-legend-pct", ctxPct((raw[i].tokens / denom) * 100)),
+        span("ci-legend-sub", ctxFmt(r.tokens)),
+      );
       (line.firstElementChild as HTMLElement).style.background = r.color;
       legend.append(line);
     }
@@ -537,18 +578,23 @@ export class ContextInsightsView {
     }
     const grid = div("ci-heat");
     const weekdays = div("ci-heat-wd");
-    for (const label of [tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六"), tr("日")]) weekdays.append(span("", label));
+    for (const label of [tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六"), tr("日")])
+      weekdays.append(span("", label));
     const columns = div("ci-heat-cols");
     for (let w = 0; w < 8; w++) {
       const col = div("ci-heat-col");
       for (let d = 0; d < 7; d++) {
         const cell = cells[w * 7 + d];
         const level = cell.tokens === 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((cell.tokens / max) * 4)));
-        const node = button(`ci-heat-cell lv${level}${this.dayFilter === cell.key ? " on" : ""}${cell.future ? " future" : ""}`, "", () => {
-          if (cell.future) return;
-          this.dayFilter = this.dayFilter === cell.key ? "" : cell.key;
-          this.render();
-        });
+        const node = button(
+          `ci-heat-cell lv${level}${this.dayFilter === cell.key ? " on" : ""}${cell.future ? " future" : ""}`,
+          "",
+          () => {
+            if (cell.future) return;
+            this.dayFilter = this.dayFilter === cell.key ? "" : cell.key;
+            this.render();
+          },
+        );
         if (cell.future) node.disabled = true;
         node.title = tr("{p1} · {p2} tokens · {p3} 个活跃会话", {
           p1: cell.key,
@@ -560,7 +606,18 @@ export class ContextInsightsView {
       columns.append(col);
     }
     box.append(div("ci-heat-body", weekdays, columns));
-    box.append(div("ci-legend-note", span("ci-heat-scale"), tr("少"), span("ci-heat-swatch lv1"), span("ci-heat-swatch lv2"), span("ci-heat-swatch lv3"), span("ci-heat-swatch lv4"), tr("多")));
+    box.append(
+      div(
+        "ci-legend-note",
+        span("ci-heat-scale"),
+        tr("少"),
+        span("ci-heat-swatch lv1"),
+        span("ci-heat-swatch lv2"),
+        span("ci-heat-swatch lv3"),
+        span("ci-heat-swatch lv4"),
+        tr("多"),
+      ),
+    );
     return box;
   }
 
@@ -574,13 +631,23 @@ export class ContextInsightsView {
     return row;
   }
 
-  private tallyCard(kind: TallyKind, title: string, glyph: string, emptyText: string, sessions: CtxInsightSession[]): HTMLElement {
+  private tallyCard(
+    kind: TallyKind,
+    title: string,
+    glyph: string,
+    emptyText: string,
+    sessions: CtxInsightSession[],
+  ): HTMLElement {
     const box = card(title, glyph);
     const map = new Map<string, CtxInsightTally>();
     for (const s of sessions) mergeTally(map, s[kind], this.range);
-    const rows = [...map.entries()].sort((a, b) => b[1].n - a[1].n || b[1].last - a[1].last || a[0].localeCompare(b[0]));
+    const rows = [...map.entries()].sort(
+      (a, b) => b[1].n - a[1].n || b[1].last - a[1].last || a[0].localeCompare(b[0]),
+    );
     const total = rows.reduce((n, [, r]) => n + r.n, 0);
-    box.querySelector(".ci-card-head")!.append(span("ci-badge", tr("{p1} 个 · {p2} 次", { p1: String(rows.length), p2: String(total) })));
+    box
+      .querySelector(".ci-card-head")!
+      .append(span("ci-badge", tr("{p1} 个 · {p2} 次", { p1: String(rows.length), p2: String(total) })));
     if (!rows.length) {
       box.append(empty(emptyText));
       return box;
@@ -592,7 +659,11 @@ export class ContextInsightsView {
         this.tally = active ? null : { kind, name };
         this.render();
       });
-      btn.append(span("ci-tally-name", name), span("ci-tally-n", String(row.n)), span("ci-tally-last", fmtRelative(row.last)));
+      btn.append(
+        span("ci-tally-name", name),
+        span("ci-tally-n", String(row.n)),
+        span("ci-tally-last", fmtRelative(row.last)),
+      );
       list.append(btn);
     }
     box.append(list);
@@ -610,17 +681,29 @@ export class ContextInsightsView {
       row.sessions.push(s);
       by.set(p.id, row);
     }
-    const rows = [...by.values()].map(({ project, sessions }) => {
-      const t = aggregate(sessions, this.range);
-      return { project, t, sessions: sessions.length };
-    }).sort((a, b) => b.t.tokens - a.t.tokens || b.sessions - a.sessions || a.project.name.localeCompare(b.project.name));
+    const rows = [...by.values()]
+      .map(({ project, sessions }) => {
+        const t = aggregate(sessions, this.range);
+        return { project, t, sessions: sessions.length };
+      })
+      .sort(
+        (a, b) => b.t.tokens - a.t.tokens || b.sessions - a.sessions || a.project.name.localeCompare(b.project.name),
+      );
     if (!rows.length) {
       box.append(empty(tr("统计范围内没有项目")));
       return box;
     }
     const table = div("ci-projects-table");
     const head = div("ci-project-row head");
-    head.append(span("", tr("项目")), span("", tr("会话")), span("", tr("Token")), span("", tr("费用")), span("", tr("缓存")), span("", tr("工具")), span("", tr("最近")));
+    head.append(
+      span("", tr("项目")),
+      span("", tr("会话")),
+      span("", tr("Token")),
+      span("", tr("费用")),
+      span("", tr("缓存")),
+      span("", tr("工具")),
+      span("", tr("最近")),
+    );
     table.append(head);
     const max = Math.max(...rows.map((r) => r.t.tokens), 1);
     for (const { project, t, sessions } of rows) {
@@ -640,7 +723,14 @@ export class ContextInsightsView {
         span("ci-project-num", t.costKnown ? `$${t.cost.toFixed(2)}` : "–"),
         span("ci-project-num", cache ? ctxPct((t.cacheRead / cache) * 100) : "–"),
         span("ci-project-num", String(t.toolCalls)),
-        span("ci-project-num", t.sessions ? fmtRelative(Math.max(...data.sessions.filter((s) => projectOf(s, data).id === project.id).map((s) => s.updatedAt))) : "–"),
+        span(
+          "ci-project-num",
+          t.sessions
+            ? fmtRelative(
+                Math.max(...data.sessions.filter((s) => projectOf(s, data).id === project.id).map((s) => s.updatedAt)),
+              )
+            : "–",
+        ),
       );
       row.append(bar);
       table.append(row);
@@ -663,8 +753,17 @@ export class ContextInsightsView {
       this.render();
     };
     controls.append(search);
-    for (const [id, label] of [["recent", tr("最近更新")], ["tokens", tr("Token 总用量")], ["context", tr("当前上下文")]] as const) {
-      controls.append(button(`ci-seg${this.sort === id ? " on" : ""}`, label, () => { this.sort = id; this.render(); }));
+    for (const [id, label] of [
+      ["recent", tr("最近更新")],
+      ["tokens", tr("Token 总用量")],
+      ["context", tr("当前上下文")],
+    ] as const) {
+      controls.append(
+        button(`ci-seg${this.sort === id ? " on" : ""}`, label, () => {
+          this.sort = id;
+          this.render();
+        }),
+      );
     }
     head.append(controls);
     if (!sessions.length) {
@@ -688,8 +787,15 @@ export class ContextInsightsView {
         ...(s.archived ? [span("ci-session-arch", tr("已归档"))] : []),
       );
       cardEl.append(head);
-      cardEl.append(div("ci-session-meta", span("", project.name), span("", s.model || "–"), span("", fmtRelative(s.updatedAt))));
-      cardEl.append(barStack(s.bill, Object.values(s.bill).reduce((n, v) => n + v, 0)));
+      cardEl.append(
+        div("ci-session-meta", span("", project.name), span("", s.model || "–"), span("", fmtRelative(s.updatedAt))),
+      );
+      cardEl.append(
+        barStack(
+          s.bill,
+          Object.values(s.bill).reduce((n, v) => n + v, 0),
+        ),
+      );
       const stats = div("ci-session-stats");
       stats.append(
         this.stat(tr("Token"), ctxFmt(s.tokens || s.context)),

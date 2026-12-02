@@ -47,7 +47,15 @@ for (let i = 0; i < N; i += 1) {
   });
 }
 const streamId = `a${N - 1}`;
-const strippedItems = items.map(({ id, kind, text, thinking, model, ts, images }) => ({ id, kind, text, thinking, model, ts, images }));
+const strippedItems = items.map(({ id, kind, text, thinking, model, ts, images }) => ({
+  id,
+  kind,
+  text,
+  thinking,
+  model,
+  ts,
+  images,
+}));
 
 const state = {
   id: "stub-scroll",
@@ -69,8 +77,25 @@ const state = {
   items: strippedItems,
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: REPO };
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: REPO,
+};
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
@@ -80,7 +105,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -111,10 +139,29 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "subscribe") {
-        ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items: strippedItems, approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: state.id,
+            state,
+            items: strippedItems,
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [(({ items: _i, ...rest }) => rest)(state)], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: [(({ items: _i, ...rest }) => rest)(state)],
+        manage: { pin: [], order: [], archived: [] },
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 
@@ -123,7 +170,13 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 // --- drive it ------------------------------------------------------------------------------------
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, locale: "zh-CN" });
+const ctx = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+  deviceScaleFactor: 2,
+  locale: "zh-CN",
+});
 const page = await ctx.newPage();
 page.on("pageerror", (e) => console.log("pageerror:", e.message));
 await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -153,7 +206,8 @@ console.log("start:", JSON.stringify(await geom()));
 // Start streaming into the last assistant message.
 const stream = setInterval(() => {
   const chunk = `流式输出的又一行：这条消息还在长，内容每 80ms 追加一次，用来触发 follow 的自动滚动。\n`;
-  for (const ws of sockets) ws.send(JSON.stringify({ type: "delta", sessionId: state.id, id: streamId, field: "text", text: chunk }));
+  for (const ws of sockets)
+    ws.send(JSON.stringify({ type: "delta", sessionId: state.id, id: streamId, field: "text", text: chunk }));
 }, 80);
 
 const cdp = await ctx.newCDPSession(page);
@@ -190,7 +244,10 @@ async function swipe(step, moves) {
 }
 
 const result = {};
-for (const [label, step, moves] of [["fast", 18, 12], ["slow", 4, 40]]) {
+for (const [label, step, moves] of [
+  ["fast", 18, 12],
+  ["slow", 4, 40],
+]) {
   const r = await swipe(step, moves);
   const last = r.trail[r.trail.length - 1];
   const pinnedTail = r.trail.filter((g) => g.gap <= 2).length;
@@ -236,19 +293,20 @@ await wheelSteps("wheel-tiny", async () => {
 // Headless Chrome does not animate wheel scrolls, so play the animation the way Chrome does: one wheel
 // event, then the viewport stepping up a few px per frame.
 // Whether a delta lands inside those 4 frames is luck, so play it three times.
-for (const n of [1, 2, 3]) await wheelSteps(`wheel-smooth${n}`, () =>
-  page.evaluate(async () => {
-    const root = document.querySelector(".chat-scroll");
-    root.dispatchEvent(new WheelEvent("wheel", { deltaY: -20, bubbles: true }));
-    const gaps = [];
-    for (let i = 0; i < 4; i += 1) {
-      await new Promise((r) => requestAnimationFrame(r));
-      root.scrollTop -= 5;
-      gaps.push(Math.round(root.scrollHeight - root.scrollTop - root.clientHeight));
-    }
-    return gaps;
-  }),
-);
+for (const n of [1, 2, 3])
+  await wheelSteps(`wheel-smooth${n}`, () =>
+    page.evaluate(async () => {
+      const root = document.querySelector(".chat-scroll");
+      root.dispatchEvent(new WheelEvent("wheel", { deltaY: -20, bubbles: true }));
+      const gaps = [];
+      for (let i = 0; i < 4; i += 1) {
+        await new Promise((r) => requestAnimationFrame(r));
+        root.scrollTop -= 5;
+        gaps.push(Math.round(root.scrollHeight - root.scrollTop - root.clientHeight));
+      }
+      return gaps;
+    }),
+  );
 await sleep(400); // let the wheel's follow hold expire before the back-to-bottom check
 
 // Getting back to the bottom must hand control back to the stream — the fix must not leave the

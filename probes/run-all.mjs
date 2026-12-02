@@ -45,11 +45,14 @@ const ALL = [
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => {
   const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] ?? fallback : fallback;
+  return i >= 0 ? (argv[i + 1] ?? fallback) : fallback;
 };
 const jobs = Math.max(1, Number(flag("--jobs", 8)) || 8);
 const timeoutMs = Math.max(10, Number(flag("--timeout", 300)) || 300) * 1000;
-const only = String(flag("--only", "")).split(",").map((s) => s.trim()).filter(Boolean);
+const only = String(flag("--only", ""))
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 const names = only.length ? ALL.filter((n) => only.includes(n)) : ALL;
 
 if (!names.length) {

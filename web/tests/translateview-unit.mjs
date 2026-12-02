@@ -6,7 +6,16 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { guessTrLang, resolveTrModel, trElapsed, trLangLabel, trNote, trPendingHead, trText, TR_LANGS } from "../src/translateview.ts";
+import {
+  guessTrLang,
+  resolveTrModel,
+  trElapsed,
+  trLangLabel,
+  trNote,
+  trPendingHead,
+  trText,
+  TR_LANGS,
+} from "../src/translateview.ts";
 
 // ---------------------------------------------------------------- 默认翻成什么
 
@@ -48,7 +57,15 @@ test("语言 id 显示成自称，不认识的 id 原样返回", () => {
 // ---------------------------------------------------------------- 整篇译文
 
 test("译文按节用一个空行拼回去，没有 doc 时是空串", () => {
-  assert.equal(trText({ sections: [{ heading: "", out: "A" }, { heading: "## x", out: "B" }] }), "A\n\nB");
+  assert.equal(
+    trText({
+      sections: [
+        { heading: "", out: "A" },
+        { heading: "## x", out: "B" },
+      ],
+    }),
+    "A\n\nB",
+  );
   assert.equal(trText(null), "");
 });
 

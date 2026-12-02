@@ -37,10 +37,14 @@ function fresh(options = {}, dir = path.join(tmp, `state-${++stateSeq}`)) {
 const id = (p) => normalizePath(p).toLowerCase();
 
 function git(dir, ...args) {
-  return execFileSync("git", ["-C", dir, "-c", "core.fsmonitor=false", "-c", "user.email=t@t", "-c", "user.name=t", ...args], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  return execFileSync(
+    "git",
+    ["-C", dir, "-c", "core.fsmonitor=false", "-c", "user.email=t@t", "-c", "user.name=t", ...args],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  ).trim();
 }
 
 /** A repo with one empty commit (worktree add needs a HEAD), plus a worktree off it. */
@@ -145,7 +149,10 @@ test("worktree 的临时组在补齐后消失，会话落到主仓那一组", as
   assert.ok(!snapshot.groups.some((g) => g.id === provisional), "worktree 的临时组要让位");
   // 临时组让位的同一份快照里，主仓那组必须已经在：不然页面收到这份快照时会把「我的组没了」误当成组被删，
   // 跳到邻组的会话去（fail-cta-ui 在机器忙时间歇失败就是这个）。
-  assert.ok(snapshot.groups.some((g) => g.id === id(library.root)), "补齐后的快照里主仓组已经在，不等 groupFor 再建");
+  assert.ok(
+    snapshot.groups.some((g) => g.id === id(library.root)),
+    "补齐后的快照里主仓组已经在，不等 groupFor 再建",
+  );
   assert.equal(ws.groupFor("s-tree", tree), id(library.root));
 });
 
@@ -181,7 +188,11 @@ test("手动组：建、改名、只允许删空的", async () => {
   assert.equal(ws.groupFor("s9", plain), manual.id);
   const refused = ws.drop(manual.id, 1);
   assert.equal(refused.ok, false, "有会话的组不许删");
-  assert.equal(refused.reason, "这个工作区里还有 1 个会话，先把它们拖回工程或删掉", "与页面 dropBlocker() 逐字一致（带计数）");
+  assert.equal(
+    refused.reason,
+    "这个工作区里还有 1 个会话，先把它们拖回工程或删掉",
+    "与页面 dropBlocker() 逐字一致（带计数）",
+  );
   assert.equal(ws.drop("manual:nope", 0).reason, "这个工作区不在了", "与页面 dropBlocker() 的兜底句一致");
 
   ws.move(["s9"], "");
@@ -196,7 +207,10 @@ test("#279 目录组空了也能删：快照与 order 同时去掉它", async ()
   await ws.resolve([library.root, plain]);
   const lib = ws.groupFor("s1", library.root);
   ws.forget("s1");
-  assert.ok(ws.snapshot().groups.some((g) => g.id === lib), "先确认它还在、且没有会话");
+  assert.ok(
+    ws.snapshot().groups.some((g) => g.id === lib),
+    "先确认它还在、且没有会话",
+  );
 
   assert.equal(ws.drop(lib, 0).ok, true, "空的目录组能删");
   assert.ok(!ws.snapshot().groups.some((g) => g.id === lib), "从快照里消失");
@@ -211,7 +225,10 @@ test("#279 有会话的目录组仍然拒绝，原因还是「跟着目录走」
   const refused = ws.drop(lib, 2);
   assert.equal(refused.ok, false);
   assert.ok(refused.reason.includes("目录"), `派生组的拒绝原因要说明它跟着目录走：${refused.reason}`);
-  assert.ok(ws.snapshot().groups.some((g) => g.id === lib), "拒绝时一个字都不动");
+  assert.ok(
+    ws.snapshot().groups.some((g) => g.id === lib),
+    "拒绝时一个字都不动",
+  );
 });
 
 test("#279 删组顺手清掉指向它的 override（会话已经没了的那种）", () => {
@@ -366,7 +383,11 @@ test("#176 名额只接受 1–12 的整数，越界 / 小数 / 非数字都回�
     assert.ok(result.reason, "拒绝要带一句原因（桥据此回 notice）");
   }
   assert.deepEqual(ws.snapshot(), before, "非法值不许改任何东西");
-  for (const [given, want] of [[1, 1], [8, 8], [12, 12]]) {
+  for (const [given, want] of [
+    [1, 1],
+    [8, 8],
+    [12, 12],
+  ]) {
     assert.equal(ws.setTabs({ max: given }).ok, true, `max=${given} 该被接受`);
     assert.equal(ws.snapshot().max, want, `max=${given} 应落成 ${want}`);
   }
@@ -422,7 +443,10 @@ test("#276 旧状态文件没有 inRow：读成在横条里（true），快照�
   const dir = path.join(tmp, "state-276-legacy");
   legacy(dir, { order: [ALPHA, BETA, GAMMA] });
   const snap = fresh({}, dir).snapshot();
-  assert.deepEqual(snap.groups.map((g) => g.inRow), [true, true, true]);
+  assert.deepEqual(
+    snap.groups.map((g) => g.inRow),
+    [true, true, true],
+  );
 });
 
 test("#276 新组默认在横条里；setRow 落盘、跨重启保留，且不改 order / max", () => {
@@ -463,11 +487,7 @@ test("#278 按目录建组：同一个目录只建一个组（大小写 / 斜杠
   assert.equal(first.group.name, "", "名字留空，页面按目录名显示");
 
   const slashed = normalizePath(library.root);
-  const variants = [
-    slashed.replace("/library", "/LIBRARY"),
-    slashed.split("/").join("//"),
-    `${slashed}/`,
-  ];
+  const variants = [slashed.replace("/library", "/LIBRARY"), slashed.split("/").join("//"), `${slashed}/`];
   for (const variant of variants) {
     assert.notEqual(variant, library.root, `${variant} 该和原样不同（否则这条没在测归一化）`);
   }

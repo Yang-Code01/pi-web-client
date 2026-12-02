@@ -38,7 +38,13 @@ function fakeGithub() {
       res.end(JSON.stringify(body));
     };
     if (url.pathname === "/repos/acme/widgets/pulls/760") {
-      return send(200, { number: 760, state: "open", merged: false, mergeable: true, head: { sha: HEAD, ref: "feat/x" } });
+      return send(200, {
+        number: 760,
+        state: "open",
+        merged: false,
+        mergeable: true,
+        head: { sha: HEAD, ref: "feat/x" },
+      });
     }
     if (url.pathname === `/repos/acme/widgets/commits/${HEAD}/check-runs`) {
       return send(200, { check_runs: [{ name: "unit", status: "completed", conclusion: "success" }] });
@@ -116,6 +122,9 @@ async function listen(server) {
 }
 
 // 401 也一样：令牌的事一眼能认出来，而不是又一句「确认 gh 登录了这个仓库」。
-assert.match(autoPrFailure(Object.assign(new Error("Bad credentials"), { code: "unauthorized" }), "acme-bot"), /401.*acme-bot/);
+assert.match(
+  autoPrFailure(Object.assign(new Error("Bad credentials"), { code: "unauthorized" }), "acme-bot"),
+  /401.*acme-bot/,
+);
 
 console.log("autopr-unit: ok");

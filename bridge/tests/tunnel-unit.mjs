@@ -19,10 +19,14 @@ assert.equal(parseTunnelUrl(banner), "https://hospital-sixth-accessing-eventuall
 
 // 半行不算 URL（watch 里是累积 buf 再匹配的），整行才算。
 assert.equal(parseTunnelUrl("|  https://licensing-seminar-custom-accurate.trycl"), null);
-assert.equal(parseTunnelUrl(`|  https://licensing-seminar-custom-accurate.trycloudflare.com   |`), "https://licensing-seminar-custom-accurate.trycloudflare.com");
+assert.equal(
+  parseTunnelUrl(`|  https://licensing-seminar-custom-accurate.trycloudflare.com   |`),
+  "https://licensing-seminar-custom-accurate.trycloudflare.com",
+);
 
 // 创建失败时 cloudflared 会提到 API 主机：那不是隧道地址，抓了就等于对外报一个永远 1033 的链接。
-const failure = '2026-11-08T02:17:29Z ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": context deadline exceeded';
+const failure =
+  '2026-11-08T02:17:29Z ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": context deadline exceeded';
 assert.equal(parseTunnelUrl(failure), null);
 assert.equal(parseTunnelUrl("https://api.trycloudflare.com"), null, "裸 URL 不算，必须在框线里");
 
@@ -31,7 +35,11 @@ assert.equal(parseTunnelUrl("https://api.trycloudflare.com"), null, "裸 URL 不
 assert.equal(tunnelProtocol({}), "http2", "默认 http2：本机 QUIC 到边缘 10 秒就断（D184）");
 assert.equal(tunnelProtocol({ PI_WEB_TUNNEL_PROTOCOL: "quic" }), "quic");
 assert.equal(tunnelProtocol({ PI_WEB_TUNNEL_PROTOCOL: " HTTP2 " }), "http2");
-assert.equal(tunnelProtocol({ PI_WEB_TUNNEL_PROTOCOL: "h2" }), "http2", "认不出的值回落到默认，不把垃圾参数递给 cloudflared");
+assert.equal(
+  tunnelProtocol({ PI_WEB_TUNNEL_PROTOCOL: "h2" }),
+  "http2",
+  "认不出的值回落到默认，不把垃圾参数递给 cloudflared",
+);
 
 const args = tunnelArgs(7864, "http2");
 assert.deepEqual(args.slice(0, 2), ["tunnel", "--url"]);

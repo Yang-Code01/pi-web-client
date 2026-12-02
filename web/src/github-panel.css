@@ -30,7 +30,10 @@
 }
 
 @keyframes ghp-in {
-  from { transform: translateX(24px); opacity: 0.4; }
+  from {
+    transform: translateX(24px);
+    opacity: 0.4;
+  }
 }
 
 /* 可拖宽的边：命中带 8px，看得见的只有 3px 那一道。 */
@@ -59,13 +62,23 @@
   background: var(--accent-dim);
 }
 
-.ghp.resizing { user-select: none; }
+.ghp.resizing {
+  user-select: none;
+}
 
 /* 窄面板（面板自己的宽度，不是视口）：仓库名让位，按钮缩成图标。 */
 @container (max-width: 430px) {
-  .ghp-repo { display: none; }
-  .ghp-open { font-size: 0; padding: 4px 8px; }
-  .ghp-open::before { content: "↗"; font-size: 13px; }
+  .ghp-repo {
+    display: none;
+  }
+  .ghp-open {
+    font-size: 0;
+    padding: 4px 8px;
+  }
+  .ghp-open::before {
+    content: "↗";
+    font-size: 13px;
+  }
 }
 
 .ghp-head {
@@ -86,7 +99,11 @@
   flex: 1;
 }
 
-.ghp-title { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.ghp-title {
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
 
 .ghp-repo {
   font-size: 11.5px;
@@ -106,7 +123,10 @@
   cursor: pointer;
 }
 
-.ghp-icon:hover { background: var(--panel-3); color: var(--text); }
+.ghp-icon:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
 
 .ghp-acct {
   display: inline-flex;
@@ -123,9 +143,22 @@
   min-width: 0;
 }
 
-.ghp-acct:hover { border-color: var(--line-strong); color: var(--text); }
-.ghp-acct-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ghp-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: 0 0 auto; }
+.ghp-acct:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.ghp-acct-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ghp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: 0 0 auto;
+}
 
 .ghp-open {
   border: 1px solid var(--line);
@@ -138,7 +171,10 @@
   white-space: nowrap;
 }
 
-.ghp-open:hover { border-color: var(--accent); color: var(--accent); }
+.ghp-open:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 
 .ghp-body {
   flex: 1;
@@ -167,9 +203,18 @@
   color: var(--text);
 }
 
-.ghp-empty { padding: 22px 6px; text-align: center; font-size: 12.5px; color: var(--faint); }
+.ghp-empty {
+  padding: 22px 6px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--faint);
+}
 /* 列表末尾的脚注（「没读全，后面可能还有」）：跟着行的左缘，不是空态那种居中大留白。 */
-.ghp-note { padding: 6px 2px 2px; font-size: 11.5px; color: var(--faint); }
+.ghp-note {
+  padding: 6px 2px 2px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
 
 /* ---------------------------------------------------------------- 列表 */
 
@@ -186,10 +231,22 @@
   cursor: pointer;
 }
 
-.ghp-row:hover { border-color: var(--accent); }
-.ghp-row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ghp-row:hover {
+  border-color: var(--accent);
+}
+.ghp-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 
-.ghp-num { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--accent); flex: 0 0 auto; }
+.ghp-num {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--accent);
+  flex: 0 0 auto;
+}
 
 .ghp-row-title {
   font-size: 13px;
@@ -208,10 +265,20 @@
   color: var(--faint);
 }
 
-.ghp-row-meta { font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ghp-row-meta {
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* 行里的标签：最多三颗，多了折成 +N（与卡片同一套 chip） */
-.ghp-row-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.ghp-row-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
 
 /* PR / Issue 页签：贴列表顶端，选中项压一道强调色下划线。
    放在列表**里面**（不钉在头部）是因为头部的行位有限，而切页签只换内容不动外壳。 */
@@ -236,8 +303,13 @@
   cursor: pointer;
 }
 
-.ghp-tab:hover { color: var(--text); }
-.ghp-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.ghp-tab:hover {
+  color: var(--text);
+}
+.ghp-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
 
 /* ---------------------------------------------------------------- 详情（文档式）
 
@@ -255,8 +327,13 @@
   color: var(--faint);
 }
 
-.ghp-kicker-num { color: var(--accent); font-weight: 600; }
-.ghp-kicker-sep { color: var(--line-lit); }
+.ghp-kicker-num {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ghp-kicker-sep {
+  color: var(--line-lit);
+}
 
 .ghp-kicker-state {
   display: inline-flex;
@@ -268,15 +345,34 @@
   color: var(--ok);
 }
 
-.ghp-kicker-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.ghp-kicker-state.merged { color: var(--accent); }
-.ghp-kicker-state.closed { color: var(--danger); }
+.ghp-kicker-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ghp-kicker-state.merged {
+  color: var(--accent);
+}
+.ghp-kicker-state.closed {
+  color: var(--danger);
+}
 
 /* 有失败时用警告色：一片绿会让 2/4 读起来像 4/4。 */
-.ghp-kicker-checks { color: var(--warn); font-weight: 600; }
-.ghp-kicker-checks.ok { color: var(--ok); }
+.ghp-kicker-checks {
+  color: var(--warn);
+  font-weight: 600;
+}
+.ghp-kicker-checks.ok {
+  color: var(--ok);
+}
 /* 「还有更多」：条数不是全貌时的补语，跟在 checks 后面、比它轻，不另起一段。 */
-.ghp-kicker-more { color: var(--faint); font-weight: 400; margin-left: 4px; }
+.ghp-kicker-more {
+  color: var(--faint);
+  font-weight: 400;
+  margin-left: 4px;
+}
 
 /* 行内评论的位置小标：比作者轻，用等宽字体，过长时中间省略。 */
 .ghp-post-where {
@@ -308,10 +404,19 @@
   color: var(--faint);
 }
 
-.ghp-doc-by code { font-family: var(--mono); font-size: 11px; color: var(--dim); }
-.ghp-doc-churn { font-family: var(--mono); }
+.ghp-doc-by code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+.ghp-doc-churn {
+  font-family: var(--mono);
+}
 
-.ghp-rule { height: 1px; background: var(--line-soft); }
+.ghp-rule {
+  height: 1px;
+  background: var(--line-soft);
+}
 
 /* 描述全文：不设滚动框、不折叠。这是这一版的主菜。 */
 .ghp-doc {
@@ -321,7 +426,9 @@
   overflow-wrap: anywhere;
 }
 
-.ghp-doc > :first-child { margin-top: 0; }
+.ghp-doc > :first-child {
+  margin-top: 0;
+}
 .ghp-doc h1,
 .ghp-doc h2,
 .ghp-doc h3,
@@ -338,17 +445,32 @@
 
 /* 只有首行标题需要去掉上边框与那 9px 的间距：h3–h6 本来（下文那条）就没有边框和 padding。 */
 .ghp-doc h1:first-child,
-.ghp-doc h2:first-child { border-top: 0; padding-top: 0; }
+.ghp-doc h2:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
 .ghp-doc h3,
 .ghp-doc h4,
 .ghp-doc h5,
-.ghp-doc h6 { border-top: 0; padding-top: 0; }
+.ghp-doc h6 {
+  border-top: 0;
+  padding-top: 0;
+}
 
-.ghp-doc p { margin: 0 0 8px; }
+.ghp-doc p {
+  margin: 0 0 8px;
+}
 .ghp-doc ul,
-.ghp-doc ol { margin: 0 0 8px; padding-left: 18px; }
-.ghp-doc li { margin: 2px 0; }
-.ghp-doc li::marker { color: var(--line-lit); }
+.ghp-doc ol {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+.ghp-doc li {
+  margin: 2px 0;
+}
+.ghp-doc li::marker {
+  color: var(--line-lit);
+}
 
 .ghp-doc code {
   font-family: var(--mono);
@@ -370,9 +492,19 @@
   font: 11.5px/1.55 var(--mono);
 }
 
-.ghp-doc pre code { background: none; border: 0; padding: 0; font-size: inherit; }
-.ghp-doc a { color: var(--accent); }
-.ghp-doc img { max-width: 100%; border-radius: 8px; }
+.ghp-doc pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.ghp-doc a {
+  color: var(--accent);
+}
+.ghp-doc img {
+  max-width: 100%;
+  border-radius: 8px;
+}
 
 .ghp-doc blockquote {
   margin: 0 0 8px;
@@ -381,14 +513,32 @@
   color: var(--faint);
 }
 
-.ghp-doc hr { border: 0; height: 1px; background: var(--line-soft); margin: 10px 0; }
+.ghp-doc hr {
+  border: 0;
+  height: 1px;
+  background: var(--line-soft);
+  margin: 10px 0;
+}
 
-.ghp-doc table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin: 0 0 8px; }
+.ghp-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  margin: 0 0 8px;
+}
 .ghp-doc th,
-.ghp-doc td { border: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; }
+.ghp-doc td {
+  border: 1px solid var(--line-soft);
+  padding: 3px 6px;
+  text-align: left;
+}
 
 .ghp-filesec,
-.ghp-commentsec { display: flex; flex-direction: column; gap: 4px; }
+.ghp-commentsec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 
 .ghp-h {
   display: flex;
@@ -400,16 +550,25 @@
   color: var(--text);
 }
 /* 评论没读全：接在标题后面的补语，比标题轻。 */
-.ghp-h-more { color: var(--warn); font-weight: 500; }
+.ghp-h-more {
+  color: var(--warn);
+  font-weight: 500;
+}
 
 /* 文件清单：两列。文件多时一屏还能放下十来个，而不是只放得下五六行。
    降到一列的 @container 必须写在这条**后面**：规则同权重，后定义的赢（写在前面会被这里盖掉）。
    断点 470px 的来历：面板内边距 12×2、列间距 14，470 时每列还剩 ~216px，路径能显 ~22 个字，
    再窄就只能看到省略号了 —— 所以 470 及以下一律一列（路径仍可悬浮看全名）。 */
-.ghp-filegrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; }
+.ghp-filegrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 14px;
+}
 
 @container (max-width: 470px) {
-  .ghp-filegrid { grid-template-columns: minmax(0, 1fr); }
+  .ghp-filegrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .ghp-frow {
@@ -429,7 +588,9 @@
   color: var(--dim);
 }
 
-.ghp-frow:hover { background: var(--panel); }
+.ghp-frow:hover {
+  background: var(--panel);
+}
 
 .ghp-f-label {
   flex: 0 0 auto;
@@ -440,8 +601,12 @@
   color: var(--faint);
 }
 
-.ghp-f-label.added { color: var(--ok); }
-.ghp-f-label.removed { color: var(--danger); }
+.ghp-f-label.added {
+  color: var(--ok);
+}
+.ghp-f-label.removed {
+  color: var(--danger);
+}
 
 .ghp-f-path {
   flex: 1;
@@ -453,9 +618,16 @@
   font-size: 11px;
 }
 
-.ghp-frow:hover .ghp-f-path { color: var(--text); }
+.ghp-frow:hover .ghp-f-path {
+  color: var(--text);
+}
 
-.ghp-f-churn { flex: 0 0 auto; font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.ghp-f-churn {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+}
 
 /* 讨论：整串列出来，一条竖线串起来 —— 谁说的比说了什么轻。 */
 .ghp-thread {
@@ -467,18 +639,28 @@
   border-left: 1px solid var(--line-soft);
 }
 
-.ghp-post { position: relative; }
+.ghp-post {
+  position: relative;
+}
 
 /* 评论正文里的块级元素：间距收紧，别让一条两行的评论占掉半屏。 */
-.ghp-post-body > :first-child { margin-top: 0; }
-.ghp-post-body > :last-child { margin-bottom: 0; }
-.ghp-post-body p { margin: 0 0 6px; }
+.ghp-post-body > :first-child {
+  margin-top: 0;
+}
+.ghp-post-body > :last-child {
+  margin-bottom: 0;
+}
+.ghp-post-body p {
+  margin: 0 0 6px;
+}
 .ghp-post-body pre {
   font-size: 11px;
   max-height: 260px;
   overflow: auto;
 }
-.ghp-post-body img { max-width: 100%; }
+.ghp-post-body img {
+  max-width: 100%;
+}
 
 .ghp-post::before {
   content: "";
@@ -491,7 +673,9 @@
   background: var(--line-lit);
 }
 
-.ghp-post:first-child::before { background: var(--accent); }
+.ghp-post:first-child::before {
+  background: var(--accent);
+}
 
 .ghp-post-head {
   display: flex;
@@ -502,10 +686,25 @@
   color: var(--faint);
 }
 
-.ghp-post-head b { font-size: 11.5px; font-weight: 600; color: var(--text); }
-.ghp-post-body { font-size: 12.5px; line-height: 1.6; color: var(--dim); overflow-wrap: anywhere; }
+.ghp-post-head b {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ghp-post-body {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
 
-.ghp-foot { display: flex; align-items: center; gap: 8px; padding: 4px 2px 0; flex-wrap: wrap; }
+.ghp-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px 0;
+  flex-wrap: wrap;
+}
 
 .ghp-merge {
   border: 1px solid var(--accent);
@@ -517,7 +716,10 @@
   cursor: pointer;
 }
 
-.ghp-merge:hover { background: var(--accent-hover, var(--accent)); filter: brightness(0.94); }
+.ghp-merge:hover {
+  background: var(--accent-hover, var(--accent));
+  filter: brightness(0.94);
+}
 
 .ghp-btn {
   border: 1px solid var(--line);
@@ -529,8 +731,14 @@
   cursor: pointer;
 }
 
-.ghp-btn:hover { border-color: var(--accent); color: var(--accent); }
-.ghp-foot-note { font-size: 11px; color: var(--faint); }
+.ghp-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ghp-foot-note {
+  font-size: 11px;
+  color: var(--faint);
+}
 
 /* ---------------------------------------------------------------- 账号菜单 */
 
@@ -566,13 +774,31 @@
   cursor: pointer;
 }
 
-.ghp-menu-row:hover { background: var(--panel-2); }
-.ghp-menu-row.on { color: var(--accent); }
-.ghp-menu-row.dim { color: var(--faint); }
-.ghp-menu-row.sub { padding-left: 20px; font-size: 11.5px; }
-.ghp-menu-row.sep { margin-top: 4px; border-top: 1px solid var(--line-soft); border-radius: 0 0 7px 7px; padding-top: 8px; }
+.ghp-menu-row:hover {
+  background: var(--panel-2);
+}
+.ghp-menu-row.on {
+  color: var(--accent);
+}
+.ghp-menu-row.dim {
+  color: var(--faint);
+}
+.ghp-menu-row.sub {
+  padding-left: 20px;
+  font-size: 11.5px;
+}
+.ghp-menu-row.sep {
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 7px 7px;
+  padding-top: 8px;
+}
 
-.ghp-pat { display: flex; gap: 6px; padding: 6px 4px 4px; }
+.ghp-pat {
+  display: flex;
+  gap: 6px;
+  padding: 6px 4px 4px;
+}
 
 .ghp-pat-input {
   flex: 1;
@@ -618,10 +844,26 @@
   text-align: left;
 }
 
-.ghlink:hover { border-color: var(--accent); }
-.ghlink-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ghlink-kind { font-size: 10.5px; color: var(--faint); flex: 0 0 auto; }
-.ghlink-num { font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; color: var(--accent); flex: 0 0 auto; }
+.ghlink:hover {
+  border-color: var(--accent);
+}
+.ghlink-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ghlink-kind {
+  font-size: 10.5px;
+  color: var(--faint);
+  flex: 0 0 auto;
+}
+.ghlink-num {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--accent);
+  flex: 0 0 auto;
+}
 
 .ghlink-title {
   font-size: 12.5px;
@@ -631,12 +873,21 @@
   white-space: nowrap;
 }
 
-.ghlink-meta { font-size: 11px; color: var(--faint); }
+.ghlink-meta {
+  font-size: 11px;
+  color: var(--faint);
+}
 
 /* issue 卡上的标签行：放在 meta 之前，空的时候 `[hidden]` 不占位。
    注意 `display: flex` 会盖掉 `hidden` 自带的 `display: none`，所以这条必须显式写回来。 */
-.ghlink-labels { display: flex; flex-wrap: wrap; gap: 4px; }
-.ghlink-labels[hidden] { display: none; }
+.ghlink-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ghlink-labels[hidden] {
+  display: none;
+}
 
 /* 标签 chip：GitHub 的色卡当底（颜色与字色由 inline style 给），没色时退回主题。 */
 .gh-label {
@@ -657,10 +908,18 @@
   white-space: nowrap;
 }
 
-.gh-label-more { background: transparent; color: var(--faint); padding: 0 2px; }
+.gh-label-more {
+  background: transparent;
+  color: var(--faint);
+  padding: 0 2px;
+}
 /* 取标题失败：留一条看得见的痕迹（边框换色 + 文案在 meta 里），不要假装还在加载。 */
-.ghlink-err { border-left-color: var(--warn, #c08a2e); }
-.ghlink-err .ghlink-meta { color: var(--warn, #c08a2e); }
+.ghlink-err {
+  border-left-color: var(--warn, #c08a2e);
+}
+.ghlink-err .ghlink-meta {
+  color: var(--warn, #c08a2e);
+}
 
 /*
  * #666：PR 卡拆成「主区 + 右缘评审钮」两块（兄弟，不是嵌套 —— button 套 button 是非法 DOM）。
@@ -681,8 +940,13 @@
   border-radius: 0;
   background: transparent;
 }
-.ghcard > .ghlink:hover { background: var(--panel-3); }
-.ghcard > .ghlink-err { border-left: 0; background: color-mix(in srgb, var(--warn, #c08a2e) 6%, transparent); }
+.ghcard > .ghlink:hover {
+  background: var(--panel-3);
+}
+.ghcard > .ghlink-err {
+  border-left: 0;
+  background: color-mix(in srgb, var(--warn, #c08a2e) 6%, transparent);
+}
 
 .ghlink-review {
   flex: 0 0 auto;
@@ -699,7 +963,9 @@
   transition: background var(--dur-1) var(--ease);
 }
 
-.ghlink-review:hover:not(:disabled) { background: var(--accent-bg); }
+.ghlink-review:hover:not(:disabled) {
+  background: var(--accent-bg);
+}
 /* 禁用不用 opacity 压文字：浅色主题下会糊成一片，用 muted 底 + faint 字。 */
 .ghlink-review:disabled {
   color: var(--faint);

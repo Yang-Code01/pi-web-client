@@ -171,7 +171,12 @@ export interface PinListHandle {
  * 与气泡的区别：这是一个**选择器**，点一行就打开那个会话，所以不留编辑态、不接指针停留，
  * 并且永远把当前会话滚进视野 —— 它往往就落在被折起来的那几颗里。
  */
-export function openPinList(anchor: HTMLElement, items: PinListItem[], onPick: (id: string) => void, onClosed: () => void): PinListHandle {
+export function openPinList(
+  anchor: HTMLElement,
+  items: PinListItem[],
+  onPick: (id: string) => void,
+  onClosed: () => void,
+): PinListHandle {
   let closed = false;
 
   const node = el("div", "pin-menu pin-list");
@@ -185,7 +190,11 @@ export function openPinList(anchor: HTMLElement, items: PinListItem[], onPick: (
     btn.setAttribute("role", "menuitem");
     btn.dataset.sessionId = it.id;
     if (it.current) btn.setAttribute("aria-current", "true");
-    btn.append(el("span", "pm-ico", it.current ? "●" : ""), el("span", "pm-text", it.name), el("small", "pm-sub", it.sub));
+    btn.append(
+      el("span", "pm-ico", it.current ? "●" : ""),
+      el("span", "pm-text", it.name),
+      el("small", "pm-sub", it.sub),
+    );
     btn.title = it.name;
     btn.onclick = (ev) => {
       ev.stopPropagation();

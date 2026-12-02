@@ -4,8 +4,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addNext, appendAfter, blankWorkflow, copyWorkflow, insertBetween, makeDefaultNext, mergeWorkflows,
-  removeNext, removeStep, uniqueId, updateStep, workflowProblems,
+  addNext,
+  appendAfter,
+  blankWorkflow,
+  copyWorkflow,
+  insertBetween,
+  makeDefaultNext,
+  mergeWorkflows,
+  removeNext,
+  removeStep,
+  uniqueId,
+  updateStep,
+  workflowProblems,
 } from "../src/workflow-edit.ts";
 import { stepNextIds, workflowById, WORKFLOWS } from "../src/workflow.ts";
 
@@ -31,7 +41,11 @@ test("uniqueId：撞名加序号，中文名退回 custom", () => {
 });
 
 test("复制：新 id、隐式 next 写实", () => {
-  const copy = copyWorkflow(workflowById("matt-bug"), "我的 bug", WORKFLOWS.map((w) => w.id));
+  const copy = copyWorkflow(
+    workflowById("matt-bug"),
+    "我的 bug",
+    WORKFLOWS.map((w) => w.id),
+  );
   assert.equal(copy.id, "matt-bug-2");
   assert.equal(copy.name, "我的 bug");
   assert.ok(copy.steps.every((s) => Array.isArray(s.next)));
@@ -96,5 +110,8 @@ test("改步骤 / 去向：加分叉、设默认、去掉", () => {
 
 test("保存前检查", () => {
   assert.deepEqual(workflowProblems(blankWorkflow("新流程", "第一步", [])), []);
-  assert.deepEqual(workflowProblems({ id: "x", name: " ", summary: "", steps: [{ id: "a", label: "", desc: "" }] }), ["name", "label"]);
+  assert.deepEqual(workflowProblems({ id: "x", name: " ", summary: "", steps: [{ id: "a", label: "", desc: "" }] }), [
+    "name",
+    "label",
+  ]);
 });

@@ -76,9 +76,26 @@ const workspace = () => ({
 // 切组会打开该组排最上面那颗（★ 排在最前）= `s-02-3`，于是行 2 应该只剩另外两颗。
 const MANAGE = { pin: ["s-02-3", "s-02-2", "s-02-1"], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -114,7 +131,17 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe" && s) {
         // 真桥的 state 不带 ws（它只挂在 sessions.list 的条目上）。
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage" && msg.action === "opened") {
         const id = String(msg.id ?? "");
@@ -122,7 +149,17 @@ server.on("upgrade", (req, socket, head) => {
         ws.send(JSON.stringify({ type: "manage", manage: MANAGE, workspace: workspace() }));
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace() }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -153,7 +190,9 @@ const tabState = () =>
       count: document.querySelectorAll(".ws-tab").length,
       onWs: on?.dataset.ws ?? "",
       onName: on?.querySelector(".ws-tab-name")?.textContent ?? "",
-      todo: [...document.querySelectorAll(".ws-tab")].filter((t) => t.querySelector(".ws-tab-todo")).map((t) => t.dataset.ws),
+      todo: [...document.querySelectorAll(".ws-tab")]
+        .filter((t) => t.querySelector(".ws-tab-todo"))
+        .map((t) => t.dataset.ws),
       overflow: box ? box.scrollWidth > box.clientWidth + 1 : false,
       fade: Boolean(box?.classList.contains("fade")),
       scrollbarHeight: box ? box.offsetHeight - box.clientHeight : -1,
@@ -230,11 +269,20 @@ ok(t.todo.length === 1 && t.todo[0] === "f:/proj-03", `有待处理的组带一�
 ok(r.nowLabel.includes("工程 01 · 会话 1"), `行 2 左端的 NowChip 报着当前会话（${r.nowLabel}）`);
 ok(r.chips.length === 0, `本组没点过 ★：行 2 一颗胶囊都没有（${r.chips.length} 颗）`);
 ok(!r.chips.some((n) => n.startsWith("工程 02")), "在别的组置顶过的会话没有串到本组的行 2");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-rows.png`), clip: { x: 0, y: 0, width: 1000, height: 170 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-rows.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 170 },
+});
 
 // 1b) 没有 ★ 的组：行 2 只剩 NowChip 和 ＋，那个 ＋ 仍然点得开「开新会话」
-ok((await page.locator(".pin-strip .pin-new").count()) === 1 && (await page.locator(".pin-strip .pin-new").isVisible()), "没 ★ 时行 2 仍留着那颗 ＋");
-ok((await page.locator(".pin-strip button", { hasText: "展开左栏" }).count()) === 0, "没 ★ 时行 2 不多摆一颗「展开左栏 ▸」");
+ok(
+  (await page.locator(".pin-strip .pin-new").count()) === 1 && (await page.locator(".pin-strip .pin-new").isVisible()),
+  "没 ★ 时行 2 仍留着那颗 ＋",
+);
+ok(
+  (await page.locator(".pin-strip button", { hasText: "展开左栏" }).count()) === 0,
+  "没 ★ 时行 2 不多摆一颗「展开左栏 ▸」",
+);
 ok((await page.locator(".ws-session-row .now-chip").count()) === 1, "空 ★ 的组里 NowChip 照旧在最左");
 await page.locator(".pin-strip .pin-new").click();
 await page.waitForSelector(".new-sheet", { timeout: 5000 }).catch(() => {});
@@ -264,7 +312,10 @@ ok(
   r.chips.join(" / ") === "工程 02 · 会话 3 / 工程 02 · 会话 2 / 工程 02 · 会话 1",
   `行 2 的胶囊按 ★ 顺序（${r.chips.join(" / ")}）`,
 );
-ok(r.chips[0] && r.cur === r.chips[0], `当前那颗也在胶囊里、排 ★ 给它的位置（${r.cur || "无"} / ${r.cls.join(" | ")}）`);
+ok(
+  r.chips[0] && r.cur === r.chips[0],
+  `当前那颗也在胶囊里、排 ★ 给它的位置（${r.cur || "无"} / ${r.cls.join(" | ")}）`,
+);
 ok(r.nowHidden === true, "当前会话已在 ★ 行里（带填充），最左那颗 NowChip 收起来（#127）");
 
 // 5) 设置里的四颗布局 chip：#98 起四颗都点得动，没有置灰的
@@ -276,7 +327,10 @@ ok(s.open, "点 Aa 打开了「外观与语言」");
 ok(s.count === 4 && s.demos === 4, `四颗布局 chip，各带一张示意图（${s.count} / ${s.demos}）`);
 ok(s.ids.join(",") === "a,b,c,d", `顺序是 a,b,c,d（${s.ids.join(",")}）`);
 ok(s.on.join(",") === "a", `当前布局那一下是亮的（${s.on.join(",")}）`);
-ok(s.disabled.length === 0 && s.off.length === 0, `四颗都能点（禁用 ${s.disabled.length} 颗 / 置灰 ${s.off.length} 颗）`);
+ok(
+  s.disabled.length === 0 && s.off.length === 0,
+  `四颗都能点（禁用 ${s.disabled.length} 颗 / 置灰 ${s.off.length} 颗）`,
+);
 ok(!s.tips.slice(1).some((x) => x.includes("下一步补上")), "没有「下一步补上」的提示了");
 
 // 6) 点 B：写进 pi.prefs、立刻换壳（两行横栏收起）
@@ -291,7 +345,7 @@ ok(!r.visible && r.stripHidden, "B：行 2（那颗 + 胶囊）也收起");
 ok(r.topbarChip === 1, `B：顶栏里那颗在（${r.topbarChip} 颗）`);
 const curName = await page.evaluate(() => document.querySelector(".session-card.active .name")?.textContent ?? "");
 ok(curName !== "" && r.nowLabel.includes(curName), `B：那颗仍报着当前会话（${r.nowLabel} / 左栏当前 ${curName}）`);
-await page.locator(".display-sheet .btn:has-text(\"关闭\")").click();
+await page.locator('.display-sheet .btn:has-text("关闭")').click();
 await sleep(200);
 
 // 7) 刷新保留（B 存下来就还是 B）
@@ -322,7 +376,7 @@ await sleep(400);
 await page.locator('.display-sheet .st-nav__item[data-sec="layout"]').click();
 s = await sheetState();
 ok(s.on.join(",") === "c", "面板亮着的是 c");
-await page.locator(".display-sheet .btn:has-text(\"关闭\")").click();
+await page.locator('.display-sheet .btn:has-text("关闭")').click();
 await sleep(200);
 
 // 9) 再点 A：把偏好改回来，并且刷新后保留
@@ -331,7 +385,7 @@ await sleep(400);
 await page.locator('.display-sheet .st-nav__item[data-sec="layout"]').click();
 await page.locator('.layout-chip[data-layout="a"]').click();
 await sleep(300);
-await page.locator(".display-sheet .btn:has-text(\"关闭\")").click();
+await page.locator('.display-sheet .btn:has-text("关闭")').click();
 await sleep(200);
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector(".session-card", { timeout: 15000 });
@@ -360,7 +414,10 @@ await page.locator('.display-sheet .btn:has-text("恢复默认")').click();
 await sleep(400);
 ok((await prefs()).layout === "a", `恢复默认把布局带回 A（layout = ${(await prefs()).layout}）`);
 ok((await sheetState()).on.join(",") === "a", "恢复默认后面板上亮着的也是 A");
-await page.locator(".display-sheet .btn:has-text(\"关闭\")").click().catch(() => {});
+await page
+  .locator('.display-sheet .btn:has-text("关闭")')
+  .click()
+  .catch(() => {});
 await sleep(200);
 
 // 11) 窄屏：标签留在顶栏那一行里（#119），胶囊条收起，那颗仍在；点它打开左栏那一页
@@ -373,12 +430,19 @@ ok(r.stripHidden, "800px 下胶囊条也收起");
 ok((await page.locator(".now-chip").count()) === 1, "800px 下「当前在哪」那颗仍只有一颗");
 await page.locator(".now-btn").click();
 await sleep(400);
-ok(await page.evaluate(() => document.querySelector('button[data-tab="sessions"]')?.classList.contains("on") ?? false), "窄屏点那颗打开左栏（会话）那一页");
+ok(
+  await page.evaluate(() => document.querySelector('button[data-tab="sessions"]')?.classList.contains("on") ?? false),
+  "窄屏点那颗打开左栏（会话）那一页",
+);
 ok((await page.locator(".ws-pop").count()) === 0, "窄屏不开浮层");
 
 await browser.close();
 await new Promise((r) => server.close(r));
-console.log(bad ? `
-${bad} FAILURE(S)` : `
-all checks passed`);
+console.log(
+  bad
+    ? `
+${bad} FAILURE(S)`
+    : `
+all checks passed`,
+);
 process.exitCode = bad ? 1 : 0;

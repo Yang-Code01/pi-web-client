@@ -84,7 +84,13 @@ for (const [sid, cwd, name] of [
   fs.mkdirSync(dir, { recursive: true });
   const rows = [
     { type: "session", version: 3, id: sid, timestamp: at, cwd },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `${name} 的第一句` }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: `${name} 的第一句` }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name },
   ];
   fs.writeFileSync(path.join(dir, `${sid}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -103,7 +109,8 @@ const cleanEnv = () => {
   for (const key of Object.keys(env)) {
     if (key === "PI_HOST_LINK") delete env[key];
     else if (key.startsWith("PI_WEB_")) delete env[key];
-    else if (/^PI_(CODING_AGENT|SESSION_ID$|SESSION_FILE$|MODEL$|PROVIDER$|REASONING_LEVEL$|SDK_)/.test(key)) delete env[key];
+    else if (/^PI_(CODING_AGENT|SESSION_ID$|SESSION_FILE$|MODEL$|PROVIDER$|REASONING_LEVEL$|SDK_)/.test(key))
+      delete env[key];
   }
   return env;
 };
@@ -186,7 +193,11 @@ const openReviewTab = async (page) => {
 
 const openSession = async (page, id) => {
   await page.locator(`.session-card[data-id="${id}"]`).click();
-  await until(async () => (await page.locator(`.session-card.active[data-id="${id}"]`).count()) === 1, 20000, `session ${id} active`);
+  await until(
+    async () => (await page.locator(`.session-card.active[data-id="${id}"]`).count()) === 1,
+    20000,
+    `session ${id} active`,
+  );
 };
 
 let browser = null;

@@ -16,7 +16,8 @@ let n = 0;
 const bad = [];
 function eq(label, got, want) {
   n++;
-  const a = JSON.stringify(got), b = JSON.stringify(want);
+  const a = JSON.stringify(got),
+    b = JSON.stringify(want);
   if (a !== b) bad.push(`${label}：要 ${JSON.stringify(want)}，得 ${JSON.stringify(got)}`);
 }
 
@@ -41,7 +42,7 @@ eq("E1 拼接 A1&A2&件", cellAt(win, 0, 4), "12件");
 eq("F1 VLOOKUP 精确匹配", cellAt(win, 0, 5), 2); // 走 index 快路径
 eq("G1 跨表引用", cellAt(win, 0, 6), 42);
 eq("B2 同表相加", cellAt(win, 1, 1), 3);
-eq("C2 COUNTIF(A1:A2,\">1\")", cellAt(win, 1, 2), 1);
+eq('C2 COUNTIF(A1:A2,">1")', cellAt(win, 1, 2), 1);
 eq("D2 1/0", cellAt(win, 1, 3), "#DIV/0!");
 eq("E2 未定义函数", cellAt(win, 1, 4), "#NAME?");
 eq("A3 与 A4 成环", cellAt(win, 2, 0), "#CIRC!");
@@ -66,14 +67,25 @@ const h1 = calc.range("计算", 0, 7, 1, 8); // H1:I2 查找表
 const h2 = calc.range("计算", 0, 7, 1, 8);
 eq("普通区域进缓存", h1[CACHED_RANGE] === true, true);
 eq("同一区域是同一对象", h1 === h2, true);
-eq("H1:I2 的内容", h1.m.map((row) => row.map((v) => (typeof v === "string" ? v : Number(v)))), [["a", 1], ["b", 2]]);
+eq(
+  "H1:I2 的内容",
+  h1.m.map((row) => row.map((v) => (typeof v === "string" ? v : Number(v)))),
+  [
+    ["a", 1],
+    ["b", 2],
+  ],
+);
 
 // 环所在的区域：#CIRC! 是「正在算」的占位，冻进缓存就再也拿不掉，所以不许缓存。
 const cyc1 = calc.range("计算", 2, 0, 3, 0); // A3:A4
 const cyc2 = calc.range("计算", 2, 0, 3, 0);
 eq("环区域不进缓存", cyc1[CACHED_RANGE] === true, false);
 eq("环区域两次读都不是缓存对象", cyc1 === cyc2, false);
-eq("环区域每次都是 #CIRC!", cyc2.m.map((row) => row[0].v), ["#CIRC!", "#CIRC!"]);
+eq(
+  "环区域每次都是 #CIRC!",
+  cyc2.m.map((row) => row[0].v),
+  ["#CIRC!", "#CIRC!"],
+);
 
 // 条目上限：每个不同坐标都是新 key，超过上限后新的不再进缓存（防几十万个矩阵撑内存）。
 const cap = new BookCalc(buf, book);

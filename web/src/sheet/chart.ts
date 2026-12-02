@@ -48,7 +48,9 @@ function xy(chart: SheetChart, w: number, h: number): string {
     const v = min + ((max - min) * i) / 2;
     const yy = y(v).toFixed(1);
     part.push(`<line x1="${padL}" x2="${w - padR}" y1="${yy}" y2="${yy}" stroke="#e6e6e6" stroke-width="1"/>`);
-    part.push(`<text x="${padL - 6}" y="${Number(yy) + 3}" text-anchor="end" font-size="9" fill="#767676">${fmt(v)}</text>`);
+    part.push(
+      `<text x="${padL - 6}" y="${Number(yy) + 3}" text-anchor="end" font-size="9" fill="#767676">${fmt(v)}</text>`,
+    );
   }
 
   const horizontal = !!chart.horizontal;
@@ -62,24 +64,32 @@ function xy(chart: SheetChart, w: number, h: number): string {
           const yy = padT + i * band + band * 0.14 + si * each;
           const x0 = padL;
           const x1 = padL + ((v - min) / (max - min)) * pw;
-          part.push(`<rect x="${Math.min(x0, x1).toFixed(1)}" y="${yy.toFixed(1)}" width="${Math.abs(x1 - x0).toFixed(1)}" height="${Math.max(1, each - 2).toFixed(1)}" fill="${PALETTE[si % PALETTE.length]}"/>`);
+          part.push(
+            `<rect x="${Math.min(x0, x1).toFixed(1)}" y="${yy.toFixed(1)}" width="${Math.abs(x1 - x0).toFixed(1)}" height="${Math.max(1, each - 2).toFixed(1)}" fill="${PALETTE[si % PALETTE.length]}"/>`,
+          );
         } else {
           const xx = padL + i * band + band * 0.14 + si * each;
           const y0 = y(0);
           const y1 = y(v);
-          part.push(`<rect x="${xx.toFixed(1)}" y="${Math.min(y0, y1).toFixed(1)}" width="${Math.max(1, each - 2).toFixed(1)}" height="${Math.max(1, Math.abs(y0 - y1)).toFixed(1)}" fill="${PALETTE[si % PALETTE.length]}"/>`);
+          part.push(
+            `<rect x="${xx.toFixed(1)}" y="${Math.min(y0, y1).toFixed(1)}" width="${Math.max(1, each - 2).toFixed(1)}" height="${Math.max(1, Math.abs(y0 - y1)).toFixed(1)}" fill="${PALETTE[si % PALETTE.length]}"/>`,
+          );
         }
       });
     });
   } else {
     chart.series.forEach((s, si) => {
       const pts = s.values
-        .map((v, i) => (typeof v === "number" ? `${(padL + (pw * (i + 0.5)) / n).toFixed(1)},${y(v).toFixed(1)}` : null))
+        .map((v, i) =>
+          typeof v === "number" ? `${(padL + (pw * (i + 0.5)) / n).toFixed(1)},${y(v).toFixed(1)}` : null,
+        )
         .filter((p): p is string => !!p);
       if (!pts.length) return;
       const color = PALETTE[si % PALETTE.length];
       if (chart.kind === "area") {
-        part.push(`<polygon points="${padL},${y(0).toFixed(1)} ${pts.join(" ")} ${(padL + pw).toFixed(1)},${y(0).toFixed(1)}" fill="${color}" fill-opacity="0.35"/>`);
+        part.push(
+          `<polygon points="${padL},${y(0).toFixed(1)} ${pts.join(" ")} ${(padL + pw).toFixed(1)},${y(0).toFixed(1)}" fill="${color}" fill-opacity="0.35"/>`,
+        );
       }
       part.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="2"/>`);
       if (chart.kind !== "scatter") {
@@ -96,9 +106,13 @@ function xy(chart: SheetChart, w: number, h: number): string {
   chart.cats.forEach((c, i) => {
     if (i % step !== 0) return;
     if (horizontal) {
-      part.push(`<text x="${padL - 4}" y="${(padT + (ph * (i + 0.5)) / n + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#595959">${esc(c.slice(0, 8))}</text>`);
+      part.push(
+        `<text x="${padL - 4}" y="${(padT + (ph * (i + 0.5)) / n + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#595959">${esc(c.slice(0, 8))}</text>`,
+      );
     } else {
-      part.push(`<text x="${(padL + (pw * (i + 0.5)) / n).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="9" fill="#595959">${esc(c.slice(0, 8))}</text>`);
+      part.push(
+        `<text x="${(padL + (pw * (i + 0.5)) / n).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="9" fill="#595959">${esc(c.slice(0, 8))}</text>`,
+      );
     }
   });
 
@@ -127,7 +141,9 @@ function pie(chart: SheetChart, w: number, h: number): string {
     const x1 = cx + r * Math.cos(end);
     const y1 = cy + r * Math.sin(end);
     const large = frac > 0.5 ? 1 : 0;
-    part.push(`<path d="M${cx},${cy} L${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)} Z" fill="${PALETTE[i % PALETTE.length]}" stroke="#fff" stroke-width="1"/>`);
+    part.push(
+      `<path d="M${cx},${cy} L${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)} Z" fill="${PALETTE[i % PALETTE.length]}" stroke="#fff" stroke-width="1"/>`,
+    );
     angle = end;
   });
   if (legend) {
@@ -136,7 +152,9 @@ function pie(chart: SheetChart, w: number, h: number): string {
     values.slice(0, rows).forEach((_, i) => {
       const yy = top + i * 16;
       part.push(`<rect x="${boxW + 4}" y="${yy}" width="9" height="9" fill="${PALETTE[i % PALETTE.length]}"/>`);
-      part.push(`<text x="${boxW + 18}" y="${yy + 8}" font-size="10" fill="#404040">${esc((chart.cats[i] ?? "").slice(0, 10))}</text>`);
+      part.push(
+        `<text x="${boxW + 18}" y="${yy + 8}" font-size="10" fill="#404040">${esc((chart.cats[i] ?? "").slice(0, 10))}</text>`,
+      );
     });
   }
   const title = chart.title

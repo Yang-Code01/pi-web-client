@@ -78,7 +78,10 @@ export function decorateNotes(entries: unknown[]): unknown[] {
     if (entry.kind !== "note" || !entry.note) continue;
     const slots = resolveNoteShots(list, entry.id);
     const shots = Array.isArray(entry.note.shots) ? entry.note.shots : [];
-    (entry.note as Record<string, unknown>).shots = shots.map((shot, i) => ({ ...(shot as Record<string, unknown>), entryId: slots[i] }));
+    (entry.note as Record<string, unknown>).shots = shots.map((shot, i) => ({
+      ...(shot as Record<string, unknown>),
+      entryId: slots[i],
+    }));
     (entry.note as Record<string, unknown>).accepted = accepted[entry.id] ?? null;
   }
   return list;

@@ -1,6 +1,13 @@
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
-import { ATTACHABLE_IMAGE, fileNameOf, joinPath, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
+import {
+  ATTACHABLE_IMAGE,
+  fileNameOf,
+  joinPath,
+  mountDirPicker,
+  type DirPicker,
+  type DirPickerState,
+} from "./dirpicker.ts";
 import { tr } from "./i18n/index.ts";
 import { face, type IconName } from "./icons.ts";
 import "./fileconsole.css";
@@ -98,7 +105,11 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
   main.append(nav, pane);
 
   const foot = el("footer", "sys-foot");
-  const footHint = el("span", "sys-foot__hint", tr("点行 = 引用（图片 = 附加）；「打开」= 在预览里查看，返回可回到列表"));
+  const footHint = el(
+    "span",
+    "sys-foot__hint",
+    tr("点行 = 引用（图片 = 附加）；「打开」= 在预览里查看，返回可回到列表"),
+  );
   const footPath = el("span", "sys-foot__meta", tr("此电脑"));
   foot.append(footHint, footPath);
 
@@ -155,7 +166,14 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
     return group;
   };
 
-  const navItem = (o: { icon: IconName | string; label: string; title?: string; count?: number; on?: boolean; sub?: boolean }): HTMLButtonElement => {
+  const navItem = (o: {
+    icon: IconName | string;
+    label: string;
+    title?: string;
+    count?: number;
+    on?: boolean;
+    sub?: boolean;
+  }): HTMLButtonElement => {
     const button = el("button", `sys-nav__item${o.sub ? " fc-sub" : ""}`) as HTMLButtonElement;
     button.type = "button";
     button.classList.toggle("on", o.on === true);
@@ -200,7 +218,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
         item.onclick = () => void picker?.go(path);
         nav.append(item);
       }
-      if (!others.length) nav.append(el("div", "fc-nav-empty", recent.length ? tr("就是当前目录") : tr("还没进过别的目录")));
+      if (!others.length)
+        nav.append(el("div", "fc-nav-empty", recent.length ? tr("就是当前目录") : tr("还没进过别的目录")));
     }
 
     if (current && state?.dirs.length) {
@@ -245,7 +264,9 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
       device.disabled = true;
       device.dataset.busy = "1";
       device.textContent =
-        ratio === null ? tr("上传中…") : tr("上传中 {p1}%", { p1: String(Math.round(Math.min(1, Math.max(0, ratio)) * 100)) });
+        ratio === null
+          ? tr("上传中…")
+          : tr("上传中 {p1}%", { p1: String(Math.round(Math.min(1, Math.max(0, ratio)) * 100)) });
     },
     fail: (message) => {
       resetDevice();
@@ -344,7 +365,8 @@ export function openFileConsole(opts: FileConsoleOpts): FileConsoleHandle {
         opts.rememberDir?.(state.path);
       }
       // #499：这是整目录的条数（分页时 dirs/files 只有这一页）。
-      if (countBadge) countBadge.textContent = tr("{p1} 项", { p1: String(state.total ?? state.dirs.length + state.files.length) });
+      if (countBadge)
+        countBadge.textContent = tr("{p1} 项", { p1: String(state.total ?? state.dirs.length + state.files.length) });
       footPath.textContent = state.path || tr("此电脑");
       renderNav(state);
       opts.onState?.(state);

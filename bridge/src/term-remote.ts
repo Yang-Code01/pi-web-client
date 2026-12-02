@@ -36,7 +36,11 @@ export interface TerminalsLike {
 function openFailure(err: unknown): OpenResult {
   const e = err as Error & { errCode?: unknown; errParams?: unknown };
   if (typeof e?.errCode !== "string") throw err;
-  return { error: e.message, errCode: e.errCode, ...(e.errParams && typeof e.errParams === "object" ? { errParams: e.errParams as Record<string, unknown> } : {}) };
+  return {
+    error: e.message,
+    errCode: e.errCode,
+    ...(e.errParams && typeof e.errParams === "object" ? { errParams: e.errParams as Record<string, unknown> } : {}),
+  };
 }
 
 export class RemoteTerminals {
@@ -57,7 +61,9 @@ export class RemoteTerminals {
     brainLink()?.watchTerm(this.watcher);
   }
 
-  async open(opts: TermOpenSpec = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
+  async open(
+    opts: TermOpenSpec = {},
+  ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
     try {
       return (await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, false)).opened;
     } catch (err) {
@@ -65,7 +71,9 @@ export class RemoteTerminals {
     }
   }
 
-  async openAdmin(opts: TermOpenSpec = {}): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
+  async openAdmin(
+    opts: TermOpenSpec = {},
+  ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, unknown> }> {
     try {
       return (await this.mustLink().termOpen({ ...(opts as Record<string, unknown>) }, true)).opened;
     } catch (err) {

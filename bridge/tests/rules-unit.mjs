@@ -134,7 +134,14 @@ check("账本里已修/已忽略的类，规矩不再带进提示词", () => {
 check("规矩最多 3 条，单条截到 70 字", () => {
   const many = { version: 1, ws: WS, reviewed: {}, rules: [] };
   for (let i = 0; i < 6; i += 1) {
-    many.rules.push({ key: `bash|path|sig${i}`, tool: "bash", code: "path", sig: `sig${i}`, rule: `第${i}条` + "啊".repeat(90), at: "2026-11-07T00:00:00Z" });
+    many.rules.push({
+      key: `bash|path|sig${i}`,
+      tool: "bash",
+      code: "path",
+      sig: `sig${i}`,
+      rule: `第${i}条` + "啊".repeat(90),
+      at: "2026-11-07T00:00:00Z",
+    });
   }
   const text = ruleText(many, ledger([]));
   const lines = text.split("\n").filter((l) => l.startsWith("- "));

@@ -44,7 +44,14 @@ const until = async (fn, ms, what) => {
 const child = spawn(process.execPath, [BRIDGE], {
   cwd: REPO,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_AGENT_DIR: AGENT, PI_WEB_ROOT: DIST, PI_WEB_NO_EXT: "1" },
+  env: {
+    ...process.env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_AGENT_DIR: AGENT,
+    PI_WEB_ROOT: DIST,
+    PI_WEB_NO_EXT: "1",
+  },
 });
 child.stderr.on("data", (b) => {
   const line = String(b).trim();
@@ -62,13 +69,17 @@ process.on("exit", stop);
 let browser;
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 20000, "healthz");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    20000,
+    "healthz",
+  );
   const passphrase = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
 
   browser = await chromium.launch();
@@ -93,7 +104,11 @@ try {
   await page.waitForSelector(".notes-sheet", { timeout: 5000 });
   check("面板打开", (await page.locator(".notes-sheet").count()) === 1);
   const kindTabs = page.locator(".notes-tab:not(.notes-viewtab)");
-  check("四类 tab + 归档 / 垃圾箱同一条", (await kindTabs.count()) === 4 && (await page.locator(".notes-viewtab").count()) === 2, await page.locator(".notes-tab").allTextContents());
+  check(
+    "四类 tab + 归档 / 垃圾箱同一条",
+    (await kindTabs.count()) === 4 && (await page.locator(".notes-viewtab").count()) === 2,
+    await page.locator(".notes-tab").allTextContents(),
+  );
   check("开面板就把光标放进记一条", await page.evaluate(() => document.activeElement?.classList.contains("note-body")));
 
   // ---- 2. 打字 + Enter 存一条
@@ -101,9 +116,21 @@ try {
   await page.press(".note-body", "Enter");
   await until(async () => (await page.locator(".note-row").count()) === 1, 6000, "列表出现一条");
   check("左栏多一条", true, await page.locator(".note-row-title").first().textContent());
-  check("按钮只有图标（没有小字）", ((await btn.textContent()) ?? "").trim() === "" && (await btn.locator("svg.ico").count()) === 1, await btn.textContent());
-  check("待处理计数挪到 title 里", /1 条待处理/.test((await btn.getAttribute("title")) ?? ""), await btn.getAttribute("title"));
-  check("落盘的标题 = 正文首行", JSON.parse(fs.readFileSync(path.join(STATE, "notes", "bug-notes.json"), "utf8")).notes[0].title === "手机横屏时顶栏被挤出屏幕");
+  check(
+    "按钮只有图标（没有小字）",
+    ((await btn.textContent()) ?? "").trim() === "" && (await btn.locator("svg.ico").count()) === 1,
+    await btn.textContent(),
+  );
+  check(
+    "待处理计数挪到 title 里",
+    /1 条待处理/.test((await btn.getAttribute("title")) ?? ""),
+    await btn.getAttribute("title"),
+  );
+  check(
+    "落盘的标题 = 正文首行",
+    JSON.parse(fs.readFileSync(path.join(STATE, "notes", "bug-notes.json"), "utf8")).notes[0].title ===
+      "手机横屏时顶栏被挤出屏幕",
+  );
 
   // ---- 3. 贴一张图，保存后缩略图进来
   await page.evaluate(async () => {
@@ -116,23 +143,36 @@ try {
     g.fillRect(0, 0, 320, 200);
     const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
     dt.items.add(new File([blob], "shot.png", { type: "image/png" }));
-    document.querySelector(".note-body").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    document
+      .querySelector(".note-body")
+      .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await until(async () => (await page.locator(".note-shot img").count()) === 1, 6000, "待传缩略图");
   check("贴进来的图先挂成待传", true);
-  await page.locator(".note-body").press("Control+Enter").catch(() => {});
+  await page
+    .locator(".note-body")
+    .press("Control+Enter")
+    .catch(() => {});
   await page.click(".note-actions button.btn.primary");
-  await until(() => {
-    const file = path.join(STATE, "notes", "bug-notes.json");
-    try {
-      return JSON.parse(fs.readFileSync(file, "utf8")).notes[0].shots.length === 1;
-    } catch {
-      return false;
-    }
-  }, 6000, "截图落盘");
+  await until(
+    () => {
+      const file = path.join(STATE, "notes", "bug-notes.json");
+      try {
+        return JSON.parse(fs.readFileSync(file, "utf8")).notes[0].shots.length === 1;
+      } catch {
+        return false;
+      }
+    },
+    6000,
+    "截图落盘",
+  );
   const shotPath = JSON.parse(fs.readFileSync(path.join(STATE, "notes", "bug-notes.json"), "utf8")).notes[0].shots[0];
   check("截图落到 assets/<id>/", fs.existsSync(shotPath), shotPath);
-  await until(async () => (await page.locator(`.note-shot img[src*="${path.basename(shotPath)}"]`).count()) === 1, 6000, "缩略图回来");
+  await until(
+    async () => (await page.locator(`.note-shot img[src*="${path.basename(shotPath)}"]`).count()) === 1,
+    6000,
+    "缩略图回来",
+  );
   check("编辑器里看到缩略图", true);
 
   // ---- 4. 状态 pill：待处理 → 已处理，列表里消失
@@ -148,7 +188,11 @@ try {
   await page.locator('.note-actions button:has-text("复制 Markdown")').click();
   await page.waitForTimeout(300);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
-  check("复制出来是 Markdown 带标题", clip.includes("## 手机横屏时顶栏被挤出屏幕"), clip.slice(0, 60).replace(/\n/g, " ⏎ "));
+  check(
+    "复制出来是 Markdown 带标题",
+    clip.includes("## 手机横屏时顶栏被挤出屏幕"),
+    clip.slice(0, 60).replace(/\n/g, " ⏎ "),
+  );
   check("复制里带截图绝对路径", clip.includes(shotPath), clip.includes("assets") ? "含 assets 路径" : "缺路径");
 
   // ---- 5.5 归档 / 垃圾箱：列表里看不到，抽屉里能看到，复原 / 彻底删
@@ -171,7 +215,11 @@ try {
   check("检索命中", (await page.locator(".note-row").count()) === 1);
   await page.fill(".notes-search", "zzz");
   await page.waitForTimeout(120);
-  check("检索不到时给空态", (await page.locator(".note-row").count()) === 0 && (await page.locator(".notes-empty").textContent()) === "没有匹配的记录。");
+  check(
+    "检索不到时给空态",
+    (await page.locator(".note-row").count()) === 0 &&
+      (await page.locator(".notes-empty").textContent()) === "没有匹配的记录。",
+  );
   await page.fill(".notes-search", "");
   await page.waitForTimeout(120);
   check("清空检索后回来", (await page.locator(".note-row").count()) === 1);
@@ -190,9 +238,15 @@ try {
   await until(async () => (await page.locator(".note-row").count()) === 1, 5000, "垃圾箱里出现");
   await page.locator(".note-row").first().click();
   await page.waitForTimeout(200);
-  check("垃圾箱里只读（没有编辑框、有提示条）", (await page.locator(".note-body-view").count()) === 1 && (await page.locator(".note-life-bar.trash").count()) === 1);
+  check(
+    "垃圾箱里只读（没有编辑框、有提示条）",
+    (await page.locator(".note-body-view").count()) === 1 && (await page.locator(".note-life-bar.trash").count()) === 1,
+  );
   check("垃圾箱里有「清空垃圾箱」", await page.locator(".notes-clear").isVisible());
-  check("垃圾箱里那条带「彻底删除」图标", (await page.locator('.note-row-act[title="彻底删除（不能撤销）"]').count()) === 1);
+  check(
+    "垃圾箱里那条带「彻底删除」图标",
+    (await page.locator('.note-row-act[title="彻底删除（不能撤销）"]').count()) === 1,
+  );
   await page.locator(".note-row").first().hover();
   await page.locator('.note-row-act[title="复原：放回列表"]').click();
   await until(async () => (await page.locator(".note-row").count()) === 0, 5000, "复原后垃圾箱空了");
@@ -208,17 +262,28 @@ try {
   await until(async () => (await page.locator(".note-row").count()) === 0, 5000, "清空后垃圾箱一条不剩");
   check("一键清空垃圾箱", true);
   const left = JSON.parse(fs.readFileSync(path.join(STATE, "notes", "bug-notes.json"), "utf8")).notes;
-  check("清空后 JSON 里只剩没删的那条", left.length === 1 && left[0].title === "手机横屏时顶栏被挤出屏幕", `${left.length} 条`);
+  check(
+    "清空后 JSON 里只剩没删的那条",
+    left.length === 1 && left[0].title === "手机横屏时顶栏被挤出屏幕",
+    `${left.length} 条`,
+  );
   await page.click('.notes-viewtab:has-text("垃圾箱")');
   await page.locator(".note-row").first().click();
 
   // ---- 6. 「交给 agent」菜单两选一
   await page.locator('.note-actions button:has-text("交给 agent")').click();
   await page.waitForSelector(".note-handoff", { timeout: 3000 });
-  check("菜单两项", (await page.locator(".note-handoff button").count()) === 2, await page.locator(".note-handoff .handoff-label").allTextContents());
+  check(
+    "菜单两项",
+    (await page.locator(".note-handoff button").count()) === 2,
+    await page.locator(".note-handoff .handoff-label").allTextContents(),
+  );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
-  check("Escape 先关菜单、面板还在", (await page.locator(".note-handoff").count()) === 0 && (await page.locator(".notes-sheet").count()) === 1);
+  check(
+    "Escape 先关菜单、面板还在",
+    (await page.locator(".note-handoff").count()) === 0 && (await page.locator(".notes-sheet").count()) === 1,
+  );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
   check("再 Escape 关面板", (await page.locator(".notes-sheet").count()) === 0);
@@ -226,7 +291,11 @@ try {
   // ---- 7. 刷新后还在（落盘不是内存）
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-act="notes"]', { timeout: 20000 });
-  await until(async () => !/1 条待处理/.test((await page.locator('[data-act="notes"]').getAttribute("title")) ?? ""), 5000, "刷新后计数归零");
+  await until(
+    async () => !/1 条待处理/.test((await page.locator('[data-act="notes"]').getAttribute("title")) ?? ""),
+    5000,
+    "刷新后计数归零",
+  );
   await page.click('[data-act="notes"]');
   await page.click(".notes-switch input");
   await until(async () => (await page.locator(".note-row").count()) === 1, 5000, "刷新后仍有那一条");
@@ -237,7 +306,9 @@ try {
   await page.click(".notes-new");
   await page.fill(".note-body", "bug 记录改成本地随手记");
   await page.press(".note-body", "Enter");
-  await until(async () => (await page.locator(".note-row").count()) === 0, 6000, "变更 tab 只有待处理时为空").catch(() => {});
+  await until(async () => (await page.locator(".note-row").count()) === 0, 6000, "变更 tab 只有待处理时为空").catch(
+    () => {},
+  );
   await page.locator('.notes-tab:has-text("bug")').click();
   await page.locator(".note-row").first().click();
   await page.waitForTimeout(400);

@@ -44,7 +44,10 @@ await page.fill("input[type=password], input[type=text]", pass).catch(() => {});
 await page.keyboard.press("Enter");
 await page.waitForSelector(".session-card", { timeout: 15000 });
 
-for (const [name, id, pre] of [["web", webId, false], ["disk", disk.id, true]]) {
+for (const [name, id, pre] of [
+  ["web", webId, false],
+  ["disk", disk.id, true],
+]) {
   if (pre) {
     ws.send(JSON.stringify({ type: "claim", sessionId: id }));
     await new Promise((r) => setTimeout(r, 3000));

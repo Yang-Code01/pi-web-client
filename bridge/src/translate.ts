@@ -214,8 +214,7 @@ export function packChunks(blocks: string[], maxChars = CHUNK_CHARS): string[] {
 
 /* ── 输出校验 ──────────────────────────────────────────────────────────── */
 
-const countPipes = (line: string) =>
-  line.replace(/`[^`]*`/g, "").split("|").length - 1;
+const countPipes = (line: string) => line.replace(/`[^`]*`/g, "").split("|").length - 1;
 
 /**
  * 表格是最容易翻坏的结构（多一列、少一行），而且坏了页面直接散掉。
@@ -273,12 +272,7 @@ export interface TrRun {
 }
 
 /** `signal`：取消时要立刻停手（杀子进程），别等这一块翻完。 */
-export type TrRunner = (
-  chunk: string,
-  o: TrRun,
-  kind: "forward" | "reverse",
-  signal?: CancelSignal,
-) => Promise<string>;
+export type TrRunner = (chunk: string, o: TrRun, kind: "forward" | "reverse", signal?: CancelSignal) => Promise<string>;
 
 const RULES = [
   "你是一个只做翻译的引擎，不做任何解释。",
@@ -291,8 +285,7 @@ const RULES = [
   "6. 表格外的短标签（如 ID 列表）按原文保留大小写。",
 ];
 
-const SYS_FORWARD = (lang: TrLang) =>
-  [...RULES, `7. 目标语言是${TR_LANG_NAME[lang]}。`].join("\n");
+const SYS_FORWARD = (lang: TrLang) => [...RULES, `7. 目标语言是${TR_LANG_NAME[lang]}。`].join("\n");
 
 const SYS_REVERSE = (lang: TrLang) =>
   [
@@ -389,10 +382,7 @@ export function runPiTranslate(
       resolve(out);
     });
 
-    const msg =
-      kind === "reverse"
-        ? "把上面的内容还原成原文，只输出 Markdown。"
-        : "翻译上面的内容，只输出译文。";
+    const msg = kind === "reverse" ? "把上面的内容还原成原文，只输出 Markdown。" : "翻译上面的内容，只输出译文。";
     child.stdin.write(`${chunk}\n\n${msg}\n`);
     child.stdin.end();
   });
@@ -773,7 +763,8 @@ function reverseDrift(src: string, gen: string, nextText: string, editedOut: str
     return null;
   }
   if (outKana > 4) return "写回的是日文，原文不是";
-  if (latin(src) / chars(src) > 0.6 && latin(nextText) / chars(nextText) < 0.3) return "写回的不是原文的语言（英文字母没了）";
+  if (latin(src) / chars(src) > 0.6 && latin(nextText) / chars(nextText) < 0.3)
+    return "写回的不是原文的语言（英文字母没了）";
   return null;
 }
 
@@ -789,7 +780,13 @@ async function reverseWhole(input: ReverseIn, o: TrRun, run: TrRunner): Promise<
   return reverseWithGuard(input, o, run, true);
 }
 
-async function reverseAttempt(input: ReverseIn, o: TrRun, run: TrRunner, extra: string, whole: boolean): Promise<string> {
+async function reverseAttempt(
+  input: ReverseIn,
+  o: TrRun,
+  run: TrRunner,
+  extra: string,
+  whole: boolean,
+): Promise<string> {
   const { src, gen: oldOut, out: nextOut } = input;
   const ask = whole
     ? "把改过的地方体现回原文，只输出结果。"
@@ -823,7 +820,6 @@ async function reverseWithGuard(input: ReverseIn, o: TrRun, run: TrRunner, whole
     return await reverseAttempt(input, o, run, extra, whole);
   }
 }
-
 
 /**
  * 译文 → 原文的改动清单。只处理「译文 ≠ 机器基线」的块；
@@ -859,7 +855,8 @@ export async function planSync(
       }
       continue;
     }
-    for (let i = 0; i < out.length; i++) if (out[i] !== gen[i]) todo.push({ sec, before: src[i], gen: gen[i], out: out[i] });
+    for (let i = 0; i < out.length; i++)
+      if (out[i] !== gen[i]) todo.push({ sec, before: src[i], gen: gen[i], out: out[i] });
   }
 
   let done = 0;
@@ -867,7 +864,10 @@ export async function planSync(
     done++;
     hooks.onProgress?.(done, todo.length);
     try {
-      edits.push({ before: t.before, after: await reverseBlock({ src: t.before, gen: t.gen, out: t.out, docJa }, o, run) });
+      edits.push({
+        before: t.before,
+        after: await reverseBlock({ src: t.before, gen: t.gen, out: t.out, docJa }, o, run),
+      });
     } catch (e) {
       warnings.push(`${t.sec.heading || "开头"}：${(e as Error).message}`);
     }
@@ -914,7 +914,10 @@ export interface TrDoc {
 
 export function cacheFile(abs: string, lang: TrLang): string {
   const h = createHash("sha1").update(`${abs.toLowerCase()}|${lang}`).digest("hex").slice(0, 16);
-  const base = path.basename(abs).replace(/[^\w.\-\u4e00-\u9fff]+/g, "_").slice(0, 40);
+  const base = path
+    .basename(abs)
+    .replace(/[^\w.\-\u4e00-\u9fff]+/g, "_")
+    .slice(0, 40);
   return statePath("translate", `${base}.${h}.json`);
 }
 
@@ -934,7 +937,6 @@ export function readDoc(abs: string, lang: TrLang): TrDoc | null {
 export function writeDoc(doc: TrDoc): void {
   writeJson(cacheFile(doc.abs, doc.lang), doc);
 }
-
 
 /**
  * 翻译用的默认模型（D245 / D392）：**跟随 pi 的全局设置**（`defaultProvider` + `defaultModel`），

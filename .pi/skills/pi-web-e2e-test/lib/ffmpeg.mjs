@@ -9,7 +9,7 @@ function safeSpawnSync(cmd, args) {
     return spawnSync(cmd, args, {
       encoding: "utf8",
       windowsHide: true,
-      timeout: 15000
+      timeout: 15000,
     });
   } catch (error) {
     return { status: -1, stdout: "", stderr: String(error) };
@@ -72,13 +72,13 @@ export function findFfmpeg(explicit) {
       ffmpeg,
       ffprobe,
       version: String(version.stdout || "").split(/\r?\n/)[0] || "",
-      encoders
+      encoders,
     };
     return cached;
   }
   throw new Error(
     `找不到可用的 ffmpeg（需要 libx264 + aac）与 ffprobe。尝试过：\n${rejected.join("\n")}\n` +
-      "请设置 FFMPEG_PATH / FFPROBE_PATH，或安装完整版 ffmpeg。"
+      "请设置 FFMPEG_PATH / FFPROBE_PATH，或安装完整版 ffmpeg。",
   );
 }
 
@@ -88,7 +88,7 @@ function run(ffmpeg, args, options = {}) {
     try {
       child = spawn(ffmpeg, args, {
         windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"]
+        stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (error) {
       reject(new Error(`${ffmpeg} 启动失败：${error.message}`));
@@ -97,14 +97,17 @@ function run(ffmpeg, args, options = {}) {
     let stdout = "";
     let stderr = "";
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }, options.timeout == null ? 120000 : options.timeout);
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        try {
+          child.kill();
+        } catch {
+          /* ignore */
+        }
+      },
+      options.timeout == null ? 120000 : options.timeout,
+    );
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
     });
@@ -137,7 +140,7 @@ export async function probeDuration(file) {
     const child = spawn(
       ffprobe,
       ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file],
-      { windowsHide: true }
+      { windowsHide: true },
     );
     let out = "";
     let err = "";
@@ -174,9 +177,9 @@ export async function probeVideo(file) {
         "stream=codec_name,width,height,r_frame_rate,duration:format=duration",
         "-of",
         "json",
-        file
+        file,
       ],
-      { windowsHide: true }
+      { windowsHide: true },
     );
     let out = "";
     let err = "";
@@ -200,15 +203,17 @@ export async function probeVideo(file) {
   }
   const stream = (parsed.streams || [])[0] || {};
   const duration = Number.parseFloat(stream.duration || (parsed.format || {}).duration || "0");
-  const [num, den] = String(stream.r_frame_rate || "0/1").split("/").map(Number);
+  const [num, den] = String(stream.r_frame_rate || "0/1")
+    .split("/")
+    .map(Number);
   return {
     duration: Number.isFinite(duration) ? duration : 0,
     video: {
       codec: stream.codec_name || "",
       width: stream.width || 0,
       height: stream.height || 0,
-      fps: den ? num / den : 0
-    }
+      fps: den ? num / den : 0,
+    },
   };
 }
 
@@ -286,9 +291,9 @@ export async function transcodeWithSlowmo({ input, output, slowSegments, fps = 2
       "yuv420p",
       "-movflags",
       "+faststart",
-      output
+      output,
     ],
-    { timeout: 300000 }
+    { timeout: 300000 },
   );
   return { input, output, rawDuration: duration, filter };
 }
@@ -317,9 +322,9 @@ export async function muxAudio({ video, audio, output }) {
       "-shortest",
       "-movflags",
       "+faststart",
-      output
+      output,
     ],
-    { timeout: 120000 }
+    { timeout: 120000 },
   );
   return output;
 }
@@ -351,9 +356,9 @@ export async function sliceClip({ input, start, end, output }) {
       "128k",
       "-movflags",
       "+faststart",
-      output
+      output,
     ],
-    { timeout: 120000 }
+    { timeout: 120000 },
   );
   return { output, start: from, end: to, duration: to - from };
 }
@@ -363,11 +368,7 @@ export async function poster({ input, output, at = 1 }) {
   const duration = await probeDuration(input);
   const time = Math.max(0, Math.min(Number(at) || 0, duration - 0.05));
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  await run(
-    ffmpeg,
-    ["-y", "-ss", fmt(time), "-i", input, "-frames:v", "1", "-q:v", "2", output],
-    { timeout: 60000 }
-  );
+  await run(ffmpeg, ["-y", "-ss", fmt(time), "-i", input, "-frames:v", "1", "-q:v", "2", output], { timeout: 60000 });
   return output;
 }
 
@@ -378,6 +379,6 @@ export function ffmpegInfo() {
     ffprobe: info.ffprobe,
     version: info.version,
     libx264: info.encoders.has("libx264"),
-    aac: info.encoders.has("aac")
+    aac: info.encoders.has("aac"),
   };
 }

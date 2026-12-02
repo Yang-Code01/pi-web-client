@@ -55,7 +55,8 @@ process.env.PATH = `${fakeBin}${path.delimiter}${realPath}`;
 
 const { ocrStatus, ocrStatusFromFailure } = await import("../src/review.ts");
 
-const spawnCount = () => (fs.existsSync(spawnLog) ? fs.readFileSync(spawnLog, "utf8").split("\n").filter(Boolean).length : 0);
+const spawnCount = () =>
+  fs.existsSync(spawnLog) ? fs.readFileSync(spawnLog, "utf8").split("\n").filter(Boolean).length : 0;
 
 let failures = 0;
 const check = async (name, fn) => {
@@ -95,7 +96,11 @@ await check("探过一回再问：秒回且不再 spawn", async () => {
 // ---- 3. 并发问也只有一个在 spawn
 await check("并发问三遍只 spawn 一次", async () => {
   const before = spawnCount();
-  const all = await Promise.all([ocrStatus({ refresh: true }), ocrStatus({ refresh: true }), ocrStatus({ refresh: true })]);
+  const all = await Promise.all([
+    ocrStatus({ refresh: true }),
+    ocrStatus({ refresh: true }),
+    ocrStatus({ refresh: true }),
+  ]);
   assert.equal(spawnCount() - before, 1, `三路并发 spawn 了 ${spawnCount() - before} 次`);
   for (const s of all) assert.equal(s.installed, true, JSON.stringify(s));
 });
@@ -140,7 +145,11 @@ await check("版本太老单独一类（劝升，不是劝装）", () => {
 
 // ---- 顺手核对：假 ocr 走的确实是生产那条解析路径
 await check("假 ocr 与生产同一条解析路径（cmd.exe /c ocr）", () => {
-  const probe = spawnSync(process.platform === "win32" ? "cmd.exe" : "sh", process.platform === "win32" ? ["/c", "ocr", "version"] : ["-c", "ocr version"], { encoding: "utf8", env: process.env });
+  const probe = spawnSync(
+    process.platform === "win32" ? "cmd.exe" : "sh",
+    process.platform === "win32" ? ["/c", "ocr", "version"] : ["-c", "ocr version"],
+    { encoding: "utf8", env: process.env },
+  );
   assert.equal(probe.status, 0, probe.stderr || `exit ${probe.status}`);
 });
 

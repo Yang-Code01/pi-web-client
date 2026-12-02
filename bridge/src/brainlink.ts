@@ -335,12 +335,12 @@ export class BrainLink extends EventEmitter {
         // 壳发的是 [{id, turnActive}]；旧形态是纯 id 数组，两种都认。
         this.hostStale = Boolean(msg.hostStale);
         const list = (msg.sessions ?? []) as Array<string | { id?: string; turnActive?: boolean }>;
-        this.liveIds = list
-          .map((s) => (typeof s === "string" ? s : String(s?.id ?? "")))
-          .filter(Boolean);
+        this.liveIds = list.map((s) => (typeof s === "string" ? s : String(s?.id ?? ""))).filter(Boolean);
         this.turns = new Map(
           list
-            .filter((s): s is { id: string; turnActive?: boolean } => typeof s === "object" && s !== null && Boolean(s.id))
+            .filter(
+              (s): s is { id: string; turnActive?: boolean } => typeof s === "object" && s !== null && Boolean(s.id),
+            )
             .map((s) => [String(s.id), Boolean(s.turnActive)]),
         );
         this.emit("snapshot", msg);
@@ -358,6 +358,8 @@ export class BrainLink extends EventEmitter {
         this.emit("usage-snapshot", this.usageTotals);
         return;
       case "deploy-state":
+        // SAFETY: 帧来自本机 shell 的 `deploy-state` 消息，形状由 `deployState` 在发送端定义；
+        // 这里只把整帧当状态存下来，不做字段读取，所以不需要逐字段校验。
         this.deployState = msg as unknown as DeployState;
         this.emit("deploy-state", this.deployState);
         return;
@@ -388,7 +390,14 @@ export class BrainLink extends EventEmitter {
         return;
       case "term-open-failed":
         // errCode 要带回去：term_run 靠它分辨「要授权」「平台不支持」「UAC 取消」（#816）。
-        this.settle(String(msg.rid), (e) => e.reject(Object.assign(new Error(String(msg.reason ?? "开终端失败")), { errCode: msg.errCode, errParams: msg.errParams })));
+        this.settle(String(msg.rid), (e) =>
+          e.reject(
+            Object.assign(new Error(String(msg.reason ?? "开终端失败")), {
+              errCode: msg.errCode,
+              errParams: msg.errParams,
+            }),
+          ),
+        );
         return;
       case "term-history-r":
       case "term-listed":

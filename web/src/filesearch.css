@@ -302,8 +302,11 @@
   white-space: nowrap;
   cursor: pointer;
   opacity: 0.6;
-  transition: opacity var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease),
-    background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  transition:
+    opacity var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
 }
 
 /* 平时淡一点（一屏十几行都亮着太吵），鼠标进到这一行就全亮；键盘选中的行也亮。 */

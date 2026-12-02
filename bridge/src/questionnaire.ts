@@ -35,7 +35,13 @@ export function parseQuestionnaire(args: unknown): QuestionnaireQuestion[] | nul
       options: options.flatMap((item) => {
         const o = asRecord(item);
         if (typeof o?.label !== "string" || !o.label.trim()) return [];
-        return [{ value: o.label, label: o.label, ...(typeof o.description === "string" && o.description ? { description: o.description } : {}) }];
+        return [
+          {
+            value: o.label,
+            label: o.label,
+            ...(typeof o.description === "string" && o.description ? { description: o.description } : {}),
+          },
+        ];
       }),
       allowOther: true,
       ...(q.multiSelect === true ? { multiSelect: true } : {}),
@@ -46,7 +52,11 @@ export function parseQuestionnaire(args: unknown): QuestionnaireQuestion[] | nul
 }
 
 /** 这个对话框是哪一题：标题（去空白）以题目前缀开头。`taken` 里的题不再认。 */
-export function matchDialog(questions: QuestionnaireQuestion[], title: string, taken: Set<string>): QuestionnaireQuestion | null {
+export function matchDialog(
+  questions: QuestionnaireQuestion[],
+  title: string,
+  taken: Set<string>,
+): QuestionnaireQuestion | null {
   const key = squash(title);
   // 先认长的：一题的前缀可能是另一题的前缀（同一 header 下题目以相同文字开头）。
   const sorted = questions.filter((q) => !taken.has(q.id)).sort((a, b) => b.key.length - a.key.length);

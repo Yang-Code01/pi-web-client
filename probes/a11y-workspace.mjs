@@ -47,7 +47,12 @@ const state = (id, name, cwd, ws, owned = true) => ({
   locked: false,
 });
 
-const GROUPS = ["01", "02", "03"].map((n) => ({ id: `f:/proj-${n}`, name: `客户${n}号`, key: `F:/proj-${n}`, manual: false }));
+const GROUPS = ["01", "02", "03"].map((n) => ({
+  id: `f:/proj-${n}`,
+  name: `客户${n}号`,
+  key: `F:/proj-${n}`,
+  manual: false,
+}));
 const SESSIONS = GROUPS.flatMap((g) => {
   const n = g.id.slice(-2);
   return [1, 2].map((k) => state(`s-${n}-${k}`, `工程 ${n} · 会话 ${k}`, k === 1 ? g.key : `${g.key}/sub/${k}`, g.id));
@@ -60,7 +65,15 @@ const workspace = () => ({ groups: GROUPS, overrides: OVERRIDES, keys: KEYS });
 const msgs = [];
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
 const MIME = {
   ".js": "text/javascript",
@@ -109,7 +122,17 @@ server.on("upgrade", (req, socket, head) => {
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       msgs.push(msg);
       // #94：跨组 / 放回工程是 ws.move（wsId 空串 = 删 override），组内重排是 arrange。
@@ -135,14 +158,23 @@ server.on("upgrade", (req, socket, head) => {
         ws.send(JSON.stringify({ type: "manage", manage: MANAGE, workspace: workspace() }));
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace() }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
-
 
 const layoutChip = (page, id) => page.locator(`.display-sheet .layout-chip[data-layout="${id}"]`);
 async function setLayout(page, id) {
@@ -161,7 +193,12 @@ const tabStops = (page) =>
     const stops = [];
     for (const head of document.querySelectorAll(".ws-head")) {
       if (!head.getClientRects().length) continue;
-      stops.push({ kind: "head", ws: head.closest(".ws-sec")?.dataset.ws ?? "", expanded: head.getAttribute("aria-expanded") ?? "", label: head.getAttribute("aria-label") ?? "" });
+      stops.push({
+        kind: "head",
+        ws: head.closest(".ws-sec")?.dataset.ws ?? "",
+        expanded: head.getAttribute("aria-expanded") ?? "",
+        label: head.getAttribute("aria-label") ?? "",
+      });
       const sec = head.closest(".ws-sec");
       if (!sec || sec.classList.contains("folded")) continue;
       for (const card of sec.querySelectorAll(".session-card")) {
@@ -189,7 +226,6 @@ const focused = (page) =>
   });
 
 /** 树当前的第一组 / 第一卡（树序即左栏序）。 */
-
 
 /* ================================================================ A. 窄屏退化（800px） */
 console.log("—— 窄屏 800px：四套统一退化");
@@ -236,13 +272,9 @@ for (const layout of ["a", "b", "c", "d"]) {
     pop: document.querySelectorAll(".ws-pop").length,
   }));
   ok(narrow.topChip || narrow.rowChip, `${layout}：800px 看得到当前会话那颗（${narrow.nowName}）`);
-  const clean =
-    !narrow.rail && !narrow.strip && !narrow.pillRow && narrow.tabsRow === (layout === "a");
+  const clean = !narrow.rail && !narrow.strip && !narrow.pillRow && narrow.tabsRow === (layout === "a");
   if (!clean) console.log(`  narrow(${layout})=`, JSON.stringify(narrow));
-  ok(
-    clean,
-    `${layout}：胶囊条/竖列/色点条收起；标签行只在 A 的顶栏里（${narrow.tabsRow ? "有" : "无"}）`,
-  );
+  ok(clean, `${layout}：胶囊条/竖列/色点条收起；标签行只在 A 的顶栏里（${narrow.tabsRow ? "有" : "无"}）`);
   ok(!narrow.overflow, `${layout}：不横向溢出`);
   ok(narrow.pop === 0, `${layout}：窄屏没有浮层`);
 
@@ -262,7 +294,11 @@ for (const layout of ["a", "b", "c", "d"]) {
       pop: document.querySelectorAll(".ws-pop").length,
     };
   });
-  ok(after.paneCls.includes("pane") && !(await page.evaluate(() => document.querySelector(".main")?.classList.contains("no-left"))), `${layout}：点那颗展开了左栏`);
+  ok(
+    after.paneCls.includes("pane") &&
+      !(await page.evaluate(() => document.querySelector(".main")?.classList.contains("no-left"))),
+    `${layout}：点那颗展开了左栏`,
+  );
   ok(after.inView, `${layout}：当前会话卡滚进了左栏视口`);
   ok(after.pop === 0, `${layout}：点那颗不开浮层`);
 
@@ -274,7 +310,10 @@ for (const layout of ["a", "b", "c", "d"]) {
   await sleep(100);
   const first = await focused(page);
   ok(
-    first?.act === "where" || first?.act === "new" || Boolean(first?.card) || (layout === "a" && ["ws-tab", "ws-tabs-add"].some((c) => (first?.cls ?? "").split(/\s+/).includes(c))),
+    first?.act === "where" ||
+      first?.act === "new" ||
+      Boolean(first?.card) ||
+      (layout === "a" && ["ws-tab", "ws-tabs-add"].some((c) => (first?.cls ?? "").split(/\s+/).includes(c))),
     `${layout}：第一个 Tab 停靠点是工作区入口/会话入口（${first?.act ?? first?.cls}）`,
   );
   await page.context().close();
@@ -296,13 +335,18 @@ for (const layout of ["a", "b", "c", "d"]) {
   await head.focus();
   await sleep(100);
   let f = await focused(page);
-  ok(f?.ws === "f:/proj-02" && (f.label ?? "").includes("客户02号"), `a${layout}：组头 focus() 聚得上（label=${f?.label}）`);
+  ok(
+    f?.ws === "f:/proj-02" && (f.label ?? "").includes("客户02号"),
+    `a${layout}：组头 focus() 聚得上（label=${f?.label}）`,
+  );
   const labelOpen = f?.label ?? "";
   ok(/已展开|已收起/.test(labelOpen), `${layout}：读屏文案带展开状态（${labelOpen}）`);
   await page.keyboard.press("Enter");
   await sleep(300);
   f = await focused(page);
-  let folded = await page.evaluate(() => document.querySelector('.ws-sec[data-ws="f:/proj-02"]')?.classList.contains("folded") ?? false);
+  let folded = await page.evaluate(
+    () => document.querySelector('.ws-sec[data-ws="f:/proj-02"]')?.classList.contains("folded") ?? false,
+  );
   ok(folded, `${layout}：组头 Enter 折叠`);
   ok(f?.ws === "f:/proj-02" && f?.cls.includes("ws-head"), `${layout}：折叠后焦点还在组头`);
   const labelFolded = f?.label ?? "";
@@ -310,12 +354,16 @@ for (const layout of ["a", "b", "c", "d"]) {
   await page.keyboard.press("Enter");
   await sleep(300);
   f = await focused(page);
-  folded = await page.evaluate(() => document.querySelector('.ws-sec[data-ws="f:/proj-02"]')?.classList.contains("folded") ?? false);
+  folded = await page.evaluate(
+    () => document.querySelector('.ws-sec[data-ws="f:/proj-02"]')?.classList.contains("folded") ?? false,
+  );
   ok(!folded && f?.cls.includes("ws-head"), `${layout}：再 Enter 展开且焦点仍回组头`);
   // Space 也行
   await page.keyboard.press("Space");
   await sleep(300);
-  folded = await page.evaluate(() => document.querySelector('.ws-sec[data-ws="f:/proj-02"]')?.classList.contains("folded") ?? false);
+  folded = await page.evaluate(
+    () => document.querySelector('.ws-sec[data-ws="f:/proj-02"]')?.classList.contains("folded") ?? false,
+  );
   await page.keyboard.press("Space");
   await sleep(300);
   ok(folded, `${layout}：Space 也能折叠`);
@@ -336,11 +384,19 @@ for (const layout of ["a", "b", "c", "d"]) {
   await page.keyboard.press("Alt+ArrowRight");
   await sleep(500);
   const moved = msgs.slice(mark1).filter((m) => m.action === "ws.move");
-  ok(moved.length === 1 && moved[0]?.wsId === "f:/proj-03", `${layout}：Alt+→ 发 ws.move 到 f:/proj-03（${JSON.stringify(moved[0])}）`);
-  ok(msgs.slice(mark1).every((m) => m.action !== "arrange"), `${layout}：组间不发 arrange`);
+  ok(
+    moved.length === 1 && moved[0]?.wsId === "f:/proj-03",
+    `${layout}：Alt+→ 发 ws.move 到 f:/proj-03（${JSON.stringify(moved[0])}）`,
+  );
+  ok(
+    msgs.slice(mark1).every((m) => m.action !== "arrange"),
+    `${layout}：组间不发 arrange`,
+  );
   await sleep(300);
   f = await focused(page);
-  const card3 = await page.evaluate(() => document.querySelector('.ws-sec[data-ws="f:/proj-03"] .session-card[data-id="s-02-1"]') !== null);
+  const card3 = await page.evaluate(
+    () => document.querySelector('.ws-sec[data-ws="f:/proj-03"] .session-card[data-id="s-02-1"]') !== null,
+  );
   ok(card3, `${layout}：ws.move 回执后卡到了 proj-03`);
   ok(f?.card === "s-02-1" && f?.ws === "f:/proj-03", `${layout}：焦点跟着卡走到新组（${f?.card} @ ${f?.ws}）`);
 
@@ -349,7 +405,10 @@ for (const layout of ["a", "b", "c", "d"]) {
   await page.keyboard.press("Alt+ArrowLeft");
   await sleep(500);
   const back = msgs.slice(mark2).filter((m) => m.action === "ws.move");
-  ok(back.length === 1 && back[0]?.wsId === "f:/proj-02", `${layout}：Alt+← 发 ws.move 回 f:/proj-02（${JSON.stringify(back[0])}）`);
+  ok(
+    back.length === 1 && back[0]?.wsId === "f:/proj-02",
+    `${layout}：Alt+← 发 ws.move 回 f:/proj-02（${JSON.stringify(back[0])}）`,
+  );
   f = await focused(page);
   ok(f?.card === "s-02-1" && f?.ws === "f:/proj-02", `${layout}：焦点跟着卡回来了（${f?.card} @ ${f?.ws}）`);
 
@@ -358,15 +417,25 @@ for (const layout of ["a", "b", "c", "d"]) {
   await page.keyboard.press("Alt+ArrowDown");
   await sleep(500);
   const arranged = msgs.slice(mark3).filter((m) => m.action === "arrange");
-  ok(arranged.length === 1 && Array.isArray(arranged[0]?.order), `${layout}：Alt+↓ 发 arrange（${JSON.stringify(arranged[0])?.slice(0, 120)}）`);
-  ok(msgs.slice(mark3).every((m) => m.action !== "ws.move"), `${layout}：组内不发 ws.move`);
-  const orderNow = await page.evaluate(() => [...document.querySelectorAll('.ws-sec[data-ws="f:/proj-02"] .session-card')].map((n) => n.dataset.id));
+  ok(
+    arranged.length === 1 && Array.isArray(arranged[0]?.order),
+    `${layout}：Alt+↓ 发 arrange（${JSON.stringify(arranged[0])?.slice(0, 120)}）`,
+  );
+  ok(
+    msgs.slice(mark3).every((m) => m.action !== "ws.move"),
+    `${layout}：组内不发 ws.move`,
+  );
+  const orderNow = await page.evaluate(() =>
+    [...document.querySelectorAll('.ws-sec[data-ws="f:/proj-02"] .session-card')].map((n) => n.dataset.id),
+  );
   ok(orderNow.join("|") === "s-02-2|s-02-1", `${layout}：↓ 之后 s-02-1 在第二位（${orderNow.join(" ")}）`);
   f = await focused(page);
   ok(f?.card === "s-02-1", `${layout}：焦点还在移动后的卡上`);
   await page.keyboard.press("Alt+ArrowUp");
   await sleep(500);
-  const orderBack = await page.evaluate(() => [...document.querySelectorAll('.ws-sec[data-ws="f:/proj-02"] .session-card')].map((n) => n.dataset.id));
+  const orderBack = await page.evaluate(() =>
+    [...document.querySelectorAll('.ws-sec[data-ws="f:/proj-02"] .session-card')].map((n) => n.dataset.id),
+  );
   ok(orderBack.join("|") === "s-02-1|s-02-2", `${layout}：↑ 排回去（${orderBack.join(" ")}）`);
 
   // —— #102 回归：键盘挪卡（双回执消费干净）之后，改【另一张】卡的名字，rename 输入框

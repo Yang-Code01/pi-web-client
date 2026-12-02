@@ -38,9 +38,12 @@ const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max
 
 function pathList(value: unknown, what: string): string[] | undefined {
   if (value == null || value === "") return undefined;
-  const list = (Array.isArray(value) ? value : String(value).split(/\r?\n/)).map((v) => String(v).trim()).filter(Boolean);
+  const list = (Array.isArray(value) ? value : String(value).split(/\r?\n/))
+    .map((v) => String(v).trim())
+    .filter(Boolean);
   if (list.length > 10) throw new Error(`${what}最多 10 个`);
-  for (const p of list) if (p.length > 1000 || /[\0\r\n]/.test(p)) throw new Error(`${what}路径不合法：${p.slice(0, 80)}`);
+  for (const p of list)
+    if (p.length > 1000 || /[\0\r\n]/.test(p)) throw new Error(`${what}路径不合法：${p.slice(0, 80)}`);
   return list.length ? list : undefined;
 }
 

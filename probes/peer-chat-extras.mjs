@@ -44,7 +44,11 @@ const api = (base, cookie) => ({
     return { ok: res.ok, data: await res.json().catch(() => ({})) };
   },
   raw: async (p, buf) => {
-    const res = await fetch(base + p, { method: "POST", headers: { cookie, "content-type": "application/octet-stream" }, body: buf });
+    const res = await fetch(base + p, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/octet-stream" },
+      body: buf,
+    });
     return { ok: res.ok, data: await res.json().catch(() => ({})) };
   },
 });
@@ -130,7 +134,10 @@ await page.waitForSelector(".peer-sheet .peer-max", { timeout: 10000 });
 const small = await page.$eval(".peer-sheet", (el) => el.getBoundingClientRect().width);
 await page.click(".peer-sheet .peer-max");
 await sleep(250);
-const big = await page.$eval(".peer-sheet", (el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height]);
+const big = await page.$eval(".peer-sheet", (el) => [
+  el.getBoundingClientRect().width,
+  el.getBoundingClientRect().height,
+]);
 check("最大化后铺满窗口", big[0] >= 1270 && big[1] >= 850 && big[0] > small, `${small} → ${big.join("x")}`);
 check("最大化记进 localStorage", (await page.evaluate(() => localStorage.getItem("pi-web.peer.max"))) === "1");
 await page.click(".peer-sheet .peer-max");
@@ -165,7 +172,11 @@ check("点「旅行与地点」跳到那一组", Math.abs(atCar - (await groupTo
 await page.click('.emoji-panel .ep-jump[data-key="bear"]');
 await sleep(150);
 const atBear = await scrollTopNow();
-check("再点前面的「动物与自然」能跳回去", atBear < atCar && Math.abs(atBear - (await groupTop("bear"))) <= 1, `${atCar} → ${atBear}`);
+check(
+  "再点前面的「动物与自然」能跳回去",
+  atBear < atCar && Math.abs(atBear - (await groupTop("bear"))) <= 1,
+  `${atCar} → ${atBear}`,
+);
 check("底栏亮的是当前那组", Boolean(await page.$('.emoji-panel .ep-jump.on[data-key="bear"]')));
 // 搜索：中文关键词命中，Enter 插第一个。
 await page.fill(".emoji-panel .ep-search input", "猫");
@@ -173,11 +184,21 @@ await sleep(100);
 const hits = await page.$$eval(".emoji-panel .ep-e", (n) => n.map((x) => x.textContent));
 check("搜「猫」有 🐱", hits.includes("🐱"), hits.slice(0, 8).join(""));
 await page.fill(".emoji-panel .ep-search input", "");
-await page.screenshot({ path: ".scratch/emoji-panel.png", clip: await page.$eval(".emoji-panel", (el) => { const r = el.getBoundingClientRect(); return { x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16 }; }) });
+await page.screenshot({
+  path: ".scratch/emoji-panel.png",
+  clip: await page.$eval(".emoji-panel", (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.x - 8, y: r.y - 8, width: r.width + 16, height: r.height + 16 };
+  }),
+});
 await page.keyboard.press("Escape");
 check("Esc 关表情面板", !(await page.$(".emoji-panel")));
 await page.keyboard.press("Enter");
-await page.waitForFunction((e) => [...document.querySelectorAll(".stream .msg .bub")].some((b) => b.textContent.includes(e)), firstEmoji, { timeout: 8000 });
+await page.waitForFunction(
+  (e) => [...document.querySelectorAll(".stream .msg .bub")].some((b) => b.textContent.includes(e)),
+  firstEmoji,
+  { timeout: 8000 },
+);
 check("带表情的消息发出去了", true);
 
 // ---- 3. 我的表情：API 加一张 → 面板里出现 → 点了直接发
@@ -219,7 +240,9 @@ const cnt = await page.$eval(".searchbar .cnt", (el) => el.textContent);
 check("搜到并计数", cnt === "1 / 1", cnt);
 check("当前命中高亮", Boolean(await page.$(".stream .msg.hit.cur")));
 await page.fill(".searchbar input", "不存在的字串xyz");
-await page.waitForFunction(() => document.querySelector(".searchbar .cnt")?.textContent === "没有结果", null, { timeout: 5000 });
+await page.waitForFunction(() => document.querySelector(".searchbar .cnt")?.textContent === "没有结果", null, {
+  timeout: 5000,
+});
 check("搜不到显示「没有结果」", true);
 await page.press(".searchbar input", "Escape");
 check("Esc 关搜索条", !(await page.$(".searchbar")));
@@ -262,7 +285,10 @@ for (let i = 0; i < 20 && !grew; i++) {
 check("对方收到转发的那条", grew);
 
 // ---- 8. 图片「添加到表情」
-await page.locator(".stream .msg", { has: page.locator(".pic:not(.sticker)") }).first().click({ button: "right" });
+await page
+  .locator(".stream .msg", { has: page.locator(".pic:not(.sticker)") })
+  .first()
+  .click({ button: "right" });
 await page.evaluate(() => (document.querySelector("#toast").textContent = ""));
 await page.locator(".menu button", { hasText: "添加到表情" }).click();
 await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.trim(), null, { timeout: 8000 });

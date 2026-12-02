@@ -93,9 +93,16 @@ gh api -X PUT repos/Yang-Code01/pi-web-client/pulls/<n>/merge -f merge_method=me
 - 要在别处（左栏、输入框、别的面板）拖选时不弹，就把监听挂 `document` 的捕获阶段并在 `sync()` 里判断 range 是否落在自己的容器里 —— mouseup / mousedown 会被里面的组件 `stopPropagation`。
 - **材质跟主题走，别用 `--panel` 死色**（D418）：底色 `--mac-glass-strong`、模糊 `--mac-blur`、描边 `0.5px solid var(--mac-glass-line)`、投影 `var(--mac-shadow-menu)` —— 跟 `.chat-jump`、助手气泡同一套。写死的 `rgba(0,0,0,.22)` 投影在三套主题里长得一样，等于没跟主题。`probes/sel-ask-chip.mjs` 第 7 段按主题量像素（玻璃必须透、描边必须半透明、三套主题投影必须各不相同）。
 
-### 体积：`app.ts` 只许变小
+### 代码规范：ESLint + Prettier + 行数棘轮（D498，细则见 `docs/CODING-STANDARDS.md`）
 
-`web/size-budget.json` 给 `web/src/app.ts` 定了行数上限（`npm --prefix web run typecheck` 里跑 `size-budget.mjs`），超了就报错。新功能写成独立模块（`XxxHost` 接口 + 类，照 `notesheet.ts`），`App` 里只留转调：面板走 `sheetHost()`（`web/src/sheet-host.ts`），WS 帧在 `msgRouter.add()` 认领（`web/src/msg-router.ts`），不往 `onMessage` 的 switch 里加 `case`。拆分 PR 顺手把预算收紧到新行数。路线图见 `docs/PLAN-app-split.md`。
+- **提交前** `npm run lint`；提交时 husky 会对暂存文件自动 `prettier --write` + `eslint`，PR 上 CI 跑 `format:check` / `lint` / `size-budget` / `typecheck`。**别用 `--no-verify` 绕钩子**，CI 一样会拦。
+- 源码（`web/src` `bridge/src` `bridge/ext` `peer/src`）上限：**文件 800 行 / 函数 80 行 / 圈复杂度 15**。超了就拆，不要关规则。
+- **不许新增 `eslint-disable`**；非加不可时必须写 `-- 理由`。**不许手改** `eslint-suppressions.json` / `size-budget.json` 放宽，只能 `npm run lint:prune` / `npm run size-budget -- --tighten` 收紧；也不许重跑 `eslint --suppress-all`。
+- 依赖方向：`web` / `bridge` / `peer` 互不 import（共享协议白名单见 `eslint.config.mjs`）；不许循环依赖；只有 `main.ts` 能 import `app.ts`。
+
+### 体积：巨石文件只许变小
+
+根目录 `size-budget.json` 登记了所有超过 800 行的存量源码文件（含 `web/src/app.ts`、`web/src/peer/main.ts`、`bridge/src/index.ts`、`sessions.ts`…），`npm run size-budget`（也在根 `typecheck` 末尾）超了就报错。新功能写成独立模块（`XxxHost` 接口 + 类，照 `notesheet.ts`），`App` 里只留转调：面板走 `sheetHost()`（`web/src/sheet-host.ts`），WS 帧在 `msgRouter.add()` 认领（`web/src/msg-router.ts`），不往 `onMessage` 的 switch 里加 `case`。拆分 PR 顺手 `npm run size-budget -- --tighten`。路线图见 `docs/PLAN-app-split.md`。
 
 ### 列表刷新：已显示的内容不许变暗、不许先清空
 

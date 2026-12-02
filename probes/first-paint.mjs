@@ -75,10 +75,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const clean = htmlFor(url.pathname);
   const file = path.join(DIST, clean);
-  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end("not found");
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory())
+    return res.writeHead(404).end("not found");
   // 慢档只卡 JS：CSS 照常先到，于是「样式已生效、主题还没挂」这一段被拉开成必然可见。
   if (DELAY && clean.endsWith(".js")) await new Promise((r) => setTimeout(r, DELAY));
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
+  res.writeHead(200, {
+    "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -146,7 +150,14 @@ async function paint(pageUrl, theme) {
     viewport: { width: 1000, height: 780 },
     storageState: {
       cookies: [],
-      origins: [{ origin: BASE, localStorage: [{ name: "pi.prefs", value: JSON.stringify({ theme, macAccent: "blue", accentTone: "vivid" }) }] }],
+      origins: [
+        {
+          origin: BASE,
+          localStorage: [
+            { name: "pi.prefs", value: JSON.stringify({ theme, macAccent: "blue", accentTone: "vivid" }) },
+          ],
+        },
+      ],
     },
   });
   const page = await context.newPage();
@@ -172,7 +183,9 @@ const PAGES = [
 // 主题表不手抄：`theme.ts` 里加一套（比如以后再来一套深色），这里自动多测一遍就不会漏。
 const THEMES = THEME_IDS.map((id) => ({ id, light: themeInfo(id).light }));
 
-console.log(`首帧颜色守卫：dist=${DIST}  delay=${DELAY}ms  rounds=${ROUNDS}  主题=${THEMES.map((t) => t.id).join(" / ")}\n`);
+console.log(
+  `首帧颜色守卫：dist=${DIST}  delay=${DELAY}ms  rounds=${ROUNDS}  主题=${THEMES.map((t) => t.id).join(" / ")}\n`,
+);
 let tested = 0;
 for (const p of PAGES) {
   for (const t of THEMES) {
@@ -189,7 +202,10 @@ for (const p of PAGES) {
         continue;
       }
       if (wrong.length) {
-        const worst = wrong.slice(0, 4).map((f) => `${f.t}ms theme=${f.theme ?? "-"} 画=${painted(f)}`).join("；");
+        const worst = wrong
+          .slice(0, 4)
+          .map((f) => `${f.t}ms theme=${f.theme ?? "-"} 画=${painted(f)}`)
+          .join("；");
         const span = (wrong[wrong.length - 1].t - wrong[0].t).toFixed(1);
         bad(
           `第 ${round} 轮：${wrong.length}/${frames.length} 帧画反了（${t.light ? "浅色" : "深色"}主题下出现了${t.light ? "深底" : "浅底"}，连续≈${span}ms）` +
@@ -200,7 +216,8 @@ for (const p of PAGES) {
       // 首帧那段兜底只该活到 bootTheme：之后行内 color-scheme 必须已经摘掉，否则运行中换主题会被它盖住。
       if (v.inlineScheme) bad(`第 ${round} 轮：稳定态仍留着行内 color-scheme=${v.inlineScheme}`);
       if ((v.scheme === "dark") !== !t.light) bad(`第 ${round} 轮：稳定态 color-scheme=${v.scheme}，与 ${t.id} 不符`);
-      if (!wrong.length) ok(`第 ${round} 轮：${frames.length} 帧全部正确（首帧 theme=${first.theme ?? "null"} 画=${painted(first)}）`);
+      if (!wrong.length)
+        ok(`第 ${round} 轮：${frames.length} 帧全部正确（首帧 theme=${first.theme ?? "null"} 画=${painted(first)}）`);
     }
   }
 }
@@ -211,7 +228,12 @@ for (const p of PAGES) {
   const context = await browser.newContext({
     locale: "zh-CN",
     viewport: { width: 1000, height: 780 },
-    storageState: { cookies: [], origins: [{ origin: BASE, localStorage: [{ name: "pi.prefs", value: JSON.stringify({ theme: "mac-midnight" }) }] }] },
+    storageState: {
+      cookies: [],
+      origins: [
+        { origin: BASE, localStorage: [{ name: "pi.prefs", value: JSON.stringify({ theme: "mac-midnight" }) }] },
+      ],
+    },
   });
   const page = await context.newPage();
   await page.goto(`${BASE}/peer?v=${Date.now()}`, { waitUntil: "load" });
@@ -238,5 +260,7 @@ await browser.close();
 server.close();
 // 一轮都没跑成 = 什么都没测，不能跟着 fails===0 一起宣布通过。
 if (tested === 0) bad("一轮都没跑成：什么都没测到");
-console.log(`\n${fails === 0 ? "GREEN" : "RED"}：${fails === 0 ? "两个页面首帧都没画错色" : `${fails} 处不对`}（dist=${DIST}）`);
+console.log(
+  `\n${fails === 0 ? "GREEN" : "RED"}：${fails === 0 ? "两个页面首帧都没画错色" : `${fails} 处不对`}（dist=${DIST}）`,
+);
 process.exit(fails === 0 ? 0 : 1);

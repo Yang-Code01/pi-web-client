@@ -12,7 +12,7 @@ import {
   probeDuration,
   probeVideo,
   sliceClip,
-  transcodeWithSlowmo
+  transcodeWithSlowmo,
 } from "../lib/ffmpeg.mjs";
 
 test("buildVideoFilter covers the whole timeline and slow segments stretch", () => {
@@ -20,7 +20,7 @@ test("buildVideoFilter covers the whole timeline and slow segments stretch", () 
   assert.deepEqual(result.pieces, [
     { start: 0, end: 1, slow: 1 },
     { start: 1, end: 2, slow: 0.5 },
-    { start: 2, end: 4, slow: 1 }
+    { start: 2, end: 4, slow: 1 },
   ]);
   assert.match(result.filter, /trim=start=1\.000:end=2\.000,setpts=\(PTS-STARTPTS\)\/0\.5/);
   assert.match(result.filter, /concat=n=3:v=1:a=0\[out\]/);
@@ -31,14 +31,14 @@ test("buildVideoFilter clamps and skips empty segments", () => {
     [
       { start: -1, end: 0.5, slow: 0.25 },
       { start: 0.4, end: 0.45, slow: 0.25 },
-      { start: 3, end: 9, slow: 0.25 }
+      { start: 3, end: 9, slow: 0.25 },
     ],
     3,
-    30
+    30,
   );
   assert.deepEqual(result.pieces, [
     { start: 0, end: 0.5, slow: 0.25 },
-    { start: 0.5, end: 3, slow: 1 }
+    { start: 0.5, end: 3, slow: 1 },
   ]);
   assert.match(result.filter, /concat=n=2:v=1:a=0\[out\]/);
 });
@@ -80,16 +80,16 @@ test("transcode + mux + slice produces a playable MP4", async (t) => {
         "libx264",
         "-pix_fmt",
         "yuv420p",
-        raw
+        raw,
       ],
-      { windowsHide: true }
+      { windowsHide: true },
     );
     const slow = path.join(dir, "slow.mp4");
     await transcodeWithSlowmo({
       input: raw,
       output: slow,
       slowSegments: [{ start: 1, end: 2, slow: 0.5 }],
-      fps: 25
+      fps: 25,
     });
     const duration = await probeDuration(slow);
     assert.ok(Math.abs(duration - 5) < 0.25, `expected ~5s, got ${duration}`);

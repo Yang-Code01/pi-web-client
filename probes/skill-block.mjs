@@ -171,8 +171,16 @@ try {
   check("技能消息读成命令 + args", bubbles[0]?.text === "/skill:grill-me 看看 #72", `"${bubbles[0]?.text}"`);
   check("气泡里没有展开的 XML", !(bubbles[0]?.text ?? "").includes("<skill"), bubbles[0]?.text ?? "");
   check("命令画成 chip", bubbles[0]?.chip === "/skill:grill-me", String(bubbles[0]?.chip));
-  check("chip 的 tooltip 是 SKILL.md 路径", (bubbles[0]?.chipTitle ?? "").includes(LOCATION), bubbles[0]?.chipTitle ?? "");
-  check("args 原样跟在 chip 后面", (bubbles[0]?.inner ?? "").replace(/\s+/g, " ").startsWith("/skill:grill-me 看看 #72"), bubbles[0]?.inner ?? "");
+  check(
+    "chip 的 tooltip 是 SKILL.md 路径",
+    (bubbles[0]?.chipTitle ?? "").includes(LOCATION),
+    bubbles[0]?.chipTitle ?? "",
+  );
+  check(
+    "args 原样跟在 chip 后面",
+    (bubbles[0]?.inner ?? "").replace(/\s+/g, " ").startsWith("/skill:grill-me 看看 #72"),
+    bubbles[0]?.inner ?? "",
+  );
 
   check("普通消息不受影响", bubbles[1]?.text === "还有一件事", `"${bubbles[1]?.text}"`);
   check("普通消息没有 chip", bubbles[1]?.chip === null, String(bubbles[1]?.chip));
@@ -201,7 +209,10 @@ try {
   const rail = await page.locator(".turn-rail").boundingBox();
   await page.mouse.move(rail.x + rail.width / 2, rail.y + 6);
   await sleep(500);
-  const hovered = await page.locator(".turn-list").first().evaluate((n) => getComputedStyle(n).display);
+  const hovered = await page
+    .locator(".turn-list")
+    .first()
+    .evaluate((n) => getComputedStyle(n).display);
   check("悬停行真的弹出来了", hovered !== "none", hovered);
   const rowText = (await page.locator(".turn-list .turn-row .txt").first().textContent()) ?? "";
   const rowTitle = await page.locator(".turn-list .turn-row").first().getAttribute("title");
@@ -223,22 +234,32 @@ try {
   await page.keyboard.press("Enter");
   await sleep(300);
   const sent = await page.locator(".msg.user").count();
-  const optimistic = await page.locator(".msg.user").last().evaluate((n) => ({
-    text: (n.querySelector(".body")?.textContent ?? "").trim(),
-    chip: n.querySelector(".msg-skill")?.textContent ?? null,
-  }));
+  const optimistic = await page
+    .locator(".msg.user")
+    .last()
+    .evaluate((n) => ({
+      text: (n.querySelector(".body")?.textContent ?? "").trim(),
+      chip: n.querySelector(".msg-skill")?.textContent ?? null,
+    }));
   check("按 Enter 后气泡立刻出现", sent === before + 1, `${before} → ${sent}`);
   check("乐观气泡当场就有芯片（不等文件回读）", optimistic.chip === "/skill:grill-me", String(optimistic.chip));
   check("乐观气泡的正文是命令 + args", optimistic.text === "/skill:grill-me 再说一句", JSON.stringify(optimistic.text));
 
   await sleep(1500);
   const after = await page.locator(".msg.user").count();
-  const settled = await page.locator(".msg.user").last().evaluate((n) => ({
-    text: (n.querySelector(".body")?.textContent ?? "").trim(),
-    chips: n.querySelectorAll(".msg-skill").length,
-  }));
+  const settled = await page
+    .locator(".msg.user")
+    .last()
+    .evaluate((n) => ({
+      text: (n.querySelector(".body")?.textContent ?? "").trim(),
+      chips: n.querySelectorAll(".msg-skill").length,
+    }));
   check("1.5 秒后没有多出第二条气泡", after === sent, `${sent} → ${after}`);
-  check("1.5 秒后正文与芯片都没变", settled.text === "/skill:grill-me 再说一句" && settled.chips === 1, JSON.stringify(settled));
+  check(
+    "1.5 秒后正文与芯片都没变",
+    settled.text === "/skill:grill-me 再说一句" && settled.chips === 1,
+    JSON.stringify(settled),
+  );
 
   await page.screenshot({ path: path.join(ROOT, "shot.png"), clip: { x: 0, y: 0, width: 1280, height: 620 } });
   console.log(`SHOT: ${path.join(ROOT, "shot.png")}`);

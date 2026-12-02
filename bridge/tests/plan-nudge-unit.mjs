@@ -23,8 +23,21 @@ let n = 0;
 const id = () => `e${++n}`;
 const user = () => ({ type: "message", id: id(), message: { role: "user", content: "go" } });
 const tasks = (...statuses) => statuses.map((status, i) => ({ id: i + 1, subject: `step ${i + 1}`, status }));
-const todo = (...statuses) => ({ type: "message", id: id(), message: { role: "toolResult", toolName: "todo", toolCallId: id(), details: { action: "update", tasks: tasks(...statuses) } } });
-const bash = () => ({ type: "message", id: id(), message: { role: "toolResult", toolName: "bash", toolCallId: id(), details: {} } });
+const todo = (...statuses) => ({
+  type: "message",
+  id: id(),
+  message: {
+    role: "toolResult",
+    toolName: "todo",
+    toolCallId: id(),
+    details: { action: "update", tasks: tasks(...statuses) },
+  },
+});
+const bash = () => ({
+  type: "message",
+  id: id(),
+  message: { role: "toolResult", toolName: "bash", toolCallId: id(), details: {} },
+});
 const nudged = () => ({ type: "custom_message", id: id(), customType: NUDGE_TYPE, content: "x", display: false });
 const bashes = (k) => Array.from({ length: k }, bash);
 
@@ -35,11 +48,29 @@ check("计划全关 → null", stalePlan([user(), todo("completed", "deleted"), 
   const p = stalePlan([user(), todo("completed", "in_progress", "pending"), ...bashes(7)]);
   check("开着的项与计数", p?.open.length === 2 && p?.sinceUpdate === 7, JSON.stringify(p));
 }
-check("todo 之后计数归零", stalePlan([user(), todo("in_progress"), ...bashes(7), todo("in_progress", "pending")])?.sinceUpdate === 0);
+check(
+  "todo 之后计数归零",
+  stalePlan([user(), todo("in_progress"), ...bashes(7), todo("in_progress", "pending")])?.sinceUpdate === 0,
+);
 check("这份快照之后提醒过 → null", stalePlan([user(), todo("in_progress"), ...bashes(7), nudged(), bash()]) === null);
-check("提醒后又 update 过 → 重新计数", stalePlan([user(), todo("in_progress"), ...bashes(7), nudged(), todo("completed", "in_progress"), ...bashes(2)])?.sinceUpdate === 2);
-check("rpiv-todo-state 自定义条目也算快照", stalePlan([user(), ...bashes(3), { type: "custom", customType: "rpiv-todo-state", data: { tasks: tasks("in_progress") } }, ...bashes(5)])?.sinceUpdate === 5);
-check("提醒文案列出未关项", /#2 step 2（待做）/.test(nudgeText({ open: tasks("in_progress", "pending"), sinceUpdate: 6 })));
+check(
+  "提醒后又 update 过 → 重新计数",
+  stalePlan([user(), todo("in_progress"), ...bashes(7), nudged(), todo("completed", "in_progress"), ...bashes(2)])
+    ?.sinceUpdate === 2,
+);
+check(
+  "rpiv-todo-state 自定义条目也算快照",
+  stalePlan([
+    user(),
+    ...bashes(3),
+    { type: "custom", customType: "rpiv-todo-state", data: { tasks: tasks("in_progress") } },
+    ...bashes(5),
+  ])?.sinceUpdate === 5,
+);
+check(
+  "提醒文案列出未关项",
+  /#2 step 2（待做）/.test(nudgeText({ open: tasks("in_progress", "pending"), sinceUpdate: 6 })),
+);
 
 // ---- nudgeEnabled
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plan-nudge-"));
@@ -63,14 +94,23 @@ check("注册了 agent_before_settle", typeof settle === "function");
 const stale = [user(), todo("completed", "in_progress", "pending"), ...bashes(6)];
 const ctx = (branch) => ({ sessionManager: { getBranch: () => branch } });
 const prior = { type: "custom", customType: "other", data: 1 };
-const ev = (over = {}) => ({ outcome: "completed", entries: [prior], continue: false, context: { canContinue: true }, ...over });
+const ev = (over = {}) => ({
+  outcome: "completed",
+  entries: [prior],
+  continue: false,
+  context: { canContinue: true },
+  ...over,
+});
 
 process.env.PI_WEB_SETTINGS_FILE = file;
 {
   const r = await settle(ev(), ctx(stale));
   const added = r?.entries?.at(-1);
   check("条件满足 → continue:true", r?.continue === true);
-  check("追加 display:false 的提醒", added?.type === "custom_message" && added.customType === NUDGE_TYPE && added.display === false);
+  check(
+    "追加 display:false 的提醒",
+    added?.type === "custom_message" && added.customType === NUDGE_TYPE && added.display === false,
+  );
   check("保留前面处理器的 entries", r?.entries?.[0] === prior && r.entries.length === 2);
 }
 check("中断的运行不续跑", (await settle(ev({ outcome: "aborted" }), ctx(stale))) === undefined);
@@ -78,7 +118,16 @@ check("出错的运行不续跑", (await settle(ev({ outcome: "error" }), ctx(st
 check("不能续跑时不续跑", (await settle(ev({ context: { canContinue: false } }), ctx(stale))) === undefined);
 check("不到 5 次工具不续跑", (await settle(ev(), ctx([user(), todo("in_progress"), ...bashes(4)]))) === undefined);
 check("提醒过一次不再续跑", (await settle(ev(), ctx([...stale, nudged()]))) === undefined);
-check("读不到分支不抛", (await settle(ev(), { sessionManager: { getBranch: () => { throw new Error("x"); } } })) === undefined);
+check(
+  "读不到分支不抛",
+  (await settle(ev(), {
+    sessionManager: {
+      getBranch: () => {
+        throw new Error("x");
+      },
+    },
+  })) === undefined,
+);
 fs.writeFileSync(file, JSON.stringify({ web: { planNudge: false } }));
 check("开关关 → 不续跑", (await settle(ev(), ctx(stale))) === undefined);
 delete process.env.PI_WEB_SETTINGS_FILE;
@@ -86,7 +135,10 @@ check("没有设置路径 → 不续跑", (await settle(ev(), ctx(stale))) === u
 
 // ---- bridge: sinceUpdate
 {
-  const branch = [user(), todo("in_progress", "pending"), ...bashes(3)].map((e, i, all) => ({ ...e, parentId: i ? all[i - 1].id : null }));
+  const branch = [user(), todo("in_progress", "pending"), ...bashes(3)].map((e, i, all) => ({
+    ...e,
+    parentId: i ? all[i - 1].id : null,
+  }));
   const { plan } = planReplayFromEntries(branch);
   check("回放：todo 之后 3 次工具", plan?.sinceUpdate === 3, JSON.stringify(plan?.sinceUpdate));
   const live = planFromToolResult(plan, "bash", {}, null);

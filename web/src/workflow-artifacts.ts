@@ -189,7 +189,11 @@ export function stepCommands(items: readonly WorkflowToolLike[], window: StepWin
 }
 
 /** 本步里助手的原话（最近几条）——给弹窗一个「为什么这么做」的摘要。 */
-export function stepTranscript(items: readonly WorkflowToolLike[], window: StepWindow | null, limit = 4): StepTranscript[] {
+export function stepTranscript(
+  items: readonly WorkflowToolLike[],
+  window: StepWindow | null,
+  limit = 4,
+): StepTranscript[] {
   if (!window) return [];
   const rows: StepTranscript[] = [];
   for (const item of items) {

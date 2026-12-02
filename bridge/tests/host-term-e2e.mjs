@@ -142,10 +142,7 @@ try {
 
   // 2. 敲一行 echo，输出回到脑。
   await brainGet(`/term-input?id=${opened.id}&data=${encodeURIComponent(`echo ${marker}\r`)}`, curPid);
-  await until(
-    () => readBrain(curPid)?.termData?.some((d) => String(d).includes(marker)),
-    `终端输出回显 ${marker}`,
-  );
+  await until(() => readBrain(curPid)?.termData?.some((d) => String(d).includes(marker)), `终端输出回显 ${marker}`);
 
   // 3. 换脑：终端活在壳里，新脑 list 还能看到它、history 拿得到历史输出。
   const oldPid = curPid;
@@ -184,10 +181,7 @@ try {
 
   // 5. 关终端：进程退出，壳把 term-exit 发给当前脑，list 变空。
   await brainGet(`/term-close?id=${opened.id}`, curPid);
-  await until(
-    () => readBrain(curPid)?.termExits?.some((e) => e.id === opened.id),
-    "壳把 term-exit 发给脑",
-  );
+  await until(() => readBrain(curPid)?.termExits?.some((e) => e.id === opened.id), "壳把 term-exit 发给脑");
   await until(async () => {
     void brainGet("/term-list", curPid).catch(() => {});
     const s = readBrain(curPid);

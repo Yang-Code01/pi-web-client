@@ -48,10 +48,22 @@ test("sortPackages：下载量 / 收录时间 / 名称，升降序", () => {
     pkg("a", { monthly: 30, published: 100 }),
     pkg("c", { monthly: 20, published: 300 }),
   ];
-  assert.deepEqual(sortPackages(list, "downloads", "desc").map((p) => p.name), ["a", "c", "b"]);
-  assert.deepEqual(sortPackages(list, "downloads", "asc").map((p) => p.name), ["b", "c", "a"]);
-  assert.deepEqual(sortPackages(list, "published", "desc").map((p) => p.name), ["c", "b", "a"]);
-  assert.deepEqual(sortPackages(list, "name", "asc").map((p) => p.name), ["a", "b", "c"]);
+  assert.deepEqual(
+    sortPackages(list, "downloads", "desc").map((p) => p.name),
+    ["a", "c", "b"],
+  );
+  assert.deepEqual(
+    sortPackages(list, "downloads", "asc").map((p) => p.name),
+    ["b", "c", "a"],
+  );
+  assert.deepEqual(
+    sortPackages(list, "published", "desc").map((p) => p.name),
+    ["c", "b", "a"],
+  );
+  assert.deepEqual(
+    sortPackages(list, "name", "asc").map((p) => p.name),
+    ["a", "b", "c"],
+  );
 });
 
 test("rankSearchResults：精确名字永远排第一，再看前缀，再按选择排序", () => {
@@ -61,12 +73,10 @@ test("rankSearchResults：精确名字永远排第一，再看前缀，再按选
     pkg("pi-web-accessory", { monthly: 900_000 }),
     pkg("@scope/pi-web-access", { monthly: 100 }),
   ];
-  assert.deepEqual(rankSearchResults(list, "pi-web-access", "downloads", "desc").map((p) => p.name), [
-    "pi-web-access",
-    "@scope/pi-web-access",
-    "pi-web-accessory",
-    "pi-mcp-adapter",
-  ]);
+  assert.deepEqual(
+    rankSearchResults(list, "pi-web-access", "downloads", "desc").map((p) => p.name),
+    ["pi-web-access", "@scope/pi-web-access", "pi-web-accessory", "pi-mcp-adapter"],
+  );
 });
 
 test("rankSearchResults：名字撞上的冷门包排在「描述里碰巧有这个词」的热门包前面", () => {
@@ -77,7 +87,10 @@ test("rankSearchResults：名字撞上的冷门包排在「描述里碰巧有这
     pkg("pi-xlsx", { monthly: 3 }),
     pkg("whatever", { monthly: 900_000 }),
   ];
-  assert.deepEqual(rankSearchResults(list, "xlsx", "downloads", "desc").map((p) => p.name), ["pi-xlsx", "pi-excel-godmode", "whatever"]);
+  assert.deepEqual(
+    rankSearchResults(list, "xlsx", "downloads", "desc").map((p) => p.name),
+    ["pi-xlsx", "pi-excel-godmode", "whatever"],
+  );
 });
 
 test("rankSearchResults：描述与关键词命中单列一档，仍在无关项之前", () => {
@@ -86,13 +99,22 @@ test("rankSearchResults：描述与关键词命中单列一档，仍在无关项
     pkg("b", { monthly: 100, keywords: ["sheet"] }),
     pkg("c", { monthly: 900, description: "sheet 处理" }),
   ];
-  assert.deepEqual(rankSearchResults(list, "sheet", "downloads", "desc").map((p) => p.name), ["c", "b", "a"]);
+  assert.deepEqual(
+    rankSearchResults(list, "sheet", "downloads", "desc").map((p) => p.name),
+    ["c", "b", "a"],
+  );
 });
 
 test("rankSearchResults：档内仍然尊重用户选的排序", () => {
   const list = [pkg("xlsx-a", { monthly: 10 }), pkg("xlsx-b", { monthly: 20 })];
-  assert.deepEqual(rankSearchResults(list, "xlsx", "downloads", "asc").map((p) => p.name), ["xlsx-a", "xlsx-b"]);
-  assert.deepEqual(rankSearchResults(list, "xlsx", "name", "desc").map((p) => p.name), ["xlsx-b", "xlsx-a"]);
+  assert.deepEqual(
+    rankSearchResults(list, "xlsx", "downloads", "asc").map((p) => p.name),
+    ["xlsx-a", "xlsx-b"],
+  );
+  assert.deepEqual(
+    rankSearchResults(list, "xlsx", "name", "desc").map((p) => p.name),
+    ["xlsx-b", "xlsx-a"],
+  );
 });
 
 test("filterPackages：分类与只看已安装", () => {
@@ -101,9 +123,18 @@ test("filterPackages：分类与只看已安装", () => {
     pkg("mcp", { keywords: ["mcp"] }),
     pkg("both", { keywords: ["context", "mcp"] }),
   ];
-  assert.deepEqual(filterPackages(list, "tools", false, new Set()).map((p) => p.name), ["mcp"]);
-  assert.deepEqual(filterPackages(list, "all", false, new Set(), new Set(["mcp"])).map((p) => p.name), ["ctx", "both"]);
-  assert.deepEqual(filterPackages(list, "all", true, new Set(["ctx", "both"])).map((p) => p.name), ["ctx", "both"]);
+  assert.deepEqual(
+    filterPackages(list, "tools", false, new Set()).map((p) => p.name),
+    ["mcp"],
+  );
+  assert.deepEqual(
+    filterPackages(list, "all", false, new Set(), new Set(["mcp"])).map((p) => p.name),
+    ["ctx", "both"],
+  );
+  assert.deepEqual(
+    filterPackages(list, "all", true, new Set(["ctx", "both"])).map((p) => p.name),
+    ["ctx", "both"],
+  );
 });
 
 test("distributeColumns：交替分列，保持从左到右的阅读顺序", () => {

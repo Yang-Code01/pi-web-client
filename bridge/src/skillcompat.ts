@@ -57,7 +57,9 @@ export function skillCompatNote(refs: { name: string; file: string }[]): string 
 }
 
 /** 开关：全局 settings.json 的 `web.skillCompatHint`，默认开，只有显式 false 才关。 */
-export function skillCompatEnabled(file = process.env.PI_WEB_SETTINGS_FILE ?? path.join(agentDir(), "settings.json")): boolean {
+export function skillCompatEnabled(
+  file = process.env.PI_WEB_SETTINGS_FILE ?? path.join(agentDir(), "settings.json"),
+): boolean {
   try {
     const json = JSON.parse(fs.readFileSync(file, "utf8"));
     return json?.web?.skillCompatHint !== false;

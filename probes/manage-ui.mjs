@@ -48,7 +48,13 @@ for (const [i, name] of names.entries()) {
   const at = new Date(Date.now() - (i + 1) * 3600_000).toISOString();
   const rows = [
     { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `${name}的工作` }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: `${name}的工作` }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name },
   ];
   files[name] = path.join(dir, `${id}.jsonl`);
@@ -106,8 +112,10 @@ try {
   await page.goto(BASE, { waitUntil: "networkidle" });
 
   const card = (name) => page.locator(".session-card", { has: page.locator(`.name:text-is("${name}")`) });
-  const sectionNames = async (sec) => page.$$eval(`.session-sec[data-sec="${sec}"] .session-card .name`, (els) => els.map((e) => e.textContent));
-  const waitCards = (min = 4) => until(async () => (await page.locator(".session-card").count()) >= min, 10000, `${min} cards`);
+  const sectionNames = async (sec) =>
+    page.$$eval(`.session-sec[data-sec="${sec}"] .session-card .name`, (els) => els.map((e) => e.textContent));
+  const waitCards = (min = 4) =>
+    until(async () => (await page.locator(".session-card").count()) >= min, 10000, `${min} cards`);
 
   await waitCards(5);
   let order = await sectionNames("rest");
@@ -119,7 +127,10 @@ try {
   await card("丙").locator(".pin-btn").click();
   await until(async () => (await sectionNames("pin")).includes("丙"), 5000, "丙 pinned");
   assert(manage().pin[0] === "zz-manage-ui-2", "pin persisted");
-  assert((await sectionNames("rest")).join() === "甲,乙,丁,戊", `rest without 丙 (got ${(await sectionNames("rest")).join()})`);
+  assert(
+    (await sectionNames("rest")).join() === "甲,乙,丁,戊",
+    `rest without 丙 (got ${(await sectionNames("rest")).join()})`,
+  );
   await page.screenshot({ path: path.join(OUT, "1-pinned.png") });
   log("pinned 丙");
 
@@ -137,12 +148,18 @@ try {
   assert((await page.locator(".manage-bar .tool-btn").textContent()) === "完成", "button reads 完成 in manage mode");
   await card("甲").click();
   await card("丁").click();
-  await page.locator(".manage-actions .what").textContent().then((t) => assert(t.includes("选 2 个"), `picked count says ${t}`));
+  await page
+    .locator(".manage-actions .what")
+    .textContent()
+    .then((t) => assert(t.includes("选 2 个"), `picked count says ${t}`));
   await page.screenshot({ path: path.join(OUT, "3-managing.png") });
   await page.locator(".manage-actions .btn", { hasText: /^归档$/ }).click();
   await until(async () => (await sectionNames("rest")).join() === "乙,戊", 5000, "archived two");
   assert(manage().archived.length === 2, "archive persisted");
-  assert((await page.locator('.session-sec[data-sec="archived"] .sess-head .n').textContent()) === "2", "archived count shows 2");
+  assert(
+    (await page.locator('.session-sec[data-sec="archived"] .sess-head .n').textContent()) === "2",
+    "archived count shows 2",
+  );
   await page.locator('.session-sec[data-sec="archived"] .sess-head .label').click();
   await until(async () => (await sectionNames("archived")).length === 2, 5000, "archived expanded");
   await page.screenshot({ path: path.join(OUT, "4-archived.png") });

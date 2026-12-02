@@ -49,18 +49,53 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 // 右栏里只要有一颗「需要你」的批准卡就画得出四颗页签，不用把栏撑长（那不是这个探针的事）。
-const APPROVALS = [{ id: "ap-1", sessionId: "probe-contrast", title: "一条批准", message: "只为让右栏画出来。", createdAt: Date.now() }];
-const SESSION = { id: "probe-contrast", name: "页签对比度探针", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: APPROVALS.length, asks: 0, locked: false, preview: "量页签对比度" };
+const APPROVALS = [
+  { id: "ap-1", sessionId: "probe-contrast", title: "一条批准", message: "只为让右栏画出来。", createdAt: Date.now() },
+];
+const SESSION = {
+  id: "probe-contrast",
+  name: "页签对比度探针",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: APPROVALS.length,
+  asks: 0,
+  locked: false,
+  preview: "量页签对比度",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -95,10 +130,29 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: APPROVALS, asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: [],
+          approvals: APPROVALS,
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SESSION],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -106,7 +160,11 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const openQueueRail = async () => {
   const tab = page.locator('.tabs button[data-tab="queue"]');
   if (await page.evaluate(() => document.documentElement.dataset.compact === "true")) await tab.click();
-  await until(async () => (await page.locator('.pane[data-region="queue"] .exec-tabs button.on').count()) === 1, 8000, "tab bar");
+  await until(
+    async () => (await page.locator('.pane[data-region="queue"] .exec-tabs button.on').count()) === 1,
+    8000,
+    "tab bar",
+  );
 };
 
 /** 截图一小块 → 区域内最多的那个颜色（CSS px 的 clip，跟 `getBoundingClientRect` 同一套）。 */
@@ -124,7 +182,11 @@ const modeColor = async (rect) => {
       g.drawImage(img, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data;
       const counts = new Map();
-      for (let i = 0; i < d.length; i += 4) counts.set((d[i] << 16) | (d[i + 1] << 8) | d[i + 2], (counts.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]) ?? 0) + 1);
+      for (let i = 0; i < d.length; i += 4)
+        counts.set(
+          (d[i] << 16) | (d[i + 1] << 8) | d[i + 2],
+          (counts.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]) ?? 0) + 1,
+        );
       let mode = 0;
       let best = -1;
       for (const [k, n] of counts) if (n > best) [mode, best] = [k, n];
@@ -224,7 +286,9 @@ const checkTheme = async (theme, accent) => {
   ok(offRatio >= 4.5, `${theme}/${accent}：未选中页签的字看得清（${offRatio.toFixed(2)}:1 ≥ 4.5）`);
   // 3) 选中态除了字要清，还得跟灰槽分得开 —— 否则四颗看着一样，不知道停在哪颗（1.2:1 就够肉眼分辨）。
   ok(knobVsGroove >= 1.2, `${theme}/${accent}：选中块与灰槽区分得开（${knobVsGroove.toFixed(2)}:1 ≥ 1.2）`);
-  await page.locator('.pane[data-region="queue"] .exec-tabs-bar').screenshot({ path: path.join(OUT, `${theme}-${accent}.png`) });
+  await page
+    .locator('.pane[data-region="queue"] .exec-tabs-bar')
+    .screenshot({ path: path.join(OUT, `${theme}-${accent}.png`) });
 };
 
 /**
@@ -267,7 +331,9 @@ const checkConsole = async (theme, accent) => {
     ok(near(bg, accentRgb), `${theme}/${accent}：${what}的选中底是强调色 rgb(${accentRgb})（量到 rgb(${bg})）`);
     ok(near(text, inkRgb), `${theme}/${accent}：${what}的选中字是 accent-ink rgb(${inkRgb})（量到 rgb(${text})）`);
     ok(r >= 3.0, `${theme}/${accent}：${what}的选中字读得出（${r.toFixed(2)}:1 ≥ 3.0）`);
-    await page.locator(".st-console").screenshot({ path: path.join(OUT, `${theme}-console-${sel.includes("seg") ? "seg" : "tabs"}.png`) });
+    await page
+      .locator(".st-console")
+      .screenshot({ path: path.join(OUT, `${theme}-console-${sel.includes("seg") ? "seg" : "tabs"}.png`) });
   }
 };
 

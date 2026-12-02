@@ -46,7 +46,7 @@ for (const [name, vp] of [
   const id = await page.eval(async (wanted) => {
     const cards = [...document.querySelectorAll(".session-card")];
     if (!cards.length) return null;
-    const card = wanted ? cards.find((c) => (c.textContent || "").includes(wanted)) ?? cards[0] : cards[0];
+    const card = wanted ? (cards.find((c) => (c.textContent || "").includes(wanted)) ?? cards[0]) : cards[0];
     card.click();
     return (location.hash.match(/s\/([0-9a-f-]+)/) || [])[1] ?? "clicked";
   }, want);
@@ -81,7 +81,10 @@ for (const [name, vp] of [
       x: 0,
       y: Math.max(0, Math.round(info.composerRect.y) - 10),
       width: info.vw,
-      height: Math.min(info.vh - Math.max(0, Math.round(info.composerRect.y) - 10), Math.round(info.composerRect.h) + 30),
+      height: Math.min(
+        info.vh - Math.max(0, Math.round(info.composerRect.y) - 10),
+        Math.round(info.composerRect.h) + 30,
+      ),
     });
   }
   const errs = await page.eval(() => window.__errs ?? []);

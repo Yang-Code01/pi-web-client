@@ -41,7 +41,10 @@ const RECEIPT = {
   ],
   note: "6 条全部成立并修复；提交 9d04a7cb 已推送",
 };
-const LEGACY = { verdicts: [{ path: "web/src/github-cards.ts", line: 224, verdict: "fixed", why: "改名 dedupeKey" }], note: "提交 cedea8a 已推送" };
+const LEGACY = {
+  verdicts: [{ path: "web/src/github-cards.ts", line: 224, verdict: "fixed", why: "改名 dedupeKey" }],
+  note: "提交 cedea8a 已推送",
+};
 
 const ITEMS = [
   { id: "u0", kind: "user", images: [], ts: new Date(now - 180000).toISOString(), text: "自动评审跑起来" },
@@ -51,12 +54,34 @@ const ITEMS = [
     thinking: "",
     model: "deepseek-v4.1-flash",
     ts: new Date(now - 120000).toISOString(),
-    text: ["第 9 轮 6 条意见全部核实：缓存类型改成可空，视图详情缺失时回 repo+number；列表截断那条不成立，判误报。", "", "提交 9d04a7cb 已推送。", "", "```json", JSON.stringify(RECEIPT), "```"].join("\n"),
+    text: [
+      "第 9 轮 6 条意见全部核实：缓存类型改成可空，视图详情缺失时回 repo+number；列表截断那条不成立，判误报。",
+      "",
+      "提交 9d04a7cb 已推送。",
+      "",
+      "```json",
+      JSON.stringify(RECEIPT),
+      "```",
+    ].join("\n"),
   },
   // 老会话的形状：整条就是一个 JSON（模型只回了回执）
-  { id: "a1", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date(now - 60000).toISOString(), text: JSON.stringify(LEGACY) },
+  {
+    id: "a1",
+    kind: "assistant",
+    thinking: "",
+    model: "deepseek-v4.1-flash",
+    ts: new Date(now - 60000).toISOString(),
+    text: JSON.stringify(LEGACY),
+  },
   // 对照：普通回答里提到一段 JSON 示例，不该被折走
-  { id: "a2", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date(now - 30000).toISOString(), text: '配置长这样：\n```json\n{"theme":"dark","size":14}\n```' },
+  {
+    id: "a2",
+    kind: "assistant",
+    thinking: "",
+    model: "deepseek-v4.1-flash",
+    ts: new Date(now - 30000).toISOString(),
+    text: '配置长这样：\n```json\n{"theme":"dark","size":14}\n```',
+  },
 ];
 
 const SID = "zz-auto-receipt";
@@ -77,10 +102,27 @@ const SESSION = {
   locked: false,
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [SID], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -89,7 +131,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -123,7 +168,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SID, state: SESSION, items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SID,
+          state: SESSION,
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage, trash: [], tunnel: TUNNEL }));
@@ -188,9 +243,17 @@ try {
   const legacy = shape[1];
   check("老会话纯 JSON 那条：也折成卡", legacy?.hasCard === true);
   check("老会话纯 JSON 那条：一行一条", legacy?.rows === 1, String(legacy?.rows));
-  check("老会话纯 JSON 那条：没有可见的 JSON 正文", !(legacy?.visible ?? "").includes("verdicts"), legacy?.visible?.slice(0, 60));
+  check(
+    "老会话纯 JSON 那条：没有可见的 JSON 正文",
+    !(legacy?.visible ?? "").includes("verdicts"),
+    legacy?.visible?.slice(0, 60),
+  );
   // 隐藏元素不进 innerText，整条消息扫一遍才证明真的没摊出来
-  check("收起时整条消息里看不到回执原文", prose?.rawShown === false && legacy?.rawShown === false, `prose=${prose?.rawShown} legacy=${legacy?.rawShown}`);
+  check(
+    "收起时整条消息里看不到回执原文",
+    prose?.rawShown === false && legacy?.rawShown === false,
+    `prose=${prose?.rawShown} legacy=${legacy?.rawShown}`,
+  );
 
   const plain = shape[2];
   check("普通回答里的 JSON 示例不被折走", plain?.hasCard === false);
@@ -202,11 +265,23 @@ try {
     JSON.stringify({
       type: "item.add",
       sessionId: SID,
-      item: { id: "live1", kind: "assistant", thinking: "", model: "deepseek-v4.1-flash", ts: new Date().toISOString(), text: "" },
+      item: {
+        id: "live1",
+        kind: "assistant",
+        thinking: "",
+        model: "deepseek-v4.1-flash",
+        ts: new Date().toISOString(),
+        text: "",
+      },
     }),
   );
   await sleep(200);
-  for (const text of ["正在改 3 处。\n", "```json\n", '{"verdicts":[{"path":"a.ts","line":3,', '"verdict":"fixed"}]}']) {
+  for (const text of [
+    "正在改 3 处。\n",
+    "```json\n",
+    '{"verdicts":[{"path":"a.ts","line":3,',
+    '"verdict":"fixed"}]}',
+  ]) {
     sock?.send(JSON.stringify({ type: "delta", sessionId: SID, id: "live1", field: "text", text }));
     await sleep(80);
   }
@@ -219,7 +294,10 @@ try {
   check("流式中：回执原文还没摊出来", !live.includes("verdicts"), live.slice(-60));
 
   // 留一张卡的近景，人眼复核用
-  await page.locator(".chat-scroll .msg.assistant .auto-receipt").first().screenshot({ path: path.join(OUT, "card.png") });
+  await page
+    .locator(".chat-scroll .msg.assistant .auto-receipt")
+    .first()
+    .screenshot({ path: path.join(OUT, "card.png") });
 
   // 点 JSON 按钮：原文出来，数字不变
   const firstCard = page.locator(".chat-scroll .msg.assistant .auto-receipt").first();
@@ -247,7 +325,11 @@ try {
     open: r.classList.contains("open"),
   }));
   check("行收起时理由不换行", before.expanded === "false" && before.wrap === "nowrap", JSON.stringify(before));
-  check("点行展开理由", after.expanded === "true" && after.open === true && after.wrap === "normal", JSON.stringify(after));
+  check(
+    "点行展开理由",
+    after.expanded === "true" && after.open === true && after.wrap === "normal",
+    JSON.stringify(after),
+  );
 
   // 拖选 `path:line` 复制时 mouseup 也会派发 click：不能顺手把行收了（#786 第 3 轮第 1 条）
   const secondRow = firstCard.locator(".rc-row").nth(1);
@@ -281,9 +363,18 @@ try {
   const crossSel = await secondRow.evaluate((r) => {
     const s = window.getSelection();
     const inside = (n) => Boolean(n && r.contains(n));
-    return { expanded: r.getAttribute("aria-expanded"), anchorInside: inside(s?.anchorNode), focusInside: inside(s?.focusNode), len: s?.toString().length ?? 0 };
+    return {
+      expanded: r.getAttribute("aria-expanded"),
+      anchorInside: inside(s?.anchorNode),
+      focusInside: inside(s?.focusNode),
+      len: s?.toString().length ?? 0,
+    };
   });
-  check("锚点在行外时 Shift 点选也不展开行", crossSel.expanded === "false" && crossSel.anchorInside === false && crossSel.len > 0, JSON.stringify(crossSel));
+  check(
+    "锚点在行外时 Shift 点选也不展开行",
+    crossSel.expanded === "false" && crossSel.anchorInside === false && crossSel.len > 0,
+    JSON.stringify(crossSel),
+  );
 
   // 双击选词复制 path：第一下 detail=1、选区还是空的，也不能把行 toggle 掉（#786 第 5 轮）
   const thirdRow = firstCard.locator(".rc-row").nth(2);
@@ -293,7 +384,10 @@ try {
   await page.evaluate(() => window.getSelection()?.removeAllRanges());
   if (tb) await page.mouse.dblclick(tb.x + Math.min(tb.width / 2, 60), tb.y + tb.height / 2);
   await sleep(420);
-  const dbl = await thirdRow.evaluate((r) => ({ expanded: r.getAttribute("aria-expanded"), sel: (window.getSelection()?.toString() ?? "").length }));
+  const dbl = await thirdRow.evaluate((r) => ({
+    expanded: r.getAttribute("aria-expanded"),
+    sel: (window.getSelection()?.toString() ?? "").length,
+  }));
   check("双击选词不会把行收/展开", dbl.expanded === "false" && dbl.sel > 0, JSON.stringify(dbl));
 
   // 点完行立刻按回车：排队中的 toggle 必须作废，否则两次抵消、看上去「按了没反应」（#786 第 7 轮第 1 条）
@@ -310,13 +404,21 @@ try {
     const cs = getComputedStyle(p);
     return { ml: cs.marginLeft, mr: cs.marginRight, mt: cs.marginTop };
   });
-  check("小结有左右留白与上方间隙（不被 .msg .body p 压掉）", note?.ml === "13px" && note?.mr === "13px" && note?.mt === "9px", JSON.stringify(note));
+  check(
+    "小结有左右留白与上方间隙（不被 .msg .body p 压掉）",
+    note?.ml === "13px" && note?.mr === "13px" && note?.mt === "9px",
+    JSON.stringify(note),
+  );
 
   // 卡里不能再套一层 `.body`：`.msg.assistant .body` 会同时命中它，多出一层实线内框（#778 第 4 条）。
   const framed = await firstCard.evaluate((fd) => {
     const pre = fd.querySelector(".rc-raw");
     const cs = pre ? getComputedStyle(pre) : null;
-    return { innerBody: Boolean(fd.querySelector(".body")), left: cs?.borderLeftWidth ?? "", top: cs?.borderTopWidth ?? "" };
+    return {
+      innerBody: Boolean(fd.querySelector(".body")),
+      left: cs?.borderLeftWidth ?? "",
+      top: cs?.borderTopWidth ?? "",
+    };
   });
   check("卡里没有嵌套 .body", framed.innerBody === false, JSON.stringify(framed));
   check("回执原文只有上边一条分隔线", framed.left === "0px" && framed.top !== "0px", JSON.stringify(framed));
@@ -347,7 +449,10 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector(".chat-scroll .msg.assistant .auto-receipt", { timeout: 8000 });
   await sleep(400);
-  await page.locator(".chat-scroll .msg.assistant .auto-receipt").first().screenshot({ path: path.join(OUT, "card-dark.png") });
+  await page
+    .locator(".chat-scroll .msg.assistant .auto-receipt")
+    .first()
+    .screenshot({ path: path.join(OUT, "card-dark.png") });
   // 深色只是这张近景的存档：整页概览 chat.png 要浅色，把偏好恢复默认再截（#786 第 3 轮第 2 条）
   await page.evaluate(() => {
     const p = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}");

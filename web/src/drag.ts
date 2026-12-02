@@ -77,7 +77,12 @@ export function hitTest(y: number, groups: DragGroup[], pool?: DragPool | null, 
   if (!target) return null;
 
   const at = target.items.filter((it) => y > (it.top + it.bottom) / 2).length;
-  const line = at < target.items.length ? target.items[at].top : target.items.length ? target.items[target.items.length - 1].bottom : target.contentTop;
+  const line =
+    at < target.items.length
+      ? target.items[at].top
+      : target.items.length
+        ? target.items[target.items.length - 1].bottom
+        : target.contentTop;
   return { wsId: target.wsId, index: at, line, pool: false };
 }
 

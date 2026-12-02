@@ -141,7 +141,11 @@ await sleep(300);
 const marker = (tag) => `MK_${tag}_${Date.now().toString(36)}`;
 const marks = { [firstId]: marker("one"), [secondId]: marker("two") };
 
-const hits = (id) => frames.filter((f) => f.type === "term.data" && f.id === id).map((f) => String(f.data ?? "")).join("");
+const hits = (id) =>
+  frames
+    .filter((f) => f.type === "term.data" && f.id === id)
+    .map((f) => String(f.data ?? ""))
+    .join("");
 // PowerShell needs a few seconds to come up before it will echo anything, so poll instead of guessing
 // a sleep: the assertion is "the marker eventually comes back on this id", not "it comes back in 2.5s".
 const waitFor = async (fn, ms) => {
@@ -153,8 +157,15 @@ const waitFor = async (fn, ms) => {
   return false;
 };
 
-for (const [id, text] of Object.entries(marks)) sock.send(JSON.stringify({ type: "term.input", id, data: `echo ${text}
-` }));
+for (const [id, text] of Object.entries(marks))
+  sock.send(
+    JSON.stringify({
+      type: "term.input",
+      id,
+      data: `echo ${text}
+`,
+    }),
+  );
 const gotOne = await waitFor(() => hits(firstId).includes(marks[firstId]), 12000);
 const gotTwo = await waitFor(() => hits(secondId).includes(marks[secondId]), 12000);
 log("frame types seen:", JSON.stringify([...new Set(frames.map((f) => f.type))]));

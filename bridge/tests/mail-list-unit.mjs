@@ -26,16 +26,23 @@ const ext = await import("../ext/mail.ts");
 
 // ---------------------------------------------------------------- 序号窗口
 
-check("500 封里取最近 200：只切一段", JSON.stringify(t.seqWindows(500, 200, 200)) === JSON.stringify([{ start: 301, end: 500 }]));
+check(
+  "500 封里取最近 200：只切一段",
+  JSON.stringify(t.seqWindows(500, 200, 200)) === JSON.stringify([{ start: 301, end: 500 }]),
+);
 check(
   "预算比一段小：从最后一封往回数",
-  JSON.stringify(t.seqWindows(450, 300, 200)) === JSON.stringify([
-    { start: 251, end: 450 },
-    { start: 151, end: 250 },
-  ]),
+  JSON.stringify(t.seqWindows(450, 300, 200)) ===
+    JSON.stringify([
+      { start: 251, end: 450 },
+      { start: 151, end: 250 },
+    ]),
   JSON.stringify(t.seqWindows(450, 300, 200)),
 );
-check("信箱比预算小：一段就到底", JSON.stringify(t.seqWindows(37, 2000, 200)) === JSON.stringify([{ start: 1, end: 37 }]));
+check(
+  "信箱比预算小：一段就到底",
+  JSON.stringify(t.seqWindows(37, 2000, 200)) === JSON.stringify([{ start: 1, end: 37 }]),
+);
 check("空信箱没有窗口", t.seqWindows(0, 2000, 200).length === 0);
 check("预算 0 不会死循环", t.seqWindows(100, 0, 200).length === 0);
 
@@ -51,7 +58,13 @@ const rows = [
 const sorted = t.orderByDateDesc(rows);
 check("按时间倒序，最新的排第一", sorted[0].uid === 1392, String(sorted[0].uid));
 check("再取最近 2 封 = 2022-03 / 2022-01", JSON.stringify(sorted.slice(0, 2).map((r) => r.uid)) === "[1392,1412]");
-check("拿不到时间的排最后", t.orderByDateDesc([{ uid: 1, date: 0 }, { uid: 2, date: 5 }])[1].uid === 1);
+check(
+  "拿不到时间的排最后",
+  t.orderByDateDesc([
+    { uid: 1, date: 0 },
+    { uid: 2, date: 5 },
+  ])[1].uid === 1,
+);
 check("排序不改原数组", rows[0].uid === 1412);
 
 // ---------------------------------------------------------------- 翻页
@@ -64,14 +77,20 @@ check("limit 至少给一封", t.takeWindow(sorted, 0, 0).length === 1);
 // ---------------------------------------------------------------- 地址
 
 check("裸地址原样", addr.bareAddress("a@b.com") === "a@b.com");
-check("带显示名剥出地址", addr.bareAddress("PlayStation <email@email.playstation.com>") === "email@email.playstation.com");
+check(
+  "带显示名剥出地址",
+  addr.bareAddress("PlayStation <email@email.playstation.com>") === "email@email.playstation.com",
+);
 check("带引号的显示名也能剥", addr.bareAddress('"Doe, John" <j@x.com>') === "j@x.com");
 check("尖括号空着 = 没有地址", addr.bareAddress("Nobody <>") === "");
 check("显示名取出来", addr.displayName("PlayStation <email@x.com>") === "PlayStation");
 check("裸地址没有显示名", addr.displayName("a@b.com") === "");
 check("带显示名的收件人算合法", addr.isEmailAddress("PlayStation <email@email.playstation.com>"));
 check("不像地址的不算", !addr.isEmailAddress("nope") && !addr.isEmailAddress("a@b") && !addr.isEmailAddress(""));
-check("去重不分大小写", JSON.stringify(addr.bareAddresses(["A@B.com", "a@b.com", "C@d.com"])) === '["A@B.com","C@d.com"]');
+check(
+  "去重不分大小写",
+  JSON.stringify(addr.bareAddresses(["A@B.com", "a@b.com", "C@d.com"])) === '["A@B.com","C@d.com"]',
+);
 
 check(
   "收件人串：引号 / 尖括号里的逗号不切",
@@ -127,11 +146,18 @@ check("显示名保留在 To 头里", okMail.to[0].includes("<email@email.playst
 
 check(
   "HTML 扒标签",
-  ext.htmlToText("<p>你好</p><p>第二段</p>").includes("你好") && ext.htmlToText("<p>你好</p><p>第二段</p>").includes("第二段"),
+  ext.htmlToText("<p>你好</p><p>第二段</p>").includes("你好") &&
+    ext.htmlToText("<p>你好</p><p>第二段</p>").includes("第二段"),
   JSON.stringify(ext.htmlToText("<p>你好</p><p>第二段</p>")),
 );
-check("script / style 整段丢掉", !ext.htmlToText("<style>a{}</style><script>x()</script><div>正文</div>").includes("x()"));
-check("带属性的 style 也不漏 CSS", !ext.htmlToText('<style type="text/css">.x{color:red}</style><div>正文</div>').includes(".x{"));
+check(
+  "script / style 整段丢掉",
+  !ext.htmlToText("<style>a{}</style><script>x()</script><div>正文</div>").includes("x()"),
+);
+check(
+  "带属性的 style 也不漏 CSS",
+  !ext.htmlToText('<style type="text/css">.x{color:red}</style><div>正文</div>').includes(".x{"),
+);
 check("实体还原", ext.htmlToText("<div>a &amp; b &lt;c&gt;</div>").includes("a & b <c>"));
 check("图片不静默消失：保留 alt", ext.htmlToText('<p>看图</p><img src="x" alt="报价单">').includes("[图片：报价单]"));
 check("图片没有 alt 也留标记", ext.htmlToText('<img src="x">').includes("[图片]"));
@@ -147,7 +173,7 @@ const inlineRaw = Buffer.from(
     'Content-Type: multipart/related; boundary="rel"',
     "",
     "--rel",
-    'Content-Type: text/html; charset=utf-8',
+    "Content-Type: text/html; charset=utf-8",
     "",
     '<html><body><p>hi</p><img src="cid:logo@x" alt="logo"></body></html>',
     "--rel",
@@ -162,21 +188,54 @@ const inlineRaw = Buffer.from(
   ].join("\n"),
 );
 const cidDetail = await t.parseMailSource(inlineRaw, 7, { keepCidLinks: true });
-check("内嵌图片有 cid、标成 inline", cidDetail.attachments.length === 1 && cidDetail.attachments[0].contentId === "logo@x" && cidDetail.attachments[0].inline === true, JSON.stringify(cidDetail.attachments));
-check("工具口保留 cid:，不把 base64 塞进正文", cidDetail.html?.includes("cid:logo@x") === true && !cidDetail.html?.includes("data:image"));
+check(
+  "内嵌图片有 cid、标成 inline",
+  cidDetail.attachments.length === 1 &&
+    cidDetail.attachments[0].contentId === "logo@x" &&
+    cidDetail.attachments[0].inline === true,
+  JSON.stringify(cidDetail.attachments),
+);
+check(
+  "工具口保留 cid:，不把 base64 塞进正文",
+  cidDetail.html?.includes("cid:logo@x") === true && !cidDetail.html?.includes("data:image"),
+);
 const richDetail = await t.parseMailSource(inlineRaw, 7);
-check("面板口换 data URI，图片不用再拉一遍 IMAP", richDetail.html?.includes("data:image/png;base64") === true && !richDetail.html?.includes("cid:logo@x"));
-check("没有 Content-Disposition 的 image/* + Content-ID 也算内嵌", t.isInlineAttachment({ contentId: "<x@y>", contentType: "image/png" }));
+check(
+  "面板口换 data URI，图片不用再拉一遍 IMAP",
+  richDetail.html?.includes("data:image/png;base64") === true && !richDetail.html?.includes("cid:logo@x"),
+);
+check(
+  "没有 Content-Disposition 的 image/* + Content-ID 也算内嵌",
+  t.isInlineAttachment({ contentId: "<x@y>", contentType: "image/png" }),
+);
 check("普通附件不算内嵌", !t.isInlineAttachment({ filename: "a.pdf", contentType: "application/pdf" }));
 
 // 工具口 20,000 字截断前先去掉 head/style，否则营销邮件前 20k 全是 CSS，正文被切没。
-const compacted = mail.htmlForModel('<html><head><style type="text/css">body{color:red}</style></head><body><p>正文</p><img src="cid:x"></body></html>');
-check("工具口先去掉 head/style 再截断", !compacted.includes("color:red") && compacted.includes("<p>正文</p>") && compacted.includes("cid:x"), compacted.slice(0, 120));
+const compacted = mail.htmlForModel(
+  '<html><head><style type="text/css">body{color:red}</style></head><body><p>正文</p><img src="cid:x"></body></html>',
+);
+check(
+  "工具口先去掉 head/style 再截断",
+  !compacted.includes("color:red") && compacted.includes("<p>正文</p>") && compacted.includes("cid:x"),
+  compacted.slice(0, 120),
+);
 
 // ---------------------------------------------------------------- 按需挂工具（D280）
 
-check("提到邮件才挂", ext.mentionsMail("帮我看看最新的邮件") && ext.mentionsMail("查一下 Email") && ext.mentionsMail("/skill:x 收件箱里有啥") && ext.mentionsMail("メールを確認して"));
-check("没提邮件不挂", !ext.mentionsMail("修一下这个 bug") && !ext.mentionsMail("给他发信息") && !ext.mentionsMail("gmailer 是个变量名") && !ext.mentionsMail(undefined));
+check(
+  "提到邮件才挂",
+  ext.mentionsMail("帮我看看最新的邮件") &&
+    ext.mentionsMail("查一下 Email") &&
+    ext.mentionsMail("/skill:x 收件箱里有啥") &&
+    ext.mentionsMail("メールを確認して"),
+);
+check(
+  "没提邮件不挂",
+  !ext.mentionsMail("修一下这个 bug") &&
+    !ext.mentionsMail("给他发信息") &&
+    !ext.mentionsMail("gmailer 是个变量名") &&
+    !ext.mentionsMail(undefined),
+);
 {
   const registered = [];
   const handlers = {};
@@ -184,18 +243,30 @@ check("没提邮件不挂", !ext.mentionsMail("修一下这个 bug") && !ext.men
   let setCalls = 0;
   const fakePi = {
     registerTool: (t) => registered.push(t),
-    on: (ev, fn) => { handlers[ev] = fn; },
+    on: (ev, fn) => {
+      handlers[ev] = fn;
+    },
     getActiveTools: () => [...active],
-    setActiveTools: (names) => { setCalls++; active = names; },
+    setActiveTools: (names) => {
+      setCalls++;
+      active = names;
+    },
   };
   ext.default(fakePi);
-  check("8 个工具都注册成默认不激活", registered.length === 8 && registered.every((t) => t.defaultActive === false && t.name.startsWith("mail_")));
+  check(
+    "8 个工具都注册成默认不激活",
+    registered.length === 8 && registered.every((t) => t.defaultActive === false && t.name.startsWith("mail_")),
+  );
   await handlers.input({ text: "修一下这个 bug", source: "rpc" });
   check("无关的话不动工具清单", setCalls === 0 && active.length === 2);
   await handlers.input({ text: "看看邮件", source: "extension" });
   check("扩展自己发的消息不算", setCalls === 0);
   const r = await handlers.input({ text: "看看邮件", source: "rpc" });
-  check("提到邮件后 8 个都挂上、原有的不丢", r?.action === "continue" && active.length === 10 && active.includes("read") && active.includes("mail_send"), JSON.stringify(active));
+  check(
+    "提到邮件后 8 个都挂上、原有的不丢",
+    r?.action === "continue" && active.length === 10 && active.includes("read") && active.includes("mail_send"),
+    JSON.stringify(active),
+  );
   await handlers.input({ text: "再看一封邮件", source: "rpc" });
   check("已挂上不再重复改清单", setCalls === 1);
 }

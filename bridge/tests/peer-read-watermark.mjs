@@ -56,7 +56,18 @@ fs.writeFileSync(historyFile, `${JSON.stringify(note)}\n${JSON.stringify(file)}\
 fs.writeFileSync(path.join(state, "threads.json"), JSON.stringify({ [PEER]: { readAt: file.at, readId: file.id } }));
 fs.writeFileSync(
   path.join(state, "peers.json"),
-  JSON.stringify({ [PEER]: { nickname: "小王", hostname: "xiaowang-pc", port: 7865, friend: true, favorite: false, incoming: false, outgoing: false, at: T } }),
+  JSON.stringify({
+    [PEER]: {
+      nickname: "小王",
+      hostname: "xiaowang-pc",
+      port: 7865,
+      friend: true,
+      favorite: false,
+      incoming: false,
+      outgoing: false,
+      at: T,
+    },
+  }),
 );
 const until = async (what, fn, ms = 6000) => {
   const end = Date.now() + ms;
@@ -80,7 +91,13 @@ const NICK = "probe";
 const startPeer = async (attempt) => {
   PORT = await freePort();
   const announce = await freePort();
-  const env = { ...process.env, PI_PEER_STATE: state, PI_PEER_PORT: String(PORT), PI_PEER_ANNOUNCE_PORT: String(announce), PI_PEER_NICKNAME: NICK };
+  const env = {
+    ...process.env,
+    PI_PEER_STATE: state,
+    PI_PEER_PORT: String(PORT),
+    PI_PEER_ANNOUNCE_PORT: String(announce),
+    PI_PEER_NICKNAME: NICK,
+  };
   const c = spawn(process.execPath, [ENTRY], { env, stdio: ["ignore", "pipe", "pipe"] });
   c.stdout.on("data", (b) => {
     peerOut += b;

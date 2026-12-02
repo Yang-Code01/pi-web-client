@@ -61,7 +61,11 @@ const CHILD_ENV = {
 };
 const bridgeOut = [];
 const launch = () => {
-  const child = spawn(process.execPath, ["bridge/dist/index.js"], { cwd: REPO, env: CHILD_ENV, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["bridge/dist/index.js"], {
+    cwd: REPO,
+    env: CHILD_ENV,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   child.stdout.on("data", (b) => bridgeOut.push(b.toString()));
   child.stderr.on("data", (b) => bridgeOut.push(b.toString()));
   return child;
@@ -106,7 +110,11 @@ try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
   ws.on("message", (buf) => {
@@ -125,42 +133,95 @@ try {
 
   // ---------------------------------------------------------- A. 出厂值 = ask
   log("A. 没有任何设置时，新会话钉的是 ask");
-  const a = await ask({ type: "create", cwd: OTHER, name: "no-default" }, (m) => m.type === "session" && m.sessionId, "create");
+  const a = await ask(
+    { type: "create", cwd: OTHER, name: "no-default" },
+    (m) => m.type === "session" && m.sessionId,
+    "create",
+  );
   await until(() => allowOf(a.sessionId), 5000, "allow file");
-  check(allowOf(a.sessionId)?.mode === "ask" && allowOf(a.sessionId)?.from === "default", `allow file pinned (${JSON.stringify(allowOf(a.sessionId))})`);
+  check(
+    allowOf(a.sessionId)?.mode === "ask" && allowOf(a.sessionId)?.from === "default",
+    `allow file pinned (${JSON.stringify(allowOf(a.sessionId))})`,
+  );
   check(a.state.permission === "ask", "session state agrees with the file");
 
   // ---------------------------------------------------------- B. 全局默认
   log("B. 全局 web.defaultPermission 生效；老会话不动");
-  await ask({ type: "settings.set", scope: "global", patch: { "web.defaultPermission": "strict" } }, (m) => m.type === "settings" && m.saved, "set global");
-  check(readJson(path.join(AGENT, "settings.json")).web?.defaultPermission === "strict", "written under the web namespace");
-  const b = await ask({ type: "create", cwd: OTHER, name: "global-default" }, (m) => m.type === "session" && m.sessionId, "create");
+  await ask(
+    { type: "settings.set", scope: "global", patch: { "web.defaultPermission": "strict" } },
+    (m) => m.type === "settings" && m.saved,
+    "set global",
+  );
+  check(
+    readJson(path.join(AGENT, "settings.json")).web?.defaultPermission === "strict",
+    "written under the web namespace",
+  );
+  const b = await ask(
+    { type: "create", cwd: OTHER, name: "global-default" },
+    (m) => m.type === "session" && m.sessionId,
+    "create",
+  );
   await until(() => allowOf(b.sessionId), 5000, "allow file");
-  check(allowOf(b.sessionId)?.mode === "strict" && allowOf(b.sessionId)?.from === "default", `new session got strict (${JSON.stringify(allowOf(b.sessionId))})`);
+  check(
+    allowOf(b.sessionId)?.mode === "strict" && allowOf(b.sessionId)?.from === "default",
+    `new session got strict (${JSON.stringify(allowOf(b.sessionId))})`,
+  );
   check(allowOf(a.sessionId)?.mode === "ask", "the older session kept ask — pinned at its own creation");
 
   // ---------------------------------------------------------- C. 项目覆盖全局（且要信任）
   log("C. 项目设置覆盖全局，但未信任的项目不算");
-  fs.writeFileSync(path.join(PROJECT, ".pi", "settings.json"), JSON.stringify({ web: { defaultPermission: "auto" } }, null, 2));
-  const c1 = await ask({ type: "create", cwd: PROJECT, name: "untrusted-project" }, (m) => m.type === "session" && m.sessionId, "create");
+  fs.writeFileSync(
+    path.join(PROJECT, ".pi", "settings.json"),
+    JSON.stringify({ web: { defaultPermission: "auto" } }, null, 2),
+  );
+  const c1 = await ask(
+    { type: "create", cwd: PROJECT, name: "untrusted-project" },
+    (m) => m.type === "session" && m.sessionId,
+    "create",
+  );
   await until(() => allowOf(c1.sessionId), 5000, "allow file");
-  check(allowOf(c1.sessionId)?.mode === "strict", `untrusted project ignored → global strict (${JSON.stringify(allowOf(c1.sessionId))})`);
+  check(
+    allowOf(c1.sessionId)?.mode === "strict",
+    `untrusted project ignored → global strict (${JSON.stringify(allowOf(c1.sessionId))})`,
+  );
 
   const t = await ask({ type: "trust.set", cwd: PROJECT, option: 0 }, (m) => m.type === "trust" && m.saved, "trust");
   check(t.trust.effective, "project trusted");
-  const c2 = await ask({ type: "create", cwd: PROJECT, name: "trusted-project" }, (m) => m.type === "session" && m.sessionId, "create");
+  const c2 = await ask(
+    { type: "create", cwd: PROJECT, name: "trusted-project" },
+    (m) => m.type === "session" && m.sessionId,
+    "create",
+  );
   await until(() => allowOf(c2.sessionId), 5000, "allow file");
-  check(allowOf(c2.sessionId)?.mode === "auto", `trusted project wins over global (${JSON.stringify(allowOf(c2.sessionId))})`);
+  check(
+    allowOf(c2.sessionId)?.mode === "auto",
+    `trusted project wins over global (${JSON.stringify(allowOf(c2.sessionId))})`,
+  );
 
   // ---------------------------------------------------------- D. 手动改过的不再算默认
   log("D. 手动切换权限会去掉 from 标记");
-  await ask({ type: "setPermission", sessionId: b.sessionId, mode: "readonly" }, (m) => m.type === "session.state" && m.session?.id === b.sessionId && m.session.permission === "readonly", "setPermission");
-  check(allowOf(b.sessionId)?.mode === "readonly" && !("from" in allowOf(b.sessionId)), `manual pick cleared the marker (${JSON.stringify(allowOf(b.sessionId))})`);
+  await ask(
+    { type: "setPermission", sessionId: b.sessionId, mode: "readonly" },
+    (m) => m.type === "session.state" && m.session?.id === b.sessionId && m.session.permission === "readonly",
+    "setPermission",
+  );
+  check(
+    allowOf(b.sessionId)?.mode === "readonly" && !("from" in allowOf(b.sessionId)),
+    `manual pick cleared the marker (${JSON.stringify(allowOf(b.sessionId))})`,
+  );
 
   // ---------------------------------------------------------- E. 清单 + 应用
   log("E. permission.defaults / permission.applyDefault");
-  await ask({ type: "settings.set", scope: "global", patch: { "web.defaultPermission": "readonly" } }, (m) => m.type === "settings" && m.saved, "set global");
-  let d = await ask({ type: "permission.defaults" }, (m) => m.type === "permission.defaults" && m.cwd === null, "defaults");
+  await ask(
+    { type: "settings.set", scope: "global", patch: { "web.defaultPermission": "readonly" } },
+    (m) => m.type === "settings" && m.saved,
+    "set global",
+  );
+  let d = await ask(
+    { type: "permission.defaults" },
+    (m) => m.type === "permission.defaults" && m.cwd === null,
+    "defaults",
+  );
   check(d.mode === "readonly" && d.source === "global", `resolved to the new global value (${d.mode}/${d.source})`);
   // a (ask, pinned), b (manual readonly), c1 (strict, pinned), c2 (auto, pinned)
   // The reply carries a count, not the ids: the manual session is proven excluded by the apply below.
@@ -170,7 +231,10 @@ try {
   // Each session resolves against its own cwd: PROJECT now has auto, OTHER falls back to global readonly.
   check(allowOf(a.sessionId)?.mode === "readonly", "OTHER session → global readonly");
   check(allowOf(c2.sessionId)?.mode === "auto", "PROJECT session → its own project auto");
-  check(allowOf(a.sessionId)?.from === "default" && allowOf(c2.sessionId)?.from === "default", "still marked as default (a second apply keeps working)");
+  check(
+    allowOf(a.sessionId)?.from === "default" && allowOf(c2.sessionId)?.from === "default",
+    "still marked as default (a second apply keeps working)",
+  );
   check(allowOf(b.sessionId)?.mode === "readonly" && !("from" in allowOf(b.sessionId)), "manual session untouched");
 
   // ---------------------------------------------------------- F. 启动扫描
@@ -181,8 +245,11 @@ try {
   const diskId = "11111111-2222-4333-8444-555555555555";
   const diskDir = path.join(AGENT, "sessions", encodeCwd(OTHER));
   fs.mkdirSync(diskDir, { recursive: true });
-  fs.writeFileSync(path.join(diskDir, `${diskId}.jsonl`), `${JSON.stringify({ type: "session", id: diskId, cwd: OTHER })}
-`);
+  fs.writeFileSync(
+    path.join(diskDir, `${diskId}.jsonl`),
+    `${JSON.stringify({ type: "session", id: diskId, cwd: OTHER })}
+`,
+  );
   check(!fs.existsSync(allowPath(diskId)), "no allow file before the restart");
   ws.close();
   bridge.kill("SIGTERM");
@@ -190,8 +257,14 @@ try {
   bridge2 = launch();
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up again");
   await until(() => allowOf(diskId), 15000, "startup pin");
-  check(allowOf(diskId)?.mode === "readonly" && allowOf(diskId)?.from === "default", `startup scan pinned the disk session (${JSON.stringify(allowOf(diskId))})`);
-  check(allowOf(b.sessionId)?.mode === "readonly" && !("from" in allowOf(b.sessionId)), "the manual pick survived the restart");
+  check(
+    allowOf(diskId)?.mode === "readonly" && allowOf(diskId)?.from === "default",
+    `startup scan pinned the disk session (${JSON.stringify(allowOf(diskId))})`,
+  );
+  check(
+    allowOf(b.sessionId)?.mode === "readonly" && !("from" in allowOf(b.sessionId)),
+    "the manual pick survived the restart",
+  );
   bridge2.kill("SIGTERM");
   await until(() => bridge2.exitCode !== null || bridge2.signalCode !== null, 10000, "bridge2 exit");
 } catch (err) {

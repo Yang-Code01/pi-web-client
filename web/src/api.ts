@@ -1,10 +1,84 @@
-import type { ArtifactDiff, ArtifactList, GitCommitDetail, GitDiff, GitDiffFile, GitExecResult, GitHistory, GitInfo, GitOpParams, GitRefs, GitWorktreeState, Me, PreviewInfo, SessionState, SheetEditOp, SheetMatches, SheetMeta, SheetStructOp, SheetWindow, TrDoc, TrDocResp, TrJob, TrPrefsResp, TrSyncResp, TunnelState } from "./types.ts";
-import type { JiraDownloadPlan, JiraDownloadResult, JiraIssue, JiraIssueDetail, JiraProject, JiraRecentItem, JiraSearchMeta, JiraUserOption, RecentKind } from "./jira-shared.ts";
-import type { MailAccountInput, MailAccountView, MailConfigView, MailDetailView, MailFolderView, MailOAuthLoginView, MailOAuthPollView, MailPolicyView, MailSendInput, MailSummary } from "./mail-shared.ts";
-import type { AttendanceCancelResult, AttendanceLeave, AttendanceReminder, AttendanceReminderRule, AttendanceOvertime, AttendanceRecords, AttendanceState, AttendanceSubmitResult, DnsResult, SysNetwork, WinnatResult, SysOverview, SysPorts, SysServices, SysWorkclock, WorkclockAgentResult, WorkclockBackfill, WorkclockSettings } from "./sysmanage-types.ts";
+import type {
+  ArtifactDiff,
+  ArtifactList,
+  GitCommitDetail,
+  GitDiff,
+  GitDiffFile,
+  GitExecResult,
+  GitHistory,
+  GitInfo,
+  GitOpParams,
+  GitRefs,
+  GitWorktreeState,
+  Me,
+  PreviewInfo,
+  SessionState,
+  SheetEditOp,
+  SheetMatches,
+  SheetMeta,
+  SheetStructOp,
+  SheetWindow,
+  TrDoc,
+  TrDocResp,
+  TrJob,
+  TrPrefsResp,
+  TrSyncResp,
+  TunnelState,
+} from "./types.ts";
+import type {
+  JiraDownloadPlan,
+  JiraDownloadResult,
+  JiraIssue,
+  JiraIssueDetail,
+  JiraProject,
+  JiraRecentItem,
+  JiraSearchMeta,
+  JiraUserOption,
+  RecentKind,
+} from "./jira-shared.ts";
+import type {
+  MailAccountInput,
+  MailAccountView,
+  MailConfigView,
+  MailDetailView,
+  MailFolderView,
+  MailOAuthLoginView,
+  MailOAuthPollView,
+  MailPolicyView,
+  MailSendInput,
+  MailSummary,
+} from "./mail-shared.ts";
+import type {
+  AttendanceCancelResult,
+  AttendanceLeave,
+  AttendanceReminder,
+  AttendanceReminderRule,
+  AttendanceOvertime,
+  AttendanceRecords,
+  AttendanceState,
+  AttendanceSubmitResult,
+  DnsResult,
+  SysNetwork,
+  WinnatResult,
+  SysOverview,
+  SysPorts,
+  SysServices,
+  SysWorkclock,
+  WorkclockAgentResult,
+  WorkclockBackfill,
+  WorkclockSettings,
+} from "./sysmanage-types.ts";
 import type { HotdeployRemoveResult, HotdeployRun, HotdeploySnapshot } from "./hotdeploy-types.ts";
 import type { CtxInsightData } from "./context-insight-types.ts";
-import type { GithubStateView, IssueDetailView, IssueRow, IssuesView, PullDetailView, PullRow, PullsView } from "./github-shared.ts";
+import type {
+  GithubStateView,
+  IssueDetailView,
+  IssueRow,
+  IssuesView,
+  PullDetailView,
+  PullRow,
+  PullsView,
+} from "./github-shared.ts";
 
 /** 上传暂存区落盘后回给页面的那份文件。 */
 export type UploadedFile = { path: string; name: string; size: number };
@@ -14,7 +88,10 @@ export type UploadedFile = { path: string; name: string; size: number };
  * 翻译用的键（`errText()` 拿 `code` + `params` 查词典）。两个字段都挂到 Error 上，认不出 `code`
  * 的地方仍然能用 `err?.message` 显示兜底句。
  */
-async function failOf(res: Response, text: string): Promise<Error & { code?: string; params?: Record<string, string | number> }> {
+async function failOf(
+  res: Response,
+  text: string,
+): Promise<Error & { code?: string; params?: Record<string, string | number> }> {
   let message = text;
   let code: string | undefined;
   let params: Record<string, string | number> | undefined;
@@ -58,13 +135,21 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-  /** `/api/stat` 的回答：文件夹、文件、不存在，或者不给看（权限）。 */
+/** `/api/stat` 的回答：文件夹、文件、不存在，或者不给看（权限）。 */
 export type PathInfo = { path: string; kind: "dir" | "file" | "missing" | "denied"; parent: string | null };
 
 /** #499：目录清单里的一条。`rel` 只在「包含子目录」的命中里出现。 */
 export type DirEntry = { name: string; kind: "dir" | "file"; size?: number; mtime?: number; rel?: string };
 export type DirSortKey = "name" | "size" | "mtime";
-export type DirPageQuery = { q?: string; offset?: number; limit?: number; sort?: DirSortKey; dir?: "asc" | "desc"; sub?: boolean; /** false = 只列目录（连总数也不算文件）。 */ files?: boolean };
+export type DirPageQuery = {
+  q?: string;
+  offset?: number;
+  limit?: number;
+  sort?: DirSortKey;
+  dir?: "asc" | "desc";
+  sub?: boolean;
+  /** false = 只列目录（连总数也不算文件）。 */ files?: boolean;
+};
 /** 归一化之后的一页：永远有 `entries` / `total`，调用方不用再判旧桥。 */
 export type DirPage = {
   path: string;
@@ -83,13 +168,24 @@ export type DirPage = {
 };
 
 /** 旧桥的整目录答案折成同一份形状：目录在前、文件在后，没带大小/时间（再由 fileStats 补）。 */
-function legacyPage(raw: { path: string; parent: string | null; dirs: string[]; files?: string[]; volumes?: { root: string; total: number; free: number }[]; error?: string; errCode?: string }): DirPage {
+function legacyPage(raw: {
+  path: string;
+  parent: string | null;
+  dirs: string[];
+  files?: string[];
+  volumes?: { root: string; total: number; free: number }[];
+  error?: string;
+  errCode?: string;
+}): DirPage {
   return {
     path: raw.path,
     parent: raw.parent,
     total: raw.dirs.length + (raw.files?.length ?? 0),
     truncated: false,
-    entries: [...raw.dirs.map((name) => ({ name, kind: "dir" as const })), ...(raw.files ?? []).map((name) => ({ name, kind: "file" as const }))],
+    entries: [
+      ...raw.dirs.map((name) => ({ name, kind: "dir" as const })),
+      ...(raw.files ?? []).map((name) => ({ name, kind: "file" as const })),
+    ],
     volumes: raw.volumes,
     error: raw.error,
     errCode: raw.errCode,
@@ -146,7 +242,11 @@ export const api = {
   /** 本项目需要什么（pi 版本 + 三个扩展）。只读；装是 `npm install` 的 postinstall 干的。 */
   deps: () => req<DepsReport>("/api/deps"),
   login: (passphrase: string) =>
-    req<{ ok: true }>("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase }) }),
+    req<{ ok: true }>("/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passphrase }),
+    }),
   logout: () => req<{ ok: true }>("/api/logout", { method: "POST" }),
   sessions: () => req<{ sessions: SessionState[]; tunnel: TunnelState }>("/api/sessions"),
   /** 设置 → 工具 → 上下文洞察：跨会话聚合（全体 / 分项目共用一份快照）。 */
@@ -171,10 +271,23 @@ export const api = {
       `/api/dirs?page=1&path=${encodeURIComponent(path)}&q=${encodeURIComponent(q.q ?? "")}` +
         `&offset=${q.offset ?? 0}&limit=${q.limit ?? 200}&sort=${q.sort ?? "name"}&dir=${q.dir ?? "asc"}` +
         `${q.sub ? "&sub=1" : ""}&files=${q.files === false ? "0" : "1"}`,
-    ).then((raw): DirPage => (Array.isArray(raw.entries) ? { ...legacyPage(raw), ...raw, entries: raw.entries, total: raw.total ?? raw.entries.length, truncated: raw.truncated === true, paged: true } : legacyPage(raw))),
+    ).then((raw): DirPage =>
+      Array.isArray(raw.entries)
+        ? {
+            ...legacyPage(raw),
+            ...raw,
+            entries: raw.entries,
+            total: raw.total ?? raw.entries.length,
+            truncated: raw.truncated === true,
+            paged: true,
+          }
+        : legacyPage(raw),
+    ),
   /** D62: sizes/mtimes for one directory, asked for separately so the file rows can paint first. */
   fileStats: (path: string) =>
-    req<{ files: { name: string; size: number; mtime: number }[] }>(`/api/dirs?path=${encodeURIComponent(path)}&stats=1`),
+    req<{ files: { name: string; size: number; mtime: number }[] }>(
+      `/api/dirs?path=${encodeURIComponent(path)}&stats=1`,
+    ),
   /**
    * 输入路径跳转：先问这条路径是文件夹、文件还是没有。/api/dirs 对文件答 ENOTDIR，读起来像坏了的
    * 文件夹，所以「进入 / 高亮父目录那一行 / 报错」这三条路要在请求列表之前先分清楚。
@@ -187,11 +300,21 @@ export const api = {
    */
   git: async (dir: string, fresh = false): Promise<GitInfo | null> => {
     if (!dir) return null;
-    const out = await req<{ repo: string | null; branch?: string; detached?: boolean; empty?: boolean; dirty?: number }>(
-      `/api/git?dir=${encodeURIComponent(dir)}${fresh ? "&fresh=1" : ""}`,
-    );
+    const out = await req<{
+      repo: string | null;
+      branch?: string;
+      detached?: boolean;
+      empty?: boolean;
+      dirty?: number;
+    }>(`/api/git?dir=${encodeURIComponent(dir)}${fresh ? "&fresh=1" : ""}`);
     if (!out.repo) return null;
-    return { repo: out.repo, branch: out.branch ?? "", detached: out.detached === true, empty: out.empty === true, dirty: out.dirty ?? 0 };
+    return {
+      repo: out.repo,
+      branch: out.branch ?? "",
+      detached: out.detached === true,
+      empty: out.empty === true,
+      dirty: out.dirty ?? 0,
+    };
   },
   /**
    * D235: 分支操作工作台「历史」tab 的两列。桥回 `{repo:null, code}` 时抛错
@@ -206,11 +329,14 @@ export const api = {
   },
   /** D235: 工作台里那个手动 fetch。失败也回 200 + `{ok:false, code, error}`，这里统一抛。 */
   gitFetch: async (dir: string): Promise<{ at: number; remote: string }> => {
-    const out = await req<{ ok: boolean; at?: number; remote?: string; code?: string; error?: string }>("/api/git/fetch", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ dir }),
-    });
+    const out = await req<{ ok: boolean; at?: number; remote?: string; code?: string; error?: string }>(
+      "/api/git/fetch",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ dir }),
+      },
+    );
     if (!out.ok) throw Object.assign(new Error(out.error ?? "git fetch 失败"), { code: out.code });
     return { at: out.at ?? Date.now(), remote: out.remote ?? "origin" };
   },
@@ -218,8 +344,16 @@ export const api = {
    * #392 目录与仓库：展开一层时批量问「这些直接子目录里哪些自己是仓库」。
    * 值只可能是子目录自己的仓库（父仓库里的普通目录回 null）。D240: 公网 / 局域网同样可问。
    */
-  gitProbe: async (dir: string, names: string[], fresh = false): Promise<{ probes: Record<string, GitInfo | null>; truncated: boolean }> => {
-    const out = await postJson<{ probes?: Record<string, GitInfo | null>; truncated?: boolean }>("/api/git/probe", { dir, names, fresh });
+  gitProbe: async (
+    dir: string,
+    names: string[],
+    fresh = false,
+  ): Promise<{ probes: Record<string, GitInfo | null>; truncated: boolean }> => {
+    const out = await postJson<{ probes?: Record<string, GitInfo | null>; truncated?: boolean }>("/api/git/probe", {
+      dir,
+      names,
+      fresh,
+    });
     const probes: Record<string, GitInfo | null> = {};
     for (const name of names) {
       const info = out.probes?.[name];
@@ -239,7 +373,10 @@ export const api = {
    * **不读 blob**，所以比 `gitDiff(commit)` 便宜得多；单个文件的并排差异再点着拉 `gitCommitFile`。
    */
   gitCommit: async (dir: string, sha: string): Promise<GitCommitDetail> => {
-    const out = await postJson<GitCommitDetail & { ok?: boolean; code?: string; error?: string }>("/api/git/commit", { dir, sha });
+    const out = await postJson<GitCommitDetail & { ok?: boolean; code?: string; error?: string }>("/api/git/commit", {
+      dir,
+      sha,
+    });
     if (!out.sha) throw Object.assign(new Error(out.error ?? "读不了这条提交"), { code: out.code });
     return out;
   },
@@ -249,7 +386,13 @@ export const api = {
    * 提交也看得到（整篇文件按行号硬对齐那套做不到这点）。
    */
   gitCommitFile: async (dir: string, sha: string, path: string, old = "", from = 0): Promise<GitDiffFile> => {
-    const out = await postJson<GitDiffFile & { ok?: boolean; code?: string; error?: string }>("/api/git/commit-file", { dir, sha, path, old, from });
+    const out = await postJson<GitDiffFile & { ok?: boolean; code?: string; error?: string }>("/api/git/commit-file", {
+      dir,
+      sha,
+      path,
+      old,
+      from,
+    });
     if (!out.path) throw Object.assign(new Error(out.error ?? "读不了这个文件的差异"), { code: out.code });
     return out;
   },
@@ -302,7 +445,11 @@ export const api = {
   removeUpload: (sessionId: string, path: string): Promise<{ ok: boolean }> =>
     postJson<{ ok: boolean }>("/api/uploads/remove", { session: sessionId, path }).catch(() => ({ ok: false })),
   preview: (sessionId: string, path: string) =>
-    req<PreviewInfo>("/api/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId, path }) }),
+    req<PreviewInfo>("/api/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId, path }),
+    }),
   /**
    * D208: 产物弹窗的两条数据。
    * 列表由页面把重放历史时收到的 write/edit 与 open_preview 递过去（路径 + 工具 + 次数 + 是否交付），桥负责解析/查基线/算行数；
@@ -325,12 +472,21 @@ export const api = {
     }),
   /** D166: sheet metadata and one visible row window, both keyed by the /api/preview grant token. */
   sheetMeta: (token: string) =>
-    req<SheetMeta>("/api/sheet/meta", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) }),
+    req<SheetMeta>("/api/sheet/meta", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+    }),
   /** #112: ask the bridge to lay out the page view (or report it already done); returns a ready|pending|failed id. */
   sheetPdf: (token: string, retry = false) =>
-    req<{ id: string; status: "ready" | "pending" | "failed"; error?: string; code?: string }>("/api/sheet/pdf", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, retry }) }),
+    req<{ id: string; status: "ready" | "pending" | "failed"; error?: string; code?: string }>("/api/sheet/pdf", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token, retry }),
+    }),
   /** #112: the byte endpoint the iframe points at once the page view is ready. */
-  sheetPdfUrl: (id: string, token: string) => `/api/sheet/pdf?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`,
+  sheetPdfUrl: (id: string, token: string) =>
+    `/api/sheet/pdf?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`,
   /** D209: same two-stage contract as the page view, but PowerPoint lays the deck out. */
   slidesPdf: (token: string, retry = false) =>
     req<{ id: string; status: "ready" | "pending" | "failed"; error?: string; code?: string }>("/api/slides/pdf", {
@@ -372,7 +528,11 @@ export const api = {
     `/api/sheet/media?token=${encodeURIComponent(token)}&sheet=${encodeURIComponent(sheet)}&id=${encodeURIComponent(id)}`,
   /** D166/#106 出口: hand the previewed workbook to this desktop's own program (Excel). */
   openFile: (token: string) =>
-    req<{ ok: boolean; message: string }>("/api/open", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) }),
+    req<{ ok: boolean; message: string }>("/api/open", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+    }),
   /** Write an edited text file back. 409 means the file changed on disk while it was open. */
   save: (sessionId: string, body: { path: string; text: string; mtime: number; size: number; copy?: boolean }) =>
     req<{ path: string; mtime: number; size: number }>("/api/save", {
@@ -381,7 +541,8 @@ export const api = {
       body: JSON.stringify({ sessionId, ...body }),
     }),
   /** 预览里的翻译对照：翻一份、缓存在桥的状态目录、可改译文、可把改动写回原文。 */
-  trDoc: (sessionId: string, path: string, lang: string) => postJson<TrDocResp>("/api/translate/doc", { sessionId, path, lang }),
+  trDoc: (sessionId: string, path: string, lang: string) =>
+    postJson<TrDocResp>("/api/translate/doc", { sessionId, path, lang }),
   /** 本机偏好：不传 `model` / `concurrency` 只读，传了就写。 */
   trPrefs: (model?: string, concurrency?: number) =>
     postJson<TrPrefsResp>("/api/translate/prefs", {
@@ -389,24 +550,37 @@ export const api = {
       ...(concurrency === undefined ? {} : { concurrency }),
     }),
   /** `at`：页面视口在整篇的 0–1 位置，桥拿它决定先翻哪一节（D392 修订）。 */
-  trStart: (sessionId: string, body: { path: string; lang: string; provider: string; model: string; force?: boolean; at?: number }) =>
-    postJson<{ job: TrJob }>("/api/translate/start", { sessionId, ...body }),
+  trStart: (
+    sessionId: string,
+    body: { path: string; lang: string; provider: string; model: string; force?: boolean; at?: number },
+  ) => postJson<{ job: TrJob }>("/api/translate/start", { sessionId, ...body }),
   trJob: (id: string) => req<{ job: TrJob }>(`/api/translate/job?id=${encodeURIComponent(id)}`),
   trCancel: (id: string) => postJson<{ ok: boolean }>("/api/translate/cancel", { id }),
   trSave: (sessionId: string, body: { path: string; lang: string; text: string }) =>
     postJson<{ doc: TrDoc }>("/api/translate/save", { sessionId, ...body }),
   trSync: (sessionId: string, body: { path: string; lang: string; provider?: string; model?: string }) =>
     postJson<TrSyncResp>("/api/translate/sync", { sessionId, ...body }),
-  trApply: (id: string) => postJson<{ path: string; mtime: number; size: number; backup: string }>("/api/translate/apply", { id }),
+  trApply: (id: string) =>
+    postJson<{ path: string; mtime: number; size: number; backup: string }>("/api/translate/apply", { id }),
   /** D69: open the folder holding this file in the desktop's own file manager (local / LAN only). */
   reveal: (path: string) =>
-    req<{ ok: boolean; message: string }>("/api/reveal", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }),
+    req<{ ok: boolean; message: string }>("/api/reveal", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path }),
+    }),
   tunnel: (action: "start" | "stop") =>
-    req<{ tunnel: TunnelState }>("/api/tunnel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) }),
+    req<{ tunnel: TunnelState }>("/api/tunnel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action }),
+    }),
   /** 邮箱面板。授权码只存桥那边，这里从来看不到它。 */
   mailConfig: () => req<MailConfigView>("/api/mail/config"),
-  mailSaveAccount: (body: MailAccountInput) => postJson<{ ok: true; account: MailAccountView }>("/api/mail/accounts", body),
-  mailDeleteAccount: (id: string) => req<{ ok: true }>(`/api/mail/accounts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  mailSaveAccount: (body: MailAccountInput) =>
+    postJson<{ ok: true; account: MailAccountView }>("/api/mail/accounts", body),
+  mailDeleteAccount: (id: string) =>
+    req<{ ok: true }>(`/api/mail/accounts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   mailTestAccount: (id: string) =>
     postJson<{ ok: boolean; imap: { ok: boolean; error?: string }; smtp: { ok: boolean; error?: string } }>(
       `/api/mail/accounts/${encodeURIComponent(id)}/test`,
@@ -414,12 +588,15 @@ export const api = {
     ),
   // Microsoft 登录：start 拿设备码，poll 问一次「授权完了吗」，logout 清令牌。
   // 令牌始终在桥那边，这三条请求与响应里都不含它。
-  mailOAuthStart: (accountId: string) => postJson<{ ok: true; login: MailOAuthLoginView }>("/api/mail/oauth/start", { accountId }),
+  mailOAuthStart: (accountId: string) =>
+    postJson<{ ok: true; login: MailOAuthLoginView }>("/api/mail/oauth/start", { accountId }),
   mailOAuthPoll: (accountId: string) =>
     postJson<{ ok: true } & MailOAuthPollView>("/api/mail/oauth/poll", { accountId }),
   mailOAuthCancel: (accountId: string) => postJson<{ ok: true }>("/api/mail/oauth/cancel", { accountId }),
-  mailOAuthLogout: (accountId: string) => postJson<{ ok: true; account?: MailAccountView }>("/api/mail/oauth/logout", { accountId }),
-  mailSavePolicy: (patch: Partial<MailPolicyView>) => postJson<{ ok: true; policy: MailPolicyView }>("/api/mail/policy", patch),
+  mailOAuthLogout: (accountId: string) =>
+    postJson<{ ok: true; account?: MailAccountView }>("/api/mail/oauth/logout", { accountId }),
+  mailSavePolicy: (patch: Partial<MailPolicyView>) =>
+    postJson<{ ok: true; policy: MailPolicyView }>("/api/mail/policy", patch),
   mailFolders: (account?: string) =>
     req<{ folders: MailFolderView[] }>(`/api/mail/folders${account ? `?account=${encodeURIComponent(account)}` : ""}`),
   mailMessages: (p: { account?: string; folder?: string; limit?: number; offset?: number; unread?: boolean }) => {
@@ -439,7 +616,8 @@ export const api = {
     return req<{ message: MailDetailView; attachmentsAllowed: boolean }>(`/api/mail/message?${q.toString()}`);
   },
   /** 发送与存草稿走同一条路：`draft: true` 时桥只往草稿箱里写。 */
-  mailSend: (body: MailSendInput) => postJson<{ ok: true; messageId?: string; draftUid?: number }>("/api/mail/send", body),
+  mailSend: (body: MailSendInput) =>
+    postJson<{ ok: true; messageId?: string; draftUid?: number }>("/api/mail/send", body),
   /** 附件直链（`inline:true` 给正文 <img>）。人自己点的不看「取附件」那个 AI 开关（D264）。 */
   mailAttachmentUrl: (p: { account?: string; folder?: string; uid: number; index: number; inline?: boolean }) => {
     const q = new URLSearchParams({ uid: String(p.uid), index: String(p.index) });
@@ -454,10 +632,14 @@ export const api = {
       "/api/jira/config",
     ),
   jiraSave: (body: { siteUrl: string; email: string; apiKey: string }) =>
-    req<{ ok: true; me: { accountId: string; displayName: string; email: string; timezone: string; avatarUrl: string } }>(
-      "/api/jira/config",
-      { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
-    ),
+    req<{
+      ok: true;
+      me: { accountId: string; displayName: string; email: string; timezone: string; avatarUrl: string };
+    }>("/api/jira/config", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   jiraClear: () => req<{ ok: true }>("/api/jira/config", { method: "DELETE" }),
   jiraMe: () =>
     req<{ accountId: string; displayName: string; email: string; timezone: string; avatarUrl: string }>("/api/jira/me"),
@@ -467,7 +649,8 @@ export const api = {
     req<{ kind: RecentKind; items: JiraRecentItem[]; skipped: number }>(
       `/api/jira/recent?kind=${kind}${refresh ? "&refresh=1" : ""}`,
     ),
-  jiraProjects: (refresh = false) => req<{ projects: JiraProject[] }>(`/api/jira/projects${refresh ? "?refresh=1" : ""}`),
+  jiraProjects: (refresh = false) =>
+    req<{ projects: JiraProject[] }>(`/api/jira/projects${refresh ? "?refresh=1" : ""}`),
   /** #257：结构化条件由页面拼 query，桥端负责校验、拼 JQL 与关注者降级。#407：工单号模糊时回 `fuzzy`（D243）。 */
   jiraSearch: (params: string) =>
     req<{
@@ -479,15 +662,12 @@ export const api = {
     }>(`/api/jira/search${params ? `?${params}` : ""}`),
   /** #257：类型 / 优先级 / 项目内状态。`project` 为空时 `statuses` 也是空的。 */
   jiraSearchMeta: (project?: string) =>
-    req<JiraSearchMeta>(
-      `/api/jira/meta${project ? `?project=${encodeURIComponent(project)}` : ""}`,
-    ),
+    req<JiraSearchMeta>(`/api/jira/meta${project ? `?project=${encodeURIComponent(project)}` : ""}`),
   /** #257：人员选择器的候选。桥端 403 时回 `{users: [], unavailable: true}`。 */
   jiraUsers: (q: string) =>
     req<{ users: JiraUserOption[]; unavailable?: boolean }>(`/api/jira/users?q=${encodeURIComponent(q)}`),
   /** #250：单工单详情。key 只做形状校验（桥端权威）；description 是 ADF，由页面转文本（D204）。 */
-  jiraIssue: (key: string) =>
-    req<JiraIssueDetail>(`/api/jira/issues/${encodeURIComponent(key)}`),
+  jiraIssue: (key: string) => req<JiraIssueDetail>(`/api/jira/issues/${encodeURIComponent(key)}`),
   /** #251：附件根目录。隧道访客只能读；写入由桥回 403 `tunnel_readonly`。 */
   jiraAttachRoot: () => req<{ root: string | null }>("/api/jira/attachments/root"),
   jiraSetAttachRoot: (root: string) =>
@@ -503,8 +683,7 @@ export const api = {
       { method: "POST" },
     ),
   /** #407：只算不写 —— 每个附件会落到哪、是不是已经在目录里；交接前判断「还缺几个」也用它。只读，隧道也允许。 */
-  jiraDownloadPlan: (key: string) =>
-    req<JiraDownloadPlan>(`/api/jira/issues/${encodeURIComponent(key)}/download`),
+  jiraDownloadPlan: (key: string) => req<JiraDownloadPlan>(`/api/jira/issues/${encodeURIComponent(key)}/download`),
   /** #252/D209：这单在本机已经下过几个文件；没下过时 `{ dir: null, count: 0 }`。只读磁盘，隧道也允许。
    *  file 级的 `path` 是桥拼好的绝对路径（页面不该自己拼分隔符）。 */
   jiraDownloaded: (key: string) =>
@@ -520,9 +699,17 @@ export const api = {
   sysServices: () => req<SysServices>("/api/sys?section=services"),
   /** 写只有 DNS；桥端本机/局域网预授权，公网 403。每次应用都会在主机桌面弹 UAC。 */
   sysDnsApply: (guid: string, servers: string[]) =>
-    req<DnsResult>("/api/sys/dns", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ guid, servers }) }),
+    req<DnsResult>("/api/sys/dns", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ guid, servers }),
+    }),
   sysDnsRestore: (guid: string) =>
-    req<DnsResult>("/api/sys/dns/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ guid }) }),
+    req<DnsResult>("/api/sys/dns/restore", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ guid }),
+    }),
   sysWinnatRestart: () => req<WinnatResult>("/api/sys/winnat/restart", { method: "POST" }),
   /** 上下班：读只列最近 30 天；写（工时、工作日、记录器开关、回填）公网 403。 */
   sysWorkclock: () => req<SysWorkclock>("/api/sys?section=workclock"),
@@ -589,7 +776,11 @@ export const api = {
   hostStop: () => postJson<{ ok: boolean; stopping: boolean }>("/api/host/stop", {}),
   notifyTest: () => req<{ push: number; wechat: string }>("/api/notify-test", { method: "POST" }),
   subscribe: (sub: PushSubscriptionJSON) =>
-    req<{ ok: true }>("/api/push/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sub) }),
+    req<{ ok: true }>("/api/push/subscribe", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(sub),
+    }),
 };
 
 /**
@@ -646,8 +837,10 @@ export const githubApi = {
   /** 会话级临时换号；`login` 给空串就回到「继承工作区」。 */
   setAccount: (sessionId: string, login: string) => postJson<{ ok: true }>("/api/github/account", { sessionId, login }),
   /** 记成这个**工作区**的默认账号（写 `<cwd>/.pi/settings.json`，跟着仓库走）。 */
-  setProjectAccount: (cwd: string, login: string) => postJson<{ ok: true; file: string }>("/api/github/project-account", { cwd, login }),
+  setProjectAccount: (cwd: string, login: string) =>
+    postJson<{ ok: true; file: string }>("/api/github/project-account", { cwd, login }),
   /** 存一枚 fine-grained PAT：桥先拿它问一次 `/user`，认不出是谁就不存。 */
   putPat: (token: string) => postJson<{ ok: true; login: string; encrypted: boolean }>("/api/github/pat", { token }),
-  deletePat: (login: string) => req<{ ok: true }>(`/api/github/pat?login=${encodeURIComponent(login)}`, { method: "DELETE" }),
+  deletePat: (login: string) =>
+    req<{ ok: true }>(`/api/github/pat?login=${encodeURIComponent(login)}`, { method: "DELETE" }),
 };

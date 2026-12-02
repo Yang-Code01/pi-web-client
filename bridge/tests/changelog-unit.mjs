@@ -63,8 +63,14 @@ test("按 `## ` 分批：注释、大标题与开头那段说明都不进批次"
 
 test("`### ` 归组成新增 / 修复 / 设计决定，未知标题不丢条目", () => {
   const [first, second] = parseSelfLog(LOG).batches;
-  assert.deepEqual(first.groups.map((g) => g.kind), ["design"]);
-  assert.deepEqual(second.groups.map((g) => g.kind), ["new", "fix"]);
+  assert.deepEqual(
+    first.groups.map((g) => g.kind),
+    ["design"],
+  );
+  assert.deepEqual(
+    second.groups.map((g) => g.kind),
+    ["new", "fix"],
+  );
   const odd = parseSelfLog("## 2026-01-01 · 怪标题\n\n### 其它\n\n- 一条 #1\n").batches[0];
   assert.equal(odd.groups.length, 1);
   assert.equal(odd.groups[0].items.length, 1);
@@ -102,7 +108,8 @@ test("条目换行续写时接到上一条", () => {
 test("续行不吞掉首行已经解析出的引用", () => {
   // 首行末尾的 `#1 D9` 已经从 md 里摸走，续行合并时不能再拿「首行 md + 续行」重新拆
   // （那样拆出来只剩续行末尾那一个）。
-  const batch = parseSelfLog("## 2026-01-01 · 续行\n\n### 修复\n\n- 首行结尾带引用 #1 D9\n  续行末尾又带两个 #22 D10\n").batches[0];
+  const batch = parseSelfLog("## 2026-01-01 · 续行\n\n### 修复\n\n- 首行结尾带引用 #1 D9\n  续行末尾又带两个 #22 D10\n")
+    .batches[0];
   assert.deepEqual(batch.groups[0].items[0].refs, [
     { kind: "pr", n: 1 },
     { kind: "d", n: 9 },
@@ -129,7 +136,20 @@ test("月份与统计：未发布不计月份，PR 去重", () => {
 
 test("同一批里重复的 PR 只算一个，月份按降序", () => {
   const log = parseSelfLog(
-    ["## 2026-02-01 · a", "", "### 新增", "", "- x #7", "- y #7", "", "## 2026-01-01 · b", "", "### 修复", "", "- z #7"].join("\n"),
+    [
+      "## 2026-02-01 · a",
+      "",
+      "### 新增",
+      "",
+      "- x #7",
+      "- y #7",
+      "",
+      "## 2026-01-01 · b",
+      "",
+      "### 修复",
+      "",
+      "- z #7",
+    ].join("\n"),
   );
   assert.equal(log.stats.prs, 1);
   assert.deepEqual(

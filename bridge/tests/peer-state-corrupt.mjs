@@ -64,9 +64,23 @@ const never = () => new Promise(() => {});
   check(box.pending().length === 0, "截断的 outbox 读成空队列（而不是崩溃）");
   const bak = backupOf("outbox.json");
   check(fs.readFileSync(bak, "utf8") === original, "备份保留原始字节（半行也照留）", path.basename(bak));
-  check(logs.some((m) => m.includes("已备份到")), "日志说清了备份位置", logs.join(" | "));
+  check(
+    logs.some((m) => m.includes("已备份到")),
+    "日志说清了备份位置",
+    logs.join(" | "),
+  );
 
-  box.add({ id: "m3", peerId: "P", addr: "10.0.0.1", port: 1, kind: "text", payload: { text: "三" }, at: Date.now(), tries: 0, nextAt: 0 });
+  box.add({
+    id: "m3",
+    peerId: "P",
+    addr: "10.0.0.1",
+    port: 1,
+    kind: "text",
+    payload: { text: "三" },
+    at: Date.now(),
+    tries: 0,
+    nextAt: 0,
+  });
   const now = JSON.parse(fs.readFileSync(stateFile("outbox.json"), "utf8"));
   check(now.length === 1 && now[0].id === "m3", "新消息只写自己，不拿空队列覆盖", JSON.stringify(now));
   check(fs.existsSync(bak), "写入之后备份仍在");
@@ -82,7 +96,11 @@ const never = () => new Promise(() => {});
   rel.quickAdd({ nodeId: "n9", nickname: "new" });
   check(fs.readFileSync(backupOf("peers.json"), "utf8") === original, "peers 截断后留档原字节");
   const now = JSON.parse(fs.readFileSync(stateFile("peers.json"), "utf8"));
-  check(Object.keys(now).join(",") === "n9", "好友表只剩新加的那个（旧数据没被当成空表写没？它在备份里）", Object.keys(now).join(","));
+  check(
+    Object.keys(now).join(",") === "n9",
+    "好友表只剩新加的那个（旧数据没被当成空表写没？它在备份里）",
+    Object.keys(now).join(","),
+  );
 }
 
 // ---------------------------------------------------------------- 4. threads

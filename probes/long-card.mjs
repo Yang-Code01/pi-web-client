@@ -63,10 +63,17 @@ const longText = Array.from(
   (_, i) => `第 ${i + 1} 行：这是一段粘贴进来的长文，用来确认它先收成一张卡片、点开才铺满聊天区。`,
 ).join("\n");
 const shortText = "短问题：这个不该出现卡片。";
-const longAnswer = Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行：助手的长回答，默认还是走右上角那颗折叠钮。`).join("\n");
-const toolOut = Array.from({ length: 40 }, (_, i) => `[out ${String(i + 1).padStart(2, "0")}] lorem ipsum dolor sit amet, consectetur adipiscing elit.`).join("\n");
+const longAnswer = Array.from(
+  { length: 30 },
+  (_, i) => `第 ${i + 1} 行：助手的长回答，默认还是走右上角那颗折叠钮。`,
+).join("\n");
+const toolOut = Array.from(
+  { length: 40 },
+  (_, i) => `[out ${String(i + 1).padStart(2, "0")}] lorem ipsum dolor sit amet, consectetur adipiscing elit.`,
+).join("\n");
 // 带图的消息照样可以很长（长文 + 一张图）：这一条用来确认「带图不收卡」—— 卡里只露三行正文，图会被藏到卡后面。
-const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
 // 用户报的那一条：999 字、只分 5 段，**没有一行代码**。在 2K 屏上它铺不到 240px、
 // 按高度量不进卡，可用户就是觉得「输入过多」（2026-11-26 截图）。靠原文长度那道尺子收。
 const wideText = [
@@ -87,22 +94,49 @@ const wideMid = [
 
 const rows = [
   { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: longText }] } },
-  { type: "message", id: "m2", parentId: "m1", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: longAnswer }] } },
-  { type: "message", id: "m3", parentId: "m2", timestamp: at, message: { role: "user", content: [{ type: "text", text: shortText }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: longText }] },
+  },
+  {
+    type: "message",
+    id: "m2",
+    parentId: "m1",
+    timestamp: at,
+    message: { role: "assistant", content: [{ type: "text", text: longAnswer }] },
+  },
+  {
+    type: "message",
+    id: "m3",
+    parentId: "m2",
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: shortText }] },
+  },
   {
     type: "message",
     id: "m4",
     parentId: "m3",
     timestamp: at,
-    message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "seq 1 40" } }] },
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "seq 1 40" } }],
+    },
   },
   {
     type: "message",
     id: "m5",
     parentId: "m4",
     timestamp: at,
-    message: { role: "toolResult", toolCallId: "t1", toolName: "bash", isError: false, content: [{ type: "text", text: toolOut }] },
+    message: {
+      role: "toolResult",
+      toolCallId: "t1",
+      toolName: "bash",
+      isError: false,
+      content: [{ type: "text", text: toolOut }],
+    },
   },
   {
     type: "message",
@@ -117,8 +151,20 @@ const rows = [
       ],
     },
   },
-  { type: "message", id: "m7", parentId: "m6", timestamp: at, message: { role: "user", content: [{ type: "text", text: wideText }] } },
-  { type: "message", id: "m8", parentId: "m7", timestamp: at, message: { role: "user", content: [{ type: "text", text: wideMid }] } },
+  {
+    type: "message",
+    id: "m7",
+    parentId: "m6",
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: wideText }] },
+  },
+  {
+    type: "message",
+    id: "m8",
+    parentId: "m7",
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: wideMid }] },
+  },
   { type: "session_info", id: "n1", parentId: "m8", timestamp: at, name: "长卡片" },
 ];
 fs.writeFileSync(path.join(dir, `${id}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -176,7 +222,11 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 820 }, locale: "zh-CN" });
   await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await context.newPage();
-if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (t.includes("[probe]")) console.log("PAGE:", t); });
+  if (process.env.LC_CONSOLE)
+    page.on("console", (m) => {
+      const t = m.text();
+      if (t.includes("[probe]")) console.log("PAGE:", t);
+    });
   page.on("pageerror", (e) => log("page error:", e.message));
   const open = async () => {
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -235,7 +285,10 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
   const meta = (await card.locator(".lm-head .lm-meta").innerText()).trim();
   assert(/^\d+ 行 · \d+ 字$/.test(meta), `the meta reads "N 行 · N 字" (got ${meta})`);
   const collapsedH = await card.locator(".lm-scroll").evaluate((el) => Math.round(el.getBoundingClientRect().height));
-  assert(Math.abs(collapsedH - px(96)) <= 3, `folded card is clipped to 96px × zoom(${zoom}) = ${px(96)} (got ${collapsedH})`);
+  assert(
+    Math.abs(collapsedH - px(96)) <= 3,
+    `folded card is clipped to 96px × zoom(${zoom}) = ${px(96)} (got ${collapsedH})`,
+  );
   assert(await card.locator(".lm-head").isVisible(), "the head is visible when folded");
   assert(!(await card.locator(".lm-bar").isVisible()), "the 收起 bar is hidden when folded");
   assert((await longUser.locator(".fold-head").count()) === 0, "the old 250px fold is not added on top");
@@ -248,11 +301,16 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
   await until(async () => (await card.getAttribute("class"))?.includes("is-open"), 3000, "card open");
   const openH = await card.locator(".lm-scroll").evaluate((el) => Math.round(el.getBoundingClientRect().height));
   // 展开态是 `calc(var(--vh1) * 42)` —— 视口的 42%，820px 高＝约 344px。
-  assert(openH > collapsedH * 2.5 && openH <= 820 * 0.45, `open card grows to roughly 42vh (got ${openH}, folded ${collapsedH})`);
-  assert(await card.locator(".lm-bar").isVisible(), "the 收起 bar shows when open");
-  const scrollable = await card.locator(".lm-scroll").evaluate(
-    (el) => el.scrollHeight > el.clientHeight + 20 && el.scrollTop === 0 && getComputedStyle(el).overflowY === "auto",
+  assert(
+    openH > collapsedH * 2.5 && openH <= 820 * 0.45,
+    `open card grows to roughly 42vh (got ${openH}, folded ${collapsedH})`,
   );
+  assert(await card.locator(".lm-bar").isVisible(), "the 收起 bar shows when open");
+  const scrollable = await card
+    .locator(".lm-scroll")
+    .evaluate(
+      (el) => el.scrollHeight > el.clientHeight + 20 && el.scrollTop === 0 && getComputedStyle(el).overflowY === "auto",
+    );
   assert(scrollable, "the open card scrolls inside itself");
   await longUser.scrollIntoViewIfNeeded();
   await longUser.screenshot({ path: path.join(OUT, "2-open.png") });
@@ -272,7 +330,10 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
 
   // ---------------------------------------------------------------- 3. 默认关着的两档走老路
   const assistant = page.locator(".msg.assistant").first();
-  assert((await assistant.locator(".lm-card.lm-assistant.has-card").count()) === 0, "assistant stays unfolded by default");
+  assert(
+    (await assistant.locator(".lm-card.lm-assistant.has-card").count()) === 0,
+    "assistant stays unfolded by default",
+  );
   assert((await assistant.locator(".msg-fold").count()) === 1, "assistant keeps the corner fold button");
   const out = page.locator(".tool .out").first();
   const outH = await out.evaluate((el) => Math.round(el.getBoundingClientRect().height));
@@ -287,18 +348,27 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
     localStorage.setItem("pi.prefs", JSON.stringify({ ...p, longCardAssistant: true, longCardTool: true }));
   });
   await open();
-  assert((await page.locator(".msg.assistant .lm-card.lm-assistant.has-card").count()) === 1, "with the pref on, the answer becomes a card");
+  assert(
+    (await page.locator(".msg.assistant .lm-card.lm-assistant.has-card").count()) === 1,
+    "with the pref on, the answer becomes a card",
+  );
   // 行数按原文算：30 行的 markdown 回答不该数成 59 行（每段之间那个空行）。
   const answerMeta = (await page.locator(".msg.assistant .lm-head .lm-meta").innerText()).trim();
   assert(/^30 行 · \d+ 字$/.test(answerMeta), `the answer card counts source lines (got ${answerMeta})`);
   assert((await page.locator(".msg.assistant .msg-fold").count()) === 0, "and the corner fold goes away");
-  assert((await page.locator(".tool .lm-card.lm-tool.has-card").count()) === 1, "with the pref on, the tool output becomes a card");
+  assert(
+    (await page.locator(".tool .lm-card.lm-tool.has-card").count()) === 1,
+    "with the pref on, the tool output becomes a card",
+  );
   const toolMeta = (await page.locator(".tool .lm-head .lm-badge").innerText()).trim();
   assert(toolMeta === "长输出", `the tool card says 长输出 (got ${toolMeta})`);
   await page.locator(".msg.assistant").first().scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(OUT, "3-all-cards.png") });
   await page.locator(".tool").first().scrollIntoViewIfNeeded();
-  await page.locator(".tool").first().screenshot({ path: path.join(OUT, "3b-tool-card.png") });
+  await page
+    .locator(".tool")
+    .first()
+    .screenshot({ path: path.join(OUT, "3b-tool-card.png") });
   log("assistant + tool cards on");
 
   // ---------------------------------------------------------------- 5. 设置里三行开关，点了当场重画
@@ -324,8 +394,14 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
   // 关掉之后当场退回老折叠（同一个会话，没重开）
   await page.locator(".display-sheet .st-head__actions .btn.ghost", { hasText: "关闭" }).click();
   await until(async () => (await page.locator(".msg.user").count()) === 5, 4000, "chat still there");
-  assert((await page.locator(".msg.user .lm-card.has-card").count()) === 0, "turning the switch off redraws without cards");
-  assert((await page.locator(".msg.user .foldable.has-fold").count()) >= 1, "the old 240px fold is back on the long message");
+  assert(
+    (await page.locator(".msg.user .lm-card.has-card").count()) === 0,
+    "turning the switch off redraws without cards",
+  );
+  assert(
+    (await page.locator(".msg.user .foldable.has-fold").count()) >= 1,
+    "the old 240px fold is back on the long message",
+  );
   log("live redraw: cards gone, legacy fold back");
 
   // ---------------------------------------------------------------- 7. 现发一条长消息：回填之后还是卡
@@ -339,7 +415,11 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
     localStorage.setItem("pi.prefs", JSON.stringify(prefs));
   });
   await page.reload({ waitUntil: "domcontentloaded" });
-  await until(async () => (await page.locator(".msg.user .lm-card.has-card").count()) >= 1, 8000, "cards back after reload");
+  await until(
+    async () => (await page.locator(".msg.user .lm-card.has-card").count()) >= 1,
+    8000,
+    "cards back after reload",
+  );
 
   // 12 行短句：按渲染高度一定超过 240px（12 行 × 30px），但**碰不到** 400 字 / 16 行那道计数尺子 ——
   // 只有高度这一条路能把它收成卡，所以它才能暴露「回填时换掉被观察的节点」这个 bug。
@@ -365,15 +445,21 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
       : ["(no fake-pi log)"];
     const banner = await page.evaluate(() =>
       [...document.querySelectorAll(".hint, .banner, .toast, .msg.error")]
-        .map((n) => (n.textContent ?? "").trim()).filter(Boolean).slice(0, 6));
+        .map((n) => (n.textContent ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 6),
+    );
     console.log("DIAG fake-pi:", seen.join(" | "));
     console.log("DIAG page:", JSON.stringify(banner));
-    console.log("DIAG counts:", await page.evaluate(() => ({
-      msgs: document.querySelectorAll(".msg").length,
-      assistant: document.querySelectorAll(".msg.assistant").length,
-      user: document.querySelectorAll(".msg.user").length,
-      last: document.querySelector(".msg:last-child")?.className ?? "",
-    })));
+    console.log(
+      "DIAG counts:",
+      await page.evaluate(() => ({
+        msgs: document.querySelectorAll(".msg").length,
+        assistant: document.querySelectorAll(".msg.assistant").length,
+        user: document.querySelectorAll(".msg.user").length,
+        last: document.querySelector(".msg:last-child")?.className ?? "",
+      })),
+    );
     await page.screenshot({ path: path.join(OUT, "5-send-diag.png") });
     throw err;
   }
@@ -393,7 +479,10 @@ if (process.env.LC_CONSOLE) page.on("console", (m) => { const t = m.text(); if (
   assert(live.meta.startsWith("12 行"), `卡片按 12 行算（got ${live.meta}）`);
   assert(!live.fold, "回填之后没有退回老的 240px 折叠");
   await page.locator(".msg.user").last().scrollIntoViewIfNeeded();
-  await page.locator(".msg.user").last().screenshot({ path: path.join(OUT, "5-live-send.png") });
+  await page
+    .locator(".msg.user")
+    .last()
+    .screenshot({ path: path.join(OUT, "5-live-send.png") });
   log("live send: the card survives the bridge echo (adopt)");
 
   // ------------------------------------------- 8. 宽欄里的中长文：高度量不出来，靠字数也收

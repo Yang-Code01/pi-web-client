@@ -36,7 +36,14 @@ export function normalizeMixedParts(raw: unknown): MixedPart[] | null {
       parts.push({ kind: "text", text: value.text });
       continue;
     }
-    if (value.kind !== "file" || typeof value.fileId !== "string" || !value.fileId || !value.file || typeof value.file !== "object") return null;
+    if (
+      value.kind !== "file" ||
+      typeof value.fileId !== "string" ||
+      !value.fileId ||
+      !value.file ||
+      typeof value.file !== "object"
+    )
+      return null;
     const file = value.file as Record<string, unknown>;
     if (typeof file.name !== "string" || typeof file.mime !== "string" || typeof file.size !== "number") return null;
     parts.push({

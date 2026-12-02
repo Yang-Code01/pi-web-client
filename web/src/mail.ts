@@ -33,7 +33,16 @@ import type {
 } from "./mail-shared.ts";
 import { buildMailFrameHtml, renderMailHtml } from "./mailhtml.ts";
 import { joinAddress, localPartFor, presetAuths, presetDomain, retargetAddress, splitAddress } from "./mail-shared.ts";
-import { auditOutcome, MAIL_POLICY_LABELS, mailErrorText, parseRecipients, portOf, secureForPort, sizeText, whenText } from "./mail-shared.ts";
+import {
+  auditOutcome,
+  MAIL_POLICY_LABELS,
+  mailErrorText,
+  parseRecipients,
+  portOf,
+  secureForPort,
+  sizeText,
+  whenText,
+} from "./mail-shared.ts";
 
 export interface MailHandoff {
   prefill(text: string): void;
@@ -421,7 +430,9 @@ export class MailPanel {
       });
       // 过期判定两道：面板还在（seq） + 没有更新的请求（listSeq）。
       if (seq !== this.seq || token !== this.listSeq || load !== this.reloadSeq || !this.root) return;
-      const merged = append ? [...this.messages, ...messages.filter((m) => !this.messages.some((old) => old.uid === m.uid))] : messages;
+      const merged = append
+        ? [...this.messages, ...messages.filter((m) => !this.messages.some((old) => old.uid === m.uid))]
+        : messages;
       this.messages = merged;
       this.listHasMore = messages.length >= LIST_PAGE;
       this.listError = "";
@@ -481,7 +492,10 @@ export class MailPanel {
       to: m.from,
       cc: "",
       subject,
-      text: mode === "draft" ? "\n\n" + tr("在 {when}，{from} 写道：", { when: whenText(m.date), from: m.from }) + "\n" + quoted : "",
+      text:
+        mode === "draft"
+          ? "\n\n" + tr("在 {when}，{from} 写道：", { when: whenText(m.date), from: m.from }) + "\n" + quoted
+          : "",
       draft: false,
       busy: false,
       error: "",
@@ -648,10 +662,13 @@ export class MailPanel {
         el(
           "div",
           "mc-banner mc-banner--bad",
-          tr("配置文件读不出来（{why}），账号列表是空的。为了不覆盖掉里面的账号和授权码，保存和改设置都停了：修好或删掉 {path} 再刷新。", {
-            why: this.config.configError,
-            path: this.config.configPath ?? "mail/config.json",
-          }),
+          tr(
+            "配置文件读不出来（{why}），账号列表是空的。为了不覆盖掉里面的账号和授权码，保存和改设置都停了：修好或删掉 {path} 再刷新。",
+            {
+              why: this.config.configError,
+              path: this.config.configPath ?? "mail/config.json",
+            },
+          ),
         ),
       );
     if (this.notice) box.append(el("div", "mc-banner mc-banner--ok", this.notice));
@@ -676,9 +693,20 @@ export class MailPanel {
         if (this.section === item.id) return;
         this.section = item.id;
         this.notice = "";
-        if (item.id === "compose" && !this.compose) this.compose = { replyToUid: -1, to: "", cc: "", subject: "", text: "", draft: false, busy: false, error: "" };
+        if (item.id === "compose" && !this.compose)
+          this.compose = {
+            replyToUid: -1,
+            to: "",
+            cc: "",
+            subject: "",
+            text: "",
+            draft: false,
+            busy: false,
+            error: "",
+          };
         this.render();
-        if (item.id === "inbox" && this.config?.accounts.length && !this.folders.length) void this.loadFolders(this.seq);
+        if (item.id === "inbox" && this.config?.accounts.length && !this.folders.length)
+          void this.loadFolders(this.seq);
       };
       nav.append(btn);
     }
@@ -698,7 +726,7 @@ export class MailPanel {
 
   private footEl(): HTMLElement {
     const foot = el("footer", "mc-foot");
-    foot.append(el("span", "mc-foot__hint", tr("授权码只存在本机，页面看到的是掩码；发信的权限在「AI 权限」里。" )));
+    foot.append(el("span", "mc-foot__hint", tr("授权码只存在本机，页面看到的是掩码；发信的权限在「AI 权限」里。")));
     foot.append(el("span", "mc-foot__meta", "pi-web-client"));
     return foot;
   }
@@ -852,10 +880,10 @@ export class MailPanel {
         row.append(top);
         const mid = el("div", "mc-row__subject");
         if (m.hasAttachments) {
-      const clip = el("span", "mc-row__clip");
-      clip.append(icon("clip", { size: 12 }));
-      mid.append(clip);
-    }
+          const clip = el("span", "mc-row__clip");
+          clip.append(icon("clip", { size: 12 }));
+          mid.append(clip);
+        }
         mid.append(document.createTextNode(m.subject || tr("（无主题）")));
         row.append(mid);
         row.onclick = () => void this.openMessage(m.uid);
@@ -863,7 +891,11 @@ export class MailPanel {
       }
       // 一页取满就说明后面可能还有：邮箱不只这几十封，以前这里没有任何出口（D264）。
       if (this.listHasMore) {
-        const more = el("button", "mc-mini mc-more", this.listLoading ? tr("正在读…") : tr("看更早的")) as HTMLButtonElement;
+        const more = el(
+          "button",
+          "mc-mini mc-more",
+          this.listLoading ? tr("正在读…") : tr("看更早的"),
+        ) as HTMLButtonElement;
         more.type = "button";
         more.disabled = this.listLoading;
         more.onclick = () => void this.loadMessages(this.seq, true);
@@ -1008,7 +1040,11 @@ export class MailPanel {
     // 先缩回最小高度再量 body：documentElement.scrollHeight 是 iframe 自己的视口，
     // 拿它会让高度只能变大（折叠后正文变矮也收不回来）。
     frame.style.height = `${MAIL_FRAME_MIN_HEIGHT}px`;
-    const contentHeight = Math.max(doc.body.scrollHeight, doc.body.getBoundingClientRect().height, MAIL_FRAME_MIN_HEIGHT);
+    const contentHeight = Math.max(
+      doc.body.scrollHeight,
+      doc.body.getBoundingClientRect().height,
+      MAIL_FRAME_MIN_HEIGHT,
+    );
     const height = Math.min(Math.ceil(contentHeight), MAIL_FRAME_MAX_HEIGHT);
     frame.style.height = `${height}px`;
     frame.setAttribute("scrolling", contentHeight > MAIL_FRAME_MAX_HEIGHT ? "auto" : "no");
@@ -1150,18 +1186,18 @@ export class MailPanel {
           const login = el(
             "button",
             "mc-mini mc-mini--primary",
-            busy && this.oauthBusy === a.id
-              ? tr("正在要码…")
-              : a.hasToken
-                ? tr("重新登录")
-                : tr("Microsoft 登录"),
+            busy && this.oauthBusy === a.id ? tr("正在要码…") : a.hasToken ? tr("重新登录") : tr("Microsoft 登录"),
           ) as HTMLButtonElement;
           login.type = "button";
           login.disabled = busy;
           login.onclick = () => void this.startOAuth(a.id);
           ops.append(login);
         }
-        const del = el("button", this.confirmDeleteId === a.id ? "mc-mini mc-mini--bad on" : "mc-mini mc-mini--bad", this.confirmDeleteId === a.id ? tr("真删？") : tr("删")) as HTMLButtonElement;
+        const del = el(
+          "button",
+          this.confirmDeleteId === a.id ? "mc-mini mc-mini--bad on" : "mc-mini mc-mini--bad",
+          this.confirmDeleteId === a.id ? tr("真删？") : tr("删"),
+        ) as HTMLButtonElement;
         del.type = "button";
         // 一点就没（连同授权码）太狠：第一下只是「真删？」，6 秒内再点才删。
         del.onclick = () => {
@@ -1184,7 +1220,11 @@ export class MailPanel {
         };
         ops.append(test, edit);
         if (a.auth === "oauth" && a.hasToken) {
-          const out = el("button", "mc-mini", this.oauthBusy === a.id ? tr("正在退出…") : tr("退出登录")) as HTMLButtonElement;
+          const out = el(
+            "button",
+            "mc-mini",
+            this.oauthBusy === a.id ? tr("正在退出…") : tr("退出登录"),
+          ) as HTMLButtonElement;
           out.type = "button";
           out.disabled = this.oauthBusy === a.id;
           out.onclick = () => void this.logoutOAuth(a.id);
@@ -1352,7 +1392,11 @@ export class MailPanel {
     const cfg = this.config!;
     const domain = presetDomain(cfg.presets, f.preset);
     const local = localPartFor(f.address, domain);
-    const inp = textInput(local !== null ? local : f.address, local !== null ? "text" : "email", local !== null ? "off" : "email");
+    const inp = textInput(
+      local !== null ? local : f.address,
+      local !== null ? "text" : "email",
+      local !== null ? "off" : "email",
+    );
     if (local === null) {
       inp.placeholder = "you@example.com";
       inp.oninput = () => (f.address = inp.value);
@@ -1397,14 +1441,24 @@ export class MailPanel {
     const box = el("section", "mc-section mc-section--form");
     const head = el("div", "mc-section__head");
     head.append(el("div", "mc-section__label", f.id ? tr("改账号") : tr("新账号")));
-    head.append(el("div", "mc-section__meta", f.auth === "oauth" ? tr("用 Microsoft 账号登录，不填授权码") : tr("授权码不是登录密码")));
+    head.append(
+      el(
+        "div",
+        "mc-section__meta",
+        f.auth === "oauth" ? tr("用 Microsoft 账号登录，不填授权码") : tr("授权码不是登录密码"),
+      ),
+    );
     box.append(head);
 
     const presetRow = el("label", "mc-field");
     presetRow.append(el("span", "mc-field__label", tr("邮箱类型")));
     const pick = el("select", "mc-select") as HTMLSelectElement;
     for (const id of cfg.presetIds) {
-      const opt = el("option", "", id === "custom" ? tr("自定义（手动填服务器）") : this.presetLabel(id, cfg.presets[id]?.label ?? id)) as HTMLOptionElement;
+      const opt = el(
+        "option",
+        "",
+        id === "custom" ? tr("自定义（手动填服务器）") : this.presetLabel(id, cfg.presets[id]?.label ?? id),
+      ) as HTMLOptionElement;
       opt.value = id;
       opt.selected = f.preset === id;
       pick.append(opt);
@@ -1414,7 +1468,12 @@ export class MailPanel {
       // 先换域名再换预设：地址如果本来就是预设域名，跟着一起换；换到企业邮 / 自定义
       // （没有固定域名）时只留本地部分，避免把旧服务商的地址悄悄带过去。
       const knownDomains = Object.values(cfg.presets).flatMap((p) => (p.domain ? [p.domain] : []));
-      f.address = retargetAddress(f.address, presetDomain(cfg.presets, f.preset), presetDomain(cfg.presets, next), knownDomains);
+      f.address = retargetAddress(
+        f.address,
+        presetDomain(cfg.presets, f.preset),
+        presetDomain(cfg.presets, next),
+        knownDomains,
+      );
       f.preset = next;
       // 认证方式跟着预设走：Outlook / Microsoft 365 只有 OAuth，别的默认授权码。
       f.auth = this.defaultAuth(cfg, next);
@@ -1430,7 +1489,10 @@ export class MailPanel {
     box.append(presetRow);
 
     const grid = el("div", "mc-form__grid");
-    grid.append(this.addressField(f), formInput(tr("显示名"), f.label, "text", (v) => (f.label = v), "name"));
+    grid.append(
+      this.addressField(f),
+      formInput(tr("显示名"), f.label, "text", (v) => (f.label = v), "name"),
+    );
     box.append(grid);
 
     const creds = el("div", "mc-form__grid");
@@ -1451,7 +1513,9 @@ export class MailPanel {
           "mc-hint",
           this.config?.accounts.find((a) => a.id === f.id)?.hasToken
             ? tr("应用 ID / 租户改了就要重新登录（旧令牌会作废）。登录令牌只存本机，页面拿不到。")
-            : tr("Outlook 个人账号与 Microsoft 365 已经关掉了密码 / 授权码登录，只能用 OAuth。先到 Entra 门户「应用注册」建一个应用（允许公共客户端），把「应用程序(客户端) ID」填到这里；保存后点账号那一行的「Microsoft 登录」完成一次设备码登录。"),
+            : tr(
+                "Outlook 个人账号与 Microsoft 365 已经关掉了密码 / 授权码登录，只能用 OAuth。先到 Entra 门户「应用注册」建一个应用（允许公共客户端），把「应用程序(客户端) ID」填到这里；保存后点账号那一行的「Microsoft 登录」完成一次设备码登录。",
+              ),
         ),
       );
     } else {
@@ -1676,8 +1740,16 @@ export class MailPanel {
       user: f.user.trim() || address,
       secret: f.secret,
       // TLS 由端口算（以前 IMAP 恒 true、SMTP 就看字符串里有没有 587，143 / 25 永远连不上）。
-      imap: { host: f.imapHost.trim(), port: portOf(f.imapPort, 993), secure: secureForPort(portOf(f.imapPort, 993), "imap") },
-      smtp: { host: f.smtpHost.trim(), port: portOf(f.smtpPort, 465), secure: secureForPort(portOf(f.smtpPort, 465), "smtp") },
+      imap: {
+        host: f.imapHost.trim(),
+        port: portOf(f.imapPort, 993),
+        secure: secureForPort(portOf(f.imapPort, 993), "imap"),
+      },
+      smtp: {
+        host: f.smtpHost.trim(),
+        port: portOf(f.smtpPort, 465),
+        secure: secureForPort(portOf(f.smtpPort, 465), "smtp"),
+      },
     };
     if (f.id) body.id = f.id;
     if (f.auth === "oauth") {

@@ -48,11 +48,41 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const SESSIONS = [
-  { id: "probe-a", name: "会话甲", cwd: CWD, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "文档" },
+  {
+    id: "probe-a",
+    name: "会话甲",
+    cwd: CWD,
+    file: null,
+    owned: false,
+    origin: "disk",
+    running: false,
+    done: false,
+    updatedAt: Date.now(),
+    approvals: 0,
+    asks: 0,
+    locked: false,
+    preview: "文档",
+  },
 ];
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "链接规则" },
@@ -76,10 +106,14 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
-  if (url.pathname === "/api/me") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
+  if (url.pathname === "/api/me")
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
   if (url.pathname === "/api/preview" && req.method === "POST") {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -94,7 +128,17 @@ const server = http.createServer((req, res) => {
       asked.push(want);
       if (want === ABS) {
         res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ token: "tok", rel: "问题记录.md", name: "问题记录.md", abs: ABS, size: 40, mtime: Date.now(), kind: "markdown" }));
+        return res.end(
+          JSON.stringify({
+            token: "tok",
+            rel: "问题记录.md",
+            name: "问题记录.md",
+            abs: ABS,
+            size: 40,
+            mtime: Date.now(),
+            kind: "markdown",
+          }),
+        );
       }
       res.writeHead(400, { "content-type": "application/json" });
       return res.end(JSON.stringify({ error: `文件不存在：${CWD}\\${want}` }));
@@ -132,10 +176,29 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: "probe-a", state: SESSIONS[0], items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: "probe-a",
+          state: SESSIONS[0],
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: SESSIONS,
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -153,9 +216,11 @@ try {
   await until(async () => (await page.locator(".msg").count()) >= 2, 8000, "messages");
 
   // 1) 裸名字无论怎么写都不该有链接
-  const links = await page.locator(".msg a").evaluateAll((els) =>
-    els.map((el) => ({ text: (el.textContent ?? "").trim(), title: el.getAttribute("title") ?? "" })),
-  );
+  const links = await page
+    .locator(".msg a")
+    .evaluateAll((els) =>
+      els.map((el) => ({ text: (el.textContent ?? "").trim(), title: el.getAttribute("title") ?? "" })),
+    );
   log("正文里的链接:", JSON.stringify(links));
   const bare = links.filter((l) => l.text === "问题记录.md" || l.title === "预览 问题记录.md");
   assert(bare.length === 0, `纯文件名不该变成链接（找到 ${bare.length} 个）`);

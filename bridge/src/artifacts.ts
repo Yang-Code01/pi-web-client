@@ -126,7 +126,11 @@ interface SnapIndex {
 }
 
 function safeId(sessionId: string): string {
-  return String(sessionId || "").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80) || "unknown";
+  return (
+    String(sessionId || "")
+      .replace(/[^A-Za-z0-9._-]/g, "_")
+      .slice(0, 80) || "unknown"
+  );
 }
 
 export function snapshotDir(sessionId: string): string {
@@ -389,7 +393,8 @@ export async function listArtifacts(
       else why = "no-baseline";
     }
 
-    const binary = Boolean(snap?.binary) || Boolean(now && looksBinary(now)) || Boolean(!now && before && looksBinary(before));
+    const binary =
+      Boolean(snap?.binary) || Boolean(now && looksBinary(now)) || Boolean(!now && before && looksBinary(before));
     const sizeBefore = snap ? (snap.existed ? snap.size : null) : before && !gitNew ? before.length : null;
     const sizeAfter = st ? st.size : null;
 
@@ -503,7 +508,8 @@ export async function diffArtifact(sessionId: string, cwd: string, rawPath: stri
     }
   }
 
-  const binary = Boolean(snap?.binary) || Boolean(now && looksBinary(now)) || Boolean(!now && before && looksBinary(before));
+  const binary =
+    Boolean(snap?.binary) || Boolean(now && looksBinary(now)) || Boolean(!now && before && looksBinary(before));
   const base: ArtifactDiff = {
     path: rawPath,
     abs,
@@ -527,7 +533,15 @@ export async function diffArtifact(sessionId: string, cwd: string, rawPath: stri
   const afterText = !st ? "" : now ? decode(now) : "";
   if (!st) {
     const d = diffTexts(beforeText, "");
-    return { ...base, status: "deleted", added: d.added, removed: d.removed, hunks: d.hunks, truncated: d.truncated, reason: d.reason };
+    return {
+      ...base,
+      status: "deleted",
+      added: d.added,
+      removed: d.removed,
+      hunks: d.hunks,
+      truncated: d.truncated,
+      reason: d.reason,
+    };
   }
   if (!now && st.size > MAX_SNAPSHOT_BYTES) {
     return { ...base, status: "modified", reason: "too-large" };

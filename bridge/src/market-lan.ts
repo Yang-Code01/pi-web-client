@@ -144,7 +144,9 @@ function normalizeRecord(raw: any): MarketRecord {
     nickname: str(raw?.nickname, 200),
     hostname: str(raw?.hostname, 200),
     at: num(raw?.at) || 0,
-    delivery: (["archive", "source-ref", "config-fragment"].includes(raw?.delivery) ? raw.delivery : "archive") as MarketDelivery,
+    delivery: (["archive", "source-ref", "config-fragment"].includes(raw?.delivery)
+      ? raw.delivery
+      : "archive") as MarketDelivery,
     size: num(raw?.size),
     sha256: str(raw?.sha256, 64).toLowerCase(),
     dependencies: str(raw?.dependencies, 8000),
@@ -152,12 +154,24 @@ function normalizeRecord(raw: any): MarketRecord {
     extensionKind: raw?.extensionKind ? str(raw.extensionKind, 100) : undefined,
     source: raw?.source ? str(raw.source, 1000) : undefined,
     requiresNetwork: raw?.requiresNetwork ? true : undefined,
-    config: raw?.config && typeof raw.config === "object" && !Array.isArray(raw.config) ? (raw.config as Record<string, unknown>) : undefined,
-    requiredVars: Array.isArray(raw?.requiredVars) ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64) : undefined,
+    config:
+      raw?.config && typeof raw.config === "object" && !Array.isArray(raw.config)
+        ? (raw.config as Record<string, unknown>)
+        : undefined,
+    requiredVars: Array.isArray(raw?.requiredVars)
+      ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
+      : undefined,
   };
 }
 function normalizeTomb(raw: any): MarketTombstone {
-  return { schema: MARKET_SCHEMA, action: "delete", publisher: str(raw?.publisher, 200), id: str(raw?.id, 200), version: num(raw?.version) || 1, at: num(raw?.at) || 0 };
+  return {
+    schema: MARKET_SCHEMA,
+    action: "delete",
+    publisher: str(raw?.publisher, 200),
+    id: str(raw?.id, 200),
+    version: num(raw?.version) || 1,
+    at: num(raw?.at) || 0,
+  };
 }
 /** 无字节条目（source-ref / config-fragment）的 sha256：规范 manifest JSON 去掉 sha256 字段。 */
 export function recordDigest(rec: MarketRecord): string {
@@ -202,14 +216,22 @@ function dropLedger(cwd: string | null, publisher: string, id: string): Installe
     const found = rows.find((r) => keyOf(r.publisher, r.id) === keyOf(publisher, id));
     if (found) {
       hit.push(found);
-      writeJson(file, rows.filter((r) => r !== found));
+      writeJson(
+        file,
+        rows.filter((r) => r !== found),
+      );
     }
   }
   return hit;
 }
 function writeMeta(dir: string, rec: InstalledRecord): void {
   writeJson(path.join(dir, ".market-meta.json"), {
-    publisher: rec.publisher, id: rec.id, version: rec.version, sha256: rec.sha256, installedAt: rec.installedAt, scope: rec.scope,
+    publisher: rec.publisher,
+    id: rec.id,
+    version: rec.version,
+    sha256: rec.sha256,
+    installedAt: rec.installedAt,
+    scope: rec.scope,
   });
 }
 
@@ -218,11 +240,12 @@ function writeMeta(dir: string, rec: InstalledRecord): void {
 interface OnlineNode extends MarketProvider {
   self: boolean;
 }
-async function fetchManifest(node: OnlineNode, host: PeerHost): Promise<{ node: OnlineNode; manifest: ManifestResponse | null; error?: string; unsupported?: boolean }> {
+async function fetchManifest(
+  node: OnlineNode,
+  host: PeerHost,
+): Promise<{ node: OnlineNode; manifest: ManifestResponse | null; error?: string; unsupported?: boolean }> {
   try {
-    const raw = node.self
-      ? await host.marketManifestLocal()
-      : await host.marketManifestRemote(node.addr, node.port);
+    const raw = node.self ? await host.marketManifestLocal() : await host.marketManifestRemote(node.addr, node.port);
     if (!raw || raw.schema !== MARKET_SCHEMA) return { node, manifest: null, error: "清单 schema 不认" };
     return { node, manifest: raw as ManifestResponse };
   } catch (err: any) {
@@ -239,13 +262,24 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
   const view = host.view();
   const status = view.status;
   const self: OnlineNode = {
-    nodeId: status?.nodeId ?? "", nickname: status?.nickname ?? "", hostname: status?.hostname ?? os.hostname(),
-    addr: "127.0.0.1", port: status?.port ?? 0, self: true,
+    nodeId: status?.nodeId ?? "",
+    nickname: status?.nickname ?? "",
+    hostname: status?.hostname ?? os.hostname(),
+    addr: "127.0.0.1",
+    port: status?.port ?? 0,
+    self: true,
   };
   const nodes: OnlineNode[] = [self];
   for (const p of status?.online ?? []) {
     if (p.nodeId === self.nodeId) continue;
-    nodes.push({ nodeId: p.nodeId, nickname: p.nickname, hostname: p.hostname, addr: p.addr, port: p.port, self: false });
+    nodes.push({
+      nodeId: p.nodeId,
+      nickname: p.nickname,
+      hostname: p.hostname,
+      addr: p.addr,
+      port: p.port,
+      self: false,
+    });
   }
   // 8 并发，慢节点不拖住整张清单。
   const results: Awaited<ReturnType<typeof fetchManifest>>[] = [];
@@ -254,14 +288,26 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
     results.push(...batch);
   }
   const peers: MarketPeerState[] = results.map((r) => ({
-    nodeId: r.node.nodeId, nickname: r.node.nickname, hostname: r.node.hostname, addr: r.node.addr, port: r.node.port,
-    ok: Boolean(r.manifest), self: r.node.self, unsupported: Boolean(r.unsupported), error: r.error,
+    nodeId: r.node.nodeId,
+    nickname: r.node.nickname,
+    hostname: r.node.hostname,
+    addr: r.node.addr,
+    port: r.node.port,
+    ok: Boolean(r.manifest),
+    self: r.node.self,
+    unsupported: Boolean(r.unsupported),
+    error: r.error,
   }));
   const truncated = results.some((r) => r.manifest?.truncated);
 
   // 公告 / 墓碑：同 (publisher,id) 取 (version,at) 最大者；墓碑赢则整条隐藏。
   const winners = new Map<string, { rec: MarketRecord | null; tomb: MarketTombstone | null; isTomb: boolean }>();
-  const consider = (r: { publisher: string; id: string; version: number; at: number }, isTomb: boolean, rec: MarketRecord | null, tomb: MarketTombstone | null): void => {
+  const consider = (
+    r: { publisher: string; id: string; version: number; at: number },
+    isTomb: boolean,
+    rec: MarketRecord | null,
+    tomb: MarketTombstone | null,
+  ): void => {
     if (!r.publisher || !r.id) return;
     const key = keyOf(r.publisher, r.id);
     const cur = winners.get(key);
@@ -271,7 +317,13 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
   const blobs = new Map<string, { sha256: string; version: number; providers: MarketProvider[] }>();
   for (const r of results) {
     if (!r.manifest) continue;
-    const provider: MarketProvider = { nodeId: r.node.nodeId, nickname: r.node.nickname, hostname: r.node.hostname, addr: r.node.addr, port: r.node.port };
+    const provider: MarketProvider = {
+      nodeId: r.node.nodeId,
+      nickname: r.node.nickname,
+      hostname: r.node.hostname,
+      addr: r.node.addr,
+      port: r.node.port,
+    };
     for (const raw of r.manifest.published ?? []) consider(normalizeRecord(raw), false, normalizeRecord(raw), null);
     for (const raw of r.manifest.tombstones ?? []) consider(normalizeTomb(raw), true, null, normalizeTomb(raw));
     for (const b of r.manifest.blobs ?? []) {
@@ -311,8 +363,11 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
   // 镜像之间也能收敛；幂等键含 (publisher,id,version,at)，不会反复写入。
   try {
     const local = results.find((r) => r.node.self)?.manifest;
-    const known = new Set((local?.tombstones ?? []).map((t) =>
-      keyOf(String(t?.publisher ?? ""), String(t?.id ?? "")) + "@" + num(t?.version) + ":" + num(t?.at)));
+    const known = new Set(
+      (local?.tombstones ?? []).map(
+        (t) => keyOf(String(t?.publisher ?? ""), String(t?.id ?? "")) + "@" + num(t?.version) + ":" + num(t?.at),
+      ),
+    );
     const seen = new Map<string, MarketTombstone>();
     for (const r of results) {
       if (r.node.self || !r.manifest) continue;
@@ -325,39 +380,78 @@ export async function marketList(host: PeerHost, cwd: string | null): Promise<Ma
       }
     }
     for (const t of seen.values()) {
-      try { await host.marketPublishLocal(frameOf(t, Buffer.alloc(0))); }
-      catch { /* 本机 peer 不可用时跳过，下次浏览再收敛 */ }
+      try {
+        await host.marketPublishLocal(frameOf(t, Buffer.alloc(0)));
+      } catch {
+        /* 本机 peer 不可用时跳过，下次浏览再收敛 */
+      }
     }
-  } catch { /* 收敛失败不影响本次列表 */ }
+  } catch {
+    /* 收敛失败不影响本次列表 */
+  }
 
   return {
-    items, peers, self: { nodeId: self.nodeId, nickname: self.nickname, hostname: self.hostname },
-    generatedAt: Date.now(), truncated,
+    items,
+    peers,
+    self: { nodeId: self.nodeId, nickname: self.nickname, hostname: self.hostname },
+    generatedAt: Date.now(),
+    truncated,
   };
 }
 
 /* ---------------------------------------------------------------- 已安装来源（一键发布） */
 
-export interface MarketSourceItem { id: string; name: string; description: string; path: string; scope: string; kind: string }
-export interface MarketSources { skills: MarketSourceItem[]; extensions: MarketSourceItem[]; mcp: MarketSourceItem[] }
+export interface MarketSourceItem {
+  id: string;
+  name: string;
+  description: string;
+  path: string;
+  scope: string;
+  kind: string;
+}
+export interface MarketSources {
+  skills: MarketSourceItem[];
+  extensions: MarketSourceItem[];
+  mcp: MarketSourceItem[];
+}
 
 /** 「从已安装发布」的候选：技能目录、loose 扩展、mcp.json 里的服务。 */
 export function marketSources(cwd: string | null): MarketSources {
   const skills: MarketSourceItem[] = scanSkillEntries(cwd).map((s) => ({
-    id: s.name, name: s.name, description: s.description, path: s.path ?? "", scope: s.source, kind: "skill",
+    id: s.name,
+    name: s.name,
+    description: s.description,
+    path: s.path ?? "",
+    scope: s.source,
+    kind: "skill",
   }));
   const extensions: MarketSourceItem[] = looseExtensions(cwd)
     .filter((x) => x.scope !== "builtin")
     .map((x) => ({
-      id: x.id, name: x.label, description: x.how, scope: x.scope, kind: "extension",
-      path: path.join(x.scope === "project" ? path.join(cwd || process.cwd(), ".pi") : marketRoot("global", cwd), "extensions", x.id),
+      id: x.id,
+      name: x.label,
+      description: x.how,
+      scope: x.scope,
+      kind: "extension",
+      path: path.join(
+        x.scope === "project" ? path.join(cwd || process.cwd(), ".pi") : marketRoot("global", cwd),
+        "extensions",
+        x.id,
+      ),
     }));
   const mcp: MarketSourceItem[] = [];
   for (const file of mcpFiles(cwd)) {
     const json = readJson<{ mcpServers?: Record<string, Record<string, unknown>> }>(file, {});
     const servers = json.mcpServers ?? {};
     for (const name of Object.keys(servers)) {
-      mcp.push({ id: name, name, description: String(servers[name]?.command ?? servers[name]?.url ?? ""), path: file, scope: file.includes(`${path.sep}.pi${path.sep}`) ? "project" : "global", kind: "mcp" });
+      mcp.push({
+        id: name,
+        name,
+        description: String(servers[name]?.command ?? servers[name]?.url ?? ""),
+        path: file,
+        scope: file.includes(`${path.sep}.pi${path.sep}`) ? "project" : "global",
+        kind: "mcp",
+      });
     }
   }
   return { skills, extensions, mcp };
@@ -367,13 +461,21 @@ export function marketSources(cwd: string | null): MarketSources {
 
 function safeName(raw: string): string {
   const s = String(raw ?? "").trim();
-  if (!s || s === "." || s === ".." || s.length > 64 || /[\/\\\0]/.test(s)) throw new Error("名字不合法（不能有路径分隔符）");
+  if (!s || s === "." || s === ".." || s.length > 64 || /[\/\\\0]/.test(s))
+    throw new Error("名字不合法（不能有路径分隔符）");
   return s;
 }
 /** zip 里的文件名必须落在 payload/ 下，不接受绝对路径、..、盘符、NUL、node_modules。 */
 function safeRelative(name: string): string {
   const p = name.replace(/\\/g, "/");
-  if (!p.startsWith("payload/") || p.includes("\0") || p.split("/").includes("..") || /^[A-Za-z]:/.test(p) || p.includes("node_modules/")) return "";
+  if (
+    !p.startsWith("payload/") ||
+    p.includes("\0") ||
+    p.split("/").includes("..") ||
+    /^[A-Za-z]:/.test(p) ||
+    p.includes("node_modules/")
+  )
+    return "";
   const rel = p.slice("payload/".length);
   return rel && !rel.endsWith("/") ? rel : "";
 }
@@ -456,7 +558,10 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
   const vars = new Set<string>();
   const clean = (v: unknown): JsonValue => {
     if (typeof v === "string") {
-      return v.replace(/\$\{([A-Za-z_][\w]*)\}/g, (_m, k: string) => { vars.add(k); return `\${${k}}`; });
+      return v.replace(/\$\{([A-Za-z_][\w]*)\}/g, (_m, k: string) => {
+        vars.add(k);
+        return `\${${k}}`;
+      });
     }
     if (Array.isArray(v)) return v.map(clean);
     if (v && typeof v === "object") {
@@ -472,21 +577,31 @@ function mcpFragment(file: string, name: string): { config: Record<string, unkno
   delete cfg.enabled;
   // 环境变量的真实值不能进清单：留 KEY= 前缀，由本机确认页填。
   const env = cfg.env;
-  if (Array.isArray(env)) cfg.env = env.map((s) => {
-    const t = String(s);
-    const k = t.split("=")[0];
-    if (/\$\{/.test(t)) { const m = /\$\{([A-Za-z_][\w]*)\}/.exec(t); if (m) vars.add(m[1]); }
-    return `${k}=\${${k}}`;
-  });
+  if (Array.isArray(env))
+    cfg.env = env.map((s) => {
+      const t = String(s);
+      const k = t.split("=")[0];
+      if (/\$\{/.test(t)) {
+        const m = /\$\{([A-Za-z_][\w]*)\}/.exec(t);
+        if (m) vars.add(m[1]);
+      }
+      return `${k}=\${${k}}`;
+    });
   else if (env && typeof env === "object") {
     const out: Record<string, string> = {};
-    for (const k of Object.keys(env as Record<string, unknown>)) { vars.add(k); out[k] = `\${${k}}`; }
+    for (const k of Object.keys(env as Record<string, unknown>)) {
+      vars.add(k);
+      out[k] = `\${${k}}`;
+    }
     cfg.env = out;
   }
   return { config: { mcpServers: { [name]: cfg } }, requiredVars: [...vars] };
 }
 
-export async function marketPublish(host: PeerHost, input: PublishInput): Promise<{ ok: boolean; id?: string; error?: string }> {
+export async function marketPublish(
+  host: PeerHost,
+  input: PublishInput,
+): Promise<{ ok: boolean; id?: string; error?: string }> {
   const status = host.view().status;
   if (!status?.nodeId) return { ok: false, error: "内网通还没起来，稍后再试" };
   const manual = String(input.source.kind) === "zip";
@@ -520,10 +635,15 @@ export async function marketPublish(host: PeerHost, input: PublishInput): Promis
   // 发布者 / 昵称 / 主机名 / 时间 / 版本一律不采信包里写死的值（协议 §6）。
   const merged: Record<string, unknown> = manual ? { ...input.item, ...supplied } : { ...supplied, ...input.item };
   const type = (["skill", "extension", "mcp"].includes(String(merged.type)) ? merged.type : "skill") as MarketType;
-  const delivery = (["archive", "source-ref", "config-fragment"].includes(String(merged.delivery)) ? merged.delivery : "archive") as MarketDelivery;
+  const delivery = (
+    ["archive", "source-ref", "config-fragment"].includes(String(merged.delivery)) ? merged.delivery : "archive"
+  ) as MarketDelivery;
   let id: string;
-  try { id = safeName(str(merged.id, 200) || str(merged.name, 200)); }
-  catch (err: any) { return { ok: false, error: `manifest.json 缺 id / name：${String(err?.message ?? err)}` }; }
+  try {
+    id = safeName(str(merged.id, 200) || str(merged.name, 200));
+  } catch (err: any) {
+    return { ok: false, error: `manifest.json 缺 id / name：${String(err?.message ?? err)}` };
+  }
   if (delivery === "source-ref" || delivery === "config-fragment") zip = Buffer.alloc(0);
   const base = normalizeRecord({ ...merged, type, id, delivery });
   // 版本只能往上走：连本机见过的墓碑一起算，删后重发才能盖过墓碑（R4 / R7）。
@@ -531,14 +651,21 @@ export async function marketPublish(host: PeerHost, input: PublishInput): Promis
   try {
     const local = await host.marketManifestLocal();
     for (const r of [...(local?.published ?? []), ...(local?.tombstones ?? [])]) {
-      if (String(r?.publisher ?? "") === status.nodeId && String(r?.id ?? "") === id) maxSeen = Math.max(maxSeen, num(r?.version));
+      if (String(r?.publisher ?? "") === status.nodeId && String(r?.id ?? "") === id)
+        maxSeen = Math.max(maxSeen, num(r?.version));
     }
-  } catch { /* 本机清单读不到就按页面给的版本走 */ }
+  } catch {
+    /* 本机清单读不到就按页面给的版本走 */
+  }
   const version = Math.max(num(merged.version) || 1, maxSeen + 1);
   const rec: MarketRecord = {
     ...base,
-    publisher: status.nodeId, nickname: status.nickname || "", hostname: status.hostname || os.hostname(),
-    version, at: Date.now(), size: zip.length,
+    publisher: status.nodeId,
+    nickname: status.nickname || "",
+    hostname: status.hostname || os.hostname(),
+    version,
+    at: Date.now(),
+    size: zip.length,
     sha256: delivery === "archive" ? sha(zip) : "",
   };
   if (delivery !== "archive") rec.sha256 = recordDigest(rec);
@@ -552,7 +679,12 @@ export async function marketPublish(host: PeerHost, input: PublishInput): Promis
   }
 }
 
-export async function marketDelete(host: PeerHost, cwd: string | null, publisher: string, id: string): Promise<{ ok: boolean; error?: string }> {
+export async function marketDelete(
+  host: PeerHost,
+  cwd: string | null,
+  publisher: string,
+  id: string,
+): Promise<{ ok: boolean; error?: string }> {
   const status = host.view().status;
   if (status?.nodeId !== publisher) return { ok: false, error: "只有原发布者能删自己的条目" };
   const list = await marketList(host, cwd);
@@ -572,7 +704,8 @@ export async function marketDelete(host: PeerHost, cwd: string | null, publisher
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [k: string]: JsonValue };
 function fillVars(value: unknown, vars: Record<string, string>): JsonValue {
-  if (typeof value === "string") return value.replace(/\$\{([A-Za-z_][\w]*)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+  if (typeof value === "string")
+    return value.replace(/\$\{([A-Za-z_][\w]*)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
   if (Array.isArray(value)) return value.map((v) => fillVars(v, vars));
   if (value && typeof value === "object") {
     const out: Record<string, JsonValue> = {};
@@ -583,11 +716,16 @@ function fillVars(value: unknown, vars: Record<string, string>): JsonValue {
   return null;
 }
 function readMcpJson(file: string): Record<string, unknown> {
-  try { return JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>; } catch { return {}; }
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
 }
 function writeMcpEntry(file: string, name: string, entry: Record<string, unknown>): void {
   const json = readMcpJson(file);
-  const servers = (json.mcpServers && typeof json.mcpServers === "object" ? { ...(json.mcpServers as Record<string, unknown>) } : {});
+  const servers =
+    json.mcpServers && typeof json.mcpServers === "object" ? { ...(json.mcpServers as Record<string, unknown>) } : {};
   servers[name] = entry;
   json.mcpServers = servers;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -602,8 +740,13 @@ function removeMcpEntry(file: string, name: string): void {
 }
 
 export async function marketInstall(
-  host: PeerHost, pi: { cli: string }, cwd: string | null,
-  publisher: string, id: string, scope: "global" | "project", vars: Record<string, string>,
+  host: PeerHost,
+  pi: { cli: string },
+  cwd: string | null,
+  publisher: string,
+  id: string,
+  scope: "global" | "project",
+  vars: Record<string, string>,
   onProgress?: (text: string) => void,
 ): Promise<{ ok: boolean; error?: string; name?: string }> {
   const say = onProgress ?? (() => {});
@@ -620,14 +763,23 @@ export async function marketInstall(
     for (const p of item.providers) {
       try {
         const buf = await host.marketBlobRemote(p.addr, p.port, item.sha256);
-        if (buf.length === item.size && sha(buf) === item.sha256) { zip = buf; usedProvider = p; break; }
-      } catch { /* 换下一个镜像 */ }
+        if (buf.length === item.size && sha(buf) === item.sha256) {
+          zip = buf;
+          usedProvider = p;
+          break;
+        }
+      } catch {
+        /* 换下一个镜像 */
+      }
     }
     if (!usedProvider) return { ok: false, error: "包字节与清单的 sha256 / 大小对不上，已拒绝安装" };
   }
   const root = marketRoot(scope, cwd);
   const name = safeName(item.id);
-  const installedPath: string | null = item.type === "mcp" ? path.join(root, "mcp.json") : path.join(root, item.type === "skill" ? "skills" : "extensions", name);
+  const installedPath: string | null =
+    item.type === "mcp"
+      ? path.join(root, "mcp.json")
+      : path.join(root, item.type === "skill" ? "skills" : "extensions", name);
   try {
     if (item.type === "skill") {
       const files = extractPayload(zip);
@@ -637,7 +789,11 @@ export async function marketInstall(
     } else if (item.type === "extension" && item.delivery === "source-ref") {
       if (!item.source) return { ok: false, error: "这个扩展缺来源地址" };
       say(`正在运行 pi install ${item.source}（需要联网）…`);
-      const run = await runPiCli(pi.cli, { op: "pkg.install", source: item.source, local: scope === "project", cwd: cwd ?? undefined }, () => {});
+      const run = await runPiCli(
+        pi.cli,
+        { op: "pkg.install", source: item.source, local: scope === "project", cwd: cwd ?? undefined },
+        () => {},
+      );
       const out = await run.done;
       if (out.code !== 0) return { ok: false, error: `pi install 失败：${String(out.output ?? "").slice(-400)}` };
     } else if (item.type === "extension") {
@@ -649,7 +805,8 @@ export async function marketInstall(
       const servers = ((item.config ?? {}) as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
       const serverName = Object.keys(servers)[0];
       if (!serverName) return { ok: false, error: "这个 MCP 片段里没有 mcpServers" };
-      for (const v of item.requiredVars ?? []) if (!(v in vars) || !String(vars[v])) return { ok: false, error: `请先填写变量 ${v}` };
+      for (const v of item.requiredVars ?? [])
+        if (!(v in vars) || !String(vars[v])) return { ok: false, error: `请先填写变量 ${v}` };
       const entry = fillVars(servers[serverName], vars) as Record<string, unknown>;
       entry.enabled = true;
       writeMcpEntry(installedPath, serverName, entry);
@@ -661,8 +818,15 @@ export async function marketInstall(
     return { ok: false, error: String(err?.message ?? err) };
   }
   const record: InstalledRecord = {
-    publisher, id, version: item.version, sha256: item.sha256, installedAt: Date.now(), scope,
-    type: item.type, name: installedName, path: installedPath,
+    publisher,
+    id,
+    version: item.version,
+    sha256: item.sha256,
+    installedAt: Date.now(),
+    scope,
+    type: item.type,
+    name: installedName,
+    path: installedPath,
   };
   putLedger(scope, cwd, record);
   if (item.type !== "mcp" && installedPath) writeMeta(installedPath, record);
@@ -679,11 +843,25 @@ export async function marketInstall(
 }
 
 function itemToRecord(item: MarketItem): MarketRecord {
-  const { key: _k, providers: _p, providerLabel: _l, installed: _i, installedVersion: _v, hasUpdate: _u, needsNetwork: _n, needsVars: _nv, ...rec } = item;
+  const {
+    key: _k,
+    providers: _p,
+    providerLabel: _l,
+    installed: _i,
+    installedVersion: _v,
+    hasUpdate: _u,
+    needsNetwork: _n,
+    needsVars: _nv,
+    ...rec
+  } = item;
   return rec as MarketRecord;
 }
 
-export async function marketUninstall(cwd: string | null, publisher: string, id: string): Promise<{ ok: boolean; error?: string }> {
+export async function marketUninstall(
+  cwd: string | null,
+  publisher: string,
+  id: string,
+): Promise<{ ok: boolean; error?: string }> {
   const rows = dropLedger(cwd, publisher, id);
   if (!rows.length) return { ok: false, error: "本机没有装过这个市场的条目" };
   for (const r of rows) {
@@ -693,13 +871,15 @@ export async function marketUninstall(cwd: string | null, publisher: string, id:
         if (!file) continue;
         const mcpName = String(file).endsWith("mcp.json") ? r.name : "";
         // 账本记的是服务名，删的时候只撤自己写过的那一个，别碰别人的 MCP。
-        const targetName = mcpName ? (r.name || r.id) : "";
+        const targetName = mcpName ? r.name || r.id : "";
         if (targetName) removeMcpEntry(file, targetName);
       } else if (r.path && fs.existsSync(r.path)) {
         const root = path.resolve(marketRoot(r.scope, cwd), r.type === "skill" ? "skills" : "extensions");
         if (path.resolve(r.path).startsWith(root + path.sep)) fs.rmSync(r.path, { recursive: true, force: true });
       }
-    } catch { /* 账本先撤，文件删不掉只提示 */ }
+    } catch {
+      /* 账本先撤，文件删不掉只提示 */
+    }
   }
   return { ok: true };
 }

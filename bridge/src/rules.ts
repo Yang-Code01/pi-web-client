@@ -89,7 +89,15 @@ function save(book: RuleBook): RuleBook {
 }
 
 /** 同一个键再复盘 = **覆盖**（旧的规矩没有价值时才需要留下历史，这里不需要）。 */
-export function setRule(input: { ws: string; key: string; rule: string; tool?: string; code?: string; sig?: string; at?: string }): RuleBook {
+export function setRule(input: {
+  ws: string;
+  key: string;
+  rule: string;
+  tool?: string;
+  code?: string;
+  sig?: string;
+  at?: string;
+}): RuleBook {
   const ws = String(input.ws || "");
   if (!ws) throw new Error("没有工作区");
   const key = clean(input.key, 200);

@@ -11,7 +11,15 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHROME_IDS, chromeFrom, isChromeVisible, isDefaultHidden, labelsOn, narrowForcedVisible, uiPrefsFrom } from "../src/chrome.ts";
+import {
+  CHROME_IDS,
+  chromeFrom,
+  isChromeVisible,
+  isDefaultHidden,
+  labelsOn,
+  narrowForcedVisible,
+  uiPrefsFrom,
+} from "../src/chrome.ts";
 
 const TOP = ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira", "mail", "filesearch"];
 const BOTTOM = ["skills", "context", "ext", "attach", "model"];
@@ -72,7 +80,11 @@ test("非布尔值当作没写：退回默认，不被 truthy 骗成 true", () =
 });
 
 test("默认不占顶栏的那张表：页面开关墙照它说「默认不显示」", () => {
-  assert.deepEqual(CHROME_IDS.filter((id) => isDefaultHidden(id)), ["files"], "默认隐藏的只有文件管理器");
+  assert.deepEqual(
+    CHROME_IDS.filter((id) => isDefaultHidden(id)),
+    ["files"],
+    "默认隐藏的只有文件管理器",
+  );
   assert.equal(isDefaultHidden("filesearch"), false, "Everything 是默认画的那一颗");
   assert.equal(isDefaultHidden("look"), false, "不认识的 id 不算默认隐藏");
 });
@@ -91,7 +103,10 @@ test("窄屏强制显示：只有显式 true 的文件管理器要顶开 D138", 
 });
 
 test("chromeFrom：只收白名单里的布尔值", () => {
-  assert.deepEqual(chromeFrom({ terminal: false, files: true, look: false, peer: "yes", nonsense: 1 }), { terminal: false, files: true });
+  assert.deepEqual(chromeFrom({ terminal: false, files: true, look: false, peer: "yes", nonsense: 1 }), {
+    terminal: false,
+    files: true,
+  });
   assert.deepEqual(chromeFrom(undefined), {});
   assert.deepEqual(chromeFrom(null), {});
   assert.deepEqual(chromeFrom([]), {});
@@ -103,16 +118,41 @@ test("chromeFrom：只收白名单里的布尔值", () => {
 test("labelsOn：只有显式 false 算关，其余一律当开（D469）", () => {
   assert.equal(labelsOn(false), false, "关掉");
   // 页面只认一个布尔：桥端文件里没这个键、或桥太旧根本不发，都必须是「显示名称」（上面的 undefined 就是这一条）。
-  for (const v of [undefined, null, true, "false", 0, 1, {}, [], "off"]) assert.equal(labelsOn(v), true, `意外当成关：${JSON.stringify(v)}`);
+  for (const v of [undefined, null, true, "false", 0, 1, {}, [], "off"])
+    assert.equal(labelsOn(v), true, `意外当成关：${JSON.stringify(v)}`);
 });
 
 test("uiPrefsFrom：hello / ui 两份帧共用这一个入口（D469）", () => {
   // 工厂存在的理由：以后再加字段只改这里一处，别让两份帧各拼一遍、漏接一份。
-  assert.deepEqual(uiPrefsFrom({ chrome: { terminal: false, nonsense: true }, labels: false }), { chrome: { terminal: false }, labels: false, panelTabs: {} });
-  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true }), { chrome: { peer: true }, labels: true, panelTabs: {} });
-  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true, panelTabs: { browser: false, review: true, workflow: "off", nonsense: true } }), { chrome: { peer: true }, labels: true, panelTabs: { browser: false, review: true } }, "右栏页签只认白名单布尔");
-  assert.deepEqual(uiPrefsFrom({}), { chrome: {}, labels: true, panelTabs: {} }, "缺 chrome / labels / panelTabs = 默认（哪颗都画、显示名称、浏览器隐藏）");
+  assert.deepEqual(uiPrefsFrom({ chrome: { terminal: false, nonsense: true }, labels: false }), {
+    chrome: { terminal: false },
+    labels: false,
+    panelTabs: {},
+  });
+  assert.deepEqual(uiPrefsFrom({ chrome: { peer: true }, labels: true }), {
+    chrome: { peer: true },
+    labels: true,
+    panelTabs: {},
+  });
+  assert.deepEqual(
+    uiPrefsFrom({
+      chrome: { peer: true },
+      labels: true,
+      panelTabs: { browser: false, review: true, workflow: "off", nonsense: true },
+    }),
+    { chrome: { peer: true }, labels: true, panelTabs: { browser: false, review: true } },
+    "右栏页签只认白名单布尔",
+  );
+  assert.deepEqual(
+    uiPrefsFrom({}),
+    { chrome: {}, labels: true, panelTabs: {} },
+    "缺 chrome / labels / panelTabs = 默认（哪颗都画、显示名称、浏览器隐藏）",
+  );
   assert.deepEqual(uiPrefsFrom(undefined), { chrome: {}, labels: true, panelTabs: {} });
   assert.deepEqual(uiPrefsFrom(null), { chrome: {}, labels: true, panelTabs: {} });
-  assert.deepEqual(uiPrefsFrom({ chrome: "x", labels: "false", panelTabs: [] }), { chrome: {}, labels: true, panelTabs: {} }, "脏数据一律当默认");
+  assert.deepEqual(
+    uiPrefsFrom({ chrome: "x", labels: "false", panelTabs: [] }),
+    { chrome: {}, labels: true, panelTabs: {} },
+    "脏数据一律当默认",
+  );
 });

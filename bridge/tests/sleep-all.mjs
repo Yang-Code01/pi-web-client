@@ -158,7 +158,11 @@ async function newSession(page, name) {
 
 async function settled(page, sid, text) {
   page.send({ type: "prompt", sessionId: sid, text });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false, 20000, `settle ${text}`);
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false,
+    20000,
+    `settle ${text}`,
+  );
 }
 
 // ---------------------------------------------------------------- A. one idle + one running
@@ -184,10 +188,20 @@ async function oneIdleOneRunning() {
     const mark = page.seen.length;
 
     page.send({ type: "runtime.sleepAll" });
-    const receipt = await page.waitFor((m) => m.type === "runtime.sleepAll" && page.seen.indexOf(m) >= mark, 20000, "回执");
+    const receipt = await page.waitFor(
+      (m) => m.type === "runtime.sleepAll" && page.seen.indexOf(m) >= mark,
+      20000,
+      "回执",
+    );
 
-    check(Array.isArray(receipt.slept) && receipt.slept.length === 1 && receipt.slept[0] === idleSid, `slept = 空闲那个（${JSON.stringify(receipt.slept)}）`);
-    check(Array.isArray(receipt.skipped) && receipt.skipped.length === 1, `skipped 只有一条（${JSON.stringify(receipt.skipped)}）`);
+    check(
+      Array.isArray(receipt.slept) && receipt.slept.length === 1 && receipt.slept[0] === idleSid,
+      `slept = 空闲那个（${JSON.stringify(receipt.slept)}）`,
+    );
+    check(
+      Array.isArray(receipt.skipped) && receipt.skipped.length === 1,
+      `skipped 只有一条（${JSON.stringify(receipt.skipped)}）`,
+    );
     const skip = receipt.skipped?.[0] ?? {};
     check(skip.id === runSid, `跳过的就是还在跑的那个（${skip.id}）`);
     check(skip.name === "还在跑的", `回执点名：${JSON.stringify(skip.name)}`);
@@ -196,10 +210,7 @@ async function oneIdleOneRunning() {
     // The evidence that matters: pi's own log. The running turn was never aborted.
     check(!aborted(bridge.records(), runPid), "在跑的那个进程没有收到 abort");
     check(!exited(bridge.records(), runPid), "在跑的那个进程还在");
-    check(
-      !page.notices(runSid).some((n) => /休眠/.test(n.text)),
-      "在跑的会话没有收到休眠说明",
-    );
+    check(!page.notices(runSid).some((n) => /休眠/.test(n.text)), "在跑的会话没有收到休眠说明");
 
     // The idle one really went away, and the notice says so.
     await until(() => exited(bridge.records(), idlePid), 15000, "空闲的进程退出");
@@ -210,13 +221,20 @@ async function oneIdleOneRunning() {
     );
 
     // The numbers drop without waiting for the 60 s tick.
-    const after = await page.waitFor((m) => m.type === "runtime.stats" && page.seen.indexOf(m) > page.seen.indexOf(receipt), 10000, "回执后的 runtime.stats");
+    const after = await page.waitFor(
+      (m) => m.type === "runtime.stats" && page.seen.indexOf(m) > page.seen.indexOf(receipt),
+      10000,
+      "回执后的 runtime.stats",
+    );
     check(after.running === 1, `回执之后广播的新数字是 1 个（${after.running}）`);
     check(
       !after.sessions.some((s) => s.id === idleSid),
       `睡掉的会话不在新清单里（${JSON.stringify(after.sessions.map((s) => s.id))}）`,
     );
-    check(after.sessions.some((s) => s.id === runSid && s.running === true), "还在跑的那个仍然列着，且标着 running");
+    check(
+      after.sessions.some((s) => s.id === runSid && s.running === true),
+      "还在跑的那个仍然列着，且标着 running",
+    );
 
     // Pressing it again: nothing left to sleep but the running one, so it is all skips.
     page.send({ type: "runtime.sleepAll" });
@@ -225,7 +243,10 @@ async function oneIdleOneRunning() {
       20000,
       "第二次回执",
     );
-    check(again.slept.length === 0 && again.skipped.length === 1 && again.skipped[0].id === runSid, `再按一次：一个都没睡，只点名在跑的（${JSON.stringify(again)}）`);
+    check(
+      again.slept.length === 0 && again.skipped.length === 1 && again.skipped[0].id === runSid,
+      `再按一次：一个都没睡，只点名在跑的（${JSON.stringify(again)}）`,
+    );
     check(!aborted(bridge.records(), runPid), "第二次也没碰在跑的那个");
   } finally {
     bridge.stop();
@@ -245,9 +266,19 @@ async function nothingToSleep() {
     check(before.running === 0, `先看到 0 个（${before.running}）`);
     page.send({ type: "runtime.sleepAll" });
     const receipt = await page.waitFor((m) => m.type === "runtime.sleepAll", 10000, "空回执");
-    check(Array.isArray(receipt.slept) && receipt.slept.length === 0, `slept 是空清单（${JSON.stringify(receipt.slept)}）`);
-    check(Array.isArray(receipt.skipped) && receipt.skipped.length === 0, `skipped 是空清单（${JSON.stringify(receipt.skipped)}）`);
-    const stats = await page.waitFor((m) => m.type === "runtime.stats" && page.seen.indexOf(m) > page.seen.indexOf(receipt), 10000, "空广播");
+    check(
+      Array.isArray(receipt.slept) && receipt.slept.length === 0,
+      `slept 是空清单（${JSON.stringify(receipt.slept)}）`,
+    );
+    check(
+      Array.isArray(receipt.skipped) && receipt.skipped.length === 0,
+      `skipped 是空清单（${JSON.stringify(receipt.skipped)}）`,
+    );
+    const stats = await page.waitFor(
+      (m) => m.type === "runtime.stats" && page.seen.indexOf(m) > page.seen.indexOf(receipt),
+      10000,
+      "空广播",
+    );
     check(stats.running === 0, `随后广播的统计是 0 个（${stats.running}）`);
   } finally {
     bridge.stop();

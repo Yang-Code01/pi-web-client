@@ -70,13 +70,25 @@ try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const rows = [
       { type: "session", version: 3, id, timestamp: new Date().toISOString(), cwd: ROOT },
-      { type: "message", id: "m1", parentId: null, timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text }] } },
+      {
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        message: { role: "user", content: [{ type: "text", text }] },
+      },
     ];
     fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
   };
   const list = path.join(ROOT, "list");
-  for (let i = 0; i < 70; i++) mk(path.join(list, `2026-01-01T00-00-${String(i).padStart(2, "0")}_flat${i}.jsonl`), `flat${i}`, `flat ${i}`);
-  for (let i = 0; i < 65; i++) mk(path.join(list, "--E--proj--", `2026-01-02T00-00-${String(i).padStart(2, "0")}_nest${i}.jsonl`), `nest${i}`, `nest ${i}`);
+  for (let i = 0; i < 70; i++)
+    mk(path.join(list, `2026-01-01T00-00-${String(i).padStart(2, "0")}_flat${i}.jsonl`), `flat${i}`, `flat ${i}`);
+  for (let i = 0; i < 65; i++)
+    mk(
+      path.join(list, "--E--proj--", `2026-01-02T00-00-${String(i).padStart(2, "0")}_nest${i}.jsonl`),
+      `nest${i}`,
+      `nest ${i}`,
+    );
   let metas = listSessionFiles(list);
   assert.equal(metas.length, 135);
   assert.ok(metas.some((m) => m.id === "flat0") && metas.some((m) => m.id === "nest0"));
@@ -84,7 +96,16 @@ try {
 
   // 8. The meta cache notices a changed file.
   const target = path.join(list, "--E--proj--", "2026-01-02T00-00-00_nest0.jsonl");
-  fs.appendFileSync(target, JSON.stringify({ type: "session_info", id: "i1", parentId: "m1", timestamp: new Date().toISOString(), name: "renamed" }) + "\n");
+  fs.appendFileSync(
+    target,
+    JSON.stringify({
+      type: "session_info",
+      id: "i1",
+      parentId: "m1",
+      timestamp: new Date().toISOString(),
+      name: "renamed",
+    }) + "\n",
+  );
   metas = listSessionFiles(list);
   assert.equal(metas.find((m) => m.id === "nest0")?.name, "renamed");
   fs.rmSync(target);

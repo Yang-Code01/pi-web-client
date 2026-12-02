@@ -26,7 +26,14 @@ import { tr } from "./i18n/index.ts";
 import { renderMarkdown } from "./md.ts";
 
 /** 文件状态 → 清单里那枚字母（GitHub 的 A/D/R/M 口径）；不认识的状态按 M 画。 */
-const FILE_LETTER: Record<string, string> = { added: "A", removed: "D", renamed: "R", modified: "M", copied: "C", changed: "M" };
+const FILE_LETTER: Record<string, string> = {
+  added: "A",
+  removed: "D",
+  renamed: "R",
+  modified: "M",
+  copied: "C",
+  changed: "M",
+};
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -86,7 +93,11 @@ export function pullDetailCells(d: PullDetailView, actions: GhDetailActions): HT
   if (checks.length) {
     kicker.append(el("span", "ghp-kicker-sep", "·"));
     kicker.append(
-      el("span", passing === checks.length ? "ghp-kicker-checks ok" : "ghp-kicker-checks", tr("{p1}/{p2} checks 通过", { p1: passing, p2: checks.length })),
+      el(
+        "span",
+        passing === checks.length ? "ghp-kicker-checks ok" : "ghp-kicker-checks",
+        tr("{p1}/{p2} checks 通过", { p1: passing, p2: checks.length }),
+      ),
     );
     // 没读全时分子分母都不是全貌：紧跟一句「还有更多」，别让「2/2 通过」冒充全绿。
     if (d.checksTruncated) kicker.append(el("span", "ghp-kicker-more", tr("还有更多")));
@@ -100,7 +111,15 @@ export function pullDetailCells(d: PullDetailView, actions: GhDetailActions): HT
   by.append(el("span", undefined, d.pull.author || "—"), el("span", "ghp-kicker-sep", "·"));
   by.append(el("code", undefined, `${d.pull.head} → ${d.pull.base}`), el("span", "ghp-kicker-sep", "·"));
   if (age) by.append(el("span", undefined, tr("{p1}更新", { p1: ghAgeText(age) })), el("span", "ghp-kicker-sep", "·"));
-  by.append(el("span", "ghp-doc-churn", [tr("{p1} 个文件", { p1: d.pull.changedFiles || d.files.length }), ghChurn(d.pull.additions, d.pull.deletions)].filter(Boolean).join(" ")));
+  by.append(
+    el(
+      "span",
+      "ghp-doc-churn",
+      [tr("{p1} 个文件", { p1: d.pull.changedFiles || d.files.length }), ghChurn(d.pull.additions, d.pull.deletions)]
+        .filter(Boolean)
+        .join(" "),
+    ),
+  );
   cells.push(by, el("div", "ghp-rule"));
 
   if (d.body.trim()) {
@@ -146,7 +165,9 @@ export function pullDetailCells(d: PullDetailView, actions: GhDetailActions): HT
   if (d.state === "open" && actions.askAgent) {
     const merge = el("button", "ghp-merge", tr("合并 PR")) as HTMLButtonElement;
     merge.onclick = () => {
-      actions.askAgent?.(tr("合并这个 PR：用 gh pr merge {p1} —— 先看一遍 checks 与差异，然后合并。", { p1: String(d.pull.number) }));
+      actions.askAgent?.(
+        tr("合并这个 PR：用 gh pr merge {p1} —— 先看一遍 checks 与差异，然后合并。", { p1: String(d.pull.number) }),
+      );
     };
     foot.append(merge);
   }
@@ -197,7 +218,8 @@ export function issueDetailCells(d: IssueDetailView, actions: GhDetailActions): 
 
   // 有没有评论区看的是 issue 自己的条数，不是拉到手的数组长度：取评论失败时数组是空的，
   // 但「拿不到」不能画成「没人讨论」（D465），那条路要让「没取到」的提示自己露出来。
-  if (n || d.commentsTruncated) cells.push(commentSection({ items: d.comments, count: n, truncated: d.commentsTruncated }));
+  if (n || d.commentsTruncated)
+    cells.push(commentSection({ items: d.comments, count: n, truncated: d.commentsTruncated }));
 
   const foot = el("div", "ghp-foot");
   // 宿主可能没接交接（两颗都是可选的）：那时底部只剩外链，脚注就成了没有对应动作的假承诺。

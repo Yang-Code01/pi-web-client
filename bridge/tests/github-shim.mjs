@@ -40,7 +40,7 @@ fs.writeFileSync(
     "// 顶替真 gh：只回显壳给了什么。",
     "const argv = process.argv.slice(2);",
     'process.stdout.write(JSON.stringify({ ghToken: process.env.GH_TOKEN ?? null, argv }) + "\\n");',
-    "if (argv[0] === \"pr\" && argv[1] === \"create\") {",
+    'if (argv[0] === "pr" && argv[1] === "create") {',
     '  process.stdout.write("https://github.com/acme/widgets/pull/42\\n");',
     "}",
     "process.exit(Number(process.env.FAKE_REAL_GH_EXIT ?? 0));",
@@ -88,11 +88,33 @@ const upstream = http.createServer((req, res) => {
     }
     // 内置实现对 PR 的路由：list / view / merge 各一条，壳的这几条主路径才跟着有测试（#662 评审）。
     if (url.pathname === "/repos/acme/widgets/pulls" && req.method === "GET") {
-      res.end(JSON.stringify([{ number: 12, title: "修掉残影", draft: false, head: { ref: "fix/x" }, base: { ref: "main" }, html_url: "https://github.com/acme/widgets/pull/12" }]));
+      res.end(
+        JSON.stringify([
+          {
+            number: 12,
+            title: "修掉残影",
+            draft: false,
+            head: { ref: "fix/x" },
+            base: { ref: "main" },
+            html_url: "https://github.com/acme/widgets/pull/12",
+          },
+        ]),
+      );
       return;
     }
     if (url.pathname === "/repos/acme/widgets/pulls/12" && req.method === "GET") {
-      res.end(JSON.stringify({ number: 12, title: "修掉残影", state: "open", draft: false, body: "正文", html_url: "https://github.com/acme/widgets/pull/12", head: { ref: "fix/x" }, base: { ref: "main" } }));
+      res.end(
+        JSON.stringify({
+          number: 12,
+          title: "修掉残影",
+          state: "open",
+          draft: false,
+          body: "正文",
+          html_url: "https://github.com/acme/widgets/pull/12",
+          head: { ref: "fix/x" },
+          base: { ref: "main" },
+        }),
+      );
       return;
     }
     if (url.pathname === "/repos/acme/widgets/pulls/12/merge" && req.method === "PUT") {
@@ -102,7 +124,9 @@ const upstream = http.createServer((req, res) => {
     res.end(JSON.stringify({}));
   });
 });
-const upstreamBase = await new Promise((r) => upstream.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${upstream.address().port}`)));
+const upstreamBase = await new Promise((r) =>
+  upstream.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${upstream.address().port}`)),
+);
 
 const shimBridge = http.createServer((req, res) => {
   const chunks = [];
@@ -140,7 +164,9 @@ const shimBridge = http.createServer((req, res) => {
     res.end("{}");
   });
 });
-const shimBase = await new Promise((r) => shimBridge.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${shimBridge.address().port}`)));
+const shimBase = await new Promise((r) =>
+  shimBridge.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${shimBridge.address().port}`)),
+);
 
 /** 跑一次壳，返回 stdout / stderr / 退出码。 */
 function runShim(args, env = {}) {
@@ -219,7 +245,11 @@ test("壳：内置实现的 pr list / pr view / pr merge 都按 gh 的样子干�
   assert.equal(list.code, 0, list.stderr);
   assert.match(list.stdout, /#12\t.*修掉残影\tfix\/x → main\thttps:\/\/github\.com\/acme\/widgets\/pull\/12/);
   assert.equal(view.code, 0, view.stderr);
-  assert.deepEqual(JSON.parse(view.stdout.trim()), { number: 12, title: "修掉残影", url: "https://github.com/acme/widgets/pull/12" });
+  assert.deepEqual(JSON.parse(view.stdout.trim()), {
+    number: 12,
+    title: "修掉残影",
+    url: "https://github.com/acme/widgets/pull/12",
+  });
   const put = upstreamCalls.find((c) => c.method === "PUT" && c.path === "/repos/acme/widgets/pulls/12/merge");
   assert.ok(put, "pr merge 打的是 /pulls/12/merge");
   assert.match(put.body, /"merge_method":"squash"/);
@@ -279,7 +309,15 @@ test("注入：pi 子进程的 PATH 最前面就是壳目录，本机 PATH 没�
   const port = await freePort();
   const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
     cwd: REPO,
-    env: { ...process.env, PI_WEB_PORT: String(port), PI_WEB_STATE: state, PI_WEB_TUNNEL: "0", PI_AGENT_DIR: agent, PI_BIN: FAKE_PI, FAKE_PI_LOG: log },
+    env: {
+      ...process.env,
+      PI_WEB_PORT: String(port),
+      PI_WEB_STATE: state,
+      PI_WEB_TUNNEL: "0",
+      PI_AGENT_DIR: agent,
+      PI_BIN: FAKE_PI,
+      FAKE_PI_LOG: log,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";

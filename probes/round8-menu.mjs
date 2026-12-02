@@ -47,16 +47,56 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const SESSION = { id: "probe-sess", name: "脚本探针", cwd: path.join(REPO, ".scratch/round8-fs"), file: null, owned: false, origin: "disk", running: true, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "问两个问题" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const SESSION = {
+  id: "probe-sess",
+  name: "脚本探针",
+  cwd: path.join(REPO, ".scratch/round8-fs"),
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: true,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "问两个问题",
+};
 const ASK = {
   id: "ask_probe1",
   sessionId: SESSION.id,
   sessionName: SESSION.name,
   createdAt: Date.now(),
   questions: [
-    { id: "q1", label: "Q1", prompt: "先确认一下：这次改动要动 bridge 吗？", options: [{ value: "yes", label: "要动" }, { value: "no", label: "不动" }], allowOther: true },
-    { id: "q2", label: "Q2", prompt: "第二题：截图要不要一起给你？", options: [{ value: "yes", label: "要" }, { value: "no", label: "不要" }], allowOther: true },
+    {
+      id: "q1",
+      label: "Q1",
+      prompt: "先确认一下：这次改动要动 bridge 吗？",
+      options: [
+        { value: "yes", label: "要动" },
+        { value: "no", label: "不动" },
+      ],
+      allowOther: true,
+    },
+    {
+      id: "q2",
+      label: "Q2",
+      prompt: "第二题：截图要不要一起给你？",
+      options: [
+        { value: "yes", label: "要" },
+        { value: "no", label: "不要" },
+      ],
+      allowOther: true,
+    },
   ],
 };
 
@@ -69,17 +109,37 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/dirs") {
     const dir = url.searchParams.get("path") ?? "";
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ path: dir || path.join(REPO, ".scratch/round8-fs"), parent: null, dirs: [], files: ["hello.ps1", "readme.txt"] }));
+    return res.end(
+      JSON.stringify({
+        path: dir || path.join(REPO, ".scratch/round8-fs"),
+        parent: null,
+        dirs: [],
+        files: ["hello.ps1", "readme.txt"],
+      }),
+    );
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -134,7 +194,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: [SESSION],
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -151,7 +219,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")),
+  );
   page.on("console", (m) => log("console:", m.type(), m.text().slice(0, 160)));
   page.on("requestfailed", (r) => log("request failed:", r.url(), r.failure()?.errorText));
   page.on("response", (r) => {
@@ -192,7 +262,11 @@ try {
   assert(crumbLabels.length >= 4, `breadcrumb splits the path (got ${JSON.stringify(crumbLabels)})`);
   log("breadcrumb:", crumbLabels.join(" / "));
   await crumbs.filter({ hasText: "pi-web-client" }).first().click();
-  await until(async () => (await page.locator(".dir-path .crumb").allInnerTexts()).length < crumbLabels.length, 5000, "crumb click goes up a level");
+  await until(
+    async () => (await page.locator(".dir-path .crumb").allInnerTexts()).length < crumbLabels.length,
+    5000,
+    "crumb click goes up a level",
+  );
   log("after crumb click:", (await page.locator(".dir-path .crumb").allInnerTexts()).map((t) => t.trim()).join(" / "));
   const after = (await page.locator(".dir-path .crumb").allInnerTexts()).map((t) => t.trim());
   assert(after[after.length - 1] === "pi-web-client", `jumped to that level (got ${JSON.stringify(after)})`);
@@ -202,7 +276,10 @@ try {
   await plain.first().click({ button: "right" });
   await until(async () => menu.isVisible(), 4000, "menu again");
   const plainLabels = (await menu.locator(".ctx-item").allInnerTexts()).map((s) => s.trim());
-  assert(!plainLabels.some((l) => l.includes("PowerShell")), `no PowerShell entries for .txt (got ${JSON.stringify(plainLabels)})`);
+  assert(
+    !plainLabels.some((l) => l.includes("PowerShell")),
+    `no PowerShell entries for .txt (got ${JSON.stringify(plainLabels)})`,
+  );
   log("txt menu:", plainLabels.join(" / "));
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".ctx-menu").count()) === 0, 3000, "menu closed by Esc");

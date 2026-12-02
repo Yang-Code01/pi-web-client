@@ -153,7 +153,8 @@ class SysPanel {
   private attendanceRefresh: (() => void) | null = null;
   private noticeTimer: number | null = null;
   private countdownTimer: number | null = null;
-  private countdownNodes: { digits: HTMLElement; caption: HTMLElement; worked: HTMLElement; bar: HTMLElement } | null = null;
+  private countdownNodes: { digits: HTMLElement; caption: HTMLElement; worked: HTMLElement; bar: HTMLElement } | null =
+    null;
   /** 已经提醒过哪天，别每秒重复 toast 同一个下班点。 */
   private notifiedDate = "";
   private renderedSection: SysSection | null = null;
@@ -303,7 +304,8 @@ class SysPanel {
       return;
     }
     if (net.adapters.some((a) => a.guid === this.state.selectedGuid)) return;
-    const preferred = net.adapters.find((a) => a.default) ?? net.adapters.find((a) => a.status === "up") ?? net.adapters[0];
+    const preferred =
+      net.adapters.find((a) => a.default) ?? net.adapters.find((a) => a.status === "up") ?? net.adapters[0];
     this.state.selectedGuid = preferred.guid;
   }
 
@@ -347,7 +349,9 @@ class SysPanel {
       }
       if (this.state.network) {
         const up = this.state.network.adapters.filter((a) => a.status === "up").length;
-        this.badges.append(this.badge(tr("{p1} / {p2} 张网卡在线", { p1: up, p2: this.state.network.adapters.length })));
+        this.badges.append(
+          this.badge(tr("{p1} / {p2} 张网卡在线", { p1: up, p2: this.state.network.adapters.length })),
+        );
       }
     }
     this.paintBanners();
@@ -359,7 +363,9 @@ class SysPanel {
     const overview = this.state.overview;
     if (overview?.public) {
       const row = el("div", "sys-banner sys-banner--warn");
-      row.append(el("span", "sys-banner__text", tr("公网访问：网卡 IP、MAC、端口和服务名已打码；DNS 改动请回本机操作。")));
+      row.append(
+        el("span", "sys-banner__text", tr("公网访问：网卡 IP、MAC、端口和服务名已打码；DNS 改动请回本机操作。")),
+      );
       this.banner.append(row);
     }
     const notice = this.state.notice;
@@ -465,8 +471,17 @@ class SysPanel {
     const memPct = data.memory.total > 0 ? (used / data.memory.total) * 100 : 0;
     grid.append(
       this.card(tr("CPU"), data.cpu.model, tr("{p1} 线程", { p1: data.cpu.threads })),
-      this.card(tr("内存"), `${formatBytes(used)} / ${formatBytes(data.memory.total)}`, undefined, this.bar(memPct, memPct > 85 ? "danger" : "accent")),
-      this.card(tr("开机"), this.uptimeText(data.os.uptime), tr("自 {p1}", { p1: fmtTime(Date.now() - data.os.uptime * 1000) })),
+      this.card(
+        tr("内存"),
+        `${formatBytes(used)} / ${formatBytes(data.memory.total)}`,
+        undefined,
+        this.bar(memPct, memPct > 85 ? "danger" : "accent"),
+      ),
+      this.card(
+        tr("开机"),
+        this.uptimeText(data.os.uptime),
+        tr("自 {p1}", { p1: fmtTime(Date.now() - data.os.uptime * 1000) }),
+      ),
       this.card(
         tr("桥"),
         data.bridge.pid !== null ? `PID ${data.bridge.pid}` : tr("已打码"),
@@ -483,7 +498,13 @@ class SysPanel {
       const row = el("div", "sys-disk");
       row.append(el("span", "sys-disk__name", disk.root));
       row.append(this.bar(pct, pct > 90 ? "danger" : pct > 75 ? "warn" : "accent"));
-      row.append(el("span", "sys-disk__text", tr("{p1} / {p2} 可用", { p1: formatBytes(disk.free), p2: formatBytes(disk.total) })));
+      row.append(
+        el(
+          "span",
+          "sys-disk__text",
+          tr("{p1} / {p2} 可用", { p1: formatBytes(disk.free), p2: formatBytes(disk.total) }),
+        ),
+      );
       disks.append(row);
     }
     if (!data.disks.length) disks.append(el("div", "sys-empty", tr("没有可读的磁盘")));
@@ -503,7 +524,13 @@ class SysPanel {
         main.append(el("span", "sys-adapter__name", adapter.name));
         main.append(el("span", "sys-adapter__desc", adapter.description));
         row.append(main);
-        row.append(el("span", "sys-adapter__value", adapter.ipv4.length ? `${adapter.ipv4[0]}/${this.prefixOf(adapter)}` : tr("未连接")));
+        row.append(
+          el(
+            "span",
+            "sys-adapter__value",
+            adapter.ipv4.length ? `${adapter.ipv4[0]}/${this.prefixOf(adapter)}` : tr("未连接"),
+          ),
+        );
         list.append(row);
       }
       pane.append(list);
@@ -557,7 +584,9 @@ class SysPanel {
       el(
         "div",
         "sys-hint",
-        tr("端口被占用或绑定报「访问权限不允许」时，重启 WinNAT 可以释放 Hyper-V / WSL 保留的端口。会短暂断开 WSL / Docker 的 NAT 网络。"),
+        tr(
+          "端口被占用或绑定报「访问权限不允许」时，重启 WinNAT 可以释放 Hyper-V / WSL 保留的端口。会短暂断开 WSL / Docker 的 NAT 网络。",
+        ),
       ),
     );
     const actions = el("div", "sys-winnat__actions");
@@ -770,9 +799,7 @@ class SysPanel {
       this.state.draft = null;
       this.setNotice(
         "ok",
-        result.unchanged
-          ? tr("DNS 已经是这组，没有改动。")
-          : tr("DNS 已改为 {p1}", { p1: result.after.join(", ") }),
+        result.unchanged ? tr("DNS 已经是这组，没有改动。") : tr("DNS 已改为 {p1}", { p1: result.after.join(", ") }),
       );
       await this.load("network", true);
     } catch (err) {
@@ -794,9 +821,7 @@ class SysPanel {
       this.state.draft = null;
       this.setNotice(
         "ok",
-        result.dhcp
-          ? tr("DNS 已恢复为自动（DHCP）。")
-          : tr("DNS 已恢复为 {p1}", { p1: result.after.join(", ") }),
+        result.dhcp ? tr("DNS 已恢复为自动（DHCP）。") : tr("DNS 已恢复为 {p1}", { p1: result.after.join(", ") }),
       );
       await this.load("network", true);
     } catch (err) {
@@ -845,11 +870,17 @@ class SysPanel {
     };
     loop.append(loopInput, el("span", "", tr("显示回环")));
     toolbar.append(loop);
-    toolbar.append(el("span", "sys-toolbar__meta", tr("{p1} 个对外 · {p2} 个 TCP · {p3} 个 UDP", {
-      p1: data.summary.external,
-      p2: data.summary.tcp,
-      p3: data.summary.udp,
-    })));
+    toolbar.append(
+      el(
+        "span",
+        "sys-toolbar__meta",
+        tr("{p1} 个对外 · {p2} 个 TCP · {p3} 个 UDP", {
+          p1: data.summary.external,
+          p2: data.summary.tcp,
+          p3: data.summary.udp,
+        }),
+      ),
+    );
     pane.append(toolbar);
 
     const firewall = el("div", "sys-firewall");
@@ -862,7 +893,9 @@ class SysPanel {
       const value = data.firewall[key];
       const chip = el("span", `sys-firewall__chip ${value === true ? "on" : value === false ? "off" : "unknown"}`);
       chip.append(el("span", "sys-firewall__label", tr("防火墙 · {p1}", { p1: label })));
-      chip.append(el("span", "sys-firewall__value", value === true ? tr("开") : value === false ? tr("关") : tr("未知")));
+      chip.append(
+        el("span", "sys-firewall__value", value === true ? tr("开") : value === false ? tr("关") : tr("未知")),
+      );
       firewall.append(chip);
     }
     pane.append(firewall);
@@ -951,10 +984,14 @@ class SysPanel {
     checkStopped.append(stoppedInput, el("span", "", tr("含已停止")));
     toolbar.append(search, checkMs, checkStopped);
     toolbar.append(
-      el("span", "sys-toolbar__meta", tr("{p1} 个运行中 · {p2} 个非 Microsoft", {
-        p1: data.summary.running,
-        p2: data.summary.nonMicrosoft,
-      })),
+      el(
+        "span",
+        "sys-toolbar__meta",
+        tr("{p1} 个运行中 · {p2} 个非 Microsoft", {
+          p1: data.summary.running,
+          p2: data.summary.nonMicrosoft,
+        }),
+      ),
     );
     pane.append(toolbar);
 
@@ -1030,24 +1067,53 @@ class SysPanel {
     const grid = el("div", "sys-wk-grid");
     const hero = el("div", "sys-wk-hero");
     const caption = el("div", "sys-wk-hero__caption", this.countdownCaption(today, now));
-    const digits = el("div", "sys-wk-hero__digits", today.target === null ? "--:--:--" : formatCountdown(today.target - now));
+    const digits = el(
+      "div",
+      "sys-wk-hero__digits",
+      today.target === null ? "--:--:--" : formatCountdown(today.target - now),
+    );
     if (today.target !== null && today.target <= now) digits.classList.add("is-overtime");
     const sub = el("div", "sys-wk-hero__sub");
-    sub.append(el("span", "sys-wk-hero__kv", tr("第一次解锁 {p1}", { p1: today.firstUnlock === null ? "—" : clockText(today.firstUnlock) })));
+    sub.append(
+      el(
+        "span",
+        "sys-wk-hero__kv",
+        tr("第一次解锁 {p1}", { p1: today.firstUnlock === null ? "—" : clockText(today.firstUnlock) }),
+      ),
+    );
     sub.append(el("span", "sys-wk-hero__dot", "·"));
-    const worked = el("span", "sys-wk-hero__worked", formatDuration(today.firstUnlock === null ? 0 : now - today.firstUnlock));
+    const worked = el(
+      "span",
+      "sys-wk-hero__worked",
+      formatDuration(today.firstUnlock === null ? 0 : now - today.firstUnlock),
+    );
     const workedKv = el("span", "sys-wk-hero__kv");
     workedKv.append(tr("已工作"), "\u00a0", worked);
     sub.append(workedKv);
-    const bar = this.bar(today.firstUnlock === null ? 0 : workedPercent(now - today.firstUnlock, data.settings.hours), "accent");
+    const bar = this.bar(
+      today.firstUnlock === null ? 0 : workedPercent(now - today.firstUnlock, data.settings.hours),
+      "accent",
+    );
     hero.append(caption, digits, sub, bar);
 
     const stats = el("div", "sys-wk-stats");
     stats.append(
-      this.card(tr("上班"), today.firstUnlock === null ? "—" : clockText(today.firstUnlock), today.source ? this.sourceLabel(today.source) : tr("没有记录")),
+      this.card(
+        tr("上班"),
+        today.firstUnlock === null ? "—" : clockText(today.firstUnlock),
+        today.source ? this.sourceLabel(today.source) : tr("没有记录"),
+      ),
     );
-    stats.append(this.card(tr("目标下班"), today.target === null ? "—" : targetText(today.target, now), tr("每天 {p1} 小时", { p1: data.settings.hours })));
-    stats.append(this.card(tr("今日解锁"), tr("{p1} 次", { p1: today.unlocks }), today.workday ? tr("工作日") : tr("休息日")));
+    stats.append(
+      this.card(
+        tr("目标下班"),
+        today.target === null ? "—" : targetText(today.target, now),
+        tr("每天 {p1} 小时", { p1: data.settings.hours }),
+      ),
+    );
+    stats.append(
+      this.card(tr("今日解锁"), tr("{p1} 次", { p1: today.unlocks }), today.workday ? tr("工作日") : tr("休息日")),
+    );
     const met = data.days.filter((d) => d.met).length;
     const workdays = data.days.filter((d) => d.workday).length;
     stats.append(this.card(tr("达标"), `${met}/${workdays}`, tr("近 {p1} 天里的工作日", { p1: data.days.length })));
@@ -1113,7 +1179,9 @@ class SysPanel {
         row.append(el("span", "sys-wk-event__kind sys-wk-event__kind--start", tr("记录器启动")));
         row.append(el("span", "sys-wk-event__src", tr("事件")));
       } else {
-        row.append(el("span", `sys-wk-event__kind sys-wk-event__kind--${ev.k}`, ev.k === "unlock" ? tr("解锁") : tr("锁屏")));
+        row.append(
+          el("span", `sys-wk-event__kind sys-wk-event__kind--${ev.k}`, ev.k === "unlock" ? tr("解锁") : tr("锁屏")),
+        );
         row.append(el("span", "sys-wk-event__src", this.sourceLabel(ev.src)));
       }
       list.append(row);
@@ -1128,11 +1196,7 @@ class SysPanel {
     panel.append(this.sectionHead(tr("记录器"), tr("零权限，跟着你登录")));
     const line = el("div", "sys-wk-agent");
     line.append(this.toneDot(agent.running ? "ok" : agent.installed ? "warn" : "dim"));
-    const stateText = agent.running
-      ? tr("运行中")
-      : agent.autostart
-        ? tr("已注册自启，但没在跑")
-        : tr("未安装");
+    const stateText = agent.running ? tr("运行中") : agent.autostart ? tr("已注册自启，但没在跑") : tr("未安装");
     line.append(el("span", "sys-wk-agent__state", stateText));
     if (agent.pid !== null && agent.running) line.append(el("span", "sys-wk-agent__meta", `pid ${agent.pid}`));
     panel.append(line);
@@ -1148,19 +1212,33 @@ class SysPanel {
     facts.append(this.fact(tr("最后事件"), lastEvent));
     panel.append(facts);
     if (agent.autostart && !agent.running) {
-      panel.append(this.note(tr("自启项在，但记录器没在跑：点下面的「重新启动记录器」。还起不来就手动跑一次 {p1}，它会把报错直接打出来", { p1: agent.scriptPath })));
+      panel.append(
+        this.note(
+          tr("自启项在，但记录器没在跑：点下面的「重新启动记录器」。还起不来就手动跑一次 {p1}，它会把报错直接打出来", {
+            p1: agent.scriptPath,
+          }),
+        ),
+      );
     }
     if (agent.error) panel.append(this.note(agent.error));
     const coverage = data.coverage;
     panel.append(
       this.note(
         coverage.days
-          ? tr("历史覆盖 {p1} 天：记录器 {p2} 天，日志回填 {p3} 天", { p1: coverage.days, p2: coverage.agentDays, p3: coverage.logDays })
+          ? tr("历史覆盖 {p1} 天：记录器 {p2} 天，日志回填 {p3} 天", {
+              p1: coverage.days,
+              p2: coverage.agentDays,
+              p3: coverage.logDays,
+            })
           : tr("还没有历史：先装记录器，或者导入历史"),
       ),
     );
     const actions = el("div", "sys-wk-actions");
-    const install = el("button", "btn", this.state.wkBusy === "install" ? tr("启动中…") : agent.installed ? tr("重新启动记录器") : tr("装上记录器"));
+    const install = el(
+      "button",
+      "btn",
+      this.state.wkBusy === "install" ? tr("启动中…") : agent.installed ? tr("重新启动记录器") : tr("装上记录器"),
+    );
     install.type = "button";
     install.disabled = this.state.wkBusy !== "";
     install.onclick = () => void this.runAgent("install");
@@ -1172,7 +1250,11 @@ class SysPanel {
       stop.onclick = () => void this.runAgent("uninstall");
       actions.append(stop);
     }
-    const backfill = el("button", "btn ghost", this.state.wkBusy === "backfill" ? tr("等 UAC 点是…") : tr("导入历史（需管理员）"));
+    const backfill = el(
+      "button",
+      "btn ghost",
+      this.state.wkBusy === "backfill" ? tr("等 UAC 点是…") : tr("导入历史（需管理员）"),
+    );
     backfill.type = "button";
     backfill.disabled = this.state.wkBusy !== "" || data.public;
     backfill.onclick = () => void this.runBackfill();
@@ -1238,7 +1320,12 @@ class SysPanel {
   }
 
   /** 每秒只改四个节点（大字、标题、已工作、进度条），不重建 DOM。 */
-  private startCountdown(nodes: { digits: HTMLElement; caption: HTMLElement; worked: HTMLElement; bar: HTMLElement }): void {
+  private startCountdown(nodes: {
+    digits: HTMLElement;
+    caption: HTMLElement;
+    worked: HTMLElement;
+    bar: HTMLElement;
+  }): void {
     this.stopCountdown();
     this.countdownNodes = nodes;
     this.updateCountdown();
@@ -1349,7 +1436,12 @@ class SysPanel {
       else if (!res.count) {
         // 0 条不是成功提示：count 是「当前账号 + 交互式登录」过滤后的解锁数，所以文案不能写死天数，
         // 也不能只说 4624 —— 4800/4801 仍在查，只是这台机器没开审计（D288）。
-        this.setNotice("bad", tr("日志里没有解锁记录：Security 日志里没查到你这个账号的交互式登录/解锁事件（4624、4800/4801），只能用记录器从现在开始记"));
+        this.setNotice(
+          "bad",
+          tr(
+            "日志里没有解锁记录：Security 日志里没查到你这个账号的交互式登录/解锁事件（4624、4800/4801），只能用记录器从现在开始记",
+          ),
+        );
       } else this.setNotice("ok", tr("导入了 {p1} 条解锁记录", { p1: res.count }));
       await this.load("workclock", true);
     } catch (err) {

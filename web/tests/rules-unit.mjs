@@ -25,13 +25,34 @@ const check = (name, fn) => {
 
 // ---------------------------------------------------------------- 归成几类
 
-const fail = (tool, cmd, at = "2026-11-07T12:00:00Z", out = "") => ({ callId: `${tool}-${cmd}-${at}`, tool, cmd, out, at });
+const fail = (tool, cmd, at = "2026-11-07T12:00:00Z", out = "") => ({
+  callId: `${tool}-${cmd}-${at}`,
+  tool,
+  cmd,
+  out,
+  at,
+});
 
 check("同一条命令重犯 3 次 → 1 类、3 次", () => {
   const list = [
-    fail("bash", "cd F:/pi-web-clinet", "2026-11-07T12:00:00Z", "bash: cd: F:/pi-web-clinet: No such file or directory"),
-    fail("bash", "cd F:/pi-web-clinet", "2026-11-07T12:05:00Z", "bash: cd: F:/pi-web-clinet: No such file or directory"),
-    fail("bash", "cd F:/pi-web-clinet", "2026-11-07T12:09:00Z", "bash: cd: F:/pi-web-clinet: No such file or directory"),
+    fail(
+      "bash",
+      "cd F:/pi-web-clinet",
+      "2026-11-07T12:00:00Z",
+      "bash: cd: F:/pi-web-clinet: No such file or directory",
+    ),
+    fail(
+      "bash",
+      "cd F:/pi-web-clinet",
+      "2026-11-07T12:05:00Z",
+      "bash: cd: F:/pi-web-clinet: No such file or directory",
+    ),
+    fail(
+      "bash",
+      "cd F:/pi-web-clinet",
+      "2026-11-07T12:09:00Z",
+      "bash: cd: F:/pi-web-clinet: No such file or directory",
+    ),
   ];
   const classes = reviewClasses(list);
   assert.equal(classes.length, 1);
@@ -50,9 +71,24 @@ check("参数不同的同一种错算一类，别按字面拆", () => {
 
 check("按次数降序：最该被复盘的那类排第一", () => {
   const list = [
-    fail("bash", "grep -n x web/src/style.css", "2026-11-07T12:00:00Z", "grep: web/src/style.css: No such file or directory"),
-    fail("bash", "cd F:/pi-web-clinet", "2026-11-07T12:00:00Z", "bash: cd: F:/pi-web-clinet: No such file or directory"),
-    fail("bash", "cd F:/pi-web-clinet", "2026-11-07T12:02:00Z", "bash: cd: F:/pi-web-clinet: No such file or directory"),
+    fail(
+      "bash",
+      "grep -n x web/src/style.css",
+      "2026-11-07T12:00:00Z",
+      "grep: web/src/style.css: No such file or directory",
+    ),
+    fail(
+      "bash",
+      "cd F:/pi-web-clinet",
+      "2026-11-07T12:00:00Z",
+      "bash: cd: F:/pi-web-clinet: No such file or directory",
+    ),
+    fail(
+      "bash",
+      "cd F:/pi-web-clinet",
+      "2026-11-07T12:02:00Z",
+      "bash: cd: F:/pi-web-clinet: No such file or directory",
+    ),
   ];
   const classes = reviewClasses(list);
   assert.equal(classes[0].sig, "cd <path>");
@@ -123,18 +159,12 @@ check("夹解释的回答里只捡带标记的行，别的句子不进账", () =
 });
 
 check("提示词里的格式示例不会变成真规矩", () => {
-  const text = [
-    `[pi-web:rule] <键> :: <一句规矩，不超过 70 字>`,
-    `[pi-web:rule] 键 :: 做法`,
-  ].join("\n");
+  const text = [`[pi-web:rule] <键> :: <一句规矩，不超过 70 字>`, `[pi-web:rule] 键 :: 做法`].join("\n");
   assert.deepEqual(parseRules(text), []);
 });
 
 check("同一个键只留第一条；后写的覆盖由桥端做，前端不重复发", () => {
-  const text = [
-    `${RULE_MARK} bash|path|cd <path> :: 第一条`,
-    `${RULE_MARK} bash|path|cd <path> :: 第二条`,
-  ].join("\n");
+  const text = [`${RULE_MARK} bash|path|cd <path> :: 第一条`, `${RULE_MARK} bash|path|cd <path> :: 第二条`].join("\n");
   assert.equal(parseRules(text).length, 1);
   assert.equal(parseRules(text)[0].rule, "第一条");
 });
@@ -158,12 +188,24 @@ check("键拆成三段：界面靠它认「挂在哪一类」", () => {
 });
 
 check("ruleLine 与桥端带进提示词的形状一致", () => {
-  const r = { key: "bash|path|cd <path>", tool: "bash", code: "path", sig: "cd <path>", rule: "先 test -d 再 cd", at: "2026-11-07T00:00:00Z" };
+  const r = {
+    key: "bash|path|cd <path>",
+    tool: "bash",
+    code: "path",
+    sig: "cd <path>",
+    rule: "先 test -d 再 cd",
+    at: "2026-11-07T00:00:00Z",
+  };
   assert.equal(ruleLine(r), "bash · cd <path> —— 先 test -d 再 cd");
 });
 
 check("ruleFor 按键取，找不到回 null", () => {
-  const book = { version: 1, ws: "w", reviewed: {}, rules: [{ key: "a|b|c", tool: "a", code: "b", sig: "c", rule: "r", at: "2026-11-07T00:00:00Z" }] };
+  const book = {
+    version: 1,
+    ws: "w",
+    reviewed: {},
+    rules: [{ key: "a|b|c", tool: "a", code: "b", sig: "c", rule: "r", at: "2026-11-07T00:00:00Z" }],
+  };
   assert.equal(ruleFor(book, "a|b|c").rule, "r");
   assert.equal(ruleFor(book, "x|y|z"), null);
   assert.equal(ruleFor(null, "a|b|c"), null);

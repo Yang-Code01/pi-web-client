@@ -98,6 +98,10 @@ test("railModel：组 → 竖列/色点条的一行（计数、待处理、当�
   });
   assert.equal(rows[1].current, true);
   assert.equal(rows[1].pending, 2);
-  assert.equal(railModel(groups, null).every((r) => !r.current), true, "没当前会话时一颗都不高亮");
+  assert.equal(
+    railModel(groups, null).every((r) => !r.current),
+    true,
+    "没当前会话时一颗都不高亮",
+  );
   assert.deepEqual(railModel([], "f:/a"), []);
 });

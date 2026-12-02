@@ -20,7 +20,6 @@ import { appendLog, argOf, lockFresh, readJson } from "./lib.mjs";
 const WIN = process.platform === "win32";
 const DEFAULT_REPO = path.resolve(import.meta.dirname, "../../../..");
 
-
 const REPO = path.resolve(argOf("--dir", DEFAULT_REPO));
 const PORT = Number(argOf("--port", process.env.PI_WEB_PORT || 7864));
 /** 有壳就走壳（#634）：换的是脑，壳守着端口与管道；没有壳的旧检出照旧起 index.js。 */
@@ -98,7 +97,9 @@ function looksLikeBridge(pid) {
       `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction SilentlyContinue).CommandLine`,
     ]);
     // 命令行里的路径可能是反斜杠形式：归一成 / 再比（不在源码里写反斜杠字面量）。
-    const cmd = String(r.stdout || "").split(String.fromCharCode(92)).join("/");
+    const cmd = String(r.stdout || "")
+      .split(String.fromCharCode(92))
+      .join("/");
     return cmd.includes("bridge/dist/index.js") || cmd.includes("bridge/dist/host.js");
   }
   const r = sh("bash", ["-lc", `ps -p ${pid} -o command= 2>/dev/null || true`]);
@@ -144,14 +145,20 @@ async function portPid(port) {
 function childrenOf(pid) {
   if (!WIN) {
     const r = sh("bash", ["-lc", `pgrep -P ${pid} 2>/dev/null || true`]);
-    return String(r.stdout || "").split(/\s+/).map(Number).filter((n) => n > 0);
+    return String(r.stdout || "")
+      .split(/\s+/)
+      .map(Number)
+      .filter((n) => n > 0);
   }
   const r = sh("powershell", [
     "-NoProfile",
     "-Command",
     `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | % { $_.ProcessId }`,
   ]);
-  return String(r.stdout || "").split(/\s+/).map(Number).filter((n) => n > 0);
+  return String(r.stdout || "")
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => n > 0);
 }
 
 function alive(pid) {
@@ -365,7 +372,9 @@ function mergeRepo() {
   const merged = git(["merge", "--ff-only", "origin/main"]);
   if (merged.status !== 0) {
     finish("merge-failed", {
-      error: "git merge --ff-only 失败（主检出可能已有未提交改动或历史分叉）；没有 stash，也没有杀进程。\n" + (merged.stderr || merged.stdout || ""),
+      error:
+        "git merge --ff-only 失败（主检出可能已有未提交改动或历史分叉）；没有 stash，也没有杀进程。\n" +
+        (merged.stderr || merged.stdout || ""),
     });
   }
   fromSha = (git(["rev-parse", "HEAD"]).stdout || "").trim();
@@ -380,8 +389,19 @@ async function main() {
   const out = fs.openSync(LOG, "a");
   // Windows 上 .cmd 只能过 shell（否则 EINVAL）；整条命令当一个字符串传，避开 DEP0190。
   const built = WIN
-    ? spawnSync("npm run build", { cwd: REPO, shell: true, stdio: ["ignore", out, out], env: process.env, windowsHide: true })
-    : spawnSync("npm", ["run", "build"], { cwd: REPO, stdio: ["ignore", out, out], env: process.env, windowsHide: true });
+    ? spawnSync("npm run build", {
+        cwd: REPO,
+        shell: true,
+        stdio: ["ignore", out, out],
+        env: process.env,
+        windowsHide: true,
+      })
+    : spawnSync("npm", ["run", "build"], {
+        cwd: REPO,
+        stdio: ["ignore", out, out],
+        env: process.env,
+        windowsHide: true,
+      });
   fs.closeSync(out);
   if ((built.status ?? 1) !== 0) {
     finish("build-failed", { error: `npm run build 退出码 ${built.status ?? "?"}；旧进程未动，7864 仍在服务旧代码。` });
@@ -435,7 +455,10 @@ async function main() {
 main().catch((e) => {
   log("FATAL", e?.stack ?? e?.message ?? String(e));
   try {
-    fs.writeFileSync(LAST, JSON.stringify({ at: startedAt, result: "crashed", error: String(e?.message ?? e) }, null, 2) + "\n");
+    fs.writeFileSync(
+      LAST,
+      JSON.stringify({ at: startedAt, result: "crashed", error: String(e?.message ?? e) }, null, 2) + "\n",
+    );
     if (lockOwned) fs.rmSync(LOCK, { force: true });
   } catch {}
   process.exit(1);

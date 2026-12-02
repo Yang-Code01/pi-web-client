@@ -16,12 +16,19 @@ test("一副牌 = 54 张，点数 3..2 各四张 + 两张王", () => {
 
 test("发牌：17 / 17 / 17 + 底牌 3 张，54 张不重不漏", () => {
   const { hands, bottom } = deal();
-  assert.deepEqual(hands.map((hand) => hand.length), [17, 17, 17]);
+  assert.deepEqual(
+    hands.map((hand) => hand.length),
+    [17, 17, 17],
+  );
   assert.equal(bottom.length, 3);
   const all = [...hands[0], ...hands[1], ...hands[2], ...bottom];
   assert.equal(all.length, DECK_SIZE);
   assert.equal(new Set(all).size, DECK_SIZE, "同一张牌不能发两次");
-  assert.deepEqual([...all].sort((a, b) => a - b), makeDeck(), "发下去的正好是那一副");
+  assert.deepEqual(
+    [...all].sort((a, b) => a - b),
+    makeDeck(),
+    "发下去的正好是那一副",
+  );
 });
 
 test("发牌：手牌与底牌都已按点数升序", () => {
@@ -56,7 +63,10 @@ test("shuffle 原地洗、不改内容；随机源给 1 也不越界", () => {
   const deck = makeDeck();
   const before = [...deck].sort((a, b) => a - b);
   shuffle(deck, seededRng(1));
-  assert.deepEqual([...deck].sort((a, b) => a - b), before);
+  assert.deepEqual(
+    [...deck].sort((a, b) => a - b),
+    before,
+  );
   assert.equal(new Set(deck).size, DECK_SIZE);
 
   const weird = makeDeck();

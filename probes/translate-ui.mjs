@@ -265,10 +265,7 @@ try {
   );
   const leftNow = await page.locator(".tr-cmp .tr-row").first().locator(".tr-src").innerText();
   check("写回后左边换成了新原文", leftNow.includes("改过"));
-  check(
-    "写回后没「改过」标记",
-    (await page.locator(".tr-cmp .tr-row.edited").count()) === 0,
-  );
+  check("写回后没「改过」标记", (await page.locator(".tr-cmp .tr-row.edited").count()) === 0);
   await page.screenshot({ path: path.join(OUT, "3-after-apply.png"), fullPage: false });
   // ---- 5. 设置 → 系统 → 预览与翻译：默认模型记住、恢复默认
   // 对照是全屏的，侧栏被盖住：先关掉预览再点设置。
@@ -287,7 +284,9 @@ try {
   const opts = await psel.locator("option").evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
   // 偏好是异步读的（一进页面先画一遍，读到再重画）：等到下拉变成刚才翻译用的那个。
   const prefShown = await page
-    .waitForFunction(() => document.querySelector(".st-pane select.tr-modelsel")?.value === "stub/fake-model", null, { timeout: 10000 })
+    .waitForFunction(() => document.querySelector(".st-pane select.tr-modelsel")?.value === "stub/fake-model", null, {
+      timeout: 10000,
+    })
     .then(() => true)
     .catch(() => false);
   check("设置页显示上次用的模型（翻一次就记住）", prefShown, await psel.inputValue());
@@ -305,10 +304,17 @@ try {
   check("选了就记住（写 prefs.json）", prefModel === opts[opts.length - 1], prefModel);
   await pane.getByRole("button", { name: /恢复默认/ }).click();
   await new Promise((r) => setTimeout(r, 800));
-  check("恢复默认回到 pi 全局设置里的默认模型", JSON.parse(fs.readFileSync(prefsFile, "utf8")).model === "copilot/gpt-6-luna");
+  check(
+    "恢复默认回到 pi 全局设置里的默认模型",
+    JSON.parse(fs.readFileSync(prefsFile, "utf8")).model === "copilot/gpt-6-luna",
+  );
   // 桩目录里没有 luna：正好验「默认模型找不到时让人重挑」那一行提示。
   const lunaWarn = await page
-    .waitForFunction(() => (document.querySelector(".st-pane .hint.warn")?.textContent ?? "").includes("不在模型目录里"), null, { timeout: 10000 })
+    .waitForFunction(
+      () => (document.querySelector(".st-pane .hint.warn")?.textContent ?? "").includes("不在模型目录里"),
+      null,
+      { timeout: 10000 },
+    )
     .then(() => true)
     .catch(() => false);
   check("目录里没有默认模型时提示重挑", lunaWarn);

@@ -34,7 +34,7 @@ export function shuffle(deck: number[], rng: () => number): number[] {
   for (let i = deck.length - 1; i > 0; i--) {
     // rng 理论上给 [0,1)；真给个 1 也别越界，夹一下比抛异常合适（发牌不该因为随机源手抖就失败）。
     const j = Math.min(i, Math.floor(rng() * (i + 1)));
-    const tmp = deck[i]!;
+    const tmp = deck[i];
     deck[i] = deck[j]!;
     deck[j] = tmp;
   }

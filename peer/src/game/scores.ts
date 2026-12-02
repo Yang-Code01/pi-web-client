@@ -37,7 +37,13 @@ export class ScoreStore {
   private readonly log: (msg: string) => void;
   private readonly file: string;
 
-  constructor(nodeId: string, log: (msg: string) => void = () => {}, file: string = statePath("game", "scores.json")) {
+  constructor(
+    nodeId: string,
+    log: (msg: string) => void = () => {
+      /* 默认不记日志 */
+    },
+    file: string = statePath("game", "scores.json"),
+  ) {
     this.nodeId = nodeId;
     this.log = log;
     this.file = file;
@@ -46,7 +52,9 @@ export class ScoreStore {
   private load(): Stored {
     if (this.book) return this.book;
     const raw = readJson<Partial<Stored>>(this.file, {});
-    const recent = Array.isArray(raw.recent) ? raw.recent.filter((r): r is ScoreRecord => Boolean(r && typeof r.delta === "number")) : [];
+    const recent = Array.isArray(raw.recent)
+      ? raw.recent.filter((r): r is ScoreRecord => Boolean(r && typeof r.delta === "number"))
+      : [];
     this.book = {
       nodeId: typeof raw.nodeId === "string" && raw.nodeId ? raw.nodeId : this.nodeId,
       total: Number(raw.total) || 0,
@@ -59,7 +67,12 @@ export class ScoreStore {
 
   read(): ScoreBook {
     const book = this.load();
-    return { nodeId: book.nodeId, total: book.total, recent: book.recent.map((r) => ({ ...r })), updatedAt: book.updatedAt };
+    return {
+      nodeId: book.nodeId,
+      total: book.total,
+      recent: book.recent.map((r) => ({ ...r })),
+      updatedAt: book.updatedAt,
+    };
   }
 
   /** 记一局。同一个 `tableId:roundId` 只算一次（返回 `false` 表示重复，没写盘）。 */

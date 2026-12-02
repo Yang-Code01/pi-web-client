@@ -102,11 +102,16 @@ export class PrSheet {
   private paint(): void {
     const info = this.info;
     const headMain = el("div", "rv-sheet-headmain");
-    const title = el("h2", "rv-sheet-title", info ? `#${info.number} ${info.title}` : tr("PR #{p1}", { p1: this.number }));
+    const title = el(
+      "h2",
+      "rv-sheet-title",
+      info ? `#${info.number} ${info.title}` : tr("PR #{p1}", { p1: this.number }),
+    );
     headMain.append(title);
     if (info) {
       const chip = el("span", "rv-chip", info.state || "");
-      chip.dataset.phase = info.state?.toUpperCase() === "OPEN" ? "done" : info.state?.toUpperCase() === "MERGED" ? "running" : "";
+      chip.dataset.phase =
+        info.state?.toUpperCase() === "OPEN" ? "done" : info.state?.toUpperCase() === "MERGED" ? "running" : "";
       headMain.append(chip);
       headMain.append(
         el(
@@ -181,10 +186,7 @@ export class PrSheet {
     const files = el("div", "pr-files");
     for (const f of info.files) {
       const row = el("div", "pr-file");
-      row.append(
-        el("code", "", f.path),
-        el("span", "pr-file-stat", `+${f.additions} −${f.deletions}`),
-      );
+      row.append(el("code", "", f.path), el("span", "pr-file-stat", `+${f.additions} −${f.deletions}`));
       files.append(row);
     }
     if (info.filesMore) files.append(el("div", "rv-hint", tr("还有 {p1} 个文件没列出来", { p1: info.filesMore })));

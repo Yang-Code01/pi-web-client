@@ -5,7 +5,7 @@ import { issueDetailCells, pullDetailCells, type GhDetailActions } from "../gh-d
 import type { IssueDetailView, PullDetailView } from "../github-shared.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
-import { markSurface } from "../modal.ts";
+import { markSurface, openExternal } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
 import { hasRichMarkup, isRichEmpty, plainText, sanitizeRich } from "../notes/rich.ts";
@@ -18,7 +18,8 @@ import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
-import { GamePanel, type GameInvite } from "./game-panel.ts";
+import { GAME_ICON, GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
+import { readFlag, writeFlag } from "./flags.ts";
 import { splitMixedComposeHtml } from "./mixed-compose.ts";
 
 /**
@@ -111,7 +112,7 @@ interface UploadRow {
   at: number;
 }
 
-interface Entry {
+interface Entry extends GameEntryFields {
   id: string;
   at: number;
   from: { nodeId: string; nickname?: string; hostname?: string; port?: number; avatar?: string };
@@ -126,10 +127,6 @@ interface Entry {
   };
   /** D451：更新公告自带的机器可读那份（批次正文没被截断时卡片用它画）。 */
   announce?: { repo: string; commit: string; batches: { title: string; body: string }[]; howTo: "auto" };
-  /** D490：斗地主邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）。 */
-  game?: GameInvite;
-  /** D490：房主投过来的成绩（本机拿它在自己这台落盘）。 */
-  gameResult?: { tableId: string; roundId: string; delta: number; at?: number; multiplier?: number; landlordWin?: boolean; seat?: number };
   /** 视图字段：被固定在会话顶上（谁、何时）。 */
   pinned?: { by: string; at: number };
   /** 视图字段：比最近一页更早、只因为被固定才带回来的那条；消息流里不画。 */
@@ -278,8 +275,15 @@ const NS = "http://www.w3.org/2000/svg";
 
 /** 单色线性图标。每条 icon 是若干 `d`（24×24、stroke=currentColor）。 */
 const ICONS: Record<string, string[]> = {
-  msg: ["M20.5 11.6c0 3.9-3.8 7.1-8.5 7.1-1 0-2-.15-2.9-.42L4 20l1.4-3.6C4.2 15.2 3.5 13.5 3.5 11.6 3.5 7.7 7.3 4.5 12 4.5s8.5 3.2 8.5 7.1Z"],
-  contacts: ["M4 20v-1.6A5.4 5.4 0 0 1 9.4 13h1.2A5.4 5.4 0 0 1 16 18.4V20", "M11 3.5a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8Z", "M17 8.2a2.6 2.6 0 1 1 0 5.2", "M18 13.4c2 .5 3 1.8 3 3.6V20"],
+  msg: [
+    "M20.5 11.6c0 3.9-3.8 7.1-8.5 7.1-1 0-2-.15-2.9-.42L4 20l1.4-3.6C4.2 15.2 3.5 13.5 3.5 11.6 3.5 7.7 7.3 4.5 12 4.5s8.5 3.2 8.5 7.1Z",
+  ],
+  contacts: [
+    "M4 20v-1.6A5.4 5.4 0 0 1 9.4 13h1.2A5.4 5.4 0 0 1 16 18.4V20",
+    "M11 3.5a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8Z",
+    "M17 8.2a2.6 2.6 0 1 1 0 5.2",
+    "M18 13.4c2 .5 3 1.8 3 3.6V20",
+  ],
   transfers: ["M7 4v12", "M7 16l-3-3", "M7 16l3-3", "M17 20V8", "M17 8l-3 3", "M17 8l3 3"],
   me: ["M12 3.5a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z", "M4.5 20v-1.4A6 6 0 0 1 10.5 12.6h3A6 6 0 0 1 19.5 18.6V20"],
   search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z", "M16.2 16.2 21 21"],
@@ -296,27 +300,46 @@ const ICONS: Record<string, string[]> = {
   retry: ["M20 12a8 8 0 1 1-2.4-5.7", "M20 4v5h-5"],
   check: ["M5 13l4.5 4L19 7"],
   alert: ["M12 8.5v4.5", "M12 16.4h.01", "M12 3.6 21 20H3z"],
-  eyeOff: ["M3 3l18 18", "M10.6 6.3A9.6 9.6 0 0 1 12 6.2c5 0 8 5.8 8 5.8a14 14 0 0 1-2.4 3.3", "M6.4 7.2C3.9 9 3 12 3 12s3 5.8 9 5.8c1.1 0 2.1-.2 3-.5"],
+  eyeOff: [
+    "M3 3l18 18",
+    "M10.6 6.3A9.6 9.6 0 0 1 12 6.2c5 0 8 5.8 8 5.8a14 14 0 0 1-2.4 3.3",
+    "M6.4 7.2C3.9 9 3 12 3 12s3 5.8 9 5.8c1.1 0 2.1-.2 3-.5",
+  ],
   bellOff: ["M6.2 8.5A6 6 0 0 1 18 10.5V14", "M6 14v3h12", "M4 20l16-16", "M10 20a2 2 0 0 0 4 0"],
   copy: ["M9 9h10v10H9z", "M15 5.5H5.5V15"],
   trash: ["M4.5 7h15", "M9.5 7V5h5v2", "M6.5 7l.9 13h9.2l.9-13"],
-  userPlus: ["M10 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z", "M3.5 20v-1.5A5.5 5.5 0 0 1 9 13h2", "M17.5 13.5v6", "M14.5 16.5h6"],
+  userPlus: [
+    "M10 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z",
+    "M3.5 20v-1.5A5.5 5.5 0 0 1 9 13h2",
+    "M17.5 13.5v6",
+    "M14.5 16.5h6",
+  ],
   refresh: ["M20 11a8 8 0 1 0-1.2 5.2", "M20 4.5V11h-6.5"],
   monitor: ["M4 5.5h16v10H4z", "M9 20h6", "M12 15.5V20"],
   disk: ["M4 6.5h16v11H4z", "M7 6.5V4h10v2.5", "M8 12h8"],
   image: ["M4 5.5h16v13H4z", "M4 15l4.5-4 3.5 3 3-2.5 5 4", "M9 9.2h.01"],
-  smile: ["M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Z", "M8.5 14c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2", "M9 9.8h.01", "M15 9.8h.01"],
+  smile: [
+    "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Z",
+    "M8.5 14c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2",
+    "M9 9.8h.01",
+    "M15 9.8h.01",
+  ],
   forward: ["M14 5l6 6-6 6", "M20 11H10a6 6 0 0 0-6 6v1.5"],
   quote: ["M10 5 4 11l6 6", "M4 11h10a6 6 0 0 1 6 6v1.5"],
   pin: ["M9 4h6", "M10 4v5.5L7 13h10l-3-3.5V4", "M12 13v7"],
-  group: ["M9 4.5a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4Z", "M3.5 19.5v-1a4.6 4.6 0 0 1 4.6-4.6h1.8a4.6 4.6 0 0 1 4.6 4.6v1", "M15.5 5a3 3 0 0 1 0 5.8", "M17.5 14a4.4 4.4 0 0 1 3 4.2v1.3"],
+  group: [
+    "M9 4.5a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4Z",
+    "M3.5 19.5v-1a4.6 4.6 0 0 1 4.6-4.6h1.8a4.6 4.6 0 0 1 4.6 4.6v1",
+    "M15.5 5a3 3 0 0 1 0 5.8",
+    "M17.5 14a4.4 4.4 0 0 1 3 4.2v1.3",
+  ],
   at: ["M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z", "M15.5 12v1.3a2.4 2.4 0 0 0 4.8 0V12a8.3 8.3 0 1 0-3.3 6.6"],
   chevR: ["M9.5 6l6 6-6 6"],
   chevD: ["M6 9.5l6 6 6-6"],
   bang: ["M12 4.5v10", "M12 19.2h.01"],
   eye: ["M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z", "M12 9.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z"],
   select: ["M4.5 4.5h6v6h-6z", "M13.5 7.5H20", "M4.5 13.5h6v6h-6z", "M6 16.5l1.4 1.4L10 15.2", "M13.5 16.5H20"],
-  game: ["M6 8.5h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3h-1.2l-1.6-2H8.8l-1.6 2H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3Z", "M9 11.6v3", "M7.5 13.1h3", "M15 12.4h.01", "M17.2 14.2h.01"],
+  game: GAME_ICON,
 };
 
 function ic(name: string, cls = ""): SVGSVGElement {
@@ -546,23 +569,6 @@ const byteLen = (text: string): number => new TextEncoder().encode(text).length;
 const hasFormat = (html: string): boolean =>
   /<[a-z][^>]*>/i.test(html.replace(/<p(?:\s[^>]*)?>|<\/p>|<br(?:\s[^>]*)?>|<\/br>/gi, ""));
 
-/** localStorage 里的布尔开关：存 `"1"` / `"0"`，读写都包一层 try（隐身模式下会抛）。 */
-function readFlag(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeFlag(key: string, on: boolean): void {
-  try {
-    window.localStorage.setItem(key, on ? "1" : "0");
-  } catch {
-    /* 隐身模式 */
-  }
-}
-
 /** 时间/相对时间统一走 i18n 的 fmt*：手写 toLocale* 会脱离当前语言（docs/I18N.md）。 */
 function ago(ts: number): string {
   return fmtRelative(ts);
@@ -631,7 +637,10 @@ const seenInFlight = new Set<string>();
 function liveTransfers(threadId: string): Transfer[] {
   if (!threadId) return [];
   return S.transfers
-    .filter((t) => t.status !== "done" && (t.status !== "failed" || seenInFlight.has(t.id)) && (t.thread ?? t.peerId) === threadId)
+    .filter(
+      (t) =>
+        t.status !== "done" && (t.status !== "failed" || seenInFlight.has(t.id)) && (t.thread ?? t.peerId) === threadId,
+    )
     .sort((a, b) => a.at - b.at);
 }
 
@@ -922,7 +931,11 @@ function pingUnread(): void {
   // `/peer` 被单独打开时管用 —— 否则同一件事会弹两条。
   const embedded = window.self !== window.top;
   const canNotify =
-    !embedded && document.hidden && notifyEnabled() && "Notification" in window && Notification.permission === "granted";
+    !embedded &&
+    document.hidden &&
+    notifyEnabled() &&
+    "Notification" in window &&
+    Notification.permission === "granted";
   for (const t of S.threads) {
     const prev = S.unreadSeen.get(t.nodeId) ?? 0;
     S.unreadSeen.set(t.nodeId, t.unread);
@@ -931,9 +944,14 @@ function pingUnread(): void {
     // 群里有人 @ 我：免打扰的群也照样提醒（Teams 的规矩），全局勿扰才挡。
     if ((t.muted && !t.mention && !t.urgent && !mentionsMe(t.last)) || S.view?.status?.config.dnd) continue;
     const last = t.last;
-    const body = last ? (last.text ?? (last.file ? tr("[文件] {p1}", { p1: last.file.name }) : tr("发来一条新消息"))) : "";
+    const body = last
+      ? (last.text ?? (last.file ? tr("[文件] {p1}", { p1: last.file.name }) : tr("发来一条新消息")))
+      : "";
     try {
-      const note = new Notification(tr("内网通 · {p1}", { p1: t.nickname }), { body: body.slice(0, 120), tag: t.nodeId });
+      const note = new Notification(tr("内网通 · {p1}", { p1: t.nickname }), {
+        body: body.slice(0, 120),
+        tag: t.nodeId,
+      });
       note.onclick = () => {
         window.focus();
         openThread(t.nodeId);
@@ -1026,7 +1044,10 @@ async function loadContacts(): Promise<void> {
 /** 一串消息的指纹：id + 回执状态。轮询拿回来跟上次一样就不必重画。 */
 function msgSig(): string {
   return S.msgs
-    .map((m) => `${m.id}:${m.ack?.status ?? ""}:${m.state ?? ""}:${m.recalled ? 1 : 0}:${(m.reactions ?? []).map((r) => r.emoji + r.who.length).join(",")}:${m.readBy?.length ?? 0}:${m.pinned ? 1 : 0}`)
+    .map(
+      (m) =>
+        `${m.id}:${m.ack?.status ?? ""}:${m.state ?? ""}:${m.recalled ? 1 : 0}:${(m.reactions ?? []).map((r) => r.emoji + r.who.length).join(",")}:${m.readBy?.length ?? 0}:${m.pinned ? 1 : 0}`,
+    )
     .join("|");
 }
 
@@ -1037,7 +1058,9 @@ async function loadMessages(id = S.thread): Promise<void> {
   if (!id) return;
   // 慢响应要能丢：手点得比网快时，A 的响应会在切到 B 之后才回来。
   const seq = ++msgSeq;
-  const data = await getJson<{ entries: Entry[] }>(`/api/peer/messages?peer=${encodeURIComponent(id)}&limit=${S.search || S.deepFor === id ? 2000 : 200}`).catch(() => null);
+  const data = await getJson<{ entries: Entry[] }>(
+    `/api/peer/messages?peer=${encodeURIComponent(id)}&limit=${S.search || S.deepFor === id ? 2000 : 200}`,
+  ).catch(() => null);
   // 拉不到就保持旧内容：一次超时不该把聊天清空
   if (!data || seq !== msgSeq || S.thread !== id) return;
   S.msgs = data.entries ?? [];
@@ -1055,71 +1078,20 @@ async function loadTransfers(): Promise<void> {
 
 // ---------------------------------------------------------------- 骨架渲染
 
-const BASE_PAGES: { id: Page; icon: string; label: string; color: string }[] = [
-  { id: "msg", icon: "msg", label: "消息", color: "var(--c-msg)" },
-  { id: "contacts", icon: "contacts", label: "联系人", color: "var(--c-contacts)" },
-  { id: "transfers", icon: "transfers", label: "传输", color: "var(--c-transfers)" },
-  { id: "me", icon: "me", label: "我", color: "var(--c-me)" },
-];
-
-/** D488：游戏页只在口令解锁后出现（解锁前 `PAGES` 里压根没有它）。 */
-const GAME_PAGE = { id: "game" as Page, icon: "game", label: "游戏", color: "var(--c-game)" };
-function gameUnlocked(): boolean {
-  return readFlag("peer.gameUnlocked");
-}
-function pages(): { id: Page; icon: string; label: string; color: string }[] {
-  return gameUnlocked() ? [...BASE_PAGES, GAME_PAGE] : BASE_PAGES;
-}
-
-let gamePanelInstance: GamePanel | null = null;
-function gameUI(): GamePanel {
-  gamePanelInstance ??= new GamePanel({
-    contacts: () =>
-      S.contacts.map((c) => ({
-        nodeId: c.nodeId,
-        nickname: c.nickname,
-        online: Boolean(S.view?.status?.online.find((p) => p.nodeId === c.nodeId)),
-      })),
-    groups: () => S.threads.filter((th) => th.group && !th.group.left).map((th) => ({ id: th.nodeId, name: th.nickname })),
+/** 游戏页的接线都在 game-page.ts：导航项、口令解锁、牌桌与邀请卡（D488 / D490）。 */
+let gamePageInstance: GamePage | null = null;
+function gamePage(): GamePage {
+  return (gamePageInstance ??= new GamePage({
+    ui: { shell: modalShell, input: inputEl, btn: btnEl, close: closeLayer },
+    contacts: () => gameContacts(S.contacts, S.view?.status?.online),
+    groups: () => gameGroups(S.threads),
     nameOf: (id) => nameOf(id),
     toast: (msg) => toast(msg),
-    openGame: () => go("game"),
-  });
-  return gamePanelInstance;
-}
-
-/** 「我 → 更新公告」 2 秒内连点 5 次：解锁游戏页（D488，入口不在任何列表里）。 */
-let secretTaps: number[] = [];
-function secretTap(): void {
-  const now = Date.now();
-  secretTaps = secretTaps.filter((t) => now - t < 2000);
-  secretTaps.push(now);
-  if (secretTaps.length < 5) return;
-  secretTaps = [];
-  if (gameUnlocked()) {
-    go("game");
-    return;
-  }
-  const ui = modalShell(tr("口令"));
-  const input = inputEl(tr("口令"));
-  ui.body.append(input);
-  const submit = (): void => {
-    if (input.value.trim() !== "tcyqm") {
-      toast(tr("口令不对"));
-      return;
-    }
-    writeFlag("peer.gameUnlocked", true);
-    closeLayer();
-    toast(tr("游戏页已经解锁"));
-    renderAll();
-    go("game");
-  };
-  input.addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter") submit();
-  });
-  ui.foot.append(btnEl(tr("确定"), "btn pri", submit));
-  ui.mount();
-  input.focus();
+    goGame: () => go("game"),
+    renderAll: () => renderAll(),
+    unlocked: () => readFlag("peer.gameUnlocked"),
+    unlock: () => writeFlag("peer.gameUnlocked", true),
+  }));
 }
 
 /** 折叠 / 展开会话列表：折叠后 `paintList` 不进 DOM，主区吃掉整块宽度（同一个 data-nolist）。 */
@@ -1227,7 +1199,14 @@ function renderHint(): void {
   }
   hintEl.classList.add("on");
   if (!up) {
-    hintEl.append(ic("alert"), h("span", "grow", S.view?.enabled ? S.view.reason || tr("内网通正在启动") : tr("内网通没在运行（PI_PEER=0 或者还没构建）")));
+    hintEl.append(
+      ic("alert"),
+      h(
+        "span",
+        "grow",
+        S.view?.enabled ? S.view.reason || tr("内网通正在启动") : tr("内网通没在运行（PI_PEER=0 或者还没构建）"),
+      ),
+    );
     const retry = h("button", "btn", tr("重试"));
     retry.type = "button";
     retry.addEventListener("click", () => void retryPeer());
@@ -1246,7 +1225,7 @@ function renderHint(): void {
 
 function renderRail(): void {
   railEl.replaceChildren();
-  for (const p of pages()) {
+  for (const p of gamePage().pages()) {
     const b = h("button", S.page === p.id ? "on" : "");
     b.type = "button";
     b.title = tr(p.label);
@@ -1260,7 +1239,7 @@ function renderRail(): void {
 
 function renderMobnav(): void {
   mobEl.replaceChildren();
-  for (const p of pages()) {
+  for (const p of gamePage().pages()) {
     const b = h("button", S.page === p.id ? "on" : "");
     b.type = "button";
     b.style.setProperty("--c", p.color);
@@ -1715,12 +1694,7 @@ function renderMain(): void {
 }
 
 function paintMain(): void {
-  if (S.page === "game") {
-    gameUI().setActive(true);
-    gameUI().mount(mainEl);
-    return;
-  }
-  gameUI().setActive(false);
+  if (gamePage().paint(S.page, mainEl)) return;
   mainEl.replaceChildren();
   if (S.page === "msg") {
     renderChat();
@@ -1787,9 +1761,7 @@ function renderChat(): void {
     textInput = null;
     composeEl = null;
     composeFor = "";
-    mainEl.append(
-      emptyState("msg", tr("选一个会话"), tr("左边挑一个人；还没有人就在「联系人」里加一个地址")),
-    );
+    mainEl.append(emptyState("msg", tr("选一个会话"), tr("左边挑一个人；还没有人就在「联系人」里加一个地址")));
     return;
   }
   const head = h("div", "head");
@@ -1802,10 +1774,10 @@ function renderChat(): void {
       ? tr("你已退出这个群")
       : tr("{p1} 位成员 · {p2} 人在线", { p1: String(t.group.members.length), p2: String(groupOnline(t)) })
     : t.typing
-    ? tr("对方正在输入…")
-    : t.online
-      ? (t.status === "away" ? tr("离开") : tr("在线")) + " · " + (t.hostname || "")
-      : tr("离线");
+      ? tr("对方正在输入…")
+      : t.online
+        ? (t.status === "away" ? tr("离开") : tr("在线")) + " · " + (t.hostname || "")
+        : tr("离线");
   const sub = h("div", `s${t.typing ? " typing" : ""}`, subText);
   title.append(name, sub);
   head.append(title, h("div", "grow"));
@@ -2020,7 +1992,14 @@ function stepHit(dir: number): void {
 }
 
 document.addEventListener("keydown", (ev) => {
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f" && S.page === "msg" && S.thread) {
+  if (
+    (ev.ctrlKey || ev.metaKey) &&
+    !ev.shiftKey &&
+    !ev.altKey &&
+    ev.key.toLowerCase() === "f" &&
+    S.page === "msg" &&
+    S.thread
+  ) {
     ev.preventDefault();
     openSearch();
   }
@@ -2276,7 +2255,10 @@ function forwardModal(entries: Entry[]): void {
   scrim.addEventListener("click", closeLayer);
   const modal = h("div", "modal fwd");
   const head = h("header");
-  head.append(h("strong", "", tr("转发 {p1} 条", { p1: String(list.length) })), iconBtn("close", tr("关掉"), closeLayer));
+  head.append(
+    h("strong", "", tr("转发 {p1} 条", { p1: String(list.length) })),
+    iconBtn("close", tr("关掉"), closeLayer),
+  );
   const body = h("div", "body");
   const filter = inputEl(tr("搜联系人"));
   const ul = h("div", "fwd-list");
@@ -2284,7 +2266,8 @@ function forwardModal(entries: Entry[]): void {
   const people = new Map<string, { nodeId: string; nickname: string; online: boolean }>();
   for (const th of S.threads) people.set(th.nodeId, { nodeId: th.nodeId, nickname: th.nickname, online: th.online });
   for (const c of S.contacts) {
-    if (!people.has(c.nodeId) && (c.friend || c.quick)) people.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
+    if (!people.has(c.nodeId) && (c.friend || c.quick))
+      people.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
   }
   const goBtn = h("button", "btn pri", tr("发送")) as HTMLButtonElement;
   const paint = (): void => {
@@ -2294,7 +2277,11 @@ function forwardModal(entries: Entry[]): void {
       if (q && !p.nickname.toLowerCase().includes(q) && !p.nodeId.startsWith(q)) continue;
       const row = h("button", `fwd-row${chosen.has(p.nodeId) ? " on" : ""}`) as HTMLButtonElement;
       row.type = "button";
-      row.append(avatar(p.nickname, p.nodeId, p.online, undefined, false), h("span", "nm", p.nickname), h("span", "ck"));
+      row.append(
+        avatar(p.nickname, p.nodeId, p.online, undefined, false),
+        h("span", "nm", p.nickname),
+        h("span", "ck"),
+      );
       row.addEventListener("click", () => {
         if (chosen.has(p.nodeId)) chosen.delete(p.nodeId);
         else chosen.add(p.nodeId);
@@ -2353,7 +2340,10 @@ function openViewer(e: Entry): void {
     name: m.file?.name ?? "",
     entryId: m.id,
   }));
-  const index = Math.max(0, pics.findIndex((m) => m.id === e.id));
+  const index = Math.max(
+    0,
+    pics.findIndex((m) => m.id === e.id),
+  );
   closeLayer();
   const t = threadOf(S.thread);
   const v = imageViewer({
@@ -2445,7 +2435,10 @@ function noteCard(e: Entry, t: Thread, mine: boolean): HTMLElement {
   const card = h("div", `ncard${e.state === "failed" ? " failed" : ""}${note.accepted ? " accepted" : ""}`);
   const top = h("div", "ntop");
   const chips = h("div", "nchips");
-  chips.append(h("span", "nchip", NOTE_KIND_TEXT[note.kind] ?? note.kind), h("span", "nchip st", NOTE_STATUS_TEXT[note.status] ?? note.status));
+  chips.append(
+    h("span", "nchip", NOTE_KIND_TEXT[note.kind] ?? note.kind),
+    h("span", "nchip st", NOTE_STATUS_TEXT[note.status] ?? note.status),
+  );
   top.append(h("div", "ntitle", note.title || tr("未命名")), chips);
   card.append(top);
   const brief = plainText(note.body).trim();
@@ -2505,7 +2498,10 @@ async function acceptNote(e: Entry, t: Thread, btn: HTMLButtonElement): Promise<
   const label = btn.textContent;
   btn.textContent = tr("接受中…");
   try {
-    const res = await postJson<{ ok: boolean; noteId: string; warning?: string }>("/api/peer/note/accept", { peer: t.nodeId, id: e.id });
+    const res = await postJson<{ ok: boolean; noteId: string; warning?: string }>("/api/peer/note/accept", {
+      peer: t.nodeId,
+      id: e.id,
+    });
     if (e.note) e.note.accepted = { noteId: res.noteId, at: Date.now() };
     // 轮询可能已经把 S.msgs 换成新数组（签名没变就不重画），手里这个 e 可能是旧对象：按 id 再标一次。
     const cur = S.msgs.find((x) => x.id === e.id);
@@ -2563,11 +2559,15 @@ function showNotePeek(e: Entry, t: Thread): void {
     for (const shot of shots) gallery.append(shotThumb(shot));
     modal.append(gallery);
   }
-  const from = h("div", "note-from", tr("来自 {p1} · {p2} · {p3}", {
-    p1: nameOf(e.from.nodeId, e.from.nickname),
-    p2: e.from.hostname || t.hostname,
-    p3: `${fmtDate(e.at)} ${clock(e.at)}`,
-  }));
+  const from = h(
+    "div",
+    "note-from",
+    tr("来自 {p1} · {p2} · {p3}", {
+      p1: nameOf(e.from.nodeId, e.from.nickname),
+      p2: e.from.hostname || t.hostname,
+      p3: `${fmtDate(e.at)} ${clock(e.at)}`,
+    }),
+  );
   modal.append(from);
   layerEl.append(scrim, modal);
   scrim.addEventListener("click", close);
@@ -2585,9 +2585,13 @@ function openGhDetail(kind: "pull" | "issue", repo: string, number: number): voi
   const scrim = h("div", "scrim");
   const modal = h("div", "modal ghdetail");
   const head = h("header");
-  head.append(h("strong", "nm", `${repo}#${number}`), iconBtn("close", tr("关闭"), () => closeLayer()));
+  head.append(
+    h("strong", "nm", `${repo}#${number}`),
+    iconBtn("close", tr("关闭"), () => closeLayer()),
+  );
   const body = h("div", "body");
-  const loading = (what: "PR" | "issue"): HTMLElement => h("div", "ghp-empty", what === "PR" ? tr("正在读 PR…") : tr("正在读 issue…"));
+  const loading = (what: "PR" | "issue"): HTMLElement =>
+    h("div", "ghp-empty", what === "PR" ? tr("正在读 PR…") : tr("正在读 issue…"));
   body.append(loading(kind === "pull" ? "PR" : "issue"));
   // ESC 由全局那一层管（`layerEl` 里有东西就关掉），这儿不另装监听。
   modal.append(head, body);
@@ -2724,7 +2728,11 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   // 撤回（P3）：原气泡换成一整行灰条，原文不再显示（文件里还在，见 D299）。
   if (e.kind === "sys") return sysTip(e);
   if (e.recalled) {
-    return h("div", "graytip", mine ? tr("你撤回了一条消息") : tr("{p1} 撤回了一条消息", { p1: nameOf(e.from.nodeId, e.from.nickname) }));
+    return h(
+      "div",
+      "graytip",
+      mine ? tr("你撤回了一条消息") : tr("{p1} 撤回了一条消息", { p1: nameOf(e.from.nodeId, e.from.nickname) }),
+    );
   }
   const msg = h("div", `msg${mine ? " mine" : ""}${e.announce ? " announce" : ""}`);
   msg.dataset.id = e.id;
@@ -2743,15 +2751,12 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   }
   if (e.replyTo) box.append(quoteBlock(e.replyTo));
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
-  const fromPublisher = Boolean(
-    t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner),
-  );
+  const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
   if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
   } else if (e.game) {
-    // D490：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
-    box.append(gameUI().inviteCard(e.game, who, mine));
+    box.append(gamePage().inviteCard(e.game, who, mine));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
@@ -2911,7 +2916,8 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
   }
   if (e.text) items.push({ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "") });
   items.push({ label: tr("引用"), icon: "quote", run: () => startReply(e) });
-  if (t.group && !t.group.left) items.push({ label: tr("回复话题"), icon: "msg", run: () => openTopic(e.topic ?? e.id) });
+  if (t.group && !t.group.left)
+    items.push({ label: tr("回复话题"), icon: "msg", run: () => openTopic(e.topic ?? e.id) });
   if (canForward(e)) items.push({ label: tr("转发"), icon: "forward", run: () => forwardModal([e]) });
   items.push({ label: tr("多选"), icon: "select", run: () => startPick(e) });
   items.push({ label: e.pinned ? tr("取消固定") : tr("固定"), icon: "pin", run: () => void pinMessage(e, !e.pinned) });
@@ -2979,9 +2985,7 @@ function inTopic(e: Entry): boolean {
 }
 
 function topicReplies(rootId: string): Entry[] {
-  return S.msgs.filter(
-    (x) => x.topic === rootId && (x.kind === "text" || x.kind === "file" || x.kind === "note"),
-  );
+  return S.msgs.filter((x) => x.topic === rootId && (x.kind === "text" || x.kind === "file" || x.kind === "note"));
 }
 
 /** 话题第一条下面那行「3 条回复 · 小王 14:20」。 */
@@ -3049,7 +3053,11 @@ function topicPane(t: Thread): HTMLElement | null {
   }
   const pane = h("div", "topic-pane");
   const head = h("div", "topic-head");
-  head.append(h("span", "tt", tr("话题")), h("span", "grow"), iconBtn("close", tr("关闭话题"), () => closeTopic()));
+  head.append(
+    h("span", "tt", tr("话题")),
+    h("span", "grow"),
+    iconBtn("close", tr("关闭话题"), () => closeTopic()),
+  );
   const list = h("div", "topic-list");
   list.append(entryNode(root, t, true));
   const replies = topicReplies(root.id);
@@ -3139,7 +3147,11 @@ function pinBar(): HTMLElement | null {
   };
   for (const e of pinsOpen ? pins : pins.slice(0, 1)) bar.append(row(e));
   if (pins.length > 1) {
-    const more = h("button", "link pin-more", pinsOpen ? tr("收起") : tr("还有 {p1} 条固定消息", { p1: String(pins.length - 1) }));
+    const more = h(
+      "button",
+      "link pin-more",
+      pinsOpen ? tr("收起") : tr("还有 {p1} 条固定消息", { p1: String(pins.length - 1) }),
+    );
     more.type = "button";
     more.addEventListener("click", () => {
       pinsOpen = !pinsOpen;
@@ -3172,7 +3184,11 @@ function mentionMenu(anchor: HTMLElement, t: Thread): void {
   };
   openMenu(r.left, r.top - 8, [
     { label: tr(MENTION_ALL), icon: "group", run: () => insert(tr(MENTION_ALL)) },
-    ...others.map((m) => ({ label: nameOf(m.nodeId, m.nickname), icon: "at", run: () => insert(`@${m.nickname || nameOf(m.nodeId)}`) })),
+    ...others.map((m) => ({
+      label: nameOf(m.nodeId, m.nickname),
+      icon: "at",
+      run: () => insert(`@${m.nickname || nameOf(m.nodeId)}`),
+    })),
   ]);
 }
 
@@ -3275,10 +3291,10 @@ function announceCard(e: Entry, a: NonNullable<Entry["announce"]>): HTMLElement 
     h("div", "an-how", canHot ? tr("怎么更新：设置 → 工具 → 热部署") : tr("怎么更新：{p1}", { p1: MANUAL_UPDATE })),
   );
   const acts = h("div", "an-acts");
-  acts.append(btnEl(tr("打开更新日志"), "btn", () => window.open(UPDATE_LOG_URL, "_blank", "noopener")));
+  acts.append(btnEl(tr("打开更新日志"), "btn", () => openExternal(UPDATE_LOG_URL)));
   // 热部署能在这台机器上用，才给那颗入口；文案里已经提醒过它会切断正在跑的会话（D451）。
   if (canHot) {
-    acts.append(btnEl(tr("打开热部署"), "btn", () => window.open(UPDATE_TOOLS_URL, "_blank", "noopener")));
+    acts.append(btnEl(tr("打开热部署"), "btn", () => openExternal(UPDATE_TOOLS_URL)));
   }
   card.append(acts);
   return card;
@@ -3306,7 +3322,10 @@ async function postGroup(body: Record<string, unknown>): Promise<{ group?: { id:
   return data;
 }
 
-function modalShell(title: string, cls = "modal"): { modal: HTMLElement; body: HTMLElement; foot: HTMLElement; mount: () => void } {
+function modalShell(
+  title: string,
+  cls = "modal",
+): { modal: HTMLElement; body: HTMLElement; foot: HTMLElement; mount: () => void } {
   closeLayer();
   const scrim = h("div", "scrim");
   scrim.addEventListener("click", closeLayer);
@@ -3351,7 +3370,9 @@ function groupModal(opts: { preset?: string[]; groupId?: string }): void {
   const goBtn = btnEl("", "btn pri", () => void go());
   const paintGo = (): void => {
     goBtn.disabled = !chosen.size;
-    goBtn.textContent = existing ? tr("添加 {p1} 人", { p1: String(chosen.size) }) : tr("建群（{p1} 人）", { p1: String(chosen.size + 1) });
+    goBtn.textContent = existing
+      ? tr("添加 {p1} 人", { p1: String(chosen.size) })
+      : tr("建群（{p1} 人）", { p1: String(chosen.size + 1) });
   };
   const paintList = (): void => {
     const q = filter.value.trim().toLowerCase();
@@ -3368,7 +3389,12 @@ function groupModal(opts: { preset?: string[]; groupId?: string }): void {
         else chosen.delete(c.nodeId);
         paintGo();
       });
-      row.append(box, avatar(c.nickname, c.nodeId, c.online, undefined, false), h("span", "nm", c.nickname), h("span", "sub", c.online ? tr("在线") : tr("离线")));
+      row.append(
+        box,
+        avatar(c.nickname, c.nodeId, c.online, undefined, false),
+        h("span", "nm", c.nickname),
+        h("span", "sub", c.online ? tr("在线") : tr("离线")),
+      );
       list.append(row);
     }
   };
@@ -3383,7 +3409,9 @@ function groupModal(opts: { preset?: string[]; groupId?: string }): void {
         renderAll();
         return;
       }
-      const auto = [S.view?.status?.nickname || tr("我"), ...[...chosen].map((id) => nameOf(id))].slice(0, 4).join(tr("、"));
+      const auto = [S.view?.status?.nickname || tr("我"), ...[...chosen].map((id) => nameOf(id))]
+        .slice(0, 4)
+        .join(tr("、"));
       const data = await postGroup({ action: "create", name: nameInput.value.trim() || auto, members: [...chosen] });
       closeLayer();
       if (data.group) openThread(data.group.id);
@@ -3394,7 +3422,11 @@ function groupModal(opts: { preset?: string[]; groupId?: string }): void {
     }
   };
   filter.addEventListener("input", paintList);
-  ui.body.append(filter, list, h("p", "note", tr("群消息由发送方逐个投给每位成员；离线的人上线后补发（最多 24 小时）。")));
+  ui.body.append(
+    filter,
+    list,
+    h("p", "note", tr("群消息由发送方逐个投给每位成员；离线的人上线后补发（最多 24 小时）。")),
+  );
   ui.foot.append(btnEl(tr("取消"), "btn", closeLayer), goBtn);
   ui.mount();
   paintList();
@@ -3414,7 +3446,10 @@ function membersModal(t: Thread): void {
     const live = me || online.has(m.nodeId);
     const row = h("div", "group-row");
     const name = nameOf(m.nodeId, m.nickname);
-    row.append(avatar(name, m.nodeId, live, undefined, !me), h("span", "nm", me ? tr("{p1}（我）", { p1: name }) : name));
+    row.append(
+      avatar(name, m.nodeId, live, undefined, !me),
+      h("span", "nm", me ? tr("{p1}（我）", { p1: name }) : name),
+    );
     if (m.nodeId === g.owner) row.append(h("span", "pill", tr("群主")));
     row.append(h("span", "sub", live ? tr("在线") : tr("离线")));
     if (!me) {
@@ -3462,7 +3497,10 @@ function groupNameModal(t: Thread): void {
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") void run();
   });
-  ui.foot.append(btnEl(tr("取消"), "btn", closeLayer), btnEl(tr("保存"), "btn pri", () => void run()));
+  ui.foot.append(
+    btnEl(tr("取消"), "btn", closeLayer),
+    btnEl(tr("保存"), "btn pri", () => void run()),
+  );
   ui.mount();
   window.setTimeout(() => input.focus({ preventScroll: true }), 0);
 }
@@ -3580,7 +3618,10 @@ function fileCard(e: Entry, mine: boolean): HTMLElement {
     const done = status === "delivered" || status === "sent";
     foot.append(h("span", "", done ? tr("已送达") : status === "sending" ? tr("发送中…") : tr("发送失败")));
     if (done) {
-      acts.append(actBtn(tr("预览"), () => previewEntry(e)), actBtn(tr("打开所在位置"), () => void revealFile(e)));
+      acts.append(
+        actBtn(tr("预览"), () => previewEntry(e)),
+        actBtn(tr("打开所在位置"), () => void revealFile(e)),
+      );
     } else if (status === "failed") {
       acts.append(actBtn(tr("重发"), () => void resend(e)));
     } else {
@@ -3593,7 +3634,11 @@ function fileCard(e: Entry, mine: boolean): HTMLElement {
     dl.download = f.name;
     dl.rel = "noopener";
     dl.addEventListener("click", (ev) => ev.stopPropagation());
-    acts.append(actBtn(tr("预览"), () => previewEntry(e)), dl, actBtn(tr("打开所在位置"), () => void revealFile(e)));
+    acts.append(
+      actBtn(tr("预览"), () => previewEntry(e)),
+      dl,
+      actBtn(tr("打开所在位置"), () => void revealFile(e)),
+    );
   }
   foot.append(acts);
   body.append(foot);
@@ -3711,7 +3756,8 @@ async function revealFile(e: Entry): Promise<void> {
 }
 
 /** 文本类后缀：这些即使 mime 是 application/octet-stream 也当文本预览。 */
-const TEXT_EXT = /\.(md|markdown|txt|log|json|ya?ml|toml|ini|csv|ts|tsx|js|jsx|mjs|css|html?|xml|py|go|rs|java|c|h|cpp|sh|bash|zsh|bat|ps1|diff|patch|sql|conf|env)$/i;
+const TEXT_EXT =
+  /\.(md|markdown|txt|log|json|ya?ml|toml|ini|csv|ts|tsx|js|jsx|mjs|css|html?|xml|py|go|rs|java|c|h|cpp|sh|bash|zsh|bat|ps1|diff|patch|sql|conf|env)$/i;
 
 /**
  * 预览弹窗（D302）。**不再借主界面的预览面板**：那个要一个打开的会话、还会把内网通弹层关掉，
@@ -3792,7 +3838,8 @@ async function openSheetWindow(src: PreviewSrc): Promise<void> {
     loadMeta: () => postJson("/api/sheet/meta", { token }),
     fetchWindow: (sheet, r0, r1, c0, c1) => postJson("/api/sheet/window", { token, sheet, r0, r1, c0, c1 }),
     findSheet: (sheet, q) => postJson("/api/sheet/find", { token, sheet, q }),
-    mediaUrl: (sheet, id) => `/api/sheet/media?token=${encodeURIComponent(token)}&sheet=${encodeURIComponent(sheet)}&id=${encodeURIComponent(id)}`,
+    mediaUrl: (sheet, id) =>
+      `/api/sheet/media?token=${encodeURIComponent(token)}&sheet=${encodeURIComponent(sheet)}&id=${encodeURIComponent(id)}`,
     saveSheet: (sheet, ops) => postJson("/api/sheet/edit", { token, sheet, ops }),
     saveStruct: (sheet, op) => postJson("/api/sheet/struct", { token, sheet, op }),
     page: { token },
@@ -3832,7 +3879,13 @@ const MAX_PREVIEW_TEXT = 2 * 1024 * 1024;
 function kindOf(src: PreviewSrc): PreviewKind {
   const n = src.name.toLowerCase();
   const m = (src.mime || "").toLowerCase();
-  if (n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".xhtml") || m.startsWith("text/html") || m === "application/xhtml+xml") {
+  if (
+    n.endsWith(".html") ||
+    n.endsWith(".htm") ||
+    n.endsWith(".xhtml") ||
+    m.startsWith("text/html") ||
+    m === "application/xhtml+xml"
+  ) {
     return "html";
   }
   if (m.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(n)) return "image";
@@ -3996,7 +4049,9 @@ async function fillPreview(body: HTMLElement, src: PreviewSrc): Promise<void> {
     if (text === null) return;
     const doc = h("div", "md-doc");
     // 相对路径的图和链接指向发送方机器，这里一概不取；点路径仍旧复制走。
-    doc.append(renderMarkdown(text, { doc: true, tables: true, imageSrc: () => null, openPath: (path) => void copyPath(path) }));
+    doc.append(
+      renderMarkdown(text, { doc: true, tables: true, imageSrc: () => null, openPath: (path) => void copyPath(path) }),
+    );
     body.append(doc);
     return;
   }
@@ -4059,7 +4114,10 @@ function paintReplyBar(): void {
   if (!r) return;
   const bar = h("div", "replybar");
   const who = r.from.nodeId === S.view?.status?.nodeId ? tr("我") : nameOf(r.from.nodeId, r.from.nickname);
-  bar.append(h("span", "who", tr("回复 {p1}", { p1: who })), h("span", "ex", (r.text ?? r.file?.name ?? "").slice(0, 120)));
+  bar.append(
+    h("span", "who", tr("回复 {p1}", { p1: who })),
+    h("span", "ex", (r.text ?? r.file?.name ?? "").slice(0, 120)),
+  );
   bar.append(
     iconBtn("close", tr("取消引用"), () => {
       S.replyTo = null;
@@ -4152,7 +4210,9 @@ function composeBox(t: Thread): HTMLElement {
   const btn = h("button", "send", tr("发送"));
   btn.type = "button";
   btn.addEventListener("click", () => void send());
-  const at = t.group ? iconBtn("at", tr("提到某人（@）"), (ev) => mentionMenu(ev.currentTarget as HTMLElement, t)) : null;
+  const at = t.group
+    ? iconBtn("at", tr("提到某人（@）"), (ev) => mentionMenu(ev.currentTarget as HTMLElement, t))
+    : null;
   at?.addEventListener("mousedown", (ev) => ev.preventDefault());
   bar2.append(smile, ...(at ? [at] : []), attach, prioButton(t.nodeId), hint, btn);
   box.append(trayHost, toolbar, body, bar2);
@@ -4185,9 +4245,12 @@ function composeBox(t: Thread): HTMLElement {
       if (!files.length) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const stamp = new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).replace(/:/g, "-");
+      const stamp = new Date()
+        .toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        .replace(/:/g, "-");
       // 截图在剪贴板里叫 image.png：换成带时间的名字，对方收到能分得清。
-      for (const f of files) stageBlob(/^image\.\w+$/i.test(f.name) || !f.name ? tr("截图 {p1}.png", { p1: stamp }) : f.name, f);
+      for (const f of files)
+        stageBlob(/^image\.\w+$/i.test(f.name) || !f.name ? tr("截图 {p1}.png", { p1: stamp }) : f.name, f);
     },
     true,
   );
@@ -4230,14 +4293,23 @@ async function buildMixedParts(id: string, html: string, files: Staged[]): Promi
         parts.push(item.uploaded);
         continue;
       }
-      const response = await fetch(`/api/peer/upload/mixed?peer=${encodeURIComponent(id)}&name=${encodeURIComponent(part.name)}`, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: part.blob,
-      });
-      const uploaded = (await response.json().catch(() => ({}))) as { kind?: string; fileId?: string; file?: unknown; error?: string };
+      const response = await fetch(
+        `/api/peer/upload/mixed?peer=${encodeURIComponent(id)}&name=${encodeURIComponent(part.name)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: part.blob,
+        },
+      );
+      const uploaded = (await response.json().catch(() => ({}))) as {
+        kind?: string;
+        fileId?: string;
+        file?: unknown;
+        error?: string;
+      };
       if (!response.ok) throw new Error(uploaded.error ?? `HTTP ${response.status}`);
-      if (uploaded.kind !== "file" || typeof uploaded.fileId !== "string" || !uploaded.fileId) throw new Error(tr("附件上传结果不对"));
+      if (uploaded.kind !== "file" || typeof uploaded.fileId !== "string" || !uploaded.fileId)
+        throw new Error(tr("附件上传结果不对"));
       if (item) item.uploaded = uploaded;
       parts.push(uploaded);
     }
@@ -4266,9 +4338,16 @@ async function send(): Promise<void> {
   try {
     if (mixed) {
       const parts = await buildMixedParts(id, html, files);
-      const replyTo = reply ? { id: reply.id, from: nameOf(reply.from.nodeId, reply.from.nickname), excerpt: excerptOf(reply) } : undefined;
+      const replyTo = reply
+        ? { id: reply.id, from: nameOf(reply.from.nodeId, reply.from.nickname), excerpt: excerptOf(reply) }
+        : undefined;
       const priority = composePrio.get(id);
-      await postJson("/api/peer/send/mixed", { peer: id, parts, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
+      await postJson("/api/peer/send/mixed", {
+        peer: id,
+        parts,
+        ...(replyTo ? { replyTo } : {}),
+        ...(priority ? { priority } : {}),
+      });
       for (const item of files) unstage(id, item.key);
       window.clearTimeout(draftTimer);
       ed.setHtml("");
@@ -4618,7 +4697,11 @@ function renderContactDetail(): void {
   mainEl.append(detail);
 }
 
-async function friendAction(peer: string, action: "request" | "quick" | "accept" | "favorite" | "remove", on?: boolean): Promise<void> {
+async function friendAction(
+  peer: string,
+  action: "request" | "quick" | "accept" | "favorite" | "remove",
+  on?: boolean,
+): Promise<void> {
   try {
     await postJson("/api/peer/friend", { peer, action, on });
     await loadContacts();
@@ -4670,9 +4753,7 @@ function renderTransferDetail(): void {
     h(
       "div",
       "sub",
-      (t.direction === "out" ? tr("发给") : tr("收自")) +
-        " " +
-        (contactOf(t.peerId)?.nickname ?? t.peerId.slice(0, 8)),
+      (t.direction === "out" ? tr("发给") : tr("收自")) + " " + (contactOf(t.peerId)?.nickname ?? t.peerId.slice(0, 8)),
     ),
   );
   hero.append(box, tt);
@@ -4685,7 +4766,9 @@ function renderTransferDetail(): void {
     prog.append(fill);
     detail.append(prog);
     const rate = speedOf(t);
-    detail.append(h("div", "note", `${pct}% · ${sizeOf(t.bytes)} / ${sizeOf(t.size)}` + (rate && rate !== "—" ? ` · ${rate}` : "")));
+    detail.append(
+      h("div", "note", `${pct}% · ${sizeOf(t.bytes)} / ${sizeOf(t.size)}` + (rate && rate !== "—" ? ` · ${rate}` : "")),
+    );
   }
 
   const card = h("div", "card");
@@ -4887,13 +4970,7 @@ function renderMe(): void {
     const who = h("div", "me-who");
     who.append(h("div", "me-name", st.nickname));
     const chips = h("div", "me-chips");
-    chips.append(
-      h(
-        "span",
-        `me-chip${st.config.hidden ? "" : " on"}`,
-        st.config.hidden ? tr("隐身") : tr("在线"),
-      ),
-    );
+    chips.append(h("span", `me-chip${st.config.hidden ? "" : " on"}`, st.config.hidden ? tr("隐身") : tr("在线")));
     if (st.config.dnd) chips.append(h("span", "me-chip warn", tr("免打扰")));
     who.append(chips, h("div", "me-host", `${st.hostname} · :${st.port}`));
     hero.append(avBtn, who);
@@ -5097,8 +5174,18 @@ function renderMe(): void {
     card.append(
       toggle(tr("隐身"), tr("别人看不到你，但消息照收"), st.config.hidden, (on) => void setConfig({ hidden: on })),
       toggle(tr("免打扰"), tr("新消息不弹提醒，消息照收"), st.config.dnd, (on) => void setConfig({ dnd: on })),
-      toggle(tr("暂停收文件"), tr("别人发来的文件会被拒收，消息不受影响"), st.config.pauseFiles, (on) => void setConfig({ pauseFiles: on })),
-      toggle(tr("桌面通知"), tr("页面不在前面时弹系统通知（需要浏览器授权）"), notifyEnabled(), (on) => void setNotify(on)),
+      toggle(
+        tr("暂停收文件"),
+        tr("别人发来的文件会被拒收，消息不受影响"),
+        st.config.pauseFiles,
+        (on) => void setConfig({ pauseFiles: on }),
+      ),
+      toggle(
+        tr("桌面通知"),
+        tr("页面不在前面时弹系统通知（需要浏览器授权）"),
+        notifyEnabled(),
+        (on) => void setNotify(on),
+      ),
     );
     wrap.append(card, h("div", "note me-hint", tr("桌面通知要浏览器授权；页面在前台时不会弹系统通知。")));
     return wrap;
@@ -5108,7 +5195,7 @@ function renderMe(): void {
   const sectionUpdates = (): HTMLElement => {
     const wrap = h("div", "me-sec");
     const head = meHead(tr("更新公告"), tr("局域网里同一个仓库的机器会进这个只读群"));
-    head.addEventListener("click", secretTap);
+    head.addEventListener("click", () => gamePage().secretTap());
     wrap.append(head);
     wrap.append(updatesCard());
     return wrap;
@@ -5312,7 +5399,13 @@ function updatesCard(): HTMLElement {
     h("span", "k", tr("状态")),
     h("span", "v", updatesStateText(u)),
     h("span", "k", tr("上次播报")),
-    h("span", "v", u.lastCommit ? `${u.lastCommit.slice(0, 7)} · ${fmtDate(u.lastAnnouncedAt)} ${clock(u.lastAnnouncedAt)}` : tr("还没播报过")),
+    h(
+      "span",
+      "v",
+      u.lastCommit
+        ? `${u.lastCommit.slice(0, 7)} · ${fmtDate(u.lastAnnouncedAt)} ${clock(u.lastAnnouncedAt)}`
+        : tr("还没播报过"),
+    ),
   );
   card.append(kv);
   card.append(
@@ -5332,12 +5425,18 @@ function updatesCard(): HTMLElement {
     const join = btnEl(tr("重新加入更新组"), "btn", () => void rejoinUpdates());
     acts.append(join);
   }
-  const logs = btnEl(tr("打开更新日志"), "btn", () => window.open(UPDATE_LOG_URL, "_blank", "noopener"));
+  const logs = btnEl(tr("打开更新日志"), "btn", () => openExternal(UPDATE_LOG_URL));
   acts.append(logs);
   card.append(acts);
   if (u.lastError) card.append(h("div", "note bad", u.lastError));
   card.append(
-    h("div", "note", u.hotdeploy ? tr("本机有热部署入口，公告卡片会优先引导走那条路。") : tr("本机没有热部署入口，公告卡片会给 git pull && npm install && npm start。")),
+    h(
+      "div",
+      "note",
+      u.hotdeploy
+        ? tr("本机有热部署入口，公告卡片会优先引导走那条路。")
+        : tr("本机没有热部署入口，公告卡片会给 git pull && npm install && npm start。"),
+    ),
   );
   return card;
 }
@@ -5359,7 +5458,10 @@ async function checkUpdates(): Promise<void> {
   try {
     S.updates = normalizeUpdates(await postJson<Partial<UpdatesView>>("/api/updates/check", {}));
     // 先算好文案再 renderAll：渲染万一抛错，用户至少还能看到「检查失败」的原因（评审 #16）。
-    const first = S.updates.lastError.split("\n").find((line) => line.trim())?.slice(0, 120);
+    const first = S.updates.lastError
+      .split("\n")
+      .find((line) => line.trim())
+      ?.slice(0, 120);
     renderAll();
     toast(first ? tr("检查失败：{p1}", { p1: first }) : tr("检查完了"));
   } catch (err) {
@@ -5383,7 +5485,12 @@ function toggle(name: string, sub: string, on: boolean, run: (on: boolean) => vo
   return row;
 }
 
-async function setConfig(patch: { hidden?: boolean; dnd?: boolean; pauseFiles?: boolean; avatar?: string }): Promise<boolean> {
+async function setConfig(patch: {
+  hidden?: boolean;
+  dnd?: boolean;
+  pauseFiles?: boolean;
+  avatar?: string;
+}): Promise<boolean> {
   try {
     await postJson("/api/peer/config", patch);
     await loadStatus();
@@ -5465,7 +5572,12 @@ function openMenu(
   layerEl.append(scrim, menu);
   // 点在 (x, y) 上 = 一根零高的锚点，贴它下面开（gap 0），下面放不下才翻上去。
   const size = { w: menu.offsetWidth, h: menu.offsetHeight };
-  const at = placeMenu({ left: x, top: y, bottom: y }, size, { w: window.innerWidth, h: window.innerHeight }, { gap: 0 });
+  const at = placeMenu(
+    { left: x, top: y, bottom: y },
+    size,
+    { w: window.innerWidth, h: window.innerHeight },
+    { gap: 0 },
+  );
   menu.style.left = `${at.left}px`;
   menu.style.top = `${at.top}px`;
   if (at.maxHeight < size.h) {
@@ -5491,16 +5603,37 @@ function threadMenu(x: number, y: number, t: Thread): void {
   openMenu(x, y, [
     { label: tr("打开对话"), icon: "msg", run: () => openThread(t.nodeId) },
     // D300：传文件只要求对方在线，不再要求是好友。
-    ...(t.online && !readonly ? [{ label: tr("传文件"), icon: "attach", run: () => void openPicker(t.nodeId, true) }] : []),
-    { label: t.pinned ? tr("取消固定") : tr("固定"), icon: "pin", run: () => void patchThread(t.nodeId, { pinned: !t.pinned }) },
-    { label: t.muted ? tr("取消免打扰") : tr("消息免打扰"), icon: "bellOff", run: () => void patchThread(t.nodeId, { muted: !t.muted }) },
+    ...(t.online && !readonly
+      ? [{ label: tr("传文件"), icon: "attach", run: () => void openPicker(t.nodeId, true) }]
+      : []),
+    {
+      label: t.pinned ? tr("取消固定") : tr("固定"),
+      icon: "pin",
+      run: () => void patchThread(t.nodeId, { pinned: !t.pinned }),
+    },
+    {
+      label: t.muted ? tr("取消免打扰") : tr("消息免打扰"),
+      icon: "bellOff",
+      run: () => void patchThread(t.nodeId, { muted: !t.muted }),
+    },
     ...(t.unread ? [] : [{ label: tr("标为未读"), icon: "msg", run: () => void markUnread(t) }]),
-    { label: tr("标记为已读"), icon: "check", run: () => void markRead(t).then(() => loadThreads()).then(() => { if (S.page === "msg") renderList(); }) },
+    {
+      label: tr("标记为已读"),
+      icon: "check",
+      run: () =>
+        void markRead(t)
+          .then(() => loadThreads())
+          .then(() => {
+            if (S.page === "msg") renderList();
+          }),
+    },
     ...(t.group
       ? [
           { label: tr("群成员"), icon: "group", run: () => membersModal(t) },
           ...(t.group.left ? [] : [{ label: tr("改群名"), icon: "me", run: () => groupNameModal(t) }]),
-          ...(t.group.left ? [] : [{ label: tr("退出群聊"), icon: "trash", danger: true, run: () => void leaveGroup(t) }]),
+          ...(t.group.left
+            ? []
+            : [{ label: tr("退出群聊"), icon: "trash", danger: true, run: () => void leaveGroup(t) }]),
         ]
       : [
           { label: tr("改备注名"), icon: "me", run: () => renameModal(t.nodeId, t.nickname) },
@@ -5523,7 +5656,11 @@ function contactMenu(x: number, y: number, c: Contact): void {
     // D300：传文件只要求在线。
     ...(c.online ? [{ label: tr("传文件"), icon: "attach", run: () => void openPicker(c.nodeId, true) }] : []),
     { label: tr("改备注名"), icon: "me", run: () => renameModal(c.nodeId, c.nickname) },
-    { label: c.favorite ? tr("取消收藏") : tr("收藏"), icon: "star", run: () => void friendAction(c.nodeId, "favorite", !c.favorite) },
+    {
+      label: c.favorite ? tr("取消收藏") : tr("收藏"),
+      icon: "star",
+      run: () => void friendAction(c.nodeId, "favorite", !c.favorite),
+    },
     ...(!c.friend && !c.quick && !c.incoming && !c.outgoing && c.online
       ? [{ label: tr("从附近移除"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
       : []),
@@ -5734,7 +5871,9 @@ async function jumpTo(raw: string): Promise<void> {
     pickerPath.classList.add("bad");
     toast(tr("找不到这个路径：{p1}", { p1: value }));
   };
-  const asDir = await getJson<Browse & { ok: boolean }>(`/api/peer/fs?path=${encodeURIComponent(value)}`).catch(() => null);
+  const asDir = await getJson<Browse & { ok: boolean }>(`/api/peer/fs?path=${encodeURIComponent(value)}`).catch(
+    () => null,
+  );
   if (asDir) {
     await browse(value);
     return;
@@ -5743,7 +5882,9 @@ async function jumpTo(raw: string): Promise<void> {
   if (cut <= 0) return bad();
   const dir = value.slice(0, cut);
   const base = value.slice(cut + 1);
-  const listing = await getJson<Browse & { ok: boolean }>(`/api/peer/fs?path=${encodeURIComponent(dir)}`).catch(() => null);
+  const listing = await getJson<Browse & { ok: boolean }>(`/api/peer/fs?path=${encodeURIComponent(dir)}`).catch(
+    () => null,
+  );
   if (!listing) return bad();
   await browse(dir);
   const entry = (listing.entries ?? []).find((e) => e.name === base);
@@ -5807,9 +5948,12 @@ document.addEventListener("keydown", (ev) => {
 
 async function boot(): Promise<void> {
   document.title = tr("内网通 · pi");
-  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]")) node.textContent = tr(node.dataset.i18n ?? "");
-  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-title]")) node.title = tr(node.dataset.i18nTitle ?? "");
-  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-aria]")) node.setAttribute("aria-label", tr(node.dataset.i18nAria ?? ""));
+  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n]"))
+    node.textContent = tr(node.dataset.i18n ?? "");
+  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-title]"))
+    node.title = tr(node.dataset.i18nTitle ?? "");
+  for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-aria]"))
+    node.setAttribute("aria-label", tr(node.dataset.i18nAria ?? ""));
   for (const node of document.querySelectorAll<HTMLElement>("[data-i18n-placeholder]")) {
     (node as HTMLInputElement).placeholder = tr(node.dataset.i18nPlaceholder ?? "");
   }

@@ -110,14 +110,22 @@ check("「连接与设置」页有本机管理按钮（pi 设置旁边）", (awa
 await open.click();
 await page.locator(".sys-console").waitFor({ timeout: 10_000 });
 check("控制台打开", (await page.locator(".sys-console").count()) === 1);
-check("六个分区", (await page.locator(".sys-nav__item").count()) === 6, String(await page.locator(".sys-nav__item").count()));
+check(
+  "六个分区",
+  (await page.locator(".sys-nav__item").count()) === 6,
+  String(await page.locator(".sys-nav__item").count()),
+);
 
 await page.locator(".sys-card").first().waitFor({ timeout: 20_000 });
 await page.locator(".sys-adapter").first().waitFor({ timeout: 20_000 });
 const hostname = (await page.locator(".sys-title").innerText()).trim();
 check("概况显示主机名", hostname.length > 2, hostname);
 check("概况有磁盘", (await page.locator(".sys-disk").count()) > 0, String(await page.locator(".sys-disk").count()));
-check("概况有网卡", (await page.locator(".sys-adapter").count()) > 0, String(await page.locator(".sys-adapter").count()));
+check(
+  "概况有网卡",
+  (await page.locator(".sys-adapter").count()) > 0,
+  String(await page.locator(".sys-adapter").count()),
+);
 
 // 考勤（第六页，D289）：没配置时落在「还没配置」，但「设置」页必须能进去 ——
 // 那是唯一的配置入口，点不开就等于这个功能装不上手。
@@ -145,7 +153,11 @@ check("未配置时给出去设置的出口", (await toSettings.count()) > 0);
 await toSettings.first().click();
 await page.locator('.at-input[data-field="apiBase"]').waitFor({ timeout: 10_000 });
 check("「去设置」真能到设置页", (await page.locator('.at-input[data-field="apiBase"]').count()) === 1);
-check("设置页有地址/账号/密码四个输入框", (await page.locator(".at-input").count()) >= 4, String(await page.locator(".at-input").count()));
+check(
+  "设置页有地址/账号/密码四个输入框",
+  (await page.locator(".at-input").count()) >= 4,
+  String(await page.locator(".at-input").count()),
+);
 // 填完四个字段直接点「登录」，中间不点「保存配置」：桥端拿到的必须是表单里这对地址，
 // 而登录失败（这里是 127.0.0.1:9，必然拒连）也不能把刚填的东西清空。
 await page.locator('.at-input[data-field="apiBase"]').fill("http://127.0.0.1:9/oa");
@@ -156,7 +168,10 @@ await page.getByRole("button", { name: "登录", exact: true }).click();
 await page.locator(".at-notice__text").first().waitFor({ timeout: 20_000 });
 const loginNotice = (await page.locator(".at-notice__text").first().innerText()).trim();
 check("直接点「登录」会用表单里的地址（不是「先配好 OA 地址」）", !/先配好 OA 地址/.test(loginNotice), loginNotice);
-check("登录失败不清空接口地址", (await page.locator('.at-input[data-field="apiBase"]').inputValue()) === "http://127.0.0.1:9/oa");
+check(
+  "登录失败不清空接口地址",
+  (await page.locator('.at-input[data-field="apiBase"]').inputValue()) === "http://127.0.0.1:9/oa",
+);
 check("登录失败不清空账号", (await page.locator('.at-input[data-field="account"]').inputValue()) === "TS0001");
 check(
   "登录失败不清空密码",
@@ -206,51 +221,79 @@ await new Promise((r) => oa.listen(OA_PORT, "127.0.0.1", r));
 // 假 OA 必须无条件关掉：中途任何一个选择器超时都会直接跳出去，留在事件循环里
 // 会让这条用例明明判完错却一直不退出（同 D297 那类资源泄漏）。
 try {
-await page.locator('.at-input[data-field="apiBase"]').fill(OA);
-await page.locator('.at-input[data-field="pageBase"]').fill(OA);
-await page.locator('.at-input[data-field="account"]').fill("TS0001");
-await pwBox.fill("ui-pass-123456");
-await page.getByRole("button", { name: "登录", exact: true }).click();
-const loggedIn = await page
-  .waitForFunction(() => (document.querySelector(".at-notice__text")?.textContent ?? "").trim() === "登录成功", null, {
-    timeout: 20_000,
-  })
-  .then(() => true)
-  .catch(() => false);
-check("对着能连通的 OA 能登录成功", loggedIn, (await page.locator(".at-notice__text").first().innerText().catch(() => "")).trim());
+  await page.locator('.at-input[data-field="apiBase"]').fill(OA);
+  await page.locator('.at-input[data-field="pageBase"]').fill(OA);
+  await page.locator('.at-input[data-field="account"]').fill("TS0001");
+  await pwBox.fill("ui-pass-123456");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  const loggedIn = await page
+    .waitForFunction(
+      () => (document.querySelector(".at-notice__text")?.textContent ?? "").trim() === "登录成功",
+      null,
+      {
+        timeout: 20_000,
+      },
+    )
+    .then(() => true)
+    .catch(() => false);
+  check(
+    "对着能连通的 OA 能登录成功",
+    loggedIn,
+    (
+      await page
+        .locator(".at-notice__text")
+        .first()
+        .innerText()
+        .catch(() => "")
+    ).trim(),
+  );
 
-// 真正的场景：关掉页面，下次打开考勤时密码就已经在框里（还是点，不是明文）。
-await page.reload({ waitUntil: "domcontentloaded" });
-await page.waitForTimeout(800);
-await reopenConsole();
-await enterAttendance();
-await page.locator(".at-tab", { hasText: "设置" }).click();
-await page.locator(pwSel).first().waitFor({ timeout: 10_000 });
-// 密码是异步从桥拿回来的：等它落进框里，别拿「还没到」当「回填坏了」。
-const filled = await page
-  .waitForFunction(
-    (sel) => (document.querySelector(sel)?.value ?? "") === "ui-pass-123456",
-    pwSel,
-    { timeout: 10_000 },
-  )
-  .then(() => true)
-  .catch(() => false);
-check("重开设置页，密码框回填了已存的密码", filled, await pwBox.inputValue().catch(() => ""));
-check("回填后 input 仍是 password（不明文摆着）", (await pwBox.getAttribute("type")) === "password", String(await pwBox.getAttribute("type")));
-const eye = page.locator(".at-eye");
-const hasEye = (await eye.count()) === 1;
-// 没有眼睛按钮时不去点它（旧版本就是这样），让后面的断言自己报红，而不是把整个用例撞崩。
-const clickEye = async () => {
-  if (hasEye) await eye.click();
-};
-check("密码框旁边有眼睛按钮", hasEye);
-check("眼睛按钮默认是「显示密码」", hasEye && (await eye.getAttribute("aria-pressed")) === "false", hasEye ? String(await eye.getAttribute("aria-pressed")) : "没有按钮");
-await clickEye();
-check("点眼睛变明文可见", (await pwBox.getAttribute("type")) === "text", String(await pwBox.getAttribute("type")));
-check("切明文内容不变", (await pwBox.inputValue()) === "ui-pass-123456", await pwBox.inputValue());
-check("切明文后眼睛是「隐藏密码」", hasEye && (await eye.getAttribute("aria-pressed")) === "true", hasEye ? String(await eye.getAttribute("aria-pressed")) : "没有按钮");
-await clickEye();
-check("再点一次收回 password", (await pwBox.getAttribute("type")) === "password", String(await pwBox.getAttribute("type")));
+  // 真正的场景：关掉页面，下次打开考勤时密码就已经在框里（还是点，不是明文）。
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(800);
+  await reopenConsole();
+  await enterAttendance();
+  await page.locator(".at-tab", { hasText: "设置" }).click();
+  await page.locator(pwSel).first().waitFor({ timeout: 10_000 });
+  // 密码是异步从桥拿回来的：等它落进框里，别拿「还没到」当「回填坏了」。
+  const filled = await page
+    .waitForFunction((sel) => (document.querySelector(sel)?.value ?? "") === "ui-pass-123456", pwSel, {
+      timeout: 10_000,
+    })
+    .then(() => true)
+    .catch(() => false);
+  check("重开设置页，密码框回填了已存的密码", filled, await pwBox.inputValue().catch(() => ""));
+  check(
+    "回填后 input 仍是 password（不明文摆着）",
+    (await pwBox.getAttribute("type")) === "password",
+    String(await pwBox.getAttribute("type")),
+  );
+  const eye = page.locator(".at-eye");
+  const hasEye = (await eye.count()) === 1;
+  // 没有眼睛按钮时不去点它（旧版本就是这样），让后面的断言自己报红，而不是把整个用例撞崩。
+  const clickEye = async () => {
+    if (hasEye) await eye.click();
+  };
+  check("密码框旁边有眼睛按钮", hasEye);
+  check(
+    "眼睛按钮默认是「显示密码」",
+    hasEye && (await eye.getAttribute("aria-pressed")) === "false",
+    hasEye ? String(await eye.getAttribute("aria-pressed")) : "没有按钮",
+  );
+  await clickEye();
+  check("点眼睛变明文可见", (await pwBox.getAttribute("type")) === "text", String(await pwBox.getAttribute("type")));
+  check("切明文内容不变", (await pwBox.inputValue()) === "ui-pass-123456", await pwBox.inputValue());
+  check(
+    "切明文后眼睛是「隐藏密码」",
+    hasEye && (await eye.getAttribute("aria-pressed")) === "true",
+    hasEye ? String(await eye.getAttribute("aria-pressed")) : "没有按钮",
+  );
+  await clickEye();
+  check(
+    "再点一次收回 password",
+    (await pwBox.getAttribute("type")) === "password",
+    String(await pwBox.getAttribute("type")),
+  );
 } finally {
   oa.closeAllConnections();
   oa.close();
@@ -258,7 +301,11 @@ check("再点一次收回 password", (await pwBox.getAttribute("type")) === "pas
 // 提醒页跟 OA 配置无关：没配过也该打得开（它是本地规则）。
 await page.locator(".at-tab", { hasText: "提醒" }).click();
 await page.locator(".at-week__btn").first().waitFor({ timeout: 10_000 });
-check("提醒页没配置也能开", (await page.locator(".at-week__btn").count()) === 7, String(await page.locator(".at-week__btn").count()));
+check(
+  "提醒页没配置也能开",
+  (await page.locator(".at-week__btn").count()) === 7,
+  String(await page.locator(".at-week__btn").count()),
+);
 await page.locator(".at-page").screenshot({ path: path.join(OUT, "sysmanage-attendance.png") });
 // 回到概况，后面的用例还指望它。
 await page.locator(".sys-nav__item").nth(0).click();
@@ -288,25 +335,46 @@ async function checkLayout(label) {
  * 三套控制台外壳（本机管理 / 设置 / Jira）同构，用遮罩的 content box 夹住就好。
  */
 const CONSOLE_KINDS = {
-  本机管理: { back: ".sys-back", shell: ".sys-console", head: ".sys-head", main: ".sys-main", foot: ".sys-foot", open: async (page) => {
-    await page.locator('[data-act="look"]').first().click();
-    await page.locator('.set-tabs .chip[data-tab="conn"]').click();
-    await page.locator('.set-page[data-page="conn"]').waitFor({ timeout: 10_000 });
-    await page.getByRole("button", { name: "本机管理", exact: true }).first().click();
-    await page.locator(".sys-console").waitFor({ timeout: 10_000 });
-    await page.locator(".sys-card").first().waitFor({ timeout: 20_000 });
-  } },
-  设置: { back: ".st-back", shell: ".st-console", head: ".st-head", main: ".st-main", foot: ".st-foot", open: async (page) => {
-    await page.locator('[data-act="look"]').first().click();
-    await page.locator('.set-tabs .chip[data-tab="conn"]').click();
-    await page.locator('.set-page[data-page="conn"]').waitFor({ timeout: 10_000 });
-    await page.getByRole("button", { name: "pi 设置", exact: true }).first().click();
-    await page.locator(".st-console").waitFor({ timeout: 10_000 });
-  } },
-  Jira: { back: ".jc-back", shell: ".jc-console", head: ".jc-head", main: ".jc-main", foot: ".jc-foot", open: async (page) => {
-    await page.locator('[data-act="jira"]').first().click();
-    await page.locator(".jc-console").waitFor({ timeout: 10_000 });
-  } },
+  本机管理: {
+    back: ".sys-back",
+    shell: ".sys-console",
+    head: ".sys-head",
+    main: ".sys-main",
+    foot: ".sys-foot",
+    open: async (page) => {
+      await page.locator('[data-act="look"]').first().click();
+      await page.locator('.set-tabs .chip[data-tab="conn"]').click();
+      await page.locator('.set-page[data-page="conn"]').waitFor({ timeout: 10_000 });
+      await page.getByRole("button", { name: "本机管理", exact: true }).first().click();
+      await page.locator(".sys-console").waitFor({ timeout: 10_000 });
+      await page.locator(".sys-card").first().waitFor({ timeout: 20_000 });
+    },
+  },
+  设置: {
+    back: ".st-back",
+    shell: ".st-console",
+    head: ".st-head",
+    main: ".st-main",
+    foot: ".st-foot",
+    open: async (page) => {
+      await page.locator('[data-act="look"]').first().click();
+      await page.locator('.set-tabs .chip[data-tab="conn"]').click();
+      await page.locator('.set-page[data-page="conn"]').waitFor({ timeout: 10_000 });
+      await page.getByRole("button", { name: "pi 设置", exact: true }).first().click();
+      await page.locator(".st-console").waitFor({ timeout: 10_000 });
+    },
+  },
+  Jira: {
+    back: ".jc-back",
+    shell: ".jc-console",
+    head: ".jc-head",
+    main: ".jc-main",
+    foot: ".jc-foot",
+    open: async (page) => {
+      await page.locator('[data-act="jira"]').first().click();
+      await page.locator(".jc-console").waitFor({ timeout: 10_000 });
+    },
+  },
 };
 async function checkZoomLayout(scale, width, height) {
   const zoomCtx = await browser.newContext({ locale: "zh-CN", viewport: { width, height } });
@@ -328,19 +396,39 @@ async function checkZoomLayout(scale, width, height) {
         const e = document.querySelector(s);
         if (!e || getComputedStyle(e).display === "none") return null;
         const b = e.getBoundingClientRect();
-        return { top: +b.top.toFixed(1), bottom: +b.bottom.toFixed(1), left: +b.left.toFixed(1), right: +b.right.toFixed(1), width: +b.width.toFixed(1), height: +b.height.toFixed(1) };
+        return {
+          top: +b.top.toFixed(1),
+          bottom: +b.bottom.toFixed(1),
+          left: +b.left.toFixed(1),
+          right: +b.right.toFixed(1),
+          width: +b.width.toFixed(1),
+          height: +b.height.toFixed(1),
+        };
       };
       return {
         vp: { width: innerWidth, height: innerHeight },
         uiScale: getComputedStyle(document.documentElement).getPropertyValue("--ui-scale").trim(),
-        back: box(sel.back), console: box(sel.shell), head: box(sel.head), main: box(sel.main), foot: box(sel.foot),
+        back: box(sel.back),
+        console: box(sel.shell),
+        head: box(sel.head),
+        main: box(sel.main),
+        foot: box(sel.foot),
       };
     }, sel);
-    const onScreen = (x) => x && x.left >= -1 && x.top >= -1 && x.right <= g.vp.width + 1 && x.bottom <= g.vp.height + 1;
+    const onScreen = (x) =>
+      x && x.left >= -1 && x.top >= -1 && x.right <= g.vp.width + 1 && x.bottom <= g.vp.height + 1;
     const inConsole = (x) => x && g.console && x.top >= g.console.top - 1 && x.bottom <= g.console.bottom + 1;
     check(
       `字号 ${scale} @${width}×${height} ${name}：遮罩/控制台/页脚都在视口内`,
-      Boolean(onScreen(g.back) && onScreen(g.console) && onScreen(g.foot) && inConsole(g.head) && inConsole(g.main) && inConsole(g.foot) && g.main.bottom <= g.foot.top + 1),
+      Boolean(
+        onScreen(g.back) &&
+        onScreen(g.console) &&
+        onScreen(g.foot) &&
+        inConsole(g.head) &&
+        inConsole(g.main) &&
+        inConsole(g.foot) &&
+        g.main.bottom <= g.foot.top + 1,
+      ),
       JSON.stringify(g),
     );
     if (name === "本机管理") {
@@ -355,23 +443,24 @@ async function checkZoomLayout(scale, width, height) {
         { wait: ".sys-wk-hero" },
         { wait: ".at-page" },
       ];
-      const paneGeometry = () => zoomPage.evaluate(() => {
-        const pane = document.querySelector(".sys-pane");
-        const b = pane.getBoundingClientRect();
-        const offenders = [...pane.querySelectorAll("*")]
-          .filter((e) => {
-            const r = e.getBoundingClientRect();
-            return r.width > 0 && (r.right > b.right + 1 || r.left < b.left - 1);
-          })
-          .slice(0, 5)
-          .map((e) => `${e.className || e.tagName}@${e.getBoundingClientRect().right.toFixed(1)}`);
-        return {
-          clientWidth: pane.clientWidth,
-          scrollWidth: pane.scrollWidth,
-          paneRight: +b.right.toFixed(1),
-          offenders,
-        };
-      });
+      const paneGeometry = () =>
+        zoomPage.evaluate(() => {
+          const pane = document.querySelector(".sys-pane");
+          const b = pane.getBoundingClientRect();
+          const offenders = [...pane.querySelectorAll("*")]
+            .filter((e) => {
+              const r = e.getBoundingClientRect();
+              return r.width > 0 && (r.right > b.right + 1 || r.left < b.left - 1);
+            })
+            .slice(0, 5)
+            .map((e) => `${e.className || e.tagName}@${e.getBoundingClientRect().right.toFixed(1)}`);
+          return {
+            clientWidth: pane.clientWidth,
+            scrollWidth: pane.scrollWidth,
+            paneRight: +b.right.toFixed(1),
+            offenders,
+          };
+        });
       for (let i = 0; i < SECTIONS.length; i += 1) {
         const label = (await nav.nth(i).innerText()).trim().replace(/\s+/g, " ");
         await nav.nth(i).click();
@@ -403,7 +492,10 @@ async function checkZoomLayout(scale, width, height) {
 }
 await checkLayout("概况");
 
-await page.getByRole("button", { name: /网络与 DNS/ }).first().click();
+await page
+  .getByRole("button", { name: /网络与 DNS/ })
+  .first()
+  .click();
 await page.locator(".sys-dns").waitFor({ timeout: 20_000 });
 check("网卡列表", (await page.locator(".sys-net__list .sys-adapter").count()) > 0);
 const adapterText = (await page.locator(".sys-net__list .sys-adapter").first().innerText()).trim();
@@ -412,9 +504,19 @@ check(
   adapterText.includes("掩码") && adapterText.includes("网关") && adapterText.includes("MAC"),
   adapterText.slice(0, 100),
 );
-check("DNS 预设 >= 6", (await page.locator(".sys-preset").count()) >= 6, String(await page.locator(".sys-preset").count()));
+check(
+  "DNS 预设 >= 6",
+  (await page.locator(".sys-preset").count()) >= 6,
+  String(await page.locator(".sys-preset").count()),
+);
 check("DNS 编辑器有应用按钮", (await page.getByRole("button", { name: "应用 DNS" }).count()) === 1);
-check("WinNAT 卡片有重启按钮", (await page.locator(".sys-winnat").getByRole("button", { name: /^(重启|启动) WinNAT$/ }).count()) === 1);
+check(
+  "WinNAT 卡片有重启按钮",
+  (await page
+    .locator(".sys-winnat")
+    .getByRole("button", { name: /^(重启|启动) WinNAT$/ })
+    .count()) === 1,
+);
 await page.locator(".sys-winnat").screenshot({ path: path.join(OUT, "sysmanage-winnat.png") });
 await checkLayout("网络与 DNS");
 // 矮窗口（笔记本 125% 缩放一类）再验一次：内容放不下时也只该内容区滚动。
@@ -423,9 +525,16 @@ await page.waitForTimeout(150);
 await checkLayout("网络与 DNS @1280×720");
 await page.setViewportSize({ width: 1440, height: 940 });
 
-await page.getByRole("button", { name: /端口与服务/ }).first().click();
+await page
+  .getByRole("button", { name: /端口与服务/ })
+  .first()
+  .click();
 await page.locator(".sys-table tbody tr").first().waitFor({ timeout: 20_000 });
-check("端口表有行", (await page.locator(".sys-table tbody tr").count()) > 0, String(await page.locator(".sys-table tbody tr").count()));
+check(
+  "端口表有行",
+  (await page.locator(".sys-table tbody tr").count()) > 0,
+  String(await page.locator(".sys-table tbody tr").count()),
+);
 check("防火墙三档", (await page.locator(".sys-firewall__chip").count()) === 3);
 
 await page.getByRole("button", { name: /^服务/ }).first().click();
@@ -434,7 +543,10 @@ check("服务表有行", (await page.locator(".sys-table--services tbody tr").co
 await page.screenshot({ path: path.join(OUT, "sysmanage-ui.png") });
 
 // 上下班：种的那条解锁在 3 小时前，默认 9 小时 → 倒计时该每秒往下走。
-await page.getByRole("button", { name: /上下班/ }).first().click();
+await page
+  .getByRole("button", { name: /上下班/ })
+  .first()
+  .click();
 await page.locator(".sys-wk-hero").waitFor({ timeout: 20_000 });
 const digits = page.locator(".sys-wk-hero__digits");
 const d1 = (await digits.innerText()).trim();
@@ -442,7 +554,11 @@ check("倒计时是 HH:MM:SS", /^\d{2}:\d{2}:\d{2}$/.test(d1), d1);
 await page.waitForTimeout(1300);
 const d2 = (await digits.innerText()).trim();
 check("倒计时每秒在走", d1 !== d2, `${d1} → ${d2}`);
-check("七日 chip", (await page.locator(".sys-wk-chip").count()) === 7, String(await page.locator(".sys-wk-chip").count()));
+check(
+  "七日 chip",
+  (await page.locator(".sys-wk-chip").count()) === 7,
+  String(await page.locator(".sys-wk-chip").count()),
+);
 check("今日明细有解锁行", (await page.locator(".sys-wk-event").count()) >= 1);
 check("30 天表有行", (await page.locator(".sys-wk-table tbody tr").count()) >= 1);
 const agentText = (await page.locator(".sys-wk-agent").innerText()).trim();
@@ -461,16 +577,42 @@ const waitAgent = async (text, ms = 15_000) => {
   return last;
 };
 const wkName = (await (await ctx.request.get(`${BASE}/api/sys?section=workclock`)).json()).agent?.autostartName;
-check("自启项名带测试实例后缀", typeof wkName === "string" && wkName.startsWith("pi-web-client-workclock-"), String(wkName));
+check(
+  "自启项名带测试实例后缀",
+  typeof wkName === "string" && wkName.startsWith("pi-web-client-workclock-"),
+  String(wkName),
+);
 const regRun = (args) => execFileSync("reg.exe", args, { stdio: "ignore" });
 try {
-  regRun(["add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", wkName, "/t", "REG_SZ", "/d", "powershell.exe -NoProfile -File C:\\nowhere\\workclock-agent.ps1", "/f"]);
+  regRun([
+    "add",
+    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+    "/v",
+    wkName,
+    "/t",
+    "REG_SZ",
+    "/d",
+    "powershell.exe -NoProfile -File C:\\nowhere\\workclock-agent.ps1",
+    "/f",
+  ]);
   await page.getByRole("button", { name: /^刷新$/ }).click();
   const zombie = await waitAgent("已注册自启，但没在跑");
-  check("自启项在、进程没起 → 说没在跑", zombie.includes("已注册自启，但没在跑"), zombie.replace(/\s+/g, " ").slice(0, 120));
-  check("没在跑时心跳是 —", /心跳\s*—/.test((await page.locator(".sys-wk-facts").innerText()).replace(/\s+/g, " ")), (await page.locator(".sys-wk-facts").innerText()).replace(/\s+/g, " ").slice(0, 160));
+  check(
+    "自启项在、进程没起 → 说没在跑",
+    zombie.includes("已注册自启，但没在跑"),
+    zombie.replace(/\s+/g, " ").slice(0, 120),
+  );
+  check(
+    "没在跑时心跳是 —",
+    /心跳\s*—/.test((await page.locator(".sys-wk-facts").innerText()).replace(/\s+/g, " ")),
+    (await page.locator(".sys-wk-facts").innerText()).replace(/\s+/g, " ").slice(0, 160),
+  );
   const agentPanelText = await page.locator(".sys-wk-panel", { has: page.locator(".sys-wk-agent") }).innerText();
-  check("没在跑时给出自救提示", agentPanelText.includes("自启项在，但记录器没在跑"), agentPanelText.replace(/\s+/g, " ").slice(0, 200));
+  check(
+    "没在跑时给出自救提示",
+    agentPanelText.includes("自启项在，但记录器没在跑"),
+    agentPanelText.replace(/\s+/g, " ").slice(0, 200),
+  );
 } finally {
   regRun(["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", wkName, "/f"]);
 }
@@ -495,7 +637,11 @@ const pub = await ctx.request.get(`${BASE}/api/sys?section=overview`, {
 const pubBody = await pub.json();
 check("公网 overview 200", pub.status() === 200, `HTTP ${pub.status()}`);
 check("公网 public=true", pubBody.public === true);
-check("公网主机名打码", typeof pubBody.hostname === "string" && pubBody.hostname.includes("•"), String(pubBody.hostname));
+check(
+  "公网主机名打码",
+  typeof pubBody.hostname === "string" && pubBody.hostname.includes("•"),
+  String(pubBody.hostname),
+);
 check("公网桥 PID/端口不暴露", pubBody.bridge?.pid === null && pubBody.bridge?.port === null);
 
 const pubWrite = await ctx.request.post(`${BASE}/api/sys/dns`, {
@@ -510,9 +656,11 @@ const pubWinnat = await ctx.request.post(`${BASE}/api/sys/winnat/restart`, {
 check("公网重启 WinNAT 403", pubWinnat.status() === 403, `HTTP ${pubWinnat.status()}`);
 
 // 上下班：公网只读；装/卸记录器和导入历史都是本机才有的事。
-const pubWk = await (await ctx.request.get(`${BASE}/api/sys?section=workclock`, {
-  headers: { "cf-connecting-ip": "203.0.113.9" },
-})).json();
+const pubWk = await (
+  await ctx.request.get(`${BASE}/api/sys?section=workclock`, {
+    headers: { "cf-connecting-ip": "203.0.113.9" },
+  })
+).json();
 check("公网 workclock 只读", pubWk.public === true, JSON.stringify(pubWk.public));
 const pubAgent = await ctx.request.post(`${BASE}/api/sys/workclock/agent`, {
   headers: { "cf-connecting-ip": "203.0.113.9", "content-type": "application/json" },
@@ -532,13 +680,21 @@ const saveHours = await ctx.request.post(`${BASE}/api/sys/workclock/settings`, {
 check("改工时为 8.5", saveHours.status() === 200, `HTTP ${saveHours.status()}`);
 const afterHours = await (await ctx.request.get(`${BASE}/api/sys?section=workclock`)).json();
 check("工时落盘为 8.5", afterHours.settings?.hours === 8.5, String(afterHours.settings?.hours));
-check("目标时刻仍从第一次解锁算", afterHours.today?.target === afterHours.today?.firstUnlock + 8.5 * 3600_000, `${afterHours.today?.firstUnlock} + 8.5h`);
+check(
+  "目标时刻仍从第一次解锁算",
+  afterHours.today?.target === afterHours.today?.firstUnlock + 8.5 * 3600_000,
+  `${afterHours.today?.firstUnlock} + 8.5h`,
+);
 const badHours = await ctx.request.post(`${BASE}/api/sys/workclock/settings`, {
   headers: { "content-type": "application/json" },
   data: { hours: 99 },
 });
 const badBody = await badHours.json();
-check("工时 99 被拒或夹到上限", badHours.status() !== 200 || badBody.settings?.hours <= 24, `HTTP ${badHours.status()} ${JSON.stringify(badBody).slice(0, 80)}`);
+check(
+  "工时 99 被拒或夹到上限",
+  badHours.status() !== 200 || badBody.settings?.hours <= 24,
+  `HTTP ${badHours.status()} ${JSON.stringify(badBody).slice(0, 80)}`,
+);
 
 // 同值 DNS 必须走 unchanged，不弹 UAC。
 const net = await (await ctx.request.get(`${BASE}/api/sys?section=network`)).json();

@@ -134,7 +134,18 @@ function scanDir(dir: string, scope: SkillRoot["scope"], out: Map<string, SkillE
     } catch {
       /* vanished between readdir and lstat: treat as a plain directory */
     }
-    out.set(name, { name, description: fm.description ?? "", source: scope === "user" ? "user" : "project", uses: 0, lastUsed: 0, viewable: true, path: abs, root: dir, link, removable: scope === "user" });
+    out.set(name, {
+      name,
+      description: fm.description ?? "",
+      source: scope === "user" ? "user" : "project",
+      uses: 0,
+      lastUsed: 0,
+      viewable: true,
+      path: abs,
+      root: dir,
+      link,
+      removable: scope === "user",
+    });
   }
 }
 
@@ -151,7 +162,12 @@ export function scanSkills(cwd: string | null): SkillInfo[] {
  * 系统提示词只给了清单，读文件是唯一的加载动作）。只认 read：`cat` 到的 SKILL.md 我们看不见参数里的
  * 文件名之外的东西，宁可不标，也别标错。
  */
-export function skillOfRead(skills: SkillEntry[], name: string | undefined, args: unknown, cwd?: string): SkillEntry | undefined {
+export function skillOfRead(
+  skills: SkillEntry[],
+  name: string | undefined,
+  args: unknown,
+  cwd?: string,
+): SkillEntry | undefined {
   if (name !== "read") return undefined;
   const raw = (args as Record<string, unknown> | null | undefined)?.path;
   if (typeof raw !== "string" || !raw.trim()) return undefined;

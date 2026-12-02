@@ -5,16 +5,37 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stepArtifacts, stepBundle, stepCommands, stepLinks, stepTimeWindow, stepTranscript } from "../src/workflow-artifacts.ts";
+import {
+  stepArtifacts,
+  stepBundle,
+  stepCommands,
+  stepLinks,
+  stepTimeWindow,
+  stepTranscript,
+} from "../src/workflow-artifacts.ts";
 
 const steps = [
   { step: { id: "spec" }, done: true, auto: true, manual: null, evidenceFrom: 1000, evidenceTs: 1000, optional: false },
-  { step: { id: "tickets" }, done: true, auto: true, manual: null, evidenceFrom: 2000, evidenceTs: 2000, optional: false },
+  {
+    step: { id: "tickets" },
+    done: true,
+    auto: true,
+    manual: null,
+    evidenceFrom: 2000,
+    evidenceTs: 2000,
+    optional: false,
+  },
   { step: { id: "implement" }, done: false, auto: false, manual: null, optional: false },
 ];
 
 const items = [
-  { kind: "bash", ts: 1100, command: "gh issue create --title spec", output: "https://github.com/acme/app/issues/12", exitCode: 0 },
+  {
+    kind: "bash",
+    ts: 1100,
+    command: "gh issue create --title spec",
+    output: "https://github.com/acme/app/issues/12",
+    exitCode: 0,
+  },
   { kind: "tool", ts: 1200, name: "write", args: { path: "docs/spec.md" }, result: "ok" },
   { kind: "tool", ts: 1500, name: "open_preview", args: { path: "docs/spec.md" } },
   { kind: "assistant", ts: 1300, text: "规格已经写好。" },
@@ -50,29 +71,37 @@ test("链接：issue / PR 去重，从 bash 输出与正文里抓", () => {
     ],
     window,
   );
-  assert.deepEqual(links.map((link) => link.url), [
-    "https://github.com/acme/app/issues/12",
-    "https://github.com/acme/app/pull/7",
-  ]);
-  assert.deepEqual(links.map((link) => link.label), ["Issue #12", "PR #7"]);
+  assert.deepEqual(
+    links.map((link) => link.url),
+    ["https://github.com/acme/app/issues/12", "https://github.com/acme/app/pull/7"],
+  );
+  assert.deepEqual(
+    links.map((link) => link.label),
+    ["Issue #12", "PR #7"],
+  );
 });
 
 test("命令：bash + 工具，跳过 open_preview，保留错误状态", () => {
   const window = stepTimeWindow(steps, 0, 9000);
   const commands = stepCommands(items, window);
-  assert.deepEqual(commands.map((row) => row.label), [
-    "gh issue create --title spec",
-    "write docs/spec.md",
-    "edit web/src/app.ts",
-  ]);
+  assert.deepEqual(
+    commands.map((row) => row.label),
+    ["gh issue create --title spec", "write docs/spec.md", "edit web/src/app.ts"],
+  );
   assert.equal(commands[0].error, false);
   assert.equal(commands[2].name, "edit");
 });
 
 test("对话摘要：窗口内 assistant，取最近几条", () => {
   const window = stepTimeWindow(steps, 0, 9000);
-  assert.deepEqual(stepTranscript(items, window).map((row) => row.text), ["规格已经写好。", "下一步拆票。"]);
-  assert.deepEqual(stepTranscript(items, window, 1).map((row) => row.text), ["下一步拆票。"]);
+  assert.deepEqual(
+    stepTranscript(items, window).map((row) => row.text),
+    ["规格已经写好。", "下一步拆票。"],
+  );
+  assert.deepEqual(
+    stepTranscript(items, window, 1).map((row) => row.text),
+    ["下一步拆票。"],
+  );
 });
 
 test("bundle 汇总，缺证据时全空", () => {
@@ -95,9 +124,20 @@ test("实时推来的工具条目没有 ts：沿用前一条，不整批漏掉�
     { kind: "assistant", ts: "1970-01-01T00:00:02.500Z", text: "下一步写规格。" },
   ];
   const liveSteps = [
-    { step: { id: "prototype" }, done: true, auto: true, manual: null, evidenceFrom: 1000, evidenceTs: 1000, optional: true },
+    {
+      step: { id: "prototype" },
+      done: true,
+      auto: true,
+      manual: null,
+      evidenceFrom: 1000,
+      evidenceTs: 1000,
+      optional: true,
+    },
     { step: { id: "spec" }, done: false, auto: false, manual: null, optional: false },
   ];
   const bundle = stepBundle(live, liveSteps, 0, 9000);
-  assert.deepEqual(bundle.artifacts.map((art) => [art.path, art.tool]), [["web/proto/logic.html", "edit"]]);
+  assert.deepEqual(
+    bundle.artifacts.map((art) => [art.path, art.tool]),
+    [["web/proto/logic.html", "edit"]],
+  );
 });

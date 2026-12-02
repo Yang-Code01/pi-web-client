@@ -140,6 +140,7 @@ export function renderBatch(batch: LogBatch, opts: LogRenderOptions = {}): HTMLE
 
   if (batch.title) {
     const h = el("h3");
+    // SAFETY: inlineHtml 先做 HTML 转义再补 <code>/<strong>/<a>，产物只含这几个标签（md-inline.ts）。
     h.innerHTML = inlineHtml(batch.title);
     art.append(h);
   }
@@ -148,6 +149,7 @@ export function renderBatch(batch: LogBatch, opts: LogRenderOptions = {}): HTMLE
     const box = el("div", "cl-intro");
     box.append(icon(batch.introQuoted ? "alert" : "fileText", { size: 13 }));
     const p = el("div");
+    // SAFETY: 同上，每一行都过 inlineHtml 转义后拼起来，没有外部 HTML。
     p.innerHTML = batch.intro
       .split("\n")
       .map((line) => inlineHtml(line))
@@ -340,23 +342,27 @@ export function renderLogPage(log: SelfLog, opts: LogRenderOptions = {}): HTMLEl
     const ctl = new AbortController();
     spyOn.set(root, ctl);
     let ticking = false;
-    root.addEventListener("scroll", () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        if (Date.now() < spyLock) return;
-        const top = root.getBoundingClientRect().top + 16;
-        let key: string | null = null;
-        for (const node of timeline.querySelectorAll<HTMLElement>(".cl-batch")) {
-          if (node.getBoundingClientRect().top <= top) key = node.dataset.month ?? key;
-        }
-        if (key && key !== active) {
-          active = key;
-          paintMonths();
-        }
-      });
-    }, { signal: ctl.signal });
+    root.addEventListener(
+      "scroll",
+      () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(() => {
+          ticking = false;
+          if (Date.now() < spyLock) return;
+          const top = root.getBoundingClientRect().top + 16;
+          let key: string | null = null;
+          for (const node of timeline.querySelectorAll<HTMLElement>(".cl-batch")) {
+            if (node.getBoundingClientRect().top <= top) key = node.dataset.month ?? key;
+          }
+          if (key && key !== active) {
+            active = key;
+            paintMonths();
+          }
+        });
+      },
+      { signal: ctl.signal },
+    );
   }
 
   paintFilters();

@@ -39,7 +39,10 @@ const check = (cond, msg) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const authFile = path.join(AGENT, "auth.json");
-const auth = () => (fs.existsSync(authFile) && fs.readFileSync(authFile, "utf8").trim() ? JSON.parse(fs.readFileSync(authFile, "utf8")) : {});
+const auth = () =>
+  fs.existsSync(authFile) && fs.readFileSync(authFile, "utf8").trim()
+    ? JSON.parse(fs.readFileSync(authFile, "utf8"))
+    : {};
 
 // No ambient keys: the test must see "not configured" before it logs in.
 const env = { ...process.env };
@@ -95,7 +98,11 @@ try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
   ws.on("message", (buf) => {
@@ -120,7 +127,10 @@ try {
   let list = await waitFor((m) => m.type === "auth.providers", 20000, "providers", mark);
   const openai = list.providers.find((p) => p.id === "openai");
   check(list.providers.length > 10, `${list.providers.length} providers`);
-  check(openai && openai.methods.some((m) => m.type === "api_key") && openai.methods.some((m) => m.type === "oauth"), "openai: API key and OAuth methods");
+  check(
+    openai && openai.methods.some((m) => m.type === "api_key") && openai.methods.some((m) => m.type === "oauth"),
+    "openai: API key and OAuth methods",
+  );
   check(openai && !openai.configured && !openai.stored, "not configured before login");
 
   // B. API-key login: secret prompt → answer → stored by pi
@@ -133,15 +143,28 @@ try {
   // Some flows ask more than one thing (e.g. a select first): answer until the secret.
   for (let i = 0; i < 4 && prompt.prompt.type !== "secret" && prompt.prompt.type !== "text"; i++) {
     const m2 = seen.length;
-    send({ type: "auth.answer", loginId: started.loginId, promptId: prompt.promptId, value: prompt.prompt.options?.[0]?.id ?? "" });
+    send({
+      type: "auth.answer",
+      loginId: started.loginId,
+      promptId: prompt.promptId,
+      value: prompt.prompt.options?.[0]?.id ?? "",
+    });
     prompt = await waitFor((m) => m.type === "auth.prompt" && m.loginId === started.loginId, 10000, "next prompt", m2);
   }
   check(prompt.prompt.type === "secret", `key asked as a secret prompt (${prompt.prompt.type})`);
   send({ type: "auth.answer", loginId: started.loginId, promptId: prompt.promptId, value: SECRET });
   const done = await waitFor((m) => m.type === "auth.done" && m.loginId === started.loginId, 15000, "done", mark);
   check(done.ok === true, `login finished (${done.error ?? "ok"})`);
-  check(auth().openai?.type === "api_key" && auth().openai?.key === SECRET, "pi stored the key in <agentDir>/auth.json");
-  list = await waitFor((m) => m.type === "auth.providers" && seen.indexOf(m) > seen.indexOf(done), 10000, "providers after", mark);
+  check(
+    auth().openai?.type === "api_key" && auth().openai?.key === SECRET,
+    "pi stored the key in <agentDir>/auth.json",
+  );
+  list = await waitFor(
+    (m) => m.type === "auth.providers" && seen.indexOf(m) > seen.indexOf(done),
+    10000,
+    "providers after",
+    mark,
+  );
   check(list.providers.find((p) => p.id === "openai")?.stored === "api_key", "list shows it stored (type only)");
   await waitFor((m) => m.type === "catalog" && seen.indexOf(m) > seen.indexOf(done), 20000, "catalog refresh", mark);
   check(true, "model catalog re-broadcast after login");
@@ -155,19 +178,32 @@ try {
   const p2 = await waitFor((m) => m.type === "auth.prompt" && m.loginId === s2.loginId, 10000, "prompt 2", mark);
   send({ type: "auth.answer", loginId: s2.loginId, promptId: p2.promptId, value: null });
   const d2 = await waitFor((m) => m.type === "auth.done" && m.loginId === s2.loginId, 10000, "done 2", mark);
-  check(d2.ok === false && d2.error === "已取消" && !auth().anthropic, `cancelled, nothing stored (${JSON.stringify(d2)})`);
+  check(
+    d2.ok === false && d2.error === "已取消" && !auth().anthropic,
+    `cancelled, nothing stored (${JSON.stringify(d2)})`,
+  );
 
   // D. OAuth: the flow's own URL / prompt reaches the page; cancel leaves nothing behind
   log("D. OAuth flow events are relayed");
   mark = seen.length;
   send({ type: "auth.login", provider: "anthropic", method: "oauth" });
   const s3 = await waitFor((m) => m.type === "auth.started", 10000, "started 3", mark);
-  const first = await waitFor((m) => (m.type === "auth.event" || m.type === "auth.prompt") && m.loginId === s3.loginId, 15000, "oauth event", mark);
+  const first = await waitFor(
+    (m) => (m.type === "auth.event" || m.type === "auth.prompt") && m.loginId === s3.loginId,
+    15000,
+    "oauth event",
+    mark,
+  );
   log(`      first: ${first.type} ${JSON.stringify(first.event ?? first.prompt).slice(0, 120)}`);
   if (first.type === "auth.prompt" && first.prompt.type === "select") {
     // Anthropic asks browser vs. manual first: take the browser flow, which must hand us a URL.
     send({ type: "auth.answer", loginId: s3.loginId, promptId: first.promptId, value: first.prompt.options[0].id });
-    await waitFor((m) => m.type === "auth.event" && m.loginId === s3.loginId && m.event?.type === "auth_url", 15000, "auth_url", mark);
+    await waitFor(
+      (m) => m.type === "auth.event" && m.loginId === s3.loginId && m.event?.type === "auth_url",
+      15000,
+      "auth_url",
+      mark,
+    );
   }
   const url = seen.slice(mark).find((m) => m.type === "auth.event" && m.event?.type === "auth_url");
   log(`      auth_url: ${String(url?.event?.url ?? "").slice(0, 80)}…`);

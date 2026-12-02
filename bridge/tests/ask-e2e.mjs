@@ -86,7 +86,11 @@ try {
   const publicTunnel = await post({ token: "x", questions: q }, { "cf-connecting-ip": "203.0.113.9" });
   check("POST /api/ask through the tunnel → 403", publicTunnel.status === 403, String(publicTunnel.status));
   const tunnelBody = await publicTunnel.json();
-  check("the tunnel 403 names the reason", tunnelBody.error === "tunnel" && /公网/.test(String(tunnelBody.text ?? "")), JSON.stringify(tunnelBody).slice(0, 120));
+  check(
+    "the tunnel 403 names the reason",
+    tunnelBody.error === "tunnel" && /公网/.test(String(tunnelBody.text ?? "")),
+    JSON.stringify(tunnelBody).slice(0, 120),
+  );
 
   // Q-032: 拒绝必须留下痕迹 —— 浏览器那边只看到「表单没弹出来」，现在要顺带收到一句说明。
   {
@@ -103,7 +107,11 @@ try {
     await post({ token: "x", questions: q }, { "cf-connecting-ip": "203.0.113.9" });
     for (let i = 0; i < 40 && !guardSeen.some((m) => m.type === "notice"); i++) await sleep(80);
     const notice = guardSeen.find((m) => m.type === "notice");
-    check("a refused ask tells the browser why", Boolean(notice) && /公网/.test(String(notice?.text ?? "")), JSON.stringify(notice ?? null).slice(0, 140));
+    check(
+      "a refused ask tells the browser why",
+      Boolean(notice) && /公网/.test(String(notice?.text ?? "")),
+      JSON.stringify(notice ?? null).slice(0, 140),
+    );
     check("the notice is a warn", notice?.level === "warn", String(notice?.level));
     guardWs.close();
   }
@@ -192,10 +200,18 @@ try {
     );
     const first = t1.asks[0];
     check("the model's question reaches the browser", Boolean(first));
-    check("it is a single question with both options", first?.questions.length === 1 && (first?.questions[0]?.options ?? []).length === 2, JSON.stringify(first?.questions[0]?.options));
+    check(
+      "it is a single question with both options",
+      first?.questions.length === 1 && (first?.questions[0]?.options ?? []).length === 2,
+      JSON.stringify(first?.questions[0]?.options),
+    );
     check(
       "the model received the chosen option",
-      Boolean(t1.toolItem && /selected/.test(String(t1.toolItem.result ?? "")) && /右|left|right/i.test(String(t1.toolItem.result ?? ""))),
+      Boolean(
+        t1.toolItem &&
+        /selected/.test(String(t1.toolItem.result ?? "")) &&
+        /右|left|right/i.test(String(t1.toolItem.result ?? "")),
+      ),
       String(t1.toolItem?.result ?? "(no question tool result)").slice(0, 160),
     );
 
@@ -206,9 +222,17 @@ try {
       "turn2",
     );
     const multi = t2.asks.find((a) => a.questions.length === 2);
-    check("the questionnaire carries both questions", Boolean(multi), `${t2.asks.length} ask(s): ${t2.asks.map((a) => a.questions.length).join(",")}`);
+    check(
+      "the questionnaire carries both questions",
+      Boolean(multi),
+      `${t2.asks.length} ask(s): ${t2.asks.map((a) => a.questions.length).join(",")}`,
+    );
     const cancels = t2.batch.filter((m) => m.type === "ask.remove");
-    check("cancelling settles the ask", cancels.length > 0 && cancels.every((m) => m.status === "cancelled"), JSON.stringify(cancels.map((m) => m.status)));
+    check(
+      "cancelling settles the ask",
+      cancels.length > 0 && cancels.every((m) => m.status === "cancelled"),
+      JSON.stringify(cancels.map((m) => m.status)),
+    );
     check(
       "the model was told the user cancelled",
       Boolean(t2.toolItem && /cancel/i.test(String(t2.toolItem.result ?? ""))),

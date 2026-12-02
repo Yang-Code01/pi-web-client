@@ -14,7 +14,14 @@ const tool = (id, ts, status, extra = {}) => ({
   status,
   ...extra,
 });
-const base = { phase: "idle", streamChars: 0, selectedRound: null, now: Date.parse("2025-01-01T00:00:10Z"), stats: null, roundStats: {} };
+const base = {
+  phase: "idle",
+  streamChars: 0,
+  selectedRound: null,
+  now: Date.parse("2025-01-01T00:00:10Z"),
+  stats: null,
+  roundStats: {},
+};
 
 test("an idle view with no loaded turns has an empty previous-turn summary", () => {
   assert.deepEqual(execView({ ...base, items: [], stats: null, roundStats: {} }), {
@@ -107,8 +114,14 @@ test("a running tool exposes its args and elapsed time while timeline is newest 
 
   assert.equal(view.now.kind, "tool");
   assert.deepEqual(view.now.activeTools, [{ id: "t2", name: "bash", args: { command: "t2" }, elapsedMs: 3000 }]);
-  assert.deepEqual(view.timeline.map((row) => row.id), ["t2", "t1"]);
-  assert.deepEqual(view.timeline.map((row) => row.durationMs), [3000, 1500]);
+  assert.deepEqual(
+    view.timeline.map((row) => row.id),
+    ["t2", "t1"],
+  );
+  assert.deepEqual(
+    view.timeline.map((row) => row.durationMs),
+    [3000, 1500],
+  );
   assert.equal(view.timeline[0].status, "running");
   assert.equal(view.timeline[1].status, "error");
 });
@@ -133,7 +146,10 @@ test("skills are labeled as skill steps, and older rounds use only loaded items"
   ]);
   assert.equal(view.selectedRound, "u1");
   assert.equal(view.now.kind, "idle");
-  assert.deepEqual(view.timeline.map((row) => row.label), ["review"]);
+  assert.deepEqual(
+    view.timeline.map((row) => row.label),
+    ["review"],
+  );
   assert.equal(view.timeline[0].kind, "skill");
   assert.equal(view.timeline[0].args, "");
   assert.equal(view.timeline[0].durationMs, null);
@@ -220,7 +236,10 @@ test("waiting phase keeps overlapping running tools visible", () => {
     ],
   });
   assert.equal(view.now.kind, "tool");
-  assert.deepEqual(view.now.activeTools.map((active) => active.id), ["t1", "t2"]);
+  assert.deepEqual(
+    view.now.activeTools.map((active) => active.id),
+    ["t1", "t2"],
+  );
 });
 
 test("waiting phase is distinct from idle when no tool remains active", () => {
@@ -229,20 +248,26 @@ test("waiting phase is distinct from idle when no tool remains active", () => {
 });
 
 test("subagent runs attach to their dispatch and show one child level of steps", () => {
-  const dispatch = { ...tool("dispatch", "2025-01-01T00:00:02Z", "ok"), toolCallId: "call-delegate", name: "acp_delegate" };
+  const dispatch = {
+    ...tool("dispatch", "2025-01-01T00:00:02Z", "ok"),
+    toolCallId: "call-delegate",
+    name: "acp_delegate",
+  };
   const view = execView({
     ...base,
     items: [user("u1", "2025-01-01T00:00:00Z"), dispatch],
     childSessionsAvailable: true,
-    childRuns: [{
-      runId: "del_child",
-      toolCallId: "call-delegate",
-      agent: "researcher",
-      task: "inspect the files",
-      state: "running",
-      items: [tool("child-tool", "2025-01-01T00:00:03Z", "ok", { result: "found it" })],
-      stats: { tokens: { total: 40 }, cost: 0.02, contextTokens: null, contextWindow: null },
-    }],
+    childRuns: [
+      {
+        runId: "del_child",
+        toolCallId: "call-delegate",
+        agent: "researcher",
+        task: "inspect the files",
+        state: "running",
+        items: [tool("child-tool", "2025-01-01T00:00:03Z", "ok", { result: "found it" })],
+        stats: { tokens: { total: 40 }, cost: 0.02, contextTokens: null, contextWindow: null },
+      },
+    ],
   });
 
   assert.deepEqual(view.timeline[0].subagent, {
@@ -250,42 +275,62 @@ test("subagent runs attach to their dispatch and show one child level of steps",
     agent: "researcher",
     task: "inspect the files",
     status: "running",
-    steps: [{
-      id: "child-tool",
-      kind: "tool",
-      label: "bash",
-      args: { command: "child-tool" },
-      status: "success",
-      durationMs: null,
-      result: "found it",
-      planTaskId: null,
-    }],
+    steps: [
+      {
+        id: "child-tool",
+        kind: "tool",
+        label: "bash",
+        args: { command: "child-tool" },
+        status: "success",
+        durationMs: null,
+        result: "found it",
+        planTaskId: null,
+      },
+    ],
     plan: null,
     stats: { cost: 0.02, credits: null, otherCost: null, tokens: 40 },
     locked: false,
   });
-  assert.equal("subagent" in view.timeline[0].subagent.steps[0], false, "grandchildren stay a single non-expandable line");
+  assert.equal(
+    "subagent" in view.timeline[0].subagent.steps[0],
+    false,
+    "grandchildren stay a single non-expandable line",
+  );
   assert.deepEqual(view.metrics.subagents, { cost: 0.02, credits: 0, otherCost: 0, tokens: 40 });
 });
 
 test("a skill step carries its description, why and path into the step note", () => {
-  const dispatch = { ...tool("dispatch", "2025-01-01T00:00:02Z", "ok"), toolCallId: "call-delegate", name: "acp_delegate" };
+  const dispatch = {
+    ...tool("dispatch", "2025-01-01T00:00:02Z", "ok"),
+    toolCallId: "call-delegate",
+    name: "acp_delegate",
+  };
   const view = execView({
     ...base,
     items: [user("u1", "2025-01-01T00:00:00Z"), dispatch],
     childSessionsAvailable: true,
-    childRuns: [{
-      runId: "del_child",
-      toolCallId: "call-delegate",
-      agent: "researcher",
-      task: "inspect the files",
-      state: "running",
-      items: [
-        { id: "s1", ts: "2025-01-01T00:00:03Z", kind: "skill", name: "review", description: "Review the diff", why: "diff 很大", path: "/skills/review/SKILL.md" },
-        { id: "s2", ts: "2025-01-01T00:00:04Z", kind: "skill", name: "bare", description: "" },
-      ],
-      stats: { tokens: { total: 40 }, cost: 0.02, contextTokens: null, contextWindow: null },
-    }],
+    childRuns: [
+      {
+        runId: "del_child",
+        toolCallId: "call-delegate",
+        agent: "researcher",
+        task: "inspect the files",
+        state: "running",
+        items: [
+          {
+            id: "s1",
+            ts: "2025-01-01T00:00:03Z",
+            kind: "skill",
+            name: "review",
+            description: "Review the diff",
+            why: "diff 很大",
+            path: "/skills/review/SKILL.md",
+          },
+          { id: "s2", ts: "2025-01-01T00:00:04Z", kind: "skill", name: "bare", description: "" },
+        ],
+        stats: { tokens: { total: 40 }, cost: 0.02, contextTokens: null, contextWindow: null },
+      },
+    ],
   });
 
   const steps = view.timeline[0].subagent.steps;
@@ -342,9 +387,21 @@ test("running children show subscribed plan steps and fall back to their task", 
   });
 
   assert.deepEqual(view.runningChildren, [
-    { runId: "child-plan", agent: "researcher", step: "Summarizing findings", elapsedMs: null, task: "inspect and summarize" },
+    {
+      runId: "child-plan",
+      agent: "researcher",
+      step: "Summarizing findings",
+      elapsedMs: null,
+      task: "inspect and summarize",
+    },
     { runId: "child-tool", agent: "runner", step: "bash", elapsedMs: null, task: "inspect the files" },
-    { runId: "child-unsubscribed", agent: "writer", step: "write the report", elapsedMs: null, task: "write the report" },
+    {
+      runId: "child-unsubscribed",
+      agent: "writer",
+      step: "write the report",
+      elapsedMs: null,
+      task: "write the report",
+    },
   ]);
 });
 
@@ -363,26 +420,32 @@ test("child plan snapshots count attributed steps without making todo calls into
       { id: 2, subject: "写结论", activeForm: "正在写结论", status: "in_progress", blockedBy: [1] },
     ],
   };
-  const childDispatch = { ...tool("dispatch", "2025-01-01T00:00:02Z", "ok"), toolCallId: "call-child-plan", name: "acp_delegate" };
+  const childDispatch = {
+    ...tool("dispatch", "2025-01-01T00:00:02Z", "ok"),
+    toolCallId: "call-child-plan",
+    name: "acp_delegate",
+  };
   const view = execView({
     ...base,
     items: [user("u1", "2025-01-01T00:00:00Z"), childDispatch],
     childSessionsAvailable: true,
-    childRuns: [{
-      runId: "child-plan",
-      toolCallId: "call-child-plan",
-      agent: "researcher",
-      task: "inspect and summarize",
-      state: "running",
-      plan: latestPlan,
-      items: [
-        user("child-u1", "2025-01-01T00:00:00Z"),
-        { ...tool("child-todo-1", "2025-01-01T00:00:01Z", "ok"), name: "todo", plan: firstPlan },
-        tool("child-step-1", "2025-01-01T00:00:02Z", "ok"),
-        { ...tool("child-todo-2", "2025-01-01T00:00:03Z", "ok"), name: "todo", plan: latestPlan },
-        tool("child-step-2", "2025-01-01T00:00:04Z", "running"),
-      ],
-    }],
+    childRuns: [
+      {
+        runId: "child-plan",
+        toolCallId: "call-child-plan",
+        agent: "researcher",
+        task: "inspect and summarize",
+        state: "running",
+        plan: latestPlan,
+        items: [
+          user("child-u1", "2025-01-01T00:00:00Z"),
+          { ...tool("child-todo-1", "2025-01-01T00:00:01Z", "ok"), name: "todo", plan: firstPlan },
+          tool("child-step-1", "2025-01-01T00:00:02Z", "ok"),
+          { ...tool("child-todo-2", "2025-01-01T00:00:03Z", "ok"), name: "todo", plan: latestPlan },
+          tool("child-step-2", "2025-01-01T00:00:04Z", "running"),
+        ],
+      },
+    ],
   });
 
   const child = view.timeline[0].subagent;
@@ -398,19 +461,56 @@ test("child plan snapshots count attributed steps without making todo calls into
       { id: 2, subject: "写结论", activeForm: "正在写结论", status: "in_progress", waitingOn: [], stepCount: 1 },
     ],
   });
-  assert.deepEqual(child.steps.map((step) => [step.id, step.planTaskId]), [["child-step-2", 2], ["child-step-1", 1]]);
-  assert.equal(child.steps.some((step) => step.kind === "tool" && step.label === "todo"), false);
+  assert.deepEqual(
+    child.steps.map((step) => [step.id, step.planTaskId]),
+    [
+      ["child-step-2", 2],
+      ["child-step-1", 1],
+    ],
+  );
+  assert.equal(
+    child.steps.some((step) => step.kind === "tool" && step.label === "todo"),
+    false,
+  );
 });
 
 test("child totals aggregate only loaded subagent runs with available statistics", () => {
-  const dispatch = (id, callId) => ({ ...tool(id, "2025-01-01T00:00:02Z", "ok"), toolCallId: callId, name: "subagent" });
+  const dispatch = (id, callId) => ({
+    ...tool(id, "2025-01-01T00:00:02Z", "ok"),
+    toolCallId: callId,
+    name: "subagent",
+  });
   const view = execView({
     ...base,
     items: [user("u1", "2025-01-01T00:00:00Z"), dispatch("d1", "call-1"), dispatch("d2", "call-2")],
     childRuns: [
-      { runId: "run-1", toolCallId: "call-1", agent: "worker", task: "one", state: "done", items: [], stats: { tokens: { total: 25 }, cost: 0.01, contextTokens: null, contextWindow: null } },
-      { runId: "run-2", toolCallId: "call-2", agent: "worker", task: "two", state: "failed", items: [], stats: { tokens: { total: 10 }, cost: 0.03, contextTokens: null, contextWindow: null } },
-      { runId: "other-round", toolCallId: "old-call", agent: "worker", task: "old", state: "done", items: [], stats: { tokens: { total: 100 }, cost: 1, contextTokens: null, contextWindow: null } },
+      {
+        runId: "run-1",
+        toolCallId: "call-1",
+        agent: "worker",
+        task: "one",
+        state: "done",
+        items: [],
+        stats: { tokens: { total: 25 }, cost: 0.01, contextTokens: null, contextWindow: null },
+      },
+      {
+        runId: "run-2",
+        toolCallId: "call-2",
+        agent: "worker",
+        task: "two",
+        state: "failed",
+        items: [],
+        stats: { tokens: { total: 10 }, cost: 0.03, contextTokens: null, contextWindow: null },
+      },
+      {
+        runId: "other-round",
+        toolCallId: "old-call",
+        agent: "worker",
+        task: "old",
+        state: "done",
+        items: [],
+        stats: { tokens: { total: 100 }, cost: 1, contextTokens: null, contextWindow: null },
+      },
     ],
   });
 
@@ -419,12 +519,20 @@ test("child totals aggregate only loaded subagent runs with available statistics
 });
 
 test("dispatch run ids remain visible but disabled without child-session capability or on public access", () => {
-  const dispatch = { ...tool("dispatch", "2025-01-01T00:00:02Z", "ok", { result: "Delegated (runId `del_child`)." }), name: "acp_delegate" };
+  const dispatch = {
+    ...tool("dispatch", "2025-01-01T00:00:02Z", "ok", { result: "Delegated (runId `del_child`)." }),
+    name: "acp_delegate",
+  };
   const local = execView({ ...base, items: [user("u1", "2025-01-01T00:00:00Z"), dispatch] });
   assert.equal(local.timeline[0].subagent.runId, "del_child");
   assert.equal(local.timeline[0].subagent.locked, true);
 
-  const publicView = execView({ ...base, items: [user("u1", "2025-01-01T00:00:00Z"), dispatch], childSessionsAvailable: true, publicAccess: true });
+  const publicView = execView({
+    ...base,
+    items: [user("u1", "2025-01-01T00:00:00Z"), dispatch],
+    childSessionsAvailable: true,
+    publicAccess: true,
+  });
   assert.equal(publicView.timeline[0].subagent.locked, true);
 });
 
@@ -441,7 +549,10 @@ test("plan progress excludes deleted tasks and resolves its listing round across
         { id: 4, subject: "已删除", status: "deleted" },
       ],
     },
-    planRounds: [{ id: "u2", ordinal: 2 }, { id: "u70", ordinal: 70 }],
+    planRounds: [
+      { id: "u2", ordinal: 2 },
+      { id: "u70", ordinal: 70 },
+    ],
   });
 
   assert.deepEqual(view.plan, {
@@ -476,18 +587,31 @@ test("steps follow the in-progress plan task at their start and todo calls are n
       { id: "s1", ts: "2025-01-01T00:00:03Z", kind: "skill", name: "review", description: "Review" },
       { ...tool("todo-2", "2025-01-01T00:00:04Z", "ok"), name: "todo", plan: snapshot(2) },
       tool("t2", "2025-01-01T00:00:05Z", "ok"),
-      { ...tool("todo-3", "2025-01-01T00:00:06Z", "ok"), name: "todo", plan: { listedRound: "u1", tasks: snapshot(null).tasks } },
+      {
+        ...tool("todo-3", "2025-01-01T00:00:06Z", "ok"),
+        name: "todo",
+        plan: { listedRound: "u1", tasks: snapshot(null).tasks },
+      },
       tool("t3", "2025-01-01T00:00:07Z", "ok"),
     ],
   });
 
-  assert.deepEqual(view.timeline.map((row) => [row.id, row.planTaskId]), [
-    ["t3", null],
-    ["t2", 2],
-    ["s1", 1],
-    ["t1", 1],
-  ]);
-  assert.deepEqual(view.plan.tasks.map((task) => [task.id, task.stepCount]), [[1, 2], [2, 1]]);
+  assert.deepEqual(
+    view.timeline.map((row) => [row.id, row.planTaskId]),
+    [
+      ["t3", null],
+      ["t2", 2],
+      ["s1", 1],
+      ["t1", 1],
+    ],
+  );
+  assert.deepEqual(
+    view.plan.tasks.map((task) => [task.id, task.stepCount]),
+    [
+      [1, 2],
+      [2, 1],
+    ],
+  );
 });
 
 test("historical and cross-round plan views use the latest snapshot through the selected round", () => {
@@ -497,7 +621,10 @@ test("historical and cross-round plan views use the latest snapshot through the 
   };
   const laterPlan = {
     listedRound: "u1",
-    tasks: [{ id: 1, subject: "跨轮任务", status: "completed" }, { id: 2, subject: "后续任务", status: "in_progress" }],
+    tasks: [
+      { id: 1, subject: "跨轮任务", status: "completed" },
+      { id: 2, subject: "后续任务", status: "in_progress" },
+    ],
   };
   const items = [
     user("u1", "2025-01-01T00:00:00Z"),
@@ -510,19 +637,47 @@ test("historical and cross-round plan views use the latest snapshot through the 
     user("u3", "2025-01-01T00:00:07Z"),
     tool("t4", "2025-01-01T00:00:08Z", "ok"),
   ];
-  const planRounds = [{ id: "u1", ordinal: 1 }, { id: "u2", ordinal: 2 }, { id: "u3", ordinal: 3 }];
+  const planRounds = [
+    { id: "u1", ordinal: 1 },
+    { id: "u2", ordinal: 2 },
+    { id: "u3", ordinal: 3 },
+  ];
 
   const historical = execView({ ...base, items, selectedRound: "u1", planRounds, plan: laterPlan });
-  assert.deepEqual(historical.plan.tasks.map((task) => task.id), [1]);
-  assert.deepEqual(historical.timeline.map((row) => [row.id, row.planTaskId]), [["t1", 1]]);
+  assert.deepEqual(
+    historical.plan.tasks.map((task) => task.id),
+    [1],
+  );
+  assert.deepEqual(
+    historical.timeline.map((row) => [row.id, row.planTaskId]),
+    [["t1", 1]],
+  );
 
   const inherited = execView({ ...base, items, selectedRound: "u2", planRounds, plan: laterPlan });
-  assert.deepEqual(inherited.plan.tasks.map((task) => [task.id, task.status]), [[1, "completed"], [2, "in_progress"]]);
-  assert.deepEqual(inherited.timeline.map((row) => [row.id, row.planTaskId]), [["t3", 2], ["t2", 1]]);
+  assert.deepEqual(
+    inherited.plan.tasks.map((task) => [task.id, task.status]),
+    [
+      [1, "completed"],
+      [2, "in_progress"],
+    ],
+  );
+  assert.deepEqual(
+    inherited.timeline.map((row) => [row.id, row.planTaskId]),
+    [
+      ["t3", 2],
+      ["t2", 1],
+    ],
+  );
 
   const laterWithoutTodo = execView({ ...base, items, selectedRound: "u3", planRounds, plan: laterPlan });
-  assert.deepEqual(laterWithoutTodo.plan.tasks.map((task) => task.id), [1, 2]);
-  assert.deepEqual(laterWithoutTodo.timeline.map((row) => [row.id, row.planTaskId]), [["t4", 2]]);
+  assert.deepEqual(
+    laterWithoutTodo.plan.tasks.map((task) => task.id),
+    [1, 2],
+  );
+  assert.deepEqual(
+    laterWithoutTodo.timeline.map((row) => [row.id, row.planTaskId]),
+    [["t4", 2]],
+  );
 });
 
 test("a missing or empty plan snapshot degrades to no plan", () => {
@@ -533,7 +688,13 @@ test("a missing or empty plan snapshot degrades to no plan", () => {
 
 test("#357: an idle current plan with many tool calls since its last update is flagged stale", () => {
   const items = [user("u1", "2025-01-01T00:00:00Z"), tool("t1", "2025-01-01T00:00:01Z", "ok")];
-  const open = { listedRound: "u1", tasks: [{ id: 1, subject: "a", status: "completed" }, { id: 2, subject: "b", status: "in_progress" }] };
+  const open = {
+    listedRound: "u1",
+    tasks: [
+      { id: 1, subject: "a", status: "completed" },
+      { id: 2, subject: "b", status: "in_progress" },
+    ],
+  };
   assert.equal(execView({ ...base, items, plan: { ...open, sinceUpdate: 7 } }).plan.staleTools, 7);
   // 门槛以下、计划已全关、正在跑、没有这个字段：都不算过期
   assert.equal(execView({ ...base, items, plan: { ...open, sinceUpdate: 4 } }).plan.staleTools, null);
@@ -543,5 +704,8 @@ test("#357: an idle current plan with many tool calls since its last update is f
   assert.equal(execView({ ...base, items, plan: closed }).plan.staleTools, null);
   // 看历史轮：判的不是当前计划，不报
   const two = [...items, user("u2", "2025-01-01T00:00:02Z")];
-  assert.equal(execView({ ...base, items: two, selectedRound: "u1", plan: { ...open, sinceUpdate: 9 } }).plan?.staleTools ?? null, null);
+  assert.equal(
+    execView({ ...base, items: two, selectedRound: "u1", plan: { ...open, sinceUpdate: 9 } }).plan?.staleTools ?? null,
+    null,
+  );
 });

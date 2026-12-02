@@ -104,7 +104,9 @@ export function workspaceDeleteReason(code: unknown): string {
  * 盘符根保留 `F:/`。页面只用它比对「是不是同一个目录」，权威判断仍在桥。
  */
 export function cleanDirPath(raw: unknown): string {
-  let s = String(raw ?? "").trim().replace(/\\/g, "/");
+  let s = String(raw ?? "")
+    .trim()
+    .replace(/\\/g, "/");
   if (!s) return "";
   const unc = s.startsWith("//");
   s = s.replace(/\/{2,}/g, "/");
@@ -171,7 +173,11 @@ export interface WsCreateAction {
  * 否则就在这里新建。判断与桥一致，免得说出两套话。`resolved` = 桥对折回工程根的回答
  * （子目录 / worktree）；没问过就退回逐字比较。
  */
-export function wsCreateAction(groups: readonly WsGroupLike[], dir: unknown, resolved?: DirResolution | null): WsCreateAction {
+export function wsCreateAction(
+  groups: readonly WsGroupLike[],
+  dir: unknown,
+  resolved?: DirResolution | null,
+): WsCreateAction {
   const clean = cleanDirPath(dir);
   const existing = groupAtResolvedDir(groups, clean, resolved);
   if (existing) return { dir: clean, create: false, label: tr("带你过去"), existing };

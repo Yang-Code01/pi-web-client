@@ -51,15 +51,43 @@ const ITEMS = [
   },
 ];
 const mk = (id, name) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work"), file: null, owned: true, origin: "web",
-  running: false, done: false, updatedAt: now, approvals: 0, asks: 0, locked: false, preview: "",
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: now,
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
 });
 const SESSIONS = [mk("s-1", "控制台让开"), mk("s-2", "别的会话")];
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["s-1"], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -68,7 +96,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -77,7 +108,11 @@ const server = http.createServer((req, res) => {
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   // 前缀要比到分隔符：只写 `startsWith(DIST)` 的话 `dist-other/…` 也能通过。
-  if (!path.resolve(file).startsWith(path.resolve(DIST) + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  if (
+    !path.resolve(file).startsWith(path.resolve(DIST) + path.sep) ||
+    !fs.existsSync(file) ||
+    fs.statSync(file).isDirectory()
+  ) {
     res.writeHead(404, { "content-type": "text/plain" }).end("nope");
     return;
   }
@@ -99,7 +134,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = SESSIONS.find((x) => x.id === msg.sessionId) ?? SESSIONS[0];
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: s,
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage, trash: [], tunnel: TUNNEL }));
@@ -140,7 +185,9 @@ await page.addInitScript(() => {
     const host = hostOf(con);
     if (!host || host.clientWidth <= 0) return -1;
     const cs = getComputedStyle(host);
-    return Math.round((host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)) * 10) / 10;
+    return (
+      Math.round((host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)) * 10) / 10
+    );
   };
   // 面板真实内容宽（css px，与 `clientWidth` / `offsetWidth` 同单位）—— 与 `paintConsoleFolds()` 同一口径：
   // 有面板就量它自己的 `clientWidth`（zoom 子树里它就是布局 px，不用再除）。
@@ -166,10 +213,22 @@ async function boot({ scale = 1.25 } = {}) {
     localStorage.setItem(
       "pi.prefs",
       JSON.stringify({
-        scale, theme: "mac-light", macAccent: "blue", accentTone: "vivid", lang: "zh-Hans",
-        wsExpanded: [], layout: "a", settingsTab: "look", wsIntroSeen: true, themeIntroSeen: true,
-        retellHint: true, githubCards: true, githubAutoPanel: false,
-        longCardUser: true, longCardAssistant: false, longCardTool: false,
+        scale,
+        theme: "mac-light",
+        macAccent: "blue",
+        accentTone: "vivid",
+        lang: "zh-Hans",
+        wsExpanded: [],
+        layout: "a",
+        settingsTab: "look",
+        wsIntroSeen: true,
+        themeIntroSeen: true,
+        retellHint: true,
+        githubCards: true,
+        githubAutoPanel: false,
+        longCardUser: true,
+        longCardAssistant: false,
+        longCardTool: false,
       }),
     );
   }, scale);
@@ -410,9 +469,13 @@ async function peekState() {
       chatW: chat ? Math.round(chat.getBoundingClientRect().width * 100) / 100 : -1,
       // 正文那一块的**视觉宽度**本来就不跟着字号变（它是视口宽的百分比），变的是文本：
       // 一条消息的总高度 = 字号 × 换行行数。这才是用户拿眼睛判断的东西。
-      msgsH: Math.round(
-        [...document.querySelectorAll(".chat-scroll .msg")].reduce((a, m) => a + m.getBoundingClientRect().height, 0) * 100,
-      ) / 100,
+      msgsH:
+        Math.round(
+          [...document.querySelectorAll(".chat-scroll .msg")].reduce(
+            (a, m) => a + m.getBoundingClientRect().height,
+            0,
+          ) * 100,
+        ) / 100,
       lines: (() => {
         const body = document.querySelector(".chat-scroll .msg .body");
         if (!body) return -1;
@@ -469,7 +532,11 @@ const railBox = await mustBox(railFor("字号"), "2/3 段：字号轨道");
 const startX = railBox.x + railBox.width * 0.375; // 125%
 const startY = railBox.y + railBox.height / 2;
 const restState = await peekState();
-check("2 段前置：拖动开始之前面板是不透明的（否则下面两条测的是别的东西）", restState.conOpacity > 0.99, `opacity ${restState.conOpacity}`);
+check(
+  "2 段前置：拖动开始之前面板是不透明的（否则下面两条测的是别的东西）",
+  restState.conOpacity > 0.99,
+  `opacity ${restState.conOpacity}`,
+);
 
 await page.mouse.move(startX, startY);
 await page.mouse.down();
@@ -545,7 +612,11 @@ await sleep(150);
 await boot({ scale: 1.25 });
 await openLook();
 const beforeEsc = await geo();
-check("6 段前置：Esc 之前面板是开着的、不在 #app 里", beforeEsc.w > 0 && !beforeEsc.inApp, JSON.stringify({ w: beforeEsc.w, h: beforeEsc.h, inApp: beforeEsc.inApp }));
+check(
+  "6 段前置：Esc 之前面板是开着的、不在 #app 里",
+  beforeEsc.w > 0 && !beforeEsc.inApp,
+  JSON.stringify({ w: beforeEsc.w, h: beforeEsc.h, inApp: beforeEsc.inApp }),
+);
 const escBox = await mustBox(railFor("字号"), "6 段：字号轨道");
 const escY = escBox.y + escBox.height / 2;
 const escX = escBox.x + escBox.width * 0.375;
@@ -618,21 +689,21 @@ const layered = await page.evaluate(() => {
   v.remove();
   return { onTop, hit: el?.className ?? el?.tagName ?? "" };
 });
-check(
-  "8. 从控制台里打开的预览（.viewer.hi，63）仍压得住控制台（60）",
-  layered.onTop,
-  JSON.stringify(layered),
-);
+check("8. 从控制台里打开的预览（.viewer.hi，63）仍压得住控制台（60）", layered.onTop, JSON.stringify(layered));
 
 // ---------------------------------------------------------------- 10. 六根滑杆共用同一个让开：A 的键盘收尾不许抢走 B 的拖动
 await page.keyboard.press("Escape");
 await sleep(150);
 await boot({ scale: 1.25 });
 await openLook();
-await page.evaluate(() => document.querySelectorAll(".size-rail")[1].closest(".settings-row").scrollIntoView({ block: "center" }));
+await page.evaluate(() =>
+  document.querySelectorAll(".size-rail")[1].closest(".settings-row").scrollIntoView({ block: "center" }),
+);
 await sleep(150);
 // A（字号）只按键盘：让开起来，同时挂上 400ms 的自动收起
-await page.evaluate(() => document.querySelectorAll(".size-rail")[0].querySelector("input").focus({ preventScroll: true }));
+await page.evaluate(() =>
+  document.querySelectorAll(".size-rail")[0].querySelector("input").focus({ preventScroll: true }),
+);
 await page.keyboard.press("ArrowRight");
 const bBox = await mustBox(railFor("顶栏"), "10 段：顶栏轨道");
 const by = bBox.y + bBox.height / 2;

@@ -82,9 +82,10 @@ const items = (n, longLast = false) => {
     out.push({
       id: `a${i}`,
       kind: "assistant",
-      text: longLast && i === n - 1
-        ? LAST_ANSWER
-        : `${ROUND_TEXT}\n\n- 第 ${i + 1} 轮要点一：把 exam-lock.js 里的 buildModal() 换掉\n- 第 ${i + 1} 轮要点二：.lk-foot 改成右对齐\n- 第 ${i + 1} 轮要点三：其余一行不动。`,
+      text:
+        longLast && i === n - 1
+          ? LAST_ANSWER
+          : `${ROUND_TEXT}\n\n- 第 ${i + 1} 轮要点一：把 exam-lock.js 里的 buildModal() 换掉\n- 第 ${i + 1} 轮要点二：.lk-foot 改成右对齐\n- 第 ${i + 1} 轮要点三：其余一行不动。`,
       thinking: "",
       model: "probe",
       ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
@@ -94,19 +95,48 @@ const items = (n, longLast = false) => {
 };
 
 const base = (id, name, n, longLast = false) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work/exam"), file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items: items(n, longLast),
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work/exam"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: items(n, longLast),
 });
 // A 的最后一轮故意比一屏还高：点最后一轮才有可顶到的顶部（否则只能贴底，那是另一个分支）。
 const A = base("probe-a", "考试模块 · 12 轮", 12, true);
 const B = base("probe-b", "长会话 · 200 轮", 200);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 
 const strip = ({ items: _drop, ...rest }) => rest;
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -115,12 +145,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -149,7 +183,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = [A, B].find((x) => x.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: strip(s), items: s.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: strip(s),
+          items: s.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A), strip(B)], manage, trash: [], tunnel: TUNNEL }));
@@ -159,54 +203,76 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
 const rect = (page, sel, i = 0) =>
-  page.evaluate(([s, k]) => {
-    const node = document.querySelectorAll(s)[k];
-    if (!node) return null;
-    const r = node.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
-  }, [sel, i]);
+  page.evaluate(
+    ([s, k]) => {
+      const node = document.querySelectorAll(s)[k];
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    },
+    [sel, i],
+  );
 /** 悬停那块透明的 .turn-hit，等面板真的展开并落定（`.open` + `.settled`）——
  *  `.turn-list` 的 isVisible() 只看元素有没有尺寸，被 clip-path 裁掉时也是 true，靠不住；
  *  已经展开时再 hover .turn-hit 会撞上 pointer-events:none —— 它被自己的面板盖住了。 */
 async function openPanel(page) {
   if (await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))) return;
   await page.locator(".turn-hit").hover();
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")), 4000, "the list opens");
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")), 4000, "the expansion settles");
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")),
+    4000,
+    "the list opens",
+  );
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")),
+    4000,
+    "the expansion settles",
+  );
 }
 const scrollTop = (page) => page.evaluate(() => document.querySelector(".chat-scroll").scrollTop);
-const maxScroll = (page) => page.evaluate(() => {
-  const s = document.querySelector(".chat-scroll");
-  return s.scrollHeight - s.clientHeight;
-});
+const maxScroll = (page) =>
+  page.evaluate(() => {
+    const s = document.querySelector(".chat-scroll");
+    return s.scrollHeight - s.clientHeight;
+  });
 
 // ---------------------------------------------------------------------------------------------
-const S = (page) => page.evaluate(() => {
-  const sc = document.querySelector(".chat-scroll");
-  const top = sc.getBoundingClientRect().top;
-  const users = [...document.querySelectorAll(".chat-scroll .msg.user")];
-  const hit = users.filter((n) => n.getBoundingClientRect().top <= top + 8).pop();
-  return {
-    topTurn: hit ? users.indexOf(hit) : null,
-    top: hit ? Math.round((hit.getBoundingClientRect().top - top) * 10) / 10 : null,
-    rail: document.querySelector(".turn-rail").className,
-  };
-});
-const isOpenSettled = (page) => page.evaluate(() => {
-  const c = document.querySelector(".turn-rail").classList;
-  return c.contains("open") && c.contains("settled");
-});
+const S = (page) =>
+  page.evaluate(() => {
+    const sc = document.querySelector(".chat-scroll");
+    const top = sc.getBoundingClientRect().top;
+    const users = [...document.querySelectorAll(".chat-scroll .msg.user")];
+    const hit = users.filter((n) => n.getBoundingClientRect().top <= top + 8).pop();
+    return {
+      topTurn: hit ? users.indexOf(hit) : null,
+      top: hit ? Math.round((hit.getBoundingClientRect().top - top) * 10) / 10 : null,
+      rail: document.querySelector(".turn-rail").className,
+    };
+  });
+const isOpenSettled = (page) =>
+  page.evaluate(() => {
+    const c = document.querySelector(".turn-rail").classList;
+    return c.contains("open") && c.contains("settled");
+  });
 const backToBottom = async (page) => {
   await page.mouse.move(20, 20);
-  await until(async () => !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))), 3000, "rail closed");
-  await page.evaluate(() => { const s = document.querySelector(".chat-scroll"); s.scrollTop = s.scrollHeight; });
+  await until(
+    async () => !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))),
+    3000,
+    "rail closed",
+  );
+  await page.evaluate(() => {
+    const s = document.querySelector(".chat-scroll");
+    s.scrollTop = s.scrollHeight;
+  });
   await sleep(400);
 };
 /** 收起态某根短横此刻的屏幕位置。 */
-const dashBox = (page, i) => page.evaluate((k) => {
-  const r = document.querySelector(`.turn-row[data-i="${k}"]`).getBoundingClientRect();
-  return { x: r.right - 4, y: r.top + r.height / 2 };
-}, i);
+const dashBox = (page, i) =>
+  page.evaluate((k) => {
+    const r = document.querySelector(`.turn-row[data-i="${k}"]`).getBoundingClientRect();
+    return { x: r.right - 4, y: r.top + r.height / 2 };
+  }, i);
 /** 等平滑滚动真的停住：长距离跳转（几千像素）会超过 900ms，固定等待会量到半路。 */
 async function settleScroll(page, ms = 5000) {
   const t0 = Date.now();
@@ -255,9 +321,14 @@ try {
     await clickAt(page, box.x, box.y, 120);
     await settleScroll(page);
     const after = await S(page);
-    log(`收起态点短横 data-i=${target}: topTurn ${before.topTurn}→${after.topTurn} 距顶 ${after.top} 面板=${after.rail}`);
+    log(
+      `收起态点短横 data-i=${target}: topTurn ${before.topTurn}→${after.topTurn} 距顶 ${after.top} 面板=${after.rail}`,
+    );
     assert(after.topTurn === target, `one click on a dash jumps to that turn (got ${after.topTurn}, want ${target})`);
-    assert(Math.abs(after.top - 6) < 16, `the clicked turn lands at the top of the transcript (top ${after.top}, pane ${paneTop})`);
+    assert(
+      Math.abs(after.top - 6) < 16,
+      `the clicked turn lands at the top of the transcript (top ${after.top}, pane ${paneTop})`,
+    );
     assert(await isOpenSettled(page), "the panel opens after the click, so you can see where you landed");
   }
 
@@ -275,7 +346,10 @@ try {
   await settleScroll(page);
   const openCase = await S(page);
   log(`展开态点行 data-i=${rowBox.i}: topTurn=${openCase.topTurn} 距顶 ${openCase.top}`);
-  assert(openCase.topTurn === rowBox.i, `one click on a row jumps to that turn (got ${openCase.topTurn}, want ${rowBox.i})`);
+  assert(
+    openCase.topTurn === rowBox.i,
+    `one click on a row jumps to that turn (got ${openCase.topTurn}, want ${rowBox.i})`,
+  );
 
   // 3) 展开动画进行中，在「文字区」按下 —— 以前这里打在正文上、或被共同祖先吃掉
   await backToBottom(page);
@@ -284,15 +358,18 @@ try {
     const r = document.querySelector(".turn-hit").getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   });
-  await page.mouse.move(band.x, band.y);          // 指针进带子 → 面板开始长
+  await page.mouse.move(band.x, band.y); // 指针进带子 → 面板开始长
   await sleep(60);
-  const spot = { x: rail.right - 160, y: rail.top + 150 };   // 面板左侧那片「还没长出来」的区域
+  const spot = { x: rail.right - 160, y: rail.top + 150 }; // 面板左侧那片「还没长出来」的区域
   const before3 = await S(page);
   await clickAt(page, spot.x, spot.y, 20);
   await settleScroll(page);
   const after3 = await S(page);
   log(`动画中在文字区点：topTurn ${before3.topTurn}→${after3.topTurn}（以前是纹丝不动）`);
-  assert(after3.topTurn !== before3.topTurn || before3.topTurn === null, `a click during the expansion is not swallowed (topTurn stayed ${before3.topTurn})`);
+  assert(
+    after3.topTurn !== before3.topTurn || before3.topTurn === null,
+    `a click during the expansion is not swallowed (topTurn stayed ${before3.topTurn})`,
+  );
 
   // 4) 行的边界（原来那 2px 缝）：点在行底边那一像素上，也要跳到这一行
   const edge = await page.evaluate(() => {
@@ -307,7 +384,10 @@ try {
   await settleScroll(page);
   const edgeCase = await S(page);
   log(`点行底边（data-i=${edge.i}）：topTurn=${edgeCase.topTurn}`);
-  assert(edgeCase.topTurn === edge.i, `clicking the last pixel of a row still picks that row (got ${edgeCase.topTurn}, want ${edge.i})`);
+  assert(
+    edgeCase.topTurn === edge.i,
+    `clicking the last pixel of a row still picks that row (got ${edgeCase.topTurn}, want ${edge.i})`,
+  );
 
   log("ALL OK");
 } finally {

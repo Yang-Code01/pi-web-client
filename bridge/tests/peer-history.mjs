@@ -52,7 +52,16 @@ fs.writeFileSync(path.join(state, "history", `${PEER}.jsonl`), `${JSON.stringify
 fs.writeFileSync(
   path.join(state, "peers.json"),
   JSON.stringify({
-    [PEER]: { nickname: "小王", hostname: "xiaowang-pc", port: 7865, friend: true, favorite: false, incoming: false, outgoing: false, at },
+    [PEER]: {
+      nickname: "小王",
+      hostname: "xiaowang-pc",
+      port: 7865,
+      friend: true,
+      favorite: false,
+      incoming: false,
+      outgoing: false,
+      at,
+    },
   }),
 );
 

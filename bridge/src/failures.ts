@@ -115,11 +115,14 @@ export function readLedger(ws: string): FailLedger {
   // 读失败过的账本在恢复前不落盘：空账本覆盖几百条历史，比丢这一次新增更糟。
   if (res.ok) unreadable.delete(file);
   else {
-    if (!unreadable.has(file)) console.error(`[failures] 读不到 ${file}（${res.error}）；这次不落盘，免得用空账本覆盖它`);
+    if (!unreadable.has(file))
+      console.error(`[failures] 读不到 ${file}（${res.error}）；这次不落盘，免得用空账本覆盖它`);
     unreadable.add(file);
   }
   const raw = res.value;
-  const entries = Array.isArray(raw.entries) ? raw.entries.filter((e): e is FailEntry => Boolean(e) && typeof e.key === "string") : [];
+  const entries = Array.isArray(raw.entries)
+    ? raw.entries.filter((e): e is FailEntry => Boolean(e) && typeof e.key === "string")
+    : [];
   return {
     version: 1,
     ws,

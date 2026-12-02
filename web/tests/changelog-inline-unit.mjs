@@ -33,7 +33,12 @@ test("相对地址照旧当普通链接（同源导航）", () => {
 });
 
 test("危险协议只留文字，不造 <a>", () => {
-  for (const href of ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html;base64,PHN2Zz4=", "vbscript:msgbox(1)"]) {
+  for (const href of [
+    "javascript:alert(1)",
+    "JavaScript:alert(1)",
+    "data:text/html;base64,PHN2Zz4=",
+    "vbscript:msgbox(1)",
+  ]) {
     const html = inlineHtml(`[点我](${href})`);
     assert.ok(!html.includes("<a "), `${href} 不许变成链接：${html}`);
     assert.ok(!html.includes("href"), `${href} 不许带 href：${html}`);

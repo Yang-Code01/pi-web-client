@@ -41,7 +41,9 @@ const SUPPORTED_CAPABILITIES = new Set([MIXED_CAPABILITY]);
 
 function normCapabilities(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((value): value is string => typeof value === "string" && SUPPORTED_CAPABILITIES.has(value)))];
+  return [
+    ...new Set(raw.filter((value): value is string => typeof value === "string" && SUPPORTED_CAPABILITIES.has(value))),
+  ];
 }
 
 /** announce 里带的东西：对端据此渲染在线列表、据此把 `from` 反查成身份（决定 7/10）。 */
@@ -190,7 +192,12 @@ export class Discovery extends EventEmitter {
       version: VERSION,
       status: this.localStatus(),
       avatar: this.cfg.avatar || undefined,
-      updates: buildUpdates(this.cfg.updates.repo, this.cfg.updates.publisher, this.cfg.updates.repo ? [...optOutIds()] : []) ?? undefined,
+      updates:
+        buildUpdates(
+          this.cfg.updates.repo,
+          this.cfg.updates.publisher,
+          this.cfg.updates.repo ? [...optOutIds()] : [],
+        ) ?? undefined,
       capabilities: [MIXED_CAPABILITY],
     };
   }
@@ -252,7 +259,15 @@ export class Discovery extends EventEmitter {
    * 对端把 announce 单播到 http 端口（`/peer/hello`）时也走这里：组播被交换机挡住时，
    * 手动地址那条路就靠它把对端拉进在线表。
    */
-  recordHello(msg: Pick<Announce, "nodeId" | "nickname" | "hostname" | "port"> & { status?: string; avatar?: string; updates?: unknown; capabilities?: unknown }, addr: string): void {
+  recordHello(
+    msg: Pick<Announce, "nodeId" | "nickname" | "hostname" | "port"> & {
+      status?: string;
+      avatar?: string;
+      updates?: unknown;
+      capabilities?: unknown;
+    },
+    addr: string,
+  ): void {
     if (!msg.nodeId || msg.nodeId === this.nodeId) return;
     this.remember(
       {

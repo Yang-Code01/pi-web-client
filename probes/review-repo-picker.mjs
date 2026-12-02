@@ -55,8 +55,7 @@ const check = (name, ok, detail = "") => {
 // ---------------------------------------------------------------- fixtures
 
 for (const d of [STATE, SESSIONS, WORK]) fs.mkdirSync(d, { recursive: true });
-const gitIn = (dir, ...args) =>
-  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
+const gitIn = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", windowsHide: true });
 const mkRepo = (name) => {
   const dir = path.join(WORK, name);
   fs.mkdirSync(dir, { recursive: true });
@@ -77,7 +76,13 @@ fs.mkdirSync(sessionDir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "repo picker probe" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "repo picker probe" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "repo picker probe" },
 ];
 fs.writeFileSync(path.join(sessionDir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -91,7 +96,12 @@ const cleanEnv = () => {
   for (const key of Object.keys(env)) {
     if (key.startsWith("PI_WEB_")) delete env[key];
     else if (key.startsWith("PI_SDK_")) delete env[key];
-    else if (["PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "PI_MODEL", "PI_PROVIDER", "PI_REASONING_LEVEL"].includes(key)) delete env[key];
+    else if (
+      ["PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "PI_MODEL", "PI_PROVIDER", "PI_REASONING_LEVEL"].includes(
+        key,
+      )
+    )
+      delete env[key];
   }
   return env;
 };
@@ -154,7 +164,10 @@ try {
     await tab.click();
     await page.locator(".review").waitFor({ timeout: 10000 });
   };
-  const chipText = async () => ((await page.locator(".rv-repo-chip").count()) ? (await page.locator(".rv-repo-chip").first().innerText()).trim() : "");
+  const chipText = async () =>
+    (await page.locator(".rv-repo-chip").count())
+      ? (await page.locator(".rv-repo-chip").first().innerText()).trim()
+      : "";
   const openPicker = async () => {
     const btn = page.locator(".rv-pickrepo:visible, .rv-repo-chip:visible").first();
     await btn.waitFor({ timeout: 10000 });
@@ -188,14 +201,25 @@ try {
 
   // 3) 点 alpha 选中 → 底栏「使用 alpha」→ 弹层关、抬头 chip、not-git 屏消失、桥落盘
   await alphaRow.locator(".repopick-name").click();
-  await until(async () => (await page.locator(".repopick-use").innerText()).includes("alpha"), 10000, "use button names alpha");
+  await until(
+    async () => (await page.locator(".repopick-use").innerText()).includes("alpha"),
+    10000,
+    "use button names alpha",
+  );
   await page.locator(".repopick-use").click();
   await until(async () => (await page.locator(".repopick").count()) === 0, 15000, "picker closed");
   await until(async () => (await chipText()) === "alpha", 15000, "chip = alpha");
   check("抬头 chip 是 alpha", (await chipText()) === "alpha");
   check("not-git 那一屏没了", (await page.locator(".rv-notgit").count()) === 0);
   await until(() => pinTarget() !== "", 10000, "pin file");
-  check("钉子在桥上落盘", pinTarget().replace(/[\\/]+$/, "").toLowerCase().endsWith(`${path.sep}alpha`.toLowerCase()), pinTarget());
+  check(
+    "钉子在桥上落盘",
+    pinTarget()
+      .replace(/[\\/]+$/, "")
+      .toLowerCase()
+      .endsWith(`${path.sep}alpha`.toLowerCase()),
+    pinTarget(),
+  );
   check("钉住后有 × 清钉钮", (await page.locator(".rv-repo-x").count()) === 1);
 
   // 4) × → 回会话目录，钉子被删

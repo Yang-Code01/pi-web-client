@@ -56,11 +56,17 @@ function targets() {
     return env.split(",").map((raw, i) => {
       const [bridge, peer] = raw.split(":");
       const root = process.env.PI_TEST_STATE_DIR ?? path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev");
-      return { name: `t${i + 1}`, bridge: Number(bridge), peer: Number(peer || 0), state: path.join(root, `t${i + 1}`) };
+      return {
+        name: `t${i + 1}`,
+        bridge: Number(bridge),
+        peer: Number(peer || 0),
+        state: path.join(root, `t${i + 1}`),
+      };
     });
   }
   const all = instances();
-  if (!all) throw new Error("找不到 instances.json；先用 test-dev 技能起 dz1/dz2/dz3，或设 PI_DDZ_BRIDGES=17888,17894,17900");
+  if (!all)
+    throw new Error("找不到 instances.json；先用 test-dev 技能起 dz1/dz2/dz3，或设 PI_DDZ_BRIDGES=17888,17894,17900");
   const list = Array.isArray(all) ? all : (all.instances ?? Object.values(all));
   const byName = new Map(list.map((it) => [it.id ?? it.name, it]));
   const out = [];
@@ -82,7 +88,10 @@ async function collect(res) {
   const set = res.headers.getSetCookie?.() ?? [];
   const raw = res.headers.get("set-cookie");
   if (!set.length && raw) set.push(raw);
-  return set.map((c) => c.split(";")[0]).filter(Boolean).join("; ");
+  return set
+    .map((c) => c.split(";")[0])
+    .filter(Boolean)
+    .join("; ");
 }
 
 async function login(id) {
@@ -118,7 +127,8 @@ async function act(i, action, s) {
 
 async function actOrThrow(i, action, s) {
   const r = await act(i, action, s);
-  if (r.status !== 200) throw new Error(`act ${IDS[i].name} ${JSON.stringify(action)} → ${r.status} ${JSON.stringify(r.data)}`);
+  if (r.status !== 200)
+    throw new Error(`act ${IDS[i].name} ${JSON.stringify(action)} → ${r.status} ${JSON.stringify(r.data)}`);
   return r.data.state;
 }
 
@@ -191,7 +201,10 @@ check("三家准备后进入叫牌", s.phase === "bidding", s.phase);
 check("发牌 17 张", (await snap(0)).hand.length === 17);
 check("底牌确定地主前不下发", s.bottom === null);
 const others = s.seats.filter((x) => x.seat !== 0);
-check("别人那条只有剩牌数、没有手牌", others.every((x) => x.cardCount === 17));
+check(
+  "别人那条只有剩牌数、没有手牌",
+  others.every((x) => x.cardCount === 17),
+);
 
 // rev 冲突与幂等
 const stale = await act(0, { kind: "ready", on: false }, { rev: 1, roundId: s.roundId });
@@ -204,7 +217,11 @@ const beforeRev = sc.rev;
 const c1 = await act(turn, { kind: "call", yes: true }, sc);
 check("叫地主 200", c1.status === 200);
 const replay = await act(turn, { kind: "call", yes: true }, sc);
-check("同一手重放幂等（同一个 rev）", replay.status === 200 && replay.data.state.rev === c1.data.state.rev, `rev ${beforeRev} → ${replay.data.state.rev}`);
+check(
+  "同一手重放幂等（同一个 rev）",
+  replay.status === 200 && replay.data.state.rev === c1.data.state.rev,
+  `rev ${beforeRev} → ${replay.data.state.rev}`,
+);
 
 s = c1.data.state;
 check("叫完进入抢地主", s.bidStage === "rob", String(s.bidStage));
@@ -217,7 +234,10 @@ s = await actOrThrow(sc.seat, { kind: "rob", yes: false }, sc);
 check("地主确定", s.landlord !== null && s.phase === "playing", `landlord=${s.landlord}`);
 check("地主手牌 20 张", (await snap(s.landlord)).hand.length === 20);
 check("底牌亮出", Array.isArray(s.bottom) && s.bottom.length === 3);
-check("农民仍是 17 张", s.seats.filter((x) => x.seat !== s.landlord).every((x) => x.cardCount === 17));
+check(
+  "农民仍是 17 张",
+  s.seats.filter((x) => x.seat !== s.landlord).every((x) => x.cardCount === 17),
+);
 
 // 打完这一局（托管那套贪心出牌，走真桥）
 let steps = 0;
@@ -251,7 +271,12 @@ check("有结算结果", Boolean(result));
 if (result) {
   check("三家守恒", result.deltas.reduce((a, b) => a + b, 0) === 0, JSON.stringify(result.deltas));
   const wantLandlord = (result.landlordWin ? 2 : -2) * result.unit;
-  check("地主按输赢拿两份 / 赔两份", result.deltas[result.landlord] === wantLandlord && result.deltas.filter((_, i) => i !== result.landlord).every((d) => d === -wantLandlord / 2), `unit=${result.unit} landlord=${result.deltas[result.landlord]}`);
+  check(
+    "地主按输赢拿两份 / 赔两份",
+    result.deltas[result.landlord] === wantLandlord &&
+      result.deltas.filter((_, i) => i !== result.landlord).every((d) => d === -wantLandlord / 2),
+    `unit=${result.unit} landlord=${result.deltas[result.landlord]}`,
+  );
   check("倍数与抢地主一致", result.multiplier >= 2, String(result.multiplier));
 }
 
@@ -263,7 +288,11 @@ for (let i = 0; i < 3; i++) {
   check(`${IDS[i].name} 的成绩与结算一致`, row?.delta === result?.deltas[i], `${row?.delta} vs ${result?.deltas[i]}`);
   const file = statePathOf(IDS[i]);
   const persisted = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
-  check(`${IDS[i].name} 写进了 game/scores.json`, Boolean(persisted) && (persisted.recent ?? []).some((r) => r.roundId === result?.roundId), file);
+  check(
+    `${IDS[i].name} 写进了 game/scores.json`,
+    Boolean(persisted) && (persisted.recent ?? []).some((r) => r.roundId === result?.roundId),
+    file,
+  );
 }
 
 // 第一局结束后：三个人都还坐着，还得再点准备
@@ -340,7 +369,10 @@ if (!NO_UI) {
     await page.locator(".ddz-invite button", { hasText: "加入牌桌" }).last().click();
     await page.waitForSelector(".ddz-table", { timeout: 8000 });
   }
-  check("三台页面都在牌桌上", (await Promise.all(pages.map(({ page }) => page.locator(".ddz-table").count()))).every((c) => c === 1));
+  check(
+    "三台页面都在牌桌上",
+    (await Promise.all(pages.map(({ page }) => page.locator(".ddz-table").count()))).every((c) => c === 1),
+  );
   // 座位要等宿主那页轮询回来（500ms 一轮），别立刻数。
   await pages[0].page
     .waitForFunction(() => document.querySelectorAll(".ddz-seat:not(.empty)").length === 3, null, { timeout: 10000 })
@@ -350,7 +382,10 @@ if (!NO_UI) {
   // 都点准备（按钮在主栏里，等它出现再点）
   for (const { page } of pages) {
     const ready = page.locator(".ddz-controls button", { hasText: "准备" });
-    await ready.first().waitFor({ timeout: 8000 }).catch(() => {});
+    await ready
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => {});
     if (await ready.count()) await ready.first().click();
     await sleep(250);
   }
@@ -361,7 +396,12 @@ if (!NO_UI) {
       await Promise.all(
         pages.map(({ page }) =>
           page
-            .evaluate(() => fetch("/api/peer/game/state").then((r) => r.json()).then((j) => j.state?.phase ?? null).catch(() => null))
+            .evaluate(() =>
+              fetch("/api/peer/game/state")
+                .then((r) => r.json())
+                .then((j) => j.state?.phase ?? null)
+                .catch(() => null),
+            )
             .catch(() => null),
         ),
       )
@@ -371,7 +411,11 @@ if (!NO_UI) {
   check("三家准备后发牌", dealt);
   // 三家准备齐了才发牌：等到出现叫牌按钮或「等别人叫牌」。
   await pages[0].page
-    .waitForFunction(() => /叫地主|抢地主|等别人叫牌|等别人出牌/.test(document.querySelector(".ddz-controls")?.textContent ?? ""), null, { timeout: 12000 })
+    .waitForFunction(
+      () => /叫地主|抢地主|等别人叫牌|等别人出牌/.test(document.querySelector(".ddz-controls")?.textContent ?? ""),
+      null,
+      { timeout: 12000 },
+    )
     .catch(() => {});
 
   const bidding = await pages[0].page.locator(".ddz-controls").innerText();
@@ -381,7 +425,12 @@ if (!NO_UI) {
   // 注意别用「手上有没有牌」判断阶段 —— 叫牌阶段页面已经在画 17 张手牌了，
   // 地主拿到 20 张要等抢完；底牌（.ddz-bottom）才是「地主定了」的信号。
   const stateOf = (page) =>
-    page.evaluate(() => fetch("/api/peer/game/state").then((r) => r.json()).then((j) => j.state ?? null).catch(() => null));
+    page.evaluate(() =>
+      fetch("/api/peer/game/state")
+        .then((r) => r.json())
+        .then((j) => j.state ?? null)
+        .catch(() => null),
+    );
   let callerSeen = false;
   for (let step = 0; step < 12; step++) {
     const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
@@ -394,7 +443,10 @@ if (!NO_UI) {
     const st = states[idx];
     const label = st.bidStage === "rob" ? "抢地主" : "叫地主";
     const btn = pages[idx].page.locator(".ddz-controls button", { hasText: label });
-    await btn.first().waitFor({ timeout: 6000 }).catch(() => {});
+    await btn
+      .first()
+      .waitFor({ timeout: 6000 })
+      .catch(() => {});
     if (await btn.count()) {
       await btn.first().click();
       if (label === "叫地主") callerSeen = true;
@@ -403,19 +455,32 @@ if (!NO_UI) {
   }
   check("有人叫过地主", callerSeen);
   await pages[0].page
-    .waitForFunction(() => /出牌|等别人出牌/.test(document.querySelector(".ddz-controls")?.textContent ?? ""), null, { timeout: 15000 })
+    .waitForFunction(() => /出牌|等别人出牌/.test(document.querySelector(".ddz-controls")?.textContent ?? ""), null, {
+      timeout: 15000,
+    })
     .catch(() => {});
   await pages[0].page
     .waitForFunction(() => document.querySelectorAll(".ddz-hand .ddz-card").length >= 17, null, { timeout: 15000 })
     .catch(() => {});
   const hands = await Promise.all(pages.map(({ page }) => page.locator(".ddz-hand .ddz-card").count()));
-  check("手牌画出来了（17 或 20 张）", hands.every((h) => h === 17 || h === 20), JSON.stringify(hands));
-  check("地主那家 20 张", hands.some((h) => h === 20), JSON.stringify(hands));
+  check(
+    "手牌画出来了（17 或 20 张）",
+    hands.every((h) => h === 17 || h === 20),
+    JSON.stringify(hands),
+  );
+  check(
+    "地主那家 20 张",
+    hands.some((h) => h === 20),
+    JSON.stringify(hands),
+  );
   check("底牌亮出 3 张", (await pages[0].page.locator(".ddz-bottom .ddz-card").count()) === 3);
 
   const myTurn = await (async () => {
     for (let i = 0; i < 3; i++) {
-      const t = await pages[i].page.locator(".ddz-controls").innerText().catch(() => "");
+      const t = await pages[i].page
+        .locator(".ddz-controls")
+        .innerText()
+        .catch(() => "");
       if (/出牌/.test(t)) return i;
     }
     return -1;
@@ -428,7 +493,10 @@ if (!NO_UI) {
     await sleep(150);
     const after = await page.locator(".ddz-hand .ddz-card.on").count();
     check("点一下牌能被选中", before === 0 && after === 1, `${before} → ${after}`);
-    check("选中之后「出牌」可点", (await page.locator(".ddz-controls button", { hasText: "出牌" }).isDisabled()) === false);
+    check(
+      "选中之后「出牌」可点",
+      (await page.locator(".ddz-controls button", { hasText: "出牌" }).isDisabled()) === false,
+    );
     await page.screenshot({ path: path.join(SHOTS, "table.png") });
     await page.locator(".ddz-hand .ddz-card").first().click();
     await sleep(150);

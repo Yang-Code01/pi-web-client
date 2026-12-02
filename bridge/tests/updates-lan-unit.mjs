@@ -6,7 +6,14 @@
  */
 import assert from "node:assert/strict";
 import { isRepo, MAX_REPO_LEN } from "../../peer/src/repo.ts";
-import { ANNOUNCE_LIMITS, batchesAfter, cutUtf8, groupIdFor, localDay, repoSlugFromRemote } from "../src/updates-lan.ts";
+import {
+  ANNOUNCE_LIMITS,
+  batchesAfter,
+  cutUtf8,
+  groupIdFor,
+  localDay,
+  repoSlugFromRemote,
+} from "../src/updates-lan.ts";
 import {
   MAX_ANNOUNCE_BATCHES,
   MAX_ANNOUNCE_BATCH_BYTES,
@@ -38,7 +45,10 @@ const cases = [
 ];
 // 主机是标识的一部分：不同托管站上的同名 owner/name 不能并进同一个组（评审 #1）。
 assert.notEqual(repoSlugFromRemote("https://github.com/a/b"), repoSlugFromRemote("https://gitlab.local/a/b"));
-assert.notEqual(groupIdFor(repoSlugFromRemote("https://github.com/a/b")), groupIdFor(repoSlugFromRemote("https://gitlab.local/a/b")));
+assert.notEqual(
+  groupIdFor(repoSlugFromRemote("https://github.com/a/b")),
+  groupIdFor(repoSlugFromRemote("https://gitlab.local/a/b")),
+);
 assert.equal(
   repoSlugFromRemote("https://github.com/a/b"),
   repoSlugFromRemote("git@github.com:a/b.git"),
@@ -52,7 +62,9 @@ assert.ok(isRepo("owner/name"));
 assert.ok(!isRepo("o/" + "n".repeat(MAX_REPO_LEN)), "超过 peer config 上限的仓库标识不合法（评审 #27）");
 
 // 组 id：只留 [a-z0-9-] + 短哈希；跨机器必须算出同一个（大小写、斜杠、下划线都归一）。
-assert.ok(groupIdFor("github.com/Yang-Code01/pi-web-client").startsWith("grp-updates-github-com-yang-code01-pi-web-client-"));
+assert.ok(
+  groupIdFor("github.com/Yang-Code01/pi-web-client").startsWith("grp-updates-github-com-yang-code01-pi-web-client-"),
+);
 assert.notEqual(groupIdFor("A_B/C.D"), groupIdFor("a-b/c-d"));
 // `/`、`-`、`_` 压平后同名（a-b/c、a/b-c、a/b/c）：哈希必须把它们分开（评审 #1）。
 assert.equal(new Set(["a-b/c", "a/b-c", "a/b/c"].map(groupIdFor)).size, 3);
@@ -81,9 +93,21 @@ const batchLog = [
   { title: "t1", body: "" },
   { title: "t0", body: "" },
 ];
-assert.deepEqual(batchesAfter(batchLog, "t1").map((b) => b.title), ["t3", "t2"], "上次播 t1：t3/t2 两批都要发");
-assert.deepEqual(batchesAfter(batchLog, "").map((b) => b.title), ["t3"], "没记标题时只能推最新一批 —— 所以基线必须记标题");
-assert.deepEqual(batchesAfter(batchLog, "gone").map((b) => b.title), ["t3"], "上次那批已不在文件里：别重播整份日志");
+assert.deepEqual(
+  batchesAfter(batchLog, "t1").map((b) => b.title),
+  ["t3", "t2"],
+  "上次播 t1：t3/t2 两批都要发",
+);
+assert.deepEqual(
+  batchesAfter(batchLog, "").map((b) => b.title),
+  ["t3"],
+  "没记标题时只能推最新一批 —— 所以基线必须记标题",
+);
+assert.deepEqual(
+  batchesAfter(batchLog, "gone").map((b) => b.title),
+  ["t3"],
+  "上次那批已不在文件里：别重播整份日志",
+);
 assert.deepEqual(batchesAfter([], "t1"), []);
 assert.deepEqual(batchesAfter(batchLog, "t3"), [], "同一批不重播");
 
@@ -109,6 +133,7 @@ assert.deepEqual(ANNOUNCE_LIMITS, {
   bytes: MAX_ANNOUNCE_BYTES,
 });
 const sample = "字".repeat(5000);
-for (const n of [1, 100, 4095, 4096, 16 * 1024]) assert.equal(cutUtf8(sample, n), truncBytes(sample, n), `cutUtf8 与 truncBytes 在 ${n} 字节上一致`);
+for (const n of [1, 100, 4095, 4096, 16 * 1024])
+  assert.equal(cutUtf8(sample, n), truncBytes(sample, n), `cutUtf8 与 truncBytes 在 ${n} 字节上一致`);
 
 console.log("✔ updates-lan 纯函数 全部通过");

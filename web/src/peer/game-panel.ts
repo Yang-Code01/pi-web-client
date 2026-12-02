@@ -49,11 +49,21 @@ export interface TableSnapshot {
   grabs: number;
   multiplier: number;
   bidStage: "call" | "rob" | null;
-  lastPlay: { seat: 0 | 1 | 2; cards: number[]; combo: { kind: string; rank: number; size: number; chain: number } } | null;
+  lastPlay: {
+    seat: 0 | 1 | 2;
+    cards: number[];
+    combo: { kind: string; rank: number; size: number; chain: number };
+  } | null;
   passCount: number;
-  result:
-    | { landlord: 0 | 1 | 2; landlordWin: boolean; multiplier: number; unit: number; deltas: number[]; spring: boolean; antiSpring: boolean }
-    | null;
+  result: {
+    landlord: 0 | 1 | 2;
+    landlordWin: boolean;
+    multiplier: number;
+    unit: number;
+    deltas: number[];
+    spring: boolean;
+    antiSpring: boolean;
+  } | null;
   events: TableEvent[];
   now: number;
 }
@@ -120,7 +130,10 @@ export class GamePanel {
   private snap: TableSnapshot | null = null;
   /** 面板自己的根：paintMain 反复 replaceChildren 也不会把它抖掉。 */
   private readonly el: HTMLElement = h("div", "ddz-root");
-  private scores: { total: number; recent: { delta: number; at: number; multiplier?: number; landlord?: boolean }[] } | null = null;
+  private scores: {
+    total: number;
+    recent: { delta: number; at: number; multiplier?: number; landlord?: boolean }[];
+  } | null = null;
   private picked = new Set<number>();
   private invited = new Set<string>();
   private note = "";
@@ -221,7 +234,11 @@ export class GamePanel {
 
   /** 点别人的邀请卡：直接进这张桌（D490 的「加入」）。 */
   async join(invite: GameInvite): Promise<void> {
-    if (this.snap && this.snap.tableId !== invite.tableId && !window.confirm(tr("你已经在一张桌上了，离开当前这张去新的？"))) {
+    if (
+      this.snap &&
+      this.snap.tableId !== invite.tableId &&
+      !window.confirm(tr("你已经在一张桌上了，离开当前这张去新的？"))
+    ) {
       return;
     }
     const res = await this.api("/api/peer/game/join", invite);
@@ -258,7 +275,11 @@ export class GamePanel {
     let res: { status: number; data: any } = { status: 0, data: {} };
     const round = before.roundId;
     for (let attempt = 0; attempt < 4; attempt++) {
-      res = await this.api("/api/peer/game/act", { act, rev: attempt === 0 ? before.rev : (res.data.state?.rev ?? before.rev), roundId: round });
+      res = await this.api("/api/peer/game/act", {
+        act,
+        rev: attempt === 0 ? before.rev : (res.data.state?.rev ?? before.rev),
+        roundId: round,
+      });
       if (res.status !== 409 || !res.data?.state) break;
       this.snap = res.data.state;
       if (res.data.state.roundId !== round) break; // 换局了就不重放
@@ -278,7 +299,6 @@ export class GamePanel {
     this.host.toast(res.data?.error ?? tr("这一手没生效"));
     this.render();
   }
-
 
   private async invitePeople(): Promise<void> {
     if (!this.invited.size) return;
@@ -311,7 +331,9 @@ export class GamePanel {
     const head = h("div", "ddz-invite-h");
     head.append(h("span", "ddz-invite-ico", "🃏"), h("strong", "", tr("斗地主邀请")));
     card.append(head);
-    card.append(h("div", "ddz-invite-t", mine ? tr("你邀请大家来打斗地主") : tr("{p1} 邀请你来打斗地主", { p1: fromName })));
+    card.append(
+      h("div", "ddz-invite-t", mine ? tr("你邀请大家来打斗地主") : tr("{p1} 邀请你来打斗地主", { p1: fromName })),
+    );
     const meta = h("div", "ddz-invite-m", tr("桌号 {p1}", { p1: invite.tableId }));
     card.append(meta);
     const join = h("button", "btn pri", tr("加入牌桌")) as HTMLButtonElement;
@@ -413,7 +435,13 @@ export class GamePanel {
       const li = h("li", row.delta >= 0 ? "win" : "lose");
       li.append(h("span", "d", row.delta >= 0 ? `+${row.delta}` : String(row.delta)));
       const role = row.landlord === undefined ? "" : row.landlord ? tr("地主") : tr("农民");
-      li.append(h("span", "m", [role, row.multiplier ? tr("×{p1}", { p1: String(row.multiplier) }) : ""].filter(Boolean).join(" ")));
+      li.append(
+        h(
+          "span",
+          "m",
+          [role, row.multiplier ? tr("×{p1}", { p1: String(row.multiplier) }) : ""].filter(Boolean).join(" "),
+        ),
+      );
       li.append(h("span", "t", new Date(row.at).toLocaleString()));
       list.append(li);
     }
@@ -537,13 +565,16 @@ export class GamePanel {
     }
     const mine = snap.seats[me];
     if (snap.phase === "room" || snap.phase === "ended") {
-      const ready = this.btn(mine?.ready ? tr("取消准备") : tr("准备"), mine?.ready ? "btn" : "btn pri", () =>
-        void this.act({ kind: "ready", on: !mine?.ready }),
+      const ready = this.btn(
+        mine?.ready ? tr("取消准备") : tr("准备"),
+        mine?.ready ? "btn" : "btn pri",
+        () => void this.act({ kind: "ready", on: !mine?.ready }),
       );
       bar.append(ready);
       if (mine?.isHost) {
         bar.append(this.btn(tr("邀请好友"), "btn", () => this.inviteModal()));
-        if (this.invited.size) bar.append(h("span", "ddz-muted", tr("已勾 {p1} 人待邀请", { p1: String(this.invited.size) })));
+        if (this.invited.size)
+          bar.append(h("span", "ddz-muted", tr("已勾 {p1} 人待邀请", { p1: String(this.invited.size) })));
       }
       return bar;
     }
@@ -554,11 +585,19 @@ export class GamePanel {
       }
       const calling = snap.bidStage !== "rob";
       bar.append(
-        this.btn(calling ? tr("叫地主") : tr("抢地主"), "btn pri", () =>
-          void this.act(calling ? { kind: "call", yes: true } : { kind: "rob", yes: true }),
+        this.btn(
+          calling ? tr("叫地主") : tr("抢地主"),
+          "btn pri",
+          () => void this.act(calling ? { kind: "call", yes: true } : { kind: "rob", yes: true }),
         ),
       );
-      bar.append(this.btn(tr("不叫"), "btn", () => void this.act(calling ? { kind: "call", yes: false } : { kind: "rob", yes: false })));
+      bar.append(
+        this.btn(
+          tr("不叫"),
+          "btn",
+          () => void this.act(calling ? { kind: "call", yes: false } : { kind: "rob", yes: false }),
+        ),
+      );
       return bar;
     }
     // 出牌阶段
@@ -630,7 +669,11 @@ export class GamePanel {
         if (box.checked) this.invited.add(p.nodeId);
         else this.invited.delete(p.nodeId);
       });
-      row.append(box, h("span", "", p.nickname || p.nodeId.slice(0, 6)), h("span", "ddz-muted", p.online ? tr("在线") : tr("离线")));
+      row.append(
+        box,
+        h("span", "", p.nickname || p.nodeId.slice(0, 6)),
+        h("span", "ddz-muted", p.online ? tr("在线") : tr("离线")),
+      );
       pop.append(row);
     }
     if (chats.length) {

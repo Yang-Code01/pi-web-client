@@ -1,3 +1,4 @@
+import type { LanguageFn } from "highlight.js";
 /**
  * Q-031: syntax highlighting for the file preview and for markdown code fences.
  *
@@ -33,7 +34,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 
-const LANGS: Record<string, any> = {
+const LANGS: Record<string, LanguageFn> = {
   bash,
   c,
   css,
@@ -157,7 +158,14 @@ export function highlightCode(text: string, nameOrLabel: string): string | null 
 }
 
 /** hljs escapes exactly these five in its output; nothing else can appear inside its text nodes. */
-const ENT: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#x27;": "'", "&#39;": "'" };
+const ENT: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#x27;": "'",
+  "&#39;": "'",
+};
 function unescapeHtml(s: string): string {
   return s.replace(/&(?:amp|lt|gt|quot|#x27|#39);/g, (m) => ENT[m] ?? m);
 }

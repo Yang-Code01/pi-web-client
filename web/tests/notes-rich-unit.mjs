@@ -23,7 +23,8 @@ import {
 // ---------------------------------------------------------------- 净化
 
 test("白名单里的结构活着出来", () => {
-  const html = "<p>段落</p><ul><li>一</li><li>二</li></ul><pre><code>npm test\n</code></pre><hr><blockquote>引</blockquote>";
+  const html =
+    "<p>段落</p><ul><li>一</li><li>二</li></ul><pre><code>npm test\n</code></pre><hr><blockquote>引</blockquote>";
   assert.equal(
     sanitizeRich(html),
     "<p>段落</p><ul><li>一</li><li>二</li></ul><pre><code>npm test\n</code></pre><hr><blockquote>引</blockquote>",
@@ -31,7 +32,10 @@ test("白名单里的结构活着出来", () => {
 });
 
 test("script / iframe / style 连内容一起扔掉", () => {
-  assert.equal(sanitizeRich('<p>a</p><script>alert(1)</script><iframe src="x">y</iframe><style>p{}</style>'), "<p>a</p>");
+  assert.equal(
+    sanitizeRich('<p>a</p><script>alert(1)</script><iframe src="x">y</iframe><style>p{}</style>'),
+    "<p>a</p>",
+  );
 });
 
 // 浏览器 Ctrl+C 网页正文时，clipboard 的 html 是 `<html><head><meta …><style>…</style></head><body>…</body></html>`。
@@ -44,7 +48,9 @@ test("浏览器形状的 html 和分区容器不吞正文", () => {
   assert.equal(sanitizeRich("<div><p>已经是段落</p></div>"), "<p>已经是段落</p>");
   assert.equal(sanitizeRich("<head></head><p>x</p>"), "<p>x</p>");
   assert.equal(
-    sanitizeRich('<html><head><meta charset="utf-8"><style>p{}</style></head><body><div><strong>Error</strong>: boom</div></body></html>'),
+    sanitizeRich(
+      '<html><head><meta charset="utf-8"><style>p{}</style></head><body><div><strong>Error</strong>: boom</div></body></html>',
+    ),
     "<p><strong>Error</strong>: boom</p>",
   );
   assert.equal(sanitizeRich("<p>a</p><script>x()</script><p>b</p>"), "<p>a</p><p>b</p>");
@@ -59,7 +65,9 @@ test("事件属性、class、id 都不留，但标签本身还在", () => {
 
 test("span 只留颜色 / 底色 / em 字号，别的 style 丢掉", () => {
   assert.equal(
-    sanitizeRich('<span style="color: #ff0000; background-color: rgb(255, 235, 59); font-size: 1.4em; position: fixed">红</span>'),
+    sanitizeRich(
+      '<span style="color: #ff0000; background-color: rgb(255, 235, 59); font-size: 1.4em; position: fixed">红</span>',
+    ),
     '<span style="color: #ff0000; background-color: rgb(255, 235, 59); font-size: 1.4em">红</span>',
   );
   assert.equal(sanitizeRich('<span style="position: absolute; z-index: 9">没用的样式</span>'), "没用的样式");
@@ -188,7 +196,9 @@ test("导出 Markdown：标题、列表、代码块、分隔线、表格", () =>
 });
 
 test("导出 Markdown：删除线、下划线、链接、引用", () => {
-  const md = richToMarkdown('<p><s>删</s> <u>下</u> <a href="https://x.test">链</a></p><blockquote><p>引</p></blockquote>');
+  const md = richToMarkdown(
+    '<p><s>删</s> <u>下</u> <a href="https://x.test">链</a></p><blockquote><p>引</p></blockquote>',
+  );
   assert.match(md, /~~删~~/);
   assert.match(md, /<u>下<\/u>/);
   assert.match(md, /\[链\]\(https:\/\/x\.test\)/);

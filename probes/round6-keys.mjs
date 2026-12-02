@@ -44,8 +44,30 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const SESSION = { id: "probe-sess", name: "问卷探针", cwd: REPO, file: null, owned: false, origin: "disk", running: true, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "问两个问题" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const SESSION = {
+  id: "probe-sess",
+  name: "问卷探针",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: true,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "问两个问题",
+};
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 let sock = null;
@@ -54,12 +76,25 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -109,7 +144,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: [SESSION],
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -126,7 +169,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")),
+  );
   page.on("console", (m) => log("console:", m.type(), m.text().slice(0, 160)));
   page.on("requestfailed", (r) => log("request failed:", r.url(), r.failure()?.errorText));
   page.on("response", (r) => {
@@ -150,7 +195,9 @@ try {
   // Bind 开新会话 → Ctrl+Shift+Y.
   await rows.nth(0).locator(".keys-chip").click();
   await until(async () => (await rows.nth(0).innerText()).includes("按下组合键"), 3000, "capture mode");
-  await page.evaluate(() => window.addEventListener("keydown", (e) => console.log("seen", e.key, e.ctrlKey, e.shiftKey), true));
+  await page.evaluate(() =>
+    window.addEventListener("keydown", (e) => console.log("seen", e.key, e.ctrlKey, e.shiftKey), true),
+  );
   await page.keyboard.press("Control+Shift+Y");
   await sleep(300);
   log("after press, stored:", await page.evaluate(() => localStorage.getItem("pi.keys")));
@@ -189,7 +236,11 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card after reload");
   await page.keyboard.press("Control+Shift+Y");
-  await until(async () => (await page.locator(".sheet .sheet-title").count()) > 0, 5000, "new-session sheet from the shortcut");
+  await until(
+    async () => (await page.locator(".sheet .sheet-title").count()) > 0,
+    5000,
+    "new-session sheet from the shortcut",
+  );
   log("combo still fires after reload:", await page.locator(".sheet .sheet-title").first().innerText());
   await page.screenshot({ path: path.join(OUT, "2-fired.png") });
 

@@ -23,7 +23,12 @@ test("短名是泛称时借命名空间，绝不一律叫 mcp", () => {
 
 test("真索引里撞得最多的那几个名字会分开", () => {
   // 这四条在 2026-11 的 registry 快照里都叫 `mcp` / `docs` / `memory`，装第二个就会覆盖第一个。
-  const names = ["ac.inference.sh/mcp", "ad.pantheon/mcp", "ai.agenticterminal/directory", "ai.counterparts/memory"].map((n) => serverNameFor(n));
+  const names = [
+    "ac.inference.sh/mcp",
+    "ad.pantheon/mcp",
+    "ai.agenticterminal/directory",
+    "ai.counterparts/memory",
+  ].map((n) => serverNameFor(n));
   assert.equal(new Set(names).size, names.length, names.join(" "));
 });
 

@@ -56,7 +56,11 @@ assert.equal(piTooOld(null), true, "没找到 pi 也算不够");
 // ---------------------------------------------------------------- 来源
 
 assert.equal(bareSource("npm:@juicesharp/rpiv-ask-user-question@2.15.0"), "npm:@juicesharp/rpiv-ask-user-question");
-assert.equal(bareSource("npm:@juicesharp/rpiv-ask-user-question"), "npm:@juicesharp/rpiv-ask-user-question", "作用域里的 @ 不是版本");
+assert.equal(
+  bareSource("npm:@juicesharp/rpiv-ask-user-question"),
+  "npm:@juicesharp/rpiv-ask-user-question",
+  "作用域里的 @ 不是版本",
+);
 assert.equal(bareSource("npm:pi-web-access@^0.47.0"), "npm:pi-web-access");
 assert.equal(bareSource("npm:pi-subagents@latest"), "npm:pi-subagents");
 assert.equal(bareSource("npm:pi-subagents"), "npm:pi-subagents");
@@ -76,7 +80,10 @@ const subagents = REQUIRED_PACKAGES.find((p) => p.name === "pi-subagents");
 const webAccess = REQUIRED_PACKAGES.find((p) => p.name === "pi-web-access");
 assert.equal(installSource(subagents), "npm:pi-subagents@0.90.0");
 assert.equal(installSource(webAccess), "npm:pi-web-access");
-assert.ok(REQUIRED_PACKAGES.every((p) => p.name && p.id), "每条都要有名字和功能 id");
+assert.ok(
+  REQUIRED_PACKAGES.every((p) => p.name && p.id),
+  "每条都要有名字和功能 id",
+);
 assert.equal(OPTIONAL_PACKAGES.length, 1);
 assert.equal(OPTIONAL_PACKAGES[0].name, "billion-context");
 
@@ -95,7 +102,10 @@ assert.equal(missingCount(all), 0);
 assert.equal(pendingCount(all), 0, "齐了就没有待办：不升不降");
 assert.equal(all.find((s) => s.name === "pi-subagents").behind, false);
 assert.equal(all.find((s) => s.name === "pi-web-access").behind, false, "不写版本就没有“旧”这回事");
-assert.ok(all.every((s) => depAction(s) === "keep"), "齐了就一动不动");
+assert.ok(
+  all.every((s) => depAction(s) === "keep"),
+  "齐了就一动不动",
+);
 
 // 装了但低于下限：要升级（不是“提示一下就行”）。
 const partial = depStatus([{ source: "npm:pi-subagents", name: "pi-subagents", version: "0.84.0" }]);
@@ -158,7 +168,10 @@ const readPkg = (dir) => {
 };
 const parsed = statusFromList(listText, readPkg);
 assert.equal(parsed.length, 4);
-assert.ok(parsed.every((s) => s.installed), "带版本的来源也要认出来");
+assert.ok(
+  parsed.every((s) => s.installed),
+  "带版本的来源也要认出来",
+);
 assert.equal(parsed.find((s) => s.name === "pi-subagents").foundVersion, "0.90.0");
 assert.equal(parsed.find((s) => s.name === "@juicesharp/rpiv-ask-user-question").foundVersion, "2.15.0");
 assert.equal(parsed.find((s) => s.name === "@juicesharp/rpiv-todo").foundVersion, "2.15.0");
@@ -177,7 +190,11 @@ const gitList = `User packages:
 const gitParsed = statusFromList(gitList, readPkg);
 assert.equal(gitParsed.find((s) => s.name === "pi-subagents").installed, true, "git 来源装的也算");
 assert.equal(gitParsed.find((s) => s.name === "pi-subagents").foundVersion, "0.85.0");
-assert.equal(gitParsed.find((s) => s.name === "pi-web-access").installed, true, "本地路径装的（没有 package.json 可读）按末段名认");
+assert.equal(
+  gitParsed.find((s) => s.name === "pi-web-access").installed,
+  true,
+  "本地路径装的（没有 package.json 可读）按末段名认",
+);
 
 // 只装在某个工程里的（Project packages）不算：清单约定装到用户全局。
 const projectOnly = `Project packages:
@@ -214,7 +231,11 @@ const subFixture = fs
 assert.ok(subFixture, "要有一份 pi-subagents 的真样本（fixtures/pi-subagents-*/README.md 说了怎么取）");
 const fxMeta = JSON.parse(fs.readFileSync(path.join(fixtures, subFixture, "meta.json"), "utf8"));
 assert.equal(fxMeta.package, "pi-subagents");
-assert.equal(fxMeta.version, subagents.version, `样本是 ${fxMeta.version}、清单要求 ${subagents.version}：换下限时重取样本`);
+assert.equal(
+  fxMeta.version,
+  subagents.version,
+  `样本是 ${fxMeta.version}、清单要求 ${subagents.version}：换下限时重取样本`,
+);
 assert.equal(subFixture, `pi-subagents-${fxMeta.version}`, "目录名要带版本，不然分不清哪份样本属于哪一版");
 
 console.log("deps-unit: ok");

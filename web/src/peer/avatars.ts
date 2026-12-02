@@ -169,11 +169,7 @@ const ART: Art[] = [
 export const AVATAR_IDS: string[] = ART.map((a) => a.id);
 
 function svgOf(a: Art): string {
-  const body = a.parts
-    .replaceAll("C1", a.c1)
-    .replaceAll("C2", a.c2)
-    .replaceAll("INK", INK)
-    .replace(/\n\s+/g, " ");
+  const body = a.parts.replaceAll("C1", a.c1).replaceAll("C2", a.c2).replaceAll("INK", INK).replace(/\n\s+/g, " ");
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">` +
     `<defs><clipPath id="c"><circle cx="32" cy="32" r="32"/></clipPath></defs>` +

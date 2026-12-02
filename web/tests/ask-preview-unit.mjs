@@ -10,12 +10,17 @@ import { absoluteFileIn, previewTargetOf } from "../src/ask-preview.ts";
 const open = { label: "在预览里打开（推荐）", description: "在右侧预览面板里看。" };
 
 test("题干里的 Windows 绝对路径：点「在预览里打开」就拿到它", () => {
-  const prompt = "原型文件 E:/yqm/pi-web-client-wt/artifacts-console/web/prototype/artifacts-console.html 已写好，要在预览里打开吗？";
-  assert.equal(previewTargetOf(prompt, open), "E:/yqm/pi-web-client-wt/artifacts-console/web/prototype/artifacts-console.html");
+  const prompt =
+    "原型文件 E:/yqm/pi-web-client-wt/artifacts-console/web/prototype/artifacts-console.html 已写好，要在预览里打开吗？";
+  assert.equal(
+    previewTargetOf(prompt, open),
+    "E:/yqm/pi-web-client-wt/artifacts-console/web/prototype/artifacts-console.html",
+  );
 });
 
 test("截图那题：只有相对路径 + worktree 目录 → 不猜，交给模型", () => {
-  const prompt = "原型文件 web/prototype/artifacts-console.html 已写好（worktree: E:/yqm/pi-web-client-wt/artifacts-console），要在预览里打开吗？";
+  const prompt =
+    "原型文件 web/prototype/artifacts-console.html 已写好（worktree: E:/yqm/pi-web-client-wt/artifacts-console），要在预览里打开吗？";
   assert.equal(previewTargetOf(prompt, open), null);
 });
 
@@ -30,7 +35,10 @@ test("选项说明里的路径优先于题干", () => {
 });
 
 test("反引号 / 「」 里的路径可以带空格和日文", () => {
-  assert.equal(absoluteFileIn("文件 `C:\\soft\\10_計画\\AI 駆動\\report(プラン).html` 已生成"), "C:\\soft\\10_計画\\AI 駆動\\report(プラン).html");
+  assert.equal(
+    absoluteFileIn("文件 `C:\\soft\\10_計画\\AI 駆動\\report(プラン).html` 已生成"),
+    "C:\\soft\\10_計画\\AI 駆動\\report(プラン).html",
+  );
   assert.equal(absoluteFileIn("文件「D:/x y/z.png」好了"), "D:/x y/z.png");
 });
 

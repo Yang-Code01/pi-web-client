@@ -66,5 +66,7 @@ function codeBody(body: string): string {
  * 反引号还没切出来，整段被当自由文本折掉，引用就变形了。代码片段里的是内容，一个字都不动。
  */
 export function cardPieces(s: string): InlinePiece[] {
-  return splitInlineCode(s).map((p) => (p.kind === "text" ? { kind: "text" as const, text: unfoldNewlines(p.text) } : p));
+  return splitInlineCode(s).map((p) =>
+    p.kind === "text" ? { kind: "text" as const, text: unfoldNewlines(p.text) } : p,
+  );
 }

@@ -47,7 +47,11 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 
-const encode = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encode = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 const DIR = path.join(AGENT, "sessions", encode(WORK));
 fs.mkdirSync(DIR, { recursive: true });
 
@@ -70,7 +74,14 @@ const asstRow = (id, parentId, text, n) => ({
     api: "x",
     provider: "x",
     model: "m",
-    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
     stopReason: "stop",
     timestamp: Date.parse(t(n)),
   },
@@ -134,7 +145,9 @@ const [cookieName, cookieValue] = (login.headers.get("set-cookie") ?? "").split(
 
 /** 一条 WS：`headers` 里带 `cf-connecting-ip` 就等价于从 tunnel 进来（见 auth.isTunnelRequest）。 */
 function connect(headers = {}) {
-  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie: `${cookieName}=${cookieValue}`, ...headers } });
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, {
+    headers: { cookie: `${cookieName}=${cookieValue}`, ...headers },
+  });
   const got = [];
   ws.on("message", (b) => got.push(JSON.parse(b.toString())));
   const open = new Promise((resolve, reject) => {
@@ -171,14 +184,30 @@ try {
   local.ws.send(JSON.stringify({ type: "subscribe", sessionId: SID }));
   const localSession = await waitFor(local.got, isFrame("session", SID));
   check("本机：帧里是整段", localSession?.items?.length === TOTAL, `items ${localSession?.items?.length} / ${TOTAL}`);
-  check("本机：history.hasMore = false", localSession?.history?.hasMore === false, JSON.stringify(localSession?.history));
-  check("本机：history.total 仍是整段条数", localSession?.history?.total === TOTAL, String(localSession?.history?.total));
+  check(
+    "本机：history.hasMore = false",
+    localSession?.history?.hasMore === false,
+    JSON.stringify(localSession?.history),
+  );
+  check(
+    "本机：history.total 仍是整段条数",
+    localSession?.history?.total === TOTAL,
+    String(localSession?.history?.total),
+  );
 
   // -- B. 隧道订阅：末尾一页 ----------------------------------------------
   tunnel.ws.send(JSON.stringify({ type: "subscribe", sessionId: SID }));
   const tunnelSession = await waitFor(tunnel.got, isFrame("session", SID));
-  check("隧道：只给末尾一页", tunnelSession?.items?.length === PAGE_SIZE, `items ${tunnelSession?.items?.length} / ${PAGE_SIZE}`);
-  check("隧道：history.hasMore = true", tunnelSession?.history?.hasMore === true, JSON.stringify(tunnelSession?.history));
+  check(
+    "隧道：只给末尾一页",
+    tunnelSession?.items?.length === PAGE_SIZE,
+    `items ${tunnelSession?.items?.length} / ${PAGE_SIZE}`,
+  );
+  check(
+    "隧道：history.hasMore = true",
+    tunnelSession?.history?.hasMore === true,
+    JSON.stringify(tunnelSession?.history),
+  );
   check("隧道：history.total 知道整段", tunnelSession?.history?.total === TOTAL, String(tunnelSession?.history?.total));
   check(
     "隧道：这一帧比本机整段帧小得多",
@@ -195,7 +224,10 @@ try {
   const seen = (sock, mark) =>
     sock.got
       .slice(mark)
-      .map((m) => `${m.type}/${String(m.sessionId).slice(-6)}/items:${Array.isArray(m.items) ? m.items.length : typeof m.items}/hist:${m.history ? m.history.hasMore : "none"}`)
+      .map(
+        (m) =>
+          `${m.type}/${String(m.sessionId).slice(-6)}/items:${Array.isArray(m.items) ? m.items.length : typeof m.items}/hist:${m.history ? m.history.hasMore : "none"}`,
+      )
       .join(" | ") || "无";
   check(
     "分支切换·本机：整段",
@@ -204,12 +236,16 @@ try {
   );
   check(
     "分支切换·隧道：一页",
-    tunnelItems?.items?.length === PAGE_SIZE && tunnelItems.history?.hasMore === true && tunnelItems.history?.total === 180,
+    tunnelItems?.items?.length === PAGE_SIZE &&
+      tunnelItems.history?.hasMore === true &&
+      tunnelItems.history?.total === 180,
     `items ${tunnelItems?.items?.length}, ${JSON.stringify(tunnelItems?.history)}`,
   );
 
   // -- D. 本机从头到尾不该看到「还有更早的」 ------------------------------
-  const localPaged = local.got.filter((m) => (m.type === "session" || m.type === "items") && m.sessionId === SID && m.history?.hasMore === true);
+  const localPaged = local.got.filter(
+    (m) => (m.type === "session" || m.type === "items") && m.sessionId === SID && m.history?.hasMore === true,
+  );
   check("本机：没有任何一帧说「还有更早」", localPaged.length === 0, `${localPaged.length} 帧`);
 
   // -- E. 隧道的 history.before 照旧能往前取 -----------------------------

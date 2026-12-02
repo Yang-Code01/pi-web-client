@@ -40,7 +40,15 @@ async function login(base) {
 const api = (base, cookie) => ({
   get: async (p) => (await fetch(base + p, { headers: { cookie } })).json(),
   post: async (p, body) =>
-    (await fetch(base + p, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })).json().catch(() => ({})),
+    (
+      await fetch(base + p, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+      })
+    )
+      .json()
+      .catch(() => ({})),
 });
 
 const ca = await login(A);
@@ -107,7 +115,9 @@ if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "list.png") });
 await page.evaluate((bId) => document.querySelector(`#list [data-id="${bId}"]`)?.click(), bSt.nodeId);
 await page.waitForSelector(".msg .bub", { timeout: 10000 });
 await sleep(600);
-const msgPics = await page.evaluate(() => [...document.querySelectorAll(".msg .av-img")].filter((i) => i.naturalWidth > 0).length);
+const msgPics = await page.evaluate(
+  () => [...document.querySelectorAll(".msg .av-img")].filter((i) => i.naturalWidth > 0).length,
+);
 check("气泡里的头像也画出来了", msgPics > 0, String(msgPics));
 if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "chat.png") });
 
@@ -126,13 +136,23 @@ let sawFresh = false;
 // 就红），给它 20 秒再看（评审 7-9 把原来的静默日志变成硬断言后，边界抖动藏不住了）。
 for (let i = 0; i < 80; i++) {
   const st = await a.get("/api/peer");
-  if (st.status?.online?.find((p) => p.nodeId === bSt.nodeId)?.avatar === freshB) { sawFresh = true; break; }
+  if (st.status?.online?.find((p) => p.nodeId === bSt.nodeId)?.avatar === freshB) {
+    sawFresh = true;
+    break;
+  }
   await sleep(250);
 }
 check("A 的桥在 20 秒内看到 B 的新头像", sawFresh, `want ${freshB}`);
 if (!sawFresh) {
   const st = await a.get("/api/peer");
-  console.log("DEBUG online:", JSON.stringify((st.status?.online ?? []).map((p) => ({ id: p.nodeId, av: p.avatar, addr: p.addr }))), "want", freshB, "bId", bSt.nodeId);
+  console.log(
+    "DEBUG online:",
+    JSON.stringify((st.status?.online ?? []).map((p) => ({ id: p.nodeId, av: p.avatar, addr: p.addr }))),
+    "want",
+    freshB,
+    "bId",
+    bSt.nodeId,
+  );
 }
 await page.reload();
 await page.waitForSelector("#list .row", { timeout: 15000 });
@@ -173,7 +193,9 @@ await page.waitForSelector(".me-avgrid .avpick", { timeout: 10000 });
 await sleep(500);
 const grid = await page.evaluate(() => ({
   count: document.querySelectorAll(".me-avgrid .avpick:not(.me-custom)").length,
-  loaded: [...document.querySelectorAll(".me-avgrid .avpick:not(.me-custom) img")].filter((i) => i.complete && i.naturalWidth > 0).length,
+  loaded: [...document.querySelectorAll(".me-avgrid .avpick:not(.me-custom) img")].filter(
+    (i) => i.complete && i.naturalWidth > 0,
+  ).length,
   on: document.querySelectorAll(".me-avgrid .avpick.on").length,
 }));
 check("「头像」分区有 12 张内置可选", grid.count === IDS.length, String(grid.count));
@@ -188,9 +210,15 @@ await page.evaluate(() => {
 });
 await sleep(1200);
 const afterA = (await a.get("/api/peer")).status;
-check("点了就换（配置里也换了）", afterA.avatar !== aSt.avatar && IDS.includes(afterA.avatar), `${aSt.avatar} → ${afterA.avatar}`);
+check(
+  "点了就换（配置里也换了）",
+  afterA.avatar !== aSt.avatar && IDS.includes(afterA.avatar),
+  `${aSt.avatar} → ${afterA.avatar}`,
+);
 // 成功提示：它靠 setConfig() 的返回值判定，改成无条件弹的话失败了也说「换好了」。
-const toasted = await page.evaluate(() => [...document.querySelectorAll(".toast, .toasts > *")].some((n) => /头像换好了/.test(n.textContent ?? "")));
+const toasted = await page.evaluate(() =>
+  [...document.querySelectorAll(".toast, .toasts > *")].some((n) => /头像换好了/.test(n.textContent ?? "")),
+);
 check("换完弹了「头像换好了」", toasted);
 // 换完停在头像分区；回个人资料看 hero 是不是也换了。
 await page.click('.me-nav .me-tab:has-text("个人资料")');
@@ -228,10 +256,14 @@ await page.waitForSelector(".me-histpick", { timeout: 8000 });
 // 选择器只说明节点挂上了，`<img>` 的 /api/peer/avatar/... 还在下载：不等解码就量
 // complete / naturalWidth，这一项会随机变红（评审 5-9）。
 await page
-  .waitForFunction(() => {
-    const imgs = [...document.querySelectorAll(".me-histpick img")];
-    return imgs.length === 1 && imgs.every((i) => i.complete && i.naturalWidth > 0);
-  }, undefined, { timeout: 8000 })
+  .waitForFunction(
+    () => {
+      const imgs = [...document.querySelectorAll(".me-histpick img")];
+      return imgs.length === 1 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+    },
+    undefined,
+    { timeout: 8000 },
+  )
   .catch(() => {});
 const hist1 = await page.evaluate(() => ({
   n: document.querySelectorAll(".me-histpick").length,

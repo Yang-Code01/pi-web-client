@@ -168,7 +168,8 @@ function elideLong(value: unknown, depth = 0): unknown {
 export function toolArgsView(args: unknown): ToolArgsView {
   const parsed = parsedArgs(args);
   if (typeof parsed === "string") return { blocks: [{ label: tr("参数"), text: parsed }], facts: [] };
-  if (!isRecord(parsed)) return { blocks: [{ label: tr("参数"), text: prettyJson(parsed), grammar: "json" }], facts: [] };
+  if (!isRecord(parsed))
+    return { blocks: [{ label: tr("参数"), text: prettyJson(parsed), grammar: "json" }], facts: [] };
 
   // 正文按哪个文件的语言上色：write 用 `path`，少数工具用 `file`（两个都可能是别的东西，逐个认）。
   let path: string | null = null;
@@ -210,7 +211,8 @@ export function toolArgsView(args: unknown): ToolArgsView {
     const outline = Object.fromEntries(overflow.map(({ key, value }) => [key, elideLong(value)]));
     // 结构块只当提纲：挑出去的长文本换成 `…`，正文在它自己那块出现一次。
     blocks.push({ label: tr("参数"), text: prettyJson(outline), grammar: "json" });
-    for (const { leaves } of overflow) blocks.push(...leaves.map((leaf): ArgBlock => ({ label: leaf.path, text: leaf.text })));
+    for (const { leaves } of overflow)
+      blocks.push(...leaves.map((leaf): ArgBlock => ({ label: leaf.path, text: leaf.text })));
   }
 
   // 一块正文都没有（参数很短，或全是塞得进胶囊的杂项）：整份缩进 JSON 比一行行胶囊好读。

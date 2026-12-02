@@ -18,7 +18,11 @@ const setMode = (mode, patterns = []) => fs.writeFileSync(allow, JSON.stringify(
 const handlers = {};
 approvalGate({ on: (ev, fn) => (handlers[ev] = fn), getAllTools: () => [], registerTool: () => {} });
 const asked = [];
-const ctx = { cwd: dir, hasUI: true, ui: { confirm: async (title, message) => (asked.push(`${title} | ${message}`), false) } };
+const ctx = {
+  cwd: dir,
+  hasUI: true,
+  ui: { confirm: async (title, message) => (asked.push(`${title} | ${message}`), false) },
+};
 const call = async (toolName, input = {}) => {
   asked.length = 0;
   const r = await handlers.tool_call({ toolName, input }, ctx);
@@ -38,41 +42,99 @@ setMode("auto");
 {
   const startProcess = await call("bash", { command: "Start-Process notepad" });
   expect(startProcess, { blocked: true, asked: false }, "auto: Start-Process 挡下");
-  if (!/term_run/.test(startProcess.reason)) { failed = true; console.log(`  FAIL ${n}  reason 提 term_run（实际：${startProcess.reason}）`); }
-  else console.log(`  ok ${n}  reason 提 term_run: ${startProcess.reason.slice(0, 60)}…`);
+  if (!/term_run/.test(startProcess.reason)) {
+    failed = true;
+    console.log(`  FAIL ${n}  reason 提 term_run（实际：${startProcess.reason}）`);
+  } else console.log(`  ok ${n}  reason 提 term_run: ${startProcess.reason.slice(0, 60)}…`);
 
-  expect(await call("bash", { command: 'start "" "C:\\tools\\x.exe"' }), { blocked: true, asked: false }, "auto: start \"\" 挡下");
+  expect(
+    await call("bash", { command: 'start "" "C:\\tools\\x.exe"' }),
+    { blocked: true, asked: false },
+    'auto: start "" 挡下',
+  );
   expect(await call("bash", { command: "start notepad" }), { blocked: true, asked: false }, "auto: 裸 start 挡下");
-  expect(await call("bash", { command: "cmd /c start notepad" }), { blocked: true, asked: false }, "auto: cmd /c start 挡下");
-  expect(await call("bash", { command: "cmd.exe /c start calc" }), { blocked: true, asked: false }, "auto: cmd.exe /c start 挡下");
+  expect(
+    await call("bash", { command: "cmd /c start notepad" }),
+    { blocked: true, asked: false },
+    "auto: cmd /c start 挡下",
+  );
+  expect(
+    await call("bash", { command: "cmd.exe /c start calc" }),
+    { blocked: true, asked: false },
+    "auto: cmd.exe /c start 挡下",
+  );
   expect(await call("bash", { command: "saps notepad" }), { blocked: true, asked: false }, "auto: saps 别名挡下");
-  expect(await call("bash", { command: "Start-Process powershell -Verb RunAs" }), { blocked: true, asked: false }, "auto: -Verb RunAs 挡下");
-  expect(await call("powershell", { command: "Start-Process foo" }), { blocked: true, asked: false }, "auto: powershell 工具里也挡");
-  expect(await call("bash", { command: "foo && start bar" }), { blocked: true, asked: false }, "auto: 链式里的 start 挡下");
+  expect(
+    await call("bash", { command: "Start-Process powershell -Verb RunAs" }),
+    { blocked: true, asked: false },
+    "auto: -Verb RunAs 挡下",
+  );
+  expect(
+    await call("powershell", { command: "Start-Process foo" }),
+    { blocked: true, asked: false },
+    "auto: powershell 工具里也挡",
+  );
+  expect(
+    await call("bash", { command: "foo && start bar" }),
+    { blocked: true, asked: false },
+    "auto: 链式里的 start 挡下",
+  );
 
   // 别误伤：start 只是别人命令的参数时不开窗口。
   expect(await call("bash", { command: "npm start" }), { blocked: false, asked: false }, "auto: npm start 不挡");
-  expect(await call("bash", { command: "npm run start" }), { blocked: false, asked: false }, "auto: npm run start 不挡");
-  expect(await call("bash", { command: "git start-replay HEAD" }), { blocked: false, asked: false }, "auto: git start-replay 不挡");
-  expect(await call("bash", { command: "systemctl start nginx" }), { blocked: false, asked: false }, "auto: systemctl start 不挡");
-  expect(await call("bash", { command: "docker start web" }), { blocked: false, asked: false }, "auto: docker start 不挡");
+  expect(
+    await call("bash", { command: "npm run start" }),
+    { blocked: false, asked: false },
+    "auto: npm run start 不挡",
+  );
+  expect(
+    await call("bash", { command: "git start-replay HEAD" }),
+    { blocked: false, asked: false },
+    "auto: git start-replay 不挡",
+  );
+  expect(
+    await call("bash", { command: "systemctl start nginx" }),
+    { blocked: false, asked: false },
+    "auto: systemctl start 不挡",
+  );
+  expect(
+    await call("bash", { command: "docker start web" }),
+    { blocked: false, asked: false },
+    "auto: docker start 不挡",
+  );
 }
 
 setMode("ask");
-expect(await call("bash", { command: "Start-Process notepad" }), { blocked: true, asked: false }, "ask: Start-Process 挡下（不给审批卡）");
+expect(
+  await call("bash", { command: "Start-Process notepad" }),
+  { blocked: true, asked: false },
+  "ask: Start-Process 挡下（不给审批卡）",
+);
 setMode("strict");
 expect(await call("bash", { command: "start notepad" }), { blocked: true, asked: false }, "strict: start 挡下");
 setMode("readonly");
-expect(await call("bash", { command: "cmd /c start notepad" }), { blocked: true, asked: false }, "readonly: cmd /c start 挡下");
+expect(
+  await call("bash", { command: "cmd /c start notepad" }),
+  { blocked: true, asked: false },
+  "readonly: cmd /c start 挡下",
+);
 
 console.log("term_run 按 shell 工具判定（#814）");
 setMode("readonly");
 expect(await call("term_run", { command: "ls" }), { blocked: true, asked: false }, "readonly: term_run 被拒");
 setMode("ask");
-expect(await call("term_run", { command: "rm -rf x" }), { blocked: true, asked: true }, "ask: term_run 带 rm -rf 要确认");
+expect(
+  await call("term_run", { command: "rm -rf x" }),
+  { blocked: true, asked: true },
+  "ask: term_run 带 rm -rf 要确认",
+);
 expect(await call("term_run", { command: "ls" }), { blocked: false, asked: false }, "ask: term_run 普通命令不问");
 setMode("auto");
-expect(await call("term_run", { command: "rm -rf x" }), { blocked: false, asked: false }, "auto: term_run 危险命令放行（与 bash 同口径）");
+expect(
+  await call("term_run", { command: "rm -rf x" }),
+  { blocked: false, asked: false },
+  "auto: term_run 危险命令放行（与 bash 同口径）",
+);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? "FAILED" : "PASS");

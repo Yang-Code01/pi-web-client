@@ -216,13 +216,20 @@ try {
 
   // 7. 同一个会话再 attach：壳把 pid 和未确认窗口一起交回来。
   await brainGet("/spawn?sessionId=s2");
-  await until(async () => (await get("/api/host/status")).body?.sessions?.some((s) => s.id === "s2" && s.pid), "s2 起起来");
+  await until(
+    async () => (await get("/api/host/status")).body?.sessions?.some((s) => s.id === "s2" && s.pid),
+    "s2 起起来",
+  );
   await brainGet("/attach?sessionId=s2");
   const attached = await until(async () => stats()?.attached, "attach 的回报");
   assert.ok(Number.isInteger(attached.fromSeq) && Number.isInteger(attached.toSeq), "attach 要带确认窗口的序号");
   assert.equal(attached.lines.length, Math.max(0, attached.toSeq - attached.fromSeq + 1), "窗口里该有的行数要对得上");
   assert.ok(stats().attachPid > 0, "attach 要带子进程 pid");
-  assert.equal(attached.fromSeq, attached.lines.length ? attached.lines[0].seq : attached.toSeq + 1, "空窗口也要用 fromSeq = toSeq + 1 明说");
+  assert.equal(
+    attached.fromSeq,
+    attached.lines.length ? attached.lines[0].seq : attached.toSeq + 1,
+    "空窗口也要用 fromSeq = toSeq + 1 明说",
+  );
 
   // 8. 换脑：老脑停掉 ack 先攒出未确认的窗口，壳拉新一代接替，新脑 attach 要拿回它。
   const oldPid = (await get("/api/host/status")).body.brain.pid;
@@ -243,11 +250,7 @@ try {
   }, "新一代脑接管");
   await brainOf(nextBrain.pid);
   await until(() => readBrain(nextBrain.pid)?.deploy?.phase === "switched", "新脑收到 switched");
-  assert.equal(
-    (await get("/api/host/status")).body.brain.buildId,
-    "fake-brain-1",
-    "换上的还是同一份构建",
-  );
+  assert.equal((await get("/api/host/status")).body.brain.buildId, "fake-brain-1", "换上的还是同一份构建");
   // 老脑应该被明确告知让位，而不是悄悄被断线。
   await until(async () => readBrain(oldPid)?.retired >= 1, "老脑收到 retire");
   // 切换后老脑还会挂几秒：它这时发来的 attach 不能重新拿到会话。
@@ -281,11 +284,7 @@ try {
   await brainGet("/attach?sessionId=s3", nextBrain.pid);
   const carried = await until(async () => readBrain(nextBrain.pid)?.attached, "新脑 attach 的回报");
   assert.ok(carried.lines.length > 0, "换脑时未确认的行不能丢");
-  assert.equal(
-    carried.lines[0].seq,
-    carried.fromSeq,
-    "窗口第一行的序号要跟 fromSeq 对上",
-  );
+  assert.equal(carried.lines[0].seq, carried.fromSeq, "窗口第一行的序号要跟 fromSeq 对上");
   // 换脑之后写入照样往返（owner 换了，管道没换）。
   await brainGet("/write?sessionId=s3&text=after-swap", nextBrain.pid);
   await until(async () => {
@@ -345,11 +344,7 @@ try {
         // 「端口空出来」那一刻 listen 成功，会把假脑拉起来。等到没退（until 抛错）也没关系：
         // finally 里问的是 ChildProcess 自己的 exitCode，对还活着的它再收一次，对已经退了的
         // 绝不碰那个 pid。
-        await until(
-          () => blocked.exitCode !== null || blocked.signalCode !== null,
-          "被端口占住的壳已经退出",
-          8000,
-        );
+        await until(() => blocked.exitCode !== null || blocked.signalCode !== null, "被端口占住的壳已经退出", 8000);
       }
       assert.equal(blockedCode, 2, `端口被占时壳应当以 2 退出：${blockedOut}`);
       assert.match(blockedOut, /已被占用/, "要给一句人话，而不是一坨 EADDRINUSE");

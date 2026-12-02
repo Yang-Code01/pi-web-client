@@ -45,28 +45,65 @@ const until = async (fn, ms, what) => {
 };
 
 // --- fixture -----------------------------------------------------------------------------------
-const ANSWER = Array.from({ length: 22 }, (_, k) => `- 第 ${k + 1} 条：把 exam-lock.js 里缺的月份补齐，模板不动。`).join("\n");
+const ANSWER = Array.from(
+  { length: 22 },
+  (_, k) => `- 第 ${k + 1} 条：把 exam-lock.js 里缺的月份补齐，模板不动。`,
+).join("\n");
 const ITEMS = [];
 for (let i = 0; i < 6; i++) {
   ITEMS.push({
-    id: `u${i}`, kind: "user", images: [], ts: new Date(Date.now() - (6 - i) * 60000).toISOString(),
+    id: `u${i}`,
+    kind: "user",
+    images: [],
+    ts: new Date(Date.now() - (6 - i) * 60000).toISOString(),
     text: `第 ${i + 1} 轮：把第 ${i + 1} 套卷子的解析补齐，并且只改 exam-lock.js 一个文件。`,
   });
   ITEMS.push({
-    id: `a${i}`, kind: "assistant", thinking: "", model: "probe", ts: new Date(Date.now() - (6 - i) * 59000).toISOString(),
+    id: `a${i}`,
+    kind: "assistant",
+    thinking: "",
+    model: "probe",
+    ts: new Date(Date.now() - (6 - i) * 59000).toISOString(),
     text: `第 ${i + 1} 轮做完了。\n\n${ANSWER}`,
   });
 }
 const SESSION = {
-  id: "probe-send", name: "读历史时发消息", cwd: path.join(REPO, ".scratch/probe-work/exam"), file: null,
-  owned: true, origin: "web", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0,
-  locked: false, preview: "",
+  id: "probe-send",
+  name: "读历史时发消息",
+  cwd: path.join(REPO, ".scratch/probe-work/exam"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -75,12 +112,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -109,7 +150,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "prompt") sent.push(msg);
@@ -120,23 +171,27 @@ wss.on("connection", (ws) => {
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
-const gapBelow = (page) => page.evaluate(() => {
-  const s = document.querySelector(".chat-scroll");
-  return s.scrollHeight - s.scrollTop - s.clientHeight;
-});
-const rectOf = (page, sel) => page.evaluate((s) => {
-  const n = document.querySelector(s);
-  if (!n) return null;
-  const r = n.getBoundingClientRect();
-  return { top: r.top, bottom: r.bottom };
-}, sel);
+const gapBelow = (page) =>
+  page.evaluate(() => {
+    const s = document.querySelector(".chat-scroll");
+    return s.scrollHeight - s.scrollTop - s.clientHeight;
+  });
+const rectOf = (page, sel) =>
+  page.evaluate((s) => {
+    const n = document.querySelector(s);
+    if (!n) return null;
+    const r = n.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom };
+  }, sel);
 
 let browser;
 try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 1, 8000, "the session card");
@@ -166,7 +221,13 @@ try {
     const s = document.querySelector(".chat-scroll");
     const r = node.getBoundingClientRect();
     const view = s.getBoundingClientRect();
-    return { text: node.textContent?.slice(0, 30) ?? "", top: r.top, bottom: r.bottom, viewTop: view.top, viewBottom: view.bottom };
+    return {
+      text: node.textContent?.slice(0, 30) ?? "",
+      top: r.top,
+      bottom: r.bottom,
+      viewTop: view.top,
+      viewBottom: view.bottom,
+    };
   });
   const gap = await gapBelow(page);
   const jump = await page.locator(".chat-jump").isVisible();
@@ -176,15 +237,30 @@ try {
 
   assert(mine.text.includes("第 7 套"), `the composer's text went out (bubble: ${JSON.stringify(mine.text)})`);
   assert(sent[0].text.includes("第 7 套"), "the bridge got the prompt");
-  assert(mine.top >= mine.viewTop - 1 && mine.bottom <= mine.viewBottom + 1, "the message I just sent is inside the viewport");
+  assert(
+    mine.top >= mine.viewTop - 1 && mine.bottom <= mine.viewBottom + 1,
+    "the message I just sent is inside the viewport",
+  );
   assert(gap < 24, `sending follows to the bottom (gap ${Math.round(gap)})`);
   assert(!jump, "no 回到底部 button right after sending");
 
   // 回到底部之后仍然跟流：桥推一条助手回答，视口不能被留在半空。
-  wss.clients.forEach((client) => client.send(JSON.stringify({
-    type: "item.add", sessionId: SESSION.id,
-    item: { id: "a7", kind: "assistant", thinking: "", model: "probe", ts: new Date().toISOString(), text: `第 7 轮做完了。\n\n${ANSWER}` },
-  })));
+  wss.clients.forEach((client) =>
+    client.send(
+      JSON.stringify({
+        type: "item.add",
+        sessionId: SESSION.id,
+        item: {
+          id: "a7",
+          kind: "assistant",
+          thinking: "",
+          model: "probe",
+          ts: new Date().toISOString(),
+          text: `第 7 轮做完了。\n\n${ANSWER}`,
+        },
+      }),
+    ),
+  );
   await sleep(700);
   log("after the reply streams in, gap below:", Math.round(await gapBelow(page)));
   assert((await gapBelow(page)) < 24, "the reply keeps the view pinned at the bottom");

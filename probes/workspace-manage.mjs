@@ -67,9 +67,26 @@ const groupFor = (s) => WORKSPACE.overrides[s.id] ?? s.cwd ?? "";
 
 const MANAGE = { pin: [], order: [], archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -106,7 +123,17 @@ server.on("upgrade", (req, socket, head) => {
       }
       const s = SESSIONS.find((x) => x.id === msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type !== "manage") return;
       // 页面会顺手发点别的（opened 之类），记下来但只处理 ws.*。
@@ -116,17 +143,34 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (!String(msg.action ?? "").startsWith("ws.")) return;
-      CALLS.push({ action: msg.action, id: msg.id, name: msg.name, wsId: msg.wsId, ids: msg.ids, sessionIds: msg.sessionIds });
+      CALLS.push({
+        action: msg.action,
+        id: msg.id,
+        name: msg.name,
+        wsId: msg.wsId,
+        ids: msg.ids,
+        sessionIds: msg.sessionIds,
+      });
 
       if (msg.action === "ws.rename") {
         const g = WORKSPACE.groups.find((x) => x.id === msg.id);
-        if (g) g.name = String(msg.name ?? "").trim().slice(0, 80); // 空串 = 回落目录名
+        if (g)
+          g.name = String(msg.name ?? "")
+            .trim()
+            .slice(0, 80); // 空串 = 回落目录名
         cast({ type: "workspaces", workspace: WORKSPACE });
         return;
       }
       if (msg.action === "ws.create") {
         const id = `manual:p${WORKSPACE.groups.length}`;
-        const group = { id, name: String(msg.name ?? "").trim().slice(0, 80), key: "", manual: true };
+        const group = {
+          id,
+          name: String(msg.name ?? "")
+            .trim()
+            .slice(0, 80),
+          key: "",
+          manual: true,
+        };
         WORKSPACE.groups.push(group);
         MANUAL = group;
         cast({ type: "workspaces", workspace: WORKSPACE });
@@ -137,7 +181,15 @@ server.on("upgrade", (req, socket, head) => {
         const members = SESSIONS.filter((session) => groupFor(session) === id).map((session) => session.id);
         const expected = Array.isArray(msg.sessionIds) ? msg.sessionIds.map(String).sort() : members.slice().sort();
         if (!WORKSPACE.groups.some((g) => g.id === id) || expected.join("\n") !== members.slice().sort().join("\n")) {
-          ws.send(JSON.stringify({ type: "ws.delete.result", id, deleted: false, reasonCode: "membership-changed", skipped: [] }));
+          ws.send(
+            JSON.stringify({
+              type: "ws.delete.result",
+              id,
+              deleted: false,
+              reasonCode: "membership-changed",
+              skipped: [],
+            }),
+          );
           return;
         }
         for (let i = SESSIONS.length - 1; i >= 0; i--) if (members.includes(SESSIONS[i].id)) SESSIONS.splice(i, 1);
@@ -145,7 +197,17 @@ server.on("upgrade", (req, socket, head) => {
         WORKSPACE.order = (WORKSPACE.order ?? []).filter((x) => x !== id);
         for (const [sid, wid] of Object.entries(WORKSPACE.overrides)) if (wid === id) delete WORKSPACE.overrides[sid];
         cast({ type: "workspaces", workspace: WORKSPACE });
-        ws.send(JSON.stringify({ type: "ws.delete.result", id, deleted: true, removed: members, binned: members, skipped: [], released: [] }));
+        ws.send(
+          JSON.stringify({
+            type: "ws.delete.result",
+            id,
+            deleted: true,
+            removed: members,
+            binned: members,
+            skipped: [],
+            released: [],
+          }),
+        );
         return;
       }
       if (msg.action === "ws.drop") {
@@ -174,7 +236,17 @@ server.on("upgrade", (req, socket, head) => {
         cast({ type: "sessions.list", sessions: SESSIONS, workspace: WORKSPACE });
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, workspace: WORKSPACE, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        workspace: WORKSPACE,
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -202,7 +274,8 @@ const tree = () =>
       name: sec.querySelector(".ws-head .label")?.textContent ?? "",
       editing: Boolean(sec.querySelector(".ws-rename-input")),
       draft: sec.querySelector(".ws-rename-input")?.value ?? null,
-      focused: sec.contains(document.activeElement) && document.activeElement?.classList.contains("ws-rename-input") === true,
+      focused:
+        sec.contains(document.activeElement) && document.activeElement?.classList.contains("ws-rename-input") === true,
       count: sec.querySelector(".ws-head .n")?.textContent ?? "",
       cards: [...sec.querySelectorAll(".session-card")].map((c) => c.dataset.id),
       empty: sec.querySelector(".ws-empty")?.textContent?.trim() ?? null,
@@ -237,12 +310,17 @@ await passGate();
 await sleep(400);
 
 // 0) 左侧工作区行要有足够大的纵向点击区域。
-const wsHeadHeight = await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-head`).evaluate((node) => node.getBoundingClientRect().height);
+const wsHeadHeight = await page
+  .locator(`.ws-sec[data-ws="${LIB.id}"] .ws-head`)
+  .evaluate((node) => node.getBoundingClientRect().height);
 ok(wsHeadHeight >= 36, `工作区行高度至少 36px（当前 ${wsHeadHeight.toFixed(1)}px）`);
 
 // 1) 组头有 ⋯，树底有「新建工作区」
 let t = await tree();
-ok(t.groups.length === 1 && t.groups[0].name === "library", `开局一个派生组：${t.groups.map((g) => g.name).join(" / ")}`);
+ok(
+  t.groups.length === 1 && t.groups[0].name === "library",
+  `开局一个派生组：${t.groups.map((g) => g.name).join(" / ")}`,
+);
 ok((await more(LIB.id).count()) === 1, "组头有 ⋯ 按钮");
 ok(/新建工作区/.test(t.newRow ?? ""), `树底有「${t.newRow}」`);
 
@@ -251,7 +329,10 @@ await openMore(LIB.id);
 await sleep(200);
 t = await tree();
 ok(Boolean(t.menu), "点 ⋯ 弹出菜单");
-ok(t.menu?.items.map((i) => i.text).join(" / ") === "重命名 / 移到最前 / 删除工作区", `菜单三行：${t.menu?.items.map((i) => i.text).join(" / ")}`);
+ok(
+  t.menu?.items.map((i) => i.text).join(" / ") === "重命名 / 移到最前 / 删除工作区",
+  `菜单三行：${t.menu?.items.map((i) => i.text).join(" / ")}`,
+);
 const del = t.menu?.items.find((i) => i.act === "drop");
 ok(del?.disabled === false, "有会话的目录工作区仍可发起删除确认");
 if (del?.disabled === false) {
@@ -262,7 +343,10 @@ if (del?.disabled === false) {
     names: [...document.querySelectorAll(".ws-delete-session .ws-delete-name")].map((n) => n.textContent?.trim() ?? ""),
   }));
   ok(Boolean(dialog.title), "删除前打开工作区会话确认对话框");
-  ok(dialog.names.includes("改左栏") && dialog.names.includes("写脚本"), `确认框列出工作区会话（${dialog.names.join(" / ")}）`);
+  ok(
+    dialog.names.includes("改左栏") && dialog.names.includes("写脚本"),
+    `确认框列出工作区会话（${dialog.names.join(" / ")}）`,
+  );
   await page.locator(".ws-delete-sheet [data-act='cancel']").click();
   await sleep(150);
   ok((await page.locator(".ws-delete-sheet").count()) === 0, "取消后关闭确认框，不删除工作区");
@@ -272,7 +356,10 @@ if (del?.disabled === false) {
 await page.keyboard.press("Escape");
 await sleep(150);
 ok((await page.locator(".ws-menu").count()) === 0, "Esc 关掉菜单");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-menu.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-menu.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 
 // 3) 改名：输入框进组头，提交的是洗过的名字
 await openMore(LIB.id);
@@ -338,7 +425,10 @@ cast({ type: "workspaces", workspace: WORKSPACE });
 cast({ type: "sessions.list", sessions: SESSIONS, workspace: WORKSPACE });
 await sleep(350);
 t = await tree();
-ok(t.groups.find((g) => g.id === MANUAL?.id)?.cards.join() === "s-a", "挪进组的会话显示在这个组里（落点是 .session-cards）");
+ok(
+  t.groups.find((g) => g.id === MANUAL?.id)?.cards.join() === "s-a",
+  "挪进组的会话显示在这个组里（落点是 .session-cards）",
+);
 await openMore(MANUAL.id);
 await sleep(200);
 t = await tree();
@@ -364,7 +454,10 @@ await sleep(200);
 t = await tree();
 ok(t.menu?.items.find((i) => i.act === "drop")?.disabled === false, "空的手动组可以删");
 ok(t.menu?.dropWhy === null, "能删的时候删除项不显示原因行");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-drop.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-drop.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 await page.locator(".ws-menu .pm-item[data-act='drop']").click();
 await sleep(350);
 await page.locator(".ws-delete-sheet [data-act='confirm']").click();
@@ -406,13 +499,19 @@ for (const vh of [900, 480, 420, 380, 300, 200]) {
   ok(Boolean(box), `${vh}px 窗口：⋯ 菜单打得开`);
   if (!box) continue;
   // 菜单整块在窗口里：位置夹进 8px 边距，高度封到窗口装得下的程度。
-  ok(box.top >= -0.5 && box.bottom <= box.ih + 0.5, `${vh}px 窗口：菜单整块在窗口里（${Math.round(box.top)}..${Math.round(box.bottom)} / ${box.ih}）`);
+  ok(
+    box.top >= -0.5 && box.bottom <= box.ih + 0.5,
+    `${vh}px 窗口：菜单整块在窗口里（${Math.round(box.top)}..${Math.round(box.bottom)} / ${box.ih}）`,
+  );
   // 期望的落位方向由实测几何决定（和 placeMenu 同一条规矩），所以每一档都得对上，不存在「跳过」。
   const natural = box.scrollH + 2; // scrollHeight 不含 1px 上下边框
   const roomBelow = box.ih - box.headBottom - 4 - 8;
   const roomAbove = box.headTop - 4 - 8;
   const wantFlip = natural > roomBelow && roomAbove > roomBelow;
-  ok(box.top < box.headTop - 1 === wantFlip, `${vh}px 窗口：${wantFlip ? `下方只剩 ${Math.round(roomBelow)}px，翻到组头上方` : `下方放得下 ${Math.round(roomBelow)}px，贴在组头下方`}（顶 ${Math.round(box.top)} / 组头 ${Math.round(box.headBottom)}）`);
+  ok(
+    box.top < box.headTop - 1 === wantFlip,
+    `${vh}px 窗口：${wantFlip ? `下方只剩 ${Math.round(roomBelow)}px，翻到组头上方` : `下方放得下 ${Math.round(roomBelow)}px，贴在组头下方`}（顶 ${Math.round(box.top)} / 组头 ${Math.round(box.headBottom)}）`,
+  );
   if (!wantFlip) ok(Math.abs(box.top - (box.headBottom + 4)) <= 1, `${vh}px 窗口：贴着组头下方 4px`);
   if (wantFlip) await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-menu-flip-${vh}.png`) });
   if (box.scrolls) {

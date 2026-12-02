@@ -63,3 +63,16 @@ export function resultText(delta: number, multiplier: number): string {
   const sign = delta > 0 ? "+" : "";
   return `斗地主成绩：${sign}${delta}（${multiplier} 倍）`;
 }
+
+/**
+ * 帧字段收成字符串：`String({})` 会变成 "[object Object]"，所以只认字符串 / 数字。
+ * 局域网端点拿到的 body 是 `unknown`，统一从这里过一道。
+ */
+export function asText(v: unknown): string {
+  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
+}
+
+/** 帧收成对象：不是对象就当空对象（缺字段的请求走各自的校验报错）。 */
+export function asRecord(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+}

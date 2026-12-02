@@ -64,8 +64,19 @@ const card = page.locator(".session-card", { hasText: NAME }).first();
 await card.click();
 await page.waitForTimeout(2500);
 
-const cwdLine = await page.locator(".session-card.active .cwd").first().textContent().catch(() => null);
-console.log("当前会话卡 class:", await page.locator(".session-card.active").first().getAttribute("class").catch(() => "?"));
+const cwdLine = await page
+  .locator(".session-card.active .cwd")
+  .first()
+  .textContent()
+  .catch(() => null);
+console.log(
+  "当前会话卡 class:",
+  await page
+    .locator(".session-card.active")
+    .first()
+    .getAttribute("class")
+    .catch(() => "?"),
+);
 console.log("当前会话:", NAME, "| 左栏 cwd 文本:", cwdLine);
 
 // 找正文里文字正好是「问题记录.md」的链接
@@ -94,7 +105,11 @@ if (!found.length) {
   for (const p of posts) console.log("  ", p);
   console.log("对应响应:");
   for (const r of previews) console.log("  ", r.status, r.body.replace(/\n/g, " "));
-  const shown = await page.locator(".viewer-path").first().textContent().catch(() => null);
+  const shown = await page
+    .locator(".viewer-path")
+    .first()
+    .textContent()
+    .catch(() => null);
   console.log("面板标题行:", shown);
 }
 

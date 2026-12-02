@@ -125,7 +125,11 @@ export interface DepStatus extends RequiredPackage {
 export function sourceName(source: string): string {
   const bare = bareSource(source);
   if (/^npm:/i.test(bare)) return bare.slice(4);
-  const last = bare.replace(/[\\/]+$/, "").split(/[\\/:]/).pop() ?? bare;
+  const last =
+    bare
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/:]/)
+      .pop() ?? bare;
   return last.replace(/\.git$/i, "");
 }
 
@@ -149,7 +153,11 @@ export function foundPackages(
     .filter((row) => row.scope === "user")
     .map((row) => {
       const pkg = row.path ? readPkg(row.path) : null;
-      return { source: bareSource(row.source), name: pkg?.name ?? sourceName(row.source), version: pkg?.version ?? null };
+      return {
+        source: bareSource(row.source),
+        name: pkg?.name ?? sourceName(row.source),
+        version: pkg?.version ?? null,
+      };
     });
 }
 
@@ -157,7 +165,10 @@ export function foundPackages(
  * 把 `pi list` 里已有的包跟清单对上。配对按包名（大小写不敏感），因为同一个包可能以带版本
  * 或不带版本的来源出现在 settings 里（`npm:foo` 与 `npm:foo@1.2.3` 都算装了）。
  */
-export function depStatus(found: { source: string; name: string; version: string | null }[], required = REQUIRED_PACKAGES): DepStatus[] {
+export function depStatus(
+  found: { source: string; name: string; version: string | null }[],
+  required = REQUIRED_PACKAGES,
+): DepStatus[] {
   return required.map((pkg) => {
     const want = pkg.name.toLowerCase();
     const row = found.find((f) => (f.name || bareSource(f.source)).toLowerCase() === want);

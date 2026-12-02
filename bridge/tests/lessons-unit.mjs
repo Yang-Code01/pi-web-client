@@ -10,7 +10,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { allowRemind, lessonFile, lessonLine, lessonText, reminderText, resetReminders, ripeForLesson } from "../src/lessons.ts";
+import {
+  allowRemind,
+  lessonFile,
+  lessonLine,
+  lessonText,
+  reminderText,
+  resetReminders,
+  ripeForLesson,
+} from "../src/lessons.ts";
 import { mergeFailures } from "../src/failures.ts";
 
 process.env.PI_WEB_STATE = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-lessons-"));
@@ -59,7 +67,10 @@ check("只收反复、未修、未忽略、非中断、原因单一的类", () =
     entry({ key: "mixed", count: 9, causes: ["路径不存在", "权限不够", "traceback"] }),
     entry({ key: "one", count: 9, causes: ["路径不存在"] }),
   );
-  assert.deepEqual(ripeForLesson(l).map((e) => e.key), ["one", "hot"]);
+  assert.deepEqual(
+    ripeForLesson(l).map((e) => e.key),
+    ["one", "hot"],
+  );
 });
 
 check("按次数降序，最多 6 行", () => {
@@ -81,7 +92,9 @@ check("没有通用改法时退回账本里的修法或诊断", () => {
 });
 
 check("整段有抬头、有上限，不会变成第二个日志", () => {
-  const text = lessonText(ledger(...Array.from({ length: 6 }, (_, i) => entry({ key: `k${i}`, count: 9, sig: "x".repeat(400) }))));
+  const text = lessonText(
+    ledger(...Array.from({ length: 6 }, (_, i) => entry({ key: `k${i}`, count: 9, sig: "x".repeat(400) }))),
+  );
   assert.match(text, /^## 这个工作区过去反复踩的坑/);
   assert.ok(text.length <= 1200, `太长：${text.length}`);
   assert.ok(text.split("\n").length <= 8);
@@ -90,8 +103,25 @@ check("整段有抬头、有上限，不会变成第二个日志", () => {
 check("落到磁盘：有老毛病才写文件，文件内容就是注入的那段", () => {
   const ws = "F:/pi-web-lessons-test";
   assert.equal(lessonFile(ws), null); // 还没入账，不写
-  const item = (at) => ({ key: "k1", at, tool: "bash", code: "path", sig: "cd <path>", exit: 1, cmd: "cd /nope", out: "bash: cd: /nope: No such file or directory", why: "目录不存在", fix: "" });
-  mergeFailures({ ws, sid: "s1", sname: "会话", at: "2026-11-07T00:00:00Z", items: [item("2026-11-01T00:00:00Z"), item("2026-11-03T00:00:00Z"), item("2026-11-05T00:00:00Z")] });
+  const item = (at) => ({
+    key: "k1",
+    at,
+    tool: "bash",
+    code: "path",
+    sig: "cd <path>",
+    exit: 1,
+    cmd: "cd /nope",
+    out: "bash: cd: /nope: No such file or directory",
+    why: "目录不存在",
+    fix: "",
+  });
+  mergeFailures({
+    ws,
+    sid: "s1",
+    sname: "会话",
+    at: "2026-11-07T00:00:00Z",
+    items: [item("2026-11-01T00:00:00Z"), item("2026-11-03T00:00:00Z"), item("2026-11-05T00:00:00Z")],
+  });
   const file = lessonFile(ws);
   assert.ok(file && file.includes("lessons"), String(file));
   const text = fs.readFileSync(file, "utf8");

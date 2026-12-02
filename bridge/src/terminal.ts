@@ -83,7 +83,15 @@ interface Term {
   admin: boolean;
   /** Recent output, replayed when the page reconnects. */
   buf: string;
-  ai?: { owner: string; command: string; startedAt: number; endedAt: number | null; exitCode: number | null; pid?: number; log?: TermLog };
+  ai?: {
+    owner: string;
+    command: string;
+    startedAt: number;
+    endedAt: number | null;
+    exitCode: number | null;
+    pid?: number;
+    log?: TermLog;
+  };
 }
 
 const MAX_TERMS = 4;
@@ -104,7 +112,11 @@ export interface ShellChoice {
  * Git Bash (the shell pi's own `bash` tool uses, docs/windows.md), cmd. Elsewhere: the user's
  * `$SHELL`, then zsh / bash / sh — the old list only knew Windows paths and fell back to cmd.exe.
  */
-export function availableShells(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = fs.existsSync): ShellChoice[] {
+export function availableShells(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (f: string) => boolean = fs.existsSync,
+): ShellChoice[] {
   const out: ShellChoice[] = [];
   const add = (id: string, label: string, file: string | undefined, args: string[]) => {
     if (!file || !exists(file) || out.some((s) => s.file === file || s.id === id)) return;
@@ -152,12 +164,22 @@ function shellEnv(): Record<string, string> {
  * pty (ConPTY: no window). PowerShell's own exit code for `-Command` is 0/1, so the wrapper hands
  * back the last native exit code when there is one.
  */
-export function commandShell(command: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = fs.existsSync): ShellChoice | null {
+export function commandShell(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (f: string) => boolean = fs.existsSync,
+): ShellChoice | null {
   if (platform === "win32") {
     const ps = availableShells(platform, env, exists).find((s) => s.id === "pwsh" || s.id === "powershell");
     if (!ps) return null;
     const script = `$global:LASTEXITCODE = 0\n${command}\n$__ok = $?\nif ($global:LASTEXITCODE) { exit $global:LASTEXITCODE }\nif (-not $__ok) { exit 1 }\nexit 0`;
-    return { id: ps.id, label: ps.label, file: ps.file, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script] };
+    return {
+      id: ps.id,
+      label: ps.label,
+      file: ps.file,
+      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    };
   }
   const sh = env.SHELL && exists(env.SHELL) ? env.SHELL : "/bin/sh";
   return { id: "sh", label: sh.split("/").pop() ?? "sh", file: sh, args: ["-lc", command] };
@@ -216,7 +238,8 @@ export class Terminals {
   constructor(hooks: TermHooks, opts: { makeBroker?: (onClosed: () => void) => ElevatedBroker } = {}) {
     this.hooks = hooks;
     this.customBroker = !!opts.makeBroker;
-    this.makeBroker = opts.makeBroker ?? ((onClosed) => new ElevatedBroker(launchElevatedHost, ADMIN_IDLE_MS, onClosed));
+    this.makeBroker =
+      opts.makeBroker ?? ((onClosed) => new ElevatedBroker(launchElevatedHost, ADMIN_IDLE_MS, onClosed));
   }
 
   /** Whether `owner` holds a live admin grant (an elevated broker that is still up). */
@@ -250,7 +273,9 @@ export class Terminals {
   private makeRoomForAi(owner: string): boolean {
     const mine = [...this.terms].filter(([, t]) => t.ai?.owner === owner);
     if (mine.length < MAX_AI_TERMS) return true;
-    const done = mine.filter(([, t]) => t.ai?.endedAt != null).sort((a, b) => (a[1].ai!.endedAt ?? 0) - (b[1].ai!.endedAt ?? 0));
+    const done = mine
+      .filter(([, t]) => t.ai?.endedAt != null)
+      .sort((a, b) => (a[1].ai!.endedAt ?? 0) - (b[1].ai!.endedAt ?? 0));
     if (!done.length) return false;
     const [oldId] = done[0];
     this.terms.delete(oldId);
@@ -263,11 +288,17 @@ export class Terminals {
     return availableShells().map(({ id, label }) => ({ id, label }));
   }
 
-  open(opts: TermOpenSpec):
-    | OpenedTerm
-    | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
-    if (typeof opts.command === "string" && opts.command.trim()) return this.openCommand({ ...opts, command: opts.command });
-    if (this.userCount() + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
+  open(
+    opts: TermOpenSpec,
+  ): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
+    if (typeof opts.command === "string" && opts.command.trim())
+      return this.openCommand({ ...opts, command: opts.command });
+    if (this.userCount() + this.starting >= MAX_TERMS)
+      return {
+        error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`,
+        errCode: "term_limit",
+        errParams: { p1: MAX_TERMS },
+      };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -280,7 +311,11 @@ export class Terminals {
     try {
       proc = pty.spawn(file, args, { name: "xterm-256color", cols, rows, cwd, env });
     } catch (err) {
-      return { error: `启动终端失败：${(err as Error).message}`, errCode: "term_spawn_failed", errParams: { p1: (err as Error).message } };
+      return {
+        error: `启动终端失败：${(err as Error).message}`,
+        errCode: "term_spawn_failed",
+        errParams: { p1: (err as Error).message },
+      };
     }
     const { id, onData, onExit } = this.register(proc, label, cwd, false);
     proc.onData(onData);
@@ -289,9 +324,16 @@ export class Terminals {
   }
 
   /** An AI tab: run one command, keep the tab (and its output) after it exits. */
-  private openCommand(opts: TermOpenSpec & { command: string }): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
+  private openCommand(
+    opts: TermOpenSpec & { command: string },
+  ): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
     const owner = String(opts.owner ?? "");
-    if (!this.makeRoomForAi(owner)) return { error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`, errCode: "term_ai_limit", errParams: { p1: MAX_AI_TERMS } };
+    if (!this.makeRoomForAi(owner))
+      return {
+        error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`,
+        errCode: "term_ai_limit",
+        errParams: { p1: MAX_AI_TERMS },
+      };
     const cols = clamp(opts.cols ?? 120, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -301,7 +343,11 @@ export class Terminals {
     try {
       proc = pty.spawn(picked.file, picked.args, { name: "xterm-256color", cols, rows, cwd, env: shellEnv() });
     } catch (err) {
-      return { error: `启动终端失败：${(err as Error).message}`, errCode: "term_spawn_failed", errParams: { p1: (err as Error).message } };
+      return {
+        error: `启动终端失败：${(err as Error).message}`,
+        errCode: "term_spawn_failed",
+        errParams: { p1: (err as Error).message },
+      };
     }
     const ai = { owner, command: opts.command, startedAt: Date.now(), endedAt: null, exitCode: null, pid: proc.pid };
     const { id, onData, onExit } = this.register(proc, picked.label, cwd, false, ai);
@@ -318,9 +364,16 @@ export class Terminals {
     opts: TermOpenSpec,
     elevate: typeof spawnElevated = spawnElevated,
   ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
-    if (typeof opts.command === "string" && opts.command.trim()) return this.openAdminCommand({ ...opts, command: opts.command });
-    if (process.platform !== "win32" && elevate === spawnElevated) return { error: "管理员终端只支持 Windows", errCode: "term_admin_unsupported" };
-    if (this.userCount() + this.starting >= MAX_TERMS) return { error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`, errCode: "term_limit", errParams: { p1: MAX_TERMS } };
+    if (typeof opts.command === "string" && opts.command.trim())
+      return this.openAdminCommand({ ...opts, command: opts.command });
+    if (process.platform !== "win32" && elevate === spawnElevated)
+      return { error: "管理员终端只支持 Windows", errCode: "term_admin_unsupported" };
+    if (this.userCount() + this.starting >= MAX_TERMS)
+      return {
+        error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`,
+        errCode: "term_limit",
+        errParams: { p1: MAX_TERMS },
+      };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -367,8 +420,11 @@ export class Terminals {
    * An admin AI tab (#816): runs on the session's elevated broker. No live broker and no `grant` →
    * `term_admin_needs_grant` (the tool asks the user first); with `grant` → UAC once, then reuse.
    */
-  private async openAdminCommand(opts: TermOpenSpec & { command: string }): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
-    if (process.platform !== "win32" && !this.customBroker) return { error: "本平台暂不支持管理员命令（只有 Windows 有 UAC 中转）", errCode: "term_admin_unsupported" };
+  private async openAdminCommand(
+    opts: TermOpenSpec & { command: string },
+  ): Promise<OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> }> {
+    if (process.platform !== "win32" && !this.customBroker)
+      return { error: "本平台暂不支持管理员命令（只有 Windows 有 UAC 中转）", errCode: "term_admin_unsupported" };
     const owner = String(opts.owner ?? "");
     let broker = this.brokers.get(owner);
     if (!broker?.live) {
@@ -381,9 +437,15 @@ export class Terminals {
         this.brokers.set(owner, fresh);
       }
       const started = await broker.start();
-      if ("error" in started) return { error: started.error, errCode: "term_admin_failed", errParams: { p1: started.error } };
+      if ("error" in started)
+        return { error: started.error, errCode: "term_admin_failed", errParams: { p1: started.error } };
     }
-    if (!this.makeRoomForAi(owner)) return { error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`, errCode: "term_ai_limit", errParams: { p1: MAX_AI_TERMS } };
+    if (!this.makeRoomForAi(owner))
+      return {
+        error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`,
+        errCode: "term_ai_limit",
+        errParams: { p1: MAX_AI_TERMS },
+      };
     const cols = clamp(opts.cols ?? 120, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -416,7 +478,13 @@ export class Terminals {
     return { id: reg.id, cols, rows, ...metaOf(this.terms.get(reg.id)!) };
   }
 
-  private register(proc: TermProc, shell: string, cwd: string, admin: boolean, ai?: Term["ai"]): { id: string; onData: (d: string) => void; onExit: (code: number) => void } {
+  private register(
+    proc: TermProc,
+    shell: string,
+    cwd: string,
+    admin: boolean,
+    ai?: Term["ai"],
+  ): { id: string; onData: (d: string) => void; onExit: (code: number) => void } {
     this.seq += 1;
     const id = `t${this.seq.toString(36)}-${Date.now().toString(36)}`;
     const term: Term = { proc, shell, cwd, admin, buf: "", ...(ai ? { ai } : {}) };
@@ -509,7 +577,14 @@ export class Terminals {
 /** How long the user gets to answer the UAC prompt before the attempt is dropped. */
 const ELEVATE_WAIT_MS = 120_000;
 
-type ElevatedSpec = { file: string; args: string[]; cwd: string; cols: number; rows: number; env: Record<string, string> };
+type ElevatedSpec = {
+  file: string;
+  args: string[];
+  cwd: string;
+  cols: number;
+  rows: number;
+  env: Record<string, string>;
+};
 
 /** A line-JSON pipe to an elevated host that already proved it holds the token. */
 interface HostLink {
@@ -530,8 +605,13 @@ type HostMsg = { t?: string; tid?: string; token?: string; d?: string; code?: nu
  * - the launcher is Windows PowerShell's `Start-Process -Verb RunAs -WindowStyle Hidden`: no console
  *   window, only the UAC prompt. It exits non-zero when UAC is cancelled, which ends the wait at once.
  */
-function acceptElevatedHost(launch: (pipe: string, token: string) => Promise<number>): Promise<HostLink | { error: string }> {
-  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\pi-web-term-${randomBytes(12).toString("hex")}` : path.join(os.tmpdir(), `pi-web-term-${randomBytes(12).toString("hex")}.sock`);
+function acceptElevatedHost(
+  launch: (pipe: string, token: string) => Promise<number>,
+): Promise<HostLink | { error: string }> {
+  const pipe =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\pi-web-term-${randomBytes(12).toString("hex")}`
+      : path.join(os.tmpdir(), `pi-web-term-${randomBytes(12).toString("hex")}.sock`);
   const token = randomBytes(16).toString("hex");
   return new Promise((resolve) => {
     let settled = false;
@@ -593,7 +673,8 @@ function acceptElevatedHost(launch: (pipe: string, token: string) => Promise<num
       launch(pipe, token).then(
         (code) => {
           // 1223 = ERROR_CANCELLED: the user said no to UAC.
-          if (code !== 0) finish({ error: code === 1223 ? "UAC 里点了取消，没有开管理员终端" : `提权启动失败（exit ${code}）` });
+          if (code !== 0)
+            finish({ error: code === 1223 ? "UAC 里点了取消，没有开管理员终端" : `提权启动失败（exit ${code}）` });
         },
         (err: Error) => finish({ error: `提权启动失败：${err.message}` }),
       );
@@ -666,7 +747,10 @@ type TaskHooks = { onData: (d: string) => void; onExit: (code: number) => void }
 export class ElevatedBroker {
   private link: HostLink | null = null;
   private starting: Promise<{ ok: true } | { error: string }> | null = null;
-  private readonly tasks = new Map<string, { hooks: TaskHooks; ready?: (r: { ok: true } | { error: string }) => void }>();
+  private readonly tasks = new Map<
+    string,
+    { hooks: TaskHooks; ready?: (r: { ok: true } | { error: string }) => void }
+  >();
   private seq = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
@@ -674,7 +758,11 @@ export class ElevatedBroker {
   private readonly idleMs: number;
   private readonly onClosed: () => void;
 
-  constructor(launch: (pipe: string, token: string) => Promise<number> = launchElevatedHost, idleMs = ADMIN_IDLE_MS, onClosed: () => void = () => {}) {
+  constructor(
+    launch: (pipe: string, token: string) => Promise<number> = launchElevatedHost,
+    idleMs = ADMIN_IDLE_MS,
+    onClosed: () => void = () => {},
+  ) {
     this.launch = launch;
     this.idleMs = idleMs;
     this.onClosed = onClosed;
@@ -807,10 +895,14 @@ export function elevateLaunchScript(pipe: string, token: string, runAs = true): 
 export function launchElevatedHost(pipe: string, token: string, runAs = true): Promise<number> {
   const encoded = Buffer.from(elevateLaunchScript(pipe, token, runAs), "utf16le").toString("base64");
   return new Promise((resolve, reject) => {
-    const child = spawn("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
-      stdio: "ignore",
-      windowsHide: true,
-    });
+    const child = spawn(
+      "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+      {
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    );
     child.on("error", reject);
     child.on("exit", (code) => resolve(code ?? 1));
   });
@@ -824,7 +916,10 @@ export function launchElevatedHost(pipe: string, token: string, runAs = true): P
  * The command is handed over as -EncodedCommand (base64 UTF-16LE): no nested quoting, no path with
  * a space or a quote can turn into two arguments.
  */
-export function openConsole(options: { cwd?: string; file?: string; admin?: boolean }): { ok: boolean; message: string } {
+export function openConsole(options: { cwd?: string; file?: string; admin?: boolean }): {
+  ok: boolean;
+  message: string;
+} {
   if (process.platform !== "win32") return { ok: false, message: "提权只支持 Windows" };
   const cwd = resolveCwd(options.cwd);
   // The -NoLogo / -File / -NoExit arguments below are PowerShell's: only a PowerShell will do here.
@@ -843,10 +938,14 @@ export function openConsole(options: { cwd?: string; file?: string; admin?: bool
     // No `detached`: a detached child gets DETACHED_PROCESS (no console), and Start-Process needs a
     // desktop session to open a window — it silently did nothing. The launcher exits right away and
     // the window it started is its own process, so nothing here needs to survive the bridge.
-    spawn("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
-      stdio: "ignore",
-      windowsHide: true,
-    }).unref();
+    spawn(
+      "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+      {
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    ).unref();
   } catch (err) {
     return { ok: false, message: `打不开窗口：${(err as Error).message}` };
   }
@@ -873,7 +972,10 @@ export function openConsole(options: { cwd?: string; file?: string; admin?: bool
  * Command to reveal a file in the desktop file manager: `explorer /select,<file>` on Windows,
  * `open -R <file>` on macOS (Finder reveal), and `xdg-open <parent>` on Linux.
  */
-export function revealCommand(file: string, platform: NodeJS.Platform = process.platform): { cmd: string; args: string[] } {
+export function revealCommand(
+  file: string,
+  platform: NodeJS.Platform = process.platform,
+): { cmd: string; args: string[] } {
   if (platform === "win32") return { cmd: "explorer.exe", args: [`/select,${file}`] };
   if (platform === "darwin") return { cmd: "open", args: ["-R", file] };
   return { cmd: "xdg-open", args: [path.dirname(file)] };
@@ -910,7 +1012,10 @@ export function revealInFileManager(file: string): { ok: boolean; message: strin
  * `revealCommand` this launches the owning app (Excel for a workbook), so the file itself is the
  * argument — no `/select,` verb.
  */
-export function openCommand(file: string, platform: NodeJS.Platform = process.platform): { cmd: string; args: string[] } {
+export function openCommand(
+  file: string,
+  platform: NodeJS.Platform = process.platform,
+): { cmd: string; args: string[] } {
   if (platform === "win32") return { cmd: "explorer.exe", args: [file] };
   if (platform === "darwin") return { cmd: "open", args: [file] };
   return { cmd: "xdg-open", args: [file] };

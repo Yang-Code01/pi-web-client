@@ -47,10 +47,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const SESSION = { id: "probe-scroll", name: "滚动探针", cwd: REPO, file: null, owned: false, origin: "disk", running: true, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "正在长回复" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const SESSION = {
+  id: "probe-scroll",
+  name: "滚动探针",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: true,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "正在长回复",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 // Sixty turns of history: enough to scroll, and the reply keeps growing under them.
 const HISTORY = Array.from({ length: 60 }, (_, i) => ({
@@ -68,7 +98,10 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -106,10 +139,29 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [...HISTORY, REPLY], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: [...HISTORY, REPLY],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SESSION],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -120,7 +172,13 @@ const startStream = (everyMs) => {
   streaming = true;
   const tick = () => {
     if (!streaming) return;
-    send({ type: "delta", sessionId: SESSION.id, id: "a1", field: "text", text: `正在写第 ${Math.random().toString(36).slice(2, 8)} 个字。\n` });
+    send({
+      type: "delta",
+      sessionId: SESSION.id,
+      id: "a1",
+      field: "text",
+      text: `正在写第 ${Math.random().toString(36).slice(2, 8)} 个字。\n`,
+    });
     setTimeout(tick, everyMs);
   };
   tick();
@@ -134,7 +192,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   page.on("console", (m) => {
     if (m.type() === "error") log("console error:", m.text().slice(0, 160));
   });
@@ -143,10 +203,11 @@ try {
   await page.locator(".session-card").first().click();
   await until(async () => (await page.locator(".msg.user").count()) >= 60, 8000, "history");
 
-  const gap = () => page.evaluate(() => {
-    const el = document.querySelector(".chat-scroll");
-    return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
-  });
+  const gap = () =>
+    page.evaluate(() => {
+      const el = document.querySelector(".chat-scroll");
+      return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
+    });
   const top = () => page.evaluate(() => Math.round(document.querySelector(".chat-scroll").scrollTop));
   const jump = page.locator(".chat-jump");
   const jumpVisible = async () => (await jump.count()) > 0 && (await jump.first().isVisible());
@@ -184,8 +245,14 @@ try {
   assert(await jumpVisible(), "the jump button shows up once we are not following");
   assert(await jump.first().locator(".jump-new").isVisible(), "the arrow grows a “new” badge while something arrived");
   const grown = await jump.first().boundingBox();
-  assert((await jump.first().innerText()).includes("new"), `the badge reads new (got ${JSON.stringify(await jump.first().innerText())})`);
-  assert(Math.round(grown.width) >= 34 && Math.round(grown.width) < 90, `it widens just enough for the badge (${Math.round(grown.width)}px)`);
+  assert(
+    (await jump.first().innerText()).includes("new"),
+    `the badge reads new (got ${JSON.stringify(await jump.first().innerText())})`,
+  );
+  assert(
+    Math.round(grown.width) >= 34 && Math.round(grown.width) < 90,
+    `it widens just enough for the badge (${Math.round(grown.width)}px)`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-scrolled-up.png") });
   log("wheel-up held at", held, "gap", await gap());
 
@@ -216,7 +283,8 @@ try {
   // 5. Burst: 600 updates in ~200ms must not pile up frames or leave us mid-transcript.
   stopStream();
   const t0 = Date.now();
-  for (let i = 0; i < 600; i += 1) send({ type: "delta", sessionId: SESSION.id, id: "a1", field: "text", text: `x${i} ` });
+  for (let i = 0; i < 600; i += 1)
+    send({ type: "delta", sessionId: SESSION.id, id: "a1", field: "text", text: `x${i} ` });
   await sleep(500);
   assert((await gap()) <= 4, `a 600-update burst ends at the bottom (gap ${await gap()})`);
   log("burst of 600 handled in", Date.now() - t0, "ms, gap", await gap());
@@ -229,14 +297,23 @@ try {
   await sleep(280);
   assert(await jumpVisible(), "the arrow appears once we leave the bottom");
   const circle = await jump.first().boundingBox();
-  assert(Math.round(circle.width) <= 34 && Math.round(circle.height) <= 34, `it is a small circle (${Math.round(circle.width)}×${Math.round(circle.height)})`);
+  assert(
+    Math.round(circle.width) <= 34 && Math.round(circle.height) <= 34,
+    `it is a small circle (${Math.round(circle.width)}×${Math.round(circle.height)})`,
+  );
   assert(!(await jump.first().locator(".jump-new").isVisible()), "with nothing new there is no badge");
-  assert((await jump.first().innerText()).trim() === "↓", `its text is the arrow alone (got ${JSON.stringify(await jump.first().innerText())})`);
+  assert(
+    (await jump.first().innerText()).trim() === "↓",
+    `its text is the arrow alone (got ${JSON.stringify(await jump.first().innerText())})`,
+  );
   const mid = circle.x + circle.width / 2 - vp.x;
   // 中心按内容盒（clientWidth）算，不按 border-box：滚动条、以及 D251 给它留的常驻槽位，都不是
   // 「转录的横面」——拿 vp.width 当中心，滚动条一占位就差 9px，判据本身先偏了。
   const inner = await page.evaluate(() => document.querySelector(".chat-scroll").clientWidth);
-  assert(Math.abs(mid - inner / 2) <= 8, `it sits in the middle of the transcript (${Math.round(mid)} vs ${Math.round(inner / 2)})`);
+  assert(
+    Math.abs(mid - inner / 2) <= 8,
+    `it sits in the middle of the transcript (${Math.round(mid)} vs ${Math.round(inner / 2)})`,
+  );
   await page.screenshot({ path: path.join(OUT, "4-arrow-only.png") });
   await jump.first().click();
   await sleep(280);

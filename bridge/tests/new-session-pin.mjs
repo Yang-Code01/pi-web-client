@@ -114,9 +114,19 @@ try {
   const create = async (name) => {
     const mark = seen.length;
     ws.send(JSON.stringify({ type: "create", cwd: REPO, name }));
-    const frame = await waitFor((m) => m.type === "session" && m.state?.name === name, 20000, `session 帧 ${name}`, mark);
+    const frame = await waitFor(
+      (m) => m.type === "session" && m.state?.name === name,
+      20000,
+      `session 帧 ${name}`,
+      mark,
+    );
     const id = frame.sessionId ?? frame.state?.id;
-    const manage = await waitFor((m) => m.type === "manage" && Array.isArray(pinOf(m)) && pinOf(m).includes(id), 5000, `manage 帧含 ${name}`, mark);
+    const manage = await waitFor(
+      (m) => m.type === "manage" && Array.isArray(pinOf(m)) && pinOf(m).includes(id),
+      5000,
+      `manage 帧含 ${name}`,
+      mark,
+    );
     return { id, pin: pinOf(manage) };
   };
 
@@ -132,13 +142,21 @@ try {
   log("3) /import 进来的会话也置顶");
   const importId = crypto.randomUUID();
   const src = path.join(ROOT, "import-me.jsonl");
-  fs.writeFileSync(src, `${JSON.stringify({ type: "session", version: 3, id: importId, timestamp: new Date().toISOString(), cwd: REPO })}\n`);
+  fs.writeFileSync(
+    src,
+    `${JSON.stringify({ type: "session", version: 3, id: importId, timestamp: new Date().toISOString(), cwd: REPO })}\n`,
+  );
   {
     const mark = seen.length;
     ws.send(JSON.stringify({ type: "import", path: src }));
     const res = await waitFor((m) => m.type === "import.result", 10000, "import.result", mark);
     check(!res.error && res.sessionId === importId, `导入成功（${res.error ?? res.sessionId}）`);
-    const manage = await waitFor((m) => m.type === "manage" && (pinOf(m) ?? []).includes(importId), 5000, "manage 帧含导入的会话", mark);
+    const manage = await waitFor(
+      (m) => m.type === "manage" && (pinOf(m) ?? []).includes(importId),
+      5000,
+      "manage 帧含导入的会话",
+      mark,
+    );
     const pin = pinOf(manage);
     check(pin.at(-1) === importId, `导入的会话在 pin 末尾（pin=${JSON.stringify(pin)}）`);
     check(pin.includes(a.id) && pin.includes(b.id), "之前置顶的都还在");

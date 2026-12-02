@@ -18,7 +18,11 @@ after(() => setTimeout(() => process.exit(process.exitCode ?? 0), 1000).unref())
 
 function rig(sessionId = "sess-a") {
   const events = [];
-  const terminals = new Terminals({ onData: () => {}, onExit: (id, code) => events.push({ exit: id, code }), onGone: (id) => events.push({ gone: id }) });
+  const terminals = new Terminals({
+    onData: () => {},
+    onExit: (id, code) => events.push({ exit: id, code }),
+    onGone: (id) => events.push({ gone: id }),
+  });
   const announced = [];
   const deps = { terminals, sessionId, sessionCwd: process.cwd(), announce: (o) => announced.push(o), pollMs: 50 };
   return { terminals, deps, announced, events };
@@ -28,7 +32,10 @@ const node = JSON.stringify(process.execPath);
 const nodeCmd = (js) => (process.platform === "win32" ? `& ${node} -e "${js}"` : `${node} -e "${js}"`);
 
 test("plainTerminalText 去掉控制序列、进度条只留最后一段", () => {
-  assert.equal(plainTerminalText("\u001b[32mok\u001b[0m\r\n10%\r50%\r100%\r\n\u001b]0;title\u0007end"), "ok\n100%\nend");
+  assert.equal(
+    plainTerminalText("\u001b[32mok\u001b[0m\r\n10%\r50%\r100%\r\n\u001b]0;title\u0007end"),
+    "ok\n100%\nend",
+  );
 });
 
 test("commandShell：Windows 走 PowerShell -Command，其它走 sh -lc", () => {
@@ -70,7 +77,8 @@ test("run + read(waitMs) 拿到输出和退出码；AI 标签退出后还在", a
 
 test("后台命令：read 在跑 → send 输入 → 读到回显 → kill", async () => {
   const { terminals, deps } = rig();
-  const js = "process.stdin.on('data',d=>console.log('got:'+String(d).trim()));console.log('ready');setInterval(()=>{},1000)";
+  const js =
+    "process.stdin.on('data',d=>console.log('got:'+String(d).trim()));console.log('ready');setInterval(()=>{},1000)";
   const run = await handleTermApi("run", { command: nodeCmd(js) }, deps);
   assert.equal(run.body.ok, true, JSON.stringify(run.body));
   const id = run.body.id;
@@ -78,7 +86,8 @@ test("后台命令：read 在跑 → send 输入 → 读到回显 → kill", asy
     const r1 = await handleTermApi("read", { id, waitMs: 1000 }, deps);
     assert.equal(r1.body.running, true);
     // 等进程真在读 stdin 了再输入（Windows PowerShell 起得慢）。
-    for (let i = 0; i < 150 && !/ready/.test((await handleTermApi("read", { id }, deps)).body.output); i++) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 150 && !/ready/.test((await handleTermApi("read", { id }, deps)).body.output); i++)
+      await new Promise((r) => setTimeout(r, 100));
     assert.equal((await handleTermApi("send", { id, text: "ping\r" }, deps)).body.ok, true);
     let seen = "";
     for (let i = 0; i < 100 && !/got:ping/.test(seen); i++) {
@@ -103,7 +112,10 @@ test("别的会话拿不到这个 id：not-found；admin 没授权先回 needs-g
     assert.equal((await handleTermApi(action, { id: run.body.id, text: "x" }, other)).body.reason, "not-found", action);
   }
   assert.equal((await handleTermApi("read", { id: "nope" }, a.deps)).body.reason, "not-found");
-  assert.equal((await handleTermApi("run", { command: "echo", admin: true }, a.deps)).body.reason, process.platform === "win32" ? "needs-grant" : "admin-unsupported");
+  assert.equal(
+    (await handleTermApi("run", { command: "echo", admin: true }, a.deps)).body.reason,
+    process.platform === "win32" ? "needs-grant" : "admin-unsupported",
+  );
   assert.equal((await handleTermApi("run", { command: "  " }, a.deps)).body.reason, "command");
   a.terminals.closeAll();
 });
@@ -123,6 +135,9 @@ test("AI 标签不占用户的 4 个名额；每会话上限满了先收最旧�
   const extra = await handleTermApi("run", { command: nodeCmd("process.exit(9)") }, deps);
   assert.equal(extra.body.ok, true);
   assert.equal(terminals.describe(ids[0]), null, "最旧的已结束标签被收掉");
-  assert.ok(events.some((e) => e.gone === ids[0]), "收掉时通知页面（term.gone）");
+  assert.ok(
+    events.some((e) => e.gone === ids[0]),
+    "收掉时通知页面（term.gone）",
+  );
   terminals.closeAll();
 });

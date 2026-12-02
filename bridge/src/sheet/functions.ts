@@ -128,7 +128,11 @@ function matchAll(pairs: { m: Matrix; test: (v: Val) => boolean }[], r: number, 
   return true;
 }
 
-function pairsOf(args: EvalVal[], from: number, date1904: boolean): { m: Matrix; test: (v: Val) => boolean }[] | ErrVal {
+function pairsOf(
+  args: EvalVal[],
+  from: number,
+  date1904: boolean,
+): { m: Matrix; test: (v: Val) => boolean }[] | ErrVal {
   const out: { m: Matrix; test: (v: Val) => boolean }[] = [];
   for (let i = from; i + 1 < args.length; i += 2) {
     const m = asMatrix(args[i]);
@@ -254,7 +258,11 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const grp = a.length > 2 ? toStr(a[2]!) : ",";
     if (typeof dec !== "string") return dec;
     if (typeof grp !== "string") return grp;
-    const cleaned = s.split(grp || "\u0000").join("").split(dec === "" ? "." : dec).join(".");
+    const cleaned = s
+      .split(grp || "\u0000")
+      .join("")
+      .split(dec === "" ? "." : dec)
+      .join(".");
     const n = Number(cleaned.replace(/%/g, "")) / (s.includes("%") ? 100 : 1);
     return Number.isFinite(n) ? n : err("#VALUE!");
   },
@@ -350,7 +358,11 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const d = a.length > 1 ? arg(a, 1) : 2;
     if (typeof x !== "number") return x;
     if (typeof d !== "number") return d;
-    return formatValue(x, `"$"#,##0.${"0".repeat(Math.max(1, Math.trunc(d)))}_);("$"#,##0.${"0".repeat(Math.max(1, Math.trunc(d)))})`, false).trim();
+    return formatValue(
+      x,
+      `"$"#,##0.${"0".repeat(Math.max(1, Math.trunc(d)))}_);("$"#,##0.${"0".repeat(Math.max(1, Math.trunc(d)))})`,
+      false,
+    ).trim();
   },
 
   /* ---------------- 日期与时间 ---------------- */
@@ -539,7 +551,9 @@ export const EXTRA_FNS: Record<string, Fn> = {
           return days / denom;
         }
         let total = 0;
-        for (let y = y1; y < y2; y++) total += (dateToSerial(y + 1, 1, 1) - dateToSerial(y, 1, 1)) / (dateToSerial(y + 1, 1, 1) - dateToSerial(y, 1, 1));
+        for (let y = y1; y < y2; y++)
+          total +=
+            (dateToSerial(y + 1, 1, 1) - dateToSerial(y, 1, 1)) / (dateToSerial(y + 1, 1, 1) - dateToSerial(y, 1, 1));
         return days / (365 * Math.max(1, y2 - y1));
       }
       case 2:
@@ -729,7 +743,9 @@ export const EXTRA_FNS: Record<string, Fn> = {
     });
   },
   LCM: (a) => {
-    const xs = numbers(a).map((x) => Math.abs(Math.trunc(x))).filter((x) => x > 0);
+    const xs = numbers(a)
+      .map((x) => Math.abs(Math.trunc(x)))
+      .filter((x) => x > 0);
     if (!xs.length) return err("#VALUE!");
     const gcd = (x: number, y: number): number => {
       let m = x;
@@ -823,12 +839,23 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const n = Math.trunc(x);
     if (n < 0 || n > 3999) return err("#VALUE!");
     const table: [number, string][] = [
-      [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
-      [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+      [1000, "M"],
+      [900, "CM"],
+      [500, "D"],
+      [400, "CD"],
+      [100, "C"],
+      [90, "XC"],
+      [50, "L"],
+      [40, "XL"],
+      [10, "X"],
+      [9, "IX"],
+      [5, "V"],
+      [4, "IV"],
+      [1, "I"],
     ];
     let rest = n;
     let out = "";
-    for (const [v, sym] of table) while (rest >= v) (out += sym), (rest -= v);
+    for (const [v, sym] of table) while (rest >= v) ((out += sym), (rest -= v));
     return out || "0";
   },
 
@@ -864,7 +891,7 @@ export const EXTRA_FNS: Record<string, Fn> = {
     for (const x of xs) count.set(x, (count.get(x) ?? 0) + 1);
     let best: number | null = null;
     let bestN = 1;
-    for (const [x, n] of count) if (n > bestN) (best = x), (bestN = n);
+    for (const [x, n] of count) if (n > bestN) ((best = x), (bestN = n));
     return best === null ? err("#N/A") : best;
   },
   LARGE: (a) => nthLargest(a, true),
@@ -930,7 +957,9 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const s2 = variance(xs, true);
     if (s2 === 0) return err("#DIV/0!");
     const sum4 = sigma(xs.map((x) => Math.pow(x - m, 4)));
-    return (n * (n + 1) * sum4) / ((n - 1) * (n - 2) * (n - 3) * s2 * s2) - (3 * (n - 1) * (n - 1)) / ((n - 2) * (n - 3));
+    return (
+      (n * (n + 1) * sum4) / ((n - 1) * (n - 2) * (n - 3) * s2 * s2) - (3 * (n - 1) * (n - 1)) / ((n - 2) * (n - 3))
+    );
   },
   TRIMMEAN: (a) => {
     const xs = numbers([a[0] ?? null]);
@@ -939,7 +968,7 @@ export const EXTRA_FNS: Record<string, Fn> = {
     if (typeof pct !== "number") return pct;
     if (pct < 0 || pct >= 1) return err("#NUM!");
     const s = [...xs].sort((x, y) => x - y);
-    const cut = Math.floor(s.length * pct / 2);
+    const cut = Math.floor((s.length * pct) / 2);
     return mean(s.slice(cut, s.length - cut));
   },
   STANDARDIZE: (a) => {
@@ -1011,7 +1040,10 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const resultM = a.length > 2 ? asMatrix(a[2]) : lookupM;
     if (!resultM) return err("#VALUE!");
     const keys = lookupM.m.length === 1 ? rowValues(lookupM, 0) : colValues(lookupM, 0);
-    const results = lookupM.m.length === 1 ? rowValues(resultM, resultM.m.length - 1) : colValues(resultM, resultM.m[0]?.length ? resultM.m[0].length - 1 : 0);
+    const results =
+      lookupM.m.length === 1
+        ? rowValues(resultM, resultM.m.length - 1)
+        : colValues(resultM, resultM.m[0]?.length ? resultM.m[0].length - 1 : 0);
     let best = -1;
     for (let i = 0; i < keys.length; i++) if (cmp(keys[i]!, key as Val) <= 0) best = i;
     if (best < 0) return err("#N/A");
@@ -1030,7 +1062,10 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const results = resM.m.length === 1 ? rowValues(resM, 0) : colValues(resM, 0);
     let hit = -1;
     if (Math.trunc(matchMode) === 2) {
-      const rx = new RegExp(String(key).replace(/[.*+?^${}()|[\]\\]/g, (c) => (c === "*" ? ".*" : c === "?" ? "." : `\\${c}`)), "i");
+      const rx = new RegExp(
+        String(key).replace(/[.*+?^${}()|[\]\\]/g, (c) => (c === "*" ? ".*" : c === "?" ? "." : `\\${c}`)),
+        "i",
+      );
       hit = keys.findIndex((v) => typeof v === "string" && rx.test(v));
     } else {
       for (let i = 0; i < keys.length; i++) {
@@ -1348,7 +1383,8 @@ export const EXTRA_FNS: Record<string, Fn> = {
     const dates = numbers([a[1] ?? null]);
     if (amounts.length !== dates.length || amounts.length < 2) return err("#NUM!");
     const t0 = dates[0]!;
-    const f = (r: number): number => amounts.reduce((acc, cf, i) => acc + cf / Math.pow(1 + r, (dates[i]! - t0) / 365), 0);
+    const f = (r: number): number =>
+      amounts.reduce((acc, cf, i) => acc + cf / Math.pow(1 + r, (dates[i]! - t0) / 365), 0);
     const hit = newton(f, 0.1, -0.999999, 1e6);
     return hit === null ? err("#NUM!") : hit;
   },
@@ -1368,7 +1404,7 @@ export const EXTRA_FNS: Record<string, Fn> = {
     for (const x of [cost, salvage, life, per]) if (typeof x !== "number") return x;
     const n = life as number;
     const p = per as number;
-    return ((cost as number - (salvage as number)) * (n - p + 1) * 2) / (n * (n + 1));
+    return (((cost as number) - (salvage as number)) * (n - p + 1) * 2) / (n * (n + 1));
   },
   DB: (a) => {
     const cost = arg(a, 0);
@@ -1593,7 +1629,10 @@ function toBase(a: EvalVal[], base: number): EvalVal {
   const n = Math.trunc(x);
   if (base === 2 && (n < -512 || n > 511)) return err("#NUM!");
   if (base === 8 && (n < -536870912 || n > 536870911)) return err("#NUM!");
-  const text = n < 0 ? (Math.pow(2, base === 2 ? 10 : base === 8 ? 30 : 40) + n).toString(base).toUpperCase() : Math.abs(n).toString(base).toUpperCase();
+  const text =
+    n < 0
+      ? (Math.pow(2, base === 2 ? 10 : base === 8 ? 30 : 40) + n).toString(base).toUpperCase()
+      : Math.abs(n).toString(base).toUpperCase();
   const width = Math.trunc(places);
   return width > 0 ? text.padStart(width, "0") : text;
 }

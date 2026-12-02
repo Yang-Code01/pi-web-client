@@ -7,7 +7,7 @@ const STATUS_LABEL = {
   pass: "通过",
   fail: "未通过",
   error: "执行出错",
-  missing: "缺失"
+  missing: "缺失",
 };
 
 const VERDICT_LABEL = {
@@ -17,7 +17,7 @@ const VERDICT_LABEL = {
   "both-fail": "仍未通过",
   "missing-before": "缺少修改前",
   "missing-after": "缺少修改后",
-  missing: "缺少两侧"
+  missing: "缺少两侧",
 };
 
 function esc(value) {
@@ -58,7 +58,7 @@ function localTime(value) {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false
+    hour12: false,
   });
 }
 
@@ -94,9 +94,7 @@ function videoTag(side, options = {}) {
   if (!side?.video) {
     return `<div class="video-missing">未生成视频${side?.error ? `：${esc(side.error)}` : ""}</div>`;
   }
-  const track = side.vtt
-    ? `<track kind="captions" srclang="zh" label="中文" src="${attr(side.vtt)}" default>`
-    : "";
+  const track = side.vtt ? `<track kind="captions" srclang="zh" label="中文" src="${attr(side.vtt)}" default>` : "";
   const id = options.id ? ` id="${attr(options.id)}"` : "";
   const sideAttr = options.side ? ` data-side="${attr(options.side)}"` : "";
   const muted = options.muted ? " muted" : "";
@@ -145,7 +143,7 @@ function stepChips(item) {
     chips.push(
       `<button class="chip"${dataBefore}${dataAfter}>` +
         `<span>${String(index + 1).padStart(2, "0")}</span>${esc(title)}` +
-        `</button>`
+        `</button>`,
     );
   }
   return `<div class="chips">${chips.join("")}</div>`;
@@ -220,10 +218,10 @@ function assertBlock(item) {
                 (assertion.pass
                   ? ""
                   : `<small>实际 ${esc(assertion.actual)} / 期望 ${esc(assertion.expected)}</small>`) +
-                `</li>`
+                `</li>`,
             )
             .join("") +
-          `</ul>`
+          `</ul>`,
       );
     }
     for (const error of errors) {
@@ -271,7 +269,7 @@ function resultTable(cases) {
         `<td>${item.after ? badge(item.after.status) : badge("missing")}</td>` +
         `<td>${verdictBadge(item.verdict)}</td>` +
         `<td class="muted">${esc(item.expect || "")}</td>` +
-        `</tr>`
+        `</tr>`,
     )
     .join("");
   return (
@@ -283,9 +281,7 @@ function resultTable(cases) {
 
 function logsBlock(side) {
   const consoleErrors = (side?.console || []).filter((item) => item.type === "error");
-  const networkErrors = (side?.network || []).filter(
-    (item) => item.status === 0 || item.status >= 400
-  );
+  const networkErrors = (side?.network || []).filter((item) => item.status === 0 || item.status >= 400);
   if (consoleErrors.length === 0 && networkErrors.length === 0) {
     return `<p class="muted">没有采集到控制台错误或失败请求。</p>`;
   }
@@ -294,9 +290,7 @@ function logsBlock(side) {
     rows.push(`<li class="bad"><span>console.${esc(item.type)}</span>${esc(item.text)}</li>`);
   }
   for (const item of networkErrors) {
-    rows.push(
-      `<li class="bad"><span>HTTP ${esc(item.status)}</span>${esc(item.method)} ${esc(item.url)}</li>`
-    );
+    rows.push(`<li class="bad"><span>HTTP ${esc(item.status)}</span>${esc(item.method)} ${esc(item.url)}</li>`);
   }
   return `<ul class="assert-list">${rows.join("")}</ul>`;
 }
@@ -310,7 +304,7 @@ function appendix(spec) {
     `<a href="run.log">run.log</a>`,
     spec.caseFile ? `<a href="${attr(spec.caseFile)}">用例脚本</a>` : "",
     after?.video ? `<a href="${attr(after.video)}">修改后完整视频</a>` : "",
-    before?.video ? `<a href="${attr(before.video)}">修改前完整视频</a>` : ""
+    before?.video ? `<a href="${attr(before.video)}">修改前完整视频</a>` : "",
   ].filter(Boolean);
   return (
     `<section id="appendix" class="section">` +
@@ -353,9 +347,11 @@ function hero(spec, mode) {
   const totalDuration = sides.reduce((max, side) => Math.max(max, Number(side.duration) || 0), 0);
   const chips = [
     `<span class="pill">${esc(kicker)}</span>`,
-    afterGit ? `<span class="pill">修改后 ${esc(afterGit.branch || "detached")} @ ${esc(afterGit.head || "?")}</span>` : "",
+    afterGit
+      ? `<span class="pill">修改后 ${esc(afterGit.branch || "detached")} @ ${esc(afterGit.head || "?")}</span>`
+      : "",
     beforeGit ? `<span class="pill">修改前 ${esc(beforeGit.head || "?")}</span>` : "",
-    spec.meta?.issue ? `<a class="pill link" href="${attr(spec.meta.issue)}">Issue</a>` : ""
+    spec.meta?.issue ? `<a class="pill link" href="${attr(spec.meta.issue)}">Issue</a>` : "",
   ].filter(Boolean);
   return (
     `<header class="hero">` +
@@ -380,9 +376,7 @@ function bugBody(spec) {
   const video = primary?.video
     ? videoTag(primary, { id: "full-video" })
     : `<div class="video-missing">没有生成视频。${esc(primary?.error || "")}</div>`;
-  const symptom =
-    meta.symptomHtml ||
-    (meta.symptom ? `<pre class="prose pre">${esc(meta.symptom)}</pre>` : "");
+  const symptom = meta.symptomHtml || (meta.symptom ? `<pre class="prose pre">${esc(meta.symptom)}</pre>` : "");
   const expected = meta.expected || "";
   const actual = meta.actual || "";
   return (

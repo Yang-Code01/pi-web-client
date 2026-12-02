@@ -40,6 +40,7 @@ import {
   type ReviewAffordance,
 } from "./github-shared.ts";
 import { tr } from "./i18n/index.ts";
+import { openExternal } from "./modal.ts";
 import "./github-panel.css";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -213,7 +214,14 @@ const CARD_LABELS = 2;
  * issue 卡：跟 PR 卡一样进视口才取一次（标题 + 标签），取不到就明说。
  * 标签插在 meta 之前 —— 卡片是 `top / labels / meta` 三行，标签空着时不占位。
  */
-function issueCard(card: HTMLButtonElement, link: GhLink, number: number, title: HTMLElement, meta: HTMLElement, hosts: GithubCardHosts): HTMLElement {
+function issueCard(
+  card: HTMLButtonElement,
+  link: GhLink,
+  number: number,
+  title: HTMLElement,
+  meta: HTMLElement,
+  hosts: GithubCardHosts,
+): HTMLElement {
   const hint = whereHint(hosts);
   card.title = hint.open(link.repo, number);
   const labels = el("div", "ghlink-labels");
@@ -258,7 +266,10 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   const card = el("button", "ghlink") as HTMLButtonElement;
   card.type = "button";
   const top = el("div", "ghlink-top");
-  top.append(el("span", "ghlink-kind", KIND_LABEL[link.kind]), el("span", "ghlink-num", link.kind === "commit" ? link.id.slice(0, 7) : `#${link.id}`));
+  top.append(
+    el("span", "ghlink-kind", KIND_LABEL[link.kind]),
+    el("span", "ghlink-num", link.kind === "commit" ? link.id.slice(0, 7) : `#${link.id}`),
+  );
   const title = el("span", "ghlink-title", link.repo);
   top.append(title);
   const meta = el("div", "ghlink-meta", link.kind === "pull" ? whereHint(hosts).look : link.repo);
@@ -288,7 +299,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
       if (link.repo) hosts.open(link.repo, number, "issue");
       return;
     }
-    window.open(link.url, "_blank", "noopener");
+    openExternal(link.url);
   };
   if (isIssue) return issueCard(card, link, number, title, meta, hosts);
   if (!isPull) {
@@ -303,7 +314,11 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
   };
   paintTitle();
   // 「这张卡该不该有那颗钮」的 policy 住在纯函数里；这里只问一次，后面重刷时才重新问。
-  const affordance = reviewAffordance({ kind: link.kind, cardRepo: link.repo, sessionRepo: hosts.sessionRepo?.() ?? "" });
+  const affordance = reviewAffordance({
+    kind: link.kind,
+    cardRepo: link.repo,
+    sessionRepo: hosts.sessionRepo?.() ?? "",
+  });
   const node = withReview(card, link, number, hosts, affordance);
   const fillIt = (row: PullRow) => {
     if (row.title) title.textContent = row.title;
@@ -410,7 +425,10 @@ function applyReview(slot: ReviewSlot, affordance: ReviewAffordance): void {
 
 /** 判据变了（会话仓库问回来了）之后重算一次。 */
 function paintReview(slot: ReviewSlot): void {
-  applyReview(slot, reviewAffordance({ kind: "pull", cardRepo: slot.link.repo, sessionRepo: slot.hosts.sessionRepo?.() ?? "" }));
+  applyReview(
+    slot,
+    reviewAffordance({ kind: "pull", cardRepo: slot.link.repo, sessionRepo: slot.hosts.sessionRepo?.() ?? "" }),
+  );
 }
 
 /** 把一张只剩主区的 PR 卡包成「主区 + 右缘评审钮」。宿主没接评审入口时原样返回。 */

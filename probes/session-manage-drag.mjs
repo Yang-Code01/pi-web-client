@@ -32,8 +32,17 @@ async function drag(page, fromSel, toSel) {
       const dt = new DataTransfer();
       from.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
       const r = to.getBoundingClientRect();
-      to.dispatchEvent(new DragEvent("dragover", { bubbles: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + 4 }));
-      to.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + 4 }));
+      to.dispatchEvent(
+        new DragEvent("dragover", {
+          bubbles: true,
+          dataTransfer: dt,
+          clientX: r.left + r.width / 2,
+          clientY: r.top + 4,
+        }),
+      );
+      to.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + 4 }),
+      );
       from.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
     },
     { fromSel, toSel },
@@ -81,7 +90,10 @@ const archSection = await page.locator(".sec", { hasText: "已归档" }).locator
 assert(archSection === 3, `C archived both (已归档 now ${archSection})`);
 await page.locator(".sec", { hasText: "已归档" }).locator(".card:has-text('修 sidebar') .act").click();
 await page.waitForTimeout(250);
-assert((await page.locator(".sec", { hasText: "已归档" }).locator(".card").count()) === 2, "C restored one from 已归档");
+assert(
+  (await page.locator(".sec", { hasText: "已归档" }).locator(".card").count()) === 2,
+  "C restored one from 已归档",
+);
 
 await page.click("#manage"); // leave multi-select, pick the approval-pending card alone
 await page.click("#manage");
@@ -96,7 +108,10 @@ await page.locator(".sec", { hasText: "已归档" }).locator(".card:has-text('cl
 await page.click("#del");
 await page.click("#del");
 await page.waitForTimeout(300);
-const afterFirst = await page.locator(".sec", { hasText: "已归档" }).locator(".card:has-text('claim 接管探针')").count();
+const afterFirst = await page
+  .locator(".sec", { hasText: "已归档" })
+  .locator(".card:has-text('claim 接管探针')")
+  .count();
 assert(afterFirst === 0, "C two-step delete removed the archived card");
 
 await browser.close();

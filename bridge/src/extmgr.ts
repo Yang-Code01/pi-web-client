@@ -6,10 +6,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import { agentDir, readJson, statePath, writeJson } from "./paths.ts";
-import { disableEntry, disabledEntry, enableEntry, findEntry, loadedByList, settingsScopeFor, type PackageEntry } from "./pkgs.ts";
+import {
+  disableEntry,
+  disabledEntry,
+  enableEntry,
+  findEntry,
+  loadedByList,
+  settingsScopeFor,
+  type PackageEntry,
+} from "./pkgs.ts";
 import { runPiCli } from "./picli.ts";
 import { readSettings, writeSettings } from "./pisettings.ts";
-import { editMcpEntry, inspectPackages, looseExtensions, mcpEntry, mcpPackageOf, mcpVersion, type InstalledExtension, type InstalledPackage, type McpVersionInfo } from "./market.ts";
+import {
+  editMcpEntry,
+  inspectPackages,
+  looseExtensions,
+  mcpEntry,
+  mcpPackageOf,
+  mcpVersion,
+  type InstalledExtension,
+  type InstalledPackage,
+  type McpVersionInfo,
+} from "./market.ts";
 
 export interface InstalledMcp {
   name: string;
@@ -47,7 +65,10 @@ export interface Inventory {
   versionsChecked: boolean;
 }
 
-async function cli(cliPath: string, req: Record<string, unknown>): Promise<{ code: number | null; data: unknown; output: string }> {
+async function cli(
+  cliPath: string,
+  req: Record<string, unknown>,
+): Promise<{ code: number | null; data: unknown; output: string }> {
   return (await runPiCli(cliPath, req, () => {})).done;
 }
 
@@ -68,13 +89,19 @@ async function packageSettings(cliPath: string, cwd: string | null): Promise<{ g
  * 停用 / 启用 one package without uninstalling it (#469): rewrite its entry in that scope's
  * `packages` — `autoload: false` off, the user's own filters back on. Nothing else in settings moves.
  */
-export async function togglePackage(cliPath: string, target: { scope: "user" | "project"; source: string }, enable: boolean, cwd: string | null): Promise<void> {
+export async function togglePackage(
+  cliPath: string,
+  target: { scope: "user" | "project"; source: string },
+  enable: boolean,
+  cwd: string | null,
+): Promise<void> {
   const scope = settingsScopeFor(target.scope);
   const view = await readSettings(cliPath, scope, scope === "project" ? cwd : null);
   if (view.error) throw new Error(view.error);
   const list = Array.isArray(view.json?.packages) ? [...(view.json!.packages as unknown[])] : [];
   const index = findEntry(list, target.source);
-  if (index === -1) throw new Error(`${scope === "project" ? "项目" : "全局"} settings.json 的 packages 里没有 ${target.source}`);
+  if (index === -1)
+    throw new Error(`${scope === "project" ? "项目" : "全局"} settings.json 的 packages 里没有 ${target.source}`);
   const current = list[index] as PackageEntry;
   const next = enable ? enableEntry(current) : disableEntry(current);
   if (JSON.stringify(next) === JSON.stringify(current)) return;
@@ -102,7 +129,9 @@ function serversIn(file: string): [string, Record<string, unknown>][] {
   const json = readJson<Record<string, unknown>>(file, {});
   const servers = (json.mcpServers ?? json["mcp-servers"]) as Record<string, unknown> | undefined;
   if (!servers || typeof servers !== "object" || Array.isArray(servers)) return [];
-  return Object.entries(servers).filter((e): e is [string, Record<string, unknown>] => Boolean(e[1]) && typeof e[1] === "object");
+  return Object.entries(servers).filter(
+    (e): e is [string, Record<string, unknown>] => Boolean(e[1]) && typeof e[1] === "object",
+  );
 }
 
 /** pi 认为只有 `-` 和 `_` 不同的两个名字是同一个 server，这里照它判（与 `web/src/mcpstore.ts` 的 `nameKey` 同规则）。 */
@@ -152,7 +181,11 @@ export function configuredMcp(cwd: string | null): InstalledMcp[] {
         state: enabled ? "connecting" : "disabled",
         tools: [],
         error: null,
-        version: { ...mcpPackageOf(entry.command as string | undefined, entry.args as string[] | undefined), latest: null, update: false },
+        version: {
+          ...mcpPackageOf(entry.command as string | undefined, entry.args as string[] | undefined),
+          latest: null,
+          update: false,
+        },
       });
     }
   }
@@ -187,7 +220,12 @@ export function adapterMcp(cwd: string | null, known: Set<string>): AdapterMcp[]
       const prev = byName.get(name);
       const transport = transportOf(entry) ?? prev?.transport ?? null;
       // Later files override field by field; a `disabled` flag alone (the adapter's own toggle) keeps the transport.
-      byName.set(name, { name, file: transportOf(entry) ? file : (prev?.file ?? file), transport, enabled: entry.disabled === true ? false : entry.disabled === false ? true : (prev?.enabled ?? true) });
+      byName.set(name, {
+        name,
+        file: transportOf(entry) ? file : (prev?.file ?? file),
+        transport,
+        enabled: entry.disabled === true ? false : entry.disabled === false ? true : (prev?.enabled ?? true),
+      });
     }
   }
   return [...byName.values()].filter((m) => !known.has(m.name) && m.transport);
@@ -196,7 +234,9 @@ export function adapterMcp(cwd: string | null, known: Set<string>): AdapterMcp[]
 /** Only these files may be edited through the page: pi's global mcp.json or some project's. */
 export function assertMcpFile(file: string): string {
   const abs = path.resolve(file);
-  const ok = abs === path.resolve(agentDir(), "mcp.json") || (path.basename(abs) === "mcp.json" && path.basename(path.dirname(abs)) === ".pi");
+  const ok =
+    abs === path.resolve(agentDir(), "mcp.json") ||
+    (path.basename(abs) === "mcp.json" && path.basename(path.dirname(abs)) === ".pi");
   if (!ok || !fs.existsSync(abs)) throw new Error(`不是 pi 的 mcp.json：${file}`);
   return abs;
 }
@@ -208,13 +248,32 @@ export function assertMcpFile(file: string): string {
  * dead network take up to the 20 s request timeout each). `emit` gets a complete snapshot after
  * every stage; `check` asks the registries for newer versions at all.
  */
-export async function inventory(cliPath: string, cwd: string | null, check: boolean, emit?: (inv: Inventory) => void): Promise<Inventory> {
+export async function inventory(
+  cliPath: string,
+  cwd: string | null,
+  check: boolean,
+  emit?: (inv: Inventory) => void,
+): Promise<Inventory> {
   const checkedAt = Date.now();
   // MCP rows come straight from mcp.json, so they are on screen before `pi list` (seconds) and long
   // before `pi mcp list` (connects every server) answers; both CLI calls run side by side.
-  const inv: Inventory = { packages: [], extensions: looseExtensions(cwd), mcp: configuredMcp(cwd), mcpError: null, mcpErrors: [], mcpNote: null, mcpAdapter: [], updates: 0, checkedAt, mcpReady: false, packagesReady: false, versionsChecked: false };
+  const inv: Inventory = {
+    packages: [],
+    extensions: looseExtensions(cwd),
+    mcp: configuredMcp(cwd),
+    mcpError: null,
+    mcpErrors: [],
+    mcpNote: null,
+    mcpAdapter: [],
+    updates: 0,
+    checkedAt,
+    mcpReady: false,
+    packagesReady: false,
+    versionsChecked: false,
+  };
   inv.mcpAdapter = adapterMcp(cwd, new Set(inv.mcp.map((m) => m.name)));
-  const countUpdates = () => inv.packages.filter((p) => p.update).length + inv.mcp.filter((m) => m.version.update).length;
+  const countUpdates = () =>
+    inv.packages.filter((p) => p.update).length + inv.mcp.filter((m) => m.version.update).length;
   const snapshot = () => {
     inv.updates = countUpdates();
     emit?.(structuredClone(inv));
@@ -223,7 +282,9 @@ export async function inventory(cliPath: string, cwd: string | null, check: bool
   const mcpListing = cli(cliPath, { op: "mcp.list", cwd: cwd ?? undefined });
   mcpListing.catch(() => {});
   const list = await cli(cliPath, { op: "pkg.list", cwd: cwd ?? undefined });
-  const rows = Array.isArray(list.data) ? (list.data as { scope: "user" | "project"; source: string; path: string | null }[]) : [];
+  const rows = Array.isArray(list.data)
+    ? (list.data as { scope: "user" | "project"; source: string; path: string | null }[])
+    : [];
   // 停用 lives in settings, not in `pi list`: read both scopes once and hang the state on the rows, so
   // the row knows whether the package loads at all (#469).
   const settings = await packageSettings(cliPath, cwd);
@@ -250,11 +311,16 @@ export async function inventory(cliPath: string, cwd: string | null, check: bool
   const mcpStage = (async () => {
     const mcpList = await mcpListing;
     const servers = Array.isArray((mcpList.data as any)?.servers) ? ((mcpList.data as any).servers as any[]) : [];
-    inv.mcpErrors = Array.isArray((mcpList.data as any)?.errors) ? ((mcpList.data as any).errors as unknown[]).map(String) : [];
+    inv.mcpErrors = Array.isArray((mcpList.data as any)?.errors)
+      ? ((mcpList.data as any).errors as unknown[]).map(String)
+      : [];
     inv.mcpNote = typeof (mcpList.data as any)?.note === "string" ? String((mcpList.data as any).note) : null;
     inv.mcp = servers.map((s) => {
       const entry = s.source ? mcpEntry(String(s.source), String(s.name)) : null;
-      commands.set(String(s.name), { command: entry?.command as string | undefined, args: entry?.args as string[] | undefined });
+      commands.set(String(s.name), {
+        command: entry?.command as string | undefined,
+        args: entry?.args as string[] | undefined,
+      });
       return {
         name: String(s.name),
         scope: String(s.scope ?? ""),
@@ -268,7 +334,11 @@ export async function inventory(cliPath: string, cwd: string | null, check: bool
         tools: Array.isArray(s.tools) ? s.tools.map(String) : [],
         error: s.error ? String(s.error) : null,
         // A pinned version is known without asking npm / PyPI; the version stage fills in `latest`.
-        version: { ...mcpPackageOf(entry?.command as string | undefined, entry?.args as string[] | undefined), latest: null, update: false },
+        version: {
+          ...mcpPackageOf(entry?.command as string | undefined, entry?.args as string[] | undefined),
+          latest: null,
+          update: false,
+        },
       } satisfies InstalledMcp;
     });
     inv.mcpError = mcpList.data ? null : mcpList.output.trim().slice(-500) || null;
@@ -327,14 +397,22 @@ export async function inventory(cliPath: string, cwd: string | null, check: bool
  * from mcp.json, without connecting to any MCP server.
  */
 export async function updateCount(cliPath: string, cwd: string | null, force = false): Promise<number> {
-  const cache = readJson<{ at?: number; count?: number; cwd?: string | null } | null>(statePath("market", "updates.json"), null);
-  if (!force && cache?.at && Date.now() - cache.at < 6 * 3600_000 && (cache.cwd ?? null) === cwd) return cache.count ?? 0;
+  const cache = readJson<{ at?: number; count?: number; cwd?: string | null } | null>(
+    statePath("market", "updates.json"),
+    null,
+  );
+  if (!force && cache?.at && Date.now() - cache.at < 6 * 3600_000 && (cache.cwd ?? null) === cwd)
+    return cache.count ?? 0;
   const list = await cli(cliPath, { op: "pkg.list", cwd: cwd ?? undefined });
-  const rows = Array.isArray(list.data) ? (list.data as { scope: "user" | "project"; source: string; path: string | null }[]) : [];
+  const rows = Array.isArray(list.data)
+    ? (list.data as { scope: "user" | "project"; source: string; path: string | null }[])
+    : [];
   const packages = await inspectPackages(rows, true);
   let count = packages.filter((p) => p.update).length;
   for (const file of mcpFiles(cwd)) {
-    const servers = readJson<{ mcpServers?: Record<string, { command?: string; args?: string[] } | undefined> }>(file, {}).mcpServers ?? {};
+    const servers =
+      readJson<{ mcpServers?: Record<string, { command?: string; args?: string[] } | undefined> }>(file, {})
+        .mcpServers ?? {};
     for (const s of Object.values(servers)) {
       if ((await mcpVersion(s?.command, s?.args, true)).update) count++;
     }
@@ -347,7 +425,12 @@ export async function updateCount(cliPath: string, cwd: string | null, force = f
  * Enable / disable an extension the way `pi config` records it: `-builtin:x` / `-<path>` entries
  * in the settings `extensions` list of the scope that owns it (built-ins: global).
  */
-export async function toggleExtension(cliPath: string, ext: { id: string; scope: "user" | "project" | "builtin"; how: string }, enable: boolean, cwd: string | null): Promise<void> {
+export async function toggleExtension(
+  cliPath: string,
+  ext: { id: string; scope: "user" | "project" | "builtin"; how: string },
+  enable: boolean,
+  cwd: string | null,
+): Promise<void> {
   const scope = ext.scope === "project" ? "project" : "global";
   const view = await readSettings(cliPath, scope, scope === "project" ? cwd : null);
   if (view.error) throw new Error(view.error);
@@ -367,7 +450,9 @@ export async function toggleExtension(cliPath: string, ext: { id: string; scope:
     next.push(enable ? ext.id : `-${ext.id}`);
   }
   if (JSON.stringify(next) === JSON.stringify(list)) return;
-  await writeSettings(cliPath, scope, scope === "project" ? cwd : null, { patch: { extensions: next.length ? next : null } });
+  await writeSettings(cliPath, scope, scope === "project" ? cwd : null, {
+    patch: { extensions: next.length ? next : null },
+  });
 }
 
 export function toggleMcp(file: string, name: string, enabled: boolean): void {
@@ -384,8 +469,18 @@ export function bumpMcp(file: string, name: string, version: string): void {
     const args = Array.isArray(entry.args) ? (entry.args as unknown[]).map(String) : [];
     const p = mcpPackageOf(entry.command as string | undefined, args);
     if (!p.identifier || !p.version) throw new Error("这个服务没有固定版本，不需要更新");
-    const from = p.registry === "npm" ? `${p.identifier}@${p.version}` : p.registry === "pypi" ? `${p.identifier}==${p.version}` : `${p.identifier}:${p.version}`;
-    const to = p.registry === "npm" ? `${p.identifier}@${version}` : p.registry === "pypi" ? `${p.identifier}==${version}` : `${p.identifier}:${version}`;
+    const from =
+      p.registry === "npm"
+        ? `${p.identifier}@${p.version}`
+        : p.registry === "pypi"
+          ? `${p.identifier}==${p.version}`
+          : `${p.identifier}:${p.version}`;
+    const to =
+      p.registry === "npm"
+        ? `${p.identifier}@${version}`
+        : p.registry === "pypi"
+          ? `${p.identifier}==${version}`
+          : `${p.identifier}:${version}`;
     const at = args.indexOf(from);
     if (at < 0) throw new Error(`在参数里找不到 ${from}`);
     args[at] = to;
@@ -399,7 +494,22 @@ export function bumpMcp(file: string, name: string, version: string): void {
  * 顶栏 9 颗、输入框下沿 5 颗（#281 / #288 / D321 加了文件搜索）。写进 `ui.json` 的是这些稳定 id，不是文案。
  * 页面那份「哪颗该画」的纯函数在 `web/src/chrome.ts`，两边白名单要一致。
  */
-export const CHROME_IDS = ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira", "mail", "filesearch", "skills", "context", "ext", "attach", "model"] as const;
+export const CHROME_IDS = [
+  "artifacts",
+  "terminal",
+  "files",
+  "notes",
+  "peer",
+  "scratch",
+  "jira",
+  "mail",
+  "filesearch",
+  "skills",
+  "context",
+  "ext",
+  "attach",
+  "model",
+] as const;
 export type ChromeId = (typeof CHROME_IDS)[number];
 /** 三态：键缺失 = 默认行为，false = 隐藏，true = 显式显示（窄屏也显示）。 */
 export type ChromeState = Partial<Record<ChromeId, boolean>>;

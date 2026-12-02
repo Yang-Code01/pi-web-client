@@ -168,7 +168,10 @@ try {
   await page.locator(".topbar .icon-btn", { hasText: "文件" }).waitFor({ timeout: 15000 });
 
   const open = async (rel) => {
-    await page.evaluate((p) => window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: p } })), path.join(WORK, rel));
+    await page.evaluate(
+      (p) => window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: p } })),
+      path.join(WORK, rel),
+    );
     await page.waitForFunction((n) => document.querySelector(".viewer-name")?.textContent === n, path.basename(rel), {
       timeout: 15000,
     });
@@ -186,7 +189,14 @@ try {
     (v) =>
       new Promise((res) => {
         const done = () =>
-          res({ controls: v.controls, preload: v.preload, paused: v.paused, autoplay: v.autoplay, duration: v.duration, src: v.src });
+          res({
+            controls: v.controls,
+            preload: v.preload,
+            paused: v.paused,
+            autoplay: v.autoplay,
+            duration: v.duration,
+            src: v.src,
+          });
         if (v.readyState >= 1) done();
         else {
           v.addEventListener("loadedmetadata", done, { once: true });
@@ -245,11 +255,21 @@ try {
     await open(name);
     const card = page.locator(".viewer-body .viewer-msg");
     const shown = await page
-      .waitForFunction(() => /放不了|不支持/.test(document.querySelector(".viewer-body .viewer-msg")?.textContent ?? ""), null, { timeout: 15000 })
-      .then(() => true, () => false);
+      .waitForFunction(
+        () => /放不了|不支持/.test(document.querySelector(".viewer-body .viewer-msg")?.textContent ?? ""),
+        null,
+        { timeout: 15000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
     const text = shown ? await card.textContent() : "";
     check(`${name} 放不了 → 降级卡片`, shown && /放不了/.test(text ?? ""), text ?? "");
-    check(`${name} 卡片有「用默认程序打开」「新标签页打开 / 下载」`, /用默认程序打开/.test(text ?? "") && /新标签页打开 \/ 下载/.test(text ?? ""));
+    check(
+      `${name} 卡片有「用默认程序打开」「新标签页打开 / 下载」`,
+      /用默认程序打开/.test(text ?? "") && /新标签页打开 \/ 下载/.test(text ?? ""),
+    );
     check(`${name} 不留 <video>`, (await page.locator(".viewer-body video").count()) === 0);
     if (name === "broken.mp4") await page.screenshot({ path: path.join(OUT, "3-fallback.png") });
     await closeViewer();
@@ -278,31 +298,50 @@ try {
     };
   });
   check("md 里有 3 个 <video>（内联图语法 + 块标签 + <source>）", md.videos.length === 3, JSON.stringify(md.videos));
-  check("md 视频的 src 都走 /raw", md.videos.every((v) => /\/raw\/.+\/media\/clip\.webm$/.test(v.src ?? "")));
-  check("md 视频都带 controls、都不 autoplay", md.videos.every((v) => v.controls && !v.autoplay));
+  check(
+    "md 视频的 src 都走 /raw",
+    md.videos.every((v) => /\/raw\/.+\/media\/clip\.webm$/.test(v.src ?? "")),
+  );
+  check(
+    "md 视频都带 controls、都不 autoplay",
+    md.videos.every((v) => v.controls && !v.autoplay),
+  );
   check(
     "白名单外的属性（on* / style / autoplay）不落 DOM",
     md.videos.every((v) => !v.attrs.some((a) => /^on|^style$|^autoplay$/.test(a))),
     JSON.stringify(md.videos.map((v) => v.attrs)),
   );
   const tagged = md.videos[1] ?? {};
-  check("块标签的 loop / muted / width 保留", tagged.loop && tagged.muted && tagged.width === 320, JSON.stringify(tagged));
+  check(
+    "块标签的 loop / muted / width 保留",
+    tagged.loop && tagged.muted && tagged.width === 320,
+    JSON.stringify(tagged),
+  );
   check("poster 同样走 /raw", /\/raw\/.+\/none\.png$/.test(tagged.poster ?? ""), tagged.poster ?? "");
-  check("md 里有 <audio>", md.audios.length === 1 && /\/raw\/.+\/media\/tone\.wav$/.test(md.audios[0] ?? ""), JSON.stringify(md.audios));
+  check(
+    "md 里有 <audio>",
+    md.audios.length === 1 && /\/raw\/.+\/media\/tone\.wav$/.test(md.audios[0] ?? ""),
+    JSON.stringify(md.audios),
+  );
   check("标签原文没漏成文字，后面的段落照常渲染", !md.leftover && md.tail);
   check("onplay 没被执行", !(await page.evaluate(() => window.__pwned)));
   await page.screenshot({ path: path.join(OUT, "4-markdown.png") });
   await closeViewer();
 
   // ---- 5. chat: local media → link, never embedded
-  ws.send(JSON.stringify({ type: "prompt", sessionId: sid, text: "看这个 ![片段](media/clip.webm) 和 media/tone.wav" }));
+  ws.send(
+    JSON.stringify({ type: "prompt", sessionId: sid, text: "看这个 ![片段](media/clip.webm) 和 media/tone.wav" }),
+  );
   const bubble = page.locator(".msg", { hasText: "echo:" }).last();
   await bubble.waitFor({ timeout: 15000 });
   const chat = await page.evaluate(() => {
     const items = [...document.querySelectorAll(".msg")];
     return {
       videos: items.reduce((n, m) => n + m.querySelectorAll("video, audio").length, 0),
-      text: items.map((m) => m.textContent).join(" | ").slice(-400),
+      text: items
+        .map((m) => m.textContent)
+        .join(" | ")
+        .slice(-400),
     };
   });
   check("聊天气泡里没有嵌入播放器", chat.videos === 0, chat.text);
@@ -314,7 +353,10 @@ try {
     const opened = await page
       .locator(".viewer-body video.viewer-media")
       .waitFor({ timeout: 10000 })
-      .then(() => true, () => false);
+      .then(
+        () => true,
+        () => false,
+      );
     check("点链接 → viewer 里播放", opened);
     await closeViewer();
   }
@@ -329,7 +371,11 @@ try {
     const box = document.querySelector(".viewer").getBoundingClientRect();
     return { v: [v.top, v.bottom], box: [box.top, box.bottom], vh: innerHeight };
   });
-  check("150% 字号下视频不越出 viewer / 视口", fit.v[1] <= fit.box[1] + 1 && fit.box[1] <= fit.vh + 1, JSON.stringify(fit));
+  check(
+    "150% 字号下视频不越出 viewer / 视口",
+    fit.v[1] <= fit.box[1] + 1 && fit.box[1] <= fit.vh + 1,
+    JSON.stringify(fit),
+  );
   await page.screenshot({ path: path.join(OUT, "6-scale150.png") });
 } catch (e) {
   check("probe ran", false, e?.stack ?? String(e));

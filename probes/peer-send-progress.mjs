@@ -43,8 +43,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const rel = url.pathname === "/" || url.pathname === "/peer" ? "peer.html" : url.pathname.slice(1);
   const file = path.join(DIST, rel);
-  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end("not found");
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory())
+    return res.writeHead(404).end("not found");
+  res.writeHead(200, {
+    "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -66,7 +70,17 @@ const status = {
   nickname: "我",
   hostname: "probe",
   port: 17965,
-  online: [{ nodeId: ZHANG, nickname: "小张", hostname: "小张-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] }],
+  online: [
+    {
+      nodeId: ZHANG,
+      nickname: "小张",
+      hostname: "小张-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+  ],
   config: { hidden: false, pauseFiles: false, dnd: false, inbox: "/tmp/inbox", manual: [] },
 };
 
@@ -199,13 +213,14 @@ try {
         parent: null,
         roots: [],
         places: [],
-        entries: [{ name: "大包.zip", path: "/pick/大包.zip", dir: false, size: 80 * MB, mtime: at, mime: "application/zip" }],
+        entries: [
+          { name: "大包.zip", path: "/pick/大包.zip", dir: false, size: 80 * MB, mtime: at, mime: "application/zip" },
+        ],
       };
     else if (p === "/api/peer/sendfile") {
       sentFile = JSON.parse(req.postData() ?? "{}");
       body = { ok: true, id: QUICK_FAIL.id };
-    }
-    else if (p === "/api/peer/file" && q.get("id") === NO_ICON.id) {
+    } else if (p === "/api/peer/file" && q.get("id") === NO_ICON.id) {
       route.fulfill({ status: 404, contentType: "text/plain", body: "no such file" }).catch(() => {});
       return;
     } else if (p === "/api/peer/file") {
@@ -237,7 +252,11 @@ try {
   const appeared = await until(async () => (await bubble.count()) === 1);
   const bubbleText = appeared ? (await bubble.innerText()).replace(/\s+/g, " ").trim() : "";
   check("对话里出现「正在发」的那条", appeared, bubbleText || "（没有 .fsend）");
-  check("写着文件名与 12%", bubbleText.includes("假期视频.mp4") && bubbleText.includes("12%") && bubbleText.includes("发送中"), bubbleText);
+  check(
+    "写着文件名与 12%",
+    bubbleText.includes("假期视频.mp4") && bubbleText.includes("12%") && bubbleText.includes("发送中"),
+    bubbleText,
+  );
   const ratio = async () => {
     const box = await bubble.locator(".prog").boundingBox();
     const fill = await bubble.locator(".prog i").boundingBox();
@@ -256,9 +275,17 @@ try {
   const advanced = await until(async () => (await bubble.count()) === 1 && (await bubble.innerText()).includes("60%"));
   const r2 = advanced ? await ratio() : -1;
   const typedAfter = await page.locator(".peer-rich").innerText();
-  check("进度跟着轮询走到 60%", advanced, (await bubble.count()) ? (await bubble.innerText()).replace(/\s+/g, " ").trim() : "（那条不见了）");
+  check(
+    "进度跟着轮询走到 60%",
+    advanced,
+    (await bubble.count()) ? (await bubble.innerText()).replace(/\s+/g, " ").trim() : "（那条不见了）",
+  );
   check("进度条一起变长", r2 > 0.55 && r2 < 0.65, `fill/prog=${r2.toFixed(3)}`);
-  check("改进度不重画对话（输入框里打的字还在）", typedBefore.includes("草稿不能丢") && typedAfter.includes("草稿不能丢"), `「${typedBefore}」→「${typedAfter}」`);
+  check(
+    "改进度不重画对话（输入框里打的字还在）",
+    typedBefore.includes("草稿不能丢") && typedAfter.includes("草稿不能丢"),
+    `「${typedBefore}」→「${typedAfter}」`,
+  );
 
   // ---- 3. 发图片：缩略图用本机那份字节 ----
   PIC.bytes = Math.round(PIC.size * 0.3);
@@ -293,7 +320,11 @@ try {
   const inBubble = page.locator(`.stream .fsend[data-tid="${INCOMING.id}"]`);
   const inShown = await until(async () => (await inBubble.count()) === 1);
   const inText = inShown ? (await inBubble.innerText()).replace(/\s+/g, " ").trim() : "";
-  check("收文件时那条写「接收中」", inShown && /接收中/.test(inText) && /45%/.test(inText), inText || "（没有 .fsend）");
+  check(
+    "收文件时那条写「接收中」",
+    inShown && /接收中/.test(inText) && /45%/.test(inText),
+    inText || "（没有 .fsend）",
+  );
 
   // ---- 4. 传完：占位消失，历史里的真卡片接手 ----
   VIDEO.status = "done";
@@ -340,8 +371,16 @@ try {
   const reddened = await until(async () => ((await badBubble.getAttribute("class")) ?? "").includes("bad"));
   const badText = reddened ? (await badBubble.innerText()).replace(/\s+/g, " ").trim() : "";
   const badRow = (await page.locator(".listbox .row").first().locator(".s").innerText()).replace(/\s+/g, " ").trim();
-  check("传失败的那条留在原地并标红", started && reddened, `started=${started}，class=${reddened ? "fsend bad" : "（没变红）"}`);
-  check("失败那条写「发送失败」与原因", /发送失败/.test(badText) && /连接被拒绝/.test(badText), badText || "（没有 .fsend）");
+  check(
+    "传失败的那条留在原地并标红",
+    started && reddened,
+    `started=${started}，class=${reddened ? "fsend bad" : "（没变红）"}`,
+  );
+  check(
+    "失败那条写「发送失败」与原因",
+    /发送失败/.test(badText) && /连接被拒绝/.test(badText),
+    badText || "（没有 .fsend）",
+  );
   check("左栏不再挂一行「发送中」", !/发送中/.test(badRow), badRow);
 
   // 重开页面：昨天的失败不该又冒出来（只留「这一次看着它开始传」的那几条）。
@@ -386,7 +425,9 @@ try {
 
 const bad = results.filter((r) => !r.ok);
 if (bad.length) {
-  console.error(`\npeer-send-progress：${bad.length}/${results.length} 项失败（/transfers 被问了 ${transfersHits} 次）`);
+  console.error(
+    `\npeer-send-progress：${bad.length}/${results.length} 项失败（/transfers 被问了 ${transfersHits} 次）`,
+  );
   process.exit(1);
 }
 log(`peer-send-progress 全过（${results.length} 项）`);

@@ -54,7 +54,14 @@ async function until(fn, ms = 20000, what = "") {
   }
 }
 
-const env = { ...process.env, PI_WEB_STATE: STATE, PI_WEB_WHATS_NEW: "0", PI_WEB_PORT: String(PORT), PI_WEB_HOST: "127.0.0.1", PI_WEB_TUNNEL: "0" };
+const env = {
+  ...process.env,
+  PI_WEB_STATE: STATE,
+  PI_WEB_WHATS_NEW: "0",
+  PI_WEB_PORT: String(PORT),
+  PI_WEB_HOST: "127.0.0.1",
+  PI_WEB_TUNNEL: "0",
+};
 execFileSync(process.execPath, [DIST, "--passphrase", PASS], { env, stdio: "ignore" });
 const bridge = spawn(process.execPath, [DIST], { env, stdio: ["ignore", "pipe", "pipe"] });
 let bridgeLog = "";
@@ -74,8 +81,21 @@ try {
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
 
   const report = await (await fetch(`${BASE}/api/deps`, { headers: { cookie } })).json();
-  log("api/deps:", JSON.stringify({ pi: report.pi, missing: report.missing, pending: report.pending, ready: report.ready, optional: report.optional }));
-  check("后端说得清 pi 版本", typeof report.pi.version === "string" && /^\d+\.\d+\.\d+$/.test(report.pi.min), `${report.pi.version} ≥ ${report.pi.min}`);
+  log(
+    "api/deps:",
+    JSON.stringify({
+      pi: report.pi,
+      missing: report.missing,
+      pending: report.pending,
+      ready: report.ready,
+      optional: report.optional,
+    }),
+  );
+  check(
+    "后端说得清 pi 版本",
+    typeof report.pi.version === "string" && /^\d+\.\d+\.\d+$/.test(report.pi.min),
+    `${report.pi.version} ≥ ${report.pi.min}`,
+  );
   check("四个包都在清单里", Array.isArray(report.packages) && report.packages.length === 4);
 
   // 设置页的入口在聊天里，先建一个会话。
@@ -92,7 +112,11 @@ try {
   ws.close();
 
   browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "zh-CN" });
+  const ctx = await browser.newContext({
+    viewport: { width: 1360, height: 900 },
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+  });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   page = await ctx.newPage();
   page.on("pageerror", (e) => {
@@ -104,7 +128,7 @@ try {
   await page.locator(".composer textarea").fill("/settings");
   await page.keyboard.press("Enter");
   await until(() => page.locator(".settings-sheet").count(), 30000, "settings sheet");
-  await page.locator(".st-nav__item[data-tab=\"ext\"]").click();
+  await page.locator('.st-nav__item[data-tab="ext"]').click();
   const box = page.locator(".ext-pi", { hasText: "本项目需要" }).first();
   await box.waitFor({ timeout: 15000 });
   // 第一次进这一页会顺手问 /api/deps：问的那一下不能把整页画成两份（以前会：同步重画一遍，
@@ -116,13 +140,20 @@ try {
 
   const text = await box.innerText();
   check("标题是「本项目需要」", text.includes("本项目需要"));
-  check("写着 pi 的版本", text.includes(`pi ${report.pi.version}`) || report.pi.version === null, report.pi.version ?? "");
+  check(
+    "写着 pi 的版本",
+    text.includes(`pi ${report.pi.version}`) || report.pi.version === null,
+    report.pi.version ?? "",
+  );
   for (const pkg of report.packages) {
     check(`列了 ${pkg.name}`, text.includes(pkg.name));
     if (pkg.installed) check(`  ${pkg.name} 是 ✓`, text.includes(`✓ ${pkg.name}`));
     else check(`  ${pkg.name} 是 ✗`, text.includes(`✗ ${pkg.name}`));
   }
-  check("装了的三条都有版本号或说明", report.packages.every((p) => !p.installed || text.includes(p.name)));
+  check(
+    "装了的三条都有版本号或说明",
+    report.packages.every((p) => !p.installed || text.includes(p.name)),
+  );
 
   const copy = box.locator("button", { hasText: "复制命令" });
   if (report.ready) check("都齐了：不出「复制命令」", (await copy.count()) === 0);
@@ -142,7 +173,7 @@ try {
 
   // 设置 → 子代理 → acp_delegate：billion-context 没装时整片灰掉、保存不可用。
   const bc = report.optional?.find((o) => o.name === "billion-context");
-  await page.locator(".st-nav__item[data-tab=\"subagents\"]").click();
+  await page.locator('.st-nav__item[data-tab="subagents"]').click();
   await page.locator("#subagents-acp .settings-foot").waitFor({ timeout: 15000 });
   const acpText = await page.locator("#subagents-acp").innerText();
   if (bc && !bc.installed) {
@@ -158,7 +189,7 @@ try {
   await page.locator(".composer textarea").fill("/settings");
   await page.keyboard.press("Enter");
   await until(() => page.locator(".settings-sheet").count(), 30000, "settings sheet (again)");
-  await page.locator(".st-nav__item[data-tab=\"subagents\"]").click();
+  await page.locator('.st-nav__item[data-tab="subagents"]').click();
   await page.locator("#subagents-acp .settings-foot").waitFor({ timeout: 15000 });
   const acpFirst = page.locator("#subagents-acp");
   if (bc && !bc.installed) {
@@ -175,8 +206,22 @@ try {
   console.error("FAIL", err?.message ?? err);
   // 失败现场：截图 + 页面上第一段文字，避免下次只能猜。
   await page?.screenshot({ path: path.join(REPO, ".scratch", "shots", "deps-ui-fail.png") }).catch(() => {});
-  console.error("  sheet:", await page?.locator(".settings-sheet").count().catch(() => -1));
-  console.error("  body:", (await page?.locator("body").innerText().catch(() => "")).slice(0, 300));
+  console.error(
+    "  sheet:",
+    await page
+      ?.locator(".settings-sheet")
+      .count()
+      .catch(() => -1),
+  );
+  console.error(
+    "  body:",
+    (
+      await page
+        ?.locator("body")
+        .innerText()
+        .catch(() => "")
+    ).slice(0, 300),
+  );
   if (bridgeLog) console.error(bridgeLog.slice(-2000));
 } finally {
   await browser?.close().catch(() => {});

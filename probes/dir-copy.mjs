@@ -111,11 +111,17 @@ const order = await page.evaluate(() => {
   const head = document.querySelector(".dir-head");
   return [...(head?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim() ?? "");
 });
-ok(order.includes("⌂ 工作目录") && order.includes("⧉ 复制路径"), `both buttons sit on the path row (${JSON.stringify(order)})`);
+ok(
+  order.includes("⌂ 工作目录") && order.includes("⧉ 复制路径"),
+  `both buttons sit on the path row (${JSON.stringify(order)})`,
+);
 ok(order.indexOf("⧉ 复制路径") === order.indexOf("⌂ 工作目录") + 1, "复制路径 sits right after 工作目录");
 
 // 2) 切进子目录 alpha，剪贴板拿到的必须是 alpha 的绝对路径
-await page.locator(".dir-row", { hasText: /alpha$/ }).first().click();
+await page
+  .locator(".dir-row", { hasText: /alpha$/ })
+  .first()
+  .click();
 await sleep(1200);
 const listed = await page.locator(".dir-path").innerText();
 ok(listed.replace(/\s+/g, "").includes("alpha"), `the picker now lists alpha (${listed.replace(/\s+/g, "")})`);

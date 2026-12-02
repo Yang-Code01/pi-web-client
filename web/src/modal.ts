@@ -236,3 +236,29 @@ export function retireOverlay(node: HTMLElement | null): void {
   }
   window.setTimeout(() => node.remove(), LEAVE_MS);
 }
+
+/**
+ * 站外链接的出口：只放行 http(s)，一律 `noopener noreferrer`。
+ *
+ * 别在各调用点手写 `window.open`：正文里的 URL 有时是模型 / 用户给的，`javascript:`、
+ * `data:text/html` 这类 scheme 一进新窗口就绕过同源限制了。用 `<a rel>` 而不是 `open`，
+ * 新窗口拿不到 `window.opener`。
+ */
+export function openExternal(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.click();
+}
+
+/** 打开本地对象 URL（记录截图预览）：只认 blob: / data:image。 */
+export function openBlobImage(url: string): void {
+  if (!/^(blob:|data:image\/)/i.test(url)) return;
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.click();
+}

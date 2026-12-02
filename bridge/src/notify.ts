@@ -87,7 +87,18 @@ export class Notifier {
     let failed = 0;
     for (const sub of [...this.subs]) {
       try {
-        await webpush.sendNotification(sub as any, JSON.stringify({ title, body, url, ...(force ? { force: true } : {}), ...(extra.tag ? { tag: extra.tag } : {}), ...(extra.sticky ? { sticky: true } : {}) }), { TTL: 600 });
+        await webpush.sendNotification(
+          sub as any,
+          JSON.stringify({
+            title,
+            body,
+            url,
+            ...(force ? { force: true } : {}),
+            ...(extra.tag ? { tag: extra.tag } : {}),
+            ...(extra.sticky ? { sticky: true } : {}),
+          }),
+          { TTL: 600 },
+        );
         sent += 1;
       } catch (err: any) {
         failed += 1;
@@ -164,6 +175,6 @@ export class Notifier {
   async notify(title: string, body: string, url: string, force = false): Promise<{ push: number; wechat: string }> {
     const push = await this.push(title, body, url, force).catch(() => ({ sent: 0, failed: 0 }));
     const wx = await this.wechat(`${title}\n${body}\n${url}`).catch((e) => ({ ok: false, reason: String(e) }));
-    return { push: push.sent, wechat: wx.ok ? "ok" : wx.reason ?? "failed" };
+    return { push: push.sent, wechat: wx.ok ? "ok" : (wx.reason ?? "failed") };
   }
 }

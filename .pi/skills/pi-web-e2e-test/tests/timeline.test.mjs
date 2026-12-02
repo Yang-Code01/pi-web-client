@@ -99,9 +99,7 @@ test("explicit start/end win over lead/tail when both are present", () => {
 });
 
 test("start/end are clamped to the video and inverted ranges are dropped", () => {
-  assert.deepEqual(mergeSlowSegments([{ t: 9.8, start: 9, end: 14 }], 10), [
-    { start: 9, end: 10, slow: 0.25 },
-  ]);
+  assert.deepEqual(mergeSlowSegments([{ t: 9.8, start: 9, end: 14 }], 10), [{ start: 9, end: 10, slow: 0.25 }]);
   assert.deepEqual(mergeSlowSegments([{ t: 5, start: 6, end: 4 }], 10), []);
 });
 

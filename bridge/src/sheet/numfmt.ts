@@ -41,10 +41,10 @@ const BUILTIN: Record<number, string> = {
   38: "#,##0;[Red](#,##0)",
   39: "#,##0.00;(#,##0.00)",
   40: "#,##0.00;[Red](#,##0.00)",
-  41: '#,##0_);(#,##0)',
-  42: '#,##0_);[Red](#,##0)',
-  43: '#,##0.00_);(#,##0.00)',
-  44: '#,##0.00_);[Red](#,##0.00)',
+  41: "#,##0_);(#,##0)",
+  42: "#,##0_);[Red](#,##0)",
+  43: "#,##0.00_);(#,##0.00)",
+  44: "#,##0.00_);[Red](#,##0.00)",
   45: "mm:ss",
   46: "[h]:mm:ss",
   47: "mmss.0",
@@ -69,7 +69,20 @@ export function formatCode(numFmtId: number, custom: Map<number, string>): strin
   return builtin && builtin !== "General" ? builtin : null;
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /* ---------------------------------------------------------------- 分段 */
@@ -142,7 +155,7 @@ function promoteSeparators(nodes: Node[]): Node[] {
 function lex(src: string): Node[] {
   const out: Node[] = [];
   let dbnum = -1;
-  for (let i = 0; i < src.length; ) {
+  for (let i = 0; i < src.length;) {
     const ch = src[i];
     if (ch === '"') {
       const end = src.indexOf('"', i + 1);
@@ -169,7 +182,10 @@ function lex(src: string): Node[] {
         // [$¥-804] / [$RMB] / [$-411]：方括号里 `-` 之前是货币符号，之后是区域号。
         const sym = inside.slice(1).split("-")[0] ?? "";
         if (sym) out.push({ t: "lit", s: sym });
-      } else if (/^[a-z]+$/i.test(inside) && !/^(red|black|blue|cyan|green|magenta|white|yellow|color\d*)$/i.test(inside)) {
+      } else if (
+        /^[a-z]+$/i.test(inside) &&
+        !/^(red|black|blue|cyan|green|magenta|white|yellow|color\d*)$/i.test(inside)
+      ) {
         // 其它 [xxx]（条件、区域号之类）不显示。
       }
       continue;
@@ -269,7 +285,10 @@ export function isDateCode(code: string): boolean {
 
 /** 这一段是不是「General / 通用格式」。 */
 function isGeneral(section: string): boolean {
-  const s = section.replace(/\[[^\]]*\]/g, "").trim().toLowerCase();
+  const s = section
+    .replace(/\[[^\]]*\]/g, "")
+    .trim()
+    .toLowerCase();
   return s === "general" || s === "g/通用格式" || s === "";
 }
 
@@ -316,7 +335,11 @@ function findBody(nodes: Node[]): Body | null {
   const intNodes = pointAt < 0 ? nums : nums.slice(0, pointAt);
   const decNodes = pointAt < 0 ? [] : nums.slice(pointAt + 1);
   const commaAt = intNodes.findIndex((n) => n.t === "comma");
-  const pick = (list: Node[]) => list.filter((n) => n.t === "digit").map((n) => (n as { ch: string }).ch).join("");
+  const pick = (list: Node[]) =>
+    list
+      .filter((n) => n.t === "digit")
+      .map((n) => (n as { ch: string }).ch)
+      .join("");
   const int = pick(intNodes);
   const dec = pick(decNodes);
   const percent = nodes.filter((n) => n.t === "pct").length;
@@ -739,7 +762,10 @@ function formatNumberSection(section: string, value: number): string {
 
 /** 数字段后面那些「已经算进数值里」的记号（缩放逗号、指数标记）不再当字面量印出来。 */
 function skipRunTail(text: string): string {
-  return text.replace(/^,+/, "").replace(/^E[+-]\d*/, "").replace(/^\d+/, "");
+  return text
+    .replace(/^,+/, "")
+    .replace(/^E[+-]\d*/, "")
+    .replace(/^\d+/, "");
 }
 
 /** 一个数按 General 显示时有几位小数（中文数字用它决定要不要「点叁肆」）。 */
@@ -759,7 +785,10 @@ function generalNumber(value: number): string {
     const mant = (value / Math.pow(10, exp)).toPrecision(10).replace(/\.?0+$/, "");
     return `${mant}E${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
   }
-  const text = value.toPrecision(11).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  const text = value
+    .toPrecision(11)
+    .replace(/(\.\d*?)0+$/, "$1")
+    .replace(/\.$/, "");
   return text;
 }
 

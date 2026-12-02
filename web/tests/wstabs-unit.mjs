@@ -8,7 +8,20 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { birthReveal, clampMax, moveToFront, newTabFold, rowModel, TABS_DEFAULT, TABS_MAX, TABS_MIN, tabHitTest, tabModel, tabRenameBox, tabReorder } from "../src/wstabs.ts";
+import {
+  birthReveal,
+  clampMax,
+  moveToFront,
+  newTabFold,
+  rowModel,
+  TABS_DEFAULT,
+  TABS_MAX,
+  TABS_MIN,
+  tabHitTest,
+  tabModel,
+  tabRenameBox,
+  tabReorder,
+} from "../src/wstabs.ts";
 
 /** 桥下发的一份顺序（左栏与横条共用）。 */
 const ORDER = ["g1", "g2", "g3", "g4", "g5"];
@@ -216,7 +229,6 @@ test("移到最前：不改入参", () => {
 });
 
 // ---------------------------------------------------------------- #276 横条成员（在 / 不在横条里）
-
 
 test("#276 成员过滤：可见段只取在横条里的组，剩下的进「装不下」，不在的进「不在横条里」", () => {
   const m = rowModel({ order: ORDER, max: 3, members: ["g1", "g3", "g5"], current: "g1" });

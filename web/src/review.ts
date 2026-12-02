@@ -29,7 +29,17 @@ import type {
   ReviewState,
 } from "./frames.ts";
 
-export type { Mark, OcrStatus, ReviewFinding, ReviewMode, ReviewProgress, ReviewRun, ReviewSkip, ReviewState, Severity };
+export type {
+  Mark,
+  OcrStatus,
+  ReviewFinding,
+  ReviewMode,
+  ReviewProgress,
+  ReviewRun,
+  ReviewSkip,
+  ReviewState,
+  Severity,
+};
 
 export interface PullRequest {
   number: number;
@@ -157,7 +167,8 @@ export interface ReviewRunCard {
   rerunWhy: string;
 }
 
-export type ReviewPhase = "loading" | "no-ocr" | "not-git" | "empty" | "running" | "done" | "stopped" | "failed" | "stale";
+export type ReviewPhase =
+  "loading" | "no-ocr" | "not-git" | "empty" | "running" | "done" | "stopped" | "failed" | "stale";
 
 export interface ReviewView {
   phase: ReviewPhase;
@@ -219,7 +230,15 @@ export interface ReviewView {
   missing: boolean;
   model: string;
   progress: { totalFiles: number; reviewedFiles: number; currentFile: string; tokens: number } | null;
-  meta: { files: number; reviewed: number; skipped: number; unresolved: number; tokens: number; durationMs: number | null; when: string } | null;
+  meta: {
+    files: number;
+    reviewed: number;
+    skipped: number;
+    unresolved: number;
+    tokens: number;
+    durationMs: number | null;
+    when: string;
+  } | null;
   groups: { path: string; worst: Severity; findings: ReviewFinding[] }[];
   severity: Record<Severity, number>;
   skipped: ReviewSkip[];
@@ -291,7 +310,12 @@ export function modeBoardItems(): { value: ReviewMode; label: string; hint: stri
  * 四个键、四个值，写成一张表直接查：以前每次调用都把四格磁贴整张重建（4 次 `tr()`）再 `find`。
  * 值仍然每次走 `tr()`，切语言即时生效。
  */
-const MODE_LABEL: Record<ReviewMode, string> = { workspace: "工作区改动", range: "分支 vs 主干", commit: "单个提交", pr: "GitHub PR" };
+const MODE_LABEL: Record<ReviewMode, string> = {
+  workspace: "工作区改动",
+  range: "分支 vs 主干",
+  commit: "单个提交",
+  pr: "GitHub PR",
+};
 
 export function modeLabel(mode: string): string {
   const key = MODE_LABEL[mode as ReviewMode];
@@ -374,7 +398,7 @@ export function reviewView(input: ReviewInput): ReviewView {
   // 「完整详情」浮层看的那一次（D429 之后面板本身不再展开任何一次）；认不出来（记录被裁掉了 /
   // 换了会话 / 刷新后不记得了）就回落到最新那一次。焦点指向自动轮时也一样回落 —— 但要说出来，
   // 别让人以为浮层里画的就是他点的那条。
-  const focused = input.focus ? allRuns.find((r) => r.id === input.focus) ?? null : null;
+  const focused = input.focus ? (allRuns.find((r) => r.id === input.focus) ?? null) : null;
   if (input.focus && !focused && state?.runs?.some((r) => r.id === input.focus && r.auto)) {
     console.warn(`[review] 焦点指向一条自动评审轮次（${input.focus}）：它有自己的轮次窗，这里回落到最新一次手动评审`);
   }
@@ -384,7 +408,7 @@ export function reviewView(input: ReviewInput): ReviewView {
   const progresses = Array.isArray(input.progresses) ? input.progresses : [];
   const progressById = new Map(progresses.map((item) => [item.runId, item]));
   // 实时帧只属于「展开且还在跑」的那一次：翻旧记录时不能拿别人的意见冒充那一次的结果。
-  const live = activeRunning && active ? progressById.get(active.id) ?? null : null;
+  const live = activeRunning && active ? (progressById.get(active.id) ?? null) : null;
   const marks = state?.marks ?? {};
   const running = activeRunning;
   const cap = Math.max(1, Number(input.cap) || 2);
@@ -471,18 +495,24 @@ export function reviewView(input: ReviewInput): ReviewView {
       )
     : allPrs;
   const missing =
-    mode === "range" ? !target.trim() || !base.trim() : mode === "commit" ? !commit.trim() : mode === "pr" ? !pr : false;
+    mode === "range"
+      ? !target.trim() || !base.trim()
+      : mode === "commit"
+        ? !commit.trim()
+        : mode === "pr"
+          ? !pr
+          : false;
   // 按钮灰着的时候得说清为什么：用户就是卡在一颗没解释的灰按钮上（报告的原话「不能评审了」）。
   // 填漏了先说填漏（补上就能开）；填齐了还被挡，才是额度用完了（D420）。
   let missingWhy = "";
   if (missing) missingWhy = missingHint(mode);
   else if (atCap) missingWhy = tr("已满 {p1} 个，先停一个再开", { p1: cap });
-  const canRun = phase !== "loading" && phase !== "not-git" && phase !== "no-ocr" && !atCap && !input.installing && !missing;
+  const canRun =
+    phase !== "loading" && phase !== "not-git" && phase !== "no-ocr" && !atCap && !input.installing && !missing;
   // 跑着看进度帧的日志，跑完看记录里存的那份（进度帧已经没了）。
-  const log = (live?.log?.length ? live.log : active?.log ?? []).slice(-40);
-  const group =
-    live && live.groups ? { index: live.group || 0, total: live.groups } : null;
-  const plan = [...(live?.plan?.length ? live.plan : active?.plan ?? [])];
+  const log = (live?.log?.length ? live.log : (active?.log ?? [])).slice(-40);
+  const group = live && live.groups ? { index: live.group || 0, total: live.groups } : null;
+  const plan = [...(live?.plan?.length ? live.plan : (active?.plan ?? []))];
   const startedAt = live?.startedAt || active?.startedAt || "";
   const elapsedMs = activeRunning
     ? Math.max(0, Date.now() - (Date.parse(startedAt) || Date.now()))
@@ -637,7 +667,7 @@ export function reviewView(input: ReviewInput): ReviewView {
     history: allRuns.length,
     focus: active && focused ? active.id : "",
     runs,
-    activeModel: active ? labels[active.id] ?? active.model ?? "" : "",
+    activeModel: active ? (labels[active.id] ?? active.model ?? "") : "",
     activeModelId: active ? runModelId(active) : "",
     activeTarget: active ? runTarget(active) : "",
     runFiles: {
@@ -770,7 +800,11 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
     tile.title = item.label;
     // `aria-pressed` 是这组磁贴的唯一状态来源：`selectOption()` 那种玩法换成页面里读属性即可。
     tile.setAttribute("aria-pressed", String(on));
-    tile.append(icon(item.icon, { size: 15 }), el("span", "rv-tile-t", item.label), el("span", "rv-tile-s", on ? tileValue(view) || item.hint : item.hint));
+    tile.append(
+      icon(item.icon, { size: 15 }),
+      el("span", "rv-tile-t", item.label),
+      el("span", "rv-tile-s", on ? tileValue(view) || item.hint : item.hint),
+    );
     tile.onclick = () => actions.onMode(item.value);
     tiles.append(tile);
   }
@@ -805,7 +839,10 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
   let runBtn: HTMLButtonElement | null = null;
 
   if (view.mode === "range") {
-    target.append(refSelect(tr("目标分支"), view.target, actions.onTarget), refSelect(tr("对照分支"), view.base, actions.onBase));
+    target.append(
+      refSelect(tr("目标分支"), view.target, actions.onTarget),
+      refSelect(tr("对照分支"), view.base, actions.onBase),
+    );
   } else if (view.mode === "commit") {
     const sha = el("input", "rv-ref rv-sha") as HTMLInputElement;
     sha.value = view.commit;
@@ -893,7 +930,8 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
           const used = view.accountUsed || view.account;
           if (used) menu.append(el("div", "rv-hint rv-acct-why", tr("用的是账号：{p1}", { p1: used })));
         } else if (view.prsLoading) menu.append(el("div", "rv-hint", tr("正在拉 PR 列表…")));
-        else if (!view.prs.length) menu.append(el("div", "rv-hint", view.prQuery ? tr("没有匹配的 PR") : tr("没有 open 的 PR")));
+        else if (!view.prs.length)
+          menu.append(el("div", "rv-hint", view.prQuery ? tr("没有匹配的 PR") : tr("没有 open 的 PR")));
         else {
           menuEmpty = el("div", "rv-hint", tr("没有匹配的 PR"));
           menuEmpty.hidden = true;
@@ -902,7 +940,14 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
             const row = el("button", `rv-prrow${String(item.number) === view.pr ? " on" : ""}`) as HTMLButtonElement;
             row.type = "button";
             row.dataset.num = String(item.number);
-            row.dataset.search = [`#${item.number}`, String(item.number), item.title, item.headRefName, item.baseRefName, item.author]
+            row.dataset.search = [
+              `#${item.number}`,
+              String(item.number),
+              item.title,
+              item.headRefName,
+              item.baseRefName,
+              item.author,
+            ]
               .join(" ")
               .toLowerCase();
             const head = el("span", "rv-prrow-head", `${item.draft ? tr("[草稿] ") : ""}#${item.number}`);
@@ -933,7 +978,10 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
           const top = el("span", "rv-picked-top");
           top.append(el("span", "rv-picked-num", `#${chosen.number}`), el("span", "rv-picked-title", chosen.title));
           const bottom = el("span", "rv-picked-meta");
-          bottom.append(el("span", "", `${chosen.headRefName} → ${chosen.baseRefName}`), el("span", "rv-picked-more", tr("详情 ›")));
+          bottom.append(
+            el("span", "", `${chosen.headRefName} → ${chosen.baseRefName}`),
+            el("span", "rv-picked-more", tr("详情 ›")),
+          );
           picked.append(top, bottom);
           target.append(picked);
         } else if (view.prAll > 1) {
@@ -955,7 +1003,11 @@ export function renderReview(input: ReviewPanelInput): HTMLElement {
         // title 只给鼠标悬停，不算无障碍名称。
         pick.setAttribute("aria-label", tr("查 PR 用的账号"));
         pick.title = view.account ? tr("现在按 {p1} 查 PR", { p1: view.account }) : tr("按会话默认的账号查 PR");
-        const follow = el("option", "", view.accountUsed && !view.account ? tr("跟随工作区（{p1}）", { p1: view.accountUsed }) : tr("跟随工作区")) as HTMLOptionElement;
+        const follow = el(
+          "option",
+          "",
+          view.accountUsed && !view.account ? tr("跟随工作区（{p1}）", { p1: view.accountUsed }) : tr("跟随工作区"),
+        ) as HTMLOptionElement;
         follow.value = "";
         // 选中判断只能看「人显式选的那个」：`view.account` 在跟随工作区时是空的，
         // 实际用的号在 `accountUsed` —— 拿它判断的活，这一项永远不会被选中（评审 #700）。
@@ -1262,7 +1314,8 @@ function whereText(ctx?: FixContext): string {
   if (ctx.repo) bits.push(tr("仓库：{p1}", { p1: ctx.repo }));
   if (ctx.pr) {
     const title = ctx.prTitle ? ` ${ctx.prTitle}` : "";
-    const refs = ctx.prHead || ctx.prBase ? tr("（{p1} → {p2}）", { p1: ctx.prHead || "?", p2: ctx.prBase || "?" }) : "";
+    const refs =
+      ctx.prHead || ctx.prBase ? tr("（{p1} → {p2}）", { p1: ctx.prHead || "?", p2: ctx.prBase || "?" }) : "";
     bits.push(tr("PR #{p1}{p2}{p3}", { p1: ctx.pr, p2: title, p3: refs }));
   } else if (ctx.mode === "range") {
     bits.push(tr("分支：{p1} → {p2}", { p1: ctx.to || "HEAD", p2: ctx.from || "?" }));
@@ -1293,7 +1346,9 @@ export function fixPrompt(f: ReviewFinding, ctx?: FixContext): string {
   if (f.suggestionCode) lines.push("", tr("建议的改法："), "```", f.suggestionCode, "```");
   lines.push(
     "",
-    tr("先判断这条意见是否真的成立（对着改动读一遍相关代码）：不成立就说明理由、不要改代码；成立再动手，并说明改了什么。"),
+    tr(
+      "先判断这条意见是否真的成立（对着改动读一遍相关代码）：不成立就说明理由、不要改代码；成立再动手，并说明改了什么。",
+    ),
   );
   return lines.join("\n");
 }

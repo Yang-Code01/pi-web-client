@@ -59,7 +59,7 @@ const SKIP_BY_DEFAULT = new Map([
 const argv = process.argv.slice(2);
 const flag = (name, fallback) => {
   const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] ?? fallback : fallback;
+  return i >= 0 ? (argv[i + 1] ?? fallback) : fallback;
 };
 const csv = (name) =>
   String(flag(name, ""))
@@ -151,7 +151,10 @@ if (!all.length) {
   process.exit(2);
 }
 if (argv.includes("--list")) {
-  for (const t of all) console.log(`${t.serial ? "串行" : "并行"}  ${t.name}${flags.get(t.name)?.length ? `  (${flags.get(t.name).join(" ")})` : ""}`);
+  for (const t of all)
+    console.log(
+      `${t.serial ? "串行" : "并行"}  ${t.name}${flags.get(t.name)?.length ? `  (${flags.get(t.name).join(" ")})` : ""}`,
+    );
   console.log(`\n共 ${all.length} 个；并发 ${jobs}，其中串行 ${all.filter((t) => t.serial).length} 个`);
   process.exit(0);
 }

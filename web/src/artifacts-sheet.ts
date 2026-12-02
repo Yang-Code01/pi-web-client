@@ -1,7 +1,15 @@
 import { ChatView, createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
-import { type ArtifactDiff, type ArtifactDiffLine, type ArtifactHunk, type ArtifactList, type ArtifactRow, type ArtifactWhy, type SessionState } from "./types.ts";
+import {
+  type ArtifactDiff,
+  type ArtifactDiffLine,
+  type ArtifactHunk,
+  type ArtifactList,
+  type ArtifactRow,
+  type ArtifactWhy,
+  type SessionState,
+} from "./types.ts";
 import { stCards, stSection } from "./st-kit.ts";
 import { api } from "./api.ts";
 import { fileNameOf } from "./dirpicker.ts";
@@ -59,7 +67,12 @@ export class ArtifactsSheet {
     const headMain = el("div", "st-head__main");
     const sub = el("div", "st-sub");
     const badges = el("div", "st-badges");
-    headMain.append(el("div", "st-eyebrow", tr("产物 · 本会话")), el("h2", "st-title", tr("本会话的产物")), sub, badges);
+    headMain.append(
+      el("div", "st-eyebrow", tr("产物 · 本会话")),
+      el("h2", "st-title", tr("本会话的产物")),
+      sub,
+      badges,
+    );
     const actions = el("div", "st-head__actions");
     const refresh = el("button", "btn ghost", tr("刷新")) as HTMLButtonElement;
     refresh.type = "button";
@@ -148,7 +161,10 @@ export class ArtifactsSheet {
       badges.replaceChildren();
       if (!data) return;
       const s = data.summary;
-      badges.append(el("span", "st-badge", tr("{p1} 个文件", { p1: data.items.length })), el("span", "st-badge", `+${s.added} −${s.removed}`));
+      badges.append(
+        el("span", "st-badge", tr("{p1} 个文件", { p1: data.items.length })),
+        el("span", "st-badge", `+${s.added} −${s.removed}`),
+      );
       if (s.unknown) badges.append(el("span", "st-badge warn", tr("{p1} 个没有写入前原文", { p1: s.unknown })));
       else if (data.baseline !== "exact") badges.append(el("span", "st-badge warn", tr("部分文件没有写入前的原文")));
     };
@@ -197,7 +213,10 @@ export class ArtifactsSheet {
       );
     };
     const paintList = (): void => {
-      const cur = groups().flatMap((g) => g.items).find((i) => i.key === sel) ?? groups()[0]!.items[0]!;
+      const cur =
+        groups()
+          .flatMap((g) => g.items)
+          .find((i) => i.key === sel) ?? groups()[0]!.items[0]!;
       const rows = (data?.items ?? []).filter(cur.test);
       if (sort === "path") rows.sort((a, b) => a.path.localeCompare(b.path));
       // 「全部」与各分类的计数跟着这一类走；排序段决定同一类里的先后。
@@ -392,7 +411,11 @@ export class ArtifactsSheet {
         const b = el("button", `diff-file st-${r.status}`);
         if (i === current) b.classList.add("on");
         const nm = fileNameOf(r.path);
-        b.append(el("span", `diff-dot st-${r.status}`), el("span", "diff-file-name", nm), el("span", "diff-file-count", `+${r.added} −${r.removed}`));
+        b.append(
+          el("span", `diff-dot st-${r.status}`),
+          el("span", "diff-file-name", nm),
+          el("span", "diff-file-count", `+${r.added} −${r.removed}`),
+        );
         b.title = r.path;
         b.onclick = () => {
           current = i;
@@ -410,7 +433,10 @@ export class ArtifactsSheet {
       const artIc = el("span", "art-ico");
       artIc.append(icon(fileIcon(row.path), { size: 14 }));
       title.replaceChildren(artIc, el("span", "diff-name", nm));
-      title.append(el("span", `art-badge st-${row.status}`, this.artStatusLabel(row.status)), el("span", "art-count", `+${row.added} −${row.removed}`));
+      title.append(
+        el("span", `art-badge st-${row.status}`, this.artStatusLabel(row.status)),
+        el("span", "art-count", `+${row.added} −${row.removed}`),
+      );
       if (row.estimate) title.append(el("span", "art-est", tr("按 git 估算")));
       main.replaceChildren(el("div", "empty", tr("正在读改动…")));
       let d: ArtifactDiff;
@@ -505,8 +531,13 @@ export class ArtifactsSheet {
   }
 
   private diffReasonText(d: ArtifactDiff): string {
-    if (d.reason === "no-baseline") return tr("这个文件没有写入前的原文，读不出改了什么。点「在查看器里打开」看现在的样子。");
-    if (d.reason === "binary") return tr("二进制文件，只记了大小：{p1} → {p2}", { p1: fmtSize(d.sizeBefore ?? 0), p2: fmtSize(d.sizeAfter ?? 0) });
+    if (d.reason === "no-baseline")
+      return tr("这个文件没有写入前的原文，读不出改了什么。点「在查看器里打开」看现在的样子。");
+    if (d.reason === "binary")
+      return tr("二进制文件，只记了大小：{p1} → {p2}", {
+        p1: fmtSize(d.sizeBefore ?? 0),
+        p2: fmtSize(d.sizeAfter ?? 0),
+      });
     if (d.reason === "too-large") return tr("文件太大，没有逐行比对（只比了大小）。");
     if (d.reason === "rewrite") return tr("改动太大，按「整体重写」处理，没有逐行比对。");
     return tr("和写入前相比没有变化。");

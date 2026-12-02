@@ -45,7 +45,10 @@ const WIN32_PARALLEL = 4;
  * rule for. `PI_WEB_PROCESS_TABLE_BIN` replaces the whole command with a **node script** for tests
  * (the same seam as `PI_BIN`, so the fixture is a `.mjs`); it is `PI_WEB_*` and never reaches pi.
  */
-export function processTableCommand(platform: NodeJS.Platform = process.platform, pid?: number): ProcessTableCommand | null {
+export function processTableCommand(
+  platform: NodeJS.Platform = process.platform,
+  pid?: number,
+): ProcessTableCommand | null {
   const win32 = platform === "win32";
   if (!win32 && platform !== "darwin" && platform !== "linux") return null;
   const style: TableStyle = win32 ? "tasklist" : "ps";
@@ -146,7 +149,10 @@ function readTable(cmd: ProcessTableCommand): Promise<string> {
       }
       reject(err);
     };
-    const timer = setTimeout(() => finish(new Error(`${cmd.label} did not answer within ${SAMPLE_TIMEOUT_MS}ms`)), SAMPLE_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => finish(new Error(`${cmd.label} did not answer within ${SAMPLE_TIMEOUT_MS}ms`)),
+      SAMPLE_TIMEOUT_MS,
+    );
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       raw += chunk;

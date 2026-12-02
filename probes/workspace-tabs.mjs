@@ -105,7 +105,9 @@ const DIRS = new Map([
 ]);
 /** 归一化：反斜杠→斜杠、去掉尾部分隔符；盘符根补回 `/`（`F:` 与 `F:/` 是同一个地方）。 */
 const normDir = (raw) => {
-  let want = String(raw ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  let want = String(raw ?? "")
+    .replace(/\\/g, "/")
+    .replace(/\/+$/, "");
   if (/^[a-zA-Z]:$/.test(want)) want += "/";
   return want;
 };
@@ -125,9 +127,26 @@ const cast = () => {
 const CALLS = [];
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -164,7 +183,17 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe" && s) {
         // 真桥的 state 不带 ws（它只挂在 sessions.list 的条目上）。
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage") {
         CALLS.push(msg);
@@ -176,7 +205,9 @@ server.on("upgrade", (req, socket, head) => {
           }
           if (msg.order !== undefined) {
             const known = new Set(WS.groups.map((g) => g.id));
-            WS.order = msg.order.filter((id, i, all) => typeof id === "string" && known.has(id) && all.indexOf(id) === i);
+            WS.order = msg.order.filter(
+              (id, i, all) => typeof id === "string" && known.has(id) && all.indexOf(id) === i,
+            );
           }
           cast();
         }
@@ -192,7 +223,9 @@ server.on("upgrade", (req, socket, head) => {
         // RENAME_DROP 让桩桥扮演「拒收」：收下动作、不回写名字，页面只能靠下一份快照发现。
         if (msg.action === "ws.rename") {
           const group = WS.groups.find((g) => g.id === msg.id);
-          const name = String(msg.name ?? "").trim().slice(0, 80);
+          const name = String(msg.name ?? "")
+            .trim()
+            .slice(0, 80);
           if (group && !RENAME_DROP && group.name !== name) group.name = name;
           cast();
         }
@@ -237,10 +270,20 @@ server.on("upgrade", (req, socket, head) => {
         if (msg.action === "ws.delete") {
           const id = String(msg.id ?? "");
           const group = WS.groups.find((g) => g.id === id);
-          const memberIds = SESSIONS.filter((session) => session.ws === id || WS.overrides[session.id] === id).map((session) => session.id);
+          const memberIds = SESSIONS.filter((session) => session.ws === id || WS.overrides[session.id] === id).map(
+            (session) => session.id,
+          );
           const expected = Array.isArray(msg.sessionIds) ? msg.sessionIds.map(String).sort() : memberIds.slice().sort();
           if (!group || expected.join("\n") !== memberIds.slice().sort().join("\n")) {
-            ws.send(JSON.stringify({ type: "ws.delete.result", id, deleted: false, reasonCode: "membership-changed", skipped: [] }));
+            ws.send(
+              JSON.stringify({
+                type: "ws.delete.result",
+                id,
+                deleted: false,
+                reasonCode: "membership-changed",
+                skipped: [],
+              }),
+            );
             return;
           }
           for (let i = SESSIONS.length - 1; i >= 0; i--) if (memberIds.includes(SESSIONS[i].id)) SESSIONS.splice(i, 1);
@@ -251,7 +294,17 @@ server.on("upgrade", (req, socket, head) => {
           MANAGE.order = MANAGE.order.filter((sid) => !memberIds.includes(sid));
           MANAGE.archived = MANAGE.archived.filter((sid) => !memberIds.includes(sid));
           cast();
-          ws.send(JSON.stringify({ type: "ws.delete.result", id, deleted: true, removed: memberIds, binned: memberIds, skipped: [], released: [] }));
+          ws.send(
+            JSON.stringify({
+              type: "ws.delete.result",
+              id,
+              deleted: true,
+              removed: memberIds,
+              binned: memberIds,
+              skipped: [],
+              released: [],
+            }),
+          );
           return;
         }
         // Legacy empty-only operation retained for old bridge clients.
@@ -259,7 +312,13 @@ server.on("upgrade", (req, socket, head) => {
           const id = String(msg.id ?? "");
           const n = SESSIONS.filter((x) => x.ws === id).length;
           if (n > 0) {
-            ws.send(JSON.stringify({ type: "notice", text: `这个工作区里还有 ${n} 个会话，先把它们拖回工程或删掉`, level: "warn" }));
+            ws.send(
+              JSON.stringify({
+                type: "notice",
+                text: `这个工作区里还有 ${n} 个会话，先把它们拖回工程或删掉`,
+                level: "warn",
+              }),
+            );
           } else {
             WS.groups = WS.groups.filter((g) => g.id !== id);
             WS.order = WS.order.filter((x) => x !== id);
@@ -269,7 +328,18 @@ server.on("upgrade", (req, socket, head) => {
         }
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace(), caps: [...CAPS] }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+        caps: [...CAPS],
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -386,14 +456,20 @@ ok(s.count === 3, `A：标签行只画 3 颗（${s.count} 个）`);
 ok(s.moreShown && s.moreText === "＋6", `A：＋N 报剩下的 6 组（${s.moreText || "没出现"}）`);
 ok(s.moreOutside, "A：＋N 挂在标签槽外面（槽横滚时它不跟着跑）");
 ok(s.onWs === "f:/proj-01", `A：当前组仍然高亮（${s.onWs}）`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-a.png`), clip: { x: 0, y: 0, width: 1000, height: 140 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-a.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 140 },
+});
 
 // 4) #121：点 ＋N 只列被折叠的组，点一行切过去并关掉下拉
 await page.click(".ws-tabs-more");
 await sleep(200);
 s = await barState();
 ok(s.menuRows === 6, `＋N 展开只列被折叠的 6 组（${s.menuRows} 行）`);
-ok(s.foldedIds.every((id) => !s.visibleIds.includes(id)), "菜单里没有已经在标签行上的组");
+ok(
+  s.foldedIds.every((id) => !s.visibleIds.includes(id)),
+  "菜单里没有已经在标签行上的组",
+);
 ok(new Set(s.foldedIds).size === 6, "菜单里的组不重复、不多不少");
 // 两种关法：Esc 与点外面（和胶囊的 more 各关各的，不互相牵连）。
 await page.keyboard.press("Escape");
@@ -433,14 +509,23 @@ for (const id of ["b", "c", "d"]) {
   page = await open(id);
   s = await barState();
   ok(!s.inTopbar, `${id.toUpperCase()}：标签行没有搬进顶栏`);
-  ok(!s.title && s.titleDisplay === "none", `${id.toUpperCase()}：会话名那条规矩没变（title display: ${s.titleDisplay}）`);
+  ok(
+    !s.title && s.titleDisplay === "none",
+    `${id.toUpperCase()}：会话名那条规矩没变（title display: ${s.titleDisplay}）`,
+  );
   ok(s.subDisplay !== "none", `${id.toUpperCase()}：顶栏那串小字照旧（sub display: ${s.subDisplay}）`);
   const chips = await page.evaluate(() => ({
     top: document.querySelectorAll(".topbar .now-chip").length,
     rows: document.querySelectorAll(".ws-session-row .now-chip").length,
   }));
-  ok(chips.top === 1 && chips.rows === 0, `${id.toUpperCase()}：那颗仍在顶栏（顶栏 ${chips.top} / 行 2 ${chips.rows}）`);
-  ok(s.tabsOverflow === false && (await page.evaluate(() => document.querySelector(".ws-tabs-row")?.hidden ?? false)), `${id.toUpperCase()}：标签行不画`);
+  ok(
+    chips.top === 1 && chips.rows === 0,
+    `${id.toUpperCase()}：那颗仍在顶栏（顶栏 ${chips.top} / 行 2 ${chips.rows}）`,
+  );
+  ok(
+    s.tabsOverflow === false && (await page.evaluate(() => document.querySelector(".ws-tabs-row")?.hidden ?? false)),
+    `${id.toUpperCase()}：标签行不画`,
+  );
   const addShown = await page.evaluate(() => {
     const add = document.querySelector(".ws-tabs-add");
     return Boolean(add && !add.hidden && add.getClientRects().length > 0);
@@ -450,7 +535,10 @@ for (const id of ["b", "c", "d"]) {
     toggles: document.querySelectorAll(".ws-tab-row-toggle").length,
     board: document.querySelectorAll(".ws-tabs-board, .ws-tray").length,
   }));
-  ok(rowUi.toggles === 0 && rowUi.board === 0, `${id.toUpperCase()}：不画 ⊙，也没有两段式托盘（${rowUi.toggles} / ${rowUi.board}）`);
+  ok(
+    rowUi.toggles === 0 && rowUi.board === 0,
+    `${id.toUpperCase()}：不画 ⊙，也没有两段式托盘（${rowUi.toggles} / ${rowUi.board}）`,
+  );
   await page.close();
 }
 
@@ -475,19 +563,31 @@ const scrolled = await page.evaluate(() => {
   box.scrollLeft = 9999;
   return { left: box.scrollLeft, max: box.scrollWidth - box.clientWidth };
 });
-ok(scrolled.left > 0 && Math.abs(scrolled.left - scrolled.max) <= 1, `800px：标签能横向滚到底（${scrolled.left} / ${scrolled.max}）`);
+ok(
+  scrolled.left > 0 && Math.abs(scrolled.left - scrolled.max) <= 1,
+  `800px：标签能横向滚到底（${scrolled.left} / ${scrolled.max}）`,
+);
 const after = await page.evaluate(() => {
   const more = document.querySelector(".ws-tabs-more");
   return { left: more.getBoundingClientRect().left };
 });
-ok(scrolled.left > before.scroll && Math.abs(after.left - before.left) < 1, `800px：槽横滚了 ${scrolled.left}px，＋N 位置一动不动（${before.left} → ${after.left}）`);
+ok(
+  scrolled.left > before.scroll && Math.abs(after.left - before.left) < 1,
+  `800px：槽横滚了 ${scrolled.left}px，＋N 位置一动不动（${before.left} → ${after.left}）`,
+);
 const addBox = await page.evaluate(() => {
   const add = document.querySelector(".ws-tabs-add");
   const more = document.querySelector(".ws-tabs-more");
-  return { add: add ? Math.round(add.getBoundingClientRect().left) : -1, more: more ? Math.round(more.getBoundingClientRect().left) : -1 };
+  return {
+    add: add ? Math.round(add.getBoundingClientRect().left) : -1,
+    more: more ? Math.round(more.getBoundingClientRect().left) : -1,
+  };
 });
 ok(addBox.add > 0 && addBox.add < addBox.more, `800px：＋ 还在 ＋N 左边、没被槽带走（${addBox.add} < ${addBox.more}）`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-800.png`), clip: { x: 0, y: 0, width: 800, height: 140 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-800.png`),
+  clip: { x: 0, y: 0, width: 800, height: 140 },
+});
 await page.close();
 
 // 7) #173 组头菜单：只剩重命名 / 移到最前 / 删除，左栏没有「已固定」那种额外徽记（#279 的「空」是另一回事）
@@ -512,17 +612,28 @@ ok(
 );
 const rowItem = await page.evaluate(() => {
   const n = document.querySelector('.ws-menu .pm-item[data-act="row"]');
-  return n ? { checked: n.getAttribute("aria-checked"), on: n.classList.contains("on"), text: n.textContent ?? "" } : null;
+  return n
+    ? { checked: n.getAttribute("aria-checked"), on: n.classList.contains("on"), text: n.textContent ?? "" }
+    : null;
 });
-ok(rowItem?.checked === "true" && rowItem.on && /在横条中/.test(rowItem.text), `组头菜单的「在横条中」是勾上的（${rowItem?.checked ?? "缺"} / ${rowItem?.text ?? ""}）`);
+ok(
+  rowItem?.checked === "true" && rowItem.on && /在横条中/.test(rowItem.text),
+  `组头菜单的「在横条中」是勾上的（${rowItem?.checked ?? "缺"} / ${rowItem?.text ?? ""}）`,
+);
 ok(!/固定/.test(menu.text), `菜单里没有固定入口（${menu.text.replace(/\s+/g, " ").trim()}）`);
 ok(menu.fixed === 0, `左栏没有「已固定」徽记（${menu.fixed} 个）`);
 await page.keyboard.press("Escape");
 await sleep(150);
 s = await barState();
 const treeIds = await treeOrder();
-ok(JSON.stringify(treeIds) === JSON.stringify(WS.order), `左栏组序就是那份 order（${treeIds.slice(0, 3).join(" / ")} …）`);
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(WS.order.slice(0, 3)), `标签行是 order 的前 3 颗（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(treeIds) === JSON.stringify(WS.order),
+  `左栏组序就是那份 order（${treeIds.slice(0, 3).join(" / ")} …）`,
+);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(WS.order.slice(0, 3)),
+  `标签行是 order 的前 3 颗（${s.visibleIds.join(" / ")}）`,
+);
 
 // 8) #174 任意标签可拖：竖线跟手，松手发一条 ws.tabs（整份 order），拖完不误切组
 /** 拖拽期间的现场：竖线在不在、画在哪、body 上的类还在不在。 */
@@ -554,7 +665,9 @@ const dragTab = async (fromId, toId, side) => {
   const hi = strip.x + strip.width - 6;
   const y = Math.round(from.y + from.height / 2);
   const x0 = Math.round(Math.max(lo, Math.min(hi - 16, from.x + from.width / 2)));
-  const x1 = Math.round(side === "before" ? Math.min(hi, Math.max(lo, to.x + 8)) : Math.min(hi, Math.max(lo, to.x + to.width - 8)));
+  const x1 = Math.round(
+    side === "before" ? Math.min(hi, Math.max(lo, to.x + 8)) : Math.min(hi, Math.max(lo, to.x + to.width - 8)),
+  );
   await page.mouse.move(x0, y);
   await page.mouse.down();
   await page.mouse.move(x0 + 12, y, { steps: 4 }); // 过 4px 阈值：起拖
@@ -578,7 +691,10 @@ const ORDER0 = [
   "f:/proj-09",
 ];
 s = await barState();
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(ORDER0.slice(0, 3)), `起点：组序前三颗（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(ORDER0.slice(0, 3)),
+  `起点：组序前三颗（${s.visibleIds.join(" / ")}）`,
+);
 // 窗口先放宽到 1400：#121 只保证名额内的标签「画出来」，1000px 下第 3 颗有一截压在 ＋N 底下，
 // #175 又让 ＋ 占了横条右侧一小段 —— 想按住每一颗的中间拖，就得先让三颗整个露出来。
 await page.setViewportSize({ width: 1400, height: 820 });
@@ -588,17 +704,29 @@ const calls0 = tabsCalls();
 const swap = await dragTab("f:/proj-03", "f:/proj-01", "before");
 ok(swap.mid.lines === 1 && swap.during.lines === 1, "拖动时画一条落点竖线");
 ok(swap.during.width === 2, `竖线是 2px（${swap.during.width}px）`);
-ok(swap.during.height >= swap.during.tabHeight - 14, `竖线跟标签一样高（${swap.during.height}px / 标签 ${swap.during.tabHeight}px）`);
+ok(
+  swap.during.height >= swap.during.tabHeight - 14,
+  `竖线跟标签一样高（${swap.during.height}px / 标签 ${swap.during.tabHeight}px）`,
+);
 ok(swap.during.left < swap.mid.left, `竖线跟着鼠标走（${swap.mid.left} → ${swap.during.left}）`);
-ok(Math.abs(swap.during.left - swap.toLeft) <= 2, `拖到 proj-01 左半：竖线贴在它左缘（${swap.during.left} vs ${swap.toLeft}）`);
+ok(
+  Math.abs(swap.during.left - swap.toLeft) <= 2,
+  `拖到 proj-01 左半：竖线贴在它左缘（${swap.during.left} vs ${swap.toLeft}）`,
+);
 ok(swap.during.body && swap.during.dragging === 1, "拖拽期间 body 带 ws-tab-dragging、被拖那颗标成 .drag");
 ok(!swap.after.body && swap.after.dragging === 0 && swap.after.lines === 0, "松手后拖拽类与竖线都清掉");
 s = await barState();
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-02"]), `拖到第一颗左边：它排到最前（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-02"]),
+  `拖到第一颗左边：它排到最前（${s.visibleIds.join(" / ")}）`,
+);
 ok(s.count === 3 && s.moreText === "＋6", `拖完仍是 3 颗 + ＋N（${s.count} / ${s.moreText}）`);
 ok(tabsCalls() === calls0 + 1, `松手只发一条 ws.tabs（${tabsCalls() - calls0} 条）`);
 const ORDER1 = ["f:/proj-03", "f:/proj-01", "f:/proj-02", ...ORDER0.slice(3)];
-ok(JSON.stringify(lastTabs()?.order) === JSON.stringify(ORDER1), `写回的是整份 order（含折叠组，${lastTabs()?.order?.length} 个）`);
+ok(
+  JSON.stringify(lastTabs()?.order) === JSON.stringify(ORDER1),
+  `写回的是整份 order（含折叠组，${lastTabs()?.order?.length} 个）`,
+);
 ok(lastTabs()?.max === undefined, `拖拽只交顺序、不带上名额（max ${lastTabs()?.max}）`);
 ok(s.onWs === "f:/proj-01", `拖拽的尾巴没误触发切组（当前 ${s.onWs}）`);
 // 可聚焦元素没变多：标签仍是原来那几颗 button，另一颗是 ＋N，再加上 #175 的 ＋。
@@ -608,7 +736,10 @@ const focus = await page.evaluate(() => ({
 }));
 ok(
   focus.buttons.length === 8 &&
-    focus.buttons.every((c) => c === "ws-tabs-more" || c === "ws-tabs-add" || /^ws-tab(\s|$)/.test(c) || /^ws-tab-row-toggle(\s|$)/.test(c)),
+    focus.buttons.every(
+      (c) =>
+        c === "ws-tabs-more" || c === "ws-tabs-add" || /^ws-tab(\s|$)/.test(c) || /^ws-tab-row-toggle(\s|$)/.test(c),
+    ),
   `可聚焦元素 = 3 颗标签 + 3 个 ⊙ + ＋N + ＋（${focus.buttons.join(" / ")}，额外 ${focus.extra} 个）`,
 );
 
@@ -617,7 +748,10 @@ await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector(".session-card", { timeout: 15000 });
 await sleep(700);
 s = await barState();
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-02"]), `刷新后顺序还在（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-02"]),
+  `刷新后顺序还在（${s.visibleIds.join(" / ")}）`,
+);
 ok(s.moreText === "＋6", `刷新后 ＋N 也没变（${s.moreText}）`);
 
 // 10) 拖回原位一个字都不发；位移不到 4px 还是一次点击；拖完点击照常切组
@@ -626,7 +760,10 @@ const same = await dragTab("f:/proj-01", "f:/proj-02", "before");
 ok(same.during.lines === 1, "拖回原位：竖线照画");
 s = await barState();
 ok(tabsCalls() === calls1, `拖回原位：顺序没变就不发 ws.tabs（${tabsCalls() - calls1} 条）`);
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-02"]), `拖回原位：标签行一动不动（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-02"]),
+  `拖回原位：标签行一动不动（${s.visibleIds.join(" / ")}）`,
+);
 const calls2 = tabsCalls();
 // 3px 那次点击打在完全露出来的第一颗上（靠后的标签有一截压在 ＋N 底下）。
 const box3 = await page.locator('.ws-tab[data-ws="f:/proj-03"]').boundingBox();
@@ -676,15 +813,34 @@ await sleep(300);
 await page.goto(`${BASE}/#/s/s-06-1`, { waitUntil: "networkidle" });
 await sleep(700);
 s = await barState();
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-06"]), `当前组（组序第 6）替最后一格（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-03", "f:/proj-01", "f:/proj-06"]),
+  `当前组（组序第 6）替最后一格（${s.visibleIds.join(" / ")}）`,
+);
 const calls4 = tabsCalls();
 const sub = await dragTab("f:/proj-06", "f:/proj-03", "before");
 ok(sub.during.lines === 1, "替位组拖起来也画线");
 s = await barState();
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-06", "f:/proj-03", "f:/proj-01"]), `替位组拖到最前：它成了第一颗（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-06", "f:/proj-03", "f:/proj-01"]),
+  `替位组拖到最前：它成了第一颗（${s.visibleIds.join(" / ")}）`,
+);
 ok(s.count === 3 && s.moreText === "＋6", `替位组拖完横条不涨颗（${s.count} / ${s.moreText}）`);
-const ORDER2 = ["f:/proj-06", "f:/proj-03", "f:/proj-01", "f:/proj-02", "f:/proj-04", "f:/proj-05", "f:/proj-07", "f:/proj-08", "f:/proj-09"];
-ok(JSON.stringify(lastTabs()?.order) === JSON.stringify(ORDER2), `替位组也写回整份 order（${lastTabs()?.order?.length} 个）`);
+const ORDER2 = [
+  "f:/proj-06",
+  "f:/proj-03",
+  "f:/proj-01",
+  "f:/proj-02",
+  "f:/proj-04",
+  "f:/proj-05",
+  "f:/proj-07",
+  "f:/proj-08",
+  "f:/proj-09",
+];
+ok(
+  JSON.stringify(lastTabs()?.order) === JSON.stringify(ORDER2),
+  `替位组也写回整份 order（${lastTabs()?.order?.length} 个）`,
+);
 ok(tabsCalls() === calls4 + 1, `替位组拖完只发一条 ws.tabs（${tabsCalls() - calls4} 条）`);
 // 拖到最右端 = 排在可见段最后（落点夹在画出来的标签里，折叠组不会被拽进来）
 const right = await dragTab("f:/proj-06", "f:/proj-01", "after");
@@ -732,7 +888,10 @@ for (const kind of ["touch", "pen"]) {
 s = await barState();
 ok(s.onWs === before13.onWs, `触屏 / 笔那两下没切组（当前 ${s.onWs}）`);
 ok(tabsCalls() === calls6, `触屏 / 笔那两下没发 ws.tabs（${tabsCalls() - calls6} 条）`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-drag.png`), clip: { x: 0, y: 0, width: 1000, height: 140 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-drag.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 140 },
+});
 
 // 14) #126 / #173：切会话不改标签行的顺序 —— 一份 order 说了算，「最近活动」不再让它换人
 await page.goto(`${BASE}/#/s/s-01-1`, { waitUntil: "networkidle" });
@@ -807,7 +966,10 @@ ok(a.editing && a.placeholder === "新工作区", `新组直接在原地改名�
 ok(a.focused, "改名行拿到焦点（直接打字就是名字）");
 ok(tabsCalls() === tabs0, "点 ＋ 没有顺手改 order（没发 ws.tabs）");
 const born = WS.order.at(-1);
-ok(WS.order.length === orderBeforeCreate.length + 1 && !orderBeforeCreate.includes(born ?? ""), `新组追加到 order 末尾（${born}）`);
+ok(
+  WS.order.length === orderBeforeCreate.length + 1 && !orderBeforeCreate.includes(born ?? ""),
+  `新组追加到 order 末尾（${born}）`,
+);
 ok(a.moreText === "＋7", `名额满了：新组收在 ＋N 里（${a.moreText}）`);
 ok(/已新建，收在 ＋7 里/.test(a.toast), `并且用提示说清它去哪了（${a.toast.trim() || "没提示"}）`);
 
@@ -844,7 +1006,10 @@ ok(a.groups === 11, `左栏又多一个组（${a.groups}）`);
 await page.keyboard.press("Escape");
 await sleep(300);
 
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-add.png`), clip: { x: 0, y: 0, width: 1000, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-add.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 820 },
+});
 
 // 19) #178 六步端到端：新建 → 拖动 → 刷新 → 从 ＋N 切回 → 移到最前 → 设置改 max
 await page.setViewportSize({ width: 1400, height: 820 });
@@ -923,7 +1088,10 @@ ok(
 );
 ok(sixMax.moreHidden, "六步 6/6 设置改 max：装得下就不再出 ＋N");
 ok(lastTabs()?.max === 12, `六步 6/6 设置改 max：最后一条 ws.tabs 是 max 12（${lastTabs()?.max}）`);
-await page.locator('.display-sheet .btn:has-text("关闭")').click().catch(() => {});
+await page
+  .locator('.display-sheet .btn:has-text("关闭")')
+  .click()
+  .catch(() => {});
 await sleep(200);
 
 // 过滤态：左栏搜索只画命中的组，拖出来的 order 会缺项 —— 此时标签不绑拖动，一个字都不发。
@@ -934,7 +1102,10 @@ await page.evaluate(() => {
 });
 await sleep(350);
 const one = await barState();
-ok(one.visibleIds.length === 1 && one.visibleIds[0] === "f:/proj-01", `过滤后只画命中的组（${one.visibleIds.join(" / ")}）`);
+ok(
+  one.visibleIds.length === 1 && one.visibleIds[0] === "f:/proj-01",
+  `过滤后只画命中的组（${one.visibleIds.join(" / ")}）`,
+);
 const fb = await page.locator('.ws-tab[data-ws="f:/proj-01"]').boundingBox();
 const fcalls = tabsCalls();
 const fy = Math.round(fb.y + fb.height / 2);
@@ -1010,7 +1181,10 @@ await page.mouse.move(0, 0);
 await sleep(180);
 
 s = await rowState();
-ok(s.toggles === 3 && s.toggleOpacity === "0", `A：3 颗可见标签各有一个 ⊙，默认藏着（${s.toggles} / ${s.toggleOpacity}）`);
+ok(
+  s.toggles === 3 && s.toggleOpacity === "0",
+  `A：3 颗可见标签各有一个 ⊙，默认藏着（${s.toggles} / ${s.toggleOpacity}）`,
+);
 const beforeHover = await page.evaluate(() => {
   const n = document.querySelector(".ws-tab-slot.row .ws-tab-row-toggle");
   const slot = n?.parentElement;
@@ -1019,7 +1193,7 @@ const beforeHover = await page.evaluate(() => {
 await page.locator(".ws-tab.on").hover();
 await sleep(100);
 const currentToggle = await page.evaluate(() => {
-  const n = document.querySelector('.ws-tab-slot:has(.ws-tab.on) .ws-tab-row-toggle');
+  const n = document.querySelector(".ws-tab-slot:has(.ws-tab.on) .ws-tab-row-toggle");
   return n ? getComputedStyle(n).opacity : "missing";
 });
 ok(currentToggle === "1", `A：当前组自己也有 ⊙（${currentToggle}）`);
@@ -1027,18 +1201,30 @@ await page.locator('.ws-tab[data-ws="f:/proj-02"]').hover();
 await sleep(120);
 const afterHover = await page.evaluate(() => {
   const n = document.querySelector('.ws-tab-slot:has(.ws-tab[data-ws="f:/proj-02"]) .ws-tab-row-toggle');
-  return { opacity: n ? getComputedStyle(n).opacity : "missing", pointer: n ? getComputedStyle(n).pointerEvents : "missing" };
+  return {
+    opacity: n ? getComputedStyle(n).opacity : "missing",
+    pointer: n ? getComputedStyle(n).pointerEvents : "missing",
+  };
 });
-ok(beforeHover.slot && afterHover.opacity === "1" && afterHover.pointer === "auto", `A：悬停标签才浮出 ⊙（${beforeHover.opacity} → ${afterHover.opacity}）`);
+ok(
+  beforeHover.slot && afterHover.opacity === "1" && afterHover.pointer === "auto",
+  `A：悬停标签才浮出 ⊙（${beforeHover.opacity} → ${afterHover.opacity}）`,
+);
 
 const rowOrderBefore = [...WS.order];
 await hoverToggle("f:/proj-02");
 await sleep(420);
 s = await rowState();
 const removed = lastRowCall();
-ok(removed?.id === "f:/proj-02" && removed?.inRow === false, `A：点 ⊙ 发 ws.row 移出 f:/proj-02（${removed?.id}/${removed?.inRow}）`);
+ok(
+  removed?.id === "f:/proj-02" && removed?.inRow === false,
+  `A：点 ⊙ 发 ws.row 移出 f:/proj-02（${removed?.id}/${removed?.inRow}）`,
+);
 ok(WS.groups.find((g) => g.id === "f:/proj-02")?.inRow === false, "A：成员状态落到桥里");
-ok(!s.visibleIds.includes("f:/proj-02") && s.visibleIds.length === 3, `A：横条立刻少一颗、只剩 3 颗（${s.visibleIds.join(" / ")}）`);
+ok(
+  !s.visibleIds.includes("f:/proj-02") && s.visibleIds.length === 3,
+  `A：横条立刻少一颗、只剩 3 颗（${s.visibleIds.join(" / ")}）`,
+);
 ok((await treeOrder()).includes("f:/proj-02"), "A：组还在左栏树里");
 ok(/移出横条/.test(s.toast) && s.undo, `A：toast 说明去哪了，并且有撤销（${s.toast.trim()}）`);
 ok(s.moreText === "＋6", `A：被移出的组收进 ＋N（${s.moreText}）`);
@@ -1057,9 +1243,18 @@ await sleep(420);
 await openTray();
 s = await rowState();
 ok(s.board === 1 && s.trayCols === 2, `＋N 是两段式托盘（${s.board} / ${s.trayCols} 列）`);
-ok(s.leftIds.length === 5 && s.leftTitle === "装不下 5", `左段只列装不下的 5 组（${s.leftTitle} / ${s.leftIds.length}）`);
-ok(s.leftCounts.length === 5 && s.leftCounts.every((c) => c === "1"), `托盘左段每行带该组会话数（${s.leftCounts.join(" / ")}）`);
-ok(s.rightIds.length === 1 && s.rightIds[0] === "f:/proj-02" && s.rightTitle === "不在横条里 1", `右段列不在横条里的 1 组（${s.rightTitle} / ${s.rightIds.join(" / ")}）`);
+ok(
+  s.leftIds.length === 5 && s.leftTitle === "装不下 5",
+  `左段只列装不下的 5 组（${s.leftTitle} / ${s.leftIds.length}）`,
+);
+ok(
+  s.leftCounts.length === 5 && s.leftCounts.every((c) => c === "1"),
+  `托盘左段每行带该组会话数（${s.leftCounts.join(" / ")}）`,
+);
+ok(
+  s.rightIds.length === 1 && s.rightIds[0] === "f:/proj-02" && s.rightTitle === "不在横条里 1",
+  `右段列不在横条里的 1 组（${s.rightTitle} / ${s.rightIds.join(" / ")}）`,
+);
 ok(s.rightCounts.length === 1 && s.rightCounts[0] === "1", `托盘右段也带会话数（${s.rightCounts.join(" / ")}）`);
 
 const rowCount = rowCalls().length;
@@ -1076,7 +1271,10 @@ await sleep(700);
 s = await rowState();
 ok(lastRowCall()?.id === "f:/proj-02" && lastRowCall()?.inRow === true, "右段点一行先放回横条（ws.row true）");
 ok((await barState()).onWs === "f:/proj-02", `右段点一行还切到它（当前 ${(await barState()).onWs}）`);
-ok(s.visibleIds.includes("f:/proj-02") && s.moreText === "＋6", `放回后横条恢复 3 颗 + ＋6（${s.visibleIds.join(" / ")} / ${s.moreText}）`);
+ok(
+  s.visibleIds.includes("f:/proj-02") && s.moreText === "＋6",
+  `放回后横条恢复 3 颗 + ＋6（${s.visibleIds.join(" / ")} / ${s.moreText}）`,
+);
 
 // 切回 01 当前组，再把它移出：仍占最后一格，且 ＋N 不能重复数。
 await page.locator('.ws-tab[data-ws="f:/proj-01"]').click();
@@ -1084,13 +1282,22 @@ await sleep(500);
 await hoverToggle("f:/proj-01");
 await sleep(450);
 s = await rowState();
-ok(s.visibleIds.length === 3 && s.visibleIds[2] === "f:/proj-01", `当前组被移出仍占最后一格（${s.visibleIds.join(" / ")}）`);
-ok(s.offCount === 1 && s.offBorder === "dashed" && s.offLine === "line-through" && s.stray === 1, `当前组是虚线 + 名字划掉 + ⊘（${s.offBorder} / ${s.offLine} / ${s.stray}）`);
+ok(
+  s.visibleIds.length === 3 && s.visibleIds[2] === "f:/proj-01",
+  `当前组被移出仍占最后一格（${s.visibleIds.join(" / ")}）`,
+);
+ok(
+  s.offCount === 1 && s.offBorder === "dashed" && s.offLine === "line-through" && s.stray === 1,
+  `当前组是虚线 + 名字划掉 + ⊘（${s.offBorder} / ${s.offLine} / ${s.stray}）`,
+);
 ok(/当前组/.test(s.toast), `toast 说清它还是当前组（${s.toast.trim()}）`);
 ok(s.moreText === "＋6", `＋N 不把临时占位的当前组重复数（${s.moreText}）`);
 await openTray();
 s = await rowState();
-ok(s.leftIds.length === 6 && s.rightIds.length === 0 && s.rightTitle === "不在横条里 0", `托盘左 6 / 右 0，当前组不算「不在横条里」（${s.leftTitle} / ${s.rightTitle}）`);
+ok(
+  s.leftIds.length === 6 && s.rightIds.length === 0 && s.rightTitle === "不在横条里 0",
+  `托盘左 6 / 右 0，当前组不算「不在横条里」（${s.leftTitle} / ${s.rightTitle}）`,
+);
 ok(/全都在横条里/.test(s.rightEmpty), `右段空态说全都放回来了（${s.rightEmpty}）`);
 await page.keyboard.press("Escape");
 await sleep(150);
@@ -1100,12 +1307,18 @@ await page.waitForSelector(".session-card", { timeout: 15000 });
 await sleep(650);
 s = await rowState();
 ok(WS.groups.find((g) => g.id === "f:/proj-01")?.inRow === false, "刷新后桥里仍记得当前组被移出");
-ok(JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-02", "f:/proj-03", "f:/proj-01"]) && s.offCount === 1, `刷新后仍是 3 颗、当前组虚线占最后一格（${s.visibleIds.join(" / ")}）`);
+ok(
+  JSON.stringify(s.visibleIds) === JSON.stringify(["f:/proj-02", "f:/proj-03", "f:/proj-01"]) && s.offCount === 1,
+  `刷新后仍是 3 颗、当前组虚线占最后一格（${s.visibleIds.join(" / ")}）`,
+);
 
 await hoverToggle("f:/proj-01");
 await sleep(450);
 s = await rowState();
-ok(lastRowCall()?.id === "f:/proj-01" && lastRowCall()?.inRow === true && s.offCount === 0, "当前组的 ⊙ 也能把它放回横条");
+ok(
+  lastRowCall()?.id === "f:/proj-01" && lastRowCall()?.inRow === true && s.offCount === 0,
+  "当前组的 ⊙ 也能把它放回横条",
+);
 
 // 组头 ⋯ 的「在横条中」= 同一颗 ⊙：勾选状态跟着桥走。
 await openWsMore("f:/proj-06");
@@ -1137,8 +1350,13 @@ await sleep(600);
 s = await rowState();
 ok(s.toggles === 0, "旧桥：不画任何 ⊙");
 await openWsMore("f:/proj-09");
-const oldActs = await page.evaluate(() => [...document.querySelectorAll(".ws-menu .pm-item")].map((n) => n.dataset.act ?? ""));
-ok(JSON.stringify(oldActs) === JSON.stringify(["rename", "front", "drop"]), `旧桥：组头菜单没有「在横条中」（${oldActs.join(" / ")}）`);
+const oldActs = await page.evaluate(() =>
+  [...document.querySelectorAll(".ws-menu .pm-item")].map((n) => n.dataset.act ?? ""),
+);
+ok(
+  JSON.stringify(oldActs) === JSON.stringify(["rename", "front", "drop"]),
+  `旧桥：组头菜单没有「在横条中」（${oldActs.join(" / ")}）`,
+);
 await page.keyboard.press("Escape");
 await sleep(150);
 await openTray();
@@ -1183,7 +1401,9 @@ const tabRenameState = () =>
       input: ir ? { left: ir.left, top: ir.top, right: ir.right, bottom: ir.bottom, height: ir.height } : null,
       tabBottom: tr?.bottom ?? null,
       rowH: rr?.height ?? 0,
-      inViewport: Boolean(ir && ir.left >= 6 && ir.top >= 6 && ir.right <= window.innerWidth - 6 && ir.bottom <= window.innerHeight - 6),
+      inViewport: Boolean(
+        ir && ir.left >= 6 && ir.top >= 6 && ir.right <= window.innerWidth - 6 && ir.bottom <= window.innerHeight - 6,
+      ),
       gap: ir && tr ? Math.round(ir.top - tr.bottom) : null,
       onWs: tab?.dataset.ws ?? "",
       toast: document.querySelector(".fail-toast")?.textContent ?? "",
@@ -1218,9 +1438,15 @@ await page.locator(".ws-tab-rename-input").press("Enter");
 await sleep(450);
 rn = await tabRenameState();
 ok(!rn.exists, "Enter 后浮层收起");
-ok(lastRenameCall()?.id === "f:/proj-01" && lastRenameCall()?.name === "客户 01 号 · 改名", `发出去的是 ws.rename（${lastRenameCall()?.name}）`);
+ok(
+  lastRenameCall()?.id === "f:/proj-01" && lastRenameCall()?.name === "客户 01 号 · 改名",
+  `发出去的是 ws.rename（${lastRenameCall()?.name}）`,
+);
 let names = await shownNames("f:/proj-01");
-ok(names.tab === "客户 01 号 · 改名" && names.tree === "客户 01 号 · 改名", `横条与左栏同时更新（${names.tab} / ${names.tree}）`);
+ok(
+  names.tab === "客户 01 号 · 改名" && names.tree === "客户 01 号 · 改名",
+  `横条与左栏同时更新（${names.tab} / ${names.tree}）`,
+);
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector(".session-card", { timeout: 15000 });
 await sleep(600);
@@ -1253,7 +1479,7 @@ await dblTab("f:/proj-01");
 await page.locator(".ws-tab-rename-input").fill("");
 await page.locator(".ws-tab-rename-input").press("Enter");
 await sleep(400);
-ok(lastRenameCall()?.id === "f:/proj-01" && lastRenameCall()?.name === "", "留空发出 name:\"\"（交给桥回落目录名）");
+ok(lastRenameCall()?.id === "f:/proj-01" && lastRenameCall()?.name === "", '留空发出 name:""（交给桥回落目录名）');
 ok(WS.groups.find((g) => g.id === "f:/proj-01")?.name === "", "桩桥收到空名（真桥会换成目录名）");
 WS.groups.find((g) => g.id === "f:/proj-01").name = "客户 01 号的后台系统";
 cast();
@@ -1263,7 +1489,10 @@ await sleep(350);
 rename0 = renameCalls().length;
 await dblTab("f:/proj-02");
 rn = await tabRenameState();
-ok(rn.exists && rn.onWs === "f:/proj-02" && rn.value === "客户 02 号的后台系统", "双击非当前组：第一下切组、第二下进编辑，浮层出现时组已切过去");
+ok(
+  rn.exists && rn.onWs === "f:/proj-02" && rn.value === "客户 02 号的后台系统",
+  "双击非当前组：第一下切组、第二下进编辑，浮层出现时组已切过去",
+);
 ok(renameCalls().length === rename0, "只切组的那一下不发 ws.rename");
 await page.locator(".ws-tab-rename-input").fill("客户 02 号 · 改名");
 await page.locator(".ws-tab-rename-input").press("Enter");
@@ -1294,7 +1523,10 @@ await sleep(1900);
 rn = await tabRenameState();
 names = await shownNames("f:/proj-03");
 ok(/改名没存下/.test(rn.toast), `桥没收下时提示没存下（${rn.toast}）`);
-ok(names.tab === "客户 03 号的后台系统" && names.tree === "客户 03 号的后台系统", `提示后横条与左栏保留原值（${names.tab}）`);
+ok(
+  names.tab === "客户 03 号的后台系统" && names.tree === "客户 03 号的后台系统",
+  `提示后横条与左栏保留原值（${names.tab}）`,
+);
 RENAME_DROP = false;
 
 await page.close();
@@ -1357,7 +1589,10 @@ ok(/垃圾箱/.test(ms.why), `菜单说明删除后移入垃圾箱（${ms.why}�
 await page.locator('.ws-menu .pm-item[data-act="drop"]').click();
 await sleep(250);
 let deleteRows = await page.locator(".ws-delete-session .ws-delete-name").allTextContents();
-ok(deleteRows.length === 1 && deleteRows[0].includes("工程 01 · 会话 1"), `确认框列出目录组会话（${deleteRows.join(" / ")}）`);
+ok(
+  deleteRows.length === 1 && deleteRows[0].includes("工程 01 · 会话 1"),
+  `确认框列出目录组会话（${deleteRows.join(" / ")}）`,
+);
 await page.locator('.ws-delete-sheet [data-act="cancel"]').click();
 await sleep(150);
 ok(dropCalls().length === dropCalls0, "取消目录组删除不发送 ws.delete");
@@ -1368,7 +1603,10 @@ ok(!ms.disabled && /垃圾箱/.test(ms.why), `有会话的手动组也允许确�
 await page.locator('.ws-menu .pm-item[data-act="drop"]').click();
 await sleep(250);
 deleteRows = await page.locator(".ws-delete-session .ws-delete-name").allTextContents();
-ok(deleteRows.length === 1 && deleteRows[0].includes("工程 09 · 会话 1"), `手动组确认框列出会话（${deleteRows.join(" / ")}）`);
+ok(
+  deleteRows.length === 1 && deleteRows[0].includes("工程 09 · 会话 1"),
+  `手动组确认框列出会话（${deleteRows.join(" / ")}）`,
+);
 await page.locator('.ws-delete-sheet [data-act="cancel"]').click();
 await sleep(150);
 ok(dropCalls().length === dropCalls0, "取消手动组删除不发送 ws.delete");
@@ -1397,14 +1635,20 @@ await sleep(250);
 await page.locator('.ws-delete-sheet [data-act="confirm"]').click();
 await sleep(600);
 ok(dropCalls().at(-1)?.id === IDLE.id, `确认后发出去的是 ws.delete ${dropCalls().at(-1)?.id}（期望 ${IDLE.id}）`);
-ok(!(await groupState(IDLE.id)).exists && !(await treeOrder()).includes(IDLE.id), "空的目录组从快照 / order / 左栏一起消失");
+ok(
+  !(await groupState(IDLE.id)).exists && !(await treeOrder()).includes(IDLE.id),
+  "空的目录组从快照 / order / 左栏一起消失",
+);
 
 // 删完刷新：桥那边真删了，两个组都不会自己长回来
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector(".session-card", { timeout: 15000 });
 await sleep(700);
 const afterReload = await treeOrder();
-ok(!afterReload.includes(EMPTY.id) && !afterReload.includes(IDLE.id), `刷新后两个空组也没回来（${afterReload.length} 组）`);
+ok(
+  !afterReload.includes(EMPTY.id) && !afterReload.includes(IDLE.id),
+  `刷新后两个空组也没回来（${afterReload.length} 组）`,
+);
 
 // 20d) 删掉的要是当前组：页面落到相邻组（右邻优先），不留在空白页
 //      页面上删不掉自己的组（有会话就拦），所以这里模拟「别的客户端 / 上一秒的快照」把它删了：
@@ -1432,7 +1676,11 @@ WS.order = GROUPS.map((g) => g.id);
 WS.max = 10;
 byId("s-01-1").ws = "f:/proj-01";
 byId("s-09-1").ws = "f:/proj-09";
-DIRS.set("f:/", { path: "F:/", parent: "", dirs: [...GROUPS.map((g) => g.key.split("/").pop()), "fresh-app", "broken"] });
+DIRS.set("f:/", {
+  path: "F:/",
+  parent: "",
+  dirs: [...GROUPS.map((g) => g.key.split("/").pop()), "fresh-app", "broken"],
+});
 for (const g of GROUPS) DIRS.set(g.key.toLowerCase(), { path: g.key, parent: "F:/", dirs: [] });
 DIRS.set("f:/fresh-app", { path: "F:/fresh-app", parent: "F:/", dirs: [] });
 DIRS.set("f:/broken", { path: "F:/broken", parent: "F:/", dirs: [] });
@@ -1459,7 +1707,9 @@ const wsNewState = () =>
       primary: sheet.querySelector(".sheet-foot .btn.primary")?.textContent ?? "",
       disabled: Boolean(sheet.querySelector(".sheet-foot .btn.primary")?.disabled),
       crumbs: [...sheet.querySelectorAll(".ws-new-dir .crumb")].map((n) => n.textContent ?? ""),
-      rows: [...sheet.querySelectorAll(".ws-new-dir .dir-row")].map((n) => (n.textContent ?? "").replace(/^\u{1F4C1}/u, "").trim()),
+      rows: [...sheet.querySelectorAll(".ws-new-dir .dir-row")].map((n) =>
+        (n.textContent ?? "").replace(/^\u{1F4C1}/u, "").trim(),
+      ),
     };
   });
 
@@ -1484,14 +1734,20 @@ await page.click('.ws-new-side .ws-new-pick[data-ws="f:/proj-02"]');
 await sleep(600);
 ns = await wsNewState();
 ok(ns?.crumbs.includes("proj-02"), `点左栏那一行，目录跳到 proj-02（${ns?.crumbs.join(" / ")}）`);
-ok(/这个目录已经在列表里：proj-02/.test(ns?.note ?? "") && ns?.primary === "带你过去", "还是已有目录：按钮仍「带你过去」");
+ok(
+  /这个目录已经在列表里：proj-02/.test(ns?.note ?? "") && ns?.primary === "带你过去",
+  "还是已有目录：按钮仍「带你过去」",
+);
 await page.click(".ws-new-sheet .sheet-foot .btn.primary");
 await sleep(700);
 s = await barState();
 ok(createCalls() === createsA, `「带你过去」不发 ws.create（${createCalls() - createsA} 条）`);
 ok((await wsNewState()) === null, "对话框关掉");
 ok(/这个工作区已经在列表里/.test(await toastText()), `提示「这个工作区已经在列表里」（${(await toastText()).trim()}）`);
-ok(s.onWs === "f:/proj-02" && (await page.evaluate(() => location.hash)) === "#/s/s-02-1", `切到了 proj-02（${s.onWs}）`);
+ok(
+  s.onWs === "f:/proj-02" && (await page.evaluate(() => location.hash)) === "#/s/s-02-1",
+  `切到了 proj-02（${s.onWs}）`,
+);
 
 // 21b) 选新目录：按钮变「就在这里新建」，建完直接切过去、不进改名态
 await page.click(".ws-tabs-add");
@@ -1501,7 +1757,10 @@ ok(ns?.crumbs.includes("proj-02") && ns?.primary === "带你过去", "再打开�
 await page.click('.ws-new-dir .crumb:has-text("F:")');
 await sleep(500);
 ns = await wsNewState();
-ok(ns?.rows.includes("fresh-app") && ns?.rows.includes("broken"), `F:/ 下面看得见 fresh-app 与 broken（${ns?.rows.join(" / ")}）`);
+ok(
+  ns?.rows.includes("fresh-app") && ns?.rows.includes("broken"),
+  `F:/ 下面看得见 fresh-app 与 broken（${ns?.rows.join(" / ")}）`,
+);
 const createsB = createCalls();
 await page.click('.ws-new-dir .dir-row:has-text("fresh-app")');
 await sleep(500);
@@ -1528,7 +1787,10 @@ const freshRow = await page.evaluate(() => {
   const r = sec.getBoundingClientRect();
   return { top: r.top, bottom: r.bottom, inView: r.top >= 0 && r.bottom <= window.innerHeight };
 });
-ok(freshRow?.inView === true, `左栏把新组那一行滚到眼前（${freshRow ? `${Math.round(freshRow.top)}–${Math.round(freshRow.bottom)}px` : "没找到"}）`);
+ok(
+  freshRow?.inView === true,
+  `左栏把新组那一行滚到眼前（${freshRow ? `${Math.round(freshRow.top)}–${Math.round(freshRow.bottom)}px` : "没找到"}）`,
+);
 ok((await page.locator('.ws-sec[data-ws="f:/fresh-app"] .ws-empty').count()) === 1, "左栏看得见这个空组");
 
 // 21c) 别的客户端刚建过同一个目录：本页快照还旧，按下去桥只回 created:false —— 带 id 切过去，别说又建了一个
@@ -1574,7 +1836,10 @@ ns = await wsNewState();
 ok(Boolean(ns), "失败后对话框还开着（不把人踢走）");
 ok(/打不开这个目录/.test(await toastText()), `提示说清原因（${(await toastText()).trim()}）`);
 ok(createCalls() === createsD + 1 && WS.groups.length === groupsBefore, "发了 ws.create，但桥里没多出半个组");
-ok(WS.groups.every((g) => g.id !== "f:/broken"), "broken 没进快照");
+ok(
+  WS.groups.every((g) => g.id !== "f:/broken"),
+  "broken 没进快照",
+);
 ok((await barState()).onWs === "f:/proj-09", "当前工作区没变");
 ok(ns?.primary === "就在这里新建" && ns?.disabled === false, "按钮回到可点（可以重试）");
 
@@ -1591,7 +1856,10 @@ await page.click(".ws-tabs-add");
 await sleep(800);
 ok((await wsNewState()) === null, "旧桥：点 ＋ 不打开目录对话框");
 const oldMsg = CALLS.filter((c) => c.action === "ws.create").at(-1);
-ok(createCalls() === createsE + 1 && oldMsg?.name === "" && oldMsg?.dir === undefined, "旧桥：还是发空名 ws.create（没有 dir）");
+ok(
+  createCalls() === createsE + 1 && oldMsg?.name === "" && oldMsg?.dir === undefined,
+  "旧桥：还是发空名 ws.create（没有 dir）",
+);
 a = await addState();
 ok(a.editing && a.placeholder === "新工作区", "旧桥：新组照样就地改名");
 await page.keyboard.press("Escape");
@@ -1657,7 +1925,10 @@ await page.locator('.ws-menu .pm-item[data-act="drop"]').click();
 await sleep(250);
 await page.locator('.ws-delete-sheet [data-act="confirm"]').click();
 await sleep(600);
-ok(dropCalls().at(-1)?.id === EMPTY2.id && !WS.groups.some((g) => g.id === EMPTY2.id), "确认后空组删得掉（快照里也没了）");
+ok(
+  dropCalls().at(-1)?.id === EMPTY2.id && !WS.groups.some((g) => g.id === EMPTY2.id),
+  "确认后空组删得掉（快照里也没了）",
+);
 
 // 23) P2 #278：选到已有组的子目录 —— 桥 `ws.resolve` 折回之后，主按钮改口「带你过去」
 DIRS.set("f:/proj-01", { path: "F:/proj-01", parent: "F:/", dirs: ["web"] });
@@ -1673,13 +1944,20 @@ await sleep(700); // 防抖 180ms + 一次 ws.resolve 往返
 ns2 = await wsNewState();
 ok(ns2?.crumbs.includes("web"), `进到子目录（${ns2?.crumbs.join(" / ")}）`);
 ok(/这个目录已经在列表里：web/.test(ns2?.note ?? ""), `桥折回工程根：说明已在列表里（${ns2?.note}）`);
-ok(ns2?.primary === "带你过去" && !ns2?.disabled, `子目录上主按钮也是「${ns2?.primary}」，不会按了才发现 created:false`);
+ok(
+  ns2?.primary === "带你过去" && !ns2?.disabled,
+  `子目录上主按钮也是「${ns2?.primary}」，不会按了才发现 created:false`,
+);
 await page.click(".ws-new-sheet .sheet-foot .btn.ghost");
 await sleep(200);
 
 await browser.close();
 await new Promise((r) => server.close(r));
-console.log(bad ? `
-${bad} FAILURE(S)` : `
-all checks passed`);
+console.log(
+  bad
+    ? `
+${bad} FAILURE(S)`
+    : `
+all checks passed`,
+);
 process.exitCode = bad ? 1 : 0;

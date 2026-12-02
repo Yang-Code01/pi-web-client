@@ -43,7 +43,13 @@ function mkSession(id, cwd) {
   const at = new Date().toISOString();
   const rows = [
     { type: "session", version: 3, id, timestamp: at, cwd },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "编辑保存测试" }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: "编辑保存测试" }] },
+    },
   ];
   const file = path.join(dir, `${id}.jsonl`);
   fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");

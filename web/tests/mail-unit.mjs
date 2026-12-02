@@ -8,7 +8,26 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { auditOutcome, cidKey, inlineImageMap, joinAddress, localPartFor, MAIL_ERROR_TEXT, MAIL_POLICY_LABELS, MailConfirmQueue, mailErrorText, parseRecipients, portOf, presetAuths, presetDomain,  retargetAddress, secureForPort, sizeText, splitAddress, whenText } from "../src/mail-shared.ts";
+import {
+  auditOutcome,
+  cidKey,
+  inlineImageMap,
+  joinAddress,
+  localPartFor,
+  MAIL_ERROR_TEXT,
+  MAIL_POLICY_LABELS,
+  MailConfirmQueue,
+  mailErrorText,
+  parseRecipients,
+  portOf,
+  presetAuths,
+  presetDomain,
+  retargetAddress,
+  secureForPort,
+  sizeText,
+  splitAddress,
+  whenText,
+} from "../src/mail-shared.ts";
 import { buildMailFrameHtml, firstSrcsetUrl } from "../src/mailhtml.ts";
 
 test("权限表覆盖六个开关，键与桥端一致", () => {
@@ -98,7 +117,15 @@ test("端口输入框：空 / 非数字 / 越界都回落到预设", () => {
 test("发信确认：一次只问一封，回执只认当前那封", () => {
   const acks = [];
   const queue = new MailConfirmQueue((ack) => acks.push(ack));
-  const mail = (subject) => ({ account: "工作", from: "me@qq.com", to: ["a@b.com"], cc: [], subject, text: "hi", attachments: [] });
+  const mail = (subject) => ({
+    account: "工作",
+    from: "me@qq.com",
+    to: ["a@b.com"],
+    cc: [],
+    subject,
+    text: "hi",
+    attachments: [],
+  });
 
   queue.push("r1", mail("第一封"));
   queue.push("r2", mail("第二封"));
@@ -157,9 +184,23 @@ test("审计里的失败原因：翻译成人话，认不出来的码不往外�
 
 test("邮箱地址：预设域名跟着邮箱类型走，只拆本地部分", () => {
   const presets = {
-    "163": { label: "网易 163", domain: "163.com", imap: { host: "imap.163.com", port: 993, secure: true }, smtp: { host: "smtp.163.com", port: 465, secure: true } },
-    qq: { label: "QQ 邮箱", domain: "qq.com", imap: { host: "imap.qq.com", port: 993, secure: true }, smtp: { host: "smtp.qq.com", port: 465, secure: true } },
-    custom: { label: "自定义", imap: { host: "", port: 993, secure: true }, smtp: { host: "", port: 465, secure: true } },
+    163: {
+      label: "网易 163",
+      domain: "163.com",
+      imap: { host: "imap.163.com", port: 993, secure: true },
+      smtp: { host: "smtp.163.com", port: 465, secure: true },
+    },
+    qq: {
+      label: "QQ 邮箱",
+      domain: "qq.com",
+      imap: { host: "imap.qq.com", port: 993, secure: true },
+      smtp: { host: "smtp.qq.com", port: 465, secure: true },
+    },
+    custom: {
+      label: "自定义",
+      imap: { host: "", port: 993, secure: true },
+      smtp: { host: "", port: 465, secure: true },
+    },
   };
   assert.equal(presetDomain(presets, "163"), "163.com");
   assert.equal(presetDomain(presets, "custom"), "");
@@ -195,7 +236,6 @@ test("邮箱地址：预设域名跟着邮箱类型走，只拆本地部分", ()
   assert.equal(retargetAddress("alice@163.com", "163.com", ""), "alice");
   assert.equal(retargetAddress("alice@163.com", "163.com", "", ["163.com"]), "alice");
 });
-
 
 test("内嵌图片：cid 的三种写法归一到同一把钥匙", () => {
   assert.equal(cidKey("<Logo@X>"), "logo@x");

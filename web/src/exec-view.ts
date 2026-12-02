@@ -1,4 +1,9 @@
-import type { Item, ToolPlanSnapshot as ExecPlanSnapshot, ToolPlanStatus as ExecPlanStatus, ToolPlanTask as ExecPlanTask } from "./types.ts";
+import type {
+  Item,
+  ToolPlanSnapshot as ExecPlanSnapshot,
+  ToolPlanStatus as ExecPlanStatus,
+  ToolPlanTask as ExecPlanTask,
+} from "./types.ts";
 import type { CopilotView } from "./copilot.ts";
 export type { ExecPlanSnapshot, ExecPlanStatus, ExecPlanTask };
 
@@ -194,7 +199,9 @@ function dispatchRunId(item: Extract<Item, { kind: "tool" }>): string | null {
 }
 
 function childPlanAndSteps(run: ExecChildRunInput, now: number): { plan: ExecPlanView | null; steps: ExecChildStep[] } {
-  const todoSnapshots = run.items.filter((item) => item.kind === "tool" && item.name.toLowerCase() === "todo" && "plan" in item);
+  const todoSnapshots = run.items.filter(
+    (item) => item.kind === "tool" && item.name.toLowerCase() === "todo" && "plan" in item,
+  );
   const latestItemPlan = todoSnapshots.at(-1);
   let sourcePlan: ExecPlanSnapshot | null = null;
   if (run.plan !== undefined) sourcePlan = run.plan;
@@ -213,13 +220,15 @@ function activeChildLines(childRuns: ExecChildRunInput[], now: number): ExecNowC
     const child = childPlanAndSteps(run, now);
     const activeTask = child.plan?.tasks.find((task) => task.id === child.plan?.activeTaskId);
     const activeStep = child.steps.find((step) => step.status === "running" || step.status === "unknown");
-    return [{
-      runId: run.runId,
-      agent: run.agent || run.task,
-      step: activeTask?.activeForm || activeTask?.subject || activeStep?.label || run.task,
-      elapsedMs: run.startedAt === undefined ? null : Math.max(0, now - run.startedAt),
-      task: run.task,
-    }];
+    return [
+      {
+        runId: run.runId,
+        agent: run.agent || run.task,
+        step: activeTask?.activeForm || activeTask?.subject || activeStep?.label || run.task,
+        elapsedMs: run.startedAt === undefined ? null : Math.max(0, now - run.startedAt),
+        task: run.task,
+      },
+    ];
   });
 }
 
@@ -250,9 +259,11 @@ function timelineRows(
       if (durationMs === null && status === "running" && started !== null) durationMs = Math.max(0, now - started);
       const run = childrenByTool.get(item.toolCallId);
       const runId = run?.runId ?? dispatchRunId(item);
-      const task = run?.task ?? (item.args && typeof item.args === "object" && typeof (item.args as Record<string, unknown>).task === "string"
-        ? String((item.args as Record<string, unknown>).task)
-        : "");
+      const task =
+        run?.task ??
+        (item.args && typeof item.args === "object" && typeof (item.args as Record<string, unknown>).task === "string"
+          ? String((item.args as Record<string, unknown>).task)
+          : "");
       let subagent: ExecSubagentRow | undefined;
       if (runId) {
         const child = run ? childPlanAndSteps(run, now) : { plan: null, steps: [] };
@@ -263,13 +274,35 @@ function timelineRows(
           status: run?.state ?? (item.status === "running" ? "running" : "unknown"),
           steps: child.steps,
           plan: child.plan,
-          stats: { cost: run?.stats?.cost ?? null, credits: run?.stats?.credits ?? null, otherCost: run?.stats?.otherCost ?? null, tokens: totalTokens(run?.stats ?? null) },
+          stats: {
+            cost: run?.stats?.cost ?? null,
+            credits: run?.stats?.credits ?? null,
+            otherCost: run?.stats?.otherCost ?? null,
+            tokens: totalTokens(run?.stats ?? null),
+          },
           locked: publicAccess || !childSessionsAvailable,
         };
       }
-      rows.push({ id: item.id, kind: "tool", label: item.name, args: item.args, status, durationMs, planTaskId, ...(subagent ? { subagent } : {}) });
+      rows.push({
+        id: item.id,
+        kind: "tool",
+        label: item.name,
+        args: item.args,
+        status,
+        durationMs,
+        planTaskId,
+        ...(subagent ? { subagent } : {}),
+      });
     } else if (item.kind === "skill") {
-      rows.push({ id: item.id, kind: "skill", label: item.name, args: "", status: "success", durationMs: null, planTaskId });
+      rows.push({
+        id: item.id,
+        kind: "skill",
+        label: item.name,
+        args: "",
+        status: "success",
+        durationMs: null,
+        planTaskId,
+      });
     }
   }
   return rows.reverse();
@@ -297,7 +330,11 @@ function childTimelineRows(items: Item[], now: number, startingPlan: ExecPlanSna
 function previousDuration(items: Item[]): number | null {
   const first = items.find((item) => item.kind === "user");
   const start = first ? timeOf(first) : null;
-  const end = [...items].reverse().map(timeOf).find((at) => at !== null) ?? null;
+  const end =
+    [...items]
+      .reverse()
+      .map(timeOf)
+      .find((at) => at !== null) ?? null;
   return start === null || end === null ? null : Math.max(0, end - start);
 }
 
@@ -326,12 +363,13 @@ function planView(
       subject: task.subject,
       activeForm: task.activeForm,
       status: task.status as Exclude<ExecPlanStatus, "deleted">,
-      waitingOn: task.status === "pending"
-        ? (task.blockedBy ?? []).filter((id) => {
-            const dependency = byId.get(id);
-            return dependency !== undefined && dependency.status !== "completed";
-          })
-        : [],
+      waitingOn:
+        task.status === "pending"
+          ? (task.blockedBy ?? []).filter((id) => {
+              const dependency = byId.get(id);
+              return dependency !== undefined && dependency.status !== "completed";
+            })
+          : [],
       stepCount: stepCounts.get(task.id) ?? 0,
     })),
   };
@@ -341,8 +379,9 @@ function totalTokens(snapshot: ExecStatsSnapshot | null): number | null {
   const tokens = snapshot?.tokens;
   if (!tokens) return null;
   if (typeof tokens.total === "number" && Number.isFinite(tokens.total)) return tokens.total;
-  const counters = [tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite]
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const counters = [tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite].filter(
+    (value): value is number => typeof value === "number" && Number.isFinite(value),
+  );
   return counters.length ? counters.reduce((sum, value) => sum + value, 0) : null;
 }
 
@@ -362,14 +401,20 @@ function roundMetrics(
 ): ExecMetricsView {
   const first = items.find((item) => item.kind === "user");
   const start = first ? timeOf(first) : null;
-  const end = selectedIsCurrent && phase !== "idle"
-    ? now
-    : [...items].reverse().map(timeOf).find((at) => at !== null) ?? null;
+  const end =
+    selectedIsCurrent && phase !== "idle"
+      ? now
+      : ([...items]
+          .reverse()
+          .map(timeOf)
+          .find((at) => at !== null) ?? null);
   let timeMs: number | null = null;
   if (start !== null && end !== null) timeMs = Math.max(0, end - start);
-  const tools = items.filter((item): item is Extract<Item, { kind: "tool" }> => item.kind === "tool" && item.name.toLowerCase() !== "todo");
+  const tools = items.filter(
+    (item): item is Extract<Item, { kind: "tool" }> => item.kind === "tool" && item.name.toLowerCase() !== "todo",
+  );
   const failureCount = tools.filter((item) => item.isError || item.status === "error").length;
-  const snapshot = selectedIsCurrent || !first ? stats ?? roundStats?.final ?? null : roundStats?.final ?? null;
+  const snapshot = selectedIsCurrent || !first ? (stats ?? roundStats?.final ?? null) : (roundStats?.final ?? null);
   const baseline = roundStats?.baseline ?? null;
   const cost = delta(snapshot?.cost ?? null, baseline?.cost ?? null);
   const credits = delta(snapshot?.credits ?? null, baseline?.credits ?? null);
@@ -377,19 +422,26 @@ function roundMetrics(
   const tokens = delta(totalTokens(snapshot), totalTokens(baseline));
   const contextTokens = snapshot?.contextTokens ?? null;
   const contextWindow = snapshot?.contextWindow ?? null;
-  const contextPercent = contextTokens !== null && contextWindow !== null && contextWindow > 0
-    ? (contextTokens / contextWindow) * 100
-    : null;
+  const contextPercent =
+    contextTokens !== null && contextWindow !== null && contextWindow > 0
+      ? (contextTokens / contextWindow) * 100
+      : null;
   const childRunIds = new Set(tools.map((item) => item.toolCallId));
-  const childTotals = childRuns.filter((run) => childRunIds.has(run.toolCallId)).reduce(
-    (sum, run) => ({
-      cost: sum.cost + (typeof run.stats?.cost === "number" && Number.isFinite(run.stats.cost) ? run.stats.cost : 0),
-      credits: sum.credits + (typeof run.stats?.credits === "number" && Number.isFinite(run.stats.credits) ? run.stats.credits : 0),
-      otherCost: sum.otherCost + (typeof run.stats?.otherCost === "number" && Number.isFinite(run.stats.otherCost) ? run.stats.otherCost : 0),
-      tokens: sum.tokens + (totalTokens(run.stats ?? null) ?? 0),
-    }),
-    { cost: 0, credits: 0, otherCost: 0, tokens: 0 },
-  );
+  const childTotals = childRuns
+    .filter((run) => childRunIds.has(run.toolCallId))
+    .reduce(
+      (sum, run) => ({
+        cost: sum.cost + (typeof run.stats?.cost === "number" && Number.isFinite(run.stats.cost) ? run.stats.cost : 0),
+        credits:
+          sum.credits +
+          (typeof run.stats?.credits === "number" && Number.isFinite(run.stats.credits) ? run.stats.credits : 0),
+        otherCost:
+          sum.otherCost +
+          (typeof run.stats?.otherCost === "number" && Number.isFinite(run.stats.otherCost) ? run.stats.otherCost : 0),
+        tokens: sum.tokens + (totalTokens(run.stats ?? null) ?? 0),
+      }),
+      { cost: 0, credits: 0, otherCost: 0, tokens: 0 },
+    );
 
   return {
     durationMs: timeMs,
@@ -445,8 +497,10 @@ export function execView(input: ExecViewInput): ExecViewModel {
   const selectedIsCurrent = selected !== null && selected.id === currentRound?.id;
   const selectedItems = selected?.items ?? [];
   const planAtStart = planAtRoundStart(rounds, selected);
-  const sawTodoSnapshot = rounds.some((round) => round.items.some((item) => item.kind === "tool" && item.name.toLowerCase() === "todo" && "plan" in item));
-  const attributionStart = !sawTodoSnapshot && selectedIsCurrent ? input.plan ?? null : planAtStart;
+  const sawTodoSnapshot = rounds.some((round) =>
+    round.items.some((item) => item.kind === "tool" && item.name.toLowerCase() === "todo" && "plan" in item),
+  );
+  const attributionStart = !sawTodoSnapshot && selectedIsCurrent ? (input.plan ?? null) : planAtStart;
   const historicalPlan = planThroughRound(selected, planAtStart);
   const selectedPlan = selectedIsCurrent && input.plan !== undefined ? input.plan : historicalPlan;
   const active = selectedIsCurrent ? activeTools(selectedItems, input.now) : [];
@@ -499,8 +553,22 @@ export function execView(input: ExecViewInput): ExecViewModel {
     rounds: roundOptions,
     selectedRound: selected?.id ?? null,
     // #357：只在会话真空闲、看的又是当前计划时判过期；跑着的时候一步很长是正常的。
-    plan: planView(selectedPlan, input.planRounds, stepCounts, input.phase === "idle" && selectedIsCurrent && input.plan !== undefined),
+    plan: planView(
+      selectedPlan,
+      input.planRounds,
+      stepCounts,
+      input.phase === "idle" && selectedIsCurrent && input.plan !== undefined,
+    ),
     metrics,
     copilot: input.copilot ?? null,
   };
+}
+
+/** 右栏「执行」页里一个子会话（exec.child.*）的快照：App 收帧时写，执行页与浏览器页读。 */
+export interface ExecChildState {
+  items: Item[];
+  plan: ExecPlanSnapshot | null;
+  stats: ExecStatsSnapshot | null;
+  state: "running" | "done" | "failed";
+  pending: boolean;
 }

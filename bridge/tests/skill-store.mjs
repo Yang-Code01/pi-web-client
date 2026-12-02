@@ -20,7 +20,8 @@ const HOME = path.join(ROOT, "home");
 const PROJECT = path.join(ROOT, "project");
 
 fs.rmSync(ROOT, { recursive: true, force: true });
-for (const dir of [STATE, path.join(AGENT, "skills"), path.join(HOME, ".agents", "skills"), PROJECT]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [STATE, path.join(AGENT, "skills"), path.join(HOME, ".agents", "skills"), PROJECT])
+  fs.mkdirSync(dir, { recursive: true });
 
 process.env.PI_WEB_STATE = STATE;
 process.env.PI_AGENT_DIR = AGENT;
@@ -59,12 +60,21 @@ const TREE = {
 };
 
 const RAW = new Map([
-  ["https://raw.githubusercontent.com/acme/skills/HEAD/skills/pdf/SKILL.md", "---\nname: pdf\ndescription: 处理 PDF：读、拆、合。\n---\n\n正文\n"],
+  [
+    "https://raw.githubusercontent.com/acme/skills/HEAD/skills/pdf/SKILL.md",
+    "---\nname: pdf\ndescription: 处理 PDF：读、拆、合。\n---\n\n正文\n",
+  ],
   ["https://raw.githubusercontent.com/acme/skills/HEAD/skills/pdf/scripts/extract.py", "print('hi')\n"],
   ["https://raw.githubusercontent.com/acme/skills/HEAD/skills/pdf/references/formats.md", "# formats\n"],
-  ["https://raw.githubusercontent.com/acme/skills/HEAD/skills/alpha/SKILL.md", "---\nname: alpha\ndescription: 第一个。\n---\n"],
+  [
+    "https://raw.githubusercontent.com/acme/skills/HEAD/skills/alpha/SKILL.md",
+    "---\nname: alpha\ndescription: 第一个。\n---\n",
+  ],
   ["https://raw.githubusercontent.com/acme/skills/HEAD/skills/alpha/SKILL.md.bak", "junk"],
-  ["https://raw.githubusercontent.com/acme/plain/HEAD/SKILL.md", "---\nname: plain\ndescription: 根目录的技能。\n---\n"],
+  [
+    "https://raw.githubusercontent.com/acme/plain/HEAD/SKILL.md",
+    "---\nname: plain\ndescription: 根目录的技能。\n---\n",
+  ],
   ["https://raw.githubusercontent.com/acme/plain/HEAD/notes.md", "notes"],
 ]);
 
@@ -108,7 +118,10 @@ log("A. parseSource");
   const cases = [
     ["anthropics/skills", { kind: "repo", repo: "anthropics/skills", ref: "HEAD", path: null }],
     ["https://github.com/anthropics/skills", { kind: "repo", repo: "anthropics/skills", ref: "HEAD", path: null }],
-    ["https://github.com/anthropics/skills/tree/main/skills/pdf", { kind: "repo", repo: "anthropics/skills", ref: "main", path: "skills/pdf" }],
+    [
+      "https://github.com/anthropics/skills/tree/main/skills/pdf",
+      { kind: "repo", repo: "anthropics/skills", ref: "main", path: "skills/pdf" },
+    ],
     ["git@github.com:anthropics/skills.git", { kind: "repo", repo: "anthropics/skills", ref: "HEAD", path: null }],
   ];
   for (const [input, want] of cases) {
@@ -126,7 +139,10 @@ log("B. skillDirs / pickSkillDir");
 {
   const files = TREE["acme/skills"];
   const dirs = skillstore.skillDirs(files);
-  check(JSON.stringify(dirs) === JSON.stringify(["skills/alpha", "skills/pdf"]), `两个技能目录：${JSON.stringify(dirs)}`);
+  check(
+    JSON.stringify(dirs) === JSON.stringify(["skills/alpha", "skills/pdf"]),
+    `两个技能目录：${JSON.stringify(dirs)}`,
+  );
   check(skillstore.pickSkillDir(dirs, "pdf") === "skills/pdf", "按名字找到 skills/pdf");
   check(skillstore.pickSkillDir(dirs, "alpha") === "skills/alpha", "按名字找到 skills/alpha");
   check(skillstore.pickSkillDir(dirs, "nope") === null, "找不到就是 null");
@@ -178,7 +194,10 @@ log("E. previewSource");
   const repo = await skillstore.previewSource("acme/skills", net);
   check(repo.kind === "repo" && repo.items.length === 2, `仓库里列出 ${repo.items.length} 个技能`);
   const pdfItem = repo.items.find((i) => i.name === "pdf");
-  check(Boolean(pdfItem) && pdfItem.description.includes("PDF"), `带说明：${JSON.stringify(repo.items.map((i) => i.name))}`);
+  check(
+    Boolean(pdfItem) && pdfItem.description.includes("PDF"),
+    `带说明：${JSON.stringify(repo.items.map((i) => i.name))}`,
+  );
   check(JSON.stringify(repo.items.map((i) => i.name)) === JSON.stringify(["alpha", "pdf"]), "按目录深度 + 名字排序");
   const deep = await skillstore.previewSource("https://github.com/acme/skills/tree/main/skills/alpha", net);
   check(deep.items.length === 1 && deep.items[0].name === "alpha", "URL 带路径时只列那个目录");
@@ -192,9 +211,15 @@ log("E. previewSource");
   fs.writeFileSync(path.join(src, "node_modules", "junk", "SKILL.md"), "---\nname: junk\n---\n");
   const local = await skillstore.previewSource(src, net);
   const names = local.items.map((i) => i.name);
-  check(local.kind === "local" && names.includes("one") && names.includes("two"), `本机目录递归找到：${JSON.stringify(names)}`);
+  check(
+    local.kind === "local" && names.includes("one") && names.includes("two"),
+    `本机目录递归找到：${JSON.stringify(names)}`,
+  );
   check(!names.includes("junk"), "跳过 node_modules");
-  check(JSON.stringify(skillstore.localSkills(path.join(src, "one")).map((i) => i.name)) === JSON.stringify(["one"]), "本身是技能就不再往下钻");
+  check(
+    JSON.stringify(skillstore.localSkills(path.join(src, "one")).map((i) => i.name)) === JSON.stringify(["one"]),
+    "本身是技能就不再往下钻",
+  );
 }
 
 // ------------------------------------------------------------------ F. 从仓库安装
@@ -204,11 +229,17 @@ log("F. installSkill（仓库 → 全局）");
   const target = path.join(skillsDir, "pdf");
   check(out.dir === target && out.files === 3, `装到 ${out.dir}，写了 ${out.files} 个文件`);
   check(fs.existsSync(path.join(target, "SKILL.md")), "SKILL.md 到位");
-  check(fs.readFileSync(path.join(target, "scripts", "extract.py"), "utf8") === "print('hi')\n", "子目录里的脚本也到位");
+  check(
+    fs.readFileSync(path.join(target, "scripts", "extract.py"), "utf8") === "print('hi')\n",
+    "子目录里的脚本也到位",
+  );
   check(fs.existsSync(path.join(target, "references", "formats.md")), "references 到位");
   check(!fs.existsSync(path.join(skillsDir, "README.md")), "没有把仓库根的文件带出来");
   const marker = JSON.parse(fs.readFileSync(path.join(target, ".pi-store.json"), "utf8"));
-  check(marker.source === "acme/skills" && marker.dir === "skills/pdf", `来源记在 .pi-store.json：${JSON.stringify(marker)}`);
+  check(
+    marker.source === "acme/skills" && marker.dir === "skills/pdf",
+    `来源记在 .pi-store.json：${JSON.stringify(marker)}`,
+  );
 
   const byId = await skillstore.installSkill({ source: "acme/skills", skillId: "alpha", scope: "user" }, net);
   check(byId.name === "alpha" && fs.existsSync(path.join(skillsDir, "alpha", "SKILL.md")), "只给 skillId 也能装");
@@ -217,10 +248,16 @@ log("F. installSkill（仓库 → 全局）");
   check(fs.existsSync(path.join(skillsDir, "alpha", "SKILL.md.bak")), "目录里的其它文件跟着一起装");
 
   const rootSkill = await skillstore.installSkill({ source: "acme/plain", dir: "", scope: "user" }, net);
-  check(rootSkill.name === "plain" && fs.existsSync(path.join(skillsDir, "plain", "notes.md")), "仓库根目录的 SKILL.md 也能装");
+  check(
+    rootSkill.name === "plain" && fs.existsSync(path.join(skillsDir, "plain", "notes.md")),
+    "仓库根目录的 SKILL.md 也能装",
+  );
 
   const offered = calls.fileOpts.find((o) => o && o.label === "skills/pdf/SKILL.md");
-  check(Boolean(offered) && offered.alt.length === 3 && offered.alt[0].includes("/gh/acme/skills@HEAD/"), `安装把三个备用源一起交给网络层（${offered ? offered.alt.length : 0} 个）`);
+  check(
+    Boolean(offered) && offered.alt.length === 3 && offered.alt[0].includes("/gh/acme/skills@HEAD/"),
+    `安装把三个备用源一起交给网络层（${offered ? offered.alt.length : 0} 个）`,
+  );
 }
 
 // ------------------------------------------------------------------ G. 防覆盖 / 重装
@@ -241,7 +278,10 @@ log("G. 同名保护与重装");
   fs.writeFileSync(path.join(skillsDir, "pdf", "references", "formats.md"), "被用户改过\n");
   const again = await skillstore.installSkill({ source: "acme/skills", dir: "skills/pdf", scope: "user" }, net);
   check(again.name === "pdf", "同一来源可以重装");
-  check(fs.readFileSync(path.join(skillsDir, "pdf", "references", "formats.md"), "utf8") === "# formats\n", "重装清掉了改动的旧文件");
+  check(
+    fs.readFileSync(path.join(skillsDir, "pdf", "references", "formats.md"), "utf8") === "# formats\n",
+    "重装清掉了改动的旧文件",
+  );
 
   let bad = "";
   try {
@@ -255,7 +295,10 @@ log("G. 同名保护与重装");
 // ------------------------------------------------------------------ H. 装到项目
 log("H. 项目范围");
 {
-  const out = await skillstore.installSkill({ source: "acme/skills", dir: "skills/alpha", scope: "project", cwd: PROJECT }, net);
+  const out = await skillstore.installSkill(
+    { source: "acme/skills", dir: "skills/alpha", scope: "project", cwd: PROJECT },
+    net,
+  );
   check(out.dir === path.join(PROJECT, ".pi", "skills", "alpha"), `装进项目的 .pi/skills：${out.dir}`);
   let threw = "";
   try {
@@ -271,7 +314,10 @@ log("I. installSkill（本机目录）");
 {
   const src = path.join(ROOT, "src-skills", "one");
   const out = await skillstore.installSkill({ local: src, scope: "user" }, net);
-  check(out.dir === path.join(skillsDir, "one") && fs.existsSync(path.join(skillsDir, "one", "SKILL.md")), "本机技能拷进用户目录");
+  check(
+    out.dir === path.join(skillsDir, "one") && fs.existsSync(path.join(skillsDir, "one", "SKILL.md")),
+    "本机技能拷进用户目录",
+  );
   const marker = JSON.parse(fs.readFileSync(path.join(skillsDir, "one", ".pi-store.json"), "utf8"));
   check(marker.local === src, "记下本机来源");
 }
@@ -281,11 +327,20 @@ log("J. installedSkills");
 {
   const list = skillstore.installedSkills(PROJECT);
   const byName = Object.fromEntries(list.map((s) => [s.name, s]));
-  check(Boolean(byName.pdf) && byName.pdf.removable === true && byName.pdf.root === skillsDir, "用户技能可卸载，root 是用户目录");
+  check(
+    Boolean(byName.pdf) && byName.pdf.removable === true && byName.pdf.root === skillsDir,
+    "用户技能可卸载，root 是用户目录",
+  );
   check(byName.pdf.from === "acme/skills", `清单带来源：${byName.pdf.from}`);
-  check(Boolean(byName.alpha) && byName.alpha.from === "acme/skills", "项目与用户同名时先发现的项目技能胜出（alpha 已在项目里）");
+  check(
+    Boolean(byName.alpha) && byName.alpha.from === "acme/skills",
+    "项目与用户同名时先发现的项目技能胜出（alpha 已在项目里）",
+  );
   check(String(byName.alpha.root).startsWith(PROJECT), `alpha 来自项目：${byName.alpha.root}`);
-  check(skillstore.installedSkills(null).every((s) => s.source !== "project"), "没有 cwd 时只列用户技能");
+  check(
+    skillstore.installedSkills(null).every((s) => s.source !== "project"),
+    "没有 cwd 时只列用户技能",
+  );
   const posix = list.find((s) => s.name === "pdf");
   check(typeof posix.path === "string" && fs.existsSync(posix.path), "清单里带绝对路径");
 }
@@ -330,7 +385,10 @@ log("K. removeSkill");
   fs.mkdirSync(real, { recursive: true });
   fs.writeFileSync(path.join(real, "SKILL.md"), "---\nname: linked\ndescription: 链过去的\n---\n");
   const link = path.join(agentsDir, "linked");
-  const made = process.platform === "win32" ? spawnSync("cmd", ["/c", "mklink", "/J", link, real], { encoding: "utf8" }) : spawnSync("ln", ["-s", real, link], { encoding: "utf8" });
+  const made =
+    process.platform === "win32"
+      ? spawnSync("cmd", ["/c", "mklink", "/J", link, real], { encoding: "utf8" })
+      : spawnSync("ln", ["-s", real, link], { encoding: "utf8" });
   const linked = fs.existsSync(path.join(link, "SKILL.md"));
   check(linked, `链接装好（${made.status === 0 ? "ok" : made.stderr || "已存在"}）`);
   if (linked) {
@@ -347,7 +405,10 @@ log("L. scanSkillEntries / scanSkills");
 {
   const entries = skillsMod.scanSkillEntries(PROJECT);
   const names = entries.map((e) => e.name);
-  check(names.includes("pdf") && names.includes("plain"), `用户技能也在 pi 的扫描里：${JSON.stringify(names.slice(0, 6))}`);
+  check(
+    names.includes("pdf") && names.includes("plain"),
+    `用户技能也在 pi 的扫描里：${JSON.stringify(names.slice(0, 6))}`,
+  );
   const pdf = entries.find((e) => e.name === "pdf");
   check(pdf.removable === true && fs.existsSync(path.join(pdf.path, "SKILL.md")), "扫描结果带可删标记和路径");
   check(skillsMod.userSkillRootOf(pdf.path) === skillsDir, "userSkillRootOf 认出用户根");
@@ -361,23 +422,36 @@ log("M. fileFetcher / mirrorUrls");
 {
   const raw = "https://raw.githubusercontent.com/acme/skills/HEAD/skills/pdf/SKILL.md";
   const alts = skillstore.mirrorUrls("acme/skills", "skills/pdf/SKILL.md");
-  check(alts.length === 3 && alts.every((u) => u.includes("/gh/acme/skills@HEAD/skills/pdf/SKILL.md")), `三个 jsDelivr 备用地址：${alts.length}`);
-  check(skillstore.mirrorUrls("acme/skills", "notes.md", "feat/x").length === 0, "带斜杠的分支不给备用地址（jsDelivr 表达不了）");
+  check(
+    alts.length === 3 && alts.every((u) => u.includes("/gh/acme/skills@HEAD/skills/pdf/SKILL.md")),
+    `三个 jsDelivr 备用地址：${alts.length}`,
+  );
+  check(
+    skillstore.mirrorUrls("acme/skills", "notes.md", "feat/x").length === 0,
+    "带斜杠的分支不给备用地址（jsDelivr 表达不了）",
+  );
 
   const opts = { alt: alts, label: "skills/pdf/SKILL.md" };
   const tried = [];
   let now = 1_000_000;
-  const flaky = skillstore.fileFetcher(async (url) => {
-    tried.push(url);
-    if (url.startsWith("https://raw.githubusercontent.com/")) throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
-    return Buffer.from("body");
-  }, () => now);
+  const flaky = skillstore.fileFetcher(
+    async (url) => {
+      tried.push(url);
+      if (url.startsWith("https://raw.githubusercontent.com/"))
+        throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+      return Buffer.from("body");
+    },
+    () => now,
+  );
   const first = await flaky(raw, opts);
   check(first.toString() === "body" && tried[1] === alts[0], `raw 被重置时走备用源（${tried[1]}）`);
   tried.length = 0;
   await flaky(raw, opts);
   await flaky(raw, opts);
-  check(tried.length === 2 && tried.every((u) => !u.startsWith("https://raw.githubusercontent.com/")), `十分钟内不再探死掉的主机（两个文件共 ${tried.length} 次请求）`);
+  check(
+    tried.length === 2 && tried.every((u) => !u.startsWith("https://raw.githubusercontent.com/")),
+    `十分钟内不再探死掉的主机（两个文件共 ${tried.length} 次请求）`,
+  );
   now += 11 * 60_000;
   tried.length = 0;
   await flaky(raw, opts);
@@ -389,26 +463,46 @@ log("M. fileFetcher / mirrorUrls");
     throw Object.assign(new Error("raw.githubusercontent.com 返回 404"), { code: "HTTP_404" });
   });
   let threw = "";
-  try { await gone(raw, opts); } catch (err) { threw = err.message; }
+  try {
+    await gone(raw, opts);
+  } catch (err) {
+    threw = err.message;
+  }
   check(threw.startsWith("下载 skills/pdf/SKILL.md 失败") && threw.includes("404"), `404 直接报，不试备用源：${threw}`);
   check(notFound.length === 1, "404 只发一个请求");
 
-  const dead = skillstore.fileFetcher(async () => { throw new Error("socket hang up"); });
+  const dead = skillstore.fileFetcher(async () => {
+    throw new Error("socket hang up");
+  });
   threw = "";
-  try { await dead(raw, opts); } catch (err) { threw = err.message; }
-  check(threw.startsWith("下载 skills/pdf/SKILL.md 失败") && threw.includes("raw.githubusercontent.com"), `所有源都挂时报出文件和主机：${threw}`);
+  try {
+    await dead(raw, opts);
+  } catch (err) {
+    threw = err.message;
+  }
+  check(
+    threw.startsWith("下载 skills/pdf/SKILL.md 失败") && threw.includes("raw.githubusercontent.com"),
+    `所有源都挂时报出文件和主机：${threw}`,
+  );
   check(threw.includes("HTTPS_PROXY") && threw.includes("httpProxy"), "报错末尾告诉用户能配代理");
 }
 
 // ------------------------------------------------------------------ N. 陈旧的树（D157）
 log("N. 树比仓库旧时自愈");
 {
-  const stale = [["skills/xlsx/SKILL.md", 40], ["skills/xlsx/scripts/office/pack.py", 20]];
-  const live = [["skills/xlsx/SKILL.md", 40], ["skills/xlsx/scripts/office/unpack.py", 30]];
+  const stale = [
+    ["skills/xlsx/SKILL.md", 40],
+    ["skills/xlsx/scripts/office/pack.py", 20],
+  ];
+  const live = [
+    ["skills/xlsx/SKILL.md", 40],
+    ["skills/xlsx/scripts/office/unpack.py", 30],
+  ];
   const seen = { github: 0, files: [] };
   const drift = {
     json: async (url) => {
-      if (url.startsWith("https://data.jsdelivr.com/")) return { files: stale.map(([name, size]) => ({ name: `/${name}`, size })) };
+      if (url.startsWith("https://data.jsdelivr.com/"))
+        return { files: stale.map(([name, size]) => ({ name: `/${name}`, size })) };
       if (url.startsWith("https://api.github.com/repos/acme/xlsx/git/trees/HEAD")) {
         seen.github++;
         return { tree: live.map(([p, size]) => ({ path: p, size, type: "blob" })) };
@@ -417,13 +511,18 @@ log("N. 树比仓库旧时自愈");
     },
     file: async (url, opts) => {
       seen.files.push(opts?.label ?? url);
-      if (String(opts?.label) === "skills/xlsx/scripts/office/pack.py") throw Object.assign(new Error("raw.githubusercontent.com 返回 404"), { code: "HTTP_404" });
+      if (String(opts?.label) === "skills/xlsx/scripts/office/pack.py")
+        throw Object.assign(new Error("raw.githubusercontent.com 返回 404"), { code: "HTTP_404" });
       return Buffer.from("x", "utf8");
     },
   };
   const out = await skillstore.installSkill({ source: "acme/xlsx", skillId: "xlsx", scope: "user" }, drift);
   check(seen.github === 1, `某个文件 404 后向 GitHub 要了一次新树（${seen.github} 次）`);
-  check(fs.existsSync(path.join(out.dir, "scripts", "office", "unpack.py")) && !fs.existsSync(path.join(out.dir, "scripts", "office", "pack.py")), "按新树装完，旧树里的 pack.py 没留");
+  check(
+    fs.existsSync(path.join(out.dir, "scripts", "office", "unpack.py")) &&
+      !fs.existsSync(path.join(out.dir, "scripts", "office", "pack.py")),
+    "按新树装完，旧树里的 pack.py 没留",
+  );
   check(out.files === 2, `文件数按新树算：${out.files}`);
   const before = seen.github;
   await skillstore.installSkill({ source: "acme/xlsx", skillId: "xlsx", scope: "user" }, drift);

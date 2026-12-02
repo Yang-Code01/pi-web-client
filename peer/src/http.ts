@@ -7,7 +7,16 @@ import { readJson, saveConfig, statePath, writeJson } from "./config.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION, MAX_AVATAR_HISTORY } from "./config.ts";
 import { avatarHash, customAvatarHash, customAvatarId, knownAvatar, randomAvatar } from "./avatars.ts";
-import { deleteAvatarFile, findAvatarFile, fetchRemoteAvatar, hasAvatarFile, listAvatarUploads, MAX_AVATAR_BYTES, pruneAvatarFiles, saveAvatarFile } from "./avatar-files.ts";
+import {
+  deleteAvatarFile,
+  findAvatarFile,
+  fetchRemoteAvatar,
+  hasAvatarFile,
+  listAvatarUploads,
+  MAX_AVATAR_BYTES,
+  pruneAvatarFiles,
+  saveAvatarFile,
+} from "./avatar-files.ts";
 import type { AvatarImage } from "./avatar-files.ts";
 import { buildUpdates, type Discovery } from "./discovery.ts";
 import { isRepo } from "./repo.ts";
@@ -24,8 +33,11 @@ import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
 import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
-import { GameService } from "./game/service.ts";
-import type { TableAction } from "./game/table.ts";
+import type { GameService } from "./game/service.ts";
+import { BodyTooLargeError, isLoopback, json, readRaw } from "./http-io.ts";
+import { handleGameHttp } from "./game/http.ts";
+
+export { BodyTooLargeError };
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -43,84 +55,12 @@ export interface PeerContext {
 }
 
 const MAX_BODY = 1024 * 1024;
-/** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
-const MAX_CHUNK = CHUNK + 64 * 1024;
 
 /**
- * 被移除的在线 nodeId。独立落盘，不进关系记录，也不进状态 / 找人接口：
- * 只用来挡住「下一次轮询又把在线的人合并回通讯录」（#383）。
+ * 读 JSON 请求体。**留在 http.ts**：返回 `any`（二十多个调用点直接取字段），而
+ * `no-explicit-any` 的存量基线登记在本文件里，搬到新文件就算新增违规（D498）。
  */
-export class Ignored {
-  private set = new Set<string>();
-
-  constructor(private readonly log: (msg: string) => void) {
-    const raw = readJson<{ nodeIds?: unknown }>(statePath("ignored.json"), {});
-    this.set = new Set(Array.isArray(raw.nodeIds) ? raw.nodeIds.filter((id): id is string => typeof id === "string") : []);
-  }
-
-  private save(): void {
-    try {
-      writeJson(statePath("ignored.json"), { nodeIds: [...this.set] });
-    } catch (err) {
-      this.log(`忽略名单落盘失败：${(err as Error).message}`);
-    }
-  }
-
-  has(nodeId: string): boolean {
-    return this.set.has(nodeId);
-  }
-
-  add(nodeId: string): void {
-    if (!nodeId || this.set.has(nodeId)) return;
-    this.set.add(nodeId);
-    this.save();
-  }
-
-  clear(): void {
-    if (!this.set.size) return;
-    this.set.clear();
-    this.save();
-  }
-
-  size(): number {
-    return this.set.size;
-  }
-
-  list(): string[] {
-    return [...this.set];
-  }
-}
-
-function isLoopback(req: http.IncomingMessage): boolean {
-  const addr = req.socket.remoteAddress ?? "";
-  return /^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(addr);
-}
-
-function json(res: http.ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
-  res.end(payload);
-}
-
-/**
- * 牌局 / 牌桌的错：`GameError` 与 `TableError` 都带 `status`，TableError 还带最新快照
- * —— 409「状态落后了」时把最新 state 一起回给页面，省一次往返。
- */
-function gameFail(res: http.ServerResponse, err: unknown): void {
-  const anyErr = err as { status?: unknown; message?: unknown; snapshot?: unknown };
-  const status = typeof anyErr?.status === "number" ? anyErr.status : 400;
-  const body: Record<string, unknown> = { error: String(anyErr?.message ?? "牌桌出错了") };
-  if (anyErr?.snapshot) body.state = anyErr.snapshot;
-  json(res, status, body);
-}
-
-/**
- * 请求体超过上限。和「传到一半断开」（ECONNRESET / req 的 error）区分开：
- * 只有这一种才该回 413，别的失败得让页面提示「重试」而不是「图太大」。
- */
-export class BodyTooLargeError extends Error {}
-
-function readBody(req: http.IncomingMessage): Promise<any> {
+export function readBody(req: http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
@@ -157,41 +97,62 @@ function readBody(req: http.IncomingMessage): Promise<any> {
   });
 }
 
+/** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
+const MAX_CHUNK = CHUNK + 64 * 1024;
+
+/**
+ * 被移除的在线 nodeId。独立落盘，不进关系记录，也不进状态 / 找人接口：
+ * 只用来挡住「下一次轮询又把在线的人合并回通讯录」（#383）。
+ */
+export class Ignored {
+  private set = new Set<string>();
+
+  constructor(private readonly log: (msg: string) => void) {
+    const raw = readJson<{ nodeIds?: unknown }>(statePath("ignored.json"), {});
+    this.set = new Set(
+      Array.isArray(raw.nodeIds) ? raw.nodeIds.filter((id): id is string => typeof id === "string") : [],
+    );
+  }
+
+  private save(): void {
+    try {
+      writeJson(statePath("ignored.json"), { nodeIds: [...this.set] });
+    } catch (err) {
+      this.log(`忽略名单落盘失败：${(err as Error).message}`);
+    }
+  }
+
+  has(nodeId: string): boolean {
+    return this.set.has(nodeId);
+  }
+
+  add(nodeId: string): void {
+    if (!nodeId || this.set.has(nodeId)) return;
+    this.set.add(nodeId);
+    this.save();
+  }
+
+  clear(): void {
+    if (!this.set.size) return;
+    this.set.clear();
+    this.save();
+  }
+
+  size(): number {
+    return this.set.size;
+  }
+
+  list(): string[] {
+    return [...this.set];
+  }
+}
+
 /**
  * peer 的 HTTP 面。三条规矩：
  * - `/status`、`/peer/add`、`/peer/refresh` 只认回环（本机 bridge 用），局域网访问一律 403；
  * - `/peer/hello` 与将来的 `/peer/inbox` 对局域网开放（这就是协议本体），靠 `proto` 挡旧版本；
  * - 对端是谁不看它自报的字段，看 `req.socket.remoteAddress`（决定 7/10）。
  */
-/** 读原始字节（文件分块用），不做 JSON 解析。 */
-function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    let tooLarge = false;
-    req.on("data", (c: Buffer) => {
-      // 同上：不 destroy，让处理器还能回 413。
-      if (tooLarge) return;
-      size += c.length;
-      if (size > limit) {
-        tooLarge = true;
-        chunks.length = 0;
-        reject(new BodyTooLargeError("body too large"));
-        // 同上：不再继续吞字节，响应写完由 Node 收尾。
-        req.pause();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
-    // 同上：传一半断开也走失败回调。
-    req.on("close", () => {
-      if (!req.complete) reject(new Error("request aborted"));
-    });
-  });
-}
-
 export function createPeerServer(ctx: PeerContext): http.Server {
   const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, game } = ctx;
 
@@ -232,7 +193,6 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     });
     res.end(image.buf);
   };
-
 
   const identity = () => {
     // 与 announce 包用同一个拼装函数（评审 #6）：publisher=false 不能以显式字段发出，
@@ -303,7 +263,12 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         // 「内存改了、磁盘没存」的半截状态（评审 #9）。
         // D303：自己的名字也能改。上限 40（公告里塞得下），改完立刻重播一次，别等下一轮。
         const nextNickname =
-          typeof body.nickname === "string" ? body.nickname.trim().replace(/[\s\u3000]+/g, " ").slice(0, 40) : undefined;
+          typeof body.nickname === "string"
+            ? body.nickname
+                .trim()
+                .replace(/[\s\u3000]+/g, " ")
+                .slice(0, 40)
+            : undefined;
         if (nextNickname !== undefined && !nextNickname) return json(res, 400, { error: "名字不能是空的" });
         // 头像：名单里的 id 或合法的 `custom:<hash>`。自定义的必须本机真有这张图，
         // 否则广播出去的是一个永远拉不到的地址，别人只能一直看首字母。
@@ -325,7 +290,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           let repo = cfg.updates.repo;
           if (typeof u.repo === "string") {
             repo = u.repo.trim();
-            if (repo && !isRepo(repo)) return json(res, 400, { error: "仓库标识要写成 host/owner/name（GitLab 是 host/group/subgroup/name）" });
+            if (repo && !isRepo(repo))
+              return json(res, 400, { error: "仓库标识要写成 host/owner/name（GitLab 是 host/group/subgroup/name）" });
           }
           const publisher = typeof u.publisher === "boolean" ? u.publisher : cfg.updates.publisher;
           if (publisher && !repo) return json(res, 400, { error: "先填仓库标识（host/owner/name）再打开发布" });
@@ -401,7 +367,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const changed = cfg.avatar !== saved.id;
         cfg.avatar = saved.id;
         // 上传过的才进历史（对端缓存不算）。同一张重传只把它提到最前。
-        cfg.avatarHistory = [saved.hash, ...cfg.avatarHistory.filter((h) => h !== saved.hash)].slice(0, MAX_AVATAR_HISTORY);
+        cfg.avatarHistory = [saved.hash, ...cfg.avatarHistory.filter((h) => h !== saved.hash)].slice(
+          0,
+          MAX_AVATAR_HISTORY,
+        );
         saveConfig(cfg);
         // 自己上传过的全不剔；其余按 mtime 留最近 64 张。
         pruneAvatarFiles(cfg.avatarHistory);
@@ -475,12 +444,18 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         }
         saveConfig(cfg);
         if (wasCurrent) discovery.announce();
-        return json(res, 200, { ok: true, avatar: cfg.avatar, removed: hash, uploads: listAvatarUploads(cfg.avatarHistory) });
+        return json(res, 200, {
+          ok: true,
+          avatar: cfg.avatar,
+          removed: hash,
+          uploads: listAvatarUploads(cfg.avatarHistory),
+        });
       }
 
       if (url.pathname === "/peer/hello" && req.method === "POST") {
         const body = await readBody(req).catch(() => null);
-        if (!body || body.proto !== PROTO || typeof body.nodeId !== "string") return json(res, 400, { error: "bad hello" });
+        if (!body || body.proto !== PROTO || typeof body.nodeId !== "string")
+          return json(res, 400, { error: "bad hello" });
         if (body.nodeId !== nodeId) {
           // 这个地址之前就收到过他的包吗？**必须在 recordHello 之前问**：它会把 `from` 也
           // 记进 ips，之后再问就永远为真。
@@ -529,108 +504,9 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, result.status, result.body);
       }
 
-      // 斗地主（D488）：三条局域网口和 /peer/inbox 一样被局域网信任，但要比对桌号 + 桌令牌；
-      // 身份是来源地址 + 自报 nodeId（与消息同模型）。
-      if (url.pathname === "/peer/game/join" && req.method === "POST") {
-        const body = await readBody(req).catch(() => null);
-        if (!body) return json(res, 400, { error: "bad join", retryable: false });
-        try {
-          return json(res, 200, { state: game.lanJoin(body) });
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/peer/game/state" && req.method === "GET") {
-        try {
-          return json(res, 200, {
-            state: game.lanState({ tableId: url.searchParams.get("tableId"), token: url.searchParams.get("token"), nodeId: url.searchParams.get("nodeId") }),
-          });
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/peer/game/act" && req.method === "POST") {
-        const body = await readBody(req).catch(() => null);
-        if (!body) return json(res, 400, { error: "bad act", retryable: false });
-        try {
-          return json(res, 200, { state: game.lanAct(body) });
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      // 下面几条只给本机页面用（页面永远不直连远端 peer）。
-      if (url.pathname.startsWith("/game/") && !loopback) return json(res, 403, { error: "只对回环开放" });
-
-      if (url.pathname === "/game/scores" && req.method === "GET") {
-        return json(res, 200, game.scoresView());
-      }
-
-      if (url.pathname === "/game/open" && req.method === "POST") {
-        try {
-          return json(res, 200, game.open());
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/game/invite" && req.method === "POST") {
-        const body = await readBody(req).catch(() => ({}));
-        const list = Array.isArray(body?.to) ? body.to : [body?.to];
-        const targets = list.map((x: unknown) => String(x ?? "")).filter(Boolean);
-        if (!targets.length) return json(res, 400, { error: "要发给谁？" });
-        try {
-          return json(res, 200, game.invite(targets));
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/game/join" && req.method === "POST") {
-        const body = await readBody(req).catch(() => ({}));
-        try {
-          return json(res, 200, await game.join(body));
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/game/state" && req.method === "GET") {
-        try {
-          return json(res, 200, await game.state());
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/game/act" && req.method === "POST") {
-        const body = await readBody(req).catch(() => ({}));
-        const act = body?.act;
-        if (!act || typeof act !== "object" || typeof act.kind !== "string") return json(res, 400, { error: "act 格式不对" });
-        try {
-          return json(res, 200, await game.act(act as TableAction, Number(body?.rev), String(body?.roundId ?? "")));
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/game/leave" && req.method === "POST") {
-        try {
-          return json(res, 200, await game.leave());
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
-
-      if (url.pathname === "/game/close" && req.method === "POST") {
-        try {
-          return json(res, 200, game.close());
-        } catch (err) {
-          return gameFail(res, err);
-        }
-      }
+      // 斗地主（D488）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
+      // 四个巨石文件的 max-lines 棘轮（D498）只许变小，游戏代码不许堆进来。
+      if (await handleGameHttp({ game, url, req, res, loopback, readBody, json })) return;
 
       // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin（决定 13/24）：
       // token 只在收方 begin 成功后才存在，伪造 from 的人拿不到 token，写不进盘。
@@ -699,7 +575,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
                 ...(typeof body?.publisher === "string" && body.publisher ? { publisher: body.publisher } : {}),
               }),
             });
-          if (action === "rename") return json(res, 200, { ok: true, group: messages.renameGroup(id, String(body?.name ?? "")) });
+          if (action === "rename")
+            return json(res, 200, { ok: true, group: messages.renameGroup(id, String(body?.name ?? "")) });
           if (action === "invite") return json(res, 200, { ok: true, group: messages.inviteGroup(id, ids) });
           if (action === "leave") return json(res, 200, { ok: true, group: messages.leaveGroup(id) });
           if (action === "rejoin") return json(res, 200, messages.rejoinGroup(id));
@@ -781,7 +658,9 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         if (body?.unread === true) {
           const me = nodeId;
           const tail = history.read(peerId, 200);
-          const last = [...tail].reverse().find((e) => e.from.nodeId !== me && (e.kind === "text" || e.kind === "file" || e.kind === "note"));
+          const last = [...tail]
+            .reverse()
+            .find((e) => e.from.nodeId !== me && (e.kind === "text" || e.kind === "file" || e.kind === "note"));
           if (last) threads.patch(peerId, { readAt: last.at - 1, readId: null });
         }
         return json(res, 200, { ok: true, meta: threads.get(peerId) });
@@ -822,7 +701,16 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         const body = await readBody(req).catch(() => ({}));
         try {
-          return json(res, 200, messages.react(String(body?.peer ?? ""), String(body?.id ?? ""), String(body?.emoji ?? ""), body?.on !== false));
+          return json(
+            res,
+            200,
+            messages.react(
+              String(body?.peer ?? ""),
+              String(body?.id ?? ""),
+              String(body?.emoji ?? ""),
+              body?.on !== false,
+            ),
+          );
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -887,7 +775,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           }
           // 带 path 的片段上面已按 stat 计过，这里只算已上传（只有 file 元数据）的，别重复计。
           for (const part of body.parts) {
-            if (part?.kind === "file" && typeof part.path !== "string" && typeof part.file?.size === "number") sizes.push(part.file.size);
+            if (part?.kind === "file" && typeof part.path !== "string" && typeof part.file?.size === "number")
+              sizes.push(part.file.size);
           }
           validateMixedAttachmentSizes(sizes);
           const parts = [];
@@ -899,7 +788,11 @@ export function createPeerServer(ctx: PeerContext): http.Server {
               parts.push(part);
             }
           }
-          return json(res, 200, messages.sendMixed(peerId, parts, normalizeReplyTo(body?.replyTo), { priority: body?.priority }));
+          return json(
+            res,
+            200,
+            messages.sendMixed(peerId, parts, normalizeReplyTo(body?.replyTo), { priority: body?.priority }),
+          );
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -914,7 +807,11 @@ export function createPeerServer(ctx: PeerContext): http.Server {
           // 只认 number：字符串 "5" 这种「看着能用」的输入一律走默认值（评审 #10）。
           const raw = typeof body?.limit === "number" ? body.limit : REPLAY_DEFAULT;
           const limit = Number.isFinite(raw) ? Math.max(0, Math.min(REPLAY_MAX, raw)) : REPLAY_DEFAULT;
-          return json(res, 200, messages.replayAnnouncements(String(body?.group ?? ""), String(body?.peer ?? ""), limit));
+          return json(
+            res,
+            200,
+            messages.replayAnnouncements(String(body?.group ?? ""), String(body?.peer ?? ""), limit),
+          );
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
@@ -944,11 +841,20 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const push = (nodeId: string, nickname: string, hostname: string, port: number): void => {
           if (seen.has(nodeId)) return;
           seen.add(nodeId);
-          rows.push({ nodeId, nickname, hostname, port, online: online.has(nodeId), friend: relations.isFriend(nodeId) });
+          rows.push({
+            nodeId,
+            nickname,
+            hostname,
+            port,
+            online: online.has(nodeId),
+            friend: relations.isFriend(nodeId),
+          });
         };
         for (const contact of relations.list()) push(contact.nodeId, contact.nickname, contact.hostname, contact.port);
         for (const peer of online.values()) push(peer.nodeId, peer.nickname, peer.hostname, peer.port);
-        const hit = q ? rows.filter((row) => `${row.nickname} ${row.hostname} ${row.nodeId}`.toLowerCase().includes(q)) : rows;
+        const hit = q
+          ? rows.filter((row) => `${row.nickname} ${row.hostname} ${row.nodeId}`.toLowerCase().includes(q))
+          : rows;
         return json(res, 200, { ok: true, peers: hit.slice(0, 20) });
       }
 
@@ -961,7 +867,15 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const contacts = relations.list().map((contact) => {
           known.add(contact.nodeId);
           const peer = online.get(contact.nodeId);
-          return { ...contact, quick: contact.quick ?? false, ignored: ignored.has(contact.nodeId), online: Boolean(peer), addr: peer?.addr ?? "", livePort: peer?.port ?? 0, avatar: peer?.avatar || contact.avatar || "" };
+          return {
+            ...contact,
+            quick: contact.quick ?? false,
+            ignored: ignored.has(contact.nodeId),
+            online: Boolean(peer),
+            addr: peer?.addr ?? "",
+            livePort: peer?.port ?? 0,
+            avatar: peer?.avatar || contact.avatar || "",
+          };
         });
         for (const peer of onlinePeers) {
           // 忽略名单只过滤由在线表合并出来的无关系行：已有关系的人照样列出来。
@@ -1020,16 +934,25 @@ export function createPeerServer(ctx: PeerContext): http.Server {
             // 由在线表合并出来的「附近的人」还没有关系记录：收藏时当场建一行本机备注。
             const known = relations.get(peerId) ?? who;
             if (!known) return json(res, 400, { error: "不在通讯录里" });
-            relations.favorite({ nodeId: peerId, nickname: known.nickname, hostname: known.hostname, port: known.port }, Boolean(body?.on));
+            relations.favorite(
+              { nodeId: peerId, nickname: known.nickname, hostname: known.hostname, port: known.port },
+              Boolean(body?.on),
+            );
             return json(res, 200, { ok: true, contact: relations.get(peerId) });
           }
           // D303：改备注名。只写本机的关系记录，不发给对方（对方改自己的名字也不覆盖它）。
           if (action === "rename") {
-            const name = String(body?.name ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+            const name = String(body?.name ?? "")
+              .trim()
+              .replace(/\s+/g, " ")
+              .slice(0, 40);
             if (!name) return json(res, 400, { error: "名字不能是空的" });
             const known = relations.get(peerId) ?? who;
             if (!known) return json(res, 400, { error: "这个人已经不在线了：刷新在线列表再试" });
-            relations.rename({ nodeId: peerId, nickname: known.nickname, hostname: known.hostname, port: known.port }, name);
+            relations.rename(
+              { nodeId: peerId, nickname: known.nickname, hostname: known.hostname, port: known.port },
+              name,
+            );
             return json(res, 200, { ok: true, contact: relations.get(peerId) });
           }
           if (action === "remove") {
@@ -1113,7 +1036,11 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const file = stickerPath(url.searchParams.get("id") ?? "");
         if (!file) return json(res, 404, { error: "没有这个表情" });
         const stat = fs.statSync(file);
-        res.writeHead(200, { "content-type": mimeOf(file), "content-length": stat.size, "cache-control": "private, max-age=86400" });
+        res.writeHead(200, {
+          "content-type": mimeOf(file),
+          "content-length": stat.size,
+          "cache-control": "private, max-age=86400",
+        });
         return void fs.createReadStream(file).pipe(res);
       }
       if (url.pathname === "/stickers/send" && req.method === "POST") {

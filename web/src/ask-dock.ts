@@ -20,12 +20,12 @@ export interface AskDockHost {
   askAutoFolded: boolean;
   askAutoOpened: boolean;
   askDockMuted: boolean;
-  readonly askDrafts: Map<string, { active: number; drafts: Map<string, AskAnswer>; }>;
+  readonly askDrafts: Map<string, { active: number; drafts: Map<string, AskAnswer> }>;
   askFolded: boolean;
-  askLost: { sessionId: string; id: string; title: string; reason: string; lines: string[]; } | null;
+  askLost: { sessionId: string; id: string; title: string; reason: string; lines: string[] } | null;
   asks: AskRequest[];
   readonly chat: ChatView;
-  readonly collapsed: { sessions: boolean; queue: boolean; };
+  readonly collapsed: { sessions: boolean; queue: boolean };
   compact: () => boolean;
   composerPlaceholder: () => string;
   composerText: string;
@@ -216,8 +216,17 @@ export class AskDock {
     const q = ask.questions[st.active];
     const slot = el("div", "ask-slot");
     const head = el("div", "ask-head");
-    const more = place === "composer" && this.host.asks.length > 1 ? tr("（还有 {p1} 份）", { p1: this.host.asks.length - 1 }) : "";
-    head.append(el("span", "t", tr("{p1}{p2}", { p1: total > 1 ? tr("需要你回答 · {p1} 题", { p1: total }) : tr("需要你回答"), p2: more })));
+    const more =
+      place === "composer" && this.host.asks.length > 1
+        ? tr("（还有 {p1} 份）", { p1: this.host.asks.length - 1 })
+        : "";
+    head.append(
+      el(
+        "span",
+        "t",
+        tr("{p1}{p2}", { p1: total > 1 ? tr("需要你回答 · {p1} 题", { p1: total }) : tr("需要你回答"), p2: more }),
+      ),
+    );
     if (place === "composer") {
       const fold = el("button", "btn ghost", tr("收起"));
       fold.onclick = () => {
@@ -233,7 +242,11 @@ export class AskDock {
     if (total > 1) {
       const tabs = el("div", "ask-tabs");
       ask.questions.forEach((x, i) => {
-        const tab = this.askText("button", "ask-tab", `${x.label ?? `Q${i + 1}`}${st.drafts.has(x.id) ? " ✓" : ""}`) as HTMLButtonElement;
+        const tab = this.askText(
+          "button",
+          "ask-tab",
+          `${x.label ?? `Q${i + 1}`}${st.drafts.has(x.id) ? " ✓" : ""}`,
+        ) as HTMLButtonElement;
         if (i === st.active) tab.classList.add("on");
         if (st.drafts.has(x.id)) tab.classList.add("done");
         tab.onclick = () => {
@@ -250,7 +263,9 @@ export class AskDock {
       const list = el("div", "ask-opts");
       q.options.forEach((opt, i) => {
         const btn = el("button", "ask-opt");
-        const on = q.multiSelect ? Boolean(chosen?.picks?.includes(i + 1)) : Boolean(chosen && !chosen.wasCustom && chosen.value === opt.value);
+        const on = q.multiSelect
+          ? Boolean(chosen?.picks?.includes(i + 1))
+          : Boolean(chosen && !chosen.wasCustom && chosen.value === opt.value);
         if (on) btn.classList.add("on");
         btn.append(this.askText("div", "l", `${q.multiSelect ? (on ? "☑ " : "☐ ") : ""}${opt.label}`));
         if (opt.description) btn.append(this.askText("div", "d", opt.description));
@@ -271,7 +286,17 @@ export class AskDock {
     if (q.allowOther === false) slot.append(el("div", "ask-note", tr("这题只能从选项里选。")));
     if (total > 1 || q.multiSelect) {
       const missing = ask.questions.filter((x) => !st.drafts.has(x.id)).length;
-      const submit = el("button", "btn primary", missing ? (total > 1 ? tr("还差 {p1} 题", { p1: missing }) : tr("先选一项或写几句")) : total > 1 ? tr("提交全部回答") : tr("提交"));
+      const submit = el(
+        "button",
+        "btn primary",
+        missing
+          ? total > 1
+            ? tr("还差 {p1} 题", { p1: missing })
+            : tr("先选一项或写几句")
+          : total > 1
+            ? tr("提交全部回答")
+            : tr("提交"),
+      );
       submit.disabled = missing > 0;
       submit.onclick = () => {
         const answers = ask.questions.map((x) => st.drafts.get(x.id)).filter(Boolean) as AskAnswer[];
@@ -294,7 +319,10 @@ export class AskDock {
     const strip = el("div", "ask-strip");
     strip.append(el("span", "k", tr("提问")));
     // 收起只剩一行：折行交给 `cardPieces` 分段做（代码片段里的 `\n` 不折），再取真实的第一行。
-    const oneLine = cardPieces(q.prompt).map((p) => p.text).join("").split("\n")[0];
+    const oneLine = cardPieces(q.prompt)
+      .map((p) => p.text)
+      .join("")
+      .split("\n")[0];
     strip.append(el("span", "q", `${oneLine}${more}`));
     strip.append(el("span", "grow"));
     const open = el("button", "btn primary", tr("回答"));
@@ -434,7 +462,12 @@ export class AskDock {
     const picks = new Set(prev?.picks ?? []);
     if (picks.has(n)) picks.delete(n);
     else picks.add(n);
-    this.setMultiDraft(ask, q, [...picks].sort((a, b) => a - b), prev?.text ?? "");
+    this.setMultiDraft(
+      ask,
+      q,
+      [...picks].sort((a, b) => a - b),
+      prev?.text ?? "",
+    );
     this.saveAskDrafts();
     this.renderAsks();
   }
@@ -493,9 +526,14 @@ export class AskDock {
     const card = el("div", "approval");
     /* D389：提醒中心点一条要滚到这张卡，靠这个 id 找它。 */
     card.dataset.reminderId = ask.id;
-    const t = el("div", "t", ask.questions.length > 1 ? tr("需要你回答 · {p1} 题", { p1: ask.questions.length }) : tr("需要你回答"));
+    const t = el(
+      "div",
+      "t",
+      ask.questions.length > 1 ? tr("需要你回答 · {p1} 题", { p1: ask.questions.length }) : tr("需要你回答"),
+    );
     // Q-033: 提问不设上限；发问方若给了时长，只在 tooltip 里交代一句。
-    if (ask.timeoutMs) t.title = tr("发问方要求 {p1} 秒内作答，已忽略（提问不设上限）", { p1: Math.round(ask.timeoutMs / 1000) });
+    if (ask.timeoutMs)
+      t.title = tr("发问方要求 {p1} 秒内作答，已忽略（提问不设上限）", { p1: Math.round(ask.timeoutMs / 1000) });
     card.append(t);
     // 会话里这张卡（D408）：标题 + 题干与面板同源渲染，否则同一段 `\n`/反引号在历史里又露一遍。
     const body = el("div", "m");

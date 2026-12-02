@@ -13,8 +13,7 @@ export type ContinueState = "hidden" | "off" | "ready";
  * 这里跟着编译不过，而不是悄悄把 `!s.owned` 变成永远为真（那样按钮会永久消失）。
  * 除 `owned` 外都可缺省：老桥少发一个字段不该把按钮锁死。
  */
-export type ContinueSession = Pick<SessionState, "owned"> &
-  Partial<Pick<SessionState, "locked" | "running" | "bg">>;
+export type ContinueSession = Pick<SessionState, "owned"> & Partial<Pick<SessionState, "locked" | "running" | "bg">>;
 
 /**
  * - `hidden`：这一页没有写权（只读预览 / 终端里另一个 pi 持锁），发也发不出去 —— 先点「接管会话」。

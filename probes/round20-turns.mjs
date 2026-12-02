@@ -80,9 +80,10 @@ const items = (n, longLast = false) => {
     out.push({
       id: `a${i}`,
       kind: "assistant",
-      text: longLast && i === n - 1
-        ? LAST_ANSWER
-        : `${ROUND_TEXT}\n\n- 第 ${i + 1} 轮要点一：把 exam-lock.js 里的 buildModal() 换掉\n- 第 ${i + 1} 轮要点二：.lk-foot 改成右对齐\n- 第 ${i + 1} 轮要点三：其余一行不动。`,
+      text:
+        longLast && i === n - 1
+          ? LAST_ANSWER
+          : `${ROUND_TEXT}\n\n- 第 ${i + 1} 轮要点一：把 exam-lock.js 里的 buildModal() 换掉\n- 第 ${i + 1} 轮要点二：.lk-foot 改成右对齐\n- 第 ${i + 1} 轮要点三：其余一行不动。`,
       thinking: "",
       model: "probe",
       ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
@@ -92,19 +93,48 @@ const items = (n, longLast = false) => {
 };
 
 const base = (id, name, n, longLast = false) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work/exam"), file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items: items(n, longLast),
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work/exam"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: items(n, longLast),
 });
 // A 的最后一轮故意比一屏还高：点最后一轮才有可顶到的顶部（否则只能贴底，那是另一个分支）。
 const A = base("probe-a", "考试模块 · 12 轮", 12, true);
 const B = base("probe-b", "长会话 · 200 轮", 200);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 
 const strip = ({ items: _drop, ...rest }) => rest;
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -113,12 +143,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -147,7 +181,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = [A, B].find((x) => x.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: strip(s), items: s.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: strip(s),
+          items: s.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A), strip(B)], manage, trash: [], tunnel: TUNNEL }));
@@ -157,34 +201,50 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
 const rect = (page, sel, i = 0) =>
-  page.evaluate(([s, k]) => {
-    const node = document.querySelectorAll(s)[k];
-    if (!node) return null;
-    const r = node.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
-  }, [sel, i]);
+  page.evaluate(
+    ([s, k]) => {
+      const node = document.querySelectorAll(s)[k];
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    },
+    [sel, i],
+  );
 /** 悬停那块透明的 .turn-hit，等面板真的展开并落定（`.open` + `.settled`）——
  *  `.turn-list` 的 isVisible() 只看元素有没有尺寸，被 clip-path 裁掉时也是 true，靠不住；
  *  已经展开时再 hover .turn-hit 会撞上 pointer-events:none —— 它被自己的面板盖住了。 */
 async function openPanel(page) {
   if (await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))) return;
   await page.locator(".turn-hit").hover();
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")), 4000, "the list opens");
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")), 4000, "the expansion settles");
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")),
+    4000,
+    "the list opens",
+  );
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")),
+    4000,
+    "the expansion settles",
+  );
 }
 const scrollTop = (page) => page.evaluate(() => document.querySelector(".chat-scroll").scrollTop);
-const maxScroll = (page) => page.evaluate(() => {
-  const s = document.querySelector(".chat-scroll");
-  return s.scrollHeight - s.clientHeight;
-});
+const maxScroll = (page) =>
+  page.evaluate(() => {
+    const s = document.querySelector(".chat-scroll");
+    return s.scrollHeight - s.clientHeight;
+  });
 
 let browser;
 try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 2, 8000, "two session cards");
   await page.locator('.session-card[data-id="probe-a"]').click();
@@ -200,8 +260,14 @@ try {
   const paneBox = await rect(page, ".chat-pane");
   const scrollBox = await rect(page, ".chat-scroll");
   log("rail:", JSON.stringify(railBox), "pane w:", paneBox.width);
-  assert(railBox.right <= scrollBox.right - 9, `the rail sits left of the 10px scrollbar (rail right ${railBox.right}, pane right ${scrollBox.right})`);
-  assert(railBox.top >= scrollBox.top && railBox.bottom <= scrollBox.bottom - 4, `the rail stays inside the transcript viewport (rail ${railBox.top}..${railBox.bottom}, view ${scrollBox.top}..${scrollBox.bottom})`);
+  assert(
+    railBox.right <= scrollBox.right - 9,
+    `the rail sits left of the 10px scrollbar (rail right ${railBox.right}, pane right ${scrollBox.right})`,
+  );
+  assert(
+    railBox.top >= scrollBox.top && railBox.bottom <= scrollBox.bottom - 4,
+    `the rail stays inside the transcript viewport (rail ${railBox.top}..${railBox.bottom}, view ${scrollBox.top}..${scrollBox.bottom})`,
+  );
   await page.screenshot({ path: path.join(OUT, "1-rail.png") });
 
   // 2) 滚到底 = 最后一轮是当前轮（它自己那根短横用 cur 标出来）。
@@ -212,14 +278,19 @@ try {
     return { cur, last: ticks.length - 1 };
   });
   log("cur tick at bottom:", JSON.stringify(bottomState));
-  assert(bottomState.cur === bottomState.last, `at the bottom the last tick is current (got ${JSON.stringify(bottomState)})`);
+  assert(
+    bottomState.cur === bottomState.last,
+    `at the bottom the last tick is current (got ${JSON.stringify(bottomState)})`,
+  );
 
   // 3) 悬停带子 → 小列表展开：每行一轮，末行＝当前轮，行是单行右对齐的。
   //    收起时接指针的是那块透明的 .turn-hit（带子本身 pointer-events:none）。
   await openPanel(page);
   const rows = page.locator(".turn-row");
   assert((await rows.count()) === 12, `one row per round (got ${await rows.count()})`);
-  const curIdx = await page.evaluate(() => [...document.querySelectorAll(".turn-row")].findIndex((r) => r.classList.contains("cur")));
+  const curIdx = await page.evaluate(() =>
+    [...document.querySelectorAll(".turn-row")].findIndex((r) => r.classList.contains("cur")),
+  );
   assert(curIdx === 11, `the last row is the highlight (got ${curIdx})`);
   const lastText = (await rows.nth(11).innerText()).replace(/\s+/g, " ").trim();
   log("last row:", JSON.stringify(lastText));
@@ -230,7 +301,10 @@ try {
   assert(rowBox.height < 34, `rows are one line tall (got ${rowBox.height}px)`);
   assert(listBox.left > 0 && listBox.right <= paneBox.right, "the list stays inside the chat column");
   // 融合：弹层的右缘就是带子那一列的右缘 —— 一个框，不是框外挂一列刻度
-  assert(Math.abs(listBox.right - railBox.right) < 1.5, `the panel's right edge lands on the tick column (panel ${listBox.right}, rail ${railBox.right})`);
+  assert(
+    Math.abs(listBox.right - railBox.right) < 1.5,
+    `the panel's right edge lands on the tick column (panel ${listBox.right}, rail ${railBox.right})`,
+  );
   // 展开后短横往面板里收 8px（收起时贴在外侧 16px 处）：同一批节点，只是换了一套坐标。
   const dashCol = await page.evaluate(() => {
     const panel = document.querySelector(".turn-panel").getBoundingClientRect();
@@ -244,20 +318,31 @@ try {
     const rows = [...document.querySelectorAll(".turn-row")];
     const dash = (r) => r.querySelector(".dash").getBoundingClientRect();
     const cur = rows.find((r) => r.classList.contains("cur"));
-    return { cur: dash(cur).width, other: dash(rows[0]).width, curRight: dash(cur).right, otherRight: dash(rows[0]).right };
+    return {
+      cur: dash(cur).width,
+      other: dash(rows[0]).width,
+      curRight: dash(cur).right,
+      otherRight: dash(rows[0]).right,
+    };
   });
   log("dashes:", JSON.stringify(dashes));
   assert(dashes.cur > dashes.other + 8, `the current round's dash is the long one (${dashes.cur} vs ${dashes.other})`);
   assert(Math.abs(dashes.curRight - dashes.otherRight) < 1, "all dashes end on the same column");
-  const geom = await page.evaluate(() => [...document.querySelectorAll(".turn-row")].slice(0, 4).map((r) => {
-    const t = r.querySelector(".txt");
-    const box = t.getBoundingClientRect();
-    const d = r.querySelector(".dash").getBoundingClientRect();
-    const range = document.createRange();
-    range.selectNodeContents(t);
-    const glyphs = range.getBoundingClientRect();
-    return { txt: [Math.round(box.left), Math.round(box.right)], glyphs: [Math.round(glyphs.left), Math.round(glyphs.right)], dash: [Math.round(d.left), Math.round(d.right)] };
-  }));
+  const geom = await page.evaluate(() =>
+    [...document.querySelectorAll(".turn-row")].slice(0, 4).map((r) => {
+      const t = r.querySelector(".txt");
+      const box = t.getBoundingClientRect();
+      const d = r.querySelector(".dash").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(t);
+      const glyphs = range.getBoundingClientRect();
+      return {
+        txt: [Math.round(box.left), Math.round(box.right)],
+        glyphs: [Math.round(glyphs.left), Math.round(glyphs.right)],
+        dash: [Math.round(d.left), Math.round(d.right)],
+      };
+    }),
+  );
   log("row geometry:", JSON.stringify(geom));
   const align = await page.evaluate(() => getComputedStyle(document.querySelector(".turn-row .txt")).textAlign);
   assert(align === "right", `rows read right-aligned (got ${align})`);
@@ -267,10 +352,19 @@ try {
     const longest = ts.map((t, i) => [t.scrollWidth, i]).sort((a, b) => b[0] - a[0])[0][1];
     const t = ts[longest];
     const cs = getComputedStyle(t);
-    return { i: longest, h: t.getBoundingClientRect().height, over: t.scrollWidth - t.clientWidth, ellipsis: cs.textOverflow, wrap: cs.whiteSpace };
+    return {
+      i: longest,
+      h: t.getBoundingClientRect().height,
+      over: t.scrollWidth - t.clientWidth,
+      ellipsis: cs.textOverflow,
+      wrap: cs.whiteSpace,
+    };
   });
   log("row text:", JSON.stringify(oneLine));
-  assert(oneLine.h < 26 && oneLine.wrap.includes("no-wrap") === false, `row text is a single line (got ${oneLine.h}px, wrap ${oneLine.wrap})`);
+  assert(
+    oneLine.h < 26 && oneLine.wrap.includes("no-wrap") === false,
+    `row text is a single line (got ${oneLine.h}px, wrap ${oneLine.wrap})`,
+  );
   assert(oneLine.ellipsis === "ellipsis", `overlong input ends in an ellipsis (got ${oneLine.ellipsis})`);
   assert(oneLine.over > 0, `the longest label really does overflow (got ${oneLine.over}px)`);
 
@@ -301,10 +395,14 @@ try {
   // 5) 点第 5 行 → 滚到那一轮，且顶部对齐；此后不再跟流（「回到底部」出现）。
   const paneTop = (await rect(page, ".chat-scroll")).top;
   await rows.nth(4).click();
-  await until(async () => {
-    const r = await rect(page, ".chat-scroll .msg.user", 4);
-    return r && Math.abs(r.top - paneTop) < 40;
-  }, 5000, "jump to round 5");
+  await until(
+    async () => {
+      const r = await rect(page, ".chat-scroll .msg.user", 4);
+      return r && Math.abs(r.top - paneTop) < 40;
+    },
+    5000,
+    "jump to round 5",
+  );
   await sleep(600);
   const afterJump = await rect(page, ".chat-scroll .msg.user", 4);
   const gapAfter = await page.evaluate(() => {
@@ -312,55 +410,99 @@ try {
     return s.scrollHeight - s.scrollTop - s.clientHeight;
   });
   log("round 5 top after jump:", afterJump.top.toFixed(1), "pane top:", paneTop.toFixed(1), "gap below:", gapAfter);
-  assert(Math.abs(afterJump.top - paneTop) < 16, `the clicked round lands at the top of the transcript (top ${afterJump.top.toFixed(1)}, pane ${paneTop.toFixed(1)})`);
+  assert(
+    Math.abs(afterJump.top - paneTop) < 16,
+    `the clicked round lands at the top of the transcript (top ${afterJump.top.toFixed(1)}, pane ${paneTop.toFixed(1)})`,
+  );
   assert(gapAfter > 200, `there is still a long way down from round 5 (gap ${gapAfter})`);
   const jumpState = await page.evaluate(() => {
     const j = document.querySelector(".chat-jump");
     const cs = getComputedStyle(j);
     const r = j.getBoundingClientRect();
-    return { hidden: j.hidden, display: cs.display, vis: cs.visibility, pos: cs.position, top: r.top, left: r.left, w: r.width, h: r.height, bottom: cs.bottom, parent: j.parentElement.className };
+    return {
+      hidden: j.hidden,
+      display: cs.display,
+      vis: cs.visibility,
+      pos: cs.position,
+      top: r.top,
+      left: r.left,
+      w: r.width,
+      h: r.height,
+      bottom: cs.bottom,
+      parent: j.parentElement.className,
+    };
   });
   log("jump:", JSON.stringify(jumpState));
   assert(await page.locator(".chat-jump").isVisible(), "jumping up stops following, so 回到底部 comes back");
   await page.mouse.move(40, 40);
-  await until(async () => !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))), 3000, "the list closes when the pointer leaves");
+  await until(
+    async () => !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))),
+    3000,
+    "the list closes when the pointer leaves",
+  );
   log("list closed after the pointer left");
   await page.screenshot({ path: path.join(OUT, "3-jumped.png") });
 
   // 5b) 键盘也能用：焦点进到某一行上，面板照样展开（:focus-visible），失焦就收起。
   await page.keyboard.press("Tab");
   await page.evaluate(() => document.querySelectorAll(".turn-row")[2].focus());
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")), 3000, "keyboard focus opens the list");
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")),
+    3000,
+    "keyboard focus opens the list",
+  );
   assert(
-    await page.locator(".turn-row").nth(2).evaluate((e) => e.matches(":focus-visible")),
+    await page
+      .locator(".turn-row")
+      .nth(2)
+      .evaluate((e) => e.matches(":focus-visible")),
     "the focused row takes the keyboard focus ring",
   );
   // 焦点移到带子外面（不是 blur 到 body：焦点掉回 body 的那一下多半是窗口化删掉了拿焦点的那行，
   // 按「用户走了」处理会让键盘用户滚一下面板就闪一次，见 turns.ts 的 focusout）。
   await page.evaluate(() => {
-    const outside = [...document.querySelectorAll("button, input, textarea")]
-      .find((node) => !node.closest(".turn-rail") && node.offsetParent !== null);
+    const outside = [...document.querySelectorAll("button, input, textarea")].find(
+      (node) => !node.closest(".turn-rail") && node.offsetParent !== null,
+    );
     outside?.focus();
   });
-  await until(async () => !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))), 3000, "focus leaving the rail closes the list");
+  await until(
+    async () => !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))),
+    3000,
+    "focus leaving the rail closes the list",
+  );
   log("keyboard path ok");
 
   // 6) 点最后一行 → 落在最后一次输入上（不是页面末尾），并且同样停住跟流（D60 修订）。
   await openPanel(page);
   const paneTopLast = (await rect(page, ".chat-scroll")).top;
   await page.locator(".turn-row").nth(11).click();
-  await until(async () => {
-    const r = await rect(page, ".chat-scroll .msg.user", 11);
-    return r && Math.abs(r.top - paneTopLast) < 40;
-  }, 5000, "jump to the last round");
+  await until(
+    async () => {
+      const r = await rect(page, ".chat-scroll .msg.user", 11);
+      return r && Math.abs(r.top - paneTopLast) < 40;
+    },
+    5000,
+    "jump to the last round",
+  );
   await sleep(600);
   const lastJump = await rect(page, ".chat-scroll .msg.user", 11);
   const gapLast = await page.evaluate(() => {
     const s = document.querySelector(".chat-scroll");
     return s.scrollHeight - s.scrollTop - s.clientHeight;
   });
-  log("last round top after jump:", lastJump.top.toFixed(1), "pane top:", paneTopLast.toFixed(1), "gap below:", gapLast);
-  assert(Math.abs(lastJump.top - paneTopLast) < 16, `the last input lands at the top of the transcript (top ${lastJump.top.toFixed(1)}, pane ${paneTopLast.toFixed(1)})`);
+  log(
+    "last round top after jump:",
+    lastJump.top.toFixed(1),
+    "pane top:",
+    paneTopLast.toFixed(1),
+    "gap below:",
+    gapLast,
+  );
+  assert(
+    Math.abs(lastJump.top - paneTopLast) < 16,
+    `the last input lands at the top of the transcript (top ${lastJump.top.toFixed(1)}, pane ${paneTopLast.toFixed(1)})`,
+  );
   assert(gapLast > 200, `the last input is not parked at the end of the answer (gap ${gapLast})`);
   assert(await page.locator(".chat-jump").isVisible(), "jumping to the last round stops following too");
 
@@ -379,13 +521,20 @@ try {
   const scroll2 = await rect(page, ".chat-scroll");
   const rail2 = await rect(page, ".turn-rail");
   log("long rail:", JSON.stringify(rail2), "view:", JSON.stringify(scroll2));
-  assert(rail2.top >= scroll2.top && rail2.bottom <= scroll2.bottom - 4, `200 rounds: the rail stops at the transcript, not under the composer (rail ${rail2.top}..${rail2.bottom}, view ${scroll2.top}..${scroll2.bottom})`);
+  assert(
+    rail2.top >= scroll2.top && rail2.bottom <= scroll2.bottom - 4,
+    `200 rounds: the rail stops at the transcript, not under the composer (rail ${rail2.top}..${rail2.bottom}, view ${scroll2.top}..${scroll2.bottom})`,
+  );
   // 窗口化不能把最后一轮漏掉：最后一根短横点的就是最新那一轮
   await page.evaluate(() => {
     const latest = [...document.querySelectorAll(".turn-row")].find((r) => r.classList.contains("cur")) ?? null;
     (latest ?? [...document.querySelectorAll(".turn-row")].pop()).click();
   });
-  await until(async () => Math.abs((await scrollTop(page)) - (await maxScroll(page))) < 4, 6000, "last tick settles at the bottom");
+  await until(
+    async () => Math.abs((await scrollTop(page)) - (await maxScroll(page))) < 4,
+    6000,
+    "last tick settles at the bottom",
+  );
   const lastRoundSeen = await page.evaluate(() => {
     const users = [...document.querySelectorAll(".chat-scroll .msg.user")];
     const last = users[users.length - 1].getBoundingClientRect();
@@ -393,7 +542,10 @@ try {
     return { top: last.top, bottom: last.bottom, paneTop: pane.top, paneBottom: pane.bottom };
   });
   log("last input after the last tick:", JSON.stringify(lastRoundSeen));
-  assert(lastRoundSeen.top >= lastRoundSeen.paneTop - 2 && lastRoundSeen.bottom <= lastRoundSeen.paneBottom + 2, "the last tick brings the last input into view");
+  assert(
+    lastRoundSeen.top >= lastRoundSeen.paneTop - 2 && lastRoundSeen.bottom <= lastRoundSeen.paneBottom + 2,
+    "the last tick brings the last input into view",
+  );
   assert(await page.locator(".chat-jump").isHidden(), "no room to scroll up → following is kept");
   log("last tick → last input at the end of the transcript: ok");
   await openPanel(page);
@@ -401,7 +553,14 @@ try {
     const l = document.querySelector(".turn-list");
     const box = l.getBoundingClientRect();
     const last = [...document.querySelectorAll(".turn-row")].pop().getBoundingClientRect();
-    return { sh: l.scrollHeight, ch: l.clientHeight, lastTop: last.top, lastBottom: last.bottom, boxTop: box.top, boxBottom: box.bottom };
+    return {
+      sh: l.scrollHeight,
+      ch: l.clientHeight,
+      lastTop: last.top,
+      lastBottom: last.bottom,
+      boxTop: box.top,
+      boxBottom: box.bottom,
+    };
   });
   log("list scroll:", JSON.stringify(listScrollable));
   assert(listScrollable.sh > listScrollable.ch, "200 rounds scroll inside the list instead of growing the popover");

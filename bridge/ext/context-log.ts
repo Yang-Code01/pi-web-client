@@ -111,7 +111,13 @@ function oneLine(s: string): string {
  * 已有日志的末尾状态：最后一行的 seq、最后一次请求的 seq / 轮 / 步 / userKey。
  * 文件不存在或读坏了就从零开始（和以前一样）。只解析最后一条请求行，其余行只看开头的 seq。
  */
-function resumeState(file: string): { seq: number; lastRequestSeq: number; turn: number; step: number; userKey: string } {
+function resumeState(file: string): {
+  seq: number;
+  lastRequestSeq: number;
+  turn: number;
+  step: number;
+  userKey: string;
+} {
   const out = { seq: 0, lastRequestSeq: 0, turn: 0, step: 0, userKey: "" };
   let text: string;
   try {
@@ -197,14 +203,22 @@ const SKILL_BLOCK = /^\s*<skill\b([^>]*)>([\s\S]*)<\/skill>([\s\S]*)$/;
 const SKILL_NAME = /\bname="([^"]*)"/;
 const SKILL_LOCATION = /\blocation="([^"]*)"/;
 
-function skillExpansion(raw: string): { name: string; location?: string; body: string; args: string; command: string } | null {
+function skillExpansion(
+  raw: string,
+): { name: string; location?: string; body: string; args: string; command: string } | null {
   const m = SKILL_BLOCK.exec(raw);
   if (!m) return null;
   const name = SKILL_NAME.exec(m[1])?.[1];
   if (!name) return null;
   const location = SKILL_LOCATION.exec(m[1])?.[1];
   const args = m[3].trim();
-  return { name, ...(location ? { location } : {}), body: m[2], args, command: args ? `/skill:${name} ${args}` : `/skill:${name}` };
+  return {
+    name,
+    ...(location ? { location } : {}),
+    body: m[2],
+    args,
+    command: args ? `/skill:${name} ${args}` : `/skill:${name}`,
+  };
 }
 
 interface BlockInfo {
@@ -259,7 +273,8 @@ function blockInfo(b: any): BlockInfo {
 
 function contentBlocks(msg: any): BlockInfo[] {
   const content = msg?.content;
-  if (typeof content === "string") return [{ kind: "text", tokens: estTokens(content), text: content, preview: content }];
+  if (typeof content === "string")
+    return [{ kind: "text", tokens: estTokens(content), text: content, preview: content }];
   if (!Array.isArray(content)) return [];
   return content.map(blockInfo);
 }
@@ -300,7 +315,11 @@ function programOf(command: unknown): string {
   const raw = typeof command === "string" ? command.trim() : "";
   if (!raw) return "?";
   const parts = raw.split(/\s+/).filter(Boolean);
-  while (parts.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(parts[0]) || ["sudo", "env", "time", "nohup"].includes(parts[0]))) parts.shift();
+  while (
+    parts.length &&
+    (/^[A-Za-z_][A-Za-z0-9_]*=/.test(parts[0]) || ["sudo", "env", "time", "nohup"].includes(parts[0]))
+  )
+    parts.shift();
   const first = (parts[0] ?? "?").replace(/^["']|["']$/g, "");
   return clip(first.split(/[\\/]/).pop() || first, 48);
 }
@@ -515,7 +534,11 @@ export default function contextLog(pi: any): void {
           headerTools.push(item);
           let schema = "";
           try {
-            schema = JSON.stringify({ name, description: tool?.description ?? "", parameters: tool?.parameters ?? tool?.inputSchema ?? {} }, null, 2);
+            schema = JSON.stringify(
+              { name, description: tool?.description ?? "", parameters: tool?.parameters ?? tool?.inputSchema ?? {} },
+              null,
+              2,
+            );
           } catch {
             schema = String(tool?.description ?? name);
           }
@@ -549,7 +572,11 @@ export default function contextLog(pi: any): void {
           preview: oneLine(skill.body),
         };
         items.push(skillItem);
-        body(skillItem.id, skill.body, { cat: "skill", label: skill.name, ...(skill.location ? { path: skill.location } : {}) });
+        body(skillItem.id, skill.body, {
+          cat: "skill",
+          label: skill.name,
+          ...(skill.location ? { path: skill.location } : {}),
+        });
         if (argsTokens) {
           const argsItem: Item = {
             id: `${base}:args`,
@@ -828,7 +855,13 @@ export default function contextLog(pi: any): void {
     }
 
     if (name === "bash" || name === "powershell" || name === "user_bash") {
-      line({ kind: "activity", activity: "command", tool: clip(name, 48), program: programOf(started.args?.command), ...common });
+      line({
+        kind: "activity",
+        activity: "command",
+        tool: clip(name, 48),
+        program: programOf(started.args?.command),
+        ...common,
+      });
       return;
     }
     const op = FILE_TOOLS[name];
@@ -860,6 +893,15 @@ export default function contextLog(pi: any): void {
         added = countLines(args.newText);
       }
     }
-    line({ kind: "activity", activity: "file", tool: clip(name, 48), op, path: clip(p || "?", MAX_PATH), added, removed, ...common });
+    line({
+      kind: "activity",
+      activity: "file",
+      tool: clip(name, 48),
+      op,
+      path: clip(p || "?", MAX_PATH),
+      added,
+      removed,
+      ...common,
+    });
   });
 }

@@ -87,7 +87,10 @@ function shortSlug(short: string): string {
  * 全都不可用返回空（`ac.inference.sh` → `inference`，`app.worldmonitor` → `worldmonitor`）。
  */
 function ownerSlug(ns: string): string {
-  const parts = ns.split(/[./\\-]+/).map(slugifyName).filter(Boolean);
+  const parts = ns
+    .split(/[./\\-]+/)
+    .map(slugifyName)
+    .filter(Boolean);
   for (const part of parts.reverse()) {
     if (part.length >= 3 && !GENERIC.has(part.replace(/-/g, ""))) return part;
   }
@@ -171,7 +174,10 @@ export function checkName(name: string, installed: InstalledMcpView[], target: I
   const hitScope = hit.scope === "project" ? "project" : "global";
   if (target === "project" && hitScope !== "project") return { ok: true, shadow: hit };
   if (target === "global" && hitScope === "project") {
-    return { ok: false, problem: tr("项目里已有同名服务器（{p1}）：装到全局也会被项目档盖住，换个名字或先改项目那份。", { p1: hit.name }) };
+    return {
+      ok: false,
+      problem: tr("项目里已有同名服务器（{p1}）：装到全局也会被项目档盖住，换个名字或先改项目那份。", { p1: hit.name }),
+    };
   }
   return { ok: true, taken: hit };
 }
@@ -187,5 +193,8 @@ export function secretVarName(serverName: string, fieldName: string, isHeader: b
   if (!isHeader) return fieldName;
   // 首尾的下划线也要去掉：`bridge/src/market.ts` 的 `upper()` 就是这么折的，差一步就会提示一个
   // 变量名、实际写进 mcp.json 的却是另一个。
-  return `${serverName}_${fieldName}`.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return `${serverName}_${fieldName}`
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
 }

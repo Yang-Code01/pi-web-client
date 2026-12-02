@@ -60,7 +60,7 @@ const FILES = [
   "src/palette.ts",
   "src/mac.css",
 ];
-const calls = FILES.map((f) => f.endsWith(".ts") ? "edit" : "write");
+const calls = FILES.map((f) => (f.endsWith(".ts") ? "edit" : "write"));
 
 const enc = `--${WORK.replace(/^\/+/, "").replace(/[\\/:]/g, "-")}--`;
 const dir = path.join(AGENT, "sessions", enc);
@@ -68,14 +68,22 @@ fs.mkdirSync(dir, { recursive: true });
 const at = (s) => `2026-11-21T09:00:${String(s).padStart(2, "0")}.000Z`;
 const entries = [
   { type: "session", id: SID, cwd: WORK, timestamp: at(0) },
-  { type: "message", id: "u1", timestamp: at(1), message: { role: "user", content: [{ type: "text", text: "把三套控制台并进 mac 白名单" }] } },
+  {
+    type: "message",
+    id: "u1",
+    timestamp: at(1),
+    message: { role: "user", content: [{ type: "text", text: "把三套控制台并进 mac 白名单" }] },
+  },
 ];
 FILES.forEach((f, i) => {
   entries.push({
     type: "message",
     id: `w${i}`,
     timestamp: at(i + 2),
-    message: { role: "assistant", content: [{ type: "toolCall", id: `call_${i}`, name: calls[i], arguments: { path: f } }] },
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: `call_${i}`, name: calls[i], arguments: { path: f } }],
+    },
   });
 });
 entries.push({
@@ -84,12 +92,17 @@ entries.push({
   timestamp: at(21),
   message: { role: "assistant", content: [{ type: "text", text: "并进白名单了，截图在上面。" }] },
 });
-fs.writeFileSync(path.join(dir, `${at(0).replace(/[:.]/g, "-")}_${SID}.jsonl`), entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+fs.writeFileSync(
+  path.join(dir, `${at(0).replace(/[:.]/g, "-")}_${SID}.jsonl`),
+  entries.map((e) => JSON.stringify(e)).join("\n") + "\n",
+);
 
 /** 上次崩掉留下的 bridge 会占着端口：先清掉，免得跑在旧 dist 上。 */
 function killPort(port) {
   try {
-    const pids = execFileSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+    const pids = execFileSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
     for (const pid of pids) {
       try {
         execFileSync("kill", ["-9", pid.trim()], { stdio: "ignore" });
@@ -169,7 +182,11 @@ try {
   );
   check("标题报总数，重复写入不重复计数", shape.title === "14 个产物", shape.title);
   check("类型小结与标题同口径（14 块全数）", shape.sub === "样式 3 · 脚本 9 · 图片 1 · 文档 1", shape.sub);
-  check("收起时给最近两个新文件", shape.recent.includes("palette.ts") && shape.recent.includes("theme-tokens.css"), shape.recent);
+  check(
+    "收起时给最近两个新文件",
+    shape.recent.includes("palette.ts") && shape.recent.includes("theme-tokens.css"),
+    shape.recent,
+  );
   await page.screenshot({ path: path.join(OUT, "1-collapsed.png"), animations: "disabled" });
 
   await page.locator(".artcard-head").click();
@@ -187,9 +204,21 @@ try {
       inert: card.querySelector(".ac-body").inert,
     };
   });
-  check("点开后展开，身体不再 inert", opened.open === "1" && opened.bodyHeight > 120 && opened.inert === false, `h=${opened.bodyHeight} inert=${opened.inert}`);
-  check("按类型分组（样式 / 脚本 / 图片 / 文档）", JSON.stringify(opened.labels) === JSON.stringify(["样式", "脚本", "图片", "文档"]), JSON.stringify(opened.labels));
-  check("只画 12 块，脚注说还有 2 个", opened.tiles === 12 && opened.more === "还有 2 个", `${opened.tiles} / ${opened.more}`);
+  check(
+    "点开后展开，身体不再 inert",
+    opened.open === "1" && opened.bodyHeight > 120 && opened.inert === false,
+    `h=${opened.bodyHeight} inert=${opened.inert}`,
+  );
+  check(
+    "按类型分组（样式 / 脚本 / 图片 / 文档）",
+    JSON.stringify(opened.labels) === JSON.stringify(["样式", "脚本", "图片", "文档"]),
+    JSON.stringify(opened.labels),
+  );
+  check(
+    "只画 12 块，脚注说还有 2 个",
+    opened.tiles === 12 && opened.more === "还有 2 个",
+    `${opened.tiles} / ${opened.more}`,
+  );
   check("脚注给「在产物面板中打开」", opened.jump === "在产物面板中打开", opened.jump);
   await page.screenshot({ path: path.join(OUT, "2-open.png"), animations: "disabled" });
 
@@ -202,7 +231,7 @@ try {
   check("动作平时透明，悬停才浮出来", Number(before) < 0.05 && Number(after) > 0.9, `${before} → ${after}`);
   await page.screenshot({ path: path.join(OUT, "3-hover.png"), animations: "disabled" });
 
-  await tile.locator('.ac-act.quote').click();
+  await tile.locator(".ac-act.quote").click();
   await sleep(200);
   const quoted = await page.evaluate(() => document.querySelector(".composer-input textarea")?.value ?? "");
   check("点「引用」把路径带进输入框", quoted.includes("mac.css"), quoted.slice(0, 80));
@@ -222,7 +251,10 @@ try {
   const narrow = await page.evaluate(() => {
     const recent = document.querySelector(".artcard .ac-recent");
     const card = document.querySelector(".artcard");
-    return { recent: recent ? getComputedStyle(recent).display : "missing", right: Math.round(card.getBoundingClientRect().right) };
+    return {
+      recent: recent ? getComputedStyle(recent).display : "missing",
+      right: Math.round(card.getBoundingClientRect().right),
+    };
   });
   check("窄栏收起时隐藏「最近」", narrow.recent === "none", JSON.stringify(narrow));
   await page.screenshot({ path: path.join(OUT, "4-narrow.png"), animations: "disabled" });

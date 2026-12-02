@@ -15,10 +15,26 @@
 import { api } from "./api.ts";
 import { createEl as el } from "./chat.ts";
 import { errText, tr } from "./i18n/index.ts";
-import type { AttendanceState, AttendanceRecords, AttendanceOvertime, AttendanceLeave, AttendanceReminder } from "./sysmanage-types.ts";
+import type {
+  AttendanceState,
+  AttendanceRecords,
+  AttendanceOvertime,
+  AttendanceLeave,
+  AttendanceReminder,
+} from "./sysmanage-types.ts";
 // 日期 → 「周五」这件事本机管理已经做过一遍（sysmanage-model.ts:207），别再写一张中文星期表。
 import { weekdayOf } from "./sysmanage-model.ts";
-import { dateKey, defaultRange, defaultWindow, hoursText, overtimeSplit, reasonText, round1, spanText, stepState } from "./attendance-shared.ts";
+import {
+  dateKey,
+  defaultRange,
+  defaultWindow,
+  hoursText,
+  overtimeSplit,
+  reasonText,
+  round1,
+  spanText,
+  stepState,
+} from "./attendance-shared.ts";
 import "./attendance.css";
 
 type Tab = "records" | "overtime" | "leave" | "reminder" | "settings";
@@ -125,7 +141,15 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
   let leavePending: { preview: Record<string, unknown>; body: Record<string, unknown> } | null = null;
   /** 请假撤回同样点两次。 */
   let leaveCancelPending: number | null = null;
-  const leaveForm: LeaveForm = { type: LEAVE_TYPES[0], startDay: "", startHour: 9, endDay: "", endHour: 18, reason: "", l1: [] };
+  const leaveForm: LeaveForm = {
+    type: LEAVE_TYPES[0],
+    startDay: "",
+    startHour: 9,
+    endDay: "",
+    endHour: 18,
+    reason: "",
+    l1: [],
+  };
   let notice = "";
   let noticeTone: "ok" | "bad" = "ok";
   // 密码框靠这个活过重绘：点「保存配置」会把整页重画，输入框里刚敲的密码
@@ -368,8 +392,15 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     bar.append(tabs);
     const meta = el("div", "at-meta");
     if (state) {
-      meta.append(el("span", `at-chip${state.loggedIn ? "" : " warn"}`, state.loggedIn ? tr("{p1} · 已登录", { p1: state.account }) : tr("未登录")));
-      if (state.cacheDays) meta.append(el("span", "at-chip", tr("{p1} 天缓存").replace("{p1}", String(state.cacheDays))));
+      meta.append(
+        el(
+          "span",
+          `at-chip${state.loggedIn ? "" : " warn"}`,
+          state.loggedIn ? tr("{p1} · 已登录", { p1: state.account }) : tr("未登录"),
+        ),
+      );
+      if (state.cacheDays)
+        meta.append(el("span", "at-chip", tr("{p1} 天缓存").replace("{p1}", String(state.cacheDays))));
     }
     bar.append(meta);
     return bar;
@@ -600,8 +631,22 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     if (!overtime.reasons.includes(form.reasonType) && overtime.reasons.length) form.reasonType = overtime.reasons[0]!;
     typeSel.onchange = () => (form.reasonType = typeSel.value);
     grid.append(field(tr("事由"), typeSel, false, true));
-    grid.append(field(tr("项目"), noteField("project", form.project, (v) => (form.project = v), tr("比如项目号"), true), false, true));
-    grid.append(field(tr("说明"), noteField("detail", form.detail, (v) => (form.detail = v), tr("补一句为什么"), true), false, true));
+    grid.append(
+      field(
+        tr("项目"),
+        noteField("project", form.project, (v) => (form.project = v), tr("比如项目号"), true),
+        false,
+        true,
+      ),
+    );
+    grid.append(
+      field(
+        tr("说明"),
+        noteField("detail", form.detail, (v) => (form.detail = v), tr("补一句为什么"), true),
+        false,
+        true,
+      ),
+    );
     grid.append(
       field(
         tr("一级审批人"),
@@ -629,7 +674,11 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
       // 确认框只照预览说话：预览是桥端校验过的那一份，也正是「确认提交」要发出去的那一份。
       const r = p.reason ?? {};
       preview.append(
-        el("div", "at-confirm__line", tr("{p1} → {p2} · {p3} 小时", { p1: p.startTime ?? "", p2: p.endTime ?? "", p3: String(p.hours ?? "") })),
+        el(
+          "div",
+          "at-confirm__line",
+          tr("{p1} → {p2} · {p3} 小时", { p1: p.startTime ?? "", p2: p.endTime ?? "", p3: String(p.hours ?? "") }),
+        ),
         el("div", "at-confirm__line", tr("事由：{p1}", { p1: [r.type, r.project].filter(Boolean).join(" / ") })),
         el("div", "at-confirm__line", tr("说明：{p1}", { p1: r.detail ?? "" })),
         el("div", "at-confirm__line", tr("审批人：{p1}", { p1: approverNames(p.workflow ?? "") || p.workflow || "" })),
@@ -664,13 +713,18 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
       const table = el("table", "at-table");
       const thead = document.createElement("thead");
       const hr = document.createElement("tr");
-      for (const label of [tr("单号"), tr("时间"), tr("时长"), tr("事由"), tr("状态"), ""]) hr.append(el("th", "", label));
+      for (const label of [tr("单号"), tr("时间"), tr("时长"), tr("事由"), tr("状态"), ""])
+        hr.append(el("th", "", label));
       thead.append(hr);
       table.append(thead);
       const tbody = document.createElement("tbody");
       for (const app of overtime.applyList) {
         const row = document.createElement("tr");
-        const state_ = statusOf(overtime.workflow[String(app.code)] as unknown, app.workflow_result, app.reject_reason ?? "");
+        const state_ = statusOf(
+          overtime.workflow[String(app.code)] as unknown,
+          app.workflow_result,
+          app.reject_reason ?? "",
+        );
         row.append(
           el("td", "", String(app.code)),
           el("td", "", spanText(app.start_time, app.end_time)),
@@ -756,7 +810,13 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
   }
 
   /** 带一句提示的小输入框；required 时同时打上 `required`（读屏、:invalid 样式都认）。 */
-  function noteField(name: string, value: string, onChange: (v: string) => void, hint: string, required = false): HTMLInputElement {
+  function noteField(
+    name: string,
+    value: string,
+    onChange: (v: string) => void,
+    hint: string,
+    required = false,
+  ): HTMLInputElement {
     const input = text(name, value, onChange);
     input.placeholder = hint;
     if (required) input.required = true;
@@ -952,7 +1012,12 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     return input;
   }
 
-  function hourSelect(name: string, hours: readonly number[], value: number, onChange: (v: number) => void): HTMLSelectElement {
+  function hourSelect(
+    name: string,
+    hours: readonly number[],
+    value: number,
+    onChange: (v: number) => void,
+  ): HTMLSelectElement {
     const sel = document.createElement("select");
     sel.className = "at-input at-hour";
     sel.dataset.field = name;
@@ -972,10 +1037,12 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     const f = leaveForm;
     if (!f.startDay || !f.endDay || f.endDay < f.startDay) return "—";
     const days: string[] = [];
-    for (let d = new Date(`${f.startDay}T00:00:00`); dateKey(d) <= f.endDay; d.setDate(d.getDate() + 1)) days.push(dateKey(d));
+    for (let d = new Date(`${f.startDay}T00:00:00`); dateKey(d) <= f.endDay; d.setDate(d.getDate() + 1))
+      days.push(dateKey(d));
     if (isByDay(f.type)) return tr("{p1} 天", { p1: String(days.length) });
     const work = new Set(leave?.workdays ?? []);
-    const isWork = (k: string): boolean => (work.size ? work.has(k) : ![0, 6].includes(new Date(`${k}T00:00:00`).getDay()));
+    const isWork = (k: string): boolean =>
+      work.size ? work.has(k) : ![0, 6].includes(new Date(`${k}T00:00:00`).getDay());
     let hours = 0;
     days.forEach((k, i) => {
       if (!isWork(k)) return;
@@ -1083,7 +1150,14 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     grid.append(field(tr("结束"), endBox, false, true));
 
     const hint = byDay ? tr("例如：育儿假，婚假，产假，丧假等，请注明") : tr("请假原因");
-    grid.append(field(tr("事由"), noteField("leaveReason", f.reason, (v) => (f.reason = v), hint, true), true, true));
+    grid.append(
+      field(
+        tr("事由"),
+        noteField("leaveReason", f.reason, (v) => (f.reason = v), hint, true),
+        true,
+        true,
+      ),
+    );
     grid.append(
       field(
         tr("一级审批人"),
@@ -1120,12 +1194,20 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
       };
       const box = el("div", "at-confirm");
       box.append(el("div", "at-confirm__title", tr("确认一下，这一步会真的提交到考勤系统：")));
-      const est = p.estimate ? (p.estimate.unit === "d" ? tr("{p1} 天", { p1: String(p.estimate.value) }) : tr("{p1} 小时", { p1: String(p.estimate.value) })) : "";
+      const est = p.estimate
+        ? p.estimate.unit === "d"
+          ? tr("{p1} 天", { p1: String(p.estimate.value) })
+          : tr("{p1} 小时", { p1: String(p.estimate.value) })
+        : "";
       box.append(
         el(
           "div",
           "at-confirm__line",
-          [leaveTypeLabel(p.type ?? ""), leaveSpan(p.startTime ?? "", p.endTime ?? "", p.type ?? ""), est ? tr("约 {p1}", { p1: est }) : ""]
+          [
+            leaveTypeLabel(p.type ?? ""),
+            leaveSpan(p.startTime ?? "", p.endTime ?? "", p.type ?? ""),
+            est ? tr("约 {p1}", { p1: est }) : "",
+          ]
             .filter(Boolean)
             .join(" · "),
         ),
@@ -1162,7 +1244,8 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
       const table = el("table", "at-table");
       const thead = document.createElement("thead");
       const hr = document.createElement("tr");
-      for (const label of [tr("单号"), tr("类型"), tr("时间"), tr("时长"), tr("事由"), tr("状态"), ""]) hr.append(el("th", "", label));
+      for (const label of [tr("单号"), tr("类型"), tr("时间"), tr("时长"), tr("事由"), tr("状态"), ""])
+        hr.append(el("th", "", label));
       thead.append(hr);
       table.append(thead);
       const tbody = document.createElement("tbody");
@@ -1197,18 +1280,19 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
   async function submitLeave(confirmed: boolean): Promise<void> {
     if (leaveBusy) return;
     const f = leaveForm;
-    const body: Record<string, unknown> = confirmed && leavePending
-      ? leavePending.body
-      : {
-          type: f.type,
-          startDay: f.startDay,
-          endDay: f.endDay,
-          startHour: f.startHour,
-          endHour: f.endHour,
-          reason: f.reason,
-          workflow: { l1: f.l1.map(Number), l2: (leave?.fixedL2 ?? []).map((p) => p.userId) },
-          workdays: leave?.workdays ?? [],
-        };
+    const body: Record<string, unknown> =
+      confirmed && leavePending
+        ? leavePending.body
+        : {
+            type: f.type,
+            startDay: f.startDay,
+            endDay: f.endDay,
+            startHour: f.startHour,
+            endHour: f.endHour,
+            reason: f.reason,
+            workflow: { l1: f.l1.map(Number), l2: (leave?.fixedL2 ?? []).map((p) => p.userId) },
+            workdays: leave?.workdays ?? [],
+          };
     leaveBusy = true;
     render();
     try {
@@ -1392,9 +1476,15 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
         ? tr("{p1} 台设备").replace("{p1}", String(reminder.pushSubscriptions))
         : tr("还没有设备订阅：在 pi 设置 → 通知里打开推送"),
     );
-    put(tr("上次提醒"), reminder.lastFiredDate ? reminder.lastFiredDate + " " + clockOf(reminder.lastFiredAt) : tr("还没发过"));
+    put(
+      tr("上次提醒"),
+      reminder.lastFiredDate ? reminder.lastFiredDate + " " + clockOf(reminder.lastFiredAt) : tr("还没发过"),
+    );
     if (reminder.lastFiredDate) {
-      put(tr("上次到达"), reminder.lastSent > 0 ? tr("{p1} 台设备").replace("{p1}", String(reminder.lastSent)) : tr("没有设备收到"));
+      put(
+        tr("上次到达"),
+        reminder.lastSent > 0 ? tr("{p1} 台设备").replace("{p1}", String(reminder.lastSent)) : tr("没有设备收到"),
+      );
     }
     info.append(kv);
     wrap.append(info);
@@ -1494,11 +1584,7 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     );
     card.append(grid);
     card.append(
-      el(
-        "p",
-        "at-hint",
-        tr("接口地址填 OA 的后端（一般带端口），网页地址填你平时打开页面的那个；两个常常只差端口。"),
-      ),
+      el("p", "at-hint", tr("接口地址填 OA 的后端（一般带端口），网页地址填你平时打开页面的那个；两个常常只差端口。")),
     );
 
     const actions = el("div", "at-actions");
@@ -1582,7 +1668,14 @@ export function paintAttendance(host: HTMLElement): AttendancePane {
     const danger = el("div", "at-card danger");
     danger.append(el("h3", "at-card__title", tr("清除本地数据")));
     danger.append(
-      el("p", "at-hint", tr("删掉地址、账号、登录态和 {p1} 天缓存。审计日志留着（只有「什么时候做了什么」，没有密码）。").replace("{p1}", "90")),
+      el(
+        "p",
+        "at-hint",
+        tr("删掉地址、账号、登录态和 {p1} 天缓存。审计日志留着（只有「什么时候做了什么」，没有密码）。").replace(
+          "{p1}",
+          "90",
+        ),
+      ),
     );
     const purge = el("button", "btn danger", tr("清除"));
     purge.type = "button";

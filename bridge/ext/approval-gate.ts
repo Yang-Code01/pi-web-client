@@ -46,12 +46,18 @@ const SHELL_PATTERNS: { re: RegExp; why: string }[] = [
   // enqueuePullRequest（合并队列）/ enablePullRequestAutoMerge（自动合并 = 稍后合）。
   // 按行匹配是对的：一条 shell 命令里的换行只可能是引号内或反斜杠续行，续行在 riskOf 里先接回去。
   { re: /\bgh\b[^\n]*\bpr\b[^\n]*\bmerge\b/i, why: "合并 PR" },
-  { re: /\bgh\s+api\b[^\n]*(\/merges?\b|mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge)/i, why: "合并 PR（走 API）" },
+  {
+    re: /\bgh\s+api\b[^\n]*(\/merges?\b|mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge)/i,
+    why: "合并 PR（走 API）",
+  },
   { re: /\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s)/i, why: "丢弃工作区改动" },
   { re: /(curl|wget)[^|;]*\|\s*(sudo\s+)?(ba|z|fi)?sh\b/i, why: "把网络内容直接喂给 shell" },
   { re: /\b(npm|pnpm|yarn|bun)\s+(i|install|add|remove|uninstall)\b/i, why: "安装/卸载依赖" },
   { re: /\b(pip|pip3|uv)\s+(install|uninstall)\b/i, why: "安装/卸载 Python 包" },
-  { re: /\b(winget|choco|scoop|apt|apt-get|brew)\s+(install|remove|uninstall|upgrade)\b/i, why: "用系统包管理器装东西" },
+  {
+    re: /\b(winget|choco|scoop|apt|apt-get|brew)\s+(install|remove|uninstall|upgrade)\b/i,
+    why: "用系统包管理器装东西",
+  },
   { re: /\bsudo\b/i, why: "提权" },
   { re: /\b(Remove-Item|Format-Volume|Stop-Computer|shutdown|reg\s+delete)\b/i, why: "破坏性系统命令" },
   { re: /\bgit\s+(remote\s+(set-url|add)|config\s+--global)\b/i, why: "改 git 远端/全局配置" },
@@ -68,14 +74,29 @@ type Mode = "readonly" | "strict" | "ask" | "auto";
  * inside a script is still stopped.
  */
 const READ_ONLY_TOOLS = new Set([
-  "read", "grep", "find", "ls", "tool_search", "codemode",
-  "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "peer_find", "peer_history",
+  "read",
+  "grep",
+  "find",
+  "ls",
+  "tool_search",
+  "codemode",
+  "list_mcp_resources",
+  "list_mcp_resource_templates",
+  "read_mcp_resource",
+  "peer_find",
+  "peer_history",
   // #86：随手问要能查天气/查文档。这几个只往网上看，不碰本地磁盘；代价是它们会把参数
   // （可能是从本机文件里读到的内容）发给外部服务 —— 这是「联网」本身的含义，不是漏洞。
-  "web_search", "fetch_content", "source_check", "get_search_content",
+  "web_search",
+  "fetch_content",
+  "source_check",
+  "get_search_content",
   // 邮箱的「看」：列账号、列信、读一封、看内嵌图。它们不往本地写东西，只把远端内容拉进来，
   // 和 web_search 同类。取附件会落盘、发信会对外说话，都不在这张白名单里。
-  "mail_accounts", "mail_list", "mail_read", "mail_image",
+  "mail_accounts",
+  "mail_list",
+  "mail_read",
+  "mail_image",
 ]);
 /**
  * 给内网通里的人发文字（#45 第 5 片，决定 33）：它不写本地磁盘，所以严格模式下放行，
@@ -226,7 +247,8 @@ const peerTools = [
   {
     name: "peer_find",
     label: "找内网通里的人",
-    description: "在内网通里找人和自己所在的 pi 节点：返回昵称、主机名、nodeId、是否在线、是不是好友。昵称会重名，所以后面调 peer_history / peer_send 时用 nodeId。",
+    description:
+      "在内网通里找人和自己所在的 pi 节点：返回昵称、主机名、nodeId、是否在线、是不是好友。昵称会重名，所以后面调 peer_history / peer_send 时用 nodeId。",
     promptSnippet: "peer_find(query?) → 内网通里的人（昵称 / nodeId / 在线 / 好友）",
     parameters: {
       type: "object",
@@ -249,7 +271,8 @@ const peerTools = [
   {
     name: "peer_history",
     label: "看内网通的对话",
-    description: "读某个人和本机的内网通对话（只读，历史存在本机）。返回每条消息的时间、谁发的、内容；文件消息显示文件名和大小。",
+    description:
+      "读某个人和本机的内网通对话（只读，历史存在本机）。返回每条消息的时间、谁发的、内容；文件消息显示文件名和大小。",
     parameters: {
       type: "object",
       properties: {
@@ -269,7 +292,8 @@ const peerTools = [
         .map((entry) => {
           const at = new Date(entry.at).toLocaleString("zh-CN", { hour12: false });
           const who = entry.from?.nickname || String(entry.from?.nodeId ?? "").slice(0, 8);
-          if (entry.kind === "file") return `[${at}] ${who} 发来文件「${entry.file?.name}」（${Math.round((entry.file?.size ?? 0) / 1024)} KB）`;
+          if (entry.kind === "file")
+            return `[${at}] ${who} 发来文件「${entry.file?.name}」（${Math.round((entry.file?.size ?? 0) / 1024)} KB）`;
           return `[${at}] ${who}${entry.via === "pi" ? "（agent）" : ""}: ${entry.text}`;
         });
       return textResult(lines.join("\n"), { count: lines.length });
@@ -278,7 +302,8 @@ const peerTools = [
   {
     name: "peer_send",
     label: "给内网通里的人发文字",
-    description: "给内网通里的某个人发一条文字消息（不是邮件、不是通知：对方在 pi 的「局域网」页里看到）。只能发文字，不能发文件。发之前先用 peer_find 确认 nodeId。",
+    description:
+      "给内网通里的某个人发一条文字消息（不是邮件、不是通知：对方在 pi 的「局域网」页里看到）。只能发文字，不能发文件。发之前先用 peer_find 确认 nodeId。",
     promptSnippet: "peer_send(peer, text) → 给本机内网通里的某个人发文字（消息上会标「🤖 agent 代发」）",
     parameters: {
       type: "object",
@@ -295,7 +320,10 @@ const peerTools = [
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ peer: String(params?.peer ?? ""), text: String(params?.text ?? ""), via: "pi" }),
       });
-      return textResult(`发出去了（消息 id ${String(body.id ?? "").slice(0, 8)}…）。对方在线时会立刻收到；不在线就排队 24 小时。`, { id: body.id });
+      return textResult(
+        `发出去了（消息 id ${String(body.id ?? "").slice(0, 8)}…）。对方在线时会立刻收到；不在线就排队 24 小时。`,
+        { id: body.id },
+      );
     },
   },
 ];
@@ -343,7 +371,8 @@ export default function approvalGate(pi: any): void {
     if (mode === "readonly" && !looksOnly) {
       return {
         block: true,
-        reason: "当前是只读模式（用户在 pi-web-client 设置）：不能写文件、不能执行命令。只读取和分析，把要做的改动写成方案告诉用户。",
+        reason:
+          "当前是只读模式（用户在 pi-web-client 设置）：不能写文件、不能执行命令。只读取和分析，把要做的改动写成方案告诉用户。",
       };
     }
 
@@ -352,7 +381,11 @@ export default function approvalGate(pi: any): void {
     // Strict: every call that is not known to only look stops — writes, commands, and tools the
     // gate knows nothing about (MCP, extensions) alike.
     if (!risk && mode === "strict" && !looksOnly && !PEER_SEND.has(lower)) {
-      const detail = SHELL_TOOLS.has(lower) ? shellCommand(input).trim() : WRITE_TOOLS.has(lower) ? targetPath(input).trim() : "";
+      const detail = SHELL_TOOLS.has(lower)
+        ? shellCommand(input).trim()
+        : WRITE_TOOLS.has(lower)
+          ? targetPath(input).trim()
+          : "";
       const why = SHELL_TOOLS.has(lower) ? "执行命令" : WRITE_TOOLS.has(lower) ? "写文件" : `调用工具 ${toolName}`;
       risk = { why, detail: detail || JSON.stringify(input).slice(0, 300) };
     }
@@ -380,7 +413,8 @@ export default function approvalGate(pi: any): void {
     // substring; chained/redirected commands always ask, since a prefix says nothing about the rest.
     const remembered =
       patterns.includes(`tool:${lower}`) ||
-      (!COMPOUND.test(detail) && patterns.some((p) => p && !p.startsWith("tool:") && (detail === p || detail.startsWith(`${p} `))));
+      (!COMPOUND.test(detail) &&
+        patterns.some((p) => p && !p.startsWith("tool:") && (detail === p || detail.startsWith(`${p} `))));
     if (remembered) {
       console.error(`[approval-gate] remembered pattern allowed: ${detail.slice(0, 80)}`);
       return undefined;
@@ -390,7 +424,11 @@ export default function approvalGate(pi: any): void {
       return { block: true, reason: "这个会话没有可用的审批界面（ctx.hasUI=false），危险操作已被拦下。" };
     }
 
-    const ok = await ctx.ui.confirm(`${risk.why === "执行命令" || risk.why === "写文件" || risk.why.startsWith("调用工具") ? "需要确认" : "危险操作"}：${risk.why}`, `${toolName} → ${detail}`, { timeout: 5 * 60 * 1000 });
+    const ok = await ctx.ui.confirm(
+      `${risk.why === "执行命令" || risk.why === "写文件" || risk.why.startsWith("调用工具") ? "需要确认" : "危险操作"}：${risk.why}`,
+      `${toolName} → ${detail}`,
+      { timeout: 5 * 60 * 1000 },
+    );
     if (!ok) {
       return {
         block: true,

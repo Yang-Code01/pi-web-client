@@ -30,7 +30,10 @@ function readList(key: string): ModelRef[] {
 
 function rememberInto(key: string, provider: string | undefined, id: string | undefined): void {
   if (!provider || !id) return;
-  const list = [{ provider, id, t: Date.now() }, ...readList(key).filter((r) => !(r.provider === provider && r.id === id))].slice(0, RECENT_MAX);
+  const list = [
+    { provider, id, t: Date.now() },
+    ...readList(key).filter((r) => !(r.provider === provider && r.id === id)),
+  ].slice(0, RECENT_MAX);
   try {
     localStorage.setItem(key, JSON.stringify(list));
   } catch {
@@ -79,7 +82,11 @@ export function mergedRecentModels(models: ModelInfo[], exclude?: ModelInfo | nu
     const prev = byKey.get(key);
     if (!prev || (r.t ?? 0) > (prev.t ?? 0)) byKey.set(key, r);
   }
-  return toModels([...byKey.values()].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)), models, exclude);
+  return toModels(
+    [...byKey.values()].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)),
+    models,
+    exclude,
+  );
 }
 
 /**
@@ -95,7 +102,9 @@ export function groupModels(
   opts?: { mergedRecent?: boolean },
 ): { pinned: ModelInfo | null; recent: ModelInfo[]; groups: ModelGroup[] } {
   const pinned =
-    (current?.id && models.find((m) => m.id === current.id && (!current.provider || m.provider === current.provider))) || null;
+    (current?.id &&
+      models.find((m) => m.id === current.id && (!current.provider || m.provider === current.provider))) ||
+    null;
   // 最近使用的也照样留在各自的来源组里：这一组是快捷入口，不是搬家。
   const recent = opts?.mergedRecent ? mergedRecentModels(models, pinned) : recentModels(models, pinned);
   return { pinned, recent, groups: groupByProvider(models.filter((m) => m !== pinned)) };

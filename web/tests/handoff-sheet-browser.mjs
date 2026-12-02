@@ -88,7 +88,12 @@ try {
         previewHeight: Math.round(pr.height),
         scrollHeight: Math.round(preview.scrollHeight),
         clientHeight: Math.round(preview.clientHeight),
-        sheet: { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height), width: Math.round(r.width) },
+        sheet: {
+          top: Math.round(r.top),
+          bottom: Math.round(r.bottom),
+          height: Math.round(r.height),
+          width: Math.round(r.width),
+        },
         gapBelowHint: Math.round(r.bottom - hr.bottom),
         viewportHeight: window.innerHeight,
       };
@@ -121,7 +126,8 @@ try {
     "一共 2 条，逐条核实并处理：",
     ...Array.from(
       { length: 24 },
-      (_, i) => `${i + 1}. probes/github-panel-no-origin.mjs:139 · 低 · test — 读 state 响应时把非 JSON 也吞成 {}，探针可能假绿。`,
+      (_, i) =>
+        `${i + 1}. probes/github-panel-no-origin.mjs:139 · 低 · test — 读 state 响应时把非 JSON 也吞成 {}，探针可能假绿。`,
     ),
     "",
     "TAIL-713-最后一行必须看得见",
@@ -157,7 +163,10 @@ try {
   // 写裸 `vh` 时这一档会把弹层顶出屏幕，内容又从下面被切掉。
   await page.evaluate(() => document.documentElement.style.setProperty("--ui-scale", "1.5"));
   m = await mountSheet(long);
-  assert.ok(m.sheet.height <= m.viewportHeight - 32, `字号 150% 时弹层高出窗口：${m.sheet.height} > ${m.viewportHeight - 32}`);
+  assert.ok(
+    m.sheet.height <= m.viewportHeight - 32,
+    `字号 150% 时弹层高出窗口：${m.sheet.height} > ${m.viewportHeight - 32}`,
+  );
   assert.ok(m.sheet.width <= 600 * 1.5, `字号 150% 时弹层宽度不对：${m.sheet.width}px`);
   assert.ok(m.sheet.top >= 0 && m.sheet.bottom <= m.viewportHeight, `字号 150% 时弹层出界：${JSON.stringify(m.sheet)}`);
   assert.ok(m.gapBelowHint <= 40, `字号 150% 时正文下面空了一大块：${m.gapBelowHint}px`);

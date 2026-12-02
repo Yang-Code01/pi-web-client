@@ -44,8 +44,8 @@
       fill: "#ffffff",
       stroke: "#111318",
       "stroke-width": "2",
-      "stroke-linejoin": "round"
-    })
+      "stroke-linejoin": "round",
+    }),
   );
   cursor.appendChild(cursorSvg);
 
@@ -262,9 +262,12 @@
     }
     scroll.hidden = false;
     if (scrollTimer) clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(function () {
-      scroll.hidden = true;
-    }, opts.duration == null ? 1500 : opts.duration);
+    scrollTimer = setTimeout(
+      function () {
+        scroll.hidden = true;
+      },
+      opts.duration == null ? 1500 : opts.duration,
+    );
   }
 
   function clearScroll() {
@@ -342,6 +345,6 @@
     clearDrag: clearDrag,
     card: showCard,
     hideCard: hideCard,
-    hideAll: hideAll
+    hideAll: hideAll,
   };
 })();

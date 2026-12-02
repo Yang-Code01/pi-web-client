@@ -57,8 +57,11 @@ export class Manage {
   /** 读状态文件失败时叫人：由 `index.ts` 接到聊天区的通知（同一句错只报一次，见 StateFile）。 */
   onUnreadable?: (failure: StateFailure) => void;
 
-  private readonly state = new StateFile<ManageState>(statePath("manage.json"), { pin: [], order: [], archived: [], archivedAt: {} }, normalize, (failure) =>
-    this.onUnreadable?.(failure),
+  private readonly state = new StateFile<ManageState>(
+    statePath("manage.json"),
+    { pin: [], order: [], archived: [], archivedAt: {} },
+    normalize,
+    (failure) => this.onUnreadable?.(failure),
   );
 
   snapshot(): ManageState {
@@ -184,7 +187,10 @@ export class Manage {
    * are the new ones, newest first, so a fresh session lands on top of 其它 without a re-sort.
    * Archived rows sink to the bottom; the sidebar splits them into their own folded section.
    */
-  compare(a: { id: string; startedAt?: string; updatedAt: number }, b: { id: string; startedAt?: string; updatedAt: number }): number {
+  compare(
+    a: { id: string; startedAt?: string; updatedAt: number },
+    b: { id: string; startedAt?: string; updatedAt: number },
+  ): number {
     const d = this.state.value();
     const aa = d.archived.includes(a.id);
     const ba = d.archived.includes(b.id);

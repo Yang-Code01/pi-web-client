@@ -17,10 +17,7 @@ test("builds a WEBVTT file with one cue per step", () => {
     ],
     10,
   );
-  assert.equal(
-    vtt,
-    "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n第一步\n\n00:00:03.500 --> 00:00:06.000\n第二步\n",
-  );
+  assert.equal(vtt, "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\n第一步\n\n00:00:03.500 --> 00:00:06.000\n第二步\n");
 });
 
 test("clamps cues to the final video and drops empty ones", () => {

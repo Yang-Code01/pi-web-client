@@ -4,16 +4,40 @@ import { normAddr } from "./addr.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
-import { foldEntries, type Entry, type History, type MixedPart, type NotePayload, type PeerIdentity, type SysInfo, type ViewEntry } from "./history.ts";
-import { GROUP_PREFIX, MAX_GROUP_MEMBERS, canWriteGroup, isGroupId, normalizeGroup, optOutIds, setOptOut, snapshot, type Group, type Groups } from "./groups.ts";
-import { normalizeAnnounce, type AnnouncePayload } from "./announce.ts";
-import { normalizeInvite, normalizeResult, type GameInvite } from "./game/card.ts";
+import {
+  foldEntries,
+  type Entry,
+  type History,
+  type MixedPart,
+  type NotePayload,
+  type PeerIdentity,
+  type SysInfo,
+  type ViewEntry,
+} from "./history.ts";
+import {
+  GROUP_PREFIX,
+  MAX_GROUP_MEMBERS,
+  canWriteGroup,
+  isGroupId,
+  normalizeGroup,
+  optOutIds,
+  setOptOut,
+  snapshot,
+  type Group,
+  type Groups,
+} from "./groups.ts";
+import { incomingExtras, outgoingExtras, type MessageExtras } from "./message-extras.ts";
 import { normalizeNote } from "./note.ts";
 import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
 import { afterWatermark } from "./history.ts";
 import { covered, type Reads } from "./reads.ts";
-import { MIXED_CAPABILITY, normalizeMixedParts, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import {
+  MIXED_CAPABILITY,
+  normalizeMixedParts,
+  normalizeReplyTo,
+  validateMixedAttachmentSizes,
+} from "./mixed-message.ts";
 
 /** 单条文本上限（决定 25）：再长就让用户改发文件，协议这边硬拒 32 KB。 */
 export const MAX_TEXT_BYTES = 32 * 1024;
@@ -133,10 +157,22 @@ export class Messages {
   }
 
   private me(): PeerIdentity {
-    return { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, hostname: os.hostname(), port: this.ctx.cfg.port };
+    return {
+      nodeId: this.ctx.nodeId,
+      nickname: this.ctx.cfg.nickname,
+      hostname: os.hostname(),
+      port: this.ctx.cfg.port,
+    };
   }
 
-  private entry(id: string, at: number, from: PeerIdentity, to: string, kind: Entry["kind"], extra: Partial<Entry> = {}): Entry {
+  private entry(
+    id: string,
+    at: number,
+    from: PeerIdentity,
+    to: string,
+    kind: Entry["kind"],
+    extra: Partial<Entry> = {},
+  ): Entry {
     return { id, at, from, to: { kind: isGroupId(to) ? "group" : "node", id: to }, kind, ...extra };
   }
 
@@ -169,7 +205,14 @@ export class Messages {
   }
 
   /** 入队：1:1 一条；群按成员拆成多条（id = `<原 id>@<成员>`），各自补投。 */
-  private enqueue(threadId: string, id: string, kind: Queued["kind"], payload: unknown, at: number, targets: { peerId: string; addr: string; port: number }[]): void {
+  private enqueue(
+    threadId: string,
+    id: string,
+    kind: Queued["kind"],
+    payload: unknown,
+    at: number,
+    targets: { peerId: string; addr: string; port: number }[],
+  ): void {
     const outbox = this.ctx.outbox;
     if (!outbox) throw new Error("outbox 还没准备好");
     const group = isGroupId(threadId);
@@ -225,7 +268,12 @@ export class Messages {
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
     const priority = normPriority(opts.priority);
-    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
+    const entry = this.entry(id, at, this.me(), peerId, "mixed", {
+      parts,
+      seq,
+      ...(replyTo ? { replyTo } : {}),
+      ...(priority ? { priority } : {}),
+    });
     this.ctx.history.append(peerId, entry);
     this.enqueue(peerId, id, "mixed", entry, at, targets);
     return { ok: true, id, at, seq };
@@ -247,15 +295,9 @@ export class Messages {
     // 先判只读（成员得到的应该是「只有发布者能发」，而不是 announce 校验的报错），
     // 公告也只允许出现在更新组里 —— 普通会话不该冒出更新卡片（评审 #13）。
     this.assertWritable(peerId);
-    const announce = opts.announce ? normalizeAnnounce(opts.announce) : null;
-    // 调用方明确要发公告却传了非法形状：不能静默退化成普通文本，否则发布者以为推了（评审 #9）。
-    if (opts.announce && !announce) throw new Error("公告格式不对，没发出去");
-    if (announce && this.ctx.groups.get(peerId)?.announceOnly !== true) throw new Error("只有更新组能发公告");
-    // 邀请卡 / 成绩条与公告同一条约定：形状不对就地报错，不悄悄退化成普通文本。
-    const game: GameInvite | null = opts.game ? normalizeInvite(opts.game) : null;
-    if (opts.game && !game) throw new Error("邀请卡格式不对，没发出去");
-    const gameResult = opts.gameResult ? normalizeResult(opts.gameResult) : null;
-    if (opts.gameResult && !gameResult) throw new Error("成绩格式不对，没发出去");
+    // 公告 / 邀请卡 / 成绩条：形状校验在 message-extras.ts，这里只管更新组那条规矩。
+    const extra: MessageExtras = outgoingExtras(opts);
+    if (extra.announce && this.ctx.groups.get(peerId)?.announceOnly !== true) throw new Error("只有更新组能发公告");
     const targets = this.targets(peerId);
     const at = Date.now();
     const id = uuidv7(at);
@@ -270,9 +312,7 @@ export class Messages {
       ...(replyTo ? { replyTo } : {}),
       ...(priority ? { priority } : {}),
       ...(topic ? { topic } : {}),
-      ...(announce ? { announce } : {}),
-      ...(game ? { game } : {}),
-      ...(gameResult ? { gameResult } : {}),
+      ...extra,
     });
     this.ctx.history.append(peerId, entry);
     this.enqueue(peerId, id, "text", entry, at, targets);
@@ -342,7 +382,8 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能回应");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note")
+      throw new Error("这条不能回应");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on }));
     // 对方不在线时只在本机生效（和撤回一样）：outbox 需要地址，离线的人没有。群里照样排队。
@@ -362,7 +403,8 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能固定");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note")
+      throw new Error("这条不能固定");
     if (on && this.isRecalled(peerId, id)) throw new Error("撤回了的消息不能固定");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on }));
@@ -405,14 +447,19 @@ export class Messages {
 
   /** 这个会话里还有没送到的消息（页面拿它画「发送中」）。 */
   pending(peerId: string): boolean {
-    return (this.ctx.outbox?.pendingFor(peerId) ?? []).some((item) => item.kind === "text" || item.kind === "mixed" || item.kind === "note");
+    return (this.ctx.outbox?.pendingFor(peerId) ?? []).some(
+      (item) => item.kind === "text" || item.kind === "mixed" || item.kind === "note",
+    );
   }
 
   /** 对方不认识 `kind:"mixed"`：退成一条带升级提示的纯文字（附件仍按文件单独到达）。 */
   private async deliverLegacyMixed(item: Queued, group: Group | null): Promise<Verdict> {
     const message = item.payload as Entry;
     const text = Array.isArray(message.parts)
-      ? message.parts.filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n")
+      ? message.parts
+          .filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text")
+          .map((part) => part.text)
+          .join("\n")
       : "";
     const fallback = {
       ...message,
@@ -424,7 +471,12 @@ export class Messages {
       const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ proto: PROTO, kind: "text", message: fallback, ...(group ? { group: snapshot(group) } : {}) }),
+        body: JSON.stringify({
+          proto: PROTO,
+          kind: "text",
+          message: fallback,
+          ...(group ? { group: snapshot(group) } : {}),
+        }),
         signal: AbortSignal.timeout(4000),
       });
       const reply = (await res.json().catch(() => ({}))) as { error?: string; retryable?: boolean };
@@ -454,7 +506,9 @@ export class Messages {
       const group = item.thread ? this.ctx.groups.get(item.thread) : null;
       if (item.kind === "mixed") {
         const parts = (item.payload as Entry)?.parts;
-        const fileIds = Array.isArray(parts) ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : [])) : [];
+        const fileIds = Array.isArray(parts)
+          ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : []))
+          : [];
         if (this.mixedFilePending(item.peerId, fileIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
       }
       if (item.kind === "mixed" && this.legacyMixedTarget(item.peerId, Boolean(group))) {
@@ -483,7 +537,8 @@ export class Messages {
 
   /** 收到对端的 inbox 请求。返回 HTTP 状态 + body，由 http 层原样吐出去。 */
   async accept(fromAddr: string, body: any): Promise<InboxResult> {
-    if (body?.proto !== PROTO) return { status: 400, body: { error: `proto 不匹配（我这边 ${PROTO}）`, retryable: false } };
+    if (body?.proto !== PROTO)
+      return { status: 400, body: { error: `proto 不匹配（我这边 ${PROTO}）`, retryable: false } };
     const kind = String(body.kind ?? "");
     if (kind === "text") return this.acceptText(fromAddr, body.message, body.group);
     if (kind === "mixed") return this.acceptMixed(fromAddr, body.message, body.group);
@@ -535,7 +590,11 @@ export class Messages {
     return m.nickname || m.nodeId.slice(0, 8);
   }
 
-  createGroup(name: string, memberIds: string[], opts: { id?: string; announceOnly?: boolean; publisher?: string } = {}): Group {
+  createGroup(
+    name: string,
+    memberIds: string[],
+    opts: { id?: string; announceOnly?: boolean; publisher?: string } = {},
+  ): Group {
     const others = [...new Set(memberIds)].filter((id) => id && id !== this.ctx.nodeId && !isGroupId(id));
     // 更新组（D451）：发布者可能第一个上线，还没人可拉 —— announceOnly 允许只有自己。
     if (!others.length && !opts.announceOnly) throw new Error("至少拉一个人");
@@ -549,7 +608,12 @@ export class Messages {
     if (opts.publisher && !opts.announceOnly) throw new Error("publisher 只对只读群（announceOnly）有意义");
     // 形状不对不能静默丢掉：只读群的 publisher 会退到 owner，建群的脚本却以为远端是发布者（评审 #7）。
     if (opts.publisher && !/^[\w-]{1,64}$/.test(opts.publisher)) throw new Error("发布者 nodeId 不合法");
-    const title = name.trim().slice(0, 64) || members.map((m) => this.nameOf(m)).slice(0, 3).join("、");
+    const title =
+      name.trim().slice(0, 64) ||
+      members
+        .map((m) => this.nameOf(m))
+        .slice(0, 3)
+        .join("、");
     const wanted = typeof opts.id === "string" ? opts.id.trim() : "";
     if (wanted && (!isGroupId(wanted) || wanted.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(wanted))) {
       throw new Error("群 id 只能是字母、数字、下划线与短横线");
@@ -567,10 +631,15 @@ export class Messages {
       at,
       ...(opts.announceOnly ? { announceOnly: true } : {}),
       // publisher 会进快照、对端 normalizeGroup 会截到 64：本机也先按同一形状收口，别让两边值不同（评审 #15）。
-    ...(opts.publisher ? { publisher: opts.publisher } : {}),
+      ...(opts.publisher ? { publisher: opts.publisher } : {}),
     };
     this.ctx.groups.put(group);
-    this.appendSys(group.id, this.me(), { op: "create", actor: this.nameOf(this.me()), name: title, names: members.slice(1).map((m) => this.nameOf(m)) }, at);
+    this.appendSys(
+      group.id,
+      this.me(),
+      { op: "create", actor: this.nameOf(this.me()), name: title, names: members.slice(1).map((m) => this.nameOf(m)) },
+      at,
+    );
     this.broadcastGroup(group);
     this.ctx.log(`建群「${title}」（${members.length} 人）`);
     return group;
@@ -604,7 +673,11 @@ export class Messages {
     const added = fresh.map((id) => this.identity(id));
     const next: Group = { ...group, members: [...group.members, ...added], v: group.v + 1, at: Date.now() };
     this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), { op: "invite", actor: this.nameOf(this.me()), names: added.map((m) => this.nameOf(m)) });
+    this.appendSys(groupId, this.me(), {
+      op: "invite",
+      actor: this.nameOf(this.me()),
+      names: added.map((m) => this.nameOf(m)),
+    });
     this.broadcastGroup(next);
     return next;
   }
@@ -670,7 +743,11 @@ export class Messages {
     }
     const next: Group = { ...group, members, publisher: this.ctx.nodeId, v: group.v + 1, at: Date.now() };
     this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), { op: "publisher", actor: this.nameOf(this.me()), name: this.nameOf(this.me()) });
+    this.appendSys(groupId, this.me(), {
+      op: "publisher",
+      actor: this.nameOf(this.me()),
+      name: this.nameOf(this.me()),
+    });
     this.broadcastGroup(next);
     return next;
   }
@@ -690,7 +767,11 @@ export class Messages {
     if (before.name !== after.name) this.appendSys(after.id, actor, { op: "rename", actor: who, name: after.name });
     // 发布者换了机器（D451）：接受，但要让组里的人看见，不能悄悄换掉。
     if (before.publisher !== after.publisher && after.publisher) {
-      this.appendSys(after.id, actor, { op: "publisher", actor: who, name: this.nameOf(this.identity(after.publisher)) });
+      this.appendSys(after.id, actor, {
+        op: "publisher",
+        actor: who,
+        name: this.nameOf(this.identity(after.publisher)),
+      });
     }
     const had = new Set(before.members.map((m) => m.nodeId));
     const has = new Set(after.members.map((m) => m.nodeId));
@@ -715,7 +796,8 @@ export class Messages {
     // 已经退掉的人不该因为别人还按旧名册发消息而继续收到。
     if (optOutIds().has(groupId)) return { status: 200, body: { ok: true, ignored: true } };
     if (group.left) return { status: 200, body: { ok: true, ignored: true } };
-    if (!group.members.some((m) => m.nodeId === claimed.nodeId)) return { status: 403, body: { error: "不是群成员", retryable: false } };
+    if (!group.members.some((m) => m.nodeId === claimed.nodeId))
+      return { status: 403, body: { error: "不是群成员", retryable: false } };
     return null;
   }
 
@@ -772,7 +854,9 @@ export class Messages {
       if (this.ctx.outbox?.has(`${entry.id}@${peerNodeId}`)) continue;
       // 入队时间必须用「现在」：outbox 按 item.at 判 24 小时过期，拿原公告时间会被立刻丢掉（评审 #3）。
       // 气泡时间仍取 payload 里的 entry.at，新成员看到的是原公告的日期。
-      this.enqueue(groupId, entry.id, "text", entry, Date.now(), [{ peerId: peerNodeId, addr: peer.addr, port: peer.port }]);
+      this.enqueue(groupId, entry.id, "text", entry, Date.now(), [
+        { peerId: peerNodeId, addr: peer.addr, port: peer.port },
+      ]);
       sentBefore.add(entry.id);
       sent++;
     }
@@ -780,7 +864,8 @@ export class Messages {
     // 只留还在名册里的人：成员来来回回会让这个 Map 只增不减（评审 #8）。
     // 删的是同一 groupId 下已不在名册里的 key，别的集群一条不动。
     const live = new Set(group.members.map((m) => `${groupId}@${m.nodeId}`));
-    for (const key of this.replayed.keys()) if (key.startsWith(`${groupId}@`) && !live.has(key)) this.replayed.delete(key);
+    for (const key of this.replayed.keys())
+      if (key.startsWith(`${groupId}@`) && !live.has(key)) this.replayed.delete(key);
     return { ok: true, sent };
   }
 
@@ -822,14 +907,27 @@ export class Messages {
       if (!covered(entry, next)) continue;
       authors.set(entry.from.nodeId, entry.from);
     }
-    if (group) for (const id of [...authors.keys()]) if (!group.members.some((m) => m.nodeId === id)) authors.delete(id);
+    if (group)
+      for (const id of [...authors.keys()]) if (!group.members.some((m) => m.nodeId === id)) authors.delete(id);
     if (!authors.size || !this.ctx.outbox) return 0;
     const at = Date.now();
     const id = uuidv7(at);
     const control = { id, at, from: this.me(), upTo: { at: next.at, id: next.id }, ...this.groupField(threadId) };
     const targets = this.memberTargets([...authors.values()]);
     if (group) this.enqueue(threadId, id, "read", control, at, targets);
-    else for (const t of targets) this.ctx.outbox.add({ id, peerId: t.peerId, addr: t.addr, port: t.port, kind: "read", payload: control, at, tries: 0, nextAt: 0 });
+    else
+      for (const t of targets)
+        this.ctx.outbox.add({
+          id,
+          peerId: t.peerId,
+          addr: t.addr,
+          port: t.port,
+          kind: "read",
+          payload: control,
+          at,
+          tries: 0,
+          nextAt: 0,
+        });
     return authors.size;
   }
 
@@ -838,7 +936,8 @@ export class Messages {
     const claimed = control?.from as PeerIdentity | undefined;
     const at = Number(control?.upTo?.at);
     const upId = String(control?.upTo?.id ?? "");
-    if (!claimed?.nodeId || !Number.isFinite(at) || !upId) return { status: 400, body: { error: "bad read", retryable: false } };
+    if (!claimed?.nodeId || !Number.isFinite(at) || !upId)
+      return { status: 400, body: { error: "bad read", retryable: false } };
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
     const where = this.controlThread(control, claimed, snap);
@@ -862,7 +961,10 @@ export class Messages {
     if (this.ctx.history.recentIds(where.thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
-    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false }));
+    this.ctx.history.append(
+      where.thread,
+      this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false }),
+    );
     return { status: 200, body: { ok: true } };
   }
 
@@ -897,12 +999,15 @@ export class Messages {
     const seq = Number(message?.seq);
     const replyTo = normalizeReplyTo(message?.replyTo);
     const priority = normPriority(message?.priority);
-    this.ctx.history.append(thread, this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
-      parts,
-      ...(Number.isFinite(seq) ? { seq } : {}),
-      ...(replyTo ? { replyTo } : {}),
-      ...(priority ? { priority } : {}),
-    }));
+    this.ctx.history.append(
+      thread,
+      this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
+        parts,
+        ...(Number.isFinite(seq) ? { seq } : {}),
+        ...(replyTo ? { replyTo } : {}),
+        ...(priority ? { priority } : {}),
+      }),
+    );
     return { status: 200, body: { ok: true, id } };
   }
 
@@ -911,7 +1016,8 @@ export class Messages {
     const text = typeof message?.text === "string" ? message.text : "";
     const claimed = message?.from as PeerIdentity | undefined;
     if (!id || !claimed?.nodeId || !text) return { status: 400, body: { error: "bad message", retryable: false } };
-    if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) return { status: 413, body: { error: "太长", retryable: false } };
+    if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES)
+      return { status: 413, body: { error: "太长", retryable: false } };
 
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
@@ -932,13 +1038,8 @@ export class Messages {
     const at = Number(message?.at) || Date.now();
     const seq = Number(message?.seq);
     const replyTo = message?.replyTo && typeof message.replyTo === "object" ? message.replyTo : undefined;
-    const announce: AnnouncePayload | null = message?.announce ? normalizeAnnounce(message.announce) : null;
-    // 对端说这是公告但形状不对：降级成普通文本是兼容老/坏客户端，但别一声不吭（评审 #12）。
-    if (message?.announce && !announce) this.ctx.log("收到的公告格式不对，已按普通文本落库");
-    const game = message?.game ? normalizeInvite(message.game) : null;
-    if (message?.game && !game) this.ctx.log("收到的斗地主邀请格式不对，已按普通文本落库");
-    const gameResult = message?.gameResult ? normalizeResult(message.gameResult) : null;
-    if (message?.gameResult && !gameResult) this.ctx.log("收到的斗地主成绩格式不对，已忽略");
+    // 公告 / 邀请卡 / 成绩条：坏形状降级成普通文本，成绩那条顺手交给 gameResultHook（D490）。
+    const extra: MessageExtras = incomingExtras(message, (m) => this.ctx.log(m), this.gameResultHook);
     // `via` 跟着消息走：对端也要能看见「这条是 agent 代发的」，不能只在自己这边挂徽章。
     this.ctx.history.append(
       thread,
@@ -949,14 +1050,12 @@ export class Messages {
         ...(replyTo ? { replyTo } : {}),
         ...(normPriority(message?.priority) ? { priority: normPriority(message?.priority) } : {}),
         ...(normTopic(message?.topic) ? { topic: normTopic(message?.topic) } : {}),
-        ...(announce ? { announce } : {}),
-        ...(game ? { game } : {}),
-        ...(gameResult ? { gameResult } : {}),
+        ...extra,
       }),
     );
-    // 成绩是本机自己那一份（D490）：落盘与展示都靠这条钩子，history 不认识游戏。
-    if (gameResult) this.gameResultHook?.(gameResult);
-    this.ctx.log(`收到 ${claimed.nickname || claimed.nodeId.slice(0, 8)} 的消息（${Buffer.byteLength(text, "utf8")} 字节）`);
+    this.ctx.log(
+      `收到 ${claimed.nickname || claimed.nodeId.slice(0, 8)} 的消息（${Buffer.byteLength(text, "utf8")} 字节）`,
+    );
     return { status: 200, body: { ok: true, id } };
   }
 
@@ -1010,7 +1109,8 @@ export class Messages {
     if (this.isRecalled(where.thread, target)) return { status: 200, body: { ok: true, dup: true } };
     // 群里只认发送者本人撤回自己的消息。
     const original = this.ctx.history.find(where.thread, target);
-    if (original && original.from.nodeId !== claimed.nodeId) return { status: 403, body: { error: "只能撤回自己发的", retryable: false } };
+    if (original && original.from.nodeId !== claimed.nodeId)
+      return { status: 403, body: { error: "只能撤回自己发的", retryable: false } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
     this.ctx.history.append(where.thread, this.entry(uuidv7(at), at, claimed, to, "recall", { ref: target }));
@@ -1024,7 +1124,8 @@ export class Messages {
     const id = String(control?.id ?? "");
     const target = String(control?.target ?? "");
     const emoji = normEmoji(control?.emoji);
-    if (!claimed?.nodeId || !id || !target || !emoji) return { status: 400, body: { error: "bad react", retryable: false } };
+    if (!claimed?.nodeId || !id || !target || !emoji)
+      return { status: 400, body: { error: "bad react", retryable: false } };
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
     const where = this.controlThread(control, claimed, snap);
@@ -1034,7 +1135,10 @@ export class Messages {
     if (this.ctx.history.recentIds(where.thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
-    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "react", { ref: target, emoji, on: control?.on !== false }));
+    this.ctx.history.append(
+      where.thread,
+      this.entry(id, at, claimed, to, "react", { ref: target, emoji, on: control?.on !== false }),
+    );
     return { status: 200, body: { ok: true } };
   }
 
@@ -1127,7 +1231,9 @@ export class Messages {
     await this.ctx.discovery.sendHello(addr, Number(claimed.port) || this.ctx.cfg.port);
     const again = this.ctx.discovery.byId(claimed.nodeId);
     if (again?.ips.includes(addr)) return null;
-    this.ctx.log(`来源 IP 漂移：${claimed.nickname ?? claimed.nodeId.slice(0, 8)} 说自己是 ${addr}，但记着 ${known.ips.join(",")}`);
+    this.ctx.log(
+      `来源 IP 漂移：${claimed.nickname ?? claimed.nodeId.slice(0, 8)} 说自己是 ${addr}，但记着 ${known.ips.join(",")}`,
+    );
     return { status: 409, body: { error: "来源 IP 对不上，重试看看", retryable: true } };
   }
 
@@ -1160,7 +1266,9 @@ export class Messages {
     }
     const tail = folded.slice(-limit);
     const shown = new Set(tail.map((view) => view.id));
-    const pinnedEarlier = folded.filter((view) => view.pinned && !shown.has(view.id)).map((view) => ({ ...view, outside: true }));
+    const pinnedEarlier = folded
+      .filter((view) => view.pinned && !shown.has(view.id))
+      .map((view) => ({ ...view, outside: true }));
     return [...pinnedEarlier, ...tail];
   }
 

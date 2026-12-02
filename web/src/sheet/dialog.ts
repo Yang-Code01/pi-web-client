@@ -308,8 +308,7 @@ export class SheetDialog {
     if (mod && this.grid?.editing && (ev.key === "b" || ev.key === "i" || ev.key === "u")) {
       ev.preventDefault();
       const cur = this.grid.activeStyle?.f;
-      const patch =
-        ev.key === "b" ? { b: !cur?.b } : ev.key === "i" ? { i: !cur?.i } : { u: !cur?.u };
+      const patch = ev.key === "b" ? { b: !cur?.b } : ev.key === "i" ? { i: !cur?.i } : { u: !cur?.u };
       this.grid.applyStyleToSelection(patch);
       this.ribbon?.update();
       return;
@@ -384,7 +383,7 @@ export class SheetDialog {
   private step(delta: number): void {
     const grid = this.grid;
     if (!grid || !this.hits.length) return;
-    this.hitAt = ((this.hitAt + delta) % this.hits.length + this.hits.length) % this.hits.length;
+    this.hitAt = (((this.hitAt + delta) % this.hits.length) + this.hits.length) % this.hits.length;
     grid.setHitAt(this.hitAt);
     this.paintFind();
   }
@@ -860,7 +859,8 @@ export class SheetDialog {
   private async resize(kind: "col" | "row", index: number, size: number): Promise<void> {
     const grid = this.grid;
     if (!grid || !this.opts.saveStruct || !grid.editing) return;
-    const op = kind === "col" ? { t: "colWidth" as const, c: index, w: size } : { t: "rowHeight" as const, r: index, h: size };
+    const op =
+      kind === "col" ? { t: "colWidth" as const, c: index, w: size } : { t: "rowHeight" as const, r: index, h: size };
     try {
       await this.opts.saveStruct(grid.activeSheet, op);
       this.status.textContent = tr("尺寸已保存");
@@ -1063,7 +1063,9 @@ export class SheetDialog {
         return;
       }
       if (code === "sheet_unsupported") {
-        this.blocked(tr("这个格式这里不支持，用本机程序打开"), [{ label: tr("用默认程序打开"), run: () => void this.opts.onOpen() }]);
+        this.blocked(tr("这个格式这里不支持，用本机程序打开"), [
+          { label: tr("用默认程序打开"), run: () => void this.opts.onOpen() },
+        ]);
         return;
       }
       this.showMessage(tr("读不了这张表：{p1}", { p1: errText(err) }));

@@ -315,7 +315,10 @@ function jsonlIn(dir: string): string[] {
 export function listSessionFiles(root: string): SessionFileMeta[] {
   let dirs: string[] = [];
   try {
-    dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() || d.isSymbolicLink()).map((d) => path.join(root, d.name));
+    dirs = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() || d.isSymbolicLink())
+      .map((d) => path.join(root, d.name));
   } catch {
     return [];
   }
@@ -347,7 +350,11 @@ export interface LoadResult {
  * budget counts text, see `stripImageData()`) and may drop the head of a huge file. The line
  * prefilter is cheap — entry ids are uuids and base64 never contains a `-`.
  */
-export async function loadEntryImage(file: string, entryId: string, index: number): Promise<{ mimeType: string; data: Buffer } | null> {
+export async function loadEntryImage(
+  file: string,
+  entryId: string,
+  index: number,
+): Promise<{ mimeType: string; data: Buffer } | null> {
   if (!entryId || !Number.isInteger(index) || index < 0) return null;
   const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
   try {

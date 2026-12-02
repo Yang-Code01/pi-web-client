@@ -13,7 +13,7 @@ function run(cmd, args, options = {}) {
       child = spawn(cmd, args, {
         env: options.env || process.env,
         windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"]
+        stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (error) {
       resolve({ code: -1, stdout: "", stderr: String(error), timedOut: false });
@@ -22,14 +22,17 @@ function run(cmd, args, options = {}) {
     let stdout = "";
     let stderr = "";
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }, options.timeout == null ? 30000 : options.timeout);
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        try {
+          child.kill();
+        } catch {
+          /* ignore */
+        }
+      },
+      options.timeout == null ? 30000 : options.timeout,
+    );
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
     });
@@ -99,9 +102,7 @@ export function createTts(options = {}) {
     if (!enabled) return { ok: false, reason: "tts disabled" };
     if (process.platform !== "win32") return { ok: false, reason: "tts only on Windows" };
     ensureDir();
-    const hash = createHash("sha1")
-      .update(`${voice}\u0000${rate}\u0000${clean}`)
-      .digest("hex");
+    const hash = createHash("sha1").update(`${voice}\u0000${rate}\u0000${clean}`).digest("hex");
     const file = path.join(dir, `${hash}.wav`);
     if (fs.existsSync(file) && fs.statSync(file).size > 44) {
       try {
@@ -122,10 +123,10 @@ export function createTts(options = {}) {
           E2E_TTS_VOICE: voice,
           E2E_TTS_RATE: String(rate),
           E2E_TTS_PATH: file,
-          E2E_TTS_TEXT: clean
+          E2E_TTS_TEXT: clean,
         },
-        timeout: timeoutMs
-      }
+        timeout: timeoutMs,
+      },
     );
     if (result.code !== 0 || !fs.existsSync(file) || fs.statSync(file).size <= 44) {
       const error = result.timedOut ? "timeout" : result.stderr.slice(-1200);
@@ -146,7 +147,7 @@ export function createTts(options = {}) {
     enabled,
     voice: voice || DEFAULT_VOICE,
     rate,
-    dir
+    dir,
   };
 }
 
@@ -154,13 +155,13 @@ export function createTts(options = {}) {
 export async function listTtsVoices() {
   if (process.platform !== "win32") return [];
   const script =
-    'Add-Type -AssemblyName System.Speech; ' +
-    '(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ' +
+    "Add-Type -AssemblyName System.Speech; " +
+    "(New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | " +
     'Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Name + "|" + $_.VoiceInfo.Culture.Name }';
   const result = await run(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-    { timeout: 15000 }
+    { timeout: 15000 },
   );
   if (result.code !== 0) return [];
   return result.stdout

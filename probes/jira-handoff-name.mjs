@@ -50,12 +50,40 @@ const check = (label, ok, detail = "") => {
 
 // ---- Jira 的假数据：两张票，只为了让票号有「前缀」可去 -------------------------
 const ISSUES = [
-  { key: "CASPH30INC-17967", summary: "探针用的第一张票", type: "Bug", priority: "High", status: "In Progress", assignee: "Probe", updated: "2026-11-17T10:00:00.000+0800" },
-  { key: "ABC_DEF-42", summary: "探针用的第二张票", type: "Task", priority: null, status: "Open", assignee: "Probe", updated: "2026-11-17T09:00:00.000+0800" },
+  {
+    key: "CASPH30INC-17967",
+    summary: "探针用的第一张票",
+    type: "Bug",
+    priority: "High",
+    status: "In Progress",
+    assignee: "Probe",
+    updated: "2026-11-17T10:00:00.000+0800",
+  },
+  {
+    key: "ABC_DEF-42",
+    summary: "探针用的第二张票",
+    type: "Task",
+    priority: null,
+    status: "Open",
+    assignee: "Probe",
+    updated: "2026-11-17T09:00:00.000+0800",
+  },
 ];
 const JIRA_ROUTES = {
-  "/api/jira/config": () => ({ configured: true, siteUrl: "https://acme.atlassian.net", email: "me@acme.dev", keyMask: "…9f2c", readonly: false }),
-  "/api/jira/me": () => ({ accountId: "acc-probe", displayName: "Probe", email: "me@acme.dev", timezone: "Asia/Shanghai", avatarUrl: "" }),
+  "/api/jira/config": () => ({
+    configured: true,
+    siteUrl: "https://acme.atlassian.net",
+    email: "me@acme.dev",
+    keyMask: "…9f2c",
+    readonly: false,
+  }),
+  "/api/jira/me": () => ({
+    accountId: "acc-probe",
+    displayName: "Probe",
+    email: "me@acme.dev",
+    timezone: "Asia/Shanghai",
+    avatarUrl: "",
+  }),
   "/api/jira/issues": () => ({ issues: ISSUES }),
   "/api/jira/projects": () => ({ projects: [{ key: "CASPH30INC", name: "CASPH30" }] }),
   "/api/jira/attachments/root": () => ({ root: null }),
@@ -64,7 +92,14 @@ const JIRA_ROUTES = {
 const child = spawn(process.execPath, [BRIDGE], {
   cwd: REPO,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_AGENT_DIR: AGENT, PI_WEB_ROOT: DIST, PI_WEB_NO_EXT: "1" },
+  env: {
+    ...process.env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_AGENT_DIR: AGENT,
+    PI_WEB_ROOT: DIST,
+    PI_WEB_NO_EXT: "1",
+  },
 });
 const bridgeLog = [];
 child.stderr.on("data", (b) => {
@@ -91,18 +126,23 @@ process.on("exit", stop);
 const railNames = (page) => page.locator(".session-card .row .name").allTextContents();
 const currentTitle = (page) => page.evaluate(() => document.querySelector(".topbar .title")?.textContent ?? "");
 const composer = (page) => page.evaluate(() => document.querySelector(".composer textarea")?.value ?? "");
-const sheetName = (page) => page.evaluate(() => document.querySelector(".sheet.new-sheet input.ns-input")?.value ?? "<无名字框>");
+const sheetName = (page) =>
+  page.evaluate(() => document.querySelector(".sheet.new-sheet input.ns-input")?.value ?? "<无名字框>");
 
 let browser;
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 20000, "healthz");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    20000,
+    "healthz",
+  );
   const passphrase = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
 
   browser = await chromium.launch();
@@ -150,9 +190,17 @@ try {
     const t0 = Date.now();
     let ok = false;
     while (Date.now() - t0 < 20000) {
-      if ((await page.locator(".composer textarea").count()) === 1) { ok = true; break; }
+      if ((await page.locator(".composer textarea").count()) === 1) {
+        ok = true;
+        break;
+      }
       await sleep(1000);
-      log("  等 composer：会话卡片", JSON.stringify(await railNames(page)), "顶层字幕", JSON.stringify((await page.evaluate(() => document.querySelector(".flash, .toast, .err")?.textContent ?? ""))));
+      log(
+        "  等 composer：会话卡片",
+        JSON.stringify(await railNames(page)),
+        "顶层字幕",
+        JSON.stringify(await page.evaluate(() => document.querySelector(".flash, .toast, .err")?.textContent ?? "")),
+      );
     }
     if (!ok) {
       log("--- bridge 日志 ---");
@@ -175,7 +223,11 @@ try {
   await submitSheet();
   const afterFirst = await railNames(page);
   log("左栏:", JSON.stringify(afterFirst), "标题:", JSON.stringify(await currentTitle(page)));
-  check("建出来的会话在左栏就叫 17967", afterFirst.some((n) => n.trim() === "17967"), JSON.stringify(afterFirst));
+  check(
+    "建出来的会话在左栏就叫 17967",
+    afterFirst.some((n) => n.trim() === "17967"),
+    JSON.stringify(afterFirst),
+  );
   check("标题栏也是 17967", (await currentTitle(page)).includes("17967"), await currentTitle(page));
   const firstComposer = await composer(page);
   check("这张票的提示词进了它的输入框", firstComposer.includes("CASPH30INC-17967"), firstComposer.slice(0, 80));
@@ -191,9 +243,21 @@ try {
   await submitSheet();
   const afterSecond = await railNames(page);
   log("左栏:", JSON.stringify(afterSecond));
-  check("建出来的会话在左栏就叫 42", afterSecond.some((n) => n.trim() === "42"), JSON.stringify(afterSecond));
-  check("先前那个 17967 还在", afterSecond.some((n) => n.trim() === "17967"), JSON.stringify(afterSecond));
-  check("第二个会话的输入框拿到的是第二张票", (await composer(page)).includes("ABC_DEF-42"), (await composer(page)).slice(0, 80));
+  check(
+    "建出来的会话在左栏就叫 42",
+    afterSecond.some((n) => n.trim() === "42"),
+    JSON.stringify(afterSecond),
+  );
+  check(
+    "先前那个 17967 还在",
+    afterSecond.some((n) => n.trim() === "17967"),
+    JSON.stringify(afterSecond),
+  );
+  check(
+    "第二个会话的输入框拿到的是第二张票",
+    (await composer(page)).includes("ABC_DEF-42"),
+    (await composer(page)).slice(0, 80),
+  );
 
   // ---- 场景 3：交接面板取消 → 再开新会话，名字框必须空
   log("== 场景 3：取消之后名字不漏 ==");

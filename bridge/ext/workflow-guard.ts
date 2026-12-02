@@ -16,7 +16,15 @@ import fs from "node:fs";
 
 export const NUDGE_TYPE = "pi-web-workflow-nudge";
 const NUDGE_STEPS = new Set(["spec", "tickets"]);
-const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "multi_edit", "create", "str_replace_editor", "apply_patch"]);
+const WRITE_TOOLS = new Set([
+  "write",
+  "edit",
+  "multiedit",
+  "multi_edit",
+  "create",
+  "str_replace_editor",
+  "apply_patch",
+]);
 
 export interface WorkflowHint {
   workflow: string;
@@ -36,7 +44,8 @@ export function readWorkflowHint(file = process.env.PI_WEB_WORKFLOW_FILE): Workf
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!raw || typeof raw !== "object") return null;
-    if (typeof raw.workflow !== "string" || typeof raw.stepId !== "string" || typeof raw.stepLabel !== "string") return null;
+    if (typeof raw.workflow !== "string" || typeof raw.stepId !== "string" || typeof raw.stepLabel !== "string")
+      return null;
     // 手改 / 损坏的文件：缺字段就补空值，别让 workflowSection 在 before_agent_start 里抛。
     const next = Array.isArray(raw.next)
       ? raw.next.filter((row: any) => row && typeof row.id === "string" && typeof row.label === "string")
@@ -62,7 +71,9 @@ export function workflowSection(hint: WorkflowHint): string {
     `工作流：${hint.workflowName}（${hint.workflow}）`,
     `进度：${hint.done}/${hint.total} 步`,
     `当前步：${hint.stepLabel}（${hint.stepId}）`,
-    ...(hint.partial ? ["注意：网页还没加载更早的对话，进度是按已加载部分估的，可能偏低；与实际不符时以用户说的为准。"] : []),
+    ...(hint.partial
+      ? ["注意：网页还没加载更早的对话，进度是按已加载部分估的，可能偏低；与实际不符时以用户说的为准。"]
+      : []),
     `这一步之后可以走：${next}`,
     "纪律：当前步没完成前，不要开始写实现代码；用户明确要求跳过时，先说明会跳过哪一步。",
     "用户说「认可」「按这个做」不等于跳过工作流：认可只表示需求方向对，下一步仍应是当前步。",
@@ -74,12 +85,17 @@ export function workflowSection(hint: WorkflowHint): string {
  * 一笔记账：哪次工具调用算「改了实现代码」。按扩展名认代码文件，不写死某个仓库的目录布局
  * （别的工程可能只有 `src/`、`lib/`、`app/`）；文档、草稿、原型、构建产物与依赖目录排除在外。
  */
-const CODE_EXT = /\.(c|cc|cpp|cs|cxx|dart|ex|exs|go|h|hpp|java|js|jsx|kt|kts|lua|m|mjs|cjs|mm|php|py|rb|rs|scala|swift|ts|tsx|mts|cts|vue|svelte|sql|sh|ps1)$/i;
-const NOT_SOURCE_DIR = /(^|\/)(docs?|\.scratch|\.pi|prototypes?|web\/prototype|dist|build|out|node_modules|vendor|\.git|target|coverage)\//i;
+const CODE_EXT =
+  /\.(c|cc|cpp|cs|cxx|dart|ex|exs|go|h|hpp|java|js|jsx|kt|kts|lua|m|mjs|cjs|mm|php|py|rb|rs|scala|swift|ts|tsx|mts|cts|vue|svelte|sql|sh|ps1)$/i;
+const NOT_SOURCE_DIR =
+  /(^|\/)(docs?|\.scratch|\.pi|prototypes?|web\/prototype|dist|build|out|node_modules|vendor|\.git|target|coverage)\//i;
 
 export function isSourcePath(raw: unknown): boolean {
   if (typeof raw !== "string" || !raw.trim()) return false;
-  const p = raw.trim().replace(/\\/g, "/").replace(/^[A-Za-z]:\//, "");
+  const p = raw
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^[A-Za-z]:\//, "");
   if (NOT_SOURCE_DIR.test(p)) return false;
   return CODE_EXT.test(p);
 }

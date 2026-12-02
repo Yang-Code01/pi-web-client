@@ -20,10 +20,7 @@ export function defaultRange(now: Date = new Date()): { start: string; end: stri
   return { start: dateKey(new Date(now.getTime() - 13 * DAY)), end: dateKey(now) };
 }
 
-export type StepState =
-  | { kind: "ended" }
-  | { kind: "pending"; role: string }
-  | { kind: "running" };
+export type StepState = { kind: "ended" } | { kind: "pending"; role: string } | { kind: "running" };
 
 /**
  * 一张申请现在走到哪了。
@@ -47,8 +44,12 @@ export function hoursText(hours: number): string {
 
 /** `2026-11-16T18:00:00` + `2026-11-16T20:30:00` → `2026-11-16 18:00 → 20:30`。 */
 export function spanText(startIso: string, endIso: string): string {
-  const day = String(startIso ?? "").replace("T", " ").slice(0, 16);
-  const tail = String(endIso ?? "").replace("T", " ").slice(11, 16);
+  const day = String(startIso ?? "")
+    .replace("T", " ")
+    .slice(0, 16);
+  const tail = String(endIso ?? "")
+    .replace("T", " ")
+    .slice(11, 16);
   return tail ? `${day} → ${tail}` : day;
 }
 
@@ -73,7 +74,6 @@ export function defaultWindow(dateKey: string): { start: string; end: string } {
   return weekday === 0 || weekday === 6 ? { start: "09:00", end: "18:00" } : { start: "18:00", end: "22:00" };
 }
 
-
 export function round1(n: number): number {
   return Math.round((Number(n) || 0) * 10) / 10;
 }
@@ -82,9 +82,10 @@ export function round1(n: number): number {
  * 加班拆成「平时 / 周末」两笔。
  * OA 只给总时长和周末时长，平时是减出来的；两天里的 0.30000000000000004 都是这么来的。
  */
-export function overtimeSplit(
-  summary: { overtime?: number; weekendOvertime?: number } | null | undefined,
-): { workday: number; weekend: number } {
+export function overtimeSplit(summary: { overtime?: number; weekendOvertime?: number } | null | undefined): {
+  workday: number;
+  weekend: number;
+} {
   const total = round1(Math.max(0, Number(summary?.overtime) || 0));
   const weekend = round1(Math.max(0, Number(summary?.weekendOvertime) || 0));
   return { workday: round1(Math.max(0, total - weekend)), weekend };

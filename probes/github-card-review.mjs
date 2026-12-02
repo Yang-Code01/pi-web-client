@@ -75,7 +75,13 @@ fs.mkdirSync(sessionDir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `看看这个 ${SAME}` }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: `看看这个 ${SAME}` }] },
+  },
   {
     type: "message",
     id: "m2",
@@ -213,7 +219,9 @@ try {
         body: "现在点开直接跳浏览器，希望也能在右栏里读。\n\n- 正文要看全\n- 评论也列出来",
         state: "open",
         stateReason: null,
-        comments: [{ author: "bob", body: "同意，顺手把页签也加上。", at: new Date(Date.now() - 10 * 60_000).toISOString() }],
+        comments: [
+          { author: "bob", body: "同意，顺手把页签也加上。", at: new Date(Date.now() - 10 * 60_000).toISOString() },
+        ],
       }),
     }),
   );
@@ -238,7 +246,12 @@ try {
             ? null
             : {
                 number,
-                title: number === 661 ? "链接卡上加一颗「代码评审」" : number === 669 ? "只写号的转述也要出卡" : "别仓的一个 PR",
+                title:
+                  number === 661
+                    ? "链接卡上加一颗「代码评审」"
+                    : number === 669
+                      ? "只写号的转述也要出卡"
+                      : "别仓的一个 PR",
                 draft: false,
                 author: "acme",
                 head: "feat/x",
@@ -281,7 +294,11 @@ try {
   check("灰掉时写明为什么（两个仓库都在 title 里）", reviewTitleOk(foreignTitle ?? ""), foreignTitle ?? "");
   const issueCard = anyCard(page, "#7");
   check("issue 卡不画这颗钮", (await issueCard.locator(".ghlink-review").count()) === 0, "");
-  check("issue 卡也不是 .ghcard（没有被拆成两块）", (await issueCard.evaluate((el) => el.closest(".ghcard") === null)) === true, "");
+  check(
+    "issue 卡也不是 .ghcard（没有被拆成两块）",
+    (await issueCard.evaluate((el) => el.closest(".ghcard") === null)) === true,
+    "",
+  );
 
   // ------------------------------------------------ 2b) 正文里只写号的 PR 也出卡
   const guessCard = page.locator(".ghlink", { hasText: "#669" }).first();
@@ -295,12 +312,23 @@ try {
   ).catch(() => {});
   const guessTitle = (await guessCard.locator(".ghlink-title").textContent()) ?? "";
   check("猜出来的卡补上了本会话仓库、真取到了标题", guessTitle.includes("只写号"), guessTitle);
-  check("猜出来的卡也是同仓，评审钮可点", (await page.locator(".ghcard", { hasText: "#669" }).locator(".ghlink-review").isDisabled()) === false, "");
+  check(
+    "猜出来的卡也是同仓，评审钮可点",
+    (await page.locator(".ghcard", { hasText: "#669" }).locator(".ghlink-review").isDisabled()) === false,
+    "",
+  );
   await sleep(800);
-  check("号对不上真 PR 的那张自己撤掉了（不留「取不到标题」的破卡）", (await page.locator(".ghlink", { hasText: "#424242" }).count()) === 0, "");
+  check(
+    "号对不上真 PR 的那张自己撤掉了（不留「取不到标题」的破卡）",
+    (await page.locator(".ghlink", { hasText: "#424242" }).count()) === 0,
+    "",
+  );
 
   // ------------------------------------------------ 3) 主区照旧开 GitHub 面板
-  await page.locator(".ghp").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+  await page
+    .locator(".ghp")
+    .waitFor({ state: "detached", timeout: 5000 })
+    .catch(() => {});
   check("点之前 GitHub 面板没开着", (await page.locator(".ghp").count()) === 0, "");
   await cardWith(page, "#661").locator(".ghlink").click();
   await page.locator(".ghp").waitFor({ timeout: 15000 });
@@ -337,12 +365,19 @@ try {
   const before = await tab.getAttribute("aria-selected");
   await foreignBtn.evaluate((el) => el.click());
   await sleep(300);
-  check("点灰钮什么都不发生", (await tab.getAttribute("aria-selected")) === before && (await page.locator(".ghp").count()) === 0, "");
+  check(
+    "点灰钮什么都不发生",
+    (await tab.getAttribute("aria-selected")) === before && (await page.locator(".ghp").count()) === 0,
+    "",
+  );
 
   // ------------------------------------------------ 5b) issue 卡：点开在右栏预览（#769）
   await until(async () => (await issueCard.locator(".gh-label").count()) >= 2, 15000, "issue card labels");
   check("issue 卡补上了真标签（不是只有仓库名）", (await issueCard.locator(".gh-label").count()) >= 2, "");
-  const chipBg = await issueCard.locator(".gh-label").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  const chipBg = await issueCard
+    .locator(".gh-label")
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
   check("标签用的是 GitHub 的色卡当底", chipBg !== "rgba(0, 0, 0, 0)", chipBg);
 
   const usersBefore = await page.locator(".msg.user").count();
@@ -351,7 +386,11 @@ try {
   await page.locator(".ghp").waitFor({ timeout: 15000 });
   check("点 issue 卡开的是右栏面板，没有新开浏览器标签", context.pages().length === pagesBefore, "");
   await page.locator(".ghp .ghp-doc-title").waitFor({ timeout: 15000 });
-  check("详情标题是 issue 的真标题", ((await page.locator(".ghp .ghp-doc-title").textContent()) ?? "").includes("点开预览"), "");
+  check(
+    "详情标题是 issue 的真标题",
+    ((await page.locator(".ghp .ghp-doc-title").textContent()) ?? "").includes("点开预览"),
+    "",
+  );
   const kicker = (await page.locator(".ghp .ghp-kicker").textContent()) ?? "";
   check("kicker 写清号与状态", kicker.includes("#7") && kicker.includes("打开"), kicker);
   check("评论列出来了", (await page.locator(".ghp .ghp-post").count()) === 1, "");
@@ -366,7 +405,11 @@ try {
 
   await page.locator(".ghp .ghp-merge").click();
   const draft = await page.locator(".composer-input textarea").first().inputValue();
-  check("「交给当前会话」把 issue URL 填进输入框", draft.includes("https://github.com/acme/widgets/issues/7"), draft.slice(0, 100));
+  check(
+    "「交给当前会话」把 issue URL 填进输入框",
+    draft.includes("https://github.com/acme/widgets/issues/7"),
+    draft.slice(0, 100),
+  );
   check("点了交接也没有替用户发消息", (await page.locator(".msg.user").count()) === usersBefore, "");
 
   await page.locator(".ghp .ghp-back").click();
@@ -378,13 +421,21 @@ try {
     bar: document.querySelector(".ghp .ghp-tabs")?.getAttribute("role"),
     tabs: [...document.querySelectorAll(".ghp .ghp-tab")].map((b) => b.getAttribute("role")),
   }));
-  check("页签是一组 tab（role=tablist + role=tab）", tabRoles.bar === "tablist" && tabRoles.tabs.every((r) => r === "tab"), JSON.stringify(tabRoles));
+  check(
+    "页签是一组 tab（role=tablist + role=tab）",
+    tabRoles.bar === "tablist" && tabRoles.tabs.every((r) => r === "tab"),
+    JSON.stringify(tabRoles),
+  );
   check("页签记住了 issue", (await page.evaluate(() => localStorage.getItem("pi.ghpTab"))) === "issues", "");
   // 列表是重读回来的（back 会等一次 /api/github/issues）：等到行真的画出来再断言，不是当场数。
   await until(async () => (await page.locator(".ghp .ghp-row").count()) === 1, 10000, "issue rows").catch(() => {});
   check("issue 列表有行（读的是 /api/github/issues）", (await page.locator(".ghp .ghp-row").count()) === 1, "");
   const panelBox = await page.locator(".ghp").boundingBox();
-  check("面板在视口里（底部没被推出屏幕）", panelBox !== null && panelBox.y + panelBox.height <= 900, panelBox ? String(Math.round(panelBox.y + panelBox.height)) : "");
+  check(
+    "面板在视口里（底部没被推出屏幕）",
+    panelBox !== null && panelBox.y + panelBox.height <= 900,
+    panelBox ? String(Math.round(panelBox.y + panelBox.height)) : "",
+  );
   await page.screenshot({ path: path.join(SHOTS, "github-issue-preview.png") }).catch(() => {});
   await page.locator(".ghp .ghp-close").click();
   await page.locator(".ghp").waitFor({ state: "detached", timeout: 8000 });
@@ -396,8 +447,10 @@ try {
     await nav.waitFor({ timeout: 10000 });
     await nav.click();
   };
-  const autoRow = () => page.locator(".settings-row", { hasText: "建完 PR 自动打开面板" }).locator("input[type=checkbox]");
-  const cardsRow = () => page.locator(".settings-row", { hasText: "GitHub 链接变卡片" }).locator("input[type=checkbox]");
+  const autoRow = () =>
+    page.locator(".settings-row", { hasText: "建完 PR 自动打开面板" }).locator("input[type=checkbox]");
+  const cardsRow = () =>
+    page.locator(".settings-row", { hasText: "GitHub 链接变卡片" }).locator("input[type=checkbox]");
 
   await openSettings();
   await autoRow().waitFor({ timeout: 8000 });

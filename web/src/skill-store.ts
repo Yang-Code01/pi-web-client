@@ -31,7 +31,8 @@ export class SkillStore {
   /** D126 技能商店: the search tab, the 已安装 list, the 「按地址」 box, and the ops in flight. */
   private skillTab: "store" | "installed" = "store";
 
-  private skillStore: { query: string; limit: number; items: SkillStoreItem[] | null; error?: string; note?: string } = { query: "", limit: 20, items: null };
+  private skillStore: { query: string; limit: number; items: SkillStoreItem[] | null; error?: string; note?: string } =
+    { query: "", limit: 20, items: null };
 
   private skillInv: InstalledSkill[] | null = null;
 
@@ -39,7 +40,15 @@ export class SkillStore {
 
   private skillScope: "global" | "project" = "global";
 
-  private skillSource: { input: string; label: string; kind: "repo" | "local" | null; items: SkillSourceItem[] | null; loading: boolean; open: boolean; error?: string } = { input: "", label: "", kind: null, items: null, loading: false, open: false };
+  private skillSource: {
+    input: string;
+    label: string;
+    kind: "repo" | "local" | null;
+    items: SkillSourceItem[] | null;
+    loading: boolean;
+    open: boolean;
+    error?: string;
+  } = { input: "", label: "", kind: null, items: null, loading: false, open: false };
 
   private skillOps = new Map<string, { key: string; running: string }>();
 
@@ -93,7 +102,10 @@ export class SkillStore {
     if (!host) return;
     const body = host.parentElement;
     const top = body?.scrollTop ?? 0;
-    const focused = document.activeElement instanceof HTMLInputElement && host.contains(document.activeElement) ? document.activeElement.placeholder : null;
+    const focused =
+      document.activeElement instanceof HTMLInputElement && host.contains(document.activeElement)
+        ? document.activeElement.placeholder
+        : null;
     const caret = focused ? (document.activeElement as HTMLInputElement).selectionStart : null;
     this.paintSkillSheet(host);
     if (body) body.scrollTop = top;
@@ -119,7 +131,13 @@ export class SkillStore {
     const reqId = `sk_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     this.skillOps.set(reqId, { key, running: tr("安装中…") });
     this.host.act(() => {
-      this.host.send({ type: "skill.install", reqId, scope: this.skillScope === "project" ? "project" : "user", ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}), ...req });
+      this.host.send({
+        type: "skill.install",
+        reqId,
+        scope: this.skillScope === "project" ? "project" : "user",
+        ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}),
+        ...req,
+      });
       this.paintSkillIfOpen();
     });
   }
@@ -172,7 +190,10 @@ export class SkillStore {
       tabs.append(b);
     }
     host.append(tabs);
-    if (this.host.me.public) host.append(el("div", "takeover warn", tr("通过公网访问：这里只能查看，安装 / 卸载 / 更新 / 启停请在本机或局域网操作。")));
+    if (this.host.me.public)
+      host.append(
+        el("div", "takeover warn", tr("通过公网访问：这里只能查看，安装 / 卸载 / 更新 / 启停请在本机或局域网操作。")),
+      );
     if (this.skillDirty) {
       const bar = el("div", "takeover ext-reload");
       bar.append(el("span", "", tr("改动要「重新加载」后，正在运行的会话才看得到（新开的会话直接生效）。")));
@@ -235,7 +256,15 @@ export class SkillStore {
       chips.append(b);
     }
     host.append(chips);
-    host.append(el("div", "settings-hint", tr("来源是 skills.sh（社区技能目录，按安装次数排序）；每条技能的说明读自它仓库里的 SKILL.md。装进来的技能落在上面选的位置，pi 启动时自动发现。")));
+    host.append(
+      el(
+        "div",
+        "settings-hint",
+        tr(
+          "来源是 skills.sh（社区技能目录，按安装次数排序）；每条技能的说明读自它仓库里的 SKILL.md。装进来的技能落在上面选的位置，pi 启动时自动发现。",
+        ),
+      ),
+    );
     if (store.note) host.append(el("div", "settings-hint", store.note));
     if (!store.query) host.append(el("div", "empty", tr("输入至少 2 个字再搜。")));
     else if (store.error) host.append(el("div", "empty", store.error));
@@ -248,9 +277,16 @@ export class SkillStore {
     (store.items ?? []).forEach((item, i) => {
       const row = el("div", "login-row");
       const name = el("div", "login-name");
-      name.append(el("span", "ext-rank", `${i + 1}`), el("span", "", item.name), el("span", "settings-hint", ` ${item.source}`));
+      name.append(
+        el("span", "ext-rank", `${i + 1}`),
+        el("span", "", item.name),
+        el("span", "settings-hint", ` ${item.source}`),
+      );
       name.title = item.id;
-      row.append(name, el("span", "login-status", item.installs ? tr("{p1} 次安装", { p1: fmtNum(item.installs) }) : ""));
+      row.append(
+        name,
+        el("span", "login-status", item.installs ? tr("{p1} 次安装", { p1: fmtNum(item.installs) }) : ""),
+      );
       const acts = el("div", "login-acts");
       if (item.description) acts.append(el("span", "settings-hint ext-desc", item.description));
       else if (item.note) acts.append(el("span", "settings-hint", tr("说明没查到：{p1}", { p1: item.note })));
@@ -267,7 +303,8 @@ export class SkillStore {
         const label = this.skillOpLabel(key);
         const b = el("button", "btn primary", label ?? this.skillInstallLabel()) as HTMLButtonElement;
         b.disabled = ro || Boolean(label);
-        b.onclick = () => this.skillInstall({ source: item.source, dir: item.dir, skillId: item.name, name: item.name }, key);
+        b.onclick = () =>
+          this.skillInstall({ source: item.source, dir: item.dir, skillId: item.name, name: item.name }, key);
         acts.append(b);
       }
       row.append(acts);
@@ -327,7 +364,9 @@ export class SkillStore {
     if (this.skillSource.error) grid.append(el("div", "login-result bad", this.skillSource.error));
     const items = this.skillSource.items ?? [];
     if (items.length) {
-      grid.append(el("div", "settings-hint", tr("来自 {p1}（{p2} 个技能）：", { p1: this.skillSource.label, p2: items.length })));
+      grid.append(
+        el("div", "settings-hint", tr("来自 {p1}（{p2} 个技能）：", { p1: this.skillSource.label, p2: items.length })),
+      );
       const list = el("div", "login-list");
       for (const item of items) {
         const line = el("div", "login-row");
@@ -340,7 +379,10 @@ export class SkillStore {
         const b = el("button", "btn primary", label ?? this.skillInstallLabel()) as HTMLButtonElement;
         b.disabled = ro || Boolean(label);
         b.onclick = () =>
-          this.skillInstall(item.local ? { local: item.path } : { source: this.skillSource.label, dir: item.path, name: item.name }, key);
+          this.skillInstall(
+            item.local ? { local: item.path } : { source: this.skillSource.label, dir: item.path, name: item.name },
+            key,
+          );
         acts.append(b);
         line.append(acts);
         list.append(line);
@@ -353,7 +395,13 @@ export class SkillStore {
 
   private paintSkillInstalled(host: HTMLElement): void {
     const top = el("div", "settings-foot");
-    top.append(el("span", "settings-hint", tr("扫描的是本机技能目录（和 pi 启动时读的是同一批）。用户技能可以卸载，项目技能跟着仓库走。")));
+    top.append(
+      el(
+        "span",
+        "settings-hint",
+        tr("扫描的是本机技能目录（和 pi 启动时读的是同一批）。用户技能可以卸载，项目技能跟着仓库走。"),
+      ),
+    );
     top.append(el("span", "spacer"));
     const refresh = el("button", "btn ghost", tr("刷新")) as HTMLButtonElement;
     refresh.onclick = () => {
@@ -402,7 +450,11 @@ export class SkillStore {
           const key = `remove:${entry.path}`;
           const label = this.skillOpLabel(key);
           const armed = this.skillArm?.key === key && Date.now() < this.skillArm.until;
-          const b = el("button", `btn${armed ? " danger" : ""}`, label ?? (armed ? tr("确认卸载？") : tr("卸载"))) as HTMLButtonElement;
+          const b = el(
+            "button",
+            `btn${armed ? " danger" : ""}`,
+            label ?? (armed ? tr("确认卸载？") : tr("卸载")),
+          ) as HTMLButtonElement;
           b.disabled = ro || Boolean(label);
           b.onclick = () => this.skillRemove(entry);
           acts.append(b);

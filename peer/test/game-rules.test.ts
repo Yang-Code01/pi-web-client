@@ -125,8 +125,16 @@ test("比大小：顺子/连对/飞机要张数相同才比", () => {
   assert.equal(beats(must(make(4, 5, 6, 7, 8)), must(make(3, 4, 5, 6, 7))), true);
   assert.equal(beats(must(make(4, 5, 6, 7, 8, 9)), must(make(3, 4, 5, 6, 7))), false, "6 张顺子压不了 5 张顺子");
   assert.equal(beats(must(make(4, 4, 5, 5, 6, 6)), must(make(3, 3, 4, 4, 5, 5))), true);
-  assert.equal(beats(must(make(5, 5, 5, 6, 6, 6, 9, 9)), must(make(3, 3, 3, 4, 4, 4, 7, 8))), true, "飞机带单比主体点数");
-  assert.equal(beats(must(make(3, 3, 3, 4, 4, 4, 9, 9)), must(make(3, 3, 3, 4, 4, 4, 7, 8))), false, "一样的飞机压不住");
+  assert.equal(
+    beats(must(make(5, 5, 5, 6, 6, 6, 9, 9)), must(make(3, 3, 3, 4, 4, 4, 7, 8))),
+    true,
+    "飞机带单比主体点数",
+  );
+  assert.equal(
+    beats(must(make(3, 3, 3, 4, 4, 4, 9, 9)), must(make(3, 3, 3, 4, 4, 4, 7, 8))),
+    false,
+    "一样的飞机压不住",
+  );
 });
 
 test("比大小有传递性：单张 5 < 6 < 7，三带一 < 炸弹 < 王炸", () => {

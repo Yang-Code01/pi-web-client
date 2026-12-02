@@ -114,7 +114,10 @@ export class RichEditor {
     while (walker.nextNode()) texts.push(walker.currentNode as Text);
     const token = /\[\[peer-file:(s\d+)\]\]/g;
     for (const text of texts) {
-      if (!token.test(text.data)) { token.lastIndex = 0; continue; }
+      if (!token.test(text.data)) {
+        token.lastIndex = 0;
+        continue;
+      }
       token.lastIndex = 0;
       const fragment = document.createDocumentFragment();
       let last = 0;
@@ -550,7 +553,12 @@ export class RichEditor {
     bar.classList.add("tb");
     bar.replaceChildren();
     const keep = (id: string): boolean => !this.tools || this.tools.has(id);
-    const btn = (faceValue: IconName | string, title: string, run: (el: HTMLElement) => void, cls = ""): HTMLElement => {
+    const btn = (
+      faceValue: IconName | string,
+      title: string,
+      run: (el: HTMLElement) => void,
+      cls = "",
+    ): HTMLElement => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = `tb-btn${cls ? ` ${cls}` : ""}`;
@@ -575,21 +583,57 @@ export class RichEditor {
       if (parts.length && parts[parts.length - 1] !== "sep") parts.push("sep");
     };
 
-    add("b", btn("B", tr("粗体（Ctrl+B）"), () => this.exec("bold"), "tb-b"));
-    add("i", btn("I", tr("斜体"), () => this.exec("italic"), "tb-i"));
-    add("u", btn("U", tr("下划线"), () => this.exec("underline"), "tb-u"));
-    add("s", btn("S", tr("删除线"), () => this.exec("strikeThrough"), "tb-s"));
+    add(
+      "b",
+      btn("B", tr("粗体（Ctrl+B）"), () => this.exec("bold"), "tb-b"),
+    );
+    add(
+      "i",
+      btn("I", tr("斜体"), () => this.exec("italic"), "tb-i"),
+    );
+    add(
+      "u",
+      btn("U", tr("下划线"), () => this.exec("underline"), "tb-u"),
+    );
+    add(
+      "s",
+      btn("S", tr("删除线"), () => this.exec("strikeThrough"), "tb-s"),
+    );
     gap();
-    add("size", btn("A", tr("字号"), (el) => this.openSize(el)));
-    add("color", btn("palette", tr("文字颜色 / 底色"), (el) => this.openColor(el)));
+    add(
+      "size",
+      btn("A", tr("字号"), (el) => this.openSize(el)),
+    );
+    add(
+      "color",
+      btn("palette", tr("文字颜色 / 底色"), (el) => this.openColor(el)),
+    );
     gap();
-    add("ul", btn("•", tr("符号列表"), () => this.exec("insertUnorderedList"), "tb-wide"));
-    add("ol", btn("1.", tr("编号列表"), () => this.exec("insertOrderedList"), "tb-wide"));
+    add(
+      "ul",
+      btn("•", tr("符号列表"), () => this.exec("insertUnorderedList"), "tb-wide"),
+    );
+    add(
+      "ol",
+      btn("1.", tr("编号列表"), () => this.exec("insertOrderedList"), "tb-wide"),
+    );
     gap();
-    add("code", btn("</>", tr("代码块（整行输入 ``` 也行）"), () => this.makeCode()));
-    add("table", btn("▦", tr("插入表格"), () => this.insertHtml(this.tableHtml()), "tb-wide"));
-    add("hr", btn("—", tr("分隔线"), () => this.exec("insertHorizontalRule"), "tb-wide"));
-    add("quote", btn("❝", tr("引用"), () => this.toggleBlock("blockquote"), "tb-wide"));
+    add(
+      "code",
+      btn("</>", tr("代码块（整行输入 ``` 也行）"), () => this.makeCode()),
+    );
+    add(
+      "table",
+      btn("▦", tr("插入表格"), () => this.insertHtml(this.tableHtml()), "tb-wide"),
+    );
+    add(
+      "hr",
+      btn("—", tr("分隔线"), () => this.exec("insertHorizontalRule"), "tb-wide"),
+    );
+    add(
+      "quote",
+      btn("❝", tr("引用"), () => this.toggleBlock("blockquote"), "tb-wide"),
+    );
 
     const grow = document.createElement("div");
     grow.className = "grow";
@@ -714,7 +758,6 @@ export class RichEditor {
   }
 }
 
-
 /** 纯文本 → 段落；每行一个 `<p>`（编辑器里直接粘日志用）。 */
 function escapeLines(text: string): string {
   return textToRich(text);
@@ -735,7 +778,8 @@ function textOffset(block: Element, node: Node, offset: number): number | null {
   }
   if (node === block) {
     let total = 0;
-    for (let i = 0; i < offset && i < block.childNodes.length; i++) total += block.childNodes[i].textContent?.length ?? 0;
+    for (let i = 0; i < offset && i < block.childNodes.length; i++)
+      total += block.childNodes[i].textContent?.length ?? 0;
     return total;
   }
   return null;

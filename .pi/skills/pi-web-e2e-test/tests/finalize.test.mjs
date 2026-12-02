@@ -8,7 +8,7 @@ const identityMap = { map: (t) => t };
 test("buildStepCues: one cue per step, ending before the next step", () => {
   const steps = [
     { t: 0, title: "打开菜单", say: "点菜单", audioDuration: 1 },
-    { t: 2, title: "选择名称", say: "选名称", audioDuration: 1 }
+    { t: 2, title: "选择名称", say: "选名称", audioDuration: 1 },
   ];
   const cues = buildStepCues(steps, identityMap, 6);
   assert.equal(cues.length, 2);
@@ -20,20 +20,13 @@ test("buildStepCues: one cue per step, ending before the next step", () => {
 });
 
 test("buildStepCues: title and say are not duplicated", () => {
-  const cues = buildStepCues(
-    [{ t: 0, title: "同一条", say: "同一条", audioDuration: 1 }],
-    identityMap,
-    4
-  );
+  const cues = buildStepCues([{ t: 0, title: "同一条", say: "同一条", audioDuration: 1 }], identityMap, 4);
   assert.equal(cues[0].text, "同一条");
 });
 
 test("buildStepCues: skips steps past the end and handles no steps", () => {
   assert.deepEqual(buildStepCues([], identityMap, 4), []);
-  assert.deepEqual(
-    buildStepCues([{ t: 5, title: "late", audioDuration: 1 }], identityMap, 4),
-    []
-  );
+  assert.deepEqual(buildStepCues([{ t: 5, title: "late", audioDuration: 1 }], identityMap, 4), []);
 });
 
 test("buildStepCues: uses the final time map for slow segments", () => {
@@ -42,15 +35,15 @@ test("buildStepCues: uses the final time map for slow segments", () => {
       if (t <= 1) return t;
       if (t <= 2) return 1 + (t - 1) * 2;
       return 3 + (t - 2);
-    }
+    },
   };
   const cues = buildStepCues(
     [
       { t: 1.5, title: "现象", say: "看这里", audioDuration: 1 },
-      { t: 3, title: "结束", audioDuration: 1 }
+      { t: 3, title: "结束", audioDuration: 1 },
     ],
     timeMap,
-    5
+    5,
   );
   assert.equal(cues[0].start, 2);
   assert.equal(cues[0].end, 3.95);
@@ -88,7 +81,7 @@ test("mergeCases: pairs before/after by id and keeps step metadata", () => {
         tFinalEnd: 4,
         steps: [{ title: "b1", tFinal: 2 }],
         asserts: [{ desc: "x", pass: false }],
-        errors: []
+        errors: [],
       },
       {
         id: "a",
@@ -98,9 +91,9 @@ test("mergeCases: pairs before/after by id and keeps step metadata", () => {
         tFinalEnd: 2,
         steps: [],
         asserts: [],
-        errors: []
-      }
-    ]
+        errors: [],
+      },
+    ],
   };
   const after = {
     side: "after",
@@ -113,7 +106,7 @@ test("mergeCases: pairs before/after by id and keeps step metadata", () => {
         tFinalEnd: 2,
         steps: [],
         asserts: [],
-        errors: []
+        errors: [],
       },
       {
         id: "b",
@@ -123,17 +116,17 @@ test("mergeCases: pairs before/after by id and keeps step metadata", () => {
         tFinalEnd: 4,
         steps: [{ title: "b1", tFinal: 2 }],
         asserts: [],
-        errors: []
-      }
-    ]
+        errors: [],
+      },
+    ],
   };
   const merged = mergeCases([before, after]);
   assert.deepEqual(
     merged.map((item) => [item.id, item.verdict]),
     [
       ["a", "pass"],
-      ["b", "fixed"]
-    ]
+      ["b", "fixed"],
+    ],
   );
   assert.equal(merged[1].before.steps[0].title, "b1");
   assert.equal(merged[1].after.status, "pass");
@@ -141,9 +134,7 @@ test("mergeCases: pairs before/after by id and keeps step metadata", () => {
 });
 
 test("mergeCases: missing side is represented, not dropped", () => {
-  const merged = mergeCases([
-    { side: "after", cases: [{ id: "new", status: "pass", tFinalStart: 0, tFinalEnd: 2 }] }
-  ]);
+  const merged = mergeCases([{ side: "after", cases: [{ id: "new", status: "pass", tFinalStart: 0, tFinalEnd: 2 }] }]);
   assert.equal(merged.length, 1);
   assert.equal(merged[0].verdict, "missing-before");
   assert.equal(merged[0].before, null);

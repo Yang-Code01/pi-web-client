@@ -43,7 +43,13 @@ fs.mkdirSync(dir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "文件搜索验证" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "文件搜索验证" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "文件搜索" },
 ];
 fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -140,7 +146,10 @@ try {
   // ---- 0. Everything 默认画在顶栏（D332，2026-11-19 与文件管理器对调）：不用先去设置里点亮
   const fsearchBtn = page.locator('.topbar .icon-btn[data-act="filesearch"]');
   await until(async () => fsearchBtn.isVisible(), 8000, "Everything 默认出现在顶栏");
-  assert((await page.locator('.topbar .icon-btn[data-act="files"]').isVisible()) === false, "文件管理器应默认不画在顶栏（D332）");
+  assert(
+    (await page.locator('.topbar .icon-btn[data-act="files"]').isVisible()) === false,
+    "文件管理器应默认不画在顶栏（D332）",
+  );
   log("0 文件管理器默认不画、Everything 默认就在顶栏");
 
   // ---- 1. 顶栏入口 → 面板打开，索引就绪
@@ -148,7 +157,7 @@ try {
   await until(async () => (await btn.count()) > 0, 10000, "顶部「Everything」按钮");
   await btn.first().click();
   await page.locator(".fse-back .fse-console").waitFor({ timeout: 10000 });
-  await page.locator(".fse-back .sys-badge[data-state=\"ready\"]").waitFor({ timeout: 30000 });
+  await page.locator('.fse-back .sys-badge[data-state="ready"]').waitFor({ timeout: 30000 });
   await until(async () => (await page.locator(".fse-body .fse-row").count()) >= 3, 15000, "打开即列出");
   const count = await page.locator(".fse-back .sys-foot__meta").textContent();
   log("1 面板打开，状态行：", count.trim());
@@ -190,7 +199,13 @@ try {
       return acts.left < time.right - 0.5;
     }),
   );
-  assert(!overlap.some(Boolean), `行尾动作压到了修改时间（重叠行：${overlap.map((v, i) => (v ? i : -1)).filter((i) => i >= 0).join(",")}）`);
+  assert(
+    !overlap.some(Boolean),
+    `行尾动作压到了修改时间（重叠行：${overlap
+      .map((v, i) => (v ? i : -1))
+      .filter((i) => i >= 0)
+      .join(",")}）`,
+  );
   log("2b 行尾动作：", [...new Set(actLabels)].join(" / "), "| 徽章", kinds.join(","));
 
   // ---- 2c. 目录行：引用 / 打开目录（应用内文件管理器） / 位置（本机系统文件管理器）
@@ -199,7 +214,10 @@ try {
   const dirActs = await page.$$eval(".fse-row .fse-acts .fse-act", (els) => els.map((e) => e.textContent.trim()));
   assert(dirActs.join("/") === "引用/打开目录/位置", `目录行应是 引用/打开目录/位置（实际 ${dirActs.join("/")}）`);
   const dirRevealTitle = await page.locator(".fse-row .fse-acts .fse-act").last().getAttribute("title");
-  assert(dirRevealTitle && dirRevealTitle.includes("文件管理器"), `目录「位置」的 title 没写清去哪（${dirRevealTitle}）`);
+  assert(
+    dirRevealTitle && dirRevealTitle.includes("文件管理器"),
+    `目录「位置」的 title 没写清去哪（${dirRevealTitle}）`,
+  );
   // 目录行三颗按钮也不许压到「修改时间」列。
   const dirOverlap = await page.$$eval(".fse-row", (rows) =>
     rows.map((row) => {
@@ -228,10 +246,15 @@ try {
   assert(narrow.length > 0, "窄版应该还有行");
   assert(!hiddenCols, "窄版应藏掉「位置」列");
   assert(!narrow.some((r) => r.overlap), "窄版名称与行尾动作重叠了");
-  assert(narrow.every((r) => r.badge), "窄版类型徽章应该还在");
+  assert(
+    narrow.every((r) => r.badge),
+    "窄版类型徽章应该还在",
+  );
   // 窄版藏掉的是列表里的两列，表头不能跟着藏 —— 藏了之后「大小 / 修改时间」再也点不到，
   // 而默认排序就是修改时间（评审提的回归）。窄版表头是一条三颗按钮的排序条。
-  const narrowHeads = await page.locator(".fse-headrow .fse-hbtn").evaluateAll((els) => els.filter((e) => e.offsetParent !== null).length);
+  const narrowHeads = await page
+    .locator(".fse-headrow .fse-hbtn")
+    .evaluateAll((els) => els.filter((e) => e.offsetParent !== null).length);
   assert(narrowHeads === 3, `窄版表头应仍有三颗排序按钮（实际 ${narrowHeads}）`);
   await page.screenshot({ path: path.join(OUT, "2d-narrow.png"), animations: "disabled" });
   log("2d 窄版：名称与行尾动作不重叠，徽章仍在");
@@ -255,13 +278,29 @@ try {
   );
   const sortable = headInfo.filter((h) => h.sort);
   assert(sortable.length === 3, `表头应有三颗排序按钮（实际 ${sortable.length}）`);
-  assert(sortable.map((h) => h.sort).join(",") === "name,size,mtime", `三列顺序不对：${sortable.map((h) => h.sort).join(",")}`);
-  assert(sortable.every((h) => h.icon), `没选中的列也应常驻 ⇅（实际 ${JSON.stringify(sortable)}）`);
-  assert(headInfo.some((h) => !h.sort && h.label === "位置"), "位置列应仍是纯文字");
-  assert((await page.locator('.fse-headrow .fse-hbtn[data-sort="pos"]').count()) === 0, "位置列不该是按钮（没有 path 索引）");
+  assert(
+    sortable.map((h) => h.sort).join(",") === "name,size,mtime",
+    `三列顺序不对：${sortable.map((h) => h.sort).join(",")}`,
+  );
+  assert(
+    sortable.every((h) => h.icon),
+    `没选中的列也应常驻 ⇅（实际 ${JSON.stringify(sortable)}）`,
+  );
+  assert(
+    headInfo.some((h) => !h.sort && h.label === "位置"),
+    "位置列应仍是纯文字",
+  );
+  assert(
+    (await page.locator('.fse-headrow .fse-hbtn[data-sort="pos"]').count()) === 0,
+    "位置列不该是按钮（没有 path 索引）",
+  );
   // 从没选过时 = 修改时间 ↓（最新改动的在上）
-  assert(sortable.find((h) => h.sort === "mtime").aria === "descending", `默认应按修改时间倒序（实际 ${JSON.stringify(sortable)}）`);
-  const cellAria = (col) => page.locator(`.fse-headrow [role='columnheader']:has(button[data-sort="${col}"])`).getAttribute("aria-sort");
+  assert(
+    sortable.find((h) => h.sort === "mtime").aria === "descending",
+    `默认应按修改时间倒序（实际 ${JSON.stringify(sortable)}）`,
+  );
+  const cellAria = (col) =>
+    page.locator(`.fse-headrow [role='columnheader']:has(button[data-sort="${col}"])`).getAttribute("aria-sort");
   const firstRowName = async () => (await page.locator(".fse-body .fse-row .fse-label").first().textContent()).trim();
   const lastRowName = async () => (await page.locator(".fse-body .fse-row .fse-label").last().textContent()).trim();
   await page.locator('.fse-hbtn[data-sort="size"]').click();
@@ -279,7 +318,11 @@ try {
 
   // ---- 3. 点一行 → 引用到输入框（路径进 composer）
   await page.locator(".fse-input").fill("quarterly");
-  await until(async () => (await page.locator(".fse-row", { hasText: "quarterly-report.md" }).count()) === 1, 15000, "quarterly 行");
+  await until(
+    async () => (await page.locator(".fse-row", { hasText: "quarterly-report.md" }).count()) === 1,
+    15000,
+    "quarterly 行",
+  );
   await page.locator(".fse-row", { hasText: "quarterly-report.md" }).first().click();
   await sleep(400);
   const composer = await page.locator(".composer-input textarea").first().inputValue();
@@ -294,7 +337,11 @@ try {
   await page.locator(".fse-back .fse-console").waitFor({ timeout: 10000 });
   const remembered = await page.locator(".fse-input").inputValue();
   assert(remembered === "quarterly", `重开面板应记住上次搜索词 "quarterly"（实际「${remembered}」）`);
-  await until(async () => (await page.locator(".fse-row", { hasText: "quarterly-report.md" }).count()) === 1, 15000, "记忆词自动搜出结果");
+  await until(
+    async () => (await page.locator(".fse-row", { hasText: "quarterly-report.md" }).count()) === 1,
+    15000,
+    "记忆词自动搜出结果",
+  );
   await page.locator(".fse-input").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Control+Enter");
@@ -327,7 +374,11 @@ try {
   await page.locator(".fse-row .fse-act", { hasText: "打开目录" }).first().click();
   // app.ts 里的 openDir 是故意的：文件管理器压在搜索面板**之上**，搜索面板留着当「← / Esc 回退」。
   // 所以这里等项目录真的进到那一层，而不是等搜索面板消失（那条断言跟实现对不上，主检出上也跑不过）。
-  await until(async () => (await page.locator(".viewer").filter({ hasText: "subfolder" }).count()) > 0, 15000, "文件管理器落在 subfolder");
+  await until(
+    async () => (await page.locator(".viewer").filter({ hasText: "subfolder" }).count()) > 0,
+    15000,
+    "文件管理器落在 subfolder",
+  );
   const shown = await page.locator(".viewer").first().innerText();
   assert(shown.includes("subfolder"), `文件管理器应落在 subfolder 这一层（实际：${shown.slice(0, 200)}）`);
   log("5 刷新记忆 + 目录 → 打开目录 ok");

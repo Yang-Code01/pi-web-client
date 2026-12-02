@@ -1,0 +1,24 @@
+# 依赖与产物
+**/node_modules/
+**/dist/
+package-lock.json
+**/package-lock.json
+
+# 本机临时与探针输出
+.scratch/
+probes/out/
+probes/tmp/
+
+# 测试夹具：字节级比对，不许改
+bridge/tests/fixtures/
+
+# 文档：不上格式化（CHANGELOG / DECISIONS 有手排版）
+*.md
+
+# 原型与静态资源
+web/prototypes/
+web/public/
+
+# 基线文件由工具生成
+eslint-suppressions.json
+size-budget.json

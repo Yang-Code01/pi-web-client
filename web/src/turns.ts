@@ -500,18 +500,22 @@ export function mountTurnRail(host: HTMLElement, opts: TurnRailOpts): TurnRail {
     const at = phase === "open" ? rowAt(e.clientY) : dashAt(e.clientY);
     press = at === null ? null : { index: at, x: e.clientX, y: e.clientY };
   });
-  window.addEventListener("pointerup", (ev) => {
-    const p = press;
-    press = null;
-    if (!p) return;
-    const e = ev as PointerEvent;
-    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;   // 拖出去 = 不要了
-    clickGuard = performance.now() + 400;
-    const wasClosed = phase === "closed";
-    pickRow(p.index);
-    // 收起态点短横：跳完顺手把面板摊开，让人看见自己落到哪一轮（只点一下就能跳，是这次修的主症状）。
-    if (wasClosed) openRail();
-  }, true);
+  window.addEventListener(
+    "pointerup",
+    (ev) => {
+      const p = press;
+      press = null;
+      if (!p) return;
+      const e = ev as PointerEvent;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return; // 拖出去 = 不要了
+      clickGuard = performance.now() + 400;
+      const wasClosed = phase === "closed";
+      pickRow(p.index);
+      // 收起态点短横：跳完顺手把面板摊开，让人看见自己落到哪一轮（只点一下就能跳，是这次修的主症状）。
+      if (wasClosed) openRail();
+    },
+    true,
+  );
 
   const buildRows = (): void => {
     const indices = shown ?? Array.from({ length: total() }, (_, i) => i);
@@ -551,11 +555,13 @@ export function mountTurnRail(host: HTMLElement, opts: TurnRailOpts): TurnRail {
       picked.push({ text, width });
     }
     picked.sort((a, b) => b.width - a.width);
-    sizer.replaceChildren(...picked.slice(0, SIZER_ITEMS).map((item) => {
-      const span = document.createElement("span");
-      span.textContent = item.text;
-      return span;
-    }));
+    sizer.replaceChildren(
+      ...picked.slice(0, SIZER_ITEMS).map((item) => {
+        const span = document.createElement("span");
+        span.textContent = item.text;
+        return span;
+      }),
+    );
   };
 
   /** 上下那两条淡出（滚到头的那个方向就不淡了）。收起时那一条带子也会滚，一样要淡。 */
@@ -738,20 +744,24 @@ export function mountTurnRail(host: HTMLElement, opts: TurnRailOpts): TurnRail {
   // 收起时滚动那一条带子（长会话里短横摆不下）：记住位置，别把它忘了。
   // 展开状态下滚动的是面板自己，那一路见下面的 scrollFrame。
   let scrollFrame = 0;
-  list.addEventListener("scroll", () => {
-    // 收起时滚的是短横那一段（长会话里跟着「当前」走），展开时滚的是面板自己。
-    if (phase === "closed") compactTop = list.scrollTop;
-    else expandedTop = list.scrollTop;
-    if (!shown) {
-      paintFade();
-      return;
-    }
-    if (scrollFrame) return;
-    scrollFrame = requestAnimationFrame(() => {
-      scrollFrame = 0;
-      refreshWindow();
-    });
-  }, { passive: true });
+  list.addEventListener(
+    "scroll",
+    () => {
+      // 收起时滚的是短横那一段（长会话里跟着「当前」走），展开时滚的是面板自己。
+      if (phase === "closed") compactTop = list.scrollTop;
+      else expandedTop = list.scrollTop;
+      if (!shown) {
+        paintFade();
+        return;
+      }
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        refreshWindow();
+      });
+    },
+    { passive: true },
+  );
 
   // 指针进出的判定：`pointerenter` 不冒泡，而带子自身 `pointer-events: none`（指针实际落在子节点
   // 上），所以用 over / out + 看 relatedTarget 还在不在带子里。

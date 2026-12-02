@@ -423,9 +423,9 @@ export function ctxTokenStats(lines: CtxLine[]): CtxTokenStats {
     if (u) {
       const split = req.split;
       const splitEmpty = !u.out.reasoning && !u.out.answer && !u.out.calls;
-      bill.toolCalls += (c?.toolr ?? 0) + (splitEmpty ? split?.calls ?? 0 : u.out.calls || 0);
-      bill.reasoning += splitEmpty ? split?.reasoning ?? 0 : u.out.reasoning || 0;
-      bill.answers += splitEmpty ? split?.answer ?? 0 : u.out.answer || 0;
+      bill.toolCalls += (c?.toolr ?? 0) + (splitEmpty ? (split?.calls ?? 0) : u.out.calls || 0);
+      bill.reasoning += splitEmpty ? (split?.reasoning ?? 0) : u.out.reasoning || 0;
+      bill.answers += splitEmpty ? (split?.answer ?? 0) : u.out.answer || 0;
       // Provider usage is the truth for the totals; the split above is local estimate.
       input += u.usage.input;
       output += u.usage.output;
@@ -437,7 +437,8 @@ export function ctxTokenStats(lines: CtxLine[]): CtxTokenStats {
       bill.answers += c?.asst ?? 0;
     }
   }
-  const total = bill.sys + bill.tools + bill.user + bill.inject + bill.skill + bill.toolCalls + bill.reasoning + bill.answers;
+  const total =
+    bill.sys + bill.tools + bill.user + bill.inject + bill.skill + bill.toolCalls + bill.reasoning + bill.answers;
   const billedInput = input + cacheRead + cacheWrite;
   return {
     bill,
@@ -451,7 +452,9 @@ export function ctxTokenStats(lines: CtxLine[]): CtxTokenStats {
   };
 }
 
-export function ctxBillRows(stats: CtxTokenStats): Array<{ id: keyof CtxBill; label: string; cls: string; tokens: number; pct: number }> {
+export function ctxBillRows(
+  stats: CtxTokenStats,
+): Array<{ id: keyof CtxBill; label: string; cls: string; tokens: number; pct: number }> {
   const total = stats.total || 1;
   return CTX_BILL_CATS.map((c) => ({
     id: c.id,
@@ -521,8 +524,22 @@ export function ctxTiming(lines: CtxLine[]): CtxTiming {
   const answerMs = blockTotal > 0 ? (gen * answer) / blockTotal : gen * 0.25;
   const argsMs = blockTotal > 0 ? (gen * calls) / blockTotal : gen * 0.25;
   const total = wait + gen + toolMs;
-  const msById: Record<CtxTimingRow["id"], number> = { wait, think: thinkMs, answer: answerMs, args: argsMs, tool: toolMs, other: 0 };
-  const countById: Record<CtxTimingRow["id"], number> = { wait: modelCalls, think: 0, answer: 0, args: 0, tool: toolRuns, other: 0 };
+  const msById: Record<CtxTimingRow["id"], number> = {
+    wait,
+    think: thinkMs,
+    answer: answerMs,
+    args: argsMs,
+    tool: toolMs,
+    other: 0,
+  };
+  const countById: Record<CtxTimingRow["id"], number> = {
+    wait: modelCalls,
+    think: 0,
+    answer: 0,
+    args: 0,
+    tool: toolRuns,
+    other: 0,
+  };
   const rows: CtxTimingRow[] = TIMING_DEFS.map((d) => ({ ...d, ms: msById[d.id], pct: 0, count: countById[d.id] }));
   for (const r of rows) r.pct = total > 0 ? (r.ms / total) * 100 : 0;
   return {
@@ -577,7 +594,8 @@ export function ctxTrendRows(lines: CtxLine[], gran: "step" | "turn", mode: "ful
     reqs.forEach((req, i) => {
       const raw = req.cats ?? emptyCats();
       const cats = emptyCats();
-      for (const c of CTX_CATS) cats[c.id] = mode === "delta" ? Math.max(0, (raw[c.id] ?? 0) - (prev[c.id] ?? 0)) : raw[c.id] ?? 0;
+      for (const c of CTX_CATS)
+        cats[c.id] = mode === "delta" ? Math.max(0, (raw[c.id] ?? 0) - (prev[c.id] ?? 0)) : (raw[c.id] ?? 0);
       prev = raw;
       const u = usage.get(req.seq);
       out.push({
@@ -587,7 +605,9 @@ export function ctxTrendRows(lines: CtxLine[], gran: "step" | "turn", mode: "ful
         ts: req.ts ?? 0,
         cats,
         total: CTX_CATS.reduce((s, c) => s + cats[c.id], 0),
-        actual: u ? u.usage.totalTokens || u.usage.input + u.usage.output + u.usage.cacheRead + u.usage.cacheWrite : null,
+        actual: u
+          ? u.usage.totalTokens || u.usage.input + u.usage.output + u.usage.cacheRead + u.usage.cacheWrite
+          : null,
         durationMs: u?.durationMs ?? null,
         request: req,
       });
@@ -694,7 +714,13 @@ function synthItems(req: CtxLine): CtxItem[] {
     if (header.length) items.push(...header.map((it) => ({ ...it })));
     else {
       // v1 wrote the system prompt twice (cats.sys and a perMessage row). Use one row, never both.
-      items.push({ id: "fallback:sys", cat: "sys", label: tr("系统提示词"), tokens: systemRow?.tokens || c.sys, kind: "section" });
+      items.push({
+        id: "fallback:sys",
+        cat: "sys",
+        label: tr("系统提示词"),
+        tokens: systemRow?.tokens || c.sys,
+        kind: "section",
+      });
     }
   }
   if (c.tools || req.header?.tools?.length) {
@@ -702,12 +728,21 @@ function synthItems(req: CtxLine): CtxItem[] {
     if (tools.length) items.push(...tools.map((it) => ({ ...it })));
     else items.push({ id: "fallback:tools", cat: "tools", label: tr("工具定义"), tokens: c.tools, kind: "tool" });
   }
-  if (c.inject) items.push({ id: "fallback:inject", cat: "inject", label: tr("注入内容"), tokens: c.inject, kind: "section" });
-  if (c.skill) items.push({ id: "fallback:skill", cat: "skill", label: tr("技能注入"), tokens: c.skill, kind: "section" });
+  if (c.inject)
+    items.push({ id: "fallback:inject", cat: "inject", label: tr("注入内容"), tokens: c.inject, kind: "section" });
+  if (c.skill)
+    items.push({ id: "fallback:skill", cat: "skill", label: tr("技能注入"), tokens: c.skill, kind: "section" });
   for (let i = 0; i < (req.perMessage?.length ?? 0); i++) {
     const m = req.perMessage![i]!;
     if (m.role === "system") continue; // already represented by c.sys (or header), never inject
-    const cat = m.role === "user" ? "user" : m.role === "assistant" ? "asst" : m.role === "toolResult" || m.role === "bashExecution" ? "toolr" : "inject";
+    const cat =
+      m.role === "user"
+        ? "user"
+        : m.role === "assistant"
+          ? "asst"
+          : m.role === "toolResult" || m.role === "bashExecution"
+            ? "toolr"
+            : "inject";
     items.push({
       id: `fallback:${i}`,
       cat,
@@ -727,7 +762,8 @@ export function ctxBrowserView(
 ): CtxBrowserView {
   const reqs = ctxRequests(lines);
   const selected = reqs.find((r) => r.seq === seq) ?? reqs[reqs.length - 1] ?? null;
-  if (!selected) return { selected: null, baseline: null, items: [], cats: [], total: 0, actual: null, omitted: 0, mode };
+  if (!selected)
+    return { selected: null, baseline: null, items: [], cats: [], total: 0, actual: null, omitted: 0, mode };
   const idx = reqs.indexOf(selected);
   let baseline: CtxLine | null = null;
   if (base === "step") baseline = idx > 0 ? reqs[idx - 1]! : null;
@@ -767,7 +803,15 @@ export function ctxBrowserView(
   const cats: CtxBrowserCat[] = CTX_CATS.map((c) => {
     const list = items.filter((it) => it.cat === c.id);
     const tokens = list.reduce((s, it) => s + it.tokens, 0);
-    return { id: c.id, label: tr(c.label), cls: c.cls, items: list, count: list.length, tokens, pct: (tokens / denom) * 100 };
+    return {
+      id: c.id,
+      label: tr(c.label),
+      cls: c.cls,
+      items: list,
+      count: list.length,
+      tokens,
+      pct: (tokens / denom) * 100,
+    };
   });
   const u = ctxUsageMap(lines).get(selected.seq);
   return {
@@ -800,7 +844,17 @@ export function ctxFileRows(lines: CtxLine[]): CtxFileRow[] {
   for (const l of lines) {
     if (l.kind !== "activity" || l.activity !== "file") continue;
     const p = l.path || "?";
-    const row = map.get(p) ?? { path: p, ops: 0, reads: 0, writes: 0, searches: 0, added: 0, removed: 0, failed: 0, lastTs: 0 };
+    const row = map.get(p) ?? {
+      path: p,
+      ops: 0,
+      reads: 0,
+      writes: 0,
+      searches: 0,
+      added: 0,
+      removed: 0,
+      failed: 0,
+      lastTs: 0,
+    };
     row.ops++;
     if (l.op === "read") row.reads++;
     else if (l.op === "search") row.searches++;
@@ -825,7 +879,10 @@ export interface CtxCommandRow {
 }
 
 export function ctxCommandRows(lines: CtxLine[]): CtxCommandRow[] {
-  const map = new Map<string, { program: string; runs: number; failed: number; totalMs: number; timed: number; lastTs: number }>();
+  const map = new Map<
+    string,
+    { program: string; runs: number; failed: number; totalMs: number; timed: number; lastTs: number }
+  >();
   for (const l of lines) {
     if (l.kind !== "activity" || l.activity !== "command") continue;
     const p = l.program || "?";
@@ -866,7 +923,7 @@ export function ctxToolRows(lines: CtxLine[]): CtxToolRow[] {
     let name = l.tool;
     if (!name) {
       if (l.activity === "command") name = "bash";
-      else if (l.activity === "file") name = l.op === "search" ? "search" : l.op ?? "file";
+      else if (l.activity === "file") name = l.op === "search" ? "search" : (l.op ?? "file");
       else name = "tool";
     }
     const row = map.get(name) ?? { tool: name, runs: 0, failed: 0, totalMs: 0, timed: 0 };
@@ -879,7 +936,12 @@ export function ctxToolRows(lines: CtxLine[]): CtxToolRow[] {
     map.set(name, row);
   }
   return [...map.values()]
-    .map((r) => ({ tool: r.tool, runs: r.runs, failed: r.failed, avgMs: r.timed ? Math.round(r.totalMs / r.timed) : null }))
+    .map((r) => ({
+      tool: r.tool,
+      runs: r.runs,
+      failed: r.failed,
+      avgMs: r.timed ? Math.round(r.totalMs / r.timed) : null,
+    }))
     .sort((a, b) => b.runs - a.runs || a.tool.localeCompare(b.tool));
 }
 
@@ -960,4 +1022,3 @@ export function ctxFmt(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
   return String(Math.round(n));
 }
-

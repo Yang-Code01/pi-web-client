@@ -23,17 +23,33 @@ const clone2 = join(root, "other");
 const git = (cwd, ...args) =>
   execFileSync(
     "git",
-    ["-C", cwd, "-c", "core.fsmonitor=false", "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-C",
+      cwd,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { encoding: "utf8" },
   ).trim();
 
 const commit = (cwd, file, text, at) => {
   writeFileSync(join(cwd, file), text);
   git(cwd, "add", file);
-  execFileSync("git", ["-C", cwd, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-q", "-m", `${file}: ${text}`], {
-    env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
-    encoding: "utf8",
-  });
+  execFileSync(
+    "git",
+    ["-C", cwd, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-q", "-m", `${file}: ${text}`],
+    {
+      env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+      encoding: "utf8",
+    },
+  );
   return git(cwd, "rev-parse", "--short", "HEAD");
 };
 
@@ -78,10 +94,25 @@ assert.deepEqual(
   [f2, f1],
   "新的在上",
 );
-assert.deepEqual(first.left.map((c) => c.set), ["left", "left", "common", "common", "common"], "独有的两条由右侧差集算出来");
-assert.deepEqual(first.right.map((c) => c.h), [m3, m2, m1], "右列是对照分支的完整近史（没重复）");
-assert.deepEqual(first.right.map((c) => c.set), ["common", "common", "common"], "两边都有的行算 common —— 页面靠它淡显");
-assert.ok(first.branches.some((b) => b.name === "origin/main"), "下拉里要有远程分支");
+assert.deepEqual(
+  first.left.map((c) => c.set),
+  ["left", "left", "common", "common", "common"],
+  "独有的两条由右侧差集算出来",
+);
+assert.deepEqual(
+  first.right.map((c) => c.h),
+  [m3, m2, m1],
+  "右列是对照分支的完整近史（没重复）",
+);
+assert.deepEqual(
+  first.right.map((c) => c.set),
+  ["common", "common", "common"],
+  "两边都有的行算 common —— 页面靠它淡显",
+);
+assert.ok(
+  first.branches.some((b) => b.name === "origin/main"),
+  "下拉里要有远程分支",
+);
 assert.ok(!first.branches.some((b) => b.name.endsWith("/HEAD")), "`origin/HEAD` 是符号引用，不该出现在下拉里");
 assert.equal(first.more.left, false, "5 条没到 20，不显示「再加载」");
 
@@ -103,7 +134,11 @@ assert.ok(fetched.at > 0, "fetch 回来要带上时间戳（页面底部那句�
 const after = await gitHistory(dir, { n: 20, fresh: true });
 assert.equal(after.behind, 1, "fetch 之后才看得见 main 上那条");
 assert.equal(after.right[0].h, m4);
-assert.deepEqual(after.left.map((c) => c.set), ["left", "left", "common", "common", "common"], "main 上那条前进的不进左列");
+assert.deepEqual(
+  after.left.map((c) => c.set),
+  ["left", "left", "common", "common", "common"],
+  "main 上那条前进的不进左列",
+);
 assert.equal(after.mergeBase?.h, m3, "分叉点不会因为对照分支前进而变");
 
 // n 的下限：再小也给 10 条，免得有人传 0 回来一个空列表。

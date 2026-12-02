@@ -56,7 +56,9 @@ const state = (id, name) => ({
 });
 
 // 10 个会话：装满一条横栏装不下的量。st-arch 一开始是归档态，st-deep / st-8 从没置顶过。
-const SESSIONS = Array.from({ length: 10 }, (_, i) => state(`st-${i + 1}`, `会话 ${String(i + 1).padStart(2, "0")} 一个不算短的名字`));
+const SESSIONS = Array.from({ length: 10 }, (_, i) =>
+  state(`st-${i + 1}`, `会话 ${String(i + 1).padStart(2, "0")} 一个不算短的名字`),
+);
 const byId = (id) => SESSIONS.find((s) => s.id === id);
 const ARCH = "st-arch";
 SESSIONS.push(state(ARCH, "归档里的旧会话"));
@@ -66,9 +68,26 @@ SESSIONS.push(state("st-click", "左栏点开的会话"));
 
 const MANAGE = { pin: SESSIONS.slice(0, 10).map((s) => s.id), order: [DEEP, "st-click"], archived: [ARCH] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -108,7 +127,17 @@ server.on("upgrade", (req, socket, head) => {
       }
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage" && msg.action === "opened") {
         openedSent += 1; // 旧页面才会发；这里什么也不写，只回快照
@@ -131,7 +160,10 @@ const strip = () =>
     const host = document.querySelector(".pin-strip");
     return {
       overflow: host ? host.scrollWidth > host.clientWidth + 1 : false,
-      more: document.querySelector(".pin-more")?.hidden === false ? document.querySelector(".pin-more").textContent.trim() : null,
+      more:
+        document.querySelector(".pin-more")?.hidden === false
+          ? document.querySelector(".pin-more").textContent.trim()
+          : null,
       chips: [...document.querySelectorAll(".pin-strip .pin-chip:not(.pin-new):not(.pin-more)")].map((c) => ({
         name: c.querySelector(".pin-name")?.textContent ?? "",
         cur: c.classList.contains("cur"),
@@ -165,10 +197,7 @@ await page.waitForSelector(".session-card", { timeout: 15000 });
 await sleep(800);
 ok(JSON.stringify(MANAGE) === INIT, `深链打开会话后排列一个字节都没变（pin[0] = ${MANAGE.pin[0]}）`);
 ok(MANAGE.archived.includes(ARCH), "归档集合也不受影响");
-ok(
-  (await page.evaluate(() => location.hash.slice(4))) === DEEP,
-  "但会话确实被打开了（hash 指到它）",
-);
+ok((await page.evaluate(() => location.hash.slice(4))) === DEEP, "但会话确实被打开了（hash 指到它）");
 
 // 收起左栏：横栏只列真正 ☆ 过的会话 —— 刚打开的深链会话不在里面，这是 D146 之后的样子
 await page.locator('.side-toggle[data-side="left"]').click();
@@ -176,7 +205,10 @@ await sleep(600);
 let box = await strip();
 ok(!box.chips.some((c) => c.name.includes("深链")), "没置顶过的会话不会自己出现在横栏里");
 ok(Boolean(box.more), `置顶多到装不下一行时折成「${box.more}」`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-folded.png`), clip: { x: 0, y: 0, width: 1000, height: 110 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-folded.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 110 },
+});
 
 // 2) 左栏卡片打开一个从没置顶过的会话 → 排列不动，前端也不再发 opened
 await page.locator('.side-toggle[data-side="left"]').click();
@@ -184,7 +216,10 @@ await sleep(400);
 await page.locator('.session-card[data-id="st-click"]').click();
 await sleep(700);
 ok(JSON.stringify(MANAGE) === INIT, "左栏点开一个没置顶的会话，pin / order 都没动");
-ok(await page.locator('.session-card[data-id="st-click"].active').count() === 1, "……而它确实是当前会话（左栏卡片 .active）");
+ok(
+  (await page.locator('.session-card[data-id="st-click"].active').count()) === 1,
+  "……而它确实是当前会话（左栏卡片 .active）",
+);
 ok(openedSent === 0, `前端不再发 manage action:"opened"（收到 ${openedSent} 条）`);
 
 // 3) 从「已归档」点开 → 会话能打开，但归档就是归档，不自动解除
@@ -207,9 +242,15 @@ await sleep(600);
 box = await strip();
 const foldedAway = box.chips.filter((c) => c.hidden).length;
 ok(Boolean(box.more), `折叠态出现（${box.more}）`);
-ok(Number((box.more ?? "").replace(/\D/g, "")) === foldedAway, `「${box.more}」的数和藏起来的胶囊数一致（${foldedAway}）`);
+ok(
+  Number((box.more ?? "").replace(/\D/g, "")) === foldedAway,
+  `「${box.more}」的数和藏起来的胶囊数一致（${foldedAway}）`,
+);
 ok(box.overflow === false, "折起来之后横栏没有再横向溢出");
-ok(box.chips.some((c) => c.cur && !c.hidden), "当前会话那颗没被折断");
+ok(
+  box.chips.some((c) => c.cur && !c.hidden),
+  "当前会话那颗没被折断",
+);
 
 // 5) 当前会话被排到置顶区最后（比如另一个标签页把它拖到了末尾）也不能藏
 const others = SESSIONS.filter((s) => MANAGE.pin.includes(s.id) && s.id !== "st-10").map((s) => s.id);
@@ -219,17 +260,28 @@ box = await strip();
 const last = box.chips[box.chips.length - 1];
 ok(last?.cur === true, "排到最后的当前会话仍在条里");
 ok(last?.hidden === false, "……而且没有被折叠藏起来");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-cur-last.png`), clip: { x: 0, y: 0, width: 1000, height: 110 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-cur-last.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 110 },
+});
 
 // 6) 点「＋N」→ 全量列表；挑一颗被藏起来的打开 —— 打开也不改排列（D146）
 const hiddenName = box.chips.find((c) => c.hidden)?.name ?? "";
 const before = JSON.stringify(MANAGE);
 await page.locator(".pin-more").click();
 await sleep(400);
-const rows = await page.evaluate(() => [...document.querySelectorAll(".pin-list .pm-item")].map((b) => b.querySelector(".pm-text")?.textContent ?? ""));
+const rows = await page.evaluate(() =>
+  [...document.querySelectorAll(".pin-list .pm-item")].map((b) => b.querySelector(".pm-text")?.textContent ?? ""),
+);
 ok(rows.length === MANAGE.pin.length, `列表里有全部 ${MANAGE.pin.length} 颗置顶会话（实际 ${rows.length}）`);
-ok(rows.some((n) => n && hiddenName.startsWith(n.slice(0, 4))), `被折起来的那颗（${hiddenName.slice(0, 6)}）在列表里`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-list.png`), clip: { x: 0, y: 0, width: 1000, height: 420 } });
+ok(
+  rows.some((n) => n && hiddenName.startsWith(n.slice(0, 4))),
+  `被折起来的那颗（${hiddenName.slice(0, 6)}）在列表里`,
+);
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-list.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 420 },
+});
 const wantId = MANAGE.pin.find((id) => byId(id)?.name === hiddenName) ?? MANAGE.pin[0];
 await page.locator(`.pin-list .pm-item[data-session-id="${wantId}"]`).click();
 await sleep(700);

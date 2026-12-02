@@ -26,7 +26,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const GLOBAL_FILE = path.join(AGENT, "settings.json");
 const PROJECT_FILE = path.join(PROJECT, ".pi", "settings.json");
 const AGENT_MD = path.join(PROJECT, ".pi", "agents", "researcher.md");
-const AGENT_MD_TEXT = "---\nname: researcher\ndescription: test fixture\nmodel: stub/own-model\nthinking: low\n---\n\nRead things.\n";
+const AGENT_MD_TEXT =
+  "---\nname: researcher\ndescription: test fixture\nmodel: stub/own-model\nthinking: low\n---\n\nRead things.\n";
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 let failed = false;
@@ -122,7 +123,11 @@ try {
   check(Boolean(sid) && trusted, `会话 + 项目信任（${sid}）`);
 
   browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "zh-CN" });
+  const ctx = await browser.newContext({
+    viewport: { width: 1360, height: 900 },
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+  });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => {
@@ -138,7 +143,11 @@ try {
       await until(() => page.locator(".settings-sheet").count(), 10000, "settings sheet");
     }
     await page.locator(".st-nav__item", { hasText: "子代理" }).click();
-    await until(async () => (await page.locator(".subagents-agents tr", { hasText: "researcher" }).count()) > 0, 20000, "agent row");
+    await until(
+      async () => (await page.locator(".subagents-agents tr", { hasText: "researcher" }).count()) > 0,
+      20000,
+      "agent row",
+    );
     await sleep(400);
   };
   const row = () => page.locator(".subagents-agents tr", { hasText: "researcher" });
@@ -156,7 +165,10 @@ try {
   // ---------------------------------------------------------------- A. 只读事实 + 初态
   log("A. 表里有这个 agent，右半边初态是空（= 继承）");
   check(/个，0 处已覆盖/.test((await hint()) ?? ""), `标题给数量（${await hint()}）`);
-  check((await row().textContent()).includes("stub/own-model") && (await row().textContent()).includes("low"), "frontmatter 列显示 agent 自己钉的值");
+  check(
+    (await row().textContent()).includes("stub/own-model") && (await row().textContent()).includes("low"),
+    "frontmatter 列显示 agent 自己钉的值",
+  );
   check((await modelInput().inputValue()) === "", "覆盖 model 空 = 继承");
   check((await thinkingSelect().inputValue()) === "", "覆盖 thinking 空 = 继承");
   check(!(await rowIsChanged()), "没改过的行不高亮");
@@ -186,7 +198,10 @@ try {
   await thinkingSelect().selectOption("high");
   check(/个，1 处已覆盖/.test((await hint()) ?? ""), "同一行改两列仍然只算一处");
   await clearButton().click();
-  check((await modelInput().inputValue()) === "" && (await thinkingSelect().inputValue()) === "", "清空后两列都回到继承");
+  check(
+    (await modelInput().inputValue()) === "" && (await thinkingSelect().inputValue()) === "",
+    "清空后两列都回到继承",
+  );
   check(!(await rowIsChanged()), "清空后不再高亮");
   check(await saveButton().isDisabled(), "两列都没改回去时保存又按不动");
 
@@ -194,9 +209,18 @@ try {
   log("E. 保存到全局 settings.json：只写改过的那一个键");
   await modelInput().fill("stub/fake-model");
   await saveButton().click();
-  await until(() => fs.existsSync(GLOBAL_FILE) && readJson(GLOBAL_FILE).subagents?.agentOverrides?.researcher?.model === "stub/fake-model", 10000, "global write");
+  await until(
+    () =>
+      fs.existsSync(GLOBAL_FILE) &&
+      readJson(GLOBAL_FILE).subagents?.agentOverrides?.researcher?.model === "stub/fake-model",
+    10000,
+    "global write",
+  );
   let disk = readJson(GLOBAL_FILE);
-  check(disk.subagents.agentOverrides.researcher.model === "stub/fake-model", `model 落盘（${JSON.stringify(disk.subagents.agentOverrides)}）`);
+  check(
+    disk.subagents.agentOverrides.researcher.model === "stub/fake-model",
+    `model 落盘（${JSON.stringify(disk.subagents.agentOverrides)}）`,
+  );
   check(!("thinking" in disk.subagents.agentOverrides.researcher), "没改的 thinking 不写");
   check(fs.readFileSync(AGENT_MD, "utf8") === AGENT_MD_TEXT, "agent 的 .md 一个字节没动");
   await sleep(400);
@@ -205,23 +229,42 @@ try {
 
   await thinkingSelect().selectOption("high");
   await saveButton().click();
-  await until(() => readJson(GLOBAL_FILE).subagents?.agentOverrides?.researcher?.thinking === "high", 10000, "global thinking");
+  await until(
+    () => readJson(GLOBAL_FILE).subagents?.agentOverrides?.researcher?.thinking === "high",
+    10000,
+    "global thinking",
+  );
   disk = readJson(GLOBAL_FILE);
-  check(disk.subagents.agentOverrides.researcher.model === "stub/fake-model" && disk.subagents.agentOverrides.researcher.thinking === "high", "两列都改过就都写");
+  check(
+    disk.subagents.agentOverrides.researcher.model === "stub/fake-model" &&
+      disk.subagents.agentOverrides.researcher.thinking === "high",
+    "两列都改过就都写",
+  );
 
   // ---------------------------------------------------------------- F. 项目 scope
   log("F. 项目 scope 用同一张表，写到 <cwd>/.pi/settings.json");
   await page.locator(".subagents-bar .subagents-seg", { hasText: "项目" }).click();
-  await until(async () => {
-    await sleep(200);
-    return ((await page.textContent(".subagents-path")) ?? "").includes(PROJECT.replace(/\\/g, path.sep));
-  }, 10000, "project view");
+  await until(
+    async () => {
+      await sleep(200);
+      return ((await page.textContent(".subagents-path")) ?? "").includes(PROJECT.replace(/\\/g, path.sep));
+    },
+    10000,
+    "project view",
+  );
   await sleep(400);
   check((await modelInput().inputValue()) === "", "项目 scope 没有覆盖 → 空");
   await modelInput().fill("stub/project-model");
   await saveButton().click();
-  await until(() => readJson(PROJECT_FILE).subagents?.agentOverrides?.researcher?.model === "stub/project-model", 10000, "project write");
-  check(readJson(PROJECT_FILE).subagents.agentOverrides.researcher.model === "stub/project-model", "项目 scope 落盘到项目文件");
+  await until(
+    () => readJson(PROJECT_FILE).subagents?.agentOverrides?.researcher?.model === "stub/project-model",
+    10000,
+    "project write",
+  );
+  check(
+    readJson(PROJECT_FILE).subagents.agentOverrides.researcher.model === "stub/project-model",
+    "项目 scope 落盘到项目文件",
+  );
   check(readJson(GLOBAL_FILE).subagents.agentOverrides.researcher.model === "stub/fake-model", "项目保存不碰全局文件");
 
   // ---------------------------------------------------------------- G. 刷新后仍然在
@@ -237,7 +280,10 @@ try {
   await clearButton().click();
   await saveButton().click();
   await until(() => !readJson(GLOBAL_FILE).subagents, 10000, "override removed");
-  check(!("subagents" in readJson(GLOBAL_FILE)), `清空后 agentOverrides / subagents 空壳都不留（${fs.readFileSync(GLOBAL_FILE, "utf8").replace(/\s+/g, "")}）`);
+  check(
+    !("subagents" in readJson(GLOBAL_FILE)),
+    `清空后 agentOverrides / subagents 空壳都不留（${fs.readFileSync(GLOBAL_FILE, "utf8").replace(/\s+/g, "")}）`,
+  );
   await sleep(400);
   check(!(await rowIsChanged()), "清空保存后行回到不高亮");
 

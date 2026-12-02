@@ -7,6 +7,91 @@ import { beats, parseCombo, type Combo } from "./rules.ts";
  * 只干一件事：给定手牌与上家，列出**能压得住的**候选（按从小到大），没有就空数组。
  * 这里不做任何策略取舍 —— 托管要「最小的那一手」，提示要「列几手让人挑」，两边都选 `findMoves`。
  */
+interface MoveCtx {
+  groups: Map<number, number[]>;
+  prev: Combo;
+  push(cards: number[]): void;
+}
+
+/** 同点数、张数够、点数更大：单张 / 对 / 三张 / 炸弹都是这一条。 */
+function higherRank(ctx: MoveCtx, size: number): void {
+  for (const [rank, cards] of ctx.groups) {
+    if (rank > ctx.prev.rank && cards.length >= size) ctx.push(cards.slice(0, size));
+  }
+}
+
+/** 三带一 / 三带二。 */
+function tripleWithWings(ctx: MoveCtx, wingSize: number): void {
+  for (const [rank, cards] of ctx.groups) {
+    if (rank <= ctx.prev.rank || cards.length < 3) continue;
+    const wing = pick(ctx.groups, [rank], 1, wingSize);
+    if (wing) ctx.push([...cards.slice(0, 3), ...wing]);
+  }
+}
+
+/** 顺子 / 连对 / 飞机机身：每档 `perRank` 张的连号。 */
+function chain(ctx: MoveCtx, perRank: number): void {
+  const len = ctx.prev.size / perRank;
+  for (let start = 3; start + len - 1 <= 14; start++) {
+    const run = runOf(ctx.groups, start, len, perRank);
+    if (run) ctx.push(run);
+  }
+}
+
+/** 飞机带翅膀：机身 k 个连三；带单时 total = 4k，带对时 total = 5k。 */
+function planeWithWings(ctx: MoveCtx, wings: number): void {
+  const k = ctx.prev.size / (3 + wings);
+  for (let start = 3; start + k - 1 <= 14; start++) {
+    const body = runOf(ctx.groups, start, k, 3);
+    if (!body) continue;
+    const kick = pick(ctx.groups, runRanks(start, k), k, wings);
+    if (kick) ctx.push([...body, ...kick]);
+  }
+}
+
+/** 四带二 / 四带两对。 */
+function fourWithWings(ctx: MoveCtx, wings: number): void {
+  for (const [rank, cards] of ctx.groups) {
+    if (cards.length < 4) continue;
+    const kick = pick(ctx.groups, [rank], 2, wings);
+    if (kick) ctx.push([...cards, ...kick]);
+  }
+}
+
+/** 按上家的牌型分派；王炸不在这张表里（没有能压它的普通牌）。 */
+const BY_KIND: Record<Exclude<Combo["kind"], "rocket">, (ctx: MoveCtx) => void> = {
+  single: (c) => higherRank(c, 1),
+  pair: (c) => higherRank(c, 2),
+  triple: (c) => higherRank(c, 3),
+  bomb: (c) => higherRank(c, 4),
+  "triple-one": (c) => tripleWithWings(c, 1),
+  "triple-pair": (c) => tripleWithWings(c, 2),
+  straight: (c) => chain(c, 1),
+  "pair-chain": (c) => chain(c, 2),
+  plane: (c) => chain(c, 3),
+  "plane-one": (c) => planeWithWings(c, 1),
+  "plane-pair": (c) => planeWithWings(c, 2),
+  "four-two": (c) => fourWithWings(c, 1),
+  "four-two-pair": (c) => fourWithWings(c, 2),
+};
+
+/** 炸弹与王炸能压一切（除了更大的王炸）。放最后，保证「普通牌优先」。 */
+function addBombsAndRocket(ctx: MoveCtx): void {
+  for (const [, cards] of ctx.groups) {
+    if (cards.length !== 4) continue;
+    const bomb = parseCombo(cards);
+    if (bomb?.kind === "bomb" && bomb.rank > (ctx.prev.kind === "bomb" ? ctx.prev.rank : 0)) ctx.push(cards);
+  }
+  const smallJoker = ctx.groups.get(16)?.[0];
+  const bigJoker = ctx.groups.get(17)?.[0];
+  if (smallJoker !== undefined && bigJoker !== undefined) ctx.push([smallJoker, bigJoker]);
+}
+
+/** 王炸 > 炸弹 > 其余；同类按点数。 */
+function weight(combo: Combo): number {
+  return combo.kind === "rocket" ? 3 : combo.kind === "bomb" ? 2 : 1;
+}
+
 export function findMoves(hand: readonly number[], prev: Combo | null): number[][] {
   if (!prev) return [];
   const groups = byRank(hand);
@@ -22,99 +107,16 @@ export function findMoves(hand: readonly number[], prev: Combo | null): number[]
     out.push(sortCards(cards));
   };
 
-  switch (prev.kind) {
-    case "single":
-      for (const [rank, cards] of groups) if (rank > prev.rank) push([cards[0]]);
-      break;
-    case "pair":
-      for (const [rank, cards] of groups) if (rank > prev.rank && cards.length >= 2) push(cards.slice(0, 2));
-      break;
-    case "triple":
-      for (const [rank, cards] of groups) if (rank > prev.rank && cards.length >= 3) push(cards.slice(0, 3));
-      break;
-    case "triple-one":
-      for (const [rank, cards] of groups) {
-        if (rank <= prev.rank || cards.length < 3) continue;
-        const wing = pick(groups, [rank], 1, 1);
-        if (wing) push([...cards.slice(0, 3), ...wing]);
-      }
-      break;
-    case "triple-pair":
-      for (const [rank, cards] of groups) {
-        if (rank <= prev.rank || cards.length < 3) continue;
-        const wing = pick(groups, [rank], 1, 2);
-        if (wing) push([...cards.slice(0, 3), ...wing]);
-      }
-      break;
-    case "straight": {
-      const len = prev.size;
-      for (let start = 3; start + len - 1 <= 14; start++) {
-        const run = runOf(groups, start, len, 1);
-        if (run) push(run);
-      }
-      break;
-    }
-    case "pair-chain": {
-      const pairs = prev.size / 2;
-      for (let start = 3; start + pairs - 1 <= 14; start++) {
-        const run = runOf(groups, start, pairs, 2);
-        if (run) push(run);
-      }
-      break;
-    }
-    case "plane": {
-      const triples = prev.size / 3;
-      for (let start = 3; start + triples - 1 <= 14; start++) {
-        const run = runOf(groups, start, triples, 3);
-        if (run) push(run);
-      }
-      break;
-    }
-    case "plane-one":
-    case "plane-pair": {
-      // 机身 k 个连三；带单时 total = 4k，带对时 total = 5k。
-      const wings = prev.kind === "plane-one" ? 1 : 2;
-      const k = prev.size / (3 + wings);
-      for (let start = 3; start + k - 1 <= 14; start++) {
-        const body = runOf(groups, start, k, 3);
-        if (!body) continue;
-        const kick = pick(groups, runRanks(start, k), k, wings);
-        if (kick) push([...body, ...kick]);
-      }
-      break;
-    }
-    case "four-two":
-    case "four-two-pair": {
-      const wings = prev.kind === "four-two" ? 1 : 2;
-      for (const [rank, cards] of groups) {
-        if (cards.length < 4) continue;
-        const kick = pick(groups, [rank], 2, wings);
-        if (kick) push([...cards, ...kick]);
-      }
-      break;
-    }
-    case "bomb":
-      for (const [rank, cards] of groups) if (cards.length === 4 && rank > prev.rank) push(cards);
-      break;
-    case "rocket":
-      break;
-  }
-
-  // 炸弹与王炸能压一切（除了更大的王炸）。放最后，保证「普通牌优先」。
   if (prev.kind !== "rocket") {
-    for (const [rank, cards] of groups) {
-      if (cards.length !== 4) continue;
-      const bomb = parseCombo(cards);
-      if (bomb && bomb.kind === "bomb" && bomb.rank > (prev.kind === "bomb" ? prev.rank : 0)) push(cards);
-    }
-    if (groups.has(16) && groups.has(17)) push([groups.get(16)![0], groups.get(17)![0]]);
+    const ctx: MoveCtx = { groups, prev, push };
+    BY_KIND[prev.kind](ctx);
+    addBombsAndRocket(ctx);
   }
 
   return out.sort((a, b) => {
-    const ca = parseCombo(a)!;
-    const cb = parseCombo(b)!;
-    // 王炸 > 炸弹 > 其余；同类按点数。
-    const weight = (c: Combo): number => (c.kind === "rocket" ? 3 : c.kind === "bomb" ? 2 : 1);
+    const ca = parseCombo(a);
+    const cb = parseCombo(b);
+    if (!ca || !cb) return 0;
     return weight(ca) - weight(cb) || ca.rank - cb.rank;
   });
 }

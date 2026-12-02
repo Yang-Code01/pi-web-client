@@ -49,7 +49,9 @@ check("深合并只动 pi.subagents：providers / sessions / 其它 pi 键原样
   const after = readJson(file);
   assert.deepEqual(Object.keys(after).sort(), ["pi", "port", "providers", "sessions"]);
   assert.equal(after.port, 8787);
-  assert.deepEqual(after.providers, { "https://api.anthropic.com": { models: { "claude-sonnet-4-5": { context: 200000, output: 8192 } } } });
+  assert.deepEqual(after.providers, {
+    "https://api.anthropic.com": { models: { "claude-sonnet-4-5": { context: 200000, output: 8192 } } },
+  });
   assert.deepEqual(after.sessions, { dir: "/tmp/bc-sessions", keep: true });
   // 没在 patch 里的键一根汗毛都不动
   assert.equal(after.pi.subagents.maxDepth, 2);

@@ -126,7 +126,10 @@ try {
 
   const row = page.locator(".exec-now-tool", { hasText: "bash" }).first();
   await row.waitFor({ timeout: 20000 });
-  check("the now card turns a long bash call into an openable row", await row.evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-haspopup") === "dialog"));
+  check(
+    "the now card turns a long bash call into an openable row",
+    await row.evaluate((node) => node.tagName === "BUTTON" && node.getAttribute("aria-haspopup") === "dialog"),
+  );
   await row.click();
   await page.waitForSelector(".argdialog", { timeout: 5000 });
   await sleep(500); // 入场动画（mac-window-in 460ms）演完再量几何
@@ -135,29 +138,62 @@ try {
   const text = page.locator(".argdialog-text").first();
   const body = await text.innerText();
   const rawLines = await text.evaluate((node) => node.textContent.split("\n"));
-  check("the command is laid out with real newlines", body.split("\n").length >= 10, `${body.split("\n").length} lines`);
-  check("no literal \\n is left in the text", !body.includes("\\n"), body.includes("\\n") ? JSON.stringify(body.slice(0, 160)) : "");
-  check("indentation inside the heredoc survives", rawLines.some((line) => /^ {4}\S/.test(line)), JSON.stringify(rawLines.slice(6, 9)));
+  check(
+    "the command is laid out with real newlines",
+    body.split("\n").length >= 10,
+    `${body.split("\n").length} lines`,
+  );
+  check(
+    "no literal \\n is left in the text",
+    !body.includes("\\n"),
+    body.includes("\\n") ? JSON.stringify(body.slice(0, 160)) : "",
+  );
+  check(
+    "indentation inside the heredoc survives",
+    rawLines.some((line) => /^ {4}\S/.test(line)),
+    JSON.stringify(rawLines.slice(6, 9)),
+  );
   check("the command is not one long single line", (await text.evaluate((node) => node.scrollHeight)) > 180);
 
   // ---- 2. 分块 + 语法色 + 事实胶囊
   check("the block is labelled as a command", (await page.locator(".argdialog-label").first().innerText()) === "命令");
-  check("the block header counts the lines", /^\d+ 行$/.test((await page.locator(".argdialog-blockmeta").first().innerText()).trim()), await page.locator(".argdialog-blockmeta").first().innerText());
-  check("bash syntax colours are applied", (await text.locator(".hljs-string, .hljs-built_in, .hljs-comment").count()) > 0);
+  check(
+    "the block header counts the lines",
+    /^\d+ 行$/.test((await page.locator(".argdialog-blockmeta").first().innerText()).trim()),
+    await page.locator(".argdialog-blockmeta").first().innerText(),
+  );
+  check(
+    "bash syntax colours are applied",
+    (await text.locator(".hljs-string, .hljs-built_in, .hljs-comment").count()) > 0,
+  );
   const facts = await page.locator(".argdialog-fact").allInnerTexts();
-  check("short args become fact chips instead of JSON", facts.some((line) => line.includes("cwd")) && facts.some((line) => line.includes("timeout")), JSON.stringify(facts));
-  check("the raw command is not dumped as JSON", !(await page.locator(".argdialog-body").innerText()).includes('{"command"'));
+  check(
+    "short args become fact chips instead of JSON",
+    facts.some((line) => line.includes("cwd")) && facts.some((line) => line.includes("timeout")),
+    JSON.stringify(facts),
+  );
+  check(
+    "the raw command is not dumped as JSON",
+    !(await page.locator(".argdialog-body").innerText()).includes('{"command"'),
+  );
 
   // ---- 3. 复制的是原文
   await page.locator(".argdialog-copy").click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  check("copy hands back the real command text", copied.split("\n").length >= 10 && copied.startsWith("cd /Users/") && !copied.includes("\\n"), JSON.stringify(copied.slice(0, 60)));
+  check(
+    "copy hands back the real command text",
+    copied.split("\n").length >= 10 && copied.startsWith("cd /Users/") && !copied.includes("\\n"),
+    JSON.stringify(copied.slice(0, 60)),
+  );
 
   // ---- 3b. #755：右下角那只抓手在 Tab 循环里（以前只认「复制 / ✕」两颗，键盘永远到不了抓手）
   {
     const tabPath = await page.evaluate(async () => {
       const seen = [];
-      const press = () => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+      const press = () =>
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+        );
       const label = () => {
         const el = document.activeElement;
         if (!el) return "none";
@@ -180,7 +216,11 @@ try {
     await page.locator(".argdialog .win-grip").focus();
     await page.keyboard.press("ArrowRight");
     const after = await page.locator(".argdialog-panel").boundingBox();
-    check("抓手上的 → 把对话框拉宽了 16px（按缩放换算）", after.width > before.width, `${Math.round(before.width)} → ${Math.round(after.width)}`);
+    check(
+      "抓手上的 → 把对话框拉宽了 16px（按缩放换算）",
+      after.width > before.width,
+      `${Math.round(before.width)} → ${Math.round(after.width)}`,
+    );
   }
 
   // ---- 4. mac 窗口材质
@@ -205,8 +245,16 @@ try {
     };
   });
   check("the dialog is marked as a mac window", shell?.surface === "window", JSON.stringify(shell));
-  check("the scrim is the glass one, not a hard black sheet", /blur/.test(shell?.scrimFilter ?? ""), shell?.scrimFilter);
-  check("the panel is a 14px rounded glass window", shell?.radius === "14px" && /blur/.test(shell?.panelFilter ?? "") && shell?.enter === "mac-window-in", JSON.stringify(shell));
+  check(
+    "the scrim is the glass one, not a hard black sheet",
+    /blur/.test(shell?.scrimFilter ?? ""),
+    shell?.scrimFilter,
+  );
+  check(
+    "the panel is a 14px rounded glass window",
+    shell?.radius === "14px" && /blur/.test(shell?.panelFilter ?? "") && shell?.enter === "mac-window-in",
+    JSON.stringify(shell),
+  );
 
   // 复制成功会弹一条 1.6s 的吐司，等它收掉再拍，别糊在截图里。
   await sleep(1800);
@@ -227,7 +275,11 @@ try {
     const rect = panel.getBoundingClientRect();
     return { top: rect.top, bottom: rect.bottom, height: rect.height, viewport: window.innerHeight };
   });
-  check("at 150% the window still fits the viewport", tall.top >= 0 && tall.bottom <= tall.viewport + 1 && tall.height > 200, JSON.stringify(tall));
+  check(
+    "at 150% the window still fits the viewport",
+    tall.top >= 0 && tall.bottom <= tall.viewport + 1 && tall.height > 200,
+    JSON.stringify(tall),
+  );
   await shot("03-dark-150.png");
   await page.evaluate(() => {
     document.documentElement.style.setProperty("--ui-scale", "1");
@@ -250,15 +302,26 @@ try {
   await sleep(500);
   const jsonText = page.locator(".argdialog-text").first();
   const json = await jsonText.innerText();
-  check("the outline is indented JSON, not one line", json.split("\n").length >= 6 && /^ {2}"questions"/m.test(json), JSON.stringify(json.slice(0, 120)));
+  check(
+    "the outline is indented JSON, not one line",
+    json.split("\n").length >= 6 && /^ {2}"questions"/m.test(json),
+    JSON.stringify(json.slice(0, 120)),
+  );
   check("the outline is coloured, not plain text", (await jsonText.locator(".hljs-attr, .hljs-string").count()) > 0);
-  check("the outline is labelled as arguments", (await page.locator(".argdialog-label").first().innerText()) === "参数");
+  check(
+    "the outline is labelled as arguments",
+    (await page.locator(".argdialog-label").first().innerText()) === "参数",
+  );
   // questions[0].prompt 是埋在两层里的长文本：它要单独占一块（真换行），结构那块里只留省略号。
   const labels = await page.locator(".argdialog-label").allInnerTexts();
   check("a long nested string gets its own block", labels.includes("questions[0].prompt"), JSON.stringify(labels));
   const pulled = page.locator(".argdialog-block", { hasText: "questions[0].prompt" }).locator(".argdialog-text");
   const pulledText = await pulled.innerText();
-  check("the pulled-out text is the full original", pulledText.length > 190 && !pulledText.includes("\\n"), JSON.stringify(pulledText.slice(0, 80)));
+  check(
+    "the pulled-out text is the full original",
+    pulledText.length > 190 && !pulledText.includes("\\n"),
+    JSON.stringify(pulledText.slice(0, 80)),
+  );
   check("the outline does not repeat it escaped", json.includes('"prompt": "…"'));
   await sleep(300);
   await shot("04-json.png");

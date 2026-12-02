@@ -14,7 +14,8 @@ const ask = (prompt, header = "Q1") => ({ label: header, prompt, options: [] });
 
 test("新工具（ask_user_question）：按问题原文配对答案，自己写的也算答了", () => {
   const questions = [ask("把日志级别调成哪个？")];
-  const text = 'User has answered your questions: "把日志级别调成哪个？"="右边（全量输出）". You can now continue with the user\'s answers in mind.';
+  const text =
+    'User has answered your questions: "把日志级别调成哪个？"="右边（全量输出）". You can now continue with the user\'s answers in mind.';
   assert.deepEqual(parseAskResult(text, questions), ["右边（全量输出）"]);
 });
 
@@ -54,7 +55,9 @@ test("结果还是空的时候（工具在跑）什么都不猜", () => {
 });
 
 test("askQuestions：新工具的 questions[] 用 header 当标签、question 当正文", () => {
-  const args = { questions: [{ header: "日志", question: "调到哪个级别？", options: [{ label: "左边" }, { label: "右边" }] }] };
+  const args = {
+    questions: [{ header: "日志", question: "调到哪个级别？", options: [{ label: "左边" }, { label: "右边" }] }],
+  };
   const [q, ...rest] = askQuestions(args);
   assert.equal(rest.length, 0);
   assert.deepEqual([q.label, q.prompt, q.options.length], ["日志", "调到哪个级别？", 2]);

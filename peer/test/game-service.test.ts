@@ -67,15 +67,24 @@ test("房主自己坐上桌，两个客人经 LAN 口进来，三家准备后开
     });
   }
   assert.equal(state.phase, "bidding");
-  assert.equal(state.seats.every((s: any) => typeof s.cardCount === "number"), true);
+  assert.equal(
+    state.seats.every((s: any) => typeof s.cardCount === "number"),
+    true,
+  );
   service.stop();
 });
 
 test("桌令牌不对回 403，桌号不对回 404", () => {
   const { service } = makeService();
   const current = service.open();
-  assert.throws(() => service.lanJoin({ tableId: current.tableId, token: "0000000000000000", nodeId: "n-b" }), (err: any) => err.status === 403);
-  assert.throws(() => service.lanJoin({ tableId: "9999", token: current.token, nodeId: "n-b" }), (err: any) => err.status === 404);
+  assert.throws(
+    () => service.lanJoin({ tableId: current.tableId, token: "0000000000000000", nodeId: "n-b" }),
+    (err: any) => err.status === 403,
+  );
+  assert.throws(
+    () => service.lanJoin({ tableId: "9999", token: current.token, nodeId: "n-b" }),
+    (err: any) => err.status === 404,
+  );
   service.stop();
 });
 
@@ -94,7 +103,10 @@ test("成绩：同一局同一轮重复投递只记一次，最近 20 局", () =
 
 test("没有牌局时取状态回 404", async () => {
   const { service } = makeService();
-  await assert.rejects(() => service.state(), (err: any) => err.status === 404);
+  await assert.rejects(
+    () => service.state(),
+    (err: any) => err.status === 404,
+  );
   service.stop();
 });
 

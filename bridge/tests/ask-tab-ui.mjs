@@ -53,7 +53,9 @@ try {
     try {
       healthy = (await fetch(`${BASE}/healthz`)).ok;
       if (healthy) break;
-    } catch { /* bridge is starting */ }
+    } catch {
+      /* bridge is starting */
+    }
     await sleep(200);
   }
   check("bridge started", healthy);
@@ -99,13 +101,19 @@ try {
   const beginQuestionnaire = async (text, manuallySwitchAway) => {
     const start = frames.length;
     socket.send(JSON.stringify({ type: "prompt", sessionId, text }));
-    await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true", null, { timeout: 20000 });
-    await page.waitForFunction(() => document.querySelectorAll(".queue .ask-tab").length === 2, null, { timeout: 20000 });
-    check("a two-question questionnaire selects the needs tab", await selected("needs") === "true");
+    await page.waitForFunction(
+      () => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true",
+      null,
+      { timeout: 20000 },
+    );
+    await page.waitForFunction(() => document.querySelectorAll(".queue .ask-tab").length === 2, null, {
+      timeout: 20000,
+    });
+    check("a two-question questionnaire selects the needs tab", (await selected("needs")) === "true");
     if (manuallySwitchAway) {
       await page.locator('[data-exec-tab="exec"]').click();
       await sleep(300);
-      check("manual switch away remains selected while questions are pending", await selected("exec") === "true");
+      check("manual switch away remains selected while questions are pending", (await selected("exec")) === "true");
       await page.locator('[data-exec-tab="needs"]').click();
     }
     await page.locator(".queue .ask-opt", { hasText: "方案乙" }).click();
@@ -118,40 +126,76 @@ try {
   };
 
   await page.locator('[data-exec-tab="exec"]').click();
-  check("execution tab is the user's starting selection", await selected("exec") === "true");
-  check("execution tab has no questionnaire hint when there are no questions", (await page.locator(".exec-ask-hint").count()) === 0);
+  check("execution tab is the user's starting selection", (await selected("exec")) === "true");
+  check(
+    "execution tab has no questionnaire hint when there are no questions",
+    (await page.locator(".exec-ask-hint").count()) === 0,
+  );
   await beginQuestionnaire("ASKTAB first", false);
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="exec"]')?.getAttribute("aria-selected") === "true", null, { timeout: 5000 });
-  check("answering the last question restores the remembered tab", await selected("exec") === "true");
+  await page.waitForFunction(
+    () => document.querySelector('[data-exec-tab="exec"]')?.getAttribute("aria-selected") === "true",
+    null,
+    { timeout: 5000 },
+  );
+  check("answering the last question restores the remembered tab", (await selected("exec")) === "true");
 
   await beginQuestionnaire("ASKTAB second", true);
-  check("a manual tab choice is retained after answering", await selected("needs") === "true");
+  check("a manual tab choice is retained after answering", (await selected("needs")) === "true");
   check("page has no active questionnaire after submit", (await page.locator(".queue .ask-slot").count()) === 0);
 
   await page.locator('[data-exec-tab="exec"]').click();
   const badgeTurn = frames.length;
   socket.send(JSON.stringify({ type: "prompt", sessionId, text: "ASKTAB_BADGE_PAIR" }));
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true", null, { timeout: 20000 });
+  await page.waitForFunction(
+    () => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true",
+    null,
+    { timeout: 20000 },
+  );
   await page.locator('[data-exec-tab="exec"]').click();
   const badge = page.locator('[data-exec-tab="needs"] .pip');
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip')?.textContent === "3", null, { timeout: 10000 });
-  check("a three-question questionnaire shows badge 3", await badge.textContent() === "3");
-  check("badge title and accessible name describe three pending questions", await badge.getAttribute("title") === "3 道题待回答" && await badge.getAttribute("aria-label") === "3 道题待回答");
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true", null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip')?.textContent === "3", null, {
+    timeout: 10000,
+  });
+  check("a three-question questionnaire shows badge 3", (await badge.textContent()) === "3");
+  check(
+    "badge title and accessible name describe three pending questions",
+    (await badge.getAttribute("title")) === "3 道题待回答" &&
+      (await badge.getAttribute("aria-label")) === "3 道题待回答",
+  );
+  await page.waitForFunction(
+    () => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true",
+    null,
+    { timeout: 10000 },
+  );
   await page.locator('[data-exec-tab="exec"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip')?.textContent === "6", null, { timeout: 10000 });
-  check("a second three-question questionnaire raises the badge to 6", await badge.textContent() === "6");
+  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip')?.textContent === "6", null, {
+    timeout: 10000,
+  });
+  check("a second three-question questionnaire raises the badge to 6", (await badge.textContent()) === "6");
   const askHint = page.locator(".exec-ask-hint");
   await askHint.waitFor({ state: "visible", timeout: 5000 });
-  check("execution hint matches the six-question badge", await askHint.textContent() === "6 道题等你回答 →");
+  check("execution hint matches the six-question badge", (await askHint.textContent()) === "6 道题等你回答 →");
   await askHint.click();
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true", null, { timeout: 5000 });
-  check("clicking the hint records needs as the user's tab preference", await page.evaluate(() => localStorage.getItem("pi.queueTab")) === "needs");
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip') === null, null, { timeout: 5000 });
+  await page.waitForFunction(
+    () => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true",
+    null,
+    { timeout: 5000 },
+  );
+  check(
+    "clicking the hint records needs as the user's tab preference",
+    (await page.evaluate(() => localStorage.getItem("pi.queueTab"))) === "needs",
+  );
+  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip') === null, null, {
+    timeout: 5000,
+  });
   check("badge disappears while needs is selected", (await page.locator('[data-exec-tab="needs"] .pip').count()) === 0);
 
   const answerBadgeQuestionnaire = async (name, nextName = "") => {
-    await page.waitForFunction((prefix) => document.querySelector(".queue .ask-tab")?.textContent?.startsWith(prefix), name, { timeout: 10000 });
+    await page.waitForFunction(
+      (prefix) => document.querySelector(".queue .ask-tab")?.textContent?.startsWith(prefix),
+      name,
+      { timeout: 10000 },
+    );
     const tabs = page.locator(".queue .ask-tab");
     const count = await tabs.count();
     for (let i = 0; i < count; i += 1) {
@@ -159,34 +203,62 @@ try {
       await page.locator(".queue .ask-opt").first().click();
     }
     await page.locator(".queue .ask-foot .btn.primary").click();
-    await page.waitForFunction(({ current, next }) => {
-      const labels = [...document.querySelectorAll(".queue .ask-tab")].map((tab) => tab.textContent ?? "");
-      if (labels.some((label) => label.startsWith(current))) return false;
-      return next ? labels.some((label) => label.startsWith(next)) : document.querySelectorAll(".queue .ask-slot").length === 0;
-    }, { current: name, next: nextName }, { timeout: 10000 });
+    await page.waitForFunction(
+      ({ current, next }) => {
+        const labels = [...document.querySelectorAll(".queue .ask-tab")].map((tab) => tab.textContent ?? "");
+        if (labels.some((label) => label.startsWith(current))) return false;
+        return next
+          ? labels.some((label) => label.startsWith(next))
+          : document.querySelectorAll(".queue .ask-slot").length === 0;
+      },
+      { current: name, next: nextName },
+      { timeout: 10000 },
+    );
   };
   await answerBadgeQuestionnaire("第一份 1", "第二份 1");
   await answerBadgeQuestionnaire("第二份 1");
   await waitTurnEnd(badgeTurn, "badge pair");
 
   await page.locator('[data-exec-tab="exec"]').click();
-  check("execution hint disappears after the last questionnaire is answered", (await page.locator(".exec-ask-hint").count()) === 0);
+  check(
+    "execution hint disappears after the last questionnaire is answered",
+    (await page.locator(".exec-ask-hint").count()) === 0,
+  );
   socket.send(JSON.stringify({ type: "prompt", sessionId, text: "ASKTAB_BADGE_TEN" }));
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true", null, { timeout: 20000 });
+  await page.waitForFunction(
+    () => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true",
+    null,
+    { timeout: 20000 },
+  );
   await page.locator('[data-exec-tab="exec"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip')?.textContent === "9+", null, { timeout: 10000 });
-  check("a ten-question questionnaire is capped at 9+", await page.locator('[data-exec-tab="needs"] .pip').textContent() === "9+");
-  check("capped badge keeps the full question count in its accessible name", await page.locator('[data-exec-tab="needs"] .pip').getAttribute("aria-label") === "10 道题待回答");
+  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"] .pip')?.textContent === "9+", null, {
+    timeout: 10000,
+  });
+  check(
+    "a ten-question questionnaire is capped at 9+",
+    (await page.locator('[data-exec-tab="needs"] .pip').textContent()) === "9+",
+  );
+  check(
+    "capped badge keeps the full question count in its accessible name",
+    (await page.locator('[data-exec-tab="needs"] .pip').getAttribute("aria-label")) === "10 道题待回答",
+  );
   await page.locator('[data-exec-tab="exec"]').click();
   await askHint.waitFor({ state: "visible", timeout: 5000 });
-  check("execution hint uses the same 9+ cap as the badge", await askHint.textContent() === "9+ 道题等你回答 →");
+  check("execution hint uses the same 9+ cap as the badge", (await askHint.textContent()) === "9+ 道题等你回答 →");
   await page.setViewportSize({ width: 820, height: 900 });
   await page.locator('[data-tab="queue"]').click();
   check("execution hint remains visible at an 820px viewport", await askHint.isVisible());
-  check("narrow viewport hint keeps the 9+ badge cap", await askHint.textContent() === "9+ 道题等你回答 →");
+  check("narrow viewport hint keeps the 9+ badge cap", (await askHint.textContent()) === "9+ 道题等你回答 →");
   await askHint.click();
-  await page.waitForFunction(() => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true", null, { timeout: 5000 });
-  check("narrow viewport hint click records the needs preference", await page.evaluate(() => localStorage.getItem("pi.queueTab")) === "needs");
+  await page.waitForFunction(
+    () => document.querySelector('[data-exec-tab="needs"]')?.getAttribute("aria-selected") === "true",
+    null,
+    { timeout: 5000 },
+  );
+  check(
+    "narrow viewport hint click records the needs preference",
+    (await page.evaluate(() => localStorage.getItem("pi.queueTab"))) === "needs",
+  );
   console.log("All ask-tab UI checks passed.");
 } finally {
   if (browser) await browser.close();

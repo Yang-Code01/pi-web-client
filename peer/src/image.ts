@@ -28,11 +28,7 @@ function sizeOf(buf: Buffer): ImageSize | null {
     return { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
   }
   // WebP：RIFF....WEBP，三种子格式各有一套字段
-  if (
-    buf.length >= 30 &&
-    buf.toString("ascii", 0, 4) === "RIFF" &&
-    buf.toString("ascii", 8, 12) === "WEBP"
-  ) {
+  if (buf.length >= 30 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
     const fmt = buf.toString("ascii", 12, 16);
     if (fmt === "VP8 ") return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
     if (fmt === "VP8L" && buf.length >= 25) {

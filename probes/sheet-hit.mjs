@@ -35,7 +35,13 @@ fs.mkdirSync(sessionDir, { recursive: true });
 const at = new Date().toISOString();
 const sessionRows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "sheet hit probe" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "sheet hit probe" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "sheet hit probe" },
 ];
 fs.writeFileSync(path.join(sessionDir, `${SID}.jsonl`), `${sessionRows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -94,7 +100,10 @@ try {
     await page.locator(".topbar .icon-btn", { hasText: "文件管理器" }).first().waitFor({ timeout: 15000 });
   };
   const openSheet = async (name) => {
-    await page.locator(".topbar .icon-btn", { hasText: "文件管理器" }).first().evaluate((el) => el.click());
+    await page
+      .locator(".topbar .icon-btn", { hasText: "文件管理器" })
+      .first()
+      .evaluate((el) => el.click());
     const row = page.locator(".file-row", { hasText: name }).first();
     await row.waitFor({ timeout: 20000 });
     await row.evaluate((el) => el.click());
@@ -126,7 +135,9 @@ try {
   }, SCALE);
   await page.reload({ waitUntil: "domcontentloaded" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 15000, "session card after reload");
-  const scale = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1);
+  const scale = await page.evaluate(
+    () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1,
+  );
   check(`界面字号 ${Math.round(SCALE * 100)}%`, Math.abs(scale - SCALE) < 0.001, String(scale));
 
   // 1) 125% 下点四个位置的格子：修前 B10→B12、E2→F2、E10→F12。
@@ -154,7 +165,11 @@ try {
   await page.locator(".sd-zoom-pct[data-k='z100']").click();
   for (let i = 0; i < 10; i++) await page.locator(".sd-zbtn[data-k='zin']").click();
   await page.waitForTimeout(300);
-  check("表格缩放到 200%", (await page.locator(".sd-zoom-pct").textContent())?.trim() === "200%", String(await page.locator(".sd-zoom-pct").textContent()));
+  check(
+    "表格缩放到 200%",
+    (await page.locator(".sd-zoom-pct").textContent())?.trim() === "200%",
+    String(await page.locator(".sd-zoom-pct").textContent()),
+  );
   const rowCell = page.locator('.sd-cell[data-r="6"][data-c="0"]').first();
   const rowBefore = (await rowCell.boundingBox())?.height ?? 0;
   const rowGrip = await page.locator('.sd-grip-h[data-r="6"]').boundingBox();
@@ -192,7 +207,11 @@ try {
   for (let i = 0; i < 10; i++) await page.locator(".sd-zbtn[data-k='zin']").click();
   await page.waitForTimeout(400);
   const wrapAfter = (await page.locator('.sd-cell[data-r="4"][data-c="6"]').first().boundingBox())?.height ?? 0;
-  check("换行行高在表格 200% 只按比例长", wrapBefore > 0 && wrapAfter / wrapBefore > 1.7 && wrapAfter / wrapBefore < 2.4, `${wrapBefore} → ${wrapAfter} (${(wrapAfter / wrapBefore).toFixed(2)}×)`);
+  check(
+    "换行行高在表格 200% 只按比例长",
+    wrapBefore > 0 && wrapAfter / wrapBefore > 1.7 && wrapAfter / wrapBefore < 2.4,
+    `${wrapBefore} → ${wrapAfter} (${(wrapAfter / wrapBefore).toFixed(2)}×)`,
+  );
   await closeSheet();
 
   // 4) 冻结窗格：滚动后分别点冻结行/冻结列/主区。
@@ -204,17 +223,20 @@ try {
   });
   await page.waitForTimeout(300);
   const clickFrozen = async (r, c, expected) => {
-    const box = await page.evaluate(([rr, cc]) => {
-      const view = document.querySelector(".sd-view");
-      const vr = view.getBoundingClientRect();
-      for (const n of document.querySelectorAll(`.sd-cell[data-r="${rr}"][data-c="${cc}"]`)) {
-        const b = n.getBoundingClientRect();
-        const x = b.left + b.width / 2;
-        const y = b.top + b.height / 2;
-        if (x > vr.left && x < vr.right && y > vr.top && y < vr.bottom) return { x, y };
-      }
-      return null;
-    }, [r, c]);
+    const box = await page.evaluate(
+      ([rr, cc]) => {
+        const view = document.querySelector(".sd-view");
+        const vr = view.getBoundingClientRect();
+        for (const n of document.querySelectorAll(`.sd-cell[data-r="${rr}"][data-c="${cc}"]`)) {
+          const b = n.getBoundingClientRect();
+          const x = b.left + b.width / 2;
+          const y = b.top + b.height / 2;
+          if (x > vr.left && x < vr.right && y > vr.top && y < vr.bottom) return { x, y };
+        }
+        return null;
+      },
+      [r, c],
+    );
     if (!box) {
       check(`冻结表点 ${expected}`, false, "not visible");
       return;
@@ -239,7 +261,6 @@ try {
     const got = await ref();
     check("冻结列拖选 A21:A25", got === "A21:A25", `got ${got}`);
   }
-
 
   // 5) 列宽按表分账：报表改宽后切到明细，明细的 A 列宽度不变；切回来报表还宽着。
   const detailWidth = async () =>

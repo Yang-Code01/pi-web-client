@@ -194,9 +194,10 @@ export function openThinkDialog(opts: ThinkDialogOpts): ThinkDialogHandle {
 
   const paintSub = () => {
     const chars = Number(stats.chars ?? 0);
-    subEl.textContent = live && stats.elapsedMs !== null
-      ? tr("{p1} 字 · {p2} 秒", { p1: chars, p2: (stats.elapsedMs / 1000).toFixed(1) })
-      : tr("{p1} 字|思考阅读框", { p1: chars });
+    subEl.textContent =
+      live && stats.elapsedMs !== null
+        ? tr("{p1} 字 · {p2} 秒", { p1: chars, p2: (stats.elapsedMs / 1000).toFixed(1) })
+        : tr("{p1} 字|思考阅读框", { p1: chars });
   };
 
   const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 12;

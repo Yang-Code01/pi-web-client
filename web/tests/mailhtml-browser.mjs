@@ -65,11 +65,18 @@ assert.ok(!out.blocked.html.includes("<script"), "script 被清掉");
 assert.ok(!out.blocked.html.includes("<iframe"), "iframe 被清掉");
 assert.ok(!out.blocked.html.includes("onload="), "on* 属性被清掉");
 assert.ok(!out.blocked.html.includes("javascript:"), "javascript: href 被清掉");
-assert.ok(out.blocked.html.includes('src="/api/mail/attachment?uid=9&amp;index=0&amp;inline=1"'), "cid 图片映射到附件直链");
+assert.ok(
+  out.blocked.html.includes('src="/api/mail/attachment?uid=9&amp;index=0&amp;inline=1"'),
+  "cid 图片映射到附件直链",
+);
 assert.ok(out.blocked.html.includes("background:none"), "远程 CSS 背景被拦");
 
 // 远程图默认拦截；srcset-only 也要算一张图
-assert.equal(out.blocked.remoteImages, 2, `远程 <img> 应为 2 张（track + srcset-only），实际 ${out.blocked.remoteImages}`);
+assert.equal(
+  out.blocked.remoteImages,
+  2,
+  `远程 <img> 应为 2 张（track + srcset-only），实际 ${out.blocked.remoteImages}`,
+);
 assert.equal(out.blocked.remoteCss, 2, "远程背景图应为 2 个（body + p style）");
 assert.ok((out.blocked.html.match(/data-mc-blocked/g) ?? []).length >= 2, "远程图都标成 blocked");
 assert.match(out.blockedFrame, /img-src data: blob: 'self';/);

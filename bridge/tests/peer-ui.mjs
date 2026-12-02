@@ -39,8 +39,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const rel = url.pathname === "/" || url.pathname === "/peer" ? "peer.html" : url.pathname.slice(1);
   const file = path.join(DIST, rel);
-  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end("not found");
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory())
+    return res.writeHead(404).end("not found");
+  res.writeHead(200, {
+    "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -56,7 +60,15 @@ const QUICK = "eeeeeeee-5555-4555-8555-555555555555";
 const OFFLINE = "ffffffff-6666-4666-8666-666666666666";
 const at = Date.now() - 30_000;
 
-const msg = (id, text, from, to) => ({ id, at, from, to: { kind: "node", id: to }, kind: "text", text, ack: { id, status: "delivered" } });
+const msg = (id, text, from, to) => ({
+  id,
+  at,
+  from,
+  to: { kind: "node", id: to },
+  kind: "text",
+  text,
+  ack: { id, status: "delivered" },
+});
 const me = { nodeId: ME, nickname: "我", hostname: "probe", port: 17965 };
 const thread = (nodeId, nickname, last) => ({
   nodeId,
@@ -88,9 +100,33 @@ const status = {
   hostname: "probe",
   port: 17965,
   online: [
-    { nodeId: ZHANG, nickname: "小张", hostname: "小张-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
-    { nodeId: LI, nickname: "小李", hostname: "小李-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
-    { nodeId: WANG, nickname: "小王", hostname: "小王-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
+    {
+      nodeId: ZHANG,
+      nickname: "小张",
+      hostname: "小张-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+    {
+      nodeId: LI,
+      nickname: "小李",
+      hostname: "小李-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+    {
+      nodeId: WANG,
+      nickname: "小王",
+      hostname: "小王-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
   ],
   config: { hidden: false, pauseFiles: false, dnd: false, inbox: "C:/inbox", manual: [] },
 };
@@ -98,8 +134,24 @@ const status = {
 const strangerStatus = {
   ...status,
   online: [
-    { nodeId: WANG, nickname: "小王", hostname: "小王-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
-    { nodeId: STRANGER, nickname: "小赵", hostname: "小赵-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
+    {
+      nodeId: WANG,
+      nickname: "小王",
+      hostname: "小王-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+    {
+      nodeId: STRANGER,
+      nickname: "小赵",
+      hostname: "小赵-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
   ],
 };
 
@@ -122,9 +174,33 @@ const row = (nodeId, nickname, patch = {}) => ({
 const quickStatus = {
   ...status,
   online: [
-    { nodeId: WANG, nickname: "小王", hostname: "小王-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
-    { nodeId: QUICK, nickname: "小陈", hostname: "小陈-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
-    { nodeId: STRANGER, nickname: "小赵", hostname: "小赵-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
+    {
+      nodeId: WANG,
+      nickname: "小王",
+      hostname: "小王-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+    {
+      nodeId: QUICK,
+      nickname: "小陈",
+      hostname: "小陈-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+    {
+      nodeId: STRANGER,
+      nickname: "小赵",
+      hostname: "小赵-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
   ],
 };
 // 小赵只出现在在线表里、不出现在通讯录里 → 由页面合并进「附近的人」。
@@ -160,17 +236,34 @@ try {
     else if (p === "/api/peer/threads")
       body = {
         threads: [
-          { ...thread(ZHANG, "小张", msg("00000000-0000-4000-8000-00000000000a", "小张的最后一句", me, ZHANG)), unread: 3 },
-          { ...thread(LI, "小李", msg("00000000-0000-4000-8000-00000000000b", "小李的最后一句", me, LI)), unread: 5, muted: true },
+          {
+            ...thread(ZHANG, "小张", msg("00000000-0000-4000-8000-00000000000a", "小张的最后一句", me, ZHANG)),
+            unread: 3,
+          },
+          {
+            ...thread(LI, "小李", msg("00000000-0000-4000-8000-00000000000b", "小李的最后一句", me, LI)),
+            unread: 5,
+            muted: true,
+          },
         ],
       };
-    else if (p === "/api/peer/contacts") body = { contacts: [contact(WANG, "小王"), contact(ZHANG, "小张"), contact(LI, "小李")] };
+    else if (p === "/api/peer/contacts")
+      body = { contacts: [contact(WANG, "小王"), contact(ZHANG, "小张"), contact(LI, "小李")] };
     else if (p === "/api/peer/transfers") body = { transfers: [], free: 1e12 };
     else if (p === "/api/peer/messages") {
       const who = url.searchParams.get("peer");
       if (who === ZHANG) {
         delay = 1000; // 小张的响应慢：切到小李之后才回来
-        body = { entries: [msg("aaaaaaaa-0000-4000-8000-000000000001", "我是 A 的消息", { ...me, nodeId: ZHANG, nickname: "小张" }, ME)] };
+        body = {
+          entries: [
+            msg(
+              "aaaaaaaa-0000-4000-8000-000000000001",
+              "我是 A 的消息",
+              { ...me, nodeId: ZHANG, nickname: "小张" },
+              ME,
+            ),
+          ],
+        };
       } else if (who === LI) {
         // #516：富文本 / 旧纯文本 Markdown / 超长折叠三种气泡各来一条。
         body = {
@@ -243,7 +336,14 @@ try {
   await page.click('.listbox .row:has-text("小王")');
   await page.click('#main button:has-text("发消息")');
   const boxes = await page.locator(".peer-rich[contenteditable=true]").count();
-  const head = (await page.locator("#main .head").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+  const head = (
+    await page
+      .locator("#main .head")
+      .innerText()
+      .catch(() => "")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
   check("无历史会话有输入框", boxes === 1, `contenteditable=${boxes}，头部「${head}」`);
   if (boxes === 1) {
     await page.fill(".peer-rich", "你好小王");
@@ -257,7 +357,11 @@ try {
     await page.keyboard.type("**粗**");
     await page.click('#main button:has-text("发送")');
     for (let i = 0; i < 40 && !sent; i++) await page.waitForTimeout(50);
-    check("富文本按 HTML 发出去", sent?.peer === WANG && /<strong>粗<\/strong>/.test(sent?.text ?? ""), JSON.stringify(sent));
+    check(
+      "富文本按 HTML 发出去",
+      sent?.peer === WANG && /<strong>粗<\/strong>/.test(sent?.text ?? ""),
+      JSON.stringify(sent),
+    );
   }
 
   // ---- 2. 切会话串台 ----
@@ -285,10 +389,22 @@ try {
     target: a.getAttribute("target"),
     rel: a.getAttribute("rel"),
   }));
-  check("富文本气泡保留结构、剥掉颜色字号", richStrong === "粗" && richSpan === 0, `strong=${richStrong}，带样式 span=${richSpan}`);
-  check("富文本里的链接新窗口打开", richLink.target === "_blank" && (richLink.rel ?? "").includes("noopener"), JSON.stringify(richLink));
+  check(
+    "富文本气泡保留结构、剥掉颜色字号",
+    richStrong === "粗" && richSpan === 0,
+    `strong=${richStrong}，带样式 span=${richSpan}`,
+  );
+  check(
+    "富文本里的链接新窗口打开",
+    richLink.target === "_blank" && (richLink.rel ?? "").includes("noopener"),
+    JSON.stringify(richLink),
+  );
   const mdList = await page.locator(".bub-body.md ol li").count();
-  const mdHead = await page.locator(".bub-body.md h3").first().innerText().catch(() => "");
+  const mdHead = await page
+    .locator(".bub-body.md h3")
+    .first()
+    .innerText()
+    .catch(() => "");
   const mdTable = await page.locator(".bub-body.md table").count();
   check("旧纯文本按 Markdown 渲染列表与标题", mdList === 2 && mdHead.trim() === "小标题", `li=${mdList}，h3=${mdHead}`);
   check("气泡里不渲染表格", mdTable === 0, `table=${mdTable}`);
@@ -298,13 +414,21 @@ try {
   await more.click();
   const clipAfter = await page.locator(".bub-body.clip").count();
   const moreAfter = await more.innerText();
-  check("长消息折叠、点开不重渲染", clipBefore === 1 && clipAfter === 0 && moreText === "显示全文" && moreAfter === "收起", `clip=${clipBefore}→${clipAfter}，按钮=${moreText}→${moreAfter}`);
+  check(
+    "长消息折叠、点开不重渲染",
+    clipBefore === 1 && clipAfter === 0 && moreText === "显示全文" && moreAfter === "收起",
+    `clip=${clipBefore}→${clipAfter}，按钮=${moreText}→${moreAfter}`,
+  );
   // #508：记录卡片、缺图禁用、只读预览、接受一次。
   const cards = page.locator(".ncard");
   const cardCount = await cards.count();
   const cardTitle = (await page.locator(".ncard .ntitle").first().innerText()).trim();
   const chips = await page.locator(".ncard").first().locator(".nchip").allInnerTexts();
-  check("记录卡片带标题与分类状态", cardCount === 2 && cardTitle === "复现步骤" && chips.join(",") === "bug,待处理", `cards=${cardCount}，title=${cardTitle}，chips=${chips.join(",")}`);
+  check(
+    "记录卡片带标题与分类状态",
+    cardCount === 2 && cardTitle === "复现步骤" && chips.join(",") === "bug,待处理",
+    `cards=${cardCount}，title=${cardTitle}，chips=${chips.join(",")}`,
+  );
   const missText = await page.locator(".ncard").nth(1).locator(".nmiss").innerText();
   const missDisabled = await page.locator(".ncard").nth(1).locator("button", { hasText: "接受" }).isDisabled();
   check("缺图的卡片禁用接受", missText.includes("还差 1 张图") && missDisabled, `${missText} disabled=${missDisabled}`);
@@ -318,7 +442,11 @@ try {
   await page.waitForSelector(".ncard.accepted");
   const acceptedBody = acceptedNote;
   const openBtn = await page.locator(".ncard.accepted button", { hasText: "打开记录" }).count();
-  check("接受后变「已接受」并可打开记录", acceptedBody?.peer === LI && acceptedBody?.id === "bbbbbbbb-0000-4000-8000-000000000005" && openBtn === 1, JSON.stringify(acceptedBody));
+  check(
+    "接受后变「已接受」并可打开记录",
+    acceptedBody?.peer === LI && acceptedBody?.id === "bbbbbbbb-0000-4000-8000-000000000005" && openBtn === 1,
+    JSON.stringify(acceptedBody),
+  );
   await page.screenshot({ path: path.join(REPO, ".scratch", "shots", "peer-ui.png") });
 
   // ---- #381：通讯录桩只给 1 人，状态在线名单多给一个陌生 nodeId ----
@@ -346,7 +474,11 @@ try {
   await page2.waitForSelector(".listbox .row");
   const nearbyGroup = await page2.locator('.group-title:has-text("附近的人")').count();
   const strangerRow = await page2.locator('.listbox .row:has-text("小赵")').count();
-  check("通讯录只给 1 人时在线陌生人出现在附近的人", nearbyGroup === 1 && strangerRow === 1, `组=${nearbyGroup}，行=${strangerRow}`);
+  check(
+    "通讯录只给 1 人时在线陌生人出现在附近的人",
+    nearbyGroup === 1 && strangerRow === 1,
+    `组=${nearbyGroup}，行=${strangerRow}`,
+  );
   await page2.click('.listbox .row:has-text("小赵")');
   await page2.click('#main button:has-text("发消息")');
   const focused = await page2.evaluate(() => {
@@ -354,12 +486,20 @@ try {
     return el instanceof HTMLElement && el.classList.contains("peer-rich") ? "peer-rich" : (el?.tagName ?? "");
   });
   const boxes2 = await page2.locator(".peer-rich[contenteditable=true]").count();
-  check("点发消息后输入框拿到焦点", focused === "peer-rich" && boxes2 === 1, `active=${focused}，contenteditable=${boxes2}`);
+  check(
+    "点发消息后输入框拿到焦点",
+    focused === "peer-rich" && boxes2 === 1,
+    `active=${focused}，contenteditable=${boxes2}`,
+  );
   if (boxes2 === 1) {
     await page2.fill(".peer-rich", "你好小赵");
     await page2.click('#main button:has-text("发送")');
     for (let i = 0; i < 40 && !sent; i++) await page2.waitForTimeout(50);
-    check("附近的人发第一条消息命中正确 nodeId", sent?.peer === STRANGER && sent?.text === "你好小赵", JSON.stringify(sent));
+    check(
+      "附近的人发第一条消息命中正确 nodeId",
+      sent?.peer === STRANGER && sent?.text === "你好小赵",
+      JSON.stringify(sent),
+    );
   }
 
   // ---- #382：quick 分组 / 两颗按钮 / 文件权限 / 离线禁用 / 三语文案 ----
@@ -367,7 +507,9 @@ try {
     const c = await browser.newContext({ locale, viewport: { width: 1240, height: 820 } });
     const p = await c.newPage();
     const missing = [];
-    p.on("console", (m) => { if (m.text().includes("[i18n] missing")) missing.push(m.text()); });
+    p.on("console", (m) => {
+      if (m.text().includes("[i18n] missing")) missing.push(m.text());
+    });
     await p.route("**/api/**", async (route) => {
       const req = route.request();
       const path2 = new URL(req.url()).pathname;
@@ -390,10 +532,15 @@ try {
     await p.waitForSelector(".listbox .row");
     return { c, p, missing };
   };
-  const titlesOf = (p) => p.locator(".group-title").evaluateAll((els) => els.map((el) => el.firstChild?.textContent?.trim() ?? ""));
+  const titlesOf = (p) =>
+    p.locator(".group-title").evaluateAll((els) => els.map((el) => el.firstChild?.textContent?.trim() ?? ""));
   const relationOf = (p) => p.locator("#main .kv .v").nth(4).innerText();
   // D300：传文件不再要好友，所以「加为好友」这颗按钮之外，任何（在线的）人都该有「传文件」。
-  const exactFile = (p) => p.locator("#main button").filter({ hasText: /^传文件$/ }).count();
+  const exactFile = (p) =>
+    p
+      .locator("#main button")
+      .filter({ hasText: /^传文件$/ })
+      .count();
 
   friendCalls = [];
   const zh = await quickFixture("zh-CN");
@@ -415,7 +562,12 @@ try {
   const quickPending = await zh.p.locator('#main .note:has-text("已发申请")').count();
   check(
     "已 quick 的人：禁用快捷按钮、仍可加好友、传文件照给（D300）",
-    zhRel === "快捷联系人" && quickDone === 1 && quickDoneDisabled && addFriendBtn === 1 && quickFileBtn === 1 && quickPending === 0,
+    zhRel === "快捷联系人" &&
+      quickDone === 1 &&
+      quickDoneDisabled &&
+      addFriendBtn === 1 &&
+      quickFileBtn === 1 &&
+      quickPending === 0,
     `关系=${zhRel}，已快捷=${quickDone}/禁用=${quickDoneDisabled}，加好友=${addFriendBtn}，传文件=${quickFileBtn}，待处理=${quickPending}`,
   );
 
@@ -426,7 +578,8 @@ try {
     const path2 = new URL(route.request().url()).pathname;
     let body = {};
     if (path2 === "/api/peer") body = { enabled: true, running: true, reason: "", status: quickStatus };
-    else if (path2 === "/api/peer/contacts") body = { contacts: [{ ...row(QUICK, "小陈"), quick: true, outgoing: true }] };
+    else if (path2 === "/api/peer/contacts")
+      body = { contacts: [{ ...row(QUICK, "小陈"), quick: true, outgoing: true }] };
     else body = { threads: [], contacts: [], entries: [], transfers: [], nodeIds: [], ok: true, free: 1e12 };
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
   });
@@ -441,7 +594,11 @@ try {
   const twoButtons = await zh.p.locator('#main button:has-text("快捷添加（可聊天）")').count();
   const twoButtons2 = await zh.p.locator('#main button:has-text("加为好友")').count();
   const strangerFile = await exactFile(zh.p);
-  check("在线陌生人详情两颗添加按钮并存且照样能传文件", twoButtons === 1 && twoButtons2 === 1 && strangerFile === 1, `快捷=${twoButtons}，加好友=${twoButtons2}，传文件=${strangerFile}`);
+  check(
+    "在线陌生人详情两颗添加按钮并存且照样能传文件",
+    twoButtons === 1 && twoButtons2 === 1 && strangerFile === 1,
+    `快捷=${twoButtons}，加好友=${twoButtons2}，传文件=${strangerFile}`,
+  );
   await zh.p.click('#main button:has-text("快捷添加（可聊天）")');
   for (let i = 0; i < 40 && !friendCalls.length; i++) await zh.p.waitForTimeout(50);
   check(
@@ -461,16 +618,33 @@ try {
   const offVisibleNote = await zh.p.locator('#main .note:has-text("对方已离线，等他上线再试")').count();
   check(
     "离线的人三颗按钮都禁用且提示等上线",
-    offQuickDisabled && offAddDisabled && offFileDisabled && offQuickTitle === "对方已离线，等他上线再试" && offVisibleNote === 1,
+    offQuickDisabled &&
+      offAddDisabled &&
+      offFileDisabled &&
+      offQuickTitle === "对方已离线，等他上线再试" &&
+      offVisibleNote === 1,
     `快捷禁用=${offQuickDisabled}/title=${offQuickTitle}，加好友禁用=${offAddDisabled}，传文件禁用=${offFileDisabled}，可见提示=${offVisibleNote}`,
   );
 
   await zh.p.click('.listbox .row:has-text("小王")');
   const friendFile = await exactFile(zh.p);
   const friendQuick = await zh.p.locator('#main button:has-text("快捷添加（可聊天）")').count();
-  check("好友有传文件、没有快捷添加按钮", friendFile === 1 && friendQuick === 0, `传文件=${friendFile}，快捷=${friendQuick}`);
-  const detailAfterSwitch = (await zh.p.locator("#main .detail .hero").innerText().catch(() => "")).replace(/\s+/g, " ");
-  check("连续切人不串台（详情跟着最后点的人走）", detailAfterSwitch.includes("小王") && !detailAfterSwitch.includes("小钱"), detailAfterSwitch.slice(0, 80));
+  check(
+    "好友有传文件、没有快捷添加按钮",
+    friendFile === 1 && friendQuick === 0,
+    `传文件=${friendFile}，快捷=${friendQuick}`,
+  );
+  const detailAfterSwitch = (
+    await zh.p
+      .locator("#main .detail .hero")
+      .innerText()
+      .catch(() => "")
+  ).replace(/\s+/g, " ");
+  check(
+    "连续切人不串台（详情跟着最后点的人走）",
+    detailAfterSwitch.includes("小王") && !detailAfterSwitch.includes("小钱"),
+    detailAfterSwitch.slice(0, 80),
+  );
   check("中文语境没有缺译文告警", zh.missing.length === 0, zh.missing.join(" | "));
   await zh.c.close();
 
@@ -494,7 +668,9 @@ try {
     const c = await browser.newContext({ locale: "zh-CN", viewport: { width: 1240, height: 820 } });
     const p = await c.newPage();
     const missing = [];
-    p.on("console", (m) => { if (m.text().includes("[i18n] missing")) missing.push(m.text()); });
+    p.on("console", (m) => {
+      if (m.text().includes("[i18n] missing")) missing.push(m.text());
+    });
     let cleared = false;
     friendCalls = [];
     await p.route("**/api/**", async (route) => {
@@ -507,9 +683,14 @@ try {
       else if (path2 === "/api/peer/transfers") body = { transfers: [], free: 1e12 };
       else if (path2 === "/api/peer/messages") body = { entries: [] };
       else if (path2 === "/api/peer/ignored") body = { ok: true, nodeIds: cleared ? [] : [STRANGER] };
-      else if (path2 === "/api/peer/ignored/clear") { cleared = true; clearedIgnored += 1; body = { ok: true, cleared: 1 }; }
-      else if (path2 === "/api/peer/friend") { friendCalls.push(JSON.parse(req.postData() ?? "{}")); body = { ok: true }; }
-      else if (path2 === "/api/peer/send") body = { ok: true, id: "sent-by-ui" };
+      else if (path2 === "/api/peer/ignored/clear") {
+        cleared = true;
+        clearedIgnored += 1;
+        body = { ok: true, cleared: 1 };
+      } else if (path2 === "/api/peer/friend") {
+        friendCalls.push(JSON.parse(req.postData() ?? "{}"));
+        body = { ok: true };
+      } else if (path2 === "/api/peer/send") body = { ok: true, id: "sent-by-ui" };
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
     });
     await p.goto(`${BASE}/peer.html`);
@@ -530,7 +711,11 @@ try {
   await ig.p.waitForSelector('#main button:has-text("清空忽略名单")');
   const countNote = await ig.p.locator('#main .note:has-text("已忽略 1 人")').count();
   const clearDisabled = await ig.p.locator('#main button:has-text("清空忽略名单")').isDisabled();
-  check("设置页显示忽略人数且清空按钮可用", countNote === 1 && !clearDisabled, `note=${countNote}，禁用=${clearDisabled}`);
+  check(
+    "设置页显示忽略人数且清空按钮可用",
+    countNote === 1 && !clearDisabled,
+    `note=${countNote}，禁用=${clearDisabled}`,
+  );
   await ig.p.click('#main button:has-text("清空忽略名单")');
   for (let i = 0; i < 40 && clearedIgnored === 0; i++) await ig.p.waitForTimeout(50);
   check("点清空真的 POST /api/peer/ignored/clear", clearedIgnored === 1 && ig.cleared(), `次数=${clearedIgnored}`);
@@ -568,7 +753,10 @@ try {
       ...patch,
     });
     const entries = [
-      mineEntry("dadadada-0000-4000-8000-000000000001", "已经送达的那条", { state: "delivered", ack: { id: "x1", status: "delivered" } }),
+      mineEntry("dadadada-0000-4000-8000-000000000001", "已经送达的那条", {
+        state: "delivered",
+        ack: { id: "x1", status: "delivered" },
+      }),
       mineEntry("dadadada-0000-4000-8000-000000000002", "刚发出去的那条", { state: "sending", tries: 1 }),
       mineEntry("dadadada-0000-4000-8000-000000000003", "还在转的那条", {
         state: "sending",
@@ -604,10 +792,18 @@ try {
   const doneMsg = st.p.locator('.msg:has-text("已经送达的那条")');
   const stallText = (await stallMsg.locator(".tm span.stall").innerText()).trim();
   const stallTitle = (await stallMsg.locator(".tm span.stall").getAttribute("title")) ?? "";
-  check("连败好几次的气囊改口说「对方没响应」", stallText === "对方没响应（已重试 7 次）" && /没响应|连不上/.test(stallTitle), `文案=${stallText}，title=${stallTitle}`);
+  check(
+    "连败好几次的气囊改口说「对方没响应」",
+    stallText === "对方没响应（已重试 7 次）" && /没响应|连不上/.test(stallTitle),
+    `文案=${stallText}，title=${stallTitle}`,
+  );
   const freshSending = (await freshMsg.locator(".tm .sending").innerText()).trim();
   const freshButtons = await freshMsg.locator(".tm button").count();
-  check("刚发出去的气囊照旧只写「发送中…」，不弹重试", freshSending === "发送中…" && freshButtons === 0, `文案=${freshSending}，按钮=${freshButtons}`);
+  check(
+    "刚发出去的气囊照旧只写「发送中…」，不弹重试",
+    freshSending === "发送中…" && freshButtons === 0,
+    `文案=${freshSending}，按钮=${freshButtons}`,
+  );
   const doneText = (await doneMsg.locator(".tm span.ok").innerText()).trim();
   check("送达的那条写「已送达」", doneText === "已送达", `文案=${doneText}`);
   await stallMsg.locator(".tm button", { hasText: "立即重试" }).click();

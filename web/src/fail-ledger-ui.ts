@@ -5,7 +5,18 @@
  * 从 app.ts 拆出（docs/PLAN-app-split.md 第 3 阶段）。只搬代码不改逻辑：对 App 的依赖都在 `FailLedgerHost` 里；
  * 账本 / 规矩 / 复盘 / 提醒的回包由 `handleMsg` 认领。
  */
-import { classify, type ComposerChild, ctaHost, entryKey, type FailLedger, normalizeSig, reviewClasses, sameFail, type SeenFail, toCommit } from "./failures.ts";
+import {
+  classify,
+  type ComposerChild,
+  ctaHost,
+  entryKey,
+  type FailLedger,
+  normalizeSig,
+  reviewClasses,
+  sameFail,
+  type SeenFail,
+  toCommit,
+} from "./failures.ts";
 import { parseRules, type RuleBook } from "./rules.ts";
 import { diagnose, exitCodeOf } from "./diagnose.ts";
 import { createEl as el } from "./chat.ts";
@@ -217,13 +228,15 @@ export class FailLedgerUi {
       return;
     }
     const kids = ([...host.children] as HTMLElement[]).slice(0, [...host.children].indexOf(row));
-    const where = ctaHost(kids.map((n) => {
-      const style = getComputedStyle(n);
-      const child: ComposerChild = { cls: n.className, layout: "flow" };
-      if (style.position === "absolute" || style.position === "fixed") child.layout = "absolute";
-      else if (!n.getBoundingClientRect().height) child.layout = "hidden";
-      return child;
-    }));
+    const where = ctaHost(
+      kids.map((n) => {
+        const style = getComputedStyle(n);
+        const child: ComposerChild = { cls: n.className, layout: "flow" };
+        if (style.position === "absolute" || style.position === "fixed") child.layout = "absolute";
+        else if (!n.getBoundingClientRect().height) child.layout = "hidden";
+        return child;
+      }),
+    );
     const target = where.kind === "float" ? row : kids[where.index];
     // 条尾那颗按钮（接管会话 / 决定是否信任 / 停止后台）是那条的主动作，让它留在最右边：
     // ⚡ 按钮插到它前面，而不是把主动作挤到里面去。卡片、队列行这类尾巴不是按钮的宿主照旧接在末尾。
@@ -309,7 +322,8 @@ export class FailLedgerUi {
     const reviewed = this.failReviewed();
     const head = el("div", "fail-menu-head");
     head.append(el("span", "", tr("本轮 {p1} 次失败 · 归成 {p2} 类", { p1: n, p2: classes })));
-    if (reviewed > 0) head.append(el("span", `fail-menu-state${reviewed >= n ? " done" : ""}`, tr("已复盘 {p1}", { p1: reviewed })));
+    if (reviewed > 0)
+      head.append(el("span", `fail-menu-state${reviewed >= n ? " done" : ""}`, tr("已复盘 {p1}", { p1: reviewed })));
 
     const item = (f: IconName | string, title: string, desc: string, act: () => void): HTMLButtonElement => {
       const b = el("button", "fail-menu-item") as HTMLButtonElement;
@@ -455,14 +469,16 @@ export class FailLedgerUi {
     switch (msg.type as ServerFrameType) {
       case "failures":
         // 别的标签页在别的工作区入账时，广播会带着那本账过来；不能顶掉当前这本。
-        if (msg.ledger && (!this.host.currentWs() || (msg.ledger as FailLedger).ws === this.host.currentWs())) this.setFailLedger(msg.ledger as FailLedger);
+        if (msg.ledger && (!this.host.currentWs() || (msg.ledger as FailLedger).ws === this.host.currentWs()))
+          this.setFailLedger(msg.ledger as FailLedger);
         break;
       case "failures.saved":
         if (msg.ws && this.host.currentWs() && msg.ws !== this.host.currentWs()) break;
         this.failSaved(msg);
         break;
       case "rules":
-        if (msg.book && (!this.host.currentWs() || (msg.book as RuleBook).ws === this.host.currentWs())) this.setFailRules(msg.book as RuleBook);
+        if (msg.book && (!this.host.currentWs() || (msg.book as RuleBook).ws === this.host.currentWs()))
+          this.setFailRules(msg.book as RuleBook);
         break;
       case "rules.saved":
         if (msg.error) this.host.flashToast(tr("规矩没存下：{p1}", { p1: String(msg.error) }), true, 6000);

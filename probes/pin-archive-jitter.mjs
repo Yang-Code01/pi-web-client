@@ -37,27 +37,69 @@ const ANSWER = "好，我把这一处改完再跑一遍验证。\n\n- 先读入�
 const items = (n) => {
   const out = [];
   for (let i = 0; i < n; i++) {
-    out.push({ id: `u${i}`, kind: "user", text: `第 ${i + 1} 轮：继续。`, images: [], ts: new Date(Date.now() - (n - i) * 60000).toISOString() });
-    out.push({ id: `a${i}`, kind: "assistant", text: ANSWER, thinking: "", model: "probe", ts: new Date(Date.now() - (n - i) * 59000).toISOString() });
+    out.push({
+      id: `u${i}`,
+      kind: "user",
+      text: `第 ${i + 1} 轮：继续。`,
+      images: [],
+      ts: new Date(Date.now() - (n - i) * 60000).toISOString(),
+    });
+    out.push({
+      id: `a${i}`,
+      kind: "assistant",
+      text: ANSWER,
+      thinking: "",
+      model: "probe",
+      ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
+    });
   }
   return out;
 };
 
 const CWD = path.join(REPO, ".scratch/probe-work/alpha");
 const base = (id, name, n) => ({
-  id, name, cwd: CWD, file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items: items(n),
+  id,
+  name,
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: items(n),
 });
 const A = base("probe-a", "考试模块", 2);
 const B = base("probe-b", "pi-web-client", 2);
 const C = base("probe-c", "文档站", 1);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["probe-a", "probe-b", "probe-c"], order: [], archived: [] };
 const strip = ({ items: _drop, ...rest }) => rest;
 
 const frames = [];
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -66,12 +108,17 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
-  if (url.pathname === "/api/git") return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/git")
+    return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -103,7 +150,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = [A, B, C].find((x) => x.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: strip(s), items: s.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: strip(s),
+          items: s.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "manage" || msg.type === "rename") {
@@ -116,7 +173,9 @@ wss.on("connection", (ws) => {
       }
       if (msg.action === "archive") {
         const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : [];
-        manage.archived = msg.on ? [...new Set([...manage.archived, ...ids])] : manage.archived.filter((id) => !ids.includes(id));
+        manage.archived = msg.on
+          ? [...new Set([...manage.archived, ...ids])]
+          : manage.archived.filter((id) => !ids.includes(id));
         for (const w of live) w.send(JSON.stringify({ type: "manage", manage }));
         return;
       }
@@ -124,13 +183,34 @@ wss.on("connection", (ws) => {
         const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : [];
         for (const w of live) {
           w.send(JSON.stringify({ type: "delete.result", removed: ids, skipped: [] }));
-          w.send(JSON.stringify({ type: "trash", items: ids.map((id) => ({ id, name: id, cwd: CWD, file: `x/${id}.jsonl`, deletedAt: Date.now(), size: 1024 })) }));
+          w.send(
+            JSON.stringify({
+              type: "trash",
+              items: ids.map((id) => ({
+                id,
+                name: id,
+                cwd: CWD,
+                file: `x/${id}.jsonl`,
+                deletedAt: Date.now(),
+                size: 1024,
+              })),
+            }),
+          );
         }
       }
       return;
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A), strip(B), strip(C)], manage, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [strip(A), strip(B), strip(C)],
+      manage,
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -158,8 +238,18 @@ try {
       const row = document.querySelector(".pin-strip");
       const chips = [...document.querySelectorAll(".pin-strip > *")].map((n) => {
         const r = n.getBoundingClientRect();
-        const name = n.classList.contains("pin-new") ? "+" : n.classList.contains("pin-tray") ? "tray" : (n.textContent || "").trim().slice(0, 6);
-        return { name, x: Math.round(r.left * 10) / 10, y: Math.round(r.top * 10) / 10, w: Math.round(r.width * 10) / 10, o: +getComputedStyle(n).opacity };
+        const name = n.classList.contains("pin-new")
+          ? "+"
+          : n.classList.contains("pin-tray")
+            ? "tray"
+            : (n.textContent || "").trim().slice(0, 6);
+        return {
+          name,
+          x: Math.round(r.left * 10) / 10,
+          y: Math.round(r.top * 10) / 10,
+          w: Math.round(r.width * 10) / 10,
+          o: +getComputedStyle(n).opacity,
+        };
       });
       const rr = row?.getBoundingClientRect();
       window.__tr.push({ t: Math.round(performance.now() - t0), rowH: rr?.height, rowY: rr?.top, chips });
@@ -170,17 +260,21 @@ try {
   await page.click('.pm-item[data-act="archive"]');
   await sleep(1800);
   const tr = await page.evaluate(() => window.__tr);
-  if (process.env.DUMP) for (const f of tr) console.log(f.t, f.rowH, f.chips.map((c) => `${c.name}@${c.x}/${c.w}/${c.o}`).join(" | "));
+  if (process.env.DUMP)
+    for (const f of tr) console.log(f.t, f.rowH, f.chips.map((c) => `${c.name}@${c.x}/${c.w}/${c.o}`).join(" | "));
   // 判抖：被归档之外的每颗胶囊（名字作 key），x 序列的方向翻转次数 + 跳变（单帧 >8px）
   const bad = [];
   const series = new Map();
-  for (const f of tr) for (const c of f.chips) {
-    if (c.name.includes(ARCH.slice(0, 3)) || c.name === "tray") continue;
-    if (!series.has(c.name)) series.set(c.name, []);
-    series.get(c.name).push(c);
-  }
+  for (const f of tr)
+    for (const c of f.chips) {
+      if (c.name.includes(ARCH.slice(0, 3)) || c.name === "tray") continue;
+      if (!series.has(c.name)) series.set(c.name, []);
+      series.get(c.name).push(c);
+    }
   for (const [name, xs] of series) {
-    let flips = 0, last = 0, jumps = 0;
+    let flips = 0,
+      last = 0,
+      jumps = 0;
     for (let i = 1; i < xs.length; i++) {
       const d = xs[i].x - xs[i - 1].x;
       if (d > 0.5) jumps++;
@@ -194,11 +288,13 @@ try {
   }
   // 回声重建那一帧：被归档那颗消失前后，其余胶囊不许再挪（收拢后的几何必须和重建后一致）
   const gone = tr.findIndex((f) => !f.chips.some((c) => c.name.includes(ARCH.slice(0, 3))));
-  if (gone <= 0) bad.push('被归档的胶囊没离开');
-  else for (const c of tr[gone].chips) {
-    const p = tr[gone - 1].chips.find((x) => x.name === c.name);
-    if (p && c.name.trim() && (Math.abs(p.x - c.x) > 1 || Math.abs(p.y - c.y) > 1)) bad.push(`${c.name} 重建时跳 ${p.x}→${c.x}`);
-  }
+  if (gone <= 0) bad.push("被归档的胶囊没离开");
+  else
+    for (const c of tr[gone].chips) {
+      const p = tr[gone - 1].chips.find((x) => x.name === c.name);
+      if (p && c.name.trim() && (Math.abs(p.x - c.x) > 1 || Math.abs(p.y - c.y) > 1))
+        bad.push(`${c.name} 重建时跳 ${p.x}→${c.x}`);
+    }
   const hs = new Set(tr.map((f) => Math.round(f.rowH)));
   if (hs.size > 1) bad.push(`条高变化 ${[...hs].join(",")}`);
   console.log(bad.length ? "JITTER: " + bad.join("; ") : "STEADY");

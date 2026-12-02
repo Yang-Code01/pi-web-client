@@ -71,7 +71,13 @@ fs.mkdirSync(sessionDir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `看这个 ${LINK}` }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: `看这个 ${LINK}` }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "pr detail layout probe" },
 ];
 fs.writeFileSync(path.join(sessionDir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -138,8 +144,20 @@ const DETAIL = {
     { name: "ci / deploy", state: "pending" },
   ],
   comments: [
-    { kind: "review", author: "octocat", body: "这类改动值得先写一条 unit。", at: new Date(Date.now() - 86400000).toISOString(), path: "web/src/ask-text.ts", line: 42 },
-    { kind: "issue", author: "hubot", body: "补了：第 10 段逐帧采样，任何一帧 opacity < 0.99 就红。", at: new Date(Date.now() - 3600000).toISOString() },
+    {
+      kind: "review",
+      author: "octocat",
+      body: "这类改动值得先写一条 unit。",
+      at: new Date(Date.now() - 86400000).toISOString(),
+      path: "web/src/ask-text.ts",
+      line: 42,
+    },
+    {
+      kind: "issue",
+      author: "hubot",
+      body: "补了：第 10 段逐帧采样，任何一帧 opacity < 0.99 就红。",
+      at: new Date(Date.now() - 3600000).toISOString(),
+    },
   ],
 };
 
@@ -204,7 +222,9 @@ try {
   let detailNow = DETAIL;
   await page.route("**/api/github/card*", (route) => route.fulfill(json({ ok: true, pull: detailNow.pull })));
   await page.route("**/api/github/pr*", (route) => route.fulfill(json(detailNow)));
-  await page.route("**/api/github/pulls*", (route) => route.fulfill(json({ ok: true, repo: "acme/widgets", pulls: [DETAIL.pull] })));
+  await page.route("**/api/github/pulls*", (route) =>
+    route.fulfill(json({ ok: true, repo: "acme/widgets", pulls: [DETAIL.pull] })),
+  );
 
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 30000, "session card");
@@ -226,13 +246,25 @@ try {
   );
 
   const kicker = (await page.locator(".ghp-kicker").innerText()).replace(/\s+/g, " ");
-  check("打开的 PR：kicker 说「打开」", kicker.includes("打开") && !kicker.includes("已合并") && !kicker.includes("已关闭"), kicker);
+  check(
+    "打开的 PR：kicker 说「打开」",
+    kicker.includes("打开") && !kicker.includes("已合并") && !kicker.includes("已关闭"),
+    kicker,
+  );
   check("kicker 带号与 checks", kicker.includes(`#${NUM}`) && kicker.includes("2/4"), kicker);
   const warnClass = await page.locator(".ghp-kicker-checks").getAttribute("class");
-  check("有失败时 checks 不是绿的（warn 色）", (warnClass ?? "").includes("ghp-kicker-checks") && !(warnClass ?? "").includes("ok"), warnClass ?? "");
+  check(
+    "有失败时 checks 不是绿的（warn 色）",
+    (warnClass ?? "").includes("ghp-kicker-checks") && !(warnClass ?? "").includes("ok"),
+    warnClass ?? "",
+  );
 
   const by = (await page.locator(".ghp-doc-by").innerText()).replace(/\s+/g, " ");
-  check("署名行带作者、分支、改动量", by.includes("Yang-Code01") && by.includes("fix/ask-card-text") && by.includes("+226"), by);
+  check(
+    "署名行带作者、分支、改动量",
+    by.includes("Yang-Code01") && by.includes("fix/ask-card-text") && by.includes("+226"),
+    by,
+  );
 
   // ------------------------------------------------ 2) 描述全文，没有内层滚动
   const scroll = await page.locator(".ghp-doc").evaluate((n) => ({
@@ -250,7 +282,9 @@ try {
   check("8 个文件全在", (await page.locator(".ghp-frow").count()) === 8);
   check("560px 时文件清单两列", (await cols(page)) === 2, String(await cols(page)));
   // 两列时必须给得出可读的路径：每列少于 210px 就该降成一列了（断点 470 的来历见 CSS 注释）。
-  const track = await page.locator(".ghp-filegrid").evaluate((n) => parseFloat(getComputedStyle(n).gridTemplateColumns));
+  const track = await page
+    .locator(".ghp-filegrid")
+    .evaluate((n) => parseFloat(getComputedStyle(n).gridTemplateColumns));
   check("560px 两列时每列还有可读的宽度", track >= 230, `${track}px`);
   // 容器宽 = 面板宽 − 左侧那道 1px 边框，所以 472px 的面板才刚过 470 的断点。
   await page.locator(".ghp").evaluate((n) => n.style.setProperty("--ghp-w", "480px"));
@@ -258,7 +292,9 @@ try {
   const wide = await cols(page);
   check("480px 仍然两列", wide === 2, String(wide));
   if (wide === 2) {
-    const tight = await page.locator(".ghp-filegrid").evaluate((n) => parseFloat(getComputedStyle(n).gridTemplateColumns));
+    const tight = await page
+      .locator(".ghp-filegrid")
+      .evaluate((n) => parseFloat(getComputedStyle(n).gridTemplateColumns));
     check("480px 两列时每列仍不少于 210px", tight >= 210, `${tight}px`);
   }
   await page.locator(".ghp").evaluate((n) => n.style.setProperty("--ghp-w", "470px"));
@@ -276,7 +312,11 @@ try {
   const thread = await page.locator(".ghp-thread").innerText();
   check("两条评论的正文都在", thread.includes("先写一条 unit") && thread.includes("逐帧采样"), "");
   const where = await page.locator(".ghp-post-where").allInnerTexts();
-  check("行内评论带「文件:行」小标，会话评论不带", where.length === 1 && where[0] === "web/src/ask-text.ts:42", JSON.stringify(where));
+  check(
+    "行内评论带「文件:行」小标，会话评论不带",
+    where.length === 1 && where[0] === "web/src/ask-text.ts:42",
+    JSON.stringify(where),
+  );
 
   // ------------------------------------------------ 5) 底栏照旧
   check("合并按钮还在", (await page.locator(".ghp-merge").count()) === 1);
@@ -297,7 +337,11 @@ try {
   await card.locator(".ghlink").click();
   await until(async () => (await page.locator(".ghp-kicker").innerText()).includes("已合并"), 8000, "已合并 kicker");
   const mergedKicker = (await page.locator(".ghp-kicker").innerText()).replace(/\s+/g, " ");
-  check("已合并的 PR 说「已合并」，不说「已关闭」", mergedKicker.includes("已合并") && !mergedKicker.includes("已关闭"), mergedKicker);
+  check(
+    "已合并的 PR 说「已合并」，不说「已关闭」",
+    mergedKicker.includes("已合并") && !mergedKicker.includes("已关闭"),
+    mergedKicker,
+  );
   check("已合并的 PR 没有「合并 PR」按钮", (await page.locator(".ghp-merge").count()) === 0);
   await page.locator(".ghp").screenshot({ path: path.join(SHOTS, "pr-detail-merged.png") });
 
@@ -309,7 +353,11 @@ try {
   await until(async () => (await page.locator(".ghp .ghp-doc").count()) === 1, 8000, "无 CI 详情");
   await sleep(300);
   const noCiKicker = (await page.locator(".ghp-kicker").innerText()).replace(/\s+/g, " ");
-  check("没有检查时不画 checks 那一段（不出现 0/0）", !noCiKicker.includes("checks") && (await page.locator(".ghp-kicker-checks").count()) === 0, noCiKicker);
+  check(
+    "没有检查时不画 checks 那一段（不出现 0/0）",
+    !noCiKicker.includes("checks") && (await page.locator(".ghp-kicker-checks").count()) === 0,
+    noCiKicker,
+  );
   check("没有评论时不画讨论区", (await page.locator(".ghp-commentsec").count()) === 0);
   await page.locator(".ghp").screenshot({ path: path.join(SHOTS, "pr-detail-no-ci.png") });
 
