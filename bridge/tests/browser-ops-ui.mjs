@@ -204,15 +204,13 @@ try {
       ),
   );
   await done.locator(".browser-out-toggle").click();
-  const opened = await done
-    .locator(".browser-out-body")
-    .evaluate((node) => ({
-      display: getComputedStyle(node).display,
-      clamp: getComputedStyle(node).webkitLineClamp,
-      scroll: node.scrollHeight,
-      client: node.clientHeight,
-      open: node.closest(".browser-out")?.className,
-    }));
+  const opened = await done.locator(".browser-out-body").evaluate((node) => ({
+    display: getComputedStyle(node).display,
+    clamp: getComputedStyle(node).webkitLineClamp,
+    scroll: node.scrollHeight,
+    client: node.clientHeight,
+    open: node.closest(".browser-out")?.className,
+  }));
   check(
     "the output toggle opens the full text",
     opened.display === "block" && opened.open?.includes("open"),

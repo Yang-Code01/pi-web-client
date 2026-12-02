@@ -307,13 +307,11 @@ try {
     { timeout: 20000 },
   );
   const emptyChild = page.locator(".exec-now-child").first();
-  const childClamped = await emptyChild
-    .locator(".exec-args")
-    .evaluate((node) => ({
-      height: node.getBoundingClientRect().height,
-      line: parseFloat(getComputedStyle(node).lineHeight) || 0,
-      over: node.scrollWidth > node.clientWidth + 1,
-    }));
+  const childClamped = await emptyChild.locator(".exec-args").evaluate((node) => ({
+    height: node.getBoundingClientRect().height,
+    line: parseFloat(getComputedStyle(node).lineHeight) || 0,
+    over: node.scrollWidth > node.clientWidth + 1,
+  }));
   check(
     "a long delegated task occupies one line in the now card",
     childClamped.line > 0 && childClamped.height <= childClamped.line * 1.5 && childClamped.over,
@@ -668,13 +666,11 @@ try {
     { timeout: 20000 },
   );
   const nowTool = page.locator(".exec-now-tool", { hasText: "ask_user_question" }).first();
-  const clamped = await nowTool
-    .locator(".exec-args")
-    .evaluate((node) => ({
-      height: node.getBoundingClientRect().height,
-      line: parseFloat(getComputedStyle(node).lineHeight) || 0,
-      over: node.scrollWidth > node.clientWidth + 1,
-    }));
+  const clamped = await nowTool.locator(".exec-args").evaluate((node) => ({
+    height: node.getBoundingClientRect().height,
+    line: parseFloat(getComputedStyle(node).lineHeight) || 0,
+    over: node.scrollWidth > node.clientWidth + 1,
+  }));
   check(
     "long tool args occupy one line",
     clamped.line > 0 && clamped.height <= clamped.line * 1.5 && clamped.over,

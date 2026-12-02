@@ -2849,7 +2849,7 @@ export class App {
         this.execPlan = msg.plan && typeof msg.plan === "object" ? (msg.plan as ExecPlanSnapshot) : null;
         this.execPlanRounds = Array.isArray((msg.history as SessionHistory | undefined)?.turns)
           ? (msg.history as SessionHistory)
-              .turns!// 问卷卡也占刻度带（#rail-ask），但「执行→计划」的轮次编号只数用户消息，不然 round 全部错位。
+              .turns! // 问卷卡也占刻度带（#rail-ask），但「执行→计划」的轮次编号只数用户消息，不然 round 全部错位。
               .filter((turn) => turn.kind !== "ask")
               .map((turn, index) => ({ id: turn.id, ordinal: index + 1 }))
           : [];
