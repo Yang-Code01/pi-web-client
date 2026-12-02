@@ -142,7 +142,6 @@ export const ja: Dict = {
   "bridge.err.npm_lookup_failed": "npm に接続できませんでした。",
   "bridge.err.registry_lookup_failed": "MCP Registry に接続できませんでした。",
   "bridge.err.window_public": "公開トンネル経由では、この PC でウィンドウを開けません。",
-  "bridge.err.term_limit": "ターミナルは同時に {p1} 個までです。どれかを閉じてください。",
   "bridge.err.pr_foreign_repo":
     "そのカードは {p1} の PR です。このセッションが評するのは {p2} —— レビューはセッションのディレクトリでしか走りません。",
   "bridge.err.term_no_shell": "この PC で使えるシェルが見つかりませんでした。",

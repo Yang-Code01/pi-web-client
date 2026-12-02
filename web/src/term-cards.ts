@@ -11,8 +11,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
-import { markSurface, pushEscLayer } from "./modal.ts";
-import { stickMenu } from "./menuplace.ts";
+import { openAnchorMenu } from "./term-menu.ts";
 import { copyToClipboard, shortDir } from "./ui-util.ts";
 
 /** 最后一块输出之后多久不再算「正在输出」。 */
@@ -79,6 +78,12 @@ function writeFolded(on: boolean): void {
 /** 只在真的变了才写 DOM：每秒重画一次时不许让文字闪一下。 */
 function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
+}
+
+/** 退出码记号（卡片与标签条共用）：0 → ✓，非 0 → ✗N，不知道就只写 ✗。 */
+export function exitMark(code: number | null | undefined): string {
+  if (code === 0) return "✓";
+  return code === null || code === undefined ? "✗" : `✗${code}`;
 }
 
 function dirOf(cwd: string): string {
@@ -296,9 +301,7 @@ export class TermCards {
 
   private codeOf(item: TermCardInfo, state: CardState): string {
     if (state === "ok") return "✓";
-    if (state !== "bad") return "";
-    const code = (item.ai ? item.ai.exitCode : item.exitCode) ?? 0;
-    return `✗${code}`;
+    return state === "bad" ? exitMark(item.ai ? item.ai.exitCode : item.exitCode) : "";
   }
 
   private titleOf(item: TermCardInfo, state: CardState): string {
@@ -310,7 +313,7 @@ export class TermCards {
   private statusText(item: TermCardInfo, state: CardState): string {
     if (state === "idle") return tr("空闲");
     if (state === "run") return item.ai ? tr("运行中") : tr("正在输出");
-    const code = (item.ai ? item.ai.exitCode : item.exitCode) ?? 0;
+    const code = (item.ai ? item.ai.exitCode : item.exitCode) ?? "?";
     return tr("已退出，exit {p1}", { p1: code });
   }
 
@@ -344,30 +347,17 @@ export class TermCards {
 
   private openMenu(card: HTMLElement): void {
     const id = card.dataset.id ?? "";
-    document.querySelector(".term-card-menu")?.remove();
-    const menu = markSurface(el("div", "term-card-menu term-menu"), "menu");
-    const add = (label: string, run: () => void): void => {
-      const item = el("button", "term-menu-item", label);
-      item.type = "button";
-      item.onclick = () => {
-        menu.remove();
-        run();
-      };
-      menu.append(item);
-    };
-    add(tr("切过去"), () => this.host.activate(id));
-    add(tr("复制目录"), () => this.copyCwd(this.info.get(id)?.cwd ?? ""));
-    add(tr("关闭"), () => this.host.close(id));
-    add(tr("关闭其他"), () => this.closeOthers(id));
-    document.body.append(menu);
-    stickMenu(menu, card.getBoundingClientRect(), { gap: 6 });
-    pushEscLayer({ el: menu, onEsc: () => menu.remove() });
-    const away = (ev: MouseEvent) => {
-      if (menu.contains(ev.target as Node)) return;
-      menu.remove();
-      document.removeEventListener("mousedown", away, true);
-    };
-    document.addEventListener("mousedown", away, true);
+    openAnchorMenu({
+      anchor: card,
+      kind: "card",
+      cls: "term-card-menu term-menu",
+      items: [
+        { label: tr("切过去"), run: () => this.host.activate(id) },
+        { label: tr("复制目录"), run: () => this.copyCwd(this.info.get(id)?.cwd ?? "") },
+        { label: tr("关闭"), run: () => this.host.close(id) },
+        { label: tr("关闭其他"), run: () => this.closeOthers(id) },
+      ],
+    });
   }
 
   private copyCwd(text: string): void {

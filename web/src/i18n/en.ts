@@ -142,7 +142,6 @@ export const en: Dict = {
   "bridge.err.npm_lookup_failed": "Could not reach npm.",
   "bridge.err.registry_lookup_failed": "Could not reach the MCP Registry.",
   "bridge.err.window_public": "Windows cannot be opened on your computer over the public tunnel.",
-  "bridge.err.term_limit": "At most {p1} terminals at a time. Close one first.",
   "bridge.err.pr_foreign_repo":
     "That card is a PR in {p1}, but this session reviews {p2} — reviews only run in the session's own directory.",
   "bridge.err.term_no_shell": "No usable shell found on this computer.",

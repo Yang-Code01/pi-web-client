@@ -8,7 +8,7 @@ import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
 import type { SurfaceKind, SurfaceOpts } from "./modal.ts";
 import { openShellMenu } from "./term-shell-menu.ts";
-import { TermCards, type TermCardInfo } from "./term-cards.ts";
+import { exitMark, TermCards, type TermCardInfo } from "./term-cards.ts";
 import { accentFor, TERM_THEMES } from "./theme.ts";
 import { type Prefs } from "./prefs.ts";
 import { type SessionState } from "./types.ts";
@@ -267,7 +267,7 @@ export class TermDock {
   // ---------------------------------------------------------------- terminal (Q-007 · D70 · D92)
   /**
    * 终端是一个浮在页面上的 dialog（D92）：一个 dock、多个标签，每个标签一个真的 shell（桥里
-   * `MAX_TERMS = 4`）。顶栏那颗「终端」按钮只负责把它拿出来 / 把焦点带回当前标签；它被「－」收起来
+   * 不再限数量，D499）。顶栏那颗「终端」按钮只负责把它拿出来 / 把焦点带回当前标签；它被「－」收起来
    * 之后，桥里的 shell 和这里的 xterm 都还在跑，再打开看到的还是同一个进程。
    */
   openTerminal(): void {
@@ -602,7 +602,7 @@ export class TermDock {
     const dur = secs >= 60 ? `${Math.floor(secs / 60)}m${secs % 60}s` : `${secs}s`;
     view.tab.classList.toggle("term-tab-ai-running", ai.running);
     view.tab.classList.toggle("term-tab-ai-failed", !ai.running && ai.exitCode !== 0);
-    view.aiState.textContent = ai.running ? "…" : ai.exitCode === 0 ? "✓" : `✗${ai.exitCode ?? ""}`;
+    view.aiState.textContent = ai.running ? "…" : exitMark(ai.exitCode);
     const state = ai.running ? tr("运行中") : tr("已退出，exit {p1}", { p1: ai.exitCode ?? "?" });
     view.tab.title = `AI · ${ai.command}
 ${state} · ${dur}

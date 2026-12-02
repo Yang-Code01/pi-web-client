@@ -6,7 +6,7 @@
  *
  * - only loopback / LAN clients ever reach it (the ws switch refuses tunnel traffic before calling),
  *   and `term.open` additionally needs a fresh passphrase (step-up, 1 day since D186);
- * - at most `MAX_TERMS` shells at a time, killed with the bridge or when the client asks;
+ * - as many shells as the user opens (D499 dropped the cap), killed with the bridge or on `term.close`;
  * - a shell is a child of this process: it keeps working across a page reload (the buffer is
  *   replayed on `attach`) but never survives the bridge.
  *

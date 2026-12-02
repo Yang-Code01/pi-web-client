@@ -310,6 +310,16 @@ const openViaWs = async () => {
 };
 for (let i = 0; i < 12; i += 1) assert(await openViaWs(), `第 ${i + 2} 个终端`);
 ok((await cardCount()) === 13, `13 个终端同时开着（${await cardCount()}）`);
+// 当前那张卡片必须整张落在可见窗口里，而且这一行真的需要横滚（D499 的「跟着当前卡片走」）。
+const rowBox = await page.locator(".term-cards").boundingBox();
+const activeBox = await page.locator(".term-card.on").boundingBox();
+const right = (activeBox?.x ?? 0) + (activeBox?.width ?? 0);
+const rowRight = (rowBox?.x ?? 0) + (rowBox?.width ?? 0);
+ok(
+  Boolean(activeBox) && activeBox.x >= (rowBox?.x ?? 0) - 1 && right <= rowRight + 1,
+  `当前卡片在可见范围内（${Math.round(activeBox?.x ?? 0)}..${Math.round(right)} 落在 ${Math.round(rowBox?.x ?? 0)}..${Math.round(rowRight)}）`,
+);
+ok(await page.locator(".term-cards").evaluate((n) => n.scrollWidth > n.clientWidth), "13 张卡时卡片行真的需要横滚");
 const toast = page.locator(".fail-toast");
 ok(await waitFor(async () => (await toast.count()) > 0, 8000), "开到第 13 个时提醒了");
 ok((await toast.textContent())?.includes("已经有 13 个终端在跑"), `提醒里写着 13 (${await toast.textContent()})`);
