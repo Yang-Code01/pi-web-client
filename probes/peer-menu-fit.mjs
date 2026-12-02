@@ -159,10 +159,9 @@ check("这条菜单确实带 rstrip（否则测的不是那条路）", Boolean(b
 await page.screenshot({ path: path.join(OUT, "right-edge-menu.png") });
 await page.keyboard.press("Escape");
 
-// ---- 2. 微笑按钮：菜单只有一排 emoji，也不能出界
-await mineRow.hover();
-await mineRow.locator(".msg-quick").click();
-await expectInside("微笑按钮：快捷回应菜单整块在窗口里");
+// ---- 2. 「⋯」按钮：从气泡右上角那颗弹出，菜单同样不能出界（D5xx 之后它带整张菜单 + emoji 排）
+await mineRow.locator(".msg-more").click();
+await expectInside("「⋯」按钮：菜单整块在窗口里");
 await page.keyboard.press("Escape");
 
 // ---- 3. 窗口缩到 720x420：菜单比可用的竖直空间还高时不硬塞，翻到上面压边距封顶

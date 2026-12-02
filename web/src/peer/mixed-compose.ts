@@ -86,3 +86,16 @@ function hasTextContent(html: string): boolean {
     .replace(/&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi, "x");
   return text.trim().length > 0;
 }
+
+/** 一条混合消息里的片段（页面侧只用到 text 与 file 两种）。 */
+export type ComposablePart = { kind: "text"; text: string } | { kind: "file"; fileId: string; file: { name: string } };
+
+/**
+ * `splitMixedComposeHtml` 的反向：把已经发出去的片段拼回输入框的 HTML。
+ *
+ * 编辑一条混合消息时用它预填编辑器 —— 附件落成 `[[peer-file:<id>]]` token，编辑器会把它们
+ * 画成不可编辑的小胶囊；保存时再用 `splitMixedComposeHtml` 拆回片段，顺序与附件表天然对得上。
+ */
+export function partsToComposeHtml(parts: readonly ComposablePart[]): string {
+  return parts.map((part) => (part.kind === "text" ? part.text : `[[peer-file:${part.fileId}]]`)).join("");
+}

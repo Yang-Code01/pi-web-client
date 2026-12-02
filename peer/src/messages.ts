@@ -1,11 +1,14 @@
-import { randomBytes } from "node:crypto";
 import os from "node:os";
 import { normAddr } from "./addr.ts";
+import { why } from "./errors.ts";
+import { EDIT_CAPABILITY, normalizeEdit } from "./edits.ts";
+import { uuidv7 } from "./ids.ts";
+import { MAX_TEXT_BYTES } from "./limits.ts";
+import { normEmoji, normPriority, normTopic } from "./norms.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
 import {
-  foldEntries,
   type Entry,
   type History,
   type MixedPart,
@@ -30,6 +33,7 @@ import { normalizeAnnounce, type AnnouncePayload } from "./announce.ts";
 import { normalizeNote } from "./note.ts";
 import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
+import { viewMessages } from "./view.ts";
 import { afterWatermark } from "./history.ts";
 import { covered, type Reads } from "./reads.ts";
 import {
@@ -39,8 +43,6 @@ import {
   validateMixedAttachmentSizes,
 } from "./mixed-message.ts";
 
-/** 单条文本上限（决定 25）：再长就让用户改发文件，协议这边硬拒 32 KB。 */
-export const MAX_TEXT_BYTES = 32 * 1024;
 /** 补发公告的默认条数与单次上限：默认值与钳制只在这里定义，http 与调用方共用。 */
 export const REPLAY_DEFAULT = 3;
 export const REPLAY_MAX = 10;
@@ -57,51 +59,9 @@ export const RECALL_MS = 120_000;
 export const TYPING_MS = 3000;
 const TYPING_SEND_MS = 1500;
 
-/** uuidv7：前 48 位是毫秒时间戳，所以跨毫秒天然有序；同一毫秒内剩余位是随机的，不保证先后。 */
-export function uuidv7(now = Date.now()): string {
-  const bytes = randomBytes(16);
-  let ts = BigInt(now);
-  for (let i = 5; i >= 0; i--) {
-    bytes[i] = Number(ts & 0xffn);
-    ts >>= 8n;
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/**
- * fetch 失败时要往 `cause` 里看一层：Node 只把 `fetch failed` 摆在最外面，
- * 真正的原因（`connect ECONNREFUSED 127.0.0.1:7865` / `getaddrinfo ENOTFOUND`）在 cause 上。
- * 页面要把这句翻成人话（D325），所以这里就要给出有用的那句，而不是「fetch failed」。
- */
-function why(err: unknown): string {
-  const seen = new Set<unknown>();
-  const parts: string[] = [];
-  let cur = err as { message?: unknown; code?: unknown; cause?: unknown } | undefined;
-  while (cur && typeof cur === "object" && !seen.has(cur) && parts.length < 3) {
-    seen.add(cur);
-    const msg = typeof cur.message === "string" ? cur.message : "";
-    const code = typeof cur.code === "string" ? cur.code : "";
-    // 外层那句「fetch failed」没有信息量，有 cause 时丢掉它。
-    const noise = !code && /^fetch failed$/i.test(msg) && Boolean(cur.cause);
-    if (!noise) parts.push(code && !msg.includes(code) ? `${code}: ${msg}` : msg || code);
-    cur = cur.cause as typeof cur;
-  }
-  return parts.join(" ← ") || "fetch failed";
-}
-
 export interface InboxResult {
   status: number;
   body: unknown;
-}
-
-/** 回应用的表情：一小段字（一个 emoji 可能由好几个码点拼成），不许空、不许长。 */
-function normEmoji(raw: unknown): string {
-  const s = typeof raw === "string" ? raw.trim() : "";
-  if (!s || s.length > 16 || /[\s<>]/.test(s)) return "";
-  return s;
 }
 
 export type ControlKind = "friend-request" | "friend-accept" | "friend-quick" | "recall";
@@ -113,16 +73,6 @@ export type ControlKind = "friend-request" | "friend-accept" | "friend-quick" | 
  * - `send()` 由本机页面 / 第 5 片的 pi 工具调用（回环）；
  * - `accept()` 由局域网里的对端 POST `/peer/inbox` 调用。
  */
-/** 消息的「重要 / 紧急」标记（Teams 的传递选项）；别的值一律当普通。 */
-export function normPriority(raw: unknown): "important" | "urgent" | undefined {
-  return raw === "important" || raw === "urgent" ? raw : undefined;
-}
-
-/** 话题（群里「回复这条话题」）：值是话题第一条消息的 id。 */
-export function normTopic(raw: unknown): string | undefined {
-  return typeof raw === "string" && /^[\w-]{8,80}$/.test(raw) ? raw : undefined;
-}
-
 export class Messages {
   /** 对方正在输入：只放内存，进程重启就清空（一条心跳本来也只活 3 秒）。 */
   private readonly typingUntil = new Map<string, number>();
@@ -415,6 +365,38 @@ export class Messages {
     return { ok: true, at };
   }
 
+  /**
+   * 编辑一条自己发过的消息（D5xx）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
+   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效** —— 与撤回同口径，`local:true`
+   * 让界面说清「这次只在你这边」。
+   */
+  edit(threadId: string, id: string, patch: unknown): { ok: true; at: number; local: boolean } {
+    this.assertWritable(threadId);
+    const entry = this.ctx.history.find(threadId, id);
+    if (!entry) throw new Error("找不到这条消息");
+    if (entry.from.nodeId !== this.ctx.nodeId) throw new Error("只能编辑自己发的");
+    if (this.isRecalled(threadId, id)) throw new Error("撤回的消息不能编辑");
+    const clean = normalizeEdit(entry, patch);
+    const at = Date.now();
+    this.ctx.history.append(threadId, this.entry(uuidv7(at), at, this.me(), threadId, "edit", { ref: id, ...clean }));
+    const targets = this.supportsEdit(threadId) ? this.targets(threadId, false) : [];
+    if (targets.length) {
+      const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
+      this.enqueue(threadId, control.id, "edit", control, at, targets);
+    }
+    this.ctx.log(`编辑 ${id.slice(0, 8)}${targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
+    return { ok: true, at, local: targets.length === 0 };
+  }
+
+  /** 这条编辑同步得出去吗：群要求**在线的**每个成员都声明支持（离线的本来也收不到）。 */
+  private supportsEdit(threadId: string): boolean {
+    const can = (nodeId: string): boolean =>
+      Boolean(this.ctx.discovery.byId(nodeId)?.capabilities.includes(EDIT_CAPABILITY));
+    if (!isGroupId(threadId)) return can(threadId);
+    const others = this.ctx.groups.get(threadId)?.members.filter((m) => m.nodeId !== this.ctx.nodeId) ?? [];
+    return others.every((member) => can(member.nodeId));
+  }
+
   isRecalled(peerId: string, id: string): boolean {
     return this.ctx.history.read(peerId, 2000).some((entry) => entry.kind === "recall" && entry.ref === id);
   }
@@ -551,6 +533,7 @@ export class Messages {
     if (kind === "note") return this.acceptNote(fromAddr, body.control);
     if (kind === "react") return this.acceptReact(fromAddr, body.control, body.group);
     if (kind === "pin") return this.acceptPin(fromAddr, body.control, body.group);
+    if (kind === "edit") return this.acceptEdit(fromAddr, body);
     if (kind === "read") return this.acceptRead(fromAddr, body.control, body.group);
     if (kind === "group") return this.acceptGroup(fromAddr, body.control);
     if (kind === "typing") return this.acceptTyping(fromAddr, body.control);
@@ -967,6 +950,51 @@ export class Messages {
     return { status: 200, body: { ok: true } };
   }
 
+  /**
+   * 收到编辑：**不删原消息**，追加一条 `kind:"edit"` 指向它（与撤回同一套折叠）。
+   * 只认原作者；群里任何人代改别人的消息一律 403。返回 `retryable:false`，别让补投队列打转。
+   */
+  private async acceptEdit(fromAddr: string, envelope: unknown): Promise<InboxResult> {
+    const envelopeBody = (envelope ?? {}) as { control?: unknown; group?: unknown };
+    const body = (envelopeBody.control ?? {}) as {
+      from?: PeerIdentity;
+      id?: string;
+      target?: string;
+      at?: number;
+      edit?: unknown;
+      group?: string;
+    };
+    const claimed = body.from;
+    const id = String(body.id ?? "");
+    const target = String(body.target ?? "");
+    if (!claimed?.nodeId || !id || !target) return { status: 400, body: { error: "bad edit", retryable: false } };
+    const check = await this.verifySource(fromAddr, claimed);
+    if (check) return check;
+    const where = this.controlThread(body, claimed, envelopeBody.group);
+    if (!("thread" in where)) return where;
+    const blocked = this.writeGate(where.thread, claimed);
+    if (blocked) return blocked;
+    if (this.ctx.history.recentIds(where.thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
+    const original = this.ctx.history.find(where.thread, target);
+    if (original && original.from.nodeId !== claimed.nodeId) {
+      return { status: 403, body: { error: "只能编辑自己发的", retryable: false } };
+    }
+    if (original && this.isRecalled(where.thread, target)) {
+      return { status: 409, body: { error: "撤回了的消息不能编辑", retryable: false } };
+    }
+    let clean;
+    try {
+      clean = normalizeEdit(original, body.edit);
+    } catch (err) {
+      return { status: 400, body: { error: (err as Error).message, retryable: false } };
+    }
+    const at = typeof body.at === "number" ? body.at : Date.now();
+    const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
+    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "edit", { ref: target, ...clean }));
+    this.ctx.log(`${this.nameOf(claimed)} 编辑了一条消息`);
+    return { status: 200, body: { ok: true } };
+  }
+
   private async acceptMixed(fromAddr: string, message: any, snap?: unknown): Promise<InboxResult> {
     const id = String(message?.id ?? "");
     const claimed = message?.from as PeerIdentity | undefined;
@@ -1239,37 +1267,7 @@ export class Messages {
 
   /** 页面要的那一份：receipt / recall 已折叠进消息（P2）。 */
   view(peerId: string, limit: number): ViewEntry[] {
-    const queued = this.ctx.outbox?.pendingFor(peerId) ?? [];
-    const pending = new Set(queued.map((item) => item.msgId ?? item.id));
-    const why = new Map(queued.map((item) => [item.msgId ?? item.id, { tries: item.tries, error: item.lastError }]));
-    // 固定的消息可能很早：多折叠一段，把窗口外被固定的也带上（页面顶上那条要用）。
-    const folded = foldEntries(this.ctx.history.read(peerId, Math.max(limit, 2000)), this.ctx.nodeId, pending, why);
-    if (isGroupId(peerId)) {
-      // 群：有一个人收到就算送到了（离线的人还在排队，但不该让气泡一直转圈）。
-      for (const view of folded) {
-        if (view.state === "sending" && view.ack?.status === "delivered") {
-          view.state = "delivered";
-          delete view.tries;
-          delete view.sendError;
-        }
-      }
-    }
-    // 已读：我发的消息上挂「谁读到了」（别人通过 `read` 回执告诉我的水位）。
-    const marks = Object.entries(this.ctx.reads.of(peerId));
-    if (marks.length) {
-      for (const view of folded) {
-        if (view.from.nodeId !== this.ctx.nodeId || view.recalled) continue;
-        if (view.kind !== "text" && view.kind !== "file" && view.kind !== "note") continue;
-        const who = marks.filter(([, mark]) => covered(view, mark)).map(([nodeId]) => nodeId);
-        if (who.length) view.readBy = who;
-      }
-    }
-    const tail = folded.slice(-limit);
-    const shown = new Set(tail.map((view) => view.id));
-    const pinnedEarlier = folded
-      .filter((view) => view.pinned && !shown.has(view.id))
-      .map((view) => ({ ...view, outside: true }));
-    return [...pinnedEarlier, ...tail];
+    return viewMessages(this.ctx, peerId, limit);
   }
 
   version(): string {

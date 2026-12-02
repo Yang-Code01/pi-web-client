@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { statePath } from "./config.ts";
+import { applyEdit } from "./edit-fold.ts";
 import type { AnnouncePayload } from "./announce.ts";
 import type { ThreadMeta } from "./threads.ts";
 
@@ -13,7 +14,7 @@ import type { ThreadMeta } from "./threads.ts";
  *
  * D299 之后这是**加性**扩展：新字段全部可选，旧版本读新文件只是看不见它们。
  */
-export type EntryKind = "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys";
+export type EntryKind = "text" | "receipt" | "file" | "mixed" | "recall" | "note" | "react" | "pin" | "sys" | "edit";
 
 /** 群里的系统灰条：谁建了群 / 改了名 / 拉了谁 / 退了群 / 换了发布者。页面按 `op` 翻译，不落中文原句。 */
 export interface SysInfo {
@@ -93,6 +94,8 @@ export interface Entry {
   topic?: string;
   /** `kind:"recall"` 时指向被撤回的那条消息的 id。 */
   ref?: string;
+  /** `kind:"edit"` 时给 `kind:"file"` 那条换的**显示名**（文件本体与落盘名都不动，D5xx）。 */
+  name?: string;
   /** `kind:"note"` 的记录包（#507）。 */
   note?: NotePayload;
   /** `kind:"react"`：对 `ref` 那条消息点的表情；`on:false` 是取消（同一个人同一个表情最后一条说了算）。 */
@@ -133,6 +136,8 @@ export interface ViewEntry extends Entry {
   outside?: boolean;
   /** 我发的消息：哪些人已读（nodeId）。 */
   readBy?: string[];
+  /** 被后面某条 `kind:"edit"` 改过（页面挂「已编辑」；旧版本还在 JSONL 里，D5xx）。 */
+  edited?: boolean;
 }
 
 /** 排队中的那条现在什么情况：重试过几次、上一次说了什么。 */
@@ -257,6 +262,11 @@ export function foldEntries(
         if (entry.on === false) delete target.pinned;
         else target.pinned = { by: entry.from.nodeId, at: entry.at };
       }
+    }
+    // 编辑（D5xx）：最后一条盖住前面所有的，原文仍在 JSONL 里。
+    if (entry.kind === "edit" && entry.ref) {
+      const target = byId.get(entry.ref);
+      if (target && !target.recalled) applyEdit(target, entry);
     }
   }
   for (const view of out) {

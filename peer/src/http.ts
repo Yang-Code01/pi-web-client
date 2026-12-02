@@ -32,6 +32,8 @@ import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
+import { EDIT_CAPABILITY } from "./edits.ts";
+import { MAX_BODY, isLoopback, json } from "./httpkit.ts";
 import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 export interface PeerContext {
@@ -48,7 +50,6 @@ export interface PeerContext {
   groups: Groups;
 }
 
-const MAX_BODY = 1024 * 1024;
 /** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
 const MAX_CHUNK = CHUNK + 64 * 1024;
 
@@ -97,17 +98,6 @@ export class Ignored {
   list(): string[] {
     return [...this.set];
   }
-}
-
-function isLoopback(req: http.IncomingMessage): boolean {
-  const addr = req.socket.remoteAddress ?? "";
-  return /^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(addr);
-}
-
-function json(res: http.ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
-  res.end(payload);
 }
 
 /**
@@ -241,7 +231,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       version: VERSION,
       status: activity.status(),
       avatar: cfg.avatar,
-      capabilities: [MIXED_CAPABILITY],
+      capabilities: [MIXED_CAPABILITY, EDIT_CAPABILITY],
       // hello 应答也要带 opt-out 名单：只靠手动地址单向认识的机器，看不到我们退过哪些组（评审 #9）。
       ...(updates ? { updates } : {}),
     };
@@ -711,6 +701,16 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const body = await readBody(req).catch(() => ({}));
         try {
           return json(res, 200, messages.retry(String(body?.peer ?? ""), String(body?.id ?? "")));
+        } catch (err) {
+          return json(res, 400, { error: (err as Error).message });
+        }
+      }
+
+      if (url.pathname === "/edit" && req.method === "POST") {
+        if (!loopback) return json(res, 403, { error: "只对回环开放" });
+        const body = (await readBody(req).catch(() => ({}))) as { peer?: string; id?: string; edit?: unknown };
+        try {
+          return json(res, 200, messages.edit(String(body.peer ?? ""), String(body.id ?? ""), body.edit));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }
