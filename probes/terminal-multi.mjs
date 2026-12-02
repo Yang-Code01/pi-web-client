@@ -234,7 +234,7 @@ ok(
   await waitFor(async () => (await visibleBodyId()) === target, 5000),
   `点一行切到那一台 (${await visibleBodyId()} vs ${target})`,
 );
-ok(await minePop().isHidden(), "切完列表自己收起");
+ok(await minePop().isVisible(), "切完展开条还开着（要连着点几台对比）");
 ok((await chipName()).trim() === targetName, `chip 换成那一台的名字 (${await chipName()} vs ${targetName})`);
 ok((await minePop().locator(`.term-blk[data-id="${target}"]`).getAttribute("class"))?.includes("on"), "那一行变成当前");
 

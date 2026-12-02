@@ -61,6 +61,7 @@ interface GroupView {
   count: HTMLElement;
   pile: HTMLButtonElement;
   dot: HTMLElement;
+  admin: HTMLElement;
   name: HTMLElement;
   state: HTMLElement;
   /** 这一组里「当前是谁」：切到别组再切回来时，回到原来那一台。 */
@@ -70,6 +71,7 @@ interface GroupView {
 interface BlockEls {
   box: HTMLButtonElement;
   dot: HTMLElement;
+  admin: HTMLElement;
   name: HTMLElement;
   state: HTMLElement;
   code: HTMLElement;
@@ -86,6 +88,16 @@ interface TraySec {
 }
 
 const GROUP_ICON = { mine: "users", ai: "sparkle" } as const;
+
+/** 管理员终端的行首标记：盾形图标，谁提权的看这一行就知道（D504）。 */
+function adminMark(): HTMLElement {
+  const box = el("span", "term-blk-admin");
+  box.hidden = true;
+  box.title = tr("管理员模式");
+  box.setAttribute("aria-label", tr("管理员模式"));
+  box.append(icon("shield", { size: 12 }));
+  return box;
+}
 
 /** 退出码记号：0 → ✓，非 0 → ✗N，不知道就只写 ✗。 */
 export function exitMark(code: number | null | undefined): string {
@@ -109,8 +121,6 @@ export class TermHead {
 
   private readonly groups: Record<GroupKey, GroupView>;
 
-  private readonly flag: HTMLElement;
-
   private readonly secs: Record<GroupKey, TraySec>;
 
   private readonly blocks = new Map<string, BlockEls>();
@@ -133,9 +143,7 @@ export class TermHead {
     this.el.setAttribute("role", "group");
     this.el.setAttribute("aria-label", tr("终端列表"));
     this.groups = { mine: this.buildGroup("mine"), ai: this.buildGroup("ai") };
-    this.flag = el("span", "term-flag", tr("管理员模式"));
-    this.flag.hidden = true;
-    this.el.append(this.groups.mine.box, this.groups.ai.box, this.flag);
+    this.el.append(this.groups.mine.box, this.groups.ai.box);
 
     this.tray = el("div", "term-tray");
     this.tray.hidden = true;
@@ -169,7 +177,6 @@ export class TermHead {
       now,
     );
     this.paintTray(now);
-    this.paintFlag();
     this.hintOnce(items);
     this.syncClock();
   }
@@ -207,13 +214,14 @@ export class TermHead {
     edge2.setAttribute("aria-hidden", "true");
     const front = el("span", "term-front");
     const dot = el("span", "term-fdot");
+    const admin = adminMark();
     const name = el("span", "term-fname");
     const state = el("span", "term-fst");
-    front.append(dot, name, state);
+    front.append(dot, admin, name, state);
     pile.append(edge1, edge2, front);
     box.append(glyph, count, pile);
 
-    const group: GroupView = { key, box, glyph, count, pile, dot, name, state, pick: null };
+    const group: GroupView = { key, box, glyph, count, pile, dot, admin, name, state, pick: null };
     glyph.onclick = () => this.toggle(group);
     pile.onclick = () => this.toggle(group);
     return group;
@@ -241,6 +249,7 @@ export class TermHead {
       delete group.pile.dataset.id;
       setText(group.name, tr("＋ 新建"));
       group.dot.hidden = true;
+      group.admin.hidden = true;
       group.state.hidden = true;
       group.pile.title = tr("这一组还没有终端，点一下开一个");
       group.glyph.setAttribute("aria-expanded", "false");
@@ -250,6 +259,7 @@ export class TermHead {
     group.pile.dataset.id = current.id;
     setText(group.name, current.name);
     group.dot.hidden = false;
+    group.admin.hidden = current.admin !== true;
     group.dot.className = `term-fdot term-fdot-${state}`;
     const code = this.codeOf(current, state);
     const label = code || (state === "run" ? (current.ai ? tr("运行中") : tr("正在输出")) : "");
@@ -321,6 +331,7 @@ export class TermHead {
     }
     if (item.active) els.box.setAttribute("aria-current", "true");
     else els.box.removeAttribute("aria-current");
+    els.admin.hidden = item.admin !== true;
     setText(els.name, item.name);
     const code = this.codeOf(item, state);
     setText(els.code, code);
@@ -336,6 +347,9 @@ export class TermHead {
     box.type = "button";
     box.dataset.id = item.id;
     const dot = el("span", "term-blk-dot");
+    // D504：管理员终端不再在头部挂旗，改在它自己那一行的行首（盾形图标），
+    // 一行一台终端，谁提权的看这一行就知道。
+    const admin = adminMark();
     const name = el("span", "term-blk-name");
     const state = el("span", "term-blk-st");
     const code = el("span", "term-blk-code");
@@ -345,11 +359,11 @@ export class TermHead {
       ev.stopPropagation();
       this.host.close(item.id);
     };
-    box.append(dot, name, state, code, x);
+    box.append(dot, admin, name, state, code, x);
     box.onclick = () => {
       const group = this.groupOf(item.id);
       if (group) group.pick = item.id;
-      this.open = null;
+      // 只换当前这台，展开条留着 —— 连着点几个块对比内容时不用每点一次再展开一次。
       this.refresh();
       this.host.activate(item.id);
     };
@@ -357,14 +371,9 @@ export class TermHead {
       ev.preventDefault();
       this.openMenu(box);
     };
-    const els: BlockEls = { box, dot, name, state, code, x };
+    const els: BlockEls = { box, dot, admin, name, state, code, x };
     this.blocks.set(item.id, els);
     return els;
-  }
-
-  private paintFlag(): void {
-    const current = this.items.find((item) => item.active);
-    this.flag.hidden = current?.admin !== true;
   }
 
   // ------------------------------------------------------------------ 状态
@@ -426,7 +435,8 @@ export class TermHead {
   private readonly onOutside = (ev: Event): void => {
     if (this.open === null) return;
     const target = ev.target as Node;
-    if (this.el.contains(target) || this.tray.contains(target)) return;
+    const head = this.el.parentElement;
+    if (this.el.contains(target) || this.tray.contains(target) || head?.contains(target)) return;
     this.open = null;
     this.refresh();
   };

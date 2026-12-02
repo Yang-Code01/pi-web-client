@@ -12204,18 +12204,12 @@ body.row-resizing {
 .term-fst[hidden] {
   display: none;
 }
-/* 管理员终端：头部亮一枚，不然提权开的那台看起来和普通终端一样。 */
-.term-flag {
+/* 管理员终端：标记在它自己那一行的行首（盾形），头部不再挂旗。 */
+.term-blk-admin {
   flex: none;
-  padding: 2px 6px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  color: var(--warn);
-  font-size: 10px;
-  line-height: 1.2;
-  white-space: nowrap;
+  color: var(--warn, #c08a00);
 }
-.term-flag[hidden] {
+.term-blk-admin[hidden] {
   display: none;
 }
 .term-head .term-btn {
@@ -12404,7 +12398,6 @@ body.row-resizing {
   color: var(--faint);
 }
 @container (max-width: 620px) {
-  .term-flag,
   .term-fst {
     display: none;
   }
