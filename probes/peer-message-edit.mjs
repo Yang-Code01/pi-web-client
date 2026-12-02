@@ -179,14 +179,15 @@ try {
     const b = bubble.getBoundingClientRect();
     return {
       opacity: getComputedStyle(btn).opacity,
-      insideBubble: r.top >= b.top - 2 && r.right <= b.right + 2 && r.left > b.left,
+      // 用户 2026-12-02 ① 之后它挪到气泡外面了：`left` 在气泡右侧（对方）或左侧（自己）。
+      outsideBubble: r.right <= b.left + 2 || r.left >= b.right - 2,
       title: bubble.getAttribute("title"),
       cursor: getComputedStyle(bubble).cursor,
     };
   });
   check("① 每颗气泡右上角都有一颗「⋯」", Boolean(more));
   check("① 它常显（不靠 hover）", more?.opacity === "1", `opacity=${more?.opacity}`);
-  check("① 它落在气泡右上角内侧", more?.insideBubble === true);
+  check("① 它落在气泡外面（不压内容）", more?.outsideBubble === true);
   check("① 气泡不再写「点击复制」", more?.title === null, `title=${more?.title}`);
 
   await page.click(".stream .msg .msg-more");

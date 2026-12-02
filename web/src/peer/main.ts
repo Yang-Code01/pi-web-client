@@ -20,6 +20,7 @@ import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
+import { copyImage, copyText } from "./clipboard.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -2188,7 +2189,7 @@ function pickBar(): HTMLElement {
       const who = nameOf(m.from.nodeId, m.from.nickname);
       return `${who} ${clock(m.at)}\n${m.kind === "file" ? `[${m.file?.name ?? ""}]` : searchText(m)}`;
     });
-    void copyText(lines.join("\n\n"));
+    void copyText(lines.join("\n\n"), toast);
   });
   const cancel = h("button", "btn", tr("取消")) as HTMLButtonElement;
   cancel.type = "button";
@@ -2306,6 +2307,7 @@ function openViewer(e: Entry): void {
       const m = S.msgs.find((x) => x.id === item.entryId);
       if (!m) return [];
       return [
+        { label: tr("复制图片"), run: () => void copyImage(item.fileId ?? m.id, toast) },
         { label: tr("添加到表情"), run: () => void addStickerFromEntry(item.fileId ?? m.id, item.name) },
         { label: tr("转发"), run: () => forwardModal([m]) },
         ...(t ? [{ label: tr("在聊天里定位"), run: () => locate(m.id) }] : []),
@@ -2672,7 +2674,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
       const el = ev.target instanceof Element ? ev.target : null;
       // 链接 / 代码块 / 表格要能自己选中或跳转，不抢成「复制全文」；卡片得自己去开详情（#808）。
       if (el?.closest("a, code, pre, table, .bub-more, .ghlink, .ghcard")) return;
-      void copyText(copy);
+      void copyText(copy, toast);
     });
     addFold(bub, body, text);
     // #808：PR / issue 链接折成卡。只认完整 URL（内网通没有会话仓库可补裸号），
@@ -2699,12 +2701,12 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (thread) box.append(thread);
   msg.append(box);
   if (!ro) {
-    // 一颗常显的「⋯」收口全部动作（复制 / 引用 / 转发 / 固定 / 编辑 / 撤回…）与表情条；
-    // 点气泡不再复制、右键仍当快捷键（D499）。
+    // 一颗常显的「⋯」收口全部动作与表情条，点气泡不再复制、右键仍当快捷键（D499）；
+    // 挂在 `.b` 外面（用户 2026-12-02 ①）：绝对定位在气泡里会压住正文 / 图片 / 文件卡 / 混合附件。
     const more = iconBtn("more", tr("消息操作"), () => messageMenuAt(more, e, t, mine, false));
     more.classList.add("msg-more");
     more.setAttribute("aria-haspopup", "menu");
-    box.append(more);
+    msg.append(more);
   }
   if (S.picked) {
     const ok = canForward(e);
@@ -2747,7 +2749,7 @@ function richBubble(html: string): HTMLElement {
 
 /** 路径链接：复制到剪贴板；气泡里的链接一律新窗口，别把内网通页面顶掉。 */
 async function copyPath(path: string): Promise<void> {
-  await copyText(path);
+  await copyText(path, toast);
   toast(tr("已复制路径"));
 }
 
@@ -2836,7 +2838,8 @@ const editFormsHost: EditFormsHost = {
 function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, readonly = false): void {
   // D451 只读群：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
   if (readonly) {
-    if (e.text) openMenu(x, y, [{ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "") }]);
+    if (e.text)
+      openMenu(x, y, [{ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "", toast) }]);
     return;
   }
   const items: { label: string; icon?: string; danger?: boolean; run: () => void }[] = [];
@@ -2847,7 +2850,9 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
     openMenu(x, y, items);
     return;
   }
-  if (e.text) items.push({ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "") });
+  if (e.text) items.push({ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "", toast) });
+  // 图片本体也能复制（用户 2026-12-02 ③）；混合消息里的图走看图器那颗。
+  if (picKind(e)) items.push({ label: tr("复制图片"), icon: "image", run: () => void copyImage(e.id, toast) });
   items.push({ label: tr("引用"), icon: "quote", run: () => startReply(e) });
   if (t.group && !t.group.left)
     items.push({ label: tr("回复话题"), icon: "msg", run: () => openTopic(e.topic ?? e.id) });
@@ -4513,15 +4518,6 @@ async function sendStaged(peer: string, item: Staged): Promise<void> {
   if (id) seenInFlight.add(id);
 }
 
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(tr("已复制"));
-  } catch {
-    toast(tr("复制不了，手动选吧"));
-  }
-}
-
 // ---------------------------------------------------------------- 联系人详情
 
 function contactOf(id: string | null): Contact | undefined {
@@ -4958,7 +4954,7 @@ function renderMe(): void {
     cp.title = tr("复制 nodeId");
     cp.setAttribute("aria-label", tr("复制 nodeId"));
     cp.append(ic("copy"));
-    cp.addEventListener("click", () => void copyText(st.nodeId));
+    cp.addEventListener("click", () => void copyText(st.nodeId, toast));
     nodeV.append(cp);
     kv.append(h("span", "k", tr("nodeId")), nodeV);
     kv.append(h("span", "k", tr("主机名")), h("span", "v", st.hostname));
@@ -5580,7 +5576,7 @@ function threadMenu(x: number, y: number, t: Thread): void {
     {
       label: tr("复制 nodeId"),
       icon: "copy",
-      run: () => void copyText(t.nodeId),
+      run: () => void copyText(t.nodeId, toast),
     },
   ]);
 }
@@ -5602,7 +5598,7 @@ function contactMenu(x: number, y: number, c: Contact): void {
     ...(!c.friend && !c.quick && !c.incoming && !c.outgoing && c.online
       ? [{ label: tr("从附近移除"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
       : []),
-    { label: tr("复制 nodeId"), icon: "copy", run: () => void copyText(c.nodeId) },
+    { label: tr("复制 nodeId"), icon: "copy", run: () => void copyText(c.nodeId, toast) },
     ...(c.friend
       ? [{ label: tr("删除好友"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
       : []),

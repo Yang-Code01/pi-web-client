@@ -600,22 +600,24 @@ body.embedded .brand .nm {
   min-width: 0;
 }
 
-/* 一颗常显的「⋯」：气泡右上角内侧，点开就是全部动作 + 表情条。
- * 气泡右上角让出 28px 给它，正文不会从按钮底下开始。 */
+/* 一颗常显的「⋯」：气泡**外面**、贴着它，点开就是全部动作 + 表情条。
+ * 原来是绝对定位在气泡右上角内侧、靠 `.bub` 的 28px 内边距让位 —— 那只对文字气泡成立：
+ * 图片 / 文件卡 / 混合消息没有那圈让位，按钮直接压在内容上（用户 2026-12-02 ①）。
+ * 现在它是 `.msg` 的 flex 兄弟，自己占一列，正文永远到不了它底下。 */
 .msg-more.icon-btn {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  z-index: 2;
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
   width: 22px;
   height: 22px;
   padding: 0;
   color: var(--faint);
-  background: color-mix(in srgb, var(--panel-2) 78%, transparent);
+  background: transparent;
   border-radius: 8px;
 }
-.msg.mine .msg-more.icon-btn {
-  background: color-mix(in srgb, var(--mine-bg) 82%, transparent);
+/* 气泡 + 头像 + 「⋯」得挤在一行：78% 的上限在窄版里让出按钮那一列（22px 按钮 + 8px 间距）。 */
+.stream:not(.picking) .msg:has(> .msg-more) .b {
+  max-width: calc(78% - 30px);
 }
 .msg-more.icon-btn svg {
   width: 14px;
@@ -624,9 +626,11 @@ body.embedded .brand .nm {
 .msg-more.icon-btn:hover,
 .msg-more.icon-btn:focus-visible {
   color: var(--text);
+  background: color-mix(in srgb, var(--panel-2) 78%, transparent);
 }
-.msg .bub {
-  padding-right: 28px;
+.msg.mine .msg-more.icon-btn:hover,
+.msg.mine .msg-more.icon-btn:focus-visible {
+  background: color-mix(in srgb, var(--mine-bg) 82%, transparent);
 }
 .msg .tm {
   display: flex;
