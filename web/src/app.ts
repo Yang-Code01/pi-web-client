@@ -1,10 +1,9 @@
 import "@xterm/xterm/css/xterm.css";
 import "./settings-console.css";
-import { api, githubApi, type DepPackageId, type DepsReport } from "./api.ts";
+import { api, githubApi } from "./api.ts";
 import { icon, face, fileIcon, type IconName } from "./icons.ts";
 import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
-import { atSpan, filterCommands, PANEL_COMMANDS, slashSpan, type CommandItem } from "./commands.ts";
 import { documentTitle } from "./window-title.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
 import { copilotFromFrame, creditsToUsd, formatAge, formatCredits, formatReset, isMixed, usedPercent, type CopilotView } from "./copilot.ts";
@@ -29,7 +28,7 @@ import { openPinMenu, type PinMenuHandle } from "./pinmenu.ts";
 import { PillBar, neighborAfterArchive, starredSessions } from "./pillbar.ts";
 import { badgeSession, syncPending, type PendingCounts } from "./pending.ts";
 import { askBadge, createTabMemory, reduce, type QueueTab, type TabEvent } from "./ask-tab.ts";
-import { BROWSER_OPS_DEFAULTS, BROWSER_TOOL_PATTERNS, browserOpsView, foldedSteps, markKeyword, type BrowserOpCard, type BrowserOpStep, type BrowserOpsSummary, type BrowserOpsThresholds } from "./browser-ops.ts";
+import { markKeyword } from "./browser-ops.ts";
 import { NowChip, normalizeWsPath, nowChipView, wsOf, type NowChipPending } from "./nowchip.ts";
 import { activeLayout } from "./layout.ts";
 import { railModel, shellParts, tabsAddShown, type RailItem } from "./shells.ts";
@@ -66,7 +65,7 @@ import { stepBundle } from "./workflow-artifacts.ts";
 import { mergeWorkflows, type SourcedWorkflow, type WorkflowOrigin } from "./workflow-edit.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
-import { execView, type ExecChildRunInput, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
+import { execView, type ExecChildRunInput, type ExecChildState, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
 import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
 import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
@@ -76,7 +75,7 @@ import { stickMenu } from "./menuplace.ts";
 import { newerTunnel } from "./tunnel-snapshot.ts";
 import { WS_NAME_MAX, cleanDirPath, dirBaseName, dropBlocker, dropHint, hasRowMembership, wsCreateAction, wsNeighborsAfterDrop, workspaceDeleteReason, type DirResolution } from "./wsmanage.ts";
 import { moveTo } from "./drag.ts";
-import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PermissionMode, PreviewInfo, RuntimeStats, BgRunView, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PermissionMode, PreviewInfo, RuntimeStats, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
@@ -97,7 +96,7 @@ import {
   type SettingsJson,
 } from "./settings-matrix.ts";
 import { type SubagentScan } from "./subagents.ts";
-import { applyLang, errText, fmtDate, fmtNum, fmtTime, type Lang } from "./i18n/index.ts";
+import { applyLang, errText, fmtNum, type Lang } from "./i18n/index.ts";
 import { type Prefs, REGION_IDS, readPrefs, savePrefs } from "./prefs.ts";
 import { DisplaySheet, type DisplayHost, HINT_ICON, PANEL_TABS, themeChipEl } from "./display-sheet.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
@@ -121,6 +120,15 @@ import { type SettingsView } from "./settings-view.ts";
 import { resolveFromRoot } from "./settings-changelog.ts";
 import { ChangelogPage, type ChangelogHost } from "./settings-changelog.ts";
 import { SETTINGS_TABS, type SettingsTab } from "./settings-view.ts";
+import { type BgRunDto, bgElapsedText } from "./bg-runs.ts";
+import { BgRuns, type BgRunsHost } from "./bg-runs.ts";
+import { BrowserPanel, type BrowserPanelHost } from "./browser-panel.ts";
+import { LoginPage, type LoginHost } from "./settings-login.ts";
+import { DepsPanel, type DepsHost } from "./settings-deps.ts";
+import { PiUpdatePanel, type PiUpdateHost } from "./settings-pi-update.ts";
+import { ComposerComplete, type ComposerCompleteHost } from "./composer-complete.ts";
+import { ShareSheet, type ShareSheetHost } from "./share-sheet.ts";
+import { TreeSheet, type TreeSheetHost } from "./tree-sheet.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -160,9 +168,6 @@ const WS_EXEC_CHILD_CAP = "exec.child.subscribe";
  */
 const THINK_DIALOG_MAX = 256 * 1024;
 
-/** D170 详情的线上形状。见 `web/src/types.ts`（与左栏那份 `SessionState` 摆在一起）。 */
-type BgRunDto = BgRunView;
-
 /** 右栏整栏重画前记下的焦点：从面板根往里那串子节点下标 + 文本控件里的选区（D481 / D485）。 */
 type QueueFocus = {
   path: number[];
@@ -173,87 +178,6 @@ type QueueFocus = {
 
 const QUEUE_FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`;
-
-interface ExecChildState {
-  items: Item[];
-  plan: ExecPlanSnapshot | null;
-  stats: ExecStatsSnapshot | null;
-  state: "running" | "done" | "failed";
-  pending: boolean;
-}
-
-/** 详情里的一屏：左栏那一行 + 右边那一页，外加各自会变的字。 */
-interface BgRunNode {
-  /** 左栏那一行（`role=tab`）。 */
-  item: HTMLButtonElement;
-  itemAgent: HTMLElement;
-  itemTask: HTMLElement;
-  itemTime: HTMLElement;
-  itemDot: HTMLElement;
-  /** 右边那一页（`role=tabpanel`），没被选中时整页 hidden。 */
-  root: HTMLElement;
-  /** 状态词（运行中 / 已完成 / 失败），颜色由 `data-state` 决定。 */
-  state: HTMLElement;
-  /** 「已跑 / 用了」那口钟：等宽数字，跑着的时候 1.5 秒一刷。 */
-  time: HTMLElement;
-  /** 页头那颗状态灯。 */
-  dot: HTMLElement;
-  /** 页头那个名字（`agent`）。桥的 30 秒滴答会回填，不是建好就定死。 */
-  agent: HTMLElement;
-  /** 任务原文：同样会回填（脚本式 workflow 的孩子清单要等 `status.json` 落盘）。 */
-  task: HTMLElement;
-  taskWrap: HTMLElement;
-  /** 长任务折起来时那颗「展开」；内容不到四行就 hidden。 */
-  taskToggle: HTMLButtonElement;
-  /** 失败原因（`r.error`）与它外面那只红框。没有就 hidden。 */
-  err: HTMLElement;
-  errBox: HTMLElement;
-  /** 「过程」整段（小标题 + 日志）：失败且压根没启动 runner 的页上要整段藏。 */
-  logSec: HTMLElement;
-  log: HTMLElement;
-  /** 「最终输出」整段：没有 Return 块就整段藏。 */
-  outSec: HTMLElement;
-  out: HTMLElement;
-  /** 这个 run 有没有过程记录（桥还没接上的才 false；页上直说，不装成「还没有」。） */
-  hasLog: boolean;
-  /**
-   * 上一次可见时日志是不是贴着底。隐藏页的 `scrollHeight` 恒为 0，量不出「离底多远」，
-   * 所以藏着的这段时间不动 `scrollTop`，等页显出来按这个状态把日志补到底。
-   */
-  stick: boolean;
-  /** 「最终输出」自己的贴底线：用户在日志里跟到底、却在输出里往上翻，两块别互相拽。 */
-  stickOut: boolean;
-}
-
-function bgElapsedText(since: number, until = Date.now()): string {
-  const secs = Math.max(0, Math.round((until - since) / 1000));
-  const m = Math.floor(secs / 60);
-  const s = String(secs % 60).padStart(2, "0");
-  // 跑过一小时的子代理很少，但真跑到了也不能显示成 90:04。
-  const clock = m < 60 ? `${m}:${s}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${s}`;
-  return tr("已跑 {p1}", { p1: clock });
-}
-
-/**
- * 子代理提示条上那颗状态词：有在跑的就说在跑，其次说失败，都没有才是「全部结束」。
- *
- * 顺序即优先级（在跑的 + 有失败的 → 说在跑）。写成函数而不是「标签 + dataset 两条并行三元」：
- * 加一种状态时不用动那两串并列的 `?:`。
- */
-function bgChipState(running: number, failed: number): { label: string; state: "running" | "failed" | "done" } {
-  if (running) return { label: tr("{p1} 个运行中", { p1: running }), state: "running" };
-  if (failed) return { label: tr("{p1} 个失败", { p1: failed }), state: "failed" };
-  return { label: tr("全部结束"), state: "done" };
-}
-
-/** 跑完之后的同一个钟：报「一共跑了多久」，而不是「结束至今」（D170 评审）。 */
-function bgTookText(ms: number): string {
-  const secs = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(secs / 60);
-  const s = String(secs % 60).padStart(2, "0");
-  const clock = m < 60 ? `${m}:${s}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${s}`;
-  return tr("用了 {p1}", { p1: clock });
-}
 
 /**
  * 同形状就地更新：把 `next` 上的属性、文字与回调搬到 `old` 上，**节点本身留在原地**。
@@ -455,21 +379,27 @@ export class App {
   private execRoundStats: Record<string, ExecRoundStats> = {};
   private execRuns: BgRunDto[] = [];
   private execChildStates = new Map<string, ExecChildState>();
-  /** 浏览器面板：用户手动折叠/展开过的卡（toolCallId → 是否展开）；没记录的按状态给默认。 */
-  private browserFold = new Map<string, boolean>();
-  private browserIntentOpen = new Set<string>();
-  private browserOutOpen = new Set<string>();
-  /** 每次调用最后一次有新输出的时刻（toolCallId → 毫秒），「无声」只看这个。 */
-  private browserOutputAt = new Map<string, number>();
-  private browserOutputSeen = new Map<string, string>();
-  /** 上一次画出来的状态签名：只有它变了才整块重画，否则 1 秒的闹钟只改耗时。 */
-  private browserSig = "";
-  /** 「只看主会话」：过滤掉子代理的卡（默认关，只在这次页面里记着）。 */
-  private browserMainOnly = false;
-  /** 齿轮面板是否展开（阈值与工具名单）。 */
-  private browserCfgOpen = false;
-  /** 阈值与工具名单：从 localStorage 读，改完回写；坏数据回默认。 */
-  private browserCfg: BrowserCfg = readBrowserCfg();
+  /** browser-panel.ts */
+  private readonly browserPanel = new BrowserPanel(this.hostBrowserPanel());
+
+  private hostBrowserPanel(): BrowserPanelHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get chat() { return app.chat; },
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      get execChildStates() { return app.execChildStates; },
+      execDuration: (...a) => this.execDuration(...a),
+      get execRuns() { return app.execRuns; },
+      get queueTab() { return app.queueTab; },
+      renderQueue: (...a) => this.renderQueue(...a),
+      get session() { return app.session; },
+    };
+  }
+
   private execChildErrors = new Map<string, string>();
   private execChildExpanded = new Set<string>();
   /** D232: 当前打开的参数对话框的关闭句柄（切会话、再开一份时先关掉旧的）。 */
@@ -623,30 +553,27 @@ export class App {
   private retellSent = { id: "", at: 0 };
   /** 那 1.5 秒按住到期后自己松手：状态帧可能先于到期就来了，不补一次 sync 就一直灰着。 */
   private retellTimer: number | null = null;
-  /** D170: 输入框上方那条「子代理运行中」。`syncBgBar()` 造它，重画后要重新挂。 */
-  private bgBar: HTMLElement | null = null;
-  /** D170 详情弹层：正在看的那一屏，和它 1.5 秒一次的轮询。关掉就 null。 */
-  private bgSheet: {
-    sessionId: string;
-    body: HTMLElement;
-    /** 左栏 + 右栏那整个两栏壳（没 run 的时候整块 hidden，让位给空态）。 */
-    wrap: HTMLElement;
-    /** 左栏那行「运行 · N」与它下面的 tablist。 */
-    navHead: HTMLElement;
-    /** `role=tablist` 本体：按 ARIA，它的子元素只能是 tab，所以「运行 · N」那行在它外面。 */
-    navList: HTMLElement;
-    /** 右栏：每个 run 一页，只有选中的那页不 hidden。 */
-    panes: HTMLElement;
-    /** 抬头那颗汇总胶囊（运行中 / 失败 / 全部结束）与它上面那行「共 N 个运行」。 */
-    chip: HTMLElement;
-    meta: HTMLElement;
-    /** 现在选中的 runId（左栏高亮 + 右栏显示哪一页）。 */
-    sel: string | null;
-    runs: Map<string, BgRunNode>;
-  } | null = null;
-  private bgTimer: number | null = null;
-  /** 左栏是竖列还是横条（窄窗）：跟 CSS 的容器查询对齐，键位与 aria-orientation 按它切。 */
-  private bgAxisWatch: ResizeObserver | null = null;
+  /** bg-runs.ts */
+  private readonly bgRuns = new BgRuns(this.hostBgRuns());
+
+  private hostBgRuns(): BgRunsHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      closeSheet: (...a) => this.closeSheet(...a),
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      get fails() { return app.fails; },
+      // dialog-geom: 转发 —— 子代理详情的抓手由 bg-runs.ts 在建窗处 attachWindowGeom
+      overlay: (...a) => this.overlay(...a),
+      get session() { return app.session; },
+      setSheet: (...a) => this.setSheet(...a),
+      get sheetKind() { return app.sheetKind; },
+      set sheetKind(v) { app.sheetKind = v; },
+    };
+  }
+
   /** 上一次点「继续」的会话与时刻（D159）：`pi.status` 回来之前按钮还亮着，连点会排两条。 */
   private continueAt: { id: string; at: number } = { id: "", at: 0 };
   /** Skill palette state (the popover above the composer). */
@@ -685,27 +612,47 @@ export class App {
   private ext: ExtUi = { status: [], widgets: [], title: null };
   private extAbove: HTMLElement | null = null;
   private extBelow: HTMLElement | null = null;
-  /** #25 inline completion: `/command` at the start, `@path` anywhere. */
-  private complete: {
-    mode: "cmd" | "file";
-    start: number;
-    end: number;
-    query: string;
-    items: CommandItem[];
-    sel: number;
-    node: HTMLElement;
-  } | null = null;
-  /**
-   * #799：`/` 菜单里点了技能行的「查看」，预览会拿走焦点 —— 菜单得留着，好接着挑下一个。
-   * 置起它，`input.onblur` 的「焦点走了就关」就跳过；重新输入或关菜单时清掉。放在 App 上而不是
-   * `this.complete` 里：`showComplete()` 每敲一个字都会把那一份整个重造。
-   */
-  private completePinned = false;
-  /** pi's commands for the current session (get_commands), for the `/` menu. */
-  private piCommands: { sessionId: string; at: number; list: { name: string; description: string; source: string; viewable?: boolean }[] } | null = null;
-  private fileQuerySeq = 0;
-  /** A fork / clone is being done by pi (a throwaway child takes a second or two). */
-  private branching = false;
+  /** composer-complete.ts */
+  private readonly completer = new ComposerComplete(this.hostComposerComplete());
+
+  private hostComposerComplete(): ComposerCompleteHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      get composerText() { return app.composerText; },
+      set composerText(v) { app.composerText = v; },
+      get currentId() { return app.currentId; },
+      get els() { return app.els; },
+      fitComposer: (...a) => this.fitComposer(...a),
+      noteDraft: (...a) => this.noteDraft(...a),
+      openPreview: (...a) => this.openPreview(...a),
+      get session() { return app.session; },
+      get textarea() { return app.textarea; },
+    };
+  }
+
+  /** tree-sheet.ts */
+  private readonly treeSheet = new TreeSheet(this.hostTreeSheet());
+
+  private hostTreeSheet(): TreeSheetHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get chat() { return app.chat; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      get currentId() { return app.currentId; },
+      // dialog-geom: 转发 —— /tree 会话树表，几何在 TreeSheet.open() 里 attachWindowGeom
+      overlay: (...a) => this.overlay(...a),
+      setSheet: (...a) => this.setSheet(...a),
+      get sheet() { return app.sheet; },
+      get sheetKind() { return app.sheetKind; },
+      set sheetKind(v) { app.sheetKind = v; },
+    };
+  }
+
   /** #21: trust state of the current session's folder (from the session snapshot). */
   private trust: TrustState | null = null;
   /** #26: last settings read per scope, and which tab the settings sheet shows. */
@@ -741,10 +688,10 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get deps() { return app.deps; },
-      get depsAt() { return app.depsAt; },
-      get depsLoading() { return app.depsLoading; },
-      loadDeps: (...a) => this.loadDeps(...a),
+      get deps() { return app.depsPanel.deps; },
+      get depsAt() { return app.depsPanel.depsAt; },
+      get depsLoading() { return app.depsPanel.depsLoading; },
+      loadDeps: (...a) => this.depsPanel.load(...a),
       get models() { return app.models; },
       paintSettings: (...a) => this.paintSettings(...a),
       paintSettingsJson: (...a) => this.paintSettingsJson(...a),
@@ -788,8 +735,22 @@ export class App {
   private sleepAllReceipt: SleepAllReceipt | null = null;
   /** D407 / story 13：「全部停止」的回执。关了窗口之后，这是唯一说得出口的关机口。 */
   private stopAllReceipt: string | null = null;
-  /** #27 the 登录 tab: providers as pi sees them, a filter, and the login running right now. */
-  private authProviders: AuthProvider[] | null = null;
+  /** settings-login.ts */
+  private readonly loginPage = new LoginPage(this.hostLoginPage());
+
+  private hostLoginPage(): LoginHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      get settingsTab() { return app.settingsTab; },
+      flashSettings: (...a) => this.flashSettings(...a),
+      get sheetKind() { return app.sheetKind; },
+    };
+  }
+
   /** #30: is the terminal session-lock extension in pi's global extensions? */
   private lockExt: { installed: boolean; path: string } | null = null;
   /** #33 扩展与 MCP: package rows, MCP servers, and the console of the last pi command. */
@@ -826,13 +787,21 @@ export class App {
     };
   }
 
-  /** “本项目需要”那一块（/api/deps）：pi 版本 + 四个扩展。null = 还没问到。 */
-  private deps: DepsReport | null = null;
-  private depsLoading = false;
-  /** 问不到 /api/deps 的原因（桥太旧或断了）：页面上说实话，不假装「都齐了」。 */
-  private depsError: string | null = null;
-  /** 上一次问的时刻（成功或失败都算）：30 秒内不重复问，免得每次重画都 spawn 一次 pi list。 */
-  private depsAt = 0;
+  /** settings-deps.ts */
+  private readonly depsPanel = new DepsPanel(this.hostDepsPanel());
+
+  private hostDepsPanel(): DepsHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      execTabLive: (...a) => this.execTabLive(...a),
+      get extMgr() { return app.extMgr; },
+      paintSettings: (...a) => this.paintSettings(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      get sheetKind() { return app.sheetKind; },
+    };
+  }
+
   /** #290：下沿那一行与另外三颗，`paintComposerChrome()` 只改它们的 `hidden`，不重建。 */
   private hintTools: HTMLElement | null = null;
   private skillButton: HTMLButtonElement | null = null;
@@ -867,12 +836,31 @@ export class App {
     };
   }
 
-  /** #49 pi 本体：the version check's answer, the last self-update's outcome, and whether a check is in flight. */
-  private piUpd: { latest: string | null; source?: string; checkedAt: number; update: boolean; error?: string } | null = null;
-  private piChecking = false;
-  private piUpdRun: "running" | "ok" | "fail" | null = null;
-  private authFilter = "";
-  private login: { loginId: string | null; provider: string; method: string; events: AuthEventView[]; prompt: { promptId: string; prompt: AuthPromptView } | null; result: string | null; ok: boolean } | null = null;
+  /** settings-pi-update.ts */
+  private readonly piUpdate = new PiUpdatePanel(this.hostPiUpdatePanel());
+
+  private hostPiUpdatePanel(): PiUpdateHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      closeModal: (...a) => this.closeModal(...a),
+      get currentId() { return app.currentId; },
+      get extMgr() { return app.extMgr; },
+      get me() { return app.me; },
+      opFor: (...a) => this.opFor(...a),
+      // dialog-geom: 转发 —— 「更新 pi？」确认框，几何由 PiUpdatePanel 那一侧注明
+      overlay: (...a) => this.overlay(...a),
+      paintSettings: (...a) => this.paintSettings(...a),
+      piCli: (...a) => this.piCli(...a),
+      renderQueue: (...a) => this.renderQueue(...a),
+      get session() { return app.session; },
+      get settingsTab() { return app.settingsTab; },
+      set settingsTab(v) { app.settingsTab = v; },
+    };
+  }
+
   private afterOpen: { id: string; text: string } | null = null;
   /** term-dock.ts */
   private readonly term = new TermDock(this.hostTermDock());
@@ -1173,6 +1161,11 @@ export class App {
     this.tunnel = me.tunnel;
     // #86：随手问的帧先给它自己认领。它的 sessionId 永远不是当前会话，switch 里的 case 本来也会忽略它。
     this.msgRouter.add((msg) => this.scratch.handle(msg));
+    this.msgRouter.add((msg) => this.treeSheet.handleMsg(msg));
+    this.msgRouter.add((msg) => this.shareSheets.handleMsg(msg));
+    this.msgRouter.add((msg) => this.completer.handleMsg(msg));
+    this.msgRouter.add((msg) => this.piUpdate.handleMsg(msg));
+    this.msgRouter.add((msg) => this.loginPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.subagentsPage.handleMsg(msg));
     this.msgRouter.add((msg) => this.passphrasePage.handleMsg(msg));
     this.msgRouter.add((msg) => this.extMgr.handleMsg(msg));
@@ -1580,7 +1573,7 @@ export class App {
     });
     this.chat.onBashStop = () => this.act(() => this.socket.send({ type: "abortBash", sessionId: this.currentId }));
     this.syncGithubCards();
-    this.chat.onFork = (item, index) => this.forkAt({ entryId: item.id, index, text: item.text });
+    this.chat.onFork = (item, index) => this.treeSheet.forkAt({ entryId: item.id, index, text: item.text });
     // 账本要的是「这次会话里所有失败」，聊天区只画本轮的红卡：两边各收各的，按 toolCallId 去重。
     this.chat.onFail = (f) => this.fails.recordFail(f);
     this.chat.onOpenTerm = (q) => this.term.showAiTerm(q);
@@ -1840,7 +1833,7 @@ export class App {
       }
       if (this.session?.running) this.fillHintStatus();
       this.refreshExecClock();
-      this.refreshBrowserClock();
+      this.browserPanel.refreshClock();
       // 刻度尺也养在这个闹钟里：只改 DOM 的格子数，不重画整个列表。
       for (const node of document.querySelectorAll<HTMLElement>(".sc-ruler[data-since]")) {
         drawRuler(node, Number(node.dataset.since));
@@ -2198,11 +2191,6 @@ export class App {
         this.fillModelChip();
         break;
       }
-      case "commands":
-        if (msg.sessionId !== this.currentId) break;
-        this.piCommands = { sessionId: String(msg.sessionId), at: Date.now(), list: Array.isArray(msg.commands) ? msg.commands : [] };
-        if (this.complete?.mode === "cmd") this.updateComplete();
-        break;
       case "workflows": {
         // 自定义工作流（D492）：列表 / 保存 / 删除都回同一帧；会话切走了就丢掉。
         if (msg.sessionId && msg.sessionId !== this.currentId) break;
@@ -2457,10 +2445,10 @@ export class App {
           this.syncExecChildWatches();
           if (runsChanged && this.execTabLive()) this.renderQueue();
         }
-        if (this.bgSheet && msg.sessionId === this.bgSheet.sessionId) {
+        if (this.bgRuns.showing(msg.sessionId)) {
           // 桥只发错误码（文案在这边翻了再显示），目前只有一种：公网那只手看不到后台任务。
           const why = msg.error === "public" ? tr("公网访问时看不到后台任务") : "";
-          this.paintBgSheet(runs, why);
+          this.bgRuns.paint(runs, why);
         }
         break;
       }
@@ -2497,8 +2485,8 @@ export class App {
         break;
       }
       case "bg.log":
-        if (msg.sessionId !== this.bgSheet?.sessionId) break;
-        this.fillBgRun(String(msg.runId ?? ""), msg.log, msg.out);
+        if (!this.bgRuns.showing(msg.sessionId)) break;
+        this.bgRuns.fillRun(String(msg.runId ?? ""), msg.log, msg.out);
         break;
       case "queue":
         if (msg.sessionId !== this.currentId) break;
@@ -2718,22 +2706,6 @@ export class App {
         if (msg.saved) this.flashSettings(msg.installed ? tr("已装进 pi 的全局扩展：之后启动的终端 pi 会登记自己开着的会话") : tr("已从 pi 的全局扩展里移除"));
         if (this.sheetKind === "settings" && this.settingsTab === "global") this.paintSettings();
         break;
-      case "share.progress":
-      case "bug.progress":
-        this.flashShare(String(msg.text ?? ""));
-        break;
-      case "share.done": {
-        if (msg.error) {
-          this.flashShare(tr("没有分享成功：{p1}", { p1: errText(msg) }), true);
-          break;
-        }
-        this.closeSheet();
-        const via = msg.via === "radius" ? tr("Radius（组织内可见）") : tr("私有 GitHub gist");
-        this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("已分享到{p1}：{p2}{p3}", { p1: via, p2: msg.url, p3: msg.gistUrl ? `（gist：${msg.gistUrl}）` : "" }), level: "info" });
-        void navigator.clipboard?.writeText(String(msg.url)).catch(() => {});
-        window.open(String(msg.url), "_blank", "noopener");
-        break;
-      }
       // 装 gh / 登录 gh（D428）：设备码只发给发起登录的那条连接，所以这里只交给 store。
       case "gh.setup.status":
       case "gh.setup.event":
@@ -2762,26 +2734,6 @@ export class App {
       case "notes.shot":
         this.notesSheet?.shot(msg);
         break;
-      case "bug.done": {
-        if (msg.error) {
-          this.flashShare(tr("没有提交成功：{p1}", { p1: errText(msg) }), true);
-          break;
-        }
-        this.closeSheet();
-        if (msg.download) {
-          const a = document.createElement("a");
-          a.href = String(msg.download);
-          a.download = "";
-          a.click();
-        }
-        this.chat.add({
-          id: `n:${Date.now()}`,
-          kind: "notice",
-          text: msg.delivery === "upload" ? tr("bug 报告已上传给 pi 开发者，报告 ID：{p1}", { p1: msg.id }) : tr("bug 报告已导出成 zip 并开始下载，报告 ID：{p1}", { p1: msg.id }),
-          level: "info",
-        });
-        break;
-      }
       case "picli.start":
         // The two listings run in the background; only a user's command takes over the console.
         if (msg.op === "pkg.list" || msg.op === "mcp.list") break;
@@ -2822,11 +2774,11 @@ export class App {
           this.extMgr.extDirty = true;
           if (op === "mcp.add") this.extMgr.mcpForm = null;
         }
-        if (op === "pkg.update" && this.piUpdRun === "running") {
-          this.piUpdRun = msg.code === 0 && !msg.error ? "ok" : "fail";
+        if (op === "pkg.update" && this.piUpdate.piUpdRun === "running") {
+          this.piUpdate.piUpdRun = msg.code === 0 && !msg.error ? "ok" : "fail";
           // The bridge re-read the package's version after a successful update; ask again so the row
           // compares the new version instead of the one it saw before the install.
-          if (this.piUpdRun === "ok") this.checkPiUpdate();
+          if (this.piUpdate.piUpdRun === "ok") this.piUpdate.check();
         }
         // Re-read what changed (and whether updates are left).
         this.extMgr.loadExtInventory();
@@ -2868,20 +2820,6 @@ export class App {
         this.extMgr.extUpdates = Number(msg.count) || 0;
         this.extMgr.paintExtButton();
         break;
-      case "pi.update.status": {
-        this.piChecking = false;
-        if (msg.current) this.me.pi = String(msg.current);
-        this.piUpd = {
-          latest: msg.latest ? String(msg.latest) : null,
-          source: msg.source ? String(msg.source) : undefined,
-          checkedAt: Number(msg.checkedAt) || Date.now(),
-          update: msg.update === true,
-          ...(msg.error ? { error: String(msg.error) } : {}),
-        };
-        this.extMgr.paintExtIfOpen();
-        this.renderQueue();
-        break;
-      }
       case "pi.version":
         // #49: `pi update` replaced the package on disk; the bridge re-read its version for us.
         if (msg.version) {
@@ -2922,34 +2860,6 @@ export class App {
         }
         this.extMgr.paintExtIfOpen();
         break;
-      case "auth.providers":
-        this.authProviders = Array.isArray(msg.providers) ? msg.providers : [];
-        if (this.sheetKind === "settings" && this.settingsTab === "login") this.paintSettings();
-        break;
-      case "auth.started":
-        this.login = { loginId: String(msg.loginId), provider: String(msg.provider), method: String(msg.method), events: [], prompt: null, result: null, ok: false };
-        this.paintLoginIfOpen();
-        break;
-      case "auth.event":
-        if (this.login && this.login.loginId === msg.loginId && msg.event) this.login.events.push(msg.event as AuthEventView);
-        this.paintLoginIfOpen();
-        break;
-      case "auth.prompt":
-        if (this.login && this.login.loginId === msg.loginId) this.login.prompt = { promptId: String(msg.promptId), prompt: msg.prompt as AuthPromptView };
-        this.paintLoginIfOpen();
-        break;
-      case "auth.prompt.cancel":
-        if (this.login && this.login.prompt?.promptId === msg.promptId) this.login.prompt = null;
-        this.paintLoginIfOpen();
-        break;
-      case "auth.done":
-        if (this.login && (this.login.loginId === msg.loginId || msg.loginId === null)) {
-          this.login.prompt = null;
-          this.login.ok = Boolean(msg.ok);
-          this.login.result = msg.ok ? tr("已登录 {p1}，凭据由 pi 存进 auth.json。正在运行的会话「重新加载」后用上新凭据。", { p1: msg.provider }) : tr("没有登录成功：{p1}", { p1: msg.error ?? "未知原因" });
-        } else if (!msg.ok && msg.error) this.flashSettings(String(msg.error), true);
-        this.paintLoginIfOpen();
-        break;
       case "settings.error":
         this.flashSettings(String(msg.message ?? tr("保存失败")), true);
         break;
@@ -2960,12 +2870,9 @@ export class App {
         this.renderChat();
         break;
       }
-      case "tree":
-        if (msg.sessionId === this.currentId && this.sheetKind === "tree") this.fillTreeSheet(Array.isArray(msg.nodes) ? msg.nodes : [], Boolean(msg.truncated));
-        break;
       case "branch.result":
       case "import.result": {
-        this.branching = false;
+        this.treeSheet.branching = false;
         if (msg.error) {
           this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("{p1}失败：{p2}", { p1: msg.type === "import.result" ? "导入" : "分叉 / 复制", p2: msg.error }), level: "error" });
           break;
@@ -3285,7 +3192,7 @@ export class App {
         // 上面那条 else 走的就是「flags 变了但不用重画」：`starting` / 闲忙都可能在这里翻，「继续」跟着刷。
         this.syncContinueButton();
         this.syncRetellBar();
-        this.syncBgBar();
+        this.bgRuns.syncBar();
       }
     }
     this.renderTop();
@@ -3342,7 +3249,7 @@ export class App {
    */
   private openBadge(s: SessionState): void {
     this.closeWsPop();
-    if (this.badgeOf(s)?.kind === "bg") this.openBgSheet(s.id);
+    if (this.badgeOf(s)?.kind === "bg") this.bgRuns.open(s.id);
     else this.review.openReviewForSession(s.id);
   }
 
@@ -3556,10 +3463,10 @@ export class App {
       case "tree":
       case "fork":
         // The terminal's /fork is a picker over the user messages; the tree sheet is that picker.
-        this.openTreeSheet();
+        this.treeSheet.open();
         return done();
       case "clone":
-        this.cloneSession();
+        this.treeSheet.clone();
         return done();
       case "import":
         if (!arg) {
@@ -3586,14 +3493,14 @@ export class App {
         this.openSettingsSheet("whatsnew");
         return done();
       case "share":
-        this.openShareSheet();
+        this.shareSheets.openShare();
         return done();
       case "bug":
-        this.openBugSheet(arg);
+        this.shareSheets.openBug(arg);
         return done();
       case "login":
       case "logout":
-        this.authFilter = arg;
+        this.loginPage.authFilter = arg;
         this.openSettingsSheet("login");
         return done();
       // #293: 顶栏按钮可以关掉，这三条是找回来的路 —— 走快捷键同一张动作表，不另写打开逻辑。
@@ -4512,12 +4419,7 @@ export class App {
     this.wsNewResolve = null;
     if (this.wsNewResolveTimer !== null) clearTimeout(this.wsNewResolveTimer);
     this.wsNewResolveTimer = null;
-    // D170: 详情弹层关掉就停轮询，别让一个看不见的弹层一直读盘。
-    if (this.bgTimer !== null) window.clearInterval(this.bgTimer);
-    this.bgTimer = null;
-    this.bgAxisWatch?.disconnect();
-    this.bgAxisWatch = null;
-    this.bgSheet = null;
+    this.bgRuns.closed();
     // 从齿轮设置打开的子面板：关掉之后回去。等这一轮同步代码跑完再看 ——
     // openXxx() 自己也先 closeSheet() 再建新的（重画、换页），那时 sheet 马上又有了，不算「关掉」。
     const ret = this.sheetReturn;
@@ -8263,7 +8165,7 @@ export class App {
     this.continueBtn = null;
     this.retellBar = null;
     this.retellBtn = null;
-    this.bgBar = null;
+    this.bgRuns.bgBar = null;
     this.closeSkillPalette();
     this.imageBadge = null;
     if (!this.currentId) {
@@ -8321,19 +8223,19 @@ export class App {
     this.pasteHost = pasteHost;
     box.append(pasteHost, input);
     input.oninput = () => {
-      this.completePinned = false; // #799：重新输入就是「换回普通补全」，别再钉住
+      this.completer.completePinned = false; // #799：重新输入就是「换回普通补全」，别再钉住
       this.composerText = input.value;
       this.noteDraft();
       this.fitComposer();
-      this.updateComplete();
+      this.completer.update();
     };
-    input.onclick = () => this.updateComplete();
+    input.onclick = () => this.completer.update();
     // #317: the box scrolls on its own once it is at its cap; keep the top fade in step with it.
     input.onscroll = () => this.syncComposerFade();
     // A click on a suggestion blurs the field first: give the click time to land.
     input.onblur = () => setTimeout(() => {
-      if (this.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
-      if (document.activeElement !== this.textarea) this.closeComplete();
+      if (this.completer.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
+      if (document.activeElement !== this.textarea) this.completer.close();
     }, 150);
     input.onpaste = (ev) => {
       // A big paste becomes its own folded block, so what you type next stays separate and visible.
@@ -8346,10 +8248,10 @@ export class App {
       this.renderPastes();
     };
     input.onkeydown = (ev) => {
-      if (this.completeKey(ev)) return;
+      if (this.completer.key(ev)) return;
       if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
         ev.preventDefault();
-        this.closeComplete();
+        this.completer.close();
         // Same keys as the terminal while a run is going: Enter steers it, Alt+Enter waits for it (#14).
         this.sendPrompt(ev.altKey ? "followUp" : "steer");
       }
@@ -8432,7 +8334,7 @@ export class App {
     host.append(extAbove, queueBar, this.retellRow(), row, hint, extBelow);
     this.syncRetellBar();
     // D170: 提示条插在输入框上方（`row` 是锚点），重画后要重新挂回去。
-    this.syncBgBar();
+    this.bgRuns.syncBar();
     this.fillExt();
     this.fillQueueBar();
     this.fitComposer();
@@ -8535,7 +8437,7 @@ export class App {
       if (s.file) {
         const tree = el("button", "btn ghost", tr("会话树 / 分叉")) as HTMLButtonElement;
         tree.title = tr("看分支、从任意一条消息分叉、复制当前分支（/tree /fork /clone）");
-        tree.onclick = () => this.openTreeSheet();
+        tree.onclick = () => this.treeSheet.open();
         links.append(tree);
       }
       box.append(links);
@@ -8708,7 +8610,7 @@ export class App {
     this.settingsSnapshots.clear();
     this.settingsCompare = false;
     this.settingsOnlyOverrides = false;
-    if (tab === "login") this.authProviders = null; // re-read: someone may have logged in from the terminal
+    if (tab === "login") this.loginPage.authProviders = null; // re-read: someone may have logged in from the terminal
     if (tab === "runtime") {
       // 上一次按按钮的回执已经过期了：打开面板时重新问数字，也从一张白纸开始。
       this.sleepAllReceipt = null;
@@ -8869,7 +8771,7 @@ export class App {
     pane.replaceChildren();
     const tab = this.settingsTab;
     if (tab === "trust") return this.paintTrust(pane);
-    if (tab === "login") return this.paintLogin(pane);
+    if (tab === "login") return this.loginPage.paint(pane);
     if (tab === "passphrase") return this.passphrasePage.paintPassphrase(pane);
     if (tab === "ext") return this.paintExtSettings(pane);
     if (tab === "notify") return this.paintNotify(pane);
@@ -10029,86 +9931,27 @@ export class App {
     if (this.session?.owned) body.append(el("div", "st-note", tr("改了之后，正在运行的会话要「重新加载」（/reload）才会按新的决定加载项目资源。")));
   }
 
-  // ---------------------------------------------------------------- /share /bug (#38)
-  private flashShare(text: string, bad = false): void {
-    const note = this.sheet?.querySelector<HTMLElement>(".share-note");
-    if (note) {
-      note.textContent = text;
-      note.classList.toggle("bad", bad);
-      if (bad) this.sheet?.querySelectorAll<HTMLButtonElement>(".share-go").forEach((b) => (b.disabled = false));
-    } else if (text) this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text, level: bad ? "error" : "info" });
-  }
+  /** share-sheet.ts */
+  private readonly shareSheets = new ShareSheet(this.hostShareSheet());
 
-  private shareSheet(id: "share" | "bug", title: string): { back: HTMLElement; sheet: HTMLElement; body: HTMLElement } {
-    this.closeSheet();
-    this.sheetKind = "share";
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet settings-sheet share-sheet");
-    const head = el("div", "sheet-head");
-    head.append(el("div", "sheet-title", title));
-    const close = el("button", "btn ghost", tr("取消"));
-    close.onclick = () => this.closeSheet();
-    head.append(close);
-    const body = el("div", "settings-body");
-    sheet.append(head, el("div", "settings-tabs"), el("div", "settings-note share-note"), body);
-    back.append(sheet);
-    // dialog-geom-ids: share bug
-    attachWindowGeom(id, { back, panel: sheet, min: [520, 380] });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    return { back, sheet, body };
-  }
-
-  /** `/share`: pi's own order — Radius when logged in (or required by settings), else a private gist. */
-  private openShareSheet(): void {
-    const sessionId = this.currentId;
-    if (!sessionId) return;
-    const { body } = this.shareSheet("share", tr("分享会话（/share）"));
-    body.append(
-      el("div", "settings-hint", tr("会把这个会话（当前分支）上传出这台电脑，然后给你一个查看链接。会话里可能有你的提示词、工具参数、命令输出、读过的文件内容，以及对话里出现过的凭据——先确认里面没有不该给别人看的东西。")),
-      el("div", "settings-hint", tr("去向和终端的 /share 一样：登录了 Radius 就传到 Radius（组织内可见），否则用 GitHub CLI 建一个私有 gist（要先 gh auth login）。设置里的 sessionShareDestination 可以强制其中一种。")),
-    );
-    const go = el("button", "btn primary share-go", tr("确认上传并生成链接")) as HTMLButtonElement;
-    go.onclick = () => {
-      go.disabled = true;
-      this.flashShare(tr("准备中…"));
-      this.act(() => this.socket.send({ type: "share", sessionId }));
+  private hostShareSheet(): ShareSheetHost {
+    // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
+    const app = this;
+    return {
+      send: (msg) => this.socket.send(msg),
+      act: (...a) => this.act(...a),
+      get chat() { return app.chat; },
+      closeSheet: (...a) => this.closeSheet(...a),
+      get currentId() { return app.currentId; },
+      // dialog-geom: 转发 —— /share 与 /bug 两张表，几何在 ShareSheet.sheet() 里 attachWindowGeom
+      overlay: (...a) => this.overlay(...a),
+      setSheet: (...a) => this.setSheet(...a),
+      get sheet() { return app.sheet; },
+      get sheetKind() { return app.sheetKind; },
+      set sheetKind(v) { app.sheetKind = v; },
     };
-    const foot = el("div", "settings-foot");
-    foot.append(el("span", "spacer"), go);
-    body.append(foot);
   }
 
-  /** `/bug`: what pi's report contains (settings redacted, no keys); upload or zip. */
-  private openBugSheet(hint: string): void {
-    const sessionId = this.currentId;
-    if (!sessionId) return;
-    const { body } = this.shareSheet("bug", tr("给 pi 开发者报告 bug（/bug）"));
-    body.append(el("div", "settings-hint", tr("报告会发给 pi 的开发者（Earendil），不公开。里面有 pi 版本、操作系统、这个会话用的模型和 provider 配置（不含 API key）、设置（敏感字段已去掉），以及这个会话里 provider 报过的错。")));
-    const desc = el("textarea", "settings-json") as HTMLTextAreaElement;
-    desc.style.minHeight = "110px";
-    desc.placeholder = tr("出了什么问题？（可选）");
-    desc.value = hint;
-    body.append(desc);
-    const wrap = el("label", "ns-adv-flag");
-    const include = el("input") as HTMLInputElement;
-    include.type = "checkbox";
-    wrap.append(include, el("span", "", tr("附上这个会话的完整记录（你的消息、模型输出、工具调用和结果，包括读过的文件内容和命令输出）")));
-    body.append(wrap);
-    body.append(el("div", "settings-hint", tr("和终端相比少两样：不能让模型写摘要，报告里也不列出加载的扩展（网页这边拿不到运行中的会话对象）。")));
-    const foot = el("div", "settings-foot");
-    const send = (delivery: "upload" | "zip") => {
-      for (const b of foot.querySelectorAll<HTMLButtonElement>("button")) b.disabled = true;
-      this.flashShare(delivery === "upload" ? tr("上传中…") : tr("打包中…"));
-      this.act(() => this.socket.send({ type: "bug", sessionId, hint: desc.value.trim(), includeSession: include.checked, delivery }));
-    };
-    const zip = el("button", "btn share-go", tr("导出 zip（自己看过再发）")) as HTMLButtonElement;
-    zip.onclick = () => send("zip");
-    const up = el("button", "btn primary share-go", tr("上传给 pi 开发者")) as HTMLButtonElement;
-    up.onclick = () => send("upload");
-    foot.append(el("span", "spacer"), zip, up);
-    body.append(foot);
-  }
 
   /**
    * Run one of pi's maintenance subcommands (bridge/src/picli.ts); the console shows its output.
@@ -10147,8 +9990,8 @@ export class App {
   /** Settings → 扩展与 MCP: the composer-button switch, then the same manager as the dialog. */
   private paintExtSettings(body: HTMLElement): void {
     // #49: pi itself sits above the inventory — it is the program doing all of the below.
-    this.paintPiUpdate(body);
-    this.paintDepsNeeded(body);
+    this.piUpdate.paint(body);
+    this.depsPanel.paint(body);
     const row = el("label", "ns-adv-flag ext-switch");
     const box = el("input") as HTMLInputElement;
     box.type = "checkbox";
@@ -10161,695 +10004,6 @@ export class App {
     body.append(host);
     if (!this.extMgr.extInv && !this.extMgr.extInvLoading) this.extMgr.loadExtInventory();
     this.extMgr.paintExtManager(host);
-  }
-
-  /**
-   * #49: one row for the CLI the bridge drives — current version, the latest release, and a single
-   * 更新 button that runs `pi update` through the same console as the extension operations. The
-   * check is lazy (first paint of this page, then the bridge's 30-minute cache) and 「重新检查」
-   * bypasses that cache.
-   */
-  private paintPiUpdate(body: HTMLElement): void {
-    const box = el("div", "ext-pi");
-    const row = el("div", "settings-foot");
-    row.append(el("span", "pi-name", tr("pi 本体")), el("span", "pi-ver", `pi ${this.me.pi}`));
-    const upd = this.piUpd;
-    const hint = el("span", "settings-hint");
-    if (this.piChecking) hint.textContent = tr("联网检查版本中…");
-    else if (!upd) hint.textContent = "";
-    else if (upd.error) hint.textContent = tr("没查到最新版：{p1}", { p1: upd.error });
-    else
-      hint.textContent = tr("最新 {p1}（{p2}） · 检查于 {p3}", {
-        p1: upd.latest ?? "",
-        p2: upd.source ?? "",
-        p3: new Date(upd.checkedAt).toLocaleTimeString(),
-      });
-    row.append(hint, el("span", "spacer"));
-    const recheck = el("button", "btn ghost", tr("重新检查")) as HTMLButtonElement;
-    recheck.disabled = this.piChecking;
-    recheck.title = tr("绕过桥的 30 分钟缓存，重新问一次");
-    recheck.onclick = () => this.checkPiUpdate(true);
-    row.append(recheck);
-    const busy = Boolean(this.me.public) || Boolean(this.opFor("pi")) || this.piUpdRun === "running";
-    if (upd?.update || (upd && upd.error)) {
-      const go = el("button", "btn primary", this.piUpdRun === "running" ? tr("更新中…") : tr("更新 pi")) as HTMLButtonElement;
-      go.disabled = busy;
-      go.onclick = () => this.confirmPiUpdate(false);
-      row.append(go);
-    } else if (upd && !upd.error) {
-      row.append(el("span", "settings-hint", tr("已是最新")));
-    }
-    box.append(row);
-    if (this.piUpdRun === "ok") {
-      box.append(el("div", "login-result", tr("已更新到 {p1}。已开着的会话仍是旧版本，新开的会话自动用新版。", { p1: this.me.pi })));
-      const tools = el("div", "settings-foot");
-      if (this.session?.owned) {
-        const again = el("button", "btn", tr("重启当前会话")) as HTMLButtonElement;
-        again.disabled = Boolean(this.session.running);
-        again.title = this.session.running ? tr("这一轮结束后再重启") : tr("重启这个会话的 pi，读到新版本");
-        again.onclick = () => {
-          const sessionId = this.currentId;
-          if (!sessionId) return;
-          this.act(() => this.socket.send({ type: "reload", sessionId }));
-        };
-        tools.append(again);
-      }
-      const log = el("button", "btn ghost", tr("看更新日志"));
-      log.onclick = () => {
-        this.settingsTab = "changelog";
-        this.paintSettings();
-      };
-      tools.append(log);
-      box.append(tools);
-    } else if (this.piUpdRun === "fail") {
-      box.append(el("div", "login-result bad", tr("更新失败：看下面的输出。常见原因是网络，或上一次更新只换了一半。")));
-      const force = el("button", "btn", tr("强制重装（--force）")) as HTMLButtonElement;
-      force.disabled = busy;
-      force.title = tr("不带 --force 时，已经是最新就什么都不做；强制重装会真的再装一遍");
-      force.onclick = () => this.confirmPiUpdate(true);
-      box.append(force);
-    }
-    body.append(box);
-  }
-
-  /** 包 id 的界面说法。要在调用时 `tr()`：模块级数组会在切语言前就算好。 */
-  private depsFeature(id: DepPackageId): string {
-    switch (id) {
-      case "subagents":
-        return tr("设置→子代理、后台卡、subagent 工具");
-      case "questionnaire":
-        return tr("网页问卷（ask_user_question）");
-      case "todo":
-        return tr("执行面板计划区（@juicesharp/rpiv-todo）");
-      case "web-access":
-        return tr("web_search / fetch_content / source_check 等联网工具");
-      default:
-        return id;
-    }
-  }
-
-  /**
-   * 「本项目需要」：pi 版本 + 四个扩展。这些不在这个仓库里，也不会跟 `npm install` 一起下来，
-   * 缺了往往只是**静默少一个工具** —— 所以摆在这一页最上面，缺了就写清楚缺什么、怎么补。
-   */
-  private paintDepsNeeded(body: HTMLElement): void {
-    // 一次设置页只问一次；30 秒内不重复问（每问一次都要跑一次本地的 `pi list`）。先问再画，
-    // 这一遍就能显示「检查中…」。
-    if (!this.deps && !this.depsLoading && Date.now() - this.depsAt > 30_000) this.loadDeps(false);
-    const box = el("div", "ext-pi ext-deps");
-    const report = this.deps;
-    const row = el("div", "settings-foot");
-    row.append(el("span", "pi-name", tr("本项目需要")));
-    const hint = el("span", "settings-hint");
-    if (this.depsLoading) hint.textContent = tr("检查中…");
-    else if (!report) hint.textContent = this.depsError ? tr("问不到：{p1}", { p1: this.depsError }) : "";
-    else if (report.ready) hint.textContent = tr("都齐了");
-    else if (report.missing && report.pending > report.missing)
-      hint.textContent = tr("缺 {p1} 个，另有 {p2} 个要升级", {
-        p1: String(report.missing),
-        p2: String(report.pending - report.missing),
-      });
-    else if (report.missing) hint.textContent = tr("缺 {p1} 个", { p1: String(report.missing) });
-    else if (report.pending) hint.textContent = tr("{p1} 个要在下次 npm install 时升级", { p1: String(report.pending) });
-    else hint.textContent = tr("要 pi {p1} 或更新", { p1: report.pi.min });
-    row.append(hint, el("span", "spacer"));
-    const recheck = el("button", "btn ghost", tr("重新检查")) as HTMLButtonElement;
-    recheck.disabled = this.depsLoading;
-    recheck.onclick = () => this.loadDeps(true);
-    row.append(recheck);
-    box.append(row);
-
-    if (report) {
-      const list = el("div", "");
-      list.style.display = "flex";
-      list.style.flexDirection = "column";
-      list.style.gap = "2px";
-      const line = (ok: boolean, name: string, note: string, title?: string) => {
-        const item = el("div", "settings-hint");
-        item.append(el("span", "", `${ok ? "✓" : "✗"} ${name}`), el("span", "", note ? `  ${note}` : ""));
-        if (title) item.title = title;
-        if (!ok) item.classList.add("bad");
-        list.append(item);
-      };
-      line(
-        report.pi.ok,
-        report.pi.version ? `pi ${report.pi.version}` : tr("pi（没找到）"),
-        report.pi.ok ? "" : tr("低于 {p1}", { p1: report.pi.min }),
-      );
-      for (const pkg of report.packages) {
-        const ver = pkg.foundVersion ? ` ${pkg.foundVersion}` : "";
-        // 低于下限不是「能用就行」：下次 npm install 会把它升上去（D393）。
-        const behind = pkg.behind && pkg.version ? tr("（比 {p1} 旧，下次 npm install 会升上去）", { p1: pkg.version }) : "";
-        const what = this.depsFeature(pkg.id);
-        line(pkg.installed, pkg.name, pkg.installed ? ver + behind : what, what);
-      }
-      box.append(list);
-
-      if (!report.ready) {
-        const foot = el("div", "settings-foot");
-        foot.append(
-          el(
-            "span",
-            "settings-hint",
-            tr("在跑这个项目的仓库根目录里执行一次 `npm install`（它会自动补上），或者手动跑： {p1}", { p1: report.command }),
-          ),
-          el("span", "spacer"),
-        );
-        const copy = el("button", "btn ghost", tr("复制命令")) as HTMLButtonElement;
-        copy.onclick = () => {
-          void navigator.clipboard.writeText(report.command).then(() => {
-            copy.textContent = tr("已复制");
-          });
-        };
-        foot.append(copy);
-        box.append(foot);
-      }
-      // 只在还没齐的时候提上次失败：用户后来手动装齐了，这条就过时了。
-      if (!report.ready && report.bootstrap && !report.bootstrap.ok) {
-        box.append(el("p", "note warn", tr("上次自动安装没成功：{p1}", { p1: report.bootstrap.error || tr("（没有记录原因）") })));
-      }
-    }
-    body.append(box);
-  }
-
-  private loadDeps(force: boolean): void {
-    if (this.depsLoading) return;
-    if (!force && this.depsAt && Date.now() - this.depsAt < 30_000) return;
-    this.depsLoading = true;
-    // 自动的那几次（force=false）是在画页面的半路上调的：这时同步重画会把整页先画一份，
-    // 外层返回后再追加一份。调用方自己接着画就会看到 depsLoading，只有点「重新检查」才重画。
-    if (force) this.paintDepsSurface();
-    void api
-      .deps()
-      .then((report) => {
-        this.deps = report;
-        this.depsError = null;
-      })
-      .catch((err: unknown) => {
-        // 桥太旧（没有 /api/deps）或断了：不留假象，下次打开再试。
-        this.deps = null;
-        this.depsError = String((err as Error)?.message ?? err);
-      })
-      .finally(() => {
-        this.depsAt = Date.now();
-        this.depsLoading = false;
-        this.paintDepsSurface();
-        if (this.execTabLive()) this.renderQueue();
-      });
-  }
-
-  /**
-   * 答案到了重画哪一页：设置里的两个 tab 都要（子代理那边靠它决定灰不灰），
-   * 独立的扩展管理面板也要。
-   */
-  private paintDepsSurface(): void {
-    if (this.sheetKind === "settings") this.paintSettings();
-    else this.extMgr.paintExtIfOpen();
-  }
-
-  private checkPiUpdate(force = false): void {
-    if (this.piChecking) return;
-    this.piChecking = true;
-    this.socket.send({ type: "pi.update.check", ...(force ? { force: true } : {}) });
-    // #308: this runs *inside* paintPiUpdate → paintExtSettings → paintSettings. Repainting here would
-    // replace the pane synchronously and let the outer frame keep appending to the detached node —
-    // two switches and two managers on the first paint. One microtask later the outer paint is done.
-    queueMicrotask(() => this.extMgr.paintExtIfOpen());
-  }
-
-  /** The update replaces the globally installed pi: say what that costs before running it. */
-  private confirmPiUpdate(force: boolean): void {
-    if (document.querySelector(".modal")) return;
-    const modal = el("div", "modal hi");
-    const form = el("form");
-    const h = el("h2", "", force ? tr("强制重装 pi？") : tr("更新 pi？"));
-    h.style.margin = "0";
-    h.style.fontSize = "16px";
-    const latest =
-      this.piUpd?.latest && this.piUpd.update
-        ? tr("（{p1} → {p2}）", { p1: this.me.pi, p2: this.piUpd.latest })
-        : tr("（当前 {p1}）", { p1: this.me.pi });
-    const p = el(
-      "p",
-      "",
-      tr("要联网，可能几分钟；会替换全局安装的 pi{p1}。期间不要关页面；失败没有自动回滚，重装可再点一次。", { p1: latest }),
-    );
-    p.style.color = "var(--faint)";
-    p.style.fontSize = "13px";
-    p.style.margin = "0";
-    const btns = el("div", "settings-foot");
-    btns.append(el("span", "spacer"));
-    const cancel = el("button", "btn ghost", tr("取消"));
-    cancel.type = "button";
-    cancel.onclick = () => this.closeModal();
-    const ok = el("button", "btn primary", force ? tr("强制重装") : tr("更新"));
-    ok.type = "submit";
-    btns.append(cancel, ok);
-    form.append(h, p, btns);
-    modal.append(form);
-    form.onsubmit = (ev) => {
-      ev.preventDefault();
-      this.closeModal();
-      this.piUpdRun = "running";
-      this.piCli({ op: "pkg.update", target: "self", ...(force ? { force: true } : {}) }, "pi");
-    };
-    // dialog-geom: 不装抓手 —— alert 形确认：同上（更新 pi 的确认）
-    this.overlay(modal);
-    pushEscLayer({ el: modal, onEsc: () => modal.remove() });
-  }
-
-  private paintLoginIfOpen(): void {
-    if (this.sheetKind === "settings" && this.settingsTab === "login") this.paintSettings();
-  }
-
-  /** #27: pi's providers with their login methods, and the login in progress (prompts / URLs / codes). */
-  private paintLogin(body: HTMLElement): void {
-    if (!this.authProviders) {
-      body.append(el("div", "empty", tr("读取中…")));
-      this.socket.send({ type: "auth.list" });
-      return;
-    }
-    const run = this.login;
-    if (run) {
-      const box = el("div", "login-run");
-      box.append(el("div", "login-title", tr("登录 {p1}（{p2}）", { p1: run.provider, p2: run.method === "oauth" ? "OAuth" : "API key" })));
-      for (const ev of run.events) {
-        const line = el("div", "login-event");
-        if (ev.type === "auth_url") {
-          const a = el("a", "", ev.url) as HTMLAnchorElement;
-          a.href = ev.url;
-          a.target = "_blank";
-          a.rel = "noopener";
-          line.append(el("span", "", tr("在浏览器里打开：")), a);
-          if (ev.instructions) line.append(el("div", "settings-hint", ev.instructions));
-        } else if (ev.type === "device_code") {
-          const a = el("a", "", ev.verificationUri) as HTMLAnchorElement;
-          a.href = ev.verificationUri;
-          a.target = "_blank";
-          a.rel = "noopener";
-          line.append(el("span", "", tr("打开 ")), a, el("span", "", tr(" 输入：")), el("code", "login-code", ev.userCode));
-        } else {
-          line.append(el("span", ev.type === "progress" ? "settings-hint" : "", ev.message));
-          for (const l of ev.type === "info" ? (ev.links ?? []) : []) {
-            const a = el("a", "", l.label ?? l.url) as HTMLAnchorElement;
-            a.href = l.url;
-            a.target = "_blank";
-            a.rel = "noopener";
-            line.append(el("span", "", " "), a);
-          }
-        }
-        box.append(line);
-      }
-      const p = run.prompt;
-      if (p) {
-        const form = el("div", "login-prompt");
-        form.append(el("div", "", p.prompt.message));
-        if (p.prompt.type === "select") {
-          const opts = el("div", "settings-trust-opts");
-          for (const o of p.prompt.options ?? []) {
-            const b = el("button", "btn", o.label) as HTMLButtonElement;
-            if (o.description) b.title = o.description;
-            b.onclick = () => this.answerLogin(o.id);
-            opts.append(b);
-          }
-          form.append(opts);
-        } else {
-          const input = el("input", "ns-input mono") as HTMLInputElement;
-          input.type = p.prompt.type === "secret" ? "password" : "text";
-          input.autocomplete = "off";
-          input.placeholder = p.prompt.placeholder ?? (p.prompt.type === "manual_code" ? tr("把浏览器最后跳转到的网址（或授权码）粘贴到这里") : "");
-          const go = el("button", "btn primary", tr("提交")) as HTMLButtonElement;
-          const submit = () => {
-            if (!input.value.trim()) return;
-            this.answerLogin(input.value.trim());
-          };
-          go.onclick = submit;
-          input.onkeydown = (ev) => {
-            if (ev.key === "Enter" && !ev.isComposing) submit();
-          };
-          const row = el("div", "info-compact");
-          row.append(input, go);
-          form.append(row);
-          queueMicrotask(() => input.focus());
-        }
-        box.append(form);
-      }
-      if (run.result) box.append(el("div", `login-result${run.ok ? "" : " bad"}`, run.result));
-      const foot = el("div", "settings-foot");
-      if (!run.result) {
-        const cancel = el("button", "btn ghost", tr("取消登录")) as HTMLButtonElement;
-        cancel.onclick = () => {
-          if (run.loginId) this.socket.send({ type: "auth.cancel", loginId: run.loginId });
-        };
-        foot.append(cancel);
-      } else {
-        const back = el("button", "btn ghost", tr("返回列表")) as HTMLButtonElement;
-        back.onclick = () => {
-          this.login = null;
-          this.paintSettings();
-        };
-        foot.append(back);
-      }
-      box.append(foot);
-      body.append(box);
-      if (!run.result) return;
-    }
-    const provs = this.authProviders ?? [];
-    const configured = provs.filter((p) => p.configured).length;
-    body.append(
-      stCards([
-        { label: tr("Provider"), value: String(provs.length), sub: tr("pi 认得的") },
-        { label: tr("已配置"), value: String(configured), sub: tr("登录或环境变量") },
-        { label: tr("auth.json 里"), value: String(provs.filter((p) => p.stored).length), sub: tr("网页 / 终端登录的") },
-      ]),
-    );
-    body.append(
-      el("div", "st-note", tr("和终端的 /login 一样，凭据由 pi 写进 ~/.pi/agent/auth.json，网页只转达提示、不保存也不回显密钥。OAuth 的回调落在运行 bridge 的这台电脑上；在别的设备上登录时，按提示把浏览器最后跳转到的网址粘贴回来。")),
-    );
-    const filter = el("input", "ns-input") as HTMLInputElement;
-    filter.placeholder = tr("按名字筛选 provider…");
-    filter.value = this.authFilter;
-    const list = el("div", "login-list");
-    const paintList = () => {
-      list.replaceChildren();
-      const q = filter.value.trim().toLowerCase();
-      for (const p of this.authProviders ?? []) {
-        if (q && !p.id.toLowerCase().includes(q) && !p.name.toLowerCase().includes(q)) continue;
-        const row = el("div", `login-row${p.configured ? " on" : ""}`);
-        const name = el("div", "login-name");
-        name.append(el("span", "", p.name), el("span", "settings-hint", ` ${p.id}`));
-        const where = p.stored ? tr("已登录（auth.json · {p1}）", { p1: p.stored === "oauth" ? "OAuth" : "API key" }) : p.configured ? tr("已配置（{p1}）", { p1: p.label ?? p.source ?? tr("环境") }) : tr("未配置");
-        row.append(name, el("span", `login-status${p.configured ? " ok" : ""}`, where));
-        const acts = el("div", "login-acts");
-        for (const m of p.methods) {
-          const b = el("button", "btn", m.type === "oauth" ? tr("OAuth 登录") : tr("填 API key")) as HTMLButtonElement;
-          b.title = m.label;
-          b.disabled = Boolean(this.login && !this.login.result);
-          b.onclick = () => this.act(() => this.socket.send({ type: "auth.login", provider: p.id, method: m.type }));
-          acts.append(b);
-        }
-        if (!p.methods.length) acts.append(el("span", "settings-hint", tr("只能用环境变量等方式配置")));
-        if (p.stored) {
-          const out = el("button", "btn ghost", tr("登出")) as HTMLButtonElement;
-          out.title = tr("从 auth.json 删掉这个 provider 的凭据（不会撤销 provider 那边的授权，也不动环境变量）");
-          out.onclick = () => this.act(() => this.socket.send({ type: "auth.logout", provider: p.id }));
-          acts.append(out);
-        }
-        row.append(acts);
-        list.append(row);
-      }
-      if (!list.childElementCount) list.append(el("div", "empty", tr("没有匹配的 provider")));
-    };
-    filter.oninput = () => {
-      this.authFilter = filter.value;
-      paintList();
-    };
-    paintList();
-    body.append(stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), filter, list);
-  }
-
-  private answerLogin(value: string): void {
-    const run = this.login;
-    const p = run?.prompt;
-    if (!run?.loginId || !p) return;
-    run.prompt = null;
-    this.act(() => this.socket.send({ type: "auth.answer", loginId: run.loginId, promptId: p.promptId, value }));
-    this.paintLoginIfOpen();
-  }
-
-  // ---------------------------------------------------------------- tree / fork / clone (#17)
-  private forkAt(target: { entryId: string; index?: number; text?: string }): void {
-    const sessionId = this.currentId;
-    if (!sessionId || this.branching) return;
-    this.act(() => {
-      this.branching = true;
-      this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("正在分叉（pi 在写新的会话文件）…"), level: "info" });
-      this.socket.send({ type: "fork", sessionId, ...target });
-    });
-  }
-
-  private cloneSession(): void {
-    const sessionId = this.currentId;
-    if (!sessionId || this.branching) return;
-    this.act(() => {
-      this.branching = true;
-      this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("正在复制当前分支为新会话…"), level: "info" });
-      this.socket.send({ type: "clone", sessionId });
-    });
-  }
-
-  /** The session's user messages as a tree; every one is a fork point (#17). */
-  private openTreeSheet(): void {
-    if (!this.currentId) return;
-    this.closeSheet();
-    this.sheetKind = "tree";
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet tree-sheet");
-    const head = el("div", "sheet-head");
-    head.append(el("div", "sheet-title", tr("会话树")));
-    const clone = el("button", "btn ghost", tr("复制当前分支")) as HTMLButtonElement;
-    clone.title = tr("把当前这条分支整个复制成一个新会话（/clone）");
-    clone.onclick = () => this.cloneSession();
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    head.append(clone, close);
-    const body = el("div", "tree-body", tr("读取中…"));
-    sheet.append(head, body);
-    back.append(sheet);
-    attachWindowGeom("tree", {
-      back,
-      panel: sheet,
-    });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    this.socket.send({ type: "tree", sessionId: this.currentId });
-  }
-
-  private fillTreeSheet(nodes: { id: string; parent: string | null; text: string; ts: string | null; current: boolean }[], truncated: boolean): void {
-    const body = this.sheet?.querySelector(".tree-body");
-    if (!body) return;
-    body.replaceChildren();
-    if (!nodes.length) {
-      body.append(el("div", "empty", tr("这个会话还没有写到磁盘的消息。")));
-      return;
-    }
-    body.append(
-      el(
-        "div",
-        "tree-hint",
-        tr("每条是你发过的一条消息，缩进表示分支。⑂ = 从这条消息之前分叉成新会话（消息放回输入框）；● = pi 会接着走的那条分支。终端里 /tree 切到的分支，要在终端里继续，或者分叉出来。"),
-      ),
-    );
-    if (truncated) body.append(el("div", "tree-hint warn", tr("会话文件太大，只读了后半段：更早的分支没有画出来。")));
-    const kids = new Map<string | null, typeof nodes>();
-    for (const n of nodes) {
-      const key = n.parent && nodes.some((m) => m.id === n.parent) ? n.parent : null;
-      if (!kids.has(key)) kids.set(key, []);
-      kids.get(key)!.push(n);
-    }
-    const walk = (parent: string | null, depth: number) => {
-      for (const n of kids.get(parent) ?? []) {
-        const row = el("div", `tree-row${n.current ? " current" : ""}`);
-        row.style.paddingLeft = `${8 + Math.min(depth, 12) * 16}px`;
-        row.append(el("span", "tree-dot", n.current ? "●" : "○"), el("span", "tree-text", n.text));
-        const when = n.ts ? new Date(n.ts) : null;
-        if (when && !Number.isNaN(when.getTime())) row.append(el("span", "tree-ts", `${fmtDate(when)} ${fmtTime(when)}`));
-        const fork = el("button", "tool-btn", tr("⑂ 分叉")) as HTMLButtonElement;
-        fork.title = tr("从这条消息之前分叉成新会话，消息放回输入框");
-        fork.onclick = () => this.forkAt({ entryId: n.id, text: n.text });
-        row.append(fork);
-        row.title = n.text;
-        body.append(row);
-        // Indent only where the path splits: a straight chain stays flat.
-        walk(n.id, (kids.get(n.id)?.length ?? 0) > 1 ? depth + 1 : depth);
-      }
-    };
-    walk(null, 0);
-  }
-
-  // ---------------------------------------------------------------- inline completion (#25)
-  /** Look at the text left of the caret and open / refresh / close the suggestion list. */
-  private updateComplete(): void {
-    const field = this.textarea;
-    if (!field || !this.currentId) return this.closeComplete();
-    const text = field.value;
-    const caret = field.selectionStart ?? text.length;
-    if (caret !== (field.selectionEnd ?? caret)) return this.closeComplete();
-    const cmd = slashSpan(text, caret);
-    if (cmd) {
-      const query = cmd.query;
-      if (!this.piCommands || this.piCommands.sessionId !== this.currentId || Date.now() - this.piCommands.at > 60_000) {
-        this.piCommands = { sessionId: this.currentId, at: Date.now(), list: this.piCommands?.sessionId === this.currentId ? this.piCommands.list : [] };
-        this.socket.send({ type: "commands", sessionId: this.currentId, cwd: this.session?.cwd });
-      }
-      this.showComplete("cmd", cmd.start, cmd.end, query, this.commandItems(query));
-      return;
-    }
-    const at = atSpan(text, caret);
-    if (at) {
-      const { start, end, query } = at;
-      const seq = ++this.fileQuerySeq;
-      const sessionId = this.currentId;
-      // Keep the old rows while the next answer is on its way: no flicker per keystroke.
-      if (!this.complete || this.complete.mode !== "file") this.showComplete("file", start, end, query, []);
-      else Object.assign(this.complete, { start, end, query });
-      fetch(`/api/files?id=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(query)}`, { credentials: "same-origin" })
-        .then((r) => r.json())
-        .then((out: { files?: string[] }) => {
-          if (seq !== this.fileQuerySeq || this.complete?.mode !== "file" || this.currentId !== sessionId) return;
-          const items = (out.files ?? []).map((f) => ({ insert: `@${f} `, label: f, tag: tr("文件") }));
-          this.showComplete("file", start, end, query, items);
-        })
-        .catch(() => {
-          /* no list is fine: the user keeps typing */
-        });
-      return;
-    }
-    this.closeComplete();
-  }
-
-  /** Built-in commands the page runs itself, then pi's own (extension / template / skill). */
-  private commandItems(query: string): CommandItem[] {
-    const all: CommandItem[] = BUILTIN_COMMANDS.map(([name, desc]) => ({ insert: `/${name} `, label: `/${name}`, desc, tag: tr("内建") }));
-    const tagOf: Record<string, string> = { extension: tr("扩展"), prompt: tr("模板"), skill: tr("技能") };
-    for (const c of this.piCommands?.list ?? []) {
-      if (all.some((x) => x.label === `/${c.name}`)) continue;
-      const isSkill = c.source === "skill";
-      all.push({
-        insert: `/${c.name} `,
-        label: `/${c.name}`,
-        desc: c.description,
-        tag: tagOf[c.source] ?? c.source,
-        // #799：技能行多带一份「能不能看」，桥上按同一套盘上扫描算好推过来（缺省当能看）。
-        ...(isSkill ? { skill: c.name.replace(/^skill:/, ""), viewable: c.viewable !== false } : {}),
-      });
-    }
-    return filterCommands(all, query);
-  }
-
-  private showComplete(mode: "cmd" | "file", start: number, end: number, query: string, items: CommandItem[]): void {
-    let node = this.complete?.node;
-    if (!node || !node.isConnected) {
-      node = markSurface(el("div", "complete-pop"), "menu");
-      const row = this.els.composerHost.querySelector(".row");
-      if (row) this.els.composerHost.insertBefore(node, row);
-      else this.els.composerHost.append(node);
-    }
-    const sel = this.complete && this.complete.mode === mode ? Math.min(this.complete.sel, Math.max(0, items.length - 1)) : 0;
-    this.complete = { mode, start, end, query, items, sel, node };
-    this.paintComplete();
-  }
-
-  private paintComplete(): void {
-    const c = this.complete;
-    if (!c) return;
-    c.node.replaceChildren();
-    if (!c.items.length) {
-      // D357：pi 还在启动时「没有匹配的命令」是句假话 —— 扩展命令 / 提示词模板都在它手里，清单还没到。
-      const empty =
-        c.mode === "file"
-          ? c.query
-            ? tr("找不到「{p1}」", { p1: c.query })
-            : tr("输入文件名的一部分…")
-          : this.session?.starting
-            ? tr("pi 正在启动（加载扩展，通常几秒）…命令表随后到")
-            : tr("没有匹配的命令");
-      c.node.append(el("div", "complete-empty", empty));
-      return;
-    }
-    c.items.forEach((item, i) => {
-      const cls = `complete-row${i === c.sel ? " on" : ""}`;
-      // #462 的规矩沿用到 #799：技能行里放了一个真按钮，按钮不能嵌按钮 —— 这一行只能用 div。
-      const row = item.skill ? el("div", cls) : (el("button", cls) as HTMLButtonElement);
-      if (row instanceof HTMLButtonElement) row.type = "button";
-      else row.tabIndex = -1;
-      row.append(el("span", "complete-label", item.label));
-      if (item.tag) row.append(el("span", "complete-tag", item.tag));
-      if (item.desc) row.append(el("span", "complete-desc", item.desc));
-      row.onmousedown = (ev) => ev.preventDefault(); // keep the caret in the textarea
-      row.onclick = () => this.pickComplete(i);
-      if (item.skill) row.append(this.completeViewButton(item, i));
-      c.node.append(row);
-    });
-    c.node.querySelector(".complete-row.on")?.scrollIntoView({ block: "nearest" });
-  }
-
-  /** Arrow keys / Enter / Tab / Esc while the list is open. Returns true when it took the key. */
-  private completeKey(ev: KeyboardEvent): boolean {
-    const c = this.complete;
-    if (!c || ev.isComposing) return false;
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this.closeComplete();
-      return true;
-    }
-    if (!c.items.length) return false;
-    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-      ev.preventDefault();
-      c.sel = (c.sel + (ev.key === "ArrowDown" ? 1 : -1) + c.items.length) % c.items.length;
-      this.paintComplete();
-      return true;
-    }
-    if ((ev.key === "Enter" && !ev.shiftKey && !ev.altKey) || ev.key === "Tab") {
-      // Already typed out in full: Enter sends instead of completing to the same text.
-      const typed = this.textarea?.value.slice(c.start, c.end).trim() ?? "";
-      if (ev.key === "Enter" && typed === c.items[c.sel]?.insert.trim()) {
-        this.closeComplete();
-        return false;
-      }
-      ev.preventDefault();
-      this.pickComplete(c.sel);
-      return true;
-    }
-    return false;
-  }
-
-  private pickComplete(index: number): void {
-    const c = this.complete;
-    const field = this.textarea;
-    if (!c || !field) return;
-    const item = c.items[index];
-    if (!item) return;
-    const text = field.value;
-    const next = `${text.slice(0, c.start)}${item.insert}${text.slice(c.end).replace(/^ /, "")}`;
-    const caret = c.start + item.insert.length;
-    this.closeComplete();
-    field.value = next;
-    this.composerText = next;
-    this.noteDraft();
-    field.focus();
-    field.setSelectionRange(caret, caret);
-    this.fitComposer();
-  }
-
-  /**
-   * #799：`/` 菜单技能行的「查看」。和技能面板的 `.sk-view` 走同一个出口（`skill:` 预览），
-   * 区别只有一处：点完菜单留着、并且钉住（`completePinned`），不影响「行本身 = 使用」。
-   */
-  private completeViewButton(item: CommandItem, index: number): HTMLButtonElement {
-    const btn = el("button", "complete-view") as HTMLButtonElement;
-    btn.type = "button";
-    btn.tabIndex = -1; // 键盘入口先不做：↑↓/Enter 仍是「使用」
-    btn.textContent = tr("查看");
-    btn.disabled = item.viewable === false;
-    btn.title = btn.disabled ? tr("扩展提供的技能，本机没有它的 SKILL.md") : tr("查看 SKILL.md");
-    btn.onmousedown = (ev) => ev.preventDefault(); // 别把 caret / 选区抢走（也盖住行的 mousedown）
-    btn.onclick = (ev) => {
-      ev.stopPropagation(); // 否则冒泡到行上，变成「使用」
-      if (!item.skill || item.viewable === false) return;
-      this.completePinned = true;
-      if (this.complete) this.complete.sel = index;
-      this.paintComplete();
-      void this.openPreview(`skill:${item.skill}`);
-    };
-    return btn;
-  }
-
-  private closeComplete(): void {
-    this.completePinned = false;
-    this.complete?.node.remove();
-    this.complete = null;
   }
 
   /** What pi has queued for after the current step / run, with a way to take it back (#14). */
@@ -11028,458 +10182,6 @@ export class App {
       this.chat.follow();
       this.socket.send(payload);
     });
-  }
-
-  /**
-   * D170: 输入框上方那条「子代理运行中」。会话自己 settle 之后，pi 再也不会发 `running: true`，
-   * 这条提示就是页面上唯一能看出「它还在后台干活」的地方（左栏同时有一枚「后台」徽标）。
-   *
-   * 不读 runner 的痕迹文件：桥只把「开始」与「结束」两件事折成 `state.bg` 推过来，秒数在这里滴答（
-   * `startClock()`），所以不用轮询也不用整块重画。
-   */
-  private syncBgBar(): void {
-    const bg = this.session?.bg;
-    const live = bgBusy(this.session) ? bg : null;
-    // 跑完的那一档还要留几分钟：不然「最终输出」只有在弹层恰好开着时才看得到（D170 评审）。
-    const done = !live && bg && (bg.recent ?? 0) > 0 ? bg : null;
-    if (!live && !done) {
-      this.bgBar?.remove();
-      this.bgBar = null;
-      this.fails.placeFailCta();
-      return;
-    }
-    if (!this.bgBar || !this.bgBar.isConnected) {
-      const bar = el("div", "bg-bar");
-      // 时间贴着文字走，不推到最右边：那颗「总结本轮错误」在有条的时候会并到这条的最右端，
-      // 再把计时也推过去，一行里就要挤三样东西。
-      bar.append(el("span", "bg-dot"), el("span", "bg-text"), el("span", "bg-sep", "·"), el("span", "bg-elapsed"));
-      // D170：整条都能点开详情。用 role=button 而不是 <button>：里面已经有文字与计时，语义上是一个入口。
-      bar.setAttribute("role", "button");
-      bar.tabIndex = 0;
-      bar.onclick = () => this.openBgSheet();
-      bar.onkeydown = (ev) => {
-        if (ev.key !== "Enter" && ev.key !== " ") return;
-        ev.preventDefault();
-        this.openBgSheet();
-      };
-      const row = this.els.composerHost.querySelector(".row");
-      this.els.composerHost.insertBefore(bar, row);
-      this.bgBar = bar;
-    }
-    const bar = this.bgBar;
-    bar.classList.toggle("idle", !live);
-    bar.title = live
-      ? tr("点开看它在干什么；pi 会在它回来时自己接着做，这时点「继续」等于插队多推一轮。")
-      : tr("点开看它的过程与结果；pi 已经接着做完了。");
-    const text = bar.querySelector(".bg-text") as HTMLElement | null;
-    const since = bar.querySelector(".bg-elapsed") as HTMLElement | null;
-    if (live && text && since) {
-      text.textContent =
-        live.n > 1
-          ? tr("{p1} 个子代理运行中", { p1: live.n })
-          : live.agent
-            ? tr("子代理运行中 · {p1}", { p1: live.agent })
-            : tr("子代理运行中");
-      since.dataset.bgSince = String(live.since ?? Date.now());
-      since.textContent = bgElapsedText(live.since ?? Date.now());
-    } else if (done && text && since) {
-      text.textContent = done.agent ? tr("子代理已结束 · {p1}", { p1: done.agent }) : tr("子代理已结束");
-      // 不再滴答：秒数从「开始」到「结束」，由 `bgTookText` 一次性写死。
-      delete since.dataset.bgSince;
-      since.textContent = bgTookText(done.lastMs ?? 0);
-    }
-    // 条刚出现 / 刚走，pill 的落点跟着变。
-    this.fails.placeFailCta();
-  }
-
-  /**
-   * D170 详情：这条提示条背后到底在跑什么。概览（agent / 任务 / 状态 / 用时）+ 过程（runner 自己
-   * 写的活动记录尾巴，1.5 秒一刷）+ 跑完之后的最终输出。桥只读 `%TEMP%\acp-delegate\` 里的痕迹，
-   * 读不到（还没写、已被删、公网只读）就少一段，不当错误报。
-   */
-  private openBgSheet(sessionId?: string): void {
-    const sid = sessionId ?? this.currentId;
-    if (!sid) return;
-    this.closeSheet();
-    this.sheetKind = "bg";
-    const back = el("div", "sheet-back");
-    const sheet = el("div", "sheet bg-sheet");
-    const head = el("header", "sheet-head bg-head");
-    const headMain = el("div", "bg-head-main");
-    const titleRow = el("div", "bg-head-title");
-    titleRow.append(el("h2", "sheet-title bg-title", tr("子代理")));
-    const chip = el("span", "bg-head-chip");
-    chip.hidden = true;
-    titleRow.append(chip);
-    const meta = el("div", "bg-head-meta");
-    meta.hidden = true;
-    headMain.append(titleRow, meta);
-    const close = el("button", "btn ghost bg-head-close", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    head.append(headMain, close);
-    const body = el("div", "bg-sheet-body");
-    const wrap = el("div", "bg-body");
-    const nav = el("nav", "bg-nav");
-    const navHead = el("div", "bg-nav-head");
-    navHead.hidden = true;
-    const navList = el("div", "bg-nav-list");
-    navList.setAttribute("role", "tablist");
-    navList.setAttribute("aria-label", tr("运行列表"));
-    // 键位跟书写方向走（竖列 ↑↓、横条 ←→）：方向由 CSS 的容器查询决定，JS 只跟着量出来的结果记一笔。
-    navList.dataset.axis = "y";
-    navList.setAttribute("aria-orientation", "vertical");
-    const axisWatch = new ResizeObserver(() => {
-      // 窄窗那条规则把它从 grid 换成 flex（横向条）；竖列时是 grid。
-      const x = getComputedStyle(navList).display === "flex";
-      if ((navList.dataset.axis === "x") === x) return;
-      navList.dataset.axis = x ? "x" : "y";
-      navList.setAttribute("aria-orientation", x ? "horizontal" : "vertical");
-    });
-    axisWatch.observe(navList);
-    // 弹层关掉就别再量了（bgSheet 置空那一刻由 closeSheet 收尾）。
-    this.bgAxisWatch?.disconnect();
-    this.bgAxisWatch = axisWatch;
-    nav.append(navHead, navList);
-    // ↑↓ 换页、Home/End 跳首尾（tablist 的惯用键位）；点也行。
-    navList.onkeydown = (e: KeyboardEvent) => {
-      const ids = [...(this.bgSheet?.runs.keys() ?? [])];
-      if (!ids.length) return;
-      let next: string | undefined;
-      if (e.key === "Home") next = ids[0];
-      else if (e.key === "End") next = ids[ids.length - 1];
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        // 宽窗左栏是竖列（只用 ↑↓），窄窗折成横向条（只用 ←→：ARIA 对横向 tablist 的推荐键位，
-        // 也是横条里的直觉）。按列表自己的书写方向认键 —— `aria-orientation` 写的是同一件事。
-        const sideways = navList.dataset.axis === "x";
-        const nextKey = sideways ? "ArrowRight" : "ArrowDown";
-        const prevKey = sideways ? "ArrowLeft" : "ArrowUp";
-        if (e.key !== nextKey && e.key !== prevKey) return;
-        const at = ids.indexOf(this.bgSheet?.sel ?? "");
-        // 当前选中的不在列表里（刚失效）时方向键不猜位置，交给 Home/End。
-        if (at >= 0) next = ids[at + (e.key === nextKey ? 1 : -1)];
-      } else return;
-      if (!next) return;
-      e.preventDefault();
-      this.selectBgRun(next, true);
-    };
-    const panes = el("div", "bg-panes");
-    wrap.append(nav, panes);
-    wrap.hidden = true;
-    body.append(wrap);
-    sheet.append(head, body);
-    back.append(sheet);
-    attachWindowGeom("bg", {
-      back,
-      panel: sheet,
-    });
-    this.overlay(back, "window", { enter: "drawer" });
-    this.setSheet(back);
-    this.bgSheet = { sessionId: sid, body, wrap, navHead, navList, panes, chip, meta, sel: null, runs: new Map() };
-    const tick = () => {
-      if (!this.bgSheet || this.bgSheet.sessionId !== sid) return;
-      this.socket.send({ type: "bg.list", sessionId: sid });
-    };
-    tick();
-    this.bgTimer = window.setInterval(tick, 1500);
-  }
-
-  /**
-   * `bg.list` 回来：按 runId 建/收左栏那一行与右栏那一页，再各自要一次日志尾（内容没变就不动 DOM）。
-   *
-   * 一屏只看一条（左栏列表 + 右栏详情）：内容再长也只滚右半边，左栏那几行始终在原地。同一条 run 的
-   * 几块字还是活的 —— 桥在后面的 `bg.list` 里才把 agent / task 补上（脚本式 workflow 的原文要等
-   * `status.json` 落盘），只写建的那一次，回填永远看不到。
-   */
-  private paintBgSheet(runs: BgRunDto[], error = ""): void {
-    const sheet = this.bgSheet;
-    if (!sheet) return;
-    const keep = new Set(runs.map((r) => r.id));
-    for (const [id, node] of sheet.runs) {
-      if (keep.has(id)) continue;
-      node.item.remove();
-      node.root.remove();
-      sheet.runs.delete(id);
-    }
-    // 空态框每轮重建：先清掉上一轮的，不然 1.5s 一次的轮询会把它一层层堆起来。
-    sheet.body.querySelector(".bg-empty")?.remove();
-    const running = runs.filter((r) => r.state === "running").length;
-    const failed = runs.filter((r) => r.state === "failed").length;
-    sheet.chip.hidden = !runs.length;
-    sheet.meta.hidden = !runs.length;
-    sheet.wrap.hidden = !runs.length;
-    sheet.navHead.hidden = !runs.length;
-    if (runs.length) {
-      const chip = bgChipState(running, failed);
-      if (sheet.chip.textContent !== chip.label) sheet.chip.textContent = chip.label;
-      sheet.chip.dataset.state = chip.state;
-      const meta = tr("共 {p1} 个运行", { p1: runs.length });
-      if (sheet.meta.textContent !== meta) sheet.meta.textContent = meta;
-      const navLabel = tr("运行 · {p1}", { p1: runs.length });
-      if (sheet.navHead.textContent !== navLabel) sheet.navHead.textContent = navLabel;
-    }
-    if (!runs.length) {
-      sheet.sel = null;
-      // `error` 只会在公网那只手上出现（桥不把任务原话发出去）；本地就是真的没有。
-      const box = el("div", "bg-empty");
-      const ic = el("div", "bg-empty-ic");
-      ic.append(icon("layers", { size: 22 }));
-      box.append(ic, el("div", "bg-empty-title", error || tr("这个会话没有子代理在跑。")));
-      if (!error) box.append(el("div", "bg-empty-hint", tr("启动子代理后，对话上方会出现可点开的提示条。")));
-      sheet.body.append(box);
-      return;
-    }
-    for (const r of runs) {
-      let node = sheet.runs.get(r.id);
-      if (!node) {
-        // 左栏那一行：状态灯 · 名字 · 用时 / 任务首行。一行说清「谁、活得怎么样、在干嘛」。
-        const item = el("button", "bg-nav-item") as HTMLButtonElement;
-        item.type = "button";
-        item.dataset.id = r.id;
-        item.id = `bgtab-${r.id}`;
-        item.setAttribute("role", "tab");
-        item.setAttribute("aria-controls", `bgpane-${r.id}`);
-        item.setAttribute("aria-selected", "false");
-        item.tabIndex = -1;
-        const itemTop = el("span", "bg-nav-top");
-        const itemDot = el("span", "bg-run-dot");
-        const itemAgent = el("span", "bg-nav-agent");
-        const itemTime = el("span", "bg-nav-time");
-        itemTop.append(itemDot, itemAgent, itemTime);
-        const itemTask = el("span", "bg-nav-task");
-        item.append(itemTop, itemTask);
-        item.onclick = () => this.selectBgRun(r.id);
-        sheet.navList.append(item);
-
-        // 右栏那一页：抬头（名字 / 状态 / 用时 / run id）吸顶，下面三块跟现在的详情一样。
-        const root = el("article", "bg-run");
-        root.id = `bgpane-${r.id}`;
-        root.dataset.id = r.id;
-        root.setAttribute("role", "tabpanel");
-        root.setAttribute("aria-labelledby", item.id);
-        // 面板自己可聚焦：从 tab 按 Tab 能走进右栏（长日志要用键盘滚），否则一下跳出弹层。
-        root.tabIndex = 0;
-        root.hidden = true;
-        const top = el("div", "bg-run-top");
-        const line = el("div", "bg-run-head");
-        const dot = el("span", "bg-run-dot");
-        const agentEl = el("span", "bg-run-agent");
-        const stateEl = el("span", "bg-run-state");
-        const timeEl = el("span", "bg-run-time");
-        line.append(dot, agentEl, stateEl, timeEl);
-        const metaRow = el("div", "bg-run-meta");
-        const idEl = el("span", "bg-run-id", `#${r.id}`);
-        idEl.title = r.id;
-        metaRow.append(idEl);
-        top.append(line, metaRow);
-
-        const errBox = el("div", "bg-run-errbox");
-        errBox.hidden = true;
-        errBox.append(icon("alert", { size: 13 }));
-        const err = el("div", "bg-run-err");
-        errBox.append(err);
-
-        const taskWrap = el("section", "bg-sec bg-task");
-        const taskHead = el("div", "bg-sec-head");
-        taskHead.append(el("span", "bg-sec-title", tr("任务")));
-        const taskToggle = el("button", "bg-more", tr("展开")) as HTMLButtonElement;
-        taskToggle.type = "button";
-        taskToggle.hidden = true;
-        taskHead.append(taskToggle);
-        const task = el("div", "bg-run-task");
-        taskWrap.append(taskHead, task);
-        taskToggle.onclick = () => {
-          const open = taskWrap.classList.toggle("open");
-          taskToggle.textContent = open ? tr("收起") : tr("展开");
-        };
-
-        const logSec = el("section", "bg-sec");
-        const logHead = el("div", "bg-sec-head");
-        logHead.append(el("span", "bg-sec-title", tr("过程")));
-        const logEl = el("pre", "bg-run-log");
-        logSec.append(logHead, logEl);
-
-        const outSec = el("section", "bg-sec");
-        const outHead = el("div", "bg-sec-head");
-        outHead.append(el("span", "bg-sec-title", tr("最终输出")));
-        const outEl = el("pre", "bg-run-out");
-        outSec.append(outHead, outEl);
-        outSec.hidden = true;
-
-        const paneBody = el("div", "bg-run-body");
-        paneBody.append(errBox, taskWrap, logSec, outSec);
-        root.append(top, paneBody);
-        sheet.panes.append(root);
-        node = {
-          item,
-          itemAgent,
-          itemTask,
-          itemTime,
-          itemDot,
-          root,
-          state: stateEl,
-          time: timeEl,
-          dot,
-          agent: agentEl,
-          task,
-          taskWrap,
-          taskToggle,
-          err,
-          errBox,
-          logSec,
-          log: logEl,
-          outSec,
-          out: outEl,
-          hasLog: Boolean(r.hasLog),
-          stick: true,
-          stickOut: true,
-        };
-        if (!r.hasLog) {
-          logEl.dataset.empty = "1";
-          logEl.textContent = tr("桥还没接上这个 runner 的过程记录。");
-        }
-        // 先登记再往下用：后面的回填与 rAF、selectBgRun 都按 id 找 node，不靠「同步代码已经跑完」。
-        sheet.runs.set(r.id, node);
-        this.bindLogStick(node);
-      }
-      const agentText = r.agent || tr("子代理");
-      if (node.agent.textContent !== agentText) node.agent.textContent = agentText;
-      if (node.itemAgent.textContent !== agentText) node.itemAgent.textContent = agentText;
-      // 还在等 `status.json` 落盘时摆占位（原文随后会自己补上）；派活当场就失败的不摆 —— 原文不会再来，
-      // 留一行「没有任务原文」只是给红条添乱。
-      const taskText = (r.task ?? "").trim();
-      const taskPending = !taskText && r.state === "running";
-      node.taskWrap.hidden = !taskText && !taskPending;
-      const taskShown = taskText || (taskPending ? tr("（没有任务原文）") : "");
-      if (node.task.textContent !== taskShown) {
-        node.task.textContent = taskShown;
-        // 隐藏页量不到行高：等它被选中时 selectBgRun 自己会量，这里不排无效 rAF。
-        if (!node.root.hidden) window.requestAnimationFrame(() => this.syncBgTaskMore(node));
-      }
-      // `hasLog` 也一样：派活那一刻文件还没写出来，`bg.log` 回来时会用它决定占位文案。
-      node.hasLog = Boolean(r.hasLog);
-      const errText = typeof r.error === "string" ? r.error : "";
-      node.errBox.hidden = !errText;
-      if (errText && node.err.textContent !== errText) node.err.textContent = errText;
-      // 派活当场就失败的（没有 runner，也不会有过程）：不摆空的过程段，错误行已经说清了。
-      const noLog = r.state === "failed" && !r.hasLog;
-      node.logSec.hidden = noLog;
-      const state = r.state === "running" ? tr("运行中") : r.state === "failed" ? tr("失败") : tr("已完成");
-      if (node.state.textContent !== state) node.state.textContent = state;
-      node.state.dataset.state = r.state;
-      node.dot.dataset.state = r.state;
-      node.itemDot.dataset.state = r.state;
-      node.root.dataset.state = r.state;
-      node.item.dataset.state = r.state;
-      // 跑完了报总耗时（结束 − 开始）；还在跑就报「已跑多久」，两者都是「从开始起的钟」。
-      const clock =
-        r.state === "running"
-          ? bgElapsedText(r.startedAt)
-          : bgTookText(Math.max(0, (r.endedAt ?? Date.now()) - r.startedAt));
-      if (node.time.textContent !== clock) node.time.textContent = clock;
-      if (node.itemTime.textContent !== clock) node.itemTime.textContent = clock;
-      // 左栏第二行：任务首行；没有原文（当场失败的）就退成状态词，别留一行空白。
-      const snippet = (taskShown.split("\n")[0] ?? "").trim() || state;
-      if (node.itemTask.textContent !== snippet) node.itemTask.textContent = snippet;
-      node.itemTask.title = taskShown || state;
-      this.socket.send({ type: "bg.log", sessionId: sheet.sessionId, runId: r.id });
-    }
-    // 选中的那条没了、或者还没选过：挑一条在跑的，没有就第一条。用户手动点的选择不动。
-    // 顺序以左栏（Map 插入序）为准，与 ↑↓/Home/End 一致：桥若把新 run 排在数组最前，Home 跳到的
-    // 「第一条」和这里自动选的得是同一条，不能一个按数组、一个按列表。
-    const listed = [...sheet.runs.keys()];
-    const order = new Map(listed.map((id, at) => [id, at]));
-    const ranked = [...runs].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-    const want =
-      sheet.sel && sheet.runs.has(sheet.sel)
-        ? sheet.sel
-        : (ranked.find((x) => x.state === "running") ?? ranked[0]).id;
-    if (sheet.sel !== want) this.selectBgRun(want);
-  }
-
-  /** 左栏点哪条就只看哪页：列表的选中态与右栏的 hidden 一起动。 */
-  private selectBgRun(id: string, focus = false): void {
-    const sheet = this.bgSheet;
-    const node = sheet?.runs.get(id);
-    if (!sheet || !node) return;
-    sheet.sel = id;
-    for (const [rid, n] of sheet.runs) {
-      const on = rid === id;
-      n.item.setAttribute("aria-selected", String(on));
-      n.item.tabIndex = on ? 0 : -1;
-      n.root.hidden = !on;
-    }
-    if (focus) {
-      node.item.focus();
-      // 键盘换到屏幕外那条时把它带进视野（窄窗里左栏是横向滚的）。
-      node.item.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-    // 页刚显出来才量得到 scrollHeight：折行判断要等它可见之后再做。
-    window.requestAnimationFrame(() => {
-      // 弹层可能已经关了（closeSheet 把 bgSheet 置空）：闭包里别再碰已移除的节点。
-      if (this.bgSheet !== sheet || !node.root.isConnected) return;
-      this.syncBgTaskMore(node);
-      // 藏着的时候攒下的日志要补到底：隐藏页量出来是 0，那时候算的「贴底」不算数。
-      if (node.stick) node.log.scrollTop = node.log.scrollHeight;
-      if (node.stickOut) node.out.scrollTop = node.out.scrollHeight;
-    });
-  }
-
-  /**
-   * 手动往上翻也算数：贴底状态跟着滚动走。否则「滚上去 → 切到别的 run → 切回来」
-   * 会按上一次的贴底值把阅读位置一下子拽回底部。
-   */
-  private bindLogStick(node: BgRunNode): void {
-    const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-    node.log.onscroll = () => {
-      if (!node.root.hidden) node.stick = atBottom(node.log);
-    };
-    node.out.onscroll = () => {
-      if (!node.root.hidden && !node.outSec.hidden) node.stickOut = atBottom(node.out);
-    };
-  }
-
-  /** 任务原文超过四行才露「展开」；折起来时量的是完整 `scrollHeight`，展开后这个判断依然成立。 */
-  private syncBgTaskMore(node: BgRunNode): void {
-    // 没选中的页是 hidden，量出来恒为 0 —— 等它被选中时再量，别把「展开」提前说没了。
-    if (!node.root.isConnected || node.root.hidden) return;
-    const line = parseFloat(getComputedStyle(node.task).lineHeight) || 20;
-    const over = node.task.scrollHeight > line * 4 + 1;
-    node.taskToggle.hidden = !over;
-    if (!over) {
-      node.taskWrap.classList.remove("open");
-      node.taskToggle.textContent = tr("展开");
-    } else {
-      node.taskToggle.textContent = node.taskWrap.classList.contains("open") ? tr("收起") : tr("展开");
-    }
-  }
-
-  /** `bg.log` 回来：只换文字，不回滚用户正在读的位置（贴底时才跟到底）。 */
-  private fillBgRun(runId: string, log: unknown, out: unknown): void {
-    const node = this.bgSheet?.runs.get(runId);
-    if (!node) return;
-    const text = typeof log === "string" ? log : "";
-    const logText = text || (node.hasLog ? tr("还没有活动记录。") : tr("桥还没接上这个 runner 的过程记录。"));
-    if (node.log.textContent !== logText) {
-      node.log.textContent = logText;
-      if (text) delete node.log.dataset.empty;
-      else node.log.dataset.empty = "1";
-      // 隐藏页的 scrollHeight / clientHeight 都是 0，贴底判定会恒真、写 scrollTop 只会把它冲成 0，
-      // 等于把这条 run 的阅读位置往回拽；所以只在真看得见时判定与跟随，藏着的等显出来再补。
-      if (!node.root.hidden && !node.logSec.hidden) {
-        node.stick = node.log.scrollHeight - node.log.scrollTop - node.log.clientHeight < 24;
-        if (node.stick) node.log.scrollTop = node.log.scrollHeight;
-      }
-    }
-    const done = typeof out === "string" && out.length > 0;
-    node.outSec.hidden = !done;
-    if (done && node.out.textContent !== out) {
-      node.out.textContent = out;
-      // 输出区自己一条贴底线：跟日志分开算，别让「日志读到底」把输出拽到底。
-      if (!node.root.hidden && !node.outSec.hidden) {
-        node.stickOut = node.out.scrollHeight - node.out.scrollTop - node.out.clientHeight < 24;
-        if (node.stickOut) node.out.scrollTop = node.out.scrollHeight;
-      }
-    }
   }
 
   /**
@@ -12326,7 +11028,7 @@ export class App {
     if (!mini) box.dataset.execPlanBox = "1";
     if (!plan) {
       if (mini) return box;
-      const todo = this.deps?.packages.find((pkg) => pkg.id === "todo");
+      const todo = this.depsPanel.deps?.packages.find((pkg) => pkg.id === "todo");
       box.append(el(
         "div",
         "exec-plan-empty",
@@ -13417,7 +12119,7 @@ export class App {
     const model = this.execModel();
     this.execSelectedRound = model.selectedRound;
     const panel = el("div", "exec-panel");
-    if (!this.deps && !this.depsLoading && Date.now() - this.depsAt > 30_000) this.loadDeps(false);
+    if (!this.depsPanel.deps && !this.depsPanel.depsLoading && Date.now() - this.depsPanel.depsAt > 30_000) this.depsPanel.load(false);
     const { text: questionBadge } = askBadge(this.asks);
     if (questionBadge) {
       const hint = el("button", "exec-ask-hint", tr("{p1} 道题等你回答 →", { p1: questionBadge })) as HTMLButtonElement;
@@ -13449,7 +12151,7 @@ export class App {
     panel.append(heading);
     const list = el("div", "exec-timeline");
     // D330：认不出的 shell 调用，用户可以当场指认「这是浏览器操作」，关键词记进齿轮里的命令关键词。
-    const browserCalls = new Set(this.browserModel().cards.map((card) => card.toolCallId));
+    const browserCalls = new Set(this.browserPanel.model().cards.map((card) => card.toolCallId));
     const loadedItems = this.chat.loadedItems();
     for (const row of model.timeline) {
       const selectedPlanTaskId = this.execSelectedPlanTaskId;
@@ -13483,8 +12185,7 @@ export class App {
         mark.type = "button";
         mark.title = tr("这是浏览器操作：把「{p1}」加进命令关键词，以后的调用都算", { p1: keyword });
         mark.onclick = () => {
-          if (!this.browserCfg.commands.some((word) => word.toLowerCase() === keyword)) this.browserCfg.commands = [...this.browserCfg.commands, keyword];
-          writeBrowserCfg(this.browserCfg);
+          this.browserPanel.addCommand(keyword);
           this.flashToast(tr("已加进命令关键词：{p1}（浏览器面板齿轮里可删）", { p1: keyword }), false, 3000);
           this.renderQueue();
         };
@@ -13593,437 +12294,6 @@ export class App {
       const at = Date.parse(node.dataset.startedAt ?? "");
       if (Number.isFinite(at)) node.textContent = this.execDuration(Math.max(0, Date.now() - at));
     }
-  }
-
-  // ---------------------------------------------------------------- 浏览器面板 (#503)
-  /**
-   * 浏览器工具一跑起来就是十几步，右栏只看到一行「mcp__browser_use 48.0 秒」，看不出它在点哪个按钮。
-   * 这块面板把那次调用的代码拆成能读的子步骤，加上黄 / 红两级「疑似卡住」、「无声」和「打转」。
-   * 数据只来自会话 items（回放），不新开通道、不落盘截图。
-   */
-  private browserModel(): BrowserOpsSummary {
-    const items = this.chat.loadedItems();
-    const known = new Set(items.filter((item) => item.kind === "tool").map((item) => item.toolCallId));
-    for (const key of [...this.browserOutputAt.keys()]) if (!known.has(key)) this.browserOutputAt.delete(key);
-    for (const key of [...this.browserOutputSeen.keys()]) if (!known.has(key)) this.browserOutputSeen.delete(key);
-    const childRuns = this.browserMainOnly
-      ? []
-      : this.execRuns
-        .map((run) => ({ name: run.agent || tr("子代理"), items: this.execChildStates.get(run.id)?.items ?? [] }))
-        .filter((run) => run.items.length > 0);
-    return browserOpsView({
-      items,
-      childRuns,
-      tools: this.browserCfg.tools ?? BROWSER_TOOL_PATTERNS,
-      commands: this.browserCfg.commands,
-      thresholds: this.browserCfg.thresholds,
-      outputAt: Object.fromEntries(this.browserOutputAt),
-      now: Date.now(),
-    });
-  }
-
-  /**
-   * 有没有浏览器调用正在跑：第三颗 tab 上的小圆点用。没有在跑的工具就不解析；有的话和面板走同一套识别，
-   * 否则 bash 跑脚本、agent_browser 这些面板认得出、小圆点却不亮（D329）。
-   */
-  private browserRunning(): boolean {
-    if (!this.chat.loadedItems().some((item) => item.kind === "tool" && item.status === "running")) return false;
-    return this.browserModel().cards.some((card) => card.state === "running" || card.state === "slow" || card.state === "stuck");
-  }
-
-  /** 记下每次调用「最后一次有新输出」的时刻；没输出过的不记，免得把「开始到现在」当成「多久没输出」。 */
-  private trackBrowserOutput(items: Item[]): void {
-    const now = Date.now();
-    for (const item of items) {
-      if (item.kind !== "tool") continue;
-      const seen = `${item.partialResult ?? ""}\u0000${item.result ?? ""}`;
-      if (this.browserOutputSeen.get(item.toolCallId) === seen) continue;
-      this.browserOutputSeen.set(item.toolCallId, seen);
-      if ((item.partialResult ?? "").trim() || (item.result ?? "").trim()) this.browserOutputAt.set(item.toolCallId, now);
-    }
-  }
-
-  private renderBrowserPanel(): HTMLElement {
-    this.trackBrowserOutput(this.chat.loadedItems());
-    const model = this.browserModel();
-    this.browserSig = this.browserSignature(model);
-    const panel = el("div", "browser-panel");
-    panel.append(this.browserSumCard(model));
-    if (this.browserCfgOpen) panel.append(this.browserCfgEditor());
-    if (!model.cards.length) {
-      panel.append(el("div", "exec-empty", tr("这一轮没有浏览器操作")));
-      panel.append(el("div", "hint", tr("认得出的有：浏览器工具（MCP、agent_browser），以及运行时真的拉起或连上了浏览器的命令。还漏了的话：脚本里打印「::browser 步骤」行，或在「执行」页那一步右边点那颗浏览器图标。")));
-      return panel;
-    }
-    const list = el("div", "browser-list");
-    for (const card of model.cards) list.append(this.browserCardNode(card));
-    panel.append(list);
-    return panel;
-  }
-
-  private browserSignature(model: BrowserOpsSummary): string {
-    return `${this.browserSigOf(model)}|${this.browserMainOnly ? 1 : 0}|${this.browserCfgOpen ? 1 : 0}`;
-  }
-
-  private browserSigOf(model: BrowserOpsSummary): string {
-    return model.cards.map((card) => `${card.toolCallId}:${card.state}:${card.silent ? 1 : 0}:${card.looping ? 1 : 0}`).join("|");
-  }
-
-  private browserSumCard(model: BrowserOpsSummary): HTMLElement {
-    const sum = el("div", "browser-sum");
-    const text = el("div", "browser-sum-text");
-    const sep = () => el("span", "browser-sep", " · ");
-    text.append(el("b", "", tr("共 {p1} 次", { p1: String(model.total) })));
-    const spent = this.execDuration(model.totalMs);
-    if (spent) text.append(sep(), el("span", "", spent));
-    // 只有一次调用时「最慢」与总数是同一个数；跑着的那一次同时又是最慢的时候，「当前」已经
-    // 是同一个数了。两种情况都别再重复一遍——挤掉的是真正在变的那几个字。
-    const slowestIsCurrent = model.current !== null && model.slowestMs === model.current.ms;
-    if (model.slowestMs !== null && model.total > 1 && !slowestIsCurrent) {
-      text.append(sep(), el("span", "", tr("最慢 {p1}", { p1: this.execDuration(model.slowestMs) })));
-    }
-    const live = el("span", "browser-live", model.current ? tr("当前 {p1}", { p1: this.execDuration(model.current.ms) }) : "");
-    live.dataset.bnow = "";
-    live.hidden = !model.current;
-    const liveSep = sep();
-    liveSep.dataset.bnowsep = "";
-    liveSep.hidden = !model.current;
-    text.append(liveSep, live);
-    const allFolded = model.cards.length > 0 && model.cards.every((card) => !this.browserExpanded(card));
-    const fold = el("button", "browser-fold", allFolded ? tr("全部展开") : tr("全部折叠")) as HTMLButtonElement;
-    fold.type = "button";
-    fold.onclick = () => {
-      for (const card of model.cards) this.browserFold.set(card.toolCallId, allFolded);
-      this.renderQueue();
-    };
-    sum.append(text, ...this.browserSumTools(model));
-    return sum;
-  }
-
-  /** 汇总行右侧那几颗：只看主会话 / 全部折叠 / 齿轮。窄栏里要自己换行，别把汇总文字挤没。 */
-  private browserSumTools(model: BrowserOpsSummary): HTMLElement[] {
-    const only = el("label", "browser-only") as HTMLLabelElement;
-    only.title = tr("只看主会话：过滤掉子代理里跑的浏览器调用");
-    const box = el("input", "") as HTMLInputElement;
-    box.type = "checkbox";
-    box.checked = this.browserMainOnly;
-    box.onchange = () => {
-      this.browserMainOnly = box.checked;
-      this.renderQueue();
-    };
-    only.append(box, el("span", "", tr("只看主会话")));
-    const allFolded = model.cards.length > 0 && model.cards.every((card) => !this.browserExpanded(card));
-    const fold = el("button", "browser-fold", allFolded ? tr("全部展开") : tr("全部折叠")) as HTMLButtonElement;
-    fold.type = "button";
-    fold.onclick = () => {
-      for (const card of model.cards) this.browserFold.set(card.toolCallId, allFolded);
-      this.renderQueue();
-    };
-    const gear = el("button", "browser-gear") as HTMLButtonElement;
-    gear.append(icon("gear", { size: 13 }));
-    gear.type = "button";
-    gear.title = tr("阈值与工具名单");
-    gear.setAttribute("aria-expanded", String(this.browserCfgOpen));
-    gear.onclick = () => {
-      this.browserCfgOpen = !this.browserCfgOpen;
-      this.renderQueue();
-    };
-    return [only, fold, gear];
-  }
-
-  /** 齿轮面板：四个阈值 + 一行工具名单，改完存 localStorage。 */
-  private browserCfgEditor(): HTMLElement {
-    const cfg = this.browserCfg;
-    const box = el("div", "browser-cfg");
-    const nums = el("div", "browser-cfg-row");
-    const fields: { key: keyof BrowserOpsThresholds; label: string; value: number }[] = [
-      { key: "slowMs", label: tr("变黄（秒）"), value: (cfg.thresholds.slowMs ?? BROWSER_OPS_DEFAULTS.slowMs) / 1000 },
-      { key: "stuckMs", label: tr("变红（秒）"), value: (cfg.thresholds.stuckMs ?? BROWSER_OPS_DEFAULTS.stuckMs) / 1000 },
-      { key: "silentMs", label: tr("无声（秒）"), value: (cfg.thresholds.silentMs ?? BROWSER_OPS_DEFAULTS.silentMs) / 1000 },
-      { key: "loopCount", label: tr("打转（次）"), value: cfg.thresholds.loopCount ?? BROWSER_OPS_DEFAULTS.loopCount },
-    ];
-    const inputs = new Map<keyof BrowserOpsThresholds, HTMLInputElement>();
-    for (const field of fields) {
-      const wrap = el("label", "browser-cfg-field");
-      const input = el("input", "") as HTMLInputElement;
-      input.type = "number";
-      input.min = "1";
-      input.value = String(Math.round(field.value));
-      input.dataset.bcfg = field.key;
-      inputs.set(field.key, input);
-      wrap.append(el("span", "", field.label), input);
-      nums.append(wrap);
-    }
-    const tools = el("input", "browser-cfg-tools") as HTMLInputElement;
-    tools.type = "text";
-    tools.dataset.bcfg = "tools";
-    tools.value = (cfg.tools ?? BROWSER_TOOL_PATTERNS).join(", ");
-    tools.title = tr("逗号分隔，按子串认（例：browser_use, playwright, cdp）");
-    const commands = el("input", "browser-cfg-tools browser-cfg-commands") as HTMLInputElement;
-    commands.type = "text";
-    commands.dataset.bcfg = "commands";
-    commands.value = cfg.commands.join(", ");
-    commands.placeholder = tr("命令关键词（例：e2e.sh）");
-    commands.title = tr("shell 命令里出现其中一个就算浏览器操作：给认不出的自家执行器用，逗号分隔");
-    const actions = el("div", "browser-cfg-row");
-    const save = el("button", "browser-cfg-save", tr("保存")) as HTMLButtonElement;
-    save.type = "button";
-    save.onclick = () => {
-      for (const [key, input] of inputs) {
-        const value = Number(input.value);
-        if (!Number.isFinite(value) || value <= 0) continue;
-        cfg.thresholds[key] = key === "loopCount" ? Math.max(1, Math.round(value)) : Math.round(value * 1000);
-      }
-      const list = tools.value.split(/[,，\n]/).map((name) => name.trim()).filter(Boolean);
-      cfg.tools = list.length ? list : null;
-      cfg.commands = commands.value.split(/[,，\n]/).map((word) => word.trim()).filter(Boolean);
-      writeBrowserCfg(cfg);
-      this.browserCfgOpen = false;
-      this.renderQueue();
-    };
-    const reset = el("button", "browser-cfg-reset", tr("恢复默认")) as HTMLButtonElement;
-    reset.type = "button";
-    reset.onclick = () => {
-      this.browserCfg = { thresholds: {}, tools: null, commands: [] };
-      writeBrowserCfg(this.browserCfg);
-      this.renderQueue();
-    };
-    actions.append(save, reset);
-    box.append(nums, tools, commands, actions);
-    return box;
-  }
-
-  /** 默认只展开「正在跑」与「卡住」的卡：一次会话里几十张全展开就没人看得完。 */
-  private browserExpanded(card: BrowserOpCard): boolean {
-    const saved = this.browserFold.get(card.toolCallId);
-    if (saved !== undefined) return saved;
-    return card.state === "running" || card.state === "slow" || card.state === "stuck";
-  }
-
-  /** 折叠后只留人话：坐标、JS 代码、函数名一律不进来（那些只在展开态）。 */
-  private browserFoldedText(card: BrowserOpCard): string {
-    // 一串「对页面做了什么」（打开哪页 → 点了什么 → 输入了什么），不是「最后干完那一下」：
-    // 脚本几乎都是读页面收尾，只报最后一步会让几张卡挤成同一行。模型层负责挑与合并。
-    const steps = foldedSteps(card.steps);
-    // 脚本卡把文件名带上：一栏十个 `bash` 分不清谁是谁。
-    const who = card.script ? `${card.script} · ` : "";
-    if (steps.length) return who + steps.map((step) => this.browserStepText(step, true)).join(" → ");
-    const first = card.intent.split("\n").map((line) => line.trim()).find(Boolean);
-    return first ? first.slice(0, 80) : tr("浏览器调用");
-  }
-
-  private browserCardNode(card: BrowserOpCard): HTMLElement {
-    const expanded = this.browserExpanded(card);
-    const node = el("div", `browser-card ${card.state}`);
-    node.dataset.bcall = card.toolCallId;
-    node.dataset.bstate = card.state;
-    if (card.silent) node.dataset.silent = "1";
-    if (card.looping) node.dataset.looping = "1";
-    if (card.subagent) node.dataset.subagent = card.subagent;
-
-    const head = el("div", "browser-head");
-    const chev = el("button", `browser-chev${expanded ? " open" : ""}`) as HTMLButtonElement;
-    chev.type = "button";
-    chev.setAttribute("aria-expanded", String(expanded));
-    chev.setAttribute("aria-label", expanded ? tr("收起这次调用") : tr("展开这次调用"));
-    chev.onclick = (event) => {
-      event.stopPropagation();
-      this.browserFold.set(card.toolCallId, !expanded);
-      this.renderQueue();
-    };
-    const titleText = this.browserFoldedText(card);
-    const title = el("div", "browser-title", titleText);
-    // 折叠行只有一行的宽度，长链被省略号截掉；悬停看全链。
-    if (titleText) title.title = titleText;
-    const duration = el("span", "browser-dur", this.execDuration(card.durationMs ?? 0) || "–");
-    duration.dataset.bdur = "";
-    head.append(chev, title, duration);
-    if (card.silent && card.silentFor !== null) {
-      head.append(el("span", "browser-idle", tr("最后输出 {p1}前", { p1: this.execDuration(card.silentFor) })));
-    }
-    const badge = this.browserBadge(card);
-    if (badge) head.append(badge);
-    if ((card.state === "slow" || card.state === "stuck") && this.session?.running) {
-      const stop = el("button", "browser-stop", tr("中断本轮")) as HTMLButtonElement;
-      stop.type = "button";
-      stop.title = tr("会停掉整轮：这一轮里模型的所有工具调用都会中断");
-      stop.setAttribute("aria-label", tr("中断本轮（会停掉整轮，不能只杀这一步）"));
-      stop.onclick = (event) => {
-        event.stopPropagation();
-        if (!window.confirm(tr("中断会停掉整轮：这一轮里模型的所有工具调用都会结束，不能只杀这一步。继续吗？"))) return;
-        this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-      };
-      head.append(stop);
-    }
-    head.onclick = () => {
-      this.browserFold.set(card.toolCallId, !expanded);
-      this.renderQueue();
-    };
-    node.append(head);
-    if (!expanded) return node;
-
-    const body = el("div", "browser-body");
-    if (card.intent) {
-      const open = this.browserIntentOpen.has(card.toolCallId);
-      const intent = el("div", `browser-intent${open ? " open" : ""}`, card.intent);
-      intent.title = tr("点一下展开 / 收起模型当时的原话");
-      intent.onclick = () => {
-        if (open) this.browserIntentOpen.delete(card.toolCallId);
-        else this.browserIntentOpen.add(card.toolCallId);
-        this.renderQueue();
-      };
-      body.append(intent);
-    }
-    const meta = el("div", "browser-meta");
-    meta.append(el("span", "", card.script ? `${card.tool} · ${card.script}` : card.tool));
-    if (card.subagent) meta.append(el("span", "", tr("子代理 {p1}", { p1: card.subagent })));
-    meta.append(el("span", "", card.headed === null ? tr("有头无头未知") : card.headed ? tr("有头视图") : tr("无头")));
-    if (card.stepSource === "output") meta.append(el("span", "browser-src", tr("步骤来自运行输出")));
-    else if (card.stepSource === "script") meta.append(el("span", "browser-src", tr("步骤是从脚本源码推测的")));
-    body.append(meta);
-    if (card.steps.length) {
-      const steps = el("ol", "browser-steps");
-      for (const step of card.steps) {
-        const tone = step.kind === "check" ? (step.ok ? "pass" : "fail") : step.kind === "act" ? "act" : "";
-        const li = el("li", tone, this.browserStepText(step));
-        if (step.kind === "check" && step.name) li.title = step.name;
-        steps.append(li);
-      }
-      body.append(steps);
-    } else {
-      body.append(el("div", "browser-empty", tr("这次调用没有可拆的操作")));
-    }
-    if (card.output.trim()) body.append(this.browserOutput(card));
-    node.append(body);
-    return node;
-  }
-
-  private browserBadge(card: BrowserOpCard): HTMLElement | null {
-    if (card.state === "stuck") return el("span", "browser-badge stuck", tr("疑似卡住"));
-    if (card.state === "slow") return el("span", "browser-badge slow", card.silent ? tr("疑似卡住 · 无声") : tr("疑似卡住"));
-    if (card.looping) return el("span", "browser-badge looping", tr("打转"));
-    if (card.silent) return el("span", "browser-badge silent", tr("无声"));
-    if (card.state === "failed") return el("span", "browser-badge failed", tr("失败"));
-    return null;
-  }
-
-  /** 子步骤只说人话：类型 + 目标，中文在渲染层出，模型层不带文案。`coarse` = 折叠态，去掉代码与坐标。 */
-  private browserStepText(step: BrowserOpStep, coarse = false): string {
-    const raw = step.target ?? "";
-    // 折叠行里不露点哪个坐标、哪段 JS；但 `print` 是脚本自己的旁白（「3) 点击百度一下…」），
-    // 恰恰是全卡最像人话的一行，不能遮。
-    const target = coarse && (step.kind === "js" || step.kind === "click" || step.kind === "cdp" || step.kind === "raw") ? "" : raw;
-    let text: string;
-    switch (step.kind) {
-      case "nav":
-        text = target ? tr("打开 {p1}", { p1: shortUrl(target) }) : tr("打开页面");
-        break;
-      case "wait": {
-        const ms = /^(\d+)ms$/.exec(target);
-        if (ms) text = tr("等待 {p1} 秒", { p1: (Number(ms[1]) / 1000).toFixed(1) });
-        else if (step.name && !coarse) text = tr("等待元素 {p1}", { p1: step.name });
-        else text = target ? tr("等待 {p1}", { p1: target }) : tr("等待页面");
-        break;
-      }
-      case "js":
-        text = target ? tr("执行 JS · {p1}", { p1: target }) : tr("执行 JS");
-        break;
-      case "click":
-        text = target ? tr("点击 {p1}", { p1: target }) : tr("点击");
-        break;
-      case "cdp":
-        text = target ? tr("发 CDP · {p1}", { p1: target }) : tr("发 CDP");
-        break;
-      case "read":
-        text = tr("读取页面信息");
-        break;
-      case "print":
-        text = target ? tr("输出 · {p1}", { p1: target }) : tr("输出");
-        break;
-      case "tab":
-        text = target ? tr("切换标签 · {p1}", { p1: target }) : tr("切换标签");
-        break;
-      case "input":
-        // 脚本里的输入能带上选择器（`输入 · 今天的天气 · #kw`），但折叠行只留值。
-        if (!target) {
-          text = tr("输入");
-          break;
-        }
-        text = coarse ? tr("输入 {p1}", { p1: target }) : tr("输入 · {p1}", { p1: target });
-        if (step.name && !coarse) text += ` · ${step.name}`;
-        break;
-      case "launch":
-        text = target === "headless" ? tr("启动无头浏览器") : target === "headed" ? tr("启动有头浏览器") : tr("启动浏览器");
-        break;
-      case "shot":
-        text = tr("截图");
-        break;
-      case "run":
-        text = target ? tr("运行 {p1}", { p1: target }) : tr("运行命令");
-        break;
-      case "scroll":
-        text = target ? tr("滚动 · {p1}", { p1: target }) : tr("滚动");
-        break;
-      case "call":
-        text = step.name ? tr("调用 {p1}", { p1: step.name }) : tr("未知操作");
-        break;
-      case "act":
-        // 执行器自己说的话（「手順1：…を押す」）原样显示，不加前缀：它就是人话。
-        text = target || tr("动作");
-        break;
-      case "check":
-        // 展开时 ✓/✗ 由样式画在行首（li.pass / li.fail），文字里只在折叠行带。
-        text = coarse ? `${step.ok ? "✓" : "✗"} ${target}` : target;
-        if (!step.ok && step.name && !coarse) text += ` · ${step.name}`;
-        break;
-      case "value":
-        text = tr("读到 · {p1}", { p1: target });
-        break;
-      case "file":
-        text = /\.(?:mp4|webm)$/i.test(target) ? tr("录像 {p1}", { p1: baseNameOf(target) }) : tr("存下 {p1}", { p1: baseNameOf(target) });
-        break;
-      default:
-        text = target ? tr("原样执行 · {p1}", { p1: target }) : tr("原样执行");
-    }
-    return step.repeat && step.repeat > 1 ? `${text} ×${step.repeat}` : text;
-  }
-
-  private browserOutput(card: BrowserOpCard): HTMLElement {
-    const open = this.browserOutOpen.has(card.toolCallId);
-    const box = el("div", `browser-out${open ? " open" : ""}`);
-    const toggle = el("button", "browser-out-toggle", open ? tr("收起输出") : tr("展开输出")) as HTMLButtonElement;
-    toggle.type = "button";
-    toggle.onclick = (event) => {
-      event.stopPropagation();
-      if (open) this.browserOutOpen.delete(card.toolCallId);
-      else this.browserOutOpen.add(card.toolCallId);
-      this.renderQueue();
-    };
-    box.append(toggle, el("pre", "browser-out-body", card.output.trim()));
-    return box;
-  }
-
-  /** 1 秒的闹钟：状态没变就只刷耗时，变了才整块重画（免得每秒把折叠 / 滚动位置打回原样）。 */
-  private refreshBrowserClock(): void {
-    if (this.queueTab !== "browser" || !this.els.queueInner) return;
-    this.trackBrowserOutput(this.chat.loadedItems());
-    const model = this.browserModel();
-    if (this.browserSignature(model) !== this.browserSig) {
-      this.renderQueue();
-      return;
-    }
-    for (const card of model.cards) {
-      const node = this.els.queueInner.querySelector<HTMLElement>(`[data-bcall="${CSS.escape(card.toolCallId)}"]`);
-      const duration = node?.querySelector<HTMLElement>("[data-bdur]");
-      if (duration) duration.textContent = this.execDuration(card.durationMs ?? 0) || "–";
-    }
-    const now = this.els.queueInner.querySelector<HTMLElement>("[data-bnow]");
-    if (now) {
-      now.textContent = model.current ? tr("当前 {p1}", { p1: this.execDuration(model.current.ms) }) : "";
-      now.hidden = !model.current;
-    }
-    const nowSep = this.els.queueInner.querySelector<HTMLElement>("[data-bnowsep]");
-    if (nowSep) nowSep.hidden = !model.current;
   }
 
   private approvalNode(): HTMLElement {
@@ -14142,7 +12412,7 @@ export class App {
           button.append(pip);
         }
       } else if (meta.id === "browser") {
-        if (this.queueTab !== "browser" && this.browserRunning()) {
+        if (this.queueTab !== "browser" && this.browserPanel.running()) {
           const pip = el("span", "exec-pip");
           pip.title = tr("正在操作浏览器");
           pip.setAttribute("aria-label", tr("正在操作浏览器"));
@@ -14166,7 +12436,7 @@ export class App {
       return;
     }
     if (this.queueTab === "browser") {
-      host.append(this.renderBrowserPanel());
+      host.append(this.browserPanel.render());
       this.els.queuePane.scrollTop = kept;
       return;
     }
@@ -15641,61 +13911,6 @@ function setToggle(btn: HTMLElement, collapsed: boolean, label: string): void {
   btn.setAttribute("aria-pressed", String(collapsed));
 }
 
-/** 折叠行里的网址省掉协议名：一串「打开 …」本来就挤，`https://` 每段占 8 个字什么也没说。 */
-/** 路径只留文件名（Windows 与 POSIX 分隔符都认）。 */
-function baseNameOf(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
-function shortUrl(target: string): string {
-  return target.replace(/^https?:\/\//i, "");
-}
-
-/** 浏览器面板的阈值与工具名单：面板齿轮里改，存 localStorage（`pi.browserOps.*`）。 */
-interface BrowserCfg {
-  thresholds: Partial<BrowserOpsThresholds>;
-  /** null = 用默认名单。 */
-  tools: string[] | null;
-  /** shell 命令关键词：命令里出现就算浏览器操作（认不出的自家执行器用），默认空。 */
-  commands: string[];
-}
-
-const BROWSER_THRESHOLD_KEYS = ["slowMs", "stuckMs", "silentMs", "loopCount"] as const;
-
-function readBrowserCfg(): BrowserCfg {
-  const cfg: BrowserCfg = { thresholds: {}, tools: null, commands: [] };
-  try {
-    const raw = JSON.parse(localStorage.getItem("pi.browserOps.thresholds") ?? "null") as Record<string, unknown> | null;
-    for (const key of BROWSER_THRESHOLD_KEYS) {
-      const value = Number(raw?.[key]);
-      if (Number.isFinite(value) && value > 0) cfg.thresholds[key] = value;
-    }
-  } catch { cfg.thresholds = {}; }
-  try {
-    const raw = JSON.parse(localStorage.getItem("pi.browserOps.tools") ?? "null") as unknown;
-    if (Array.isArray(raw)) {
-      const list = raw.filter((name): name is string => typeof name === "string" && name.trim() !== "").map((name) => name.trim());
-      if (list.length) cfg.tools = list;
-    }
-  } catch { cfg.tools = null; }
-  try {
-    const raw = JSON.parse(localStorage.getItem("pi.browserOps.commands") ?? "null") as unknown;
-    if (Array.isArray(raw)) cfg.commands = raw.filter((word): word is string => typeof word === "string" && word.trim() !== "").map((word) => word.trim());
-  } catch { cfg.commands = []; }
-  return cfg;
-}
-
-function writeBrowserCfg(cfg: BrowserCfg): void {
-  try {
-    if (Object.keys(cfg.thresholds).length) localStorage.setItem("pi.browserOps.thresholds", JSON.stringify(cfg.thresholds));
-    else localStorage.removeItem("pi.browserOps.thresholds");
-    if (cfg.tools?.length) localStorage.setItem("pi.browserOps.tools", JSON.stringify(cfg.tools));
-    else localStorage.removeItem("pi.browserOps.tools");
-    if (cfg.commands.length) localStorage.setItem("pi.browserOps.commands", JSON.stringify(cfg.commands));
-    else localStorage.removeItem("pi.browserOps.commands");
-  } catch { /* 存不了就用默认值 */ }
-}
-
 function readQueueTab(): QueueTab {
   try {
     const saved = localStorage.getItem("pi.queueTab");
@@ -15808,37 +14023,6 @@ function writeWsLast(last: WsLast): void {
 
 /** #484：上下文阈值的三层设置在上下文面板里（会话 > 项目 > 全局）；模型弹窗不再有 token 预算。 */
 
-/** `/` menu entries the page runs itself (see runBuiltinCommand), with what they do. */
-const BUILTIN_COMMANDS: [string, string][] = [
-  ["new", tr("开新会话")],
-  ["resume", tr("到会话列表里选一个")],
-  ["model", tr("选模型 / 思考档位")],
-  ["thinking", tr("思考档位（/thinking high）")],
-  ["name", tr("会话名（/name 新名字）")],
-  ["session", tr("会话信息：用量、费用、文件")],
-  ["compact", tr("压缩上下文（/compact 要保留什么）")],
-  ["tree", tr("会话树：看分支、从任意消息分叉")],
-  ["fork", tr("从某条消息之前分叉")],
-  ["clone", tr("复制当前分支为新会话")],
-  ["import", tr("导入会话文件（/import 路径）")],
-  ["export", tr("导出 HTML（/export jsonl 下载原文件）")],
-  ["copy", tr("复制最后一条回复")],
-  ["debug", tr("这个会话的 pi 日志")],
-  ["hotkeys", tr("快捷键")],
-  ["settings", tr("pi 设置（全局 / 项目）")],
-  ["sysmanage", tr("本机管理（信息 / DNS / 端口）")],
-  ["scoped-models", tr("循环切换的模型范围")],
-  ["reload", tr("重启这个会话的 pi，读到最新设置 / 扩展 / 技能")],
-  ["trust", tr("项目信任：要不要加载这个目录的 .pi 配置")],
-  ["changelog", tr("pi 更新日志")],
-  ["whatsnew", tr("本项目的更新日志（不是 pi 的）")],
-  ["share", tr("上传会话、生成查看链接（Radius 或私有 gist）")],
-  ["bug", tr("给 pi 开发者提交 bug 报告（/bug 描述）")],
-  ["login", tr("登录模型 provider（API key / OAuth）")],
-  ["logout", tr("登出某个 provider")],
-  ...PANEL_COMMANDS.map((c): [string, string] => [c.id, tr(c.desc)]),
-];
-
 /**
  * D113: the bridge pushes the inventory in stages. A stage that has not asked the registries yet
  * reports `update: false` for every row, so keep the previous answer for rows whose version did not
@@ -15876,29 +14060,6 @@ function mergeInventory(prev: ExtInventory | null, next: ExtInventory): ExtInven
     }),
   };
 }
-interface AuthProvider {
-  id: string;
-  name: string;
-  methods: { type: "api_key" | "oauth"; label: string }[];
-  configured: boolean;
-  source: string | null;
-  label: string | null;
-  stored: "api_key" | "oauth" | null;
-}
-
-type AuthEventView =
-  | { type: "info"; message: string; links?: { url: string; label?: string }[] }
-  | { type: "auth_url"; url: string; instructions?: string }
-  | { type: "device_code"; userCode: string; verificationUri: string; expiresInSeconds?: number }
-  | { type: "progress"; message: string };
-
-interface AuthPromptView {
-  type: "text" | "secret" | "select" | "manual_code";
-  message: string;
-  placeholder: string | null;
-  options: { id: string; label: string; description: string | null }[] | null;
-}
-
 /** 设置文件里的一格（JSON 的形状）：叶子 + 嵌套对象 / 数组，读不出来就是 undefined。 */
 type SettingsCell = string | number | boolean | null | undefined | SettingsCell[] | SettingsCellOf;
 type SettingsCellOf = { [key: string]: SettingsCell };
