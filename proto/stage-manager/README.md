@@ -13,9 +13,10 @@
 | 慢放 ×5 | 跟 mac 按住 Shift 一样，看清楚飞行路径 |
 | 实时内容 | 在跑的会话一直往窗口里吐字：缩略图就是真窗口，跟着动 |
 | 会话 8 / 16 | 压力 |
+| 顶栏「右栏」（B） | 收起 / 展开右栏（需要你 / 执行 / 浏览器 / 代码评审 / 工作流）。右栏跟着台前的会话换内容（只淡入，不动位置）；收起后中栏用 FLIP 变宽 |
 | HUD | 右下角：台前 / 边栏顺序 + 上一次切换的点击耗时、主线程帧 |
 
-截图：`shot-{A,B,C}.png`（初始）、`-hover.png`（悬停）、`-after.png`（换台后）、`shot-C-midflight.png`（慢放中途）。重拍 `node proto/stage-manager/shots.mjs`；主线程开销对照 `node proto/stage-manager/perf.mjs`（两者都需要 playwright，见 `tools/playwright.mjs`）。
+截图：`shot-{A,B,C}.png`（初始）、`-hover.png`（悬停）、`-after.png`（换台后）、`shot-C-midflight.png`（慢放中途）、`shot-B-right.png` / `shot-B-noright.png`（B 带右栏 / 收起右栏）。重拍 `node proto/stage-manager/shots.mjs`；主线程开销对照 `node proto/stage-manager/perf.mjs`（两者都需要 playwright，见 `tools/playwright.mjs`）。
 
 ## 三个方向
 
