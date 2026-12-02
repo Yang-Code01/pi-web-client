@@ -11,7 +11,7 @@
 import { copyAndFlash } from "./copy-flash.ts";
 import { tr } from "./i18n/index.ts";
 import { stickMenu } from "./menuplace.ts";
-import { pushEscLayer } from "./modal.ts";
+import { markSurface, pushEscLayer } from "./modal.ts";
 import { markdownClip, messageHtml, writePlain, writeRich, type RichClip } from "./richcopy.ts";
 
 function menuItem(label: string, run: () => void): HTMLButtonElement {
@@ -37,11 +37,13 @@ let closeCurrent: (() => void) | null = null;
 /** 菜单挂在 body 上（跟着 `#app` 的 zoom 会算错 px），落位交给全站那一份规矩。 */
 function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLElement | null): void {
   closeCurrent?.();
-  const menu = document.createElement("div");
+  // 跟全站菜单同一套材质约定（`markSurface(…, "menu")`），否则 Mac 主题那套 `data-mac-surface` 规则对它失效。
+  const menu = markSurface(document.createElement("div"), "menu");
   menu.className = "msg-copy-menu";
   const drop = (): void => {
     menu.remove();
     document.removeEventListener("mousedown", away, true);
+    document.removeEventListener("scroll", drop, true);
     popEsc();
     if (closeCurrent === drop) closeCurrent = null;
   };
@@ -64,6 +66,9 @@ function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLEle
   document.body.append(menu);
   stickMenu(menu, anchor.getBoundingClientRect(), { gap: 6 });
   document.addEventListener("mousedown", away, true);
+  // 聊天区一滚，锚点就不在原处了，菜单不重排也不关就会钉在视口里漂到别的消息上方（`scroll`
+  // 不冒泡，所以挂捕获）。这里不复刻 ws-menu 的「跟着重排」：消息头菜单活得很短，直接收掉更干脆。
+  document.addEventListener("scroll", drop, true);
 }
 
 /**

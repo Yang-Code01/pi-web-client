@@ -2832,5 +2832,3 @@ function previewLine(text: string): string {
     .trim();
   return plain.length > 120 ? `${plain.slice(0, 120)}…` : plain || tr("（已收起）");
 }
-
-/** ⧉ in a message header — 主按钮复制原文，▾ 菜单里还有「复制为富文本」（`copy-menu.ts`）。 */

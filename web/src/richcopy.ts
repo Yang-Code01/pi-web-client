@@ -187,7 +187,6 @@ export function fenceFor(pre: HTMLElement): string {
   return fenceMarkdown(code.textContent ?? "", pre.dataset.lang ?? "");
 }
 
-/** 围栏版的剪贴板载荷：`text` 就是围栏本身，`html` 是转义过的等宽文本块（贴进文档不会变成真代码块）。 */
 /** 纯 markdown 原文的载荷（消息头主按钮）：`text` 是原文，`html` 是转义过的等宽文本块。 */
 export function markdownClip(text: string): RichClip {
   const style = `font-family:${MONO};font-size:12px;line-height:1.5;white-space:pre-wrap`;
@@ -199,7 +198,7 @@ export function fenceClip(pre: HTMLElement): RichClip {
   return markdownClip(fenceFor(pre));
 }
 
-/** 单元格 / 行内文本：块元素之间补空格，别把「带粗体」拼成「带粗体」。 */
+/** 单元格文本：换行与连续空白压成一个空格（TSV 的一行不许被单元格内容拆开）。 */
 function plainOf(node: Node): string {
   return (node.textContent ?? "").replace(/\s+/g, " ");
 }
@@ -214,6 +213,7 @@ function inlineHtml(node: Node): string {
     }
     if (child.nodeType !== Node.ELEMENT_NODE) continue;
     const el = child as HTMLElement;
+    if (isCopyUi(el)) continue;
     const tag = el.tagName.toLowerCase();
     const inner = inlineHtml(el);
     if (tag === "br") out += "<br>";
@@ -261,6 +261,29 @@ export function tableClip(wrap: HTMLElement): RichClip {
 
 const P_STYLE = "margin:6px 0;line-height:1.6";
 
+/**
+ * 代码块与表格走自己的序列化（内联颜色 / 真表格），其余标签返回 null 交给块规则。
+ *
+ * `md.ts` 的围栏外面套了一层定位容器（右上角挂复制角标），得认 `.md-code`，
+ * 否则代码块会掉进兜底的 `<p>` 分支 —— 多行代码被拍成一行、颜色与底色全丢。
+ */
+function specialBlock(el: HTMLElement): string | null {
+  if (el.classList.contains("md-code")) {
+    const pre = el.querySelector("pre");
+    return pre instanceof HTMLElement ? codeClip(pre).html : null;
+  }
+  if (el.classList.contains("md-table")) return tableClip(el).html;
+  const tag = el.tagName.toLowerCase();
+  if (tag === "pre") return codeClip(el).html;
+  if (tag === "table") return tableClip(el).html;
+  return null;
+}
+
+/** 这些节点不进复制结果：角标、分叉钮、消息头按钮（`⧉` 出现在别人的文档里最莫名其妙）。 */
+function isCopyUi(el: HTMLElement): boolean {
+  return el.tagName === "BUTTON" || el.classList.contains("md-copy") || el.classList.contains("msg-copy");
+}
+
 /** 一个块级子节点 → 富文本。认的标签就是 renderMarkdown 产的那几种，其余当段落处理。 */
 function blockHtml(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) {
@@ -269,9 +292,10 @@ function blockHtml(node: Node): string {
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   const el = node as HTMLElement;
+  if (isCopyUi(el)) return "";
+  const special = specialBlock(el);
+  if (special !== null) return special;
   const tag = el.tagName.toLowerCase();
-  if (tag === "pre") return codeClip(el).html;
-  if (tag === "table" || el.classList.contains("md-table")) return tableClip(el).html;
   if (/^h[1-6]$/.test(tag)) return `<h3 style="font-size:15px;margin:10px 0 4px">${inlineHtml(el)}</h3>`;
   if (tag === "ul" || tag === "ol") {
     const items = Array.from(el.children)
@@ -290,13 +314,12 @@ function blockHtml(node: Node): string {
 /**
  * 整条消息正文 → 富文本。
  *
- * 先克隆再删按钮：不删的话角标会跟着被拷进去（`⧉` 出现在别人的文档里最莫名其妙）。
- * 消息头那行「谁说的 · 几点 · 哪个模型」不在 `.body` 里，所以天然不会被带上。
+ * 直接在**活的** DOM 上走（不克隆）：颜色只能从 `getComputedStyle()` 取，而脱离文档的节点算不出
+ * 颜色 —— 克隆一次的话代码块会变成没上色的纯文本。所以按钮不删、改成遍历时跳过（`isCopyUi`）。
+ * 消息头那行「谁说的 · 几点 · 哪个模型」不在 `.body` 里，天然不会被带上。
  */
 export function messageHtml(body: HTMLElement): string {
-  const clone = body.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll("button, .md-copy, .msg-copy, .msg-fork").forEach((node) => node.remove());
-  return Array.from(clone.childNodes).map(blockHtml).join("");
+  return Array.from(body.childNodes).map(blockHtml).join("");
 }
 
 /** 这一页有没有 Clipboard API（`http://192.168.x.x` 这种非安全上下文没有）。 */

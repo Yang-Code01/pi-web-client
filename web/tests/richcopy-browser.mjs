@@ -46,12 +46,12 @@ const page = (extra = "") => `<!doctype html><html><head><meta charset="utf-8"><
 </style></head><body>
   <div class="msg"><div class="body" id="body">
     <h3>请他用管理员 PowerShell 跑：</h3>
-    <pre data-lang="powershell" id="pre"><code class="hl"><span class="hljs-comment"># 停用 node.exe 的阻止规则</span>
+    <div class="md-code"><pre data-lang="powershell" id="pre"><code class="hl"><span class="hljs-comment"># 停用 node.exe 的阻止规则</span>
 <span class="hljs-keyword">Get-NetFirewallRule</span> <span class="hljs-string">'-Direction'</span>
   <span class="hljs-keyword">Where-Object</span> { <span class="hljs-string">'node'</span> }
 
 <span class="hljs-comment"># 空行下面的那一行</span>
-Get-NetConnectionProfile</code></pre>
+Get-NetConnectionProfile</code></pre><button type="button" class="md-copy">⧉</button></div>
     <div class="md-table" id="table"><table>
       <thead><tr><th>A</th><th>B</th></tr></thead>
       <tbody><tr><td>1</td><td>带<b>粗</b>体</td></tr>
@@ -187,6 +187,8 @@ ok(msg.includes("<strong>"), "加粗保留");
 ok(msg.includes("<h3"), "标题保留（降成可贴的层级）");
 ok(/<div style="[^"]*font-family/.test(msg), "代码块仍然是代码块（不是裸文本）");
 ok(msg.includes("<table"), "表格仍然是表格");
+ok(msg.includes("rgb(198, 120, 221)"), "整条富文本里的代码块保留了高亮色（没有被压成一行 <p>）", msg.slice(0, 240));
+ok(msg.includes("&nbsp;"), "整条富文本里的代码块保留了缩进");
 ok(msg.includes("请他用管理员 PowerShell 跑"), "正文文字没丢", msg.slice(0, 300));
 
 // --- 写剪贴板（正常路径） -----------------------------------------------------------------------

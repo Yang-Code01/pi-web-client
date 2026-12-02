@@ -273,6 +273,13 @@ check(
 );
 
 await page.locator(".msg.assistant").first().hover();
+// 头部那行「模型 · 时间」由页面自己算，别在断言里写死某个时刻（写死了平时永远为真、凑巧跑到那分钟才红）。
+const whoText = await page
+  .locator(".msg.assistant .who")
+  .first()
+  .evaluate((el) => (el.textContent ?? "").trim());
+const whoTime = whoText.split("·").pop()?.trim() ?? "";
+
 await page.locator(".msg.assistant .msg-copy-more").first().click();
 await sleep(200);
 const items = page.locator(".msg-copy-menu .msg-copy-item");
@@ -289,9 +296,9 @@ check("富文本里有加粗", rich.html.includes("<strong>"), rich.html.slice(0
 check("富文本里有表格", rich.html.includes("<table"));
 check("富文本里代码块还是代码块", /font-family:[^"]*monospace/.test(rich.html));
 check(
-  "富文本不含「谁说 / 几点 / 哪个模型」那行",
-  !rich.html.includes("claude-opus") && !rich.html.includes("13:38"),
-  rich.html.slice(0, 160),
+  "富文本不含「谁说的 / 几点 / 哪个模型」那行",
+  !rich.html.includes("claude-opus") && whoTime !== "" && !rich.html.includes(whoTime),
+  `head=${whoText} | ${rich.html.slice(0, 120)}`,
 );
 check("富文本不含 ⧉ / 按钮", !rich.html.includes("⧉") && !/<button/i.test(rich.html));
 check("菜单点完自己收起来", (await page.locator(".msg-copy-menu").count()) === 0);
@@ -337,8 +344,6 @@ await preview.setContent(
 );
 await preview.locator("#doc").screenshot({ path: path.join(SHOTS, "pasted.png") });
 check("截图落盘 pasted.png", fs.existsSync(path.join(SHOTS, "pasted.png")));
-await preview.screenshot({ path: path.join(SHOTS, "chat.png"), fullPage: false }).catch(() => {});
-
 await page.screenshot({ path: path.join(SHOTS, "chat.png") });
 await browser.close();
 server.close();
