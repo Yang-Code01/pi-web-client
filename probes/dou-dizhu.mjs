@@ -52,14 +52,18 @@ function instances() {
 function targets() {
   const env = process.env.PI_DDZ_BRIDGES;
   if (env) {
+    const all = instances();
+    const list = !all ? [] : Array.isArray(all) ? all : (all.instances ?? Object.values(all));
     return env.split(",").map((raw, i) => {
       const [bridge, peer] = raw.split(":");
       const root = process.env.PI_TEST_STATE_DIR ?? path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev");
+      // 端口指定的实例也在 instances.json 里登记着，名字与 state 目录按端口回查，别瞎猜 t1/t2/t3。
+      const hit = list.find((it) => Number(it.ports?.bridge ?? it.bridge) === Number(bridge));
       return {
-        name: `t${i + 1}`,
+        name: hit ? (hit.id ?? hit.name) : `t${i + 1}`,
         bridge: Number(bridge),
         peer: Number(peer || 0),
-        state: path.join(root, `t${i + 1}`),
+        state: hit?.state ?? path.join(root, `t${i + 1}`),
       };
     });
   }
@@ -230,6 +234,21 @@ s = await actOrThrow(robber, { kind: "rob", yes: true }, sc);
 check("抢一次后倍数 ×2", s.multiplier === 2, String(s.multiplier));
 sc = await snap(s.turn);
 s = await actOrThrow(sc.seat, { kind: "rob", yes: false }, sc);
+
+// 叫完地主之后是「加倍」阶段（D491）：三家各自点一下，全部走完才开打。
+for (let i = 0; i < 8; i++) {
+  const st = await snap(0);
+  if (st.phase === "playing") break;
+  if (st.bidStage !== "double") {
+    await sleep(80);
+    continue;
+  }
+  const seat = st.turn;
+  if (seat === null) break;
+  const mine = await snap(seat);
+  s = await actOrThrow(seat, { kind: "double", yes: seat === st.landlord }, mine);
+}
+check("加倍阶段三家走完", s.bidStage === null && s.doubles >= 1, `doubles=${s.doubles}`);
 check("地主确定", s.landlord !== null && s.phase === "playing", `landlord=${s.landlord}`);
 check("地主手牌 20 张", (await snap(s.landlord)).hand.length === 20);
 check("底牌亮出", Array.isArray(s.bottom) && s.bottom.length === 3);
@@ -349,7 +368,7 @@ if (!NO_UI) {
   check("牌桌显示桌号", /^\d{4}$/.test(tid), tid);
 
   // 邀请：从牌桌的「邀请好友」勾两个人
-  await pages[0].page.locator(".ddz-controls button", { hasText: "邀请好友" }).click();
+  await pages[0].page.locator(".ddz-actions button", { hasText: "邀请好友" }).click();
   await pages[0].page.waitForSelector(".ddz-invite-pop", { timeout: 5000 });
   const rows = pages[0].page.locator(".ddz-invite-row input");
   const n = await rows.count();
@@ -380,7 +399,7 @@ if (!NO_UI) {
 
   // 都点准备（按钮在主栏里，等它出现再点）
   for (const { page } of pages) {
-    const ready = page.locator(".ddz-controls button", { hasText: "准备" });
+    const ready = page.locator(".ddz-actions button", { hasText: "准备" });
     await ready
       .first()
       .waitFor({ timeout: 8000 })
@@ -408,21 +427,25 @@ if (!NO_UI) {
     if (!dealt) await sleep(400);
   }
   check("三家准备后发牌", dealt);
-  // 三家准备齐了才发牌：等到出现叫牌按钮或「等别人叫牌」。
+  // 三家准备齐了才发牌：等到页面真的画出叫牌按钮（轮询 500ms，别抢跑）。
   await pages[0].page
     .waitForFunction(
-      () => /叫地主|抢地主|等别人叫牌|等别人出牌/.test(document.querySelector(".ddz-controls")?.textContent ?? ""),
+      () =>
+        /叫地主|抢地主/.test(
+          [...document.querySelectorAll(".ddz-actions button")].filter((b) => !b.hidden).map((b) => b.textContent).join(" "),
+        ),
       null,
       { timeout: 12000 },
     )
     .catch(() => {});
 
-  const bidding = await pages[0].page.locator(".ddz-controls").innerText();
+  const bidding = await pages[0].page.locator(".ddz-actions").innerText();
   check("进入叫牌阶段", /叫地主|抢地主|等别人叫牌/.test(bidding), bidding.replace(/\s+/g, " "));
 
   // 谁轮到了谁点：按服务端给的 turn 找那一页，点「叫地主」或「抢地主」。
   // 注意别用「手上有没有牌」判断阶段 —— 叫牌阶段页面已经在画 17 张手牌了，
-  // 地主拿到 20 张要等抢完；底牌（.ddz-bottom）才是「地主定了」的信号。
+  // 地主拿到 20 张要等抢完；底牌（.ddz-holes）才是「地主定了」的信号。
+  const pageSeat = async (page) => (await stateOf(page))?.seat ?? null;
   const stateOf = (page) =>
     page.evaluate(() =>
       fetch("/api/peer/game/state")
@@ -433,7 +456,7 @@ if (!NO_UI) {
   let callerSeen = false;
   for (let step = 0; step < 12; step++) {
     const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
-    if (states.some((s) => s?.phase === "playing")) break;
+    if (states.some((s) => s?.phase === "playing" || s?.bidStage === "double")) break;
     const idx = states.findIndex((s) => s?.phase === "bidding" && s.turn !== null && s.turn !== undefined);
     if (idx < 0) {
       await sleep(400);
@@ -441,7 +464,7 @@ if (!NO_UI) {
     }
     const st = states[idx];
     const label = st.bidStage === "rob" ? "抢地主" : "叫地主";
-    const btn = pages[idx].page.locator(".ddz-controls button", { hasText: label });
+    const btn = pages[idx].page.locator(".ddz-actions button", { hasText: label });
     await btn
       .first()
       .waitFor({ timeout: 6000 })
@@ -453,15 +476,37 @@ if (!NO_UI) {
     await sleep(400);
   }
   check("有人叫过地主", callerSeen);
+
+  // 叫完地主之后是「加倍」阶段（D491）：三家各自点「加倍 / 不加倍」才开打。
+  let doubled = 0;
+  for (let step = 0; step < 12; step++) {
+    const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
+    if (states.some((s) => s?.phase === "playing")) break;
+    const idx = states.findIndex((s) => s?.phase === "bidding" && s.bidStage === "double");
+    if (idx < 0) {
+      await sleep(400);
+      continue;
+    }
+    const want = doubled % 2 === 0 ? /^加倍$/ : /^不加倍$/;
+    const btn = pages[idx].page.locator(".ddz-actions button", { hasText: want }).first();
+    await btn.waitFor({ state: "visible", timeout: 3000 }).catch(() => {});
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.click();
+      doubled += 1;
+      if (doubled === 1) await pages[idx].page.screenshot({ path: path.join(SHOTS, "double.png") });
+    }
+    await sleep(300);
+  }
+  check("加倍阶段有人点过", doubled >= 1, String(doubled));
   await pages[0].page
-    .waitForFunction(() => /出牌|等别人出牌/.test(document.querySelector(".ddz-controls")?.textContent ?? ""), null, {
+    .waitForFunction(() => /出牌|等别人出牌/.test(document.querySelector(".ddz-actions")?.textContent ?? ""), null, {
       timeout: 15000,
     })
     .catch(() => {});
   await pages[0].page
-    .waitForFunction(() => document.querySelectorAll(".ddz-hand .ddz-card").length >= 17, null, { timeout: 15000 })
+    .waitForFunction(() => document.querySelectorAll(".ddz-hand .pc").length >= 17, null, { timeout: 15000 })
     .catch(() => {});
-  const hands = await Promise.all(pages.map(({ page }) => page.locator(".ddz-hand .ddz-card").count()));
+  const hands = await Promise.all(pages.map(({ page }) => page.locator(".ddz-hand .pc").count()));
   check(
     "手牌画出来了（17 或 20 张）",
     hands.every((h) => h === 17 || h === 20),
@@ -472,48 +517,57 @@ if (!NO_UI) {
     hands.some((h) => h === 20),
     JSON.stringify(hands),
   );
-  check("底牌亮出 3 张", (await pages[0].page.locator(".ddz-bottom .ddz-card").count()) === 3);
+  check("底牌亮出 3 张", (await pages[0].page.locator(".ddz-holes .pc").count()) === 3);
 
+  // 出牌按钮要等页面拿到「轮到我」的那份快照（500ms 轮询），最多等 5 秒。
   const myTurn = await (async () => {
-    for (let i = 0; i < 3; i++) {
-      const t = await pages[i].page
-        .locator(".ddz-controls")
-        .innerText()
-        .catch(() => "");
-      if (/出牌/.test(t)) return i;
+    for (let round = 0; round < 20; round++) {
+      for (let i = 0; i < 3; i++) {
+        const shown = await pages[i].page
+          .evaluate(() => {
+            const play = [...document.querySelectorAll(".ddz-actions button")].find((b) => b.textContent === "出牌");
+            return Boolean(play && !play.hidden);
+          })
+          .catch(() => false);
+        if (shown) return i;
+      }
+      await sleep(250);
     }
     return -1;
   })();
   check("某一家轮到自己出牌", myTurn >= 0, String(myTurn));
   if (myTurn >= 0) {
     const page = pages[myTurn].page;
-    const before = await page.locator(".ddz-hand .ddz-card.on").count();
-    await page.locator(".ddz-hand .ddz-card").first().click();
+    // 手牌是扇形重叠的（右边那张盖住左边那张的右半截），中心点会被邻居接走，
+    // 所以点「露出来的左上角」——人也只能点这里。
+    const clickCard = (n = 0) => page.locator(".ddz-hand .pc").nth(n).click({ position: { x: 7, y: 18 } });
+    const before = await page.locator(".ddz-hand .pc.sel").count();
+    await clickCard();
     await sleep(150);
-    const after = await page.locator(".ddz-hand .ddz-card.on").count();
+    const after = await page.locator(".ddz-hand .pc.sel").count();
     check("点一下牌能被选中", before === 0 && after === 1, `${before} → ${after}`);
     check(
       "选中之后「出牌」可点",
-      (await page.locator(".ddz-controls button", { hasText: "出牌" }).isDisabled()) === false,
+      (await page.locator(".ddz-actions button", { hasText: "出牌" }).isDisabled()) === false,
     );
     await page.screenshot({ path: path.join(SHOTS, "table.png") });
-    await page.locator(".ddz-hand .ddz-card").first().click();
+    await clickCard();
     await sleep(150);
-    check("再点一下取消选中", (await page.locator(".ddz-hand .ddz-card.on").count()) === 0);
+    check("再点一下取消选中", (await page.locator(".ddz-hand .pc.sel").count()) === 0);
 
     // 表情与快捷语只作为牌桌事件，不进聊天记录（D490）
     const emote = page.locator(".ddz-emotes button").first();
     if (await emote.count()) {
       await emote.click();
       await sleep(400);
-      check("点表情后牌桌上冒出一条", (await page.locator(".ddz-chat").count()) > 0);
+      check("点表情后牌桌上冒出一条", (await page.locator(".ddz-bubble").count()) > 0);
     }
     const quick = page.locator(".ddz-quick");
     if (await quick.count()) {
       const opts = await quick.locator("option").count();
       if (opts > 1) await quick.selectOption({ index: 1 });
       await sleep(600);
-      check("快捷语能发出去", (await page.locator(".ddz-chat").count()) > 0);
+      check("快捷语能发出去", (await page.locator(".ddz-bubble").count()) > 0);
     }
   }
 

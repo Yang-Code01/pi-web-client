@@ -1635,7 +1635,14 @@ function renderMain(): void {
 }
 
 function paintMain(): void {
-  if (gamePage().paint(S.page, mainEl)) return;
+  if (gamePage().paint(S.page, mainEl)) {
+    // 游戏页没有列表：窄版单栏时要把主区露出来，否则只剩一个空列表、连牌桌都进不去。
+    if (app.dataset.mview !== "chat") {
+      S.mview = "chat";
+      app.dataset.mview = "chat";
+    }
+    return;
+  }
   mainEl.replaceChildren();
   if (S.page === "msg") {
     renderChat();

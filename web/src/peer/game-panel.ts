@@ -1,5 +1,6 @@
 import { tr } from "../i18n/index.ts";
-import { canPlay, comboText, type Combo } from "../../../peer/src/game/rules.ts";
+import { TableView } from "./game-table.ts";
+import type { TableSnapshot } from "./game-types.ts";
 
 /**
  * 游戏中心里「斗地主」这一页（D488）。
@@ -7,66 +8,13 @@ import { canPlay, comboText, type Combo } from "../../../peer/src/game/rules.ts"
  * 页面自己不碰远端：所有请求都打到本机桥的 `/api/peer/game/*`，桥再转给本机 peer，
  * 由本机 peer 出站去房主那台。权威状态永远在房主的 peer 进程里，这里拿到的只是快照。
  *
+ * 大厅与邀请卡在这里画；牌桌交给 `TableView`（它就地更新，轮询不重建 DOM）。
  * 轮询 500ms；`rev` 不变就不重画。自己出牌先在本地抹掉手牌（乐观回显），
  * 服务端回来的快照覆盖它。
  */
 
-interface SeatView {
-  seat: 0 | 1 | 2;
-  nodeId: string;
-  nickname: string;
-  ready: boolean;
-  auto: boolean;
-  online: boolean;
-  cardCount: number;
-  score: number;
-  isHost: boolean;
-}
-
-interface TableEvent {
-  type: "emote" | "quick" | "join" | "leave" | "deal" | "landlord" | "bomb";
-  from?: 0 | 1 | 2;
-  to?: 0 | 1 | 2;
-  seat?: 0 | 1 | 2;
-  nickname?: string;
-  id?: string;
-  at: number;
-}
-
-export interface TableSnapshot {
-  tableId: string;
-  rev: number;
-  roundId: string;
-  phase: "room" | "bidding" | "playing" | "ended";
-  host: string;
-  seat: 0 | 1 | 2 | null;
-  hand: number[];
-  seats: SeatView[];
-  turn: 0 | 1 | 2 | null;
-  deadlineAt: number;
-  landlord: 0 | 1 | 2 | null;
-  bottom: number[] | null;
-  grabs: number;
-  multiplier: number;
-  bidStage: "call" | "rob" | null;
-  lastPlay: {
-    seat: 0 | 1 | 2;
-    cards: number[];
-    combo: Combo;
-  } | null;
-  passCount: number;
-  result: {
-    landlord: 0 | 1 | 2;
-    landlordWin: boolean;
-    multiplier: number;
-    unit: number;
-    deltas: number[];
-    spring: boolean;
-    antiSpring: boolean;
-  } | null;
-  events: TableEvent[];
-  now: number;
-}
+export type { LastPlay, RoundResult, SeatView, TableEvent, TableSnapshot } from "./game-types.ts";
+export type { TableSnapshot as Snapshot } from "./game-types.ts";
 
 export interface GameInvite {
   tableId: string;
@@ -87,34 +35,6 @@ export interface GamePanelHost {
 
 const POLL_MS = 500;
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
-
-const EMOTES = [
-  { id: "smile", face: "😄", label: "笑一个" },
-  { id: "cry", face: "😭", label: "哭给你看" },
-  { id: "angry", face: "😠", label: "生气了" },
-  { id: "thanks", face: "🤝", label: "谢啦" },
-];
-
-const QUICKS = [
-  { id: "q0", text: "快点啊，等到花儿都谢了" },
-  { id: "q1", text: "你的牌打得也太好了吧" },
-  { id: "q2", text: "不要走，决战到天亮" },
-  { id: "q3", text: "大家好，很高兴见到各位" },
-  { id: "q4", text: "和你合作真是太愉快了" },
-  { id: "q5", text: "再见了，我会想你们的" },
-];
-
-const SUITS = ["♠", "♥", "♣", "♦"];
-
-/** 0..53 → 画牌用的字面。花色只影响颜色，不参与规则。 */
-function faceOf(card: number): { label: string; suit: string; red: boolean; joker: boolean } {
-  if (card === 52) return { label: tr("小王"), suit: "★", red: false, joker: true };
-  if (card === 53) return { label: tr("大王"), suit: "★", red: true, joker: true };
-  const rank = 3 + Math.floor(card / 4);
-  const labels = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"];
-  const suit = card % 4;
-  return { label: labels[rank - 3] ?? String(rank), suit: SUITS[suit], red: suit === 1 || suit === 3, joker: false };
-}
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -169,13 +89,15 @@ export class GamePanel {
   private readonly host: GamePanelHost;
   private root: HTMLElement | null = null;
   private view: "hall" | "table" = "hall";
+  private mode: "hall" | "table" | null = null;
+  /** 大厅只在内容真的变了时才重建：500ms 一次 replaceChildren 会让按钮点不中、动画一直重播。 */
+  private hallKey = "";
   private snap: TableSnapshot | null = null;
   /** 面板自己的根：paintMain 反复 replaceChildren 也不会把它抖掉。 */
   private readonly el: HTMLElement = h("div", "ddz-root");
   private scores: ScoresView | null = null;
   private picked = new Set<number>();
   private invited = new Set<string>();
-  private note = "";
   private busy = false;
   /** 按住不放的时候不重画（重画换节点会把这一下点击弄丢）。 */
   private pointerDown = false;
@@ -183,9 +105,8 @@ export class GamePanel {
   private active = false;
   private pollTimer: number | null = null;
   private tickTimer: number | null = null;
-  private renderedRev = -1;
   private offset = 0;
-  private eventsSeen = new Set<string>();
+  private table: TableView | null = null;
 
   constructor(host: GamePanelHost) {
     this.host = host;
@@ -230,9 +151,6 @@ export class GamePanel {
         void this.loadScores();
       }
       return;
-    }
-    if (res.status !== 0) {
-      this.note = textOf(res.data, "error") || tr("牌桌请求失败（{p1}）", { p1: String(res.status) });
     }
   }
 
@@ -317,7 +235,6 @@ export class GamePanel {
     optimistic(copy);
     copy.rev = before.rev + 1;
     this.snap = copy;
-    this.renderedRev = -1;
     this.render();
   }
 
@@ -354,7 +271,6 @@ export class GamePanel {
       return;
     }
     this.snap = snapOf(res.data) ?? before;
-    this.renderedRev = -1;
     this.host.toast(textOf(res.data, "error") || tr("这一手没生效"));
     this.render();
   }
@@ -403,8 +319,10 @@ export class GamePanel {
   }
 
   mount(host: HTMLElement): void {
-    // paintMain 每次状态轮询都会调一次；已经挂上就别重画（选牌会被抖掉）。
-    if (this.el.isConnected) {
+    // paintMain 每次状态轮询都会调一次；已经挂在这个容器里就别重画（选牌会被抖掉）。
+    // 判「挂在谁身上」而不是 isConnected：窗口变窄时内网通会换一套壳，旧的 SECTION
+    // 还连着文档、只是不再显示，isConnected 会一直是 true，牌桌就跟着旧壳一起消失。
+    if (this.el.parentElement === host) {
       this.paintClock();
       return;
     }
@@ -435,13 +353,47 @@ export class GamePanel {
       }
       return;
     }
-    this.renderedRev = this.snap?.rev ?? -1;
-    this.root.replaceChildren();
     if (this.view === "table" && this.snap) {
-      this.root.append(this.renderTable(this.snap));
+      const view = this.tableView();
+      if (this.mode !== "table") {
+        this.root.replaceChildren(view.el);
+        this.mode = "table";
+        this.hallKey = "";
+      }
+      view.update(this.snap);
       return;
     }
-    this.root.append(this.renderHall());
+    this.table = null;
+    this.mode = "hall";
+    const key = `${this.scores?.recent.length ?? 0}|${this.scores?.total ?? 0}|${this.invited.size}|${this.view}`;
+    if (key === this.hallKey) return;
+    this.hallKey = key;
+    this.root.replaceChildren(this.renderHall());
+  }
+
+  /** 牌桌视图只建一次：它自己缓存手牌节点，重建就等于把动画和选牌都抖掉。 */
+  private tableView(): TableView {
+    if (this.table) return this.table;
+    this.table = new TableView({
+      act: (act, optimistic) => void this.act(act, optimistic),
+      leave: () => void this.leaveTable(),
+      close: () => void this.closeTable(),
+      invite: () => this.inviteModal(),
+      toast: (msg) => this.host.toast(msg),
+      picked: this.picked,
+      toggleCard: (card) => {
+        if (this.picked.has(card)) this.picked.delete(card);
+        else this.picked.add(card);
+        this.render();
+      },
+      setPicked: (cards) => {
+        this.picked.clear();
+        for (const card of cards) this.picked.add(card);
+        this.render();
+      },
+      serverNow: () => Date.now() + this.offset,
+    });
+    return this.table;
   }
 
   // ---------------------------------------------------------------- 大厅
@@ -508,224 +460,7 @@ export class GamePanel {
     return box;
   }
 
-  // ---------------------------------------------------------------- 牌桌
-
-  private renderTable(snap: TableSnapshot): HTMLElement {
-    const wrap = h("div", "ddz-table");
-    wrap.append(this.renderBar(snap));
-    const seats = h("div", "ddz-seats");
-    for (const s of snap.seats) seats.append(this.renderSeat(s, snap));
-    wrap.append(seats);
-    wrap.append(this.renderMid(snap));
-    if (snap.phase === "ended" && snap.result) wrap.append(this.renderResult(snap));
-    wrap.append(this.renderControls(snap, snap.seat));
-    wrap.append(this.renderHand(snap));
-    wrap.append(this.renderChatter(snap));
-    window.setTimeout(() => this.paintClock(), 0);
-    return wrap;
-  }
-
-  /** 顶栏：桌号、倍数，以及「关桌 / 离开」。 */
-  private renderBar(snap: TableSnapshot): HTMLElement {
-    const bar = h("div", "ddz-bar");
-    const left = h("div", "ddz-bar-l");
-    left.append(h("strong", "", tr("斗地主")), h("span", "ddz-tid", tr("桌号 {p1}", { p1: snap.tableId })));
-    left.append(h("span", "ddz-mult", tr("倍数 ×{p1}", { p1: String(snap.multiplier) })));
-    bar.append(left);
-    const actions = h("div", "ddz-bar-r");
-    if (snap.seat !== null && snap.seats[snap.seat]?.isHost && snap.phase !== "playing") {
-      actions.append(this.btn(tr("关桌"), "btn", () => void this.closeTable()));
-    }
-    actions.append(this.btn(tr("离开"), "btn", () => void this.leaveTable()));
-    bar.append(actions);
-    return bar;
-  }
-
-  /** 中间：底牌 + 上家出的牌 + 倒计时。 */
-  private renderMid(snap: TableSnapshot): HTMLElement {
-    const mid = h("div", "ddz-mid");
-    if (snap.bottom) {
-      const bottom = h("div", "ddz-bottom");
-      bottom.append(h("span", "ddz-label", tr("底牌")));
-      for (const card of snap.bottom) bottom.append(this.cardEl(card, false));
-      mid.append(bottom);
-    }
-    if (snap.lastPlay) {
-      const last = h("div", "ddz-last");
-      const who = snap.seats[snap.lastPlay.seat];
-      last.append(h("span", "ddz-label", tr("{p1}：", { p1: who?.nickname ?? "" })));
-      for (const card of snap.lastPlay.cards) last.append(this.cardEl(card, false));
-      mid.append(last);
-    } else if (snap.phase === "playing") {
-      mid.append(h("div", "ddz-muted", tr("这一轮还没人出牌")));
-    }
-    const clock = h("div", "ddz-turn");
-    mid.append(clock);
-    return mid;
-  }
-
-  /** 自己那一手牌：点一下选中 / 取消（选中的浮起来）。 */
-  private renderHand(snap: TableSnapshot): HTMLElement {
-    const hand = h("div", "ddz-hand");
-    for (const card of snap.hand) {
-      const el = this.cardEl(card, true);
-      if (this.picked.has(card)) el.classList.add("on");
-      el.addEventListener("click", () => {
-        if (this.picked.has(card)) this.picked.delete(card);
-        else this.picked.add(card);
-        this.render();
-      });
-      hand.append(el);
-    }
-    return hand;
-  }
-
-  private renderSeat(s: SeatView, snap: TableSnapshot): HTMLElement {
-    const el = h("div", `ddz-seat${snap.turn === s.seat ? " turn" : ""}${snap.seat === s.seat ? " me" : ""}`);
-    if (!s.nodeId) {
-      el.classList.add("empty");
-      el.append(h("div", "ddz-av", "?"), h("div", "ddz-nm", tr("空座位")));
-      return el;
-    }
-    el.append(h("div", "ddz-av", s.nickname.slice(0, 1)));
-    const nm = h("div", "ddz-nm");
-    nm.append(h("span", "", s.nickname || s.nodeId.slice(0, 6)));
-    if (s.isHost) nm.append(h("span", "ddz-badge", tr("房主")));
-    if (snap.landlord === s.seat) nm.append(h("span", "ddz-badge lord", tr("地主")));
-    if (s.auto) nm.append(h("span", "ddz-badge auto", tr("托管")));
-    if (!s.online) nm.append(h("span", "ddz-badge off", tr("离线")));
-    el.append(nm);
-    const info = h("div", "ddz-seat-info");
-    info.append(h("span", "", tr("剩 {p1} 张", { p1: String(s.cardCount) })));
-    info.append(h("span", "", tr("{p1} 分", { p1: String(s.score) })));
-    if (s.ready) info.append(h("span", "ok", tr("已准备")));
-    el.append(info);
-    return el;
-  }
-
-  private renderResult(snap: TableSnapshot): HTMLElement {
-    if (!snap.result || snap.seat === null) return h("div", "");
-    const r = snap.result;
-    const me = snap.seat;
-    const delta = r.deltas[me] ?? 0;
-    const win = (r.landlordWin && me === r.landlord) || (!r.landlordWin && me !== r.landlord);
-    const box = h("div", `ddz-result ${win ? "win" : "lose"}`);
-    box.append(h("div", "ddz-result-h", win ? tr("这局赢了") : tr("这局输了")));
-    const bits: string[] = [tr("倍数 ×{p1}", { p1: String(r.multiplier) })];
-    if (r.spring) bits.push(tr("春天"));
-    if (r.antiSpring) bits.push(tr("反春"));
-    box.append(h("div", "ddz-muted", bits.join(" · ")));
-    box.append(h("div", "ddz-delta", delta >= 0 ? `+${delta}` : String(delta)));
-    return box;
-  }
-
-  private renderControls(snap: TableSnapshot, me: 0 | 1 | 2 | null): HTMLElement {
-    const bar = h("div", "ddz-controls");
-    if (me === null) {
-      bar.append(h("div", "ddz-muted", tr("你不在座位上")));
-      return bar;
-    }
-    const mine = snap.seats[me];
-    if (snap.phase === "room" || snap.phase === "ended") return this.roomControls(mine);
-    if (snap.phase === "bidding") return this.bidControls(snap, me);
-    return this.playControls(snap, me);
-  }
-
-  /** 房间 / 结算：准备、邀请（房主才有）。 */
-  private roomControls(mine: SeatView | undefined): HTMLElement {
-    const bar = h("div", "ddz-controls");
-    {
-      const ready = this.btn(
-        mine?.ready ? tr("取消准备") : tr("准备"),
-        mine?.ready ? "btn" : "btn pri",
-        () => void this.act({ kind: "ready", on: !mine?.ready }),
-      );
-      bar.append(ready);
-      if (mine?.isHost) {
-        bar.append(this.btn(tr("邀请好友"), "btn", () => this.inviteModal()));
-        if (this.invited.size)
-          bar.append(h("span", "ddz-muted", tr("已勾 {p1} 人待邀请", { p1: String(this.invited.size) })));
-      }
-      return bar;
-    }
-  }
-
-  /** 叫 / 抢阶段：轮到自己才给按钮。 */
-  private bidControls(snap: TableSnapshot, me: 0 | 1 | 2): HTMLElement {
-    const bar = h("div", "ddz-controls");
-    {
-      if (snap.turn !== me) {
-        bar.append(h("div", "ddz-muted", tr("等别人叫牌…")));
-        return bar;
-      }
-      const calling = snap.bidStage !== "rob";
-      bar.append(
-        this.btn(
-          calling ? tr("叫地主") : tr("抢地主"),
-          "btn pri",
-          () => void this.act(calling ? { kind: "call", yes: true } : { kind: "rob", yes: true }),
-        ),
-      );
-      bar.append(
-        this.btn(
-          tr("不叫"),
-          "btn",
-          () => void this.act(calling ? { kind: "call", yes: false } : { kind: "rob", yes: false }),
-        ),
-      );
-      return bar;
-    }
-  }
-
-  /** 出牌阶段：出牌 / 不出 / 表情与快捷语。 */
-  private playControls(snap: TableSnapshot, me: 0 | 1 | 2): HTMLElement {
-    const bar = h("div", "ddz-controls");
-    if (snap.turn !== me) {
-      bar.append(h("div", "ddz-muted", tr("等别人出牌…")));
-      return bar;
-    }
-    const picked = [...this.picked];
-    const prev = snap.lastPlay && snap.lastPlay.seat !== me ? snap.lastPlay.combo : null;
-    const combo = picked.length ? canPlay(picked, prev) : null;
-    if (picked.length) {
-      bar.append(h("span", "ddz-picked", combo ? comboText(combo) : tr("这不是一手合法的牌")));
-    }
-    const play = this.btn(tr("出牌"), "btn pri", () => {
-      const cards = [...this.picked];
-      void this.act({ kind: "play", cards }, (copy) => {
-        copy.hand = copy.hand.filter((c) => !cards.includes(c));
-      });
-      this.picked.clear();
-    });
-    play.disabled = !combo;
-    bar.append(play);
-    if (prev) bar.append(this.btn(tr("不出"), "btn", () => void this.act({ kind: "pass" })));
-    bar.append(this.emoteMenu());
-    return bar;
-  }
-
-  private emoteMenu(): HTMLElement {
-    const wrap = h("div", "ddz-emotes");
-    for (const em of EMOTES) {
-      const b = this.btn(em.face, "btn mini", () => void this.act({ kind: "emote", to: this.nextSeat(), id: em.id }));
-      b.title = tr(em.label);
-      wrap.append(b);
-    }
-    const quick = h<"select">("select", "ddz-quick");
-    quick.append(new Option(tr("快捷语…"), ""));
-    for (const q of QUICKS) quick.append(new Option(tr(q.text), q.id));
-    quick.addEventListener("change", () => {
-      if (quick.value) void this.act({ kind: "quick", id: quick.value });
-      quick.value = "";
-    });
-    wrap.append(quick);
-    return wrap;
-  }
-
-  private nextSeat(): 0 | 1 | 2 {
-    const me = this.snap?.seat ?? 0;
-    return ((me + 1) % 3) as 0 | 1 | 2;
-  }
+  // ---------------------------------------------------------------- 邀请
 
   private inviteModal(): void {
     const people = this.host.contacts().filter((c) => !this.snap?.seats.some((s) => s.nodeId === c.nodeId));
@@ -781,43 +516,6 @@ export class GamePanel {
     this.root?.append(pop);
   }
 
-  private renderChatter(snap: TableSnapshot): HTMLElement {
-    const box = h("div", "ddz-chatter");
-    const seen: TableEvent[] = [];
-    for (const ev of snap.events) {
-      const key = `${ev.type}:${ev.at}:${ev.from ?? ""}:${ev.id ?? ""}`;
-      const fresh = !this.eventsSeen.has(key);
-      this.eventsSeen.add(key);
-      if (ev.type === "emote" || ev.type === "quick") {
-        const line = h("div", "ddz-chat", this.chatterText(ev, snap));
-        if (fresh) line.classList.add("fresh");
-        seen.push(ev);
-        box.append(line);
-      }
-    }
-    if (!seen.length) box.append(h("div", "ddz-muted", tr("牌桌上的表情和快捷语只出现在这里，不进聊天记录")));
-    return box;
-  }
-
-  /** 一条表情 / 快捷语：`昵称 + 表情` 或 `昵称：那句话`。 */
-  private chatterText(ev: TableEvent, snap: TableSnapshot): string {
-    const seat = snap.seats[ev.from ?? 0];
-    if (ev.type === "emote") {
-      const em = EMOTES.find((x) => x.id === ev.id);
-      return `${seat?.nickname ?? ""} ${em?.face ?? "🙂"}`;
-    }
-    const q = QUICKS.find((x) => x.id === ev.id);
-    return tr("{p1}：{p2}", { p1: seat?.nickname ?? "", p2: q ? tr(q.text) : "" });
-  }
-
-  private cardEl(card: number, clickable: boolean): HTMLElement {
-    const f = faceOf(card);
-    const el = h("div", `ddz-card${f.red ? " red" : ""}${f.joker ? " joker" : ""}${clickable ? " pickable" : ""}`);
-    el.append(h("span", "r", f.label));
-    el.append(h("span", "s", f.suit));
-    return el;
-  }
-
   private btn(text: string, cls: string, run: () => void): HTMLButtonElement {
     const b = h("button", cls, text);
     b.type = "button";
@@ -825,19 +523,8 @@ export class GamePanel {
     return b;
   }
 
-  /** 倒计时只改一行字，不整块重画（500ms 一次重画会把选中的牌抖掉）。 */
+  /** 倒计时交给牌桌视图（它只改那一行字，不整块重画）。 */
   private paintClock(): void {
-    const el = this.root?.querySelector(".ddz-turn");
-    if (!el || !this.snap) return;
-    const snap = this.snap;
-    const box = el as HTMLElement;
-    if (snap.phase !== "bidding" && snap.phase !== "playing") {
-      box.textContent = snap.phase === "room" ? tr("等三个人都准备好") : "";
-      return;
-    }
-    const left = Math.max(0, Math.ceil((snap.deadlineAt - (Date.now() + this.offset)) / 1000));
-    const who = snap.turn === null ? null : snap.seats[snap.turn];
-    const mine = snap.seat !== null && snap.turn === snap.seat;
-    box.textContent = who ? `${mine ? tr("轮到你") : `${who.nickname} ${tr("出牌中")}`} · ${left}s` : `${left}s`;
+    this.table?.paintClock();
   }
 }

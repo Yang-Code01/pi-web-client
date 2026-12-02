@@ -10083,3 +10083,25 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价**：每个代码块 / 表格多一颗 hover 角标（触屏常显，给 `pre` 右侧留 34px 通道免得压字）；富文本 HTML 体积约为源码的 3–4 倍（长块另设上限，见 `codeClip` 注释）；消息头从一颗按钮变两颗。`chat.ts` 里删掉本地 `copyButton` 后净减 6 行，`size-budget` 顺手收紧到 2836。
 
 **验证**：`npx eslint`/`prettier --check`/`npm run typecheck`/`npm run size-budget` 全绿（`lint:prune` 因删掉的两处 suppression 掉了一条 `no-misused-promises` 与一条 `no-unnecessary-type-assertion`）；三层测试共 14（`web/tests/richcopy-unit.mjs`，进 CI 的 typecheck 链）+ 37（`web/tests/richcopy-browser.mjs`，esbuild + 真 Chromium，含 `navigator.clipboard` 缺失、execCommand 失败、超长块不上色三条边界）+ 28（`probes/rich-copy.mjs`，桩桥真点击、读两份载荷、触屏常显、消息头菜单、iframe 白底截图）。回归：`probes/sel-ask-chip.mjs` 全过（选区胶囊没被新角标带坏）。`probes/skill-block.mjs` 在本机跑不了（要独占 7864/7865 端口与壳握手），它断言的那条路径 —— 消息头主按钮调 `navigator.clipboard.writeText` —— 由 `writePlain()` 原样保住，并在浏览器单测里单独断言。
+
+## D501 斗地主的口令入口改挂在左栏「更新公告」这几个字上（用户 2026-12-02「现在点击的是更新公告的里面内容，修改成点击更新公告这几个字，连续点击 5 次」）
+
+**决定**：`secretTap()` 从 `sectionUpdates()` 里的标题 `meHead` 挪到左栏 `ME_SECTIONS` 渲染循环那一处 —— 点「更新公告」这一项照旧跳分区，同时在 2 秒窗口里数点击，满 5 下弹口令框；解锁后导航立刻多出「游戏」一项。
+
+**为什么**：用户想点的是「更新公告」这几个字本身，而标题 `meHead` 只有进了那个分区才存在，页面滚一下还会被带出视野；那一项是常驻的，任何页面都点得到。挂在 nav 上也不破坏「点条目 = 跳转」的老语义（先跳再数）。
+
+**验证**：`probes/dou-dizhu.mjs` 的所有用例都从这条入口进游戏页；`web` 的 typecheck（i18n / size-budget / viewport 单位）绿。
+
+## D502 斗地主牌桌照 QQ 斗地主的观感重做，补齐「提示 / 加倍 / 明牌 / 记牌器」（用户 2026-12-02「界面效果和操作逻辑都要跟 QQ 斗地主一样，动画也要一致」）
+
+**决定**：
+
+- **前端拆四块**：`web/src/peer/game-types.ts`（快照的镜像类型 —— 故意不 import `peer/src/game/table.ts`，那边拖进 node 依赖）、`game-cards.ts`（牌面，纯 CSS 绘制，不拷素材）、`game-sfx.ts`（WebAudio 合成短音效，localStorage `peer.gameSfx` 可关）、`game-table.ts`（`TableView`：牌桌 DOM + 动画 + 交互）。`game-panel.ts` 收缩到大厅 / 邀请卡 / 轮询 / `act` 重放，约 470 行。
+- **节点常驻、差分更新**：牌桌只在 `rev` 变化时 `update()` —— 手牌按牌值缓存节点只增删、出牌区按牌签名比对、底牌变了才重建、按钮只切 `hidden` / 文案 / `disabled`。整块 `replaceChildren` 会把发牌动画、选牌状态一起抹掉（大厅那层踩过一次：按钮每 500ms 重建一次，Playwright 报 `element is not stable`）。
+- **后端补齐流程**（`peer/src/game/table.ts`）：叫完地主先进 `bidStage:"double"`（每人一次性「加倍 / 不加倍」，超时视为不加倍），再开打；`reveal` 明牌每局一次、牌对所有人可见、倍数 ×2；快照带 `played`（记牌器）、`trick`（这一墩各家出过的牌，两家不要就清空）与 `call/double/reveal/play/pass` 事件（动画与印章都吃它）。`score.ts` 的倍数连乘 `doubles` / `reveals`。
+- **提示**：跟牌用 `peer/src/game/ai.ts` 的 `findMoves(hand, prev)`；领出时自己列候选（单 / 对 / 三 / 三带一 / 三带二 / 顺子 / 连对 / 炸弹 / 王炸，全部过 `canPlay` 校验），连点换下一手。
+- **手牌宽度按容器算**：`--ov`（负重叠）由 `(可用宽 - 单张宽) / ((n-1) × 单张宽)` 反解，夹在 `-0.76…-0.4`；窄窗口（容器 ≤900px）把手牌两侧留白从 224px 收到 16px，自己那张座位卡改成横排小卡挪到手牌上方。
+
+**为什么**：QQ 牌桌「像」靠的是分层（桌布 / 座位 / 每人出牌区 / 手牌 / 操作区）与常驻节点上的小动画，不是每次重绘；加倍、明牌是叫完地主后必经的一步，缺了流程就是断的。音效现成合成而不打包音频：仓里没有音频资源管线，合成几十行、还省一次请求。
+
+**验证**：`peer/test/*.test.ts` 61 条（加倍、明牌、事件流、trick、倍数）；`web` typecheck（i18n 三语齐全、viewport 单位、size-budget）；`probes/dou-dizhu.mjs` 91 项全过 —— 三台真实例 + 真 Chromium：叫 / 抢 / 加倍 / 出牌 / 不出 / 提示 / 明牌 / 结算 / 关桌 410、页面无脚本异常、四台成绩一致。另外量过窄版：容器 ≤900px 时内网通换单栏壳（`SECTION.main` 会变 0×0），`paintMain()` 里对游戏页强制 `data-mview="chat"`，否则点进游戏只剩一个空列表。
