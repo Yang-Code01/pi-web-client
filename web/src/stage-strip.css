@@ -42,9 +42,21 @@
   -webkit-tap-highlight-color: transparent;
 }
 .stage-thumb:hover,
-.stage-thumb:focus-visible {
+.stage-thumb:focus-within {
   transform: perspective(480px) rotateY(0deg) translateX(4px);
+}
+.stage-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   outline: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .stage-mini {
@@ -56,7 +68,7 @@
   transition: box-shadow 0.28s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.2s;
 }
 .stage-thumb:hover .stage-mini,
-.stage-thumb:focus-visible .stage-mini {
+.stage-thumb:has(.stage-open:focus-visible) .stage-mini {
   border-color: var(--line-strong);
   box-shadow: 0 10px 24px rgb(0 0 0 / 13%);
 }
@@ -120,16 +132,20 @@
   place-items: center;
   width: 16px;
   height: 16px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   background: var(--panel);
   color: var(--faint);
   font-size: 12px;
   line-height: 1;
+  cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s, color 0.15s, background 0.15s;
 }
 .stage-thumb:hover .stage-x,
-.stage-thumb:focus-visible .stage-x { opacity: 1; }
+.stage-thumb:focus-within .stage-x { opacity: 1; }
+.stage-x:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
 .stage-thumb:hover .stage-badge { opacity: 0; }
 .stage-x:hover,
 .stage-x.armed { background: var(--warn-bg); color: var(--warn); }

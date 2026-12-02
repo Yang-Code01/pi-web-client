@@ -63,7 +63,7 @@ export function growChatFrom(thumb: HTMLElement | null, pane: HTMLElement | null
   if (!thumb || !pane || reduced() || typeof pane.animate !== "function") return;
   const from = thumb.getBoundingClientRect();
   const to = pane.getBoundingClientRect();
-  if (!from.width || !to.width) return;
+  if (!from.width || !from.height || !to.width || !to.height) return;
   const dx = from.left - to.left;
   const dy = from.top - to.top;
   const sx = from.width / to.width;
@@ -117,10 +117,15 @@ function thumb(row: LiveRow<SessionState>, opts: StageStripOpts): HTMLElement {
   const state = stateOf(s, row.kind);
   const name = s.name || s.id.slice(0, 8);
 
-  const card = el("button", "stage-thumb");
+  // 外层只是个壳（倾斜、定位）：「打开」与「删除」是两颗并列的真按钮，不嵌套 ——
+  // 交互元素套在 <button> 里，键盘 / 读屏碰不到里面那颗。
+  const card = el("div", "stage-thumb");
   card.dataset.id = s.id;
   card.title = `${row.group} · ${name} · ${state.text}`;
-  card.setAttribute("aria-label", `${row.group} · ${name} · ${state.text}`);
+
+  const open = el("button", "stage-open");
+  open.type = "button";
+  open.setAttribute("aria-label", `${row.group} · ${name} · ${state.text}`);
 
   const mini = el("div", "stage-mini");
   const bar = el("div", "stage-bar");
@@ -135,20 +140,22 @@ function thumb(row: LiveRow<SessionState>, opts: StageStripOpts): HTMLElement {
   body.append(line, el("div", "stage-input"));
   mini.append(bar, body);
 
-  const kill = el("span", "stage-x", "×");
+  const kill = el("button", "stage-x", "×");
+  kill.type = "button";
   if (opts.armedId === s.id) {
     kill.classList.add("armed");
     kill.title = tr("再点一次就删掉");
   } else kill.title = tr("删除这条会话");
-  kill.setAttribute("role", "button");
+  kill.setAttribute("aria-label", kill.title);
   kill.onclick = (ev) => {
     ev.stopPropagation();
     opts.onKill(s.id);
   };
 
-  card.append(mini, kill);
+  open.append(mini);
+  card.append(open, kill);
   if (state.urgent) card.classList.add("need");
-  card.onclick = () => {
+  open.onclick = () => {
     growChatFrom(card, document.querySelector<HTMLElement>(".chat-pane"));
     opts.onOpen(s.id, row.groupId);
   };
