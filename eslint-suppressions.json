@@ -2097,12 +2097,6 @@
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
     }
   },
   "bridge/src/translate.ts": {
@@ -4870,7 +4864,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3
@@ -4879,13 +4873,13 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 29
+      "count": 24
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 5
     },
     "complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "web/src/theme.ts": {

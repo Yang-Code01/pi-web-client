@@ -94,9 +94,8 @@ interface Term {
   };
 }
 
-const MAX_TERMS = 4;
-/** AI tabs (running or kept after exit) per session; they do not count against `MAX_TERMS`. */
-export const MAX_AI_TERMS = 6;
+/** Finished AI tabs kept per owner as history (#848): past this the oldest is forgotten. */
+const MAX_AI_KEPT = 20;
 const KEEP_BYTES = 200_000;
 
 export interface ShellChoice {
@@ -259,28 +258,20 @@ export class Terminals {
     return [...this.terms].map(([id, term]) => ({ id, cols: 0, rows: 0, ...metaOf(term) }));
   }
 
-  /** Tabs a user opened (AI tabs have their own per-session quota). */
-  private userCount(): number {
-    let n = 0;
-    for (const t of this.terms.values()) if (!t.ai) n += 1;
-    return n;
-  }
-
   /**
-   * Room for one more AI tab of `owner`: drop its oldest finished tab when at the limit;
-   * false when every one of them is still running.
+   * Finished AI tabs stay readable (#815), but only the newest `MAX_AI_KEPT` of them per owner: past
+   * that the oldest is forgotten and the page is told (`term.gone`). Its process exited long ago, so
+   * this drops a tab, not a running command — no command is ever refused for lack of room.
    */
-  private makeRoomForAi(owner: string): boolean {
-    const mine = [...this.terms].filter(([, t]) => t.ai?.owner === owner);
-    if (mine.length < MAX_AI_TERMS) return true;
-    const done = mine
-      .filter(([, t]) => t.ai?.endedAt != null)
+  private trimAiTabs(owner: string): void {
+    const done = [...this.terms]
+      .filter(([, t]) => t.ai?.owner === owner && t.ai.endedAt != null)
       .sort((a, b) => (a[1].ai!.endedAt ?? 0) - (b[1].ai!.endedAt ?? 0));
-    if (!done.length) return false;
-    const [oldId] = done[0];
-    this.terms.delete(oldId);
-    this.hooks.onGone?.(oldId);
-    return true;
+    while (done.length > MAX_AI_KEPT) {
+      const [oldId] = done.shift()!;
+      this.terms.delete(oldId);
+      this.hooks.onGone?.(oldId);
+    }
   }
 
   /** What the ＋ menu offers. */
@@ -293,12 +284,6 @@ export class Terminals {
   ): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
     if (typeof opts.command === "string" && opts.command.trim())
       return this.openCommand({ ...opts, command: opts.command });
-    if (this.userCount() + this.starting >= MAX_TERMS)
-      return {
-        error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`,
-        errCode: "term_limit",
-        errParams: { p1: MAX_TERMS },
-      };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -328,12 +313,6 @@ export class Terminals {
     opts: TermOpenSpec & { command: string },
   ): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
     const owner = String(opts.owner ?? "");
-    if (!this.makeRoomForAi(owner))
-      return {
-        error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`,
-        errCode: "term_ai_limit",
-        errParams: { p1: MAX_AI_TERMS },
-      };
     const cols = clamp(opts.cols ?? 120, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -368,12 +347,6 @@ export class Terminals {
       return this.openAdminCommand({ ...opts, command: opts.command });
     if (process.platform !== "win32" && elevate === spawnElevated)
       return { error: "管理员终端只支持 Windows", errCode: "term_admin_unsupported" };
-    if (this.userCount() + this.starting >= MAX_TERMS)
-      return {
-        error: `最多同时开 ${MAX_TERMS} 个终端，先关掉一个`,
-        errCode: "term_limit",
-        errParams: { p1: MAX_TERMS },
-      };
     const cols = clamp(opts.cols ?? 100, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -383,7 +356,6 @@ export class Terminals {
     let sink: { onData: (d: string) => void; onExit: (code: number) => void } | null = null;
     const early: string[] = [];
     let earlyExit: number | null = null;
-    this.starting += 1;
     let res: TermProc | { error: string };
     try {
       res = await elevate(
@@ -400,7 +372,7 @@ export class Terminals {
         },
       );
     } finally {
-      this.starting -= 1;
+      // nothing to release: the UAC wait no longer counts against a cap
     }
     if ("error" in res) return { error: res.error, errCode: "term_admin_failed", errParams: { p1: res.error } };
     const reg = this.register(res, picked.label, cwd, true);
@@ -412,9 +384,6 @@ export class Terminals {
     if (exitedEarly !== null) setImmediate(() => reg.onExit(exitedEarly));
     return { id: reg.id, shell: picked.label, cwd, cols, rows, admin: true };
   }
-
-  /** Admin tabs waiting on UAC: they count against `MAX_TERMS` before they exist. */
-  private starting = 0;
 
   /**
    * An admin AI tab (#816): runs on the session's elevated broker. No live broker and no `grant` →
@@ -440,12 +409,6 @@ export class Terminals {
       if ("error" in started)
         return { error: started.error, errCode: "term_admin_failed", errParams: { p1: started.error } };
     }
-    if (!this.makeRoomForAi(owner))
-      return {
-        error: `这个会话已有 ${MAX_AI_TERMS} 个命令在跑，先等一个结束或 term_kill 掉`,
-        errCode: "term_ai_limit",
-        errParams: { p1: MAX_AI_TERMS },
-      };
     const cols = clamp(opts.cols ?? 120, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -505,6 +468,7 @@ export class Terminals {
           term.ai.endedAt = Date.now();
           term.ai.exitCode = code;
           void term.ai.log?.finish();
+          this.trimAiTabs(term.ai.owner);
         } else this.terms.delete(id);
         this.hooks.onExit(id, code);
       },

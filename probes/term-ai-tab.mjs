@@ -228,52 +228,64 @@ try {
   assert((await termBtn.locator(".term-ai-count").innerText()).includes("AI 1"), "button badge reads AI 1");
   await page.screenshot({ path: path.join(OUT, "1-collapsed.png") });
 
-  // 2. 用户打开终端，自己的 shell 在前台；AI 再开一条，不抢标签。
+  // 2. 用户打开终端，自己的 shell 在前台；AI 再开一条，不抢当前卡片。
   await termBtn.click();
   const dock = page.locator(".term-dock");
   await until(async () => dock.isVisible(), 8000, "dock opens on click");
-  // 已有 AI 标签时点按钮只展开 dock；用户自己的 shell 由 ＋ 开，这里直接由假 bridge 回一个。
+  const cards = dock.locator(".term-card");
+  assert(await dock.locator(".term-tabs").isVisible(), "一个标签时还是标签条");
+  // 已有 AI 标签时点按钮只展开 dock；用户自己的 shell 由假 bridge 直接回一个。
   push({ type: "term.opened", id: "tuser", shell: "powershell.exe", cwd: CWD });
-  await until(async () => (await dock.locator(".term-tab").count()) >= 2, 8000, "user shell tab");
-  const userTab = dock.locator(".term-tab:not(.term-tab-ai)").first();
-  await userTab.click();
-  await until(async () => (await userTab.getAttribute("class")).includes("on"), 4000, "user tab active");
-  await page
-    .locator(".term-dock .xterm-helper-textarea:visible")
-    .first()
-    .focus()
-    .catch(() => {});
+  await until(async () => (await cards.count()) >= 2, 8000, "user shell card");
+  assert(await dock.locator(".term-tabs").isHidden(), "两个终端时标签条收起，卡片行接管");
+  assert(await dock.locator(".term-cards").isVisible(), "卡片行露出来");
+  const userCard = dock.locator('.term-card[data-id="tuser"]');
+  await userCard.click();
+  await until(async () => (await userCard.getAttribute("class")).includes("on"), 4000, "user card active");
   push(aiOpened("tai2", "ping -n 30 127.0.0.1"));
-  await until(async () => (await dock.locator(".term-tab.term-tab-ai").count()) === 2, 4000, "second AI tab");
+  await until(async () => (await cards.count()) === 3, 4000, "second AI card");
   await sleep(300);
-  assert((await userTab.getAttribute("class")).includes("on"), "user tab stays active after an AI tab arrives");
+  assert((await userCard.getAttribute("class")).includes("on"), "user card stays active after an AI tab arrives");
   assert(await dock.isVisible(), "dock stays open");
   assert((await termBtn.getAttribute("data-ai-running")) === "2", "count goes to 2");
+  // AI 卡片带角标，并且单独成组（分组是 D499 定的）。
+  assert((await dock.locator(".term-card-ai:visible").count()) === 2, "AI cards carry the AI badge");
+  const aiGroup = dock.locator(".term-cards-group").nth(1);
+  assert((await aiGroup.locator(".term-cards-label").innerText()).includes("AI"), "AI cards sit in their own group");
   await page.screenshot({ path: path.join(OUT, "2-open.png") });
 
-  // 3. 退出：标签留着，显示退出码，计数降下来。
+  // 3. 退出：卡片留着，显示退出码，计数降下来。
   push({ type: "term.exit", id: "tai1", code: 0 });
   push({ type: "term.exit", id: "tai2", code: 3 });
   await until(async () => (await termBtn.getAttribute("data-ai-running")) === "0", 4000, "count back to 0");
-  const t1 = dock.locator(".term-tab.term-tab-ai").nth(0);
-  const t2 = dock.locator(".term-tab.term-tab-ai").nth(1);
-  assert((await t1.locator(".term-tab-ai-state").innerText()).includes("✓"), "exit 0 shows ✓");
-  assert((await t2.locator(".term-tab-ai-state").innerText()).includes("✗3"), "exit 3 shows ✗3");
-  assert((await t2.getAttribute("class")).includes("term-tab-ai-failed"), "failed tab is marked");
-  assert(String(await t2.getAttribute("title")).includes("ping -n 30"), "tab title names the command");
+  const c1 = dock.locator('.term-card[data-id="tai1"]');
+  const c2 = dock.locator('.term-card[data-id="tai2"]');
+  assert((await c1.locator(".term-card-code").innerText()) === "✓", "exit 0 shows ✓");
+  assert((await c2.locator(".term-card-code").innerText()) === "✗3", "exit 3 shows ✗3");
+  assert((await c2.getAttribute("class")).includes("term-card-bad"), "failed card is marked");
+  assert(String(await c2.getAttribute("title")).includes("ping -n 30"), "card title names the AI command");
   assert((await termBtn.locator(".term-ai-count").count()) === 0, "no badge when nothing runs");
   await page.screenshot({ path: path.join(OUT, "3-exited.png") });
 
   // 4. bridge 收掉旧标签：页面跟着删。
   push({ type: "term.gone", id: "tai1" });
-  await until(
-    async () => (await dock.locator(".term-tab.term-tab-ai").count()) === 1,
-    4000,
-    "term.gone removes the tab",
-  );
+  await until(async () => (await c1.count()) === 0, 4000, "term.gone removes the card");
 
-  // 5. 工具卡「在终端里看」：dock 收着、用户标签在前台；点了才弹出来并切到那个 AI 标签（按 command 找）。
-  await userTab.click();
+  // 5. 「关闭其他」只关同组：我的终端清理时不连坐 AI 的命令。
+  push({ type: "term.opened", id: "tuser2", shell: "cmd", cwd: CWD });
+  await until(async () => (await cards.count()) === 3, 4000, "another user card");
+  await userCard.click({ button: "right" });
+  await page.waitForSelector(".term-card-menu", { timeout: 4000 });
+  await page.locator(".term-card-menu .term-menu-item", { hasText: "关闭其他" }).click();
+  await until(
+    async () => (await dock.locator('.term-card[data-id="tuser2"]').count()) === 0,
+    4000,
+    "same-group card closed",
+  );
+  assert((await dock.locator('.term-card[data-id="tai2"]').count()) === 1, "the AI card survives 关闭其他");
+
+  // 6. 工具卡「在终端里看」：dock 收着、用户卡片在前台；点了才弹出来并切到那张 AI 卡片。
+  await userCard.click();
   await page.locator(".term-dock .min-btn").click();
   await until(async () => !(await dock.isVisible()), 4000, "dock minimized");
   push({
@@ -292,8 +304,8 @@ try {
   assert((await go.innerText()).includes("在终端里看"), "button label");
   await go.click();
   await until(async () => dock.isVisible(), 4000, "click opens the dock");
-  const aiTab = dock.locator(".term-tab.term-tab-ai").first();
-  await until(async () => (await aiTab.getAttribute("class")).includes("on"), 4000, "the AI tab is brought to front");
+  const aiCard = dock.locator('.term-card[data-id="tai2"]');
+  await until(async () => (await aiCard.getAttribute("class")).includes("on"), 4000, "the AI card is brought to front");
   await page.screenshot({ path: path.join(OUT, "5-view-in-terminal.png") });
 
   log("ALL OK");

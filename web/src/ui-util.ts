@@ -7,3 +7,29 @@ export function clampNum(value: number, min: number, max: number): number {
 
 /** Last segment of a path, for a tab label ("pwsh · pi-web-client"). */
 export const shortDir = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+
+/**
+ * 把文本写进剪贴板。局域网 http 下没有 `navigator.clipboard`（要安全上下文），退回 `execCommand`：
+ * 老办法，但那是唯一在桥的局域网地址上还能用的。
+ */
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* 落到下面的兜底 */
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.append(ta);
+  ta.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    ta.remove();
+  }
+}
