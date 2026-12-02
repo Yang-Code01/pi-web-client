@@ -115,7 +115,8 @@ function inferIntent(tool: string, cmd: string, out: string): string {
     }
     if (/\bdate\b|\btime\b/i.test(c)) return tr("它想拿当前日期 / 时间");
     if (/\bgit\b/.test(c)) return tr("它想看仓库状态 / 改了哪些文件");
-    if (/\b(npm|pnpm|yarn|mvn|gradle|cargo|go|make|dotnet|python|node|javac)\b/.test(c)) return tr("它想跑构建、测试或脚本");
+    if (/\b(npm|pnpm|yarn|mvn|gradle|cargo|go|make|dotnet|python|node|javac)\b/.test(c))
+      return tr("它想跑构建、测试或脚本");
     // 只认「找东西」的主干命令：head / tail / cat / sed 常常只是管道的一部分。
     if (/\b(rg|grep|ag|ack|fd|find)\b/.test(c)) return tr("它想在文件里搜东西");
     if (/^\s*(ls|dir|tree|stat|wc)\b/.test(c)) return tr("它想看一眼目录里有什么");
@@ -158,17 +159,52 @@ const PY_FIX: Record<string, string> = {
 
 /** [match, 一句人话, 为什么没成, 影响, 可复用修法] — errno families worth naming. */
 const ERRNO: Array<[RegExp, string, string, string, string]> = [
-  [/ENOENT|No such file or directory/, tr("找不到文件 / 目录"), tr("这个路径不存在"), tr("命令没跑起来，文件一个没动"), tr("用绝对路径，或先确认 cwd")],
-  [/EACCES|Permission denied/, tr("没有权限读写"), tr("权限不足，被系统挡住了"), tr("没读到 / 没写进去"), tr("换可写目录，或改文件权限")],
-  [/EADDRINUSE|address already in use/i, tr("端口被占用"), tr("要绑的端口已经有人在用了"), tr("新服务没起来，旧的可能还占着端口"), tr("先停掉占端口的进程，或换个端口")],
-  [/ECONNREFUSED|Connection refused/, tr("对方端口没开"), tr("连得到主机，但那个端口没服务在听"), tr("没连上，没拿到结果"), tr("确认服务起来了、端口对不对")],
-  [/ETIMEDOUT|timed out/i, tr("等到超时"), tr("等太久没有响应，多半是卡住了"), tr("没拿到结果"), tr("拆小重试，或给它加超时")],
+  [
+    /ENOENT|No such file or directory/,
+    tr("找不到文件 / 目录"),
+    tr("这个路径不存在"),
+    tr("命令没跑起来，文件一个没动"),
+    tr("用绝对路径，或先确认 cwd"),
+  ],
+  [
+    /EACCES|Permission denied/,
+    tr("没有权限读写"),
+    tr("权限不足，被系统挡住了"),
+    tr("没读到 / 没写进去"),
+    tr("换可写目录，或改文件权限"),
+  ],
+  [
+    /EADDRINUSE|address already in use/i,
+    tr("端口被占用"),
+    tr("要绑的端口已经有人在用了"),
+    tr("新服务没起来，旧的可能还占着端口"),
+    tr("先停掉占端口的进程，或换个端口"),
+  ],
+  [
+    /ECONNREFUSED|Connection refused/,
+    tr("对方端口没开"),
+    tr("连得到主机，但那个端口没服务在听"),
+    tr("没连上，没拿到结果"),
+    tr("确认服务起来了、端口对不对"),
+  ],
+  [
+    /ETIMEDOUT|timed out/i,
+    tr("等到超时"),
+    tr("等太久没有响应，多半是卡住了"),
+    tr("没拿到结果"),
+    tr("拆小重试，或给它加超时"),
+  ],
 ];
 
 /** [match, 为什么没成, 影响, 可复用修法] */
 const GIT_CAUSE: Array<[RegExp, string, string, string]> = [
   [/not a git repository/i, tr("当前目录不在 git 仓库里（cwd 不对）"), tr("仓库没变"), tr("cd 到仓库根目录再跑")],
-  [/would be overwritten by merge/i, tr("工作区有未提交的改动挡着"), tr("工作区没动"), tr("先 commit 或 stash，再 pull")],
+  [
+    /would be overwritten by merge/i,
+    tr("工作区有未提交的改动挡着"),
+    tr("工作区没动"),
+    tr("先 commit 或 stash，再 pull"),
+  ],
   [/has no upstream branch/i, tr("分支还没有上游"), tr("本地提交没推出去"), tr("git push -u origin <分支名>")],
   [/did not match any file/i, tr("路径 / 分支名写错了"), tr("仓库没变"), tr("核对名字，或 git ls-files 看一眼")],
 ];
@@ -207,7 +243,14 @@ function guardDiagnosis(out: string, base: { exit: number | null; body: string; 
   if (!head) return null;
   const kind = head[1];
   const headText = head[2].trim();
-  const say = (title: string, cause: string, effect: string, improve?: string): Diagnosis => ({ ...base, level: "benign", title, cause, effect, ...(improve ? { improve } : {}) });
+  const say = (title: string, cause: string, effect: string, improve?: string): Diagnosis => ({
+    ...base,
+    level: "benign",
+    title,
+    cause,
+    effect,
+    ...(improve ? { improve } : {}),
+  });
 
   if (kind === "ALREADY APPLIED")
     return say(
@@ -247,7 +290,12 @@ function guardDiagnosis(out: string, base: { exit: number | null; body: string; 
         tr("文件一个字节没动"),
         tr("oldText 从刚 read 到的原文复制"),
       );
-    return say(tr("要替换的原文没对上"), tr("工具在文件里定位不到这段 oldText"), tr("文件一个字节没动"), tr("oldText 从刚 read 到的原文复制"));
+    return say(
+      tr("要替换的原文没对上"),
+      tr("工具在文件里定位不到这段 oldText"),
+      tr("文件一个字节没动"),
+      tr("oldText 从刚 read 到的原文复制"),
+    );
   }
 
   if (headText.startsWith("Edit without read")) {
@@ -272,7 +320,12 @@ function guardDiagnosis(out: string, base: { exit: number | null; body: string; 
         tr("文件一个字节没动"),
         tr("长时间空闲后先 read 再改"),
       );
-    return say(tr("没读过这个文件，工具不让改"), tr("工具的 read 守卫先拦住了这次编辑"), tr("文件一个字节没动"), tr("改文件前先 read 一遍"));
+    return say(
+      tr("没读过这个文件，工具不让改"),
+      tr("工具的 read 守卫先拦住了这次编辑"),
+      tr("文件一个字节没动"),
+      tr("改文件前先 read 一遍"),
+    );
   }
 
   if (headText.startsWith("File modified since your write"))
@@ -311,11 +364,7 @@ function guardDiagnosis(out: string, base: { exit: number | null; body: string; 
       tr("同一批编辑别落在重叠的行上"),
     );
 
-  return say(
-    tr("工具拦住了一次编辑"),
-    headText.slice(0, 160) || tr("插件没说明原因"),
-    tr("文件一个字节没动"),
-  );
+  return say(tr("工具拦住了一次编辑"), headText.slice(0, 160) || tr("插件没说明原因"), tr("文件一个字节没动"));
 }
 
 export function diagnose(input: FailureInput): Diagnosis {
@@ -332,7 +381,14 @@ function diagnoseInner(input: FailureInput): Diagnosis {
   const body = out.replace(TRAILER_TAIL, "").trim();
   const intent = input.intent?.trim() ? clip(input.intent) : inferIntent(input.tool, input.cmd, out);
   const base = { exit, body, intent };
-  const say = (level: Level, title: string, cause: string, effect: string, needsYou?: string, improve?: string): Diagnosis => ({
+  const say = (
+    level: Level,
+    title: string,
+    cause: string,
+    effect: string,
+    needsYou?: string,
+    improve?: string,
+  ): Diagnosis => ({
     ...base,
     level,
     title,
@@ -347,7 +403,9 @@ function diagnoseInner(input: FailureInput): Diagnosis {
     return say(
       "abort",
       tr("命令被中断，没有跑完"),
-      tr("手动停止 / 会话被打断 / 超时 —— 不是命令自己报错{p1}", { p1: lines ? tr("（中断前已有 {p1} 行输出）", { p1: lines }) : "" }),
+      tr("手动停止 / 会话被打断 / 超时 —— 不是命令自己报错{p1}", {
+        p1: lines ? tr("（中断前已有 {p1} 行输出）", { p1: lines }) : "",
+      }),
       tr("可能留下写到一半的状态，重跑前先看一眼"),
       undefined,
       tr("长命令拆成几步跑，或给它加超时"),
@@ -356,7 +414,11 @@ function diagnoseInner(input: FailureInput): Diagnosis {
 
   // provider 的流中断（pi 报成 `terminated` / `Stream ended without finish_reason`）：不是本地命令失败，
   // 也没有 exit 码。认出来才不会被诊断成「原因没认出来」。
-  if (/(stream ended without finish_reason|\bterminated\b|socket hang up|ECONNRESET|ECONNREFUSED|fetch failed|network error|connection reset|连接被重置|响应流中断)/i.test(out)) {
+  if (
+    /(stream ended without finish_reason|\bterminated\b|socket hang up|ECONNRESET|ECONNREFUSED|fetch failed|network error|connection reset|连接被重置|响应流中断)/i.test(
+      out,
+    )
+  ) {
     return say(
       "fail",
       tr("模型响应流中断，这一轮没跑完"),
@@ -373,7 +435,10 @@ function diagnoseInner(input: FailureInput): Diagnosis {
       .split("\n")
       .map((l) => l.trim())
       .filter((l) => l.startsWith("- "));
-    const first = items.slice(0, 3).map((l) => l.slice(2)).join(tr("；"));
+    const first = items
+      .slice(0, 3)
+      .map((l) => l.slice(2))
+      .join(tr("；"));
     return say(
       "warn",
       tr("参数不合格，{p1} 没执行（{p2} 处）", { p1: validation[1], p2: items.length }),
@@ -390,13 +455,19 @@ function diagnoseInner(input: FailureInput): Diagnosis {
   // 插件把一条命令拦下来时，返回的往往是它自己的提示语（不是命令的报错）：context-mode 就要求
   // curl 走 MCP / 静默写文件，否则刷爆上下文。这种要看懂它的意思，不能当成「原因没认出来」；
   // 还要把是哪个插件写出来——「插件」两个字对排查没用。
-  if (/MCP tools?|floods the context window|instead of inline HTTP clients/i.test(out) && /curl|wget|https?:\/\//i.test(input.cmd)) {
-    const pluginName = /Use ([A-Za-z][\w.-]{1,30}) MCP tools/i.exec(out)?.[1] ?? /\b(context-mode|context_mode)\b/i.exec(out)?.[0];
+  if (
+    /MCP tools?|floods the context window|instead of inline HTTP clients/i.test(out) &&
+    /curl|wget|https?:\/\//i.test(input.cmd)
+  ) {
+    const pluginName =
+      /Use ([A-Za-z][\w.-]{1,30}) MCP tools/i.exec(out)?.[1] ?? /\b(context-mode|context_mode)\b/i.exec(out)?.[0];
     return say(
       "fail",
       tr("插件拦下了这条命令"),
       pluginName
-        ? tr("它直接用 curl 抓网页，被 {p1} 插件拦下了：要求走 MCP 抓取或静默写文件（避免刷爆上下文）", { p1: pluginName })
+        ? tr("它直接用 curl 抓网页，被 {p1} 插件拦下了：要求走 MCP 抓取或静默写文件（避免刷爆上下文）", {
+            p1: pluginName,
+          })
         : tr("它直接用 curl 抓网页，插件要求走 MCP 抓取或静默写文件（避免刷爆上下文）"),
       tr("命令没执行，什么都没抓到"),
       undefined,
@@ -414,7 +485,11 @@ function diagnoseInner(input: FailureInput): Diagnosis {
     /\b(blocked|not allowed|instead of\b|floods the context|escape hatch|use .{0,40}\btools?\b)/i.test(out)
   ) {
     const named = knownPlugins.find((n) => out.toLowerCase().includes(n.toLowerCase())) ?? "";
-    const first = out.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+    const first =
+      out
+        .split("\n")
+        .map((l) => l.trim())
+        .find(Boolean) ?? "";
     return say(
       "fail",
       named ? tr("{p1} 插件拦下了这条调用", { p1: named }) : tr("某个插件拦下了这条调用"),
@@ -468,7 +543,11 @@ function diagnoseInner(input: FailureInput): Diagnosis {
   // Windows 教程里的 CMD 写法喂给 bash：`date /t`、`%USERPROFILE%`、`>nul`。这不是「路径不存在」，
   // 是「shell 不是它以为的那个」——只看 errno 会把人引去改路径，而真正要改的是命令写法。
   const cmdish = /(^|\s)\/[a-zA-Z](\s|$)/.test(input.cmd) || /%[A-Za-z_]+%/.test(input.cmd);
-  if (input.tool === "bash" && cmdish && /invalid date '\/[a-zA-Z]'|: \/[a-zA-Z]+: (?:No such file or directory|command not found)/.test(out))
+  if (
+    input.tool === "bash" &&
+    cmdish &&
+    /invalid date '\/[a-zA-Z]'|: \/[a-zA-Z]+: (?:No such file or directory|command not found)/.test(out)
+  )
     return say(
       "fail",
       tr("按 Windows CMD 的写法跑在了 bash 里"),
@@ -483,7 +562,9 @@ function diagnoseInner(input: FailureInput): Diagnosis {
     return say(
       "fail",
       tr("没找到要替换的原文，文件没被改"),
-      tr("oldText 必须逐字节匹配（含空白、换行、CRLF）{p1}", { p1: target ? tr("。目标：{p1}", { p1: target[1] }) : "" }),
+      tr("oldText 必须逐字节匹配（含空白、换行、CRLF）{p1}", {
+        p1: target ? tr("。目标：{p1}", { p1: target[1] }) : "",
+      }),
       tr("文件一个字节没动"),
       undefined,
       tr("oldText 用刚 read 到的原文，别凭记忆"),
@@ -511,7 +592,14 @@ function diagnoseInner(input: FailureInput): Diagnosis {
       .split("\n")
       .map((l) => l.trim())
       .find((l) => errno[0].test(l));
-    return say("fail", errno[1], where ? tr("{p1}：{p2}", { p1: errno[2], p2: where.slice(0, 120) }) : errno[2], errno[3], undefined, errno[4]);
+    return say(
+      "fail",
+      errno[1],
+      where ? tr("{p1}：{p2}", { p1: errno[2], p2: where.slice(0, 120) }) : errno[2],
+      errno[3],
+      undefined,
+      errno[4],
+    );
   }
 
   if (/Failed to connect|Could not resolve host|unable to access|SSL_ERROR|Proxy CONNECT aborted/i.test(out)) {
@@ -530,7 +618,14 @@ function diagnoseInner(input: FailureInput): Diagnosis {
   const gitFatal = lastMatch(/^fatal: /, out);
   if (gitFatal) {
     const known = GIT_CAUSE.find(([re]) => re.test(gitFatal));
-    return say("fail", tr("git 拒绝了这条命令"), known ? known[1] : gitFatal, known ? known[2] : tr("仓库没变"), undefined, known ? known[3] : undefined);
+    return say(
+      "fail",
+      tr("git 拒绝了这条命令"),
+      known ? known[1] : gitFatal,
+      known ? known[2] : tr("仓库没变"),
+      undefined,
+      known ? known[3] : undefined,
+    );
   }
 
   const crossLine = lastMatch(/^✗ /, out);
@@ -619,7 +714,8 @@ export function excerpt(out: unknown): Excerpt {
   // times」+ `• Line 180:` + 带 ← match 的那几行，而不是别的行里有没有 error 字样。
   const guardHead = lines.findIndex((l) => GUARD_HEAD.test(l));
   if (guardHead >= 0) {
-    const DETAIL = /^edits\[\d+\]\.oldText|\bappears \d+ times\b|was not found in the current file content|could not be mapped to one raw file span/;
+    const DETAIL =
+      /^edits\[\d+\]\.oldText|\bappears \d+ times\b|was not found in the current file content|could not be mapped to one raw file span/;
     const OCCURRENCE = /^\s*• Line \d+:/;
     const MATCH_MARK = /← match/;
     const ROW = /^\s*\d+ │ /;

@@ -69,7 +69,8 @@ function storeSetCookies(res) {
   return names;
 }
 
-const req = (base, p, init = {}) => fetch(`${base}${p}`, { ...init, headers: { ...(init.headers ?? {}), cookie: cookieHeader() } });
+const req = (base, p, init = {}) =>
+  fetch(`${base}${p}`, { ...init, headers: { ...(init.headers ?? {}), cookie: cookieHeader() } });
 const login = (base, passphrase) =>
   req(base, "/api/login", {
     method: "POST",
@@ -126,10 +127,14 @@ async function start(name, opts = {}) {
   };
   try {
     await until(async () => (await fetch(`${base}/healthz`)).ok, 30000, `${name} bridge up`);
-    const pass = await until(() => {
-      const f = path.join(state, "passphrase.txt");
-      return fs.existsSync(f) && fs.readFileSync(f, "utf8").trim();
-    }, 20000, `${name} passphrase`);
+    const pass = await until(
+      () => {
+        const f = path.join(state, "passphrase.txt");
+        return fs.existsSync(f) && fs.readFileSync(f, "utf8").trim();
+      },
+      20000,
+      `${name} passphrase`,
+    );
     return { name, base, pass, stop };
   } catch (err) {
     await stop();

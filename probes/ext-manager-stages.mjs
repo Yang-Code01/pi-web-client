@@ -50,19 +50,82 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-ext", name: "扩展", cwd: CWD, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "ext" };
+const ME = {
+  version: "probe",
+  pi: "1.4.0",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
+const SES = {
+  id: "probe-ext",
+  name: "扩展",
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "ext",
+};
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "扩展" },
   { kind: "assistant", id: "a1", ts: Date.now() - 50_000, model: "pi", text: "扩展管理。" },
 ];
 
 /** 两包一扩展一 MCP；版本要到 versions 阶段才有答案。 */
-const PKG_A = { kind: "package", scope: "user", source: "npm:pkg-a", path: null, name: "pkg-a", version: "1.0.0", origin: "npm", pinned: false, latest: null, update: false, disabled: false, alsoEnabled: false };
-const PKG_B = { kind: "package", scope: "user", source: "npm:pkg-b", path: null, name: "pkg-b", version: "1.0.0", origin: "npm", pinned: false, latest: null, update: false, disabled: false, alsoEnabled: false };
-const EXT = { kind: "extension", id: "builtin:mcp", label: "MCP 支持", scope: "builtin", how: "builtin", enabled: true };
+const PKG_A = {
+  kind: "package",
+  scope: "user",
+  source: "npm:pkg-a",
+  path: null,
+  name: "pkg-a",
+  version: "1.0.0",
+  origin: "npm",
+  pinned: false,
+  latest: null,
+  update: false,
+  disabled: false,
+  alsoEnabled: false,
+};
+const PKG_B = {
+  kind: "package",
+  scope: "user",
+  source: "npm:pkg-b",
+  path: null,
+  name: "pkg-b",
+  version: "1.0.0",
+  origin: "npm",
+  pinned: false,
+  latest: null,
+  update: false,
+  disabled: false,
+  alsoEnabled: false,
+};
+const EXT = {
+  kind: "extension",
+  id: "builtin:mcp",
+  label: "MCP 支持",
+  scope: "builtin",
+  how: "builtin",
+  enabled: true,
+};
 const MCP = {
   name: "rea",
   scope: "global",
@@ -76,7 +139,17 @@ const MCP = {
   version: { registry: null, identifier: null, version: null, latest: null, update: false },
 };
 const checked = (p) => ({ ...p, latest: "2.0.0", update: true });
-const localStage = { packages: [PKG_A, PKG_B], extensions: [EXT], mcp: [{ ...MCP, state: "connecting", tools: [] }], mcpError: null, updates: 0, checkedAt: Date.now(), mcpReady: false, packagesReady: true, versionsChecked: false };
+const localStage = {
+  packages: [PKG_A, PKG_B],
+  extensions: [EXT],
+  mcp: [{ ...MCP, state: "connecting", tools: [] }],
+  mcpError: null,
+  updates: 0,
+  checkedAt: Date.now(),
+  mcpReady: false,
+  packagesReady: true,
+  versionsChecked: false,
+};
 const mcpStage = { ...localStage, mcp: [MCP], mcpReady: true };
 const versionStage = { ...mcpStage, packages: [checked(PKG_A), checked(PKG_B)], updates: 2, versionsChecked: true };
 
@@ -95,7 +168,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -133,7 +209,15 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "settings.get") {
-      send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, values: {}, raw: "{}" });
+      send({
+        type: "settings",
+        scope: msg.scope ?? "global",
+        cwd: msg.cwd,
+        path: "probe",
+        exists: false,
+        values: {},
+        raw: "{}",
+      });
       return;
     }
     if (msg.type === "lockext.get") {
@@ -147,9 +231,16 @@ wss.on("connection", (ws) => {
       const cwd = msg.cwd ?? CWD;
       // 第一次（冷启动）的本地阶段故意慢一点，不然空态一闪就被行顶掉了，探针看不到。
       const localMs = n === 1 ? 700 : 120;
-      setTimeout(() => n === world.inventories && send({ type: "ext.inventory", cwd, ...withState(localStage) }), localMs);
+      setTimeout(
+        () => n === world.inventories && send({ type: "ext.inventory", cwd, ...withState(localStage) }),
+        localMs,
+      );
       setTimeout(() => n === world.inventories && send({ type: "ext.inventory", cwd, ...withState(mcpStage) }), 1500);
-      if (msg.check !== false) setTimeout(() => n === world.inventories && send({ type: "ext.inventory", cwd, ...withState(versionStage) }), 2600);
+      if (msg.check !== false)
+        setTimeout(
+          () => n === world.inventories && send({ type: "ext.inventory", cwd, ...withState(versionStage) }),
+          2600,
+        );
       return;
     }
     if (msg.type === "picli") {
@@ -172,7 +263,12 @@ wss.on("connection", (ws) => {
       setTimeout(entry.start, 200);
       return;
     }
-    if (msg.type === "ext.toggle" || msg.type === "pkg.toggle" || msg.type === "mcp.toggle" || msg.type === "mcp.bump") {
+    if (
+      msg.type === "ext.toggle" ||
+      msg.type === "pkg.toggle" ||
+      msg.type === "mcp.toggle" ||
+      msg.type === "mcp.bump"
+    ) {
       const entry = {
         msg,
         start: () => send({ type: "ext.op", reqId: msg.reqId, op: msg.type, state: "running" }),
@@ -182,7 +278,9 @@ wss.on("connection", (ws) => {
             if (msg.enable) world.stopped.delete(msg.source);
             else world.stopped.add(msg.source);
           }
-          const what = { "ext.toggle": "extension", "pkg.toggle": "package", "mcp.toggle": "mcp", "mcp.bump": "mcp" }[msg.type];
+          const what = { "ext.toggle": "extension", "pkg.toggle": "package", "mcp.toggle": "mcp", "mcp.bump": "mcp" }[
+            msg.type
+          ];
           send({ type: "ext.changed", what, id: msg.id ?? msg.name ?? msg.source });
           send({ type: "ext.op", reqId: msg.reqId, op: msg.type, state: "done", code: 0 });
           if (msg.type === "pkg.toggle") send({ type: "ext.inventory", cwd: CWD, ...withState(versionStage) });
@@ -193,7 +291,14 @@ wss.on("connection", (ws) => {
       return;
     }
   });
-  send({ type: "hello", me: ME, sessions: [SES], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL });
+  send({
+    type: "hello",
+    me: ME,
+    sessions: [SES],
+    manage: { pin: [], order: [], archived: [] },
+    trash: [],
+    tunnel: TUNNEL,
+  });
 });
 
 const { chromium } = await loadPlaywright();
@@ -213,7 +318,8 @@ const openDialog = async (page) => {
 };
 const rowOf = (page, name) => page.locator(".ext-row").filter({ hasText: name }).first();
 const btnIn = (page, rowName, label) => rowOf(page, rowName).getByRole("button", { name: label, exact: true });
-const hintText = async (page) => (await page.locator(".ext-host .ext-inst-hint").first().innerText()).replace(/\s+/g, " ").trim();
+const hintText = async (page) =>
+  (await page.locator(".ext-host .ext-inst-hint").first().innerText()).replace(/\s+/g, " ").trim();
 const spinning = async (page) => (await page.locator(".ext-host .act-spin").count()) > 0;
 
 let browser;
@@ -238,7 +344,10 @@ try {
   // 2) 本地阶段到达：行出现，MCP 区还在连接
   await until(async () => (await rowOf(page, "pkg-a").count()) === 1, 4000, "local stage rows");
   check(true, "本地阶段一到，包行就出现了（不等联网）");
-  check((await rowOf(page, "pkg-a").innerText()).includes("检查中"), `版本还没回来时写「检查中…」（拿到 ${(await rowOf(page, "pkg-a").innerText()).replace(/\s+/g, " ")}）`);
+  check(
+    (await rowOf(page, "pkg-a").innerText()).includes("检查中"),
+    `版本还没回来时写「检查中…」（拿到 ${(await rowOf(page, "pkg-a").innerText()).replace(/\s+/g, " ")}）`,
+  );
   check(!(await btnIn(page, "pkg-a", "更新").count()), "还没有「更新」按钮（版本未知）");
   await page.screenshot({ path: path.join(OUT, "2-local.png") });
 
@@ -251,7 +360,16 @@ try {
   // MCP 服务器在「MCP 市场 → 已安装」里：先从 mcp.json 出行（连接中），pi mcp list 回来后带上状态
   await page.locator(".ext-host .ext-tabs .chip").filter({ hasText: "MCP 市场" }).click();
   await page.locator(".ext-host .mk-tab").filter({ hasText: "已安装" }).first().click();
-  await until(async () => (await rowOf(page, "rea").innerText().catch(() => "")).includes("已连接 · 1 个工具"), 5000, "mcp row state");
+  await until(
+    async () =>
+      (
+        await rowOf(page, "rea")
+          .innerText()
+          .catch(() => "")
+      ).includes("已连接 · 1 个工具"),
+    5000,
+    "mcp row state",
+  );
   check(true, "MCP 行带着连接状态");
   await page.screenshot({ path: path.join(OUT, "3b-mcp.png") });
 
@@ -261,7 +379,10 @@ try {
   const before = world.inventories;
   await openDialog(page);
   check((await rowOf(page, "pkg-a").count()) === 1, "重开时上一次的行直接就在（没有空态）");
-  check((await hintText(page)).includes("联网检查版本中"), `重开时顶部是「联网检查版本中…」（拿到 ${await hintText(page)}）`);
+  check(
+    (await hintText(page)).includes("联网检查版本中"),
+    `重开时顶部是「联网检查版本中…」（拿到 ${await hintText(page)}）`,
+  );
   check(await spinning(page), "重开时 ⟳ 在转");
   await until(async () => world.inventories > before, 3000, "second inventory request");
   await until(async () => !(await spinning(page)), 6000, "second check finished");
@@ -293,10 +414,21 @@ try {
 
   // 7) 只结束 A：A 恢复，B 保持自己的状态
   world.picli[firstPicli].finish(0);
-  await until(async () => (await rowOf(page, "pkg-a").getByRole("button", { name: "更新", exact: true }).count()) === 1, 5000, "row a back to 更新");
-  check((await rowOf(page, "pkg-b").innerText()).match(/排队中|更新中/) !== null, "A 结束后 B 还在忙（没有被一起清掉）");
+  await until(
+    async () => (await rowOf(page, "pkg-a").getByRole("button", { name: "更新", exact: true }).count()) === 1,
+    5000,
+    "row a back to 更新",
+  );
+  check(
+    (await rowOf(page, "pkg-b").innerText()).match(/排队中|更新中/) !== null,
+    "A 结束后 B 还在忙（没有被一起清掉）",
+  );
   world.picli[firstPicli + 1].finish(0);
-  await until(async () => (await rowOf(page, "pkg-b").getByRole("button", { name: "更新", exact: true }).count()) === 1, 5000, "row b back to 更新");
+  await until(
+    async () => (await rowOf(page, "pkg-b").getByRole("button", { name: "更新", exact: true }).count()) === 1,
+    5000,
+    "row b back to 更新",
+  );
   check(true, "两个都结束后各自回到可点的「更新」");
 
   // 8) 失败也把行放开：code 1 + 错误文字进控制台
@@ -305,8 +437,15 @@ try {
   await until(async () => world.picli.length === failIdx + 1, 3000, "failing request");
   await until(async () => (await rowOf(page, "pkg-a").innerText()).includes("更新中"), 3000, "failing op started");
   world.picli[failIdx].finish(1, "npm ERR! network");
-  await until(async () => (await rowOf(page, "pkg-a").getByRole("button", { name: "更新", exact: true }).count()) === 1, 5000, "row a after failure");
-  check((await page.locator(".ext-host").innerText()).includes("npm ERR! network"), `失败原因写到控制台（拿到 ${(await page.locator(".ext-host .login-result").first().innerText()).replace(/\s+/g, " ")}）`);
+  await until(
+    async () => (await rowOf(page, "pkg-a").getByRole("button", { name: "更新", exact: true }).count()) === 1,
+    5000,
+    "row a after failure",
+  );
+  check(
+    (await page.locator(".ext-host").innerText()).includes("npm ERR! network"),
+    `失败原因写到控制台（拿到 ${(await page.locator(".ext-host .login-result").first().innerText()).replace(/\s+/g, " ")}）`,
+  );
   await page.screenshot({ path: path.join(OUT, "7-failed.png") });
 
   // 9) 启停扩展走 ext.op：排队中 → 停用中 → 可点
@@ -318,7 +457,11 @@ try {
   await until(async () => (await rowOf(page, "MCP 支持").innerText()).includes("停用中"), 3000, "disabling label");
   check(await btnIn(page, "pkg-b", "更新").isEnabled(), "启停扩展时包行照旧可点");
   world.extOp[toggleIdx].finish();
-  await until(async () => (await rowOf(page, "MCP 支持").getByRole("button", { name: "停用", exact: true }).count()) === 1, 5000, "toggle back");
+  await until(
+    async () => (await rowOf(page, "MCP 支持").getByRole("button", { name: "停用", exact: true }).count()) === 1,
+    5000,
+    "toggle back",
+  );
   check(true, "ext.op done 之后那一行回到可点");
   await page.screenshot({ path: path.join(OUT, "8-toggled.png") });
 
@@ -326,13 +469,23 @@ try {
   const pkgIdx = world.extOp.length;
   await btnIn(page, "pkg-b", "停用").click();
   await until(async () => world.extOp.length === pkgIdx + 1, 3000, "pkg.toggle request");
-  check(world.extOp[pkgIdx].msg.source === "npm:pkg-b", `pkg.toggle 带的是这一包的 source（拿到 ${world.extOp[pkgIdx].msg.source}）`);
+  check(
+    world.extOp[pkgIdx].msg.source === "npm:pkg-b",
+    `pkg.toggle 带的是这一包的 source（拿到 ${world.extOp[pkgIdx].msg.source}）`,
+  );
   check(world.extOp[pkgIdx].msg.enable === false, "点「停用」发 enable: false");
   await until(async () => (await rowOf(page, "pkg-b").innerText()).includes("停用中"), 3000, "disabling label");
   check(await btnIn(page, "pkg-a", "停用").isEnabled(), "一个包在停用时别的包照旧可点");
   world.extOp[pkgIdx].finish();
-  await until(async () => (await rowOf(page, "pkg-b").getByRole("button", { name: "启用", exact: true }).count()) === 1, 5000, "row b after 停用");
-  check((await rowOf(page, "pkg-b").innerText()).includes("已停用"), `停用后状态列写「已停用」（拿到 ${(await rowOf(page, "pkg-b").innerText()).replace(/\s+/g, " ")}）`);
+  await until(
+    async () => (await rowOf(page, "pkg-b").getByRole("button", { name: "启用", exact: true }).count()) === 1,
+    5000,
+    "row b after 停用",
+  );
+  check(
+    (await rowOf(page, "pkg-b").innerText()).includes("已停用"),
+    `停用后状态列写「已停用」（拿到 ${(await rowOf(page, "pkg-b").innerText()).replace(/\s+/g, " ")}）`,
+  );
   check((await rowOf(page, "pkg-b").innerText()).includes("v1.0.0"), "停用后包还在（版本号照旧）");
   await page.screenshot({ path: path.join(OUT, "9-pkg-disabled.png") });
   const onIdx = world.extOp.length;
@@ -340,7 +493,11 @@ try {
   await until(async () => world.extOp.length === onIdx + 1, 3000, "pkg.toggle back");
   check(world.extOp[onIdx].msg.enable === true, "点「启用」发 enable: true");
   world.extOp[onIdx].finish();
-  await until(async () => (await rowOf(page, "pkg-b").getByRole("button", { name: "停用", exact: true }).count()) === 1, 5000, "row b back to 停用");
+  await until(
+    async () => (await rowOf(page, "pkg-b").getByRole("button", { name: "停用", exact: true }).count()) === 1,
+    5000,
+    "row b back to 停用",
+  );
   check(!(await rowOf(page, "pkg-b").innerText()).includes("已停用"), "启用后「已停用」消失");
   await page.screenshot({ path: path.join(OUT, "10-pkg-enabled.png") });
 

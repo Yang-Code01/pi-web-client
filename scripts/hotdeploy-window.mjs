@@ -58,7 +58,9 @@ export function windowHostOf(pid, port) {
     ],
     { encoding: "utf8", windowsHide: true },
   );
-  const [ppid, cmd = ""] = String(r.stdout || "").trim().split("\t");
+  const [ppid, cmd = ""] = String(r.stdout || "")
+    .trim()
+    .split("\t");
   const n = Number(ppid);
   if (!Number.isInteger(n) || n <= 0) return null;
   const norm = cmd.split(String.fromCharCode(92)).join("/").toLowerCase();

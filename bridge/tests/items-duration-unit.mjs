@@ -26,7 +26,10 @@ const result = (id, text, extra = {}) => ({
 });
 
 test("toolResult 上的 durationMs 落到 item 上", () => {
-  const items = entriesToItems([call("c1", "bash", { command: "node x.mjs" }), result("c1", "ok", { durationMs: 31_881 })]);
+  const items = entriesToItems([
+    call("c1", "bash", { command: "node x.mjs" }),
+    result("c1", "ok", { durationMs: 31_881 }),
+  ]);
   const tool = items.find((item) => item.kind === "tool");
   assert.equal(tool.durationMs, 31_881);
   assert.equal(tool.status, "ok");

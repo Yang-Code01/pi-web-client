@@ -50,10 +50,11 @@ function client(ws) {
       }
       throw new Error(`timed out waiting for ${label}; frames: ${JSON.stringify(frames.slice(-8))}`);
     },
-    open: () => new Promise((resolve, reject) => {
-      ws.once("open", resolve);
-      ws.once("error", reject);
-    }),
+    open: () =>
+      new Promise((resolve, reject) => {
+        ws.once("open", resolve);
+        ws.once("error", reject);
+      }),
   };
 }
 
@@ -82,7 +83,9 @@ try {
     try {
       healthy = (await fetch(`${BASE}/healthz`)).ok;
       if (healthy) break;
-    } catch { /* bridge is starting */ }
+    } catch {
+      /* bridge is starting */
+    }
     await sleep(100);
   }
   assert.equal(healthy, true, "bridge starts for the child subscription test");
@@ -105,22 +108,56 @@ try {
   await local.waitFor((frame) => frame.type === "session" && frame.sessionId === sessionId, "parent snapshot");
 
   local.send({ type: "prompt", sessionId, text: "BGCHILD" });
-  await local.waitFor((frame) => frame.type === "item.replace" && frame.sessionId === sessionId && frame.item?.name === "acp_delegate", "child dispatch result");
+  await local.waitFor(
+    (frame) => frame.type === "item.replace" && frame.sessionId === sessionId && frame.item?.name === "acp_delegate",
+    "child dispatch result",
+  );
   local.send({ type: "bg.list", sessionId });
-  const runs = await local.waitFor((frame) => frame.type === "bg.list" && frame.sessionId === sessionId, "child run list");
-  assert.equal(runs.runs.some((run) => run.id === RUN_ID && run.toolCallId), true, "run list links the child run to its dispatch tool call");
+  const runs = await local.waitFor(
+    (frame) => frame.type === "bg.list" && frame.sessionId === sessionId,
+    "child run list",
+  );
+  assert.equal(
+    runs.runs.some((run) => run.id === RUN_ID && run.toolCallId),
+    true,
+    "run list links the child run to its dispatch tool call",
+  );
 
   local.send({ type: "exec.child.subscribe", sessionId, runId: RUN_ID });
-  const snapshot = await local.waitFor((frame) => frame.type === "exec.child.snapshot" && frame.runId === RUN_ID, "initial child snapshot");
-  assert.equal(snapshot.items.some((item) => item.kind === "assistant" && item.text === "child-first"), true);
-  assert.deepEqual(snapshot.plan.tasks.map((task) => [task.id, task.status]), [[1, "completed"], [2, "in_progress"]]);
+  const snapshot = await local.waitFor(
+    (frame) => frame.type === "exec.child.snapshot" && frame.runId === RUN_ID,
+    "initial child snapshot",
+  );
+  assert.equal(
+    snapshot.items.some((item) => item.kind === "assistant" && item.text === "child-first"),
+    true,
+  );
+  assert.deepEqual(
+    snapshot.plan.tasks.map((task) => [task.id, task.status]),
+    [
+      [1, "completed"],
+      [2, "in_progress"],
+    ],
+  );
   assert.deepEqual(snapshot.items.find((item) => item.kind === "tool" && item.name === "todo").plan, snapshot.plan);
   assert.equal(snapshot.stats.tokens.total, 15);
   assert.equal(snapshot.stats.cost, 0.01);
-  const planUpdate = await local.waitFor((frame) => frame.type === "exec.child.delta" && frame.runId === RUN_ID && frame.plan?.tasks?.[1]?.status === "completed", "plan-only child update", 7000);
+  const planUpdate = await local.waitFor(
+    (frame) =>
+      frame.type === "exec.child.delta" && frame.runId === RUN_ID && frame.plan?.tasks?.[1]?.status === "completed",
+    "plan-only child update",
+    7000,
+  );
   assert.deepEqual(planUpdate.items, [], "a changed plan snapshot is sent even without a new display item");
   assert.equal(planUpdate.plan.tasks.filter((task) => task.status === "completed").length, 2);
-  const appended = await local.waitFor((frame) => frame.type === "exec.child.delta" && frame.runId === RUN_ID && frame.items.some((item) => item.kind === "assistant" && item.text === "child-second"), "incremental child append", 7000);
+  const appended = await local.waitFor(
+    (frame) =>
+      frame.type === "exec.child.delta" &&
+      frame.runId === RUN_ID &&
+      frame.items.some((item) => item.kind === "assistant" && item.text === "child-second"),
+    "incremental child append",
+    7000,
+  );
   assert.equal(appended.items.length, 1, "appends arrive as one added child item, not a full transcript replay");
   assert.equal(appended.stats.tokens.total, 30);
   assert.equal(appended.stats.cost, 0.02);
@@ -128,44 +165,82 @@ try {
   local.send({ type: "exec.child.unsubscribe", sessionId, runId: RUN_ID });
   const deltaCount = local.frames.filter((frame) => frame.type === "exec.child.delta" && frame.runId === RUN_ID).length;
   await sleep(1800);
-  assert.equal(local.frames.filter((frame) => frame.type === "exec.child.delta" && frame.runId === RUN_ID).length, deltaCount, "unsubscribe stops incremental frames");
+  assert.equal(
+    local.frames.filter((frame) => frame.type === "exec.child.delta" && frame.runId === RUN_ID).length,
+    deltaCount,
+    "unsubscribe stops incremental frames",
+  );
 
   secondSocket = client(new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } }));
   await secondSocket.open();
   secondSocket.send({ type: "exec.child.subscribe", sessionId, runId: RUN_ID });
-  await secondSocket.waitFor((frame) => frame.type === "exec.child.snapshot" && frame.runId === RUN_ID, "second subscriber snapshot");
+  await secondSocket.waitFor(
+    (frame) => frame.type === "exec.child.snapshot" && frame.runId === RUN_ID,
+    "second subscriber snapshot",
+  );
   secondSocket.ws.close();
   await new Promise((resolve) => secondSocket.ws.once("close", resolve));
   await sleep(1800);
 
-  publicSocket = client(new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, "cf-connecting-ip": "198.51.100.12" } }));
+  publicSocket = client(
+    new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, "cf-connecting-ip": "198.51.100.12" } }),
+  );
   await publicSocket.open();
   publicSocket.send({ type: "exec.child.subscribe", sessionId, runId: RUN_ID });
-  const refused = await publicSocket.waitFor((frame) => frame.type === "exec.child.unavailable" && frame.runId === RUN_ID, "public child refusal");
+  const refused = await publicSocket.waitFor(
+    (frame) => frame.type === "exec.child.unavailable" && frame.runId === RUN_ID,
+    "public child refusal",
+  );
   assert.equal(refused.error, "public");
 
   // A child that ends without ever writing a transcript must not leave `pending` true forever.
   local.send({ type: "prompt", sessionId, text: "BGEMPTY" });
-  await local.waitFor((frame) => frame.type === "item.replace" && frame.sessionId === sessionId && frame.item?.toolCallId === "call-empty", "empty child dispatch result");
+  await local.waitFor(
+    (frame) =>
+      frame.type === "item.replace" && frame.sessionId === sessionId && frame.item?.toolCallId === "call-empty",
+    "empty child dispatch result",
+  );
   local.send({ type: "exec.child.subscribe", sessionId, runId: EMPTY_RUN_ID });
-  const emptySnapshot = await local.waitFor((frame) => frame.type === "exec.child.snapshot" && frame.runId === EMPTY_RUN_ID, "initial empty child snapshot");
+  const emptySnapshot = await local.waitFor(
+    (frame) => frame.type === "exec.child.snapshot" && frame.runId === EMPTY_RUN_ID,
+    "initial empty child snapshot",
+  );
   assert.equal(emptySnapshot.state, "running");
   assert.equal(emptySnapshot.pending, true);
   assert.deepEqual(emptySnapshot.items, []);
   // 完成通知是同一轮里的 custom 消息：由哨兵文件触发，不再开一条新的用户轮次。
   fs.writeFileSync(EMPTY_DONE_FILE, "done");
-  const emptyDone = await local.waitFor((frame) => frame.type === "exec.child.delta" && frame.runId === EMPTY_RUN_ID && frame.state === "done", "finished empty child delta", 7000);
+  const emptyDone = await local.waitFor(
+    (frame) => frame.type === "exec.child.delta" && frame.runId === EMPTY_RUN_ID && frame.state === "done",
+    "finished empty child delta",
+    7000,
+  );
   assert.equal(emptyDone.pending, false, "a finished child without a transcript clears pending");
   local.send({ type: "exec.child.unsubscribe", sessionId, runId: EMPTY_RUN_ID });
 
-  console.log("PASS child subscription sends snapshots and incremental item/stats updates, stops on unsubscribe/disconnect, refuses public access, and clears a missing transcript when the run ends.");
+  console.log(
+    "PASS child subscription sends snapshots and incremental item/stats updates, stops on unsubscribe/disconnect, refuses public access, and clears a missing transcript when the run ends.",
+  );
 } finally {
-  for (const ws of [publicSocket?.ws, secondSocket?.ws, socket]) if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
+  for (const ws of [publicSocket?.ws, secondSocket?.ws, socket])
+    if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
   bridge?.kill();
   await sleep(150);
-  try { fs.rmSync(CHILD_FILE, { force: true }); } catch { /* absent if startup failed */ }
-  try { fs.rmSync(EMPTY_CHILD_FILE, { force: true }); } catch { /* absent if startup failed */ }
-  try { fs.rmSync(EMPTY_DONE_FILE, { force: true }); } catch { /* absent if startup failed */ }
+  try {
+    fs.rmSync(CHILD_FILE, { force: true });
+  } catch {
+    /* absent if startup failed */
+  }
+  try {
+    fs.rmSync(EMPTY_CHILD_FILE, { force: true });
+  } catch {
+    /* absent if startup failed */
+  }
+  try {
+    fs.rmSync(EMPTY_DONE_FILE, { force: true });
+  } catch {
+    /* absent if startup failed */
+  }
   fs.rmSync(ROOT, { recursive: true, force: true });
   if (bridgeLog.includes("Error:")) console.error(bridgeLog.slice(-3000));
 }

@@ -78,19 +78,54 @@ const ANSWER = [
 
 const ITEMS = [
   { id: "u0", kind: "user", images: [], ts: new Date(now - 60000).toISOString(), text: "马克艾伦没有退赛么" },
-  { id: "a0", kind: "assistant", thinking: "", model: "Deepseek-V4.1-Flash · x0.11 · 1M", ts: new Date(now - 50000).toISOString(), text: ANSWER },
+  {
+    id: "a0",
+    kind: "assistant",
+    thinking: "",
+    model: "Deepseek-V4.1-Flash · x0.11 · 1M",
+    ts: new Date(now - 50000).toISOString(),
+    text: ANSWER,
+  },
 ];
 
 const mk = (id, name) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work"), file: null, owned: true, origin: "web",
-  running: false, done: true, updatedAt: now, approvals: 0, asks: 0, locked: false, preview: "",
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: true,
+  updatedAt: now,
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
 });
 const SESSIONS = [mk("s-1", "随手问横拉")];
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["s-1"], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -99,7 +134,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -128,18 +166,30 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "scratch.open") {
-      ws.send(JSON.stringify({
-        type: "scratch",
-        sessionId: "scratch-probe",
-        state: { id: "scratch-probe", running: false, paused: false, scratch: true, file: "probe.jsonl" },
-        items: ITEMS,
-        models: [{ id: "deepseek/v4-flash", name: "Deepseek-V4.1-Flash" }],
-        ctx: null,
-      }));
+      ws.send(
+        JSON.stringify({
+          type: "scratch",
+          sessionId: "scratch-probe",
+          state: { id: "scratch-probe", running: false, paused: false, scratch: true, file: "probe.jsonl" },
+          items: ITEMS,
+          models: [{ id: "deepseek/v4-flash", name: "Deepseek-V4.1-Flash" }],
+          ctx: null,
+        }),
+      );
     }
     if (msg.type === "subscribe") {
       const s = SESSIONS[0];
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: s,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage, trash: [], tunnel: TUNNEL }));
@@ -199,7 +249,9 @@ async function measure(page) {
       /** 26 列那张宽表的外壳：外壳该自己横滚，而不是把整块列表撑开 */
       wideTable: (() => {
         const el = [...list.querySelectorAll(".sc-text.md .md-table")].pop();
-        return el ? { scrollW: el.scrollWidth, clientW: el.clientWidth, right: el.getBoundingClientRect().right } : null;
+        return el
+          ? { scrollW: el.scrollWidth, clientW: el.clientWidth, right: el.getBoundingClientRect().right }
+          : null;
       })(),
       task: (() => {
         const el = list.querySelector(".sc-text.md li.task");
@@ -242,24 +294,48 @@ try {
     await sleep(250);
 
     const m = await measure(page);
-    check(`${tag} 列表没有横向溢出`, Boolean(m) && m.scrollW <= m.clientW + 1, m ? `scrollW=${m.scrollW} clientW=${m.clientW}` : "没找到 .scratch-list");
+    check(
+      `${tag} 列表没有横向溢出`,
+      Boolean(m) && m.scrollW <= m.clientW + 1,
+      m ? `scrollW=${m.scrollW} clientW=${m.clientW}` : "没找到 .scratch-list",
+    );
     if (!m) continue;
     const outside = m.rows.filter((r) => r.right > m.right + 1 || r.left < m.left - 1);
     check(`${tag} 每一行都在列表可视区里`, outside.length === 0, JSON.stringify(outside));
     check(`${tag} 长列表项真的换行了`, (m.liLines ?? 0) > 1, `这类 li 占 ${m.liLines} 行`);
-    check(`${tag} 列表项不出右边缘`, Boolean(m.li) && Number.isFinite(m.liInkRight) && m.liInkRight <= m.right + 1, `inkRight=${m.liInkRight} listRight=${m.right}`);
+    check(
+      `${tag} 列表项不出右边缘`,
+      Boolean(m.li) && Number.isFinite(m.liInkRight) && m.liInkRight <= m.right + 1,
+      `inkRight=${m.liInkRight} listRight=${m.right}`,
+    );
     check(`${tag} 带长链接的段落换行了`, (m.noteLines ?? 0) > 1, `这类 p 占 ${m.noteLines} 行`);
-    check(`${tag} 段落文字不出右边缘`, Boolean(m.note) && Number.isFinite(m.noteInkRight) && m.noteInkRight <= m.right + 1, `inkRight=${m.noteInkRight} listRight=${m.right}`);
+    check(
+      `${tag} 段落文字不出右边缘`,
+      Boolean(m.note) && Number.isFinite(m.noteInkRight) && m.noteInkRight <= m.right + 1,
+      `inkRight=${m.noteInkRight} listRight=${m.right}`,
+    );
     check(`${tag} 段落不出右边缘`, Boolean(m.note) && m.note.right <= m.right + 1, JSON.stringify(m.note));
     check(`${tag} 代码块在自己的框里横滚`, Boolean(m.pre) && m.pre.scrollW > m.pre.clientW, JSON.stringify(m.pre));
     check(`${tag} 代码块不出右边缘`, Boolean(m.pre) && m.pre.right <= m.right + 1, JSON.stringify(m.pre));
     check(`${tag} 表格不出右边缘`, Boolean(m.table) && m.table.right <= m.right + 1, JSON.stringify(m.table));
-    check(`${tag} 宽表在自己的框里横滚`, Boolean(m.wideTable) && m.wideTable.scrollW > m.wideTable.clientW + 1, JSON.stringify(m.wideTable));
-    check(`${tag} 宽表的外壳不出右边缘`, Boolean(m.wideTable) && m.wideTable.right <= m.right + 1, `wrapper=${m.wideTable?.right} listRight=${m.right}`);
+    check(
+      `${tag} 宽表在自己的框里横滚`,
+      Boolean(m.wideTable) && m.wideTable.scrollW > m.wideTable.clientW + 1,
+      JSON.stringify(m.wideTable),
+    );
+    check(
+      `${tag} 宽表的外壳不出右边缘`,
+      Boolean(m.wideTable) && m.wideTable.right <= m.right + 1,
+      `wrapper=${m.wideTable?.right} listRight=${m.right}`,
+    );
     check(`${tag} 复选框列表项不带项目符号`, m.task?.listStyle === "none", JSON.stringify(m.task));
     // 浏览器默认的 hr 是四面 inset 的 3D 槽；聊天区那条是 border:0 + 1px solid 顶边。
     // 宽度不能断言成 "1px"：`#app` 有 zoom，150% 字号下计算值是 0.667px。
-    check(`${tag} 分隔线是 1px 细线`, m.hr?.style === "solid" && m.hr.bottom === "0px" && parseFloat(m.hr.top) > 0, JSON.stringify(m.hr));
+    check(
+      `${tag} 分隔线是 1px 细线`,
+      m.hr?.style === "solid" && m.hr.bottom === "0px" && parseFloat(m.hr.top) > 0,
+      JSON.stringify(m.hr),
+    );
     await page.screenshot({ path: path.join(OUT, `scratch-${width}-${scale * 100}.png`) });
     await context.close();
   }

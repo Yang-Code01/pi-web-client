@@ -28,7 +28,10 @@ export function displayName(raw: unknown): string {
   const text = String(raw ?? "").trim();
   const m = ANGLE.exec(text);
   if (!m) return "";
-  return m[1].trim().replace(/^"(.*)"$/s, "$1").trim();
+  return m[1]
+    .trim()
+    .replace(/^"(.*)"$/s, "$1")
+    .trim();
 }
 
 /** 是不是一个能发出去的地址：先剥显示名，再比形状。 */

@@ -12,10 +12,18 @@ import path from "node:path";
 const agent = fs.mkdtempSync(path.join(os.tmpdir(), "pi-ext-names-"));
 process.env.PI_AGENT_DIR = agent;
 process.env.PI_CODING_AGENT_DIR = agent;
-fs.writeFileSync(path.join(agent, "mcp.json"), JSON.stringify({ mcpServers: { exa: { url: "https://mcp.exa.ai/mcp" }, foo_bar: { command: "npx", args: ["-y", "foo"] } } }));
+fs.writeFileSync(
+  path.join(agent, "mcp.json"),
+  JSON.stringify({
+    mcpServers: { exa: { url: "https://mcp.exa.ai/mcp" }, foo_bar: { command: "npx", args: ["-y", "foo"] } },
+  }),
+);
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pi-ext-names-cwd-"));
 fs.mkdirSync(path.join(cwd, ".pi"), { recursive: true });
-fs.writeFileSync(path.join(cwd, ".pi", "mcp.json"), JSON.stringify({ mcpServers: { "project-one": { command: "uvx", args: ["one"] } } }));
+fs.writeFileSync(
+  path.join(cwd, ".pi", "mcp.json"),
+  JSON.stringify({ mcpServers: { "project-one": { command: "uvx", args: ["one"] } } }),
+);
 
 const { mcpFilePath, mcpNameTaken } = await import("../src/extmgr.ts");
 

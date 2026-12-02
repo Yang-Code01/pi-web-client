@@ -162,7 +162,8 @@ export class Shortcuts {
         const act = Object.keys(this.keys).find((id) => this.keys[id] === combo) ?? this.macKeyAction(combo);
         if (!act) return;
         const target = ev.target as HTMLElement | null;
-        const typing = Boolean(target?.isContentEditable) || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
+        const typing =
+          Boolean(target?.isContentEditable) || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
         // A bare F-key is fine anywhere, but a typed character must never turn into a command.
         if (typing && !/^(ctrl|alt|meta)(\+|$)/.test(combo)) return;
         ev.preventDefault();
@@ -218,7 +219,9 @@ export class Shortcuts {
       el(
         "div",
         "hint",
-        tr("点右边的键钮再按下组合键。组合要带 Ctrl / Alt / Shift，F2–F10 可以单独用；浏览器自己占的键（Ctrl+W、F5…）不收。点已设好的键钮可以清除。"),
+        tr(
+          "点右边的键钮再按下组合键。组合要带 Ctrl / Alt / Shift，F2–F10 可以单独用；浏览器自己占的键（Ctrl+W、F5…）不收。点已设好的键钮可以清除。",
+        ),
       ),
     );
     const list = el("div", "keys-list");
@@ -228,7 +231,11 @@ export class Shortcuts {
         const row = el("div", "keys-row");
         row.append(el("div", "keys-name", act.label));
         const combo = this.keys[act.id];
-        const button = el("button", `keys-chip${combo ? "" : " empty"}`, this.capturing === act.id ? tr("按下组合键…") : combo ? keyLabel(combo) : tr("未设置")) as HTMLButtonElement;
+        const button = el(
+          "button",
+          `keys-chip${combo ? "" : " empty"}`,
+          this.capturing === act.id ? tr("按下组合键…") : combo ? keyLabel(combo) : tr("未设置"),
+        ) as HTMLButtonElement;
         button.onclick = () => {
           if (combo) {
             delete this.keys[act.id];

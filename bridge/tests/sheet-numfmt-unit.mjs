@@ -17,7 +17,9 @@ const eq = (code, value, want, date1904 = false) => {
   }
   if (got !== want) {
     failures++;
-    console.error(`FAIL ${JSON.stringify(code)} ← ${value}\n     要 ${JSON.stringify(want)}\n     得 ${JSON.stringify(got)}`);
+    console.error(
+      `FAIL ${JSON.stringify(code)} ← ${value}\n     要 ${JSON.stringify(want)}\n     得 ${JSON.stringify(got)}`,
+    );
   } else console.log(`ok   ${JSON.stringify(code)} ← ${value} = ${JSON.stringify(got)}`);
 };
 
@@ -25,7 +27,9 @@ const eqText = (code, text, want) => {
   const got = formatText(text, code);
   if (got !== want) {
     failures++;
-    console.error(`FAIL text ${JSON.stringify(code)} ← ${JSON.stringify(text)}：要 ${JSON.stringify(want)} 得 ${JSON.stringify(got)}`);
+    console.error(
+      `FAIL text ${JSON.stringify(code)} ← ${JSON.stringify(text)}：要 ${JSON.stringify(want)} 得 ${JSON.stringify(got)}`,
+    );
   } else console.log(`ok   text ${JSON.stringify(code)} ← ${JSON.stringify(text)} = ${JSON.stringify(got)}`);
 };
 
@@ -90,7 +94,7 @@ eq("d-mmm-yy", 45000, "15-Mar-23");
 eq("mm:ss", 0.5, "00:00");
 eq("yyyy/m/d h:mm:ss", 1, "1900/1/1 0:00:00");
 eq("上午/下午h时m分", 45000.75, "下午6时0分");
-eq("yyyy\"年\"m\"月\"d\"日\"", 45000, "2023年3月15日");
+eq('yyyy"年"m"月"d"日"', 45000, "2023年3月15日");
 
 // 1904 日期系统
 eq("yyyy-mm-dd", 1, "1904-01-02", true);
@@ -113,7 +117,13 @@ eq("0.00", -0.0001, "0.00");
 eq("0", -0.5, "-1"); // half-up：-0.5 远离 0 是 -1
 
 // 判定
-for (const [code, want] of [["yyyy-mm-dd", true], ["hh:mm", true], ["0.00", false], ["0%", false], ['"$"#,##0', false]]) {
+for (const [code, want] of [
+  ["yyyy-mm-dd", true],
+  ["hh:mm", true],
+  ["0.00", false],
+  ["0%", false],
+  ['"$"#,##0', false],
+]) {
   const got = isDateCode(code);
   if (got !== want) {
     failures++;

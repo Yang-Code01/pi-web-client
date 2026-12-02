@@ -42,7 +42,15 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const CWD = "C:/ai/library/performance/library";
 const SESSION = {
   id: "probe-sess",
@@ -68,12 +76,25 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   if (url.pathname === "/api/dirs") {
     res.writeHead(200, { "content-type": "application/json" });
@@ -114,7 +135,8 @@ wss.on("connection", (ws) => {
     if (msg.type !== "term.data") log("client →", msg.type, msg.admin === undefined ? "" : `admin=${msg.admin}`);
     if (msg.type === "term.open") {
       seen.push(msg);
-      if (msg.admin) send({ type: "term.opened", id: "tadmin", shell: "powershell.exe", cwd: String(msg.cwd ?? ""), admin: true });
+      if (msg.admin)
+        send({ type: "term.opened", id: "tadmin", shell: "powershell.exe", cwd: String(msg.cwd ?? ""), admin: true });
       else send({ type: "term.opened", id: "tprobe", shell: "powershell.exe", cwd: String(msg.cwd ?? "") });
       return;
     }
@@ -124,12 +146,28 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      send({ type: "session", sessionId: SESSION.id, state: SESSION, items: [{ kind: "user", id: "u1", text: "开个管理员终端。" }], approvals: [], asks: [], budget: null });
+      send({
+        type: "session",
+        sessionId: SESSION.id,
+        state: SESSION,
+        items: [{ kind: "user", id: "u1", text: "开个管理员终端。" }],
+        approvals: [],
+        asks: [],
+        budget: null,
+      });
     }
   });
   send({
     type: "hello",
-    me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+    me: {
+      version: "probe",
+      pi: "probe",
+      public: false,
+      tunnel: TUNNEL,
+      pushKey: null,
+      pushCount: 0,
+      sessionsRoot: "probe",
+    },
     sessions: [SESSION],
     manage: { pin: [], order: [], archived: [] },
     trash: [],
@@ -140,9 +178,20 @@ wss.on("connection", (ws) => {
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
-
 const push = (msg) => sock && sock.readyState === 1 && sock.send(JSON.stringify(msg));
-const aiOpened = (id, command) => ({ type: "term.opened", id, shell: "pwsh", cwd: CWD, ai: true, owner: SESSION.id, command, running: true, exitCode: null, startedAt: Date.now(), endedAt: null });
+const aiOpened = (id, command) => ({
+  type: "term.opened",
+  id,
+  shell: "pwsh",
+  cwd: CWD,
+  ai: true,
+  owner: SESSION.id,
+  command,
+  running: true,
+  exitCode: null,
+  startedAt: Date.now(),
+  endedAt: null,
+});
 
 let browser;
 try {
@@ -154,14 +203,28 @@ try {
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
   await page.locator(".session-card").first().click();
-  await until(async () => (await page.locator(".topbar .title").innerText()).includes("AI终端探针"), 6000, "session opened");
+  await until(
+    async () => (await page.locator(".topbar .title").innerText()).includes("AI终端探针"),
+    6000,
+    "session opened",
+  );
   const termBtn = page.locator('[data-act="terminal"]').first();
   await until(async () => termBtn.isVisible(), 6000, "terminal button");
 
   // 1. dock 收着：AI 开命令，dock 不弹出来，按钮挂计数。
   push(aiOpened("tai1", "npm run build"));
-  await until(async () => (await termBtn.getAttribute("data-ai-running")) === "1", 4000, "AI count on the terminal button");
-  assert(!(await page.locator(".term-dock").isVisible().catch(() => false)), "AI tab must not pop the dock open");
+  await until(
+    async () => (await termBtn.getAttribute("data-ai-running")) === "1",
+    4000,
+    "AI count on the terminal button",
+  );
+  assert(
+    !(await page
+      .locator(".term-dock")
+      .isVisible()
+      .catch(() => false)),
+    "AI tab must not pop the dock open",
+  );
   assert((await termBtn.locator(".term-ai-count").innerText()).includes("AI 1"), "button badge reads AI 1");
   await page.screenshot({ path: path.join(OUT, "1-collapsed.png") });
 
@@ -175,7 +238,11 @@ try {
   const userTab = dock.locator(".term-tab:not(.term-tab-ai)").first();
   await userTab.click();
   await until(async () => (await userTab.getAttribute("class")).includes("on"), 4000, "user tab active");
-  await page.locator(".term-dock .xterm-helper-textarea:visible").first().focus().catch(() => {});
+  await page
+    .locator(".term-dock .xterm-helper-textarea:visible")
+    .first()
+    .focus()
+    .catch(() => {});
   push(aiOpened("tai2", "ping -n 30 127.0.0.1"));
   await until(async () => (await dock.locator(".term-tab.term-tab-ai").count()) === 2, 4000, "second AI tab");
   await sleep(300);
@@ -199,13 +266,25 @@ try {
 
   // 4. bridge 收掉旧标签：页面跟着删。
   push({ type: "term.gone", id: "tai1" });
-  await until(async () => (await dock.locator(".term-tab.term-tab-ai").count()) === 1, 4000, "term.gone removes the tab");
+  await until(
+    async () => (await dock.locator(".term-tab.term-tab-ai").count()) === 1,
+    4000,
+    "term.gone removes the tab",
+  );
 
   // 5. 工具卡「在终端里看」：dock 收着、用户标签在前台；点了才弹出来并切到那个 AI 标签（按 command 找）。
   await userTab.click();
   await page.locator(".term-dock .min-btn").click();
   await until(async () => !(await dock.isVisible()), 4000, "dock minimized");
-  push({ type: "tool", sessionId: SESSION.id, phase: "start", toolCallId: "call-term-1", name: "term_run", args: { command: "ping -n 30 127.0.0.1" }, summary: "ping -n 30 127.0.0.1" });
+  push({
+    type: "tool",
+    sessionId: SESSION.id,
+    phase: "start",
+    toolCallId: "call-term-1",
+    name: "term_run",
+    args: { command: "ping -n 30 127.0.0.1" },
+    summary: "ping -n 30 127.0.0.1",
+  });
   const go = page.locator(".tool .tool-term").first();
   await until(async () => (await go.count()) === 1, 4000, "在终端里看 button on the tool card");
   await page.evaluate(() => document.querySelectorAll("details.ops").forEach((d) => (d.open = true)));

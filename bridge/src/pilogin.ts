@@ -42,7 +42,8 @@ async function runtime(cli: string): Promise<any> {
 export async function listProviders(cli: string): Promise<ProviderAuthView[]> {
   const rt = await runtime(cli);
   const stored = new Map<string, "api_key" | "oauth">();
-  for (const c of (await rt.listCredentials()) as { providerId: string; type: "api_key" | "oauth" }[]) stored.set(c.providerId, c.type);
+  for (const c of (await rt.listCredentials()) as { providerId: string; type: "api_key" | "oauth" }[])
+    stored.set(c.providerId, c.type);
   const out: ProviderAuthView[] = [];
   for (const p of rt.getProviders() as any[]) {
     const methods: ProviderAuthView["methods"] = [];
@@ -87,13 +88,24 @@ const runs = new Map<string, LoginRun>();
  * Start `pi /login <provider>` with method `type`. Resolves when pi has stored the credential (or
  * rejects with the provider's error / "cancelled"). Prompts and events go out through `io.send`.
  */
-export async function login(cli: string, provider: string, type: "api_key" | "oauth", io: LoginIo): Promise<{ loginId: string; done: Promise<void> }> {
+export async function login(
+  cli: string,
+  provider: string,
+  type: "api_key" | "oauth",
+  io: LoginIo,
+): Promise<{ loginId: string; done: Promise<void> }> {
   const rt = await runtime(cli);
   const p = (rt.getProviders() as any[]).find((x) => x.id === provider);
   if (!p) throw new Error(`pi 不认识这个 provider：${provider}`);
-  if (type === "api_key" && !p.auth?.apiKey?.login) throw new Error(`${p.name} 没有 API key 登录（只能用环境变量等方式）`);
+  if (type === "api_key" && !p.auth?.apiKey?.login)
+    throw new Error(`${p.name} 没有 API key 登录（只能用环境变量等方式）`);
   if (type === "oauth" && !p.auth?.oauth) throw new Error(`${p.name} 不支持 OAuth 登录`);
-  const run: LoginRun = { id: `login_${crypto.randomUUID().slice(0, 8)}`, provider, abort: new AbortController(), prompts: new Map() };
+  const run: LoginRun = {
+    id: `login_${crypto.randomUUID().slice(0, 8)}`,
+    provider,
+    abort: new AbortController(),
+    prompts: new Map(),
+  };
   runs.set(run.id, run);
   // Same device id the terminal's /login sends (some providers want it).
   const { SettingsManager } = await piModule(cli, "core/settings-manager.js");
@@ -127,7 +139,13 @@ export async function login(cli: string, provider: string, type: "api_key" | "oa
                   type: prompt.type,
                   message: String(prompt.message ?? ""),
                   placeholder: prompt.placeholder ?? null,
-                  options: Array.isArray(prompt.options) ? prompt.options.map((o: any) => ({ id: String(o.id), label: String(o.label ?? o.id), description: o.description ?? null })) : null,
+                  options: Array.isArray(prompt.options)
+                    ? prompt.options.map((o: any) => ({
+                        id: String(o.id),
+                        label: String(o.label ?? o.id),
+                        description: o.description ?? null,
+                      }))
+                    : null,
                 },
               });
             }),

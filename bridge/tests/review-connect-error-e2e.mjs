@@ -66,7 +66,7 @@ fs.writeFileSync(
   [
     "const args = process.argv.slice(2);",
     'if (args.includes("preview")) {',
-    '  const n = Number(process.env.FAKE_OCR_FILE_COUNT || 1);',
+    "  const n = Number(process.env.FAKE_OCR_FILE_COUNT || 1);",
     '  const files = Array.from({ length: n }, (_, i) => ({ path: `f${i}.txt`, status: "modified", insertions: 1, deletions: 0 }));',
     '  process.stdout.write(JSON.stringify({ mode: "workspace", files, excluded_files: [] }));',
     '} else if (args.includes("rule")) {',

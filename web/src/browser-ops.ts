@@ -277,7 +277,19 @@ const COMMAND_WRAPPERS = new Set([
 const BROWSER_CLIS = new Set(["agent-browser", "browser-use"]);
 
 /** 命令行工具的管理子命令：装包、查版本、自检，不算操作浏览器。 */
-const CLI_ADMIN = new Set(["install", "uninstall", "doctor", "help", "upgrade", "update", "setup", "init", "completion", "version", "config"]);
+const CLI_ADMIN = new Set([
+  "install",
+  "uninstall",
+  "doctor",
+  "help",
+  "upgrade",
+  "update",
+  "setup",
+  "init",
+  "completion",
+  "version",
+  "config",
+]);
 
 /** 命令行跑测试 / 跑工具（不是「写脚本再跑」，没有源码可读）。 */
 const RUNNERS: readonly [RegExp, string][] = [
@@ -295,7 +307,8 @@ const BROWSER_AUTOMATION_FLAG = /(?:--headless|--remote-debugging-port|--app=|--
 /** 连 CDP 端点：`curl 127.0.0.1:9222/json/version`。 */
 const CDP_ENDPOINT = /(?:127\.0\.0\.1|localhost):(\d{2,5})\/(?:json|devtools)/i;
 /** 脚本里直接发 CDP 命令：`Page.navigate`、`Runtime.evaluate`、`Input.dispatchMouseEvent`。 */
-const CDP_METHOD = /["'`](?:Page\.navigate|Page\.captureScreenshot|Runtime\.evaluate|Input\.dispatch\w+|Target\.createTarget)["'`]/;
+const CDP_METHOD =
+  /["'`](?:Page\.navigate|Page\.captureScreenshot|Runtime\.evaluate|Input\.dispatch\w+|Target\.createTarget)["'`]/;
 
 interface ScriptSource {
   /** 归一化后的绝对路径（反斜杠 → `/`）。 */
@@ -424,8 +437,19 @@ function cardsFrom(
     // D330：桥亲眼看到浏览器被拉起 / 被连上了，就不用猜命令是怎么写的。
     if (!label && !scripted && item.browser) scripted = evidenceCall(item);
     if (!label && !scripted) continue;
-    const next = card(item, intent, thresholds, now, subagent, outputAt[item.toolCallId], scripted, label ?? item.name, label !== null);
-    if (next.stepSource === "call" && isRunning(next) && repeatsPrevious(next, cards, thresholds.loopCount)) next.looping = true;
+    const next = card(
+      item,
+      intent,
+      thresholds,
+      now,
+      subagent,
+      outputAt[item.toolCallId],
+      scripted,
+      label ?? item.name,
+      label !== null,
+    );
+    if (next.stepSource === "call" && isRunning(next) && repeatsPrevious(next, cards, thresholds.loopCount))
+      next.looping = true;
     cards.push(next);
   }
   return cards;
@@ -485,7 +509,8 @@ function readScript(item: ToolItem): { path: string; base: string; content: stri
   const path = bag.path ?? bag.file_path ?? bag.filePath;
   if (typeof path !== "string" || !SCRIPT_FILE.test(path.trim()) || !item.result.trim()) return null;
   // 只读了一段（offset / limit，或者太长被截断）：不是整份源码，别拿它盖掉前面写过的那份。
-  if (bag.offset !== undefined || bag.limit !== undefined || /Use offset=\d+ to continue/.test(item.result)) return null;
+  if (bag.offset !== undefined || bag.limit !== undefined || /Use offset=\d+ to continue/.test(item.result))
+    return null;
   const key = normPath(path);
   return { path: key, base: baseName(key), content: item.result };
 }
@@ -665,7 +690,10 @@ function unwrap(words: string[]): string[] {
       continue;
     }
     const sub = tokens[1]?.toLowerCase();
-    if (["uv", "poetry", "pipenv", "pnpm", "yarn", "pdm", "hatch", "rye"].includes(program) && (sub === "run" || sub === "exec" || sub === "dlx")) {
+    if (
+      ["uv", "poetry", "pipenv", "pnpm", "yarn", "pdm", "hatch", "rye"].includes(program) &&
+      (sub === "run" || sub === "exec" || sub === "dlx")
+    ) {
       let i = 2;
       while (i < tokens.length && tokens[i].startsWith("-")) i += 1;
       tokens = tokens.slice(i);
@@ -681,7 +709,9 @@ function unwrap(words: string[]): string[] {
 
 /** `/c/Python/python.exe` → `python`。 */
 function programOf(token: string): string {
-  return baseName(token).toLowerCase().replace(/\.(?:exe|cmd|bat)$/, "");
+  return baseName(token)
+    .toLowerCase()
+    .replace(/\.(?:exe|cmd|bat)$/, "");
 }
 
 /**
@@ -692,7 +722,11 @@ function programOf(token: string): string {
  * 执行器跑的片段（`bash e2e.sh W TC-01.py`，D329）。看不到脚本时，再看命令本身：跑测试、
  * 连 CDP、起浏览器、浏览器命令行、内联驱动代码，最后是用户配的命令关键词。
  */
-function scriptedCall(item: ToolItem, scripts: Map<string, ScriptSource>, keywords: readonly string[]): Scripted | null {
+function scriptedCall(
+  item: ToolItem,
+  scripts: Map<string, ScriptSource>,
+  keywords: readonly string[],
+): Scripted | null {
   if (!SHELL_TOOLS.has(lastSegment(item.name).toLowerCase())) return null;
   const command = commandOf(item);
   const runs = shellRuns(command);
@@ -701,7 +735,8 @@ function scriptedCall(item: ToolItem, scripts: Map<string, ScriptSource>, keywor
   const entries: { ref: string; source: ScriptSource | null }[] = [];
   for (const ref of runs.direct) {
     const source = findScript([ref], scripts);
-    if (source && (drivesBrowser(source.content, 2) || importsBrowserScript(source.content, scripts))) entries.push({ ref, source });
+    if (source && (drivesBrowser(source.content, 2) || importsBrowserScript(source.content, scripts)))
+      entries.push({ ref, source });
   }
   for (const ref of runs.args) {
     const source = findScript([ref], scripts);
@@ -720,14 +755,22 @@ function scriptedCall(item: ToolItem, scripts: Map<string, ScriptSource>, keywor
   if (MARKER_LINE.test(outputOf(item))) {
     const names = [...runs.direct, ...runs.args].map(baseName);
     const target = names[0] ?? collapse(withoutHeredocBodies(command)).slice(0, 80);
-    return { script: names.length ? [...new Set(names)].join(", ") : null, steps: target ? [{ kind: "run", target }] : [], headed: null };
+    return {
+      script: names.length ? [...new Set(names)].join(", ") : null,
+      steps: target ? [{ kind: "run", target }] : [],
+      headed: null,
+    };
   }
 
   // 源码看不全（启动器 import 了没读过的执行器、片段是用 python / sed 改出来的）时，看它跑出来的东西：
   // 跑了脚本、输出里至少两条动作 / 断言，而且有浏览器的痕迹（存了截图 / 录像、提到浏览器）。
   if (runs.direct.length && reportsBrowserRun(outputOf(item))) {
     const names = [...runs.direct, ...runs.args].map(baseName);
-    return { script: [...new Set(names)].join(", "), steps: names.map((name) => ({ kind: "run" as const, target: name })), headed: null };
+    return {
+      script: [...new Set(names)].join(", "),
+      steps: names.map((name) => ({ kind: "run" as const, target: name })),
+      headed: null,
+    };
   }
 
   // 只看命令本身，不看 heredoc 正文：提交说明、DECISIONS.md 里写到 `--remote-debugging-port` 不等于在起浏览器。
@@ -798,7 +841,9 @@ function inlineDrives(command: string, programs: string[]): boolean {
   // `python - <<EOF` 里读文件、`replace`、再写回去：是在改脚本，内容里的 playwright 调用只是被替换的文字。
   const editing = /\.replace\s*\(/.test(command) && /\.write(?:_text)?\s*\(/.test(command);
   if (python && !editing && PY_DRIVER_CALL.test(command)) return true;
-  return programs.some((program) => !program.startsWith("py")) && (mentionsDriver(command) || DRIVER_CALL.test(command));
+  return (
+    programs.some((program) => !program.startsWith("py")) && (mentionsDriver(command) || DRIVER_CALL.test(command))
+  );
 }
 
 function isCliAdmin(args: string[]): boolean {
@@ -906,7 +951,8 @@ function agentBrowserStep(command: { name: string; args: string[] }): BrowserOpS
   const def = AB_COMMANDS[command.name];
   const [first, second] = command.args;
   const short = (text: string | undefined, max: number) => (text ? collapse(text).slice(0, max) : undefined);
-  if (!def || def.kind === "call") return { kind: "call", name: command.name, target: short(command.args.join(" "), 60) || undefined };
+  if (!def || def.kind === "call")
+    return { kind: "call", name: command.name, target: short(command.args.join(" "), 60) || undefined };
   switch (def.kind) {
     case "nav":
     case "click":
@@ -990,9 +1036,54 @@ export function markKeyword(item: ToolItem): string | null {
 }
 
 const GENERIC_PROGRAMS = new Set([
-  "cd", "echo", "printf", "ls", "cat", "grep", "rg", "sed", "awk", "head", "tail", "rm", "mkdir", "cp", "mv", "touch",
-  "git", "gh", "npm", "pnpm", "yarn", "set", "export", "sleep", "true", "false", "test", "find", "curl", "wget", "tee", "xargs",
-  "sort", "uniq", "wc", "cut", "tr", "date", "which", "where", "type", "pwd", "source", "exit", "wait", "kill", "chmod", "diff",
+  "cd",
+  "echo",
+  "printf",
+  "ls",
+  "cat",
+  "grep",
+  "rg",
+  "sed",
+  "awk",
+  "head",
+  "tail",
+  "rm",
+  "mkdir",
+  "cp",
+  "mv",
+  "touch",
+  "git",
+  "gh",
+  "npm",
+  "pnpm",
+  "yarn",
+  "set",
+  "export",
+  "sleep",
+  "true",
+  "false",
+  "test",
+  "find",
+  "curl",
+  "wget",
+  "tee",
+  "xargs",
+  "sort",
+  "uniq",
+  "wc",
+  "cut",
+  "tr",
+  "date",
+  "which",
+  "where",
+  "type",
+  "pwd",
+  "source",
+  "exit",
+  "wait",
+  "kill",
+  "chmod",
+  "diff",
 ]);
 
 function commandOf(item: ToolItem): string {
@@ -1041,7 +1132,10 @@ function normPath(path: string): string {
  * `cp cases/TC-01.py cases_zh/TC-01_zh.py`：源文件已经见过，副本就按同一份源码记下（后来的小改动不跟）。
  * 不记的话，复制一份再跑就认不出是浏览器脚本了。
  */
-function copiedScripts(command: string, scripts: Map<string, ScriptSource>): { path: string; base: string; content: string }[] {
+function copiedScripts(
+  command: string,
+  scripts: Map<string, ScriptSource>,
+): { path: string; base: string; content: string }[] {
   const out: { path: string; base: string; content: string }[] = [];
   if (!command) return out;
   for (const words of simpleCommands(command)) {
@@ -1086,10 +1180,11 @@ function reportsBrowserRun(output: string): boolean {
   return steps.some((step) => step.kind === "file") || BROWSER_OUTPUT.test(output);
 }
 
-const BROWSER_OUTPUT = /\b(?:chrom(?:e|ium)|playwright|puppeteer|selenium|webdriver|headless|devtools|cdp|browser|screenshot)\b/i;
+const BROWSER_OUTPUT =
+  /\b(?:chrom(?:e|ium)|playwright|puppeteer|selenium|webdriver|headless|devtools|cdp|browser|screenshot)\b/i;
 
 function outputOf(item: ToolItem): string {
-  return (item.status === "running" ? item.partialResult ?? item.result : item.result) ?? "";
+  return (item.status === "running" ? (item.partialResult ?? item.result) : item.result) ?? "";
 }
 
 function baseName(path: string): string {
@@ -1122,8 +1217,8 @@ function card(
 ): BrowserOpCard {
   const startedAt = item.ts ? Date.parse(item.ts) : now;
   const running = item.status === "running";
-  const measured = running ? Math.max(0, now - startedAt) : item.durationMs ?? null;
-  const output = (running ? item.partialResult ?? item.result : item.result) ?? "";
+  const measured = running ? Math.max(0, now - startedAt) : (item.durationMs ?? null);
+  const output = (running ? (item.partialResult ?? item.result) : item.result) ?? "";
   // shell 跑的脚本：脚本自己在输出里报了做了什么，就以输出为准；输出里认不出东西（还没开跑、执行器不报）才用源码猜的。
   const reported = direct ? [] : outputSteps(output);
   const fromOutput = reported.some((step) => step.kind !== "run");
@@ -1177,7 +1272,8 @@ const OUT_FAIL = /^(?:\[?(?:NG|FAIL(?:ED)?|ERROR)\]?|not ok\s+\d+(?:\s+-)?|✗|�
 const OUT_VERDICT = /^=>\s*(OK|PASS(?:ED)?|NG|FAIL(?:ED)?|ERROR)\b\s*(.*)$/i;
 const OUT_VALUE = /^(?:data|db|value|read|got)\s*[:：]\s*(.+)$/i;
 const OUT_NOTE = /^(?:note|info)\s*[:：]\s*(.+)$/i;
-const OUT_FILE = /^(?:video|shot|screenshot|saved?|wrote|录像|截图)\s*[:：]?\s+(\S.*\.(?:png|jpe?g|webp|gif|mp4|webm|pdf))$/i;
+const OUT_FILE =
+  /^(?:video|shot|screenshot|saved?|wrote|录像|截图)\s*[:：]?\s+(\S.*\.(?:png|jpe?g|webp|gif|mp4|webm|pdf))$/i;
 
 function outputStep(line: string): BrowserOpStep | null {
   if (!line) return null;
@@ -1245,7 +1341,10 @@ function markerStep(verb: string, text: string): BrowserOpStep | null {
     case "note":
       return { kind: "print", target: clip(text) };
     case "launch":
-      return { kind: "launch", target: /headless/i.test(text) ? "headless" : /headed/i.test(text) ? "headed" : undefined };
+      return {
+        kind: "launch",
+        target: /headless/i.test(text) ? "headless" : /headed/i.test(text) ? "headed" : undefined,
+      };
     default:
       return { kind: "act", target: clip(`${verb} ${text}`) };
   }
@@ -1256,7 +1355,9 @@ function checkStep(ok: boolean, text: string): BrowserOpStep {
   const cut = /\s{2,}(?=actual\s*=|expected\s*=|got\s*=)/i.exec(text);
   const label = cut ? text.slice(0, cut.index) : text;
   const detail = cut ? collapse(text.slice(cut.index)) : "";
-  return ok || !detail ? { kind: "check", ok, target: clip(label) } : { kind: "check", ok, target: clip(label), name: clip(detail) };
+  return ok || !detail
+    ? { kind: "check", ok, target: clip(label) }
+    : { kind: "check", ok, target: clip(label), name: clip(detail) };
 }
 
 function clip(text: string, max = 160): string {
@@ -1457,7 +1558,8 @@ function parseScriptSteps(source: string, headed: boolean | null): BrowserOpStep
   const selectors = new Map<string, string>();
   for (const raw of source.split("\n")) {
     const line = raw.trim();
-    if (!line || line.startsWith("//") || line.startsWith("/*") || line.startsWith("*") || line.startsWith("#")) continue;
+    if (!line || line.startsWith("//") || line.startsWith("/*") || line.startsWith("*") || line.startsWith("#"))
+      continue;
     const bind = /^(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=\s*(.+)$/.exec(line);
     if (bind) {
       const selector = selectorIn(bind[2]);
@@ -1466,7 +1568,9 @@ function parseScriptSteps(source: string, headed: boolean | null): BrowserOpStep
     const log = /^(?:console\.log|print)\s*\(\s*f?(['"`])([\s\S]*?)\1/.exec(line);
     if (log) steps.push({ kind: "print", target: collapse(log[2]).slice(0, 80) });
     // 自家执行器的旁白函数（`step('手順1：…')`、`test.step('…')`）：真动作多半封装在帮手函数里，这句话才说得清在做什么。
-    const narrate = /^(?:await\s+)?(?:test\.)?(?:step|narrate|section|describe)\s*\(\s*f?(['"`])([\s\S]*?)\1/.exec(line);
+    const narrate = /^(?:await\s+)?(?:test\.)?(?:step|narrate|section|describe)\s*\(\s*f?(['"`])([\s\S]*?)\1/.exec(
+      line,
+    );
     if (narrate) steps.push({ kind: "act", target: collapse(narrate[2]).slice(0, 120) });
     for (const match of line.matchAll(SCRIPT_ACTION)) {
       const action = SNAKE_ACTION[match[1]] ?? match[1];
@@ -1535,9 +1639,12 @@ function receiverOf(before: string): string {
 
 /** 这一行里的选择器：`locator('#kw')` / `waitForSelector('#kw')` / `$('#kw')`。 */
 function selectorIn(text: string): string {
-  const role = /(?:get_by_|getBy)\w+\(\s*(['"`])([^'"`]+)\1(?:\s*,\s*\{?\s*name\s*[=:]\s*(['"`])([^'"`]+)\3)?/.exec(text);
+  const role = /(?:get_by_|getBy)\w+\(\s*(['"`])([^'"`]+)\1(?:\s*,\s*\{?\s*name\s*[=:]\s*(['"`])([^'"`]+)\3)?/.exec(
+    text,
+  );
   if (role) return collapse(role[4] ? `${role[2]} "${role[4]}"` : role[2]).slice(0, 60);
-  const match = /(?:locator|waitForSelector|wait_for_selector|querySelector|query_selector|\$)\(\s*(['"`])([^'"`]+)\1/.exec(text);
+  const match =
+    /(?:locator|waitForSelector|wait_for_selector|querySelector|query_selector|\$)\(\s*(['"`])([^'"`]+)\1/.exec(text);
   return match ? collapse(match[2]).slice(0, 60) : "";
 }
 
@@ -1611,7 +1718,18 @@ export function foldedSteps(steps: BrowserOpStep[]): BrowserOpStep[] {
 }
 
 /** 折叠行认作「操作」的类型。`launch` / `tab` 不进来：「启动浏览器」「切换标签」每支脚本都写。 */
-const FOLDED_OPS: readonly BrowserOpStepKind[] = ["nav", "click", "input", "js", "cdp", "scroll", "run", "call", "raw", "act"];
+const FOLDED_OPS: readonly BrowserOpStepKind[] = [
+  "nav",
+  "click",
+  "input",
+  "js",
+  "cdp",
+  "scroll",
+  "run",
+  "call",
+  "raw",
+  "act",
+];
 
 /** 兜底时也不要的：旁白与等待不是「做了什么」。 */
 const FOLDED_NOISE: readonly BrowserOpStepKind[] = ["print", "wait"];
@@ -1637,7 +1755,9 @@ function targetOf(kind: BrowserOpStepKind, argsRaw: string): string | undefined 
     return collapse(literal ?? argsRaw).slice(0, 80) || undefined;
   }
   // click：有字符串（选择器 / 文字）就用它，否则用坐标原样。
-  const target = collapse(literal ?? argsRaw).replace(/^[\(\[\{]|[\]\)\}]$/g, "").trim();
+  const target = collapse(literal ?? argsRaw)
+    .replace(/^[\(\[\{]|[\]\)\}]$/g, "")
+    .trim();
   return target.slice(0, 80) || undefined;
 }
 

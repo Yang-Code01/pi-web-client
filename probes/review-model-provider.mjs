@@ -59,14 +59,46 @@ const SESSION = {
   thinkingLevel: "high",
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const OCR = { installed: true, version: "1.14.2", tooOld: false };
 /** 与真机 models.json 同序：wb2api（远端）在前，wb2_mac（本机）在后，同名 id 两边都有。 */
 const MODELS = [
-  { id: "cn:deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash（x0.11）", provider: "wb2api", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
-  { id: "cn:glm-5.4", name: "GLM-5.4（x0.69）", provider: "wb2api", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
-  { id: "cn:deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash（x0.11）", provider: "wb2_mac", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
-  { id: "cn:glm-5.4", name: "GLM-5.4（x0.69）", provider: "wb2_mac", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
+  {
+    id: "cn:deepseek-v4.1-flash",
+    name: "DeepSeek-V4.1-Flash（x0.11）",
+    provider: "wb2api",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
+  {
+    id: "cn:glm-5.4",
+    name: "GLM-5.4（x0.69）",
+    provider: "wb2api",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
+  {
+    id: "cn:deepseek-v4.1-flash",
+    name: "DeepSeek-V4.1-Flash（x0.11）",
+    provider: "wb2_mac",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
+  {
+    id: "cn:glm-5.4",
+    name: "GLM-5.4（x0.69）",
+    provider: "wb2_mac",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
 ];
 
 /** 面板的「评什么」：不选 PR，就是工作区改动 —— 否则「开始评审」是灰的，跑不到 review.run 那一步。 */
@@ -89,7 +121,10 @@ const server = http.createServer((req, res) => {
   // 登录 / 身份这几条必须自己答：落到静态兜底会给页面一份 HTML，启动就停在登录页。
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -99,7 +134,13 @@ const server = http.createServer((req, res) => {
   let file = path.join(DIST, decodeURIComponent(url.pathname));
   if (url.pathname === "/" || !path.extname(file)) file = path.join(DIST, "index.html");
   const inside = path.relative(DIST, file);
-  if (!inside || inside.startsWith("..") || path.isAbsolute(inside) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  if (
+    !inside ||
+    inside.startsWith("..") ||
+    path.isAbsolute(inside) ||
+    !fs.existsSync(file) ||
+    fs.statSync(file).isDirectory()
+  ) {
     res.writeHead(404).end("nope");
     return;
   }
@@ -131,7 +172,15 @@ server.on("upgrade", (req, socket, head) => {
         send({ type: "review.ocr", ocr: OCR });
         send({ type: "review.pinned", pinned: "" });
         send({ type: "review.prs", dir: CWD, sessionId: SID, asked: CWD, prs: [], open: 0, error: "" });
-        send({ type: "review.state", dir: CWD, sessionId: SID, state: { repo: CWD, runs: [], marks: {}, pick: WORKSPACE_PICK }, progresses: [], cap: 2, pinned: "" });
+        send({
+          type: "review.state",
+          dir: CWD,
+          sessionId: SID,
+          state: { repo: CWD, runs: [], marks: {}, pick: WORKSPACE_PICK },
+          progresses: [],
+          cap: 2,
+          pinned: "",
+        });
       }
     });
     send({
@@ -174,8 +223,14 @@ try {
   // 面板会自愈重画，元素会被换掉：直接派发 click，别等 Playwright 的 stability。
   await page.evaluate(() => document.querySelector(".rv-model").click());
   await page.locator(".model-sheet").waitFor({ timeout: 10000 });
-  const marks = await page.locator(".model-sheet .pm-row.on").evaluateAll((els) => els.map((e) => e.dataset?.provider ?? ""));
-  check("打开弹层时只有一行标「使用中」，而且是 wb2_mac", marks.length === 1 && marks[0] === "wb2_mac", `标中的行：${JSON.stringify(marks)}`);
+  const marks = await page
+    .locator(".model-sheet .pm-row.on")
+    .evaluateAll((els) => els.map((e) => e.dataset?.provider ?? ""));
+  check(
+    "打开弹层时只有一行标「使用中」，而且是 wb2_mac",
+    marks.length === 1 && marks[0] === "wb2_mac",
+    `标中的行：${JSON.stringify(marks)}`,
+  );
 
   // 分组只是视觉块（行不是 .pm-group 的后代）：同名 id 的第 2 次出现就是 wb2_mac 那一行。
   const row = page.locator('.model-sheet .pm-row[data-id="cn:glm-5.4"]').nth(1);
@@ -183,7 +238,10 @@ try {
   check("那一行确实属于 wb2_mac", (await row.getAttribute("data-provider")) === "wb2_mac");
   await row.evaluate((el) => el.click());
   await sleep(150);
-  await page.locator(".pm-foot-actions .btn.primary").first().evaluate((el) => el.click());
+  await page
+    .locator(".pm-foot-actions .btn.primary")
+    .first()
+    .evaluate((el) => el.click());
   await sleep(500);
   const t1 = await title();
   check("挑 wb2_mac 的 GLM-5.4 并确认后，面板记的仍是 wb2_mac", t1 === "wb2_mac/cn:glm-5.4", `chip title = ${t1}`);
@@ -213,10 +271,17 @@ try {
   await chatRow.first().waitFor({ timeout: 10000 });
   await chatRow.first().evaluate((el) => el.click());
   await sleep(150);
-  await page.locator(".pm-foot-actions .btn.primary").first().evaluate((el) => el.click());
+  await page
+    .locator(".pm-foot-actions .btn.primary")
+    .first()
+    .evaluate((el) => el.click());
   await sleep(500);
   const sent1 = seen.setModel.at(-1);
-  check("对话切模型也按 provider/id 走（wb2_mac）", !!sent1 && sent1.provider === "wb2_mac", `setModel = ${JSON.stringify(sent1)}`);
+  check(
+    "对话切模型也按 provider/id 走（wb2_mac）",
+    !!sent1 && sent1.provider === "wb2_mac",
+    `setModel = ${JSON.stringify(sent1)}`,
+  );
 
   // ---- 会话没报 provider（老桥 / 从没报过）时：换来源仍然必须算一次切换 ----------
   // 那时弹层的起点按目录里同 id 的第一行（wb2api）认 —— 点 wb2_mac 那一行要真的能切过去，
@@ -229,7 +294,11 @@ try {
   await chip2.waitFor({ timeout: 20000 });
   await sleep(400);
   const before = await chip2.getAttribute("title");
-  check("不知道来源时，面板按目录第一行（wb2api）起手", before === "wb2api/cn:deepseek-v4.1-flash", `chip title = ${before}`);
+  check(
+    "不知道来源时，面板按目录第一行（wb2api）起手",
+    before === "wb2api/cn:deepseek-v4.1-flash",
+    `chip title = ${before}`,
+  );
 
   await page.evaluate(() => document.querySelector(".rv-model").click());
   await page.locator(".model-sheet").waitFor({ timeout: 10000 });
@@ -244,7 +313,10 @@ try {
     .innerText()
     .catch(() => "");
   check("点另一来源的同名模型会显示「待切换」", /待切换/.test(dirtyTag), `实际「${dirtyTag}」`);
-  await page.locator(".pm-foot-actions .btn.primary").first().evaluate((el) => el.click());
+  await page
+    .locator(".pm-foot-actions .btn.primary")
+    .first()
+    .evaluate((el) => el.click());
   await sleep(500);
   const after = await chip2.getAttribute("title");
   check("不知道来源时，换来源仍然切得过去", after === "wb2_mac/cn:deepseek-v4.1-flash", `chip title = ${after}`);
@@ -259,8 +331,14 @@ try {
   await sleep(400);
   await page.evaluate(() => document.querySelector(".model-chip")?.click());
   await page.locator(".model-sheet").waitFor({ timeout: 10000 });
-  const legacyMarks = await page.locator(".model-sheet .pm-row.on").evaluateAll((els) => els.map((e) => e.dataset?.provider ?? ""));
-  check("来源不在目录里时，按 id 认出目录里那一行（标「使用中」）", legacyMarks.length === 1 && legacyMarks[0] === "wb2api", `标中的行：${JSON.stringify(legacyMarks)}`);
+  const legacyMarks = await page
+    .locator(".model-sheet .pm-row.on")
+    .evaluateAll((els) => els.map((e) => e.dataset?.provider ?? ""));
+  check(
+    "来源不在目录里时，按 id 认出目录里那一行（标「使用中」）",
+    legacyMarks.length === 1 && legacyMarks[0] === "wb2api",
+    `标中的行：${JSON.stringify(legacyMarks)}`,
+  );
   const lvButtons = await page.locator(".model-sheet .st-seg .st-seg__btn").count();
   check("来源不在目录里时，档位条仍然认得出这个模型", lvButtons > 0, `档位按钮 ${lvButtons} 个`);
 

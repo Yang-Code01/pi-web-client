@@ -132,9 +132,7 @@ export function mergeSearchPage(
 
 /** 结果区脚注：全部加载完就说明「已全部加载」，否则只报已显示条数。 */
 export function searchCountNote(shown: number, isLast: boolean): string {
-  return isLast
-    ? tr("已显示 {p1} 条 · 已全部加载", { p1: shown })
-    : tr("已显示 {p1} 条", { p1: shown });
+  return isLast ? tr("已显示 {p1} 条 · 已全部加载", { p1: shown }) : tr("已显示 {p1} 条", { p1: shown });
 }
 
 /** 未知大小显示 `—`，其余按 1024 进位；`1.0 KB` 写成 `1 KB`。 */
@@ -232,7 +230,12 @@ function cellText(cell: AdfNode): string {
   const parts: string[] = [];
   for (const child of cell.content ?? []) {
     if (child.type === "paragraph") parts.push(inlineText(child));
-    else if (child.content) parts.push(...blockLines(child, 0).map((line) => line.trim()).filter(Boolean));
+    else if (child.content)
+      parts.push(
+        ...blockLines(child, 0)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      );
     else if (typeof child.text === "string") parts.push(child.text);
   }
   return parts.join(" ").replace(/\s+/g, " ").trim();
@@ -364,7 +367,8 @@ export function handoffPrompt(input: HandoffPromptInput): string {
   const lines: string[] = [`处理这个 Jira 工单：${key}${summary ? ` — ${summary}` : ""}`, ""];
   lines.push(`链接：${browseUrl(input.siteUrl, key)}`);
   const status = input.status?.trim() ? `状态：${input.status.trim()}` : "";
-  const priority = input.priority === null ? "优先级：未设置" : input.priority?.trim() ? `优先级：${input.priority.trim()}` : "";
+  const priority =
+    input.priority === null ? "优先级：未设置" : input.priority?.trim() ? `优先级：${input.priority.trim()}` : "";
   const type = input.type?.trim() ? `类型：${input.type.trim()}` : "";
   const meta = [status, priority, type].filter(Boolean);
   if (meta.length) lines.push(meta.join(" · "));
@@ -519,7 +523,9 @@ export function normalizeSearch(state: SearchState): SearchState {
     : displayName
       ? { accountId: "", displayName }
       : null;
-  const relations = [...new Set(state.relations.filter((item) => (SEARCH_RELATIONS as readonly string[]).includes(item)))] as SearchRelation[];
+  const relations = [
+    ...new Set(state.relations.filter((item) => (SEARCH_RELATIONS as readonly string[]).includes(item))),
+  ] as SearchRelation[];
   const personText = state.personText.trim();
   // 有人但一个关系都没勾：桥会 400，这里回到默认三项（表单也拦着取消最后一个）。
   if ((person || personText) && relations.length === 0) relations.push(...SEARCH_RELATIONS);
@@ -619,7 +625,9 @@ export function readSavedSearch(raw: string | null | undefined): SearchState | n
   const accountId = textOf(personRaw?.accountId).trim();
   const displayName = textOf(personRaw?.displayName).trim();
   const relations = Array.isArray(o.relations)
-    ? (o.relations.filter((item) => typeof item === "string" && (SEARCH_RELATIONS as readonly string[]).includes(item)) as SearchRelation[])
+    ? (o.relations.filter(
+        (item) => typeof item === "string" && (SEARCH_RELATIONS as readonly string[]).includes(item),
+      ) as SearchRelation[])
     : [...SEARCH_RELATIONS];
   const state: SearchState = {
     key: textOf(o.key),

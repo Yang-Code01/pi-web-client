@@ -75,8 +75,17 @@ export class PassphrasePage {
     const value = view.value;
     body.append(
       stCards([
-        { label: tr("口令文件"), value: value === null ? tr("读不到") : tr("在"), sub: "passphrase.txt", cls: value === null ? "warn" : "" },
-        { label: tr("访问方式"), value: this.host.me.public ? tr("公网") : tr("本机 / 局域网"), sub: this.host.me.public ? tr("看明文要先验一次") : tr("可直接查看") },
+        {
+          label: tr("口令文件"),
+          value: value === null ? tr("读不到") : tr("在"),
+          sub: "passphrase.txt",
+          cls: value === null ? "warn" : "",
+        },
+        {
+          label: tr("访问方式"),
+          value: this.host.me.public ? tr("公网") : tr("本机 / 局域网"),
+          sub: this.host.me.public ? tr("看明文要先验一次") : tr("可直接查看"),
+        },
       ]),
     );
     body.append(stSection(tr("口令"), view.dir));
@@ -85,7 +94,11 @@ export class PassphrasePage {
     const row = el("div", "settings-row");
     row.append(el("span", "settings-label", tr("当前口令")));
     const holder = el("div", "passphrase-now");
-    const shown = el("code", "passphrase-value mono", value === null ? tr("读不到 passphrase.txt") : this.passphraseShown ? value : "••••••••");
+    const shown = el(
+      "code",
+      "passphrase-value mono",
+      value === null ? tr("读不到 passphrase.txt") : this.passphraseShown ? value : "••••••••",
+    );
     holder.append(shown);
     // 读不到 passphrase.txt（比如手删了）时只给「换一个新的」这条路：没有值可显、也没有值可拷。
     if (value !== null) {
@@ -176,7 +189,9 @@ export class PassphrasePage {
       this.host.flashSettings(tr("这台机器是 http 打开的，浏览器不给复制：已选中，按 Ctrl+C 拿走"));
       return;
     }
-    void done.then(() => this.host.flashSettings(tr("已复制"))).catch(() => this.host.flashSettings(tr("复制失败：手动选中它复制"), true));
+    void done
+      .then(() => this.host.flashSettings(tr("已复制")))
+      .catch(() => this.host.flashSettings(tr("复制失败：手动选中它复制"), true));
   }
 
   /** 口令（#89）：桥报的快照 / 随机候选 / 别处改了 / 保存失败。 */

@@ -408,10 +408,17 @@ async function main(): Promise<void> {
       if (!hostOnly(req)) return void json(res, 403, { ok: false, code: "non-loopback" });
       if (!sameOrigin(req)) return void json(res, 403, { ok: false, code: "cross-origin" });
       const action = url.searchParams.get("action") ?? "run";
-      if (action === "run") void runDeploy(url.searchParams.get("branch") ?? undefined, url.searchParams.get("stash") === "1");
+      if (action === "run")
+        void runDeploy(url.searchParams.get("branch") ?? undefined, url.searchParams.get("stash") === "1");
       // 跳过构建、直接拉一代新脑：e2e 和手工排障用（真部署只是多一步编译）。
       // 改不到壳自己：壳的指纹变了 runDeploy 才会要求整组重启，这里只是换脑。
-      else if (action === "swap" && deploy.phase !== "running" && deploy.phase !== "observing" && !starting && !swapChild) {
+      else if (
+        action === "swap" &&
+        deploy.phase !== "running" &&
+        deploy.phase !== "observing" &&
+        !starting &&
+        !swapChild
+      ) {
         publishDeploy({ phase: "running", at: Date.now() });
         spawnBrain({ swap: true });
       }
@@ -478,7 +485,14 @@ async function main(): Promise<void> {
     if (!brain) {
       brain = next;
       conn.send({ t: "welcome", proto: CONTROL_PROTO, peerHeader: "x-pi-peer", hostBuildId, publicPort: port });
-      conn.send({ t: "snapshot", hostBuildId, hostStale: hostStale(), publicPort: port, buildId: next.buildId, sessions: snapshotSessions() });
+      conn.send({
+        t: "snapshot",
+        hostBuildId,
+        hostStale: hostStale(),
+        publicPort: port,
+        buildId: next.buildId,
+        sessions: snapshotSessions(),
+      });
       conn.send({ t: "usage-snapshot", sessions: ledger.snapshot() });
       conn.send({ t: "deploy-state", ...deploy });
       log(`脑 ${next.pid} 连上（首个，buildId ${next.buildId || "?"}）`);
@@ -505,7 +519,14 @@ async function main(): Promise<void> {
         publicPort: port,
         swap: true,
       });
-      conn.send({ t: "snapshot", hostBuildId, hostStale: hostStale(), publicPort: port, buildId: next.buildId, sessions: snapshotSessions() });
+      conn.send({
+        t: "snapshot",
+        hostBuildId,
+        hostStale: hostStale(),
+        publicPort: port,
+        buildId: next.buildId,
+        sessions: snapshotSessions(),
+      });
       conn.send({ t: "usage-snapshot", sessions: ledger.snapshot() });
       conn.send({ t: "deploy-state", ...deploy });
       return next;
@@ -688,7 +709,13 @@ async function main(): Promise<void> {
           // openAdmin 要等 UAC（最长 2 分钟），所以回包在异步里慢慢等，控制通道不阻塞。
           const opened = msg.admin ? await terminals.openAdmin(spec) : terminals.open(spec);
           if ("error" in opened) {
-            b.conn.send({ t: "term-open-failed", rid: msg.rid, reason: String(opened.error), errCode: opened.errCode, errParams: opened.errParams });
+            b.conn.send({
+              t: "term-open-failed",
+              rid: msg.rid,
+              reason: String(opened.error),
+              errCode: opened.errCode,
+              errParams: opened.errParams,
+            });
           } else {
             b.conn.send({ t: "term-opened", rid: msg.rid, opened });
           }
@@ -899,7 +926,12 @@ async function main(): Promise<void> {
     const after = selfFingerprint();
     if (after !== before) {
       // 壳自己变了：整组重启是唯一安全的出路（用户选定）。此刻不切，让面板红字预告。
-      publishDeploy({ phase: "needs-group-restart", at: Date.now(), ok: false, reason: "壳的代码也变了，需要整组重启" });
+      publishDeploy({
+        phase: "needs-group-restart",
+        at: Date.now(),
+        ok: false,
+        reason: "壳的代码也变了，需要整组重启",
+      });
       return;
     }
     // worker 报「已是最新」（目标提交就是正在跑的那份）：什么都没变，别再白换一代脑 ——

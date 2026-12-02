@@ -8,7 +8,17 @@
  * 右栏是这一类最后一次为什么没成、当时给的修法、以及最近几次的原文。
  */
 import { createEl as el } from "./chat.ts";
-import { causesOf, clock, entryState, entryTitle, failureMarkdown, ledgerMarkdown, stateLabel, type FailEntry, type FailLedger } from "./failures.ts";
+import {
+  causesOf,
+  clock,
+  entryState,
+  entryTitle,
+  failureMarkdown,
+  ledgerMarkdown,
+  stateLabel,
+  type FailEntry,
+  type FailLedger,
+} from "./failures.ts";
 import { ruleFor, ruleLine, type RuleBook, type RuleRec } from "./rules.ts";
 import { tr, fmtDate, fmtTime } from "./i18n/index.ts";
 import { icon } from "./icons.ts";
@@ -112,7 +122,10 @@ export class FailPanel {
     const all = this.ledger?.entries ?? [];
     return all.filter((e) => {
       if (!q) return true;
-      return [entryTitle(e), e.code, e.tool, e.sig, e.why, e.fix, ...e.occ.map((o) => `${o.cmd} ${o.out}`)].join(" ").toLowerCase().includes(q);
+      return [entryTitle(e), e.code, e.tool, e.sig, e.why, e.fix, ...e.occ.map((o) => `${o.cmd} ${o.out}`)]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
     });
   }
 
@@ -245,22 +258,38 @@ export class FailPanel {
         const head = el("div", "fail-dhead");
         head.append(el("div", "fail-title-big", rule.sig || rule.key));
         const meta = el("div", "fail-meta");
-        meta.append(el("span", "fail-pill open", tr("未入账")), el("span", "fail-metatext", tr("这一类还没进账本，规矩先记下了")));
+        meta.append(
+          el("span", "fail-pill open", tr("未入账")),
+          el("span", "fail-metatext", tr("这一类还没进账本，规矩先记下了")),
+        );
         this.detailEl.replaceChildren(head, meta, this.ruleBlock(rule));
         return;
       }
-      this.detailEl.replaceChildren(el("div", "fail-empty", this.ledger?.entries.length ? tr("左边选一类，看它为什么没成。") : ""));
+      this.detailEl.replaceChildren(
+        el("div", "fail-empty", this.ledger?.entries.length ? tr("左边选一类，看它为什么没成。") : ""),
+      );
       return;
     }
     const head = el("div", "fail-dhead");
-    head.append(el("div", "fail-title-big", entryTitle(e)), el("div", "fail-count-big", tr("{p1} 次", { p1: e.count })));
+    head.append(
+      el("div", "fail-title-big", entryTitle(e)),
+      el("div", "fail-count-big", tr("{p1} 次", { p1: e.count })),
+    );
     const meta = el("div", "fail-meta");
     meta.append(el("span", `fail-pill ${entryState(e)}`, stateLabel(e)));
     meta.append(
       el(
         "span",
         "fail-metatext",
-        [e.tool, e.code, this.ledger?.label || "", tr("首次 {p1}", { p1: clock(e.first) }), tr("最近 {p1}", { p1: clock(e.last) })].filter(Boolean).join(" · "),
+        [
+          e.tool,
+          e.code,
+          this.ledger?.label || "",
+          tr("首次 {p1}", { p1: clock(e.first) }),
+          tr("最近 {p1}", { p1: clock(e.last) }),
+        ]
+          .filter(Boolean)
+          .join(" · "),
       ),
     );
     const parts: HTMLElement[] = [head, meta];
@@ -284,7 +313,13 @@ export class FailPanel {
     }
     parts.push(this.actions(e));
     if (rule) parts.push(this.ruleBlock(rule));
-    parts.push(el("div", "fail-sechead", tr("发生过 {p1} 次 · 显示最近 {p2} 条", { p1: e.count, p2: Math.min(SHOW_OCC, e.occ.length) })));
+    parts.push(
+      el(
+        "div",
+        "fail-sechead",
+        tr("发生过 {p1} 次 · 显示最近 {p2} 条", { p1: e.count, p2: Math.min(SHOW_OCC, e.occ.length) }),
+      ),
+    );
     parts.push(this.occurrences(e, this.allOcc.has(e.key) ? e.occ.length : SHOW_OCC));
     if (e.occ.length > SHOW_OCC && !this.allOcc.has(e.key)) {
       const more = el("button", "btn ghost fail-more", tr("查看全部 {p1} 条", { p1: e.occ.length }));
@@ -349,7 +384,8 @@ export class FailPanel {
     edit.title = tr("改这句（同样的键直接覆盖）");
     const del = el("button", "btn ghost fail-rule-btn", tr("删")) as HTMLButtonElement;
     del.title = tr("删掉这条规矩（账本里的次数不受影响）");
-    del.onclick = () => this.host.send({ type: "rules.delete", ws: this.ledger?.ws ?? this.book?.ws ?? "", key: rule.key });
+    del.onclick = () =>
+      this.host.send({ type: "rules.delete", ws: this.ledger?.ws ?? this.book?.ws ?? "", key: rule.key });
     edit.onclick = () => {
       const input = el("input", "fail-rule-input") as HTMLInputElement;
       input.value = rule.rule;
@@ -358,7 +394,15 @@ export class FailPanel {
       const send = () => {
         const text = input.value.trim();
         if (!text) return;
-        this.host.send({ type: "rules.set", ws: this.ledger?.ws ?? this.book?.ws ?? "", key: rule.key, rule: text, sig: rule.sig, tool: rule.tool, code: rule.code });
+        this.host.send({
+          type: "rules.set",
+          ws: this.ledger?.ws ?? this.book?.ws ?? "",
+          key: rule.key,
+          rule: text,
+          sig: rule.sig,
+          tool: rule.tool,
+          code: rule.code,
+        });
       };
       save.onclick = send;
       cancel.onclick = () => this.paintDetail();
@@ -392,4 +436,3 @@ export class FailPanel {
     this.host.say(tr("已导出 {p1} 类", { p1: ledger.entries.length }));
   }
 }
-

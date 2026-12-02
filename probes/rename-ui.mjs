@@ -40,9 +40,24 @@ ids.forEach((id, i) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const header = { type: "session", version: 3, id, timestamp: "2025-03-01T00:00:00.000Z", cwd: REPO };
   const lines = [JSON.stringify(header)];
-  if (names[i]) lines.push(JSON.stringify({ type: "session_info", id: "s1", parentId: null, timestamp: "2025-03-01T00:00:00.500Z", name: names[i] }));
+  if (names[i])
+    lines.push(
+      JSON.stringify({
+        type: "session_info",
+        id: "s1",
+        parentId: null,
+        timestamp: "2025-03-01T00:00:00.500Z",
+        name: names[i],
+      }),
+    );
   lines.push(
-    JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: "2025-03-01T00:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "第一句话当作名字" }] } }),
+    JSON.stringify({
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: "2025-03-01T00:00:01.000Z",
+      message: { role: "user", content: [{ type: "text", text: "第一句话当作名字" }] },
+    }),
   );
   fs.writeFileSync(file, lines.join("\n") + "\n");
   fs.utimesSync(file, old, old);
@@ -86,7 +101,11 @@ try {
   await page.goto(BASE);
   await page.fill(".login input", pass);
   await page.click(".login .btn");
-  const cards = await until(async () => (await page.locator(".session-card").count()) === 2 && page.locator(".session-card"), 20000, "cards");
+  const cards = await until(
+    async () => (await page.locator(".session-card").count()) === 2 && page.locator(".session-card"),
+    20000,
+    "cards",
+  );
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(OUT, "1-list.png") });
   log("cards:", await cards.count());
@@ -109,13 +128,21 @@ try {
 
   await input.fill("浏览器改的名字");
   await input.press("Enter");
-  await until(async () => (await page.locator('.session-card:has-text("浏览器改的名字")').count()) === 1, 8000, "renamed card");
+  await until(
+    async () => (await page.locator('.session-card:has-text("浏览器改的名字")').count()) === 1,
+    8000,
+    "renamed card",
+  );
   log("Enter renamed the card");
   await page.screenshot({ path: path.join(OUT, "3-renamed.png") });
 
   // reload: the bridge persisted it in names.json
   await page.reload();
-  await until(async () => (await page.locator('.session-card:has-text("浏览器改的名字")').count()) === 1, 20000, "name after reload");
+  await until(
+    async () => (await page.locator('.session-card:has-text("浏览器改的名字")').count()) === 1,
+    20000,
+    "name after reload",
+  );
   log("name survived a reload");
 
   // Escape cancels
@@ -134,7 +161,11 @@ try {
   await target.locator(".rename-btn").click();
   await page.locator(".session-card .rename-input").fill("失焦也保存");
   await page.locator(".topbar .title").click();
-  await until(async () => (await page.locator('.session-card:has-text("失焦也保存")').count()) === 1, 8000, "blur commit");
+  await until(
+    async () => (await page.locator('.session-card:has-text("失焦也保存")').count()) === 1,
+    8000,
+    "blur commit",
+  );
   log("blur committed");
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(OUT, "4-final.png") });

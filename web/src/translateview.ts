@@ -139,7 +139,8 @@ export function paintTranslate(body: HTMLElement, v: TrView, act: TrAct): void {
   const status = el("div", "tr-status");
   let brief = "";
   if (v.busy) brief = tr("正在起任务…");
-  else if (v.job?.status === "running") brief = tr("翻译中 {done}/{total}", { done: v.job.done, total: v.job.total || "?" });
+  else if (v.job?.status === "running")
+    brief = tr("翻译中 {done}/{total}", { done: v.job.done, total: v.job.total || "?" });
   else if (v.job?.status === "error") brief = v.job.error || tr("翻译失败了");
   else if (v.error) brief = v.error;
   else if (v.msg) brief = v.msg;
@@ -195,7 +196,12 @@ export function paintTranslate(body: HTMLElement, v: TrView, act: TrAct): void {
       btn(tr("看对照"), tr("回到只读的左右对照"), () => act.edit(false));
     } else if (holes) {
       // 还有空壳：编辑整篇 / 写回原文都还不该开（会把没翻的节当成空白提交）。
-      btn(tr("继续翻译"), tr("把还没翻的 {n} 节接着翻，先翻你正在看的那一节", { n: holes }), () => act.update(false), "primary");
+      btn(
+        tr("继续翻译"),
+        tr("把还没翻的 {n} 节接着翻，先翻你正在看的那一节", { n: holes }),
+        () => act.update(false),
+        "primary",
+      );
     } else {
       btn(tr("改译文"), tr("直接编辑译文；存了只改缓存，不碰原文"), () => act.edit(true));
       btn(tr("同步原文"), tr("把你在译文里改的地方写回原文文件（会先给你看差异）"), () => act.sync());
@@ -235,7 +241,10 @@ export function paintTranslate(body: HTMLElement, v: TrView, act: TrAct): void {
   if (!v.doc) {
     const empty = el("div", "tr-empty");
     if (running) {
-      empty.append(el("div", "tr-spin", "◔"), el("div", "", tr("正在翻第 {done} / {total} 节…", { done: v.job?.done ?? 0, total: v.job?.total || "?" })));
+      empty.append(
+        el("div", "tr-spin", "◔"),
+        el("div", "", tr("正在翻第 {done} / {total} 节…", { done: v.job?.done ?? 0, total: v.job?.total || "?" })),
+      );
       const prog = el("div", "tr-prog");
       const fill = el("div", "tr-prog-fill");
       const pct = v.job?.total ? Math.round((v.job.done / v.job.total) * 100) : 0;
@@ -283,7 +292,7 @@ export function paintTranslate(body: HTMLElement, v: TrView, act: TrAct): void {
     } else if (sec.out !== sec.gen) {
       out.classList.add("edited");
       const dot = el("span", "tr-dot");
-    dot.append(icon("pencil", { size: 11 }));
+      dot.append(icon("pencil", { size: 11 }));
       dot.title = tr("这一节你改过");
       out.append(dot);
     }
@@ -321,12 +330,7 @@ interface TrEditor {
  * 改译文：**左边留着原文**，右边按节给一个 textarea。以前是一整块 textarea 盖住两栏，
  * 左边空了、长行也不折行 —— 改的时候看不到对的是哪一句，所以改成按行对齐的逐节编辑。
  */
-function mountEditor(
-  body: HTMLElement,
-  v: TrView,
-  act: TrAct,
-  onDirty: (dirty: boolean) => void,
-): TrEditor {
+function mountEditor(body: HTMLElement, v: TrView, act: TrAct, onDirty: (dirty: boolean) => void): TrEditor {
   const doc = v.doc;
   if (!doc) return { text: () => "" };
   const hint = el("div", "tr-edit-hint", tr("左边是原文，右边按节改译文：标题行别删、也别加，Ctrl+S 保存"));
@@ -426,7 +430,13 @@ export function openTrPicker(o: PickerOpts, mount: (node: HTMLElement) => void):
     box.append(el("div", "tr-tip warn", tr("没找到默认的翻译模型 {p1}，挑一个：以后就用这个。", { p1: o.pref })));
   }
   box.append(
-    el("div", "tr-tip", preset ? tr("默认用便宜的模型就够了：翻文档不需要最强的那个。这次选的会记住。") : tr("默认用一个便宜的模型就够了：翻文档不需要最强的那个。译文只存在本机。")),
+    el(
+      "div",
+      "tr-tip",
+      preset
+        ? tr("默认用便宜的模型就够了：翻文档不需要最强的那个。这次选的会记住。")
+        : tr("默认用一个便宜的模型就够了：翻文档不需要最强的那个。译文只存在本机。"),
+    ),
   );
 
   const row = el("div", "choose-row");

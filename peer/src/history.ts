@@ -59,7 +59,11 @@ export interface ReplyRef {
 
 export type MixedPart =
   | { kind: "text"; text: string }
-  | { kind: "file"; fileId: string; file: { name: string; size: number; mime: string; sha256?: string; w?: number; h?: number } };
+  | {
+      kind: "file";
+      fileId: string;
+      file: { name: string; size: number; mime: string; sha256?: string; w?: number; h?: number };
+    };
 
 export interface Entry {
   id: string;
@@ -208,11 +212,22 @@ function isMessage(entry: Entry): boolean {
  *
  * 不落盘、不改历史文件：同一份 JSONL 在旧版本里读出来还是它原来的样子。
  */
-export function foldEntries(entries: Entry[], me: string, pending: Set<string>, why?: Map<string, PendingInfo>): ViewEntry[] {
+export function foldEntries(
+  entries: Entry[],
+  me: string,
+  pending: Set<string>,
+  why?: Map<string, PendingInfo>,
+): ViewEntry[] {
   const byId = new Map<string, ViewEntry>();
   const out: ViewEntry[] = [];
   for (const entry of entries) {
-    if (entry.kind === "text" || entry.kind === "file" || entry.kind === "mixed" || entry.kind === "note" || entry.kind === "sys") {
+    if (
+      entry.kind === "text" ||
+      entry.kind === "file" ||
+      entry.kind === "mixed" ||
+      entry.kind === "note" ||
+      entry.kind === "sys"
+    ) {
       const view: ViewEntry = { ...entry };
       byId.set(entry.id, view);
       out.push(view);
@@ -221,7 +236,11 @@ export function foldEntries(entries: Entry[], me: string, pending: Set<string>, 
     if (entry.kind === "receipt" && entry.ack) {
       const target = byId.get(entry.ack.id);
       if (target) {
-        target.ack = { id: entry.ack.id, status: entry.ack.status, ...(entry.ack.error ? { error: entry.ack.error } : {}) };
+        target.ack = {
+          id: entry.ack.id,
+          status: entry.ack.status,
+          ...(entry.ack.error ? { error: entry.ack.error } : {}),
+        };
       }
     }
     if (entry.kind === "recall" && entry.ref) {
@@ -350,7 +369,15 @@ export class History {
 
   /** 会话列表。名字优先用查得到的人：在线表 → 通讯录 → 最后一条的 from。 */
   threads(input: {
-    online: { nodeId: string; nickname: string; hostname: string; port: number; status?: string; lastSeen: number; avatar?: string }[];
+    online: {
+      nodeId: string;
+      nickname: string;
+      hostname: string;
+      port: number;
+      status?: string;
+      lastSeen: number;
+      avatar?: string;
+    }[];
     contacts: { nodeId: string; nickname: string; hostname: string; port: number; avatar?: string }[];
     me: string;
     /** 我的昵称：未读里有没有人 @ 我。 */
@@ -404,8 +431,10 @@ export class History {
         if (entry.priority === "urgent") urgent = true;
         if (
           (entry.kind === "text" && mentioned(entry.text ?? "", input.meName)) ||
-          (entry.kind === "mixed" && entry.parts?.some((part) => part.kind === "text" && mentioned(part.text, input.meName)))
-        ) mention = true;
+          (entry.kind === "mixed" &&
+            entry.parts?.some((part) => part.kind === "text" && mentioned(part.text, input.meName)))
+        )
+          mention = true;
       }
       const texts = tail.filter((entry) => entry.kind === "text" || entry.kind === "mixed").length;
       const anyOnline = group ? group.members.some((m) => m.nodeId !== input.me && byId.has(m.nodeId)) : false;

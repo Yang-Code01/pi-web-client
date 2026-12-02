@@ -66,7 +66,13 @@ bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
 bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 
 /** 账本落盘在哪：`<state>/failures/*.json`，一个工作区一份。 */
 const ledgerFile = () => {
@@ -160,7 +166,11 @@ try {
   await cta.click();
   await page.waitForSelector(".fail-menu", { timeout: 5000 });
   const menuText = (await page.locator(".fail-menu").innerText()).replace(/\s+/g, " ").trim();
-  check("单击弹出小卡，两个举动都写着代价", menuText.includes("记进账本") && menuText.includes("发到会话复盘"), JSON.stringify(menuText));
+  check(
+    "单击弹出小卡，两个举动都写着代价",
+    menuText.includes("记进账本") && menuText.includes("发到会话复盘"),
+    JSON.stringify(menuText),
+  );
   check("小卡顶部报出这一轮几次、归成几类", /本轮 4 次失败/.test(menuText), JSON.stringify(menuText.slice(0, 60)));
   await shot("menu");
   await page.locator(".fail-menu-item", { hasText: "记进账本" }).click();
@@ -179,9 +189,17 @@ try {
   const nocmdEntry = book?.entries?.find((e) => e.code === "nocmd");
   const editEntry = book?.entries?.find((e) => e.tool === "edit");
   check("cd 那类记了 2 次", pathEntry?.count === 2, JSON.stringify(classes));
-  check("netstat 没命中、edit 目标不存在各 1 次", nocmdEntry?.count === 1 && editEntry?.count === 1, JSON.stringify(classes));
+  check(
+    "netstat 没命中、edit 目标不存在各 1 次",
+    nocmdEntry?.count === 1 && editEntry?.count === 1,
+    JSON.stringify(classes),
+  );
   check("排序：次数多的在前", book?.entries?.[0]?.key === pathEntry?.key, JSON.stringify(classes));
-  check("明细留了原文（能看出是哪个目录拼错了）", /feat-setti/.test(pathEntry?.occ?.[0]?.out ?? ""), (pathEntry?.occ?.[0]?.out ?? "").slice(0, 40));
+  check(
+    "明细留了原文（能看出是哪个目录拼错了）",
+    /feat-setti/.test(pathEntry?.occ?.[0]?.out ?? ""),
+    (pathEntry?.occ?.[0]?.out ?? "").slice(0, 40),
+  );
   check("点完之后按钮灭掉", !(await cta.isVisible()));
 
   // 没有新失败的一轮：按钮不该又冒出来（它不是常驻打扰）。
@@ -194,7 +212,11 @@ try {
   await page.waitForSelector(".notes-tab.fail-tab", { timeout: 10000 });
   const tab = page.locator(".notes-tab.fail-tab");
   check("tab 叫「⚡ AI 出错记录」", (await tab.innerText()).includes("AI 出错记录"), await tab.innerText());
-  check("tab 上的计数 = 待修类数（3）", (await tab.innerText()).replace(/\s+/g, " ").includes("3"), await tab.innerText());
+  check(
+    "tab 上的计数 = 待修类数（3）",
+    (await tab.innerText()).replace(/\s+/g, " ").includes("3"),
+    await tab.innerText(),
+  );
   await tab.click();
   await page.waitForSelector(".fail-list .fail-card", { timeout: 10000 });
   const rows = page.locator(".fail-list .fail-card");
@@ -208,15 +230,26 @@ try {
   await page.waitForSelector(".fail-detail", { timeout: 5000 });
   const detail = (await page.locator(".fail-detail").innerText()).replace(/\s+/g, " ");
   check("右边说清楚为什么没成", detail.includes("没成"), detail.slice(0, 80));
-  check("明细行显示两次发生", (await page.locator(".fail-ev").count()) >= 2, String(await page.locator(".fail-ev").count()));
-  check("动作里有标为已修复 / 忽略 / 删除", detail.includes("标为已修复") && detail.includes("忽略这类") && detail.includes("删除"));
+  check(
+    "明细行显示两次发生",
+    (await page.locator(".fail-ev").count()) >= 2,
+    String(await page.locator(".fail-ev").count()),
+  );
+  check(
+    "动作里有标为已修复 / 忽略 / 删除",
+    detail.includes("标为已修复") && detail.includes("忽略这类") && detail.includes("删除"),
+  );
   await shot("detail");
 
   const hand = page.locator(".fail-hand");
   await hand.click();
   await page.waitForSelector(".note-handoff", { timeout: 5000 });
   const menu = (await page.locator(".note-handoff").innerText()).replace(/\s+/g, " ");
-  check("「交给 agent」给两个落点（预填 / 新开）", menu.includes("预填") && menu.includes("新开"), JSON.stringify(menu.slice(0, 60)));
+  check(
+    "「交给 agent」给两个落点（预填 / 新开）",
+    menu.includes("预填") && menu.includes("新开"),
+    JSON.stringify(menu.slice(0, 60)),
+  );
   await page.keyboard.press("Escape");
 
   // 标为已修复：从待修里消失，tab 计数减一。
@@ -225,7 +258,11 @@ try {
     if ((await page.locator(".fail-list > .fail-card").count()) === 2) break;
     await sleep(100);
   }
-  check("标为已修复后离开待修列表", (await page.locator(".fail-list > .fail-card").count()) === 2, String(await page.locator(".fail-list > .fail-card").count()));
+  check(
+    "标为已修复后离开待修列表",
+    (await page.locator(".fail-list > .fail-card").count()) === 2,
+    String(await page.locator(".fail-list > .fail-card").count()),
+  );
   check("tab 计数跟着减", !(await tab.innerText()).replace(/\s+/g, " ").includes("3"), await tab.innerText());
   await shot("fixed");
   await page.locator(".notes-head .btn.ghost", { hasText: "关闭" }).click();
@@ -252,13 +289,27 @@ try {
   await undoBtn.waitFor({ state: "visible", timeout: 5000 });
   await undoBtn.click();
   await sleep(300);
-  log("undo toast:", JSON.stringify(((await page.locator(".fail-toast").innerText().catch(() => "")) || "").slice(0, 80)));
+  log(
+    "undo toast:",
+    JSON.stringify(
+      (
+        (await page
+          .locator(".fail-toast")
+          .innerText()
+          .catch(() => "")) || ""
+      ).slice(0, 80),
+    ),
+  );
   for (let i = 0; i < 60; i++) {
     if (ledger()?.entries?.find((e) => e.tool === "bash" && e.code === "path")?.count === 2) break;
     await sleep(100);
   }
   book = ledger();
-  check("撤销把次数退回 2", book?.entries?.find((e) => e.tool === "bash" && e.code === "path")?.count === 2, String(book?.entries?.find((e) => e.tool === "bash" && e.code === "path")?.count));
+  check(
+    "撤销把次数退回 2",
+    book?.entries?.find((e) => e.tool === "bash" && e.code === "path")?.count === 2,
+    String(book?.entries?.find((e) => e.tool === "bash" && e.code === "path")?.count),
+  );
   await shot("after-undo");
 
   // -- E. 第二个举动：发到会话复盘 ----------------------------------------
@@ -275,12 +326,22 @@ try {
   await page.waitForSelector(".msg.review", { timeout: 20000 });
   const bubble = (await page.locator(".msg.review").first().innerText()).replace(/\s+/g, " ").trim();
   check("会话里出现「⚡ 自动复盘」那条", bubble.includes("自动复盘"), JSON.stringify(bubble.slice(0, 60)));
-  check("发出去的是账本视角，不是把报错原文再贴一遍", bubble.includes("账本视角"), JSON.stringify(bubble.slice(0, 120)));
+  check(
+    "发出去的是账本视角，不是把报错原文再贴一遍",
+    bubble.includes("账本视角"),
+    JSON.stringify(bubble.slice(0, 120)),
+  );
   check("它自己不会接着展开一堆解释（形状与提醒不同）", !bubble.includes("老毛病重犯"));
   await shot("review");
 
-  const lastReview = piLog().filter((n) => n.t === "review").at(-1);
-  check("脚本化 pi 收到了复盘提示词，并认出三类行", Boolean(lastReview) && (lastReview.classes ?? 0) > 0, JSON.stringify(lastReview ?? null));
+  const lastReview = piLog()
+    .filter((n) => n.t === "review")
+    .at(-1);
+  check(
+    "脚本化 pi 收到了复盘提示词，并认出三类行",
+    Boolean(lastReview) && (lastReview.classes ?? 0) > 0,
+    JSON.stringify(lastReview ?? null),
+  );
 
   const ruleFile = () => {
     const dir = path.join(STATE, "rules");
@@ -302,7 +363,11 @@ try {
     if (!rule) await sleep(100);
   }
   check("规矩落在 <state>/rules/，与账本同一个工作区一份", Boolean(rule), ruleFile() ?? "missing");
-  check("模型写在那行里的一句规矩被捡回来了", /先 test -d 再 cd/.test(rule?.rule ?? ""), JSON.stringify(rule?.rule ?? null));
+  check(
+    "模型写在那行里的一句规矩被捡回来了",
+    /先 test -d 再 cd/.test(rule?.rule ?? ""),
+    JSON.stringify(rule?.rule ?? null),
+  );
   check("规矩挂在同一套归并键上", rule?.key === "bash|path|cd <path>", JSON.stringify(rule?.key ?? null));
 
   await page.locator(".notes-btn").click();
@@ -310,11 +375,19 @@ try {
   await page.locator(".notes-tab.fail-tab").click();
   await page.waitForSelector(".fail-fold.rules", { timeout: 10000 });
   const fold = (await page.locator(".fail-fold.rules").innerText()).replace(/\s+/g, " ").trim();
-  check("账本左栏多出「⚡ 规矩」一节，且写着那句话", fold.includes("规矩") && fold.includes("先 test -d"), JSON.stringify(fold.slice(0, 80)));
+  check(
+    "账本左栏多出「⚡ 规矩」一节，且写着那句话",
+    fold.includes("规矩") && fold.includes("先 test -d"),
+    JSON.stringify(fold.slice(0, 80)),
+  );
   await page.locator(".fail-rule-row").first().click();
   await page.waitForSelector(".fail-rule", { timeout: 5000 });
   const ruleBlock = (await page.locator(".fail-rule").innerText()).replace(/\s+/g, " ").trim();
-  check("右边能把这条规矩看全", ruleBlock.includes("这条规矩") && ruleBlock.includes("先 test -d"), JSON.stringify(ruleBlock.slice(0, 80)));
+  check(
+    "右边能把这条规矩看全",
+    ruleBlock.includes("这条规矩") && ruleBlock.includes("先 test -d"),
+    JSON.stringify(ruleBlock.slice(0, 80)),
+  );
   check("规矩能改能删（人只动字，不凭空造类）", (await page.locator(".fail-rule .fail-rule-btn").count()) >= 2);
   await shot("rules");
   // 人改一句：同键覆盖，账本里的次数不动。
@@ -335,9 +408,16 @@ try {
     }
     if (!edited) await sleep(100);
   }
-  check("改完一句就覆盖同一条（不新开一类）", edited?.key === "bash|path|cd <path>", JSON.stringify(edited?.rule ?? null));
+  check(
+    "改完一句就覆盖同一条（不新开一类）",
+    edited?.key === "bash|path|cd <path>",
+    JSON.stringify(edited?.rule ?? null),
+  );
   const ledgerAfter = JSON.parse(fs.readFileSync(ledgerFile(), "utf8"));
-  check("改规矩不动账本里的次数", ledgerAfter.entries.some((e) => e.key === "bash|path|cd <path>" && e.count >= 2));
+  check(
+    "改规矩不动账本里的次数",
+    ledgerAfter.entries.some((e) => e.key === "bash|path|cd <path>" && e.count >= 2),
+  );
   await shot("rules-edited");
   // 删掉之后，这一节连「空壳」都不留。
   await page.locator(".fail-rule .fail-rule-btn", { hasText: "删" }).first().click();

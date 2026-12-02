@@ -101,7 +101,9 @@ export class Reminders {
     this.persist = opts.save ?? (() => {});
     const loaded = opts.load?.() ?? null;
     this.items = Array.isArray(loaded?.items) ? loaded.items.filter(looksLikeReminder) : [];
-    this.mutedIds = new Set(Array.isArray(loaded?.muted) ? loaded.muted.filter((x): x is string => typeof x === "string") : []);
+    this.mutedIds = new Set(
+      Array.isArray(loaded?.muted) ? loaded.muted.filter((x): x is string => typeof x === "string") : [],
+    );
     this.settingsValue = { ...DEFAULT_REMINDER_SETTINGS, ...(loaded?.settings ?? {}) };
     this.lastToastAt = { ...(loaded?.lastToastAt ?? {}) };
     this.prune();

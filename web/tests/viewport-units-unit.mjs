@@ -65,7 +65,9 @@ for (const file of files) {
     if (!UNIT.test(line)) continue;
     if (EXEMPT.test(rawLines[i])) continue;
     hits += 1;
-    fail(`${file}:${i + 1} 写了裸视口单位，改成 calc(var(--vh1) * N) / calc(var(--vw1) * N)：\n         ${rawLines[i].trim()}`);
+    fail(
+      `${file}:${i + 1} 写了裸视口单位，改成 calc(var(--vh1) * N) / calc(var(--vw1) * N)：\n         ${rawLines[i].trim()}`,
+    );
   }
   if (!hits) ok(`${file}：没有裸 vh / vw`);
 }

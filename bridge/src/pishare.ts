@@ -28,7 +28,11 @@ function gh(args: string[]): [string, string[]] {
 
 async function runtime(cli: string): Promise<any> {
   const { ModelRuntime } = await piModule(cli, "core/model-runtime.js");
-  return ModelRuntime.create({ authPath: path.join(agentDir(), "auth.json"), modelsPath: path.join(agentDir(), "models.json"), allowModelNetwork: false });
+  return ModelRuntime.create({
+    authPath: path.join(agentDir(), "auth.json"),
+    modelsPath: path.join(agentDir(), "models.json"),
+    allowModelNetwork: false,
+  });
 }
 
 async function openSession(cli: string, file: string): Promise<any> {
@@ -48,8 +52,12 @@ async function radiusToken(cli: string, rt: any): Promise<string | undefined> {
 
 function shareDestination(cwd: string): "auto" | "gist" | "radius" {
   const pick = (v: unknown) => (v === "gist" || v === "radius" || v === "auto" ? v : null);
-  const project = pick(readJson<Record<string, unknown>>(path.join(cwd, ".pi", "settings.json"), {}).sessionShareDestination);
-  const global = pick(readJson<Record<string, unknown>>(path.join(agentDir(), "settings.json"), {}).sessionShareDestination);
+  const project = pick(
+    readJson<Record<string, unknown>>(path.join(cwd, ".pi", "settings.json"), {}).sessionShareDestination,
+  );
+  const global = pick(
+    readJson<Record<string, unknown>>(path.join(agentDir(), "settings.json"), {}).sessionShareDestination,
+  );
   return project ?? global ?? "auto";
 }
 
@@ -63,7 +71,12 @@ export interface ShareResult {
  * Same order as pi: Radius (when logged in and the destination allows it), else a private gist of
  * pi's HTML export through the GitHub CLI.
  */
-export async function shareSession(cli: string, file: string, cwd: string, progress: (msg: string) => void): Promise<ShareResult> {
+export async function shareSession(
+  cli: string,
+  file: string,
+  cwd: string,
+  progress: (msg: string) => void,
+): Promise<ShareResult> {
   const destination = shareDestination(cwd);
   const sm = await openSession(cli, file);
   if (destination !== "gist") {
@@ -77,12 +90,25 @@ export async function shareSession(cli: string, file: string, cwd: string, progr
       const url = new URL("/v1/artifacts", getRadiusGatewayUrl());
       url.searchParams.set("visibility", "organization");
       url.searchParams.set("title", "Pi session");
-      const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-ndjson", "Content-Length": String(body.byteLength) }, body });
-      const json = (await res.json().catch(() => null)) as { artifact?: { canonical_url?: string }; error?: string } | null;
-      if (!res.ok || !json?.artifact?.canonical_url) throw new Error(`上传 Radius 失败：${json?.error || res.statusText || res.status}`);
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/x-ndjson",
+          "Content-Length": String(body.byteLength),
+        },
+        body,
+      });
+      const json = (await res.json().catch(() => null)) as {
+        artifact?: { canonical_url?: string };
+        error?: string;
+      } | null;
+      if (!res.ok || !json?.artifact?.canonical_url)
+        throw new Error(`上传 Radius 失败：${json?.error || res.statusText || res.status}`);
       return { via: "radius", url: json.artifact.canonical_url };
     }
-    if (destination === "radius") throw new Error("设置要求分享到 Radius，但还没登录 Radius：先在「登录 / 凭据」里登录 radius。");
+    if (destination === "radius")
+      throw new Error("设置要求分享到 Radius，但还没登录 Radius：先在「登录 / 凭据」里登录 radius。");
   }
   // gist
   const [ghCmd, ghArgs] = gh(["auth", "status"]);
@@ -94,10 +120,15 @@ export async function shareSession(cli: string, file: string, cwd: string, progr
     progress("导出 HTML…");
     const html = path.join(tmp, "session.html");
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [cli, "--export", file, html], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      const child = spawn(process.execPath, [cli, "--export", file, html], {
+        stdio: ["ignore", "ignore", "pipe"],
+        windowsHide: true,
+      });
       let err = "";
       child.stderr.on("data", (b) => (err += b));
-      child.on("close", (code) => (code === 0 && fs.existsSync(html) ? resolve() : reject(new Error(`pi --export 失败：${err.trim() || code}`))));
+      child.on("close", (code) =>
+        code === 0 && fs.existsSync(html) ? resolve() : reject(new Error(`pi --export 失败：${err.trim() || code}`)),
+      );
     });
     progress("创建私有 gist…");
     const out = await new Promise<string>((resolve, reject) => {
@@ -107,7 +138,9 @@ export async function shareSession(cli: string, file: string, cwd: string, progr
       let stderr = "";
       child.stdout.on("data", (b) => (stdout += b));
       child.stderr.on("data", (b) => (stderr += b));
-      child.on("close", (code) => (code === 0 ? resolve(stdout.trim()) : reject(new Error(`建 gist 失败：${stderr.trim() || code}`))));
+      child.on("close", (code) =>
+        code === 0 ? resolve(stdout.trim()) : reject(new Error(`建 gist 失败：${stderr.trim() || code}`)),
+      );
     });
     const gistUrl = out.split(/\s+/).pop() ?? "";
     const gistId = gistUrl.split("/").pop();
@@ -135,7 +168,12 @@ function lastModel(sm: any): { provider: string; id: string } | null {
   return null;
 }
 
-export async function reportBug(cli: string, file: string, cwd: string, opts: BugOptions): Promise<{ id: string; delivery: "upload" | "zip"; zip?: string }> {
+export async function reportBug(
+  cli: string,
+  file: string,
+  cwd: string,
+  opts: BugOptions,
+): Promise<{ id: string; delivery: "upload" | "zip"; zip?: string }> {
   if (opts.delivery === "upload" && process.env.PI_OFFLINE) throw new Error("离线模式不能上传，改用「导出 zip」。");
   const sm = await openSession(cli, file);
   const rt = await runtime(cli);

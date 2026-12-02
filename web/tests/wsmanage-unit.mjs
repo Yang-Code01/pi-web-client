@@ -113,9 +113,14 @@ test("桥端工作区删除失败码映射为本地化文案", () => {
 
 // ---------------------------------------------------------------- #276 桥是否支持横条成员
 
-
 test("#276 每组都带布尔 inRow 才算支持横条成员（新桥）", () => {
-  assert.equal(hasRowMembership([{ ...LIB, inRow: true }, { ...MANUAL, inRow: false }]), true);
+  assert.equal(
+    hasRowMembership([
+      { ...LIB, inRow: true },
+      { ...MANUAL, inRow: false },
+    ]),
+    true,
+  );
 });
 
 test("#276 旧桥的快照没有 inRow 字段：整份按「都在横条里」处理，不画成员入口", () => {
@@ -190,7 +195,10 @@ test("#278 子目录：桥说折回这个组 → 按钮跟着改口，不再「�
 });
 
 test("#278 worktree：桥折回主仓那个组，按钮同样改口", () => {
-  const action = wsCreateAction([LIB], "F:/pi-web-client/.worktrees/a", { dir: "F:/pi-web-client/.worktrees/a", id: LIB.id });
+  const action = wsCreateAction([LIB], "F:/pi-web-client/.worktrees/a", {
+    dir: "F:/pi-web-client/.worktrees/a",
+    id: LIB.id,
+  });
   assert.equal(action.existing?.id, LIB.id);
   assert.equal(action.create, false);
 });

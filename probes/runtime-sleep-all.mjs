@@ -63,7 +63,15 @@ const oneLive = () => ({
 const noneLive = () => ({ type: "runtime.stats", running: 0, totalBytes: null, unavailable: false, sessions: [] });
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const state = (id, name) => ({
   id,
   name,
@@ -82,7 +90,16 @@ const state = (id, name) => ({
 const SESSIONS = [state("stub-a", "重构 sessions.ts"), state("stub-b", "修 bridge 的 GC")];
 const MANAGE = { pin: [], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -91,7 +108,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -132,7 +152,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "settings.get") {
-      send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, raw: "{}", json: null, error: null, writable: true });
+      send({
+        type: "settings",
+        scope: msg.scope ?? "global",
+        cwd: msg.cwd,
+        path: "probe",
+        exists: false,
+        raw: "{}",
+        json: null,
+        error: null,
+        writable: true,
+      });
       return;
     }
     if (msg.type === "runtime.stats") {
@@ -198,7 +228,11 @@ try {
   ok(/运行中 pi：2 个/.test(summaryBefore), `按下之前是 2 个（${summaryBefore}）`);
 
   // 2) 回执把跳过的点名 + 数字当场变小 --------------------------------------
-  world.receipt = { type: "runtime.sleepAll", slept: ["stub-a"], skipped: [{ id: "stub-b", name: "修 bridge 的 GC", why: "running" }] };
+  world.receipt = {
+    type: "runtime.sleepAll",
+    slept: ["stub-a"],
+    skipped: [{ id: "stub-b", name: "修 bridge 的 GC", why: "running" }],
+  };
   await button.click();
   await until(async () => world.sleepAllCalls >= 1, 5000, "runtime.sleepAll 请求");
   ok(world.sleepAllCalls >= 1, `点一次就发了一条 runtime.sleepAll（${world.sleepAllCalls}）`);
@@ -207,7 +241,11 @@ try {
   ok(/已休眠 1 个/.test(said), `回执写睡了几个（${said}）`);
   ok(said.includes("修 bridge 的 GC"), `回执点名还在跑的那个会话（${said}）`);
   ok(said.includes("还在跑"), `并且说明它是「还在跑」（${said}）`);
-  await until(async () => /运行中 pi：1 个/.test(await zh.page.locator(".runtime-summary").innerText()), 5000, "摘要变小");
+  await until(
+    async () => /运行中 pi：1 个/.test(await zh.page.locator(".runtime-summary").innerText()),
+    5000,
+    "摘要变小",
+  );
   const summaryAfter = (await zh.page.locator(".runtime-summary").innerText()).trim();
   ok(/运行中 pi：1 个/.test(summaryAfter), `回执之后的数字是 1 个（${summaryAfter}）`);
   await zh.page.screenshot({ path: path.join(SHOTS, "sleep-all-zh.png") });
@@ -226,7 +264,11 @@ try {
   const en = await openRuntime("en-US", "Runtime", "pi settings");
   const enButton = en.page.getByRole("button", { name: "Sleep all", exact: true });
   ok((await enButton.count()) === 1, "英文里按钮也翻了（Sleep all）");
-  world.receipt = { type: "runtime.sleepAll", slept: [], skipped: [{ id: "stub-b", name: "修 bridge 的 GC", why: "running" }] };
+  world.receipt = {
+    type: "runtime.sleepAll",
+    slept: [],
+    skipped: [{ id: "stub-b", name: "修 bridge 的 GC", why: "running" }],
+  };
   await enButton.click();
   await until(async () => (await en.page.locator(".runtime-sleep-all").count()) === 1, 5000, "en 回执");
   const enSaid = (await en.page.locator(".runtime-sleep-all").innerText()).trim();
@@ -238,7 +280,10 @@ try {
   world.stats = twoLive();
   world.receipt = null;
   const ja = await openRuntime("ja-JP", "ランタイム", "pi 設定");
-  ok((await ja.page.getByRole("button", { name: "すべて休止", exact: true }).count()) === 1, "日文里按钮也翻了（すべて休止）");
+  ok(
+    (await ja.page.getByRole("button", { name: "すべて休止", exact: true }).count()) === 1,
+    "日文里按钮也翻了（すべて休止）",
+  );
   ok(ja.missing.length === 0, `ja 没有缺键警告（${JSON.stringify(ja.missing)}）`);
   await ja.page.screenshot({ path: path.join(SHOTS, "sleep-all-ja.png") });
 } catch (err) {

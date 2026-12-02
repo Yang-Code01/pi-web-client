@@ -11,7 +11,9 @@ export function stateDirIsDefault(): boolean {
 }
 
 export function stateDir(): string {
-  const base = process.env.PI_WEB_STATE || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".local", "share"), APP_NAME);
+  const base =
+    process.env.PI_WEB_STATE ||
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".local", "share"), APP_NAME);
   // pi 子进程的 cwd 不一定是 bridge 的（scratch 会话有自己的中性 cwd），而 `--session-dir`、
   // `-e` 这类路径参数 pi 都拿自己的 cwd 解析。状态目录如果因 PI_WEB_STATE 传了相对路径而
   // 相对，spawn 出去就会指错地方（#384 实测：context-log 的安装副本被解析到 scratch cwd 下）。
@@ -42,7 +44,10 @@ export function piChildEnv(): NodeJS.ProcessEnv {
   const loopback = ["127.0.0.1", "localhost", "::1"];
   for (const key of ["NO_PROXY", "no_proxy"]) {
     if (env[key] === "*") continue;
-    const merged = (env[key] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const merged = (env[key] ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     for (const host of loopback) if (!merged.includes(host)) merged.push(host);
     env[key] = merged.join(",");
   }
@@ -52,7 +57,8 @@ export function piChildEnv(): NodeJS.ProcessEnv {
 /** `~` / `~/x` / `~\x` → home, the way pi's normalizePath does it (utils/paths.js). */
 export function expandTilde(p: string): string {
   if (p === "~") return os.homedir();
-  if (p.startsWith("~/") || (process.platform === "win32" && p.startsWith("~\\"))) return path.join(os.homedir(), p.slice(2));
+  if (p.startsWith("~/") || (process.platform === "win32" && p.startsWith("~\\")))
+    return path.join(os.homedir(), p.slice(2));
   return p;
 }
 
@@ -96,7 +102,9 @@ export function sessionsRootInfo(): SessionsRoot {
     if (path.isAbsolute(dir)) return { dir: path.resolve(dir), source: "settings.sessionDir" };
     if (warnedRelative !== dir) {
       warnedRelative = dir;
-      console.error(`[paths] settings.sessionDir "${dir}" is relative (per-project); listing the default sessions dir instead`);
+      console.error(
+        `[paths] settings.sessionDir "${dir}" is relative (per-project); listing the default sessions dir instead`,
+      );
     }
   }
   return { dir: path.join(agentDir(), "sessions"), source: "default" };

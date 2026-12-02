@@ -35,7 +35,14 @@ fs.mkdirSync(path.join(AGENT, "sessions"), { recursive: true });
 const out = [];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
   cwd: REPO,
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_TUNNEL: "0", PI_AGENT_DIR: AGENT, PI_CODING_AGENT_DIR: AGENT },
+  env: {
+    ...process.env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_WEB_TUNNEL: "0",
+    PI_AGENT_DIR: AGENT,
+    PI_CODING_AGENT_DIR: AGENT,
+  },
   stdio: ["ignore", "pipe", "pipe"],
 });
 bridge.stdout.on("data", (b) => out.push(b.toString()));
@@ -57,7 +64,11 @@ try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
 
   // 控制端：与页面各走一条 WS，改动经由 hello + 广播回到页面。
@@ -101,7 +112,10 @@ try {
   await until(() => page.evaluate(() => document.documentElement.dataset.chromeLabels === "off"), 10000, "labels attr");
   const peerWidth = () => page.evaluate(() => document.querySelector('.topbar [data-act="peer"]')?.offsetWidth ?? 0);
   check((await peerWidth()) === 28, `labels:false 后顶栏那颗收成 28px 方块（${await peerWidth()}）`);
-  check(JSON.parse(fs.readFileSync(path.join(STATE, "ui.json"), "utf8")).labels === false, "labels:false 真的落到了 ui.json");
+  check(
+    JSON.parse(fs.readFileSync(path.join(STATE, "ui.json"), "utf8")).labels === false,
+    "labels:false 真的落到了 ui.json",
+  );
 
   await page.reload({ waitUntil: "domcontentloaded" });
   if (await page.locator('input[type="password"]').count()) {
@@ -109,7 +123,11 @@ try {
     await page.click('button:has-text("进入")');
   }
   await page.locator(".topbar").waitFor({ state: "visible", timeout: 20000 });
-  await until(() => page.evaluate(() => document.documentElement.dataset.chromeLabels === "off"), 10000, "labels attr after reload");
+  await until(
+    () => page.evaluate(() => document.documentElement.dataset.chromeLabels === "off"),
+    10000,
+    "labels attr after reload",
+  );
   check((await peerWidth()) === 28, "刷新后 hello 带回 labels:false，仍然是纯图标");
 
   bridge.kill();

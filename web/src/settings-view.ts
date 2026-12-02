@@ -12,6 +12,19 @@ export interface SettingsView {
   defaults?: Record<string, unknown>;
 }
 
-export const SETTINGS_TABS = ["global", "project", "trust", "login", "passphrase", "ext", "subagents", "notify", "preview", "runtime", "changelog", "whatsnew"] as const;
+export const SETTINGS_TABS = [
+  "global",
+  "project",
+  "trust",
+  "login",
+  "passphrase",
+  "ext",
+  "subagents",
+  "notify",
+  "preview",
+  "runtime",
+  "changelog",
+  "whatsnew",
+] as const;
 
 export type SettingsTab = (typeof SETTINGS_TABS)[number];

@@ -46,8 +46,20 @@ fs.mkdirSync(dir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "mac 弹层诊断" }] } },
-  { type: "message", id: "m2", parentId: "m1", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: "好。" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "mac 弹层诊断" }] },
+  },
+  {
+    type: "message",
+    id: "m2",
+    parentId: "m1",
+    timestamp: at,
+    message: { role: "assistant", content: [{ type: "text", text: "好。" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m2", timestamp: at, name: "mac 弹层诊断" },
 ];
 fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -151,7 +163,7 @@ const SCAN = (exempt) => {
   const hits = [];
   for (const el of document.querySelectorAll("#app *, body > *")) {
     if (el.hasAttribute("data-mac-surface")) continue;
-    if (el.closest("[data-mac-surface]")) continue;      // 已归属某扇浮层的零件
+    if (el.closest("[data-mac-surface]")) continue; // 已归属某扇浮层的零件
     if (exempt.some((x) => el.matches(x))) continue;
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
@@ -172,27 +184,69 @@ const measure = async (page, label, sel) => {
 
 const SKELETONS = [
   // 每条骨架自己带 `data-mac-surface` —— 与真组件走的是同一个属性、同一张材质表。
-  ["系统管理 sysmanage", `<div class="sys-back" data-mac-surface="window"><section class="sys-console"></section></div>`],
-  ["文件管理器 fileconsole", `<div class="sys-back fc-back" data-mac-surface="window"><section class="sys-console fc-console"></section></div>`],
-  ["热部署 hotdeploy", `<div class="sys-back hot-back" data-mac-surface="window"><section class="sys-console hot"></section></div>`],
+  [
+    "系统管理 sysmanage",
+    `<div class="sys-back" data-mac-surface="window"><section class="sys-console"></section></div>`,
+  ],
+  [
+    "文件管理器 fileconsole",
+    `<div class="sys-back fc-back" data-mac-surface="window"><section class="sys-console fc-console"></section></div>`,
+  ],
+  [
+    "热部署 hotdeploy",
+    `<div class="sys-back hot-back" data-mac-surface="window"><section class="sys-console hot"></section></div>`,
+  ],
   ["Jira 面板", `<div class="jc-back" data-mac-surface="window"><section class="jc-console"></section></div>`],
   ["Jira 确认层", `<div class="jira-ask-back" data-mac-surface="window"><div class="jira-ask"></div></div>`],
   ["Jira 附件根目录", `<div class="jira-picker" data-mac-surface="window"><div class="jira-picker-box"></div></div>`],
   ["邮箱", `<div class="mc-back" data-mac-surface="window"><section class="mc-console"></section></div>`],
-  ["邮箱确认框 mc-confirm", `<div class="mc-back mc-back--confirm" data-mac-surface="window"><section class="mc-confirm"></section></div>`],
+  [
+    "邮箱确认框 mc-confirm",
+    `<div class="mc-back mc-back--confirm" data-mac-surface="window"><section class="mc-confirm"></section></div>`,
+  ],
   // 骨架得跟真开一致（notesheet.ts build() 不写 enter）：面板也是窗口，入场动画是 mac-window-in。
-  ["笔记（sheet 家族）", `<div class="sheet-back notes-back" data-mac-surface="window"><div class="sheet notes-sheet"></div></div>`],
-  ["分支面板 branch-sheet", `<div class="sheet-back center branch-back" data-mac-surface="window"><div class="branch-sheet go-sheet"></div></div>`],
-  ["仓库面板 repos-sheet", `<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`],
-  ["子弹层 sheet-sub", `<div class="sheet-sub-back" data-mac-surface="window"><div class="sheet sub-sheet"></div></div>`],
-  ["选择器 choose", `<div class="choose-back" data-mac-surface="window" data-mac-enter="alert"><div class="choose"></div></div>`],
-  ["图片灯箱 image-view", `<div class="image-view" data-mac-surface="window" data-mac-dim="dark"><img class="image-view-img" alt=""></div>`],
+  [
+    "笔记（sheet 家族）",
+    `<div class="sheet-back notes-back" data-mac-surface="window"><div class="sheet notes-sheet"></div></div>`,
+  ],
+  [
+    "分支面板 branch-sheet",
+    `<div class="sheet-back center branch-back" data-mac-surface="window"><div class="branch-sheet go-sheet"></div></div>`,
+  ],
+  [
+    "仓库面板 repos-sheet",
+    `<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`,
+  ],
+  [
+    "子弹层 sheet-sub",
+    `<div class="sheet-sub-back" data-mac-surface="window"><div class="sheet sub-sheet"></div></div>`,
+  ],
+  [
+    "选择器 choose",
+    `<div class="choose-back" data-mac-surface="window" data-mac-enter="alert"><div class="choose"></div></div>`,
+  ],
+  [
+    "图片灯箱 image-view",
+    `<div class="image-view" data-mac-surface="window" data-mac-dim="dark"><img class="image-view-img" alt=""></div>`,
+  ],
   ["笔记选人 peer-pick", `<div class="peer-pick" data-mac-surface="window"><div class="peer-pick-panel"></div></div>`],
-  ["新建会话（骨架对照）", `<div class="sheet-back center" data-mac-surface="window"><div class="sheet new-sheet"></div></div>`],
-  ["底部抽屉（手机 sheet）", `<div class="sheet-back" data-mac-surface="window" data-mac-enter="drawer"><div class="sheet"></div></div>`],
-  ["随手问（右侧抽屉）", `<div class="sheet-back scratch-back" data-mac-surface="window" data-mac-enter="side"><div class="sheet"></div></div>`],
+  [
+    "新建会话（骨架对照）",
+    `<div class="sheet-back center" data-mac-surface="window"><div class="sheet new-sheet"></div></div>`,
+  ],
+  [
+    "底部抽屉（手机 sheet）",
+    `<div class="sheet-back" data-mac-surface="window" data-mac-enter="drawer"><div class="sheet"></div></div>`,
+  ],
+  [
+    "随手问（右侧抽屉）",
+    `<div class="sheet-back scratch-back" data-mac-surface="window" data-mac-enter="side"><div class="sheet"></div></div>`,
+  ],
   // ---- 这次补的四个面（#644）：以前它们根本不在任何名单里。
-  ["预览右栏 viewer", `<aside class="viewer" data-mac-surface="dock"><div class="viewer-head"></div><div class="viewer-body"></div></aside>`],
+  [
+    "预览右栏 viewer",
+    `<aside class="viewer" data-mac-surface="dock"><div class="viewer-head"></div><div class="viewer-body"></div></aside>`,
+  ],
   ["提醒清单 remind-pop", `<div class="remind-pop" data-mac-surface="menu"></div>`],
   ["提醒吐司 remind-toast", `<div class="remind-toast" data-mac-surface="toast"></div>`],
   ["笔记工具条弹层 tb-pop", `<div class="tb-pop" data-mac-surface="menu"></div>`],
@@ -232,13 +286,18 @@ const backdropCheck = async (page, label, backSel, expectClose = false) => {
       [r.left + r.width / 2, r.bottom - 4],
       [r.left + 4, r.top + 4],
     ];
-    for (let i = 1; i < 12; i += 1) for (let j = 1; j < 12; j += 1) pts.push([r.left + (r.width * i) / 12, r.top + (r.height * j) / 12]);
+    for (let i = 1; i < 12; i += 1)
+      for (let j = 1; j < 12; j += 1) pts.push([r.left + (r.width * i) / 12, r.top + (r.height * j) / 12]);
     for (const [x, y] of pts) if (document.elementFromPoint(x, y) === root) return { x, y };
     const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
     return { none: true, n: all.length, same: hit === root, hit: hit ? `${hit.tagName}.${hit.className}` : null };
   }, backSel);
   if (!pt) return backdropChecks.push({ label, err: `没找到 ${backSel}` });
-  if (pt.none) return backdropChecks.push({ label, err: `遮罩上找不到能点的空白（面板铺满了？）n=${pt.n} same=${pt.same} hit=${pt.hit}` });
+  if (pt.none)
+    return backdropChecks.push({
+      label,
+      err: `遮罩上找不到能点的空白（面板铺满了？）n=${pt.n} same=${pt.same} hit=${pt.hit}`,
+    });
   await page.mouse.click(pt.x, pt.y);
   await sleep(250);
   const r = await page.evaluate(() => {
@@ -286,7 +345,10 @@ try {
   // 这一轮 dist 是刚建出来的，`checkBuild()` 会冒一条「服务已更新，刷新后生效」的 toast 压住顶栏按钮。
   // 它跟弹层的壳无关（`data-mac-surface="toast"`，本探针也不量它），藏掉免得点击被它截走。
   await page.addStyleTag({ content: ".update-bar { display: none !important; }" });
-  log("theme:", await page.evaluate(() => `${document.documentElement.dataset.theme} / ui=${document.documentElement.dataset.ui}`));
+  log(
+    "theme:",
+    await page.evaluate(() => `${document.documentElement.dataset.theme} / ui=${document.documentElement.dataset.ui}`),
+  );
 
   await until(async () => (await page.locator(".session-card").count()) >= 1, 15000, "session card");
   await page.locator(".session-card").first().click();
@@ -308,7 +370,9 @@ try {
   const leaving = await page.evaluate(() => {
     const n = document.querySelector(".mac-leaving");
     if (!n) return { found: false };
-    const panel = n.querySelector(".sys-console, .jc-console, .mc-console, .st-console, .sheet, form, .argdialog-panel");
+    const panel = n.querySelector(
+      ".sys-console, .jc-console, .mc-console, .st-console, .sheet, form, .argdialog-panel",
+    );
     return {
       found: true,
       cls: n.className,
@@ -335,7 +399,10 @@ try {
       await page.locator(sel).first().waitFor({ timeout: 8000 });
       await sleep(700);
       await measure(page, label, backSel);
-      const hits = await page.evaluate(SCAN, SCAN_EXEMPT.map((x) => x.sel));
+      const hits = await page.evaluate(
+        SCAN,
+        SCAN_EXEMPT.map((x) => x.sel),
+      );
       for (const h of hits) scanHits.push({ where: label, ...h });
       await page.screenshot({ path: path.join(OUT, shot) });
       await backdropCheck(page, label, backSel);
@@ -348,8 +415,11 @@ try {
 
   // ---- 2b. 点遮罩：灯箱是唯一例外，点黑底就关（D437）。
   await page.evaluate(() => {
-    const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='30'><rect width='40' height='30' fill='red'/></svg>";
-    window.dispatchEvent(new CustomEvent("pi-image", { detail: { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, alt: "probe" } }));
+    const svg =
+      "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='30'><rect width='40' height='30' fill='red'/></svg>";
+    window.dispatchEvent(
+      new CustomEvent("pi-image", { detail: { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, alt: "probe" } }),
+    );
   });
   try {
     await page.locator(".image-view").first().waitFor({ timeout: 5000 });
@@ -420,15 +490,36 @@ try {
   };
   const leaves = [];
   for (const [label, frag] of [
-    ["系统管理 sysmanage", `<div class="sys-back" data-mac-surface="window"><section class="sys-console"></section></div>`],
+    [
+      "系统管理 sysmanage",
+      `<div class="sys-back" data-mac-surface="window"><section class="sys-console"></section></div>`,
+    ],
     ["Jira 面板", `<div class="jc-back" data-mac-surface="window"><section class="jc-console"></section></div>`],
     ["邮箱", `<div class="mc-back" data-mac-surface="window"><section class="mc-console"></section></div>`],
-    ["邮箱确认框", `<div class="mc-back mc-back--confirm" data-mac-surface="window"><section class="mc-confirm"></section></div>`],
-    ["笔记选人 peer-pick", `<div class="peer-pick" data-mac-surface="window"><div class="peer-pick-panel"></div></div>`],
-    ["选择器 choose", `<div class="choose-back" data-mac-surface="window" data-mac-enter="alert"><div class="choose"></div></div>`],
-    ["子弹层 sheet-sub", `<div class="sheet-sub-back" data-mac-surface="window"><div class="sheet sub-sheet"></div></div>`],
-    ["分支面板", `<div class="sheet-back center branch-back" data-mac-surface="window"><div class="branch-sheet go-sheet"></div></div>`],
-    ["仓库面板", `<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`],
+    [
+      "邮箱确认框",
+      `<div class="mc-back mc-back--confirm" data-mac-surface="window"><section class="mc-confirm"></section></div>`,
+    ],
+    [
+      "笔记选人 peer-pick",
+      `<div class="peer-pick" data-mac-surface="window"><div class="peer-pick-panel"></div></div>`,
+    ],
+    [
+      "选择器 choose",
+      `<div class="choose-back" data-mac-surface="window" data-mac-enter="alert"><div class="choose"></div></div>`,
+    ],
+    [
+      "子弹层 sheet-sub",
+      `<div class="sheet-sub-back" data-mac-surface="window"><div class="sheet sub-sheet"></div></div>`,
+    ],
+    [
+      "分支面板",
+      `<div class="sheet-back center branch-back" data-mac-surface="window"><div class="branch-sheet go-sheet"></div></div>`,
+    ],
+    [
+      "仓库面板",
+      `<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`,
+    ],
     ["Jira 附件根目录", `<div class="jira-picker" data-mac-surface="window"><div class="jira-picker-box"></div></div>`],
   ]) {
     const anim = await leaveProbe(frag);
@@ -443,7 +534,11 @@ try {
     const host = document.getElementById("app") ?? document.body;
     const box = document.createElement("div");
     box.append(
-      document.createRange().createContextualFragment(`<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`),
+      document
+        .createRange()
+        .createContextualFragment(
+          `<div class="sheet-back center repos-back" data-mac-surface="window"><div class="repos-sheet"></div></div>`,
+        ),
     );
     box.firstElementChild.dataset.macProbe = "narrow";
     host.append(box.firstElementChild);
@@ -467,9 +562,11 @@ try {
       const host = document.getElementById("app") ?? document.body;
       const box = document.createElement("div");
       box.append(
-        document.createRange().createContextualFragment(
-          `<div class="sheet-back center" data-mac-surface="window"><div class="sheet"></div></div>`,
-        ),
+        document
+          .createRange()
+          .createContextualFragment(
+            `<div class="sheet-back center" data-mac-surface="window"><div class="sheet"></div></div>`,
+          ),
       );
       box.firstElementChild.dataset.macProbe = "theme";
       host.append(box.firstElementChild);
@@ -518,7 +615,12 @@ try {
       if (!el) return { found: false };
       const r = el.getBoundingClientRect();
       const t = document.querySelector(".ws-tab")?.getBoundingClientRect();
-      return { found: true, inApp: Boolean(el.closest("#app")), w: Math.round(r.width), tabW: t ? Math.round(t.width) : null };
+      return {
+        found: true,
+        inApp: Boolean(el.closest("#app")),
+        w: Math.round(r.width),
+        tabW: t ? Math.round(t.width) : null,
+      };
     });
     await page.keyboard.press("Escape");
     await page.evaluate(() => {
@@ -540,8 +642,19 @@ try {
   }
 
   // ---- 汇总
-  const pad = (s, n) => String(s ?? "—").padEnd(n).slice(0, n);
-  console.log("\n" + pad("弹层", 30) + pad("遮罩blur", 26) + pad("遮罩动画", 22) + pad("面板动画", 24) + pad("圆角", 10) + "面板背景/阴影");
+  const pad = (s, n) =>
+    String(s ?? "—")
+      .padEnd(n)
+      .slice(0, n);
+  console.log(
+    "\n" +
+      pad("弹层", 30) +
+      pad("遮罩blur", 26) +
+      pad("遮罩动画", 22) +
+      pad("面板动画", 24) +
+      pad("圆角", 10) +
+      "面板背景/阴影",
+  );
   for (const r of results) {
     if (r.missing || !r.back) {
       console.log(pad(r.label, 30) + "!! 没找到 " + r.sel);
@@ -553,7 +666,9 @@ try {
         pad(`${r.back.anim} ${r.back.dur}`, 22) +
         pad(r.panel ? `${r.panel.anim} ${r.panel.dur}` : "—", 24) +
         pad(r.panel?.radius ?? "—", 10) +
-        (r.panel ? `${r.panel.bgImg !== "none" ? "img" : "flat"} ${r.panel.shadow === "none" ? "无阴影" : "有阴影"}` : ""),
+        (r.panel
+          ? `${r.panel.bgImg !== "none" ? "img" : "flat"} ${r.panel.shadow === "none" ? "无阴影" : "有阴影"}`
+          : ""),
     );
   }
   fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
@@ -599,7 +714,8 @@ try {
     const ov = OVERRIDE[r.label] ?? {};
     if (r.kind === "window") {
       if (want.scrimBlur && (!r.back.blur || r.back.blur === "none")) fails.push(`${r.label}: 遮罩没有毛玻璃`);
-      if (want.scrimAnim && r.back.anim !== want.scrimAnim) fails.push(`${r.label}: 遮罩动画 ${r.back.anim} ≠ ${want.scrimAnim}`);
+      if (want.scrimAnim && r.back.anim !== want.scrimAnim)
+        fails.push(`${r.label}: 遮罩动画 ${r.back.anim} ≠ ${want.scrimAnim}`);
     }
     const anim = ov.anim ?? enter?.anim ?? want.anim;
     if (anim && r.panel.anim !== anim) fails.push(`${r.label}: 面板动画 ${r.panel.anim} ≠ ${anim}`);

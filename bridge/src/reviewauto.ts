@@ -24,11 +24,33 @@ import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
 import { mergeTwinFindings } from "./frames.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
-import { DEFAULT_CHECK, asMergeMethod, convMergeFlag, convRemote, mergeMethodLabel, normalizeConventions } from "./review-conv.ts";
+import {
+  DEFAULT_CHECK,
+  asMergeMethod,
+  convMergeFlag,
+  convRemote,
+  mergeMethodLabel,
+  normalizeConventions,
+} from "./review-conv.ts";
 import type { AutoConventions } from "./review-conv.ts";
 
 // 「仓库约定」的规则住在 `review-conv.ts`（页面也引那一份）：这里转出去，调用方仍然只认本模块。
-export { CONV_MAX_LEN, DEFAULT_CHECK, DEFAULT_LAYOUT_TEMPLATE, DEFAULT_REMOTE, EMPTY_CONV, MERGE_METHODS, convMergeFlag, convRemote, convProblems, layoutInsideRepo, layoutOk, mergeMethodLabel, normalizeConventions, remoteNameOk } from "./review-conv.ts";
+export {
+  CONV_MAX_LEN,
+  DEFAULT_CHECK,
+  DEFAULT_LAYOUT_TEMPLATE,
+  DEFAULT_REMOTE,
+  EMPTY_CONV,
+  MERGE_METHODS,
+  convMergeFlag,
+  convRemote,
+  convProblems,
+  layoutInsideRepo,
+  layoutOk,
+  mergeMethodLabel,
+  normalizeConventions,
+  remoteNameOk,
+} from "./review-conv.ts";
 export type { AutoConventions, ConvProblems, MergeMethod } from "./review-conv.ts";
 
 // 同义词表与取条目顺序在 `review-verdicts.ts`：页面（`web/src/receipt.ts`）直接引那一份，
@@ -43,7 +65,10 @@ export type { AutoConventions, ConvProblems, MergeMethod } from "./review-conv.t
  *  状态文件、桥日志与面板提示 —— HTTPS 令牌挂在 origin 里是常见做法，漏出去就是凭据外泄。
  */
 export function redactGitError(raw: string): string {
-  const first = String(raw ?? "").trim().split("\n")[0].trim();
+  const first = String(raw ?? "")
+    .trim()
+    .split("\n")[0]
+    .trim();
   if (!first) return "";
   return (
     first
@@ -231,7 +256,12 @@ export interface AutoState {
   startedAt: string;
   endedAt: string;
   tokens: number;
-  merge: { pr: number; state: "waiting" | "merged" | "failed"; note: string; /** 合并那句话发出去的时刻（有值才开始等 turn 结束）。 */ at: string };
+  merge: {
+    pr: number;
+    state: "waiting" | "merged" | "failed";
+    note: string;
+    /** 合并那句话发出去的时刻（有值才开始等 turn 结束）。 */ at: string;
+  };
   /** 卡片底行的一句话结论。 */
   summary: string;
 }
@@ -252,12 +282,20 @@ export interface AutoHost {
   /** 某一轮已经跑完的意见（「继续」要拿它重发提示词）。 */
   findings(repo: string, session: string, runId: string): ReviewFinding[] | null;
   /** 评审 run 现在到哪了（进度帧那份；没有进度就看记录）。 */
-  progress(repo: string, session: string, runId: string): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number; errorCode?: string; error?: string } | null;
+  progress(
+    repo: string,
+    session: string,
+    runId: string,
+  ): { status: ReviewRunStatus; findings: ReviewFinding[]; tokens: number; errorCode?: string; error?: string } | null;
   /**
    * 这一轮评得全不全：可评几个文件、交代了几个、其中「模型没提」的几个。
    * 收尾判干净时要它 —— 只数 `findings` 会把「只评了 1/11 个文件」记成干净轮。
    */
-  coverage?(repo: string, session: string, runId: string): { total: number; reviewed: number; notReported: number; missing?: string[] } | null;
+  coverage?(
+    repo: string,
+    session: string,
+    runId: string,
+  ): { total: number; reviewed: number; notReported: number; missing?: string[] } | null;
   cancel(repo: string, session: string, runId: string): void;
   /** 会话：在不在跑、发一句话、最后一条 assistant 文本、这一轮有没有报错。 */
   session(id: string): {
@@ -297,7 +335,11 @@ export interface AutoHost {
   /** 授权：运行期间只放行这一个 PR 的合并（D462 第 5 条）。 */
   grant(session: string, g: { pr: number; repo: string; branch: string; slug: string } | null): void;
   /** 收尾：打标记 + 往会话上挂一条结论 + 徽标。 */
-  finish(state: AutoState, text: string, marks: { repo: string; session: string; key: string; mark: ReviewMark }[]): void;
+  finish(
+    state: AutoState,
+    text: string,
+    marks: { repo: string; session: string; key: string; mark: ReviewMark }[],
+  ): void;
   /** 每次状态变化都广播给页面。 */
   emit(state: AutoState): void;
   log(line: string): void;
@@ -478,11 +520,21 @@ export interface AutoCheck {
  * 判定写在这里（而不是脑的 `prChecks` 里），是因为它曾经拿一份**没有 `checks` 字段**的
  * PR 结构去读：`info.checks` 恒为 `undefined`，于是「CI 没过」静默判成「没有 checks」。
  */
-export function checksGate(checks: readonly AutoCheck[], mergeable: boolean | null, truncated = false): { ok: boolean; note: string } {
+export function checksGate(
+  checks: readonly AutoCheck[],
+  mergeable: boolean | null,
+  truncated = false,
+): { ok: boolean; note: string } {
   if (truncated) return { ok: false, note: "checks 没读全（翻页中途出错），看不出是不是全绿" };
   const bad = checks.filter((c) => c.state !== "success");
   if (bad.length) {
-    return { ok: false, note: `${bad.length} 个 check 没过：${bad.slice(0, 3).map((c) => `${c.name}（${c.state}）`).join("、")}` };
+    return {
+      ok: false,
+      note: `${bad.length} 个 check 没过：${bad
+        .slice(0, 3)
+        .map((c) => `${c.name}（${c.state}）`)
+        .join("、")}`,
+    };
   }
   // 冲突 / 锁交给合并那一步去解（D470）：它解不了会停下报告，比在这里提前否定多一条出路。
   if (mergeable === false) return { ok: true, note: "PR 有冲突：交给合并那一步先去解" };
@@ -541,7 +593,8 @@ export function parseVerdict(text: string): { ok: boolean; verdicts: Verdict[]; 
   // 桥这边必须同一口径：围栏后还有话时不认这份，否则页面会把原始 JSON 摊在气泡里，
   // 桥却已经按它签收了。漏写收尾 ```（流式被截断）时后面本来就没东西，按末尾处理：
   // 页面 receiptIn 的 dangling 分支会折它，桥不认的话用户就看到「卡已出现、这轮没签收」。
-  const terminal = !!tail && (tail.closed ? tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "" : true);
+  const terminal =
+    !!tail && (tail.closed ? tail.closeEnd > tail.closeStart && raw.slice(tail.closeEnd).trim() === "" : true);
   const fenced: string[] = [];
   for (const b of blocks) {
     const isTerminal = terminal && b === tail;
@@ -664,7 +717,9 @@ export function fixPrompt(o: {
     }
   }
   lines.push("");
-  lines.push("每条都先判断是否真的成立：不成立就说明理由、跳过；成立就修掉，并说明改了什么。不要为了对齐意见而改无关代码。");
+  lines.push(
+    "每条都先判断是否真的成立：不成立就说明理由、跳过；成立就修掉，并说明改了什么。不要为了对齐意见而改无关代码。",
+  );
   lines.push("");
   lines.push("自动评审的规矩（必读）：");
   lines.push("- 只改这些意见涉及的地方，不顺手重构、不改无关文件。");
@@ -680,16 +735,26 @@ export function fixPrompt(o: {
   if (config.mode === "pr") {
     // 推送也归会话（桥只核对）：提交与推送是同一口气的事，中间隔一层桥只会多一类失败。
     // 远端名是仓库约定（`conv.remote`）：fork / 多 remote 的仓库里写死 `origin` 会推到错的地方。
-    lines.push(`- 提交完把它推上去：\`git push ${convRemote(config.conv)} ${config.branch}\`（自动评审只核对远端，不代推）。`);
+    lines.push(
+      `- 提交完把它推上去：\`git push ${convRemote(config.conv)} ${config.branch}\`（自动评审只核对远端，不代推）。`,
+    );
   }
   // 小结是要铺在对话里的正文，得跟用户选的语言走（`config.lang`）；以前回复只有 JSON，没这问题。
-  lines.push(`- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`);
+  lines.push(
+    `- 最后先用 2–4 行${SUMMARY_LANG[config.lang]}小结这一轮：改了哪些、哪条判为误报 / 不改、跑了什么检查、有没有提交与推送。直接说事，不要寒暄、不要复述意见原文。`,
+  );
   // 行内不再写 ```json：它会和下面的示例围栏配对成一段跨行代码，边界看着像已经开了一个围栏。
-  lines.push("- 小结后面紧跟一个 json 代码围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：");
+  lines.push(
+    "- 小结后面紧跟一个 json 代码围栏（围栏必须是回复的**最后一段**，后面不要再写任何内容），里面**只有一个**回执对象，形状：",
+  );
   lines.push("  ```json");
-  lines.push('  {"verdicts":[{"path":"相对路径","line":42,"verdict":"fixed|false-positive|wontfix","why":"一句话"}],"note":"这一轮做了什么"}');
+  lines.push(
+    '  {"verdicts":[{"path":"相对路径","line":42,"verdict":"fixed|false-positive|wontfix","why":"一句话"}],"note":"这一轮做了什么"}',
+  );
   lines.push("  ```");
-  lines.push("- `verdict` 只能是三个值之一：`fixed`（按意见改了）/ `false-positive`（意见不成立）/ `wontfix`（成立但不该在这一轮改）。");
+  lines.push(
+    "- `verdict` 只能是三个值之一：`fixed`（按意见改了）/ `false-positive`（意见不成立）/ `wontfix`（成立但不该在这一轮改）。",
+  );
   return lines.join("\n");
 }
 
@@ -774,11 +839,14 @@ export function summaryText(state: AutoState): string {
   const rounds = state.rounds.length;
   const tokens = state.tokens;
   const signed = state.status === "merged" || state.status === "signed";
-  if (state.status === "merged") return `自动评审结束：${rounds} 轮 · 两家签收 · 已合并 #${state.config.pr} · ${fmtTok(tokens)}`;
-  if (signed) return `自动评审结束：${rounds} 轮 · 两家签收（${state.config.mode === "pr" ? `PR #${state.config.pr}` : "本地 diff"}）· ${fmtTok(tokens)}`;
+  if (state.status === "merged")
+    return `自动评审结束：${rounds} 轮 · 两家签收 · 已合并 #${state.config.pr} · ${fmtTok(tokens)}`;
+  if (signed)
+    return `自动评审结束：${rounds} 轮 · 两家签收（${state.config.mode === "pr" ? `PR #${state.config.pr}` : "本地 diff"}）· ${fmtTok(tokens)}`;
   if (state.status === "stopped") return `自动评审已停止：停在第 ${state.cur || rounds} 轮 · ${fmtTok(tokens)}`;
   if (state.status === "failed") return `自动评审失败：${state.reason || "没有跑到签收"} · ${fmtTok(tokens)}`;
-  if (state.status === "paused") return `自动评审已暂停：${state.reason || "需要你处理"} · 停在第 ${state.cur || rounds} 轮`;
+  if (state.status === "paused")
+    return `自动评审已暂停：${state.reason || "需要你处理"} · 停在第 ${state.cur || rounds} 轮`;
   return `自动评审进行到第 ${state.cur || 1} 轮 · ${fmtTok(tokens)}`;
 }
 
@@ -796,7 +864,17 @@ export function sameProgress(a: AutoState | null, b: AutoState | null): boolean 
 }
 
 function hashState(s: AutoState): string {
-  return JSON.stringify([s.status, s.wait, s.cur, s.rounds.length, s.rounds.at(-1)?.status, s.rounds.at(-1)?.runId, s.reasonCode, s.stopping, s.merge.state]);
+  return JSON.stringify([
+    s.status,
+    s.wait,
+    s.cur,
+    s.rounds.length,
+    s.rounds.at(-1)?.status,
+    s.rounds.at(-1)?.runId,
+    s.reasonCode,
+    s.stopping,
+    s.merge.state,
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -913,8 +991,16 @@ export function normalizeAuto(raw: any): AutoState {
     baseSha: String(raw?.config?.baseSha ?? ""),
     lang: ["zh", "en", "ja"].includes(raw?.config?.lang) ? raw.config.lang : "zh",
     models: {
-      a: { provider: String(raw?.config?.models?.a?.provider ?? ""), model: String(raw?.config?.models?.a?.model ?? ""), label: String(raw?.config?.models?.a?.label ?? "") },
-      b: { provider: String(raw?.config?.models?.b?.provider ?? ""), model: String(raw?.config?.models?.b?.model ?? ""), label: String(raw?.config?.models?.b?.label ?? "") },
+      a: {
+        provider: String(raw?.config?.models?.a?.provider ?? ""),
+        model: String(raw?.config?.models?.a?.model ?? ""),
+        label: String(raw?.config?.models?.a?.label ?? ""),
+      },
+      b: {
+        provider: String(raw?.config?.models?.b?.provider ?? ""),
+        model: String(raw?.config?.models?.b?.model ?? ""),
+        label: String(raw?.config?.models?.b?.label ?? ""),
+      },
     },
   };
   const rounds: AutoRound[] = (Array.isArray(raw?.rounds) ? raw.rounds : []).map((r: any) => ({
@@ -959,7 +1045,9 @@ export function normalizeAuto(raw: any): AutoState {
     id: String(raw?.id ?? ""),
     session: String(raw?.session ?? ""),
     config,
-    status: ["running", "paused", "signed", "merged", "stopped", "failed"].includes(raw?.status) ? raw.status : "paused",
+    status: ["running", "paused", "signed", "merged", "stopped", "failed"].includes(raw?.status)
+      ? raw.status
+      : "paused",
     wait: ["", "review", "fix", "merge"].includes(raw?.wait) ? raw.wait : "",
     cur: Number(raw?.cur) || 0,
     rounds,
@@ -1147,7 +1235,8 @@ export class AutoRunner {
     if (input.models) {
       const a = input.models.a;
       const b = input.models.b;
-      if (!a?.model || !b?.model) return { ok: false, code: "no_model", error: "两个模型都要选：每一轮两家同评，缺一个就开不了", state };
+      if (!a?.model || !b?.model)
+        return { ok: false, code: "no_model", error: "两个模型都要选：每一轮两家同评，缺一个就开不了", state };
     }
     this.states.set(session, state);
     if (input.models) {
@@ -1166,10 +1255,14 @@ export class AutoRunner {
     const config = input.config;
     if (!session) return { ok: false, code: "no_session", error: "没有会话：自动评审评的是它的目录", state: null };
     const cur = this.states.get(session);
-    if (cur && cur.status === "running") return { ok: false, code: "busy", error: "这个会话已经有一条自动评审在跑了", state: cur };
-    if (!config.models.a.model) return { ok: false, code: "no_model", error: "第一个模型没选：每一轮两家同评，要两个", state: null };
-    if (!config.models.b.model) return { ok: false, code: "no_model", error: "第二个模型没选：每一轮两家同评，要两个", state: null };
-    if (!config.repo) return { ok: false, code: "not_git", error: "这个目录不是 git 仓库，没有东西可评。", state: null };
+    if (cur && cur.status === "running")
+      return { ok: false, code: "busy", error: "这个会话已经有一条自动评审在跑了", state: cur };
+    if (!config.models.a.model)
+      return { ok: false, code: "no_model", error: "第一个模型没选：每一轮两家同评，要两个", state: null };
+    if (!config.models.b.model)
+      return { ok: false, code: "no_model", error: "第二个模型没选：每一轮两家同评，要两个", state: null };
+    if (!config.repo)
+      return { ok: false, code: "not_git", error: "这个目录不是 git 仓库，没有东西可评。", state: null };
     const state: AutoState = {
       id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       session,
@@ -1190,9 +1283,16 @@ export class AutoRunner {
     };
     this.states.set(session, state);
     this.enteredAt.set(session, Date.now());
-    this.host.grant(session, config.autoMerge && config.mode === "pr" && config.pr ? { pr: config.pr, repo: config.cwd, branch: config.branch, slug: config.slug } : null);
+    this.host.grant(
+      session,
+      config.autoMerge && config.mode === "pr" && config.pr
+        ? { pr: config.pr, repo: config.cwd, branch: config.branch, slug: config.slug }
+        : null,
+    );
     this.save(state);
-    this.host.log(`auto-review start ${session.slice(0, 8)} · ${config.mode}${config.pr ? ` #${config.pr}` : ""} · max ${state.config.maxRounds}`);
+    this.host.log(
+      `auto-review start ${session.slice(0, 8)} · ${config.mode}${config.pr ? ` #${config.pr}` : ""} · max ${state.config.maxRounds}`,
+    );
     void this.beginRound(state);
     return { ok: true, code: "", error: "", state };
   }
@@ -1287,7 +1387,12 @@ export class AutoRunner {
       state.pauseAfterRound = false;
       state.reason = "";
       state.reasonCode = "";
-      this.host.grant(session, state.config.autoMerge && state.config.mode === "pr" && state.config.pr ? { pr: state.config.pr, repo: state.config.cwd, branch: state.config.branch, slug: state.config.slug } : null);
+      this.host.grant(
+        session,
+        state.config.autoMerge && state.config.mode === "pr" && state.config.pr
+          ? { pr: state.config.pr, repo: state.config.cwd, branch: state.config.branch, slug: state.config.slug }
+          : null,
+      );
       const round = this.roundOf(state);
       if (state.wait === "review") {
         // 上一次那一轮没跑完：同号重跑（签收要的是「这一份 diff 上」的结论，重跑不改语义）
@@ -1401,7 +1506,12 @@ export class AutoRunner {
         continue;
       }
       if (state.config.autoMerge && state.config.mode === "pr" && state.config.pr && state.status === "running") {
-        this.host.grant(state.session, { pr: state.config.pr, repo: state.config.cwd, branch: state.config.branch, slug: state.config.slug });
+        this.host.grant(state.session, {
+          pr: state.config.pr,
+          repo: state.config.cwd,
+          branch: state.config.branch,
+          slug: state.config.slug,
+        });
       }
       n++;
       this.host.log(`auto-review resume ${state.session.slice(0, 8)} · wait=${state.wait || "-"} · round ${state.cur}`);
@@ -1592,7 +1702,11 @@ export class AutoRunner {
       // 重跑（暂停后「继续」）要用轮次里固化的那一家，跟主评审一个道理。
       const other = slot === "A" ? state.config.models.b : state.config.models.a;
       const twinModel = round.twin?.model
-        ? { provider: round.twin.provider || other.provider, model: round.twin.model, label: round.twin.label || other.label }
+        ? {
+            provider: round.twin.provider || other.provider,
+            model: round.twin.model,
+            label: round.twin.label || other.label,
+          }
         : other;
       if (twinModel.model) {
         try {
@@ -1605,7 +1719,12 @@ export class AutoRunner {
             history: this.historyFor(state),
             twin: true,
           });
-          round.twin = { runId: twin.runId, model: twinModel.model, provider: twinModel.provider, label: twinModel.label };
+          round.twin = {
+            runId: twin.runId,
+            model: twinModel.model,
+            provider: twinModel.provider,
+            label: twinModel.label,
+          };
         } catch (err: any) {
           // 只记一条日志、只清 runId：固化的那一家人还在，重跑时照它再试一次，不会被新配置换掉。
           round.twin = { runId: "", model: twinModel.model, provider: twinModel.provider, label: twinModel.label };
@@ -1681,7 +1800,9 @@ export class AutoRunner {
       this.pause(
         state,
         fuse.code,
-        fuse.code === "max-rounds" ? `到了轮数上限（${clampRounds(state.config.maxRounds)} 轮）` : `同一批意见连续两轮还在（${fuse.keys.length} 条）`,
+        fuse.code === "max-rounds"
+          ? `到了轮数上限（${clampRounds(state.config.maxRounds)} 轮）`
+          : `同一批意见连续两轮还在（${fuse.keys.length} 条）`,
       );
       return;
     }
@@ -1694,7 +1815,11 @@ export class AutoRunner {
    * 整个方法持 `busy`：以前只在「核远端」那一段加，前面的解析与收尾依旧能被 800ms 后的 tick
    * 再进来一次 —— `continue()` 重核与 tick 撞上时，两条各开一轮评审、白烧 token（#788 评审）。
    */
-  private async completeFix(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
+  private async completeFix(
+    state: AutoState,
+    round: AutoRound,
+    sess: NonNullable<ReturnType<AutoHost["session"]>>,
+  ): Promise<void> {
     if (this.busy.has(state.session) || this.settling.has(state.session)) return; // 已经在收尾里
     this.settling.add(state.session);
     try {
@@ -1704,7 +1829,11 @@ export class AutoRunner {
     }
   }
 
-  private async completeFixInner(state: AutoState, round: AutoRound, sess: NonNullable<ReturnType<AutoHost["session"]>>): Promise<void> {
+  private async completeFixInner(
+    state: AutoState,
+    round: AutoRound,
+    sess: NonNullable<ReturnType<AutoHost["session"]>>,
+  ): Promise<void> {
     const fix = round.fix;
     if (!fix) return;
     // 一次取回：各读一次的话，两次之间 items 被追加，文本与报错就会落在不同的消息上。
@@ -1730,7 +1859,9 @@ export class AutoRunner {
       // 什么都没动：只有**回执逐条说「不成立 / 不改」**才算签过（D462 第 2 条的误报签收）。
       // 没有可用的回执就停下来问人 —— 「它没干活」与「它判过不改」在 git 上长得一样，
       // 不能拿「没改动」当签收的证据（D462 第 3 / 12 条）。
-      const judged = parsed.ok ? dismissalMarks(findings, parsed.verdicts) : { all: false, marks: [] as { key: string; mark: ReviewMark }[] };
+      const judged = parsed.ok
+        ? dismissalMarks(findings, parsed.verdicts)
+        : { all: false, marks: [] as { key: string; mark: ReviewMark }[] };
       if (!judged.all) {
         round.note = "no-evidence";
         if (state.stopping) this.stopNow(state);
@@ -1868,7 +1999,9 @@ export class AutoRunner {
       if (!last.error && last.sha === want) return last;
       this.host.log(
         `auto-review ls-remote ${state.config.branch} try ${attempt + 1}/${this.pushRetryMs.length + 1} ` +
-          (last.error ? `failed: ${redactGitError(last.error)}` : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
+          (last.error
+            ? `failed: ${redactGitError(last.error)}`
+            : `remote=${last.sha.slice(0, 7) || "(无此分支)"} want=${want.slice(0, 7)}`),
       );
     }
     return last;
@@ -1915,7 +2048,9 @@ export class AutoRunner {
     // 「已经提交了一部分」要说清：不然 agent 以为自己已经交过差了，不知道还剩着半截。
     const what = partly ? "还有改动没有提交（上一部分已经提交了，剩下的还没）" : "还有改动没有提交";
     try {
-      await sess.prompt(`${AUTO_MARK} 自动评审 · 第 ${round.n} 轮：${what}\n把剩下的改动也提交（\`fix(review): …\`），不要改代码本身。提交完就停。`);
+      await sess.prompt(
+        `${AUTO_MARK} 自动评审 · 第 ${round.n} 轮：${what}\n把剩下的改动也提交（\`fix(review): …\`），不要改代码本身。提交完就停。`,
+      );
     } catch (err: any) {
       this.pause(state, "prompt-failed", String(err?.message ?? err));
     } finally {
@@ -1955,7 +2090,12 @@ export class AutoRunner {
     state.wait = "merge";
     state.merge.state = "waiting";
     // 合并那句话要过审批闸：授权必须**在**（pause / finish 才收）。
-    this.host.grant(state.session, { pr, repo: state.config.cwd, branch: state.config.branch, slug: state.config.slug });
+    this.host.grant(state.session, {
+      pr,
+      repo: state.config.cwd,
+      branch: state.config.branch,
+      slug: state.config.slug,
+    });
     this.save(state);
     void this.beginMerge(state);
   }
@@ -1985,7 +2125,9 @@ export class AutoRunner {
         mergePrompt({
           pr,
           rounds: state.rounds.length,
-          models: [state.config.models.a, state.config.models.b].map((m) => m.label || `${m.provider}/${m.model}`).join(" / "),
+          models: [state.config.models.a, state.config.models.b]
+            .map((m) => m.label || `${m.provider}/${m.model}`)
+            .join(" / "),
           cwd: state.config.cwd,
           branch: state.config.branch,
           repo: state.config.repo,
@@ -2067,7 +2209,9 @@ export class AutoRunner {
     this.host.grant(state.session, null);
     this.save(state);
     const marks: { repo: string; session: string; key: string; mark: ReviewMark }[] = [];
-    for (const round of state.rounds) for (const m of round.marks ?? []) marks.push({ repo: state.config.repo, session: state.session, key: m.key, mark: m.mark });
+    for (const round of state.rounds)
+      for (const m of round.marks ?? [])
+        marks.push({ repo: state.config.repo, session: state.session, key: m.key, mark: m.mark });
     try {
       this.host.finish(state, state.summary, marks);
     } catch (err: any) {
@@ -2143,8 +2287,12 @@ export class AutoRunner {
       const findings = this.findingsFor(state, round);
       for (const v of round.verdicts) {
         const hit =
-          findings.find((f) => f.path === v.path && v.line >= Math.min(f.startLine, f.endLine) && v.line <= Math.max(f.startLine, f.endLine) + 1) ??
-          findings.find((f) => f.path === v.path);
+          findings.find(
+            (f) =>
+              f.path === v.path &&
+              v.line >= Math.min(f.startLine, f.endLine) &&
+              v.line <= Math.max(f.startLine, f.endLine) + 1,
+          ) ?? findings.find((f) => f.path === v.path);
         out.push({
           path: v.path,
           line: v.line,

@@ -169,7 +169,8 @@ export class SessionManager {
     if (g === "none") return [{ key: "", label: "", items: list }];
     const keyOf = (s: SessionState): [string, string] => {
       if (g === "cwd") return [`cwd:${s.cwd}`, s.cwd];
-      if (g === "origin") return s.origin === "web" ? ["origin:web", tr("网页创建")] : ["origin:cli", tr("pi CLI 创建")];
+      if (g === "origin")
+        return s.origin === "web" ? ["origin:web", tr("网页创建")] : ["origin:cli", tr("pi CLI 创建")];
       if (g === "status") {
         if (this.host.manage.archived.includes(s.id)) return ["status:archived", tr("已归档")];
         return this.host.manage.pin.includes(s.id) ? ["status:pin", tr("置顶")] : ["status:normal", tr("普通")];
@@ -184,7 +185,16 @@ export class SessionManager {
       if (!grp) map.set(key, (grp = { key, label, items: [] }));
       grp.items.push(s);
     }
-    const fixed = ["status:pin", "status:normal", "status:archived", "time:today", "time:week", "time:older", "origin:web", "origin:cli"];
+    const fixed = [
+      "status:pin",
+      "status:normal",
+      "status:archived",
+      "time:today",
+      "time:week",
+      "time:older",
+      "origin:web",
+      "origin:cli",
+    ];
     const groups = [...map.values()];
     if (g === "cwd") {
       const latest = (x: { items: SessionState[] }) => Math.max(...x.items.map((s) => s.updatedAt));
@@ -298,12 +308,38 @@ export class SessionManager {
       wrap.append(s);
       return { wrap, s };
     };
-    const origin = select("origin", tr("来源"), [["all", tr("全部")], ["web", tr("网页")], ["cli", "CLI"]]);
-    const status = select("status", tr("状态"), [["all", tr("全部")], ["active", tr("未归档")], ["pin", tr("置顶")], ["normal", tr("普通")], ["archived", tr("已归档")]]);
-    const time = select("time", tr("更新"), [["all", tr("全部")], ["today", tr("今天")], ["week", tr("本周")], ["older", tr("更早")]]);
+    const origin = select("origin", tr("来源"), [
+      ["all", tr("全部")],
+      ["web", tr("网页")],
+      ["cli", "CLI"],
+    ]);
+    const status = select("status", tr("状态"), [
+      ["all", tr("全部")],
+      ["active", tr("未归档")],
+      ["pin", tr("置顶")],
+      ["normal", tr("普通")],
+      ["archived", tr("已归档")],
+    ]);
+    const time = select("time", tr("更新"), [
+      ["all", tr("全部")],
+      ["today", tr("今天")],
+      ["week", tr("本周")],
+      ["older", tr("更早")],
+    ]);
     const cwd = select("cwd", tr("目录"), [["", tr("全部")]], (v) => v);
-    const group = select("group", tr("分组"), [["none", tr("不分组")], ["cwd", tr("按目录")], ["origin", tr("按来源")], ["status", tr("按状态")], ["time", tr("按时间")]]);
-    const sort = select("sort", tr("排序"), [["updated", tr("最近更新")], ["created", tr("创建时间")], ["name", tr("名称")], ["cwd", tr("工作目录")]]);
+    const group = select("group", tr("分组"), [
+      ["none", tr("不分组")],
+      ["cwd", tr("按目录")],
+      ["origin", tr("按来源")],
+      ["status", tr("按状态")],
+      ["time", tr("按时间")],
+    ]);
+    const sort = select("sort", tr("排序"), [
+      ["updated", tr("最近更新")],
+      ["created", tr("创建时间")],
+      ["name", tr("名称")],
+      ["cwd", tr("工作目录")],
+    ]);
     const dir = el("button", "btn ghost mgr-dir") as HTMLButtonElement;
     const syncDir = () => {
       dir.textContent = this.mgr.desc ? tr("↓ 降序") : tr("↑ 升序");
@@ -320,7 +356,14 @@ export class SessionManager {
       this.mgr = defaultMgrView();
       this.saveMgr();
       q.value = "";
-      for (const [k, x] of [["origin", origin], ["status", status], ["time", time], ["cwd", cwd], ["group", group], ["sort", sort]] as const) {
+      for (const [k, x] of [
+        ["origin", origin],
+        ["status", status],
+        ["time", time],
+        ["cwd", cwd],
+        ["group", group],
+        ["sort", sort],
+      ] as const) {
         x.s.value = String(this.mgr[k]);
       }
       syncDir();
@@ -350,7 +393,10 @@ export class SessionManager {
       cwdKey = key;
       const keep = this.mgr.cwd;
       cwd.s.replaceChildren();
-      for (const [v, t] of [["", tr("全部（{p1} 个目录）", { p1: counts.size })], ...list.map(([c, n]) => [c, tr("{p1}（{p2}）", { p1: c, p2: n })])]) {
+      for (const [v, t] of [
+        ["", tr("全部（{p1} 个目录）", { p1: counts.size })],
+        ...list.map(([c, n]) => [c, tr("{p1}（{p2}）", { p1: c, p2: n })]),
+      ]) {
         const o = el("option", "", t as string) as HTMLOptionElement;
         o.value = v as string;
         cwd.s.append(o);
@@ -367,7 +413,8 @@ export class SessionManager {
       this.mgrPainting = true;
       body.replaceChildren();
       this.mgrPainting = false;
-      if (!shown.length) body.append(el("div", "empty", this.host.sessions.length ? tr("没有符合条件的会话。") : tr("还没有会话。")));
+      if (!shown.length)
+        body.append(el("div", "empty", this.host.sessions.length ? tr("没有符合条件的会话。") : tr("还没有会话。")));
       for (const grp of this.mgrGroups(shown)) {
         const sec = el("div", "mgr-group");
         if (grp.key) {
@@ -387,7 +434,12 @@ export class SessionManager {
             }
             paint();
           };
-          gh.append(box, el("span", "caret", collapsed ? "▸" : "▾"), el("span", "label", grp.label), el("span", "count", String(grp.items.length)));
+          gh.append(
+            box,
+            el("span", "caret", collapsed ? "▸" : "▾"),
+            el("span", "label", grp.label),
+            el("span", "count", String(grp.items.length)),
+          );
           gh.title = grp.label;
           gh.onclick = () => {
             if (collapsed) this.mgrCollapsed.delete(grp.key);
@@ -444,7 +496,11 @@ export class SessionManager {
       };
       const armKey = `purge1:${it.id}`;
       const armed = this.mgrDelArm?.key === armKey;
-      const del = el("button", `card-act del${armed ? " armed" : ""}`, armed ? tr("删?") : tr("删")) as HTMLButtonElement;
+      const del = el(
+        "button",
+        `card-act del${armed ? " armed" : ""}`,
+        armed ? tr("删?") : tr("删"),
+      ) as HTMLButtonElement;
       del.title = armed ? tr("再点一次：真的销毁这个文件") : tr("彻底删除（不可恢复）");
       del.setAttribute("aria-label", del.title);
       del.onclick = (ev) => {
@@ -479,13 +535,21 @@ export class SessionManager {
       const allLabel = el("label", "mgr-all");
       allLabel.append(allBox, el("span", "", tr("全选")));
       const total = items.reduce((n, it) => n + (it.size || 0), 0);
-      const info = el("span", "mgr-count", tr("已选 {p1} · 共 {p2} 个 · 占 {p3}", { p1: ids.length, p2: items.length, p3: fmtSize(total) }));
+      const info = el(
+        "span",
+        "mgr-count",
+        tr("已选 {p1} · 共 {p2} 个 · 占 {p3}", { p1: ids.length, p2: items.length, p3: fmtSize(total) }),
+      );
       const restoreBtn = el("button", "btn", tr("还原所选")) as HTMLButtonElement;
       restoreBtn.disabled = !ids.length;
       restoreBtn.onclick = () => this.host.act(() => this.host.send({ type: "manage", action: "restore", ids }));
       const pickedArm = `purge:${ids.join(",")}`;
       const pickedArmed = this.mgrDelArm?.key === pickedArm;
-      const purgeBtn = el("button", `btn danger${pickedArmed ? " armed" : ""}`, pickedArmed ? tr("再点一次：销毁 {p1} 个", { p1: ids.length }) : tr("彻底删除所选")) as HTMLButtonElement;
+      const purgeBtn = el(
+        "button",
+        `btn danger${pickedArmed ? " armed" : ""}`,
+        pickedArmed ? tr("再点一次：销毁 {p1} 个", { p1: ids.length }) : tr("彻底删除所选"),
+      ) as HTMLButtonElement;
       purgeBtn.disabled = !ids.length;
       purgeBtn.onclick = () => {
         if (this.mgrArm(pickedArm)) this.host.act(() => this.host.send({ type: "manage", action: "purge", ids }));
@@ -512,10 +576,15 @@ export class SessionManager {
         );
         // One button for the whole bin, so clearing never needs a select-all first.
         const allArmed = this.mgrDelArm?.key === "purge:all";
-        const empty = el("button", `btn danger${allArmed ? " armed" : ""}`, allArmed ? tr("再点一次：清空 {p1} 个", { p1: items.length }) : tr("一键清空")) as HTMLButtonElement;
+        const empty = el(
+          "button",
+          `btn danger${allArmed ? " armed" : ""}`,
+          allArmed ? tr("再点一次：清空 {p1} 个", { p1: items.length }) : tr("一键清空"),
+        ) as HTMLButtonElement;
         empty.title = tr("垃圾箱里的文件会被真的删掉，无法还原");
         empty.onclick = () => {
-          if (this.mgrArm("purge:all")) this.host.act(() => this.host.send({ type: "manage", action: "purge", ids: [] }));
+          if (this.mgrArm("purge:all"))
+            this.host.act(() => this.host.send({ type: "manage", action: "purge", ids: [] }));
           paint();
         };
         bar.append(empty);
@@ -530,7 +599,11 @@ export class SessionManager {
       const inTrash = this.mgrView === "trash";
       titleEl.textContent = inTrash ? tr("垃圾箱") : tr("会话管理");
       if (inTrash) bin.textContent = tr("← 会话列表");
-      else bin.replaceChildren(icon("trash", { size: 14 }), el("span", "", this.host.trash.length ? tr("垃圾箱 ({p1})", { p1: this.host.trash.length }) : tr("垃圾箱")));
+      else
+        bin.replaceChildren(
+          icon("trash", { size: 14 }),
+          el("span", "", this.host.trash.length ? tr("垃圾箱 ({p1})", { p1: this.host.trash.length }) : tr("垃圾箱")),
+        );
       bin.classList.toggle("on", inTrash);
       bin.title = inTrash ? tr("回到会话列表") : tr("最近删除的会话都在这里，清空才真的销毁");
       // The toolbar itself stays (it carries the bin toggle); only the filters go away,
@@ -561,7 +634,11 @@ export class SessionManager {
       };
       const allLabel = el("label", "mgr-all");
       allLabel.append(allBox, el("span", "", tr("全选")));
-      const info = el("span", "mgr-count", tr("已选 {p1} · 显示 {p2} / 共 {p3}", { p1: ids.length, p2: shown.length, p3: this.host.sessions.length }));
+      const info = el(
+        "span",
+        "mgr-count",
+        tr("已选 {p1} · 显示 {p2} / 共 {p3}", { p1: ids.length, p2: shown.length, p3: this.host.sessions.length }),
+      );
       const btn = (text: string, fn: () => void, cls = "btn") => {
         const b = el("button", cls, text) as HTMLButtonElement;
         b.disabled = !ids.length;
@@ -571,16 +648,25 @@ export class SessionManager {
       const deletable = picked.filter((s) => !SessionManager.deleteBlocked(s)).map((s) => s.id);
       const delKey = `bulk:${deletable.join(",")}`;
       const armed = this.mgrDelArm?.key === delKey;
-      const del = btn(armed ? tr("再点一次：移入垃圾箱 {p1} 个", { p1: deletable.length }) : deletable.length < ids.length ? tr("删除（{p1} 个可删）", { p1: deletable.length }) : tr("删除"), () => {
-        if (this.mgrArm(delKey)) {
-          // No optimistic clear: the bridge reports what it actually removed, and the paint() below
-          // prunes picked ids against the list that is really left.
-          this.host.act(() => this.host.send({ type: "manage", action: "delete", ids: deletable }));
-        }
-        paint();
-      }, `btn danger${armed ? " armed" : ""}`);
+      const del = btn(
+        armed
+          ? tr("再点一次：移入垃圾箱 {p1} 个", { p1: deletable.length })
+          : deletable.length < ids.length
+            ? tr("删除（{p1} 个可删）", { p1: deletable.length })
+            : tr("删除"),
+        () => {
+          if (this.mgrArm(delKey)) {
+            // No optimistic clear: the bridge reports what it actually removed, and the paint() below
+            // prunes picked ids against the list that is really left.
+            this.host.act(() => this.host.send({ type: "manage", action: "delete", ids: deletable }));
+          }
+          paint();
+        },
+        `btn danger${armed ? " armed" : ""}`,
+      );
       del.disabled = !deletable.length;
-      if (deletable.length < ids.length) del.title = tr("终端正在占用其中 {p1} 个会话，先在终端退出再删", { p1: ids.length - deletable.length });
+      if (deletable.length < ids.length)
+        del.title = tr("终端正在占用其中 {p1} 个会话，先在终端退出再删", { p1: ids.length - deletable.length });
       const spacer = el("span", "spacer");
       foot.append(
         allLabel,
@@ -609,7 +695,10 @@ export class SessionManager {
     const archived = this.host.manage.archived.includes(s.id);
     const pinned = this.host.manage.pin.includes(s.id);
     const picked = this.mgrPicked.has(s.id);
-    const row = el("div", `mgr-row${picked ? " picked" : ""}${archived ? " archived" : ""}${s.id === this.host.currentId ? " current" : ""}`);
+    const row = el(
+      "div",
+      `mgr-row${picked ? " picked" : ""}${archived ? " archived" : ""}${s.id === this.host.currentId ? " current" : ""}`,
+    );
     const box = el("input", "") as HTMLInputElement;
     box.type = "checkbox";
     box.checked = picked;
@@ -665,7 +754,11 @@ export class SessionManager {
     };
     if (pinned && !archived) tag("pin", tr("置顶"));
     if (archived) tag("arch", tr("已归档"));
-    tag(s.origin === "web" ? "web" : "cli", s.origin === "web" ? tr("网页") : "CLI", s.origin === "web" ? tr("在网页里新建的会话") : tr("在终端 pi CLI 里创建的会话"));
+    tag(
+      s.origin === "web" ? "web" : "cli",
+      s.origin === "web" ? tr("网页") : "CLI",
+      s.origin === "web" ? tr("在网页里新建的会话") : tr("在终端 pi CLI 里创建的会话"),
+    );
     const badge = this.host.badgeOf(s);
     // D170 / D453：两枚可点的徽标（后台、评审中）在管理面板里也要点得开，
     // 不然同一枚徽标在左栏能点、到这里突然不能。
@@ -717,12 +810,21 @@ export class SessionManager {
       this.host.openFromList(s.id);
     };
     acts.append(open);
-    act(pinned ? "★" : "☆", pinned ? tr("取消置顶") : tr("置顶"), () => this.host.pinIds([s.id], !pinned), `card-act${pinned ? " pinned" : ""}`);
+    act(
+      pinned ? "★" : "☆",
+      pinned ? tr("取消置顶") : tr("置顶"),
+      () => this.host.pinIds([s.id], !pinned),
+      `card-act${pinned ? " pinned" : ""}`,
+    );
     act("pencil", tr("重命名"), () => {
       this.mgrRename = { id: s.id, draft: s.name || "" };
       repaint();
     });
-    act(archived ? "unarchive" : "archive", archived ? tr("恢复（取消归档）") : tr("归档（文件不动，只是收起来）"), () => this.host.archiveIds([s.id], !archived));
+    act(
+      archived ? "unarchive" : "archive",
+      archived ? tr("恢复（取消归档）") : tr("归档（文件不动，只是收起来）"),
+      () => this.host.archiveIds([s.id], !archived),
+    );
     const key = `one:${s.id}`;
     const armed = this.mgrDelArm?.key === key;
     const held = SessionManager.deleteBlocked(s);
@@ -755,10 +857,16 @@ export class SessionManager {
         const released: string[] = Array.isArray(msg.released) ? msg.released.map(String) : [];
         if (released.length) parts.push(tr("其中 {p1} 个已先停止", { p1: released.length }));
         // 刚建、还没说话的会话没有文件可搬：它真的没了，别让「已移入垃圾箱」替它撒谎。
-        if (removed.length > binned.length) parts.push(tr("另有 {p1} 个还没有内容，已直接删除", { p1: removed.length - binned.length }));
+        if (removed.length > binned.length)
+          parts.push(tr("另有 {p1} 个还没有内容，已直接删除", { p1: removed.length - binned.length }));
         if (skipped.length) {
-          const names = skipped.slice(0, 3).map((s: DeleteReport["skipped"][number]) => tr("{p1}（{p2}）", { p1: s.name, p2: s.reason })).join(tr("、"));
-          parts.push(tr("{p1} 个没删：{p2}{p3}", { p1: skipped.length, p2: names, p3: skipped.length > 3 ? " 等" : "" }));
+          const names = skipped
+            .slice(0, 3)
+            .map((s: DeleteReport["skipped"][number]) => tr("{p1}（{p2}）", { p1: s.name, p2: s.reason }))
+            .join(tr("、"));
+          parts.push(
+            tr("{p1} 个没删：{p2}{p3}", { p1: skipped.length, p2: names, p3: skipped.length > 3 ? " 等" : "" }),
+          );
         }
         this.mgrNote = parts.join(" · ");
         this.mgrRefresh?.();
@@ -769,7 +877,16 @@ export class SessionManager {
         const skipped: { id: string; reason: string }[] = Array.isArray(msg.skipped) ? msg.skipped : [];
         const parts: string[] = [];
         if (restored.length) parts.push(tr("已还原 {p1} 个", { p1: restored.length }));
-        if (skipped.length) parts.push(tr("{p1} 个没还原：{p2}", { p1: skipped.length, p2: skipped.slice(0, 3).map((s) => s.reason).join("、") }));
+        if (skipped.length)
+          parts.push(
+            tr("{p1} 个没还原：{p2}", {
+              p1: skipped.length,
+              p2: skipped
+                .slice(0, 3)
+                .map((s) => s.reason)
+                .join("、"),
+            }),
+          );
         this.mgrNote = parts.join(" · ");
         this.mgrRefresh?.();
         break;

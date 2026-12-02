@@ -18,7 +18,13 @@ import { agentDir, ensureDir, readJson, statePath, writeJson } from "./paths.ts"
 
 function proxyUrl(): URL | null {
   const fromSettings = readJson<{ httpProxy?: unknown }>(path.join(agentDir(), "settings.json"), {}).httpProxy;
-  const raw = (typeof fromSettings === "string" && fromSettings) || process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy || "";
+  const raw =
+    (typeof fromSettings === "string" && fromSettings) ||
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy ||
+    "";
   try {
     return raw ? new URL(raw) : null;
   } catch {
@@ -27,11 +33,18 @@ function proxyUrl(): URL | null {
 }
 
 /** One HTTPS request, tunnelled through the proxy with CONNECT when there is one. */
-export function requestRaw(url: string, opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {}): Promise<{ status: number; body: Buffer }> {
+export function requestRaw(
+  url: string,
+  opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {},
+): Promise<{ status: number; body: Buffer }> {
   const target = new URL(url);
   const proxy = proxyUrl();
   const timeoutMs = opts.timeoutMs ?? 20_000;
-  const headers: Record<string, string> = { "user-agent": "pi-web-client", accept: "application/json", ...(opts.headers ?? {}) };
+  const headers: Record<string, string> = {
+    "user-agent": "pi-web-client",
+    accept: "application/json",
+    ...(opts.headers ?? {}),
+  };
   if (opts.body !== undefined) headers["content-length"] = String(Buffer.byteLength(opts.body));
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`请求超时：${target.host}`)), timeoutMs);
@@ -53,7 +66,14 @@ export function requestRaw(url: string, opts: { method?: string; headers?: Recor
     };
     const send = (socket?: import("node:net").Socket) => {
       const req = https.request(
-        { host: target.hostname, port: target.port || 443, path: `${target.pathname}${target.search}`, method: opts.method ?? "GET", headers, ...(socket ? { socket, agent: false, servername: target.hostname } : {}) },
+        {
+          host: target.hostname,
+          port: target.port || 443,
+          path: `${target.pathname}${target.search}`,
+          method: opts.method ?? "GET",
+          headers,
+          ...(socket ? { socket, agent: false, servername: target.hostname } : {}),
+        },
         done,
       );
       req.on("error", fail);
@@ -61,8 +81,18 @@ export function requestRaw(url: string, opts: { method?: string; headers?: Recor
       req.end();
     };
     if (!proxy) return send();
-    const auth = proxy.username ? { "proxy-authorization": `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString("base64")}` } : {};
-    const connect = http.request({ host: proxy.hostname, port: proxy.port || 80, method: "CONNECT", path: `${target.hostname}:${target.port || 443}`, headers: { host: `${target.hostname}:${target.port || 443}`, ...auth } });
+    const auth = proxy.username
+      ? {
+          "proxy-authorization": `Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString("base64")}`,
+        }
+      : {};
+    const connect = http.request({
+      host: proxy.hostname,
+      port: proxy.port || 80,
+      method: "CONNECT",
+      path: `${target.hostname}:${target.port || 443}`,
+      headers: { host: `${target.hostname}:${target.port || 443}`, ...auth },
+    });
     connect.on("connect", (res, socket) => {
       if (res.statusCode !== 200) return fail(new Error(`代理拒绝连接 ${target.host}（${res.statusCode}）`));
       send(socket);
@@ -73,7 +103,10 @@ export function requestRaw(url: string, opts: { method?: string; headers?: Recor
 }
 
 /** The same request, as text (JSON, markdown, SKILL.md …). */
-export async function request(url: string, opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {}): Promise<{ status: number; text: string }> {
+export async function request(
+  url: string,
+  opts: { method?: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = {},
+): Promise<{ status: number; text: string }> {
   const res = await requestRaw(url, opts);
   return { status: res.status, text: res.body.toString("utf8") };
 }
@@ -137,7 +170,9 @@ export function npmLatest(name: string): Promise<string | null> {
 
 export function pypiLatest(name: string): Promise<string | null> {
   return cached(`pypi:${name}`, 30 * 60_000, async () => {
-    const data = await getJson<{ info?: { version?: string } }>(`https://pypi.org/pypi/${encodeURIComponent(name)}/json`);
+    const data = await getJson<{ info?: { version?: string } }>(
+      `https://pypi.org/pypi/${encodeURIComponent(name)}/json`,
+    );
     return data.info?.version ?? null;
   });
 }
@@ -244,8 +279,21 @@ function listDir(dir: string): string[] {
  */
 export function looseExtensions(cwd: string | null): InstalledExtension[] {
   const out: InstalledExtension[] = [];
-  const scopes: { scope: "user" | "project"; settings: string; base: string; dir: string }[] = [{ scope: "user", settings: path.join(agentDir(), "settings.json"), base: agentDir(), dir: path.join(agentDir(), "extensions") }];
-  if (cwd) scopes.push({ scope: "project", settings: path.join(cwd, ".pi", "settings.json"), base: path.join(cwd, ".pi"), dir: path.join(cwd, ".pi", "extensions") });
+  const scopes: { scope: "user" | "project"; settings: string; base: string; dir: string }[] = [
+    {
+      scope: "user",
+      settings: path.join(agentDir(), "settings.json"),
+      base: agentDir(),
+      dir: path.join(agentDir(), "extensions"),
+    },
+  ];
+  if (cwd)
+    scopes.push({
+      scope: "project",
+      settings: path.join(cwd, ".pi", "settings.json"),
+      base: path.join(cwd, ".pi"),
+      dir: path.join(cwd, ".pi", "extensions"),
+    });
   const globalList = settingsList(scopes[0].settings, "extensions");
   const projectList = cwd ? settingsList(scopes[1].settings, "extensions") : [];
   for (const b of BUILTINS) {
@@ -254,27 +302,51 @@ export function looseExtensions(cwd: string | null): InstalledExtension[] {
   }
   for (const s of scopes) {
     const list = settingsList(s.settings, "extensions");
-    const resolve = (p: string) => path.resolve(s.base, p.replace(/^~(?=$|[\\/])/, process.env.USERPROFILE || process.env.HOME || "~"));
-    const disabled = new Set(list.filter((e) => e.startsWith("-") && !e.startsWith("-builtin:")).map((e) => resolve(e.slice(1))));
+    const resolve = (p: string) =>
+      path.resolve(s.base, p.replace(/^~(?=$|[\\/])/, process.env.USERPROFILE || process.env.HOME || "~"));
+    const disabled = new Set(
+      list.filter((e) => e.startsWith("-") && !e.startsWith("-builtin:")).map((e) => resolve(e.slice(1))),
+    );
     const seen = new Set<string>();
     for (const file of listDir(s.dir)) {
       seen.add(file);
-      out.push({ kind: "extension", id: file, label: path.basename(file), scope: s.scope, how: "discovered", enabled: !disabled.has(file) });
+      out.push({
+        kind: "extension",
+        id: file,
+        label: path.basename(file),
+        scope: s.scope,
+        how: "discovered",
+        enabled: !disabled.has(file),
+      });
     }
     for (const e of list) {
-      if (e.startsWith("builtin:") || e.startsWith("-builtin:") || e.startsWith("+builtin:") || e.startsWith("!")) continue;
+      if (e.startsWith("builtin:") || e.startsWith("-builtin:") || e.startsWith("+builtin:") || e.startsWith("!"))
+        continue;
       const plain = e.replace(/^[+-]/, "");
       if (/^(npm:|git:|https?:)/.test(plain)) continue;
       const abs = resolve(plain);
       if (seen.has(abs)) continue;
       seen.add(abs);
-      out.push({ kind: "extension", id: abs, label: path.basename(abs), scope: s.scope, how: "listed", enabled: !e.startsWith("-") });
+      out.push({
+        kind: "extension",
+        id: abs,
+        label: path.basename(abs),
+        scope: s.scope,
+        how: "listed",
+        enabled: !e.startsWith("-"),
+      });
     }
   }
   return out;
 }
 
-function parseSource(source: string): { origin: "npm" | "git" | "local"; name: string | null; pinned: boolean; url: string | null; ref: string | null } {
+function parseSource(source: string): {
+  origin: "npm" | "git" | "local";
+  name: string | null;
+  pinned: boolean;
+  url: string | null;
+  ref: string | null;
+} {
   if (source.startsWith("npm:")) {
     const spec = source.slice(4);
     const at = spec.lastIndexOf("@");
@@ -293,10 +365,18 @@ function parseSource(source: string): { origin: "npm" | "git" | "local"; name: s
 }
 
 function gitHead(dir: string): Promise<string | null> {
-  return new Promise((resolve) => execFile("git", ["-C", dir, "rev-parse", "HEAD"], { windowsHide: true, timeout: 10_000 }, (err, out) => resolve(err ? null : String(out).trim() || null)));
+  return new Promise((resolve) =>
+    execFile("git", ["-C", dir, "rev-parse", "HEAD"], { windowsHide: true, timeout: 10_000 }, (err, out) =>
+      resolve(err ? null : String(out).trim() || null),
+    ),
+  );
 }
 function gitRemoteHead(url: string): Promise<string | null> {
-  return new Promise((resolve) => execFile("git", ["ls-remote", url, "HEAD"], { windowsHide: true, timeout: 20_000 }, (err, out) => resolve(err ? null : String(out).split(/\s/)[0] || null)));
+  return new Promise((resolve) =>
+    execFile("git", ["ls-remote", url, "HEAD"], { windowsHide: true, timeout: 20_000 }, (err, out) =>
+      resolve(err ? null : String(out).split(/\s/)[0] || null),
+    ),
+  );
 }
 
 /** `pi list` rows → installed packages with versions and, unless `offline`, whether a newer one exists. */
@@ -355,14 +435,22 @@ export interface McpVersionInfo {
 }
 
 /** From a server's command + args, which package (and pinned version) it runs. */
-export function mcpPackageOf(command: string | undefined, args: string[] | undefined): Omit<McpVersionInfo, "latest" | "update"> {
-  const base = path.basename(String(command ?? "")).replace(/\.(cmd|exe)$/i, "").toLowerCase();
+export function mcpPackageOf(
+  command: string | undefined,
+  args: string[] | undefined,
+): Omit<McpVersionInfo, "latest" | "update"> {
+  const base = path
+    .basename(String(command ?? ""))
+    .replace(/\.(cmd|exe)$/i, "")
+    .toLowerCase();
   const a = (args ?? []).map(String);
   if (base === "npx") {
     const spec = a.find((x) => !x.startsWith("-"));
     if (!spec) return { registry: "npm", identifier: null, version: null };
     const at = spec.lastIndexOf("@");
-    return at > 0 ? { registry: "npm", identifier: spec.slice(0, at), version: spec.slice(at + 1) } : { registry: "npm", identifier: spec, version: null };
+    return at > 0
+      ? { registry: "npm", identifier: spec.slice(0, at), version: spec.slice(at + 1) }
+      : { registry: "npm", identifier: spec, version: null };
   }
   if (base === "uvx") {
     const spec = a.find((x) => !x.startsWith("-"));
@@ -371,16 +459,24 @@ export function mcpPackageOf(command: string | undefined, args: string[] | undef
     return { registry: "pypi", identifier: m ? m[1] : spec, version: m?.[2] ?? null };
   }
   if (base === "docker") {
-    const img = [...a].reverse().find((x, i, arr) => !x.startsWith("-") && !(arr[i + 1] ?? "").match(/^-(e|v|p|-env|-name)$/));
+    const img = [...a]
+      .reverse()
+      .find((x, i, arr) => !x.startsWith("-") && !(arr[i + 1] ?? "").match(/^-(e|v|p|-env|-name)$/));
     if (!img) return { registry: "oci", identifier: null, version: null };
     const colon = img.lastIndexOf(":");
-    return colon > img.lastIndexOf("/") ? { registry: "oci", identifier: img.slice(0, colon), version: img.slice(colon + 1) } : { registry: "oci", identifier: img, version: null };
+    return colon > img.lastIndexOf("/")
+      ? { registry: "oci", identifier: img.slice(0, colon), version: img.slice(colon + 1) }
+      : { registry: "oci", identifier: img, version: null };
   }
   return { registry: null, identifier: null, version: null };
 }
 
 /** Pinned npm / PyPI servers: is there a newer release? (OCI tags and unpinned specs are not checked.) */
-export async function mcpVersion(command: string | undefined, args: string[] | undefined, check: boolean): Promise<McpVersionInfo> {
+export async function mcpVersion(
+  command: string | undefined,
+  args: string[] | undefined,
+  check: boolean,
+): Promise<McpVersionInfo> {
   const p = mcpPackageOf(command, args);
   const info: McpVersionInfo = { ...p, latest: null, update: false };
   if (!check || !p.identifier || !p.version || p.version === "latest") return info;
@@ -403,7 +499,9 @@ export function mcpEntry(file: string, name: string): Record<string, unknown> | 
 /** Edit one server in its mcp.json (enable / disable, version bump); everything else is kept. */
 export function editMcpEntry(file: string, name: string, edit: (entry: Record<string, unknown>) => void): void {
   const raw = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "{}";
-  const data = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw) as { mcpServers?: Record<string, Record<string, unknown>> };
+  const data = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw) as {
+    mcpServers?: Record<string, Record<string, unknown>>;
+  };
   const entry = data.mcpServers?.[name];
   if (!entry) throw new Error(`${file} 里没有 ${name}`);
   edit(entry);
@@ -503,7 +601,9 @@ export async function searchPackages(query: string, limit: number): Promise<Stor
     const page = await cached(`store:${q}:${i}`, 10 * 60_000, async () => {
       const text = encodeURIComponent(`keywords:pi-package${q ? ` ${q}` : ""}`);
       // Ask npm to weigh popularity so the pages it returns are the popular ones, then rank by downloads.
-      const data = await getJson<{ objects?: any[] }>(`https://registry.npmjs.org/-/v1/search?text=${text}&size=${STORE_PAGE}&from=${i * STORE_PAGE}&popularity=1.0&quality=0.0&maintenance=0.0`);
+      const data = await getJson<{ objects?: any[] }>(
+        `https://registry.npmjs.org/-/v1/search?text=${text}&size=${STORE_PAGE}&from=${i * STORE_PAGE}&popularity=1.0&quality=0.0&maintenance=0.0`,
+      );
       return (data.objects ?? []).map(toStore);
     });
     list.push(...page);
@@ -518,8 +618,12 @@ export async function searchPackages(query: string, limit: number): Promise<Stor
     list.push(
       ...(await cached(`store:loose:${q}`, 10 * 60_000, async () => {
         const text = encodeURIComponent(q);
-        const data = await getJson<{ objects?: any[] }>(`https://registry.npmjs.org/-/v1/search?text=${text}&size=${STORE_PAGE}&from=0`);
-        const hits = (data.objects ?? []).filter((o) => Array.isArray(o?.package?.keywords) && o.package.keywords.includes("pi-package"));
+        const data = await getJson<{ objects?: any[] }>(
+          `https://registry.npmjs.org/-/v1/search?text=${text}&size=${STORE_PAGE}&from=0`,
+        );
+        const hits = (data.objects ?? []).filter(
+          (o) => Array.isArray(o?.package?.keywords) && o.package.keywords.includes("pi-package"),
+        );
         return hits.map(toStore);
       })),
     );
@@ -528,7 +632,8 @@ export async function searchPackages(query: string, limit: number): Promise<Stor
   const unique = list.filter((p) => !seen.has(p.name) && seen.add(p.name));
   if (!q) return unique.sort((a, b) => b.monthly - a.monthly).slice(0, limit);
   const lower = q.toLowerCase();
-  const isExact = (p: StorePackage) => p.name.toLowerCase() === lower || (p.name.toLowerCase().split("/").pop() ?? "") === lower;
+  const isExact = (p: StorePackage) =>
+    p.name.toLowerCase() === lower || (p.name.toLowerCase().split("/").pop() ?? "") === lower;
   let exact = unique.filter(isExact);
   if (!exact.length && /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(q)) {
     const direct = await cached(`store:name:${lower}`, 10 * 60_000, () => packageByName(lower).catch(() => null));
@@ -557,7 +662,11 @@ async function packageByName(name: string): Promise<StorePackage | null> {
       keywords: v.keywords ?? [],
       date: doc.time?.[latest],
       publisher: v._npmUser?.name ? { username: v._npmUser.name } : undefined,
-      links: { npm: `https://www.npmjs.com/package/${doc.name}`, repository: repo ? String(repo) : undefined, homepage: v.homepage },
+      links: {
+        npm: `https://www.npmjs.com/package/${doc.name}`,
+        repository: repo ? String(repo) : undefined,
+        homepage: v.homepage,
+      },
     },
   });
 }
@@ -617,7 +726,14 @@ function argValues(list: any[] | undefined): string[] {
 function fields(list: any[] | undefined): McpField[] {
   return (list ?? [])
     .filter((f) => f?.name)
-    .map((f) => ({ name: String(f.name), description: String(f.description ?? ""), required: Boolean(f.isRequired), secret: Boolean(f.isSecret), default: f.default ?? null, template: typeof f.value === "string" ? f.value : null }));
+    .map((f) => ({
+      name: String(f.name),
+      description: String(f.description ?? ""),
+      required: Boolean(f.isRequired),
+      secret: Boolean(f.isSecret),
+      default: f.default ?? null,
+      template: typeof f.value === "string" ? f.value : null,
+    }));
 }
 
 function normalize(entry: any): StoreMcp | null {
@@ -626,7 +742,8 @@ function normalize(entry: any): StoreMcp | null {
   if (!s?.name || (meta && (meta.status !== "active" || meta.isLatest === false))) return null;
   const options: McpInstallOption[] = [];
   for (const p of s.packages ?? []) {
-    const kind = p.registryType === "npm" ? "npm" : p.registryType === "pypi" ? "pypi" : p.registryType === "oci" ? "oci" : null;
+    const kind =
+      p.registryType === "npm" ? "npm" : p.registryType === "pypi" ? "pypi" : p.registryType === "oci" ? "oci" : null;
     if (!kind || !p.identifier) continue;
     if (p.transport?.type && p.transport.type !== "stdio") continue;
     options.push({
@@ -656,8 +773,19 @@ function normalize(entry: any): StoreMcp | null {
     });
   }
   if (!options.length) return null;
-  const repo = typeof s.repository?.url === "string" && /github\.com\//.test(s.repository.url) ? s.repository.url.replace(/\.git$/, "") : null;
-  return { name: String(s.name), title: String(s.title ?? s.name.split("/").pop()), description: String(s.description ?? ""), version: String(s.version ?? ""), repo, stars: 0, options };
+  const repo =
+    typeof s.repository?.url === "string" && /github\.com\//.test(s.repository.url)
+      ? s.repository.url.replace(/\.git$/, "")
+      : null;
+  return {
+    name: String(s.name),
+    title: String(s.title ?? s.name.split("/").pop()),
+    description: String(s.description ?? ""),
+    version: String(s.version ?? ""),
+    repo,
+    stars: 0,
+    options,
+  };
 }
 
 export interface McpIndex {
@@ -733,12 +861,30 @@ export function setIndexListener(fn: ((idx: McpIndex) => void) | null): void {
 }
 
 /** Every active latest registry entry, with GitHub stars; rebuilt once a day in the background. */
-export function mcpIndex(force = false, preloaded?: McpIndex | null): Promise<{ at: number; items: StoreMcp[]; starsComplete: boolean; building?: boolean; truncated?: boolean }> {
+export function mcpIndex(
+  force = false,
+  preloaded?: McpIndex | null,
+): Promise<{ at: number; items: StoreMcp[]; starsComplete: boolean; building?: boolean; truncated?: boolean }> {
   const disk = preloaded === undefined ? readIndexDisk() : preloaded;
   const fresh = disk?.at && Date.now() - disk.at < INDEX_TTL && Array.isArray(disk.items) && disk.v === INDEX_SCHEMA;
-  if (fresh && !force) return Promise.resolve({ at: disk!.at!, items: disk!.items!, starsComplete: Boolean(disk!.starsComplete), truncated: Boolean(disk!.truncated) });
+  if (fresh && !force)
+    return Promise.resolve({
+      at: disk!.at!,
+      items: disk!.items!,
+      starsComplete: Boolean(disk!.starsComplete),
+      truncated: Boolean(disk!.truncated),
+    });
   // A stale index is still useful while the new one builds.
-  const stale = disk?.items && !force ? Promise.resolve({ at: disk.at ?? 0, items: disk.items, starsComplete: Boolean(disk.starsComplete), building: true, truncated: Boolean(disk.truncated) }) : null;
+  const stale =
+    disk?.items && !force
+      ? Promise.resolve({
+          at: disk.at ?? 0,
+          items: disk.items,
+          starsComplete: Boolean(disk.starsComplete),
+          building: true,
+          truncated: Boolean(disk.truncated),
+        })
+      : null;
   if (!building && Date.now() - lastFailure >= INDEX_FAILURE_COOLDOWN) {
     building = buildIndex()
       .then((idx) => {
@@ -871,7 +1017,10 @@ async function buildIndex(): Promise<McpIndex> {
   // One page is the only thing that can go wrong mid-walk; walkIndex owns the retry story.
   const walk = await walkIndex({
     resume: walkToResume(readJson<unknown>(INDEX_PARTIAL(), null), Date.now()),
-    fetchPage: (cursor) => getJsonRetry(`https://registry.modelcontextprotocol.io/v0/servers?limit=100&version=latest${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
+    fetchPage: (cursor) =>
+      getJsonRetry(
+        `https://registry.modelcontextprotocol.io/v0/servers?limit=100&version=latest${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      ),
     checkpoint: (state) => {
       ensureDir(path.dirname(INDEX_PARTIAL()));
       writeJson(INDEX_PARTIAL(), { v: INDEX_SCHEMA, ...state });
@@ -879,7 +1028,13 @@ async function buildIndex(): Promise<McpIndex> {
   });
   const list = walk.items;
   const starsComplete = await fillStars(list);
-  return { at: Date.now(), items: list, starsComplete, truncated: walk.refused || (Boolean(walk.cursor) && walk.pages >= INDEX_MAX_PAGES), v: INDEX_SCHEMA };
+  return {
+    at: Date.now(),
+    items: list,
+    starsComplete,
+    truncated: walk.refused || (Boolean(walk.cursor) && walk.pages >= INDEX_MAX_PAGES),
+    v: INDEX_SCHEMA,
+  };
 }
 
 const GH_TOKEN_TTL = 10 * 60_000;
@@ -895,7 +1050,9 @@ export function ghToken(): Promise<string | null> {
   if (env) return Promise.resolve(env);
   if (!ghTokenCache || Date.now() - ghTokenCache.at >= GH_TOKEN_TTL) {
     const value = new Promise<string | null>((resolve) => {
-      execFile("gh", ["auth", "token"], { encoding: "utf8", timeout: 10_000, windowsHide: true }, (err, stdout) => resolve(err ? null : (stdout ?? "").trim() || null));
+      execFile("gh", ["auth", "token"], { encoding: "utf8", timeout: 10_000, windowsHide: true }, (err, stdout) =>
+        resolve(err ? null : (stdout ?? "").trim() || null),
+      );
     });
     ghTokenCache = { at: Date.now(), value };
   }
@@ -910,7 +1067,10 @@ export function ghToken(): Promise<string | null> {
  * The old code read both as "we know: 0 stars", so `starsComplete` was true while half the table was
  * zeros. Anything the answer does not state keeps `complete` false.
  */
-export function readStarsBatch(text: string, repos: (string | null)[]): { stars: Map<string, number>; complete: boolean } {
+export function readStarsBatch(
+  text: string,
+  repos: (string | null)[],
+): { stars: Map<string, number>; complete: boolean } {
   const stars = new Map<string, number>();
   let body: any;
   try {
@@ -944,10 +1104,24 @@ async function fillStars(list: StoreMcp[]): Promise<boolean> {
     for (let i = 0; i < repos.length; i += 80) {
       const slice = repos.slice(i, i + 80);
       const batch = slice.map(key);
-      const parts = batch.map((r, j) => (r ? `r${j}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.name)}) { stargazerCount }` : "")).filter(Boolean);
+      const parts = batch
+        .map((r, j) =>
+          r
+            ? `r${j}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.name)}) { stargazerCount }`
+            : "",
+        )
+        .filter(Boolean);
       try {
-        const res = await request("https://api.github.com/graphql", { method: "POST", headers: { authorization: `bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ query: `{ ${parts.join("\n")} }` }), timeoutMs: 30_000 });
-        const got = readStarsBatch(res.text, slice.map((repo, j) => (batch[j] ? repo : null)));
+        const res = await request("https://api.github.com/graphql", {
+          method: "POST",
+          headers: { authorization: `bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ query: `{ ${parts.join("\n")} }` }),
+          timeoutMs: 30_000,
+        });
+        const got = readStarsBatch(
+          res.text,
+          slice.map((repo, j) => (batch[j] ? repo : null)),
+        );
         for (const [repo, n] of got.stars) stars.set(repo, n);
         if (!got.complete) complete = false;
       } catch {
@@ -980,9 +1154,15 @@ export async function runners(): Promise<{ npx: boolean; uvx: boolean; docker: b
   // bridge (every stream, every session) for ~150 ms on the first store search of each 10-minute window.
   const has = (cmd: string) =>
     new Promise<boolean>((resolve) => {
-      execFile(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true, timeout: 5000 }, (err) => resolve(!err));
+      execFile(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true, timeout: 5000 }, (err) =>
+        resolve(!err),
+      );
     });
-  const [npx, uvx, docker] = await Promise.all([cached("runner:npx", 10 * 60_000, () => has("npx")), cached("runner:uvx", 10 * 60_000, () => has("uvx")), cached("runner:docker", 10 * 60_000, () => has("docker"))]);
+  const [npx, uvx, docker] = await Promise.all([
+    cached("runner:npx", 10 * 60_000, () => has("npx")),
+    cached("runner:uvx", 10 * 60_000, () => has("uvx")),
+    cached("runner:docker", 10 * 60_000, () => has("docker")),
+  ]);
   return { npx, uvx, docker };
 }
 
@@ -1002,7 +1182,18 @@ export function mcpRelevance(m: StoreMcp, q: string): number {
   const desc = (m.description || "").toLowerCase();
   let score = 5;
   for (const t of terms) {
-    const s = short === t || title === t ? 5 : short.includes(t) || title.includes(t) ? 4 : name.includes(t) ? 3 : ids.includes(t) ? 2 : desc.includes(t) ? 1 : 0;
+    const s =
+      short === t || title === t
+        ? 5
+        : short.includes(t) || title.includes(t)
+          ? 4
+          : name.includes(t)
+            ? 3
+            : ids.includes(t)
+              ? 2
+              : desc.includes(t)
+                ? 1
+                : 0;
     if (!s) return 0;
     score = Math.min(score, s);
   }
@@ -1020,11 +1211,26 @@ export function rankMcpHits(items: StoreMcp[], q: string): StoreMcp[] {
 
 /** Registry search without the index (first run, while the index is being built): no stars. */
 async function liveSearch(query: string, limit: number): Promise<StoreMcp[]> {
-  const data: any = await getJson(`https://registry.modelcontextprotocol.io/v0/servers?limit=100&version=latest${query.trim() ? `&search=${encodeURIComponent(query.trim())}` : ""}`);
-  return (data.servers ?? []).map(normalize).filter((x: StoreMcp | null): x is StoreMcp => Boolean(x)).slice(0, limit);
+  const data: any = await getJson(
+    `https://registry.modelcontextprotocol.io/v0/servers?limit=100&version=latest${query.trim() ? `&search=${encodeURIComponent(query.trim())}` : ""}`,
+  );
+  return (data.servers ?? [])
+    .map(normalize)
+    .filter((x: StoreMcp | null): x is StoreMcp => Boolean(x))
+    .slice(0, limit);
 }
 
-export async function searchMcp(query: string, limit: number): Promise<{ items: StoreMcp[]; at: number; starsComplete: boolean; building: boolean; hasToken: boolean; truncated?: boolean }> {
+export async function searchMcp(
+  query: string,
+  limit: number,
+): Promise<{
+  items: StoreMcp[];
+  at: number;
+  starsComplete: boolean;
+  building: boolean;
+  hasToken: boolean;
+  truncated?: boolean;
+}> {
   const disk = readIndexDisk();
   let items: StoreMcp[];
   let at = 0;
@@ -1042,11 +1248,18 @@ export async function searchMcp(query: string, limit: number): Promise<{ items: 
     const idx = await mcpIndex(false, disk);
     truncated = Boolean(idx.truncated);
     const q = query.trim().toLowerCase();
-    if (!q) items = idx.items.slice().sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name)).slice(0, limit);
+    if (!q)
+      items = idx.items
+        .slice()
+        .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
+        .slice(0, limit);
     else {
       // The index can lag the registry by a day (or miss what a truncated walk never reached): ask the
       // registry's own search too, briefly, and merge — a server that exists must be findable by name.
-      const live = await Promise.race([liveSearch(query, 100).catch(() => [] as StoreMcp[]), new Promise<StoreMcp[]>((r) => setTimeout(() => r([]), 6000))]);
+      const live = await Promise.race([
+        liveSearch(query, 100).catch(() => [] as StoreMcp[]),
+        new Promise<StoreMcp[]>((r) => setTimeout(() => r([]), 6000)),
+      ]);
       const merged = new Map<string, StoreMcp>();
       for (const m of idx.items) if (mcpRelevance(m, q) > 0) merged.set(m.name, m);
       for (const m of live) if (!merged.has(m.name)) merged.set(m.name, m);
@@ -1078,9 +1291,16 @@ export async function searchMcp(query: string, limit: number): Promise<{ items: 
  * Turn a store pick + the user's form into a `pi mcp add` request (picli.ts). Secret values are
  * never written: they become `${VAR}` references the user sets in their environment (D81).
  */
-export function mcpAddRequest(opt: McpInstallOption, form: { name: string; values: Record<string, string>; local?: boolean; exposure?: string; description?: string }): { req: Record<string, unknown>; vars: string[] } {
+export function mcpAddRequest(
+  opt: McpInstallOption,
+  form: { name: string; values: Record<string, string>; local?: boolean; exposure?: string; description?: string },
+): { req: Record<string, unknown>; vars: string[] } {
   const vars: string[] = [];
-  const upper = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const upper = (s: string) =>
+    s
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
   const env: string[] = [];
   for (const f of opt.env) {
     const v = form.values[`env:${f.name}`];
@@ -1097,19 +1317,59 @@ export function mcpAddRequest(opt: McpInstallOption, form: { name: string; value
       const name = upper(`${form.name}_${h.name}`);
       vars.push(name);
       // "Bearer {token}" keeps its shape; a bare secret header becomes the whole variable.
-      const value = h.template && /\{[^}]+\}/.test(h.template) ? h.template.replace(/\{[^}]+\}/g, `\${${name}}`) : `\${${name}}`;
+      const value =
+        h.template && /\{[^}]+\}/.test(h.template) ? h.template.replace(/\{[^}]+\}/g, `\${${name}}`) : `\${${name}}`;
       headers.push(`${h.name}=${value}`);
     } else if (v && v.trim()) headers.push(`${h.name}=${v.trim()}`);
     else if (h.template && !/\{[^}]+\}/.test(h.template)) headers.push(`${h.name}=${h.template}`);
     else if (h.required) throw new Error(`缺少必填项 ${h.name}`);
   }
-  const base = { op: "mcp.add", name: form.name, local: form.local === true, exposure: form.exposure || undefined, description: form.description || undefined, env, headers };
+  const base = {
+    op: "mcp.add",
+    name: form.name,
+    local: form.local === true,
+    exposure: form.exposure || undefined,
+    description: form.description || undefined,
+    env,
+    headers,
+  };
   const sep = opt.args.indexOf("\u0000");
   const runtimeArgs = sep >= 0 ? opt.args.slice(0, sep) : [];
   const packageArgs = sep >= 0 ? opt.args.slice(sep + 1) : opt.args;
   if (opt.kind === "remote") return { req: { ...base, url: opt.url }, vars };
-  if (opt.kind === "npm") return { req: { ...base, command: "npx", args: ["-y", ...runtimeArgs, opt.version ? `${opt.identifier}@${opt.version}` : opt.identifier, ...packageArgs] }, vars };
-  if (opt.kind === "pypi") return { req: { ...base, command: "uvx", args: [...runtimeArgs, opt.version ? `${opt.identifier}==${opt.version}` : opt.identifier, ...packageArgs] }, vars };
+  if (opt.kind === "npm")
+    return {
+      req: {
+        ...base,
+        command: "npx",
+        args: ["-y", ...runtimeArgs, opt.version ? `${opt.identifier}@${opt.version}` : opt.identifier, ...packageArgs],
+      },
+      vars,
+    };
+  if (opt.kind === "pypi")
+    return {
+      req: {
+        ...base,
+        command: "uvx",
+        args: [...runtimeArgs, opt.version ? `${opt.identifier}==${opt.version}` : opt.identifier, ...packageArgs],
+      },
+      vars,
+    };
   const envFlags = opt.env.flatMap((f) => (f.secret || form.values[`env:${f.name}`]?.trim() ? ["-e", f.name] : []));
-  return { req: { ...base, command: "docker", args: ["run", "-i", "--rm", ...envFlags, ...runtimeArgs, opt.version ? `${opt.identifier}:${opt.version}` : opt.identifier, ...packageArgs] }, vars };
+  return {
+    req: {
+      ...base,
+      command: "docker",
+      args: [
+        "run",
+        "-i",
+        "--rm",
+        ...envFlags,
+        ...runtimeArgs,
+        opt.version ? `${opt.identifier}:${opt.version}` : opt.identifier,
+        ...packageArgs,
+      ],
+    },
+    vars,
+  };
 }

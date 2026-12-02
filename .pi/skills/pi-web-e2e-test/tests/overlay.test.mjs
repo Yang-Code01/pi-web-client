@@ -33,7 +33,7 @@ test("overlay exposes every action used by the driver", () => {
     "clearDrag",
     "card",
     "hideCard",
-    "hideAll"
+    "hideAll",
   ]) {
     assert.match(script, new RegExp(`${name}: ${name}|${name}: `));
   }

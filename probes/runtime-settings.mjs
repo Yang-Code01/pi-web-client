@@ -49,7 +49,12 @@ const STUB_ARCHIVE_MS = 5 * MIN;
 const STUB_WATERMARK_BYTES = 2.5 * GB;
 
 /** The frame the bridge would send: `runtime.stats` with the thresholds in force (#78 / D430). */
-const statsFrame = ({ idleMs = STUB_IDLE_MS, archiveIdleMs = STUB_ARCHIVE_MS, watermarkBytes = STUB_WATERMARK_BYTES, saved } = {}) => ({
+const statsFrame = ({
+  idleMs = STUB_IDLE_MS,
+  archiveIdleMs = STUB_ARCHIVE_MS,
+  watermarkBytes = STUB_WATERMARK_BYTES,
+  saved,
+} = {}) => ({
   type: "runtime.stats",
   running: 0,
   totalBytes: null,
@@ -60,7 +65,15 @@ const statsFrame = ({ idleMs = STUB_IDLE_MS, archiveIdleMs = STUB_ARCHIVE_MS, wa
 });
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const state = (id, name) => ({
   id,
   name,
@@ -79,7 +92,16 @@ const state = (id, name) => ({
 const SESSIONS = [state("stub-a", "重构 sessions.ts")];
 const MANAGE = { pin: [], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -88,7 +110,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -110,7 +135,12 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 /** What the stub bridge holds, and every `runtime.settings` the page sent it. */
-const world = { idleMs: STUB_IDLE_MS, archiveIdleMs: STUB_ARCHIVE_MS, watermarkBytes: STUB_WATERMARK_BYTES, writes: [] };
+const world = {
+  idleMs: STUB_IDLE_MS,
+  archiveIdleMs: STUB_ARCHIVE_MS,
+  watermarkBytes: STUB_WATERMARK_BYTES,
+  writes: [],
+};
 wss.on("connection", (ws) => {
   const send = (msg) => ws.send(JSON.stringify(msg));
   ws.on("message", (raw) => {
@@ -126,11 +156,23 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "settings.get") {
-      send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, raw: "{}", json: null, error: null, writable: true });
+      send({
+        type: "settings",
+        scope: msg.scope ?? "global",
+        cwd: msg.cwd,
+        path: "probe",
+        exists: false,
+        raw: "{}",
+        json: null,
+        error: null,
+        writable: true,
+      });
       return;
     }
     if (msg.type === "runtime.stats") {
-      send(statsFrame({ idleMs: world.idleMs, archiveIdleMs: world.archiveIdleMs, watermarkBytes: world.watermarkBytes }));
+      send(
+        statsFrame({ idleMs: world.idleMs, archiveIdleMs: world.archiveIdleMs, watermarkBytes: world.watermarkBytes }),
+      );
       return;
     }
     if (msg.type === "runtime.settings") {
@@ -139,7 +181,14 @@ wss.on("connection", (ws) => {
       // 归档那一行 0 合法（D430：0 = 不释放），所以门槛与另两个不同。
       if (typeof msg.archiveIdleMs === "number" && msg.archiveIdleMs >= 0) world.archiveIdleMs = msg.archiveIdleMs;
       if (typeof msg.watermarkBytes === "number" && msg.watermarkBytes > 0) world.watermarkBytes = msg.watermarkBytes;
-      send(statsFrame({ idleMs: world.idleMs, archiveIdleMs: world.archiveIdleMs, watermarkBytes: world.watermarkBytes, saved: true }));
+      send(
+        statsFrame({
+          idleMs: world.idleMs,
+          archiveIdleMs: world.archiveIdleMs,
+          watermarkBytes: world.watermarkBytes,
+          saved: true,
+        }),
+      );
     }
   });
   send({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL });
@@ -182,7 +231,8 @@ async function openRuntime(locale, tabName) {
 const idleInput = (page) => page.locator(".runtime-threshold.idle input");
 const archiveInput = (page) => page.locator(".runtime-threshold.archive input");
 const watermarkInput = (page) => page.locator(".runtime-threshold.watermark input");
-const saveButton = (page) => page.locator(".runtime-thresholds button", { hasText: /保存阈值|Save thresholds|しきい値を保存/ });
+const saveButton = (page) =>
+  page.locator(".runtime-thresholds button", { hasText: /保存阈值|Save thresholds|しきい値を保存/ });
 const rowText = (page, cls) => page.locator(`.runtime-threshold.${cls}`).innerText();
 
 const write = async (page, cls, value) => {
@@ -196,14 +246,26 @@ try {
   const zh = await openRuntime("zh-CN", "运行时");
 
   // 1) 当前值 + 单位 --------------------------------------------------------
-  ok((await idleInput(zh.page).inputValue()) === "30", `空闲阈值输入框带当前值（${await idleInput(zh.page).inputValue()}）`);
-  ok((await archiveInput(zh.page).inputValue()) === "5", `归档阈值输入框带当前值（${await archiveInput(zh.page).inputValue()}）`);
-  ok((await watermarkInput(zh.page).inputValue()) === "2.5", `水位输入框带当前值（${await watermarkInput(zh.page).inputValue()}）`);
+  ok(
+    (await idleInput(zh.page).inputValue()) === "30",
+    `空闲阈值输入框带当前值（${await idleInput(zh.page).inputValue()}）`,
+  );
+  ok(
+    (await archiveInput(zh.page).inputValue()) === "5",
+    `归档阈值输入框带当前值（${await archiveInput(zh.page).inputValue()}）`,
+  );
+  ok(
+    (await watermarkInput(zh.page).inputValue()) === "2.5",
+    `水位输入框带当前值（${await watermarkInput(zh.page).inputValue()}）`,
+  );
   const idleRow = await rowText(zh.page, "idle");
   const archiveRow = await rowText(zh.page, "archive");
   const watermarkRow = await rowText(zh.page, "watermark");
   ok(/分钟/.test(idleRow), `空闲那一行带单位「分钟」（${idleRow.replace(/\n/g, " ")}）`);
-  ok(/归档/.test(archiveRow) && /分钟/.test(archiveRow), `归档那一行带单位「分钟」（${archiveRow.replace(/\n/g, " ")}）`);
+  ok(
+    /归档/.test(archiveRow) && /分钟/.test(archiveRow),
+    `归档那一行带单位「分钟」（${archiveRow.replace(/\n/g, " ")}）`,
+  );
   ok(/GB/.test(watermarkRow), `水位那一行带单位「GB」（${watermarkRow.replace(/\n/g, " ")}）`);
   await zh.page.screenshot({ path: path.join(SHOTS, "runtime-settings-zh.png") });
 
@@ -220,7 +282,10 @@ try {
   await until(async () => (await idleInput(zh.page).inputValue()) === "5", 5000, "idle box repainted");
   ok(true, "桥回了新值之后输入框就是新值");
   const note = await zh.page.locator(".settings-note").innerText();
-  ok(/已保存/.test(note) && !(await zh.page.locator(".settings-note.bad").count()), `提示写「已保存」，不是红的（${note}）`);
+  ok(
+    /已保存/.test(note) && !(await zh.page.locator(".settings-note.bad").count()),
+    `提示写「已保存」，不是红的（${note}）`,
+  );
 
   world.writes.length = 0;
   await write(zh.page, "watermark", "1.5");
@@ -232,7 +297,10 @@ try {
   await write(zh.page, "archive", "0");
   ok(world.writes.length === 1, `归档阈值写 0 也照发（${world.writes.length}）`);
   ok(world.writes[0]?.archiveIdleMs === 0, `归档阈值 0 原样发出去（${world.writes[0]?.archiveIdleMs}）`);
-  ok((await archiveInput(zh.page).inputValue()) === "0", `桥回了新值之后归档框就是 0（${await archiveInput(zh.page).inputValue()}）`);
+  ok(
+    (await archiveInput(zh.page).inputValue()) === "0",
+    `桥回了新值之后归档框就是 0（${await archiveInput(zh.page).inputValue()}）`,
+  );
   const zeroNote = await zh.page.locator(".settings-note.bad").count();
   ok(zeroNote === 0, "归档阈值写 0 不会被拦下来报红");
 
@@ -250,7 +318,10 @@ try {
     ok(world.writes.length === 0, `${what} 被界面拦下：一条消息都没发（${world.writes.length}）`);
     const shown = await zh.page.locator(`.runtime-threshold.${cls} input`).inputValue();
     ok(shown === expect, `${what} 被拒后输入框回到旧值（${shown}）`);
-    const badNote = await zh.page.locator(".settings-note.bad").innerText().catch(() => "");
+    const badNote = await zh.page
+      .locator(".settings-note.bad")
+      .innerText()
+      .catch(() => "");
     ok(/大于 0|0（不释放）/.test(badNote), `${what} 被拒时有红提示（${badNote}）`);
   }
   await zh.page.screenshot({ path: path.join(SHOTS, "runtime-settings-bad.png") });

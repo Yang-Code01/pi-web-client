@@ -90,7 +90,8 @@ async function shutdown() {
   }
 }
 
-const get = async (port, p) => (await fetch(`http://127.0.0.1:${port}${p}`, { signal: AbortSignal.timeout(3000) })).json();
+const get = async (port, p) =>
+  (await fetch(`http://127.0.0.1:${port}${p}`, { signal: AbortSignal.timeout(3000) })).json();
 async function post(port, p, body, expect = 200) {
   const res = await fetch(`http://127.0.0.1:${port}${p}`, {
     method: "POST",
@@ -201,7 +202,8 @@ async function main() {
     const data = await get(A, "/threads");
     return (data.threads ?? []).find((t) => t.nodeId === GROUP && t.group);
   });
-  if (aThread.group.announceOnly === true && aThread.group.publisher === pMe.nodeId) ok("成员收到 announceOnly + publisher");
+  if (aThread.group.announceOnly === true && aThread.group.publisher === pMe.nodeId)
+    ok("成员收到 announceOnly + publisher");
   else bad("成员那边的组字段不对", aThread.group);
 
   // 3. 只读门：成员什么都发不了（文字 / 回应 / 固定 / 撤回各走各的接口）。
@@ -233,7 +235,8 @@ async function main() {
     const list = await messages(A, GROUP);
     return list.find((e) => e.announce?.commit === "abc1234");
   });
-  if (got.kind === "text" && got.announce?.batches?.[0]?.title === batch.title) ok("公告 payload 原样到达，kind 仍是 text");
+  if (got.kind === "text" && got.announce?.batches?.[0]?.title === batch.title)
+    ok("公告 payload 原样到达，kind 仍是 text");
   else bad("公告 payload 不对", got.announce);
 
   // 4b. 超大批次：6 批 × 4 KB 会超过 16 KB 总上限，必须丢最旧的、保住一张卡片（评审 #1）。
@@ -296,7 +299,11 @@ async function main() {
     after = next;
   }
   if (!after.some((m) => m.announce?.commit === "def9999")) ok("退群后公告不再进来（opt-out 拦住了快照）");
-  else bad("退群后还收到了公告", after.filter((m) => m.announce?.commit === "def9999"));
+  else
+    bad(
+      "退群后还收到了公告",
+      after.filter((m) => m.announce?.commit === "def9999"),
+    );
 
   // 6. rejoin + 邀请 = 回到组里。
   await post(A, "/groups", { action: "rejoin", id: GROUP });
@@ -347,7 +354,8 @@ async function main() {
     memberState = [];
   }
   const memberGroup = memberState.find((g) => g.id === GROUP);
-  if (memberGroup?.v > 1 && taken?.publisher === cMe.nodeId) ok(`换发布者后版本抬到 ${memberGroup.v}（旧成员 v 更大也收）`);
+  if (memberGroup?.v > 1 && taken?.publisher === cMe.nodeId)
+    ok(`换发布者后版本抬到 ${memberGroup.v}（旧成员 v 更大也收）`);
   else bad("换发布者后版本没抬", memberGroup?.v);
 
   await post(C, "/send", {

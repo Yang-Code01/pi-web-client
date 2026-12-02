@@ -172,9 +172,24 @@ function runFly(images: readonly PendingImage[], opts: PasteFlyOpts): Promise<vo
     const anim = animate(
       ghost,
       [
-        { transform: `translate(${startX + dx}px, ${startY + dy}px) scale(.7) rotate(-4deg)`, opacity: 0, offset: 0, easing: "cubic-bezier(.2,.9,.3,1)" },
-        { transform: `translate(${startX + dx}px, ${startY + dy - HOLD_RISE}px) scale(1) rotate(-2deg)`, opacity: 1, offset: 0.22, easing: "ease-out" },
-        { transform: `translate(${midX + dx}px, ${midY + dy}px) scale(.94) rotate(-1deg)`, opacity: 1, offset: 0.52, easing: "cubic-bezier(.45,0,.15,1)" },
+        {
+          transform: `translate(${startX + dx}px, ${startY + dy}px) scale(.7) rotate(-4deg)`,
+          opacity: 0,
+          offset: 0,
+          easing: "cubic-bezier(.2,.9,.3,1)",
+        },
+        {
+          transform: `translate(${startX + dx}px, ${startY + dy - HOLD_RISE}px) scale(1) rotate(-2deg)`,
+          opacity: 1,
+          offset: 0.22,
+          easing: "ease-out",
+        },
+        {
+          transform: `translate(${midX + dx}px, ${midY + dy}px) scale(.94) rotate(-1deg)`,
+          opacity: 1,
+          offset: 0.52,
+          easing: "cubic-bezier(.45,0,.15,1)",
+        },
         { transform: `translate(${endX}px, ${endY}px) scale(.2)`, opacity: 0.85, offset: 0.9, easing: "ease-out" },
         { transform: `translate(${endX}px, ${endY}px) scale(.12)`, opacity: 0, offset: 1 },
       ],

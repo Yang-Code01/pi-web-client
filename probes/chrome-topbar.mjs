@@ -58,7 +58,15 @@ const byId = (id) => SESSIONS.find((s) => s.id === id);
 const GROUP = { id: "f:/proj-01", name: "proj-01", key: "F:/proj-01", manual: false };
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { "f:/proj-01": GROUP.id, "f:/proj-02": GROUP.id } });
 
 /** 桥端那份偏好：`undefined` 表示删键（回默认）。`labels` 是 D469 的「显示名称」。 */
@@ -133,12 +141,31 @@ server.on("upgrade", (req, socket, head) => {
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
     });
     ws.send(
-      JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace(), ui: uiPayload() }),
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+        ui: uiPayload(),
+      }),
     );
   });
 });
@@ -166,8 +193,15 @@ const dom = (page) =>
       topClient: top ? Math.round(top.clientWidth) : -1,
       docScroll: Math.round(document.documentElement.scrollWidth),
       viewport: Math.round(document.documentElement.clientWidth),
-      hidden: Object.fromEntries(["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira"].map((a) => [a, btn(a)?.hidden ?? null])),
-      labels: Object.fromEntries(["artifacts", "terminal", "files", "peer", "scratch", "jira"].map((a) => [a, btn(a)?.querySelector(".lb")?.textContent ?? btn(a)?.textContent ?? ""])),
+      hidden: Object.fromEntries(
+        ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira"].map((a) => [a, btn(a)?.hidden ?? null]),
+      ),
+      labels: Object.fromEntries(
+        ["artifacts", "terminal", "files", "peer", "scratch", "jira"].map((a) => [
+          a,
+          btn(a)?.querySelector(".lb")?.textContent ?? btn(a)?.textContent ?? "",
+        ]),
+      ),
       titles: Object.fromEntries(["artifacts", "files"].map((a) => [a, btn(a)?.title ?? ""])),
     };
   });
@@ -175,7 +209,9 @@ const openSession = async (page, id) => {
   await page.evaluate((sid) => {
     location.hash = `#/s/${sid}`;
   }, id);
-  await page.waitForFunction(() => document.querySelector(".topbar .title")?.textContent !== "pi", null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector(".topbar .title")?.textContent !== "pi", null, {
+    timeout: 8000,
+  });
   await sleep(250);
 };
 /** 关会话走桥的 `session.gone`（页面里唯一会把 currentId 清空的真实路径）。 */
@@ -222,22 +258,34 @@ const newPage = async (width) => {
   chrome = {};
   const page = await newPage(1440);
   let d = await dom(page);
-  ok(DESK_ONLY.every((a) => d.acts.includes(a)), "桌面、没开会话：终端 / 记录 / 内网通 / 随手问 / Jira 都画");
+  ok(
+    DESK_ONLY.every((a) => d.acts.includes(a)),
+    "桌面、没开会话：终端 / 记录 / 内网通 / 随手问 / Jira 都画",
+  );
   ok(!(await seen(page, "artifacts")) && !(await seen(page, "files")), "桌面、没开会话：产物与文件管理器不在顶栏");
   ok(await seen(page, "filesearch"), "桌面、没开会话：Everything 默认就在顶栏（机器级，不绑会话）");
   ok(docFits(d), `桌面、没开会话：页面不横向溢出（${d.docScroll} <= ${d.viewport}）`);
 
   await setChrome({ artifacts: true, files: true });
-  ok(!(await seen(page, "artifacts")) && !(await seen(page, "files")), "显式 true 也换不来一个会话：产物 / 文件管理器仍不画");
+  ok(
+    !(await seen(page, "artifacts")) && !(await seen(page, "files")),
+    "显式 true 也换不来一个会话：产物 / 文件管理器仍不画",
+  );
   d = await dom(page);
-  ok(d.titles.artifacts.includes("没开会话") || d.titles.artifacts.includes("先"), `没会话时 title 说明原因（${d.titles.artifacts}）`);
+  ok(
+    d.titles.artifacts.includes("没开会话") || d.titles.artifacts.includes("先"),
+    `没会话时 title 说明原因（${d.titles.artifacts}）`,
+  );
   ok(docFits(d), `显式 true 但没会话：不留空位（${d.docScroll} <= ${d.viewport}）`);
   await setChrome({ artifacts: undefined, files: undefined });
 
   await openSession(page, "s-1");
   d = await dom(page);
   const ON = TOP.filter((a) => a !== "files");
-  ok(ON.every((a) => d.hidden[a] === false) && ON.every((a) => d.acts.includes(a)), `开会话、默认：六颗全画（${d.acts.join(",")}）`);
+  ok(
+    ON.every((a) => d.hidden[a] === false) && ON.every((a) => d.acts.includes(a)),
+    `开会话、默认：六颗全画（${d.acts.join(",")}）`,
+  );
   ok(d.hidden.files === true && !d.acts.includes("files"), "开会话、默认：文件管理器不占顶栏（D332）");
   ok(docFits(d), `开会话、默认：页面不横向溢出（${d.docScroll} <= ${d.viewport}）`);
 
@@ -249,14 +297,20 @@ const newPage = async (width) => {
     d = await dom(page);
     const left = ON.filter((a) => a !== id);
     ok(!d.acts.includes(id) && d.hidden[id] === true, `${id}:false → 那颗不画`);
-    ok(left.every((a) => d.hidden[a] === false && d.acts.includes(a)), `${id}:false → 其余五颗原位不动`);
+    ok(
+      left.every((a) => d.hidden[a] === false && d.acts.includes(a)),
+      `${id}:false → 其余五颗原位不动`,
+    );
     ok(docFits(d), `${id}:false → 不留空位、不溢出（${d.docScroll} <= ${d.viewport}）`);
 
     chrome = {};
     broadcast({ type: "ui", ui: uiPayload() });
     await sleep(180);
     d = await dom(page);
-    ok(ON.every((a) => d.hidden[a] === false && d.acts.includes(a)) && d.hidden.files === true, `${id} 删键 → 回默认，六颗回来、文件管理器仍藏着`);
+    ok(
+      ON.every((a) => d.hidden[a] === false && d.acts.includes(a)) && d.hidden.files === true,
+      `${id} 删键 → 回默认，六颗回来、文件管理器仍藏着`,
+    );
   }
 
   // 文件管理器反过来：默认不画，显式 true 才画，删键 / false 都收回去。
@@ -283,22 +337,34 @@ const newPage = async (width) => {
   await setLang(page, "en");
   d = await dom(page);
   ok(!d.acts.includes("notes") && d.acts.includes("jira"), `切英文后可见性不裂（${d.acts.join(",")}）`);
-  ok(d.labels.artifacts === "Artifacts" && d.labels.files === "Files", `切英文后按钮文字跟着换（${d.labels.artifacts} / ${d.labels.files}）`);
+  ok(
+    d.labels.artifacts === "Artifacts" && d.labels.files === "Files",
+    `切英文后按钮文字跟着换（${d.labels.artifacts} / ${d.labels.files}）`,
+  );
   await setLang(page, "zh-Hans");
   d = await dom(page);
-  ok(d.labels.artifacts === "产物" && d.labels.files === "文件管理器", `切回中文后文字复位（${d.labels.artifacts} / ${d.labels.files}）`);
+  ok(
+    d.labels.artifacts === "产物" && d.labels.files === "文件管理器",
+    `切回中文后文字复位（${d.labels.artifacts} / ${d.labels.files}）`,
+  );
   ok(!d.acts.includes("notes") && d.acts.includes("jira"), "切回中文后可见性还是那份偏好");
 
   // 关会话：产物 / 文件管理器立刻退场，其余六颗照旧。
   await closeSession("s-1");
   d = await dom(page);
   ok(!(await seen(page, "artifacts")) && !(await seen(page, "files")), "关会话：产物与文件管理器立刻不画");
-  ok(["terminal", "peer", "scratch", "jira"].every((a) => d.acts.includes(a)), "关会话：不跟会话绑定的四颗原位不动");
+  ok(
+    ["terminal", "peer", "scratch", "jira"].every((a) => d.acts.includes(a)),
+    "关会话：不跟会话绑定的四颗原位不动",
+  );
   ok(docFits(d), `关会话：不留空位、不溢出（${d.docScroll} <= ${d.viewport}）`);
 
   // 再开一个会话：回来了。
   await openSession(page, "s-2");
-  ok((await seen(page, "artifacts")) && (await seen(page, "files")), "重新开会话：产物与文件管理器回来（files:true 还在偏好里）");
+  ok(
+    (await seen(page, "artifacts")) && (await seen(page, "files")),
+    "重新开会话：产物与文件管理器回来（files:true 还在偏好里）",
+  );
   await setChrome({ files: undefined });
   ok(!(await seen(page, "files")), "删掉 files 键：回默认，文件管理器又收起来");
   await page.context().close();
@@ -312,7 +378,9 @@ const newPage = async (width) => {
   await openSession(page, "s-1");
   const row = () =>
     page.evaluate(() => {
-      const btns = [...document.querySelectorAll(".topbar .icon-btn.wide")].filter((n) => n.getClientRects().length > 0);
+      const btns = [...document.querySelectorAll(".topbar .icon-btn.wide")].filter(
+        (n) => n.getClientRects().length > 0,
+      );
       // 布局 px：`#app` 上有 zoom（默认 1.25），28px 方块用视觉 px 量出来是 35。
       const wide = (n) => n.offsetWidth;
       const lb = (n) => n.querySelector(".lb");
@@ -330,22 +398,38 @@ const newPage = async (width) => {
     });
 
   let r = await row();
-  ok(r.attr === "" && r.labelsShown === r.lbNodes && r.lbNodes >= 7, `显示名称默认开：带文字的那几颗都写着字（${r.labelsShown}/${r.lbNodes}，「记录」本来就是纯图标）`);
+  ok(
+    r.attr === "" && r.labelsShown === r.lbNodes && r.lbNodes >= 7,
+    `显示名称默认开：带文字的那几颗都写着字（${r.labelsShown}/${r.lbNodes}，「记录」本来就是纯图标）`,
+  );
   const wideTotal = r.total;
-  ok(r.widths.every((w) => w > 28), `默认每颗都是宽按钮（${r.widths.join("/")}）`);
+  ok(
+    r.widths.every((w) => w > 28),
+    `默认每颗都是宽按钮（${r.widths.join("/")}）`,
+  );
 
   await setLabels(false);
   r = await row();
   ok(r.attr === "off", '关掉后根元素带 data-chrome-labels="off"');
-  ok(r.widths.every((w) => w === 28), `每颗收成 28px 方块（${r.widths.join("/")}）`);
+  ok(
+    r.widths.every((w) => w === 28),
+    `每颗收成 28px 方块（${r.widths.join("/")}）`,
+  );
   ok(r.labelsShown === 0 && r.ariaOk, "文字全收，title / aria-label 仍在（看不见字也认得出）");
   // D469 实测默认壳下 530 → 224（图标 + 文字的那一排）。不写死像素：给上下界就够证明「真变短了」。
   ok(wideTotal >= 500 && r.total <= 245, `顶栏这一排真的变短了（${wideTotal} → ${r.total}）`);
   ok(docFits(r), `关掉名称后页面不横向溢出（${r.docScroll} <= ${r.viewport}）`);
 
   // 别的偏好（哪颗显示）不受影响：关掉名称不会把按钮藏了。
-  const acts = await page.evaluate(() => [...document.querySelectorAll(".topbar [data-act]")].filter((n) => n.getClientRects().length > 0).map((n) => n.dataset.act));
-  ok(acts.includes("terminal") && acts.includes("peer") && acts.includes("filesearch"), `关掉名称只是收字，不藏按钮（${acts.join(",")}）`);
+  const acts = await page.evaluate(() =>
+    [...document.querySelectorAll(".topbar [data-act]")]
+      .filter((n) => n.getClientRects().length > 0)
+      .map((n) => n.dataset.act),
+  );
+  ok(
+    acts.includes("terminal") && acts.includes("peer") && acts.includes("filesearch"),
+    `关掉名称只是收字，不藏按钮（${acts.join(",")}）`,
+  );
 
   await setLabels(true);
   r = await row();
@@ -366,7 +450,10 @@ for (const layout of ["a", "b", "c", "d"]) {
   await sleep(200);
   let d = await dom(page);
   ok(!d.acts.includes("peer") && d.hidden.peer === true, `${layout}：内网通关掉后不画`);
-  ok(d.acts.includes("notes") && d.acts.includes("jira") && d.acts.includes("artifacts"), `${layout}：其余顶栏按钮不受影响`);
+  ok(
+    d.acts.includes("notes") && d.acts.includes("jira") && d.acts.includes("artifacts"),
+    `${layout}：其余顶栏按钮不受影响`,
+  );
 
   chrome = {};
   broadcast({ type: "ui", ui: uiPayload() });
@@ -383,12 +470,24 @@ for (const width of [390, 560, 620, 1440]) {
   const page = await newPage(width);
   await openSession(page, "s-1");
   let d = await dom(page);
-  ok((await seen(page, "artifacts")) && DESK_ONLY.every((a) => d.acts.includes(a)), `${width}：开会话后产物与常驻五颗都在`);
+  ok(
+    (await seen(page, "artifacts")) && DESK_ONLY.every((a) => d.acts.includes(a)),
+    `${width}：开会话后产物与常驻五颗都在`,
+  );
   ok(!d.acts.includes("files"), `${width}：文件管理器默认不画（D332，与宽度无关）`);
   ok(d.acts.includes("filesearch"), `${width}：Everything 默认画（D332，与宽度无关）`);
   ok(docFits(d), `${width}：默认不横向溢出（${d.docScroll} <= ${d.viewport}）`);
 
-  chrome = { artifacts: false, terminal: false, files: false, notes: false, peer: false, scratch: false, jira: false, filesearch: false };
+  chrome = {
+    artifacts: false,
+    terminal: false,
+    files: false,
+    notes: false,
+    peer: false,
+    scratch: false,
+    jira: false,
+    filesearch: false,
+  };
   broadcast({ type: "ui", ui: uiPayload() });
   await sleep(220);
   d = await dom(page);

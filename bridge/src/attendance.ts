@@ -338,9 +338,7 @@ async function oaFetch(
     throw new OaError(
       "bad_json",
       502,
-      looksHtml
-        ? "接口地址指到了网页，不是 OA 的后端（返回的是 HTML）"
-        : "OA 返回的不是 JSON",
+      looksHtml ? "接口地址指到了网页，不是 OA 的后端（返回的是 HTML）" : "OA 返回的不是 JSON",
     );
   }
 }
@@ -429,11 +427,7 @@ async function session(cfg: AttendanceConfig, ctx: OaCtx): Promise<Credentials> 
  * 同一个账号在 OA 网页上又登一次，OA 会把旧 token 踢掉（exp 明明还没到），
  * 不重试的话用户就会看到「登录过期了」+ 一屏旧缓存，而他什么都没做错。
  */
-async function withSession<T>(
-  cfg: AttendanceConfig,
-  ctx: OaCtx,
-  run: (cred: Credentials) => Promise<T>,
-): Promise<T> {
+async function withSession<T>(cfg: AttendanceConfig, ctx: OaCtx, run: (cred: Credentials) => Promise<T>): Promise<T> {
   const cred = await session(cfg, ctx);
   try {
     return await run(cred);
@@ -468,7 +462,8 @@ function readCache(): CacheFile {
   return v;
 }
 
-function writeCache(cache: CacheFile): void {  ensureDir(dir());
+function writeCache(cache: CacheFile): void {
+  ensureDir(dir());
   const floor = todayKey(new Date(Date.now() - (CACHE_KEEP_DAYS - 1) * 86_400_000));
   for (const key of Object.keys(cache.days)) {
     if (key < floor) delete cache.days[key];
@@ -492,18 +487,20 @@ function mergeRows(cache: CacheFile, rows: AttendanceRow[], maxDay: string, acco
 }
 
 function rowsInRange(cache: CacheFile, start: string, end: string): AttendanceRow[] {
-  return Object.values(cache.days)
-    .filter((r) => r.date >= start && r.date <= end)
-    // 缓存里可能是旧版写下的行（没有 dayOff / absenceHours）。raw 是整行存着的，
-    // 重新映一遍就有新字段了，不用等下一次取数，也不用给缓存加版本号。
-    .map((r) => {
-      if (r.dayOff !== undefined) return r;
-      if (r.raw && typeof r.raw === "object") return mapRow(r.raw);
-      // 连 raw 都没有的老行（只可能是手改过的缓存）：老字段 weekend 至少能救回休息日那一半。
-      const legacy = r as AttendanceRow & { weekend?: unknown };
-      return { ...r, dayOff: Boolean(legacy.weekend), absenceHours: 0, fullDayExcused: false };
-    })
-    .sort((a, b) => a.date.localeCompare(b.date));
+  return (
+    Object.values(cache.days)
+      .filter((r) => r.date >= start && r.date <= end)
+      // 缓存里可能是旧版写下的行（没有 dayOff / absenceHours）。raw 是整行存着的，
+      // 重新映一遍就有新字段了，不用等下一次取数，也不用给缓存加版本号。
+      .map((r) => {
+        if (r.dayOff !== undefined) return r;
+        if (r.raw && typeof r.raw === "object") return mapRow(r.raw);
+        // 连 raw 都没有的老行（只可能是手改过的缓存）：老字段 weekend 至少能救回休息日那一半。
+        const legacy = r as AttendanceRow & { weekend?: unknown };
+        return { ...r, dayOff: Boolean(legacy.weekend), absenceHours: 0, fullDayExcused: false };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date))
+  );
 }
 
 // ---------------------------------------------------------------- 审计
@@ -621,7 +618,9 @@ export function lastStepPeople(applyList: unknown[], workflow: Record<string, un
     .map((x) => x as Record<string, unknown>)
     .filter((x) => x && (x.code !== undefined || x.start_time !== undefined));
   if (rows.length === 0) return [];
-  const newest = rows.reduce((best, cur) => (String(cur.start_time ?? "") > String(best.start_time ?? "") ? cur : best));
+  const newest = rows.reduce((best, cur) =>
+    String(cur.start_time ?? "") > String(best.start_time ?? "") ? cur : best,
+  );
   const chain = workflow[String(newest.code ?? "")];
   if (!Array.isArray(chain)) return [];
   const step = (chain as Record<string, unknown>[]).find((x) => Number(x?.workflow_index) === index);
@@ -677,18 +676,22 @@ async function fetchOvertimeInit(cfg: AttendanceConfig, ctx: OaCtx, cred: Creden
   if (!okStatus(initRaw)) throw new OaError("overtime_ng", 502, ngReason(initRaw, "加班申请取不到"));
   const v = initRaw as Record<string, unknown>;
   const leaders = readLeaders(leadersRaw);
-  const workflow = v.workflow_list && typeof v.workflow_list === "object" ? (v.workflow_list as Record<string, unknown>) : {};
+  const workflow =
+    v.workflow_list && typeof v.workflow_list === "object" ? (v.workflow_list as Record<string, unknown>) : {};
   const applyList = Array.isArray(v.apply_list) ? (v.apply_list as unknown[]) : [];
   // 固定名单可能落在两个候选表里（部门负责人表优先），按工号对 id。
   const pool = [...leaders.l2, ...leaders.l1];
   // 二级审批人：优先「我上一次申请的第二级是谁」——它跟 OA 表单里那两条只读框逐字一致；
   // `depart_leader_data.last` 只是兜底，实测它会随部门/时间给出另一批人，不可全信。
   const fixedKeys = lastStepPeople(applyList, workflow, 2);
-  const fixedL2 = fixedKeys.length > 0 ? resolvePeople(fixedKeys, pool) : resolvePeople(readDepartManagers(rolesRaw), pool);
+  const fixedL2 =
+    fixedKeys.length > 0 ? resolvePeople(fixedKeys, pool) : resolvePeople(readDepartManagers(rolesRaw), pool);
   return {
     applyList,
     workflow,
-    reasons: Array.isArray(v.overtime_reason) ? (v.overtime_reason as unknown[]).filter((x): x is string => typeof x === "string") : [],
+    reasons: Array.isArray(v.overtime_reason)
+      ? (v.overtime_reason as unknown[]).filter((x): x is string => typeof x === "string")
+      : [],
     admitTime: typeof v.overtime_admit_time === "string" ? v.overtime_admit_time : "",
     rule: typeof v.overtime_rule === "string" ? v.overtime_rule : "",
     leaders,
@@ -753,11 +756,16 @@ async function fetchLeaveInit(cfg: AttendanceConfig, ctx: OaCtx, cred: Credentia
   const v = listRaw as Record<string, unknown>;
   const info = (infoRaw && typeof infoRaw === "object" ? infoRaw : {}) as Record<string, unknown>;
   const applyList = (Array.isArray(v.apply_list) ? v.apply_list : []).filter(
-    (x): x is Record<string, unknown> => !!x && typeof x === "object" && String((x as Record<string, unknown>).code ?? "") !== "",
+    (x): x is Record<string, unknown> =>
+      !!x && typeof x === "object" && String((x as Record<string, unknown>).code ?? "") !== "",
   );
-  const workflow = v.workflow_list && typeof v.workflow_list === "object" ? (v.workflow_list as Record<string, unknown>) : {};
-  const balance = Array.isArray(info.compensatory_time) ? (info.compensatory_time[0] as Record<string, unknown> | undefined) : undefined;
-  const compensatory = balance && Number.isFinite(Number(balance.compensatory_time)) ? Number(balance.compensatory_time) : null;
+  const workflow =
+    v.workflow_list && typeof v.workflow_list === "object" ? (v.workflow_list as Record<string, unknown>) : {};
+  const balance = Array.isArray(info.compensatory_time)
+    ? (info.compensatory_time[0] as Record<string, unknown> | undefined)
+    : undefined;
+  const compensatory =
+    balance && Number.isFinite(Number(balance.compensatory_time)) ? Number(balance.compensatory_time) : null;
   const workdays = (Array.isArray(info.day_type) ? info.day_type : [])
     .map((x) => x as Record<string, unknown>)
     .filter((x) => ["0", "4"].includes(String(x.type)))
@@ -926,7 +934,10 @@ export async function handleAttendance(
         return stop(res, 409, "no_subscription", "还没有设备订阅推送：去 pi 设置 → 通知里打开推送并允许浏览器通知");
       }
       const rec = readReminder();
-      const result = await sink.push(REMINDER_TITLE, reminderBody(rec.rule, false), ctx.pageUrl ?? "/", true, { tag: REMINDER_TAG, sticky: true });
+      const result = await sink.push(REMINDER_TITLE, reminderBody(rec.rule, false), ctx.pageUrl ?? "/", true, {
+        tag: REMINDER_TAG,
+        sticky: true,
+      });
       json(res, 200, { sent: result.sent, failed: result.failed });
       return true;
     }
@@ -1031,11 +1042,7 @@ export async function handleAttendance(
     if (url.pathname === "/api/attendance/records") {
       if (method !== "GET") return stop(res, 405, "bad_method", "不支持这个请求方法");
       if (!config.apiBase) return stop(res, 400, "not_configured", "先配好 OA 地址");
-      const range = clampRange(
-        url.searchParams.get("start") ?? "",
-        url.searchParams.get("end") ?? "",
-        todayKey(),
-      );
+      const range = clampRange(url.searchParams.get("start") ?? "", url.searchParams.get("end") ?? "", todayKey());
       if (range.problem && !url.searchParams.get("start")) {
         return stop(res, 400, "bad_range", range.problem);
       }
@@ -1132,7 +1139,13 @@ export async function handleAttendance(
       const problem: OvertimeProblem | null = checkDraft({ startTime, endTime, hours, reason, workflow });
       if (problem) return stop(res, 400, problem.code, problem.message);
 
-      const key = receiptKey({ account: cred.account, startTime, endTime, hours, reason: formatOvertimeReason(reason) });
+      const key = receiptKey({
+        account: cred.account,
+        startTime,
+        endTime,
+        hours,
+        reason: formatOvertimeReason(reason),
+      });
       const dup = findReceipt(receipts, key, Date.now());
       if (dup) {
         json(res, 409, {
@@ -1228,7 +1241,13 @@ export async function handleAttendance(
       if (problem) return stop(res, 400, problem.code, problem.message);
       const type = draft.type as LeaveType;
       const times = leaveOaTimes(draft);
-      const key = receiptKey({ account: cred.account, startTime: times.start, endTime: times.end, hours: 0, reason: `leave:${type}:${draft.reason}` });
+      const key = receiptKey({
+        account: cred.account,
+        startTime: times.start,
+        endTime: times.end,
+        hours: 0,
+        reason: `leave:${type}:${draft.reason}`,
+      });
       const dup = findReceipt(receipts, key, Date.now());
       if (dup) {
         json(res, 409, {
@@ -1242,7 +1261,14 @@ export async function handleAttendance(
         const workdays = Array.isArray(body.workdays) ? new Set((body.workdays as unknown[]).map(String)) : null;
         json(res, 200, {
           needConfirm: true,
-          preview: { type, startTime: times.start, endTime: times.end, reason: draft.reason, workflow: draft.workflow, estimate: estimateLeave(draft, workdays) },
+          preview: {
+            type,
+            startTime: times.start,
+            endTime: times.end,
+            reason: draft.reason,
+            workflow: draft.workflow,
+            estimate: estimateLeave(draft, workdays),
+          },
         });
         return true;
       }

@@ -75,9 +75,15 @@ async function scenario(text) {
   await page.keyboard.press("/");
   const shown = await page.locator(".composer textarea").inputValue();
   const anyRow = page.locator(".complete-pop .complete-row");
-  await anyRow.first().waitFor({ timeout: 20000 }).catch(() => {});
+  await anyRow
+    .first()
+    .waitFor({ timeout: 20000 })
+    .catch(() => {});
   const rows = await page.$$eval(".complete-pop .complete-row", (els) =>
-    els.map((e) => [e.querySelector(".complete-label")?.textContent ?? "", e.querySelector(".complete-tag")?.textContent ?? ""]),
+    els.map((e) => [
+      e.querySelector(".complete-label")?.textContent ?? "",
+      e.querySelector(".complete-tag")?.textContent ?? "",
+    ]),
   );
   const at = rows.findIndex(([, tag]) => tag === "技能");
   const index = at >= 0 ? at : rows.findIndex(([label]) => label === "/new");

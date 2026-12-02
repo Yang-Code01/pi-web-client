@@ -119,13 +119,18 @@ const tokenCache = new Map<string, { at: number; token: string | null }>();
  * 说「没装」，用户只能重启桥。这些是各平台包管理器的落地位置（winget 那两条分别是 Links 里的
  * 软链与 MSI 的安装目录）。
  */
-export function knownGhPaths(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+export function knownGhPaths(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   if (platform === "win32") {
     const local = env.LOCALAPPDATA ?? "";
     const pf = env.ProgramFiles ?? "C:\\Program Files";
     const pf86 = env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
     return [
-      ...(local ? [path.join(local, "Microsoft", "WinGet", "Links", "gh.exe"), path.join(local, "GitHub CLI", "gh.exe")] : []),
+      ...(local
+        ? [path.join(local, "Microsoft", "WinGet", "Links", "gh.exe"), path.join(local, "GitHub CLI", "gh.exe")]
+        : []),
       // 显式空串也当没有：否则 `path.join("", "GitHub CLI", "gh.exe")` 变成相对路径，
       // `accessSync` 可能命中 cwd 下的同名文件。
       ...(pf ? [path.join(pf, "GitHub CLI", "gh.exe")] : []),
@@ -192,12 +197,23 @@ export function ghInvocation(ctx: Pick<GithubCtx, "ghPath"> = {}): { cmd: string
   return ghCommand(resolveGhBinary(ctx) ?? (process.platform === "win32" ? "gh.exe" : "gh"));
 }
 
-function runGh(gh: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {  const { cmd, prefix } = ghCommand(gh);
+function runGh(gh: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const { cmd, prefix } = ghCommand(gh);
   return new Promise((resolve) => {
-    execFile(cmd, [...prefix, ...args], { encoding: "utf8", timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const code = error && typeof (error as { code?: unknown }).code === "number" ? ((error as { code: number }).code as number) : error ? 1 : 0;
-      resolve({ code, stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
+    execFile(
+      cmd,
+      [...prefix, ...args],
+      { encoding: "utf8", timeout: GH_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        const code =
+          error && typeof (error as { code?: unknown }).code === "number"
+            ? ((error as { code: number }).code as number)
+            : error
+              ? 1
+              : 0;
+        resolve({ code, stdout: stdout ?? "", stderr: stderr ?? "" });
+      },
+    );
   });
 }
 
@@ -285,7 +301,11 @@ export interface AccountPick {
  * 会话该用哪个账号。`cwd` 决定工作区偏好（与 pi 的 settings 一致：项目 `.pi/settings.json` 优先）。
  * 空 login = 一个都没有。
  */
-export async function pickAccount(cwd: string, sessionId: string, ctx: Pick<GithubCtx, "ghPath"> = {}): Promise<AccountPick> {
+export async function pickAccount(
+  cwd: string,
+  sessionId: string,
+  ctx: Pick<GithubCtx, "ghPath"> = {},
+): Promise<AccountPick> {
   const gh = resolveGhBinary(ctx);
   const status = await ghStatus(gh);
   const ghLogins = new Set(status.state === "ok" ? status.accounts.map((a) => a.login) : []);
@@ -348,7 +368,11 @@ export interface SessionGhAccount {
  *
  * `GH_TOKEN` 一并给 `git` 用：`gh auth git-credential` 读的就是它，fetch 才会跟 `gh` 同账号。
  */
-export async function sessionGhAccount(cwd: string, sessionId: string, ctx: Pick<GithubCtx, "ghPath"> = {}): Promise<SessionGhAccount> {
+export async function sessionGhAccount(
+  cwd: string,
+  sessionId: string,
+  ctx: Pick<GithubCtx, "ghPath"> = {},
+): Promise<SessionGhAccount> {
   const pick = await pickAccount(cwd, sessionId, ctx);
   const token = await tokenOf(pick, ctx);
   return { login: pick.login, env: token ? { GH_TOKEN: token } : undefined, restToken: token };
@@ -373,9 +397,14 @@ async function repoOf(cwd: string): Promise<string | null> {
   const hit = repoCache.get(cwd);
   if (hit && Date.now() - hit.at < REPO_TTL_MS) return hit.repo;
   const repo = await new Promise<string | null>((resolve) => {
-    execFile("git", ["-C", cwd, "remote", "get-url", "origin"], { encoding: "utf8", timeout: 5000, windowsHide: true }, (err, stdout) => {
-      resolve(err ? null : repoFromRemote(stdout ?? ""));
-    });
+    execFile(
+      "git",
+      ["-C", cwd, "remote", "get-url", "origin"],
+      { encoding: "utf8", timeout: 5000, windowsHide: true },
+      (err, stdout) => {
+        resolve(err ? null : repoFromRemote(stdout ?? ""));
+      },
+    );
   });
   remember(repoCache, cwd, { at: Date.now(), repo });
   return repo;
@@ -428,7 +457,12 @@ interface GithubPage {
   nextPage: number | null;
 }
 
-async function requestRaw(ctx: Pick<GithubCtx, "upstreamApi">, token: string | null, apiPath: string, init: RequestInit = {}): Promise<GithubPage> {
+async function requestRaw(
+  ctx: Pick<GithubCtx, "upstreamApi">,
+  token: string | null,
+  apiPath: string,
+  init: RequestInit = {},
+): Promise<GithubPage> {
   const base = ctx.upstreamApi ?? API;
   const headers: Record<string, string> = {
     accept: "application/vnd.github+json",
@@ -526,7 +560,13 @@ function linkPage(link: string | null): number | null {
  * - 翻到一半出错（匿名额度用完、细粒度令牌没权限）就停下：**已拿到的行照样返回**，不整路丢掉 ——
  *   但 `complete` 标成假，调用方要让用户知道这份列表缺了后半。
  */
-async function fetchAll(ctx: Pick<GithubCtx, "upstreamApi">, token: string | null, apiPath: string, perPage = 100, pick: (body: any) => any[] = (body) => (Array.isArray(body) ? body : [])): Promise<FetchedList> {
+async function fetchAll(
+  ctx: Pick<GithubCtx, "upstreamApi">,
+  token: string | null,
+  apiPath: string,
+  perPage = 100,
+  pick: (body: any) => any[] = (body) => (Array.isArray(body) ? body : []),
+): Promise<FetchedList> {
   const path = apiPath.split("?")[0];
   const seen = new Set<number>();
   const out: any[] = [];
@@ -674,8 +714,12 @@ export async function checksOf(
   if (!headSha) return { checks: [], truncated: false };
   // check-runs 的行在 `check_runs` 里、combined status 的行在 `statuses` 里：告诉 `fetchAll` 去哪个字段取行。
   const [runs, status] = await Promise.all([
-    fetchAll(ctx, token, `/repos/${repo}/commits/${headSha}/check-runs`, 100, (b) => (Array.isArray(b?.check_runs) ? b.check_runs : [])).catch(() => null),
-    fetchAll(ctx, token, `/repos/${repo}/commits/${headSha}/status`, 100, (b) => (Array.isArray(b?.statuses) ? b.statuses : [])).catch(() => null),
+    fetchAll(ctx, token, `/repos/${repo}/commits/${headSha}/check-runs`, 100, (b) =>
+      Array.isArray(b?.check_runs) ? b.check_runs : [],
+    ).catch(() => null),
+    fetchAll(ctx, token, `/repos/${repo}/commits/${headSha}/status`, 100, (b) =>
+      Array.isArray(b?.statuses) ? b.statuses : [],
+    ).catch(() => null),
   ]);
   const out: PullCheck[] = [];
   // 两路里有一路没读全（翻页中途出错、或翻到页数上限），面板上的 checks 就不是全貌。
@@ -698,7 +742,12 @@ export async function checksOf(
  * 跟 checks 一样：拿不到不拖整个详情。没有 review 权限的令牌读 `pulls/N/reviews` 会 403 ——
  * 那就只少一类评论，不能让整个 PR 详情打不开。
  */
-async function commentsOf(ctx: GithubCtx, token: string | null, repo: string, number: number): Promise<{ comments: PullComment[]; truncated: boolean }> {
+async function commentsOf(
+  ctx: GithubCtx,
+  token: string | null,
+  repo: string,
+  number: number,
+): Promise<{ comments: PullComment[]; truncated: boolean }> {
   const list: PullComment[] = [];
   const rows = (v: unknown): any[] => (Array.isArray(v) ? (v as any[]) : []);
   const [issue, inline, reviews] = await Promise.all([
@@ -707,7 +756,12 @@ async function commentsOf(ctx: GithubCtx, token: string | null, repo: string, nu
     fetchAll(ctx, token, `/repos/${repo}/pulls/${number}/reviews`).catch(() => null),
   ]);
   for (const c of rows(issue?.rows)) {
-    list.push({ kind: "issue", author: String(c?.user?.login ?? ""), body: String(c?.body ?? ""), at: String(c?.created_at ?? "") });
+    list.push({
+      kind: "issue",
+      author: String(c?.user?.login ?? ""),
+      body: String(c?.body ?? ""),
+      at: String(c?.created_at ?? ""),
+    });
   }
   for (const c of rows(inline?.rows)) {
     list.push({
@@ -722,7 +776,12 @@ async function commentsOf(ctx: GithubCtx, token: string | null, repo: string, nu
   for (const r of rows(reviews?.rows)) {
     // 空正文的评审（只点了批准、只留了 emoji）不占一格。
     if (!String(r?.body ?? "").trim()) continue;
-    list.push({ kind: "review", author: String(r?.user?.login ?? ""), body: String(r?.body ?? ""), at: String(r?.submitted_at ?? "") });
+    list.push({
+      kind: "review",
+      author: String(r?.user?.login ?? ""),
+      body: String(r?.body ?? ""),
+      at: String(r?.submitted_at ?? ""),
+    });
   }
   list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   // 三路里有一路没读全（整路失败、翻页中途出错、或翻到页数上限），这条流就是缺了内容的。
@@ -748,7 +807,8 @@ function repoParam(url: URL): string {
 function cwdParam(url: URL): string {
   const cwd = url.searchParams.get("cwd") ?? "";
   if (!cwd) return "";
-  if (!path.isAbsolute(cwd) || cwd.split(/[\\/]/).includes("..")) throw new GithubError("bad_args", 400, "cwd 要是本机上一个真实存在的绝对目录");
+  if (!path.isAbsolute(cwd) || cwd.split(/[\\/]/).includes(".."))
+    throw new GithubError("bad_args", 400, "cwd 要是本机上一个真实存在的绝对目录");
   let dir = false;
   try {
     dir = fs.statSync(cwd).isDirectory();
@@ -773,12 +833,16 @@ function cwdOf(url: URL, ctx: GithubCtx): string {
  * 四份抄写会在改鉴权或仓库回退口径时漏掉一处，于是「列表能看到、详情打不开」。
  * 缺仓库在这里就抛 409（列表与详情同一个口径），调用方只需要校验自己的参数。
  */
-async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ repo: string; pick: AccountPick; token: string | null }> {
+async function repoAccess(
+  url: URL,
+  ctx: GithubCtx,
+): Promise<{ repo: string; pick: AccountPick; token: string | null }> {
   const sessionId = url.searchParams.get("sessionId") ?? "";
   const cwd = cwdOf(url, ctx);
   const repo = repoParam(url) || (await repoOf(cwd)) || "";
   // 缺仓库只有这一处判：列表与详情共用，免得改提示语时只改到一半。
-  if (!repo) throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
+  if (!repo)
+    throw new GithubError("no-repo", 409, "这个会话的目录没有 GitHub 远端（git remote get-url origin 是空的）。");
   const pick = await pickAccount(cwd, sessionId, ctx);
   return { repo, pick, token: await tokenOf(pick, ctx) };
 }
@@ -786,7 +850,13 @@ async function repoAccess(url: URL, ctx: GithubCtx): Promise<{ repo: string; pic
 async function getPulls(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
   const { repo, pick, token } = await repoAccess(url, ctx);
   const raw = await request(ctx, token, `/repos/${repo}/pulls?state=open&per_page=20&sort=updated&direction=desc`);
-  json(res, 200, { ok: true, repo, login: pick.login || null, anonymous: !token, pulls: Array.isArray(raw) ? raw.map(pullRowOf) : [] });
+  json(res, 200, {
+    ok: true,
+    repo,
+    login: pick.login || null,
+    anonymous: !token,
+    pulls: Array.isArray(raw) ? raw.map(pullRowOf) : [],
+  });
 }
 
 export async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
@@ -820,7 +890,10 @@ export async function getPull(res: http.ServerResponse, url: URL, ctx: GithubCtx
       patch: String(f?.patch ?? ""),
       // GitHub 的单文件 diff 锚点就是 `#diff-<sha256(路径)>`。算在这里是为了让前端直接拼 URL；
       // 万一 GitHub 换了算法，最坏结果也只是落到「Files changed」顶部，不是打开错页。
-      anchor: `diff-${crypto.createHash("sha256").update(String(f?.filename ?? "")).digest("hex")}`,
+      anchor: `diff-${crypto
+        .createHash("sha256")
+        .update(String(f?.filename ?? ""))
+        .digest("hex")}`,
     })),
     checks: checks.checks,
     // 没读全（翻页中途出错、或翻到页数上限）时页面要说出来，别让一份缺了内容的列表冒充全貌。
@@ -900,8 +973,7 @@ export async function getIssues(res: http.ServerResponse, url: URL, ctx: GithubC
         page += 1;
         // 满页、又没 Link：这一页到底是不是末页还没确认，就算凑满 20 条也得再问一次。
         confirmMore = true;
-      }
-      else {
+      } else {
         cutShort = true;
         page = null;
       }
@@ -1035,7 +1107,10 @@ export function ensureGithubBin(): string {
   const win =
     `@echo off\r\nrem pi-web-client 的 gh 壳（Windows）：选账号、必要时用 REST 兜底，然后回报给桥。\r\n` +
     `"${process.execPath}" ${nodeArgs.join(" ")} "${file}" %*\r\n`;
-  for (const [name, content, mode] of [["gh", posix, 0o755], ["gh.cmd", win, 0o644]] as const) {
+  for (const [name, content, mode] of [
+    ["gh", posix, 0o755],
+    ["gh.cmd", win, 0o644],
+  ] as const) {
     const target = path.join(dir, name);
     let cur = "";
     try {
@@ -1090,8 +1165,10 @@ async function getState(res: http.ServerResponse, url: URL, ctx: GithubCtx): Pro
   const status = await ghStatus(gh);
   const pats = readState().pats;
   const accounts: GhAccount[] = [];
-  if (status.state === "ok") for (const a of status.accounts) accounts.push({ login: a.login, kind: "gh", active: a.active });
-  for (const login of Object.keys(pats)) if (!accounts.some((a) => a.login === login)) accounts.push({ login, kind: "pat", active: false });
+  if (status.state === "ok")
+    for (const a of status.accounts) accounts.push({ login: a.login, kind: "gh", active: a.active });
+  for (const login of Object.keys(pats))
+    if (!accounts.some((a) => a.login === login)) accounts.push({ login, kind: "pat", active: false });
   const pick = await pickAccount(cwd, sessionId, ctx);
   json(res, 200, {
     ok: true,
@@ -1133,7 +1210,12 @@ async function putPat(req: http.IncomingMessage, res: http.ServerResponse, ctx: 
   json(res, 200, { ok: true, login, encrypted: written.encrypted });
 }
 
-async function deletePat(_req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<void> {
+async function deletePat(
+  _req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  ctx: GithubCtx,
+): Promise<void> {
   if (ctx.publicReq) {
     fail(res, 403, "tunnel_readonly", "带凭据的操作只能在本机做");
     return;
@@ -1259,7 +1341,12 @@ async function setSessionAccount(req: http.IncomingMessage, res: http.ServerResp
  * `/api/github/*`。返回 true 表示这个请求归它管。
  * 读（面板数据）对隧道访客照常；写（存 PAT、换账号）403 —— 与 Jira 面板同一套模式。
  */
-export async function handleGithub(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: GithubCtx): Promise<boolean> {
+export async function handleGithub(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  ctx: GithubCtx,
+): Promise<boolean> {
   if (!url.pathname.startsWith("/api/github/")) return false;
   const method = req.method ?? "GET";
   try {

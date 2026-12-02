@@ -80,10 +80,14 @@ const stop = async () => {
 
 try {
   await until(async () => (await fetch(`${base}/healthz`)).ok, 30000, "bridge up");
-  const pass = await until(() => {
-    const f = path.join(state, "passphrase.txt");
-    return fs.existsSync(f) && fs.readFileSync(f, "utf8").trim();
-  }, 20000, "passphrase");
+  const pass = await until(
+    () => {
+      const f = path.join(state, "passphrase.txt");
+      return fs.existsSync(f) && fs.readFileSync(f, "utf8").trim();
+    },
+    20000,
+    "passphrase",
+  );
 
   const peer = (headers = {}) => fetch(`${base}/api/peer/threads`, { headers });
 

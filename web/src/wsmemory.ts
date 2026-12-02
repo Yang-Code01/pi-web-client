@@ -79,11 +79,7 @@ export function recordLast(last: WsLast, wsId: string, sessionId: string, at = D
   const next: WsLast = { ...last, [wsId]: { id: sessionId, at } };
   const ids = Object.keys(next);
   if (ids.length <= LAST_CAP) return next;
-  const keep = new Set(
-    ids
-      .sort((a, b) => next[b].at - next[a].at || a.localeCompare(b))
-      .slice(0, LAST_CAP),
-  );
+  const keep = new Set(ids.sort((a, b) => next[b].at - next[a].at || a.localeCompare(b)).slice(0, LAST_CAP));
   const trimmed: WsLast = {};
   for (const id of ids) if (keep.has(id)) trimmed[id] = next[id];
   return trimmed;

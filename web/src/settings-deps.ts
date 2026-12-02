@@ -74,7 +74,8 @@ export class DepsPanel {
         p2: String(report.pending - report.missing),
       });
     else if (report.missing) hint.textContent = tr("缺 {p1} 个", { p1: String(report.missing) });
-    else if (report.pending) hint.textContent = tr("{p1} 个要在下次 npm install 时升级", { p1: String(report.pending) });
+    else if (report.pending)
+      hint.textContent = tr("{p1} 个要在下次 npm install 时升级", { p1: String(report.pending) });
     else hint.textContent = tr("要 pi {p1} 或更新", { p1: report.pi.min });
     row.append(hint, el("span", "spacer"));
     const recheck = el("button", "btn ghost", tr("重新检查")) as HTMLButtonElement;
@@ -103,7 +104,8 @@ export class DepsPanel {
       for (const pkg of report.packages) {
         const ver = pkg.foundVersion ? ` ${pkg.foundVersion}` : "";
         // 低于下限不是「能用就行」：下次 npm install 会把它升上去（D393）。
-        const behind = pkg.behind && pkg.version ? tr("（比 {p1} 旧，下次 npm install 会升上去）", { p1: pkg.version }) : "";
+        const behind =
+          pkg.behind && pkg.version ? tr("（比 {p1} 旧，下次 npm install 会升上去）", { p1: pkg.version }) : "";
         const what = this.depsFeature(pkg.id);
         line(pkg.installed, pkg.name, pkg.installed ? ver + behind : what, what);
       }
@@ -115,7 +117,9 @@ export class DepsPanel {
           el(
             "span",
             "settings-hint",
-            tr("在跑这个项目的仓库根目录里执行一次 `npm install`（它会自动补上），或者手动跑： {p1}", { p1: report.command }),
+            tr("在跑这个项目的仓库根目录里执行一次 `npm install`（它会自动补上），或者手动跑： {p1}", {
+              p1: report.command,
+            }),
           ),
           el("span", "spacer"),
         );
@@ -130,7 +134,13 @@ export class DepsPanel {
       }
       // 只在还没齐的时候提上次失败：用户后来手动装齐了，这条就过时了。
       if (!report.ready && report.bootstrap && !report.bootstrap.ok) {
-        box.append(el("p", "note warn", tr("上次自动安装没成功：{p1}", { p1: report.bootstrap.error || tr("（没有记录原因）") })));
+        box.append(
+          el(
+            "p",
+            "note warn",
+            tr("上次自动安装没成功：{p1}", { p1: report.bootstrap.error || tr("（没有记录原因）") }),
+          ),
+        );
       }
     }
     body.append(box);

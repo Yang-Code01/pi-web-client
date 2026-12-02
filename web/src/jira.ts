@@ -14,10 +14,49 @@ import "./jira-console.css";
 import { mountDirPicker } from "./dirpicker.ts";
 import type { DirPicker } from "./dirpicker.ts";
 import { errText, tr } from "./i18n/index.ts";
-import { adfToText, browseUrl, downloadMark, emptySearch, formatBytes, formatUpdated, handoffPrompt, isUnread, issueMeta, keyMask, mergeSearchPage, recentSeenKey, recentSnippet, relativeTime, searchCountNote, normalizeSearch, readSavedSearch, searchQuery, serializeSearch, siteUrlProblem, SEARCH_RELATIONS, SEARCH_SORTS, SEARCH_STORAGE_KEY, STATUS_CATEGORY_KEYS } from "./jira-shared.ts";
+import {
+  adfToText,
+  browseUrl,
+  downloadMark,
+  emptySearch,
+  formatBytes,
+  formatUpdated,
+  handoffPrompt,
+  isUnread,
+  issueMeta,
+  keyMask,
+  mergeSearchPage,
+  recentSeenKey,
+  recentSnippet,
+  relativeTime,
+  searchCountNote,
+  normalizeSearch,
+  readSavedSearch,
+  searchQuery,
+  serializeSearch,
+  siteUrlProblem,
+  SEARCH_RELATIONS,
+  SEARCH_SORTS,
+  SEARCH_STORAGE_KEY,
+  STATUS_CATEGORY_KEYS,
+} from "./jira-shared.ts";
 import { markSurface, mountOverlay, retireOverlay } from "./modal.ts";
 import { sessionNameFromIssueKey } from "./session-name.ts";
-import type { JiraDownloadPlan, JiraDownloadResult, JiraIssue, JiraIssueDetail, JiraProject, JiraRecentItem, JiraSearchMeta, JiraUserOption, RecentKind, SearchRelation, SearchSort, SearchState, StatusCategoryKey } from "./jira-shared.ts";
+import type {
+  JiraDownloadPlan,
+  JiraDownloadResult,
+  JiraIssue,
+  JiraIssueDetail,
+  JiraProject,
+  JiraRecentItem,
+  JiraSearchMeta,
+  JiraUserOption,
+  RecentKind,
+  SearchRelation,
+  SearchSort,
+  SearchState,
+  StatusCategoryKey,
+} from "./jira-shared.ts";
 // 纯函数单独一层，`web/tests/jira-unit.mjs` 才能绕开 chat.ts 直接跑（见 jira-shared.ts 头注释）。
 
 export interface JiraHandoff {
@@ -58,10 +97,7 @@ interface JiraConfigView {
   readonly: boolean;
 }
 
-type ListState<T> =
-  | { kind: "loading" }
-  | { kind: "ready"; items: T[] }
-  | { kind: "error"; text: string; code: string };
+type ListState<T> = { kind: "loading" } | { kind: "ready"; items: T[] } | { kind: "error"; text: string; code: string };
 
 type PanelState =
   | { kind: "loading" }
@@ -102,9 +138,7 @@ function emptyRecent(): RecentList {
 }
 
 type DetailState =
-  | { kind: "loading" }
-  | { kind: "ready"; data: JiraIssueDetail }
-  | { kind: "error"; text: string; code: string };
+  { kind: "loading" } | { kind: "ready"; data: JiraIssueDetail } | { kind: "error"; text: string; code: string };
 
 /** 每行的展开状态 + 已经取到的详情（#250）：`state === null` 表示还没请求过。 */
 interface DetailEntry {
@@ -356,7 +390,11 @@ export class JiraPanel {
       if (seq !== this.seq || !this.root) return;
       this.config = config;
       if (!config.configured) {
-        this.form = { siteUrl: config.siteUrl || this.form.siteUrl, email: config.email || this.form.email, apiKey: "" };
+        this.form = {
+          siteUrl: config.siteUrl || this.form.siteUrl,
+          email: config.email || this.form.email,
+          apiKey: "",
+        };
         this.state = { kind: "form", note: "", bad: false };
         this.render();
         this.focusFirst();
@@ -526,7 +564,9 @@ export class JiraPanel {
     const actions = el("div", "jc-head__actions");
     const refresh = el("button", "btn ghost", tr("刷新")) as HTMLButtonElement;
     refresh.type = "button";
-    refresh.disabled = this.state.kind === "loading" || (this.state.kind === "ready" && (this.state.refreshing || this.state.issues.kind === "loading"));
+    refresh.disabled =
+      this.state.kind === "loading" ||
+      (this.state.kind === "ready" && (this.state.refreshing || this.state.issues.kind === "loading"));
     refresh.onclick = () => void this.refreshAll();
     const close = el("button", "btn ghost jc-close", tr("关闭")) as HTMLButtonElement;
     close.type = "button";
@@ -758,7 +798,12 @@ export class JiraPanel {
   }
 
   /** 横幅：刷新失败、凭据失效、关注者降级。每条都能单独关掉（重开面板时清空）。 */
-  private bannerRows(): { id: string; tone: "warn" | "bad"; text: string; action?: { label: string; run: () => void } }[] {
+  private bannerRows(): {
+    id: string;
+    tone: "warn" | "bad";
+    text: string;
+    action?: { label: string; run: () => void };
+  }[] {
     const out: { id: string; tone: "warn" | "bad"; text: string; action?: { label: string; run: () => void } }[] = [];
     if (this.state.kind === "ready") {
       if (this.state.refreshNote) out.push({ id: "refresh", tone: "warn", text: this.state.refreshNote });
@@ -1147,7 +1192,10 @@ export class JiraPanel {
   }
 
   private selectUser(user: JiraUserOption): void {
-    this.search.person = { accountId: user.accountId, displayName: user.displayName || user.emailAddress || user.accountId };
+    this.search.person = {
+      accountId: user.accountId,
+      displayName: user.displayName || user.emailAddress || user.accountId,
+    };
     this.search.personText = "";
     this.userOpen = false;
     this.users = [];
@@ -1242,7 +1290,8 @@ export class JiraPanel {
       };
       pop.append(row);
     });
-    if (this.userActive >= 0) this.personInput?.setAttribute("aria-activedescendant", `jira-user-opt-${this.userActive}`);
+    if (this.userActive >= 0)
+      this.personInput?.setAttribute("aria-activedescendant", `jira-user-opt-${this.userActive}`);
     else this.personInput?.removeAttribute("aria-activedescendant");
   }
 
@@ -1285,7 +1334,10 @@ export class JiraPanel {
       f.project.value = keep;
     }
     if (f.category) {
-      f.category.replaceChildren(option("", tr("全部类别")), ...STATUS_CATEGORY_KEYS.map((k) => option(k, categoryName(k))));
+      f.category.replaceChildren(
+        option("", tr("全部类别")),
+        ...STATUS_CATEGORY_KEYS.map((k) => option(k, categoryName(k))),
+      );
       f.category.value = this.search.statusCategory;
     }
     if (f.type) {
@@ -1618,10 +1670,15 @@ export class JiraPanel {
       box.append(el("div", "jira-list-error", list.items.length ? tr("刷新失败：{p1}", { p1: list.text }) : list.text));
     }
     if (!list.items.length) {
-      if (list.phase === "loading" || list.phase === "idle") box.append(el("div", "jira-list-placeholder", tr("正在读取…")));
+      if (list.phase === "loading" || list.phase === "idle")
+        box.append(el("div", "jira-list-placeholder", tr("正在读取…")));
       else if (list.phase === "ready")
         box.append(
-          el("div", "jira-empty", this.recentSeg === "mentions" ? tr("最近没有人在评论里 @ 你") : tr("最近 90 天没有你发过的评论")),
+          el(
+            "div",
+            "jira-empty",
+            this.recentSeg === "mentions" ? tr("最近没有人在评论里 @ 你") : tr("最近 90 天没有你发过的评论"),
+          ),
         );
       return box;
     }
@@ -1660,7 +1717,9 @@ export class JiraPanel {
     const quote = el("div", "jira-recent-quote");
     const who = kind === "replied" ? tr("我") : item.comment.author || tr("（未知）");
     quote.append(el("span", kind === "replied" ? "jira-recent-who me" : "jira-recent-who", tr("{p1}：", { p1: who })));
-    quote.append(el("span", "jira-recent-snip", recentSnippet(item.comment.body) || tr("（只有附件或格式，没有文字）")));
+    quote.append(
+      el("span", "jira-recent-snip", recentSnippet(item.comment.body) || tr("（只有附件或格式，没有文字）")),
+    );
     const when = el("span", "jira-recent-when", relativeTime(item.comment.at));
     when.title = formatUpdated(item.comment.at);
     quote.append(when);
@@ -1778,7 +1837,14 @@ export class JiraPanel {
   }
 
   private toggleDetail(key: string, siteUrl: string, box: HTMLElement): void {
-    const entry = this.details.get(key) ?? { open: false, state: null, el: box, busy: false, download: null, dlError: "" };
+    const entry = this.details.get(key) ?? {
+      open: false,
+      state: null,
+      el: box,
+      busy: false,
+      download: null,
+      dlError: "",
+    };
     entry.el = box;
     entry.open = !entry.open;
     this.details.set(key, entry);
@@ -1901,7 +1967,11 @@ export class JiraPanel {
   private downloadEl(entry: DetailEntry, key: string, siteUrl: string): HTMLElement {
     const box = el("div", "jira-download");
     const bar = el("div", "jira-actions");
-    const btn = el("button", "btn primary jira-dl-btn", entry.busy ? tr("正在下载…（一次一个）") : tr("下载全部")) as HTMLButtonElement;
+    const btn = el(
+      "button",
+      "btn primary jira-dl-btn",
+      entry.busy ? tr("正在下载…（一次一个）") : tr("下载全部"),
+    ) as HTMLButtonElement;
     btn.disabled = entry.busy;
     btn.onclick = () => void this.startDownload(key, siteUrl);
     bar.append(btn);
@@ -2135,7 +2205,11 @@ export class JiraPanel {
       pop.append(b);
     };
     add(tr("预填到当前会话"), tr("写进输入框，Enter 才发"), () => void this.handoffRun(issue, siteUrl, "prefill"));
-    add(tr("新开一个会话"), tr("建好后填进那个会话的输入框，不自动发送"), () => void this.handoffRun(issue, siteUrl, "new"));
+    add(
+      tr("新开一个会话"),
+      tr("建好后填进那个会话的输入框，不自动发送"),
+      () => void this.handoffRun(issue, siteUrl, "new"),
+    );
     document.body.append(pop);
     // 下方放不下且上方更宽裕就翻上去；上下都窄就贴窗口顶，不让浮层探出窗口。
     const h = pop.offsetHeight;

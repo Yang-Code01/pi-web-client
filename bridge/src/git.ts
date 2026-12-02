@@ -30,7 +30,11 @@ const TTL_MS = 5000;
 const cache = new Map<string, { at: number; info: GitInfo | null }>();
 
 /** One `git` invocation. `null` on any failure — including git not being installed at all. */
-async function git(dir: string, args: string[], opts: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<string | null> {
+async function git(
+  dir: string,
+  args: string[],
+  opts: { timeout?: number; env?: NodeJS.ProcessEnv } = {},
+): Promise<string | null> {
   try {
     const { stdout } = await run("git", ["-C", dir, "-c", "core.fsmonitor=false", ...args], {
       timeout: opts.timeout ?? 4000,
@@ -266,7 +270,10 @@ const FIELD = "\x1f";
  * History for the branch sheet. Cached per (dir, base, n) for the same 5s as `gitInfo`: opening the
  * sheet twice in a row should not re-run eight git processes.
  */
-export async function gitHistory(dir: string, opts: { base?: string; n?: number; fresh?: boolean } = {}): Promise<GitHistory | null> {
+export async function gitHistory(
+  dir: string,
+  opts: { base?: string; n?: number; fresh?: boolean } = {},
+): Promise<GitHistory | null> {
   const base = (opts.base ?? "").trim() || null;
   const n = Math.min(300, Math.max(10, Math.round(opts.n ?? 80)));
   const historyKey = path.resolve(dir);
@@ -282,12 +289,15 @@ export async function gitHistory(dir: string, opts: { base?: string; n?: number;
     value = null;
   }
   historyCache.set(key, { at: now, value });
-  if (historyCache.size > 60) for (const [k, v] of historyCache) if (now - v.at > HISTORY_TTL_MS * 12) historyCache.delete(k);
+  if (historyCache.size > 60)
+    for (const [k, v] of historyCache) if (now - v.at > HISTORY_TTL_MS * 12) historyCache.delete(k);
   return value;
 }
 
 /** 一行一条，字段用 \x1f 隔开；标题里不会有换行，所以按行切就够。 */
-function parseLog(out: string | null): { full: string; h: string; an: string; at: number; merge: boolean; s: string }[] {
+function parseLog(
+  out: string | null,
+): { full: string; h: string; an: string; at: number; merge: boolean; s: string }[] {
   if (!out) return [];
   return out
     .split("\n")
@@ -317,7 +327,12 @@ async function readHistory(dir: string, asked: string | null, n: number): Promis
 
   // 注意：`for-each-ref --format` 不认 `%x1f`（那是 pretty format 的写法），会原样吐出来。refname 里
   // 不允许空格，所以空格是安全的分隔符。
-  const branchRows = await git(dir, ["for-each-ref", "--format=%(refname:short) %(committerdate:unix)", "--sort=-committerdate", "refs/remotes"]);
+  const branchRows = await git(dir, [
+    "for-each-ref",
+    "--format=%(refname:short) %(committerdate:unix)",
+    "--sort=-committerdate",
+    "refs/remotes",
+  ]);
   const branches = (branchRows ?? "")
     .split("\n")
     .map((line) => line.split(" "))
@@ -338,7 +353,9 @@ async function readHistory(dir: string, asked: string | null, n: number): Promis
     if (!base) throw new GitHistoryError("base_unknown", "这个仓库没有远程分支可以对照");
   }
 
-  const counts = ((await git(dir, ["rev-list", "--left-right", "--count", `HEAD...${base}`])) ?? "0\t0").split(/\s+/).map(Number);
+  const counts = ((await git(dir, ["rev-list", "--left-right", "--count", `HEAD...${base}`])) ?? "0\t0")
+    .split(/\s+/)
+    .map(Number);
   const ahead = counts[0] || 0;
   const behind = counts[1] || 0;
 
@@ -422,16 +439,36 @@ export async function gitFetch(dir: string, timeout = 45_000): Promise<GitFetchR
   if (!remotes.length) throw new GitHistoryError("base_unknown", "这个仓库没有配置远程");
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   try {
-    await run("git", ["-C", dir, "-c", "core.fsmonitor=false", "-c", "credential.interactive=never", "fetch", "--prune", "--no-tags", remote], {
-      timeout,
-      windowsHide: true,
-      encoding: "utf8",
-      maxBuffer: 4 * 1024 * 1024,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo", GCM_INTERACTIVE: "never" },
-    });
+    await run(
+      "git",
+      [
+        "-C",
+        dir,
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "credential.interactive=never",
+        "fetch",
+        "--prune",
+        "--no-tags",
+        remote,
+      ],
+      {
+        timeout,
+        windowsHide: true,
+        encoding: "utf8",
+        maxBuffer: 4 * 1024 * 1024,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo", GCM_INTERACTIVE: "never" },
+      },
+    );
   } catch (err) {
     const stderr = String((err as { stderr?: string }).stderr ?? "").trim();
-    const line = stderr.split(String.fromCharCode(10)).map((l) => l.trim()).filter(Boolean).slice(-1)[0] ?? "";
+    const line =
+      stderr
+        .split(String.fromCharCode(10))
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(-1)[0] ?? "";
     throw Object.assign(new Error(line || "git fetch 失败"), { code: "fetch_failed" });
   }
   return { at: Date.now(), remote };

@@ -24,7 +24,16 @@ test("色点稳定：同一个工作区永远同一色，且只从 macOS 八色�
 });
 
 test("色点不是全挤在一个颜色上：一串真实路径能散开", () => {
-  const ids = ["f:/pi-web-client", "f:/pi-web-client-wt/96", "d:/work/a", "d:/work/b", "e:/demo/one", "e:/demo/two", "c:/tmp", "f:/game/engine"];
+  const ids = [
+    "f:/pi-web-client",
+    "f:/pi-web-client-wt/96",
+    "d:/work/a",
+    "d:/work/b",
+    "e:/demo/one",
+    "e:/demo/two",
+    "c:/tmp",
+    "f:/game/engine",
+  ];
   const seen = new Set(ids.map(wsAccent));
   assert.ok(seen.size >= 3, `只有 ${seen.size} 种颜色`);
 });

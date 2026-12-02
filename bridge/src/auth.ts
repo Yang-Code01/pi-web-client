@@ -22,9 +22,36 @@ const LOGIN_WINDOW_MS = 60_000;
 const LOGIN_MAX = 5;
 
 const WORDS = [
-  "amber", "basil", "cedar", "delta", "ember", "fable", "gamma", "harbor", "indigo", "juniper",
-  "kilo", "linen", "maple", "nectar", "onyx", "pepper", "quartz", "raven", "saffron", "tango",
-  "umber", "vega", "willow", "xenon", "yarrow", "zephyr", "cobalt", "drift", "flint", "gusto",
+  "amber",
+  "basil",
+  "cedar",
+  "delta",
+  "ember",
+  "fable",
+  "gamma",
+  "harbor",
+  "indigo",
+  "juniper",
+  "kilo",
+  "linen",
+  "maple",
+  "nectar",
+  "onyx",
+  "pepper",
+  "quartz",
+  "raven",
+  "saffron",
+  "tango",
+  "umber",
+  "vega",
+  "willow",
+  "xenon",
+  "yarrow",
+  "zephyr",
+  "cobalt",
+  "drift",
+  "flint",
+  "gusto",
 ];
 
 function secret(): Buffer {
@@ -137,7 +164,13 @@ export function parseCookies(header: string | undefined): Record<string, string>
 }
 
 export function sessionCookie(token: string, secure: boolean): string {
-  const bits = [`${COOKIE}=${token}`, "Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`];
+  const bits = [
+    `${COOKIE}=${token}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
   if (secure) bits.push("Secure");
   return bits.join("; ");
 }

@@ -55,7 +55,7 @@ const ITEMS = [
       "选中的底色现在来自 `mac-base.css` 里那条 `::selection`，它把强调色铺在文字下面。",
       "",
       "```css",
-      "html[data-ui=\"mac\"] ::selection { background: var(--accent); }",
+      'html[data-ui="mac"] ::selection { background: var(--accent); }',
       "```",
       "",
       "- 列表项一：拖动选中要看得见边界",
@@ -64,14 +64,42 @@ const ITEMS = [
   },
 ];
 const RUN = {
-  id: "s-run", name: "选中底色", cwd: path.join(REPO, ".scratch/probe-work"), file: null, owned: true,
-  origin: "web", running: false, done: true, updatedAt: now, approvals: 0, asks: 0, locked: false, preview: "",
+  id: "s-run",
+  name: "选中底色",
+  cwd: path.join(REPO, ".scratch/probe-work"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: true,
+  updatedAt: now,
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["s-run"], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -80,7 +108,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -109,7 +140,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: RUN.id, state: RUN, items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: RUN.id,
+          state: RUN,
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [RUN], manage, trash: [], tunnel: TUNNEL }));
@@ -190,7 +231,11 @@ const dragSelect = async (page, sel) => {
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
     let first = null;
     let n;
-    while ((n = walker.nextNode())) if (n.textContent.trim()) { first = n; break; }
+    while ((n = walker.nextNode()))
+      if (n.textContent.trim()) {
+        first = n;
+        break;
+      }
     const r = document.createRange();
     r.selectNodeContents(first);
     const line = r.getBoundingClientRect();
@@ -248,17 +293,38 @@ try {
       }
       const shot1 = await page.screenshot();
       // 选区矩形只取第一行：跨行的 union 矩形里有大片气泡底色，多数票会把选区底盖过去
-      const firstLine = { x: got.rect.x + 2, y: got.rect.y + 1, w: Math.min(got.rect.w - 4, 240), h: Math.max(6, got.rect.h / (got.rect.w > 700 ? 3 : 2) - 2) };
+      const firstLine = {
+        x: got.rect.x + 2,
+        y: got.rect.y + 1,
+        w: Math.min(got.rect.w - 4, 240),
+        h: Math.max(6, got.rect.h / (got.rect.w > 700 ? 3 : 2) - 2),
+      };
       const [selPx, bgPx] = await sampleShot(page, shot1, [firstLine, pad]);
       const bgRatio = ratio(selPx.bg, bgPx.bg);
       const inkRatio = selPx.ink ? ratio(selPx.ink, selPx.bg) : 0;
       fs.writeFileSync(path.join(OUT, `${theme}-${label.startsWith("用户") ? "user" : "assistant"}.png`), shot1);
-      check(`${theme} · ${label}：选区底色和气泡底色分得开（≥ 2.5）`, bgRatio >= 2.5, `${bgRatio.toFixed(2)}:1  选区 ${hex(selPx.bg)} / 气泡 ${hex(bgPx.bg)}`);
-      check(`${theme} · ${label}：选中的字读得出（字对选区底 ≥ 3）`, inkRatio >= 3, `${inkRatio.toFixed(2)}:1  字 ${selPx.ink ? hex(selPx.ink) : "取不到"}`);
-      check(`${theme} · ${label}：选区底色不是只占零星的杂色`, selPx.bgShare > 0.25, `最多颜色的占比 ${(selPx.bgShare * 100).toFixed(0)}%`);
+      check(
+        `${theme} · ${label}：选区底色和气泡底色分得开（≥ 2.5）`,
+        bgRatio >= 2.5,
+        `${bgRatio.toFixed(2)}:1  选区 ${hex(selPx.bg)} / 气泡 ${hex(bgPx.bg)}`,
+      );
+      check(
+        `${theme} · ${label}：选中的字读得出（字对选区底 ≥ 3）`,
+        inkRatio >= 3,
+        `${inkRatio.toFixed(2)}:1  字 ${selPx.ink ? hex(selPx.ink) : "取不到"}`,
+      );
+      check(
+        `${theme} · ${label}：选区底色不是只占零星的杂色`,
+        selPx.bgShare > 0.25,
+        `最多颜色的占比 ${(selPx.bgShare * 100).toFixed(0)}%`,
+      );
       // 拖选前后像素得真的变了 —— 变都没变就说明 Chrome 根本没画（programmatic range 的老坑）
       const before2 = await sampleShot(page, shot0, [firstLine]);
-      check(`${theme} · ${label}：拖选把那一块重画了`, before2[0].bg.join() !== selPx.bg.join(), `拖前 ${hex(before2[0].bg)} → 拖后 ${hex(selPx.bg)}`);
+      check(
+        `${theme} · ${label}：拖选把那一块重画了`,
+        before2[0].bg.join() !== selPx.bg.join(),
+        `拖前 ${hex(before2[0].bg)} → 拖后 ${hex(selPx.bg)}`,
+      );
       await page.evaluate(() => window.getSelection()?.removeAllRanges());
     }
     await context.close();

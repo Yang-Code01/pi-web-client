@@ -9,11 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {
-  MAX_NOTE_BODY,
-  MAX_NOTE_SHOTS,
-  MAX_NOTE_TITLE,
-} from "../../peer/src/note.ts";
+import { MAX_NOTE_BODY, MAX_NOTE_SHOTS, MAX_NOTE_TITLE } from "../../peer/src/note.ts";
 import { NOTE_BODY_MAX, NOTE_SHOTS_MAX, NOTE_TITLE_MAX, notePeerGuard } from "../src/notes/peer-guard.ts";
 
 test("上限与服务端同源", () => {

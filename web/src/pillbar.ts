@@ -41,7 +41,12 @@ export interface PillChip {
   current: boolean;
 }
 
-export function pillChip(s: PillSession, currentId: string | null, badge: PillBadge | null, time: (ts: number) => string): PillChip {
+export function pillChip(
+  s: PillSession,
+  currentId: string | null,
+  badge: PillBadge | null,
+  time: (ts: number) => string,
+): PillChip {
   const name = s.name || s.id;
   const current = s.id === currentId;
   return {
@@ -162,7 +167,10 @@ export class PillBar<S extends PillSession = PillSession> {
     this.closeMore();
     // Q-022: 条会在每次会话 / manage 回声里整条重建，而那些回声就落在 ★ 点完之后 ——
     // 记住是哪颗按钮握着焦点，重建完还给它。
-    const active = document.activeElement instanceof HTMLElement && host.contains(document.activeElement) ? document.activeElement : null;
+    const active =
+      document.activeElement instanceof HTMLElement && host.contains(document.activeElement)
+        ? document.activeElement
+        : null;
     const heldKey = active?.dataset.pinKey ?? null;
     host.replaceChildren();
 
@@ -309,7 +317,9 @@ export class PillBar<S extends PillSession = PillSession> {
       return;
     }
     if (!heldKey) return;
-    const same = Array.from(this.host.querySelectorAll<HTMLElement>("[data-pin-key]")).find((n) => !n.hidden && n.dataset.pinKey === heldKey);
+    const same = Array.from(this.host.querySelectorAll<HTMLElement>("[data-pin-key]")).find(
+      (n) => !n.hidden && n.dataset.pinKey === heldKey,
+    );
     if (same) same.focus();
     else focusStar(fallback);
   }

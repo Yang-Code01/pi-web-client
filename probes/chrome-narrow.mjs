@@ -47,7 +47,15 @@ const SESSIONS = [state("s-1", "窄屏会话", "F:/proj-01")];
 const GROUP = { id: "f:/proj-01", name: "proj-01", key: "F:/proj-01", manual: false };
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { "f:/proj-01": GROUP.id } });
 
 /** 桥端那份偏好：`undefined` 表示删键（回默认）。 */
@@ -115,12 +123,31 @@ server.on("upgrade", (req, socket, head) => {
       const s = SESSIONS.find((x) => x.id === msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
     });
     ws.send(
-      JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace(), ui: uiPayload() }),
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+        ui: uiPayload(),
+      }),
     );
   });
 });
@@ -170,7 +197,9 @@ const openSession = async (page, id) => {
   await page.evaluate((sid) => {
     location.hash = `#/s/${sid}`;
   }, id);
-  await page.waitForFunction(() => document.querySelector(".topbar .title")?.textContent !== "pi", null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector(".topbar .title")?.textContent !== "pi", null, {
+    timeout: 8000,
+  });
   await sleep(300);
 };
 /** 改视口宽度 = 拖窗口跨过 560，走页面自己的 resize → paintChrome 路径。 */
@@ -202,7 +231,7 @@ const resize = async (page, width) => {
   // 开会话之后，显式 true 才真的出现在窄屏顶栏里。
   await openSession(page, "s-1");
   d = await dom(page);
-  ok(d.marker === "files", "390、files:true、开会话：根元素带 data-chrome-narrow=\"files\"");
+  ok(d.marker === "files", '390、files:true、开会话：根元素带 data-chrome-narrow="files"');
   ok(filesSeen(d), "390、files:true、开会话：文件管理器出现");
   ok(docFits(d), `390、files:true、开会话：文档不横向溢出（${d.docScroll} <= ${d.viewport}）`);
   ok(topbarFits(d), `390、files:true、开会话：顶栏盒子不出视口（right ${d.topRight} <= ${d.viewport}）`);

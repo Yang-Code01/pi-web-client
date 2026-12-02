@@ -1,0 +1,40 @@
+# 代码规范的服务端卡点（D498，spec #841）。合入后要由仓库主人在 main 的 ruleset 里把 `checks` 设为必过项。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            bridge/package-lock.json
+            peer/package-lock.json
+            web/package-lock.json
+      # 根目录的 postinstall 会去装全局 pi，CI 里不要：跳过脚本，子包依赖单独装
+      - run: npm ci --ignore-scripts
+      - run: npm --prefix bridge ci
+      - run: npm --prefix peer ci
+      - run: npm --prefix web ci
+      - name: format
+        run: npm run format:check
+      - name: lint
+        run: npm run lint
+      - name: size-budget
+        run: npm run size-budget
+      - name: typecheck
+        run: npm run typecheck

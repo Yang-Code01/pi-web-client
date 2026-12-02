@@ -49,7 +49,11 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 
-const encode = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encode = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 const DIR = path.join(AGENT, "sessions", encode(WORK));
 fs.mkdirSync(DIR, { recursive: true });
 
@@ -72,7 +76,14 @@ const asstRow = (id, parentId, text, n) => ({
     api: "x",
     provider: "x",
     model: "m",
-    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
     stopReason: "stop",
     timestamp: Date.parse(t(n)),
   },
@@ -181,13 +192,15 @@ const lastFrame = async (type, sessionId) => {
 };
 const waitFrame = (type, sessionId, from = 0, timeout = 20000) =>
   page.waitForFunction(
-    ({ type, sessionId, from }) => window.__frames.slice(from).some((f) => f.type === type && f.sessionId === sessionId),
+    ({ type, sessionId, from }) =>
+      window.__frames.slice(from).some((f) => f.type === type && f.sessionId === sessionId),
     { type, sessionId, from },
     { timeout },
   );
 const userBubbles = () => page.locator(".msg.user").count();
 /** 「载入更早」那一行：`.chat-more`，没有更早的时候 `hidden`。 */
-const moreRowShown = async () => (await page.locator(".chat-more").count()) > 0 && (await page.locator(".chat-more").first().isVisible());
+const moreRowShown = async () =>
+  (await page.locator(".chat-more").count()) > 0 && (await page.locator(".chat-more").first().isVisible());
 /** 等页面把这一页画完（气泡数稳定在期望值），而不是靠固定 sleep 赌。 */
 const waitBubbles = (n, timeout = 20000) =>
   page.waitForFunction((n) => document.querySelectorAll(".msg.user").length === n, n, { timeout });
@@ -199,7 +212,11 @@ try {
   await page.waitForSelector(".composer .perm-btn", { timeout: 20000 });
   const openA = await lastFrame("session", SID_A);
   check("打开 A：帧里就是整段", openA?.items === TOTAL_A, `items ${openA?.items} / ${TOTAL_A}`);
-  check("打开 A：history 说没有更早的", openA?.history?.hasMore === false && openA.history?.total === TOTAL_A, JSON.stringify({ hasMore: openA?.history?.hasMore, total: openA?.history?.total }));
+  check(
+    "打开 A：history 说没有更早的",
+    openA?.history?.hasMore === false && openA.history?.total === TOTAL_A,
+    JSON.stringify({ hasMore: openA?.history?.hasMore, total: openA?.history?.total }),
+  );
   check("打开 A：轮次索引是整段", openA?.history?.turns?.length === ROUNDS_A, `${openA?.history?.turns?.length} 轮`);
   await waitBubbles(ROUNDS_A);
   check("打开 A：页面画完了 110 轮", (await userBubbles()) === ROUNDS_A, `${await userBubbles()} 条用户气泡`);
@@ -211,7 +228,11 @@ try {
   await waitFrame("session", SID_B, markSwitch, 25000);
   await waitBubbles(ROUNDS_B);
   const openB = await lastFrame("session", SID_B);
-  check("切到 B：整段", openB?.items === TOTAL_B && openB.history?.hasMore === false, `${openB?.items} / ${ROUNDS_B} 轮`);
+  check(
+    "切到 B：整段",
+    openB?.items === TOTAL_B && openB.history?.hasMore === false,
+    `${openB?.items} / ${ROUNDS_B} 轮`,
+  );
   check("切到 B：没有「载入更早」", !(await moreRowShown()));
 
   const markBack = (await frames()).length;
@@ -220,7 +241,11 @@ try {
   await waitBubbles(ROUNDS_A);
   const backA = await lastFrame("session", SID_A);
   check("切回 A：仍拿到整段", backA?.items === TOTAL_A, `items ${backA?.items} / ${TOTAL_A}`);
-  check("切回 A：history 仍说没有更早的", backA?.history?.hasMore === false, JSON.stringify({ hasMore: backA?.history?.hasMore, total: backA?.history?.total }));
+  check(
+    "切回 A：history 仍说没有更早的",
+    backA?.history?.hasMore === false,
+    JSON.stringify({ hasMore: backA?.history?.hasMore, total: backA?.history?.total }),
+  );
   check("切回 A：110 轮全在，没有退回一页", (await userBubbles()) === ROUNDS_A, `${await userBubbles()} 条用户气泡`);
   check("切回 A：没有「载入更早」", !(await moreRowShown()));
 
@@ -231,13 +256,19 @@ try {
   await waitFrame("session", SID_A, markDrop, 30000);
   await waitBubbles(ROUNDS_A);
   const again = await lastFrame("session", SID_A);
-  check("重连后：仍是整段", again?.items === TOTAL_A && again.history?.hasMore === false, `items ${again?.items} / ${TOTAL_A}`);
+  check(
+    "重连后：仍是整段",
+    again?.items === TOTAL_A && again.history?.hasMore === false,
+    `items ${again?.items} / ${TOTAL_A}`,
+  );
   check("重连后：没有把同一页画两遍", (await userBubbles()) === ROUNDS_A, `${await userBubbles()} 条用户气泡`);
 
   // -- D. 全程没有任何一帧说「还有更早的」 --------------------------------
   const paged = (await frames()).filter((f) => f.history?.hasMore === true);
   check("本机：没有任何一帧说「还有更早」", paged.length === 0, `${paged.length} 帧`);
-  const short = (await frames()).filter((f) => f.type === "session" && f.items !== null && f.items < TOTAL_A && f.sessionId === SID_A);
+  const short = (await frames()).filter(
+    (f) => f.type === "session" && f.items !== null && f.items < TOTAL_A && f.sessionId === SID_A,
+  );
   check("本机：A 的 session 帧从没被切成小页", short.length === 0, `${short.length} 帧`);
 } catch (err) {
   check(`用例中断：${err?.message ?? err}`, false);

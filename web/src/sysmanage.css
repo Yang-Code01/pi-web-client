@@ -208,7 +208,9 @@
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
 }
 
 .sys-nav__item:hover {
@@ -409,7 +411,9 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+  transition:
+    border-color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 
 .sys-adapter:hover {
@@ -679,7 +683,9 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+  transition:
+    border-color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 
 .sys-preset:hover:not(:disabled) {

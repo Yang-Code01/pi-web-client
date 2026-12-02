@@ -116,7 +116,8 @@ export function applyFrame(view: FrameView, frame: TypedServerFrame, now: number
       };
       view.usage = {
         contextTokens: typeof frame.context?.tokens === "number" ? frame.context.tokens : null,
-        contextWindow: typeof frame.context?.contextWindow === "number" ? frame.context.contextWindow : view.usage.contextWindow,
+        contextWindow:
+          typeof frame.context?.contextWindow === "number" ? frame.context.contextWindow : view.usage.contextWindow,
       };
       const out: RedrawKey[] = ["roundstats", "modelchip"];
       if (view.execTabLive()) out.push("queue");
@@ -143,7 +144,8 @@ export function applyFrame(view: FrameView, frame: TypedServerFrame, now: number
     }
 
     case "pi.status": {
-      if (view.session && view.session.id === frame.sessionId) view.session = { ...view.session, running: frame.running };
+      if (view.session && view.session.id === frame.sessionId)
+        view.session = { ...view.session, running: frame.running };
       const out: RedrawKey[] = [];
       if (frame.sessionId === view.currentId) {
         if (frame.running) {
@@ -178,7 +180,8 @@ export function applyFrame(view: FrameView, frame: TypedServerFrame, now: number
 
     case "approval.remove": {
       view.approvals = view.approvals.filter((a) => a.id !== frame.id);
-      if (frame.sessionId === view.currentId) view.applyQueueTabEvent({ type: "approvals", count: view.approvals.length });
+      if (frame.sessionId === view.currentId)
+        view.applyQueueTabEvent({ type: "approvals", count: view.approvals.length });
       // 和 approval.add 对称：不管这条批准是不是当前会话的，都得减回去，否则卡片上永远「待确认」。
       applyPending(view.sessions, String(frame.sessionId ?? ""), "approvals", -1);
       return ["hint", "approvals", "queue", "tabs", "sessions"];
@@ -208,7 +211,8 @@ export function applyFrame(view: FrameView, frame: TypedServerFrame, now: number
       if (mine) view.applyQueueTabEvent({ type: "asks", count: view.asks.length, arrived: false });
       // 答完 / 被取消都走这条：计数必须跟着回落（D156）。
       applyPending(view.sessions, String(frame.sessionId ?? ""), "asks", -1);
-      if (gone && mine && gone.id !== view.lastAnsweredAsk) keepLostAsk(view, gone, String(frame.reason ?? tr("问卷已关闭")), String(frame.sessionId ?? ""));
+      if (gone && mine && gone.id !== view.lastAnsweredAsk)
+        keepLostAsk(view, gone, String(frame.reason ?? tr("问卷已关闭")), String(frame.sessionId ?? ""));
       if (gone && mine) view.lastAnsweredAsk = null;
       return ["asks", "queue", "tabs", "sessions"];
     }
@@ -232,7 +236,8 @@ function keepLostAsk(view: FrameView, ask: AskRequest, reason: string, sessionId
     })
     .filter((x): x is string => x !== null);
   if (!lines.length) return; // nothing was filled in: losing it costs the user nothing
-  const title = ask.questions.length === 1 ? ask.questions[0].prompt : tr("{p1} 题的问卷", { p1: ask.questions.length });
+  const title =
+    ask.questions.length === 1 ? ask.questions[0].prompt : tr("{p1} 题的问卷", { p1: ask.questions.length });
   view.askLost = { sessionId, id: ask.id, title: title.slice(0, 80), reason, lines };
 }
 

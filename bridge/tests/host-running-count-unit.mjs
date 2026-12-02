@@ -11,10 +11,7 @@ import { countRunning } from "../src/runningcount.ts";
 const s = (live, running) => ({ live, state: { running } });
 
 test("只数有活进程、且这一轮没结束的", () => {
-  assert.equal(
-    countRunning([s(true, true), s(true, false), s(false, true), s(false, false)]),
-    1,
-  );
+  assert.equal(countRunning([s(true, true), s(true, false), s(false, true), s(false, false)]), 1);
 });
 
 test("没有活进程的条目一律不算 —— 磁盘上标的 running 是展示用的", () => {

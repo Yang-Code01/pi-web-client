@@ -90,9 +90,45 @@ const STORE = [
 ];
 
 const INSTALLED = [
-  { name: "code-review", description: "审查分支改动", source: "user", uses: 2, lastUsed: 2_000, path: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills", "code-review"), root: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills"), link: false, removable: true, from: "anthropics/skills", installedAt: Date.now() },
-  { name: "grilling", description: "拷问计划", source: "user", uses: 1, lastUsed: 1_000, path: path.join(REPO, ".scratch", "skill-store", "home", ".agents", "skills", "grilling"), root: path.join(REPO, ".scratch", "skill-store", "home", ".agents", "skills"), link: true, removable: true, from: null, installedAt: null },
-  { name: "pi-web-client-test-dev", description: "起测试环境", source: "project", uses: 0, lastUsed: 0, path: path.join(REPO, ".pi", "skills", "pi-web-client-test-dev"), root: path.join(REPO, ".pi", "skills"), link: false, removable: false, from: null, installedAt: null },
+  {
+    name: "code-review",
+    description: "审查分支改动",
+    source: "user",
+    uses: 2,
+    lastUsed: 2_000,
+    path: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills", "code-review"),
+    root: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills"),
+    link: false,
+    removable: true,
+    from: "anthropics/skills",
+    installedAt: Date.now(),
+  },
+  {
+    name: "grilling",
+    description: "拷问计划",
+    source: "user",
+    uses: 1,
+    lastUsed: 1_000,
+    path: path.join(REPO, ".scratch", "skill-store", "home", ".agents", "skills", "grilling"),
+    root: path.join(REPO, ".scratch", "skill-store", "home", ".agents", "skills"),
+    link: true,
+    removable: true,
+    from: null,
+    installedAt: null,
+  },
+  {
+    name: "pi-web-client-test-dev",
+    description: "起测试环境",
+    source: "project",
+    uses: 0,
+    lastUsed: 0,
+    path: path.join(REPO, ".pi", "skills", "pi-web-client-test-dev"),
+    root: path.join(REPO, ".pi", "skills"),
+    link: false,
+    removable: false,
+    from: null,
+    installedAt: null,
+  },
 ];
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
@@ -100,17 +136,38 @@ const seen = { store: [], install: [], remove: [], installed: [], source: [] };
 let sock = null;
 const reply = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -164,12 +221,33 @@ wss.on("connection", (ws) => {
       reply({ type: "skill.installed", cwd: msg.cwd ?? null, items: installedItems.map((s) => ({ ...s })) });
     } else if (msg.type === "skill.store") {
       seen.store.push({ query: msg.query, limit: msg.limit });
-      if (String(msg.query).trim().length < 2) reply({ type: "skill.store", query: msg.query, items: [], error: "技能搜索至少输入 2 个字符", errCode: "skill_store_failed" });
+      if (String(msg.query).trim().length < 2)
+        reply({
+          type: "skill.store",
+          query: msg.query,
+          items: [],
+          error: "技能搜索至少输入 2 个字符",
+          errCode: "skill_store_failed",
+        });
       else {
         // Two stages, as the bridge does it (D126): rank first, then dirs and descriptions.
         const at = Date.now();
-        reply({ type: "skill.store", query: msg.query, items: STORE.map((s) => ({ ...s, description: "", dir: null, note: undefined })), at });
-        setTimeout(() => reply({ type: "skill.store.meta", query: msg.query, at, items: STORE.map((s) => ({ ...s, resolved: true })) }), 80);
+        reply({
+          type: "skill.store",
+          query: msg.query,
+          items: STORE.map((s) => ({ ...s, description: "", dir: null, note: undefined })),
+          at,
+        });
+        setTimeout(
+          () =>
+            reply({
+              type: "skill.store.meta",
+              query: msg.query,
+              at,
+              items: STORE.map((s) => ({ ...s, resolved: true })),
+            }),
+          80,
+        );
       }
     } else if (msg.type === "skill.source") {
       seen.source.push(String(msg.source ?? ""));
@@ -185,22 +263,69 @@ wss.on("connection", (ws) => {
       });
     } else if (msg.type === "skill.install") {
       seen.install.push({ ...msg });
-      const name = msg.local ? path.basename(String(msg.local)) : path.basename(String(msg.dir ?? "")) || String(msg.skillId ?? "skill");
+      const name = msg.local
+        ? path.basename(String(msg.local))
+        : path.basename(String(msg.dir ?? "")) || String(msg.skillId ?? "skill");
       installedItems = [
-        { name, description: "刚装上的", source: msg.scope === "project" ? "project" : "user", uses: 0, lastUsed: 0, path: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills", name), root: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills"), link: false, removable: msg.scope !== "project", from: String(msg.source ?? msg.local ?? ""), installedAt: Date.now() },
+        {
+          name,
+          description: "刚装上的",
+          source: msg.scope === "project" ? "project" : "user",
+          uses: 0,
+          lastUsed: 0,
+          path: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills", name),
+          root: path.join(REPO, ".scratch", "skill-store", "home", ".pi", "agent", "skills"),
+          link: false,
+          removable: msg.scope !== "project",
+          from: String(msg.source ?? msg.local ?? ""),
+          installedAt: Date.now(),
+        },
         ...installedItems,
       ];
-      setTimeout(() => reply({ type: "skill.install.done", reqId: msg.reqId, ok: true, name, dir: path.join("x", name), root: "x", files: 3, from: String(msg.source ?? "") }), 120);
+      setTimeout(
+        () =>
+          reply({
+            type: "skill.install.done",
+            reqId: msg.reqId,
+            ok: true,
+            name,
+            dir: path.join("x", name),
+            root: "x",
+            files: 3,
+            from: String(msg.source ?? ""),
+          }),
+        120,
+      );
     } else if (msg.type === "skill.remove") {
       seen.remove.push({ ...msg });
       installedItems = installedItems.filter((s) => s.path !== msg.path);
-      setTimeout(() => reply({ type: "skill.remove.done", reqId: msg.reqId, ok: true, name: "code-review", dir: msg.path, link: false, root: "x" }), 120);
+      setTimeout(
+        () =>
+          reply({
+            type: "skill.remove.done",
+            reqId: msg.reqId,
+            ok: true,
+            name: "code-review",
+            dir: msg.path,
+            link: false,
+            root: "x",
+          }),
+        120,
+      );
     }
   });
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: [SESSION],
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -234,10 +359,21 @@ try {
   check("面板本身还在（不是一开就换页）", (await page.locator(".skill-pop").count()) === 1);
   await storeBtn.click();
   await until(async () => (await sheet.count()) === 1, 4000, "store sheet");
-  check("点「商店」后技能面板收起、dialog 打开", (await page.locator(".skill-pop").count()) === 0 && (await sheet.count()) === 1);
-  check("标题是「技能商店」", (await sheet.locator(".sheet-title").innerText()).trim() === "技能商店", await sheet.locator(".sheet-title").innerText());
+  check(
+    "点「商店」后技能面板收起、dialog 打开",
+    (await page.locator(".skill-pop").count()) === 0 && (await sheet.count()) === 1,
+  );
+  check(
+    "标题是「技能商店」",
+    (await sheet.locator(".sheet-title").innerText()).trim() === "技能商店",
+    await sheet.locator(".sheet-title").innerText(),
+  );
   const tabs = await sheet.locator(".ext-tabs .chip").allInnerTexts();
-  check("两个标签：商店 / 已安装", tabs.length === 2 && tabs[0] === "商店" && tabs[1].startsWith("已安装"), JSON.stringify(tabs));
+  check(
+    "两个标签：商店 / 已安装",
+    tabs.length === 2 && tabs[0] === "商店" && tabs[1].startsWith("已安装"),
+    JSON.stringify(tabs),
+  );
   await page.screenshot({ path: path.join(OUT, "1-store.png") });
 
   // ---- 2. 已安装：用户技能能卸载，项目技能只读
@@ -246,11 +382,23 @@ try {
   await sheet.locator(".ext-tabs .chip").nth(1).click();
   await until(async () => (await page.locator(".skill-host .login-row").count()) === 3, 3000, "three installed rows");
   const groups = await page.locator(".skill-host .settings-label").allInnerTexts();
-  check("分成用户技能 / 项目技能两组", groups.some((g) => g.startsWith("用户技能")) && groups.some((g) => g.startsWith("项目技能")), JSON.stringify(groups));
+  check(
+    "分成用户技能 / 项目技能两组",
+    groups.some((g) => g.startsWith("用户技能")) && groups.some((g) => g.startsWith("项目技能")),
+    JSON.stringify(groups),
+  );
   const projectRow = page.locator(".skill-host .login-row", { hasText: "pi-web-client-test-dev" });
-  check("项目技能的组名写明只读", groups.some((g) => g.includes("只读")), JSON.stringify(groups));
+  check(
+    "项目技能的组名写明只读",
+    groups.some((g) => g.includes("只读")),
+    JSON.stringify(groups),
+  );
   check("项目技能没有卸载按钮", (await projectRow.locator("button").count()) === 0);
-  check("项目技能告诉你怎么删", (await projectRow.innerText()).includes("直接删这个目录"), await projectRow.innerText());
+  check(
+    "项目技能告诉你怎么删",
+    (await projectRow.innerText()).includes("直接删这个目录"),
+    await projectRow.innerText(),
+  );
   const linkRow = page.locator(".skill-host .login-row", { hasText: "grilling" });
   check("链接装的技能标了「链接」", (await linkRow.innerText()).includes("链接"), await linkRow.innerText());
   const userRow = page.locator(".skill-host .login-row", { hasText: "code-review" });
@@ -264,10 +412,25 @@ try {
   check("第一次点只是「确认卸载？」", seen.remove.length === 0);
   await userRow.locator("button").click();
   await until(async () => seen.remove.length === 1, 3000, "remove sent");
-  check("第二次点才真的发 skill.remove", String(seen.remove[0].path).endsWith("code-review"), JSON.stringify(seen.remove[0]));
-  await until(async () => !(await page.locator(".skill-host .login-row", { hasText: "code-review" }).count()), 3000, "row gone after done");
-  check("卸载完成后清单里没有了", (await page.locator(".skill-host .login-row", { hasText: "code-review" }).count()) === 0);
-  check("卸载后有回执", (await page.locator(".skill-host .login-result").innerText()).includes("已卸载"), await page.locator(".skill-host .login-result").innerText());
+  check(
+    "第二次点才真的发 skill.remove",
+    String(seen.remove[0].path).endsWith("code-review"),
+    JSON.stringify(seen.remove[0]),
+  );
+  await until(
+    async () => !(await page.locator(".skill-host .login-row", { hasText: "code-review" }).count()),
+    3000,
+    "row gone after done",
+  );
+  check(
+    "卸载完成后清单里没有了",
+    (await page.locator(".skill-host .login-row", { hasText: "code-review" }).count()) === 0,
+  );
+  check(
+    "卸载后有回执",
+    (await page.locator(".skill-host .login-result").innerText()).includes("已卸载"),
+    await page.locator(".skill-host .login-result").innerText(),
+  );
 
   // 加载后出现「重新加载当前会话」的提醒（新装的技能要重启 pi 才认）
   check("改动后有重新加载的提醒", (await page.locator(".skill-host .ext-reload").count()) === 1);
@@ -280,30 +443,66 @@ try {
   await page.keyboard.type("p");
   await sleep(500);
   check("一个字不搜", seen.store.length === 0, JSON.stringify(seen.store));
-  check("提示输入至少 2 个字", (await page.locator(".skill-host .empty").innerText()).includes("至少 2 个字"), await page.locator(".skill-host .empty").innerText());
+  check(
+    "提示输入至少 2 个字",
+    (await page.locator(".skill-host .empty").innerText()).includes("至少 2 个字"),
+    await page.locator(".skill-host .empty").innerText(),
+  );
   await page.keyboard.type("df");
   await until(async () => seen.store.length >= 1, 3000, "store queried");
   check("两个字开始搜（防抖后）", seen.store.at(-1).query === "pdf", JSON.stringify(seen.store));
-  await until(async () => (await page.locator(".skill-host .login-list .login-row").count()) === 3, 3000, "three store rows");
-  await until(async () => (await page.locator(".skill-host .login-list").innerText()).includes("PDF files"), 3000, "descriptions merged in");
+  await until(
+    async () => (await page.locator(".skill-host .login-list .login-row").count()) === 3,
+    3000,
+    "three store rows",
+  );
+  await until(
+    async () => (await page.locator(".skill-host .login-list").innerText()).includes("PDF files"),
+    3000,
+    "descriptions merged in",
+  );
   const storeText = await page.locator(".skill-host .login-list").innerText();
-  check("结果带来源与安装量", storeText.includes("anthropics/skills") && storeText.includes("次安装"), storeText.slice(0, 200));
+  check(
+    "结果带来源与安装量",
+    storeText.includes("anthropics/skills") && storeText.includes("次安装"),
+    storeText.slice(0, 200),
+  );
   check("结果带说明", storeText.includes("PDF files"), storeText.slice(0, 300));
   const missing = page.locator(".skill-host .login-list .login-row", { hasText: "skill-x" });
-  check("仓库里没找到的技能不给安装", (await missing.innerText()).includes("没找到这个技能的目录") && (await missing.locator("button").count()) === 0, await missing.innerText());
+  check(
+    "仓库里没找到的技能不给安装",
+    (await missing.innerText()).includes("没找到这个技能的目录") && (await missing.locator("button").count()) === 0,
+    await missing.innerText(),
+  );
   await page.screenshot({ path: path.join(OUT, "3-search.png") });
 
   // ---- 5. 安装：发的是 source + dir + 全局
   const pdfRow = page.locator(".skill-host .login-list .login-row", { hasText: "anthropics/skills" });
   await pdfRow.locator("button").click();
   await until(async () => seen.install.length === 1, 3000, "install sent");
-  check("安装发的是 source + dir", seen.install[0].source === "anthropics/skills" && seen.install[0].dir === "skills/pdf", JSON.stringify(seen.install[0]));
+  check(
+    "安装发的是 source + dir",
+    seen.install[0].source === "anthropics/skills" && seen.install[0].dir === "skills/pdf",
+    JSON.stringify(seen.install[0]),
+  );
   check("默认装到全局", seen.install[0].scope === "user", String(seen.install[0].scope));
   check("带上会话 cwd（项目范围要用）", seen.install[0].cwd === REPO, String(seen.install[0].cwd));
   check("按钮在装的时候变成「安装中…」", (await pdfRow.innerText()).includes("安装中"), await pdfRow.innerText());
-  await until(async () => (await page.locator(".skill-host .login-result").innerText()).includes("已装好"), 3000, "install receipt");
-  await until(async () => (await page.locator(".skill-host .login-result").innerText()).includes("pdf"), 3000, "receipt names the skill");
-  check("装完的提示带技能名", (await page.locator(".skill-host .login-result").innerText()).includes("已装好 pdf"), await page.locator(".skill-host .login-result").innerText());
+  await until(
+    async () => (await page.locator(".skill-host .login-result").innerText()).includes("已装好"),
+    3000,
+    "install receipt",
+  );
+  await until(
+    async () => (await page.locator(".skill-host .login-result").innerText()).includes("pdf"),
+    3000,
+    "receipt names the skill",
+  );
+  check(
+    "装完的提示带技能名",
+    (await page.locator(".skill-host .login-result").innerText()).includes("已装好 pdf"),
+    await page.locator(".skill-host .login-result").innerText(),
+  );
   check("装完去重拉已安装清单", seen.installed.length >= 2, String(seen.installed.length));
   await until(async () => (await pdfRow.innerText()).includes("已安装"), 3000, "row marked installed");
   check("已装过的行标「已安装」", (await pdfRow.innerText()).includes("已安装"));
@@ -324,11 +523,19 @@ try {
   await page.locator(".skill-host details .info-compact button").click();
   await until(async () => seen.source.length === 1, 3000, "source listed");
   check("按地址安装把输入的地址发过去", seen.source[0] === "acme/skills", seen.source[0]);
-  await until(async () => (await page.locator(".skill-host details .login-list .login-row").count()) === 2, 3000, "two repo skills");
+  await until(
+    async () => (await page.locator(".skill-host details .login-list .login-row").count()) === 2,
+    3000,
+    "two repo skills",
+  );
   const alphaRow = page.locator(".skill-host details .login-list .login-row", { hasText: "alpha" });
   await alphaRow.locator("button").click();
   await until(async () => seen.install.length === 3, 3000, "install from address");
-  check("从仓库列表装的带 dir", seen.install[2].source === "acme/skills" && seen.install[2].dir === "skills/alpha", JSON.stringify(seen.install[2]));
+  check(
+    "从仓库列表装的带 dir",
+    seen.install[2].source === "acme/skills" && seen.install[2].dir === "skills/alpha",
+    JSON.stringify(seen.install[2]),
+  );
   await page.screenshot({ path: path.join(OUT, "5-address.png") });
 
   // ---- 8. 关闭

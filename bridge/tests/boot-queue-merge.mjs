@@ -138,7 +138,11 @@ try {
   // 不给名字：会话名该由启动期发的这条消息决定。
   const mark = seen.length;
   send({ type: "create", cwd: REPO });
-  const created = await waitFor((m) => m.type === "session" && m.state?.starting === true && seen.indexOf(m) >= mark, 20000, "session 帧");
+  const created = await waitFor(
+    (m) => m.type === "session" && m.state?.starting === true && seen.indexOf(m) >= mark,
+    20000,
+    "session 帧",
+  );
   const sid = created.sessionId ?? created.state?.id;
   check(created.state?.starting === true, "刚建好时 starting 为真（这就是启动窗口）");
 
@@ -154,7 +158,10 @@ try {
   check(took < 1000, `气泡在启动窗口里就落地了（${took} ms，pi 还要 ${BOOT_MS} ms 才答话）`);
   check(added.item?.pending === "booting", `item 上带着待发标记（pending=${JSON.stringify(added.item?.pending)}）`);
   check(added.clientId === "local:1", "广播带回了 clientId（那一页据此认领自己的气泡，不重复画）");
-  check(!seen.some((m) => m.type === "notice" && m.sessionId === sid && /没|错|失败/.test(String(m.text))), "启动期发消息没有报错");
+  check(
+    !seen.some((m) => m.type === "notice" && m.sessionId === sid && /没|错|失败/.test(String(m.text))),
+    "启动期发消息没有报错",
+  );
 
   const named = await waitFor(
     (m) => m.type === "session.state" && m.session?.id === sid && m.session?.name === TEXT,
@@ -166,16 +173,26 @@ try {
   check(!records().some((r) => r.t === "prompt"), "窗口里桩 pi 一封 prompt 都没收到（消息在桥里排队）");
 
   log("等 pi 就绪：第一条要被交出去");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false, 20000, "starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false,
+    20000,
+    "starting=false",
+  );
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXT), 10000, "pi 收到这条 prompt");
   const delivered = records().find((r) => r.t === "prompt" && r.text === TEXT);
-  check(delivered?.behavior === null, `交出去时是「开一轮」而不是插话（behavior=${JSON.stringify(delivered?.behavior ?? null)}）`);
+  check(
+    delivered?.behavior === null,
+    `交出去时是「开一轮」而不是插话（behavior=${JSON.stringify(delivered?.behavior ?? null)}）`,
+  );
   const replaced = await waitFor(
     (m) => m.type === "item.replace" && m.sessionId === sid && m.id === added.item.id,
     10000,
     "item.replace sent",
   );
-  check(replaced.item?.pending === "sent", `就绪后同一枚气泡改成已交出（pending=${JSON.stringify(replaced.item?.pending)}）`);
+  check(
+    replaced.item?.pending === "sent",
+    `就绪后同一枚气泡改成已交出（pending=${JSON.stringify(replaced.item?.pending)}）`,
+  );
   check(!seen.some((m) => m.type === "item.remove" && (m.ids ?? []).includes(added.item.id)), "气泡没有被撤掉");
 
   // ---------------------------------------------------------------- B. 启动失败：气泡留着、给一句话
@@ -199,8 +216,14 @@ try {
   );
   check(added2.item?.pending === "booting", "第二个气泡同样带着待发标记");
 
-  await until(() => records().some((r) => r.t === "argv" && (r.argv ?? []).includes(sid2)), 10000, "第二个桩 pi 的 argv 行");
-  const launch = records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(sid2)).at(-1);
+  await until(
+    () => records().some((r) => r.t === "argv" && (r.argv ?? []).includes(sid2)),
+    10000,
+    "第二个桩 pi 的 argv 行",
+  );
+  const launch = records()
+    .filter((r) => r.t === "argv" && (r.argv ?? []).includes(sid2))
+    .at(-1);
   check(Boolean(launch?.pid), `找到这个会话的桩 pi 进程（pid=${launch?.pid}）`);
   process.kill(launch.pid);
 
@@ -209,7 +232,10 @@ try {
     15000,
     "item.replace failed",
   );
-  check(failedItem.item?.pending === "failed", `pi 死在窗口里时气泡标成没发出去（pending=${JSON.stringify(failedItem.item?.pending)}）`);
+  check(
+    failedItem.item?.pending === "failed",
+    `pi 死在窗口里时气泡标成没发出去（pending=${JSON.stringify(failedItem.item?.pending)}）`,
+  );
   check(failedItem.item?.text === TEXT2, "气泡内容还在（没有静默消失）");
   const notice = await waitFor(
     (m) => m.type === "notice" && m.sessionId === sid2 && m.level === "error",
@@ -235,16 +261,19 @@ try {
   for (const [i, text] of TEXTS.entries()) send({ type: "prompt", sessionId: sid3, text, clientId: `local:c${i}` });
   const adds = [];
   for (const text of TEXTS) {
-    adds.push(await waitFor((m) => m.type === "item.add" && m.sessionId === sid3 && m.item?.text === text, 2000, `气泡 ${text}`));
+    adds.push(
+      await waitFor(
+        (m) => m.type === "item.add" && m.sessionId === sid3 && m.item?.text === text,
+        2000,
+        `气泡 ${text}`,
+      ),
+    );
   }
   check(
     adds.every((a) => a.item?.pending === "booting"),
     `3 枚气泡在启动窗口里都落地了、都带着待发标记（${adds.map((a) => a.item?.pending).join(",")}）`,
   );
-  check(
-    !seen.some((m) => m.type === "notice" && m.sessionId === sid3),
-    "启动期连发 3 条没有错误通知",
-  );
+  check(!seen.some((m) => m.type === "notice" && m.sessionId === sid3), "启动期连发 3 条没有错误通知");
   check(
     !seen.some(
       (m) => m.type === "queue" && m.sessionId === sid3 && ((m.steering ?? []).length || (m.followUp ?? []).length),
@@ -253,7 +282,11 @@ try {
   );
 
   log("等 pi 就绪：3 条按到达顺序交出去，第 2、3 条插进第 1 条那一轮");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid3 && m.session?.starting === false, 20000, "第三个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid3 && m.session?.starting === false,
+    20000,
+    "第三个会话 starting=false",
+  );
   await until(
     () => TEXTS.every((t) => records().some((r) => r.t === "prompt" && r.text === t)),
     15000,
@@ -264,7 +297,10 @@ try {
     delivered3.map((r) => r.text).join("|") === TEXTS.join("|"),
     `3 条按到达顺序交给 pi（实际 ${delivered3.map((r) => r.text).join("|")}）`,
   );
-  check(delivered3[0]?.behavior === null, `第 1 条开一轮、不带标记（behavior=${JSON.stringify(delivered3[0]?.behavior ?? null)}）`);
+  check(
+    delivered3[0]?.behavior === null,
+    `第 1 条开一轮、不带标记（behavior=${JSON.stringify(delivered3[0]?.behavior ?? null)}）`,
+  );
   check(
     delivered3[1]?.behavior === "steer" && delivered3[2]?.behavior === "steer",
     `第 2、3 条带插话标记（${delivered3.map((r) => JSON.stringify(r.behavior ?? null)).join(",")}）`,
@@ -328,7 +364,11 @@ try {
   send({ type: "prompt", sessionId: sid4, text: D2, clientId: "local:d1" });
   check(created4.state?.starting === true, "第四个会话也在启动窗口里（两条都在窗口里发的）");
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid4 && m.session?.starting === false, 20000, "第四个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid4 && m.session?.starting === false,
+    20000,
+    "第四个会话 starting=false",
+  );
   const tReady = Date.now();
   await until(() => records().some((r) => r.t === "prompt" && r.text === D2), 15000, "第二条被交出去");
   const took4 = Date.now() - tReady;
@@ -357,10 +397,7 @@ try {
     "第一条气泡变 sent",
   );
   check(d1Sent.item?.pending === "sent", "就地处理掉的第一条也算交出去了（不是失败）");
-  check(
-    !seen.some((m) => m.type === "notice" && m.sessionId === sid4),
-    "这一路没有报错（裸发兜底不该惊动用户）",
-  );
+  check(!seen.some((m) => m.type === "notice" && m.sessionId === sid4), "这一路没有报错（裸发兜底不该惊动用户）");
 
   ws.close();
 } catch (err) {

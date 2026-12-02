@@ -55,7 +55,15 @@ export class LoginPage {
 
   authFilter = "";
 
-  private login: { loginId: string | null; provider: string; method: string; events: AuthEventView[]; prompt: { promptId: string; prompt: AuthPromptView } | null; result: string | null; ok: boolean } | null = null;
+  private login: {
+    loginId: string | null;
+    provider: string;
+    method: string;
+    events: AuthEventView[];
+    prompt: { promptId: string; prompt: AuthPromptView } | null;
+    result: string | null;
+    ok: boolean;
+  } | null = null;
 
   private paintIfOpen(): void {
     if (this.host.sheetKind === "settings" && this.host.settingsTab === "login") this.host.paintSettings();
@@ -71,7 +79,13 @@ export class LoginPage {
     const run = this.login;
     if (run) {
       const box = el("div", "login-run");
-      box.append(el("div", "login-title", tr("登录 {p1}（{p2}）", { p1: run.provider, p2: run.method === "oauth" ? "OAuth" : "API key" })));
+      box.append(
+        el(
+          "div",
+          "login-title",
+          tr("登录 {p1}（{p2}）", { p1: run.provider, p2: run.method === "oauth" ? "OAuth" : "API key" }),
+        ),
+      );
       for (const ev of run.events) {
         const line = el("div", "login-event");
         if (ev.type === "auth_url") {
@@ -86,7 +100,12 @@ export class LoginPage {
           a.href = ev.verificationUri;
           a.target = "_blank";
           a.rel = "noopener";
-          line.append(el("span", "", tr("打开 ")), a, el("span", "", tr(" 输入：")), el("code", "login-code", ev.userCode));
+          line.append(
+            el("span", "", tr("打开 ")),
+            a,
+            el("span", "", tr(" 输入：")),
+            el("code", "login-code", ev.userCode),
+          );
         } else {
           line.append(el("span", ev.type === "progress" ? "settings-hint" : "", ev.message));
           for (const l of ev.type === "info" ? (ev.links ?? []) : []) {
@@ -116,7 +135,9 @@ export class LoginPage {
           const input = el("input", "ns-input mono") as HTMLInputElement;
           input.type = p.prompt.type === "secret" ? "password" : "text";
           input.autocomplete = "off";
-          input.placeholder = p.prompt.placeholder ?? (p.prompt.type === "manual_code" ? tr("把浏览器最后跳转到的网址（或授权码）粘贴到这里") : "");
+          input.placeholder =
+            p.prompt.placeholder ??
+            (p.prompt.type === "manual_code" ? tr("把浏览器最后跳转到的网址（或授权码）粘贴到这里") : "");
           const go = el("button", "btn primary", tr("提交")) as HTMLButtonElement;
           const submit = () => {
             if (!input.value.trim()) return;
@@ -159,11 +180,21 @@ export class LoginPage {
       stCards([
         { label: tr("Provider"), value: String(provs.length), sub: tr("pi 认得的") },
         { label: tr("已配置"), value: String(configured), sub: tr("登录或环境变量") },
-        { label: tr("auth.json 里"), value: String(provs.filter((p) => p.stored).length), sub: tr("网页 / 终端登录的") },
+        {
+          label: tr("auth.json 里"),
+          value: String(provs.filter((p) => p.stored).length),
+          sub: tr("网页 / 终端登录的"),
+        },
       ]),
     );
     body.append(
-      el("div", "st-note", tr("和终端的 /login 一样，凭据由 pi 写进 ~/.pi/agent/auth.json，网页只转达提示、不保存也不回显密钥。OAuth 的回调落在运行 bridge 的这台电脑上；在别的设备上登录时，按提示把浏览器最后跳转到的网址粘贴回来。")),
+      el(
+        "div",
+        "st-note",
+        tr(
+          "和终端的 /login 一样，凭据由 pi 写进 ~/.pi/agent/auth.json，网页只转达提示、不保存也不回显密钥。OAuth 的回调落在运行 bridge 的这台电脑上；在别的设备上登录时，按提示把浏览器最后跳转到的网址粘贴回来。",
+        ),
+      ),
     );
     const filter = el("input", "ns-input") as HTMLInputElement;
     filter.placeholder = tr("按名字筛选 provider…");
@@ -177,7 +208,11 @@ export class LoginPage {
         const row = el("div", `login-row${p.configured ? " on" : ""}`);
         const name = el("div", "login-name");
         name.append(el("span", "", p.name), el("span", "settings-hint", ` ${p.id}`));
-        const where = p.stored ? tr("已登录（auth.json · {p1}）", { p1: p.stored === "oauth" ? "OAuth" : "API key" }) : p.configured ? tr("已配置（{p1}）", { p1: p.label ?? p.source ?? tr("环境") }) : tr("未配置");
+        const where = p.stored
+          ? tr("已登录（auth.json · {p1}）", { p1: p.stored === "oauth" ? "OAuth" : "API key" })
+          : p.configured
+            ? tr("已配置（{p1}）", { p1: p.label ?? p.source ?? tr("环境") })
+            : tr("未配置");
         row.append(name, el("span", `login-status${p.configured ? " ok" : ""}`, where));
         const acts = el("div", "login-acts");
         for (const m of p.methods) {
@@ -204,7 +239,11 @@ export class LoginPage {
       paintList();
     };
     paintList();
-    body.append(stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })), filter, list);
+    body.append(
+      stSection(tr("Provider"), tr("{p1} / {p2} 已配置", { p1: configured, p2: provs.length })),
+      filter,
+      list,
+    );
   }
 
   private answer(value: string): void {
@@ -224,15 +263,25 @@ export class LoginPage {
         if (this.host.sheetKind === "settings" && this.host.settingsTab === "login") this.host.paintSettings();
         break;
       case "auth.started":
-        this.login = { loginId: String(msg.loginId), provider: String(msg.provider), method: String(msg.method), events: [], prompt: null, result: null, ok: false };
+        this.login = {
+          loginId: String(msg.loginId),
+          provider: String(msg.provider),
+          method: String(msg.method),
+          events: [],
+          prompt: null,
+          result: null,
+          ok: false,
+        };
         this.paintIfOpen();
         break;
       case "auth.event":
-        if (this.login && this.login.loginId === msg.loginId && msg.event) this.login.events.push(msg.event as AuthEventView);
+        if (this.login && this.login.loginId === msg.loginId && msg.event)
+          this.login.events.push(msg.event as AuthEventView);
         this.paintIfOpen();
         break;
       case "auth.prompt":
-        if (this.login && this.login.loginId === msg.loginId) this.login.prompt = { promptId: String(msg.promptId), prompt: msg.prompt as AuthPromptView };
+        if (this.login && this.login.loginId === msg.loginId)
+          this.login.prompt = { promptId: String(msg.promptId), prompt: msg.prompt as AuthPromptView };
         this.paintIfOpen();
         break;
       case "auth.prompt.cancel":
@@ -243,7 +292,11 @@ export class LoginPage {
         if (this.login && (this.login.loginId === msg.loginId || msg.loginId === null)) {
           this.login.prompt = null;
           this.login.ok = Boolean(msg.ok);
-          this.login.result = msg.ok ? tr("已登录 {p1}，凭据由 pi 存进 auth.json。正在运行的会话「重新加载」后用上新凭据。", { p1: msg.provider }) : tr("没有登录成功：{p1}", { p1: msg.error ?? "未知原因" });
+          this.login.result = msg.ok
+            ? tr("已登录 {p1}，凭据由 pi 存进 auth.json。正在运行的会话「重新加载」后用上新凭据。", {
+                p1: msg.provider,
+              })
+            : tr("没有登录成功：{p1}", { p1: msg.error ?? "未知原因" });
         } else if (!msg.ok && msg.error) this.host.flashSettings(String(msg.error), true);
         this.paintIfOpen();
         break;

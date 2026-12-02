@@ -73,17 +73,38 @@ const seen = { skills: [], skillUsed: [], prompts: [] };
 let sock = null;
 const reply = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -145,7 +166,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: [SESSION],
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -177,7 +206,11 @@ try {
   await skillsBtn.click();
   await until(async () => (await palette.count()) === 1, 4000, "palette open");
   await until(async () => (await rowNames()).length === 6, 4000, "six skill rows");
-  check("默认只列前六个（按次数）", JSON.stringify(await rowNames()) === JSON.stringify(["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]), JSON.stringify(await rowNames()));
+  check(
+    "默认只列前六个（按次数）",
+    JSON.stringify(await rowNames()) === JSON.stringify(["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]),
+    JSON.stringify(await rowNames()),
+  );
   await page.screenshot({ path: path.join(OUT, "1-open.png") });
 
   // ---- 2. 点面板以外的地方也能关
@@ -208,11 +241,20 @@ try {
   await textarea.click();
   await page.keyboard.type("/skill:theta");
   // 等 `/` 补全把这条技能列出来：文本已经完整，Enter 走「已完整输入 → 直接发送」。
-  await until(async () => (await page.locator(".complete-row .complete-label").allInnerTexts()).includes("/skill:theta"), 3000, "command completion for theta");
+  await until(
+    async () => (await page.locator(".complete-row .complete-label").allInnerTexts()).includes("/skill:theta"),
+    3000,
+    "command completion for theta",
+  );
   await page.keyboard.press("Enter");
   await until(async () => seen.prompts.some((p) => p.text === "/skill:theta"), 3000, "prompt sent");
   await until(async () => seen.skillUsed.some((u) => u.name === "theta"), 2000, "theta counted");
-  check("输入框里敲的 /skill: 被计数", JSON.stringify(seen.skillUsed.filter((u) => u.name === "theta")) === JSON.stringify([{ name: "theta", sessionId: SESSION.id }]), JSON.stringify(seen.skillUsed));
+  check(
+    "输入框里敲的 /skill: 被计数",
+    JSON.stringify(seen.skillUsed.filter((u) => u.name === "theta")) ===
+      JSON.stringify([{ name: "theta", sessionId: SESSION.id }]),
+    JSON.stringify(seen.skillUsed),
+  );
   check("计数跟着 prompt 的会话走", seen.skillUsed[0]?.sessionId === SESSION.id);
 
   // ---- 6. 从面板里挑一个但不发：不算；发出去才算
@@ -221,12 +263,21 @@ try {
   await until(async () => (await palette.count()) === 1, 2000, "palette for pick");
   await page.locator(".skill-row").filter({ hasText: "alpha" }).click();
   await until(async () => (await page.locator(".skill-pop").count()) === 0, 2000, "palette closed by pick");
-  check("挑选后插入的是 /skill:alpha", (await textarea.inputValue()) === "/skill:alpha ", JSON.stringify(await textarea.inputValue()));
+  check(
+    "挑选后插入的是 /skill:alpha",
+    (await textarea.inputValue()) === "/skill:alpha ",
+    JSON.stringify(await textarea.inputValue()),
+  );
   await sleep(400);
   check("只挑不发不算使用", !seen.skillUsed.some((u) => u.name === "alpha"), JSON.stringify(seen.skillUsed));
   await page.keyboard.press("Enter");
   await until(async () => seen.skillUsed.some((u) => u.name === "alpha"), 3000, "alpha counted");
-  check("面板挑的、发出去了才算", JSON.stringify(seen.skillUsed.filter((u) => u.name === "alpha")) === JSON.stringify([{ name: "alpha", sessionId: SESSION.id }]), JSON.stringify(seen.skillUsed));
+  check(
+    "面板挑的、发出去了才算",
+    JSON.stringify(seen.skillUsed.filter((u) => u.name === "alpha")) ===
+      JSON.stringify([{ name: "alpha", sessionId: SESSION.id }]),
+    JSON.stringify(seen.skillUsed),
+  );
 
   // ---- 7. 下次打开：刚用过的 theta 进了前六，alpha 的次数涨到 6 排第一
   await until(async () => (await textarea.inputValue()) === "", 2000, "composer cleared 2");
@@ -235,7 +286,11 @@ try {
   const ranked = await rowNames();
   check("用过的 theta 挤进前六", ranked.includes("theta"), JSON.stringify(ranked));
   check("刚用过的 alpha 回到第一", ranked[0] === "alpha", JSON.stringify(ranked));
-  check("重排顺序 = 次数 → 最近 → 名字", JSON.stringify(ranked) === JSON.stringify(["alpha", "beta", "gamma", "theta", "delta", "epsilon"]), JSON.stringify(ranked));
+  check(
+    "重排顺序 = 次数 → 最近 → 名字",
+    JSON.stringify(ranked) === JSON.stringify(["alpha", "beta", "gamma", "theta", "delta", "epsilon"]),
+    JSON.stringify(ranked),
+  );
   await page.screenshot({ path: path.join(OUT, "2-ranked.png") });
 
   // ---- 8. /skill: 不在开头就不是 pi 要展开的命令，不计数

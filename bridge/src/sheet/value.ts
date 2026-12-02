@@ -147,10 +147,11 @@ export function firstErr(args: EvalVal[]): ErrVal | null {
     }
     let found: ErrVal | null = null;
     for (const row of v.m) {
-      for (const cell of row) if (isErr(cell)) {
-        found = cell;
-        break;
-      }
+      for (const cell of row)
+        if (isErr(cell)) {
+          found = cell;
+          break;
+        }
       if (found) break;
     }
     if (v[CACHED_RANGE]) firstErrCache.set(v, found);
@@ -215,7 +216,10 @@ export function dateToSerial(y: number, mo: number, d: number, date1904 = false)
 }
 
 /** 序列号 → 年月日时分秒。 */
-export function partsOf(serial: number, date1904 = false): { y: number; mo: number; d: number; h: number; mi: number; s: number; wd: number } {
+export function partsOf(
+  serial: number,
+  date1904 = false,
+): { y: number; mo: number; d: number; h: number; mi: number; s: number; wd: number } {
   const total = Math.round(serial * 86400);
   const days = Math.floor(total / 86400);
   const rest = total - days * 86400;
@@ -261,10 +265,18 @@ export function dateSerialOf(text: string, date1904 = false): number | null {
     if (h > 23 || mi > 59 || s > 59) return null;
     return (h * 3600 + mi * 60 + s) / 86400;
   }
-  const cn = /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?(?:\s*(\d{1,2})\s*[:时]\s*(\d{1,2})(?:\s*[:分]\s*(\d{1,2}))?\s*秒?)?$/.exec(t);
+  const cn =
+    /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?(?:\s*(\d{1,2})\s*[:时]\s*(\d{1,2})(?:\s*[:分]\s*(\d{1,2}))?\s*秒?)?$/.exec(
+      t,
+    );
   const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(t);
   const us = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(t);
-  let y: number, mo: number, d: number, h = 0, mi = 0, s = 0;
+  let y: number,
+    mo: number,
+    d: number,
+    h = 0,
+    mi = 0,
+    s = 0;
   if (cn) {
     y = Number(cn[1]);
     mo = Number(cn[2]);
@@ -285,7 +297,9 @@ export function dateSerialOf(text: string, date1904 = false): number | null {
     y = Number(us[3]);
   } else {
     // 只写月份名（Jan 5 2024 / 5-Jan-2024）
-    const named = /^(\d{1,2})[-\s]+([A-Za-z]{3,})[-\s,]+(\d{4})$/.exec(t) ?? /^([A-Za-z]{3,})[-\s]+(\d{1,2})[-\s,]+(\d{4})$/.exec(t);
+    const named =
+      /^(\d{1,2})[-\s]+([A-Za-z]{3,})[-\s,]+(\d{4})$/.exec(t) ??
+      /^([A-Za-z]{3,})[-\s]+(\d{1,2})[-\s,]+(\d{4})$/.exec(t);
     if (!named) return null;
     const first = named[1]!;
     const isMonthFirst = !/^\d+$/.test(first);

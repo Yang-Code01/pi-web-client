@@ -85,9 +85,26 @@ SESSIONS.find((s) => s.id === "s-blog").asks = 1;
 
 const MANAGE = { pin: ["s-tools"], order: ["s-main", "s-wt1"], archived: [ARCH.id] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -125,10 +142,21 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "manage") SENT.push(msg);
       const s = SESSIONS.find((x) => x.id === msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       // D146：打开不改排列。旧页面还会发这条消息，桥只回快照；这里照样实现，免得哪天改回去没覆盖。
-      if (msg.type === "manage" && msg.action === "opened") cast({ type: "manage", manage: MANAGE, workspace: WORKSPACE });
+      if (msg.type === "manage" && msg.action === "opened")
+        cast({ type: "manage", manage: MANAGE, workspace: WORKSPACE });
       // #177：组头「移到最前」只发既有的 `ws.tabs { order }`。洗法与真桥 readOrder 一致：
       // 去重、剔未知 id、缺的补到末尾；广播一份新快照（真桥也是 broadcast，发送方自己收到）。
       if (msg.type === "manage" && msg.action === "ws.tabs") {
@@ -142,7 +170,17 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, workspace: WORKSPACE, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        workspace: WORKSPACE,
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -171,7 +209,9 @@ const tree = () =>
       count: sec.querySelector(".ws-head .n")?.textContent ?? "",
       todo: sec.querySelector(".ws-head .todo")?.textContent?.trim() ?? null,
       folded: sec.querySelector(".ws-head")?.classList.contains("folded") === true,
-      cardsVisible: [...sec.querySelectorAll(".session-card")].filter((c) => c.offsetParent !== null).map((c) => c.dataset.id),
+      cardsVisible: [...sec.querySelectorAll(".session-card")]
+        .filter((c) => c.offsetParent !== null)
+        .map((c) => c.dataset.id),
       cardsAll: [...sec.querySelectorAll(".session-card")].map((c) => c.dataset.id),
       empty: sec.querySelector(".ws-empty")?.textContent?.trim() ?? null,
     })),
@@ -251,10 +291,13 @@ await passGate();
 // #790 起工作区默认收起，而自动化浏览器默认摊开（app.ts 的 wsOpenAll 逃生口）。这份探针主体测树本身：
 // 先关掉逃生口走真实默认，再把三组写进 wsExpanded（等价于用户手动展开过），默认收起单独在 5.5 段测。
 await page.evaluate(() => sessionStorage.setItem("pi.probe.wsClosedDefault", "1"));
-await page.evaluate((ids) => {
-  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
-  localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, wsExpanded: ids }));
-}, [BLOG.id, LIB.id, TOOLS.id]);
+await page.evaluate(
+  (ids) => {
+    const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+    localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, wsExpanded: ids }));
+  },
+  [BLOG.id, LIB.id, TOOLS.id],
+);
 await page.reload({ waitUntil: "networkidle" });
 await passGate();
 await sleep(500);
@@ -268,19 +311,27 @@ ok(rowChips === 0, `没打开会话时行 2 不列任何 ★ 胶囊（${rowChips
 ok((await page.locator(".pin-strip .pin-new").count()) === 1, "没打开会话时行 2 只剩 ＋");
 ok(t.groups.length === 3, `左栏出现 ${t.groups.length} 个工作区组（library / blog / tools）`);
 ok(
-  t.groups.some((g) => g.name === "pi-web-client") && t.groups.some((g) => g.name === "blog") && t.groups.some((g) => g.name === "tools"),
+  t.groups.some((g) => g.name === "pi-web-client") &&
+    t.groups.some((g) => g.name === "blog") &&
+    t.groups.some((g) => g.name === "tools"),
   `组头按工程名分：${t.groups.map((g) => g.name).join(" / ")}`,
 );
 const lib = t.groups.find((g) => g.name === "pi-web-client");
 ok(lib?.cardsAll.length === 6, `worktree 并回主仓：library 组里 ${lib?.cardsAll.length} 条（主仓 + 5 份 worktree）`);
 ok(lib?.count === "6", `组头数量显示 ${lib?.count}`);
-ok(t.groups[0]?.name === "blog" && t.groups[0]?.todo === "待 1", `有待回答的组排最前并带角标（${t.groups[0]?.name} ${t.groups[0]?.todo}）`);
+ok(
+  t.groups[0]?.name === "blog" && t.groups[0]?.todo === "待 1",
+  `有待回答的组排最前并带角标（${t.groups[0]?.name} ${t.groups[0]?.todo}）`,
+);
 ok(t.archived.present && t.archived.count === "1", `归档是独立分区，计数 ${t.archived.count}`);
 ok(
   t.groups.every((g) => !g.cardsAll.includes("s-arch")),
   "归档会话不在任何工作区组里",
 );
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-open.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-open.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 
 // 2) 收起 library → 卡片藏起来，状态写进 pi.prefs
 await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-head`).click();
@@ -297,7 +348,10 @@ ok(
 );
 const keys = await page.evaluate(() => Object.keys(localStorage));
 ok(keys.filter((k) => /ws|work/i.test(k)).length === 0, `没有为工作区另开 storage key（现有 ${keys.join(", ")}）`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-folded.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-folded.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 
 // 3) 刷新 → 记得收起
 await page.reload({ waitUntil: "networkidle" });
@@ -315,9 +369,15 @@ ok(t.groups.length === 0, "打 library：没有组名里含 library 的组，树
 await page.fill(".session-filter", "pi-web-client");
 await sleep(300);
 t = await tree();
-ok(t.groups.length === 1 && t.groups[0].name === "pi-web-client", `打组名 pi-web-client：只留这一组（${t.groups.map((g) => g.name).join(" / ")}）`);
+ok(
+  t.groups.length === 1 && t.groups[0].name === "pi-web-client",
+  `打组名 pi-web-client：只留这一组（${t.groups.map((g) => g.name).join(" / ")}）`,
+);
 ok(t.groups[0]?.cardsAll.length === 6, "整组留下：6 条一条不少");
-ok(t.groups[0]?.cardsVisible.length === 6 && t.groups[0]?.folded === false, "过滤时命中的组摊开（默认收起不会把命中卡片藏起来）");
+ok(
+  t.groups[0]?.cardsVisible.length === 6 && t.groups[0]?.folded === false,
+  "过滤时命中的组摊开（默认收起不会把命中卡片藏起来）",
+);
 const prefsBefore = t.prefs.wsExpanded.slice();
 await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-head`).click();
 await sleep(200);
@@ -330,7 +390,10 @@ ok(!t.groups[0]?.empty, "有内容的组不显示空态");
 await page.fill(".session-filter", "worktree 99");
 await sleep(300);
 t = await tree();
-ok(t.groups.length === 1 && t.groups[0].cardsAll.length === 1, `打会话名：组还在、只留命中的 1 条（${t.groups[0]?.cardsAll.length}）`);
+ok(
+  t.groups.length === 1 && t.groups[0].cardsAll.length === 1,
+  `打会话名：组还在、只留命中的 1 条（${t.groups[0]?.cardsAll.length}）`,
+);
 
 // 5) 清空过滤 → 树回来，再展开 library
 await page.fill(".session-filter", "");
@@ -361,10 +424,13 @@ ok(
   "全折叠时组内卡片一条也不露",
 );
 // 再写回展开名单，后面几步继续测组头菜单。
-await page.evaluate((ids) => {
-  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
-  localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, wsExpanded: ids }));
-}, [BLOG.id, LIB.id, TOOLS.id]);
+await page.evaluate(
+  (ids) => {
+    const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+    localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, wsExpanded: ids }));
+  },
+  [BLOG.id, LIB.id, TOOLS.id],
+);
 await page.reload({ waitUntil: "networkidle" });
 await passGate();
 await sleep(500);
@@ -380,7 +446,10 @@ ok(
   m?.items.map((i) => i.act).join() === "rename,front,drop",
   `菜单项依次是改名 / 移到最前 / 删除（${m?.items.map((i) => i.act).join(" / ")}）`,
 );
-ok(m?.items.find((i) => i.act === "front")?.disabled === false, "折叠组的「移到最前」可点（入口在左栏组头，不依赖横条 DOM）");
+ok(
+  m?.items.find((i) => i.act === "front")?.disabled === false,
+  "折叠组的「移到最前」可点（入口在左栏组头，不依赖横条 DOM）",
+);
 ok(
   m?.items.find((i) => i.act === "drop")?.disabled === false && (m?.reasons ?? []).some((r) => r.includes("垃圾箱")),
   "有会话的派生组仍可发起删除确认并提示移入垃圾箱",
@@ -412,7 +481,10 @@ t = await tree();
 ok(tab.visible[0] === TOOLS.id && t.groups[0]?.id === TOOLS.id, "刷新后 tools 仍在第一（横条与左栏一起）");
 m = await openMenu(TOOLS.id);
 ok(m?.items.find((i) => i.act === "front")?.disabled === true, "已经在最前：「移到最前」置灰");
-ok((m?.reasons ?? []).some((r) => r.includes("已经是第一个")), `置灰理由写在菜单里（${m?.reasons.join(" / ")}）`);
+ok(
+  (m?.reasons ?? []).some((r) => r.includes("已经是第一个")),
+  `置灰理由写在菜单里（${m?.reasons.join(" / ")}）`,
+);
 await page.keyboard.press("Escape");
 await sleep(150);
 ok((await menu()) === null, "Esc 关掉菜单");
@@ -428,14 +500,20 @@ ok(
   writes.length === 1 && writes[0].order.join() === [BLOG.id, TOOLS.id, LIB.id].join(),
   `点击也只发一条 ws.tabs { order }（${JSON.stringify(writes[0]?.order)}）`,
 );
-ok(tab.visible.join() === [BLOG.id, TOOLS.id].join() && t.groups[0]?.id === BLOG.id, "点击「移到最前」也把 blog 排到第一");
+ok(
+  tab.visible.join() === [BLOG.id, TOOLS.id].join() && t.groups[0]?.id === BLOG.id,
+  "点击「移到最前」也把 blog 排到第一",
+);
 
 // 9) 改名项行为不变：点它仍是组头行内改名，Esc 退出。
 m = await openMenu(LIB.id);
 ok(m?.items.find((i) => i.act === "rename")?.disabled === false, "改名项仍可点");
 await page.locator('.ws-menu .pm-item[data-act="rename"]').click();
 await sleep(200);
-ok((await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-rename-input`).count()) === 1, "点改名 → 组头变行内输入框（和以前一样）");
+ok(
+  (await page.locator(`.ws-sec[data-ws="${LIB.id}"] .ws-rename-input`).count()) === 1,
+  "点改名 → 组头变行内输入框（和以前一样）",
+);
 await page.keyboard.press("Escape");
 await sleep(200);
 ok((await page.locator(".ws-rename-input").count()) === 0, "Esc 退出改名，组头恢复");
@@ -459,8 +537,14 @@ ok(l.title === "正在工作" && l.count === "2", `组头：${l.title}，${l.cou
 ok(l.rows.length === 2, `只列 owned 的两条（${l.rows.map((r) => r.id).join(", ")}）`);
 ok(l.rows[0]?.id === "s-blog" && l.rows[0]?.badge === "运行中", `在跑的排前面（${l.rows[0]?.badge}）`);
 ok(l.rows[1]?.id === "s-tools" && l.rows[1]?.badge === "待命", `进程在但没活的写「待命」（${l.rows[1]?.badge}）`);
-ok(l.rows[0]?.ws === "blog" && l.rows[0]?.name === "写篇博客", `行 = 工作区名 · 会话名（${l.rows[0]?.ws} · ${l.rows[0]?.name}）`);
-ok((await page.locator(".live-card.session-card").count()) === 0, "行不复用 .session-card（拖动 / 焦点选择器不会认错人）");
+ok(
+  l.rows[0]?.ws === "blog" && l.rows[0]?.name === "写篇博客",
+  `行 = 工作区名 · 会话名（${l.rows[0]?.ws} · ${l.rows[0]?.name}）`,
+);
+ok(
+  (await page.locator(".live-card.session-card").count()) === 0,
+  "行不复用 .session-card（拖动 / 焦点选择器不会认错人）",
+);
 ok(
   (await page.locator('.live-card .pin-btn, .live-card .ws-more, .live-card[draggable="true"]').count()) === 0,
   "行只负责跳转：没有 ★ / ⋯，也不可拖",

@@ -10,10 +10,22 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
-import { Terminals, spawnElevated, elevatedHostScript, elevateLaunchScript, launchElevatedHost } from "../src/terminal.ts";
+import {
+  Terminals,
+  spawnElevated,
+  elevatedHostScript,
+  elevateLaunchScript,
+  launchElevatedHost,
+} from "../src/terminal.ts";
 
 const win = process.platform === "win32";
-const cmd = { file: process.env.ComSpec ?? "C:/Windows/System32/cmd.exe", cwd: process.cwd(), cols: 80, rows: 24, env: { ...process.env } };
+const cmd = {
+  file: process.env.ComSpec ?? "C:/Windows/System32/cmd.exe",
+  cwd: process.cwd(),
+  cols: 80,
+  rows: 24,
+  env: { ...process.env },
+};
 
 /** 不提权地起中转进程：参数与 UAC 那条一模一样。 */
 function plainLaunch(children) {
@@ -99,7 +111,9 @@ test("UAC 点了取消：立刻报错，不干等两分钟", async () => {
 
 test("真的启动器（去掉 -Verb RunAs）：Start-Process 的引号与路径都对", { skip: !win }, async () => {
   const c = collector();
-  const proc = await spawnElevated({ ...cmd, args: ["/c", "echo via-start-process"] }, c.hooks, (pipe, token) => launchElevatedHost(pipe, token, false));
+  const proc = await spawnElevated({ ...cmd, args: ["/c", "echo via-start-process"] }, c.hooks, (pipe, token) =>
+    launchElevatedHost(pipe, token, false),
+  );
   assert.ok(!("error" in proc), JSON.stringify(proc));
   await c.until(() => c.out.exit !== null);
   assert.match(c.out.data, /via-start-process/);
@@ -114,7 +128,10 @@ test("启动脚本：带 -Verb RunAs、隐藏窗口、每个参数自带双引�
 
 test("shell 一启动就退出：先有 term.opened、再有 exit，不留幽灵标签", async () => {
   const events = [];
-  const terms = new Terminals({ onData: (id, d) => events.push(["data", id, d]), onExit: (id, c) => events.push(["exit", id, c]) });
+  const terms = new Terminals({
+    onData: (id, d) => events.push(["data", id, d]),
+    onExit: (id, c) => events.push(["exit", id, c]),
+  });
   const opened = await terms.openAdmin({ cwd: process.cwd() }, (_spec, hooks) => {
     hooks.onData("bye");
     hooks.onExit(3);
@@ -124,7 +141,10 @@ test("shell 一启动就退出：先有 term.opened、再有 exit，不留幽灵
   // 调用方（index.ts）拿到结果就同步广播 term.opened：这一刻还不该报退出。
   events.push(["opened", opened.id]);
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(events.map((e) => e[0]), ["data", "opened", "exit"]);
+  assert.deepEqual(
+    events.map((e) => e[0]),
+    ["data", "opened", "exit"],
+  );
   assert.equal(events[2][2], 3);
   assert.equal(terms.list().length, 0);
 });

@@ -152,7 +152,11 @@ test("跑满两条：进度各归各的卡，第三条不许开，理由说清�
   assert.equal(view.atCap, true);
   assert.equal(view.canRun, false);
   assert.match(view.missingWhy, /2/);
-  assert.deepEqual(view.runs.map((c) => c.live && c.live.reviewed), [1, 3], "每条卡都拿到自己的进度");
+  assert.deepEqual(
+    view.runs.map((c) => c.live && c.live.reviewed),
+    [1, 3],
+    "每条卡都拿到自己的进度",
+  );
   assert.ok(view.runs.every((c) => c.running));
 });
 
@@ -169,7 +173,10 @@ test("并发（D420）：在跑的置顶，其余按开跑时间倒序", () => {
       marks: {},
     },
   });
-  assert.deepEqual(view.runs.map((c) => c.id), ["live2", "live1", "mid", "old"]);
+  assert.deepEqual(
+    view.runs.map((c) => c.id),
+    ["live2", "live1", "mid", "old"],
+  );
   assert.equal(view.history, 4);
   assert.equal(view.runningCount, 2);
 });
@@ -235,7 +242,17 @@ test("一次完成的评审：按严重度分组、文件按最坏的那条排",
 test("定位不到行的意见排在文件最后，并被标出来", () => {
   const view = reviewView({
     ...base,
-    state: { runs: [run({ findings: [finding({ key: "u", startLine: 0, anchored: false, severity: "critical" }), finding({ key: "x", startLine: 9 })] })], marks: {} },
+    state: {
+      runs: [
+        run({
+          findings: [
+            finding({ key: "u", startLine: 0, anchored: false, severity: "critical" }),
+            finding({ key: "x", startLine: 9 }),
+          ],
+        }),
+      ],
+      marks: {},
+    },
   });
   assert.deepEqual(
     view.groups[0].findings.map((f) => f.key),
@@ -248,7 +265,10 @@ test("定位不到行的意见排在文件最后，并被标出来", () => {
 test("已解决的那几条不进正文，但要说得出来是哪些文件", () => {
   const view = reviewView({
     ...base,
-    state: { runs: [run({ findings: [finding()], resolved: ["gone1", "gone2"], resolvedPaths: ["a.ts", "b.ts"] })], marks: {} },
+    state: {
+      runs: [run({ findings: [finding()], resolved: ["gone1", "gone2"], resolvedPaths: ["a.ts", "b.ts"] })],
+      marks: {},
+    },
   });
   assert.equal(view.resolved, 2);
   assert.deepEqual(view.resolvedPaths, ["a.ts", "b.ts"]);
@@ -256,11 +276,23 @@ test("已解决的那几条不进正文，但要说得出来是哪些文件", ()
 });
 
 test("错误说人话：认得出 errorCode 就不画桥写死的那句中文", () => {
-  const stopped = reviewView({ ...base, state: { runs: [run({ status: "stopped", error: "已停止", errorCode: "stopped" })], marks: {} } });
+  const stopped = reviewView({
+    ...base,
+    state: { runs: [run({ status: "stopped", error: "已停止", errorCode: "stopped" })], marks: {} },
+  });
   assert.equal(stopped.error, "已停止");
-  const stale = reviewView({ ...base, state: { runs: [run({ status: "stale", error: "桥重启了，这次评审没跑完", errorCode: "bridge-restart" })], marks: {} } });
+  const stale = reviewView({
+    ...base,
+    state: {
+      runs: [run({ status: "stale", error: "桥重启了，这次评审没跑完", errorCode: "bridge-restart" })],
+      marks: {},
+    },
+  });
   assert.ok(stale.error.includes("重跑"), stale.error);
-  const unknown = reviewView({ ...base, state: { runs: [run({ status: "failed", error: "自己写的怪错误", errorCode: "weird" })], marks: {} } });
+  const unknown = reviewView({
+    ...base,
+    state: { runs: [run({ status: "failed", error: "自己写的怪错误", errorCode: "weird" })], marks: {} },
+  });
   assert.equal(unknown.error, "自己写的怪错误", "认不出的码才回退原文");
 });
 
@@ -326,13 +358,23 @@ test("从链接里认 owner/repo（用来提醒「这不是本仓库」）", () 
 
 test("交给 agent 的那段话带上 PR / 分支，并要求先判断是否真的成立", () => {
   const f = finding({ key: "k1", path: "web/src/a.ts", startLine: 12, content: "空指针风险" });
-  const one = fixPrompt(f, { repo: "yang-code01/pi-web-client", pr: 658, prTitle: "加个面板", prHead: "feat/x", prBase: "main" });
+  const one = fixPrompt(f, {
+    repo: "yang-code01/pi-web-client",
+    pr: 658,
+    prTitle: "加个面板",
+    prHead: "feat/x",
+    prBase: "main",
+  });
   for (const needle of ["PR #658", "feat/x", "main", "yang-code01/pi-web-client", "web/src/a.ts:12", "先判断"]) {
     assert.ok(one.includes(needle), `缺 ${needle}：${one.slice(0, 60)}`);
   }
   const branch = fixPrompt(f, { mode: "range", from: "main", to: "dev" });
   assert.ok(branch.includes("分支") && branch.includes("dev"), branch.slice(0, 60));
-  const many = fixPromptMany([f, finding({ key: "k2", path: "b.ts", startLine: 3 })], { pr: 658, prHead: "feat/x", prBase: "main" });
+  const many = fixPromptMany([f, finding({ key: "k2", path: "b.ts", startLine: 3 })], {
+    pr: 658,
+    prHead: "feat/x",
+    prBase: "main",
+  });
   assert.ok(many.includes("PR #658"));
   assert.ok(many.includes("2 条") || many.includes("2 findings"), many.slice(0, 80));
   assert.ok(many.includes("web/src/a.ts:12") && many.includes("b.ts:3"));
@@ -340,15 +382,48 @@ test("交给 agent 的那段话带上 PR / 分支，并要求先判断是否真�
 
 test("PR 检索：号 / 标题 / 分支 / 作者都能搜，空串给全部", () => {
   const prs = [
-    { number: 658, title: "右栏加一颗「代码评审」页签", headRefName: "feat/code-review-panel", baseRefName: "main", draft: false, author: "qingmin-new" },
-    { number: 640, title: "fix(web): 提问卡片把字面折行", headRefName: "fix/ask-card-text", baseRefName: "main", draft: false, author: "Yang-Code01" },
+    {
+      number: 658,
+      title: "右栏加一颗「代码评审」页签",
+      headRefName: "feat/code-review-panel",
+      baseRefName: "main",
+      draft: false,
+      author: "qingmin-new",
+    },
+    {
+      number: 640,
+      title: "fix(web): 提问卡片把字面折行",
+      headRefName: "fix/ask-card-text",
+      baseRefName: "main",
+      draft: false,
+      author: "Yang-Code01",
+    },
   ];
   const call = (q) => reviewView({ ...base, state: { runs: [], marks: {} }, mode: "pr", prs, prQuery: q });
-  assert.deepEqual(call("").prs.map((p) => p.number), [658, 640]);
-  assert.deepEqual(call("#64").prs.map((p) => p.number), [640], "带不带 # 都认");
-  assert.deepEqual(call("代码评审").prs.map((p) => p.number), [658], "标题");
-  assert.deepEqual(call("ask-card").prs.map((p) => p.number), [640], "分支名");
-  assert.deepEqual(call("yang-code").prs.map((p) => p.number), [640], "作者，大小写不敏感");
+  assert.deepEqual(
+    call("").prs.map((p) => p.number),
+    [658, 640],
+  );
+  assert.deepEqual(
+    call("#64").prs.map((p) => p.number),
+    [640],
+    "带不带 # 都认",
+  );
+  assert.deepEqual(
+    call("代码评审").prs.map((p) => p.number),
+    [658],
+    "标题",
+  );
+  assert.deepEqual(
+    call("ask-card").prs.map((p) => p.number),
+    [640],
+    "分支名",
+  );
+  assert.deepEqual(
+    call("yang-code").prs.map((p) => p.number),
+    [640],
+    "作者，大小写不敏感",
+  );
   assert.deepEqual(call("没有这个东西").prs, []);
   assert.equal(call("没有这个东西").prAll, 2, "total 仍然说全部有几个");
 });
@@ -398,7 +473,11 @@ test("完成 + 当前 tip 变了：标「有新提交」、给一键重评，并
 });
 
 test("tip 一样 / 核对不了 / 没有记录 sha：一律不标", () => {
-  const same = reviewView({ ...base, state: { runs: [run({ headSha: "aaaa1111" })], marks: {} }, tips: { HEAD: "aaaa1111" } });
+  const same = reviewView({
+    ...base,
+    state: { runs: [run({ headSha: "aaaa1111" })], marks: {} },
+    tips: { HEAD: "aaaa1111" },
+  });
   assert.equal(same.runs[0].outdated, false);
 
   const unknown = reviewView({ ...base, state: { runs: [run({ headSha: "aaaa1111" })], marks: {} }, tips: {} });
@@ -411,22 +490,45 @@ test("tip 一样 / 核对不了 / 没有记录 sha：一律不标", () => {
 
 test("工作区 / 单提交 / 没跑成的那几条不参与过时判定", () => {
   const tips = { HEAD: "cccc3333", abc1234: "dddd4444" };
-  const ws = reviewView({ ...base, state: { runs: [run({ mode: "workspace", to: "HEAD", headSha: "aaaa1111" }) ], marks: {} }, tips });
+  const ws = reviewView({
+    ...base,
+    state: { runs: [run({ mode: "workspace", to: "HEAD", headSha: "aaaa1111" })], marks: {} },
+    tips,
+  });
   assert.equal(ws.runs[0].outdated, false, "工作区改动存一次盘就变，标了永远亮着");
-  const cm = reviewView({ ...base, state: { runs: [run({ mode: "commit", to: "abc1234", headSha: "aaaa1111" })], marks: {} }, tips });
+  const cm = reviewView({
+    ...base,
+    state: { runs: [run({ mode: "commit", to: "abc1234", headSha: "aaaa1111" })], marks: {} },
+    tips,
+  });
   assert.equal(cm.runs[0].outdated, false, "单提交钉死一个 sha，不会过时");
-  const failed = reviewView({ ...base, state: { runs: [run({ status: "failed", headSha: "aaaa1111" })], marks: {} }, tips });
+  const failed = reviewView({
+    ...base,
+    state: { runs: [run({ status: "failed", headSha: "aaaa1111" })], marks: {} },
+    tips,
+  });
   assert.equal(failed.runs[0].outdated, false);
-  const stopped = reviewView({ ...base, state: { runs: [run({ status: "stopped", headSha: "aaaa1111" })], marks: {} }, tips });
+  const stopped = reviewView({
+    ...base,
+    state: { runs: [run({ status: "stopped", headSha: "aaaa1111" })], marks: {} },
+    tips,
+  });
   assert.equal(stopped.runs[0].outdated, false, "停了的那次没有「评到了什么」可言");
-  const running = reviewView({ ...base, state: { runs: [run({ status: "running", finishedAt: "", headSha: "aaaa1111" })], marks: {} }, tips });
+  const running = reviewView({
+    ...base,
+    state: { runs: [run({ status: "running", finishedAt: "", headSha: "aaaa1111" })], marks: {} },
+    tips,
+  });
   assert.equal(running.runs[0].outdated, false, "还在跑的那次更不该标");
 });
 
 test("PR 那条的 hover 用分支名而不是内部 ref 名", () => {
   const view = reviewView({
     ...base,
-    state: { runs: [run({ mode: "pr", pr: 7, to: "refs/pi-web/pr-7", prHead: "feat/updates-group", headSha: "aaaa1111" })], marks: {} },
+    state: {
+      runs: [run({ mode: "pr", pr: 7, to: "refs/pi-web/pr-7", prHead: "feat/updates-group", headSha: "aaaa1111" })],
+      marks: {},
+    },
     tips: { "refs/pi-web/pr-7": "cccc3333" },
   });
   const note = view.runs[0].outdatedNote;
@@ -445,9 +547,28 @@ test("ocr 没就绪 / 正在装：过时的卡上「重新评审」也灰着（�
 });
 
 test("同一个 PR 正在跑：标照旧，但重评按钮禁用并说清为什么", () => {
-  const done = run({ id: "done", mode: "pr", pr: 7, to: "refs/pi-web/pr-7", headSha: "aaaa1111", startedAt: "2025-01-01T00:00:00Z" });
-  const live = run({ id: "live", status: "running", mode: "pr", pr: 7, to: "refs/pi-web/pr-7", startedAt: "2025-01-02T00:00:00Z", finishedAt: "" });
-  const view = reviewView({ ...base, state: { runs: [done, live], marks: {} }, tips: { "refs/pi-web/pr-7": "cccc3333" } });
+  const done = run({
+    id: "done",
+    mode: "pr",
+    pr: 7,
+    to: "refs/pi-web/pr-7",
+    headSha: "aaaa1111",
+    startedAt: "2025-01-01T00:00:00Z",
+  });
+  const live = run({
+    id: "live",
+    status: "running",
+    mode: "pr",
+    pr: 7,
+    to: "refs/pi-web/pr-7",
+    startedAt: "2025-01-02T00:00:00Z",
+    finishedAt: "",
+  });
+  const view = reviewView({
+    ...base,
+    state: { runs: [done, live], marks: {} },
+    tips: { "refs/pi-web/pr-7": "cccc3333" },
+  });
   const card = view.runs.find((c) => c.id === "done");
   assert.equal(card.outdated, true);
   assert.match(card.rerunWhy, /已经在评/, "禁用要带人话，不是点了才报错");
@@ -457,7 +578,11 @@ test("额度用满（两条在跑）时重评按钮也禁用", () => {
   const done = run({ id: "done", headSha: "aaaa1111", startedAt: "2025-01-01T00:00:00Z" });
   const a = run({ id: "a", status: "running", finishedAt: "", startedAt: "2025-01-02T00:00:00Z" });
   const b = run({ id: "b", status: "running", finishedAt: "", startedAt: "2025-01-03T00:00:00Z", to: "feat/y" });
-  const view = reviewView({ ...base, state: { runs: [done, a, b], marks: {} }, tips: { HEAD: "cccc3333", "feat/y": "dddd4444" } });
+  const view = reviewView({
+    ...base,
+    state: { runs: [done, a, b], marks: {} },
+    tips: { HEAD: "cccc3333", "feat/y": "dddd4444" },
+  });
   const card = view.runs.find((c) => c.id === "done");
   assert.equal(card.outdated, true);
   assert.ok(card.rerunWhy.length > 0);
@@ -490,8 +615,20 @@ test("pr 记录里没有号（老记录 / 坏数据）：不标，也不给重�
 test("同一个 HEAD 下别的分支留下的记录：不借当前分支的 tip 说它过时", () => {
   // 先在 feat/a 评过（aaaa），后来在 feat/b 又评一次（bbbb）；现在人在 feat/b 上，HEAD=bbbb。
   // tips 按 ref 共享（只有一条 HEAD），feat/a 那条不能拿 bbbb 跟自己的 aaaa 比 —— 那是换分支。
-  const onA = run({ id: "a", to: "HEAD", headRef: "feat/a", headSha: "a".repeat(40), finishedAt: "2025-01-01T00:00:00Z" });
-  const onB = run({ id: "b", to: "HEAD", headRef: "feat/b", headSha: "b".repeat(40), finishedAt: "2025-01-02T00:00:00Z" });
+  const onA = run({
+    id: "a",
+    to: "HEAD",
+    headRef: "feat/a",
+    headSha: "a".repeat(40),
+    finishedAt: "2025-01-01T00:00:00Z",
+  });
+  const onB = run({
+    id: "b",
+    to: "HEAD",
+    headRef: "feat/b",
+    headSha: "b".repeat(40),
+    finishedAt: "2025-01-02T00:00:00Z",
+  });
   const view = reviewView({
     ...base,
     state: { runs: [onA, onB], marks: {} },

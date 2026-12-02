@@ -60,8 +60,20 @@ fs.mkdirSync(sessionDir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "开个 PR" }] } },
-  { type: "message", id: "m2", parentId: "m1", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: `PR：${PR}` }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "开个 PR" }] },
+  },
+  {
+    type: "message",
+    id: "m2",
+    parentId: "m1",
+    timestamp: at,
+    message: { role: "assistant", content: [{ type: "text", text: `PR：${PR}` }] },
+  },
   { type: "session_info", id: "n1", parentId: "m2", timestamp: at, name: "no origin probe" },
 ];
 fs.writeFileSync(path.join(sessionDir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -135,7 +147,9 @@ try {
     stateRepos.push(r.ok && data?.ok === true ? { repo: data.repo ?? null } : { bad: r.status });
   });
   const pullAsks = [];
-  await page.route("**/api/github/card*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, pull: row }) }));
+  await page.route("**/api/github/card*", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, pull: row }) }),
+  );
   await page.route("**/api/github/pr?*", (route) => {
     pullAsks.push(new URL(route.request().url()).searchParams.get("repo"));
     route.fulfill({
@@ -148,7 +162,16 @@ try {
         merged: false,
         mergedAt: null,
         mergeable: true,
-        files: [{ path: "VariousWorkPlanningService.java", status: "modified", additions: 8, deletions: 2, patch: "@@ -1 +1 @@\n-a\n+b", anchor: "diff-x" }],
+        files: [
+          {
+            path: "VariousWorkPlanningService.java",
+            status: "modified",
+            additions: 8,
+            deletions: 2,
+            patch: "@@ -1 +1 @@\n-a\n+b",
+            anchor: "diff-x",
+          },
+        ],
         checks: [],
         comments: [],
       }),
@@ -163,23 +186,46 @@ try {
   await card.click();
   await page.locator(".ghp").waitFor({ timeout: 15000 });
   // 标题现在一开面板就是号（详情没到也不再退回仓库名），等不来临没来：要等正文真的画出来。
-  await until(async () => ((await page.locator(".ghp .ghp-doc").textContent()) ?? "").includes("PR 正文"), 15000, "detail loaded");
+  await until(
+    async () => ((await page.locator(".ghp .ghp-doc").textContent()) ?? "").includes("PR 正文"),
+    15000,
+    "detail loaded",
+  );
 
-  check("前提：会话目录没有 origin（state.repo 是空的）", stateRepos.length > 0 && stateRepos.every((s) => !("bad" in s) && !s.repo), JSON.stringify(stateRepos));
+  check(
+    "前提：会话目录没有 origin（state.repo 是空的）",
+    stateRepos.length > 0 && stateRepos.every((s) => !("bad" in s) && !s.repo),
+    JSON.stringify(stateRepos),
+  );
   check("详情按卡上的仓库去取", pullAsks.includes("acme/widgets"), JSON.stringify(pullAsks));
   const bodyText = (await page.locator(".ghp").textContent()) ?? "";
   check("不再说「这个会话的目录没有 GitHub 远端」", !bodyText.includes("没有 GitHub 远端"), "");
-  check("PR 详情的内容出来了（正文 / 文件）", bodyText.includes("PR 正文") && bodyText.includes("VariousWorkPlanningService.java"), "");
+  check(
+    "PR 详情的内容出来了（正文 / 文件）",
+    bodyText.includes("PR 正文") && bodyText.includes("VariousWorkPlanningService.java"),
+    "",
+  );
   await page.screenshot({ path: path.join(SHOTS, "github-panel-no-origin.png") }).catch(() => {});
 
   // 回到列表：头部仍是卡上的仓库，「在 GitHub 打开」指向它的 PR 列表。
   await page.route("**/api/github/pulls?*", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, repo: "acme/widgets", login: "acme", anonymous: false, pulls: [row] }) }),
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, repo: "acme/widgets", login: "acme", anonymous: false, pulls: [row] }),
+    }),
   );
   await page.locator(".ghp .ghp-back").click();
-  await until(async () => (await page.locator(".ghp-title").textContent())?.includes("acme/widgets"), 10000, "list view");
+  await until(
+    async () => (await page.locator(".ghp-title").textContent())?.includes("acme/widgets"),
+    10000,
+    "list view",
+  );
   // 仓库名在 pulls 请求回来前就画了，得等那一行真的落地再断言（等不到就让下面的 check 报红）。
-  await until(async () => ((await page.locator(".ghp").textContent()) ?? "").includes("期間一括変更時"), 10000, "list row").catch(() => {});
+  await until(
+    async () => ((await page.locator(".ghp").textContent()) ?? "").includes("期間一括変更時"),
+    10000,
+    "list row",
+  ).catch(() => {});
   const listText = (await page.locator(".ghp").textContent()) ?? "";
   check("列表页也不说「没有远端」", !listText.includes("没有 GitHub 远端"), "");
   check("列表页有那条 PR", listText.includes("期間一括変更時"), "");

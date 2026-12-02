@@ -10,13 +10,7 @@ import { mergeSlowSegments, buildTimeMap } from "./timeline.mjs";
 import { buildVtt, sliceCues } from "./vtt.mjs";
 import { mixToWav, silenceWav } from "./audio.mjs";
 import { safeFileStem } from "./slug.mjs";
-import {
-  probeDuration,
-  transcodeWithSlowmo,
-  muxAudio,
-  sliceClip,
-  poster
-} from "./ffmpeg.mjs";
+import { probeDuration, transcodeWithSlowmo, muxAudio, sliceClip, poster } from "./ffmpeg.mjs";
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -57,8 +51,7 @@ export function buildStepCues(steps, timeMap, finalDuration) {
     const step = list[index];
     const start = timeMap.map(step.t);
     if (start >= finalDuration) continue;
-    const nextStart =
-      index + 1 < list.length ? timeMap.map(list[index + 1].t) : finalDuration;
+    const nextStart = index + 1 < list.length ? timeMap.map(list[index + 1].t) : finalDuration;
     const naturalEnd = start + Math.max(2.0, (Number(step.audioDuration) || 0) + 0.7);
     const nextEnd = nextStart > start + 0.05 ? nextStart - 0.05 : naturalEnd;
     const end = clamp(nextEnd, start + 0.35, finalDuration);
@@ -78,12 +71,11 @@ async function finalizeSide({ outDir, side, fps, log }) {
     throw new Error(`${side} 没有可用的录制文件（${raw.error || raw.rawVideo || "未知"}）`);
   }
 
-  const rawDuration =
-    Number(raw.durationRaw) > 0.1 ? Number(raw.durationRaw) : await probeDuration(raw.rawVideo);
+  const rawDuration = Number(raw.durationRaw) > 0.1 ? Number(raw.durationRaw) : await probeDuration(raw.rawVideo);
   const segments = mergeSlowSegments(raw.moments || [], rawDuration, {
     lead: 0.8,
     tail: 0.6,
-    slow: 0.25
+    slow: 0.25,
   });
   const timeMap = buildTimeMap(segments);
   const finalDuration = Math.max(0.2, timeMap.finalDuration(rawDuration));
@@ -99,7 +91,7 @@ async function finalizeSide({ outDir, side, fps, log }) {
     input: raw.rawVideo,
     output: videoTemp,
     slowSegments: segments,
-    fps
+    fps,
   });
 
   const clips = [];
@@ -111,10 +103,7 @@ async function finalizeSide({ outDir, side, fps, log }) {
     clips.push({ start, buffer: fs.readFileSync(step.audio) });
   }
   const wavPath = path.join(rawDir, `${side}-mix.wav`);
-  fs.writeFileSync(
-    wavPath,
-    clips.length ? mixToWav(clips, finalDuration) : silenceWav(finalDuration)
-  );
+  fs.writeFileSync(wavPath, clips.length ? mixToWav(clips, finalDuration) : silenceWav(finalDuration));
 
   const videoFile = path.join(mediaDir, `${side}.mp4`);
   await muxAudio({ video: videoTemp, audio: wavPath, output: videoFile });
@@ -127,7 +116,7 @@ async function finalizeSide({ outDir, side, fps, log }) {
   await poster({
     input: videoFile,
     output: posterFile,
-    at: Math.min(1.6, finalDuration / 2)
+    at: Math.min(1.6, finalDuration / 2),
   });
 
   const usedStems = new Set();
@@ -135,11 +124,7 @@ async function finalizeSide({ outDir, side, fps, log }) {
   for (let index = 0; index < (raw.cases || []).length; index += 1) {
     const item = raw.cases[index];
     const start = clamp(timeMap.map(item.tStart), 0, Math.max(0, finalDuration - 0.15));
-    const end = clamp(
-      timeMap.map(item.tEnd || rawDuration),
-      start + 0.15,
-      finalDuration
-    );
+    const end = clamp(timeMap.map(item.tEnd || rawDuration), start + 0.15, finalDuration);
     let stem = safeFileStem(item.id || `case-${index + 1}`) || `case-${index + 1}`;
     let suffix = 2;
     const baseStem = stem;
@@ -162,8 +147,8 @@ async function finalizeSide({ outDir, side, fps, log }) {
       vtt: rel(outDir, clipVtt),
       steps: (item.steps || []).map((step) => ({
         ...step,
-        tFinal: timeMap.map(step.t)
-      }))
+        tFinal: timeMap.map(step.t),
+      })),
     });
   }
 
@@ -179,10 +164,10 @@ async function finalizeSide({ outDir, side, fps, log }) {
     poster: rel(outDir, posterFile),
     steps: (raw.steps || []).map((step) => ({
       ...step,
-      tFinal: timeMap.map(step.t)
+      tFinal: timeMap.map(step.t),
     })),
     cases: caseResults,
-    status: caseStatus(raw)
+    status: caseStatus(raw),
   };
 }
 
@@ -216,7 +201,7 @@ export function mergeCases(sides) {
           title: item.title || id,
           expect: item.expect || "",
           before: null,
-          after: null
+          after: null,
         };
         map.set(id, entry);
       }
@@ -231,13 +216,13 @@ export function mergeCases(sides) {
         steps: item.steps || [],
         asserts: item.asserts || [],
         errors: item.errors || [],
-        duration: Math.max(0, item.tFinalEnd - item.tFinalStart)
+        duration: Math.max(0, item.tFinalEnd - item.tFinalStart),
       };
     }
   }
   const cases = [...map.values()].map((entry) => ({
     ...entry,
-    verdict: verdict(entry.before, entry.after)
+    verdict: verdict(entry.before, entry.after),
   }));
   cases.sort((a, b) => {
     const aTime = a.before?.tFinalStart ?? a.after?.tFinalStart ?? 0;
@@ -267,9 +252,7 @@ export async function finalizeRun(options) {
   const outDir = path.resolve(options.outDir);
   const fps = Number(options.fps) || 25;
   const log = options.log || (() => {});
-  const sideNames = (options.sides || ["after"]).filter((side) =>
-    fs.existsSync(sideSpecPath(outDir, side))
-  );
+  const sideNames = (options.sides || ["after"]).filter((side) => fs.existsSync(sideSpecPath(outDir, side)));
   if (sideNames.length === 0) {
     throw new Error(`没有找到任何原始录制（raw-spec-<side>.json，目录 ${outDir}）`);
   }
@@ -295,11 +278,11 @@ export async function finalizeRun(options) {
     caseFile: options.caseFile ? rel(outDir, path.resolve(options.caseFile)) : after.caseFile || "",
     git: {
       before: before?.git || null,
-      after: after.git || null
+      after: after.git || null,
     },
     env: {
       before: before?.env || null,
-      after: after.env || null
+      after: after.env || null,
     },
     sides: Object.fromEntries(
       finalized.map((side) => [
@@ -326,15 +309,15 @@ export async function finalizeRun(options) {
           tts: side.tts || null,
           login: side.login || null,
           git: side.git || null,
-          env: side.env || null
-        }
-      ])
+          env: side.env || null,
+        },
+      ]),
     ),
     cases,
     summary: {
       before: countCases(cases, "before"),
-      after: countCases(cases, "after")
-    }
+      after: countCases(cases, "after"),
+    },
   };
 
   writeJson(path.join(outDir, "spec.json"), spec);

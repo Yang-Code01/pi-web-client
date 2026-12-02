@@ -64,11 +64,19 @@ const check = (name, ok, detail = "") => {
 // ---------------------------------------------------------------- peer 的种子状态
 
 fs.rmSync(ROOT, { recursive: true, force: true });
-for (const d of [STATE, SESSIONS, PEER_STATE, path.join(PEER_STATE, "history"), SHOTS]) fs.mkdirSync(d, { recursive: true });
+for (const d of [STATE, SESSIONS, PEER_STATE, path.join(PEER_STATE, "history"), SHOTS])
+  fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(PEER_STATE, "nodeId"), `${ME}\n`);
 fs.writeFileSync(
   path.join(PEER_STATE, "config.json"),
-  JSON.stringify({ port: PEER_PORT, nickname: "探针自己", bind: "127.0.0.1", hidden: true, dnd: true, pauseFiles: true }),
+  JSON.stringify({
+    port: PEER_PORT,
+    nickname: "探针自己",
+    bind: "127.0.0.1",
+    hidden: true,
+    dnd: true,
+    pauseFiles: true,
+  }),
 );
 
 const at = Date.now() - 60_000;
@@ -93,7 +101,10 @@ const entries = [
   // 长消息（会折叠）+ 自己发的链接：折的只是正文，卡一直露着。
   text("e5", mine, long, 4_000),
 ];
-fs.writeFileSync(path.join(PEER_STATE, "history", `${FRIEND}.jsonl`), `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
+fs.writeFileSync(
+  path.join(PEER_STATE, "history", `${FRIEND}.jsonl`),
+  `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`,
+);
 
 // ---------------------------------------------------------------- 桥
 
@@ -172,7 +183,14 @@ const pullDetail = {
     { name: "web", state: "success" },
     { name: "bridge", state: "failure" },
   ],
-  comments: [{ kind: "issue", author: "bob", body: "弹层里能读到差量就行。", at: new Date(Date.now() - 9 * 60_000).toISOString() }],
+  comments: [
+    {
+      kind: "issue",
+      author: "bob",
+      body: "弹层里能读到差量就行。",
+      at: new Date(Date.now() - 9 * 60_000).toISOString(),
+    },
+  ],
 };
 
 let browser = null;
@@ -189,11 +207,17 @@ try {
     const url = new URL(route.request().url());
     const number = Number(url.searchParams.get("number")) || 0;
     if (url.searchParams.get("kind") === "issue") {
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ok: true, issue: { ...issueRow, number } }) });
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, issue: { ...issueRow, number } }),
+      });
     }
     route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ ok: true, pull: { ...pullRow, number, title: number === 661 ? pullRow.title : `另一个 PR #${number}` } }),
+      body: JSON.stringify({
+        ok: true,
+        pull: { ...pullRow, number, title: number === 661 ? pullRow.title : `另一个 PR #${number}` },
+      }),
     });
   });
   await page.route(/\/api\/github\/pr\?/, (route) =>
@@ -222,9 +246,17 @@ try {
   // ------------------------------------------------ 1) 卡片：谁发的都出，裸号不出
   await page.locator(".bub .ghlink").first().waitFor({ timeout: 20000 });
   const prCards = page.locator(".bub .ghlink", { hasText: "#661" });
-  await until(async () => ((await prCards.first().locator(".ghlink-title").textContent()) ?? "").includes("代码评审"), 15000, "pr card title");
+  await until(
+    async () => ((await prCards.first().locator(".ghlink-title").textContent()) ?? "").includes("代码评审"),
+    15000,
+    "pr card title",
+  );
   const friendBub = page.locator(".msg", { hasText: "要不要一起做" });
-  check("对方发的 PR 链接出卡并取到标题", (await friendBub.locator(".ghlink").count()) === 1, `count=${await friendBub.locator(".ghlink").count()}`);
+  check(
+    "对方发的 PR 链接出卡并取到标题",
+    (await friendBub.locator(".ghlink").count()) === 1,
+    `count=${await friendBub.locator(".ghlink").count()}`,
+  );
   const issueCard = page.locator(".bub .ghlink", { hasText: "#7" });
   await until(async () => (await issueCard.count()) === 1, 15000, "issue card");
   check("issue 链接也出卡，标签画在卡上", (await issueCard.locator(".ghlink-labels .gh-label").count()) > 0, "");
@@ -248,7 +280,11 @@ try {
   check("点卡开的是本页弹层，不是新标签", (await context.pages().length) === 1, `pages=${context.pages().length}`);
   check("弹层标题写着仓库与号", ((await modal.locator("header").textContent()) ?? "").includes("acme/widgets#661"), "");
   await until(async () => (await modal.locator(".ghp-doc-title").count()) === 1, 15000, "detail painted");
-  check("弹层里是右栏那份报告：标题 / 文件 / checks / 讨论", (await modal.locator(".ghp-doc-title").textContent()) === pullRow.title, "");
+  check(
+    "弹层里是右栏那份报告：标题 / 文件 / checks / 讨论",
+    (await modal.locator(".ghp-doc-title").textContent()) === pullRow.title,
+    "",
+  );
   check("文件行画出来了", (await modal.locator(".ghp-frow").count()) === 2, "");
   check("checks 计数在 kicker 里", ((await modal.locator(".ghp-kicker").textContent()) ?? "").includes("1/2"), "");
   check("讨论也列出来了", ((await modal.locator(".body").textContent()) ?? "").includes("差量"), "");
@@ -304,7 +340,10 @@ try {
     dyes.push(bg);
     check(`${theme} 主题下弹层底色不是全透明`, bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent", bg);
     await page.keyboard.press("Escape");
-    await page.locator(".modal.ghdetail").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+    await page
+      .locator(".modal.ghdetail")
+      .waitFor({ state: "detached", timeout: 10000 })
+      .catch(() => {});
   }
   check("两套主题的弹层底色不一样（没写死颜色）", dyes[0] !== dyes[1], dyes.join(" vs "));
   if (themeBefore) await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), themeBefore);

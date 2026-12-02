@@ -48,7 +48,12 @@ const { sessionGhAccount } = await import("../src/github.ts");
 const { resolvePullRequest, resetPrCache } = await import("../src/gitpr.ts");
 
 const git = (args, cwd) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
 
 /**
  * 一个真 git 仓库 + 真远端（本地 bare 仓），有 `main` 与 `refs/pull/17545/head`。
@@ -89,7 +94,7 @@ fs.writeFileSync(
   [
     'import { spawnSync } from "node:child_process";',
     'import fs from "node:fs";',
-    "fs.appendFileSync(process.env.SPY_OUT, String(process.env.GH_TOKEN ?? \"\") + \"\\n\");",
+    'fs.appendFileSync(process.env.SPY_OUT, String(process.env.GH_TOKEN ?? "") + "\\n");',
     'const r = spawnSync("git", ["upload-pack", process.argv[2] || "."], { stdio: "inherit" });',
     "process.exit(r.status ?? 1);",
   ].join("\n"),
@@ -97,8 +102,7 @@ fs.writeFileSync(
 git(["config", "protocol.ext.allow", "always"], work);
 const originUrl = `ext::node upload-spy.mjs ${path.relative(work, origin).split(path.sep).join("/")}`;
 git(["remote", "set-url", "origin", originUrl], work);
-const gitTokens = () =>
-  fs.existsSync(GIT_LOG) ? fs.readFileSync(GIT_LOG, "utf8").split("\n").filter(Boolean) : [];
+const gitTokens = () => (fs.existsSync(GIT_LOG) ? fs.readFileSync(GIT_LOG, "utf8").split("\n").filter(Boolean) : []);
 
 /** 假 gh 记下来的调用。 */
 const ghCalls = () =>
@@ -135,16 +139,24 @@ test("resolvePullRequest：gh 与 git 都带上会话账号的 GH_TOKEN", async 
   assert.equal(views.length, 1, "gh pr view 应该只跑一次（直连成功）");
   assert.equal(views[0].token, "gho_fake_xyang-qingmin", "评审的 gh 必须用会话账号的令牌");
   // git fetch 也走同一个令牌：`gh auth git-credential` 读的就是 GH_TOKEN。
-  assert.ok(lines.some((l) => l.includes("refs/pull/17545/head")), "该真的去 fetch 了 PR ref");
+  assert.ok(
+    lines.some((l) => l.includes("refs/pull/17545/head")),
+    "该真的去 fetch 了 PR ref",
+  );
   // 两处 fetch（PR ref + base）都经过 `ext::` 那个转发脚本：它记下的就是 git 子进程拿到的环境。
   // 只断言「fetch 跑过」的话，git 那侧以后丢了 env 这个用例也发现不了（PR #700 的评审意见）。
-  assert.deepEqual(gitTokens(), ["gho_fake_xyang-qingmin", "gho_fake_xyang-qingmin"], "两处 git fetch 都要带上会话账号的令牌");
+  assert.deepEqual(
+    gitTokens(),
+    ["gho_fake_xyang-qingmin", "gho_fake_xyang-qingmin"],
+    "两处 git fetch 都要带上会话账号的令牌",
+  );
 });
 
 test("仓库看不到：报 repo_unseen，且不再绕代理重试一遍", async () => {
   clearLog();
   resetPrCache();
-  process.env.FAKE_GH_PR_ERROR = "GraphQL: Could not resolve to a Repository with the name 'ISID/cas3-onecas-api'. (repository)";
+  process.env.FAKE_GH_PR_ERROR =
+    "GraphQL: Could not resolve to a Repository with the name 'ISID/cas3-onecas-api'. (repository)";
   try {
     const gh = await sessionGhAccount(work, "sess-cas");
     const lines = [];

@@ -74,7 +74,14 @@ export interface PeerThread {
   mention?: boolean;
   pinned?: boolean;
   unread?: number;
-  last: { id: string; at: number; kind: string; text?: string; from: { nodeId: string; nickname?: string }; file?: { name: string } } | null;
+  last: {
+    id: string;
+    at: number;
+    kind: string;
+    text?: string;
+    from: { nodeId: string; nickname?: string };
+    file?: { name: string };
+  } | null;
 }
 
 /** 子进程跑满这么久再退出，重启计数清零。 */
@@ -291,20 +298,17 @@ export class PeerHost {
 
   private fetchStatus(): Promise<PeerStatus | null> {
     return new Promise((resolve) => {
-      const req = http.get(
-        { host: "127.0.0.1", port: this.opts.port, path: "/status", timeout: 1500 },
-        (res) => {
-          const chunks: Buffer[] = [];
-          res.on("data", (c: Buffer) => chunks.push(c));
-          res.on("end", () => {
-            try {
-              resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as PeerStatus);
-            } catch {
-              resolve(null);
-            }
-          });
-        },
-      );
+      const req = http.get({ host: "127.0.0.1", port: this.opts.port, path: "/status", timeout: 1500 }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as PeerStatus);
+          } catch {
+            resolve(null);
+          }
+        });
+      });
       req.on("timeout", () => req.destroy());
       req.on("error", () => resolve(null));
     });
@@ -320,7 +324,12 @@ export class PeerHost {
     };
   }
 
-  private async request(method: "GET" | "POST", pathname: string, body?: unknown, opts: { repoll?: boolean } = {}): Promise<any> {
+  private async request(
+    method: "GET" | "POST",
+    pathname: string,
+    body?: unknown,
+    opts: { repoll?: boolean } = {},
+  ): Promise<any> {
     const res = await fetch(`http://127.0.0.1:${this.opts.port}${pathname}`, {
       method,
       headers: { "content-type": "application/json" },
@@ -362,7 +371,14 @@ export class PeerHost {
     nickname?: string;
     avatar?: string;
     // 旧 peer 可能不返回 updates，按可选处理（评审 #17）。
-    config: { hidden: boolean; dnd: boolean; pauseFiles: boolean; inbox: string; manual: string[]; updates?: { repo: string; publisher: boolean } };
+    config: {
+      hidden: boolean;
+      dnd: boolean;
+      pauseFiles: boolean;
+      inbox: string;
+      manual: string[];
+      updates?: { repo: string; publisher: boolean };
+    };
   }> {
     return this.request("POST", "/config", patch);
   }
@@ -430,8 +446,18 @@ export class PeerHost {
     return this.request("POST", "/note", { peer, note });
   }
 
-  sendMixed(peer: string, parts: unknown[], replyTo?: unknown, priority?: unknown): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
-    return this.request("POST", "/send/mixed", { peer, parts, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
+  sendMixed(
+    peer: string,
+    parts: unknown[],
+    replyTo?: unknown,
+    priority?: unknown,
+  ): Promise<{ ok: boolean; id: string; at: number; seq: number }> {
+    return this.request("POST", "/send/mixed", {
+      peer,
+      parts,
+      ...(replyTo ? { replyTo } : {}),
+      ...(priority ? { priority } : {}),
+    });
   }
 
   retryMixedFile(peer: string, id: string): Promise<{ ok: boolean; id: string }> {
@@ -440,12 +466,15 @@ export class PeerHost {
 
   /** 上传到混合消息的附件：传输文件但不单独创建文件消息。 */
   async uploadMixed(peer: string, name: string, data: Buffer): Promise<unknown> {
-    const res = await fetch(`http://127.0.0.1:${this.opts.port}/files/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(name)}&mixed=true`, {
-      method: "POST",
-      headers: { "content-type": "application/octet-stream" },
-      body: data,
-      signal: AbortSignal.timeout(30_000),
-    });
+    const res = await fetch(
+      `http://127.0.0.1:${this.opts.port}/files/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(name)}&mixed=true`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: data,
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
     const text = await res.text();
     // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
     let parsed: any = null;
@@ -455,7 +484,8 @@ export class PeerHost {
       parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
     }
     if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
-    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string") throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
+    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string")
+      throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     return parsed;
   }
 
@@ -520,7 +550,10 @@ export class PeerHost {
     return this.request("POST", "/threads/read", { peer, at, id });
   }
 
-  patchThread(peer: string, patch: { pinned?: boolean; muted?: boolean; draft?: string; unread?: boolean }): Promise<{ ok: boolean }> {
+  patchThread(
+    peer: string,
+    patch: { pinned?: boolean; muted?: boolean; draft?: string; unread?: boolean },
+  ): Promise<{ ok: boolean }> {
     return this.request("POST", "/threads/patch", { peer, ...patch });
   }
 
@@ -533,7 +566,12 @@ export class PeerHost {
     return this.request("GET", "/contacts");
   }
 
-  friend(peer: string, action: "request" | "quick" | "accept" | "favorite" | "remove" | "rename", on?: boolean, name?: string): Promise<unknown> {
+  friend(
+    peer: string,
+    action: "request" | "quick" | "accept" | "favorite" | "remove" | "rename",
+    on?: boolean,
+    name?: string,
+  ): Promise<unknown> {
     return this.request("POST", "/friend", { peer, action, on, name });
   }
 
@@ -544,12 +582,15 @@ export class PeerHost {
 
   /** 剪贴板里的图没有路径，只能把字节递过去。 */
   async upload(peer: string, name: string, data: Buffer): Promise<{ ok: boolean; id: string }> {
-    const res = await fetch(`http://127.0.0.1:${this.opts.port}/files/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(name)}`, {
-      method: "POST",
-      headers: { "content-type": "application/octet-stream" },
-      body: data,
-      signal: AbortSignal.timeout(30_000),
-    });
+    const res = await fetch(
+      `http://127.0.0.1:${this.opts.port}/files/upload?peer=${encodeURIComponent(peer)}&name=${encodeURIComponent(name)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: data,
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
     const text = await res.text();
     // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
     let parsed: any = null;
@@ -559,7 +600,8 @@ export class PeerHost {
       parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
     }
     if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
-    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string") throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
+    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string")
+      throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     return parsed;
   }
 
@@ -584,7 +626,8 @@ export class PeerHost {
       parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
     }
     if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
-    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string") throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
+    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string")
+      throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     return parsed;
   }
 
@@ -597,7 +640,9 @@ export class PeerHost {
   }
 
   stickerStream(id: string): Promise<Response> {
-    return fetch(`http://127.0.0.1:${this.opts.port}/stickers/raw?id=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(15_000) });
+    return fetch(`http://127.0.0.1:${this.opts.port}/stickers/raw?id=${encodeURIComponent(id)}`, {
+      signal: AbortSignal.timeout(15_000),
+    });
   }
 
   transfers(): Promise<{ transfers: unknown[]; free: number }> {
@@ -622,7 +667,9 @@ export class PeerHost {
     if (signal?.aborted) abort();
     else signal?.addEventListener("abort", abort, { once: true });
     try {
-      return await fetch(`http://127.0.0.1:${this.opts.port}/files?id=${encodeURIComponent(id)}`, { signal: ctrl.signal });
+      return await fetch(`http://127.0.0.1:${this.opts.port}/files?id=${encodeURIComponent(id)}`, {
+        signal: ctrl.signal,
+      });
     } finally {
       clearTimeout(timer);
     }
@@ -661,7 +708,11 @@ export class PeerHost {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       let message = `peer 回 ${res.status}`;
-      try { message = (JSON.parse(body) as { error?: string }).error || message; } catch { /* plain text */ }
+      try {
+        message = (JSON.parse(body) as { error?: string }).error || message;
+      } catch {
+        /* plain text */
+      }
       throw new Error(message);
     }
     return await res.json();
@@ -669,7 +720,9 @@ export class PeerHost {
 
   /** 只按 sha256 取字节；下载方自己按清单的 sha256 + size 强校验。 */
   async marketBlobRemote(addr: string, port: number, sha256: string): Promise<Buffer> {
-    const res = await fetch(`http://${peerHost(addr)}:${port}/market/blob?sha256=${encodeURIComponent(sha256)}`, { signal: AbortSignal.timeout(30_000) });
+    const res = await fetch(`http://${peerHost(addr)}:${port}/market/blob?sha256=${encodeURIComponent(sha256)}`, {
+      signal: AbortSignal.timeout(30_000),
+    });
     if (!res.ok) throw new Error(`peer 回 ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   }
@@ -685,7 +738,11 @@ export class PeerHost {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       let message = `peer 回 ${res.status}`;
-      try { message = (JSON.parse(body) as { error?: string }).error || message; } catch { /* plain text */ }
+      try {
+        message = (JSON.parse(body) as { error?: string }).error || message;
+      } catch {
+        /* plain text */
+      }
       throw new Error(message);
     }
     return await res.json();

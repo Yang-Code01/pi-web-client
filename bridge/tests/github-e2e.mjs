@@ -46,7 +46,21 @@ fs.mkdirSync(emptyDir, { recursive: true });
 // ---------------------------------------------------------------- 假 GitHub（上游）
 
 // 上游被打了几次：checkRuns / status 是 checks 的两个来源，三个 comments 是评论的三个来源。
-const up = { hits: { pulls: 0, pull: 0, files: 0, user: 0, checkRuns: 0, status: 0, issueComments: 0, reviewComments: 0, reviews: 0 }, mode: "ok", lastPullPath: "" };
+const up = {
+  hits: {
+    pulls: 0,
+    pull: 0,
+    files: 0,
+    user: 0,
+    checkRuns: 0,
+    status: 0,
+    issueComments: 0,
+    reviewComments: 0,
+    reviews: 0,
+  },
+  mode: "ok",
+  lastPullPath: "",
+};
 /** 这台假 GitHub 有没有 CI：默认有；用例可以关掉，模拟没有 workflow 的仓库。 */
 const ci = { enabled: true };
 /** 这个 PR 是不是已合并。GitHub 上合并后 `state` 仍是 `closed`，只有 `merged` 分得开。 */
@@ -66,8 +80,17 @@ const COMMIT_REPORTS = {
 const paging = { enabled: false, size: 2, link: true, loop: false, fullPages: 0, fail: "", failPage: 0 };
 /** 切页用例的评论：行内 5 条、评审 3 条，页长 2 时行内要翻 3 页、评审翻 2 页。 */
 const PAGED_COMMENTS = {
-  inline: [1, 2, 3, 4, 5].map((i) => ({ user: { login: `inline-${i}` }, body: `行内 ${i}`, created_at: `2026-11-24T04:${String(i).padStart(2, "0")}:00Z` })),
-  reviews: [1, 2, 3].map((i) => ({ user: { login: `rev-${i}` }, body: `评审 ${i}`, state: "COMMENTED", submitted_at: `2026-11-24T05:${String(i).padStart(2, "0")}:00Z` })),
+  inline: [1, 2, 3, 4, 5].map((i) => ({
+    user: { login: `inline-${i}` },
+    body: `行内 ${i}`,
+    created_at: `2026-11-24T04:${String(i).padStart(2, "0")}:00Z`,
+  })),
+  reviews: [1, 2, 3].map((i) => ({
+    user: { login: `rev-${i}` },
+    body: `评审 ${i}`,
+    state: "COMMENTED",
+    submitted_at: `2026-11-24T05:${String(i).padStart(2, "0")}:00Z`,
+  })),
 };
 /**
  * 把一份完整列表按上游的口径切成一页。
@@ -111,13 +134,18 @@ const upstream = http.createServer((req, res) => {
     const page = Number(url.searchParams.get("page") ?? 1);
     const headers = { "content-type": "application/json" };
     // `loop`：Link 永远指回第 1 页（真上游不会；模拟被代理 / 中间件改写）。
-    if (paging.link) headers.link = `<http://${req.headers.host}${url.pathname}?per_page=${size}&page=${paging.loop ? 1 : page + 1}>; rel="next"`;
+    if (paging.link)
+      headers.link = `<http://${req.headers.host}${url.pathname}?per_page=${size}&page=${paging.loop ? 1 : page + 1}>; rel="next"`;
     res.writeHead(status, headers);
     res.end(JSON.stringify(body));
   };
   if (up.mode === "401") return send(401, { message: "Bad credentials" });
   // `fail`：路径以它结尾的那一路回 500；`failPage`：只在该页码回 500（第 1 页正常 → 翻到一半才出错）。
-  if (paging.fail && url.pathname.endsWith(`/${paging.fail}`) && (!paging.failPage || Number(url.searchParams.get("page") ?? 1) === paging.failPage)) {
+  if (
+    paging.fail &&
+    url.pathname.endsWith(`/${paging.fail}`) &&
+    (!paging.failPage || Number(url.searchParams.get("page") ?? 1) === paging.failPage)
+  ) {
     return send(500, { message: "boom" });
   }
   if (url.pathname === "/user") {
@@ -132,7 +160,12 @@ const upstream = http.createServer((req, res) => {
   const pull = /^\/repos\/[\w.-]+\/[\w.-]+\/pulls\/(\d+)$/.exec(url.pathname);
   if (pull && url.pathname.startsWith("/repos/acme/widgets/")) {
     up.hits.pull += 1;
-    return send(200, { ...PULLS[0], state: merged ? "closed" : "open", merged, merged_at: merged ? "2026-11-24T06:00:00Z" : null });
+    return send(200, {
+      ...PULLS[0],
+      state: merged ? "closed" : "open",
+      merged,
+      merged_at: merged ? "2026-11-24T06:00:00Z" : null,
+    });
   }
   // ---- checks 的两个来源（真 GitHub 也是这两个端点，都按提交 sha 取）。
   const checkRuns = /^\/repos\/acme\/widgets\/commits\/([\w-]+)\/check-runs$/.exec(url.pathname);
@@ -157,7 +190,14 @@ const upstream = http.createServer((req, res) => {
     const size = Number(url.searchParams.get("per_page") ?? 30);
     const page = Number(url.searchParams.get("page") ?? 1);
     const n = page <= paging.fullPages ? size : 0;
-    return send(200, Array.from({ length: n }, (_, i) => ({ user: { login: `row-${page}-${i}` }, body: "x", created_at: "2026-11-24T04:00:00Z" })));
+    return send(
+      200,
+      Array.from({ length: n }, (_, i) => ({
+        user: { login: `row-${page}-${i}` },
+        body: "x",
+        created_at: "2026-11-24T04:00:00Z",
+      })),
+    );
   }
   /** 三路评论共用：不切页就整份给；切页就按 `per_page` / `page` 给一页。 */
   const sendComments = (rows) => {
@@ -167,36 +207,56 @@ const upstream = http.createServer((req, res) => {
   const issueComments = /^\/repos\/acme\/widgets\/issues\/(\d+)\/comments$/.exec(url.pathname);
   if (issueComments) {
     up.hits.issueComments += 1;
-    const rows = merged ? [{ user: { login: "acme-bot" }, body: "已合并，谢谢。", created_at: "2026-11-24T05:00:00Z" }] : [];
+    const rows = merged
+      ? [{ user: { login: "acme-bot" }, body: "已合并，谢谢。", created_at: "2026-11-24T05:00:00Z" }]
+      : [];
     return sendComments(rows);
   }
   const reviewComments = /^\/repos\/acme\/widgets\/pulls\/(\d+)\/comments$/.exec(url.pathname);
   if (reviewComments) {
     up.hits.reviewComments += 1;
-    const rows = paging.enabled ? PAGED_COMMENTS.inline : [{ user: { login: "reviewer-a" }, body: "这里建议抽成一个函数。", created_at: "2026-11-24T04:10:00Z" }];
+    const rows = paging.enabled
+      ? PAGED_COMMENTS.inline
+      : [{ user: { login: "reviewer-a" }, body: "这里建议抽成一个函数。", created_at: "2026-11-24T04:10:00Z" }];
     return sendComments(rows);
   }
   const reviews = /^\/repos\/acme\/widgets\/pulls\/(\d+)\/reviews$/.exec(url.pathname);
   if (reviews) {
     up.hits.reviews += 1;
-    const rows = paging.enabled ? PAGED_COMMENTS.reviews : [{ user: { login: "reviewer-b" }, body: "LGTM", state: "APPROVED", submitted_at: "2026-11-24T04:50:00Z" }];
+    const rows = paging.enabled
+      ? PAGED_COMMENTS.reviews
+      : [{ user: { login: "reviewer-b" }, body: "LGTM", state: "APPROVED", submitted_at: "2026-11-24T04:50:00Z" }];
     return sendComments(rows);
   }
   const files = /^\/repos\/acme\/widgets\/pulls\/(\d+)\/files$/.exec(url.pathname);
   if (files) {
     up.hits.files += 1;
-    return send(200, [{ filename: "bridge/src/sessions.ts", status: "modified", additions: 18, deletions: 3, patch: "@@ -1,2 +1,3 @@\n-old\n+new" }]);
+    return send(200, [
+      {
+        filename: "bridge/src/sessions.ts",
+        status: "modified",
+        additions: 18,
+        deletions: 3,
+        patch: "@@ -1,2 +1,3 @@\n-old\n+new",
+      },
+    ]);
   }
   send(404, { message: "Not Found" });
 });
-const upBase = await new Promise((r) => upstream.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${upstream.address().port}`)));
+const upBase = await new Promise((r) =>
+  upstream.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${upstream.address().port}`)),
+);
 
 // ---------------------------------------------------------------- 被测的桥
 
 /** 页面推帧的落点（`ctx.send`）。 */
 const frames = [];
 /** 会话级 loopback 令牌 → 会话。真桥由 `SessionsManager.byLoopbackToken` 提供，这里是一张表。 */
-const sessions = { "tok-s1": { id: "s1", cwd: work }, "tok-s2": { id: "s2", cwd: work }, "tok-s3": { id: "s3", cwd: emptyDir } };
+const sessions = {
+  "tok-s1": { id: "s1", cwd: work },
+  "tok-s2": { id: "s2", cwd: work },
+  "tok-s3": { id: "s3", cwd: emptyDir },
+};
 
 const bridge = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://bridge.test");
@@ -214,7 +274,9 @@ const bridge = http.createServer(async (req, res) => {
   res.writeHead(404, { "content-type": "application/json" });
   res.end(JSON.stringify({ error: "no such route" }));
 });
-const base = await new Promise((r) => bridge.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${bridge.address().port}`)));
+const base = await new Promise((r) =>
+  bridge.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${bridge.address().port}`)),
+);
 
 async function call(method, route, body, headers = {}) {
   const res = await fetch(base + route, {
@@ -232,7 +294,8 @@ async function call(method, route, body, headers = {}) {
   return { status: res.status, json, text };
 }
 
-const state = (sessionId, headers = {}) => call("GET", `/api/github/state?sessionId=${sessionId}&cwd=${encodeURIComponent(work)}`, null, headers);
+const state = (sessionId, headers = {}) =>
+  call("GET", `/api/github/state?sessionId=${sessionId}&cwd=${encodeURIComponent(work)}`, null, headers);
 
 /** 回到「什么都没设过」：清掉会话选择、工作区偏好、全局偏好，再清缓存。 */
 function freshPrefs() {
@@ -270,7 +333,10 @@ test("state：工作区设置压过全局设置，全局压过 active", async ()
   // 工作区：这个目录的 .pi/settings.json
   fs.mkdirSync(path.join(work, ".pi"), { recursive: true });
   fs.writeFileSync(path.join(work, ".pi", "settings.json"), JSON.stringify({ githubAccount: "qingmin-new" }));
-  fs.writeFileSync(path.join(process.env.PI_AGENT_DIR, "settings.json"), JSON.stringify({ githubAccount: "Yang-Code01" }));
+  fs.writeFileSync(
+    path.join(process.env.PI_AGENT_DIR, "settings.json"),
+    JSON.stringify({ githubAccount: "Yang-Code01" }),
+  );
   const project = await state("s2");
   assert.deepEqual(project.json.session, { login: "qingmin-new", kind: "gh", source: "project" }, "工作区设置压过全局");
 
@@ -303,7 +369,12 @@ test("隧道访客：读照常并标 readonly，写一律 403", async () => {
   const read = await state("s1", { "x-test-tunnel": "1" });
   assert.equal(read.status, 200);
   assert.equal(read.json.readonly, true);
-  const write = await call("POST", "/api/github/account", { sessionId: "s1", login: "qingmin-new" }, { "x-test-tunnel": "1" });
+  const write = await call(
+    "POST",
+    "/api/github/account",
+    { sessionId: "s1", login: "qingmin-new" },
+    { "x-test-tunnel": "1" },
+  );
   assert.equal(write.status, 403);
   assert.equal(write.json.code, "tunnel_readonly");
 });
@@ -334,7 +405,9 @@ test("pulls：一行一个归一化的 PR，带上仓库与匿名标记", async 
 
 test("pulls：没有令牌时标成匿名（照样能读公开仓库）", async () => {
   resetGithubCaches();
-  const r = await call("GET", `/api/github/pulls?sessionId=s1&cwd=${encodeURIComponent(work)}`, null, { "x-test-no-gh": "1" });
+  const r = await call("GET", `/api/github/pulls?sessionId=s1&cwd=${encodeURIComponent(work)}`, null, {
+    "x-test-no-gh": "1",
+  });
   assert.equal(r.status, 200);
   assert.equal(r.json.anonymous, true);
   assert.equal(r.json.login, null);
@@ -361,7 +434,10 @@ test("读接口：repo / cwd 先校验再拼进上游（隧道访客也能打这
   // 用桥不认识的 sessionId：已知会话的 cwd 以会话为准（上一条），这里验的是 URL 参数本身。
   // `..` 与 `?` 都能改写 `/repos/<repo>/…` 那段：要么拿到任意端点，要么往上游注入查询参数。
   for (const repo of ["../../user", "acme/widgets?state=all", "acme", "acme/widgets/../.."]) {
-    const r = await call("GET", `/api/github/pulls?sessionId=s9&cwd=${encodeURIComponent(work)}&repo=${encodeURIComponent(repo)}`);
+    const r = await call(
+      "GET",
+      `/api/github/pulls?sessionId=s9&cwd=${encodeURIComponent(work)}&repo=${encodeURIComponent(repo)}`,
+    );
     assert.equal(r.status, 400, `repo=${repo} 要拒`);
     assert.equal(r.json.code, "bad_args");
   }
@@ -462,7 +538,17 @@ test("pr：上游切页时跟着 Link 把 check-runs 与三路评论都取全（
     // 按时间排成一条流：行内 04:01–04:05 → acme-bot 05:00 → 评审 05:01–05:03
     assert.deepEqual(
       r.json.comments.map((c) => `${c.kind}:${c.author}`),
-      ["review:inline-1", "review:inline-2", "review:inline-3", "review:inline-4", "review:inline-5", "issue:acme-bot", "review:rev-1", "review:rev-2", "review:rev-3"],
+      [
+        "review:inline-1",
+        "review:inline-2",
+        "review:inline-3",
+        "review:inline-4",
+        "review:inline-5",
+        "issue:acme-bot",
+        "review:rev-1",
+        "review:rev-2",
+        "review:rev-3",
+      ],
       "三路评论各自翻页取全后再按时间排",
     );
     assert.equal(r.json.checksTruncated, false, "读全了就不标截断");
@@ -569,7 +655,6 @@ test("pr：翻到第 2 页才出错：已拿到的行照样给，并标上「没
   }
 });
 
-
 test("card：只回一行，并且 60 秒内不重复问上游", async () => {
   resetGithubCaches();
   up.hits.pull = 0;
@@ -600,7 +685,10 @@ test("PAT：存之前先问一次 GitHub 这枚令牌是谁的，页面只见登
   assert.equal(up.hits.user, 1);
 
   const st = await state("s1");
-  assert.ok(st.json.accounts.some((a) => a.login === "pat-user" && a.kind === "pat"), "PAT 账号出现在账号表里");
+  assert.ok(
+    st.json.accounts.some((a) => a.login === "pat-user" && a.kind === "pat"),
+    "PAT 账号出现在账号表里",
+  );
   assert.deepEqual(st.json.pats, ["pat-user"], "另外单独给一份「谁存了 PAT」，界面用来打标");
 
   // 页面拿不到令牌本体，磁盘上也不许出现在 accounts.json 里
@@ -610,10 +698,14 @@ test("PAT：存之前先问一次 GitHub 这枚令牌是谁的，页面只见登
 
 test("PAT：没装 gh 时它就是写操作的唯一靠山（账号来源标 pat-only）", async () => {
   resetGithubCaches();
-  const st = await call("GET", `/api/github/state?sessionId=s1&cwd=${encodeURIComponent(emptyDir)}`, null, { "x-test-no-gh": "1" });
+  const st = await call("GET", `/api/github/state?sessionId=s1&cwd=${encodeURIComponent(emptyDir)}`, null, {
+    "x-test-no-gh": "1",
+  });
   assert.equal(st.json.gh, false);
   assert.deepEqual(st.json.session, { login: "pat-user", kind: "pat", source: "pat-only" });
-  const pulls = await call("GET", `/api/github/pulls?sessionId=s1&cwd=${encodeURIComponent(work)}`, null, { "x-test-no-gh": "1" });
+  const pulls = await call("GET", `/api/github/pulls?sessionId=s1&cwd=${encodeURIComponent(work)}`, null, {
+    "x-test-no-gh": "1",
+  });
   assert.equal(pulls.json.anonymous, false, "有 PAT 就不是匿名");
 });
 
@@ -655,7 +747,13 @@ test("shim report：`pr create` 成功 → 桥推出 github.pr 帧", async () =>
   const r = await call(
     "POST",
     "/api/github/shim/report",
-    { argv: ["pr", "create", "--fill"], exit: 0, stdout: "https://github.com/acme/widgets/pull/42\n", stderr: "", login: "Yang-Code01" },
+    {
+      argv: ["pr", "create", "--fill"],
+      exit: 0,
+      stdout: "https://github.com/acme/widgets/pull/42\n",
+      stderr: "",
+      login: "Yang-Code01",
+    },
     { "x-pi-loopback": "tok-s1" },
   );
   assert.equal(r.status, 200);
@@ -676,7 +774,12 @@ test("shim report：认出链接但不是新建 → 只发 github.seen", async (
   await call(
     "POST",
     "/api/github/shim/report",
-    { argv: ["pr", "view", "12"], exit: 0, stdout: "state:\tOPEN\nhttps://github.com/acme/widgets/pull/12\n", stderr: "" },
+    {
+      argv: ["pr", "view", "12"],
+      exit: 0,
+      stdout: "state:\tOPEN\nhttps://github.com/acme/widgets/pull/12\n",
+      stderr: "",
+    },
     { "x-pi-loopback": "tok-s1" },
   );
   assert.equal(frames.length, 1);
@@ -756,8 +859,15 @@ test("pr：显式给 repo 时不按会话 cwd 算（跨仓链接卡不会显示�
   resetGithubCaches();
   up.lastPullPath = "";
   // 会话 cwd 是 acme/widgets，但卡片来自另一个仓库：路由必须照 repo 打过去。
-  await call("GET", `/api/github/pr?sessionId=s1&cwd=${encodeURIComponent(work)}&number=12&repo=Yang-Code01/pi-web-client`);
-  assert.match(up.lastPullPath, /^\/repos\/Yang-Code01\/pi-web-client\/pulls\//, `按卡片里的仓库打了：${up.lastPullPath}`);
+  await call(
+    "GET",
+    `/api/github/pr?sessionId=s1&cwd=${encodeURIComponent(work)}&number=12&repo=Yang-Code01/pi-web-client`,
+  );
+  assert.match(
+    up.lastPullPath,
+    /^\/repos\/Yang-Code01\/pi-web-client\/pulls\//,
+    `按卡片里的仓库打了：${up.lastPullPath}`,
+  );
 });
 
 test.after(() => {

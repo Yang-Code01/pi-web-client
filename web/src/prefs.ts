@@ -181,7 +181,9 @@ export function readPrefs(): Prefs {
       ...migrateThemePrefs({ ...p, accent: legacyName ?? p?.accent }),
       // 没存过语言（第一次打开、或老版本升上来）就跟着浏览器走。
       lang: isLang(p?.lang) ? p.lang : detectLang(),
-      wsExpanded: Array.isArray(p?.wsExpanded) ? p.wsExpanded.filter((x: unknown): x is string => typeof x === "string") : [],
+      wsExpanded: Array.isArray(p?.wsExpanded)
+        ? p.wsExpanded.filter((x: unknown): x is string => typeof x === "string")
+        : [],
       wsLiveFolded: p?.wsLiveFolded === true,
       // #97：布局走 layout.ts 的读口（它自己处理乱值 / 大小写），这里不再写一遍白名单。
       layout: layoutPref(p),
@@ -205,7 +207,14 @@ export function readPrefs(): Prefs {
       consoleScale: prefConsoleScale(p?.consoleScale),
     };
     // 迁移过的老值当场写回：不然 `pi.prefs` 会永远停在旧 id 上，每开一次都要现算一次。
-    if (p?.theme !== next.theme || p?.macAccent !== next.macAccent || p?.accentTone !== next.accentTone || p?.accent !== undefined || p?.text !== undefined) savePrefs(next);
+    if (
+      p?.theme !== next.theme ||
+      p?.macAccent !== next.macAccent ||
+      p?.accentTone !== next.accentTone ||
+      p?.accent !== undefined ||
+      p?.text !== undefined
+    )
+      savePrefs(next);
     return next;
   } catch {
     return { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: detectLang() };

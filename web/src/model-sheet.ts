@@ -5,7 +5,15 @@
  * 数据项是 getter（会话的 `session` 与 `modelsError` 也可写），这样搬过来的方法体里的类型收窄照旧成立。
  */
 import { createEl as el } from "./chat.ts";
-import { groupByProvider, groupModels, isModelGroupOpen, mergedRecentModels, rememberRecentModel, rememberReviewModel, setModelGroupOpen } from "./modelgroups.ts";
+import {
+  groupByProvider,
+  groupModels,
+  isModelGroupOpen,
+  mergedRecentModels,
+  rememberRecentModel,
+  rememberReviewModel,
+  setModelGroupOpen,
+} from "./modelgroups.ts";
 import type { ModelInfo, SessionState } from "./types.ts";
 import type { CtxPolicy } from "./context.ts";
 import { tr } from "./i18n/index.ts";
@@ -19,7 +27,12 @@ import type { SheetHost } from "./sheet-host.ts";
 const MODEL_REASK_MS = 15_000;
 
 /** 「挑模型」模式：不切会话，确认时把选中的模型交给 `onPick`（代码评审面板用）。 */
-export type ModelPick = { start: string; provider?: string; level?: string; onPick: (model: ModelInfo, level: string) => void };
+export type ModelPick = {
+  start: string;
+  provider?: string;
+  level?: string;
+  onPick: (model: ModelInfo, level: string) => void;
+};
 
 export interface ModelSheetHost {
   sheet: SheetHost;
@@ -75,7 +88,12 @@ export function sameModel(a: { provider?: string; id?: string }, b: { provider?:
  * 弹窗和 chip 要分开摆，所以单独取出来；没有倍率段的目录（自定义 provider）返回空串。
  */
 export function modelMultiplier(name: string): string {
-  return name.split(" · ").find((part) => /^x[-\d.]+$/i.test(part.trim()))?.trim() ?? "";
+  return (
+    name
+      .split(" · ")
+      .find((part) => /^x[-\d.]+$/i.test(part.trim()))
+      ?.trim() ?? ""
+  );
 }
 
 /** 192000 -> "192K", 1000000 -> "1M". */
@@ -127,7 +145,9 @@ export class ModelSheet {
     // 会话自己报着 provider 时**以它为准**：目录里可能有另一个 provider 卖同一个 id，
     // 按 id 找回来的那个会指错来源（本机 wb2api / wb2_mac 都卖 cn:glm-5.4，D454）。
     const startProvider =
-      (pick ? pick.provider : this.host.session?.provider) || this.host.models.find((m) => m.id === startModel)?.provider || "";
+      (pick ? pick.provider : this.host.session?.provider) ||
+      this.host.models.find((m) => m.id === startModel)?.provider ||
+      "";
     // 起点的「身份」：会话报了 provider 就是它；没报（老桥 / 从没报过）就取目录里同 id 的那一行 ——
     // 与「使用中」高亮、`draftInfo()` 共用同一份判据。不先把这一步做出来的话：`draftProvider` 会从
     // 空串起步，「点同名同 id 的另一个来源」就被 `sameModel` 的向后兼容当成没动过，弹层不显示
@@ -143,7 +163,9 @@ export class ModelSheet {
     const startProviderId = startRow?.provider ?? startProvider;
     // 默认展开是「第一眼」的事，不是「锁死」：用户把这一组折上后，下次 paint 不能再把它擑开。
     // 挑模型那条路没有「当前模型那一组」可言：全部展开，否则开场就是一排折叠标题。
-    const forceOpen = new Set<string>(pick ? this.host.models.map((m) => m.provider) : startProviderId ? [startProviderId] : []);
+    const forceOpen = new Set<string>(
+      pick ? this.host.models.map((m) => m.provider) : startProviderId ? [startProviderId] : [],
+    );
     let draftModel = startModel;
     /** 草稿的来源：与 `draftModel` 一起才是「挑的是哪一个模型」，点行时两份一起改。 */
     let draftProvider = startProviderId;
@@ -265,7 +287,13 @@ export class ModelSheet {
           const prev = this.host.models.find(isStart);
           if (prev) rememberRecentModel(prev.provider, prev.id);
           rememberRecentModel(model.provider, model.id);
-          this.host.send({ type: "setModel", sessionId, provider: model.provider, modelId: model.id, level: level || undefined });
+          this.host.send({
+            type: "setModel",
+            sessionId,
+            provider: model.provider,
+            modelId: model.id,
+            level: level || undefined,
+          });
         } else if (levelChanged) this.host.send({ type: "setThinking", sessionId, level });
         if (this.host.session && this.host.session.id === sessionId && (modelChanged || levelChanged)) {
           this.host.session = {
@@ -301,7 +329,19 @@ export class ModelSheet {
       }
       label.append(nameEl, el("code", "settings-key", m.id));
       row.append(label);
-      row.append(el("span", "settings-hint", [opts.provider ? m.provider : "", modelMultiplier(m.name), m.levels?.length ? m.levels.join(tr(" · ")) : tr("固定档位")].filter(Boolean).join(" · ")));
+      row.append(
+        el(
+          "span",
+          "settings-hint",
+          [
+            opts.provider ? m.provider : "",
+            modelMultiplier(m.name),
+            m.levels?.length ? m.levels.join(tr(" · ")) : tr("固定档位"),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      );
       row.append(el("span", "pm-win", m.contextWindow ? compactSize(m.contextWindow) : "–"));
       row.onclick = () => {
         draftModel = m.id;
@@ -309,7 +349,8 @@ export class ModelSheet {
         const levels = draftLevels();
         // 当前档位在这张模型上没有时落到它的最高档（弹窗里那句话就是这么写的）：
         // 落到最低档（off）等于默默把思考关掉，用户根本看不出发生了什么。
-        if (levels.length && !levels.includes(draftLevel)) draftLevel = levels.includes(startLevel) ? startLevel : levels[levels.length - 1] ?? "";
+        if (levels.length && !levels.includes(draftLevel))
+          draftLevel = levels.includes(startLevel) ? startLevel : (levels[levels.length - 1] ?? "");
         paint();
       };
       row.ondblclick = () => {
@@ -374,10 +415,19 @@ export class ModelSheet {
         kvRow(
           tr("自动压缩"),
           "compaction",
-          compact ? tr("{p1}% ≈ {p2}", { p1: String(Math.round(compact.percent)), p2: compactSize(compact.line) }) : tr("还没拿到窗口大小；到上下文面板里设置。"),
+          compact
+            ? tr("{p1}% ≈ {p2}", { p1: String(Math.round(compact.percent)), p2: compactSize(compact.line) })
+            : tr("还没拿到窗口大小；到上下文面板里设置。"),
         ),
       );
-      if (handoff) rows.push(kvRow(tr("自动交接"), "handoff", tr("{p1}% ≈ {p2}", { p1: String(Math.round(handoff.percent)), p2: compactSize(handoff.line) })));
+      if (handoff)
+        rows.push(
+          kvRow(
+            tr("自动交接"),
+            "handoff",
+            tr("{p1}% ≈ {p2}", { p1: String(Math.round(handoff.percent)), p2: compactSize(handoff.line) }),
+          ),
+        );
       return rows;
     };
 
@@ -397,7 +447,10 @@ export class ModelSheet {
       const switched = moved();
       if (switched) who.classList.add("draft");
       const fell = switched && !!startLevel && !!m.levels?.length && !m.levels.includes(startLevel);
-      who.title = [m.levels?.length ? m.levels.join(" / ") : tr("该模型固定档位"), fell ? tr("换模型时若当前档位不支持，会落到该模型的最高档") : ""]
+      who.title = [
+        m.levels?.length ? m.levels.join(" / ") : tr("该模型固定档位"),
+        fell ? tr("换模型时若当前档位不支持，会落到该模型的最高档") : "",
+      ]
         .filter(Boolean)
         .join(" · ");
       const seg = levelSeg(m);
@@ -421,30 +474,63 @@ export class ModelSheet {
         {
           label: tr("上下文"),
           value: `${u != null ? compactSize(u) : "–"} / ${win ? compactSize(win) : "–"}`,
-          sub: pct != null ? tr("已用 {p1}%", { p1: String(pct) }) : win ? tr("压缩后要等下一轮才有数") : tr("会话还没报出模型"),
+          sub:
+            pct != null
+              ? tr("已用 {p1}%", { p1: String(pct) })
+              : win
+                ? tr("压缩后要等下一轮才有数")
+                : tr("会话还没报出模型"),
         },
-        { label: tr("思考档位"), value: m?.levels?.length ? draftLevel : "—", sub: m?.levels?.length ? tr("{p1} 档可选", { p1: String(m.levels.length) }) : tr("固定档位") },
-        { label: tr("窗口"), value: m?.contextWindow ? compactSize(m.contextWindow) : "–", sub: [m ? modelMultiplier(m.name) : "", m?.provider].filter(Boolean).join(" · ") || "—" },
+        {
+          label: tr("思考档位"),
+          value: m?.levels?.length ? draftLevel : "—",
+          sub: m?.levels?.length ? tr("{p1} 档可选", { p1: String(m.levels.length) }) : tr("固定档位"),
+        },
+        {
+          label: tr("窗口"),
+          value: m?.contextWindow ? compactSize(m.contextWindow) : "–",
+          sub: [m ? modelMultiplier(m.name) : "", m?.provider].filter(Boolean).join(" · ") || "—",
+        },
       ]);
       out.push(cards);
       if (!pick && this.host.session && !this.host.session.owned) {
-        const notice = el("div", "takeover warn", tr("这个会话现在没有写入权，切不了模型。接管之后就正常了——终端里如果有 pi 在写同一个文件，先退出那边。"));
+        const notice = el(
+          "div",
+          "takeover warn",
+          tr("这个会话现在没有写入权，切不了模型。接管之后就正常了——终端里如果有 pi 在写同一个文件，先退出那边。"),
+        );
         notice.append(this.host.claimButton());
         out.push(notice);
       }
 
       if (this.host.models.length === 0) {
-        out.push(emptyState(this.host.modelsError ? tr("模型列表没读出来：{p1}。点这里重试。", { p1: this.host.modelsError }) : tr("正在读取模型列表…"), true));
+        out.push(
+          emptyState(
+            this.host.modelsError
+              ? tr("模型列表没读出来：{p1}。点这里重试。", { p1: this.host.modelsError })
+              : tr("正在读取模型列表…"),
+            true,
+          ),
+        );
         return out;
       }
 
-      const { pinned, recent } = groupModels(this.host.models, { id: startId, provider: startProviderId }, { mergedRecent: !!pick });
+      const { pinned, recent } = groupModels(
+        this.host.models,
+        { id: startId, provider: startProviderId },
+        { mergedRecent: !!pick },
+      );
       // 只换档位时草稿就是当前模型：再插一块「待切换」＝同一行画两遍。
-      if (dirty() && m && moved()) out.push(this.host.stSection(tr("待切换"), tr("确认后生效")), panel([flatRow(m)], ""));
+      if (dirty() && m && moved())
+        out.push(this.host.stSection(tr("待切换"), tr("确认后生效")), panel([flatRow(m)], ""));
       const current = [pinned ? flatRow(pinned) : null].filter((x): x is HTMLElement => !!x);
       out.push(this.host.stSection(tr("当前使用"), tr("1 个")), panel(current, tr("会话还没报出模型")));
       const rest = recent.filter((x) => !isStart(x) && !isDraft(x));
-      if (rest.length) out.push(this.host.stSection(tr("最近使用"), tr("{p1} 个", { p1: String(rest.length) })), panel(rest.map(flatRow), ""));
+      if (rest.length)
+        out.push(
+          this.host.stSection(tr("最近使用"), tr("{p1} 个", { p1: String(rest.length) })),
+          panel(rest.map(flatRow), ""),
+        );
       return out;
     };
 
@@ -453,11 +539,22 @@ export class ModelSheet {
       // 不按「草稿排第一」重排：点一行就把它提到最上面，看起来像「选择后自动跳到第一个」，鼠标底下的行都换了位。
       const list = this.host.models.filter((m) => matches(m, q));
       if (this.host.models.length === 0) {
-        return [emptyState(this.host.modelsError ? tr("模型列表没读出来：{p1}。点这里重试。", { p1: this.host.modelsError }) : tr("正在读取模型列表…"), true)];
+        return [
+          emptyState(
+            this.host.modelsError
+              ? tr("模型列表没读出来：{p1}。点这里重试。", { p1: this.host.modelsError })
+              : tr("正在读取模型列表…"),
+            true,
+          ),
+        ];
       }
       const out: HTMLElement[] = [];
       if (!pick && this.host.session && !this.host.session.owned) {
-        const notice = el("div", "takeover warn", tr("这个会话现在没有写入权，切不了模型。接管之后就正常了——终端里如果有 pi 在写同一个文件，先退出那边。"));
+        const notice = el(
+          "div",
+          "takeover warn",
+          tr("这个会话现在没有写入权，切不了模型。接管之后就正常了——终端里如果有 pi 在写同一个文件，先退出那边。"),
+        );
         notice.append(this.host.claimButton());
         out.push(notice);
       }
@@ -493,7 +590,13 @@ export class ModelSheet {
           head.append(
             el("span", "pm-group__chev", "▾"),
             el("span", "pm-group__label", provider),
-            el("span", "pm-group__meta", q ? tr("{p1} / {p2} 个", { p1: String(models.length), p2: String(total) }) : tr("{p1} 个", { p1: String(total) })),
+            el(
+              "span",
+              "pm-group__meta",
+              q
+                ? tr("{p1} / {p2} 个", { p1: String(models.length), p2: String(total) })
+                : tr("{p1} 个", { p1: String(total) }),
+            ),
           );
           head.onclick = () => {
             forceOpen.delete(provider);
@@ -502,7 +605,13 @@ export class ModelSheet {
           };
           out.push(head);
         }
-        if (open || !showHead) out.push(panel(models.map((m) => modelRow(m)), ""));
+        if (open || !showHead)
+          out.push(
+            panel(
+              models.map((m) => modelRow(m)),
+              "",
+            ),
+          );
       }
       return out;
     };
@@ -515,8 +624,16 @@ export class ModelSheet {
         // 空串不是来源：老桥 / 目录里没有这一行时显示「–」，别留一格空白（D454 评审意见 5）。
         kvRow(tr("来源"), "provider", m?.provider || startProviderId || "–"),
         kvRow(tr("上下文窗口"), "contextWindow", win ? `${compactSize(win)} tokens` : "–"),
-        kvRow(tr("已用上下文"), "used", u != null ? `${compactSize(u)}${win ? ` · ${Math.round((u / win) * 100)}%` : ""}` : "–"),
-        kvRow(tr("思考档位"), "thinking", startLevel ? `${startLevel}${m?.levels?.length ? ` · ${m.levels.join(" / ")}` : ""}` : "–"),
+        kvRow(
+          tr("已用上下文"),
+          "used",
+          u != null ? `${compactSize(u)}${win ? ` · ${Math.round((u / win) * 100)}%` : ""}` : "–",
+        ),
+        kvRow(
+          tr("思考档位"),
+          "thinking",
+          startLevel ? `${startLevel}${m?.levels?.length ? ` · ${m.levels.join(" / ")}` : ""}` : "–",
+        ),
         ...policyRows(),
       ];
       if (this.host.session?.cwd) rows.push(kvRow(tr("工作目录"), "cwd", this.host.session.cwd));
@@ -528,7 +645,14 @@ export class ModelSheet {
     const paint = (): void => {
       const m = draftInfo();
       title.textContent = shortModelName(m?.name ?? this.host.session?.modelName ?? draftModel ?? "") || tr("模型");
-      sub.textContent = [m?.provider, m ? modelMultiplier(m.name) : "", m?.id, m?.contextWindow ? tr("窗口 {p1}", { p1: compactSize(m.contextWindow) }) : ""].filter(Boolean).join(" · ");
+      sub.textContent = [
+        m?.provider,
+        m ? modelMultiplier(m.name) : "",
+        m?.id,
+        m?.contextWindow ? tr("窗口 {p1}", { p1: compactSize(m.contextWindow) }) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
       badges.replaceChildren(el("span", "st-badge", tr("{p1} 个模型", { p1: String(this.host.models.length) })));
       if (dirty()) badges.append(el("span", "st-badge warn", tr("未保存")));
 
@@ -568,8 +692,8 @@ export class ModelSheet {
         : !owned
           ? tr("这个会话没有写入权，先接管会话再切模型")
           : ch.length
-          ? tr("未保存：{p1}", { p1: ch.join(tr("，")) })
-          : tr("点一行选模型，点档位换思考；改了才出现取消 / 确认");
+            ? tr("未保存：{p1}", { p1: ch.join(tr("，")) })
+            : tr("点一行选模型，点档位换思考；改了才出现取消 / 确认");
       footHint.title = footHint.textContent;
 
       let body: HTMLElement[];

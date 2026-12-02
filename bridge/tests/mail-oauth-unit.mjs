@@ -28,7 +28,10 @@ function fakeFetcher(responses) {
     calls.push({ url: String(url), form });
     const next = responses.shift();
     if (!next) throw new Error(`unexpected fetch ${url}`);
-    return new Response(JSON.stringify(next.body), { status: next.status ?? 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(next.body), {
+      status: next.status ?? 200,
+      headers: { "content-type": "application/json" },
+    });
   };
   fetcher.calls = calls;
   return fetcher;
@@ -87,17 +90,28 @@ test("账号输入：oauth 必须带一串 GUID 客户端 ID", () => {
 });
 
 test("换应用 / 换租户：旧令牌作废；换密码保留授权码语义不变", () => {
-  const prev = mc.normalizeAccount({ address: "me@corp.com", preset: "m365", auth: "oauth", oauthClientId: GUID }).account;
+  const prev = mc.normalizeAccount({
+    address: "me@corp.com",
+    preset: "m365",
+    auth: "oauth",
+    oauthClientId: GUID,
+  }).account;
   prev.oauth.refreshToken = "R1";
   prev.oauth.accessToken = "A1";
-  const same = mc.normalizeAccount({ address: "me@corp.com", preset: "m365", auth: "oauth", oauthClientId: GUID }, prev).account;
+  const same = mc.normalizeAccount(
+    { address: "me@corp.com", preset: "m365", auth: "oauth", oauthClientId: GUID },
+    prev,
+  ).account;
   assert.equal(same.oauth.refreshToken, "R1", "同一个应用不该把令牌弄丢");
   const otherApp = mc.normalizeAccount(
     { address: "me@corp.com", preset: "m365", auth: "oauth", oauthClientId: "99999999-2222-3333-4444-555555555555" },
     prev,
   ).account;
   assert.equal(otherApp.oauth.refreshToken, "", "换应用必须清掉旧令牌");
-  const otherTenant = mc.normalizeAccount({ address: "me@corp.com", preset: "m365", auth: "oauth", oauthClientId: GUID, oauthTenant: "contoso.com" }, prev).account;
+  const otherTenant = mc.normalizeAccount(
+    { address: "me@corp.com", preset: "m365", auth: "oauth", oauthClientId: GUID, oauthTenant: "contoso.com" },
+    prev,
+  ).account;
   assert.equal(otherTenant.oauth.refreshToken, "", "换租户必须清掉旧令牌");
 });
 
@@ -109,7 +123,12 @@ test("页面拿到的账号：只给 hasToken，令牌不出现", () => {
   assert.equal(pub.hasSecret, false);
   assert.equal(pub.oauthClientId, GUID);
   assert.equal(pub.oauthTenant, "common");
-  mc.saveOAuthTokens(account.id, { accessToken: "ACCESS-SECRET", refreshToken: "REFRESH-SECRET", expiresAt: Date.now() + 3600_000, upn: "me@corp.com" });
+  mc.saveOAuthTokens(account.id, {
+    accessToken: "ACCESS-SECRET",
+    refreshToken: "REFRESH-SECRET",
+    expiresAt: Date.now() + 3600_000,
+    upn: "me@corp.com",
+  });
   const after = mc.publicAccount(mc.findAccount(mc.readMailConfig(), account.id));
   assert.equal(after.hasToken, true);
   assert.equal(after.oauthUpn, "me@corp.com");
@@ -136,7 +155,16 @@ test("刷新没回 refresh token 时沿用旧值；退出登录只清令牌", ()
 test("设备码登录：pending → done，令牌落盘、upn 从 id_token 里认", async () => {
   const account = seedOAuthAccount();
   const fetcher = fakeFetcher([
-    { body: { device_code: "DEV", user_code: "ABCD-EFGH", verification_uri: "https://microsoft.com/devicelogin", expires_in: 900, interval: 2, message: "打开网页输码" } },
+    {
+      body: {
+        device_code: "DEV",
+        user_code: "ABCD-EFGH",
+        verification_uri: "https://microsoft.com/devicelogin",
+        expires_in: 900,
+        interval: 2,
+        message: "打开网页输码",
+      },
+    },
     { body: { error: "authorization_pending" } },
     {
       body: {
@@ -180,7 +208,9 @@ test("设备码登录：pending → done，令牌落盘、upn 从 id_token 里�
 
 test("设备码过期与取消：都停掉这次登录", async () => {
   const account = seedOAuthAccount();
-  const fetcher = fakeFetcher([{ body: { device_code: "DEV", user_code: "X", verification_uri: "u", expires_in: 900, interval: 2 } }]);
+  const fetcher = fakeFetcher([
+    { body: { device_code: "DEV", user_code: "X", verification_uri: "u", expires_in: 900, interval: 2 } },
+  ]);
   await oa.startDeviceLogin(account.id, account.oauth, fetcher);
   oa.cancelDeviceLogin(account.id);
   assert.deepEqual(await oa.pollDeviceLogin(account.id, fetcher), { status: "expired" });
@@ -188,9 +218,15 @@ test("设备码过期与取消：都停掉这次登录", async () => {
 
 test("accessTokenFor：没有令牌 / 刷新被撤销都翻成 oauth-needed，能刷新就落盘", async () => {
   const account = seedOAuthAccount();
-  await assert.rejects(() => oa.accessTokenFor(account), (err) => err?.code === "oauth-needed");
+  await assert.rejects(
+    () => oa.accessTokenFor(account),
+    (err) => err?.code === "oauth-needed",
+  );
 
-  const withExpired = { ...account, oauth: { ...account.oauth, refreshToken: "OLD", accessToken: "OLD-AT", expiresAt: Date.now() - 1000 } };
+  const withExpired = {
+    ...account,
+    oauth: { ...account.oauth, refreshToken: "OLD", accessToken: "OLD-AT", expiresAt: Date.now() - 1000 },
+  };
   const ok = fakeFetcher([{ body: { access_token: "NEW-AT", refresh_token: "NEW-RT", expires_in: 3600 } }]);
   assert.equal(await oa.accessTokenFor(withExpired, ok), "NEW-AT");
   assert.match(ok.calls[0].form.grant_type, /refresh_token/);
@@ -198,8 +234,16 @@ test("accessTokenFor：没有令牌 / 刷新被撤销都翻成 oauth-needed，�
   assert.equal(stored.oauth.accessToken, "NEW-AT");
   assert.equal(stored.oauth.refreshToken, "NEW-RT");
 
-  const revoked = fakeFetcher([{ status: 400, body: { error: "invalid_grant", error_description: "AADSTS700082: The refresh token has expired." } }]);
-  await assert.rejects(() => oa.accessTokenFor(withExpired, revoked), (err) => err?.code === "oauth-needed");
+  const revoked = fakeFetcher([
+    {
+      status: 400,
+      body: { error: "invalid_grant", error_description: "AADSTS700082: The refresh token has expired." },
+    },
+  ]);
+  await assert.rejects(
+    () => oa.accessTokenFor(withExpired, revoked),
+    (err) => err?.code === "oauth-needed",
+  );
 
   const notExpired = { ...withExpired, oauth: { ...withExpired.oauth, expiresAt: Date.now() + 3600_000 } };
   assert.equal(await oa.accessTokenFor(notExpired, fakeFetcher([])), "OLD-AT", "没过期不该打网络");
@@ -207,22 +251,37 @@ test("accessTokenFor：没有令牌 / 刷新被撤销都翻成 oauth-needed，�
 
 test("令牌端点错误翻译：客户端 ID 不对 / 没同意 / 权限被拒", async () => {
   const account = seedOAuthAccount();
-  const badClient = fakeFetcher([{ status: 400, body: { error: "invalid_client", error_description: "AADSTS700016: Application not found." } }]);
-  await assert.rejects(() => oa.startDeviceLogin(account.id, account.oauth, badClient), (err) => {
-    assert.equal(err.code, "oauth");
-    assert.match(err.hint ?? "", /客户端 ID|租户/);
-    return true;
-  });
-  const noConsent = fakeFetcher([{ status: 400, body: { error: "invalid_grant", error_description: "AADSTS65001: consent required" } }]);
-  await assert.rejects(() => oa.startDeviceLogin(account.id, account.oauth, noConsent), (err) => {
-    assert.match(err.hint ?? "", /同意/);
-    return true;
-  });
-  const badScope = fakeFetcher([{ status: 400, body: { error: "invalid_scope", error_description: "AADSTS70011: bad scope" } }]);
-  await assert.rejects(() => oa.startDeviceLogin(account.id, account.oauth, badScope), (err) => {
-    assert.match(err.hint ?? "", /权限/);
-    return true;
-  });
+  const badClient = fakeFetcher([
+    { status: 400, body: { error: "invalid_client", error_description: "AADSTS700016: Application not found." } },
+  ]);
+  await assert.rejects(
+    () => oa.startDeviceLogin(account.id, account.oauth, badClient),
+    (err) => {
+      assert.equal(err.code, "oauth");
+      assert.match(err.hint ?? "", /客户端 ID|租户/);
+      return true;
+    },
+  );
+  const noConsent = fakeFetcher([
+    { status: 400, body: { error: "invalid_grant", error_description: "AADSTS65001: consent required" } },
+  ]);
+  await assert.rejects(
+    () => oa.startDeviceLogin(account.id, account.oauth, noConsent),
+    (err) => {
+      assert.match(err.hint ?? "", /同意/);
+      return true;
+    },
+  );
+  const badScope = fakeFetcher([
+    { status: 400, body: { error: "invalid_scope", error_description: "AADSTS70011: bad scope" } },
+  ]);
+  await assert.rejects(
+    () => oa.startDeviceLogin(account.id, account.oauth, badScope),
+    (err) => {
+      assert.match(err.hint ?? "", /权限/);
+      return true;
+    },
+  );
 });
 
 test("失败分类：刷新失效 / 应用不对 / 没同意 / 权限不对各走各的下一步", () => {

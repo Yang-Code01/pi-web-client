@@ -72,7 +72,12 @@ export class NewSessionSheet {
     localStorage.setItem("pi.recentCwds", JSON.stringify([cwd, ...recent].slice(0, 12)));
     this.host.act(() => {
       onSent();
-      this.host.send({ type: "create", cwd, ...(name ? { name } : {}), ...(options && Object.keys(options).length ? { options } : {}) });
+      this.host.send({
+        type: "create",
+        cwd,
+        ...(name ? { name } : {}),
+        ...(options && Object.keys(options).length ? { options } : {}),
+      });
     });
   }
 
@@ -93,10 +98,18 @@ export class NewSessionSheet {
     };
     const model = el("select", "ns-input") as HTMLSelectElement;
     model.append(new Option(tr("（用默认模型）"), ""));
-    appendModelOptions(model, this.host.models, undefined, (m) => shortModelName(m.name), tr("当前使用"), tr("最近使用"));
+    appendModelOptions(
+      model,
+      this.host.models,
+      undefined,
+      (m) => shortModelName(m.name),
+      tr("当前使用"),
+      tr("最近使用"),
+    );
     field(tr("模型 --model"), model);
     const thinking = el("select", "ns-input") as HTMLSelectElement;
-    for (const lv of ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"]) thinking.append(new Option(lv || tr("（默认）"), lv));
+    for (const lv of ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"])
+      thinking.append(new Option(lv || tr("（默认）"), lv));
     field(tr("思考 --thinking"), thinking);
     const tools = el("input", "ns-input mono") as HTMLInputElement;
     tools.placeholder = tr("例如 read,grep,find,ls 或 +codemode,-write");
@@ -135,10 +148,19 @@ export class NewSessionSheet {
       if (model.value) out.model = model.value;
       if (thinking.value) out.thinking = thinking.value;
       if (tools.value.trim()) out.tools = tools.value.trim();
-      if (ext.value.trim()) out.extensions = ext.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-      if (skills.value.trim()) out.skills = skills.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      if (ext.value.trim())
+        out.extensions = ext.value
+          .split(/\r?\n/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+      if (skills.value.trim())
+        out.skills = skills.value
+          .split(/\r?\n/)
+          .map((x) => x.trim())
+          .filter(Boolean);
       if (prompt.value.trim()) out.appendSystemPrompt = prompt.value.trim();
-      for (const cb of flags.querySelectorAll<HTMLInputElement>("input[type=checkbox]")) if (cb.checked && cb.dataset.key) out[cb.dataset.key] = true;
+      for (const cb of flags.querySelectorAll<HTMLInputElement>("input[type=checkbox]"))
+        if (cb.checked && cb.dataset.key) out[cb.dataset.key] = true;
       return out;
     };
     return { node: box, read };
@@ -193,10 +215,13 @@ export class NewSessionSheet {
 
     let current = cleanDirPath(preset?.cwd?.trim() || this.defaultCwd());
     let picker: DirPicker | null = null;
-    const sameDir = (a: string, b: string): boolean => a !== "" && b !== "" && cleanDirPath(a).toLowerCase() === cleanDirPath(b).toLowerCase();
+    const sameDir = (a: string, b: string): boolean =>
+      a !== "" && b !== "" && cleanDirPath(a).toLowerCase() === cleanDirPath(b).toLowerCase();
     /** 这个目录下已经开着的会话（归档的不算：它们不是「打开」的候选）。 */
     const sessionsHere = (): SessionState[] =>
-      current ? this.host.sessions.filter((s) => !this.host.manage.archived.includes(s.id) && sameDir(s.cwd ?? "", current)) : [];
+      current
+        ? this.host.sessions.filter((s) => !this.host.manage.archived.includes(s.id) && sameDir(s.cwd ?? "", current))
+        : [];
 
     // 左栏：已经在列表里的工作区（手动组不算）+「用这个目录新建工作区」+ 最近用过的目录。
     const sideRows: { key: string; node: HTMLButtonElement; here: boolean }[] = [];
@@ -231,7 +256,8 @@ export class NewSessionSheet {
     recentTitle.hidden = true;
     sideScroll.append(recentTitle, recentPicks);
     /** 手动组不进这一栏：它们不是「按目录」的，点了也对不上一个路径。 */
-    const pickGroups = () => buildTree(this.host.sessions, this.host.manage, this.host.workspaces, "").groups.filter((group) => !group.manual);
+    const pickGroups = () =>
+      buildTree(this.host.sessions, this.host.manage, this.host.workspaces, "").groups.filter((group) => !group.manual);
     // #499：新建工作区的入口就摆在组行下面 —— 用户在弹层里挑到一个新目录，不必先关掉弹层去建组。
     const wsAdd = el("button", "model-row ws-new-add") as HTMLButtonElement;
     wsAdd.type = "button";
@@ -259,7 +285,10 @@ export class NewSessionSheet {
     /** 「最近」：先用过又没进上面那组的目录，再按会话更新时间补，最长 6 条。 */
     const paintRecent = (): void => {
       const recentDirs: string[] = [];
-      for (const dir of [...this.recentCwds(), ...[...this.host.sessions].sort((a, b) => b.updatedAt - a.updatedAt).map((s) => s.cwd)]) {
+      for (const dir of [
+        ...this.recentCwds(),
+        ...[...this.host.sessions].sort((a, b) => b.updatedAt - a.updatedAt).map((s) => s.cwd),
+      ]) {
         const abs = cleanDirPath(dir ?? "");
         if (!abs || recentDirs.some((d) => sameDir(d, abs))) continue;
         recentDirs.push(abs);
@@ -441,7 +470,9 @@ export class NewSessionSheet {
         return;
       }
       // 多个：把左栏滚到那一组，让用户自己挑（和「新建工作区 → 带你过去」同一个出口）。
-      const group = buildTree(this.host.sessions, this.host.manage, this.host.workspaces, "").groups.find((g) => !g.manual && sameDir(g.key, current));
+      const group = buildTree(this.host.sessions, this.host.manage, this.host.workspaces, "").groups.find(
+        (g) => !g.manual && sameDir(g.key, current),
+      );
       if (group) this.host.switchToWsGroup(group.id);
       else this.host.flashToast(tr("这个目录有 {p1} 个会话，在左栏里挑一个", { p1: String(here.length) }), false, 4000);
     };

@@ -82,7 +82,9 @@ function rowXml(row: Row): string {
   const attrs = row.attrs.trim();
   const cells = [...row.cells.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([c, cell]) => (cell.inner ? `<c r="${ref(c, row.r)}"${cell.attrs}>${cell.inner}</c>` : `<c r="${ref(c, row.r)}"${cell.attrs}/>`))
+    .map(([c, cell]) =>
+      cell.inner ? `<c r="${ref(c, row.r)}"${cell.attrs}>${cell.inner}</c>` : `<c r="${ref(c, row.r)}"${cell.attrs}/>`,
+    )
     .join("");
   return `<row ${attrs ? `${attrs} ` : ""}r="${row.r + 1}"${cells ? `>${cells}</row>` : "/>"}`;
 }
@@ -123,7 +125,12 @@ function mergeXml(list: [number, number, number, number][]): string {
 }
 
 /** 合并区跟着行列平移：整段在下面/右边就平移，跨边界就夹住，落在删除区里就丢掉。 */
-function shiftMerges(list: [number, number, number, number][], axis: "r" | "c", at: number, delta: number): [number, number, number, number][] {
+function shiftMerges(
+  list: [number, number, number, number][],
+  axis: "r" | "c",
+  at: number,
+  delta: number,
+): [number, number, number, number][] {
   const i0 = axis === "r" ? 0 : 1;
   const i1 = axis === "r" ? 2 : 3;
   const out: [number, number, number, number][] = [];
@@ -195,7 +202,12 @@ function sharedStrings(files: Record<string, Uint8Array>): string[] {
   if (!raw) return [];
   const xml = utf8.decode(raw);
   return [...xml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) =>
-    [...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((x) => x[1]).join("").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
+    [...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)]
+      .map((x) => x[1])
+      .join("")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&"),
   );
 }
 
@@ -302,7 +314,9 @@ function setRowHeight(xml: string, r: number, pt: number): string {
     hit = true;
     let a = ` ${attrs.trim()}`;
     a = /\bht="[^"]*"/.test(a) ? a.replace(/\bht="[^"]*"/, `ht="${ht}"`) : `${a} ht="${ht}"`;
-    a = /\bcustomHeight="[^"]*"/.test(a) ? a.replace(/\bcustomHeight="[^"]*"/, `customHeight="1"`) : `${a} customHeight="1"`;
+    a = /\bcustomHeight="[^"]*"/.test(a)
+      ? a.replace(/\bcustomHeight="[^"]*"/, `customHeight="1"`)
+      : `${a} customHeight="1"`;
     return `<row${a}>`;
   });
   if (hit) return out;
@@ -345,9 +359,16 @@ export function applyStruct(xml: string, op: StructOp, sst: string[] = []): stri
   const merges = parseMerges(xml);
 
   if (op.t === "merge") {
-    const box: [number, number, number, number] = [Math.min(op.r1, op.r2), Math.min(op.c1, op.c2), Math.max(op.r1, op.r2), Math.max(op.c1, op.c2)];
+    const box: [number, number, number, number] = [
+      Math.min(op.r1, op.r2),
+      Math.min(op.c1, op.c2),
+      Math.max(op.r1, op.r2),
+      Math.max(op.c1, op.c2),
+    ];
     if (box[0] === box[2] && box[1] === box[3]) return xml;
-    merges.list = merges.list.filter((m) => !(m[0] === box[0] && m[1] === box[1] && m[2] === box[2] && m[3] === box[3]));
+    merges.list = merges.list.filter(
+      (m) => !(m[0] === box[0] && m[1] === box[1] && m[2] === box[2] && m[3] === box[3]),
+    );
     // 和已有合并区重叠的先拆掉，Excel 也不允许重叠。
     merges.list = merges.list.filter((m) => m[2] < box[0] || m[0] > box[2] || m[3] < box[1] || m[1] > box[3]);
     merges.list.push(box);
@@ -410,7 +431,9 @@ export function applyStruct(xml: string, op: StructOp, sst: string[] = []): stri
       const cell = row.cells.get(op.c);
       const text = cell ? String(cellValue(cell, sst) ?? "").trim() : "";
       const hit = want === null || text === want;
-      row.attrs = hit ? row.attrs.replace(/\s+hidden="[^"]*"/g, "").replace(/\s+hidden='[^']*'/g, "") : setAttr(row.attrs, "hidden", "1");
+      row.attrs = hit
+        ? row.attrs.replace(/\s+hidden="[^"]*"/g, "").replace(/\s+hidden='[^']*'/g, "")
+        : setAttr(row.attrs, "hidden", "1");
     }
     return replaceAutoFilter(replaceSheetData(xml, rows), op);
   }
@@ -470,8 +493,10 @@ export interface StructResult {
 export async function saveStruct(abs: string, sheet: string, op: StructOp, expectMtime: number): Promise<StructResult> {
   const st = await fs.promises.stat(abs);
   if (!st.isFile()) throw Object.assign(new Error("不是文件"), { code: "sheet_write" });
-  if (Math.abs(st.mtimeMs - expectMtime) > 1) throw Object.assign(new Error("文件已被别的程序改过，重新打开再编辑"), { code: "sheet_stale" });
-  if (st.size > MAX_EDIT_BYTES) throw Object.assign(new Error("文件太大，编辑请用本机程序打开"), { code: "sheet_too_big" });
+  if (Math.abs(st.mtimeMs - expectMtime) > 1)
+    throw Object.assign(new Error("文件已被别的程序改过，重新打开再编辑"), { code: "sheet_stale" });
+  if (st.size > MAX_EDIT_BYTES)
+    throw Object.assign(new Error("文件太大，编辑请用本机程序打开"), { code: "sheet_too_big" });
   const buf = new Uint8Array(await fs.promises.readFile(abs));
   const dir = zipIndex(buf);
   if (!dir) throw Object.assign(new Error("这个文件不是 xlsx 包"), { code: "sheet_unsupported" });

@@ -57,13 +57,73 @@ let loginCount = 0;
 let kicked = false;
 
 const ROWS = [
-  { user_id: 1001, name: "张三", work_no: "TS0001", day: "2026-11-13(五)", day_type: 0, start: "09:05", end: "18:31", ov: 0, code: "0", c_hours: 0, t_hours: 0 },
-  { user_id: 1001, name: "张三", work_no: "TS0001", day: "2026-11-16(一)", day_type: 0, start: "09:12", end: null, ov: 0, code: "0", c_hours: 0, t_hours: 0 },
-  { user_id: 1001, name: "张三", work_no: "TS0001", day: "2026-11-14(六)", day_type: 1, start: "10:00", end: "15:00", ov: 5, code: "0", c_hours: 0, t_hours: 0 },
+  {
+    user_id: 1001,
+    name: "张三",
+    work_no: "TS0001",
+    day: "2026-11-13(五)",
+    day_type: 0,
+    start: "09:05",
+    end: "18:31",
+    ov: 0,
+    code: "0",
+    c_hours: 0,
+    t_hours: 0,
+  },
+  {
+    user_id: 1001,
+    name: "张三",
+    work_no: "TS0001",
+    day: "2026-11-16(一)",
+    day_type: 0,
+    start: "09:12",
+    end: null,
+    ov: 0,
+    code: "0",
+    c_hours: 0,
+    t_hours: 0,
+  },
+  {
+    user_id: 1001,
+    name: "张三",
+    work_no: "TS0001",
+    day: "2026-11-14(六)",
+    day_type: 1,
+    start: "10:00",
+    end: "15:00",
+    ov: 5,
+    code: "0",
+    c_hours: 0,
+    t_hours: 0,
+  },
   // 整天调休，完全没打卡：OA 里就是 code=申请单号 + c_hours=8 + start/end 为空。
-  { user_id: 1001, name: "张三", work_no: "TS0001", day: "2026-11-10(一)", day_type: 0, start: null, end: null, ov: 0, code: "109603", c_hours: 8, t_hours: 0 },
+  {
+    user_id: 1001,
+    name: "张三",
+    work_no: "TS0001",
+    day: "2026-11-10(一)",
+    day_type: 0,
+    start: null,
+    end: null,
+    ov: 0,
+    code: "109603",
+    c_hours: 8,
+    t_hours: 0,
+  },
   // 假日（day_type 2）：没打卡也不该记缺卡。
-  { user_id: 1001, name: "张三", work_no: "TS0001", day: "2026-11-11(三)", day_type: 2, start: null, end: null, ov: 0, code: "0", c_hours: 0, t_hours: 0 },
+  {
+    user_id: 1001,
+    name: "张三",
+    work_no: "TS0001",
+    day: "2026-11-11(三)",
+    day_type: 2,
+    start: null,
+    end: null,
+    ov: 0,
+    code: "0",
+    c_hours: 0,
+    t_hours: 0,
+  },
 ];
 
 const oa = http.createServer((req, res) => {
@@ -102,7 +162,18 @@ const oa = http.createServer((req, res) => {
       if (recordsMode === "other") {
         return send(200, {
           status: "OK",
-          data_list: [{ user_id: 9999, name: "旁人", work_no: "TS00019", day: "2026-11-12(四)", day_type: 0, start: "09:00", end: "18:00", ov: 0 }],
+          data_list: [
+            {
+              user_id: 9999,
+              name: "旁人",
+              work_no: "TS00019",
+              day: "2026-11-12(四)",
+              day_type: 0,
+              start: "09:00",
+              end: "18:00",
+              ov: 0,
+            },
+          ],
           max_day: "2026-11-12",
         });
       }
@@ -138,9 +209,33 @@ const oa = http.createServer((req, res) => {
         ],
         workflow_list: {
           900001: [
-            { workflow_index: 0, workflow_role_name: "申请人", workflow_result: 1, handle_user_id: 1001, handle_user_name: "张三", update_time: "", workflow_user_name: "张三-TS0001" },
-            { workflow_index: 1, workflow_role_name: "项目负责人", workflow_result: 0, handle_user_id: null, handle_user_name: null, update_time: "", workflow_user_name: "李四-TS0002" },
-            { workflow_index: 2, workflow_role_name: "部门负责人", workflow_result: 0, handle_user_id: null, handle_user_name: null, update_time: "", workflow_user_name: "王五-TS0003,赵六-TS0004" },
+            {
+              workflow_index: 0,
+              workflow_role_name: "申请人",
+              workflow_result: 1,
+              handle_user_id: 1001,
+              handle_user_name: "张三",
+              update_time: "",
+              workflow_user_name: "张三-TS0001",
+            },
+            {
+              workflow_index: 1,
+              workflow_role_name: "项目负责人",
+              workflow_result: 0,
+              handle_user_id: null,
+              handle_user_name: null,
+              update_time: "",
+              workflow_user_name: "李四-TS0002",
+            },
+            {
+              workflow_index: 2,
+              workflow_role_name: "部门负责人",
+              workflow_result: 0,
+              handle_user_id: null,
+              handle_user_name: null,
+              update_time: "",
+              workflow_user_name: "王五-TS0003,赵六-TS0004",
+            },
           ],
         },
         overtime_reason: ["进度延迟", "追加作业"],
@@ -190,16 +285,32 @@ const oa = http.createServer((req, res) => {
         status: "OK",
         apply_list: [
           {
-            code: 118304, user_id: 1001, name: "张三-TS0001", agent_user_id: 0, agent_name: 0,
-            start_time: "2026-11-23T09:00:00", end_time: "2026-11-24T18:00:00",
-            normal_hours: 0, compensatory_hours: 16, sick_hours: 0, other_apply_type: "0", other_days: 0,
-            reason: "回老家", workflow_result: 0, reject_reason: null,
+            code: 118304,
+            user_id: 1001,
+            name: "张三-TS0001",
+            agent_user_id: 0,
+            agent_name: 0,
+            start_time: "2026-11-23T09:00:00",
+            end_time: "2026-11-24T18:00:00",
+            normal_hours: 0,
+            compensatory_hours: 16,
+            sick_hours: 0,
+            other_apply_type: "0",
+            other_days: 0,
+            reason: "回老家",
+            workflow_result: 0,
+            reject_reason: null,
           },
         ],
         workflow_list: {
           118304: [
             { workflow_index: 0, workflow_role_name: "申请人", workflow_result: 1, handle_user_name: "张三-TS0001" },
-            { workflow_index: 1, workflow_role_name: "项目负责人", workflow_result: 0, workflow_user_name: "李四-TS0002" },
+            {
+              workflow_index: 1,
+              workflow_role_name: "项目负责人",
+              workflow_result: 0,
+              workflow_user_name: "李四-TS0002",
+            },
           ],
         },
         special_workflow_1: "",
@@ -217,7 +328,12 @@ const oa = http.createServer((req, res) => {
           ],
           recently_team_leader: [{ user_id: 2001, name: "李四-TS0002", depart_id: 1 }],
           user_depart_leader_inf: [
-            { user_depart_leader_user_id: 3001, user_depart_leader_work_no: "TS0003", user_depart_leader_name: "王五-TS0003", user_depart_leader_depart_id: 1 },
+            {
+              user_depart_leader_user_id: 3001,
+              user_depart_leader_work_no: "TS0003",
+              user_depart_leader_name: "王五-TS0003",
+              user_depart_leader_depart_id: 1,
+            },
           ],
           compensatory_time: [{ compensatory_time: 57 }],
           day_type: [
@@ -299,7 +415,10 @@ test("配地址：只收完整的 http(s)，不收带账号密码的", async () 
   assert.equal(bad.status, 400);
   assert.equal(bad.json.code, "bad_api_base");
 
-  const withCreds = await call("PUT", "/api/attendance/config", { apiBase: "http://u:p@127.0.0.1:1", account: "TS0001" });
+  const withCreds = await call("PUT", "/api/attendance/config", {
+    apiBase: "http://u:p@127.0.0.1:1",
+    account: "TS0001",
+  });
   assert.equal(withCreds.status, 400);
   assert.equal(withCreds.json.code, "bad_api_base");
 
@@ -572,7 +691,11 @@ test("加班提交：审批人两种形状都认，别再把 [object Object] 解
 });
 
 test("加班提交：本地校验挡在手边", async () => {
-  const order = await call("POST", "/api/attendance/overtime", { ...draft, endTime: "2026-11-18T17:00", confirm: true });
+  const order = await call("POST", "/api/attendance/overtime", {
+    ...draft,
+    endTime: "2026-11-18T17:00",
+    confirm: true,
+  });
   assert.equal(order.status, 400);
   assert.equal(order.json.code, "time_order");
 
@@ -580,11 +703,19 @@ test("加班提交：本地校验挡在手边", async () => {
   assert.equal(noReason.status, 400);
   assert.equal(noReason.json.code, "reason_type_missing");
 
-  const noProject = await call("POST", "/api/attendance/overtime", { ...draft, reason: { ...draft.reason, project: "" }, confirm: true });
+  const noProject = await call("POST", "/api/attendance/overtime", {
+    ...draft,
+    reason: { ...draft.reason, project: "" },
+    confirm: true,
+  });
   assert.equal(noProject.status, 400);
   assert.equal(noProject.json.code, "project_missing");
 
-  const noDetail = await call("POST", "/api/attendance/overtime", { ...draft, reason: { ...draft.reason, detail: " " }, confirm: true });
+  const noDetail = await call("POST", "/api/attendance/overtime", {
+    ...draft,
+    reason: { ...draft.reason, detail: " " },
+    confirm: true,
+  });
   assert.equal(noDetail.status, 400);
   assert.equal(noDetail.json.code, "detail_missing");
 
@@ -621,13 +752,23 @@ test("加班提交：十分钟内同样的内容挡住第二次", async () => {
 });
 
 test("加班提交：内容变一点就不算重复", async () => {
-  const res = await call("POST", "/api/attendance/overtime", { ...draft, endTime: "2026-11-18T21:00", hours: 3, confirm: true });
+  const res = await call("POST", "/api/attendance/overtime", {
+    ...draft,
+    endTime: "2026-11-18T21:00",
+    hours: 3,
+    confirm: true,
+  });
   assert.equal(res.status, 200);
 });
 
 test("加班提交：上游 NG 回 502，不当成功", async () => {
   writeMode = "ng";
-  const res = await call("POST", "/api/attendance/overtime", { ...draft, startTime: "2026-11-19T18:00", endTime: "2026-11-19T20:00", confirm: true });
+  const res = await call("POST", "/api/attendance/overtime", {
+    ...draft,
+    startTime: "2026-11-19T18:00",
+    endTime: "2026-11-19T20:00",
+    confirm: true,
+  });
   assert.equal(res.status, 502);
   assert.equal(res.json.code, "rejected");
   assert.match(res.json.error, /申请人不能是自己/);
@@ -658,7 +799,10 @@ test("请假申请：一览、类型、审批人、调休余额都到齐，进�
   assert.equal(res.status, 200);
   assert.equal(res.json.applyList.length, 1);
   assert.equal(res.json.applyList[0].leaveType, "调休");
-  assert.deepEqual(res.json.candidates.map((p) => p.userId), [2001, 2002]);
+  assert.deepEqual(
+    res.json.candidates.map((p) => p.userId),
+    [2001, 2002],
+  );
   assert.deepEqual(res.json.defaultL1, [{ userId: 2001, name: "李四", workNo: "TS0002" }]);
   assert.deepEqual(res.json.fixedL2, [{ userId: 3001, name: "王五", workNo: "TS0003" }]);
   assert.equal(res.json.compensatory, 57);
@@ -742,7 +886,10 @@ test("请假撤回：先要确认，确认后带上类型发给上游", async ()
   const first = await call("POST", "/api/attendance/leave/cancel?code=118304&type=" + encodeURIComponent("调休"));
   assert.deepEqual(first.json, { needConfirm: true, code: "118304" });
   assert.equal(seenLeaveCancel, null);
-  const ok = await call("POST", "/api/attendance/leave/cancel?code=118304&confirm=1&type=" + encodeURIComponent("调休"));
+  const ok = await call(
+    "POST",
+    "/api/attendance/leave/cancel?code=118304&confirm=1&type=" + encodeURIComponent("调休"),
+  );
   assert.deepEqual(ok.json, { ok: true });
   assert.deepEqual(seenLeaveCancel.body, { code: 118304, leave_type: "调休" });
 });
@@ -843,7 +990,12 @@ test("提醒：开着却不选星期，存不进去", async () => {
 });
 
 test("提醒：存下来能读回来，时间会被规范化", async () => {
-  const out = await call("PUT", "/api/attendance/reminder", { enabled: true, days: [5, 5, 1], time: "9:05", text: "  交加班  " });
+  const out = await call("PUT", "/api/attendance/reminder", {
+    enabled: true,
+    days: [5, 5, 1],
+    time: "9:05",
+    text: "  交加班  ",
+  });
   assert.equal(out.status, 200);
   assert.deepEqual(out.json.rule, { enabled: true, days: [1, 5], time: "09:05", text: "交加班" });
   const back = await call("GET", "/api/attendance/reminder");
@@ -866,7 +1018,12 @@ test("提醒：定时器到点只发一次，重启也不补第二遍", async ()
   const { startReminderLoop } = await import("../src/attendance-reminder.ts");
   const today = new Date();
   const weekday = today.getDay() === 0 ? 7 : today.getDay();
-  const put = await call("PUT", "/api/attendance/reminder", { enabled: true, days: [weekday], time: "00:00", text: "该交加班了" });
+  const put = await call("PUT", "/api/attendance/reminder", {
+    enabled: true,
+    days: [weekday],
+    time: "00:00",
+    text: "该交加班了",
+  });
   assert.equal(put.status, 200);
 
   const pushes = [];
@@ -907,7 +1064,12 @@ test("提醒：定时器到点只发一次，重启也不补第二遍", async ()
   assert.equal(rec.json.lastSent, 1);
 
   // 把时间挪一挪，当天的「已发过」就该让开。
-  const moved = await call("PUT", "/api/attendance/reminder", { enabled: true, days: [weekday], time: "23:59", text: "该交加班了" });
+  const moved = await call("PUT", "/api/attendance/reminder", {
+    enabled: true,
+    days: [weekday],
+    time: "23:59",
+    text: "该交加班了",
+  });
   assert.equal(moved.json.lastFiredDate, "");
 });
 

@@ -91,7 +91,11 @@ try {
   const first = await push("prisma 迁移失败", 'exit 1：relation "users" already exists');
   check("/api/notify 带 token → 200", first.ok, String(first.status));
   const view1 = await (await fetch(`${BASE}/api/reminders`, { headers: { cookie } })).json();
-  check("GET /api/reminders 返回一条在等的", view1.items?.length === 1 && view1.items[0].state === "waiting", JSON.stringify(view1.items?.[0]?.state));
+  check(
+    "GET /api/reminders 返回一条在等的",
+    view1.items?.length === 1 && view1.items[0].state === "waiting",
+    JSON.stringify(view1.items?.[0]?.state),
+  );
   check("角标 = 1", view1.badge === 1, String(view1.badge));
 
   // ---------------------------------------------------------------- 浏览器
@@ -111,7 +115,10 @@ try {
 
   /* 角标：连上之后自动取一次，不用点任何东西 */
   await page.waitForSelector(".remind-bell:not([hidden])", { timeout: 8000 }).catch(() => {});
-  const badge = await page.locator(".remind-bell-count").textContent().catch(() => null);
+  const badge = await page
+    .locator(".remind-bell-count")
+    .textContent()
+    .catch(() => null);
   check("★ 行右端出现角标，数字 1", badge === "1", String(badge));
   check("非阻塞的提醒不弹吐司", (await page.locator(".remind-toast").count()) === 0);
   await shot("badge");
@@ -123,7 +130,9 @@ try {
   /* 再塞两条，看角标涨、清单跟上 */
   await push("定时任务跑完", "nightly-report · 2 分 10 秒", "cron");
   await push("npm run build 失败", "tsc: 3 errors", "构建");
-  await page.waitForFunction(() => document.querySelector(".remind-bell-count")?.textContent === "3", null, { timeout: 5000 }).catch(() => {});
+  await page
+    .waitForFunction(() => document.querySelector(".remind-bell-count")?.textContent === "3", null, { timeout: 5000 })
+    .catch(() => {});
   check("新提醒实时涨到 3", (await page.locator(".remind-bell-count").textContent()) === "3");
 
   /* 两种读法 */
@@ -139,7 +148,9 @@ try {
 
   /* 点一条 = 已读（非阻塞就那么离开「在等」） */
   await page.click(".remind-pop .remind-row");
-  await page.waitForFunction(() => document.querySelector(".remind-bell-count")?.textContent === "2", null, { timeout: 5000 }).catch(() => {});
+  await page
+    .waitForFunction(() => document.querySelector(".remind-bell-count")?.textContent === "2", null, { timeout: 5000 })
+    .catch(() => {});
   check("点开一条非阻塞 → 已读，角标 3 → 2", (await page.locator(".remind-bell-count").textContent()) === "2");
   check("已读的留在清单里（灰着）", (await page.locator(".remind-pop .remind-row.settled").count()) === 1);
 

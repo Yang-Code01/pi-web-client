@@ -132,7 +132,11 @@ check("启动时刻比日志回填弱：中途装记录器不把上班时间推�
 check("取最早的真实解锁：日志比记录器事件早就用日志，来源记 log（D334）", () => {
   const now = at(2026, 3, 10, 20);
   const days = summarizeDays(
-    [ev(at(2026, 3, 10, 7), "unlock", "log"), ev(at(2026, 3, 10, 8), "unlock", "event"), ev(at(2026, 3, 10, 18), "lock")],
+    [
+      ev(at(2026, 3, 10, 7), "unlock", "log"),
+      ev(at(2026, 3, 10, 8), "unlock", "event"),
+      ev(at(2026, 3, 10, 18), "lock"),
+    ],
     ALL_DAYS,
     now,
   );
@@ -173,7 +177,11 @@ check("往日最后一条是解锁：下班算到那次解锁并标推算，不�
 
 check("记录器启动不算解锁次数（D334）", () => {
   const now = at(2026, 3, 10, 12);
-  const days = summarizeDays([ev(at(2026, 3, 10, 9), "unlock", "log"), ev(at(2026, 3, 10, 10), "unlock", "start")], ALL_DAYS, now);
+  const days = summarizeDays(
+    [ev(at(2026, 3, 10, 9), "unlock", "log"), ev(at(2026, 3, 10, 10), "unlock", "start")],
+    ALL_DAYS,
+    now,
+  );
   assert.equal(days[0].unlocks, 1);
   assert.equal(days[0].ongoing, true);
 });
@@ -224,7 +232,11 @@ check("过一天只有解锁、没锁屏（日志回填）：下班是推的，�
   assert.equal(day.workedMs, 9 * HOUR);
   assert.equal(day.endInferred, true, "缺锁屏事件时要在页面上标「推算」");
   // 有锁屏事件的日期不能标推算
-  const withLock = summarizeDays([ev(at(2026, 3, 10, 9), "unlock"), ev(at(2026, 3, 10, 18), "lock")], ALL_DAYS, at(2026, 3, 12, 12))[0];
+  const withLock = summarizeDays(
+    [ev(at(2026, 3, 10, 9), "unlock"), ev(at(2026, 3, 10, 18), "lock")],
+    ALL_DAYS,
+    at(2026, 3, 12, 12),
+  )[0];
   assert.equal(withLock.endInferred, false);
   // 今天的「已工作」算到 now，不属于推算
   const today = summarizeDays([ev(at(2026, 3, 12, 9), "unlock")], ALL_DAYS, now)[0];
@@ -384,7 +396,7 @@ check("parseRegQueryValue：从 reg query 的输出里取出我们那个值", ()
   const out = [
     "",
     "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-    "    OneDrive                REG_SZ    \"C:\\Users\\me\\OneDrive.exe\" /background",
+    '    OneDrive                REG_SZ    "C:\\Users\\me\\OneDrive.exe" /background',
     '    pi-web-client-workclock    REG_SZ    powershell.exe -NoProfile -File "C:\\a b\\x.ps1" -Dir "C:\\c d"',
     "",
   ].join("\r\n");

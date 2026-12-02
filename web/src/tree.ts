@@ -116,7 +116,9 @@ export function wsColor(id: string): string {
 
 /** 归一化：反斜杠转正斜杠、折叠重复斜杠、去尾斜杠；显示用，保留大小写。 */
 function normalizePath(value: unknown): string {
-  let s = String(value ?? "").trim().replace(/\\/g, "/");
+  let s = String(value ?? "")
+    .trim()
+    .replace(/\\/g, "/");
   if (!s) return "";
   s = s.replace(/\/{2,}/g, "/").replace(/\/+$/, "");
   return /^[a-zA-Z]:$/.test(s) ? `${s}/` : s;

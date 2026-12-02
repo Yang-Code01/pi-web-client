@@ -81,7 +81,9 @@ export interface WsCreateResult {
  * 要比大小写的时候用 `groupId`。
  */
 export function normalizePath(value: unknown): string {
-  let s = String(value ?? "").trim().replace(/\\/g, "/");
+  let s = String(value ?? "")
+    .trim()
+    .replace(/\\/g, "/");
   if (!s) return "";
   const unc = s.startsWith("//");
   s = s.replace(/\/{2,}/g, "/");
@@ -259,8 +261,11 @@ export class Workspaces {
    * 同 `manage.json`：读-改-写，读不到就拒绝落盘并等文件恢复 —— 一次「没读到」不能变成整片工作区
    * 配置被空状态覆盖，也不能让整个进程从此不再保存。
    */
-  private readonly state = new StateFile<WorkspaceState>(statePath("workspaces.json"), emptyState(), normalize, (failure) =>
-    this.onUnreadable?.(failure),
+  private readonly state = new StateFile<WorkspaceState>(
+    statePath("workspaces.json"),
+    emptyState(),
+    normalize,
+    (failure) => this.onUnreadable?.(failure),
   );
   private readonly root: (dir: string) => Promise<string | null>;
 
@@ -383,7 +388,9 @@ export class Workspaces {
   rename(id: string, name: string): boolean {
     const group = this.group(id);
     if (!group) return false;
-    const next = String(name ?? "").trim().slice(0, 80);
+    const next = String(name ?? "")
+      .trim()
+      .slice(0, 80);
     if (group.name === next) return false;
     this.state.update((d) => {
       const g = d.groups.find((x) => x.id === id);
@@ -409,7 +416,15 @@ export class Workspaces {
   /** 手建一个组（比如「客户 A 的三个仓库」）：v1 里它只是会话的集合，不绑工程根。 */
   create(name: string, place?: PlaceContext): WsGroup {
     const id = `manual:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const group: WsGroup = { id, name: String(name ?? "").trim().slice(0, 80), key: "", manual: true, inRow: true };
+    const group: WsGroup = {
+      id,
+      name: String(name ?? "")
+        .trim()
+        .slice(0, 80),
+      key: "",
+      manual: true,
+      inRow: true,
+    };
     this.state.update((d) => {
       d.groups.push({ ...group });
       // #478：新组按天插位（不带上下文仍排末尾），不按显示名插队。

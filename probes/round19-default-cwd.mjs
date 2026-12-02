@@ -42,13 +42,45 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
-const base = (id, name, cwd, extra = {}) => ({ id, name, cwd, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", ...extra });
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
+const base = (id, name, cwd, extra = {}) => ({
+  id,
+  name,
+  cwd,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  ...extra,
+});
 const A = base("probe-a", "A 会话", path.join(REPO, ".scratch/probe-work/alpha"), { updatedAt: Date.now() - 120000 });
 const B = base("probe-b", "B 会话", path.join(REPO, ".scratch/probe-work/beta"), { updatedAt: Date.now() - 60000 });
 const STALE = path.join(REPO, ".scratch/probe-work/stale-last-created");
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 const creates = [];
 
@@ -60,13 +92,17 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
   // The sheet's 浏览 pane lists on mount; keep it empty so it never rewrites the field under us.
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -95,7 +131,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const state = [A, B].find((s) => s.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: state.id,
+          state,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "create") creates.push(msg);
@@ -113,7 +159,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   // A stale "last created" directory must not win over wherever we are now.
   await page.evaluate((dir) => localStorage.setItem("pi.lastCwd", dir), STALE);
@@ -122,8 +170,12 @@ try {
 
   // 1) In session A → ＋ defaults to A's cwd.
   await page.locator('.session-card[data-id="probe-a"]').click();
-  await until(async () => (await page.locator('.session-card[data-id="probe-a"].active').count()) === 1, 5000, "A is the open session");
-  await page.locator(".new-session [data-act=\"new\"]").click();
+  await until(
+    async () => (await page.locator('.session-card[data-id="probe-a"].active').count()) === 1,
+    5000,
+    "A is the open session",
+  );
+  await page.locator('.new-session [data-act="new"]').click();
   await until(async () => page.locator(".sheet.new-sheet").isVisible(), 5000, "new-session sheet");
   await sleep(600); // let the browse pane's first listing settle before reading the field
   const inA = await cwdField(page).inputValue();
@@ -135,8 +187,12 @@ try {
 
   // 2) Switch to session B → ＋ defaults to B's cwd, not A's and not the stale lastCwd.
   await page.locator('.session-card[data-id="probe-b"]').click();
-  await until(async () => (await page.locator('.session-card[data-id="probe-b"].active').count()) === 1, 5000, "B is the open session");
-  await page.locator(".new-session [data-act=\"new\"]").click();
+  await until(
+    async () => (await page.locator('.session-card[data-id="probe-b"].active').count()) === 1,
+    5000,
+    "B is the open session",
+  );
+  await page.locator('.new-session [data-act="new"]').click();
   await until(async () => page.locator(".sheet.new-sheet").isVisible(), 5000, "new-session sheet again");
   await sleep(600);
   const inB = await cwdField(page).inputValue();

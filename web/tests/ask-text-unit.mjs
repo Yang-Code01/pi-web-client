@@ -12,7 +12,10 @@ import assert from "node:assert/strict";
 import { cardPieces, splitInlineCode, unfoldNewlines } from "../src/ask-text.ts";
 
 test("字面 \\n 折成真换行（模型把换行二次转义）", () => {
-  assert.equal(unfoldNewlines("报告写好了：a.html\\n\\n四个候选，末尾是建议。"), "报告写好了：a.html\n\n四个候选，末尾是建议。");
+  assert.equal(
+    unfoldNewlines("报告写好了：a.html\\n\\n四个候选，末尾是建议。"),
+    "报告写好了：a.html\n\n四个候选，末尾是建议。",
+  );
 });
 
 test("真换行原样保留，不去碰里面的 \\n", () => {

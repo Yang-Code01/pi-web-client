@@ -215,7 +215,7 @@ export class Files {
       /** 群：成员（不含我）；不认识这个群 / 我已退出时是 `null`。 */
       groupMembers?: (groupId: string) => string[] | null;
       /** 群是不是只读更新组、发布者是谁（D451）：收文件时也要拦非发布者。 */
-  groupAnnounceOnly?: (groupId: string) => GroupGate | null;
+      groupAnnounceOnly?: (groupId: string) => GroupGate | null;
     },
   ) {
     for (const dir of [this.inbox(), statePath("out")]) fs.mkdirSync(dir, { recursive: true });
@@ -253,7 +253,13 @@ export class Files {
       const rows = JSON.parse(fs.readFileSync(this.mixedPendingFile(), "utf8")) as PendingMixedFile[];
       if (!Array.isArray(rows)) return;
       for (const row of rows) {
-        if (row && typeof row.id === "string" && typeof row.thread === "string" && typeof row.path === "string" && Array.isArray(row.peers)) {
+        if (
+          row &&
+          typeof row.id === "string" &&
+          typeof row.thread === "string" &&
+          typeof row.path === "string" &&
+          Array.isArray(row.peers)
+        ) {
           this.mixedPending.set(row.id, {
             ...row,
             peers: row.peers.filter((peer): peer is string => typeof peer === "string"),
@@ -297,7 +303,9 @@ export class Files {
       for (const pending of this.mixedPending.values()) {
         // 和 outbox 同一个期限：消息 24 小时没送到就算失败，附件不该比它活得久。
         if (now - pending.at > MIXED_PENDING_MS || !fs.existsSync(pending.path)) {
-          this.ctx.log(`混合附件 ${pending.name} 放弃补投（${pending.peers.length} 人未收到）：${fs.existsSync(pending.path) ? "超过 24 小时" : "原文件不见了"}`);
+          this.ctx.log(
+            `混合附件 ${pending.name} 放弃补投（${pending.peers.length} 人未收到）：${fs.existsSync(pending.path) ? "超过 24 小时" : "原文件不见了"}`,
+          );
           pending.peers = [];
           ready.add(pending.id);
         }
@@ -320,7 +328,11 @@ export class Files {
   }
 
   /** 把一个待补投附件推给一个成员。对方不在线 / 还在退避就跳过；失败会改退避状态。 */
-  private async pushPending(pending: PendingMixedFile, peerId: string, now: number): Promise<"sent" | "failed" | "skipped"> {
+  private async pushPending(
+    pending: PendingMixedFile,
+    peerId: string,
+    now: number,
+  ): Promise<"sent" | "failed" | "skipped"> {
     const peer = this.ctx.discovery.byId(peerId);
     if (!peer || now < (pending.nextAt?.[peerId] ?? 0)) return "skipped";
     try {
@@ -386,11 +398,18 @@ export class Files {
    * 收不收得下由下面三个真正的约束管：`pauseFiles` 开关、磁盘余量、token 只能由
    * 收到 begin 的那一方发出来（来源校验在 `verify` 里，与好友无关）。
    */
-  begin(fromAddr: string, body: any, verify: (addr: string, who: PeerIdentity) => Promise<FileResult | null>): Promise<FileResult> {
+  begin(
+    fromAddr: string,
+    body: any,
+    verify: (addr: string, who: PeerIdentity) => Promise<FileResult | null>,
+  ): Promise<FileResult> {
     return (async () => {
       const from = body?.from as PeerIdentity | undefined;
       const messageId = String(body?.messageId ?? "");
-      const name = String(body?.name ?? "").replace(/[\\/:*?"<>|]/g, "_").slice(0, 180) || "文件";
+      const name =
+        String(body?.name ?? "")
+          .replace(/[\\/:*?"<>|]/g, "_")
+          .slice(0, 180) || "文件";
       const size = Number(body?.size);
       // 0 字节也是合法文件（空日志、占位符）：只拒负数与非数字。
       if (!from?.nodeId || !messageId || !Number.isFinite(size) || size < 0) {
@@ -405,14 +424,23 @@ export class Files {
         if (!members.includes(from.nodeId)) return { status: 403, body: { error: "不是群成员", retryable: false } };
         const gate = this.ctx.groupAnnounceOnly?.(thread);
         // 成员校验已经在上一步 404 掉；这里只判写权限，规则与 messages / groups 共用（评审 #2/#21）。
-        if (gate && !canWriteGroup({ announceOnly: gate.announceOnly, publisher: gate.publisher, owner: gate.owner ?? "" }, from.nodeId)) {
+        if (
+          gate &&
+          !canWriteGroup(
+            { announceOnly: gate.announceOnly, publisher: gate.publisher, owner: gate.owner ?? "" },
+            from.nodeId,
+          )
+        ) {
           return { status: 403, body: { error: "只读群：只有发布者能发消息", retryable: false } };
         }
       }
       if (this.ctx.cfg.pauseFiles) return { status: 503, body: { error: "我这边暂停收文件了", retryable: true } };
       const free = this.free();
       if (free < size + KEEP_BYTES || free < size / KEEP_RATIO) {
-        return { status: 507, body: { error: `收件盘不够了（剩 ${Math.round(free / 1024 ** 3)} GB）`, retryable: true } };
+        return {
+          status: 507,
+          body: { error: `收件盘不够了（剩 ${Math.round(free / 1024 ** 3)} GB）`, retryable: true },
+        };
       }
 
       // 同一个 messageId 重发：复用原来的 .part，把已收字节数告诉对方接着传。
@@ -461,7 +489,10 @@ export class Files {
     const waiting = this.tokens.get(token);
     if (!waiting) return { status: 410, body: { error: "token 过期了，重新 begin" } };
     if (offset !== waiting.received) {
-      return { status: 409, body: { error: `错位：我这边到 ${waiting.received}`, offset: waiting.received, retryable: true } };
+      return {
+        status: 409,
+        body: { error: `错位：我这边到 ${waiting.received}`, offset: waiting.received, retryable: true },
+      };
     }
     if (waiting.received + data.length > waiting.size) return { status: 400, body: { error: "超出声明的大小" } };
     const fd = fs.openSync(waiting.part, "r+");
@@ -483,7 +514,10 @@ export class Files {
     const waiting = this.tokens.get(token);
     if (!waiting) return { status: 410, body: { error: "token 过期了" } };
     if (waiting.received !== waiting.size) {
-      return { status: 400, body: { error: `还差 ${waiting.size - waiting.received} 字节`, offset: waiting.received, retryable: true } };
+      return {
+        status: 400,
+        body: { error: `还差 ${waiting.size - waiting.received} 字节`, offset: waiting.received, retryable: true },
+      };
     }
     if (waiting.sha256) {
       const got = waiting.hash.digest("hex");
@@ -497,23 +531,29 @@ export class Files {
     const final = this.uniquePath(waiting.name);
     fs.renameSync(waiting.part, final);
     this.tokens.delete(token);
-    this.stored[waiting.messageId] = { path: final, name: path.basename(final), size: waiting.size, mime: waiting.mime };
+    this.stored[waiting.messageId] = {
+      path: final,
+      name: path.basename(final),
+      size: waiting.size,
+      mime: waiting.mime,
+    };
     this.saveStored();
     const dims: ImageSize | null = /^image\//.test(waiting.mime) ? imageSize(final) : null;
-    if (!waiting.mixed) this.ctx.history.append(waiting.thread ?? waiting.peerId, {
-      id: waiting.messageId,
-      at: Date.now(),
-      from: waiting.thread && waiting.from ? waiting.from : { nodeId: waiting.peerId },
-      to: waiting.thread ? { kind: "group", id: waiting.thread } : { kind: "node", id: this.ctx.nodeId },
-      kind: "file",
-      file: {
-        name: path.basename(final),
-        size: waiting.size,
-        mime: waiting.mime,
-        sha256: waiting.sha256 || undefined,
-        ...(dims ? { w: dims.w, h: dims.h } : {}),
-      },
-    });
+    if (!waiting.mixed)
+      this.ctx.history.append(waiting.thread ?? waiting.peerId, {
+        id: waiting.messageId,
+        at: Date.now(),
+        from: waiting.thread && waiting.from ? waiting.from : { nodeId: waiting.peerId },
+        to: waiting.thread ? { kind: "group", id: waiting.thread } : { kind: "node", id: this.ctx.nodeId },
+        kind: "file",
+        file: {
+          name: path.basename(final),
+          size: waiting.size,
+          mime: waiting.mime,
+          sha256: waiting.sha256 || undefined,
+          ...(dims ? { w: dims.w, h: dims.h } : {}),
+        },
+      });
     const transfer = this.transfers.get(waiting.messageId);
     if (transfer) {
       transfer.status = "done";
@@ -553,7 +593,12 @@ export class Files {
    * 发一个文件：先算 sha256（大文件也只读一遍），再 begin → 逐块 POST → end。
    * 出错不抛给调用方：写进 transfers，让页面能显示「失败了 / 在传」。
    */
-  async send(peerId: string, localPath: string, name: string, options: { mixed?: boolean } = {}): Promise<{ ok: true; id: string }> {
+  async send(
+    peerId: string,
+    localPath: string,
+    name: string,
+    options: { mixed?: boolean } = {},
+  ): Promise<{ ok: true; id: string }> {
     const stat = fs.statSync(localPath);
     const id = uuidv7();
     // 自己发的也要能被「预览 / 打开」找到：索引里指向原路径（不是副本，用户挪了就是挪了）。
@@ -596,12 +641,23 @@ export class Files {
     this.stored[id] = { path: transferPath, name, size: stat.size, mime };
     this.saveStored();
     this.transfers.set(id, {
-      id, peerId, ...(isGroupId(peerId) ? { thread: peerId } : {}), direction: "out", name,
-      size: stat.size, bytes: 0, status: "sending", at: Date.now(),
+      id,
+      peerId,
+      ...(isGroupId(peerId) ? { thread: peerId } : {}),
+      direction: "out",
+      name,
+      size: stat.size,
+      bytes: 0,
+      status: "sending",
+      at: Date.now(),
     });
     this.runMixed(peerId, transferPath, name, id, stat.size);
     const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(transferPath) : null;
-    return { kind: "file", fileId: id, file: { name, size: stat.size, mime, ...(dims ? { w: dims.w, h: dims.h } : {}) } };
+    return {
+      kind: "file",
+      fileId: id,
+      file: { name, size: stat.size, mime, ...(dims ? { w: dims.w, h: dims.h } : {}) },
+    };
   }
 
   /** 后台跑一次混合附件传输；成败都通知 outbox 重看被挡住的混合消息。 */
@@ -624,7 +680,8 @@ export class Files {
   retryMixedAttachment(peerId: string, id: string): { ok: true; id: string } {
     const stored = this.stored[id];
     const transfer = this.transfers.get(id);
-    if (!stored || !transfer || transfer.direction !== "out" || transfer.peerId !== peerId) throw new Error("找不到可重试的混合附件");
+    if (!stored || !transfer || transfer.direction !== "out" || transfer.peerId !== peerId)
+      throw new Error("找不到可重试的混合附件");
     if (transfer.status !== "failed") throw new Error("这个附件当前不需要重试");
     const stat = fs.statSync(stored.path);
     if (!stat.isFile()) throw new Error("原附件已不是文件，无法重试");
@@ -636,14 +693,26 @@ export class Files {
     return { ok: true, id };
   }
 
-  private async run(threadId: string, localPath: string, name: string, id: string, size: number, mixed = false): Promise<void> {
+  private async run(
+    threadId: string,
+    localPath: string,
+    name: string,
+    id: string,
+    size: number,
+    mixed = false,
+  ): Promise<void> {
     const group = isGroupId(threadId);
     if (group) {
       const gate = this.ctx.groupAnnounceOnly?.(threadId);
       if (gate) {
         // 与 messages.assertWritable 的口径对齐：先看名册，再判写权限（评审 #29）。
         if (gate.members && !gate.members.includes(this.ctx.nodeId)) throw new Error("你不在这个群的名册里");
-        if (!canWriteGroup({ announceOnly: gate.announceOnly, publisher: gate.publisher, owner: gate.owner ?? "" }, this.ctx.nodeId)) {
+        if (
+          !canWriteGroup(
+            { announceOnly: gate.announceOnly, publisher: gate.publisher, owner: gate.owner ?? "" },
+            this.ctx.nodeId,
+          )
+        ) {
           throw new Error("这是只读的更新组：只有发布者能发文件");
         }
       }
@@ -675,7 +744,16 @@ export class Files {
       }
     }
     if (group && mixed && pendingPeers.length) {
-      this.mixedPending.set(id, { id, thread: threadId, path: localPath, name, size, sha256, peers: [...new Set(pendingPeers)], at: Date.now() });
+      this.mixedPending.set(id, {
+        id,
+        thread: threadId,
+        path: localPath,
+        name,
+        size,
+        sha256,
+        peers: [...new Set(pendingPeers)],
+        at: Date.now(),
+      });
       this.saveMixedPending();
     }
     if (!sent && !(group && mixed && pendingPeers.length)) throw new Error(lastError || "群里没有在线的人");
@@ -683,14 +761,15 @@ export class Files {
     // 自己这边也留一张卡片：发出去的东西在对话里要看得见。
     const mime = mimeOf(name);
     const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(localPath) : null;
-    if (!mixed) this.ctx.history.append(threadId, {
-      id,
-      at: Date.now(),
-      from: { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, port: this.ctx.cfg.port },
-      to: group ? { kind: "group", id: threadId } : { kind: "node", id: threadId },
-      kind: "file",
-      file: { name: endName, size, mime, sha256, ...(dims ? { w: dims.w, h: dims.h } : {}) },
-    });
+    if (!mixed)
+      this.ctx.history.append(threadId, {
+        id,
+        at: Date.now(),
+        from: { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, port: this.ctx.cfg.port },
+        to: group ? { kind: "group", id: threadId } : { kind: "node", id: threadId },
+        kind: "file",
+        file: { name: endName, size, mime, sha256, ...(dims ? { w: dims.w, h: dims.h } : {}) },
+      });
     const transfer = this.transfers.get(id);
     if (transfer) {
       transfer.status = "done";
@@ -710,12 +789,26 @@ export class Files {
     group?: string,
     mixed = false,
   ): Promise<string> {
-    const me = { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, hostname: process.env.COMPUTERNAME ?? "", port: this.ctx.cfg.port };
+    const me = {
+      nodeId: this.ctx.nodeId,
+      nickname: this.ctx.cfg.nickname,
+      hostname: process.env.COMPUTERNAME ?? "",
+      port: this.ctx.cfg.port,
+    };
     const base = `http://${peer.addr}:${peer.port}`;
     const beginRes = await fetch(`${base}/peer/file/begin`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ proto: PROTO, messageId: id, name, size, sha256, from: me, ...(group ? { group } : {}), ...(mixed ? { mixed: true } : {}) }),
+      body: JSON.stringify({
+        proto: PROTO,
+        messageId: id,
+        name,
+        size,
+        sha256,
+        from: me,
+        ...(group ? { group } : {}),
+        ...(mixed ? { mixed: true } : {}),
+      }),
       signal: AbortSignal.timeout(8000),
     });
     const begin = (await beginRes.json().catch(() => ({}))) as { token?: string; offset?: number; error?: string };
@@ -744,7 +837,10 @@ export class Files {
       fs.closeSync(fd);
     }
 
-    const endRes = await fetch(`${base}/peer/file/end?token=${encodeURIComponent(begin.token)}`, { method: "POST", signal: AbortSignal.timeout(8000) });
+    const endRes = await fetch(`${base}/peer/file/end?token=${encodeURIComponent(begin.token)}`, {
+      method: "POST",
+      signal: AbortSignal.timeout(8000),
+    });
     const end = (await endRes.json().catch(() => ({}))) as { name?: string; error?: string };
     if (!endRes.ok) throw new Error(end.error ?? `收尾失败（HTTP ${endRes.status}）`);
     return end.name ?? name;

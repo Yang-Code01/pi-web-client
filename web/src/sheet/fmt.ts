@@ -59,10 +59,31 @@ function cnNumber(value: number, style: number, decimals: number): string {
   return value < 0 ? `负${out}` : out;
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-function serialParts(serial: number): { y: number; mo: number; d: number; h: number; mi: number; s: number; wd: number } {
+function serialParts(serial: number): {
+  y: number;
+  mo: number;
+  d: number;
+  h: number;
+  mi: number;
+  s: number;
+  wd: number;
+} {
   const total = Math.round(serial * 86400);
   const days = Math.floor(total / 86400);
   const rest = total - days * 86400;
@@ -168,7 +189,7 @@ function datePart(text: string, value: number): string {
   const twelve = /AM\/PM|A\/P/i.test(text);
   const elapsedH = Math.floor(Math.abs(value) * 24);
   let out = "";
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const ch = text[i]!;
     const lower = ch.toLowerCase();
     if (ch === '"') {
@@ -241,7 +262,8 @@ export function formatLocal(value: number, code: string): string | null {
     }
     return Number.isInteger(v) ? String(v) : String(v);
   }
-  if ("ymdhs".includes(text[0]?.toLowerCase() ?? "") || /\[[hms]\]/i.test(text) || /am\/pm/i.test(text)) return datePart(text, v);
+  if ("ymdhs".includes(text[0]?.toLowerCase() ?? "") || /\[[hms]\]/i.test(text) || /am\/pm/i.test(text))
+    return datePart(text, v);
   if (text.includes("@") && !/[0#?]/.test(text)) return text.replace(/@/g, String(v));
   if (/[?]/.test(text) && text.includes("/")) return null; // 分数：交回桥端
   if (/E[+-]/i.test(text)) return null; // 科学记数：交回桥端

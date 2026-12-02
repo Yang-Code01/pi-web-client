@@ -56,11 +56,21 @@ bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
 bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 const spawnLine = (sid) => piLog().find((l) => l.t === "argv" && (l.argv ?? []).includes(sid) && l.loopback);
 
 const post = async (url, body) => {
-  const res = await fetch(`${BASE}${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(`${BASE}${url}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
   const text = await res.text();
   let data = null;
   try {
@@ -84,7 +94,11 @@ try {
     }
     await sleep(200);
   }
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: PASS }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: PASS }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
 
   const page = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
@@ -109,20 +123,35 @@ try {
   const bLine = spawnLine(B);
   if (!aLine?.loopbackToken || !bLine?.loopbackToken) throw new Error("no loopback credential");
   const loaded = (aLine.argv ?? []).filter((arg, i, all) => all[i - 1] === "-e");
-  check("网页会话的 pi 挂上了 web-terminal 扩展", loaded.some((p) => /web-terminal\.ts$/.test(p)), loaded.join(","));
+  check(
+    "网页会话的 pi 挂上了 web-terminal 扩展",
+    loaded.some((p) => /web-terminal\.ts$/.test(p)),
+    loaded.join(","),
+  );
   const ta = aLine.loopbackToken;
   const tb = bLine.loopbackToken;
 
   // 1) 跑完拿退出码与输出
   const run = await post("/api/term/run", { token: ta, command: nodeCmd("console.log('hi-'+1);process.exit(3)") });
-  check("run → ok + id", run.status === 200 && run.data.ok === true && typeof run.data.id === "string", JSON.stringify(run.data));
+  check(
+    "run → ok + id",
+    run.status === 200 && run.data.ok === true && typeof run.data.id === "string",
+    JSON.stringify(run.data),
+  );
   const id = run.data.id;
   const read = await post("/api/term/read", { token: ta, id, waitMs: 20000 });
-  check("read(waitMs) 等到退出：exit 3", read.data.running === false && read.data.exitCode === 3, JSON.stringify(read.data).slice(0, 300));
+  check(
+    "read(waitMs) 等到退出：exit 3",
+    read.data.running === false && read.data.exitCode === 3,
+    JSON.stringify(read.data).slice(0, 300),
+  );
   check("输出里有 hi-1", /hi-1/.test(String(read.data.output)));
   const opened = seen.find((m) => m.type === "term.opened" && m.id === id);
   check("页面收到 term.opened，标着 ai + owner", opened?.ai === true && opened?.owner === A, JSON.stringify(opened));
-  check("页面收到 term.exit", seen.some((m) => m.type === "term.exit" && m.id === id && m.code === 3));
+  check(
+    "页面收到 term.exit",
+    seen.some((m) => m.type === "term.exit" && m.id === id && m.code === 3),
+  );
 
   // 2) 后台命令：在跑 → kill → 已结束
   const bg = await post("/api/term/run", { token: ta, command: nodeCmd("setInterval(()=>{},1000)") });

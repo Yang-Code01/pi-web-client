@@ -77,20 +77,55 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 // #318: owned, so the composer carries no disk-preview takeover bar (55px) — that bar is a
 // property of this probe's fixture, and the transcript-band check below must measure the product,
 // not the fixture.
-const SESSION = { id: "probe-grow", name: "输入框探针", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "量输入框高度" };
+const SESSION = {
+  id: "probe-grow",
+  name: "输入框探针",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "量输入框高度",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const HISTORY = [
   { kind: "user", id: "u1", ts: Date.now() - 120_000, text: "先随便聊两句，让对话区有内容。" },
   { kind: "assistant", id: "a1", ts: Date.now() - 60_000, model: "pi", text: "好。" },
   // #317: the wheel check needs a transcript long enough to overflow `.chat-scroll` by itself — a
   // conversation that cannot scroll could never prove that the box does not scroll it.
   ...Array.from({ length: 8 }, (_, i) => [
-    { kind: "user", id: `u${i + 2}`, ts: Date.now() - 50_000 + i * 2, text: `第 ${i + 2} 轮：把对话区填到能滚动为止。` },
+    {
+      kind: "user",
+      id: `u${i + 2}`,
+      ts: Date.now() - 50_000 + i * 2,
+      text: `第 ${i + 2} 轮：把对话区填到能滚动为止。`,
+    },
     {
       kind: "assistant",
       id: `a${i + 2}`,
@@ -111,7 +146,13 @@ const startStream = (everyMs) => {
   streaming = true;
   const tick = () => {
     if (!streaming) return;
-    send({ type: "delta", sessionId: SESSION.id, id: "a1", field: "text", text: `正在写第 ${Math.random().toString(36).slice(2, 8)} 个字。\n` });
+    send({
+      type: "delta",
+      sessionId: SESSION.id,
+      id: "a1",
+      field: "text",
+      text: `正在写第 ${Math.random().toString(36).slice(2, 8)} 个字。\n`,
+    });
     setTimeout(tick, everyMs);
   };
   tick();
@@ -124,7 +165,10 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -162,7 +206,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [...HISTORY], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: [...HISTORY],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
     if (msg.type === "prompt") {
       prompts.push(msg);
@@ -171,7 +225,16 @@ wss.on("connection", (ws) => {
       ws.send(JSON.stringify({ type: "ack", sessionId: SESSION.id, clientId: msg.clientId }));
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SESSION],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -290,10 +353,19 @@ try {
   const oneLine = Math.max(44, lh + chrome.padding + chrome.border);
   const empty = await metrics();
   assert(empty.value === "", "the composer starts empty");
-  assert(Math.abs(empty.height - oneLine) <= 2, `empty composer is one line tall (${empty.height.toFixed(1)}px, want ${oneLine.toFixed(1)})`);
+  assert(
+    Math.abs(empty.height - oneLine) <= 2,
+    `empty composer is one line tall (${empty.height.toFixed(1)}px, want ${oneLine.toFixed(1)})`,
+  );
   assert(empty.height < oneLine + lh - 2, `and not the browser's two-row default (${empty.height.toFixed(1)}px)`);
-  assert(empty.scrollHeight - empty.clientHeight <= 1, `empty composer does not scroll (${empty.scrollHeight} vs ${empty.clientHeight})`);
-  assert(empty.maxHeight === "none", `the stylesheet no longer caps the composer (computed max-height ${empty.maxHeight})`);
+  assert(
+    empty.scrollHeight - empty.clientHeight <= 1,
+    `empty composer does not scroll (${empty.scrollHeight} vs ${empty.clientHeight})`,
+  );
+  assert(
+    empty.maxHeight === "none",
+    `the stylesheet no longer caps the composer (computed max-height ${empty.maxHeight})`,
+  );
   await page.screenshot({ path: path.join(OUT, "1-empty.png") });
   log("empty", empty.height.toFixed(1), "px");
 
@@ -311,11 +383,17 @@ try {
       `${n} line(s): height ${m.height.toFixed(1)}px, want ${want.want.toFixed(1)} (natural ${want.natural.toFixed(1)}, cap ${want.cap.toFixed(1)})`,
     );
     if (want.natural <= want.cap) {
-      assert(m.scrollHeight - m.clientHeight <= 1, `${n} line(s) all visible, no inner scrollbar (${m.scrollHeight} vs ${m.clientHeight})`);
+      assert(
+        m.scrollHeight - m.clientHeight <= 1,
+        `${n} line(s) all visible, no inner scrollbar (${m.scrollHeight} vs ${m.clientHeight})`,
+      );
     }
     log(`${n} line(s)`, m.height.toFixed(1), "px (cap", want.cap.toFixed(1), ")");
   }
-  assert(heights[1] < heights[3] && heights[3] < heights[8], `height follows the content (${sizes.map((n) => heights[n].toFixed(1)).join(" < ")})`);
+  assert(
+    heights[1] < heights[3] && heights[3] < heights[8],
+    `height follows the content (${sizes.map((n) => heights[n].toFixed(1)).join(" < ")})`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-twenty-lines.png") });
 
   // 3. Deleting lines shrinks right away (no animation to wait out).
@@ -326,8 +404,14 @@ try {
   await sleep(60);
   const three = await metrics();
   const want3 = expectedHeight(3, three.paneHeight);
-  assert(three.height < ten.height - 20, `deleting lines shrinks the box (${ten.height.toFixed(1)} → ${three.height.toFixed(1)})`);
-  assert(Math.abs(three.height - want3.want) <= 2, `shrunk to 3 lines (${three.height.toFixed(1)}px, want ${want3.want.toFixed(1)})`);
+  assert(
+    three.height < ten.height - 20,
+    `deleting lines shrinks the box (${ten.height.toFixed(1)} → ${three.height.toFixed(1)})`,
+  );
+  assert(
+    Math.abs(three.height - want3.want) <= 2,
+    `shrunk to 3 lines (${three.height.toFixed(1)}px, want ${want3.want.toFixed(1)})`,
+  );
   await page.screenshot({ path: path.join(OUT, "3-shrunk.png") });
 
   // 4. Sending clears back to a single line.
@@ -336,9 +420,16 @@ try {
   await field.press("Enter");
   await until(async () => prompts.length >= 1, 4000, "prompt on the wire");
   assert(prompts[0].text === "这一行会被发出去", `the prompt went out intact (${JSON.stringify(prompts[0].text)})`);
-  await until(async () => (await page.evaluate(() => document.querySelector(".composer textarea")?.value ?? "?")) === "", 4000, "cleared draft");
+  await until(
+    async () => (await page.evaluate(() => document.querySelector(".composer textarea")?.value ?? "?")) === "",
+    4000,
+    "cleared draft",
+  );
   const cleared = await metrics();
-  assert(Math.abs(cleared.height - oneLine) <= 2, `clearing after send returns to one line (${cleared.height.toFixed(1)}px, want ${oneLine.toFixed(1)})`);
+  assert(
+    Math.abs(cleared.height - oneLine) <= 2,
+    `clearing after send returns to one line (${cleared.height.toFixed(1)}px, want ${oneLine.toFixed(1)})`,
+  );
   log("cleared", cleared.height.toFixed(1), "px");
 
   // 5. Cap: a tall window, then a short one. The cap has to follow the pane, not a constant.
@@ -346,27 +437,45 @@ try {
   await sleep(80);
   const tall = await metrics();
   const tallWant = expectedHeight(40, tall.paneHeight);
-  assert(tallWant.natural > tallWant.cap, `the probe needs a cap that really bites (natural ${tallWant.natural.toFixed(1)} > cap ${tallWant.cap.toFixed(1)})`);
-  assert(Math.abs(tall.height - tallWant.cap) <= 2, `past the cap the box stops at ${tallWant.cap.toFixed(1)}px (got ${tall.height.toFixed(1)})`);
-  assert(tall.scrollHeight - tall.clientHeight > 20, `and the overflow scrolls inside the box (${tall.scrollHeight} vs ${tall.clientHeight})`);
+  assert(
+    tallWant.natural > tallWant.cap,
+    `the probe needs a cap that really bites (natural ${tallWant.natural.toFixed(1)} > cap ${tallWant.cap.toFixed(1)})`,
+  );
+  assert(
+    Math.abs(tall.height - tallWant.cap) <= 2,
+    `past the cap the box stops at ${tallWant.cap.toFixed(1)}px (got ${tall.height.toFixed(1)})`,
+  );
+  assert(
+    tall.scrollHeight - tall.clientHeight > 20,
+    `and the overflow scrolls inside the box (${tall.scrollHeight} vs ${tall.clientHeight})`,
+  );
   await page.screenshot({ path: path.join(OUT, "4-at-cap.png") });
 
   await page.setViewportSize({ width: 1200, height: 620 });
   await sleep(400);
   const short = await metrics();
   const shortWant = expectedHeight(40, short.paneHeight);
-  assert(short.paneHeight < tall.paneHeight - 100, `the window really got shorter (pane ${tall.paneHeight} → ${short.paneHeight})`);
+  assert(
+    short.paneHeight < tall.paneHeight - 100,
+    `the window really got shorter (pane ${tall.paneHeight} → ${short.paneHeight})`,
+  );
   assert(
     Math.abs(short.height - shortWant.cap) <= 2,
     `the cap follows the shorter pane (${short.height.toFixed(1)}px, want ${shortWant.cap.toFixed(1)} from pane ${short.paneHeight})`,
   );
-  assert(short.height < tall.height - 20, `the box got shorter with the window (${tall.height.toFixed(1)} → ${short.height.toFixed(1)})`);
+  assert(
+    short.height < tall.height - 20,
+    `the box got shorter with the window (${tall.height.toFixed(1)} → ${short.height.toFixed(1)})`,
+  );
   await page.screenshot({ path: path.join(OUT, "5-short-window.png") });
 
   await page.setViewportSize({ width: 1200, height: 1100 });
   await sleep(400);
   const back = await metrics();
-  assert(Math.abs(back.height - tall.height) <= 2, `growing the window back restores the cap (${back.height.toFixed(1)} vs ${tall.height.toFixed(1)})`);
+  assert(
+    Math.abs(back.height - tall.height) <= 2,
+    `growing the window back restores the cap (${back.height.toFixed(1)} vs ${tall.height.toFixed(1)})`,
+  );
   log("cap follows the pane:", tallWant.cap.toFixed(1), "→", shortWant.cap.toFixed(1), "→", back.height.toFixed(1));
 
   // 6. #316 narrow: effective width < 900 → the cap is 40% of the pane, so the conversation above
@@ -384,8 +493,14 @@ try {
     Math.abs(narrow.box - narrowWant.cap) <= 2,
     `narrow caps at 40% of the pane (${narrow.box}px, want ${narrowWant.cap.toFixed(1)} from pane ${narrow.paneHeight})`,
   );
-  assert(narrow.box < narrow.paneHeight * 0.5, `and that is tighter than the wide half-pane cap (${narrow.box} vs ${(narrow.paneHeight * 0.5).toFixed(1)})`);
-  assert(narrow.scrollBox >= 150, `the conversation keeps a visible band under the cap (${narrow.scrollBox} of ${narrow.paneHeight})`);
+  assert(
+    narrow.box < narrow.paneHeight * 0.5,
+    `and that is tighter than the wide half-pane cap (${narrow.box} vs ${(narrow.paneHeight * 0.5).toFixed(1)})`,
+  );
+  assert(
+    narrow.scrollBox >= 150,
+    `the conversation keeps a visible band under the cap (${narrow.scrollBox} of ${narrow.paneHeight})`,
+  );
   assert(narrow.visibleMessages >= 2, `messages stay visible above the composer (${narrow.visibleMessages})`);
   await page.screenshot({ path: path.join(OUT, "6-narrow.png") });
   log("narrow", `${narrow.box}px cap`, "scroll", narrow.scrollBox, "visible msgs", narrow.visibleMessages);
@@ -396,7 +511,10 @@ try {
   const wideBack = await layoutMetrics();
   assert(!wideBack.compact, `back to wide (data-compact ${wideBack.compact})`);
   const wideBackWant = expectedHeight(40, wideBack.paneHeight);
-  assert(wideBackWant.natural > wideBackWant.cap, `wide again: the cap really bites (natural ${wideBackWant.natural.toFixed(1)})`);
+  assert(
+    wideBackWant.natural > wideBackWant.cap,
+    `wide again: the cap really bites (natural ${wideBackWant.natural.toFixed(1)})`,
+  );
   assert(
     Math.abs(wideBack.box - wideBackWant.cap) <= 2,
     `crossing back to wide swaps in the half-pane cap at once (${wideBack.box}px, want ${wideBackWant.cap.toFixed(1)} from pane ${wideBack.paneHeight})`,
@@ -455,7 +573,10 @@ try {
     await page.locator(".session-card").first().click();
   }
   await until(async () => (await field.count()) === 1, 8000, "composer after the second reload");
-  assert(Math.abs((await layoutMetrics()).scale - 1) < 0.001, `the fade is checked at scale 1 (${(await layoutMetrics()).scale})`);
+  assert(
+    Math.abs((await layoutMetrics()).scale - 1) < 0.001,
+    `the fade is checked at scale 1 (${(await layoutMetrics()).scale})`,
+  );
 
   /**
    * What the fade looks like from outside: the box's own scroll position, the mask the browser
@@ -512,7 +633,10 @@ try {
   // has scrolled — but only far enough to show that line, which leaves its own bottom padding below
   // the fold. That is the reading position, and it must not fade: nothing is hidden above the text
   // that matters there.
-  assert(capped.scrollTop > 40, `the draft is scrolled down, lines hidden above (scrollTop ${capped.scrollTop} of ${capped.overflow})`);
+  assert(
+    capped.scrollTop > 40,
+    `the draft is scrolled down, lines hidden above (scrollTop ${capped.scrollTop} of ${capped.overflow})`,
+  );
   assert(capped.inset > 8, `the box has a bottom inset to measure (${capped.inset}px of padding + border)`);
   const restGap = capped.overflow - capped.scrollTop;
   assert(
@@ -521,17 +645,26 @@ try {
   );
   assert(capped.mask === "none", `at the resting position nothing fades (mask ${capped.mask})`);
   await page.screenshot({ path: path.join(OUT, "10-no-fade.png") });
-  log("caret on the last line (resting at the bottom): no fade", `scrollTop ${capped.scrollTop}/${capped.overflow}, ${restGap}px left vs ${capped.inset}px inset`);
+  log(
+    "caret on the last line (resting at the bottom): no fade",
+    `scrollTop ${capped.scrollTop}/${capped.overflow}, ${restGap}px left vs ${capped.inset}px inset`,
+  );
 
   // 9a. Scrolling up from the reading position: 24px at the top fade out, and nothing is painted to
   // fade them. A wheel inside the box belongs to the box: the transcript must not scroll along.
   assert(capped.chatOverflow > 60, `the transcript can scroll on its own (${capped.chatOverflow}px)`);
   const beforeWheel = capped;
-  await page.mouse.move(beforeWheel.box.left + beforeWheel.box.width / 2, beforeWheel.box.top + beforeWheel.box.height / 2);
+  await page.mouse.move(
+    beforeWheel.box.left + beforeWheel.box.width / 2,
+    beforeWheel.box.top + beforeWheel.box.height / 2,
+  );
   await page.mouse.wheel(0, -90);
   await sleep(250);
   const faded = await fadeState();
-  assert(faded.scrollTop < beforeWheel.scrollTop - 20, `the wheel scrolls the box itself (${beforeWheel.scrollTop} → ${faded.scrollTop})`);
+  assert(
+    faded.scrollTop < beforeWheel.scrollTop - 20,
+    `the wheel scrolls the box itself (${beforeWheel.scrollTop} → ${faded.scrollTop})`,
+  );
   assert(
     Math.abs(faded.chatTop - beforeWheel.chatTop) <= 1,
     `and the transcript stayed put (chat scrollTop ${beforeWheel.chatTop} → ${faded.chatTop})`,
@@ -547,7 +680,10 @@ try {
     maskColours.length > 0 && maskColours.every((c) => /^rgba?\(0, 0, 0(, 0)?\)$/.test(c)),
     `the fade is pure alpha — no colour of its own to clash with the theme (${maskColours.join(" ")})`,
   );
-  assert(!/[1-9]/.test(faded.transition), `no transition on the fade, so nothing to suppress under reduced motion (${faded.transition})`);
+  assert(
+    !/[1-9]/.test(faded.transition),
+    `no transition on the fade, so nothing to suppress under reduced motion (${faded.transition})`,
+  );
   assert(faded.wrapperMask === "none", `the panel wrapper carries no mask of its own (mask ${faded.wrapperMask})`);
   assert(
     faded.inputBg === "rgba(0, 0, 0, 0)" && faded.inputBorder === "0px none",
@@ -572,7 +708,10 @@ try {
   // 9c. And at the true end of the scroll range, still nothing: both ends read clean.
   await scrollBoxTo("bottom");
   const atBottom = await fadeState();
-  assert(atBottom.scrollTop >= atBottom.overflow - 1, `the box is at the end of its range (scrollTop ${atBottom.scrollTop} of ${atBottom.overflow})`);
+  assert(
+    atBottom.scrollTop >= atBottom.overflow - 1,
+    `the box is at the end of its range (scrollTop ${atBottom.scrollTop} of ${atBottom.overflow})`,
+  );
   assert(atBottom.mask === "none", `at the end of the range: still no fade (mask ${atBottom.mask})`);
   log("scrolled to the very bottom: no fade");
 
@@ -632,7 +771,9 @@ try {
   await sleep(80);
   assert((await budget()).folds === 0, "no paste fold before the paste");
 
-  const pasteText = Array.from({ length: 30 }, (_, i) => `粘贴的第 ${i + 1} 行，这一行够长，让块里装不下全部内容`).join("\n");
+  const pasteText = Array.from({ length: 30 }, (_, i) => `粘贴的第 ${i + 1} 行，这一行够长，让块里装不下全部内容`).join(
+    "\n",
+  );
   await page.evaluate((text) => {
     const t = document.querySelector(".composer-input > textarea");
     const dt = new DataTransfer();
@@ -671,12 +812,18 @@ try {
     `the fold's cap is the other half (max-height ${opened.body.maxHeight}, want ${halfCap.toFixed(1)})`,
   );
   assert(opened.body.resize === "vertical", `the fold can still be dragged by hand (resize ${opened.body.resize})`);
-  assert(opened.body.box <= halfCap + 1, `the fold is no taller than its half (${opened.body.box}px <= ${halfCap.toFixed(1)})`);
+  assert(
+    opened.body.box <= halfCap + 1,
+    `the fold is no taller than its half (${opened.body.box}px <= ${halfCap.toFixed(1)})`,
+  );
   assert(
     opened.body.scrollHeight > opened.body.clientHeight + 20,
     `30 lines overflow the fold and scroll inside it (${opened.body.scrollHeight} vs ${opened.body.clientHeight})`,
   );
-  assert(opened.body.overflowY === "auto", `and the overflow is its own scrollbar (overflow-y ${opened.body.overflowY})`);
+  assert(
+    opened.body.overflowY === "auto",
+    `and the overflow is its own scrollbar (overflow-y ${opened.body.overflowY})`,
+  );
   log("fold open", `composer ${opened.inputBox}px, fold ${opened.body.box}px of ${opened.body.scrollHeight}px`);
 
   // A real drag of the native corner: it must stop at the half, not at the pointer's 260px below.
@@ -695,7 +842,10 @@ try {
     dragged.body.box >= halfCap - 2,
     `the drag really moved the fold — it reached its half (${dragged.body.box}px vs ${halfCap.toFixed(1)})`,
   );
-  assert(dragged.body.box <= halfCap + 1, `a drag past the half stops at it (${dragged.body.box}px <= ${halfCap.toFixed(1)})`);
+  assert(
+    dragged.body.box <= halfCap + 1,
+    `a drag past the half stops at it (${dragged.body.box}px <= ${halfCap.toFixed(1)})`,
+  );
   assert(
     Math.abs(dragged.body.maxHeight - halfCap) <= 1,
     `the browser clamps against the inline cap (max-height ${dragged.body.maxHeight})`,
@@ -745,9 +895,15 @@ try {
     `narrow: the composer still fits a line (${narrowFold.inputBox}px vs one line ${oneLine.toFixed(1)})`,
   );
   assert(narrowFold.body.box <= narrowHalf + 1, `narrow: the fold stays within its half (${narrowFold.body.box}px)`);
-  assert(narrowFold.scrollBox >= 120, `narrow: the transcript keeps a visible band (${narrowFold.scrollBox} of ${narrowFold.paneHeight})`);
+  assert(
+    narrowFold.scrollBox >= 120,
+    `narrow: the transcript keeps a visible band (${narrowFold.scrollBox} of ${narrowFold.paneHeight})`,
+  );
   await page.screenshot({ path: path.join(OUT, "12-paste-narrow.png") });
-  log("narrow fold", `composer ${narrowFold.inputBox}px, fold ${narrowFold.body.box}px, chat ${narrowFold.scrollBox}px`);
+  log(
+    "narrow fold",
+    `composer ${narrowFold.inputBox}px, fold ${narrowFold.body.box}px, chat ${narrowFold.scrollBox}px`,
+  );
 
   // 10b. Two folds open at once. The cap is split by the whole number of boxes it feeds — `n` open
   //      folds leave the composer and every fold `cap / (1 + n)` — not by a fixed half each: two
@@ -794,7 +950,8 @@ try {
     `10b with two folds open the composer takes a third of the cap (${twoOpen.inputBox}px, want ${third.toFixed(1)})`,
   );
   assert(
-    twoOpen.bodies.length === 2 && twoOpen.bodies.every((b) => b.maxHeight !== null && Math.abs(b.maxHeight - third) <= 1),
+    twoOpen.bodies.length === 2 &&
+      twoOpen.bodies.every((b) => b.maxHeight !== null && Math.abs(b.maxHeight - third) <= 1),
     `10b each fold is capped at that third (${twoOpen.bodies.map((b) => b.maxHeight).join(", ")}, want ${third.toFixed(1)})`,
   );
 
@@ -967,7 +1124,10 @@ try {
     `13c pinned before the next frame (gap ${sameTask.gap.toFixed(1)}px, last line ${sameTask.lastBottom.toFixed(0)} vs band bottom ${sameTask.viewBottom.toFixed(0)})`,
   );
   await page.screenshot({ path: path.join(OUT, "13c-same-task-pin.png") });
-  log("13c pin in the keystroke's task", `box ${sameTask.box.toFixed(0)}px, band ${sameTask.band.toFixed(0)}px, gap ${sameTask.gap.toFixed(1)}`);
+  log(
+    "13c pin in the keystroke's task",
+    `box ${sameTask.box.toFixed(0)}px, band ${sameTask.band.toFixed(0)}px, gap ${sameTask.gap.toFixed(1)}`,
+  );
 
   // 13b. The same growth through a paste fold: opening it pushes the band up by the fold's height
   //      while the composer is still one line — a grow the composer's own box does not show.
@@ -993,7 +1153,10 @@ try {
   );
   assert(!(await jumpUp()), "13b opening the fold did not break the follow");
   await page.screenshot({ path: path.join(OUT, "13b-fold-grow.png") });
-  log("13b fold opened while following", `band ${foldShut.view.height.toFixed(0)} → ${foldOpen.view.height.toFixed(0)}px, gap ${foldOpen.gap.toFixed(1)}`);
+  log(
+    "13b fold opened while following",
+    `band ${foldShut.view.height.toFixed(0)} → ${foldOpen.view.height.toFixed(0)}px, gap ${foldOpen.gap.toFixed(1)}`,
+  );
   await page.locator(".paste-x").first().click();
   await sleep(200);
 
@@ -1032,7 +1195,10 @@ try {
     `13d pinned before the next frame (gap ${foldTask.gap.toFixed(1)}px, last line ${foldTask.lastBottom.toFixed(0)} vs band bottom ${foldTask.viewBottom.toFixed(0)})`,
   );
   await page.screenshot({ path: path.join(OUT, "13d-fold-same-task-pin.png") });
-  log("13d fold pinned in the click's task", `band ${foldTask.bandBefore.toFixed(0)} → ${foldTask.band.toFixed(0)}px, gap ${foldTask.gap.toFixed(1)}`);
+  log(
+    "13d fold pinned in the click's task",
+    `band ${foldTask.bandBefore.toFixed(0)} → ${foldTask.band.toFixed(0)}px, gap ${foldTask.gap.toFixed(1)}`,
+  );
   await page.locator(".paste-x").first().click();
   await sleep(200);
 
@@ -1082,7 +1248,10 @@ try {
     `15 the band grew back (${capHold.view.height.toFixed(0)} → ${shrunkBottom.view.height.toFixed(0)}px)`,
   );
   assert(!(await jumpUp()), "15 the user at the bottom was not bounced off it");
-  log("15 shrink at the bottom", `band ${capHold.view.height.toFixed(0)} → ${shrunkBottom.view.height.toFixed(0)}px, gap ${shrunkBottom.gap.toFixed(1)}`);
+  log(
+    "15 shrink at the bottom",
+    `band ${capHold.view.height.toFixed(0)} → ${shrunkBottom.view.height.toFixed(0)}px, gap ${shrunkBottom.gap.toFixed(1)}`,
+  );
   await page.screenshot({ path: path.join(OUT, "15-shrink-at-bottom.png") });
 
   // 15b. From the middle: the band grows downwards, so what is being read must not shift. The
@@ -1105,7 +1274,10 @@ try {
   await sleep(350);
   const midAfter = await transcript();
   const midMoved = midAfter.boxes[midIndex].top - midMsg.top;
-  assert(Math.abs(midMoved) <= 2, `15b the message being read did not move (${midMoved.toFixed(1)}px, “${midMsg.text}”)`);
+  assert(
+    Math.abs(midMoved) <= 2,
+    `15b the message being read did not move (${midMoved.toFixed(1)}px, “${midMsg.text}”)`,
+  );
   assert(
     Math.abs(midAfter.scrollTop - midBefore.scrollTop) <= 2,
     `15b the shrinking box did not scroll the view (scrollTop ${midBefore.scrollTop.toFixed(0)} → ${midAfter.scrollTop.toFixed(0)})`,
@@ -1216,19 +1388,25 @@ try {
     const haloSpread = (shadow) =>
       Math.max(0, ...[...shadow.matchAll(/0px 0px 0px ([0-9.]+)px/g)].map((m) => Number(m[1])));
     assert(haloSpread(rings.ta.shadow) <= 1, `17 [${theme}] no focus halo on the textarea (${rings.ta.shadow})`);
-    assert(haloSpread(rings.wrap.shadow) > 2, `17 [${theme}] the focus halo sits on the wrapper (${rings.wrap.shadow})`);
+    assert(
+      haloSpread(rings.wrap.shadow) > 2,
+      `17 [${theme}] the focus halo sits on the wrapper (${rings.wrap.shadow})`,
+    );
     const clear = (bg) => bg === "rgba(0, 0, 0, 0)" || bg === "transparent";
     assert(clear(rings.ta.bg), `17 [${theme}] the textarea is a clear sheet (${rings.ta.bg})`);
     assert(!clear(rings.wrap.bg), `17 [${theme}] the capsule fill is on the wrapper (${rings.wrap.bg})`);
     await capsuleShot(`17-capsule-${theme}.png`);
 
     // The other half of the same root cause: the fold is its own box, not a second capsule.
-    await page.evaluate((text) => {
-      const t = document.querySelector(".composer-input > textarea");
-      const dt = new DataTransfer();
-      dt.setData("text/plain", text);
-      t.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-    }, Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行`).join("\n"));
+    await page.evaluate(
+      (text) => {
+        const t = document.querySelector(".composer-input > textarea");
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        t.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      },
+      Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行`).join("\n"),
+    );
     await until(async () => (await page.locator(".paste-block").count()) === 1, 4000, "paste fold");
     await page.locator(".paste-toggle").first().click();
     await until(async () => (await page.locator(".paste-body").count()) === 1, 4000, "paste editor");

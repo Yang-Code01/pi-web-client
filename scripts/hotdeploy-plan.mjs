@@ -35,7 +35,9 @@ export function buildSha(buildId) {
  */
 export function noChangeHit({ targetSha, buildSha: running, runningId, distExists, stashPending }) {
   if (!distExists || stashPending) return null;
-  const want = String(targetSha ?? "").trim().toLowerCase();
+  const want = String(targetSha ?? "")
+    .trim()
+    .toLowerCase();
   const have = buildSha(running);
   if (!want || !have) return null;
   if (!want.startsWith(have)) return null;
@@ -54,7 +56,12 @@ export function noChangeHit({ targetSha, buildSha: running, runningId, distExist
  */
 export function changedPackages(changed) {
   const files = (Array.isArray(changed) ? changed : [])
-    .map((p) => String(p ?? "").replace(/\\/g, "/").replace(/^\.\//, "").trim())
+    .map((p) =>
+      String(p ?? "")
+        .replace(/\\/g, "/")
+        .replace(/^\.\//, "")
+        .trim(),
+    )
     .filter(Boolean);
   const full = (why) => ({ full: true, packages: [...PACKAGES], why });
   if (!files.length) return full("没有拿到改动清单");

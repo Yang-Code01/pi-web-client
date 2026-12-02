@@ -54,7 +54,14 @@ delete env.PI_HOST_PID;
 const child = spawn(process.execPath, [BRIDGE], {
   cwd: REPO,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_AGENT_DIR: AGENT, PI_WEB_ROOT: DIST, PI_WEB_NO_EXT: "1" },
+  env: {
+    ...env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_AGENT_DIR: AGENT,
+    PI_WEB_ROOT: DIST,
+    PI_WEB_NO_EXT: "1",
+  },
 });
 child.stderr.on("data", (b) => {
   const line = String(b).trim();
@@ -76,13 +83,17 @@ const railNames = (page) => page.locator(".session-card .row .name").allTextCont
 let browser;
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 20000, "healthz");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    20000,
+    "healthz",
+  );
   const passphrase = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
 
   browser = await chromium.launch();
@@ -118,13 +129,21 @@ try {
     await pickDir();
     await page.locator(".sheet.new-sheet .sheet-foot .btn.primary").click();
     await until(async () => (await page.locator(".sheet.new-sheet").count()) === 0, 60000, `会话「${name}」建好`);
-    await until(async () => (await page.locator(".composer textarea").count()) === 1, 15000, "composer for new session");
+    await until(
+      async () => (await page.locator(".composer textarea").count()) === 1,
+      15000,
+      "composer for new session",
+    );
     await page.waitForTimeout(400);
   };
   const openNotes = async () => {
     // 「服务已更新」那条 toast 会浮在顶栏上盖住按钮：先关掉它（隔离实例里常常刚好赶上）。
     const x = page.locator(".update-bar .update-bar-x");
-    if (await x.count()) await x.first().click({ force: true }).catch(() => {});
+    if (await x.count())
+      await x
+        .first()
+        .click({ force: true })
+        .catch(() => {});
     await page.click('[data-act="notes"]');
     await page.waitForSelector(".notes-sheet", { timeout: 8000 });
   };
@@ -177,7 +196,11 @@ try {
   log("== 预填到当前会话 → B 输入框 ==");
   const bBox = await composer(page);
   log(JSON.stringify(bBox.slice(0, 120)));
-  check("B 的输入框就是选中那条笔记", bBox.startsWith(`## ${NOTE_TITLE}`) && bBox.includes(NOTE_BODY), bBox.slice(0, 80));
+  check(
+    "B 的输入框就是选中那条笔记",
+    bBox.startsWith(`## ${NOTE_TITLE}`) && bBox.includes(NOTE_BODY),
+    bBox.slice(0, 80),
+  );
   check("正文里不带记录时的会话名", !bBox.includes("会话A") && !bBox.includes("会话B"), bBox.split("\n")[1]);
   log("B 当前:", await currentTitle(page));
 
@@ -202,7 +225,11 @@ try {
   const pickedBox = await composer(page);
   log("== 选中的是第一条 → B 的输入框 ==");
   log(JSON.stringify(pickedBox.slice(0, 120)));
-  check("两条笔记时交的是左栏选中那条，不是最新那条", pickedBox.startsWith(`## ${NOTE_TITLE}`) && !pickedBox.includes("第二条"), pickedBox.slice(0, 80));
+  check(
+    "两条笔记时交的是左栏选中那条，不是最新那条",
+    pickedBox.startsWith(`## ${NOTE_TITLE}`) && !pickedBox.includes("第二条"),
+    pickedBox.slice(0, 80),
+  );
 
   // ---- 2. 新开一个会话：名字框预填成笔记标题（#761）
   await openNotes();
@@ -240,7 +267,11 @@ try {
   check("新会话的输入框拿到那段文字", dBox.startsWith(`## ${NOTE_TITLE}`), dBox.slice(0, 60));
   await page.screenshot({ path: path.join(REPO, ".scratch", "notes-handoff", "3-new-session.png") });
   const names = await railNames(page);
-  check("建出来的会话叫笔记标题，不是「新会话」", names.includes(NOTE_TITLE) && !names.includes("新会话"), JSON.stringify(names).slice(0, 200));
+  check(
+    "建出来的会话叫笔记标题，不是「新会话」",
+    names.includes(NOTE_TITLE) && !names.includes("新会话"),
+    JSON.stringify(names).slice(0, 200),
+  );
 
   console.log(failures.length ? `\n${failures.length} 项失败：${failures.join(" / ")}` : "\n全部通过");
   if (failures.length) process.exitCode = 1;

@@ -122,8 +122,16 @@ const nearest = (hex) => {
   return best;
 };
 const names = async () => (await tileColors()).map(nearest);
-check("缩略图带序号 1 2 3", JSON.stringify(await numbers()) === JSON.stringify(["1", "2", "3"]), (await numbers()).join(" "));
-check("缩略图顺序 = 贴入顺序", JSON.stringify(await names()) === JSON.stringify(["red", "green", "blue"]), (await names()).join(" "));
+check(
+  "缩略图带序号 1 2 3",
+  JSON.stringify(await numbers()) === JSON.stringify(["1", "2", "3"]),
+  (await numbers()).join(" "),
+);
+check(
+  "缩略图顺序 = 贴入顺序",
+  JSON.stringify(await names()) === JSON.stringify(["red", "green", "blue"]),
+  (await names()).join(" "),
+);
 await page.screenshot({ path: `${OUT}/image-sheet-390.png` });
 
 // ---------------------------------------------------------------- 2) 删中间那张
@@ -131,7 +139,11 @@ await page.locator(".image-grid .image-tile").nth(1).locator(".image-x").click()
 await page.waitForTimeout(250);
 check("删掉第 2 张：剩两张", (await page.locator(".image-grid .image-tile").count()) === 2);
 check("删完重新编号 1 2", JSON.stringify(await numbers()) === JSON.stringify(["1", "2"]), (await numbers()).join(" "));
-check("删掉的是中间那张（红 + 蓝留下）", JSON.stringify(await names()) === JSON.stringify(["red", "blue"]), (await names()).join(" "));
+check(
+  "删掉的是中间那张（红 + 蓝留下）",
+  JSON.stringify(await names()) === JSON.stringify(["red", "blue"]),
+  (await names()).join(" "),
+);
 check("徽标同步成 +2 图", (await badgeText()) === "+2 图", await badgeText());
 check("弹窗没关", (await sheetOpen()) === 1);
 

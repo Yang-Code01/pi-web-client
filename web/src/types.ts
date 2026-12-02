@@ -952,7 +952,11 @@ export interface GitCommit {
  * 前端不 import 桥的源码，所以这里抄一份（与 DepPackageId / sysmanage-types.ts 同样做法）。
  */
 export type GitPending = "merge" | "rebase" | "cherry-pick" | "revert" | "bisect" | "am";
-export interface GitFile { path: string; status: string; old?: string }
+export interface GitFile {
+  path: string;
+  status: string;
+  old?: string;
+}
 export interface GitWorktreeState {
   repo: string;
   head: string;
@@ -973,7 +977,10 @@ export interface GitRefs {
   repo: string;
   head: string;
   defaultBase: string;
-  groups: { name: string; refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[] }[];
+  groups: {
+    name: string;
+    refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[];
+  }[];
 }
 export interface GitDiffFile {
   path: string;
@@ -1019,12 +1026,22 @@ export interface GitCommitDetail {
   decorations: string;
   onHead: boolean;
   pushed: boolean;
-  files: { path: string; old?: string; status: string; kind: GitDiffFile["kind"]; additions: number; deletions: number; binary: boolean }[];
+  files: {
+    path: string;
+    old?: string;
+    status: string;
+    kind: GitDiffFile["kind"];
+    additions: number;
+    deletions: number;
+    binary: boolean;
+  }[];
   more: boolean;
   total: number;
   limit: { files: number; bodyLines: number };
 }
-export interface GitOpParams { [key: string]: string | boolean | string[] | undefined }
+export interface GitOpParams {
+  [key: string]: string | boolean | string[] | undefined;
+}
 export interface GitExecResult {
   ok: boolean;
   exitCode: number;

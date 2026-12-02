@@ -87,11 +87,13 @@ const out = await page.evaluate(async () => {
   // 2. 列表：默认「全部」，行上有字数 / 截图数 / 时间
   result.rows = qa(".nc-row").map((r) => r.querySelector(".nc-row-title").textContent);
   result.segCounts = qa(".nc-seg-item").map((b) => [b.dataset.seg, b.querySelector(".nc-seg-n").textContent]);
-  result.rowMeta = qa(".nc-row")[0] ? {
-    words: q(".nc-row-words").textContent,
-    shots: q(".nc-row-shot").textContent,
-    time: q(".nc-row-time").textContent,
-  } : null;
+  result.rowMeta = qa(".nc-row")[0]
+    ? {
+        words: q(".nc-row-words").textContent,
+        shots: q(".nc-row-shot").textContent,
+        time: q(".nc-row-time").textContent,
+      }
+    : null;
   result.banner = q(".nc-banner")?.textContent ?? null;
   // 3. 分区计数（bug 待处理 1 条）
   result.navBugCount = q('.nc-nav-item[data-key="bug"] .nc-nav-n')?.textContent ?? null;
@@ -215,7 +217,12 @@ const out = await page.evaluate(async () => {
   result.gBody = qa(".nc-row").map((r) => r.dataset.id);
   // Esc 第一下只清搜索，面板留着
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  result.gEsc = { value: gs.value, open: !!document.querySelector(".notes-sheet"), rows: qa(".nc-row").length, listSearchBack: !q(".nc-search").hidden };
+  result.gEsc = {
+    value: gs.value,
+    open: !!document.querySelector(".notes-sheet"),
+    rows: qa(".nc-row").length,
+    listSearchBack: !q(".nc-search").hidden,
+  };
   // 点结果 → 切到它所在分区并选中
   gs.value = "别的分区";
   fire(gs, "input");
@@ -228,7 +235,11 @@ const out = await page.evaluate(async () => {
 
   // 13b. 「AI 出错记录」视图里输入全局检索：中栏交给结果，账本让开；Esc 后回账本
   q('.nc-nav-item[data-key="failures"]').click();
-  result.gFailBefore = { console: q(".notes-console").hidden, fail: q(".fail-wrap").hidden, toggleHidden: q(".notes-list-toggle").hidden };
+  result.gFailBefore = {
+    console: q(".notes-console").hidden,
+    fail: q(".fail-wrap").hidden,
+    toggleHidden: q(".notes-list-toggle").hidden,
+  };
   gs.value = "别的分区";
   fire(gs, "input");
   result.gFailSearch = {
@@ -271,7 +282,7 @@ const out = await page.evaluate(async () => {
   sheet3.setNotes(notes);
   result.memoryReopen = {
     archivedOn: q('.nc-nav-item[data-key="archived"]').classList.contains("on"),
-    hasSel: q('.nc-row.on') !== null,
+    hasSel: q(".nc-row.on") !== null,
     emptyTitle: q(".nc-empty-title")?.textContent ?? null,
   };
   sheet3.close();
@@ -283,12 +294,20 @@ const out = await page.evaluate(async () => {
     const path = String(url).split("?")[0];
     calls.push({ url: path, body });
     const reply = (data) => ({ ok: true, status: 200, json: async () => data });
-    if (path === "/api/peer") return reply({ enabled: true, running: true, status: { nodeId: "me", online: [{ nodeId: "f1", nickname: "小李", hostname: "pc-li" }] } });
-    if (path === "/api/peer/contacts") return reply({ contacts: [
-      { nodeId: "me", nickname: "我自己", hostname: "pc-me", online: true },
-      { nodeId: "f1", nickname: "小李", hostname: "pc-li", online: true },
-      { nodeId: "f2", nickname: "老王", hostname: "pc-wang", online: false },
-    ] });
+    if (path === "/api/peer")
+      return reply({
+        enabled: true,
+        running: true,
+        status: { nodeId: "me", online: [{ nodeId: "f1", nickname: "小李", hostname: "pc-li" }] },
+      });
+    if (path === "/api/peer/contacts")
+      return reply({
+        contacts: [
+          { nodeId: "me", nickname: "我自己", hostname: "pc-me", online: true },
+          { nodeId: "f1", nickname: "小李", hostname: "pc-li", online: true },
+          { nodeId: "f2", nickname: "老王", hostname: "pc-wang", online: false },
+        ],
+      });
     if (path === "/api/notes/measure") return reply({ shots: [{ name: "a.png", size: 1024, sha256: "a".repeat(64) }] });
     if (path === "/api/peer/sendnote" || path === "/api/peer/sendfile") return reply({ ok: true });
     if (path === "/api/peer/send") return reply({ ok: true, id: "e1" });
@@ -305,28 +324,40 @@ const out = await page.evaluate(async () => {
   localStorage.removeItem("notes.memory");
   const sheet4 = new globalThis.Notes.NotesSheet(host);
   sheet4.mount(document.getElementById("app"));
-  const peerFeed = [note({ id: "n9", title: "连动这条", body: "<p><strong>粗</strong> 与 <code>码</code></p>", shots: ["/tmp/a.png"] })];
+  const peerFeed = [
+    note({ id: "n9", title: "连动这条", body: "<p><strong>粗</strong> 与 <code>码</code></p>", shots: ["/tmp/a.png"] }),
+  ];
   host.notes = () => peerFeed;
   sheet4.setNotes(peerFeed);
   q('.nc-row[data-id="n9"]').click();
   const linkBtn = qa(".nc-actions .btn").find((b) => b.textContent.startsWith("内网通连动"));
   linkBtn.click();
-  await waitFor(() => qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"));
+  await waitFor(
+    () =>
+      qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"),
+  );
   result.peerMenu = qa(".note-peer-menu .handoff-label").map((s) => s.textContent);
 
   const pick = async (name) => {
     await waitFor(() => qa(".peer-pick-row").some((r) => r.querySelector(".pp-name")?.textContent === name));
-    qa(".peer-pick-row").find((r) => r.querySelector(".pp-name")?.textContent === name).click();
+    qa(".peer-pick-row")
+      .find((r) => r.querySelector(".pp-name")?.textContent === name)
+      .click();
   };
   qa(".note-peer-menu button")[0].click();
   await waitFor(() => qa(".peer-pick-row").length);
-  result.pickRows = qa(".peer-pick-row").map((r) => ({ name: r.querySelector(".pp-name")?.textContent, off: r.disabled }));
+  result.pickRows = qa(".peer-pick-row").map((r) => ({
+    name: r.querySelector(".pp-name")?.textContent,
+    off: r.disabled,
+  }));
   result.pickHasMe = qa(".peer-pick-row .pp-name").some((s) => s.textContent === "我自己");
   await pick("小李");
   await waitFor(() => q(".peer-confirm"));
   result.confirm = qa(".peer-confirm .pc-row").map((r) => r.textContent);
   q(".peer-confirm .btn.primary").click();
-  await waitFor(() => calls.some((c) => c.url === "/api/peer/sendnote") && calls.some((c) => c.url === "/api/peer/sendfile"));
+  await waitFor(
+    () => calls.some((c) => c.url === "/api/peer/sendnote") && calls.some((c) => c.url === "/api/peer/sendfile"),
+  );
   const noteCall = calls.find((c) => c.url === "/api/peer/sendnote");
   const fileCalls = calls.filter((c) => c.url === "/api/peer/sendfile");
   result.noteSent = {
@@ -338,17 +369,33 @@ const out = await page.evaluate(async () => {
   result.peerLast = localStorage.getItem("notes.peerLast");
 
   q(".notes-head-new").click();
-  qa(".nc-actions .btn").find((b) => b.textContent.startsWith("内网通连动")).click();
-  await waitFor(() => qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"));
-  result.peerBlank = { off: qa(".note-peer-menu button").map((b) => b.disabled), hint: q(".note-peer-menu .handoff-hint")?.textContent };
+  qa(".nc-actions .btn")
+    .find((b) => b.textContent.startsWith("内网通连动"))
+    .click();
+  await waitFor(
+    () =>
+      qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"),
+  );
+  result.peerBlank = {
+    off: qa(".note-peer-menu button").map((b) => b.disabled),
+    hint: q(".note-peer-menu .handoff-hint")?.textContent,
+  };
 
   // #663 体积护栏：正文 70_000 个汉字 ≈ 210 KB，超过 note 帧的 200 KB 正文上限 → 置灰并写数值。
   peerFeed.push(note({ id: "n10", title: "超长这条", body: `<p>${"字".repeat(70_000)}</p>` }));
   sheet4.setNotes(peerFeed);
   q('.nc-row[data-id="n10"]').click();
-  qa(".nc-actions .btn").find((b) => b.textContent.startsWith("内网通连动")).click();
-  await waitFor(() => qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"));
-  result.peerBig = { off: qa(".note-peer-menu button").map((b) => b.disabled), hint: q(".note-peer-menu .handoff-hint")?.textContent };
+  qa(".nc-actions .btn")
+    .find((b) => b.textContent.startsWith("内网通连动"))
+    .click();
+  await waitFor(
+    () =>
+      qa(".note-peer-menu button").length === 1 && qa(".note-peer-menu button")[0].textContent.includes("提交给好友"),
+  );
+  result.peerBig = {
+    off: qa(".note-peer-menu button").map((b) => b.disabled),
+    hint: q(".note-peer-menu .handoff-hint")?.textContent,
+  };
   sheet4.close();
   return result;
 });
@@ -356,9 +403,22 @@ const out = await page.evaluate(async () => {
 await browser.close();
 
 // 账本（fail-wrap）与三栏同级挂在 consoleEl 上（进「AI 出错记录」时只换中栏+正文），所以它是第四个孩子，只是默认藏着。
-assert.deepEqual(out.columns, ["nc-nav", "nc-list", "nc-doc", "fail-wrap"], "三栏：分区 / 列表 / 正文（外加默认藏着的账本）");
+assert.deepEqual(
+  out.columns,
+  ["nc-nav", "nc-list", "nc-doc", "fail-wrap"],
+  "三栏：分区 / 列表 / 正文（外加默认藏着的账本）",
+);
 assert.deepEqual(out.rows, ["旧标题", "已处理的那条"], "默认「全部」：待处理和已处理都在");
-assert.deepEqual(out.segCounts, [["all", "2"], ["pending", "1"], ["done", "1"], ["dropped", "0"]], "分段控件的计数");
+assert.deepEqual(
+  out.segCounts,
+  [
+    ["all", "2"],
+    ["pending", "1"],
+    ["done", "1"],
+    ["dropped", "0"],
+  ],
+  "分段控件的计数",
+);
 assert.equal(out.rowMeta?.words, "5 字", "行上显示字数（第一段 + 要点 = 5 个非空白字符）");
 assert.equal(out.rowMeta?.shots.trim(), "0", "行上显示截图数（图标换成了 SVG，只剩数字）");
 assert.ok(out.rowMeta?.time, "行上有时间");
@@ -372,14 +432,26 @@ assert.ok(out.save, "点保存要发 notes.save");
 assert.equal(out.save.id, "n1", "改已有条目带 id");
 assert.equal(out.save.title, "改过的标题", "标题跟着输入走");
 assert.match(out.save.body, /<p>/, `正文是 HTML，实际 ${out.save.body}`);
-assert.deepEqual(out.statusMenu, ["○ 待处理", "✓ 已处理", "− 已忽略", "归档", "删除"], "状态菜单五项（图标是 SVG，不再是 emoji）");
+assert.deepEqual(
+  out.statusMenu,
+  ["○ 待处理", "✓ 已处理", "− 已忽略", "归档", "删除"],
+  "状态菜单五项（图标是 SVG，不再是 emoji）",
+);
 assert.equal(out.statusMsg?.status, "done", "点「已处理」发 notes.status");
 assert.equal(out.lifeMsg?.life, "archived", "行上归档发 notes.life");
 assert.equal(out.navRail, true, "第一栏能收成图标条");
 assert.equal(out.storedNav, "rail", "折叠状态落 localStorage");
 assert.equal(out.navBack, true, "窄条上点一下展开");
-assert.deepEqual(out.toggleOpen, { icon: true, pressed: "false", label: "收起列表", controls: "notes-list" }, "头部列表开关：sidebar 图标 + 未按下 + 指向中栏");
-assert.deepEqual(out.toggleClosed, { off: true, stored: "closed", pressed: "true", label: "展开列表" }, "点一下：收起、落 localStorage、按下态与 title 跟着变");
+assert.deepEqual(
+  out.toggleOpen,
+  { icon: true, pressed: "false", label: "收起列表", controls: "notes-list" },
+  "头部列表开关：sidebar 图标 + 未按下 + 指向中栏",
+);
+assert.deepEqual(
+  out.toggleClosed,
+  { off: true, stored: "closed", pressed: "true", label: "展开列表" },
+  "点一下：收起、落 localStorage、按下态与 title 跟着变",
+);
 assert.deepEqual(out.toggleBack, { off: false, pressed: "false", label: "收起列表" }, "再点一下回来");
 assert.equal(out.railTabs, 0, "两栏头上的字符箭头已撤，只剩头部这一颗");
 assert.equal(out.listOff, true, "Ctrl+\\ 收起列表");
@@ -408,31 +480,71 @@ assert.equal(out.gEsc?.listSearchBack, true, "清搜索后列表内搜索框回�
 assert.equal(out.gEsc?.rows, 2, "清搜索后回到原分区原列表");
 assert.equal(out.gJump?.kindOn, true, "点结果切到它所在分区");
 assert.equal(out.gJump?.query, "", "点结果清空搜索");
-assert.equal(out.gJump?.title, "别的分区", "点结果选中那一条")
-assert.deepEqual(out.gFailBefore, { console: false, fail: false, toggleHidden: true }, "进 AI 出错账本：中栏让给账本、分区栏留着、头部开关先藏");
-assert.deepEqual(out.gFailSearch, { consoleBack: true, failHidden: true, rows: 1, listTitle: "搜索结果", toggleBack: true }, "账本视图里搜索也出结果，开关回来");
+assert.equal(out.gJump?.title, "别的分区", "点结果选中那一条");
+assert.deepEqual(
+  out.gFailBefore,
+  { console: false, fail: false, toggleHidden: true },
+  "进 AI 出错账本：中栏让给账本、分区栏留着、头部开关先藏",
+);
+assert.deepEqual(
+  out.gFailSearch,
+  { consoleBack: true, failHidden: true, rows: 1, listTitle: "搜索结果", toggleBack: true },
+  "账本视图里搜索也出结果，开关回来",
+);
 assert.deepEqual(out.gFailAfterEsc, { console: false, fail: false, value: "" }, "Esc 清搜索后回到账本");
 assert.deepEqual(out.metaLabels, ["状态", "分类", "创建", "改动"], "正文下只剩这四格：issue / commit / 会话 已退场");
-assert.deepEqual(out.memoryStored, { kind: "bug", view: "active", sel: "n1" }, "记忆落 notes.memory：分区 + 去向 + 选中");
+assert.deepEqual(
+  out.memoryStored,
+  { kind: "bug", view: "active", sel: "n1" },
+  "记忆落 notes.memory：分区 + 去向 + 选中",
+);
 assert.equal(out.memoryRestored.kindOn, true, "重开回到上次的分区");
 assert.equal(out.memoryRestored.title, "旧标题", "重开接回上次选中的记录");
 assert.ok(out.memoryRestored.body.includes("要点"), "接回的那条正文也回来了");
 assert.equal(out.memoryArchived.on, true, "切到归档后分区是归档");
-assert.deepEqual(out.memoryArchived.stored, { kind: "bug", view: "archived", sel: null }, "选中不在这一堆时只清选中、保留分区");
+assert.deepEqual(
+  out.memoryArchived.stored,
+  { kind: "bug", view: "archived", sel: null },
+  "选中不在这一堆时只清选中、保留分区",
+);
 assert.equal(out.memoryReopen.archivedOn, true, "重开仍在归档分区");
 assert.equal(out.memoryReopen.hasSel, false, "归档里不会凭空选中一条");
 assert.equal(out.memoryReopen.emptyTitle, "归档里的记录不能直接改。", "归档空态照旧");
 assert.equal(out.closed, true, "close() 把面板从 DOM 摘掉");
 assert.deepEqual(out.peerMenu, ["提交给好友"], "连动菜单只剩提交这一项（发送已由 D399 撤掉）");
-assert.deepEqual(out.pickRows, [{ name: "小李", off: false }, { name: "老王", off: true }], "选人：在线在前、离线置灰");
+assert.deepEqual(
+  out.pickRows,
+  [
+    { name: "小李", off: false },
+    { name: "老王", off: true },
+  ],
+  "选人：在线在前、离线置灰",
+);
 assert.equal(out.pickHasMe, false, "选人排除自己");
 assert.equal(out.peerLast, "f1", "记住上次发给谁");
-assert.ok(out.confirm?.some((row) => row.includes("连动这条")), `确认页有标题，实际 ${JSON.stringify(out.confirm)}`);
-assert.ok(out.confirm?.some((row) => row.includes("小李 · pc-li")), "确认页有收件人");
-assert.ok(out.confirm?.some((row) => row.includes("截图") && row.includes("1 张")), "确认页有截图张数");
-assert.deepEqual(out.noteSent, { title: "连动这条", shots: 1, files: 1, path: "/tmp/a.png" }, "提交：note 帧带清单，截图逐张走 sendfile");
+assert.ok(
+  out.confirm?.some((row) => row.includes("连动这条")),
+  `确认页有标题，实际 ${JSON.stringify(out.confirm)}`,
+);
+assert.ok(
+  out.confirm?.some((row) => row.includes("小李 · pc-li")),
+  "确认页有收件人",
+);
+assert.ok(
+  out.confirm?.some((row) => row.includes("截图") && row.includes("1 张")),
+  "确认页有截图张数",
+);
+assert.deepEqual(
+  out.noteSent,
+  { title: "连动这条", shots: 1, files: 1, path: "/tmp/a.png" },
+  "提交：note 帧带清单，截图逐张走 sendfile",
+);
 assert.deepEqual(out.peerBlank, { off: [true], hint: "先写点东西" }, "空记录：唯一那项置灰并说先把东西写上");
-assert.deepEqual(out.peerBig, { off: [true], hint: "正文 211 KB，上限 200 KB" }, "正文超 200 KB：置灰并写出实际体积（#663）");
+assert.deepEqual(
+  out.peerBig,
+  { off: [true], hint: "正文 211 KB，上限 200 KB" },
+  "正文超 200 KB：置灰并写出实际体积（#663）",
+);
 assert.deepEqual(errors, [], `不该有控制台错误：${errors.join(" | ")}`);
 
 console.log("ok notes-sheet-browser: 三栏 / 列表 / 编辑器 / 保存 / 状态 / 折叠 / 搜索");

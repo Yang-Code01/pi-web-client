@@ -135,21 +135,44 @@ try {
   log("A. retry keeps the run alive; errors are shown");
   const markA = seen.length;
   send({ type: "prompt", sessionId: sid, text: "RETRY please" });
-  await waitFor((m) => m.type === "notice" && m.sessionId === sid && /第 1\/2 次/.test(m.text), 10000, "auto_retry_start notice");
+  await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && /第 1\/2 次/.test(m.text),
+    10000,
+    "auto_retry_start notice",
+  );
   // Between agent_end(willRetry) and agent_settled: pi rejects a bare prompt here.
   send({ type: "prompt", sessionId: sid, text: "sent during retry" });
-  await waitFor((m) => m.type === "notice" && m.sessionId === sid && /重试后仍失败/.test(m.text), 10000, "auto_retry_end notice");
-  await waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false && seen.indexOf(m) >= markA, 10000, "settled");
+  await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && /重试后仍失败/.test(m.text),
+    10000,
+    "auto_retry_end notice",
+  );
+  await waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false && seen.indexOf(m) >= markA,
+    10000,
+    "settled",
+  );
   const sliceA = seen.slice(markA);
   const firstIdle = sliceA.findIndex((m) => m.type === "pi.status" && m.running === false);
   const retryEnd = sliceA.findIndex((m) => m.type === "notice" && /重试后仍失败/.test(m.text));
   check(firstIdle > retryEnd, "no idle status before the retried run settled (agent_end ≠ end)");
   const duringRetry = piLog().find((e) => e.text === "sent during retry");
-  check(duringRetry?.t === "prompt" && (duringRetry.behavior === "steer" || duringRetry.behavior === "followUp"), `message sent mid-retry was queued (pi saw ${JSON.stringify(duringRetry)})`);
+  check(
+    duringRetry?.t === "prompt" && (duringRetry.behavior === "steer" || duringRetry.behavior === "followUp"),
+    `message sent mid-retry was queued (pi saw ${JSON.stringify(duringRetry)})`,
+  );
   check(!notices(sid).some((n) => /already processing/i.test(n.text)), "no 'Agent is already processing' error");
-  const errs = sliceA.filter((m) => (m.type === "item.replace" || m.type === "item.add") && m.item?.stopReason === "error").map((m) => m.item.errorMessage);
-  check(errs.includes("429 Too Many Requests") && errs.includes("401 invalid api key"), `errorMessage carried on assistant items (${JSON.stringify(errs)})`);
-  check(sliceA.some((m) => m.type === "notice" && /401 invalid api key/.test(m.text)), "final retry failure names the error");
+  const errs = sliceA
+    .filter((m) => (m.type === "item.replace" || m.type === "item.add") && m.item?.stopReason === "error")
+    .map((m) => m.item.errorMessage);
+  check(
+    errs.includes("429 Too Many Requests") && errs.includes("401 invalid api key"),
+    `errorMessage carried on assistant items (${JSON.stringify(errs)})`,
+  );
+  check(
+    sliceA.some((m) => m.type === "notice" && /401 invalid api key/.test(m.text)),
+    "final retry failure names the error",
+  );
 
   // ------------------------------------------------------------------ B. stop clears the queue (#9)
   log("B. stop clears the queue");
@@ -158,36 +181,79 @@ try {
   await waitFor((m) => m.type === "delta" && m.sessionId === sid && seen.indexOf(m) >= markB, 10000, "streaming");
   send({ type: "prompt", sessionId: sid, text: "queued-1" });
   send({ type: "prompt", sessionId: sid, text: "queued-2" });
-  await waitFor((m) => m.type === "queue" && m.sessionId === sid && (m.steering?.length ?? 0) + (m.followUp?.length ?? 0) === 2, 10000, "two queued");
+  await waitFor(
+    (m) => m.type === "queue" && m.sessionId === sid && (m.steering?.length ?? 0) + (m.followUp?.length ?? 0) === 2,
+    10000,
+    "two queued",
+  );
   send({ type: "abort", sessionId: sid });
   const restore = await waitFor((m) => m.type === "queue.restore" && m.sessionId === sid, 10000, "queue.restore");
-  check(JSON.stringify(restore.texts) === JSON.stringify(["queued-1", "queued-2"]), `queued text handed back (${JSON.stringify(restore.texts)})`);
-  await waitFor((m) => m.type === "notice" && m.sessionId === sid && /已撤回 2 条/.test(m.text), 10000, "withdraw notice");
-  const removed = seen.slice(markB).find((m) => m.type === "item.remove" && m.sessionId === sid);
-  const userIdsByText = new Map(seen.filter((m) => m.type === "item.add" && m.item?.kind === "user").map((m) => [m.item.text, m.item.id]));
   check(
-    removed && removed.ids.includes(userIdsByText.get("queued-1")) && removed.ids.includes(userIdsByText.get("queued-2")),
+    JSON.stringify(restore.texts) === JSON.stringify(["queued-1", "queued-2"]),
+    `queued text handed back (${JSON.stringify(restore.texts)})`,
+  );
+  await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && /已撤回 2 条/.test(m.text),
+    10000,
+    "withdraw notice",
+  );
+  const removed = seen.slice(markB).find((m) => m.type === "item.remove" && m.sessionId === sid);
+  const userIdsByText = new Map(
+    seen.filter((m) => m.type === "item.add" && m.item?.kind === "user").map((m) => [m.item.text, m.item.id]),
+  );
+  check(
+    removed &&
+      removed.ids.includes(userIdsByText.get("queued-1")) &&
+      removed.ids.includes(userIdsByText.get("queued-2")),
     "withdrawn bubbles removed from the transcript (item.remove)",
   );
   check(removed && !removed.ids.includes(userIdsByText.get("SLOW stream")), "the sent message stays");
   await sleep(2000);
   const after = piLog();
-  check(after.some((e) => e.t === "clear_queue" && (e.steering?.length ?? 0) + (e.followUp?.length ?? 0) === 2), "clear_queue reached pi");
-  check(!after.some((e) => (e.t === "turn" || e.t === "resume-queue") && /^queued-/.test(e.text)), "queued messages did not run after stop");
+  check(
+    after.some((e) => e.t === "clear_queue" && (e.steering?.length ?? 0) + (e.followUp?.length ?? 0) === 2),
+    "clear_queue reached pi",
+  );
+  check(
+    !after.some((e) => (e.t === "turn" || e.t === "resume-queue") && /^queued-/.test(e.text)),
+    "queued messages did not run after stop",
+  );
 
   // ------------------------------------------------------------------ C. long compaction (#11)
   log(`C. compaction of ${COMPACT_MS / 1000}s with a message sent in the middle`);
   const markC = seen.length;
   send({ type: "compact", sessionId: sid });
-  await waitFor((m) => m.type === "notice" && m.sessionId === sid && /开始压缩/.test(m.text) && seen.indexOf(m) >= markC, 10000, "compaction_start");
+  await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && /开始压缩/.test(m.text) && seen.indexOf(m) >= markC,
+    10000,
+    "compaction_start",
+  );
   await sleep(500);
   send({ type: "prompt", sessionId: sid, text: "after compact" });
-  await waitFor((m) => m.type === "notice" && m.sessionId === sid && /压缩完成后发出/.test(m.text), 5000, "held notice");
-  await waitFor((m) => m.sessionId === sid && ((m.type === "notice" && /上下文已压缩/.test(m.text)) || (m.type === "item.add" && m.item?.kind === "summary" && m.item.variant === "compaction")), COMPACT_MS + 10000, "compaction_end");
-  await waitFor((m) => m.type === "item.replace" && m.sessionId === sid && m.item?.text === "echo: after compact", 10000, "held message answered");
+  await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && /压缩完成后发出/.test(m.text),
+    5000,
+    "held notice",
+  );
+  await waitFor(
+    (m) =>
+      m.sessionId === sid &&
+      ((m.type === "notice" && /上下文已压缩/.test(m.text)) ||
+        (m.type === "item.add" && m.item?.kind === "summary" && m.item.variant === "compaction")),
+    COMPACT_MS + 10000,
+    "compaction_end",
+  );
+  await waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === sid && m.item?.text === "echo: after compact",
+    10000,
+    "held message answered",
+  );
   const sliceC = seen.slice(markC);
   check(!sliceC.some((m) => m.type === "notice" && /timeout after/.test(m.text)), "no 20 s timeout reported");
-  check(!sliceC.some((m) => m.type === "notice" && /compaction is in progress/.test(m.text)), "prompt was not bounced by pi");
+  check(
+    !sliceC.some((m) => m.type === "notice" && /compaction is in progress/.test(m.text)),
+    "prompt was not bounced by pi",
+  );
   const logC = piLog();
   const endAt = logC.find((e) => e.t === "compact-end")?.at ?? Infinity;
   const sentAt = logC.find((e) => e.t === "prompt" && e.text === "after compact")?.at ?? 0;

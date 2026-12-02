@@ -10,7 +10,15 @@
  * - 交付记录不进这一轮的产物芯片：芯片是「这轮写了什么」，打开一个旧文件不算。
  */
 
-export const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "multi_edit", "create", "str_replace_editor", "apply_patch"]);
+export const WRITE_TOOLS = new Set([
+  "write",
+  "edit",
+  "multiedit",
+  "multi_edit",
+  "create",
+  "str_replace_editor",
+  "apply_patch",
+]);
 export const DELIVER_TOOLS = new Set(["open_preview"]);
 
 export interface ArtifactSource {

@@ -47,7 +47,13 @@ fs.writeFileSync(
   path.join(dir, `${SID}.jsonl`),
   [
     { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "drive click" }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: "drive click" }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "drive-click" },
   ]
     .map((r) => JSON.stringify(r))
@@ -65,7 +71,9 @@ function killPort(port) {
       if (m && Number(m[1]) === port && /:0$/.test(m[2])) pids.add(Number(m[3]));
     }
     for (const pid of pids) {
-      try { execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" }); } catch {}
+      try {
+        execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" });
+      } catch {}
     }
   } catch {}
 }
@@ -116,7 +124,9 @@ try {
     const u = r.url();
     if (!u.includes("/api/dirs")) return;
     let body = "";
-    try { body = (await r.text()).slice(0, 300); } catch {}
+    try {
+      body = (await r.text()).slice(0, 300);
+    } catch {}
     seen.push({ url: u, status: r.status(), body });
   });
 
@@ -193,8 +203,13 @@ try {
 
   // 图片仍走内联附加：不落上传暂存区，出现 +1 图 的徽标。
   await openPicker();
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nP4AAAAASUVORK5CYII=", "base64");
-  await page.locator(".fc-back input[type=file]").setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: png });
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nP4AAAAASUVORK5CYII=",
+    "base64",
+  );
+  await page
+    .locator(".fc-back input[type=file]")
+    .setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: png });
   await until(async () => (await page.locator(".fc-back").count()) === 0, 8000, "图片附加后关闭");
   await page.locator(".image-badge").filter({ hasText: "1 图" }).waitFor({ timeout: 5000 });
   if (fs.existsSync(path.join(uploads, "pixel.png"))) fail("图片被传进了上传暂存区");
@@ -204,7 +219,9 @@ try {
   await openPicker();
   await page.route(/\/api\/uploads\?/, (r) => r.abort());
   await ta.fill("草稿别动");
-  await page.locator(".fc-back input[type=file]").setInputFiles({ name: "fail-upload.txt", mimeType: "text/plain", buffer: Buffer.from("nope") });
+  await page
+    .locator(".fc-back input[type=file]")
+    .setInputFiles({ name: "fail-upload.txt", mimeType: "text/plain", buffer: Buffer.from("nope") });
   await page.locator(".fc-upload-error").filter({ hasText: "网络断了" }).waitFor({ timeout: 5000 });
   if (!(await page.locator(".fc-back").count())) fail("上传失败后弹层被关掉了");
   if ((await ta.inputValue()) !== "草稿别动") fail("上传失败改动了输入框");
@@ -217,7 +234,11 @@ try {
 
   // 一次 11 个非图片文件：前端先拦，一个都不许传。
   await openPicker();
-  const eleven = Array.from({ length: 11 }, (_, i) => ({ name: `many-${i}.txt`, mimeType: "text/plain", buffer: Buffer.from("x") }));
+  const eleven = Array.from({ length: 11 }, (_, i) => ({
+    name: `many-${i}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  }));
   await page.locator(".fc-back input[type=file]").setInputFiles(eleven);
   await page.locator(".fc-upload-error").filter({ hasText: "一次最多" }).waitFor({ timeout: 5000 });
   const left = fs.readdirSync(uploads).filter((n) => n.startsWith("many-"));
@@ -232,7 +253,8 @@ try {
   await page.locator(".fc-back .dir-head .dir-ref").click();
   await sleep(250);
   const filled = await ta.inputValue();
-  if (filled.split(WORK).length - 1 !== 1) fail(`引用当前文件夹插入了 ${filled.split(WORK).length - 1} 次，期望 1（"${filled}"）`);
+  if (filled.split(WORK).length - 1 !== 1)
+    fail(`引用当前文件夹插入了 ${filled.split(WORK).length - 1} 次，期望 1（"${filled}"）`);
   await page.locator(".fc-back .dir-head .dir-ref").click();
   await sleep(250);
   if ((await ta.inputValue()) !== filled) fail("重复点「引用当前文件夹」又插了一遍");
@@ -290,7 +312,9 @@ try {
   });
   await page.locator(".fc-back .dirpicker .dir-row", { hasText: topDir }).first().click();
   await sleep(800);
-  const kept = await page.evaluate(() => (localStorage.getItem("pi.attachDir.index") ?? "").split("\n").filter(Boolean));
+  const kept = await page.evaluate(() =>
+    (localStorage.getItem("pi.attachDir.index") ?? "").split("\n").filter(Boolean),
+  );
   console.log(`LRU: 保留 ${kept.length} 条，最旧 ${kept[0]}`);
   if (kept.length !== 30) fail(`LRU 应保留 30 条，实际 ${kept.length}`);
   if (kept.includes("pi.attachDir:fake-0")) fail("最旧的一条没被清掉");
@@ -359,7 +383,8 @@ try {
   await page.locator('[data-act="files"]').first().click();
   await page.locator(".viewer-browse .dirpicker").waitFor({ timeout: 10000 });
   await sleep(500);
-  if (!(await page.locator(".viewer-browse .dir-head .dir-mk").count() === 2)) fail("文件管理器路径行没有两颗新建按钮");
+  if (!((await page.locator(".viewer-browse .dir-head .dir-mk").count()) === 2))
+    fail("文件管理器路径行没有两颗新建按钮");
   const fmPath = ((await page.locator(".viewer-browse .dir-path").textContent()) ?? "").trim();
   if (!fmPath.includes("work")) fail(`文件管理器停在「${fmPath}」，不是会话 cwd`);
   await page.locator(".viewer-browse .dir-head .dir-mk-dir").click();
@@ -370,7 +395,7 @@ try {
   console.log("MK: 文件管理器 → zz-fm-dir 也建出来了");
 
   // 后面几段（盘符列表 / 逐个点盘）还在这张附件弹层上跑：先关掉文件管理器、再把弹层打开回来。
-  await page.locator(".viewer-head .viewer-btn[title^=\"关闭\"]").first().click();
+  await page.locator('.viewer-head .viewer-btn[title^="关闭"]').first().click();
   await sleep(400);
   await page.locator(".hint-tools button", { hasText: "文件" }).click();
   await page.locator(".fc-back .dirpicker").waitFor({ timeout: 10000 });
@@ -394,20 +419,34 @@ try {
       continue;
     }
     const before = seen.length;
-    await row.first().click().catch(async () => {
-      // 盘符行是按钮，可能被 vol-row 的整行点击拦住：退回用文字定位。
-      await page.locator(".fc-back .dirpicker .model-row", { hasText: `${letter}:` }).first().click();
-    });
+    await row
+      .first()
+      .click()
+      .catch(async () => {
+        // 盘符行是按钮，可能被 vol-row 的整行点击拦住：退回用文字定位。
+        await page
+          .locator(".fc-back .dirpicker .model-row", { hasText: `${letter}:` })
+          .first()
+          .click();
+      });
     await sleep(1200);
     const crumbs = (await page.locator(".fc-back .dir-path").textContent()) ?? "";
     const n = await page.locator(".fc-back .dirpicker .dir-row").count();
-    const calls = seen.slice(before).map((s) => `${s.status} ${decodeURIComponent(s.url.split("?")[1] ?? "")} → ${s.body.replace(/\s+/g, " ").slice(0, 120)}`);
+    const calls = seen
+      .slice(before)
+      .map(
+        (s) =>
+          `${s.status} ${decodeURIComponent(s.url.split("?")[1] ?? "")} → ${s.body.replace(/\s+/g, " ").slice(0, 120)}`,
+      );
     console.log(`\n=== ${letter}: path="${crumbs.trim()}" rows=${n}`);
     for (const c of calls) console.log(`    ${c}`);
     if (!crumbs.trim().endsWith(`${letter}:`)) missed.push(letter);
     else if (!n) missed.push(`${letter}(空)`);
     // back to the drive list for the next letter
-    await page.locator(".fc-back .dir-path .crumb.root", { hasText: "此电脑" }).click().catch(() => {});
+    await page
+      .locator(".fc-back .dir-path .crumb.root", { hasText: "此电脑" })
+      .click()
+      .catch(() => {});
     await sleep(500);
   }
   if (missed.length) fail(`这些盘没落到盘根：${missed.join(" ")}`);

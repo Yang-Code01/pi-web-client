@@ -31,7 +31,11 @@ const check = (name, fn) => {
 
 /** The fake notes every child it starts; the last argv line is the one this call used. */
 const argvOf = (logPath) => {
-  const lines = fs.readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const lines = fs
+    .readFileSync(logPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
   return lines.filter((l) => l.t === "argv").at(-1).argv;
 };
 

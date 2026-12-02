@@ -15,7 +15,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const ROOT = path.resolve(path.dirname(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"))));
+const ROOT = path.resolve(
+  path.dirname(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"))),
+);
 const DIRS = ["bridge/tests", "web/tests"];
 
 /** 整个文件豁免的理由：连的是活着的实例，或者只是把端口当数据。 */
@@ -41,7 +43,10 @@ let scanned = 0;
 for (const dir of DIRS) {
   const abs = path.join(ROOT, dir);
   if (!fs.existsSync(abs)) continue;
-  for (const file of fs.readdirSync(abs).filter((f) => f.endsWith(".mjs")).sort()) {
+  for (const file of fs
+    .readdirSync(abs)
+    .filter((f) => f.endsWith(".mjs"))
+    .sort()) {
     const rel = `${dir}/${file}`;
     if (ALLOW_FILES.has(rel)) continue;
     scanned += 1;
@@ -61,7 +66,9 @@ for (const dir of DIRS) {
 }
 
 if (hits.length === 0) {
-  console.log(`port-guard: ok — 扫了 ${scanned} 个测试文件，写的都是 freePort()（${ALLOW_FILES.size} 个文件按理由豁免）`);
+  console.log(
+    `port-guard: ok — 扫了 ${scanned} 个测试文件，写的都是 freePort()（${ALLOW_FILES.size} 个文件按理由豁免）`,
+  );
   process.exit(0);
 }
 console.error(`port-guard: ${hits.length} 处给桥钉死了端口，改成 await freePort()（见 tools/free-port.mjs）：\n`);

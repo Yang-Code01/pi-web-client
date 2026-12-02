@@ -13,7 +13,15 @@
  * stdout 属于 RPC 协议：日志只能走 console.error。
  */
 
-const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "multi_edit", "create", "str_replace_editor", "apply_patch"]);
+const WRITE_TOOLS = new Set([
+  "write",
+  "edit",
+  "multiedit",
+  "multi_edit",
+  "create",
+  "str_replace_editor",
+  "apply_patch",
+]);
 
 function toolPath(input: unknown): string {
   if (!input || typeof input !== "object") return "";

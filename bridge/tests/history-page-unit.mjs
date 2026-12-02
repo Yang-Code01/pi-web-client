@@ -55,7 +55,12 @@ assert.equal(rolled.items.length, 91, "多带回来的那些条目属于同一�
 assert.equal(rolled.hasMore, false, "那条用户消息就是第一条了");
 
 // 往前找的时候不该越过更早的用户消息：只有最近的那一条被带回。
-const twoRounds = [user("u0"), ...Array.from({ length: 70 }, (_, i) => tool(`t${i}`)), user("u71"), ...Array.from({ length: 70 }, (_, i) => tool(`x${i}`))];
+const twoRounds = [
+  user("u0"),
+  ...Array.from({ length: 70 }, (_, i) => tool(`t${i}`)),
+  user("u71"),
+  ...Array.from({ length: 70 }, (_, i) => tool(`x${i}`)),
+];
 assert.equal(tailPage(twoRounds).items[0].id, "u71", "带回的是最近一条用户消息，不是最早那条");
 
 // ---------------------------------------------------------------- limit
@@ -63,7 +68,11 @@ assert.equal(tailPage(twoRounds).items[0].id, "u71", "带回的是最近一条�
 const all = tailPage(withUser, 500);
 assert.deepEqual(ids(all), ids(tailPage(withUser, HISTORY_PAGE_SIZE)), "limit 超过一页：一页就是上限，不能再变长");
 assert.equal(tailPage(withUser, 10).items[0].id, "u195", "limit 小的时候按 limit 切，仍优先落在用户消息上");
-assert.equal(tailPage(withUser, 0).items[0].id, "u195", "limit 至少 1 条；这一条不是用户消息就照规矩退回最近的那条，别回空页把界面清屏");
+assert.equal(
+  tailPage(withUser, 0).items[0].id,
+  "u195",
+  "limit 至少 1 条；这一条不是用户消息就照规矩退回最近的那条，别回空页把界面清屏",
+);
 
 // ---------------------------------------------------------------- 逐页拼到底
 
@@ -86,11 +95,19 @@ assert.equal(pages.filter((p) => p.hasMore).length, pages.length - 1, "只有第
 // 会话被截断 / 换了另一条：游标对不上就回空页 + hasMore:false，不抛错（#220 的响应契约）。
 assert.deepEqual(pageBefore(transcript, "不存在"), { items: [], hasMore: false });
 assert.deepEqual(pageBefore([], "x"), { items: [], hasMore: false });
-assert.deepEqual(pageBefore(transcript, transcript[0].id), { items: [], hasMore: false }, "游标是第一页第一条：没有更早的了");
+assert.deepEqual(
+  pageBefore(transcript, transcript[0].id),
+  { items: [], hasMore: false },
+  "游标是第一页第一条：没有更早的了",
+);
 
 // limit 同样夹在 [1, 一页]（没有用户消息的那段，页长就等于 limit）。
 assert.equal(pageBefore(noUser, "a159", 999).items.length, HISTORY_PAGE_SIZE, "limit 超界按一页算");
-assert.deepEqual(ids(pageBefore(noUser, "a159", 5)), ["a154", "t155", "a156", "a157", "a158"], "limit 小的时候就是那么几条（收在游标前面）");
+assert.deepEqual(
+  ids(pageBefore(noUser, "a159", 5)),
+  ["a154", "t155", "a156", "a157", "a158"],
+  "limit 小的时候就是那么几条（收在游标前面）",
+);
 
 // ---------------------------------------------------------------- 随手问整段下发
 
@@ -100,7 +117,11 @@ const long = Array.from({ length: 130 }, (_, i) => (i % 2 ? assistant(`a${i}`) :
 const scratchFrame = itemsFrame(long, { full: true });
 assert.equal(scratchFrame.items.length, 130, "随手问：130 条一次给全，不切页");
 assert.equal(scratchFrame.items[0].id, "u0", "从第一条开始，前面没有被丢掉");
-assert.deepEqual(withoutTurns(scratchFrame.history), { hasMore: false, total: 130 }, "没有更早的：界面上不会出现「载入更早」");
+assert.deepEqual(
+  withoutTurns(scratchFrame.history),
+  { hasMore: false, total: 130 },
+  "没有更早的：界面上不会出现「载入更早」",
+);
 assert.deepEqual(itemsFrame(long).items, tailPage(long).items, "普通会话默认仍是末尾一页（行为不变）");
 assert.deepEqual(withoutTurns(itemsFrame(long).history), { hasMore: true, total: 130 }, "普通会话的 history 照旧");
 
@@ -123,7 +144,12 @@ assert.deepEqual(
 
 // 一条文字：折回成一行（换行 / 连续空白压平）、超过 80 字截断补 `…`；纯图片轮只算张数。
 const messy = `第一行\n  第二行 ${"x".repeat(200)}`;
-const withImages = { id: "u-img", kind: "user", text: "", images: [{ mimeType: "image/png" }, { mimeType: "image/jpeg" }, { mimeType: "image/webp" }] };
+const withImages = {
+  id: "u-img",
+  kind: "user",
+  text: "",
+  images: [{ mimeType: "image/png" }, { mimeType: "image/jpeg" }, { mimeType: "image/webp" }],
+};
 const indexFrame = itemsFrame([
   { id: "u-long", kind: "user", text: messy, images: [] },
   assistant("a-long"),
@@ -131,7 +157,11 @@ const indexFrame = itemsFrame([
   withImages,
 ]);
 const turns = indexFrame.history.turns;
-assert.deepEqual(turns.map((t) => t.id), ["u-long", "u-short", "u-img"], "非用户条目（助手 / 工具）不占轮次");
+assert.deepEqual(
+  turns.map((t) => t.id),
+  ["u-long", "u-short", "u-img"],
+  "非用户条目（助手 / 工具）不占轮次",
+);
 assert.equal(turns[0].text, `第一行 第二行 ${"x".repeat(71)}…`, "长文本折回一行、截到 80 字并补 …");
 assert.equal(turns[0].text.length, 80, "截断后的长度就是 80（79 字 + …）");
 assert.ok(!/[\n\r]/.test(turns[0].text) && !/\s{2}/.test(turns[0].text), "换行与连续空白都压平了");
@@ -141,7 +171,11 @@ assert.deepEqual(turns[2].text, "", "纯图片轮没有文字");
 assert.equal(turns[2].images, 3, "纯图片轮 images 数就是图片张数");
 
 // 随手问（整段下发）同样带索引，且与普通会话算出的是同一份。
-assert.deepEqual(itemsFrame(longSession, { full: true }).history.turns, firstFrame.history.turns, "随手问整段下发时索引同样覆盖整段");
+assert.deepEqual(
+  itemsFrame(longSession, { full: true }).history.turns,
+  firstFrame.history.turns,
+  "随手问整段下发时索引同样覆盖整段",
+);
 
 // 没有用户条目：给空数组，不是缺字段（新前端可以直接读）。
 const noTurns = tailPage([assistant("a1"), tool("t1")]);
@@ -149,23 +183,42 @@ assert.deepEqual(noTurns.turns, [], "没有用户条目的会话给空数组");
 assert.ok("turns" in itemsFrame([assistant("a1")]).history, "字段必须在帧里，而不是 undefined");
 
 // `history.before` 的分页响应形状不变：不带 turns（老前端与协议契约都不受影响）。
-assert.deepEqual(Object.keys(pageBefore(transcript, transcript[10].id)).sort(), ["hasMore", "items"], "history.before 的响应形状不变");
-
+assert.deepEqual(
+  Object.keys(pageBefore(transcript, transcript[10].id)).sort(),
+  ["hasMore", "items"],
+  "history.before 的响应形状不变",
+);
 
 // ---------------------------------------------------------------- 问卷（问答卡）也是一轮
 
 // 一份问卷 = 一个工具调用 = 刻度带上一格（多题不拆）；旧工具名同样认；别的工具不算。
-const askArgs = { questions: [{ header: "数据库", question: "用哪个？", options: [] }, { header: "端口", question: "几号？", options: [] }] };
+const askArgs = {
+  questions: [
+    { header: "数据库", question: "用哪个？", options: [] },
+    { header: "端口", question: "几号？", options: [] },
+  ],
+};
 const askSession = [
   user("u1"),
   assistant("a1"),
   { id: "s1:c1", kind: "tool", toolCallId: "c1", name: "ask_user_question", args: askArgs, result: "" },
   user("u2"),
-  { id: "s1:c2", kind: "tool", toolCallId: "c2", name: "question", args: { question: "旧的单题？", options: [] }, result: "" },
+  {
+    id: "s1:c2",
+    kind: "tool",
+    toolCallId: "c2",
+    name: "question",
+    args: { question: "旧的单题？", options: [] },
+    result: "",
+  },
   tool("t9"),
 ];
 const askTurns = itemsFrame(askSession).history.turns;
-assert.deepEqual(askTurns.map((t) => t.id), ["u1", "s1:c1", "u2", "s1:c2"], "问卷各占一条，普通工具不占；多题仍是同一条");
+assert.deepEqual(
+  askTurns.map((t) => t.id),
+  ["u1", "s1:c1", "u2", "s1:c2"],
+  "问卷各占一条，普通工具不占；多题仍是同一条",
+);
 assert.equal(askTurns[0].kind, "user", "用户消息标 user");
 assert.equal(askTurns[1].kind, "ask", "问卷标 ask");
 assert.equal(askTurns[1].text, "数据库", "问卷标题取第一题 header");
@@ -174,23 +227,51 @@ assert.equal(askTurns[3].text, "旧的单题？", "旧 question 没有 header，
 assert.equal(askTurns[3].questions, 1, "旧单题是 1 题");
 
 const emptyQuestions = itemsFrame([
-  { id: "s2:c1", kind: "tool", toolCallId: "c1", name: "ask_user_question", args: { questions: [], question: "仍然要问？" }, result: "" },
+  {
+    id: "s2:c1",
+    kind: "tool",
+    toolCallId: "c1",
+    name: "ask_user_question",
+    args: { questions: [], question: "仍然要问？" },
+    result: "",
+  },
 ]).history.turns;
 assert.equal(emptyQuestions[0]?.text, "仍然要问？", "questions 空数组退回平铺 question（与网页 askQuestions 一致）");
 assert.equal(emptyQuestions[0]?.questions, 1, "退回后算 1 题");
 
 const promptBeforeLabel = itemsFrame([
-  { id: "s2:c2", kind: "tool", toolCallId: "c2", name: "ask_user_question", args: { questions: [{ label: "主题", prompt: "语气" }] }, result: "" },
+  {
+    id: "s2:c2",
+    kind: "tool",
+    toolCallId: "c2",
+    name: "ask_user_question",
+    args: { questions: [{ label: "主题", prompt: "语气" }] },
+    result: "",
+  },
 ]).history.turns;
 assert.equal(promptBeforeLabel[0]?.text, "语气", "标题顺序 header → question → prompt → label（与网页同序）");
 
 const emptyList = itemsFrame([
-  { id: "s2:c1", kind: "tool", toolCallId: "c1", name: "ask_user_question", args: { questions: [], question: "空数组回退？", options: [] }, result: "" },
+  {
+    id: "s2:c1",
+    kind: "tool",
+    toolCallId: "c1",
+    name: "ask_user_question",
+    args: { questions: [], question: "空数组回退？", options: [] },
+    result: "",
+  },
 ]).history.turns;
 assert.equal(emptyList[0].text, "空数组回退？", "空 questions 与网页一样回退到平铺 question");
 assert.equal(emptyList[0].questions, 1, "回退后按 1 题算");
 const labelOnly = itemsFrame([
-  { id: "s2:c2", kind: "tool", toolCallId: "c2", name: "ask_user_question", args: { questions: [{ label: "主题", prompt: "语气" }] }, result: "" },
+  {
+    id: "s2:c2",
+    kind: "tool",
+    toolCallId: "c2",
+    name: "ask_user_question",
+    args: { questions: [{ label: "主题", prompt: "语气" }] },
+    result: "",
+  },
 ]).history.turns;
 assert.equal(labelOnly[0].text, "语气", "标题顺序 header → question → prompt → label，与网页同序");
 

@@ -19,7 +19,11 @@ const acpStart = (id, agent) =>
 
 // ---------------------------------------------------------------- 开始
 
-runs.noteToolEnd("acp_delegate", { kind: "delegate", runId: "del_x", agent: "researcher", task: "look" }, acpStart("del_x", "researcher"));
+runs.noteToolEnd(
+  "acp_delegate",
+  { kind: "delegate", runId: "del_x", agent: "researcher", task: "look" },
+  acpStart("del_x", "researcher"),
+);
 assert.equal(runs.view()?.n, 1, "派出去就该有一条在跑");
 assert.equal(runs.view()?.agent, "researcher");
 assert.equal(typeof runs.view()?.since, "number");
@@ -50,14 +54,26 @@ const SUB_A = "11111111-2222-3333-4444-555555555555";
 const SUB_B = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
 // D172: 光靠文本（没有 details）不再算「刚开跑」——一次 sed 出来的文档里也有这些句子。
-runs.noteToolEnd("subagent", undefined, `Started async subagent (runId \`${SUB_A}\`).\nRunning in the background at \`/tmp/x\`.`);
+runs.noteToolEnd(
+  "subagent",
+  undefined,
+  `Started async subagent (runId \`${SUB_A}\`).\nRunning in the background at \`/tmp/x\`.`,
+);
 assert.equal(runs.view()?.n, 0, "只有文本、没有 details：一律不当成开跑");
 
 // pi-subagents 的真实形状：details 给 runId + asyncDir，agent/task 在 args 里（落盘那份被 redact 了）。
 const asyncDir = mkdtempSync(join(tmpdir(), "pi-subagents-test-"));
-writeFileSync(join(asyncDir, "status.json"), JSON.stringify({ state: "running", outputFile: join(asyncDir, "output-0.log") }));
+writeFileSync(
+  join(asyncDir, "status.json"),
+  JSON.stringify({ state: "running", outputFile: join(asyncDir, "output-0.log") }),
+);
 writeFileSync(join(asyncDir, "output-0.log"), "step 1\nstep 2\n");
-runs.noteToolEnd("subagent", { mode: "single", runId: SUB_B, asyncDir }, `Run fan-out: 1/64 used, 63 remaining\nAsync: researcher [${SUB_B}]`, { agent: "researcher", task: "查一下卡片为什么空" });
+runs.noteToolEnd(
+  "subagent",
+  { mode: "single", runId: SUB_B, asyncDir },
+  `Run fan-out: 1/64 used, 63 remaining\nAsync: researcher [${SUB_B}]`,
+  { agent: "researcher", task: "查一下卡片为什么空" },
+);
 assert.equal(runs.view()?.n, 1, "asyncDir 那条要认");
 assert.equal(runs.view()?.agent, "researcher");
 const sub = runs.list().find((r) => r.id === SUB_B);
@@ -65,9 +81,16 @@ assert.equal(sub?.task, "查一下卡片为什么空", "任务原文从 args 拿
 assert.equal(sub?.hasLog, true, "pi-subagents 的过程记录 = status.json 的 outputFile");
 assert.equal(runs.readLog(SUB_B).log, "step 1\nstep 2\n", "读的就是那份 output-0.log");
 // 权威状态到了就算结束，不必等 6 小时的 SILENT_DEAD。
-writeFileSync(join(asyncDir, "status.json"), JSON.stringify({ state: "complete", outputFile: join(asyncDir, "output-0.log") }));
+writeFileSync(
+  join(asyncDir, "status.json"),
+  JSON.stringify({ state: "complete", outputFile: join(asyncDir, "output-0.log") }),
+);
 runs.prune();
-assert.equal(runs.list().find((r) => r.id === SUB_B)?.state, "done", "status.json 说 complete（真值，不是 completed）就收工");
+assert.equal(
+  runs.list().find((r) => r.id === SUB_B)?.state,
+  "done",
+  "status.json 说 complete（真值，不是 completed）就收工",
+);
 assert.equal(runs.view()?.n, 0);
 
 // D172 现场：读 D170 文档的 bash 结果里同时有 `**问题：**` / `runId `…`` / `Running in the background`。
@@ -122,26 +145,38 @@ assert.equal(changes > 0, true, "每次变化都要喊一声，否则界面收�
 // ---------------------------------------------------------------- 线上形状
 
 const wire = new BgRuns(() => {});
-wire.noteToolEnd("acp_delegate", { kind: "delegate", runId: "del_w", agent: "researcher", task: "look at the files" }, acpStart("del_w", "researcher"));
+wire.noteToolEnd(
+  "acp_delegate",
+  { kind: "delegate", runId: "del_w", agent: "researcher", task: "look at the files" },
+  acpStart("del_w", "researcher"),
+);
 const one = wire.list()[0];
 assert.equal(one.hasLog, true, "acp 的过程记录在 <runId>.activity");
 assert.equal(one.hasOut, true);
 assert.equal(one.task, "look at the files", "派活原话要能传到弹层");
 assert.equal("logPath" in one, false, "绝对路径不出桥");
 const wireDir = mkdtempSync(join(tmpdir(), "pi-subagents-wire-"));
-writeFileSync(join(wireDir, "status.json"), JSON.stringify({ state: "running", outputFile: join(wireDir, "output-0.log") }));
+writeFileSync(
+  join(wireDir, "status.json"),
+  JSON.stringify({ state: "running", outputFile: join(wireDir, "output-0.log") }),
+);
 const WIRE_ID = "00000000-1111-2222-3333-444444444444";
-wire.noteToolEnd("subagent", { runId: WIRE_ID, asyncDir: wireDir }, `Async: worker [${WIRE_ID}]`, { agent: "worker", task: "t" });
+wire.noteToolEnd("subagent", { runId: WIRE_ID, asyncDir: wireDir }, `Async: worker [${WIRE_ID}]`, {
+  agent: "worker",
+  task: "t",
+});
 const two = wire.list().find((r) => r.id === WIRE_ID);
 assert.equal(two.hasLog, true, "pi-subagents 的过程记录 = status.json 的 outputFile");
-
 
 // D172: 派活那一刻 status.json 可能还没落盘（实测晚 ~1.4 s）。过程记录要在 prune 里补回来，
 // 否则 hasLog 永久 false，卡片一直说「桥还没接上」。
 const late = mkdtempSync(join(tmpdir(), "pi-subagents-late-"));
 const LATE_ID = "99999999-8888-7777-6666-555555555555";
 const lateRuns = new BgRuns(() => {});
-lateRuns.noteToolEnd("subagent", { runId: LATE_ID, asyncDir: late }, `Async: worker [${LATE_ID}]`, { agent: "worker", task: "t" });
+lateRuns.noteToolEnd("subagent", { runId: LATE_ID, asyncDir: late }, `Async: worker [${LATE_ID}]`, {
+  agent: "worker",
+  task: "t",
+});
 assert.equal(lateRuns.list()[0]?.hasLog, false, "status.json 还没写出来：先如实说没有");
 writeFileSync(join(late, "status.json"), JSON.stringify({ state: "complete", outputFile: join(late, "output-0.log") }));
 writeFileSync(join(late, "output-0.log"), "late line\n");
@@ -165,24 +200,58 @@ const wfDetails = {
   asyncId: WF_ID,
   asyncDir: wfDir,
   workflow: "parallel",
-  workflowChildren: { children: [{ childId: "task-1", state: "queued", agent: "researcher", sessionName: "researcher: 查一下南京今天的天气" }] },
+  workflowChildren: {
+    children: [
+      { childId: "task-1", state: "queued", agent: "researcher", sessionName: "researcher: 查一下南京今天的天气" },
+    ],
+  },
   results: [],
 };
-const wfArgs = { workflow: "parallel", args: { tasks: [{ agent: "researcher", task: "查一下南京今天的天气" }, { agent: "researcher", task: "查一下上海今天的天气" }] } };
+const wfArgs = {
+  workflow: "parallel",
+  args: {
+    tasks: [
+      { agent: "researcher", task: "查一下南京今天的天气" },
+      { agent: "researcher", task: "查一下上海今天的天气" },
+    ],
+  },
+};
 const wf = new BgRuns(() => {});
 wf.noteToolEnd("subagent", wfDetails, `Async workflow [${WF_ID}]`, wfArgs);
 assert.equal(wf.list().length, 1, "workflow 也是派活，要开卡");
 assert.equal(wf.list()[0]?.agent, "researcher", "agent 从 args.args.tasks[] 取，不是空的");
-assert.equal(wf.list()[0]?.task, "1. 查一下南京今天的天气\n2. 查一下上海今天的天气", "任务原文逐条列出来，不是「（任务原文没传到桥）」");
+assert.equal(
+  wf.list()[0]?.task,
+  "1. 查一下南京今天的天气\n2. 查一下上海今天的天气",
+  "任务原文逐条列出来，不是「（任务原文没传到桥）」",
+);
 assert.equal(wf.list()[0]?.hasLog, false, "events.jsonl 还没写：不撒谎");
 
 // 过程记录 = events.jsonl（workflow 的 status.json 里根本没有 outputFile）。
 const bigOut = "X".repeat(20_000);
 const evLines = [
   { ts: 1794100503079, type: "subagent.workflow.started", runId: WF_ID },
-  { ts: 1794100504551, type: "subagent.child-status", childId: "task-1", status: "started", agent: "researcher", asyncDir: wfDir, label: "查一下南京…" },
-  { ts: 1794100503079, type: "subagent.workflow.trace", trace: [{ operation: "run", key: "task-1", state: "started", agent: "researcher" }] },
-  { ts: 1794100562494, type: "subagent.workflow.child_settled", childKey: "task-1", outcome: "completed", result: { output: bigOut } },
+  {
+    ts: 1794100504551,
+    type: "subagent.child-status",
+    childId: "task-1",
+    status: "started",
+    agent: "researcher",
+    asyncDir: wfDir,
+    label: "查一下南京…",
+  },
+  {
+    ts: 1794100503079,
+    type: "subagent.workflow.trace",
+    trace: [{ operation: "run", key: "task-1", state: "started", agent: "researcher" }],
+  },
+  {
+    ts: 1794100562494,
+    type: "subagent.workflow.child_settled",
+    childKey: "task-1",
+    outcome: "completed",
+    result: { output: bigOut },
+  },
   { ts: 1794100587610, type: "subagent.workflow.completed", state: "complete" },
 ].map((e) => JSON.stringify(e));
 writeFileSync(join(wfDir, "events.jsonl"), `${evLines.join("\n")}\n`);
@@ -225,7 +294,12 @@ const scriptDir = mkdtempSync(join(tmpdir(), "pi-subagents-script-"));
 const scriptRuns = new BgRuns(() => {});
 scriptRuns.noteToolEnd(
   "subagent",
-  { mode: "workflow", runId: WF2, asyncDir: scriptDir, workflowChildren: { children: [{ childId: "a", agent: "planner", sessionName: "planner: 拆一下这个需求" }] } },
+  {
+    mode: "workflow",
+    runId: WF2,
+    asyncDir: scriptDir,
+    workflowChildren: { children: [{ childId: "a", agent: "planner", sessionName: "planner: 拆一下这个需求" }] },
+  },
   `Async workflow [${WF2}]`,
   { workflow: true },
 );
@@ -233,7 +307,10 @@ assert.equal(scriptRuns.list()[0]?.agent, "planner", "脚本式：agent 从 work
 assert.equal(scriptRuns.list()[0]?.task, "拆一下这个需求", "sessionName 去掉 `planner: ` 前缀");
 
 // 看详情的那一刻 events.jsonl 才刚写出来：readLog 自己抬手，不必等 30 秒滴答（弹层 1.5 秒一轮）。
-writeFileSync(join(scriptDir, "events.jsonl"), `${JSON.stringify({ ts: 1, type: "subagent.workflow.started", runId: WF2 })}\n`);
+writeFileSync(
+  join(scriptDir, "events.jsonl"),
+  `${JSON.stringify({ ts: 1, type: "subagent.workflow.started", runId: WF2 })}\n`,
+);
 assert.match(scriptRuns.readLog(WF2).log ?? "", /workflow started/, "readLog 不靠 prune 也能接上过程记录");
 assert.equal(scriptRuns.list()[0]?.hasLog, true, "抬手之后 hasLog 也跟着真了");
 
@@ -241,7 +318,9 @@ assert.equal(scriptRuns.list()[0]?.hasLog, true, "抬手之后 hasLog 也跟着�
 const WF3 = "cccccccc-1111-2222-3333-dddddddddddd";
 const lateWfDir = mkdtempSync(join(tmpdir(), "pi-subagents-latewf-"));
 const backfillRuns = new BgRuns(() => {});
-backfillRuns.noteToolEnd("subagent", { mode: "workflow", runId: WF3, asyncDir: lateWfDir }, `Async workflow [${WF3}]`, { workflow: true });
+backfillRuns.noteToolEnd("subagent", { mode: "workflow", runId: WF3, asyncDir: lateWfDir }, `Async workflow [${WF3}]`, {
+  workflow: true,
+});
 assert.equal(backfillRuns.list()[0]?.agent, "", "清单空的：先空着");
 assert.equal(backfillRuns.list()[0]?.task, "", "清单空的：先空着");
 writeFileSync(
@@ -258,7 +337,11 @@ writeFileSync(
 );
 backfillRuns.prune();
 assert.equal(backfillRuns.list()[0]?.agent, "planner", "receipt 里的 agent 补回来（不是空的「子代理」）");
-assert.equal(backfillRuns.list()[0]?.task, "1. 先读一遍 README\n2. 再拆成小任务", "receipt 里的 sessionName 补回任务原文");
+assert.equal(
+  backfillRuns.list()[0]?.task,
+  "1. 先读一遍 README\n2. 再拆成小任务",
+  "receipt 里的 sessionName 补回任务原文",
+);
 
 // 脚本式 workflow 的第二种形状（实测 `1f34ca75-e6e0-…`）：原文只在 `options.script` 里，
 // details 里连 `workflowChildren` 都没有，而 `workflow-receipt.json` 要等**跑完**才写
@@ -271,7 +354,10 @@ swRuns.noteToolEnd(
   "subagent",
   { mode: "workflow", runId: SW_ID, asyncDir: swDir, workflow: "parallel" },
   "Async workflow [" + SW_ID + "]",
-  { cwd: "F:/pi-web-client-wt/fix-skill-list-boot", options: { script: "await runs.all([{ key: 'standards', agent: 'reviewer', task: '…' }])" } },
+  {
+    cwd: "F:/pi-web-client-wt/fix-skill-list-boot",
+    options: { script: "await runs.all([{ key: 'standards', agent: 'reviewer', task: '…' }])" },
+  },
 );
 assert.equal(swRuns.list()[0]?.agent, "", "派活那刻 status.json 还没落盘");
 assert.equal(swRuns.list()[0]?.task, "", "原文在 options.script 里，桥不读脚本");
@@ -316,7 +402,12 @@ parallelRuns.noteToolEnd(
   "subagent",
   { mode: "parallel", runId: PL_ID, asyncDir: mkdtempSync(join(tmpdir(), "pi-subagents-par-")) },
   `Async parallel [${PL_ID}]`,
-  { tasks: [{ agent: "worker", task: "甲" }, { agent: "worker", task: "乙" }] },
+  {
+    tasks: [
+      { agent: "worker", task: "甲" },
+      { agent: "worker", task: "乙" },
+    ],
+  },
 );
 assert.equal(parallelRuns.list()[0]?.task, "1. 甲\n2. 乙", "parallel 没给 task 时也逐条列，而不是空着");
 
@@ -329,7 +420,16 @@ const fgBase = join(fgRoot, "async-subagent-runs");
 const fgRuns = new BgRuns(() => {});
 fgRuns.noteToolStart(
   "subagent",
-  { workflow: "parallel", async: false, args: { tasks: [{ agent: "researcher", task: "查甲" }, { agent: "researcher", task: "查乙" }] } },
+  {
+    workflow: "parallel",
+    async: false,
+    args: {
+      tasks: [
+        { agent: "researcher", task: "查甲" },
+        { agent: "researcher", task: "查乙" },
+      ],
+    },
+  },
   FG_ID,
 );
 const fgStart = fgRuns.list()[0];
@@ -346,11 +446,26 @@ mkdirSync(childA, { recursive: true });
 mkdirSync(childB, { recursive: true });
 writeFileSync(
   join(childA, "status.json"),
-  JSON.stringify({ mode: "single", state: "complete", parentWorkflowRunId: FG_ID, workflowKey: "task-1", startedAt: Date.now() + 1000, endedAt: Date.now() + 5000, steps: [{ agent: "researcher" }] }),
+  JSON.stringify({
+    mode: "single",
+    state: "complete",
+    parentWorkflowRunId: FG_ID,
+    workflowKey: "task-1",
+    startedAt: Date.now() + 1000,
+    endedAt: Date.now() + 5000,
+    steps: [{ agent: "researcher" }],
+  }),
 );
 writeFileSync(
   join(childB, "status.json"),
-  JSON.stringify({ mode: "single", state: "running", parentWorkflowRunId: FG_ID, workflowKey: "task-2", startedAt: Date.now() + 2000, steps: [{ agent: "researcher" }] }),
+  JSON.stringify({
+    mode: "single",
+    state: "running",
+    parentWorkflowRunId: FG_ID,
+    workflowKey: "task-2",
+    startedAt: Date.now() + 2000,
+    steps: [{ agent: "researcher" }],
+  }),
 );
 fgRuns.prune();
 assert.equal(fgRuns.list()[0]?.hasLog, true, "扫到孩子之后过程记录就有了");
@@ -383,9 +498,34 @@ assert.equal(syncRuns.list().length, 0, "单跑前台不立卡");
 syncRuns.noteToolStart("subagent", { action: "status", id: FG_ID }, "call_00_queries0001");
 assert.equal(syncRuns.list().length, 0, "action:status 是查询，不是派活");
 // 缺省 / `async:true` 是后台：那张卡由 `tool_execution_end` 建，这里再建就是双卡。
-syncRuns.noteToolStart("subagent", { workflow: "parallel", args: { tasks: [{ agent: "worker", task: "甲" }, { agent: "worker", task: "乙" }] } }, "call_00_background0001");
+syncRuns.noteToolStart(
+  "subagent",
+  {
+    workflow: "parallel",
+    args: {
+      tasks: [
+        { agent: "worker", task: "甲" },
+        { agent: "worker", task: "乙" },
+      ],
+    },
+  },
+  "call_00_background0001",
+);
 assert.equal(syncRuns.list().length, 0, "后台并行不在开始建卡");
-syncRuns.noteToolStart("subagent", { workflow: "parallel", async: true, args: { tasks: [{ agent: "worker", task: "甲" }, { agent: "worker", task: "乙" }] } }, "call_00_background0002");
+syncRuns.noteToolStart(
+  "subagent",
+  {
+    workflow: "parallel",
+    async: true,
+    args: {
+      tasks: [
+        { agent: "worker", task: "甲" },
+        { agent: "worker", task: "乙" },
+      ],
+    },
+  },
+  "call_00_background0002",
+);
 assert.equal(syncRuns.list().length, 0, "显式 async:true 也是后台");
 
 // 脚本式前台 workflow（没有 `args.tasks`）：任务原文只能从孩子的 `sessionName` 兑底。
@@ -418,12 +558,16 @@ rmSync(fgRoot, { recursive: true, force: true });
 // 报错只存在那条工具结果里，桥必须留下来。
 const failId = "call_00_79ZGyKVyGhxhy8l7XsKw7723";
 const failRuns = new BgRuns(() => {});
-failRuns.noteToolStart("subagent", { workflow: true, cwd: "F:/pi-web-client-wt/fix-skill-list-boot", async: false }, failId);
+failRuns.noteToolStart(
+  "subagent",
+  { workflow: true, cwd: "F:/pi-web-client-wt/fix-skill-list-boot", async: false },
+  failId,
+);
 assert.equal(failRuns.list()[0]?.task, "", "这次调用根本没有任务原文");
 const failText =
   "The workflow script is missing.\n" +
   "`workflow: true` runs the workflow block written in this same assistant message. This message has no workflow block (no `text` content), so nothing was launched.\n" +
-  "Retry with the complete block in the same message, or pass the script explicitly with `options: { script: \"…\" }`.";
+  'Retry with the complete block in the same message, or pass the script explicitly with `options: { script: "…" }`.';
 failRuns.noteToolEnd("subagent", { runId: failId }, failText, { workflow: true, async: false }, failId, true);
 const failCard = failRuns.list()[0];
 assert.equal(failCard?.state, "failed");
@@ -434,7 +578,17 @@ assert.equal(fgRuns.list()[0]?.error, undefined, "跑成功的不挂红字");
 
 // ---------------------------------------------------------------- 读痕迹
 
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -454,15 +608,31 @@ try {
 }
 if (linkedOutside) {
   const childRunId = "22222222-3333-4444-5555-666666666666";
-  writeFileSync(join(childSessionRoot, "status.json"), JSON.stringify({ steps: [{ sessionFile: join(linkedSession, "session.jsonl") }] }));
+  writeFileSync(
+    join(childSessionRoot, "status.json"),
+    JSON.stringify({ steps: [{ sessionFile: join(linkedSession, "session.jsonl") }] }),
+  );
   const childSessionRuns = new BgRuns(() => {});
-  childSessionRuns.noteToolEnd("subagent", { runId: childRunId, asyncDir: childSessionRoot }, `Async: worker [${childRunId}]`, { agent: "worker", task: "check child transcript" });
-  assert.equal(childSessionRuns.childSessionFile(childRunId), undefined, "a junction/symlink to a transcript outside the subagent root is refused");
+  childSessionRuns.noteToolEnd(
+    "subagent",
+    { runId: childRunId, asyncDir: childSessionRoot },
+    `Async: worker [${childRunId}]`,
+    { agent: "worker", task: "check child transcript" },
+  );
+  assert.equal(
+    childSessionRuns.childSessionFile(childRunId),
+    undefined,
+    "a junction/symlink to a transcript outside the subagent root is refused",
+  );
 
   const containedSession = join(childRunDir, "session.jsonl");
   writeFileSync(containedSession, "inside transcript\n");
   writeFileSync(join(childSessionRoot, "status.json"), JSON.stringify({ steps: [{ sessionFile: containedSession }] }));
-  assert.equal(childSessionRuns.childSessionFile(childRunId), realpathSync.native(containedSession), "a contained transcript resolves to its canonical path");
+  assert.equal(
+    childSessionRuns.childSessionFile(childRunId),
+    realpathSync.native(containedSession),
+    "a contained transcript resolves to its canonical path",
+  );
 }
 rmSync(childSessionRoot, { recursive: true, force: true });
 rmSync(outsideSessionRoot, { recursive: true, force: true });
@@ -472,7 +642,11 @@ mkdirSync(acpDir, { recursive: true });
 const logFile = join(acpDir, "del_read.activity");
 writeFileSync(logFile, "line-1\nline-2\nline-3\n");
 assert.equal(wire.readLog("del_read").log, undefined, "没认过的 runId 什么都不给");
-wire.noteToolEnd("acp_delegate", { kind: "delegate", runId: "del_read", agent: "worker" }, `Delegated to **worker** (runId \`del_read\`).\nRunning in the background.\nLive activity is streaming to \`${logFile}\`.`);
+wire.noteToolEnd(
+  "acp_delegate",
+  { kind: "delegate", runId: "del_read", agent: "worker" },
+  `Delegated to **worker** (runId \`del_read\`).\nRunning in the background.\nLive activity is streaming to \`${logFile}\`.`,
+);
 assert.equal(wire.readLog("del_read").log, "line-1\nline-2\nline-3\n", "过程记录按 LIVE_LOG 给的路径读");
 writeFileSync(logFile, `${"x".repeat(40_000)}\nTAIL-MARK\n`);
 const long = wire.readLog("del_read", 1000).log ?? "";
@@ -485,7 +659,11 @@ assert.equal(wire.readLog("del_read").out, "the answer\n");
 // 路径校验：`..` 拼出去的一律不读。
 const outside = join(acpDir, "..", "pi-web-client-d169-secret.txt");
 writeFileSync(outside, "secret");
-wire.noteToolEnd("acp_delegate", { kind: "delegate", runId: "del_evil", agent: "x" }, `Delegated to **x** (runId \`del_evil\`).\nLive activity is streaming to \`${outside}\`.`);
+wire.noteToolEnd(
+  "acp_delegate",
+  { kind: "delegate", runId: "del_evil", agent: "x" },
+  `Delegated to **x** (runId \`del_evil\`).\nLive activity is streaming to \`${outside}\`.`,
+);
 assert.equal(wire.readLog("del_evil").log, undefined, "ACP_DIR 之外的文件一个字节都不许读");
 rmSync(logFile, { force: true });
 rmSync(join(acpDir, "del_read.out"), { force: true });
@@ -534,7 +712,11 @@ assert.equal(sampleSingle?.agent, "worker");
 assert.equal(sampleSingle?.task, SINGLE_TASK);
 assert.equal(sampleSingle?.hasLog, true, "0.90.0 的 status.json 还在 outputFile 上给过程记录");
 sampleRuns.prune();
-assert.equal(sampleRuns.list().find((r) => r.id === FIXTURE_META.runs.single)?.state, "done", "state: complete 仍然是收工信号");
+assert.equal(
+  sampleRuns.list().find((r) => r.id === FIXTURE_META.runs.single)?.state,
+  "done",
+  "state: complete 仍然是收工信号",
+);
 assert.match(sampleRuns.readLog(FIXTURE_META.runs.single).log ?? "", /\bok\b/, "output-0.log 读得到");
 
 // 2. workflow：过程记录仍只写在 `events.jsonl`，最终答复仍在 `workflow.value.children[]`。
@@ -556,12 +738,20 @@ assert.equal(sampleRuns.list().find((r) => r.id === SAMPLE_WF_ID)?.state, "done"
 const wfRead = sampleRuns.readLog(SAMPLE_WF_ID);
 assert.match(wfRead.log ?? "", /workflow started/, "events.jsonl 还是 workflow 的过程记录");
 assert.match(wfRead.log ?? "", /task-1/, "孩子的事件在时间线里");
-assert.equal((wfRead.out ?? "").includes("## task-1 · worker\na"), true, "最终答复从 workflow.value.children[] 现拼（真样本里就是 a / b）");
+assert.equal(
+  (wfRead.out ?? "").includes("## task-1 · worker\na"),
+  true,
+  "最终答复从 workflow.value.children[] 现拼（真样本里就是 a / b）",
+);
 assert.equal((wfRead.out ?? "").includes("## task-2 · worker\nb"), true);
 
 // 3. 脚本式 workflow（派活时 args 里没有 tasks[]）：名字从 receipt 的 children[] 回填。
 const sampleScripted = new BgRuns(() => {});
-sampleScripted.noteToolEnd("subagent", { mode: "workflow", runId: SAMPLE_WF_ID, asyncDir: sampleDir(SAMPLE_WF_ID) }, `Async workflow [${SAMPLE_WF_ID}]`);
+sampleScripted.noteToolEnd(
+  "subagent",
+  { mode: "workflow", runId: SAMPLE_WF_ID, asyncDir: sampleDir(SAMPLE_WF_ID) },
+  `Async workflow [${SAMPLE_WF_ID}]`,
+);
 assert.equal(
   sampleScripted.list()[0]?.task,
   `1. ${WF_TASKS[0].task}\n2. ${WF_TASKS[1].task}`,
@@ -582,4 +772,3 @@ assert.equal(sampleFg.list()[0]?.state, "running", "前台没有第二个完成�
 rmSync(sampleRoot, { recursive: true, force: true });
 
 console.log("bgruns-unit: ok");
-

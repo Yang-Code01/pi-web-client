@@ -128,13 +128,41 @@ export const CATEGORY_DEFS: CategoryDef[] = [
   {
     id: "context",
     label: "上下文与记忆",
-    keywords: ["context", "memory", "compact", "compression", "compress", "history", "session", "recall", "token-saving", "summarize"],
+    keywords: [
+      "context",
+      "memory",
+      "compact",
+      "compression",
+      "compress",
+      "history",
+      "session",
+      "recall",
+      "token-saving",
+      "summarize",
+    ],
     text: /上下文|记忆|压缩|摘要|会话历史/i,
   },
   {
     id: "tools",
     label: "工具与能力",
-    keywords: ["mcp", "tool", "tools", "search", "web-search", "browser", "terminal", "computer-use", "vision", "image", "skill", "skills", "sandbox", "exec", "shell", "code-search"],
+    keywords: [
+      "mcp",
+      "tool",
+      "tools",
+      "search",
+      "web-search",
+      "browser",
+      "terminal",
+      "computer-use",
+      "vision",
+      "image",
+      "skill",
+      "skills",
+      "sandbox",
+      "exec",
+      "shell",
+      "code-search",
+    ],
     text: /工具|搜索|浏览器|终端|技能|视觉|图片|沙箱/i,
   },
   {
@@ -146,19 +174,61 @@ export const CATEGORY_DEFS: CategoryDef[] = [
   {
     id: "ui",
     label: "界面与主题",
-    keywords: ["ui", "tui", "theme", "skin", "appearance", "statusline", "status-line", "sidebar", "notification", "layout", "render", "design", "font"],
+    keywords: [
+      "ui",
+      "tui",
+      "theme",
+      "skin",
+      "appearance",
+      "statusline",
+      "status-line",
+      "sidebar",
+      "notification",
+      "layout",
+      "render",
+      "design",
+      "font",
+    ],
     text: /主题|皮肤|界面|侧栏|通知|状态栏|字体|外观/i,
   },
   {
     id: "workflow",
     label: "工作流与自动化",
-    keywords: ["workflow", "automation", "subagent", "subagents", "agent", "agents", "orchestration", "multi-agent", "task", "todo", "goal", "review", "code-review", "planning", "parallel", "team"],
+    keywords: [
+      "workflow",
+      "automation",
+      "subagent",
+      "subagents",
+      "agent",
+      "agents",
+      "orchestration",
+      "multi-agent",
+      "task",
+      "todo",
+      "goal",
+      "review",
+      "code-review",
+      "planning",
+      "parallel",
+      "team",
+    ],
     text: /工作流|自动化|子代理|智能体|任务|计划|评审|并行/i,
   },
   {
     id: "dev",
     label: "开发与运行时",
-    keywords: ["runtime", "native-runtime", "developer-tools", "build", "compiler", "debug", "lint", "test", "types", "sdk"],
+    keywords: [
+      "runtime",
+      "native-runtime",
+      "developer-tools",
+      "build",
+      "compiler",
+      "debug",
+      "lint",
+      "test",
+      "types",
+      "sdk",
+    ],
     text: /开发工具|运行时|编译|构建|调试|测试|代码质量/i,
   },
   {
@@ -212,7 +282,13 @@ export function sortPackages(items: MarketPackage[], sort: MarketSort, dir: Mark
   });
 }
 
-export function filterPackages(items: MarketPackage[], category: string, onlyInstalled: boolean, installed: Set<string>, blocked: Set<string> = new Set()): MarketPackage[] {
+export function filterPackages(
+  items: MarketPackage[],
+  category: string,
+  onlyInstalled: boolean,
+  installed: Set<string>,
+  blocked: Set<string> = new Set(),
+): MarketPackage[] {
   let list = items.filter((p) => !blocked.has(p.name));
   if (category !== "all") list = list.filter((p) => categoriesOf(p).includes(category));
   if (onlyInstalled) list = list.filter((p) => installed.has(p.name));
@@ -229,7 +305,12 @@ export function filterPackages(items: MarketPackage[], category: string, onlyIns
  *
  * Without a query this is just `sortPackages()`.
  */
-export function rankSearchResults(items: MarketPackage[], query: string, sort: MarketSort, dir: MarketDir): MarketPackage[] {
+export function rankSearchResults(
+  items: MarketPackage[],
+  query: string,
+  sort: MarketSort,
+  dir: MarketDir,
+): MarketPackage[] {
   const q = query.trim().toLowerCase();
   if (!q) return sortPackages(items, sort, dir);
   const tiers: MarketPackage[][] = [[], [], [], [], []];
@@ -237,7 +318,16 @@ export function rankSearchResults(items: MarketPackage[], query: string, sort: M
     const name = pkg.name.toLowerCase();
     const tail = name.split("/").pop() ?? name;
     const text = `${pkg.description ?? ""} ${(pkg.keywords ?? []).join(" ")}`.toLowerCase();
-    const tier = name === q || tail === q ? 0 : name.startsWith(q) || tail.startsWith(q) ? 1 : name.includes(q) ? 2 : text.includes(q) ? 3 : 4;
+    const tier =
+      name === q || tail === q
+        ? 0
+        : name.startsWith(q) || tail.startsWith(q)
+          ? 1
+          : name.includes(q)
+            ? 2
+            : text.includes(q)
+              ? 3
+              : 4;
     tiers[tier]!.push(pkg);
   }
   return tiers.flatMap((tier) => sortPackages(tier, sort, dir));
@@ -261,7 +351,13 @@ export function masonryColumns(width: number): number {
 
 const NS = "http://www.w3.org/2000/svg";
 
-function svgIcon(path: string, size = 14, viewBox = "0 0 16 16", fill = "none", extra?: (svg: SVGSVGElement) => void): SVGSVGElement {
+function svgIcon(
+  path: string,
+  size = 14,
+  viewBox = "0 0 16 16",
+  fill = "none",
+  extra?: (svg: SVGSVGElement) => void,
+): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", viewBox);
   svg.setAttribute("width", String(size));
@@ -280,10 +376,12 @@ function svgIcon(path: string, size = 14, viewBox = "0 0 16 16", fill = "none", 
 }
 
 const ICON = {
-  search: "M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586ZM10.2991 10.3933L14.7783 14.8725",
+  search:
+    "M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586ZM10.2991 10.3933L14.7783 14.8725",
   chevron: "M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6",
   chevronRight: "M6 12L9.29289 8.70711C9.68342 8.31658 9.68342 7.68342 9.29289 7.29289L6 4",
-  download: "M8 1.95317V10.0469M4.25 6.29688L8 10.0469L11.75 6.29688M1.5 10.0469V13.158C1.5 13.3937 1.60536 13.6198 1.79289 13.7865C1.98043 13.9532 2.23478 14.0469 2.5 14.0469H13.5C13.7652 14.0469 14.0196 13.9532 14.2071 13.7865C14.3946 13.6198 14.5 13.3937 14.5 13.158V10.0469",
+  download:
+    "M8 1.95317V10.0469M4.25 6.29688L8 10.0469L11.75 6.29688M1.5 10.0469V13.158C1.5 13.3937 1.60536 13.6198 1.79289 13.7865C1.98043 13.9532 2.23478 14.0469 2.5 14.0469H13.5C13.7652 14.0469 14.0196 13.9532 14.2071 13.7865C14.3946 13.6198 14.5 13.3937 14.5 13.158V10.0469",
   bookmark: "M4 1.5h8a1 1 0 0 1 1 1v11.8a.5.5 0 0 1-.78.41L8 12.2 3.78 14.71A.5.5 0 0 1 3 14.3V2.5a1 1 0 0 1 1-1z",
 };
 
@@ -338,13 +436,14 @@ function mountMasonry(wrap: HTMLElement, items: MarketPackage[], render: (pkg: M
   };
   layoutMasonry(wrap, items, render);
   if (typeof ResizeObserver !== "undefined") {
-    if (!masonryObserver) masonryObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const node = entry.target as HTMLElement;
-        const anyNode = node as HTMLElement & { __pmRelayout?: () => void };
-        anyNode.__pmRelayout?.();
-      }
-    });
+    if (!masonryObserver)
+      masonryObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const node = entry.target as HTMLElement;
+          const anyNode = node as HTMLElement & { __pmRelayout?: () => void };
+          anyNode.__pmRelayout?.();
+        }
+      });
     (wrap as HTMLElement & { __pmRelayout?: () => void }).__pmRelayout = relayout;
     masonryObserver.observe(wrap);
     masonryRegistry.add(wrap);
@@ -369,14 +468,23 @@ function pill(label: string, active: boolean, onclick: () => void): HTMLButtonEl
   return b;
 }
 
-function installButton(pkg: MarketPackage, state: MarketViewState, actions: MarketActions, compact = false): HTMLElement {
+function installButton(
+  pkg: MarketPackage,
+  state: MarketViewState,
+  actions: MarketActions,
+  compact = false,
+): HTMLElement {
   const busy = state.ops.some((op) => op.key === `install:${pkg.name}`);
   if (state.installed.has(pkg.name)) {
     const ok = el("span", "mk-ok", "✓ ");
     ok.append(document.createTextNode(tr("已安装")));
     return ok;
   }
-  const b = el("button", `mk-install${compact ? " compact" : ""}`, busy ? tr("安装中…") : tr("安装")) as HTMLButtonElement;
+  const b = el(
+    "button",
+    `mk-install${compact ? " compact" : ""}`,
+    busy ? tr("安装中…") : tr("安装"),
+  ) as HTMLButtonElement;
   b.type = "button";
   b.disabled = state.readOnly || busy;
   b.onclick = (ev) => {
@@ -582,7 +690,11 @@ function filterMenu(state: MarketViewState, actions: MarketActions): HTMLElement
 function tabsRow(state: MarketViewState, actions: MarketActions): HTMLElement {
   const tabs = el("div", "mk-tabs");
   const tab = (id: MarketTab, label: string, count?: number) => {
-    const b = el("button", `mk-tab${state.tab === id ? " on" : ""}`, count && count > 0 ? `${label} (${count})` : label) as HTMLButtonElement;
+    const b = el(
+      "button",
+      `mk-tab${state.tab === id ? " on" : ""}`,
+      count && count > 0 ? `${label} (${count})` : label,
+    ) as HTMLButtonElement;
     b.type = "button";
     b.onclick = () => actions.onTab(id);
     tabs.append(b);
@@ -605,12 +717,13 @@ function tabsRow(state: MarketViewState, actions: MarketActions): HTMLElement {
   summary.append(el("span", "", tr("任务")), svgIcon(ICON.chevron, 12));
   const panel = el("div", "mk-task-menu");
   if (!state.ops.length) panel.append(el("div", "mk-task-empty", tr("暂无进行中的操作")));
-  else for (const op of state.ops) {
-    const row = el("div", "mk-task-row");
-    row.append(el("span", "", op.op));
-    if (op.state === "queued") row.append(el("span", "mk-task-state", tr("（排队中）")));
-    panel.append(row);
-  }
+  else
+    for (const op of state.ops) {
+      const row = el("div", "mk-task-row");
+      row.append(el("span", "", op.op));
+      if (op.state === "queued") row.append(el("span", "mk-task-state", tr("（排队中）")));
+      panel.append(row);
+    }
   tasks.append(summary, panel);
   tabs.append(tasks);
   return tabs;
@@ -619,7 +732,11 @@ function tabsRow(state: MarketViewState, actions: MarketActions): HTMLElement {
 function categoryRow(state: MarketViewState, items: MarketPackage[], actions: MarketActions): HTMLElement {
   const cats = el("div", "mk-cats");
   const wrap = el("div", "mk-cats-wrap");
-  wrap.append(pill(tr("全部 ({p1})", { p1: formatCount(items.length) }), state.category === "all", () => actions.onCategory("all")));
+  wrap.append(
+    pill(tr("全部 ({p1})", { p1: formatCount(items.length) }), state.category === "all", () =>
+      actions.onCategory("all"),
+    ),
+  );
   for (const def of CATEGORY_DEFS) {
     if (def.id === "other") continue;
     wrap.append(pill(categoryLabel(def.id), state.category === def.id, () => actions.onCategory(def.id)));
@@ -630,7 +747,11 @@ function categoryRow(state: MarketViewState, items: MarketPackage[], actions: Ma
 
 function recentBlock(items: MarketPackage[], state: MarketViewState, actions: MarketActions): HTMLElement | null {
   if (state.tab !== "discover" || state.query || state.category !== "all" || !items.length) return null;
-  const recent = sortPackages(items.filter((p) => !state.blocked.has(p.name)), "published", "desc").slice(0, 8);
+  const recent = sortPackages(
+    items.filter((p) => !state.blocked.has(p.name)),
+    "published",
+    "desc",
+  ).slice(0, 8);
   if (!recent.length) return null;
   if (state.recentHidden) {
     const show = el("button", "mk-recent-show") as HTMLButtonElement;
@@ -679,7 +800,9 @@ function discoverPage(state: MarketViewState, actions: MarketActions): HTMLEleme
   const recent = recentBlock(items, state, actions);
   if (recent) page.append(recent);
   const filtered = filterPackages(items, state.category, state.onlyInstalled, state.installed, state.blocked);
-  const ordered = state.query ? rankSearchResults(filtered, state.query, state.sort, state.dir) : sortPackages(filtered, state.sort, state.dir);
+  const ordered = state.query
+    ? rankSearchResults(filtered, state.query, state.sort, state.dir)
+    : sortPackages(filtered, state.sort, state.dir);
   if (!state.items) {
     page.append(state.error ? errorBlock(state, actions) : loadingBlock());
     return page;
@@ -701,7 +824,11 @@ function discoverPage(state: MarketViewState, actions: MarketActions): HTMLEleme
   mountMasonry(wrap, shown, (pkg) => marketCard(pkg, state, actions));
   if (ordered.length > shown.length) {
     const more = el("div", "mk-load-more");
-    const b = el("button", "mk-install", tr("加载更多（还有 {p1} 个）", { p1: ordered.length - shown.length })) as HTMLButtonElement;
+    const b = el(
+      "button",
+      "mk-install",
+      tr("加载更多（还有 {p1} 个）", { p1: ordered.length - shown.length }),
+    ) as HTMLButtonElement;
     b.type = "button";
     b.onclick = () => actions.onVisible(state.visible + 30);
     more.append(b);
@@ -709,7 +836,11 @@ function discoverPage(state: MarketViewState, actions: MarketActions): HTMLEleme
   } else if (state.moreRemote) {
     // 列表到底了，但 npm 那边还有（只取了前几百个）：再取一页，已显示的不动。
     const more = el("div", "mk-load-more");
-    const b = el("button", "mk-install", state.loading ? tr("正在从 npm 取更多…") : tr("从 npm 加载更多")) as HTMLButtonElement;
+    const b = el(
+      "button",
+      "mk-install",
+      state.loading ? tr("正在从 npm 取更多…") : tr("从 npm 加载更多"),
+    ) as HTMLButtonElement;
     b.type = "button";
     b.disabled = state.loading;
     b.onclick = () => actions.onMoreRemote();
@@ -727,7 +858,9 @@ function favoritesPage(state: MarketViewState, actions: MarketActions): HTMLElem
     return page;
   }
   const favsRaw = items.filter((p) => state.favorites.has(p.name) && !state.blocked.has(p.name));
-  const favs = state.query ? rankSearchResults(favsRaw, state.query, state.sort, state.dir) : sortPackages(favsRaw, state.sort, state.dir);
+  const favs = state.query
+    ? rankSearchResults(favsRaw, state.query, state.sort, state.dir)
+    : sortPackages(favsRaw, state.sort, state.dir);
   if (!favs.length) {
     page.append(emptyBlock(tr("还没有收藏。在「发现」里点书签图标，或在「已安装」的「···」里加入收藏。")));
     return page;
@@ -843,7 +976,9 @@ if (typeof document !== "undefined") {
     "click",
     (ev) => {
       const target = ev.target as Node | null;
-      for (const details of document.querySelectorAll<HTMLDetailsElement>("details.mk-filter[open], details.mk-tasks[open], details.mk-more[open]")) {
+      for (const details of document.querySelectorAll<HTMLDetailsElement>(
+        "details.mk-filter[open], details.mk-tasks[open], details.mk-more[open]",
+      )) {
         if (target && !details.contains(target)) details.open = false;
       }
     },

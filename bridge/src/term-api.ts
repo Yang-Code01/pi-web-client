@@ -39,7 +39,10 @@ const MAX_TAIL = 100_000;
 export { plainTerminalText };
 
 function notFound(): TermApiReply {
-  return { status: 200, body: { ok: false, reason: "not-found", text: "没有这个终端（id 不对，或者已经被用户关掉了）。" } };
+  return {
+    status: 200,
+    body: { ok: false, reason: "not-found", text: "没有这个终端（id 不对，或者已经被用户关掉了）。" },
+  };
 }
 
 async function mine(deps: TermApiDeps, id: string): Promise<TermMeta | null> {
@@ -78,7 +81,11 @@ const RUN_REASON: Record<string, string> = {
   term_admin_failed: "admin-failed",
 };
 
-export async function handleTermApi(action: TermAction, body: Record<string, unknown>, deps: TermApiDeps): Promise<TermApiReply> {
+export async function handleTermApi(
+  action: TermAction,
+  body: Record<string, unknown>,
+  deps: TermApiDeps,
+): Promise<TermApiReply> {
   switch (action) {
     case "run": {
       const command = typeof body.command === "string" ? body.command : "";
@@ -89,11 +96,17 @@ export async function handleTermApi(action: TermAction, body: Record<string, unk
       try {
         const spec = { command, cwd, owner: deps.sessionId };
         // 管理员（#816）：会话没有授权时回 needs-grant，扩展先问用户、同意了再带 grant 重发（这时才弹 UAC）。
-        opened = admin ? await deps.terminals.openAdmin({ ...spec, grant: body.grant === true }) : await deps.terminals.open(spec);
+        opened = admin
+          ? await deps.terminals.openAdmin({ ...spec, grant: body.grant === true })
+          : await deps.terminals.open(spec);
       } catch (err) {
         return { status: 200, body: { ok: false, reason: "spawn", text: String((err as Error)?.message ?? err) } };
       }
-      if ("error" in opened) return { status: 200, body: { ok: false, reason: RUN_REASON[opened.errCode ?? ""] ?? "spawn", text: opened.error } };
+      if ("error" in opened)
+        return {
+          status: 200,
+          body: { ok: false, reason: RUN_REASON[opened.errCode ?? ""] ?? "spawn", text: opened.error },
+        };
       deps.announce({ ...opened });
       return { status: 200, body: { ok: true, id: opened.id, shell: opened.shell, cwd: opened.cwd } };
     }
@@ -117,12 +130,19 @@ export async function handleTermApi(action: TermAction, body: Record<string, unk
       const id = String(body.id ?? "");
       const meta = await mine(deps, id);
       if (!meta) return notFound();
-      if (!meta.running) return { status: 200, body: { ok: false, reason: "exited", text: `命令已经结束（exit ${meta.exitCode ?? "?"}），没法再输入。` } };
+      if (!meta.running)
+        return {
+          status: 200,
+          body: { ok: false, reason: "exited", text: `命令已经结束（exit ${meta.exitCode ?? "?"}），没法再输入。` },
+        };
       const text = typeof body.text === "string" ? body.text : "";
       if (!deps.terminals.write(id, text)) {
         // 检查与写入之间命令刚好退了：别回 ok 把输入悄悄丢掉。
         const after = await mine(deps, id);
-        return { status: 200, body: { ok: false, reason: "exited", text: `命令已经结束（exit ${after?.exitCode ?? "?"}），没法再输入。` } };
+        return {
+          status: 200,
+          body: { ok: false, reason: "exited", text: `命令已经结束（exit ${after?.exitCode ?? "?"}），没法再输入。` },
+        };
       }
       return { status: 200, body: { ok: true } };
     }
@@ -130,7 +150,8 @@ export async function handleTermApi(action: TermAction, body: Record<string, unk
       const id = String(body.id ?? "");
       const meta = await mine(deps, id);
       if (!meta) return notFound();
-      if (!meta.running) return { status: 200, body: { ok: true, alreadyExited: true, exitCode: meta.exitCode ?? null } };
+      if (!meta.running)
+        return { status: 200, body: { ok: true, alreadyExited: true, exitCode: meta.exitCode ?? null } };
       deps.terminals.kill(id);
       return { status: 200, body: { ok: true } };
     }

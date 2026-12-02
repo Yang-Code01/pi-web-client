@@ -59,7 +59,11 @@ fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(AGENT, { recursive: true });
 
 /** Same spelling as `encodeCwd()` in bridge/src/sessions.ts:294 — the on-disk folder per cwd. */
-const encodeCwd = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encodeCwd = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 
 /** A session file as pi writes it: one header line, then one line per item, oldest first. */
 function seedSession(id, turns, cwd) {
@@ -162,11 +166,7 @@ if (!firstSession) {
 
 // A. 首帧只带一页 + 历史元数据
 const frameBytes = Buffer.byteLength(JSON.stringify(firstSession));
-check(
-  "首帧只有一页（60 条）",
-  firstSession.items?.length === 60,
-  `items=${firstSession.items?.length}`,
-);
+check("首帧只有一页（60 条）", firstSession.items?.length === 60, `items=${firstSession.items?.length}`);
 check(
   "首帧带 history:{hasMore,total}",
   firstSession.history?.hasMore === true && firstSession.history?.total === TURNS * 2,
@@ -186,9 +186,15 @@ check(
   pageDefault.items.at(-1)?.id === `${A}-a90`,
   `last=${pageDefault.items.at(-1)?.id} want=${A}-a90`,
 );
-const pageAll = await ask({ type: "history.before", sessionId: A, before: pageDefault.items[0].id, limit: 999 }, "history");
+const pageAll = await ask(
+  { type: "history.before", sessionId: A, before: pageDefault.items[0].id, limit: 999 },
+  "history",
+);
 check("limit 超界夹到 60", pageAll.items?.length === 60, `items=${pageAll.items?.length}`);
-const pageOne = await ask({ type: "history.before", sessionId: A, before: pageDefault.items[0].id, limit: 0 }, "history");
+const pageOne = await ask(
+  { type: "history.before", sessionId: A, before: pageDefault.items[0].id, limit: 0 },
+  "history",
+);
 check(
   "limit 0 夹到 1 条窗口（页首落 user，于是回带上那句用户消息）",
   pageOne.items?.length === 2 && pageOne.items[0].kind === "user",
@@ -254,8 +260,7 @@ const boundary = () =>
     return solid.length ? Math.min(...solid) : null;
   });
 /** 等刻度带画完（paint 是一次 rAF）。 */
-const settleRail = () =>
-  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const settleRail = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 /**
  * 等视口稳住：连续两次采到的 `scrollTop` 一样、且至少等了 250ms 才算（翻页后输入区会再定一次高、
  * 跟流时还会被贴回底部，早量的那一瞬不是最终落点）。不要求中间「动过」——没滚动也是稳的。
@@ -282,10 +287,18 @@ const moreLabel = () =>
 
 await settleRail();
 check("首页 30 条用户消息", (await users()) === PAGE_TURNS, `users=${await users()}`);
-check("按钮在、写着「载入更早」", (await moreLabel()).text === "载入更早" && !(await moreLabel()).hidden, JSON.stringify(await moreLabel()));
+check(
+  "按钮在、写着「载入更早」",
+  (await moreLabel()).text === "载入更早" && !(await moreLabel()).hidden,
+  JSON.stringify(await moreLabel()),
+);
 // #243：全量索引一到手，未载入的 90 轮先占位；行的总数一开始就是 120。
 check("刻度带一开始就是 120 行", (await rows()) === TURNS, `rows=${await rows()}`);
-check("其中 90 行是 ghost（未载入）、30 行已载入", (await ghostRows()) === TURNS - PAGE_TURNS && (await rows()) - (await ghostRows()) === PAGE_TURNS, `ghost=${await ghostRows()}`);
+check(
+  "其中 90 行是 ghost（未载入）、30 行已载入",
+  (await ghostRows()) === TURNS - PAGE_TURNS && (await rows()) - (await ghostRows()) === PAGE_TURNS,
+  `ghost=${await ghostRows()}`,
+);
 check("实/淡分界线在 90", (await boundary()) === TURNS - PAGE_TURNS, `boundary=${await boundary()}`);
 const rail0 = await rail();
 check("刻度带里也有 ghost 刻度", rail0.ghosts > 0 && rail0.ghosts < rail0.turns && rail0.h > 0, JSON.stringify(rail0));
@@ -297,10 +310,16 @@ const ghostText = await page.evaluate(() => {
 });
 check(
   "未载入那一根的 title / aria-label 写着哪一轮 + 「未载入」",
-  ghostText.tickTitle.includes("未载入") && ghostText.tickTitle.includes("问 1") && ghostText.tickAria.includes("未载入"),
+  ghostText.tickTitle.includes("未载入") &&
+    ghostText.tickTitle.includes("问 1") &&
+    ghostText.tickAria.includes("未载入"),
   JSON.stringify(ghostText),
 );
-check("未载入的行也标着「未载入」", ghostText.rowTitle.includes("未载入") && ghostText.rowTitle.includes("问 1"), ghostText.rowTitle);
+check(
+  "未载入的行也标着「未载入」",
+  ghostText.rowTitle.includes("未载入") && ghostText.rowTitle.includes("问 1"),
+  ghostText.rowTitle,
+);
 
 // 颜色：ghost 行用 --faint 那一档，比已载入的那一行淡；刻度同理
 const tones = await page.evaluate(() => {
@@ -320,13 +339,26 @@ const tones = await page.evaluate(() => {
     solidTick: dash(solidRow),
   };
 });
-check("未载入的行用 --faint 那一档（比已载入的淡）", tones.row === tones.faint && tones.row !== tones.solidRow, JSON.stringify(tones));
-check("未载入那根的短横颜色跟已载入的不同（淡一档）", tones.tick !== null && tones.tick !== tones.solidTick, JSON.stringify(tones));
+check(
+  "未载入的行用 --faint 那一档（比已载入的淡）",
+  tones.row === tones.faint && tones.row !== tones.solidRow,
+  JSON.stringify(tones),
+);
+check(
+  "未载入那根的短横颜色跟已载入的不同（淡一档）",
+  tones.tick !== null && tones.tick !== tones.solidTick,
+  JSON.stringify(tones),
+);
 check(
   "未载入的行可及名里也写着「未载入」（读屏听得出它还没载入）",
-  (await page.evaluate(() => document.querySelector(".turn-row.ghost")?.getAttribute("aria-label") ?? "")).includes("未载入"),
+  (await page.evaluate(() => document.querySelector(".turn-row.ghost")?.getAttribute("aria-label") ?? "")).includes(
+    "未载入",
+  ),
 );
-check("「当前」不会落在 ghost 刻度上", (await page.evaluate(() => document.querySelectorAll(".turn-row.ghost.cur").length)) === 0);
+check(
+  "「当前」不会落在 ghost 刻度上",
+  (await page.evaluate(() => document.querySelectorAll(".turn-row.ghost.cur").length)) === 0,
+);
 
 // 点 ghost：见下面的 G（#244）—— 那张票让它不再只是看得见的占位。
 
@@ -360,7 +392,9 @@ async function clickMore({ settle = true } = {}) {
   const had = await users();
   await page.evaluate(() => document.querySelector(".chat-more .more-btn").click());
   if (settle) {
-    await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length > n, had, { timeout: 15000 });
+    await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length > n, had, {
+      timeout: 15000,
+    });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await settleScroll();
   }
@@ -381,7 +415,9 @@ async function pageFrom(where) {
 // B（顶部）+ C（连点只发一次）—— 两下同步点击
 // 先像往上读的人那样滚一格：把跟流关掉。否则翻页之后输入区再定一次高度（实测 3px）时，
 // 那颗 ResizeObserver 会在「跟流」时把视口贴回底部，量到的就不是翻页的位移了。
-await page.evaluate(() => document.querySelector(".chat-scroll").dispatchEvent(new WheelEvent("wheel", { deltaY: -160, bubbles: true })));
+await page.evaluate(() =>
+  document.querySelector(".chat-scroll").dispatchEvent(new WheelEvent("wheel", { deltaY: -160, bubbles: true })),
+);
 await scrollTo("top");
 await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
 const topAnchor = await setAnchor();
@@ -393,7 +429,9 @@ const during = await page.evaluate(() => {
   btn.click();
   return { disabled: btn.disabled, text: btn.textContent ?? "" };
 });
-await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length > n, PAGE_TURNS, { timeout: 15000 });
+await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length > n, PAGE_TURNS, {
+  timeout: 15000,
+});
 await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 await settleScroll();
 check("加载中按钮是灰的、写「载入中…」", during.disabled && during.text === "载入中…", JSON.stringify(during));
@@ -406,10 +444,18 @@ check("一页 = +30 条用户消息", (await users()) === PAGE_TURNS * 2, `users
 const topShift = Math.abs((await anchorTop()) - topAnchor);
 check("顶部翻页锚点位移 ≤ 2px", topShift <= 2, `shift=${topShift.toFixed(2)}px`);
 check("翻一页后还是 120 行", (await rows()) === TURNS, `rows=${await rows()}`);
-check("那 30 个 ghost 变成实线：实 60 / 淡 60", (await rows()) - (await ghostRows()) === PAGE_TURNS * 2 && (await ghostRows()) === TURNS - PAGE_TURNS * 2, `ghost=${await ghostRows()}`);
+check(
+  "那 30 个 ghost 变成实线：实 60 / 淡 60",
+  (await rows()) - (await ghostRows()) === PAGE_TURNS * 2 && (await ghostRows()) === TURNS - PAGE_TURNS * 2,
+  `ghost=${await ghostRows()}`,
+);
 check("实/淡分界线上移到 60", (await boundary()) === TURNS - PAGE_TURNS * 2, `boundary=${await boundary()}`);
 const rail1 = await rail();
-check("翻页前后刻度带总高度不变、轮次数不变", rail1.h === rail0.h && rail1.turns === rail0.turns, `${JSON.stringify(rail0)} → ${JSON.stringify(rail1)}`);
+check(
+  "翻页前后刻度带总高度不变、轮次数不变",
+  rail1.h === rail0.h && rail1.turns === rail0.turns,
+  `${JSON.stringify(rail0)} → ${JSON.stringify(rail1)}`,
+);
 check("ghost 刻度变少", rail1.ghosts < rail0.ghosts, `${rail0.ghosts} → ${rail1.ghosts}`);
 
 const mid = await pageFrom("mid");
@@ -417,23 +463,43 @@ check("中部翻页锚点位移 ≤ 2px", mid.shift !== null && mid.shift <= 2, 
 check("中部翻页只发一个请求", mid.requests === 1, `requests=${mid.requests}`);
 check("再翻一页 → 90 条", (await users()) === PAGE_TURNS * 3, `users=${await users()}`);
 check("实/淡分界线上移到 30", (await boundary()) === TURNS - PAGE_TURNS * 3, `boundary=${await boundary()}`);
-check("刻度带总高度仍然不变", (await rail()).h === rail0.h && (await rail()).turns === rail0.turns, JSON.stringify(await rail()));
+check(
+  "刻度带总高度仍然不变",
+  (await rail()).h === rail0.h && (await rail()).turns === rail0.turns,
+  JSON.stringify(await rail()),
+);
 
 const bottom = await pageFrom("bottom");
 check("底部翻页锚点位移 ≤ 2px", bottom.shift !== null && bottom.shift <= 2, `shift=${bottom.shift?.toFixed(2)}px`);
 check("底部翻页只发一个请求", bottom.requests === 1, `requests=${bottom.requests}`);
 check("翻到底 → 120 条用户消息", (await users()) === TURNS, `users=${await users()}`);
 check("翻到底那一行消失", (await moreLabel()).hidden, JSON.stringify(await moreLabel()));
-check("翻到底：120 行全是实线，没有 ghost", (await rows()) === TURNS && (await ghostRows()) === 0, `rows=${await rows()} ghost=${await ghostRows()}`);
-check("刻度带总高度从头到尾不变", (await rail()).h === rail0.h && (await rail()).turns === rail0.turns, JSON.stringify(await rail()));
+check(
+  "翻到底：120 行全是实线，没有 ghost",
+  (await rows()) === TURNS && (await ghostRows()) === 0,
+  `rows=${await rows()} ghost=${await ghostRows()}`,
+);
+check(
+  "刻度带总高度从头到尾不变",
+  (await rail()).h === rail0.h && (await rail()).turns === rail0.turns,
+  JSON.stringify(await rail()),
+);
 check("ghost 刻度全部消失", (await rail()).ghosts === 0, JSON.stringify(await rail()));
-check("三次翻页一共只发了 3 个请求", (await page.evaluate(() => window.__before)) === 3, `requests=${await page.evaluate(() => window.__before)}`);
+check(
+  "三次翻页一共只发了 3 个请求",
+  (await page.evaluate(() => window.__before)) === 3,
+  `requests=${await page.evaluate(() => window.__before)}`,
+);
 
 // 不重不漏：120 条、文本各不相同、顺序是 1..120
 const texts = await page.evaluate(() =>
   [...document.querySelectorAll(".chat-scroll .msg.user .body")].map((n) => n.textContent.trim()),
 );
-check("用户消息不重不漏（120 条、无重复）", texts.length === TURNS && new Set(texts).size === TURNS, `len=${texts.length} uniq=${new Set(texts).size}`);
+check(
+  "用户消息不重不漏（120 条、无重复）",
+  texts.length === TURNS && new Set(texts).size === TURNS,
+  `len=${texts.length} uniq=${new Set(texts).size}`,
+);
 check("顺序仍是 1..120", texts[0] === "问 1" && texts.at(-1) === `问 ${TURNS}`, `${texts[0]} … ${texts.at(-1)}`);
 
 // E. 刻度带点第一根 → 定位到最早那轮
@@ -442,21 +508,36 @@ await settleScroll();
 const firstTurnTop = await page.evaluate(() => {
   const sc = document.querySelector(".chat-scroll");
   const node = document.querySelector(".chat-scroll .msg.user");
-  return { delta: node.getBoundingClientRect().top - sc.getBoundingClientRect().top, text: node.querySelector(".body")?.textContent?.trim() };
+  return {
+    delta: node.getBoundingClientRect().top - sc.getBoundingClientRect().top,
+    text: node.querySelector(".body")?.textContent?.trim(),
+  };
 });
-check("点第一根刻度定位到最早那轮", firstTurnTop.text === "问 1" && Math.abs(firstTurnTop.delta) < 120, JSON.stringify(firstTurnTop));
+check(
+  "点第一根刻度定位到最早那轮",
+  firstTurnTop.text === "问 1" && Math.abs(firstTurnTop.delta) < 120,
+  JSON.stringify(firstTurnTop),
+);
 
 await page.screenshot({ path: path.join(OUT, "history-top.png") });
 
 // F. 换会话再回来：回到第一页，没有残留
 await page.evaluate((id) => (location.hash = `#/s/${id}`), B);
-await page.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 2, null, { timeout: 15000 });
+await page.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 2, null, {
+  timeout: 15000,
+});
 await page.evaluate((id) => (location.hash = `#/s/${id}`), A);
-await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length === n, PAGE_TURNS, { timeout: 15000 });
+await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length === n, PAGE_TURNS, {
+  timeout: 15000,
+});
 await sleep(200);
 check("切走再回来回到第一页", (await users()) === PAGE_TURNS, `users=${await users()}`);
 check("切走再回来按钮又出现", !(await moreLabel()).hidden, JSON.stringify(await moreLabel()));
-check("切走再回来：120 行重新按全量索引摆好（30 实 + 90 淡）", (await rows()) === TURNS && (await ghostRows()) === TURNS - PAGE_TURNS, `rows=${await rows()} ghost=${await ghostRows()}`);
+check(
+  "切走再回来：120 行重新按全量索引摆好（30 实 + 90 淡）",
+  (await rows()) === TURNS && (await ghostRows()) === TURNS - PAGE_TURNS,
+  `rows=${await rows()} ghost=${await ghostRows()}`,
+);
 
 // ---- G. #244：点最上面那根淡色刻度 → 自己连翻 3 页，最后滚到第 1 轮并高亮 --------------------
 await settleRail();
@@ -476,10 +557,17 @@ check(
   JSON.stringify(jumpStart),
 );
 // 三页都是一瞬间的事，等「那一轮到了并高亮」比等条数稳（高亮是自己消失的）。
-await page.waitForFunction(() => document.querySelector(".chat-scroll .msg.user")?.classList.contains("turn-flash") === true, null, { timeout: 20000 });
+await page.waitForFunction(
+  () => document.querySelector(".chat-scroll .msg.user")?.classList.contains("turn-flash") === true,
+  null,
+  { timeout: 20000 },
+);
 const jumped = await page.evaluate(() => {
   const node = document.querySelector(".chat-scroll .msg.user");
-  return { text: node?.querySelector(".body")?.textContent?.trim() ?? "", users: document.querySelectorAll(".chat-scroll .msg.user").length };
+  return {
+    text: node?.querySelector(".body")?.textContent?.trim() ?? "",
+    users: document.querySelectorAll(".chat-scroll .msg.user").length,
+  };
 });
 check("自动翻页翻到第 1 轮并高亮它", jumped.text === "问 1" && jumped.users === TURNS, JSON.stringify(jumped));
 check(
@@ -496,16 +584,27 @@ await settleScroll();
 const jumpLanded = await page.evaluate(() => {
   const sc = document.querySelector(".chat-scroll");
   const node = document.querySelector(".chat-scroll .msg.user");
-  return { delta: node.getBoundingClientRect().top - sc.getBoundingClientRect().top, text: node.querySelector(".body")?.textContent?.trim() };
+  return {
+    delta: node.getBoundingClientRect().top - sc.getBoundingClientRect().top,
+    text: node.querySelector(".body")?.textContent?.trim(),
+  };
 });
-check("自动翻完滚到第 1 轮（对齐视口顶）", jumpLanded.text === "问 1" && Math.abs(jumpLanded.delta) < 120, JSON.stringify(jumpLanded));
+check(
+  "自动翻完滚到第 1 轮（对齐视口顶）",
+  jumpLanded.text === "问 1" && Math.abs(jumpLanded.delta) < 120,
+  JSON.stringify(jumpLanded),
+);
 
 // ---- H. #244：翻页途中用户上滚 → 跳转停下，已取回的页留着，位置不被拽走 --------------------
 // 回到第一页（切走再切回来），上一段已经把 120 轮全载入了。
 await page.evaluate((id) => (location.hash = `#/s/${id}`), B);
-await page.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 2, null, { timeout: 15000 });
+await page.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 2, null, {
+  timeout: 15000,
+});
 await page.evaluate((id) => (location.hash = `#/s/${id}`), A);
-await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length === n, PAGE_TURNS, { timeout: 15000 });
+await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length === n, PAGE_TURNS, {
+  timeout: 15000,
+});
 await settleRail();
 await scrollTo("mid");
 await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -515,7 +614,9 @@ await page.evaluate(() => {
   document.querySelector(".turn-row.ghost").click();
   document.querySelector(".chat-scroll").dispatchEvent(new WheelEvent("wheel", { deltaY: -160, bubbles: true }));
 });
-await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length > n, PAGE_TURNS, { timeout: 15000 });
+await page.waitForFunction((n) => document.querySelectorAll(".chat-scroll .msg.user").length > n, PAGE_TURNS, {
+  timeout: 15000,
+});
 await sleep(700); // 再等一会儿：不该有第二页、第三页跟上来
 const cancelled = {
   users: await users(),
@@ -524,7 +625,9 @@ const cancelled = {
   firstAway: await page.evaluate(() => {
     const sc = document.querySelector(".chat-scroll");
     // 第 1 轮该在视口上方很远的地方（没被拽过去）；负得不够就是跳了。
-    return Math.round(document.querySelector(".chat-scroll .msg.user").getBoundingClientRect().top - sc.getBoundingClientRect().top);
+    return Math.round(
+      document.querySelector(".chat-scroll .msg.user").getBoundingClientRect().top - sc.getBoundingClientRect().top,
+    );
   }),
   more: await moreLabel(),
 };
@@ -540,7 +643,10 @@ check(
 );
 check(
   "上滚取消：按钮回到「载入更早」、刻度带不忙了",
-  !cancelled.more.hidden && cancelled.more.text === "载入更早" && !cancelled.more.disabled && !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("busy"))),
+  !cancelled.more.hidden &&
+    cancelled.more.text === "载入更早" &&
+    !cancelled.more.disabled &&
+    !(await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("busy"))),
   JSON.stringify(cancelled.more),
 );
 
@@ -587,7 +693,9 @@ const page2 = await ctx2.newPage();
 page2.on("pageerror", (e) => log("pageerror(ctx2):", e.message));
 await page2.goto(`${BASE}/#/s/${A}`);
 await page2.waitForSelector(".chat-more .more-btn", { timeout: 20000 });
-await page2.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 30, null, { timeout: 15000 });
+await page2.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 30, null, {
+  timeout: 15000,
+});
 // 这一段的「可见」得有带子：窄版（`<html data-compact>`, <900px）下 `.turn-rail` 整个 display:none，
 // 量出来全是 0 的 rect。把窗口拉到桌面宽度再点。
 await page2.setViewportSize({ width: 1200, height: 844 });
@@ -600,8 +708,16 @@ const phantomStart = await page2.evaluate(() => {
   row.click();
   return { ghost: row.title, busy: document.querySelector(".turn-rail").classList.contains("busy") };
 });
-check("点的就是那条不存在的第 1 轮（点的是行）", phantomStart.ghost.includes("问 0") && phantomStart.busy, JSON.stringify(phantomStart));
-await page2.waitForFunction(() => document.querySelector(".chat-more .more-btn")?.textContent === "没翻到第 1 轮", null, { timeout: 20000 });
+check(
+  "点的就是那条不存在的第 1 轮（点的是行）",
+  phantomStart.ghost.includes("问 0") && phantomStart.busy,
+  JSON.stringify(phantomStart),
+);
+await page2.waitForFunction(
+  () => document.querySelector(".chat-more .more-btn")?.textContent === "没翻到第 1 轮",
+  null,
+  { timeout: 20000 },
+);
 const stuck = await page2.evaluate(() => {
   const row = document.querySelector(".chat-more");
   const btn = row.querySelector(".more-btn");
@@ -652,7 +768,8 @@ check("翻到头一共 3 个请求（每页一次）", stuck.requests === 3, `re
 await sleep(800);
 check(
   "失败之后不再继续发请求",
-  (await page2.evaluate(() => window.__before)) === 3 && (await page2.evaluate(() => document.querySelectorAll(".chat-scroll .msg.user").length)) === TURNS,
+  (await page2.evaluate(() => window.__before)) === 3 &&
+    (await page2.evaluate(() => document.querySelectorAll(".chat-scroll .msg.user").length)) === TURNS,
   `requests=${await page2.evaluate(() => window.__before)}`,
 );
 await sleep(2400);
@@ -671,13 +788,17 @@ await ctx3.addCookies([{ name: cookieName, value: cookieValue, domain: "127.0.0.
 const page3 = await ctx3.newPage();
 page3.on("pageerror", (e) => log("pageerror(ctx3):", e.message));
 await page3.goto(`${BASE}/#/s/${A}`);
-await page3.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 30, null, { timeout: 15000 });
+await page3.waitForFunction(() => document.querySelectorAll(".chat-scroll .msg.user").length === 30, null, {
+  timeout: 15000,
+});
 await page3.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const railBox = await page3.locator(".turn-rail").boundingBox();
 await page3.mouse.move(railBox.x + railBox.width - 3, railBox.y + railBox.height / 2);
 // 面板展开靠 `open` + `settled` 两个 class 判：`.turn-list` 的宽度收起时也是满的（它被
 // clip-path 裁，不是 display:none），拿宽度当判据会当场通过，接着点下去点的是压在它上面的 .turn-hit。
-await page3.waitForFunction(() => document.querySelector(".turn-rail").classList.contains("settled"), null, { timeout: 5000 });
+await page3.waitForFunction(() => document.querySelector(".turn-rail").classList.contains("settled"), null, {
+  timeout: 5000,
+});
 // 把列表滚到最上面，指针移到第一行（第 1 轮，淡的）上再按下去。
 await page3.evaluate(() => {
   document.querySelector(".turn-list").scrollTop = 0;
@@ -689,7 +810,9 @@ const listAfterDown = await page3.evaluate(() => Math.round(document.querySelect
 await page3.mouse.up();
 check("按下那一刻列表不动（不被 focusin 拽回最底）", listAfterDown === 0, `listTop=${listAfterDown}`);
 await page3
-  .waitForFunction(() => document.querySelector(".msg.user.turn-flash")?.textContent?.match(/问 1(?!\d)/), null, { timeout: 20000 })
+  .waitForFunction(() => document.querySelector(".msg.user.turn-flash")?.textContent?.match(/问 1(?!\d)/), null, {
+    timeout: 20000,
+  })
   .catch(() => {});
 const landed = await page3.evaluate(() => document.querySelector(".msg.user.turn-flash")?.textContent ?? null);
 check("真鼠标点第 1 轮那一行：翻页过去并高亮它", /问 1(?!\d)/.test(landed ?? ""), `flash=${landed}`);
@@ -701,7 +824,9 @@ await page3.mouse.move(5, 5);
 await page3.mouse.move(railBox.x + railBox.width - 3, railBox.y + railBox.height / 2);
 // 面板展开靠 `open` + `settled` 两个 class 判：`.turn-list` 的宽度收起时也是满的（它被
 // clip-path 裁，不是 display:none），拿宽度当判据会当场通过，接着点下去点的是压在它上面的 .turn-hit。
-await page3.waitForFunction(() => document.querySelector(".turn-rail").classList.contains("settled"), null, { timeout: 5000 });
+await page3.waitForFunction(() => document.querySelector(".turn-rail").classList.contains("settled"), null, {
+  timeout: 5000,
+});
 const midTop = await page3.evaluate(() => {
   const list = document.querySelector(".turn-list");
   const row = list.querySelector('.turn-row[data-i="60"]');

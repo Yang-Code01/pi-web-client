@@ -25,7 +25,7 @@ export interface SubagentsHost {
   paintSettings: () => void;
   paintSettingsJson: (body: HTMLElement, view: SettingsView) => void;
   readonly session: SessionState | null;
-  readonly settingsView: { global?: SettingsView; project?: SettingsView; };
+  readonly settingsView: { global?: SettingsView; project?: SettingsView };
   subagentsScan: SubagentScan | null;
   flashSettings: (text: string, bad?: boolean) => void;
   /** 当前开着的面板种类（只在设置页开着时才重画）。 */
@@ -151,8 +151,15 @@ export class SubagentsPage {
           path: String(msg.path ?? ""),
           exists: Boolean(msg.exists),
           error: msg.error == null ? null : String(msg.error),
-          config: (msg.config ?? { enabled: null, maxDepth: null, maxConcurrent: null, thinkingLevel: null }) as AcpDelegateView["config"],
-          neverPreserveRecentTools: Array.isArray(msg.neverPreserveRecentTools) ? msg.neverPreserveRecentTools.map(String) : null,
+          config: (msg.config ?? {
+            enabled: null,
+            maxDepth: null,
+            maxConcurrent: null,
+            thinkingLevel: null,
+          }) as AcpDelegateView["config"],
+          neverPreserveRecentTools: Array.isArray(msg.neverPreserveRecentTools)
+            ? msg.neverPreserveRecentTools.map(String)
+            : null,
         };
         this.subagentsAcpLoadError = null;
         this.subagentsAcpSaving = false;
@@ -163,7 +170,8 @@ export class SubagentsPage {
               ? tr("绕法已应用：下一次压缩起生效，不用重启")
               : tr("绕法已撤销，回到 billion-context 的默认"),
           );
-        } else if (msg.saved) this.host.flashSettings(tr("acp_delegate 已保存（写的是 billion-context 的配置文件，对新会话生效）"));
+        } else if (msg.saved)
+          this.host.flashSettings(tr("acp_delegate 已保存（写的是 billion-context 的配置文件，对新会话生效）"));
         if (this.host.sheetKind() === "settings" && this.host.settingsTab() === "subagents") this.host.paintSettings();
         break;
       }

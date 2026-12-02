@@ -146,7 +146,11 @@ try {
   await first.locator(".ops-panel .tool").first().waitFor({ timeout: 5000 });
   check("没失败时页签整条不出现", !(await page.locator(".ops-tab").first().isVisible()), "tabs hidden");
   check("工具行照旧在操作页", (await page.locator(".ops-panel[data-panel='ops'] .tool").count()) === 3);
-  check("标题照旧报数量", /3 个操作/.test(await text(first.locator(".ops-title"))), await text(first.locator(".ops-title")));
+  check(
+    "标题照旧报数量",
+    /3 个操作/.test(await text(first.locator(".ops-title"))),
+    await text(first.locator(".ops-title")),
+  );
   await shot("clean");
 
   // -- B. 有失败的一轮：页签长出来，标题仍报结论 ----------------------------
@@ -159,13 +163,29 @@ try {
   await box.locator(".ops-summary").click();
   await box.locator(".ops-tab").first().waitFor({ timeout: 5000 });
   check("体内长出两枚页签", (await box.locator(".ops-tab").count()) === 2);
-  check("页签名是「操作」「AI 执行失败」", /^操作 ?/.test(await text(box.locator(".ops-tab").first())) && /AI 执行失败/.test(await text(box.locator(".ops-tab[data-panel='fail']"))), JSON.stringify([await text(box.locator(".ops-tab").first()), await text(box.locator(".ops-tab[data-panel='fail']"))]));
-  check("失败页签带计数 4", /4/.test(await text(box.locator(".ops-tab[data-panel='fail']"))), await text(box.locator(".ops-tab[data-panel='fail']")));
+  check(
+    "页签名是「操作」「AI 执行失败」",
+    /^操作 ?/.test(await text(box.locator(".ops-tab").first())) &&
+      /AI 执行失败/.test(await text(box.locator(".ops-tab[data-panel='fail']"))),
+    JSON.stringify([
+      await text(box.locator(".ops-tab").first()),
+      await text(box.locator(".ops-tab[data-panel='fail']")),
+    ]),
+  );
+  check(
+    "失败页签带计数 4",
+    /4/.test(await text(box.locator(".ops-tab[data-panel='fail']"))),
+    await text(box.locator(".ops-tab[data-panel='fail']")),
+  );
   const aria = await box.locator(".ops-tab").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-selected")));
   check("初始页签就带 aria-selected（不用等第一次点击）", aria.join() === "true,false", JSON.stringify(aria));
   const cntColor = await box.locator(".ops-tab[data-panel='fail'] .cnt").evaluate((n) => getComputedStyle(n).color);
   check("失败计数是红的（不是灰的计数点）", cntColor === "rgb(251, 113, 133)", cntColor);
-  check("一开始停在操作页", await box.locator(".ops-panel[data-panel='ops']").isVisible() && !(await box.locator(".ops-panel[data-panel='fail']").isVisible()));
+  check(
+    "一开始停在操作页",
+    (await box.locator(".ops-panel[data-panel='ops']").isVisible()) &&
+      !(await box.locator(".ops-panel[data-panel='fail']").isVisible()),
+  );
   await shot("tabs");
 
   // -- C/D. 切到失败页：就是原来那块，工具行让位，模块不合上 ------------------
@@ -175,13 +195,23 @@ try {
   check("工具行让位", !(await box.locator(".ops-panel[data-panel='ops']").isVisible()));
   check("四条失败都在第二页里", (await box.locator(".fitem").count()) === 4);
   const head = await text(box.locator(".fitem").first());
-  check("第一条给的是结论（徽标 + 一句话）", /EXIT 1|失败/.test(head) && head.includes("为什么没成"), head.slice(0, 80));
+  check(
+    "第一条给的是结论（徽标 + 一句话）",
+    /EXIT 1|失败/.test(head) && head.includes("为什么没成"),
+    head.slice(0, 80),
+  );
   const keys = await box.locator(".fitem .k").allInnerTexts();
-  check("诊断键齐全（为什么没成 / AI 想做什么 / 影响）", ["为什么没成", "AI 想做什么", "影响 / 改进"].every((k) => keys.includes(k)), JSON.stringify(keys.slice(0, 5)));
+  check(
+    "诊断键齐全（为什么没成 / AI 想做什么 / 影响）",
+    ["为什么没成", "AI 想做什么", "影响 / 改进"].every((k) => keys.includes(k)),
+    JSON.stringify(keys.slice(0, 5)),
+  );
   const raw = box.locator(".fitem details.raw").first();
   await raw.locator("summary.raw-top").click();
   check("完整原文能展开", await raw.locator("pre").isVisible());
-  const outside = await page.evaluate(() => Array.from(document.querySelectorAll(".fitem")).filter((n) => !n.closest(".ops")).length);
+  const outside = await page.evaluate(
+    () => Array.from(document.querySelectorAll(".fitem")).filter((n) => !n.closest(".ops")).length,
+  );
   check("没有一条失败落在模块外面", outside === 0, `${outside} 个在外面`);
   await shot("fail");
 
@@ -189,7 +219,12 @@ try {
   await box.locator(".ops-tab[data-panel='ops']").click();
   check("切回操作页，工具行回来", await box.locator(".ops-panel[data-panel='ops']").isVisible());
   check("切回操作页，失败页收起", !(await box.locator(".ops-panel[data-panel='fail']").isVisible()));
-  check("页签高亮跟着走", /操作/.test(await text(box.locator(".ops-tab.is-on"))) && !/AI 执行失败/.test(await text(box.locator(".ops-tab.is-on"))), await text(box.locator(".ops-tab.is-on")));
+  check(
+    "页签高亮跟着走",
+    /操作/.test(await text(box.locator(".ops-tab.is-on"))) &&
+      !/AI 执行失败/.test(await text(box.locator(".ops-tab.is-on"))),
+    await text(box.locator(".ops-tab.is-on")),
+  );
 
   // -- F. 老一轮的页签：点谁切谁（用户报障：翻回去点前面几轮的页签没反应）----
   // 页签的 onclick 以前读的是「当前这一轮」的模块指针，只有最后一轮的模块点得动；
@@ -203,16 +238,45 @@ try {
   if (!(await olderBox.evaluate((n) => n.open))) await olderBox.locator(".ops-summary").click();
   const hidden = (loc, name) => loc.locator(`.ops-panel[data-panel='${name}']`).evaluate((n) => n.hidden);
   const sel = (loc, name) => loc.locator(`.ops-tab[data-panel='${name}']`).getAttribute("aria-selected");
-  check("两个模块都长出两枚页签", (await olderBox.locator(".ops-tab").count()) === 2 && (await newestBox.locator(".ops-tab").count()) === 2);
+  check(
+    "两个模块都长出两枚页签",
+    (await olderBox.locator(".ops-tab").count()) === 2 && (await newestBox.locator(".ops-tab").count()) === 2,
+  );
   await olderBox.locator(".ops-tab[data-panel='fail']").click();
-  check("点老一轮的「AI 执行失败」，那一轮自己切过去", await until(async () => (await hidden(olderBox, "ops")) === true && (await hidden(olderBox, "fail")) === false), JSON.stringify({ ops: await hidden(olderBox, "ops"), fail: await hidden(olderBox, "fail") }));
-  check("老一轮的 is-on 与 aria-selected 都落在失败页", (await olderBox.locator(".ops-tab.is-on").getAttribute("data-panel")) === "fail" && (await sel(olderBox, "fail")) === "true" && (await sel(olderBox, "ops")) === "false", JSON.stringify({ on: await olderBox.locator(".ops-tab.is-on").getAttribute("data-panel"), ops: await sel(olderBox, "ops"), fail: await sel(olderBox, "fail") }));
-  check("老一轮切页时最后那一轮不动", (await hidden(newestBox, "ops")) === false && (await hidden(newestBox, "fail")) === true, JSON.stringify({ ops: await hidden(newestBox, "ops"), fail: await hidden(newestBox, "fail") }));
-  check("最后那一轮的高亮与 aria-selected 没被抢", (await newestBox.locator(".ops-tab.is-on").getAttribute("data-panel")) === "ops" && (await sel(newestBox, "ops")) === "true" && (await sel(newestBox, "fail")) === "false");
+  check(
+    "点老一轮的「AI 执行失败」，那一轮自己切过去",
+    await until(async () => (await hidden(olderBox, "ops")) === true && (await hidden(olderBox, "fail")) === false),
+    JSON.stringify({ ops: await hidden(olderBox, "ops"), fail: await hidden(olderBox, "fail") }),
+  );
+  check(
+    "老一轮的 is-on 与 aria-selected 都落在失败页",
+    (await olderBox.locator(".ops-tab.is-on").getAttribute("data-panel")) === "fail" &&
+      (await sel(olderBox, "fail")) === "true" &&
+      (await sel(olderBox, "ops")) === "false",
+    JSON.stringify({
+      on: await olderBox.locator(".ops-tab.is-on").getAttribute("data-panel"),
+      ops: await sel(olderBox, "ops"),
+      fail: await sel(olderBox, "fail"),
+    }),
+  );
+  check(
+    "老一轮切页时最后那一轮不动",
+    (await hidden(newestBox, "ops")) === false && (await hidden(newestBox, "fail")) === true,
+    JSON.stringify({ ops: await hidden(newestBox, "ops"), fail: await hidden(newestBox, "fail") }),
+  );
+  check(
+    "最后那一轮的高亮与 aria-selected 没被抢",
+    (await newestBox.locator(".ops-tab.is-on").getAttribute("data-panel")) === "ops" &&
+      (await sel(newestBox, "ops")) === "true" &&
+      (await sel(newestBox, "fail")) === "false",
+  );
   check("点页签不碰模块的开合（老那一轮还是展开的）", (await olderBox.evaluate((n) => n.open)) === true);
   await shot("older-turn");
   await olderBox.locator(".ops-tab[data-panel='ops']").click();
-  check("老一轮点回「操作」也是它自己回去", await until(async () => (await hidden(olderBox, "ops")) === false && (await hidden(olderBox, "fail")) === true));
+  check(
+    "老一轮点回「操作」也是它自己回去",
+    await until(async () => (await hidden(olderBox, "ops")) === false && (await hidden(olderBox, "fail")) === true),
+  );
 } catch (err) {
   check(`场景跑完（${String(err?.message ?? err).split("\n")[0]}）`, false);
   await shot("failed").catch(() => {});
@@ -222,7 +286,9 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} ok${failed.length ? `, ${failed.length} FAIL` : ""}`);
+console.log(
+  `\n${results.length - failed.length}/${results.length} ok${failed.length ? `, ${failed.length} FAIL` : ""}`,
+);
 if (failed.length) {
   console.log(bridgeLog.slice(-2000));
   process.exit(1);

@@ -85,8 +85,14 @@ test("行内：前面有文字时 from 相对段落起点", () => {
 // ---------------------------------------------------------------- 导出 / 往返
 
 test("净化：代码块语言 class 保留，其他 class 丢掉", () => {
-  assert.equal(sanitizeRich('<pre><code class="language-ts">const a = 1</code></pre>'), '<pre><code class="language-ts">const a = 1</code></pre>');
-  assert.equal(sanitizeRich('<pre><code class="evil language-py">x</code></pre>'), '<pre><code class="language-py">x</code></pre>');
+  assert.equal(
+    sanitizeRich('<pre><code class="language-ts">const a = 1</code></pre>'),
+    '<pre><code class="language-ts">const a = 1</code></pre>',
+  );
+  assert.equal(
+    sanitizeRich('<pre><code class="evil language-py">x</code></pre>'),
+    '<pre><code class="language-py">x</code></pre>',
+  );
 });
 
 test("净化：站内 `/` 链接保留，javascript: 只留文字", () => {

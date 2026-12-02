@@ -119,7 +119,11 @@ try {
     const info = await preview(name);
     check(`${name} → kind=${kind}`, info.kind === kind, JSON.stringify(info.kind ?? info));
     const res = await fetch(rawUrl(info));
-    check(`${name} → content-type ${mime}`, res.headers.get("content-type") === mime, String(res.headers.get("content-type")));
+    check(
+      `${name} → content-type ${mime}`,
+      res.headers.get("content-type") === mime,
+      String(res.headers.get("content-type")),
+    );
     await res.arrayBuffer();
   }
 
@@ -134,27 +138,53 @@ try {
 
   const full = await get(null);
   check("无 Range → 200", full.status === 200, String(full.status));
-  check("无 Range → Accept-Ranges: bytes", full.h.get("accept-ranges") === "bytes", String(full.h.get("accept-ranges")));
+  check(
+    "无 Range → Accept-Ranges: bytes",
+    full.h.get("accept-ranges") === "bytes",
+    String(full.h.get("accept-ranges")),
+  );
   check("无 Range → 整份字节", full.body.equals(BYTES), String(full.body.length));
 
   const ab = await get("bytes=10-19");
   check("bytes=10-19 → 206", ab.status === 206, String(ab.status));
-  check("bytes=10-19 → Content-Range", ab.h.get("content-range") === "bytes 10-19/100", String(ab.h.get("content-range")));
+  check(
+    "bytes=10-19 → Content-Range",
+    ab.h.get("content-range") === "bytes 10-19/100",
+    String(ab.h.get("content-range")),
+  );
   check("bytes=10-19 → Content-Length 10", ab.h.get("content-length") === "10", String(ab.h.get("content-length")));
   check("bytes=10-19 → 字节 10..19", ab.body.equals(BYTES.subarray(10, 20)), JSON.stringify([...ab.body]));
 
   const open = await get("bytes=95-");
-  check("bytes=95- → 206 尾段", open.status === 206 && open.h.get("content-range") === "bytes 95-99/100" && open.body.equals(BYTES.subarray(95)), `${open.status} ${open.h.get("content-range")}`);
+  check(
+    "bytes=95- → 206 尾段",
+    open.status === 206 && open.h.get("content-range") === "bytes 95-99/100" && open.body.equals(BYTES.subarray(95)),
+    `${open.status} ${open.h.get("content-range")}`,
+  );
 
   const suffix = await get("bytes=-5");
-  check("bytes=-5 → 206 最后 5 字节", suffix.status === 206 && suffix.h.get("content-range") === "bytes 95-99/100" && suffix.body.equals(BYTES.subarray(95)), `${suffix.status} ${suffix.h.get("content-range")}`);
+  check(
+    "bytes=-5 → 206 最后 5 字节",
+    suffix.status === 206 &&
+      suffix.h.get("content-range") === "bytes 95-99/100" &&
+      suffix.body.equals(BYTES.subarray(95)),
+    `${suffix.status} ${suffix.h.get("content-range")}`,
+  );
 
   const clamp = await get("bytes=90-500");
-  check("bytes=90-500 → 截到文件尾", clamp.status === 206 && clamp.h.get("content-range") === "bytes 90-99/100" && clamp.body.length === 10, `${clamp.status} ${clamp.h.get("content-range")}`);
+  check(
+    "bytes=90-500 → 截到文件尾",
+    clamp.status === 206 && clamp.h.get("content-range") === "bytes 90-99/100" && clamp.body.length === 10,
+    `${clamp.status} ${clamp.h.get("content-range")}`,
+  );
 
   const beyond = await get("bytes=100-");
   check("起点越界 → 416", beyond.status === 416, String(beyond.status));
-  check("416 → Content-Range: bytes */100", beyond.h.get("content-range") === "bytes */100", String(beyond.h.get("content-range")));
+  check(
+    "416 → Content-Range: bytes */100",
+    beyond.h.get("content-range") === "bytes */100",
+    String(beyond.h.get("content-range")),
+  );
 
   const multi = await get("bytes=0-1,5-6");
   check("多段 → 200 整份", multi.status === 200 && multi.body.equals(BYTES), String(multi.status));
@@ -164,16 +194,29 @@ try {
 
   const head = await get(null, "HEAD");
   check("HEAD → 200 无 body", head.status === 200 && head.body.length === 0, `${head.status} ${head.body.length}`);
-  check("HEAD → 头与 GET 一致", head.h.get("content-length") === "100" && head.h.get("accept-ranges") === "bytes" && head.h.get("content-type") === "video/mp4");
+  check(
+    "HEAD → 头与 GET 一致",
+    head.h.get("content-length") === "100" &&
+      head.h.get("accept-ranges") === "bytes" &&
+      head.h.get("content-type") === "video/mp4",
+  );
 
   const headRange = await get("bytes=0-9", "HEAD");
-  check("HEAD + Range → 206 无 body", headRange.status === 206 && headRange.body.length === 0 && headRange.h.get("content-length") === "10", `${headRange.status}`);
+  check(
+    "HEAD + Range → 206 无 body",
+    headRange.status === 206 && headRange.body.length === 0 && headRange.h.get("content-length") === "10",
+    `${headRange.status}`,
+  );
 
   // ── html 注入那条路不受影响 ──
   const page = await preview("page.html");
   const html = await fetch(rawUrl(page), { headers: { range: "bytes=0-3" } });
   const text = await html.text();
-  check("html 仍整份返回（含注入脚本），不做 Range", html.status === 200 && text.includes("<p>hi</p>") && text.length > 50, `${html.status} ${text.length}`);
+  check(
+    "html 仍整份返回（含注入脚本），不做 Range",
+    html.status === 200 && text.includes("<p>hi</p>") && text.length > 50,
+    `${html.status} ${text.length}`,
+  );
 
   ws.close();
 } catch (err) {

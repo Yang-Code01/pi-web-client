@@ -27,7 +27,8 @@ const PI_LOG = path.join(REPO, ".scratch", "scratch-ui-fake-pi.jsonl");
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const piNotes = () =>
-  fs.readFileSync(PI_LOG, "utf8")
+  fs
+    .readFileSync(PI_LOG, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
@@ -122,7 +123,11 @@ try {
   // 只改 scale，别把语言等其它偏好一起冲掉（这段脚本每次导航都会再跑一遍）。
   await ctx.addInitScript(() => {
     let prefs = {};
-    try { prefs = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}"); } catch { /* ignore */ }
+    try {
+      prefs = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}");
+    } catch {
+      /* ignore */
+    }
     localStorage.setItem("pi.prefs", JSON.stringify({ ...prefs, scale: 1 }));
   });
   const page = await ctx.newPage();
@@ -132,10 +137,25 @@ try {
     window.__failNextScratchPrompt = false;
     WebSocket.prototype.send = function (data) {
       let msg;
-      try { msg = JSON.parse(String(data)); } catch { /* not a bridge command */ }
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        /* not a bridge command */
+      }
       if (window.__failNextScratchPrompt && msg?.type === "prompt") {
         window.__failNextScratchPrompt = false;
-        queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "error", sessionId: msg.sessionId, code: "session_not_found", message: "找不到这个会话" }) })));
+        queueMicrotask(() =>
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                type: "error",
+                sessionId: msg.sessionId,
+                code: "session_not_found",
+                message: "找不到这个会话",
+              }),
+            }),
+          ),
+        );
         return;
       }
       nativeSend.call(this, data);
@@ -153,7 +173,11 @@ try {
   check("点开是一个 dialog", await page.locator(".scratch-sheet").isVisible());
 
   const hint = await page.locator(".scratch-hint").innerText();
-  check("写明它不进列表 / 不改本机 / 桥重启会清空", /不进会话列表/.test(hint) && /不改本机/.test(hint) && /桥重启会清空/.test(hint), hint);
+  check(
+    "写明它不进列表 / 不改本机 / 桥重启会清空",
+    /不进会话列表/.test(hint) && /不改本机/.test(hint) && /桥重启会清空/.test(hint),
+    hint,
+  );
 
   // 空态：先有一句「问一句就行」。
   await page.waitForSelector(".sc-empty", { timeout: 10000 }).catch(() => {});
@@ -163,7 +187,10 @@ try {
   const remind = await page.evaluate(() => {
     const el = document.querySelector(".scratch-remind");
     if (!el) return { ok: true, why: "没有元素" };
-    return { ok: el.hidden ? getComputedStyle(el).display === "none" : true, why: `hidden=${el.hidden} display=${getComputedStyle(el).display}` };
+    return {
+      ok: el.hidden ? getComputedStyle(el).display === "none" : true,
+      why: `hidden=${el.hidden} display=${getComputedStyle(el).display}`,
+    };
   });
   check("没有提醒时不占位置", remind.ok, remind.why);
 
@@ -203,7 +230,11 @@ try {
       check("左缘往左拖能拉宽", false, "拖完量不到 .scratch-sheet");
       return;
     }
-    check("左缘往左拖能拉宽", Math.round(boxWide.width) === Math.round(box0.width + 160), `${box0.width} → ${boxWide.width}`);
+    check(
+      "左缘往左拖能拉宽",
+      Math.round(boxWide.width) === Math.round(box0.width + 160),
+      `${box0.width} → ${boxWide.width}`,
+    );
     check("拉宽不改高度", Math.round(boxWide.height) === Math.round(box0.height), `${box0.height} → ${boxWide.height}`);
     const geom0 = await page.evaluate(() => JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").scratch ?? null);
     check(
@@ -241,7 +272,11 @@ try {
   // 发一句：桩 pi 会回 `echo: …`。
   await page.locator(".sc-input").fill("你好");
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => /echo: 你好/.test(document.querySelector(".scratch-list")?.textContent ?? ""), null, { timeout: 30000 });
+  await page.waitForFunction(
+    () => /echo: 你好/.test(document.querySelector(".scratch-list")?.textContent ?? ""),
+    null,
+    { timeout: 30000 },
+  );
   check("发一句能得到回答", true);
   check("提问没有把它塞进会话列表", (await listCount()) === before, `列表 ${await listCount()} 条`);
 
@@ -257,15 +292,34 @@ try {
   check("回答标了实际模型", /fake-model/.test(whoText), whoText.trim());
 
   // #368：模拟桥为本次提问返回 session_not_found；页面必须自动开新随手问、留住原字并显式说明。
-  await page.evaluate(() => { window.__failNextScratchPrompt = true; });
+  await page.evaluate(() => {
+    window.__failNextScratchPrompt = true;
+  });
   await page.locator(".sc-input").fill("恢复后继续问");
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => /echo: 恢复后继续问/.test(document.querySelector(".scratch-list")?.textContent ?? ""), null, { timeout: 30000 });
+  await page.waitForFunction(
+    () => /echo: 恢复后继续问/.test(document.querySelector(".scratch-list")?.textContent ?? ""),
+    null,
+    { timeout: 30000 },
+  );
   check("失效后自动重开并把原文字发进新对话", true);
-  check("恢复提问只发送一次", await page.locator(".scratch-list .sc-user").filter({ hasText: "恢复后继续问" }).count() === 1);
-  check("新随手问里有说明而不是桥 404", /会话没了，已开新的，接着问/.test((await page.locator(".scratch-list").textContent()) ?? ""));
-  check("随手问 404 顶部横幅有重新接管和关闭", await page.locator(".scratch-reclaim").isVisible() && (await page.locator(".scratch-reclaim button").allInnerTexts()).some((text) => text.includes("重新接管")));
-  check("桥 404 没被追加成错误转录", !/Session not found|找不到这个会话/.test((await page.locator(".scratch-list").textContent()) ?? ""));
+  check(
+    "恢复提问只发送一次",
+    (await page.locator(".scratch-list .sc-user").filter({ hasText: "恢复后继续问" }).count()) === 1,
+  );
+  check(
+    "新随手问里有说明而不是桥 404",
+    /会话没了，已开新的，接着问/.test((await page.locator(".scratch-list").textContent()) ?? ""),
+  );
+  check(
+    "随手问 404 顶部横幅有重新接管和关闭",
+    (await page.locator(".scratch-reclaim").isVisible()) &&
+      (await page.locator(".scratch-reclaim button").allInnerTexts()).some((text) => text.includes("重新接管")),
+  );
+  check(
+    "桥 404 没被追加成错误转录",
+    !/Session not found|找不到这个会话/.test((await page.locator(".scratch-list").textContent()) ?? ""),
+  );
 
   // 模型：dialog 里要能切，不然它就成了「只能问、不能挑」。
   const chip = page.locator(".scratch-model-chip");
@@ -281,7 +335,9 @@ try {
 
   await levelChips.filter({ hasText: /^low$/ }).first().click();
   await page
-    .waitForFunction(() => /·\s*low/.test(document.querySelector(".scratch-model-chip")?.textContent ?? ""), null, { timeout: 15000 })
+    .waitForFunction(() => /·\s*low/.test(document.querySelector(".scratch-model-chip")?.textContent ?? ""), null, {
+      timeout: 15000,
+    })
     .catch(() => {});
   const chip1 = (await chip.textContent()) ?? "";
   // session.state 帧没有 sessionId（只有 session.id）：按 sessionId 比就永远收不到，chip 不会变。
@@ -297,7 +353,11 @@ try {
   await page.locator(".scratch-models .model-group-head").last().click();
   await other.click();
   await page
-    .waitForFunction(() => /Fake Model 2/.test(document.querySelector(".scratch-model-chip")?.textContent ?? ""), null, { timeout: 15000 })
+    .waitForFunction(
+      () => /Fake Model 2/.test(document.querySelector(".scratch-model-chip")?.textContent ?? ""),
+      null,
+      { timeout: 15000 },
+    )
     .catch(() => {});
   const chip2 = (await chip.textContent()) ?? "";
   check("切模型会生效", /Fake Model 2/.test(chip2), chip2.trim());
@@ -306,7 +366,11 @@ try {
   // 连续的工具调用要收成一行。
   await page.locator(".sc-input").fill("TOOLS 试一下");
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => /查到了：晴。/.test(document.querySelector(".scratch-list")?.textContent ?? ""), null, { timeout: 30000 });
+  await page.waitForFunction(
+    () => /查到了：晴。/.test(document.querySelector(".scratch-list")?.textContent ?? ""),
+    null,
+    { timeout: 30000 },
+  );
   const grouped = await page.evaluate(() => {
     const vis = (sel) => [...document.querySelectorAll(sel)].filter((e) => !e.hidden && !e.closest(".sc-row")?.hidden);
     return {
@@ -317,7 +381,11 @@ try {
   });
   // 全场只该有第一个回合那一个「随手问」：工具调用那几步不再各冒一个。
   check("工具步骤不再冒标签", grouped.labels.length === 2, JSON.stringify(grouped.labels));
-  check("连续工具调用收成一行", grouped.toolRows.length === 1 && /web_search · fetch_content ×2/.test(grouped.toolRows[0] ?? ""), JSON.stringify(grouped.toolRows));
+  check(
+    "连续工具调用收成一行",
+    grouped.toolRows.length === 1 && /web_search · fetch_content ×2/.test(grouped.toolRows[0] ?? ""),
+    JSON.stringify(grouped.toolRows),
+  );
   check("文字为空的步骤被藏掉", grouped.steps >= 3, `${grouped.steps} 个`);
 
   await page.screenshot({ path: path.join(OUT, "scratch-chat.png") });
@@ -326,20 +394,36 @@ try {
   const pauseBtn = page.locator(".scratch-pause");
   const firstPi = sessionArgv()[0];
   const sessionDir = path.join(STATE, "scratch", "sessions");
-  const sessionFile = path.join(sessionDir, fs.readdirSync(sessionDir).find((name) => name.endsWith(".jsonl")) ?? "missing.jsonl");
+  const sessionFile = path.join(
+    sessionDir,
+    fs.readdirSync(sessionDir).find((name) => name.endsWith(".jsonl")) ?? "missing.jsonl",
+  );
   await pauseBtn.click();
-  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "已暂停", null, { timeout: 15000 });
-  check("暂停显示已暂停且输入框只读", (await pauseBtn.textContent()) === "开始" && !(await page.locator(".sc-input").isEnabled()));
+  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "已暂停", null, {
+    timeout: 15000,
+  });
+  check(
+    "暂停显示已暂停且输入框只读",
+    (await pauseBtn.textContent()) === "开始" && !(await page.locator(".sc-input").isEnabled()),
+  );
   check("暂停后的说明保留在时间线", /随手问已暂停/.test((await page.locator(".scratch-list").textContent()) ?? ""));
   check("暂停后会话文件仍在", fs.existsSync(sessionFile), sessionFile);
-  check("暂停后 pi 子进程退出", await waitUntil(() => piNotes().some((note) => note.t === "exit" && note.pid === firstPi?.pid), 15000));
+  check(
+    "暂停后 pi 子进程退出",
+    await waitUntil(() => piNotes().some((note) => note.t === "exit" && note.pid === firstPi?.pid), 15000),
+  );
   const pausedLaunchCount = sessionArgv().length;
   await page.locator(".scratch-close").click();
   await page.waitForSelector(".scratch-sheet", { state: "hidden", timeout: 10000 });
   await btn.click();
   await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
-  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "已暂停", null, { timeout: 10000 });
-  check("关闭再打开仍暂停且不启动进程", !(await page.locator(".sc-input").isEnabled()) && sessionArgv().length === pausedLaunchCount);
+  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "已暂停", null, {
+    timeout: 10000,
+  });
+  check(
+    "关闭再打开仍暂停且不启动进程",
+    !(await page.locator(".sc-input").isEnabled()) && sessionArgv().length === pausedLaunchCount,
+  );
   await pauseBtn.click();
   check("开始会重新启动同一轮随手问", await waitUntil(() => sessionArgv().length > pausedLaunchCount, 15000));
   await page.waitForFunction(() => document.querySelector(".sc-input")?.disabled === false, null, { timeout: 30000 });
@@ -349,9 +433,13 @@ try {
   // 跑轮次时暂停按钮必须禁用并说明原因，结束后自动恢复。
   await page.locator(".sc-input").fill("STAY 暂停按钮测试");
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === true, null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === true, null, {
+    timeout: 10000,
+  });
   check("回答中暂停按钮带禁用说明", (await pauseBtn.getAttribute("title")) === "这一轮跑完才能暂停");
-  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === false, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === false, null, {
+    timeout: 15000,
+  });
 
   // 清空：界面立刻回到空态（桥在同一个进程里换了一条新会话）。
   await page.locator(".scratch-clear").click();
@@ -396,7 +484,8 @@ try {
       )
       .catch(() => {});
   };
-  const imagePrompts = () => piNotes().filter((n) => n.t === "prompt" && Array.isArray(n.images) && n.images.length > 0);
+  const imagePrompts = () =>
+    piNotes().filter((n) => n.t === "prompt" && Array.isArray(n.images) && n.images.length > 0);
   const strip = page.locator(".scratch-attach");
   const sendBtn = page.locator(".scratch-sheet .btn.primary");
   const noteEl = page.locator(".scratch-note");
@@ -407,11 +496,21 @@ try {
   await page.waitForSelector(".scratch-attach .sc-shot img", { timeout: 15000 });
   check("贴图后待发条里出现缩略图", (await page.locator(".scratch-attach .sc-shot").count()) === 1);
   check("看不了图的模型把发送置灰", await sendBtn.isDisabled());
-  check("看不了图时说明写清楚", /看不了图/.test((await noteEl.textContent()) ?? "") && (await noteEl.isVisible()), (await noteEl.textContent()) ?? "");
-  check("看不了图时模型 chip 换成警示色", /warn/.test((await page.locator(".scratch-model-chip").getAttribute("class")) ?? ""));
+  check(
+    "看不了图时说明写清楚",
+    /看不了图/.test((await noteEl.textContent()) ?? "") && (await noteEl.isVisible()),
+    (await noteEl.textContent()) ?? "",
+  );
+  check(
+    "看不了图时模型 chip 换成警示色",
+    /warn/.test((await page.locator(".scratch-model-chip").getAttribute("class")) ?? ""),
+  );
   await page.locator(".scratch-attach .sc-shot-del").click();
   await page.waitForFunction(() => document.querySelector(".scratch-attach")?.hidden === true, null, { timeout: 5000 });
-  check("点 × 把待发图去掉", (await page.locator(".scratch-attach .sc-shot").count()) === 0 && !(await noteEl.isVisible()));
+  check(
+    "点 × 把待发图去掉",
+    (await page.locator(".scratch-attach .sc-shot").count()) === 0 && !(await noteEl.isVisible()),
+  );
   check("去掉图后又能发送", !(await sendBtn.isDisabled()));
 
   // ② 换成能看图的模型：纯图片也能发出去，气泡里点得开。
@@ -429,12 +528,20 @@ try {
   check("气泡里的缩略图走会话图片接口", /\/api\/session\/image\?.*item=/.test(thumb.src), thumb.src);
   check("缩略图有无障碍文案", thumb.alt.length > 0, thumb.alt);
   check("纯图片提问进了转录", (await page.locator(".scratch-list .sc-user .msg-image").count()) === 1);
-  check("图跟着那条提问一起到了 pi", (await waitUntil(() => imagePrompts().length > sentBefore, 10000)) && imagePrompts().at(-1)?.images?.[0] === "image/jpeg");
+  check(
+    "图跟着那条提问一起到了 pi",
+    (await waitUntil(() => imagePrompts().length > sentBefore, 10000)) &&
+      imagePrompts().at(-1)?.images?.[0] === "image/jpeg",
+  );
   check("发送后待发条收起来", await strip.evaluate((el) => el.hidden));
 
   // ③ 非图片文件：不收，也不当成路径塞进去。
   await pasteFiles([{ kind: "text", name: "notes.txt", type: "text/plain", body: "hello" }]);
-  await page.waitForFunction(() => /只收图片/.test(document.querySelector(".scratch-note")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
+  await page
+    .waitForFunction(() => /只收图片/.test(document.querySelector(".scratch-note")?.textContent ?? ""), null, {
+      timeout: 5000,
+    })
+    .catch(() => {});
   check("非图片拒收并说明", /只收图片/.test((await noteEl.textContent()) ?? "") && (await noteEl.isVisible()));
   check("非图片不会进待发条", (await page.locator(".scratch-attach .sc-shot").count()) === 0);
 
@@ -442,26 +549,41 @@ try {
   await pasteFiles([{ kind: "image", name: "temp.png", type: "image/png" }]);
   await page.waitForSelector(".scratch-attach .sc-shot img", { timeout: 15000 });
   await page.locator(".scratch-clear").click();
-  await page.waitForFunction(() => !document.querySelector(".sc-user") && document.querySelector(".scratch-attach")?.hidden === true, null, { timeout: 20000 });
+  await page.waitForFunction(
+    () => !document.querySelector(".sc-user") && document.querySelector(".scratch-attach")?.hidden === true,
+    null,
+    { timeout: 20000 },
+  );
   check("清空连待发图一起清", (await page.locator(".scratch-attach .sc-shot").count()) === 0);
   check("清空后说明行也收起来", !(await noteEl.isVisible()));
 
   // ⑤ 会话失效（404）时新开一条，图得跟着原文字一起重发。
   const beforeReopen = imagePrompts().length;
-  await page.evaluate(() => { window.__failNextScratchPrompt = true; });
+  await page.evaluate(() => {
+    window.__failNextScratchPrompt = true;
+  });
   await pasteFiles([{ kind: "image", name: "keep.png", type: "image/png", color: "#3ac06b" }]);
   await page.waitForSelector(".scratch-attach .sc-shot img", { timeout: 15000 });
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => /会话没了，已开新的，接着问/.test(document.querySelector(".scratch-list")?.textContent ?? ""), null, { timeout: 30000 });
+  await page.waitForFunction(
+    () => /会话没了，已开新的，接着问/.test(document.querySelector(".scratch-list")?.textContent ?? ""),
+    null,
+    { timeout: 30000 },
+  );
   await page.waitForSelector(".scratch-list .sc-user .msg-image img", { timeout: 30000 });
   check("404 重开时图跟着那句话一起发", await waitUntil(() => imagePrompts().length > beforeReopen, 10000));
   check("404 重开后只有一条带图的提问", (await page.locator(".scratch-list .sc-user .msg-image").count()) === 1);
 
   await pauseBtn.click();
-  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "已暂停", null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "已暂停", null, {
+    timeout: 15000,
+  });
   const launchesBeforePausedClear = sessionArgv().length;
   const lastPi = sessionArgv().at(-1);
-  check("清空前暂停已结束子进程", await waitUntil(() => piNotes().some((note) => note.t === "exit" && note.pid === lastPi?.pid), 15000));
+  check(
+    "清空前暂停已结束子进程",
+    await waitUntil(() => piNotes().some((note) => note.t === "exit" && note.pid === lastPi?.pid), 15000),
+  );
   await page.locator(".scratch-clear").click();
   await page.waitForFunction(
     () => document.querySelector(".scratch-state")?.textContent === "已暂停" && !document.querySelector(".sc-user"),
@@ -479,30 +601,66 @@ try {
   check("关掉再打开还是那个 dialog", true);
 
   // #368：主会话的 404 横幅与随手问的横幅各自留在自己的区域，关闭一边不影响另一边。
-  await page.evaluate(() => { location.hash = "#/s/no-main-session"; });
-  await page.waitForSelector(".session-reclaim", { state: "visible", timeout: 10000 });
-  check("主会话 404 显示独立顶部横幅", await page.locator(".session-reclaim").isVisible() && (await page.locator(".session-reclaim button").allInnerTexts()).some((text) => text.includes("重新接管")));
-  check("主会话和随手问横幅同时存在", await page.locator(".scratch-reclaim").isVisible());
-  check("主会话 404 没进聊天记录", !/Session not found|找不到这个会话/.test((await page.locator(".chat-scroll").textContent()) ?? ""));
-  // 横幅隐藏时不占网格行：三行模板若常驻，消息列表会落进 auto 行、输入框落进 1fr 行（输入框飘到中间、外层多一条滚动条）。
-  const paneLayout = () => page.evaluate(() => {
-    const pane = document.querySelector(".chat-pane").getBoundingClientRect();
-    const scroll = document.querySelector(".chat-scroll").getBoundingClientRect();
-    const composer = document.querySelector(".chat-pane > .composer").getBoundingClientRect();
-    return { scrollTop: scroll.top - pane.top, composerGap: pane.bottom - composer.bottom, scrollToComposer: composer.top - scroll.bottom, scrollH: scroll.height };
+  await page.evaluate(() => {
+    location.hash = "#/s/no-main-session";
   });
+  await page.waitForSelector(".session-reclaim", { state: "visible", timeout: 10000 });
+  check(
+    "主会话 404 显示独立顶部横幅",
+    (await page.locator(".session-reclaim").isVisible()) &&
+      (await page.locator(".session-reclaim button").allInnerTexts()).some((text) => text.includes("重新接管")),
+  );
+  check("主会话和随手问横幅同时存在", await page.locator(".scratch-reclaim").isVisible());
+  check(
+    "主会话 404 没进聊天记录",
+    !/Session not found|找不到这个会话/.test((await page.locator(".chat-scroll").textContent()) ?? ""),
+  );
+  // 横幅隐藏时不占网格行：三行模板若常驻，消息列表会落进 auto 行、输入框落进 1fr 行（输入框飘到中间、外层多一条滚动条）。
+  const paneLayout = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector(".chat-pane").getBoundingClientRect();
+      const scroll = document.querySelector(".chat-scroll").getBoundingClientRect();
+      const composer = document.querySelector(".chat-pane > .composer").getBoundingClientRect();
+      return {
+        scrollTop: scroll.top - pane.top,
+        composerGap: pane.bottom - composer.bottom,
+        scrollToComposer: composer.top - scroll.bottom,
+        scrollH: scroll.height,
+      };
+    });
   const withBanner = await paneLayout();
-  check("横幅在时输入框仍贴底、消息列表在中间", withBanner.scrollTop > 0 && Math.abs(withBanner.composerGap) < 2 && Math.abs(withBanner.scrollToComposer) < 2, JSON.stringify(withBanner));
+  check(
+    "横幅在时输入框仍贴底、消息列表在中间",
+    withBanner.scrollTop > 0 && Math.abs(withBanner.composerGap) < 2 && Math.abs(withBanner.scrollToComposer) < 2,
+    JSON.stringify(withBanner),
+  );
   await page.locator(".scratch-close").click();
   await page.locator(".session-reclaim-close").click();
-  check("关闭主会话横幅不关闭随手问横幅", !(await page.locator(".session-reclaim").isVisible()) && await page.locator(".scratch-reclaim").evaluate((el) => !el.hidden));
+  check(
+    "关闭主会话横幅不关闭随手问横幅",
+    !(await page.locator(".session-reclaim").isVisible()) &&
+      (await page.locator(".scratch-reclaim").evaluate((el) => !el.hidden)),
+  );
   const noBanner = await paneLayout();
-  check("横幅隐藏后消息列表顶格、输入框贴底（不飘到中间）", Math.abs(noBanner.scrollTop) < 2 && Math.abs(noBanner.composerGap) < 2 && Math.abs(noBanner.scrollToComposer) < 2 && noBanner.scrollH > 50, JSON.stringify(noBanner));
+  check(
+    "横幅隐藏后消息列表顶格、输入框贴底（不飘到中间）",
+    Math.abs(noBanner.scrollTop) < 2 &&
+      Math.abs(noBanner.composerGap) < 2 &&
+      Math.abs(noBanner.scrollToComposer) < 2 &&
+      noBanner.scrollH > 50,
+    JSON.stringify(noBanner),
+  );
   await btn.click();
   await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
-  check("重新打开随手问时其横幅仍独立存在", await page.locator(".scratch-reclaim").isVisible() && !(await page.locator(".session-reclaim").isVisible()));
+  check(
+    "重新打开随手问时其横幅仍独立存在",
+    (await page.locator(".scratch-reclaim").isVisible()) && !(await page.locator(".session-reclaim").isVisible()),
+  );
   await page.locator(".scratch-reclaim-close").click();
-  check("关闭随手问横幅不影响主会话区域", !(await page.locator(".scratch-reclaim").isVisible()) && !(await page.locator(".session-reclaim").isVisible()));
+  check(
+    "关闭随手问横幅不影响主会话区域",
+    !(await page.locator(".scratch-reclaim").isVisible()) && !(await page.locator(".session-reclaim").isVisible()),
+  );
 
   // 语言：dialog 是独立实例，不在 renderAll 的覆盖范围里 —— 切语言后静态文案必须一起变。
   await page.locator(".scratch-close").click();
@@ -534,31 +692,49 @@ try {
     };
   });
   check("切语言后标题跟着变", jaTexts.title === "ちょい聞き", jaTexts.title ?? "");
-  check("切语言后按钮跟着变", jaTexts.clear === "クリア" && jaTexts.send === "送信", `${jaTexts.clear} / ${jaTexts.send}`);
+  check(
+    "切语言后按钮跟着变",
+    jaTexts.clear === "クリア" && jaTexts.send === "送信",
+    `${jaTexts.clear} / ${jaTexts.send}`,
+  );
   check("切语言后说明行跟着变", /セッション一覧に出ない/.test(jaTexts.hint ?? ""), jaTexts.hint ?? "");
-  check("日文暂停状态与开始按钮跟着变", jaTexts.paused === "一時停止" && jaTexts.pause === "再開", `${jaTexts.paused} / ${jaTexts.pause}`);
+  check(
+    "日文暂停状态与开始按钮跟着变",
+    jaTexts.paused === "一時停止" && jaTexts.pause === "再開",
+    `${jaTexts.paused} / ${jaTexts.pause}`,
+  );
   await page.locator(".scratch-pause").click();
   await page.waitForFunction(
-    () => document.querySelector(".scratch-pause")?.textContent === "一時停止" && document.querySelector(".sc-input")?.disabled === false,
+    () =>
+      document.querySelector(".scratch-pause")?.textContent === "一時停止" &&
+      document.querySelector(".sc-input")?.disabled === false,
     null,
     { timeout: 30000 },
   );
   await page.locator(".sc-input").fill("STAY 日文暂停提示");
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === true, null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === true, null, {
+    timeout: 10000,
+  });
   check(
     "日文轮次中的禁用原因跟着变",
     (await page.locator(".scratch-pause").getAttribute("title")) === "このターンが終わるまで一時停止できません",
-    JSON.stringify(await page.evaluate(() => ({
-      title: document.querySelector(".scratch-pause")?.getAttribute("title"),
-      disabled: document.querySelector(".scratch-pause")?.disabled,
-      state: document.querySelector(".scratch-state")?.textContent,
-      hint: document.querySelector(".scratch-hint")?.textContent,
-    }))),
+    JSON.stringify(
+      await page.evaluate(() => ({
+        title: document.querySelector(".scratch-pause")?.getAttribute("title"),
+        disabled: document.querySelector(".scratch-pause")?.disabled,
+        state: document.querySelector(".scratch-state")?.textContent,
+        hint: document.querySelector(".scratch-hint")?.textContent,
+      })),
+    ),
   );
-  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === false, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === false, null, {
+    timeout: 15000,
+  });
   await page.locator(".scratch-pause").click();
-  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "一時停止", null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "一時停止", null, {
+    timeout: 15000,
+  });
   check("切语言后内网通的按钮跟着变", jaTexts.peerBtn === "🌐 LAN", jaTexts.peerBtn ?? "");
   check("切语言后随手问的按钮跟着变", jaTexts.scratchBtn === "💭 ちょい聞き", jaTexts.scratchBtn ?? "");
   check("旁边的按钮仍在跟着变（回归基线）", jaTexts.termBtn === ">_ ターミナル", jaTexts.termBtn ?? "");
@@ -584,7 +760,12 @@ try {
       const sheet = r(".scratch-sheet");
       const input = r(".sc-input");
       if (!sheet || !input) return null;
-      return { w: Math.round(sheet.width), right: Math.round(sheet.right), inputH: Math.round(input.height), vw: window.innerWidth };
+      return {
+        w: Math.round(sheet.width),
+        right: Math.round(sheet.right),
+        inputH: Math.round(input.height),
+        vw: window.innerWidth,
+      };
     });
   await btn.click();
   await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
@@ -600,7 +781,9 @@ try {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "ArrowRight" }));
   });
-  await page.waitForFunction(() => document.querySelector(".display-sheet .size-read")?.textContent === "125%", null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector(".display-sheet .size-read")?.textContent === "125%", null, {
+    timeout: 5000,
+  });
   await page.locator(".display-sheet .sheet-head .btn").click();
   await btn.click();
   await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
@@ -611,7 +794,11 @@ try {
     Boolean(one && big) && Math.abs(big.w - Math.round(one.w * 1.25)) <= 2 && Math.abs(big.right - big.vw) <= 1,
     JSON.stringify({ one, big }),
   );
-  check("字号特大时输入框也变高", Boolean(one && big) && big.inputH === Math.round(one.inputH * 1.25), `${one?.inputH} → ${big?.inputH}`);
+  check(
+    "字号特大时输入框也变高",
+    Boolean(one && big) && big.inputH === Math.round(one.inputH * 1.25),
+    `${one?.inputH} → ${big?.inputH}`,
+  );
   await page.screenshot({ path: path.join(OUT, "scratch-chat-big.png") });
 
   await page.locator(".scratch-close").click();
@@ -623,30 +810,41 @@ try {
   await page.waitForSelector(".scratch-sheet", { state: "visible", timeout: 10000 });
   check(
     "英文暂停状态与开始按钮跟着变",
-    (await page.locator(".scratch-state").textContent()) === "Paused" && (await page.locator(".scratch-pause").textContent()) === "Resume",
+    (await page.locator(".scratch-state").textContent()) === "Paused" &&
+      (await page.locator(".scratch-pause").textContent()) === "Resume",
   );
   await page.locator(".scratch-pause").click();
   await page.waitForFunction(
-    () => document.querySelector(".scratch-pause")?.textContent === "Pause" && document.querySelector(".sc-input")?.disabled === false,
+    () =>
+      document.querySelector(".scratch-pause")?.textContent === "Pause" &&
+      document.querySelector(".sc-input")?.disabled === false,
     null,
     { timeout: 30000 },
   );
   await page.locator(".sc-input").fill("STAY English pause tooltip");
   await page.locator(".sc-input").press("Enter");
-  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === true, null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === true, null, {
+    timeout: 10000,
+  });
   check(
     "英文轮次中的禁用原因跟着变",
     (await page.locator(".scratch-pause").getAttribute("title")) === "Wait for this turn to finish before pausing",
-    JSON.stringify(await page.evaluate(() => ({
-      title: document.querySelector(".scratch-pause")?.getAttribute("title"),
-      disabled: document.querySelector(".scratch-pause")?.disabled,
-      state: document.querySelector(".scratch-state")?.textContent,
-      hint: document.querySelector(".scratch-hint")?.textContent,
-    }))),
+    JSON.stringify(
+      await page.evaluate(() => ({
+        title: document.querySelector(".scratch-pause")?.getAttribute("title"),
+        disabled: document.querySelector(".scratch-pause")?.disabled,
+        state: document.querySelector(".scratch-state")?.textContent,
+        hint: document.querySelector(".scratch-hint")?.textContent,
+      })),
+    ),
   );
-  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === false, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-pause")?.disabled === false, null, {
+    timeout: 15000,
+  });
   await page.locator(".scratch-pause").click();
-  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "Paused", null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".scratch-state")?.textContent === "Paused", null, {
+    timeout: 15000,
+  });
   check("英文开始后按钮文案跟着变", (await page.locator(".scratch-pause").textContent()) === "Resume");
 } catch (err) {
   failed += 1;

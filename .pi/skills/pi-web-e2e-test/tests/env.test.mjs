@@ -14,7 +14,7 @@ import {
   readRegistry,
   registryPath,
   sameDir,
-  staleBuild
+  staleBuild,
 } from "../lib/env.mjs";
 
 test("test-dev env contract", () => {
@@ -89,8 +89,8 @@ test("findReusableEnv reuses a live same-dir instance and never stops it", async
       head: "",
       url: "http://127.0.0.1:17864/",
       pids: { bridge: process.pid },
-      startedAt: "2026-01-01T00:00:00Z"
-    }
+      startedAt: "2026-01-01T00:00:00Z",
+    },
   ];
   const logs = [];
   const reuse = await findReusableEnv({
@@ -99,7 +99,7 @@ test("findReusableEnv reuses a live same-dir instance and never stops it", async
     stale: [],
     instances,
     healthz: async () => true,
-    log: (message) => logs.push(message)
+    log: (message) => logs.push(message),
   });
   assert.equal(reuse.id, "e2e-live");
   assert.equal(reuse.url, "http://127.0.0.1:17864");
@@ -112,7 +112,7 @@ test("findReusableEnv reuses a live same-dir instance and never stops it", async
     stale: [],
     instances,
     healthz: async () => false,
-    log: (message) => logs.push(message)
+    log: (message) => logs.push(message),
   });
   assert.equal(fallback, null);
   assert.match(logs.join("\n"), /不响应健康检查，另起一份/);
@@ -127,13 +127,13 @@ test("chooseReusableEnv only takes a live instance of the same dir and code", ()
     { ...base, id: "e2e-new", startedAt: "2026-01-03T00:00:00Z" },
     { ...base, id: "other-dir", dir: path.join(os.tmpdir(), "elsewhere") },
     { ...base, id: "old-head", head: "def456" },
-    { ...base, id: "no-url", url: "" }
+    { ...base, id: "no-url", url: "" },
   ];
   const pick = chooseReusableEnv(instances, { repoDir: repo, head: "abc123" });
   assert.equal(pick.id, "e2e-new");
   assert.equal(
     chooseReusableEnv(instances, { repoDir: repo, head: "abc123", alive: (item) => !item.id.startsWith("e2e-") }).id,
-    "t1"
+    "t1",
   );
   assert.equal(chooseReusableEnv(instances, { repoDir: repo, head: "abc123", alive: () => false }), null);
   assert.equal(chooseReusableEnv(instances, { repoDir: repo, head: "abc123", stale: ["web/dist/index.html"] }), null);

@@ -32,7 +32,15 @@ import { Terminals, openConsole, openWithApp, revealInFileManager } from "./term
 import { RemoteTerminals, type TerminalsLike } from "./term-remote.ts";
 import { handleTermApi, type TermAction } from "./term-api.ts";
 import { BrainLink, setBrainLink } from "./brainlink.ts";
-import { SessionManager, contextLogDir, sessionLifecycle, isPermissionMode, type AskAnswer, type AskQuestion, type RuntimeStats } from "./sessions.ts";
+import {
+  SessionManager,
+  contextLogDir,
+  sessionLifecycle,
+  isPermissionMode,
+  type AskAnswer,
+  type AskQuestion,
+  type RuntimeStats,
+} from "./sessions.ts";
 import { FRAMES_CAP, type ClientFrameType } from "./frames.ts";
 import { collectContextInsight } from "./context-insight.ts";
 import { resolveChildSessionFile } from "./bgruns.ts";
@@ -44,19 +52,43 @@ import { planReplayFromEntries, type PlanSnapshot } from "./execplan.ts";
 import { defaultPermission } from "./permissiondefault.ts";
 import { bumpSkillUsage } from "./skills.ts";
 import { deleteWorkflow, listWorkflows, saveWorkflow, workflowDir } from "./workflows.ts";
-import { describeStoreSkills, installSkill, installedSkills, previewSource, removeSkill, searchSkillStore } from "./skillstore.ts";
+import {
+  describeStoreSkills,
+  installSkill,
+  installedSkills,
+  previewSource,
+  removeSkill,
+  searchSkillStore,
+} from "./skillstore.ts";
 import { Notifier } from "./notify.ts";
 import { diskReminders, type Reminder, type ReminderSettings } from "./reminders.ts";
 import { anyPresent, dropClient, reportPresence } from "./presence.ts";
 import { Tunnel, findCloudflared, type TunnelState } from "./tunnel.ts";
 import { resolvePi, readVersion } from "./pi.ts";
-import { APP_NAME, VERSION, ensureStateDirs, readJson, resetScratchDir, stateDirIsDefault, statePath, sessionsRootInfo } from "./paths.ts";
+import {
+  APP_NAME,
+  VERSION,
+  ensureStateDirs,
+  readJson,
+  resetScratchDir,
+  stateDirIsDefault,
+  statePath,
+  sessionsRootInfo,
+} from "./paths.ts";
 import { BUILD_ID, WEB_BUILD_ID } from "./build-id.ts";
 import { removePidFile, writePidFile } from "./pidfile.ts";
 import { clipboardFiles, listDirPage, listDirs, makeDir, makeFile, statFiles, statPath } from "./dirs.ts";
 import { MAX_UPLOAD_BYTES, pruneUploads, removeUpload, saveUpload } from "./uploads.ts";
 import { gitFetch, gitHistory, GitHistoryError, gitInfo, probeChildren } from "./git.ts";
-import { executeGitOp, gitCommitDetail, gitCommitFile, gitDiff, gitRefs, gitState, type GitOpParams } from "./gitops.ts";
+import {
+  executeGitOp,
+  gitCommitDetail,
+  gitCommitFile,
+  gitDiff,
+  gitRefs,
+  gitState,
+  type GitOpParams,
+} from "./gitops.ts";
 import { cachedPrHeads, listPullRequests, pullRequestInfo, remotePrHeads } from "./gitpr.ts";
 import {
   cancelReview,
@@ -91,13 +123,31 @@ import {
   type ReviewMode,
 } from "./review.ts";
 import { listFiles, rankFiles } from "./filesearch.ts";
-import { AUTO_MARK, AutoRunner, checksGate, mergeResult, normalizeConventions, redactGitError, type AutoHost, type AutoModel } from "./reviewauto.ts";
+import {
+  AUTO_MARK,
+  AutoRunner,
+  checksGate,
+  mergeResult,
+  normalizeConventions,
+  redactGitError,
+  type AutoHost,
+  type AutoModel,
+} from "./reviewauto.ts";
 import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
 import { RotatingLog, LogStorm, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
-import { changelog, installLockExt, lockExtStatus, readSettings, setTrust, trustInfo, uninstallLockExt, writeSettings } from "./pisettings.ts";
+import {
+  changelog,
+  installLockExt,
+  lockExtStatus,
+  readSettings,
+  setTrust,
+  trustInfo,
+  uninstallLockExt,
+  writeSettings,
+} from "./pisettings.ts";
 import { markWhatsnewSeen, selfChangelog, setWhatsnewPopup, takeWhatsnew, whatsnewStatus } from "./whatsnew.ts";
 import { scanSubagents } from "./subagents.ts";
 import { acpConfigPath, readAcpDelegate, writeAcpDelegate, writeThinkingFix } from "./acpdelegate.ts";
@@ -122,15 +172,56 @@ import {
   type NoteStatus,
 } from "./notes.ts";
 import { decorateNotes, markAccepted, readAccepted, resolveNoteShots } from "./peer-notes.ts";
-import { actOnFailure, emptyLedger, mergeFailures, readLedger, undoFailures, type CommitItem, type FailAction } from "./failures.ts";
+import {
+  actOnFailure,
+  emptyLedger,
+  mergeFailures,
+  readLedger,
+  undoFailures,
+  type CommitItem,
+  type FailAction,
+} from "./failures.ts";
 import { allowRemind, reminderText, reviewPrompt } from "./lessons.ts";
 import { deleteRule, markReviewed, readRules, setRule } from "./rules.ts";
-import { mcpAddRequest, newer, searchMcp, searchPackages, setIndexListener, STORE_MAX, type McpInstallOption } from "./market.ts";
-import { bumpMcp, inventory, mcpFilePath, mcpNameTaken, readUiPrefs, toggleExtension, toggleMcp, togglePackage, updateCount, writeUiPrefs } from "./extmgr.ts";
+import {
+  mcpAddRequest,
+  newer,
+  searchMcp,
+  searchPackages,
+  setIndexListener,
+  STORE_MAX,
+  type McpInstallOption,
+} from "./market.ts";
+import {
+  bumpMcp,
+  inventory,
+  mcpFilePath,
+  mcpNameTaken,
+  readUiPrefs,
+  toggleExtension,
+  toggleMcp,
+  togglePackage,
+  updateCount,
+  writeUiPrefs,
+} from "./extmgr.ts";
 import { settingsScopeFor } from "./pkgs.ts";
-import { marketDelete, marketInstall, marketList, marketPublish, marketSources, marketUninstall, type PublishInput } from "./market-lan.ts";
+import {
+  marketDelete,
+  marketInstall,
+  marketList,
+  marketPublish,
+  marketSources,
+  marketUninstall,
+  type PublishInput,
+} from "./market-lan.ts";
 import { createWriteLock } from "./writelock.ts";
-import { answer as answerLogin, cancel as cancelLogin, listProviders, login as startLogin, logout as logoutProvider } from "./pilogin.ts";
+import {
+  answer as answerLogin,
+  cancel as cancelLogin,
+  listProviders,
+  login as startLogin,
+  logout as logoutProvider,
+} from "./pilogin.ts";
 import { githubApiBase, handleGithub, sessionGhAccount, type GithubCtx } from "./github.ts";
 import { autoPrFailure, readAutoPr, type AutoPrView } from "./autopr.ts";
 import { ensureCheckout, mainCheckoutOf } from "./worktrees.ts";
@@ -155,15 +246,59 @@ function runningSessions(sessions: { liveRunning(): number }): number {
   return sessCountCache.n;
 }
 import { piLatest } from "./piupdate.ts";
-import { isSkillPreviewPath, isTrustedPreviewPath, kindOf, openPreview, openSkillPreview, readAttachableImage, readTextFile, rememberEditable, resolvePreviewPath, savePreviewFile, serveRaw, writeTextFile } from "./preview.ts";
-import { MAX_TRANSLATE_BYTES, TR_LANGS, applySync, cutSections, isTrLang, planSync, readDoc, readTrPrefs, runPiTranslate, splitSections, trDefaultModel, writeDoc, writeTrPrefs, type TrLang, type TrSection } from "./translate.ts";
+import {
+  isSkillPreviewPath,
+  isTrustedPreviewPath,
+  kindOf,
+  openPreview,
+  openSkillPreview,
+  readAttachableImage,
+  readTextFile,
+  rememberEditable,
+  resolvePreviewPath,
+  savePreviewFile,
+  serveRaw,
+  writeTextFile,
+} from "./preview.ts";
+import {
+  MAX_TRANSLATE_BYTES,
+  TR_LANGS,
+  applySync,
+  cutSections,
+  isTrLang,
+  planSync,
+  readDoc,
+  readTrPrefs,
+  runPiTranslate,
+  splitSections,
+  trDefaultModel,
+  writeDoc,
+  writeTrPrefs,
+  type TrLang,
+  type TrSection,
+} from "./translate.ts";
 import { TranslateJobs } from "./translatejob.ts";
 import { diffArtifact, listArtifacts, recordSnapshot } from "./artifacts.ts";
-import { fileGrant, findSheet, grantIsStale, readMeta as readSheetMeta, readWindow as readSheetWindow, readMedia as readSheetMedia, registerFileGrant } from "./sheet/index.ts";
+import {
+  fileGrant,
+  findSheet,
+  grantIsStale,
+  readMeta as readSheetMeta,
+  readWindow as readSheetWindow,
+  readMedia as readSheetMedia,
+  registerFileGrant,
+} from "./sheet/index.ts";
 import { saveBook as saveSheetBook, type EditOp } from "./sheet/write.ts";
 import { saveStruct as saveSheetStruct, type StructOp } from "./sheet/struct.ts";
 import { sheetPdfFile, sheetPdfKey, sheetPdfStatus } from "./sheet/pdf.ts";
-import { countSlides, slidesAvailable, slidesPdfFile, slidesPdfKey, slidesPdfStatus, slidesProbe } from "./slides/index.ts";
+import {
+  countSlides,
+  slidesAvailable,
+  slidesPdfFile,
+  slidesPdfKey,
+  slidesPdfStatus,
+  slidesProbe,
+} from "./slides/index.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { openPage, shouldOpenPage } from "./openbrowser.ts";
 import { injectWindowTitle, windowTitleFromEnv } from "./window-title.ts";
@@ -229,9 +364,10 @@ function childSessionStats(entries: SessionEntry[]): ChildSessionStats {
       tokens[key] += value;
       sawTokens = true;
     }
-    const total = typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)
-      ? usage.totalTokens
-      : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
+    const total =
+      typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)
+        ? usage.totalTokens
+        : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
     if (typeof usage.totalTokens === "number" && Number.isFinite(usage.totalTokens)) sawTokens = true;
     tokens.total += total;
     const messageCost = usage.cost?.total;
@@ -301,7 +437,8 @@ function serveStatic(res: http.ServerResponse, rel: string): void {
   // 第二张页面：`/peer` 落到 peer.html，不能掉进 index.html 兜底（否则打开的是聊天界面）。
   const wanted = clean === "/peer" || clean === "/peer/" ? "/peer.html" : clean;
   const target = path.join(WEB_ROOT, path.normalize(wanted).replace(/^([/\\])+/, ""));
-  const file = target.startsWith(WEB_ROOT) && fs.existsSync(target) && fs.statSync(target).isFile() ? target : INDEX_HTML;
+  const file =
+    target.startsWith(WEB_ROOT) && fs.existsSync(target) && fs.statSync(target).isFile() ? target : INDEX_HTML;
   if (!fs.existsSync(file)) {
     res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
     res.end("web 前端还没构建：在 web/ 下跑 npm run build");
@@ -427,7 +564,12 @@ function abortOnClose(res: http.ServerResponse): AbortSignal {
   return ctrl.signal;
 }
 
-function json(res: http.ServerResponse, status: number, body: unknown, extra: Record<string, string | string[]> = {}): void {
+function json(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  extra: Record<string, string | string[]> = {},
+): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
   res.end(payload);
@@ -476,7 +618,16 @@ function peerOf(req: http.IncomingMessage): string {
  */
 const pendingApply = new Map<
   string,
-  { abs: string; lang: TrLang; mtime: number; size: number; text: string; enc: "utf8" | "gbk"; bom: boolean; at: number }
+  {
+    abs: string;
+    lang: TrLang;
+    mtime: number;
+    size: number;
+    text: string;
+    enc: "utf8" | "gbk";
+    bom: boolean;
+    at: number;
+  }
 >();
 
 function dropStaleApplies(): void {
@@ -575,7 +726,10 @@ async function firstPreviewAck(acks: Promise<PreviewAck>[]): Promise<PreviewAck>
  * 表格端点共同前置（D166/#106）：拿凭据 → stat → 判 mtime 未变。任一失败已经写好响应并返回 null；
  * 调用方 `if (!g) return;`。返回的 mtimeMs 是 stat 后的实际值（pdf 缓存键要用）。
  */
-async function resolveSheetGrant(res: http.ServerResponse, token: string): Promise<{ abs: string; mtimeMs: number } | null> {
+async function resolveSheetGrant(
+  res: http.ServerResponse,
+  token: string,
+): Promise<{ abs: string; mtimeMs: number } | null> {
   const grant = fileGrant(token);
   if (!grant) {
     fail(res, 403, "sheet_grant", "预览凭据无效或已过期，请重新打开文件");
@@ -664,8 +818,7 @@ async function main(): Promise<void> {
   // 判据是口令文件：它由 `ensurePassphrase()` 在首次启动时写下，必须在 ensureStateDirs() 之前问。
   // `PI_WEB_WHATS_NEW=0` 是给测试的开关（同 `PI_PEER=0`）：临时状态目录里那些「以前跑过」的痕迹
   // 本来是给别的测试造的，不该让一张模态弹窗盖住它们要点的东西。
-  const whatsnewVeteran =
-    process.env.PI_WEB_WHATS_NEW !== "0" && fs.existsSync(statePath("passphrase.hash"));
+  const whatsnewVeteran = process.env.PI_WEB_WHATS_NEW !== "0" && fs.existsSync(statePath("passphrase.hash"));
   ensureStateDirs();
   // 随手问 (#86): nothing can be live at this point (it is created lazily), so wiping its dir is
   // unconditional — that is what makes 「桥重启 = 清空」 true, crashes included.
@@ -739,7 +892,6 @@ async function main(): Promise<void> {
   const logStorm = new LogStorm(logOut, logMaxLinesPerSecond());
   const log = (msg: string) => logStorm.write(`${new Date().toISOString()} ${msg}`);
 
-
   log(`${APP_NAME} ${VERSION} — pi ${piVersion} @ ${pi.cli}`);
   // Q-032: 扩展丢了就只剩「模型把表单写成文字」，而那是无声的。启动时把在场情况写进日志。
   // D220 的判据是 `pi list`（用户级包），不是磁盘上的文件名 —— ask 从 D90 起是 npm 包
@@ -747,7 +899,9 @@ async function main(): Promise<void> {
   void depsReport(pi.cli, piVersion)
     .then((report) => {
       const ask = report.packages.find((p) => p.id === "questionnaire");
-      const state = ask?.installed ? `在${ask.foundVersion ? ` ${ask.foundVersion}` : ""}${ask.behind ? `（清单钉的是 ${ask.version}，该升级）` : ""}` : "缺";
+      const state = ask?.installed
+        ? `在${ask.foundVersion ? ` ${ask.foundVersion}` : ""}${ask.behind ? `（清单钉的是 ${ask.version}，该升级）` : ""}`
+        : "缺";
       log(`ask 扩展：${ask?.name ?? "@juicesharp/rpiv-ask-user-question"}=${state}（缺了就只能由模型把表单写成文字）`);
     })
     .catch(() => {
@@ -818,8 +972,7 @@ async function main(): Promise<void> {
       // 隧道访客不需要知道，也不该拿到 —— 注意 cloudflared 是本地起的（`--url 127.0.0.1`），
       // 隧道流量的 remoteAddress 天然就是 loopback，只比地址会把 pid 漏给公网，必须连 publicReq 一起看。
       const remote = req.socket.remoteAddress;
-      const loopback =
-        (remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1") && !publicReq;
+      const loopback = (remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1") && !publicReq;
       return json(res, 200, {
         ok: true,
         version: VERSION,
@@ -841,9 +994,16 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/ask" && req.method === "POST") {
       // Q-032: 403 不能是哑的 —— 用户看到的只是「表单没弹出来」，无从知道原因。这里把理由
       // 写进该会话的 notice（隧道 + 非回环对端都是同一个理由）。
-      if (publicReq) return askRefused(req, res, "你正通过公网隧道访问，浏览器里的表单回不到本机；请用 127.0.0.1 的地址打开再提问。", "tunnel");
+      if (publicReq)
+        return askRefused(
+          req,
+          res,
+          "你正通过公网隧道访问，浏览器里的表单回不到本机；请用 127.0.0.1 的地址打开再提问。",
+          "tunnel",
+        );
       const peer = peerOf(req);
-      if (!isLoopbackPeer(peer)) return askRefused(req, res, "提问只接受本机回环的请求（扩展与网页必须在这台电脑上）。", "non-loopback");
+      if (!isLoopbackPeer(peer))
+        return askRefused(req, res, "提问只接受本机回环的请求（扩展与网页必须在这台电脑上）。", "non-loopback");
       let body: any;
       try {
         body = await readBody(req);
@@ -860,7 +1020,9 @@ async function main(): Promise<void> {
       const questions = normalizeAskQuestions(body.questions);
       if (!questions.length) return json(res, 400, { error: "no questions" });
       const handle = session.ask(questions, String(body.tool ?? "question"));
-      log(`ask ${handle.id} from ${session.state.id.slice(0, 8)} (${questions.length} question(s), ${questions.length > 1 ? "tab" : "single"})`);
+      log(
+        `ask ${handle.id} from ${session.state.id.slice(0, 8)} (${questions.length} question(s), ${questions.length > 1 ? "tab" : "single"})`,
+      );
       let settled = false;
       // The child hung up (bridge closing it, abort): nobody can answer any more.
       res.on("close", () => {
@@ -883,12 +1045,19 @@ async function main(): Promise<void> {
       const byCookie = ok && !publicReq;
       const byToken = loopback && !!token && token === notifyToken();
       if (!byCookie && !byToken) {
-        return fail(res, 403, "notify_denied", "要么用登录过的页面，要么从本机回环带上 X-Notify-Token（见状态目录的 notify-token）");
+        return fail(
+          res,
+          403,
+          "notify_denied",
+          "要么用登录过的页面，要么从本机回环带上 X-Notify-Token（见状态目录的 notify-token）",
+        );
       }
       const body = (await readBody(req).catch(() => null)) as any;
       const title = String(body?.title ?? "").trim();
       if (!title) return fail(res, 400, "bad_title", "title 不能为空");
-      const text = String(body?.body ?? "").replace(/\s+/g, " ").slice(0, 140);
+      const text = String(body?.body ?? "")
+        .replace(/\s+/g, " ")
+        .slice(0, 140);
       const source = String(body?.source ?? body?.sessionName ?? "脚本").slice(0, 40);
       const url = typeof body?.url === "string" && body.url.startsWith("/") ? body.url.slice(0, 300) : "";
       const id = `notice_${randomUUID().slice(0, 8)}`;
@@ -902,9 +1071,11 @@ async function main(): Promise<void> {
     // 只认回环对端 + 会话级 token。它的活只有一件：把「打开这个文件」交给正在看这个会话的页面。
     // 没有这样的连接就明确失败 —— 工具不能把「没人看见」当成「打开了」（投递范围的收紧见 #225）。
     if (url.pathname === "/api/preview/open" && req.method === "POST") {
-      if (publicReq) return json(res, 403, { ok: false, reason: "tunnel", text: "预览只接受本机回环的请求（公网隧道进不来）。" });
+      if (publicReq)
+        return json(res, 403, { ok: false, reason: "tunnel", text: "预览只接受本机回环的请求（公网隧道进不来）。" });
       const peer = peerOf(req);
-      if (!isLoopbackPeer(peer)) return json(res, 403, { ok: false, reason: "non-loopback", text: "预览只接受本机回环的请求。" });
+      if (!isLoopbackPeer(peer))
+        return json(res, 403, { ok: false, reason: "non-loopback", text: "预览只接受本机回环的请求。" });
       const body = await readBody(req).catch(() => ({}));
       const session = sessions.byLoopbackToken(String(body.token ?? ""));
       if (!session) {
@@ -941,7 +1112,8 @@ async function main(): Promise<void> {
         if ((client as any).watching === sid && client.readyState === WebSocket.OPEN) pages.push(client);
       }
       log(`preview.open ${sid.slice(0, 8)} → ${pages.length} page(s): ${info.abs}`);
-      if (!pages.length) return json(res, 200, { ok: false, reason: "no-page", text: "没有页面在看这个会话，预览没打开。" });
+      if (!pages.length)
+        return json(res, 200, { ok: false, reason: "no-page", text: "没有页面在看这个会话，预览没打开。" });
       // #224 复审：发送不等于打开。页面可能刚关了会话、正在处理别的操作，或者编辑器里还有没保存的改动
       // —— 它自己会回一条 `preview.open.done`；只有真接住（ok:true）才回给模型 ok:true。
       const ack = await firstPreviewAck(
@@ -953,10 +1125,18 @@ async function main(): Promise<void> {
       );
       if (ack.ok) return json(res, 200, { ok: true, path: info.abs, name: info.name });
       if (ack.reason === "declined") {
-        return json(res, 200, { ok: false, reason: "declined", text: ack.text ?? "用户选择留在编辑器里，没有打开这个文件。" });
+        return json(res, 200, {
+          ok: false,
+          reason: "declined",
+          text: ack.text ?? "用户选择留在编辑器里，没有打开这个文件。",
+        });
       }
       log(`preview.open ${sid.slice(0, 8)} → no ack (${ack.reason ?? "?"})`);
-      return json(res, 200, { ok: false, reason: "no-ack", text: "页面没有回应这次打开（可能刚关掉会话或在处理别的操作）。" });
+      return json(res, 200, {
+        ok: false,
+        reason: "no-ack",
+        text: "页面没有回应这次打开（可能刚关掉会话或在处理别的操作）。",
+      });
     }
 
     // ------------------------------------------------------------ term_run 的回环口（#815 B）
@@ -965,7 +1145,8 @@ async function main(): Promise<void> {
     if (termAction && req.method === "POST") {
       if (publicReq) return json(res, 403, { ok: false, reason: "tunnel", text: "终端只接受本机回环的请求。" });
       const peer = peerOf(req);
-      if (!isLoopbackPeer(peer)) return json(res, 403, { ok: false, reason: "non-loopback", text: "终端只接受本机回环的请求。" });
+      if (!isLoopbackPeer(peer))
+        return json(res, 403, { ok: false, reason: "non-loopback", text: "终端只接受本机回环的请求。" });
       const body = await readBody(req).catch(() => ({}));
       const session = sessions.byLoopbackToken(String(body.token ?? ""));
       if (!session) {
@@ -992,8 +1173,14 @@ async function main(): Promise<void> {
     // 那整套「账号由会话决定」当场作废。
     if (url.pathname.startsWith("/api/github/shim/") && req.method === "POST") {
       const peer = req.socket.remoteAddress ?? "";
-      if (publicReq) return json(res, 403, { ok: false, code: "tunnel", error: "GitHub 壳的工具口只接受本机回环的请求（公网隧道进不来）。" });
-      if (!isLoopbackPeer(peer)) return json(res, 403, { ok: false, code: "non-loopback", error: "GitHub 壳的工具口只接受本机回环的请求。" });
+      if (publicReq)
+        return json(res, 403, {
+          ok: false,
+          code: "tunnel",
+          error: "GitHub 壳的工具口只接受本机回环的请求（公网隧道进不来）。",
+        });
+      if (!isLoopbackPeer(peer))
+        return json(res, 403, { ok: false, code: "non-loopback", error: "GitHub 壳的工具口只接受本机回环的请求。" });
       const handled = await handleGithub(req, res, url, githubCtx(false));
       if (handled) return;
     }
@@ -1002,9 +1189,15 @@ async function main(): Promise<void> {
     // `mail_*` 工具跑在子进程里，没有 cookie：和 /api/ask、/api/preview/open 一样站在 cookie 闸之前，
     // 只认回环对端 + 会话级 token。策略、凭据、发送全在桥这一侧，扩展只负责转发。
     if (url.pathname.startsWith("/api/mail/tool/") && req.method === "POST") {
-      if (publicReq) return json(res, 403, { ok: false, code: "tunnel", error: "邮箱工具口只接受本机回环的请求（公网隧道进不来）。" });
+      if (publicReq)
+        return json(res, 403, {
+          ok: false,
+          code: "tunnel",
+          error: "邮箱工具口只接受本机回环的请求（公网隧道进不来）。",
+        });
       const peer = peerOf(req);
-      if (!isLoopbackPeer(peer)) return json(res, 403, { ok: false, code: "non-loopback", error: "邮箱工具口只接受本机回环的请求。" });
+      if (!isLoopbackPeer(peer))
+        return json(res, 403, { ok: false, code: "non-loopback", error: "邮箱工具口只接受本机回环的请求。" });
       const handled = await handleMailTool(req, res, url, {
         publicReq,
         byToken: (t) => {
@@ -1097,7 +1290,12 @@ async function main(): Promise<void> {
         const entries = data.entries ?? [];
         const entry = (entries as Array<Record<string, any>>).find((e) => e.id === id && e.kind === "note");
         if (!entry?.note) throw new Error("这条记录不在了（可能被对方撤回或历史被清理）");
-        const meta = entry.note as { title?: string; body?: string; kind?: string; shots?: Array<{ name?: string; size?: number; sha256?: string }> };
+        const meta = entry.note as {
+          title?: string;
+          body?: string;
+          kind?: string;
+          shots?: Array<{ name?: string; size?: number; sha256?: string }>;
+        };
         const shots = Array.isArray(meta.shots) ? meta.shots : [];
         const slots = resolveNoteShots(entries, id);
         const missing = slots.filter((slot) => !slot).length;
@@ -1153,7 +1351,11 @@ async function main(): Promise<void> {
         const via = body?.via === "pi" ? ("pi" as const) : undefined;
         const replyTo =
           body?.replyTo && typeof body.replyTo === "object" && typeof body.replyTo.id === "string"
-            ? { id: String(body.replyTo.id), from: String(body.replyTo.from ?? ""), excerpt: String(body.replyTo.excerpt ?? "") }
+            ? {
+                id: String(body.replyTo.id),
+                from: String(body.replyTo.from ?? ""),
+                excerpt: String(body.replyTo.excerpt ?? ""),
+              }
             : undefined;
         return json(
           res,
@@ -1171,7 +1373,11 @@ async function main(): Promise<void> {
       const body = await readBody(req).catch(() => ({}));
       try {
         if (!Array.isArray(body?.parts)) return json(res, 400, { error: "混合内容格式无效" });
-        return json(res, 200, await peer.sendMixed(String(body?.peer ?? ""), body.parts, body?.replyTo, body?.priority));
+        return json(
+          res,
+          200,
+          await peer.sendMixed(String(body?.peer ?? ""), body.parts, body?.replyTo, body?.priority),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1251,7 +1457,16 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/peer/react" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));
       try {
-        return json(res, 200, await peer.react(String(body?.peer ?? ""), String(body?.id ?? ""), String(body?.emoji ?? ""), body?.on !== false));
+        return json(
+          res,
+          200,
+          await peer.react(
+            String(body?.peer ?? ""),
+            String(body?.id ?? ""),
+            String(body?.emoji ?? ""),
+            body?.on !== false,
+          ),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1272,7 +1487,8 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    if (url.pathname === "/api/peer/contacts" && req.method === "GET") {      try {
+    if (url.pathname === "/api/peer/contacts" && req.method === "GET") {
+      try {
         return json(res, 200, await peer.contacts());
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
@@ -1286,7 +1502,11 @@ async function main(): Promise<void> {
       if (!(actions as readonly string[]).includes(action)) return json(res, 400, { error: "未知动作" });
       try {
         const name = typeof body?.name === "string" ? body.name : undefined;
-        return json(res, 200, await peer.friend(String(body?.peer ?? ""), action as FriendAction, Boolean(body?.on), name));
+        return json(
+          res,
+          200,
+          await peer.friend(String(body?.peer ?? ""), action as FriendAction, Boolean(body?.on), name),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1295,7 +1515,15 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/peer/sendfile" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));
       try {
-        return json(res, 200, await peer.sendFile(String(body?.peer ?? ""), String(body?.path ?? ""), body?.name ? String(body.name) : undefined));
+        return json(
+          res,
+          200,
+          await peer.sendFile(
+            String(body?.peer ?? ""),
+            String(body?.path ?? ""),
+            body?.name ? String(body.name) : undefined,
+          ),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1310,7 +1538,8 @@ async function main(): Promise<void> {
         const out = await marketPublish(peer, {
           item: { type: "skill", delivery: "archive", category: "其他", description: "", name: "", version: 0 },
           source: { kind: "zip", zipB64: raw.toString("base64") },
-          scope: "global", cwd: null,
+          scope: "global",
+          cwd: null,
         } as PublishInput);
         return json(res, out.ok ? 200 : 400, out);
       } catch (err) {
@@ -1323,7 +1552,11 @@ async function main(): Promise<void> {
       try {
         const file = await peer.filePath(String(body?.id ?? ""));
         if (!file) return json(res, 404, { error: "本机找不到这个文件了" });
-        return json(res, 200, await peer.sendFile(String(body?.peer ?? ""), file, body?.name ? String(body.name) : undefined));
+        return json(
+          res,
+          200,
+          await peer.sendFile(String(body?.peer ?? ""), file, body?.name ? String(body.name) : undefined),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1380,7 +1613,11 @@ async function main(): Promise<void> {
       const raw = await readRawOr(res, req, MAX_UPLOAD_BYTES, "太大了（上限 64 MB）");
       if (!raw) return;
       try {
-        return json(res, 200, await peer.upload(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw));
+        return json(
+          res,
+          200,
+          await peer.upload(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1389,7 +1626,15 @@ async function main(): Promise<void> {
       const raw = await readRawOr(res, req, MAX_UPLOAD_BYTES, "太大了（上限 64 MB）");
       if (!raw) return;
       try {
-        return json(res, 200, await peer.uploadMixed(url.searchParams.get("peer") ?? "", url.searchParams.get("name") || "粘贴的图片.png", raw));
+        return json(
+          res,
+          200,
+          await peer.uploadMixed(
+            url.searchParams.get("peer") ?? "",
+            url.searchParams.get("name") || "粘贴的图片.png",
+            raw,
+          ),
+        );
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
@@ -1398,7 +1643,12 @@ async function main(): Promise<void> {
     // GET 走桥而不是直连 peer 的 7865：那条口子只对回环开，页面在别的机器 / 隧道里时够不着。
     if (url.pathname === "/api/peer/avatar" && req.method === "POST") {
       // 超限 / 中断的响应交给 readRawOr 统一回（评审 8-9）；上限文案从常量算，别再写死「2 MB」（评审 8-10）。
-      const raw = await readRawOr(res, req, MAX_AVATAR_UPLOAD, `图片太大了（上限 ${MAX_AVATAR_UPLOAD / (1024 * 1024)} MB）`);
+      const raw = await readRawOr(
+        res,
+        req,
+        MAX_AVATAR_UPLOAD,
+        `图片太大了（上限 ${MAX_AVATAR_UPLOAD / (1024 * 1024)} MB）`,
+      );
       if (!raw) return;
       // 页面关掉 / 用户取消时别让这条到 peer 的请求自己跑完（和 /api/peer/file 一样接 res 的 close）。
       const signal = abortOnClose(res);
@@ -1437,7 +1687,9 @@ async function main(): Promise<void> {
             await upstream.body?.cancel().catch(() => {});
           }
           const status = upstream.status >= 500 ? 502 : upstream.status;
-          return json(res, status, { error: status === 502 ? "内网通暂时连不上，稍后再试" : detail?.error || "取不到这张头像" });
+          return json(res, status, {
+            error: status === 502 ? "内网通暂时连不上，稍后再试" : detail?.error || "取不到这张头像",
+          });
         }
         const etag = upstream.headers.get("etag");
         const cache = "private, max-age=86400";
@@ -1514,7 +1766,13 @@ async function main(): Promise<void> {
         const headers: Record<string, string> = { "cache-control": "no-store" };
         // CSP / nosniff 也要带过来：内网通的文件里网页要在沙箱里渲染（D302），
         // 少了这些头上游给了也白给。
-        for (const key of ["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options"]) {
+        for (const key of [
+          "content-type",
+          "content-length",
+          "content-disposition",
+          "content-security-policy",
+          "x-content-type-options",
+        ]) {
           const value = upstream.headers.get(key);
           if (value) headers[key] = value;
         }
@@ -1556,7 +1814,13 @@ async function main(): Promise<void> {
         const headers: Record<string, string> = { "cache-control": "private, max-age=60" };
         // CSP / nosniff 也要带过来：内网通的文件里网页要在沙箱里渲染（D302），
         // 少了这些头上游给了也白给。
-        for (const key of ["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options"]) {
+        for (const key of [
+          "content-type",
+          "content-length",
+          "content-disposition",
+          "content-security-policy",
+          "x-content-type-options",
+        ]) {
           const value = upstream.headers.get(key);
           if (value) headers[key] = value;
         }
@@ -1784,10 +2048,7 @@ async function main(): Promise<void> {
         return json(res, 200, { ok: false, error: String(err?.message ?? err) });
       }
     }
-    if (
-      await handleGithub(req, res, url, githubCtx(publicReq))
-    )
-      return;
+    if (await handleGithub(req, res, url, githubCtx(publicReq))) return;
     // 考勤：隧道访客整页隐身（模块内 return false → 落到底部的 404）。
     if (
       await handleAttendance(req, res, url, {
@@ -1837,15 +2098,19 @@ async function main(): Promise<void> {
       if (url.searchParams.get("page") === "1") {
         const sort = url.searchParams.get("sort");
         const dirOrder = url.searchParams.get("dir");
-        return json(res, 200, await listDirPage(dir, {
-          q: url.searchParams.get("q") ?? "",
-          offset: Number(url.searchParams.get("offset") ?? 0),
-          limit: Number(url.searchParams.get("limit") ?? 200),
-          sort: sort === "size" || sort === "mtime" ? sort : "name",
-          dir: dirOrder === "desc" ? "desc" : "asc",
-          sub: url.searchParams.get("sub") === "1",
-          files: url.searchParams.get("files") !== "0",
-        }));
+        return json(
+          res,
+          200,
+          await listDirPage(dir, {
+            q: url.searchParams.get("q") ?? "",
+            offset: Number(url.searchParams.get("offset") ?? 0),
+            limit: Number(url.searchParams.get("limit") ?? 200),
+            sort: sort === "size" || sort === "mtime" ? sort : "name",
+            dir: dirOrder === "desc" ? "desc" : "asc",
+            sub: url.searchParams.get("sub") === "1",
+            files: url.searchParams.get("files") !== "0",
+          }),
+        );
       }
       return json(res, 200, listDirs(dir, url.searchParams.get("files") === "1"));
     }
@@ -1860,7 +2125,8 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/git" && req.method === "GET") {
       const dir = (url.searchParams.get("dir") ?? "").trim();
       if (!dir) return fail(res, 400, "dir_empty", "dir 不能为空", undefined, { repo: null });
-      if (!path.isAbsolute(dir)) return fail(res, 400, "dir_not_absolute", "dir 必须是绝对路径", undefined, { repo: null });
+      if (!path.isAbsolute(dir))
+        return fail(res, 400, "dir_not_absolute", "dir 必须是绝对路径", undefined, { repo: null });
       try {
         const info = await gitInfo(dir, url.searchParams.get("fresh") === "1");
         return json(res, 200, info ?? { repo: null });
@@ -1874,10 +2140,15 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/git/history" && req.method === "GET") {
       const dir = (url.searchParams.get("dir") ?? "").trim();
       if (!dir) return fail(res, 400, "dir_empty", "dir 不能为空", undefined, { repo: null });
-      if (!path.isAbsolute(dir)) return fail(res, 400, "dir_not_absolute", "dir 必须是绝对路径", undefined, { repo: null });
+      if (!path.isAbsolute(dir))
+        return fail(res, 400, "dir_not_absolute", "dir 必须是绝对路径", undefined, { repo: null });
       const n = Number(url.searchParams.get("n") ?? "") || 80;
       try {
-        const history = await gitHistory(dir, { base: url.searchParams.get("base") ?? "", n, fresh: url.searchParams.get("fresh") === "1" });
+        const history = await gitHistory(dir, {
+          base: url.searchParams.get("base") ?? "",
+          n,
+          fresh: url.searchParams.get("fresh") === "1",
+        });
         return json(res, 200, history ?? { repo: null });
       } catch (err: any) {
         const code = err instanceof GitHistoryError ? err.code : "history_failed";
@@ -1896,7 +2167,12 @@ async function main(): Promise<void> {
         const repo = gitRoot(dir);
         const session = String(body?.session ?? "");
         if (url.pathname === "/api/review/state") {
-          return json(res, 200, { ok: true, state: readReviewState(repo, session), progresses: reviewProgresses(repo, session), ocr: await ocrStatus() });
+          return json(res, 200, {
+            ok: true,
+            state: readReviewState(repo, session),
+            progresses: reviewProgresses(repo, session),
+            ocr: await ocrStatus(),
+          });
         }
         if (url.pathname === "/api/review/mark") {
           const key = String(body?.key ?? "").trim();
@@ -1908,7 +2184,11 @@ async function main(): Promise<void> {
           return json(res, 200, { ok: true, state: cleanRuns(repo, session) });
         }
       } catch (err: any) {
-        return json(res, 200, { ok: false, code: String(err?.code ?? "failed"), error: String(err?.message ?? err).slice(0, 300) });
+        return json(res, 200, {
+          ok: false,
+          code: String(err?.code ?? "failed"),
+          error: String(err?.message ?? err).slice(0, 300),
+        });
       }
       return fail(res, 404, "not_found", "没有这个接口");
     }
@@ -1931,7 +2211,19 @@ async function main(): Promise<void> {
 
     // D235: 分支操作工作台。D240: 不再按 publicReq / 回环地址分流 —— cookie 闸（上面 `ok`）
     // 是唯一边界，登录后的公网隧道与局域网访客和本机同样能读状态、执行白名单动词。
-    if (url.pathname.startsWith("/api/git/") && ["/api/git/state", "/api/git/refs", "/api/git/diff", "/api/git/op", "/api/git/probe", "/api/git/commit", "/api/git/commit-file"].includes(url.pathname) && req.method === "POST") {
+    if (
+      url.pathname.startsWith("/api/git/") &&
+      [
+        "/api/git/state",
+        "/api/git/refs",
+        "/api/git/diff",
+        "/api/git/op",
+        "/api/git/probe",
+        "/api/git/commit",
+        "/api/git/commit-file",
+      ].includes(url.pathname) &&
+      req.method === "POST"
+    ) {
       const body = await readBody(req).catch(() => ({}));
       const dir = String(body?.dir ?? "").trim();
       if (!dir) return fail(res, 400, "dir_empty", "dir 不能为空");
@@ -1944,13 +2236,17 @@ async function main(): Promise<void> {
         if (url.pathname === "/api/git/state") return json(res, 200, await gitState(dir));
         if (url.pathname === "/api/git/refs") return json(res, 200, await gitRefs(dir));
         if (url.pathname === "/api/git/diff") {
-          return json(res, 200, await gitDiff(
-            dir,
-            String(body?.base ?? ""),
-            String(body?.target ?? "HEAD"),
-            String(body?.commit ?? ""),
-            body?.worktree === true,
-          ));
+          return json(
+            res,
+            200,
+            await gitDiff(
+              dir,
+              String(body?.base ?? ""),
+              String(body?.target ?? "HEAD"),
+              String(body?.commit ?? ""),
+              body?.worktree === true,
+            ),
+          );
         }
         // D289: 历史里点一行 → 提交详情小窗。两个都只读：一个给清单，一个给单文件并排内容。
         // 分开的理由：详情要是直接复用 gitDiff(commit)，几十个文件就是上百次 `git show ref:path`。
@@ -1958,10 +2254,22 @@ async function main(): Promise<void> {
           return json(res, 200, await gitCommitDetail(dir, String(body?.sha ?? "")));
         }
         if (url.pathname === "/api/git/commit-file") {
-          return json(res, 200, await gitCommitFile(dir, String(body?.sha ?? ""), String(body?.path ?? ""), String(body?.old ?? ""), Number(body?.from ?? 0)));
+          return json(
+            res,
+            200,
+            await gitCommitFile(
+              dir,
+              String(body?.sha ?? ""),
+              String(body?.path ?? ""),
+              String(body?.old ?? ""),
+              Number(body?.from ?? 0),
+            ),
+          );
         }
         const id = String(body?.id ?? "").trim();
-        const params = (body?.params && typeof body.params === "object" && !Array.isArray(body.params) ? body.params : {}) as GitOpParams;
+        const params = (
+          body?.params && typeof body.params === "object" && !Array.isArray(body.params) ? body.params : {}
+        ) as GitOpParams;
         if (!id) return fail(res, 400, "op_id_empty", "操作 id 不能为空");
         return json(res, 200, await executeGitOp(dir, id, params));
       } catch (err: any) {
@@ -1995,7 +2303,12 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/image" && req.method === "GET") {
       try {
         const img = readAttachableImage(url.searchParams.get("path") ?? "");
-        res.writeHead(200, { "content-type": img.mime, "content-length": String(img.data.length), "cache-control": "no-store", "x-content-type-options": "nosniff" });
+        res.writeHead(200, {
+          "content-type": img.mime,
+          "content-length": String(img.data.length),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        });
         res.end(img.data);
         return;
       } catch (err: any) {
@@ -2027,7 +2340,11 @@ async function main(): Promise<void> {
         if (info.kind === "slides") info.slides = { pages: await countSlides(info.abs), engine: slidesAvailable() };
         // 公网也不泄本机绝对路径（US 46 延伸）：binary 分支（.xls/.ods/加密包）内容与 open 都已拒，路径一并抹掉。
         // PDF 现在有自己的 kind（浏览器内嵌看），路径同样不给。
-        if (publicReq && (info.kind === "binary" || info.kind === "pdf" || info.kind === "video" || info.kind === "audio")) info.abs = "";
+        if (
+          publicReq &&
+          (info.kind === "binary" || info.kind === "pdf" || info.kind === "video" || info.kind === "audio")
+        )
+          info.abs = "";
         // #462：技能目录也不往公网递 —— abs 是 `<用户的技能根>/<名字>/SKILL.md`，root 是它所在那层；
         // 页面留着 `skill:<名字>` 就能刷新重开（`v.info.abs || path`）。
         if (publicReq && bySkill) {
@@ -2143,7 +2460,19 @@ async function main(): Promise<void> {
       const grant = await resolveSheetGrant(res, token);
       if (!grant) return;
       const op = (body.op ?? null) as StructOp | null;
-      const known = ["merge", "unmerge", "insRow", "delRow", "insCol", "delCol", "sort", "filter", "clearCf", "colWidth", "rowHeight"];
+      const known = [
+        "merge",
+        "unmerge",
+        "insRow",
+        "delRow",
+        "insCol",
+        "delCol",
+        "sort",
+        "filter",
+        "clearCf",
+        "colWidth",
+        "rowHeight",
+      ];
       if (!op || !known.includes(String(op.t))) return fail(res, 400, "sheet_struct", "不认识的表结构改动");
       try {
         const out = await saveSheetStruct(grant.abs, String(body.sheet ?? ""), op, grant.mtimeMs);
@@ -2167,7 +2496,6 @@ async function main(): Promise<void> {
       }
     }
 
-
     // #427: 表里的图片（drawing 锚点 + media 字节）。前端 <img src> 直接指过来，
     // 凭据还是 /api/preview 发的那一个；id 只认这张表 meta 里登记过的。
     if (url.pathname === "/api/sheet/media" && req.method === "GET") {
@@ -2175,7 +2503,11 @@ async function main(): Promise<void> {
       const grant = await resolveSheetGrant(res, url.searchParams.get("token") ?? "");
       if (!grant) return;
       try {
-        const media = await readSheetMedia(grant.abs, url.searchParams.get("sheet") ?? "", url.searchParams.get("id") ?? "");
+        const media = await readSheetMedia(
+          grant.abs,
+          url.searchParams.get("sheet") ?? "",
+          url.searchParams.get("id") ?? "",
+        );
         res.writeHead(200, {
           "content-type": media.type,
           "content-length": String(media.bytes.byteLength),
@@ -2212,7 +2544,8 @@ async function main(): Promise<void> {
       if (!grant) return;
       const id = url.searchParams.get("id") ?? "";
       // 只有这张凭据能换出这个 id 对应的 PDF，别人拿不到。
-      if (id !== sheetPdfKey(grant.abs, grant.mtimeMs)) return fail(res, 404, "sheet_pdf_gone", "页面视图已失效，请重新生成");
+      if (id !== sheetPdfKey(grant.abs, grant.mtimeMs))
+        return fail(res, 404, "sheet_pdf_gone", "页面视图已失效，请重新生成");
       try {
         const pdf = await sheetPdfFile(id);
         if (!pdf) {
@@ -2474,7 +2807,8 @@ async function main(): Promise<void> {
         if (!lang) return fail(res, 400, "translate_lang", `不支持的语言：${String(body.lang ?? "")}`);
         const doc = readDoc(abs, lang);
         if (!doc) return fail(res, 404, "translate_doc", "还没有译文，先翻一次");
-        if (doc.sections.every((sec) => sec.out === sec.gen)) return fail(res, 400, "translate_clean", "译文还没改过，没有要同步的内容");
+        if (doc.sections.every((sec) => sec.out === sec.gen))
+          return fail(res, 400, "translate_clean", "译文还没改过，没有要同步的内容");
         const provider = String(body.provider ?? doc.provider).trim();
         const model = String(body.model ?? doc.model).trim();
         const fast = await sessions.modelsFast().catch(() => []);
@@ -2495,7 +2829,16 @@ async function main(): Promise<void> {
         }
         dropStaleApplies();
         const id = randomUUID();
-        pendingApply.set(id, { abs, lang, mtime: st.mtimeMs, size: st.size, text: applied.text, enc: file.enc, bom: file.bom, at: Date.now() });
+        pendingApply.set(id, {
+          abs,
+          lang,
+          mtime: st.mtimeMs,
+          size: st.size,
+          text: applied.text,
+          enc: file.enc,
+          bom: file.bom,
+          at: Date.now(),
+        });
         // 页面只给个「改了哪几块」的预览：整篇 before/after 可能有几百 KB，没必要来回搬。
         const clip = (t: string): string => {
           const lines = t.split("\n");
@@ -2539,7 +2882,12 @@ async function main(): Promise<void> {
           const cuts = cutSections(plan.text);
           let note = "";
           if (cuts.length === doc.sections.length) {
-            const next = doc.sections.map((sec, i) => ({ heading: cuts[i].heading, src: cuts[i].text, gen: sec.out, out: sec.out }));
+            const next = doc.sections.map((sec, i) => ({
+              heading: cuts[i].heading,
+              src: cuts[i].text,
+              gen: sec.out,
+              out: sec.out,
+            }));
             writeDoc({ ...doc, mtime: after.mtimeMs, size: after.size, sections: next });
             translateJobs.patch(plan.abs, plan.lang, next);
           } else {
@@ -2639,24 +2987,42 @@ async function main(): Promise<void> {
       const id = url.searchParams.get("id") ?? "";
       const format = url.searchParams.get("format") === "jsonl" ? "jsonl" : "html";
       const where = id ? sessions.locate(id) : null;
-      if (!where?.file || !fs.existsSync(where.file)) return fail(res, 404, "session_no_file", "这个会话还没有写到磁盘（发过一条消息之后才有文件）");
-      const base = (sessions.get(id)?.state.name || path.basename(where.file, ".jsonl")).replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 80) || "session";
-      const disposition = (name: string, inline: boolean) => `${inline ? "inline" : "attachment"}; filename="session.${name.split(".").pop()}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+      if (!where?.file || !fs.existsSync(where.file))
+        return fail(res, 404, "session_no_file", "这个会话还没有写到磁盘（发过一条消息之后才有文件）");
+      const base =
+        (sessions.get(id)?.state.name || path.basename(where.file, ".jsonl"))
+          .replace(/[\\/:*?"<>|\s]+/g, "_")
+          .slice(0, 80) || "session";
+      const disposition = (name: string, inline: boolean) =>
+        `${inline ? "inline" : "attachment"}; filename="session.${name.split(".").pop()}"; filename*=UTF-8''${encodeURIComponent(name)}`;
       if (format === "jsonl") {
-        res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "content-disposition": disposition(`${base}.jsonl`, false) });
+        res.writeHead(200, {
+          "content-type": "application/x-ndjson; charset=utf-8",
+          "cache-control": "no-store",
+          "content-disposition": disposition(`${base}.jsonl`, false),
+        });
         fs.createReadStream(where.file).pipe(res);
         return;
       }
       const out = statePath("exports", `${id}.html`);
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      const child = spawn(process.execPath, [pi.cli, "--export", where.file, out], { cwd: os.homedir(), stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      const child = spawn(process.execPath, [pi.cli, "--export", where.file, out], {
+        cwd: os.homedir(),
+        stdio: ["ignore", "ignore", "pipe"],
+        windowsHide: true,
+      });
       let err = "";
       child.stderr.on("data", (b) => (err = (err + String(b)).slice(-2000)));
       const timer = setTimeout(() => child.kill(), 60_000);
       child.on("close", (code) => {
         clearTimeout(timer);
-        if (code !== 0 || !fs.existsSync(out)) return fail(res, 500, "export_failed", `pi --export 失败（exit ${code}）：${err.trim()}`, { p1: code ?? -1 });
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-disposition": disposition(`${base}.html`, url.searchParams.get("download") !== "1") });
+        if (code !== 0 || !fs.existsSync(out))
+          return fail(res, 500, "export_failed", `pi --export 失败（exit ${code}）：${err.trim()}`, { p1: code ?? -1 });
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "content-disposition": disposition(`${base}.html`, url.searchParams.get("download") !== "1"),
+        });
         fs.createReadStream(out).pipe(res);
       });
       return;
@@ -2668,10 +3034,15 @@ async function main(): Promise<void> {
     // 领走不等于看过 —— 页面真把 dialog 打开了才 POST `/api/changelog/seen` 落盘。
     if (url.pathname === "/api/changelog" && req.method === "GET") {
       if (url.searchParams.get("scope") === "self") {
-        if (url.searchParams.get("unread") === "1") return json(res, 200, await takeWhatsnew(Date.now(), whatsnewVeteran));
+        if (url.searchParams.get("unread") === "1")
+          return json(res, 200, await takeWhatsnew(Date.now(), whatsnewVeteran));
         // 设置页那一页要的两样（开关与「上次看到」）一起带上：同一个资源，不新开路由（D358）。
         const popup = whatsnewStatus();
-        return json(res, 200, { ...(await selfChangelog()), whatsnewSeen: popup.seenTitle, whatsnewEnabled: popup.enabled });
+        return json(res, 200, {
+          ...(await selfChangelog()),
+          whatsnewSeen: popup.seenTitle,
+          whatsnewEnabled: popup.enabled,
+        });
       }
       return json(res, 200, { version: piVersion, text: changelog(pi.cli) });
     }
@@ -2698,7 +3069,8 @@ async function main(): Promise<void> {
       const where = sessions.locate(url.searchParams.get("id") ?? "");
       const cwd = where?.cwd ?? "";
       try {
-        if (!cwd || !fs.statSync(cwd).isDirectory()) return fail(res, 404, "cwd_missing", "会话的工作目录不存在", undefined, { files: [] });
+        if (!cwd || !fs.statSync(cwd).isDirectory())
+          return fail(res, 404, "cwd_missing", "会话的工作目录不存在", undefined, { files: [] });
       } catch {
         return fail(res, 404, "cwd_missing", "会话的工作目录不存在", undefined, { files: [] });
       }
@@ -2710,8 +3082,13 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/bugzip" && req.method === "GET") {
       const name = url.searchParams.get("name") ?? "";
       const file = statePath("bug-reports", name);
-      if (!/^pi-bug-report-[\w-]+\.zip$/.test(name) || !fs.existsSync(file)) return fail(res, 404, "report_not_found", "没有这个报告");
-      res.writeHead(200, { "content-type": "application/zip", "cache-control": "no-store", "content-disposition": `attachment; filename="${name}"` });
+      if (!/^pi-bug-report-[\w-]+\.zip$/.test(name) || !fs.existsSync(file))
+        return fail(res, 404, "report_not_found", "没有这个报告");
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "cache-control": "no-store",
+        "content-disposition": `attachment; filename="${name}"`,
+      });
       fs.createReadStream(file).pipe(res);
       return;
     }
@@ -2720,7 +3097,8 @@ async function main(): Promise<void> {
     if (url.pathname === "/api/log" && req.method === "GET") {
       const id = url.searchParams.get("id") ?? "";
       const file = statePath("logs", `${id.replace(/[^\w.-]/g, "")}.log`);
-      if (!id || !fs.existsSync(file)) return fail(res, 404, "no_process_log", "这个会话还没有 pi 进程日志（网页接管过才会有）");
+      if (!id || !fs.existsSync(file))
+        return fail(res, 404, "no_process_log", "这个会话还没有 pi 进程日志（网页接管过才会有）");
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       fs.createReadStream(file).pipe(res);
       return;
@@ -2759,7 +3137,7 @@ async function main(): Promise<void> {
       } else if (uiLang === "ja") {
         test = { title: "pi-web-client テスト", body: "これが見えていれば、通知は届いています。" };
       }
-      const testUrl = publicReq ? tunnel.state.url ?? "" : `http://127.0.0.1:${cfg.port}`;
+      const testUrl = publicReq ? (tunnel.state.url ?? "") : `http://127.0.0.1:${cfg.port}`;
       const result = await notifier.notify(test.title, test.body, testUrl, true);
       return json(res, 200, result);
     }
@@ -2934,12 +3312,19 @@ async function main(): Promise<void> {
    * githubAccount 跟工作区走，不跟评审仓库根走 —— 会话可能开在子目录，与 `review.auto.start`
    * 里 git 用仓库根不是同一个口径，别「统一」掉），以及把「读不到」翻成一句人话（`autoPrFailure`，带上「按哪个号查的」）。
    */
-  const autoPrView = async (repo: string, pr: number, session: string): Promise<{ view: AutoPrView | null; reason: string }> => {
+  const autoPrView = async (
+    repo: string,
+    pr: number,
+    session: string,
+  ): Promise<{ view: AutoPrView | null; reason: string }> => {
     let login = "";
     try {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || repo, session);
       login = gh.login;
-      return { view: await readAutoPr({ dir: repo, pr, token: gh.restToken ?? null, apiBase: githubApiBase() }), reason: "" };
+      return {
+        view: await readAutoPr({ dir: repo, pr, token: gh.restToken ?? null, apiBase: githubApiBase() }),
+        reason: "",
+      };
     } catch (err) {
       // 以前这里是裸的 `catch { return null }`：404 被吞成「读不到」，页面只能猜「gh 没登录」。
       const reason = autoPrFailure(err, login);
@@ -2977,7 +3362,10 @@ async function main(): Promise<void> {
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       if (!run) return null;
       const skip = Array.isArray(run.skipped) ? run.skipped : [];
-      const missing = skip.filter((s) => s?.reason === "not_reported").map((s) => String(s?.path ?? "")).filter(Boolean);
+      const missing = skip
+        .filter((s) => s?.reason === "not_reported")
+        .map((s) => String(s?.path ?? ""))
+        .filter(Boolean);
       return {
         total: Number(run.totalFiles) || 0,
         reviewed: Number(run.reviewedFiles) || 0,
@@ -2999,7 +3387,13 @@ async function main(): Promise<void> {
       const run = readReviewState(repo, session).runs.find((r) => r.id === runId);
       if (!run) return null;
       // 真实 worker 的失败码 / 原文也要带出来，否则自动评审轮次里的「失败原因」永远是空的。
-      return { status: run.status, findings: run.findings ?? [], tokens: run.tokens, errorCode: run.errorCode, error: run.error };
+      return {
+        status: run.status,
+        findings: run.findings ?? [],
+        tokens: run.tokens,
+        errorCode: run.errorCode,
+        error: run.error,
+      };
     },
     cancel(repo, session, runId) {
       try {
@@ -3093,7 +3487,9 @@ async function main(): Promise<void> {
       } catch {
         /* 仓库没了 */
       }
-      sessions.get(state.session)?.notice(text, state.status === "paused" || state.status === "failed" ? "warn" : "info");
+      sessions
+        .get(state.session)
+        ?.notice(text, state.status === "paused" || state.status === "failed" ? "warn" : "info");
       log(`auto-review ${state.status} · ${state.session.slice(0, 8)} · ${text}`);
     },
     emit: (state) => broadcast({ type: "review.auto", sessionId: state.session, state }),
@@ -3105,12 +3501,13 @@ async function main(): Promise<void> {
    * 键是字面量联合：下面 ws 那串 case 里多写一个、这里没填，运行时说出来（以前会静默当「继续」）。
    */
   type AutoAction = "review.auto.stop" | "review.auto.handover" | "review.auto.continue" | "review.auto.skip";
-  const AUTO_ACTIONS: Record<AutoAction, (runner: AutoRunner, session: string) => ReturnType<AutoRunner["continue"]>> = {
-    "review.auto.stop": (runner, session) => runner.stop(session),
-    "review.auto.handover": (runner, session) => runner.handOver(session),
-    "review.auto.continue": (runner, session) => runner.continue(session),
-    "review.auto.skip": (runner, session) => runner.skip(session),
-  };
+  const AUTO_ACTIONS: Record<AutoAction, (runner: AutoRunner, session: string) => ReturnType<AutoRunner["continue"]>> =
+    {
+      "review.auto.stop": (runner, session) => runner.stop(session),
+      "review.auto.handover": (runner, session) => runner.handOver(session),
+      "review.auto.continue": (runner, session) => runner.continue(session),
+      "review.auto.skip": (runner, session) => runner.skip(session),
+    };
 
   const autoRunner = new AutoRunner(autoHost);
   // D462：生命周期三把刀问 AutoRunner 要豁免名单；2 倍水位也只暂停编排，不取消当前轮。
@@ -3188,7 +3585,8 @@ async function main(): Promise<void> {
    * 重画会把挑了一半的选项退回去。失败不再静默成空列表：记日志，并且只有一份都没拿到时才告诉
    * 前端 error（前端据此把「稍等一下」改成「没读出来，点这里重试」）。
    */
-  const catalogSigOf = (list: { provider: string; id: string }[]) => list.map((m) => `${m.provider}/${m.id}`).join("\n");
+  const catalogSigOf = (list: { provider: string; id: string }[]) =>
+    list.map((m) => `${m.provider}/${m.id}`).join("\n");
   /**
    * 每条连接各记一份「这条连接已经拿到哪一份目录」。用全局签名会踩一个坑：先连上来的那条（比如刚
    * 建完会话就断开的标签页）把完整清单「吃掉」，之后进来的页面就永远只剩快清单（D150 现场踩到过）。
@@ -3293,8 +3691,14 @@ async function main(): Promise<void> {
    */
   let uiLang: "zh-Hans" | "en" | "ja" = "zh-Hans";
   const notifyTitle = (kind: "approval" | "ask", name: string, count: number): string => {
-    if (uiLang === "en") return kind === "approval" ? `Approval needed · ${name}` : `Answer needed${count > 1 ? ` (${count} questions)` : ""} · ${name}`;
-    if (uiLang === "ja") return kind === "approval" ? `承認が必要です · ${name}` : `回答が必要です${count > 1 ? `（${count} 問）` : ""} · ${name}`;
+    if (uiLang === "en")
+      return kind === "approval"
+        ? `Approval needed · ${name}`
+        : `Answer needed${count > 1 ? ` (${count} questions)` : ""} · ${name}`;
+    if (uiLang === "ja")
+      return kind === "approval"
+        ? `承認が必要です · ${name}`
+        : `回答が必要です${count > 1 ? `（${count} 問）` : ""} · ${name}`;
     return kind === "approval" ? `需要你批准 · ${name}` : `需要你回答${count > 1 ? `（${count} 题）` : ""} · ${name}`;
   };
   const shouldNotify = (): boolean => notifier.enabled && !anyPresent();
@@ -3320,7 +3724,9 @@ async function main(): Promise<void> {
     const body = approval.message.replace(/\s+/g, " ").slice(0, 140);
     recordReminder("approval", approval.id, approval.sessionId, name, body);
     if (!shouldNotify() || reminders.muted(approval.sessionId)) return;
-    const link = tunnel.state.url ? `${tunnel.state.url}/#/s/${approval.sessionId}` : `http://127.0.0.1:${cfg.port}/#/s/${approval.sessionId}`;
+    const link = tunnel.state.url
+      ? `${tunnel.state.url}/#/s/${approval.sessionId}`
+      : `http://127.0.0.1:${cfg.port}/#/s/${approval.sessionId}`;
     void notifier.notify(notifyTitle("approval", name, 1), body, link);
   });
   sessions.on("ask", (ask, tool) => {
@@ -3329,7 +3735,9 @@ async function main(): Promise<void> {
     const first = ask.questions[0];
     const body = (first?.prompt ?? "").replace(/\s+/g, " ").slice(0, 140);
     recordReminder("ask", ask.id, ask.sessionId, name, body);
-    const link = tunnel.state.url ? `${tunnel.state.url}/#/s/${ask.sessionId}` : `http://127.0.0.1:${cfg.port}/#/s/${ask.sessionId}`;
+    const link = tunnel.state.url
+      ? `${tunnel.state.url}/#/s/${ask.sessionId}`
+      : `http://127.0.0.1:${cfg.port}/#/s/${ask.sessionId}`;
     if (!shouldNotify() || reminders.muted(ask.sessionId)) {
       log(`ask-push skipped ${String(tool)} ${ask.id} (${notifier.enabled ? "page in front" : "notifications off"})`);
       return;
@@ -3380,7 +3788,7 @@ async function main(): Promise<void> {
       let items = watch.items;
       let plan = watch.plan;
       let stats = watch.stats;
-      let file = child.sessionFile ? resolveChildSessionFile(child.sessionFile) ?? null : null;
+      let file = child.sessionFile ? (resolveChildSessionFile(child.sessionFile) ?? null) : null;
       let size = watch.size;
       let mtime = watch.mtime;
       if (!file && watch.file) {
@@ -3410,7 +3818,13 @@ async function main(): Promise<void> {
       const reset = ids.some((id, index) => nextIds[index] !== id);
       const oldItems = new Map(watch.items.map((item) => [item.id, JSON.stringify(item)]));
       const changed = reset ? items : items.filter((item) => oldItems.get(item.id) !== JSON.stringify(item));
-      const changedAnything = initial || changed.length > 0 || state !== watch.state || JSON.stringify(plan) !== JSON.stringify(watch.plan) || JSON.stringify(stats) !== JSON.stringify(watch.stats) || file !== watch.file;
+      const changedAnything =
+        initial ||
+        changed.length > 0 ||
+        state !== watch.state ||
+        JSON.stringify(plan) !== JSON.stringify(watch.plan) ||
+        JSON.stringify(stats) !== JSON.stringify(watch.stats) ||
+        file !== watch.file;
       watch.file = file;
       watch.size = size;
       watch.mtime = mtime;
@@ -3454,7 +3868,9 @@ async function main(): Promise<void> {
     });
     // 先用 1–2 s 的快清单打招呼，带扩展的完整清单十几秒后自己补上（D150）。
     void pushCatalog(ws, { resend: true });
-    log(`ws connected from ${clientIp(req.headers, req.socket.remoteAddress)}${(ws as any).publicReq ? " (tunnel)" : ""}`);
+    log(
+      `ws connected from ${clientIp(req.headers, req.socket.remoteAddress)}${(ws as any).publicReq ? " (tunnel)" : ""}`,
+    );
 
     const requireStepUp = async (): Promise<boolean> => {
       if (Date.now() < (ws as any).stepUntil) return true;
@@ -3646,43 +4062,62 @@ async function main(): Promise<void> {
            */
           case "history.before": {
             const session = sessions.get(String(msg.sessionId));
-            const page = session ? pageBefore(session.items, String(msg.before ?? ""), msg.limit) : { items: [], hasMore: false };
-            send({ type: "history", sessionId: msg.sessionId, before: msg.before, items: page.items, hasMore: page.hasMore });
+            const page = session
+              ? pageBefore(session.items, String(msg.before ?? ""), msg.limit)
+              : { items: [], hasMore: false };
+            send({
+              type: "history",
+              sessionId: msg.sessionId,
+              before: msg.before,
+              items: page.items,
+              hasMore: page.hasMore,
+            });
             return;
           }
-           case "exec.child.subscribe": {
-             const sessionId = String(msg.sessionId ?? "");
-             const runId = String(msg.runId ?? "").slice(0, 100);
-             if ((ws as any).publicReq) {
-               send({ type: "exec.child.unavailable", sessionId, runId, error: "public" });
-               return;
-             }
-             const session = sessions.get(sessionId);
-             if (!runId || !session?.bgChildSession(runId)) {
-               send({ type: "exec.child.unavailable", sessionId, runId, error: "run" });
-               return;
-             }
-             const key = childWatchKey(sessionId, runId);
-             stopChildWatch(key);
-             let watch: ChildWatch;
-             const timer = setInterval(() => pollChildWatch(watch), 1000);
-             watch = { sessionId, runId, timer, file: null, size: -1, mtime: -1, items: [], plan: null, stats: null, state: "unknown" };
-             childWatches.set(key, watch);
-             pollChildWatch(watch, true);
-             return;
-           }
-           case "exec.child.unsubscribe": {
-             stopChildWatch(childWatchKey(String(msg.sessionId ?? ""), String(msg.runId ?? "").slice(0, 100)));
-             return;
-           }
-           case "unsubscribe": {
-             // Closing the parent session view also releases its private child-session polling watches.
-             const sid = String(msg.sessionId);
-             stopChildWatches(sid);
-             // 页面关掉会话 = 不再「在看」它（#224 复审）：只清自己这一格，同会话的其它页签照旧收投递。
-             if ((ws as any).watching === sid) (ws as any).watching = null;
-             return;
-           }
+          case "exec.child.subscribe": {
+            const sessionId = String(msg.sessionId ?? "");
+            const runId = String(msg.runId ?? "").slice(0, 100);
+            if ((ws as any).publicReq) {
+              send({ type: "exec.child.unavailable", sessionId, runId, error: "public" });
+              return;
+            }
+            const session = sessions.get(sessionId);
+            if (!runId || !session?.bgChildSession(runId)) {
+              send({ type: "exec.child.unavailable", sessionId, runId, error: "run" });
+              return;
+            }
+            const key = childWatchKey(sessionId, runId);
+            stopChildWatch(key);
+            let watch: ChildWatch;
+            const timer = setInterval(() => pollChildWatch(watch), 1000);
+            watch = {
+              sessionId,
+              runId,
+              timer,
+              file: null,
+              size: -1,
+              mtime: -1,
+              items: [],
+              plan: null,
+              stats: null,
+              state: "unknown",
+            };
+            childWatches.set(key, watch);
+            pollChildWatch(watch, true);
+            return;
+          }
+          case "exec.child.unsubscribe": {
+            stopChildWatch(childWatchKey(String(msg.sessionId ?? ""), String(msg.runId ?? "").slice(0, 100)));
+            return;
+          }
+          case "unsubscribe": {
+            // Closing the parent session view also releases its private child-session polling watches.
+            const sid = String(msg.sessionId);
+            stopChildWatches(sid);
+            // 页面关掉会话 = 不再「在看」它（#224 复审）：只清自己这一格，同会话的其它页签照旧收投递。
+            if ((ws as any).watching === sid) (ws as any).watching = null;
+            return;
+          }
           case "mail.confirm.done": {
             // 页面对一条「这封信发不发」的回答：只认投给**这条 ws** 的 reqId。
             const entry = pendingPageAck.get(String(msg.reqId ?? ""));
@@ -3709,7 +4144,9 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             const session = await sessions.claim(String(msg.sessionId));
             (ws as any).watching = session.state.id;
-            send(frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }));
+            send(
+              frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }),
+            );
             void session.refreshCopilot();
             return;
           }
@@ -3875,7 +4312,9 @@ async function main(): Promise<void> {
             (ws as any).watching = session.state.id;
             // 只补「发给发起方」的那一帧：`session.state` 已经由 create() 广播给所有页面了
             // （`Sessions.emitState`），这里再 broadcast 一次就是同一帧发两遍（D355）。
-            send(frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }));
+            send(
+              frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }),
+            );
             return;
           }
           case "mkdir": {
@@ -3911,7 +4350,10 @@ async function main(): Promise<void> {
           }
           case "compact": {
             if (!(await requireStepUp())) return;
-            const instructions = typeof msg.instructions === "string" && msg.instructions.trim() ? msg.instructions.trim().slice(0, 4000) : undefined;
+            const instructions =
+              typeof msg.instructions === "string" && msg.instructions.trim()
+                ? msg.instructions.trim().slice(0, 4000)
+                : undefined;
             await sessions.get(msg.sessionId)?.compact(instructions);
             return;
           }
@@ -3952,10 +4394,24 @@ async function main(): Promise<void> {
             try {
               const cwd = msg.cwd ? String(msg.cwd) : null;
               const d = await defaultPermission(pi.cli, cwd);
-              send({ type: "permission.defaults", cwd, mode: d.mode, source: d.source, path: d.path, ...sessions.permissionDefaultSessions(cwd) });
+              send({
+                type: "permission.defaults",
+                cwd,
+                mode: d.mode,
+                source: d.source,
+                path: d.path,
+                ...sessions.permissionDefaultSessions(cwd),
+              });
             } catch (err) {
               log(`permission.defaults failed: ${String(err)}`);
-              send({ type: "permission.defaults", cwd: msg.cwd ? String(msg.cwd) : null, mode: "ask", source: "fallback", path: null, total: 0 });
+              send({
+                type: "permission.defaults",
+                cwd: msg.cwd ? String(msg.cwd) : null,
+                mode: "ask",
+                source: "fallback",
+                path: null,
+                total: 0,
+              });
             }
             return;
           }
@@ -4040,7 +4496,12 @@ async function main(): Promise<void> {
               const { policy, error } = await sessions.setContextPolicy(id, patch);
               send({ type: "context.policy", sessionId: id, policy, error });
             } catch (err: any) {
-              send({ type: "context.policy", sessionId: id, policy: null, error: { code: "unknown", message: String(err?.message ?? err) } });
+              send({
+                type: "context.policy",
+                sessionId: id,
+                policy: null,
+                error: { code: "unknown", message: String(err?.message ?? err) },
+              });
             }
             return;
           }
@@ -4049,7 +4510,12 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             const id = String(msg.sessionId ?? "");
             void sessions.startHandoff(id, { manual: true }).catch((err: any) => {
-              send({ type: "notice", sessionId: id, text: `交接没有开始：${String(err?.message ?? err)}`, level: "error" });
+              send({
+                type: "notice",
+                sessionId: id,
+                text: `交接没有开始：${String(err?.message ?? err)}`,
+                level: "error",
+              });
             });
             return;
           }
@@ -4078,7 +4544,12 @@ async function main(): Promise<void> {
               return;
             }
             const limit = Math.min(200_000, Math.max(1000, Number(msg.limit) || 8000));
-            send({ type: "bg.log", sessionId: msg.sessionId ?? null, runId, ...(sessions.get(sid)?.bgLog(runId, limit) ?? {}) });
+            send({
+              type: "bg.log",
+              sessionId: msg.sessionId ?? null,
+              runId,
+              ...(sessions.get(sid)?.bgLog(runId, limit) ?? {}),
+            });
             return;
           }
           // ------------------------------------------------ 技能商店 (D126)
@@ -4095,7 +4566,13 @@ async function main(): Promise<void> {
                 .then((more) => send({ type: "skill.store.meta", query, ...more }))
                 .catch(() => {});
             } catch (err: any) {
-              send({ type: "skill.store", query, items: [], error: String(err?.message ?? err), errCode: "skill_store_failed" });
+              send({
+                type: "skill.store",
+                query,
+                items: [],
+                error: String(err?.message ?? err),
+                errCode: "skill_store_failed",
+              });
             }
             return;
           }
@@ -4104,7 +4581,13 @@ async function main(): Promise<void> {
             try {
               send({ type: "skill.installed", cwd, items: installedSkills(cwd) });
             } catch (err: any) {
-              send({ type: "skill.installed", cwd, items: [], error: String(err?.message ?? err), errCode: "skill_scan_failed" });
+              send({
+                type: "skill.installed",
+                cwd,
+                items: [],
+                error: String(err?.message ?? err),
+                errCode: "skill_scan_failed",
+              });
             }
             return;
           }
@@ -4115,14 +4598,26 @@ async function main(): Promise<void> {
               const preview = await previewSource(source);
               send({ type: "skill.source", ...preview, query: source });
             } catch (err: any) {
-              send({ type: "skill.source", source, items: [], error: String(err?.message ?? err), errCode: "skill_source_failed" });
+              send({
+                type: "skill.source",
+                source,
+                items: [],
+                error: String(err?.message ?? err),
+                errCode: "skill_source_failed",
+              });
             }
             return;
           }
           case "skill.install": {
             const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
             if ((ws as any).publicReq) {
-              send({ type: "skill.install.done", reqId, ok: false, error: "通过公网访问时只能查看，安装 / 卸载技能请在本机或局域网操作", errCode: "skill_public" });
+              send({
+                type: "skill.install.done",
+                reqId,
+                ok: false,
+                error: "通过公网访问时只能查看，安装 / 卸载技能请在本机或局域网操作",
+                errCode: "skill_public",
+              });
               return;
             }
             if (!(await requireStepUp())) return;
@@ -4144,14 +4639,26 @@ async function main(): Promise<void> {
               const out = await writeLock("skills", () => installSkill(req));
               send({ type: "skill.install.done", reqId, ok: true, ...out });
             } catch (err: any) {
-              send({ type: "skill.install.done", reqId, ok: false, error: String(err?.message ?? err), errCode: "skill_install_failed" });
+              send({
+                type: "skill.install.done",
+                reqId,
+                ok: false,
+                error: String(err?.message ?? err),
+                errCode: "skill_install_failed",
+              });
             }
             return;
           }
           case "skill.remove": {
             const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
             if ((ws as any).publicReq) {
-              send({ type: "skill.remove.done", reqId, ok: false, error: "通过公网访问时只能查看，安装 / 卸载技能请在本机或局域网操作", errCode: "skill_public" });
+              send({
+                type: "skill.remove.done",
+                reqId,
+                ok: false,
+                error: "通过公网访问时只能查看，安装 / 卸载技能请在本机或局域网操作",
+                errCode: "skill_public",
+              });
               return;
             }
             if (!(await requireStepUp())) return;
@@ -4161,7 +4668,14 @@ async function main(): Promise<void> {
               const out = await writeLock("skills", async () => removeSkill(target));
               send({ type: "skill.remove.done", reqId, ok: true, ...out });
             } catch (err: any) {
-              send({ type: "skill.remove.done", reqId, ok: false, path: target, error: String(err?.message ?? err), errCode: "skill_remove_failed" });
+              send({
+                type: "skill.remove.done",
+                reqId,
+                ok: false,
+                path: target,
+                error: String(err?.message ?? err),
+                errCode: "skill_remove_failed",
+              });
             }
             return;
           }
@@ -4204,7 +4718,14 @@ async function main(): Promise<void> {
             try {
               send({ type: "subagents.agents", ...scanSubagents({ cwd }) });
             } catch (err: any) {
-              send({ type: "subagents.agents", cwd, installed: false, agents: [], directories: [], errors: [String(err?.message ?? err)] });
+              send({
+                type: "subagents.agents",
+                cwd,
+                installed: false,
+                agents: [],
+                directories: [],
+                errors: [String(err?.message ?? err)],
+              });
             }
             return;
           }
@@ -4276,7 +4797,13 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             const session = sessions.get(String(msg.sessionId ?? ""));
             const done = session ? await session.applyRuntime(msg) : [];
-            if (done.length) send({ type: "notice", sessionId: msg.sessionId, text: `已应用到当前会话：${done.join("、")}`, level: "info" });
+            if (done.length)
+              send({
+                type: "notice",
+                sessionId: msg.sessionId,
+                text: `已应用到当前会话：${done.join("、")}`,
+                level: "info",
+              });
             return;
           }
           // D120 / #77: read-only numbers for the runtime panel. Nothing here changes a session.
@@ -4316,9 +4843,16 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             const session = await sessions.reload(String(msg.sessionId ?? ""));
             (ws as any).watching = session.state.id;
-            send(frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }));
+            send(
+              frameFor(ws, { ...sessionFrameOf(session.pagedSnapshot()), trust: await trustFor(session.state.cwd) }),
+            );
             void session.refreshCopilot();
-            send({ type: "notice", sessionId: session.state.id, text: "已重新加载：pi 进程重启，设置、扩展、技能、模板、AGENTS.md 都是最新的了。", level: "info" });
+            send({
+              type: "notice",
+              sessionId: session.state.id,
+              text: "已重新加载：pi 进程重启，设置、扩展、技能、模板、AGENTS.md 都是最新的了。",
+              level: "info",
+            });
             return;
           }
           case "picli": {
@@ -4329,11 +4863,27 @@ async function main(): Promise<void> {
             const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
             // D81: from the public tunnel the extension manager is read-only.
             if (isWriteOp(op) && (ws as any).publicReq) {
-              send({ type: "picli.done", reqId, runId: null, op, code: -1, error: "通过公网访问时扩展与 MCP 只能查看，安装 / 卸载 / 更新请在本机或局域网操作", errCode: "picli_public" });
+              send({
+                type: "picli.done",
+                reqId,
+                runId: null,
+                op,
+                code: -1,
+                error: "通过公网访问时扩展与 MCP 只能查看，安装 / 卸载 / 更新请在本机或局域网操作",
+                errCode: "picli_public",
+              });
               return;
             }
             if (isWriteOp(op) && !(await requireStepUp())) {
-              send({ type: "picli.done", reqId, runId: null, op, code: -1, error: "要重新输入口令才能改扩展", errCode: "stepup_required" });
+              send({
+                type: "picli.done",
+                reqId,
+                runId: null,
+                op,
+                code: -1,
+                error: "要重新输入口令才能改扩展",
+                errCode: "stepup_required",
+              });
               return;
             }
             const runId = `cli_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -4349,12 +4899,18 @@ async function main(): Promise<void> {
               const out = await run.done;
               return { code: out.code, data: out.data };
             };
-            if (isWriteOp(op)) log(`pi ${op} ${JSON.stringify({ ...msg, type: undefined, reqId: undefined }).slice(0, 200)}`);
+            if (isWriteOp(op))
+              log(`pi ${op} ${JSON.stringify({ ...msg, type: undefined, reqId: undefined }).slice(0, 200)}`);
             // D113: installs / removals / updates share one npm prefix and each rewrites the whole
             // package list, so they take the `npm` lock and run one at a time; the page stays clickable.
             // `pi mcp add/remove` also rewrite an mcp.json, which the toggle buttons edit too.
-            const fileKey = op === "mcp.add" || op === "mcp.remove" ? mcpFileLock(msg.local === true, typeof msg.cwd === "string" ? msg.cwd : null) : null;
-            const out = isWriteOp(op) ? await writeLock("npm", () => (fileKey ? writeLock(fileKey, exec) : exec())) : await exec();
+            const fileKey =
+              op === "mcp.add" || op === "mcp.remove"
+                ? mcpFileLock(msg.local === true, typeof msg.cwd === "string" ? msg.cwd : null)
+                : null;
+            const out = isWriteOp(op)
+              ? await writeLock("npm", () => (fileKey ? writeLock(fileKey, exec) : exec()))
+              : await exec();
             if (out.error) {
               send({ type: "picli.done", reqId, runId, op, code: out.code, error: out.error });
               return;
@@ -4378,9 +4934,22 @@ async function main(): Promise<void> {
             // #49: read-only, so the tunnel may ask too; `force` is the row's 重新检查.
             try {
               const latest = await piLatest(msg.force === true);
-              send({ type: "pi.update.status", current: piVersion, latest: latest.latest, source: latest.source, checkedAt: latest.checkedAt, update: newer(latest.latest, piVersion) });
+              send({
+                type: "pi.update.status",
+                current: piVersion,
+                latest: latest.latest,
+                source: latest.source,
+                checkedAt: latest.checkedAt,
+                update: newer(latest.latest, piVersion),
+              });
             } catch (err: any) {
-              send({ type: "pi.update.status", current: piVersion, latest: null, checkedAt: Date.now(), error: String(err?.message ?? err) });
+              send({
+                type: "pi.update.status",
+                current: piVersion,
+                latest: null,
+                checkedAt: Date.now(),
+                error: String(err?.message ?? err),
+              });
             }
             return;
           }
@@ -4392,10 +4961,17 @@ async function main(): Promise<void> {
             // D469：`labels` 与它们同住一份文件、同一条门，`null` 也是「回默认」。
             // 右栏页签用 `panelTabs`（只认 browser/review/workflow），`null` 同样删键。
             const prefs = writeUiPrefs({
-              chrome: msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome) ? (msg.chrome as Record<string, unknown>) : undefined,
-              panelTabs: msg.panelTabs && typeof msg.panelTabs === "object" && !Array.isArray(msg.panelTabs) ? (msg.panelTabs as Record<string, unknown>) : undefined,
+              chrome:
+                msg.chrome && typeof msg.chrome === "object" && !Array.isArray(msg.chrome)
+                  ? (msg.chrome as Record<string, unknown>)
+                  : undefined,
+              panelTabs:
+                msg.panelTabs && typeof msg.panelTabs === "object" && !Array.isArray(msg.panelTabs)
+                  ? (msg.panelTabs as Record<string, unknown>)
+                  : undefined,
               showExtButton: typeof msg.showExtButton === "boolean" ? msg.showExtButton : undefined,
-              labels: msg.labels === null || typeof msg.labels === "boolean" ? (msg.labels as boolean | null) : undefined,
+              labels:
+                msg.labels === null || typeof msg.labels === "boolean" ? (msg.labels as boolean | null) : undefined,
             });
             broadcast({ type: "ui", ui: prefs });
             return;
@@ -4405,7 +4981,9 @@ async function main(): Promise<void> {
             try {
               // D113: pushed in stages (`local` → `mcp` → `versions`), so the page can paint the
               // installed rows before the slow MCP connections and the registry lookups finish.
-              const inv = await inventory(pi.cli, cwd, msg.check !== false, (partial) => send({ type: "ext.inventory", cwd, ...partial }));
+              const inv = await inventory(pi.cli, cwd, msg.check !== false, (partial) =>
+                send({ type: "ext.inventory", cwd, ...partial }),
+              );
               broadcast({ type: "ext.updates", count: inv.updates });
             } catch (err: any) {
               send({ type: "ext.inventory", cwd, error: String(err?.message ?? err) });
@@ -4432,9 +5010,16 @@ async function main(): Promise<void> {
             const cwd = msg.cwd ? String(msg.cwd) : null;
             const reqId = typeof msg.reqId === "string" ? msg.reqId.slice(0, 60) : null;
             try {
-              send({ type: "market.sources", reqId, ...(marketSources(cwd)) });
+              send({ type: "market.sources", reqId, ...marketSources(cwd) });
             } catch (err: any) {
-              send({ type: "market.sources", reqId, skills: [], extensions: [], mcp: [], error: String(err?.message ?? err) });
+              send({
+                type: "market.sources",
+                reqId,
+                skills: [],
+                extensions: [],
+                mcp: [],
+                error: String(err?.message ?? err),
+              });
             }
             return;
           }
@@ -4466,11 +5051,18 @@ async function main(): Promise<void> {
               else if (op === "market.delete") done(await marketDelete(peer, cwd, publisher, id));
               else if (op === "market.uninstall") done(await marketUninstall(cwd, publisher, id));
               else {
-                const vars = msg.vars && typeof msg.vars === "object" && !Array.isArray(msg.vars)
-                  ? Object.fromEntries(Object.entries(msg.vars as Record<string, unknown>).map(([k, v]) => [k, String(v)]))
-                  : {};
+                const vars =
+                  msg.vars && typeof msg.vars === "object" && !Array.isArray(msg.vars)
+                    ? Object.fromEntries(
+                        Object.entries(msg.vars as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+                      )
+                    : {};
                 send({ type: "market.progress", reqId, text: "正在读取在线节点的清单…" });
-                done(await marketInstall(peer, pi, cwd, publisher, id, scope, vars, (text) => send({ type: "market.progress", reqId, text })));
+                done(
+                  await marketInstall(peer, pi, cwd, publisher, id, scope, vars, (text) =>
+                    send({ type: "market.progress", reqId, text }),
+                  ),
+                );
               }
             } catch (err: any) {
               done({ ok: false, error: String(err?.message ?? err) });
@@ -4480,18 +5072,38 @@ async function main(): Promise<void> {
           case "ext.store": {
             const limit = Math.min(STORE_MAX, Math.max(1, Number(msg.limit) || 20));
             try {
-              send({ type: "ext.store", query: String(msg.query ?? ""), items: await searchPackages(String(msg.query ?? ""), limit) });
+              send({
+                type: "ext.store",
+                query: String(msg.query ?? ""),
+                items: await searchPackages(String(msg.query ?? ""), limit),
+              });
             } catch (err: any) {
-              send({ type: "ext.store", query: String(msg.query ?? ""), items: [], error: `查不到 npm：${err?.message ?? err}`, errCode: "npm_lookup_failed" });
+              send({
+                type: "ext.store",
+                query: String(msg.query ?? ""),
+                items: [],
+                error: `查不到 npm：${err?.message ?? err}`,
+                errCode: "npm_lookup_failed",
+              });
             }
             return;
           }
           case "mcp.store": {
             const limit = Math.min(100, Math.max(1, Number(msg.limit) || 20));
             try {
-              send({ type: "mcp.store", query: String(msg.query ?? ""), ...(await searchMcp(String(msg.query ?? ""), limit)) });
+              send({
+                type: "mcp.store",
+                query: String(msg.query ?? ""),
+                ...(await searchMcp(String(msg.query ?? ""), limit)),
+              });
             } catch (err: any) {
-              send({ type: "mcp.store", query: String(msg.query ?? ""), items: [], error: `查不到 MCP Registry：${err?.message ?? err}`, errCode: "registry_lookup_failed" });
+              send({
+                type: "mcp.store",
+                query: String(msg.query ?? ""),
+                items: [],
+                error: `查不到 MCP Registry：${err?.message ?? err}`,
+                errCode: "registry_lookup_failed",
+              });
             }
             return;
           }
@@ -4509,7 +5121,15 @@ async function main(): Promise<void> {
               const errCode = (err as any)?.errCode;
               send({ type: "notice", text, level: "error" });
               send({ type: "ext.error", message: text });
-              send({ type: "ext.op", reqId, op, state: "done", code: -1, error: text, ...(errCode ? { errCode: String(errCode) } : {}) });
+              send({
+                type: "ext.op",
+                reqId,
+                op,
+                state: "done",
+                code: -1,
+                error: text,
+                ...(errCode ? { errCode: String(errCode) } : {}),
+              });
             };
             if ((ws as any).publicReq) {
               send({ type: "notice", text: "通过公网访问时扩展与 MCP 只能查看", level: "warn" });
@@ -4517,7 +5137,15 @@ async function main(): Promise<void> {
               return;
             }
             if (!(await requireStepUp())) {
-              send({ type: "ext.op", reqId, op, state: "done", code: -1, error: "要重新输入口令才能改扩展", errCode: "stepup_required" });
+              send({
+                type: "ext.op",
+                reqId,
+                op,
+                state: "done",
+                code: -1,
+                error: "要重新输入口令才能改扩展",
+                errCode: "stepup_required",
+              });
               return;
             }
             if (msg.type !== "mcp.install") send({ type: "ext.op", reqId, op, state: "running" });
@@ -4527,7 +5155,12 @@ async function main(): Promise<void> {
                 // Built-ins live in the *global* settings.json, exactly like user extensions
                 // (toggleExtension maps them there), so the lock is named after the file, not the scope.
                 await writeLock(`settings:${settingsScopeFor(scope)}`, () =>
-                  toggleExtension(pi.cli, { id: String(msg.id ?? ""), scope, how: String(msg.how ?? "") }, msg.enable === true, msg.cwd ? String(msg.cwd) : null),
+                  toggleExtension(
+                    pi.cli,
+                    { id: String(msg.id ?? ""), scope, how: String(msg.how ?? "") },
+                    msg.enable === true,
+                    msg.cwd ? String(msg.cwd) : null,
+                  ),
                 );
                 send({ type: "ext.changed", what: "extension", id: msg.id });
               } else if (msg.type === "pkg.toggle") {
@@ -4535,16 +5168,25 @@ async function main(): Promise<void> {
                 // Same file as an extension toggle when the scope is project, so the lock is named
                 // after the file it writes (see the ext.toggle comment above) — one mapping, in pkgs.ts.
                 await writeLock(`settings:${settingsScopeFor(scope)}`, () =>
-                  togglePackage(pi.cli, { scope, source: String(msg.source ?? "") }, msg.enable === true, msg.cwd ? String(msg.cwd) : null),
+                  togglePackage(
+                    pi.cli,
+                    { scope, source: String(msg.source ?? "") },
+                    msg.enable === true,
+                    msg.cwd ? String(msg.cwd) : null,
+                  ),
                 );
                 send({ type: "ext.changed", what: "package", id: msg.source });
               } else if (msg.type === "mcp.toggle") {
                 const file = String(msg.file ?? "");
-                await writeLock(`mcp:${file}`, async () => toggleMcp(file, String(msg.name ?? ""), msg.enable === true));
+                await writeLock(`mcp:${file}`, async () =>
+                  toggleMcp(file, String(msg.name ?? ""), msg.enable === true),
+                );
                 send({ type: "ext.changed", what: "mcp", id: msg.name });
               } else if (msg.type === "mcp.bump") {
                 const file = String(msg.file ?? "");
-                await writeLock(`mcp:${file}`, async () => bumpMcp(file, String(msg.name ?? ""), String(msg.version ?? "")));
+                await writeLock(`mcp:${file}`, async () =>
+                  bumpMcp(file, String(msg.name ?? ""), String(msg.version ?? "")),
+                );
                 send({ type: "ext.changed", what: "mcp", id: msg.name });
               } else {
                 const { req, vars } = mcpAddRequest(msg.option as McpInstallOption, {
@@ -4568,13 +5210,25 @@ async function main(): Promise<void> {
                     // 项目档里的同名项会盖住全局那份，pi 的解析顺序如此：往项目装是合法遮蔽，
                     // 往全局装则装完也看不见 —— 后者得当错误拦下来，前者不能报「会替换」。
                     if (taken && !sameFile && !local) {
-                      throw Object.assign(new Error(`项目里已经有叫「${req.name}」的 MCP 服务器（${taken}）；装到全局也会被项目那份盖住，换个名字，或先改项目档。`), { errCode: "mcp_name_shadowed" });
+                      throw Object.assign(
+                        new Error(
+                          `项目里已经有叫「${req.name}」的 MCP 服务器（${taken}）；装到全局也会被项目那份盖住，换个名字，或先改项目档。`,
+                        ),
+                        { errCode: "mcp_name_shadowed" },
+                      );
                     }
                     if (sameFile && msg.overwrite !== true) {
-                      throw Object.assign(new Error(`已经有一个叫「${req.name}」的 MCP 服务器（${taken}），换个名字，或者确认替换它。`), { errCode: "mcp_name_taken" });
+                      throw Object.assign(
+                        new Error(`已经有一个叫「${req.name}」的 MCP 服务器（${taken}），换个名字，或者确认替换它。`),
+                        { errCode: "mcp_name_taken" },
+                      );
                     }
                     send({ type: "picli.start", reqId, runId, op: "mcp.add" });
-                    return (await runPiCli(pi.cli, { ...req, cwd: msg.cwd ? String(msg.cwd) : undefined }, (chunk) => send({ type: "picli.out", runId, text: chunk }))).done;
+                    return (
+                      await runPiCli(pi.cli, { ...req, cwd: msg.cwd ? String(msg.cwd) : undefined }, (chunk) =>
+                        send({ type: "picli.out", runId, text: chunk }),
+                      )
+                    ).done;
                   }),
                 );
                 send({ type: "picli.done", reqId, runId, op: "mcp.add", code: out.code, vars });
@@ -4593,11 +5247,18 @@ async function main(): Promise<void> {
             const sessionId = String(msg.sessionId ?? "");
             const where = sessions.locate(sessionId);
             if (!where?.file || !fs.existsSync(where.file)) {
-              send({ type: "share.done", sessionId, error: "这个会话还没有写到磁盘，没有可分享的内容", errCode: "session_no_file" });
+              send({
+                type: "share.done",
+                sessionId,
+                error: "这个会话还没有写到磁盘，没有可分享的内容",
+                errCode: "session_no_file",
+              });
               return;
             }
             try {
-              const out = await shareSession(pi.cli, where.file, where.cwd, (text) => send({ type: "share.progress", sessionId, text }));
+              const out = await shareSession(pi.cli, where.file, where.cwd, (text) =>
+                send({ type: "share.progress", sessionId, text }),
+              );
               log(`share ${sessionId} via ${out.via}`);
               send({ type: "share.done", sessionId, ...out });
             } catch (err: any) {
@@ -4620,7 +5281,13 @@ async function main(): Promise<void> {
                 delivery: msg.delivery === "upload" ? "upload" : "zip",
               });
               log(`bug report ${out.id} (${out.delivery})`);
-              send({ type: "bug.done", sessionId, id: out.id, delivery: out.delivery, ...(out.zip ? { download: `/api/bugzip?name=${encodeURIComponent(path.basename(out.zip))}` } : {}) });
+              send({
+                type: "bug.done",
+                sessionId,
+                id: out.id,
+                delivery: out.delivery,
+                ...(out.zip ? { download: `/api/bugzip?name=${encodeURIComponent(path.basename(out.zip))}` } : {}),
+              });
             } catch (err: any) {
               send({ type: "bug.done", sessionId, error: String(err?.message ?? err) });
             }
@@ -4724,7 +5391,10 @@ async function main(): Promise<void> {
               // 缓存 key 是「仓库 + 这一批号」，拿全量号去查永远命中不了 —— PR 记录一多，
               // 首帧就白白退化成空的，「已亮着的标先灭一下」这个毛病恰好出现在最长的那份列表上。
               const remoteTargets = remoteTipTargets(targets);
-              const known = cachedPrHeads(repo, remoteTargets.map((item) => item.pr));
+              const known = cachedPrHeads(
+                repo,
+                remoteTargets.map((item) => item.pr),
+              );
               const remoteKnown: Record<string, string> = {};
               for (const item of remoteTargets) {
                 const sha = known.heads[item.pr];
@@ -4765,7 +5435,9 @@ async function main(): Promise<void> {
                       } catch {
                         /* 没账号也要能问公开仓库：不强求 */
                       }
-                      remote = await remoteTips(liveFrame.state.runs, (prs) => remotePrHeads(repo, prs, { fresh, env }));
+                      remote = await remoteTips(liveFrame.state.runs, (prs) =>
+                        remotePrHeads(repo, prs, { fresh, env }),
+                      );
                     }
                     // 两个来源各带自己的时刻，快照取**最旧**那个：宁可少判（不知道），
                     // 不能拿一份旧值说成新的。
@@ -4785,7 +5457,14 @@ async function main(): Promise<void> {
               }
               void ocrStatus().then((ocr) => send({ type: "review.ocr", dir: repo, ocr }));
             } catch (err: any) {
-              send({ type: "review.state", dir, sessionId: session, pinned: readReviewPin(session), error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
+              send({
+                type: "review.state",
+                dir,
+                sessionId: session,
+                pinned: readReviewPin(session),
+                error: String(err?.message ?? err),
+                code: String(err?.code ?? "failed"),
+              });
             }
             return;
           }
@@ -4800,7 +5479,13 @@ async function main(): Promise<void> {
               // 发给所有页签：同一个会话可能同时开着好几个页签，钉子只有一个。
               broadcast({ type: "review.pinned", sessionId: session, dir });
             } catch (err: any) {
-              send({ type: "review.pinned", sessionId: session, dir: readReviewPin(session), error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
+              send({
+                type: "review.pinned",
+                sessionId: session,
+                dir: readReviewPin(session),
+                error: String(err?.message ?? err),
+                code: String(err?.code ?? "failed"),
+              });
             }
             return;
           }
@@ -4822,7 +5507,16 @@ async function main(): Promise<void> {
                 // 带上实际用的账号：面板要能显示「这次是按谁去查的」，不然又只能猜（#17545）。
                 send({ type: "review.prs", dir: repo, sessionId: session, asked: dir, ...out, login: gh.login });
               } catch (err: any) {
-                send({ type: "review.prs", dir, sessionId: session, asked: dir, ok: false, prs: [], error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
+                send({
+                  type: "review.prs",
+                  dir,
+                  sessionId: session,
+                  asked: dir,
+                  ok: false,
+                  prs: [],
+                  error: String(err?.message ?? err),
+                  code: String(err?.code ?? "failed"),
+                });
               }
             })();
             return;
@@ -4844,7 +5538,16 @@ async function main(): Promise<void> {
                 });
                 send({ type: "review.prinfo", dir: repo, sessionId: session, pr: number, ...out, login: gh.login });
               } catch (err: any) {
-                send({ type: "review.prinfo", dir, sessionId: session, pr: number, ok: false, info: null, error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
+                send({
+                  type: "review.prinfo",
+                  dir,
+                  sessionId: session,
+                  pr: number,
+                  ok: false,
+                  info: null,
+                  error: String(err?.message ?? err),
+                  code: String(err?.code ?? "failed"),
+                });
               }
             })();
             return;
@@ -4852,8 +5555,12 @@ async function main(): Promise<void> {
           case "review.run": {
             const dir = String(msg.dir ?? "");
             const session = String(msg.sessionId ?? "");
-            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode)) ? (String(msg.mode) as ReviewMode) : "workspace";
-            const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang)) ? (String(msg.lang) as ReviewLang) : "zh";
+            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode))
+              ? (String(msg.mode) as ReviewMode)
+              : "workspace";
+            const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang))
+              ? (String(msg.lang) as ReviewLang)
+              : "zh";
             const full = String(msg.model ?? "");
             const given = String(msg.provider ?? "");
             // 带 provider 就以它为准，不再从 model 里切：模型目录的 id 本身可能含 `/`
@@ -4908,8 +5615,12 @@ async function main(): Promise<void> {
           case "review.auto.start": {
             const session = String(msg.sessionId ?? "");
             const dir = String(msg.dir ?? "");
-            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode)) ? (String(msg.mode) as ReviewMode) : "pr";
-            const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang)) ? (String(msg.lang) as ReviewLang) : "zh";
+            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode))
+              ? (String(msg.mode) as ReviewMode)
+              : "pr";
+            const lang: ReviewLang = ["zh", "en", "ja"].includes(String(msg.lang))
+              ? (String(msg.lang) as ReviewLang)
+              : "zh";
             const models = autoModelSlots(msg.models);
             void (async () => {
               try {
@@ -4933,7 +5644,10 @@ async function main(): Promise<void> {
                   if (!view) throw new Error(`拿不到 PR #${pr} 的状态：${reason}`);
                   // 认不出 PR 的 head 就不能往下走：没有分支名就找不到该改哪份检出。
                   if (!view.headRefName) throw new Error(`读不到 PR #${pr} 的 head 分支，没法确认该改哪条分支`);
-                  const checkout = ensureCheckout(repo, view.headRefName, { layout: conv.worktree, remote: conv.remote });
+                  const checkout = ensureCheckout(repo, view.headRefName, {
+                    layout: conv.worktree,
+                    remote: conv.remote,
+                  });
                   work = checkout.path;
                   branch = view.headRefName;
                   created = checkout.created;
@@ -4966,7 +5680,13 @@ async function main(): Promise<void> {
                 });
                 send({ type: "review.auto", sessionId: session, state: out.state, error: out.error, code: out.code });
               } catch (err: any) {
-                send({ type: "review.auto", sessionId: session, state: autoRunner.read(session), error: String(err?.message ?? err), code: String(err?.code ?? "failed") });
+                send({
+                  type: "review.auto",
+                  sessionId: session,
+                  state: autoRunner.read(session),
+                  error: String(err?.message ?? err),
+                  code: String(err?.code ?? "failed"),
+                });
               }
             })();
             return;
@@ -4982,7 +5702,14 @@ async function main(): Promise<void> {
             if (msg.maxRounds !== undefined) input.maxRounds = Number(msg.maxRounds);
             const out = autoRunner.update(session, input);
             // 回带 updateId：页面靠它认出「这是保存的回执」，而不是任意一轮的状态广播。
-            send({ type: "review.auto", sessionId: session, state: out.state, error: out.error, code: out.code, updateId });
+            send({
+              type: "review.auto",
+              sessionId: session,
+              state: out.state,
+              error: out.error,
+              code: out.code,
+              updateId,
+            });
             return;
           }
           case "review.auto.stop":
@@ -4992,11 +5719,22 @@ async function main(): Promise<void> {
             const session = String(msg.sessionId ?? "");
             const type = String(msg.type);
             // 这串 case 只会是上面四种之一；真多写了一个 case 没填表，也说出来而不是静默当「继续」。
-            const act = (AUTO_ACTIONS as Record<string, ((runner: AutoRunner, session: string) => ReturnType<AutoRunner["continue"]>) | undefined>)[type];
+            const act = (
+              AUTO_ACTIONS as Record<
+                string,
+                ((runner: AutoRunner, session: string) => ReturnType<AutoRunner["continue"]>) | undefined
+              >
+            )[type];
             if (!act) {
               // 表与上面那串 case 是同一份名单：哪天有人只加 case 不填表，这里要说出来，
               // 而不是静默当成「继续」（那会把一次误点变成接着烧 token）。
-              send({ type: "review.auto", sessionId: session, state: autoRunner.read(session), error: `不认识的自动评审动作：${type}`, code: "bad_action" });
+              send({
+                type: "review.auto",
+                sessionId: session,
+                state: autoRunner.read(session),
+                error: `不认识的自动评审动作：${type}`,
+                code: "bad_action",
+              });
               return;
             }
             const out = act(autoRunner, session);
@@ -5045,7 +5783,13 @@ async function main(): Promise<void> {
             const session = String(msg.sessionId ?? "");
             try {
               const { repo, pinned } = effectiveReviewDir(dir, session);
-              broadcast({ type: "review.state", dir: repo, pinned, sessionId: session, state: cleanRuns(repo, session) });
+              broadcast({
+                type: "review.state",
+                dir: repo,
+                pinned,
+                sessionId: session,
+                state: cleanRuns(repo, session),
+              });
             } catch (err: any) {
               send({ type: "review.state", dir, sessionId: session, error: String(err?.message ?? err) });
             }
@@ -5056,7 +5800,9 @@ async function main(): Promise<void> {
             // 不触发评审、也不改历史。
             const dir = String(msg.dir ?? "");
             const session = String(msg.sessionId ?? "");
-            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode)) ? (String(msg.mode) as ReviewMode) : "pr";
+            const mode = ["workspace", "range", "commit", "pr"].includes(String(msg.mode))
+              ? (String(msg.mode) as ReviewMode)
+              : "pr";
             try {
               const { repo, pinned } = effectiveReviewDir(dir, session);
               const state = setPick(
@@ -5080,7 +5826,12 @@ async function main(): Promise<void> {
           }
           case "review.install": {
             void installOcr((line) => broadcast({ type: "review.install.log", line })).then(async (out) => {
-              broadcast({ type: "review.install.done", ok: out.ok, error: out.error, ocr: await ocrStatus({ refresh: true }) });
+              broadcast({
+                type: "review.install.done",
+                ok: out.ok,
+                error: out.error,
+                ocr: await ocrStatus({ refresh: true }),
+              });
             });
             return;
           }
@@ -5101,11 +5852,15 @@ async function main(): Promise<void> {
             // 装了 gh 是这台机器级的事：隧道访客 step-up 后也能装，属预期功能（与新建会话同类）。
             if (!(await requireStepUp())) return;
             (ws as any).ghSetup = true;
-            void installGh({}, (event) => {
-              // 安装输出给发起的那条连接；其它页签只收最后的 status（要一起变「已装好」）。
-              send({ type: "gh.setup.event", ...event });
-              if (event.status) broadcast({ type: "gh.setup.status", ok: true, setup: event.status });
-            }, ws).finally(() => {
+            void installGh(
+              {},
+              (event) => {
+                // 安装输出给发起的那条连接；其它页签只收最后的 status（要一起变「已装好」）。
+                send({ type: "gh.setup.event", ...event });
+                if (event.status) broadcast({ type: "gh.setup.status", ok: true, setup: event.status });
+              },
+              ws,
+            ).finally(() => {
               (ws as any).ghSetup = false;
             });
             return;
@@ -5113,11 +5868,15 @@ async function main(): Promise<void> {
           case "gh.setup.login": {
             if (!(await requireStepUp())) return;
             (ws as any).ghSetup = true;
-            void loginGh({}, (event) => {
-              // 设备码是凭据级的东西：只发发起登录的那条连接，**不 broadcast**。
-              send({ type: "gh.setup.event", ...event });
-              if (event.status) broadcast({ type: "gh.setup.status", ok: true, setup: event.status });
-            }, ws).finally(() => {
+            void loginGh(
+              {},
+              (event) => {
+                // 设备码是凭据级的东西：只发发起登录的那条连接，**不 broadcast**。
+                send({ type: "gh.setup.event", ...event });
+                if (event.status) broadcast({ type: "gh.setup.status", ok: true, setup: event.status });
+              },
+              ws,
+            ).finally(() => {
               (ws as any).ghSetup = false;
             });
             return;
@@ -5165,7 +5924,13 @@ async function main(): Promise<void> {
               });
               log(`failures +${out.added} (${out.ledger.entries.length} 类) in ${out.ledger.ws}`);
               broadcast({ type: "failures", ws: out.ledger.ws, ledger: out.ledger });
-              send({ type: "failures.saved", ws: out.ledger.ws, ledger: out.ledger, token: out.token, added: out.added });
+              send({
+                type: "failures.saved",
+                ws: out.ledger.ws,
+                ledger: out.ledger,
+                token: out.token,
+                added: out.added,
+              });
             } catch (err: any) {
               send({ type: "failures.saved", error: String(err?.message ?? err) });
             }
@@ -5173,7 +5938,11 @@ async function main(): Promise<void> {
           }
           case "failures.act": {
             try {
-              const ledger = actOnFailure(String(msg.ws ?? ""), String(msg.key ?? ""), String(msg.action ?? "") as FailAction);
+              const ledger = actOnFailure(
+                String(msg.ws ?? ""),
+                String(msg.key ?? ""),
+                String(msg.action ?? "") as FailAction,
+              );
               broadcast({ type: "failures", ws: ledger.ws, ledger });
               send({ type: "failures.saved", ws: ledger.ws, ledger });
             } catch (err: any) {
@@ -5292,7 +6061,12 @@ async function main(): Promise<void> {
             const sess = sid ? sessions.get(sid) : undefined;
             // 没在跑就不为一句复盘冷启 pi（和 remind 同一条理由）。
             if (!sess || !sess.live || !classes.length) {
-              send({ type: "failures.reviewed", sessionId: sid, ok: false, reason: !sess || !sess.live ? "offline" : "empty" });
+              send({
+                type: "failures.reviewed",
+                sessionId: sid,
+                ok: false,
+                reason: !sess || !sess.live ? "offline" : "empty",
+              });
               return;
             }
             let ledger = emptyLedger(ws);
@@ -5345,7 +6119,9 @@ async function main(): Promise<void> {
             if (!(await requireStepUp())) return;
             const cwd = String(msg.cwd ?? "");
             const trust = await setTrust(pi.cli, cwd, Number(msg.option));
-            const where = trust.saved ? `${trust.saved.decision ? "trusted" : "untrusted"} @ ${trust.saved.path}` : "cleared";
+            const where = trust.saved
+              ? `${trust.saved.decision ? "trusted" : "untrusted"} @ ${trust.saved.path}`
+              : "cleared";
             log(`trust ${cwd} → ${where}`);
             send({ type: "trust", cwd, trust, saved: true });
             return;
@@ -5375,7 +6151,13 @@ async function main(): Promise<void> {
                 .catch((err: any) => {
                   const message = String(err?.message ?? err);
                   log(`login ${provider} failed: ${message}`);
-                  send({ type: "auth.done", loginId, provider, ok: false, error: /cancel|abort/i.test(message) ? "已取消" : message });
+                  send({
+                    type: "auth.done",
+                    loginId,
+                    provider,
+                    ok: false,
+                    error: /cancel|abort/i.test(message) ? "已取消" : message,
+                  });
                 });
             } catch (err: any) {
               send({ type: "auth.done", loginId: null, provider, ok: false, error: String(err?.message ?? err) });
@@ -5384,7 +6166,11 @@ async function main(): Promise<void> {
           }
           case "auth.answer": {
             if (!(await requireStepUp())) return;
-            answerLogin(String(msg.loginId ?? ""), String(msg.promptId ?? ""), typeof msg.value === "string" ? msg.value : null);
+            answerLogin(
+              String(msg.loginId ?? ""),
+              String(msg.promptId ?? ""),
+              typeof msg.value === "string" ? msg.value : null,
+            );
             return;
           }
           case "auth.cancel": {
@@ -5406,7 +6192,12 @@ async function main(): Promise<void> {
             const session = sessions.get(sessionId);
             const commands = session
               ? await session.commands()
-              : (await sessions.skillsFor(sessionId, msg.cwd ? String(msg.cwd) : undefined)).map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill", viewable: sk.viewable !== false }));
+              : (await sessions.skillsFor(sessionId, msg.cwd ? String(msg.cwd) : undefined)).map((sk) => ({
+                  name: `skill:${sk.name}`,
+                  description: sk.description,
+                  source: "skill",
+                  viewable: sk.viewable !== false,
+                }));
             send({ type: "commands", sessionId, commands });
             return;
           }
@@ -5465,7 +6256,12 @@ async function main(): Promise<void> {
               const report = sessions.restore(Array.isArray(msg.ids) ? msg.ids.map(String) : []);
               if (report.restored.length) broadcast({ type: "manage", ...manageSnapshot() });
               broadcast({ type: "trash", items: sessions.trashList() });
-              if (report.restored.length) broadcast({ type: "sessions.list", sessions: sessions.list(), workspace: sessions.workspaces.snapshot() });
+              if (report.restored.length)
+                broadcast({
+                  type: "sessions.list",
+                  sessions: sessions.list(),
+                  workspace: sessions.workspaces.snapshot(),
+                });
               send({ type: "restore.result", ...report });
               return;
             }
@@ -5526,7 +6322,11 @@ async function main(): Promise<void> {
               sessions.workspaces.move(ids, wsId);
               broadcast({ type: "workspaces", workspace: sessions.workspaces.snapshot() });
               // 会话的 ws 字段跟着变了，一起广播，免得卡片停在旧组里。
-              broadcast({ type: "sessions.list", sessions: sessions.list(), workspace: sessions.workspaces.snapshot() });
+              broadcast({
+                type: "sessions.list",
+                sessions: sessions.list(),
+                workspace: sessions.workspaces.snapshot(),
+              });
               return;
             }
             if (action === "ws.row") {
@@ -5546,8 +6346,18 @@ async function main(): Promise<void> {
               broadcast({ type: "manage", ...manageSnapshot() });
               broadcast({ type: "trash", items: sessions.trashList() });
               broadcast({ type: "workspaces", workspace: sessions.workspaces.snapshot() });
-              broadcast({ type: "sessions.list", sessions: sessions.list(), workspace: sessions.workspaces.snapshot() });
-              send({ type: "ws.delete.result", id, deleted: result.deleted, reasonCode: result.reasonCode, ...(report ?? {}) });
+              broadcast({
+                type: "sessions.list",
+                sessions: sessions.list(),
+                workspace: sessions.workspaces.snapshot(),
+              });
+              send({
+                type: "ws.delete.result",
+                id,
+                deleted: result.deleted,
+                reasonCode: result.reasonCode,
+                ...(report ?? {}),
+              });
               return;
             }
             if (action === "ws.drop") {
@@ -5560,7 +6370,11 @@ async function main(): Promise<void> {
               }
               broadcast({ type: "workspaces", workspace: sessions.workspaces.snapshot() });
               // 删组会顺手清掉还指着它的 override，会话的 `ws` 跟着挪窝 —— 一起广播，别让卡片停在死组里。
-              broadcast({ type: "sessions.list", sessions: sessions.list(), workspace: sessions.workspaces.snapshot() });
+              broadcast({
+                type: "sessions.list",
+                sessions: sessions.list(),
+                workspace: sessions.workspaces.snapshot(),
+              });
               return;
             }
             if (action === "ws.tabs") {
@@ -5707,7 +6521,10 @@ async function main(): Promise<void> {
       .catch((err) => log(`filesearch: open failed: ${String(err)}`));
     // D161: pin 「the default permission as of now」 onto sessions the bridge has never looked at.
     // Async and best-effort: a session list that is a second late costs nothing, a crash on boot costs all.
-    void sessions.pinAll().then((n) => n && log(`pinned default permission on ${n} session(s)`)).catch(() => {});
+    void sessions
+      .pinAll()
+      .then((n) => n && log(`pinned default permission on ${n} session(s)`))
+      .catch(() => {});
   });
 
   const shutdown = async (stopReviews = true) => {

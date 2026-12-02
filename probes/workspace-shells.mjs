@@ -45,7 +45,12 @@ const state = (id, name, cwd, ws, owned = true) => ({
   owned,
 });
 
-const GROUPS = ["01", "02", "03"].map((n) => ({ id: `f:/proj-${n}`, name: `客户${n}号`, key: `F:/proj-${n}`, manual: false }));
+const GROUPS = ["01", "02", "03"].map((n) => ({
+  id: `f:/proj-${n}`,
+  name: `客户${n}号`,
+  key: `F:/proj-${n}`,
+  manual: false,
+}));
 const SESSIONS = GROUPS.flatMap((g) => {
   const n = g.id.slice(-2);
   return [1, 2].map((k) => state(`s-${n}-${k}`, `工程 ${n} · 会话 ${k}`, k === 1 ? g.key : `${g.key}/sub/${k}`, g.id));
@@ -63,7 +68,15 @@ const msgs = [];
  */
 const MANAGE = { pin: ["s-01-2", "s-02-1", "s-03-2"], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
 const MIME = {
   ".js": "text/javascript",
@@ -109,7 +122,17 @@ server.on("upgrade", (req, socket, head) => {
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       msgs.push(msg);
       if (msg.type === "manage" && msg.action === "ws.move") {
@@ -131,7 +154,15 @@ server.on("upgrade", (req, socket, head) => {
       }
     });
     ws.send(
-      JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace() }),
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+      }),
     );
   });
 });
@@ -149,7 +180,8 @@ const prefs = (page) =>
     }
   });
 const htmlLayout = (page) => page.evaluate(() => document.documentElement.dataset.layout ?? "");
-const collapsed = (page) => page.evaluate(() => document.querySelector(".main")?.classList.contains("no-left") ?? false);
+const collapsed = (page) =>
+  page.evaluate(() => document.querySelector(".main")?.classList.contains("no-left") ?? false);
 
 /** 各壳「当前在哪」的证据：谁的 DOM 上带着当前会话。 */
 const shells = (page) =>
@@ -160,7 +192,11 @@ const shells = (page) =>
     };
     const on = (sel) => {
       const n = document.querySelector(sel);
-      return { count: document.querySelectorAll(sel).length, ws: n?.dataset.ws ?? "", label: n?.querySelector(".ws-axis-label")?.textContent ?? "" };
+      return {
+        count: document.querySelectorAll(sel).length,
+        ws: n?.dataset.ws ?? "",
+        label: n?.querySelector(".ws-axis-label")?.textContent ?? "",
+      };
     };
     return {
       rowChip: vis(".ws-session-row .now-chip"),
@@ -298,7 +334,10 @@ for (const layout of ["a", "b", "c", "d"]) {
     ok(line === "f:/proj-03", `b：浮层里拖动出现落点线并指对组（${line}）`);
     await drag.drop();
     const moved = msgs.slice(before).filter((m) => m.action === "ws.move");
-    ok(moved.length === 1 && moved[0]?.wsId === "f:/proj-03", `b：浮层里松手只发一条 ws.move（${JSON.stringify(moved[0])}）`);
+    ok(
+      moved.length === 1 && moved[0]?.wsId === "f:/proj-03",
+      `b：浮层里松手只发一条 ws.move（${JSON.stringify(moved[0])}）`,
+    );
     ok(
       (await page.locator('.ws-pop-sec[data-ws="f:/proj-03"] .ws-pop-item[data-id="s-01-1"]').count()) === 1,
       "b：浮层重画后那颗已经列在 proj-03 段里",
@@ -338,7 +377,9 @@ for (const layout of ["a", "b", "c", "d"]) {
   await page.reload({ waitUntil: "domcontentloaded" });
   // 左栏可能仍是收起的（卡不在屏上但已经在 DOM 里）——等 attached 而不是 visible。
   await page.waitForSelector(".session-card", { state: "attached", timeout: 15000 });
-  await page.waitForFunction(() => document.querySelector(".now-chip .now-name")?.textContent ?? "", null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector(".now-chip .now-name")?.textContent ?? "", null, {
+    timeout: 15000,
+  });
   await sleep(400);
   const p2 = await prefs(page);
   ok((await htmlLayout(page)) === layout && p2.layout === layout, `${layout}：刷新后还是这一套`);

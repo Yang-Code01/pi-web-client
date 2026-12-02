@@ -108,7 +108,12 @@ export class Relations {
   list(): Contact[] {
     return Object.entries(this.map)
       .map(([nodeId, value]) => ({ nodeId, ...value }))
-      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(b.friend) - Number(a.friend) || a.nickname.localeCompare(b.nickname));
+      .sort(
+        (a, b) =>
+          Number(b.favorite) - Number(a.favorite) ||
+          Number(b.friend) - Number(a.friend) ||
+          a.nickname.localeCompare(b.nickname),
+      );
   }
 
   get(nodeId: string): Contact | null {

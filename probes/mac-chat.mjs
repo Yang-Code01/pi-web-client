@@ -33,23 +33,65 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const now = Date.now();
 const ITEMS = [
-  { id: "u0", kind: "user", images: [], ts: new Date(now - 120000).toISOString(), text: "内网通吸纳子啊不兼容mac 主题 兼容一下" },
-  { id: "a0", kind: "assistant", thinking: "", model: "probe", ts: new Date(now - 100000).toISOString(), text: "改好了。\n\n- 有一种情况这次没改：关机或睡眠错过了当天的提醒，第二天开机不会补发。" },
+  {
+    id: "u0",
+    kind: "user",
+    images: [],
+    ts: new Date(now - 120000).toISOString(),
+    text: "内网通吸纳子啊不兼容mac 主题 兼容一下",
+  },
+  {
+    id: "a0",
+    kind: "assistant",
+    thinking: "",
+    model: "probe",
+    ts: new Date(now - 100000).toISOString(),
+    text: "改好了。\n\n- 有一种情况这次没改：关机或睡眠错过了当天的提醒，第二天开机不会补发。",
+  },
   { id: "u1", kind: "user", images: [], ts: new Date(now - 5000).toISOString(), text: "merge" },
 ];
 const mk = (id, name, extra) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work"), file: null, owned: true, origin: "web",
-  running: false, done: false, updatedAt: now, approvals: 0, asks: 0, locked: false, preview: "", ...extra,
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: now,
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  ...extra,
 });
 const RUN = mk("s-run", "内网通兼容mac 主题", { running: true });
 const DONE = mk("s-done", "mac主题bug", { done: true, updatedAt: now - 60000 });
 const IDLE = mk("s-idle", "闲着的会话", { updatedAt: now - 120000 });
 const SESSIONS = [RUN, DONE, IDLE];
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["s-run", "s-done", "s-idle"], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -58,7 +100,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -88,7 +133,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = SESSIONS.find((x) => x.id === msg.sessionId) ?? RUN;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: s === RUN ? ITEMS : [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: s,
+          items: s === RUN ? ITEMS : [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage, trash: [], tunnel: TUNNEL }));
@@ -107,7 +162,10 @@ const contrastOf = (page, sel) =>
         const n = c.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
         return n ? [n[1] * 255, n[2] * 255, n[3] * 255, n[4] === undefined ? 1 : Number(n[4])] : [0, 0, 0, 0];
       }
-      const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      const p = m[1]
+        .split(/[ ,/]+/)
+        .filter(Boolean)
+        .map(Number);
       return [p[0], p[1], p[2], p[3] ?? 1];
     };
     // 从元素往上把背景叠起来
@@ -134,14 +192,19 @@ async function scanContrast(page, label) {
     const parse = (c) => {
       const m = c.match(/rgba?(([^)]+))/);
       if (!m) return [0, 0, 0, 0];
-      const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      const p = m[1]
+        .split(/[ ,/]+/)
+        .filter(Boolean)
+        .map(Number);
       return [p[0], p[1], p[2], p[3] ?? 1];
     };
     const lum = (c) => {
       const ch = c.slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
       return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
     };
-    const base = getComputedStyle(document.documentElement).colorScheme.includes("dark") ? [20, 20, 22, 1] : [240, 240, 242, 1];
+    const base = getComputedStyle(document.documentElement).colorScheme.includes("dark")
+      ? [20, 20, 22, 1]
+      : [240, 240, 242, 1];
     const out = [];
     for (const el of document.querySelectorAll("body *")) {
       const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
@@ -158,7 +221,10 @@ async function scanContrast(page, label) {
       const fgc = bg.map((v, i) => (i < 3 ? v * (1 - fg[3]) + fg[i] * fg[3] : 1));
       const [a, b] = [lum(fgc), lum(bg)].sort((x, y) => y - x);
       const ratio = (a + 0.05) / (b + 0.05);
-      if (ratio < 2) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}「${el.textContent.trim().slice(0, 12)}」${ratio.toFixed(2)}`);
+      if (ratio < 2)
+        out.push(
+          `${el.tagName.toLowerCase()}.${String(el.className).split(" ").join(".")}「${el.textContent.trim().slice(0, 12)}」${ratio.toFixed(2)}`,
+        );
     }
     return out;
   });
@@ -192,12 +258,23 @@ try {
         const range = document.createRange();
         range.selectNodeContents(b);
         const tops = new Set([...range.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top)));
-        return { text: b.textContent.trim().slice(0, 12), lines: tops.size, right: r.right, whoRight: w.right, msgRight: u.getBoundingClientRect().right };
+        return {
+          text: b.textContent.trim().slice(0, 12),
+          lines: tops.size,
+          right: r.right,
+          whoRight: w.right,
+          msgRight: u.getBoundingClientRect().right,
+        };
       });
     });
     const short = geo.find((g) => g.text === "merge");
     check(`${theme}：「merge」一行放得下`, short && short.lines === 1, JSON.stringify(short));
-    for (const g of geo) check(`${theme}：气泡「${g.text}」贴右`, Math.abs(g.right - g.msgRight) <= 8, `bubble ${g.right.toFixed(0)} / msg ${g.msgRight.toFixed(0)}`);
+    for (const g of geo)
+      check(
+        `${theme}：气泡「${g.text}」贴右`,
+        Math.abs(g.right - g.msgRight) <= 8,
+        `bubble ${g.right.toFixed(0)} / msg ${g.msgRight.toFixed(0)}`,
+      );
 
     await page.screenshot({ path: path.join(OUT, `${theme}.png`) });
     await scanContrast(page, `${theme} 展开`);
@@ -208,7 +285,11 @@ try {
     await sleep(400);
     for (const sel of [".pin-chip.cur small", ".pin-chip.cur .pin-name"]) {
       const c = await contrastOf(page, sel);
-      check(`${theme}：选中胶囊 ${sel}「${c?.text.slice(0, 10)}」对比度 ≥ 3`, Boolean(c) && c.ratio >= 3, c ? `${c.ratio.toFixed(2)} ${c.fg}` : "没找到");
+      check(
+        `${theme}：选中胶囊 ${sel}「${c?.text.slice(0, 10)}」对比度 ≥ 3`,
+        Boolean(c) && c.ratio >= 3,
+        c ? `${c.ratio.toFixed(2)} ${c.fg}` : "没找到",
+      );
     }
     await scanContrast(page, `${theme} 收起`);
     await page.screenshot({ path: path.join(OUT, `${theme}-collapsed.png`) });

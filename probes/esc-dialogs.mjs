@@ -72,19 +72,41 @@ const seen = { skills: [], skillUsed: [], prompts: [] };
 let sock = null;
 const reply = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
-  const rel = url.pathname === "/" ? "index.html" : url.pathname === "/peer" ? "peer.html" : url.pathname.replace(/^\//, "");
+  const rel =
+    url.pathname === "/" ? "index.html" : url.pathname === "/peer" ? "peer.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404, { "content-type": "text/plain" }).end("nope");
@@ -144,7 +166,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: [SESSION],
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -173,7 +203,11 @@ try {
   // 两种焦点：A 刚打开（焦点通常在弹层里）；B 点一下标题（不可聚焦区域 → 焦点落到 body），再按 Esc。
   const cases = [
     { name: "上下文面板", open: () => composer.locator('[data-act="context"]').click(), box: sheets },
-    { name: "模型面板", open: () => composer.locator(".model-chip").click(), box: page.locator(".sheet-back, .st-back") },
+    {
+      name: "模型面板",
+      open: () => composer.locator(".model-chip").click(),
+      box: page.locator(".sheet-back, .st-back"),
+    },
     { name: "开新会话面板", open: () => page.locator('[data-act="new"]').first().click(), box: sheets },
     { name: "技能面板", open: () => composer.locator('[data-act="skills"]').click(), box: palette },
   ];
@@ -185,10 +219,14 @@ try {
       if (variant === "焦点在 body") {
         const title = c.box.first().locator(".sheet-head, .skill-foot-hint").first();
         if (await title.count()) await title.click({ position: { x: 4, y: 4 } }).catch(() => {});
-        await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
+        await page.evaluate(() =>
+          document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null,
+        );
       }
       await page.keyboard.press("Escape");
-      await until(async () => (await c.box.count()) === 0, 2000, `${c.name} closed by Esc (${variant})`).catch(() => {});
+      await until(async () => (await c.box.count()) === 0, 2000, `${c.name} closed by Esc (${variant})`).catch(
+        () => {},
+      );
       check(`${c.name}：${variant} 时 Esc 关闭`, (await c.box.count()) === 0);
       await page.screenshot({ path: path.join(OUT, `${c.name}-${variant}.png`) }).catch(() => {});
     }
@@ -200,7 +238,11 @@ try {
     await peerBtn.click();
     await until(async () => (await page.locator(".peer-frame").count()) === 1, 4000, "peer sheet open");
     await sleep(800);
-    await page.frameLocator(".peer-frame").locator("body").click({ position: { x: 4, y: 4 } }).catch(() => {});
+    await page
+      .frameLocator(".peer-frame")
+      .locator("body")
+      .click({ position: { x: 4, y: 4 } })
+      .catch(() => {});
     await page.keyboard.press("Escape");
     await until(async () => (await sheets.count()) === 0, 3000, "peer closed by Esc").catch(() => {});
     check("内网通（iframe 内焦点）：Esc 关闭", (await sheets.count()) === 0, `sheets=${await sheets.count()}`);

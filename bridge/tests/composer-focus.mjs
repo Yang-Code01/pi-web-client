@@ -126,11 +126,15 @@ try {
   let flippedAt = -1;
   let lostAt = -1;
   for (let i = 0; i < 200; i++) {
-    if (await page.locator(".hint-status.starting").count() === 0) {
+    if ((await page.locator(".hint-status.starting").count()) === 0) {
       flippedAt = i;
       break;
     }
-    const active = await page.evaluate(() => document.activeElement?.classList?.contains("composer-input") || document.activeElement?.closest?.(".composer") != null);
+    const active = await page.evaluate(
+      () =>
+        document.activeElement?.classList?.contains("composer-input") ||
+        document.activeElement?.closest?.(".composer") != null,
+    );
     if (!active && lostAt < 0) lostAt = i;
     await page.keyboard.type(typed[i % typed.length]);
     await sleep(80);
@@ -144,10 +148,14 @@ try {
     return {
       tag: a?.tagName ?? null,
       inComposer: Boolean(a?.closest?.(".composer")),
-      value: (document.querySelector(".composer textarea"))?.value ?? "",
+      value: document.querySelector(".composer textarea")?.value ?? "",
     };
   });
-  check("启动结束后焦点仍在输入框", after.tag === "TEXTAREA" && after.inComposer, `activeElement=${after.tag} inComposer=${after.inComposer}`);
+  check(
+    "启动结束后焦点仍在输入框",
+    after.tag === "TEXTAREA" && after.inComposer,
+    `activeElement=${after.tag} inComposer=${after.inComposer}`,
+  );
   // 失焦位置只作诊断信息；真正的判据是下面那条真断言。
   if (lostAt >= 0) log(`第 ${lostAt} 次按键时焦点被甩出去（这就是 bug）`);
   check("打字途中焦点没有被甩出去", lostAt < 0, lostAt >= 0 ? `第 ${lostAt} 次按键时失焦` : "");
@@ -157,7 +165,11 @@ try {
   const value = await page.locator(".composer textarea").inputValue();
   check("启动结束后接着敲的字照样进输入框", value.endsWith("尾"), JSON.stringify(value));
   const expected = typed.repeat(Math.ceil(flippedAt / typed.length)).slice(0, flippedAt);
-  check("启动窗口里敲的字一个不少", value.startsWith(expected) && value.length >= flippedAt + 1, `len=${value.length} want≥${flippedAt + 1} prefix=${JSON.stringify(value.slice(0, Math.min(value.length, 24)))}`);
+  check(
+    "启动窗口里敲的字一个不少",
+    value.startsWith(expected) && value.length >= flippedAt + 1,
+    `len=${value.length} want≥${flippedAt + 1} prefix=${JSON.stringify(value.slice(0, Math.min(value.length, 24)))}`,
+  );
 
   await page.screenshot({ path: path.join(OUT, "composer-focus-after-boot.png") });
   log("shot composer-focus-after-boot.png");

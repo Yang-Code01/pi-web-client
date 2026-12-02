@@ -136,16 +136,22 @@ export class LogStorm {
   constructor(
     sink: (line: string) => void,
     maxPerSecond: number = DEFAULT_MAX_LINES_PER_SECOND,
-    opts: { now?: () => number; schedule?: (fn: () => void, ms: number) => unknown; cancel?: (handle: unknown) => void } = {},
+    opts: {
+      now?: () => number;
+      schedule?: (fn: () => void, ms: number) => unknown;
+      cancel?: (handle: unknown) => void;
+    } = {},
   ) {
     this.sink = sink;
     this.maxPerSecond = maxPerSecond;
     this.now = opts.now ?? Date.now;
-    this.schedule = opts.schedule ?? ((fn, ms) => {
-      const timer = setTimeout(fn, ms);
-      timer.unref?.();
-      return timer;
-    });
+    this.schedule =
+      opts.schedule ??
+      ((fn, ms) => {
+        const timer = setTimeout(fn, ms);
+        timer.unref?.();
+        return timer;
+      });
     this.cancel = opts.cancel ?? ((handle) => clearTimeout(handle as NodeJS.Timeout));
   }
 
@@ -212,7 +218,9 @@ export class LogStorm {
       this.cancel(this.timer);
       this.timer = null;
     }
-    this.sink(`⚠️ 日志风暴结束：${seconds.toFixed(1)} 秒里吞掉 ${sunk} 行（最后一条：${this.lastSample || this.firstSample}）`);
+    this.sink(
+      `⚠️ 日志风暴结束：${seconds.toFixed(1)} 秒里吞掉 ${sunk} 行（最后一条：${this.lastSample || this.firstSample}）`,
+    );
   }
 }
 

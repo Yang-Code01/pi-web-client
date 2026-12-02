@@ -7,7 +7,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applyPending, badgeSession, syncPending } from "../src/pending.ts";
 
-const s = (id, over = {}) => ({ id, name: id, cwd: "f:/x", file: null, owned: false, running: false, done: false, updatedAt: 0, approvals: 0, asks: 0, ...over });
+const s = (id, over = {}) => ({
+  id,
+  name: id,
+  cwd: "f:/x",
+  file: null,
+  owned: false,
+  running: false,
+  done: false,
+  updatedAt: 0,
+  approvals: 0,
+  asks: 0,
+  ...over,
+});
 
 test("提问只加在 asks 上，答完能减回去（别把 ask 记成 approvals）", () => {
   const list = [s("a")];

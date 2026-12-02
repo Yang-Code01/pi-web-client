@@ -88,7 +88,11 @@ try {
 
   browser = await chromium.launch();
   // 关键：en-US 的浏览器，默认语言必须自己变成英文。
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, locale: "en-US" });
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 860 },
+    deviceScaleFactor: 2,
+    locale: "en-US",
+  });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => {

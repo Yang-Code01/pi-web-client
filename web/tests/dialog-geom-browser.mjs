@@ -34,7 +34,10 @@ const FOOT_CLASSES = (() => {
     fs.readFileSync(here("../src/styles.css"), "utf8"),
   );
   assert.ok(rule, "styles.css 里找不到 `.win-grip-panel > :is(…) { … --win-grip-foot-pad }` 这条让位规则");
-  const classes = rule[1].split(",").map((x) => x.trim().replace(/^\./, "")).filter(Boolean);
+  const classes = rule[1]
+    .split(",")
+    .map((x) => x.trim().replace(/^\./, ""))
+    .filter(Boolean);
   assert.ok(classes.length >= 10, `让位规则里解析出来的类太少（${classes.length}）：规则改了写法？`);
   return classes;
 })();
@@ -267,9 +270,7 @@ try {
   s = await size();
   ok(s.w === 780 && s.h === 800, `重开抽屉按记忆铺宽度：${s.w}×${s.h}（期望 780×800）`);
   // 上一版在这扇窗上存过 `h`：不许再被当成高度铺上去（抽屉应当是满高的）。
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 700, h: 300 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ scratch: { w: 700, h: 300 } })));
   await mount("scratch", { width: 620, height: 800, min: [360, 360], edge: "left" });
   s = await size();
   ok(s.w === 700 && s.h === 800, `旧记忆里的 h 被忽略，抽屉仍是满高：${s.w}×${s.h}（期望 700×800）`);
@@ -300,10 +301,7 @@ try {
   await page.mouse.down();
   await page.mouse.up();
   g = await stored("scratch");
-  ok(
-    g && g.w === 2000,
-    `点一下抓手不覆盖记忆：夹到 ${clampedW} 后存的仍是 ${JSON.stringify(g)}（期望 {w:2000}）`,
-  );
+  ok(g && g.w === 2000, `点一下抓手不覆盖记忆：夹到 ${clampedW} 后存的仍是 ${JSON.stringify(g)}（期望 {w:2000}）`);
 
   // ---------------------------------------------------------------- 5. 150% 字号：视觉 px → 布局 px
   // 视口得够宽：1280 / 1.5 = 853 < 900 就落进「窄屏不装」那一档了，本来就不该有抓手。
@@ -315,7 +313,10 @@ try {
   await mount("settings", { width: 420, height: 320, min: [320, 240] });
   await drag(150, 120);
   g = await stored("settings");
-  ok(g && g.w === 520 && g.h === 400, `150% 字号下拖视觉 (+150,+120) 存的是布局 px：${JSON.stringify(g)}（期望 520×400）`);
+  ok(
+    g && g.w === 520 && g.h === 400,
+    `150% 字号下拖视觉 (+150,+120) 存的是布局 px：${JSON.stringify(g)}（期望 520×400）`,
+  );
   await page.evaluate(() => {
     document.getElementById("app").style.zoom = "";
   });
@@ -352,11 +353,10 @@ try {
   //   ① 动画进度不靠真实时间 —— 拿 Animation 对象、pause、把 currentTime 钉在 200ms（CI 机器负载高时 setTimeout 会拖）；
   //   ② **在这一刻才 attach** —— 几何模块挂载那一刻就量缩放、铺尺寸；先挂再钉进度，它量到的是动画还没开始时的 1。
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 500, h: 360 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 500, h: 360 } })));
   await page.addStyleTag({
-    content: "@keyframes test-zoom-in { from { transform: scale(0.5); } to { transform: scale(1); } } .sheet { animation: test-zoom-in 600ms linear backwards; }",
+    content:
+      "@keyframes test-zoom-in { from { transform: scale(0.5); } to { transform: scale(1); } } .sheet { animation: test-zoom-in 600ms linear backwards; }",
   });
   const midAnim = await page.evaluate(async () => {
     const app = document.getElementById("app");
@@ -388,12 +388,18 @@ try {
       playState: anim.playState,
     };
   });
-  ok(midAnim.playState === "paused" && midAnim.atMs === 200, `量的那一刻钉在动画的 ${midAnim.atMs}ms / 600ms（按 currentTime 钉住，不看真实时间）`);
+  ok(
+    midAnim.playState === "paused" && midAnim.atMs === 200,
+    `量的那一刻钉在动画的 ${midAnim.atMs}ms / 600ms（按 currentTime 钉住，不看真实时间）`,
+  );
   ok(
     midAnim.ratioNow < 0.85,
     `（对照组：此刻按 rect ÷ offsetWidth 推出来的缩放是 ${midAnim.ratioNow}，不是 1 —— 吃 transform 的实现会拿它算）`,
   );
-  ok(midAnim.w === "500px" && midAnim.h === "360px", `动画中途挂上，inline 尺寸就是记忆值（${midAnim.w} × ${midAnim.h}）`);
+  ok(
+    midAnim.w === "500px" && midAnim.h === "360px",
+    `动画中途挂上，inline 尺寸就是记忆值（${midAnim.w} × ${midAnim.h}）`,
+  );
   // 挂上之后动一下（键盘 +16px）：`save()` 把面板量回「面板 px」存盘 —— 吃 transform 的实现会存成 500/0.667 ≈ 768。
   await page.locator(".win-grip").focus();
   await page.keyboard.press("ArrowRight");
@@ -433,7 +439,12 @@ try {
     "按下抓手立刻把正在跑的入场动画演完（transform 回到 none；不 finish 会停在 .667 的 matrix）",
   );
   // 动画演完 + 样式撤掉之后，视觉宽回到 456 —— 顺手确认 inline 没被后面哪一步改坏。
-  await page.evaluate(() => document.querySelector(".sheet").getAnimations().forEach((a) => a.play()));
+  await page.evaluate(() =>
+    document
+      .querySelector(".sheet")
+      .getAnimations()
+      .forEach((a) => a.play()),
+  );
   await page.waitForTimeout(700);
   await page.evaluate(() => {
     for (const tag of document.querySelectorAll("style")) if (tag.textContent.includes("test-zoom-in")) tag.remove();
@@ -468,9 +479,7 @@ try {
 
   // ---------------------------------------------------------------- 5d. 面板「hidden 收起、不摘 DOM」再打开：尺寸与抓手都要回来
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 560, h: 400 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 560, h: 400 } })));
   // 先在看得见的状态下挂好、拖一下存盘，再把它 hidden。
   await mount("settings", { width: 420, height: 320, min: [320, 240] });
   await drag(40, 30);
@@ -501,7 +510,10 @@ try {
       dy: Math.round(p.bottom - g.bottom),
     };
   });
-  ok(reopened.w === 600 && reopened.h === 430, `hidden 再显示后尺寸是拖过的 ${reopened.w}×${reopened.h}（期望 560+40 × 400+30）`);
+  ok(
+    reopened.w === 600 && reopened.h === 430,
+    `hidden 再显示后尺寸是拖过的 ${reopened.w}×${reopened.h}（期望 560+40 × 400+30）`,
+  );
   ok(reopened.dx === 0 && reopened.dy === 0, `hidden 再显示后抓手重新贴角（差 ${reopened.dx},${reopened.dy}）`);
   ok(
     reopened.animName === "sheet-up",
@@ -511,9 +523,7 @@ try {
 
   // ---------------------------------------------------------------- 5e. 挂上去的时候就是 hidden（内网通选文件浮层 / 随手问起步就是这种）
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 600, h: 440 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 600, h: 440 } })));
   const hiddenStart = await page.evaluate(async () => {
     const app = document.getElementById("app");
     app.replaceChildren();
@@ -542,8 +552,14 @@ try {
     };
   });
   ok(hiddenStart.before.left === "", `隐藏期间没往遮罩上写抓手位置（写的是「${hiddenStart.before.left}」）`);
-  ok(hiddenStart.after.w === 600 && hiddenStart.after.h === 440, `起步 hidden 的窗显示后铺上记忆尺寸（${hiddenStart.after.w}×${hiddenStart.after.h}）`);
-  ok(hiddenStart.dx === 0 && hiddenStart.dy === 0, `起步 hidden 的窗显示后抓手贴角（差 ${hiddenStart.dx},${hiddenStart.dy}）`);
+  ok(
+    hiddenStart.after.w === 600 && hiddenStart.after.h === 440,
+    `起步 hidden 的窗显示后铺上记忆尺寸（${hiddenStart.after.w}×${hiddenStart.after.h}）`,
+  );
+  ok(
+    hiddenStart.dx === 0 && hiddenStart.dy === 0,
+    `起步 hidden 的窗显示后抓手贴角（差 ${hiddenStart.dx},${hiddenStart.dy}）`,
+  );
 
   // ---------------------------------------------------------------- 5f. 遮罩有留白、拖到视口上限：抓手仍贴在面板角上
   // `.sys-back` 那类遮罩有 20px padding：面板被 `viewBox()` 夹在「视口 − padding」里。抓手的位置是
@@ -568,7 +584,12 @@ try {
   const atMax = await page.evaluate(() => {
     const p = document.querySelector(".sheet").getBoundingClientRect();
     const g = document.querySelector(".win-grip").getBoundingClientRect();
-    return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom), w: Math.round(p.width), vw: window.innerWidth };
+    return {
+      dx: Math.round(p.right - g.right),
+      dy: Math.round(p.bottom - g.bottom),
+      w: Math.round(p.width),
+      vw: window.innerWidth,
+    };
   });
   ok(atMax.w === 1280 - 40, `拖到上限时面板宽 = 视口 − 遮罩留白（${atMax.w}，期望 1240）`);
   ok(atMax.dx === 0 && atMax.dy === 0, `拖到上限时抓手仍贴面板角（差 ${atMax.dx},${atMax.dy}）`);
@@ -594,7 +615,10 @@ try {
     const g = document.querySelector(".win-grip").getBoundingClientRect();
     return { dx: Math.round(p.right - g.right), dy: Math.round(p.bottom - g.bottom) };
   });
-  ok(gripAfterZoom.dx === 0 && gripAfterZoom.dy === 0, `改字号后抓手仍贴角（差 ${gripAfterZoom.dx},${gripAfterZoom.dy}）`);
+  ok(
+    gripAfterZoom.dx === 0 && gripAfterZoom.dy === 0,
+    `改字号后抓手仍贴角（差 ${gripAfterZoom.dx},${gripAfterZoom.dy}）`,
+  );
   await page.evaluate(() => {
     document.getElementById("app").style.zoom = "";
   });
@@ -609,7 +633,10 @@ try {
   await page.setViewportSize({ width: 1280, height: TINY_VH });
   await mount("settings", { width: 400, height: 150, min: [320, 240] });
   // 遮罩上下各留 16px（`.sheet-back.center` 的 padding），所以面板最高 = 视口 − 32 —— 这个数从页面上量，不手算。
-  const maxH = await page.evaluate(() => window.innerHeight - 2 * Number.parseFloat(getComputedStyle(document.querySelector(".sheet-back")).paddingTop));
+  const maxH = await page.evaluate(
+    () =>
+      window.innerHeight - 2 * Number.parseFloat(getComputedStyle(document.querySelector(".sheet-back")).paddingTop),
+  );
   ok(maxH === TINY_VH - 32, `（对照）遮罩留白量出来面板上限是 ${maxH}`);
   await drag(0, 300); // 往下拖：硬下限会把它撑到 240，溢出 180 的视口
   let tiny = await size();
@@ -628,18 +655,14 @@ try {
 
   // ---------------------------------------------------------------- 6. 越界夹回视口
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 5000, h: 5000 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 5000, h: 5000 } })));
   await mount("settings", { width: 420, height: 320, min: [320, 240] });
   s = await size();
   ok(s.w <= 1280 && s.h <= 800, `存了 5000×5000 也夹回视口：${s.w}×${s.h}`);
 
   // ---------------------------------------------------------------- 7. 窄屏收起、宽屏装回来
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 600, h: 480 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 600, h: 480 } })));
   await page.setViewportSize({ width: 390, height: 700 });
   await mount("settings", { width: 320, height: 400, min: [320, 240] });
   ok(!(await page.locator(".win-grip").isVisible()), "窄屏（390）下抓手看不见");
@@ -671,8 +694,7 @@ try {
     preview: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").preview ?? null,
     sheet: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").sheet ?? null,
     slides: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "{}").slides ?? null,
-    oldStillThere:
-      localStorage.getItem("pi.termGeom") !== null && localStorage.getItem("pi.viewerW") === "560",
+    oldStillThere: localStorage.getItem("pi.termGeom") !== null && localStorage.getItem("pi.viewerW") === "560",
   }));
   ok(moved.term?.w === 900 && moved.term?.h === 500, `终端几何搬进来了（${JSON.stringify(moved.term)}）`);
   ok(moved.term?.l === 10 && moved.term?.t === 20, "终端的 l/t 一起搬（它是 dock，记位置）");
@@ -764,13 +786,19 @@ try {
     };
   });
   ok(JSON.stringify(termKeys.afterRight) === "[16,0]", `→ 挪 +16（收到 ${JSON.stringify(termKeys.afterRight)}）`);
-  ok(JSON.stringify(termKeys.afterShiftUp) === "[0,-64]", `Shift+↑ 挪 −64（收到 ${JSON.stringify(termKeys.afterShiftUp)}）`);
+  ok(
+    JSON.stringify(termKeys.afterShiftUp) === "[0,-64]",
+    `Shift+↑ 挪 −64（收到 ${JSON.stringify(termKeys.afterShiftUp)}）`,
+  );
   ok(termKeys.reset === 1, "Enter 复原一次");
   ok(termKeys.leakedArrows === 0, "方向键在抓手上被吃掉、不穿到窗里");
   // 穿过去的两个是 Enter 与 a：a 不归抓手管（对）；Enter 被抓手 preventDefault 了但一直没拦冒泡（既有行为，
   // 窗里的 Esc / 别的监听照旧能收到 Enter）—— 这里只记事实，不在这轮顺手改它。
   ok(termKeys.leakedOther === 2, `不是方向键的（Enter、a）照常穿过去（${termKeys.leakedOther} 次：Enter + a）`);
-  ok(JSON.stringify(termKeys.lastStep) === "[0,16]", `别的键（a）不触发 step（最后一次仍是 ↓ 的 ${JSON.stringify(termKeys.lastStep)}）`);
+  ok(
+    JSON.stringify(termKeys.lastStep) === "[0,16]",
+    `别的键（a）不触发 step（最后一次仍是 ↓ 的 ${JSON.stringify(termKeys.lastStep)}）`,
+  );
   ok(termKeys.focusedBefore && termKeys.active, "抓手可聚焦、操作后焦点还在它身上");
 
   // ---------------------------------------------------------------- 11. 抓手的位置、尺寸与语义
@@ -805,7 +833,10 @@ try {
     // 目录不在（没构建）就记一条 FAIL 跳过这一段 —— 别让 readdirSync 把后面几十条断言一起带走。
     const distDir = here("../dist/assets");
     const cssFile = fs.existsSync(distDir) ? fs.readdirSync(distDir).find((x) => /^main-.*\.css$/.test(x)) : undefined;
-    ok(Boolean(cssFile), `web/dist 里有主样式表（真打包产物的层叠顺序才量得出让位；没有就先 npm --prefix web run build）`);
+    ok(
+      Boolean(cssFile),
+      `web/dist 里有主样式表（真打包产物的层叠顺序才量得出让位；没有就先 npm --prefix web run build）`,
+    );
     if (cssFile) {
       const page2 = await (await browser.newContext({ locale: "zh-CN" })).newPage();
       // 也听报错：往页面塞了整份 dist CSS，出错要计入末尾那条「页面无 JS 报错」，覆盖别比主 page 弱。
@@ -814,7 +845,10 @@ try {
         if (msg.type() === "error") errors.push(`[dist 页] ${msg.text()}`);
       });
       await page2.route("http://dialog-geom.test/dist", (route) =>
-        route.fulfill({ contentType: "text/html", body: '<!doctype html><html><body><div id="app"></div></body></html>' }),
+        route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><html><body><div id="app"></div></body></html>',
+        }),
       );
       await page2.goto("http://dialog-geom.test/dist");
       await page2.addStyleTag({ content: fs.readFileSync(path.join(distDir, cssFile), "utf8") });
@@ -867,7 +901,10 @@ try {
       // 变量没定义时 padding 读回来是 "0px"（不是空串）—— `Boolean("0px")` 是真，后面「全部让出 0px」会一起假绿。
       // 所以要断言解析出来**大于 0**。
       const wantPx = Number.parseFloat(measured.want);
-      ok(Number.isFinite(wantPx) && wantPx > 0, `dist 里 --win-grip-foot-pad 解析出来是正数（读到「${measured.want}」）`);
+      ok(
+        Number.isFinite(wantPx) && wantPx > 0,
+        `dist 里 --win-grip-foot-pad 解析出来是正数（读到「${measured.want}」）`,
+      );
       if (!(Number.isFinite(wantPx) && wantPx > 0)) measured.want = "__未定义__"; // 后面几条必红，不会拿 0px 当期望
       const notPadded = Object.entries(measured.pads).filter(([, v]) => v !== measured.want);
       ok(
@@ -902,9 +939,7 @@ try {
 
   // ---------------------------------------------------------------- 14. 样式表里的高度盖子拖过之后让开
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 420, h: 320 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 420, h: 320 } })));
   await mount("settings", { width: 420, height: 320, min: [320, 240] });
   await page.evaluate(() => {
     // 真窗口有 `.sheet { max-height: 78vh }` 这类盖子；留着它往下拖会卡在半路、爪子还跟着手指走。
@@ -922,9 +957,7 @@ try {
   // 内网通那扇最大化靠 `.sheet.peer-sheet.max { width/height: 100% }`：inline 值会盖住它。所以
   // `suspend(true)` 之后连浏览器窗口缩放都不能把它写回去（`apply()` 在那一刻要早退）。
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 600, h: 480 } })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.dialogGeom", JSON.stringify({ settings: { w: 600, h: 480 } })));
   await mount("settings", { width: 320, height: 400, min: [320, 240] });
   await page.evaluate(() => window.__grip.suspend(true));
   let inline = await page.evaluate(() => {
@@ -947,19 +980,12 @@ try {
 
   // ---------------------------------------------------------------- 16. 旧键只搬一次（否则「还原」等于没做）
   await clear();
-  await page.evaluate(() =>
-    localStorage.setItem("pi.termGeom", JSON.stringify({ l: 10, t: 20, w: 900, h: 500 })),
-  );
+  await page.evaluate(() => localStorage.setItem("pi.termGeom", JSON.stringify({ l: 10, t: 20, w: 900, h: 500 })));
   await page.evaluate(() => window.DialogGeom.migrateOldGeom());
   ok((await stored("term"))?.w === 900, "启动时把旧键搬进来");
   await page.evaluate(() => window.DialogGeom.resetAllWindowGeom());
-  ok(
-    (await page.evaluate(() => localStorage.getItem("pi.termGeom"))) === null,
-    "「还原所有窗口尺寸」连旧键一起删",
-  );
-  await page.evaluate(() =>
-    localStorage.setItem("pi.termGeom", JSON.stringify({ l: 10, t: 20, w: 900, h: 500 })),
-  );
+  ok((await page.evaluate(() => localStorage.getItem("pi.termGeom"))) === null, "「还原所有窗口尺寸」连旧键一起删");
+  await page.evaluate(() => localStorage.setItem("pi.termGeom", JSON.stringify({ l: 10, t: 20, w: 900, h: 500 })));
   await page.evaluate(() => window.DialogGeom.migrateOldGeom());
   ok((await stored("term")) === null, "搬过一次之后不再搬（旧键又冒出来也不理）");
   await page.evaluate(() => localStorage.removeItem("pi.dialogGeom.migrated"));

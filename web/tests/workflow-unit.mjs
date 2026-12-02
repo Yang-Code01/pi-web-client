@@ -31,18 +31,42 @@ const main = workflowById("matt-main");
 const ids = (workflow) => workflow.steps.map((step) => step.id);
 
 test("内置工作流与步骤顺序", () => {
-  assert.deepEqual(WORKFLOWS.map((w) => w.id), ["matt-main", "matt-quick", "matt-bug", "matt-arch"]);
-  assert.deepEqual(ids(main), ["grill", "prototype", "spec", "tickets", "implement", "implement-spec", "review", "ship"]);
+  assert.deepEqual(
+    WORKFLOWS.map((w) => w.id),
+    ["matt-main", "matt-quick", "matt-bug", "matt-arch"],
+  );
+  assert.deepEqual(ids(main), [
+    "grill",
+    "prototype",
+    "spec",
+    "tickets",
+    "implement",
+    "implement-spec",
+    "review",
+    "ship",
+  ]);
   assert.deepEqual(ids(workflowById("matt-quick")), ["grill", "implement", "review", "ship"]);
   assert.deepEqual(ids(workflowById("matt-bug")), ["diagnose", "tdd", "review", "ship"]);
-  assert.deepEqual(ids(workflowById("matt-arch")), ["scan", "design", "prototype", "spec", "tickets", "implement", "review", "ship"]);
+  assert.deepEqual(ids(workflowById("matt-arch")), [
+    "scan",
+    "design",
+    "prototype",
+    "spec",
+    "tickets",
+    "implement",
+    "review",
+    "ship",
+  ]);
   assert.equal(workflowById("nope").id, WORKFLOWS[0].id, "未知 id 回落第一套，页面不白屏");
   assert.equal(DEFAULT_WORKFLOW_ID, "matt-main");
 });
 
 test("分叉：默认走 next[0]，显式选择才换路", () => {
   assert.deepEqual(stepNextIds(main, main.steps[0]), ["prototype", "spec", "implement"]);
-  assert.deepEqual(workflowPath(main, undefined).map((s) => s.id), ["grill", "prototype", "spec", "tickets", "implement", "review", "ship"]);
+  assert.deepEqual(
+    workflowPath(main, undefined).map((s) => s.id),
+    ["grill", "prototype", "spec", "tickets", "implement", "review", "ship"],
+  );
   assert.deepEqual(
     workflowPath(main, { "matt-main": { grill: "implement" } }).map((s) => s.id),
     ["grill", "implement", "review", "ship"],
@@ -64,7 +88,10 @@ test("进度只算选中路径：直接实现是 4 步", () => {
   const choices = { "matt-main": { grill: "implement" } };
   const p = workflowProgress(main, new Map(), undefined, choices);
   assert.equal(p.total, 4);
-  assert.deepEqual(p.steps.map((r) => r.step.id), ["grill", "implement", "review", "ship"]);
+  assert.deepEqual(
+    p.steps.map((r) => r.step.id),
+    ["grill", "implement", "review", "ship"],
+  );
   assert.equal(p.current, 0);
 });
 
@@ -86,7 +113,11 @@ test("技能证据：显式 / 隐式 / 文本兜底，取最后一次时间", ()
     { kind: "assistant", text: "还要 /skill:prototype 再来一次", ts: 150 },
     { kind: "assistant", text: "没有技能", ts: 999 },
   ]);
-  assert.equal(evidence.get("grill-with-docs"), Date.parse("2026-11-30T05:00:00.000Z"), "会话条目的 ISO 时间要换算成毫秒");
+  assert.equal(
+    evidence.get("grill-with-docs"),
+    Date.parse("2026-11-30T05:00:00.000Z"),
+    "会话条目的 ISO 时间要换算成毫秒",
+  );
   assert.equal(evidence.get("to-spec"), 200);
   assert.equal(evidence.get("prototype"), 400, "文本兜底也取最新");
   assert.equal(evidence.size, 3);
@@ -181,7 +212,11 @@ test("parseWorkflowState：只收已知工作流 / 步骤 / 布尔", () => {
   assert.deepEqual(
     parseWorkflowState({
       selected: "matt-bug",
-      overrides: { "matt-bug": { diagnose: true, tdd: false }, "matt-main": { grill: "yes", nope: true }, unknown: { x: true } },
+      overrides: {
+        "matt-bug": { diagnose: true, tdd: false },
+        "matt-main": { grill: "yes", nope: true },
+        unknown: { x: true },
+      },
     }),
     {
       selected: "matt-bug",
@@ -225,7 +260,13 @@ test("合约开关：缺省关；只有 active 且页签可见才发 hint", () =
 
 test("证据合并：记下的与已加载的各取最后一次；分页没加载的不丢", () => {
   const seen = { "to-spec": 100, "grill-me": 50 };
-  const merged = mergeEvidence(seen, new Map([["grill-me", 40], ["to-tickets", 200]]));
+  const merged = mergeEvidence(
+    seen,
+    new Map([
+      ["grill-me", 40],
+      ["to-tickets", 200],
+    ]),
+  );
   assert.deepEqual(Object.fromEntries(merged), { "to-spec": 100, "grill-me": 50, "to-tickets": 200 });
   assert.equal(evidenceChanged(seen, merged), true);
   assert.equal(evidenceChanged(seen, mergeEvidence(seen, new Map([["to-spec", 90]]))), false, "更早的证据不触发回写");

@@ -14,7 +14,10 @@ import { api } from "./api.ts";
 export const MAX_EDIT_BYTES = 2 * 1024 * 1024;
 
 export interface FileEditorHost {
-  choose: (title: string, buttons: { id: string; label: string; primary?: boolean; danger?: boolean; }[]) => Promise<string>;
+  choose: (
+    title: string,
+    buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[],
+  ) => Promise<string>;
   openPreview: (path: string, sessionId?: string | null, replace?: boolean) => Promise<boolean>;
   readonly viewer: Viewer | null;
   warn: (text: string) => void;
@@ -217,7 +220,13 @@ export class FileEditor {
     const ta = v.body.querySelector<HTMLTextAreaElement>(".ed-ta");
     if (!ta || !v.info) return;
     try {
-      const r = await api.save(v.sessionId, { path: abs, text: ta.value, mtime: v.info.mtime, size: v.info.size, copy: true });
+      const r = await api.save(v.sessionId, {
+        path: abs,
+        text: ta.value,
+        mtime: v.info.mtime,
+        size: v.info.size,
+        copy: true,
+      });
       v.dirty = false;
       v.draft = null;
       v.conflict = null;

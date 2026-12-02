@@ -65,8 +65,20 @@ export class ShareSheet {
     if (!sessionId) return;
     const { body } = this.sheet("share", tr("分享会话（/share）"));
     body.append(
-      el("div", "settings-hint", tr("会把这个会话（当前分支）上传出这台电脑，然后给你一个查看链接。会话里可能有你的提示词、工具参数、命令输出、读过的文件内容，以及对话里出现过的凭据——先确认里面没有不该给别人看的东西。")),
-      el("div", "settings-hint", tr("去向和终端的 /share 一样：登录了 Radius 就传到 Radius（组织内可见），否则用 GitHub CLI 建一个私有 gist（要先 gh auth login）。设置里的 sessionShareDestination 可以强制其中一种。")),
+      el(
+        "div",
+        "settings-hint",
+        tr(
+          "会把这个会话（当前分支）上传出这台电脑，然后给你一个查看链接。会话里可能有你的提示词、工具参数、命令输出、读过的文件内容，以及对话里出现过的凭据——先确认里面没有不该给别人看的东西。",
+        ),
+      ),
+      el(
+        "div",
+        "settings-hint",
+        tr(
+          "去向和终端的 /share 一样：登录了 Radius 就传到 Radius（组织内可见），否则用 GitHub CLI 建一个私有 gist（要先 gh auth login）。设置里的 sessionShareDestination 可以强制其中一种。",
+        ),
+      ),
     );
     const go = el("button", "btn primary share-go", tr("确认上传并生成链接")) as HTMLButtonElement;
     go.onclick = () => {
@@ -84,7 +96,15 @@ export class ShareSheet {
     const sessionId = this.host.currentId;
     if (!sessionId) return;
     const { body } = this.sheet("bug", tr("给 pi 开发者报告 bug（/bug）"));
-    body.append(el("div", "settings-hint", tr("报告会发给 pi 的开发者（Earendil），不公开。里面有 pi 版本、操作系统、这个会话用的模型和 provider 配置（不含 API key）、设置（敏感字段已去掉），以及这个会话里 provider 报过的错。")));
+    body.append(
+      el(
+        "div",
+        "settings-hint",
+        tr(
+          "报告会发给 pi 的开发者（Earendil），不公开。里面有 pi 版本、操作系统、这个会话用的模型和 provider 配置（不含 API key）、设置（敏感字段已去掉），以及这个会话里 provider 报过的错。",
+        ),
+      ),
+    );
     const desc = el("textarea", "settings-json") as HTMLTextAreaElement;
     desc.style.minHeight = "110px";
     desc.placeholder = tr("出了什么问题？（可选）");
@@ -93,14 +113,25 @@ export class ShareSheet {
     const wrap = el("label", "ns-adv-flag");
     const include = el("input") as HTMLInputElement;
     include.type = "checkbox";
-    wrap.append(include, el("span", "", tr("附上这个会话的完整记录（你的消息、模型输出、工具调用和结果，包括读过的文件内容和命令输出）")));
+    wrap.append(
+      include,
+      el("span", "", tr("附上这个会话的完整记录（你的消息、模型输出、工具调用和结果，包括读过的文件内容和命令输出）")),
+    );
     body.append(wrap);
-    body.append(el("div", "settings-hint", tr("和终端相比少两样：不能让模型写摘要，报告里也不列出加载的扩展（网页这边拿不到运行中的会话对象）。")));
+    body.append(
+      el(
+        "div",
+        "settings-hint",
+        tr("和终端相比少两样：不能让模型写摘要，报告里也不列出加载的扩展（网页这边拿不到运行中的会话对象）。"),
+      ),
+    );
     const foot = el("div", "settings-foot");
     const send = (delivery: "upload" | "zip") => {
       for (const b of foot.querySelectorAll<HTMLButtonElement>("button")) b.disabled = true;
       this.flash(delivery === "upload" ? tr("上传中…") : tr("打包中…"));
-      this.host.act(() => this.host.send({ type: "bug", sessionId, hint: desc.value.trim(), includeSession: include.checked, delivery }));
+      this.host.act(() =>
+        this.host.send({ type: "bug", sessionId, hint: desc.value.trim(), includeSession: include.checked, delivery }),
+      );
     };
     const zip = el("button", "btn share-go", tr("导出 zip（自己看过再发）")) as HTMLButtonElement;
     zip.onclick = () => send("zip");
@@ -124,7 +155,16 @@ export class ShareSheet {
         }
         this.host.closeSheet();
         const via = msg.via === "radius" ? tr("Radius（组织内可见）") : tr("私有 GitHub gist");
-        this.host.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("已分享到{p1}：{p2}{p3}", { p1: via, p2: msg.url, p3: msg.gistUrl ? `（gist：${msg.gistUrl}）` : "" }), level: "info" });
+        this.host.chat.add({
+          id: `n:${Date.now()}`,
+          kind: "notice",
+          text: tr("已分享到{p1}：{p2}{p3}", {
+            p1: via,
+            p2: msg.url,
+            p3: msg.gistUrl ? `（gist：${msg.gistUrl}）` : "",
+          }),
+          level: "info",
+        });
         void navigator.clipboard?.writeText(String(msg.url)).catch(() => {});
         window.open(String(msg.url), "_blank", "noopener");
         break;
@@ -144,7 +184,10 @@ export class ShareSheet {
         this.host.chat.add({
           id: `n:${Date.now()}`,
           kind: "notice",
-          text: msg.delivery === "upload" ? tr("bug 报告已上传给 pi 开发者，报告 ID：{p1}", { p1: msg.id }) : tr("bug 报告已导出成 zip 并开始下载，报告 ID：{p1}", { p1: msg.id }),
+          text:
+            msg.delivery === "upload"
+              ? tr("bug 报告已上传给 pi 开发者，报告 ID：{p1}", { p1: msg.id })
+              : tr("bug 报告已导出成 zip 并开始下载，报告 ID：{p1}", { p1: msg.id }),
           level: "info",
         });
         break;

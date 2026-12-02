@@ -77,7 +77,7 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
     scrim.remove();
     // 原来的那颗还在就还给它；已经被重画掉了就问调用方要「现在那颗」，别把焦点丢给 body
     //（面板每秒重画，「思考中」那一行正是这种情况）。
-    const ret = back?.isConnected ? back : opts.restoreFocus?.() ?? null;
+    const ret = back?.isConnected ? back : (opts.restoreFocus?.() ?? null);
     ret?.focus();
     opts.onClose?.();
   };
@@ -86,7 +86,9 @@ export function openModalShell(opts: ModalShellOpts): ModalShell {
     if (ev.key === "Tab") {
       // 只留**当下真能按**的：摘掉的不算，`hidden` 的也不算 —— 窄屏那只抓手是 hidden 的，
       // 把焦点手动 `.focus()` 到一个看不见的控件上，键盘用户会觉得焦点停住了（复审第 3 条）。
-      const stops = opts.stops(grip).filter((node) => node.isConnected && !node.hidden && node.getClientRects().length > 0);
+      const stops = opts
+        .stops(grip)
+        .filter((node) => node.isConnected && !node.hidden && node.getClientRects().length > 0);
       if (!stops.length) return;
       ev.preventDefault();
       const at = stops.indexOf(document.activeElement as HTMLElement);

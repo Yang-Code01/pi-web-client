@@ -67,12 +67,42 @@ const SESSION = {
 };
 
 const MODELS = [
-  { id: "cn:kimi-k3-1", name: "Kimi-K3 · x1.62 · 1M", provider: "wb2api", contextWindow: 1_000_000, levels: ["off", "medium"] },
-  { id: "cn:kimi-k3.1-pro", name: "Kimi-K3.1-Pro · x0.97 · 1M", provider: "wb2api", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
-  { id: "cn:deepseek-v4.1-flash", name: "Deepseek-V4.1-Flash", provider: "wb2api", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
-  { id: "cn:glm-5.3", name: "GLM-5.3 · x0.69 · 1M", provider: "wb2api", contextWindow: 1_000_000, levels: ["off", "low", "high", "max"] },
+  {
+    id: "cn:kimi-k3-1",
+    name: "Kimi-K3 · x1.62 · 1M",
+    provider: "wb2api",
+    contextWindow: 1_000_000,
+    levels: ["off", "medium"],
+  },
+  {
+    id: "cn:kimi-k3.1-pro",
+    name: "Kimi-K3.1-Pro · x0.97 · 1M",
+    provider: "wb2api",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
+  {
+    id: "cn:deepseek-v4.1-flash",
+    name: "Deepseek-V4.1-Flash",
+    provider: "wb2api",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
+  {
+    id: "cn:glm-5.3",
+    name: "GLM-5.3 · x0.69 · 1M",
+    provider: "wb2api",
+    contextWindow: 1_000_000,
+    levels: ["off", "low", "high", "max"],
+  },
   { id: "cn:hy4flash", name: "hy4flash", provider: "wb2api", contextWindow: 960_000, levels: ["off", "high"] },
-  { id: "or:claude-sonnet-4.6", name: "Claude Sonnet 4.6", provider: "openrouter", contextWindow: 200_000, levels: ["off", "low", "medium", "high", "xhigh", "max"] },
+  {
+    id: "or:claude-sonnet-4.6",
+    name: "Claude Sonnet 4.6",
+    provider: "openrouter",
+    contextWindow: 200_000,
+    levels: ["off", "low", "medium", "high", "xhigh", "max"],
+  },
   { id: "or:gpt-5.2", name: "GPT-5.2", provider: "openrouter", contextWindow: 400_000, levels: ["off", "low", "high"] },
   { id: "lm:qwen3-coder-30b", name: "Qwen3 Coder 30B", provider: "lmstudio", contextWindow: 128_000, levels: [] },
 ];
@@ -83,7 +113,14 @@ const STATS = {
   type: "stats",
   sessionId: SESSION.id,
   policy: {
-    policy: { compactPercent: 70, compactFrom: "default", compactOn: true, handoffOn: false, handoffFrom: "default", handoffPercent: null },
+    policy: {
+      compactPercent: 70,
+      compactFrom: "default",
+      compactOn: true,
+      handoffOn: false,
+      handoffFrom: "default",
+      handoffPercent: null,
+    },
     window: 1_000_000,
     used: 12_000,
     compact: { line: 700_000, percent: 70, clamped: false },
@@ -95,12 +132,23 @@ const STATS = {
 const seen = { setModel: [], setThinking: [], prompt: [] };
 let sock = null;
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/__owned") {
@@ -110,7 +158,17 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   let rel = url.pathname.replace(/^\//, "");
   if (url.pathname === "/") rel = "index.html";
@@ -175,7 +233,15 @@ wss.on("connection", (ws) => {
   });
   const hello = () => ({
     type: "hello",
-    me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+    me: {
+      version: "probe",
+      pi: "probe",
+      public: false,
+      tunnel: TUNNEL,
+      pushKey: null,
+      pushCount: 0,
+      sessionsRoot: "probe",
+    },
     sessions: [SESSION],
     manage: { pin: [], order: [], archived: [] },
     trash: [],
@@ -215,36 +281,57 @@ try {
 
   const composer = page.locator(".composer");
   const sheet = page.locator(".st-console.model-sheet");
-  const chipText = () => page.locator(".model-chip").innerText().then((t) => t.replace(/\s+/g, " ").trim());
+  const chipText = () =>
+    page
+      .locator(".model-chip")
+      .innerText()
+      .then((t) => t.replace(/\s+/g, " ").trim());
   const footHidden = () => page.evaluate(() => document.querySelector(".model-sheet .pm-foot-actions")?.hidden ?? null);
 
   await until(async () => (await composer.count()) === 1, 8000, "composer");
   await until(async () => (await chipText()).includes("Kimi-K3"), 8000, "chip 报出模型");
 
   check("chip 有模型名与档位", /Kimi-K3/.test(await chipText()) && /max/.test(await chipText()), await chipText());
-  check("chip 有上下文用量", /12K\/1M/.test(await chipText()), `${await chipText()} · 帧 ${JSON.stringify(await page.evaluate(() => (window.__frames || []).slice(0, 12)))}`);
+  check(
+    "chip 有上下文用量",
+    /12K\/1M/.test(await chipText()),
+    `${await chipText()} · 帧 ${JSON.stringify(await page.evaluate(() => (window.__frames || []).slice(0, 12)))}`,
+  );
   check("空闲时 chip 不显示 tok/s", !/tok\/s/.test(await chipText()), await chipText());
   await page.locator(".model-chip").screenshot({ path: path.join(OUT, "chip.png") });
 
   await page.locator(".model-chip").click();
   await until(async () => (await sheet.count()) === 1, 4000, "弹窗打开");
   const navs = await page.locator(".model-sheet .st-nav__item").allInnerTexts();
-  check("左栏三页", navs.length === 3 && /当前使用/.test(navs[0]) && /全部模型/.test(navs[1]) && /本会话/.test(navs[2]), navs.join(" / ").replace(/\n/g, " "));
+  check(
+    "左栏三页",
+    navs.length === 3 && /当前使用/.test(navs[0]) && /全部模型/.test(navs[1]) && /本会话/.test(navs[2]),
+    navs.join(" / ").replace(/\n/g, " "),
+  );
   check("没改东西时底栏没有按钮", (await footHidden()) === true);
   await page.screenshot({ path: path.join(OUT, "now.png") });
 
   await page.locator(".model-sheet .st-nav__item", { hasText: "全部模型" }).first().click();
   await sleep(200);
-  const rowsBefore = await page.locator(".model-sheet .pm-row").evaluateAll((els) => els.map((e) => e.dataset?.id ?? ""));
+  const rowsBefore = await page
+    .locator(".model-sheet .pm-row")
+    .evaluateAll((els) => els.map((e) => e.dataset?.id ?? ""));
   check("默认只展开当前来源（5 行）", rowsBefore.length === 5);
 
   // 多来源：每个来源一组，组头能折叠；当前模型所在组默认开，其余默认折（跟目录选择器共用 pi.modelGroups.open）。
-  const groupHeads = await page.locator(".model-sheet .pm-group").evaluateAll((els) =>
-    els.map((e) => `${e.getAttribute("aria-expanded") === "true" ? "open" : "folded"}:${e.innerText.replace(/\s+/g, " ")}`),
-  );
+  const groupHeads = await page
+    .locator(".model-sheet .pm-group")
+    .evaluateAll((els) =>
+      els.map(
+        (e) => `${e.getAttribute("aria-expanded") === "true" ? "open" : "folded"}:${e.innerText.replace(/\s+/g, " ")}`,
+      ),
+    );
   check(
     "按来源分组、当前来源展开、其余折叠",
-    groupHeads.length === 3 && /^open:.*wb2api 5 个/.test(groupHeads[0]) && /^folded:.*openrouter 2 个/.test(groupHeads[1]) && /^folded:.*lmstudio 1 个/.test(groupHeads[2]),
+    groupHeads.length === 3 &&
+      /^open:.*wb2api 5 个/.test(groupHeads[0]) &&
+      /^folded:.*openrouter 2 个/.test(groupHeads[1]) &&
+      /^folded:.*lmstudio 1 个/.test(groupHeads[2]),
     groupHeads.join(" | "),
   );
   await page.screenshot({ path: path.join(OUT, "groups.png") });
@@ -266,12 +353,17 @@ try {
   const gptHeads = await page.locator(".model-sheet .pm-group").allInnerTexts();
   check(
     "搜索时折叠组自动展开、组头报命中数",
-    (await page.locator(".model-sheet .pm-row").count()) === 1 && gptHeads.length === 1 && /1 \/ 2 个/.test(gptHeads[0].replace(/\s+/g, " ")),
+    (await page.locator(".model-sheet .pm-row").count()) === 1 &&
+      gptHeads.length === 1 &&
+      /1 \/ 2 个/.test(gptHeads[0].replace(/\s+/g, " ")),
     gptHeads.join(" | ").replace(/\n/g, " "),
   );
   await page.fill(".model-sheet .pm-search__input", "");
   await sleep(200);
-  check("当前模型标着「使用中」", /使用中/.test(await page.locator(".model-sheet .pm-row.on .settings-name").first().innerText()));
+  check(
+    "当前模型标着「使用中」",
+    /使用中/.test(await page.locator(".model-sheet .pm-row.on .settings-name").first().innerText()),
+  );
   // 这一页就能选档位：草稿模型是 Kimi-K3，它的档位只有 off / medium
   const segsHere = await page.locator(".model-sheet .pm-lvbar .st-seg__btn").allInnerTexts();
   check("全部模型页也有思考档位（跟着草稿模型）", segsHere.join("/") === "off/medium", segsHere.join("/"));
@@ -286,9 +378,18 @@ try {
   // BUG 修掉后：点一行只是选中，不能把它提到最上面（否则鼠标底下的列表整体换位）
   await page.locator(".model-sheet .pm-row", { hasText: "GLM-5.3" }).first().click();
   await sleep(250);
-  const rowsAfter = await page.locator(".model-sheet .pm-row").evaluateAll((els) => els.map((e) => e.dataset?.id ?? ""));
-  check("点一行不会把它提到最上面", rowsAfter.join() === rowsBefore.join(), `${rowsBefore.join()} → ${rowsAfter.join()}`);
-  check("点一行后档位跟着换成那模型的", (await page.locator(".model-sheet .pm-lvbar .st-seg__btn").allInnerTexts()).join("/") === "off/low/high/max");
+  const rowsAfter = await page
+    .locator(".model-sheet .pm-row")
+    .evaluateAll((els) => els.map((e) => e.dataset?.id ?? ""));
+  check(
+    "点一行不会把它提到最上面",
+    rowsAfter.join() === rowsBefore.join(),
+    `${rowsBefore.join()} → ${rowsAfter.join()}`,
+  );
+  check(
+    "点一行后档位跟着换成那模型的",
+    (await page.locator(".model-sheet .pm-lvbar .st-seg__btn").allInnerTexts()).join("/") === "off/low/high/max",
+  );
 
   // 模型多的时候列表要滚很久：档位条必须钉在滚动区外，滚到底也能直接改（用户报的第二个问题）。
   // 先把所有来源展开，否则 5 行不够高、根本滚动不了。
@@ -315,13 +416,21 @@ try {
       segs: [...document.querySelectorAll(".model-sheet .pm-lvbar .st-seg__btn")].length,
     };
   });
-  check("滚到底部时档位条仍在视口内", barAtBottom.scrolled && barAtBottom.visible && barAtBottom.segs === 4, JSON.stringify(barAtBottom));
+  check(
+    "滚到底部时档位条仍在视口内",
+    barAtBottom.scrolled && barAtBottom.visible && barAtBottom.segs === 4,
+    JSON.stringify(barAtBottom),
+  );
   await page.screenshot({ path: path.join(OUT, "scrolled.png") });
   await page.setViewportSize({ width: 1440, height: 900 });
   await sleep(300);
   await page.locator(".model-sheet .pm-lvbar .st-seg__btn", { hasText: "low" }).click();
   await sleep(250);
-  check("同一页改档位也进草稿", /思考/.test(await page.locator(".model-sheet .st-foot__hint").innerText()), await page.locator(".model-sheet .st-foot__hint").innerText());
+  check(
+    "同一页改档位也进草稿",
+    /思考/.test(await page.locator(".model-sheet .st-foot__hint").innerText()),
+    await page.locator(".model-sheet .st-foot__hint").innerText(),
+  );
 
   // 目标模型没有当前档位（low 不在 off/medium 里）时落它的**最高档**，不是 off——落到 off 等于默默把思考关了。
   await page.locator(".model-sheet .pm-row", { hasText: "Kimi-K3" }).first().click();
@@ -333,7 +442,11 @@ try {
   await page.locator(".model-sheet .pm-row", { hasText: "Kimi-K3.1-Pro" }).first().click();
   await sleep(250);
   const headDirty = await page.locator(".model-sheet .st-head").innerText();
-  check("头部换成草稿模型并标未保存", /Kimi-K3\.1-Pro/.test(headDirty) && /未保存/.test(headDirty), headDirty.replace(/\n/g, " | "));
+  check(
+    "头部换成草稿模型并标未保存",
+    /Kimi-K3\.1-Pro/.test(headDirty) && /未保存/.test(headDirty),
+    headDirty.replace(/\n/g, " | "),
+  );
   check("改了才出现取消 / 确认", (await footHidden()) === false);
   check("还没发出去：setModel 0 条", seen.setModel.length === 0);
   const hint = await page.locator(".model-sheet .st-foot__hint").innerText();
@@ -366,7 +479,11 @@ try {
   await sleep(200);
   await page.locator(".model-sheet .pm-foot-actions .btn.primary").click();
   await until(async () => seen.setModel.length === 1, 4000, "setModel");
-  check("确认发 setModel（带 provider / modelId / level）", seen.setModel[0].modelId === "cn:kimi-k3.1-pro" && seen.setModel[0].provider === "wb2api", JSON.stringify(seen.setModel[0]));
+  check(
+    "确认发 setModel（带 provider / modelId / level）",
+    seen.setModel[0].modelId === "cn:kimi-k3.1-pro" && seen.setModel[0].provider === "wb2api",
+    JSON.stringify(seen.setModel[0]),
+  );
   await sleep(400); // 弹窗是带着退场动画关的，节点不是当场就没了
   check("确认后弹窗关掉", (await sheet.count()) === 0);
   check("这次没有 setThinking", seen.setThinking.length === 0);
@@ -380,7 +497,11 @@ try {
   await sleep(200);
   await page.locator(".model-sheet .pm-foot-actions .btn.primary").click();
   await until(async () => seen.setThinking.length === 1, 4000, "setThinking");
-  check("只改档位 → setThinking 一条，setModel 仍是一条", seen.setThinking.length === 1 && seen.setModel.length === 1, JSON.stringify(seen.setThinking));
+  check(
+    "只改档位 → setThinking 一条，setModel 仍是一条",
+    seen.setThinking.length === 1 && seen.setModel.length === 1,
+    JSON.stringify(seen.setThinking),
+  );
 
   // 1440 宽：输入框那一行只有 ~524px，上下文数字挤不下→让位；但整行仍得是一行（1280 时连一排按钮都放不下，
   // 那里本来就换行，不归本改动负责）。
@@ -401,7 +522,11 @@ try {
   });
   check("窄容器丢掉上下文数字", narrow.ctxShown === false, JSON.stringify(narrow));
   check("窄容器整行仍是一行", narrow.toolsH <= 40, `hint-tools 高 ${narrow.toolsH}px`);
-  check("窄容器 chip 仍报模型与档位", /Kimi-K3\.1-Pro/.test(narrow.chipText) && /off/.test(narrow.chipText), JSON.stringify(narrow));
+  check(
+    "窄容器 chip 仍报模型与档位",
+    /Kimi-K3\.1-Pro/.test(narrow.chipText) && /off/.test(narrow.chipText),
+    JSON.stringify(narrow),
+  );
   await page.locator(".model-chip").screenshot({ path: path.join(OUT, "chip-narrow.png") });
 
   // 宽到一行放得下时，倍率（目录塞在名字里的 x0.97）才露出来：窄窗先让它让位，再让上下文数字。

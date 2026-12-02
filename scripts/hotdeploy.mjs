@@ -17,7 +17,22 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_DIRECT_TIMEOUT_SLOW_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, orderCandidates, readRoute, resolveProxyCandidates, ssh443InsteadOf, stashPush, stashRestore, writeRoute } from "./hotdeploy-git.mjs";
+import {
+  FETCH_ATTEMPTS,
+  FETCH_DIRECT_TIMEOUT_MS,
+  FETCH_DIRECT_TIMEOUT_SLOW_MS,
+  FETCH_PROXY_TIMEOUT_MS,
+  FETCH_RETRY_DELAY_MS,
+  FETCH_SSH_TIMEOUT_MS,
+  FETCH_TOTAL_BUDGET_MS,
+  orderCandidates,
+  readRoute,
+  resolveProxyCandidates,
+  ssh443InsteadOf,
+  stashPush,
+  stashRestore,
+  writeRoute,
+} from "./hotdeploy-git.mjs";
 import { PACKAGES, buildSha, changedPackages, noChangeHit } from "./hotdeploy-plan.mjs";
 import { bridgeEntry, isShellEntry } from "./bridge-entry.mjs";
 import { psQuote, windowHostOf, windowScript } from "./hotdeploy-window.mjs";
@@ -132,7 +147,16 @@ function git(args, env, opts = {}) {
 /** 真直连：去掉进程里的代理变量，并显式清空 git 的 http.proxy；否则残留的 HTTPS_PROXY 仍会被 libcurl 使用。 */
 function proxyFreeEnv() {
   const env = { ...process.env };
-  for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "GIT_PROXY_COMMAND"]) delete env[key];
+  for (const key of [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "GIT_PROXY_COMMAND",
+  ])
+    delete env[key];
   // worker 没有控制台：谁要凭据就会卡到超时，直接让它失败。
   env.GIT_TERMINAL_PROMPT = "0";
   return env;
@@ -153,7 +177,9 @@ function sshEnv() {
 /** `spawnSync` 超时时 stderr 是空的，只剩 `error.code` —— 不翻译的话用户只看到一句 spawnSync git ETIMEDOUT。 */
 function gitReason(result, timeoutMs = 0) {
   if (result?.error?.code === "ETIMEDOUT") return `超过 ${Math.round(timeoutMs / 1000)}s 没连上`;
-  return String(result.stderr || result.stdout || result.error?.message || "无输出").trim().slice(0, 300);
+  return String(result.stderr || result.stdout || result.error?.message || "无输出")
+    .trim()
+    .slice(0, 300);
 }
 
 /**
@@ -161,8 +187,15 @@ function gitReason(result, timeoutMs = 0) {
  * 「要不要暂存」与「暂存干净了没有」都必须按同一口径判断，否则一个未跟踪文件就让 --stash 稳定失败。
  */
 function changedFiles({ untracked = true } = {}) {
-  const dirty = String(git(["status", "--porcelain", `--untracked-files=${untracked ? "normal" : "no"}`]).stdout ?? "").trim();
-  return dirty ? dirty.split(/\r?\n/).map((l) => l.slice(3).trim()).filter(Boolean) : [];
+  const dirty = String(
+    git(["status", "--porcelain", `--untracked-files=${untracked ? "normal" : "no"}`]).stdout ?? "",
+  ).trim();
+  return dirty
+    ? dirty
+        .split(/\r?\n/)
+        .map((l) => l.slice(3).trim())
+        .filter(Boolean)
+    : [];
 }
 
 function changedLabel(files) {
@@ -179,17 +212,31 @@ function alive(pid) {
       return false;
     }
   }
-  const r = sh("powershell", ["-NoProfile", "-Command", `if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`]);
+  const r = sh("powershell", [
+    "-NoProfile",
+    "-Command",
+    `if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }`,
+  ]);
   return String(r.stdout || "").trim() === "yes";
 }
 
 function childrenOf(pid) {
   if (!WIN) {
     const r = sh("bash", ["-lc", `pgrep -P ${pid} 2>/dev/null || true`]);
-    return String(r.stdout || "").split(/\s+/).map(Number).filter((n) => n > 0);
+    return String(r.stdout || "")
+      .split(/\s+/)
+      .map(Number)
+      .filter((n) => n > 0);
   }
-  const r = sh("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | % { $_.ProcessId }`]);
-  return String(r.stdout || "").split(/\s+/).map(Number).filter((n) => n > 0);
+  const r = sh("powershell", [
+    "-NoProfile",
+    "-Command",
+    `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | % { $_.ProcessId }`,
+  ]);
+  return String(r.stdout || "")
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => n > 0);
 }
 
 function looksLikeBridge(pid) {
@@ -200,7 +247,10 @@ function looksLikeBridge(pid) {
       "-Command",
       `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction SilentlyContinue).CommandLine`,
     ]);
-    return String(r.stdout || "").split(String.fromCharCode(92)).join("/").includes("bridge/dist/index.js");
+    return String(r.stdout || "")
+      .split(String.fromCharCode(92))
+      .join("/")
+      .includes("bridge/dist/index.js");
   }
   const r = sh("bash", ["-lc", `ps -p ${pid} -o command= 2>/dev/null || true`]);
   return /bridge\/dist\/index\.js/.test(String(r.stdout || ""));
@@ -277,14 +327,30 @@ function startBridge() {
   const entry = bridgeEntry(REPO);
   // PowerShell 5.1 认反斜杠；非 Windows 直接跑 node，用原生路径即可。
   const scriptEntry = WIN ? entry.split("/").join("\\") : entry;
-  fs.writeFileSync(WINDOW_SCRIPT, windowScript({ repo: REPO, port: PORT, node: process.execPath, live: LIVE, relaunch: RELAUNCH, entry: scriptEntry }));
+  fs.writeFileSync(
+    WINDOW_SCRIPT,
+    windowScript({
+      repo: REPO,
+      port: PORT,
+      node: process.execPath,
+      live: LIVE,
+      relaunch: RELAUNCH,
+      entry: scriptEntry,
+    }),
+  );
   if (WIN) {
     const r = sh("powershell", [
       "-NoProfile",
       "-Command",
       `Start-Process powershell -ArgumentList ${psQuote(`-NoProfile -ExecutionPolicy Bypass -File "${WINDOW_SCRIPT}"`)} -WorkingDirectory ${psQuote(REPO)}`,
     ]);
-    if (r.status !== 0) log("Start-Process 失败：", String(r.stderr || "").trim().slice(0, 400));
+    if (r.status !== 0)
+      log(
+        "Start-Process 失败：",
+        String(r.stderr || "")
+          .trim()
+          .slice(0, 400),
+      );
     return;
   }
   const out = fs.openSync(LIVE, "a");
@@ -399,11 +465,9 @@ function fetchProxyOnce(proxy, budget) {
 
 /** 换传输：SSH over 443，不接受任何代理变量（D377）。 */
 function fetchSshOnce(insteadOf, budget) {
-  const result = git(
-    ["-c", insteadOf, "-c", "http.proxy=", "fetch", "--prune", "--quiet", "origin"],
-    sshEnv(),
-    { timeout: budget(FETCH_SSH_TIMEOUT_MS) },
-  );
+  const result = git(["-c", insteadOf, "-c", "http.proxy=", "fetch", "--prune", "--quiet", "origin"], sshEnv(), {
+    timeout: budget(FETCH_SSH_TIMEOUT_MS),
+  });
   return result.status === 0 ? { ok: true } : { reason: gitReason(result, FETCH_SSH_TIMEOUT_MS) };
 }
 
@@ -436,7 +500,11 @@ function fetchRound({ nth, steps, insteadOf, left, budget, limit, failures }) {
         return step;
       }
       failures.push(`ssh.github.com:443${nth}：${viaSsh.reason}`);
-      log("git fetch 走 SSH 443 失败", viaSsh.reason, /publickey/i.test(viaSsh.reason) ? "（这台机器的 SSH key 没登记到 GitHub，这条路要先加 key）" : "");
+      log(
+        "git fetch 走 SSH 443 失败",
+        viaSsh.reason,
+        /publickey/i.test(viaSsh.reason) ? "（这台机器的 SSH key 没登记到 GitHub，这条路要先加 key）" : "",
+      );
     }
   }
   return null;
@@ -544,7 +612,10 @@ function planFor(target) {
   if (git(["merge-base", "--is-ancestor", base, target]).status !== 0) return full(`在跑的 ${base} 不是目标的祖先`);
   const r = git(["diff", "--name-only", base, target]);
   if (r.status !== 0) return full(`拿不到 ${base}..${target.slice(0, 7)} 的改动清单`);
-  const files = String(r.stdout ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const files = String(r.stdout ?? "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   return changedPackages(files);
 }
 
@@ -578,7 +649,8 @@ function previousStash() {
 
 async function main() {
   if (!BRANCH) fail(0, "bad-args", null, "没有 --branch：热部署必须指定一条分支");
-  if (!fs.existsSync(path.join(REPO, "bridge", "package.json"))) fail(0, "bad-repo", null, `${REPO} 不像 pi-web-client（缺 bridge/package.json）`);
+  if (!fs.existsSync(path.join(REPO, "bridge", "package.json")))
+    fail(0, "bad-repo", null, `${REPO} 不像 pi-web-client（缺 bridge/package.json）`);
   if (lockFresh()) fail(0, "busy", null, "另一个热部署正在跑（lock 还新鲜）");
   try {
     fs.rmSync(LOCK, { force: true });
@@ -602,13 +674,19 @@ async function main() {
       fail(0, "dirty", null, `主检出有未提交的改动（${list}），先提交或还原再来`);
     }
     if (cur === "HEAD" || cur !== BRANCH) {
-      fail(0, "stash-branch", null, `暂存只能用在当前分支上：现在在 ${cur === "HEAD" ? "(detached)" : cur}，目标是 ${BRANCH}`);
+      fail(
+        0,
+        "stash-branch",
+        null,
+        `暂存只能用在当前分支上：现在在 ${cur === "HEAD" ? "(detached)" : cur}，目标是 ${BRANCH}`,
+      );
     }
   }
 
   const fetched = fetchOrigin();
   if (!fetched.ok) fail(0, "fetch-failed", null, `git fetch 失败：${String(fetched.err || "")}`);
-  const has = localBranch(BRANCH) || git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).status === 0;
+  const has =
+    localBranch(BRANCH) || git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).status === 0;
   if (!has) fail(0, "no-branch", null, `本地和 origin 都没有这条分支：${BRANCH}`);
   log("fetch ok");
 
@@ -663,18 +741,42 @@ async function main() {
   if (localBranch(BRANCH)) {
     if (cur !== BRANCH) {
       const sw = git(["switch", BRANCH]);
-      if (sw.status !== 0) failAfterStash(1, "switch-failed", sw.status, `git switch ${BRANCH} 失败：${String(sw.stderr || "").trim().slice(0, 600)}`);
+      if (sw.status !== 0)
+        failAfterStash(
+          1,
+          "switch-failed",
+          sw.status,
+          `git switch ${BRANCH} 失败：${String(sw.stderr || "")
+            .trim()
+            .slice(0, 600)}`,
+        );
     }
     const behind = git(["rev-list", "--count", `HEAD..origin/${BRANCH}`]);
     const n = Number(String(behind.stdout ?? "").trim() || 0);
     if (n > 0) {
       log(`落后 origin/${BRANCH} ${n} 个提交，ff-only 跟上`);
       const mg = git(["merge", "--ff-only", `origin/${BRANCH}`]);
-      if (mg.status !== 0) failAfterStash(1, "merge-failed", mg.status, `合不上 origin/${BRANCH}：${String(mg.stderr || "").trim().slice(0, 600)}`);
+      if (mg.status !== 0)
+        failAfterStash(
+          1,
+          "merge-failed",
+          mg.status,
+          `合不上 origin/${BRANCH}：${String(mg.stderr || "")
+            .trim()
+            .slice(0, 600)}`,
+        );
     }
   } else {
     const sw = git(["switch", "-c", BRANCH, "--track", `origin/${BRANCH}`]);
-    if (sw.status !== 0) failAfterStash(1, "switch-failed", sw.status, `git switch -c ${BRANCH} 失败：${String(sw.stderr || "").trim().slice(0, 600)}`);
+    if (sw.status !== 0)
+      failAfterStash(
+        1,
+        "switch-failed",
+        sw.status,
+        `git switch -c ${BRANCH} 失败：${String(sw.stderr || "")
+          .trim()
+          .slice(0, 600)}`,
+      );
   }
   state.toSha = shortHead();
   writeState({});
@@ -769,7 +871,12 @@ async function main() {
   }
   if (!last) fail(5, "start-failed", null, `45 秒内 ${PORT} 上没有响应；看新开的那扇窗口，或到 ${LOG} 看输出`);
   if (state.buildId && String(last.buildId ?? "") !== state.buildId) {
-    fail(5, "stale-health", null, `端口回话的是旧进程（${last.buildId}），新构建 ${state.buildId} 没起来；多半是没抢到端口`);
+    fail(
+      5,
+      "stale-health",
+      null,
+      `端口回话的是旧进程（${last.buildId}），新构建 ${state.buildId} 没起来；多半是没抢到端口`,
+    );
   }
   newPid = Number.isInteger(last.pid) ? last.pid : null;
   log(`healthz ok ${last.buildId} pid ${newPid ?? "-"}`);

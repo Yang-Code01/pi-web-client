@@ -50,27 +50,69 @@ const ANSWER = "好，我把这一处改完再跑一遍验证。\n\n- 先读入�
 const items = (n) => {
   const out = [];
   for (let i = 0; i < n; i++) {
-    out.push({ id: `u${i}`, kind: "user", text: `第 ${i + 1} 轮：继续。`, images: [], ts: new Date(Date.now() - (n - i) * 60000).toISOString() });
-    out.push({ id: `a${i}`, kind: "assistant", text: ANSWER, thinking: "", model: "probe", ts: new Date(Date.now() - (n - i) * 59000).toISOString() });
+    out.push({
+      id: `u${i}`,
+      kind: "user",
+      text: `第 ${i + 1} 轮：继续。`,
+      images: [],
+      ts: new Date(Date.now() - (n - i) * 60000).toISOString(),
+    });
+    out.push({
+      id: `a${i}`,
+      kind: "assistant",
+      text: ANSWER,
+      thinking: "",
+      model: "probe",
+      ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
+    });
   }
   return out;
 };
 
 const CWD = path.join(REPO, ".scratch/probe-work/alpha");
 const base = (id, name, n) => ({
-  id, name, cwd: CWD, file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items: items(n),
+  id,
+  name,
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: items(n),
 });
 const A = base("probe-a", "考试模块", 2);
 const B = base("probe-b", "pi-web-client", 2);
 const C = base("probe-c", "文档站", 1);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["probe-a", "probe-b", "probe-c"], order: [], archived: [] };
 const strip = ({ items: _drop, ...rest }) => rest;
 
 const frames = [];
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -79,12 +121,17 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
-  if (url.pathname === "/api/git") return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/git")
+    return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -116,7 +163,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = [A, B, C].find((x) => x.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: strip(s), items: s.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: strip(s),
+          items: s.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "manage" || msg.type === "rename") {
@@ -129,7 +186,9 @@ wss.on("connection", (ws) => {
       }
       if (msg.action === "archive") {
         const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : [];
-        manage.archived = msg.on ? [...new Set([...manage.archived, ...ids])] : manage.archived.filter((id) => !ids.includes(id));
+        manage.archived = msg.on
+          ? [...new Set([...manage.archived, ...ids])]
+          : manage.archived.filter((id) => !ids.includes(id));
         for (const w of live) w.send(JSON.stringify({ type: "manage", manage }));
         return;
       }
@@ -137,13 +196,34 @@ wss.on("connection", (ws) => {
         const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : [];
         for (const w of live) {
           w.send(JSON.stringify({ type: "delete.result", removed: ids, skipped: [] }));
-          w.send(JSON.stringify({ type: "trash", items: ids.map((id) => ({ id, name: id, cwd: CWD, file: `x/${id}.jsonl`, deletedAt: Date.now(), size: 1024 })) }));
+          w.send(
+            JSON.stringify({
+              type: "trash",
+              items: ids.map((id) => ({
+                id,
+                name: id,
+                cwd: CWD,
+                file: `x/${id}.jsonl`,
+                deletedAt: Date.now(),
+                size: 1024,
+              })),
+            }),
+          );
         }
       }
       return;
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A), strip(B), strip(C)], manage, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [strip(A), strip(B), strip(C)],
+      manage,
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -195,7 +275,10 @@ try {
   assert(menu.rows.join(",") === "archive,rename,delete", `三个动作的顺序/数量不对：${menu.rows.join(",")}`);
   const chipBox = await rect(page, ".pin-chip");
   const menuBox = await rect(page, ".pin-menu");
-  assert(menuBox.top >= chipBox.bottom - 1, `气泡应在胶囊下方（chip bottom ${chipBox.bottom} vs menu top ${menuBox.top}）`);
+  assert(
+    menuBox.top >= chipBox.bottom - 1,
+    `气泡应在胶囊下方（chip bottom ${chipBox.bottom} vs menu top ${menuBox.top}）`,
+  );
   assert(menuBox.left >= 0 && menuBox.right <= 1280, `气泡不该出窗（left ${menuBox.left} right ${menuBox.right}）`);
   await page.screenshot({ path: `${OUT}/2-menu.png` });
 
@@ -212,7 +295,11 @@ try {
   await until(async () => (await count(page, ".pm-input")) === 1, 1000, "inline rename input");
   const editing = await page.evaluate(() => {
     const input = document.querySelector(".pm-input");
-    return { focused: document.activeElement === input, value: input?.value ?? "", menuRows: document.querySelectorAll(".pin-menu .pm-item").length };
+    return {
+      focused: document.activeElement === input,
+      value: input?.value ?? "",
+      menuRows: document.querySelectorAll(".pin-menu .pm-item").length,
+    };
   });
   assert(editing.focused, "重命名输入框应自动聚焦");
   assert(editing.value === "考试模块", `输入框预填当前名字，实际「${editing.value}」`);
@@ -227,7 +314,11 @@ try {
 
   /* ---------------------------------------------------------------- 4. 归档：淡出 + 收拢 */
   log("4) archive");
-  await until(async () => (await chipAt(page, 0).textContent())?.includes("改过的名字"), 2000, "chip to show the new name");
+  await until(
+    async () => (await chipAt(page, 0).textContent())?.includes("改过的名字"),
+    2000,
+    "chip to show the new name",
+  );
   await chipAt(page, 0).hover();
   await until(async () => (await count(page, ".pin-menu")) === 1, 1500, "pin menu for archive");
   await page.click('.pm-item[data-act="archive"]');
@@ -244,7 +335,15 @@ try {
   await until(async () => frames.some((f) => f.type === "manage" && f.action === "archive"), 2500, "archive frame");
   const arc = frames.find((f) => f.type === "manage" && f.action === "archive");
   assert(arc.ids.length === 1 && arc.ids[0] === "probe-a" && arc.on === true, `archive 帧不对：${JSON.stringify(arc)}`);
-  await until(async () => (await count(page, ".pin-chip.pin-new")) === 1 && !(await page.evaluate(() => [...document.querySelectorAll(".pin-name")].some((n) => n.textContent === "改过的名字"))), 3000, "archived chip to leave the strip");
+  await until(
+    async () =>
+      (await count(page, ".pin-chip.pin-new")) === 1 &&
+      !(await page.evaluate(() =>
+        [...document.querySelectorAll(".pin-name")].some((n) => n.textContent === "改过的名字"),
+      )),
+    3000,
+    "archived chip to leave the strip",
+  );
   const stripW = await page.evaluate(() => document.querySelector(".pin-strip")?.clientWidth ?? 0);
   assert(stripW > 600, `归档动画只能压扁那一颗胶囊：整条置顶条被挤成 ${stripW}px 了`);
   const note = await page.evaluate(() => document.querySelector(".pin-note")?.textContent ?? "");
@@ -274,7 +373,11 @@ try {
   await until(async () => frames.some((f) => f.type === "manage" && f.action === "delete"), 3000, "delete frame");
   const del = frames.find((f) => f.type === "manage" && f.action === "delete");
   assert(del.ids.length === 1 && del.ids[0] === "probe-b", `delete 帧不对：${JSON.stringify(del)}`);
-  await until(async () => (await page.evaluate(() => document.querySelector(".bin-btn .bin-count")?.textContent ?? "")) === "1", 2500, "bin count to become 1");
+  await until(
+    async () => (await page.evaluate(() => document.querySelector(".bin-btn .bin-count")?.textContent ?? "")) === "1",
+    2500,
+    "bin count to become 1",
+  );
   const hit = await page.evaluate(() => document.querySelector(".bin-btn")?.classList.contains("hit") ?? false);
   assert(hit, "落点应该闪一下（.bin-btn.hit）");
   await page.screenshot({ path: `${OUT}/7-landed.png` });

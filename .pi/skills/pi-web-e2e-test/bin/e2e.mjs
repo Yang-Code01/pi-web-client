@@ -17,21 +17,8 @@ import { pathToFileURL } from "node:url";
 import { recordSide } from "../lib/driver.mjs";
 import { finalizeRun } from "../lib/finalize.mjs";
 import { renderReport } from "../lib/report.mjs";
-import {
-  startEnv,
-  stopEnv,
-  listEnv,
-  PASSPHRASE,
-  normalizeBaseUrl,
-  findReusableEnv
-} from "../lib/env.mjs";
-import {
-  mainRoot,
-  gitInfo,
-  mergeBase,
-  createBeforeWorktree,
-  removeBeforeWorktree
-} from "../lib/worktree.mjs";
+import { startEnv, stopEnv, listEnv, PASSPHRASE, normalizeBaseUrl, findReusableEnv } from "../lib/env.mjs";
+import { mainRoot, gitInfo, mergeBase, createBeforeWorktree, removeBeforeWorktree } from "../lib/worktree.mjs";
 import { asciiSlug, safeFileStem, runStamp } from "../lib/slug.mjs";
 import { findFfmpeg, ffmpegInfo } from "../lib/ffmpeg.mjs";
 import { listTtsVoices } from "../lib/tts.mjs";
@@ -100,7 +87,7 @@ function usage() {
     "示例：",
     "  node .pi/skills/pi-web-e2e-test/bin/e2e.mjs bug \\",
     "    --case .scratch/e2e/demo/bug.mjs --meta .scratch/e2e/demo/meta.json",
-    ""
+    "",
   ].join("\n");
 }
 
@@ -130,7 +117,7 @@ function parseViewport(value) {
   if (!match) return { width: 1440, height: 900 };
   return {
     width: Math.max(320, Math.min(3840, Number(match[1]))),
-    height: Math.max(240, Math.min(2160, Number(match[2])))
+    height: Math.max(240, Math.min(2160, Number(match[2]))),
   };
 }
 
@@ -199,7 +186,7 @@ async function recordOne(options) {
     ttsOptions: {
       enabled: !args.noTts,
       voice: args.voice,
-      rate: args.ttsRate == null ? -1 : Number(args.ttsRate)
+      rate: args.ttsRate == null ? -1 : Number(args.ttsRate),
     },
     viewport: parseViewport(args.viewport),
     fps: Number(args.fps) || 25,
@@ -212,9 +199,9 @@ async function recordOne(options) {
           branch: env.branch || "",
           head: env.head || "",
           dirty: env.dirty ?? null,
-          reused: Boolean(env.reused)
+          reused: Boolean(env.reused),
         }
-      : null
+      : null,
   });
   log(`--- ${side} 录完：${raw.cases?.length || 0} 条用例，${Number(raw.durationRaw).toFixed(2)}s，ok=${raw.ok} ---`);
   return raw;
@@ -238,7 +225,7 @@ function writeErrorReport({ outDir, mode, meta, title, slug, repoDir, error, log
     caseFile: caseFile || "",
     meta: {
       ...meta,
-      summary: [meta.summary, `运行失败：${error.message}`].filter(Boolean).join("\n\n")
+      summary: [meta.summary, `运行失败：${error.message}`].filter(Boolean).join("\n\n"),
     },
     git: { before: null, after: safeGit(repoDir) },
     env: { before: null, after: null },
@@ -246,9 +233,9 @@ function writeErrorReport({ outDir, mode, meta, title, slug, repoDir, error, log
     cases: [],
     summary: {
       before: { total: 0, pass: 0, fail: 0, error: 0, missing: 0 },
-      after: { total: 0, pass: 0, fail: 0, error: 0, missing: 0 }
+      after: { total: 0, pass: 0, fail: 0, error: 0, missing: 0 },
     },
-    error: error.message
+    error: error.message,
   };
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "spec.json"), `${JSON.stringify(spec, null, 2)}\n`);
@@ -267,7 +254,7 @@ async function runBug(args, context) {
     name,
     build: args.build,
     fresh: args.fresh,
-    log
+    log,
   });
   try {
     await recordOne({
@@ -280,7 +267,7 @@ async function runBug(args, context) {
       meta,
       args,
       env,
-      log
+      log,
     });
   } finally {
     stopIfOwned(env, repoDir, args.keep, log);
@@ -293,7 +280,7 @@ async function runBug(args, context) {
     meta,
     command: context.command,
     caseFile: context.caseFileCopy,
-    log
+    log,
   });
   const html = renderReport({ spec, mode: "bug", title });
   const file = path.join(outDir, `${slug}bug.html`);
@@ -322,7 +309,7 @@ async function runChange(args, context) {
       value: null,
       name: `${envBase}-before`,
       build: args.build,
-      log
+      log,
     });
     await recordOne({
       side: "before",
@@ -334,7 +321,7 @@ async function runChange(args, context) {
       meta,
       args,
       env: beforeEnv,
-      log
+      log,
     });
   } finally {
     stopIfOwned(beforeEnv, beforeWorktree.dir, args.keep, log);
@@ -354,7 +341,7 @@ async function runChange(args, context) {
     name: `${envBase}-after`,
     build: args.build,
     fresh: args.fresh,
-    log
+    log,
   });
   try {
     await recordOne({
@@ -367,7 +354,7 @@ async function runChange(args, context) {
       meta,
       args,
       env: afterEnv,
-      log
+      log,
     });
   } finally {
     stopIfOwned(afterEnv, repoDir, args.keep, log);
@@ -380,16 +367,14 @@ async function runChange(args, context) {
     meta,
     command: context.command,
     caseFile: context.caseFileCopy,
-    log
+    log,
   });
   const html = renderReport({ spec, mode: "change", title });
   const file = path.join(outDir, `${slug}变更.html`);
   fs.writeFileSync(file, html);
   log(`变更报告：${file}`);
 
-  const failed = (spec.cases || []).some(
-    (item) => !item.after || item.after.status !== "pass"
-  );
+  const failed = (spec.cases || []).some((item) => !item.after || item.after.status !== "pass");
   if (failed || (spec.summary?.after?.total || 0) === 0) process.exitCode = 1;
   return { spec, report: file };
 }
@@ -487,8 +472,7 @@ async function main() {
   if (!fs.existsSync(caseFile)) throw new Error(`用例文件不存在：${caseFile}`);
   const meta = loadMeta(args.meta);
   const title = args.title || meta.title || (args.mode === "bug" ? "BUG 复现" : "变更验收");
-  const slug =
-    safeFileStem(args.slug || meta.slug || meta.title || title) || (args.mode === "bug" ? "bug" : "change");
+  const slug = safeFileStem(args.slug || meta.slug || meta.title || title) || (args.mode === "bug" ? "bug" : "change");
   const stamp = runStamp();
   const outBase = args.out
     ? path.resolve(args.out)
@@ -525,7 +509,7 @@ async function main() {
       caseFileCopy,
       command,
       log,
-      stamp
+      stamp,
     };
     const result = args.mode === "bug" ? await runBug(args, context) : await runChange(args, context);
     log(`完成：${result.report}`);

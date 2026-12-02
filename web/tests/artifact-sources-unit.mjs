@@ -57,7 +57,10 @@ test("顺序：最近写 / 打开的在最前，重复记一条会挪到最前",
   noteArtifact(m, "write", { path: "old.md" });
   noteArtifact(m, "open_preview", { path: "book.xlsx" });
   noteArtifact(m, "write", { path: "old.md" });
-  assert.deepEqual(artifactSources(m).map((it) => it.path), ["old.md", "book.xlsx"]);
+  assert.deepEqual(
+    artifactSources(m).map((it) => it.path),
+    ["old.md", "book.xlsx"],
+  );
 });
 
 test("toolPath：几种参数写法都认，非字符串 / 空白不算", () => {

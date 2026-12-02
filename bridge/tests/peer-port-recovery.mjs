@@ -91,7 +91,9 @@ const release = (srv) =>
     srv.closeAllConnections?.();
     srv.close(fin);
     t = setTimeout(() => {
-      srv.getConnections?.((e, n) => console.error(`  警告：5s 内 close() 没回调（getConnections=${e ? String(e) : n}）`));
+      srv.getConnections?.((e, n) =>
+        console.error(`  警告：5s 内 close() 没回调（getConnections=${e ? String(e) : n}）`),
+      );
       fin();
     }, 5000);
     t.unref?.();
@@ -156,7 +158,11 @@ async function startBridge({ name, probeMs, peerPort }) {
   };
 
   try {
-    await until(async () => (await fetch(`${base}/healthz`, { signal: AbortSignal.timeout(500) })).ok, 30000, "bridge up");
+    await until(
+      async () => (await fetch(`${base}/healthz`, { signal: AbortSignal.timeout(500) })).ok,
+      30000,
+      "bridge up",
+    );
   } catch (err) {
     await stop();
     throw new Error(`${err.message}\n${out.join("")}`);

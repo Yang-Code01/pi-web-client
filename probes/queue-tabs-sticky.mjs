@@ -50,7 +50,15 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 // 右栏要够长才谈得上滚动：二十张真的批准卡（`.exec-tabs` 下面是它们），不垫假 div ——
 // 整栏重画时垫进去的东西会被抹掉，连已经滚到的位置一起归零，探针会假红。
 const APPROVALS = Array.from({ length: 20 }, (_, i) => ({
@@ -60,15 +68,40 @@ const APPROVALS = Array.from({ length: 20 }, (_, i) => ({
   message: "这条只为把右栏撑长，好让页签条非贴顶不可。",
   createdAt: Date.now() - i * 1000,
 }));
-const SESSION = { id: "probe-tabs", name: "页签探针", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: APPROVALS.length, asks: 0, locked: false, preview: "量页签条贴顶" };
+const SESSION = {
+  id: "probe-tabs",
+  name: "页签探针",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: APPROVALS.length,
+  asks: 0,
+  locked: false,
+  preview: "量页签条贴顶",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -104,10 +137,29 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: APPROVALS, asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: [],
+          approvals: APPROVALS,
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SESSION],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -119,7 +171,11 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 const openQueueRail = async () => {
   const tab = page.locator('.tabs button[data-tab="queue"]');
   if (await page.evaluate(() => document.documentElement.dataset.compact === "true")) await tab.click();
-  await until(async () => (await page.locator('.pane[data-region="queue"] .exec-tabs-bar').count()) === 1, 8000, "tab bar");
+  await until(
+    async () => (await page.locator('.pane[data-region="queue"] .exec-tabs-bar').count()) === 1,
+    8000,
+    "tab bar",
+  );
   // 页签选择是记在 localStorage 里的：第 4 段点过「代码评审」，重载之后还停在那里（那边没有内容
   // 可滚）。撑长右栏的是「需要你」里的批准卡，所以下面两段先切回来。
   const needs = page.locator('.pane[data-region="queue"] .exec-tabs button[data-exec-tab="needs"]');
@@ -212,10 +268,19 @@ try {
   // ---------------------------------------------------------------- 1. 静止：看起来和以前一样
   const rest = await metrics();
   ok(rest.position === "sticky", `桌面三栏：页签条是 sticky（实际 ${rest.position}）`);
-  ok(Math.abs(rest.barTopFromPane) <= 1, `静止时玻璃条已经贴住栏顶，占掉的就是原来那 12px 内边距（差 ${rest.barTopFromPane.toFixed(1)}px）`);
-  ok(Math.abs(rest.grooveInsetLeft - 12) <= 1.5, `灰槽仍内缩 12px，静止观感没变（实际 ${rest.grooveInsetLeft.toFixed(1)}px）`);
+  ok(
+    Math.abs(rest.barTopFromPane) <= 1,
+    `静止时玻璃条已经贴住栏顶，占掉的就是原来那 12px 内边距（差 ${rest.barTopFromPane.toFixed(1)}px）`,
+  );
+  ok(
+    Math.abs(rest.grooveInsetLeft - 12) <= 1.5,
+    `灰槽仍内缩 12px，静止观感没变（实际 ${rest.grooveInsetLeft.toFixed(1)}px）`,
+  );
   ok(Math.abs(rest.barLeftFromPane) <= 1 && Math.abs(rest.barRightFromPane) <= 1, "玻璃条两侧贴住栏的内容盒（不留缝）");
-  ok(Math.abs(rest.barWidth - rest.paneInner) <= 1, `条宽 ${rest.barWidth.toFixed(1)} 正好等于栏的内容盒 ${rest.paneInner}（不多不少，不是靠溢出裁出来的）`);
+  ok(
+    Math.abs(rest.barWidth - rest.paneInner) <= 1,
+    `条宽 ${rest.barWidth.toFixed(1)} 正好等于栏的内容盒 ${rest.paneInner}（不多不少，不是靠溢出裁出来的）`,
+  );
 
   // ---------------------------------------------------------------- 2. 滚到底：条不动、内容从下面过
   const beforeScroll = await metrics();
@@ -249,15 +314,30 @@ try {
     const b = bar.getBoundingClientRect();
     const q = patch.getBoundingClientRect();
     const box = { x: b.left + 2, y: b.top + 2, width: 24, height: 8 };
-    return { box, barTop: b.top, barBottom: b.bottom, patchTop: q.top, patchBottom: q.bottom, scrollTop: pane.scrollTop, paneTop: pane.getBoundingClientRect().top, children: host.children.length };
+    return {
+      box,
+      barTop: b.top,
+      barBottom: b.bottom,
+      patchTop: q.top,
+      patchBottom: q.bottom,
+      scrollTop: pane.scrollTop,
+      paneTop: pane.getBoundingClientRect().top,
+      children: host.children.length,
+    };
   });
   // 采样点必须真的落在黑块上：不然「条后面什么都没有」也会量出亮色，这条断言就是恒真的。
   const covers = black.patchTop <= black.box.y && black.patchBottom >= black.box.y + black.box.height;
-  ok(covers, `黑块垫在采样点下面（块 ${black.patchTop.toFixed(0)}–${black.patchBottom.toFixed(0)}，采样 ${black.box.y.toFixed(0)}–${(black.box.y + black.box.height).toFixed(0)}）`);
+  ok(
+    covers,
+    `黑块垫在采样点下面（块 ${black.patchTop.toFixed(0)}–${black.patchBottom.toFixed(0)}，采样 ${black.box.y.toFixed(0)}–${(black.box.y + black.box.height).toFixed(0)}）`,
+  );
   await sleep(120);
   const under = await sampleRect(black.box);
   const brightness = (under[0] + under[1] + under[2]) / 3;
-  ok(brightness >= 170, `纯黑内容滚到条后面时条里仍是玻璃色 rgb(${under.join(",")})，内容透不出来（亮度 ${brightness.toFixed(0)}，透明的条会是 0）`);
+  ok(
+    brightness >= 170,
+    `纯黑内容滚到条后面时条里仍是玻璃色 rgb(${under.join(",")})，内容透不出来（亮度 ${brightness.toFixed(0)}，透明的条会是 0）`,
+  );
   await page.evaluate(() => document.querySelector(".probe-black")?.remove());
   // 0.5px 描边在 DPR 1 与 2 下 Chromium 都算成 1px（实测），不会变 0 —— 与 mac.css 全站的
   // `0.5px solid var(--mac-glass-line)` 发丝线同一个档，不为了 CI 改粗。
@@ -300,7 +380,11 @@ try {
   });
   await page.setViewportSize({ width: 390, height: 780 });
   await page.reload({ waitUntil: "networkidle" });
-  await until(async () => (await page.evaluate(() => document.documentElement.dataset.compact)) === "true", 8000, "compact shell");
+  await until(
+    async () => (await page.evaluate(() => document.documentElement.dataset.compact)) === "true",
+    8000,
+    "compact shell",
+  );
   await openQueueRail();
   await page.evaluate(() => {
     const pane = document.querySelector('.pane[data-region="queue"]');
@@ -308,7 +392,10 @@ try {
   });
   await sleep(120);
   const compact = await metrics();
-  ok(compact.position === "static" || compact.position === "relative", `窄版页签条不贴顶（position ${compact.position}）`);
+  ok(
+    compact.position === "static" || compact.position === "relative",
+    `窄版页签条不贴顶（position ${compact.position}）`,
+  );
   ok(compact.background === "rgba(0, 0, 0, 0)", `窄版不多出玻璃底（${compact.background}）`);
   ok(compact.barTopFromPane < -100, `窄版确实跟着内容滚走了（条顶离栏顶 ${compact.barTopFromPane.toFixed(0)}px）`);
   await page.locator('.pane[data-region="queue"]').screenshot({ path: path.join(OUT, "compact.png") });

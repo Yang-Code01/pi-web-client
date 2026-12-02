@@ -41,7 +41,14 @@ const until = async (fn, ms, what) => {
 const child = spawn(process.execPath, [BRIDGE], {
   cwd: REPO,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_AGENT_DIR: AGENT, PI_WEB_ROOT: DIST, PI_WEB_NO_EXT: "1" },
+  env: {
+    ...process.env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_AGENT_DIR: AGENT,
+    PI_WEB_ROOT: DIST,
+    PI_WEB_NO_EXT: "1",
+  },
 });
 child.stderr.on("data", () => {});
 process.on("exit", () => {
@@ -123,9 +130,16 @@ try {
   await openPanel();
   await until(async () => (await page.locator(".nc-row").count()) === 2, 4000, "列表回来");
   await sleep(300);
-  const onId = await page.locator(".nc-row.on").getAttribute("data-id").catch(() => null);
+  const onId = await page
+    .locator(".nc-row.on")
+    .getAttribute("data-id")
+    .catch(() => null);
   check("重开面板后选中的还是上次那条", onId === firstId, `on=${onId} want=${firstId}`);
-  check("正文区填的就是那条", (await page.locator(".nc-title").inputValue()) === "第一条", await page.locator(".nc-title").inputValue());
+  check(
+    "正文区填的就是那条",
+    (await page.locator(".nc-title").inputValue()) === "第一条",
+    await page.locator(".nc-title").inputValue(),
+  );
   check("没有多出一条空草稿", notesOnDisk().length === 2, String(notesOnDisk().length));
 
   // ---- 3. 进 AI 出错记录，再回 bug
@@ -133,17 +147,26 @@ try {
   await sleep(300);
   check("出错记录：账本亮出来", await page.locator(".fail-wrap").isVisible());
   check("出错记录：分区栏还在", await page.locator(".nc-nav").isVisible());
-  check("出错记录：列表 / 正文让位", !(await page.locator(".nc-list").isVisible()) && !(await page.locator(".nc-doc").isVisible()));
+  check(
+    "出错记录：列表 / 正文让位",
+    !(await page.locator(".nc-list").isVisible()) && !(await page.locator(".nc-doc").isVisible()),
+  );
   await page.locator('.nc-nav-item[data-key="bug"]').click();
   await sleep(300);
-  check("点 bug 回到记录列表", (await page.locator(".nc-list").isVisible()) && !(await page.locator(".fail-wrap").isVisible()));
+  check(
+    "点 bug 回到记录列表",
+    (await page.locator(".nc-list").isVisible()) && !(await page.locator(".fail-wrap").isVisible()),
+  );
 
   // 记在出错记录里关掉，再开也能回去
   await page.locator('.nc-nav-item[data-key="failures"]').click();
   await closePanel();
   await openPanel();
   await sleep(300);
-  check("重开停在出错记录，分区栏照样在", (await page.locator(".fail-wrap").isVisible()) && (await page.locator(".nc-nav").isVisible()));
+  check(
+    "重开停在出错记录，分区栏照样在",
+    (await page.locator(".fail-wrap").isVisible()) && (await page.locator(".nc-nav").isVisible()),
+  );
   await page.locator('.nc-nav-item[data-key="bug"]').click();
   await sleep(300);
   check("重开后也能点回 bug", await page.locator(".nc-list").isVisible());

@@ -10,7 +10,12 @@ child.stdout.on("data", (d) => {
     const line = buf.slice(0, i).replace(/\r$/, "");
     buf = buf.slice(i + 1);
     if (!line.trim()) continue;
-    let m; try { m = JSON.parse(line); } catch { continue; }
+    let m;
+    try {
+      m = JSON.parse(line);
+    } catch {
+      continue;
+    }
     if (m.type === "response" && m.command === "get_available_models") {
       const models = m.data?.models ?? [];
       console.log("count:", models.length);
@@ -19,11 +24,23 @@ child.stdout.on("data", (d) => {
       console.log("keys:", [...keys].join(","));
       const provs = [...new Set(models.map((x) => x.provider))];
       console.log("providers:", provs.join(", "));
-      console.log("sample names:", models.slice(0, 6).map((x) => `${x.provider}/${x.id} = ${x.name ?? ""} think=${JSON.stringify(x.thinkingLevels ?? x.thinkingLevelMap ?? null)}`).join(" | "));
+      console.log(
+        "sample names:",
+        models
+          .slice(0, 6)
+          .map(
+            (x) =>
+              `${x.provider}/${x.id} = ${x.name ?? ""} think=${JSON.stringify(x.thinkingLevels ?? x.thinkingLevelMap ?? null)}`,
+          )
+          .join(" | "),
+      );
       child.stdin.end();
       setTimeout(() => process.exit(0), 300);
     }
   }
 });
 child.stdin.write(JSON.stringify({ id: "m1", type: "get_available_models" }) + "\n");
-setTimeout(() => { console.error("timeout"); process.exit(1); }, 30000);
+setTimeout(() => {
+  console.error("timeout");
+  process.exit(1);
+}, 30000);

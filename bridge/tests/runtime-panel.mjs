@@ -84,7 +84,10 @@ async function parser() {
     "",
   ];
   for (const raw of garbage) {
-    check(parseProcessTable("tasklist", raw, ours).size === 0, `不认识的 tasklist 输出回空表：${JSON.stringify(raw.slice(0, 34))}`);
+    check(
+      parseProcessTable("tasklist", raw, ours).size === 0,
+      `不认识的 tasklist 输出回空表：${JSON.stringify(raw.slice(0, 34))}`,
+    );
     check(parseProcessTable("ps", raw, ours).size === 0, `不认识的 ps 输出回空表：${JSON.stringify(raw.slice(0, 34))}`);
   }
 }
@@ -209,7 +212,11 @@ async function client(bridge) {
  */
 const lastPid = async (bridge, sid) => {
   for (let i = 0; i < 120; i += 1) {
-    const hit = bridge.pi().filter((e) => e.t === "argv" && e.argv.includes(sid)).at(-1)?.pid ?? null;
+    const hit =
+      bridge
+        .pi()
+        .filter((e) => e.t === "argv" && e.argv.includes(sid))
+        .at(-1)?.pid ?? null;
     if (hit !== null) return hit;
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -229,7 +236,11 @@ async function newSession(page, name) {
 
 async function runOneTurn(page, sid, text) {
   page.send({ type: "prompt", sessionId: sid, text });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false, 20000, `settle ${text}`);
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false,
+    20000,
+    `settle ${text}`,
+  );
 }
 
 // ---------------------------------------------------------------- B. the request
@@ -245,7 +256,10 @@ async function sampling() {
     const second = await newSession(page, "跑着的 B");
     const secondPid = await lastPid(bridge, second);
     await runOneTurn(page, second, "hello");
-    check(firstPid !== null && secondPid !== null && firstPid !== secondPid, `两个 pi 是两个进程（${firstPid} / ${secondPid}）`);
+    check(
+      firstPid !== null && secondPid !== null && firstPid !== secondPid,
+      `两个 pi 是两个进程（${firstPid} / ${secondPid}）`,
+    );
 
     // The table lists our two children plus a decoy nobody owns.
     bridge.setTable({ [firstPid]: 300_000, [secondPid]: 200_000, 4242: 999_999 });
@@ -263,7 +277,10 @@ async function sampling() {
     check(stats.sessions[0].bytes === 300_000 * 1024, `第一行带自己的字节数（${stats.sessions[0].bytes}）`);
     check(stats.sessions[1].bytes === 200_000 * 1024, `第二行带自己的字节数（${stats.sessions[1].bytes}）`);
     check(stats.sessions[0].name === "跑着的 A", `每行带会话名（${JSON.stringify(stats.sessions[0].name)}）`);
-    check(stats.sessions.every((s) => s.running === false), "settled 的会话 running = false，idleMs 是距上次 pi 事件的毫秒数");
+    check(
+      stats.sessions.every((s) => s.running === false),
+      "settled 的会话 running = false，idleMs 是距上次 pi 事件的毫秒数",
+    );
 
     // The same numbers also ride the GC tick: no request, no extra timer (D120).
     const mark = page.seen.length;
@@ -300,7 +317,11 @@ async function brokenSampler() {
     await runOneTurn(page, sid, "hello");
 
     page.send({ type: "runtime.stats" });
-    const stats = await page.waitFor((m) => m.type === "runtime.stats" && m.running === 1, 10000, "runtime.stats 不可用");
+    const stats = await page.waitFor(
+      (m) => m.type === "runtime.stats" && m.running === 1,
+      10000,
+      "runtime.stats 不可用",
+    );
     check(stats.unavailable === true, "采样失败 → unavailable = true（面板写「不可用」）");
     check(stats.totalBytes === null, `不可用时总额是 null，不是 0（${JSON.stringify(stats.totalBytes)}）`);
     check(stats.sessions.length === 1 && stats.sessions[0].bytes === undefined, "行里也不给一个假的字节数");

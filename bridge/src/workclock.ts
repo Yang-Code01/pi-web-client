@@ -221,7 +221,8 @@ export function parseEventLines(text: string): WorkclockEvent[] {
     const rec = value as Record<string, unknown>;
     const t = typeof rec.t === "number" ? rec.t : NaN;
     const k = rec.k === "unlock" || rec.k === "lock" ? rec.k : null;
-    const src = rec.src === "event" || rec.src === "start" || rec.src === "poll" || rec.src === "log" ? rec.src : "event";
+    const src =
+      rec.src === "event" || rec.src === "start" || rec.src === "poll" || rec.src === "log" ? rec.src : "event";
     if (!Number.isFinite(t) || t <= 0 || !k) continue;
     out.push({ t, k, src });
   }
@@ -385,9 +386,9 @@ export function normalizeSettings(value: unknown): WorkclockSettings {
   const rawHours = typeof rec.hours === "number" && Number.isFinite(rec.hours) ? rec.hours : DEFAULT_HOURS;
   const hours = Math.min(24, Math.max(0.5, Math.round(rawHours * 2) / 2));
   const rawDays = Array.isArray(rec.workdays) ? rec.workdays : DEFAULT_WORKDAYS;
-  const workdays = [...new Set(rawDays.filter((d): d is number => typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6))].sort(
-    (a, b) => a - b,
-  );
+  const workdays = [
+    ...new Set(rawDays.filter((d): d is number => typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6)),
+  ].sort((a, b) => a - b);
   return {
     hours,
     workdays: workdays.length ? workdays : [...DEFAULT_WORKDAYS],
@@ -772,7 +773,17 @@ export async function installAgent(now = Date.now()): Promise<AgentAction> {
 
   // ① 自启项。写完回读一次——reg.exe 的退出码靠不住，注册表里真有了才算装上。
   const name = autostartValueName();
-  const add = await runReg(["add", `HKCU\\${AUTOSTART_KEY}`, "/v", name, "/t", "REG_SZ", "/d", agentCommandLine(), "/f"]);
+  const add = await runReg([
+    "add",
+    `HKCU\\${AUTOSTART_KEY}`,
+    "/v",
+    name,
+    "/t",
+    "REG_SZ",
+    "/d",
+    agentCommandLine(),
+    "/f",
+  ]);
   const after = await readAutostart();
   if (!after.exists) {
     const message = (add.stderr || add.stdout || "写自启项失败").trim();
@@ -970,14 +981,20 @@ export async function handleWorkclockAction(
 ): Promise<WorkclockReply | null> {
   if (!url.pathname.startsWith("/api/sys/workclock")) return null;
   if (method !== "POST") return { status: 405, body: { error: "这个接口只支持 POST", code: "sys_method" } };
-  if (publicReq) return { status: 403, body: { error: "公网不能改本机的上下班设置；请回本机操作", code: "public_workclock" } };
+  if (publicReq)
+    return { status: 403, body: { error: "公网不能改本机的上下班设置；请回本机操作", code: "public_workclock" } };
   if (url.pathname === "/api/sys/workclock/settings") {
     // 越界就直接回绝，别静默夹到 24 —— 用户填 99 却看到「24」会以为是自己手误。
-    if (body?.hours !== undefined && (typeof body.hours !== "number" || !Number.isFinite(body.hours) || body.hours < 0.5 || body.hours > 24)) {
+    if (
+      body?.hours !== undefined &&
+      (typeof body.hours !== "number" || !Number.isFinite(body.hours) || body.hours < 0.5 || body.hours > 24)
+    ) {
       return { status: 400, body: { error: "工时要在 0.5 到 24 小时之间", code: "bad_hours" } };
     }
     if (body?.workdays !== undefined) {
-      const ok = Array.isArray(body.workdays) && body.workdays.every((d) => typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6);
+      const ok =
+        Array.isArray(body.workdays) &&
+        body.workdays.every((d) => typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6);
       if (!ok) return { status: 400, body: { error: "算上班的星期要是 0–6 的整数数组", code: "bad_workdays" } };
     }
     return { status: 200, body: saveSettings(body ?? {}) };
@@ -997,8 +1014,12 @@ export async function handleWorkclockAction(
   if (url.pathname === "/api/sys/workclock/backfill") {
     compactAgentEvents();
     const done = await backfillHistory();
-    if (!done.ok) return { status: done.code === "uac_denied" ? 403 : 500, body: { error: done.error, code: done.code } };
-    return { status: 200, body: { ok: true, count: done.count ?? 0, from: done.from ?? null, to: done.to ?? null, state: done.state } };
+    if (!done.ok)
+      return { status: done.code === "uac_denied" ? 403 : 500, body: { error: done.error, code: done.code } };
+    return {
+      status: 200,
+      body: { ok: true, count: done.count ?? 0, from: done.from ?? null, to: done.to ?? null, state: done.state },
+    };
   }
   return { status: 404, body: { error: "没有这个上下班接口", code: "workclock_path" } };
 }

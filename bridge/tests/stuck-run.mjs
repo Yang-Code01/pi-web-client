@@ -171,7 +171,11 @@ async function newSession(page, name) {
 async function startRun(bridge, page, name, text) {
   const sid = await newSession(page, name);
   page.send({ type: "prompt", sessionId: sid, text });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === true, 20000, `running ${text}`);
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === true,
+    20000,
+    `running ${text}`,
+  );
   await until(() => Boolean(lastLaunch(bridge.records(), sid)), 10000, "pi launch");
   return sid;
 }
@@ -187,24 +191,39 @@ async function silentIsStuck(bridge, page) {
   const sid = await startRun(bridge, page, "silent", "SILENT forever");
   const pid = lastLaunch(bridge.records(), sid).pid;
 
-  const aborted = await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_aborted", PAST_IDLE + 3000, "abort notice");
+  const aborted = await page.waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_aborted",
+    PAST_IDLE + 3000,
+    "abort notice",
+  );
   check(Boolean(aborted), "the watchdog said it aborted the run");
   // The Chinese sentence is the fallback (#81): `params` is what the en / ja dictionaries fill in.
-  check(Number(aborted.params?.p1) >= 1 && Number(aborted.params?.p2) >= 1, `the notice carries its numbers (${JSON.stringify(aborted.params)})`);
+  check(
+    Number(aborted.params?.p1) >= 1 && Number(aborted.params?.p2) >= 1,
+    `the notice carries its numbers (${JSON.stringify(aborted.params)})`,
+  );
   const abortAt = aborted._at;
   // The abort is a real RPC to pi, not just a line in the transcript.
   await until(() => abortedPid(bridge.records(), pid), 5000, "stub saw the abort");
   check(abortedPid(bridge.records(), pid), "stub pi recorded the abort");
   check(!exited(bridge.records(), pid), "nothing killed the process before the grace was over");
 
-  const ended = await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_ended", GRACE_MS + PAST_IDLE, "ended notice");
+  const ended = await page.waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_ended",
+    GRACE_MS + PAST_IDLE,
+    "ended notice",
+  );
   check(ended._at - abortAt >= GRACE_MS - 200, `the grace was honoured (${ended._at - abortAt} ms after the abort)`);
   await until(() => exited(bridge.records(), pid), 10000, "process exit");
   check(exited(bridge.records(), pid), "the pi process really exited");
   const exitAt = bridge.records().find((e) => e.t === "exit" && e.pid === pid).at;
   check(exitAt - abortAt >= GRACE_MS - 200, `the process outlived the abort by the grace (${exitAt - abortAt} ms)`);
 
-  const settled = await page.waitFor((m) => m.type === "session.state" && m.session?.id === sid && m.session.running === false, 10000, "not running");
+  const settled = await page.waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session.running === false,
+    10000,
+    "not running",
+  );
   check(Boolean(settled), "the session is no longer running");
   check(
     !page.notices(sid).some((n) => /意外退出/.test(String(n.text))),
@@ -231,7 +250,13 @@ async function toolInFlightOnlyNotices(bridge, page) {
   check(!abortedPid(bridge.records(), pid), "pi was never aborted");
   check(!exited(bridge.records(), pid), "and its process is still there");
   check(
-    !page.seen.slice(mark).some((m) => (m.type === "pi.status" && m.sessionId === sid && m.running === false) || (m.type === "session.state" && m.session?.id === sid && m.session.running === false)),
+    !page.seen
+      .slice(mark)
+      .some(
+        (m) =>
+          (m.type === "pi.status" && m.sessionId === sid && m.running === false) ||
+          (m.type === "session.state" && m.session?.id === sid && m.session.running === false),
+      ),
     "the run stayed running the whole time",
   );
 }
@@ -242,16 +267,27 @@ async function bashInFlightOnlyNotices(bridge, page) {
   const sid = await startRun(bridge, page, "bash", "SILENT forever");
   const pid = lastLaunch(bridge.records(), sid).pid;
   page.send({ type: "bash", sessionId: sid, command: "quiet 1", excludeFromContext: false });
-  await page.waitFor((m) => m.type === "item.add" && m.sessionId === sid && m.item?.kind === "bash" && m.item.status === "running", 10000, "bash card running");
+  await page.waitFor(
+    (m) => m.type === "item.add" && m.sessionId === sid && m.item?.kind === "bash" && m.item.status === "running",
+    10000,
+    "bash card running",
+  );
   // A silent command emits nothing, so the only thing keeping this session alive is "in flight".
   await sleep(PAST_IDLE);
   check(!abortedPid(bridge.records(), pid), "pi was never aborted while the command ran");
   check(!exited(bridge.records(), pid), "and its process is still there");
-  check(watchdog(page, sid).every((n) => n.code !== "stuck_run_aborted"), "no abort notice either");
+  check(
+    watchdog(page, sid).every((n) => n.code !== "stuck_run_aborted"),
+    "no abort notice either",
+  );
   // Same silence, only the command is finishing now: the watchdog does abort this run, which is what
   // makes the "in flight" excuse above mean something.
   page.send({ type: "abortBash", sessionId: sid });
-  const after = await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_aborted", PAST_IDLE + 3000, "abort once the command is gone");
+  const after = await page.waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_aborted",
+    PAST_IDLE + 3000,
+    "abort once the command is gone",
+  );
   check(Boolean(after), "with nothing in flight the same silence is a hang");
 }
 
@@ -278,8 +314,16 @@ async function settlesInsideTheGrace(bridge, page) {
   log("E. the run settles inside the grace → the process is kept");
   const sid = await startRun(bridge, page, "soft", "SILENT soft");
   const pid = lastLaunch(bridge.records(), sid).pid;
-  await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_aborted", PAST_IDLE + 3000, "abort notice");
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false, GRACE_MS + 5000, "settled after the abort");
+  await page.waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid && m.code === "stuck_run_aborted",
+    PAST_IDLE + 3000,
+    "abort notice",
+  );
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false,
+    GRACE_MS + 5000,
+    "settled after the abort",
+  );
   check(true, "the aborted run settled instead of dying");
 
   await sleep(GRACE_MS + TICK_MS * 2);

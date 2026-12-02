@@ -46,14 +46,44 @@ const state = {
   locked: false,
 };
 const items = [
-  { id: "u0", kind: "user", text: "这条会话很短：转录装得下，下面没有内容。", images: [], ts: new Date(Date.now() - 60_000).toISOString() },
-  { id: "a0", kind: "assistant", text: "收到。下面确实什么都没有。", thinking: "", model: "stub", ts: new Date(Date.now() - 59_000).toISOString() },
+  {
+    id: "u0",
+    kind: "user",
+    text: "这条会话很短：转录装得下，下面没有内容。",
+    images: [],
+    ts: new Date(Date.now() - 60_000).toISOString(),
+  },
+  {
+    id: "a0",
+    kind: "assistant",
+    text: "收到。下面确实什么都没有。",
+    thinking: "",
+    model: "stub",
+    ts: new Date(Date.now() - 59_000).toISOString(),
+  },
 ];
 const streamId = "a0";
 let streamText = "";
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: REPO };
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: REPO,
+};
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
@@ -63,7 +93,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -94,10 +127,21 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "subscribe") {
-        ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items, approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({ type: "session", sessionId: state.id, state, items, approvals: [], asks: [], budget: null }),
+        );
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [state], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: [state],
+        manage: { pin: [], order: [], archived: [] },
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 
@@ -149,7 +193,8 @@ const wheelUp = async (times = 3) => {
 
 const push = (text) => {
   streamText += text;
-  for (const ws of sockets) ws.send(JSON.stringify({ type: "delta", sessionId: state.id, id: streamId, field: "text", text }));
+  for (const ws of sockets)
+    ws.send(JSON.stringify({ type: "delta", sessionId: state.id, id: streamId, field: "text", text }));
 };
 
 // A. 短会话：滚轮上滚一格都不该弄出钮，跟流也不该被关掉
@@ -161,7 +206,11 @@ check("短会话滚轮上滚 3 格：钮仍然不出现", a1.jumpHidden === true
 push("这一行是跟流有没有被关掉的物证。\n");
 await sleep(300);
 const a2 = await geom();
-check("短会话上滚后再来内容：视口仍钉在底部", a2.jumpHidden === true && a2.gap <= 24 && a2.hasNew === false, JSON.stringify(a2));
+check(
+  "短会话上滚后再来内容：视口仍钉在底部",
+  a2.jumpHidden === true && a2.gap <= 24 && a2.hasNew === false,
+  JSON.stringify(a2),
+);
 
 // A2. 同一个假话在触屏上：手指往下拖 120px，什么也没得翻
 {
@@ -179,7 +228,11 @@ check("短会话上滚后再来内容：视口仍钉在底部", a2.jumpHidden ==
   push("触摸之后再来的内容，视口也应该还在底部。\n");
   await sleep(300);
   const t1 = await geom();
-  check("短会话触摸下拖：钮不出现、跟流还活着", t0.jumpHidden === true && t1.jumpHidden === true && t1.gap <= 24 && t1.hasNew === false, `${JSON.stringify(t0)} → ${JSON.stringify(t1)}`);
+  check(
+    "短会话触摸下拖：钮不出现、跟流还活着",
+    t0.jumpHidden === true && t1.jumpHidden === true && t1.gap <= 24 && t1.hasNew === false,
+    `${JSON.stringify(t0)} → ${JSON.stringify(t1)}`,
+  );
 }
 
 // B. 同一个会话继续长，直到转录真的溢出（跟流期间一直被钉在底部）
@@ -189,12 +242,20 @@ for (let i = 0; i < 40 && (await geom()).room <= 240; i += 1) {
 }
 await sleep(400);
 const b0 = await geom();
-check("溢出后跟流仍生效：停在底部、钮不出现", b0.room > 240 && b0.jumpHidden === true && b0.gap <= 24, JSON.stringify(b0));
+check(
+  "溢出后跟流仍生效：停在底部、钮不出现",
+  b0.room > 240 && b0.jumpHidden === true && b0.gap <= 24,
+  JSON.stringify(b0),
+);
 
 // C. 真的有东西在下面时，上滚就该亮出那颗钮（守卫不能把正常路径挡掉）
 await wheelUp(3);
 const c0 = await geom();
-check("溢出后上滚：钮出现、还没点亮 new", c0.jumpHidden === false && c0.hasNew === false && c0.gap > 0, JSON.stringify(c0));
+check(
+  "溢出后上滚：钮出现、还没点亮 new",
+  c0.jumpHidden === false && c0.hasNew === false && c0.gap > 0,
+  JSON.stringify(c0),
+);
 
 // D. 掉队期间来内容 → new 小标
 push("掉队期间又来了新内容。\n");
@@ -244,14 +305,26 @@ async function tuneRoom(target) {
   await wheelUp(3);
   const g1 = await geom();
   const aboveBand = g0.room > 24;
-  check("刚过容差（room ≈ 60）上滚：钮出现", aboveBand && g1.jumpHidden === false && g1.hasNew === false, `room=${g0.room} → ${JSON.stringify(g1)}`);
+  check(
+    "刚过容差（room ≈ 60）上滚：钮出现",
+    aboveBand && g1.jumpHidden === false && g1.hasNew === false,
+    `room=${g0.room} → ${JSON.stringify(g1)}`,
+  );
 }
 
 // H. 不跟流时内容自己缩水（把长回答折起来）：下面又没东西了，钮要自己收起
 {
   // 流式期间文字长在 `.stream` 里（折叠藏的是 `.body`），先把这条回复「落定」成一个普通条目，
   // 才是用户看到的那种可折叠回答 —— `item.replace` 就是 app.ts 在真桥上接的那条路。
-  for (const ws of sockets) ws.send(JSON.stringify({ type: "item.replace", sessionId: state.id, id: streamId, item: { ...items[1], text: streamText } }));
+  for (const ws of sockets)
+    ws.send(
+      JSON.stringify({
+        type: "item.replace",
+        sessionId: state.id,
+        id: streamId,
+        item: { ...items[1], text: streamText },
+      }),
+    );
   await sleep(600);
   const h0 = await geom();
   const folds = await page.locator(".msg-fold").count();

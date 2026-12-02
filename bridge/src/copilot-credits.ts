@@ -292,7 +292,9 @@ function accountIn(entry: any): CopilotAccountView | null {
 }
 
 /** 扫一遍已经读进内存的条目（子会话走这条路：那台 pi 的文件已经是 `loadEntries()` 的结果）。 */
-export function copilotFromEntries(entries: Array<{ type?: string; customType?: string; data?: any; message?: any }>): CopilotView {
+export function copilotFromEntries(
+  entries: Array<{ type?: string; customType?: string; data?: any; message?: any }>,
+): CopilotView {
   const ledger = emptyLedger();
   let creditsAtSnapshot = 0;
   for (const entry of entries) {

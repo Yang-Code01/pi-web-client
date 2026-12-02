@@ -247,7 +247,9 @@ class HotdeployPanel {
         !confirm(
           this.snap?.hosted && !this.snap.hostStale
             ? tr("将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。继续？")
-            : tr("将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。部署会切断正在跑的会话，继续？"),
+            : tr(
+                "将先暂存主检出的未提交改动，编译完成后自动恢复；本次构建不包含这些改动。部署会切断正在跑的会话，继续？",
+              ),
         )
       )
         return;
@@ -311,7 +313,7 @@ class HotdeployPanel {
     const snap = this.snap;
     // 请求没回来之前不认旧结果：否则上一轮的 ok 横幅会一直挂着，看着像又部署了一次。
     const run = this.pending ? null : this.runOf();
-    const phase = this.pending ? "running" : run?.phase ?? "idle";
+    const phase = this.pending ? "running" : (run?.phase ?? "idle");
     if (phase !== this.lastPhase) {
       this.lastPhase = phase;
       // 主检出可能被留在别的分支上：让顶栏那颗提醒就着这一刻重问一次。
@@ -328,7 +330,9 @@ class HotdeployPanel {
   }
 
   private paintHead(snap: HotdeploySnapshot | null, run: HotdeployRun | null): void {
-    this.sub.textContent = tr("部署到哪条分支，{port} 就换成那份构建 —— 前端和桥一起换。", { port: snap?.port ?? 7864 });
+    this.sub.textContent = tr("部署到哪条分支，{port} 就换成那份构建 —— 前端和桥一起换。", {
+      port: snap?.port ?? 7864,
+    });
     this.nowBox.textContent = "";
     if (!snap) {
       this.nowBox.append(el("span", "hot-k", this.down ? tr("桥正在换掉，等新进程…") : tr("正在读本机…")));
@@ -466,7 +470,8 @@ class HotdeployPanel {
       // 每步用时：从它开工到下一步开工；最后一步算到结束时。
       const from = at(i);
       const to = at(i + 1) || (phase === "ok" || phase === "fail" ? Date.parse(run?.finishedAt ?? "") : 0);
-      if (from && to && to > from && (cls === "ok" || cls === "fail")) info.textContent = `${((to - from) / 1000).toFixed(1)}s`;
+      if (from && to && to > from && (cls === "ok" || cls === "fail"))
+        info.textContent = `${((to - from) / 1000).toFixed(1)}s`;
       else if (cls === "fail") info.textContent = tr("退出码 {code}", { code: run?.exitCode ?? "?" });
       else info.textContent = "";
     });
@@ -549,12 +554,18 @@ class HotdeployPanel {
       const refresh = el("button", "btn tiny primary", tr("刷新页面")) as HTMLButtonElement;
       refresh.onclick = () => window.location.reload();
       acts.append(refresh);
-      if (this.countdown !== null) acts.append(el("span", "hot-count", tr("页面将在 {n} 秒后自动刷新", { n: this.countdown })));
+      if (this.countdown !== null)
+        acts.append(el("span", "hot-count", tr("页面将在 {n} 秒后自动刷新", { n: this.countdown })));
       body.append(line, acts);
       box.append(body);
       banners.push(box);
       // 没编译也没换进程（nochange）时不需要刷新这把页面。
-      if (this.mine() && this.countdown === null && run?.stage !== "needs-group-restart" && run?.result !== "nochange") {
+      if (
+        this.mine() &&
+        this.countdown === null &&
+        run?.stage !== "needs-group-restart" &&
+        run?.result !== "nochange"
+      ) {
         this.startCountdown();
       }
     } else if (phase === "fail") {
@@ -565,18 +576,24 @@ class HotdeployPanel {
       head.append(el("b", "", tr("{step}失败", { step: stepName })));
       if (run?.exitCode) head.append(el("span", "", tr("（退出码 {code}）", { code: run.exitCode })));
       const same = sourceUnchanged(run);
-      head.append(el("span", "", same
-        ? tr("。源码没动（还在 {branch}），{port} 上仍是 {oldSha} 的旧构建。", {
-          branch: run?.branch ?? "",
-          port: this.snap?.port ?? 7864,
-          oldSha: run?.fromSha ?? "",
-        })
-        : tr("。源码已在 {branch}，但 {port} 上仍是 {oldBranch} {oldSha} 的旧构建。", {
-          branch: run?.branch ?? "",
-          port: this.snap?.port ?? 7864,
-          oldBranch: run?.fromBranch ?? "",
-          oldSha: run?.fromSha ?? "",
-        })));
+      head.append(
+        el(
+          "span",
+          "",
+          same
+            ? tr("。源码没动（还在 {branch}），{port} 上仍是 {oldSha} 的旧构建。", {
+                branch: run?.branch ?? "",
+                port: this.snap?.port ?? 7864,
+                oldSha: run?.fromSha ?? "",
+              })
+            : tr("。源码已在 {branch}，但 {port} 上仍是 {oldBranch} {oldSha} 的旧构建。", {
+                branch: run?.branch ?? "",
+                port: this.snap?.port ?? 7864,
+                oldBranch: run?.fromBranch ?? "",
+                oldSha: run?.fromSha ?? "",
+              }),
+        ),
+      );
       body.append(head);
       if (run?.error) {
         const why = FAIL_WHY[run.error];
@@ -608,9 +625,10 @@ class HotdeployPanel {
   private warnBanner(): HTMLElement {
     const box = this.banner("warn");
     const n = this.snap?.sessions ?? 0;
-    box.textContent = this.snap?.hosted && !this.snap.hostStale
-      ? tr("{n} 个会话正在跑。换代只换桥本身，它们不会被切断，页面会自己接上。", { n })
-      : tr("会切断 {n} 个正在跑的会话（含你现在这个），部署完这页要刷新一次。", { n });
+    box.textContent =
+      this.snap?.hosted && !this.snap.hostStale
+        ? tr("{n} 个会话正在跑。换代只换桥本身，它们不会被切断，页面会自己接上。", { n })
+        : tr("会切断 {n} 个正在跑的会话（含你现在这个），部署完这页要刷新一次。", { n });
     return box;
   }
 
@@ -733,9 +751,10 @@ class HotdeployPanel {
       if (out.ok) {
         this.notice = {
           kind: out.code === 2 ? "err" : "warn",
-          text: out.code === 2
-            ? tr("{path} 已删掉，但外链里有路径不见了 —— 看日志确认一下", { path: target })
-            : tr("已收掉 {path}", { path: target }),
+          text:
+            out.code === 2
+              ? tr("{path} 已删掉，但外链里有路径不见了 —— 看日志确认一下", { path: target })
+              : tr("已收掉 {path}", { path: target }),
         };
         this.forceTarget = "";
         this.branchSig = "";

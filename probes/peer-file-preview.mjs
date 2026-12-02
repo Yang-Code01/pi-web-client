@@ -108,7 +108,11 @@ const ups = await Promise.all([
   upload(F.docx, DOCX),
   upload(F.mp4, MP4),
 ]);
-check("五个文件都发出去了", ups.every((u) => u.ok), ups.map((u) => u.ok).join(","));
+check(
+  "五个文件都发出去了",
+  ups.every((u) => u.ok),
+  ups.map((u) => u.ok).join(","),
+);
 
 let entries = [];
 for (let i = 0; i < 60; i++) {
@@ -174,7 +178,8 @@ try {
   frameText = `(读不到 iframe：${String(err).slice(0, 80)})`;
 }
 check("iframe 里真的渲染出了网页（脚本也跑了）", frameText === "脚本也跑了", frameText);
-const sandbox = (await page.$eval(".modal.preview iframe", (el) => el.getAttribute("sandbox") ?? "").catch(() => "")) ?? "";
+const sandbox =
+  (await page.$eval(".modal.preview iframe", (el) => el.getAttribute("sandbox") ?? "").catch(() => "")) ?? "";
 check(
   "iframe 带 sandbox（不给 allow-same-origin）",
   sandbox.includes("allow-scripts") && !sandbox.includes("allow-same-origin"),
@@ -204,7 +209,11 @@ await closePreview();
 // docx：用本机程序打开
 await openFile(F.docx);
 const btnTexts = await page.$$eval(".modal.preview button", (ns) => ns.map((n) => n.textContent ?? ""));
-check("docx 给出「用本机程序打开」", btnTexts.some((t) => t.includes("用本机程序打开")), btnTexts.join(" | "));
+check(
+  "docx 给出「用本机程序打开」",
+  btnTexts.some((t) => t.includes("用本机程序打开")),
+  btnTexts.join(" | "),
+);
 await closePreview();
 
 // mp4：video
@@ -229,7 +238,11 @@ check(
   bigActs.some((t) => t.includes("用本机程序打开")) && !(await page.$(".modal.preview table.csv-grid")),
   bigActs.join(" | ") || "(没有按钮)",
 );
-check("大 csv 的卡上说清楚是太大了", ((await page.$eval(".modal.preview .none", (el) => el.textContent ?? "").catch(() => "")) ?? "").includes("太大"), "");
+check(
+  "大 csv 的卡上说清楚是太大了",
+  ((await page.$eval(".modal.preview .none", (el) => el.textContent ?? "").catch(() => "")) ?? "").includes("太大"),
+  "",
+);
 await closePreview();
 
 check("页面没有脚本错误", errors.length === 0, errors.join(" / ").slice(0, 300));
@@ -255,7 +268,11 @@ const cardDocx = pageB.locator(".stream .fcard", { hasText: F.docx }).first();
 await cardDocx.click();
 await pageB.waitForSelector(".modal.preview .none .btn", { timeout: 8000 }).catch(() => {});
 const actsB = await pageB.$$eval(".modal.preview .none .acts > *", (ns) => ns.map((n) => n.textContent ?? ""));
-check("收件方的 docx 卡有「用本机程序打开」和「下载」", actsB.length === 2 && actsB.includes("下载"), actsB.join(" | "));
+check(
+  "收件方的 docx 卡有「用本机程序打开」和「下载」",
+  actsB.length === 2 && actsB.includes("下载"),
+  actsB.join(" | "),
+);
 check("收件方页面没有脚本错误", errorsB.length === 0, errorsB.join(" / ").slice(0, 300));
 
 await browser.close();

@@ -52,10 +52,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-front", name: "浮窗叠放", cwd: CWD, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "浮窗" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
+const SES = {
+  id: "probe-front",
+  name: "浮窗叠放",
+  cwd: CWD,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "浮窗",
+};
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "浮窗叠放" },
   { kind: "assistant", id: "a1", ts: Date.now() - 50_000, model: "pi", text: "打开左边的预览和终端，点谁谁在上面。" },
@@ -69,7 +99,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -88,14 +121,27 @@ const server = http.createServer((req, res) => {
       const html = want === HTML;
       const abs = html ? HTML : MD;
       const name = path.basename(abs);
-      return json(200, { token: "tok", rel: name, name, abs, root: CWD, size: 40, mtime: Date.now(), kind: html ? "html" : "markdown" });
+      return json(200, {
+        token: "tok",
+        rel: name,
+        name,
+        abs,
+        root: CWD,
+        size: 40,
+        mtime: Date.now(),
+        kind: html ? "html" : "markdown",
+      });
     });
     return;
   }
   if (url.pathname.startsWith("/raw/")) {
     const html = url.searchParams.get("path") === HTML || url.pathname.includes("demo");
     res.writeHead(200, { "content-type": html ? "text/html; charset=utf-8" : "text/plain; charset=utf-8" });
-    return res.end(html ? "<!doctype html><body style='margin:0;background:#123;height:100vh'><p id='in'>iframe 内容</p></body>" : "# 预览\n\n这是预览面板里的内容。");
+    return res.end(
+      html
+        ? "<!doctype html><body style='margin:0;background:#123;height:100vh'><p id='in'>iframe 内容</p></body>"
+        : "# 预览\n\n这是预览面板里的内容。",
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -124,14 +170,35 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SES.id, state: SES, items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SES.id,
+          state: SES,
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "term.open") {
-      ws.send(JSON.stringify({ type: "term.opened", id: "probe-front-term", shell: "PowerShell", cwd: msg.cwd ?? CWD }));
+      ws.send(
+        JSON.stringify({ type: "term.opened", id: "probe-front-term", shell: "PowerShell", cwd: msg.cwd ?? CWD }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SES], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SES],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -177,10 +244,23 @@ try {
 
   // 2) 打开 markdown 预览 → 它刚被打开，所以在最上面
   await page.evaluate((p) => window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: p } })), MD);
-  await until(async () => (await page.locator(".viewer-body").innerText().catch(() => "")).includes("预览面板里"), 8000, "markdown preview");
+  await until(
+    async () =>
+      (
+        await page
+          .locator(".viewer-body")
+          .innerText()
+          .catch(() => "")
+      ).includes("预览面板里"),
+    8000,
+    "markdown preview",
+  );
   const vBox = await page.locator(".viewer").boundingBox();
   // 重叠区域：预览左沿到终端右沿、终端顶边到底边之间。
-  const OVERLAP = { x: Math.round((vBox.x + tBox.x + tBox.width) / 2), y: Math.round((tBox.y + tBox.y + tBox.height) / 2) };
+  const OVERLAP = {
+    x: Math.round((vBox.x + tBox.x + tBox.width) / 2),
+    y: Math.round((tBox.y + tBox.y + tBox.height) / 2),
+  };
   log("viewer box:", vBox, "overlap point:", OVERLAP);
   let hit = await hitAt(page, OVERLAP.x, OVERLAP.y);
   assert(hit.win === "viewer" && hit.front, `打开预览后它盖过终端（拿到 ${hit.win} / front=${hit.front}）`);

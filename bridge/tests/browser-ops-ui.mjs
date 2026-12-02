@@ -33,7 +33,11 @@ const check = (name, ok, detail = "") => {
 };
 const notes = () => {
   try {
-    return fs.readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    return fs
+      .readFileSync(LOG, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
   } catch {
     return [];
   }
@@ -108,7 +112,10 @@ try {
 
   await page.locator('[data-exec-tab="browser"]').click();
   await page.waitForSelector(".browser-panel", { timeout: 20000 });
-  check("empty round says there were no browser calls", (await page.locator(".browser-panel .exec-empty").innerText()).includes("这一轮没有浏览器操作"));
+  check(
+    "empty round says there were no browser calls",
+    (await page.locator(".browser-panel .exec-empty").innerText()).includes("这一轮没有浏览器操作"),
+  );
 
   await page.locator('[data-exec-tab="exec"]').click();
   socket.send(JSON.stringify({ type: "prompt", sessionId, text: "BROWSER" }));
@@ -127,34 +134,88 @@ try {
   const doneBody = done.locator(".browser-body");
   check("a finished card starts folded away", (await doneBody.count()) === 0);
   const doneTitle = (await done.locator(".browser-title").innerText()).trim();
-  check("a folded card reads as the actions it took", doneTitle.length > 0 && doneTitle.includes(" → ") && !doneTitle.includes("browser_exec"), doneTitle);
-  check("the folded line keeps out code and coordinates", !/[(),]/.test(doneTitle) && !/browser_exec|goto_url|js\(/.test(doneTitle), doneTitle);
+  check(
+    "a folded card reads as the actions it took",
+    doneTitle.length > 0 && doneTitle.includes(" → ") && !doneTitle.includes("browser_exec"),
+    doneTitle,
+  );
+  check(
+    "the folded line keeps out code and coordinates",
+    !/[(),]/.test(doneTitle) && !/browser_exec|goto_url|js\(/.test(doneTitle),
+    doneTitle,
+  );
   check("the folded header carries the call duration", /\d/.test(await done.locator(".browser-dur").innerText()));
 
   // 脚本卡（`write` + `bash node x.mjs`）：真实会话里几张脚本卡结尾都是「读一眼页面」，
   // 折叠行只剩同一句「读取页面信息 ×2」，分不出这次是打开百度搜索、还是打开结果页截图。
   const scriptTitle = async (name) =>
-    (await page.locator(".browser-card .browser-title").allInnerTexts()).find((line) => line.startsWith(`${name} · `)) ?? "";
+    (await page.locator(".browser-card .browser-title").allInnerTexts()).find((line) =>
+      line.startsWith(`${name} · `),
+    ) ?? "";
   const searchTitle = await scriptTitle("search.mjs");
   const inspectTitle = await scriptTitle("inspect.mjs");
-  check("a scripted call folds into its own card", searchTitle !== "" && inspectTitle !== "", `${searchTitle} | ${inspectTitle}`);
-  check("a folded script card names the page it opened", /baidu\.com/.test(searchTitle) && /baidu\.com/.test(inspectTitle), `${searchTitle} | ${inspectTitle}`);
+  check(
+    "a scripted call folds into its own card",
+    searchTitle !== "" && inspectTitle !== "",
+    `${searchTitle} | ${inspectTitle}`,
+  );
+  check(
+    "a folded script card names the page it opened",
+    /baidu\.com/.test(searchTitle) && /baidu\.com/.test(inspectTitle),
+    `${searchTitle} | ${inspectTitle}`,
+  );
   check("…and says what it typed, not just how it ended", searchTitle.includes("南京今天天气"), searchTitle);
   const searchCard = page.locator('[data-bcall="call-bash-0"] .browser-title');
-  check("a chain wider than the card is still all there on hover", (await searchCard.getAttribute("title")) === searchTitle, searchTitle);
+  check(
+    "a chain wider than the card is still all there on hover",
+    (await searchCard.getAttribute("title")) === searchTitle,
+    searchTitle,
+  );
 
   await done.locator(".browser-chev").click();
-  check("the chevron expands the card", await done.locator(".browser-chev").getAttribute("aria-expanded") === "true");
+  check("the chevron expands the card", (await done.locator(".browser-chev").getAttribute("aria-expanded")) === "true");
   const steps = await done.locator(".browser-steps li").allInnerTexts();
-  check("steps are the operations, not the raw code", steps.length >= 5 && steps.every((line) => !line.includes("goto_url")), steps.join(" | "));
+  check(
+    "steps are the operations, not the raw code",
+    steps.length >= 5 && steps.every((line) => !line.includes("goto_url")),
+    steps.join(" | "),
+  );
   check("the first step is opening the url", steps[0].includes("打开") && steps[0].includes("/#/login"), steps[0]);
-  check("the js step says it ran js", steps.some((line) => line.includes("执行 JS")), steps.join(" | "));
-  check("the coordinate click reads as a click on those coordinates", steps.some((line) => line.includes("点击") && line.includes("412")), steps.join(" | "));
-  check("the intent (what the model meant to do) is on the card", (await done.locator(".browser-intent").innerText()).includes("登录"));
-  check("output is clamped to three lines until asked for more", await done.locator(".browser-out-body").evaluate((node) => Number(getComputedStyle(node).webkitLineClamp) === 3 && node.clientHeight < node.scrollHeight));
+  check(
+    "the js step says it ran js",
+    steps.some((line) => line.includes("执行 JS")),
+    steps.join(" | "),
+  );
+  check(
+    "the coordinate click reads as a click on those coordinates",
+    steps.some((line) => line.includes("点击") && line.includes("412")),
+    steps.join(" | "),
+  );
+  check(
+    "the intent (what the model meant to do) is on the card",
+    (await done.locator(".browser-intent").innerText()).includes("登录"),
+  );
+  check(
+    "output is clamped to three lines until asked for more",
+    await done
+      .locator(".browser-out-body")
+      .evaluate(
+        (node) => Number(getComputedStyle(node).webkitLineClamp) === 3 && node.clientHeight < node.scrollHeight,
+      ),
+  );
   await done.locator(".browser-out-toggle").click();
-  const opened = await done.locator(".browser-out-body").evaluate((node) => ({ display: getComputedStyle(node).display, clamp: getComputedStyle(node).webkitLineClamp, scroll: node.scrollHeight, client: node.clientHeight, open: node.closest(".browser-out")?.className }));
-  check("the output toggle opens the full text", opened.display === "block" && opened.open?.includes("open"), JSON.stringify(opened));
+  const opened = await done.locator(".browser-out-body").evaluate((node) => ({
+    display: getComputedStyle(node).display,
+    clamp: getComputedStyle(node).webkitLineClamp,
+    scroll: node.scrollHeight,
+    client: node.clientHeight,
+    open: node.closest(".browser-out")?.className,
+  }));
+  check(
+    "the output toggle opens the full text",
+    opened.display === "block" && opened.open?.includes("open"),
+    JSON.stringify(opened),
+  );
 
   const fold = page.locator(".browser-fold");
   check("the summary offers collapse-all", (await fold.innerText()).includes("全部折叠"));
@@ -174,10 +235,21 @@ try {
   check("the summary has a gear for thresholds", (await gear.count()) === 1);
   await gear.click();
   const cfg = page.locator(".browser-cfg");
-  check("the gear opens the thresholds and the tool list", (await cfg.locator("input[type=\"number\"]").count()) === 4 && (await cfg.locator(".browser-cfg-tools:not(.browser-cfg-commands)").inputValue()).includes("browser_use"), await cfg.innerText());
-  check("the gear has an empty command-keyword box (D329)", (await cfg.locator(".browser-cfg-commands").inputValue()) === "");
+  check(
+    "the gear opens the thresholds and the tool list",
+    (await cfg.locator('input[type="number"]').count()) === 4 &&
+      (await cfg.locator(".browser-cfg-tools:not(.browser-cfg-commands)").inputValue()).includes("browser_use"),
+    await cfg.innerText(),
+  );
+  check(
+    "the gear has an empty command-keyword box (D329)",
+    (await cfg.locator(".browser-cfg-commands").inputValue()) === "",
+  );
   await cfg.locator(".browser-cfg-reset").click();
-  check("reset drops the saved thresholds", (await page.evaluate(() => localStorage.getItem("pi.browserOps.thresholds"))) === null);
+  check(
+    "reset drops the saved thresholds",
+    (await page.evaluate(() => localStorage.getItem("pi.browserOps.thresholds"))) === null,
+  );
   await gear.click();
   check("the gear closes the editor again", (await page.locator(".browser-cfg").count()) === 0);
 
@@ -187,13 +259,26 @@ try {
     window.__nowOff = 0;
     Date.now = () => real() + window.__nowOff;
   });
-  const bump = (ms) => page.evaluate((value) => { window.__nowOff = value; }, ms);
+  const bump = (ms) =>
+    page.evaluate((value) => {
+      window.__nowOff = value;
+    }, ms);
   await bump(70_000);
   await page.waitForSelector('.browser-card[data-bstate="slow"]', { timeout: 5000 });
-  check("a call past 60s is flagged", (await page.locator('.browser-card[data-bstate="slow"] .browser-badge').innerText()).includes("疑似卡住"));
+  check(
+    "a call past 60s is flagged",
+    (await page.locator('.browser-card[data-bstate="slow"] .browser-badge').innerText()).includes("疑似卡住"),
+  );
   const slowHead = await page.locator('.browser-card[data-bstate="slow"] .browser-head').innerText();
-  check("the flagged card offers to interrupt the round", (await page.locator('.browser-card[data-bstate="slow"] .browser-stop').count()) === 1, slowHead);
-  check("the interrupt names the whole round", (await page.locator('.browser-card[data-bstate="slow"] .browser-stop').getAttribute("title")).includes("整轮"));
+  check(
+    "the flagged card offers to interrupt the round",
+    (await page.locator('.browser-card[data-bstate="slow"] .browser-stop').count()) === 1,
+    slowHead,
+  );
+  check(
+    "the interrupt names the whole round",
+    (await page.locator('.browser-card[data-bstate="slow"] .browser-stop').getAttribute("title")).includes("整轮"),
+  );
   await bump(130_000);
   await page.waitForSelector('.browser-card[data-bstate="stuck"]', { timeout: 5000 });
   check("a call past 120s turns red", true);

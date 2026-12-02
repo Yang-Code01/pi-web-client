@@ -50,10 +50,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-pi", name: "pi 更新", cwd: CWD, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "pi" };
+const ME = {
+  version: "probe",
+  pi: "1.4.0",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
+const SES = {
+  id: "probe-pi",
+  name: "pi 更新",
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "pi",
+};
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "pi 更新" },
   { kind: "assistant", id: "a1", ts: Date.now() - 50_000, model: "pi", text: "在设置里更新 pi 本体。" },
@@ -64,8 +94,14 @@ const world = { latest: "1.5.0", reachable: true, installFails: false, checks: [
 
 /** app 版本比较（探针自己算，避免 import 桥的模块）。 */
 const newer = (a, b) => {
-  const pa = String(a).replace(/^v/, "").split(/[.+-]/).map((n) => Number(n) || 0);
-  const pb = String(b).replace(/^v/, "").split(/[.+-]/).map((n) => Number(n) || 0);
+  const pa = String(a)
+    .replace(/^v/, "")
+    .split(/[.+-]/)
+    .map((n) => Number(n) || 0);
+  const pb = String(b)
+    .replace(/^v/, "")
+    .split(/[.+-]/)
+    .map((n) => Number(n) || 0);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
     const x = pa[i] ?? 0;
     const y = pb[i] ?? 0;
@@ -82,7 +118,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -111,7 +150,8 @@ server.on("upgrade", (req, socket, head) => {
 wss.on("connection", (ws) => {
   const send = (msg) => ws.send(JSON.stringify(msg));
   const broadcastPi = (version, previous) => {
-    for (const c of wss.clients) if (c.readyState === 1) c.send(JSON.stringify({ type: "pi.version", version, previous }));
+    for (const c of wss.clients)
+      if (c.readyState === 1) c.send(JSON.stringify({ type: "pi.version", version, previous }));
   };
   ws.on("message", (raw) => {
     let msg;
@@ -125,7 +165,15 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "settings.get") {
-      send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, values: {}, raw: "{}" });
+      send({
+        type: "settings",
+        scope: msg.scope ?? "global",
+        cwd: msg.cwd,
+        path: "probe",
+        exists: false,
+        values: {},
+        raw: "{}",
+      });
       return;
     }
     if (msg.type === "lockext.get") {
@@ -134,13 +182,30 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "ext.inventory") {
       // D113: a real bridge pushes this in stages; this probe only needs the final shape.
-      send({ type: "ext.inventory", cwd: msg.cwd ?? CWD, packages: [], extensions: [], mcp: [], mcpError: null, updates: 0, checkedAt: Date.now(), mcpReady: true, versionsChecked: true });
+      send({
+        type: "ext.inventory",
+        cwd: msg.cwd ?? CWD,
+        packages: [],
+        extensions: [],
+        mcp: [],
+        mcpError: null,
+        updates: 0,
+        checkedAt: Date.now(),
+        mcpReady: true,
+        versionsChecked: true,
+      });
       return;
     }
     if (msg.type === "pi.update.check") {
       world.checks.push({ force: msg.force === true });
       if (!world.reachable) {
-        send({ type: "pi.update.status", current: ME.pi, latest: null, checkedAt: Date.now(), error: "registry 超时；pi.dev 请求超时" });
+        send({
+          type: "pi.update.status",
+          current: ME.pi,
+          latest: null,
+          checkedAt: Date.now(),
+          error: "registry 超时；pi.dev 请求超时",
+        });
         return;
       }
       send({
@@ -172,7 +237,14 @@ wss.on("connection", (ws) => {
       }, 120);
     }
   });
-  send({ type: "hello", me: ME, sessions: [SES], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL });
+  send({
+    type: "hello",
+    me: ME,
+    sessions: [SES],
+    manage: { pin: [], order: [], archived: [] },
+    trash: [],
+    tunnel: TUNNEL,
+  });
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -203,8 +275,14 @@ try {
   let text = await rowText(page);
   log("row:", text);
   assert(text.includes("pi 1.4.0"), `行里是当前版本（拿到 ${text}）`);
-  assert(text.includes("最新 1.5.0") && text.includes("registry.npmmirror.com"), `行里是最新版本与来源（拿到 ${text}）`);
-  assert(world.checks.length === 1 && world.checks[0].force === false, `懒检查只发一次且不带 force（拿到 ${JSON.stringify(world.checks)}）`);
+  assert(
+    text.includes("最新 1.5.0") && text.includes("registry.npmmirror.com"),
+    `行里是最新版本与来源（拿到 ${text}）`,
+  );
+  assert(
+    world.checks.length === 1 && world.checks[0].force === false,
+    `懒检查只发一次且不带 force（拿到 ${JSON.stringify(world.checks)}）`,
+  );
   assert(await page.getByRole("button", { name: "更新 pi", exact: true }).isEnabled(), "更新按钮可点");
   await page.screenshot({ path: path.join(OUT, "1-update-available.png") });
 
@@ -215,7 +293,10 @@ try {
   const modalText = (await modal.innerText()).replace(/\s+/g, " ");
   log("modal:", modalText);
   assert(modalText.includes("更新 pi？"), `确认框标题（拿到 ${modalText}）`);
-  assert(modalText.includes("全局安装的 pi") && modalText.includes("1.4.0 → 1.5.0"), `确认框写明替换什么（拿到 ${modalText}）`);
+  assert(
+    modalText.includes("全局安装的 pi") && modalText.includes("1.4.0 → 1.5.0"),
+    `确认框写明替换什么（拿到 ${modalText}）`,
+  );
   // 它是在设置弹层里打开的：z-index 必须高过 .sheet-back（60），否则点不到
   const zs = await page.evaluate(() => ({
     modal: Number(getComputedStyle(document.querySelector(".modal")).zIndex),
@@ -228,7 +309,10 @@ try {
   await page.screenshot({ path: path.join(OUT, "2-confirm.png") });
   await modal.getByRole("button", { name: "更新", exact: true }).click();
   await until(async () => world.picli.length === 1, 4000, "pkg.update request");
-  assert(world.picli[0].target === "self" && world.picli[0].force === undefined, `桥收到 target=self 且不带 force（拿到 ${JSON.stringify(world.picli[0])}）`);
+  assert(
+    world.picli[0].target === "self" && world.picli[0].force === undefined,
+    `桥收到 target=self 且不带 force（拿到 ${JSON.stringify(world.picli[0])}）`,
+  );
 
   // 3) 成功：版本号刷新、已是最新、重启与更新日志入口
   await until(async () => (await rowText(page)).includes("pi 1.5.0"), 6000, "version refresh");
@@ -238,13 +322,26 @@ try {
   assert(text.includes("已更新到 1.5.0"), `成功提示带新版本（拿到 ${text}）`);
   assert(text.includes("已开着的会话仍是旧版本"), `提示旧会话仍是旧版本（拿到 ${text}）`);
   assert(await page.getByRole("button", { name: "重启当前会话", exact: true }).isVisible(), "重启当前会话在场");
-  const out = await page.locator(".cli-out").innerText().catch(() => "");
+  const out = await page
+    .locator(".cli-out")
+    .innerText()
+    .catch(() => "");
   assert(out.includes("Updated pi from 1.4.0 to 1.5.0"), `控制台有 pi 的输出（拿到 ${out.slice(0, 80)}）`);
   await page.screenshot({ path: path.join(OUT, "3-updated.png") });
 
   // 4) 看更新日志：切页并读到 /api/changelog
   await page.getByRole("button", { name: "看更新日志", exact: true }).click();
-  await until(async () => (await page.locator(".settings-changelog").innerText().catch(() => "")).includes("探针造出来"), 5000, "changelog body");
+  await until(
+    async () =>
+      (
+        await page
+          .locator(".settings-changelog")
+          .innerText()
+          .catch(() => "")
+      ).includes("探针造出来"),
+    5000,
+    "changelog body",
+  );
   assert((await page.locator(".chip.on").innerText()).includes("更新日志"), "看更新日志真的切到了更新日志页");
   await page.screenshot({ path: path.join(OUT, "4-changelog.png") });
 
@@ -257,7 +354,11 @@ try {
   await page.locator(".session-card").first().click();
   await until(async () => (await page.locator(".msg").count()) >= 2, 8000, "messages after reload");
   await openExt(page);
-  await until(async () => await page.getByRole("button", { name: "更新 pi", exact: true }).isVisible(), 5000, "update button");
+  await until(
+    async () => await page.getByRole("button", { name: "更新 pi", exact: true }).isVisible(),
+    5000,
+    "update button",
+  );
   await page.getByRole("button", { name: "更新 pi", exact: true }).click();
   await page.locator(".modal").getByRole("button", { name: "更新", exact: true }).click();
   await until(async () => (await rowText(page)).includes("更新失败"), 6000, "failure notice");
@@ -285,7 +386,7 @@ try {
   assert(text.includes("没查到最新版"), `显示查不到最新版（拿到 ${text}）`);
   assert(text.includes("pi.dev 请求超时"), `把两处失败原因都带上（拿到 ${text}）`);
   const stillThere = page.getByRole("button", { name: "更新 pi", exact: true });
-  assert(await stillThere.isVisible() && await stillThere.isEnabled(), "查不到最新版时更新按钮仍在且可点");
+  assert((await stillThere.isVisible()) && (await stillThere.isEnabled()), "查不到最新版时更新按钮仍在且可点");
   await page.screenshot({ path: path.join(OUT, "6-no-registry.png") });
 
   // 7) 重新检查绕过缓存

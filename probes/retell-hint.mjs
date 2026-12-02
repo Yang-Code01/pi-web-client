@@ -44,8 +44,27 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const base = { cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: true, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const base = {
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: true,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+};
 const ANSWERED = { ...base, id: "probe-retell", name: "重讲探针", preview: "有一轮回答" };
 const EMPTY = { ...base, id: "probe-retell-empty", name: "空会话", preview: "还没有回答" };
 const ITEMS = {
@@ -62,7 +81,15 @@ const ITEMS = {
   [EMPTY.id]: [{ kind: "user", id: "u2", ts: Date.now() - 30_000, text: "这条还没有人答。" }],
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let sock = null;
 const prompts = [];
@@ -72,7 +99,10 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -111,14 +141,33 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const state = [ANSWERED, EMPTY].find((s) => s.id === msg.sessionId) ?? ANSWERED;
-      ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items: ITEMS[state.id] ?? [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: state.id,
+          state,
+          items: ITEMS[state.id] ?? [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
     if (msg.type === "prompt") {
       prompts.push(msg);
       ws.send(JSON.stringify({ type: "ack", sessionId: ANSWERED.id, clientId: msg.clientId }));
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [ANSWERED, EMPTY], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [ANSWERED, EMPTY],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -172,7 +221,11 @@ try {
   assert(sent.behavior === "steer", `behavior 应为 steer：${sent.behavior}`);
   assert(sent.type === "prompt" && sent.sessionId === ANSWERED.id, "prompt 帧的会话不对");
   assert((await field.inputValue()) === "我正在写的草稿", "重讲不该动输入框里的草稿");
-  await until(async () => (await page.locator(".msg.user", { hasText: "我不明白你在这里进行到哪一步" }).count()) === 1, 3000, "own bubble");
+  await until(
+    async () => (await page.locator(".msg.user", { hasText: "我不明白你在这里进行到哪一步" }).count()) === 1,
+    3000,
+    "own bubble",
+  );
   await page.screenshot({ path: path.join(OUT, "2-sent.png"), clip: await page.locator(".composer").boundingBox() });
 
   // 4. 跑着一轮 → 灰，原因写进 title。
@@ -192,13 +245,18 @@ try {
 
   // 5b. 设置 → 对话 里那颗拨杆：关掉立刻收起，打开立刻回来（不刷新）。
   await page.locator(".session-card", { hasText: "重讲探针" }).first().click();
-  await until(async () => await page.locator(".composer .retell-bar").isVisible(), 5000, "bar back on answered session");
+  await until(
+    async () => await page.locator(".composer .retell-bar").isVisible(),
+    5000,
+    "bar back on answered session",
+  );
   await page.locator(".icon-btn.set-btn").click();
   await page.locator(".st-nav__item", { hasText: "对话" }).first().click();
   const chatHint = await page.locator('.set-sub[data-sec="chat"] .settings-hint').first().innerText();
   assert(chatHint.includes("先提供上下文，再用简体技术中文说明"), `设置说明应以原句打头：${JSON.stringify(chatHint)}`);
   assert(chatHint.includes("关掉后输入框上面那一行不再出现"), `设置说明该讲关掉后会怎样：${JSON.stringify(chatHint)}`);
-  const hintBox = () => page.evaluate(() => document.querySelector('.set-sub[data-sec="chat"] input[type="checkbox"]')?.click());
+  const hintBox = () =>
+    page.evaluate(() => document.querySelector('.set-sub[data-sec="chat"] input[type="checkbox"]')?.click());
   await hintBox();
   await until(async () => !(await page.locator(".composer .retell-bar").isVisible()), 3000, "switch hides bar");
   await hintBox();
@@ -225,14 +283,19 @@ try {
   await page.locator(".session-card", { hasText: "重讲探针" }).first().click();
   await until(async () => (await page.locator(".composer .retell-bar").count()) === 1, 5000, "bar after reload");
   const enBtn = page.locator(".composer .retell-btn");
-  assert((await enBtn.innerText()).includes("Re-pitch") && !(await enBtn.innerText()).includes("重讲"), `英文按钮文字不对：${await enBtn.innerText()}`);
+  assert(
+    (await enBtn.innerText()).includes("Re-pitch") && !(await enBtn.innerText()).includes("重讲"),
+    `英文按钮文字不对：${await enBtn.innerText()}`,
+  );
   assert((await page.locator(".composer .retell-lead").innerText()).includes("Didn't follow"), "英文引导语不对");
   await enBtn.click();
   await until(async () => prompts.length >= 2, 5000, "second prompt frame");
   assert(prompts[1].text.includes("Simplified Technical English"), `英文指令不对：${JSON.stringify(prompts[1].text)}`);
   await page.screenshot({ path: path.join(OUT, "4-en.png"), clip: await page.locator(".composer").boundingBox() });
 
-  log("ok — 位置 / 上方无灰字 / 设置说明带原句 / 三态 / 空会话不出 / 开关生效 / 发送内容 / 草稿保留 / 双击只发一句 / 英文文案都对");
+  log(
+    "ok — 位置 / 上方无灰字 / 设置说明带原句 / 三态 / 空会话不出 / 开关生效 / 发送内容 / 草稿保留 / 双击只发一句 / 英文文案都对",
+  );
 } finally {
   await browser?.close();
   wss.close();

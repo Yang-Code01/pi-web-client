@@ -119,7 +119,7 @@ function defaultOpen(path: string): void {
 function imageNode(alt: string, rawSrc: string, opts: MdOptions): HTMLElement | null {
   const kind = mediaKind(rawSrc);
   if (kind) return mediaNode(kind, rawSrc, alt, {}, opts);
-  const src = /^https?:\/\//i.test(rawSrc) ? rawSrc : opts.imageSrc?.(rawSrc) ?? null;
+  const src = /^https?:\/\//i.test(rawSrc) ? rawSrc : (opts.imageSrc?.(rawSrc) ?? null);
   if (!src) return null;
   const img = document.createElement("img");
   img.src = src;
@@ -175,8 +175,14 @@ function mediaFallbackNode(kind: "video" | "audio", rawSrc: string, label: strin
  * `imageSrc` (chat bubbles) or refuses the path, a local file becomes a link that opens the preview
  * instead — chat never embeds local media. A player that errors becomes that same link.
  */
-function mediaNode(kind: "video" | "audio", rawSrc: string, label: string, attrs: MediaAttrs, opts: MdOptions): HTMLElement {
-  const resolve = (s: string) => (/^https?:\/\//i.test(s) ? s : opts.imageSrc?.(s) ?? null);
+function mediaNode(
+  kind: "video" | "audio",
+  rawSrc: string,
+  label: string,
+  attrs: MediaAttrs,
+  opts: MdOptions,
+): HTMLElement {
+  const resolve = (s: string) => (/^https?:\/\//i.test(s) ? s : (opts.imageSrc?.(s) ?? null));
   const src = resolve(rawSrc);
   if (!src) return mediaFallbackNode(kind, rawSrc, label, opts);
   const media = document.createElement(kind);
@@ -456,7 +462,13 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
     list = null;
   };
   const isBlockStart = (l: string) =>
-    /^\s*(```|~~~)/.test(l) || /^#{1,6}\s/.test(l) || /^\s*([-*+]|\d+[.)])\s+/.test(l) || /^\s*>/.test(l) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) || /^\s*\|/.test(l) || MEDIA_TAG_START.test(l);
+    /^\s*(```|~~~)/.test(l) ||
+    /^#{1,6}\s/.test(l) ||
+    /^\s*([-*+]|\d+[.)])\s+/.test(l) ||
+    /^\s*>/.test(l) ||
+    /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) ||
+    /^\s*\|/.test(l) ||
+    MEDIA_TAG_START.test(l);
 
   while (i < lines.length) {
     const line = lines[i];
@@ -531,7 +543,9 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
     if ((opts.tables ?? true) && /^\s*\|?.*\|/.test(line) && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
       closeList();
       const head = splitRow(line);
-      const aligns = splitRow(lines[i + 1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""));
+      const aligns = splitRow(lines[i + 1]).map((c) =>
+        c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "",
+      );
       const wrap = document.createElement("div");
       wrap.className = "md-table";
       const table = document.createElement("table");

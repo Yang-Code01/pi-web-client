@@ -16,7 +16,12 @@ export function stSection(label: string, meta?: string | HTMLElement): HTMLEleme
 }
 
 /** 一行设置：左名字 + 说明，右控件。控件可以是一组按钮。 */
-export function stRow(name: string, desc: string, controls: HTMLElement | HTMLElement[], tag: "div" | "label" = "div"): HTMLElement {
+export function stRow(
+  name: string,
+  desc: string,
+  controls: HTMLElement | HTMLElement[],
+  tag: "div" | "label" = "div",
+): HTMLElement {
   const line = el(tag, "settings-row");
   const label = el("span", "settings-label");
   label.append(el("span", "settings-name", name));
@@ -32,7 +37,11 @@ export function stCards(items: { label: string; value: string; sub: string; cls?
   const cards = el("div", "st-cards");
   for (const it of items) {
     const c = el("div", `st-card${it.cls ? ` ${it.cls}` : ""}`);
-    c.append(el("div", "st-card__label", it.label), el("div", "st-card__value", it.value), el("div", "st-card__sub", it.sub));
+    c.append(
+      el("div", "st-card__label", it.label),
+      el("div", "st-card__value", it.value),
+      el("div", "st-card__sub", it.sub),
+    );
     cards.append(c);
   }
   return cards;

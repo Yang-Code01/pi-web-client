@@ -66,7 +66,10 @@ test("原有组的相对顺序一个都不动（稳定插入）", () => {
   const dayOf = days({ x: TODAY, y: YESTERDAY, z: TODAY, w: YESTERDAY });
   const next = insertByDay(order, "new", TODAY, dayOf);
   assert.deepEqual(next, ["x", "new", "y", "z", "w"]);
-  assert.deepEqual(next.filter((id) => id !== "new"), order);
+  assert.deepEqual(
+    next.filter((id) => id !== "new"),
+    order,
+  );
 });
 
 test("空 order：只有新组", () => {

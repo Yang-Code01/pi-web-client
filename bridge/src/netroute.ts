@@ -83,14 +83,24 @@ export function systemProxyCandidates(platform: string = process.platform): stri
   try {
     if (platform === "win32") {
       const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
-      const enabled = execFileSync("reg", ["query", key, "/v", "ProxyEnable"], { encoding: "utf8", windowsHide: true, timeout: 3_000 });
+      const enabled = execFileSync("reg", ["query", key, "/v", "ProxyEnable"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 3_000,
+      });
       if (!/0x1\b/.test(enabled)) return [];
-      const server = execFileSync("reg", ["query", key, "/v", "ProxyServer"], { encoding: "utf8", windowsHide: true, timeout: 3_000 });
+      const server = execFileSync("reg", ["query", key, "/v", "ProxyServer"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 3_000,
+      });
       const m = /ProxyServer\s+REG_SZ\s+(.+)/.exec(server);
       return m ? parseWindowsProxyServer(m[1]) : [];
     }
     if (platform === "darwin") {
-      return parseScutilProxy(execFileSync("scutil", ["--proxy"], { encoding: "utf8", timeout: 3_000, windowsHide: true }));
+      return parseScutilProxy(
+        execFileSync("scutil", ["--proxy"], { encoding: "utf8", timeout: 3_000, windowsHide: true }),
+      );
     }
   } catch {
     // 读不到就是没有：探代理失败不该让评审停摆。
@@ -123,7 +133,10 @@ export function readPiHttpProxy(): string {
  * `BILLION_CONTEXT_PROXY` 故意不在名单里：它是模型网关的占位主机名（`http://billion-context.inline`），
  * 不是 HTTP 出口代理，拿去连只是一次白等满 90s。hotdeploy 那边还留着它，两份实现的差异由测试锁住。
  */
-export function proxyCandidates(env: NodeJS.ProcessEnv = process.env, extra: { httpProxy?: unknown; system?: unknown[] } = {}): string[] {
+export function proxyCandidates(
+  env: NodeJS.ProcessEnv = process.env,
+  extra: { httpProxy?: unknown; system?: unknown[] } = {},
+): string[] {
   const out: string[] = [];
   const push = (value: unknown) => {
     const proxy = normalizeProxy(value);
@@ -455,7 +468,9 @@ export async function viaRoutes<T>(
         discovered = [];
         log(`探测本机代理失败：${errorText(err) || "未知错误"}`);
       }
-      log(discovered.length ? `本机探到 ${discovered.length} 个代理：${discovered.join("、")}` : "本机没探到在听的代理");
+      log(
+        discovered.length ? `本机探到 ${discovered.length} 个代理：${discovered.join("、")}` : "本机没探到在听的代理",
+      );
     }
     if (discovered?.length) {
       const viaDiscovered = await tryProxies(discovered.filter((proxy) => !known.includes(proxy)));

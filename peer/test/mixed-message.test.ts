@@ -8,10 +8,7 @@ test("mixed message attachment aggregate accepts exactly 10 GB", () => {
 });
 
 test("mixed message attachment aggregate rejects over 10 GB", () => {
-  assert.throws(
-    () => validateMixedAttachmentSizes([6 * 1024 ** 3, 4 * 1024 ** 3 + 1]),
-    /附件总大小不能超过 10 GB/,
-  );
+  assert.throws(() => validateMixedAttachmentSizes([6 * 1024 ** 3, 4 * 1024 ** 3 + 1]), /附件总大小不能超过 10 GB/);
 });
 
 test("mixed message sizes must be non-negative safe integer byte counts", () => {

@@ -1,14 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  encodeWavMono,
-  mixClips,
-  mixToWav,
-  parseWav,
-  silenceWav,
-  wavDuration,
-  wavToMonoFloat,
-} from "../lib/audio.mjs";
+import { encodeWavMono, mixClips, mixToWav, parseWav, silenceWav, wavDuration, wavToMonoFloat } from "../lib/audio.mjs";
 
 function pcmWav({ seconds = 1, rate = 8000, channels = 1, value = 0.5, freq = 0 }) {
   const frames = Math.floor(seconds * rate);

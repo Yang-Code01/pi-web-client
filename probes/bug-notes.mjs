@@ -48,7 +48,8 @@ const read = () => {
 };
 
 /** 1×1 的 PNG（真图片，走真解码路径）。 */
-const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 const child = spawn(process.execPath, [BRIDGE], {
   cwd: REPO,
@@ -70,13 +71,17 @@ process.on("exit", stop);
 
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 20000, "healthz");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    20000,
+    "healthz",
+  );
   const passphrase = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
   const login = await fetch(`${BASE}/api/login`, {
     method: "POST",
@@ -116,7 +121,13 @@ try {
   check("hello 带 notes 数组", Array.isArray(hello.notes) && hello.notes.length === 0, JSON.stringify(hello.notes));
 
   // ---- 1. 存一条：没有标题，从正文首行推
-  send({ type: "notes.save", kind: "bug", mode: "quick", title: "", body: "手机横屏时顶栏被挤出屏幕\n390px 下 scrollWidth 是 730" });
+  send({
+    type: "notes.save",
+    kind: "bug",
+    mode: "quick",
+    title: "",
+    body: "手机横屏时顶栏被挤出屏幕\n390px 下 scrollWidth 是 730",
+  });
   const saved1 = await wait("notes.saved");
   const n1 = saved1.note;
   check("notes.saved 回了一条", Boolean(n1?.id), JSON.stringify(saved1));
@@ -127,11 +138,26 @@ try {
   check("写后广播 notes", list1.notes.length === 1 && list1.notes[0].id === n1.id);
 
   // ---- 2. 更新：同一 id 改正文，不该多一条
-  send({ type: "notes.save", id: n1.id, kind: "bug", mode: "form", title: "顶栏溢出", body: "改过的正文", issue: "#52" });
+  send({
+    type: "notes.save",
+    id: n1.id,
+    kind: "bug",
+    mode: "form",
+    title: "顶栏溢出",
+    body: "改过的正文",
+    issue: "#52",
+  });
   const saved2 = await wait("notes.saved", (m) => m.note?.id === n1.id);
-  check("同 id 是更新", read().notes.length === 1 && read().notes[0].body === "改过的正文", JSON.stringify(read().notes[0].body));
+  check(
+    "同 id 是更新",
+    read().notes.length === 1 && read().notes[0].body === "改过的正文",
+    JSON.stringify(read().notes[0].body),
+  );
   check("issue 一起存下", read().notes[0].issue === "#52" && saved2.note.issue === "#52");
-  check("createdAt 不变、updatedAt 前进", read().notes[0].createdAt === n1.createdAt && read().notes[0].updatedAt >= n1.updatedAt);
+  check(
+    "createdAt 不变、updatedAt 前进",
+    read().notes[0].createdAt === n1.createdAt && read().notes[0].updatedAt >= n1.updatedAt,
+  );
 
   // ---- 3. 换状态
   send({ type: "notes.status", id: n1.id, status: "done", commit: "bd8c4ef" });
@@ -147,10 +173,18 @@ try {
   const shot1 = await wait("notes.shot", (m) => !m.error);
   check("回绝对路径", path.isAbsolute(String(shot1.path)), String(shot1.path));
   check("文件真的在", fs.existsSync(shot1.path), shot1.path);
-  check("在 assets/<id>/ 下", path.dirname(shot1.path) === path.join(STATE, "notes", "assets", n1.id), path.dirname(shot1.path));
+  check(
+    "在 assets/<id>/ 下",
+    path.dirname(shot1.path) === path.join(STATE, "notes", "assets", n1.id),
+    path.dirname(shot1.path),
+  );
   check("shots 写进 json", read().notes[0].shots.length === 1 && read().notes[0].shots[0] === shot1.path);
   const img = await fetch(`${BASE}/api/image?path=${encodeURIComponent(shot1.path)}`, { headers: { cookie } });
-  check("/api/image 读得回缩略图", img.ok && img.headers.get("content-type") === "image/png", `${img.status} ${img.headers.get("content-type")}`);
+  check(
+    "/api/image 读得回缩略图",
+    img.ok && img.headers.get("content-type") === "image/png",
+    `${img.status} ${img.headers.get("content-type")}`,
+  );
 
   // ---- 5. 第二张 + 删掉第一张
   send({ type: "notes.shot", id: n1.id, data: PNG });
@@ -168,7 +202,10 @@ try {
   const n2 = (await wait("notes.saved", (m) => !m.error && m.note?.body === "临时：归档和垃圾箱")).note;
   send({ type: "notes.life", id: n2.id, life: "archived" });
   await wait("notes.saved", (m) => m.note?.id === n2.id && m.note.archivedAt);
-  check("归档只打时间戳，记录还在", read().notes.length === 2 && read().notes.find((n) => n.id === n2.id).archivedAt > 0);
+  check(
+    "归档只打时间戳，记录还在",
+    read().notes.length === 2 && read().notes.find((n) => n.id === n2.id).archivedAt > 0,
+  );
   send({ type: "notes.life", id: n2.id, life: "active" });
   await until(() => !read().notes.find((n) => n.id === n2.id).archivedAt, 4000, "复原清掉 archivedAt");
   check("复原清掉归档时间", !read().notes.find((n) => n.id === n2.id).deletedAt);
@@ -199,11 +236,18 @@ try {
   send({ type: "notes.save", kind: "idea", body: "重启也要还在" });
   const last = await wait("notes.saved", (m) => !m.error && m.note?.body === "重启也要还在");
   check("再存一条想法", last.note.kind === "idea", last.note.kind);
-  check("存完立刻就在文件里", read().notes.some((n) => n.body === "重启也要还在"), JSON.stringify(read().notes.map((n) => n.body)));
+  check(
+    "存完立刻就在文件里",
+    read().notes.some((n) => n.body === "重启也要还在"),
+    JSON.stringify(read().notes.map((n) => n.body)),
+  );
   ws.close();
   stop();
   await until(() => read().notes.length >= 1, 4000, "落盘");
-  check("桥杀掉之后 json 仍在", read().notes.some((n) => n.body === "重启也要还在"));
+  check(
+    "桥杀掉之后 json 仍在",
+    read().notes.some((n) => n.body === "重启也要还在"),
+  );
 } finally {
   stop();
 }

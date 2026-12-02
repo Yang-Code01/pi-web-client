@@ -51,7 +51,10 @@ const file = (seq, over = {}) => ({ v: 1, seq, ts: 0, kind: "activity", activity
 const cmd = (seq, over = {}) => ({ v: 1, seq, ts: 0, kind: "activity", activity: "command", ...over });
 
 test("七类：顺序稳定、id 与色类一一对应", () => {
-  assert.deepEqual(CTX_CATS.map((c) => c.id), ["sys", "tools", "user", "inject", "skill", "asst", "toolr"]);
+  assert.deepEqual(
+    CTX_CATS.map((c) => c.id),
+    ["sys", "tools", "user", "inject", "skill", "asst", "toolr"],
+  );
   for (const c of CTX_CATS) assert.match(c.cls, /^c-[a-z]+$/);
 });
 
@@ -66,14 +69,21 @@ test("ctxRequests：只收请求行，旧日志（没有 kind）按 request 兼�
   assert.equal(isCtxRequest(all[2]), true);
   assert.equal(isCtxRequest(all[1]), false);
   assert.equal(isCtxRequest(all[3]), false);
-  assert.deepEqual(ctxRequests(all).map((l) => l.seq), [1, 3]);
+  assert.deepEqual(
+    ctxRequests(all).map((l) => l.seq),
+    [1, 3],
+  );
 });
 
 test("ctxTotal：优先信扩展写的 total，缺失 / 0 时七类求和兜底", () => {
   const l = req({ total: 100, cats: { sys: 1, tools: 2, user: 3, inject: 4, skill: 5, asst: 6, toolr: 7 } });
   assert.equal(ctxTotal(l), 100, "写了 total 就用它");
   assert.equal(ctxTotal(req({})), 0, "全零兜底也是 0");
-  assert.equal(ctxTotal(req({ total: 0, cats: { sys: 10, tools: 0, user: 0, inject: 0, skill: 0, asst: 0, toolr: 0 } })), 10, "total=0 时重算");
+  assert.equal(
+    ctxTotal(req({ total: 0, cats: { sys: 10, tools: 0, user: 0, inject: 0, skill: 0, asst: 0, toolr: 0 } })),
+    10,
+    "total=0 时重算",
+  );
 });
 
 test("ctxCompRows：七行、百分比按七类内部占比算", () => {
@@ -99,7 +109,10 @@ test("ctxEvents：只认显式事件行；token 总量骤降不再误判为压�
   ];
   const out = ctxEvents(lines);
   assert.equal(out.length, 3, "只有 3 条显式事件");
-  assert.deepEqual(out.map((e) => e.kind), ["model", "compact", "compact_failed"]);
+  assert.deepEqual(
+    out.map((e) => e.kind),
+    ["model", "compact", "compact_failed"],
+  );
   assert.equal(out[1].before, 180);
   assert.equal(out[1].reason, "threshold");
   assert.equal(out[1].atSeq, 4);
@@ -126,7 +139,14 @@ test("ctxCompactAfterSeq：✂ 挂在压缩事件之后的下一次请求，不�
 test("ctxKpis：当前 / 峰值 / 次数 / 均值 / 两条阈值线的余量", () => {
   const lines = [req({ seq: 1, total: 100 }), req({ seq: 2, total: 300 }), req({ seq: 3, total: 200 })];
   const policy = {
-    policy: { compactPercent: 70, compactFrom: "global", compactOn: true, handoffOn: true, handoffFrom: "project", handoffPercent: 85 },
+    policy: {
+      compactPercent: 70,
+      compactFrom: "global",
+      compactOn: true,
+      handoffOn: true,
+      handoffFrom: "project",
+      handoffPercent: 85,
+    },
     window: 1000,
     used: null,
     compact: { line: 800, percent: 80, clamped: false },
@@ -166,8 +186,28 @@ test("ctxFileRows：按路径聚合读 / 写 / 检索、+/− 行与失败，按
     cmd(5, { program: "git" }), // 命令行不能混进文件活动
   ]);
   assert.equal(rows.length, 2);
-  assert.deepEqual(rows[0], { path: "a.ts", ops: 3, reads: 1, writes: 2, searches: 0, added: 15, removed: 5, failed: 0, lastTs: 0 });
-  assert.deepEqual(rows[1], { path: "b.ts", ops: 1, reads: 0, writes: 0, searches: 1, added: 0, removed: 0, failed: 1, lastTs: 0 });
+  assert.deepEqual(rows[0], {
+    path: "a.ts",
+    ops: 3,
+    reads: 1,
+    writes: 2,
+    searches: 0,
+    added: 15,
+    removed: 5,
+    failed: 0,
+    lastTs: 0,
+  });
+  assert.deepEqual(rows[1], {
+    path: "b.ts",
+    ops: 1,
+    reads: 0,
+    writes: 0,
+    searches: 1,
+    added: 0,
+    removed: 0,
+    failed: 1,
+    lastTs: 0,
+  });
   assert.deepEqual(ctxFileRows([req({ seq: 1 })]), [], "没有活动行就是空");
 });
 
@@ -193,7 +233,6 @@ test("ctxFmt：k / 万两级缩写", () => {
   assert.equal(ctxFmt(178400), "178k");
 });
 
-
 // ---------------------------------------------------------------- dsh-context 口径的派生视图
 
 const usage = (atSeq, over = {}) => ({
@@ -215,10 +254,18 @@ const item = (id, cat, tokens, over = {}) => ({ id, cat, label: id, tokens, kind
 
 test("ctxUsageMap / ctxTokenStats：provider 用量与 billed 八类分开算", () => {
   const lines = [
-    req({ seq: 1, turn: 1, step: 1, cats: { sys: 10, tools: 20, user: 30, inject: 40, skill: 5, asst: 50, toolr: 60 } }),
+    req({
+      seq: 1,
+      turn: 1,
+      step: 1,
+      cats: { sys: 10, tools: 20, user: 30, inject: 40, skill: 5, asst: 50, toolr: 60 },
+    }),
     usage(1),
     req({ seq: 2, turn: 2, step: 1, cats: { sys: 1, tools: 2, user: 3, inject: 4, skill: 5, asst: 6, toolr: 7 } }),
-    usage(2, { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, reasoning: 1, totalTokens: 10 }, out: { reasoning: 1, answer: 2, calls: 3 } }),
+    usage(2, {
+      usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, reasoning: 1, totalTokens: 10 },
+      out: { reasoning: 1, answer: 2, calls: 3 },
+    }),
   ];
   const map = ctxUsageMap(lines);
   assert.equal(map.size, 2);
@@ -242,7 +289,12 @@ test("ctxUsageMap / ctxTokenStats：provider 用量与 billed 八类分开算", 
 test("ctxTiming：等待 / 生成 / 工具执行按 usage 与 activity 汇总，TPS 用生成时长", () => {
   const lines = [
     req({ seq: 1 }),
-    usage(1, { waitMs: 5, durationMs: 100, usage: { input: 0, output: 20, cacheRead: 0, cacheWrite: 0, reasoning: 8, totalTokens: 20 }, out: { reasoning: 8, answer: 6, calls: 6 } }),
+    usage(1, {
+      waitMs: 5,
+      durationMs: 100,
+      usage: { input: 0, output: 20, cacheRead: 0, cacheWrite: 0, reasoning: 8, totalTokens: 20 },
+      out: { reasoning: 8, answer: 6, calls: 6 },
+    }),
     cmd(2, { durationMs: 20, status: "ok" }),
     file(3, { op: "read", path: "a.ts", durationMs: 10 }),
   ];
@@ -279,17 +331,61 @@ test("ctxTrendRows：步骤逐请求；轮次取末步；delta 只保留增长�
 
 test("ctxBrowserView：条目分组、基线 delta、旧日志 perMessage 兜底", () => {
   const lines = [
-    req({ seq: 1, turn: 1, step: 1, cats: { sys: 10, tools: 20, user: 10, inject: 0, skill: 0, asst: 0, toolr: 0 }, items: [item("sys", "sys", 10), item("tool", "tools", 20), item("u1", "user", 10)] }),
-    req({ seq: 2, turn: 1, step: 2, cats: { sys: 10, tools: 20, user: 10, inject: 0, skill: 0, asst: 0, toolr: 30 }, items: [item("sys", "sys", 10), item("tool", "tools", 20), item("u1", "user", 10), item("t1", "toolr", 30)] }),
+    req({
+      seq: 1,
+      turn: 1,
+      step: 1,
+      cats: { sys: 10, tools: 20, user: 10, inject: 0, skill: 0, asst: 0, toolr: 0 },
+      items: [item("sys", "sys", 10), item("tool", "tools", 20), item("u1", "user", 10)],
+    }),
+    req({
+      seq: 2,
+      turn: 1,
+      step: 2,
+      cats: { sys: 10, tools: 20, user: 10, inject: 0, skill: 0, asst: 0, toolr: 30 },
+      items: [item("sys", "sys", 10), item("tool", "tools", 20), item("u1", "user", 10), item("t1", "toolr", 30)],
+    }),
   ];
   const full = ctxBrowserView(lines, 2, "step", "full");
   assert.equal(full.total, 70);
   assert.equal(full.cats.find((c) => c.id === "toolr").count, 1);
   const delta = ctxBrowserView(lines, 2, "step", "delta");
-  assert.deepEqual(delta.items.map((i) => i.id), ["t1"], "只留新增的 toolResult");
-  const fallback = ctxBrowserView([req({ seq: 1, cats: { sys: 10, tools: 20, user: 5, inject: 0, skill: 0, asst: 7, toolr: 0 }, perMessage: [{ role: "user", tokens: 5 }, { role: "assistant", tokens: 7 }] })], 1, "step", "full");
+  assert.deepEqual(
+    delta.items.map((i) => i.id),
+    ["t1"],
+    "只留新增的 toolResult",
+  );
+  const fallback = ctxBrowserView(
+    [
+      req({
+        seq: 1,
+        cats: { sys: 10, tools: 20, user: 5, inject: 0, skill: 0, asst: 7, toolr: 0 },
+        perMessage: [
+          { role: "user", tokens: 5 },
+          { role: "assistant", tokens: 7 },
+        ],
+      }),
+    ],
+    1,
+    "step",
+    "full",
+  );
   assert.equal(fallback.items.length, 4, "没有 items 时 header + user + assistant 兜底");
-  const v1 = ctxBrowserView([req({ seq: 2, cats: { sys: 10, tools: 20, user: 5, inject: 0, skill: 0, asst: 7, toolr: 0 }, perMessage: [{ role: "system", tokens: 10, blocks: 1, toolCalls: 0 }, { role: "user", tokens: 5, blocks: 1, toolCalls: 0 }] })], 2, "step", "full");
+  const v1 = ctxBrowserView(
+    [
+      req({
+        seq: 2,
+        cats: { sys: 10, tools: 20, user: 5, inject: 0, skill: 0, asst: 7, toolr: 0 },
+        perMessage: [
+          { role: "system", tokens: 10, blocks: 1, toolCalls: 0 },
+          { role: "user", tokens: 5, blocks: 1, toolCalls: 0 },
+        ],
+      }),
+    ],
+    2,
+    "step",
+    "full",
+  );
   assert.equal(v1.items.filter((i) => i.cat === "sys").length, 1, "旧日志 system 只出现一次");
   assert.equal(v1.items.filter((i) => i.cat === "inject").length, 0, "system 行不再算成注入");
   assert.equal(ctxBrowserView([], null, "step", "full").selected, null);
@@ -297,7 +393,13 @@ test("ctxBrowserView：条目分组、基线 delta、旧日志 perMessage 兜底
 
 test("ctxSummary / ctxToolRows：工具账本含 bash / read / 其它工具，事件按 kind 计数", () => {
   const lines = [
-    req({ seq: 1, turn: 1, step: 1, users: 2, cats: { sys: 0, tools: 0, user: 5, inject: 0, skill: 0, asst: 0, toolr: 0 } }),
+    req({
+      seq: 1,
+      turn: 1,
+      step: 1,
+      users: 2,
+      cats: { sys: 0, tools: 0, user: 5, inject: 0, skill: 0, asst: 0, toolr: 0 },
+    }),
     ev(2, "inject", { label: "skill:x", tokens: 12, atSeq: 1 }),
     ev(3, "model", { model: "b", previous: "a", atSeq: 1 }),
     cmd(4, { program: "git", status: "ok" }),
@@ -310,7 +412,14 @@ test("ctxSummary / ctxToolRows：工具账本含 bash / read / 其它工具，�
   assert.equal(s.users, 2);
   assert.equal(s.events.inject, 1);
   assert.equal(s.events.model, 1);
-  assert.deepEqual(s.toolRows.map((r) => [r.tool, r.runs]).sort(), [["bash", 1], ["plugin_manager", 1], ["read", 1]].sort());
+  assert.deepEqual(
+    s.toolRows.map((r) => [r.tool, r.runs]).sort(),
+    [
+      ["bash", 1],
+      ["plugin_manager", 1],
+      ["read", 1],
+    ].sort(),
+  );
   assert.equal(ctxToolRows(lines).find((r) => r.tool === "plugin_manager").failed, 1);
 });
 
@@ -349,7 +458,10 @@ test("ctxBodyMap / ctxBrowserView：body 行把正文合并回对应条目", () 
 });
 
 test("decodeEntities：只解常见命名实体与数字实体，其余原样留着", () => {
-  assert.equal(decodeEntities("`as any` 不该出现在这里 &quot;引号&quot; &apos;单&apos;"), "`as any` 不该出现在这里 \"引号\" '单'");
+  assert.equal(
+    decodeEntities("`as any` 不该出现在这里 &quot;引号&quot; &apos;单&apos;"),
+    "`as any` 不该出现在这里 \"引号\" '单'",
+  );
   assert.equal(decodeEntities("&#39;&#x27;&lt;t&gt;&amp;&nbsp;!"), "'" + "'" + "<t>&" + " !");
   assert.equal(decodeEntities("&something;&"), "&something;&");
   assert.equal(decodeEntities(""), "");

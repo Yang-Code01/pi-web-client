@@ -14,8 +14,14 @@ test("按 0x0A 切行，一个 chunk 里的多行一次收下", () => {
   const b = new Broker();
   b.attach("s1");
   const lines = b.push("s1", enc('{"a":1}\n{"b":2}\n'));
-  assert.deepEqual(lines.map((l) => l.line), ['{"a":1}', '{"b":2}']);
-  assert.deepEqual(lines.map((l) => l.seq), [1, 2]);
+  assert.deepEqual(
+    lines.map((l) => l.line),
+    ['{"a":1}', '{"b":2}'],
+  );
+  assert.deepEqual(
+    lines.map((l) => l.seq),
+    [1, 2],
+  );
 });
 
 test("半个行留在缓冲里，补齐后才出一条", () => {
@@ -23,7 +29,10 @@ test("半个行留在缓冲里，补齐后才出一条", () => {
   b.attach("s1");
   assert.deepEqual(b.push("s1", enc('{"a":')), []);
   const out = b.push("s1", enc("1}\n"));
-  assert.deepEqual(out.map((l) => l.line), ['{"a":1}']);
+  assert.deepEqual(
+    out.map((l) => l.line),
+    ['{"a":1}'],
+  );
 });
 
 test("多字节字符被 chunk 切开也不碎（UTF-8 安全）", () => {
@@ -33,7 +42,11 @@ test("多字节字符被 chunk 切开也不碎（UTF-8 安全）", () => {
     const b = new Broker();
     b.attach("s1");
     const lines = [...b.push("s1", bytes.subarray(0, cut)), ...b.push("s1", bytes.subarray(cut))];
-    assert.deepEqual(lines.map((l) => l.line), ['{"t":"热热热"}'], `切在第 ${cut} 字节`);
+    assert.deepEqual(
+      lines.map((l) => l.line),
+      ['{"t":"热热热"}'],
+      `切在第 ${cut} 字节`,
+    );
     assert.ok(!lines.some((l) => l.line.includes("\uFFFD")));
   }
 });
@@ -41,7 +54,10 @@ test("多字节字符被 chunk 切开也不碎（UTF-8 安全）", () => {
 test("行尾的 CRLF 不当成内容", () => {
   const b = new Broker();
   b.attach("s1");
-  assert.deepEqual(b.push("s1", enc('{"a":1}\r\n')).map((l) => l.line), ['{"a":1}']);
+  assert.deepEqual(
+    b.push("s1", enc('{"a":1}\r\n')).map((l) => l.line),
+    ['{"a":1}'],
+  );
 });
 
 test("一直没有换行的超长单行不会无限留在 tail 里", () => {
@@ -64,7 +80,10 @@ test("ack 之后 pending 只留未确认的", () => {
   b.push("s1", enc("1\n2\n3\n"));
   b.ack("s1", 2);
   const p = b.pending("s1");
-  assert.deepEqual(p.lines.map((l) => l.line), ["3"]);
+  assert.deepEqual(
+    p.lines.map((l) => l.line),
+    ["3"],
+  );
   assert.equal(p.fromSeq, 3);
   assert.equal(p.toSeq, 3);
 });
@@ -108,7 +127,10 @@ test("换了 owner，未确认的行还在（跨代重放）", () => {
   b.push("s1", enc("1\n2\n"));
   b.ack("s1", 1);
   b.setOwner("s1", "b");
-  assert.deepEqual(b.pending("s1").lines.map((l) => l.line), ["2"]);
+  assert.deepEqual(
+    b.pending("s1").lines.map((l) => l.line),
+    ["2"],
+  );
 });
 
 test("written 推进 lastWritten，脑重启后从这里接", () => {
@@ -146,8 +168,14 @@ test("一轮结束（endTurn）丢掉重放窗口，但不丢分帧序号", () =
   assert.equal(b.bufferedBytes("s1"), 0);
   // 下一轮的行照旧记、照旧能跨代。
   const next = b.push("s1", enc("3\n"));
-  assert.deepEqual(next.map((l) => l.seq), [3]);
-  assert.deepEqual(b.pending("s1").lines.map((l) => l.line), ["3"]);
+  assert.deepEqual(
+    next.map((l) => l.seq),
+    [3],
+  );
+  assert.deepEqual(
+    b.pending("s1").lines.map((l) => l.line),
+    ["3"],
+  );
 });
 
 test("溢出标记按轮清掉：一次超长不能永远断掉跨代", () => {
@@ -159,7 +187,10 @@ test("溢出标记按轮清掉：一次超长不能永远断掉跨代", () => {
   b.push("s1", enc("ok\n"));
   const p = b.pending("s1");
   assert.equal(p.overflowed, false, "新一轮没过上限就不该带旧标记");
-  assert.deepEqual(p.lines.map((l) => l.line), ["ok"]);
+  assert.deepEqual(
+    p.lines.map((l) => l.line),
+    ["ok"],
+  );
 });
 
 test("detach 把缓冲与 owner 一起清掉", () => {

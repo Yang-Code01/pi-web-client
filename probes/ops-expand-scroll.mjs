@@ -42,9 +42,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const at = (sec) => new Date(Date.now() - sec * 1000).toISOString();
 
 const state = {
-  id: "stub-ops", name: "操作折叠探针", cwd: REPO, file: null, owned: true, origin: "web",
-  running: false, done: true, model: "stub", modelName: "stub", thinkingLevel: "medium",
-  updatedAt: Date.now(), approvals: 0, asks: 0, preview: "", locked: false,
+  id: "stub-ops",
+  name: "操作折叠探针",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: true,
+  model: "stub",
+  modelName: "stub",
+  thinkingLevel: "medium",
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  preview: "",
+  locked: false,
 };
 
 // 31 个操作（bash ×25 · read ×6），每条几行输出：展开后能长到四五千像素。
@@ -52,23 +65,56 @@ const tools = [];
 for (let i = 0; i < 31; i += 1) {
   const bash = i % 31 < 25;
   tools.push({
-    id: `t${i}`, kind: "tool", toolCallId: `call_${i}`,
+    id: `t${i}`,
+    kind: "tool",
+    toolCallId: `call_${i}`,
     name: bash ? "bash" : "read",
-    args: bash ? { command: `cd /f/pi-web-client && echo step-${i} && git status --short | head -5` } : { file_path: `web/src/file-${i}.ts` },
-    result: Array.from({ length: 9 }, (_, k) => `line ${k + 1} of tool ${i}: 0123456789 abcdefghij ${"x".repeat(20)}`).join("\n"),
-    status: "ok", durationMs: 200 + i * 10, ts: at(600 - i),
+    args: bash
+      ? { command: `cd /f/pi-web-client && echo step-${i} && git status --short | head -5` }
+      : { file_path: `web/src/file-${i}.ts` },
+    result: Array.from(
+      { length: 9 },
+      (_, k) => `line ${k + 1} of tool ${i}: 0123456789 abcdefghij ${"x".repeat(20)}`,
+    ).join("\n"),
+    status: "ok",
+    durationMs: 200 + i * 10,
+    ts: at(600 - i),
   });
 }
 // 会话本体刻意短：折叠着装得下一屏（用户的场景 —— 长正文多半已经手动「收起」了）。
 const items = [
   { id: "u0", kind: "user", text: "先查一下 bridge 上次更新的记录。", images: [], ts: at(900) },
   ...tools,
-  { id: "a1", kind: "assistant", text: "看完了，31 个操作都在上面那个折叠块里。", thinking: "", model: "stub", ts: at(20) },
+  {
+    id: "a1",
+    kind: "assistant",
+    text: "看完了，31 个操作都在上面那个折叠块里。",
+    thinking: "",
+    model: "stub",
+    ts: at(20),
+  },
 ];
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: REPO };
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: REPO,
+};
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
@@ -78,7 +124,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -106,10 +155,21 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "subscribe") {
-        ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items, approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({ type: "session", sessionId: state.id, state, items, approvals: [], asks: [], budget: null }),
+        );
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [state], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: [state],
+        manage: { pin: [], order: [], archived: [] },
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 
@@ -117,7 +177,11 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 const { chromium } = await loadPlaywright();
 const browser = HEADED
-  ? await chromium.launch({ channel: "msedge", headless: false, args: ["--window-size=1240,900", "--window-position=-2400,-2400"] })
+  ? await chromium.launch({
+      channel: "msedge",
+      headless: false,
+      args: ["--window-size=1240,900", "--window-position=-2400,-2400"],
+    })
   : await chromium.launch();
 // locale 必须有（docs/I18N.md）；视口按真 Edge 常见尺寸给。
 const ctx = await browser.newContext({ viewport: { width: 1240, height: 860 }, locale: "zh-CN" });
@@ -142,18 +206,32 @@ await page.evaluate(() => {
       return d.get.call(this);
     },
     set(v) {
-      window.__scrollLog.push({ how: "scrollTop=", v: Math.round(Number(v)), cls: this.className || this.tagName, stack: String(new Error().stack).split("\n").slice(1, 6).join(" | ") });
+      window.__scrollLog.push({
+        how: "scrollTop=",
+        v: Math.round(Number(v)),
+        cls: this.className || this.tagName,
+        stack: String(new Error().stack).split("\n").slice(1, 6).join(" | "),
+      });
       d.set.call(this, v);
     },
   });
   const st = Element.prototype.scrollTo;
   Element.prototype.scrollTo = function (...a) {
-    window.__scrollLog.push({ how: "scrollTo", arg: JSON.stringify(a[0]), cls: this.className || this.tagName, stack: String(new Error().stack).split("\n").slice(1, 6).join(" | ") });
+    window.__scrollLog.push({
+      how: "scrollTo",
+      arg: JSON.stringify(a[0]),
+      cls: this.className || this.tagName,
+      stack: String(new Error().stack).split("\n").slice(1, 6).join(" | "),
+    });
     return st.apply(this, a);
   };
   const siv = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = function (...a) {
-    window.__scrollLog.push({ how: "scrollIntoView", cls: this.className || this.tagName, stack: String(new Error().stack).split("\n").slice(1, 6).join(" | ") });
+    window.__scrollLog.push({
+      how: "scrollIntoView",
+      cls: this.className || this.tagName,
+      stack: String(new Error().stack).split("\n").slice(1, 6).join(" | "),
+    });
     return siv.apply(this, a);
   };
 });
@@ -224,7 +302,9 @@ await takeLog();
   // 复原：后面的 case 要那 31 张卡。
   await page.evaluate(() => {
     document.querySelector("details.ops").open = false;
-    document.querySelectorAll("details.ops .tool").forEach((card) => { card.style.display = ""; });
+    document.querySelectorAll("details.ops .tool").forEach((card) => {
+      card.style.display = "";
+    });
   });
   await sleep(400);
 }
@@ -304,5 +384,7 @@ await takeLog();
 await browser.close();
 await new Promise((r) => server.close(r));
 const passed = results.every(Boolean);
-console.log(`${passed ? "PASS" : "FAIL"}: 展开操作记录${passed ? "不" : "会"}动视口（${HEADED ? "真 Edge" : "headless"}）`);
+console.log(
+  `${passed ? "PASS" : "FAIL"}: 展开操作记录${passed ? "不" : "会"}动视口（${HEADED ? "真 Edge" : "headless"}）`,
+);
 process.exitCode = passed ? 0 : 1;

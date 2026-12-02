@@ -66,7 +66,13 @@ bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
 bridge.stderr.on("data", (b) => bridgeOut.push(b.toString()));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 const spawnLine = (sid) => piLog().find((l) => l.t === "argv" && (l.argv ?? []).includes(sid) && l.loopback);
 
 let browser = null;
@@ -111,7 +117,10 @@ try {
   // 首次在一个全新的 state 上打开会弹「更新内容」，不关掉会抓住点下去的鼠标。
   if (await page.locator(".whatsnew-back").count()) {
     await page.keyboard.press("Escape");
-    await page.locator(".whatsnew-back").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await page
+      .locator(".whatsnew-back")
+      .waitFor({ state: "detached", timeout: 5000 })
+      .catch(() => {});
   }
 
   // 截图里的那份问卷，只是题干写的是绝对路径（交付提示词现在要求这么写）。
@@ -152,17 +161,27 @@ try {
   await panel.locator(".ask-tab", { hasText: "打开原型" }).click();
   await panel.locator(".ask-opt", { hasText: "在预览里打开" }).click();
   const titled = await page
-    .waitForFunction((name) => [...document.querySelectorAll(".viewer-name")].some((n) => n.textContent === name), NAME, { timeout: 8000 })
+    .waitForFunction(
+      (name) => [...document.querySelectorAll(".viewer-name")].some((n) => n.textContent === name),
+      NAME,
+      { timeout: 8000 },
+    )
     .then(() => true)
     .catch(() => false);
   check(`点「在预览里打开」当场弹 viewer（${NAME}），不等提交`, titled);
   const p2 = page.locator(".ask-slot").first();
   check("问卷还在，停在第 2 题", (await p2.locator(".ask-tab.on").textContent())?.includes("选变体") === true);
   const submit = p2.locator(".ask-foot .btn.primary");
-  check("提交仍禁用（还差 1 题）", (await submit.isDisabled()) && (await submit.textContent())?.includes("还差 1 题") === true, await submit.textContent());
+  check(
+    "提交仍禁用（还差 1 题）",
+    (await submit.isDisabled()) && (await submit.textContent())?.includes("还差 1 题") === true,
+    await submit.textContent(),
+  );
   // 预览浮窗铺在右缘，以前会整栏盖住「需要你」：第 2 题的选项必须是最上层、点得到。
   const onTop = await page.evaluate(() => {
-    const opt = [...document.querySelectorAll(".ask-slot .ask-opt")].find((n) => n.textContent?.includes("A 设置式分组"));
+    const opt = [...document.querySelectorAll(".ask-slot .ask-opt")].find((n) =>
+      n.textContent?.includes("A 设置式分组"),
+    );
     if (!opt) return "no option";
     const r = opt.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -171,7 +190,11 @@ try {
   check("第 2 题没被预览盖住（浮窗让出右栏）", onTop === "ok", onTop);
   const viewerBox = await page.locator(".viewer").boundingBox();
   const slotBox = await p2.boundingBox();
-  check("预览右缘 ≤ 问卷左缘", Boolean(viewerBox && slotBox && viewerBox.x + viewerBox.width <= slotBox.x + 1), JSON.stringify({ viewerBox, slotBox }));
+  check(
+    "预览右缘 ≤ 问卷左缘",
+    Boolean(viewerBox && slotBox && viewerBox.x + viewerBox.width <= slotBox.x + 1),
+    JSON.stringify({ viewerBox, slotBox }),
+  );
   await page.screenshot({ path: path.join(OUT, "1-opened-before-submit.png"), animations: "disabled" });
 
   // ---- 答完第 2 题提交：发起方收到两条答案，第 1 题仍是选项原文
@@ -179,10 +202,19 @@ try {
   await page.locator(".ask-slot .ask-foot .btn.primary").first().click();
   const outcome = await Promise.race([asked, sleep(10000).then(() => null)]);
   const labels = (outcome?.answers ?? []).map((a) => a.label);
-  check("提交后两条答案原样回给发起方", labels.length === 2 && labels[0] === "在预览里打开（推荐）" && labels[1] === "A 设置式分组", JSON.stringify(labels));
+  check(
+    "提交后两条答案原样回给发起方",
+    labels.length === 2 && labels[0] === "在预览里打开（推荐）" && labels[1] === "A 设置式分组",
+    JSON.stringify(labels),
+  );
   await sleep(600);
   const after = await page.locator(".viewer").boundingBox();
-  check("答完了：预览回到右缘", (await page.locator(".viewer.beside-ask").count()) === 0 && Boolean(after && Math.abs(after.x + after.width - 1440) <= 1), JSON.stringify(after));
+  check(
+    "答完了：预览回到右缘",
+    (await page.locator(".viewer.beside-ask").count()) === 0 &&
+      Boolean(after && Math.abs(after.x + after.width - 1440) <= 1),
+    JSON.stringify(after),
+  );
   await page.screenshot({ path: path.join(OUT, "2-answered.png"), animations: "disabled" });
 
   ws.close();

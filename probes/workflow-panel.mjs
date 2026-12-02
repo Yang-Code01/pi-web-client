@@ -43,23 +43,81 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const APPROVALS = [{ id: "ap-1", sessionId: "probe-workflow", title: "一条批准", message: "只为让右栏画出来。", createdAt: Date.now() }];
-const ITEMS = [
-  { id: "u1", kind: "user", text: "/skill:grill-with-docs 先把需求问清楚", skill: "grill-with-docs", images: [], ts: "2026-11-30T03:00:00.000Z" },
-  { id: "s1", kind: "skill", name: "to-spec", description: "写一份规格", why: "需求问完了", path: "C:/skills/to-spec/SKILL.md", ts: "2026-11-30T05:00:00.000Z" },
-  { id: "t1", kind: "tool", name: "write", args: { path: "docs/spec.md" }, result: "wrote docs/spec.md", status: "ok", ts: "2026-11-30T05:30:00.000Z" },
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const APPROVALS = [
+  { id: "ap-1", sessionId: "probe-workflow", title: "一条批准", message: "只为让右栏画出来。", createdAt: Date.now() },
 ];
-const SESSION = { id: "probe-workflow", name: "工作流页签探针", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: APPROVALS.length, asks: 0, locked: false, preview: "验工作流页签" };
+const ITEMS = [
+  {
+    id: "u1",
+    kind: "user",
+    text: "/skill:grill-with-docs 先把需求问清楚",
+    skill: "grill-with-docs",
+    images: [],
+    ts: "2026-11-30T03:00:00.000Z",
+  },
+  {
+    id: "s1",
+    kind: "skill",
+    name: "to-spec",
+    description: "写一份规格",
+    why: "需求问完了",
+    path: "C:/skills/to-spec/SKILL.md",
+    ts: "2026-11-30T05:00:00.000Z",
+  },
+  {
+    id: "t1",
+    kind: "tool",
+    name: "write",
+    args: { path: "docs/spec.md" },
+    result: "wrote docs/spec.md",
+    status: "ok",
+    ts: "2026-11-30T05:30:00.000Z",
+  },
+];
+const SESSION = {
+  id: "probe-workflow",
+  name: "工作流页签探针",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: APPROVALS.length,
+  asks: 0,
+  locked: false,
+  preview: "验工作流页签",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const PREFS = { chrome: {}, labels: true, panelTabs: {} };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -68,14 +126,28 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/api/artifacts/list" && req.method === "POST") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({
-      items: [{
-        path: "docs/spec.md", abs: path.join(REPO, "docs/spec.md"), status: "new", tool: "write", writes: 1,
-        added: 42, removed: 0, estimate: false, binary: false, diffable: true, sizeBefore: 0, sizeAfter: 1200,
-      }],
-      summary: { new: 1, modified: 0, same: 0, deleted: 0, unknown: 0, added: 42, removed: 0 },
-      baseline: "exact",
-    }));
+    return res.end(
+      JSON.stringify({
+        items: [
+          {
+            path: "docs/spec.md",
+            abs: path.join(REPO, "docs/spec.md"),
+            status: "new",
+            tool: "write",
+            writes: 1,
+            added: 42,
+            removed: 0,
+            estimate: false,
+            binary: false,
+            diffable: true,
+            sizeBefore: 0,
+            sizeAfter: 1200,
+          },
+        ],
+        summary: { new: 1, modified: 0, same: 0, deleted: 0, unknown: 0, added: 42, removed: 0 },
+        baseline: "exact",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.resolve(DIST, rel);
@@ -129,27 +201,55 @@ wss.on("connection", (ws) => {
       ws.send(JSON.stringify({ ...reply, global: STORE.global, project: STORE.project, hasProject: true }));
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: ITEMS, approvals: APPROVALS, asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: ITEMS,
+          approvals: APPROVALS,
+          asks: [],
+          budget: null,
+        }),
+      );
     }
     if (msg.type === "ui.set" && msg.panelTabs && typeof msg.panelTabs === "object") {
       for (const [id, on] of Object.entries(msg.panelTabs)) {
         if (on === null) delete PREFS.panelTabs[id];
         else if (typeof on === "boolean") PREFS.panelTabs[id] = on;
       }
-      for (const client of wss.clients) if (client.readyState === 1) client.send(JSON.stringify({ type: "ui", ui: PREFS }));
+      for (const client of wss.clients)
+        if (client.readyState === 1) client.send(JSON.stringify({ type: "ui", ui: PREFS }));
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL, ui: PREFS }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SESSION],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+      ui: PREFS,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 let page;
-const labels = () => page.locator(".pane[data-region='queue'] .exec-tabs button").evaluateAll((els) => els.map((el) => el.dataset.execTab));
+const labels = () =>
+  page
+    .locator(".pane[data-region='queue'] .exec-tabs button")
+    .evaluateAll((els) => els.map((el) => el.dataset.execTab));
 const openRail = async () => {
   const tab = page.locator('.tabs button[data-tab="queue"]');
   if (await page.evaluate(() => document.documentElement.dataset.compact === "true")) await tab.click();
-  await until(async () => (await page.locator(".pane[data-region='queue'] .exec-tabs button").count()) >= 4, 8000, "tab bar");
+  await until(
+    async () => (await page.locator(".pane[data-region='queue'] .exec-tabs button").count()) >= 4,
+    8000,
+    "tab bar",
+  );
 };
 const clickTab = async (id) => {
   const btn = page.locator(`.pane[data-region='queue'] .exec-tabs button[data-exec-tab="${id}"]`);
@@ -189,11 +289,18 @@ try {
   });
   await page.reload({ waitUntil: "networkidle" });
   await openRail();
-  await page.locator(".session-card").first().click().catch(() => {});
+  await page
+    .locator(".session-card")
+    .first()
+    .click()
+    .catch(() => {});
   await sleep(120);
 
   console.log("\n— 默认可见性");
-  ok(JSON.stringify(await labels()) === JSON.stringify(["needs", "exec", "review", "workflow"]), `默认四颗：${(await labels()).join(" / ")}（浏览器不画）`);
+  ok(
+    JSON.stringify(await labels()) === JSON.stringify(["needs", "exec", "review", "workflow"]),
+    `默认四颗：${(await labels()).join(" / ")}（浏览器不画）`,
+  );
 
   console.log("\n— 工作流页签");
   ok(await clickTab("workflow"), "点得到工作流页签");
@@ -221,28 +328,51 @@ try {
   await page.locator('.wf-step:has-text("写规格") .wf-art').click();
   await page.waitForSelector(".wf-sheet");
   ok((await page.locator(".wf-sheet").count()) === 1, "产物弹窗打开");
-  await until(async () => (await page.locator('.wf-sheet .art-row:has-text("spec.md")').count()) === 1, 8000, "artifact row");
+  await until(
+    async () => (await page.locator('.wf-sheet .art-row:has-text("spec.md")').count()) === 1,
+    8000,
+    "artifact row",
+  );
   ok((await page.locator('.wf-sheet .art-row:has-text("spec.md")').count()) === 1, "弹窗列出这一步的文件");
   ok((await page.locator('.wf-sheet .wf-sec-title:has-text("这一步的文件")').count()) === 1, "有文件分区");
   ok((await page.locator('.wf-sheet .wf-sec-title:has-text("对话摘要")').count()) === 1, "有对话摘要分区");
   await page.locator(".wf-sheet").screenshot({ path: path.join(OUT, "workflow-step.png") });
-  await page.locator('.wf-sheet .sheet-head .btn').click();
+  await page.locator(".wf-sheet .sheet-head .btn").click();
   await until(async () => (await page.locator(".wf-sheet").count()) === 0, 8000, "wf sheet closed");
 
   console.log("\n— 说明 · 流程图");
   await page.locator('[data-act="wf-explain"]').click();
   await page.waitForSelector(".wf-graph-sheet");
-  ok((await page.locator(".wf-graph-sheet .wf-g-node").count()) === 8, "流程图列出主流程的全部 8 步（含不在当前路线上的）");
-  ok((await page.locator('.wf-graph-sheet .wf-g-node.off[data-step="implement-spec"]').count()) === 1, "没选的并行实现标成「不在当前路线」");
+  ok(
+    (await page.locator(".wf-graph-sheet .wf-g-node").count()) === 8,
+    "流程图列出主流程的全部 8 步（含不在当前路线上的）",
+  );
+  ok(
+    (await page.locator('.wf-graph-sheet .wf-g-node.off[data-step="implement-spec"]').count()) === 1,
+    "没选的并行实现标成「不在当前路线」",
+  );
   ok((await page.locator('.wf-graph-sheet .wf-g-node.cur[data-step="tickets"]').count()) === 1, "当前步高亮在拆成票");
-  ok((await page.locator('.wf-graph-sheet path.wf-g-edge.on[data-edge="tickets>implement"]').count()) === 1, "当前路线的边是实线");
-  ok((await page.locator('.wf-graph-sheet path.wf-g-edge:not(.on)[data-edge="tickets>implement-spec"]').count()) === 1, "另一条路是虚线");
+  ok(
+    (await page.locator('.wf-graph-sheet path.wf-g-edge.on[data-edge="tickets>implement"]').count()) === 1,
+    "当前路线的边是实线",
+  );
+  ok(
+    (await page.locator('.wf-graph-sheet path.wf-g-edge:not(.on)[data-edge="tickets>implement-spec"]').count()) === 1,
+    "另一条路是虚线",
+  );
   ok((await page.locator(".wf-graph-sheet .wf-g-name").innerText()).includes("拆成票"), "打开时右侧是当前步");
   await page.locator('.wf-graph-sheet .wf-g-node[data-step="review"]').click();
   const from = await page.locator(".wf-graph-sheet .wf-g-info").innerText();
   ok(from.includes("实现") && from.includes("并行实现"), `点汇合点：来自两条路 ${JSON.stringify(from)}`);
-  const boxes = await page.$$eval(".wf-graph-sheet .wf-g-node", (nodes) => nodes.map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
-  const overlap = boxes.some((a, i) => boxes.some((b, j) => j > i && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
+  const boxes = await page.$$eval(".wf-graph-sheet .wf-g-node", (nodes) =>
+    nodes.map((n) => {
+      const r = n.getBoundingClientRect();
+      return [r.left, r.top, r.right, r.bottom];
+    }),
+  );
+  const overlap = boxes.some((a, i) =>
+    boxes.some((b, j) => j > i && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]),
+  );
   ok(!overlap, "节点互不重叠");
   await page.locator(".wf-graph-sheet").screenshot({ path: path.join(OUT, "workflow-graph.png") });
   await page.locator(".wf-graph-sheet .sheet-head .btn").click();
@@ -251,9 +381,12 @@ try {
   console.log("\n— 自定义工作流：在流程里插入 skill");
   await page.locator('[data-act="wf-edit"]').click();
   await page.waitForSelector(".wf-graph-sheet");
-  ok((await page.locator('.wf-graph-sheet [data-act="wf-mode-edit"][aria-checked="true"]').count()) === 1, "「编辑流程」直接进编辑模式");
+  ok(
+    (await page.locator('.wf-graph-sheet [data-act="wf-mode-edit"][aria-checked="true"]').count()) === 1,
+    "「编辑流程」直接进编辑模式",
+  );
   ok((await page.locator(".wf-graph-sheet .wf-g-plus").count()) > 0, "连线上有「+」");
-  ok((await page.locator('.wf-graph-sheet [data-act="wf-save"]').isDisabled()), "没改动时保存是灰的");
+  ok(await page.locator('.wf-graph-sheet [data-act="wf-save"]').isDisabled(), "没改动时保存是灰的");
   await page.locator('.wf-graph-sheet [data-act="wf-plus-tickets>implement"]').click();
   await page.waitForSelector(".wf-skill-menu");
   await until(async () => (await page.locator(".wf-skill-menu .wf-skill-item.skill").count()) >= 2, 8000, "skill list");
@@ -276,17 +409,29 @@ try {
   await saveBtn.click();
   await until(async () => SAVES.length === 1, 8000, "save frame");
   const saved = SAVES[0].workflow;
-  ok(SAVES[0].scope === "project" && saved.id === "matt-main", `默认存到项目、覆盖内置 id：${SAVES[0].scope} ${saved.id}`);
+  ok(
+    SAVES[0].scope === "project" && saved.id === "matt-main",
+    `默认存到项目、覆盖内置 id：${SAVES[0].scope} ${saved.id}`,
+  );
   const ins = saved.steps.find((s) => s.skill === "tdd");
   const tk = saved.steps.find((s) => s.id === "tickets");
-  ok(!!ins && ins.label === "测试先行" && ins.next?.[0] === "implement", `新步在拆成票与实现之间：${JSON.stringify(ins)}`);
+  ok(
+    !!ins && ins.label === "测试先行" && ins.next?.[0] === "implement",
+    `新步在拆成票与实现之间：${JSON.stringify(ins)}`,
+  );
   ok(tk?.next?.includes(ins?.id) && !tk?.next?.includes("implement"), `拆成票改指向新步：${JSON.stringify(tk?.next)}`);
-  await until(async () => (await page.locator('.wf-graph-sheet [data-act="wf-mode-view"][aria-checked="true"]').count()) === 1, 8000, "back to view");
+  await until(
+    async () => (await page.locator('.wf-graph-sheet [data-act="wf-mode-view"][aria-checked="true"]').count()) === 1,
+    8000,
+    "back to view",
+  );
   ok((await page.locator(".wf-graph-sheet .wf-g-badge").innerText()).includes("已改"), "徽标变成「内置·已改」");
   await page.locator(".wf-graph-sheet .sheet-head .btn").click();
   await until(async () => (await page.locator(".wf-graph-sheet").count()) === 0, 8000, "graph sheet closed 2");
   ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 8, "面板按改过的流程画（多出一步）");
-  const optText = await page.locator(".pane[data-region='queue'] .wf-picker select").evaluate((s) => s.options[s.selectedIndex].text);
+  const optText = await page
+    .locator(".pane[data-region='queue'] .wf-picker select")
+    .evaluate((s) => s.options[s.selectedIndex].text);
   ok(optText.includes("已改"), `选择器标出已改：${optText}`);
 
   // 还原内置：删项目里的覆盖，回到 7 步
@@ -296,7 +441,11 @@ try {
   await page.locator('.wf-graph-sheet [data-act="wf-restore"]').click();
   await until(async () => STORE.project.length === 0, 8000, "restore");
   await page.locator(".wf-graph-sheet .sheet-head .btn").click();
-  await until(async () => (await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7, 8000, "restored steps");
+  await until(
+    async () => (await page.locator(".pane[data-region='queue'] .wf-step").count()) === 7,
+    8000,
+    "restored steps",
+  );
   ok(true, "还原内置后回到 7 步");
   const count0 = (await page.locator(".pane[data-region='queue'] .wf-count").innerText()).trim();
   ok(count0.includes("2 / 6"), `自动证据算进进度：${count0}`);
@@ -313,12 +462,20 @@ try {
   ok(count1.includes("3 / 6"), `点圆点手动完成，进度前进：${count1}`);
   const cur1 = (await page.locator(".pane[data-region='queue'] .wf-step.cur .wf-title").innerText()).trim();
   ok(cur1.includes("实现"), `当前步前进到实现：${cur1}`);
-  ok((await page.locator('.pane[data-region="queue"] .wf-step:has([data-act="wf-tickets"]) .wf-manual').innerText()).includes("手动"), "手动覆盖有标记");
+  ok(
+    (
+      await page.locator('.pane[data-region="queue"] .wf-step:has([data-act="wf-tickets"]) .wf-manual').innerText()
+    ).includes("手动"),
+    "手动覆盖有标记",
+  );
 
   await page.locator(".pane[data-region='queue'] .wf-picker select").selectOption("matt-bug");
   await sleep(120);
   ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 4, "切到修 bug 流程，四步");
-  ok((await page.locator(".pane[data-region='queue'] .wf-count").innerText()).includes("0 / 4"), "另一套流程各记各的进度");
+  ok(
+    (await page.locator(".pane[data-region='queue'] .wf-count").innerText()).includes("0 / 4"),
+    "另一套流程各记各的进度",
+  );
   await page.locator(".pane[data-region='queue'] .wf-picker select").selectOption("matt-main");
   await sleep(120);
   ok((await page.locator(".pane[data-region='queue'] .wf-count").innerText()).includes("3 / 6"), "切回来手动进度还在");
@@ -341,7 +498,10 @@ try {
   await togglePanelTab("review", false);
   await closeSettings();
   await sleep(200);
-  const on = await page.locator(".pane[data-region='queue'] .exec-tabs button.on").getAttribute("data-exec-tab").catch(() => "");
+  const on = await page
+    .locator(".pane[data-region='queue'] .exec-tabs button.on")
+    .getAttribute("data-exec-tab")
+    .catch(() => "");
   ok(on === "needs", `关掉当前评审页签回落需要你：${on}`);
   ok(!(await labels()).includes("review"), "代码评审页签消失");
 
@@ -367,7 +527,10 @@ try {
   });
   console.log("   ", JSON.stringify(metrics));
   ok(metrics.queueW >= 200 && metrics.queueW <= 240, `右栏真的压到 220：内容宽 ${metrics.queueW}px`);
-  ok(metrics.tabs.every((t) => !t.clipped), "五颗页签没有横向裁字");
+  ok(
+    metrics.tabs.every((t) => !t.clipped),
+    "五颗页签没有横向裁字",
+  );
   ok(metrics.barH > 40, `五颗页签换行了（条高 ${Math.round(metrics.barH)}px）`);
   await clickTab("workflow");
   await sleep(150);

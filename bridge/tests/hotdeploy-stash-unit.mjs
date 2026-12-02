@@ -60,7 +60,11 @@ function makeRepo() {
   assert.ok(findStash(repo, msg), "按 message 能找到新 stash");
   assert.ok(findStash(repo, "old-stash"), "旧 stash 还在");
   // stash 里只有已跟踪的那个改动（`stash show` 列的就是 stash 内容）。
-  assert.equal(git(repo, "stash", "show", "--name-only", findStash(repo, msg).ref), "a.txt", "stash 里不能混进未跟踪文件");
+  assert.equal(
+    git(repo, "stash", "show", "--name-only", findStash(repo, msg).ref),
+    "a.txt",
+    "stash 里不能混进未跟踪文件",
+  );
 
   const restored = stashRestore(repo, msg);
   assert.equal(restored.ok, true, "stash pop 成功");
@@ -179,12 +183,16 @@ function makeRepo() {
   git(repo, "config", "core.autocrlf", "false");
   fs.mkdirSync(path.join(repo, "bridge"));
   write(repo, "bridge/package.json", JSON.stringify({ name: "fake-bridge", private: true }));
-  write(repo, "build.mjs", [
-    'import fs from "node:fs";',
-    'fs.mkdirSync("bridge/dist", { recursive: true });',
-    'fs.writeFileSync("bridge/dist/build-id.json", JSON.stringify({ id: "fake-build" }));',
-    "",
-  ].join("\n"));
+  write(
+    repo,
+    "build.mjs",
+    [
+      'import fs from "node:fs";',
+      'fs.mkdirSync("bridge/dist", { recursive: true });',
+      'fs.writeFileSync("bridge/dist/build-id.json", JSON.stringify({ id: "fake-build" }));',
+      "",
+    ].join("\n"),
+  );
   write(repo, "package.json", JSON.stringify({ name: "fake", private: true, scripts: { build: "node build.mjs" } }));
   write(repo, ".gitignore", ".scratch/\nbridge/dist/\n");
   write(repo, "tracked.txt", "base\n");
@@ -232,13 +240,17 @@ function makeRepo() {
   fs.mkdirSync(path.join(repo, "bridge"));
   write(repo, "bridge/package.json", JSON.stringify({ name: "fake-bridge", private: true }));
   // 只要 build 被真的调用就留下证据（而且失败），否则「已是最新」这条快路径验不出来。
-  write(repo, "build.mjs", [
-    'import fs from "node:fs";',
-    'fs.mkdirSync(".scratch", { recursive: true });',
-    'fs.writeFileSync(".scratch/build-ran", "1");',
-    "process.exit(9);",
-    "",
-  ].join("\n"));
+  write(
+    repo,
+    "build.mjs",
+    [
+      'import fs from "node:fs";',
+      'fs.mkdirSync(".scratch", { recursive: true });',
+      'fs.writeFileSync(".scratch/build-ran", "1");',
+      "process.exit(9);",
+      "",
+    ].join("\n"),
+  );
   write(repo, "package.json", JSON.stringify({ name: "fake", private: true, scripts: { build: "node build.mjs" } }));
   write(repo, ".gitignore", ".scratch/\nbridge/dist/\n");
   write(repo, "tracked.txt", "base\n");
@@ -258,10 +270,14 @@ function makeRepo() {
   write(repo, "tracked.txt", "local\n");
 
   const worker = fileURLToPath(new URL("../../scripts/hotdeploy.mjs", import.meta.url));
-  const run = spawnSync(process.execPath, [worker, "--dir", repo, "--branch", "main", "--port", "65532", "--stash", "--mode", "brain"], {
-    cwd: path.resolve(path.dirname(worker), ".."),
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.execPath,
+    [worker, "--dir", repo, "--branch", "main", "--port", "65532", "--stash", "--mode", "brain"],
+    {
+      cwd: path.resolve(path.dirname(worker), ".."),
+      encoding: "utf8",
+    },
+  );
   assert.equal(run.status, 0, `已是最新应该算成功：${run.stdout}${run.stderr}`);
   const last = JSON.parse(read(repo, ".scratch/hot-deploy/last-run.json"));
   assert.equal(last.result, "nochange", "结果要标明这次只是「已是最新」，而不是部署成功");

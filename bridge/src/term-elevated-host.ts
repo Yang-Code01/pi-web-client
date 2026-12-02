@@ -51,7 +51,10 @@ const send = (msg: Record<string, unknown>): void => {
 const killTree = (p: pty.IPty): void => {
   if (process.platform === "win32" && p.pid) {
     try {
-      spawn("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+      spawn("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on(
+        "error",
+        () => {},
+      );
     } catch {
       /* best effort */
     }
@@ -108,7 +111,13 @@ function handle(msg: InMsg): void {
     if (procs.has(tid) || (!broker && procs.size > 0)) return;
     let p: pty.IPty;
     try {
-      p = pty.spawn(msg.file, msg.args, { name: "xterm-256color", cols: msg.cols, rows: msg.rows, cwd: msg.cwd, env: msg.env });
+      p = pty.spawn(msg.file, msg.args, {
+        name: "xterm-256color",
+        cols: msg.cols,
+        rows: msg.rows,
+        cwd: msg.cwd,
+        env: msg.env,
+      });
     } catch (err) {
       send({ t: "error", tid, message: (err as Error).message });
       if (!broker) quit(1);

@@ -32,19 +32,27 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 fs.mkdirSync(OTHER, { recursive: true });
 
-const PAD = Array.from({ length: 60 }, (_, i) => `<p>第 ${i + 1} 段，用来把页面撑长一点，好试滚动回放。</p>`).join("\n");
-fs.writeFileSync(`${WORK}/page1.html`, `<!doctype html><html><head><meta charset="utf-8"><title>第一页</title></head>
+const PAD = Array.from({ length: 60 }, (_, i) => `<p>第 ${i + 1} 段，用来把页面撑长一点，好试滚动回放。</p>`).join(
+  "\n",
+);
+fs.writeFileSync(
+  `${WORK}/page1.html`,
+  `<!doctype html><html><head><meta charset="utf-8"><title>第一页</title></head>
 <body><h1 id="top">第一页</h1>
 <p><a href="page2.html">去第二页</a></p>
 <p><a href="#top">页内锚点</a></p>
 <p><a href="http://127.0.0.1:${PORT}/away">一个外站链接</a></p>
-</body></html>`);
-fs.writeFileSync(`${WORK}/page2.html`, `<!doctype html><html><head><meta charset="utf-8"><title>第二页</title></head>
+</body></html>`,
+);
+fs.writeFileSync(
+  `${WORK}/page2.html`,
+  `<!doctype html><html><head><meta charset="utf-8"><title>第二页</title></head>
 <body><h1>第二页</h1>
 <p><a href="page1.html">回第一页</a></p>
 <p><a href="http://127.0.0.1:${PORT}/away">外站</a></p>
 ${PAD}
-</body></html>`);
+</body></html>`,
+);
 // GBK 页面：注入的脚本必须是纯 ASCII，响应头也不能锁 utf-8，否则老站点中文全花。
 // 正文和链接文字都用 GBK 字节写进去（中文 = D6D0 CEC4，去第二页 = C8A5 B5DA B6FE D2B3）。
 const gbkA = (s) => Buffer.from(s, "ascii");
@@ -58,8 +66,11 @@ fs.writeFileSync(
     gbkA("</a></p></body></html>"),
   ]),
 );
-fs.writeFileSync(`${OTHER}/page3.html`, `<!doctype html><html><head><meta charset="utf-8"><title>第三页</title></head>
-<body><h1>第三页</h1></body></html>`);
+fs.writeFileSync(
+  `${OTHER}/page3.html`,
+  `<!doctype html><html><head><meta charset="utf-8"><title>第三页</title></head>
+<body><h1>第三页</h1></body></html>`,
+);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const assert = (cond, msg) => {
@@ -83,16 +94,63 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const SESSIONS = [
-  { id: "probe-a", name: "会话甲", cwd: WORK, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false },
-  { id: "probe-b", name: "会话乙", cwd: OTHER, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now() - 1000, approvals: 0, asks: 0, locked: false },
+  {
+    id: "probe-a",
+    name: "会话甲",
+    cwd: WORK,
+    file: null,
+    owned: false,
+    origin: "disk",
+    running: false,
+    done: false,
+    updatedAt: Date.now(),
+    approvals: 0,
+    asks: 0,
+    locked: false,
+  },
+  {
+    id: "probe-b",
+    name: "会话乙",
+    cwd: OTHER,
+    file: null,
+    owned: false,
+    origin: "disk",
+    running: false,
+    done: false,
+    updatedAt: Date.now() - 1000,
+    approvals: 0,
+    asks: 0,
+    locked: false,
+  },
 ];
 const ITEMS_A = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "看看这两个页面" },
-  { kind: "assistant", id: "a1", ts: Date.now() - 50_000, text: `第一页在 ${WORK}/page1.html，第二页在 ${WORK}/page2.html，GBK 页面在 ${WORK}/gbk.html` },
+  {
+    kind: "assistant",
+    id: "a1",
+    ts: Date.now() - 50_000,
+    text: `第一页在 ${WORK}/page1.html，第二页在 ${WORK}/page2.html，GBK 页面在 ${WORK}/gbk.html`,
+  },
 ];
 const ITEMS_B = [
   { kind: "user", id: "u2", ts: Date.now() - 40_000, text: "另一个会话" },
@@ -103,10 +161,14 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
-  if (url.pathname === "/api/me") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
+  if (url.pathname === "/api/me")
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
   if (url.pathname === "/away") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     return res.end("<h1>外站</h1>");
@@ -167,10 +229,21 @@ wss.on("connection", (ws) => {
     if (msg.type === "subscribe") {
       const s = SESSIONS.find((x) => x.id === msg.sessionId) ?? SESSIONS[0];
       const items = s.id === "probe-b" ? ITEMS_B : ITEMS_A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({ type: "session", sessionId: s.id, state: s, items, approvals: [], asks: [], budget: null }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: SESSIONS,
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -279,7 +352,9 @@ try {
   await fwdBtn().click();
   await until(async () => (await nameOf()) === "page2.html", 8000, "page2 for scroll");
   await until(async () => (await frame().locator("h1").innerText()) === "第二页", 8000, "page2 rendered");
-  await frame().locator("h1").evaluate(() => window.scrollTo(0, 420));
+  await frame()
+    .locator("h1")
+    .evaluate(() => window.scrollTo(0, 420));
   await sleep(400);
   // 用按钮来回，不要点 iframe 里的链接：那会算成新的一步、把前进分支截断（和浏览器一致）。
   await backBtn().click();
@@ -287,7 +362,9 @@ try {
   await fwdBtn().click();
   await until(async () => (await nameOf()) === "page2.html", 8000, "forward to page2 again");
   await sleep(800);
-  const scrolled = await frame().locator("h1").evaluate(() => window.scrollY);
+  const scrolled = await frame()
+    .locator("h1")
+    .evaluate(() => window.scrollY);
   log("10) scrollY after round trip:", scrolled);
   assert(Math.abs(scrolled - 420) <= 60, `回到第二页时该回到原来的滚动位置（期望 ~420，拿到 ${scrolled}）`);
 
@@ -305,7 +382,11 @@ try {
 
   // 12) 切回会话甲：它的历史还在
   await page.locator(".viewer-tools .viewer-btn", { hasText: "✕" }).first().click();
-  await until(async () => (await page.locator(".viewer-head").count()) === 0, 8000, "viewer closed before switching back");
+  await until(
+    async () => (await page.locator(".viewer-head").count()) === 0,
+    8000,
+    "viewer closed before switching back",
+  );
   await page.locator(".session-card", { hasText: "会话甲" }).first().click();
   await until(async () => (await page.locator(".msg").count()) >= 2, 8000, "back to session a");
   await page.locator(".msg a", { hasText: "page2.html" }).first().click();

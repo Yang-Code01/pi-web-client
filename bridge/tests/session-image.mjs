@@ -39,7 +39,11 @@ fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 
 // 编码规则与 pi / history-paths-ui.mjs 一致：--<绝对路径去掉前导斜杠、斜杠与冒号换成 ->--
-const encode = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encode = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 const DIR = path.join(AGENT, "sessions", encode(WORK));
 fs.mkdirSync(DIR, { recursive: true });
 
@@ -119,16 +123,29 @@ try {
   const get = (url) => fetch(url, { headers: cookie ? { cookie } : {} });
 
   const listed = await get(`${BASE}/api/sessions`).then((r) => r.json());
-  check("会话列表里能看到这条会话", listed.sessions?.some((s) => s.id === SID), JSON.stringify(listed.sessions?.map((s) => s.id)));
+  check(
+    "会话列表里能看到这条会话",
+    listed.sessions?.some((s) => s.id === SID),
+    JSON.stringify(listed.sessions?.map((s) => s.id)),
+  );
 
-  const image = (n) => get(`${BASE}/api/session/image?id=${encodeURIComponent(SID)}&item=${encodeURIComponent(ENTRY)}&n=${n}`);
+  const image = (n) =>
+    get(`${BASE}/api/session/image?id=${encodeURIComponent(SID)}&item=${encodeURIComponent(ENTRY)}&n=${n}`);
   const first = await image(0);
   const firstBytes = Buffer.from(await first.arrayBuffer());
-  check("n=0：200 + image/png + 原始字节", first.status === 200 && first.headers.get("content-type") === "image/png" && firstBytes.equals(PNG_A), `${first.status} ${first.headers.get("content-type")} ${firstBytes.length}B`);
+  check(
+    "n=0：200 + image/png + 原始字节",
+    first.status === 200 && first.headers.get("content-type") === "image/png" && firstBytes.equals(PNG_A),
+    `${first.status} ${first.headers.get("content-type")} ${firstBytes.length}B`,
+  );
 
   const second = await image(1);
   const secondBytes = Buffer.from(await second.arrayBuffer());
-  check("n=1：按序号取到第二张（webp）", second.status === 200 && second.headers.get("content-type") === "image/webp" && secondBytes.equals(PNG_B), `${second.status} ${second.headers.get("content-type")}`);
+  check(
+    "n=1：按序号取到第二张（webp）",
+    second.status === 200 && second.headers.get("content-type") === "image/webp" && secondBytes.equals(PNG_B),
+    `${second.status} ${second.headers.get("content-type")}`,
+  );
 
   const oob = await image(2);
   check("n=2 越界：404 JSON", oob.status === 404 && (await oob.json()).error?.includes("找不到了"), `${oob.status}`);
@@ -143,7 +160,11 @@ try {
   check("不存在的条目：404", ghostEntry.status === 404, `${ghostEntry.status}`);
 
   const noCache = await image(0);
-  check("同一张图走缓存头（immutable）", noCache.headers.get("cache-control")?.includes("immutable") === true, String(noCache.headers.get("cache-control")));
+  check(
+    "同一张图走缓存头（immutable）",
+    noCache.headers.get("cache-control")?.includes("immutable") === true,
+    String(noCache.headers.get("cache-control")),
+  );
 } catch (err) {
   check(`用例未跑完：${String(err?.message ?? err)}`, false);
 } finally {

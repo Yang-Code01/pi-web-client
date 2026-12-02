@@ -109,9 +109,14 @@ function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown
 
 function git(args: string[], cwd = REPO): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
-    execFile("git", ["-C", cwd, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, out, errOut) => {
-      resolve({ ok: !err, out: String(out ?? ""), err: String(errOut ?? "") });
-    });
+    execFile(
+      "git",
+      ["-C", cwd, ...args],
+      { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      (err, out, errOut) => {
+        resolve({ ok: !err, out: String(out ?? ""), err: String(errOut ?? "") });
+      },
+    );
   });
 }
 
@@ -303,7 +308,12 @@ export async function snapshot(ctx: HotdeployCtx): Promise<Record<string, unknow
     git(["rev-parse", "--abbrev-ref", "HEAD"]),
     git(["rev-parse", "--short", "HEAD"]),
     git(["status", "--porcelain", "--untracked-files=normal"]),
-    git(["for-each-ref", "--format=%(refname)%09%(objectname:short)%09%(upstream:track)%09%(committerdate:iso-strict)", "refs/heads", "refs/remotes/origin"]),
+    git([
+      "for-each-ref",
+      "--format=%(refname)%09%(objectname:short)%09%(upstream:track)%09%(committerdate:iso-strict)",
+      "refs/heads",
+      "refs/remotes/origin",
+    ]),
     git(["worktree", "list", "--porcelain"]),
   ]);
   const branch = branchRes.out.trim();
@@ -353,7 +363,11 @@ function runInputError(
   }
   if (stash) {
     if (snap.detached || !snap.branch) {
-      return { status: 409, code: "hotdeploy_stash_branch", message: "当前是 detached HEAD，暂存只能用在一条本地分支上" };
+      return {
+        status: 409,
+        code: "hotdeploy_stash_branch",
+        message: "当前是 detached HEAD，暂存只能用在一条本地分支上",
+      };
     }
     if (branch !== snap.branch) {
       return {
@@ -435,7 +449,8 @@ async function removeWorktree(req: http.IncomingMessage, res: http.ServerRespons
   const args = [tool, known.path, ...(force ? ["--force"] : [])];
   const out = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
     execFile(process.execPath, args, { cwd: REPO, encoding: "utf8", windowsHide: true }, (err, stdout, stderr) => {
-      const rawCode = err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : null;
+      const rawCode =
+        err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : null;
       const code = rawCode ?? (err ? 1 : 0);
       resolve({ code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
     });
@@ -517,7 +532,7 @@ export async function handleHotdeploy(
   // 有壳时真干活的是壳 —— 脑自己会被换掉，进程必须由活过这一次的东西来杀。
   const host = brainLink();
   if (host) {
-    if (ctx.publicReq) return fail(res, 403, "hotdeploy_public", "公网不能换本机进程；请回本机操作"), true;
+    if (ctx.publicReq) return (fail(res, 403, "hotdeploy_public", "公网不能换本机进程；请回本机操作"), true);
     try {
       if (p === "/api/hotdeploy" && req.method === "GET") {
         const snap = await snapshot(ctx);
@@ -544,12 +559,12 @@ export async function handleHotdeploy(
         const body = await readJsonBody(req).catch(() => null);
         const branch = typeof body?.branch === "string" ? body.branch.trim() : "";
         const stash = body?.stash === true;
-        if (!branch) return fail(res, 400, "hotdeploy_branch", "没说要部署哪条分支"), true;
-        if (!fs.existsSync(WORKER)) return fail(res, 500, "hotdeploy_worker", `缺少 ${WORKER}`), true;
+        if (!branch) return (fail(res, 400, "hotdeploy_branch", "没说要部署哪条分支"), true);
+        if (!fs.existsSync(WORKER)) return (fail(res, 500, "hotdeploy_worker", `缺少 ${WORKER}`), true);
         // 有壳也必须走和无壳同一组分支/占用/dirty 校验，不能只查非空就交给壳。
         const snap = await snapshot(ctx);
         const bad = runInputError(snap, branch, stash);
-        if (bad) return fail(res, bad.status, bad.code, bad.message), true;
+        if (bad) return (fail(res, bad.status, bad.code, bad.message), true);
         // 壳对重复请求是「已有一轮部署在跑，忽略这次」；这里若还回 202，面板会显示新一
         // 轮已经开始，实际什么都没发生。先把壳的忙碌态翻译成同一个 409。
         if (host.deployState.phase === "running" || host.deployState.phase === "observing") {
@@ -557,10 +572,20 @@ export async function handleHotdeploy(
           return true;
         }
         host.deploy(branch, stash);
-        return json(res, 202, {
-          ok: true,
-          run: { pid: 0, branch, step: 0, phase: "running", startedAt: new Date().toISOString(), port: host.publicPort },
-        }), true;
+        return (
+          json(res, 202, {
+            ok: true,
+            run: {
+              pid: 0,
+              branch,
+              step: 0,
+              phase: "running",
+              startedAt: new Date().toISOString(),
+              port: host.publicPort,
+            },
+          }),
+          true
+        );
       }
       // 删工作树不换进程，脑自己就能干；有壳时不能掉进下面的 405，否则这个功能会悄悄消失。
       if (p === "/api/hotdeploy/remove-worktree" && req.method === "POST") {
@@ -578,12 +603,12 @@ export async function handleHotdeploy(
   try {
     if (p === "/api/hotdeploy" && req.method === "GET") {
       // 快照里有仓库路径、分支表、会话数：跟 /run 一样只给本机看。
-      if (ctx.publicReq) return fail(res, 403, "hotdeploy_public", "公网不能看本机的部署状态；请回本机操作"), true;
+      if (ctx.publicReq) return (fail(res, 403, "hotdeploy_public", "公网不能看本机的部署状态；请回本机操作"), true);
       json(res, 200, await snapshot(ctx));
       return true;
     }
     if (p === "/api/hotdeploy/log" && req.method === "GET") {
-      if (ctx.publicReq) return fail(res, 403, "hotdeploy_public", "公网不能看本机的部署日志；请回本机操作"), true;
+      if (ctx.publicReq) return (fail(res, 403, "hotdeploy_public", "公网不能看本机的部署日志；请回本机操作"), true);
       const n = Math.max(20, Math.min(400, Number(url.searchParams.get("lines") ?? 160) || 160));
       json(res, 200, { lines: tailLines(LOG, n) });
       return true;

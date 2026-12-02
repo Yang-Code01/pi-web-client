@@ -94,13 +94,35 @@ function isTrKey(node) {
 /** 往上找最近的调用，判断它是不是「拿中文当逻辑用」的那种（比较、includes、split…）。 */
 function inLogicCall(node) {
   const LOGIC = new Set([
-    "includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "split", "replace", "replaceAll",
-    "match", "search", "test", "exec", "has", "get", "set", "removeItem", "getItem", "setItem",
+    "includes",
+    "startsWith",
+    "endsWith",
+    "indexOf",
+    "lastIndexOf",
+    "split",
+    "replace",
+    "replaceAll",
+    "match",
+    "search",
+    "test",
+    "exec",
+    "has",
+    "get",
+    "set",
+    "removeItem",
+    "getItem",
+    "setItem",
   ]);
   for (let n = node; n; n = n.parent) {
     if (ts.isBinaryExpression(n)) {
       const op = n.operatorToken.kind;
-      if (op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsToken) return true;
+      if (
+        op === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+        op === ts.SyntaxKind.EqualsEqualsToken ||
+        op === ts.SyntaxKind.ExclamationEqualsToken
+      )
+        return true;
     }
     if (ts.isCaseClause(n)) return true;
     if (ts.isImportDeclaration(n)) return true;
@@ -112,7 +134,12 @@ function inLogicCall(node) {
       if (name === "el" && n.arguments[1] === node) return true;
       // console.* / new Error 里保留中文（日志给开发看）
       const expr = n.expression;
-      if (ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.expression) && ["console", "Error"].includes(expr.expression.text)) return true;
+      if (
+        ts.isPropertyAccessExpression(expr) &&
+        ts.isIdentifier(expr.expression) &&
+        ["console", "Error"].includes(expr.expression.text)
+      )
+        return true;
     }
     if (ts.isNewExpression(n)) {
       const e = n.expression;
@@ -144,7 +171,12 @@ function walk(file, out) {
         // 记键 + 记它第一次出现的出处：两种键走同一段，别各写一遍。
         out.keys.add(text);
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-        if (!out.context.has(text)) out.context.set(text, { file: path.relative(here, file), line, src: src.split("\n")[line - 1].trim().slice(0, 200) });
+        if (!out.context.has(text))
+          out.context.set(text, {
+            file: path.relative(here, file),
+            line,
+            src: src.split("\n")[line - 1].trim().slice(0, 200),
+          });
       } else if (CJK.test(text)) {
         if (isIgnored(node)) {
           // 不是界面文案（给模型的指令）：不报漏翻。
@@ -154,9 +186,19 @@ function walk(file, out) {
           // 模块级标签表（SIZES / MAC_ACCENT_LABELS）：值的语言在使用处由 tr(label) 决定，
           // 所以这里既不算漏翻，也要算成键（否则词典里会多出「代码里没有」的废键）。
           out.keys.add(text);
-        } else if (!inLogicCall(node)) out.bare.push({ file: path.relative(here, file), line: sf.getLineAndCharacterOfPosition(node.getStart()).line + 1, start: node.getStart(sf), end: node.getEnd(), text });
+        } else if (!inLogicCall(node))
+          out.bare.push({
+            file: path.relative(here, file),
+            line: sf.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+            start: node.getStart(sf),
+            end: node.getEnd(),
+            text,
+          });
       }
-    } else if (ts.isTemplateExpression(node) && CJK.test(node.head.text + node.templateSpans.map((s) => s.literal.text).join(""))) {
+    } else if (
+      ts.isTemplateExpression(node) &&
+      CJK.test(node.head.text + node.templateSpans.map((s) => s.literal.text).join(""))
+    ) {
       // 模板串：整段算一个键（占位符由 codemod 换成 {p1}…，位置对应 templateSpans 顺序）。
       // 没走 tr() 的模板串同样要报：只查普通字面量的话，`${count} 条待处理` 这种会漏掉。
       //
@@ -166,9 +208,20 @@ function walk(file, out) {
         const key = node.head.text + node.templateSpans.map((s, i) => `{p${i + 1}}` + s.literal.text).join("");
         out.keys.add(key);
         const line = sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-        if (!out.context.has(key)) out.context.set(key, { file: path.relative(here, file), line, src: src.split("\n")[line - 1].trim().slice(0, 200) });
+        if (!out.context.has(key))
+          out.context.set(key, {
+            file: path.relative(here, file),
+            line,
+            src: src.split("\n")[line - 1].trim().slice(0, 200),
+          });
       } else if (!isIgnored(node) && !inLogicCall(node)) {
-        out.bare.push({ file: path.relative(here, file), line: sf.getLineAndCharacterOfPosition(node.getStart()).line + 1, start: node.getStart(sf), end: node.getEnd(), text: node.getText(sf).replace(/\s+/g, " ").slice(0, 60) });
+        out.bare.push({
+          file: path.relative(here, file),
+          line: sf.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+          start: node.getStart(sf),
+          end: node.getEnd(),
+          text: node.getText(sf).replace(/\s+/g, " ").slice(0, 60),
+        });
       }
     }
     ts.forEachChild(node, visit);
@@ -247,7 +300,13 @@ if (args.has("--templates")) {
   process.exit(0);
 }
 if (args.has("--json")) {
-  console.log(JSON.stringify({ keys: zhKeys, bare: out.bare, en: [...dictKeys("en").keys()], ja: [...dictKeys("ja").keys()] }, null, 2));
+  console.log(
+    JSON.stringify(
+      { keys: zhKeys, bare: out.bare, en: [...dictKeys("en").keys()], ja: [...dictKeys("ja").keys()] },
+      null,
+      2,
+    ),
+  );
   process.exit(0);
 }
 if (args.has("--keys")) {
@@ -261,7 +320,8 @@ const en = dictKeys("en");
 const ja = dictKeys("ja");
 const problems = [];
 
-for (const { file, line, text } of out.bare) problems.push(`${file}:${line}  中文没走 tr(): ${JSON.stringify(text.slice(0, 60))}`);
+for (const { file, line, text } of out.bare)
+  problems.push(`${file}:${line}  中文没走 tr(): ${JSON.stringify(text.slice(0, 60))}`);
 
 for (const k of zhKeys) {
   // `tr()` 把 `|` 当「上下文后缀」的分隔符（`"保存|按钮"`）：键里自带的 `|` 一旦缺译文，
@@ -269,14 +329,21 @@ for (const k of zhKeys) {
   if (k.includes("|") && !en.has(k) && !ja.has(k)) problems.push(`键里有 | 会被 tr() 截断: ${JSON.stringify(k)}`);
   if (!en.has(k)) problems.push(`en.ts 缺键: ${JSON.stringify(k)}`);
   if (!ja.has(k)) problems.push(`ja.ts 缺键: ${JSON.stringify(k)}`);
-  for (const [lang, dict] of [["en", en], ["ja", ja]]) {
+  for (const [lang, dict] of [
+    ["en", en],
+    ["ja", ja],
+  ]) {
     const v = dict.get(k);
     if (v !== undefined && /^""$/.test(v)) problems.push(`${lang}.ts 空串: ${JSON.stringify(k)}`);
   }
 }
-for (const [lang, dict] of [["en", en], ["ja", ja]]) {
+for (const [lang, dict] of [
+  ["en", en],
+  ["ja", ja],
+]) {
   for (const k of dict.keys()) {
-    if (!zhKeys.includes(k) && !k.startsWith("bridge.err.")) problems.push(`${lang}.ts 多余的键（代码里没有）: ${JSON.stringify(k)}`);
+    if (!zhKeys.includes(k) && !k.startsWith("bridge.err."))
+      problems.push(`${lang}.ts 多余的键（代码里没有）: ${JSON.stringify(k)}`);
   }
 }
 

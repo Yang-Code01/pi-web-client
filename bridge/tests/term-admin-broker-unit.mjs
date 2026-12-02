@@ -24,18 +24,31 @@ function rig({ idleMs = 60_000, cancel = false } = {}) {
   const hosts = [];
   const launch = (pipe, token) => {
     if (cancel) return Promise.resolve(1223);
-    const child = spawn(process.execPath, ["--experimental-strip-types", elevatedHostScript(), pipe, token], { stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, ["--experimental-strip-types", elevatedHostScript(), pipe, token], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
     child.exited = new Promise((r) => child.on("exit", (code) => r(code)));
     hosts.push(child);
     return Promise.resolve(0);
   };
   const events = [];
   const terminals = new Terminals(
-    { onData: () => {}, onExit: (id, code) => events.push({ exit: id, code }), onGone: (id) => events.push({ gone: id }) },
+    {
+      onData: () => {},
+      onExit: (id, code) => events.push({ exit: id, code }),
+      onGone: (id) => events.push({ gone: id }),
+    },
     { makeBroker: (onClosed) => new ElevatedBroker(launch, idleMs, onClosed) },
   );
   const announced = [];
-  const deps = (sessionId = "sess-a") => ({ terminals, sessionId, sessionCwd: process.cwd(), announce: (o) => announced.push(o), pollMs: 50 });
+  const deps = (sessionId = "sess-a") => ({
+    terminals,
+    sessionId,
+    sessionCwd: process.cwd(),
+    announce: (o) => announced.push(o),
+    pollMs: 50,
+  });
   return { hosts, terminals, deps, announced, events };
 }
 
@@ -60,31 +73,35 @@ test("没授权：先回 needs-grant，不 launch（不弹 UAC）", { skip: !win
   assert.equal(r.terminals.adminGranted("sess-a"), false);
 });
 
-test("授权后同一会话两条管理员命令只 launch 一次；输出与退出码回来；标签同时是 AI + 管理员", { skip: !win }, async () => {
-  const r = rig();
-  const first = await runAdmin(r, nodeCmd("console.log('adm-one'); process.exit(4)"), { grant: true });
-  assert.equal(first.ok, true, JSON.stringify(first));
-  const done1 = await readUntilDone(r, first.id);
-  assert.equal(done1.exitCode, 4);
-  assert.match(done1.output, /adm-one/);
-  assert.equal(r.terminals.adminGranted("sess-a"), true);
+test(
+  "授权后同一会话两条管理员命令只 launch 一次；输出与退出码回来；标签同时是 AI + 管理员",
+  { skip: !win },
+  async () => {
+    const r = rig();
+    const first = await runAdmin(r, nodeCmd("console.log('adm-one'); process.exit(4)"), { grant: true });
+    assert.equal(first.ok, true, JSON.stringify(first));
+    const done1 = await readUntilDone(r, first.id);
+    assert.equal(done1.exitCode, 4);
+    assert.match(done1.output, /adm-one/);
+    assert.equal(r.terminals.adminGranted("sess-a"), true);
 
-  const second = await runAdmin(r, nodeCmd("console.log('adm-two')"));
-  assert.equal(second.ok, true, `第二条不该再要授权：${JSON.stringify(second)}`);
-  const done2 = await readUntilDone(r, second.id);
-  assert.equal(done2.exitCode, 0);
-  assert.match(done2.output, /adm-two/);
-  assert.equal(r.hosts.length, 1, "UAC（launch）只有一次");
+    const second = await runAdmin(r, nodeCmd("console.log('adm-two')"));
+    assert.equal(second.ok, true, `第二条不该再要授权：${JSON.stringify(second)}`);
+    const done2 = await readUntilDone(r, second.id);
+    assert.equal(done2.exitCode, 0);
+    assert.match(done2.output, /adm-two/);
+    assert.equal(r.hosts.length, 1, "UAC（launch）只有一次");
 
-  const opened = r.announced.find((o) => o.id === second.id);
-  assert.equal(opened.admin, true);
-  assert.equal(opened.ai, true);
+    const opened = r.announced.find((o) => o.id === second.id);
+    assert.equal(opened.admin, true);
+    assert.equal(opened.ai, true);
 
-  // 别的会话不沾光：它还要自己授权。
-  const other = await runAdmin(r, "echo x", { sessionId: "sess-b" });
-  assert.equal(other.reason, "needs-grant");
-  r.terminals.dropAdmin("sess-a");
-});
+    // 别的会话不沾光：它还要自己授权。
+    const other = await runAdmin(r, "echo x", { sessionId: "sess-b" });
+    assert.equal(other.reason, "needs-grant");
+    r.terminals.dropAdmin("sess-a");
+  },
+);
 
 test("term_kill 停掉提权命令，中转留着；dropAdmin（会话关闭）让中转退出、授权作废", { skip: !win }, async () => {
   const r = rig();
@@ -141,6 +158,12 @@ test("UAC 点了取消：admin-failed，授权没留下", { skip: !win }, async 
 
 test("非 Windows 且没注入中转：admin-unsupported", { skip: win }, async () => {
   const terminals = new Terminals({ onData: () => {}, onExit: () => {} });
-  const body = (await handleTermApi("run", { command: "id", admin: true, grant: true }, { terminals, sessionId: "s", sessionCwd: process.cwd(), announce: () => {} })).body;
+  const body = (
+    await handleTermApi(
+      "run",
+      { command: "id", admin: true, grant: true },
+      { terminals, sessionId: "s", sessionCwd: process.cwd(), announce: () => {} },
+    )
+  ).body;
   assert.equal(body.reason, "admin-unsupported");
 });

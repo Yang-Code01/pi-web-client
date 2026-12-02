@@ -58,12 +58,29 @@ const PRS = {
 const DELAY = { [SA.id]: 1200, [SB.id]: 0 };
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const WORKSPACE = { groups: [], overrides: {}, keys: {} };
 const MANAGE = { pin: [SA.id, SB.id], order: [SA.id, SB.id], archived: [] };
 const OCR = { installed: true, version: "1.14.2", tooOld: false };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -82,7 +99,13 @@ const server = http.createServer((req, res) => {
   }
   const file = path.join(DIST, rel === "/" ? "index.html" : rel.replace(/^[/]+/, ""));
   const inside = path.relative(DIST, file);
-  if (!inside || inside.startsWith("..") || path.isAbsolute(inside) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  if (
+    !inside ||
+    inside.startsWith("..") ||
+    path.isAbsolute(inside) ||
+    !fs.existsSync(file) ||
+    fs.statSync(file).isDirectory()
+  ) {
     res.writeHead(404).end("nope");
     return;
   }
@@ -105,21 +128,72 @@ server.on("upgrade", (req, socket, head) => {
       }
       const sid = String(msg.sessionId ?? "");
       if (msg.type === "subscribe" && SESSIONS[sid]) {
-        send({ type: "session", sessionId: sid, state: SESSIONS[sid], items: [], approvals: [], asks: [], budget: null });
+        send({
+          type: "session",
+          sessionId: sid,
+          state: SESSIONS[sid],
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        });
       }
       if (msg.type === "review.get" && SESSIONS[sid]) {
         const repo = PIN[sid] || String(msg.dir);
-        send({ type: "review.state", dir: repo, pinned: PIN[sid], sessionId: sid, state: { repo, runs: [], marks: {}, pick: { mode: "pr", pr: PRS[sid].base, base: "main", target: "HEAD", commit: "" } }, progresses: [], cap: 2 });
+        send({
+          type: "review.state",
+          dir: repo,
+          pinned: PIN[sid],
+          sessionId: sid,
+          state: {
+            repo,
+            runs: [],
+            marks: {},
+            pick: { mode: "pr", pr: PRS[sid].base, base: "main", target: "HEAD", commit: "" },
+          },
+          progresses: [],
+          cap: 2,
+        });
         send({ type: "review.ocr", dir: repo, ocr: OCR });
       }
       if (msg.type === "review.prs.get" && SESSIONS[sid]) {
         // 与真桥同形：回帧带 dir（实际评的仓库）、login，以及请求时的 sessionId / asked。
         const p = PRS[sid];
-        const prs = Array.from({ length: p.n }, (_, i) => ({ number: p.base + i, title: `PR ${p.base + i}`, headRefName: `b${i}`, baseRefName: "main", author: "x", isDraft: false, updatedAt: new Date().toISOString(), url: "" }));
-        setTimeout(() => send({ type: "review.prs", dir: p.dir, sessionId: sid, asked: String(msg.dir ?? ""), ok: true, prs, repo: "", login: p.login }), DELAY[sid]);
+        const prs = Array.from({ length: p.n }, (_, i) => ({
+          number: p.base + i,
+          title: `PR ${p.base + i}`,
+          headRefName: `b${i}`,
+          baseRefName: "main",
+          author: "x",
+          isDraft: false,
+          updatedAt: new Date().toISOString(),
+          url: "",
+        }));
+        setTimeout(
+          () =>
+            send({
+              type: "review.prs",
+              dir: p.dir,
+              sessionId: sid,
+              asked: String(msg.dir ?? ""),
+              ok: true,
+              prs,
+              repo: "",
+              login: p.login,
+            }),
+          DELAY[sid],
+        );
       }
     });
-    send({ type: "hello", me: ME, sessions: [SA, SB], manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: WORKSPACE });
+    send({
+      type: "hello",
+      me: ME,
+      sessions: [SA, SB],
+      manage: MANAGE,
+      trash: [],
+      tunnel: TUNNEL,
+      workspace: WORKSPACE,
+    });
   });
 });
 await new Promise((resolve, reject) => {
@@ -141,7 +215,11 @@ try {
   // A 的 PR 请求还在路上（1.2 秒后才回）就切到 B。
   await sleep(200);
   await card("会话B").click();
-  await page.waitForFunction(() => document.querySelector(".rv-repo-chip")?.textContent?.includes("cas3"), null, { timeout: 5000 }).catch(() => {});
+  await page
+    .waitForFunction(() => document.querySelector(".rv-repo-chip")?.textContent?.includes("cas3"), null, {
+      timeout: 5000,
+    })
+    .catch(() => {});
   await sleep(1800); // 等 A 的迟到帧落地
   const shown = await page.evaluate(() => ({
     chip: document.querySelector(".rv-repo-chip")?.textContent ?? "",

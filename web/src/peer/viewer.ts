@@ -69,7 +69,11 @@ export function imageViewer(opts: ViewerOpts): { root: HTMLElement; destroy: () 
   const top = el("div", "iv-top");
   const title = el("span", "iv-name");
   const count = el("span", "iv-count");
-  top.append(title, count, btn("close", tr("关掉（Esc）"), () => opts.onClose()));
+  top.append(
+    title,
+    count,
+    btn("close", tr("关掉（Esc）"), () => opts.onClose()),
+  );
   const prev = btn("‹", tr("上一张（←）"), () => go(index - 1));
   prev.classList.add("iv-prev");
   const next = btn("›", tr("下一张（→）"), () => go(index + 1));

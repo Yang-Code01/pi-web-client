@@ -49,19 +49,48 @@ const until = async (fn, ms, what) => {
 
 const CWD = path.join(REPO, ".scratch/probe-work/pin-menu");
 const base = (id, name) => ({
-  id, name, cwd: CWD, file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items: [],
+  id,
+  name,
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: [],
 });
 const A = base("probe-a", "切换模型后应该能重新评审");
 const B = base("probe-b", "fast-anything");
 const C = base("probe-c", "codeReview");
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [A.id, B.id, C.id], order: [], archived: [] };
 const strip = ({ items: _drop, ...rest }) => rest;
 
 const frames = [];
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -70,12 +99,17 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
-  if (url.pathname === "/api/git") return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/git")
+    return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.resolve(DIST, rel);
   const fromDist = path.relative(DIST, file);
@@ -91,7 +125,9 @@ const server = http.createServer((req, res) => {
     return;
   }
   res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
-  fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
+  fs.createReadStream(file)
+    .on("error", () => res.destroy())
+    .pipe(res);
 });
 
 const wss = new WebSocketServer({ noServer: true });
@@ -118,14 +154,26 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = [A, B, C].find((x) => x.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: strip(s), items: s.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: strip(s),
+          items: s.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "manage") {
       frames.push(msg);
       const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : [];
       if (msg.action === "archive") {
-        manage.archived = msg.on ? [...new Set([...manage.archived, ...ids])] : manage.archived.filter((id) => !ids.includes(id));
+        manage.archived = msg.on
+          ? [...new Set([...manage.archived, ...ids])]
+          : manage.archived.filter((id) => !ids.includes(id));
       }
       if (msg.action === "delete") {
         manage.pin = manage.pin.filter((id) => !ids.includes(id));
@@ -135,7 +183,16 @@ wss.on("connection", (ws) => {
       return;
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A), strip(B), strip(C)], manage, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [strip(A), strip(B), strip(C)],
+      manage,
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -201,13 +258,18 @@ async function run() {
   const archiveSent = await until(() => actFrames("archive").length > beforeArchive, 3000, "archive frame");
   const archiveFrame = actFrames("archive").at(-1);
   ok(archiveSent, "点了归档 → 桥收到 manage/archive（改前这里是 0 帧）");
-  ok(JSON.stringify(archiveFrame?.ids) === JSON.stringify([A.id]) && archiveFrame?.on === true, `归档帧只带这一颗：${JSON.stringify(archiveFrame?.ids)} on=${archiveFrame?.on}`);
+  ok(
+    JSON.stringify(archiveFrame?.ids) === JSON.stringify([A.id]) && archiveFrame?.on === true,
+    `归档帧只带这一颗：${JSON.stringify(archiveFrame?.ids)} on=${archiveFrame?.on}`,
+  );
   ok((await until(async () => (await chips()) === 2, 3000, "archive echo")) === true, "回声之后 ★ 行剩两颗");
 
   // ── 2. 删除：同一个重建场景，按钮是「移入垃圾箱」 ─────────────────────────────
   if (!(await openMenu(B.name))) throw new Error("删除场景：气泡没打开");
   await page.evaluate(() => {
-    window.__probeChip = [...document.querySelectorAll(".pin-chip[data-pin-id]")].find((n) => n.dataset.pinId === "probe-b");
+    window.__probeChip = [...document.querySelectorAll(".pin-chip[data-pin-id]")].find(
+      (n) => n.dataset.pinId === "probe-b",
+    );
   });
   broadcast({ type: "pi.status", sessionId: C.id, running: true });
   ok(
@@ -221,7 +283,10 @@ async function run() {
   const deleteSent = await until(() => actFrames("delete").length > beforeDelete, 3000, "delete frame");
   const deleteFrame = actFrames("delete").at(-1);
   ok(deleteSent, "点了删除 → 桥收到 manage/delete（同源问题一并收口）");
-  ok(JSON.stringify(deleteFrame?.ids) === JSON.stringify([B.id]), `删除帧只带这一颗：${JSON.stringify(deleteFrame?.ids)}`);
+  ok(
+    JSON.stringify(deleteFrame?.ids) === JSON.stringify([B.id]),
+    `删除帧只带这一颗：${JSON.stringify(deleteFrame?.ids)}`,
+  );
   ok((await until(async () => (await chips()) === 1, 3000, "delete echo")) === true, "回声之后 ★ 行剩一颗");
 
   // ── 3. 对照组：没有重画时，归档仍走原来的收拢动效并落帧 ───────────────────────
@@ -229,9 +294,18 @@ async function run() {
   const beforeControl = actFrames("archive").length;
   if (!(await openMenu(C.name))) throw new Error("对照组：气泡没打开");
   await page.click('.pm-item[data-act="archive"]', { timeout: 2000 });
-  ok((await until(() => actFrames("archive").length > beforeControl, 3000, "control archive frame")) === true, "没有重画时归档照常发帧（动效路径没被改坏）");
-  ok((await until(async () => (await chips()) === 0, 3000, "control echo")) === true, `没有重画时回声把最后一颗（${last}）收掉`);
-  ok(actFrames("archive").length === beforeArchive + 2, `归档帧总数正好 2（${beforeArchive} → ${actFrames("archive").length}）`);
+  ok(
+    (await until(() => actFrames("archive").length > beforeControl, 3000, "control archive frame")) === true,
+    "没有重画时归档照常发帧（动效路径没被改坏）",
+  );
+  ok(
+    (await until(async () => (await chips()) === 0, 3000, "control echo")) === true,
+    `没有重画时回声把最后一颗（${last}）收掉`,
+  );
+  ok(
+    actFrames("archive").length === beforeArchive + 2,
+    `归档帧总数正好 2（${beforeArchive} → ${actFrames("archive").length}）`,
+  );
 }
 
 try {

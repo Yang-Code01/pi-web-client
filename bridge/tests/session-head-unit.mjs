@@ -59,17 +59,27 @@ const items = entriesToItems(big.entries);
 check("渲染出来的第一条是用户消息，正文没缺", items[0]?.kind === "user" && String(items[0].text).includes("第一句话"));
 check("图片条目一张没少", big.entries.filter((e) => String(e.id).startsWith("shot-")).length === 26);
 
-const keptBytes = big.entries.some((e) => (Array.isArray(e.message?.content) ? e.message.content : []).some((p) => p?.type === "image" && p.data !== ""));
+const keptBytes = big.entries.some((e) =>
+  (Array.isArray(e.message?.content) ? e.message.content : []).some((p) => p?.type === "image" && p.data !== ""),
+);
 check("base64 没被带上内存（data 抹成空串）", keptBytes === false);
 const shot0 = big.entries.find((e) => e.id === "shot-0");
 check("mimeType 留着（缩略图靠它）", shot0?.message?.content?.[0]?.mimeType === "image/png");
 const pixels = await loadEntryImage(bigFile, "shot-7", 0);
-check("像素仍然从盘上现取", pixels?.data.length === Buffer.from("A".repeat(IMAGE_BYTES), "base64").length && pixels.mimeType === "image/png");
+check(
+  "像素仍然从盘上现取",
+  pixels?.data.length === Buffer.from("A".repeat(IMAGE_BYTES), "base64").length && pixels.mimeType === "image/png",
+);
 
 // ---- 正文自己就超预算：还是从头部丢，报 truncated ----
 const textRows = [sessionRow];
 for (let i = 0; i < 40; i++) {
-  textRows.push({ type: "message", id: `t${i}`, timestamp: T, message: { role: "assistant", content: [{ type: "text", text: "x".repeat(2000) }] } });
+  textRows.push({
+    type: "message",
+    id: `t${i}`,
+    timestamp: T,
+    message: { role: "assistant", content: [{ type: "text", text: "x".repeat(2000) }] },
+  });
 }
 const textFile = path.join(dir, "text.jsonl");
 fs.writeFileSync(textFile, textRows.map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -77,15 +87,24 @@ fs.writeFileSync(textFile, textRows.map((r) => JSON.stringify(r)).join("\n") + "
 const cut = loadEntries(textFile, 8 * 1024);
 check("正文超预算：标 truncated", cut.truncated === true);
 check("正文超预算：留的是尾巴，末条不变", cut.entries.at(-1)?.id === "t39", `末条 ${cut.entries.at(-1)?.id}`);
-check("正文超预算：确实丢了头部", cut.entries.length < 40 && cut.entries[0]?.id !== "t0", `${cut.entries.length} 条，首条 ${cut.entries[0]?.id}`);
-const contiguity = cut.entries.every((e, i, all) => i === 0 || Number(all[i - 1].id.slice(1)) + 1 === Number(e.id.slice(1)));
+check(
+  "正文超预算：确实丢了头部",
+  cut.entries.length < 40 && cut.entries[0]?.id !== "t0",
+  `${cut.entries.length} 条，首条 ${cut.entries[0]?.id}`,
+);
+const contiguity = cut.entries.every(
+  (e, i, all) => i === 0 || Number(all[i - 1].id.slice(1)) + 1 === Number(e.id.slice(1)),
+);
 check("留下的条目是连续的一段（分支不断）", contiguity);
 
 const small = loadEntries(textFile, 1024 * 1024);
 check("预算够时一条不丢", small.truncated === false && small.entries.length === 40);
 
 // ---- 帧上带得出的 truncated：界面才知道要不要说「只载入了最后一段」 ----
-check("itemsFrame 把 truncated 带进 history", itemsFrame([], { full: true, truncated: true }).history.truncated === true);
+check(
+  "itemsFrame 把 truncated 带进 history",
+  itemsFrame([], { full: true, truncated: true }).history.truncated === true,
+);
 check("没截断时不带这个字段（帧字节与以前一致）", !("truncated" in itemsFrame([]).history));
 
 fs.rmSync(dir, { recursive: true, force: true });

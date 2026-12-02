@@ -86,7 +86,12 @@ const read = (id, parentId, callId, skill) =>
     model: "probe",
   });
 const result = (id, parentId, callId) =>
-  entry(id, parentId, { role: "toolResult", toolCallId: callId, toolName: "read", content: [{ type: "text", text: "# skill" }] });
+  entry(id, parentId, {
+    role: "toolResult",
+    toolCallId: callId,
+    toolName: "read",
+    content: [{ type: "text", text: "# skill" }],
+  });
 // 普通工具（`bash`）：用来把技能卡顶到「模块已经有卡片」的时机上。
 const bash = (id, parentId, callId, command) =>
   entry(id, parentId, {
@@ -95,7 +100,12 @@ const bash = (id, parentId, callId, command) =>
     model: "probe",
   });
 const bashResult = (id, parentId, callId) =>
-  entry(id, parentId, { role: "toolResult", toolCallId: callId, toolName: "bash", content: [{ type: "text", text: "" }] });
+  entry(id, parentId, {
+    role: "toolResult",
+    toolCallId: callId,
+    toolName: "bash",
+    content: [{ type: "text", text: "" }],
+  });
 
 const lines = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
@@ -138,7 +148,10 @@ const lines = [
   bash("a17", "rb8", "t15", "npm test"),
   bashResult("rb9", "a17", "t15"),
 ];
-fs.writeFileSync(path.join(SESSIONS, "--skill-group-probe--", `${SID}.jsonl`), lines.map((r) => JSON.stringify(r)).join("\n") + "\n");
+fs.writeFileSync(
+  path.join(SESSIONS, "--skill-group-probe--", `${SID}.jsonl`),
+  lines.map((r) => JSON.stringify(r)).join("\n") + "\n",
+);
 
 function killPort(port) {
   try {
@@ -246,18 +259,38 @@ try {
   });
   console.log("TURNS:", JSON.stringify(turns));
 
-  check("第 1 轮只有一个操作框", turns[0]?.ops.length === 1, `${turns[0]?.ops.length} 个：${turns[0]?.ops.map((o) => o.title).join(" | ")}`);
+  check(
+    "第 1 轮只有一个操作框",
+    turns[0]?.ops.length === 1,
+    `${turns[0]?.ops.length} 个：${turns[0]?.ops.map((o) => o.title).join(" | ")}`,
+  );
   check("第 1 轮的框装着全部 3 次工具", turns[0]?.ops[0]?.rows === 3, `${turns[0]?.ops[0]?.rows} 行`);
-  check("第 1 轮的标题点名 read ×3", /3 个操作 · read ×3/.test(turns[0]?.ops[0]?.title ?? ""), turns[0]?.ops[0]?.title ?? "");
-  check("第 2 轮只有一个操作框", turns[1]?.ops.length === 1, `${turns[1]?.ops.length} 个：${turns[1]?.ops.map((o) => o.title).join(" | ")}`);
-  check("第 2 轮的框装着 3 行（技能前 1 次 + 技能后 2 次）", turns[1]?.ops[0]?.rows === 3, `${turns[1]?.ops[0]?.rows} 行`);
+  check(
+    "第 1 轮的标题点名 read ×3",
+    /3 个操作 · read ×3/.test(turns[0]?.ops[0]?.title ?? ""),
+    turns[0]?.ops[0]?.title ?? "",
+  );
+  check(
+    "第 2 轮只有一个操作框",
+    turns[1]?.ops.length === 1,
+    `${turns[1]?.ops.length} 个：${turns[1]?.ops.map((o) => o.title).join(" | ")}`,
+  );
+  check(
+    "第 2 轮的框装着 3 行（技能前 1 次 + 技能后 2 次）",
+    turns[1]?.ops[0]?.rows === 3,
+    `${turns[1]?.ops[0]?.rows} 行`,
+  );
   check(
     "技能来在工具之后时，组仍然排在框前",
     turns[1]?.order[0] === "skillgroup" && turns[1]?.order[1] === "ops",
     JSON.stringify(turns[1]?.order),
   );
   // 第 3 轮就是报障那一轮的顺序（read → bash → read → bash×6）：改前这里会拆成 `2 | 7`。
-  check("第 3 轮（报障原序）只有一个操作框", turns[2]?.ops.length === 1, `${turns[2]?.ops.length} 个：${turns[2]?.ops.map((o) => o.title).join(" | ")}`);
+  check(
+    "第 3 轮（报障原序）只有一个操作框",
+    turns[2]?.ops.length === 1,
+    `${turns[2]?.ops.length} 个：${turns[2]?.ops.map((o) => o.title).join(" | ")}`,
+  );
   check(
     "第 3 轮标题与截图那一轮合并后对得上",
     /9 个操作 · read ×2 · bash ×7/.test(turns[2]?.ops[0]?.title ?? ""),
@@ -284,20 +317,36 @@ try {
   check("第一组里装着 3 张完整技能卡", groups[0]?.cards.length === 3, `${groups[0]?.cards.length} cards`);
   check("卡里有描述", (groups[0]?.cards[0]?.desc ?? "").includes("relentless"), groups[0]?.cards[0]?.desc ?? "");
   check("卡里有 SKILL.md 出口", groups[0]?.cards[0]?.src === "SKILL.md", groups[0]?.cards[0]?.src ?? "");
-  check("卡里有触发线索", (groups[0]?.cards[0]?.why ?? "").includes("先读一下拷问的规矩"), groups[0]?.cards[0]?.why ?? "");
+  check(
+    "卡里有触发线索",
+    (groups[0]?.cards[0]?.why ?? "").includes("先读一下拷问的规矩"),
+    groups[0]?.cards[0]?.why ?? "",
+  );
   // 模型说过话就用它最近那一句（D199）；一句话没说才退回本轮用户消息 —— 第二轮的 jira 就是这种。
-  check("模型说过话就用它最近那句", (groups[0]?.cards[2]?.why ?? "").includes("再看第二个"), groups[0]?.cards[2]?.why ?? "");
-  check("没说话时退回本轮用户消息", (groups[1]?.cards[0]?.why ?? "").includes("第二件事"), groups[1]?.cards[0]?.why ?? "");
+  check(
+    "模型说过话就用它最近那句",
+    (groups[0]?.cards[2]?.why ?? "").includes("再看第二个"),
+    groups[0]?.cards[2]?.why ?? "",
+  );
+  check(
+    "没说话时退回本轮用户消息",
+    (groups[1]?.cards[0]?.why ?? "").includes("第二件事"),
+    groups[1]?.cards[0]?.why ?? "",
+  );
 
   check("第二轮的技能另起一组", (groups[1]?.text ?? "").includes("1 个技能"), groups[1]?.text ?? "");
-  check("第二组只有 jira", (groups[1]?.text ?? "").includes("jira") && groups[1]?.cards.length === 1, groups[1]?.text ?? "");
+  check(
+    "第二组只有 jira",
+    (groups[1]?.text ?? "").includes("jira") && groups[1]?.cards.length === 1,
+    groups[1]?.text ?? "",
+  );
 
   // 折叠时永远只有一行：名字多少不影响高度（多出来的名字走省略号，见 `.skillgroup-names` 的
   // text-overflow）。比较两个组的盒高 —— 不拿绝对像素卡阈值：摘要里有个带行框的 inline 徽标，
   // 盒高（43.3px）本来就大于一行字（18.6px），旧的 `height < 40` 从上线起就是假红。
-  const summaryH = await page.locator(".skillgroup > summary").evaluateAll((ns) =>
-    ns.map((n) => n.getBoundingClientRect().height),
-  );
+  const summaryH = await page
+    .locator(".skillgroup > summary")
+    .evaluateAll((ns) => ns.map((n) => n.getBoundingClientRect().height));
   check(
     "折叠时摘要只有一行（3 个名字与 1 个名字一样高）",
     summaryH.length >= 2 && Math.abs(summaryH[0] - summaryH[1]) < 1,
@@ -307,11 +356,14 @@ try {
   // 点开：详情全展开，chevron 转过去。
   await page.locator(".skillgroup > summary").first().click();
   await sleep(300);
-  const opened = await page.locator(".skillgroup").first().evaluate((n) => ({
-    open: n.hasAttribute("open"),
-    cards: n.querySelectorAll(".skillcard").length,
-    chev: getComputedStyle(n.querySelector(".chev")).transform,
-  }));
+  const opened = await page
+    .locator(".skillgroup")
+    .first()
+    .evaluate((n) => ({
+      open: n.hasAttribute("open"),
+      cards: n.querySelectorAll(".skillcard").length,
+      chev: getComputedStyle(n.querySelector(".chev")).transform,
+    }));
   check("点一下组就展开", opened.open === true, String(opened.open));
   check("展开后 3 张卡都在", opened.cards === 3, String(opened.cards));
   check("chevron 转了 90 度", opened.chev.startsWith("matrix(0, 1, -1, 0"), opened.chev);
@@ -319,10 +371,13 @@ try {
   // 折叠回去：又只剩一行。
   await page.locator(".skillgroup > summary").first().click();
   await sleep(300);
-  const closed = await page.locator(".skillgroup").first().evaluate((n) => ({
-    open: n.hasAttribute("open"),
-    bodyH: n.querySelector(".skillgroup-body")?.getBoundingClientRect().height ?? -1,
-  }));
+  const closed = await page
+    .locator(".skillgroup")
+    .first()
+    .evaluate((n) => ({
+      open: n.hasAttribute("open"),
+      bodyH: n.querySelector(".skillgroup-body")?.getBoundingClientRect().height ?? -1,
+    }));
   check("再点一下收回去", closed.open === false, String(closed.open));
   check("收起后详情不占高度", closed.bodyH === 0, `${closed.bodyH}px`);
 

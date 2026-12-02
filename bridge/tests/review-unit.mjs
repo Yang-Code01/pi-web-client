@@ -165,7 +165,10 @@ check("parsePreview 认 reviewable_files 与 skipped 这两个别名", () => {
       skipped: [{ path: "b.png", reason: "binary" }],
     }),
   );
-  assert.deepEqual(p.files.map((f) => f.path), ["a.ts"]);
+  assert.deepEqual(
+    p.files.map((f) => f.path),
+    ["a.ts"],
+  );
   assert.deepEqual(p.skipped, [{ path: "b.png", reason: "binary" }]);
   assert.equal(p.files[0].status, "", "缺 status 时不编一个出来");
 });
@@ -243,7 +246,10 @@ check("buildPrompt 点到每个文件、给出自己去取 diff 的命令、只�
 check("chunkFiles：按 8 个一组切，最后一组不满也算", () => {
   const files = Array.from({ length: 19 }, (_, i) => ({ path: `f${i}.ts` }));
   const groups = chunkFiles(files);
-  assert.deepEqual(groups.map((g) => g.length), [8, 8, 3]);
+  assert.deepEqual(
+    groups.map((g) => g.length),
+    [8, 8, 3],
+  );
   assert.equal(new Set(groups.flat().map((f) => f.path)).size, 19, "切完不能丢文件");
   assert.deepEqual(chunkFiles([]), []);
 });
@@ -273,8 +279,23 @@ check("buildPrompt 不带 merge base 时（工作区模式）用 git diff HEAD",
 check("buildPrompt 带历史时把「判过的」写进去，并说清什么时候才该重提", () => {
   const p = parsePreview(JSON.stringify({ mode: "workspace", files: [{ path: "a.ts" }] }));
   const history = sanitizeHistory([
-    { path: "bridge/src/receipt.ts", line: 398, category: "bug", verdict: "fixed", why: "改成一遍扫完", content: "每个 } 都扫一次", round: 24 },
-    { path: "web/src/receipt.ts", line: 12, category: "style", verdict: "wontfix", why: "这行就是给人看的示例", round: 25 },
+    {
+      path: "bridge/src/receipt.ts",
+      line: 398,
+      category: "bug",
+      verdict: "fixed",
+      why: "改成一遍扫完",
+      content: "每个 } 都扫一次",
+      round: 24,
+    },
+    {
+      path: "web/src/receipt.ts",
+      line: 12,
+      category: "style",
+      verdict: "wontfix",
+      why: "这行就是给人看的示例",
+      round: 25,
+    },
   ]);
   const text = buildPrompt(p, "zh", "", undefined, history);
   assert.ok(text.includes("前几轮已经判定过的"), "要有这一段");
@@ -290,7 +311,9 @@ check("buildPrompt 带历史时把「判过的」写进去，并说清什么时�
 check("sanitizeHistory：坏条目丢掉、长文本剪短、总量封顶", () => {
   assert.deepEqual(sanitizeHistory(null), []);
   assert.deepEqual(sanitizeHistory([{ line: 3, verdict: "fixed", why: "没有路径" }]), []);
-  const long = sanitizeHistory([{ path: "a.ts", line: -4, why: "x".repeat(500), content: "y".repeat(500), verdict: "v".repeat(40) }]);
+  const long = sanitizeHistory([
+    { path: "a.ts", line: -4, why: "x".repeat(500), content: "y".repeat(500), verdict: "v".repeat(40) },
+  ]);
   assert.equal(long[0].line, 0, "负行号归零");
   assert.ok(long[0].why.length <= 200, "理由剪到 200 字");
   assert.ok(long[0].content.length <= 140, "意见剪到 140 字");
@@ -426,7 +449,11 @@ check("unaccounted：preview 说可评、模型既没报也没 skip 的文件要
       excluded_files: [{ path: "big.bin", reason: "too_large" }],
     }),
   );
-  const out = unaccounted(preview, [{ path: "c.ts", reason: "skipped" }], [{ path: "a.ts", category: "bug", existingCode: "x" }]);
+  const out = unaccounted(
+    preview,
+    [{ path: "c.ts", reason: "skipped" }],
+    [{ path: "a.ts", category: "bug", existingCode: "x" }],
+  );
   assert.deepEqual(
     out.map((s) => [s.path, s.reason]),
     [
@@ -564,7 +591,9 @@ check("并发（D420）：按 runId 停一条，另一条不受影响", () => {
   const a = startReview({ dir: repo, mode: "pr", pr: 1, session, lang: "zh" });
   const b = startReview({ dir: repo, mode: "pr", pr: 2, session, lang: "zh" });
   assert.deepEqual(
-    reviewProgresses(repo, session).map((p) => p.runId).sort(),
+    reviewProgresses(repo, session)
+      .map((p) => p.runId)
+      .sort(),
     [a.runId, b.runId].sort(),
     "两条各有一份进度",
   );
@@ -582,7 +611,10 @@ check("并发（D420）：进度只按「仓库 + 会话」发给自己的会话
   const repo = bareRepo("isolate");
   const a = startReview({ dir: repo, mode: "pr", pr: 7, session: "s1", lang: "zh" });
   startReview({ dir: repo, mode: "pr", pr: 8, session: "s2", lang: "zh" });
-  assert.deepEqual(reviewProgresses(repo, "s1").map((p) => p.runId), [a.runId]);
+  assert.deepEqual(
+    reviewProgresses(repo, "s1").map((p) => p.runId),
+    [a.runId],
+  );
   assert.equal(reviewProgresses(repo, "s3").length, 0);
   cancelReview(repo, "s1");
   cancelReview(repo, "s2");
@@ -633,11 +665,22 @@ check("会话在跑的评审条数：桥重启后接回的评审也算在跑", (
     const repo = "/Users/me/count-resume";
     const session = "cr";
     const startedAt = new Date().toISOString();
-    writeReviewState(repo, { repo, runs: [{ id: "cr", status: "running", findings: [], startedAt }], marks: {} }, session);
+    writeReviewState(
+      repo,
+      { repo, runs: [{ id: "cr", status: "running", findings: [], startedAt }], marks: {} },
+      session,
+    );
     fs.mkdirSync(reviewJobsDir(), { recursive: true });
     fs.writeFileSync(
       reviewJobFile("cr"),
-      JSON.stringify({ runId: "cr", repo, session, startedAt, opts: { mode: "workspace", lang: "zh" }, pid: process.pid }),
+      JSON.stringify({
+        runId: "cr",
+        repo,
+        session,
+        startedAt,
+        opts: { mode: "workspace", lang: "zh" },
+        pid: process.pid,
+      }),
     );
     assert.equal(reviewRunningCount(session), 0, "接回之前内存里没有它");
     assert.equal(resumeReviewJobs(), 1);
@@ -730,11 +773,7 @@ check("换脑（D446）：执行进程还活着的 running 不许被 sweep 标�
       pid: deadPid,
     };
     assert.equal(reviewJobAlive(deadJob), false, "测试选的 deadPid 必须不在运行");
-    writeReviewState(
-      repo,
-      { repo, runs: [run("live", startedAt), run("dead", deadStartedAt)], marks: {} },
-      session,
-    );
+    writeReviewState(repo, { repo, runs: [run("live", startedAt), run("dead", deadStartedAt)], marks: {} }, session);
     writeJob("dead", deadStartedAt, deadPid);
     assert.equal(sweepStaleRuns(), 1, "只收尸已经死掉的那条");
     const runs = readReviewState(repo, session).runs;
@@ -754,11 +793,7 @@ check("换脑（D446）：执行进程还活着的 running 不许被 sweep 标�
 
     // job 文件可能被杀软 / 半截写入挡住；这时新鲜心跳仍能证明 worker 在跑，不能收尸。
     const beatOnlyStartedAt = new Date().toISOString();
-    writeReviewState(
-      repo,
-      { repo, runs: [run("beat-only", beatOnlyStartedAt)], marks: {} },
-      session,
-    );
+    writeReviewState(repo, { repo, runs: [run("beat-only", beatOnlyStartedAt)], marks: {} }, session);
     fs.writeFileSync(reviewJobFile("beat-only"), "{ 半截");
     fs.writeFileSync(
       path.join(reviewJobsDir(), "beat-only.beat"),
@@ -769,11 +804,7 @@ check("换脑（D446）：执行进程还活着的 running 不许被 sweep 标�
 
     // opts 形状不对的 job 不是合法契约；pid 还活着也不能当成评审在跑。
     const badOptsStartedAt = new Date().toISOString();
-    writeReviewState(
-      repo,
-      { repo, runs: [run("bad-opts", badOptsStartedAt)], marks: {} },
-      session,
-    );
+    writeReviewState(repo, { repo, runs: [run("bad-opts", badOptsStartedAt)], marks: {} }, session);
     fs.writeFileSync(
       reviewJobFile("bad-opts"),
       JSON.stringify({ runId: "bad-opts", repo, session, startedAt: badOptsStartedAt, opts: {}, pid: process.pid }),
@@ -793,7 +824,11 @@ check("换脑（D446）：接回的进度逐字段归一化，别把盘上的字
     const session = "rp";
     const runId = "normalize";
     const startedAt = new Date().toISOString();
-    writeReviewState(repo, { repo, runs: [{ id: runId, status: "running", findings: [], startedAt }], marks: {} }, session);
+    writeReviewState(
+      repo,
+      { repo, runs: [{ id: runId, status: "running", findings: [], startedAt }], marks: {} },
+      session,
+    );
     fs.mkdirSync(reviewJobsDir(), { recursive: true });
     fs.writeFileSync(
       reviewJobFile(runId),
@@ -870,7 +905,14 @@ check("换脑（D446）：一条 job 接不回来不许把整个脑启动拖垮"
     fs.mkdirSync(reviewJobsDir(), { recursive: true });
     fs.writeFileSync(
       reviewJobFile("boom"),
-      JSON.stringify({ runId: "boom", repo, session, startedAt, opts: { mode: "workspace", lang: "zh" }, pid: process.pid }),
+      JSON.stringify({
+        runId: "boom",
+        repo,
+        session,
+        startedAt,
+        opts: { mode: "workspace", lang: "zh" },
+        pid: process.pid,
+      }),
     );
     setReviewNotify({
       onProgress: () => {
@@ -987,18 +1029,29 @@ check("tipTargets 新的在前，按 ref 去重（同一个分支评过两次只
     doneRun({ id: "b", to: "feat/x", startedAt: "2026-01-02T00:00:00.000Z" }),
     doneRun({ id: "c", to: "HEAD", startedAt: "2026-01-03T00:00:00.000Z" }),
   ];
-  assert.deepEqual(tipTargets(runs).map((t) => t.ref), ["HEAD", "feat/x"]);
+  assert.deepEqual(
+    tipTargets(runs).map((t) => t.ref),
+    ["HEAD", "feat/x"],
+  );
 });
 
 check("remoteTipTargets 按 PR 号去重、最多 3 个（留着最新的那一份 ref）", () => {
   const runs = [];
   for (let i = 1; i <= 5; i += 1) {
-    runs.push(doneRun({ id: `p${i}`, mode: "pr", pr: i, to: `refs/pi-web/pr-${i}`, startedAt: `2026-01-0${i}T00:00:00.000Z` }));
+    runs.push(
+      doneRun({ id: `p${i}`, mode: "pr", pr: i, to: `refs/pi-web/pr-${i}`, startedAt: `2026-01-0${i}T00:00:00.000Z` }),
+    );
   }
   // 同一个号评了第二次：只该查一次
-  runs.push(doneRun({ id: "p5again", mode: "pr", pr: 5, to: "refs/pi-web/pr-5", startedAt: "2026-01-09T00:00:00.000Z" }));
+  runs.push(
+    doneRun({ id: "p5again", mode: "pr", pr: 5, to: "refs/pi-web/pr-5", startedAt: "2026-01-09T00:00:00.000Z" }),
+  );
   const picked = remoteTipTargets(tipTargets(runs));
-  assert.deepEqual(picked.map((t) => t.pr), [5, 4, 3], `上限是 ${TIP_PR_LIMIT} 个，新的优先`);
+  assert.deepEqual(
+    picked.map((t) => t.pr),
+    [5, 4, 3],
+    `上限是 ${TIP_PR_LIMIT} 个，新的优先`,
+  );
   assert.equal(picked.filter((t) => t.pr === 5).length, 1, "同一个 PR 只留一条");
 });
 
@@ -1035,9 +1088,15 @@ check("`pr` 模式却没有号的那几条：判不了，也不该长出「重�
 await checkAsync("headStamp：收尾时记被评的 sha，`HEAD` 再记当时那条分支", async () => {
   const deps = { shaOf: async () => "a".repeat(40), branch: async () => "feat/a" };
   assert.deepEqual(await headStamp({ to: "HEAD" }, deps), { headSha: "a".repeat(40), headRef: "feat/a" });
-  assert.deepEqual(await headStamp({ to: "feat/x" }, deps), { headSha: "a".repeat(40) }, "分支名本身就是 ref，不用记当时在哪");
+  assert.deepEqual(
+    await headStamp({ to: "feat/x" }, deps),
+    { headSha: "a".repeat(40) },
+    "分支名本身就是 ref，不用记当时在哪",
+  );
   // 分离头指针 / 认不出这个 ref：宁可少记一项，也不编一个值
-  assert.deepEqual(await headStamp({ to: "HEAD" }, { shaOf: async () => "a".repeat(40), branch: async () => "" }), { headSha: "a".repeat(40) });
+  assert.deepEqual(await headStamp({ to: "HEAD" }, { shaOf: async () => "a".repeat(40), branch: async () => "" }), {
+    headSha: "a".repeat(40),
+  });
   assert.deepEqual(await headStamp({ to: "feat/gone" }, { shaOf: async () => "", branch: async () => "feat/a" }), {});
 });
 
@@ -1056,7 +1115,12 @@ await checkAsync("`to: HEAD` 只在**同一条分支**上比：换分支不是�
 });
 
 await checkAsync("补印章失败不许把已完成的评审带下水（safeHeadStamp 吞掉异常）", async () => {
-  const boom = { shaOf: async () => { throw new Error("git 挂了"); }, branch: async () => "feat/a" };
+  const boom = {
+    shaOf: async () => {
+      throw new Error("git 挂了");
+    },
+    branch: async () => "feat/a",
+  };
   assert.deepEqual(await safeHeadStamp({ to: "HEAD" }, boom), {}, "记不上就不记");
   // 正常情况照旧给值
   assert.deepEqual(
@@ -1126,7 +1190,11 @@ check("换脑（D446）：job 还没写回 pid 时，用新鲜心跳接回评审
     const runId = "beat-resume";
     // 120 秒前开的评审，早过了 60 秒启动宽限；worker 已经写了心跳，只是 job 里的 pid 还没补上。
     const startedAt = new Date(Date.now() - 120_000).toISOString();
-    writeReviewState(repo, { repo, runs: [{ id: runId, status: "running", findings: [], startedAt }], marks: {} }, session);
+    writeReviewState(
+      repo,
+      { repo, runs: [{ id: runId, status: "running", findings: [], startedAt }], marks: {} },
+      session,
+    );
     fs.mkdirSync(reviewJobsDir(), { recursive: true });
     fs.writeFileSync(
       reviewJobFile(runId),
@@ -1171,7 +1239,12 @@ check("readChildEvent：error 收尾的单子拿得到 provider 原话", () => {
 check("readChildEvent：正常回答只给 text + tokens", () => {
   const got = readChildEvent({
     type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text: '{"findings":[]}' }], stopReason: "stop", usage: { totalTokens: 1443 } },
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: '{"findings":[]}' }],
+      stopReason: "stop",
+      usage: { totalTokens: 1443 },
+    },
   });
   assert.equal(got.text, '{"findings":[]}');
   assert.equal(got.tokens, 1443);
@@ -1180,11 +1253,17 @@ check("readChildEvent：正常回答只给 text + tokens", () => {
 
 check("readChildEvent：别的类型 / 用户消息不响", () => {
   assert.deepEqual(readChildEvent({ type: "turn_start" }), {});
-  assert.equal(readChildEvent({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "hi" }] } }).text, undefined);
+  assert.equal(
+    readChildEvent({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "hi" }] } }).text,
+    undefined,
+  );
 });
 
 check("readChildEvent：没有 usage 时不凭空造一个 0", () => {
-  const got = readChildEvent({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
+  const got = readChildEvent({
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "ok" }] },
+  });
   assert.equal(got.tokens, undefined, "没有 usage 与「用了 0 token」对调用方是两回事");
   assert.equal(got.text, "ok");
 });
@@ -1192,7 +1271,14 @@ check("readChildEvent：没有 usage 时不凭空造一个 0", () => {
 check("readChildEvent：thinking / tool 块不算「答了一句话」", () => {
   const got = readChildEvent({
     type: "message_end",
-    message: { role: "assistant", content: [{ type: "thinking", thinking: "想一想" }, { type: "toolCall", name: "read" }], usage: { totalTokens: 9 } },
+    message: {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "想一想" },
+        { type: "toolCall", name: "read" },
+      ],
+      usage: { totalTokens: 9 },
+    },
   });
   assert.equal(got.text, undefined);
   assert.equal(got.tokens, 9);

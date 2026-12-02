@@ -146,7 +146,10 @@ export function parseScutilProxy(text) {
     if (m) fields[m[1]] = m[2];
   }
   const out = [];
-  for (const [hostKey, portKey] of [["HTTPProxy", "HTTPPort"], ["HTTPSProxy", "HTTPSPort"]]) {
+  for (const [hostKey, portKey] of [
+    ["HTTPProxy", "HTTPPort"],
+    ["HTTPSProxy", "HTTPSPort"],
+  ]) {
     const host = fields[hostKey];
     const port = fields[portKey];
     if (!host || !port) continue;
@@ -164,14 +167,24 @@ export function systemProxyCandidates(platform = process.platform) {
   try {
     if (platform === "win32") {
       const key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
-      const enabled = execFileSync("reg", ["query", key, "/v", "ProxyEnable"], { encoding: "utf8", windowsHide: true, timeout: 3_000 });
+      const enabled = execFileSync("reg", ["query", key, "/v", "ProxyEnable"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 3_000,
+      });
       if (!/0x1\b/.test(enabled)) return [];
-      const server = execFileSync("reg", ["query", key, "/v", "ProxyServer"], { encoding: "utf8", windowsHide: true, timeout: 3_000 });
+      const server = execFileSync("reg", ["query", key, "/v", "ProxyServer"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 3_000,
+      });
       const m = /ProxyServer\s+REG_SZ\s+(.+)/.exec(server);
       return m ? parseWindowsProxyServer(m[1]) : [];
     }
     if (platform === "darwin") {
-      return parseScutilProxy(execFileSync("scutil", ["--proxy"], { encoding: "utf8", timeout: 3_000, windowsHide: true }));
+      return parseScutilProxy(
+        execFileSync("scutil", ["--proxy"], { encoding: "utf8", timeout: 3_000, windowsHide: true }),
+      );
     }
   } catch {
     // 读不到就是没有。
@@ -184,7 +197,10 @@ export function systemProxyCandidates(platform = process.platform) {
  * 扩展市场读的是同一份（`bridge/src/market.ts` 的 `proxyUrl()`）：用户界面上填一次，两边都该用上。
  */
 export function readPiHttpProxy(env = process.env) {
-  const dir = env.PI_AGENT_DIR || (env.PI_CODING_AGENT_DIR ? String(env.PI_CODING_AGENT_DIR).replace(/^~(?=$|[\\/])/, os.homedir()) : "") || path.join(os.homedir(), ".pi", "agent");
+  const dir =
+    env.PI_AGENT_DIR ||
+    (env.PI_CODING_AGENT_DIR ? String(env.PI_CODING_AGENT_DIR).replace(/^~(?=$|[\\/])/, os.homedir()) : "") ||
+    path.join(os.homedir(), ".pi", "agent");
   try {
     const raw = fs.readFileSync(path.join(dir, "settings.json"), "utf8").trim();
     const settings = raw ? JSON.parse(raw) : {};
@@ -206,7 +222,16 @@ export function proxyCandidates(env = process.env, extra = {}) {
   };
   push(extra.httpProxy);
   for (const value of extra.system ?? []) push(value);
-  for (const key of ["BILLION_CONTEXT_PROXY", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]) push(env[key]);
+  for (const key of [
+    "BILLION_CONTEXT_PROXY",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+  ])
+    push(env[key]);
   push(DEFAULT_HOTDEPLOY_PROXY);
   return out;
 }

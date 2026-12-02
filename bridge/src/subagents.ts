@@ -106,7 +106,10 @@ export function scanSubagents(options: ScanSubagentsOptions = {}): SubagentScan 
   collectSettings(projectSettings, cwd ? path.join(cwd, ".pi") : agent, home, excludes, extraDirs);
 
   const packageRoots = options.packageRoots ?? defaultPackageRoots(agent, cwd);
-  const plans: DirPlan[] = packageRoots.map((dir) => ({ dir: path.join(dir, "agents"), source: "package" as AgentSource }));
+  const plans: DirPlan[] = packageRoots.map((dir) => ({
+    dir: path.join(dir, "agents"),
+    source: "package" as AgentSource,
+  }));
   plans.push({ dir: path.join(agent, "agents"), source: "user" });
   if (cwd) {
     // 文档里的旧项目路径 `.agents/**/*.md` 排在 `.pi/agents` **前面**：同名时项目配置目录赢（agents.md 的
@@ -161,7 +164,12 @@ function collectSettings(
   }
 }
 
-function scanDir(plan: DirPlan, agents: Map<string, SubagentFact>, errors: string[], excludes: string[]): ScannedAgentDir {
+function scanDir(
+  plan: DirPlan,
+  agents: Map<string, SubagentFact>,
+  errors: string[],
+  excludes: string[],
+): ScannedAgentDir {
   const exists = isDir(plan.dir);
   if (!exists) return { path: plan.dir, source: plan.source, exists: false, count: 0 };
 
@@ -209,7 +217,11 @@ function walk(dir: string, depth: number, out: string[], errors: string[], exclu
 /** 默认包根：全局 npm 目录 + 项目自己的 node_modules / .pi/npm。 */
 function defaultPackageRoots(agent: string, cwd: string | null): string[] {
   const roots = [path.join(agent, "npm", "node_modules", "pi-subagents")];
-  if (cwd) roots.push(path.join(cwd, "node_modules", "pi-subagents"), path.join(cwd, ".pi", "npm", "node_modules", "pi-subagents"));
+  if (cwd)
+    roots.push(
+      path.join(cwd, "node_modules", "pi-subagents"),
+      path.join(cwd, ".pi", "npm", "node_modules", "pi-subagents"),
+    );
   return roots;
 }
 
@@ -243,7 +255,8 @@ function expandScanPattern(raw: string, base: string, home: string): string[] {
 
 function expandHome(value: string, home: string): string {
   if (value === "~") return home;
-  if (value.startsWith("~/") || (process.platform === "win32" && value.startsWith("~\\"))) return path.join(home, value.slice(2));
+  if (value.startsWith("~/") || (process.platform === "win32" && value.startsWith("~\\")))
+    return path.join(home, value.slice(2));
   return value;
 }
 

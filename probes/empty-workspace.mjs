@@ -61,14 +61,34 @@ const ALPHA = CWD_ALPHA.toLowerCase();
 const BETA = CWD_BETA.toLowerCase();
 
 const state = (id, name, cwd) => ({
-  id, name, cwd, file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", ws: cwd.toLowerCase(),
+  id,
+  name,
+  cwd,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  ws: cwd.toLowerCase(),
 });
 /** alpha 里唯一那颗：没点 ★（`manage.pin` 是空数组）——正是用户报的那种状态。 */
 const SESSIONS = [state("ew-a", "只剩这一颗", CWD_ALPHA)];
 const byId = (id) => SESSIONS.find((s) => s.id === id);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 const resetFixtures = () => {
   SESSIONS.splice(0, SESSIONS.length, state("ew-a", "只剩这一颗", CWD_ALPHA));
@@ -89,7 +109,16 @@ const workspace = () => ({
 const stripOf = ({ items: _drop, ...rest }) => rest;
 
 const frames = [];
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -98,11 +127,15 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
-  if (url.pathname === "/api/git") return json(200, { repo: CWD_ALPHA, branch: "main", detached: false, empty: false, dirty: 0 });
+  if (url.pathname === "/api/git")
+    return json(200, { repo: CWD_ALPHA, branch: "main", detached: false, empty: false, dirty: 0 });
   if (url.pathname === "/api/dirs") {
     const dir = url.searchParams.get("path") ?? "";
     return json(200, { path: dir, parent: path.dirname(dir), dirs: [], files: [], error: "" });
@@ -134,14 +167,26 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe") {
         const s = byId(msg.sessionId);
         if (!s) return;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: stripOf(s), items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: stripOf(s),
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
         return;
       }
       frames.push(msg);
       if (msg.type !== "manage") return;
       if (msg.action === "archive") {
         const ids = Array.isArray(msg.ids) ? msg.ids.map(String) : [];
-        manage.archived = msg.on ? [...new Set([...manage.archived, ...ids])] : manage.archived.filter((id) => !ids.includes(id));
+        manage.archived = msg.on
+          ? [...new Set([...manage.archived, ...ids])]
+          : manage.archived.filter((id) => !ids.includes(id));
         cast({ type: "manage", manage, workspace: workspace() });
         return;
       }
@@ -150,11 +195,31 @@ server.on("upgrade", (req, socket, head) => {
         for (let i = SESSIONS.length - 1; i >= 0; i -= 1) if (ids.includes(SESSIONS[i].id)) SESSIONS.splice(i, 1);
         cast({ type: "manage", manage, workspace: workspace() });
         cast({ type: "session.gone", ids });
-        cast({ type: "trash", items: ids.map((id) => ({ id, name: id, cwd: CWD_ALPHA, file: `x/${id}.jsonl`, deletedAt: Date.now(), size: 1024 })) });
+        cast({
+          type: "trash",
+          items: ids.map((id) => ({
+            id,
+            name: id,
+            cwd: CWD_ALPHA,
+            file: `x/${id}.jsonl`,
+            deletedAt: Date.now(),
+            size: 1024,
+          })),
+        });
         ws.send(JSON.stringify({ type: "delete.result", removed: ids, binned: ids, released: [], skipped: [] }));
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS.map(stripOf), manage, workspace: workspace(), trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS.map(stripOf),
+        manage,
+        workspace: workspace(),
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -183,12 +248,16 @@ const snap = () =>
     };
   });
 const count = (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel);
-const menuActs = () => page.evaluate(() => [...document.querySelectorAll(".pin-menu .pm-item")].map((b) => b.dataset.act));
-const tab = (name) => page.locator(".ws-tab").filter({ has: page.locator(".ws-tab-name", { hasText: name }) }).first();
+const menuActs = () =>
+  page.evaluate(() => [...document.querySelectorAll(".pin-menu .pm-item")].map((b) => b.dataset.act));
+const tab = (name) =>
+  page
+    .locator(".ws-tab")
+    .filter({ has: page.locator(".ws-tab-name", { hasText: name }) })
+    .first();
 
 /** 等到横杠落在 `name` 上（空态那几行要等快照回来才画出来）。 */
-const settlesOn = async (name) =>
-  until(async () => (await snap()).onTab === name, 8000, `横杠落在 ${name}`);
+const settlesOn = async (name) => until(async () => (await snap()).onTab === name, 8000, `横杠落在 ${name}`);
 const hoverNow = async () => {
   // 指针得先离开再进来：`pointerenter` 只在跨边界那一下触发，鼠标本来就停在这颗上时再 hover 是空操作。
   // 离开再进来；间隔要盖过 220ms 的「离开才收」延时，否则应用手里还攥着上一张已关掉的气泡。
@@ -230,8 +299,15 @@ try {
   await page.click('.pm-item[data-act="rename"]');
   await page.locator(".pin-menu .pm-input").fill("改过的名字");
   await page.locator(".pin-menu .pm-input").press("Enter");
-  await until(async () => (await page.evaluate(() => document.querySelector(".now-name")?.textContent)) === "改过的名字", 3000, "NowChip 换名字");
-  ok(frames.some((f) => f.type === "rename" && f.name === "改过的名字"), "改名真的发了 rename 帧，NowChip 上就是新名字");
+  await until(
+    async () => (await page.evaluate(() => document.querySelector(".now-name")?.textContent)) === "改过的名字",
+    3000,
+    "NowChip 换名字",
+  );
+  ok(
+    frames.some((f) => f.type === "rename" && f.name === "改过的名字"),
+    "改名真的发了 rename 帧，NowChip 上就是新名字",
+  );
 
   /* --------------------------------------------------- 2. 切到空工作区 beta */
   log("2) 点标签行里的 beta（空工作区）");
@@ -265,14 +341,18 @@ try {
   const where1 = await page.evaluate(() => document.querySelector(".ns-where")?.textContent ?? "");
   log("ns-where:", where1);
   ok(where1.includes("beta"), `空态按钮把目录预填成 beta（实际：${where1}）`);
-  await page.evaluate(() => [...document.querySelectorAll(".sheet-head .btn.ghost")].find((b) => b.textContent?.trim() === "关闭")?.click());
+  await page.evaluate(() =>
+    [...document.querySelectorAll(".sheet-head .btn.ghost")].find((b) => b.textContent?.trim() === "关闭")?.click(),
+  );
   await sleep(250);
   await page.locator(".pin-new").click();
   await until(async () => (await count(".ns-where")) === 1, 4000, "新会话弹层（＋）");
   const where2 = await page.evaluate(() => document.querySelector(".ns-where")?.textContent ?? "");
   log("ns-where:", where2);
   ok(where2.includes("beta"), `★ 行那颗 ＋ 也预填 beta（实际：${where2}）`);
-  await page.evaluate(() => [...document.querySelectorAll(".sheet-head .btn.ghost")].find((b) => b.textContent?.trim() === "关闭")?.click());
+  await page.evaluate(() =>
+    [...document.querySelectorAll(".sheet-head .btn.ghost")].find((b) => b.textContent?.trim() === "关闭")?.click(),
+  );
   await sleep(250);
 
   /* --------------------------------------------------- 5. beta 后来有了会话 */
@@ -286,7 +366,10 @@ try {
   ok(s5.title === "beta里的会话还没打开", `文案换成「还没打开」，不说假话（实际：${s5.title}）`);
   ok(s5.hash === "#/", `没有替我们打开它（实际 ${s5.hash}）`);
   ok(s5.nowHidden === true, "NowChip 仍是收起的");
-  SESSIONS.splice(SESSIONS.findIndex((s) => s.id === "ew-b"), 1);
+  SESSIONS.splice(
+    SESSIONS.findIndex((s) => s.id === "ew-b"),
+    1,
+  );
 
   /* --------------------------------------------------- 6. 回 alpha，从 NowChip 归档 */
   log("6) 回 alpha → NowChip 气泡里归档");

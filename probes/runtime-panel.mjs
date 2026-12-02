@@ -64,7 +64,15 @@ const unavailable = () => ({
 });
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const state = (id, name) => ({
   id,
   name,
@@ -83,7 +91,16 @@ const state = (id, name) => ({
 const SESSIONS = [state("stub-a", "重构 sessions.ts"), state("stub-b", "修 bridge 的 GC")];
 const MANAGE = { pin: [], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -92,7 +109,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -133,7 +153,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "settings.get") {
-      send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, raw: "{}", json: null, error: null, writable: true });
+      send({
+        type: "settings",
+        scope: msg.scope ?? "global",
+        cwd: msg.cwd,
+        path: "probe",
+        exists: false,
+        raw: "{}",
+        json: null,
+        error: null,
+        writable: true,
+      });
       return;
     }
     if (msg.type === "runtime.stats") {
@@ -212,24 +242,42 @@ try {
   await zh.page.screenshot({ path: path.join(SHOTS, "runtime-zh.png") });
 
   // 2) 桥广播新数字 → 面板自己跟着变（不刷新、不重开）
-  world.stats = { ...normal(), totalBytes: 300 * MB, sessions: [{ id: "stub-a", name: "重构 sessions.ts", running: true, idleMs: 60_000, bytes: 300 * MB }] };
+  world.stats = {
+    ...normal(),
+    totalBytes: 300 * MB,
+    sessions: [{ id: "stub-a", name: "重构 sessions.ts", running: true, idleMs: 60_000, bytes: 300 * MB }],
+  };
   push(world.stats);
-  await until(async () => /300\.0 MB/.test(await zh.page.locator(".runtime-summary").innerText()), 5000, "pushed summary");
+  await until(
+    async () => /300\.0 MB/.test(await zh.page.locator(".runtime-summary").innerText()),
+    5000,
+    "pushed summary",
+  );
   list = await rows(zh.page);
   ok(list.length === 1, `广播后行数跟着变（${list.length}）`);
 
   // 3) 不可用态 -------------------------------------------------------------
   world.stats = unavailable();
   push(world.stats);
-  await until(async () => /不可用/.test(await zh.page.locator(".runtime-summary").innerText()), 5000, "unavailable summary");
+  await until(
+    async () => /不可用/.test(await zh.page.locator(".runtime-summary").innerText()),
+    5000,
+    "unavailable summary",
+  );
   const bad = (await zh.page.locator(".runtime-summary").innerText()).trim();
   ok(/运行中 pi：2 个 · 不可用/.test(bad), `摘要写「不可用」（${bad}）`);
   const badRows = await rows(zh.page);
-  ok(badRows.every((r) => r.bytes === "不可用"), `每一行也写「不可用」（${JSON.stringify(badRows.map((r) => r.bytes))}）`);
+  ok(
+    badRows.every((r) => r.bytes === "不可用"),
+    `每一行也写「不可用」（${JSON.stringify(badRows.map((r) => r.bytes))}）`,
+  );
   // 9f00bbd 之后 pi 设置是控制台（`.st-console` + `.st-pane`），旧的 `.settings-body` 只剩别的面板在用。
   const panelText = await zh.page.locator(".settings-sheet").innerText();
   ok(!/\b0 B\b/.test(panelText), "不可用时不留 0 B");
-  ok(badRows.every((r) => r.idle !== ""), "字节读不到，闲了多久照样有");
+  ok(
+    badRows.every((r) => r.idle !== ""),
+    "字节读不到，闲了多久照样有",
+  );
   await zh.page.screenshot({ path: path.join(SHOTS, "runtime-unavailable.png") });
 
   // 4) 三语 ---------------------------------------------------------------

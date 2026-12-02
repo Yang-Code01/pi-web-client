@@ -65,7 +65,7 @@ test("填充的 theme=2 解析成浅灰（lt2），不是深蓝（dk2）", () =>
   assert.equal(st?.bg, "#E7E6E6");
 });
 
-test("WPS 的子元素边框写法 <style val=\"thin\"/> 也认", () => {
+test('WPS 的子元素边框写法 <style val="thin"/> 也认', () => {
   const border = '<left><color rgb="FFD9D9D9"/><style val="thin"/></left><right/><top/><bottom/>';
   const t = readStyles(stylesXml({ border }), THEME);
   const st = t.styles[t.index[0]];

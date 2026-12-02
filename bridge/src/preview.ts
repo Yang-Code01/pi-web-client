@@ -17,7 +17,8 @@ import { scanSkillEntries } from "./skills.ts";
  * previewed page cannot read the bridge's cookies or call its API.
  */
 
-export type PreviewKind = "markdown" | "html" | "image" | "pdf" | "text" | "sheet" | "slides" | "video" | "audio" | "binary";
+export type PreviewKind =
+  "markdown" | "html" | "image" | "pdf" | "text" | "sheet" | "slides" | "video" | "audio" | "binary";
 
 export interface PreviewInfo {
   token: string;
@@ -79,7 +80,13 @@ const AUDIO: Record<string, string> = {
   ".opus": "audio/ogg",
 };
 /** Everything /api/open will launch in the OS: workbooks, decks, documents, media (#542). */
-export const OPENS_ON_DESKTOP = new Set([...OPENABLE, ...SLIDES, ...DOCS, ...Object.keys(VIDEO), ...Object.keys(AUDIO)]);
+export const OPENS_ON_DESKTOP = new Set([
+  ...OPENABLE,
+  ...SLIDES,
+  ...DOCS,
+  ...Object.keys(VIDEO),
+  ...Object.keys(AUDIO),
+]);
 const IMAGE: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -213,7 +220,10 @@ function issue(root: string): string {
  * Throws a user-facing (Chinese) message when the path cannot even be resolved to one.
  */
 export function resolvePreviewPath(session: { cwd: string }, rawPath: string): string {
-  const raw = rawPath.trim().replace(/^["'`]+|["'`]+$/g, "").replace(/^file:\/\/\/?/i, "");
+  const raw = rawPath
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .replace(/^file:\/\/\/?/i, "");
   if (!raw) throw new Error("路径为空");
   let decoded = raw;
   try {
@@ -296,7 +306,10 @@ export function openSkillPreview(
   rawPath: string,
   pinRoots: string[] = [],
 ): PreviewInfo {
-  const name = rawPath.trim().replace(/^skill:/i, "").trim();
+  const name = rawPath
+    .trim()
+    .replace(/^skill:/i, "")
+    .trim();
   const file = skillViewFile(session, name);
   if (!file) throw new Error(`这个技能的 SKILL.md 不在盘上：${name || "（空名字）"}`);
   return openPreview(session, file, pinRoots);
@@ -407,7 +420,8 @@ export function writeTextFile(file: string, text: string, enc: "utf8" | "gbk", b
   }
 }
 
-const canEdit = (info: PreviewInfo): boolean => (info.kind === "markdown" || info.kind === "text") && info.size <= MAX_EDIT_BYTES;
+const canEdit = (info: PreviewInfo): boolean =>
+  (info.kind === "markdown" || info.kind === "text") && info.size <= MAX_EDIT_BYTES;
 
 /** Remember a file as writable for this session, so `/api/save` has something to check against. */
 export function rememberEditable(sessionId: string, info: PreviewInfo): void {
@@ -627,7 +641,9 @@ export function serveRaw(req: http.IncomingMessage, res: http.ServerResponse, pa
     res.end();
     return true;
   }
-  fs.createReadStream(abs, { start, end }).on("error", () => res.destroy()).pipe(res);
+  fs.createReadStream(abs, { start, end })
+    .on("error", () => res.destroy())
+    .pipe(res);
   return true;
 }
 

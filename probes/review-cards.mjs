@@ -47,7 +47,15 @@ const SESSION = {
   locked: false,
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const WORKSPACE = { groups: [], overrides: {}, keys: { [CWD.toLowerCase()]: "" } };
 const MANAGE = { pin: [SID], order: [SID], archived: [] };
 const OCR = { installed: true, version: "1.14.2", tooOld: false };
@@ -158,7 +166,13 @@ const server = http.createServer((req, res) => {
   }
   const file = path.join(DIST, rel === "/" ? "index.html" : rel.replace(/^[/]+/, ""));
   const inside = path.relative(DIST, file);
-  if (!inside || inside.startsWith("..") || path.isAbsolute(inside) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+  if (
+    !inside ||
+    inside.startsWith("..") ||
+    path.isAbsolute(inside) ||
+    !fs.existsSync(file) ||
+    fs.statSync(file).isDirectory()
+  ) {
     res.writeHead(404).end("nope");
     return;
   }
@@ -182,7 +196,17 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "subscribe") {
-        ws.send(JSON.stringify({ type: "session", sessionId: SID, state: SESSION, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: SID,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "review.get") {
         // 卡上的模型显示名来自目录（app.ts 的 reviewModelLabels() 拿 run.model 去 this.models 里配），
@@ -200,7 +224,9 @@ server.on("upgrade", (req, socket, head) => {
         );
         ws.send(JSON.stringify({ type: "review.ocr", ocr: OCR }));
         ws.send(JSON.stringify({ type: "review.pinned", pinned: "" }));
-        ws.send(JSON.stringify({ type: "review.prs", dir: CWD, sessionId: SID, asked: CWD, prs: [], open: 0, error: "" }));
+        ws.send(
+          JSON.stringify({ type: "review.prs", dir: CWD, sessionId: SID, asked: CWD, prs: [], open: 0, error: "" }),
+        );
         const stateFrame = JSON.stringify({
           type: "review.state",
           dir: CWD,
@@ -307,7 +333,11 @@ try {
   const openDetails = async (idx) => {
     for (let i = 0; i < 3; i += 1) {
       await clickIn(".rv-run-card", idx, ".rv-run-more");
-      const opened = await page.locator(".rv-sheet").waitFor({ timeout: 1500 }).then(() => true).catch(() => false);
+      const opened = await page
+        .locator(".rv-sheet")
+        .waitFor({ timeout: 1500 })
+        .then(() => true)
+        .catch(() => false);
       if (opened) return true;
     }
     return false;
@@ -317,7 +347,7 @@ try {
     ok(!!at, `点得到 ${sel}[${idx}]`);
     if (at) await page.mouse.click(at.x, at.y);
   };
-  
+
   // 「重新核对」：点下去先灰着（每一下都是一次绕开缓存的 `ls-remote`），回话之后才恢复。
   // 假桥对 `fresh` 的那次回话故意慢 400ms，断言才有确定窗口。
   {
@@ -336,7 +366,7 @@ try {
   // 1. 三条记录，面板里没有展开页
   ok((await count(".rv-run-card")) === 3, "三条记录画成三张卡");
   ok(!(await cssHas(".rv-focus")), "旧的内嵌展开页（.rv-focus）连样式一起删掉了");
-  
+
   // 2. 「完整详情」在卡底右下角
   {
     // 一次 evaluate 量完：面板会定时重画（计时器），locator 句柄会随时失效。
@@ -362,20 +392,28 @@ try {
     }));
     rects.forEach((it, i) => {
       const { card, more } = it;
-      ok(more.x > card.x + card.w / 2, `第 ${i + 1} 张卡的按钮在右半边（x=${Math.round(more.x - card.x)}/${Math.round(card.w)}）`);
-      ok(more.y > card.y + card.h / 2, `第 ${i + 1} 张卡的按钮在下半边（y=${Math.round(more.y - card.y)}/${Math.round(card.h)}）`);
+      ok(
+        more.x > card.x + card.w / 2,
+        `第 ${i + 1} 张卡的按钮在右半边（x=${Math.round(more.x - card.x)}/${Math.round(card.w)}）`,
+      );
+      ok(
+        more.y > card.y + card.h / 2,
+        `第 ${i + 1} 张卡的按钮在下半边（y=${Math.round(more.y - card.y)}/${Math.round(card.h)}）`,
+      );
     });
-  // 一张卡都没量到时 min(...[]) 是 Infinity：min 那条恒真、max 那条恒假，报错里写着 Infinity–Infinity
-  // 看不出是「没量到」。空数组返回 NaN：两条都红，消息里直接说「没量到卡」。
-  const span = (k) =>
-    gaps.length ? `${Math.min(...gaps.map((g) => g[k])).toFixed(1)}–${Math.max(...gaps.map((g) => g[k])).toFixed(1)}` : "没量到卡";
-  const min = (k) => (gaps.length ? Math.min(...gaps.map((g) => g[k])) : NaN);
-  const max = (k) => (gaps.length ? Math.max(...gaps.map((g) => g[k])) : NaN);
+    // 一张卡都没量到时 min(...[]) 是 Infinity：min 那条恒真、max 那条恒假，报错里写着 Infinity–Infinity
+    // 看不出是「没量到」。空数组返回 NaN：两条都红，消息里直接说「没量到卡」。
+    const span = (k) =>
+      gaps.length
+        ? `${Math.min(...gaps.map((g) => g[k])).toFixed(1)}–${Math.max(...gaps.map((g) => g[k])).toFixed(1)}`
+        : "没量到卡";
+    const min = (k) => (gaps.length ? Math.min(...gaps.map((g) => g[k])) : NaN);
+    const max = (k) => (gaps.length ? Math.max(...gaps.map((g) => g[k])) : NaN);
     // 卡自己有 8px 内边距 + 1px 边框：按钮贴着内边角就是「右下角」，比这再多 2px 也算贴身。
     ok(min("dx") >= -0.5 && max("dx") <= 12, `按钮都在卡内贴右边（距卡边 ${span("dx")}px，内边距 8+1）`);
     ok(min("dy") >= -0.5 && max("dy") <= 12, `按钮都在卡内贴下边（距卡边 ${span("dy")}px，内边距 7+1）`);
   }
-  
+
   // 3. 跑着的那张：停止也在底行，且不再压住时间
   {
     const live = await page.evaluate(() => {
@@ -392,7 +430,10 @@ try {
     ok(!!live?.stop && !!live?.more && !!live?.at, "在跑的那张卡有「停止」「完整详情」与时间");
     if (live?.stop && live?.more && live?.at) {
       const inFoot = await page.evaluate(
-        () => document.querySelectorAll(".rv-run-card.is-live .rv-run-foot .rv-run-stop, .rv-run-card.is-live .rv-run-foot .rv-run-more").length,
+        () =>
+          document.querySelectorAll(
+            ".rv-run-card.is-live .rv-run-foot .rv-run-stop, .rv-run-card.is-live .rv-run-foot .rv-run-more",
+          ).length,
       );
       ok(inFoot === 2, "「停止」与「完整详情」在同一行（.rv-run-foot）");
       ok(live.stop.x + live.stop.w <= live.more.x + 1, "「停止」排在「完整详情」左边");
@@ -405,7 +446,7 @@ try {
       ok(!overlap, "「停止」不再压住同一行的时间（两个矩形不相交）");
     }
   }
-  
+
   // 4. 整卡不是按钮，点正文不弹浮层
   {
     const attrs = await page.evaluate(() => {
@@ -419,7 +460,7 @@ try {
     ok((await count(".rv-sheet")) === 0, "点卡片正文不打开「评审详情」");
     ok((await count(".rv-run-card")) === 3, "点卡片正文后面板还是那三张卡");
   }
-  
+
   // 5. 「完整详情」打开的是**这一张卡**那次，不是最新那次
   {
     ok(await openDetails(2), "「完整详情」打开浮层");
@@ -433,17 +474,24 @@ try {
     ok((await count(".rv-sheet")) === 0, "关闭浮层");
     ok((await count(".rv-run-card")) === 3, "关掉浮层后面板回到记录列表");
   }
-  
+
   // 6. 开评不再把人拽走：新的一条只多一张卡
   {
     const before = await count(".rv-run-card");
     const liveBefore = await count(".rv-run-card.is-live");
-  // 桥是先落一条 running 记录、再广播 review.state / review.started —— 这里照同一顺序来。
-  // startedAt 必须显式给「现在」：run() 默认是 6 分钟前，那样新卡会排到 60s 前那条的**下面**，
-  // 而「最新那张卡是在跑」量的是第一张 —— 数的其实是别人的卡，这条断言等于没验。
-  const startedAt = new Date().toISOString();
-  const fresh = run({ id: "r-new", status: "running", pr: 703, prTitle: "feat(review): 新开一条", model: "GLM-5.4", startedAt });
-  RUNS.unshift(fresh);
+    // 桥是先落一条 running 记录、再广播 review.state / review.started —— 这里照同一顺序来。
+    // startedAt 必须显式给「现在」：run() 默认是 6 分钟前，那样新卡会排到 60s 前那条的**下面**，
+    // 而「最新那张卡是在跑」量的是第一张 —— 数的其实是别人的卡，这条断言等于没验。
+    const startedAt = new Date().toISOString();
+    const fresh = run({
+      id: "r-new",
+      status: "running",
+      pr: 703,
+      prTitle: "feat(review): 新开一条",
+      model: "GLM-5.4",
+      startedAt,
+    });
+    RUNS.unshift(fresh);
     cast({
       type: "review.state",
       dir: CWD,
@@ -462,14 +510,17 @@ try {
     ok((await count(".rv-sheet")) === 0, "新开一条不会把面板换成展开页（没开浮层）");
     // 桩里开局就有一条 r-live，光数「>= 1」不管新那条画没画成都过：要的是在跑卡真的多一张、
     // 多出来的那张就是排在最前的新记录（startedAt 最新），并且它带自己的「停止」。
-    ok((await count(".rv-run-card.is-live")) === liveBefore + 1, `新开的那条也画成在跑（在跑卡 ${liveBefore} → ${liveBefore + 1}）`);
+    ok(
+      (await count(".rv-run-card.is-live")) === liveBefore + 1,
+      `新开的那条也画成在跑（在跑卡 ${liveBefore} → ${liveBefore + 1}）`,
+    );
     const newestLive = await page.evaluate(() => {
       const card = document.querySelector(".rv-run-card");
       return { live: !!card?.classList.contains("is-live"), stop: !!card?.querySelector(".rv-run-stop") };
     });
     ok(newestLive.live && newestLive.stop, "最新那张卡是在跑、且带自己的「停止」");
   }
-  
+
   // 7. 字号 150%（#app 有 zoom）下按钮仍在卡内右下角
   {
     // 同一把尺子先量 100%：缩放那一段红了才能分辨「缩放的问题」还是「本来就不在角落」。
@@ -482,13 +533,19 @@ try {
         const b = more.getBoundingClientRect();
         return { cx: a.x, cw: a.width, cy: a.y, ch: a.height, x: b.x, y: b.y, w: b.width, h: b.height };
       });
-    const inCorner = (m) => !!m && m.x + m.w <= m.cx + m.cw + 0.5 && m.y + m.h <= m.cy + m.ch + 0.5 && m.x > m.cx + m.cw / 2;
+    const inCorner = (m) =>
+      !!m && m.x + m.w <= m.cx + m.cw + 0.5 && m.y + m.h <= m.cy + m.ch + 0.5 && m.x > m.cx + m.cw / 2;
     const base = await corner();
     ok(inCorner(base), "100%：按钮在卡内右下角");
     await page.evaluate(() => document.documentElement.style.setProperty("--ui-scale", "1.5"));
     await sleep(400);
     const scaled = await corner();
-    ok(!!scaled && scaled.x + scaled.w <= scaled.cx + scaled.cw + 0.5 && scaled.y + scaled.h <= scaled.cy + scaled.ch + 0.5, "150% 缩放：按钮仍在卡内");
+    ok(
+      !!scaled &&
+        scaled.x + scaled.w <= scaled.cx + scaled.cw + 0.5 &&
+        scaled.y + scaled.h <= scaled.cy + scaled.ch + 0.5,
+      "150% 缩放：按钮仍在卡内",
+    );
     ok(!!scaled && scaled.x > scaled.cx + scaled.cw / 2, "150% 缩放：按钮仍在右下角");
     ok(
       !!base && !!scaled && scaled.w > base.w * 1.2,
@@ -496,7 +553,7 @@ try {
     );
     await page.evaluate(() => document.documentElement.style.removeProperty("--ui-scale"));
   }
-  
+
   await page.screenshot({ path: path.join(OUT, "cards.png") });
   console.log(`\n截图：${OUT}\\cards.png`);
 } finally {

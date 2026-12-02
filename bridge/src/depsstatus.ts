@@ -6,7 +6,18 @@
  * 负责把结果说清楚（并留一个“没跑过 / 跑失败了”的状态给横幅）。
  */
 import path from "node:path";
-import { bootstrapCommand, depStatus, foundPackages, missingCount, MIN_PI_VERSION, OPTIONAL_PACKAGES, pendingCount, piTooOld, type DepStatus, type ListedPackage } from "./deps.ts";
+import {
+  bootstrapCommand,
+  depStatus,
+  foundPackages,
+  missingCount,
+  MIN_PI_VERSION,
+  OPTIONAL_PACKAGES,
+  pendingCount,
+  piTooOld,
+  type DepStatus,
+  type ListedPackage,
+} from "./deps.ts";
 import { readJson, statePath } from "./paths.ts";
 import { parsePackages, runPiCli } from "./picli.ts";
 
@@ -72,6 +83,9 @@ export function readPackageJson(dir: string): { name?: string; version?: string 
 }
 
 /** 只给测试用：把一份 `pi list` 文本按页面同一套判据变成状态，`readPkg` 换成假的就不碰真磁盘。 */
-export function statusFromList(out: string, readPkg: (dir: string) => { name?: string; version?: string } | null = readPackageJson): DepStatus[] {
+export function statusFromList(
+  out: string,
+  readPkg: (dir: string) => { name?: string; version?: string } | null = readPackageJson,
+): DepStatus[] {
   return depStatus(foundPackages(parsePackages(out), readPkg));
 }

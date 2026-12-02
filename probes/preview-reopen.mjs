@@ -67,7 +67,13 @@ bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
 bridge.stderr.on("data", (b) => bridgeOut.push(b.toString()));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 const spawnLine = (sid) => piLog().find((l) => l.t === "argv" && (l.argv ?? []).includes(sid) && l.loopback);
 
 let browser = null;
@@ -121,7 +127,10 @@ try {
   // 首次打开会弹「更新内容」，不关掉会挡住问卷选项的点击。
   if (await page.locator(".whatsnew-back").count()) {
     await page.keyboard.press("Escape");
-    await page.locator(".whatsnew-back").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await page
+      .locator(".whatsnew-back")
+      .waitFor({ state: "detached", timeout: 5000 })
+      .catch(() => {});
   }
 
   // ---------------------------------------------------------------- 1. 问卷点开 html
@@ -135,7 +144,10 @@ try {
         {
           label: "打开",
           prompt: `原型文件 ${DOC.replace(/\\/g, "/")} 已写好，要在预览里打开吗？`,
-          options: [{ label: "在预览里打开（推荐）", description: "在右侧预览面板里看它。" }, { label: "先不看", description: "只保留路径。" }],
+          options: [
+            { label: "在预览里打开（推荐）", description: "在右侧预览面板里看它。" },
+            { label: "先不看", description: "只保留路径。" },
+          ],
           allowOther: false,
         },
       ],
@@ -146,8 +158,12 @@ try {
   const panel = page.locator(".ask-slot").first();
   await panel.waitFor({ timeout: 15000 });
   await panel.locator(".ask-opt", { hasText: "在预览里打开" }).click();
-  await page.waitForFunction(() => Boolean(document.querySelector(".viewer iframe.viewer-frame")), null, { timeout: 10000 });
-  const firstSrc = await page.evaluate(() => document.querySelector(".viewer iframe.viewer-frame")?.getAttribute("src") ?? "");
+  await page.waitForFunction(() => Boolean(document.querySelector(".viewer iframe.viewer-frame")), null, {
+    timeout: 10000,
+  });
+  const firstSrc = await page.evaluate(
+    () => document.querySelector(".viewer iframe.viewer-frame")?.getAttribute("src") ?? "",
+  );
   check("第一次打开：iframe 在位", Boolean(firstSrc), firstSrc);
   await sleep(500);
 
@@ -157,14 +173,17 @@ try {
       const w = window;
       w.__flash = { iframeRemoved: 0, loading: 0, viewerRemoved: 0, bodyCleared: 0 };
       const isFrame = (n) => n instanceof HTMLElement && n.matches?.("iframe.viewer-frame");
-      const isLoad = (n) => n instanceof HTMLElement && [...n.classList ?? []].some((c) => c === "viewer-loading" || c === "viewer-msg");
+      const isLoad = (n) =>
+        n instanceof HTMLElement && [...(n.classList ?? [])].some((c) => c === "viewer-loading" || c === "viewer-msg");
       if (!w.__mo) {
         w.__mo = new MutationObserver((muts) => {
           for (const m of muts) {
             if ([...m.removedNodes].some(isFrame)) w.__flash.iframeRemoved++;
             if ([...m.addedNodes].some(isLoad)) w.__flash.loading++;
             if (m.removedNodes.length && !m.addedNodes.length) w.__flash.bodyCleared++;
-            w.__flash.viewerRemoved += [...m.removedNodes].filter((n) => n instanceof HTMLElement && n.matches?.(".viewer")).length;
+            w.__flash.viewerRemoved += [...m.removedNodes].filter(
+              (n) => n instanceof HTMLElement && n.matches?.(".viewer"),
+            ).length;
           }
         });
         const body = document.querySelector(".viewer-body");
@@ -227,8 +246,12 @@ try {
     window.__sd = { removed: 0, added: 0, node: document.querySelector("section.sd") };
     window.__sdmo = new MutationObserver((muts) => {
       for (const m of muts) {
-        window.__sd.removed += [...m.removedNodes].filter((n) => n instanceof HTMLElement && n.matches?.("section.sd")).length;
-        window.__sd.added += [...m.addedNodes].filter((n) => n instanceof HTMLElement && n.matches?.("section.sd")).length;
+        window.__sd.removed += [...m.removedNodes].filter(
+          (n) => n instanceof HTMLElement && n.matches?.("section.sd"),
+        ).length;
+        window.__sd.added += [...m.addedNodes].filter(
+          (n) => n instanceof HTMLElement && n.matches?.("section.sd"),
+        ).length;
       }
     });
     window.__sdmo.observe(document.body, { childList: true, subtree: true });
@@ -238,11 +261,18 @@ try {
   await sleep(2000);
   const sd = await page.evaluate(() => {
     const n = document.querySelector("section.sd");
-    return { removed: window.__sd.removed, added: window.__sd.added, sameNode: Boolean(n) && n === window.__sd.node, count: document.querySelectorAll("section.sd").length };
+    return {
+      removed: window.__sd.removed,
+      added: window.__sd.added,
+      sameNode: Boolean(n) && n === window.__sd.node,
+      count: document.querySelectorAll("section.sd").length,
+    };
   });
   console.log("  sheet:", JSON.stringify(sd));
-  check("xlsx 第二次打开没有销毁 / 重开浮窗", sd.removed === 0 && sd.added === 0 && sd.sameNode === true && sd.count === 1);
-
+  check(
+    "xlsx 第二次打开没有销毁 / 重开浮窗",
+    sd.removed === 0 && sd.added === 0 && sd.sameNode === true && sd.count === 1,
+  );
 } catch (err) {
   console.error(bridgeOut.join("").slice(-3000));
   check(`unexpected: ${err?.message ?? String(err)}`, false);

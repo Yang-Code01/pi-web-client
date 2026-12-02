@@ -39,13 +39,15 @@ const utf8 = new TextDecoder("utf-8");
 const encoder = new TextEncoder();
 
 export function escapeXml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    // XML 1.0 不允许这些控制字符，粘进来会把整包写坏。
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+  return (
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      // XML 1.0 不允许这些控制字符，粘进来会把整包写坏。
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+  );
 }
 
 /** A1 → { r, c }（0 基）。 */
@@ -162,7 +164,10 @@ export function applyEdits(xml: string, ops: EditOp[], styles: StyleBook | null 
     if (!row) continue;
     const edits = byRow.get(rn);
     if (!edits) {
-      const body = [...row.cells.entries()].sort((a, b) => a[0] - b[0]).map(([, t]) => t).join("");
+      const body = [...row.cells.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, t]) => t)
+        .join("");
       rebuilt.push(body ? `${row.open}>${body}</row>` : `${row.open}/>`);
       continue;
     }
@@ -259,8 +264,10 @@ export interface SaveResult {
 export async function saveBook(abs: string, sheet: string, ops: EditOp[], expectMtime: number): Promise<SaveResult> {
   const st = await fs.promises.stat(abs);
   if (!st.isFile()) throw Object.assign(new Error("不是文件"), { code: "sheet_write" });
-  if (Math.abs(st.mtimeMs - expectMtime) > 1) throw Object.assign(new Error("文件已被别的程序改过，重新打开再编辑"), { code: "sheet_stale" });
-  if (st.size > MAX_EDIT_BYTES) throw Object.assign(new Error("文件太大，编辑请用本机程序打开"), { code: "sheet_too_big" });
+  if (Math.abs(st.mtimeMs - expectMtime) > 1)
+    throw Object.assign(new Error("文件已被别的程序改过，重新打开再编辑"), { code: "sheet_stale" });
+  if (st.size > MAX_EDIT_BYTES)
+    throw Object.assign(new Error("文件太大，编辑请用本机程序打开"), { code: "sheet_too_big" });
   const buf = new Uint8Array(await fs.promises.readFile(abs));
   const dir = zipIndex(buf);
   if (!dir) throw Object.assign(new Error("这个文件不是 xlsx 包"), { code: "sheet_unsupported" });
@@ -286,7 +293,11 @@ export async function saveBook(abs: string, sheet: string, ops: EditOp[], expect
   if (wb && ops.some((op) => op.cell?.k === "f")) {
     const text = utf8.decode(wb);
     const patched = /<calcPr\b[^>]*\/>/.test(text)
-      ? text.replace(/<calcPr\b[^>]*\/>/, (tag) => (/\bfullCalcOnLoad=/.test(tag) ? tag.replace(/fullCalcOnLoad="[^"]*"/, 'fullCalcOnLoad="1"') : tag.replace(/\/>$/, ' fullCalcOnLoad="1"/>')))
+      ? text.replace(/<calcPr\b[^>]*\/>/, (tag) =>
+          /\bfullCalcOnLoad=/.test(tag)
+            ? tag.replace(/fullCalcOnLoad="[^"]*"/, 'fullCalcOnLoad="1"')
+            : tag.replace(/\/>$/, ' fullCalcOnLoad="1"/>'),
+        )
       : text.replace(/<\/workbook>/, '<calcPr fullCalcOnLoad="1"/></workbook>');
     files["xl/workbook.xml"] = strToU8(patched);
   }

@@ -49,8 +49,30 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const SESSION = { id: "probe-sess", name: "问卷探针", cwd: REPO, file: null, owned: false, origin: "disk", running: true, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "问两个问题" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const SESSION = {
+  id: "probe-sess",
+  name: "问卷探针",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: true,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "问两个问题",
+};
 const SESSION2 = { ...SESSION, id: "probe-sess-2", name: "另一个会话", asks: 0 };
 const ASK = {
   id: "ask_probe1",
@@ -58,8 +80,26 @@ const ASK = {
   sessionName: SESSION.name,
   createdAt: Date.now(),
   questions: [
-    { id: "q1", label: "Q1", prompt: "先确认一下：这次改动要动 bridge 吗？", options: [{ value: "yes", label: "要动" }, { value: "no", label: "不动" }], allowOther: true },
-    { id: "q2", label: "Q2", prompt: "第二题：截图要不要一起给你？", options: [{ value: "yes", label: "要" }, { value: "no", label: "不要" }], allowOther: true },
+    {
+      id: "q1",
+      label: "Q1",
+      prompt: "先确认一下：这次改动要动 bridge 吗？",
+      options: [
+        { value: "yes", label: "要动" },
+        { value: "no", label: "不动" },
+      ],
+      allowOther: true,
+    },
+    {
+      id: "q2",
+      label: "Q2",
+      prompt: "第二题：截图要不要一起给你？",
+      options: [
+        { value: "yes", label: "要" },
+        { value: "no", label: "不要" },
+      ],
+      allowOther: true,
+    },
   ],
 };
 
@@ -73,12 +113,25 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -129,7 +182,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: [SESSION, SESSION2],
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -146,7 +207,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")),
+  );
   page.on("console", (m) => log("console:", m.type(), m.text().slice(0, 160)));
   page.on("requestfailed", (r) => log("request failed:", r.url(), r.failure()?.errorText));
   page.on("response", (r) => {
@@ -185,7 +248,17 @@ try {
   // guards (the block used to be app-global). Coming back must not lose it either.
   const otherCard = page.locator(".session-card", { hasText: "另一个会话" }).first();
   await otherCard.click();
-  await until(async () => (await page.locator(".chat-scroll").innerText().catch(() => "")).includes("这是另一个会话"), 6000, "second session open");
+  await until(
+    async () =>
+      (
+        await page
+          .locator(".chat-scroll")
+          .innerText()
+          .catch(() => "")
+      ).includes("这是另一个会话"),
+    6000,
+    "second session open",
+  );
   const leaked = await page.locator(".ask-lost").count();
   assert(leaked === 0, `the lost-ask banner does not follow to another session (found ${leaked})`);
   await page.screenshot({ path: path.join(OUT, "2b-other-session.png") });
@@ -198,7 +271,10 @@ try {
   // The answers must be retrievable, not just announced.
   await lost.getByRole("button", { name: /放进输入框/ }).click();
   const composer = await page.locator("textarea").first().inputValue();
-  assert(composer.includes("这次改动要动 bridge 吗") && composer.includes("要动"), `answers land in the composer (got ${JSON.stringify(composer)})`);
+  assert(
+    composer.includes("这次改动要动 bridge 吗") && composer.includes("要动"),
+    `answers land in the composer (got ${JSON.stringify(composer)})`,
+  );
   assert(composer.includes("第二题"), "both answers are there");
   await page.screenshot({ path: path.join(OUT, "3-composer.png") });
   log("composer got", composer.split("\n").length, "lines");
@@ -206,9 +282,22 @@ try {
   // The answers land in the composer of the session that lost them, not in whichever session is
   // open afterwards (drafts are per session).
   await otherCard.click();
-  await until(async () => (await page.locator(".chat-scroll").innerText().catch(() => "")).includes("这是另一个会话"), 6000, "second session open again");
+  await until(
+    async () =>
+      (
+        await page
+          .locator(".chat-scroll")
+          .innerText()
+          .catch(() => "")
+      ).includes("这是另一个会话"),
+    6000,
+    "second session open again",
+  );
   const otherComposer = await page.locator("textarea").first().inputValue();
-  assert(!otherComposer.includes("这次改动要动 bridge 吗"), `the other session's composer stays clean (got ${JSON.stringify(otherComposer)})`);
+  assert(
+    !otherComposer.includes("这次改动要动 bridge 吗"),
+    `the other session's composer stays clean (got ${JSON.stringify(otherComposer)})`,
+  );
   log("other session's composer stayed clean");
 
   // A reload keeps the drafts (they are in localStorage, the ask id is the key). The bridge here
@@ -218,9 +307,14 @@ try {
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "card after reload");
   await page.locator(".session-card", { hasText: "问卷探针" }).first().click();
   await until(async () => (await page.locator(".ask-slot:not(.ask-lost)").count()) === 1, 8000, "ask panel again");
-  const marks = await page.locator(".ask-slot:not(.ask-lost) .ask-tab.on, .ask-slot:not(.ask-lost) .ask-opt.on").count();
+  const marks = await page
+    .locator(".ask-slot:not(.ask-lost) .ask-tab.on, .ask-slot:not(.ask-lost) .ask-opt.on")
+    .count();
   const tabs = await page.locator(".ask-slot:not(.ask-lost)").innerText();
-  assert(tabs.includes("2 题") || /✓/.test(tabs) || marks > 0, `the same questionnaire shows the filled answers again (got ${JSON.stringify(tabs.slice(0, 120))})`);
+  assert(
+    tabs.includes("2 题") || /✓/.test(tabs) || marks > 0,
+    `the same questionnaire shows the filled answers again (got ${JSON.stringify(tabs.slice(0, 120))})`,
+  );
   log("after reload the panel remembers:", marks, "marked option(s)");
 
   console.log("ALL OK");

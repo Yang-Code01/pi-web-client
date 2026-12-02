@@ -95,11 +95,18 @@ ws.on("message", (b) => seen.push(JSON.parse(b.toString())));
 await new Promise((r) => ws.on("open", r));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 /** 会话自己那次 spawn —— 桥还会用同一个 bin 起一个 `-ne --no-session` 的模型探测子进程，别把它算进来。 */
 const bootLines = () => piLog().filter((l) => l.t === "argv" && (l.argv ?? []).includes("--session-id"));
 /** `--append-system-prompt` 的每个值：#226 起除了教训文件，网页会话还会多一段交付提示词。 */
-const promptValues = (argv) => (argv ?? []).flatMap((a, i) => (a === "--append-system-prompt" ? [argv[i + 1] ?? ""] : []));
+const promptValues = (argv) =>
+  (argv ?? []).flatMap((a, i) => (a === "--append-system-prompt" ? [argv[i + 1] ?? ""] : []));
 
 ws.send(JSON.stringify({ type: "create", cwd: REPO_DIR, name: "lessons-spawn" }));
 let sessionId = null;
@@ -148,27 +155,53 @@ ws.send(JSON.stringify({ type: "prompt", sessionId, text: "reopen" }));
 for (let i = 0; i < 200 && bootLines().length < 2; i++) await sleep(100);
 const second = bootLines()[1];
 const secondPrompts = promptValues(second?.argv ?? []);
-check("第二次 spawn：带上教训那一段", secondPrompts.some((p) => p.includes("lessons")));
+check(
+  "第二次 spawn：带上教训那一段",
+  secondPrompts.some((p) => p.includes("lessons")),
+);
 const lessonPath = secondPrompts.find((p) => p.includes("lessons")) ?? "";
 check("提示词文件落在 state 的 lessons/ 下", lessonPath.includes("lessons") && fs.existsSync(lessonPath), lessonPath);
 const lessonBody = lessonPath && fs.existsSync(lessonPath) ? fs.readFileSync(lessonPath, "utf8") : "";
-check("文件里就是「反复踩的坑」那一段", lessonBody.includes("反复踩的坑") && lessonBody.includes("3 次 · bash · cd <path>"));
+check(
+  "文件里就是「反复踩的坑」那一段",
+  lessonBody.includes("反复踩的坑") && lessonBody.includes("3 次 · bash · cd <path>"),
+);
 
 // 当场叫住：会话正跑着（刚发过 prompt），桥应当把它当 followUp 补进 pi 的输入。
 const turns = () => piLog().filter((l) => l.t === "turn");
 const before = turns().length;
-const remind = (key) => ({ type: "failures.remind", ws: WS_ID, sid: sessionId, key, tool: "bash", sig: "cd <path>", why: "目录不存在", n: 9 });
+const remind = (key) => ({
+  type: "failures.remind",
+  ws: WS_ID,
+  sid: sessionId,
+  key,
+  tool: "bash",
+  sig: "cd <path>",
+  why: "目录不存在",
+  n: 9,
+});
 ws.send(JSON.stringify(remind("bash|path|cd <path>")));
 for (let i = 0; i < 50 && turns().length === before; i++) await sleep(100);
-check("同一类再犯：桥补一条自动提醒", turns().slice(before).some((t) => String(t.text).includes("[自动提醒 · 老毛病重犯]")));
+check(
+  "同一类再犯：桥补一条自动提醒",
+  turns()
+    .slice(before)
+    .some((t) => String(t.text).includes("[自动提醒 · 老毛病重犯]")),
+);
 const acks = () => seen.filter((m) => m.type === "failures.reminded");
-check("桥回执说投递成功（ok:true）", acks().some((m) => m.ok === true && m.key === "bash|path|cd <path>"));
+check(
+  "桥回执说投递成功（ok:true）",
+  acks().some((m) => m.ok === true && m.key === "bash|path|cd <path>"),
+);
 
 const after = turns().length;
 ws.send(JSON.stringify(remind("bash|path|cd <path>")));
 await sleep(1200);
 check("同一类只提醒一次（桥里节流，不靠前端）", turns().length === after);
-check("第二发不被当成新提醒：回执 ok:false", acks().some((m) => m.ok === false));
+check(
+  "第二发不被当成新提醒：回执 ok:false",
+  acks().some((m) => m.ok === false),
+);
 
 const failed = results.filter((r) => !r.ok).length;
 if (failed) console.error(`\n--- bridge log ---\n${bridgeLog.slice(-2500)}`);

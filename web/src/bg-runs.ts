@@ -511,9 +511,7 @@ export class BgRuns {
     const order = new Map(listed.map((id, at) => [id, at]));
     const ranked = [...runs].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     const want =
-      sheet.sel && sheet.runs.has(sheet.sel)
-        ? sheet.sel
-        : (ranked.find((x) => x.state === "running") ?? ranked[0]).id;
+      sheet.sel && sheet.runs.has(sheet.sel) ? sheet.sel : (ranked.find((x) => x.state === "running") ?? ranked[0]).id;
     if (sheet.sel !== want) this.selectBgRun(want);
   }
 

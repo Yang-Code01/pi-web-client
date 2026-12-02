@@ -63,12 +63,16 @@ const realPkg = path.dirname(path.dirname(path.dirname(resolvePi().cli)));
 
 fs.rmSync(ROOT, { recursive: true, force: true });
 fs.rmSync(SHOTS, { recursive: true, force: true });
-for (const dir of [STATE, path.join(AGENT, "skills"), path.join(HOME, ".agents", "skills"), PROJECT, SHOTS]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [STATE, path.join(AGENT, "skills"), path.join(HOME, ".agents", "skills"), PROJECT, SHOTS])
+  fs.mkdirSync(dir, { recursive: true });
 
 /** 一个技能目录：frontmatter + 正文里带一句只有它自己才有的标记。 */
 function skillDir(dir, name, description, marker) {
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${marker}\n`);
+  fs.writeFileSync(
+    path.join(dir, "SKILL.md"),
+    `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${marker}\n`,
+  );
 }
 
 // 面板里的那个技能：项目里，盘上真的有文件。
@@ -104,7 +108,8 @@ for (const k of [
   "PI_WEB_SETTINGS_FILE",
   "PI_PEER_PORT",
   "PI_BUILD_ID",
-]) delete env[k];
+])
+  delete env[k];
 const bridgeOut = [];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
   cwd: REPO,
@@ -200,7 +205,10 @@ try {
   await skillsBtn.click();
   await until(async () => (await palette.count()) === 1, 5000, "面板打开");
   await until(async () => (await rowNames()).length >= 2, 10000, "技能列表到齐");
-  check((await rowNames()).sort().join(",") === "panel-skill,phantom-skill,second-skill", `列出桥给的三条：${JSON.stringify(await rowNames())}`);
+  check(
+    (await rowNames()).sort().join(",") === "panel-skill,phantom-skill,second-skill",
+    `列出桥给的三条：${JSON.stringify(await rowNames())}`,
+  );
   for (const name of await rowNames()) {
     const r = row(name);
     check((await r.locator("button.sk-use").count()) === 1, `${name}：有「使用」`);
@@ -214,7 +222,10 @@ try {
   log("B. 「使用」插 /skill:<名字>");
   await row("panel-skill").locator("button.sk-use").click();
   await until(async () => (await palette.count()) === 0, 3000, "面板关掉");
-  check((await textarea.inputValue()) === "/skill:panel-skill ", `输入框插入了命令：${JSON.stringify(await textarea.inputValue())}`);
+  check(
+    (await textarea.inputValue()) === "/skill:panel-skill ",
+    `输入框插入了命令：${JSON.stringify(await textarea.inputValue())}`,
+  );
   check((await palette.count()) === 0, "用完之后面板关掉");
 
   // ---- C. 查看：SKILL.md 开在 viewer 里，面板关掉，看不算用 -----------------
@@ -224,13 +235,23 @@ try {
   await until(async () => (await palette.count()) === 1, 5000, "面板再开");
   await row("panel-skill").locator("button.sk-view").click();
   await until(async () => (await viewerName.count()) === 1, 8000, "viewer 打开");
-  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"), 10000, "SKILL.md 渲染出来");
-  check((await viewerName.innerText()).trim() === "SKILL.md", `viewer 标题是 SKILL.md：${JSON.stringify(await viewerName.innerText())}`);
+  await until(
+    async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"),
+    10000,
+    "SKILL.md 渲染出来",
+  );
+  check(
+    (await viewerName.innerText()).trim() === "SKILL.md",
+    `viewer 标题是 SKILL.md：${JSON.stringify(await viewerName.innerText())}`,
+  );
   check((await viewerBody.innerText()).includes("panel-skill"), "viewer 里是那个技能的正文");
   check((await palette.count()) === 0, "查看之后面板关掉");
   const usageFile = path.join(STATE, "skill-usage.json");
   const usage = fs.existsSync(usageFile) ? JSON.parse(fs.readFileSync(usageFile, "utf8")) : {};
-  check(!usage["panel-skill"] || (Number(usage["panel-skill"].count) || 0) === 0, `看不算用：${JSON.stringify(usage["panel-skill"] ?? null)}`);
+  check(
+    !usage["panel-skill"] || (Number(usage["panel-skill"].count) || 0) === 0,
+    `看不算用：${JSON.stringify(usage["panel-skill"] ?? null)}`,
+  );
   await page.screenshot({ path: path.join(SHOTS, "2-view.png") });
   // viewer 是盖在对话上的；不先关掉，后面点不到输入框那排按钮。
   await page.locator('.viewer .viewer-btn[title*="关闭"]').click();
@@ -258,10 +279,16 @@ try {
   await page.locator(".skill-store-open").click();
   await until(async () => (await page.locator(".skill-sheet").count()) === 1, 8000, "商店打开");
   await page.locator(".skill-sheet .settings-tabs .chip", { hasText: "已安装" }).click();
-  const shopRow = page.locator(".skill-sheet .login-row").filter({ has: page.locator(".login-name", { hasText: "shadowed" }) });
+  const shopRow = page
+    .locator(".skill-sheet .login-row")
+    .filter({ has: page.locator(".login-name", { hasText: "shadowed" }) });
   await until(async () => (await shopRow.count()) === 1, 8000, "已安装里出现 shadowed");
   await shopRow.locator("button.sk-view").click();
-  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("项目版本-PROJECT"), 10000, "打开项目那一份");
+  await until(
+    async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("项目版本-PROJECT"),
+    10000,
+    "打开项目那一份",
+  );
   const shopText = await viewerBody.innerText();
   check(shopText.includes("项目版本-PROJECT"), "同名技能打开的是项目里的那一份（pi 的遮蔽规则）");
   check(!shopText.includes("用户版本-USER"), "没有打开用户目录里的另一份");
@@ -282,19 +309,35 @@ try {
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   const local = await callPreview({ path: "skill:panel-skill" });
-  check(local.status === 200 && local.body?.kind === "markdown", `本机 /api/preview 认得 skill:panel-skill：${JSON.stringify(local.body?.error ?? local.body?.kind)}`);
-  check(String(local.body?.abs ?? "").endsWith("SKILL.md"), `本机回的是那份 SKILL.md 的路径：${JSON.stringify(local.body?.abs)}`);
+  check(
+    local.status === 200 && local.body?.kind === "markdown",
+    `本机 /api/preview 认得 skill:panel-skill：${JSON.stringify(local.body?.error ?? local.body?.kind)}`,
+  );
+  check(
+    String(local.body?.abs ?? "").endsWith("SKILL.md"),
+    `本机回的是那份 SKILL.md 的路径：${JSON.stringify(local.body?.abs)}`,
+  );
   // 公网页签与回环页签吃同一张 cookie（token 只签了过期时间），所以这个头一挂就是公网那一路。
   const pub = await callPreview({ path: "skill:panel-skill" }, { "cf-connecting-ip": "203.0.113.9" });
-  check(pub.status === 200 && pub.body?.kind === "markdown", `公网也能看正文：${JSON.stringify(pub.body?.error ?? pub.body?.kind)}`);
-  check((pub.body?.abs ?? "x") === "" && (pub.body?.root ?? "x") === "", `公网不递技能目录：abs=${JSON.stringify(pub.body?.abs)} root=${JSON.stringify(pub.body?.root)}`);
+  check(
+    pub.status === 200 && pub.body?.kind === "markdown",
+    `公网也能看正文：${JSON.stringify(pub.body?.error ?? pub.body?.kind)}`,
+  );
+  check(
+    (pub.body?.abs ?? "x") === "" && (pub.body?.root ?? "x") === "",
+    `公网不递技能目录：abs=${JSON.stringify(pub.body?.abs)} root=${JSON.stringify(pub.body?.root)}`,
+  );
   const gone = await callPreview({ path: "skill:phantom-skill" });
-  check(gone.status === 400 && /不在盘上/.test(String(gone.body?.error ?? "")), `盘上没有的名字被拒：${JSON.stringify(gone.body?.error)}`);
+  check(
+    gone.status === 400 && /不在盘上/.test(String(gone.body?.error ?? "")),
+    `盘上没有的名字被拒：${JSON.stringify(gone.body?.error)}`,
+  );
 
   // ---- G. `/` 菜单里的技能行：「查看」（#799） ----------------------------
   log("G. `/` 菜单：技能行带查看");
   const menu = page.locator(".complete-pop");
-  const menuRow = (name) => menu.locator(".complete-row").filter({ has: page.locator(".complete-label", { hasText: name }) });
+  const menuRow = (name) =>
+    menu.locator(".complete-row").filter({ has: page.locator(".complete-label", { hasText: name }) });
   const menuView = (name) => menuRow(name).locator("button.complete-view");
 
   // E 段留下的商店 sheet 还开着（D308：Esc 只收预览，商店留在那儿）。不关它输入框点不到。
@@ -334,9 +377,16 @@ try {
 
   // 看不算用：打开后输入框不动，菜单钉住（真失焦 400ms 也不关）
   await menuView("/skill:panel-skill").click();
-  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"), 10000, "`/` 菜单的查看打开了 SKILL.md");
+  await until(
+    async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"),
+    10000,
+    "`/` 菜单的查看打开了 SKILL.md",
+  );
   check((await menu.count()) === 1, "查看之后 `/` 菜单还开着");
-  check((await textarea.inputValue()) === "/skill:pan", `查看不改输入框：${JSON.stringify(await textarea.inputValue())}`);
+  check(
+    (await textarea.inputValue()) === "/skill:pan",
+    `查看不改输入框：${JSON.stringify(await textarea.inputValue())}`,
+  );
   await textarea.blur(); // 真失焦：预览面板占住了对话区，点 .msg 会先撞上它
   await sleep(400);
   check((await menu.count()) === 1, "失焦 400ms 后仍钉住");
@@ -348,13 +398,21 @@ try {
   await textarea.type("/skill:second");
   await until(async () => (await menuRow("/skill:second-skill").count()) === 1, 8000, "second-skill 行");
   await menuView("/skill:second-skill").click();
-  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("第二个正文标记-SECOND"), 10000, "预览换成 second-skill");
+  await until(
+    async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("第二个正文标记-SECOND"),
+    10000,
+    "预览换成 second-skill",
+  );
   check((await page.locator(".viewer").count()) === 1, "预览只有一扇，换掉了上一份");
   check((await menu.count()) === 1, "连看第二个时菜单仍钉住");
 
   // 预览自己的「←」能退回上一份（历史栈照旧走 pushStep）：连看两份之后退回去还是第一份的正文。
   await page.locator(".viewer .viewer-nav button").first().click();
-  await until(async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"), 10000, "「←」退回 panel-skill");
+  await until(
+    async () => ((await viewerBody.innerText().catch(() => "")) || "").includes("面板正文标记-PANEL"),
+    10000,
+    "「←」退回 panel-skill",
+  );
   check((await menu.count()) === 1, "点预览的「←」不会把钉住的菜单收掉");
 
   // 打字解除钉住：这之后失焦 150ms 就该关
@@ -369,7 +427,10 @@ try {
   await textarea.type("/skill:pha");
   await until(async () => (await menuRow("/skill:phantom-skill").count()) === 1, 8000, "phantom 行");
   check(await menuView("/skill:phantom-skill").isDisabled(), "phantom-skill 的查看置灰");
-  check((await menuView("/skill:phantom-skill").getAttribute("title")) === "扩展提供的技能，本机没有它的 SKILL.md", "置灰时说明原因");
+  check(
+    (await menuView("/skill:phantom-skill").getAttribute("title")) === "扩展提供的技能，本机没有它的 SKILL.md",
+    "置灰时说明原因",
+  );
   // 真点一下：`disabled` 的按钮既不派发鼠标事件、也不往祖先合成一遍 —— 但它下面的
   // `.complete-row` 绑着 `pickComplete`（点行 = 使用）。这一条钉住「点置灰的查看不会被当成使用」。
   const greyBox = await menuView("/skill:phantom-skill").boundingBox();
@@ -377,10 +438,13 @@ try {
   const cx = greyBox.x + greyBox.width / 2;
   const cy = greyBox.y + greyBox.height / 2;
   // 先确认那一点下面真是那枚置灰的按钮 —— 否则「点了没变」可能只是点空了，假绿。
-  const hit = await page.evaluate(({ x, y }) => {
-    const e = document.elementFromPoint(x, y);
-    return e ? `${e.tagName.toLowerCase()}.${e.className}` : "null";
-  }, { x: cx, y: cy });
+  const hit = await page.evaluate(
+    ({ x, y }) => {
+      const e = document.elementFromPoint(x, y);
+      return e ? `${e.tagName.toLowerCase()}.${e.className}` : "null";
+    },
+    { x: cx, y: cy },
+  );
   check(hit.includes("complete-view"), `点击位置下面是置灰的查看按钮：${hit}`);
   await page.mouse.click(cx, cy);
   await sleep(300);
@@ -409,7 +473,10 @@ try {
   // 看不算用：连着看了两份 SKILL.md，两个技能的计数都还是 0。
   const usageAfterViews = fs.existsSync(usageFile) ? JSON.parse(fs.readFileSync(usageFile, "utf8")) : {};
   for (const name of ["panel-skill", "second-skill"]) {
-    check((Number(usageAfterViews[name]?.count) || 0) === 0, `看不算用：${name} ${JSON.stringify(usageAfterViews[name] ?? null)}`);
+    check(
+      (Number(usageAfterViews[name]?.count) || 0) === 0,
+      `看不算用：${name} ${JSON.stringify(usageAfterViews[name] ?? null)}`,
+    );
   }
 
   await ctx.close();

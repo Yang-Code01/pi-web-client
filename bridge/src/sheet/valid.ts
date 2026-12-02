@@ -113,7 +113,7 @@ export function valuesInXml(xml: string, ref: string, strings: string[]): string
     if (kind === "inlineStr") v = unescapeXml(/<t\b[^>]*>([\s\S]*?)<\/t>/.exec(body)?.[1] ?? "");
     else {
       const raw = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? "";
-      v = kind === "s" ? strings[Number(raw)] ?? "" : unescapeXml(raw);
+      v = kind === "s" ? (strings[Number(raw)] ?? "") : unescapeXml(raw);
     }
     v = v.trim();
     if (!v || seen.has(v)) continue;

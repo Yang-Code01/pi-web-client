@@ -94,7 +94,10 @@ check(`超过 ${MAX_UPLOAD_BYTES} 字节直接拒绝（code=too_large），不�
 });
 
 check("保存后不留临时文件", () => {
-  assert.deepEqual(fs.readdirSync(uploadsDir(SID)).filter((n) => n.startsWith(".upload-")), []);
+  assert.deepEqual(
+    fs.readdirSync(uploadsDir(SID)).filter((n) => n.startsWith(".upload-")),
+    [],
+  );
 });
 
 check("removeUpload 只删本会话目录里的文件", () => {

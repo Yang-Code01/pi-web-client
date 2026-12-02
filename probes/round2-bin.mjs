@@ -45,7 +45,13 @@ for (const [i, name] of ["甲", "乙", "丙"].entries()) {
   const at = new Date(Date.now() - (i + 1) * 3600_000).toISOString();
   const rows = [
     { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `${name}的工作` }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: `${name}的工作` }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name },
   ];
   const file = path.join(dir, `${id}.jsonl`);
@@ -116,13 +122,19 @@ try {
   const [firstId, firstFile] = [...files.entries()][0];
   const row = page.locator(".mgr-row").first();
   const del = row.locator(".card-act.del");
-  assert((await del.getAttribute("title"))?.includes("垃圾箱"), `delete tooltip mentions the bin (got ${await del.getAttribute("title")})`);
+  assert(
+    (await del.getAttribute("title"))?.includes("垃圾箱"),
+    `delete tooltip mentions the bin (got ${await del.getAttribute("title")})`,
+  );
   await del.click();
   await del.click();
   await until(async () => fs.existsSync(binOf(firstId)), 8000, "payload in the bin");
   assert(!fs.existsSync(firstFile), "the file left the sessions dir");
   const index = JSON.parse(fs.readFileSync(path.join(STATE, "trash.json"), "utf8")).items;
-  assert(index.some((it) => it.id === firstId && it.file === firstFile && it.size > 0), `bin index remembers the origin (${JSON.stringify(index)})`);
+  assert(
+    index.some((it) => it.id === firstId && it.file === firstFile && it.size > 0),
+    `bin index remembers the origin (${JSON.stringify(index)})`,
+  );
   await until(async () => (await binButton.innerText()).includes("(1)"), 8000, "bin count in the button");
   log("delete moved the file to the bin:", path.basename(binOf(firstId)));
 
@@ -186,8 +198,14 @@ try {
   // Grouped + collapsed means there are no .mgr-row to wait for, only group heads.
   await page.getByRole("button", { name: "管理", exact: true }).click();
   await until(async () => (await page.locator(".mgr-group-head").count()) >= 1, 8000, "groups after reload");
-  assert((await page.locator(".mgr-group-head.collapsed").count()) === 1, "the group is still collapsed after a reload");
-  assert((await page.locator(".mgr-group-head.collapsed .label").first().innerText()) === groupLabel, "it is the same group");
+  assert(
+    (await page.locator(".mgr-group-head.collapsed").count()) === 1,
+    "the group is still collapsed after a reload",
+  );
+  assert(
+    (await page.locator(".mgr-group-head.collapsed .label").first().innerText()) === groupLabel,
+    "it is the same group",
+  );
   log("collapsed group survived a reload:", groupLabel);
 
   console.log("ALL OK");

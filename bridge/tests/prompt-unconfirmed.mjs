@@ -197,11 +197,12 @@ try {
   // ---------------------------------------------------------------- 后面那条不许抢跑
   log("C. 第二条不许抢到这条前面去：等这一轮真的开始了才交");
   await sleep(400);
-  check(
-    !records().some((r) => r.t === "prompt" && r.text === SECOND),
-    "回执窗口刚过时，第二条还压在桥上（没有抢跑）",
-  );
-  const delivered = await until(() => records().some((r) => r.t === "prompt" && r.text === SECOND), 8000, "第二条交付").then(
+  check(!records().some((r) => r.t === "prompt" && r.text === SECOND), "回执窗口刚过时，第二条还压在桥上（没有抢跑）");
+  const delivered = await until(
+    () => records().some((r) => r.t === "prompt" && r.text === SECOND),
+    8000,
+    "第二条交付",
+  ).then(
     () => true,
     () => false,
   );
@@ -249,19 +250,13 @@ try {
     () => false,
   );
   check(lastDelivered, "真信号到了之后，最后一条还是交出去了");
-  check(
-    records().filter((r) => r.t === "prompt" && r.text === LAST_TWO).length === 1,
-    "最后一条只交了一次",
-  );
+  check(records().filter((r) => r.t === "prompt" && r.text === LAST_TWO).length === 1, "最后一条只交了一次");
 
   log("E. 命运未卜那条不能凭空消失：pi 这时退出，它得转成「没发出去 + 可重试」");
   const markE = seen.length;
   send({ type: "create", cwd: REPO });
   const created3 = await waitFor(
-    (m) =>
-      m.type === "session" &&
-      seen.indexOf(m) >= markE &&
-      ![sid, sid2].includes(m.sessionId ?? m.state?.id),
+    (m) => m.type === "session" && seen.indexOf(m) >= markE && ![sid, sid2].includes(m.sessionId ?? m.state?.id),
     20000,
     "第三个会话帧",
   );
@@ -284,7 +279,9 @@ try {
     seen.some((m) => m.type === "item.replace" && m.id === heldId && m.item?.pending === "unconfirmed"),
     "气泡挂着「没等到确认」，不再装作已经送达",
   );
-  const pid3 = records().filter((r) => r.t === "prompt" && r.text === HELD_THREE).pop()?.pid;
+  const pid3 = records()
+    .filter((r) => r.t === "prompt" && r.text === HELD_THREE)
+    .pop()?.pid;
   check(Number.isFinite(pid3), "拿到了这个会话的 pi pid");
   try {
     process.kill(pid3);
