@@ -20,6 +20,7 @@ import {
 import type { AvatarImage } from "./avatar-files.ts";
 import { buildUpdates, PEER_CAPABILITIES, type Discovery } from "./discovery.ts";
 import { isRepo } from "./repo.ts";
+import { handlePoolDev } from "./pool/dev.ts";
 import { CHUNK, SANDBOX_CSP, inlineType, isHtmlType, mimeOf, typeOf } from "./files.ts";
 import type { Files } from "./files.ts";
 import { listDir } from "./fsbrowse.ts";
@@ -259,6 +260,8 @@ export function createPeerServer(ctx: PeerContext): http.Server {
     const loopback = isLoopback(req);
     const from = req.socket.remoteAddress ?? "";
     try {
+      // 调参画布（D503 的开发工具）：自己认领 /pool/dev/*，认领了就别往下走。
+      if (await handlePoolDev({ url, req, res, loopback, readBody, json })) return;
       if (url.pathname === "/status" && req.method === "GET") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
         return json(res, 200, {
