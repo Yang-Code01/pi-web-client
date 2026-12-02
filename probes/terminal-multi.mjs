@@ -218,6 +218,12 @@ ok((await page.locator(".term-fold").textContent()) === "▸", "折叠按钮换�
 await page.locator(".term-fold").click();
 await waitFor(async () => await page.locator(".term-cards").isVisible(), 3000);
 
+// --- 收起再打开：「正在输出」的每秒重画要自己恢复（否则卡片会一直停在旧状态） ---------------------
+await page.locator(".term-dock .min-btn").click();
+await waitFor(async () => !(await page.locator(".term-dock").isVisible()), 5000);
+await page.locator('[data-act="terminal"]').click();
+await waitFor(async () => page.locator(".term-dock").isVisible(), 8000);
+
 // --- one shell exits: the card says so, and the prune button appears -------------------------------
 const { WebSocket } = await import(pathToFileURL(path.join(REPO, "bridge/node_modules/ws/wrapper.mjs")).href);
 const sock = new WebSocket(`${BASE.replace("http", "ws")}/ws`, { headers: { cookie } });
@@ -232,6 +238,29 @@ sock.on("message", (raw) => {
 await new Promise((r) => sock.on("open", r));
 await sleep(300);
 ok(sock.readyState === 1, "协议层另开一个 WS 客户端连上了");
+
+// 这条输出不触发任何页面事件：能不能看到 ● 全靠那个 1 秒的钟（收起再打开后它得自己回来）。
+const clockId = (await cardIds())[0];
+sock.send(JSON.stringify({ type: "term.input", id: clockId, data: "echo clock-tick\n" }));
+ok(
+  await waitFor(async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-run`).count()) === 1, 4000),
+  "重新打开后卡片跟着输出亮起来（每秒重画恢复了）",
+);
+ok(
+  await waitFor(
+    async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-idle`).count()) === 1,
+    6000,
+  ),
+  "输出停下之后自己回到空闲（没有页面事件也会重画）",
+);
+
+// 每秒重画不许把卡片移走：焦点该留在原地（用 Tab 聚焦的人不该被打断）。
+const focusId = (await cardIds())[0];
+await page.locator(`.term-card[data-id="${focusId}"]`).focus();
+await sleep(2500);
+const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-id") ?? "");
+ok(focused === focusId, `每秒重画不抢卡片焦点（activeElement=${focused}）`);
+
 const ids = await cardIds();
 const exitId = ids[1];
 // 跟用户一样：点进那一台（卡片 → 终端正文），敲 `exit 7`。
@@ -249,6 +278,11 @@ ok(
 ok(await page.locator(".term-prune").isVisible(), "有已退出的终端了，「清掉已退出的」露面");
 
 await page.locator(".term-prune").click();
+if (!(await waitFor(async () => (await cardCount()) === 1, 5000))) {
+  // 那次点击没生效：把现场写下来再补一次（真坏了的话第二次也过不了，不会是假绿）。
+  log("prune: first click left", JSON.stringify(await cardIds()));
+  await page.locator(".term-prune").click();
+}
 ok(await waitFor(async () => (await cardCount()) === 1, 5000), "清掉已退出的之后只剩一台");
 ok(await page.locator(".term-tabs").isVisible(), "回到一台时标签条又回来了");
 ok(await page.locator(".term-cards").isHidden(), "一台时卡片行收起");

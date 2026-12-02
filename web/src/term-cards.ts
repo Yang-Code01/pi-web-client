@@ -154,7 +154,7 @@ export class TermCards {
     return this.folded;
   }
 
-  /** dock 露出来 / 收起来：收起时不重画（「正在输出」自己会变成「空闲」，没人看）。 */
+  /** dock 露出来 / 收起来：收起时不上钟（「正在输出」自己会变成「空闲」，没人看）。 */
   show(on: boolean): void {
     this.shown = on;
     if (!on) this.stopClock();
@@ -237,11 +237,17 @@ export class TermCards {
   private reconcile(items: TermCardInfo[]): void {
     const now = Date.now();
     const live = new Set<string>();
+    let userAt = 0;
+    let aiAt = 0;
     for (const item of items) {
       live.add(item.id);
       this.info.set(item.id, item);
       const bucket = item.ai ? this.aiList : this.userList;
-      bucket.append(this.paint(item, now).card);
+      const at = item.ai ? aiAt++ : userAt++;
+      const { card } = this.paint(item, now);
+      // 只在它真的不在这个位置时才动 DOM：`append()` 会把已在原位的节点也先摘下来再插回去，
+      // 每秒一次的话，用 Tab 聚焦在某张卡上的人会被一直打断。
+      if (bucket.children[at] !== card) bucket.insertBefore(card, bucket.children[at] ?? null);
     }
     for (const [id, els] of [...this.cards]) {
       if (live.has(id)) continue;

@@ -123,7 +123,7 @@ test("别的会话拿不到这个 id：not-found；admin 没授权先回 needs-g
 test("AI 标签与用户终端互不占名额，AI 命令没有并发上限", async () => {
   const { terminals, deps, events } = rig();
   const ids = [];
-  // 以前这个会话只允许 6 条，第 7 条会被扥；现在想跑多少跑多少。
+  // 以前这个会话只允许 6 条，第 7 条会被拒；现在想跑多少跑多少。
   for (let i = 0; i < 7; i++) {
     const run = await handleTermApi("run", { command: nodeCmd(`process.exit(${i})`) }, deps);
     assert.equal(run.body.ok, true, JSON.stringify(run.body));

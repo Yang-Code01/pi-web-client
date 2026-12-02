@@ -94,7 +94,12 @@ interface Term {
   };
 }
 
-/** Finished AI tabs kept per owner as history (#848): past this the oldest is forgotten. */
+/**
+ * Finished AI tabs kept per owner as history (#848): past this the oldest is forgotten.
+ *
+ * 跑着的 AI 命令**没有**上限了 —— 用户明确要的（D499：模型不该为并发排队）。代价是模型的死循环
+ * 能无限起 pty 子进程、耗尽内存与句柄；这是当初在「取消 6 条」时接受的，不是漏掉的护栏。
+ */
 const MAX_AI_KEPT = 20;
 const KEEP_BYTES = 200_000;
 
@@ -356,24 +361,19 @@ export class Terminals {
     let sink: { onData: (d: string) => void; onExit: (code: number) => void } | null = null;
     const early: string[] = [];
     let earlyExit: number | null = null;
-    let res: TermProc | { error: string };
-    try {
-      res = await elevate(
-        { file: picked.file, args: picked.args, cwd, cols, rows, env: shellEnv() },
-        {
-          onData: (d) => {
-            if (sink) sink.onData(d);
-            else early.push(d);
-          },
-          onExit: (code) => {
-            if (sink) sink.onExit(code);
-            else earlyExit = code;
-          },
+    const res = await elevate(
+      { file: picked.file, args: picked.args, cwd, cols, rows, env: shellEnv() },
+      {
+        onData: (d) => {
+          if (sink) sink.onData(d);
+          else early.push(d);
         },
-      );
-    } finally {
-      // nothing to release: the UAC wait no longer counts against a cap
-    }
+        onExit: (code) => {
+          if (sink) sink.onExit(code);
+          else earlyExit = code;
+        },
+      },
+    );
     if ("error" in res) return { error: res.error, errCode: "term_admin_failed", errParams: { p1: res.error } };
     const reg = this.register(res, picked.label, cwd, true);
     sink = reg;
