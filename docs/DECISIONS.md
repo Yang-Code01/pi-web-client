@@ -10083,3 +10083,23 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价**：每个代码块 / 表格多一颗 hover 角标（触屏常显，给 `pre` 右侧留 34px 通道免得压字）；富文本 HTML 体积约为源码的 3–4 倍（长块另设上限，见 `codeClip` 注释）；消息头从一颗按钮变两颗。`chat.ts` 里删掉本地 `copyButton` 后净减 6 行，`size-budget` 顺手收紧到 2836。
 
 **验证**：`npx eslint`/`prettier --check`/`npm run typecheck`/`npm run size-budget` 全绿（`lint:prune` 因删掉的两处 suppression 掉了一条 `no-misused-promises` 与一条 `no-unnecessary-type-assertion`）；三层测试共 14（`web/tests/richcopy-unit.mjs`，进 CI 的 typecheck 链）+ 37（`web/tests/richcopy-browser.mjs`，esbuild + 真 Chromium，含 `navigator.clipboard` 缺失、execCommand 失败、超长块不上色三条边界）+ 28（`probes/rich-copy.mjs`，桩桥真点击、读两份载荷、触屏常显、消息头菜单、iframe 白底截图）。回归：`probes/sel-ask-chip.mjs` 全过（选区胶囊没被新角标带坏）。`probes/skill-block.mjs` 在本机跑不了（要独占 7864/7865 端口与壳握手），它断言的那条路径 —— 消息头主按钮调 `navigator.clipboard.writeText` —— 由 `writePlain()` 原样保住，并在浏览器单测里单独断言。
+
+## D501 界面的「mac 风格」从口头约定变成可判定的规范 + 机器守卫（用户「没有明确资料或者限制，导致 AI 会随意发挥……有没有办法规定默认风格」）
+
+**问题**：项目一直说自己是 Mac 风格，但仓库里只有 `theme-tokens.css`（颜色 / 字体 / 缓动）与 `mac-base.css`（玻璃 / 阴影 / 壁纸）两套**变量**，没有任何一份文档回答「什么场景用哪一套」。答案散在 `DECISIONS.md` 的 474 条里（D342 材质、D350 两层框、D353 主题、D394 图标、D417 选区、D453/455/456 选中态），1 万多行，人和 AI 都不会主动去翻。于是每次开发都重新发明一次：盘点出 **995 处随手写的圆角（7px / 5px / 9px 混杂）、181 处自拼阴影、471 处脱离 token 的硬编码色值、412 处半像素字号**。它们不是谁有意做错，是「没有标准答案，那就写个看着顺眼的数」。
+
+**决定**：三层，缺一层都不成立。
+
+1. **`docs/UI-STYLE.md` 是唯一真源**。它不复述 token 有哪些（代码里有），只回答**选哪个**：材质决策树（浮层→玻璃、内容→实心、输入→凹陷）、八档圆角、七档字号、三档字重、4 的倍数间距、两种描边宽度、四档阴影、两条缓动三条时长、强调色只能实底的三处、图标规格，以及**可直接抄的七段控件配方**与一张反例对照表。风格基调是「固化现有做法」——把已经好看的那些（18px 胶囊输入、玻璃浮层、线性图标、强调色实底选中态）定成标准答案，只把「随手值」收进刻度。
+2. **`AGENTS.md` 里一节硬红线**，八条可判定句 + 已踩坑的 D 编号索引。AI 每次会话都读 AGENTS.md，这是唯一进得了上下文的入口。
+3. **`web/tests/ui-style-unit.mjs` 守卫**（挂在 `web` 的 typecheck 链）。分两类：
+   - **结构规则零容忍**：色值只许出现在两个 token 文件（自定义属性算局部 token，豁免）；`var(--mac-glass)` / `-strong` 当底色必须配 `backdrop-filter`（按选择器合并状态块判，`.x` 与 `.x:hover` 不会互相误伤）；不许自写 `cubic-bezier`；CSS `content:` 里不许 emoji。
+   - **刻度规则走棘轮**：圆角 / 字号 / 阴影 / 过渡时长越档计数，登记在 `web/ui-style-budget.json`，只许变少（`--tighten` 收紧），`--list` 逐条给行号与原文。
+
+**同一次 PR 把存量清到 0**（这是「守卫能不带基线跑」的前提）：圆角 240 处收敛到八档（7→8、5→6、9→10、14/16→12、20→18、1→0）；阴影 84 处换成四档（新增 `--mac-shadow-control` 控件微阴影：0.5px/1px 那一层，原先没有档位只能自拼）；裸色值 271 处按语义落到 token —— 遮罩统一 `--mac-scrim` / 新增 `--mac-scrim-strong`、mask 墨色新增 `--mask-ink`（20 处 `mask-image` 里的 `#000`）、预览纸面新增 `--media-paper`/`--media-ink`/`--media-surface`、交通灯新增 `--mac-traffic-{close,min,max}`、提示气泡 `--tooltip-back`；字号 495 处落到七档（新增 14px 档作为正文基准，`10.5→11`、`11.5→12`、`12.5→13`、`9→10`、`16→15`、`18/19/20→17`）；过渡时长 71 处落到三档（新增 `--dur-spring` 250ms 给按下回弹，`animation` 时长不查——循环动画有自己的节奏）。`sheet.css` 整份豁免：它是被展示的 Excel 表格（单元格底色、网格线），是「数据长什么样」不是界面材质。
+
+**为什么不用「一次性大 PR = 一次性大风险」的常规做法**：用户明确选了「一次性清干净」，而这次改动恰好可以机械 + 可逆 —— 每一条替换都是「同语义、更靠近刻度的邻居值」，最大的观感变化是 1px 圆角与 0.5px 字号，且三套主题的对比度守卫（`theme-unit`）与既有探针都能兜底。真正的风险是**误伤**（第一版 codemod 从 `-webkit-mask-image` 中间切进去，把 `styles.css` 9 行写坏、行号错位，只能整份回滚重放），所以最终把所有替换收进一个可重放的脚本，每处替换带 `assert count`，而不是 sed 一把梭。
+
+**代价 / 可改**：①圆角收敛后，`7px → 8px`（81 处）、`9px → 10px`（31 处，分段控件槽）、`5px → 6px`（40 处）会有 1px 的可见差异；`14/16px → 12px` 让部分卡片/气泡内层更紧。②半像素字号消失后，一些角落的文字行宽变化 ±4%，长标题可能多换一行。③新增 9 个 token（`--mac-shadow-control`、`--mac-scrim-strong`、`--mask-ink`、`--media-*`、`--tooltip-back`、`--mac-traffic-*`、`--dur-spring`），token 表面变宽，但每一档都有明确语义，不是为了某处临时调的。④守卫对 `animation` 时长、`em`/`rem` 字号、自定义属性里的色值不设限——它们本来就该跟着别的东西走。
+
+**验证**：`npm --prefix web run typecheck` 全绿（含新守卫）；`npm run build:web` 通过；守卫反证过三次：塞 `content: "🔥"` 报 emoji、塞 `border-radius: 7px` 报越档、塞 `box-shadow: 0 8px 24px rgba(0,0,0,.4)` 报自拼（每次跑完都还原）。基线已收紧到全 0（`node web/tests/ui-style-unit.mjs --tighten`）。

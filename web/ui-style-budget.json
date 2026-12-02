@@ -1,0 +1,13 @@
+{
+  "note": "UI 风格存量基线：只许变少。清理后跑 `node web/tests/ui-style-unit.mjs --tighten` 收紧。规则见 docs/UI-STYLE.md。",
+  "counts": {
+    "bare-color": 0,
+    "glass-no-blur": 0,
+    "raw-ease": 0,
+    "radius": 0,
+    "font-half": 0,
+    "font-size": 0,
+    "shadow": 0,
+    "duration": 0
+  }
+}

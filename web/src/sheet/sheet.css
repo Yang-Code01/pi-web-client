@@ -16,10 +16,10 @@
   min-height: 0;
   overflow: hidden;
   border: 1px solid #d8dde4;
-  border-radius: 14px;
+  border-radius: 12px;
   background: #fff;
   color: #1f2430;
-  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--mac-shadow-window);
   animation: sd-pop 140ms ease-out;
   user-select: none;
 }
@@ -100,7 +100,7 @@
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: #6b7686;
   font-size: 13px;
@@ -129,7 +129,7 @@
 .sd-tab {
   border: 0;
   padding: 5px 10px;
-  border-radius: 7px 7px 0 0;
+  border-radius: 8px 8px 0 0;
   background: transparent;
   font: 12.5px/1 var(--sans);
   color: #6b7686;
@@ -142,7 +142,7 @@
 .sd-tab.on {
   background: #fff;
   color: #1f2430;
-  box-shadow: inset 0 -2px 0 #4b7ea8;
+  box-shadow: var(--mac-shadow-control);
 }
 .sd-pane {
   flex: 1 1 auto;
@@ -167,7 +167,7 @@
 .sd-viewtab {
   border: 0;
   padding: 5px 10px;
-  border-radius: 7px 7px 0 0;
+  border-radius: 8px 8px 0 0;
   background: transparent;
   font: 12.5px/1 var(--sans);
   color: #6b7686;
@@ -180,7 +180,7 @@
 .sd-viewtab.on {
   background: #fff;
   color: #1f2430;
-  box-shadow: inset 0 -2px 0 #4b7ea8;
+  box-shadow: var(--mac-shadow-control);
 }
 .sd-panes {
   --sd-split: 50%;
@@ -390,7 +390,7 @@
 .sd-tier {
   flex: none;
   color: #6b7686;
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .sd-tier[data-tier="light"] {
@@ -446,7 +446,7 @@
   height: 7px;
   border-right: 2px solid #a9b3c1;
   border-bottom: 2px solid #a9b3c1;
-  border-radius: 0 0 3px 0;
+  border-radius: 0 0 4px 0;
 }
 .sd-resize:hover::after,
 .sd-resize.dragging::after {
@@ -461,7 +461,7 @@
   padding: 18px;
   text-align: center;
   color: #6b7686;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.6;
   background: rgba(255, 255, 255, 0.88);
   pointer-events: none;
@@ -482,7 +482,7 @@
   padding: 7px 22px 7px 10px;
   border-top: 1px solid #e8ebef;
   background: #fbfcfd;
-  border-radius: 0 0 13px 13px;
+  border-radius: 0 0 12px 12px;
 }
 .sd-meta {
   flex: none;
@@ -520,7 +520,7 @@
   height: 20px;
   padding: 0;
   border: 1px solid #dfe4ea;
-  border-radius: 5px;
+  border-radius: 6px;
   background: #fff;
   color: #3d4757;
   font: 13px/1 var(--sans);
@@ -534,7 +534,7 @@
   height: 20px;
   padding: 0 4px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: #5b6472;
   font: 11.5px/1.4 var(--sans);
@@ -595,7 +595,7 @@
   bottom: 0;
   height: 2px;
   background: #0f766e;
-  border-radius: 2px 2px 0 0;
+  border-radius: 4px 4px 0 0;
 }
 .sd-rb-acts {
   margin-left: auto;
@@ -681,7 +681,7 @@
   border-radius: 4px;
   background: #fff;
   color: #313843;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1;
   max-width: 108px;
   white-space: nowrap;
@@ -725,7 +725,7 @@
 
 .sd-rb-caret {
   color: #98a1b0;
-  font-size: 9px;
+  font-size: 10px;
 }
 .sd-rb-fc {
   color: #c00000;
@@ -842,7 +842,7 @@
   height: 26px;
   padding: 0 10px;
   border: 1px solid #dfe4ea;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #fff;
   color: #3d4757;
   font: 12px/1 var(--sans);
@@ -925,9 +925,9 @@
   gap: 14px;
   padding: 5px 9px;
   border: 1px solid #e3e7ec;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #fff;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .sd-block-name {
@@ -940,7 +940,7 @@
 .sd-block-size {
   flex: none;
   color: #8a94a3;
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -988,7 +988,7 @@
   align-items: center;
   justify-content: center;
   color: #4a4a4a;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   border-right: 1px solid #dbdbdb;
   box-sizing: border-box;
@@ -1025,7 +1025,7 @@
   justify-content: center;
   box-sizing: border-box;
   color: #4a4a4a;
-  font-size: 11.5px;
+  font-size: 12px;
   border-bottom: 1px solid #dbdbdb;
 }
 .sd-rowno.sel {
@@ -1053,9 +1053,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
+  border-radius: 4px;
   color: #5b6472;
-  font-size: 9px;
+  font-size: 10px;
   cursor: pointer;
   z-index: 2;
 }
@@ -1074,7 +1074,7 @@
   align-items: center;
   justify-content: center;
   color: #5b6472;
-  font-size: 9px;
+  font-size: 10px;
   background: #eef1f5;
   border-left: 1px solid #d9dee5;
   cursor: pointer;
@@ -1094,14 +1094,14 @@
   border: 1px solid #d9dee5;
   border-radius: 8px;
   background: #fff;
-  box-shadow: 0 10px 28px rgb(20 30 40 / 18%);
+  box-shadow: var(--mac-shadow-window);
 }
 .sd-list-i {
   display: block;
   width: 100%;
   padding: 5px 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: none;
   color: #1f2430;
   font: 12px/1.5 var(--sans);
@@ -1227,7 +1227,7 @@
   left: 0;
   top: 1px;
   bottom: 1px;
-  border-radius: 1px;
+  border-radius: 0px;
   opacity: 0.5;
   pointer-events: none;
 }
@@ -1286,10 +1286,10 @@
   border: 1px solid transparent;
   background: none;
   color: #6b7280;
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
 }
 .sd-rb-caret-b:hover {
@@ -1305,7 +1305,7 @@
   background: #fff;
   border: 1px solid #d8dde5;
   border-radius: 6px;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+  box-shadow: var(--mac-shadow-window);
   padding: 4px;
 }
 .sd-rb-mg + .sd-rb-mg {
@@ -1339,7 +1339,7 @@
 .sd-rb-swatch {
   width: 12px;
   height: 12px;
-  border-radius: 2px;
+  border-radius: 4px;
   border: 1px solid #cbd5e1;
   flex: none;
 }
@@ -1488,7 +1488,7 @@
   right: 6px;
   bottom: 0;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--sd-tab-color, transparent);
   pointer-events: none;
 }
@@ -1505,7 +1505,7 @@
   flex: none;
   margin-left: auto;
   color: #8a94a3;
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .sd-wshint[hidden] {
@@ -1515,7 +1515,7 @@
   flex: none;
   margin-left: 8px;
   color: #9a6b00;
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .sd-cfhint[hidden] {

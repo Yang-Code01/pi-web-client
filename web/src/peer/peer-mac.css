@@ -40,7 +40,7 @@ html[data-ui="mac"] .rail button {
   transition:
     background var(--dur-1) var(--mac-ease),
     color var(--dur-1) var(--mac-ease),
-    scale 240ms var(--mac-spring);
+    scale var(--dur-spring) var(--mac-spring);
 }
 html[data-ui="mac"] .rail button:hover {
   background: var(--mac-fill-2);
@@ -73,7 +73,7 @@ html[data-ui="mac"] :is(.row, .trow) {
   border-radius: 10px;
   transition:
     background var(--dur-1) var(--mac-ease),
-    scale 260ms var(--mac-spring);
+    scale var(--dur-spring) var(--mac-spring);
 }
 html[data-ui="mac"] :is(.row, .trow, .fwd-row, .pin-row, .group-row):hover {
   background: var(--mac-fill);
@@ -87,7 +87,7 @@ html[data-ui="mac"] :is(.row, .trow).on:hover {
 }
 html[data-ui="mac"] .pill {
   background: var(--mac-fill-2);
-  border-radius: 5px;
+  border-radius: 6px;
 }
 html[data-ui="mac"] .avwrap .unread {
   box-shadow: 0 0 0 2px var(--mac-glass-solid);
@@ -158,11 +158,11 @@ html[data-ui="mac"] .msg.mine .bub :is(.quote, .quote .ex) {
   opacity: 0.9;
 }
 html[data-ui="mac"] .msg.mine .bub .quote {
-  background: rgb(255 255 255 / 18%);
+  background: color-mix(in srgb, var(--accent-ink) 18%, transparent);
   border-left-color: currentColor;
 }
 html[data-ui="mac"] .msg.mine .bub :is(code, pre) {
-  background: rgb(255 255 255 / 20%);
+  background: color-mix(in srgb, var(--accent-ink) 20%, transparent);
   color: inherit;
 }
 html[data-ui="mac"] .msg.mine .bub blockquote {
@@ -200,7 +200,7 @@ html[data-ui="mac"] .toggle {
 /* ---------------------------------------------------------------- 输入区：浮在底部的玻璃胶囊 */
 html[data-ui="mac"] .box {
   border: 0.5px solid var(--mac-glass-line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--mac-glass-strong);
   -webkit-backdrop-filter: var(--mac-blur-strong);
   backdrop-filter: var(--mac-blur-strong);
@@ -230,12 +230,11 @@ html[data-ui="mac"] :is(.btn, .send) {
   background: var(--mac-control);
   color: var(--text);
   box-shadow:
-    0 0.5px 1.5px rgba(0, 0, 0, 0.12),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    var(--mac-shadow-control);
   font-weight: 500;
   transition:
     filter var(--dur-1) var(--mac-ease),
-    scale 260ms var(--mac-spring);
+    scale var(--dur-spring) var(--mac-spring);
 }
 html[data-ui="mac"] :is(.btn, .send):hover:not(:disabled) {
   filter: brightness(1.04);
@@ -262,7 +261,7 @@ html[data-ui="mac"] .icon-btn {
   transition:
     background var(--dur-1) var(--mac-ease),
     color var(--dur-1) var(--mac-ease),
-    scale 240ms var(--mac-spring);
+    scale var(--dur-spring) var(--mac-spring);
 }
 html[data-ui="mac"] .icon-btn:hover {
   background: var(--mac-fill-2);
@@ -284,9 +283,9 @@ html[data-ui="mac"] .sw::after {
   width: 16px;
   height: 16px;
   background: var(--mac-knob);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--mac-shadow-control);
   transition:
-    transform 320ms var(--mac-spring),
+    transform var(--dur-2) var(--mac-spring),
     background var(--dur-1) var(--mac-ease);
 }
 html[data-ui="mac"] .sw.on {
@@ -362,11 +361,11 @@ html[data-ui="mac"] :is(.modal, .pbox, .emoji-panel) {
   box-shadow: var(--mac-shadow-window);
 }
 html[data-ui="mac"] :is(.modal, .pbox) {
-  border-radius: 14px;
+  border-radius: 12px;
   animation: mac-window-in 460ms var(--mac-spring) backwards;
 }
 html[data-ui="mac"] .emoji-panel {
-  border-radius: 14px;
+  border-radius: 12px;
   animation: mac-menu-in 260ms var(--mac-spring) backwards;
   transform-origin: 0 100%;
 }
@@ -407,7 +406,7 @@ html[data-ui="mac"] .toast {
   box-shadow: var(--mac-shadow-menu);
   transition:
     opacity var(--dur-2) var(--mac-ease),
-    transform 420ms var(--mac-spring);
+    transform var(--dur-2) var(--mac-spring);
 }
 
 /* 窄屏底部导航：iOS 的 tab bar */

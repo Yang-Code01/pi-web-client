@@ -41,9 +41,9 @@
   height: calc(var(--vh1) * 88);
   max-height: none;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 0;
-  box-shadow: 0 42px 120px -30px #000;
+  box-shadow: var(--mac-shadow-window);
 }
 
 /* 头部压成一行：小标题 + 一句统计 + 右侧按钮。高约 50px，把纵向留给正文。 */
@@ -119,7 +119,7 @@
   padding: 0 9px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--text);
   font: 12px/1 var(--sans);
 }
@@ -264,7 +264,7 @@
   width: 100%;
   height: 30px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--dim);
@@ -291,7 +291,7 @@
   top: 6px;
   bottom: 6px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--accent);
 }
 .nc-nav-glyph {
@@ -403,7 +403,7 @@
   height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--faint);
   font: 11px/1 var(--sans);
@@ -430,7 +430,7 @@
   width: 100%;
   height: 28px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--text);
@@ -453,7 +453,7 @@
   min-width: 0;
   overflow: hidden;
   padding: 2px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--panel);
   border: 1px solid var(--line-soft);
 }
@@ -470,7 +470,7 @@
   justify-content: center;
   gap: 3px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dim);
   font: 10.5px/1 inherit;
@@ -511,7 +511,7 @@
   gap: 6px;
   margin: 6px 8px 0;
   padding: 7px 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--warn-dim);
   background: var(--warn-bg);
   align-self: start;
@@ -521,7 +521,7 @@
 }
 .nc-banner-text {
   flex: 1;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--warn);
 }
@@ -561,7 +561,7 @@
   display: grid;
   gap: 4px;
   padding: 9px 10px 10px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -584,7 +584,7 @@
   top: 9px;
   bottom: 9px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--accent);
 }
 .nc-row:focus-visible {
@@ -600,7 +600,7 @@
 .nc-row-title {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 550;
   line-height: 1.4;
   color: var(--text);
@@ -617,7 +617,7 @@
   place-items: center;
   border-radius: 999px;
   border: 1px solid;
-  font-size: 9px;
+  font-size: 10px;
 }
 .nc-dot.pending {
   color: var(--warn);
@@ -682,7 +682,7 @@
   height: 20px;
   display: grid;
   place-items: center;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--panel-2);
   color: var(--dim);
@@ -785,7 +785,7 @@
   font-size: 13px;
 }
 .nc-empty-hint {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* 正文排版：标题一行、工具栏吸顶、下面是可以一直往下写的一整篇。 */
@@ -796,7 +796,7 @@
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 21px;
+  font-size: 17px;
   line-height: 1.34;
   font-weight: 650;
   letter-spacing: -0.012em;
@@ -815,7 +815,7 @@
   padding: 2px 26px 40px;
   outline: none;
   word-break: break-word;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.75;
   color: var(--text);
   min-height: 240px;
@@ -839,11 +839,11 @@
   letter-spacing: -0.01em;
 }
 .nc-body h1 {
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 650;
 }
 .nc-body h2 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 .nc-body h3 {
@@ -894,7 +894,7 @@
   background: var(--warn-bg);
   color: var(--warn);
   padding: 0 2px;
-  border-radius: 2px;
+  border-radius: 4px;
 }
 .nc-body a {
   color: var(--accent);
@@ -905,7 +905,7 @@
   width: 100%;
   border-collapse: collapse;
   margin: 0 0 12px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .nc-body th,
 .nc-body td {
@@ -926,10 +926,10 @@
   flex-wrap: nowrap;
   margin: 4px 26px 10px;
   padding: 4px 5px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel-2);
-  box-shadow: 0 8px 22px -18px #000;
+  box-shadow: var(--mac-shadow-panel);
 }
 /* 同上：display:flex 会盖掉 [hidden]，空态时工具栏不能还摆在那儿。 */
 .tb[hidden] {
@@ -983,10 +983,10 @@
   display: grid;
   gap: 4px;
   padding: 6px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel-2);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--mac-shadow-window);
 }
 .tb-size {
   padding: 4px 10px;
@@ -1004,13 +1004,13 @@
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--sunken);
 }
 .tb-tab {
   flex: 1;
   padding: 4px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 0;
   background: transparent;
   color: var(--faint);
@@ -1029,7 +1029,7 @@
 .tb-swatch {
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid var(--line-strong);
   cursor: pointer;
   padding: 0;
@@ -1060,7 +1060,7 @@
   }
   .nc-title {
     padding: 16px 16px 4px;
-    font-size: 19px;
+    font-size: 17px;
   }
   .tb {
     margin: 4px 16px 8px;
@@ -1152,7 +1152,7 @@
   place-items: center;
   border-radius: 4px;
   border: 0;
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--mac-scrim-strong);
   color: var(--text);
   font-size: 10px;
   cursor: pointer;
@@ -1286,7 +1286,7 @@
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--panel-2);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--mac-shadow-window);
 }
 .note-handoff button {
   display: grid;
@@ -1321,7 +1321,7 @@
   z-index: 82;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--mac-scrim-strong);
   backdrop-filter: blur(2px);
 }
 .peer-pick-panel {
@@ -1333,7 +1333,7 @@
   border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--panel);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--mac-shadow-window);
 }
 .peer-pick-head {
   display: flex;
@@ -1350,7 +1350,7 @@
 .peer-pick-search {
   margin: 8px 12px;
   padding: 7px 9px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--panel-2);
   color: var(--text);
@@ -1375,7 +1375,7 @@
   gap: 8px;
   padding: 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -1414,7 +1414,7 @@
   flex: none;
 }
 .pp-last {
-  color: var(--accent, #7dd3fc);
+  color: var(--accent);
   font-size: 10px;
   padding: 1px 5px;
   border-radius: 999px;

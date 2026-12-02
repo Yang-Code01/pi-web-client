@@ -47,7 +47,7 @@
 .cx-card {
   min-width: 0;
   border: 1px solid var(--line-soft);
-  border-radius: 11px;
+  border-radius: 12px;
   background: var(--panel);
   padding: 9px 11px 10px;
   overflow: hidden;
@@ -93,7 +93,7 @@
 }
 .cx-note {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
   margin-top: 5px;
 }
@@ -123,7 +123,7 @@
 }
 .cx-kpi-k {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -146,7 +146,7 @@
 .cx-ledger-label {
   flex: 0 0 68px;
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .cx-ledger-total {
@@ -167,12 +167,12 @@
   gap: 4px;
   min-width: 0;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dim);
   padding: 2px 5px;
   font-family: var(--sans);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.4;
   cursor: default;
 }
@@ -215,7 +215,7 @@ button.cx-chip:hover {
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 2px;
+  border-radius: 4px;
   flex: none;
   background: var(--line-lit);
 }
@@ -251,7 +251,7 @@ button.cx-chip:hover {
 }
 .cx-meter-k {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cx-meter-v {
   color: var(--text);
@@ -266,7 +266,7 @@ button.cx-chip:hover {
   gap: 8px;
   margin-top: 7px;
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cx-meter-pct {
   color: var(--accent);
@@ -305,7 +305,7 @@ button.cx-chip:hover {
 }
 .cx-donut-center span {
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 .cx-legend {
@@ -329,7 +329,7 @@ button.cx-chip:hover {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .cx-legend-main {
   display: flex;
@@ -360,7 +360,7 @@ button.cx-chip:hover {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: 4px;
 }
 
 .cx-timeline {
@@ -401,7 +401,7 @@ button.cx-chip:hover {
 }
 .cx-current-num span {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cx-current-pct {
   flex: none;
@@ -419,7 +419,7 @@ button.cx-chip:hover {
   display: flex;
   height: 12px;
   margin: 8px 0 9px;
-  border-radius: 5px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--line-soft);
 }
@@ -504,12 +504,12 @@ button.cx-chip:hover {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--faint);
 }
 .cx-browser-title {
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -537,7 +537,7 @@ button.cx-chip:hover {
 .cx-acc-item {
   min-width: 0;
   border: 1px solid var(--line-soft);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--panel-2);
   overflow: hidden;
 }
@@ -553,7 +553,7 @@ button.cx-chip:hover {
   padding: 5px 8px;
   text-align: left;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .cx-acc-head:hover {
   background: var(--panel-3);
@@ -586,7 +586,7 @@ button.cx-chip:hover {
   flex: none;
   width: 10px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   text-align: center;
 }
 .cx-acc-body {
@@ -623,7 +623,7 @@ button.cx-chip:hover {
 .cx-item-sub {
   flex: none;
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
   white-space: nowrap;
 }
 .cx-item-preview {
@@ -692,7 +692,7 @@ button.cx-chip:hover {
   display: flex;
   align-items: flex-end;
   border: 0;
-  border-radius: 2px;
+  border-radius: 4px;
   background: transparent;
   padding: 0;
   cursor: pointer;
@@ -702,7 +702,7 @@ button.cx-chip:hover {
   flex-direction: column-reverse;
   width: 100%;
   min-height: 2px;
-  border-radius: 2px 2px 0 0;
+  border-radius: 4px 4px 0 0;
   overflow: hidden;
 }
 .cx-bar-seg {
@@ -747,7 +747,7 @@ button.cx-chip:hover {
   justify-content: space-between;
   gap: 8px;
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .cx-detail-time {
   color: var(--faint);
@@ -768,7 +768,7 @@ button.cx-chip:hover {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cx-brief-k {
   flex: 0 0 34px;
@@ -861,7 +861,7 @@ button.cx-chip:hover {
   flex: none;
   height: 22px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--faint);
   padding: 0 6px;
@@ -915,7 +915,7 @@ button.cx-chip:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
 }
 .cx-file-delta {
   flex: none;
@@ -959,7 +959,7 @@ button.cx-chip:hover {
 }
 .cx-rail-title {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   padding-bottom: 3px;
 }
 .cx-rail-row {
@@ -967,7 +967,7 @@ button.cx-chip:hover {
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 1.5px 0;
 }
 .cx-rail-name {
@@ -1021,7 +1021,7 @@ button.cx-chip:hover {
   white-space: nowrap;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .cx-cmd-dur {
   flex: none;
@@ -1095,7 +1095,7 @@ button.cx-chip:hover {
 }
 .cx-skill-note {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
   min-width: 0;
   display: -webkit-box;
@@ -1114,7 +1114,7 @@ button.cx-chip:hover {
   margin: 0;
   border: 0;
   border-bottom: 1px dashed var(--line-soft);
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1142,7 +1142,7 @@ button.cx-chip:hover {
 .cx-skill-desc {
   min-width: 0;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.55;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1170,7 +1170,7 @@ button.cx-chip:hover {
 /* Markdown 正文（SKILL.md / rules / docs / project_context） */
 .cx-md {
   color: var(--text);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.6;
   word-break: break-word;
 }
@@ -1229,7 +1229,7 @@ button.cx-chip:hover {
   margin: 0 0 6px;
   padding: 5px 7px;
   border: 1px solid var(--line-soft);
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--panel-2);
   overflow: auto;
   font: 9.5px/1.5 var(--mono);
@@ -1388,7 +1388,7 @@ button.cx-item:hover {
   flex: none;
   width: 9px;
   color: var(--faint);
-  font-size: 9px;
+  font-size: 10px;
   text-align: center;
 }
 .cx-item-detail {
@@ -1428,7 +1428,7 @@ button.cx-item:hover {
 }
 .cx-item-section {
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
   margin-top: 2px;
 }
 .cx-item-body {
@@ -1447,6 +1447,6 @@ button.cx-item:hover {
 }
 .cx-item-missing {
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 4px 0;
 }

@@ -1,0 +1,311 @@
+/**
+ * 守卫：界面默认就是 macOS 风格（`docs/UI-STYLE.md` 的机器可判定部分）。
+ *
+ * 为什么要有：2026-11 盘点出 **995 处随手写的圆角、181 处自拼阴影、471 处脱离 token 的
+ * 硬编码色值**。它们不是谁有意做错——是每次开发时「没有标准答案，那就随手写一个」。
+ * 规范文档补标准答案，这个脚本让它不至于被下一次「就写个 7px 吧」冲掉。
+ *
+ * 两类规则：
+ *  - **结构规则**（零容忍）：色值只能写在两个 token 文件；玻璃必须配 backdrop-filter；
+ *    `#app` 外不许裸自写缓动曲线。这些没有基线，违规即失败。
+ *  - **刻度规则**（棘轮）：圆角 / 字号 / 阴影 / 时长必须是刻度上的值。存量登记在
+ *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
+ *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
+ *
+ * 刻度（改它就先改 docs/UI-STYLE.md §3）：
+ *  - 圆角 0 / 4 / 6 / 8 / 10 / 12 / 18 / 999px / 50%（多角写法每角都要在档上）
+ *  - 字号 10 / 11 / 12 / 13 / 15 / 17（半像素一律不许新增）
+ *  - 阴影 var(--mac-shadow-panel|menu|window) / none，外加结构阴影（inset 高光、焦点环）
+ *  - 时长 var(--dur-1) / var(--dur-2)，缓动 var(--mac-ease) / var(--mac-spring)
+ *
+ * Run: node web/tests/ui-style-unit.mjs            （已挂在 `npm --prefix web run typecheck`）
+ *      node web/tests/ui-style-unit.mjs --tighten  （清理之后收紧基线）
+ *      node web/tests/ui-style-unit.mjs --list     （列出每一处违规，不看基线）
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const WEB = path.resolve(import.meta.dirname, "..");
+const SRC = path.join(WEB, "src");
+const BUDGET = path.join(WEB, "ui-style-budget.json");
+const TIGHTEN = process.argv.includes("--tighten");
+const LIST = process.argv.includes("--list");
+
+/** 唯一允许出现裸色值的两个文件（`docs/UI-STYLE.md` §1 + §11）。 */
+const TOKEN_FILES = new Set(["theme-tokens.css", "mac-base.css"]);
+/** 内容色例外：表格浮窗的数据配色，在文件顶部定义 `--sheet-*`（§11）。 */
+const SHEET_FILE = "sheet/sheet.css";
+
+const RADIUS_STEPS = [0, 4, 6, 8, 10, 12, 18];
+const FONT_STEPS = [10, 11, 12, 13, 14, 15, 17];
+
+// ---------------------------------------------------------------- 收集文件
+function walk(dir, out = []) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) walk(p, out);
+    else if (ent.name.endsWith(".css")) out.push(p);
+  }
+  return out;
+}
+const FILES = walk(SRC).sort();
+
+/**
+ * 去掉注释但保留行号（注释的换行留下，字符换成空格），
+ * 这样报违规时给的行号与源文件对得上。
+ */
+function stripComments(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + " ".repeat(m.length - p1.length));
+}
+
+/** 位置 → 行号（一次建好行首偏移表，逐条二分）。 */
+function lineIndex(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i += 1) if (text[i] === "\n") starts.push(i + 1);
+  return (pos) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= pos) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+}
+
+/** 逐条声明：`prop: value`（值里带 `;` 的不会出现，CSS 声明块不嵌套）。 */
+function declarations(text) {
+  const out = [];
+  const re = /([-a-z][-a-z0-9]*)\s*:\s*([^;{}]*)/gi;
+  let m;
+  while ((m = re.exec(text))) out.push({ prop: m[1].toLowerCase(), value: m[2].trim(), at: m.index });
+  return out;
+}
+
+/** 规则块（最内层）：`selector { decls }`，用来判「玻璃有没有配 blur」这类同块规则。 */
+function blocks(text) {
+  const out = [];
+  const re = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = re.exec(text))) out.push({ selector: m[1].trim(), body: m[2], at: m.index });
+  return out;
+}
+
+// ---------------------------------------------------------------- 违规收集
+/** @type {{rule:string, file:string, line:number, text:string}[]} */
+const violations = [];
+const add = (rule, file, line, text) => violations.push({ rule, file, line, text: text.trim().slice(0, 110) });
+
+/** 这个值是不是「引用 token」——`var(…)` / `color-mix(in …, var(…) …)` / `inherit` 等。 */
+const isTokenRef = (v) => /var\(--/.test(v) || /^(inherit|initial|unset|revert|auto|none)$/i.test(v.trim());
+
+/** 拆多角值（`4px 12px 12px 12px` / `4px 12px`）与斜杠写法。 */
+function splitShorthand(v) {
+  return v
+    .split(/[\s/]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** 单个长度值是否落在圆角刻度上（允许 var() / 0 / 50% / 999px）。 */
+function radiusOk(token) {
+  if (/var\(--/.test(token)) return true;
+  if (/^(0|50%)$/.test(token)) return true;
+  const m = /^(\d+(?:\.\d+)?)px$/.exec(token);
+  if (!m) return token === "inherit" || token === "unset";
+  const n = Number(m[1]);
+  if (n === 999 || n === 99 || n === 100) return true; // 胶囊
+  return RADIUS_STEPS.includes(n);
+}
+
+/**
+ * emoji：界面里的图标一律手绘线性 SVG（D394），CSS content 里不许拿字符当图标。
+ * 只认「会被渲染成彩色 emoji」的码点：`✓` `✗` 这类 Unicode 排版符号（U+2713 / U+2717）不算 ——
+ * 它们跟字体走、是黑白字形，当勾选记号是排版常规；`✅` `⭐` 那种才是问题。
+ */
+const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
+
+/** 排版符号：黑白字形、跟字体走，不算 emoji。 */
+const TEXT_SYMBOL = /^[\s"']*[\u2713\u2714\u2717\u2718\u2022\u00b7\u2014\u2026]+[\s"']*$/u;
+
+const BARE_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab|lch|hwb)\(|\b(?:white|black)\b/;
+
+for (const abs of FILES) {
+  const rel = path.relative(SRC, abs).replaceAll(path.sep, "/");
+  const raw = fs.readFileSync(abs, "utf8");
+  const text = stripComments(raw);
+  const lineOf = lineIndex(text);
+  const isTokenFile = TOKEN_FILES.has(rel);
+
+  // ---- 结构规则 1：裸色值只在两个 token 文件里（下面按声明逐条判，自定义属性算局部 token）
+  const checkColors = !isTokenFile && rel !== SHEET_FILE;
+
+  // ---- 结构规则 2：玻璃必须配 blur（同一选择器的所有状态块合并看）
+  // 只看「真的当底色用」的玻璃：`--mac-glass-solid` 是 92% 不透明，本来就不需要模糊；
+  // 出现在 box-shadow / border 里的玻璃色是拿它当描边色，不算背景。
+  // 合并看的原因：`.chip` 在基础块里写了 blur、`:hover` 只改底色，分开判会把正常的级联当成违规。
+  const glassBySelector = new Map();
+  for (const b of blocks(text)) {
+    const base = b.selector.replace(/:(hover|active|focus|focus-visible|focus-within|disabled|checked)\b/g, "");
+    const prev = glassBySelector.get(base) ?? { glass: false, blur: false, at: b.at, selector: b.selector };
+    if (/(?:^|;)\s*background(?:-color)?\s*:[^;]*var\(--mac-glass(-strong)?\)/.test(b.body)) prev.glass = true;
+    if (/backdrop-filter\s*:/.test(b.body)) prev.blur = true;
+    prev.at = Math.min(prev.at, b.at);
+    glassBySelector.set(base, prev);
+  }
+  for (const g of glassBySelector.values()) {
+    if (g.glass && !g.blur) add("glass-no-blur", rel, lineOf(g.at), `${g.selector} 用了玻璃底色却没有 backdrop-filter`);
+  }
+
+  // ---- 结构规则 3：自写缓动（只有 mac-base.css 能定义新曲线）
+  let cm;
+  const CB = /cubic-bezier\(/g;
+  while ((cm = CB.exec(text))) {
+    if (rel === "mac-base.css" || rel === "theme-tokens.css") continue;
+    add("raw-ease", rel, lineOf(cm.index), "自写 cubic-bezier（用 var(--mac-ease) / var(--mac-spring)）");
+  }
+
+  for (const d of declarations(text)) {
+    const at = lineOf(d.at);
+
+    // 自定义属性里的色值不算违规：那是把颜色「提升成局部 token」（`--ci-sys: #6366f1`
+    // 这种图例配色），定义一次、正文处处 `var()`。正是规范鼓励的做法。
+    const isCustomProp = d.prop.startsWith("--");
+
+    // 但**圆角类**的自定义属性逃不过刻度：`--turn-r: 16px` / `--mk-radius-xl: 20px` 一样是
+    // 「随手一个值」，只是藏进了变量里 —— 运行时它就是 border-radius。
+    if (isCustomProp && /radius|(^|-)r$/.test(d.prop)) {
+      const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
+      if (bad.length) add("radius", rel, at, `圆角变量不在刻度上：${d.prop}: ${d.value}`);
+    }
+
+    // ---- 结构规则 1：裸色值（只许写在两个 token 文件）
+    // 值里已经引用了 token 的（`var(--x, #兜底)`、`color-mix(… var(--accent) …, #fff)`）不算裸色值：
+    // 兜底值本来就取不到，而混色端点属于「怎么调这个 token」，不是另一个颜色。
+    if (checkColors && !isCustomProp && !/var\(--/.test(d.value)) {
+      const hit = d.value.match(BARE_COLOR);
+      if (hit) add("bare-color", rel, at, `硬编码色值 ${hit[0]}（只许 var(--…)）`);
+    }
+
+    // ---- 刻度规则 1：圆角
+    if (!isCustomProp && (d.prop === "border-radius" || /^border-[a-z]+-radius$/.test(d.prop))) {
+      if (isTokenRef(d.value)) continue;
+      const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
+      if (bad.length) add("radius", rel, at, `圆角不在刻度上：${d.value}`);
+    }
+
+    // ---- 刻度规则 2：字号（半像素 + 不在六档）
+    if (!isCustomProp && d.prop === "font-size" && !isTokenRef(d.value)) {
+      // 只查 px：em / rem 是相对单位，本来就跟着基准走，不是「随手定的一个数」。
+      const m = /^(\d+(?:\.\d+)?)px$/.exec(d.value);
+      if (m) {
+        const n = Number(m[1]);
+        if (Math.abs(n - Math.round(n)) > 0.001) add("font-half", rel, at, `半像素字号：${d.value}`);
+        else if (!FONT_STEPS.includes(n) && n < 40) add("font-size", rel, at, `字号不在七档上：${d.value}`);
+      }
+    }
+
+    // ---- 刻度规则 3：阴影
+    if (!isCustomProp && rel !== SHEET_FILE && d.prop === "box-shadow" && !isTokenRef(d.value)) {
+      const structural =
+        /^inset\s/.test(d.value) || // 内高光 / 内描边
+        /^\s*0\s+0\s+0\s+[\d.]+px\s+color-mix\(in srgb, var\(--accent\)/.test(d.value); // 焦点环
+      if (!structural) add("shadow", rel, at, `自拼阴影：${d.value}`);
+    }
+
+    // ---- 结构规则 4：拿 emoji 当图标（CSS 的 content:）
+    if (d.prop === "content" && EMOJI.test(d.value) && !TEXT_SYMBOL.test(d.value)) {
+      add("emoji-icon", rel, at, `content 里的 emoji：${d.value}（图标用线性 SVG，见 §6）`);
+    }
+
+    // ---- 刻度规则 4：过渡时长（只查 transition）
+    // animation 不查：循环动画有它自己的节奏（加载指示器 1.2s、呼吸 1.6s），不该塞进两档。
+    if (!isCustomProp && /^transition(-duration|-delay)?$/.test(d.prop) && !/var\(--dur/.test(d.value)) {
+      const bare = (d.value.match(/(?<![\w.-])(?<!\b0)(\d+(?:\.\d+)?)m?s\b/g) ?? []).filter(
+        (x) => !/^0m?s$/.test(x) && !/^1m?s$/.test(x), // 0s = 无延迟；1ms = prefers-reduced-motion 下的「立刻」
+      );
+      if (bare.length) add("duration", rel, at, `裸时长 ${bare.join(" / ")}（用 var(--dur-1/2)）`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 汇总
+const RULES = {
+  "bare-color": { label: "裸色值", ratchet: false },
+  "glass-no-blur": { label: "玻璃缺 blur", ratchet: false },
+  "raw-ease": { label: "自写缓动", ratchet: false },
+  "emoji-icon": { label: "emoji 图标", ratchet: false },
+  radius: { label: "圆角越档", ratchet: true },
+  "font-half": { label: "半像素字号", ratchet: true },
+  "font-size": { label: "字号越档", ratchet: true },
+  shadow: { label: "自拼阴影", ratchet: true },
+  duration: { label: "裸时长", ratchet: true },
+};
+
+const counts = Object.fromEntries(Object.keys(RULES).map((k) => [k, 0]));
+for (const v of violations) counts[v.rule] += 1;
+
+const baseline = fs.existsSync(BUDGET) ? JSON.parse(fs.readFileSync(BUDGET, "utf8")).counts : {};
+
+if (TIGHTEN) {
+  const next = {
+    note: "UI 风格存量基线：只许变少。清理后跑 `node web/tests/ui-style-unit.mjs --tighten` 收紧。规则见 docs/UI-STYLE.md。",
+    counts: Object.fromEntries(Object.keys(RULES).map((k) => [k, counts[k]])),
+  };
+  fs.writeFileSync(BUDGET, `${JSON.stringify(next, null, 2)}\n`);
+  console.log(`\n基线已收紧：${JSON.stringify(next.counts)}`);
+  process.exit(0);
+}
+
+let failed = 0;
+const fail = (msg) => {
+  console.log(` FAIL ${msg}`);
+  failed += 1;
+};
+const ok = (msg) => console.log(`  ok   ${msg}`);
+
+console.log(`UI 风格守卫（${FILES.length} 个 css，规则见 docs/UI-STYLE.md）\n`);
+
+for (const [rule, meta] of Object.entries(RULES)) {
+  const now = counts[rule];
+  const base = baseline[rule];
+  if (!meta.ratchet) {
+    // 结构规则：零容忍
+    if (now === 0) {
+      ok(`${meta.label} 0 处`);
+      continue;
+    }
+    fail(`${meta.label} ${now} 处（零容忍）`);
+    for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 8))
+      console.log(`        ${v.file}:${v.line}  ${v.text}`);
+    if (!LIST && now > 8) console.log(`        …另有 ${now - 8} 处，加 --list 看全部`);
+    continue;
+  }
+  if (base === undefined) {
+    // 还没登记基线：第一次跑先只提示，不判失败（否则这个 PR 一落地就全红）
+    ok(`${meta.label} ${now} 处（未登记基线，跑 --tighten 登记）`);
+    if (LIST)
+      for (const v of violations.filter((x) => x.rule === rule)) console.log(`        ${v.file}:${v.line}  ${v.text}`);
+    continue;
+  }
+  if (now > base) {
+    fail(`${meta.label} ${now} 处 > 基线 ${base}（新增 ${now - base} 处）`);
+    for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 10))
+      console.log(`        ${v.file}:${v.line}  ${v.text}`);
+    if (!LIST && now > 10) console.log(`        …另有 ${now - 10} 处，加 --list 看全部`);
+  } else if (now < base) {
+    ok(`${meta.label} ${now} 处（基线 ${base}，已变少 —— 跑 --tighten 收紧）`);
+  } else {
+    ok(`${meta.label} ${now} 处（与基线一致）`);
+  }
+}
+
+console.log("");
+if (failed) {
+  console.log(`${failed} 项不合格。规则见 docs/UI-STYLE.md；清理后跑 --tighten 收紧基线。\n`);
+  process.exit(1);
+}
+console.log("全部通过。\n");

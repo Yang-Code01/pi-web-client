@@ -34,14 +34,14 @@
   bottom: 4px;
   width: 7px;
   height: 7px;
-  border-right: 2px solid var(--faint, #8a8a8e);
-  border-bottom: 2px solid var(--faint, #8a8a8e);
+  border-right: 2px solid var(--faint);
+  border-bottom: 2px solid var(--faint);
   border-radius: 0 0 4px 0;
 }
 .win-grip:hover::after,
 .win-grip.dragging::after,
 .win-grip:focus-visible::after {
-  border-color: var(--accent, #007aff);
+  border-color: var(--accent);
 }
 .win-grip[hidden] {
   display: none;
@@ -77,15 +77,15 @@
   width: 3px;
   height: 46px;
   border: 0;
-  border-radius: 2px;
-  background: var(--faint, #8a8a8e);
+  border-radius: 4px;
+  background: var(--faint);
   opacity: 0.45;
-  transition: opacity var(--dur-1, 140ms) var(--ease, ease);
+  transition: opacity var(--dur-1, var(--dur-1)) var(--ease, ease);
 }
 .win-grip-x:hover::after,
 .win-grip-x.dragging::after,
 .win-grip-x:focus-visible::after {
-  background: var(--accent, #007aff);
+  background: var(--accent);
   opacity: 1;
 }
 .win-grip-x:focus-visible {
