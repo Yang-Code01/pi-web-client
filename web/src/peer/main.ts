@@ -15,6 +15,7 @@ import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
+import { picKind, picRefs } from "./pics.ts";
 import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
@@ -2026,12 +2027,12 @@ async function addStickerBlob(name: string, blob: Blob): Promise<void> {
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
 }
 
-/** 聊天里的图 → 我的表情。 */
-async function addStickerFromEntry(e: Entry): Promise<void> {
+/** 聊天里的图 → 我的表情。`id` 是**取字节**用的那个 id：普通图片消息是消息 id，混合消息里的图片是 `fileId`。 */
+async function addStickerFromEntry(id: string, name: string): Promise<void> {
   try {
-    const res = await fetch(`/api/peer/file?id=${encodeURIComponent(e.id)}`);
+    const res = await fetch(`/api/peer/file?id=${encodeURIComponent(id)}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await addStickerBlob(e.file?.name ?? "sticker", await res.blob());
+    await addStickerBlob(name || "sticker", await res.blob());
     toast(tr("已添加到我的表情"));
   } catch (err) {
     toast((err as Error).message);
@@ -2282,17 +2283,18 @@ function forwardModal(entries: Entry[]): void {
 
 let viewerDestroy: (() => void) | null = null;
 
-/** 点聊天里的图：同一会话的所有图都能左右翻。 */
+/** 点聊天里的图：同一会话的所有图都能左右翻（图清单见 `pics.ts`）。 */
 function openViewer(e: Entry): void {
-  const pics = S.msgs.filter((m) => !m.recalled && picKind(m));
-  const items: ViewerItem[] = pics.map((m) => ({
-    url: `/api/peer/file?id=${encodeURIComponent(m.id)}`,
-    name: m.file?.name ?? "",
-    entryId: m.id,
+  const pics = picRefs(S.msgs);
+  const items: ViewerItem[] = pics.map((p) => ({
+    url: `/api/peer/file?id=${encodeURIComponent(p.id)}`,
+    name: p.file.name,
+    entryId: p.message.id,
+    fileId: p.id,
   }));
   const index = Math.max(
     0,
-    pics.findIndex((m) => m.id === e.id),
+    pics.findIndex((p) => p.id === e.id),
   );
   closeLayer();
   const t = threadOf(S.thread);
@@ -2304,7 +2306,7 @@ function openViewer(e: Entry): void {
       const m = S.msgs.find((x) => x.id === item.entryId);
       if (!m) return [];
       return [
-        { label: tr("添加到表情"), run: () => void addStickerFromEntry(m) },
+        { label: tr("添加到表情"), run: () => void addStickerFromEntry(item.fileId ?? m.id, item.name) },
         { label: tr("转发"), run: () => forwardModal([m]) },
         ...(t ? [{ label: tr("在聊天里定位"), run: () => locate(m.id) }] : []),
       ];
@@ -2852,7 +2854,12 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
   if (canForward(e)) items.push({ label: tr("转发"), icon: "forward", run: () => forwardModal([e]) });
   items.push({ label: tr("多选"), icon: "select", run: () => startPick(e) });
   items.push({ label: e.pinned ? tr("取消固定") : tr("固定"), icon: "pin", run: () => void pinMessage(e, !e.pinned) });
-  if (picKind(e)) items.push({ label: tr("添加到表情"), icon: "smile", run: () => void addStickerFromEntry(e) });
+  if (picKind(e))
+    items.push({
+      label: tr("添加到表情"),
+      icon: "smile",
+      run: () => void addStickerFromEntry(e.id, e.file?.name ?? ""),
+    });
   if (mine && e.state === "failed") items.push({ label: tr("重发"), icon: "retry", run: () => void resend(e) });
   // 编辑（D499）：自己发的、没撤回的都能改；文件卡改显示名、记录包改标题正文，都从这一颗进来。
   if (mine && !e.recalled) items.push({ label: tr("编辑"), icon: "pen", run: () => startEdit(e) });
@@ -3467,21 +3474,6 @@ async function recall(e: Entry, t: Thread): Promise<void> {
   } catch (err) {
     toast((err as Error).message);
   }
-}
-
-/**
- * 这条文件消息是不是图片：`"pic"` / `"gif"` / `null`（D305）。
- *
- * QQ 把图片、动图、表情做成三种元素（`PicMsgElem` / `GiphyMsgElem` / `FaceMsgElem`）；
- * 我们只有一种 `kind:"file"`，所以按 mime 分派 —— 分成三种 kind 会把回执、撤回、未读、
- * 折叠那一套全都要跟着分叉，不值当。
- */
-function picKind(e: Entry): "gif" | "pic" | null {
-  if (e.kind !== "file" || !e.file) return null;
-  const mime = (e.file.mime || "").toLowerCase();
-  if (mime === "image/gif" || /\.gif$/i.test(e.file.name)) return "gif";
-  if (mime.startsWith("image/") || /\.(png|jpe?g|webp|bmp|avif)$/i.test(e.file.name)) return "pic";
-  return null;
 }
 
 /**
