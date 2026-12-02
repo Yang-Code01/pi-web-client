@@ -147,10 +147,16 @@ test("轮到你领出必须出牌，两人不出后回到领出的人", () => {
   assert.equal(snap.lastPlay?.seat, 0);
   assert.equal(snap.turn, 1);
   assert.equal(snap.played.length, 1, "记牌器：打出去的牌都记在这一份里");
+  assert.equal(snap.trick.length, 1, "这一墩里我先出了一手");
+  assert.equal(snap.trick[0]?.seat, 0);
 
   snap = table.apply(B.node, { kind: "pass" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.trick.length, 1, "不要的人不占出牌区");
   snap = table.apply(C.node, { kind: "pass" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
   assert.equal(snap.lastPlay, null);
+  assert.equal(snap.trick.length, 0, "两家都不要，墩清空，桌面上的牌收掉");
+  const kinds = snap.events.map((e) => e.type);
+  assert.ok(kinds.includes("play") && kinds.includes("pass") && kinds.includes("call"), "动画要用的事件都在");
   assert.equal(snap.turn, 0, "两家都不出，回到领出的人");
 
   assert.throws(

@@ -73,7 +73,15 @@ export type TableEvent =
   | { type: "leave"; seat: Seat; at: number }
   | { type: "deal"; roundId: string; at: number }
   | { type: "landlord"; seat: Seat; grabs: number; at: number }
-  | { type: "bomb"; seat: Seat; at: number };
+  | { type: "bomb"; seat: Seat; at: number }
+  /** 叫 / 抢：页面靠它在座位上盖一个「叫地主」「不叫」的印章。 */
+  | { type: "call"; seat: Seat; stage: "call" | "rob"; yes: boolean; at: number }
+  /** 加倍 / 不加倍：同样只给页面画印章和放音效用。 */
+  | { type: "double"; seat: Seat; yes: boolean; at: number }
+  | { type: "reveal"; seat: Seat; at: number }
+  /** 谁出了哪手牌：三家各自的出牌区按它画。 */
+  | { type: "play"; seat: Seat; cards: number[]; at: number }
+  | { type: "pass"; seat: Seat; at: number };
 
 export interface RoundResult {
   roundId: string;
@@ -120,6 +128,8 @@ export interface TableSnapshot {
   reveals: number;
   /** 这一局已经打出去的牌（记牌器的权威来源：页面不自己推）。 */
   played: number[];
+  /** 这一墩里各家各出过哪手（墩重置就清空）：页面按它画三个出牌区。 */
+  trick: LastPlay[];
   lastPlay: LastPlay | null;
   passCount: number;
   result: RoundResult | null;
@@ -200,6 +210,8 @@ export class Table {
   private revealed: boolean[] = [false, false, false];
   /** 这一局打出去的牌（记牌器）。 */
   private played: number[] = [];
+  /** 这一墩里各家出的牌（两家不要、墩重置时清空）。 */
+  private trick: LastPlay[] = [];
   private bombs = 0;
   private rocket = false;
   private lastPlay: LastPlay | null = null;
@@ -401,6 +413,7 @@ export class Table {
     this.doubled = [false, false, false];
     this.revealed = [false, false, false];
     this.played = [];
+    this.trick = [];
     this.bombs = 0;
     this.rocket = false;
     this.lastPlay = null;
@@ -425,6 +438,7 @@ export class Table {
     if (!bid) throw new TableError("现在不是叫牌的时候", 400);
     if (this.turn !== seat) throw new TableError("还没轮到你", 400);
     if (bid.stage !== stage) throw new TableError(stage === "call" ? "现在是抢地主" : "现在是叫地主", 400);
+    this.events.push({ type: "call", seat, stage, yes, at: now });
     const me = this.seats[seat];
     if (me && !auto) {
       me.timeouts = 0;
@@ -490,6 +504,7 @@ export class Table {
       this.doubles++;
       this.doubled[seat] = true;
     }
+    this.events.push({ type: "double", seat, yes, at: now });
     if (!auto) this.clearAuto(seat);
     bid.pos++;
     if (bid.pos >= bid.order.length) {
@@ -527,6 +542,7 @@ export class Table {
     if (!this.hands[seat].length) throw new TableError("手里没有牌了", 400);
     this.revealed[seat] = true;
     this.reveals++;
+    this.events.push({ type: "reveal", seat, at: now });
     this.clearAuto(seat);
     this.rev++;
     this.log(`${seat + 1} 号位明牌（倍数 ${this.currentMultiplier()}）`);
@@ -550,6 +566,9 @@ export class Table {
     this.hands[seat] = left;
     this.played.push(...sorted);
     this.lastPlay = { seat, cards: sorted, combo };
+    this.trick = this.trick.filter((p) => p.seat !== seat);
+    this.trick.push({ seat, cards: sorted, combo });
+    this.events.push({ type: "play", seat, cards: [...sorted], at: now });
     this.passCount = 0;
     if (!auto) this.clearAuto(seat);
     if (combo.kind === "bomb") {
@@ -583,9 +602,11 @@ export class Table {
     if (!this.lastPlay || this.lastPlay.seat === seat) throw new TableError("轮到你领出，必须出牌", 400);
     const leader = this.lastPlay.seat;
     this.passCount++;
+    this.events.push({ type: "pass", seat, at: now });
     if (!auto) this.clearAuto(seat);
     if (this.passCount >= 2) {
       this.lastPlay = null;
+      this.trick = [];
       this.passCount = 0;
       this.turn = leader;
     } else {
@@ -633,6 +654,7 @@ export class Table {
     this.turn = null;
     this.deadlineAt = 0;
     this.bid = null;
+    this.trick = [];
     this.rev++;
     this.log(`第 ${this.roundSeq} 局结束：${landlordWin ? "地主" : "农民"}赢，倍数 ${score.multiplier}`);
     // 掉线/托管的人结算后自动释放座位（D489）。
@@ -701,6 +723,7 @@ export class Table {
     this.phase = "ended";
     this.turn = null;
     this.deadlineAt = 0;
+    this.bid = null;
     this.rev++;
     this.log("房主关桌了");
     void now;
@@ -857,6 +880,7 @@ export class Table {
       doubles: this.doubles,
       reveals: this.reveals,
       played: [...this.played],
+      trick: this.trick.map((p) => ({ seat: p.seat, cards: [...p.cards], combo: p.combo })),
       lastPlay: this.lastPlay
         ? { seat: this.lastPlay.seat, cards: [...this.lastPlay.cards], combo: this.lastPlay.combo }
         : null,
