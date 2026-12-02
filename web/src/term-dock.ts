@@ -336,8 +336,11 @@ export class TermDock {
    * 关掉看着一样。现在收起态在字后面挂三根小音柱（音乐 / 播客那个「正在播放」的记号）—— 柱子在动就
    * 说明 shell 还在跑，点一下就回来；关掉之后音柱消失，按钮回灰色。状态同时写进 `data-term-state`，
    * CSS 与探针都按它取。
+   *
+   * `paintChrome()` 会用 `setWideLabel()` 把按钮的子节点整个换掉（切会话 / 改语言 / 换壳都经过它），
+   * 所以那边重画之后必须再调一次这个方法，否则数量与 AI 徽标就没了。
    */
-  private paintTermButton(): void {
+  paintTermButton(): void {
     const btn = this.host.els.term;
     if (!btn) return;
     const n = this.termTabs.size;

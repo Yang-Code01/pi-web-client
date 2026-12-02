@@ -248,6 +248,15 @@ try {
   assert((await userCard.getAttribute("class")).includes("on"), "user card stays active after an AI tab arrives");
   assert(await dock.isVisible(), "dock stays open");
   assert((await termBtn.getAttribute("data-ai-running")) === "2", "count goes to 2");
+  // #854：切会话 / 改语言 / 拖窗口都会走 paintChrome()，它以前把按钮的字整个换掉，
+  // 计数与 AI 徽标一起没了。窗口 resize 是最容易在探针里触发那一跳的路径。
+  const vp = page.viewportSize();
+  await page.setViewportSize({ width: (vp?.width ?? 1200) - 24, height: vp?.height ?? 800 });
+  await sleep(400);
+  assert((await termBtn.getAttribute("data-ai-running")) === "2", "paintChrome keeps the AI count");
+  assert((await termBtn.locator(".term-ai-count").count()) === 1, "paintChrome keeps the AI badge");
+  if (vp) await page.setViewportSize(vp);
+  await sleep(200);
   // AI 卡片带角标，并且单独成组（分组是 D501 定的）。
   assert((await dock.locator(".term-card-ai:visible").count()) === 2, "AI cards carry the AI badge");
   const aiGroup = dock.locator(".term-cards-group").nth(1);

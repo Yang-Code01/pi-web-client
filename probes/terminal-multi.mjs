@@ -179,6 +179,15 @@ ok(await page.locator(".term-prune").isHidden(), "没有已退出的终端时不
 ok(await addShell(), "＋ 再开一台");
 ok(await waitFor(async () => (await cardCount()) === 2), "两张卡片");
 ok(await page.locator(".term-cards").isVisible(), "卡片行露出来了");
+// #854：顶栏那颗「终端 2」会被 paintChrome() 重画（切会话 / 改语言 / 拖窗口都经过它）。
+// 以前它直接 setWideLabel 成「终端」，数量与 AI 徽标一起消失 —— 拖一下窗口就能复现。
+const termChipText = async () => (await page.locator('[data-act="terminal"]').innerText()).trim();
+ok((await termChipText()).includes("2"), `顶栏按钮写着终端数量 (${await termChipText()})`);
+await page.setViewportSize({ width: 1400, height: 900 });
+await sleep(400);
+ok((await termChipText()).includes("2"), `paintChrome 之后数量还在 (${await termChipText()})`);
+await page.setViewportSize({ width: 1440, height: 900 });
+await sleep(200);
 ok(await page.locator(".term-tabs").isHidden(), "标签条收起（同一个名字不出现两次）");
 ok(await page.locator(".term-fold").isVisible(), "多了折叠按钮");
 ok((await page.locator(".term-body:not([hidden])").count()) === 1, "任何时刻只有一个 body 可见");

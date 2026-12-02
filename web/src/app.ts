@@ -4751,9 +4751,9 @@ export class App {
     look.setAttribute("aria-label", look.title);
     this.setWideLabel(files, TOPBAR_ICON.artifacts, tr("产物"));
     show("artifacts", files, tr("本会话写过的文件（md / html / 图片…点开预览）"), true);
-    this.setWideLabel(term, TOPBAR_ICON.terminal, tr("终端"));
-    term.setAttribute("aria-label", tr("终端"));
     show("terminal", term, tr("在这台电脑上开一个真的 shell（本机 / 局域网可用，公网隧道下禁用）"));
+    // 数量 / AI 计数由 TermDock 画：setWideLabel() 会清掉它们，切会话 / 改语言都经过这里。
+    this.term.paintTermButton();
     this.setWideLabel(fs, TOPBAR_ICON.files, tr("文件管理器|顶栏按钮"));
     show("files", fs, tr("文件资源管理器：浏览这台电脑的盘符与目录，打开或直接编辑文本文件"), true);
     // 记录的 title 带未处理计数，交给 paintNotesBadge() 统一写；这里只按它的结果决定画不画。
