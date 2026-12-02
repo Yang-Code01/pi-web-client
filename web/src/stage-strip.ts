@@ -54,8 +54,8 @@ const ROT = 26;
 const PERSP = 340;
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const FLY_MS = 480;
-/** 快照留几条：缩略图只看得见最后几条，留多了只是白占内存。 */
-const SNAP_N = 6;
+/** 快照最多留几个节点：只拍离开时**看得见**的那一屏，留多了只是白占内存。 */
+const SNAP_N = 12;
 const CARD_X = 22;
 const CAP_H = 34;
 /** 卡片在格子里的上边距（与 CSS `.stage-card { top }` 一致）：给阴影留地方，条目有 paint containment。 */
@@ -83,13 +83,27 @@ export function stagePose(x: number, y: number, k: number, rot: number, h: numbe
   return `translate(${x}px, ${y}px) scale(${k}) translateY(${h / 2}px) perspective(${persp}px) rotateY(${rot}deg) translateY(${-h / 2}px)`;
 }
 
-/** 中栏的快照：最后几条消息的克隆 + 一条假输入框。`inert`：不可聚焦、不可选、读屏跳过。 */
-function snapshotOf(scroll: HTMLElement): HTMLElement | null {
-  const kids = [...scroll.children].filter((n) => n instanceof HTMLElement && !n.classList.contains("chat-jump"));
-  if (!kids.length) return null;
+/**
+ * 中栏的快照：离开时**视口里看得见**的那几个节点的克隆 + 一条假输入框，按当时的滚动位置对齐。
+ * 只拍看得见的：「最后几条」常常是高度为 0 的工具调用壳，或者消息还没到时只有一行「更早的消息」，
+ * 拍下来就是一张黑卡。一个可见节点都没有就返回 null（保留上一张快照 / 占位）。
+ * `inert`：不可聚焦、不可选、读屏跳过。
+ */
+function snapshotOf(scroll: HTMLElement, scale: number): HTMLElement | null {
+  const view = scroll.getBoundingClientRect();
+  const seen: { node: HTMLElement; top: number }[] = [];
+  for (const n of scroll.children) {
+    if (!(n instanceof HTMLElement) || n.classList.contains("chat-jump") || n.classList.contains("chat-more")) continue;
+    const r = n.getBoundingClientRect();
+    if (r.height > 0 && r.bottom > view.top && r.top < view.bottom) seen.push({ node: n, top: r.top - view.top });
+  }
+  if (!seen.length) return null;
   const root = el("div", "stage-snap");
   const body = el("div", "chat-scroll stage-snap-scroll");
-  for (const n of kids.slice(-SNAP_N)) body.append(n.cloneNode(true));
+  for (const { node } of seen.slice(0, SNAP_N)) body.append(node.cloneNode(true));
+  // 第一个可见节点可能只露出下半截：用（可能为负的）上边距把它推回当时的位置，减掉 .chat-scroll 自己 16px 的上内边距。
+  const first = body.firstElementChild as HTMLElement;
+  first.style.marginTop = `${Math.round(seen[0].top / scale - 16)}px`;
   for (const n of body.querySelectorAll("[id]")) n.removeAttribute("id");
   root.append(body, el("div", "stage-snap-composer"));
   root.inert = true;
@@ -141,7 +155,7 @@ export class StageStrip {
     const H = pane.clientHeight;
     const side = this.el.clientWidth;
     if (!W || !H || !side) return;
-    const tw = Math.max(96, Math.min(220, side - CARD_X - 42));
+    const tw = Math.max(84, Math.min(132, side - CARD_X - 120));
     const k = tw / W;
     const ch = Math.round(H * k);
     const s = this.el.style;
@@ -156,7 +170,7 @@ export class StageStrip {
   /** 离开一个会话前拍它的快照（`App.openSession` 在换 `currentId` 之前调）。 */
   capture(id: string | null): void {
     if (!id) return;
-    const snap = snapshotOf(this.host.chatScroll());
+    const snap = snapshotOf(this.host.chatScroll(), this.host.uiScale());
     if (!snap) return;
     this.snaps.set(id, snap);
     const item = this.items.get(id);
@@ -227,7 +241,10 @@ export class StageStrip {
       this.host.kill(id);
     };
     const open = () => this.activate(id, it.dataset.group ?? "");
-    card.onclick = open;
+    // 双击的第二下不算：第一下已经换台，第二下会落在顶上来的另一张上。
+    card.onclick = (ev) => {
+      if (ev.detail <= 1) open();
+    };
     card.onkeydown = (ev) => {
       if (ev.key !== "Enter" && ev.key !== " ") return;
       ev.preventDefault();
@@ -274,7 +291,8 @@ export class StageStrip {
 
   /** 点一张缩略图：量好起点 → 交给 App 换会话（它会回调 `capture` 与 `sync`）→ 两个替身起飞。 */
   private activate(id: string, groupId: string): void {
-    if (this.dragged) return;
+    // 拖过的那一下、点的就是当前会话（条刚换完还没重排时可能点中）：什么都不做，更不飞。
+    if (this.dragged || id === this.currentId) return;
     this.finish();
     const item = this.items.get(id);
     // 窄屏（左栏与中栏是两个页签，同时只看得见一个）或减少动态：直接换，不飞。

@@ -85,8 +85,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  /* 快照停在最新一条：多出来的从上面裁掉 */
-  justify-content: flex-end;
+  /* 拍的就是当时那一屏：从上往下排，上边距由 snapshotOf 按滚动位置写 */
+  justify-content: flex-start;
 }
 .stage-snap-composer {
   flex: none;
@@ -96,22 +96,24 @@
   border-radius: 12px;
   background: var(--panel);
 }
+/* 占位按中栏尺寸排版、缩到一成左右才显示：字要大到缩完还认得出 */
 .stage-ph {
   justify-content: flex-start;
-  padding: 48px 40px 0;
-  gap: 18px;
+  padding: 64px 56px 0;
+  gap: 28px;
 }
 .stage-ph-name {
-  font-size: 34px;
-  font-weight: 600;
+  font-size: 96px;
+  font-weight: 700;
+  line-height: 1.15;
   color: var(--text);
 }
 .stage-ph-text {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  font-size: 22px;
-  line-height: 1.6;
+  font-size: 48px;
+  line-height: 1.5;
   color: var(--dim);
 }
 .stage-ph .stage-snap-composer {
