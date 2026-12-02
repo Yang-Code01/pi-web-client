@@ -99,6 +99,11 @@ export class TermDock {
   /** C′：头部两个主控（我的 / AI 的），各带一个下拉列表。 */
   private head: TermHead | null = null;
 
+  /** 「关闭全部」的气泡与它的那颗按钮（D503：两边都有时三选一）。 */
+  private closePop: HTMLElement | null = null;
+
+  private closeAllBtn: HTMLButtonElement | null = null;
+
   private termBodies: HTMLElement | null = null;
 
   termTabs = new Map<string, TermTab>();
@@ -394,7 +399,7 @@ export class TermDock {
     const more = el("button", "term-new", tr("＋")) as HTMLButtonElement;
     more.title = tr("再开一个终端，可选 shell");
     more.onclick = () => openShellMenu(more, this.termShells, (shell) => this.requestTerminal(shell));
-    const admin = el("button", "term-btn", tr("管理员")) as HTMLButtonElement;
+    const admin = el("button", "term-btn term-admin", tr("管理员")) as HTMLButtonElement;
     admin.title = tr("在这里再开一个管理员终端标签（弹一次 UAC，点「是」后就在网页里用）");
     admin.onclick = () => {
       const active = this.termActive ? this.termTabs.get(this.termActive) : null;
@@ -412,13 +417,13 @@ export class TermDock {
     const min = el("button", "term-btn min-btn", tr("－")) as HTMLButtonElement;
     min.title = tr("最小化：收回顶栏的「终端」按钮，shell 继续在后台跑（标签上的 × 才结束它）");
     min.onclick = () => this.minimizeTerm();
-    const close = el("button", "term-btn", tr("关闭")) as HTMLButtonElement;
-    close.title = tr("结束当前这个终端（其它标签不动）");
-    close.onclick = () => {
-      const id = this.termActive;
-      if (id) this.closeTermTab(id, true);
-      else this.disposeTermDock();
-    };
+    // D503：一颗「关闭全部」，点开先说清要关哪一边（人开的 / AI 开的 / 全关）。
+    const close = el("button", "term-btn term-close-all", tr("关闭全部")) as HTMLButtonElement;
+    close.title = tr("一次关掉多个终端（可以只关人开的，或只关 AI 开的）");
+    close.setAttribute("aria-haspopup", "dialog");
+    close.setAttribute("aria-expanded", "false");
+    close.onclick = () => this.openCloseAll(close);
+    this.closeAllBtn = close;
     // C′：两个主控自己管分组、chip、下拉、清退与 12 个的提醒；dock 只把它插进标题栏。
     const bar = new TermHead({
       snapshot: () => this.termRows(),
@@ -438,7 +443,7 @@ export class TermDock {
     resize.setAttribute("aria-label", tr("拖动调整终端大小（双击复原）"));
     resize.tabIndex = 0;
     resize.title = tr("拖动调整终端大小（双击复原）");
-    dock.append(grip, head, bodies, resize);
+    dock.append(grip, head, bar.tray, bodies, resize);
     this.host.wireWindowRaise(dock);
     // 浮在页面上（overlay 进 #app，跟着外观缩放）：终端不再占对话栏的宽度，也就没有 Q-026 里
     // 「先折叠右栏」那件事了。
@@ -559,6 +564,78 @@ export class TermDock {
     }
   }
 
+  /** 关闭全部：两边都有时三选一，只有一边时一句确认（D503）。 */
+  private openCloseAll(anchor: HTMLButtonElement): void {
+    this.dropClosePop();
+    const rows = this.termRows();
+    if (!rows.length) {
+      this.disposeTermDock();
+      return;
+    }
+    const mine = rows.filter((row) => !row.ai).length;
+    const ai = rows.length - mine;
+    const pop = el("div", "term-close-pop");
+    pop.setAttribute("role", "dialog");
+    pop.append(el("div", "term-close-pop-head", mine && ai ? tr("关掉哪一部分？") : tr("确认关闭？")));
+    const add = (label: string, pick: "mine" | "ai" | "all" | null, bad = false): void => {
+      const btn = el("button", `term-close-pop-btn${bad ? " bad" : ""}${pick ? "" : " cancel"}`, label);
+      btn.type = "button";
+      btn.onclick = () => {
+        this.dropClosePop();
+        if (pick) this.closeAllPick(pick);
+      };
+      pop.append(btn);
+    };
+    if (mine && ai) {
+      add(tr("只关「我开的」 {p1} 个", { p1: mine }), "mine");
+      add(tr("只关「AI 开的」 {p1} 个", { p1: ai }), "ai");
+      add(tr("全部关掉 {p1} 个", { p1: rows.length }), "all", true);
+    } else {
+      add(tr("关掉这 {p1} 个", { p1: rows.length }), "all", true);
+    }
+    add(tr("取消"), null);
+    const dock = this.termDock;
+    if (!dock) return;
+    dock.append(pop);
+    this.closePop = pop;
+    anchor.setAttribute("aria-expanded", "true");
+    document.addEventListener("mousedown", this.closePopAway, true);
+    document.addEventListener("keydown", this.closePopEsc);
+  }
+
+  private readonly closePopAway = (ev: MouseEvent): void => {
+    const target = ev.target as Node;
+    if (this.closePop?.contains(target) || this.closeAllBtn?.contains(target)) return;
+    this.dropClosePop();
+  };
+
+  private readonly closePopEsc = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape") this.dropClosePop();
+  };
+
+  private dropClosePop(): void {
+    this.closePop?.remove();
+    this.closePop = null;
+    document.removeEventListener("mousedown", this.closePopAway, true);
+    document.removeEventListener("keydown", this.closePopEsc);
+    this.closeAllBtn?.setAttribute("aria-expanded", "false");
+  }
+
+  /** 选了哪一边：关掉这一边的全部 shell；还有剩下的就收回顶栏，一个不剩就自然关窗。 */
+  private closeAllPick(pick: "mine" | "ai" | "all"): void {
+    const ids = this.termRows()
+      .filter((row) => pick === "all" || (pick === "mine") === (row.ai === null))
+      .map((row) => row.id);
+    for (const id of ids) this.closeTermTab(id, true);
+    const left = this.termTabs.size;
+    if (left > 0) {
+      this.minimizeTerm();
+      this.host.flashToast(tr("关掉了 {p1} 个终端，还剩 {p2} 个", { p1: ids.length, p2: left }), false, 4000);
+    } else {
+      this.host.flashToast(tr("关掉了 {p1} 个终端", { p1: ids.length }), false, 2500);
+    }
+  }
+
   /** AI 标签的状态改了：头部按快照重画（运行中 / 退出码），顶栏的计数也跟着刷。 */
   paintAiTab(view: TermTab): void {
     if (!view.ai) return;
@@ -601,6 +678,7 @@ export class TermDock {
   }
 
   private disposeTermDock(): void {
+    this.dropClosePop();
     for (const id of [...this.termTabs.keys()]) this.closeTermTab(id, false);
     if (this.termDock && this.host.winFront === this.termDock) this.host.winFront = null;
     this.head?.dispose();

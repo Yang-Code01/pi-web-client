@@ -141,19 +141,18 @@ await page.evaluate(async (cwd) => {
 await sleep(1200);
 
 const bodyCount = () => page.locator(".term-body").count();
-const cardCount = () => page.locator(".term-card").count();
-const cardIds = () => page.locator(".term-card").evaluateAll((ns) => ns.map((n) => n.dataset.id ?? ""));
+const cardCount = () => page.locator(".term-blk").count();
+const cardIds = () => page.locator(".term-blk").evaluateAll((ns) => ns.map((n) => n.dataset.id ?? ""));
 const visibleBodyId = () => page.locator(".term-body:not([hidden])").getAttribute("data-id");
-const mine = () => page.locator('.term-master[data-group="mine"]');
-const minePop = () => mine().locator(".term-pop");
-const chipName = (group = "mine") => page.locator(`.term-master[data-group="${group}"] .term-chip-name`).innerText();
-const groupCount = (group = "mine") =>
-  page.locator(`.term-master[data-group="${group}"] .term-master-count`).innerText();
+const mine = () => page.locator('.term-grp[data-group="mine"]');
+const minePop = () => page.locator('.term-tray-sec[data-group="mine"]');
+const chipName = (group = "mine") => page.locator(`.term-grp[data-group="${group}"] .term-fname`).innerText();
+const groupCount = (group = "mine") => page.locator(`.term-grp[data-group="${group}"] .term-gnum`).innerText();
 
-/** 点 `⌄` 打开某一组的列表（已经开着就不动）。 */
+/** 点那一段的图标打开它的展开条（已经开着就不动）。 */
 async function openPop(group = "mine") {
-  const pop = page.locator(`.term-master[data-group="${group}"] .term-pop`);
-  if (await pop.isHidden()) await page.locator(`.term-master[data-group="${group}"] .term-master-more`).click();
+  const pop = page.locator(`.term-tray-sec[data-group="${group}"]`);
+  if (await pop.isHidden()) await page.locator(`.term-grp[data-group="${group}"] .term-gbtn`).click();
   await pop.waitFor({ state: "visible", timeout: 4000 });
   return pop;
 }
@@ -176,23 +175,24 @@ async function addShell() {
 
 await openDock();
 ok((await bodyCount()) === 1, "顶栏「>_ 终端」给一台");
-ok((await page.locator(".term-masters").isVisible()) && (await mine().count()) === 1, "头部是两个主控（我的 / AI 的）");
-ok((await groupCount()) === "1", `「我的」计数写着 1 (${await groupCount()})`);
-ok((await chipName()).length > 0, `「我的」的 chip 露着当前那台 (${await chipName()})`);
-ok(await minePop().isHidden(), "一上来列表是收起的");
+ok((await page.locator(".term-groups").isVisible()) && (await mine().count()) === 1, "头部是两段叠块（人 / AI）");
+ok((await groupCount()) === "1", `人那段计数写着 1 (${await groupCount()})`);
+ok((await chipName()).length > 0, `人那段的叠块露着当前那台 (${await chipName()})`);
+ok(await minePop().isHidden(), "一上来展开条是收起的");
 ok(
-  (await page.locator(".term-chip-run, .term-chip-idle, .term-chip-ok, .term-chip-bad").count()) === 1,
-  "chip 上带状态点",
+  (await page.locator(".term-fdot-run, .term-fdot-idle, .term-fdot-ok, .term-fdot-bad").count()) === 1,
+  "叠块上带状态点",
 );
 
 // --- `⌄` opens the group's list, Esc / outside click closes it ------------------------------------
 await openPop();
-ok((await minePop().locator(".term-card").count()) === 1, "列表里就这一台");
-ok((await minePop().locator(".term-card.on").count()) === 1, "当前那次在列表里是 on");
+ok((await minePop().locator(".term-blk").count()) === 1, "列表里就这一台");
+ok((await minePop().locator(".term-blk.on").count()) === 1, "当前那次在列表里是 on");
 ok(
-  (await minePop().locator(".term-pop-title").innerText()) === "1 个终端",
-  `列表头写着台数 (${await minePop().locator(".term-pop-title").innerText()})`,
+  (await minePop().locator(".term-tray-label").innerText()).includes("1"),
+  `展开条写着台数 (${await minePop().locator(".term-tray-label").innerText()})`,
 );
+await page.locator('.term-grp[data-group="mine"] .term-gbtn').focus();
 await page.keyboard.press("Escape");
 ok(await waitFor(async () => minePop().isHidden(), 2000), "Esc 收起列表");
 await openPop();
@@ -218,26 +218,25 @@ ok((await page.locator(".term-body:not([hidden])").count()) === 1, "任何时刻
 const [idA, idB] = await cardIds();
 ok(Boolean(idA) && Boolean(idB) && idA !== idB, "每一行带着自己的 shell id");
 await openPop();
-const names = await minePop().locator(".term-card-name").allTextContents();
-const dirs = await minePop().locator(".term-card-dir").allTextContents();
+const names = await minePop().locator(".term-blk-name").allTextContents();
+const dirs = await minePop()
+  .locator(".term-blk")
+  .evaluateAll((ns) => ns.map((n) => n.dataset.cwd ?? ""));
 ok(names.length === 2 && names[0] !== names[1], `两行名字可区分 (${JSON.stringify(names)})`);
 ok(
   dirs.every((d) => d.trim().length > 0),
-  `行上写着目录 (${JSON.stringify(dirs)})`,
+  `行上记得自己的目录 (${JSON.stringify(dirs)})`,
 );
 const target = (await visibleBodyId()) === idA ? idB : idA;
-const targetName = (await minePop().locator(`.term-card[data-id="${target}"] .term-card-name`).innerText()).trim();
-await minePop().locator(`.term-card[data-id="${target}"]`).click();
+const targetName = (await minePop().locator(`.term-blk[data-id="${target}"] .term-blk-name`).innerText()).trim();
+await minePop().locator(`.term-blk[data-id="${target}"]`).click();
 ok(
   await waitFor(async () => (await visibleBodyId()) === target, 5000),
   `点一行切到那一台 (${await visibleBodyId()} vs ${target})`,
 );
 ok(await minePop().isHidden(), "切完列表自己收起");
 ok((await chipName()).trim() === targetName, `chip 换成那一台的名字 (${await chipName()} vs ${targetName})`);
-ok(
-  (await minePop().locator(`.term-card[data-id="${target}"]`).getAttribute("class"))?.includes("on"),
-  "那一行变成当前",
-);
+ok((await minePop().locator(`.term-blk[data-id="${target}"]`).getAttribute("class"))?.includes("on"), "那一行变成当前");
 
 // --- one shell exits: its row says so, and the prune button appears --------------------------------
 const { WebSocket } = await import(pathToFileURL(path.join(REPO, "bridge/node_modules/ws/wrapper.mjs")).href);
@@ -261,50 +260,48 @@ let sawRun = false;
 for (let i = 0; i < 3 && !sawRun; i += 1) {
   sock.send(JSON.stringify({ type: "term.input", id: clockId, data: "echo clock-tick\n" }));
   sawRun = await waitFor(
-    async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-run`).count()) === 1,
+    async () => (await page.locator(`.term-blk[data-id="${clockId}"].term-blk-run`).count()) === 1,
     2600,
   );
 }
 ok(sawRun, "行跟着输出亮起来（每秒重画）");
 ok(
-  await waitFor(
-    async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-idle`).count()) === 1,
-    6000,
-  ),
+  await waitFor(async () => (await page.locator(`.term-blk[data-id="${clockId}"].term-blk-idle`).count()) === 1, 6000),
   "输出停下之后自己回到空闲（没有页面事件也会重画）",
 );
 
 // 每秒重画不许把行移走：焦点该留在原地（用 Tab 聚焦的人不该被打断）。
 await openPop();
 const focusId = (await cardIds())[0];
-await minePop().locator(`.term-card[data-id="${focusId}"]`).focus();
+await minePop().locator(`.term-blk[data-id="${focusId}"]`).focus();
 await sleep(2500);
 const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-id") ?? "");
 ok(focused === focusId, `每秒重画不抢行的焦点（activeElement=${focused}）`);
+await page.locator('.term-grp[data-group="mine"] .term-gbtn').focus();
 await page.keyboard.press("Escape");
 
 const ids = await cardIds();
 const exitId = ids[1];
 // 跟用户一样：打开列表点那一行（切过去），敲 `exit 7`。
 await openPop();
-await minePop().locator(`.term-card[data-id="${exitId}"]`).click();
+await minePop().locator(`.term-blk[data-id="${exitId}"]`).click();
 await sleep(200);
 await page.locator(".term-body:not([hidden])").click();
 await page.keyboard.type("exit 7");
 await page.keyboard.press("Enter");
 ok(
-  await waitFor(async () => (await page.locator(`.term-card[data-id="${exitId}"].term-card-bad`).count()) === 1, 15000),
+  await waitFor(async () => (await page.locator(`.term-blk[data-id="${exitId}"].term-blk-bad`).count()) === 1, 15000),
   `退出的那一行变成 ✗${bad ? "" : ""}`,
 );
-ok((await page.locator(`.term-card[data-id="${exitId}"] .term-card-code`).textContent()) === "✗7", "行上写着退出码 7");
+ok((await page.locator(`.term-blk[data-id="${exitId}"] .term-blk-code`).textContent()) === "✗7", "行上写着退出码 7");
 await openPop();
-ok(await minePop().locator(".term-pop-prune").isVisible(), "有已退出的终端了，「清掉已退出的」露面");
-await minePop().locator(".term-pop-prune").click();
+ok(await minePop().locator(".term-tray-prune").isVisible(), "有已退出的终端了，「清掉已退出的」露面");
+await minePop().locator(".term-tray-prune").click();
 if (!(await waitFor(async () => (await cardCount()) === 1, 5000))) {
   // 那次点击没生效：把现场写下来再补一次（真坏了的话第二次也过不了，不会是假绿）。
   log("prune: first click left", JSON.stringify(await cardIds()));
   await openPop();
-  await minePop().locator(".term-pop-prune").click();
+  await minePop().locator(".term-tray-prune").click();
 }
 ok(await waitFor(async () => (await cardCount()) === 1, 5000), "清掉已退出的之后只剩一台");
 
@@ -329,16 +326,16 @@ ok(!hits(p1).includes(marks[p2]) && !hits(p2).includes(marks[p1]), "两条流不
 
 // --- right-click menu: four items, and 复制目录 really copies --------------------------------------
 await openPop();
-await minePop().locator(`.term-card[data-id="${p1}"]`).click({ button: "right" });
-await page.waitForSelector(".term-card-menu", { timeout: 5000 });
-const menu = await page.locator(".term-card-menu .term-menu-item").allTextContents();
+await minePop().locator(`.term-blk[data-id="${p1}"]`).click({ button: "right" });
+await page.waitForSelector(".term-blk-menu", { timeout: 5000 });
+const menu = await page.locator(".term-blk-menu .term-menu-item").allTextContents();
 ok(
   JSON.stringify(menu) === JSON.stringify(["切过去", "复制目录", "关闭", "关闭其他"]),
   `右键菜单四项 (${JSON.stringify(menu)})`,
 );
-await page.locator(".term-card-menu .term-menu-item", { hasText: "复制目录" }).click();
+await page.locator(".term-blk-menu .term-menu-item", { hasText: "复制目录" }).click();
 const clip = await page.evaluate(() => navigator.clipboard.readText());
-const cardDir = ((await page.locator(`.term-card[data-id="${p1}"] .term-card-dir`).textContent()) ?? "").trim();
+const cardDir = ((await page.locator(`.term-blk[data-id="${p1}"]`).getAttribute("data-cwd")) ?? "").trim();
 ok(
   clip.replace(/[\\/]+$/, "") === cardDir.replace(/[\\/]+$/, ""),
   `剪贴板里是那一行的目录 (${clip} vs 行上的 ${cardDir})`,
@@ -346,17 +343,27 @@ ok(
 
 // --- × closes just that one -----------------------------------------------------------------------
 await openPop();
-await minePop().locator(`.term-card[data-id="${p2}"] .term-card-x`).click();
+await minePop().locator(`.term-blk[data-id="${p2}"] .term-blk-x`).click();
 ok(await waitFor(async () => (await cardCount()) === 1, 5000), "× 只关自己那一行");
 
 // --- 关闭其他 only closes the same group ----------------------------------------------------------
 ok((await addShell()) && (await addShell()), "再开两台（一共三行）");
 ok(await waitFor(async () => (await cardCount()) === 3, 5000), "三行");
 const three = await cardIds();
+if (three.length !== 3) {
+  log(
+    "ID-MISMATCH",
+    JSON.stringify(three),
+    "count",
+    await cardCount(),
+    "dom",
+    JSON.stringify(await page.locator(".term-blk").evaluateAll((ns) => ns.map((n) => n.outerHTML.slice(0, 90)))),
+  );
+}
 await openPop();
-await minePop().locator(`.term-card[data-id="${three[1]}"]`).click({ button: "right" });
-await page.waitForSelector(".term-card-menu", { timeout: 5000 });
-await page.locator(".term-card-menu .term-menu-item", { hasText: "关闭其他" }).click();
+await minePop().locator(`.term-blk[data-id="${three[1]}"]`).click({ button: "right" });
+await page.waitForSelector(".term-blk-menu", { timeout: 5000 });
+await page.locator(".term-blk-menu .term-menu-item", { hasText: "关闭其他" }).click();
 ok(await waitFor(async () => (await cardCount()) === 1, 8000), "「关闭其他」关掉同组的另外两行");
 ok((await cardIds())[0] === three[1], "留下的正是右键的那一行");
 
@@ -370,23 +377,31 @@ for (let i = 0; i < 12; i += 1) assert(await openViaWs(), `第 ${i + 2} 个终�
 ok((await cardCount()) === 13, `13 个终端同时开着（${await cardCount()}）`);
 ok((await groupCount()) === "13", `「我的」计数写着 13 (${await groupCount()})`);
 
-// 当前那一行必须整行落在列表的可视范围里，而且列表真的需要滚（C′ 的「跟着当前行走」）。
+// 当前那块必须整块落在展开条的可视范围里，而且展开条真的需要横滚（S1 的「跟着当前块走」）。
 await openPop();
-const listMetrics = await minePop()
-  .locator(".term-pop-list")
-  .evaluate((n) => {
-    const a = n.querySelector(".term-card.on");
+// 1440 宽下 13 块可能刚好排得开：先量一次，不溢就缩到 1100 再量，量完恢复。
+const measureTray = () =>
+  page.locator(".term-tray").evaluate((n) => {
+    const a = n.querySelector(".term-tray-list .term-blk.on");
     const nr = n.getBoundingClientRect();
     const ar = a?.getBoundingClientRect();
-    return { scrolls: n.scrollHeight > n.clientHeight + 2, nr, ar };
+    return { scrolls: n.scrollWidth > n.clientWidth + 2, nr, ar };
   });
+let listMetrics = await measureTray();
+if (!listMetrics.scrolls) {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await sleep(400);
+  listMetrics = await measureTray();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await sleep(200);
+}
 const within =
-  listMetrics.ar && listMetrics.ar.top >= listMetrics.nr.top - 1 && listMetrics.ar.bottom <= listMetrics.nr.bottom + 1;
+  listMetrics.ar && listMetrics.ar.left >= listMetrics.nr.left - 1 && listMetrics.ar.right <= listMetrics.nr.right + 1;
 ok(
   Boolean(listMetrics.ar) && within,
-  `当前那一行在列表可视范围内（${JSON.stringify(listMetrics.ar)} / ${JSON.stringify(listMetrics.nr)}）`,
+  `当前那一块在展开条可视范围内（${JSON.stringify(listMetrics.ar)} / ${JSON.stringify(listMetrics.nr)}）`,
 );
-ok(listMetrics.scrolls, "13 个时列表真的需要滚");
+ok(listMetrics.scrolls, "13 个时展开条真的需要滚");
 const toast = page.locator(".fail-toast");
 ok(await waitFor(async () => (await toast.count()) > 0, 8000), "开到第 13 个时提醒了");
 ok((await toast.textContent())?.includes("已经有 13 个终端在跑"), `提醒里写着 13 (${await toast.textContent()})`);

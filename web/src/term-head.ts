@@ -1,18 +1,19 @@
 /**
- * 终端 dock 的头部（C′，替换 D501 的标签条 + 卡片行）：两个主控，各代表一组终端。
+ * 终端 dock 的头部（D503「叠块」，替换 D501 的标签条 + 卡片行）：人 / AI 两段，各用图标分开。
  *
- * 「我的」= 用户自己开的 shell；「AI 的」= `term_run` 开的那种单条命令。每组头部只显示**当前那一台**
- * （状态点 + 名字 + AI 铭牌 + 退出码），点 chip 切到那一组，点 `⌄` 只展开这一组的列表；另一组不受
- * 影响。名字重复、目录很深、退出码很长这三种情况在 chip 上只占一行，剩下的进列表说清。
+ * 每段是一叠块：图标 + 这一段的台数 + 最前面那一台的块（状态点 + 名字 + 状态词）。点图标或叠块展开
+ * 这一段的全部终端（横排在头部下方的一条里），点里面某一块切过去。人和 AI 只靠图标与位置区分，
+ * 不再有「我的 / AI 的」这种文字标签。
  *
- * 为什么单独一个模块：`TermDock` 已经 700 多行，两个主控要管分组、chip 状态、下拉、外部点击、Esc、
- * 右键菜单、清退与 12 个的提醒，塞回去必破 D498 的 800 行。这里只认 `TermHeadHost` 给的几个动作。
+ * 为什么单独一个模块：`TermDock` 已经 700 多行，叠块要管分组、展开条、右键菜单、清退与 12 个的
+ * 提醒，塞回去必破 D498 的 800 行。这里只认 `TermHeadHost` 给的几个动作。
  *
- * 状态口径与卡片行一致：已退出看退出码（0 → ✓，非 0 → ✗N）；活着看最后一块输出多久之前
- * （< 1.5s 算「正在输出」）。列表刷新照 stale-while-revalidate：已经画好的行原地改字改类，绝不清空。
+ * 状态口径沿用卡片行：已退出看退出码（0 → ✓，非 0 → ✗N）；活着看最后一块输出多久之前
+ * （< 1.5s 算「正在输出」）。刷新照 stale-while-revalidate：已经画好的块原地改字改类，绝不清空。
  */
 import { createEl as el } from "./chat.ts";
 import { tr } from "./i18n/index.ts";
+import { icon } from "./icons.ts";
 import { openAnchorMenu } from "./term-menu.ts";
 import { copyToClipboard } from "./ui-util.ts";
 
@@ -30,7 +31,7 @@ export interface TermRowInfo {
   active: boolean;
   /** 已退出时的退出码，活着是 null。 */
   exitCode: number | null;
-  /** UAC 提权开的那一个（行里挂「管理员」角标）。 */
+  /** UAC 提权开的那一个。 */
   admin?: boolean;
   /** AI 标签的运行状态；用户自己开的标签是 null。 */
   ai: { running: boolean; exitCode: number | null; command?: string } | null;
@@ -53,38 +54,38 @@ export interface TermHeadHost {
 type RowState = "run" | "idle" | "ok" | "bad";
 type GroupKey = "mine" | "ai";
 
-interface RowEls {
-  row: HTMLButtonElement;
-  dot: HTMLElement;
-  name: HTMLElement;
-  ai: HTMLElement;
-  admin: HTMLElement;
-  code: HTMLElement;
-  st: HTMLElement;
-  dir: HTMLElement;
-}
-
 interface GroupView {
   key: GroupKey;
   box: HTMLElement;
+  glyph: HTMLButtonElement;
   count: HTMLElement;
-  chip: HTMLButtonElement;
+  pile: HTMLButtonElement;
   dot: HTMLElement;
   name: HTMLElement;
-  ai: HTMLElement;
-  code: HTMLElement;
-  x: HTMLElement;
-  chevron: HTMLButtonElement;
-  pop: HTMLElement;
-  popTitle: HTMLElement;
-  popSub: HTMLElement;
-  list: HTMLElement;
-  newBtn: HTMLButtonElement;
-  prune: HTMLButtonElement;
-  rows: Map<string, RowEls>;
+  state: HTMLElement;
   /** 这一组里「当前是谁」：切到别组再切回来时，回到原来那一台。 */
   pick: string | null;
 }
+
+interface BlockEls {
+  box: HTMLButtonElement;
+  dot: HTMLElement;
+  name: HTMLElement;
+  state: HTMLElement;
+  code: HTMLElement;
+  x: HTMLElement;
+}
+
+/** 展开条里的一段（人 / AI 各一份，都常驻在 DOM 里）。 */
+interface TraySec {
+  box: HTMLElement;
+  label: HTMLElement;
+  list: HTMLElement;
+  newBtn: HTMLButtonElement | null;
+  prune: HTMLButtonElement | null;
+}
+
+const GROUP_ICON = { mine: "users", ai: "sparkle" } as const;
 
 /** 退出码记号：0 → ✓，非 0 → ✗N，不知道就只写 ✗。 */
 export function exitMark(code: number | null | undefined): string {
@@ -98,12 +99,24 @@ function setText(node: HTMLElement, text: string): void {
 }
 
 export class TermHead {
-  /** 插进 `.term-head` 的那一段（两个主控 + 各自的下拉）。 */
+  /** 插进 `.term-head` 的那一段（两段叠块 + 管理员旗标）。 */
   readonly el: HTMLElement;
+
+  /** 展开条：排在标题栏下面、终端正文上面（dock 负责插）。 */
+  readonly tray: HTMLElement;
 
   private readonly host: TermHeadHost;
 
   private readonly groups: Record<GroupKey, GroupView>;
+
+  private readonly flag: HTMLElement;
+
+  private readonly secs: Record<GroupKey, TraySec>;
+
+  private readonly blocks = new Map<string, BlockEls>();
+
+  /** 哪一段的展开条开着；null = 都收着。 */
+  private open: GroupKey | null = null;
 
   /** dock 在屏幕上（收起来时不上钟）。 */
   private shown = false;
@@ -116,11 +129,19 @@ export class TermHead {
 
   constructor(host: TermHeadHost) {
     this.host = host;
-    this.el = el("div", "term-masters");
+    this.el = el("div", "term-groups");
     this.el.setAttribute("role", "group");
     this.el.setAttribute("aria-label", tr("终端列表"));
     this.groups = { mine: this.buildGroup("mine"), ai: this.buildGroup("ai") };
-    this.el.append(this.groups.mine.box, this.groups.ai.box);
+    this.flag = el("span", "term-flag", tr("管理员模式"));
+    this.flag.hidden = true;
+    this.el.append(this.groups.mine.box, this.groups.ai.box, this.flag);
+
+    this.tray = el("div", "term-tray");
+    this.tray.hidden = true;
+    this.secs = { mine: this.buildTraySec("mine"), ai: this.buildTraySec("ai") };
+    this.tray.append(this.secs.mine.box, this.secs.ai.box);
+
     document.addEventListener("pointerdown", this.onOutside, true);
     document.addEventListener("keydown", this.onKey);
   }
@@ -132,7 +153,7 @@ export class TermHead {
     else this.syncClock();
   }
 
-  /** 按快照重画：chip、列表、清退、12 个的提醒。 */
+  /** 按快照重画：叠块、展开条、旗标、清退、12 个的提醒。 */
   refresh(): void {
     const items = this.host.snapshot();
     this.items = items;
@@ -147,16 +168,16 @@ export class TermHead {
       items.filter((item) => item.ai),
       now,
     );
+    this.paintTray(now);
+    this.paintFlag();
     this.hintOnce(items);
     this.syncClock();
   }
 
-  /** 切到某台之后把它滚进（开着的）列表视野。 */
+  /** 切到某台之后把它滚进（开着的）展开条视野（不自动展开：收着就是收着）。 */
   reveal(id: string): void {
-    const group = this.groupOf(id);
-    if (!group || group.pop.hidden) return;
-    const row = group.rows.get(id)?.row;
-    row?.scrollIntoView({ block: "nearest" });
+    if (this.open === null) return;
+    this.blocks.get(id)?.box.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   /** dock 关掉时拆干净：document 上的监听不能留着。 */
@@ -165,202 +186,185 @@ export class TermHead {
     document.removeEventListener("pointerdown", this.onOutside, true);
     document.removeEventListener("keydown", this.onKey);
     this.el.remove();
+    this.tray.remove();
   }
 
   // ------------------------------------------------------------------ 结构
 
   private buildGroup(key: GroupKey): GroupView {
-    const box = el("div", "term-master");
+    const box = el("div", "term-grp");
     box.dataset.group = key;
-    const label = el("span", "term-master-label", key === "mine" ? tr("我的") : tr("AI 的"));
-    const count = el("span", "term-master-count");
-    const chip = el("button", "term-chip");
-    chip.type = "button";
-    const dot = el("span", "term-chip-dot");
-    const name = el("span", "term-chip-name");
-    const ai = el("span", "term-chip-ai", "AI");
-    const code = el("span", "term-chip-code");
-    const x = el("span", "term-chip-x", "×");
-    x.title = tr("关掉这个终端");
-    chip.append(dot, name, ai, code, x);
-    const chevron = el("button", "term-master-more", "⌄");
-    chevron.type = "button";
-    chevron.title = tr("展开这一组的终端");
-    const pop = el("div", "term-pop");
-    pop.hidden = true;
-    pop.setAttribute("role", "group");
-    const popHead = el("div", "term-pop-head");
-    const popTitle = el("span", "term-pop-title");
-    const popSub = el("span", "term-pop-sub");
-    popHead.append(popTitle, popSub);
-    const list = el("div", "term-pop-list");
-    const foot = el("div", "term-pop-foot");
-    const newBtn = el("button", "term-pop-new", tr("＋ 新建"));
-    newBtn.type = "button";
-    const prune = el("button", "term-pop-prune", tr("清掉已退出的"));
-    prune.type = "button";
-    prune.title = tr("把我自己已经退出的终端收掉（AI 的命令保留最新 20 个）");
-    foot.append(newBtn, prune);
-    pop.append(popHead, list, foot);
-    box.append(label, count, chip, chevron, pop);
+    const glyph = el("button", "term-gbtn");
+    glyph.type = "button";
+    glyph.append(icon(GROUP_ICON[key], { size: 14 }));
+    glyph.title = tr("展开这一组的终端");
+    const count = el("span", "term-gnum", "0");
+    const pile = el("button", "term-pile");
+    pile.type = "button";
+    const edge1 = el("span", "term-edge");
+    const edge2 = el("span", "term-edge");
+    edge1.setAttribute("aria-hidden", "true");
+    edge2.setAttribute("aria-hidden", "true");
+    const front = el("span", "term-front");
+    const dot = el("span", "term-fdot");
+    const name = el("span", "term-fname");
+    const state = el("span", "term-fst");
+    front.append(dot, name, state);
+    pile.append(edge1, edge2, front);
+    box.append(glyph, count, pile);
 
-    const group: GroupView = {
-      key,
-      box,
-      count,
-      chip,
-      dot,
-      name,
-      ai,
-      code,
-      x,
-      chevron,
-      pop,
-      popTitle,
-      popSub,
-      list,
-      newBtn,
-      prune,
-      rows: new Map(),
-      pick: null,
-    };
-    chip.onclick = () => this.activateGroup(group);
-    x.onclick = (ev) => {
-      ev.stopPropagation();
-      if (group.pick) this.host.close(group.pick);
-    };
-    chevron.onclick = () => this.toggle(group);
-    newBtn.onclick = () => {
-      this.closeAll();
-      this.host.newTerminal(group.chip);
-    };
-    prune.onclick = () => {
-      this.pruneExited();
-      this.closeAll();
-    };
+    const group: GroupView = { key, box, glyph, count, pile, dot, name, state, pick: null };
+    glyph.onclick = () => this.toggle(group);
+    pile.onclick = () => this.toggle(group);
     return group;
   }
 
   // ------------------------------------------------------------------ 重画
 
   private paintGroup(group: GroupView, items: TermRowInfo[], now: number): void {
-    this.reconcile(group, items, now);
-    // 空的「AI 的」整组藏起来：那一组只能由 agent 建，露一个「＋ 新建」会把人引到用户终端上。
+    // 空的「AI 的」整段藏起来：那一组只能由 agent 建，露出来会让人以为点了能开用户终端。
     group.box.hidden = group.key === "ai" && items.length === 0;
     const ids = items.map((item) => item.id);
     if (!group.pick || !ids.includes(group.pick)) {
       group.pick = items.find((item) => item.active)?.id ?? ids[0] ?? null;
     }
+    if (items.some((item) => item.active)) group.pick = items.find((item) => item.active)!.id;
     const current = items.find((item) => item.id === group.pick) ?? null;
-    this.paintChip(group, items, current, now);
-    this.paintPop(group, items, now);
+    this.paintPile(group, items, current, now);
   }
 
-  /** 行原地复用：只在新行、位置变了时才动 DOM（append 会把已聚焦的节点摘下来）。 */
-  private reconcile(group: GroupView, items: TermRowInfo[], now: number): void {
-    const live = new Set<string>();
-    items.forEach((item, at) => {
-      live.add(item.id);
-      const els = group.rows.get(item.id) ?? this.buildRow(group, item);
-      this.paintRow(els, item, now);
-      if (group.list.children[at] !== els.row) group.list.insertBefore(els.row, group.list.children[at] ?? null);
-    });
-    for (const [id, els] of [...group.rows]) {
-      if (live.has(id)) continue;
-      els.row.remove();
-      group.rows.delete(id);
-    }
-  }
-
-  private paintChip(group: GroupView, items: TermRowInfo[], current: TermRowInfo | null, now: number): void {
-    setText(group.count, items.length ? String(items.length) : "0");
-    group.box.classList.toggle("on", current?.active === true);
-    group.chip.classList.toggle("empty", !current);
-    group.chevron.hidden = !current;
+  private paintPile(group: GroupView, items: TermRowInfo[], current: TermRowInfo | null, now: number): void {
+    setText(group.count, String(items.length));
+    group.box.classList.toggle("on", this.open === group.key);
+    group.pile.classList.toggle("empty", !current);
     if (!current) {
-      delete group.chip.dataset.id;
+      delete group.pile.dataset.id;
       setText(group.name, tr("＋ 新建"));
       group.dot.hidden = true;
-      group.ai.hidden = true;
-      group.code.hidden = true;
-      group.x.hidden = true;
-      group.chip.title = tr("这一组还没有终端，点一下开一个");
+      group.state.hidden = true;
+      group.pile.title = tr("这一组还没有终端，点一下开一个");
+      group.glyph.setAttribute("aria-expanded", "false");
       return;
     }
     const state = this.stateOf(current, now);
-    group.chip.dataset.id = current.id;
+    group.pile.dataset.id = current.id;
     setText(group.name, current.name);
     group.dot.hidden = false;
-    group.dot.className = `term-chip-dot term-chip-${state}`;
-    group.code.hidden = false;
-    setText(group.code, this.codeOf(current, state));
-    group.code.classList.toggle("bad", state === "bad");
-    // 「AI 的」那一组的 chip 不用再挂 AI 铭牌，分组名已经说了。
-    group.ai.hidden = !current.ai || group.key === "ai";
-    group.x.hidden = false;
-    group.chip.title = this.titleOf(current, state);
-    group.chip.setAttribute("aria-current", current.active ? "true" : "false");
+    group.dot.className = `term-fdot term-fdot-${state}`;
+    const code = this.codeOf(current, state);
+    const label = code || (state === "run" ? (current.ai ? tr("运行中") : tr("正在输出")) : "");
+    setText(group.state, label);
+    group.state.hidden = !label;
+    group.state.classList.toggle("bad", state === "bad");
+    group.pile.title = this.titleOf(current, state);
+    group.pile.setAttribute("aria-current", current.active ? "true" : "false");
+    group.glyph.setAttribute("aria-expanded", this.open === group.key ? "true" : "false");
+    group.glyph.title = tr("展开这一组的终端");
   }
 
-  private paintPop(group: GroupView, items: TermRowInfo[], now: number): void {
-    const running = items.filter((item) => this.stateOf(item, now) === "run").length;
-    setText(group.popTitle, tr("{p1} 个终端", { p1: items.length }));
-    setText(group.popSub, running ? tr("{p1} 在跑", { p1: running }) : tr("都空闲"));
-    group.prune.hidden = group.key !== "mine" || !items.some((item) => !item.ai && item.exitCode !== null);
+  private buildTraySec(key: GroupKey): TraySec {
+    const box = el("div", "term-tray-sec");
+    box.dataset.group = key;
+    box.hidden = true;
+    const label = el("span", "term-tray-label");
+    const list = el("div", "term-tray-list");
+    let newBtn: HTMLButtonElement | null = null;
+    let prune: HTMLButtonElement | null = null;
+    if (key === "mine") {
+      newBtn = el("button", "term-tray-new", tr("＋ 新建"));
+      newBtn.type = "button";
+      newBtn.onclick = () => this.host.newTerminal(newBtn!);
+      prune = el("button", "term-tray-prune", tr("清掉已退出的"));
+      prune.type = "button";
+      prune.title = tr("把我自己已经退出的终端收掉（AI 的命令保留最新 20 个）");
+      prune.onclick = () => this.pruneExited();
+    }
+    box.append(label, list);
+    if (newBtn && prune) box.append(newBtn, prune);
+    return { box, label, list, newBtn, prune };
   }
 
-  private paintRow(els: RowEls, item: TermRowInfo, now: number): void {
+  private paintTray(now: number): void {
+    for (const [id, els] of [...this.blocks]) {
+      if (this.items.some((item) => item.id === id)) continue;
+      els.box.remove();
+      this.blocks.delete(id);
+    }
+    this.tray.hidden = this.open === null;
+    for (const key of ["mine", "ai"] as const) {
+      const sec = this.secs[key];
+      sec.box.hidden = this.open !== key;
+      this.paintTraySec(sec, key, now);
+    }
+  }
+
+  /** 两段的展开条都常驻在 DOM 里（只显示开着那段），块按 id 原地复用，不因为开合清空。 */
+  private paintTraySec(sec: TraySec, key: GroupKey, now: number): void {
+    const items = this.items.filter((item) => (item.ai !== null) === (key === "ai"));
+    setText(sec.label, `${key === "mine" ? tr("人开的") : tr("AI 开的")} ${items.length}`);
+    items.forEach((item, at) => {
+      const els = this.blocks.get(item.id) ?? this.buildBlock(item);
+      this.paintBlock(els, item, now);
+      if (sec.list.children[at] !== els.box) {
+        sec.list.insertBefore(els.box, sec.list.children[at] ?? null);
+      }
+    });
+    if (sec.prune) sec.prune.hidden = !items.some((item) => !item.ai && item.exitCode !== null);
+  }
+
+  private paintBlock(els: BlockEls, item: TermRowInfo, now: number): void {
     const state = this.stateOf(item, now);
-    els.row.classList.toggle("on", item.active);
-    for (const s of ["run", "idle", "ok", "bad"] as const) els.row.classList.toggle(`term-card-${s}`, s === state);
-    if (item.active) els.row.setAttribute("aria-current", "true");
-    else els.row.removeAttribute("aria-current");
+    els.box.classList.toggle("on", item.active);
+    for (const s of ["run", "idle", "ok", "bad"] as const) {
+      els.box.classList.toggle(`term-blk-${s}`, s === state);
+      els.dot.classList.toggle(s, s === state);
+    }
+    if (item.active) els.box.setAttribute("aria-current", "true");
+    else els.box.removeAttribute("aria-current");
     setText(els.name, item.name);
-    setText(els.dir, item.cwd);
     const code = this.codeOf(item, state);
     setText(els.code, code);
     els.code.hidden = !code;
-    setText(els.st, this.statusText(item, state));
-    els.st.hidden = !!code;
-    els.ai.hidden = !item.ai;
-    els.admin.hidden = !item.admin;
-    els.row.title = this.titleOf(item, state);
+    setText(els.state, this.statusText(item, state));
+    els.state.hidden = !!code;
+    els.box.dataset.cwd = item.cwd;
+    els.box.title = this.titleOf(item, state);
   }
 
-  private buildRow(group: GroupView, item: TermRowInfo): RowEls {
-    const row = el("button", "term-card term-row");
-    row.type = "button";
-    row.dataset.id = item.id;
-    const top = el("span", "term-card-top");
-    const dot = el("span", "term-card-dot");
-    const name = el("span", "term-card-name");
-    const ai = el("span", "term-card-ai", "AI");
-    const admin = el("span", "term-card-admin", tr("管理员"));
-    const code = el("span", "term-card-code");
-    const x = el("span", "term-card-x", "×");
+  private buildBlock(item: TermRowInfo): BlockEls {
+    const box = el("button", "term-blk");
+    box.type = "button";
+    box.dataset.id = item.id;
+    const dot = el("span", "term-blk-dot");
+    const name = el("span", "term-blk-name");
+    const state = el("span", "term-blk-st");
+    const code = el("span", "term-blk-code");
+    const x = el("span", "term-blk-x", "×");
     x.title = tr("关掉这个终端");
     x.onclick = (ev) => {
       ev.stopPropagation();
       this.host.close(item.id);
     };
-    top.append(dot, name, ai, admin, x);
-    const dir = el("span", "term-card-dir");
-    const st = el("span", "term-card-st");
-    const met = el("span", "term-card-met");
-    met.append(dir, st, code);
-    row.append(top, met);
-    row.onclick = () => {
-      group.pick = row.dataset.id ?? group.pick;
-      this.closeAll();
-      this.host.activate(row.dataset.id ?? "");
+    box.append(dot, name, state, code, x);
+    box.onclick = () => {
+      const group = this.groupOf(item.id);
+      if (group) group.pick = item.id;
+      this.open = null;
+      this.refresh();
+      this.host.activate(item.id);
     };
-    row.oncontextmenu = (ev) => {
+    box.oncontextmenu = (ev) => {
       ev.preventDefault();
-      this.openMenu(row);
+      this.openMenu(box);
     };
-    const els: RowEls = { row, dot, name, ai, admin, code, st, dir };
-    group.rows.set(item.id, els);
+    const els: BlockEls = { box, dot, name, state, code, x };
+    this.blocks.set(item.id, els);
     return els;
+  }
+
+  private paintFlag(): void {
+    const current = this.items.find((item) => item.active);
+    this.flag.hidden = current?.admin !== true;
   }
 
   // ------------------------------------------------------------------ 状态
@@ -393,56 +397,54 @@ export class TermHead {
 
   // ------------------------------------------------------------------ 开合
 
-  private activateGroup(group: GroupView): void {
-    if (!group.pick) {
-      this.closeAll();
-      this.host.newTerminal(group.chip);
+  private toggle(group: GroupView): void {
+    const items = this.items.filter((item) => (item.ai !== null) === (group.key === "ai"));
+    if (!items.length) {
+      if (group.key === "mine") this.host.newTerminal(group.pile);
       return;
     }
-    this.closeAll();
-    this.host.activate(group.pick);
-  }
-
-  private toggle(group: GroupView): void {
-    const open = group.pop.hidden;
-    this.closeAll();
-    if (!open) return;
-    group.pop.hidden = false;
-    group.chevron.setAttribute("aria-expanded", "true");
-    group.box.classList.add("open");
-    const active = this.items.find((item) => item.active && (item.ai !== null) === (group.key === "ai"));
-    (active ? group.rows.get(active.id) : undefined)?.row.scrollIntoView({ block: "nearest" });
-  }
-
-  private closeAll(): void {
-    for (const group of [this.groups.mine, this.groups.ai]) {
-      group.pop.hidden = true;
-      group.chevron.setAttribute("aria-expanded", "false");
-      group.box.classList.remove("open");
+    if (this.open === group.key) {
+      this.open = null;
+      this.paintGroup(group, items, Date.now());
+      this.paintTray(Date.now());
+      return;
     }
+    this.open = group.key;
+    this.refresh();
+    this.blocks.get(group.pick ?? "")?.box.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const pick = group.pick ?? items[0].id;
+    this.host.activate(pick);
   }
 
   private groupOf(id: string): GroupView | null {
-    for (const group of [this.groups.mine, this.groups.ai]) if (group.rows.has(id)) return group;
+    for (const group of [this.groups.mine, this.groups.ai]) {
+      if (this.items.some((item) => item.id === id && (item.ai !== null) === (group.key === "ai"))) return group;
+    }
     return null;
   }
 
   private readonly onOutside = (ev: Event): void => {
-    if (!this.el.contains(ev.target as Node)) this.closeAll();
+    if (this.open === null) return;
+    const target = ev.target as Node;
+    if (this.el.contains(target) || this.tray.contains(target)) return;
+    this.open = null;
+    this.refresh();
   };
 
   private readonly onKey = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") this.closeAll();
+    if (ev.key !== "Escape" || this.open === null) return;
+    this.open = null;
+    this.refresh();
   };
 
-  // ------------------------------------------------------------------ 行内动作
+  // ------------------------------------------------------------------ 块内动作
 
-  private openMenu(row: HTMLElement): void {
-    const id = row.dataset.id ?? "";
+  private openMenu(box: HTMLElement): void {
+    const id = box.dataset.id ?? "";
     openAnchorMenu({
-      anchor: row,
+      anchor: box,
       kind: "card",
-      cls: "term-card-menu term-menu",
+      cls: "term-blk-menu term-menu",
       items: [
         { label: tr("切过去"), run: () => this.host.activate(id) },
         { label: tr("复制目录"), run: () => this.copyCwd(this.items.find((item) => item.id === id)?.cwd ?? "") },
@@ -452,7 +454,7 @@ export class TermHead {
     });
   }
 
-  /** 「关闭其他」只关同一组（我的 / AI 的）：AI 在跑的命令不该被我的组连坐。 */
+  /** 「关闭其他」只关同一段（人 / AI）：AI 在跑的命令不该被人的那一段连坐。 */
   private closeOthers(id: string): void {
     const target = this.items.find((item) => item.id === id);
     if (!target) return;
@@ -463,7 +465,7 @@ export class TermHead {
     }
   }
 
-  /** 「清掉已退出的」：只清我自己的组。 */
+  /** 「清掉已退出的」：只清人开的那一段。 */
   private pruneExited(): void {
     for (const item of [...this.items]) {
       if (!item.ai && item.exitCode !== null) this.host.close(item.id);
@@ -483,18 +485,21 @@ export class TermHead {
     this.host.hintTooMany(live);
   }
 
-  /** 「正在输出」会自己变成「空闲」，所以 dock 看得见时每秒重画一次。 */
+  // ------------------------------------------------------------------ 时钟
+
+  /** 只在「正在输出 → 空闲」这条边上要重画，别的状态不会自己变。 */
   private syncClock(): void {
-    if (this.shown && !this.clock) {
-      this.clock = window.setInterval(() => this.refresh(), 1000);
-    } else if (!this.shown && this.clock) {
+    const need = this.shown && this.items.some((item) => this.stateOf(item, Date.now()) === "run");
+    if (need && !this.clock) {
+      this.clock = window.setInterval(() => this.refresh(), 500);
+    } else if (!need) {
       this.stopClock();
     }
   }
 
   private stopClock(): void {
     if (!this.clock) return;
-    window.clearInterval(this.clock);
+    clearInterval(this.clock);
     this.clock = 0;
   }
 }
