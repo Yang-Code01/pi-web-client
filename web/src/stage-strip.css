@@ -1,13 +1,13 @@
 /*
  * 台前调度（D499）。样式只在这里：左栏树（`.session-card`）还是老样子，两套不共用选择器。
  *
- * 只有 transform / opacity 会动：条目换位置改 `--i`（translateY 过渡），悬停改卡片的 rotateY。
+ * 只有 transform / opacity 会动：条目换位置改 `--c/--r`（translate 过渡），悬停改卡片的 rotateY。
  * 尺寸全是 `stage-strip.ts` 量好写进来的变量（--st-tw 缩略图宽、--st-ch 卡高、--st-W/--st-H 中栏、--st-k 缩放、
- * --st-slot 一格高、--n 条数），这里不量任何东西。倾斜：perspective 340px + rotateY 26°，跟原型 B+ 一致。
+ * --st-slot 一格高、--st-colw 一列宽、--rows 行数），这里不量任何东西。倾斜：perspective 340px + rotateY 26°，跟原型 B+ 一致。
  */
 .stage-strip {
   position: relative;
-  height: calc(var(--n, 0) * var(--st-slot, 160px) + 8px);
+  height: calc(var(--rows, 0) * var(--st-slot, 160px) + 8px);
   margin: 2px -4px 0;
   user-select: none;
 }
@@ -19,9 +19,10 @@
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
+  width: var(--st-colw, 100%);
   height: var(--st-slot, 160px);
-  transform: translateY(calc(var(--i, 0) * var(--st-slot, 160px)));
+  /* 第 --r 行、第 --c 列：左栏够宽时多列（stage-strip.ts 的 measure） */
+  transform: translate(calc(var(--c, 0) * var(--st-colw, 0px)), calc(var(--r, 0) * var(--st-slot, 160px)));
   transition:
     transform 480ms cubic-bezier(0.32, 0.72, 0, 1),
     opacity 120ms linear;
@@ -168,7 +169,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  width: var(--st-tw, 150px);
+  /* 说明行用整栏宽（不跟卡片一样窄），左栏拖窄时名字也不至于被时间与胶囊挤没 */
+  width: var(--st-capw, 200px);
+  container-type: inline-size;
   height: 18px;
   font-size: 11.5px;
   pointer-events: none;
@@ -180,8 +183,8 @@
   white-space: nowrap;
 }
 .stage-cap .nm {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 3em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -366,4 +369,11 @@
 .stage-fly .stage-ph-text,
 .stage-fly .stage-ph-lines {
   visibility: hidden;
+}
+
+/* 左栏拖得很窄：先让出「几分钟前」，名字和状态胶囊留着 */
+@container (max-width: 170px) {
+  .stage-cap .ago {
+    display: none;
+  }
 }

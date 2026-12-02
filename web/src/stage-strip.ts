@@ -3,7 +3,7 @@
  * 刚才那个飞回第一格。原型与选型（四片里选了 B+）在分支 `proto/stage-manager` 的 `proto/stage-manager/`。
  *
  * 性能约定（#837 被回退就是因为卡，这一版的全部理由）：
- * - 条目**按会话 id 复用**：socket 每推一次只改胶囊文字与 `--i`，不重建；位置全靠 `transform`。
+ * - 条目**按会话 id 复用**：socket 每推一次只改胶囊文字与 `--i/--c/--r`，不重建；位置全靠 `transform`。
  * - 缩略图内容是离开那个会话时的**快照**（聊天区最后几条的克隆，`inert`），按中栏同尺寸排版再整体缩小；
  *   没打开过的会话画首条消息占位。页面上只有当前会话的消息，别的会话没有内容可画。
  * - 换台：两个替身（快照克隆）分别从缩略图飞进中栏、从中栏飞回第一格，只动 transform（WAAPI，合成线程）。
@@ -118,6 +118,8 @@ export class StageStrip {
   private history: { done: () => boolean; stop: () => void } | null = null;
   private readonly empty = el("div", "empty stage-empty", tr("台前没有别的窗口了。开一个新会话，或在这里等它跑起来。"));
   private dragged = false;
+  /** 左栏够宽时排几列（measure 算）。 */
+  private cols = 1;
   /** 直接换会话（过滤结果行用）：不飞，交给 App。 */
   readonly open = (id: string, groupId: string): void => this.host.open(id, groupId);
 
@@ -140,16 +142,40 @@ export class StageStrip {
     const H = pane.clientHeight;
     const side = this.el.clientWidth;
     if (!W || !H || !side) return;
-    const tw = Math.max(84, Math.min(132, side - CARD_X - 120));
+    // 宽度跟着左栏走（拖宽左栏缩略图跟着变大），右边留出悬停右移与×的地方；高度另封顶在中栏的 42%，
+    // 中栏又高又窄时不至于一张卡占掉半屏。高度封顶以后左栏还宽出一截，就排成多列（用户 2026-12-02：空间没利用上）。
+    const capW = W * 0.42; // 卡高 = 宽 × H/W ≤ 0.42H
+    const cols = Math.max(1, Math.round(side / (capW + CARD_X + 36)));
+    const colW = side / cols;
+    const tw = Math.round(Math.max(84, Math.min(colW - CARD_X - 36, capW)));
     const k = tw / W;
     const ch = Math.round(H * k);
     const s = this.el.style;
     s.setProperty("--st-W", `${W}px`);
     s.setProperty("--st-H", `${H}px`);
     s.setProperty("--st-k", String(k));
+    s.setProperty("--st-colw", `${colW}px`);
+    s.setProperty("--st-capw", `${Math.max(60, colW - CARD_X - 10)}px`);
     s.setProperty("--st-tw", `${tw}px`);
     s.setProperty("--st-ch", `${ch}px`);
     s.setProperty("--st-slot", `${ch + CAP_H + GAP}px`);
+    if (cols !== this.cols) {
+      this.cols = cols;
+      this.order.forEach((id, i) => this.grid(this.items.get(id), i));
+      s.setProperty("--rows", String(Math.ceil(this.order.length / cols)));
+    }
+  }
+
+  /** 第 i 个落在哪一格：行优先，最近用过的在左上。只改变量，位置由 CSS 的 transform 过渡。 */
+  private grid(item: Item | undefined, i: number): void {
+    if (!item) return;
+    const st = item.it.style;
+    const set = (k: string, v: number) => {
+      if (st.getPropertyValue(k) !== String(v)) st.setProperty(k, String(v));
+    };
+    set("--i", i);
+    set("--c", i % this.cols);
+    set("--r", Math.floor(i / this.cols));
   }
 
   /** 离开一个会话前拍它的快照（`App.openSession` 在换 `currentId` 之前调）。 */
@@ -186,7 +212,7 @@ export class StageStrip {
       dropSnap(id);
     }
     order.forEach((id, i) => this.place(byId.get(id)!, i, opts.armedId));
-    this.el.style.setProperty("--n", String(order.length));
+    this.el.style.setProperty("--rows", String(Math.ceil(order.length / this.cols)));
     if (!order.length) this.el.append(this.empty);
     else this.empty.remove();
   }
@@ -199,7 +225,7 @@ export class StageStrip {
       this.items.set(id, item);
       this.el.append(item.it);
     }
-    if (item.it.style.getPropertyValue("--i") !== String(i)) item.it.style.setProperty("--i", String(i));
+    this.grid(item, i);
     item.it.classList.toggle("landing", id === this.landing);
     this.paint(item, row, armedId === id);
   }
@@ -329,14 +355,16 @@ export class StageStrip {
     const home = stagePose(0, 0, 1, 0, H);
     // 第一格在哪：条的顶（滚回最上面之后的位置）。左栏滚下去了就顺手平滑滚回去，旧台前落在看得见的地方。
     const scroller = this.host.scroller();
-    const top = this.el.getBoundingClientRect().top + scroller.scrollTop * s;
+    const box = this.el.getBoundingClientRect();
+    const top = box.top + scroller.scrollTop * s;
+    const left = box.left + CARD_X * s; // 第一格永远在第一列
     if (scroller.scrollTop > 0) scroller.scrollTo({ top: 0, behavior: "smooth" });
     const opt: KeyframeAnimationOptions = { duration: FLY_MS, easing: EASE, fill: "forwards" };
     const gin = this.ghost(inSnap, pr, s, 61);
     this.flight = [gin.animate([{ transform: at(from.x, from.y) }, { transform: home }], opt)];
     if (outSnap) {
       const gout = this.ghost(outSnap.cloneNode(true) as HTMLElement, pr, s, 60);
-      this.flight.push(gout.animate([{ transform: home }, { transform: at(from.x, top + item0Top * s) }], opt));
+      this.flight.push(gout.animate([{ transform: home }, { transform: at(left, top + item0Top * s) }], opt));
     }
     pane.style.opacity = "0";
     this.history = watchHistory(this.host.chatScroll());
