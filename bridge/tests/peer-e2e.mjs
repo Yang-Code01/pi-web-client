@@ -113,7 +113,16 @@ try {
       ]);
       const c = contacts.contacts?.find((x) => x.nodeId === sb);
       const p = live?.online?.find((x) => x.nodeId === sb);
-      return c && p && c.quick === false && c.friend === false && c.incoming === false && c.outgoing === false && c.online === true && c.livePort === p.port ? c : false;
+      return c &&
+        p &&
+        c.quick === false &&
+        c.friend === false &&
+        c.incoming === false &&
+        c.outgoing === false &&
+        c.online === true &&
+        c.livePort === p.port
+        ? c
+        : false;
     },
     8000,
   );
@@ -168,7 +177,9 @@ try {
         c.hostname === p.hostname,
         c.addr === p.addr,
         c.livePort === p.port,
-      ].every(Boolean) ? c : false;
+      ].every(Boolean)
+        ? c
+        : false;
     },
     8000,
   );
@@ -191,7 +202,8 @@ try {
       ]);
       const onA = a.contacts?.filter((x) => x.nodeId === sc) ?? [];
       const onC = c.contacts?.filter((x) => x.nodeId === sa) ?? [];
-      const ok = (row) => row?.quick === true && row.friend === false && row.incoming === false && row.outgoing === false;
+      const ok = (row) =>
+        row?.quick === true && row.friend === false && row.incoming === false && row.outgoing === false;
       return onA.length === 1 && onC.length === 1 && ok(onA[0]) && ok(onC[0]) ? { onA, onC } : false;
     },
     8000,
@@ -209,12 +221,19 @@ try {
   const aOnC = cAfterQuick.contacts?.find((x) => x.nodeId === sa);
   const cHistory = await (await fetch(`http://127.0.0.1:17968/messages?peer=${sa}`)).json();
   if (
-    !cOnA?.quick || !aOnC?.quick ||
-    cOnA?.friend || cOnA?.incoming || cOnA?.outgoing ||
-    aOnC?.friend || aOnC?.incoming || aOnC?.outgoing ||
+    !cOnA?.quick ||
+    !aOnC?.quick ||
+    cOnA?.friend ||
+    cOnA?.incoming ||
+    cOnA?.outgoing ||
+    aOnC?.friend ||
+    aOnC?.incoming ||
+    aOnC?.outgoing ||
     (cHistory.entries ?? []).length > 0
   ) {
-    throw new Error(`接收 friend-quick 不该回 friend-accept / 产生待处理 / 写历史：A=${JSON.stringify(cOnA)} C=${JSON.stringify(aOnC)} 历史=${JSON.stringify(cHistory.entries)}`);
+    throw new Error(
+      `接收 friend-quick 不该回 friend-accept / 产生待处理 / 写历史：A=${JSON.stringify(cOnA)} C=${JSON.stringify(aOnC)} 历史=${JSON.stringify(cHistory.entries)}`,
+    );
   }
   log("ok 接收 friend-quick 不回 friend-accept、不写待处理、不写对话历史");
 
@@ -237,7 +256,8 @@ try {
   if (!quickAgain.ok) throw new Error(`重复快捷添加应 200，实际 ${quickAgain.status} ${await quickAgain.text()}`);
   await new Promise((r) => setTimeout(r, 900));
   const dedupQuick = await (await fetch("http://127.0.0.1:17965/contacts")).json();
-  if ((dedupQuick.contacts ?? []).filter((x) => x.nodeId === sc).length !== 1) throw new Error("重复快捷添加写出了两行关系");
+  if ((dedupQuick.contacts ?? []).filter((x) => x.nodeId === sc).length !== 1)
+    throw new Error("重复快捷添加写出了两行关系");
   log("ok 重复快捷添加不产生重复关系");
 
   const quickText = await fetch("http://127.0.0.1:17965/send", {
@@ -266,7 +286,13 @@ try {
   log("ok quick 文字送到对端且折叠成 delivered");
 
   // #507：记录包走同一条 inbox / outbox；零张图的包也要能收到并入历史。
-  const notePayload = { title: "复现步骤", body: "<p>点一下<b>提交</b></p>", kind: "bug", status: "pending", shots: [] };
+  const notePayload = {
+    title: "复现步骤",
+    body: "<p>点一下<b>提交</b></p>",
+    kind: "bug",
+    status: "pending",
+    shots: [],
+  };
   const noteSend = await fetch("http://127.0.0.1:17965/note", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -296,7 +322,13 @@ try {
     body: JSON.stringify({
       proto: 1,
       kind: "note",
-      control: { id: "00000000-0000-4000-8000-00000000n0t3", at: Date.now(), from: { nodeId: sa, port: 17965 }, to: { kind: "node", id: sc }, note: { ...notePayload, shots: [{ name: "a.png", size: 1, sha256: "nope" }] } },
+      control: {
+        id: "00000000-0000-4000-8000-00000000n0t3",
+        at: Date.now(),
+        from: { nodeId: sa, port: 17965 },
+        to: { kind: "node", id: sc },
+        note: { ...notePayload, shots: [{ name: "a.png", size: 1, sha256: "nope" }] },
+      },
     }),
   });
   const badShotBody = await badShot.json();
@@ -398,7 +430,8 @@ try {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ peer: sc, action: "quick" }),
   });
-  if (!backQuick.ok) throw new Error(`忽略名单里重新快捷添加应 200，实际 ${backQuick.status} ${await backQuick.text()}`);
+  if (!backQuick.ok)
+    throw new Error(`忽略名单里重新快捷添加应 200，实际 ${backQuick.status} ${await backQuick.text()}`);
   const kept = await until(
     "已有 quick 关系不被忽略名单吞掉",
     async () => {
@@ -540,14 +573,17 @@ try {
   await new Promise((r) => setTimeout(r, 1200));
   const leaked = heard.filter((p) => p.nodeId === sd);
   sniffer.close();
-  if (leaked.length) throw new Error(`隐身还发了 ${leaked.length} 条 announce：${JSON.stringify(leaked[0]).slice(0, 160)}`);
+  if (leaked.length)
+    throw new Error(`隐身还发了 ${leaked.length} 条 announce：${JSON.stringify(leaked[0]).slice(0, 160)}`);
   log("ok 隐身不发 announce");
 
-  const invisible = await (await fetch("http://127.0.0.1:17970/peer/hello", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ proto: 1, nodeId: "probe-invisible", nickname: "探针" }),
-  })).json();
+  const invisible = await (
+    await fetch("http://127.0.0.1:17970/peer/hello", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ proto: 1, nodeId: "probe-invisible", nickname: "探针" }),
+    })
+  ).json();
   if (invisible.hidden !== true) throw new Error(`隐身不该交身份，实际 ${JSON.stringify(invisible)}`);
   log("ok 隐身不回 hello 身份");
 
@@ -575,7 +611,8 @@ try {
   if (!added.ok) throw new Error(`隐身时 /peer/add 回 ${added.status}：${await added.text()}`);
   await new Promise((r) => setTimeout(r, 600));
   tap.close();
-  if (unicast.length) throw new Error(`隐身加手动地址还发了 ${unicast.length} 条单播：${JSON.stringify(unicast[0]).slice(0, 160)}`);
+  if (unicast.length)
+    throw new Error(`隐身加手动地址还发了 ${unicast.length} 条单播：${JSON.stringify(unicast[0]).slice(0, 160)}`);
   log("ok 隐身加手动地址不发单播");
   D.kill();
 
@@ -636,7 +673,14 @@ try {
     body: JSON.stringify({
       proto: 1,
       kind: "text",
-      message: { id: "spoof-1", at: Date.now(), from: { nodeId: "who-am-i", nickname: "冒充者", port: 1 }, to: { kind: "node", id: sb }, kind: "text", text: "我是甲" },
+      message: {
+        id: "spoof-1",
+        at: Date.now(),
+        from: { nodeId: "who-am-i", nickname: "冒充者", port: 1 },
+        to: { kind: "node", id: sb },
+        kind: "text",
+        text: "我是甲",
+      },
     }),
   });
   const spoofBody = await spoof.json();
@@ -686,11 +730,13 @@ try {
   void bothFriends;
   log("ok 接受后两边都是好友（outgoing / incoming 都清掉）");
 
-  const fav = await (await fetch("http://127.0.0.1:17965/friend", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ peer: sb, action: "favorite", on: true }),
-  })).json();
+  const fav = await (
+    await fetch("http://127.0.0.1:17965/friend", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ peer: sb, action: "favorite", on: true }),
+    })
+  ).json();
   if (!fav.contact?.favorite) throw new Error("收藏没生效");
   // 收藏是单向偏好，不该传到对端。
   const bSide = await (await fetch("http://127.0.0.1:17966/contacts")).json();
@@ -729,7 +775,11 @@ try {
 
   // 未读：B 从来没打过水位 ⇒ A 发几条就算几条。
   for (const text of ["未读一", "未读二"]) {
-    const r = await fetch("http://127.0.0.1:17965/send", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ peer: sb, text }) });
+    const r = await fetch("http://127.0.0.1:17965/send", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ peer: sb, text }),
+    });
     if (!r.ok) throw new Error(`发「${text}」失败：${r.status} ${await r.text()}`);
   }
   const unreadThread = await until(
@@ -770,7 +820,11 @@ try {
     8000,
   );
   // 再来一条：只多这一条。
-  await fetch("http://127.0.0.1:17965/send", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ peer: sb, text: "水位之后" }) });
+  await fetch("http://127.0.0.1:17965/send", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, text: "水位之后" }),
+  });
   await until(
     "水位之后新来的那条算 1 条未读",
     async () => {
@@ -797,7 +851,11 @@ try {
   log("ok 置顶 / 静音 / 草稿只在本机生效，置顶排最前");
 
   // 输入中：3 秒窗口，不落盘。
-  await fetch("http://127.0.0.1:17965/typing", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ peer: sb }) });
+  await fetch("http://127.0.0.1:17965/typing", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb }),
+  });
   const typingOn = await until(
     "对端看到「正在输入」",
     async () => {
@@ -850,7 +908,14 @@ try {
   const oldId = "old-" + Date.now();
   fs.appendFileSync(
     path.join(ROOT, "a", "history", `${sb}.jsonl`),
-    JSON.stringify({ id: oldId, at: Date.now() - 5 * 60_000, from: { nodeId: sa, nickname: "甲" }, to: { kind: "node", id: sb }, kind: "text", text: "很久以前" }) + "\n",
+    JSON.stringify({
+      id: oldId,
+      at: Date.now() - 5 * 60_000,
+      from: { nodeId: sa, nickname: "甲" },
+      to: { kind: "node", id: sb },
+      kind: "text",
+      text: "很久以前",
+    }) + "\n",
   );
   const late = await fetch("http://127.0.0.1:17965/recall", {
     method: "POST",
@@ -862,6 +927,79 @@ try {
     throw new Error(`超过 2 分钟应拒绝撤回，实际 ${late.status} ${JSON.stringify(lateBody)}`);
   }
   log("ok 超过 2 分钟的撤回被拒（400 + 文案）");
+
+  // ---- D499：编辑一条已发消息（两边同步、原文留在 JSONL、不是自己的不能改） ----
+  const editSend = await fetch("http://127.0.0.1:17965/send", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, text: "编辑前" }),
+  });
+  if (!editSend.ok) throw new Error(`发「编辑前」失败：${editSend.status} ${await editSend.text()}`);
+  const editSentBody = await editSend.json();
+  if (!editSentBody.id) throw new Error(`/send 没回 id：${JSON.stringify(editSentBody)}`);
+  const editTargetId = editSentBody.id;
+  await until(
+    "B 收到「编辑前」",
+    async () => (await msgsOf(17966, sa)).find((e) => e.id === editTargetId && e.text === "编辑前"),
+    8000,
+  );
+  const editRes = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: editTargetId, edit: { text: "编辑后" } }),
+  });
+  const editBody = await editRes.json();
+  if (!editRes.ok) throw new Error(`编辑失败：${editRes.status} ${JSON.stringify(editBody)}`);
+  if (editBody.local !== false) throw new Error(`对方在线且支持时不该是 local：${JSON.stringify(editBody)}`);
+  await until(
+    "自己这边看到新正文与「已编辑」",
+    async () => {
+      const row = (await msgsOf(17965, sb)).find((e) => e.id === editTargetId);
+      return row?.text === "编辑后" && row?.edited === true ? row : null;
+    },
+    8000,
+  );
+  const editedTheirs = await until(
+    "对端看到的也是新正文",
+    async () => (await msgsOf(17966, sa)).find((e) => e.id === editTargetId && e.text === "编辑后"),
+    8000,
+  );
+  if (editedTheirs.edited !== true) throw new Error("对端那条没挂「已编辑」");
+  // append-only：原文还在 A 的历史文件里。
+  const aHistory = fs.readFileSync(path.join(ROOT, "a", "history", `${sb}.jsonl`), "utf8");
+  if (!aHistory.includes("编辑前")) throw new Error("编辑把原文从历史里抹掉了");
+  // A 这边塞一条「B 发来的」消息（这条用例里消息只往一个方向走，没有现成的）。
+  const foreignId = "foreign-" + Date.now();
+  fs.appendFileSync(
+    path.join(ROOT, "a", "history", `${sb}.jsonl`),
+    JSON.stringify({
+      id: foreignId,
+      at: Date.now(),
+      from: { nodeId: sb, nickname: "乙" },
+      to: { kind: "node", id: sa },
+      kind: "text",
+      text: "别人发的",
+    }) + String.fromCharCode(10),
+  );
+  const editForeign = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: foreignId, edit: { text: "改别人的" } }),
+  });
+  if (editForeign.status !== 400) throw new Error(`编辑别人的消息应 400，实际 ${editForeign.status}`);
+  const editRecalled = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: recallTarget.id, edit: { text: "改撤回的" } }),
+  });
+  if (editRecalled.status !== 400) throw new Error(`编辑撤回了的消息应 400，实际 ${editRecalled.status}`);
+  const editEmpty = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: editTargetId, edit: { text: "   " } }),
+  });
+  if (editEmpty.status !== 400) throw new Error(`改成空消息应 400，实际 ${editEmpty.status}`);
+  log("ok 编辑两边同步、原文留在历史里，改别人的 / 撤回的 / 改成空都被拒");
 
   // 重发：同一个 id 再投一次，历史里还是一条，对端也只有一份。
   const retryTarget = (await msgsOf(17965, sb)).find((e) => e.kind === "text" && e.text === "未读一");
@@ -881,15 +1019,19 @@ try {
 
   // 状态派生：把 peer 的 outbox 停掉不容易做，这里只验「送达之后 state=delivered」。
   const delivered = (await msgsOf(17965, sb)).find((e) => e.id === retryTarget.id);
-  if (delivered?.state !== "delivered") throw new Error(`送达后 state 应为 delivered，实际 ${JSON.stringify(delivered?.state)}`);
+  if (delivered?.state !== "delivered")
+    throw new Error(`送达后 state 应为 delivered，实际 ${JSON.stringify(delivered?.state)}`);
   log("ok 送达状态由 receipt 折叠出来（state=delivered）");
 
   // P4：状态字段进 announce，/status 也带一份。
   const stA = await status(17965);
-  if (stA.status !== "online" && stA.status !== "away") throw new Error(`/status 没有本机状态：${JSON.stringify(stA.status)}`);
+  if (stA.status !== "online" && stA.status !== "away")
+    throw new Error(`/status 没有本机状态：${JSON.stringify(stA.status)}`);
   const onlineB = stA.online.find((p) => p.nodeId === sb);
   if (onlineB && typeof onlineB.status !== "string") throw new Error("在线表里没有对端状态");
-  const presence = await (await fetch("http://127.0.0.1:17965/presence", { method: "POST", headers: jsonHeaders, body: "{}" })).json();
+  const presence = await (
+    await fetch("http://127.0.0.1:17965/presence", { method: "POST", headers: jsonHeaders, body: "{}" })
+  ).json();
   if (presence.status !== "online") throw new Error(`页面心跳之后应为 online，实际 ${JSON.stringify(presence)}`);
   log("ok 本机状态（online/away）进 /status 与在线表");
 
@@ -1018,7 +1160,9 @@ try {
   log(`ok 文件送到对端（${Math.round(gotFile.file.size / 1024)} KB，哈希一致）`);
 
   // 页面靠 `thread ?? peerId` 认「这条该画在哪个会话」；1:1 没有 thread，靠 peerId 就是对方 nodeId。
-  const sentTr = (await (await fetch("http://127.0.0.1:17965/transfers")).json()).transfers?.find((t) => t.id === gotFile.id);
+  const sentTr = (await (await fetch("http://127.0.0.1:17965/transfers")).json()).transfers?.find(
+    (t) => t.id === gotFile.id,
+  );
   if (!sentTr || sentTr.thread !== undefined) throw new Error(`1:1 的传输不该带 thread：${JSON.stringify(sentTr)}`);
   if (sentTr.peerId !== sb) throw new Error(`1:1 的传输 peerId 应是对方 nodeId：${JSON.stringify(sentTr)}`);
   log("ok 传输记录带对了会话身份（1:1 靠 peerId）");
@@ -1069,17 +1213,22 @@ try {
   // 离线超时：B 关掉后 30 秒内必须从 A 的列表里消失（这里只验「关了就不是 online 了」，
   // 30 秒本身等不起，所以直接杀掉再看一轮 —— 真实超时逻辑由 prune 的 OFFLINE_MS 保证）。
   B.kill();
-  await until("B 退出", async () => {
-    const s = await status(17966);
-    return s === null;
-  }, 8000);
+  await until(
+    "B 退出",
+    async () => {
+      const s = await status(17966);
+      return s === null;
+    },
+    8000,
+  );
   log("ok 进程能干净退出");
 
   // D325：对方关机了、但还挂在在线表上（端口已经连不上）—— 这正是用户报的那次现场：
   // 绿点还在、发出去的永远「发送中」。消息必须留在队列里可补投，同时把
   // 「试了几次 / 为什么没送到」交给页面，否则页面只能一直画「发送中…」。
   const aStill = await status(17965);
-  if (!aStill?.online?.some((p) => p.nodeId === sb)) throw new Error("B 刚断，A 的在线表里还该留着它（用户遇到的正是这种情形）");
+  if (!aStill?.online?.some((p) => p.nodeId === sb))
+    throw new Error("B 刚断，A 的在线表里还该留着它（用户遇到的正是这种情形）");
   const stallText = `连不上的一条 ${Date.now()}`;
   const stallSend = await fetch("http://127.0.0.1:17965/send", {
     method: "POST",
@@ -1116,12 +1265,18 @@ try {
     },
     10000,
   );
-  if (afterNudge.state !== "sending") throw new Error(`对端还是连不上，state 该继续是 sending，实际 ${afterNudge.state}`);
+  if (afterNudge.state !== "sending")
+    throw new Error(`对端还是连不上，state 该继续是 sending，实际 ${afterNudge.state}`);
   log("ok 立即重试只提前下一次尝试，不多出一条");
 
   // 端口被占：再起一份抢 17968，必须退出码 2（bridge 靠它判断「另一份在跑」，不会无限重启）。
   const dup = spawn(process.execPath, [ENTRY], {
-    env: { ...process.env, PI_PEER_STATE: path.join(ROOT, "dup"), PI_PEER_PORT: "17968", PI_PEER_ANNOUNCE_PORT: "17970" }, // port-guard: allow —— 就是要抢 B 的端口，验「另一份在跑」退出码 2
+    env: {
+      ...process.env,
+      PI_PEER_STATE: path.join(ROOT, "dup"),
+      PI_PEER_PORT: "17968",
+      PI_PEER_ANNOUNCE_PORT: "17970",
+    }, // port-guard: allow —— 就是要抢 B 的端口，验「另一份在跑」退出码 2
     stdio: ["ignore", "pipe", "pipe"],
   });
   const code = await new Promise((resolve) => dup.on("exit", resolve));
@@ -1130,7 +1285,10 @@ try {
 
   // D313：在线名单的变化不再写日志。prune 每 5 秒本来就会刷一行，上面这些等待足够抓到它；
   // 断言的模式要窄（「在线 N 台」），「对方不在线」与隐身横幅那些含「在线」的正常行不算。
-  const onlineLines = peerStdout.join("").split(/\r?\n/).filter((line) => /在线 \d+ 台/.test(line));
+  const onlineLines = peerStdout
+    .join("")
+    .split(/\r?\n/)
+    .filter((line) => /在线 \d+ 台/.test(line));
   if (onlineLines.length) throw new Error(`peer 仍在打印在线人数：${onlineLines[0]}`);
   log("ok 不再打印「在线 N 台」");
 

@@ -29,7 +29,8 @@
      深色下白底配浅色字，整颗页签看不见）。分段控件 / 页签的选中态用强调色实底（D456）。 */
   --mac-knob: #ffffff;
   --mac-track: rgba(120, 120, 128, 0.24);
-  --mac-shadow-window: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22), 0 4px 14px rgba(0, 0, 0, 0.08);
+  --mac-shadow-window:
+    0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22), 0 4px 14px rgba(0, 0, 0, 0.08);
   --mac-shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(40, 50, 90, 0.1);
   --mac-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 12px 36px rgba(0, 0, 0, 0.18);
   --mac-scrim: rgba(40, 44, 60, 0.18);
@@ -52,9 +53,12 @@
   --mac-control-line: rgba(0, 0, 0, 0.5);
   --mac-knob: #f2f2f4;
   --mac-track: rgba(120, 120, 128, 0.36);
-  --mac-shadow-window: 0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 26px 80px rgba(0, 0, 0, 0.55);
-  --mac-shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.6), inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 10px 34px rgba(0, 0, 0, 0.35);
-  --mac-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 14px 40px rgba(0, 0, 0, 0.5);
+  --mac-shadow-window:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 26px 80px rgba(0, 0, 0, 0.55);
+  --mac-shadow-panel:
+    0 0 0 0.5px rgba(0, 0, 0, 0.6), inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 10px 34px rgba(0, 0, 0, 0.35);
+  --mac-shadow-menu:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 14px 40px rgba(0, 0, 0, 0.5);
   --mac-scrim: rgba(0, 0, 0, 0.32);
   --mac-scroll: rgba(255, 255, 255, 0.3);
 }
@@ -75,16 +79,21 @@
   --mac-control-line: rgba(0, 0, 0, 0.45);
   --mac-knob: #f1f4fb;
   --mac-track: rgba(130, 145, 180, 0.34);
-  --mac-shadow-window: 0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 26px 80px rgba(0, 6, 20, 0.6);
-  --mac-shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.55), inset 0 0.5px 0 rgba(200, 220, 255, 0.1), 0 10px 34px rgba(0, 6, 20, 0.4);
-  --mac-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 14px 40px rgba(0, 6, 20, 0.55);
+  --mac-shadow-window:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 26px 80px rgba(0, 6, 20, 0.6);
+  --mac-shadow-panel:
+    0 0 0 0.5px rgba(0, 0, 0, 0.55), inset 0 0.5px 0 rgba(200, 220, 255, 0.1), 0 10px 34px rgba(0, 6, 20, 0.4);
+  --mac-shadow-menu:
+    0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 14px 40px rgba(0, 6, 20, 0.55);
   --mac-scrim: rgba(2, 6, 16, 0.34);
   --mac-scroll: rgba(200, 215, 255, 0.3);
 }
 
 html[data-ui="mac"] {
   /* Apple 的系统字体与等宽字体排在最前；Windows 上自然退回 Segoe UI / 雅黑。 */
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", "PingFang SC", "Hiragino Sans", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", sans-serif;
+  --sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", "PingFang SC", "Hiragino Sans",
+    "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
   --r: 10px;
   /* 全局缓动换成 Apple 的：iOS 弹层那条「快出慢收」，以及带一点回弹的弹簧。 */
@@ -98,7 +107,9 @@ html[data-ui="mac"] {
   color-scheme: light;
 }
 html[data-ui="mac"][data-theme="mac-dark"],
-html[data-ui="mac"][data-theme="mac-midnight"] { color-scheme: dark; }
+html[data-ui="mac"][data-theme="mac-midnight"] {
+  color-scheme: dark;
+}
 
 html[data-ui="mac"] body {
   background: var(--mac-wall);
@@ -110,7 +121,10 @@ html[data-ui="mac"] body {
 }
 /* 选区（D417）：半透明强调色铺在强调色实底的气泡上会完全消失（底对比 1:1），
    在深色主题的玻璃面板上也只有 1.6:1 —— 长段落里看不出边界。改成实心强调色 + 反白字。 */
-html[data-ui="mac"] ::selection { background: var(--accent); color: var(--accent-ink); }
+html[data-ui="mac"] ::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 /* 强调色实底的气泡（对话里的用户消息）里反过来用：底色块 + 强调色字，
    否则选中区与气泡底色是同一个颜色。内网通「我发的」气泡在它自己的 peer.css 里
    有同一条规则（那份文档不加载本文件）。 */
@@ -121,32 +135,91 @@ html[data-ui="mac"] :is(.msg.user .body) ::selection {
 }
 
 /* 叠加式滚动条：细、圆、只在 hover 时变深。 */
-html[data-ui="mac"] ::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
-html[data-ui="mac"] ::-webkit-scrollbar-track { background: transparent; }
+html[data-ui="mac"] ::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+  background: transparent;
+}
+html[data-ui="mac"] ::-webkit-scrollbar-track {
+  background: transparent;
+}
 html[data-ui="mac"] ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--mac-scroll) 70%, transparent);
   border: 3px solid transparent;
   background-clip: content-box;
   border-radius: 999px;
 }
-html[data-ui="mac"] ::-webkit-scrollbar-thumb:hover { background-color: var(--mac-scroll); }
-html[data-ui="mac"] ::-webkit-scrollbar-corner { background: transparent; }
+html[data-ui="mac"] ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--mac-scroll);
+}
+html[data-ui="mac"] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
 
 /* macOS 的焦点环：一圈半透明强调色光晕，不是 2px 实线。 */
-html[data-ui="mac"] :is(button, a, [role="button"], [role="tab"], [role="menuitem"], summary, .session-card):focus-visible {
+html[data-ui="mac"]
+  :is(button, a, [role="button"], [role="tab"], [role="menuitem"], summary, .session-card):focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent) !important;
   outline-offset: 1px !important;
 }
 
 /* ---------------------------------------------------------------- 3. 动效 */
-@keyframes mac-fade-in { from { opacity: 0; } }
-@keyframes mac-fade-out { to { opacity: 0; } }
+@keyframes mac-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes mac-fade-out {
+  to {
+    opacity: 0;
+  }
+}
 /* 窗口 / 设置台：从上方落下来，带一点回弹（macOS 的 sheet 从标题栏滑出）。 */
-@keyframes mac-window-in { from { opacity: 0; translate: 0 -26px; scale: 0.94; } }
-@keyframes mac-window-out { to { opacity: 0; translate: 0 -14px; scale: 0.96; } }
-@keyframes mac-drawer-in { from { opacity: 0.4; translate: 0 48px; } }
+@keyframes mac-window-in {
+  from {
+    opacity: 0;
+    translate: 0 -26px;
+    scale: 0.94;
+  }
+}
+@keyframes mac-window-out {
+  to {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+}
+@keyframes mac-drawer-in {
+  from {
+    opacity: 0.4;
+    translate: 0 48px;
+  }
+}
 /* 右侧抽屉（随手问）：从右边推进来，幅度比窗口小——它贴着屏幕边。 */
-@keyframes mac-side-in { from { opacity: 0; translate: 28px 0; } }
-@keyframes mac-menu-in { from { opacity: 0; scale: 0.92; translate: 0 -4px; } }
-@keyframes mac-toast-in { from { opacity: 0; translate: 0 18px; scale: 0.96; } }
-@keyframes mac-bubble-in { from { opacity: 0; scale: 0.9; translate: 0 8px; } }
+@keyframes mac-side-in {
+  from {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+@keyframes mac-menu-in {
+  from {
+    opacity: 0;
+    scale: 0.92;
+    translate: 0 -4px;
+  }
+}
+@keyframes mac-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.96;
+  }
+}
+@keyframes mac-bubble-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+    translate: 0 8px;
+  }
+}

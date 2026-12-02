@@ -53,7 +53,10 @@ const user = (n, text) => ({
 });
 
 const writeAll = (msgs) =>
-  fs.writeFileSync(file, `${JSON.stringify({ type: "session", id })}\n${msgs.map((n) => JSON.stringify(user(n, `第${n}句`))).join("\n")}\n`);
+  fs.writeFileSync(
+    file,
+    `${JSON.stringify({ type: "session", id })}\n${msgs.map((n) => JSON.stringify(user(n, `第${n}句`))).join("\n")}\n`,
+  );
 
 /** refreshFromFile 用的签名算法，照抄一份好在测试里断言「签名没变」。 */
 const sig = (p) => {
@@ -69,7 +72,10 @@ const lock = async (target) => {
     return { release: async () => fs.rmdirSync(target), error: "EISDIR" };
   }
   const script = `$f=[System.IO.File]::Open("${target}","Open","Read","None"); Write-Output READY; Start-Sleep -Seconds 120; $f.Close()`;
-  const child = spawn("powershell", ["-NoProfile", "-Command", script], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const child = spawn("powershell", ["-NoProfile", "-Command", script], {
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+  });
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("独占句柄没就绪")), 20000);
     child.stdout.once("data", (buf) => {

@@ -10,7 +10,16 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { overtimeSplit, dateKey, defaultRange, defaultWindow, hoursText, reasonText, spanText, stepState } from "../src/attendance-shared.ts";
+import {
+  overtimeSplit,
+  dateKey,
+  defaultRange,
+  defaultWindow,
+  hoursText,
+  reasonText,
+  spanText,
+  stepState,
+} from "../src/attendance-shared.ts";
 
 test("dateKey 用本地日期补零，不跟 UTC 走", () => {
   assert.equal(dateKey(new Date(2026, 10, 7)), "2026-11-07");

@@ -118,12 +118,17 @@ export function lifecycle(): Lifecycle {
   return {
     // Environment first: a test must win over whatever the state dir happens to hold.
     idleMs: positive(process.env.PI_WEB_IDLE_MS) ?? positive(file?.idleMs) ?? DEFAULT_IDLE_MS,
-    scratchIdleMs: nonNegative(process.env.PI_WEB_SCRATCH_IDLE_MS) ?? nonNegative(file?.scratchIdleMs) ?? DEFAULT_SCRATCH_IDLE_MS,
+    scratchIdleMs:
+      nonNegative(process.env.PI_WEB_SCRATCH_IDLE_MS) ?? nonNegative(file?.scratchIdleMs) ?? DEFAULT_SCRATCH_IDLE_MS,
     abortGraceMs: positive(process.env.PI_WEB_ABORT_GRACE_MS) ?? DEFAULT_ABORT_GRACE_MS,
-    archiveIdleMs: nonNegative(process.env.PI_WEB_ARCHIVE_IDLE_MS) ?? nonNegative(file?.archiveIdleMs) ?? DEFAULT_ARCHIVE_IDLE_MS,
-    watermarkBytes: positive(process.env.PI_WEB_WATERMARK_BYTES) ?? positive(file?.watermarkBytes) ?? DEFAULT_WATERMARK_BYTES,
+    archiveIdleMs:
+      nonNegative(process.env.PI_WEB_ARCHIVE_IDLE_MS) ?? nonNegative(file?.archiveIdleMs) ?? DEFAULT_ARCHIVE_IDLE_MS,
+    watermarkBytes:
+      positive(process.env.PI_WEB_WATERMARK_BYTES) ?? positive(file?.watermarkBytes) ?? DEFAULT_WATERMARK_BYTES,
     autoReviewExempt:
-      booleanFlag(process.env.PI_WEB_AUTO_REVIEW_EXEMPT) ?? booleanFlag(file?.autoReviewExempt) ?? DEFAULT_AUTO_REVIEW_EXEMPT,
+      booleanFlag(process.env.PI_WEB_AUTO_REVIEW_EXEMPT) ??
+      booleanFlag(file?.autoReviewExempt) ??
+      DEFAULT_AUTO_REVIEW_EXEMPT,
   };
 }
 
@@ -157,7 +162,8 @@ export function writeLifecycle(patch: LifecyclePatch): Lifecycle | null {
   if (idleMs === null && archiveIdleMs === null && watermarkBytes === null && autoReviewExempt === null) return null;
   const file = statePath("lifecycle.json");
   const current = readJson<Record<string, unknown>>(file, {});
-  const next: Record<string, unknown> = current && typeof current === "object" && !Array.isArray(current) ? { ...current } : {};
+  const next: Record<string, unknown> =
+    current && typeof current === "object" && !Array.isArray(current) ? { ...current } : {};
   if (idleMs !== null) next.idleMs = idleMs;
   if (archiveIdleMs !== null) next.archiveIdleMs = archiveIdleMs;
   if (watermarkBytes !== null) next.watermarkBytes = watermarkBytes;

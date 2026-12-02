@@ -123,7 +123,10 @@ const fake = (over = {}) => ({
 {
   const appdata = "C:/Users/me/AppData";
   const got = piCandidates(fake({ platform: "win32", env: { APPDATA: appdata, LOCALAPPDATA: `${appdata}/Local` } }));
-  assert.ok(got.some((c) => c.includes(`npm${path.sep}node_modules`)), "APPDATA\\npm\\node_modules");
+  assert.ok(
+    got.some((c) => c.includes(`npm${path.sep}node_modules`)),
+    "APPDATA\\npm\\node_modules",
+  );
   assert.ok(
     !got.some((c) => c.includes(`${path.sep}lib${path.sep}node_modules`)),
     "Windows 上没有 lib/node_modules 这一层",

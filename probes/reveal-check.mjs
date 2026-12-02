@@ -37,20 +37,38 @@ const ok = (cond, what) => {
 const { revealCommand, openCommand } = await import(new URL("../bridge/dist/terminal.js", import.meta.url).href);
 const win = revealCommand("C:\\Users\\me\\我的 文档\\a.xlsm", "win32");
 ok(win.cmd === "explorer.exe", "windows uses explorer.exe");
-ok(win.args.length === 1 && win.args[0] === "/select,C:\\Users\\me\\我的 文档\\a.xlsm", `windows passes /select,<file> as one argument (${JSON.stringify(win.args)})`);
+ok(
+  win.args.length === 1 && win.args[0] === "/select,C:\\Users\\me\\我的 文档\\a.xlsm",
+  `windows passes /select,<file> as one argument (${JSON.stringify(win.args)})`,
+);
 
 const mac = revealCommand("/Users/me/a b/a.xlsm", "darwin");
-ok(mac.cmd === "open" && mac.args.join(" ") === "-R /Users/me/a b/a.xlsm", `macOS reveals with open -R (${JSON.stringify(mac.args)})`);
+ok(
+  mac.cmd === "open" && mac.args.join(" ") === "-R /Users/me/a b/a.xlsm",
+  `macOS reveals with open -R (${JSON.stringify(mac.args)})`,
+);
 
 const linux = revealCommand("/home/me/a b/a.xlsm", "linux");
-ok(linux.cmd === "xdg-open" && linux.args[0] === "/home/me/a b", `linux opens the directory (${JSON.stringify(linux.args)})`);
+ok(
+  linux.cmd === "xdg-open" && linux.args[0] === "/home/me/a b",
+  `linux opens the directory (${JSON.stringify(linux.args)})`,
+);
 
 const winDir = openCommand("C:\\Users\\me\\我的 文档", "win32");
-ok(winDir.cmd === "explorer.exe" && winDir.args.length === 1 && winDir.args[0] === "C:\\Users\\me\\我的 文档", `windows opens directory directly (${JSON.stringify(winDir.args)})`);
+ok(
+  winDir.cmd === "explorer.exe" && winDir.args.length === 1 && winDir.args[0] === "C:\\Users\\me\\我的 文档",
+  `windows opens directory directly (${JSON.stringify(winDir.args)})`,
+);
 const macDir = openCommand("/Users/me/a b", "darwin");
-ok(macDir.cmd === "open" && macDir.args.length === 1 && macDir.args[0] === "/Users/me/a b", `macOS opens directory directly (${JSON.stringify(macDir.args)})`);
+ok(
+  macDir.cmd === "open" && macDir.args.length === 1 && macDir.args[0] === "/Users/me/a b",
+  `macOS opens directory directly (${JSON.stringify(macDir.args)})`,
+);
 const linuxDir = openCommand("/home/me/a b", "linux");
-ok(linuxDir.cmd === "xdg-open" && linuxDir.args.length === 1 && linuxDir.args[0] === "/home/me/a b", `linux opens directory directly (${JSON.stringify(linuxDir.args)})`);
+ok(
+  linuxDir.cmd === "xdg-open" && linuxDir.args.length === 1 && linuxDir.args[0] === "/home/me/a b",
+  `linux opens directory directly (${JSON.stringify(linuxDir.args)})`,
+);
 
 // --- 2) the route on a real bridge ---------------------------------------------------------------
 fs.rmSync(ROOT, { recursive: true, force: true });
@@ -119,7 +137,9 @@ if (process.env.REVEAL_OPEN === "1") {
   await sleep(800);
   const logged = logLines.join("");
   ok(/reveal .*→ ok/.test(logged), "the bridge logged the reveal");
-  console.log(`     ↳ 检查一下桌面：应该弹出资源管理器窗口，文件「${path.basename(real)}」被选中，并打开目录「${ROOT}」`);
+  console.log(
+    `     ↳ 检查一下桌面：应该弹出资源管理器窗口，文件「${path.basename(real)}」被选中，并打开目录「${ROOT}」`,
+  );
 } else {
   console.log("skip  成功路径需要真的弹出资源管理器：REVEAL_OPEN=1 node probes/reveal-check.mjs");
 }

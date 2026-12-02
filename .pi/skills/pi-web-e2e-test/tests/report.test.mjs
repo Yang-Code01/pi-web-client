@@ -16,7 +16,7 @@ function side(overrides = {}) {
     errors: [],
     console: [],
     network: [],
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -32,7 +32,7 @@ function baseSpec(overrides = {}) {
     sides: { after: side() },
     cases: [],
     summary: {},
-    ...overrides
+    ...overrides,
   };
 }
 
@@ -48,7 +48,7 @@ test("bug report: renders symptom, cause, fix and the repro video", () => {
         actual: "文字仍在。",
         causeHtml: "<p>根因在 <code>web/src/app.ts:1234</code>。</p>",
         fixHtml: "<p>在 <code>send()</code> 里清空 <code>draft</code>。</p>",
-        issue: "https://github.com/Yang-Code01/pi-web-client/issues/616"
+        issue: "https://github.com/Yang-Code01/pi-web-client/issues/616",
       },
       cases: [
         {
@@ -57,10 +57,10 @@ test("bug report: renders symptom, cause, fix and the repro video", () => {
           expect: "输入框为空",
           verdict: "fail",
           before: null,
-          after: side({ status: "fail" })
-        }
-      ]
-    })
+          after: side({ status: "fail" }),
+        },
+      ],
+    }),
   });
 
   assert.match(html, /BUG 复现/);
@@ -83,9 +83,9 @@ test("bug report: escapes text fields but keeps causeHtml/fixHtml as html", () =
         title: "<script>alert(1)</script>",
         symptom: "<b>不是 html</b>",
         causeHtml: "<p>允许的 <b>html</b></p>",
-        fixHtml: "<p>方案</p>"
-      }
-    })
+        fixHtml: "<p>方案</p>",
+      },
+    }),
   });
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
@@ -105,9 +105,9 @@ test("change report: renders before/after videos, verdicts, coverage and source"
         source: "spec.md §2.3 / PR #612",
         coverage: [
           { item: "切换排序", status: "covered", note: "case 1" },
-          { item: "刷新后保持", status: "not-covered", note: "下一轮" }
+          { item: "刷新后保持", status: "not-covered", note: "下一轮" },
         ],
-        uncovered: ["重启后的持久化"]
+        uncovered: ["重启后的持久化"],
       },
       sides: {
         before: side({
@@ -115,17 +115,17 @@ test("change report: renders before/after videos, verdicts, coverage and source"
           vtt: "media/before.vtt",
           status: "fail",
           tFinalStart: 1,
-          tFinalEnd: 9
+          tFinalEnd: 9,
         }),
-        after: side({ video: "media/after.mp4", vtt: "media/after.vtt" })
+        after: side({ video: "media/after.mp4", vtt: "media/after.vtt" }),
       },
       git: {
         before: { head: "abc1234" },
-        after: { branch: "feat/sort", head: "def5678" }
+        after: { branch: "feat/sort", head: "def5678" },
       },
       env: {
         before: { url: "http://127.0.0.1:17880/" },
-        after: { url: "http://127.0.0.1:17882/" }
+        after: { url: "http://127.0.0.1:17882/" },
       },
       cases: [
         {
@@ -134,10 +134,10 @@ test("change report: renders before/after videos, verdicts, coverage and source"
           expect: "立即重排",
           verdict: "fixed",
           before: side({ status: "fail", video: "media/before.mp4" }),
-          after: side({ status: "pass", video: "media/after.mp4" })
-        }
-      ]
-    })
+          after: side({ status: "pass", video: "media/after.mp4" }),
+        },
+      ],
+    }),
   });
 
   assert.match(html, /变更验收/);
@@ -164,8 +164,8 @@ test("change report: missing cases still render a usable page", () => {
     spec: baseSpec({
       sides: { before: side(), after: side() },
       cases: [],
-      meta: { title: "空报告" }
-    })
+      meta: { title: "空报告" },
+    }),
   });
   assert.match(html, /没有用例/);
   assert.match(html, /未提供覆盖矩阵/);

@@ -117,7 +117,7 @@ function skipToken(src, i, where) {
  */
 function stripComments(src, where = "") {
   let out = "";
-  for (let i = 0; i < src.length; ) {
+  for (let i = 0; i < src.length;) {
     const c = src[i];
     // 注释先于正则判断：`/**` 的第一个 `/` 不然会被当成正则的开头。
     if (src.startsWith("//", i)) {
@@ -195,20 +195,30 @@ for (const f of files) {
 
 const wired = new Set(wiredIds.map((w) => w.id));
 const missing = [...WINDOW_IDS].filter((id) => !wired.has(id));
-ok(missing.length === 0, `id 表里的 ${WINDOW_IDS.length} 个窗口 id 都在源码里接上了${missing.length ? `（缺：${missing.join(", ")}）` : ""}`);
+ok(
+  missing.length === 0,
+  `id 表里的 ${WINDOW_IDS.length} 个窗口 id 都在源码里接上了${missing.length ? `（缺：${missing.join(", ")}）` : ""}`,
+);
 // dock 那四个不走 attachWindowGeom（它们自己管拖拽、只借存储）：在源码里按 `saveDockGeom("id"` / `loadGeom("id"` / `clearGeom("id"` / `saveGeom("id"` 认。
 const dockUsed = new Set();
 for (const f of files) {
-  for (const m of f.code.matchAll(/\b(?:saveDockGeom|loadGeom|clearGeom|saveGeom)\(\s*(["'`])([\w-]+)\1/g)) dockUsed.add(m[2]);
+  for (const m of f.code.matchAll(/\b(?:saveDockGeom|loadGeom|clearGeom|saveGeom)\(\s*(["'`])([\w-]+)\1/g))
+    dockUsed.add(m[2]);
 }
 const dockMissing = [...DOCK_IDS].filter((id) => !dockUsed.has(id));
-ok(dockMissing.length === 0, `dock 的 ${DOCK_IDS.length} 个 id 都在源码里用到了${dockMissing.length ? `（缺：${dockMissing.join(", ")}）` : ""}`);
+ok(
+  dockMissing.length === 0,
+  `dock 的 ${DOCK_IDS.length} 个 id 都在源码里用到了${dockMissing.length ? `（缺：${dockMissing.join(", ")}）` : ""}`,
+);
 
 const unknown = [...wired].filter((id) => !ids.has(id) && !exempt.has(id));
 ok(unknown.length === 0, `源码里没有表外的 id${unknown.length ? `（多出：${unknown.join(", ")}）` : ""}`);
 
 const attachedExempt = wiredIds.filter((w) => exempt.has(w.id));
-ok(attachedExempt.length === 0, `豁免的窗不接抓手${attachedExempt.length ? `（${attachedExempt.map((w) => `${w.id} @ ${w.where}`).join(", ")}）` : ""}`);
+ok(
+  attachedExempt.length === 0,
+  `豁免的窗不接抓手${attachedExempt.length ? `（${attachedExempt.map((w) => `${w.id} @ ${w.where}`).join(", ")}）` : ""}`,
+);
 
 // ---------------------------------------------------------------- 3. 每个文件的创建点都要有去处
 
@@ -284,7 +294,9 @@ function surfaceKind(call) {
 
 /** `window` 材质的创建点（位置）。 */
 function windowSites(text) {
-  return calls(text).filter((c) => surfaceKind(c) === "window").map((c) => ({ at: c.at, end: c.end }));
+  return calls(text)
+    .filter((c) => surfaceKind(c) === "window")
+    .map((c) => ({ at: c.at, end: c.end }));
 }
 
 /** 「此处有接线或豁免」的位置：`attachWindowGeom(` 的调用，或 `// dialog-geom:` 标记。 */
@@ -359,28 +371,56 @@ for (const f of files) {
 // ---------------------------------------------------------------- 自检：扫描器自己的坑，每个都有一条反证
 {
   const sites = (t) => windowSites(t).length;
-  ok(sites('const back = markSurface(el("div", "sheet-back"),\n  "window",\n  { enter: "alert" },\n);\n') === 1, "创建点把实参拆到多行，守卫也数得到");
+  ok(
+    sites('const back = markSurface(el("div", "sheet-back"),\n  "window",\n  { enter: "alert" },\n);\n') === 1,
+    "创建点把实参拆到多行，守卫也数得到",
+  );
   ok(sites('const back = markSurface(el("div", "x"), "window");\n') === 1, "单行的创建点数 1");
   ok(sites("this.overlay(back);\n") === 1, "不写材质的 overlay() 默认是 window");
   ok(sites('this.overlay(dialog.root, "paper");') === 0, "paper / dock 材质不算 window");
-  ok(sites('markSurface(a, "menu");\nmarkSurface(b, "window");\nmarkSurface(c, "window");\n') === 2, "两次 window 调用就数两处");
-  ok(sites('markSurface(a, "menu");\n' + "const unused = 1;\n".repeat(30) + 'tr("window");\n') === 0, "menu 调用后面隔着几十行才出现 \"window\" 字样，不算 window 创建点");
-  ok(sites(' * 只在**创建处**调一次：`markSurface(el("div", "remind-pop"), "menu")`。\n') === 0, "注释里的示例不算创建点");
+  ok(
+    sites('markSurface(a, "menu");\nmarkSurface(b, "window");\nmarkSurface(c, "window");\n') === 2,
+    "两次 window 调用就数两处",
+  );
+  ok(
+    sites('markSurface(a, "menu");\n' + "const unused = 1;\n".repeat(30) + 'tr("window");\n') === 0,
+    'menu 调用后面隔着几十行才出现 "window" 字样，不算 window 创建点',
+  );
+  ok(
+    sites(' * 只在**创建处**调一次：`markSurface(el("div", "remind-pop"), "menu")`。\n') === 0,
+    "注释里的示例不算创建点",
+  );
   ok(sites('markSurface(el("div", ")"),\n  "window"\n);\n') === 1, "实参字符串里的括号不参与配对");
-  ok(sites('markSurface(el("div", `fail-toast${bad ? " bad" : ""}`), "window");') === 1, "模板串里的括号与引号不参与配对");
+  ok(
+    sites('markSurface(el("div", `fail-toast${bad ? " bad" : ""}`), "window");') === 1,
+    "模板串里的括号与引号不参与配对",
+  );
   ok(sites("markSurface(el('div', 'x'), 'window');") === 1, "单引号的材质也算");
   // 子调用 / 选项里先出现别的材质词：材质只认顶层，不然这扇 window 会被当成 menu（漏报）。
-  ok(sites('markSurface(el("div", "menu-host"), "window");') === 1, "子调用里先出现 \"menu\" 不影响顶层材质是 window");
-  ok(sites('markSurface(el("div", "x"), "window", { enter: "toast" });') === 1, "选项里出现 \"toast\" 不影响顶层材质是 window");
+  ok(sites('markSurface(el("div", "menu-host"), "window");') === 1, '子调用里先出现 "menu" 不影响顶层材质是 window');
+  ok(
+    sites('markSurface(el("div", "x"), "window", { enter: "toast" });') === 1,
+    '选项里出现 "toast" 不影响顶层材质是 window',
+  );
   // 对象 / 数组字面量里的材质词不是顶层实参：调用本身没写材质时，`.overlay(x, { … "window" })` 不能被当成 window 创建点。
-  ok(sites('this.overlay(back, { enter: "window" });') === 1, "overlay 的选项对象里出现 \"window\"：顶层没写材质，按默认 window 算（不是被对象里的词误判）");
-  ok(sites('markSurface(node, { kind: "window" });') === 0, "markSurface 的实参是个对象字面量：里面的 \"window\" 不算材质");
-  ok(sites('markSurface(node, ["window"]);') === 0, "markSurface 的实参是个数组字面量：里面的 \"window\" 不算材质");
-  ok(sites('markSurface(el("div", "window-host"), "menu");') === 0, "反过来：子调用里的 \"window\" 也不该把 menu 当成 window");
-  ok(sites('markSurface(x, "menu"); // 这里只是注释里的 "window"\n') === 0, "行注释里的 \"window\" 不算材质");
-  ok(sites('markSurface(x, "menu"); /* 块注释 "window" */\n') === 0, "块注释里的 \"window\" 不算材质");
+  ok(
+    sites('this.overlay(back, { enter: "window" });') === 1,
+    'overlay 的选项对象里出现 "window"：顶层没写材质，按默认 window 算（不是被对象里的词误判）',
+  );
+  ok(
+    sites('markSurface(node, { kind: "window" });') === 0,
+    'markSurface 的实参是个对象字面量：里面的 "window" 不算材质',
+  );
+  ok(sites('markSurface(node, ["window"]);') === 0, 'markSurface 的实参是个数组字面量：里面的 "window" 不算材质');
+  ok(
+    sites('markSurface(el("div", "window-host"), "menu");') === 0,
+    '反过来：子调用里的 "window" 也不该把 menu 当成 window',
+  );
+  ok(sites('markSurface(x, "menu"); // 这里只是注释里的 "window"\n') === 0, '行注释里的 "window" 不算材质');
+  ok(sites('markSurface(x, "menu"); /* 块注释 "window" */\n') === 0, '块注释里的 "window" 不算材质');
   // 就近配对：同文件另一头多出来的接线，抵不掉这一处的漏接（上一版只比总数，就是这样漏过的）。
-  const far = "attachWindowGeom(\"a\", {});\n" + "const unused = 1;\n".repeat(200) + 'markSurface(el("div", "b"), "window");\n';
+  const far =
+    'attachWindowGeom("a", {});\n' + "const unused = 1;\n".repeat(200) + 'markSurface(el("div", "b"), "window");\n';
   ok(pairUp(far, windowSites(far), wiredMarks(far)).length === 1, "同文件远处多一处接线，抵不掉近处这扇的漏接");
   // 两扇窗挨着、中间只有一处接线：只能被一扇认领，另一扇算没接。
   const two = 'markSurface(a, "window");\nattachWindowGeom("x", {});\nmarkSurface(b, "window");\n';
@@ -389,29 +429,53 @@ for (const f of files) {
   const extra = 'markSurface(a, "window");\nattachWindowGeom("x", {});\n// dialog-geom: 多写的\n';
   ok(pairUp(extra, windowSites(extra), wiredMarks(extra)).length === 0, "多写一处接线不算错");
   // 剥注释：注释里的 attachWindowGeom( 不算接线（否则虚绿）。
-  ok(wiredMarks(stripComments('// 例：attachWindowGeom("x", {})\n')).length === 0, "注释里的 attachWindowGeom( 不算接线（剥过注释之后）");
-  ok(wiredMarks('// dialog-geom: 不装 —— 几行字\n').length === 1, "豁免标记算一处去处");
+  ok(
+    wiredMarks(stripComments('// 例：attachWindowGeom("x", {})\n')).length === 0,
+    "注释里的 attachWindowGeom( 不算接线（剥过注释之后）",
+  );
+  ok(wiredMarks("// dialog-geom: 不装 —— 几行字\n").length === 1, "豁免标记算一处去处");
   // 标记本身在剥过注释的文本里要留下来。
-  ok(stripComments('// dialog-geom: 不装\nconst a = 1; // 普通注释 attachWindowGeom(\n').includes("dialog-geom"), "剥注释时保留 dialog-geom 标记");
+  ok(
+    stripComments("// dialog-geom: 不装\nconst a = 1; // 普通注释 attachWindowGeom(\n").includes("dialog-geom"),
+    "剥注释时保留 dialog-geom 标记",
+  );
   // 含引号的正则：不认的话里面那个引号会被当成字符串开头、把后面整个文件吞掉（创建点数变 0、静默假绿）。
-  const withRegex = 'const Q = /["\'`]/g;\nconst QUOTED = /`([^`\n]+)`|"([^"\n]+)"/g;\nconst a = b / c;\nmarkSurface(el("div", "x"), "window");\n';
+  const withRegex =
+    'const Q = /["\'`]/g;\nconst QUOTED = /`([^`\n]+)`|"([^"\n]+)"/g;\nconst a = b / c;\nmarkSurface(el("div", "x"), "window");\n';
   ok(sites(withRegex) === 1, "带引号的正则不吞掉后面的创建点");
   // 未闭合的字符串：扫描器报出来、不无声继续。
-  ok(stripComments('const a = "没闭合\nmarkSurface(x, "window");\n', "t.ts") === null, "未闭合的字符串让扫描器报 FAIL（返回 null）而不是静默");
+  ok(
+    stripComments('const a = "没闭合\nmarkSurface(x, "window");\n', "t.ts") === null,
+    "未闭合的字符串让扫描器报 FAIL（返回 null）而不是静默",
+  );
   // 块注释里顺带写的示例不算接线：只有标记行本身留下。
   ok(
-    wiredMarks(stripComments('/**\n * 例：attachWindowGeom("x", {})\n * 不装\n */\nmarkSurface(x, "window");\n')).length === 0,
+    wiredMarks(stripComments('/**\n * 例：attachWindowGeom("x", {})\n * 不装\n */\nmarkSurface(x, "window");\n'))
+      .length === 0,
     "块注释里顺带写的示例 attachWindowGeom( 不算接线",
   );
   ok(
-    wiredMarks(stripComments('/**\n * // dialog-geom: 不装 —— 几行字\n */\n')).length === 1,
+    wiredMarks(stripComments("/**\n * // dialog-geom: 不装 —— 几行字\n */\n")).length === 1,
     "块注释里的标记行本身留下（算一处豁免）",
   );
   // 同前缀方法不算创建点。
-  ok(sites('markSurfaceX(a, "window");\nfoo.overlayLayer(b, "window");\n') === 0, "markSurfaceX( / .overlayLayer( 不算创建点");
+  ok(
+    sites('markSurfaceX(a, "window");\nfoo.overlayLayer(b, "window");\n') === 0,
+    "markSurfaceX( / .overlayLayer( 不算创建点",
+  );
   // 交叉距离：贪心会误判，穷举找得到合法配对。
-  const crossed = 'markSurface(a, "window");\n' + "x\n".repeat(30) + 'attachWindowGeom("p", {});\n' + "x\n".repeat(10) + 'markSurface(b, "window");\n' + "x\n".repeat(10) + '// dialog-geom: b 的豁免\n';
-  ok(pairUp(crossed, windowSites(crossed), wiredMarks(crossed)).length === 0, "交叉距离下也找得到一对一的合法配对（贪心会误判）");
+  const crossed =
+    'markSurface(a, "window");\n' +
+    "x\n".repeat(30) +
+    'attachWindowGeom("p", {});\n' +
+    "x\n".repeat(10) +
+    'markSurface(b, "window");\n' +
+    "x\n".repeat(10) +
+    "// dialog-geom: b 的豁免\n";
+  ok(
+    pairUp(crossed, windowSites(crossed), wiredMarks(crossed)).length === 0,
+    "交叉距离下也找得到一对一的合法配对（贪心会误判）",
+  );
 }
 
 // ---------------------------------------------------------------- 4. 抓手真的存在，两个页面都拿得到
@@ -435,9 +499,15 @@ for (const f of files) {
     const padRule = /\.win-grip-panel\s*>[^{]*\{[^}]*--win-grip-foot-pad[^}]*\}/;
     ok(/\.win-grip\s*\{/.test(grip), "wingrip.css 里有 `.win-grip` 的样式");
     ok(/--win-grip-size\s*:/.test(grip), "抓手边长只有 `--win-grip-size` 一个来源");
-    ok(padRule.test(css) && padRule.test(grip), "底栏给抓手让位那条在（主界面在 styles.css、内网通在 wingrip.css），而且是直接子元素");
+    ok(
+      padRule.test(css) && padRule.test(grip),
+      "底栏给抓手让位那条在（主界面在 styles.css、内网通在 wingrip.css），而且是直接子元素",
+    );
     // 内网通页面只加载 peer.css：那里不 import 的话，选文件浮层上的抓手是个 0 尺寸、无定位的空 div。
-    ok(/@import\s+["'][^"']*wingrip\.css["']/.test(peer), "peer.css 也 import 了 wingrip.css（内网通页面拿得到抓手样式）");
+    ok(
+      /@import\s+["'][^"']*wingrip\.css["']/.test(peer),
+      "peer.css 也 import 了 wingrip.css（内网通页面拿得到抓手样式）",
+    );
     ok(/@import\s+["'][^"']*wingrip\.css["']/.test(css), "styles.css import 了 wingrip.css");
     const allSrc = files.map((f) => f.raw).join("\n");
     ok(!/\.term-resize/.test(css) && !/\.term-resize/.test(allSrc), "旧类名 `.term-resize` 已并进 `.win-grip`");

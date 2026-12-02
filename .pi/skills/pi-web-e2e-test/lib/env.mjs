@@ -30,13 +30,13 @@ function runNode(args, options = {}) {
     timeout: options.timeout == null ? 300000 : options.timeout,
     windowsHide: true,
     maxBuffer: 32 * 1024 * 1024,
-    env: options.env || process.env
+    env: options.env || process.env,
   });
   return {
     status: result.status == null ? -1 : result.status,
     stdout: String(result.stdout || ""),
     stderr: String(result.stderr || ""),
-    error: result.error || null
+    error: result.error || null,
   };
 }
 
@@ -68,7 +68,7 @@ export function startEnv(options) {
   return {
     ...entry,
     loginStatus: login ? Number(login[1]) : null,
-    output
+    output,
   };
 }
 
@@ -79,12 +79,12 @@ export function stopEnv(id, options = {}) {
   if (!fs.existsSync(cli)) return { skipped: true, reason: "no env cli" };
   const result = runNode([cli, "stop", "--id", id], {
     cwd: repoDir,
-    timeout: options.timeoutMs == null ? 60000 : options.timeoutMs
+    timeout: options.timeoutMs == null ? 60000 : options.timeoutMs,
   });
   return {
     id,
     status: result.status,
-    output: `${result.stdout}${result.stderr}`.trim()
+    output: `${result.stdout}${result.stderr}`.trim(),
   };
 }
 
@@ -95,7 +95,7 @@ export function listEnv(repoDir = process.cwd()) {
   return {
     status: result.status,
     output: `${result.stdout}${result.stderr}`.trim(),
-    instances: readRegistry()
+    instances: readRegistry(),
   };
 }
 
@@ -130,7 +130,7 @@ export function codeStamp(repoDir) {
   const dir = path.resolve(repoDir);
   return {
     head: gitLine(dir, "rev-parse", "--short", "HEAD"),
-    dirty: gitLine(dir, "status", "--porcelain").length > 0
+    dirty: gitLine(dir, "status", "--porcelain").length > 0,
   };
 }
 
@@ -153,7 +153,7 @@ export function staleBuild(repoDir) {
   const pairs = [
     ["bridge/src", "bridge/dist/index.js"],
     ["web/src", "web/dist/index.html"],
-    ["peer/src", "peer/dist/index.js"]
+    ["peer/src", "peer/dist/index.js"],
   ];
   return pairs
     .filter(([src]) => fs.existsSync(path.join(dir, src)))
@@ -201,7 +201,7 @@ export async function healthz(baseUrl, timeoutMs = 2500) {
   if (!baseUrl) return false;
   try {
     const response = await fetch(`${normalizeBaseUrl(baseUrl)}/healthz`, {
-      signal: AbortSignal.timeout(timeoutMs)
+      signal: AbortSignal.timeout(timeoutMs),
     });
     return response.ok;
   } catch {
@@ -220,14 +220,14 @@ export async function findReusableEnv({
   healthz: probe = healthz,
   instances,
   head,
-  stale
+  stale,
 } = {}) {
   const stamp = codeStamp(repoDir);
   const pick = chooseReusableEnv(instances ?? readRegistry(), {
     repoDir,
     head: head ?? stamp.head,
     stale: stale ?? staleBuild(repoDir),
-    alive: (item) => pidAlive(item?.pids?.bridge)
+    alive: (item) => pidAlive(item?.pids?.bridge),
   });
   if (!pick) return null;
   const url = normalizeBaseUrl(pick.url);
@@ -236,7 +236,7 @@ export async function findReusableEnv({
     return null;
   }
   log(
-    `复用已在跑的测试环境 ${pick.id}（${url}，同目录同代码）；跑完不会停它。要停：node .pi/skills/pi-web-client-test-dev/bin/env.mjs stop --id ${pick.id}`
+    `复用已在跑的测试环境 ${pick.id}（${url}，同目录同代码）；跑完不会停它。要停：node .pi/skills/pi-web-client-test-dev/bin/env.mjs stop --id ${pick.id}`,
   );
   return { ...pick, url, reused: true };
 }

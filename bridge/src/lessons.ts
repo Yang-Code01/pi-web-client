@@ -163,7 +163,9 @@ export function allowRemind(sid: string, key: string): boolean {
 }
 
 /** 测试用：清掉进程内的提醒记账。 */
-export function resetReminders(): void { reminded.clear(); }
+export function resetReminders(): void {
+  reminded.clear();
+}
 
 const MARK = "[pi-web:remind]";
 
@@ -178,9 +180,16 @@ export function reminderText(input: { tool?: unknown; sig?: unknown; why?: unkno
 }
 
 function remindBody(input: { tool?: unknown; sig?: unknown; why?: unknown; n?: unknown }): string {
-  const tool = String(input.tool ?? "").trim().slice(0, 40);
-  const sig = String(input.sig ?? "").trim().slice(0, 80);
-  const why = String(input.why ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const tool = String(input.tool ?? "")
+    .trim()
+    .slice(0, 40);
+  const sig = String(input.sig ?? "")
+    .trim()
+    .slice(0, 80);
+  const why = String(input.why ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
   const n = typeof input.n === "number" && Number.isFinite(input.n) ? Math.max(2, Math.trunc(input.n)) : 0;
   if (!tool && !sig) return "";
   const what = [tool, sig].filter(Boolean).join(" · ");
@@ -218,7 +227,12 @@ export interface ReviewClass {
  * 结尾给回写格式：模型照写一行 `[pi-web:rule] <键> :: <一句>`，前端解析后由 `rules.set` 落盘。
  * 解析不到就什么都不写（不拦对话），人也不会因此被卡住。
  */
-export function reviewPrompt(input: { ledger: FailLedger; book: RuleBook | null; classes: ReviewClass[]; failures: number }): string {
+export function reviewPrompt(input: {
+  ledger: FailLedger;
+  book: RuleBook | null;
+  classes: ReviewClass[];
+  failures: number;
+}): string {
   const byKey = new Map(input.ledger.entries.map((e) => [e.key, e]));
   // 账本里有的一类更值钱：它说明这是老毛病；同分时按本轮次数。
   const ranked = [...input.classes]
@@ -237,7 +251,9 @@ export function reviewPrompt(input: { ledger: FailLedger; book: RuleBook | null;
     return `- ${c.key} · ${c.tool} · ${c.sig || "（形状不明）"} —— ${bits.join("；")}`;
   });
 
-  const others = input.ledger.entries.filter((e) => !picked.some((c) => c.key === e.key) && e.count >= MIN_COUNT && !e.fixedAt && !e.ignoredAt).length;
+  const others = input.ledger.entries.filter(
+    (e) => !picked.some((c) => c.key === e.key) && e.count >= MIN_COUNT && !e.fixedAt && !e.ignoredAt,
+  ).length;
   const prior = picked
     .map((c) => ({ c, r: ruleFor(input.book, c.key) }))
     .filter((x): x is { c: ReviewClass; r: RuleRec } => Boolean(x.r));

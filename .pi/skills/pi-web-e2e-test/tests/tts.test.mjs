@@ -28,7 +28,10 @@ test("SAPI voice list contains a Chinese voice on this machine", async (t) => {
     t.skip("no SAPI voices");
     return;
   }
-  assert.ok(voices.some((voice) => /^zh/i.test(voice.culture)), "expected a zh-* voice");
+  assert.ok(
+    voices.some((voice) => /^zh/i.test(voice.culture)),
+    "expected a zh-* voice",
+  );
 });
 
 test("SAPI generates a cached WAV with a readable duration", async (t) => {

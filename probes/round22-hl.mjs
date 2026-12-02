@@ -62,15 +62,50 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const SESSIONS = [
-  { id: "probe-a", name: "会话甲", cwd: CWD, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "高亮" },
+  {
+    id: "probe-a",
+    name: "会话甲",
+    cwd: CWD,
+    file: null,
+    owned: false,
+    origin: "disk",
+    running: false,
+    done: false,
+    updatedAt: Date.now(),
+    approvals: 0,
+    asks: 0,
+    locked: false,
+    preview: "高亮",
+  },
 ];
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "给我一段 ts" },
-  { kind: "assistant", id: "a1", ts: Date.now() - 50_000, text: `${FENCE_TS}\n\n再看这个：\n\n${FENCE_UNKNOWN}\n\n文件：src/app.ts 与 tmp/a.txt、tmp/big.ts` },
+  {
+    kind: "assistant",
+    id: "a1",
+    ts: Date.now() - 50_000,
+    text: `${FENCE_TS}\n\n再看这个：\n\n${FENCE_UNKNOWN}\n\n文件：src/app.ts 与 tmp/a.txt、tmp/big.ts`,
+  },
 ];
 
 const tokens = new Map();
@@ -80,10 +115,14 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
-  if (url.pathname === "/api/me") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
+  if (url.pathname === "/api/me")
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(ME));
   if (url.pathname === "/api/preview" && req.method === "POST") {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -95,7 +134,8 @@ const server = http.createServer((req, res) => {
         /* ignore */
       }
       const want = String(body.path ?? "").replace(/\\/g, "/");
-      const hit = FILES[want] ?? Object.values(FILES).find((f) => f.abs === `${CWD}/${want}` || f.abs.endsWith(`/${want}`));
+      const hit =
+        FILES[want] ?? Object.values(FILES).find((f) => f.abs === `${CWD}/${want}` || f.abs.endsWith(`/${want}`));
       if (!hit) {
         res.writeHead(400, { "content-type": "application/json" });
         return res.end(JSON.stringify({ error: `文件不存在：${want}` }));
@@ -103,7 +143,17 @@ const server = http.createServer((req, res) => {
       const token = `tok${++seq}`;
       tokens.set(token, hit);
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ token, rel: want, name: hit.name, abs: hit.abs, size: hit.text.length, mtime: Date.now(), kind: hit.kind }));
+      return res.end(
+        JSON.stringify({
+          token,
+          rel: want,
+          name: hit.name,
+          abs: hit.abs,
+          size: hit.text.length,
+          mtime: Date.now(),
+          kind: hit.kind,
+        }),
+      );
     });
     return;
   }
@@ -141,10 +191,29 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: "probe-a", state: SESSIONS[0], items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: "probe-a",
+          state: SESSIONS[0],
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: SESSIONS,
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -187,7 +256,10 @@ try {
   log("preview keywords:", previewKw, "gutter:", gutter, "chars:", previewText.length);
   assert(gutter === 1, "行号槽还在（上色不能替掉它）");
   assert(previewKw >= 1, `ts 预览该出现 hljs-keyword（拿到 ${previewKw} 个）`);
-  assert(previewText.trimEnd() === TS_SRC.trimEnd(), `预览文字与源文件一致（得到 ${previewText.length} 字符，期望 ${TS_SRC.length}）`);
+  assert(
+    previewText.trimEnd() === TS_SRC.trimEnd(),
+    `预览文字与源文件一致（得到 ${previewText.length} 字符，期望 ${TS_SRC.length}）`,
+  );
   assert((await page.locator(".viewer-src").getAttribute("data-lang")) === "typescript", "data-lang 记下了识别结果");
   // 有 class 不等于看得见：token 的颜色必须真的与正文默认色不同（Q-034 就是栽在这里）。
   const previewColors = await page.evaluate(() => {
@@ -196,7 +268,10 @@ try {
     return { base: getComputedStyle(code).color, kw: kw ? getComputedStyle(kw).color : "" };
   });
   log("preview colors:", JSON.stringify(previewColors));
-  assert(previewColors.kw && previewColors.kw !== previewColors.base, `预览里关键字要有自己的颜色（base=${previewColors.base} kw=${previewColors.kw || "无"}）`);
+  assert(
+    previewColors.kw && previewColors.kw !== previewColors.base,
+    `预览里关键字要有自己的颜色（base=${previewColors.base} kw=${previewColors.kw || "无"}）`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-preview-ts.png") });
   await page.keyboard.press("Escape");
   await sleep(200);
@@ -241,18 +316,28 @@ try {
     return { base: getComputedStyle(code).color, kw: kw ? getComputedStyle(kw).color : "" };
   });
   log("edit colors:", JSON.stringify(edColors));
-  assert(edColors.kw && edColors.kw !== edColors.base, `编辑态关键字要有自己的颜色（base=${edColors.base} kw=${edColors.kw || "无"}）`);
+  assert(
+    edColors.kw && edColors.kw !== edColors.base,
+    `编辑态关键字要有自己的颜色（base=${edColors.base} kw=${edColors.kw || "无"}）`,
+  );
   log("edit keywords:", edKw, "ta color:", edColor, "chars:", edText.length);
   assert(edKw >= 1, `编辑态也该出现 hljs-keyword（拿到 ${edKw} 个）`);
   assert(/rgba?\(0, 0, 0, 0\)|transparent/.test(edColor), `编辑态的字由下层画，textarea 该透明（拿到 ${edColor}）`);
   // 结尾换行会补一个零宽字符（让 <pre> 也占住最后那行空行），比较前先去掉。
-  assert(edText.replace(/​/g, "").trimEnd() === TS_SRC.trimEnd(), `编辑态文字与源文件一致（${edText.replace(/​/g, "").length} / ${TS_SRC.length}）`);
+  assert(
+    edText.replace(/​/g, "").trimEnd() === TS_SRC.trimEnd(),
+    `编辑态文字与源文件一致（${edText.replace(/​/g, "").length} / ${TS_SRC.length}）`,
+  );
 
   // 打几个字：高亮要跟着走（不是只有打开时染一次）
   await page.locator(".ed-ta").click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type("\nconst added = 42;");
-  await until(async () => (await page.locator(".ed-hl code").innerText()).includes("const added"), 4000, "highlight follows typing");
+  await until(
+    async () => (await page.locator(".ed-hl code").innerText()).includes("const added"),
+    4000,
+    "highlight follows typing",
+  );
   const typedKw = await page.locator(".ed-hl code .hljs-keyword").count();
   log("keywords after typing:", typedKw);
   assert(typedKw > edKw, `新打的关键字也要上色（${edKw} → ${typedKw}）`);
@@ -269,7 +354,10 @@ try {
     const pre = document.querySelector(".ed-hl");
     return { top: [ta.scrollTop, pre.scrollTop], left: [ta.scrollLeft, pre.scrollLeft] };
   });
-  assert(scrolls.top[0] === scrolls.top[1] && scrolls.left[0] === scrolls.left[1], `高亮层要跟输入层一起滚（${JSON.stringify(scrolls)}）`);
+  assert(
+    scrolls.top[0] === scrolls.top[1] && scrolls.left[0] === scrolls.left[1],
+    `高亮层要跟输入层一起滚（${JSON.stringify(scrolls)}）`,
+  );
 
   // 输入法组字期间必须切回「自己显字」，否则中文打不出可见的候选
   await page.locator(".ed-ta").evaluate((n) => n.dispatchEvent(new CompositionEvent("compositionstart")));

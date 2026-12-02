@@ -19,7 +19,12 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "context-log-"));
 const logDir = path.join(tmp, "ctxlog");
 const extFile = path.join(tmp, "context-log.ts");
-fs.writeFileSync(extFile, fs.readFileSync(path.join(REPO, "bridge", "ext", "context-log.ts"), "utf8").replace('"__LOG_DIR__"', JSON.stringify(logDir)));
+fs.writeFileSync(
+  extFile,
+  fs
+    .readFileSync(path.join(REPO, "bridge", "ext", "context-log.ts"), "utf8")
+    .replace('"__LOG_DIR__"', JSON.stringify(logDir)),
+);
 
 const { default: contextLog } = await import(pathToFileURL(extFile).href);
 
@@ -36,12 +41,21 @@ const ctx = (id) => ({
 
 const msgs = (arr) => arr;
 const logFile = (id) => path.join(logDir, id, `${id}.ctx.jsonl`);
-const rows = (id) => (fs.existsSync(logFile(id)) ? fs.readFileSync(logFile(id), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+const rows = (id) =>
+  fs.existsSync(logFile(id))
+    ? fs
+        .readFileSync(logFile(id), "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 const reqRows = (id) => rows(id).filter((r) => r.kind === "request");
 const bodyRows = (id) => rows(id).filter((r) => r.kind === "body");
 
 /** 一次 LLM 请求；默认只带一条 user 消息。 */
-const request = (h, id, messages = msgs([{ role: "user", content: "hello world 1234" }])) => h.context_with_system({ messages }, ctx(id));
+const request = (h, id, messages = msgs([{ role: "user", content: "hello world 1234" }])) =>
+  h.context_with_system({ messages }, ctx(id));
 
 test("session_start 建目录、写 request 行；shutdown 后不再写", async () => {
   const h = load();
@@ -56,7 +70,10 @@ test("session_start 建目录、写 request 行；shutdown 后不再写", async 
   assert.equal(typeof r[0].total, "number");
   assert.ok(r[0].cats.user > 0);
   const b = bodyRows("abc123");
-  assert.ok(b.some((x) => x.content.includes("hello world 1234")), "正文行写给 Context Browser");
+  assert.ok(
+    b.some((x) => x.content.includes("hello world 1234")),
+    "正文行写给 Context Browser",
+  );
   await h.session_shutdown({}, ctx("abc123"));
   await request(h, "abc123", msgs([{ role: "user", content: "after shutdown" }]));
   assert.equal(reqRows("abc123").length, 1, "shutdown 后不再写");
@@ -65,12 +82,26 @@ test("session_start 建目录、写 request 行；shutdown 后不再写", async 
 test("七类分类：system / toolsAdded / user / assistant / toolResult / 块数组都吃", async () => {
   const h = load();
   await h.session_start({ reason: "startup" }, ctx("cat123"));
-  await request(h, "cat123", msgs([
-    { role: "system", content: [{ type: "text", text: "你是 pi".repeat(20) }], toolsAdded: [{ name: "read", description: "Read a file", parameters: { type: "object" } }] },
-    { role: "user", content: "读一下 README" },
-    { role: "assistant", content: [{ type: "text", text: "好的，这就去" }, { type: "toolCall", toolCallId: "t1", tool: "read", args: {} }] },
-    { role: "toolResult", toolCallId: "t1", content: [{ type: "text", text: "x".repeat(400) }] },
-  ]));
+  await request(
+    h,
+    "cat123",
+    msgs([
+      {
+        role: "system",
+        content: [{ type: "text", text: "你是 pi".repeat(20) }],
+        toolsAdded: [{ name: "read", description: "Read a file", parameters: { type: "object" } }],
+      },
+      { role: "user", content: "读一下 README" },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "好的，这就去" },
+          { type: "toolCall", toolCallId: "t1", tool: "read", args: {} },
+        ],
+      },
+      { role: "toolResult", toolCallId: "t1", content: [{ type: "text", text: "x".repeat(400) }] },
+    ]),
+  );
   const r = reqRows("cat123");
   assert.equal(r.length, 1);
   const x = r[0];
@@ -83,13 +114,22 @@ test("七类分类：system / toolsAdded / user / assistant / toolResult / 块�
   assert.equal(x.cats.inject, 0, "没有注入");
   assert.equal(x.messages, 4, "perMessage 计数");
   assert.equal(x.perMessage.length, 4);
-  assert.equal(x.total, x.cats.sys + x.cats.tools + x.cats.user + x.cats.inject + x.cats.skill + x.cats.asst + x.cats.toolr);
+  assert.equal(
+    x.total,
+    x.cats.sys + x.cats.tools + x.cats.user + x.cats.inject + x.cats.skill + x.cats.asst + x.cats.toolr,
+  );
   assert.ok(x.header.system.length > 0, "header.system 带系统提示分段");
   assert.ok(x.header.tools.length > 0, "header.tools 带工具定义");
   assert.ok(x.items.length >= 5, "items 逐条落盘");
   const bodies = bodyRows("cat123");
-  assert.ok(bodies.some((b) => b.cat === "tools" && b.content.includes("Read a file")), "工具 schema 正文落盘");
-  assert.ok(bodies.some((b) => b.content.includes("x".repeat(50))), "工具结果正文落盘");
+  assert.ok(
+    bodies.some((b) => b.cat === "tools" && b.content.includes("Read a file")),
+    "工具 schema 正文落盘",
+  );
+  assert.ok(
+    bodies.some((b) => b.content.includes("x".repeat(50))),
+    "工具结果正文落盘",
+  );
 });
 
 test("三类行共用一个 seq；换会话归零，pending 工具调用也清掉", async () => {
@@ -132,25 +172,61 @@ test("同一会话再次 session_start：seq / 轮 / 步接着文件末尾数，
   const h = load();
   await h.session_start({ reason: "startup" }, ctx("res111"));
   await request(h, "res111", msgs([{ role: "user", content: "q1" }]));
-  await request(h, "res111", msgs([{ role: "user", content: "q1" }, { role: "assistant", content: "a" }]));
+  await request(
+    h,
+    "res111",
+    msgs([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "a" },
+    ]),
+  );
   const before = rows("res111");
   const lastSeq = before[before.length - 1].seq;
   // 桥重启 / 接管：同一个会话 id 再起一次扩展。
   const h2 = load();
   await h2.session_start({ reason: "resume" }, ctx("res111"));
   await h2.session_compact({ compactionEntry: { tokensBefore: 10 }, reason: "manual", willRetry: false });
-  await request(h2, "res111", msgs([{ role: "user", content: "q1" }, { role: "assistant", content: "a" }, { role: "user", content: "q1" }]));
-  await request(h2, "res111", msgs([{ role: "user", content: "q1" }, { role: "assistant", content: "a" }, { role: "user", content: "q2" }]));
+  await request(
+    h2,
+    "res111",
+    msgs([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "a" },
+      { role: "user", content: "q1" },
+    ]),
+  );
+  await request(
+    h2,
+    "res111",
+    msgs([
+      { role: "user", content: "q1" },
+      { role: "assistant", content: "a" },
+      { role: "user", content: "q2" },
+    ]),
+  );
   const all = rows("res111");
   const seqs = all.map((r) => r.seq);
-  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b), "seq 单调");
+  assert.deepEqual(
+    seqs,
+    [...seqs].sort((a, b) => a - b),
+    "seq 单调",
+  );
   assert.equal(new Set(seqs).size, seqs.length, "seq 不撞号");
   const after = all.slice(before.length);
   assert.ok(after[0].seq > lastSeq, "重启后的第一行接在原来末尾之后");
   const ev = after.find((r) => r.kind === "event");
   assert.equal(ev.atSeq, reqRows("res111")[1].seq, "重启后的事件挂在重启前最后一次请求上");
   const reqs = reqRows("res111");
-  assert.deepEqual(reqs.map((r) => [r.turn, r.step]), [[1, 1], [1, 2], [2, 1], [3, 1]], "轮次接着数，不再出现第二个「第 1 轮」");
+  assert.deepEqual(
+    reqs.map((r) => [r.turn, r.step]),
+    [
+      [1, 1],
+      [1, 2],
+      [2, 1],
+      [3, 1],
+    ],
+    "轮次接着数，不再出现第二个「第 1 轮」",
+  );
   assert.equal(typeof reqs[0].userKey, "string", "请求行带 userKey，重启后用它判断同一轮");
 });
 
@@ -160,17 +236,38 @@ test("同一会话重启在同一轮里：步数接着涨，不开新轮", async
   await request(h, "res222", msgs([{ role: "user", content: "same" }]));
   const h2 = load();
   await h2.session_start({ reason: "resume" }, ctx("res222"));
-  await request(h2, "res222", msgs([{ role: "user", content: "same" }, { role: "assistant", content: "x" }]));
-  assert.deepEqual(reqRows("res222").map((r) => [r.turn, r.step]), [[1, 1], [1, 2]]);
+  await request(
+    h2,
+    "res222",
+    msgs([
+      { role: "user", content: "same" },
+      { role: "assistant", content: "x" },
+    ]),
+  );
+  assert.deepEqual(
+    reqRows("res222").map((r) => [r.turn, r.step]),
+    [
+      [1, 1],
+      [1, 2],
+    ],
+  );
 });
 
 test("显式事件：压缩带 tokensBefore、失败不落 error 正文、换模型只记 id", async () => {
   const h = load();
   await h.session_start({ reason: "new" }, ctx("evt111"));
   await request(h, "evt111");
-  await h.session_compact({ compactionEntry: { tokensBefore: 12345, summary: "绝密摘要" }, reason: "threshold", willRetry: false });
+  await h.session_compact({
+    compactionEntry: { tokensBefore: 12345, summary: "绝密摘要" },
+    reason: "threshold",
+    willRetry: false,
+  });
   await h.session_compact_failed({ reason: "overflow", errorMessage: "boom", aborted: true, willRetry: false });
-  await h.model_select({ model: { id: "b", name: "Big", provider: "x" }, previousModel: { id: "a", name: "Small" }, source: "set" });
+  await h.model_select({
+    model: { id: "b", name: "Big", provider: "x" },
+    previousModel: { id: "a", name: "Small" },
+    source: "set",
+  });
   const r = rows("evt111").filter((x) => x.kind === "event");
   const firstReq = reqRows("evt111")[0];
   assert.equal(r.length, 3);
@@ -195,8 +292,14 @@ test("工具活动：命令只留程序名、文件只留路径与行数，正�
   await request(h, "act111");
 
   // 命令：start 带完整 command，end 故意不带 toolName（fake-pi 的形状），也不落 result。
-  await h.tool_execution_start({ toolCallId: "c1", toolName: "bash", args: { command: "SECRET_TOKEN=abc sudo npm install --verbose" } }, ctx("act111"));
-  await h.tool_execution_end({ toolCallId: "c1", isError: false, durationMs: 12.6, result: "super secret output" }, ctx("act111"));
+  await h.tool_execution_start(
+    { toolCallId: "c1", toolName: "bash", args: { command: "SECRET_TOKEN=abc sudo npm install --verbose" } },
+    ctx("act111"),
+  );
+  await h.tool_execution_end(
+    { toolCallId: "c1", isError: false, durationMs: 12.6, result: "super secret output" },
+    ctx("act111"),
+  );
   const c = rows("act111").find((r) => r.kind === "activity" && r.activity === "command");
   assert.equal(c.kind, "activity");
   assert.equal(c.activity, "command");
@@ -217,7 +320,10 @@ test("工具活动：命令只留程序名、文件只留路径与行数，正�
 
   // 读文件：end 带 result 对象，也不能落正文。
   await h.tool_execution_start({ toolCallId: "c2", toolName: "read", args: { path: "src/app.ts" } }, ctx("act111"));
-  await h.tool_execution_end({ toolCallId: "c2", isError: false, result: { content: [{ type: "text", text: "file body" }] } }, ctx("act111"));
+  await h.tool_execution_end(
+    { toolCallId: "c2", isError: false, result: { content: [{ type: "text", text: "file body" }] } },
+    ctx("act111"),
+  );
   const fr = rows("act111").filter((r) => r.kind === "activity" && r.activity === "file")[0];
   assert.equal(fr.activity, "file");
   assert.equal(fr.op, "read");
@@ -228,8 +334,14 @@ test("工具活动：命令只留程序名、文件只留路径与行数，正�
   assert.ok(!JSON.stringify(fr).includes("file body"), "文件正文不落盘");
 
   // edit 用 pi 的 edits[] 形状；失败状态也要记。
-  await h.tool_execution_start({ toolCallId: "c3", toolName: "edit", args: { path: "src/a.ts", edits: [{ oldText: "a\nb", newText: "c" }] } }, ctx("act111"));
-  await h.tool_execution_end({ toolCallId: "c3", toolName: "edit", isError: true, result: "edit failed" }, ctx("act111"));
+  await h.tool_execution_start(
+    { toolCallId: "c3", toolName: "edit", args: { path: "src/a.ts", edits: [{ oldText: "a\nb", newText: "c" }] } },
+    ctx("act111"),
+  );
+  await h.tool_execution_end(
+    { toolCallId: "c3", toolName: "edit", isError: true, result: "edit failed" },
+    ctx("act111"),
+  );
   const fe = rows("act111").filter((r) => r.kind === "activity" && r.activity === "file")[1];
   assert.equal(fe.op, "edit");
   assert.equal(fe.added, 1);
@@ -238,7 +350,10 @@ test("工具活动：命令只留程序名、文件只留路径与行数，正�
   assert.ok(!JSON.stringify(fe).includes("edit failed"));
 
   // write 用 content 行数；顶层 oldText/newText 与 edits[] 同时出现时只数 edits[]。
-  await h.tool_execution_start({ toolCallId: "c4", toolName: "write", args: { path: "new.ts", content: "x\ny\nz" } }, ctx("act111"));
+  await h.tool_execution_start(
+    { toolCallId: "c4", toolName: "write", args: { path: "new.ts", content: "x\ny\nz" } },
+    ctx("act111"),
+  );
   await h.tool_execution_end({ toolCallId: "c4", isError: false, result: "ok" }, ctx("act111"));
   const fw = rows("act111").filter((r) => r.kind === "activity" && r.activity === "file")[2];
   assert.equal(fw.op, "write");
@@ -250,8 +365,14 @@ test("工具活动：命令只留程序名、文件只留路径与行数，正�
   await h.tool_execution_start({ toolCallId: "c5", toolName: "custom", args: { path: "x" } }, ctx("act111"));
   await h.tool_execution_end({ toolCallId: "c5", isError: false, durationMs: 7, result: "ok" }, ctx("act111"));
   await h.tool_execution_end({ toolCallId: "ghost", isError: false, result: "ok" }, ctx("act111"));
-  assert.equal(rows("act111").filter((r) => r.kind === "activity").length, before + 1, "未知工具也记一条 tool activity");
-  const ft = rows("act111").filter((r) => r.kind === "activity").at(-1);
+  assert.equal(
+    rows("act111").filter((r) => r.kind === "activity").length,
+    before + 1,
+    "未知工具也记一条 tool activity",
+  );
+  const ft = rows("act111")
+    .filter((r) => r.kind === "activity")
+    .at(-1);
   assert.equal(ft.activity, "tool");
   assert.equal(ft.tool, "custom");
   assert.equal(ft.durationMs, 7);
@@ -260,26 +381,75 @@ test("工具活动：命令只留程序名、文件只留路径与行数，正�
 test("usage / items / turn+step：message_end 记 provider 用量，逐请求快照能还原浏览器", async () => {
   const h = load();
   await h.session_start({ reason: "new" }, ctx("use111"));
-  await request(h, "use111", msgs([
-    { role: "system", sections: { preamble: "p".repeat(40), rules: "r".repeat(30), skills: "s".repeat(20) }, toolsAdded: [{ name: "read", description: "Read", parameters: { type: "object" } }] },
-    { role: "user", content: "first question" },
-  ]));
-  await h.message_end({ message: { role: "assistant", model: "m1", timestamp: Date.now() - 10, durationMs: 120, stopReason: "toolUse", usage: { input: 10, output: 20, cacheRead: 30, cacheWrite: 4, reasoning: 8, totalTokens: 64, cost: { total: 0.125 } }, content: [{ type: "thinking", thinking: "hmm" }, { type: "toolCall", name: "read", arguments: { path: "a.ts" } }] } });
-  await request(h, "use111", msgs([
-    { role: "system", sections: { preamble: "p".repeat(40), rules: "r".repeat(30), skills: "s".repeat(20) }, toolsAdded: [{ name: "read", description: "Read", parameters: { type: "object" } }] },
-    { role: "user", content: "first question" },
-    { role: "assistant", content: [{ type: "text", text: "answer" }] },
-    { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "file body" }] },
-  ]));
+  await request(
+    h,
+    "use111",
+    msgs([
+      {
+        role: "system",
+        sections: { preamble: "p".repeat(40), rules: "r".repeat(30), skills: "s".repeat(20) },
+        toolsAdded: [{ name: "read", description: "Read", parameters: { type: "object" } }],
+      },
+      { role: "user", content: "first question" },
+    ]),
+  );
+  await h.message_end({
+    message: {
+      role: "assistant",
+      model: "m1",
+      timestamp: Date.now() - 10,
+      durationMs: 120,
+      stopReason: "toolUse",
+      usage: {
+        input: 10,
+        output: 20,
+        cacheRead: 30,
+        cacheWrite: 4,
+        reasoning: 8,
+        totalTokens: 64,
+        cost: { total: 0.125 },
+      },
+      content: [
+        { type: "thinking", thinking: "hmm" },
+        { type: "toolCall", name: "read", arguments: { path: "a.ts" } },
+      ],
+    },
+  });
+  await request(
+    h,
+    "use111",
+    msgs([
+      {
+        role: "system",
+        sections: { preamble: "p".repeat(40), rules: "r".repeat(30), skills: "s".repeat(20) },
+        toolsAdded: [{ name: "read", description: "Read", parameters: { type: "object" } }],
+      },
+      { role: "user", content: "first question" },
+      { role: "assistant", content: [{ type: "text", text: "answer" }] },
+      { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "file body" }] },
+    ]),
+  );
   const a = rows("use111");
   const reqs = a.filter((x) => x.kind === "request");
   assert.equal(reqs[0].kind, "request");
   assert.equal(a.at(-1).kind, "request");
-  assert.ok(a.some((x) => x.kind === "usage"), "usage 行落在请求之间");
+  assert.ok(
+    a.some((x) => x.kind === "usage"),
+    "usage 行落在请求之间",
+  );
   const bodies = a.filter((x) => x.kind === "body");
-  assert.ok(bodies.some((b) => b.content.includes("p".repeat(40))), "系统提示词正文落盘");
-  assert.ok(bodies.some((b) => b.content.includes("Read") && b.content.includes("parameters")), "工具 schema 正文落盘");
-  assert.ok(bodies.some((b) => b.content.includes("file body")), "工具结果正文落盘");
+  assert.ok(
+    bodies.some((b) => b.content.includes("p".repeat(40))),
+    "系统提示词正文落盘",
+  );
+  assert.ok(
+    bodies.some((b) => b.content.includes("Read") && b.content.includes("parameters")),
+    "工具 schema 正文落盘",
+  );
+  assert.ok(
+    bodies.some((b) => b.content.includes("file body")),
+    "工具结果正文落盘",
+  );
   assert.ok(a.filter((x) => x.kind === "event" && x.event === "inject").length >= 2, "sections 首次出现记为注入事件");
   const u = a.find((x) => x.kind === "usage");
   assert.equal(u.atSeq, reqs[0].seq);
@@ -288,13 +458,17 @@ test("usage / items / turn+step：message_end 记 provider 用量，逐请求快
   assert.equal(u.cost, 0.125, "usage 行带 provider 费用，供洞察页汇总");
   assert.ok(u.out.reasoning > 0 && u.out.calls > 0, "out 分块估算");
   assert.ok(u.waitMs >= 0);
-  const r1 = reqs[0], r2 = reqs[1];
+  const r1 = reqs[0],
+    r2 = reqs[1];
   assert.equal(r1.turn, 1);
   assert.equal(r1.step, 1);
   assert.equal(r2.turn, 1, "同一个 user 消息仍是同一轮");
   assert.equal(r2.step, 2);
   assert.ok(r1.cats.sys > 0 && r1.cats.inject > 0 && r1.cats.skill > 0, "sections 拆成 sys / inject / skill");
-  assert.ok(r1.header.system.some((i) => i.label === "skills"), "header.system 保留 skills 段");
+  assert.ok(
+    r1.header.system.some((i) => i.label === "skills"),
+    "header.system 保留 skills 段",
+  );
   assert.ok(r1.items.some((i) => i.cat === "skill"));
   assert.ok(r2.items.some((i) => i.kind === "result" && i.label === "read"));
   assert.ok(r2.items.some((i) => i.kind === "answer"));
@@ -305,7 +479,16 @@ test("usage 缺少 durationMs 时用本地 elapsed 兜底，耗时卡不塌成 0
   await h.session_start({ reason: "new" }, ctx("dur111"));
   await request(h, "dur111", msgs([{ role: "user", content: "q" }]));
   await new Promise((r) => setTimeout(r, 8));
-  await h.message_end({ message: { role: "assistant", model: "m1", timestamp: Date.now() - 1, stopReason: "stop", usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3 }, content: [{ type: "text", text: "ok" }] } });
+  await h.message_end({
+    message: {
+      role: "assistant",
+      model: "m1",
+      timestamp: Date.now() - 1,
+      stopReason: "stop",
+      usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 3 },
+      content: [{ type: "text", text: "ok" }],
+    },
+  });
   const u = rows("dur111").find((x) => x.kind === "usage");
   assert.ok(u.durationMs >= 1, "durationMs 由 requestStartedAt 到 message_end 的 elapsed 兜底");
   assert.ok(u.durationMs < 2000);
@@ -315,16 +498,27 @@ test("技能注入：/skill 展开归入 skill 类、计数有名字、正文落
   const h = load();
   await h.session_start({ reason: "new" }, ctx("skill111"));
   const body = "SKILL BODY ".repeat(40);
-  await request(h, "skill111", msgs([
-    { role: "user", content: `<skill name="grill-me" location="/tmp/SKILL.md">${body}</skill> 帮我审一下` },
-  ]));
+  await request(
+    h,
+    "skill111",
+    msgs([{ role: "user", content: `<skill name="grill-me" location="/tmp/SKILL.md">${body}</skill> 帮我审一下` }]),
+  );
   const req = reqRows("skill111")[0];
   assert.ok(req.cats.skill > 0, "技能正文计入 skill 类，不再全算 user");
   assert.ok(req.cats.user > 0, "技能参数仍算 user");
   assert.deepEqual(req.skills, ["grill-me"], "请求行带技能名，供摘要去重计数");
-  assert.ok(req.items.some((i) => i.cat === "skill" && i.label === "grill-me"), "浏览器有独立的技能条目");
-  assert.ok(bodyRows("skill111").some((b) => b.cat === "skill" && b.content.includes("SKILL BODY")), "技能正文可展开");
-  assert.ok(rows("skill111").some((r) => r.kind === "event" && r.event === "inject" && r.label === "skill:grill-me"), "技能加载事件");
+  assert.ok(
+    req.items.some((i) => i.cat === "skill" && i.label === "grill-me"),
+    "浏览器有独立的技能条目",
+  );
+  assert.ok(
+    bodyRows("skill111").some((b) => b.cat === "skill" && b.content.includes("SKILL BODY")),
+    "技能正文可展开",
+  );
+  assert.ok(
+    rows("skill111").some((r) => r.kind === "event" && r.event === "inject" && r.label === "skill:grill-me"),
+    "技能加载事件",
+  );
 });
 
 test("CJK 与 ASCII 的估算权重不同（中文 ÷1.5、英文 ÷4）", async () => {

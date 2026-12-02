@@ -50,11 +50,18 @@ function rounds(n) {
   const out = [];
   for (let i = 0; i < n; i++) {
     out.push({
-      id: `u${i}`, kind: "user", images: [], ts: new Date(Date.now() - (n - i) * 60000).toISOString(),
+      id: `u${i}`,
+      kind: "user",
+      images: [],
+      ts: new Date(Date.now() - (n - i) * 60000).toISOString(),
       text: `第 ${i + 1} 轮：把第 ${i + 1} 套卷子的解析补齐，并且只改 exam-lock.js 一个文件。`,
     });
     out.push({
-      id: `a${i}`, kind: "assistant", thinking: "", model: "probe", ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
+      id: `a${i}`,
+      kind: "assistant",
+      thinking: "",
+      model: "probe",
+      ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
       text: `第 ${i + 1} 轮做完了。\n\n- buildModal() 换成共用的一份\n- 解析区改成 <details>\n- 其余一行不动。`,
     });
   }
@@ -64,15 +71,35 @@ function rounds(n) {
 const LONG = rounds(320);
 const ODD = rounds(4); // 索引里混了一个正文里没有的 id
 const sess = (id, name, all, loadedFrom) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work/exam"), file: null, owned: true, origin: "web",
-  running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "",
-  all, page: all.slice(loadedFrom),
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work/exam"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  all,
+  page: all.slice(loadedFrom),
 });
 const LONG_S = sess("probe-long", "320 轮 · 分页载入", LONG, LONG.length - PAGE);
 const ODD_S = sess("probe-odd", "索引与正文对不上", ODD, 0);
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 const strip = (s) => {
   const { all: _a, page: _p, ...rest } = s;
@@ -94,7 +121,16 @@ function pageBefore(s, before) {
   return { items: all.slice(from, at), hasMore: from > 0 };
 }
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -103,12 +139,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -144,10 +184,18 @@ wss.on("connection", (ws) => {
       const idx = ids(src);
       // odd：索引最后那一条正文里没有（模拟索引与正文不一致）
       const listed = src === ODD_S ? [...idx, "ghost-missing"] : idx;
-      ws.send(JSON.stringify({
-        type: "session", sessionId: src.id, state: strip(src), items: src.page, approvals: [], asks: [], budget: null,
-        history: { hasMore: src.id !== "probe-odd", truncated: false, turns: turnsIndex(src, listed) },
-      }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: src.id,
+          state: strip(src),
+          items: src.page,
+          approvals: [],
+          asks: [],
+          budget: null,
+          history: { hasMore: src.id !== "probe-odd", truncated: false, turns: turnsIndex(src, listed) },
+        }),
+      );
       return;
     }
     if (msg.type === "history.before") {
@@ -155,35 +203,64 @@ wss.on("connection", (ws) => {
       const src = s ?? LONG_S;
       const page = pageBefore(src, msg.before);
       if (pageDelay) await sleep(pageDelay);
-      ws.send(JSON.stringify({ type: "history", sessionId: src.id, before: msg.before, items: page.items, hasMore: page.hasMore }));
+      ws.send(
+        JSON.stringify({
+          type: "history",
+          sessionId: src.id,
+          before: msg.before,
+          items: page.items,
+          hasMore: page.hasMore,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(LONG_S), strip(ODD_S)], manage, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [strip(LONG_S), strip(ODD_S)],
+      manage,
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
 const rect = (page, sel, i = 0) =>
-  page.evaluate(([s, k]) => {
-    const node = document.querySelectorAll(s)[k];
-    if (!node) return null;
-    const r = node.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
-  }, [sel, i]);
+  page.evaluate(
+    ([s, k]) => {
+      const node = document.querySelectorAll(s)[k];
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    },
+    [sel, i],
+  );
 const paneTop = (page) => rect(page, ".chat-scroll").then((r) => r.top);
-const gapBelow = (page) => page.evaluate(() => {
-  const s = document.querySelector(".chat-scroll");
-  return s.scrollHeight - s.scrollTop - s.clientHeight;
-});
+const gapBelow = (page) =>
+  page.evaluate(() => {
+    const s = document.querySelector(".chat-scroll");
+    return s.scrollHeight - s.scrollTop - s.clientHeight;
+  });
 const userCount = (page) => page.locator(".chat-scroll .msg.user").count();
 /** 展开面板：收起时悬停那块透明的 .turn-hit，等它真的展开并落定（`.open` + `.settled`）。
  *  已经展开时再 hover .turn-hit 会撞上 pointer-events:none —— 它被自己的面板盖住了。 */
 async function openPanel(page) {
   if (await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))) return;
   await page.locator(".turn-hit").hover();
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")), 4000, "the list opens");
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")), 4000, "the expansion settles");
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")),
+    4000,
+    "the list opens",
+  );
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")),
+    4000,
+    "the expansion settles",
+  );
 }
 /** 把面板滚到最下面（最新那一轮）。 */
 async function listToBottom(page) {
@@ -206,7 +283,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 2, 8000, "two session cards");
@@ -220,7 +299,11 @@ try {
   await listToTop(page);
   const total320 = await page.evaluate(() => {
     const l = document.querySelector(".turn-list");
-    return Math.round(Number(getComputedStyle(document.querySelector(".turn-rail")).getPropertyValue("--turn-rows-h").replace("px", "")) / 28);
+    return Math.round(
+      Number(
+        getComputedStyle(document.querySelector(".turn-rail")).getPropertyValue("--turn-rows-h").replace("px", ""),
+      ) / 28,
+    );
   });
   const rows = page.locator(".turn-row");
   const ghosts = await page.locator(".turn-row.ghost").count();
@@ -230,26 +313,43 @@ try {
 
   // 2) 点第 4 轮（未载入）→ 自动往回翻页，直到它到货、顶到视口、闪一下。
   // 行的 DOM 顺序不等于轮次顺序（窗口化会复用节点、新节点补在末尾），一律按 data-i 找。
-  const target = await page.evaluate(() => document.querySelector('.turn-row[data-i="3"]')?.textContent?.trim() ?? null);
+  const target = await page.evaluate(
+    () => document.querySelector('.turn-row[data-i="3"]')?.textContent?.trim() ?? null,
+  );
   log("target row:", JSON.stringify(target));
   assert(target !== null && target.includes("第 4 轮"), `the 4th row is the 4th round (got ${JSON.stringify(target)})`);
   await page.locator('.turn-row[data-i="3"]').click();
   await until(async () => (await userCount(page)) > 20, 20000, "older pages arrive");
   // 高亮只亮 1200ms，而平滑滚动要飞一阵 —— 在等落点的同时记下「它闪过了没有」。
   let flashed = false;
-  await until(async () => {
-    const state = await page.evaluate(() => {
-      const users = [...document.querySelectorAll(".chat-scroll .msg.user")];
-      const pane = document.querySelector(".chat-scroll").getBoundingClientRect();
-      const hit = users.findIndex((m) => m.classList.contains("turn-flash"));
-      const target = users[3];
-      return { flash: hit, top: target ? target.getBoundingClientRect().top - pane.top : null };
-    });
-    if (state.flash === 3) flashed = true;
-    return state.top !== null && Math.abs(state.top - 6) < 20;
-  }, 20000, "the 4th round reaches the top");
+  await until(
+    async () => {
+      const state = await page.evaluate(() => {
+        const users = [...document.querySelectorAll(".chat-scroll .msg.user")];
+        const pane = document.querySelector(".chat-scroll").getBoundingClientRect();
+        const hit = users.findIndex((m) => m.classList.contains("turn-flash"));
+        const target = users[3];
+        return { flash: hit, top: target ? target.getBoundingClientRect().top - pane.top : null };
+      });
+      if (state.flash === 3) flashed = true;
+      return state.top !== null && Math.abs(state.top - 6) < 20;
+    },
+    20000,
+    "the 4th round reaches the top",
+  );
   const landed = await rect(page, ".chat-scroll .msg.user", 3);
-  log("round 4 top:", landed.top.toFixed(1), "pane:", (await paneTop(page)).toFixed(1), "gap below:", await gapBelow(page), "requests:", olderRequests, "loaded:", await userCount(page));
+  log(
+    "round 4 top:",
+    landed.top.toFixed(1),
+    "pane:",
+    (await paneTop(page)).toFixed(1),
+    "gap below:",
+    await gapBelow(page),
+    "requests:",
+    olderRequests,
+    "loaded:",
+    await userCount(page),
+  );
   assert(flashed, "the target round flashes while the jump lands");
   assert(await page.locator(".chat-jump").isVisible(), "auto-paging jump stops following");
   // `.turn-note` 是常驻节点（turns.ts 建一次，setNote(null) 只把它 hidden 起来），所以看可见性。
@@ -264,7 +364,10 @@ try {
     return row ? row.querySelector(".dash").getBoundingClientRect().width : 0;
   });
   log("cur row:", JSON.stringify(curRow), "cur dash width:", curDash);
-  assert(curRow !== null && curRow.includes("第 4 轮"), `the current row is the round we landed on (got ${JSON.stringify(curRow)})`);
+  assert(
+    curRow !== null && curRow.includes("第 4 轮"),
+    `the current row is the round we landed on (got ${JSON.stringify(curRow)})`,
+  );
   assert(curDash > 10, `the current dash is the long one (got ${curDash})`);
 
   // 2b2) 「你在哪」跟着视口顶部走：滚到第 200 轮，行上的 cur 必须正好是第 200 轮（320 轮已全载入）。
@@ -278,18 +381,25 @@ try {
   await sleep(400);
   const cur200 = await page.evaluate(() => document.querySelector(".turn-row.cur")?.textContent?.trim() ?? null);
   log("scrolled to round 200 (scrollTop", Math.round(at200), ") → cur row:", JSON.stringify(cur200?.slice(0, 10)));
-  assert(cur200 !== null && cur200.startsWith("第 200 轮"), `the current row follows the viewport top (got ${JSON.stringify(cur200)}`);
+  assert(
+    cur200 !== null && cur200.startsWith("第 200 轮"),
+    `the current row follows the viewport top (got ${JSON.stringify(cur200)}`,
+  );
 
   // 2c) 键盘这条路：焦点进到某一行上（面板自己会展开），Enter 落在那一轮的顶上。
   await openPanel(page);
   const tickRound = await page.evaluate(() => {
-    const row = [...document.querySelectorAll(".turn-row")].sort((a, b) => Number(a.dataset.i) - Number(b.dataset.i))[8];
+    const row = [...document.querySelectorAll(".turn-row")].sort(
+      (a, b) => Number(a.dataset.i) - Number(b.dataset.i),
+    )[8];
     row.focus();
     return Number(row.dataset.i);
   });
   await page.keyboard.press("Enter");
   await sleep(50);
-  const kbFlash = await page.evaluate(() => document.querySelector(".chat-scroll .msg.user.turn-flash")?.textContent?.slice(0, 12) ?? null);
+  const kbFlash = await page.evaluate(
+    () => document.querySelector(".chat-scroll .msg.user.turn-flash")?.textContent?.slice(0, 12) ?? null,
+  );
   log("keyboard pick → tick index", tickRound, "flash:", JSON.stringify(kbFlash));
   assert(kbFlash !== null, "Enter on a focused tick jumps to its round and flashes it");
   await sleep(600);
@@ -297,12 +407,17 @@ try {
   // 3) 中途换会话：平滑滚动半路切到另一条，新会话不能被带偏（仍停在底部、仍在跟流）。
   await openPanel(page);
   await listToBottom(page);
-  await page.locator(".turn-row").last().click();   // 最后一轮：从第 4 轮跳过去，平滑滚动要飞一阵
+  await page.locator(".turn-row").last().click(); // 最后一轮：从第 4 轮跳过去，平滑滚动要飞一阵
   await sleep(80);
   await page.locator('.session-card[data-id="probe-odd"]').click();
   await until(async () => (await userCount(page)) === 4, 8000, "switched to the 4-round session");
   await sleep(700);
-  log("after switching mid-jump → gap below:", await gapBelow(page), "jump button visible:", await page.locator(".chat-jump").isVisible());
+  log(
+    "after switching mid-jump → gap below:",
+    await gapBelow(page),
+    "jump button visible:",
+    await page.locator(".chat-jump").isVisible(),
+  );
   assert((await gapBelow(page)) < 4, "the new session is still at the bottom after a jump was in flight");
 
   // 4) 索引里有一条正文没有的轮次：点了就说一声，3 秒后自己消失，不把带子卡在 busy。
@@ -313,14 +428,21 @@ try {
   const ghostRows = page.locator(".turn-row.ghost");
   await until(async () => (await ghostRows.count()) === 1, 4000, "the not-loaded round shows up as a ghost row");
   log("odd session ghost rows:", await ghostRows.count());
-  assert((await ghostRows.count()) === 1, `one round is missing from the transcript index (got ${await ghostRows.count()})`);
+  assert(
+    (await ghostRows.count()) === 1,
+    `one round is missing from the transcript index (got ${await ghostRows.count()})`,
+  );
   await ghostRows.first().click();
   await until(async () => page.locator(".turn-note").isVisible(), 6000, "the failure note shows up");
   const note = (await page.locator(".turn-note").innerText()).trim();
   log("note:", JSON.stringify(note));
   assert(note.includes("没翻到第"), `the note says which round was not found (got ${JSON.stringify(note)})`);
   await page.screenshot({ path: path.join(OUT, "2-note.png") });
-  await until(async () => !(await page.locator(".turn-note").isVisible()), 5000, "the note clears itself (hidden, not removed)");
+  await until(
+    async () => !(await page.locator(".turn-note").isVisible()),
+    5000,
+    "the note clears itself (hidden, not removed)",
+  );
   assert((await page.locator(".turn-rail.busy").count()) === 0, "the rail stops spinning after the failure");
 
   log("ALL OK");

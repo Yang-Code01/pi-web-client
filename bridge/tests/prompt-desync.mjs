@@ -183,7 +183,10 @@ try {
   check(settled?.type === "queue", `第二句照常排进队列表（实际：${outcome}）`);
 
   const second = records().find((r) => r.t === "prompt" && r.text === SECOND);
-  check(Boolean(second), `桩 pi 收到了第二句（重发成功，没把它丢掉）；实际记录：${JSON.stringify(records().filter((r) => r.text === SECOND))}`);
+  check(
+    Boolean(second),
+    `桩 pi 收到了第二句（重发成功，没把它丢掉）；实际记录：${JSON.stringify(records().filter((r) => r.text === SECOND))}`,
+  );
   check(second?.behavior === "steer", `重发时带上了插话标记（behavior=${JSON.stringify(second?.behavior ?? null)}）`);
   const secondRecs = records().filter((r) => r.text === SECOND);
   check(

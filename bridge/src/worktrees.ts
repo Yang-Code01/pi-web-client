@@ -129,10 +129,7 @@ export function checkoutPathFor(dir: string, branch: string, layout?: string): s
   const want = String(branch ?? "").trim();
   const tpl = String(layout ?? "").trim();
   const use = tpl.includes("{branch}") ? tpl : DEFAULT_LAYOUT;
-  const out = use
-    .split("{parent}").join(parent)
-    .split("{repo}").join(repo)
-    .split("{branch}").join(want);
+  const out = use.split("{parent}").join(parent).split("{repo}").join(repo).split("{branch}").join(want);
   const abs = path.resolve(root, out);
   // 落在主检出**里面**的模板（`{branch}`、`worktrees/{branch}`）：`git worktree add` 会成功，但那份
   // 检出的全部文件在主检出的 `git status` 里是未跟踪文件 —— 后面的 diff / 构建 / 清理会把它当成本仓
@@ -202,7 +199,10 @@ export function ensureCheckout(dir: string, branch: string, opts: CheckoutOpts =
   try {
     git(dir, ["worktree", "add", target, want], 120_000);
   } catch (err) {
-    fail("worktree_failed", `建不出 ${want} 的检出（${target}）：${String((err as Error)?.message ?? err).slice(0, 300)}`);
+    fail(
+      "worktree_failed",
+      `建不出 ${want} 的检出（${target}）：${String((err as Error)?.message ?? err).slice(0, 300)}`,
+    );
   }
   return { path: realOr(target), created: true };
 }

@@ -54,10 +54,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const A = { id: "probe-term", name: "终端探针", cwd: REPO, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "shell 菜单" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const A = {
+  id: "probe-term",
+  name: "终端探针",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "shell 菜单",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let sock = null;
 let shells = 0;
@@ -71,12 +101,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   // 越界就 404：不能只比前缀 —— `dist-evil/x.js` 也是以 `dist` 开头的。
@@ -110,7 +144,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: A.id, state: A, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: A.id,
+          state: A,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "term.list") {
@@ -120,11 +164,22 @@ wss.on("connection", (ws) => {
     if (msg.type === "term.open") {
       shells += 1;
       const sh = SHELLS.find((s) => s.id === msg.shell) ?? SHELLS[0];
-      ws.send(JSON.stringify({ type: "term.opened", id: `probe-term-${shells}`, shell: sh.label, cwd: msg.cwd ?? A.cwd }));
+      ws.send(
+        JSON.stringify({ type: "term.opened", id: `probe-term-${shells}`, shell: sh.label, cwd: msg.cwd ?? A.cwd }),
+      );
       return;
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [A], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [A],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 const rectOf = (loc) =>
@@ -139,7 +194,11 @@ log("fake bridge on", BASE);
 let browser;
 try {
   browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN", deviceScaleFactor: 2 });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+    deviceScaleFactor: 2,
+  });
   const page = await context.newPage();
   page.on("pageerror", (e) => log("page error:", e.message));
   // 主题要在 boot 之前落进偏好（paintTheme 只跑一次，事后改 dataset 不会重算强调色）。
@@ -155,7 +214,10 @@ try {
     }, THEME);
   }
   await page.goto(BASE, { waitUntil: "networkidle" });
-  if (THEME) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, THEME);
+  if (THEME)
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, THEME);
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
   await page.locator(".session-card").first().click();
   const termBtn = page.locator('[data-act="terminal"]');
@@ -192,15 +254,26 @@ try {
   const menu = page.locator(".term-menu");
   const mb = await rectOf(menu);
   const view = page.viewportSize();
-  log(`menu: top=${Math.round(mb.top)} bottom=${Math.round(mb.bottom)} left=${Math.round(mb.left)} right=${Math.round(mb.right)} (viewport ${view.width}x${view.height})`);
+  log(
+    `menu: top=${Math.round(mb.top)} bottom=${Math.round(mb.bottom)} left=${Math.round(mb.left)} right=${Math.round(mb.right)} (viewport ${view.width}x${view.height})`,
+  );
   log(`anchor(＋): top=${Math.round(anchor.top)} bottom=${Math.round(anchor.bottom)}`);
 
   ok(mb.top >= EDGE - 1, `menu top stays inside the window (${Math.round(mb.top)} >= ${EDGE})`);
   ok(mb.left >= EDGE - 1, `menu left stays inside the window (${Math.round(mb.left)} >= ${EDGE})`);
-  ok(mb.right <= view.width - EDGE + 1, `menu right stays inside the window (${Math.round(mb.right)} <= ${view.width - EDGE})`);
-  ok(mb.bottom <= view.height - EDGE + 1, `menu bottom stays inside the window (${Math.round(mb.bottom)} <= ${view.height - EDGE})`);
+  ok(
+    mb.right <= view.width - EDGE + 1,
+    `menu right stays inside the window (${Math.round(mb.right)} <= ${view.width - EDGE})`,
+  );
+  ok(
+    mb.bottom <= view.height - EDGE + 1,
+    `menu bottom stays inside the window (${Math.round(mb.bottom)} <= ${view.height - EDGE})`,
+  );
   // 下方有几屏的空间：菜单该往下开，别翻上去压住顶栏。
-  ok(mb.top >= anchor.bottom - 1, `with room below the menu opens downwards (top ${Math.round(mb.top)} ≥ ＋ bottom ${Math.round(anchor.bottom)})`);
+  ok(
+    mb.top >= anchor.bottom - 1,
+    `with room below the menu opens downwards (top ${Math.round(mb.top)} ≥ ＋ bottom ${Math.round(anchor.bottom)})`,
+  );
   ok(mb.top <= anchor.bottom + 12, `and it hugs the ＋ button (gap ${Math.round(mb.top - anchor.bottom)}px)`);
 
   // 每一项都在菜单的框里（绿色 hover 底不许越过菜单边缘）。
@@ -208,16 +281,25 @@ try {
     const box = node.getBoundingClientRect();
     return [...node.querySelectorAll(".term-menu-item")].map((item) => {
       const r = item.getBoundingClientRect();
-      return { label: item.textContent, d: Math.max(box.left - r.left, box.top - r.top, r.right - box.right, r.bottom - box.bottom) };
+      return {
+        label: item.textContent,
+        d: Math.max(box.left - r.left, box.top - r.top, r.right - box.right, r.bottom - box.bottom),
+      };
     });
   });
-  ok(spill.every((s) => s.d <= 1), `every shell item stays inside the menu (${spill.map((s) => `${s.label}:${s.d.toFixed(1)}`).join(", ")})`);
+  ok(
+    spill.every((s) => s.d <= 1),
+    `every shell item stays inside the menu (${spill.map((s) => `${s.label}:${s.d.toFixed(1)}`).join(", ")})`,
+  );
 
   // 菜单是这一点的最上层：终端窗口 / 顶栏不许画在它上面。
-  const topmost = await page.evaluate(({ x, y }) => {
-    const hit = document.elementFromPoint(x, y);
-    return hit ? (hit.closest(".term-menu") ? "menu" : `${hit.tagName}.${hit.className}`) : "none";
-  }, { x: Math.round((mb.left + mb.right) / 2), y: Math.round((mb.top + mb.bottom) / 2) });
+  const topmost = await page.evaluate(
+    ({ x, y }) => {
+      const hit = document.elementFromPoint(x, y);
+      return hit ? (hit.closest(".term-menu") ? "menu" : `${hit.tagName}.${hit.className}`) : "none";
+    },
+    { x: Math.round((mb.left + mb.right) / 2), y: Math.round((mb.top + mb.bottom) / 2) },
+  );
   ok(topmost === "menu", `nothing paints over the menu at its centre (hit ${topmost})`);
 
   await page.screenshot({ path: path.join(OUT, "1-menu-down.png") });
@@ -234,10 +316,18 @@ try {
   await until(async () => (await page.locator(".term-menu").count()) === 1, 3000, "shell menu (low dock)");
   const lowMenu = await rectOf(menu);
   const lowAnchor = await rectOf(more);
-  log(`low dock: top=${Math.round(dockLow.top)} | menu top=${Math.round(lowMenu.top)} bottom=${Math.round(lowMenu.bottom)}`);
+  log(
+    `low dock: top=${Math.round(dockLow.top)} | menu top=${Math.round(lowMenu.top)} bottom=${Math.round(lowMenu.bottom)}`,
+  );
   const clears = lowMenu.top >= lowAnchor.bottom - 1 || lowMenu.bottom <= lowAnchor.top + 1;
-  ok(clears, `the menu never covers the ＋ it hangs off (menu ${Math.round(lowMenu.top)}..${Math.round(lowMenu.bottom)}, ＋ ${Math.round(lowAnchor.top)}..${Math.round(lowAnchor.bottom)})`);
-  ok(lowMenu.top >= EDGE - 1 && lowMenu.bottom <= view.height - EDGE + 1, `and stays inside the window (${Math.round(lowMenu.top)}..${Math.round(lowMenu.bottom)})`);
+  ok(
+    clears,
+    `the menu never covers the ＋ it hangs off (menu ${Math.round(lowMenu.top)}..${Math.round(lowMenu.bottom)}, ＋ ${Math.round(lowAnchor.top)}..${Math.round(lowAnchor.bottom)})`,
+  );
+  ok(
+    lowMenu.top >= EDGE - 1 && lowMenu.bottom <= view.height - EDGE + 1,
+    `and stays inside the window (${Math.round(lowMenu.top)}..${Math.round(lowMenu.bottom)})`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-menu-low-dock.png") });
   await page.keyboard.press("Escape");
   await sleep(120);
@@ -251,9 +341,17 @@ try {
   await until(async () => (await page.locator(".term-menu").count()) === 1, 3000, "shell menu (squat window)");
   const small = await rectOf(menu);
   const smallAnchor = await rectOf(more);
-  log(`squat window 900x360: menu ${Math.round(small.top)}..${Math.round(small.bottom)} (anchor ${Math.round(smallAnchor.top)}..${Math.round(smallAnchor.bottom)})`);
-  ok(small.top >= EDGE - 1 && small.bottom <= 360 - EDGE + 1, `squat window: menu stays inside (${Math.round(small.top)}..${Math.round(small.bottom)})`);
-  ok(small.top >= smallAnchor.bottom - 1 || small.bottom <= smallAnchor.top + 1, "squat window: menu still clears the ＋");
+  log(
+    `squat window 900x360: menu ${Math.round(small.top)}..${Math.round(small.bottom)} (anchor ${Math.round(smallAnchor.top)}..${Math.round(smallAnchor.bottom)})`,
+  );
+  ok(
+    small.top >= EDGE - 1 && small.bottom <= 360 - EDGE + 1,
+    `squat window: menu stays inside (${Math.round(small.top)}..${Math.round(small.bottom)})`,
+  );
+  ok(
+    small.top >= smallAnchor.bottom - 1 || small.bottom <= smallAnchor.top + 1,
+    "squat window: menu still clears the ＋",
+  );
   // 封了顶就要能滚到最后一个 shell，不能被自己的框切掉。
   const scrollable = await menu.evaluate((node) => {
     const hit = node.scrollHeight > node.clientHeight + 1;
@@ -296,11 +394,26 @@ try {
   });
   log("bars:", JSON.stringify(marks));
   ok(marks.length === 3, `three running bars (got ${marks.length})`);
-  ok(marks.every((m) => m.name && m.name !== "none"), `every bar is animated (${marks.map((m) => m.name).join(", ")})`);
-  ok(marks.every((m) => m.count === "infinite"), "the bars keep going (iteration-count infinite)");
-  ok(marks.every((m) => /^[0-9.]+s$/.test(m.dur) && Number.parseFloat(m.dur) >= 1), `a calm period, not a blink (${marks[0].dur})`);
-  ok(new Set(marks.map((m) => m.delay)).size === 3, `the bars are staggered (${marks.map((m) => m.delay).join(" / ")})`);
-  ok(marks.every((m) => m.inside), "the bars stay inside the button");
+  ok(
+    marks.every((m) => m.name && m.name !== "none"),
+    `every bar is animated (${marks.map((m) => m.name).join(", ")})`,
+  );
+  ok(
+    marks.every((m) => m.count === "infinite"),
+    "the bars keep going (iteration-count infinite)",
+  );
+  ok(
+    marks.every((m) => /^[0-9.]+s$/.test(m.dur) && Number.parseFloat(m.dur) >= 1),
+    `a calm period, not a blink (${marks[0].dur})`,
+  );
+  ok(
+    new Set(marks.map((m) => m.delay)).size === 3,
+    `the bars are staggered (${marks.map((m) => m.delay).join(" / ")})`,
+  );
+  ok(
+    marks.every((m) => m.inside),
+    "the bars stay inside the button",
+  );
   // 真在动：隔一段采样，柱子的高度（scaleY）得变。
   const sample = async () => bars.evaluate((node) => getComputedStyle(node.querySelector("i")).transform);
   const a1 = await sample();
@@ -323,7 +436,10 @@ try {
   ok(!hov.bg.includes("/") && hov.bg !== "rgba(0, 0, 0, 0)", `hover fill stays opaque (${hov.bg})`);
   await page.mouse.move(4, 300);
   await sleep(120);
-  const labels = await termBtn.evaluate((n) => ({ label: n.getAttribute("aria-label"), title: n.getAttribute("title") }));
+  const labels = await termBtn.evaluate((n) => ({
+    label: n.getAttribute("aria-label"),
+    title: n.getAttribute("title"),
+  }));
   ok(labels.label === labels.title, `aria-label and title say the same thing (${labels.label})`);
   await page.screenshot({ path: path.join(OUT, "3-minimized.png") });
   await termBtn.screenshot({ path: path.join(OUT, "3c-button-min.png") });
@@ -346,7 +462,10 @@ try {
   // 关掉最后一个终端之后，悬停说明得退回 build() 里那句能力说明（含公网隧道的限制），
   // 不能被 off 态冲成一句光秃秃的「终端」。
   const closedTitle = (await termBtn.getAttribute("title")) ?? "";
-  ok(closedTitle.includes("shell") && closedTitle.includes("公网隧道"), `the idle tooltip keeps the capability hint (${closedTitle})`);
+  ok(
+    closedTitle.includes("shell") && closedTitle.includes("公网隧道"),
+    `the idle tooltip keeps the capability hint (${closedTitle})`,
+  );
   ok((await termBtn.getAttribute("aria-label")) === closedTitle, "the idle aria-label matches its tooltip");
   await termBtn.screenshot({ path: path.join(OUT, "4c-button-off.png") });
   await page.screenshot({ path: path.join(OUT, "4-closed.png") });

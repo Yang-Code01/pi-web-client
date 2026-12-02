@@ -28,7 +28,11 @@ const dir = (name) => ({ name, kind: "dir" });
 const file = (name, size, mtime) => ({ name, kind: "file", size, mtime });
 
 await check("过滤：大小写不敏感，递归时也匹配相对路径", async () => {
-  const rows = [{ name: "README.md", kind: "file" }, { name: "a.txt", kind: "file" }, { name: "docs", kind: "dir", rel: undefined }];
+  const rows = [
+    { name: "README.md", kind: "file" },
+    { name: "a.txt", kind: "file" },
+    { name: "docs", kind: "dir", rel: undefined },
+  ];
   assert.equal(filterEntries(rows, "read").length, 1);
   assert.equal(filterEntries(rows, "  README ").length, 1);
   assert.equal(filterEntries(rows, "txt").length, 1);
@@ -61,7 +65,10 @@ await check("排序：按时间时文件夹之间也看各自的 mtime", async (
 
 await check("切页：offset 越界给空数组，limit 至少 1", async () => {
   const rows = ["a", "b", "c", "d"].map((n) => file(n, 1, 1));
-  assert.deepEqual(pageEntries(rows, 2, 2).map((e) => e.name), ["c", "d"]);
+  assert.deepEqual(
+    pageEntries(rows, 2, 2).map((e) => e.name),
+    ["c", "d"],
+  );
   assert.deepEqual(pageEntries(rows, 9, 2), []);
   assert.equal(pageEntries(rows, 0, 0).length, 1);
 });
@@ -106,12 +113,18 @@ await check("清单：limit / offset 不是数字时回退到默认值，不能�
 await check("清单：筛选词命中名字，total 跟着变", async () => {
   const hit = await listDirPage(root, { q: "txt" });
   assert.equal(hit.total, 2);
-  assert.deepEqual(hit.entries.map((e) => e.name), ["a.txt", "b.txt"]);
+  assert.deepEqual(
+    hit.entries.map((e) => e.name),
+    ["a.txt", "b.txt"],
+  );
 });
 
 await check("清单：按大小降序，文件夹在前、文件从大到小", async () => {
   const page = await listDirPage(root, { sort: "size", dir: "desc" });
-  assert.deepEqual(page.entries.map((e) => e.name), ["docs", "node_modules", "README.md", "b.txt", "a.txt"]);
+  assert.deepEqual(
+    page.entries.map((e) => e.name),
+    ["docs", "node_modules", "README.md", "b.txt", "a.txt"],
+  );
   assert.equal(page.entries[2].size, 300);
   assert.equal(page.statsPending, undefined);
 });

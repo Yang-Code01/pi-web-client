@@ -23,7 +23,10 @@ const { default: WebSocket } = await import(pathToFileURL(wsWrapper()).href);
 const BASE = (process.env.PI_WEB_BASE ?? "http://127.0.0.1:7864").replace(/\/$/, "");
 const STATE = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".local/share"), "pi-web-client");
 const PASS =
-  process.env.PI_WEB_PASS ?? (fs.existsSync(path.join(STATE, "passphrase.txt")) ? fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim() : "");
+  process.env.PI_WEB_PASS ??
+  (fs.existsSync(path.join(STATE, "passphrase.txt"))
+    ? fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim()
+    : "");
 
 const argSession = (() => {
   const i = process.argv.indexOf("--session");
@@ -62,7 +65,12 @@ async function hasCopilotUsage(file) {
       } catch {
         continue;
       }
-      if (entry?.type === "message" && entry.message?.role === "assistant" && entry.message?.provider === "github-copilot") return true;
+      if (
+        entry?.type === "message" &&
+        entry.message?.role === "assistant" &&
+        entry.message?.provider === "github-copilot"
+      )
+        return true;
       if (entry?.type === "custom" && entry.customType === "copilot-credits") return true;
     }
     return false;
@@ -81,7 +89,9 @@ async function pickCopilotSession(list) {
 }
 
 const listed = await (await fetch(`${BASE}/api/sessions`, { headers: { cookie } })).json();
-const pick = argSession ? (listed.sessions ?? []).find((s) => s.id === argSession) : await pickCopilotSession(listed.sessions ?? []);
+const pick = argSession
+  ? (listed.sessions ?? []).find((s) => s.id === argSession)
+  : await pickCopilotSession(listed.sessions ?? []);
 if (!pick) fail(`没有找到带 copilot 用量的会话（共 ${(listed.sessions ?? []).length} 个）`);
 console.log(`## 会话 ${pick.name ?? "?"} ${pick.id}`);
 console.log(`##   ${pick.file}`);
@@ -125,7 +135,8 @@ function subscribeOnce({ waitSessionMs = 10_000, waitCopilotMs = 3000 } = {}) {
         if (view && view.hasCopilot === true) return resolve({ ok: true, via: m.type, view, seen });
       }
       if (sessionAt && Date.now() - sessionAt > waitCopilotMs) return resolve({ ok: false, seen, kinds: kinds() });
-      if (!sessionAt && Date.now() - started > waitSessionMs) return resolve({ ok: false, seen, kinds: kinds(), slowSession: true });
+      if (!sessionAt && Date.now() - started > waitSessionMs)
+        return resolve({ ok: false, seen, kinds: kinds(), slowSession: true });
       setTimeout(tick, 50);
     };
     ws.send(JSON.stringify({ type: "subscribe", sessionId: pick.id }));

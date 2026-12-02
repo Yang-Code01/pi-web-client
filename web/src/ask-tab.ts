@@ -44,9 +44,7 @@ export function reduce(memory: TabMemory, event: TabEvent, ctx: TabContext): Tab
 
   const next = {
     ...memory,
-    ...(event.type === "asks"
-      ? { asksCount: Math.max(0, event.count) }
-      : { approvalsCount: Math.max(0, event.count) }),
+    ...(event.type === "asks" ? { asksCount: Math.max(0, event.count) } : { approvalsCount: Math.max(0, event.count) }),
   };
 
   if (event.type === "asks" && event.arrived && next.asksCount > 0 && !ctx.compact && next.tab !== "needs") {

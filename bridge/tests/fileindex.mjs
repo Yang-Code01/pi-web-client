@@ -83,7 +83,11 @@ await check("扫描一个临时目录：前缀能命中、子串也能命中、S
   assert.ok(bySize.rows[0].size >= bySize.rows[bySize.rows.length - 1].size, "按大小排应从大到小");
 
   const skipped = index.query("index.js");
-  assert.equal(skipped.rows.some((r) => r.path.includes("node_modules")), false, "node_modules 不该进库");
+  assert.equal(
+    skipped.rows.some((r) => r.path.includes("node_modules")),
+    false,
+    "node_modules 不该进库",
+  );
 
   assert.equal(index.query("report", { limit: 1 }).rows.length, 1, "limit 生效");
 
@@ -150,7 +154,14 @@ await check("扫到一半被打断：再开库不认半套索引，转 off 等�
     CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
   `);
   db.prepare("INSERT INTO files(path,nlow,size,mtime,is_dir,vol,gen) VALUES(?,?,?,?,?,?,?)").run(
-    "C:\\half\\a.txt", "a.txt", 1, 0, 0, "C:", 1);
+    "C:\\half\\a.txt",
+    "a.txt",
+    1,
+    0,
+    0,
+    "C:",
+    1,
+  );
   db.prepare("INSERT INTO meta(k, v) VALUES('scanStartedAt', ?)").run(String(Date.now()));
   db.close();
   const index = new FileIndex({ dbFile, roots: [root] });
@@ -176,7 +187,11 @@ await check("查询计划：不走 idx_files_vol、前缀是区间、名字子�
       for (const plan of index.explain(q, { volumes: vols, sort })) {
         assert.ok(!plan.includes("idx_files_vol"), `q=${q} sort=${sort} 走了 vol 索引：${plan}`);
         // 空查询按名字排就该顺着名字索引走（取够 LIMIT 就停）；有词时顺着它逐行回表找子串 = 读完整张表。
-        if (q) assert.ok(!/SCAN files USING INDEX idx_files_nlow/.test(plan), `q=${q} sort=${sort} 顺着名字索引逐行回表：${plan}`);
+        if (q)
+          assert.ok(
+            !/SCAN files USING INDEX idx_files_nlow/.test(plan),
+            `q=${q} sort=${sort} 顺着名字索引逐行回表：${plan}`,
+          );
       }
     }
     const empty = index.explain("", { volumes: vols, sort })[0];
@@ -272,11 +287,23 @@ await check("排序：三列 × 两方向都按列单调，同一份库上重复
   const index = await scanReady(root);
   for (const col of ["name", "size", "mtime"]) {
     for (const dir of ["asc", "desc"]) {
-      const rows = index.query("", { sort: col, dir, limit: 50 }).rows.filter((r) => !r.path.includes(`${path.sep}.idx`));
-      assert.equal(rows.length, 3, `${col}/${dir} 应给全 3 条（实际 ${rows.length}：${rows.map((r) => r.name).join(",")}）`);
+      const rows = index
+        .query("", { sort: col, dir, limit: 50 })
+        .rows.filter((r) => !r.path.includes(`${path.sep}.idx`));
+      assert.equal(
+        rows.length,
+        3,
+        `${col}/${dir} 应给全 3 条（实际 ${rows.length}：${rows.map((r) => r.name).join(",")}）`,
+      );
       assertMonotone(rows, col, dir, `空查询 ${col}/${dir}`);
-      const again = index.query("", { sort: col, dir, limit: 50 }).rows.filter((r) => !r.path.includes(`${path.sep}.idx`));
-      assert.deepEqual(again.map((r) => r.path), rows.map((r) => r.path), `${col}/${dir} 两次结果不一致`);
+      const again = index
+        .query("", { sort: col, dir, limit: 50 })
+        .rows.filter((r) => !r.path.includes(`${path.sep}.idx`));
+      assert.deepEqual(
+        again.map((r) => r.path),
+        rows.map((r) => r.path),
+        `${col}/${dir} 两次结果不一致`,
+      );
     }
   }
   index.close();
@@ -327,7 +354,11 @@ await check("前缀段凑满一页也不能吃掉后面的子串命中（全局�
   }
   const index = await scanReady(root);
   const rows = index.query("rep", { sort: "mtime", dir: "desc", limit: 2 }).rows;
-  assert.equal(rows.map((r) => r.name).join(","), "zz-report.txt,rep-3.txt", `最新那条子串命中应进第一页（实际 ${rows.map((r) => r.name).join(",")}）`);
+  assert.equal(
+    rows.map((r) => r.name).join(","),
+    "zz-report.txt,rep-3.txt",
+    `最新那条子串命中应进第一页（实际 ${rows.map((r) => r.name).join(",")}）`,
+  );
   index.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -342,7 +373,11 @@ await check("同值行在合并后按路径字典序（同一份库上可复现�
   assert.equal(rows[0].size, rows[1].size, "这两条体积应当相同");
   assert.ok(rows[0].path < rows[1].path, `同值应按路径升序兜底：${rows.map((r) => r.name).join(",")}`);
   const again = index.query("dup", { sort: "size", dir: "desc", limit: 10 }).rows;
-  assert.deepEqual(again.map((r) => r.path), rows.map((r) => r.path), "同值兜底必须可复现");
+  assert.deepEqual(
+    again.map((r) => r.path),
+    rows.map((r) => r.path),
+    "同值兜底必须可复现",
+  );
   index.close();
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -424,7 +459,14 @@ await check("旧库升级：后台把目录的 mtime 补成真值，期间查询
     CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
   // 旧版本扫出来的行：目录 mtime = 0（当年的捷径），也没有版本标记。
   db.prepare("INSERT INTO files(path,nlow,size,mtime,is_dir,vol,gen) VALUES(?,?,?,?,?,?,?)").run(
-    sub, "olddir", 0, 0, 1, volumeOf(root), 1);
+    sub,
+    "olddir",
+    0,
+    0,
+    1,
+    volumeOf(root),
+    1,
+  );
   db.prepare("INSERT INTO meta(k, v) VALUES('lastScanAt', ?)").run(String(Date.now()));
   db.close();
 

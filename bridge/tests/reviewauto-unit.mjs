@@ -159,14 +159,20 @@ check("签收：有文件没交代的干净轮不算", () => {
 });
 
 check("熔断 · 轮数上限", () => {
-  const state = { config: { maxRounds: 3 }, rounds: [round(1, "findings", "s0", ["a"]), round(2, "findings", "s1", ["b"])] };
+  const state = {
+    config: { maxRounds: 3 },
+    rounds: [round(1, "findings", "s0", ["a"]), round(2, "findings", "s1", ["b"])],
+  };
   assert.equal(fuseReason(state), null);
   state.rounds.push(round(3, "clean", "s2"));
   assert.equal(fuseReason(state)?.code, "max-rounds");
 });
 
 check("熔断 · 同一个 key 连续两轮还在", () => {
-  const state = { config: { maxRounds: 10 }, rounds: [round(1, "findings", "s0", ["a", "b"]), round(2, "findings", "s1", ["b", "c"])] };
+  const state = {
+    config: { maxRounds: 10 },
+    rounds: [round(1, "findings", "s0", ["a", "b"]), round(2, "findings", "s1", ["b", "c"])],
+  };
   assert.deepEqual(repeatedKeys(state.rounds), ["b"]);
   assert.equal(fuseReason(state)?.code, "repeat");
 });
@@ -178,8 +184,16 @@ check("熔断 · 跳过的那一轮不进计数", () => {
 
 check("主题键：同一处换了说法、挪了几行，仍算同一件事", () => {
   assert.equal(themeOf({ path: "a.ts", category: "bug", startLine: 41 }), `a.ts\0bug\0${4}`);
-  assert.equal(themeOf({ path: "a.ts", category: "bug", startLine: 1 }), themeOf({ path: "a.ts", category: "bug", startLine: 9 }), "同一桶");
-  assert.notEqual(themeOf({ path: "a.ts", category: "bug", startLine: 12 }), themeOf({ path: "a.ts", category: "style", startLine: 12 }), "类别不同不是一件事");
+  assert.equal(
+    themeOf({ path: "a.ts", category: "bug", startLine: 1 }),
+    themeOf({ path: "a.ts", category: "bug", startLine: 9 }),
+    "同一桶",
+  );
+  assert.notEqual(
+    themeOf({ path: "a.ts", category: "bug", startLine: 12 }),
+    themeOf({ path: "a.ts", category: "style", startLine: 12 }),
+    "类别不同不是一件事",
+  );
   const t = (path, line, category = "bug") => themeOf({ path, category, startLine: line });
   // 定位不到行（0）是另一档：不能借 ±1 桶的容差，把「没行号的意见」和「第 8 行」当成同一处。
   assert.notEqual(t("a.ts", 0), t("a.ts", 8), "行号 0 单独一档");
@@ -251,7 +265,8 @@ check("工作区模式没记下起点 sha 时保持原样（不猜）", () => {
 // ---------------------------------------------------------------- 回执解析
 
 check("回执：json 围栏里那份", () => {
-  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","line":3,"verdict":"fixed","why":"改了"}],"note":"都修了"}\n```';
+  const text =
+    '改了。\n```json\n{"verdicts":[{"path":"a.ts","line":3,"verdict":"fixed","why":"改了"}],"note":"都修了"}\n```';
   const out = parseVerdict(text);
   assert.equal(out.ok, true);
   assert.equal(out.verdicts.length, 1);
@@ -283,20 +298,29 @@ check("回执：围栏后面还有话就不认（与页面同一口径，也不�
 });
 
 check("回执：裸回执后面还连着话就不认（与页面同一口径，免得页面摊原文）", () => {
-  const out = parseVerdict('我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]} 就这样。');
+  const out = parseVerdict(
+    '我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]} 就这样。',
+  );
   assert.equal(out.ok, false);
 });
 
 check("回执：裸回执顶到结尾仍然捞得出（含宽松写法）", () => {
-  const out = parseVerdict('我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]}');
+  const out = parseVerdict(
+    '我处理完了。结果如下：{"verdicts":[{"path":"b.ts","verdict":"false-positive","reason":"不是问题"}]}',
+  );
   assert.equal(out.ok, true);
   assert.equal(out.verdicts[0].verdict, "false-positive");
   assert.equal(out.verdicts[0].why, "不是问题");
 });
 
 check("回执：宽松写法（FP / 误报 / 已修）归一", () => {
-  const out = parseVerdict('{"verdicts":[{"path":"a","verdict":"FP"},{"path":"b","verdict":"误报"},{"path":"c","verdict":"已修"}]}');
-  assert.deepEqual(out.verdicts.map((v) => v.verdict), ["false-positive", "false-positive", "fixed"]);
+  const out = parseVerdict(
+    '{"verdicts":[{"path":"a","verdict":"FP"},{"path":"b","verdict":"误报"},{"path":"c","verdict":"已修"}]}',
+  );
+  assert.deepEqual(
+    out.verdicts.map((v) => v.verdict),
+    ["false-positive", "false-positive", "fixed"],
+  );
 });
 
 check("回执：形状不对 / 没 JSON / 空文本都不硬猜", () => {
@@ -332,7 +356,10 @@ check("误报签收：有一条是真成立的就不算", () => {
 });
 
 check("误报签收：回执没覆盖全部意见时不算签过", () => {
-  const out = dismissalMarks([F("k1", "a.ts", 3), F("k2", "b.ts", 1)], [{ path: "a.ts", line: 3, verdict: "false-positive", why: "" }]);
+  const out = dismissalMarks(
+    [F("k1", "a.ts", 3), F("k2", "b.ts", 1)],
+    [{ path: "a.ts", line: 3, verdict: "false-positive", why: "" }],
+  );
   assert.equal(out.all, false);
 });
 
@@ -362,7 +389,19 @@ check("误报签收：`-1` 表示整份文件，仍然按条认领", () => {
 check("修复提示词：第一行带折卡标记与轮次标题", () => {
   const text = fixPrompt({
     round: 2,
-    findings: [{ ...F("k", "a.ts", 3), severity: "high", category: "bug", content: "这里会崩", existingCode: "x()", suggestionCode: "", anchored: true, state: "new", mark: "" }],
+    findings: [
+      {
+        ...F("k", "a.ts", 3),
+        severity: "high",
+        category: "bug",
+        content: "这里会崩",
+        existingCode: "x()",
+        suggestionCode: "",
+        anchored: true,
+        state: "new",
+        mark: "",
+      },
+    ],
     config: cfg({ mode: "pr", pr: 747 }),
     where: whereOf(cfg({ mode: "pr", pr: 747 })),
   });
@@ -435,7 +474,8 @@ check("合并提示词：先解冲突、跑检查、合完删本次新建的检�
   // 冲突后索引里是 unmerged，不 add 直接 commit 会被 git 拒；顺序也栓死：add → commit → push。
   assert.match(text, /git -C '.*' add -A/);
   assert.ok(
-    text.indexOf(" add -A") < text.indexOf("commit --no-edit") && text.indexOf("commit --no-edit") < text.indexOf("push origin '"),
+    text.indexOf(" add -A") < text.indexOf("commit --no-edit") &&
+      text.indexOf("commit --no-edit") < text.indexOf("push origin '"),
     "先 add、再 commit、最后 push",
   );
   assert.match(text, /git -C '.*' push origin 'feat\/x'/);
@@ -517,7 +557,16 @@ check("合并提示词：检出不是本次新建的就明确不许删", () => {
 
 /** 合并提示词的夹具：D470 之后要 cwd / branch / repo / created，约定相关的用例只关心 conv。 */
 const mp = (over = {}) =>
-  mergePrompt({ pr: 7, rounds: 2, models: "A / B", cwd: "/wt/b", branch: "feat/x", repo: "/repo", created: false, ...over });
+  mergePrompt({
+    pr: 7,
+    rounds: 2,
+    models: "A / B",
+    cwd: "/wt/b",
+    branch: "feat/x",
+    repo: "/repo",
+    created: false,
+    ...over,
+  });
 
 check("约定：一项都不填 = 完全照旧（typecheck / origin / --merge）", () => {
   const text = fixPrompt({ round: 1, findings: [], config: cfg({ mode: "pr", pr: 7 }), where: "" });
@@ -540,14 +589,22 @@ check("约定：填了就照填的来（检查命令 / 推送远端 / 合并方�
 });
 
 check("约定：认不出的值退回默认（不抛，也不把垃圾拼进提示词）", () => {
-  const conv = normalizeConventions({ remote: "up stream; rm -rf /", mergeMethod: "ff", worktree: "../wt", check: "   " });
+  const conv = normalizeConventions({
+    remote: "up stream; rm -rf /",
+    mergeMethod: "ff",
+    worktree: "../wt",
+    check: "   ",
+  });
   assert.equal(conv.remote, "");
   assert.equal(conv.mergeMethod, "merge");
   assert.equal(conv.worktree, "", "模板没有 {branch} 就退回默认布局");
   assert.equal(conv.check, "");
   assert.equal(convRemote(conv), "origin");
   assert.equal(convMergeFlag(conv), "--merge");
-  assert.equal(normalizeConventions({ worktree: "../worktrees/{repo}/{branch}" }).worktree, "../worktrees/{repo}/{branch}");
+  assert.equal(
+    normalizeConventions({ worktree: "../worktrees/{repo}/{branch}" }).worktree,
+    "../worktrees/{repo}/{branch}",
+  );
   assert.equal(normalizeConventions({ check: "x".repeat(500) }).check.length, 200, "单格有长度上限");
   assert.equal(normalizeConventions({ mergeMethod: "rebase" }).mergeMethod, "rebase");
 });
@@ -562,11 +619,22 @@ check("约定：落在主检出里面的布局模板不能用（会变成主检�
   // `{parent}` 按位置生效：`x/{parent}/y` 是往上退一层再进 y（= 还在主检出里），
   // 不是「在 x 下面建个叫 .. 的目录」（那样会判成在外面，与桥端 path.resolve 的结论不一致）
   // `{parent}/{repo}` 展开后正好回到主检出本身，后面再挂一级就又在里面了
-  for (const tpl of ["{parent}/{repo}/{branch}", "{parent}/{repo}", "{parent}/{repo}/x/{branch}", "x/{parent}/y/{branch}"]) {
+  for (const tpl of [
+    "{parent}/{repo}/{branch}",
+    "{parent}/{repo}",
+    "{parent}/{repo}/x/{branch}",
+    "x/{parent}/y/{branch}",
+  ]) {
     assert.equal(layoutInsideRepo(tpl), true, tpl);
   }
   // 这些是跑到外面去的（默认那句、{parent} 旁边、绝对路径、`..` 用够）
-  for (const tpl of ["../{repo}-wt/{branch}", "{parent}/wt/{branch}", "/tmp/wt/{branch}", "../x/{branch}", "{parent}/../{branch}"]) {
+  for (const tpl of [
+    "../{repo}-wt/{branch}",
+    "{parent}/wt/{branch}",
+    "/tmp/wt/{branch}",
+    "../x/{branch}",
+    "{parent}/../{branch}",
+  ]) {
     assert.equal(layoutInsideRepo(tpl), false, tpl);
     assert.equal(layoutOk(tpl), true, tpl);
   }
@@ -622,7 +690,11 @@ check("约定：检查命令一行化（换行等于往「必读」提示词里�
 
 check("约定：老状态（没有 conv 这一格）读出来补默认", () => {
   assert.deepEqual(normalizeAuto({ session: "s", config: cfg() }).config.conv, EMPTY_CONV);
-  assert.equal(normalizeAuto({ session: "s", config: cfg({ conv: { remote: " up " } }) }).config.conv.remote, "up", "两头空白去掉，别的照旧");
+  assert.equal(
+    normalizeAuto({ session: "s", config: cfg({ conv: { remote: " up " } }) }).config.conv.remote,
+    "up",
+    "两头空白去掉，别的照旧",
+  );
 });
 
 check("whereOf 四种范围各说各的", () => {
@@ -641,7 +713,11 @@ check("token 数字的写法", () => {
 // ---------------------------------------------------------------- 落盘形状
 
 check("旧状态 / 半截写入补齐成现在的形状", () => {
-  const s = normalizeAuto({ session: "s1", config: { mode: "nonsense", maxRounds: 1 }, rounds: [{ n: 1, status: "weird" }] });
+  const s = normalizeAuto({
+    session: "s1",
+    config: { mode: "nonsense", maxRounds: 1 },
+    rounds: [{ n: 1, status: "weird" }],
+  });
   assert.equal(s.config.mode, "workspace");
   assert.equal(s.config.maxRounds, 10);
   assert.equal(s.config.created, false, "老状态没有这个字段：当成「不是本次新建」，不删检出");
@@ -649,7 +725,10 @@ check("旧状态 / 半截写入补齐成现在的形状", () => {
   assert.equal(s.status, "paused");
   assert.equal(s.merge.state, "waiting");
   // 第二家只固化了模型、runId 还没拿到：不能写成字符串 "undefined"（那会让这一轮永远轮询不到 run）。
-  const twin = normalizeAuto({ session: "s1", rounds: [{ n: 1, status: "running", twin: { model: "b", runId: undefined } }] });
+  const twin = normalizeAuto({
+    session: "s1",
+    rounds: [{ n: 1, status: "running", twin: { model: "b", runId: undefined } }],
+  });
   assert.equal(twin.rounds[0].twin?.runId, "");
   assert.equal(twin.rounds[0].twin?.model, "b");
 });
@@ -665,7 +744,10 @@ check("盘上被写坏的字段：严重度 / 标记 / 回执都收口成合法�
         status: "findings",
         severity: ["high"], // 数组：以前当成 Record 收下，`+ 1` 会变成字符串拼接
         marks: [{ key: "k1", mark: "accept" }, { key: "k2", mark: "乱写的" }, { mark: "accept" }],
-        verdicts: [{ path: "a.ts", line: 3, verdict: "fixed" }, { path: "b.ts", verdict: "乱写的" }],
+        verdicts: [
+          { path: "a.ts", line: 3, verdict: "fixed" },
+          { path: "b.ts", verdict: "乱写的" },
+        ],
         fix: { files: 2, subject: "fix(review): 真标题", 乱键: true },
       },
     ],
@@ -688,7 +770,13 @@ check("结论文案按状态各一句", () => {
 });
 
 check("落盘 + 读回：一条自动评审按会话存一份", () => {
-  const s = normalizeAuto({ ...cfg(), id: "x", session: "sess-write", status: "signed", rounds: [round(1, "clean", "s")] });
+  const s = normalizeAuto({
+    ...cfg(),
+    id: "x",
+    session: "sess-write",
+    status: "signed",
+    rounds: [round(1, "clean", "s")],
+  });
   writeAuto({ ...s, id: "x", session: "sess-write" });
   const back = readAuto("sess-write");
   assert.equal(back?.session, "sess-write");
@@ -910,7 +998,8 @@ await checkAsync("历史注入：第一轮不带，修完后的下一轮把「�
 
   host.state.running = false;
   host.state.head = "s1";
-  host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"wontfix","why":"这行就是给人看的示例"}],"note":"不改"}';
+  host.state.last =
+    '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"wontfix","why":"这行就是给人看的示例"}],"note":"不改"}';
   runner.tick();
   await flush();
   // 下一轮起两家：run-3 是主评审（B）、run-4 是它的第二家（A）。
@@ -1186,7 +1275,11 @@ await checkAsync("停止落在收尾途中（核对远端的时候）：修完�
 });
 
 await checkAsync("推送归会话：agent 没推（远端还停在上一轮）→ 暂停 push-failed，说清两头", async () => {
-  const host = makeHost({ async remoteHead() { return { sha: "s0", error: "" }; } });
+  const host = makeHost({
+    async remoteHead() {
+      return { sha: "s0", error: "" };
+    },
+  });
   const runner = mkRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
   await reviewRound(runner, host, ["k1"]);
@@ -1220,7 +1313,19 @@ check("修复提示词：点名在哪份检出里改、让 agent 自己推（不
   const config = cfg({ mode: "pr", pr: 747, cwd: "/repo-wt/feat/x", branch: "feat/x" });
   const text = fixPrompt({
     round: 1,
-    findings: [{ ...F("k", "a.ts", 3), severity: "high", category: "bug", content: "x", existingCode: "", suggestionCode: "", anchored: true, state: "new", mark: "" }],
+    findings: [
+      {
+        ...F("k", "a.ts", 3),
+        severity: "high",
+        category: "bug",
+        content: "x",
+        existingCode: "",
+        suggestionCode: "",
+        anchored: true,
+        state: "new",
+        mark: "",
+      },
+    ],
     config,
     where: whereOf(config),
   });
@@ -1230,7 +1335,19 @@ check("修复提示词：点名在哪份检出里改、让 agent 自己推（不
   // 非 PR 模式没有东西要推
   const ws = fixPrompt({
     round: 1,
-    findings: [{ ...F("k", "a.ts", 3), severity: "high", category: "bug", content: "x", existingCode: "", suggestionCode: "", anchored: true, state: "new", mark: "" }],
+    findings: [
+      {
+        ...F("k", "a.ts", 3),
+        severity: "high",
+        category: "bug",
+        content: "x",
+        existingCode: "",
+        suggestionCode: "",
+        anchored: true,
+        state: "new",
+        mark: "",
+      },
+    ],
     config: cfg({ mode: "workspace" }),
     where: "",
   });
@@ -1324,7 +1441,8 @@ await checkAsync("换脑接回：会话对象还没被认领（名册里有）�
   // 这就是「换脑后接不回来」的根：resume() 比 activate 早，那一刻 session() 是 null。
   let claimed = false; // 壳里的会话还没被新脑认领
   const host = makeHost({
-    session: () => (claimed ? { running: () => false, prompt: async () => {}, lastReply: () => ({ text: "", error: "" }) } : null),
+    session: () =>
+      claimed ? { running: () => false, prompt: async () => {}, lastReply: () => ({ text: "", error: "" }) } : null,
     known: () => true, // 但名册里有它
   });
   const runner = mkRunner(host);
@@ -1344,7 +1462,14 @@ await checkAsync("换脑接回：会话对象还没被认领（名册里有）�
 
 await checkAsync("接回时名册里有、会话对象还没有：resume() 不把它判成 session-gone", async () => {
   // `makeHost` 之外单独造：resume() 只看 `known()`，不碰 `session()`。
-  const state = normalizeAuto({ session: S, status: "running", wait: "review", cur: 1, rounds: [{ n: 1, status: "running", runId: "r1" }], config: cfg({ mode: "pr", pr: 5 }) });
+  const state = normalizeAuto({
+    session: S,
+    status: "running",
+    wait: "review",
+    cur: 1,
+    rounds: [{ n: 1, status: "running", runId: "r1" }],
+    config: cfg({ mode: "pr", pr: 5 }),
+  });
   writeAuto(state);
   const host = makeHost({ session: () => null, known: () => true });
   const runner = mkRunner(host);
@@ -1430,7 +1555,9 @@ await checkAsync("起评审的过程中按停：那条 run 要被取消（否则
 
 await checkAsync("合并确认没生效之后的「继续」：重走一遍合并，不是空转", async () => {
   let merged = false;
-  const host = makeHost({ prState: async () => ({ merged, note: merged ? "" : "PR 还是 OPEN 状态：合并那句话没有生效" }) });
+  const host = makeHost({
+    prState: async () => ({ merged, note: merged ? "" : "PR 还是 OPEN 状态：合并那句话没有生效" }),
+  });
   const runner = mkRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 747, autoMerge: true }) });
   await reviewRound(runner, host, []);
@@ -1602,7 +1729,14 @@ await checkAsync("修复那一轮记下真实提交标题（不是页面自己�
 check("留存预算：自动轮次不占手动记录的那 20 条", () => {
   const manual = (i) => ({ ...round(i, "clean", "s"), id: `m${i}`, auto: undefined });
   const autos = (i) => ({ ...round(i, "clean", "s"), id: `a${i}`, auto: true });
-  const state = { repo: "/r", marks: {}, runs: [...Array.from({ length: RUN_KEEP + 5 }, (_, i) => manual(i)), ...Array.from({ length: 6 }, (_, i) => autos(i))] };
+  const state = {
+    repo: "/r",
+    marks: {},
+    runs: [
+      ...Array.from({ length: RUN_KEEP + 5 }, (_, i) => manual(i)),
+      ...Array.from({ length: 6 }, (_, i) => autos(i)),
+    ],
+  };
   trimRuns(state);
   assert.equal(state.runs.filter((r) => !r.auto).length, RUN_KEEP);
   assert.equal(state.runs.filter((r) => r.auto).length, 6, "自动轮次自己一份预算，够留");
@@ -1621,13 +1755,23 @@ check("运行中改轮数：不能低于已经开始的轮次，也不能低于�
 });
 
 check("老记录迁移：父状态 stopped/failed 的悬挂 running 轮次按父状态收口，paused 不动", () => {
-  const stopped = normalizeAuto({ session: "s", status: "stopped", endedAt: "2026-01-01T00:00:00.000Z", rounds: [{ n: 1, status: "running" }] });
+  const stopped = normalizeAuto({
+    session: "s",
+    status: "stopped",
+    endedAt: "2026-01-01T00:00:00.000Z",
+    rounds: [{ n: 1, status: "running" }],
+  });
   assert.equal(stopped.rounds[0].status, "stopped");
   assert.equal(stopped.rounds[0].note, "migrated");
   assert.equal(stopped.rounds[0].finishedAt, "2026-01-01T00:00:00.000Z");
   const failed = normalizeAuto({ session: "s", status: "failed", rounds: [{ n: 1, status: "running" }] });
   assert.equal(failed.rounds[0].status, "failed");
-  const paused = normalizeAuto({ session: "s", status: "paused", wait: "review", rounds: [{ n: 1, status: "running" }] });
+  const paused = normalizeAuto({
+    session: "s",
+    status: "paused",
+    wait: "review",
+    rounds: [{ n: 1, status: "running" }],
+  });
   assert.equal(paused.rounds[0].status, "running", "暂停是等人，继续时这一轮要接着跑");
 });
 
@@ -1696,7 +1840,11 @@ await checkAsync("运行中改后续轮次：改 config 不动已开始的轮次
   runner.continue(S);
   await flush();
   const retried = host.runs.slice(before);
-  assert.deepEqual(retried.map((r) => r.model.model), ["a", "b"], "重跑仍是两家，都用固化的模型");
+  assert.deepEqual(
+    retried.map((r) => r.model.model),
+    ["a", "b"],
+    "重跑仍是两家，都用固化的模型",
+  );
   // 这一轮有意见 → 会话修完才开下一轮：下一轮才用刚改的 B2 / A2
   host.state.head = "s1";
   await finishRound(runner, host, ["k1"]);
@@ -1705,7 +1853,11 @@ await checkAsync("运行中改后续轮次：改 config 不动已开始的轮次
   host.state.last = '{"verdicts":[{"path":"f0.ts","line":1,"verdict":"fixed","why":"改了"}],"note":"修了"}';
   runner.tick();
   await flush();
-  assert.deepEqual(host.runs.slice(-2).map((r) => r.model.model), ["b2", "a2"], "下一轮：主评审 B2，第二家 A2");
+  assert.deepEqual(
+    host.runs.slice(-2).map((r) => r.model.model),
+    ["b2", "a2"],
+    "下一轮：主评审 B2，第二家 A2",
+  );
 });
 
 await checkAsync("第二家没起来：这一轮只跑一家、不一轮签收；下一轮照旧两家", async () => {
@@ -1732,7 +1884,10 @@ await checkAsync("第二家没起来：这一轮只跑一家、不一轮签收�
   assert.equal(st.cur, 2);
   assert.deepEqual(
     host.runs.slice(-2).map((r) => [r.model.model, r.twin]),
-    [["b", false], ["a", true]],
+    [
+      ["b", false],
+      ["a", true],
+    ],
     "下一轮仍是两家同评（B 主、A 副）",
   );
   await finishRound(runner, host, []);
@@ -1827,8 +1982,14 @@ await checkAsync("2 倍水位落在签收那一轮：继续去合并，不再开
   assert.equal(runner.continue(S).ok, true);
   await flush();
   assert.equal(host.runs.length, runs, "继续是去合并，不是开第 3 轮");
-  assert.ok(host.prompts.some((p) => p.includes("合并")), "发了合并提示词");
-  assert.ok(host.grants.some((g) => g && g.pr === 5), "合并前重新授权");
+  assert.ok(
+    host.prompts.some((p) => p.includes("合并")),
+    "发了合并提示词",
+  );
+  assert.ok(
+    host.grants.some((g) => g && g.pr === 5),
+    "合并前重新授权",
+  );
 });
 
 await checkAsync("2 倍水位落在没提交的修复轮：继续重走这一轮", async () => {
@@ -1880,7 +2041,13 @@ check("checks 闸：一条 checks 都没有（没接 CI）算过", () => {
 });
 
 check("checks 闸：有一条不是 success 就不过，并把名字说出来", () => {
-  const out = checksGate([{ name: "build", state: "success" }, { name: "test", state: "failure" }], true);
+  const out = checksGate(
+    [
+      { name: "build", state: "success" },
+      { name: "test", state: "failure" },
+    ],
+    true,
+  );
   assert.equal(out.ok, false);
   assert.match(out.note, /1 个 check 没过/);
   assert.match(out.note, /test/);
@@ -1909,14 +2076,22 @@ check("合并结果：merged / MERGED 才算合上，CLOSED 不算", () => {
 check("开跑前两个模型都要选（A 空着到不了第一轮就该拒）", () => {
   const host = makeHost();
   const runner = mkRunner(host);
-  const out = runner.start({ session: S, config: cfg({ mode: "pr", pr: 747, models: { a: { provider: "p", model: "", label: "A" }, b: { provider: "p", model: "b", label: "B" } } }) });
+  const out = runner.start({
+    session: S,
+    config: cfg({
+      mode: "pr",
+      pr: 747,
+      models: { a: { provider: "p", model: "", label: "A" }, b: { provider: "p", model: "b", label: "B" } },
+    }),
+  });
   assert.equal(out.ok, false);
   assert.equal(out.code, "no_model");
   assert.equal(host.runs.length, 0);
 });
 
 check("回执：why 里引用代码围栏也能解析（转义换行不构成围栏，闭合取最后一个）", () => {
-  const text = '改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed","why":"示例 ```ts\\nconst x=1\\n``` 已同步"}],"note":"ok"}\n```';
+  const text =
+    '改了。\n```json\n{"verdicts":[{"path":"a.ts","verdict":"fixed","why":"示例 ```ts\\nconst x=1\\n``` 已同步"}],"note":"ok"}\n```';
   const out = parseVerdict(text);
   assert.equal(out.ok, true);
   assert.equal(out.verdicts[0].why, "示例 ```ts\nconst x=1\n``` 已同步");
@@ -1932,7 +2107,8 @@ check("回执：末尾围栏整体解析失败时，仍允许从里面捞回一�
 check("回执：正文里先贴一段代码块，回执以裸 JSON 结尾也能解析", () => {
   // 收尾的 ``` 也满足「围栏开口」样式；如果把它当开口，span 会盖到全文，
   // 把后面的裸回执整份拉黑（第 19 轮实测）。
-  const text = '改了。\n先看这段：\n```ts\nconst x = 1;\n```\n{"verdicts":[{"path":"c.ts","verdict":"fixed","why":"补了"}],"note":"ok"}';
+  const text =
+    '改了。\n先看这段：\n```ts\nconst x = 1;\n```\n{"verdicts":[{"path":"c.ts","verdict":"fixed","why":"补了"}],"note":"ok"}';
   const out = parseVerdict(text);
   assert.equal(out.ok, true);
   assert.equal(out.verdicts[0].path, "c.ts");
@@ -1986,7 +2162,11 @@ check("回执：漏写收尾围栏也认（与页面 dangling 分支同一口径
 
 await checkAsync("读不到远端 ≠ 没推：重试仍失败就暂停 push-unreadable，带上 git 的原话，不断言「没推」", async () => {
   const gitErr = "fatal: unable to access 'https://github.com/x/y.git/': Failed to connect to github.com port 443";
-  const host = makeHost({ async remoteHead() { return { sha: "", error: gitErr }; } });
+  const host = makeHost({
+    async remoteHead() {
+      return { sha: "", error: gitErr };
+    },
+  });
   const runner = mkRunner(host, [0, 0]); // 重试间隔 0：一共试 3 次
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
   await reviewRound(runner, host, ["k1"]);
@@ -2013,7 +2193,9 @@ await checkAsync("读远端抖一下：重试读到本轮提交就算推了，�
     async remoteHead() {
       n += 1;
       // 前两次像网络抖动，第三次读到了 —— 就是 #783 那次 22:03 的处境（远端早就有了）
-      return n < 3 ? { sha: "", error: "fatal: the remote end hung up unexpectedly" } : { sha: this.state.head, error: "" };
+      return n < 3
+        ? { sha: "", error: "fatal: the remote end hung up unexpectedly" }
+        : { sha: this.state.head, error: "" };
     },
   });
   const runner = mkRunner(host, [0, 0]);
@@ -2033,7 +2215,11 @@ await checkAsync("读远端抖一下：重试读到本轮提交就算推了，�
 });
 
 await checkAsync("远端真没这条分支（读到了、就是空）→ 仍是 push-failed，但不冒充网络错误", async () => {
-  const host = makeHost({ async remoteHead() { return { sha: "", error: "" }; } });
+  const host = makeHost({
+    async remoteHead() {
+      return { sha: "", error: "" };
+    },
+  });
   const runner = mkRunner(host);
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
   await reviewRound(runner, host, ["k1"]);
@@ -2052,7 +2238,9 @@ await checkAsync("push-unreadable 后点「继续」：只重核一次，不重�
   let broken = true;
   const host = makeHost({
     async remoteHead() {
-      return broken ? { sha: "", error: "fatal: unable to access: Failed to connect" } : { sha: this.state.head, error: "" };
+      return broken
+        ? { sha: "", error: "fatal: unable to access: Failed to connect" }
+        : { sha: this.state.head, error: "" };
     },
   });
   const runner = mkRunner(host, [0]);
@@ -2137,7 +2325,11 @@ await checkAsync("重试窗口不上头：按了停止就不再等网络，当�
 });
 
 await checkAsync("重试有总时长预算：预算用光就不再试，拿着最后一次结果收口", async () => {
-  const host = makeHost({ async remoteHead() { return { sha: "", error: "fatal: connection timed out" }; } });
+  const host = makeHost({
+    async remoteHead() {
+      return { sha: "", error: "fatal: connection timed out" };
+    },
+  });
   const runner = mkRunner(host, [0, 0]);
   runner.pushRetryBudgetMs = 0; // 预算为零：第一次失败后就不该再试
   runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
@@ -2155,7 +2347,9 @@ await checkAsync("重试有总时长预算：预算用光就不再试，拿着�
 
 check("git 错误里不带凭据：URL 的 userinfo 与 token 参数都要抹掉", () => {
   assert.equal(
-    redactGitError("fatal: unable to access 'https://x-access-token:ghp_secret123@github.com/o/r.git/': Failed to connect\nwarning: 第二行"),
+    redactGitError(
+      "fatal: unable to access 'https://x-access-token:ghp_secret123@github.com/o/r.git/': Failed to connect\nwarning: 第二行",
+    ),
     "fatal: unable to access 'https://<REDACTED>@github.com/o/r.git/': Failed to connect",
     "只留第一行、且令牌必须被抹掉",
   );
@@ -2171,7 +2365,9 @@ check("git 错误里不带凭据：URL 的 userinfo 与 token 参数都要抹掉
 await checkAsync("读远端抛异常也不带凭据：异常里的 URL 凭证要抹掉才进日志与面板", async () => {
   const host = makeHost({
     async remoteHead() {
-      throw new Error("fatal: unable to access 'https://x-access-token:ghp_secret@github.com/o/r.git/': Failed to connect");
+      throw new Error(
+        "fatal: unable to access 'https://x-access-token:ghp_secret@github.com/o/r.git/': Failed to connect",
+      );
     },
   });
   const runner = mkRunner(host);

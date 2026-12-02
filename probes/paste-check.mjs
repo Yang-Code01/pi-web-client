@@ -58,7 +58,11 @@ const paste = (page, { text = "", files = 1 }) =>
 const badge = (page) => page.evaluate(() => document.querySelector(".row .badge")?.textContent?.trim() ?? "");
 
 const open = async (tag, userAgent) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN", ...(userAgent ? { userAgent } : {}) });
+  const ctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    locale: "zh-CN",
+    ...(userAgent ? { userAgent } : {}),
+  });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => {
     failures++;

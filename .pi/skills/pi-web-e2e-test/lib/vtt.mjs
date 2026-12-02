@@ -49,9 +49,7 @@ export function buildVtt(cues, duration) {
     rows.push({ start, end, text });
   }
   rows.sort((a, b) => a.start - b.start || a.end - b.end);
-  const body = rows
-    .map((cue) => `${formatVttTime(cue.start)} --> ${formatVttTime(cue.end)}\n${cue.text}`)
-    .join("\n\n");
+  const body = rows.map((cue) => `${formatVttTime(cue.start)} --> ${formatVttTime(cue.end)}\n${cue.text}`).join("\n\n");
   return body ? `WEBVTT\n\n${body}\n` : "WEBVTT\n\n";
 }
 

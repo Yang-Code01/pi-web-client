@@ -35,11 +35,21 @@ const PARAS = [
   "验证方式：`npm run build:web && node probes/settle-top.mjs`。探针用三段假会话分别覆盖长回答、短回答、上滚中；断言收尾后的 scrollTop，而不是只看「有没有滚动」——滚错地方和没滚一样糟。",
 ];
 
-const LONG = PARAS.map((p, i) => `## ${i + 1}. ${["结论", "为什么不改流式", "收尾信号", "定位首行", "换会话", "手指在屏幕上", "已经往上读", "后面还有内容", "怎么验证"][i]}\n\n${p}`).join("\n\n") +
-  "\n\n```ts\nconst startTop = node.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - 6;\nif (startTop < maxScroll - 1) root.scrollTo({ top: startTop, behavior: \"smooth\" });\n```\n";
+const LONG =
+  PARAS.map(
+    (p, i) =>
+      `## ${i + 1}. ${["结论", "为什么不改流式", "收尾信号", "定位首行", "换会话", "手指在屏幕上", "已经往上读", "后面还有内容", "怎么验证"][i]}\n\n${p}`,
+  ).join("\n\n") +
+  '\n\n```ts\nconst startTop = node.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - 6;\nif (startTop < maxScroll - 1) root.scrollTo({ top: startTop, behavior: "smooth" });\n```\n';
 const SHORT = "短回答：这一条只有两行，整段都在最后一屏里。收尾时不该动视口，也不该冒出「回到底部」的钮。";
 
-const mkUser = (n, text) => ({ id: `u${n}`, kind: "user", text, images: [], ts: new Date(Date.now() - (30 - n) * 60_000).toISOString() });
+const mkUser = (n, text) => ({
+  id: `u${n}`,
+  kind: "user",
+  text,
+  images: [],
+  ts: new Date(Date.now() - (30 - n) * 60_000).toISOString(),
+});
 const mkAssistant = (n, text) => ({
   id: `a${n}`,
   kind: "assistant",
@@ -52,7 +62,12 @@ const mkAssistant = (n, text) => ({
 const history = [];
 for (let i = 1; i <= 6; i += 1) {
   history.push(mkUser(i, `第 ${i} 轮：把滚动那块再看一遍，顺便确认 D68 / D94 / D168 的守卫没有被绕过。`));
-  history.push(mkAssistant(i, `第 ${i} 轮的结论：守卫都还在，改动只在新加的收尾路径上。下面是一条足够长的历史，让转录有得滚。\n\n${"这一行只是为了把历史撑长，重复三次。\n".repeat(3)}`));
+  history.push(
+    mkAssistant(
+      i,
+      `第 ${i} 轮的结论：守卫都还在，改动只在新加的收尾路径上。下面是一条足够长的历史，让转录有得滚。\n\n${"这一行只是为了把历史撑长，重复三次。\n".repeat(3)}`,
+    ),
+  );
 }
 
 const longItems = [
@@ -101,8 +116,25 @@ const sessions = new Map([
 ]);
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: REPO };
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: REPO,
+};
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -112,7 +144,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -208,7 +243,11 @@ try {
       return {
         top: Math.round(root.scrollTop),
         max: Math.round(root.scrollHeight - root.clientHeight),
-        answerTop: node ? Math.round((node.getBoundingClientRect().top - root.getBoundingClientRect().top) / scale + root.scrollTop - 6) : null,
+        answerTop: node
+          ? Math.round(
+              (node.getBoundingClientRect().top - root.getBoundingClientRect().top) / scale + root.scrollTop - 6,
+            )
+          : null,
         answerHeight: node ? Math.round(node.offsetHeight) : 0,
         scale,
         viewport: root.clientHeight,
@@ -297,11 +336,19 @@ try {
   send({ type: "delta", sessionId: "s-long", id: "draft:long", field: "text", text: "\n\n（收尾之后又补了一句。）\n" });
   await sleep(350);
   const afterLate = await geom();
-  record("late-no-pull", Math.abs(afterLate.top - g.top) <= 2 && afterLate.hasNew === true, `top=${afterLate.top} was=${g.top} hasNew=${afterLate.hasNew}`);
+  record(
+    "late-no-pull",
+    Math.abs(afterLate.top - g.top) <= 2 && afterLate.hasNew === true,
+    `top=${afterLate.top} was=${g.top} hasNew=${afterLate.hasNew}`,
+  );
   await page.locator(".chat-jump").click();
   await waitScrollSettled(3000);
   const back = await geom();
-  record("jump-back", back.top >= back.max - 2 && back.jumpHidden === true, `top=${back.top} max=${back.max} hidden=${back.jumpHidden}`);
+  record(
+    "jump-back",
+    back.top >= back.max - 2 && back.jumpHidden === true,
+    `top=${back.top} max=${back.max} hidden=${back.jumpHidden}`,
+  );
 
   // --- 2. short answer: no movement --------------------------------------------------------------
   await open("短回答对照");

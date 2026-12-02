@@ -43,7 +43,13 @@ fs.mkdirSync(sdir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "输入路径跳转验证" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "输入路径跳转验证" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "路径跳转" },
 ];
 fs.writeFileSync(path.join(sdir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -63,7 +69,9 @@ function killPort(port) {
       if (m && Number(m[1]) === port && /:0$/.test(m[2])) pids.add(Number(m[3]));
     }
     for (const pid of pids) {
-      try { execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" }); } catch {}
+      try {
+        execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" });
+      } catch {}
     }
     if (pids.size) console.log(`cleared stale bridge on :${port}`);
   } catch {}
@@ -127,7 +135,10 @@ try {
 
   // ---- 1. 框在，提示语在，页面上没有多余的东西
   await input.waitFor({ timeout: 5000 });
-  assert((await input.getAttribute("placeholder")) === "输入路径，回车定位到文件夹或文件", `placeholder (got ${await input.getAttribute("placeholder")})`);
+  assert(
+    (await input.getAttribute("placeholder")) === "输入路径，回车定位到文件夹或文件",
+    `placeholder (got ${await input.getAttribute("placeholder")})`,
+  );
   assert((await page.locator(".dir-jump").count()) === 1, "one jump row");
   log("1 jump box mounted");
 
@@ -146,7 +157,10 @@ try {
   assert((await rows()) >= 3, "parent folder listed");
   const focusName = await page.evaluate(() => document.activeElement?.textContent ?? "");
   assert(focusName.includes("page.html"), `focus moved to the row (got ${focusName})`);
-  assert((await page.locator(".viewer-head .pane-seg button.on").textContent()) === "浏览", "still on 浏览 — a jump locates, it does not open");
+  assert(
+    (await page.locator(".viewer-head .pane-seg button.on").textContent()) === "浏览",
+    "still on 浏览 — a jump locates, it does not open",
+  );
   await page.screenshot({ path: path.join(OUT, "1-file-hit.png"), animations: "disabled" });
   log("3 file → 父目录 + 高亮 ok");
 
@@ -168,7 +182,10 @@ try {
   await jump(path.join(WORK, "nope.txt"));
   await until(async () => (await err.textContent()).includes("没有这个路径"), 8000, "missing-path error");
   assert((await rows()) === before, "list untouched on a miss");
-  assert((await page.locator(".dirpicker .file-row[data-probe=kept]").count()) === 1, "a miss must not repaint the list");
+  assert(
+    (await page.locator(".dirpicker .file-row[data-probe=kept]").count()) === 1,
+    "a miss must not repaint the list",
+  );
   assert((await page.locator(".dirpicker .file-row.hit").count()) === 0, "a miss clears the previous highlight");
   assert((await input.inputValue()).endsWith("nope.txt"), "input keeps the typo to fix");
   await page.screenshot({ path: path.join(OUT, "2-missing.png"), animations: "disabled" });
@@ -177,7 +194,11 @@ try {
 
   // 跳错之后点进一个真文件夹：旧的红字不能跟着留在新目录上。
   await page.locator(".dirpicker .dir-row", { hasText: "sub" }).first().click();
-  await until(async () => (await page.locator(".dir-path").textContent())?.includes("sub") === true, 8000, "entered sub");
+  await until(
+    async () => (await page.locator(".dir-path").textContent())?.includes("sub") === true,
+    8000,
+    "entered sub",
+  );
   assert((await err.textContent()) === "", "a real navigation clears the stale error");
   log("6b stale error cleared ok");
 
@@ -186,9 +207,15 @@ try {
   await input.press("Escape");
   assert((await input.inputValue()) === "", "Esc clears the box");
   assert((await page.locator(".viewer").count()) === 1, "Esc must not close the viewer while there is text");
-  assert((await page.evaluate(() => document.activeElement?.className ?? "")).includes("dir-jump-input"), "first Esc keeps focus");
+  assert(
+    (await page.evaluate(() => document.activeElement?.className ?? "")).includes("dir-jump-input"),
+    "first Esc keeps focus",
+  );
   await input.press("Escape");
-  assert((await page.locator(".viewer").count()) === 0, "second Esc closes the panel instead of stranding focus on body");
+  assert(
+    (await page.locator(".viewer").count()) === 0,
+    "second Esc closes the panel instead of stranding focus on body",
+  );
   log("7 Esc ok");
 
   // ---- 8. 盘符页没有「当前目录」可拼：相对路径要说清楚，而不是落到 bridge 的 cwd
@@ -203,7 +230,11 @@ try {
   log("8 drive page ok:", await err.textContent());
   // 裸盘符在盘符页也要归一成 `C:\\`：不能交给桥端按它自己的 cwd 解析。
   await jump("C:");
-  await until(async () => (await page.locator(".dir-path").textContent()).includes("C:"), 10000, "bare drive opened C:\\");
+  await until(
+    async () => (await page.locator(".dir-path").textContent()).includes("C:"),
+    10000,
+    "bare drive opened C:\\",
+  );
   log("8b bare drive ok");
 
   // ---- 9. 新会话 picker 没有这行；「文件」按钮（附件）有，而且能直接跳到文件
@@ -219,8 +250,15 @@ try {
   const pickerJump = page.locator(".file-picker-body .dir-jump-input");
   await pickerJump.fill(path.join(WORK, "笔记.md"));
   await pickerJump.press("Enter");
-  await until(async () => (await page.locator(".file-picker-body .file-row.hit").count()) === 1, 8000, "picker marks the jumped file");
-  assert((await page.locator(".file-picker-body .file-row.hit .nm").textContent()) === "笔记.md", "picker marks the right row");
+  await until(
+    async () => (await page.locator(".file-picker-body .file-row.hit").count()) === 1,
+    8000,
+    "picker marks the jumped file",
+  );
+  assert(
+    (await page.locator(".file-picker-body .file-row.hit .nm").textContent()) === "笔记.md",
+    "picker marks the right row",
+  );
   log("9 scoped to the file manager + the 文件 picker ok");
 
   log("ALL PASS · shots in", OUT);

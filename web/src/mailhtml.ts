@@ -85,7 +85,11 @@ function isDataImage(raw: string): boolean {
 
 /** `srcset` 的第一个候选 URL；`srcset` 只有图、没有 `src` 时拿它补位。 */
 export function firstSrcsetUrl(srcset: string): string {
-  return String(srcset ?? "").trim().match(/^(\S+)/)?.[1] ?? "";
+  return (
+    String(srcset ?? "")
+      .trim()
+      .match(/^(\S+)/)?.[1] ?? ""
+  );
 }
 
 function cleanColor(raw: string | null): string {
@@ -135,7 +139,12 @@ export function renderMailHtml(raw: string, opts: MailHtmlOptions): MailHtmlRend
   const cids = inlineImageMap(opts.attachments);
   const resolveCid = (value: string): string | null => {
     const hit = cids.get(cidKey(value));
-    return hit && String(hit.contentType ?? "").toLowerCase().startsWith("image/") ? opts.inlineUrl(hit) : null;
+    return hit &&
+      String(hit.contentType ?? "")
+        .toLowerCase()
+        .startsWith("image/")
+      ? opts.inlineUrl(hit)
+      : null;
   };
   let remoteImages = 0;
   let remoteCss = 0;
@@ -178,7 +187,10 @@ export function renderMailHtml(raw: string, opts: MailHtmlOptions): MailHtmlRend
       for (const attr of Array.from(child.attributes)) {
         const name = attr.name.toLowerCase();
         const value = attr.value;
-        if (name.startsWith("on") || ["srcdoc", "srcset", "sizes", "ping", "formaction", "action", "method", "background"].includes(name)) {
+        if (
+          name.startsWith("on") ||
+          ["srcdoc", "srcset", "sizes", "ping", "formaction", "action", "method", "background"].includes(name)
+        ) {
           child.removeAttribute(attr.name);
           continue;
         }
@@ -199,7 +211,12 @@ export function renderMailHtml(raw: string, opts: MailHtmlOptions): MailHtmlRend
           const src = String(value ?? "").trim();
           if (/^cid:/i.test(src)) {
             const hit = cids.get(cidKey(src));
-            if (hit && String(hit.contentType ?? "").toLowerCase().startsWith("image/")) {
+            if (
+              hit &&
+              String(hit.contentType ?? "")
+                .toLowerCase()
+                .startsWith("image/")
+            ) {
               child.setAttribute("src", opts.inlineUrl(hit));
             } else {
               child.removeAttribute("src");

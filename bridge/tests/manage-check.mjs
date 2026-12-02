@@ -61,7 +61,13 @@ function mkSession(id, text, hoursAgo) {
   const at = new Date(Date.now() - hoursAgo * 3600_000).toISOString();
   const rows = [
     { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text }] },
+    },
   ];
   const file = path.join(dir, `${id}.jsonl`);
   fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -156,14 +162,20 @@ try {
 
   let rows = await list();
   assert(rows.length === 3, `three sessions listed (got ${rows.length})`);
-  assert(rows.some((s) => s.id === ids.a && s.pinned === false && s.archived === false), "flags present on rows");
+  assert(
+    rows.some((s) => s.id === ids.a && s.pinned === false && s.archived === false),
+    "flags present on rows",
+  );
   log("initial:", (await order()).map((id) => id.slice(-1)).join(" → "));
 
   // 1. Arrange: pin b, then c before a.
   send({ type: "manage", action: "arrange", pin: [ids.b], order: [ids.c, ids.a] });
   await waitFor("manage", (m) => m.manage?.pin?.[0] === ids.b);
   let now = await order();
-  assert(now[0] === ids.b && now[1] === ids.c && now[2] === ids.a, `arranged order (got ${now.map((x) => x.slice(-1)).join("")})`);
+  assert(
+    now[0] === ids.b && now[1] === ids.c && now[2] === ids.a,
+    `arranged order (got ${now.map((x) => x.slice(-1)).join("")})`,
+  );
   const onDisk = JSON.parse(fs.readFileSync(path.join(STATE, "manage.json"), "utf8"));
   assert(onDisk.pin[0] === ids.b && onDisk.order[1] === ids.a, "manage.json written");
   log("pinned + ordered, persisted to manage.json");
@@ -195,8 +207,14 @@ try {
 
   send({ type: "manage", action: "opened", id: ids.c });
   const echo2 = await waitFor("manage", (m) => Array.isArray(m.manage?.order));
-  assert(echo2.manage.pin.length === 1 && echo2.manage.pin[0] === ids.b, `打开没置顶的会话不动 pin（pin = ${echo2.manage.pin.map((x) => x.slice(-1)).join("")}）`);
-  assert(echo2.manage.order.join() === beforeOrder.join(), `order 也不动（${echo2.manage.order.map((x) => x.slice(-1)).join("")}）`);
+  assert(
+    echo2.manage.pin.length === 1 && echo2.manage.pin[0] === ids.b,
+    `打开没置顶的会话不动 pin（pin = ${echo2.manage.pin.map((x) => x.slice(-1)).join("")}）`,
+  );
+  assert(
+    echo2.manage.order.join() === beforeOrder.join(),
+    `order 也不动（${echo2.manage.order.map((x) => x.slice(-1)).join("")}）`,
+  );
   assert(fs.readFileSync(manageFile, "utf8") === beforeOpen, "manage.json 没被 opened 改写");
 
   send({ type: "manage", action: "opened", id: "zz-does-not-exist" });
@@ -217,11 +235,17 @@ try {
   assert(!fs.existsSync(fileA), "deleted session left the sessions dir");
   assert(fs.existsSync(binA), "payload landed in the bin");
   const recA = binIndex().find((it) => it.id === ids.a);
-  assert(recA && recA.file === fileA && recA.size > 0, `bin remembers where it came from (got ${JSON.stringify(recA)})`);
+  assert(
+    recA && recA.file === fileA && recA.size > 0,
+    `bin remembers where it came from (got ${JSON.stringify(recA)})`,
+  );
   assert(!(await order()).includes(ids.a), "deleted session left the list");
   const names = JSON.parse(fs.readFileSync(path.join(STATE, "names.json"), "utf8"));
   assert(!names[ids.a], "name override cleaned up");
-  assert(!JSON.parse(fs.readFileSync(path.join(STATE, "manage.json"), "utf8")).order.includes(ids.a), "manage.json cleaned up");
+  assert(
+    !JSON.parse(fs.readFileSync(path.join(STATE, "manage.json"), "utf8")).order.includes(ids.a),
+    "manage.json cleaned up",
+  );
   log("delete moved the file to the bin, not into the void");
 
   // 3b. Restore puts the file back where it came from and the list picks it up again.
@@ -239,15 +263,24 @@ try {
   const missingDelete = waitFor("ws.delete.result", (m) => m.id === WORKSPACE_ID, 1800);
   send({ type: "manage", action: "ws.delete", id: WORKSPACE_ID });
   const missingResult = await missingDelete;
-  assert(missingResult?.deleted === false && missingResult.reasonCode === "confirmation-list-required", `missing confirmation list rejected (got ${JSON.stringify(missingResult)})`);
+  assert(
+    missingResult?.deleted === false && missingResult.reasonCode === "confirmation-list-required",
+    `missing confirmation list rejected (got ${JSON.stringify(missingResult)})`,
+  );
   assert(fs.existsSync(fileA), "confirmation without a session list leaves the file untouched");
 
   const staleDelete = waitFor("ws.delete.result", (m) => m.id === WORKSPACE_ID, 1800);
   send({ type: "manage", action: "ws.delete", id: WORKSPACE_ID, sessionIds: [ids.b] });
   const staleResult = await staleDelete;
-  assert(staleResult?.deleted === false && staleResult.reasonCode === "membership-changed", `stale confirmation rejected (got ${JSON.stringify(staleResult)})`);
+  assert(
+    staleResult?.deleted === false && staleResult.reasonCode === "membership-changed",
+    `stale confirmation rejected (got ${JSON.stringify(staleResult)})`,
+  );
   assert(fs.existsSync(fileA), "stale confirmation leaves the session file untouched");
-  assert(JSON.parse(fs.readFileSync(path.join(STATE, "workspaces.json"), "utf8")).groups.some((g) => g.id === WORKSPACE_ID), "stale confirmation keeps the workspace");
+  assert(
+    JSON.parse(fs.readFileSync(path.join(STATE, "workspaces.json"), "utf8")).groups.some((g) => g.id === WORKSPACE_ID),
+    "stale confirmation keeps the workspace",
+  );
 
   const wsDelete = waitFor("ws.delete.result", (m) => m.id === WORKSPACE_ID, 1800);
   send({ type: "manage", action: "ws.delete", id: WORKSPACE_ID, sessionIds: [ids.a] });
@@ -261,12 +294,19 @@ try {
   assert(!removedWorkspace.groups.some((g) => g.id === WORKSPACE_ID), "deleted workspace left the workspace list");
 
   const workspaceRestoreWait = waitFor("restore.result", (m) => m.restored?.includes(ids.a), 8000);
-  const restoredListWait = waitFor("sessions.list", (m) => m.sessions?.some((s) => s.id === ids.a && s.ws === WORKSPACE_ID), 8000);
+  const restoredListWait = waitFor(
+    "sessions.list",
+    (m) => m.sessions?.some((s) => s.id === ids.a && s.ws === WORKSPACE_ID),
+    8000,
+  );
   send({ type: "manage", action: "restore", ids: [ids.a] });
   const workspaceRestore = await workspaceRestoreWait;
   assert(workspaceRestore, `workspace session restored (got ${JSON.stringify(workspaceRestore)})`);
   const restoredList = await restoredListWait;
-  assert(restoredList?.workspace?.groups?.some((g) => g.id === WORKSPACE_ID && g.name === "可恢复工作区"), "restore rebuilt the workspace with its saved name");
+  assert(
+    restoredList?.workspace?.groups?.some((g) => g.id === WORKSPACE_ID && g.name === "可恢复工作区"),
+    "restore rebuilt the workspace with its saved name",
+  );
   const restoredWorkspace = JSON.parse(fs.readFileSync(path.join(STATE, "workspaces.json"), "utf8"));
   assert(restoredWorkspace.overrides[ids.a] === WORKSPACE_ID, "restored session is assigned back to its workspace");
   assert(
@@ -297,7 +337,13 @@ try {
     liveFile,
     [
       { type: "session", version: 3, id: liveId, timestamp: at, cwd: CWD },
-      { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "运行中的会话" }] } },
+      {
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: at,
+        message: { role: "user", content: [{ type: "text", text: "运行中的会话" }] },
+      },
     ]
       .map((r) => JSON.stringify(r))
       .join("\n") + "\n",
@@ -322,20 +368,33 @@ try {
   const fresh = await waitFor("session", (m) => m.state?.owned === true && m.sessionId !== liveId, 90000);
   assert(fresh, "fresh live session created");
   const freshId = fresh.sessionId;
-  const moved = waitFor("sessions.list", (m) => m.sessions?.some((s) => s.id === freshId && s.ws === EMPTY_WORKSPACE_ID), 8000);
+  const moved = waitFor(
+    "sessions.list",
+    (m) => m.sessions?.some((s) => s.id === freshId && s.ws === EMPTY_WORKSPACE_ID),
+    8000,
+  );
   send({ type: "manage", action: "ws.move", ids: [freshId], wsId: EMPTY_WORKSPACE_ID });
   assert(await moved, "fresh empty session moved into the workspace");
   const freshDelete = waitFor("ws.delete.result", (m) => m.id === EMPTY_WORKSPACE_ID, 30000);
   send({ type: "manage", action: "ws.delete", id: EMPTY_WORKSPACE_ID, sessionIds: [freshId] });
   const freshRes = await freshDelete;
-  assert(freshRes?.deleted === true && freshRes.report?.binned?.includes(freshId), `empty workspace session binned (got ${JSON.stringify(freshRes)})`);
+  assert(
+    freshRes?.deleted === true && freshRes.report?.binned?.includes(freshId),
+    `empty workspace session binned (got ${JSON.stringify(freshRes)})`,
+  );
   const freshBin = path.join(STATE, "trash", `${freshId}.jsonl`);
   assert(fs.existsSync(freshBin), "empty workspace session has a restorable trash payload");
-  assert(binIndex().find((it) => it.id === freshId)?.workspace?.group?.id === EMPTY_WORKSPACE_ID, "empty session trash row saves its workspace");
+  assert(
+    binIndex().find((it) => it.id === freshId)?.workspace?.group?.id === EMPTY_WORKSPACE_ID,
+    "empty session trash row saves its workspace",
+  );
   const freshRestore = waitFor("restore.result", (m) => m.restored?.includes(freshId), 8000);
   send({ type: "manage", action: "restore", ids: [freshId] });
   assert(await freshRestore, "empty workspace session restored");
-  assert((await list()).find((s) => s.id === freshId)?.ws === EMPTY_WORKSPACE_ID, "restored empty session returns to its workspace");
+  assert(
+    (await list()).find((s) => s.id === freshId)?.ws === EMPTY_WORKSPACE_ID,
+    "restored empty session returns to its workspace",
+  );
   const freshDeleteAgain = waitFor("delete.result", (m) => m.removed?.includes(freshId), 30000);
   send({ type: "manage", action: "delete", ids: [freshId] });
   assert(await freshDeleteAgain, "restored empty session can be deleted normally");
@@ -393,7 +452,10 @@ try {
   send({ type: "manage", action: "purge", ids: [] });
   const purged = await purgeResult;
   assert(purged.purged.includes(ids.c) && purged.purged.includes(ids.a), `purge reported ${JSON.stringify(purged)}`);
-  assert(purged.purged.includes(liveId) && purged.purged.includes("zz-manage-d"), "purge also took the released + terminal ones");
+  assert(
+    purged.purged.includes(liveId) && purged.purged.includes("zz-manage-d"),
+    "purge also took the released + terminal ones",
+  );
   assert(!fs.existsSync(binC) && !fs.existsSync(binA) && !fs.existsSync(liveBin), "purged payloads are gone from disk");
   assert(!fs.existsSync(fileC) && !fs.existsSync(fileA), "…and did not come back to the sessions dir");
   assert(binIndex().length === 0, "bin index emptied");
@@ -410,10 +472,17 @@ try {
   assert(now[0] === ids.b, `pinned survived restart (got ${now.map((x) => x.slice(-1)).join("")})`);
   // A live session is released before its file moves, so nothing here can still hold a lock.
   assert(
-    !now.includes(ids.a) && !now.includes(ids.c) && !now.includes(liveId) && !now.includes(freshId) && !now.includes("zz-manage-d"),
+    !now.includes(ids.a) &&
+      !now.includes(ids.c) &&
+      !now.includes(liveId) &&
+      !now.includes(freshId) &&
+      !now.includes("zz-manage-d"),
     "deleted sessions stay deleted after restart",
   );
-  assert(JSON.parse(fs.readFileSync(path.join(STATE, "manage.json"), "utf8")).pin[0] === ids.b, "pin still in manage.json");
+  assert(
+    JSON.parse(fs.readFileSync(path.join(STATE, "manage.json"), "utf8")).pin[0] === ids.b,
+    "pin still in manage.json",
+  );
   log("restart kept the arrangement");
 
   console.log("ALL OK");

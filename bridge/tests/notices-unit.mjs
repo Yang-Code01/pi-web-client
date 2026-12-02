@@ -32,7 +32,10 @@ for (const [name, license, holder] of [
   assert.ok(at >= 0, `清单里缺 ${name} — ${license}`);
   const block = md.slice(at, md.indexOf("\n### ", at + 1) < 0 ? undefined : md.indexOf("\n### ", at + 1));
   assert.ok(block.includes(holder), `${name} 的段落里没有版权人 ${holder}`);
-  assert.ok(block.includes("Permission is hereby granted") || block.includes("Redistribution and use"), `${name} 没附许可正文`);
+  assert.ok(
+    block.includes("Permission is hereby granted") || block.includes("Redistribution and use"),
+    `${name} 没附许可正文`,
+  );
 }
 // 桥端还有一个 MPL-2.0（web-push）：必须写明源码地址，不能只写个名字。
 assert.match(md, /### web-push [\d.]+ — MPL-2\.0/, "清单里缺 web-push 的 MPL-2.0 声明");

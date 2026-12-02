@@ -19,7 +19,14 @@
     "build:peer": "node scripts/build.mjs --only peer",
     "build:web": "node scripts/build.mjs --only web",
     "dev:web": "npm --prefix web run dev",
-    "typecheck": "node tools/notices.mjs --check && node tools/check-spawn-hidden.mjs && npm --prefix bridge run typecheck && npm --prefix peer run typecheck && npm --prefix web run typecheck",
+    "typecheck": "node tools/notices.mjs --check && node tools/check-spawn-hidden.mjs && npm --prefix bridge run typecheck && npm --prefix peer run typecheck && npm --prefix web run typecheck && node tools/size-budget.mjs",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "lint:prune": "eslint . --prune-suppressions",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "size-budget": "node tools/size-budget.mjs",
+    "prepare": "husky",
     "notices": "node tools/notices.mjs",
     "test:spawn-hidden": "node tools/check-spawn-hidden.mjs --self-test && node tools/check-spawn-hidden.mjs",
     "test:term-elevated": "node --experimental-strip-types --test bridge/tests/term-elevated-unit.mjs",
@@ -136,6 +143,9 @@
     "test:peer:ui": "node bridge/tests/peer-ui.mjs",
     "probe:bg-runs": "node probes/bg-runs.mjs",
     "probe:peer-progress": "node probes/peer-send-progress.mjs",
+    "probe:peer-edit": "node probes/peer-message-edit.mjs",
+    "test:peer-notify": "node --experimental-strip-types bridge/tests/peer-notify-unit.mjs",
+    "test:peer-edit": "npm --prefix peer test",
     "probe:updates": "node probes/updates-group.mjs",
     "probe:sheet": "node probes/sheet-hit.mjs",
     "probe:jira-handoff": "node probes/jira-handoff-name.mjs",
@@ -186,15 +196,33 @@
     "test:audit-state": "npm run build:peer && npm run build:bridge && node bridge/tests/peer-state-corrupt.mjs && node bridge/tests/trash-corrupt.mjs && node bridge/tests/peer-tunnel-gate.mjs",
     "test:reminders": "node --experimental-strip-types bridge/tests/reminders-unit.mjs && node probes/reminders.mjs",
     "test:gh-setup": "node --experimental-strip-types bridge/tests/gh-setup-unit.mjs && node --experimental-strip-types bridge/tests/gitpr-rest-e2e.mjs",
-    "test:workflow": "node --experimental-strip-types web/tests/panel-tabs-unit.mjs && node --experimental-strip-types web/tests/workflow-unit.mjs && node --experimental-strip-types web/tests/workflow-artifacts-unit.mjs && node --experimental-strip-types web/tests/workflow-graph-unit.mjs && node --experimental-strip-types web/tests/workflow-edit-unit.mjs && node --experimental-strip-types bridge/tests/workflow-guard-unit.mjs && node --experimental-strip-types bridge/tests/workflows-unit.mjs"
+    "test:workflow": "node --experimental-strip-types web/tests/panel-tabs-unit.mjs && node --experimental-strip-types web/tests/workflow-unit.mjs && node --experimental-strip-types web/tests/workflow-artifacts-unit.mjs && node --experimental-strip-types web/tests/workflow-graph-unit.mjs && node --experimental-strip-types web/tests/workflow-edit-unit.mjs && node --experimental-strip-types bridge/tests/workflow-guard-unit.mjs && node --experimental-strip-types bridge/tests/workflows-unit.mjs",
+    "probe:peer-viewer": "node probes/peer-viewer-mixed.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.10.0",
     "@types/ws": "^8.5.13",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-import-x": "^4.18.1",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.1",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.74.0",
     "vite": "^6.0.0"
+  },
+  "lint-staged": {
+    "*.{ts,mjs,js,cjs}": [
+      "prettier --write",
+      "eslint --no-warn-ignored --max-warnings=0"
+    ],
+    "*.{css,html,json,yml,yaml}": "prettier --write"
   }
 }

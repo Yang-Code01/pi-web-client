@@ -20,7 +20,7 @@ export interface WsTreeHost {
   act: (run: () => void) => void;
   dragId: string | null;
   dragPool: HTMLElement | null;
-  readonly dragScope: { el: HTMLElement; group: string; head: string; item: string; } | null;
+  readonly dragScope: { el: HTMLElement; group: string; head: string; item: string } | null;
   dropLine: HTMLElement | null;
   readonly els: Record<string, HTMLElement>;
   expandWs: (id: string) => void;
@@ -253,7 +253,8 @@ export class WsTree {
     this.host.dragPool?.remove();
     this.host.dragPool = null;
     this.dragCleanup?.();
-    for (const node of (this.host.dragScope?.el ?? this.host.els.sessList).querySelectorAll(".dragging")) node.classList.remove("dragging");
+    for (const node of (this.host.dragScope?.el ?? this.host.els.sessList).querySelectorAll(".dragging"))
+      node.classList.remove("dragging");
   }
 
   /** 「放回工程」：只在拖动时出现 —— 拖到它上面 = 删掉 override，回到 cwd 推导。 */
@@ -277,7 +278,9 @@ export class WsTree {
    * 类名不同，但量出来的 `DropHit` 与真正的落点判定（`hitTest()`）是同一份。
    */
   private dropScope(): { el: HTMLElement; group: string; head: string; item: string } {
-    return this.host.dragScope ?? { el: this.host.els.sessList, group: ".ws-sec", head: ".ws-head", item: ".session-card" };
+    return (
+      this.host.dragScope ?? { el: this.host.els.sessList, group: ".ws-sec", head: ".ws-head", item: ".session-card" }
+    );
   }
 
   /**
@@ -356,7 +359,9 @@ export class WsTree {
     const node = this.dragNode(id);
     const cards = node?.parentElement;
     if (!node || !cards) return;
-    const nodes = new Map([...cards.querySelectorAll<HTMLElement>(".session-card")].map((n) => [n.dataset.id ?? "", n]));
+    const nodes = new Map(
+      [...cards.querySelectorAll<HTMLElement>(".session-card")].map((n) => [n.dataset.id ?? "", n]),
+    );
     // 组内重排：按落点插进去，再把这一组的新顺序读出来交给 arrange。
     for (const otherId of moveTo([...nodes.keys()], id, plan.index)) {
       const other = nodes.get(otherId);
@@ -420,7 +425,8 @@ export class WsTree {
 
   private cardWs(id: string): string {
     // 拖的可能是浮层里那一行：树里同名卡片与它同属一个组，先找树，再退回浮层。
-    const node = this.dragNode(id) ?? this.host.wsPopBody?.querySelector<HTMLElement>(`.ws-pop-item[data-id="${id}"]`) ?? null;
+    const node =
+      this.dragNode(id) ?? this.host.wsPopBody?.querySelector<HTMLElement>(`.ws-pop-item[data-id="${id}"]`) ?? null;
     return node?.closest<HTMLElement>(this.dropScope().group)?.dataset.ws ?? "";
   }
 
@@ -429,7 +435,9 @@ export class WsTree {
     const pin: string[] = [];
     const order: string[] = [];
     // 卡片的顺序是树里的顺序；★ 位置决定它进 pin 还是 order（★ 只在组内生效）。
-    for (const card of this.host.els.sessList.querySelectorAll<HTMLElement>('.session-sec:not([data-sec="archived"]) .session-card')) {
+    for (const card of this.host.els.sessList.querySelectorAll<HTMLElement>(
+      '.session-sec:not([data-sec="archived"]) .session-card',
+    )) {
       const id = card.dataset.id;
       if (!id) continue;
       if (this.host.manage.pin.includes(id)) pin.push(id);

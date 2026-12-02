@@ -47,7 +47,8 @@ async function post(action: string, payload: Record<string, unknown>, timeoutMs 
     signal: AbortSignal.timeout(timeoutMs),
   });
   const body = (await res.json().catch(() => ({}))) as any;
-  if (!res.ok) return { ok: false, reason: String(body?.reason ?? `http-${res.status}`), text: String(body?.text ?? "") };
+  if (!res.ok)
+    return { ok: false, reason: String(body?.reason ?? `http-${res.status}`), text: String(body?.text ?? "") };
   return body;
 }
 
@@ -80,20 +81,37 @@ function describe(r: ReadReply, id: string): string {
  * 管理员授权（#816）：走 pi 的确认通道（网页上是审批卡，和 approval-gate 同一套）。
  * 没有界面（hasUI=false）就不提权——不替用户做这个决定。
  */
-async function askGrant(ctx: any, command: string): Promise<{ ok: true } | { ok: false; reason: string; text: string }> {
+async function askGrant(
+  ctx: any,
+  command: string,
+): Promise<{ ok: true } | { ok: false; reason: string; text: string }> {
   if (!ctx?.ui?.confirm || ctx.hasUI === false) {
-    return { ok: false, reason: "no-ui", text: "这个会话没有可用的审批界面，没法问用户要管理员权限；把命令告诉用户，让他自己跑。" };
+    return {
+      ok: false,
+      reason: "no-ui",
+      text: "这个会话没有可用的审批界面，没法问用户要管理员权限；把命令告诉用户，让他自己跑。",
+    };
   }
   const ok = await ctx.ui.confirm(
     "允许 AI 以管理员身份跑命令？",
     `第一条：${command}\n同意后会弹一次 UAC。本会话内之后的管理员命令不再询问；空闲 30 分钟或会话关闭后作废。`,
     { timeout: 5 * 60 * 1000 },
   );
-  if (!ok) return { ok: false, reason: "denied", text: "用户没有同意管理员权限，命令没有跑。别换法子提权，把命令告诉用户或换不需要管理员的做法。" };
+  if (!ok)
+    return {
+      ok: false,
+      reason: "denied",
+      text: "用户没有同意管理员权限，命令没有跑。别换法子提权，把命令告诉用户或换不需要管理员的做法。",
+    };
   return { ok: true };
 }
 
-async function waitFor(id: string, timeoutSec: number, signal: AbortSignal | undefined, onUpdate: ((u: any) => void) | undefined): Promise<ReadReply> {
+async function waitFor(
+  id: string,
+  timeoutSec: number,
+  signal: AbortSignal | undefined,
+  onUpdate: ((u: any) => void) | undefined,
+): Promise<ReadReply> {
   const until = Date.now() + timeoutSec * 1000;
   let last: ReadReply = { ok: true, id, running: true, output: "" };
   let failures = 0;
@@ -101,7 +119,11 @@ async function waitFor(id: string, timeoutSec: number, signal: AbortSignal | und
     const left = until - Date.now();
     if (left <= 0) break;
     try {
-      const r = (await post("read", { id, waitMs: Math.min(POLL_MS, left), tail: RESULT_TAIL }, Math.min(POLL_MS, left) + 10_000)) as ReadReply;
+      const r = (await post(
+        "read",
+        { id, waitMs: Math.min(POLL_MS, left), tail: RESULT_TAIL },
+        Math.min(POLL_MS, left) + 10_000,
+      )) as ReadReply;
       if (!r.ok) return r;
       failures = 0;
       last = r;
@@ -110,7 +132,8 @@ async function waitFor(id: string, timeoutSec: number, signal: AbortSignal | und
     } catch (err) {
       failures += 1;
       console.error(`[web-terminal] read ${id} failed (${failures}): ${String((err as Error)?.message ?? err)}`);
-      if (failures >= 8) return { ok: false, reason: "channel", text: `连不上桥：${String((err as Error)?.message ?? err)}` };
+      if (failures >= 8)
+        return { ok: false, reason: "channel", text: `连不上桥：${String((err as Error)?.message ?? err)}` };
       await sleep(Math.min(1000 * failures, 5000), signal);
     }
   }
@@ -126,13 +149,18 @@ const termRun = {
   name: "term_run",
   label: "在网页终端里跑命令",
   description: `${WHEN} wait=true（默认）时等到命令结束或 timeoutSec（默认 600）；超时不杀进程，返回标签 id，之后用 term_read 看。wait=false 立刻返回 id。`,
-  promptSnippet: "term_run(command, cwd?, admin?, wait?, timeoutSec?) → 在网页终端的 AI 标签里跑命令（代替开桌面命令行窗口）",
+  promptSnippet:
+    "term_run(command, cwd?, admin?, wait?, timeoutSec?) → 在网页终端的 AI 标签里跑命令（代替开桌面命令行窗口）",
   parameters: {
     type: "object",
     properties: {
       command: { type: "string", description: "要跑的命令（Windows 上是 PowerShell 语法）" },
       cwd: { type: "string", description: "工作目录，默认会话目录" },
-      admin: { type: "boolean", description: "以管理员身份运行（Windows）。会话第一次用时会先问用户、再弹一次 UAC；之后本会话内不再询问，空闲 30 分钟作废" },
+      admin: {
+        type: "boolean",
+        description:
+          "以管理员身份运行（Windows）。会话第一次用时会先问用户、再弹一次 UAC；之后本会话内不再询问，空闲 30 分钟作废",
+      },
       wait: { type: "boolean", description: "等命令结束再返回，默认 true" },
       timeoutSec: { type: "number", description: "wait 时最多等多少秒，默认 600" },
     },
@@ -158,11 +186,20 @@ const termRun = {
     if (!run.ok) return textResult(`没跑起来：${run.text || run.reason}`, { ok: false, reason: run.reason });
     const id = String(run.id);
     if (params?.wait === false) {
-      return textResult(`已在网页终端的 AI 标签里启动（id ${id}）。用 term_read({id:"${id}"}) 看输出。`, { ok: true, id, running: true });
+      return textResult(`已在网页终端的 AI 标签里启动（id ${id}）。用 term_read({id:"${id}"}) 看输出。`, {
+        ok: true,
+        id,
+        running: true,
+      });
     }
     const timeoutSec = Math.min(Math.max(Number(params?.timeoutSec) || 600, 1), 24 * 3600);
     const r = await waitFor(id, timeoutSec, signal, onUpdate);
-    if (!r.ok) return textResult(`读结果失败：${r.text || r.reason}。命令可能还在跑，标签 id ${id}。`, { ok: false, id, reason: r.reason });
+    if (!r.ok)
+      return textResult(`读结果失败：${r.text || r.reason}。命令可能还在跑，标签 id ${id}。`, {
+        ok: false,
+        id,
+        reason: r.reason,
+      });
     return textResult(describe(r, id), { ok: true, id, running: r.running, exitCode: r.exitCode ?? null });
   },
 };
@@ -170,7 +207,8 @@ const termRun = {
 const termRead = {
   name: "term_read",
   label: "看网页终端里的命令",
-  description: "读 term_run 开的 AI 标签：是否还在跑、退出码、输出末尾。waitSec>0 时最多等这么久（命令结束就提前返回）。",
+  description:
+    "读 term_run 开的 AI 标签：是否还在跑、退出码、输出末尾。waitSec>0 时最多等这么久（命令结束就提前返回）。",
   promptSnippet: "term_read(id, tail?, waitSec?) → 看 AI 终端标签的输出 / 退出码",
   parameters: {
     type: "object",
@@ -187,7 +225,10 @@ const termRead = {
     const waitSec = Math.max(Number(params?.waitSec) || 0, 0);
     let r: ReadReply;
     try {
-      r = waitSec > 0 ? await waitFor(id, waitSec, signal, onUpdate) : await post("read", { id, tail: Number(params?.tail) || RESULT_TAIL });
+      r =
+        waitSec > 0
+          ? await waitFor(id, waitSec, signal, onUpdate)
+          : await post("read", { id, tail: Number(params?.tail) || RESULT_TAIL });
     } catch (err) {
       return textResult(`读不到：${String((err as Error)?.message ?? err)}`, { ok: false, reason: "channel" });
     }
@@ -210,7 +251,9 @@ const termSend = {
   async execute(_id: string, params: any) {
     try {
       const r = await post("send", { id: String(params?.id ?? ""), text: String(params?.text ?? "") });
-      return r.ok ? textResult("已输入。", { ok: true }) : textResult(`没输入：${r.text || r.reason}`, { ok: false, reason: r.reason });
+      return r.ok
+        ? textResult("已输入。", { ok: true })
+        : textResult(`没输入：${r.text || r.reason}`, { ok: false, reason: r.reason });
     } catch (err) {
       return textResult(`没输入：${String((err as Error)?.message ?? err)}`, { ok: false, reason: "channel" });
     }

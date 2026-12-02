@@ -46,12 +46,7 @@ export const MENU_MIN_H = 96;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(v, hi));
 
-export function placeMenu(
-  anchor: AnchorRect,
-  size: BoxSize,
-  viewport: BoxSize,
-  opts: MenuOpts = {},
-): MenuPlacement {
+export function placeMenu(anchor: AnchorRect, size: BoxSize, viewport: BoxSize, opts: MenuOpts = {}): MenuPlacement {
   const gap = opts.gap ?? MENU_GAP;
   const below = viewport.h - anchor.bottom - gap - MENU_EDGE;
   const above = anchor.top - gap - MENU_EDGE;

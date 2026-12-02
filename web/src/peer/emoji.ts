@@ -80,8 +80,7 @@ const ICONS: Record<string, string> = {
   clock: '<circle cx="8" cy="8" r="6.3"/><path d="M8 4.4V8l2.6 1.6"/>',
   smiley:
     '<circle cx="8" cy="8" r="6.3"/><path d="M5.4 9.6c.6 1 1.5 1.5 2.6 1.5s2-.5 2.6-1.5"/><circle cx="6" cy="6.6" r=".55" class="f"/><circle cx="10" cy="6.6" r=".55" class="f"/>',
-  bear:
-    '<circle cx="4.2" cy="4.4" r="1.9"/><circle cx="11.8" cy="4.4" r="1.9"/><ellipse cx="8" cy="9" rx="5.2" ry="4.8"/><ellipse cx="8" cy="10.7" rx="1.9" ry="1.4"/><circle cx="6" cy="8.2" r=".5" class="f"/><circle cx="10" cy="8.2" r=".5" class="f"/>',
+  bear: '<circle cx="4.2" cy="4.4" r="1.9"/><circle cx="11.8" cy="4.4" r="1.9"/><ellipse cx="8" cy="9" rx="5.2" ry="4.8"/><ellipse cx="8" cy="10.7" rx="1.9" ry="1.4"/><circle cx="6" cy="8.2" r=".5" class="f"/><circle cx="10" cy="8.2" r=".5" class="f"/>',
   cup: '<path d="M3 5.5h8v3.2a4 4 0 0 1-8 0z"/><path d="M11 6.3h.9a1.7 1.7 0 0 1 0 3.4H11"/><path d="M2.2 14h9.6"/><path d="M5.5 1.8c-.5.6.5 1.2 0 1.9M8.5 1.8c-.5.6.5 1.2 0 1.9"/>',
   ball: '<circle cx="8" cy="8" r="6.3"/><path d="M1.7 8h12.6M8 1.7v12.6"/><path d="M3.6 3.5a6.3 6.3 0 0 1 0 9M12.4 3.5a6.3 6.3 0 0 0 0 9"/>',
   car: '<path d="M2.3 10.8V8.4l1.4-3.6c.2-.5.6-.8 1.2-.8h6.2c.6 0 1 .3 1.2.8l1.4 3.6v2.4z"/><path d="M2.3 8.4h11.4"/><path d="M3.5 10.8v1.6M12.5 10.8v1.6"/><circle cx="4.9" cy="9.6" r=".55" class="f"/><circle cx="11.1" cy="9.6" r=".55" class="f"/>',
@@ -161,7 +160,8 @@ interface Section {
 function sections(): Section[] {
   const out: Section[] = [];
   const recent = readRecent().filter(drawable);
-  if (recent.length) out.push({ key: "recent", name: tr("常用"), icon: "clock", items: recent.map((e) => ({ e, k: "" })) });
+  if (recent.length)
+    out.push({ key: "recent", name: tr("常用"), icon: "clock", items: recent.map((e) => ({ e, k: "" })) });
   for (const g of EMOJI_GROUPS) {
     // 画不出来的（豆腐块、被拆开的国旗）不放进面板：留着只会难看。
     const items = groupItems(g).filter((it) => drawable(it.e));
@@ -237,14 +237,18 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
       anchors.set(sec.key, box);
     }
     // 滚动时底栏跟着亮当前那一组：取最后一个「顶边已经到视口顶」的组。
-    sc.addEventListener("scroll", () => {
-      let key = secs[0]?.key ?? "";
-      for (const sec of secs) {
-        const a = anchors.get(sec.key);
-        if (a && a.offsetTop <= sc.scrollTop + 1) key = sec.key;
-      }
-      if (key !== current) mark(key);
-    }, { passive: true });
+    sc.addEventListener(
+      "scroll",
+      () => {
+        let key = secs[0]?.key ?? "";
+        for (const sec of secs) {
+          const a = anchors.get(sec.key);
+          if (a && a.offsetTop <= sc.scrollTop + 1) key = sec.key;
+        }
+        if (key !== current) mark(key);
+      },
+      { passive: true },
+    );
     scroll = sc;
     body.replaceChildren(sc);
   };
@@ -362,7 +366,8 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
       grid.append(b);
     }
     sc.append(el("div", "ep-sec", tr("我的表情")), grid);
-    if (!list.length) sc.append(el("div", "ep-tip", tr("还没有收藏。点「+」选图片，或在聊天里右键一张图「添加到表情」。")));
+    if (!list.length)
+      sc.append(el("div", "ep-tip", tr("还没有收藏。点「+」选图片，或在聊天里右键一张图「添加到表情」。")));
     scroll = null;
     body.replaceChildren(sc);
   };
@@ -413,4 +418,3 @@ export function emojiPanel(opts: EmojiPanelOpts): HTMLElement {
   else showEmoji();
   return panel;
 }
-

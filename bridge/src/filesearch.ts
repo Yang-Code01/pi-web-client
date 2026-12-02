@@ -12,7 +12,19 @@ import path from "node:path";
 
 const MAX_FILES = 20_000;
 const CACHE_MS = 10_000;
-const SKIP = new Set([".git", "node_modules", "dist", "build", ".next", ".venv", "venv", "__pycache__", "target", ".cache", ".scratch"]);
+const SKIP = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "build",
+  ".next",
+  ".venv",
+  "venv",
+  "__pycache__",
+  "target",
+  ".cache",
+  ".scratch",
+]);
 
 const cache = new Map<string, { at: number; files: Promise<string[]> }>();
 const underCache = new Map<string, { at: number; files: Promise<string[]> }>();
@@ -105,7 +117,11 @@ export function listFiles(cwd: string): Promise<string[]> {
  */
 export function rankFiles(files: string[], query: string, limit = 30): string[] {
   const q = query.toLowerCase().replace(/\\/g, "/");
-  if (!q) return files.slice().sort((a, b) => a.split("/").length - b.split("/").length || a.length - b.length).slice(0, limit);
+  if (!q)
+    return files
+      .slice()
+      .sort((a, b) => a.split("/").length - b.split("/").length || a.length - b.length)
+      .slice(0, limit);
   const scored: { file: string; score: number }[] = [];
   for (const file of files) {
     const f = file.toLowerCase();

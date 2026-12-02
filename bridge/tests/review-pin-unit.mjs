@@ -15,7 +15,8 @@ import { execFileSync } from "node:child_process";
 
 process.env.PI_WEB_STATE = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-review-pin-"));
 
-const { effectiveReviewDir, readReviewPin, repoKey, reviewDir, reviewPinFile, sessionKey, setReviewPin } = await import("../src/review.ts");
+const { effectiveReviewDir, readReviewPin, repoKey, reviewDir, reviewPinFile, sessionKey, setReviewPin } =
+  await import("../src/review.ts");
 
 /** 账号 / 8.3 短名两边的写法不一样（`os.tmpdir()` 给短名、git 给长名），一律先 realpath 再比。 */
 const sameDir = (a, b) => {
@@ -28,7 +29,8 @@ const sameDir = (a, b) => {
   };
   return norm(a) === norm(b);
 };
-const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+const git = (dir, ...args) =>
+  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 /** 一个空仓库（不需要提交：`rev-parse --show-toplevel` 在没提交的仓库上也答得出）。 */
 const repo = (dir) => {
   fs.mkdirSync(dir, { recursive: true });

@@ -1,5 +1,25 @@
-import { BLOCKED_KEY, FAVORITES_KEY, loadMarketSet, type MarketActions, type MarketDir, type MarketSort, type MarketTab, type MarketViewState, RECENT_HIDDEN_KEY, renderPluginMarket, saveMarketSet } from "./pluginmarket.ts";
-import { type McpCategory, type McpDir, type McpMarketActions, type McpMarketState, type McpSort, type McpTab, renderMcpMarket } from "./mcpmarket.ts";
+import {
+  BLOCKED_KEY,
+  FAVORITES_KEY,
+  loadMarketSet,
+  type MarketActions,
+  type MarketDir,
+  type MarketSort,
+  type MarketTab,
+  type MarketViewState,
+  RECENT_HIDDEN_KEY,
+  renderPluginMarket,
+  saveMarketSet,
+} from "./pluginmarket.ts";
+import {
+  type McpCategory,
+  type McpDir,
+  type McpMarketActions,
+  type McpMarketState,
+  type McpSort,
+  type McpTab,
+  renderMcpMarket,
+} from "./mcpmarket.ts";
 import { createEl as el } from "./chat.ts";
 import { errText, fmtNum, fmtTime, tr } from "./i18n/index.ts";
 import { pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
@@ -52,7 +72,13 @@ export interface ExtMcp {
   state: string | null;
   tools: string[];
   error: string | null;
-  version: { registry: string | null; identifier: string | null; version: string | null; latest: string | null; update: boolean };
+  version: {
+    registry: string | null;
+    identifier: string | null;
+    version: string | null;
+    latest: string | null;
+    update: boolean;
+  };
 }
 
 export interface ExtInventory {
@@ -192,21 +218,39 @@ export function idleLabel(ms: number): string {
 export interface ExtManagerHost {
   send(msg: unknown): void;
   act: (run: () => void) => void;
-  readonly cliOps: Map<string, { key: string; op: string; state: "queued" | "running"; }>;
-  readonly cliRun: { runId: string | null; op: string; out: string; code: number | null | undefined; error?: string; } | null;
+  readonly cliOps: Map<string, { key: string; op: string; state: "queued" | "running" }>;
+  readonly cliRun: {
+    runId: string | null;
+    op: string;
+    out: string;
+    code: number | null | undefined;
+    error?: string;
+  } | null;
   closeSheet: () => void;
   readonly currentId: string | null;
   flashSettings: (text: string, bad?: boolean) => void;
   flashToast: (text: string, bad: boolean, ms: number, token?: string, onUndo?: () => void) => void;
   readonly me: Me;
-  opFor: (key: string) => { key: string; op: string; state: "queued" | "running"; } | undefined;
+  opFor: (key: string) => { key: string; op: string; state: "queued" | "running" } | undefined;
   opLabel: (key: string, running: string) => string | null;
   overlay: (node: HTMLElement, kind?: SurfaceKind, opts?: SurfaceOpts) => void;
   paintSettings: () => void;
   piCli: (req: Record<string, unknown>, key: string) => void;
   readonly session: SessionState | null;
   setSheet: (back: HTMLElement) => void;
-  readonly settingsTab: "global" | "project" | "trust" | "login" | "passphrase" | "ext" | "subagents" | "notify" | "preview" | "runtime" | "changelog" | "whatsnew";
+  readonly settingsTab:
+    | "global"
+    | "project"
+    | "trust"
+    | "login"
+    | "passphrase"
+    | "ext"
+    | "subagents"
+    | "notify"
+    | "preview"
+    | "runtime"
+    | "changelog"
+    | "whatsnew";
   readonly sheet: HTMLElement | null;
   sheetKind: SheetKind | null;
 }
@@ -232,7 +276,13 @@ export class ExtManager {
   /** An inventory was asked for while one was still streaming; re-ask when it lands. */
   extReloadPending = false;
 
-  private extStore: { query: string; limit: number; items: StorePkg[] | null; error?: string; inflight?: string | null } = { query: "", limit: 250, items: null };
+  private extStore: {
+    query: string;
+    limit: number;
+    items: StorePkg[] | null;
+    error?: string;
+    inflight?: string | null;
+  } = { query: "", limit: 250, items: null };
 
   /** 插件市场（照 dshmarket 重画）：内层页签 / 分类 / 排序 / 收藏与屏蔽都只存在本机。 */
   private marketTab: MarketTab = "discover";
@@ -261,7 +311,17 @@ export class ExtManager {
     }
   })();
 
-  private mcpStore: { query: string; limit: number; items: StoreMcpItem[] | null; error?: string; building?: boolean; starsComplete?: boolean; hasToken?: boolean; truncated?: boolean; inflight?: string | null } = { query: "", limit: 100, items: null };
+  private mcpStore: {
+    query: string;
+    limit: number;
+    items: StoreMcpItem[] | null;
+    error?: string;
+    building?: boolean;
+    starsComplete?: boolean;
+    hasToken?: boolean;
+    truncated?: boolean;
+    inflight?: string | null;
+  } = { query: "", limit: 100, items: null };
 
   private mcpCategory: McpCategory = "all";
 
@@ -281,18 +341,51 @@ export class ExtManager {
 
   extDirty = false;
 
-  mcpForm: { name: string; option: number; values: Record<string, string>; exposure: string; description: string; local: boolean; item: string } | null = null;
+  mcpForm: {
+    name: string;
+    option: number;
+    values: Record<string, string>;
+    exposure: string;
+    description: string;
+    local: boolean;
+    item: string;
+  } | null = null;
 
   extVars: string[] = [];
 
   extButton: HTMLButtonElement | null = null;
 
   /** D248: 局域网市场的列表 / 发布来源 / 写操作回执。 */
-  private lanMarket: { items: LanMarketItem[]; peers: LanMarketPeer[]; self: { nodeId: string; nickname: string; hostname: string } | null; generatedAt: number; truncated?: boolean; error?: string; loading?: boolean; inflight?: string | null } = { items: [], peers: [], self: null, generatedAt: 0 };
+  private lanMarket: {
+    items: LanMarketItem[];
+    peers: LanMarketPeer[];
+    self: { nodeId: string; nickname: string; hostname: string } | null;
+    generatedAt: number;
+    truncated?: boolean;
+    error?: string;
+    loading?: boolean;
+    inflight?: string | null;
+  } = { items: [], peers: [], self: null, generatedAt: 0 };
 
-  private lanSources: { skills: LanMarketSource[]; extensions: LanMarketSource[]; mcp: LanMarketSource[]; loaded?: boolean; inflight?: string | null } = { skills: [], extensions: [], mcp: [] };
+  private lanSources: {
+    skills: LanMarketSource[];
+    extensions: LanMarketSource[];
+    mcp: LanMarketSource[];
+    loaded?: boolean;
+    inflight?: string | null;
+  } = { skills: [], extensions: [], mcp: [] };
 
-  private lanPublish: { kind: "installed" | "zip"; source: string; id: string; name: string; category: string; description: string; version: number; scope: "global" | "project"; file: File | null } | null = null;
+  private lanPublish: {
+    kind: "installed" | "zip";
+    source: string;
+    id: string;
+    name: string;
+    category: string;
+    description: string;
+    version: number;
+    scope: "global" | "project";
+    file: File | null;
+  } | null = null;
 
   private lanBusy: string | null = null;
 
@@ -306,7 +399,10 @@ export class ExtManager {
     // bare — every inventory stage or search reply threw the page back to the top and dropped focus.
     // `.ext-host` itself does not scroll: the dialog scrolls in `.settings-body`, the console in `.st-pane`.
     const host = this.host.sheet?.querySelector<HTMLElement>(".ext-host") ?? null;
-    const scrollerOf = () => (dialog ? (this.host.sheet?.querySelector<HTMLElement>(".ext-host")?.parentElement ?? null) : (this.host.sheet?.querySelector<HTMLElement>(".st-pane") ?? null));
+    const scrollerOf = () =>
+      dialog
+        ? (this.host.sheet?.querySelector<HTMLElement>(".ext-host")?.parentElement ?? null)
+        : (this.host.sheet?.querySelector<HTMLElement>(".st-pane") ?? null);
     const before = scrollerOf();
     const top = before?.scrollTop ?? 0;
     const active = document.activeElement;
@@ -320,7 +416,9 @@ export class ExtManager {
     const after = scrollerOf();
     // Restore focus first: `focus()` scrolls the input into view, so the scroll must be re-applied after.
     if (placeholder) {
-      const again = after ? [...after.querySelectorAll<HTMLInputElement>("input")].find((i) => i.placeholder === placeholder) : undefined;
+      const again = after
+        ? [...after.querySelectorAll<HTMLInputElement>("input")].find((i) => i.placeholder === placeholder)
+        : undefined;
       again?.focus({ preventScroll: true });
       if (again && caret !== null) again.setSelectionRange(caret, caret);
     }
@@ -357,7 +455,11 @@ export class ExtManager {
   private requestLanSources(): void {
     const reqId = this.lanReqId();
     this.lanSources.inflight = reqId;
-    this.host.send({ type: "market.sources", reqId, ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}) });
+    this.host.send({
+      type: "market.sources",
+      reqId,
+      ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}),
+    });
   }
 
   private lanOp(req: Record<string, unknown>): void {
@@ -387,13 +489,29 @@ export class ExtManager {
     refresh.disabled = Boolean(state.loading || this.lanBusy);
     refresh.onclick = () => this.requestLanMarket();
     const self = state.self;
-    bar.append(el("span", "settings-hint", self ? tr("本机：{p1}", { p1: `${self.nickname || self.hostname} · ${self.nodeId.slice(0, 8)}` }) : tr("正在连接局域网…")), el("span", "spacer"), refresh);
+    bar.append(
+      el(
+        "span",
+        "settings-hint",
+        self
+          ? tr("本机：{p1}", { p1: `${self.nickname || self.hostname} · ${self.nodeId.slice(0, 8)}` })
+          : tr("正在连接局域网…"),
+      ),
+      el("span", "spacer"),
+      refresh,
+    );
     host.append(bar);
     if (self) {
       const peers = state.peers.filter((p) => !p.self);
       const good = peers.filter((p) => p.ok && !p.unsupported).length;
       const old = peers.filter((p) => p.unsupported).length;
-      host.append(el("div", "settings-hint", tr("在线节点 {p1} 个，其中 {p2} 个支持市场、{p3} 个是旧节点。", { p1: peers.length, p2: good, p3: old })));
+      host.append(
+        el(
+          "div",
+          "settings-hint",
+          tr("在线节点 {p1} 个，其中 {p2} 个支持市场、{p3} 个是旧节点。", { p1: peers.length, p2: good, p3: old }),
+        ),
+      );
     }
     if (state.error) host.append(el("div", "takeover warn", state.error));
     if (this.lanProgress) host.append(el("div", "settings-hint", this.lanProgress));
@@ -411,17 +529,46 @@ export class ExtManager {
   private lanMarketRow(it: LanMarketItem, ro: boolean): HTMLElement {
     const row = el("div", "login-row");
     const name = el("div", "login-name");
-    const tags: string[] = [it.type === "skill" ? tr("技能") : it.type === "extension" ? tr("扩展") : tr("MCP 服务"), `v${it.version}`];
+    const tags: string[] = [
+      it.type === "skill" ? tr("技能") : it.type === "extension" ? tr("扩展") : tr("MCP 服务"),
+      `v${it.version}`,
+    ];
     if (it.needsNetwork) tags.push(tr("需联网"));
     if (it.needsVars) tags.push(tr("需填变量"));
     if (it.installed) tags.push(it.hasUpdate ? tr("有新版本") : tr("已安装"));
     name.append(el("strong", "", it.name || it.id), el("span", "ext-kind", ` · ${tags.join(" · ")}`));
-    name.append(el("div", "ext-desc", [it.description, it.category ? tr("分类：{p1}", { p1: it.category }) : "", it.delivery === "archive" ? this.lanBytes(it.size) : tr("无实体包")].filter(Boolean).join(" · ")));
-    name.append(el("div", "ext-desc", tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", { p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`, p2: it.providerLabel || tr("本机"), p3: it.sha256.slice(0, 12) })));
+    name.append(
+      el(
+        "div",
+        "ext-desc",
+        [
+          it.description,
+          it.category ? tr("分类：{p1}", { p1: it.category }) : "",
+          it.delivery === "archive" ? this.lanBytes(it.size) : tr("无实体包"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+    name.append(
+      el(
+        "div",
+        "ext-desc",
+        tr("原发布者：{p1} · 提供字节：{p2} · sha256 {p3}", {
+          p1: `${it.nickname || it.hostname} · ${it.publisher.slice(0, 8)}`,
+          p2: it.providerLabel || tr("本机"),
+          p3: it.sha256.slice(0, 12),
+        }),
+      ),
+    );
     if (it.dependencies) name.append(el("div", "ext-desc", tr("依赖：{p1}", { p1: it.dependencies })));
     if (it.notes) name.append(el("div", "ext-desc", tr("备注：{p1}", { p1: it.notes })));
     const acts = el("div", "login-acts");
-    const install = el("button", it.installed && !it.hasUpdate ? "btn" : "btn primary", it.installed && it.hasUpdate ? tr("更新") : tr("安装")) as HTMLButtonElement;
+    const install = el(
+      "button",
+      it.installed && !it.hasUpdate ? "btn" : "btn primary",
+      it.installed && it.hasUpdate ? tr("更新") : tr("安装"),
+    ) as HTMLButtonElement;
     install.disabled = ro || Boolean(this.lanBusy) || (it.delivery === "archive" && !it.providers.length);
     install.onclick = () => this.openLanInstall(it);
     acts.append(install);
@@ -429,7 +576,10 @@ export class ExtManager {
       const rm = el("button", "btn ghost", tr("卸载")) as HTMLButtonElement;
       rm.disabled = ro || Boolean(this.lanBusy);
       rm.onclick = () => {
-        if (!this.extArmed(`market-uninstall:${it.key}`)) { this.paintExtIfOpen(); return; }
+        if (!this.extArmed(`market-uninstall:${it.key}`)) {
+          this.paintExtIfOpen();
+          return;
+        }
         this.lanOp({ type: "market.uninstall", publisher: it.publisher, id: it.id });
       };
       acts.append(rm);
@@ -438,7 +588,10 @@ export class ExtManager {
       const del = el("button", "btn ghost", tr("删除")) as HTMLButtonElement;
       del.disabled = ro || Boolean(this.lanBusy);
       del.onclick = () => {
-        if (!this.extArmed(`market-delete:${it.key}`)) { this.paintExtIfOpen(); return; }
+        if (!this.extArmed(`market-delete:${it.key}`)) {
+          this.paintExtIfOpen();
+          return;
+        }
         this.lanOp({ type: "market.delete", publisher: it.publisher, id: it.id });
       };
       acts.append(del);
@@ -452,7 +605,10 @@ export class ExtManager {
     if (document.querySelector(".modal")) return;
     const modal = el("div", "modal hi");
     const form = el("form");
-    form.onsubmit = (ev) => { ev.preventDefault(); go(); };
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      go();
+    };
     const title = el("h2", "", tr("确认安装「{p1}」", { p1: it.name || it.id }));
     title.style.margin = "0";
     title.style.fontSize = "16px";
@@ -483,7 +639,10 @@ export class ExtManager {
     goBtn.type = "submit";
     const go = () => {
       for (const v of it.requiredVars ?? []) {
-        if (!vars[v]?.trim()) { err.textContent = tr("请填完所有变量再安装。"); return; }
+        if (!vars[v]?.trim()) {
+          err.textContent = tr("请填完所有变量再安装。");
+          return;
+        }
       }
       goBtn.disabled = true;
       modal.remove();
@@ -502,9 +661,23 @@ export class ExtManager {
     const wrap = el("details", "ext-form");
     wrap.open = true;
     wrap.append(el("summary", "", tr("发布到局域网市场")));
-    const hint = el("div", "settings-hint", tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"));
+    const hint = el(
+      "div",
+      "settings-hint",
+      tr("每个用户都能上传技能、扩展、MCP 服务。分类只是各人本地自建的归类路径，不校验成员身份。"),
+    );
     wrap.append(hint);
-    const p = this.lanPublish ?? { kind: "installed" as const, source: "", id: "", name: "", category: tr("其他"), description: "", version: 1, scope: this.extScope, file: null };
+    const p = this.lanPublish ?? {
+      kind: "installed" as const,
+      source: "",
+      id: "",
+      name: "",
+      category: tr("其他"),
+      description: "",
+      version: 1,
+      scope: this.extScope,
+      file: null,
+    };
     const kind = el("select", "ns-input") as HTMLSelectElement;
     kind.append(new Option(tr("从已安装发布"), "installed"), new Option(tr("上传手工 zip"), "zip"));
     kind.value = p.kind;
@@ -519,9 +692,15 @@ export class ExtManager {
     const scope = el("select", "ns-input") as HTMLSelectElement;
     const sync = () => {
       this.lanPublish = {
-        kind: kind.value === "zip" ? "zip" : "installed", source: source.value, id: id.value.trim(), name: name.value.trim(),
-        category: category.value.trim(), description: description.value.trim(), version: Number(version.value) || 1,
-        scope: scope.value === "project" ? "project" : "global", file: file.files?.[0] ?? p.file,
+        kind: kind.value === "zip" ? "zip" : "installed",
+        source: source.value,
+        id: id.value.trim(),
+        name: name.value.trim(),
+        category: category.value.trim(),
+        description: description.value.trim(),
+        version: Number(version.value) || 1,
+        scope: scope.value === "project" ? "project" : "global",
+        file: file.files?.[0] ?? p.file,
       };
     };
     const fillSources = () => {
@@ -530,18 +709,30 @@ export class ExtManager {
         source.append(new Option(tr("zip 根目录要有 manifest.json，文件放 payload/"), ""));
         return;
       }
-      const groups: [string, LanMarketSource[]][] = [[tr("技能"), this.lanSources.skills], [tr("扩展"), this.lanSources.extensions], [tr("MCP 服务"), this.lanSources.mcp]];
-      for (const [label, list] of groups) for (const s of list) {
-        const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
-        source.append(new Option(label + " · " + s.name + suffix, label + ":" + s.path));
-      }
+      const groups: [string, LanMarketSource[]][] = [
+        [tr("技能"), this.lanSources.skills],
+        [tr("扩展"), this.lanSources.extensions],
+        [tr("MCP 服务"), this.lanSources.mcp],
+      ];
+      for (const [label, list] of groups)
+        for (const s of list) {
+          const suffix = s.scope === "project" ? " · " + tr("当前项目") : "";
+          source.append(new Option(label + " · " + s.name + suffix, label + ":" + s.path));
+        }
       if (!source.options.length) source.append(new Option(tr("没有找到"), ""));
     };
-    kind.onchange = () => { sync(); fillSources(); this.paintExtIfOpen(); };
+    kind.onchange = () => {
+      sync();
+      fillSources();
+      this.paintExtIfOpen();
+    };
     scope.append(new Option(tr("装到全局"), "global"), new Option(tr("装到当前项目"), "project"));
     scope.value = p.scope;
     scope.disabled = !this.host.session?.cwd;
-    scope.onchange = () => { sync(); this.extScope = scope.value === "project" ? "project" : "global"; };
+    scope.onchange = () => {
+      sync();
+      this.extScope = scope.value === "project" ? "project" : "global";
+    };
     id.placeholder = tr("标识（同一发布者内唯一）");
     name.placeholder = tr("名称");
     category.placeholder = tr("分类（例：公司 / 项目 / 其他）");
@@ -559,16 +750,34 @@ export class ExtManager {
     fillSources();
     source.value = p.source;
     if (kind.value === "installed") {
-      const chosen = this.lanSources.skills.concat(this.lanSources.extensions, this.lanSources.mcp).find((s) => p.source.endsWith(s.path));
-      if (chosen && !p.name) { name.value = chosen.name; id.value = chosen.id; }
-      wrap.append(this.formRow(tr("来源"), source), this.formRow(tr("标识"), id), this.formRow(tr("名称"), name), this.formRow(tr("分类"), category), this.formRow(tr("描述"), description), this.formRow(tr("版本"), version));
+      const chosen = this.lanSources.skills
+        .concat(this.lanSources.extensions, this.lanSources.mcp)
+        .find((s) => p.source.endsWith(s.path));
+      if (chosen && !p.name) {
+        name.value = chosen.name;
+        id.value = chosen.id;
+      }
+      wrap.append(
+        this.formRow(tr("来源"), source),
+        this.formRow(tr("标识"), id),
+        this.formRow(tr("名称"), name),
+        this.formRow(tr("分类"), category),
+        this.formRow(tr("描述"), description),
+        this.formRow(tr("版本"), version),
+      );
     } else {
-      wrap.append(this.formRow(tr("zip 文件"), file), el("div", "settings-hint", tr("手工 zip 的发布者、昵称、主机名、时间以本机为准。")));
+      wrap.append(
+        this.formRow(tr("zip 文件"), file),
+        el("div", "settings-hint", tr("手工 zip 的发布者、昵称、主机名、时间以本机为准。")),
+      );
     }
     wrap.append(this.formRow(tr("装到"), scope));
     const submit = el("button", "btn primary", tr("发布")) as HTMLButtonElement;
     submit.disabled = ro || Boolean(this.lanBusy);
-    submit.onclick = () => { sync(); this.submitLanPublish(); };
+    submit.onclick = () => {
+      sync();
+      this.submitLanPublish();
+    };
     const foot = el("div", "settings-foot");
     foot.append(el("span", "spacer"), submit);
     wrap.append(foot);
@@ -581,10 +790,18 @@ export class ExtManager {
     const reqId = this.lanReqId();
     this.lanBusy = reqId;
     if (p.kind === "zip") {
-      if (!p.file) { this.host.flashSettings(tr("请先选一个 zip 文件。"), true); this.lanBusy = null; return; }
+      if (!p.file) {
+        this.host.flashSettings(tr("请先选一个 zip 文件。"), true);
+        this.lanBusy = null;
+        return;
+      }
       try {
-        const res = await fetch("/api/market/publish-zip", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: p.file });
-        const out = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+        const res = await fetch("/api/market/publish-zip", {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream" },
+          body: p.file,
+        });
+        const out = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
         this.lanBusy = null;
         this.host.flashSettings(out.ok ? tr("已保存") : String(out.error ?? tr("操作失败")), !out.ok);
         if (out.ok) this.lanPublish = null;
@@ -599,14 +816,28 @@ export class ExtManager {
     }
     const [label, ...rest] = p.source.split(":");
     const sourcePath = rest.join(":");
-    if (!sourcePath) { this.host.flashSettings(tr("请先选一个来源。"), true); this.lanBusy = null; return; }
-    const sk = label === tr("技能"), mcp = label === tr("MCP 服务");
+    if (!sourcePath) {
+      this.host.flashSettings(tr("请先选一个来源。"), true);
+      this.lanBusy = null;
+      return;
+    }
+    const sk = label === tr("技能"),
+      mcp = label === tr("MCP 服务");
     this.lanOp({
       type: "market.publish",
       input: {
-        item: { id: p.id || p.name, name: p.name, type: sk ? "skill" : mcp ? "mcp" : "extension", delivery: mcp ? "config-fragment" : "archive", category: p.category, description: p.description, version: p.version },
+        item: {
+          id: p.id || p.name,
+          name: p.name,
+          type: sk ? "skill" : mcp ? "mcp" : "extension",
+          delivery: mcp ? "config-fragment" : "archive",
+          category: p.category,
+          description: p.description,
+          version: p.version,
+        },
         source: { kind: sk ? "skill" : mcp ? "mcp" : "extension", path: sourcePath, name: p.name },
-        scope: p.scope, cwd: this.host.session?.cwd ?? null,
+        scope: p.scope,
+        cwd: this.host.session?.cwd ?? null,
       },
     });
   }
@@ -657,7 +888,11 @@ export class ExtManager {
     }
     this.extInvLoading = true;
     this.extCheckLoading = true;
-    this.host.send({ type: "ext.inventory", check: true, ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}) });
+    this.host.send({
+      type: "ext.inventory",
+      check: true,
+      ...(this.host.session?.cwd ? { cwd: this.host.session.cwd } : {}),
+    });
   }
 
   paintExtButton(): void {
@@ -705,7 +940,10 @@ export class ExtManager {
       tabs.append(b);
     }
     host.append(tabs);
-    if (this.host.me.public) host.append(el("div", "takeover warn", tr("通过公网访问：这里只能查看，安装 / 卸载 / 更新 / 启停请在本机或局域网操作。")));
+    if (this.host.me.public)
+      host.append(
+        el("div", "takeover warn", tr("通过公网访问：这里只能查看，安装 / 卸载 / 更新 / 启停请在本机或局域网操作。")),
+      );
     if (this.extDirty) {
       const bar = el("div", "takeover ext-reload");
       bar.append(el("span", "", tr("改动要「重新加载」后，正在运行的会话才看得到（新开的会话直接生效）。")));
@@ -726,7 +964,14 @@ export class ExtManager {
     }
     if (this.extVars.length) {
       host.append(
-        el("div", "takeover warn", tr("这个 MCP 服务要用到密钥，mcp.json 里只写了变量引用。请在系统环境变量里设置：{p1}，然后重启 bridge（或至少重新加载会话）。", { p1: this.extVars.join(tr("、")) })),
+        el(
+          "div",
+          "takeover warn",
+          tr(
+            "这个 MCP 服务要用到密钥，mcp.json 里只写了变量引用。请在系统环境变量里设置：{p1}，然后重启 bridge（或至少重新加载会话）。",
+            { p1: this.extVars.join(tr("、")) },
+          ),
+        ),
       );
     }
     if (this.extTab === "ext") this.paintPluginMarket(host);
@@ -747,7 +992,9 @@ export class ExtManager {
             : run.code === 0
               ? tr("{p1} 完成", { p1: run.op })
               : tr("{p1} 退出码 {p2}", { p1: run.op, p2: run.code ?? -1 });
-      host.append(el("div", `login-result${run.error || (run.code !== undefined && run.code !== 0) ? " bad" : ""}`, status));
+      host.append(
+        el("div", `login-result${run.error || (run.code !== undefined && run.code !== 0) ? " bad" : ""}`, status),
+      );
       const pre = el("pre", "cli-out", run.out || "");
       host.append(pre);
       queueMicrotask(() => (pre.scrollTop = pre.scrollHeight));
@@ -772,8 +1019,10 @@ export class ExtManager {
       // The very first read (no cache): say what is happening, not that the network is slow.
       hint.append(el("span", "act-spin"), el("span", "", tr("读取已安装的包和扩展…")));
     } else if (listing) hint.append(el("span", "act-spin"), el("span", "", tr("读取已安装的包和扩展…")));
-    else if (connecting) hint.append(el("span", "act-spin"), el("span", "", tr("后台连接 MCP 服务器中，连上一个更新一个状态…")));
-    else if (this.extCheckLoading && !(part === "plugins" && inv.packagesChecked)) hint.append(el("span", "act-spin"), el("span", "", tr("联网检查版本中…")));
+    else if (connecting)
+      hint.append(el("span", "act-spin"), el("span", "", tr("后台连接 MCP 服务器中，连上一个更新一个状态…")));
+    else if (this.extCheckLoading && !(part === "plugins" && inv.packagesChecked))
+      hint.append(el("span", "act-spin"), el("span", "", tr("联网检查版本中…")));
     else hint.textContent = tr("检查于 {p1}", { p1: fmtTime(inv.checkedAt) });
     top.append(hint, el("span", "mk-grow"));
     const updatable = !inv
@@ -781,16 +1030,25 @@ export class ExtManager {
       : part === "plugins"
         ? inv.packages.filter((p) => p.update).map((p) => ({ kind: "pkg" as const, p }))
         : inv.mcp.filter((m) => m.version.update).map((m) => ({ kind: "mcp" as const, m }));
-    const rowKey = (u: (typeof updatable)[number]) => (u.kind === "pkg" ? `pkg:${u.p.source}` : `mcp:${u.m.source}:${u.m.name}`);
+    const rowKey = (u: (typeof updatable)[number]) =>
+      u.kind === "pkg" ? `pkg:${u.p.source}` : `mcp:${u.m.source}:${u.m.name}`;
     if (updatable.length) {
-      const all = el("button", "mk-install primary", tr("全部更新（{p1}）", { p1: updatable.length })) as HTMLButtonElement;
+      const all = el(
+        "button",
+        "mk-install primary",
+        tr("全部更新（{p1}）", { p1: updatable.length }),
+      ) as HTMLButtonElement;
       all.type = "button";
       all.title = tr("一次全点下去：桥按资源排队跑，不会两个同时改同一个目录");
       all.disabled = ro || updatable.every((u) => this.host.opFor(rowKey(u)));
       all.onclick = () => {
         for (const u of updatable) {
           if (u.kind === "pkg") this.host.piCli({ op: "pkg.update", target: this.pkgRef(u.p) }, `pkg:${u.p.source}`);
-          else if (u.m.version.latest) this.extWrite({ type: "mcp.bump", file: u.m.source, name: u.m.name, version: u.m.version.latest }, `mcp:${u.m.source}:${u.m.name}`);
+          else if (u.m.version.latest)
+            this.extWrite(
+              { type: "mcp.bump", file: u.m.source, name: u.m.name, version: u.m.version.latest },
+              `mcp:${u.m.source}:${u.m.name}`,
+            );
         }
       };
       top.append(all);
@@ -825,16 +1083,22 @@ export class ExtManager {
 
     const mcp = section(tr("MCP 服务器"), inv.mcp.length);
     if (inv.mcpReady) {
-      if (inv.mcpError) mcp.append(el("div", "mk-note mk-note-bad", tr("pi mcp list 出错：{p1}", { p1: inv.mcpError })));
+      if (inv.mcpError)
+        mcp.append(el("div", "mk-note mk-note-bad", tr("pi mcp list 出错：{p1}", { p1: inv.mcpError })));
       // pi drops entries it cannot parse from `servers` and lists them here; silence made them vanish.
-      for (const bad of inv.mcpErrors ?? []) mcp.append(el("div", "mk-note", tr("pi 跳过了这个 MCP 条目：{p1}", { p1: bad })));
+      for (const bad of inv.mcpErrors ?? [])
+        mcp.append(el("div", "mk-note", tr("pi 跳过了这个 MCP 条目：{p1}", { p1: bad })));
       // The project's .pi/mcp.json only counts when pi trusts the project (D171).
       if (inv.mcpNote)
         mcp.append(
           el(
             "div",
             "mk-note",
-            /not trusted/i.test(inv.mcpNote) ? tr("项目未受信任：pi 不会读这里的 .pi/mcp.json，装在本项目的 MCP 不生效（在该项目里启动一次 pi 即可信任）。") : inv.mcpNote,
+            /not trusted/i.test(inv.mcpNote)
+              ? tr(
+                  "项目未受信任：pi 不会读这里的 .pi/mcp.json，装在本项目的 MCP 不生效（在该项目里启动一次 pi 即可信任）。",
+                )
+              : inv.mcpNote,
           ),
         );
     }
@@ -845,7 +1109,15 @@ export class ExtManager {
     const adapter = inv.mcpAdapter ?? [];
     if (adapter.length) {
       const list = section(tr("pi-mcp-adapter 的服务器"), adapter.length);
-      list.append(el("div", "mk-note", tr("这些写在 pi-mcp-adapter 自己的配置里，由那个扩展在会话里连接；pi mcp 管不到，这里只列出来。用 /mcp-adapter 管理。")));
+      list.append(
+        el(
+          "div",
+          "mk-note",
+          tr(
+            "这些写在 pi-mcp-adapter 自己的配置里，由那个扩展在会话里连接；pi mcp 管不到，这里只列出来。用 /mcp-adapter 管理。",
+          ),
+        ),
+      );
       for (const a of adapter) {
         const row = el("div", `ext-row${a.enabled ? "" : " off"}`);
         const main = el("div", "ext-row-main");
@@ -861,7 +1133,16 @@ export class ExtManager {
   }
 
   /** One row of the 已安装 lists: title + meta, a one-line sub, a state chip, and its buttons. */
-  private extRowShell(o: { on: boolean; off?: boolean; name: string; meta: string; sub: string; title?: string; state: string; tone?: "ok" | "warn" | "bad" | "busy" | "" }): { row: HTMLElement; acts: HTMLElement } {
+  private extRowShell(o: {
+    on: boolean;
+    off?: boolean;
+    name: string;
+    meta: string;
+    sub: string;
+    title?: string;
+    state: string;
+    tone?: "ok" | "warn" | "bad" | "busy" | "";
+  }): { row: HTMLElement; acts: HTMLElement } {
     const row = el("div", `ext-row${o.on ? " on" : ""}${o.off ? " off" : ""}`);
     const main = el("div", "ext-row-main");
     const title = el("div", "ext-row-title");
@@ -891,7 +1172,9 @@ export class ExtManager {
     // While the registries are being asked, an unchanged row is 「检查中」 — not 「最新」, which it
     // only knows after the answer comes back.
     const tag = p.disabled
-      ? tr("已停用") + (p.alsoEnabled ? (p.scope === "project" ? tr(" · 全局仍在加载") : tr(" · 项目里仍启用")) : "") + (p.update ? tr(" · 可更新到 {p1}", { p1: p.latest ?? "" }) : "")
+      ? tr("已停用") +
+        (p.alsoEnabled ? (p.scope === "project" ? tr(" · 全局仍在加载") : tr(" · 项目里仍启用")) : "") +
+        (p.update ? tr(" · 可更新到 {p1}", { p1: p.latest ?? "" }) : "")
       : p.update
         ? tr("可更新到 {p1}", { p1: p.latest ?? "" })
         : p.origin === "local"
@@ -903,12 +1186,20 @@ export class ExtManager {
               : checking
                 ? tr("检查中…")
                 : tr("最新");
-    const tone = p.update ? "warn" : p.disabled || p.origin === "local" || p.checkError || p.pinned ? "" : checking ? "busy" : "ok";
+    const tone = p.update
+      ? "warn"
+      : p.disabled || p.origin === "local" || p.checkError || p.pinned
+        ? ""
+        : checking
+          ? "busy"
+          : "ok";
     const { row, acts } = this.extRowShell({
       on: !p.disabled,
       off: p.disabled,
       name: p.name ?? p.source,
-      meta: [p.version ? `v${p.version}` : "", p.scope === "project" ? tr("项目") : tr("全局")].filter(Boolean).join(" · "),
+      meta: [p.version ? `v${p.version}` : "", p.scope === "project" ? tr("项目") : tr("全局")]
+        .filter(Boolean)
+        .join(" · "),
       sub: p.source,
       title: `${p.source}${p.path ? `\n${p.path}` : ""}`,
       state: tag,
@@ -934,7 +1225,8 @@ export class ExtManager {
     const rm = this.extBtn(armed ? tr("确认卸载？") : tr("卸载"), armed ? "danger" : "");
     rm.disabled = ro || Boolean(this.host.opFor(key));
     rm.onclick = () => {
-      if (this.extArmed(key)) this.host.piCli({ op: "pkg.remove", source: this.pkgRef(p), local: p.scope === "project" }, key);
+      if (this.extArmed(key))
+        this.host.piCli({ op: "pkg.remove", source: this.pkgRef(p), local: p.scope === "project" }, key);
       this.paintExtIfOpen();
     };
     acts.append(rm);
@@ -948,7 +1240,12 @@ export class ExtManager {
       on: x.enabled,
       off: !x.enabled,
       name: x.label,
-      meta: [x.scope === "builtin" ? tr("内置") : x.scope === "project" ? tr("项目") : tr("全局"), x.how === "listed" ? tr("settings 里列出") : x.how === "discovered" ? tr("extensions 目录") : ""].filter(Boolean).join(" · "),
+      meta: [
+        x.scope === "builtin" ? tr("内置") : x.scope === "project" ? tr("项目") : tr("全局"),
+        x.how === "listed" ? tr("settings 里列出") : x.how === "discovered" ? tr("extensions 目录") : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       sub: x.scope === "builtin" ? "" : x.id,
       title: x.id,
       state: x.enabled ? tr("启用") : tr("已停用"),
@@ -957,7 +1254,11 @@ export class ExtManager {
     const label = this.host.opLabel(key, x.enabled ? tr("停用中…") : tr("启用中…"));
     const t = this.extBtn(label ?? (x.enabled ? tr("停用") : tr("启用")));
     t.disabled = ro || Boolean(label);
-    t.onclick = () => this.extWrite({ type: "ext.toggle", id: x.id, scope: x.scope, how: x.how, enable: !x.enabled, ...(cwd ? { cwd } : {}) }, key);
+    t.onclick = () =>
+      this.extWrite(
+        { type: "ext.toggle", id: x.id, scope: x.scope, how: x.how, enable: !x.enabled, ...(cwd ? { cwd } : {}) },
+        key,
+      );
     acts.append(t);
     return row;
   }
@@ -981,7 +1282,13 @@ export class ExtManager {
       on: m.state === "connected",
       off: !m.enabled,
       name: m.name,
-      meta: [m.scope === "project" ? tr("项目") : m.scope === "global" ? tr("全局") : m.scope, v.version ? `v${v.version}` : v.identifier ? tr("始终用最新") : "", m.exposure ?? ""].filter(Boolean).join(" · "),
+      meta: [
+        m.scope === "project" ? tr("项目") : m.scope === "global" ? tr("全局") : m.scope,
+        v.version ? `v${v.version}` : v.identifier ? tr("始终用最新") : "",
+        m.exposure ?? "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       sub: m.transport ?? "",
       title: `${m.transport ?? ""}\n${m.source}`,
       state: v.update ? tr("可更新到 {p1} · {p2}", { p1: v.latest ?? "", p2: state }) : state,
@@ -1019,7 +1326,10 @@ export class ExtManager {
       if (m.error) extra.append(el("div", "ext-row-err", m.error.slice(0, 300)));
       if (m.tools.length) {
         const tools = el("details", "ext-tools");
-        tools.append(el("summary", "", tr("工具（{p1}）", { p1: m.tools.length })), el("div", "ext-row-sub wrap", m.tools.join(" · ")));
+        tools.append(
+          el("summary", "", tr("工具（{p1}）", { p1: m.tools.length })),
+          el("div", "ext-row-sub wrap", m.tools.join(" · ")),
+        );
         extra.append(tools);
       }
       row.append(extra);
@@ -1030,7 +1340,14 @@ export class ExtManager {
   /** 手动添加 MCP 服务器：市场里没有的、自己写命令或 URL 的。 */
   private paintMcpAdd(host: HTMLElement, ro: boolean): void {
     const box = el("div", "mk-adv-card");
-    box.append(el("div", "mk-adv-title", tr("手动添加 MCP 服务器")), el("div", "mk-adv-hint", tr("市场里没有的服务：填 URL（HTTP 服务器）或启动命令（stdio 服务器），写进 pi 的 mcp.json。")));
+    box.append(
+      el("div", "mk-adv-title", tr("手动添加 MCP 服务器")),
+      el(
+        "div",
+        "mk-adv-hint",
+        tr("市场里没有的服务：填 URL（HTTP 服务器）或启动命令（stdio 服务器），写进 pi 的 mcp.json。"),
+      ),
+    );
     const mName = el("input", "mk-input mono") as HTMLInputElement;
     mName.placeholder = tr("MCP 服务名，例如 github");
     const mUrl = el("input", "mk-input mono") as HTMLInputElement;
@@ -1048,7 +1365,17 @@ export class ExtManager {
         this.host.flashToast(tr("填服务名，再填 URL 或启动命令"), true, 2500);
         return;
       }
-      this.host.piCli({ op: "mcp.add", name, url: mUrl.value.trim() || undefined, command: parts[0], args: parts.slice(1), local: this.extScope === "project" }, `mcpadd:${name}`);
+      this.host.piCli(
+        {
+          op: "mcp.add",
+          name,
+          url: mUrl.value.trim() || undefined,
+          command: parts[0],
+          args: parts.slice(1),
+          local: this.extScope === "project",
+        },
+        `mcpadd:${name}`,
+      );
     };
     const grid = el("div", "ext-add-grid");
     grid.append(mName, mUrl, mCmd);
@@ -1063,7 +1390,12 @@ export class ExtManager {
     return /^(npm:|git:|https?:|ssh:)/.test(p.source) ? p.source : (p.path ?? p.source);
   }
 
-  private storeHeader(host: HTMLElement, store: { query: string; limit: number }, placeholder: string, run: () => void): void {
+  private storeHeader(
+    host: HTMLElement,
+    store: { query: string; limit: number },
+    placeholder: string,
+    run: () => void,
+  ): void {
     const bar = el("div", "info-compact");
     const q = el("input", "ns-input") as HTMLInputElement;
     q.placeholder = placeholder;
@@ -1130,7 +1462,9 @@ export class ExtManager {
     const store = this.extStore;
     // Painting never sends by itself; this is the same 「opened with nothing to show yet」 case.
     if (store.items === null && !store.error && !store.inflight) this.requestExtStore();
-    const installed = new Set((this.extInv?.packages ?? []).map((p) => p.name).filter((name): name is string => Boolean(name)));
+    const installed = new Set(
+      (this.extInv?.packages ?? []).map((p) => p.name).filter((name): name is string => Boolean(name)),
+    );
     const state: MarketViewState = {
       tab: this.marketTab,
       query: store.query,
@@ -1151,7 +1485,10 @@ export class ExtManager {
       updates: this.extUpdates,
       ops: [...this.host.cliOps.values()],
       recentHidden: this.marketRecentHidden,
-      moreRemote: !store.error && (((store.items?.length ?? 0) >= store.limit && store.limit < 1000) || (Boolean(store.inflight) && (store.items?.length ?? 0) > 0)),
+      moreRemote:
+        !store.error &&
+        (((store.items?.length ?? 0) >= store.limit && store.limit < 1000) ||
+          (Boolean(store.inflight) && (store.items?.length ?? 0) > 0)),
     };
     const actions: MarketActions = {
       onTab: (tab) => {
@@ -1196,7 +1533,10 @@ export class ExtManager {
         this.paintExtIfOpen();
       },
       onInstall: (pkg) => {
-        this.host.piCli({ op: "pkg.install", source: `npm:${pkg.name}`, local: this.extScope === "project" }, `install:${pkg.name}`);
+        this.host.piCli(
+          { op: "pkg.install", source: `npm:${pkg.name}`, local: this.extScope === "project" },
+          `install:${pkg.name}`,
+        );
       },
       onToggleFavorite: (name) => {
         if (this.marketFavorites.has(name)) this.marketFavorites.delete(name);
@@ -1279,7 +1619,10 @@ export class ExtManager {
   private paintMcpMarket(host: HTMLElement): void {
     const store = this.mcpStore;
     if (store.items === null && !store.error && !store.inflight) this.requestMcpStore();
-    const installedText = [...(this.extInv?.mcp ?? []).flatMap((m) => [m.version?.identifier ?? "", m.transport ?? ""]), ...(this.extInv?.mcpAdapter ?? []).map((a) => a.transport ?? "")]
+    const installedText = [
+      ...(this.extInv?.mcp ?? []).flatMap((m) => [m.version?.identifier ?? "", m.transport ?? ""]),
+      ...(this.extInv?.mcpAdapter ?? []).map((a) => a.transport ?? ""),
+    ]
       .filter(Boolean)
       .join("\n");
     const state: McpMarketState = {
@@ -1328,8 +1671,19 @@ export class ExtManager {
         this.paintExtIfOpen();
       },
       onOpenInstall: (item) => {
-        const first = Math.max(0, item.options.findIndex((o) => !o.unavailable));
-        this.mcpForm = { item: item.name, name: freeName(serverNameFor(item.name, item.title), this.extInv?.mcp ?? []), option: first, values: {}, exposure: "", description: "", local: this.extScope === "project" };
+        const first = Math.max(
+          0,
+          item.options.findIndex((o) => !o.unavailable),
+        );
+        this.mcpForm = {
+          item: item.name,
+          name: freeName(serverNameFor(item.name, item.title), this.extInv?.mcp ?? []),
+          option: first,
+          values: {},
+          exposure: "",
+          description: "",
+          local: this.extScope === "project",
+        };
         this.paintExtIfOpen();
       },
       renderInstallForm: (panel, item) => {
@@ -1393,7 +1747,13 @@ export class ExtManager {
     if (m.options.length > 1) {
       const pick = el("select", "ns-input") as HTMLSelectElement;
       m.options.forEach((o, i) => {
-        const opt = new Option(tr("{p1}{p2}", { p1: o.label, p2: o.unavailable ? tr("（{p1}）", { p1: o.unavailable.split("：")[0] }) : "" }), String(i));
+        const opt = new Option(
+          tr("{p1}{p2}", {
+            p1: o.label,
+            p2: o.unavailable ? tr("（{p1}）", { p1: o.unavailable.split("：")[0] }) : "",
+          }),
+          String(i),
+        );
         opt.disabled = Boolean(o.unavailable);
         pick.append(opt);
       });
@@ -1433,13 +1793,21 @@ export class ExtManager {
     for (const e of opt.env) field(`env:${e.name}`, e);
     for (const h of opt.headers) field(`header:${h.name}`, h);
     if (opt.kind === "remote") box.append(this.formRow(tr("地址"), el("code", "settings-hint", opt.url ?? "")));
-    else box.append(this.formRow(tr("包"), el("code", "settings-hint", `${opt.identifier}${opt.version ? ` ${opt.version}` : ""}`)));
+    else
+      box.append(
+        this.formRow(tr("包"), el("code", "settings-hint", `${opt.identifier}${opt.version ? ` ${opt.version}` : ""}`)),
+      );
     const adv = el("details", "ns-advanced");
     adv.append(el("summary", "", tr("高级")));
     const exp = el("select", "ns-input") as HTMLSelectElement;
     // D161: 「codemode」跟 pi 的 codemode.mode 撞名，这里其实是 MCP 的暴露方式；空值就是 pi 的默认
     // codemode（模型自己写脚本调），以前这条写成了 deferred，照它选会白降一档（D379）。
-    exp.append(new Option(tr("默认（codemode：模型自己写脚本调，也能用 searchTools 找）"), ""), new Option("deferred", "deferred"), new Option("direct", "direct"), new Option("hidden", "hidden"));
+    exp.append(
+      new Option(tr("默认（codemode：模型自己写脚本调，也能用 searchTools 找）"), ""),
+      new Option("deferred", "deferred"),
+      new Option("direct", "direct"),
+      new Option("hidden", "hidden"),
+    );
     exp.value = f.exposure;
     exp.onchange = () => (f.exposure = exp.value);
     const desc = el("input", "ns-input") as HTMLInputElement;
@@ -1456,7 +1824,12 @@ export class ExtManager {
       this.mcpForm = null;
       this.paintExtIfOpen();
     };
-    const go = el("button", "btn primary", this.host.opLabel(`mcpadd:${f.item}`, tr("安装中…")) ?? tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") })) as HTMLButtonElement;
+    const go = el(
+      "button",
+      "btn primary",
+      this.host.opLabel(`mcpadd:${f.item}`, tr("安装中…")) ??
+        tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") }),
+    ) as HTMLButtonElement;
     const idleLabel = tr("安装到{p1}", { p1: this.extScope === "project" ? tr("当前项目") : tr("全局") });
     const installed = this.extInv?.mcp ?? [];
     // D379: 名字是可编辑的，所以「这一装会不会替换掉谁」必须跟着输入重算；空名 / 非法字符点下去
@@ -1479,7 +1852,10 @@ export class ExtManager {
       nameHint.classList.toggle("warn", check.ok && Boolean(check.taken));
       nameHint.classList.toggle("bad", !check.ok);
       for (const h of secretHints) {
-        h.node.textContent = tr("密钥：mcp.json 里写成 ${{p1}}，请在系统环境变量里设置它。{p2}", { p1: secretVarName(f.name, h.field.name, h.isHeader), p2: h.field.description ? ` ${h.field.description}` : "" });
+        h.node.textContent = tr("密钥：mcp.json 里写成 ${{p1}}，请在系统环境变量里设置它。{p2}", {
+          p1: secretVarName(f.name, h.field.name, h.isHeader),
+          p2: h.field.description ? ` ${h.field.description}` : "",
+        });
       }
       go.disabled = Boolean(this.host.me.public) || Boolean(running) || Boolean(opt.unavailable) || !check.ok;
       go.textContent = running ?? (check.ok && check.taken ? tr("替换安装") : idleLabel);
@@ -1488,7 +1864,16 @@ export class ExtManager {
       syncName();
       if (!check.ok) return;
       this.host.piCli(
-        { type: "mcp.install", option: opt, name: f.name, overwrite: Boolean(check.taken), values: f.values, local: this.extScope === "project", exposure: f.exposure, description: f.description },
+        {
+          type: "mcp.install",
+          option: opt,
+          name: f.name,
+          overwrite: Boolean(check.taken),
+          values: f.values,
+          local: this.extScope === "project",
+          exposure: f.exposure,
+          description: f.description,
+        },
         `mcpadd:${f.item}`,
       );
     };
@@ -1528,12 +1913,24 @@ export class ExtManager {
         // A failed first search left `error` set; `paintMcpMarket` only re-asks when there is no error, so
         // keeping it would pin the page on 「没读出来」 forever and the index would never show up.
         this.mcpStore.error = undefined;
-        if (this.extTab === "mcp" && (this.host.sheetKind === "ext" || (this.host.sheetKind === "settings" && this.host.settingsTab === "ext"))) this.paintExtIfOpen();
+        if (
+          this.extTab === "mcp" &&
+          (this.host.sheetKind === "ext" || (this.host.sheetKind === "settings" && this.host.settingsTab === "ext"))
+        )
+          this.paintExtIfOpen();
         break;
       case "mcp.store":
         this.mcpStore.inflight = null;
         if (String(msg.query ?? "") !== this.mcpStore.query) break;
-        this.mcpStore = { ...this.mcpStore, items: Array.isArray(msg.items) ? msg.items : [], error: msg.error ? errText(msg) : msg.error, building: Boolean(msg.building), starsComplete: Boolean(msg.starsComplete), hasToken: Boolean(msg.hasToken), truncated: Boolean(msg.truncated) };
+        this.mcpStore = {
+          ...this.mcpStore,
+          items: Array.isArray(msg.items) ? msg.items : [],
+          error: msg.error ? errText(msg) : msg.error,
+          building: Boolean(msg.building),
+          starsComplete: Boolean(msg.starsComplete),
+          hasToken: Boolean(msg.hasToken),
+          truncated: Boolean(msg.truncated),
+        };
         this.paintExtIfOpen();
         break;
       case "ext.changed":
@@ -1550,7 +1947,10 @@ export class ExtManager {
         this.lanMarket = {
           items: Array.isArray(msg.items) ? (msg.items as LanMarketItem[]) : [],
           peers: Array.isArray(msg.peers) ? (msg.peers as LanMarketPeer[]) : [],
-          self: msg.self && typeof msg.self === "object" ? (msg.self as { nodeId: string; nickname: string; hostname: string }) : null,
+          self:
+            msg.self && typeof msg.self === "object"
+              ? (msg.self as { nodeId: string; nickname: string; hostname: string })
+              : null,
           generatedAt: Number(msg.generatedAt) || 0,
           truncated: Boolean(msg.truncated),
           error: msg.error ? String(msg.error) : undefined,

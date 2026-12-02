@@ -19,7 +19,8 @@ export class Reads {
   constructor(private readonly log: (msg: string) => void) {
     try {
       const raw = JSON.parse(fs.readFileSync(statePath("reads.json"), "utf8")) as unknown;
-      if (raw && typeof raw === "object" && !Array.isArray(raw)) this.map = raw as Record<string, Record<string, ReadMark>>;
+      if (raw && typeof raw === "object" && !Array.isArray(raw))
+        this.map = raw as Record<string, Record<string, ReadMark>>;
     } catch {
       this.map = {};
     }

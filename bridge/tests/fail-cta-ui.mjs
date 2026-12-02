@@ -173,7 +173,11 @@ try {
   await cta.waitFor({ state: "visible", timeout: 10000 });
   const a = await where();
   check("有失败时 pill 亮起来", Boolean(a), JSON.stringify(a && { parent: a.parent, inline: a.inline }));
-  check("上方没条时照旧浮着（absolute，挂在 .row 里）", a?.position === "absolute" && a?.inRow && !a?.inline, JSON.stringify(a?.position));
+  check(
+    "上方没条时照旧浮着（absolute，挂在 .row 里）",
+    a?.position === "absolute" && a?.inRow && !a?.inline,
+    JSON.stringify(a?.position),
+  );
   await shot("floating");
 
   // -- B. 让回终端 → 接管条出现，pill 必须并进那条 -------------------
@@ -185,20 +189,57 @@ try {
   const transcript = path.join(AGENT, "sessions", `${sessionId}.jsonl`);
   const stamp = new Date().toISOString();
   const lines = [
-    { type: "message", id: "disk-call", timestamp: stamp, message: { role: "assistant", content: [{ type: "text", text: "我看看那个目录" }, { type: "toolCall", id: "call-disk", name: "bash", arguments: { command: "cd /nope" } }] } },
-    { type: "message", id: "disk-result", timestamp: stamp, message: { role: "toolResult", toolCallId: "call-disk", isError: true, content: [{ type: "text", text: "bash: cd: /nope: No such file or directory" }] } },
+    {
+      type: "message",
+      id: "disk-call",
+      timestamp: stamp,
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "我看看那个目录" },
+          { type: "toolCall", id: "call-disk", name: "bash", arguments: { command: "cd /nope" } },
+        ],
+      },
+    },
+    {
+      type: "message",
+      id: "disk-result",
+      timestamp: stamp,
+      message: {
+        role: "toolResult",
+        toolCallId: "call-disk",
+        isError: true,
+        content: [{ type: "text", text: "bash: cd: /nope: No such file or directory" }],
+      },
+    },
   ];
   fs.appendFileSync(transcript, `\n${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
   await cta.waitFor({ state: "visible", timeout: 15000 });
   const b = await where();
-  check("pill 并进了接管条（不再是浮层）", b?.inline && b?.parent.includes("takeover"), JSON.stringify(b && { parent: b.parent, inline: b.inline }));
+  check(
+    "pill 并进了接管条（不再是浮层）",
+    b?.inline && b?.parent.includes("takeover"),
+    JSON.stringify(b && { parent: b.parent, inline: b.inline }),
+  );
   const claimBox = await rectOf(".takeover .claim-btn");
   const bBox = await rectOf(".fail-cta");
   check("和「接管会话」不重叠", (await overlap(bBox, claimBox)) === 0, `overlap=${await overlap(bBox, claimBox)}px²`);
-  check("在接管按钮左边（同一行）", bBox.right <= claimBox.left + 1, `${Math.round(bBox.right)} ≤ ${Math.round(claimBox.left)}`);
-  check("和接管按钮同高（并排，不是错行）", Math.abs(bBox.top - claimBox.top) < 6, `${Math.round(bBox.top)} vs ${Math.round(claimBox.top)}`);
+  check(
+    "在接管按钮左边（同一行）",
+    bBox.right <= claimBox.left + 1,
+    `${Math.round(bBox.right)} ≤ ${Math.round(claimBox.left)}`,
+  );
+  check(
+    "和接管按钮同高（并排，不是错行）",
+    Math.abs(bBox.top - claimBox.top) < 6,
+    `${Math.round(bBox.top)} vs ${Math.round(claimBox.top)}`,
+  );
   const bar = await rectOf(".takeover");
-  check("两只都在条里（没溢出那块底）", bBox.left >= bar.left && claimBox.right <= bar.right + 1, `pill ${Math.round(bBox.left)}–${Math.round(bBox.right)} / 按钮右 ${Math.round(claimBox.right)} / 条 ${Math.round(bar.left)}–${Math.round(bar.right)}`);
+  check(
+    "两只都在条里（没溢出那块底）",
+    bBox.left >= bar.left && claimBox.right <= bar.right + 1,
+    `pill ${Math.round(bBox.left)}–${Math.round(bBox.right)} / 按钮右 ${Math.round(claimBox.right)} / 条 ${Math.round(bar.left)}–${Math.round(bar.right)}`,
+  );
   await shot("takeover");
 
   // -- C. 窄屏：条允许换行，pill 落下去也不压按钮 ---------------------
@@ -231,7 +272,11 @@ try {
   await sleep(400); // 等开门动画落定（它带 translateY，量早了两条边都不是最终位）
   const menu = await rectOf(".fail-menu");
   const d = await rectOf(".fail-cta");
-  check("小卡在 pill 上方、离它 8px 左右", menu.bottom <= d.top + 1 && d.top - menu.bottom < 20, `${Math.round(d.top - menu.bottom)}px 空隙`);
+  check(
+    "小卡在 pill 上方、离它 8px 左右",
+    menu.bottom <= d.top + 1 && d.top - menu.bottom < 20,
+    `${Math.round(d.top - menu.bottom)}px 空隙`,
+  );
   check("小卡没跑出视口顶", menu.top > 0, `top=${Math.round(menu.top)}`);
   await shot("menu");
 
@@ -261,7 +306,9 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} ok${failed.length ? `, ${failed.length} FAIL` : ""}`);
+console.log(
+  `\n${results.length - failed.length}/${results.length} ok${failed.length ? `, ${failed.length} FAIL` : ""}`,
+);
 if (failed.length) {
   console.log(bridgeLog.slice(-2000));
   process.exit(1);

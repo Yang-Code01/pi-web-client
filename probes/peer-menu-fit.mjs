@@ -84,7 +84,9 @@ await a.post("/api/peer/thread", { peer: bId, draft: "" });
 const TOKEN = `落位${Date.now().toString(36)}`;
 check("B 先发一条（A 那条在他左侧）", (await b.post("/api/peer/send", { peer: aId, text: `探针 ${TOKEN} 对方` })).ok);
 for (let i = 0; i < 20; i++) {
-  const got = ((await a.get(`/api/peer/messages?peer=${bId}&limit=20`)).entries ?? []).filter((m) => (m.text ?? "").includes(TOKEN));
+  const got = ((await a.get(`/api/peer/messages?peer=${bId}&limit=20`)).entries ?? []).filter((m) =>
+    (m.text ?? "").includes(TOKEN),
+  );
   if (got.length) break;
   await sleep(300);
 }
@@ -103,7 +105,11 @@ await page.waitForSelector(`#list [data-id="${bId}"], #list .row`, { timeout: 20
 const row = (await page.$(`#list [data-id="${bId}"]`)) ?? (await page.$("#list .row"));
 await row.click();
 await page.waitForSelector(".stream .msg", { timeout: 15000 });
-await page.waitForFunction((t) => [...document.querySelectorAll(".stream .msg")].filter((m) => m.textContent.includes(t)).length >= 2, TOKEN, { timeout: 15000 });
+await page.waitForFunction(
+  (t) => [...document.querySelectorAll(".stream .msg")].filter((m) => m.textContent.includes(t)).length >= 2,
+  TOKEN,
+  { timeout: 15000 },
+);
 
 /** 菜单整块在视口里（左右各留 8px 边距可以，但一像素都不许出去）。 */
 async function menuBox() {
@@ -111,7 +117,17 @@ async function menuBox() {
     const m = document.querySelector("#layer .menu");
     if (!m) return null;
     const r = m.getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, hasStrip: Boolean(m.querySelector(".rstrip")) };
+    return {
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+      w: r.width,
+      h: r.height,
+      vw: innerWidth,
+      vh: innerHeight,
+      hasStrip: Boolean(m.querySelector(".rstrip")),
+    };
   });
 }
 async function expectInside(name) {
@@ -125,7 +141,11 @@ async function expectInside(name) {
   if (box.top < 7.5) over.push(`上 ${box.top.toFixed(1)}`);
   if (box.right > box.vw - 7.5) over.push(`右 ${(box.right - box.vw).toFixed(1)}px 出界`);
   if (box.bottom > box.vh - 7.5) over.push(`下 ${(box.bottom - box.vh).toFixed(1)}px 出界`);
-  check(name, over.length === 0, `菜单 ${box.w}x${box.h} @ ${box.left.toFixed(0)},${box.top.toFixed(0)} 视口 ${box.vw}x${box.vh}${over.length ? "  ← " + over.join(" + ") : ""}`);
+  check(
+    name,
+    over.length === 0,
+    `菜单 ${box.w}x${box.h} @ ${box.left.toFixed(0)},${box.top.toFixed(0)} 视口 ${box.vw}x${box.vh}${over.length ? "  ← " + over.join(" + ") : ""}`,
+  );
   return box;
 }
 
@@ -139,10 +159,9 @@ check("这条菜单确实带 rstrip（否则测的不是那条路）", Boolean(b
 await page.screenshot({ path: path.join(OUT, "right-edge-menu.png") });
 await page.keyboard.press("Escape");
 
-// ---- 2. 微笑按钮：菜单只有一排 emoji，也不能出界
-await mineRow.hover();
-await mineRow.locator(".msg-quick").click();
-await expectInside("微笑按钮：快捷回应菜单整块在窗口里");
+// ---- 2. 「⋯」按钮：从气泡右上角那颗弹出，菜单同样不能出界（D499 之后它带整张菜单 + emoji 排）
+await mineRow.locator(".msg-more").click();
+await expectInside("「⋯」按钮：菜单整块在窗口里");
 await page.keyboard.press("Escape");
 
 // ---- 3. 窗口缩到 720x420：菜单比可用的竖直空间还高时不硬塞，翻到上面压边距封顶
@@ -155,7 +174,9 @@ await page.evaluate(() => {
 await sleep(200);
 // 滚到最底，最后一条就贴着窗口底：右键它 = 竖向最坏的那个位置。
 const lastBox = await page.locator(".stream .msg").last().boundingBox();
-await page.mouse.click(Math.min(lastBox.x + lastBox.width - 6, 718), Math.min(lastBox.y + lastBox.height - 6, 418), { button: "right" });
+await page.mouse.click(Math.min(lastBox.x + lastBox.width - 6, 718), Math.min(lastBox.y + lastBox.height - 6, 418), {
+  button: "right",
+});
 const box3 = await expectInside("矮窗口贴底右键：菜单整块在窗口里（该翻上去就翻上去）");
 await page.screenshot({ path: path.join(OUT, "short-window-menu.png") });
 await page.keyboard.press("Escape");

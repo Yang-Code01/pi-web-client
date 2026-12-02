@@ -72,23 +72,121 @@ const SPECIAL_FORMATS: { label: string; nf: string }[] = [
 
 /** 主题色 + 标准色（WPS 的取色盘就这两排，够日常用了）。 */
 const THEME_COLORS = [
-  "#FFFFFF", "#000000", "#E7E6E6", "#44546A", "#4472C4", "#ED7D31",
-  "#A5A5A5", "#FFC000", "#5B9BD5", "#70AD47", "#264478", "#9E480E",
+  "#FFFFFF",
+  "#000000",
+  "#E7E6E6",
+  "#44546A",
+  "#4472C4",
+  "#ED7D31",
+  "#A5A5A5",
+  "#FFC000",
+  "#5B9BD5",
+  "#70AD47",
+  "#264478",
+  "#9E480E",
 ];
 const STANDARD_COLORS = [
-  "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050",
-  "#00B0F0", "#0070C0", "#002060", "#7030A0", "#FF99CC", "#A6A6A6",
+  "#C00000",
+  "#FF0000",
+  "#FFC000",
+  "#FFFF00",
+  "#92D050",
+  "#00B050",
+  "#00B0F0",
+  "#0070C0",
+  "#002060",
+  "#7030A0",
+  "#FF99CC",
+  "#A6A6A6",
 ];
 
 /** 公式页签的「函数库」：按类目列常用函数，点一条就把 `=函数(` 写进公式栏。 */
 const FUNCTION_LIBRARY: { label: string; fns: string[] }[] = [
   { label: "财务", fns: ["PMT", "FV", "PV", "NPER", "RATE", "IPMT", "PPMT", "NPV", "IRR", "SLN", "DB"] },
   { label: "逻辑", fns: ["IF", "IFS", "IFERROR", "AND", "OR", "NOT", "XOR", "SWITCH", "TRUE", "FALSE"] },
-  { label: "文本", fns: ["CONCAT", "TEXTJOIN", "LEFT", "RIGHT", "MID", "LEN", "TRIM", "TEXT", "VALUE", "SUBSTITUTE", "SEARCH", "REPLACE", "UPPER", "LOWER", "PROPER"] },
-  { label: "日期和时间", fns: ["TODAY", "NOW", "DATE", "EDATE", "EOMONTH", "DATEDIF", "YEAR", "MONTH", "DAY", "HOUR", "WEEKDAY", "WEEKNUM", "NETWORKDAYS"] },
-  { label: "查找与引用", fns: ["VLOOKUP", "HLOOKUP", "XLOOKUP", "LOOKUP", "INDEX", "MATCH", "CHOOSE", "ROW", "COLUMN", "ROWS", "COLUMNS"] },
-  { label: "数学与三角", fns: ["SUM", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "INT", "MOD", "POWER", "SQRT", "CEILING", "FLOOR", "MROUND", "TRUNC", "SUMPRODUCT", "SUBTOTAL"] },
-  { label: "统计", fns: ["COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS", "AVERAGE", "AVERAGEIF", "MEDIAN", "MAX", "MIN", "LARGE", "SMALL", "STDEV", "RANK", "PERCENTILE"] },
+  {
+    label: "文本",
+    fns: [
+      "CONCAT",
+      "TEXTJOIN",
+      "LEFT",
+      "RIGHT",
+      "MID",
+      "LEN",
+      "TRIM",
+      "TEXT",
+      "VALUE",
+      "SUBSTITUTE",
+      "SEARCH",
+      "REPLACE",
+      "UPPER",
+      "LOWER",
+      "PROPER",
+    ],
+  },
+  {
+    label: "日期和时间",
+    fns: [
+      "TODAY",
+      "NOW",
+      "DATE",
+      "EDATE",
+      "EOMONTH",
+      "DATEDIF",
+      "YEAR",
+      "MONTH",
+      "DAY",
+      "HOUR",
+      "WEEKDAY",
+      "WEEKNUM",
+      "NETWORKDAYS",
+    ],
+  },
+  {
+    label: "查找与引用",
+    fns: ["VLOOKUP", "HLOOKUP", "XLOOKUP", "LOOKUP", "INDEX", "MATCH", "CHOOSE", "ROW", "COLUMN", "ROWS", "COLUMNS"],
+  },
+  {
+    label: "数学与三角",
+    fns: [
+      "SUM",
+      "ROUND",
+      "ROUNDUP",
+      "ROUNDDOWN",
+      "ABS",
+      "INT",
+      "MOD",
+      "POWER",
+      "SQRT",
+      "CEILING",
+      "FLOOR",
+      "MROUND",
+      "TRUNC",
+      "SUMPRODUCT",
+      "SUBTOTAL",
+    ],
+  },
+  {
+    label: "统计",
+    fns: [
+      "COUNT",
+      "COUNTA",
+      "COUNTIF",
+      "COUNTIFS",
+      "SUMIF",
+      "SUMIFS",
+      "AVERAGE",
+      "AVERAGEIF",
+      "MEDIAN",
+      "MAX",
+      "MIN",
+      "LARGE",
+      "SMALL",
+      "STDEV",
+      "RANK",
+      "PERCENTILE",
+    ],
+  },
 ];
 
 export class Ribbon {
@@ -236,10 +334,15 @@ export class Ribbon {
   /** 一排按钮后面挂一个 ▾，点开是弹出的菜单（WPS 的「拆开的下拉」就是这个形状）。 */
   private dropdown(label: string, title: string, cls: string, build: () => MenuEntry[][]): HTMLElement {
     const box = el("span", "sd-rb-dd");
-    const main = this.btn(label, title, () => {
-      const menu = this.openMenu(box, build());
-      void menu;
-    }, cls);
+    const main = this.btn(
+      label,
+      title,
+      () => {
+        const menu = this.openMenu(box, build());
+        void menu;
+      },
+      cls,
+    );
     const caret = el("button", "sd-rb-caret-b", "▾");
     caret.type = "button";
     caret.title = title;
@@ -338,9 +441,7 @@ export class Ribbon {
     ];
 
     const fontColors = (): MenuEntry[][] => [
-      [
-        { label: "自动", swatch: "#000000", run: () => g.applyStyleToSelection({ fc: "#000000" }) },
-      ],
+      [{ label: "自动", swatch: "#000000", run: () => g.applyStyleToSelection({ fc: "#000000" }) }],
       THEME_COLORS.map((c) => ({ swatch: c, label: c, run: () => g.applyStyleToSelection({ fc: c }) })),
       STANDARD_COLORS.map((c) => ({ swatch: c, label: c, run: () => g.applyStyleToSelection({ fc: c }) })),
     ];
@@ -360,7 +461,10 @@ export class Ribbon {
           { label: "所有框线", run: () => g.applyStyleToSelection({ bd: all }) },
           { label: "外侧框线", run: () => g.applyStyleToSelection({ bd: all }) },
           { label: "双底框线", run: () => g.applyStyleToSelection({ bd: { b: "double" } }) },
-          { label: "粗外框线", run: () => g.applyStyleToSelection({ bd: { t: "medium", r: "medium", b: "medium", l: "medium" } }) },
+          {
+            label: "粗外框线",
+            run: () => g.applyStyleToSelection({ bd: { t: "medium", r: "medium", b: "medium", l: "medium" } }),
+          },
         ],
         [{ label: "无边框", run: () => g.applyStyleToSelection({ bd: none }) }],
       ];
@@ -376,7 +480,10 @@ export class Ribbon {
         label: f.label,
         run: () => this.setNumberFormat(f.nf),
       })),
-      [{ label: "增加小数位", run: () => this.stepDecimals(1) }, { label: "减少小数位", run: () => this.stepDecimals(-1) }],
+      [
+        { label: "增加小数位", run: () => this.stepDecimals(1) },
+        { label: "减少小数位", run: () => this.stepDecimals(-1) },
+      ],
     ];
 
     const mergeMenu = (): MenuEntry[][] => [
@@ -411,9 +518,28 @@ export class Ribbon {
     const clearMenu = (): MenuEntry[][] => [
       [
         { label: "清除内容", run: () => g.clearSelectionForRibbon() },
-        { label: "清除格式", run: () => g.applyStyleToSelection({ b: false, i: false, u: false, bg: null, bd: { t: "none", r: "none", b: "none", l: "none" }, nf: 0 }) },
+        {
+          label: "清除格式",
+          run: () =>
+            g.applyStyleToSelection({
+              b: false,
+              i: false,
+              u: false,
+              bg: null,
+              bd: { t: "none", r: "none", b: "none", l: "none" },
+              nf: 0,
+            }),
+        },
       ],
-      [{ label: "全部清除", run: () => { g.clearSelectionForRibbon(); g.applyStyleToSelection({ b: false, i: false, u: false, bg: null, nf: 0 }); } }],
+      [
+        {
+          label: "全部清除",
+          run: () => {
+            g.clearSelectionForRibbon();
+            g.applyStyleToSelection({ b: false, i: false, u: false, bg: null, nf: 0 });
+          },
+        },
+      ],
       [
         {
           label: "清除条件格式",
@@ -449,7 +575,10 @@ export class Ribbon {
           },
         },
       ],
-      [{ label: "筛选", run: () => this.filterFn?.(g.cursor.c, g.selectionText) }, { label: "清除筛选", run: () => this.filterFn?.(null, null) }],
+      [
+        { label: "筛选", run: () => this.filterFn?.(g.cursor.c, g.selectionText) },
+        { label: "清除筛选", run: () => this.filterFn?.(null, null) },
+      ],
     ];
 
     pane.append(
@@ -468,22 +597,84 @@ export class Ribbon {
         this.selectSize(),
         this.btn("A−", "字号小一号", () => this.stepFont(-1)),
         this.btn("A+", "字号大一号", () => this.stepFont(1)),
-        this.toggle("B", "加粗", () => g.applyStyleToSelection({ b: !g.activeStyle?.f?.b }), () => !!g.activeStyle?.f?.b),
-        this.toggle("I", "斜体", () => g.applyStyleToSelection({ i: !g.activeStyle?.f?.i }), () => !!g.activeStyle?.f?.i),
-        this.toggle("U", "下划线", () => g.applyStyleToSelection({ u: !g.activeStyle?.f?.u }), () => !!g.activeStyle?.f?.u),
-        this.colorButton("A", "字色：红 / 黑 切换", "sd-rb-fc", () => g.applyStyleToSelection({ fc: g.activeStyle?.f?.c === "#C00000" ? "#000000" : "#C00000" }), fontColors),
-        this.colorButton("▨", "填充：黄 / 无 切换", "sd-rb-bg", () => g.applyStyleToSelection({ bg: g.activeStyle?.bg === "#FFF2CC" ? null : "#FFF2CC" }), fillColors),
+        this.toggle(
+          "B",
+          "加粗",
+          () => g.applyStyleToSelection({ b: !g.activeStyle?.f?.b }),
+          () => !!g.activeStyle?.f?.b,
+        ),
+        this.toggle(
+          "I",
+          "斜体",
+          () => g.applyStyleToSelection({ i: !g.activeStyle?.f?.i }),
+          () => !!g.activeStyle?.f?.i,
+        ),
+        this.toggle(
+          "U",
+          "下划线",
+          () => g.applyStyleToSelection({ u: !g.activeStyle?.f?.u }),
+          () => !!g.activeStyle?.f?.u,
+        ),
+        this.colorButton(
+          "A",
+          "字色：红 / 黑 切换",
+          "sd-rb-fc",
+          () => g.applyStyleToSelection({ fc: g.activeStyle?.f?.c === "#C00000" ? "#000000" : "#C00000" }),
+          fontColors,
+        ),
+        this.colorButton(
+          "▨",
+          "填充：黄 / 无 切换",
+          "sd-rb-bg",
+          () => g.applyStyleToSelection({ bg: g.activeStyle?.bg === "#FFF2CC" ? null : "#FFF2CC" }),
+          fillColors,
+        ),
         this.borderButton(borderMenu),
       ]),
       this.sep(),
       this.grp("对齐", [
-        this.toggle("左", "左对齐", () => g.applyStyleToSelection({ h: "l" }), () => g.activeStyle?.h === "l"),
-        this.toggle("中", "居中", () => g.applyStyleToSelection({ h: "c" }), () => g.activeStyle?.h === "c"),
-        this.toggle("右", "右对齐", () => g.applyStyleToSelection({ h: "r" }), () => g.activeStyle?.h === "r"),
-        this.toggle("上", "顶端对齐", () => g.applyStyleToSelection({ v: "t" }), () => g.activeStyle?.v === "t"),
-        this.toggle("↕", "垂直居中", () => g.applyStyleToSelection({ v: "m" }), () => g.activeStyle?.v === "m"),
-        this.toggle("下", "底端对齐", () => g.applyStyleToSelection({ v: "b" }), () => g.activeStyle?.v === "b"),
-        this.toggle("换行", "自动换行", () => g.applyStyleToSelection({ w: !g.activeStyle?.w }), () => !!g.activeStyle?.w),
+        this.toggle(
+          "左",
+          "左对齐",
+          () => g.applyStyleToSelection({ h: "l" }),
+          () => g.activeStyle?.h === "l",
+        ),
+        this.toggle(
+          "中",
+          "居中",
+          () => g.applyStyleToSelection({ h: "c" }),
+          () => g.activeStyle?.h === "c",
+        ),
+        this.toggle(
+          "右",
+          "右对齐",
+          () => g.applyStyleToSelection({ h: "r" }),
+          () => g.activeStyle?.h === "r",
+        ),
+        this.toggle(
+          "上",
+          "顶端对齐",
+          () => g.applyStyleToSelection({ v: "t" }),
+          () => g.activeStyle?.v === "t",
+        ),
+        this.toggle(
+          "↕",
+          "垂直居中",
+          () => g.applyStyleToSelection({ v: "m" }),
+          () => g.activeStyle?.v === "m",
+        ),
+        this.toggle(
+          "下",
+          "底端对齐",
+          () => g.applyStyleToSelection({ v: "b" }),
+          () => g.activeStyle?.v === "b",
+        ),
+        this.toggle(
+          "换行",
+          "自动换行",
+          () => g.applyStyleToSelection({ w: !g.activeStyle?.w }),
+          () => !!g.activeStyle?.w,
+        ),
         this.mergeButton(mergeMenu, opts),
       ]),
       this.sep(),
@@ -552,7 +743,13 @@ export class Ribbon {
    * 颜色按钮：主按钮沿用原来那颗「一按就切换」（黄底 / 红字），右侧箭头打开 WPS 那种色板。
    * 保留旧按钮的 title 是有意的——探针和用户的肌肉记忆都按它找。
    */
-  private colorButton(label: string, title: string, cls: string, quick: () => void, build: () => MenuEntry[][]): HTMLElement {
+  private colorButton(
+    label: string,
+    title: string,
+    cls: string,
+    quick: () => void,
+    build: () => MenuEntry[][],
+  ): HTMLElement {
     const box = el("span", "sd-rb-dd");
     const main = this.btn(label, title, quick, cls);
     const caret = el("button", "sd-rb-caret-b", "▾");
@@ -568,7 +765,20 @@ export class Ribbon {
   private setNumberFormat(nf: number | string): void {
     if (typeof nf === "string") this.lastCode = nf;
     else {
-      const known: Record<number, string> = { 0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 14: "m/d/yy", 20: "h:mm", 49: "@" };
+      const known: Record<number, string> = {
+        0: "General",
+        1: "0",
+        2: "0.00",
+        3: "#,##0",
+        4: "#,##0.00",
+        9: "0%",
+        10: "0.00%",
+        11: "0.00E+00",
+        12: "# ?/?",
+        14: "m/d/yy",
+        20: "h:mm",
+        49: "@",
+      };
       this.lastCode = known[nf] ?? "0.00";
     }
     this.grid.applyStyleToSelection({ nf });
@@ -578,9 +788,14 @@ export class Ribbon {
   private borderButton(build: () => MenuEntry[][]): HTMLElement {
     const g = this.grid;
     const box = el("span", "sd-rb-dd");
-    const main = this.btn("田", "给选区加细边框（四周 + 网格）", () => {
-      g.applyStyleToSelection({ bd: { t: "thin", r: "thin", b: "thin", l: "thin" } });
-    }, "sd-rb-bd");
+    const main = this.btn(
+      "田",
+      "给选区加细边框（四周 + 网格）",
+      () => {
+        g.applyStyleToSelection({ bd: { t: "thin", r: "thin", b: "thin", l: "thin" } });
+      },
+      "sd-rb-bd",
+    );
     const caret = el("button", "sd-rb-caret-b", "▾");
     caret.type = "button";
     caret.title = "边框";
@@ -592,13 +807,18 @@ export class Ribbon {
 
   /** 格式刷：按一下记住当前格的样子，下一次选区别处就刷上去。 */
   private painterBtn(): HTMLButtonElement {
-    const node = this.btn("刷", "格式刷：先选一格有样子的，再选目标区域", () => {
-      const style = this.grid.activeStyle;
-      const patch = patchOf(style);
-      if (!patch) return;
-      if (this.painter) this.painter = null;
-      else this.painter = { patch, from: this.grid.selectionRef };
-    }, "sd-rb-painter");
+    const node = this.btn(
+      "刷",
+      "格式刷：先选一格有样子的，再选目标区域",
+      () => {
+        const style = this.grid.activeStyle;
+        const patch = patchOf(style);
+        if (!patch) return;
+        if (this.painter) this.painter = null;
+        else this.painter = { patch, from: this.grid.selectionRef };
+      },
+      "sd-rb-painter",
+    );
     this.items.push({ node, state: () => !!this.painter });
     return node;
   }
@@ -626,11 +846,13 @@ export class Ribbon {
       const used = (this.grid.meta.styles ?? []).map((s) => s.f?.n).filter((x): x is string => !!x);
       const common = ["Calibri", "Arial", "Times New Roman", "宋体", "微软雅黑", "等线", "黑体", "楷体"];
       const names = [...new Set([current(), ...used, ...common])];
-      box.replaceChildren(...names.map((n) => {
-        const opt = el("option", "", n);
-        opt.value = n;
-        return opt;
-      }));
+      box.replaceChildren(
+        ...names.map((n) => {
+          const opt = el("option", "", n);
+          opt.value = n;
+          return opt;
+        }),
+      );
     };
     fill();
     this.items.push({
@@ -657,11 +879,13 @@ export class Ribbon {
         const v = current();
         const all = [...new Set([...sizes.map(String), v])].sort((a, b) => Number(a) - Number(b));
         if (box.options.length !== all.length) {
-          box.replaceChildren(...all.map((n) => {
-            const opt = el("option", "", n);
-            opt.value = n;
-            return opt;
-          }));
+          box.replaceChildren(
+            ...all.map((n) => {
+              const opt = el("option", "", n);
+              opt.value = n;
+              return opt;
+            }),
+          );
         }
         if (box.value !== v) box.value = v;
       },
@@ -726,13 +950,28 @@ export class Ribbon {
     const g = this.grid;
     pane.append(
       this.grp("显示", [
-        this.toggle("网格线", "显示/隐藏网格线", () => g.setGrid(!g.gridShown), () => g.gridShown),
-        this.toggle("公式", "显示公式而不是结果", () => g.setShowFormulas(!g.formulasShown), () => g.formulasShown),
+        this.toggle(
+          "网格线",
+          "显示/隐藏网格线",
+          () => g.setGrid(!g.gridShown),
+          () => g.gridShown,
+        ),
+        this.toggle(
+          "公式",
+          "显示公式而不是结果",
+          () => g.setShowFormulas(!g.formulasShown),
+          () => g.formulasShown,
+        ),
       ]),
       this.sep(),
       this.grp("打印", [
         this.pageOpts
-          ? this.toggle("纸张视图", "显示/隐藏 LibreOffice 排出的纸面", () => this.pageOpts?.toggle(), () => this.pageOpts?.on() ?? false)
+          ? this.toggle(
+              "纸张视图",
+              "显示/隐藏 LibreOffice 排出的纸面",
+              () => this.pageOpts?.toggle(),
+              () => this.pageOpts?.on() ?? false,
+            )
           : this.disabled("纸张视图", "这份文件没有排版后的纸面"),
       ]),
       this.sep(),
@@ -767,10 +1006,21 @@ export class Ribbon {
     pane.append(
       this.grp("函数库", libs),
       this.sep(),
-      this.grp("自动求和", [fn("SUM", "自动求和"), fn("AVERAGE", "平均值"), fn("COUNT", "计数"), fn("MAX", "最大值"), fn("MIN", "最小值")]),
+      this.grp("自动求和", [
+        fn("SUM", "自动求和"),
+        fn("AVERAGE", "平均值"),
+        fn("COUNT", "计数"),
+        fn("MAX", "最大值"),
+        fn("MIN", "最小值"),
+      ]),
       this.sep(),
       this.grp("显示", [
-        this.toggle("显示公式", "格子里显示 =公式 原文", () => g.setShowFormulas(!g.formulasShown), () => g.formulasShown),
+        this.toggle(
+          "显示公式",
+          "格子里显示 =公式 原文",
+          () => g.setShowFormulas(!g.formulasShown),
+          () => g.formulasShown,
+        ),
         this.btn("查找", "找公式或文字", opts.find),
       ]),
     );
@@ -823,8 +1073,18 @@ export class Ribbon {
     const g = this.grid;
     pane.append(
       this.grp("显示", [
-        this.toggle("网格线", "显示/隐藏网格线", () => g.setGrid(!g.gridShown), () => g.gridShown),
-        this.toggle("显示公式", "格子里显示公式原文", () => g.setShowFormulas(!g.formulasShown), () => g.formulasShown),
+        this.toggle(
+          "网格线",
+          "显示/隐藏网格线",
+          () => g.setGrid(!g.gridShown),
+          () => g.gridShown,
+        ),
+        this.toggle(
+          "显示公式",
+          "格子里显示公式原文",
+          () => g.setShowFormulas(!g.formulasShown),
+          () => g.formulasShown,
+        ),
       ]),
       this.sep(),
       this.grp("窗口", [

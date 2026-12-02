@@ -8,7 +8,9 @@
  *    解原生命令输出，node 吐的是 UTF-8，于是「已启动」变成「宸插惎鍔紝」）。
  */
 import { spawnSync } from "node:child_process";
-import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { psQuote, windowHostOf, windowScript } from "../../scripts/hotdeploy-window.mjs";
 if (process.platform !== "win32") {
   console.log("hotdeploy-window-e2e: skip（非 Windows）");
@@ -17,22 +19,51 @@ if (process.platform !== "win32") {
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "hdwin-"));
 fs.mkdirSync(path.join(root, "bridge", "dist"), { recursive: true });
 const pidLog = path.join(root, "pids.txt");
-fs.writeFileSync(path.join(root, "bridge", "dist", "index.js"),
-  `require("fs").appendFileSync(${JSON.stringify(pidLog)}, process.pid + "," + process.ppid + require("os").EOL); setInterval(() => {}, 1e6);`);
-const relaunch = path.join(root, "relaunch-7999"); const script = path.join(root, "bridge-window-7999.ps1");
-fs.writeFileSync(script, windowScript({ repo: root, port: 7999, node: process.execPath, live: path.join(root, "live.log"), relaunch }));
+fs.writeFileSync(
+  path.join(root, "bridge", "dist", "index.js"),
+  `require("fs").appendFileSync(${JSON.stringify(pidLog)}, process.pid + "," + process.ppid + require("os").EOL); setInterval(() => {}, 1e6);`,
+);
+const relaunch = path.join(root, "relaunch-7999");
+const script = path.join(root, "bridge-window-7999.ps1");
+fs.writeFileSync(
+  script,
+  windowScript({ repo: root, port: 7999, node: process.execPath, live: path.join(root, "live.log"), relaunch }),
+);
 const ps = (c) => spawnSync("powershell", ["-NoProfile", "-Command", c], { encoding: "utf8", windowsHide: true });
 const alive = (p) => ps(`if (Get-Process -Id ${p} -EA SilentlyContinue) {'y'}`).stdout.trim() === "y";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const rows = () => (fs.existsSync(pidLog) ? fs.readFileSync(pidLog, "utf8").trim().split("\n").filter(Boolean).map((l) => l.split(",").map(Number)) : []);
-async function waitRows(n) { for (let i = 0; i < 80 && rows().length < n; i++) await sleep(200); return rows(); }
-ps(`Start-Process powershell -WindowStyle Minimized -ArgumentList ${psQuote(`-NoProfile -ExecutionPolicy Bypass -File "${script}"`)}`);
-let r = await waitRows(1); if (!r.length) { console.log("RED: 第一次没起来"); process.exit(1); }
+const rows = () =>
+  fs.existsSync(pidLog)
+    ? fs
+        .readFileSync(pidLog, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.split(",").map(Number))
+    : [];
+async function waitRows(n) {
+  for (let i = 0; i < 80 && rows().length < n; i++) await sleep(200);
+  return rows();
+}
+ps(
+  `Start-Process powershell -WindowStyle Minimized -ArgumentList ${psQuote(`-NoProfile -ExecutionPolicy Bypass -File "${script}"`)}`,
+);
+let r = await waitRows(1);
+if (!r.length) {
+  console.log("RED: 第一次没起来");
+  process.exit(1);
+}
 const [p1, host] = r[0];
-const found = windowHostOf(p1, 7999), other = windowHostOf(p1, 7998);
-console.log(found === host && other === null ? `GREEN: windowHostOf 认出窗口 ${host}` : `RED: windowHostOf ${found}/${other} ≠ ${host}`);
+const found = windowHostOf(p1, 7999),
+  other = windowHostOf(p1, 7998);
+console.log(
+  found === host && other === null
+    ? `GREEN: windowHostOf 认出窗口 ${host}`
+    : `RED: windowHostOf ${found}/${other} ≠ ${host}`,
+);
 if (found !== host || other !== null) process.exitCode = 1;
-fs.writeFileSync(relaunch, "x"); spawnSync("taskkill", ["/PID", String(p1), "/F"], { windowsHide: true });
+fs.writeFileSync(relaunch, "x");
+spawnSync("taskkill", ["/PID", String(p1), "/F"], { windowsHide: true });
 r = await waitRows(2);
 const ok1 = r.length === 2 && r[1][1] === host && !fs.existsSync(relaunch);
 console.log(ok1 ? `GREEN: 同一窗口 ${host} 重起 ${p1} → ${r[1][0]}` : `RED: 没在同一窗口重起 ${JSON.stringify(r)}`);
@@ -48,12 +79,25 @@ fs.rmSync(root, { recursive: true, force: true });
 const zhRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hdzh-"));
 const zhLive = path.join(zhRoot, "live.log");
 fs.mkdirSync(path.join(zhRoot, "bridge", "dist"), { recursive: true });
-fs.writeFileSync(path.join(zhRoot, "bridge", "dist", "index.js"),
+fs.writeFileSync(
+  path.join(zhRoot, "bridge", "dist", "index.js"),
   `console.log(${JSON.stringify("中文测试 已启动 http://127.0.0.1:7998")});` +
-  ` console.error(${JSON.stringify("银锭拷：系统告警")});`);
+    ` console.error(${JSON.stringify("银锭拷：系统告警")});`,
+);
 const zhScript = path.join(zhRoot, "bridge-window-7998.ps1");
-fs.writeFileSync(zhScript, windowScript({ repo: zhRoot, port: 7998, node: process.execPath, live: zhLive, relaunch: path.join(zhRoot, "relaunch-7998") }));
-ps(`Start-Process powershell -WindowStyle Minimized -ArgumentList ${psQuote(`-NoProfile -ExecutionPolicy Bypass -File "${zhScript}"`)}`);
+fs.writeFileSync(
+  zhScript,
+  windowScript({
+    repo: zhRoot,
+    port: 7998,
+    node: process.execPath,
+    live: zhLive,
+    relaunch: path.join(zhRoot, "relaunch-7998"),
+  }),
+);
+ps(
+  `Start-Process powershell -WindowStyle Minimized -ArgumentList ${psQuote(`-NoProfile -ExecutionPolicy Bypass -File "${zhScript}"`)}`,
+);
 const zhText = () => (fs.existsSync(zhLive) ? fs.readFileSync(zhLive, "utf16le") : "");
 const want = ["中文测试 已启动 http://127.0.0.1:7998", "银锭拷：系统告警"];
 const mojibake = ["涓枃", "宸插惎鍔", "閾跺畾"];
@@ -64,7 +108,8 @@ for (let i = 0; i < 60; i++) {
   if (want.every((s) => zh.includes(s)) || mojibake.some((s) => zh.includes(s))) break;
   await sleep(200);
 }
-await sleep(400); zh = zhText();
+await sleep(400);
+zh = zhText();
 const ok3 = want.every((s) => zh.includes(s)) && !mojibake.some((s) => zh.includes(s));
 console.log(ok3 ? "GREEN: 中文日志在窗口里没被解成乱码" : `RED: 日志乱码 / 缺行 ${JSON.stringify(zh.slice(0, 200))}`);
 fs.rmSync(zhRoot, { recursive: true, force: true });

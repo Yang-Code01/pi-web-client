@@ -76,7 +76,7 @@ await check("父目录必须是已经存在的目录", async () => {
 
 if (process.platform === "win32") {
   await check("Windows 非法字符 / 结尾点号 / 保留名", async () => {
-    throwsWith(() => makeFile(root, 'a:b.txt'), "文件名不能包含 < > : \" | ? *");
+    throwsWith(() => makeFile(root, "a:b.txt"), '文件名不能包含 < > : " | ? *');
     throwsWith(() => makeFile(root, "a."), "Windows 下文件名不能以空格或 . 结尾");
     throwsWith(() => makeFile(root, "con.txt"), "Windows 保留名");
   });

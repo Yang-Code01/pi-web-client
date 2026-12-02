@@ -31,7 +31,14 @@ const check = (name, fn) => {
 const NOW = 1_700_000_000_000;
 const REPO = "/Users/x/pi-web-client";
 const SLUG = "o/pi-web-client";
-const grant = (over = {}) => ({ branch: "feat/review-auto", pr: 747, repo: REPO, slug: SLUG, expiresAt: NOW + 60_000, ...over });
+const grant = (over = {}) => ({
+  branch: "feat/review-auto",
+  pr: 747,
+  repo: REPO,
+  slug: SLUG,
+  expiresAt: NOW + 60_000,
+  ...over,
+});
 const allows = (cmd, head = "feat/review-auto", g = grant(), cwd = REPO) => grantAllows(g, cmd, { head, cwd }, NOW);
 
 // ---------------------------------------------------------------- 推送
@@ -69,21 +76,37 @@ check("`git -C <检出> push`：同一个仓库的检出放过，别的仓库 / 
   assert.equal(allows(`git -C '${REPO}' push origin 'feat/review-auto'`), true);
   assert.equal(allows(`git -C '${REPO}' push origin 'feat/other'`), false, "换了分支名照旧拒");
   assert.equal(allows("git -C /elsewhere/repo push origin feat/review-auto"), false, "别的仓库不能借着 -C 推");
-  assert.equal(allows("git -C " + REPO + " push origin feat/review-auto", "feat/review-auto", grant(), "/elsewhere"), false, "cwd 也在别的仓库时就拒");
+  assert.equal(
+    allows("git -C " + REPO + " push origin feat/review-auto", "feat/review-auto", grant(), "/elsewhere"),
+    false,
+    "cwd 也在别的仓库时就拒",
+  );
   // 引号里带转义（`'it'\''s'`）解析不了：不猜，直接不放过（fail closed）。
   assert.equal(allows("git -C '/tmp/it'\\''s' push origin feat/review-auto"), false);
   // git 允许重复 `-C`（后者相对前者覆盖）：漏掉这种情况等于给「多写一个 -C」留后门。
-  assert.equal(allows(`git -C '${REPO}' -C '${REPO}' push origin feat/review-auto`), true, "重复 -C 但都是同一个仓库：放过");
-  assert.equal(allows(`git -C '${REPO}' -C /elsewhere/repo push origin feat/review-auto`), false, "最后一个 -C 才是生效的那个：拒");
+  assert.equal(
+    allows(`git -C '${REPO}' -C '${REPO}' push origin feat/review-auto`),
+    true,
+    "重复 -C 但都是同一个仓库：放过",
+  );
+  assert.equal(
+    allows(`git -C '${REPO}' -C /elsewhere/repo push origin feat/review-auto`),
+    false,
+    "最后一个 -C 才是生效的那个：拒",
+  );
 });
 
 check("`-C` 进到仓库里的另一份 clone / 子模块：拒（按 common dir 判同一个仓库，不看路径前缀）", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-grant-repo-"));
   const wt = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-grant-wt-")) + "-co";
   const git = (...args) =>
-    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args], {
-      stdio: "pipe",
-    });
+    execFileSync(
+      "git",
+      ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...args],
+      {
+        stdio: "pipe",
+      },
+    );
   try {
     git("init", "-q");
     fs.writeFileSync(path.join(root, "a.txt"), "a\n");
@@ -98,8 +121,16 @@ check("`-C` 进到仓库里的另一份 clone / 子模块：拒（按 common dir
     // 提示词发的就是这个形状：会话开在本次新建的 worktree 里，`-C` 指回同一个仓库。
     assert.equal(at(`git -C '${wt}' push origin 'feat/review-auto'`), true, "同一仓库的 worktree 要放过");
     assert.equal(at(`git -C '${root}' -C '${wt}' push origin 'feat/review-auto'`), true, "两个 -C 都在同一仓库：放过");
-    assert.equal(at(`git -C '${inner}' push origin 'feat/review-auto'`), false, "仓库里的另一份 clone 有它自己的 common dir：拒");
-    assert.equal(at(`git -C '${root}' -C '${inner}' push origin 'feat/review-auto'`), false, "路径前缀像「在仓库里」也不行：拒");
+    assert.equal(
+      at(`git -C '${inner}' push origin 'feat/review-auto'`),
+      false,
+      "仓库里的另一份 clone 有它自己的 common dir：拒",
+    );
+    assert.equal(
+      at(`git -C '${root}' -C '${inner}' push origin 'feat/review-auto'`),
+      false,
+      "路径前缀像「在仓库里」也不行：拒",
+    );
   } finally {
     fs.rmSync(wt, { recursive: true, force: true });
     fs.rmSync(root, { recursive: true, force: true });
@@ -137,7 +168,11 @@ check("删远端分支的两种写法都挡：`:branch` 与 `--prune`", () => {
 
 check("cwd 不在授权仓库里（别的检出）：不放过", () => {
   assert.equal(allows("git push origin feat/review-auto", "feat/review-auto", grant(), "/Users/x/other"), false);
-  assert.equal(allows("git push origin feat/review-auto", "feat/review-auto", grant(), `${REPO}/web/src`), true, "子目录算同一个仓库");
+  assert.equal(
+    allows("git push origin feat/review-auto", "feat/review-auto", grant(), `${REPO}/web/src`),
+    true,
+    "子目录算同一个仓库",
+  );
 });
 
 check("`2>&1` / `2>/dev/null` 不挡（不启动第二条命令），管道照旧挡", () => {

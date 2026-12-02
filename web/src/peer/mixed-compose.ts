@@ -20,7 +20,12 @@ export function splitMixedComposeHtml(html: string, attachments: readonly Compos
   let chunk = "";
   let last = 0;
 
-  const closeTags = (): string => stack.slice().reverse().map(({ name }) => `</${name}>`).join("");
+  const closeTags = (): string =>
+    stack
+      .slice()
+      .reverse()
+      .map(({ name }) => `</${name}>`)
+      .join("");
   const openTags = (): string => stack.map(({ open }) => open).join("");
   const flushText = (): void => {
     const text = chunk + closeTags();
@@ -80,4 +85,20 @@ function hasTextContent(html: string): boolean {
     .replace(/&nbsp;|&#0*160;|&#x0*a0;/gi, " ")
     .replace(/&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi, "x");
   return text.trim().length > 0;
+}
+
+/** 一条混合消息里的片段（页面侧只用到 text 与 file 两种）。 */
+export type ComposablePart = { kind: "text"; text: string } | { kind: "file"; fileId: string; file: { name: string } };
+
+/**
+ * `splitMixedComposeHtml` 的反向：把已经发出去的片段拼回输入框的 HTML。
+ *
+ * 编辑一条混合消息时用它预填编辑器 —— 附件落成 `[[peer-file:<key>]]` token，编辑器会把它们
+ * 画成不可编辑的小胶囊；保存时再用 `splitMixedComposeHtml` 拆回片段，顺序与附件表天然对得上。
+ *
+ * `keyOf` 不是装饰：编辑器只把 `s1` / `s2` 这种**暂存 key** 画成胶囊（`RichEditor.setHtml` 的
+ * token 正则），直接把消息 id（uuidv7）塞进去会在输入框里露出一串原始 token（评审 #847）。
+ */
+export function partsToComposeHtml(parts: readonly ComposablePart[], keyOf: (fileId: string) => string): string {
+  return parts.map((part) => (part.kind === "text" ? part.text : `[[peer-file:${keyOf(part.fileId)}]]`)).join("");
 }

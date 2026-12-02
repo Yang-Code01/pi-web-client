@@ -90,7 +90,10 @@ test("已读停在中间：弹最新一批，中间的几批算「还有 N 批�
   assert.equal(d.status, "ok");
   if (d.status !== "ok") return;
   assert.equal(d.batch.title, "未发布 · 外观只剩 Mac 风格");
-  assert.deepEqual(d.older.map((b) => b.title), ["2026-11-20 · 十套配色，内网通开群"]);
+  assert.deepEqual(
+    d.older.map((b) => b.title),
+    ["2026-11-20 · 十套配色，内网通开群"],
+  );
 });
 
 test("已读的那批被改写/删掉了：当作没记录，仍然弹", () => {

@@ -72,20 +72,43 @@ const PUSHED_COMMANDS = [
   { name: "skill:alpha", description: "pi 报的技能", source: "skill" },
   { name: "mcp", description: "扩展命令", source: "extension" },
 ];
-const PUSHED_SKILLS = [{ name: "alpha", description: "pi 报的技能", source: "user", uses: 0, lastUsed: 0, viewable: true }];
+const PUSHED_SKILLS = [
+  { name: "alpha", description: "pi 报的技能", source: "user", uses: 0, lastUsed: 0, viewable: true },
+];
 
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -121,7 +144,17 @@ wss.on("connection", (ws) => {
     }
     const state = SESSIONS[msg.sessionId];
     if (msg.type === "subscribe" && state) {
-      ws.send(JSON.stringify({ type: "session", sessionId: state.id, state: { ...state }, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: state.id,
+          state: { ...state },
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     } else if (msg.type === "commands") {
       // 空回答：启动窗口里磁盘上一个技能都没有，正是用户看到的那个空列表。
       ws.send(JSON.stringify({ type: "commands", sessionId: msg.sessionId, commands: [] }));
@@ -132,7 +165,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: Object.values(SESSIONS),
       manage: { pin: [], order: [], archived: [] },
       trash: [],
@@ -182,14 +223,24 @@ try {
   push({ type: "commands", sessionId: "probe-boot", commands: PUSHED_COMMANDS });
   push({ type: "skills", sessionId: "probe-boot", commands: PUSHED_SKILLS });
   await until(async () => (await page.locator(".skill-row").count()) === 1, 4000, "面板换上推送的技能");
-  check("推送一到，技能面板当场换人", (await page.locator(".skill-row .sk-name").allInnerTexts()).join(",") === "alpha");
+  check(
+    "推送一到，技能面板当场换人",
+    (await page.locator(".skill-row .sk-name").allInnerTexts()).join(",") === "alpha",
+  );
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".skill-pop").count()) === 0, 2000, "面板关掉");
   await textarea.click();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("/skill");
-  await until(async () => (await page.locator(".complete-row .complete-label").allInnerTexts()).includes("/skill:alpha"), 4000, "补全换上推送的清单");
-  check("推送一到，补全当场换人", (await page.locator(".complete-row .complete-label").allInnerTexts()).includes("/skill:alpha"));
+  await until(
+    async () => (await page.locator(".complete-row .complete-label").allInnerTexts()).includes("/skill:alpha"),
+    4000,
+    "补全换上推送的清单",
+  );
+  check(
+    "推送一到，补全当场换人",
+    (await page.locator(".complete-row .complete-label").allInnerTexts()).includes("/skill:alpha"),
+  );
   await page.screenshot({ path: path.join(OUT, "3-complete-pushed.png") });
 
   // ---- 3. 对照：pi 已经起来了（starting 假），同样的空回答照旧说「没有」
@@ -199,18 +250,34 @@ try {
   await ready.keyboard.type("/skill");
   const rEmpty = ready.locator(".complete-empty");
   await until(async () => (await rEmpty.count()) === 1, 4000, "对照：补全的空态");
-  check("已启动：补全照旧说「没有匹配的命令」", (await rEmpty.innerText()).trim() === READY_CMD_EMPTY, (await rEmpty.innerText()).trim());
+  check(
+    "已启动：补全照旧说「没有匹配的命令」",
+    (await rEmpty.innerText()).trim() === READY_CMD_EMPTY,
+    (await rEmpty.innerText()).trim(),
+  );
   await rComposer.locator('[data-act="skills"]').click();
   const rSkillEmpty = ready.locator(".skill-empty");
   await until(async () => (await rSkillEmpty.count()) === 1, 4000, "对照：技能面板的空态");
-  check("已启动：面板照旧说「技能列表还没到」", (await rSkillEmpty.innerText()).trim() === READY_SKILL_EMPTY, (await rSkillEmpty.innerText()).trim());
+  check(
+    "已启动：面板照旧说「技能列表还没到」",
+    (await rSkillEmpty.innerText()).trim() === READY_SKILL_EMPTY,
+    (await rSkillEmpty.innerText()).trim(),
+  );
   await ready.screenshot({ path: path.join(OUT, "4-ready.png") });
 
   // ---- 4. 别的会话的推送不许盖住当前这个（D357 的推送是广播，切走之后才到的那种）
   push({ type: "skills", sessionId: "probe-boot", commands: PUSHED_SKILLS });
   await ready.waitForTimeout(400);
-  check("别的会话的推送不盖住当前面板", (await ready.locator(".skill-row").count()) === 0, (await ready.locator(".skill-row .sk-name").allInnerTexts()).join(","));
-  check("当前面板的空态照旧", (await rSkillEmpty.innerText()).trim() === READY_SKILL_EMPTY, (await rSkillEmpty.innerText()).trim());
+  check(
+    "别的会话的推送不盖住当前面板",
+    (await ready.locator(".skill-row").count()) === 0,
+    (await ready.locator(".skill-row .sk-name").allInnerTexts()).join(","),
+  );
+  check(
+    "当前面板的空态照旧",
+    (await rSkillEmpty.innerText()).trim() === READY_SKILL_EMPTY,
+    (await rSkillEmpty.innerText()).trim(),
+  );
 
   check("页面没有 JS 异常", errors.length === 0, errors.join(" | "));
 } finally {

@@ -73,7 +73,7 @@ export function zipIndex(buf: Uint8Array): Map<string, ZipEntry> | null {
     const name = utf8.decode(buf.subarray(p + 46, p + 46 + nameLen));
     if (compSize === 0xffffffff || size === 0xffffffff || offset === 0xffffffff) {
       const end = p + 46 + nameLen + extraLen;
-      for (let e = p + 46 + nameLen; e + 4 <= end; ) {
+      for (let e = p + 46 + nameLen; e + 4 <= end;) {
         const id = u16(dv, e);
         const len = u16(dv, e + 2);
         if (id === 0x0001) {

@@ -43,7 +43,6 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(path.join(AGENT, "sessions"), { recursive: true });
 
-
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 let failed = 0;
 const check = (cond, msg) => {
@@ -143,10 +142,7 @@ try {
     "带 ws 的 session.state",
   ).catch(() => null);
   const anyState = seen.find((m) => m.type === "session.state" && m.session?.id === sid);
-  check(
-    Boolean(st),
-    `session.state 帧带着工作区（拿到 ${JSON.stringify(anyState?.session?.ws)}；应为 ${GROUP}）`,
-  );
+  check(Boolean(st), `session.state 帧带着工作区（拿到 ${JSON.stringify(anyState?.session?.ws)}；应为 ${GROUP}）`);
   check(
     !anyState || anyState.session.ws === GROUP,
     `ws 是这个 cwd 的组 id（拿到 ${JSON.stringify(anyState?.session?.ws)}）`,
@@ -159,11 +155,11 @@ try {
     "create 后带 keys 的 sessions.list",
   ).catch(() => null);
   const lastList = [...seen].reverse().find((m) => m.type === "sessions.list" && m.sessions?.some((s) => s.id === sid));
-  check(Boolean(list), `create 之后桥补上了工作区缓存并广播（keys[${CWD_KEY}] = ${JSON.stringify(list?.workspace?.keys?.[CWD_KEY])}）`);
   check(
-    Boolean(list?.workspace?.groups?.some((g) => g.id === GROUP)),
-    "那份快照的 groups 里有这个目录的组",
+    Boolean(list),
+    `create 之后桥补上了工作区缓存并广播（keys[${CWD_KEY}] = ${JSON.stringify(list?.workspace?.keys?.[CWD_KEY])}）`,
   );
+  check(Boolean(list?.workspace?.groups?.some((g) => g.id === GROUP)), "那份快照的 groups 里有这个目录的组");
   check(
     lastList?.sessions?.find((s) => s.id === sid)?.ws === GROUP,
     `列表条目的 ws 也是它（拿到 ${JSON.stringify(lastList?.sessions?.find((s) => s.id === sid)?.ws)}）`,

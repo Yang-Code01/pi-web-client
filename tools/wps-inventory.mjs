@@ -67,12 +67,7 @@ function tree(xml) {
 }
 
 const clean = (s) =>
-  (s ?? "")
-    .replace(/^@/, "")
-    .replace(/&#10;/g, "⏎")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
+  (s ?? "").replace(/^@/, "").replace(/&#10;/g, "⏎").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 /** 一个命令节点 → 一行说明；带子项的（下拉 / 列表）展开成「主项{a / b}」。 */
 function describe(node, byId, depth = 0) {
@@ -86,7 +81,10 @@ function describe(node, byId, depth = 0) {
   const label = clean(node.attrs.text ?? node.attrs.customTip ?? node.attrs.id);
   const hint = node.attrs.shortcutHint ? ` [${node.attrs.shortcutHint}]` : "";
   if (!kids.length || depth > 2) return `${label || node.attrs.id}${hint}`;
-  return `${label || node.attrs.id}${hint}{${kids.map((k) => describe(k, byId, depth + 1)).filter(Boolean).join(" / ")}}`;
+  return `${label || node.attrs.id}${hint}{${kids
+    .map((k) => describe(k, byId, depth + 1))
+    .filter(Boolean)
+    .join(" / ")}}`;
 }
 
 // 跨文件索引：页签里引用的命令常常定义在 etcommon.kuip 或别的页签文件里

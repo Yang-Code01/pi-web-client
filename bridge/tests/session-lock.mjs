@@ -37,7 +37,12 @@ log("A. terminal-side extension");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "session-lock-"));
   const locks = path.join(tmp, "locks");
   const ext = path.join(tmp, "session-lock.ts");
-  fs.writeFileSync(ext, fs.readFileSync(path.join(REPO, "bridge", "ext", "session-lock.ts"), "utf8").replace('"__LOCK_DIR__"', JSON.stringify(locks)));
+  fs.writeFileSync(
+    ext,
+    fs
+      .readFileSync(path.join(REPO, "bridge", "ext", "session-lock.ts"), "utf8")
+      .replace('"__LOCK_DIR__"', JSON.stringify(locks)),
+  );
   const { default: sessionLock } = await import(pathToFileURL(ext).href);
   const load = () => {
     const handlers = {};
@@ -56,16 +61,25 @@ log("A. terminal-side extension");
   let h = load();
   await h.session_start({ reason: "startup" }, ctx("s1"));
   const tty = path.join(locks, "s1.tty.json");
-  check(fs.existsSync(tty) && JSON.parse(fs.readFileSync(tty, "utf8")).pid === process.pid, "open session registered with this pid");
+  check(
+    fs.existsSync(tty) && JSON.parse(fs.readFileSync(tty, "utf8")).pid === process.pid,
+    "open session registered with this pid",
+  );
   await h.session_start({ reason: "new" }, ctx("s2"));
-  check(!fs.existsSync(tty) && fs.existsSync(path.join(locks, "s2.tty.json")), "switching sessions moves the registration");
+  check(
+    !fs.existsSync(tty) && fs.existsSync(path.join(locks, "s2.tty.json")),
+    "switching sessions moves the registration",
+  );
   await h.session_shutdown({ reason: "quit" }, ctx("s2"));
   check(!fs.existsSync(path.join(locks, "s2.tty.json")), "released on shutdown");
 
   fs.writeFileSync(path.join(locks, "s3.lock"), JSON.stringify({ pid: OTHER, at: Date.now() }));
   const c3 = ctx("s3", "退出 pi");
   await h.session_start({ reason: "resume" }, c3);
-  check(Boolean(c3.asked) && c3.quit && !fs.existsSync(path.join(locks, "s3.tty.json")), "a session the web is writing: asks, quits, registers nothing");
+  check(
+    Boolean(c3.asked) && c3.quit && !fs.existsSync(path.join(locks, "s3.tty.json")),
+    "a session the web is writing: asks, quits, registers nothing",
+  );
   const c4 = ctx("s3", "仍然打开（会分叉）");
   await h.session_start({ reason: "resume" }, c4);
   check(!c4.quit && fs.existsSync(path.join(locks, "s3.tty.json")), "…or opens it anyway when the user insists");
@@ -96,7 +110,13 @@ fs.writeFileSync(
   file,
   [
     { type: "session", version: 3, id: ID, timestamp: old.toISOString(), cwd: REPO },
-    { type: "message", id: "u1", parentId: null, timestamp: old.toISOString(), message: { role: "user", content: [{ type: "text", text: "hi" }] } },
+    {
+      type: "message",
+      id: "u1",
+      parentId: null,
+      timestamp: old.toISOString(),
+      message: { role: "user", content: [{ type: "text", text: "hi" }] },
+    },
   ]
     .map((r) => JSON.stringify(r))
     .join("\n") + "\n",
@@ -111,7 +131,15 @@ const realPkg = path.dirname(path.dirname(path.dirname(resolvePi().cli)));
 const bridgeOut = [];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
   cwd: REPO,
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_TUNNEL: "0", PI_AGENT_DIR: AGENT, PI_BIN: path.join(REPO, "bridge", "tests", "fixtures", "fake-pi.mjs"), PI_WEB_PI_PKG: realPkg },
+  env: {
+    ...process.env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_WEB_TUNNEL: "0",
+    PI_AGENT_DIR: AGENT,
+    PI_BIN: path.join(REPO, "bridge", "tests", "fixtures", "fake-pi.mjs"),
+    PI_WEB_PI_PKG: realPkg,
+  },
   stdio: ["ignore", "pipe", "pipe"],
 });
 bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
@@ -146,7 +174,11 @@ try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
   ws.on("message", (buf) => {
@@ -163,12 +195,16 @@ try {
   await new Promise((r) => ws.on("open", r));
   await waitFor((m) => m.type === "hello", 5000, "hello");
 
-  const row = async () => (await (await fetch(`${BASE}/api/sessions`, { headers: { cookie } })).json()).sessions.find((s) => s.id === ID);
+  const row = async () =>
+    (await (await fetch(`${BASE}/api/sessions`, { headers: { cookie } })).json()).sessions.find((s) => s.id === ID);
   check((await row())?.locked === true, "listed as 「终端占用」 while the terminal holds it");
   let mark = seen.length;
   send({ type: "claim", sessionId: ID });
   const refused = await waitFor((m) => m.type === "notice" && m.level === "error", 5000, "refused", mark);
-  check(/终端里的 pi（PID \d+）正开着这个会话/.test(refused.text), `takeover refused with the reason (${refused.text})`);
+  check(
+    /终端里的 pi（PID \d+）正开着这个会话/.test(refused.text),
+    `takeover refused with the reason (${refused.text})`,
+  );
   fs.rmSync(ttyLock);
   check((await row())?.locked !== true, "free again once the terminal lets go");
   // A stale registration (dead pid) is pruned, not obeyed.
@@ -176,7 +212,12 @@ try {
   check((await row())?.locked !== true && !fs.existsSync(ttyLock), "a dead terminal's registration is pruned");
   mark = seen.length;
   send({ type: "claim", sessionId: ID });
-  const claimed = await waitFor((m) => m.type === "session" && m.sessionId === ID && m.state?.owned, 10000, "claimed", mark);
+  const claimed = await waitFor(
+    (m) => m.type === "session" && m.sessionId === ID && m.state?.owned,
+    10000,
+    "claimed",
+    mark,
+  );
   check(Boolean(claimed), "takeover works afterwards");
   // install / remove in pi's global settings
   const settings = path.join(AGENT, "settings.json");
@@ -186,13 +227,22 @@ try {
   const on = await waitFor((m) => m.type === "lockext" && m.saved, 10000, "installed", mark);
   const extFile = path.join(STATE, "ext", "session-lock.ts");
   const s1 = JSON.parse(fs.readFileSync(settings, "utf8"));
-  check(on.installed && s1.extensions.length === 2 && s1.extensions.includes("/other/ext.ts") && s1.theme === "dark", `added to extensions, rest kept (${JSON.stringify(s1)})`);
-  check(fs.readFileSync(extFile, "utf8").includes(JSON.stringify(path.join(STATE, "locks"))), "installed copy points at this bridge's lock dir");
+  check(
+    on.installed && s1.extensions.length === 2 && s1.extensions.includes("/other/ext.ts") && s1.theme === "dark",
+    `added to extensions, rest kept (${JSON.stringify(s1)})`,
+  );
+  check(
+    fs.readFileSync(extFile, "utf8").includes(JSON.stringify(path.join(STATE, "locks"))),
+    "installed copy points at this bridge's lock dir",
+  );
   mark = seen.length;
   send({ type: "lockext.set", on: false });
   const off = await waitFor((m) => m.type === "lockext" && m.saved, 10000, "removed", mark);
   const s2 = JSON.parse(fs.readFileSync(settings, "utf8"));
-  check(!off.installed && JSON.stringify(s2.extensions) === JSON.stringify(["/other/ext.ts"]) && !fs.existsSync(extFile), "removed again, other extensions untouched");
+  check(
+    !off.installed && JSON.stringify(s2.extensions) === JSON.stringify(["/other/ext.ts"]) && !fs.existsSync(extFile),
+    "removed again, other extensions untouched",
+  );
 } catch (err) {
   failed = true;
   console.error("ERROR", err.message);

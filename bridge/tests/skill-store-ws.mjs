@@ -29,7 +29,8 @@ const SRC = path.join(ROOT, "src-skills");
 const BASE = `http://127.0.0.1:${PORT}`;
 
 fs.rmSync(ROOT, { recursive: true, force: true });
-for (const dir of [STATE, path.join(AGENT, "skills"), path.join(HOME, ".agents", "skills"), PROJECT]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [STATE, path.join(AGENT, "skills"), path.join(HOME, ".agents", "skills"), PROJECT])
+  fs.mkdirSync(dir, { recursive: true });
 
 // One user skill already on disk (a junction, like the real ~/.agents/skills installs).
 const realSkill = path.join(SRC, "linked-skill");
@@ -68,7 +69,16 @@ const until = async (fn, ms, label) => {
   throw new Error(`timeout: ${label}`);
 };
 
-const env = { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_TUNNEL: "0", PI_AGENT_DIR: AGENT, PI_CODING_AGENT_DIR: AGENT, USERPROFILE: HOME, HOME };
+const env = {
+  ...process.env,
+  PI_WEB_PORT: String(PORT),
+  PI_WEB_STATE: STATE,
+  PI_WEB_TUNNEL: "0",
+  PI_AGENT_DIR: AGENT,
+  PI_CODING_AGENT_DIR: AGENT,
+  USERPROFILE: HOME,
+  HOME,
+};
 delete env.PI_BIN;
 const bridgeOut = [];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -117,7 +127,11 @@ try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
   const a = await page(cookie);
   await a.waitFor((m) => m.type === "hello", 8000, "hello");
@@ -133,68 +147,148 @@ try {
 
   // ---- B. 本机目录当来源
   log("B. skill.source（本机目录）");
-  const src = await a.ask({ type: "skill.source", source: path.join(SRC, "batch") }, (m) => m.type === "skill.source", "source");
-  check(!src.error && src.kind === "local" && src.items.length === 1, `列出 ${src.items?.length} 个：${JSON.stringify(src.items?.map((i) => i.name))}`);
+  const src = await a.ask(
+    { type: "skill.source", source: path.join(SRC, "batch") },
+    (m) => m.type === "skill.source",
+    "source",
+  );
+  check(
+    !src.error && src.kind === "local" && src.items.length === 1,
+    `列出 ${src.items?.length} 个：${JSON.stringify(src.items?.map((i) => i.name))}`,
+  );
   check(src.items[0].path === localSkill && src.items[0].local === true, "条目里是本机绝对路径");
 
-  const bad = await a.ask({ type: "skill.source", source: "不存在的地址 //" }, (m) => m.type === "skill.source", "bad source");
+  const bad = await a.ask(
+    { type: "skill.source", source: "不存在的地址 //" },
+    (m) => m.type === "skill.source",
+    "bad source",
+  );
   check(Boolean(bad.error) && bad.errCode === "skill_source_failed", `认不出的地址回错误：${bad.error}`);
 
   // ---- C. 短查询：本地就该拒，不用联网
   log("C. skill.store（短查询）");
-  const short = await a.ask({ type: "skill.store", query: "p", limit: 20 }, (m) => m.type === "skill.store", "short query");
-  check(short.errCode === "skill_store_failed" && String(short.error).includes("2 个字符"), `一个字被拒：${short.error}`);
+  const short = await a.ask(
+    { type: "skill.store", query: "p", limit: 20 },
+    (m) => m.type === "skill.store",
+    "short query",
+  );
+  check(
+    short.errCode === "skill_store_failed" && String(short.error).includes("2 个字符"),
+    `一个字被拒：${short.error}`,
+  );
 
   // ---- D. 本机直接能写（D15：回环 / 局域网不算外网），公网隧道只读
   log("D. 公网连接只读");
   const pub = await page(cookie, { "cf-connecting-ip": "203.0.113.7" });
   await pub.waitFor((m) => m.type === "hello", 8000, "hello (tunnel)");
-  const pubInstall = await pub.ask({ type: "skill.install", reqId: "p1", local: localSkill, scope: "user" }, (m) => m.type === "skill.install.done", "public install");
+  const pubInstall = await pub.ask(
+    { type: "skill.install", reqId: "p1", local: localSkill, scope: "user" },
+    (m) => m.type === "skill.install.done",
+    "public install",
+  );
   check(pubInstall.ok === false && pubInstall.errCode === "skill_public", `隧道上不让装：${pubInstall.error}`);
-  const pubRemove = await pub.ask({ type: "skill.remove", reqId: "p2", path: localSkill }, (m) => m.type === "skill.remove.done", "public remove");
+  const pubRemove = await pub.ask(
+    { type: "skill.remove", reqId: "p2", path: localSkill },
+    (m) => m.type === "skill.remove.done",
+    "public remove",
+  );
   check(pubRemove.ok === false && pubRemove.errCode === "skill_public", "隧道上不让卸");
-  const pubList = await pub.ask({ type: "skill.store", query: "p", limit: 20 }, (m) => m.type === "skill.store", "public search");
+  const pubList = await pub.ask(
+    { type: "skill.store", query: "p", limit: 20 },
+    (m) => m.type === "skill.store",
+    "public search",
+  );
   check(pubList.errCode === "skill_store_failed", "隧道上仍可以搜（只读）；短查询先报本地错误");
   pub.ws.close();
 
   // ---- E. 装进用户目录
   log("E. skill.install（本机目录 → 用户技能）");
-  const doneMsg = await a.ask({ type: "skill.install", reqId: "r2", local: localSkill, scope: "user" }, (m) => m.type === "skill.install.done", "install");
-  check(doneMsg.ok === true, `装好了：${JSON.stringify({ name: doneMsg.name, files: doneMsg.files, error: doneMsg.error })}`);
+  const doneMsg = await a.ask(
+    { type: "skill.install", reqId: "r2", local: localSkill, scope: "user" },
+    (m) => m.type === "skill.install.done",
+    "install",
+  );
+  check(
+    doneMsg.ok === true,
+    `装好了：${JSON.stringify({ name: doneMsg.name, files: doneMsg.files, error: doneMsg.error })}`,
+  );
   check(doneMsg.reqId === "r2", "回执带着页面的 reqId");
   const target = path.join(AGENT, "skills", "from-disk");
-  check(fs.existsSync(path.join(target, "SKILL.md")) && fs.existsSync(path.join(target, "scripts", "run.sh")), "磁盘上有 SKILL.md 和脚本");
-  check(JSON.parse(fs.readFileSync(path.join(target, ".pi-store.json"), "utf8")).local === localSkill, "来源写在 .pi-store.json");
+  check(
+    fs.existsSync(path.join(target, "SKILL.md")) && fs.existsSync(path.join(target, "scripts", "run.sh")),
+    "磁盘上有 SKILL.md 和脚本",
+  );
+  check(
+    JSON.parse(fs.readFileSync(path.join(target, ".pi-store.json"), "utf8")).local === localSkill,
+    "来源写在 .pi-store.json",
+  );
 
-  const list2 = await a.ask({ type: "skill.installed", cwd: PROJECT }, (m) => m.type === "skill.installed", "installed again");
+  const list2 = await a.ask(
+    { type: "skill.installed", cwd: PROJECT },
+    (m) => m.type === "skill.installed",
+    "installed again",
+  );
   const fromDisk = list2.items.find((s) => s.name === "from-disk");
-  check(Boolean(fromDisk) && fromDisk.removable === true && fromDisk.from === localSkill, `清单里出现，带来源 ${fromDisk?.from}`);
+  check(
+    Boolean(fromDisk) && fromDisk.removable === true && fromDisk.from === localSkill,
+    `清单里出现，带来源 ${fromDisk?.from}`,
+  );
 
   // ---- F. 同名不覆盖（手工放的技能 vs 商店装的）
   log("F. 同名技能不被覆盖");
   const handmade = path.join(AGENT, "skills", "handmade");
   fs.mkdirSync(handmade, { recursive: true });
   fs.writeFileSync(path.join(handmade, "SKILL.md"), "---\nname: handmade\ndescription: 自己放的\n---\n");
-  const clash = await a.ask({ type: "skill.install", reqId: "r3", local: localSkill, scope: "user", name: "handmade" }, (m) => m.type === "skill.install.done", "clash");
+  const clash = await a.ask(
+    { type: "skill.install", reqId: "r3", local: localSkill, scope: "user", name: "handmade" },
+    (m) => m.type === "skill.install.done",
+    "clash",
+  );
   check(clash.ok === false && String(clash.error).includes("已经有同名技能"), `手工的同名技能不被覆盖：${clash.error}`);
   check(fs.readFileSync(path.join(handmade, "SKILL.md"), "utf8").includes("自己放的"), "手工那份没被动");
-  const reinstall = await a.ask({ type: "skill.install", reqId: "r3b", local: localSkill, scope: "user" }, (m) => m.type === "skill.install.done", "reinstall");
+  const reinstall = await a.ask(
+    { type: "skill.install", reqId: "r3b", local: localSkill, scope: "user" },
+    (m) => m.type === "skill.install.done",
+    "reinstall",
+  );
   check(reinstall.ok === true, "同一来源可以重装（跨会话再点一次安装）");
 
   // ---- G. 项目范围
   log("G. skill.install（项目范围）");
-  const projInstall = await a.ask({ type: "skill.install", reqId: "r4", local: localSkill, scope: "project", cwd: PROJECT, name: "in-project" }, (m) => m.type === "skill.install.done", "project install");
-  check(projInstall.ok === true && fs.existsSync(path.join(PROJECT, ".pi", "skills", "in-project", "SKILL.md")), "装进 <cwd>/.pi/skills");
-  const noCwd = await a.ask({ type: "skill.install", reqId: "r5", local: localSkill, scope: "project", name: "no-cwd" }, (m) => m.type === "skill.install.done", "no cwd");
+  const projInstall = await a.ask(
+    { type: "skill.install", reqId: "r4", local: localSkill, scope: "project", cwd: PROJECT, name: "in-project" },
+    (m) => m.type === "skill.install.done",
+    "project install",
+  );
+  check(
+    projInstall.ok === true && fs.existsSync(path.join(PROJECT, ".pi", "skills", "in-project", "SKILL.md")),
+    "装进 <cwd>/.pi/skills",
+  );
+  const noCwd = await a.ask(
+    { type: "skill.install", reqId: "r5", local: localSkill, scope: "project", name: "no-cwd" },
+    (m) => m.type === "skill.install.done",
+    "no cwd",
+  );
   check(noCwd.ok === false && String(noCwd.error).includes("会话"), `没 cwd 拒绝：${noCwd.error}`);
 
   // ---- H. 卸载
   log("H. skill.remove");
-  const projRemove = await a.ask({ type: "skill.remove", reqId: "r6", path: path.join(PROJECT, ".pi", "skills", "in-project") }, (m) => m.type === "skill.remove.done", "project remove");
-  check(projRemove.ok === false && String(projRemove.error).includes("只能删用户技能目录"), `项目技能拒绝卸载：${projRemove.error}`);
+  const projRemove = await a.ask(
+    { type: "skill.remove", reqId: "r6", path: path.join(PROJECT, ".pi", "skills", "in-project") },
+    (m) => m.type === "skill.remove.done",
+    "project remove",
+  );
+  check(
+    projRemove.ok === false && String(projRemove.error).includes("只能删用户技能目录"),
+    `项目技能拒绝卸载：${projRemove.error}`,
+  );
   check(fs.existsSync(path.join(PROJECT, ".pi", "skills", "in-project", "SKILL.md")), "项目技能还在");
 
-  const userRemove = await a.ask({ type: "skill.remove", reqId: "r7", path: target }, (m) => m.type === "skill.remove.done", "user remove");
+  const userRemove = await a.ask(
+    { type: "skill.remove", reqId: "r7", path: target },
+    (m) => m.type === "skill.remove.done",
+    "user remove",
+  );
   check(userRemove.ok === true && !fs.existsSync(target), "用户技能卸载后目录没了");
 
   // ---- I. 链接只断链
@@ -204,11 +298,19 @@ try {
   // same thing for Node's lstat and is what the real skill installs use anyway.
   if (process.platform === "win32") spawnSync("cmd", ["/c", "mklink", "/J", linkDir, realSkill], { windowsHide: true });
   else fs.symlinkSync(realSkill, linkDir, "dir");
-  const list3 = await a.ask({ type: "skill.installed", cwd: PROJECT }, (m) => m.type === "skill.installed", "installed with link");
+  const list3 = await a.ask(
+    { type: "skill.installed", cwd: PROJECT },
+    (m) => m.type === "skill.installed",
+    "installed with link",
+  );
   const linked = list3.items.find((s) => s.name === "linked-skill");
   check(Boolean(linked) && linked.link === true && linked.removable === true, "链接装的技能在清单里，标着 link");
   if (linked) {
-    const removed = await a.ask({ type: "skill.remove", reqId: "r8", path: linked.path }, (m) => m.type === "skill.remove.done", "unlink");
+    const removed = await a.ask(
+      { type: "skill.remove", reqId: "r8", path: linked.path },
+      (m) => m.type === "skill.remove.done",
+      "unlink",
+    );
     check(removed.ok === true && removed.link === true, "卸载的是链接本身");
     check(fs.existsSync(path.join(realSkill, "SKILL.md")), "链接指向的目录还在");
   }

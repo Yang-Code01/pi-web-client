@@ -51,7 +51,10 @@ await check("normalizeProxy：补 scheme、去末尾斜杠、空值给空串", (
 await check("parseWindowsProxyServer：共用写法与分协议写法都认，重复只留一次", () => {
   assert.deepEqual(parseWindowsProxyServer("127.0.0.1:7899"), ["http://127.0.0.1:7899"]);
   assert.deepEqual(parseWindowsProxyServer("http=127.0.0.1:7899;https=127.0.0.1:7899"), ["http://127.0.0.1:7899"]);
-  assert.deepEqual(parseWindowsProxyServer("http=10.0.0.2:8080;https=10.0.0.3:8443"), ["http://10.0.0.2:8080", "http://10.0.0.3:8443"]);
+  assert.deepEqual(parseWindowsProxyServer("http=10.0.0.2:8080;https=10.0.0.3:8443"), [
+    "http://10.0.0.2:8080",
+    "http://10.0.0.3:8443",
+  ]);
   assert.deepEqual(parseWindowsProxyServer(""), []);
 });
 
@@ -84,7 +87,10 @@ await check("proxyCandidates：谁都没配就是空 —— 没有写死的端�
 });
 
 await check("proxyCandidates：BILLION_CONTEXT_PROXY 是网关占位主机名，不当出口代理去试", () => {
-  const list = proxyCandidates(env({ BILLION_CONTEXT_PROXY: "http://billion-context.inline", HTTPS_PROXY: "http://env-proxy:8080" }), {});
+  const list = proxyCandidates(
+    env({ BILLION_CONTEXT_PROXY: "http://billion-context.inline", HTTPS_PROXY: "http://env-proxy:8080" }),
+    {},
+  );
   assert.deepEqual(list, ["http://env-proxy:8080"]);
 });
 
@@ -100,7 +106,10 @@ await check("readPiHttpProxy：读 PI_AGENT_DIR 下的 settings.json，缺文件
     fs.writeFileSync(path.join(dir, "settings.json"), "{ 这不是 json");
     assert.equal(readPiHttpProxy(), "");
     const list = resolveProxyCandidates(env());
-    assert.ok(list.every((p) => p.startsWith("http")), `候选都要是完整 URL：${list.join(",")}`);
+    assert.ok(
+      list.every((p) => p.startsWith("http")),
+      `候选都要是完整 URL：${list.join(",")}`,
+    );
     assert.equal(new Set(list).size, list.length, "候选不许重复");
   } finally {
     if (saved === undefined) delete process.env.PI_AGENT_DIR;
@@ -145,7 +154,13 @@ await check("viaRoutes：直连就通时不该去探代理（proxies 是函数�
       seen.push({ env: e, timeoutMs });
       return { ok: true, value: "ok" };
     },
-    { proxies: () => { probed += 1; return ["http://p:1"]; }, plan: FETCH_PLAN },
+    {
+      proxies: () => {
+        probed += 1;
+        return ["http://p:1"];
+      },
+      plan: FETCH_PLAN,
+    },
   );
   assert.equal(res.ok, true);
   assert.equal(res.route, "直连");
@@ -182,7 +197,9 @@ await check("viaRoutes：全挂时等一会儿整轮重试，再把每一条路�
     {
       proxies: () => ["http://p:1"],
       plan: { directMs: 1000, proxyMs: 1000, attempts: 2, retryMs: 3, budgetMs: 10_000 },
-      sleep: async (ms) => { sleeps.push(ms); },
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
       onLog: (line) => logs.push(line),
     },
   );
@@ -191,7 +208,10 @@ await check("viaRoutes：全挂时等一会儿整轮重试，再把每一条路�
   assert.deepEqual(sleeps, [3]);
   assert.equal(res.tried.length, 4);
   assert.match(res.reason, /^直连：Connection was reset；代理 http:\/\/p:1：.*；直连：Connection was reset/);
-  assert.ok(logs.some((l) => l.includes("后整轮重试（第 2 轮）")), logs.join("\n"));
+  assert.ok(
+    logs.some((l) => l.includes("后整轮重试（第 2 轮）")),
+    logs.join("\n"),
+  );
 });
 
 await check("viaRoutes：一个代理候选都没有时不空转重试", async () => {
@@ -242,11 +262,16 @@ await check("parseListeners：netstat / lsof / ss 三家都解，通配归一到
     { host: "127.0.0.1", port: 61000 },
   ]);
   // Windows netstat / Linux ss 的 IPv6 同样带方括号：方括号只是输出格式，不当成地址的一部分。
-  assert.deepEqual(parseListeners("  TCP    [::1]:7898            [::]:0                 LISTENING       1240", "win32"), [
-    { host: "::1", port: 7898 },
-  ]);
+  assert.deepEqual(
+    parseListeners("  TCP    [::1]:7898            [::]:0                 LISTENING       1240", "win32"),
+    [{ host: "::1", port: 7898 }],
+  );
   assert.deepEqual(parseListeners("LISTEN 0 4096 [::1]:7897 [::]:*", "linux"), [{ host: "::1", port: 7897 }]);
-  const linux = ["State Recv-Q Send-Q Local Address:Port Peer Address:Port", "LISTEN 0 4096 0.0.0.0:7899 0.0.0.0:*", "LISTEN 0 128 10.1.2.3:5432 0.0.0.0:*"].join("\n");
+  const linux = [
+    "State Recv-Q Send-Q Local Address:Port Peer Address:Port",
+    "LISTEN 0 4096 0.0.0.0:7899 0.0.0.0:*",
+    "LISTEN 0 128 10.1.2.3:5432 0.0.0.0:*",
+  ].join("\n");
   assert.deepEqual(parseListeners(linux, "linux"), [{ host: "127.0.0.1", port: 7899 }]);
 });
 
@@ -289,7 +314,9 @@ await check("discoverLocalProxies：只交回探测通过的，按端口序，�
     ["http://[::1]:7899"],
     "IPv6 代理 URL 要带方括号，否则不是合法 URL",
   );
-  assert.deepEqual(await discoverLocalProxies({ listeners: () => listeners, probe, limit: 2 }), ["http://127.0.0.1:7899"]);
+  assert.deepEqual(await discoverLocalProxies({ listeners: () => listeners, probe, limit: 2 }), [
+    "http://127.0.0.1:7899",
+  ]);
   assert.deepEqual(await discoverLocalProxies({ listeners: () => [], probe }), []);
 });
 
@@ -309,7 +336,9 @@ await check("viaRoutes：直连就通时不探本机；直连挂了才探，并�
   const viaProbe = await viaRoutes(
     async (e) => {
       used.push(e.HTTPS_PROXY ?? "直连");
-      return e.HTTPS_PROXY === "http://127.0.0.1:7899" ? { ok: true, value: "值" } : { ok: false, err: "Connection was reset" };
+      return e.HTTPS_PROXY === "http://127.0.0.1:7899"
+        ? { ok: true, value: "值" }
+        : { ok: false, err: "Connection was reset" };
     },
     {
       proxies: () => [],

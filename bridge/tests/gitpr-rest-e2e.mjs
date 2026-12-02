@@ -44,8 +44,24 @@ const server = http.createServer((req, res) => {
   if (notFound) return json(404, { message: "Not Found" });
   if (url.pathname === "/repos/acme/demo/pulls") {
     return json(200, [
-      { number: 7, title: "Fix the thing", head: { ref: "feat/x" }, base: { ref: "main" }, draft: false, user: { login: "octo" }, updated_at: "2026-01-02T03:04:05Z" },
-      { number: 9, title: "Draft work", head: { ref: "wip" }, base: { ref: "main" }, draft: true, user: { login: "octo" }, updated_at: "2026-01-03T00:00:00Z" },
+      {
+        number: 7,
+        title: "Fix the thing",
+        head: { ref: "feat/x" },
+        base: { ref: "main" },
+        draft: false,
+        user: { login: "octo" },
+        updated_at: "2026-01-02T03:04:05Z",
+      },
+      {
+        number: 9,
+        title: "Draft work",
+        head: { ref: "wip" },
+        base: { ref: "main" },
+        draft: true,
+        user: { login: "octo" },
+        updated_at: "2026-01-03T00:00:00Z",
+      },
     ]);
   }
   if (url.pathname === "/repos/acme/demo/pulls/7") {
@@ -74,7 +90,11 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/repos/acme/demo/pulls/7/commits") {
     return json(200, [
-      { sha: "abc123", commit: { message: "Fix the thing\n\nmore text", author: { date: "2026-01-02T03:04:05Z", name: "Octo Cat" } }, author: { login: "octo" } },
+      {
+        sha: "abc123",
+        commit: { message: "Fix the thing\n\nmore text", author: { date: "2026-01-02T03:04:05Z", name: "Octo Cat" } },
+        author: { login: "octo" },
+      },
     ]);
   }
   return json(404, { message: "Not Found" });
@@ -93,7 +113,10 @@ test("gh 不在 → 列表改走 REST，草稿排后面", async () => {
   assert.equal(out.ok, true, out.error);
   assert.equal(out.via, "rest");
   assert.equal(out.repo, "acme/demo");
-  assert.deepEqual(out.prs.map((p) => p.number), [7, 9]);
+  assert.deepEqual(
+    out.prs.map((p) => p.number),
+    [7, 9],
+  );
   assert.equal(out.prs[1].draft, true);
   // 三条请求都要带：只看最后一条的话，以后多打一个请求就会漏判。
   assert.ok(seen.length > 0, "至少打过一次 REST");
@@ -109,10 +132,13 @@ test("gh 不在 → PR 信息也走 REST，files/commits 映射成面板要的�
   assert.equal(info.title, "Fix the thing");
   assert.equal(info.additions, 12);
   assert.equal(info.changedFiles, 2);
-  assert.deepEqual(info.files.map((f) => [f.path, f.changeType]), [
-    ["src/a.ts", "modified"],
-    ["src/old.ts", "deleted"],
-  ]);
+  assert.deepEqual(
+    info.files.map((f) => [f.path, f.changeType]),
+    [
+      ["src/a.ts", "modified"],
+      ["src/old.ts", "deleted"],
+    ],
+  );
   assert.equal(info.filesMore, 0);
   assert.equal(info.commits[0].oid, "abc123");
   assert.equal(info.commits[0].headline, "Fix the thing");

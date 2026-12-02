@@ -85,7 +85,14 @@ export function sessionBadge(s: BadgeSession): SessionBadge | null {
     };
   }
   if (s.running) {
-    return { kind: "run", text: tr("运行中"), cls: "run", title: tr("agent 正在推进"), pending: false, clickable: false };
+    return {
+      kind: "run",
+      text: tr("运行中"),
+      cls: "run",
+      title: tr("agent 正在推进"),
+      pending: false,
+      clickable: false,
+    };
   }
   // D170: 会话自己 settle 了，派出去的 runner 还在跑 —— 「完成」是假的，得先把这枚亮出来。
   if (bgBusy(s)) {
@@ -94,7 +101,9 @@ export function sessionBadge(s: BadgeSession): SessionBadge | null {
       kind: "bg",
       text: n > 1 ? tr("后台 {p1}", { p1: n }) : tr("后台"),
       cls: "run",
-      title: s.bg?.agent ? tr("子代理 {p1} 还在后台跑，pi 会在它回来时接着做", { p1: s.bg.agent }) : tr("子代理还在后台跑，pi 会在它回来时接着做"),
+      title: s.bg?.agent
+        ? tr("子代理 {p1} 还在后台跑，pi 会在它回来时接着做", { p1: s.bg.agent })
+        : tr("子代理还在后台跑，pi 会在它回来时接着做"),
       pending: false,
       clickable: true,
     };

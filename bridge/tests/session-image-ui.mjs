@@ -44,7 +44,11 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 
-const encode = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encode = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 const DIR = path.join(AGENT, "sessions", encode(WORK));
 fs.mkdirSync(DIR, { recursive: true });
 
@@ -117,14 +121,27 @@ try {
   await page.waitForSelector(".msg.user .msg-image img", { timeout: 30000 });
   const thumb = page.locator(".msg.user .msg-image img").first();
   const src = await thumb.getAttribute("src");
-  check("气泡里画出了缩略图，源头是桥的图片接口", Boolean(src && src.includes(`/api/session/image?id=${SID}`)), String(src));
-  check("缩略图有可点提示", (await page.locator(".msg.user .msg-image").first().getAttribute("title")) === "点击查看大图");
+  check(
+    "气泡里画出了缩略图，源头是桥的图片接口",
+    Boolean(src && src.includes(`/api/session/image?id=${SID}`)),
+    String(src),
+  );
+  check(
+    "缩略图有可点提示",
+    (await page.locator(".msg.user .msg-image").first().getAttribute("title")) === "点击查看大图",
+  );
 
   await page.locator(".msg.user .msg-image").first().click();
   await page.waitForSelector(".image-view .image-view-img", { timeout: 5000 });
   const big = await page.locator(".image-view-img").getAttribute("src");
-  const natural = await page.locator(".image-view-img").evaluate((img) => ({ w: img.naturalWidth, h: img.naturalHeight, complete: img.complete }));
-  check("点开灯箱，图是原图（1×1 PNG 解码成功）", Boolean(big === src) && natural.complete && natural.w === 1 && natural.h === 1, JSON.stringify(natural));
+  const natural = await page
+    .locator(".image-view-img")
+    .evaluate((img) => ({ w: img.naturalWidth, h: img.naturalHeight, complete: img.complete }));
+  check(
+    "点开灯箱，图是原图（1×1 PNG 解码成功）",
+    Boolean(big === src) && natural.complete && natural.w === 1 && natural.h === 1,
+    JSON.stringify(natural),
+  );
   await page.keyboard.press("Escape");
   await page.waitForSelector(".image-view", { state: "detached", timeout: 5000 });
   check("Escape 关掉灯箱", (await page.locator(".image-view").count()) === 0);
@@ -146,7 +163,11 @@ try {
   await page.locator(".image-sheet .image-open").click();
   await page.waitForSelector(".image-view .image-view-img", { timeout: 5000 });
   const pendingSrc = await page.locator(".image-view-img").getAttribute("src");
-  check("待发缩略图点开灯箱（本地 data URL）", Boolean(pendingSrc?.startsWith("data:image/")), String(pendingSrc?.slice(0, 24)));
+  check(
+    "待发缩略图点开灯箱（本地 data URL）",
+    Boolean(pendingSrc?.startsWith("data:image/")),
+    String(pendingSrc?.slice(0, 24)),
+  );
   await page.locator(".image-view-x").click();
   await page.waitForSelector(".image-view", { state: "detached", timeout: 5000 });
   check("× 关掉灯箱", (await page.locator(".image-view").count()) === 0);
@@ -160,8 +181,12 @@ try {
   await live.waitFor({ timeout: 20000 });
   const liveSrc = await live.getAttribute("src");
   const liveOk = await live.evaluate((img) => img.complete && img.naturalWidth > 0);
-  check("刚发出的图片走桥内存，也能点开", Boolean(liveSrc?.includes("item=user")) && liveOk, String(liveSrc?.slice(0, 80)));
-  await page.locator('.msg.user .msg-image').last().click();
+  check(
+    "刚发出的图片走桥内存，也能点开",
+    Boolean(liveSrc?.includes("item=user")) && liveOk,
+    String(liveSrc?.slice(0, 80)),
+  );
+  await page.locator(".msg.user .msg-image").last().click();
   await page.waitForSelector(".image-view .image-view-img", { timeout: 5000 });
   check("发出的图片灯箱解码成功", (await page.locator(".image-view-img").evaluate((img) => img.naturalWidth)) > 0);
   await page.keyboard.press("Escape");

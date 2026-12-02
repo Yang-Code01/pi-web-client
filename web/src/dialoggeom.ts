@@ -66,7 +66,7 @@ const COMPACT = 900;
 /**
  * 开场动画演完之前，逐帧把抓手贴回角上；最多跟这么多毫秒。
  * **别再用帧数当预算**（旧值是 18 帧）：帧数不是时间 —— 60Hz 上 18 帧 = 300ms，弹簧早演完了；
- * 170Hz 上只有 106ms，动画才演到 23%，之后没人再摆，抓手就冻在「窗还小一圈、还偏上」的位置（D498）。
+ * 170Hz 上只有 106ms，动画才演到 23%，之后没人再摆，抓手就冻在「窗还小一圈、还偏上」的位置（D502）。
  */
 const SETTLE_MAX_MS = 2000;
 /** 更老的「只有终端高度」那个键（Q-026 时代）。 */
@@ -653,7 +653,7 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
   const playing = (): boolean => panel.getAnimations().some((a) => a.playState === "running");
   // 入场动画（抽屉推进 / 窗口落下）期间 rect 一直在动，而 ResizeObserver 只认尺寸变化，看不到位移，
   // 所以先逐帧跟一遍。跟到动画**演完**为止，不是跟固定帧数：帧数在 60Hz 和 170Hz 上差三倍，
-  // 按帧数收工就会在半路上停手（D498）。窗口立刻被关掉的极端情况下 `SETTLE_MAX_MS` 兜底，
+  // 按帧数收工就会在半路上停手（D502）。窗口立刻被关掉的极端情况下 `SETTLE_MAX_MS` 兜底，
   // 别留下一个永远转下去的 rAF。
   let settleToken = 0;
   const settle = (): void => {

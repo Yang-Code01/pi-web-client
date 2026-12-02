@@ -41,7 +41,13 @@ function scene(names = []) {
     const stamp = new Date(at).toISOString();
     const rows = [
       { type: "session", version: 3, id, timestamp: stamp, cwd },
-      { type: "message", id: "m1", parentId: null, timestamp: stamp, message: { role: "user", content: [{ type: "text", text: `会话 ${id}` }] } },
+      {
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: stamp,
+        message: { role: "user", content: [{ type: "text", text: `会话 ${id}` }] },
+      },
     ];
     const file = path.join(folder, `${id}.jsonl`);
     fs.writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -70,7 +76,12 @@ test("#478 今天有会话的新组落在「今天这一档」的末尾", async 
   s.write("s-z", s.dir("z"), now - 9 * DAY);
   const first = await manager();
   first.list();
-  assert.deepEqual(order(first), [groupOf(first, s.dir("a")), groupOf(first, s.dir("b")), groupOf(first, s.dir("y")), groupOf(first, s.dir("z"))]);
+  assert.deepEqual(order(first), [
+    groupOf(first, s.dir("a")),
+    groupOf(first, s.dir("b")),
+    groupOf(first, s.dir("y")),
+    groupOf(first, s.dir("z")),
+  ]);
 
   // 新目录、今天：应该排到第 3 位（两个旧组之前），不是追加到末尾。
   s.write("s-new", s.dir("new"), now);
@@ -99,7 +110,11 @@ test("#478 子会话今天更新过，这个组就算今天", async () => {
   s.write("s-a-child", s.dir("a"), now);
   const second = await manager();
   second.list();
-  assert.deepEqual(order(second), [groupOf(second, s.dir("b")), groupOf(second, s.dir("a")), groupOf(second, s.dir("c"))]);
+  assert.deepEqual(order(second), [
+    groupOf(second, s.dir("b")),
+    groupOf(second, s.dir("a")),
+    groupOf(second, s.dir("c")),
+  ]);
 });
 
 test("#478 没有会话的空组算最旧：今天的新组插在它前面", async () => {

@@ -14,8 +14,30 @@ import test from "node:test";
 // 所以钉住前提：不是 zh-Hans 就当场说明为什么，而不是让几十条断言莫名其妙一起红。
 const { getLang } = await import("../src/i18n/index.ts");
 assert.equal(getLang(), "zh-Hans", "这些用例断言的是中文文案：运行前语言必须是 zh-Hans");
-const { fmtTok, mergeTwinFindings, roundLine, roundResult, roundStatusLabel, slotName, stageChips, stageClass, statePill, verdictOf, verdictLabel, waitText, worstSeverity, footerText, noteText, errorText, convClean, convFromJson, convProblems, convStoreKey, CONV_EMPTY, DEFAULT_CHECK } =
-  await import("../src/reviewauto.ts");
+const {
+  fmtTok,
+  mergeTwinFindings,
+  roundLine,
+  roundResult,
+  roundStatusLabel,
+  slotName,
+  stageChips,
+  stageClass,
+  statePill,
+  verdictOf,
+  verdictLabel,
+  waitText,
+  worstSeverity,
+  footerText,
+  noteText,
+  errorText,
+  convClean,
+  convFromJson,
+  convProblems,
+  convStoreKey,
+  CONV_EMPTY,
+  DEFAULT_CHECK,
+} = await import("../src/reviewauto.ts");
 
 /**
  * 一轮的夹具。`fix` 这类嵌套对象**故意只给用到的字段**（纯 JS，不按 `AutoFixView` 逐格补齐）：
@@ -49,7 +71,15 @@ const state = (over = {}) => ({
   startedAt: new Date().toISOString(),
   endedAt: "",
   stopping: false,
-  config: { mode: "pr", pr: 747, branch: "feat/x", maxRounds: 10, autoMerge: false, models: { a: { provider: "p", model: "a", label: "A" }, b: { provider: "p", model: "b", label: "B" } }, repo: "/r" },
+  config: {
+    mode: "pr",
+    pr: 747,
+    branch: "feat/x",
+    maxRounds: 10,
+    autoMerge: false,
+    models: { a: { provider: "p", model: "a", label: "A" }, b: { provider: "p", model: "b", label: "B" } },
+    repo: "/r",
+  },
   merge: { pr: 747, state: "waiting", note: "" },
   ...over,
 });
@@ -73,7 +103,10 @@ test("阶段条：不超过 6 轮时全给出来，且按轮号升序（乱序�
   // 与上一条（> 6 轮只留最近 6 格）钉的是两件事：这里验「不截断 + 排序」，
   // 而且 `stageChips` 只看 rounds —— status 不参与，用 signed 只是顺手。
   const rounds = [round(3), round(1), round(2)];
-  assert.deepEqual(stageChips(state({ rounds, status: "signed" })).map((r) => r.n), [1, 2, 3]);
+  assert.deepEqual(
+    stageChips(state({ rounds, status: "signed" })).map((r) => r.n),
+    [1, 2, 3],
+  );
 });
 
 test("状态词：跳过 ≠ 签收", () => {
@@ -86,7 +119,11 @@ test("状态词：跳过 ≠ 签收", () => {
   const miss = round(2, { status: "clean", note: "unreviewed", notReported: 3 });
   assert.equal(stageClass(miss, state({ rounds: [miss], cur: 2, status: "running" })), "wait", "没评全不给通过色");
   const adv = round(3, { status: "clean", note: "advisory", findings: 2 });
-  assert.equal(stageClass(adv, state({ rounds: [adv], cur: 3, status: "running" })), "ok", "只有非阻塞仍算这条线上的通过");
+  assert.equal(
+    stageClass(adv, state({ rounds: [adv], cur: 3, status: "running" })),
+    "ok",
+    "只有非阻塞仍算这条线上的通过",
+  );
   assert.notEqual(roundStatusLabel({ status: "skipped" }), roundStatusLabel({ status: "clean" }));
 });
 
@@ -101,7 +138,10 @@ test("轮次上的说明：桥只给码，这里翻成人话；认不出来的�
   assert.equal(noteText("skipped"), "你跳过了这一轮");
   assert.equal(noteText("user-stopped"), "你按了停止");
   assert.equal(noteText("migrated"), "早先停在这一轮，结果没收口");
-  assert.equal(errorText({ errorCode: "child_no_output", error: "90 秒没有任何输出" }), "评审进程 90 秒没有任何输出，被当成卡住中止");
+  assert.equal(
+    errorText({ errorCode: "child_no_output", error: "90 秒没有任何输出" }),
+    "评审进程 90 秒没有任何输出，被当成卡住中止",
+  );
   assert.equal(errorText({ errorCode: "weird", error: "网关掉线" }), "网关掉线");
   assert.equal(noteText("stale"), "桥重启了，这一轮没跑完");
   assert.equal(noteText(""), "");
@@ -113,7 +153,10 @@ test("一轮的标题行：四种状态各说各的", () => {
   assert.match(roundLine(round(1, { status: "clean", note: "dismissed" })), /误报/);
   assert.match(roundLine(round(2, { status: "skipped" })), /跳过/);
   assert.match(roundLine(round(2, { status: "failed" })), /失败/);
-  assert.match(roundLine(round(2, { status: "findings", findings: 3, fix: { files: 2, added: 5, removed: 1 } })), /3 条意见.*2 个文件/s);
+  assert.match(
+    roundLine(round(2, { status: "findings", findings: 3, fix: { files: 2, added: 5, removed: 1 } })),
+    /3 条意见.*2 个文件/s,
+  );
 });
 
 test("一轮的标题行：两家同评写 A+B，老记录只有一家写 A", () => {
@@ -136,25 +179,70 @@ test("一轮的标题行：只剩非阻塞意见 / 有文件没交代，各说�
 });
 
 test("两家并意见：同文件同类别、行号挨着的并成一条（跟桥端一个口径）", () => {
-  const f = (key, line, content, category = "bug", severity = "high") => ({ key, path: "a.ts", startLine: line, endLine: line, category, severity, content });
+  const f = (key, line, content, category = "bug", severity = "high") => ({
+    key,
+    path: "a.ts",
+    startLine: line,
+    endLine: line,
+    category,
+    severity,
+    content,
+  });
   const main = [f("k1", 10, "数组越界"), f("k2", 40, "别的问题")];
   const merged = mergeTwinFindings(main, [f("k9", 11, "越界读了一格"), f("k8", 42, "同一个问题的另一种说法")]);
-  assert.deepEqual(merged.map((x) => x.key), ["k1", "k2"], "差 1 行、差 2 行都并掉");
+  assert.deepEqual(
+    merged.map((x) => x.key),
+    ["k1", "k2"],
+    "差 1 行、差 2 行都并掉",
+  );
   const near3 = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 13, "另一处")]);
-  assert.deepEqual(near3.map((x) => x.key), ["k1", "k2"], "差 3 行超出容差，是两件事");
+  assert.deepEqual(
+    near3.map((x) => x.key),
+    ["k1", "k2"],
+    "差 3 行超出容差，是两件事",
+  );
   const far = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 60, "另一处")]);
-  assert.deepEqual(far.map((x) => x.key), ["k1", "k2"], "隔得远的是两件事");
+  assert.deepEqual(
+    far.map((x) => x.key),
+    ["k1", "k2"],
+    "隔得远的是两件事",
+  );
   const other = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k2", 10, "写法", "style")]);
   assert.equal(other.length, 2, "类别不同不并");
-  assert.deepEqual(mergeTwinFindings(main, [f("k1", 10, "数组越界")]).map((x) => x.key), ["k1", "k2"], "同 key 不重复进");
+  assert.deepEqual(
+    mergeTwinFindings(main, [f("k1", 10, "数组越界")]).map((x) => x.key),
+    ["k1", "k2"],
+    "同 key 不重复进",
+  );
   // 被「挨着」并掉的那条也记成见过：同一个 key 再出现一次（换了行号）不能再进。
-  const twice = mergeTwinFindings([f("k1", 10, "数组越界")], [f("k9", 11, "挨着被并掉"), f("k9", 60, "同一条的另一种说法")]);
-  assert.deepEqual(twice.map((x) => x.key), ["k1"], "并掉的同一条再来一次也不进");
+  const twice = mergeTwinFindings(
+    [f("k1", 10, "数组越界")],
+    [f("k9", 11, "挨着被并掉"), f("k9", 60, "同一条的另一种说法")],
+  );
+  assert.deepEqual(
+    twice.map((x) => x.key),
+    ["k1"],
+    "并掉的同一条再来一次也不进",
+  );
   // 同一处留严重的那条：先把 low 收进来、第二家同一处报 critical，不能因为「先到」把高的丢了。
-  assert.deepEqual(mergeTwinFindings([f("k1", 10, "写法", "bug", "low")], [f("k2", 11, "越界读", "bug", "critical")]).map((x) => x.key), ["k2"], "同一处留级别高的");
-  assert.deepEqual(mergeTwinFindings([f("k1", 10, "越界读", "bug", "high")], [f("k2", 11, "写法", "bug", "low")]).map((x) => x.key), ["k1"], "已经收了高的就不再降级");
+  assert.deepEqual(
+    mergeTwinFindings([f("k1", 10, "写法", "bug", "low")], [f("k2", 11, "越界读", "bug", "critical")]).map(
+      (x) => x.key,
+    ),
+    ["k2"],
+    "同一处留级别高的",
+  );
+  assert.deepEqual(
+    mergeTwinFindings([f("k1", 10, "越界读", "bug", "high")], [f("k2", 11, "写法", "bug", "low")]).map((x) => x.key),
+    ["k1"],
+    "已经收了高的就不再降级",
+  );
   // 行号 0 = 定位不到：没法确认是同一处，不能按「差 0 行」并掉。
-  assert.equal(mergeTwinFindings([f("k1", 0, "数组越界")], [f("k2", 0, "另一处越界")]).length, 2, "定位不到的不能当同一处");
+  assert.equal(
+    mergeTwinFindings([f("k1", 0, "数组越界")], [f("k2", 0, "另一处越界")]).length,
+    2,
+    "定位不到的不能当同一处",
+  );
 });
 
 test("抬头那枚状态：跑着给轮次、签收给结论", () => {
@@ -229,14 +317,23 @@ test("回执对得上意见：「只写路径」的判定只认领一条，不�
 });
 
 test("一轮的结论不含抬头：明细行与 title 各拼一次", () => {
-  assert.equal(roundResult(round(3, { status: "findings", findings: 2, fix: { files: 1, added: 3, removed: 1 } })), "2 条意见 → 已修 1 个文件");
+  assert.equal(
+    roundResult(round(3, { status: "findings", findings: 2, fix: { files: 1, added: 3, removed: 1 } })),
+    "2 条意见 → 已修 1 个文件",
+  );
   assert.ok(!roundResult(round(3, { status: "clean" })).includes("#3"), "结论里不带 #n A 抬头");
   assert.equal(roundLine(round(3, { status: "clean" })), "#3 A · 零意见 · 签收");
 });
 
 test("底行：轮数 + token + 用时", () => {
   const started = new Date(Date.now() - 7 * 60_000).toISOString();
-  const text = footerText({ rounds: [round(1), round(2)], tokens: 12000, startedAt: started, endedAt: "", status: "running" });
+  const text = footerText({
+    rounds: [round(1), round(2)],
+    tokens: 12000,
+    startedAt: started,
+    endedAt: "",
+    status: "running",
+  });
   assert.match(text, /2 轮/);
   assert.match(text, /12\.0k tok/);
   assert.match(text, /分钟/);
@@ -248,7 +345,11 @@ test("底行：已经停下但缺 endedAt 的记录，用时不再一直往上�
   const stopped = footerText({ ...base, status: "stopped" });
   assert.doesNotMatch(stopped, /分钟/, "拿不到结束时刻就不报用时（否则每次重绘都在涨）");
   // 有 endedAt 就照实报
-  const withEnd = footerText({ ...base, status: "stopped", endedAt: new Date(Date.parse(started) + 3 * 60_000).toISOString() });
+  const withEnd = footerText({
+    ...base,
+    status: "stopped",
+    endedAt: new Date(Date.parse(started) + 3 * 60_000).toISOString(),
+  });
   assert.match(withEnd, /3 分钟/);
   // 还在跑 / 暂停中：用「现在」
   assert.match(footerText({ ...base, status: "paused" }), /分钟/);
@@ -257,12 +358,15 @@ test("底行：已经停下但缺 endedAt 的记录，用时不再一直往上�
 test("仓库约定：认不出的值退回默认（与桥端 normalizeConventions 同口径）", () => {
   assert.deepEqual(convClean(undefined), CONV_EMPTY);
   assert.deepEqual(convClean({ remote: "up stream", mergeMethod: "ff", worktree: "../wt", check: "  " }), CONV_EMPTY);
-  assert.deepEqual(convClean({ check: "go test ./...", remote: "upstream", mergeMethod: "squash", worktree: "../{repo}-wt/{branch}" }), {
-    check: "go test ./...",
-    remote: "upstream",
-    mergeMethod: "squash",
-    worktree: "../{repo}-wt/{branch}",
-  });
+  assert.deepEqual(
+    convClean({ check: "go test ./...", remote: "upstream", mergeMethod: "squash", worktree: "../{repo}-wt/{branch}" }),
+    {
+      check: "go test ./...",
+      remote: "upstream",
+      mergeMethod: "squash",
+      worktree: "../{repo}-wt/{branch}",
+    },
+  );
   // 落在主检出里面的布局与「带空格的远端名」一样：清洗时退回默认（面板上另有红字挡住开始）
   assert.equal(convClean({ worktree: "{repo}-wt/{branch}" }).worktree, "");
   assert.equal(convProblems({ worktree: "{repo}-wt/{branch}" }).worktree, "inside");

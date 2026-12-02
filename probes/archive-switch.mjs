@@ -67,12 +67,33 @@ const byId = (id) => SESSIONS.find((s) => s.id === id);
 const CUR = "st-2"; // 开在 ★ 行中间的那颗
 const RIGHT = "st-3"; // 它的右邻
 // 一个工作区：桩桥也带 workspace 快照，走的是真桥那条「本区 ★」的路，而不是置顶列表的兜底。
-const WS = { groups: [{ id: "e:/demo", name: "demo", key: "E:/demo", manual: false }], overrides: {}, keys: { "e:/demo": "e:/demo" } };
+const WS = {
+  groups: [{ id: "e:/demo", name: "demo", key: "E:/demo", manual: false }],
+  overrides: {},
+  keys: { "e:/demo": "e:/demo" },
+};
 const MANAGE = { pin: ["st-1", "st-2", "st-3", "st-4"], order: [], archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -111,7 +132,17 @@ server.on("upgrade", (req, socket, head) => {
       }
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage" && msg.action === "archive") {
         const ids = (Array.isArray(msg.ids) ? msg.ids : []).map(String);
@@ -124,7 +155,17 @@ server.on("upgrade", (req, socket, head) => {
         cast({ type: "manage", manage: MANAGE });
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, workspace: WS, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        workspace: WS,
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 // 7899 可能被别的程序占着（这台机器上是 VPN 客户端），占着就换一个空闲口，不要求调用方带 env。
@@ -168,7 +209,10 @@ const row = () =>
     now: (() => {
       const btn = document.querySelector(".ws-session-row .now-chip-slot .now-btn");
       const chip = btn?.querySelector(".now-chip");
-      return { shown: Boolean(btn) && !btn.hidden && !(chip && chip.hidden), name: btn?.querySelector(".now-name")?.textContent?.trim() ?? "" };
+      return {
+        shown: Boolean(btn) && !btn.hidden && !(chip && chip.hidden),
+        name: btn?.querySelector(".now-name")?.textContent?.trim() ?? "",
+      };
     })(),
   }));
 
@@ -227,8 +271,14 @@ ok(after.active === RIGHT, `回声后左栏 .active 是右邻 ${RIGHT}（实际 
 ok(after.curChip === RIGHT, `回声后 ★ 行 .cur 是右邻 ${RIGHT}（实际 ${after.curChip}）`);
 box = await row();
 ok(!box.chips.some((c) => c.id === CUR), "被归档那颗已经从 ★ 行消失");
-ok(box.chips.map((c) => c.id).join(",") === "st-1,st-3,st-4", `★ 行的邻居没挪位（${box.chips.map((c) => c.id).join(" → ")}）`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-right.png`), clip: { x: 0, y: 0, width: 1100, height: 170 } });
+ok(
+  box.chips.map((c) => c.id).join(",") === "st-1,st-3,st-4",
+  `★ 行的邻居没挪位（${box.chips.map((c) => c.id).join(" → ")}）`,
+);
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-right.png`),
+  clip: { x: 0, y: 0, width: 1100, height: 170 },
+});
 
 // 3) 第 1 格自始至终没有画过那颗被归档的会话
 const firstCell = await page.evaluate(() => ({ hit: window.__firstCellHit, samples: window.__firstCell.length }));
@@ -244,7 +294,10 @@ await page.locator(`.session-card[data-id="${notCur}"] .card-acts.bottom .card-a
 for (let i = 0; i < 40 && !MANAGE.archived.includes(notCur); i += 1) await sleep(100);
 await sleep(500);
 const still = await current();
-ok(frames.length === 2 && frames[1].ids.join(",") === notCur, `卡片按钮也走同一个归档收口（${JSON.stringify(frames[1])}）`);
+ok(
+  frames.length === 2 && frames[1].ids.join(",") === notCur,
+  `卡片按钮也走同一个归档收口（${JSON.stringify(frames[1])}）`,
+);
 ok(still.hash === before.hash && still.active === before.active, `归档非当前会话：中栏一动不动（${still.hash}）`);
 ok(MANAGE.archived.includes(notCur), "……而它确实进了归档");
 
@@ -257,14 +310,20 @@ const reread = await current();
 ok(reread.hash === CUR, `归档会话能正常打开并留在中栏（hash = ${reread.hash}）`);
 ok(frames.length === 2, `打开归档会话不发任何归档帧（仍是 ${frames.length} 帧）`);
 const rereadBox = await row();
-ok(rereadBox.now.shown === false, `已归档的当前会话也不许占第 1 格（第 1 格显示 ${rereadBox.now.shown ? rereadBox.now.name : "（没有出场）"}）`);
+ok(
+  rereadBox.now.shown === false,
+  `已归档的当前会话也不许占第 1 格（第 1 格显示 ${rereadBox.now.shown ? rereadBox.now.name : "（没有出场）"}）`,
+);
 
 // 控制组：打开一颗不在 ★ 行里的会话 → 第 1 格必须出场并写着它。
 // 没这一步，上面的「自始至终没画过」就可能是采样器永远看不见东西导致的假绿。
 await page.locator(`.session-card[data-id="st-5"]`).click();
 await sleep(700);
 const ctrl = await row();
-ok(ctrl.now.shown === true && ctrl.now.name === NAMES["st-5"], `控制组：不在 ★ 行的当前会话占住第 1 格（显示「${ctrl.now.name}」）`);
+ok(
+  ctrl.now.shown === true && ctrl.now.name === NAMES["st-5"],
+  `控制组：不在 ★ 行的当前会话占住第 1 格（显示「${ctrl.now.name}」）`,
+);
 
 /** 中栏的空态：现成那句「还没有打开会话 / 左边选一个，或者开一个新的」。 */
 const emptyState = () =>
@@ -297,7 +356,10 @@ await page.locator(`.session-card[data-id="st-4"]`).click();
 await page.waitForFunction(() => location.hash === "#/s/st-4", null, { timeout: 5000 });
 await sleep(400);
 const rightmostBefore = await row();
-ok(rightmostBefore.chips.map((c) => c.id).join(",") === "st-3,st-4", `归档前 ★ 行 = ${rightmostBefore.chips.map((c) => c.id).join(" → ")}（st-4 是最右那颗）`);
+ok(
+  rightmostBefore.chips.map((c) => c.id).join(",") === "st-3,st-4",
+  `归档前 ★ 行 = ${rightmostBefore.chips.map((c) => c.id).join(" → ")}（st-4 是最右那颗）`,
+);
 await archiveChip("st-4");
 await page.waitForFunction(() => location.hash === "#/s/st-3", null, { timeout: 8000 });
 await sleep(500);
@@ -308,11 +370,16 @@ ok(left.active === "st-3", `左栏 .active 也落在左邻 st-3（实际 ${left.
 ok(left.curChip === "st-3", `★ 行 .cur 也落在左邻 st-3（实际 ${left.curChip}）`);
 box = await row();
 ok(box.chips.map((c) => c.id).join(",") === "st-3", `★ 行只剩 st-3（${box.chips.map((c) => c.id).join(" → ")}）`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-left.png`), clip: { x: 0, y: 0, width: 1100, height: 170 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-left.png`),
+  clip: { x: 0, y: 0, width: 1100, height: 170 },
+});
 
 // 7) #190：归档唯一一颗 ★ → 中栏空态 + 地址栏无会话形态；刷新后仍是空态
 await archiveChip("st-3");
-await page.waitForFunction(() => location.hash === "#/" && document.querySelector(".chat-empty"), null, { timeout: 8000 });
+await page.waitForFunction(() => location.hash === "#/" && document.querySelector(".chat-empty"), null, {
+  timeout: 8000,
+});
 await sleep(500);
 const empty = await emptyState();
 ok(frames.length === 4 && frames[3].ids.join(",") === "st-3", `唯一那颗只发了一帧归档（${JSON.stringify(frames[3])}）`);
@@ -339,7 +406,10 @@ await page.locator(`.session-card[data-id="st-5"]`).click();
 await page.waitForFunction(() => location.hash === "#/s/st-5", null, { timeout: 5000 });
 await sleep(400);
 const back = await emptyState();
-ok(back.hash === "#/s/st-5" && back.active === "st-5", `空态后从左侧打开会话能正常回去（hash = ${back.hash}，active = ${back.active}）`);
+ok(
+  back.hash === "#/s/st-5" && back.active === "st-5",
+  `空态后从左侧打开会话能正常回去（hash = ${back.hash}，active = ${back.active}）`,
+);
 ok(back.empty === false, "……空态随之收起");
 
 /* ------------------------------------------------------------------ #191
@@ -419,10 +489,18 @@ async function openManager(p) {
 async function bulkArchive(p, ids) {
   await openManager(p);
   for (const id of ids) {
-    await p.locator(".mgr-sheet .mgr-row").filter({ hasText: NAMES[id] }).first().locator('input[type="checkbox"]').check();
+    await p
+      .locator(".mgr-sheet .mgr-row")
+      .filter({ hasText: NAMES[id] })
+      .first()
+      .locator('input[type="checkbox"]')
+      .check();
     await sleep(150);
   }
-  await p.locator(".mgr-sheet .mgr-foot .btn").filter({ hasText: /^归档$/ }).click();
+  await p
+    .locator(".mgr-sheet .mgr-foot .btn")
+    .filter({ hasText: /^归档$/ })
+    .click();
 }
 
 /** 关掉面板，好让 DOM 断言不被浮层挡着（overlay 不挡查询，但关掉更接近用户看到的结局）。 */
@@ -438,13 +516,22 @@ async function closeManager(p) {
 // 8) 批量归档（会话管理面板）含当前会话 → 与气泡演出同落点：右邻
 let p2 = await freshPage();
 let start = await landing(p2);
-ok(start.hash === `#/s/${CUR}` && start.chips.join(",") === "st-1,st-2,st-3,st-4", `批量场景起点：中栏 ${start.hash}，★ 行 ${start.chips.join(" → ")}`);
+ok(
+  start.hash === `#/s/${CUR}` && start.chips.join(",") === "st-1,st-2,st-3,st-4",
+  `批量场景起点：中栏 ${start.hash}，★ 行 ${start.chips.join(" → ")}`,
+);
 await bulkArchive(p2, [CUR]);
 await settle(p2, (id) => location.hash === `#/s/${id}`, RIGHT);
 await closeManager(p2);
 let land = await landing(p2);
-ok(frames.length === 1 && frames[0].ids.join(",") === CUR, `管理面板批量（一颗）只发一帧归档（${JSON.stringify(frames)}）`);
-ok(land.hash === `#/s/${RIGHT}` && land.active === RIGHT && land.curChip === RIGHT, `批量归档当前会话 → 与演出路径同落点 ${RIGHT}（hash = ${land.hash}，active = ${land.active}，★ 行 = ${land.curChip}）`);
+ok(
+  frames.length === 1 && frames[0].ids.join(",") === CUR,
+  `管理面板批量（一颗）只发一帧归档（${JSON.stringify(frames)}）`,
+);
+ok(
+  land.hash === `#/s/${RIGHT}` && land.active === RIGHT && land.curChip === RIGHT,
+  `批量归档当前会话 → 与演出路径同落点 ${RIGHT}（hash = ${land.hash}，active = ${land.active}，★ 行 = ${land.curChip}）`,
+);
 ok(land.chips.join(",") === "st-1,st-3,st-4", `★ 行少掉那颗（${land.chips.join(" → ")}）`);
 
 // 9) 批量里同时带走当前会话和它的右邻 → 邻居按**归档之后**的 ★ 行算，跳过同批那颗，落到左邻
@@ -452,8 +539,14 @@ await bulkArchive(p2, ["st-3", "st-4"]);
 await settle(p2, () => location.hash === "#/s/st-1");
 await closeManager(p2);
 land = await landing(p2);
-ok(frames.length === 2 && sameSet(frames[1].ids, ["st-3", "st-4"]), `第二次批量只发一帧、带走两颗（${JSON.stringify(frames[1])}）`);
-ok(land.hash === "#/s/st-1" && land.active === "st-1", `同批右邻被跳过 → 落在归档后 ★ 行的左邻 st-1（hash = ${land.hash}，active = ${land.active}）`);
+ok(
+  frames.length === 2 && sameSet(frames[1].ids, ["st-3", "st-4"]),
+  `第二次批量只发一帧、带走两颗（${JSON.stringify(frames[1])}）`,
+);
+ok(
+  land.hash === "#/s/st-1" && land.active === "st-1",
+  `同批右邻被跳过 → 落在归档后 ★ 行的左邻 st-1（hash = ${land.hash}，active = ${land.active}）`,
+);
 ok(land.chips.join(",") === "st-1", `★ 行只剩 st-1（${land.chips.join(" → ")}）`);
 
 // 10) 批量把 ★ 行整行带走 → 与单颗一样进空态
@@ -462,7 +555,10 @@ await settle(p2, () => location.hash === "#/" && Boolean(document.querySelector(
 await closeManager(p2);
 land = await landing(p2);
 ok(frames.length === 3 && frames[2].ids.join(",") === "st-1", `第三次批量只发一帧（${JSON.stringify(frames[2])}）`);
-ok(land.hash === "#/" && land.active === null && land.empty === true, `★ 行整行被带走 → 空态（hash = ${JSON.stringify(land.hash)}）`);
+ok(
+  land.hash === "#/" && land.active === null && land.empty === true,
+  `★ 行整行被带走 → 空态（hash = ${JSON.stringify(land.hash)}）`,
+);
 ok(land.chips.length === 0, "……★ 行一颗都不剩");
 await p2.context().close();
 
@@ -472,19 +568,31 @@ await bulkArchive(p3, ["st-3", "st-4"]);
 for (let i = 0; i < 40 && !MANAGE.archived.includes("st-4"); i += 1) await sleep(100);
 await closeManager(p3);
 const untouched = await landing(p3);
-ok(frames.length === 1 && sameSet(frames[0].ids, ["st-3", "st-4"]), `批量不含当前会话：只发一帧、两颗都在里面（${JSON.stringify(frames[0])}）`);
-ok(untouched.hash === `#/s/${CUR}` && untouched.active === CUR, `……中栏一动不动（hash = ${untouched.hash}，active = ${untouched.active}）`);
+ok(
+  frames.length === 1 && sameSet(frames[0].ids, ["st-3", "st-4"]),
+  `批量不含当前会话：只发一帧、两颗都在里面（${JSON.stringify(frames[0])}）`,
+);
+ok(
+  untouched.hash === `#/s/${CUR}` && untouched.active === CUR,
+  `……中栏一动不动（hash = ${untouched.hash}，active = ${untouched.active}）`,
+);
 ok(untouched.curChip === CUR, `……★ 行 .cur 仍是当前会话（${untouched.curChip}）`);
 await p3.context().close();
 
 // 12) 窄屏（★ 行整行不显示）：落点与壳 A 一致
 const p4 = await freshPage({ viewport: { width: 760, height: 900 } });
-ok((await p4.evaluate(() => document.documentElement.dataset.compact)) === "true", "窄屏：data-compact 生效（★ 行整行不显示）");
+ok(
+  (await p4.evaluate(() => document.documentElement.dataset.compact)) === "true",
+  "窄屏：data-compact 生效（★ 行整行不显示）",
+);
 await bulkArchive(p4, [CUR]);
 await settle(p4, (id) => location.hash === `#/s/${id}`, RIGHT);
 await closeManager(p4);
 const narrow = await landing(p4);
-ok(narrow.hash === `#/s/${RIGHT}` && narrow.active === RIGHT, `窄屏批量归档当前会话 → 与壳 A 同落点 ${RIGHT}（hash = ${narrow.hash}，active = ${narrow.active}）`);
+ok(
+  narrow.hash === `#/s/${RIGHT}` && narrow.active === RIGHT,
+  `窄屏批量归档当前会话 → 与壳 A 同落点 ${RIGHT}（hash = ${narrow.hash}，active = ${narrow.active}）`,
+);
 ok(narrow.chips.length === 0, "……窄屏确实没有 ★ 行（落点靠的是同一份顺序）");
 await p4.context().close();
 
@@ -496,7 +604,10 @@ for (const layout of ["b", "c", "d"]) {
   await settle(p, (id) => location.hash === `#/s/${id}`, RIGHT);
   await closeManager(p);
   const got = await landing(p);
-  ok(got.hash === `#/s/${RIGHT}` && got.active === RIGHT, `壳 ${layout}：批量归档当前会话 → 与壳 A 同落点 ${RIGHT}（hash = ${got.hash}，active = ${got.active}）`);
+  ok(
+    got.hash === `#/s/${RIGHT}` && got.active === RIGHT,
+    `壳 ${layout}：批量归档当前会话 → 与壳 A 同落点 ${RIGHT}（hash = ${got.hash}，active = ${got.active}）`,
+  );
   ok(got.chips.length === 0, `壳 ${layout}：没有 ★ 行（落点不受壳影响）`);
   await p.context().close();
 }

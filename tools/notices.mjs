@@ -179,7 +179,9 @@ function render() {
   out.push("## 三、本仓库");
   out.push("");
   out.push("- **pi-web-client** — Apache-2.0，见 [LICENSE](LICENSE)。");
-  out.push("- 桥端调用本机的 LibreOffice（`soffice`）与 PowerPoint（COM）做预览转换，它们不随本项目分发，各自适用其自身许可。");
+  out.push(
+    "- 桥端调用本机的 LibreOffice（`soffice`）与 PowerPoint（COM）做预览转换，它们不随本项目分发，各自适用其自身许可。",
+  );
   out.push("");
   out.push("## 四、商标与说明性使用");
   out.push("");
@@ -218,7 +220,7 @@ function entry(p) {
   const copyrights = copyrightLines(text);
   if (copyrights.length) block.push(`- 版权：${copyrights.map((c) => c.replace(/^[*/#\s]+/, "")).join("；")}`);
   else if (p.meta.author) {
-    const author = typeof p.meta.author === "string" ? p.meta.author : p.meta.author.name ?? "";
+    const author = typeof p.meta.author === "string" ? p.meta.author : (p.meta.author.name ?? "");
     if (author) block.push(`- 作者：${author}`);
   }
   block.push("");
@@ -228,8 +230,10 @@ function entry(p) {
     block.push("```");
   } else if (/^MIT$/i.test(license.trim())) {
     // 包内没有 LICENSE 文件（只在 package.json 里写了 MIT）：附标准正文，版权人取作者字段。
-    const author = typeof p.meta.author === "string" ? p.meta.author : p.meta.author?.name ?? "";
-    block.push(`_该组件未随包提供许可证文件，据其 \`package.json\` 声明为 MIT；以下为 MIT 标准正文（版权人：${author || "见上方作者行"}）。_`);
+    const author = typeof p.meta.author === "string" ? p.meta.author : (p.meta.author?.name ?? "");
+    block.push(
+      `_该组件未随包提供许可证文件，据其 \`package.json\` 声明为 MIT；以下为 MIT 标准正文（版权人：${author || "见上方作者行"}）。_`,
+    );
     block.push("");
     block.push("```text");
     block.push(author ? `Copyright (c) ${author}` : "Copyright (c) the authors");
@@ -275,5 +279,7 @@ if (check) {
   fs.mkdirSync(path.dirname(OUT_BANNER), { recursive: true });
   fs.writeFileSync(OUT, expected);
   fs.writeFileSync(OUT_BANNER, banner);
-  console.log(`已写出 ${path.relative(ROOT, OUT)}（${(expected.length / 1024).toFixed(1)} KB）与 ${path.relative(ROOT, OUT_BANNER)}`);
+  console.log(
+    `已写出 ${path.relative(ROOT, OUT)}（${(expected.length / 1024).toFixed(1)} KB）与 ${path.relative(ROOT, OUT_BANNER)}`,
+  );
 }

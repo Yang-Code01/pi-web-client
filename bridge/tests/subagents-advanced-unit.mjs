@@ -46,7 +46,7 @@ check("折叠状态记在自己那条键上，不和设置页的 pi.settings.adv
   assert.notEqual(SUBAGENTS_ADVANCED_OPEN_KEY, "pi.settings.advanced");
 });
 
-check("折叠状态：只认 \"1\" 是展开，没存过 / \"0\" / 别的值都算折叠", () => {
+check('折叠状态：只认 "1" 是展开，没存过 / "0" / 别的值都算折叠', () => {
   assert.equal(subagentsAdvancedOpen("1"), true);
   assert.equal(subagentsAdvancedOpen("0"), false);
   assert.equal(subagentsAdvancedOpen(null), false);

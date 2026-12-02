@@ -97,7 +97,12 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => {
   // 页面先建 WS / 拉 /api/me 再被 401 挡在登录页，这条 401 是登录流程自己的，不算这次变更的错。
-  if (m.type() === "error" && !m.text().includes("401 (Unauthorized)")) errors.push(m.text().slice(0, 200));
+  // 「Failed to load resource」是网络层报的 HTTP 失败，不是脚本报错：隔离实例只用自己的 state，
+  // 但会话列表用的是真的 `~/.pi/agent/sessions` —— 某条真实历史里带 GitHub 卡片 / 内网通线程，
+  // 那些端点在这个例子里拿不到数据，于是 console 里落一条 500。真正的 JS 错误仍由 pageerror 抓。
+  const text = m.text();
+  const noisy = text.includes("401 (Unauthorized)") || text.startsWith("Failed to load resource");
+  if (m.type() === "error" && !noisy) errors.push(text.slice(0, 200));
 });
 // 这个探针的几何断言是拿「视觉 px」跟「布局 px」直接对账的（写在默认字号还是 100% 的时候）。
 // 外观字号默认已经是 125%：这里**尽量**把 `pi.prefs.scale` 钉回 100%，让两种 px 相等、读数好认。
@@ -106,7 +111,10 @@ page.on("console", (m) => {
 // 真在 150% / 控制台式宿主下验换算的是 `web/tests/dialog-geom-browser.mjs`。
 await page.addInitScript(() => {
   try {
-    localStorage.setItem("pi.prefs", JSON.stringify({ ...(JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {}), scale: 1 }));
+    localStorage.setItem(
+      "pi.prefs",
+      JSON.stringify({ ...(JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {}), scale: 1 }),
+    );
   } catch {
     /* 读不到就按默认来 */
   }
@@ -235,8 +243,20 @@ await page.mouse.move(cb.x + cb.width / 2 - 300, cb.y + cb.height / 2 - 100, { s
 await page.mouse.up();
 await sleep(250);
 const b2 = await dock.boundingBox();
-log("resized:", Math.round(b1.width), "x", Math.round(b1.height), "→", Math.round(b2.width), "x", Math.round(b2.height));
-ok(Math.abs(b2.width - (b1.width - 300)) <= 2 && Math.abs(b2.height - (b1.height - 100)) <= 2, "右下拉小：宽和高都跟着指针变");
+log(
+  "resized:",
+  Math.round(b1.width),
+  "x",
+  Math.round(b1.height),
+  "→",
+  Math.round(b2.width),
+  "x",
+  Math.round(b2.height),
+);
+ok(
+  Math.abs(b2.width - (b1.width - 300)) <= 2 && Math.abs(b2.height - (b1.height - 100)) <= 2,
+  "右下拉小：宽和高都跟着指针变",
+);
 ok(Math.abs(b2.x - b1.x) <= 2 && Math.abs(b2.y - b1.y) <= 2, "拉大小的时候左上角不动");
 const resized = await geom();
 const scale2 = await uiScale();
@@ -260,11 +280,17 @@ await page.screenshot({ path: path.join(SHOTS, "2-dragged.png") });
 await page.locator(".term-body").click();
 await page.keyboard.type("echo MK_ALIVE_1");
 await page.keyboard.press("Enter");
-ok(await until(async () => (await rows.innerText()).includes("MK_ALIVE_1"), 20000, "first marker"), "shell 跑到命令并回显");
+ok(
+  await until(async () => (await rows.innerText()).includes("MK_ALIVE_1"), 20000, "first marker"),
+  "shell 跑到命令并回显",
+);
 await page.screenshot({ path: path.join(SHOTS, "1-open.png") });
 
 await page.locator(".term-btn.min-btn").click();
-ok(await until(async () => !(await page.locator(".term-dock").isVisible()), 5000, "minimized"), "「－」把 dialog 收了起来");
+ok(
+  await until(async () => !(await page.locator(".term-dock").isVisible()), 5000, "minimized"),
+  "「－」把 dialog 收了起来",
+);
 ok((await page.locator(".term-tab").count()) === 1, "收起只是藏视图，标签还在");
 ok((await termBtn.getAttribute("class")).includes("term-live"), "收起后顶栏按钮亮着");
 ok((await termBtn.innerText()).includes("终端"), `按钮还是那颗「${(await termBtn.innerText()).trim()}」`);
@@ -284,7 +310,8 @@ await new Promise((r) => sock.on("open", r));
 await sleep(400);
 sock.send(JSON.stringify({ type: "term.input", id: shellId, data: "echo MK_ALIVE_2\n" }));
 const echoed = await until(
-  async () => frames.some((f) => f.type === "term.data" && f.id === shellId && String(f.data ?? "").includes("MK_ALIVE_2")),
+  async () =>
+    frames.some((f) => f.type === "term.data" && f.id === shellId && String(f.data ?? "").includes("MK_ALIVE_2")),
   15000,
   "echo while minimized",
 );
@@ -294,7 +321,11 @@ await termBtn.click();
 ok(await until(async () => page.locator(".term-dock").isVisible(), 8000, "reopened"), "再点顶栏按钮回到 dialog");
 ok((await page.locator(".term-tab").getAttribute("data-id")) === shellId, "回来的还是同一个标签（没有重新开 shell）");
 ok(
-  await until(async () => (await page.locator(".term-dock .xterm-rows").innerText()).includes("MK_ALIVE_2"), 15000, "buffered marker"),
+  await until(
+    async () => (await page.locator(".term-dock .xterm-rows").innerText()).includes("MK_ALIVE_2"),
+    15000,
+    "buffered marker",
+  ),
   "收起期间打的命令也在里面（缓冲没丢）",
 );
 await page.screenshot({ path: path.join(SHOTS, "2-reopened.png") });
@@ -302,15 +333,32 @@ await page.screenshot({ path: path.join(SHOTS, "2-reopened.png") });
 // --- 4. reload: adopt the shell, but do not pop the dialog open -----------------------------------
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForSelector(".session-card", { timeout: 15000 });
-const adopted = await until(async () => (await page.locator('.topbar [data-act="terminal"]').innerText()).includes("终端"), 8000, "button back");
+const adopted = await until(
+  async () => (await page.locator('.topbar [data-act="terminal"]').innerText()).includes("终端"),
+  8000,
+  "button back",
+);
 ok(adopted, "刷新后顶栏按钮回来了");
 await sleep(1500);
-ok(!(await page.locator(".term-dock").isVisible().catch(() => false)), "刷新后不自动弹窗（收起态起步）");
+ok(
+  !(await page
+    .locator(".term-dock")
+    .isVisible()
+    .catch(() => false)),
+  "刷新后不自动弹窗（收起态起步）",
+);
 await page.locator('.topbar [data-act="terminal"]').click();
-ok(await until(async () => page.locator(".term-dock").isVisible(), 8000, "dialog after reload"), "点按钮把 dialog 拿回来");
+ok(
+  await until(async () => page.locator(".term-dock").isVisible(), 8000, "dialog after reload"),
+  "点按钮把 dialog 拿回来",
+);
 ok((await page.locator(".term-tab").getAttribute("data-id")) === shellId, "刷新后接管的还是那个 shell id");
 ok(
-  await until(async () => (await page.locator(".term-dock .xterm-rows").innerText()).includes("MK_ALIVE_2"), 15000, "replayed buffer"),
+  await until(
+    async () => (await page.locator(".term-dock .xterm-rows").innerText()).includes("MK_ALIVE_2"),
+    15000,
+    "replayed buffer",
+  ),
   "桥把缓冲 replay 回来（进程一直在跑）",
 );
 await sleep(400);
@@ -318,7 +366,10 @@ await sleep(400);
 const b3 = await page.locator(".term-dock").boundingBox();
 const scale3 = await uiScale();
 ok(
-  Math.abs(b3.x / scale3 - resized.l) <= 2 && Math.abs(b3.y / scale3 - resized.t) <= 2 && Math.abs(b3.width / scale3 - resized.w) <= 2 && Math.abs(b3.height / scale3 - resized.h) <= 2,
+  Math.abs(b3.x / scale3 - resized.l) <= 2 &&
+    Math.abs(b3.y / scale3 - resized.t) <= 2 &&
+    Math.abs(b3.width / scale3 - resized.w) <= 2 &&
+    Math.abs(b3.height / scale3 - resized.h) <= 2,
   `拖走 / 拖出的几何跨刷新还在（${Math.round(b3.x)},${Math.round(b3.y)} ${Math.round(b3.width)}×${Math.round(b3.height)}）`,
 );
 
@@ -335,7 +386,10 @@ await page.screenshot({ path: path.join(SHOTS, "3-mobile.png") });
 
 // --- 5. × kills it for real ----------------------------------------------------------------------
 await page.locator(".term-tab .term-tab-x").click();
-ok(await until(async () => (await page.locator(".term-dock").count()) === 0, 6000, "dialog gone"), "× 结束了那个 shell，dialog 也收走");
+ok(
+  await until(async () => (await page.locator(".term-dock").count()) === 0, 6000, "dialog gone"),
+  "× 结束了那个 shell，dialog 也收走",
+);
 {
   // 窄屏下顶栏只画图标（`setWideLabel`），所以这里守的是「没有残留的计数」，不是那几个字。
   const label = (await termBtn.innerText()).trim();

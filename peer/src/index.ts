@@ -6,7 +6,8 @@ import { Discovery } from "./discovery.ts";
 import { createPeerServer, Ignored } from "./http.ts";
 import { History } from "./history.ts";
 import { Outbox } from "./outbox.ts";
-import { Messages, uuidv7 } from "./messages.ts";
+import { uuidv7 } from "./ids.ts";
+import { Messages } from "./messages.ts";
 import { Reads } from "./reads.ts";
 import { Relations } from "./peers.ts";
 import { Files } from "./files.ts";
@@ -63,7 +64,17 @@ const ignored = new Ignored(log);
 const threads = new Threads(log);
 const groups = new Groups(log);
 const reads = new Reads(log);
-const messages = new Messages({ cfg, nodeId, discovery, history, outbox: null as never, relations, groups, reads, log });
+const messages = new Messages({
+  cfg,
+  nodeId,
+  discovery,
+  history,
+  outbox: null as never,
+  relations,
+  groups,
+  reads,
+  log,
+});
 // 回环没注入 outbox 之前先建好：`deliver` 只依赖网络，`settled` 才依赖 outbox 本身。
 const outbox = new Outbox({
   log,
@@ -83,7 +94,9 @@ const outbox = new Outbox({
       // 群：某个人没送到不把整条标红。只有「谁都没送到、也没人在排队了」才记一条失败。
       log(`群消息 ${msgId.slice(0, 8)} → ${item.peerId.slice(0, 8)} 没送到：${verdict.error}`);
       const queued = outbox.pending().some((other) => other.msgId === msgId);
-      const delivered = history.read(thread, 2000).some((e) => e.kind === "receipt" && e.ack?.id === msgId && e.ack.status === "delivered");
+      const delivered = history
+        .read(thread, 2000)
+        .some((e) => e.kind === "receipt" && e.ack?.id === msgId && e.ack.status === "delivered");
       if (queued || delivered) return;
     }
     history.append(thread, {
@@ -124,7 +137,19 @@ const files = new Files({
 messages.setMixedFilePending((peerId, fileIds) => files.mixedPendingFor(peerId, fileIds));
 files.onMixedReady((fileIds) => outbox.nudgeMixedFiles(fileIds));
 
-const server = createPeerServer({ cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups });
+const server = createPeerServer({
+  cfg,
+  nodeId,
+  discovery,
+  history,
+  messages,
+  relations,
+  files,
+  ignored,
+  threads,
+  activity,
+  groups,
+});
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   // 端口被占 = 已经有一份 peer 在跑。直接退出而不是自动换端口：bridge 要能看出「没起来」。

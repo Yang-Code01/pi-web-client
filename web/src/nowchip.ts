@@ -28,7 +28,9 @@ export function wsAccent(id: string | null | undefined): MacAccentId {
 
 /** 与桥的 `normalizePath` 同一套折叠规则：反斜杠、重复斜杠、盘符根。 */
 export function normalizeWsPath(value: unknown): string {
-  let s = String(value ?? "").trim().replace(/\\/g, "/");
+  let s = String(value ?? "")
+    .trim()
+    .replace(/\\/g, "/");
   if (!s) return "";
   const unc = s.startsWith("//");
   s = s.replace(/\/{2,}/g, "/");
@@ -44,7 +46,11 @@ export function wsTitle(group: WsGroup | null | undefined): string {
   const named = String(group.name ?? "").trim();
   if (named) return named;
   const key = normalizeWsPath(group.key);
-  const base = key.replace(/[\\/]+$/, "").split("/").pop() ?? "";
+  const base =
+    key
+      .replace(/[\\/]+$/, "")
+      .split("/")
+      .pop() ?? "";
   if (base) return base;
   return group.manual ? tr("未命名工作区") : tr("未分组");
 }

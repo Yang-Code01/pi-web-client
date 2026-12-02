@@ -13,7 +13,10 @@ const IDLE_SESSION = "0f4de267-e73b-4366-97b5-8162438a9b08"; // 17:58 之后没�
 const LIVE_SESSION = "01a18dff-fd23-724b-9a44-a0da0a00947e"; // 终端里正在写的这个会话
 
 const log = (...a) => console.log("##", ...a);
-const fail = (m) => { console.error("FAIL:", m); process.exit(1); };
+const fail = (m) => {
+  console.error("FAIL:", m);
+  process.exit(1);
+};
 
 const res = await fetch(`${BASE}/api/login`, {
   method: "POST",
@@ -31,7 +34,8 @@ const waitFor = (type, ms = 25000) =>
     const tick = () => {
       const at = inbox.findIndex((m) => m.type === type);
       if (at >= 0) return resolve(inbox.splice(at, 1)[0]);
-      if (Date.now() - started > ms) return reject(new Error(`timeout waiting ${type}; got ${inbox.map((m) => m.type).join(",")}`));
+      if (Date.now() - started > ms)
+        return reject(new Error(`timeout waiting ${type}; got ${inbox.map((m) => m.type).join(",")}`));
       setTimeout(tick, 50);
     };
     tick();
@@ -48,7 +52,10 @@ ws.on("message", (raw) => {
   inbox.push(msg);
   log("<-", msg.type, msg.type === "notice" ? msg.text : msg.type === "session" ? `owned=${msg.state?.owned}` : "");
 });
-await new Promise((r, j) => { ws.once("open", r); ws.once("error", j); });
+await new Promise((r, j) => {
+  ws.once("open", r);
+  ws.once("error", j);
+});
 await waitFor("hello");
 log("connected");
 

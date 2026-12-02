@@ -8,7 +8,14 @@
 import { execFile, execFileSync } from "node:child_process";
 import { isCommitSha } from "./frames.ts";
 import { ghInvocation, githubRest } from "./github.ts";
-import { discoverLocalProxyCandidates, FETCH_PLAN, GH_PLAN, resolveProxyCandidates, viaRoutes, type RoutePlan } from "./netroute.ts";
+import {
+  discoverLocalProxyCandidates,
+  FETCH_PLAN,
+  GH_PLAN,
+  resolveProxyCandidates,
+  viaRoutes,
+  type RoutePlan,
+} from "./netroute.ts";
 
 export interface PullRequest {
   number: number;
@@ -50,13 +57,20 @@ function exitCode(err: any): number {
   return typeof err.code === "number" ? err.code : 1;
 }
 
-function run(cmd: string, args: string[], cwd: string, timeout = 20_000, env: NodeJS.ProcessEnv = process.env): Promise<CmdResult> {
+function run(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  timeout = 20_000,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<CmdResult> {
   return new Promise((resolve) => {
     execFile(
       cmd,
       args,
       { cwd, timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env },
-      (err: any, stdout, stderr) => resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), code: exitCode(err) }),
+      (err: any, stdout, stderr) =>
+        resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), code: exitCode(err) }),
     );
   });
 }
@@ -243,7 +257,11 @@ function tipKey(dir: string, prs: number[]): { key: string; wanted: number[] } {
 
 function classify(stderr: string, cmd: string, code: number | null): { code: PrListResult["code"]; error: string } {
   const text = `${stderr}`.trim();
-  const first = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  const first =
+    text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean) ?? "";
   if (code === 127 || /ENOENT|not found|is not recognized/i.test(text)) return { code: "gh_missing", error: first };
   if (/not a git repository/i.test(text)) return { code: "no_remote", error: first };
   if (/no remotes?/i.test(text) || /does not have any remotes/i.test(text)) return { code: "no_remote", error: first };
@@ -302,12 +320,20 @@ async function restList(repo: string, opts: PrQueryOptions): Promise<PrListResul
 }
 
 /** PR 的标题与两条 ref：`gh pr view --json …` 那一步的替身。 */
-async function restPullMeta(dir: string, number: number, opts: PrQueryOptions): Promise<{ title: string; baseRefName: string; headRefName: string }> {
+async function restPullMeta(
+  dir: string,
+  number: number,
+  opts: PrQueryOptions,
+): Promise<{ title: string; baseRefName: string; headRefName: string }> {
   const repo = localRepoName(dir);
   if (!repo) throw Object.assign(new Error("这个仓库没有 GitHub 远端"), { code: "not_github" as const });
   try {
     const raw = await restGet(opts, `/repos/${repo}/pulls/${number}`);
-    return { title: String(raw?.title ?? ""), baseRefName: String(raw?.base?.ref ?? ""), headRefName: String(raw?.head?.ref ?? "") };
+    return {
+      title: String(raw?.title ?? ""),
+      baseRefName: String(raw?.base?.ref ?? ""),
+      headRefName: String(raw?.head?.ref ?? ""),
+    };
   } catch (err: any) {
     const why = restFailure(err);
     throw Object.assign(new Error(why.error), { code: why.code });
@@ -350,12 +376,28 @@ export async function listPullRequests(dir: string, opts: PrQueryOptions = {}): 
   if (!opts.fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const remote = await run("git", ["-C", dir, "remote", "get-url", "origin"], dir, 8000);
   if (remote.code !== 0 || !remote.stdout.trim()) {
-    const value: PrListResult = { ok: false, prs: [], repo: "", error: "这个仓库没有 origin 远程", code: "no_remote", via: "gh" };
+    const value: PrListResult = {
+      ok: false,
+      prs: [],
+      repo: "",
+      error: "这个仓库没有 origin 远程",
+      code: "no_remote",
+      via: "gh",
+    };
     cache.set(cacheKey, { at: Date.now(), value });
     return value;
   }
   const repoName = repoFromRemote(remote.stdout);
-  const gh = ghRun(["pr", "list", "--state", "open", "--limit", "30", "--json", "number,title,headRefName,baseRefName,isDraft,author"]);
+  const gh = ghRun([
+    "pr",
+    "list",
+    "--state",
+    "open",
+    "--limit",
+    "30",
+    "--json",
+    "number,title,headRefName,baseRefName,isDraft,author",
+  ]);
   const out = await routed(gh.cmd, gh.args, dir, GH_PLAN, undefined, opts);
   if (out.code !== 0) {
     const why = classify(out.stderr, "gh pr list", out.code);
@@ -373,7 +415,14 @@ export async function listPullRequests(dir: string, opts: PrQueryOptions = {}): 
   try {
     rows = JSON.parse(out.stdout || "[]");
   } catch {
-    const value: PrListResult = { ok: false, prs: [], repo: repoName, error: "读不懂 gh 的输出", code: "gh_failed", via: "gh" };
+    const value: PrListResult = {
+      ok: false,
+      prs: [],
+      repo: repoName,
+      error: "读不懂 gh 的输出",
+      code: "gh_failed",
+      via: "gh",
+    };
     cache.set(cacheKey, { at: Date.now(), value });
     return value;
   }
@@ -452,7 +501,12 @@ const LOCK_RACE_DELAY_MS = 1500;
  * 同一仓库同一 PR 在本进程里排队取；别的进程（另一个 bridge / 手工 git）抢了锁就等一下重取，
  * 不把「cannot lock ref」当成取不到（自动评审第 2 轮实际倒在这上面过）。
  */
-export async function fetchPullRequestRef(dir: string, number: number, onLog?: (line: string) => void, opts: RouteOptions = {}): Promise<string> {
+export async function fetchPullRequestRef(
+  dir: string,
+  number: number,
+  onLog?: (line: string) => void,
+  opts: RouteOptions = {},
+): Promise<string> {
   const to = `refs/pi-web/pr-${number}`;
   const key = await refLockKey(dir, to);
   return serialized(key, async () => {
@@ -463,7 +517,14 @@ export async function fetchPullRequestRef(dir: string, number: number, onLog?: (
         await new Promise((r) => setTimeout(r, LOCK_RACE_DELAY_MS));
       }
       onLog?.(`git fetch origin refs/pull/${number}/head → ${to}`);
-      head = await routed("git", ["-C", dir, "fetch", "origin", `refs/pull/${number}/head:${to}`, "--no-tags", "--force"], dir, FETCH_PLAN, onLog, opts);
+      head = await routed(
+        "git",
+        ["-C", dir, "fetch", "origin", `refs/pull/${number}/head:${to}`, "--no-tags", "--force"],
+        dir,
+        FETCH_PLAN,
+        onLog,
+        opts,
+      );
       if (head.code === 0 || !isRefLockRace(head.stderr, to)) break;
     }
     if (head.code !== 0) {
@@ -489,7 +550,11 @@ export async function resolvePullRequest(
   // `opts.env`（会话选的那个账号的 GH_TOKEN）要跟着每一条出网命令走：`gh pr view`、两处 `git fetch`。
   const gh = ghRun(["pr", "view", String(number), "--json", "number,title,baseRefName,headRefName"]);
   const view = await routed(gh.cmd, gh.args, dir, GH_PLAN, onLog, opts);
-  let meta: { title: string; baseRefName: string; headRefName: string } = { title: "", baseRefName: "", headRefName: "" };
+  let meta: { title: string; baseRefName: string; headRefName: string } = {
+    title: "",
+    baseRefName: "",
+    headRefName: "",
+  };
   if (view.code !== 0) {
     const why = classify(view.stderr, `gh pr view ${number}`, view.code);
     // 没装 gh：标题与两条 ref 改从 REST 拿，后面的 `git fetch` 完全不变。
@@ -502,15 +567,27 @@ export async function resolvePullRequest(
     } catch {
       throw Object.assign(new Error(`读不懂 PR #${number} 的信息`), { code: "gh_failed" });
     }
-    meta = { title: String(raw?.title ?? ""), baseRefName: String(raw?.baseRefName ?? ""), headRefName: String(raw?.headRefName ?? "") };
+    meta = {
+      title: String(raw?.title ?? ""),
+      baseRefName: String(raw?.baseRefName ?? ""),
+      headRefName: String(raw?.headRefName ?? ""),
+    };
   }
   const base = String(meta.baseRefName ?? "").trim();
   if (!base) throw Object.assign(new Error(`PR #${number} 没说对照分支`), { code: "gh_failed" });
   const to = await fetchPullRequestRef(dir, number, onLog, opts);
   onLog?.(`git fetch origin ${base}`);
-  const baseFetch = await routed("git", ["-C", dir, "fetch", "origin", base, "--no-tags"], dir, { ...FETCH_PLAN, attempts: 1 }, onLog, opts);
+  const baseFetch = await routed(
+    "git",
+    ["-C", dir, "fetch", "origin", base, "--no-tags"],
+    dir,
+    { ...FETCH_PLAN, attempts: 1 },
+    onLog,
+    opts,
+  );
   // base 已经在本地的仓库（常见）不该因为一次 fetch 失败就整票挂掉。
-  if (baseFetch.code !== 0) onLog?.(`对照分支 fetch 失败，用本地的一版：${classify(baseFetch.stderr, "git fetch", baseFetch.code).error}`);
+  if (baseFetch.code !== 0)
+    onLog?.(`对照分支 fetch 失败，用本地的一版：${classify(baseFetch.stderr, "git fetch", baseFetch.code).error}`);
   return {
     pr: number,
     title: String(meta?.title ?? ""),
@@ -659,7 +736,13 @@ export async function pullRequestInfo(dir: string, number: number, opts: PrQuery
       infoCache.set(key, { at: Date.now(), value });
       return value;
     }
-    const value: PrInfoResult = { ok: false, info: null, error: why.error || `读不到 PR #${number}`, code: why.code, via: "gh" };
+    const value: PrInfoResult = {
+      ok: false,
+      info: null,
+      error: why.error || `读不到 PR #${number}`,
+      code: why.code,
+      via: "gh",
+    };
     infoCache.set(key, { at: Date.now(), value });
     return value;
   }

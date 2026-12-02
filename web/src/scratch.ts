@@ -40,7 +40,7 @@ const STRONG_AT = 0.92;
 /** `["a","b","b","c"]` → `"a · b ×2 · c"`：连续同名折叠，不同名按顺序留着。 */
 function summarizeTools(names: string[]): string {
   const parts: string[] = [];
-  for (let i = 0; i < names.length; ) {
+  for (let i = 0; i < names.length;) {
     let n = 1;
     while (i + n < names.length && names[i + n] === names[i]) n += 1;
     parts.push(n > 1 ? `${names[i]} ×${n}` : names[i]);
@@ -128,8 +128,8 @@ function row(item: Item, src: (index: number) => string | null = () => null): HT
   if (item.kind === "tool") {
     wrap.dataset.tool = item.name;
     const toolLine = el("div", "sc-twoline");
-      toolLine.append(icon("tool", { size: 13 }), document.createTextNode(` ${item.name}`));
-      wrap.append(toolLine);
+    toolLine.append(icon("tool", { size: 13 }), document.createTextNode(` ${item.name}`));
+    wrap.append(toolLine);
     return wrap;
   }
   if (item.kind === "notice") {
@@ -178,7 +178,8 @@ export class ScratchChat {
   private pastes: { text: string; open: boolean }[] = [];
   private pasteHost!: HTMLElement;
   /** 已发出、还没等回声的那条。桥把 clientId 原样带回，纯图片（文字为空）也配得上。 */
-  private pending: { text: string; body: string; pastes: string[]; images: PendingImage[]; clientId: string } | null = null;
+  private pending: { text: string; body: string; pastes: string[]; images: PendingImage[]; clientId: string } | null =
+    null;
   /** 按 Enter 却没发出去的原因：闪一下就走，不占 `error`（那是要留着的失败）。 */
   private blocked = "";
   private blockedTimer = 0;
@@ -305,7 +306,12 @@ export class ScratchChat {
         if (state?.paused && (state.file || this.items.length) && (hadPauseNotice || !wasPaused)) this.addPauseNotice();
         if (this.recovering) {
           this.recovering = false;
-          this.upsert({ id: `scratch-reopened-${this.id}`, kind: "notice", text: tr("会话没了，已开新的，接着问"), level: "info" });
+          this.upsert({
+            id: `scratch-reopened-${this.id}`,
+            kind: "notice",
+            text: tr("会话没了，已开新的，接着问"),
+            level: "info",
+          });
         }
         this.repaint();
         this.paintState();
@@ -330,7 +336,12 @@ export class ScratchChat {
         if (!mine) return false;
         this.upsert(msg.item as Item);
         // 桥把发送时带的 clientId 原样带回：纯图片那条 text 是空的，按文字比根本配不上。
-        if (msg.item?.kind === "user" && this.pending && typeof msg.clientId === "string" && msg.clientId === this.pending.clientId) {
+        if (
+          msg.item?.kind === "user" &&
+          this.pending &&
+          typeof msg.clientId === "string" &&
+          msg.clientId === this.pending.clientId
+        ) {
           this.clearEchoed(this.pending);
           this.pending = null;
           this.pendingSessionId = null;
@@ -633,26 +644,29 @@ export class ScratchChat {
       ...groups.map((g) => ({ title: g.provider, models: g.models })),
     ];
     for (const section of sections) {
-      const group = modelGroupSection(section.title, section.models.length, { pinned: section.pinned, fixed: section.fixed });
+      const group = modelGroupSection(section.title, section.models.length, {
+        pinned: section.pinned,
+        fixed: section.fixed,
+      });
       this.modelMenu.append(group.node);
       for (const m of section.models) {
-      const row = el("button", `scratch-model${m.id === current ? " on" : ""}`);
-      row.append(el("span", "m-name", m.name || m.id), el("span", "m-prov", m.provider));
-      row.onclick = () => {
-        this.modelMenu.hidden = true;
-        rememberRecentModel(pinned?.provider, pinned?.id);
-        rememberRecentModel(m.provider, m.id);
-        // 档位跟着一起发：pi 换模型时会把它 clamp 到新模型的默认档（实测 off → max），
-        // 不带 level 的话，用户刚调好的档位会被悄悄改掉。
-        this.host.send({
-          type: "setModel",
-          sessionId: this.id,
-          provider: m.provider,
-          modelId: m.id,
-          level: this.state?.thinkingLevel || undefined,
-        });
-      };
-      group.body.append(row);
+        const row = el("button", `scratch-model${m.id === current ? " on" : ""}`);
+        row.append(el("span", "m-name", m.name || m.id), el("span", "m-prov", m.provider));
+        row.onclick = () => {
+          this.modelMenu.hidden = true;
+          rememberRecentModel(pinned?.provider, pinned?.id);
+          rememberRecentModel(m.provider, m.id);
+          // 档位跟着一起发：pi 换模型时会把它 clamp 到新模型的默认档（实测 off → max），
+          // 不带 level 的话，用户刚调好的档位会被悄悄改掉。
+          this.host.send({
+            type: "setModel",
+            sessionId: this.id,
+            provider: m.provider,
+            modelId: m.id,
+            level: this.state?.thinkingLevel || undefined,
+          });
+        };
+        group.body.append(row);
       }
     }
   }
@@ -667,12 +681,15 @@ export class ScratchChat {
     // 光有图也算一条消息（主输入框同理）：pi 收得下 image-only 的 prompt。
     if (!body && !images.length) return;
     // 发不出去要说出原因：发送键拿掉后，跑着 / 暂停 / 看不了图再没有可见的禁用信号。
-    const blocked =
-      this.pending ? tr("上一条还没回话，等它出来")
-      : this.state?.paused ? tr("已暂停：点上面的「开始」再发")
-      : this.running ? tr("跑着呢：这轮做完才能发下一条")
-      : images.length && this.noVision() ? tr("当前模型看不了图，换一个能看图的模型")
-      : "";
+    const blocked = this.pending
+      ? tr("上一条还没回话，等它出来")
+      : this.state?.paused
+        ? tr("已暂停：点上面的「开始」再发")
+        : this.running
+          ? tr("跑着呢：这轮做完才能发下一条")
+          : images.length && this.noVision()
+            ? tr("当前模型看不了图，换一个能看图的模型")
+            : "";
     if (blocked) {
       this.flash(blocked);
       return;
@@ -921,7 +938,12 @@ export class ScratchChat {
 
   private addPauseNotice(): void {
     if (!this.id) return;
-    this.upsert({ id: `scratch-paused-${this.id}`, kind: "notice", text: tr("随手问已暂停，恢复后可以接着问"), level: "info" });
+    this.upsert({
+      id: `scratch-paused-${this.id}`,
+      kind: "notice",
+      text: tr("随手问已暂停，恢复后可以接着问"),
+      level: "info",
+    });
   }
 
   private clear(): void {
@@ -946,7 +968,7 @@ export class ScratchChat {
   private paintLabels(): void {
     const nodes = Array.from(this.listEl.children).filter((n): n is HTMLElement => n instanceof HTMLElement);
     let prev = "";
-    for (let i = 0; i < nodes.length; ) {
+    for (let i = 0; i < nodes.length;) {
       const node = nodes[i];
       if (node.classList.contains("sc-step")) {
         node.hidden = true;
@@ -968,15 +990,19 @@ export class ScratchChat {
         }
         const line = node.querySelector(".sc-twoline");
         if (line) {
-      line.replaceChildren(icon("tool", { size: 13 }), document.createTextNode(` ${summarizeTools(run)}`));
-    }
+          line.replaceChildren(icon("tool", { size: 13 }), document.createTextNode(` ${summarizeTools(run)}`));
+        }
         prev = "tool";
         i = j;
         continue;
       }
       const who = node.querySelector<HTMLElement>(".sc-who");
       if (who && node.classList.contains("sc-assistant")) who.hidden = !(prev === "" || prev === "user");
-      prev = node.classList.contains("sc-assistant") ? "assistant" : node.classList.contains("sc-user") ? "user" : "other";
+      prev = node.classList.contains("sc-assistant")
+        ? "assistant"
+        : node.classList.contains("sc-user")
+          ? "user"
+          : "other";
       i += 1;
     }
   }
@@ -1025,7 +1051,9 @@ export class ScratchChat {
     this.listEl.textContent = "";
     this.rows.clear();
     if (!this.items.length) {
-      this.listEl.append(el("div", "sc-empty", tr("问一句就行。它不进会话列表，也不记得上一次的上下文——除非你没点「清空」。")));
+      this.listEl.append(
+        el("div", "sc-empty", tr("问一句就行。它不进会话列表，也不记得上一次的上下文——除非你没点「清空」。")),
+      );
       return;
     }
     for (const item of this.items) {

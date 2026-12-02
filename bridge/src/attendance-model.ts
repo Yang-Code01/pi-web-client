@@ -298,7 +298,8 @@ export function mapRow(raw: Record<string, unknown>, opts: RowMapOptions = {}): 
     fullDayExcused: fullDayExcusedOf(raw, absenceHours),
     overtime: numOf(raw[opts.overtime ?? "ov"]),
     overtimeEdited: numOf(raw[opts.overtimeEdited ?? "overtime_rewrite_enable"]) === 1,
-    editedBy: typeof raw[opts.editedBy ?? "update_name"] === "string" ? String(raw[opts.editedBy ?? "update_name"]) : "",
+    editedBy:
+      typeof raw[opts.editedBy ?? "update_name"] === "string" ? String(raw[opts.editedBy ?? "update_name"]) : "",
     raw,
   };
 }
@@ -539,12 +540,7 @@ export interface LeaveDraft {
 }
 
 export type LeaveProblemCode =
-  | "type_missing"
-  | "time_missing"
-  | "hour_invalid"
-  | "time_order"
-  | "reason_missing"
-  | "approver_missing";
+  "type_missing" | "time_missing" | "hour_invalid" | "time_order" | "reason_missing" | "approver_missing";
 
 export interface LeaveProblem {
   code: LeaveProblemCode;
@@ -614,7 +610,11 @@ export function leaveTypeOf(row: Record<string, unknown>): LeaveType | "" {
   if (numOf(row.compensatory_hours) > 0) return "调休";
   if (numOf(row.normal_hours) > 0) return "事假";
   if (numOf(row.sick_hours) > 0) return "病假";
-  if (numOf(row.other_days) > 0 || (String(row.other_apply_type ?? "0") !== "0" && String(row.other_apply_type ?? "") !== "")) return "其他";
+  if (
+    numOf(row.other_days) > 0 ||
+    (String(row.other_apply_type ?? "0") !== "0" && String(row.other_apply_type ?? "") !== "")
+  )
+    return "其他";
   return "";
 }
 

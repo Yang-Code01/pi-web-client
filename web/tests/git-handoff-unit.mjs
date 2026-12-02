@@ -99,7 +99,10 @@ test("缺省字段省略对应行；ahead / behind 单独给也补齐 0", () => 
   assert.ok(!text.includes("未提交改动"));
   assert.ok(!text.includes("我的要求"));
   assert.ok(!text.includes("刚才这条命令失败了"));
-  assert.equal(buildHandoffPrompt({ repo: "F:/pi-web-client", branch: "main", ahead: 4 }).includes("领先 / 落后：↑4 ↓0"), true);
+  assert.equal(
+    buildHandoffPrompt({ repo: "F:/pi-web-client", branch: "main", ahead: 4 }).includes("领先 / 落后：↑4 ↓0"),
+    true,
+  );
 });
 
 test("界面语言切到英文，提示词仍是中文（给 agent 的文案不走 tr）", () => {

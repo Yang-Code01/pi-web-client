@@ -52,17 +52,49 @@ const ok = (cond, what) => {
 
 const CWD = path.join(REPO, ".scratch/probe-work/alpha");
 const state = (id, name) => ({
-  id, name, cwd: CWD, file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", ws: CWD.toLowerCase(),
+  id,
+  name,
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  ws: CWD.toLowerCase(),
 });
-const SESSIONS = [state("pd-a", "考试模块"), state("pd-b", "pi-web-client"), state("pd-c", "文档站"), state("pd-d", "周报")];
+const SESSIONS = [
+  state("pd-a", "考试模块"),
+  state("pd-b", "pi-web-client"),
+  state("pd-c", "文档站"),
+  state("pd-d", "周报"),
+];
 const byId = (id) => SESSIONS.find((s) => s.id === id);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["pd-a", "pd-b", "pd-c", "pd-d"], order: [], archived: [] };
 /** 把桩桥的会话 / 置顶恢复到出厂（批量那段重开一张页面前用）。 */
 const resetFixtures = () => {
-  SESSIONS.splice(0, SESSIONS.length, state("pd-a", "考试模块"), state("pd-b", "pi-web-client"), state("pd-c", "文档站"), state("pd-d", "周报"));
+  SESSIONS.splice(
+    0,
+    SESSIONS.length,
+    state("pd-a", "考试模块"),
+    state("pd-b", "pi-web-client"),
+    state("pd-c", "文档站"),
+    state("pd-d", "周报"),
+  );
   manage.pin = ["pd-a", "pd-b", "pd-c", "pd-d"];
   manage.archived = [];
 };
@@ -77,7 +109,16 @@ const workspace = () => ({
 const stripOf = ({ items: _drop, ...rest }) => rest;
 
 const frames = [];
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -86,12 +127,17 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
-  if (url.pathname === "/api/git") return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "/", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/git")
+    return json(200, { repo: CWD, branch: "main", detached: false, empty: false, dirty: 0 });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "/", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -119,7 +165,17 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe") {
         const s = byId(msg.sessionId);
         if (!s) return;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: stripOf(s), items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: stripOf(s),
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
         return;
       }
       if (msg.type === "manage" && msg.action === "delete") {
@@ -129,11 +185,31 @@ server.on("upgrade", (req, socket, head) => {
         for (let i = SESSIONS.length - 1; i >= 0; i -= 1) if (ids.includes(SESSIONS[i].id)) SESSIONS.splice(i, 1);
         cast({ type: "session.gone", ids });
         cast({ type: "manage", manage, workspace: workspace() });
-        cast({ type: "trash", items: ids.map((id) => ({ id, name: id, cwd: CWD, file: `x/${id}.jsonl`, deletedAt: Date.now(), size: 1024 })) });
+        cast({
+          type: "trash",
+          items: ids.map((id) => ({
+            id,
+            name: id,
+            cwd: CWD,
+            file: `x/${id}.jsonl`,
+            deletedAt: Date.now(),
+            size: 1024,
+          })),
+        });
         ws.send(JSON.stringify({ type: "delete.result", removed: ids, binned: ids, released: [], skipped: [] }));
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS.map(stripOf), manage, workspace: workspace(), trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS.map(stripOf),
+        manage,
+        workspace: workspace(),
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -169,7 +245,11 @@ const deleteChip = async (name) => {
   await until(async () => (await page.locator(".pin-menu").count()) === 1, 2500, `pin menu for ${name}`);
   await page.click('.pm-item[data-act="delete"]');
   const n = frames.length;
-  await until(async () => frames.slice(n).some((f) => f.type === "manage" && f.action === "delete"), 6000, `delete frame for ${name}`);
+  await until(
+    async () => frames.slice(n).some((f) => f.type === "manage" && f.action === "delete"),
+    6000,
+    `delete frame for ${name}`,
+  );
   await sleep(600);
   // 删除动效会把左栏拉出来（露出那颗🗑）；收起它，回到用户看这条 ★ 行的状态
   const leftOpen = await page.evaluate(() => !document.querySelector(".main")?.classList.contains("no-left"));
@@ -207,7 +287,10 @@ try {
   await page.screenshot({ path: `${OUT}/2-after-current-delete.png`, clip: { x: 0, y: 0, width: 1280, height: 120 } });
   ok(s1.stripHidden === false && s1.rowHidden === false, "删当前会话之后，★ 行本身仍然显示（不是 hidden）");
   ok(names(s1) === "文档站 / 周报", `本区剩下的两颗 ★ 仍在行里（实际：${names(s1) || "空"}）`);
-  ok(s1.chips.some((c) => c.cur), "落点是剩下的某一颗（有 .cur），不是空态");
+  ok(
+    s1.chips.some((c) => c.cur),
+    "落点是剩下的某一颗（有 .cur），不是空态",
+  );
   ok(s1.chips.find((c) => c.cur)?.name === "文档站", "右邻优先：落到原来的右邻「文档站」");
   ok(s1.hash === "#/s/pd-c", `地址栏跟着落到它（实际 ${s1.hash}）`);
   ok(!s1.emptyChat, "中栏不是「还没有打开会话」的空态");
@@ -245,17 +328,30 @@ try {
   await sleep(250);
   // 一次 click 而不是 check()：勾选会触发管理面板整表重画，Playwright 的 check() 会二次点击把它取消。
   // 挑行按 `.mgr-name` 判（行的副标题里有 cwd，它本身就带 "pi-web-client" 这个片段，不能用整行的 hasText）。
-  const mgrRow = (name) => page.locator(".mgr-sheet .mgr-row").filter({ has: page.locator(".mgr-name", { hasText: name }) }).first();
+  const mgrRow = (name) =>
+    page
+      .locator(".mgr-sheet .mgr-row")
+      .filter({ has: page.locator(".mgr-name", { hasText: name }) })
+      .first();
   for (const name of ["考试模块", "pi-web-client"]) {
     await mgrRow(name).locator('input[type="checkbox"]').click();
     await sleep(150);
   }
-  ok(await page.evaluate(() => document.querySelectorAll(".mgr-sheet .mgr-row input[type=checkbox]:checked").length === 2), "管理面板里勾上了两颗");
+  ok(
+    await page.evaluate(
+      () => document.querySelectorAll(".mgr-sheet .mgr-row input[type=checkbox]:checked").length === 2,
+    ),
+    "管理面板里勾上了两颗",
+  );
   const bulkDel = page.locator(".mgr-sheet .mgr-foot .btn.danger");
   await bulkDel.click();
   await sleep(200);
   await bulkDel.click();
-  await until(async () => frames.some((f) => f.type === "manage" && f.action === "delete" && f.ids.length === 2), 6000, "bulk delete frame");
+  await until(
+    async () => frames.some((f) => f.type === "manage" && f.action === "delete" && f.ids.length === 2),
+    6000,
+    "bulk delete frame",
+  );
   await sleep(700);
   // 关掉管理面板，左栏收回，回到用户看 ★ 行的状态
   await page.evaluate(() => {

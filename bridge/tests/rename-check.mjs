@@ -108,10 +108,14 @@ try {
   };
   const waitName = async (id, want, label, ms = 15000) => {
     let got;
-    const ok = await until(async () => {
-      got = (await listNames()).get(id);
-      return got === want;
-    }, ms, label);
+    const ok = await until(
+      async () => {
+        got = (await listNames()).get(id);
+        return got === want;
+      },
+      ms,
+      label,
+    );
     return ok && got;
   };
 
@@ -142,7 +146,11 @@ try {
   const fakeBefore = fs.readFileSync(fakeFile);
   const fakeMtime = fs.statSync(fakeFile).mtimeMs;
   send({ type: "rename", sessionId: fakeId, name: "磁盘会话改名" });
-  await waitFor((m) => m.type === "session.state" && m.session?.id === fakeId && m.session?.name === "磁盘会话改名", 10000, "read-only rename");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === fakeId && m.session?.name === "磁盘会话改名",
+    10000,
+    "read-only rename",
+  );
   await waitName(fakeId, "磁盘会话改名", "/api/sessions read-only name");
   if (!fs.readFileSync(fakeFile).equals(fakeBefore)) fail("read-only session file changed (D31 violated)");
   if (fs.statSync(fakeFile).mtimeMs !== fakeMtime) fail("read-only session mtime changed");
@@ -152,17 +160,26 @@ try {
   const newer = new Date(Date.now() + 60000).toISOString(); // later than the label's `at`
   fs.appendFileSync(
     fakeFile,
-    JSON.stringify({ type: "session_info", id: "s2", parentId: "m1", timestamp: newer, name: "pi 那边的新名字" }) + "\n",
+    JSON.stringify({ type: "session_info", id: "s2", parentId: "m1", timestamp: newer, name: "pi 那边的新名字" }) +
+      "\n",
   );
   await waitName(fakeId, "pi 那边的新名字", "pi-side name wins", 20000);
   log("newer pi-side name took the card back");
 
   // ---- 3. live resume: pi appends the name to the file
   send({ type: "claim", sessionId: resumeId });
-  await waitFor((m) => m.type === "session.state" && m.session?.id === resumeId && m.session?.owned === true, 60000, "claim");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === resumeId && m.session?.owned === true,
+    60000,
+    "claim",
+  );
   log("resume session claimed");
   send({ type: "rename", sessionId: resumeId, name: "  续接后的   名字 " });
-  await waitFor((m) => m.type === "session.state" && m.session?.id === resumeId && m.session?.name === "续接后的 名字", 20000, "live rename");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === resumeId && m.session?.name === "续接后的 名字",
+    20000,
+    "live rename",
+  );
   await waitName(resumeId, "续接后的 名字", "/api/sessions live name");
   let inFile = null;
   for (let i = 0; i < 40 && inFile == null; i++) {
@@ -180,7 +197,11 @@ try {
   // ---- 4. empty name is rejected
   const before = seen.length;
   send({ type: "rename", sessionId: fakeId, name: "   " });
-  await waitFor((m) => m.type === "notice" && m.level === "error" && seen.indexOf(m) >= before, 5000, "empty-name error");
+  await waitFor(
+    (m) => m.type === "notice" && m.level === "error" && seen.indexOf(m) >= before,
+    5000,
+    "empty-name error",
+  );
   log("empty name rejected");
 
   ws.close();

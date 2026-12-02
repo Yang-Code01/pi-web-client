@@ -83,7 +83,11 @@ console.log(`  串行   ${secs(serialMs)}  （${serialCalls} 次调用，peak 1�
 console.log(`  4 路   ${secs(concMs)}  （${concCalls} 次调用，peak ${peak}）`);
 console.log(`  倍数   ×${(serialMs / concMs).toFixed(2)}\n`);
 
-check("并发与串行输出逐节一致", conc.sections.length === serial.sections.length && conc.sections.every((s, i) => s.out === serial.sections[i].out), `${serial.sections.length} 节`);
+check(
+  "并发与串行输出逐节一致",
+  conc.sections.length === serial.sections.length && conc.sections.every((s, i) => s.out === serial.sections[i].out),
+  `${serial.sections.length} 节`,
+);
 check("块数一次不少", concCalls === serialCalls, `${serialCalls} vs ${concCalls}`);
 if (SECTIONS >= 10) check("语料够长（≥ 20 块）", serialCalls >= 20, `${serialCalls} 块`);
 check("同时在飞不超过上限", peak <= TR_CONCURRENCY, `peak ${peak}`);
@@ -99,7 +103,11 @@ const limited = (() => {
 })();
 const t2 = performance.now();
 const recovered = await translateDoc(corpus, run, limited, { limit: TR_CONCURRENCY });
-check("撞一次 429 之后整篇仍然翻完", recovered.failures.length === 0 && recovered.sections.length === SECTIONS, `${secs(performance.now() - t2)}`);
+check(
+  "撞一次 429 之后整篇仍然翻完",
+  recovered.failures.length === 0 && recovered.sections.length === SECTIONS,
+  `${secs(performance.now() - t2)}`,
+);
 
 /* ── 3. 真模型（可选） ────────────────────────────────────────────────── */
 if (!flag("real")) {
@@ -157,7 +165,9 @@ if (!flag("real")) {
     // 不比文字。
     const sameShape =
       realConc.sections.length === realSerial.sections.length &&
-      realConc.sections.every((s, i) => s.heading === realSerial.sections[i].heading && tableDiff(s.src, s.out) === null);
+      realConc.sections.every(
+        (s, i) => s.heading === realSerial.sections[i].heading && tableDiff(s.src, s.out) === null,
+      );
     check("真模型下结构一致（节数 / 标题 / 表格形状）", sameShape, `${realSerial.sections.length} 节`);
     check("真模型下没翻成的块为 0", realConc.failures.length === 0, JSON.stringify(realConc.failures.slice(0, 2)));
     // 绝对秒数只作参考（D392 的验收线是相对倍数），所以这里只报不断言。

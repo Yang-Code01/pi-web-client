@@ -76,7 +76,13 @@ bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
 bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 /** spawn 那一笔里有会话 id + 回环凭据；模型探测子进程（`-ne --no-session`）没有 --session-id。 */
 const spawnLine = (sid) => piLog().find((l) => l.t === "argv" && (l.argv ?? []).includes(sid) && l.loopback);
 
@@ -159,11 +165,25 @@ try {
   const B = await makeSession("preview-b");
   for (let i = 0; i < 100 && !(spawnLine(A) && spawnLine(B)); i++) await sleep(100);
   const aLine = spawnLine(A);
-  check("pi 子进程拿到了回环凭据（PI_WEB_LOOPBACK + TOKEN）", Boolean(aLine?.loopback && aLine?.loopbackToken), JSON.stringify({ loopback: aLine?.loopback, hasToken: Boolean(aLine?.loopbackToken) }));
+  check(
+    "pi 子进程拿到了回环凭据（PI_WEB_LOOPBACK + TOKEN）",
+    Boolean(aLine?.loopback && aLine?.loopbackToken),
+    JSON.stringify({ loopback: aLine?.loopback, hasToken: Boolean(aLine?.loopbackToken) }),
+  );
   if (!aLine?.loopback || !aLine?.loopbackToken) throw new Error("no loopback credential");
-  check("凭据名已经改成中性名字", (aLine.piWeb ?? []).includes("PI_WEB_LOOPBACK") && (aLine.piWeb ?? []).includes("PI_WEB_LOOPBACK_TOKEN") && !(aLine.piWeb ?? []).includes("PI_WEB_ASK"), (aLine.piWeb ?? []).join(","));
+  check(
+    "凭据名已经改成中性名字",
+    (aLine.piWeb ?? []).includes("PI_WEB_LOOPBACK") &&
+      (aLine.piWeb ?? []).includes("PI_WEB_LOOPBACK_TOKEN") &&
+      !(aLine.piWeb ?? []).includes("PI_WEB_ASK"),
+    (aLine.piWeb ?? []).join(","),
+  );
   const loaded = (aLine.argv ?? []).filter((arg, i, all) => all[i - 1] === "-e");
-  check("网页会话的 pi 挂上了 open_preview 扩展", loaded.some((p) => /open-preview\.ts$/.test(p)), loaded.join(","));
+  check(
+    "网页会话的 pi 挂上了 open_preview 扩展",
+    loaded.some((p) => /open-preview\.ts$/.test(p)),
+    loaded.join(","),
+  );
   const token = aLine.loopbackToken;
   const open = (p, tok = token) => post("/api/preview/open", { token: tok, path: p });
   /** 这条连接有没有收到针对这个路径的投递（等一会儿，别和 WS 抢时序）。 */
@@ -178,19 +198,35 @@ try {
 
   // ---- 1. 没有页面在看这个会话 → 明确失败，不当成功
   const none = await open(DOC);
-  check("没有页面在看 → ok:false / reason:no-page", none.data?.ok === false && none.data?.reason === "no-page", `${none.status} ${JSON.stringify(none.data)}`);
+  check(
+    "没有页面在看 → ok:false / reason:no-page",
+    none.data?.ok === false && none.data?.reason === "no-page",
+    `${none.status} ${JSON.stringify(none.data)}`,
+  );
 
   // ---- 2. 页面在看的是别的会话 → 同样失败，而且那条连接收不到东西
   const other = await page(B);
   const wrong = await open(DOC);
   await sleep(400);
-  check("页面看的是别的会话 → ok:false / reason:no-page", wrong.data?.ok === false && wrong.data?.reason === "no-page", JSON.stringify(wrong.data));
-  check("别的会话的页面收不到 preview.open", !other.seen.some((m) => m.type === "preview.open"), JSON.stringify(other.seen.filter((m) => m.type === "preview.open")));
+  check(
+    "页面看的是别的会话 → ok:false / reason:no-page",
+    wrong.data?.ok === false && wrong.data?.reason === "no-page",
+    JSON.stringify(wrong.data),
+  );
+  check(
+    "别的会话的页面收不到 preview.open",
+    !other.seen.some((m) => m.type === "preview.open"),
+    JSON.stringify(other.seen.filter((m) => m.type === "preview.open")),
+  );
 
   // ---- 3. 有页面在看本会话 → 成功，且那条连接收到路径
   const mine = await page(A);
   const hit = await open(DOC);
-  check("有页面在看 → ok:true", hit.status === 200 && hit.data?.ok === true, `${hit.status} ${JSON.stringify(hit.data)}`);
+  check(
+    "有页面在看 → ok:true",
+    hit.status === 200 && hit.data?.ok === true,
+    `${hit.status} ${JSON.stringify(hit.data)}`,
+  );
   check("回执里是解析后的绝对路径", hit.data?.path === DOC, String(hit.data?.path));
   let delivered = null;
   for (let i = 0; i < 40 && !delivered; i++) {
@@ -226,9 +262,16 @@ try {
     leaked.status === 200 && leaked.data?.ok === false && leaked.data?.reason === "untrusted-path",
     `${leaked.status} ${JSON.stringify(leaked.data)}`,
   );
-  check("拒绝时不回路径 / 凭据", leaked.data?.path === undefined && leaked.data?.token === undefined, JSON.stringify(leaked.data));
+  check(
+    "拒绝时不回路径 / 凭据",
+    leaked.data?.path === undefined && leaked.data?.token === undefined,
+    JSON.stringify(leaked.data),
+  );
   await sleep(300);
-  check("拒绝的那条没有投给任何页面", ![...mine.seen, ...second.seen].some((m) => m.type === "preview.open" && m.path === SECRET));
+  check(
+    "拒绝的那条没有投给任何页面",
+    ![...mine.seen, ...second.seen].some((m) => m.type === "preview.open" && m.path === SECRET),
+  );
 
   // ---- 8. 会话目录之外，但 transcript 里提过 → 允许（历史里出现过的文件本来就能手点开）
   const transcript = path.join(AGENT, "sessions", `${A}.jsonl`);
@@ -236,7 +279,11 @@ try {
   const mention = `${JSON.stringify({ type: "message", message: { role: "user", content: [{ type: "text", text: `那份放到了 ${MENTIONED} 里` }] } })}\n`;
   fs.appendFileSync(transcript, mention, "utf8");
   const mentioned = await open(MENTIONED);
-  check("cwd 外但 transcript 提过 → ok:true", mentioned.data?.ok === true, `${mentioned.status} ${JSON.stringify(mentioned.data)}`);
+  check(
+    "cwd 外但 transcript 提过 → ok:true",
+    mentioned.data?.ok === true,
+    `${mentioned.status} ${JSON.stringify(mentioned.data)}`,
+  );
   const got3 = await deliveredTo(mine, MENTIONED);
   check("提过的那条投给了页面", got3?.path === MENTIONED, JSON.stringify(got3));
 
@@ -258,7 +305,11 @@ try {
   const t0 = Date.now();
   const mute = await open(DOC);
   const took = Date.now() - t0;
-  check("页面不回执 → ok:false / reason:no-ack", mute.data?.ok === false && mute.data?.reason === "no-ack", JSON.stringify(mute.data));
+  check(
+    "页面不回执 → ok:false / reason:no-ack",
+    mute.data?.ok === false && mute.data?.reason === "no-ack",
+    JSON.stringify(mute.data),
+  );
   check("no-ack 在回执窗口（80ms）后回来，没有真等 15 秒", took < 1000, `${took}ms`);
   cleanPages.push(silent);
 
@@ -272,14 +323,22 @@ try {
     declined.data?.ok === false && declined.data?.reason === "declined",
     JSON.stringify(declined.data),
   );
-  check("declined 带上页面给的解释", declined.data?.text === "用户留在编辑器里，没打开这个文件。", String(declined.data?.text));
+  check(
+    "declined 带上页面给的解释",
+    declined.data?.text === "用户留在编辑器里，没打开这个文件。",
+    String(declined.data?.text),
+  );
   cleanPages.push(holder);
 
   // ---- 12. 页面关掉会话会 unsubscribe → 桥不再认为它在看
   holder.ws.send(JSON.stringify({ type: "unsubscribe", sessionId: A }));
   await sleep(200);
   const closedPage = await open(DOC);
-  check("unsubscribe 之后 → ok:false / reason:no-page", closedPage.data?.ok === false && closedPage.data?.reason === "no-page", JSON.stringify(closedPage.data));
+  check(
+    "unsubscribe 之后 → ok:false / reason:no-page",
+    closedPage.data?.ok === false && closedPage.data?.reason === "no-page",
+    JSON.stringify(closedPage.data),
+  );
   holder.ws.close();
   await sleep(200);
 
@@ -289,7 +348,11 @@ try {
   check("相对路径 → ok:true", rel.data?.ok === true, `${rel.status} ${JSON.stringify(rel.data)}`);
   check("相对路径解析成绝对路径", rel.data?.path === DOC, String(rel.data?.path));
   const missing = await open("没有这个文件.md");
-  check("文件不存在 → ok:false / reason:path", missing.data?.ok === false && missing.data?.reason === "path", JSON.stringify(missing.data));
+  check(
+    "文件不存在 → ok:false / reason:path",
+    missing.data?.ok === false && missing.data?.reason === "path",
+    JSON.stringify(missing.data),
+  );
   // 下面要测「一张页签 stale、另一张接住」，先把这张会正常回执的关掉，否则它先回 ok 就测不到 stale 了。
   back.ws.close();
   await sleep(200);
@@ -301,7 +364,11 @@ try {
   fs.writeFileSync(DOC4, "# 四份\n\n一张页签没在看，不该把成功盖掉。\n", "utf8");
   const mixed = await open(DOC4);
   check("一页回 stale、一页回 ok → ok:true", mixed.data?.ok === true, JSON.stringify(mixed.data));
-  check("stale 那张页签也收到了帧", Boolean(staleTab.seen.find((m) => m.type === "preview.open" && m.reqId)), JSON.stringify(staleTab.seen.filter((m) => m.type === "preview.open")));
+  check(
+    "stale 那张页签也收到了帧",
+    Boolean(staleTab.seen.find((m) => m.type === "preview.open" && m.reqId)),
+    JSON.stringify(staleTab.seen.filter((m) => m.type === "preview.open")),
+  );
   check("接住的那张页签收到了帧", Boolean(liveTab.seen.find((m) => m.type === "preview.open" && m.reqId)));
   cleanPages.push(staleTab, liveTab);
 

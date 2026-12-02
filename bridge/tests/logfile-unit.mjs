@@ -7,7 +7,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_LOG_MAX_BYTES, DEFAULT_MAX_LINES_PER_SECOND, LogStorm, RotatingLog, logMaxBytes, logMaxLinesPerSecond } from "../src/logfile.ts";
+import {
+  DEFAULT_LOG_MAX_BYTES,
+  DEFAULT_MAX_LINES_PER_SECOND,
+  LogStorm,
+  RotatingLog,
+  logMaxBytes,
+  logMaxLinesPerSecond,
+} from "../src/logfile.ts";
 
 let failures = 0;
 const check = async (name, fn) => {

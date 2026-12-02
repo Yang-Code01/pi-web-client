@@ -340,23 +340,27 @@ export function renderLogPage(log: SelfLog, opts: LogRenderOptions = {}): HTMLEl
     const ctl = new AbortController();
     spyOn.set(root, ctl);
     let ticking = false;
-    root.addEventListener("scroll", () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(() => {
-        ticking = false;
-        if (Date.now() < spyLock) return;
-        const top = root.getBoundingClientRect().top + 16;
-        let key: string | null = null;
-        for (const node of timeline.querySelectorAll<HTMLElement>(".cl-batch")) {
-          if (node.getBoundingClientRect().top <= top) key = node.dataset.month ?? key;
-        }
-        if (key && key !== active) {
-          active = key;
-          paintMonths();
-        }
-      });
-    }, { signal: ctl.signal });
+    root.addEventListener(
+      "scroll",
+      () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(() => {
+          ticking = false;
+          if (Date.now() < spyLock) return;
+          const top = root.getBoundingClientRect().top + 16;
+          let key: string | null = null;
+          for (const node of timeline.querySelectorAll<HTMLElement>(".cl-batch")) {
+            if (node.getBoundingClientRect().top <= top) key = node.dataset.month ?? key;
+          }
+          if (key && key !== active) {
+            active = key;
+            paintMonths();
+          }
+        });
+      },
+      { signal: ctl.signal },
+    );
   }
 
   paintFilters();

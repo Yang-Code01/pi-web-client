@@ -9,6 +9,7 @@
  * caller). File paths in either mode become links that open the preview drawer.
  */
 
+import { copyChip } from "./copy-chip.ts";
 import { highlightFragment } from "./highlight.ts";
 import { tr } from "./i18n/index.ts";
 import { mermaidBlock } from "./mermaid-view.ts";
@@ -119,7 +120,7 @@ function defaultOpen(path: string): void {
 function imageNode(alt: string, rawSrc: string, opts: MdOptions): HTMLElement | null {
   const kind = mediaKind(rawSrc);
   if (kind) return mediaNode(kind, rawSrc, alt, {}, opts);
-  const src = /^https?:\/\//i.test(rawSrc) ? rawSrc : opts.imageSrc?.(rawSrc) ?? null;
+  const src = /^https?:\/\//i.test(rawSrc) ? rawSrc : (opts.imageSrc?.(rawSrc) ?? null);
   if (!src) return null;
   const img = document.createElement("img");
   img.src = src;
@@ -175,8 +176,14 @@ function mediaFallbackNode(kind: "video" | "audio", rawSrc: string, label: strin
  * `imageSrc` (chat bubbles) or refuses the path, a local file becomes a link that opens the preview
  * instead — chat never embeds local media. A player that errors becomes that same link.
  */
-function mediaNode(kind: "video" | "audio", rawSrc: string, label: string, attrs: MediaAttrs, opts: MdOptions): HTMLElement {
-  const resolve = (s: string) => (/^https?:\/\//i.test(s) ? s : opts.imageSrc?.(s) ?? null);
+function mediaNode(
+  kind: "video" | "audio",
+  rawSrc: string,
+  label: string,
+  attrs: MediaAttrs,
+  opts: MdOptions,
+): HTMLElement {
+  const resolve = (s: string) => (/^https?:\/\//i.test(s) ? s : (opts.imageSrc?.(s) ?? null));
   const src = resolve(rawSrc);
   if (!src) return mediaFallbackNode(kind, rawSrc, label, opts);
   const media = document.createElement(kind);
@@ -456,7 +463,13 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
     list = null;
   };
   const isBlockStart = (l: string) =>
-    /^\s*(```|~~~)/.test(l) || /^#{1,6}\s/.test(l) || /^\s*([-*+]|\d+[.)])\s+/.test(l) || /^\s*>/.test(l) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) || /^\s*\|/.test(l) || MEDIA_TAG_START.test(l);
+    /^\s*(```|~~~)/.test(l) ||
+    /^#{1,6}\s/.test(l) ||
+    /^\s*([-*+]|\d+[.)])\s+/.test(l) ||
+    /^\s*>/.test(l) ||
+    /^\s*([-*_])(\s*\1){2,}\s*$/.test(l) ||
+    /^\s*\|/.test(l) ||
+    MEDIA_TAG_START.test(l);
 
   while (i < lines.length) {
     const line = lines[i];
@@ -490,7 +503,16 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       }
       pre.appendChild(code);
       // 文档模式（预览 .md 等）里 ```mermaid 画成图；聊天气泡里照旧是代码块。
-      frag.appendChild(isMermaid ? mermaidBlock(text, pre) : pre);
+      if (isMermaid) {
+        frag.appendChild(mermaidBlock(text, pre));
+        continue;
+      }
+      // 代码块外面包一层定位容器，右上角挂「复制」角标（`docs/DECISIONS.md` D500）：
+      // 复制入口跟着围栏一起生，所以聊天 / 随手问 / 内网通 / PR 详情都有，不用各接一遍。
+      const shell = document.createElement("div");
+      shell.className = "md-code";
+      shell.append(pre, copyChip("code"));
+      frag.appendChild(shell);
       continue;
     }
 
@@ -531,7 +553,9 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
     if ((opts.tables ?? true) && /^\s*\|?.*\|/.test(line) && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
       closeList();
       const head = splitRow(line);
-      const aligns = splitRow(lines[i + 1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""));
+      const aligns = splitRow(lines[i + 1]).map((c) =>
+        c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "",
+      );
       const wrap = document.createElement("div");
       wrap.className = "md-table";
       const table = document.createElement("table");
@@ -561,7 +585,11 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       }
       table.appendChild(tbody);
       wrap.appendChild(table);
-      frag.appendChild(wrap);
+      // 角标挂在**滚动容器外面**：`.md-table` 是 `overflow-x: auto`，角标放里面会跟着宽表格被横拖走。
+      const shell = document.createElement("div");
+      shell.className = "md-table-wrap";
+      shell.append(wrap, copyChip("table"));
+      frag.appendChild(shell);
       continue;
     }
 

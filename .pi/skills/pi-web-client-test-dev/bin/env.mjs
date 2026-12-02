@@ -142,7 +142,11 @@ function needsBuild(dir) {
   if (hasPeer(dir)) want.push("peer/dist/index.js", "web/dist/peer.html");
   const missing = want.filter((rel) => !fs.existsSync(path.join(dir, rel)));
   // 产物在但比源码旧，也得重建：否则改了 web/src 再重启，页面还是旧的（D330 验收时踩过）。
-  const stale = [["bridge/src", "bridge/dist/index.js"], ["web/src", "web/dist/index.html"], ["peer/src", "peer/dist/index.js"]]
+  const stale = [
+    ["bridge/src", "bridge/dist/index.js"],
+    ["web/src", "web/dist/index.html"],
+    ["peer/src", "peer/dist/index.js"],
+  ]
     .filter(([src, out]) => fs.existsSync(path.join(dir, src)) && fs.existsSync(path.join(dir, out)))
     .filter(([src, out]) => newestMtime(path.join(dir, src)) > fs.statSync(path.join(dir, out)).mtimeMs)
     .map(([, out]) => `${out}（比源码旧）`);
@@ -160,9 +164,9 @@ function newestMtime(root) {
 }
 
 function ensureDeps(dir) {
-  const pkgs = ["bridge", "web"].concat(hasPeer(dir) ? ["peer"] : []).filter((pkg) =>
-    fs.existsSync(path.join(dir, pkg, "package.json")),
-  );
+  const pkgs = ["bridge", "web"]
+    .concat(hasPeer(dir) ? ["peer"] : [])
+    .filter((pkg) => fs.existsSync(path.join(dir, pkg, "package.json")));
   const missing = pkgs.filter((pkg) => !fs.existsSync(path.join(dir, pkg, "node_modules")));
   if (!missing.length) return;
   say(`装依赖：${missing.join(" / ")}（一次性，慢一点）`);
@@ -178,7 +182,12 @@ function ensureDeps(dir) {
 
 function build(dir) {
   say("构建 bridge / peer / web …");
-  const r = spawnSync("npm", ["run", "build"], { cwd: dir, stdio: "inherit", shell: process.platform === "win32", windowsHide: true });
+  const r = spawnSync("npm", ["run", "build"], {
+    cwd: dir,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    windowsHide: true,
+  });
   if (r.status !== 0) throw new Error("npm run build 失败（先看上面的报错）");
 }
 
@@ -355,12 +364,14 @@ Write-Output 'NONE'`;
 
 async function cmdStart(opts) {
   const dir = path.resolve(opts.dir ?? process.cwd());
-  if (!fs.existsSync(path.join(dir, "package.json"))) throw new Error(`${dir} 不像 pi-web-client 的仓库根（没有 package.json）`);
+  if (!fs.existsSync(path.join(dir, "package.json")))
+    throw new Error(`${dir} 不像 pi-web-client 的仓库根（没有 package.json）`);
   const peers = Number(opts.peers ?? 1);
   const id = String(opts.name ?? `t${readRegistry().instances.length + 1}`);
 
   const reg = readRegistry();
-  if (reg.instances.some((i) => i.id === id)) throw new Error(`实例名 ${id} 已经在用：换个 --name，或先 stop --id ${id}`);
+  if (reg.instances.some((i) => i.id === id))
+    throw new Error(`实例名 ${id} 已经在用：换个 --name，或先 stop --id ${id}`);
 
   const branch = git(dir, "rev-parse", "--abbrev-ref", "HEAD") || "(未知)";
   const head = git(dir, "rev-parse", "--short", "HEAD");
@@ -380,12 +391,16 @@ async function cmdStart(opts) {
   fs.mkdirSync(path.join(state, "bridge"), { recursive: true });
 
   // 口令固定 test：bridge 带 --passphrase 跑一次就写进 state，随后正常启动。
-  const preset = spawnSync(process.execPath, [path.join(dir, "bridge", "dist", "index.js"), "--passphrase", PASSPHRASE], {
-    env: { ...process.env, PI_WEB_STATE: path.join(state, "bridge") },
-    encoding: "utf8",
-    timeout: 20000,
-    windowsHide: true,
-  });
+  const preset = spawnSync(
+    process.execPath,
+    [path.join(dir, "bridge", "dist", "index.js"), "--passphrase", PASSPHRASE],
+    {
+      env: { ...process.env, PI_WEB_STATE: path.join(state, "bridge") },
+      encoding: "utf8",
+      timeout: 20000,
+      windowsHide: true,
+    },
+  );
   if (preset.status !== 0) throw new Error(`设置口令失败：${preset.stderr || preset.stdout}`);
 
   const bridgePid = spawnHidden(
@@ -442,7 +457,19 @@ async function cmdStart(opts) {
     login = 0;
   }
 
-  const entry = { id, dir, branch, head, dirty, url, ports, state, hotdeploy: Boolean(opts.hotdeploy), pids: { bridge: bridgePid, extra: extraPids }, startedAt: new Date().toISOString() };
+  const entry = {
+    id,
+    dir,
+    branch,
+    head,
+    dirty,
+    url,
+    ports,
+    state,
+    hotdeploy: Boolean(opts.hotdeploy),
+    pids: { bridge: bridgePid, extra: extraPids },
+    startedAt: new Date().toISOString(),
+  };
   reg.instances = reg.instances.filter((i) => i.id !== id).concat(entry);
   writeRegistry(reg);
 
@@ -471,7 +498,9 @@ function cmdList() {
     return;
   }
   for (const inst of reg.instances) {
-    say(`${inst.id}\t${inst.url}\t${inst.branch}@${inst.head}\tbridge=${inst.ports.bridge}\tpeer=${inst.ports.peer}\t${inst.startedAt}${inst.hotdeploy ? "\t热部署已放行" : ""}`);
+    say(
+      `${inst.id}\t${inst.url}\t${inst.branch}@${inst.head}\tbridge=${inst.ports.bridge}\tpeer=${inst.ports.peer}\t${inst.startedAt}${inst.hotdeploy ? "\t热部署已放行" : ""}`,
+    );
   }
 }
 
@@ -515,7 +544,9 @@ try {
   else if (cmd === "list") cmdList();
   else if (cmd === "ports") await cmdPorts(opts);
   else {
-    say("用法：node env.mjs list | ports [--peers N] | start --dir <path> [--name t1] [--peers 1] [--build] [--no-open] [--hotdeploy] | stop --id t1|--all");
+    say(
+      "用法：node env.mjs list | ports [--peers N] | start --dir <path> [--name t1] [--peers 1] [--build] [--no-open] [--hotdeploy] | stop --id t1|--all",
+    );
     process.exitCode = 2;
   }
 } catch (err) {

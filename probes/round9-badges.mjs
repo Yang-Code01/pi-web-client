@@ -47,7 +47,15 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const base = { cwd: REPO, file: null, owned: false, origin: "disk", updatedAt: Date.now() - 60_000, preview: "" };
 const SESSIONS = [
   { ...base, id: "s-ask", name: "等答题", running: true, done: false, approvals: 0, asks: 2, locked: false },
@@ -57,10 +65,51 @@ const SESSIONS = [
   { ...base, id: "s-done", name: "已完成", running: false, done: true, approvals: 0, asks: 0, locked: false },
   { ...base, id: "s-idle", name: "空闲", running: false, done: false, approvals: 0, asks: 0, locked: false },
   // D453：评审在跑的三组组合 —— 它只压过「完成」与空位，压不过会话自己 / 后台子代理。
-  { ...base, id: "s-review", name: "评审在跑", running: false, done: true, approvals: 0, asks: 0, locked: false, review: 1 },
-  { ...base, id: "s-review2", name: "两条评审", running: false, done: true, approvals: 0, asks: 0, locked: false, review: 2 },
-  { ...base, id: "s-run-review", name: "跑中带评审", running: true, done: false, approvals: 0, asks: 0, locked: false, review: 1 },
-  { ...base, id: "s-bg-review", name: "后台带评审", running: false, done: false, approvals: 0, asks: 0, locked: false, bg: { n: 1, since: Date.now() - 60_000 }, review: 1 },
+  {
+    ...base,
+    id: "s-review",
+    name: "评审在跑",
+    running: false,
+    done: true,
+    approvals: 0,
+    asks: 0,
+    locked: false,
+    review: 1,
+  },
+  {
+    ...base,
+    id: "s-review2",
+    name: "两条评审",
+    running: false,
+    done: true,
+    approvals: 0,
+    asks: 0,
+    locked: false,
+    review: 2,
+  },
+  {
+    ...base,
+    id: "s-run-review",
+    name: "跑中带评审",
+    running: true,
+    done: false,
+    approvals: 0,
+    asks: 0,
+    locked: false,
+    review: 1,
+  },
+  {
+    ...base,
+    id: "s-bg-review",
+    name: "后台带评审",
+    running: false,
+    done: false,
+    approvals: 0,
+    asks: 0,
+    locked: false,
+    bg: { n: 1, since: Date.now() - 60_000 },
+    review: 1,
+  },
 ];
 const SESSION = SESSIONS[0];
 const ASK = {
@@ -69,8 +118,26 @@ const ASK = {
   sessionName: SESSION.name,
   createdAt: Date.now(),
   questions: [
-    { id: "q1", label: "Q1", prompt: "先确认一下：这次改动要动 bridge 吗？", options: [{ value: "yes", label: "要动" }, { value: "no", label: "不动" }], allowOther: true },
-    { id: "q2", label: "Q2", prompt: "第二题：截图要不要一起给你？", options: [{ value: "yes", label: "要" }, { value: "no", label: "不要" }], allowOther: true },
+    {
+      id: "q1",
+      label: "Q1",
+      prompt: "先确认一下：这次改动要动 bridge 吗？",
+      options: [
+        { value: "yes", label: "要动" },
+        { value: "no", label: "不动" },
+      ],
+      allowOther: true,
+    },
+    {
+      id: "q2",
+      label: "Q2",
+      prompt: "第二题：截图要不要一起给你？",
+      options: [
+        { value: "yes", label: "要" },
+        { value: "no", label: "不要" },
+      ],
+      allowOther: true,
+    },
   ],
 };
 
@@ -82,12 +149,25 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -140,7 +220,15 @@ wss.on("connection", (ws) => {
   ws.send(
     JSON.stringify({
       type: "hello",
-      me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+      me: {
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      },
       sessions: SESSIONS,
       manage: { pin: SESSIONS.map((s) => s.id), order: [], archived: [] },
       trash: [],
@@ -157,7 +245,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1560, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 5).join(" | ")),
+  );
   page.on("console", (m) => log("console:", m.type(), m.text().slice(0, 160)));
   page.on("requestfailed", (r) => log("request failed:", r.url(), r.failure()?.errorText));
   page.on("response", (r) => {
@@ -168,7 +258,7 @@ try {
   // Collapse the left pane so the strip appears.
   await page.locator('[data-act="sessions"]').click();
   const strip = page.locator(".pin-strip");
-  await until(async () => (await strip.isVisible()), 5000, "pin strip visible");
+  await until(async () => await strip.isVisible(), 5000, "pin strip visible");
 
   // Q-015 的「条头要数出两个待处理」在 #97 之后没有那颗字了（`heading: () => ""`），
   // 改数量本身：两颗带 warn 色的胶囊 = 两个在等你。
@@ -193,26 +283,45 @@ try {
   assert(byName["终端占用"].cls.includes("lock"), `locked chip has its own class (got ${byName["终端占用"].cls})`);
   assert(byName["真在跑"].small === "运行中", `running chip (got ${JSON.stringify(byName["真在跑"])})`);
   assert(byName["已完成"].small === "完成", `done chip (got ${JSON.stringify(byName["已完成"])})`);
-  assert(!/运行中|待回答|待确认|完成|终端占用|评审中/.test(byName["空闲"].small), `idle chip shows a time, not a state (got ${byName["空闲"].small})`);
+  assert(
+    !/运行中|待回答|待确认|完成|终端占用|评审中/.test(byName["空闲"].small),
+    `idle chip shows a time, not a state (got ${byName["空闲"].small})`,
+  );
   // D453：评审自己跑的时候不能还说「完成」。
   assert(byName["评审在跑"].small === "评审中", `review chip (got ${JSON.stringify(byName["评审在跑"])})`);
-  assert(byName["评审在跑"].cls.includes("reviewing"), `review chip has its own colour (got ${byName["评审在跑"].cls})`);
+  assert(
+    byName["评审在跑"].cls.includes("reviewing"),
+    `review chip has its own colour (got ${byName["评审在跑"].cls})`,
+  );
   assert(byName["两条评审"].small === "评审中 2", `two runs say how many (got ${JSON.stringify(byName["两条评审"])})`);
-  assert(byName["跑中带评审"].small === "运行中", `session running wins over review (got ${JSON.stringify(byName["跑中带评审"])})`);
-  assert(byName["后台带评审"].small === "后台", `background subagent still leads (got ${JSON.stringify(byName["后台带评审"])})`);
+  assert(
+    byName["跑中带评审"].small === "运行中",
+    `session running wins over review (got ${JSON.stringify(byName["跑中带评审"])})`,
+  );
+  assert(
+    byName["后台带评审"].small === "后台",
+    `background subagent still leads (got ${JSON.stringify(byName["后台带评审"])})`,
+  );
   log("chips:", rows.map((r) => `${r.name}=${r.small}`).join(" | "));
   await page.screenshot({ path: path.join(OUT, "1-strip.png") });
 
   // D453：「评审中」可点 —— 切到那个会话 + 右栏切到「代码评审」页签，且只切一次。
   const reviewSub = strip.locator(".pin-chip", { hasText: "评审在跑" }).locator("small");
-  assert(await reviewSub.getAttribute("role") === "button", "review badge is a click target");
-  assert(await reviewSub.getAttribute("tabindex") === "0", "review badge is keyboard reachable");
+  assert((await reviewSub.getAttribute("role")) === "button", "review badge is a click target");
+  assert((await reviewSub.getAttribute("tabindex")) === "0", "review badge is keyboard reachable");
   await reviewSub.click();
   await until(async () => page.url().includes("#/s/s-review"), 5000, "switched to the reviewing session");
   const reviewTab = page.locator('[data-exec-tab="review"]');
-  await until(async () => (await reviewTab.getAttribute("class") ?? "").split(" ").includes("on"), 5000, "right pane on the code review tab");
+  await until(
+    async () => ((await reviewTab.getAttribute("class")) ?? "").split(" ").includes("on"),
+    5000,
+    "right pane on the code review tab",
+  );
   const curChip = strip.locator(".pin-chip.cur .pin-name");
-  assert((await curChip.innerText()).trim() === "评审在跑", `exactly one session stayed selected (got ${await curChip.innerText()})`);
+  assert(
+    (await curChip.innerText()).trim() === "评审在跑",
+    `exactly one session stayed selected (got ${await curChip.innerText()})`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-review-jump.png") });
   log("review badge click →", page.url(), "tab:", await reviewTab.getAttribute("class"));
 
@@ -221,7 +330,11 @@ try {
   await otherSub.focus();
   await otherSub.press("Enter");
   await until(async () => page.url().includes("#/s/s-review2"), 5000, "Enter on the review badge switches session");
-  await until(async () => (await reviewTab.getAttribute("class") ?? "").split(" ").includes("on"), 5000, "Enter also lands on the code review tab");
+  await until(
+    async () => ((await reviewTab.getAttribute("class")) ?? "").split(" ").includes("on"),
+    5000,
+    "Enter also lands on the code review tab",
+  );
   log("review badge Enter →", page.url());
 
   // 左栏卡片上那枚走的是同一个口（badgeChip → openBadge），也点一次：先把左栏展开。
@@ -230,8 +343,16 @@ try {
   await until(async () => (await cardChip.count()) === 1, 5000, "review badge on the left card");
   assert((await cardChip.innerText()).trim() === "评审中", "card badge says 评审中");
   await cardChip.click();
-  await until(async () => page.url().includes("#/s/s-review"), 5000, "card badge switches back to the reviewing session");
-  await until(async () => (await reviewTab.getAttribute("class") ?? "").split(" ").includes("on"), 5000, "card badge also lands on the code review tab");
+  await until(
+    async () => page.url().includes("#/s/s-review"),
+    5000,
+    "card badge switches back to the reviewing session",
+  );
+  await until(
+    async () => ((await reviewTab.getAttribute("class")) ?? "").split(" ").includes("on"),
+    5000,
+    "card badge also lands on the code review tab",
+  );
   log("card badge click →", page.url());
 
   log("ALL OK");

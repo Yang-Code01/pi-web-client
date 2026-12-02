@@ -104,7 +104,13 @@ function turnIndex(items: Item[]): HistoryTurn[] {
     }
     if (item.kind === "tool" && ASK_TOOLS.has(item.name)) {
       const ask = askSummary(item.args);
-      turns.push({ id: item.id, kind: "ask", text: oneLine(ask.title, TURN_TEXT_MAX), images: 0, questions: ask.questions });
+      turns.push({
+        id: item.id,
+        kind: "ask",
+        text: oneLine(ask.title, TURN_TEXT_MAX),
+        images: 0,
+        questions: ask.questions,
+      });
     }
   }
   return turns;

@@ -34,8 +34,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
   const rel = url.pathname === "/" || url.pathname === "/peer" ? "peer.html" : url.pathname.slice(1);
   const file = path.join(DIST, rel);
-  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return res.writeHead(404).end("not found");
-  res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory())
+    return res.writeHead(404).end("not found");
+  res.writeHead(200, {
+    "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
+    "cache-control": "no-store",
+  });
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -68,7 +72,17 @@ const status = {
   nickname: "我",
   hostname: "probe",
   port: 17965,
-  online: [{ nodeId: ZHANG, nickname: "小张", hostname: "小张-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] }],
+  online: [
+    {
+      nodeId: ZHANG,
+      nickname: "小张",
+      hostname: "小张-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
+  ],
   config: { hidden: false, pauseFiles: false, dnd: false, inbox: "C:/inbox", manual: [] },
 };
 const thread = {
@@ -125,11 +139,9 @@ try {
     else unknown.add(p);
     // 页面已经关掉时 fulfill 会抛「Target page, context or browser has been closed」，那是收尾不是失败；
     // 其余错误必须说出来，否则探针只能靠 waitForSelector 超时才发现不对。
-    await route
-      .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) })
-      .catch((err) => {
-        if (!/closed|Target page/i.test(String(err))) routeErrors.push(`${p}: ${err}`);
-      });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch((err) => {
+      if (!/closed|Target page/i.test(String(err))) routeErrors.push(`${p}: ${err}`);
+    });
   });
 
   await page.goto(`${BASE}/peer.html`);
@@ -246,16 +258,26 @@ try {
   await sleep(300);
   const barMid = await page.$$eval(".searchbar", (els) => els.length);
   const imeMid = await ime();
-  check("组字中按 Ctrl+F 不掐断组字", imeMid.starts === 1 && imeMid.ends === 0, `starts=${imeMid.starts} ends=${imeMid.ends}`);
+  check(
+    "组字中按 Ctrl+F 不掐断组字",
+    imeMid.starts === 1 && imeMid.ends === 0,
+    `starts=${imeMid.starts} ends=${imeMid.ends}`,
+  );
   check("组字中按 Ctrl+F：搜索条先不出现（等上屏）", barMid === 0, `bar=${barMid}`);
   await cdp.send("Input.insertText", { text: "你好" });
   await sleep(500);
   const barAfter = await page.$$eval(".searchbar", (els) => els.length);
   const focused = await page.evaluate(() => {
     const el = document.activeElement;
-    return el && el.tagName === "INPUT" && el.closest(".searchbar") ? el.value : `active=<${el ? el.tagName + "." + el.className : "null"}>`;
+    return el && el.tagName === "INPUT" && el.closest(".searchbar")
+      ? el.value
+      : `active=<${el ? el.tagName + "." + el.className : "null"}>`;
   });
-  check("上屏后搜索条出现且拿到焦点（不是旧 DOM 上的空 focus）", barAfter === 1 && focused === "", `bar=${barAfter} focus=${focused}`);
+  check(
+    "上屏后搜索条出现且拿到焦点（不是旧 DOM 上的空 focus）",
+    barAfter === 1 && focused === "",
+    `bar=${barAfter} focus=${focused}`,
+  );
   await page.keyboard.press("Escape");
   await sleep(200);
 
@@ -293,7 +315,7 @@ try {
     }
     await sleep(25);
   }
-  const cancelText = await page.$$eval(".stream .msg", (els) => (els.map((e) => e.textContent ?? "")).join("|"));
+  const cancelText = await page.$$eval(".stream .msg", (els) => els.map((e) => e.textContent ?? "").join("|"));
   check(
     "pointercancel 之后补画立刻来（<800ms，不是等到 1.5s 兜底）",
     afterCancel > beforeCancel && cancelMs >= 0 && cancelMs < 800 && cancelText.includes("第三条待补画"),
@@ -314,7 +336,11 @@ try {
   const sMid = await ime();
   const sVal = await page.locator(".searchbar input").inputValue();
   const sFocused = await page.evaluate(() => !!document.activeElement?.closest(".searchbar"));
-  check("搜索框组字：防抖重画不掐断组字", sMid.starts === 1 && sMid.ends === 0, `starts=${sMid.starts} ends=${sMid.ends}`);
+  check(
+    "搜索框组字：防抖重画不掐断组字",
+    sMid.starts === 1 && sMid.ends === 0,
+    `starts=${sMid.starts} ends=${sMid.ends}`,
+  );
   check("搜索框组字：焦点还在框里", sFocused, `focused=${sFocused}`);
   check("搜索框组字：拼音还在框里", sVal === "nihao", JSON.stringify(sVal));
 
@@ -325,7 +351,11 @@ try {
   const sAfter = await ime();
   const sValAfter = await page.locator(".searchbar input").inputValue();
   const sBarStill = await page.$$eval(".searchbar input", (els) => els.length);
-  check("搜索框组字期间确实在轮询（>=2 次 /messages）", polls.messages - sPolls >= 2, `polls=${polls.messages - sPolls}`);
+  check(
+    "搜索框组字期间确实在轮询（>=2 次 /messages）",
+    polls.messages - sPolls >= 2,
+    `polls=${polls.messages - sPolls}`,
+  );
   check(
     "搜索框组字：来信不掐断组字",
     sAfter.starts === 1 && sAfter.ends === 0 && sBarStill === 1,
@@ -338,17 +368,30 @@ try {
   await sleep(400);
   const sDone = await ime();
   const sCommitted = await page.locator(".searchbar input").inputValue();
-  check("搜索框组字：上屏恰好一次、文字是「在」", sDone.ends === 1 && sCommitted === "在", `ends=${sDone.ends} val=${JSON.stringify(sCommitted)}`);
+  check(
+    "搜索框组字：上屏恰好一次、文字是「在」",
+    sDone.ends === 1 && sCommitted === "在",
+    `ends=${sDone.ends} val=${JSON.stringify(sCommitted)}`,
+  );
   const sCnt = (await page.locator(".searchbar .cnt").textContent()) ?? "";
   check("搜索框组字：上屏后用上屏的字搜了一次（1 / 1）", sCnt.trim() === "1 / 1", JSON.stringify(sCnt));
-  check("搜索框组字：上屏后搜索条还在、焦点还在", (await page.$$eval(".searchbar input", (els) => els.length)) === 1 && (await page.evaluate(() => !!document.activeElement?.closest(".searchbar"))), "");
+  check(
+    "搜索框组字：上屏后搜索条还在、焦点还在",
+    (await page.$$eval(".searchbar input", (els) => els.length)) === 1 &&
+      (await page.evaluate(() => !!document.activeElement?.closest(".searchbar"))),
+    "",
+  );
   // 攒下的那次来信重画要补上：消息条数超过组字开始前的数。
   let sFlushed = false;
   for (let k = 0; k < 40 && !sFlushed; k++) {
     sFlushed = (await page.$$eval(".stream .msg", (els) => els.length)) > sMsgBefore;
     if (!sFlushed) await sleep(100);
   }
-  check("搜索框上屏后补画，来信出现在消息流里", sFlushed, `msg=${await page.$$eval(".stream .msg", (els) => els.length)} before=${sMsgBefore}`);
+  check(
+    "搜索框上屏后补画，来信出现在消息流里",
+    sFlushed,
+    `msg=${await page.$$eval(".stream .msg", (els) => els.length)} before=${sMsgBefore}`,
+  );
   await page.keyboard.press("Escape");
   await sleep(200);
 
@@ -376,7 +419,7 @@ try {
     await sleep(200);
     recovered = (await page.$$eval(".stream .msg", (els) => els.length)) > stuckBefore;
   }
-  const recoveredText = await page.$$eval(".stream .msg", (els) => (els.map((e) => e.textContent ?? "")).join("|"));
+  const recoveredText = await page.$$eval(".stream .msg", (els) => els.map((e) => e.textContent ?? "").join("|"));
   check(
     "看门狗到点自己放行（20s 内不会永久冻住）",
     recovered && Date.now() - recoverAt < 26_000 && recoveredText.includes("第五条：卡住的组字"),

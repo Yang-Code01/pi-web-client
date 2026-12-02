@@ -44,10 +44,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const A = { id: "probe-term", name: "终端探针", cwd: REPO, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "终端高度" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const A = {
+  id: "probe-term",
+  name: "终端探针",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "终端高度",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let sock = null;
 let shells = 0;
@@ -61,12 +91,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -98,16 +132,37 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: A.id, state: A, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: A.id,
+          state: A,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     if (msg.type === "term.open") {
       shells += 1;
-      ws.send(JSON.stringify({ type: "term.opened", id: `probe-term-${shells}`, shell: "PowerShell", cwd: msg.cwd ?? A.cwd }));
+      ws.send(
+        JSON.stringify({ type: "term.opened", id: `probe-term-${shells}`, shell: "PowerShell", cwd: msg.cwd ?? A.cwd }),
+      );
       return;
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [A], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [A],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -118,22 +173,24 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
   await page.locator(".session-card").first().click();
-  await until(async () => await page.locator("[data-act=\"terminal\"]").isVisible(), 8000, "terminal button");
+  await until(async () => await page.locator('[data-act="terminal"]').isVisible(), 8000, "terminal button");
   const main = page.locator(".main");
   assert(!(await main.getAttribute("class")).includes("no-right"), "the right pane starts expanded");
 
   // 1) Opening the shell folds the right pane — that column is the only one next to the dock.
-  await page.locator("[data-act=\"terminal\"]").click();
+  await page.locator('[data-act="terminal"]').click();
   await until(async () => page.locator(".term-dock").isVisible(), 8000, "terminal dock");
   await until(async () => (await main.getAttribute("class")).includes("no-right"), 4000, "right pane folds on open");
   const flag = await page.evaluate(() => localStorage.getItem("pi.collapse.queue"));
   log("right pane collapsed:", flag);
   assert(flag === "1", `the collapse is remembered like a manual one (got ${flag})`);
-  assert(!(await page.locator("[data-act=\"terminal\"]").isVisible()), "the pane that opened it is out of the way");
+  assert(!(await page.locator('[data-act="terminal"]').isVisible()), "the pane that opened it is out of the way");
   await page.screenshot({ path: path.join(OUT, "1-open.png") });
 
   // 2) The top edge is a grip: drag it up and the dock grows by (almost) what the pointer moved.
@@ -154,13 +211,11 @@ try {
   );
   // 几何按**布局 px** 存（`saveTermGeom()` 里除过 `--ui-scale`），`boundingBox()` 量到的是**视觉** px。
   // 外观字号默认 125%，不除这一下这条断言必然差 20%。
-  const uiScale = await page.evaluate(
-    () => {
-      // `#app` 还没画出来时是 null：getComputedStyle(null) 会抛 —— 退回 1，别让一条辅助读数炸掉整个探针。
-      const app = document.getElementById("app");
-      return (app ? Number.parseFloat(getComputedStyle(app).getPropertyValue("--ui-scale")) : NaN) || 1;
-    },
-  );
+  const uiScale = await page.evaluate(() => {
+    // `#app` 还没画出来时是 null：getComputedStyle(null) 会抛 —— 退回 1，别让一条辅助读数炸掉整个探针。
+    const app = document.getElementById("app");
+    return (app ? Number.parseFloat(getComputedStyle(app).getPropertyValue("--ui-scale")) : NaN) || 1;
+  });
   log(`dock height: ${Math.round(before)} → ${Math.round(after)} | pi.dialogGeom.term.h=${savedH} (÷${uiScale})`);
   assert(after > before + 80, `dragging up grows the dock (${Math.round(before)} → ${Math.round(after)})`);
   assert(Number.isFinite(savedH) && Math.abs(savedH - after / uiScale) <= 2, "the height is remembered");
@@ -175,20 +230,26 @@ try {
   await page.mouse.up();
   await sleep(200);
   const tallest = (await dock.boundingBox()).height;
-  assert(tallest > after + 40, `dragging further up still grows the dock (${Math.round(after)} → ${Math.round(tallest)})`);
+  assert(
+    tallest > after + 40,
+    `dragging further up still grows the dock (${Math.round(after)} → ${Math.round(tallest)})`,
+  );
   assert(tallest <= 620 + 2, `the dock stops with the chat still on screen (${Math.round(tallest)}px)`);
   log("max height clamp:", Math.round(tallest), "(window 860 − 240 = 620)");
 
   // 3) Closing and re-opening keeps the size (it is in localStorage, not in the mount).
   await page.locator(".term-btn", { hasText: "关闭" }).click();
   await until(async () => (await page.locator(".term-dock").count()) === 0, 4000, "dock closed");
-  await page.locator("[data-act=\"queue\"]").click();
-  await until(async () => await page.locator("[data-act=\"terminal\"]").isVisible(), 4000, "right pane back");
-  await page.locator("[data-act=\"terminal\"]").click();
+  await page.locator('[data-act="queue"]').click();
+  await until(async () => await page.locator('[data-act="terminal"]').isVisible(), 4000, "right pane back");
+  await page.locator('[data-act="terminal"]').click();
   await until(async () => page.locator(".term-dock").isVisible(), 8000, "dock reopened");
   const reopened = (await dock.boundingBox()).height;
   log("reopened height:", Math.round(reopened));
-  assert(Math.abs(reopened - tallest) <= 2, `the height survives a remount (${Math.round(tallest)} → ${Math.round(reopened)})`);
+  assert(
+    Math.abs(reopened - tallest) <= 2,
+    `the height survives a remount (${Math.round(tallest)} → ${Math.round(reopened)})`,
+  );
 
   // 4) Double-click forgets the size.
   await page.locator(".term-grip").first().dblclick();

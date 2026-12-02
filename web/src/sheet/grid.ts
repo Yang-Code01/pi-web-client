@@ -491,11 +491,13 @@ export class SheetGrid {
 
   /** 当前表的元数据（对话框等外部需要读 filter/valid 时用）。 */
   info(): SheetInfo {
-    return this.host.meta.sheets.find((s) => s.name === this.sheet) ?? {
-      name: this.sheet,
-      rows: this.host.meta.rows,
-      cols: this.host.meta.cols,
-    };
+    return (
+      this.host.meta.sheets.find((s) => s.name === this.sheet) ?? {
+        name: this.sheet,
+        rows: this.host.meta.rows,
+        cols: this.host.meta.cols,
+      }
+    );
   }
 
   /** 列宽 / 行高 / 合并区 / 冻结窗格按当前表重算。宽度先取文件值，再乘缩放。 */
@@ -820,7 +822,13 @@ export class SheetGrid {
   }
 
   /** #436：点小箭头弹出的选项列表；选一条就写进格子。 */
-  private openList(anchor: HTMLElement, options: string[], r: number, c: number, onPick?: (value: string) => void): void {
+  private openList(
+    anchor: HTMLElement,
+    options: string[],
+    r: number,
+    c: number,
+    onPick?: (value: string) => void,
+  ): void {
     document.querySelector(".sd-list")?.remove();
     const box = anchor.getBoundingClientRect();
     const menu = el("div", "sd-list");
@@ -1112,7 +1120,8 @@ export class SheetGrid {
       return f ? { r, c, k: "s", t: text, f } : null;
     }
     const raw = text.trim();
-    if (/^(true|false)$/i.test(raw)) return { r, c, k: "b", t: raw.toUpperCase(), v: raw.toUpperCase() === "TRUE" ? 1 : 0 };
+    if (/^(true|false)$/i.test(raw))
+      return { r, c, k: "b", t: raw.toUpperCase(), v: raw.toUpperCase() === "TRUE" ? 1 : 0 };
     if (/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(raw)) return { r, c, k: "n", t: raw, v: Number(raw) };
     return { r, c, k: "s", t: text };
   }
@@ -1471,7 +1480,8 @@ export class SheetGrid {
     const frzW = this.leftOf(f.cols);
     if (c >= f.cols) {
       if (left < v.scrollLeft + frzW) v.scrollLeft = Math.max(0, left - frzW);
-      else if (left + this.widthOf(c) > v.scrollLeft + v.clientWidth) v.scrollLeft = left + this.widthOf(c) - v.clientWidth;
+      else if (left + this.widthOf(c) > v.scrollLeft + v.clientWidth)
+        v.scrollLeft = left + this.widthOf(c) - v.clientWidth;
     }
   }
 
@@ -2087,7 +2097,9 @@ export class SheetGrid {
         } else if (src) {
           const t = src.t ?? "";
           const tail = seriesValue(t, i);
-          cell = src.f ? { r, c, k: "s", t: `=${src.f}`, f: src.f } : { r, c, k: src.k, t: tail ?? t, v: tail !== null ? undefined : src.v };
+          cell = src.f
+            ? { r, c, k: "s", t: `=${src.f}`, f: src.f }
+            : { r, c, k: src.k, t: tail ?? t, v: tail !== null ? undefined : src.v };
         } else cell = null;
         batch.push(this.setEdit(r, c, cell));
         const style = this.styleOver.get(srcKeys[at]!);
@@ -2248,7 +2260,14 @@ export class SheetGrid {
    * 一条边的 CSS。Excel 的排法：每格只负责左/上边，右/下边由邻居的左/上边来画，
    * 这样相邻两格不会把同一条线叠成 2px；窗口边缘那一条没邻居，才自己补上。
    */
-  private edge(st: SheetStyle | undefined, side: "t" | "r" | "b" | "l", r0: number, c0: number, r1: number, c1: number): string {
+  private edge(
+    st: SheetStyle | undefined,
+    side: "t" | "r" | "b" | "l",
+    r0: number,
+    c0: number,
+    r1: number,
+    c1: number,
+  ): string {
     const own = st?.bd?.[side];
     if (own) return own;
     let near: string | undefined;
@@ -2348,7 +2367,7 @@ export class SheetGrid {
         if (run.f?.u) seg.style.textDecoration = "underline";
         if (run.f?.st) seg.style.textDecoration = "line-through";
         if (run.f?.c) seg.style.color = run.f.c;
-        if (run.f?.s) seg.style.fontSize = `${((run.f.s * 4) / 3 * z).toFixed(2)}px`;
+        if (run.f?.s) seg.style.fontSize = `${(((run.f.s * 4) / 3) * z).toFixed(2)}px`;
         if (run.f?.n) seg.style.fontFamily = `"${run.f.n}", ${FONT_STACK}`;
         body.append(seg);
       }
@@ -2432,5 +2451,4 @@ export class SheetGrid {
     this.tw.set(key, w);
     return w;
   }
-
 }

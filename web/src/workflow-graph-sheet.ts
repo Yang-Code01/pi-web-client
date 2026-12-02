@@ -5,9 +5,33 @@
  * 编辑草稿（`workflowDraft`）跟着这个模块活，关掉弹窗再打开同一条流程，没保存的改动还在。
  */
 import { createEl as el } from "./chat.ts";
-import { normalizeSkill, stepNextIds, stepSkills, workflowProgress, type Workflow, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
+import {
+  normalizeSkill,
+  stepNextIds,
+  stepSkills,
+  workflowProgress,
+  type Workflow,
+  type WorkflowProgress,
+  type WorkflowState,
+} from "./workflow.ts";
 import { stepSources, workflowGraph } from "./workflow-graph.ts";
-import { addNext, appendAfter, blankWorkflow, copyWorkflow, explicitNext, insertBetween, makeDefaultNext, plainWorkflow, removeNext, removeStep, updateStep, workflowProblems, type NewStep, type SourcedWorkflow, type WorkflowDraft } from "./workflow-edit.ts";
+import {
+  addNext,
+  appendAfter,
+  blankWorkflow,
+  copyWorkflow,
+  explicitNext,
+  insertBetween,
+  makeDefaultNext,
+  plainWorkflow,
+  removeNext,
+  removeStep,
+  updateStep,
+  workflowProblems,
+  type NewStep,
+  type SourcedWorkflow,
+  type WorkflowDraft,
+} from "./workflow-edit.ts";
 import type { SkillInfo } from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
@@ -44,13 +68,18 @@ export function wfT(workflow: Workflow, text: string): string {
 /** 弹窗标题旁的来源徽标文字。 */
 function wfBadgeText(current: SourcedWorkflow, fresh: boolean): string {
   if (fresh) return tr("新流程 · 未保存");
-  if (current.overridesBuiltin) return current.origin === "global" ? tr("内置 · 已改（全局）") : tr("内置 · 已改（项目）");
+  if (current.overridesBuiltin)
+    return current.origin === "global" ? tr("内置 · 已改（全局）") : tr("内置 · 已改（项目）");
   if (current.origin === "builtin") return tr("内置");
   return current.origin === "global" ? tr("全局") : tr("项目");
 }
 
 /** 流程图节点在当前路线上的状态：不在路线上 / 做完 / 当前 / 可跳过 / 未开始。 */
-function wfNodeState(row: { done: boolean; optional?: boolean } | undefined, id: string, currentId: string | undefined): "off" | "done" | "cur" | "opt" | "todo" {
+function wfNodeState(
+  row: { done: boolean; optional?: boolean } | undefined,
+  id: string,
+  currentId: string | undefined,
+): "off" | "done" | "cur" | "opt" | "todo" {
   if (!row) return "off";
   if (row.done) return "done";
   if (id === currentId) return "cur";
@@ -99,7 +128,12 @@ export class WorkflowGraphSheet {
     const localized = (w: SourcedWorkflow): Workflow => {
       const plain = plainWorkflow(w);
       if (w.origin !== "builtin") return plain;
-      return { ...plain, name: tr(w.name), summary: tr(w.summary), steps: plain.steps.map((s) => ({ ...s, label: tr(s.label), desc: tr(s.desc) })) };
+      return {
+        ...plain,
+        name: tr(w.name),
+        summary: tr(w.summary),
+        steps: plain.steps.map((s) => ({ ...s, label: tr(s.label), desc: tr(s.desc) })),
+      };
     };
     const defaultScope = (w: SourcedWorkflow): "global" | "project" => {
       if (w.origin === "global") return "global";
@@ -109,7 +143,13 @@ export class WorkflowGraphSheet {
     const draft = (): Draft => {
       const kept = this.workflowDraft;
       if (kept && kept.baseId === current.id) return kept;
-      const made: Draft = { baseId: current.id, draft: explicitNext(localized(current)), scope: defaultScope(current), dirty: false, fresh: false };
+      const made: Draft = {
+        baseId: current.id,
+        draft: explicitNext(localized(current)),
+        scope: defaultScope(current),
+        dirty: false,
+        fresh: false,
+      };
       this.workflowDraft = made;
       return made;
     };
@@ -117,7 +157,10 @@ export class WorkflowGraphSheet {
       const state = this.host.readWorkflowState();
       return workflowProgress(w, this.host.workflowEvidence(state), state.overrides[w.id], state.choices);
     };
-    const takenIds = (): string[] => [...this.host.workflowList().map((w) => w.id), ...(this.workflowDraft ? [this.workflowDraft.draft.id] : [])];
+    const takenIds = (): string[] => [
+      ...this.host.workflowList().map((w) => w.id),
+      ...(this.workflowDraft ? [this.workflowDraft.draft.id] : []),
+    ];
 
     this.host.sheet.begin("display");
     const back = el("div", "sheet-back");
@@ -174,14 +217,21 @@ export class WorkflowGraphSheet {
       const target = event.target as Element | null;
       if (menu && target && !menu.contains(target) && !target.closest(".wf-g-plus")) closeMenu();
     });
-    sheet.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && menu) {
-        event.stopPropagation();
-        closeMenu();
-      }
-    }, true);
+    sheet.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && menu) {
+          event.stopPropagation();
+          closeMenu();
+        }
+      },
+      true,
+    );
 
-    const mutate = (next: Workflow, repaint: { graph?: boolean; side?: boolean } = { graph: true, side: true }): void => {
+    const mutate = (
+      next: Workflow,
+      repaint: { graph?: boolean; side?: boolean } = { graph: true, side: true },
+    ): void => {
       const d = draft();
       d.draft = next;
       d.dirty = true;
@@ -195,7 +245,8 @@ export class WorkflowGraphSheet {
     /** 「+」弹出的技能菜单：搜索 + 已装的技能 + 空步骤。挂在画布上，跟着画布滚。 */
     const openMenu = (stage: HTMLElement, x: number, y: number, pick: (step: NewStep) => void): void => {
       closeMenu();
-      if (!this.host.skills().length && this.host.currentId()) this.host.send({ type: "skills", sessionId: this.host.currentId() });
+      if (!this.host.skills().length && this.host.currentId())
+        this.host.send({ type: "skills", sessionId: this.host.currentId() });
       const box = el("div", "wf-skill-menu");
       box.dataset.macSurface = "menu";
       const stageWidth = stage.offsetWidth;
@@ -221,15 +272,25 @@ export class WorkflowGraphSheet {
       };
       const fill = (): void => {
         const q = search.value.trim().toLowerCase();
-        list.replaceChildren(item(tr("空步骤"), tr("不绑技能，自己写说明"), "blank", () => pick({ label: tr("新步骤") })));
-        const skills = this.host.skills()
+        list.replaceChildren(
+          item(tr("空步骤"), tr("不绑技能，自己写说明"), "blank", () => pick({ label: tr("新步骤") })),
+        );
+        const skills = this.host
+          .skills()
           .filter((s) => !q || s.name.toLowerCase().includes(q) || (s.description ?? "").toLowerCase().includes(q))
           .slice(0, 80);
         if (skills.length) list.append(el("div", "wf-skill-group", tr("已装的技能")));
         for (const s of skills) {
-          list.append(item(s.name, s.description ?? "", "skill", () => pick({ label: normalizeSkill(s.name), skill: normalizeSkill(s.name), desc: s.description ?? "" })));
+          list.append(
+            item(s.name, s.description ?? "", "skill", () =>
+              pick({ label: normalizeSkill(s.name), skill: normalizeSkill(s.name), desc: s.description ?? "" }),
+            ),
+          );
         }
-        if (!skills.length) list.append(el("div", "wf-skill-empty", this.host.skills().length ? tr("没有匹配的技能") : tr("正在读取技能…")));
+        if (!skills.length)
+          list.append(
+            el("div", "wf-skill-empty", this.host.skills().length ? tr("没有匹配的技能") : tr("正在读取技能…")),
+          );
       };
       search.oninput = fill;
       search.onkeydown = (event) => {
@@ -257,17 +318,26 @@ export class WorkflowGraphSheet {
       const currentId = progress && progress.current >= 0 ? progress.steps[progress.current]?.step.id : undefined;
       const graph = workflowGraph(workflow);
 
-      const W = 132, H = 44, GX = 24, GY = editing ? 30 : 22, PAD = 20;
+      const W = 132,
+        H = 44,
+        GX = 24,
+        GY = editing ? 30 : 22,
+        PAD = 20;
       const lanes = graph.edges.reduce((max, edge) => Math.max(max, edge.lane), 0);
       const laneSpace = lanes ? 16 + lanes * 12 : 0;
       const rowWidth = graph.breadth * (W + GX) - GX;
       const gw = PAD * 2 + laneSpace + rowWidth;
       const gh = PAD * 2 + graph.depth * (H + GY) - GY + (editing ? 36 : 0);
       const centerX = PAD + laneSpace + rowWidth / 2;
-      const pos = new Map(graph.nodes.map((node) => [node.id, {
-        x: centerX - W / 2 + (node.col - (node.width - 1) / 2) * (W + GX),
-        y: PAD + node.depth * (H + GY),
-      }]));
+      const pos = new Map(
+        graph.nodes.map((node) => [
+          node.id,
+          {
+            x: centerX - W / 2 + (node.col - (node.width - 1) / 2) * (W + GX),
+            y: PAD + node.depth * (H + GY),
+          },
+        ]),
+      );
       const minX = Math.min(...[...pos.values()].map((p) => p.x));
 
       const stage = el("div", "wf-graph-stage");
@@ -279,9 +349,21 @@ export class WorkflowGraphSheet {
       svg.setAttribute("height", String(gh));
       svg.setAttribute("aria-hidden", "true");
       const defs = document.createElementNS(svgNS, "defs");
-      for (const [id, cls] of [["wfg-arr", "wf-g-tip"], ["wfg-arr-on", "wf-g-tip on"]] as const) {
+      for (const [id, cls] of [
+        ["wfg-arr", "wf-g-tip"],
+        ["wfg-arr-on", "wf-g-tip on"],
+      ] as const) {
         const marker = document.createElementNS(svgNS, "marker");
-        for (const [k, v] of Object.entries({ id, viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto" })) marker.setAttribute(k, v);
+        for (const [k, v] of Object.entries({
+          id,
+          viewBox: "0 0 8 8",
+          refX: "7",
+          refY: "4",
+          markerWidth: "7",
+          markerHeight: "7",
+          orient: "auto",
+        }))
+          marker.setAttribute(k, v);
         const tip = document.createElementNS(svgNS, "path");
         tip.setAttribute("d", "M0 0 8 4 0 8z");
         tip.setAttribute("class", cls);
@@ -301,7 +383,8 @@ export class WorkflowGraphSheet {
         stage.append(button);
       };
       for (const edge of graph.edges) {
-        const a = pos.get(edge.from)!, b = pos.get(edge.to)!;
+        const a = pos.get(edge.from)!,
+          b = pos.get(edge.to)!;
         const fromAt = route.indexOf(edge.from);
         const on = !editing && fromAt >= 0 && route[fromAt + 1] === edge.to;
         const path = document.createElementNS(svgNS, "path");
@@ -309,11 +392,19 @@ export class WorkflowGraphSheet {
         if (edge.skip) {
           // 跨层的边走左侧通道，不压在中间的节点上；通道号越大越靠外。
           const lx = minX - 10 - edge.lane * 12;
-          const y1 = a.y + H / 2, y2 = b.y + H / 2;
-          path.setAttribute("d", `M${a.x} ${y1} Q${lx} ${y1} ${lx} ${y1 + 12} L${lx} ${y2 - 12} Q${lx} ${y2} ${b.x - 2} ${y2}`);
+          const y1 = a.y + H / 2,
+            y2 = b.y + H / 2;
+          path.setAttribute(
+            "d",
+            `M${a.x} ${y1} Q${lx} ${y1} ${lx} ${y1 + 12} L${lx} ${y2 - 12} Q${lx} ${y2} ${b.x - 2} ${y2}`,
+          );
           mid = [lx, (y1 + y2) / 2];
         } else {
-          const x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y - 2, my = (y1 + y2) / 2;
+          const x1 = a.x + W / 2,
+            y1 = a.y + H,
+            x2 = b.x + W / 2,
+            y2 = b.y - 2,
+            my = (y1 + y2) / 2;
           path.setAttribute("d", `M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}`);
           mid = [(x1 + x2) / 2, my];
         }
@@ -337,7 +428,10 @@ export class WorkflowGraphSheet {
         const p = pos.get(node.id)!;
         const row = rowOf.get(node.id);
         const state = editing ? "todo" : wfNodeState(row, node.id, currentId);
-        const button = el("button", `wf-g-node ${state}${step.optional ? " optional" : ""}${selected === node.id ? " sel" : ""}`) as HTMLButtonElement;
+        const button = el(
+          "button",
+          `wf-g-node ${state}${step.optional ? " optional" : ""}${selected === node.id ? " sel" : ""}`,
+        ) as HTMLButtonElement;
         button.type = "button";
         button.dataset.step = node.id;
         button.style.left = `${p.x}px`;
@@ -420,14 +514,25 @@ export class WorkflowGraphSheet {
           const skills = stepSkills(step);
           if (skills.length) rowInfo(tr("技能"), skills.join(" · "));
           const row = rowOf.get(step.id);
-          const stateLabel = { off: tr("不在当前路线上"), done: tr("已完成"), cur: tr("当前步"), opt: tr("可跳过"), todo: tr("未开始") };
+          const stateLabel = {
+            off: tr("不在当前路线上"),
+            done: tr("已完成"),
+            cur: tr("当前步"),
+            opt: tr("可跳过"),
+            todo: tr("未开始"),
+          };
           rowInfo(tr("状态"), stateLabel[wfNodeState(row, step.id, currentId)]);
           const sources = stepSources(workflow, step.id);
           rowInfo(tr("来自"), sources.length ? sources.map(labelOf).join(tr("、")) : tr("起点"));
           const nexts = stepNextIds(workflow, step);
-          rowInfo(tr("去向"), nexts.length
-            ? nexts.map((n, i) => (i === 0 && nexts.length > 1 ? tr("{p1}（默认）", { p1: labelOf(n) }) : labelOf(n))).join(tr("、"))
-            : tr("终点"));
+          rowInfo(
+            tr("去向"),
+            nexts.length
+              ? nexts
+                  .map((n, i) => (i === 0 && nexts.length > 1 ? tr("{p1}（默认）", { p1: labelOf(n) }) : labelOf(n)))
+                  .join(tr("、"))
+              : tr("终点"),
+          );
           detail.append(el("div", "wf-g-name", t(step.label)), el("div", "wf-g-desc", t(step.desc)), info);
         }
         const forks = workflow.steps.filter((s) => stepNextIds(workflow, s).length > 1).map((s) => t(s.label));
@@ -437,10 +542,23 @@ export class WorkflowGraphSheet {
           el("p", "", tr("每一步对应一个技能：右栏按会话里真的跑过的技能自动打勾，也可以手动点圆点改。")),
         );
         if (forks.length) {
-          about.append(el("p", "", tr("带分叉的步骤（{p1}）后面可以走不同的路；选哪条只影响后面的步数，已完成的不会丢。", { p1: forks.join(tr("、")) })));
+          about.append(
+            el(
+              "p",
+              "",
+              tr("带分叉的步骤（{p1}）后面可以走不同的路；选哪条只影响后面的步数，已完成的不会丢。", {
+                p1: forks.join(tr("、")),
+              }),
+            ),
+          );
         }
         const legend = el("div", "wf-g-legend");
-        for (const [cls, label] of [["done", tr("已完成")], ["cur", tr("当前")], ["opt", tr("可跳过")], ["off", tr("不在当前路线")]] as const) {
+        for (const [cls, label] of [
+          ["done", tr("已完成")],
+          ["cur", tr("当前")],
+          ["opt", tr("可跳过")],
+          ["off", tr("不在当前路线")],
+        ] as const) {
           const key = el("span", "wf-g-key");
           key.append(el("i", `wf-g-swatch ${cls}`), el("span", "", label));
           legend.append(key);
@@ -471,7 +589,10 @@ export class WorkflowGraphSheet {
       const stepBox = el("section", "wf-ed-sec");
       const step = d.draft.steps.find((s) => s.id === selected);
       if (!step) {
-        stepBox.append(el("div", "wf-ed-title", tr("这一步")), el("div", "wf-ed-empty", tr("点图里的步骤来编辑；点连线上的「+」插一步，节点右上角的「×」删掉。")));
+        stepBox.append(
+          el("div", "wf-ed-title", tr("这一步")),
+          el("div", "wf-ed-empty", tr("点图里的步骤来编辑；点连线上的「+」插一步，节点右上角的「×」删掉。")),
+        );
         side.append(stepBox);
         return;
       }
@@ -484,10 +605,18 @@ export class WorkflowGraphSheet {
       const skill = el("select") as HTMLSelectElement;
       skill.dataset.act = "wf-ed-skill";
       skill.append(option("", tr("（不绑技能）"), !step.skill));
-      const names = [...new Set(this.host.skills().map((s) => normalizeSkill(s.name)).filter(Boolean))];
+      const names = [
+        ...new Set(
+          this.host
+            .skills()
+            .map((s) => normalizeSkill(s.name))
+            .filter(Boolean),
+        ),
+      ];
       if (step.skill && !names.includes(step.skill)) names.unshift(step.skill);
       for (const n of names) skill.append(option(n, n, n === step.skill));
-      skill.onchange = () => mutate(updateStep(draft().draft, step.id, { skill: skill.value || undefined }), { graph: true });
+      skill.onchange = () =>
+        mutate(updateStep(draft().draft, step.id, { skill: skill.value || undefined }), { graph: true });
 
       const desc = el("textarea", "wf-input") as HTMLTextAreaElement;
       desc.rows = 3;
@@ -499,7 +628,8 @@ export class WorkflowGraphSheet {
       optInput.type = "checkbox";
       optInput.setAttribute("role", "switch");
       optInput.checked = !!step.optional;
-      optInput.onchange = () => mutate(updateStep(draft().draft, step.id, { optional: optInput.checked }), { graph: true });
+      optInput.onchange = () =>
+        mutate(updateStep(draft().draft, step.id, { optional: optInput.checked }), { graph: true });
       opt.append(el("span", "", tr("可跳过（不算进步数）")), optInput);
 
       stepBox.append(field(tr("步骤名"), label), field(tr("用哪个技能"), popup(skill)), field(tr("说明"), desc), opt);
@@ -559,7 +689,8 @@ export class WorkflowGraphSheet {
       const copy = el("button", "wf-btn", tr("复制为新流程")) as HTMLButtonElement;
       copy.type = "button";
       copy.dataset.act = "wf-copy";
-      copy.onclick = () => startFresh(copyWorkflow(draft().draft, tr("{p1} 副本", { p1: draft().draft.name }), takenIds()));
+      copy.onclick = () =>
+        startFresh(copyWorkflow(draft().draft, tr("{p1} 副本", { p1: draft().draft.name }), takenIds()));
       const blank = el("button", "wf-btn", tr("新建空白流程")) as HTMLButtonElement;
       blank.type = "button";
       blank.dataset.act = "wf-blank";
@@ -570,7 +701,12 @@ export class WorkflowGraphSheet {
         restore.type = "button";
         restore.dataset.act = "wf-restore";
         restore.onclick = () => {
-          if (!window.confirm(tr("删掉改过的这一份，回到内置的「{p1}」？", { p1: tr(this.host.workflowFor(current.id).name) }))) return;
+          if (
+            !window.confirm(
+              tr("删掉改过的这一份，回到内置的「{p1}」？", { p1: tr(this.host.workflowFor(current.id).name) }),
+            )
+          )
+            return;
           send("delete", current.origin === "global" ? "global" : "project");
         };
         left.append(restore);
@@ -586,7 +722,9 @@ export class WorkflowGraphSheet {
       }
 
       const right = el("div", "wf-foot-right");
-      const problems = workflowProblems(d.draft).map((p) => ({ name: tr("流程要有名字"), steps: tr("至少要有一步"), label: tr("每一步都要有名字") })[p]);
+      const problems = workflowProblems(d.draft).map(
+        (p) => ({ name: tr("流程要有名字"), steps: tr("至少要有一步"), label: tr("每一步都要有名字") })[p],
+      );
       const note = el("span", "wf-foot-note", error || problems[0] || (d.dirty ? tr("有改动未保存") : ""));
       if (error) note.classList.add("err");
       const scope = el("select") as HTMLSelectElement;
@@ -684,7 +822,8 @@ export class WorkflowGraphSheet {
       editBtn.setAttribute("aria-checked", String(mode === "edit"));
       viewBtn.disabled = fresh;
       let hintText = tr("蓝色实线 = 当前路线；虚线 = 可选的另一条路。点节点看说明。");
-      if (mode === "edit" && current.origin === "builtin" && !fresh) hintText = tr("改内置流程会存成同名的一份，随时能还原。点连线上的「+」插一步。");
+      if (mode === "edit" && current.origin === "builtin" && !fresh)
+        hintText = tr("改内置流程会存成同名的一份，随时能还原。点连线上的「+」插一步。");
       else if (mode === "edit") hintText = tr("点连线上的「+」插一步；点步骤在右边改。");
       hint.textContent = hintText;
       sheet.classList.toggle("editing", mode === "edit");

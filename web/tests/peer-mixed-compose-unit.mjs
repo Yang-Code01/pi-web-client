@@ -36,7 +36,9 @@ test("旧草稿里没有插入标记的暂存附件仍追加到消息末尾", ()
 });
 
 test("重复或未知 token 不丢附件，也不重复发送", () => {
-  const parts = splitMixedComposeHtml("<p>[[peer-file:s1]] / [[peer-file:s1]] / [[peer-file:missing]]</p>", [file("s1")]);
+  const parts = splitMixedComposeHtml("<p>[[peer-file:s1]] / [[peer-file:s1]] / [[peer-file:missing]]</p>", [
+    file("s1"),
+  ]);
   assert.deepEqual(parts, [
     { kind: "file", key: "s1", name: "s1.png", size: 12, path: "/tmp/s1.png" },
     { kind: "text", text: "<p> /  / [[peer-file:missing]]</p>" },

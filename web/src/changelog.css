@@ -126,7 +126,9 @@
   border: 1px solid transparent;
   border-radius: 7px;
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+  transition:
+    color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 
 .cl-filter:hover {
@@ -188,7 +190,9 @@
   border-radius: 7px;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+  transition:
+    color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 
 .cl-month:hover {
@@ -425,7 +429,9 @@
   background: color-mix(in srgb, var(--panel-2) 55%, transparent);
   border: 1px solid var(--line);
   border-radius: 5px;
-  transition: color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+  transition:
+    color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease);
 }
 
 button.ref {

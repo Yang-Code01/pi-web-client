@@ -41,7 +41,8 @@ for (const file of FILES) {
     fail(`缺文件：${path.relative(ROOT, file)}`);
     continue;
   }
-  const css = fs.readFileSync(file, "utf8")
+  const css = fs
+    .readFileSync(file, "utf8")
     // 注释先抹成空格（保留换行），否则选择器那一截会把注释原文一起吃进来。
     .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
   for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

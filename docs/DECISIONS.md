@@ -363,10 +363,10 @@
 **可改**：想加自动过期，在 `Sessions.purge()` 前挂个启动时扫描即可；payload 目录是 `trashPayload()` 里的一个 `statePath("trash", …)`。
 
 ## D52 真终端：bridge 里挂 node-pty，窗口开箱即用但按「本机 + 二次口令」收窄
-决定：terminal 走 bridge 内置的 `node-pty`（`bridge/src/terminal.ts` 的 `Terminals`），不上第二套本地 service；每个会话最多同时 4 个，默认 shell 按 `pwsh` → `powershell.exe` → `cmd.exe` 逐级回退，cwd 取当前会话目录。安全边界三层：公网隧道请求一律拒（`publicReq`）、开终端必须过 `requireStepUp()`（二次口令，10 分钟；D186 起 1 天）、只接受 cookie 鉴权的 ws。`.ps1/.psm1/.cmd/.bat` 在文件浏览器里右键可「用 PowerShell 运行 / 以管理员身份运行」，提权一律 `Start-Process -Verb RunAs` 另开桌面窗口（当前终端不升级，也接管不了提权进程的输入）。
+决定：terminal 走 bridge 内置的 `node-pty`（`bridge/src/terminal.ts` 的 `Terminals`），不上第二套本地 service；~~每个会话最多同时 4 个~~（**D499 已取消这道门**：没有硬上限，前端数到第 13 个时提醒一次），默认 shell 按 `pwsh` → `powershell.exe` → `cmd.exe` 逐级回退，cwd 取当前会话目录。安全边界三层：公网隧道请求一律拒（`publicReq`）、开终端必须过 `requireStepUp()`（二次口令，10 分钟；D186 起 1 天）、只接受 cookie 鉴权的 ws。`.ps1/.psm1/.cmd/.bat` 在文件浏览器里右键可「用 PowerShell 运行 / 以管理员身份运行」，提权一律 `Start-Process -Verb RunAs` 另开桌面窗口（当前终端不升级，也接管不了提权进程的输入）。
 为什么：这个产品的用户就坐在跑 bridge 的那台机器上，需求是「一个能 `cd`、能跑交互式程序的窗口」，用一次性命令回显冒充终端会在第一个交互式程序上露馅。选内置而不是新 service，是因为新 service 要再解决一遍鉴权、保活、安装与开机自启，收益为零。提权只能新进程（Windows 没有别的路），所以干脆承认它：桌面窗口 + 应用内面板不假装自己是管理员。
 **踩过的坑**：`spawn` 带 `detached: true` 在 Windows 是 `DETACHED_PROCESS`（无控制台），而 `Start-Process` 需要桌面会话 —— 结果是**静默成功但什么都不做**（退出码 0、脚本没跑）。去掉 `detached`、保留 `stdio: "ignore"` + `windowsHide` + `unref()` 才对。
-**可改**：并发上限是 `MAX_TERMS`；默认 shell 顺序在 `whichPowerShell()`；想禁掉终端，删掉 ws 里 `term.*` 那几支即可，前端按钮会自然报「不支持」。
+**可改**：~~并发上限是 `MAX_TERMS`~~（D499 已删）；默认 shell 顺序在 `whichPowerShell()`；想禁掉终端，删掉 ws 里 `term.*` 那几支即可，前端按钮会自然报「不支持」。
 
 ## D53 会话状态只在一处计算：`sessionBadge`
 
@@ -620,7 +620,7 @@
 
 **换回页面时怎么恢复**：连接建立后发 `term.list`，对每个还活着的 shell 发 `term.attach` 拿全量回放。`term.replay` 是**整段**缓冲，所以写入前先 `term.reset()` —— 断线重连时不清就会把历史追加两遍。sessionStorage 里那个 `pi.termId` 一并删掉：终端属于桥，不属于某个浏览器标签页。
 
-**代价**：非当前标签的 body 是 `hidden`，xterm 在隐藏容器里量不出尺寸，所以切回来要重 `fit()`（`activateTerm()` 里下一帧做）；最多 4 个（桥的上限，超了会以 `term.error` 回一条提示）。
+**代价**：非当前标签的 body 是 `hidden`，xterm 在隐藏容器里量不出尺寸，所以切回来要重 `fit()`（`activateTerm()` 里下一帧做）；~~最多 4 个（桥的上限，超了会以 `term.error` 回一条提示）~~ —— D499 取消了上限，两个以上时头部改用卡片行（见 D499）。
 
 **验证**：`node probes/terminal-multi.mjs` —— 两层：UI 层（1 个标签 → `＋` → 2 个、任意时刻只有 1 个 body 可见、点标签切 `.on`、标签可分辨），协议层（**另开一个 WS 客户端**分别给两个 id 发 `term.input`，确认回显各自回到自己的 id、两条流不交叉）。xterm 是画在 canvas 上的，DOM 里读不到文字，所以「两个 shell 是两个进程」只能这么证。
 
@@ -10029,7 +10029,85 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - **「要不要暂存」与「暂存干净没有」按同一口径**：stash 去掉 `-u` 之后，两处判断还在数未跟踪文件 —— 工作区里只要有一个（模型文件、临时脚本），`--stash` 就稳定报 `stash-failed`；只有未跟踪文件时 `stash push` 还是空操作、随后找不到 stash。现在两处都只看已跟踪文件（`changedFiles({ untracked: false })`）；不带 `--stash` 时的「有未提交改动」拦截口径不变。`hotdeploy-stash-unit` ③ 断言真走到编译、新增 ③b「只有未跟踪文件」。
 - **web 先编到 `dist.next`，过了门禁才换成 `dist`**：桥直接从磁盘给页面，tsc 与 vite 并行后 tsc 失败时 `dist` 已经被换掉，旧脑会把没过类型检查的包发给刷新的用户。`web/scripts/promote-dist.mjs` 负责换（两次 rename，Windows 上 rename 被占用时退回清空再拷）；根 `scripts/build.mjs` 传 `PI_WEB_DEFER_PROMOTE=1`，**所有**包都过了才换 —— 否则 bridge 编挂、web 已换新也是同一个问题。实测：注入一个 TS 错误后 `web/dist` 的 mtime 不变；`--only bridge,web` 里 bridge 编挂时 `web/dist` 也不变。
 
-## D498 抓手跟着「入场动画演完」摆，不跟固定帧数（用户 2026-12-02 截图：Windows 上每个弹层右下角的抓手都错位，Mac 上好的）
+## D498 引入代码规范：ESLint（type-checked）+ Prettier + 全仓行数棘轮 + husky + CI（spec #841，用户 2026-12-02「防止再出现 app.ts 这么大的文件」）
+
+**决定**：一个 PR 落地，细则与理由见 `docs/CODING-STANDARDS.md`。
+
+- **工具**：ESLint flat config + typescript-eslint `recommendedTypeChecked` + `stylisticTypeChecked`（只对 `web/src` `bridge/src` `bridge/ext` `peer/src`），脚本类 `.mjs` 只跑 `@eslint/js` recommended；Prettier（双引号、分号、2 空格、`printWidth` 120 —— 贴原风格，量过：0 tab、单引号 1.5k vs 双引号 157k）。
+- **防巨石**：新代码 `max-lines` 800 / `max-lines-per-function` 80 / `complexity` 15。存量违规用 ESLint bulk suppressions（`eslint-suppressions.json`，约 8,900 处）只拦新增；但 suppressions 按「次数」计，已超标文件再长也只算 1 次，所以 `size-budget` 从「只管 app.ts」扩成**全仓棘轮**：格式化后超过 800 行的 60 个文件按当前行数登记，只许变小（脚本挪到 `tools/size-budget.mjs`，表在根 `size-budget.json`，`--tighten` 只降不升）。
+- **依赖方向**：`web`/`bridge`/`peer` 互不 import（白名单 4 个共享协议文件）、`import-x/no-cycle`（引入时只有 `mailoauth ↔ mailtransport` 一个环）、只有 `main.ts` 能 import `app.ts`。
+- **卡点**：husky + lint-staged（暂存文件 prettier + eslint）；GitHub Actions `ci.yml`（format:check / lint / size-budget / typecheck），合入后由仓库主人设为 `main` ruleset 的必过项。
+- **全仓格式化**同一 PR 里单独一个提交，登记在 `.git-blame-ignore-revs`。格式化把 `styles.css` 里行尾的 `/* 不在 #app */` 挪到了 `}` 后面，viewport-units 守卫按行认标记，已手工放回声明行。
+
+**为什么**：`app.ts` 是在「没有任何约束」的情况下长到 27,692 行的；`size-budget` 只管一个文件，`peer/main.ts`、`bridge/index.ts`、`sessions.ts` 已各 5,000+ 行照样在长。只管行数不够 —— 1,572 行的 `onMessage` 是同一种病，类型层面的 `any` 传染与漏 `await` 也是可维护性问题，所以对齐大型 TS 项目的完整规范。存量不强制清理（用户：「后续我会优化」），只保证不再变坏。
+
+**验证**：格式化前后跑全部 169 个 `*-unit.mjs`，失败集合一致（9 个，均为 worktree 环境 / 需先 build，build 后其中 4 个通过）；`npm run build`、`npm run typecheck` 全绿。验收：81 行函数、复杂度 16、漏 await、801 行文件、web→bridge 实现、两模块互相 import、模块 import `../app.ts` 均报错，`frames.ts` 白名单不报；`web/src/peer/main.ts` 加一行 size-budget 红；钩子拒提交 lint 错误、自动格式化通过的文件。全仓 `eslint .` 约 1.5 分钟。
+
+**已知缺口**：已超标的函数在基线里只算 1 次，继续变长不会被拦。
+
+## D499 内网通：消息可编辑 + 动作收口一颗「⋯」+ 提醒去重 + 图文竖排（spec #845，用户 2026-12-01「内网通信息发送可编辑」+ 截图两张）
+
+**要什么。** 用户四条：① 发过的消息能改；② 点气泡复制与右键菜单收成消息上的一颗按钮；③ 提醒会重复（截图里同一批消息挂在 `127.0.0.1` 与 `localhost` 两个 origin 下）；④ 混合消息（图文）横向挤在一行，输入区附件也横排，输入框不能像会话框那样长高。拷问四轮定下：不限时、全部消息类型都能改且**两边同步**、编辑走底部输入框预填（混合消息把附件列成不可改的条，文件卡 / 记录包走小弹层）、编辑不提醒只挂「已编辑」、对方离线 / 版本旧时与撤回同口径（只改本机 + 提示）、一颗「⋯」常显在气泡右上角内侧且右键保留、输入框上限照会话框 `min(520px, 面板高 × 50%)`（窄版 40%）、混合消息片段满气泡宽、一个大 PR 交付。
+
+**① 编辑。** 与撤回同形：历史 append-only，编辑本身是一行 `kind:"edit" {ref, text? / parts? / name? / note?}`，`foldEntries` 时盖到原消息上并挂视图字段 `edited`（`peer/src/edit-fold.ts`）；`isMessage` 白名单不动 —— 编辑不算消息，不计未读、不抢会话 `last`。白名单重建在 `peer/src/edits.ts`：文字改正文（空 / 超 32 KB 拒）、文件卡只改显示名（≤120 字、不许换行）、记录包改标题 / 正文 / 分类 / 状态（截图清单沿用原文）、混合消息只许改文字段并逐件按 `fileId` 对回附件（少一件、多一件、换位置都拒）。能力 `edit-message-v1` 进 announce / hello，收到编辑的一方要校验来源 IP、只认原作者、撤回态拒收、群写权限照旧。同步口径与撤回一致：群要求**在线的**每个成员都声明支持，否则只落本机，`local:true` 让页面说清「这次只在你这边生效」。入口在消息菜单：文字 / 混合 → 底部输入框预填 + 上方「编辑消息 · 取消」条（复用 `RichEditor` / 组字守卫 / `composeEl` 复用 —— 消息流每 2.5 秒整块重画，气泡里就地编辑会被下一条来信打断）；文件卡 / 记录包 → 小弹层。
+
+**② 一颗「⋯」。** `.msg-quick`（悬停笑脸）删掉，换成 `.msg-more`：绝对定位在气泡右上角内侧、**常显**（触屏没有 hover），点开就是原来的整张菜单 + 表情条；点气泡不再复制（`copyText` 从 click 摘掉、`title` 去掉、cursor 还原），复制成为菜单第一项；右键保留当快捷键。`msgSig`/`entrySig` 补上正文、`edited`、文件名、记录包的摘要（`digest()` 便宜哈希）—— 编辑可能不改长度，只比 id + 状态的话改完页面不重画。
+
+**③ 提醒去重。** 三条路各弹一次（主页面 `pollPeer`、`/peer` 单开页 `pingUnread`、桥的 Web Push），互相不知道对方弹过；截图里的两遍就是两个 origin 各弹了一次。桥当唯一认领点：`POST /api/peer/notify-claim`（`bridge/src/peernotify.ts`，内存、按会话 30 秒窗口、先到先得），桥自己的 Web Push 路径也走它，但**一条送达渠道都没有时不认领**（Web Push 订阅与微信都不可用；认了也没人弹，反而把页面那条挡掉）。两个页面在自检通过后认领（`web/src/peer/peer-notify.ts`，认领失败一律放行：旧桥 / 断网时宁可多弹一条），`tag` 统一成 `peer-<会话>`、标题带「（N 条未读）」—— 同一会话只留一张卡片，后来的替换前面的。Web Push 那条路上 tag 只能在同一 origin 内折叠：`push-subs.json` 里每个 origin 是一条独立端点，桥分不出「同一台机器的两个 origin」与「两台设备」。
+
+**④ 竖排 + 长高。** `.mixed-parts` 改一列、`align-items: stretch`，附件卡 `max-width: 100%`（下限 260px 保住文件名）；`.stage-tray` 改 `grid` 一列，图片缩略图缩成 36px 方图并补上文件名 / 大小。`.peer-rich` 空态一行（44px），上限由 `fitPeerComposer()` 按面板高写 inline height：`min(520, 面板高 × 50%)`、窄版 40%，量的是**布局 px**（`#app` 有 zoom，写 `vh` 会被缩两遍，D123）。
+
+**为什么。** 编辑沿用「追加一条控制行 + 折叠」这套（D299 的撤回）而不是原地改历史：原文可追溯、对端补投天然幂等、`foldEntries` 一处收口，页面只画折叠后的那一份。收口一颗按钮是因为三个入口各管一段（点 = 复制、右键 = 全部动作、悬停 = 表情），用户要先猜「这件事归哪个手势」；常显而非常显在 hover，是因为内网通经常被塞进窄弹框、触屏上根本没有 hover。去重放在桥而不是页面，是因为只有桥同时看得见所有 origin 与所有页面。
+
+**顺手的搬家（D498 行数棘轮逼出来的，都是纯搬运）。** `web/src/peer/`：`icons.ts`（图标表 89 行）、`dom.ts`（`h` / `iconBtn` / `actBtn`）、`gh-sheet.ts`（PR / issue 详情弹层）、`peer-notify.ts`、`edit-ui.ts`、`edit-fold` 对应的 `peer/src/edit-fold.ts`；`peer/src/`：`ids.ts`（uuidv7）、`norms.ts`（`normEmoji` / `normPriority` / `normTopic`）、`limits.ts`、`errors.ts`（`why`）、`view.ts`（`viewMessages`）、`httpkit.ts`（回环判定 / 写 JSON / 体上限）、`edits.ts`；`bridge/src/`：`loopback.ts`（`peerOf` / `isLoopbackPeer`）、`peernotify.ts`。`eslint-suppressions.json` 只跑了 `npm run lint:prune`（app.ts / peer main.ts 各收紧 1）。
+
+**验证。** `bridge/tests/peer-e2e.mjs` 新增一段端到端（两台真 peer）：A 改一条已发消息 → 两边都看到新正文与 `edited`、`local:false`、原文仍在 A 的 JSONL 里；改别人的 / 改已撤回的 / 改成空都被 400 拒。`peer/test/edits.test.ts`（10 条：文字 / 文件 / 记录包 / 混合四种 patch 的白名单与拒绝、`applyEdit` 的字段覆盖、找不到原文时按字段判形状）；`bridge/tests/peer-notify-unit.mjs`（认领窗口 30 秒、跨会话互不影响、过期记录清理、标题条数与正文取值）；`probes/peer-message-edit.mjs`（假 API + 真 Chromium：一颗常显「⋯」+ 菜单含编辑、点气泡不再复制、混合消息四段各自一行且撑满气泡、编辑预填与 `/api/peer/edit` 载荷、输入框长高上限、通知先认领后弹）；旧探针同步改选择器（`peer-menu-fit.mjs` 的 `.msg-quick` → `.msg-more`；`updates-group.mjs` 只读群断言改成「看不到「⋯」」）。`npm run typecheck`（含 i18n 4917 键 × 3 语、size-budget）、`npm run build`、`npm run lint` 全绿。**没跑到的**：探针要 Playwright，这台机器上没装（`loadPlaywright` 报找不到），`probes/peer-message-edit.mjs` 只按 `peer-compose-ime.mjs` 的桩写法写、未实际执行；真机两端联调也没做。
+
+**看图器那条回归（修在 #849）。** 只按消息 id 收图的画廊碰不上混合消息的附件（它在 `parts[].fileId` 上）：点图 `findIndex` 得 -1、落到第 0 张。现在清单在 `web/src/peer/pics.ts`，`PicRef.id` 是取字节用的 id、`message` 是它所在的消息，`ViewerItem` 因此多一个 `fileId`（添加到表情按它取字节，转发 / 定位按 `entryId`）。守它的两件：`web/tests/pics-unit.mjs`（4 例，已挂进 web 的 typecheck 链）与 `probes/peer-viewer-mixed.mjs`（假 API + 真 Chromium 12 项，改前 7 红）。
+
+**已知缺口。** 群编辑只扇出到在线成员（与撤回同口径，离线成员一直看到旧文本）；文件卡改名只改显示字段（对端已落盘的文件名不动）；混合消息编辑不能增删附件、不能调顺序；旧版本在 JSONL 里但没有「修改记录」界面；记录包正文按纯文本编辑（没动正文时原样发回，改了就把富文本压成纯文本）。
+
+## D500 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）
+
+**决定**：复制行为从「只有消息头一颗 ⧉ 拷 markdown 原文」扩成三层，都在同一个 PR 里。
+
+- **入口**：代码块右上角一颗角标（鼠标移进代码块才浮现，`@media (hover: none)` 下常显），表格右上角同样一颗。角标造在 `md.ts` 渲染围栏 / 表格那一处，所以聊天、随手问、内网通、PR/issue 详情、md 预览一处生效到处都有。消息头的 ⧉ 保持老行为（复制 markdown 原文，和终端 `/copy` 同一份），右边新加一颗 `▾`，菜单里多一项「复制为富文本」。
+- **载荷**：一次写入两份 —— `text/plain` 是裸代码（能直接贴终端 / 输入框跑），`text/html` 是自带内联样式的富文本（颜色、底色、圆角、内距、缩进全在 style 里）。表格的 `text/plain` 是 TSV（贴 Excel 直接分列），`text/html` 是真表格（细边框 + 表头底色）。代码块角标另有一条「markdown 围栏版」命中（右键 / ⌥ 左键），贴回聊天能重新上色。
+- **保真怎么做**：不从选区取，从**源码**取文本（`code.textContent` 逐字符等于围栏内容，软折行 / 行号 / 角标都进不去）；颜色逐 span 用 `getComputedStyle()` 取出来内联（这正是「贴到别处变黑白」的根因：高亮色全在 `styles.css` 的 `.hl .hljs-*` 里）；HTML 结构不用 `<pre>`，改成**逐行 `<div>` + 行首空格转 `&nbsp;`**，因为 Word / 飞书 / 微信 / 石墨这些富文本目标普遍不吃 `white-space: pre` 里的普通空白。行内连续空格只留第一个普通空格当折行点，全转 `&nbsp;` 的话长命令在 Word 里会直接溢出页面。
+- **配色跟当前主题原样**（所见即所得）。暗色主题下复制出来就是暗底彩字，贴进白底文档会是一块深色 —— 这是明确的取舍，不另做「浅色版」。
+- **降级**：内网用 `http://192.168.x.x` 访问时 `navigator.clipboard` 根本不存在（非安全上下文），此时把 HTML 塞进藏起来的 contenteditable、选中后 `document.execCommand("copy")`，两份载荷照样进剪贴板；两条路都不通才返回 false，按钮显示 ✕ 而不是假装 ✓。纯文本那一份优先走 `writeText`（老行为、也是 `/copy` 的网页版），拿不到 Clipboard API 时才降级。
+- **不做**：行内 `code`（单击仍是路径预览，加复制会把两种意图搞混）、终端面板（xterm 是 canvas，不走 DOM 复制）、doc 模式里的 mermaid 图。整条消息的富文本只拷正文，不带「谁说的 · 几点 · 哪个模型」那行（`messageHtml()` 在活的 `.body` 上遍历、跳过按钮与 `hidden` 节点 —— 克隆会让代码块取不到计算颜色，`hidden` 的 `pre.rc-raw` 这类本该藏起来的原文也不该被带走；消息头天然不在里面）。
+
+**为什么**：截图里的痛点是把 agent 给的命令抄走要么手动拖选、要么整条复制再自己删；而拖选进剪贴板的是**页面选的 DOM**，颜色离开本页 CSS 就没了，粘进 Word 只剩一堆字。所以「复制」必须自己拼一份自带样式的 HTML，而不是让浏览器复制选中内容。
+
+**代价**：每个代码块 / 表格多一颗 hover 角标（触屏常显，给 `pre` 右侧留 34px 通道免得压字）；富文本 HTML 体积约为源码的 3–4 倍（长块另设上限，见 `codeClip` 注释）；消息头从一颗按钮变两颗。`chat.ts` 里删掉本地 `copyButton` 后净减 6 行，`size-budget` 顺手收紧到 2836。
+
+**验证**：`npx eslint`/`prettier --check`/`npm run typecheck`/`npm run size-budget` 全绿（`lint:prune` 因删掉的两处 suppression 掉了一条 `no-misused-promises` 与一条 `no-unnecessary-type-assertion`）；三层测试共 14（`web/tests/richcopy-unit.mjs`，进 CI 的 typecheck 链）+ 37（`web/tests/richcopy-browser.mjs`，esbuild + 真 Chromium，含 `navigator.clipboard` 缺失、execCommand 失败、超长块不上色三条边界）+ 28（`probes/rich-copy.mjs`，桩桥真点击、读两份载荷、触屏常显、消息头菜单、iframe 白底截图）。回归：`probes/sel-ask-chip.mjs` 全过（选区胶囊没被新角标带坏）。`probes/skill-block.mjs` 在本机跑不了（要独占 7864/7865 端口与壳握手），它断言的那条路径 —— 消息头主按钮调 `navigator.clipboard.writeText` —— 由 `writePlain()` 原样保住，并在浏览器单测里单独断言。
+
+## D501 终端：取消 4 个上限（12 个时提醒一次）+ 头部卡片行接管切换（spec #848，用户 2026-12-02「关掉这个限制；多个终端时最上方加一个方便切换和查看的设计」）
+
+**决定**：桥不再拦数量，前端换成一张卡片行来切；AI 标签从「6 条上限」变成「已退出的留最新 20 个」。
+
+- **桥端**：`MAX_TERMS` 与 `open()` / `openAdmin()` 两处 `term_limit` 拒绝一起删除，`userCount()` 与 UAC 等待计数（`starting`）随之消失 —— 它们只服务于那道门。`MAX_AI_TERMS = 6`（满了先收最旧、全在跑就报 `term_ai_limit`）拆成两条规则：**已退出的**只保留最新 `MAX_AI_KEPT = 20` 个（某条 AI 命令退出时，若该会话已退出的标签超过 20，就从最旧的开始移除并推 `term.gone`）；**在跑的**另有 `MAX_AI_RUNNING = 20` 一道阀门（满了回 `term_ai_limit`，退一条就释放名额）。
+- **为什么跑着的还要留一道 20**（PR #852 评审补的）：旧的 6 条限的是「模型为并发排队」，那条该删；但完全无上限意味着模型的死循环能一直起 pty 子进程、把内存与句柄耗尽。20 条远超任何正当的 fan-out，真撞上就是 runaway，该报错而不是继续起。两道数各管一头：阀门管**同时在跑**，保留规则管**退完留着看历史**。
+- **12 个的提醒在前端**：页面自己数「我的、还活着的」标签（不含 AI、不含已退出），数到第 13 个弹一次 toast，一个页面会话只说一次（刷新 / 重连后重记）。桥不参与提示，也不新增帧。
+- **形态切换**：标签数 = 1 时仍是原来的标签条；≥ 2 时卡片行露出来、标签条 `hidden`（同一个名字不在同一屏出现两次）。卡片行可折叠，状态存 localStorage `pi.termCardsCollapsed`（与终端几何同族，不进 prefs）；dialog 高度不因卡片行出现而变化，正文让出约 52px，折叠后还回去。
+- **卡片内容**：名字（同名带 `#2`）+ 目录 + 状态点。状态口径：最后一块输出 < 1.5s 算「正在输出」，否则「空闲」；`term.exit` 到了就是「已退出」，0 → ✓、非 0 → ✗N；AI 标签在跑时转圈。不显示最后一行输出、不做缩略图。分组「我的 / AI 的」，按开启顺序横排、超出横滚，当前那张自动滚进视野。
+- **卡片动作**：点一下切过去；× 只关这一张；右键菜单「切过去 / 复制目录 / 关闭 / 关闭其他」，**「关闭其他」只关同一组**；头部一颗「清掉已退出的」只在我自己的组真有已退出标签时出现，只清我的组。我的已退出标签**不**自动清理。
+- **代码位置**：卡片行是独立模块 `web/src/term-cards.ts`（`TermCardsHost` 接口 + `TermCards` 类），`TermDock` 只转调 —— 它当时已 712 行，直接加必破 800（D498 的 `max-lines` 与 `size-budget.json`）。状态全部由前端从已有帧算出来（`term.data` 记 `lastDataAt`、`term.exit` 记 `exitCode`），**没有新增 WS 帧**。
+- **不做**：键盘快捷键（Ctrl+1..9 / Ctrl+Tab）、卡片上的最后一行输出、缩略图、多行排布、把上限做成设置项。
+
+**为什么**：`MAX_TERMS = 4` 是 D52 里随手定的数，不是安全边界（真正的边界是公网拒绝、二次口令、cookie 鉴权的 ws）；它挡住的只是「同时开五个目录的 shell」这种正常用法。数量放开之后真正缺的是「看得见」：标签条只有目录名，同名加 `#2`，哪个在跑、哪个死了、哪个是 AI 开的都看不出来。卡片行把这两件事分开 —— 头部管切换、卡片管状态。取消 AI 的 6 条是因为它和用户终端不是一回事：AI 的并发不该让模型去排队等，但要有个保留上限，否则挂一天会攒出几十个死标签（每个还带 200KB 回放缓冲）。
+
+**代价（用户当场接受的）**：12 只数「我的、活的」，所以攒了 13 张死标签永远不会触发提醒；清理出口只有卡片 × 与「清掉已退出的」。另外两个形态（1 个 ↔ 多个）来回切是最容易出 bug 的地方，`probes/terminal-multi.mjs` 专门覆盖了「关到 1 个时退回标签条」。
+
+**验证**：`bridge/tests/term-quota-unit.mjs`（真 pty，`npm run test:term-api` 之外另跑）：连开 5 个用户终端不被拒、管理员标签到第 8 个也照开、7 条 AI 命令同时在跑仍能再开、同时在跑的第 21 条被拒（杀掉一条后名额释放）、21 条已退出的 AI 标签只留 20 个（最旧的被移除并收到 `term.gone`）。`probes/terminal-multi.mjs` 改写为新契约（60 条断言）：1 个 → 标签条；第 2 个 → 卡片行出现且标签条收起；点卡片切 body；折叠 / 展开并把高度还给正文；刷新后折叠状态还在；敲 `exit 7` → 卡片 ✗7 且「清掉已退出的」出现、点它只清退出的并退回标签条；右键菜单四项、复制目录真的进剪贴板；× 只关一张；「关闭其他」只关同组；用 WS 一路开到 13 个都开得起来、只提醒一次、第 14 个不再提醒；协议层仍验两条流不串线。回归：`probes/term-ai-tab.mjs`（AI 卡片角标 / AI 组 / 「关闭其他」不连坐 AI）、`probes/term-dialog.mjs`（几何 / 收起 / 接管）、`probes/term-shell-menu.mjs` 全绿；`npm run typecheck`（含 i18n、viewport、size-budget）干净。
+
+**改过的旧账**：D52 / D67 里「最多 4 个」的说法一并划掉；`probes/term-dialog.mjs` 的「不许有 console error」不再把网络层的 `Failed to load resource` 当错（隔离实例只换 state，会话列表用的是真的 `~/.pi/agent/sessions`，某条真实历史带 GitHub 卡片 / 内网通线程时那些端点取不到数据）。`probes/terminal-multi.mjs` 起桥时剥掉继承来的 `PI_HOST_LINK` / `PI_HOST_PID`：在另一个 bridge 的子进程里跑探针时，新桥会以为自己是「脑」而不去监听端口。
+
+**可改**：12 这个数是前端常量 `USER_TERM_HINT`；AI 的两条是桥端 `MAX_AI_RUNNING`（同时在跑）与 `MAX_AI_KEPT`（退出后留着）；卡片宽 148px（紧凑档 120px）在 `styles.css` 的 `.term-card`；想加最后一行输出或缩略图，从 `term-cards.ts` 的 `paint()` 里加字段即可，桥已经存着每台的 `buf`。
+
+## D502 抓手跟着「入场动画演完」摆，不跟固定帧数（用户 2026-12-02 截图：Windows 上每个弹层右下角的抓手都错位，Mac 上好的）
 
 **问题。** `attachWindowGeom` 用 `settle()` 在挂载后逐帧 `place()`，预算是 **18 帧**。帧数不是时间：60Hz 上 18 帧 = 300ms，`.sheet` 的入场动画（`mac-window-in` 460ms 弹簧，`translate: 0 -26px` + `scale: .94`，原点顶部中央）早演完了，看着贴角；170Hz 上 18 帧只有 106ms，动画才演到 23%，之后**再没有任何东西摆它** —— 动画是纯 `transform`，`ResizeObserver` 只认尺寸变化，`animationend` 当时也没人接。于是抓手冻在「窗还小一圈、还偏上」的位置，直到下一次 `window.resize` 或用户拖拽。用户在 170Hz 的 Windows 上量到偏 (16, 27) CSS px；Mac 多为 60/120Hz，所以同一条路径看不出问题。
 

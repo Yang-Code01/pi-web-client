@@ -29,19 +29,45 @@ const BASE = `http://127.0.0.1:${PORT}`;
 fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 
-const encode = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encode = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 const DIR = path.join(AGENT, "sessions", encode(REPO));
 fs.mkdirSync(DIR, { recursive: true });
 const ID = "0190aaaa-0000-7000-8000-000000000001";
 const file = path.join(DIR, `2026-01-01T00-00-00-000Z_${ID}.jsonl`);
 const t = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
-const user = (id, parentId, text, n) => ({ type: "message", id, parentId, timestamp: t(n), message: { role: "user", content: [{ type: "text", text }], timestamp: Date.parse(t(n)) } });
+const user = (id, parentId, text, n) => ({
+  type: "message",
+  id,
+  parentId,
+  timestamp: t(n),
+  message: { role: "user", content: [{ type: "text", text }], timestamp: Date.parse(t(n)) },
+});
 const asst = (id, parentId, text, n) => ({
   type: "message",
   id,
   parentId,
   timestamp: t(n),
-  message: { role: "assistant", content: [{ type: "text", text }], api: "x", provider: "x", model: "m", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: Date.parse(t(n)) },
+  message: {
+    role: "assistant",
+    content: [{ type: "text", text }],
+    api: "x",
+    provider: "x",
+    model: "m",
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: Date.parse(t(n)),
+  },
 });
 const rows = [
   { type: "session", version: 3, id: ID, timestamp: t(0), cwd: REPO },
@@ -64,7 +90,12 @@ const outside = path.join(ROOT, "outside");
 fs.mkdirSync(outside, { recursive: true });
 const IMPORT_ID = "0190bbbb-0000-7000-8000-000000000002";
 const importFile = path.join(outside, `exported_${IMPORT_ID}.jsonl`);
-fs.writeFileSync(importFile, [{ type: "session", version: 3, id: IMPORT_ID, timestamp: t(0), cwd: REPO }, user("x1", null, "imported hello", 1)].map((r) => JSON.stringify(r)).join("\n") + "\n");
+fs.writeFileSync(
+  importFile,
+  [{ type: "session", version: 3, id: IMPORT_ID, timestamp: t(0), cwd: REPO }, user("x1", null, "imported hello", 1)]
+    .map((r) => JSON.stringify(r))
+    .join("\n") + "\n",
+);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 let failed = false;
@@ -76,8 +107,16 @@ const check = (cond, msg) => {
   }
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const readRows = (f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
-const userTexts = (f) => readRows(f).filter((r) => r.type === "message" && r.message.role === "user").map((r) => r.message.content[0].text);
+const readRows = (f) =>
+  fs
+    .readFileSync(f, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+const userTexts = (f) =>
+  readRows(f)
+    .filter((r) => r.type === "message" && r.message.role === "user")
+    .map((r) => r.message.content[0].text);
 
 const bridgeOut = [];
 const env = { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_TUNNEL: "0", PI_AGENT_DIR: AGENT };
@@ -114,13 +153,26 @@ const waitFor = (pred, ms, what, from = 0) => {
 };
 const send = (m) => ws.send(JSON.stringify(m));
 // D349：分叉 / 复制出来的会话也置顶，排在 pin 末尾；原会话的置顶不动。
-const pinnedLast = (id, from) => waitFor((m) => m.type === "manage" && Array.isArray(m.manage?.pin) && m.manage.pin.at(-1) === id, 5000, `manage 帧 pin 末尾 = ${id}`, from).then(() => true, () => false);
+const pinnedLast = (id, from) =>
+  waitFor(
+    (m) => m.type === "manage" && Array.isArray(m.manage?.pin) && m.manage.pin.at(-1) === id,
+    5000,
+    `manage 帧 pin 末尾 = ${id}`,
+    from,
+  ).then(
+    () => true,
+    () => false,
+  );
 
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   if (!login.ok) throw new Error(`login ${login.status}: ${await login.text()}`);
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
@@ -144,8 +196,14 @@ try {
   const tree = await waitFor((m) => m.type === "tree" && m.sessionId === ID, 5000, "tree");
   const byId = Object.fromEntries(tree.nodes.map((n) => [n.id, n]));
   check(tree.nodes.length === 4, `four user messages (${tree.nodes.length})`);
-  check(byId.u2.parent === "u1" && byId.u3.parent === "u1" && byId.u4.parent === "u3", "nested by nearest user ancestor");
-  check(byId.u1.current && byId.u3.current && byId.u4.current && !byId.u2.current, "resumed branch marked current, abandoned one not");
+  check(
+    byId.u2.parent === "u1" && byId.u3.parent === "u1" && byId.u4.parent === "u3",
+    "nested by nearest user ancestor",
+  );
+  check(
+    byId.u1.current && byId.u3.current && byId.u4.current && !byId.u2.current,
+    "resumed branch marked current, abandoned one not",
+  );
 
   // B. fork on the current branch
   log("B. fork before 'third question' (current branch)");
@@ -154,9 +212,20 @@ try {
   let res = await waitFor((m) => m.type === "branch.result" && m.from === ID, 60000, "fork result", mark);
   check(!res.error, `no error (${res.error ?? ""})`);
   check(res.text === "third question", `message text handed back (${JSON.stringify(res.text)})`);
-  let newFile = fs.readdirSync(DIR).map((f) => path.join(DIR, f)).find((f) => readRows(f)[0].id === res.sessionId);
-  check(newFile && JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question", "second question"]), `new file = history before it (${newFile && JSON.stringify(userTexts(newFile))})`);
-  check(newFile && readRows(newFile)[0].parentSession && path.resolve(readRows(newFile)[0].parentSession) === path.resolve(file), "new header points at the source (parentSession)");
+  let newFile = fs
+    .readdirSync(DIR)
+    .map((f) => path.join(DIR, f))
+    .find((f) => readRows(f)[0].id === res.sessionId);
+  check(
+    newFile && JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question", "second question"]),
+    `new file = history before it (${newFile && JSON.stringify(userTexts(newFile))})`,
+  );
+  check(
+    newFile &&
+      readRows(newFile)[0].parentSession &&
+      path.resolve(readRows(newFile)[0].parentSession) === path.resolve(file),
+    "new header points at the source (parentSession)",
+  );
   check(Buffer.compare(fs.readFileSync(file), sourceBytes) === 0, "source file untouched");
   check(await pinnedLast(res.sessionId, mark), "the fork is pinned at the end (D349)");
 
@@ -165,25 +234,54 @@ try {
   mark = seen.length;
   send({ type: "fork", sessionId: ID, entryId: "u2" });
   res = await waitFor((m) => m.type === "branch.result" && m.from === ID, 60000, "fork result 2", mark);
-  newFile = fs.readdirSync(DIR).map((f) => path.join(DIR, f)).find((f) => readRows(f)[0].id === res.sessionId);
-  check(!res.error && res.text === "abandoned question" && newFile && JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question"]), `fork point off the resumed branch (${res.error ?? JSON.stringify(newFile && userTexts(newFile))})`);
+  newFile = fs
+    .readdirSync(DIR)
+    .map((f) => path.join(DIR, f))
+    .find((f) => readRows(f)[0].id === res.sessionId);
+  check(
+    !res.error &&
+      res.text === "abandoned question" &&
+      newFile &&
+      JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question"]),
+    `fork point off the resumed branch (${res.error ?? JSON.stringify(newFile && userTexts(newFile))})`,
+  );
 
   // A live bubble has a bridge id ("user:N"): the bridge finds it by position + text.
   mark = seen.length;
   send({ type: "fork", sessionId: ID, entryId: "user:9", index: 1, text: "second question" });
   res = await waitFor((m) => m.type === "branch.result" && m.from === ID, 60000, "fork by index", mark);
-  newFile = fs.readdirSync(DIR).map((f) => path.join(DIR, f)).find((f) => readRows(f)[0].id === res.sessionId);
-  check(!res.error && res.text === "second question" && newFile && JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question"]), `fork by index + text (${res.error ?? ""})`);
+  newFile = fs
+    .readdirSync(DIR)
+    .map((f) => path.join(DIR, f))
+    .find((f) => readRows(f)[0].id === res.sessionId);
+  check(
+    !res.error &&
+      res.text === "second question" &&
+      newFile &&
+      JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question"]),
+    `fork by index + text (${res.error ?? ""})`,
+  );
 
   // D. clone
   log("D. clone");
   mark = seen.length;
   send({ type: "clone", sessionId: ID });
   res = await waitFor((m) => m.type === "branch.result" && m.from === ID, 60000, "clone result", mark);
-  newFile = fs.readdirSync(DIR).map((f) => path.join(DIR, f)).find((f) => readRows(f)[0].id === res.sessionId);
-  check(!res.error && newFile && JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question", "second question", "third question"]), `clone = current branch only (${res.error ?? JSON.stringify(newFile && userTexts(newFile))})`);
+  newFile = fs
+    .readdirSync(DIR)
+    .map((f) => path.join(DIR, f))
+    .find((f) => readRows(f)[0].id === res.sessionId);
+  check(
+    !res.error &&
+      newFile &&
+      JSON.stringify(userTexts(newFile)) === JSON.stringify(["first question", "second question", "third question"]),
+    `clone = current branch only (${res.error ?? JSON.stringify(newFile && userTexts(newFile))})`,
+  );
   const listed = await (await fetch(`${BASE}/api/sessions`, { headers: { cookie } })).json();
-  check(listed.sessions.some((x) => x.id === res.sessionId), "the clone is on the session list");
+  check(
+    listed.sessions.some((x) => x.id === res.sessionId),
+    "the clone is on the session list",
+  );
   check(await pinnedLast(res.sessionId, mark), "the clone is pinned at the end (D349)");
 
   // E. import
@@ -191,7 +289,10 @@ try {
   mark = seen.length;
   send({ type: "import", path: importFile });
   const imp = await waitFor((m) => m.type === "import.result", 10000, "import", mark);
-  check(imp.sessionId === IMPORT_ID && fs.existsSync(path.join(DIR, path.basename(importFile))), `copied into the folder for its cwd (${imp.error ?? ""})`);
+  check(
+    imp.sessionId === IMPORT_ID && fs.existsSync(path.join(DIR, path.basename(importFile))),
+    `copied into the folder for its cwd (${imp.error ?? ""})`,
+  );
   check(fs.existsSync(importFile), "the original stays where it was");
   mark = seen.length;
   send({ type: "import", path: importFile });
@@ -202,9 +303,17 @@ try {
   log("F. export");
   const html = await fetch(`${BASE}/api/export?id=${ID}`, { headers: { cookie } });
   const body = await html.text();
-  check(html.ok && /text\/html/.test(html.headers.get("content-type") ?? "") && body.includes("<title>Session Export"), `HTML export (${html.status}, ${body.length} bytes)`);
+  check(
+    html.ok && /text\/html/.test(html.headers.get("content-type") ?? "") && body.includes("<title>Session Export"),
+    `HTML export (${html.status}, ${body.length} bytes)`,
+  );
   const jsonl = await fetch(`${BASE}/api/export?id=${ID}&format=jsonl`, { headers: { cookie } });
-  check(jsonl.ok && Buffer.compare(Buffer.from(await jsonl.arrayBuffer()), sourceBytes) === 0 && /attachment/.test(jsonl.headers.get("content-disposition") ?? ""), "JSONL download = the file");
+  check(
+    jsonl.ok &&
+      Buffer.compare(Buffer.from(await jsonl.arrayBuffer()), sourceBytes) === 0 &&
+      /attachment/.test(jsonl.headers.get("content-disposition") ?? ""),
+    "JSONL download = the file",
+  );
   const nolog = await fetch(`${BASE}/api/log?id=${ID}`, { headers: { cookie } });
   check(nolog.status === 404, "no pi log for a never-live session → 404");
   const anon = await fetch(`${BASE}/api/export?id=${ID}`);
@@ -213,14 +322,23 @@ try {
   // G. `@` file search and the `/` command list (#25)
   log("G. @ files / commands");
   const found = await (await fetch(`${BASE}/api/files?id=${ID}&q=chat.ts`, { headers: { cookie } })).json();
-  check(found.files?.[0] === "web/src/chat.ts", `@chat.ts → web/src/chat.ts first (${JSON.stringify(found.files?.slice(0, 3))})`);
+  check(
+    found.files?.[0] === "web/src/chat.ts",
+    `@chat.ts → web/src/chat.ts first (${JSON.stringify(found.files?.slice(0, 3))})`,
+  );
   const fuzzy = await (await fetch(`${BASE}/api/files?id=${ID}&q=brtstbrops`, { headers: { cookie } })).json();
-  check(fuzzy.files?.includes("bridge/tests/branch-ops.mjs"), `subsequence match (${JSON.stringify(fuzzy.files?.slice(0, 3))})`);
+  check(
+    fuzzy.files?.includes("bridge/tests/branch-ops.mjs"),
+    `subsequence match (${JSON.stringify(fuzzy.files?.slice(0, 3))})`,
+  );
   check(!(found.files ?? []).some((f) => f.startsWith("node_modules/")), "ignored folders stay out");
   mark = seen.length;
   send({ type: "commands", sessionId: ID });
   const cmds = await waitFor((m) => m.type === "commands" && m.sessionId === ID, 10000, "commands", mark);
-  check(Array.isArray(cmds.commands), `commands list for a read-only session (${cmds.commands?.length ?? "?"} from disk)`);
+  check(
+    Array.isArray(cmds.commands),
+    `commands list for a read-only session (${cmds.commands?.length ?? "?"} from disk)`,
+  );
 } catch (err) {
   failed = true;
   console.error("ERROR", err.message);

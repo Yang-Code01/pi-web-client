@@ -65,7 +65,7 @@ test("意图取自调用前模型最后一段话", () => {
 });
 
 test("没有前置 assistant 时意图是空串，不编", () => {
-  const view = browserOpsView({ ...base, items: [user("u1", 0), bu("t1", 10, "print('hi')", { durationMs: 1 }) ] });
+  const view = browserOpsView({ ...base, items: [user("u1", 0), bu("t1", 10, "print('hi')", { durationMs: 1 })] });
   assert.equal(view.cards[0].intent, "");
 });
 
@@ -88,15 +88,12 @@ test("goto_url / wait_for_load / js 各自一步，网址进 target", () => {
 
 test("多行脚本里的每一步都算，缩进与空行不影响", () => {
   const steps = stepsOf(
-    [
-      "info = page_info()",
-      "    print('url =', info.get('url'))",
-      "",
-      "import time",
-      "time.sleep(1.5)",
-    ].join("\n"),
+    ["info = page_info()", "    print('url =', info.get('url'))", "", "import time", "time.sleep(1.5)"].join("\n"),
   );
-  assert.deepEqual(steps.map((s) => s.kind), ["read", "print", "wait"]);
+  assert.deepEqual(
+    steps.map((s) => s.kind),
+    ["read", "print", "wait"],
+  );
 });
 
 test("js 片段折成一行、截断 80 字", () => {
@@ -123,23 +120,40 @@ test("认不出的自家函数记成 call，带上函数名", () => {
 
 test("拆不动的代码整段落成 raw，不抛", () => {
   const steps = stepsOf("(((( 这行不是 python");
-  assert.deepEqual(steps.map((s) => s.kind), ["raw"]);
+  assert.deepEqual(
+    steps.map((s) => s.kind),
+    ["raw"],
+  );
   assert.ok(steps[0].target.includes("这行不是 python"));
 });
 
 const runningCard = (args, extra) =>
-  browserOpsView({ ...base, items: [user("u1", 0), tool("t1", 0, "mcp__browser_use", args, { status: "running", ...extra })] })
-    .cards[0];
+  browserOpsView({
+    ...base,
+    items: [user("u1", 0), tool("t1", 0, "mcp__browser_use", args, { status: "running", ...extra })],
+  }).cards[0];
 
 test("还在跑：耗时按 now - 开始算，60 秒黄、120 秒红", () => {
   const args = { tool: "browser_exec", args: { code: "print('hi')" } };
   const started = T0;
-  const fast = browserOpsView({ ...base, now: started + 5_000, items: [tool("t1", 0, "mcp__browser_use", args, { status: "running" })] }).cards[0];
+  const fast = browserOpsView({
+    ...base,
+    now: started + 5_000,
+    items: [tool("t1", 0, "mcp__browser_use", args, { status: "running" })],
+  }).cards[0];
   assert.equal(fast.state, "running");
   assert.equal(fast.durationMs, 5_000);
-  const slow = browserOpsView({ ...base, now: started + 65_000, items: [tool("t1", 0, "mcp__browser_use", args, { status: "running" })] }).cards[0];
+  const slow = browserOpsView({
+    ...base,
+    now: started + 65_000,
+    items: [tool("t1", 0, "mcp__browser_use", args, { status: "running" })],
+  }).cards[0];
   assert.equal(slow.state, "slow");
-  const stuck = browserOpsView({ ...base, now: started + 130_000, items: [tool("t1", 0, "mcp__browser_use", args, { status: "running" })] }).cards[0];
+  const stuck = browserOpsView({
+    ...base,
+    now: started + 130_000,
+    items: [tool("t1", 0, "mcp__browser_use", args, { status: "running" })],
+  }).cards[0];
   assert.equal(stuck.state, "stuck");
 });
 
@@ -169,7 +183,10 @@ test("跑着的时候输出取这轮的 partial，不是最终 result；阈值�
   }).cards[0];
   assert.equal(running.output, "waiting for load…");
   assert.equal(running.state, "slow");
-  const done = browserOpsView({ ...base, items: [tool("t1", 0, "mcp__browser_use", args, { status: "ok", result: "ok", durationMs: 2_000 })] }).cards[0];
+  const done = browserOpsView({
+    ...base,
+    items: [tool("t1", 0, "mcp__browser_use", args, { status: "ok", result: "ok", durationMs: 2_000 })],
+  }).cards[0];
   assert.equal(done.output, "ok");
 });
 
@@ -178,13 +195,22 @@ test("打转：代码里写了三次同一动作不算打转（那只是猜的�
   const done = browserOpsView({ ...base, items: [user("u1", 0), bu("t1", 10, code, { durationMs: 1_000 })] }).cards[0];
   assert.equal(done.looping, false);
   assert.equal(done.steps[0].repeat, 3);
-  const running = browserOpsView({ ...base, now: T0 + 15_000, items: [user("u1", 0), bu("t1", 10, code, { status: "running" })] }).cards[0];
+  const running = browserOpsView({
+    ...base,
+    now: T0 + 15_000,
+    items: [user("u1", 0), bu("t1", 10, code, { status: "running" })],
+  }).cards[0];
   assert.equal(running.looping, false);
 });
 
 test("打转：连着三次一模一样的浏览器调用、第三次还在跑 → 标 looping；跑完就不标", () => {
   const snap = (id, sec, extra) => tool(id, sec, "agent_browser", { args: ["snapshot", "-i"] }, extra);
-  const items = (last) => [user("u1", 0), snap("a1", 1, { durationMs: 500 }), snap("a2", 3, { durationMs: 500 }), snap("a3", 5, last)];
+  const items = (last) => [
+    user("u1", 0),
+    snap("a1", 1, { durationMs: 500 }),
+    snap("a2", 3, { durationMs: 500 }),
+    snap("a3", 5, last),
+  ];
   const live = browserOpsView({ ...base, now: T0 + 6_000, items: items({ status: "running" }) });
   assert.equal(live.cards[0].looping, true);
   assert.equal(live.cards[1].looping, false);
@@ -199,12 +225,19 @@ test("打转：脚本运行输出里连着报同一步、还在跑 → 标 loopi
     tool("b1", 2, "bash", { command: "bash e2e.sh /w /w/t.py" }, extra),
   ];
   const out = "step 点「保存」\nstep 点「保存」\nstep 点「保存」\n";
-  assert.equal(browserOpsView({ ...base, now: T0 + 10_000, items: items({ status: "running", partialResult: out }) }).cards[0].looping, true);
+  assert.equal(
+    browserOpsView({ ...base, now: T0 + 10_000, items: items({ status: "running", partialResult: out }) }).cards[0]
+      .looping,
+    true,
+  );
   assert.equal(browserOpsView({ ...base, items: items({ result: out, durationMs: 9_000 }) }).cards[0].looping, false);
 });
 
 test("失败的工具调用 → failed，不冒充 done", () => {
-  const card = browserOpsView({ ...base, items: [user("u1", 0), bu("t1", 10, "print('hi')", { status: "error", isError: true, durationMs: 900 })] }).cards[0];
+  const card = browserOpsView({
+    ...base,
+    items: [user("u1", 0), bu("t1", 10, "print('hi')", { status: "error", isError: true, durationMs: 900 })],
+  }).cards[0];
   assert.equal(card.state, "failed");
 });
 
@@ -240,15 +273,34 @@ test("有头无头：args 里写了 headless 才标，没写是 null", () => {
   assert.equal(quiet.headed, null);
   const headless = browserOpsView({
     ...base,
-    items: [tool("t1", 1, "mcp__browser_use", { headless: true, tool: "browser_exec", args: { code: "print(1)" } }, { durationMs: 1 })],
+    items: [
+      tool(
+        "t1",
+        1,
+        "mcp__browser_use",
+        { headless: true, tool: "browser_exec", args: { code: "print(1)" } },
+        { durationMs: 1 },
+      ),
+    ],
   }).cards[0];
   assert.equal(headless.headed, false);
   const headed = browserOpsView({
     ...base,
-    items: [tool("t1", 1, "mcp__browser_use", { headless: false, tool: "browser_exec", args: { code: "print(1)" } }, { durationMs: 1 })],
+    items: [
+      tool(
+        "t1",
+        1,
+        "mcp__browser_use",
+        { headless: false, tool: "browser_exec", args: { code: "print(1)" } },
+        { durationMs: 1 },
+      ),
+    ],
   }).cards[0];
   assert.equal(headed.headed, true);
-  const unknown = browserOpsView({ ...base, items: [tool("t1", 1, "mcp__playwright", { url: "http://x/" }, { durationMs: 1 })] }).cards[0];
+  const unknown = browserOpsView({
+    ...base,
+    items: [tool("t1", 1, "mcp__playwright", { url: "http://x/" }, { durationMs: 1 })],
+  }).cards[0];
   assert.equal(unknown.headed, null);
 });
 
@@ -333,7 +385,13 @@ test("命令里内联一段 playwright 代码 → 步骤从命令本身读出来
     ...base,
     items: [
       user("u1", 0),
-      tool("b1", 9, "bash", { command: `node -e "await page.goto('https://x/'); await page.title();"` }, { durationMs: 700 }),
+      tool(
+        "b1",
+        9,
+        "bash",
+        { command: `node -e "await page.goto('https://x/'); await page.title();"` },
+        { durationMs: 700 },
+      ),
     ],
   });
   assert.equal(view.cards.length, 1);
@@ -358,7 +416,10 @@ test("只在命令里提到 playwright（装包、看版本、grep）→ 不算�
 test("npx playwright test 这种命令也认：一张卡、一步「运行」", () => {
   const view = browserOpsView({
     ...base,
-    items: [user("u1", 0), tool("b1", 5, "bash", { command: "npx playwright test --project=chromium" }, { durationMs: 61_000 })],
+    items: [
+      user("u1", 0),
+      tool("b1", 5, "bash", { command: "npx playwright test --project=chromium" }, { durationMs: 61_000 }),
+    ],
   });
   assert.equal(view.cards.length, 1);
   assert.equal(view.cards[0].state, "done");
@@ -371,7 +432,15 @@ test("直接起浏览器（--headless）与连 CDP 端点各成一张卡", () =>
     ...base,
     items: [
       user("u1", 0),
-      tool("b1", 5, "bash", { command: `"C:/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --remote-debugging-port=9222 about:blank` }, { durationMs: 2_000 }),
+      tool(
+        "b1",
+        5,
+        "bash",
+        {
+          command: `"C:/Program Files/Google/Chrome/Application/chrome.exe" --headless=new --remote-debugging-port=9222 about:blank`,
+        },
+        { durationMs: 2_000 },
+      ),
     ],
   });
   assert.equal(launch.cards.length, 1);
@@ -380,7 +449,10 @@ test("直接起浏览器（--headless）与连 CDP 端点各成一张卡", () =>
 
   const cdp = browserOpsView({
     ...base,
-    items: [user("u1", 0), tool("b2", 6, "bash", { command: "curl -s http://127.0.0.1:9222/json/version" }, { durationMs: 30 })],
+    items: [
+      user("u1", 0),
+      tool("b2", 6, "bash", { command: "curl -s http://127.0.0.1:9222/json/version" }, { durationMs: 30 }),
+    ],
   });
   assert.equal(cdp.cards.length, 1);
   assert.deepEqual(cdp.cards[0].steps.map(shape), [{ kind: "cdp", target: "127.0.0.1:9222", name: undefined }]);
@@ -396,7 +468,10 @@ test("脚本是 cat heredoc 现场写的，也认得出来", () => {
     "EOF",
     "node probe.mjs",
   ].join("\n");
-  const view = browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 5, "bash", { command }, { durationMs: 8_000 })] });
+  const view = browserOpsView({
+    ...base,
+    items: [user("u1", 0), tool("b1", 5, "bash", { command }, { durationMs: 8_000 })],
+  });
   assert.equal(view.cards.length, 1);
   assert.equal(view.cards[0].script, "probe.mjs");
   assert.equal(view.cards[0].headed, false);
@@ -427,7 +502,10 @@ test("名字不常规的 MCP 也认：stagehand / cdp", () => {
     items: [tool("t1", 1, "mcp__stagehand", { tool: "act", args: { action: "click" } }, { durationMs: 1 })],
   });
   assert.equal(stagehand.cards.length, 1);
-  const cdp = browserOpsView({ ...base, items: [tool("t2", 2, "mcp__cdp_navigate", { url: "https://x/" }, { durationMs: 1 })] });
+  const cdp = browserOpsView({
+    ...base,
+    items: [tool("t2", 2, "mcp__cdp_navigate", { url: "https://x/" }, { durationMs: 1 })],
+  });
   assert.equal(cdp.cards.length, 1);
 });
 
@@ -498,10 +576,16 @@ test("18325：片段脚本交给项目执行器跑（bash e2e.sh W TC-01.py TC-0
       user("u1", 0),
       readFile("r1", 1, "C:/api/.agents/skills/cas3-plan-e2e/scripts/run.py", RUN_PY),
       wrote("w1", 2, "C:/api/.scratch/casph30inc-18325/e2e/cases/TC-01_basic_info_edit_ng.py", TC01),
-      tool("b1", 9, "bash", {
-        command:
-          'cd /c/api/.agents/skills/cas3-plan-e2e && W=/c/api/.scratch/casph30inc-18325/e2e; E2E_VIDEO=1 timeout 600 bash scripts/e2e.sh $W TC-01_basic_info_edit_ng.py TC-02_media_edit_ok.py 2>&1 | grep -v "^$" | tail -32',
-      }, { durationMs: 90_000 }),
+      tool(
+        "b1",
+        9,
+        "bash",
+        {
+          command:
+            'cd /c/api/.agents/skills/cas3-plan-e2e && W=/c/api/.scratch/casph30inc-18325/e2e; E2E_VIDEO=1 timeout 600 bash scripts/e2e.sh $W TC-01_basic_info_edit_ng.py TC-02_media_edit_ok.py 2>&1 | grep -v "^$" | tail -32',
+        },
+        { durationMs: 90_000 },
+      ),
     ],
   });
   assert.equal(view.cards.length, 1);
@@ -509,10 +593,19 @@ test("18325：片段脚本交给项目执行器跑（bash e2e.sh W TC-01.py TC-0
   assert.equal(card.script, "TC-01_basic_info_edit_ng.py, TC-02_media_edit_ok.py");
   const kinds = card.steps.map((step) => step.kind);
   assert.ok(kinds.includes("click"), JSON.stringify(card.steps));
-  assert.ok(card.steps.some((step) => step.kind === "input" && step.target === "2026/10/31"), JSON.stringify(card.steps));
-  assert.ok(card.steps.some((step) => step.kind === "wait" && step.target === "1500ms"), JSON.stringify(card.steps));
+  assert.ok(
+    card.steps.some((step) => step.kind === "input" && step.target === "2026/10/31"),
+    JSON.stringify(card.steps),
+  );
+  assert.ok(
+    card.steps.some((step) => step.kind === "wait" && step.target === "1500ms"),
+    JSON.stringify(card.steps),
+  );
   // TC-02 是 python 现写的，看不到源码：至少说出跑了它。
-  assert.ok(card.steps.some((step) => step.kind === "run" && step.target === "TC-02_media_edit_ok.py"), JSON.stringify(card.steps));
+  assert.ok(
+    card.steps.some((step) => step.kind === "run" && step.target === "TC-02_media_edit_ok.py"),
+    JSON.stringify(card.steps),
+  );
 });
 
 test("18325：heredoc 现写的探针片段交给执行器跑，只用了一处 playwright API 也认", () => {
@@ -525,7 +618,10 @@ test("18325：heredoc 现写的探针片段交给执行器跑，只用了一处 
     "EOF",
     "cd /c/api/.agents/skills/cas3-plan-e2e && timeout 170 bash scripts/e2e.sh --probe $W $W/probe/p1.py 2>&1 | tail -15",
   ].join("\n");
-  const view = browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 5, "bash", { command }, { durationMs: 20_000 })] });
+  const view = browserOpsView({
+    ...base,
+    items: [user("u1", 0), tool("b1", 5, "bash", { command }, { durationMs: 20_000 })],
+  });
   assert.equal(view.cards.length, 1);
   assert.equal(view.cards[0].script, "p1.py");
 });
@@ -535,19 +631,33 @@ test("18325：只是看 / 改 / 跑别的脚本 → 不算（grep、sed、python
     user("u1", 0),
     readFile("r1", 1, "C:/api/.agents/skills/cas3-plan-e2e/scripts/run.py", RUN_PY),
     wrote("w1", 2, "C:/api/.scratch/e2e/cases/TC-01_basic_info_edit_ng.py", TC01),
-    wrote("w2", 2, "C:/api/.agents/skills/cas3-plan-e2e/scripts/video.py", "import subprocess\ndef encode(frames):\n  pass\n"),
+    wrote(
+      "w2",
+      2,
+      "C:/api/.agents/skills/cas3-plan-e2e/scripts/video.py",
+      "import subprocess\ndef encode(frames):\n  pass\n",
+    ),
     wrote("w3", 2, "C:/api/.scratch/e2e/make_book.py", "import json\nfrom openpyxl import Workbook\n"),
-    tool("b1", 3, "bash", { command: "cd /c/api/.agents/skills/cas3-plan-e2e/scripts; wc -l run.py; grep -n \"connect_over_cdp\\|def \" run.py" }),
-    tool("b2", 4, "bash", { command: "ls /e/tools/ffmpeg.exe; cd scripts; sed -n 1,22p run.py; grep -n \"\" video.py | sed -n 55,115p" }),
+    tool("b1", 3, "bash", {
+      command: 'cd /c/api/.agents/skills/cas3-plan-e2e/scripts; wc -l run.py; grep -n "connect_over_cdp\\|def " run.py',
+    }),
+    tool("b2", 4, "bash", {
+      command: 'ls /e/tools/ffmpeg.exe; cd scripts; sed -n 1,22p run.py; grep -n "" video.py | sed -n 55,115p',
+    }),
     tool("b3", 5, "bash", {
-      command: "cd /c/api/.scratch/e2e/cases; python - <<'EOF'\ns=open('TC-01_basic_info_edit_ng.py',encoding='utf-8').read()\nopen('TC-02_media_edit_ok.py','w').write(s)\nEOF",
+      command:
+        "cd /c/api/.scratch/e2e/cases; python - <<'EOF'\ns=open('TC-01_basic_info_edit_ng.py',encoding='utf-8').read()\nopen('TC-02_media_edit_ok.py','w').write(s)\nEOF",
     }),
     tool("b4", 6, "bash", { command: "cd /c/api/.scratch/e2e; python -X utf8 make_book.py && ls" }),
     tool("b5", 7, "bash", {
-      command: "cd scripts && python - <<'EOF'\ns=open('run.py',encoding='utf-8').read()\ns=s.replace('slow_mo=0', 'slow_mo=SLOW_MO')\nopen('run.py','w',encoding='utf-8').write(s)\nEOF",
+      command:
+        "cd scripts && python - <<'EOF'\ns=open('run.py',encoding='utf-8').read()\ns=s.replace('slow_mo=0', 'slow_mo=SLOW_MO')\nopen('run.py','w',encoding='utf-8').write(s)\nEOF",
     }),
   ];
-  assert.deepEqual(browserOpsView({ ...base, items }).cards.map((card) => card.toolCallId), []);
+  assert.deepEqual(
+    browserOpsView({ ...base, items }).cards.map((card) => card.toolCallId),
+    [],
+  );
 });
 
 test("python 内联（python - <<EOF）里直接驱动 playwright → 一张卡", () => {
@@ -561,9 +671,15 @@ test("python 内联（python - <<EOF）里直接驱动 playwright → 一张卡"
     "    print(p.title())",
     "EOF",
   ].join("\n");
-  const view = browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 5, "bash", { command }, { durationMs: 4_000 })] });
+  const view = browserOpsView({
+    ...base,
+    items: [user("u1", 0), tool("b1", 5, "bash", { command }, { durationMs: 4_000 })],
+  });
   assert.equal(view.cards.length, 1);
-  assert.ok(view.cards[0].steps.some((step) => step.kind === "nav" && step.target === "http://10.6.2.228:3001/"), JSON.stringify(view.cards[0].steps));
+  assert.ok(
+    view.cards[0].steps.some((step) => step.kind === "nav" && step.target === "http://10.6.2.228:3001/"),
+    JSON.stringify(view.cards[0].steps),
+  );
 });
 
 /* ---------- pi-agent-browser 扩展 ---------- */
@@ -572,8 +688,20 @@ test("agent_browser：args 数组一条一步，可串联、带 --session、--he
     ...base,
     items: [
       user("u1", 0),
-      tool("t1", 1, "agent_browser", { args: ["close", "--all", "open", "http://10.6.2.228:8081/", "--headed"] }, { durationMs: 1 }),
-      tool("t2", 2, "agent_browser", { args: ["--session", "pi-root-1", "fill", "@e2", "d11606", "fill", "@e3", "open", "click", "@e4"] }, { durationMs: 1 }),
+      tool(
+        "t1",
+        1,
+        "agent_browser",
+        { args: ["close", "--all", "open", "http://10.6.2.228:8081/", "--headed"] },
+        { durationMs: 1 },
+      ),
+      tool(
+        "t2",
+        2,
+        "agent_browser",
+        { args: ["--session", "pi-root-1", "fill", "@e2", "d11606", "fill", "@e3", "open", "click", "@e4"] },
+        { durationMs: 1 },
+      ),
       tool("t3", 3, "agent_browser", { args: ["wait", "3000", "get", "url"] }, { durationMs: 1 }),
     ],
   });
@@ -596,16 +724,36 @@ test("agent_browser：args 数组一条一步，可串联、带 --session、--he
 });
 
 test("agent_browser batch（stdin 是命令数组）与 agent_browser_code（code 里 browser({args})）", () => {
-  const batch = tool("t1", 1, "agent_browser", {
-    args: ["batch", "--bail"],
-    stdin: JSON.stringify([["set", "viewport", "1440", "900"], ["open", "file:///E:/a/index.html"], ["wait", "--load", "load"], ["screenshot", "E:/a/s.png"]]),
-  }, { durationMs: 1 });
-  const code = tool("t2", 2, "agent_browser_code", {
-    code: 'const t = await browser({args:["open","https://x/"]});\nawait browser({ args: ["click", "@e3"] });\nemit(t);',
-  }, { durationMs: 1 });
+  const batch = tool(
+    "t1",
+    1,
+    "agent_browser",
+    {
+      args: ["batch", "--bail"],
+      stdin: JSON.stringify([
+        ["set", "viewport", "1440", "900"],
+        ["open", "file:///E:/a/index.html"],
+        ["wait", "--load", "load"],
+        ["screenshot", "E:/a/s.png"],
+      ]),
+    },
+    { durationMs: 1 },
+  );
+  const code = tool(
+    "t2",
+    2,
+    "agent_browser_code",
+    {
+      code: 'const t = await browser({args:["open","https://x/"]});\nawait browser({ args: ["click", "@e3"] });\nemit(t);',
+    },
+    { durationMs: 1 },
+  );
   const view = browserOpsView({ ...base, items: [user("u1", 0), batch, code] });
   assert.equal(view.cards.length, 2);
-  assert.deepEqual(view.cards[1].steps.map((step) => step.kind), ["call", "nav", "wait", "shot"]);
+  assert.deepEqual(
+    view.cards[1].steps.map((step) => step.kind),
+    ["call", "nav", "wait", "shot"],
+  );
   assert.equal(view.cards[1].steps[1].target, "file:///E:/a/index.html");
   assert.deepEqual(view.cards[0].steps.map(shape), [
     { kind: "nav", target: "https://x/", name: undefined },
@@ -618,7 +766,13 @@ test("bash 跑 agent-browser / browser-use 命令行也算；装包、看版本�
     ...base,
     items: [
       user("u1", 0),
-      tool("b1", 1, "bash", { command: "agent-browser open http://x/ && npx agent-browser click @e1" }, { durationMs: 1 }),
+      tool(
+        "b1",
+        1,
+        "bash",
+        { command: "agent-browser open http://x/ && npx agent-browser click @e1" },
+        { durationMs: 1 },
+      ),
       tool("b2", 2, "bash", { command: "browser-use open https://y/" }, { durationMs: 1 }),
     ],
   });
@@ -652,7 +806,10 @@ test("mcp 网关调浏览器工具算；只是列工具 / 查说明 / 调别的�
       tool("t5", 5, "mcp", { tool: "atlassian_getJiraIssue", args: { issueIdOrKey: "X-1" } }, { durationMs: 1 }),
     ],
   });
-  assert.deepEqual(view.cards.map((card) => card.toolCallId), ["call-t1"]);
+  assert.deepEqual(
+    view.cards.map((card) => card.toolCallId),
+    ["call-t1"],
+  );
   assert.equal(view.cards[0].tool, "mcp · browser_exec");
   assert.deepEqual(view.cards[0].steps.map(shape), [{ kind: "nav", target: "https://x/", name: undefined }]);
 });
@@ -662,20 +819,44 @@ test("desktop-touch 的 browser_* 工具算（代理与网关都认）；截屏 
     ...base,
     items: [
       user("u1", 0),
-      tool("t1", 1, "mcp__desktop_touch", { tool: "desktop-touch_browser_navigate", args: { url: "https://x/" } }, { durationMs: 1 }),
+      tool(
+        "t1",
+        1,
+        "mcp__desktop_touch",
+        { tool: "desktop-touch_browser_navigate", args: { url: "https://x/" } },
+        { durationMs: 1 },
+      ),
       tool("t2", 2, "mcp", { tool: "desktop-touch_browser_click", args: { selector: "#go" } }, { durationMs: 1 }),
       tool("t3", 3, "mcp", { tool: "desktop-touch_screenshot", args: { hwnd: "1" } }, { durationMs: 1 }),
-      tool("t4", 4, "mcp__desktop_touch", { tool: "desktop-touch_mouse_click", args: { x: 1, y: 2 } }, { durationMs: 1 }),
+      tool(
+        "t4",
+        4,
+        "mcp__desktop_touch",
+        { tool: "desktop-touch_mouse_click", args: { x: 1, y: 2 } },
+        { durationMs: 1 },
+      ),
     ],
   });
-  assert.deepEqual(view.cards.map((card) => card.toolCallId), ["call-t2", "call-t1"]);
+  assert.deepEqual(
+    view.cards.map((card) => card.toolCallId),
+    ["call-t2", "call-t1"],
+  );
   assert.deepEqual(view.cards[1].steps.map(shape), [{ kind: "nav", target: "https://x/", name: undefined }]);
   assert.deepEqual(view.cards[0].steps.map(shape), [{ kind: "click", target: "#go", name: undefined }]);
 });
 
 /* ---------- 兜底：命令关键词 ---------- */
 test("命令关键词：命令里出现就算（认不出的自家执行器）；默认没有关键词", () => {
-  const items = [user("u1", 0), tool("b1", 1, "bash", { command: "cd skill && timeout 120 bash scripts/e2e.sh --book /c/w out.xlsx" }, { durationMs: 1 })];
+  const items = [
+    user("u1", 0),
+    tool(
+      "b1",
+      1,
+      "bash",
+      { command: "cd skill && timeout 120 bash scripts/e2e.sh --book /c/w out.xlsx" },
+      { durationMs: 1 },
+    ),
+  ];
   assert.equal(browserOpsView({ ...base, items }).cards.length, 0);
   const view = browserOpsView({ ...base, items, commands: ["e2e.sh"] });
   assert.equal(view.cards.length, 1);
@@ -702,7 +883,16 @@ const E2E_OUT = [
 const e2eRun = (extra) => [
   user("u1", 0),
   readFile("r1", 1, "C:/api/.scratch/casph30inc-18325/e2e/cases/TC-01_basic_info_edit_ng.py", TC01),
-  tool("b1", 9, "bash", { command: 'bash "C:/api/.agents/skills/cas3-plan-e2e/scripts/e2e.sh" --video W "C:/api/.scratch/casph30inc-18325/e2e/cases/TC-01_basic_info_edit_ng.py"' }, extra),
+  tool(
+    "b1",
+    9,
+    "bash",
+    {
+      command:
+        'bash "C:/api/.agents/skills/cas3-plan-e2e/scripts/e2e.sh" --video W "C:/api/.scratch/casph30inc-18325/e2e/cases/TC-01_basic_info_edit_ng.py"',
+    },
+    extra,
+  ),
 ];
 
 test("脚本卡：输出里报了做了什么，就按输出列步骤（动作、断言、读到的值、录像）", () => {
@@ -714,7 +904,16 @@ test("脚本卡：输出里报了做了什么，就按输出列步骤（动作�
     { kind: "check", ok: true, target: "操作前：媒体明細の掲載期間 = 2026/10/30~10/31" },
     { kind: "act", target: "手順1：媒体明細 P2611000179-2 の「基本情報編集」を押す" },
   ]);
-  assert.ok(card.steps.some((s) => s.kind === "check" && s.ok === false && s.target === "画面：変更後の掲載期間 = 2026/10/31~2026/10/31" && /actual=/.test(s.name ?? "")), JSON.stringify(card.steps));
+  assert.ok(
+    card.steps.some(
+      (s) =>
+        s.kind === "check" &&
+        s.ok === false &&
+        s.target === "画面：変更後の掲載期間 = 2026/10/31~2026/10/31" &&
+        /actual=/.test(s.name ?? ""),
+    ),
+    JSON.stringify(card.steps),
+  );
   assert.ok(card.steps.some((s) => s.kind === "print" && s.target === "受注担当欄の警告は無関係"));
   assert.ok(card.steps.some((s) => s.kind === "file" && s.target.endsWith("TC-01.mp4")));
   assert.ok(card.steps.some((s) => s.kind === "check" && s.ok === false && s.target === "(68.6s)"));
@@ -725,28 +924,54 @@ test("脚本卡：输出里报了做了什么，就按输出列步骤（动作�
 
 test("脚本卡：跑着的时候按已有输出实时列；还没输出东西时回到源码猜，并标 script", () => {
   const half = E2E_OUT.split("\n").slice(0, 4).join("\n");
-  const [live] = browserOpsView({ ...base, now: T0 + 20_000, items: e2eRun({ status: "running", partialResult: half }) }).cards;
+  const [live] = browserOpsView({
+    ...base,
+    now: T0 + 20_000,
+    items: e2eRun({ status: "running", partialResult: half }),
+  }).cards;
   assert.equal(live.stepSource, "output");
   assert.equal(live.steps.at(-1).kind, "act");
-  const [early] = browserOpsView({ ...base, now: T0 + 10_000, items: e2eRun({ status: "running", partialResult: "" }) }).cards;
+  const [early] = browserOpsView({
+    ...base,
+    now: T0 + 10_000,
+    items: e2eRun({ status: "running", partialResult: "" }),
+  }).cards;
   assert.equal(early.stepSource, "script");
   assert.ok(early.steps.length > 0);
 });
 
 test("源码兜底：执行器的旁白函数 step('…') / test.step('…') 记成动作", () => {
-  const src = ["step(f'手順1：メディアプラン詳細を開く（{PLAN}）')", "plan.goto_plan(p, PLAN)", "p.locator('#save').click()", "await test.step('ログインする', async () => {})"].join("\n");
+  const src = [
+    "step(f'手順1：メディアプラン詳細を開く（{PLAN}）')",
+    "plan.goto_plan(p, PLAN)",
+    "p.locator('#save').click()",
+    "await test.step('ログインする', async () => {})",
+  ].join("\n");
   const [card] = browserOpsView({
     ...base,
-    items: [user("u1", 0), wrote("w1", 1, "/w/t.py", src), tool("b1", 2, "bash", { command: "bash e2e.sh /w /w/t.py" }, { durationMs: 1_000, result: "done" })],
+    items: [
+      user("u1", 0),
+      wrote("w1", 1, "/w/t.py", src),
+      tool("b1", 2, "bash", { command: "bash e2e.sh /w /w/t.py" }, { durationMs: 1_000, result: "done" }),
+    ],
   }).cards;
   assert.equal(card.stepSource, "script");
   assert.equal(card.steps[0].kind, "act");
   assert.equal(card.steps[0].target, "手順1：メディアプラン詳細を開く（{PLAN}）");
-  assert.ok(card.steps.some((s) => s.kind === "act" && s.target === "ログインする"), JSON.stringify(card.steps));
+  assert.ok(
+    card.steps.some((s) => s.kind === "act" && s.target === "ログインする"),
+    JSON.stringify(card.steps),
+  );
 });
 
 test("浏览器工具卡不读输出（agent_browser 的快照里也有 ✓ 行）", () => {
-  const [card] = browserOpsView({ ...base, items: [user("u1", 0), tool("a1", 1, "agent_browser", { args: ["click", "@e3"] }, { durationMs: 300, result: "✓ Done\nOK clicked" })] }).cards;
+  const [card] = browserOpsView({
+    ...base,
+    items: [
+      user("u1", 0),
+      tool("a1", 1, "agent_browser", { args: ["click", "@e3"] }, { durationMs: 300, result: "✓ Done\nOK clicked" }),
+    ],
+  }).cards;
   assert.equal(card.stepSource, "call");
   assert.deepEqual(card.steps, [{ kind: "click", target: "@e3" }]);
 });
@@ -756,9 +981,32 @@ test("复制出来的片段（cp a.py b_zh.py）再交给启动器跑 → 认得
   const items = [
     user("u1", 0),
     readFile("r1", 1, "C:/api/.scratch/casph30inc-18325/e2e/cases/TC-01_basic_info_edit_ng.py", TC01),
-    tool("c1", 2, "bash", { command: 'cd "C:/api/.scratch/casph30inc-18325/e2e" && mkdir -p cases_zh && cp cases/TC-01_basic_info_edit_ng.py cases_zh/TC-01_basic_info_edit_ng_zh.py && grep -n "step(" cases_zh/TC-01_basic_info_edit_ng_zh.py' }, { durationMs: 50 }),
-    wrote("w1", 3, "C:/api/.scratch/casph30inc-18325/e2e/run_green.py", "import os\nimport sys\nimport video\nimport run\nrun.main()\n"),
-    tool("b1", 4, "bash", { command: 'cd "C:/api/.scratch/casph30inc-18325/e2e" && python run_green.py "C:/api/.scratch/casph30inc-18325/e2e" "C:/api/.scratch/casph30inc-18325/e2e/cases_zh/TC-01_basic_info_edit_ng_zh.py"; echo "exit=$?"' }, { status: "running", partialResult: "" }),
+    tool(
+      "c1",
+      2,
+      "bash",
+      {
+        command:
+          'cd "C:/api/.scratch/casph30inc-18325/e2e" && mkdir -p cases_zh && cp cases/TC-01_basic_info_edit_ng.py cases_zh/TC-01_basic_info_edit_ng_zh.py && grep -n "step(" cases_zh/TC-01_basic_info_edit_ng_zh.py',
+      },
+      { durationMs: 50 },
+    ),
+    wrote(
+      "w1",
+      3,
+      "C:/api/.scratch/casph30inc-18325/e2e/run_green.py",
+      "import os\nimport sys\nimport video\nimport run\nrun.main()\n",
+    ),
+    tool(
+      "b1",
+      4,
+      "bash",
+      {
+        command:
+          'cd "C:/api/.scratch/casph30inc-18325/e2e" && python run_green.py "C:/api/.scratch/casph30inc-18325/e2e" "C:/api/.scratch/casph30inc-18325/e2e/cases_zh/TC-01_basic_info_edit_ng_zh.py"; echo "exit=$?"',
+      },
+      { status: "running", partialResult: "" },
+    ),
   ];
   const view = browserOpsView({ ...base, now: T0 + 10_000, items });
   assert.equal(view.cards.length, 1, JSON.stringify(view.cards.map((c) => c.tool)));
@@ -779,13 +1027,29 @@ test("启动器自己不碰浏览器，但 import 了见过的执行器（import
 });
 
 test("源码看不到时按输出认：跑了脚本、输出里有动作 / 断言和录像 → 算；只有 OK 行不算", () => {
-  const run = (result) => browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 1, "bash", { command: "python launch.py W case_x.py" }, { durationMs: 9_000, result })] }).cards;
+  const run = (result) =>
+    browserOpsView({
+      ...base,
+      items: [
+        user("u1", 0),
+        tool("b1", 1, "bash", { command: "python launch.py W case_x.py" }, { durationMs: 9_000, result }),
+      ],
+    }).cards;
   const cards = run("step 打开页面\nOK 标题正确\nvideo /w/videos/x.mp4\n");
   assert.equal(cards.length, 1);
   assert.equal(cards[0].script, "launch.py, case_x.py");
   assert.equal(cards[0].stepSource, "output");
   assert.equal(run("OK test_a\nOK test_b\nOK test_c\n").length, 0);
-  assert.equal(browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 1, "bash", { command: "ls -la" }, { durationMs: 9, result: "step x\nOK y\nvideo a.mp4" })] }).cards.length, 0);
+  assert.equal(
+    browserOpsView({
+      ...base,
+      items: [
+        user("u1", 0),
+        tool("b1", 1, "bash", { command: "ls -la" }, { durationMs: 9, result: "step x\nOK y\nvideo a.mp4" }),
+      ],
+    }).cards.length,
+    0,
+  );
 });
 
 // ---------------------------------------------------------------- D330：运行时证据 + 输出约定
@@ -797,28 +1061,63 @@ test("桥看到浏览器被拉起（item.browser）→ 命令再怎么写也出�
   const [card] = browserOpsView({ ...base, items: [user("u1", 0), seen] }).cards;
   assert.ok(card);
   assert.equal(card.headed, false);
-  assert.deepEqual(card.steps.map((s) => s.kind), ["run", "launch"]);
+  assert.deepEqual(
+    card.steps.map((s) => s.kind),
+    ["run", "launch"],
+  );
   const cdp = { ...plain, browser: { kind: "cdp", browser: "chrome", port: 9333, at: T0 } };
-  assert.equal(browserOpsView({ ...base, items: [user("u1", 0), cdp] }).cards[0].steps[1].target, "chrome · 127.0.0.1:9333");
+  assert.equal(
+    browserOpsView({ ...base, items: [user("u1", 0), cdp] }).cards[0].steps[1].target,
+    "chrome · 127.0.0.1:9333",
+  );
 });
 
 test("有证据且输出里有步骤 → 步骤按输出", () => {
-  const item = { ...tool("b1", 1, "bash", { command: "./go" }, { durationMs: 3_000, result: "step 打开首页\nOK 标题对\n" }), browser: { kind: "launch", browser: "msedge", at: T0 } };
+  const item = {
+    ...tool("b1", 1, "bash", { command: "./go" }, { durationMs: 3_000, result: "step 打开首页\nOK 标题对\n" }),
+    browser: { kind: "launch", browser: "msedge", at: T0 },
+  };
   const [card] = browserOpsView({ ...base, items: [user("u1", 0), item] }).cards;
   assert.equal(card.stepSource, "output");
-  assert.deepEqual(card.steps.map((s) => s.kind), ["act", "check"]);
+  assert.deepEqual(
+    card.steps.map((s) => s.kind),
+    ["act", "check"],
+  );
 });
 
 test("输出约定 ::browser → 出卡、逐行成步骤；没有标记的普通输出不出", () => {
-  const out = ["::browser nav http://x/", "::browser click 保存", "::browser fill 期间=2026/10/31", "::browser ok 弹出错误提示", "::browser ng 期间未变  actual=10/30 expected=10/31", "::browser video C:/v/TC-01.mp4", "::browser 自定义 一句话"].join("\n");
-  const [card] = browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 1, "bash", { command: "some-runner case1" }, { durationMs: 1_000, result: out })] }).cards;
+  const out = [
+    "::browser nav http://x/",
+    "::browser click 保存",
+    "::browser fill 期间=2026/10/31",
+    "::browser ok 弹出错误提示",
+    "::browser ng 期间未变  actual=10/30 expected=10/31",
+    "::browser video C:/v/TC-01.mp4",
+    "::browser 自定义 一句话",
+  ].join("\n");
+  const [card] = browserOpsView({
+    ...base,
+    items: [user("u1", 0), tool("b1", 1, "bash", { command: "some-runner case1" }, { durationMs: 1_000, result: out })],
+  }).cards;
   assert.ok(card);
   assert.equal(card.stepSource, "output");
-  assert.deepEqual(card.steps.map((s) => s.kind), ["nav", "click", "input", "check", "check", "file", "act"]);
+  assert.deepEqual(
+    card.steps.map((s) => s.kind),
+    ["nav", "click", "input", "check", "check", "file", "act"],
+  );
   assert.equal(card.steps[4].ok, false);
   assert.equal(card.steps[4].name, "actual=10/30 expected=10/31");
   assert.equal(card.steps[6].target, "自定义 一句话");
-  assert.equal(browserOpsView({ ...base, items: [user("u1", 0), tool("b1", 1, "bash", { command: "echo '::browserish'" }, { durationMs: 1, result: "::browserish" })] }).cards.length, 0);
+  assert.equal(
+    browserOpsView({
+      ...base,
+      items: [
+        user("u1", 0),
+        tool("b1", 1, "bash", { command: "echo '::browserish'" }, { durationMs: 1, result: "::browserish" }),
+      ],
+    }).cards.length,
+    0,
+  );
 });
 
 test("手动标记的关键词：脚本名优先，其次不泛的程序名；git / python 这类不给", async () => {

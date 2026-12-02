@@ -384,7 +384,9 @@ export function readMailConfigChecked(): { config: MailConfig; error: string | n
     confirmSend: bool(p.confirmSend, DEFAULT_POLICY.confirmSend),
     recipients: strList(p.recipients),
     dailySendLimit:
-      typeof p.dailySendLimit === "number" && p.dailySendLimit >= 0 ? Math.floor(p.dailySendLimit) : DEFAULT_POLICY.dailySendLimit,
+      typeof p.dailySendLimit === "number" && p.dailySendLimit >= 0
+        ? Math.floor(p.dailySendLimit)
+        : DEFAULT_POLICY.dailySendLimit,
     accountIds: strList(p.accountIds),
   };
   const wanted = str(raw.defaultAccount);
@@ -417,7 +419,9 @@ export function writeMailConfig(config: MailConfig): void {
 export function findAccount(config: MailConfig, id?: string | null): MailAccount | null {
   if (id) return config.accounts.find((a) => a.id === id) ?? null;
   const def = config.defaultAccount;
-  return config.accounts.find((a) => a.id === def) ?? config.accounts.find((a) => a.enabled) ?? config.accounts[0] ?? null;
+  return (
+    config.accounts.find((a) => a.id === def) ?? config.accounts.find((a) => a.enabled) ?? config.accounts[0] ?? null
+  );
 }
 
 /** 发给页面的形状：永远不含 `secret`，也不含 OAuth 令牌。 */
@@ -630,7 +634,10 @@ const CLIENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * OAuth 账号：令牌只能由 `saveOAuthTokens()` 写（设备码登录换回来的），这里**不接受**页面传来的
  * 令牌 —— 只保留旧值。换认证方式 / 换应用 / 换租户时旧令牌作废（换应用后它已经不适用了）。
  */
-export function normalizeAccount(input: AccountInput, prev?: MailAccount | null): { account?: MailAccount; error?: string } {
+export function normalizeAccount(
+  input: AccountInput,
+  prev?: MailAccount | null,
+): { account?: MailAccount; error?: string } {
   const preset = presetOf(input.preset ?? prev?.preset);
   const address = str(input.address) || prev?.address || "";
   // 地址口径只有 `mailaddr.ts` 一份（带显示名 / 引号都由它判）。
@@ -650,7 +657,8 @@ export function normalizeAccount(input: AccountInput, prev?: MailAccount | null)
   } else {
     const clientId = str(input.oauthClientId) || prev?.oauth?.clientId || "";
     if (!clientId) return { error: "要填 Microsoft 应用的客户端 ID（Application ID）" };
-    if (!CLIENT_ID_RE.test(clientId)) return { error: "客户端 ID 应该是一串 GUID（xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx）" };
+    if (!CLIENT_ID_RE.test(clientId))
+      return { error: "客户端 ID 应该是一串 GUID（xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx）" };
     // 留空走 common：多租户应用与个人账号都能登；单租户应用要自己填租户 ID / 域名（页面提示里写着）。
     const tenant = str(input.oauthTenant) || prev?.oauth?.tenant || DEFAULT_TENANT;
     // 换应用 / 换租户：旧令牌属于上一个应用，留着只会在连接时报 invalid_grant。

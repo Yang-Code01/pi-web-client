@@ -95,7 +95,8 @@ export function listNotes(): Note[] {
   // 读失败 = 「不知道盘上有什么」，不是「盘上是空的」：记住它，保存一律拒绝（见 save）。
   if (res.ok) unreadable = null;
   else {
-    if (res.error !== unreadable) console.error(`[notes] 读不到 ${notesFile()}（${res.error}）；保存会被拒绝，直到下一次能读到`);
+    if (res.error !== unreadable)
+      console.error(`[notes] 读不到 ${notesFile()}（${res.error}）；保存会被拒绝，直到下一次能读到`);
     unreadable = res.error ?? "unknown";
   }
   const store = res.value;
@@ -289,7 +290,13 @@ export interface ImportShot {
  * 导入一条记录包（#508）：先生成新 id、截图写进临时目录，全部写完再改名提交；
  * 中途失败只清临时目录，不动现有记录。`createdAt` 用导入时间（发送时间放 origin.at）。
  */
-export function importNote(input: { title: string; body: string; kind?: string; shots?: ImportShot[]; origin: NoteOrigin }): Note {
+export function importNote(input: {
+  title: string;
+  body: string;
+  kind?: string;
+  shots?: ImportShot[];
+  origin: NoteOrigin;
+}): Note {
   const notes = listNotes();
   const at = Date.now();
   const body = text(input.body, MAX_BODY);
@@ -304,7 +311,8 @@ export function importNote(input: { title: string; body: string; kind?: string; 
   try {
     for (const shot of input.shots ?? []) {
       if (saved.length >= MAX_SHOTS) break;
-      if (shot.data.length > MAX_SHOT_BYTES) throw new Error(`图片太大（${Math.round(shot.data.length / 1024 / 1024)} MB）`);
+      if (shot.data.length > MAX_SHOT_BYTES)
+        throw new Error(`图片太大（${Math.round(shot.data.length / 1024 / 1024)} MB）`);
       const ext = /^\.[a-z0-9]{1,5}$/i.exec(path.extname(shot.name))?.[0] ?? ".png";
       const name = `shot-${saved.length + 1}${ext.toLowerCase()}`;
       fs.writeFileSync(path.join(tmp, name), shot.data);
@@ -338,7 +346,12 @@ export function importNote(input: { title: string; body: string; kind?: string; 
   return note;
 }
 
-const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+const EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
 
 /** `data:image/png;base64,…`（页面里 canvas 出来的就是这个）→ 文件。返回新的截图列表。 */
 export function addShot(id: string, dataUrl: string): { shots: string[]; path: string } {

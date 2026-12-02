@@ -44,12 +44,26 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const ANSWER = "收到。先把现状摸清楚，再动一个文件。\n\n- 第一步：读现有的入口\n- 第二步：只改这一处\n- 第三步：跑 verify";
+const ANSWER =
+  "收到。先把现状摸清楚，再动一个文件。\n\n- 第一步：读现有的入口\n- 第二步：只改这一处\n- 第三步：跑 verify";
 const items = (n) => {
   const out = [];
   for (let i = 0; i < n; i++) {
-    out.push({ id: `u${i}`, kind: "user", text: `第 ${i + 1} 轮：把这一轮的任务推进一下。`, images: [], ts: new Date(Date.now() - (n - i) * 60000).toISOString() });
-    out.push({ id: `a${i}`, kind: "assistant", text: ANSWER, thinking: "", model: "probe", ts: new Date(Date.now() - (n - i) * 59000).toISOString() });
+    out.push({
+      id: `u${i}`,
+      kind: "user",
+      text: `第 ${i + 1} 轮：把这一轮的任务推进一下。`,
+      images: [],
+      ts: new Date(Date.now() - (n - i) * 60000).toISOString(),
+    });
+    out.push({
+      id: `a${i}`,
+      kind: "assistant",
+      text: ANSWER,
+      thinking: "",
+      model: "probe",
+      ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
+    });
   }
   return out;
 };
@@ -58,17 +72,46 @@ const REPO_ROOT = path.join(REPO, ".scratch/probe-work/alpha");
 const CWD_A = path.join(REPO_ROOT, "web");
 const CWD_B = path.join(REPO, ".scratch/probe-work/beta");
 const base = (id, name, cwd, n) => ({
-  id, name, cwd, file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items: items(n),
+  id,
+  name,
+  cwd,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: items(n),
 });
 const A = base("probe-a", "会话 A", CWD_A, 3);
 const B = base("probe-b", "会话 B", CWD_B, 2);
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 const strip = ({ items: _drop, ...rest }) => rest;
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -77,17 +120,24 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") {
     const dir = path.resolve(url.searchParams.get("dir") ?? "");
     const inside = dir === REPO_ROOT || dir.startsWith(REPO_ROOT + path.sep);
-    return json(200, inside ? { repo: REPO_ROOT, branch: "main", detached: false, empty: false, dirty: 3 } : { repo: null });
+    return json(
+      200,
+      inside ? { repo: REPO_ROOT, branch: "main", detached: false, empty: false, dirty: 3 } : { repo: null },
+    );
   }
   if (url.pathname === "/api/git/probe") return json(200, { probes: {}, truncated: false });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   if (url.pathname.startsWith("/api/git/")) return json(500, { error: "probe: header only" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -117,7 +167,17 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const s = [A, B].find((x) => x.id === msg.sessionId) ?? A;
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: strip(s), items: s.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: strip(s),
+          items: s.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A), strip(B)], manage, trash: [], tunnel: TUNNEL }));
@@ -166,10 +226,18 @@ const shown = (page) =>
 let browser;
 try {
   browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ["clipboard-read", "clipboard-write"], locale: "zh-CN" });
+  const context = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+    permissions: ["clipboard-read", "clipboard-write"],
+    locale: "zh-CN",
+  });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 2, 8000, "two session cards");
   await page.locator('.session-card[data-id="probe-a"]').click();
@@ -181,7 +249,10 @@ try {
   log("left open:", opened);
   assert(opened.exists, "the path chip is mounted in the status row");
   assert(opened.strayRows === 0, "no separate cwd row is rendered any more");
-  assert(opened.visible, `with the left column open the path shows too (got visible=${opened.visible}, display=${opened.display})`);
+  assert(
+    opened.visible,
+    `with the left column open the path shows too (got visible=${opened.visible}, display=${opened.display})`,
+  );
   assert(opened.text === "alpha/web", `repo + sub-directory, not the full path (got ${JSON.stringify(opened.text)})`);
   assert(opened.title.includes(CWD_A), `tooltip carries the full path (got ${JSON.stringify(opened.title)})`);
   assert(opened.title.includes("main"), "tooltip carries the branch name");
@@ -192,7 +263,7 @@ try {
 
   // 2) 收起左栏：同一颗仍在，位置不变
   const toggle = page.locator('.side-toggle[data-side="left"]');
-  assert(await toggle.count() === 1, "there is a left collapse toggle");
+  assert((await toggle.count()) === 1, "there is a left collapse toggle");
   await toggle.click();
   await until(async () => (await shown(page)).visible, 4000, "the path chip to appear");
   const closed = await shown(page);
@@ -207,7 +278,10 @@ try {
   log("boxes:", { chipBox, hintBox, rowBox });
   assert(hintBox.top >= rowBox.bottom - 1, "sanity: the hint row is under the input row");
   assert(composerBox.bottom - hintBox.bottom <= 26, "the status row is still the bottom-most thing in the composer");
-  assert(chipBox.left >= composerBox.left && chipBox.left < composerBox.left + 40, `path starts at the composer's left padding (${chipBox.left} vs ${composerBox.left})`);
+  assert(
+    chipBox.left >= composerBox.left && chipBox.left < composerBox.left + 40,
+    `path starts at the composer's left padding (${chipBox.left} vs ${composerBox.left})`,
+  );
   assert(chipBox.right <= paneBox.right, "the path does not overflow the chat pane");
   await page.screenshot({ path: `${OUT}/2-collapsed.png` });
 
@@ -215,21 +289,40 @@ try {
   await page.locator(".cwd-chip").click();
   await until(async () => (await page.locator(".branch-sheet").count()) >= 1, 5000, "branch workbench");
   const labels = await page.locator(".branch-sheet .branch-tools button").allInnerTexts();
-  log("branch header:", labels.map((s) => s.trim()).filter(Boolean).join(" · "));
-  assert(labels.some((s) => s.includes("复制分支名")), "the branch copy button is in the header");
-  assert(labels.some((s) => s.includes("复制路径")), "the path copy button is in the header");
+  log(
+    "branch header:",
+    labels
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(" · "),
+  );
+  assert(
+    labels.some((s) => s.includes("复制分支名")),
+    "the branch copy button is in the header",
+  );
+  assert(
+    labels.some((s) => s.includes("复制路径")),
+    "the path copy button is in the header",
+  );
   await page.locator('.branch-sheet [data-copy-path="1"]').click();
   await sleep(200);
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   log("clipboard:", clip);
-  assert(path.resolve(clip) === path.resolve(CWD_A), `the window copies the full cwd (clipboard=${JSON.stringify(clip)})`);
+  assert(
+    path.resolve(clip) === path.resolve(CWD_A),
+    `the window copies the full cwd (clipboard=${JSON.stringify(clip)})`,
+  );
   await page.screenshot({ path: `${OUT}/3-workbench.png` });
   await page.locator(".branch-sheet .branch-x").click();
   await until(async () => (await page.locator(".branch-sheet").count()) === 0, 4000, "workbench closes");
 
   // 4) 换到非仓库会话：`beta ›`，点开目录与仓库
   await toggle.click();
-  await until(async () => !(await page.evaluate(() => document.querySelector(".pane")?.hidden ?? true)), 4000, "the session list to reopen");
+  await until(
+    async () => !(await page.evaluate(() => document.querySelector(".pane")?.hidden ?? true)),
+    4000,
+    "the session list to reopen",
+  );
   await page.locator('.session-card[data-id="probe-b"]').click();
   await until(async () => (await page.locator(".chat-scroll .msg.user").count()) === 2, 8000, "session B transcript");
   await until(async () => (await page.locator(".cwd-chip").innerText()).includes("beta"), 5000, "chip for B");
@@ -244,7 +337,10 @@ try {
   await page.screenshot({ path: `${OUT}/4-session-b.png` });
   await page.locator(".cwd-chip").click();
   await until(async () => (await page.locator(".repos-sheet").count()) >= 1, 5000, "folder + repos window");
-  assert((await page.locator(".repos-sheet .repos-copy").count()) === 1, "the folder window keeps its copy-path button");
+  assert(
+    (await page.locator(".repos-sheet .repos-copy").count()) === 1,
+    "the folder window keeps its copy-path button",
+  );
   await page.screenshot({ path: `${OUT}/5-repos.png` });
   await page.locator(".repos-sheet .repos-x").click();
   await until(async () => (await page.locator(".repos-sheet").count()) === 0, 4000, "folder window closes");

@@ -476,7 +476,8 @@ export class ReposSheet {
     this.crumbEl.append(branch);
     if (info.dirty) this.crumbEl.append(el("span", "repos-crumb-dirty", tr("{p1} 个改动", { p1: info.dirty })));
     if (info.detached) this.crumbEl.append(el("span", "repos-crumb-tag", "detached"));
-    if (this.selected !== info.repo) this.crumbEl.append(el("span", "repos-crumb-sub", tr("选中：{p1}", { p1: nameOf(this.selected) })));
+    if (this.selected !== info.repo)
+      this.crumbEl.append(el("span", "repos-crumb-sub", tr("选中：{p1}", { p1: nameOf(this.selected) })));
   }
 
   /** 写操作之后：根目录的分支/dirty 与已展开层的仓库标记都要重新读一遍。 */
@@ -636,7 +637,12 @@ export class ReposSheet {
       const card = el("button", "repos-card") as HTMLButtonElement;
       card.type = "button";
       card.dataset.repo = info.repo;
-      card.classList.toggle("on", this.selected === info.repo || this.selected.startsWith(`${info.repo}/`) || this.selected.startsWith(`${info.repo}\\`));
+      card.classList.toggle(
+        "on",
+        this.selected === info.repo ||
+          this.selected.startsWith(`${info.repo}/`) ||
+          this.selected.startsWith(`${info.repo}\\`),
+      );
       const top = el("div", "repos-card-top");
       top.append(el("span", "repos-card-name", nameOf(info.repo) || info.repo));
       if (info.dirty) top.append(el("span", "repos-card-dot", ""), el("span", "repos-card-dirty", String(info.dirty)));

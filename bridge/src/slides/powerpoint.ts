@@ -44,7 +44,13 @@ function registryExe(): string | null {
     /* 没有这条键就是没装，或没权限 —— 交给固定路径。 */
   }
   const fixed = [
-    path.join(process.env["ProgramFiles"] ?? "C:\\Program Files", "Microsoft Office", "Root", "Office16", "POWERPNT.EXE"),
+    path.join(
+      process.env["ProgramFiles"] ?? "C:\\Program Files",
+      "Microsoft Office",
+      "Root",
+      "Office16",
+      "POWERPNT.EXE",
+    ),
     path.join(
       process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
       "Microsoft Office",
@@ -79,9 +85,7 @@ export function probePowerpoint(force = false): PowerpointProbe {
     return cached;
   }
   const exe =
-    process.env.PI_POWERPOINT && fs.existsSync(process.env.PI_POWERPOINT)
-      ? process.env.PI_POWERPOINT
-      : registryExe();
+    process.env.PI_POWERPOINT && fs.existsSync(process.env.PI_POWERPOINT) ? process.env.PI_POWERPOINT : registryExe();
   cached = { available: Boolean(exe) && classRegistered(), exe };
   return cached;
 }
@@ -210,7 +214,12 @@ export async function convertWithPowerpoint(abs: string, workDir: string): Promi
           reject(new PdfConvertError("slides_pdf_powerpoint", `PowerPoint 起不来：${said.slice(-300)}`));
           return;
         }
-        reject(new PdfConvertError("slides_pdf_failed", `PowerPoint 转换失败：${said.slice(-300) || (err as Error).message}`));
+        reject(
+          new PdfConvertError(
+            "slides_pdf_failed",
+            `PowerPoint 转换失败：${said.slice(-300) || (err as Error).message}`,
+          ),
+        );
       },
     );
   });

@@ -28,7 +28,16 @@ const ok = (cond, what) => {
   if (!cond) bad += 1;
 };
 
-const view = { hasCopilot: true, credits: 434.39, requests: 105, lastAt: null, estimated: true, otherCost: 0, account: null, reconcile: null };
+const view = {
+  hasCopilot: true,
+  credits: 434.39,
+  requests: 105,
+  lastAt: null,
+  estimated: true,
+  otherCost: 0,
+  account: null,
+  reconcile: null,
+};
 /**
  * 四种会话形状，`frame` 说会话帧自带的 `copilot` 是什么：
  * - `view` —— 修复后真 bridge 的形状（`snapshot()` 带缓存视图）
@@ -61,11 +70,27 @@ const SESSIONS = SPECS.map((s, i) => ({
   locked: false,
 }));
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const WORKSPACE = { groups: [], overrides: {}, keys: {} };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -101,7 +126,17 @@ server.on("upgrade", (req, socket, head) => {
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, frame: shape, followUp, ...state } = s;
-        const frame = { type: "session", sessionId: s.id, state, items: [], approvals: [], asks: [], policy: null, queue: { steering: [], followUp: [] }, plan: null };
+        const frame = {
+          type: "session",
+          sessionId: s.id,
+          state,
+          items: [],
+          approvals: [],
+          asks: [],
+          policy: null,
+          queue: { steering: [], followUp: [] },
+          plan: null,
+        };
         if (shape === "view") frame.copilot = view;
         else if (shape === "null") frame.copilot = null;
         ws.send(JSON.stringify(frame));
@@ -109,7 +144,17 @@ server.on("upgrade", (req, socket, head) => {
         if (followUp) ws.send(JSON.stringify({ type: "copilot", sessionId: s.id, ...view }));
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS.map(publicState), manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: WORKSPACE }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS.map(publicState),
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: WORKSPACE,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -150,7 +195,10 @@ await openSession("st-cop");
 await openExec();
 let b = await block();
 ok(b?.title === "Copilot 积分", `打开会话就有 Copilot 块（标题「${b?.title ?? "无"}」）`);
-ok(b?.cells.some((c) => c.label === "会话累计" && c.value === "434"), `会话累计 434.39 → 「${b?.cells.find((c) => c.label === "会话累计")?.value}」`);
+ok(
+  b?.cells.some((c) => c.label === "会话累计" && c.value === "434"),
+  `会话累计 434.39 → 「${b?.cells.find((c) => c.label === "会话累计")?.value}」`,
+);
 
 // 2) 切走再切回：这就是「几轮之后看不到了」那条路（只重发 session 帧）
 await openSession("st-plain");
@@ -160,7 +208,10 @@ await openSession("st-cop");
 await openExec();
 b = await block();
 ok(b !== null, "切回来（session 帧重发）之后块还在");
-ok(b?.cells.some((c) => c.label === "会话累计" && c.value === "434"), "切回来数字没丢");
+ok(
+  b?.cells.some((c) => c.label === "会话累计" && c.value === "434"),
+  "切回来数字没丢",
+);
 
 // 3) 重连：hello → subscribe，同一条路
 await page.reload({ waitUntil: "domcontentloaded" });
@@ -174,7 +225,10 @@ ok(b !== null && b.cells.some((c) => c.label === "会话累计" && c.value === "
 await openSession("st-old-live");
 await openExec();
 b = await block();
-ok(b !== null && b.cells.some((c) => c.label === "会话累计" && c.value === "434"), "旧 bridge 的 boot 形状（另有 copilot 帧）仍然画得出来");
+ok(
+  b !== null && b.cells.some((c) => c.label === "会话累计" && c.value === "434"),
+  "旧 bridge 的 boot 形状（另有 copilot 帧）仍然画得出来",
+);
 
 // 5) 旧 bridge 的重订阅形状（帧里没有 copilot，**也不跟**帧）—— 这正是修复前的发病路径。
 //    前端不能拿上一份去猜，块就该不画；旧桥得升级 bridge 才修得好。
@@ -182,7 +236,10 @@ await openSession("st-old-idle");
 await openExec();
 ok((await block()) === null, "（对照）旧 bridge 重订阅什么都不给时，块不画（不编数据）");
 
-await page.screenshot({ path: path.join(REPO, ".scratch/copilot-panel-resubscribe.png"), clip: { x: 640, y: 0, width: 640, height: 520 } });
+await page.screenshot({
+  path: path.join(REPO, ".scratch/copilot-panel-resubscribe.png"),
+  clip: { x: 640, y: 0, width: 640, height: 520 },
+});
 await browser.close();
 server.close();
 wss.close();

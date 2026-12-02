@@ -72,8 +72,7 @@ let configCache;
 /** 状态目录：`PI_WEB_STATE` → `%LOCALAPPDATA%/pi-web-client`（非 Windows 走 XDG 风格）。 */
 export function stateDir() {
   return path.resolve(
-    process.env.PI_WEB_STATE ||
-      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".local", "share"), APP),
+    process.env.PI_WEB_STATE || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), ".local", "share"), APP),
   );
 }
 
@@ -182,7 +181,13 @@ export function alive(pid) {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
     // comm 里可能有空格和括号，从最后一个 ")" 之后开始取。
-    if (stat.slice(stat.lastIndexOf(")") + 1).trim().startsWith("Z")) return false;
+    if (
+      stat
+        .slice(stat.lastIndexOf(")") + 1)
+        .trim()
+        .startsWith("Z")
+    )
+      return false;
   } catch {
     /* 没有 /proc：维持「还活着」 */
   }
@@ -192,9 +197,7 @@ export function alive(pid) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** 入口名的匹配式，模块加载时编一次：`ENTRY_NAMES` 是常量，没必要每次调用都重新编译。 */
-const ENTRY_RES = ENTRY_NAMES.map(
-  (name) => new RegExp(`[\\s"'][^\\s"']*${escapeRe(name)}(?=$|[\\s"'])`),
-);
+const ENTRY_RES = ENTRY_NAMES.map((name) => new RegExp(`[\\s"'][^\\s"']*${escapeRe(name)}(?=$|[\\s"'])`));
 
 /** 命令行里带着本项目桥的入口 = 这是「我自己」起的一份（哪份检出都算）。
  *
@@ -397,10 +400,7 @@ export async function probeOwner(port, host = DEFAULT_HOST) {
   // 三条线索依次看，`inspect` 只在「是自己人」时返回对象：认出别人（`other`）或问不到
   // （`unverified`）都返回 null，`??` 会接着问下一条 —— 所以 `/healthz` 报了别人的 pid 也
   // 挡不住 listen 上那份自己人。
-  const ours =
-    inspect(health?.pid, "healthz") ??
-    inspect(fromFile, "pidfile") ??
-    inspect(details?.listen, "listen");
+  const ours = inspect(health?.pid, "healthz") ?? inspect(fromFile, "pidfile") ?? inspect(details?.listen, "listen");
   if (!ours && !other && !unverified) {
     // 连 listen 的 pid 都没问到（没 lsof / 枚举失败），或者端口答了但读不懂：一样不确定。
     if (!details || details.listenUnknown) unverified = { pid: health?.pid ?? fromFile ?? 0, from: "listen" };
@@ -568,7 +568,10 @@ function describe(owner) {
   if (owner.from && owner.from !== "healthz") bits.push(`由 ${owner.from} 认出`);
   if (bits.length) lines.push(`  ${bits.join(" · ")}`);
   const cwd = workingDir(owner.pid);
-  if (owner.pid) lines.push(cwd ? `  工作目录 ${cwd}` : `  工作目录 看不见（Windows 上拿不到别的进程的工作目录，看命令行里的入口路径）`);
+  if (owner.pid)
+    lines.push(
+      cwd ? `  工作目录 ${cwd}` : `  工作目录 看不见（Windows 上拿不到别的进程的工作目录，看命令行里的入口路径）`,
+    );
   if (owner.cmd) lines.push(`  命令行 ${owner.cmd}`);
   if (Array.isArray(h.sessions)) {
     const running = h.sessions.filter((s) => s && s.turnActive).length;
@@ -704,7 +707,11 @@ export async function preflight(opts = {}) {
   if (force) {
     log(`按 --force / PI_START_FORCE=1 处理：不问了，直接停掉它再起这一份。`);
   } else if (!ask) {
-    log(stdin.isTTY ? `端口又被占了。这一次我不再问第二遍，也不替你决定：` : `端口被占，但这次不是交互终端，我不替你决定：`);
+    log(
+      stdin.isTTY
+        ? `端口又被占了。这一次我不再问第二遍，也不替你决定：`
+        : `端口被占，但这次不是交互终端，我不替你决定：`,
+    );
     log(`  自己停掉：npm run bridge:stop（或回它的终端 Ctrl-C）`);
     log(`  让我停：PI_START_FORCE=1 npm start（或直跑 node scripts/preflight.mjs --force）`);
     return EXIT_BLOCKED;

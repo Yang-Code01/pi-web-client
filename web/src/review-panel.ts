@@ -1,8 +1,40 @@
-import { type FixContext as ReviewFixContext, fixPrompt as reviewFixPrompt, fixPromptMany as reviewFixManyPrompt, type Mark as ReviewMark, modeLabel, type OcrStatus as ReviewOcr, type PullRequest as ReviewPr, renderReview, repoFromUrl as reviewRepoFromUrl, type ReviewActions, type ReviewFinding, type ReviewMode, type ReviewPanelInput, type ReviewProgress, type ReviewRun, type ReviewState, reviewView, runTarget } from "./review.ts";
+import {
+  type FixContext as ReviewFixContext,
+  fixPrompt as reviewFixPrompt,
+  fixPromptMany as reviewFixManyPrompt,
+  type Mark as ReviewMark,
+  modeLabel,
+  type OcrStatus as ReviewOcr,
+  type PullRequest as ReviewPr,
+  renderReview,
+  repoFromUrl as reviewRepoFromUrl,
+  type ReviewActions,
+  type ReviewFinding,
+  type ReviewMode,
+  type ReviewPanelInput,
+  type ReviewProgress,
+  type ReviewRun,
+  type ReviewState,
+  reviewView,
+  runTarget,
+} from "./review.ts";
 import { ReviewSheet } from "./review-sheet.ts";
 import { type PrInfo, PrSheet } from "./pr-sheet.ts";
 import { api, githubApi } from "./api.ts";
-import { type AutoConventionsView, type AutoModelRef, AutoRoundSheet, type AutoRoundView, AutoSettingsSheet, type AutoSettingsValues, type AutoStateView, CONV_EMPTY, convClean, convFromJson, convStoreKey, mergeTwinFindings } from "./reviewauto.ts";
+import {
+  type AutoConventionsView,
+  type AutoModelRef,
+  AutoRoundSheet,
+  type AutoRoundView,
+  AutoSettingsSheet,
+  type AutoSettingsValues,
+  type AutoStateView,
+  CONV_EMPTY,
+  convClean,
+  convFromJson,
+  convStoreKey,
+  mergeTwinFindings,
+} from "./reviewauto.ts";
 import { RepoPicker } from "./repopicker.ts";
 import { refreshGithubCards } from "./github-cards.ts";
 import { errText, getLang, tr } from "./i18n/index.ts";
@@ -37,7 +69,7 @@ export interface ReviewHost {
   send(msg: unknown): void;
   branchSheet: BranchSheet | null;
   closeModal: () => void;
-  readonly collapsed: { sessions: boolean; queue: boolean; };
+  readonly collapsed: { sessions: boolean; queue: boolean };
   readonly currentId: string | null;
   readonly els: Record<string, HTMLElement>;
   flashToast: (text: string, bad: boolean, ms: number, token?: string, onUndo?: () => void) => void;
@@ -512,20 +544,23 @@ export class ReviewPanel {
     const repo = this.reviewRepo || this.reviewPin || dir;
     if (this.reviewRefsFor === repo) return;
     this.reviewRefsFor = repo;
-    void api.gitRefs(repo).then((refs) => {
-      // 换仓库 / 换会话之后回来的旧响应不能再写：它会把新仓库的分支名册盖成上一个仓库的。
-      if (this.reviewRefsFor !== repo) return;
-      const all = refs.groups.flatMap((g) => g.refs.map((r) => r.name)).filter(Boolean);
-      this.reviewRefs = all.slice(0, 60);
-      if (!this.reviewBase || this.reviewBase === "main") {
-        const base = (refs.defaultBase || "").trim();
-        if (base) this.reviewBase = base;
-      }
-      if (this.host.queueTab === "review") this.host.renderQueue();
-    }).catch(() => {
-      // 没拉到就当没问过：换仓库 / 换会话时还要能重试。
-      if (this.reviewRefsFor === repo) this.reviewRefsFor = "";
-    });
+    void api
+      .gitRefs(repo)
+      .then((refs) => {
+        // 换仓库 / 换会话之后回来的旧响应不能再写：它会把新仓库的分支名册盖成上一个仓库的。
+        if (this.reviewRefsFor !== repo) return;
+        const all = refs.groups.flatMap((g) => g.refs.map((r) => r.name)).filter(Boolean);
+        this.reviewRefs = all.slice(0, 60);
+        if (!this.reviewBase || this.reviewBase === "main") {
+          const base = (refs.defaultBase || "").trim();
+          if (base) this.reviewBase = base;
+        }
+        if (this.host.queueTab === "review") this.host.renderQueue();
+      })
+      .catch(() => {
+        // 没拉到就当没问过：换仓库 / 换会话时还要能重试。
+        if (this.reviewRefsFor === repo) this.reviewRefsFor = "";
+      });
   }
 
   /** 「选一个仓库」：从会话目录往下挑（也可以直接交一个路径），选中的那个钉在桥上。 */
@@ -704,7 +739,11 @@ export class ReviewPanel {
           7000,
         );
       } else if (run.status === "failed") {
-        this.host.flashToast(tr("评审失败：{p1}，{p2}", { p1: target, p2: run.error || run.errorCode || "" }), true, 9000);
+        this.host.flashToast(
+          tr("评审失败：{p1}，{p2}", { p1: target, p2: run.error || run.errorCode || "" }),
+          true,
+          9000,
+        );
       } else if (run.status === "stopped") {
         this.host.flashToast(tr("评审已停止：{p1}，已收到的意见还在", { p1: target }), false, 5000);
       }
@@ -999,7 +1038,8 @@ export class ReviewPanel {
       onRun: () => this.startReview(),
       onStopRun: (runId: string) =>
         this.host.send({ type: "review.cancel", dir: this.reviewDir(), sessionId: this.host.currentId, runId }),
-      onMark: (key, mark: ReviewMark | "") => this.host.send({ type: "review.mark", dir: this.reviewDir(), sessionId: this.host.currentId, key, mark }),
+      onMark: (key, mark: ReviewMark | "") =>
+        this.host.send({ type: "review.mark", dir: this.reviewDir(), sessionId: this.host.currentId, key, mark }),
       onOpen: (path, line) => this.openReviewFinding(path, line),
       onFix: (f: ReviewFinding) => {
         this.reviewHandoff(reviewFixPrompt(f, this.reviewFixContext()));
@@ -1303,7 +1343,8 @@ export class ReviewPanel {
       const clean = convClean(conv);
       const key = convStoreKey(dir);
       // 全默认就不写：省得每个点过一次的仓库都留一行空的。
-      const isDefault = clean.check === "" && clean.remote === "" && clean.worktree === "" && clean.mergeMethod === "merge";
+      const isDefault =
+        clean.check === "" && clean.remote === "" && clean.worktree === "" && clean.mergeMethod === "merge";
       if (isDefault) window.localStorage.removeItem(key);
       else window.localStorage.setItem(key, JSON.stringify(clean));
     } catch {
@@ -1325,7 +1366,7 @@ export class ReviewPanel {
   private autoRoundRun(round: AutoRoundView | null): ReviewRun | null {
     if (!round) return null;
     const runs = this.reviewState?.runs ?? [];
-    const one = (id: string): ReviewRun | null => (id ? runs.find((r) => r.id === id) ?? null : null);
+    const one = (id: string): ReviewRun | null => (id ? (runs.find((r) => r.id === id) ?? null) : null);
     const main = one(round.runId);
     const twin = one(round.twin?.runId ?? "");
     if (!main || !twin) return main ?? twin;
@@ -1340,7 +1381,7 @@ export class ReviewPanel {
     if (!state) return;
     // 按**存在的那几个号**夹：以前拿 `rounds.length` 当上界，轮号一旦不连续就会切到不存在的轮。
     const nos = this.autoRoundNos();
-    this.autoRoundNo = nos.length ? nos.find((x) => x >= n) ?? nos[nos.length - 1] : n;
+    this.autoRoundNo = nos.length ? (nos.find((x) => x >= n) ?? nos[nos.length - 1]) : n;
     const round = state.rounds.find((r) => r.n === this.autoRoundNo) ?? null;
     const run = this.autoRoundRun(round);
     if (!this.autoRoundSheet) {
@@ -1522,8 +1563,13 @@ export class ReviewPanel {
     const sheet = new BranchSheet({
       dir,
       branch: this.host.git?.branch ?? "",
-      refreshChip: () => { void this.host.refreshGit(true); },
-      handoff: { prefill: (text, name) => this.host.prefill(text, name), newSessionWith: (text, name) => this.host.newSessionWith(text, name) },
+      refreshChip: () => {
+        void this.host.refreshGit(true);
+      },
+      handoff: {
+        prefill: (text, name) => this.host.prefill(text, name),
+        newSessionWith: (text, name) => this.host.newSessionWith(text, name),
+      },
     });
     sheet.onClose = () => {
       if (this.host.branchSheet === sheet) this.host.branchSheet = null;
@@ -1553,7 +1599,13 @@ export class ReviewPanel {
         }
         // 桥每次状态迁移都会广播 review.auto；必须用 updateId 认出「这是 update 的回执」，
         // 否则跑着的任意一轮推进都会被当成保存成功。
-        if (ack && ack.id === updateId && ack.sessionId === sessionId && sessionId === this.host.currentId && !msg.error) {
+        if (
+          ack &&
+          ack.id === updateId &&
+          ack.sessionId === sessionId &&
+          sessionId === this.host.currentId &&
+          !msg.error
+        ) {
           this.clearAutoUpdate();
           this.host.flashToast(tr("已更新后续轮次"), false, 4000);
         }
@@ -1666,7 +1718,11 @@ export class ReviewPanel {
         // 同上：上一个会话迟到的 PR 信息不能画到这一个的 dialog 里。
         if (String(msg.sessionId ?? "") !== (this.host.currentId ?? "")) break;
         const number = Number(msg.pr) || 0;
-        this.reviewPrInfo = { number, info: (msg.info ?? null) as PrInfo | null, error: msg.ok ? "" : errText(msg) || String(msg.error ?? "") };
+        this.reviewPrInfo = {
+          number,
+          info: (msg.info ?? null) as PrInfo | null,
+          error: msg.ok ? "" : errText(msg) || String(msg.error ?? ""),
+        };
         this.reviewPrSheet?.set(number, this.reviewPrInfo.info, this.reviewPrInfo.error);
         break;
       }

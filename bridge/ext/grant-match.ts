@@ -130,8 +130,7 @@ export function currentBranch(cwd: string): string {
 }
 
 /** 去掉一层包围的引号（提示词里的分支名是 `shq()` 单引号包裹的：`'feat/x'`）。 */
-const unq = (s: string) =>
-  s.length >= 2 && (s[0] === "'" || s[0] === '"') && s.at(-1) === s[0] ? s.slice(1, -1) : s;
+const unq = (s: string) => (s.length >= 2 && (s[0] === "'" || s[0] === '"') && s.at(-1) === s[0] ? s.slice(1, -1) : s);
 
 /** `git push` / `git push origin` / `git push -u origin feat/x` / `git push origin HEAD:feat/x` */
 function pushTargets(cmd: string): { ok: boolean; branches: string[] } {
@@ -171,7 +170,17 @@ function pushTargets(cmd: string): { ok: boolean; branches: string[] } {
 const UNKNOWN_REPO = "\u0000?";
 
 /** 会吃掉后一个 token 的选项：它们的值不是 PR 号，也不是仓库。 */
-const VALUE_FLAGS = new Set(["-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", "--subject", "--match-head-commit"]);
+const VALUE_FLAGS = new Set([
+  "-R",
+  "--repo",
+  "-b",
+  "--body",
+  "-F",
+  "--body-file",
+  "-t",
+  "--subject",
+  "--match-head-commit",
+]);
 
 /**
  * `gh -R` 认的几种仓库写法归一成 `owner/name`：`https://github.com/o/r`、`o/r.git` 都是 gh 接受的，

@@ -42,12 +42,43 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const base = (id, name, cwd, extra = {}) => ({ id, name, cwd, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", ...extra });
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const base = (id, name, cwd, extra = {}) => ({
+  id,
+  name,
+  cwd,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  ...extra,
+});
 const A = base("probe-a", "一置顶着的会话", REPO);
 const NEW = base("probe-new", "", path.join(REPO, "sub"), { preview: "刚建的" });
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let manage = { pin: [A.id], order: [A.id], archived: [] };
 const creates = [];
@@ -63,12 +94,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -87,7 +122,8 @@ server.on("upgrade", (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
 });
-const hello = (ws, sessions) => ws.send(JSON.stringify({ type: "hello", me: ME, sessions, manage, trash: [], tunnel: TUNNEL }));
+const hello = (ws, sessions) =>
+  ws.send(JSON.stringify({ type: "hello", me: ME, sessions, manage, trash: [], tunnel: TUNNEL }));
 wss.on("connection", (ws) => {
   sock = ws;
   ws.on("close", () => {
@@ -102,13 +138,33 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const state = msg.sessionId === A.id ? A : NEW;
-      ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: state.id,
+          state,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       return;
     }
     // D327: like the real bridge, every create pins the new session at the end, whatever the entry.
     if (msg.type === "create") {
       creates.push(msg);
-      ws.send(JSON.stringify({ type: "session", sessionId: NEW.id, state: NEW, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: NEW.id,
+          state: NEW,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
       ws.send(JSON.stringify({ type: "session.state", session: NEW }));
       manage = { ...manage, pin: [...manage.pin.filter((id) => id !== NEW.id), NEW.id] };
       ws.send(JSON.stringify({ type: "manage", manage }));
@@ -131,14 +187,16 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
 
   // 0) The ordinary 开新会话 button: the page sends a plain create (D327: pinning is the bridge's job).
   // The sheet starts in defaultCwd() (open session → pi.lastCwd); there is no typed path field any more.
   await page.evaluate((p) => localStorage.setItem("pi.lastCwd", p), REPO);
-  await page.locator(".new-session [data-act=\"new\"]").click();
+  await page.locator('.new-session [data-act="new"]').click();
   await until(async () => page.locator(".sheet.new-sheet").isVisible(), 5000, "new-session sheet");
   await sleep(700);
   await page.locator(".sheet.new-sheet .sheet-foot .btn.primary").click();
@@ -189,7 +247,10 @@ try {
   const second = creates[1];
   log("strip create:", JSON.stringify({ cwd: second.cwd, pin: second.pin }));
   assert(!("pin" in second), `the strip's ＋ sends a plain create too (got ${JSON.stringify(second)})`);
-  assert(Boolean(second.cwd) && where.includes(second.cwd), `the cwd is the one the sheet showed (got ${JSON.stringify(second.cwd)} vs ${JSON.stringify(where)})`);
+  assert(
+    Boolean(second.cwd) && where.includes(second.cwd),
+    `the cwd is the one the sheet showed (got ${JSON.stringify(second.cwd)} vs ${JSON.stringify(where)})`,
+  );
 
   // 5) The bridge echoes the arrangement → the new session sits at the end of the strip, next to ＋.
   await until(async () => (await page.locator(".pin-strip .pin-open").count()) === 1, 5000, "the new chip arrives");

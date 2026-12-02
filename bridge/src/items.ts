@@ -99,7 +99,9 @@ export type Item = UserItem | AssistantItem | ToolItem | SkillItem | NoticeItem 
 
 /** 一行化：卡片正文只占一行，换行与缩进会把高度撑开。 */
 export function oneLine(text: string, max = 120): string {
-  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const flat = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
@@ -178,7 +180,14 @@ export function customMessageItem(id: string, ts: string | undefined, raw: any):
   if (!raw || raw.display === false) return null;
   const text = contentText(raw.content).trim();
   if (!text) return null;
-  return { id, ts, kind: "summary", variant: "custom", title: `扩展消息 · ${String(raw.customType ?? "custom")}`, text: text.slice(0, BASH_KEEP) };
+  return {
+    id,
+    ts,
+    kind: "summary",
+    variant: "custom",
+    title: `扩展消息 · ${String(raw.customType ?? "custom")}`,
+    text: text.slice(0, BASH_KEEP),
+  };
 }
 
 /** Output kept for a `!cmd` card (its tail: the end of a long output is what tells you how it went). */
@@ -245,15 +254,32 @@ export function entriesToItems(entries: SessionEntry[], todoSnapshots?: Map<stri
 
   for (const entry of currentBranch(entries)) {
     if (entry.type === "compaction") {
-      const before = typeof entry.tokensBefore === "number" ? `（压缩前约 ${Math.round(entry.tokensBefore / 1000)}K token）` : "";
+      const before =
+        typeof entry.tokensBefore === "number" ? `（压缩前约 ${Math.round(entry.tokensBefore / 1000)}K token）` : "";
       const summary = typeof entry.summary === "string" ? entry.summary : "";
-      if (summary.trim()) items.push({ id: entry.id, ts: entry.timestamp, kind: "summary", variant: "compaction", title: `上下文已压缩${before}`, text: summary });
+      if (summary.trim())
+        items.push({
+          id: entry.id,
+          ts: entry.timestamp,
+          kind: "summary",
+          variant: "compaction",
+          title: `上下文已压缩${before}`,
+          text: summary,
+        });
       else items.push({ id: entry.id, kind: "notice", text: `上下文已压缩${before}`, level: "info" });
       continue;
     }
     if (entry.type === "branch_summary") {
       const summary = typeof entry.summary === "string" ? entry.summary : "";
-      if (summary.trim()) items.push({ id: entry.id, ts: entry.timestamp, kind: "summary", variant: "branch", title: "另一条分支的摘要（/tree 切换分支时生成）", text: summary });
+      if (summary.trim())
+        items.push({
+          id: entry.id,
+          ts: entry.timestamp,
+          kind: "summary",
+          variant: "branch",
+          title: "另一条分支的摘要（/tree 切换分支时生成）",
+          text: summary,
+        });
       continue;
     }
     if (entry.type === "custom_message") {
@@ -298,7 +324,16 @@ export function entriesToItems(entries: SessionEntry[], todoSnapshots?: Map<stri
       }
       if (text.trim() || thinking.trim() || calls.length === 0) {
         const errorMessage = typeof msg.errorMessage === "string" && msg.errorMessage ? msg.errorMessage : undefined;
-        items.push({ id: entry.id, ts: entry.timestamp, kind: "assistant", text, thinking, model: msg.model, stopReason: msg.stopReason, ...(errorMessage ? { errorMessage } : {}) });
+        items.push({
+          id: entry.id,
+          ts: entry.timestamp,
+          kind: "assistant",
+          text,
+          thinking,
+          model: msg.model,
+          stopReason: msg.stopReason,
+          ...(errorMessage ? { errorMessage } : {}),
+        });
       }
       for (const call of calls) {
         const item: ToolItem = {
@@ -334,7 +369,8 @@ export function entriesToItems(entries: SessionEntry[], todoSnapshots?: Map<stri
       const target = toolIndex.get(String(msg.toolCallId ?? ""));
       if (target) {
         target.result = contentText(msg.content).slice(0, 20000);
-        if (target.name === "todo" && todoSnapshots?.has(target.toolCallId)) target.plan = todoSnapshots.get(target.toolCallId) ?? null;
+        if (target.name === "todo" && todoSnapshots?.has(target.toolCallId))
+          target.plan = todoSnapshots.get(target.toolCallId) ?? null;
         target.isError = Boolean(msg.isError);
         target.status = msg.isError ? "error" : "ok";
         // 耗时写在 toolResult 上。历史回放时曾经漏掉它，结果整栏耗时（以及浏览器面板的

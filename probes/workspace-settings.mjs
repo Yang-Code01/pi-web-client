@@ -70,9 +70,26 @@ const workspace = () => ({ ...WS, groups: WS.groups.map((g) => ({ ...g })), orde
 const CALLS = [];
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -107,7 +124,17 @@ server.on("upgrade", (req, socket, head) => {
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage") {
         CALLS.push(msg);
@@ -123,7 +150,17 @@ server.on("upgrade", (req, socket, head) => {
         }
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace() }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -193,12 +230,18 @@ ok(s.label === "最多显示", `步进器标签是「最多显示」（${s.label
 ok(s.n === "6", `步进器初值来自桥端快照（${s.n}）`);
 ok(!s.downOff && !s.upOff, "在 6 的两边都能点：两颗都没置灰");
 ok(s.hint === "横条最多放 6 个，装不下的收进 ＋N", `旁注写清最多放几个、装不下的去哪（${s.hint}）`);
-ok(s.fixedRows === 0 && !s.sheetText.includes("固定组") && !s.sheetText.includes("固定名额"), "设置里不再有「固定组」勾选块 / 旧文案");
+ok(
+  s.fixedRows === 0 && !s.sheetText.includes("固定组") && !s.sheetText.includes("固定名额"),
+  "设置里不再有「固定组」勾选块 / 旧文案",
+);
 ok(JSON.stringify(s.tabs) === JSON.stringify(IDS.slice(0, 6)), `标签行按 order 画前 6 颗（${s.tabs.join(" / ")}）`);
 ok(!s.moreHidden && s.moreText === "＋3", `装不下的 3 个收进 ＋N（${s.moreText}）`);
 ok(JSON.stringify(s.leftOrder) === JSON.stringify(IDS), "左栏组序与 order 一致（九颗都在）");
 fs.mkdirSync(path.join(REPO, ".scratch"), { recursive: true });
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-open.png`), clip: { x: 0, y: 0, width: 1000, height: 900 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-open.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 900 },
+});
 
 // 2) 减到 1：即时发 ws.tabs { max: 1 }（不带 pinned），标签行立刻只剩 1 颗，减号置灰
 await stepMax("down", 5);
@@ -210,7 +253,10 @@ ok(s.tabs.length === 1 && s.moreText === "＋8", `标签行立刻只剩 1 颗、
 ok(s.hint === "横条最多放 1 个，装不下的收进 ＋N", `旁注跟着变成 1（${s.hint}）`);
 // 点在边界上那颗灰按钮：不发请求（点得动却没反应比灰着更让人怀疑）。
 const sentAtEdge = tabsSent();
-await page.locator('.ws-max-btn[data-act="ws-max-down"]').click({ force: true }).catch(() => {});
+await page
+  .locator('.ws-max-btn[data-act="ws-max-down"]')
+  .click({ force: true })
+  .catch(() => {});
 await sleep(250);
 ok(tabsSent() === sentAtEdge, "点置灰的减号：没有再发 ws.tabs");
 
@@ -227,7 +273,10 @@ await stepMax("down", 4);
 s = await paneState();
 last = lastTabs();
 ok(last?.max === 8 && s.n === "8", `名额落到 8（max = ${last?.max} / 显示 ${s.n}）`);
-ok(JSON.stringify(s.tabs) === JSON.stringify(IDS.slice(0, 8)) && s.moreText === "＋1", `标签行画前 8 颗、＋N 报 1（${s.tabs.length} / ${s.moreText}）`);
+ok(
+  JSON.stringify(s.tabs) === JSON.stringify(IDS.slice(0, 8)) && s.moreText === "＋1",
+  `标签行画前 8 颗、＋N 报 1（${s.tabs.length} / ${s.moreText}）`,
+);
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector(".session-card", { timeout: 15000 });
 await sleep(700);
@@ -238,7 +287,7 @@ ok(JSON.stringify(s.tabs) === JSON.stringify(IDS.slice(0, 8)), `刷新后标签�
 ok(s.hint === "横条最多放 8 个，装不下的收进 ＋N", `刷新后旁注仍是 8（${s.hint}）`);
 
 // 5) 名额 8 已满时切到圈外的组：前 7 颗 + 当前组，总数仍是 8（替位，不涨颗数）
-await page.locator(".display-sheet .btn:has-text(\"关闭\")").click();
+await page.locator('.display-sheet .btn:has-text("关闭")').click();
 await sleep(250);
 await page.locator(".ws-tabs-more").click();
 await sleep(200);
@@ -246,7 +295,10 @@ await page.locator(".ws-tabs-menu .pm-item").last().click();
 await sleep(600);
 s = await paneState();
 const expect = [...IDS.slice(0, 7), IDS[8]];
-ok(JSON.stringify(s.tabs) === JSON.stringify(expect), `切到圈外的组：前 7 颗 + 当前组、总数仍是 8（${s.tabs.join(" / ")}）`);
+ok(
+  JSON.stringify(s.tabs) === JSON.stringify(expect),
+  `切到圈外的组：前 7 颗 + 当前组、总数仍是 8（${s.tabs.join(" / ")}）`,
+);
 ok(!s.moreHidden && s.moreText === "＋1", `被替下的那颗进了 ＋N、计数不变（${s.moreText}）`);
 
 await page.close();

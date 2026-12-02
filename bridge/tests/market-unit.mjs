@@ -24,22 +24,40 @@ test("pageRefused: a page the registry will not hand over vs. one worth retrying
 });
 
 test("readStarsBatch: only what the answer states counts as known", () => {
-  const full = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 12 }, r1: { stargazerCount: 0 } } }), ["https://github.com/a/one", "https://github.com/a/two"]);
+  const full = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 12 }, r1: { stargazerCount: 0 } } }), [
+    "https://github.com/a/one",
+    "https://github.com/a/two",
+  ]);
   assert.equal(full.complete, true);
-  assert.deepEqual([...full.stars], [["https://github.com/a/one", 12], ["https://github.com/a/two", 0]]);
+  assert.deepEqual(
+    [...full.stars],
+    [
+      ["https://github.com/a/one", 12],
+      ["https://github.com/a/two", 0],
+    ],
+  );
 
   // A repo that is gone / renamed / private comes back as a null node: unknown, not zero.
-  const gone = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 7 }, r1: null } }), ["https://github.com/a/one", "https://github.com/a/two"]);
+  const gone = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 7 }, r1: null } }), [
+    "https://github.com/a/one",
+    "https://github.com/a/two",
+  ]);
   assert.equal(gone.complete, false);
   assert.deepEqual([...gone.stars], [["https://github.com/a/one", 7]]);
 
   // Rate limits and bad nodes ride on a 200 as `errors`; the numbers that did arrive still count.
-  const partial = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 3 } }, errors: [{ message: "Could not resolve to a Repository" }] }), ["https://github.com/a/one", "https://github.com/a/two"]);
+  const partial = readStarsBatch(
+    JSON.stringify({ data: { r0: { stargazerCount: 3 } }, errors: [{ message: "Could not resolve to a Repository" }] }),
+    ["https://github.com/a/one", "https://github.com/a/two"],
+  );
   assert.equal(partial.complete, false);
   assert.deepEqual([...partial.stars], [["https://github.com/a/one", 3]]);
 
   // A slot that is not a GitHub repo asks nothing, so it cannot make the batch incomplete.
-  const skipped = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 5 } } }), ["https://github.com/a/one", null]);
+  const skipped = readStarsBatch(JSON.stringify({ data: { r0: { stargazerCount: 5 } } }), [
+    "https://github.com/a/one",
+    null,
+  ]);
   assert.equal(skipped.complete, true);
   assert.deepEqual([...skipped.stars], [["https://github.com/a/one", 5]]);
 
@@ -73,7 +91,9 @@ test("walkToResume: a checkpoint is only trusted while it still describes this r
 /** One registry page: names → entries, plus the cursor for the page after it. */
 function page(names, next) {
   return {
-    servers: names.map((name) => ({ server: { name, version: "1.0.0", remotes: [{ url: `https://${name}.example/mcp`, type: "streamable-http" }] } })),
+    servers: names.map((name) => ({
+      server: { name, version: "1.0.0", remotes: [{ url: `https://${name}.example/mcp`, type: "streamable-http" }] },
+    })),
     ...(next ? { metadata: { nextCursor: next } } : {}),
   };
 }
@@ -158,7 +178,16 @@ test("walkIndex: a resumed page merges into what the checkpoint already had", as
 });
 
 test("needsLooseRecall: only when nothing matched by name", () => {
-  const pkg = (name, description = "") => ({ name, title: name, description, version: "1.0.0", monthly: 1, published: 0, keywords: [], blocked: false });
+  const pkg = (name, description = "") => ({
+    name,
+    title: name,
+    description,
+    version: "1.0.0",
+    monthly: 1,
+    published: 0,
+    keywords: [],
+    blocked: false,
+  });
   const hot = pkg("some-popular-thing", "a search helper for chinese text");
   const cold = pkg("@scope/正字-search", "");
   // 名字里已经命中 → 不再发第二次请求

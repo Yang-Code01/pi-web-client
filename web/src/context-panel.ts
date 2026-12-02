@@ -164,11 +164,18 @@ function donut(rows: Array<{ tokens: number; cls: string }>, top: string, sub: s
   return wrap;
 }
 
-function legendRow(rows: Array<{ id: string; label: string; cls: string; tokens: number; pct: number }>): HTMLDivElement {
+function legendRow(
+  rows: Array<{ id: string; label: string; cls: string; tokens: number; pct: number }>,
+): HTMLDivElement {
   const list = div("cx-legend");
   for (const r of rows) {
     const row = div("cx-legend-row");
-    const main = div("cx-legend-main", dot(r.cls), span("cx-legend-label", r.label), span("cx-legend-pct", ctxPct(r.pct)));
+    const main = div(
+      "cx-legend-main",
+      dot(r.cls),
+      span("cx-legend-label", r.label),
+      span("cx-legend-pct", ctxPct(r.pct)),
+    );
     const sub = span("cx-legend-sub", `≈${ctxFmt(r.tokens)}`);
     row.append(main, sub);
     list.append(row);
@@ -179,7 +186,7 @@ function legendRow(rows: Array<{ id: string; label: string; cls: string; tokens:
 function card(title: string, glyph: string, ...kids: Kids): HTMLElement {
   const box = el("section", "cx-card");
   const head = div("cx-card-head", span("cx-card-title", icon("cx-ico-card", glyph), title));
-  box.append(head, ...(kids.filter((kid): kid is Node | string => kid != null && kid !== false)));
+  box.append(head, ...kids.filter((kid): kid is Node | string => kid != null && kid !== false));
   return box;
 }
 
@@ -329,8 +336,10 @@ export class ContextPanel {
     const scroller = this.host.closest<HTMLElement>(".settings-body");
     const top = scroller?.scrollTop ?? 0;
     const active = document.activeElement;
-    const focusKey = active instanceof HTMLInputElement && this.host.contains(active) ? active.dataset.cxKey ?? null : null;
-    const focusPlaceholder = active instanceof HTMLInputElement && this.host.contains(active) ? active.placeholder : null;
+    const focusKey =
+      active instanceof HTMLInputElement && this.host.contains(active) ? (active.dataset.cxKey ?? null) : null;
+    const focusPlaceholder =
+      active instanceof HTMLInputElement && this.host.contains(active) ? active.placeholder : null;
     const focusCaret = focusPlaceholder || focusKey ? (active as HTMLInputElement).selectionStart : null;
     this.host.replaceChildren();
     if (!data) return;
@@ -342,7 +351,8 @@ export class ContextPanel {
     if (!reqs.length) {
       // 还没有 request，但扩展可能已经记了注入 / 文件 / 命令；别把这些数据藏起来。
       const root = div("cx-root", empty(tr("还没有组成数据：发一条消息，下一轮就有（估算，供参考）")));
-      if (data.lines.length) root.append(this.eventsCard(data.lines), this.filesCard(data.lines), this.commandsCard(data.lines));
+      if (data.lines.length)
+        root.append(this.eventsCard(data.lines), this.filesCard(data.lines), this.commandsCard(data.lines));
       this.host.append(root);
       return;
     }
@@ -364,7 +374,9 @@ export class ContextPanel {
     if (focusKey || focusPlaceholder) {
       const next =
         (focusKey ? this.host.querySelector<HTMLInputElement>(`input[data-cx-key="${focusKey}"]`) : null) ??
-        [...this.host.querySelectorAll<HTMLInputElement>("input.cx-search")].find((i) => i.placeholder === focusPlaceholder);
+        [...this.host.querySelectorAll<HTMLInputElement>("input.cx-search")].find(
+          (i) => i.placeholder === focusPlaceholder,
+        );
       if (next) {
         next.focus();
         if (focusCaret != null) next.setSelectionRange(focusCaret, focusCaret);
@@ -398,26 +410,44 @@ export class ContextPanel {
 
     const tools = summary.toolRows;
     const toolRow = div("cx-ledger");
-    toolRow.append(span("cx-ledger-label", tr("工具调用")), el("b", "cx-ledger-total", String(tools.reduce((s, t) => s + t.runs, 0))));
+    toolRow.append(
+      span("cx-ledger-label", tr("工具调用")),
+      el("b", "cx-ledger-total", String(tools.reduce((s, t) => s + t.runs, 0))),
+    );
     const topTools = tools.slice(0, 5);
     for (const t of topTools) toolRow.append(chip(t.tool, t.runs, "cx-chip cx-chip-tool"));
-    if (tools.length > topTools.length) toolRow.append(chip(tr("其他 +{p1}", { p1: String(tools.length - topTools.length) }), null, "cx-chip cx-chip-dim"));
+    if (tools.length > topTools.length)
+      toolRow.append(
+        chip(tr("其他 +{p1}", { p1: String(tools.length - topTools.length) }), null, "cx-chip cx-chip-dim"),
+      );
     box.append(toolRow);
 
     const cmds = summary.commandRows;
     const cmdRow = div("cx-ledger");
-    cmdRow.append(span("cx-ledger-label", tr("命令执行")), el("b", "cx-ledger-total", String(cmds.reduce((s, c) => s + c.runs, 0))));
+    cmdRow.append(
+      span("cx-ledger-label", tr("命令执行")),
+      el("b", "cx-ledger-total", String(cmds.reduce((s, c) => s + c.runs, 0))),
+    );
     const topCmds = cmds.slice(0, 5);
     for (const c of topCmds) cmdRow.append(chip(c.program, c.runs, "cx-chip cx-chip-cmd"));
-    if (cmds.length > topCmds.length) cmdRow.append(chip(tr("其他 +{p1}", { p1: String(cmds.length - topCmds.length) }), null, "cx-chip cx-chip-dim"));
+    if (cmds.length > topCmds.length)
+      cmdRow.append(chip(tr("其他 +{p1}", { p1: String(cmds.length - topCmds.length) }), null, "cx-chip cx-chip-dim"));
     box.append(cmdRow);
 
     const userRow = div("cx-ledger");
     userRow.append(
       span("cx-ledger-label", tr("输入输出")),
       chip(tr("用户"), summary.users, "cx-chip cx-chip-user"),
-      chip(tr("读取"), summary.fileRows.reduce((s, f) => s + f.reads, 0), "cx-chip cx-chip-file"),
-      chip(tr("写入"), summary.fileRows.reduce((s, f) => s + f.writes, 0), "cx-chip cx-chip-file cx-chip-dim"),
+      chip(
+        tr("读取"),
+        summary.fileRows.reduce((s, f) => s + f.reads, 0),
+        "cx-chip cx-chip-file",
+      ),
+      chip(
+        tr("写入"),
+        summary.fileRows.reduce((s, f) => s + f.writes, 0),
+        "cx-chip cx-chip-file cx-chip-dim",
+      ),
     );
     box.append(userRow);
     return box;
@@ -430,7 +460,11 @@ export class ContextPanel {
 
   // ---------------------------------------------------------------- meter
 
-  private meterCard(data: ContextPanelData, kpis: ReturnType<typeof ctxKpis>, token: ReturnType<typeof ctxTokenStats>): HTMLElement {
+  private meterCard(
+    data: ContextPanelData,
+    kpis: ReturnType<typeof ctxKpis>,
+    token: ReturnType<typeof ctxTokenStats>,
+  ): HTMLElement {
     const box = card(tr("会话计量"), "◔");
     const total = token.actual || data.tokens?.total || kpis.current;
     const cost = data.cost == null ? "–" : `$${data.cost.toFixed(4)}`;
@@ -446,14 +480,24 @@ export class ContextPanel {
     );
     box.append(grid);
     if (data.contextWindow) {
-      box.append(div("cx-meter-line", tr("窗口 {p1}", { p1: ctxFmt(data.contextWindow) }), span("cx-meter-pct", ctxPct((kpis.current / data.contextWindow) * 100))));
+      box.append(
+        div(
+          "cx-meter-line",
+          tr("窗口 {p1}", { p1: ctxFmt(data.contextWindow) }),
+          span("cx-meter-pct", ctxPct((kpis.current / data.contextWindow) * 100)),
+        ),
+      );
     }
     const lines: string[] = [];
     if (kpis.compactLine != null && kpis.compactPercent != null) {
-      lines.push(tr("自动压缩 {p1}% ≈ {p2}", { p1: String(Math.round(kpis.compactPercent)), p2: ctxFmt(kpis.compactLine) }));
+      lines.push(
+        tr("自动压缩 {p1}% ≈ {p2}", { p1: String(Math.round(kpis.compactPercent)), p2: ctxFmt(kpis.compactLine) }),
+      );
     }
     if (kpis.handoffLine != null && kpis.handoffPercent != null) {
-      lines.push(tr("自动交接 {p1}% ≈ {p2}", { p1: String(Math.round(kpis.handoffPercent)), p2: ctxFmt(kpis.handoffLine) }));
+      lines.push(
+        tr("自动交接 {p1}% ≈ {p2}", { p1: String(Math.round(kpis.handoffPercent)), p2: ctxFmt(kpis.handoffLine) }),
+      );
     }
     if (lines.length) box.append(div("cx-note cx-lines", ...lines.map((line) => span("cx-line", line))));
     box.append(
@@ -480,16 +524,29 @@ export class ContextPanel {
   private tokenCard(token: ReturnType<typeof ctxTokenStats>): HTMLElement {
     const rows = ctxBillRows(token);
     const box = card(tr("Token 统计"), "◔");
-    box.querySelector(".cx-card-head")?.append(span("cx-badge", tr("缓存命中 {p1}", { p1: token.cacheHit == null ? "–" : ctxPct(token.cacheHit, 2) })));
+    box
+      .querySelector(".cx-card-head")
+      ?.append(span("cx-badge", tr("缓存命中 {p1}", { p1: token.cacheHit == null ? "–" : ctxPct(token.cacheHit, 2) })));
     const body = div("cx-donut-row");
-    body.append(donut(rows.map((r) => ({ tokens: r.tokens, cls: r.cls })), ctxFmt(token.total), tr("总用量")), legendRow(rows));
+    body.append(
+      donut(
+        rows.map((r) => ({ tokens: r.tokens, cls: r.cls })),
+        ctxFmt(token.total),
+        tr("总用量"),
+      ),
+      legendRow(rows),
+    );
     box.append(body);
     return box;
   }
 
   private timingCard(timing: ReturnType<typeof ctxTiming>): HTMLElement {
     const box = card(tr("耗时统计"), "◷");
-    box.querySelector(".cx-card-head")?.append(span("cx-badge", timing.tps == null ? "–" : tr("输出速度 {p1} tok/s", { p1: String(Math.round(timing.tps)) })));
+    box
+      .querySelector(".cx-card-head")
+      ?.append(
+        span("cx-badge", timing.tps == null ? "–" : tr("输出速度 {p1} tok/s", { p1: String(Math.round(timing.tps)) })),
+      );
     const rows: CtxTimingRow[] = timing.rows;
     const body = div("cx-donut-row");
     const legend = div("cx-legend");
@@ -497,11 +554,21 @@ export class ContextPanel {
       const row = div("cx-legend-row");
       row.append(
         div("cx-legend-main", dot(r.cls), span("cx-legend-label", tr(r.label)), span("cx-legend-pct", ctxPct(r.pct))),
-        span("cx-legend-sub", r.id === "tool" && r.count ? ctxDur(r.ms) + " · " + tr("{p1}次", { p1: String(r.count) }) : ctxDur(r.ms)),
+        span(
+          "cx-legend-sub",
+          r.id === "tool" && r.count ? ctxDur(r.ms) + " · " + tr("{p1}次", { p1: String(r.count) }) : ctxDur(r.ms),
+        ),
       );
       legend.append(row);
     }
-    body.append(donut(rows.map((r) => ({ tokens: r.ms, cls: r.cls })), ctxDur(timing.total), tr("活跃时长")), legend);
+    body.append(
+      donut(
+        rows.map((r) => ({ tokens: r.ms, cls: r.cls })),
+        ctxDur(timing.total),
+        tr("活跃时长"),
+      ),
+      legend,
+    );
     box.append(body);
     const timeline = div("cx-timeline");
     for (const r of rows) {
@@ -512,7 +579,17 @@ export class ContextPanel {
       seg.title = `${tr(r.label)} · ${ctxDur(r.ms)}`;
       timeline.append(seg);
     }
-    box.append(timeline, div("cx-timeline-labels", span("", "0"), span("", ctxDur(timing.total / 4)), span("", ctxDur(timing.total / 2)), span("", ctxDur((timing.total * 3) / 4)), span("", ctxDur(timing.total))));
+    box.append(
+      timeline,
+      div(
+        "cx-timeline-labels",
+        span("", "0"),
+        span("", ctxDur(timing.total / 4)),
+        span("", ctxDur(timing.total / 2)),
+        span("", ctxDur((timing.total * 3) / 4)),
+        span("", ctxDur(timing.total)),
+      ),
+    );
     return box;
   }
 
@@ -525,7 +602,11 @@ export class ContextPanel {
     const pct = kpis.window ? (kpis.current / kpis.window) * 100 : 0;
     const head = div(
       "cx-current-head",
-      div("cx-current-num", el("b", "", ctxFmt(kpis.current)), span("", kpis.window ? tr(" / {p1} tokens", { p1: ctxFmt(kpis.window) }) : "")),
+      div(
+        "cx-current-num",
+        el("b", "", ctxFmt(kpis.current)),
+        span("", kpis.window ? tr(" / {p1} tokens", { p1: ctxFmt(kpis.window) }) : ""),
+      ),
       div("cx-current-pct", span("", ctxPct(pct)), span("cx-current-label", tr("上下文已用"))),
     );
     box.append(head);
@@ -550,12 +631,17 @@ export class ContextPanel {
     const legend = div("cx-legend cx-legend-2col");
     for (const r of rows) {
       const row = div("cx-legend-row");
-      row.append(div("cx-legend-main", dot(r.cls), span("cx-legend-label", r.label), span("cx-legend-pct", ctxPct(r.pct))), span("cx-legend-sub", `≈${ctxFmt(r.tokens)}`));
+      row.append(
+        div("cx-legend-main", dot(r.cls), span("cx-legend-label", r.label), span("cx-legend-pct", ctxPct(r.pct))),
+        span("cx-legend-sub", `≈${ctxFmt(r.tokens)}`),
+      );
       legend.append(row);
     }
     box.append(legend);
     if (kpis.measured != null && kpis.measured > 0 && last.total && kpis.measured !== last.total) {
-      box.append(div("cx-note", tr("估算合计 ≈ {p1} · 实际 {p2}", { p1: ctxFmt(last.total), p2: ctxFmt(kpis.measured) })));
+      box.append(
+        div("cx-note", tr("估算合计 ≈ {p1} · 实际 {p2}", { p1: ctxFmt(last.total), p2: ctxFmt(kpis.measured) })),
+      );
     } else {
       box.append(div("cx-note", tr("组成是本地估算（CJK÷1.5 / 其他÷4），不等于 provider 计费 token")));
     }
@@ -586,17 +672,27 @@ export class ContextPanel {
       this.render();
     };
     controls.append(select);
-    for (const [id, label] of [["step", tr("比前步")], ["turn", tr("比前轮")]] as const) {
-      controls.append(button(`cx-seg${this.base === id ? " on" : ""}`, label, () => {
-        this.base = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["step", tr("比前步")],
+      ["turn", tr("比前轮")],
+    ] as const) {
+      controls.append(
+        button(`cx-seg${this.base === id ? " on" : ""}`, label, () => {
+          this.base = id;
+          this.render();
+        }),
+      );
     }
-    for (const [id, label] of [["full", tr("全量")], ["delta", tr("增量")]] as const) {
-      controls.append(button(`cx-seg${this.browserMode === id ? " on" : ""}`, label, () => {
-        this.browserMode = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["full", tr("全量")],
+      ["delta", tr("增量")],
+    ] as const) {
+      controls.append(
+        button(`cx-seg${this.browserMode === id ? " on" : ""}`, label, () => {
+          this.browserMode = id;
+          this.render();
+        }),
+      );
     }
     head.append(controls);
     if (!view.selected) {
@@ -605,7 +701,12 @@ export class ContextPanel {
     }
     const top = div("cx-browser-top");
     top.append(
-      span("cx-browser-title", view.selected.seq === reqs[reqs.length - 1]!.seq ? tr("当前 · 下一次请求") : tr("第 {p1} 轮 · 第 {p2} 步", { p1: String(view.selected.turn ?? 1), p2: String(view.selected.step ?? 1) })),
+      span(
+        "cx-browser-title",
+        view.selected.seq === reqs[reqs.length - 1]!.seq
+          ? tr("当前 · 下一次请求")
+          : tr("第 {p1} 轮 · 第 {p2} 步", { p1: String(view.selected.turn ?? 1), p2: String(view.selected.step ?? 1) }),
+      ),
       span("cx-browser-total", tr("估算合计 ≈ {p1}", { p1: ctxFmt(view.total) })),
     );
     if (view.actual != null) top.append(span("cx-browser-actual", tr("实际 {p1}", { p1: ctxFmt(view.actual) })));
@@ -618,7 +719,10 @@ export class ContextPanel {
       acc.append(this.browserCat(cat));
     }
     box.append(acc);
-    if (view.omitted) box.append(div("cx-note", tr("… 另有 {p1} 条更早的消息也在上下文中（超出展示窗口）", { p1: String(view.omitted) })));
+    if (view.omitted)
+      box.append(
+        div("cx-note", tr("… 另有 {p1} 条更早的消息也在上下文中（超出展示窗口）", { p1: String(view.omitted) })),
+      );
     return box;
   }
 
@@ -630,8 +734,16 @@ export class ContextPanel {
       else this.openCats.add(cat.id);
       this.render();
     });
-    head.append(dot(cat.cls), span("cx-acc-label", cat.label), span("cx-acc-count", tr("{p1} 项", { p1: String(cat.count) })));
-    head.append(span("cx-acc-tokens", `≈${ctxFmt(cat.tokens)}`), span("cx-acc-pct", ctxPct(cat.pct)), span("cx-caret", open ? "⌃" : "⌄"));
+    head.append(
+      dot(cat.cls),
+      span("cx-acc-label", cat.label),
+      span("cx-acc-count", tr("{p1} 项", { p1: String(cat.count) })),
+    );
+    head.append(
+      span("cx-acc-tokens", `≈${ctxFmt(cat.tokens)}`),
+      span("cx-acc-pct", ctxPct(cat.pct)),
+      span("cx-caret", open ? "⌃" : "⌄"),
+    );
     // 开关放在类目头行：不展开类目也能看见「这段正文能读、也能退回原文」。
     if (cat.items.some((it) => this.vizKind(it))) {
       const top = div("cx-acc-top");
@@ -647,7 +759,11 @@ export class ContextPanel {
         const counts = { reasoning: 0, call: 0, answer: 0 } as Record<string, number>;
         for (const it of cat.items) if (it.kind && it.kind in counts) counts[it.kind] += 1;
         const picked = this.asstKind.get(cat.id) ?? "";
-        for (const [id, label] of [["reasoning", tr("思考")], ["call", tr("工具")], ["answer", tr("回答")]] as const) {
+        for (const [id, label] of [
+          ["reasoning", tr("思考")],
+          ["call", tr("工具")],
+          ["answer", tr("回答")],
+        ] as const) {
           bar.append(
             button(`cx-seg${picked === id ? " on" : ""}`, `${label} ${counts[id]}`, () => {
               this.asstKind.set(cat.id, picked === id ? "" : id);
@@ -657,7 +773,10 @@ export class ContextPanel {
         }
       }
       if (cat.id === "tools") {
-        for (const [id, label] of [["size", tr("按大小")], ["name", tr("按名称")]] as const) {
+        for (const [id, label] of [
+          ["size", tr("按大小")],
+          ["name", tr("按名称")],
+        ] as const) {
           bar.append(
             button(`cx-seg${this.toolSort === id ? " on" : ""}`, label, () => {
               this.toolSort = id;
@@ -672,15 +791,24 @@ export class ContextPanel {
       let items = cat.items.filter((it) => {
         if (kind && it.kind !== kind) return false;
         if (!needle) return true;
-        return [it.label, it.sub, it.preview, it.content].filter(Boolean).some((v) => String(v).toLowerCase().includes(needle));
+        return [it.label, it.sub, it.preview, it.content]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(needle));
       });
       if (cat.id === "tools") {
-        items = [...items].sort((a, b) => (this.toolSort === "name" ? a.label.localeCompare(b.label) : b.tokens - a.tokens || a.label.localeCompare(b.label)));
+        items = [...items].sort((a, b) =>
+          this.toolSort === "name"
+            ? a.label.localeCompare(b.label)
+            : b.tokens - a.tokens || a.label.localeCompare(b.label),
+        );
       }
       if (!items.length) body.append(empty(tr("没有匹配当前过滤条件的行")));
       for (const item of items.slice(0, 80)) body.append(this.browserItem(item));
       if (items.length > 80) body.append(div("cx-note", tr("另有 {p1} 项未显示", { p1: String(items.length - 80) })));
-      if (query || kind) body.append(div("cx-note", tr("已过滤：{p1} / {p2} 项", { p1: String(items.length), p2: String(cat.items.length) })));
+      if (query || kind)
+        body.append(
+          div("cx-note", tr("已过滤：{p1} / {p2} 项", { p1: String(items.length), p2: String(cat.items.length) })),
+        );
       wrap.append(body);
     }
     return wrap;
@@ -731,7 +859,13 @@ export class ContextPanel {
       const detail = div("cx-item-detail");
       const meta = div("cx-item-meta");
       if (item.body?.tool) meta.append(span("cx-item-tag", tr("工具 · {p1}", { p1: item.body.tool })));
-      if (item.body?.status) meta.append(span(`cx-item-tag ${item.body.status === "failed" ? "bad" : "ok"}`, item.body.status === "failed" ? tr("失败") : "OK"));
+      if (item.body?.status)
+        meta.append(
+          span(
+            `cx-item-tag ${item.body.status === "failed" ? "bad" : "ok"}`,
+            item.body.status === "failed" ? tr("失败") : "OK",
+          ),
+        );
       if (item.body?.command) meta.append(span("cx-item-tag mono", item.body.command));
       if (item.body?.exitCode != null) meta.append(span("cx-item-tag mono", `exit ${item.body.exitCode}`));
       if (item.body?.path) meta.append(span("cx-item-tag mono", item.body.path));
@@ -772,7 +906,9 @@ export class ContextPanel {
   private itemPreview(item: CtxItem, viz: VizKind, catalog: SkillCatalog | null): string {
     if (catalog) return tr("共 {p1} 个技能", { p1: String(catalog.skills.length) });
     if (viz === "md" && item.cat === "inject") {
-      const line = this.sectionMd(item).split("\n").find((l) => l.trim());
+      const line = this.sectionMd(item)
+        .split("\n")
+        .find((l) => l.trim());
       return (line ?? item.preview ?? "").trim();
     }
     return item.preview ?? "";
@@ -849,7 +985,9 @@ export class ContextPanel {
   /** SKILL.md / 注入段走 Markdown。节点按内容缓存：面板更新很密，别每来一行就重解析一遍。 */
   private markdownBody(item: CtxItem): HTMLElement {
     const box = div("cx-viz cx-md");
-    const nodes = this.mdMemo(`${item.id}#md`, this.sectionMd(item), (src) => Array.from(renderMarkdown(src, { doc: true }).childNodes));
+    const nodes = this.mdMemo(`${item.id}#md`, this.sectionMd(item), (src) =>
+      Array.from(renderMarkdown(src, { doc: true }).childNodes),
+    );
     box.append(...nodes);
     return box;
   }
@@ -860,17 +998,27 @@ export class ContextPanel {
     const box = card(tr("上下文趋势"), "▥");
     const head = box.querySelector(".cx-card-head")!;
     const controls = div("cx-trend-controls");
-    for (const [id, label] of [["step", tr("步骤")], ["turn", tr("轮次")]] as const) {
-      controls.append(button(`cx-seg${this.gran === id ? " on" : ""}`, label, () => {
-        this.gran = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["step", tr("步骤")],
+      ["turn", tr("轮次")],
+    ] as const) {
+      controls.append(
+        button(`cx-seg${this.gran === id ? " on" : ""}`, label, () => {
+          this.gran = id;
+          this.render();
+        }),
+      );
     }
-    for (const [id, label] of [["full", tr("全量")], ["delta", tr("增量")]] as const) {
-      controls.append(button(`cx-seg${this.trendMode === id ? " on" : ""}`, label, () => {
-        this.trendMode = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["full", tr("全量")],
+      ["delta", tr("增量")],
+    ] as const) {
+      controls.append(
+        button(`cx-seg${this.trendMode === id ? " on" : ""}`, label, () => {
+          this.trendMode = id;
+          this.render();
+        }),
+      );
     }
     head.append(controls);
     const rows = ctxTrendRows(lines, this.gran, this.trendMode);
@@ -933,7 +1081,14 @@ export class ContextPanel {
     const sameTurn = reqs.filter((r) => (r.turn ?? 1) === row.turn).length;
     const title = div(
       "cx-detail-title",
-      span("", tr("第 {p1} 轮 · 第 {p2} 步 (共 {p3} 步)", { p1: String(row.turn), p2: String(row.step), p3: String(sameTurn || summary.steps) })),
+      span(
+        "",
+        tr("第 {p1} 轮 · 第 {p2} 步 (共 {p3} 步)", {
+          p1: String(row.turn),
+          p2: String(row.step),
+          p3: String(sameTurn || summary.steps),
+        }),
+      ),
       span("cx-detail-time", fmtTime(row.ts)),
     );
     const badges = div("cx-badges");
@@ -942,7 +1097,8 @@ export class ContextPanel {
     if (u) {
       badges.append(span("cx-badge", tr("输出 {p1}", { p1: ctxFmt(u.usage.output) })));
       const totalInput = u.usage.input + u.usage.cacheRead + u.usage.cacheWrite;
-      if (totalInput > 0) badges.append(span("cx-badge", tr("缓存 {p1}", { p1: ctxPct((u.usage.cacheRead / totalInput) * 100, 2) })));
+      if (totalInput > 0)
+        badges.append(span("cx-badge", tr("缓存 {p1}", { p1: ctxPct((u.usage.cacheRead / totalInput) * 100, 2) })));
     }
     box.append(title, badges);
     const items = row.request.items?.length ? row.request.items : [];
@@ -960,7 +1116,15 @@ export class ContextPanel {
       const n = row.cats[c.id] ?? 0;
       if (!n) continue;
       const r = div("cx-legend-row");
-      r.append(div("cx-legend-main", dot(c.cls), span("cx-legend-label", tr(c.label)), span("cx-legend-pct", ctxPct((n / Math.max(1, row.total)) * 100))), span("cx-legend-sub", `≈${ctxFmt(n)}`));
+      r.append(
+        div(
+          "cx-legend-main",
+          dot(c.cls),
+          span("cx-legend-label", tr(c.label)),
+          span("cx-legend-pct", ctxPct((n / Math.max(1, row.total)) * 100)),
+        ),
+        span("cx-legend-sub", `≈${ctxFmt(n)}`),
+      );
       legend.append(r);
     }
     box.append(legend);
@@ -989,10 +1153,17 @@ export class ContextPanel {
       ["model", tr("切换"), all.filter((e) => e.kind === "model").length],
     ];
     for (const [kind, label, n] of counts) {
-      chips.append(chip(label, n, `cx-chip cx-chip-event${this.eventKind === kind ? " on" : ""}${n === 0 ? " cx-chip-dim" : ""}`, () => {
-        this.eventKind = this.eventKind === kind ? null : kind;
-        this.render();
-      }));
+      chips.append(
+        chip(
+          label,
+          n,
+          `cx-chip cx-chip-event${this.eventKind === kind ? " on" : ""}${n === 0 ? " cx-chip-dim" : ""}`,
+          () => {
+            this.eventKind = this.eventKind === kind ? null : kind;
+            this.render();
+          },
+        ),
+      );
     }
     head.append(chips);
     const list = div("cx-list");
@@ -1029,20 +1200,40 @@ export class ContextPanel {
       write: all.reduce((s, f) => s + f.writes, 0),
       search: all.reduce((s, f) => s + f.searches, 0),
     };
-    for (const [id, label] of [["all", tr("全部")], ["read", tr("读取")], ["write", tr("写入")], ["search", tr("搜索")]] as const) {
-      chips.append(chip(label, counts[id], `cx-chip cx-chip-file${this.fileFilter === id ? " on" : ""}${counts[id] === 0 ? " cx-chip-dim" : ""}`, () => {
-        this.fileFilter = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["all", tr("全部")],
+      ["read", tr("读取")],
+      ["write", tr("写入")],
+      ["search", tr("搜索")],
+    ] as const) {
+      chips.append(
+        chip(
+          label,
+          counts[id],
+          `cx-chip cx-chip-file${this.fileFilter === id ? " on" : ""}${counts[id] === 0 ? " cx-chip-dim" : ""}`,
+          () => {
+            this.fileFilter = id;
+            this.render();
+          },
+        ),
+      );
     }
     head.append(chips);
     const tools = div("cx-tools-row");
     tools.append(this.searchBox("files", tr("按路径过滤…"), this.fileQuery, (v) => (this.fileQuery = v)));
-    for (const [id, label] of [["count", tr("按次数")], ["lines", tr("按行数")], ["latest", tr("按最新")], ["path", tr("按路径")], ["name", tr("按文件名")]] as const) {
-      tools.append(button(`cx-sort${this.fileSort === id ? " on" : ""}`, label, () => {
-        this.fileSort = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["count", tr("按次数")],
+      ["lines", tr("按行数")],
+      ["latest", tr("按最新")],
+      ["path", tr("按路径")],
+      ["name", tr("按文件名")],
+    ] as const) {
+      tools.append(
+        button(`cx-sort${this.fileSort === id ? " on" : ""}`, label, () => {
+          this.fileSort = id;
+          this.render();
+        }),
+      );
     }
     box.append(tools);
     let rows = all.filter((f) => {
@@ -1057,12 +1248,27 @@ export class ContextPanel {
       if (this.fileSort === "latest") return b.lastTs - a.lastTs || a.path.localeCompare(b.path);
       if (this.fileSort === "path") return a.path.localeCompare(b.path);
       if (this.fileSort === "name") return baseName(a.path).localeCompare(baseName(b.path));
-      const ac = this.fileFilter === "read" ? a.reads : this.fileFilter === "write" ? a.writes : this.fileFilter === "search" ? a.searches : a.ops;
-      const bc = this.fileFilter === "read" ? b.reads : this.fileFilter === "write" ? b.writes : this.fileFilter === "search" ? b.searches : b.ops;
+      const ac =
+        this.fileFilter === "read"
+          ? a.reads
+          : this.fileFilter === "write"
+            ? a.writes
+            : this.fileFilter === "search"
+              ? a.searches
+              : a.ops;
+      const bc =
+        this.fileFilter === "read"
+          ? b.reads
+          : this.fileFilter === "write"
+            ? b.writes
+            : this.fileFilter === "search"
+              ? b.searches
+              : b.ops;
       return bc - ac || a.path.localeCompare(b.path);
     });
     const list = div("cx-list");
-    if (!rows.length) list.append(empty(all.length ? tr("没有匹配当前过滤条件的文件") : tr("该范围内没有文件读取、写入或搜索操作")));
+    if (!rows.length)
+      list.append(empty(all.length ? tr("没有匹配当前过滤条件的文件") : tr("该范围内没有文件读取、写入或搜索操作")));
     for (const f of rows.slice(0, 40)) {
       const row = div("cx-file");
       const main = div("cx-file-main", span("cx-file-name", baseName(f.path)), span("cx-file-path", shortPath(f.path)));
@@ -1079,7 +1285,12 @@ export class ContextPanel {
       list.append(row);
     }
     box.append(list);
-    box.append(div("cx-note", tr("{p1} 个文件 · {p2} 次操作", { p1: String(all.length), p2: String(all.reduce((s, f) => s + f.ops, 0)) })));
+    box.append(
+      div(
+        "cx-note",
+        tr("{p1} 个文件 · {p2} 次操作", { p1: String(all.length), p2: String(all.reduce((s, f) => s + f.ops, 0)) }),
+      ),
+    );
     return box;
   }
 
@@ -1100,10 +1311,17 @@ export class ContextPanel {
       ["slow", tr("慢"), slow],
       ["background", tr("后台"), bg],
     ] as const) {
-      chips.append(chip(label, n, `cx-chip cx-chip-cmd${this.cmdFilter === id ? " on" : ""}${n === 0 ? " cx-chip-dim" : ""}`, () => {
-        this.cmdFilter = id;
-        this.render();
-      }));
+      chips.append(
+        chip(
+          label,
+          n,
+          `cx-chip cx-chip-cmd${this.cmdFilter === id ? " on" : ""}${n === 0 ? " cx-chip-dim" : ""}`,
+          () => {
+            this.cmdFilter = id;
+            this.render();
+          },
+        ),
+      );
     }
     head.append(chips);
     const summary = div(
@@ -1116,11 +1334,16 @@ export class ContextPanel {
     box.append(summary);
     const tools = div("cx-tools-row");
     tools.append(this.searchBox("commands", tr("过滤命令…"), this.cmdQuery, (v) => (this.cmdQuery = v)));
-    for (const [id, label] of [["latest", tr("最新")], ["slowest", tr("最慢")]] as const) {
-      tools.append(button(`cx-sort${this.cmdSort === id ? " on" : ""}`, label, () => {
-        this.cmdSort = id;
-        this.render();
-      }));
+    for (const [id, label] of [
+      ["latest", tr("最新")],
+      ["slowest", tr("最慢")],
+    ] as const) {
+      tools.append(
+        button(`cx-sort${this.cmdSort === id ? " on" : ""}`, label, () => {
+          this.cmdSort = id;
+          this.render();
+        }),
+      );
     }
     box.append(tools);
     let rows = runs.filter((r) => {
@@ -1130,13 +1353,19 @@ export class ContextPanel {
       if (this.cmdQuery && !(r.program || "").toLowerCase().includes(this.cmdQuery.toLowerCase())) return false;
       return true;
     });
-    rows = [...rows].sort((a, b) => (this.cmdSort === "slowest" ? (b.durationMs ?? 0) - (a.durationMs ?? 0) : (b.ts ?? 0) - (a.ts ?? 0)));
+    rows = [...rows].sort((a, b) =>
+      this.cmdSort === "slowest" ? (b.durationMs ?? 0) - (a.durationMs ?? 0) : (b.ts ?? 0) - (a.ts ?? 0),
+    );
     const body = div("cx-cmd-body");
     const rail = div("cx-cmd-rail");
     rail.append(div("cx-rail-title", tr("程序 · {p1}", { p1: String(all.length) })));
     for (const c of all.slice(0, 14)) {
       const r = div("cx-rail-row");
-      r.append(span("cx-rail-name", c.program), span("cx-rail-runs", `×${c.runs}`), span("cx-rail-avg", c.avgMs == null ? "–" : ctxDur(c.avgMs)));
+      r.append(
+        span("cx-rail-name", c.program),
+        span("cx-rail-runs", `×${c.runs}`),
+        span("cx-rail-avg", c.avgMs == null ? "–" : ctxDur(c.avgMs)),
+      );
       rail.append(r);
     }
     const list = div("cx-list cx-cmd-list");
@@ -1148,7 +1377,10 @@ export class ContextPanel {
         span("cx-cmd-name", r.program || "?"),
       );
       if (r.parent) row.append(span("cx-badge", tr("后台")));
-      row.append(span("cx-cmd-dur", r.durationMs == null ? "–" : ctxDur(r.durationMs)), span("cx-cmd-time", fmtTime(r.ts ?? 0)));
+      row.append(
+        span("cx-cmd-dur", r.durationMs == null ? "–" : ctxDur(r.durationMs)),
+        span("cx-cmd-time", fmtTime(r.ts ?? 0)),
+      );
       list.append(row);
     }
     body.append(rail, list);
@@ -1156,4 +1388,3 @@ export class ContextPanel {
     return box;
   }
 }
-

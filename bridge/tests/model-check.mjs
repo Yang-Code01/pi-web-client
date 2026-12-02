@@ -12,7 +12,11 @@ const OUT = path.join(REPO, ".scratch/shots");
 const pass = fs.readFileSync(`${STATE}/passphrase.txt`, "utf8").trim();
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
-const r = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+const r = await fetch(`${BASE}/api/login`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ passphrase: pass }),
+});
 const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
 const sid = await new Promise((resolve, reject) => {
   const ws = new WebSocket(`${BASE.replace("http", "ws")}/ws`, { headers: { cookie } });
@@ -22,7 +26,11 @@ const sid = await new Promise((resolve, reject) => {
   ws.on("message", (b) => {
     const m = JSON.parse(b.toString());
     const st = m.type === "session.state" ? m.session : m.type === "session" ? m.state : null;
-    if (st?.name === "模型测试") { clearTimeout(timeout); resolve(st.id); ws.close(); }
+    if (st?.name === "模型测试") {
+      clearTimeout(timeout);
+      resolve(st.id);
+      ws.close();
+    }
   });
 });
 
@@ -64,7 +72,10 @@ const before = await page.innerText(".model-chip");
 // 只有选了「跟现在不一样」的档位，确认按钮才会亮；全一样就没什么可验的。
 let pick = -1;
 for (let i = 0; i < (await levelChips.count()); i++) {
-  if (!(await levelChips.nth(i).evaluate((e) => e.classList.contains("on")))) { pick = i; break; }
+  if (!(await levelChips.nth(i).evaluate((e) => e.classList.contains("on")))) {
+    pick = i;
+    break;
+  }
 }
 if (pick >= 0) {
   await levelChips.nth(pick).click();

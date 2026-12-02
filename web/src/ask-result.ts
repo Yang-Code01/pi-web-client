@@ -50,7 +50,9 @@ function buildAskLabel(brief: string, n: number): string {
  * 两边最后都会落到同一个 budget 上，所以同一份问卷载入前后是同一句话。
  */
 export function askTurnLabel(title: string, questions: number): string {
-  const one = String(title ?? "").replace(/\s+/g, " ").trim();
+  const one = String(title ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   const n = Number(questions) > 0 ? Math.floor(Number(questions)) : 0;
   const full = buildAskLabel(one, n);
   if (full.length <= ASK_TITLE_MAX) return full;

@@ -144,7 +144,9 @@ export function normalizeRecord(raw: any): MarketRecord {
     nickname: str(raw.nickname, 200),
     hostname: str(raw.hostname, 200),
     at: num(raw.at) || Date.now(),
-    delivery: (["archive", "source-ref", "config-fragment"].includes(raw.delivery) ? raw.delivery : "archive") as MarketDelivery,
+    delivery: (["archive", "source-ref", "config-fragment"].includes(raw.delivery)
+      ? raw.delivery
+      : "archive") as MarketDelivery,
     size: num(raw.size),
     sha256: str(raw.sha256, 64).toLowerCase(),
     dependencies: str(raw.dependencies, 8000),
@@ -153,7 +155,9 @@ export function normalizeRecord(raw: any): MarketRecord {
     source: raw.source ? str(raw.source, 1000) : undefined,
     requiresNetwork: raw.requiresNetwork ? true : undefined,
     config: raw.config && typeof raw.config === "object" ? (raw.config as Record<string, unknown>) : undefined,
-    requiredVars: Array.isArray(raw.requiredVars) ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64) : undefined,
+    requiredVars: Array.isArray(raw.requiredVars)
+      ? (raw.requiredVars as unknown[]).filter((s: unknown): s is string => typeof s === "string").slice(0, 64)
+      : undefined,
   };
 }
 

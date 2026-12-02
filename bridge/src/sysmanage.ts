@@ -261,7 +261,10 @@ function maskIp(ip: string): string {
 function maskMac(mac: string): string {
   const parts = mac.split(":");
   if (parts.length !== 6) return maskText(mac);
-  return `${parts[0]}:${parts.slice(1).map(() => "••").join(":")}`;
+  return `${parts[0]}:${parts
+    .slice(1)
+    .map(() => "••")
+    .join(":")}`;
 }
 
 function publicOverview(raw: SysOverview): SysOverview {
@@ -298,7 +301,11 @@ interface RawConfig {
 const NET_STATUS: Record<number, NetStatus> = { 2: "up", 7: "disconnected", 4: "not_present", 0: "unknown" };
 
 function isIPv4Mask(value: unknown): value is string {
-  return typeof value === "string" && /^(\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split(".").every((part) => Number(part) <= 255);
+  return (
+    typeof value === "string" &&
+    /^(\d{1,3}\.){3}\d{1,3}$/.test(value) &&
+    value.split(".").every((part) => Number(part) <= 255)
+  );
 }
 
 export function normalizeAdapters(rawAdapters: RawAdapter[], rawConfigs: RawConfig[]): SysAdapter[] {
@@ -492,7 +499,9 @@ async function readProcessNames(): Promise<Map<number, string>> {
     `Get-CimInstance Win32_Process | Select-Object ProcessId,Name | ConvertTo-Json -Compress`,
     20_000,
   );
-  const data = parseJson<{ ProcessId?: number; Name?: string } | { ProcessId?: number; Name?: string }[]>(result.stdout);
+  const data = parseJson<{ ProcessId?: number; Name?: string } | { ProcessId?: number; Name?: string }[]>(
+    result.stdout,
+  );
   for (const row of asArray(data)) {
     if (typeof row.ProcessId === "number" && typeof row.Name === "string") map.set(row.ProcessId, row.Name);
   }
@@ -529,7 +538,10 @@ async function readPortsRaw(): Promise<{ ports: SysPort[]; firewall: SysPorts["f
     child.on("close", () => resolve({ out, err }));
   });
   const rows = parseNetstat(netstat.out);
-  const [names, firewall] = await Promise.all([readProcessNames().catch(() => new Map<number, string>()), readFirewall()]);
+  const [names, firewall] = await Promise.all([
+    readProcessNames().catch(() => new Map<number, string>()),
+    readFirewall(),
+  ]);
   const ports = rows.map((row) => ({ ...row, process: names.get(row.pid) ?? "" }));
   const scopeOrder = { all: 0, nic: 1, loopback: 2 } as const;
   ports.sort((a, b) => {
@@ -642,7 +654,13 @@ function dnsFile(): string {
 function readDnsFile(): DnsFile {
   const { ok, value, error } = readJsonChecked<DnsFile>(dnsFile(), { version: 1, adapters: {} });
   if (!ok) throw new SysError(500, "dns_state", `DNS 原值读不出来：${error ?? "未知错误"}`);
-  if (!value || typeof value !== "object" || value.version !== 1 || typeof value.adapters !== "object" || !value.adapters) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    value.version !== 1 ||
+    typeof value.adapters !== "object" ||
+    !value.adapters
+  ) {
     throw new SysError(500, "dns_state", "DNS 原值文件格式不对，拒绝覆盖");
   }
   return value;
@@ -705,9 +723,17 @@ interface ElevatedResult {
 }
 
 /** 提权失败回执 → SysError：取消 UAC 是 403，其余 500。 */
-function elevatedError(data: { code?: unknown; error?: unknown }, fallbackCode: string, fallbackMessage: string): SysError {
+function elevatedError(
+  data: { code?: unknown; error?: unknown },
+  fallbackCode: string,
+  fallbackMessage: string,
+): SysError {
   const code = typeof data.code === "string" ? data.code : fallbackCode;
-  return new SysError(code === "uac_denied" ? 403 : 500, code, typeof data.error === "string" ? data.error : fallbackMessage);
+  return new SysError(
+    code === "uac_denied" ? 403 : 500,
+    code,
+    typeof data.error === "string" ? data.error : fallbackMessage,
+  );
 }
 
 async function runElevatedDns(target: DnsTarget, servers: string[], reset: boolean): Promise<ElevatedResult> {

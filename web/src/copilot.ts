@@ -76,7 +76,16 @@ export function copilotFromFrame(msg: CopilotFrameLike): CopilotView | null {
   };
 }
 
-export const EMPTY_COPILOT: CopilotView = { hasCopilot: false, credits: null, requests: 0, lastAt: null, estimated: true, otherCost: 0, account: null, reconcile: null };
+export const EMPTY_COPILOT: CopilotView = {
+  hasCopilot: false,
+  credits: null,
+  requests: 0,
+  lastAt: null,
+  estimated: true,
+  otherCost: 0,
+  account: null,
+  reconcile: null,
+};
 
 /** 1 积分 = $0.01 —— 对账、副标题换算都用它。 */
 export const CREDITS_PER_USD = 100;
@@ -113,7 +122,10 @@ export function usdToCredits(value: number | null | undefined): number | null {
  * 账号重置时间：UTC 与本地并列（决策 27）。
  * 输入不是 ISO 或者解析不了就返回 null，调用方整行不显示。
  */
-export function formatReset(resetUtc: string | null | undefined, now = Date.now()): { utc: string; local: string; daysLeft: number } | null {
+export function formatReset(
+  resetUtc: string | null | undefined,
+  now = Date.now(),
+): { utc: string; local: string; daysLeft: number } | null {
   if (typeof resetUtc !== "string" || !resetUtc) return null;
   const at = Date.parse(resetUtc);
   if (!Number.isFinite(at)) return null;

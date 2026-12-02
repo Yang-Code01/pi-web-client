@@ -47,11 +47,11 @@ const docHtml = async () => (await html()).replaceAll(String.fromCharCode(160), 
 
 // ---------------------------------------------------------------- 渲染
 
-await page.evaluate(() => window.ed.setHtml('<h1>标题</h1><p>正文 <strong>粗</strong></p><pre><code>x()</code></pre>'));
+await page.evaluate(() => window.ed.setHtml("<h1>标题</h1><p>正文 <strong>粗</strong></p><pre><code>x()</code></pre>"));
 assert.equal(await count("h1"), 1);
 assert.equal(await count("pre code"), 1);
 
-await page.evaluate(() => window.ed.setHtml('<p>a</p><script>alert(1)</script>'));
+await page.evaluate(() => window.ed.setHtml("<p>a</p><script>alert(1)</script>"));
 assert.equal(await count("script"), 0, "setHtml 也要挡掉脚本");
 
 // ---------------------------------------------------------------- 选区 + 粗体
@@ -242,7 +242,9 @@ await page.evaluate(() => {
   const dt = new DataTransfer();
   dt.setData("text/html", '<p onclick="x()">粘进来的 <b>粗</b></p><img src=x onerror=alert(1)>');
   dt.setData("text/plain", "粘进来的 粗");
-  document.getElementById("doc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .getElementById("doc")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 out = await html();
 assert.match(out, /粘进来的/, "粘贴的正文该留下");
@@ -258,7 +260,9 @@ await page.evaluate(() => {
     '<html><head><meta charset="utf-8"><style>p{color:red}</style></head><body><div><strong>Error:</strong> cannot read properties of null</div></body></html>',
   );
   dt.setData("text/plain", "Error: cannot read properties of null");
-  document.getElementById("doc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .getElementById("doc")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 out = await html();
 assert.match(out, /cannot read properties of null/, `网页复制来的 HTML 粘不进来：${out}`);
@@ -272,7 +276,9 @@ await page.evaluate(() => {
   const dt = new DataTransfer();
   dt.setData("text/html", "<div>line one</div><div>line two</div>");
   dt.setData("text/plain", "line one\nline two");
-  document.getElementById("doc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .getElementById("doc")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 out = await html();
 assert.match(out, /line one/, `第一行丢了：${out}`);
@@ -286,7 +292,9 @@ await page.evaluate(() => {
   const dt = new DataTransfer();
   dt.setData("text/html", "<table><tr><td>甲</td><td>乙</td></tr></table>");
   dt.setData("text/plain", "甲\t乙");
-  document.getElementById("doc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .getElementById("doc")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 out = await html();
 assert.equal(await count("table"), 1, `表格形状的粘贴被降级成纯文本了：${out}`);
@@ -298,7 +306,9 @@ await page.evaluate(() => {
   const dt = new DataTransfer();
   dt.setData("text/html", "<style>p{}</style><div></div>");
   dt.setData("text/plain", "纯文本退路");
-  document.getElementById("doc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .getElementById("doc")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 out = await html();
 assert.match(out, /纯文本退路/, `净化后为空时没退回纯文本：${out}`);
@@ -309,7 +319,9 @@ await page.evaluate(() => {
   window.ed.focus();
   const dt = new DataTransfer();
   dt.setData("text/plain", "第一行\n第二行");
-  document.getElementById("doc").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .getElementById("doc")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 out = await html();
 assert.match(out, /第一行/, `纯文本粘贴丢了：${out}`);

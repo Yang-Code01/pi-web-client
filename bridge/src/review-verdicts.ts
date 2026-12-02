@@ -168,7 +168,13 @@ export function fenceBlocks(src: string): FenceBlock[] {
     }
   }
   if (open) {
-    blocks.push({ openStart: open.at, bodyStart: open.bodyAt, closeStart: src.length, closeEnd: src.length, closed: false });
+    blocks.push({
+      openStart: open.at,
+      bodyStart: open.bodyAt,
+      closeStart: src.length,
+      closeEnd: src.length,
+      closed: false,
+    });
   }
   return blocks;
 }

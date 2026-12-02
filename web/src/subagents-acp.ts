@@ -82,15 +82,29 @@ export function paintAcpDelegateSection(box: HTMLElement, page: AcpDelegateSecti
     el(
       "p",
       "subagents-hint",
-      tr("acp_delegate 由 billion-context 提供，参数写在上面的文件里 —— 和上面几片的 settings.json 不是同一个文件。保存只替换里面的 pi.subagents，providers 和会话数据原样保留。"),
+      tr(
+        "acp_delegate 由 billion-context 提供，参数写在上面的文件里 —— 和上面几片的 settings.json 不是同一个文件。保存只替换里面的 pi.subagents，providers 和会话数据原样保留。",
+      ),
     ),
   );
-  box.append(el("p", "subagents-hint", tr("对还没开始的会话生效：子代理启动时才注册 acp_delegate，正在跑的会话不会跟着变。")));
+  box.append(
+    el("p", "subagents-hint", tr("对还没开始的会话生效：子代理启动时才注册 acp_delegate，正在跑的会话不会跟着变。")),
+  );
   if (off) {
     // 包不在时，这里的开关存得下、但没人读：说清楚，并把控件灰掉（下面的 refresh 会把保存也禁了）。
-    box.append(el("p", "note warn", tr("这台机器上没有装 billion-context，acp_delegate 现在用不了 —— 下面的开关存了也不会生效。")));
     box.append(
-      el("p", "subagents-hint", tr("装法：在终端里跑 pi install {p1}，然后重开 pi。", { p1: page.providerSource ?? "npm:billion-context" })),
+      el(
+        "p",
+        "note warn",
+        tr("这台机器上没有装 billion-context，acp_delegate 现在用不了 —— 下面的开关存了也不会生效。"),
+      ),
+    );
+    box.append(
+      el(
+        "p",
+        "subagents-hint",
+        tr("装法：在终端里跑 pi install {p1}，然后重开 pi。", { p1: page.providerSource ?? "npm:billion-context" }),
+      ),
     );
   }
   if (!view.exists) box.append(el("p", "subagents-hint", tr("（还没有这个文件，保存时创建）")));
@@ -99,7 +113,13 @@ export function paintAcpDelegateSection(box: HTMLElement, page: AcpDelegateSecti
   if (!off) box.append(thinkingFixBlock(view, page, locked));
   if (view.error) {
     box.append(el("p", "note warn", tr("这个文件读不了：{p1}", { p1: view.error })));
-    box.append(el("p", "subagents-hint", tr("修好 {p1} 再点「重新读取」；这里不会在读不懂的文件上写盘，那会把 providers 一起抹掉。", { p1: view.path })));
+    box.append(
+      el(
+        "p",
+        "subagents-hint",
+        tr("修好 {p1} 再点「重新读取」；这里不会在读不懂的文件上写盘，那会把 providers 一起抹掉。", { p1: view.path }),
+      ),
+    );
   }
 
   const form = el("div", "settings-form");
@@ -115,7 +135,13 @@ export function paintAcpDelegateSection(box: HTMLElement, page: AcpDelegateSecti
   const enabled = el("select", "ns-input");
   enabled.append(new Option(tr("默认（开）"), ""), new Option(tr("开"), "true"), new Option(tr("关"), "false"));
   enabled.value = view.config.enabled === null ? "" : String(view.config.enabled);
-  row(tr("启用 acp_delegate"), enabled, tr("acp_delegate 让一个会话把任务派给另一个 pi 会话跑；「默认」= 不在文件里写这个键，按 billion-context 的默认（开）。"));
+  row(
+    tr("启用 acp_delegate"),
+    enabled,
+    tr(
+      "acp_delegate 让一个会话把任务派给另一个 pi 会话跑；「默认」= 不在文件里写这个键，按 billion-context 的默认（开）。",
+    ),
+  );
 
   const depth = el("input", "ns-input");
   depth.type = "text";
@@ -206,7 +232,8 @@ export function paintAcpDelegateSection(box: HTMLElement, page: AcpDelegateSecti
 
   // 包不在就一个控件都不留活的：改了一半发现存不了比不让改更气人。
   if (off) {
-    for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input,select,textarea")) control.disabled = true;
+    for (const control of form.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input,select,textarea"))
+      control.disabled = true;
   }
   box.append(form, foot);
   refresh();
@@ -224,7 +251,9 @@ function thinkingFixBlock(view: AcpDelegateView, page: AcpDelegateSection, locke
     el(
       "p",
       "subagents-hint",
-      tr("用 Claude 5.x（Opus / Sonnet 5.5、Fable、Mythos）时，billion-context 的一次压缩可能把同一条回复里的思考块和工具调用拆开，之后这个会话每次都报「thinking blocks … cannot be modified」，只能换模型。下面的绕法把 compress.neverPreserveRecentTools 设为 []：压缩不再挖进最近保护区，代价是刚读的 bash / read 结果要晚几轮才能被压缩。已经报错的会话修不回来，换模型或开新会话。"),
+      tr(
+        "用 Claude 5.x（Opus / Sonnet 5.5、Fable、Mythos）时，billion-context 的一次压缩可能把同一条回复里的思考块和工具调用拆开，之后这个会话每次都报「thinking blocks … cannot be modified」，只能换模型。下面的绕法把 compress.neverPreserveRecentTools 设为 []：压缩不再挖进最近保护区，代价是刚读的 bash / read 结果要晚几轮才能被压缩。已经报错的会话修不回来，换模型或开新会话。",
+      ),
     ),
   );
   const link = el("a", "", "billion-context#4885");

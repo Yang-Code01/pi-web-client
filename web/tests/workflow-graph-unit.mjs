@@ -9,7 +9,16 @@ import { workflowById } from "../src/workflow.ts";
 test("主流程：最长路径分层，并行两条落在同一层，汇合在下一层", () => {
   const graph = workflowGraph(workflowById("matt-main"));
   const at = Object.fromEntries(graph.nodes.map((node) => [node.id, node.depth]));
-  assert.deepEqual(at, { grill: 0, prototype: 1, spec: 2, tickets: 3, implement: 4, "implement-spec": 4, review: 5, ship: 6 });
+  assert.deepEqual(at, {
+    grill: 0,
+    prototype: 1,
+    spec: 2,
+    tickets: 3,
+    implement: 4,
+    "implement-spec": 4,
+    review: 5,
+    ship: 6,
+  });
   assert.equal(graph.depth, 7);
   assert.equal(graph.breadth, 2);
   const impl = graph.nodes.find((node) => node.id === "implement");
@@ -26,7 +35,10 @@ test("跨层边单独编号，普通边不占通道", () => {
 
 test("没写 next 的流程就是一条直线", () => {
   const graph = workflowGraph(workflowById("matt-bug"));
-  assert.deepEqual(graph.nodes.map((node) => node.depth), [0, 1, 2, 3]);
+  assert.deepEqual(
+    graph.nodes.map((node) => node.depth),
+    [0, 1, 2, 3],
+  );
   assert.equal(graph.breadth, 1);
   assert.ok(graph.edges.every((edge) => !edge.skip && edge.primary));
 });
@@ -39,7 +51,9 @@ test("来自：汇合点有两条来路，起点没有", () => {
 
 test("坏数据：环路不死循环，起点走不到的步骤也不丢", () => {
   const workflow = {
-    id: "x", name: "x", summary: "",
+    id: "x",
+    name: "x",
+    summary: "",
     steps: [
       { id: "a", label: "a", desc: "", next: ["b"] },
       { id: "b", label: "b", desc: "", next: ["a"] },

@@ -41,7 +41,13 @@ fs.rmSync(ROOT, { recursive: true, force: true });
  * 这里只对一个刚 `git init` 的目录做一次，与桥的 `keyOf` 走同一条推导，不 import 那份 TS ——
  * 那条 import 会把 statefile.ts 的参数属性带进来，普通 `node` 跑不动。
  */
-const groupId = (dir) => dir.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/\/+$/, "").toLowerCase();
+const groupId = (dir) =>
+  dir
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/\/{2,}/g, "/")
+    .replace(/\/+$/, "")
+    .toLowerCase();
 
 /** 账本里出现 3 次同类失败 —— `MIN_COUNT` 才够「老毛病」的门槛，教训那段才会生成。走 WS 写，跟页面同一条路。 */
 const seedEntries = () =>
@@ -129,8 +135,10 @@ ${bridgeLog.slice(-3000)}`);
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: `${cookieName}=${cookieValue}` } });
   const seen = [];
   ws.on("message", (b) => seen.push(JSON.parse(b.toString())));
-  ws.on("error", (err) => console.error(`${label}: ws error — ${err.message}
-${bridgeLog.slice(-3000)}`));
+  ws.on("error", (err) =>
+    console.error(`${label}: ws error — ${err.message}
+${bridgeLog.slice(-3000)}`),
+  );
   await new Promise((r) => ws.on("open", r));
 
   // 先喂账本，再开会话：教训文件是 spawn 那一刻读的（bridge/src/lessons.ts 的 lessonFile）。
@@ -193,7 +201,18 @@ ${bridgeLog.slice(-3000)}`));
   return { argv, stop, log: () => bridgeLog };
 }
 
-const HINT_NEEDS = ["覆盖", "要在预览里打开吗", "先不看", "单独", "绝对路径", "预览开了再问", "open_preview", "no-page", "untrusted-path", "用本机程序打开"];
+const HINT_NEEDS = [
+  "覆盖",
+  "要在预览里打开吗",
+  "先不看",
+  "单独",
+  "绝对路径",
+  "预览开了再问",
+  "open_preview",
+  "no-page",
+  "untrusted-path",
+  "用本机程序打开",
+];
 /** 计划提示词要讲的是机制 + 三条硬约束；`todo` / `in_progress` / `completed` 少一个就说明写歪了。 */
 const PLAN_NEEDS = ["todo", "in_progress", "completed", "批量", "快照"];
 const lessonFileOf = (ps) => ps.find((p) => p.includes("lessons")) ?? "";
@@ -212,12 +231,28 @@ const countOf = (ps) => ps.length;
   check("教训文件里就是「反复踩的坑」", lessonBody.includes("反复踩的坑"), lessonBody.split("\n")[0] ?? "");
   const hint = hintOf(ps);
   const missing = HINT_NEEDS.filter((w) => !hint.includes(w));
-  check("另一段是交付提示词（覆盖关系、问卷、open_preview、失败话术）", Boolean(hint) && !missing.length, missing.join(" / ") || "全部命中");
-  check("交付提示词是短文本，不是文件路径", hint.split("\n").length <= 15 && !fs.existsSync(hint), `${hint.split("\n").length} 行`);
+  check(
+    "另一段是交付提示词（覆盖关系、问卷、open_preview、失败话术）",
+    Boolean(hint) && !missing.length,
+    missing.join(" / ") || "全部命中",
+  );
+  check(
+    "交付提示词是短文本，不是文件路径",
+    hint.split("\n").length <= 15 && !fs.existsSync(hint),
+    `${hint.split("\n").length} 行`,
+  );
   const plan = planOf(ps);
   const planMissing = PLAN_NEEDS.filter((w) => !plan.includes(w));
-  check("第三段是计划提示词（快照机制 + 开工/完成/不批量）", Boolean(plan) && !planMissing.length, planMissing.join(" / ") || "全部命中");
-  check("计划提示词是短文本，不是文件路径", plan.split("\n").length <= 12 && !fs.existsSync(plan), `${plan.split("\n").length} 行`);
+  check(
+    "第三段是计划提示词（快照机制 + 开工/完成/不批量）",
+    Boolean(plan) && !planMissing.length,
+    planMissing.join(" / ") || "全部命中",
+  );
+  check(
+    "计划提示词是短文本，不是文件路径",
+    plan.split("\n").length <= 12 && !fs.existsSync(plan),
+    `${plan.split("\n").length} 行`,
+  );
   check(
     "顺序：教训 → 交付 → 计划（规矩离对话最近）",
     ps.indexOf(lessonPath) === 0 && ps.indexOf(hint) === 1 && ps.indexOf(plan) === 2,
@@ -230,13 +265,23 @@ const countOf = (ps) => ps.length;
 {
   const b = await bootCase("hint-off", { PI_WEB_HINT: "0" });
   const ps = prompts(b.argv);
-  check("PI_WEB_HINT=0：剩两段 --append-system-prompt", countOf(ps) === 2, JSON.stringify(ps.map((p) => p.slice(0, 40))));
+  check(
+    "PI_WEB_HINT=0：剩两段 --append-system-prompt",
+    countOf(ps) === 2,
+    JSON.stringify(ps.map((p) => p.slice(0, 40))),
+  );
   const lessonPath = lessonFileOf(ps);
   check("留下的有教训文件（没被开关顶掉）", lessonPath.includes("lessons") && fs.existsSync(lessonPath), lessonPath);
   const lessonBody = lessonPath && fs.existsSync(lessonPath) ? fs.readFileSync(lessonPath, "utf8") : "";
   check("教训文件内容照旧", lessonBody.includes("反复踩的坑"));
-  check("留下的还有计划提示词", PLAN_NEEDS.every((w) => planOf(ps).includes(w)));
-  check("整条 argv 里没有交付提示词", b.argv.every((a) => !a.includes("open_preview") && !a.includes("用本机程序打开")));
+  check(
+    "留下的还有计划提示词",
+    PLAN_NEEDS.every((w) => planOf(ps).includes(w)),
+  );
+  check(
+    "整条 argv 里没有交付提示词",
+    b.argv.every((a) => !a.includes("open_preview") && !a.includes("用本机程序打开")),
+  );
   await b.stop();
 }
 
@@ -244,10 +289,20 @@ const countOf = (ps) => ps.length;
 {
   const c = await bootCase("lessons-off", { PI_WEB_LESSONS: "0" });
   const ps = prompts(c.argv);
-  check("PI_WEB_LESSONS=0：剩两段 --append-system-prompt", countOf(ps) === 2, JSON.stringify(ps.map((p) => p.slice(0, 40))));
+  check(
+    "PI_WEB_LESSONS=0：剩两段 --append-system-prompt",
+    countOf(ps) === 2,
+    JSON.stringify(ps.map((p) => p.slice(0, 40))),
+  );
   check("留下的是交付提示词", hintOf(ps) !== "" && HINT_NEEDS.every((w) => hintOf(ps).includes(w)));
-  check("留下的是计划提示词", PLAN_NEEDS.every((w) => planOf(ps).includes(w)));
-  check("没有教训文件路径", ps.every((p) => !p.includes("lessons")));
+  check(
+    "留下的是计划提示词",
+    PLAN_NEEDS.every((w) => planOf(ps).includes(w)),
+  );
+  check(
+    "没有教训文件路径",
+    ps.every((p) => !p.includes("lessons")),
+  );
   await c.stop();
 }
 
@@ -255,9 +310,16 @@ const countOf = (ps) => ps.length;
 {
   const d = await bootCase("plan-off", { PI_WEB_PLAN_HINT: "0" });
   const ps = prompts(d.argv);
-  check("PI_WEB_PLAN_HINT=0：剩两段 --append-system-prompt", countOf(ps) === 2, JSON.stringify(ps.map((p) => p.slice(0, 40))));
+  check(
+    "PI_WEB_PLAN_HINT=0：剩两段 --append-system-prompt",
+    countOf(ps) === 2,
+    JSON.stringify(ps.map((p) => p.slice(0, 40))),
+  );
   check("教训与交付都还在", fs.existsSync(lessonFileOf(ps)) && HINT_NEEDS.every((w) => hintOf(ps).includes(w)));
-  check("整条 argv 里没有计划提示词", d.argv.every((a) => !a.includes("执行 → 计划") && !a.includes("in_progress")));
+  check(
+    "整条 argv 里没有计划提示词",
+    d.argv.every((a) => !a.includes("执行 → 计划") && !a.includes("in_progress")),
+  );
   await d.stop();
 }
 

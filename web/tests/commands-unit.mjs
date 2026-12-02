@@ -16,8 +16,14 @@ const labels = (items) => items.map((x) => x.label);
 // 用户报障时的那一屏（2026-11-06，输入 `/hand`）。
 const skills = [
   cmd("skill:anatomy", "Build crafted, highly detailed, interactive isometric SVG figures…"),
-  cmd("skill:claude-handoff", "Hand the current conversation off to a fresh background agent that picks up the work immediately."),
-  cmd("skill:full-output-enforcement", "Overrides default LLM truncation behavior. It handles token-limit splits cleanly."),
+  cmd(
+    "skill:claude-handoff",
+    "Hand the current conversation off to a fresh background agent that picks up the work immediately.",
+  ),
+  cmd(
+    "skill:full-output-enforcement",
+    "Overrides default LLM truncation behavior. It handles token-limit splits cleanly.",
+  ),
   cmd("skill:handoff", "Compact the current conversation into a handoff document for another agent to pick up."),
   cmd("skill:postman-mcp-server", "Use when working through Postman MCP tools to handle MCP limitations."),
   cmd("skill:webhook-testing", "Capture, forward to localhost, replay, and validate webhook deliveries."),
@@ -42,7 +48,9 @@ test("只敲命名空间照旧列出全部技能：/skill 与 /skill: 都是六�
 
 test("命名空间不参与子串匹配：/kill 不因为 skill: 前缀就全中", () => {
   assert.deepEqual(filterCommands(skills, "kill"), []); // 六个技能的尾巴里都没有 kill
-  assert.deepEqual(labels(filterCommands([cmd("skill:foo-skills"), cmd("skill:anatomy")], "kill")), ["/skill:foo-skills"]); // 尾巴真含 kill 才中
+  assert.deepEqual(labels(filterCommands([cmd("skill:foo-skills"), cmd("skill:anatomy")], "kill")), [
+    "/skill:foo-skills",
+  ]); // 尾巴真含 kill 才中
   assert.deepEqual(filterCommands(skills, "kill:"), []);
 });
 
@@ -52,7 +60,8 @@ test("尾巴里的词做前缀：/hand 命中 claude-handoff，/claude 也一样
 
 test("尾巴切词认 - _ . 和空白", () => {
   const dotted = [cmd("skill:foo_bar"), cmd("skill:foo.bar"), cmd("skill:foo bar"), cmd("skill:foohand")];
-  for (const q of ["bar"]) assert.deepEqual(labels(filterCommands(dotted, q)), ["/skill:foo_bar", "/skill:foo.bar", "/skill:foo bar"]);
+  for (const q of ["bar"])
+    assert.deepEqual(labels(filterCommands(dotted, q)), ["/skill:foo_bar", "/skill:foo.bar", "/skill:foo bar"]);
   assert.deepEqual(labels(filterCommands(dotted, "hand")), ["/skill:foohand"]); // 包含档，排在词前缀之后
 });
 
@@ -124,7 +133,8 @@ test("面板命令能被补全选中：/term /fil /art 各只留一条", () => {
 // 2026-11-17 用户报障：输入框里已经有一段话，光标回到最前面敲 `/` 再选一个技能，那段话被清空。
 // 根因是替换范围取了「到下一个空白的 token 结尾」，把 `/` 后面整段用户内容也吞了；
 // 范围必须止于光标。
-const applyPick = (text, span, insert) => `${text.slice(0, span.start)}${insert}${text.slice(span.end).replace(/^ /, "")}`;
+const applyPick = (text, span, insert) =>
+  `${text.slice(0, span.start)}${insert}${text.slice(span.end).replace(/^ /, "")}`;
 
 test("光标回到开头敲 / 再选候选：原来的内容必须留着", () => {
   const typed = "帮我看看这个 bug";

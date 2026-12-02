@@ -10,7 +10,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { buildBranchRows, parseRefLines, parseTrack, parseWorktrees, pickRun, tailLines } from "../src/hotdeploy.ts";
-import { DEFAULT_HOTDEPLOY_PROXY, FETCH_ATTEMPTS, FETCH_DIRECT_TIMEOUT_MS, FETCH_DIRECT_TIMEOUT_SLOW_MS, FETCH_PROXY_TIMEOUT_MS, FETCH_RETRY_DELAY_MS, FETCH_SSH_TIMEOUT_MS, FETCH_TOTAL_BUDGET_MS, orderCandidates, parseScutilProxy, parseWindowsProxyServer, proxyCandidates, readRoute, SSH_443_INSTEADOF, ssh443InsteadOf, writeRoute } from "../../scripts/hotdeploy-git.mjs";
+import {
+  DEFAULT_HOTDEPLOY_PROXY,
+  FETCH_ATTEMPTS,
+  FETCH_DIRECT_TIMEOUT_MS,
+  FETCH_DIRECT_TIMEOUT_SLOW_MS,
+  FETCH_PROXY_TIMEOUT_MS,
+  FETCH_RETRY_DELAY_MS,
+  FETCH_SSH_TIMEOUT_MS,
+  FETCH_TOTAL_BUDGET_MS,
+  orderCandidates,
+  parseScutilProxy,
+  parseWindowsProxyServer,
+  proxyCandidates,
+  readRoute,
+  SSH_443_INSTEADOF,
+  ssh443InsteadOf,
+  writeRoute,
+} from "../../scripts/hotdeploy-git.mjs";
 import { buildSha, changedPackages, noChangeHit } from "../../scripts/hotdeploy-plan.mjs";
 import { isShellEntry } from "../../scripts/bridge-entry.mjs";
 
@@ -87,7 +104,12 @@ assert.equal(only.remoteOnly, true);
 assert.equal(only.sha, "bbb2222");
 
 // 路径大小写 / 分隔符不同也算同一份主检出
-const winRows = buildBranchRows(parseRefLines(refsOut), parseWorktrees(porcelain.replace("F:/repo-wt/feat-a", "f:\\repo-wt\\feat-a")), "main", "F:/repo");
+const winRows = buildBranchRows(
+  parseRefLines(refsOut),
+  parseWorktrees(porcelain.replace("F:/repo-wt/feat-a", "f:\\repo-wt\\feat-a")),
+  "main",
+  "F:/repo",
+);
 assert.equal(winRows[1].occupiedBy, "f:\\repo-wt\\feat-a");
 
 // ------------------------------------------------- ⑤ 日志尾
@@ -147,7 +169,9 @@ assert.deepEqual(
 );
 assert.deepEqual(parseWindowsProxyServer(""), [], "空值不算候选");
 assert.deepEqual(
-  parseScutilProxy("HTTPProxy : 127.0.0.1\nHTTPPort : 7899\nHTTPSProxy : 127.0.0.1\nHTTPSPort : 7899\nSOCKSEnable : 0\n"),
+  parseScutilProxy(
+    "HTTPProxy : 127.0.0.1\nHTTPPort : 7899\nHTTPSProxy : 127.0.0.1\nHTTPSPort : 7899\nSOCKSEnable : 0\n",
+  ),
   ["http://127.0.0.1:7899"],
   "scutil 的 HTTP/HTTPS 合并去重",
 );
@@ -175,7 +199,10 @@ for (const call of fetchCalls) {
     /timeout: [^\n]*FETCH_(DIRECT|PROXY|SSH)_TIMEOUT(_SLOW)?_MS|timeout: [^\n]*budget\(limit\)/.test(call),
     `fetch 调用没带上限（直连被墙时会坐满 300s）：${call.slice(0, 120)}`,
   );
-  assert.ok(/timeout: budget\(/.test(call), `fetch 的上限要经过总预算（D376），否则候选一多又回到五分钟：${call.slice(0, 120)}`);
+  assert.ok(
+    /timeout: budget\(/.test(call),
+    `fetch 的上限要经过总预算（D376），否则候选一多又回到五分钟：${call.slice(0, 120)}`,
+  );
 }
 
 // ------------------------------------------------- ⑥ 失败后重试一轮，但总时长有预算（D376）
@@ -212,7 +239,10 @@ assert.equal(ssh443InsteadOf("https://github.com/Yang-Code01/pi-web-client"), SS
 assert.equal(ssh443InsteadOf("git@github.com:Yang-Code01/pi-web-client.git"), "", "已经是 SSH 了不用顶替");
 assert.equal(ssh443InsteadOf("https://gitlab.com/a/b.git"), "", "别的宿主不吃 GitHub 的 insteadOf");
 assert.equal(ssh443InsteadOf(""), "");
-assert.ok(/ssh443InsteadOf\(String\(git\(\["remote", "get-url", "origin"\]\)/.test(workerSrc), "换传输前要先从 origin 读出 URL，不能硬猜");
+assert.ok(
+  /ssh443InsteadOf\(String\(git\(\["remote", "get-url", "origin"\]\)/.test(workerSrc),
+  "换传输前要先从 origin 读出 URL，不能硬猜",
+);
 assert.ok(/GIT_SSH_COMMAND/.test(workerSrc), "ssh 要带 BatchMode/ConnectTimeout，否则会停下来等人输密码");
 assert.ok(/GIT_TERMINAL_PROMPT = "0"/.test(workerSrc), "worker 没有控制台，任何路径都不许等凭据");
 
@@ -266,7 +296,12 @@ assert.deepEqual(
   "没有记忆时顺序照旧：直连 → 代理 → 换传输",
 );
 assert.deepEqual(
-  steps(orderCandidates({ kind: "proxy", proxy: "http://127.0.0.1:18791/" }, { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"] })),
+  steps(
+    orderCandidates(
+      { kind: "proxy", proxy: "http://127.0.0.1:18791/" },
+      { proxies: ["http://127.0.0.1:7899", "http://127.0.0.1:18791"] },
+    ),
+  ),
   ["proxy:http://127.0.0.1:18791", "direct", "proxy:http://127.0.0.1:7899"],
   "上次走通的代理提到最前（URL 写法不同也算同一个），其余保持原序",
 );
@@ -325,7 +360,11 @@ assert.match(noChangeHit({ ...ok, runningId: "f4148e95-aaaa" }), /f4148e95/, "�
 assert.equal(noChangeHit({ ...ok, runningId: "0badc0de-aaaa" }), null, "磁盘已是目标、脑还是旧的：要继续");
 assert.equal(noChangeHit({ ...ok, runningId: "" }), null, "传了空串 = 不知道谁在跑：不短路");
 assert.equal(noChangeHit({ ...ok, runningId: "0.3.1" }), null, "版号当 id（没 dist 跑源码）不算任何提交");
-assert.equal(noChangeHit({ ...ok, buildSha: "0badc0de-x", runningId: "f4148e95-aaaa" }), null, "脑是目标但磁盘不是：下次重启会载错产物，也要编");
+assert.equal(
+  noChangeHit({ ...ok, buildSha: "0badc0de-x", runningId: "f4148e95-aaaa" }),
+  null,
+  "脑是目标但磁盘不是：下次重启会载错产物，也要编",
+);
 
 // ------------------------------------------------- ⑫ 按改动文件决定编哪几个包
 
@@ -366,12 +405,14 @@ assert.ok(/webBuildId: WEB_BUILD_ID/.test(indexSrc), "hello 要带 webBuildId");
 const webBuildSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "scripts", "build.mjs"), "utf8");
 assert.ok(/"--outDir", STAGE/.test(webBuildSrc), "vite 要编到 dist.next，不能直接写 dist");
 assert.ok(
-  webBuildSrc.indexOf("if (tsc || vite)") > 0 && webBuildSrc.indexOf("if (tsc || vite)") < webBuildSrc.indexOf("promoteDist()"),
+  webBuildSrc.indexOf("if (tsc || vite)") > 0 &&
+    webBuildSrc.indexOf("if (tsc || vite)") < webBuildSrc.indexOf("promoteDist()"),
   "tsc / vite 任一失败都在换上去之前退出",
 );
 assert.ok(/PI_WEB_DEFER_PROMOTE: "1"/.test(buildSrc), "根构建要让 web 先不换");
 assert.ok(
-  buildSrc.indexOf("if (failed.length)") > 0 && buildSrc.indexOf("if (failed.length)") < buildSrc.indexOf("promoteDist()"),
+  buildSrc.indexOf("if (failed.length)") > 0 &&
+    buildSrc.indexOf("if (failed.length)") < buildSrc.indexOf("promoteDist()"),
   "根构建要等所有包都过了再换 web/dist",
 );
 const appSrc = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "web", "src", "app.ts"), "utf8");
@@ -408,12 +449,22 @@ assert.ok(/checkBuild\(String\(msg\.webBuildId \?\? msg\.buildId\)\)/.test(appSr
   assert.equal(older?.stage, "switched", "时间戳比壳早就不算这一轮的");
 
   // 壳自己记下了 nochange（runDeploy 跳过换脑那条路）：壳的记录也要说「已是最新」。
-  const byShell = pickRun(worker("ok", "2026-12-01T09:00:00Z"), { phase: "switched", at: Date.parse("2026-12-01T10:00:00Z"), ok: true, nochange: true }, "host", 7864);
+  const byShell = pickRun(
+    worker("ok", "2026-12-01T09:00:00Z"),
+    { phase: "switched", at: Date.parse("2026-12-01T10:00:00Z"), ok: true, nochange: true },
+    "host",
+    7864,
+  );
   assert.equal(byShell?.result, "nochange", "壳的 nochange 要透给面板");
   assert.equal(byShell?.phase, "ok");
 
   // 壳正在跑：running 映射成面板的 running，别被 worker 的旧状态抢走。
-  const live = pickRun(worker("nochange", "2026-12-01T10:05:00Z"), { phase: "running", at: Date.parse("2026-12-01T10:00:00Z") }, "host", 7864);
+  const live = pickRun(
+    worker("nochange", "2026-12-01T10:05:00Z"),
+    { phase: "running", at: Date.parse("2026-12-01T10:00:00Z") },
+    "host",
+    7864,
+  );
   assert.equal(live?.phase, "running");
   assert.equal(live?.stage, "running");
 }

@@ -7,7 +7,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applyFrame } from "../src/frames.ts";
-import { ghAccountPair, ghAge, ghBareRefs, ghCardLinks, ghChurn, ghLinksIn, reviewAffordance } from "../src/github-shared.ts";
+import {
+  ghAccountPair,
+  ghAge,
+  ghBareRefs,
+  ghCardLinks,
+  ghChurn,
+  ghLinksIn,
+  reviewAffordance,
+} from "../src/github-shared.ts";
 import { githubFeature } from "../src/github-settings.ts";
 
 test("ghLinksIn：认出 pull / issue / commit，保留仓库与号", () => {
@@ -26,8 +34,13 @@ test("ghLinksIn：认出 pull / issue / commit，保留仓库与号", () => {
 });
 
 test("ghLinksIn：同一条链接出现两次只算一张卡（顺序按第一次出现）", () => {
-  const links = ghLinksIn("https://github.com/a/b/pull/1\nhttps://github.com/a/b/pull/1\nhttps://github.com/a/b/pull/2");
-  assert.deepEqual(links.map((l) => l.id), ["1", "2"]);
+  const links = ghLinksIn(
+    "https://github.com/a/b/pull/1\nhttps://github.com/a/b/pull/1\nhttps://github.com/a/b/pull/2",
+  );
+  assert.deepEqual(
+    links.map((l) => l.id),
+    ["1", "2"],
+  );
 });
 
 test("ghLinksIn：句尾的标点不算进号里，非 github 的链接不认", () => {
@@ -70,7 +83,10 @@ test("ghBareRefs：裸 #669 和 issue 号不认（本仓库 issue / PR 共用一
 });
 
 test("ghBareRefs：会话仓库还没问回来时也给号（repo / url 空着，卡片等判据）", () => {
-  assert.deepEqual(ghBareRefs("PR #669", "").map((r) => [r.repo, r.url, r.id, r.weak]), [["", "", "669", true]]);
+  assert.deepEqual(
+    ghBareRefs("PR #669", "").map((r) => [r.repo, r.url, r.id, r.weak]),
+    [["", "", "669", true]],
+  );
 });
 
 test("ghCardLinks：URL 那张优先（有依据的先画），同号不再猜一张", () => {
@@ -82,19 +98,38 @@ test("ghCardLinks：URL 那张优先（有依据的先画），同号不再猜�
 
 test("ghCardLinks：别的仓库同号 URL 不吞掉本仓的猜测卡", () => {
   const links = ghCardLinks("https://github.com/acme/other/pull/669 与 PR #669", "a/b", 5);
-  assert.deepEqual(links.map((l) => [l.repo, l.id]), [["acme/other", "669"], ["a/b", "669"]]);
+  assert.deepEqual(
+    links.map((l) => [l.repo, l.id]),
+    [
+      ["acme/other", "669"],
+      ["a/b", "669"],
+    ],
+  );
 });
 
 test("ghCardLinks：一张卡最多 max 张，URL 排在猜测卡前面", () => {
   const text = "https://github.com/a/b/pull/1 https://github.com/a/b/pull/2 PR #3";
-  assert.deepEqual(ghCardLinks(text, "a/b", 2).map((l) => l.id), ["1", "2"]);
-  assert.deepEqual(ghCardLinks(text, "a/b", 3).map((l) => l.id), ["1", "2", "3"]);
+  assert.deepEqual(
+    ghCardLinks(text, "a/b", 2).map((l) => l.id),
+    ["1", "2"],
+  );
+  assert.deepEqual(
+    ghCardLinks(text, "a/b", 3).map((l) => l.id),
+    ["1", "2", "3"],
+  );
 });
 
 test("ghCardLinks：bare=false 只要 URL（内网通没有会话仓库可补，不猜裸号）", () => {
   const text = "PR #669 与 https://github.com/a/b/issues/7";
-  assert.deepEqual(ghCardLinks(text, "a/b", 5, false).map((l) => [l.kind, l.id]), [["issue", "7"]]);
-  assert.deepEqual(ghCardLinks(text, "a/b", 5).map((l) => l.id), ["7", "669"], "缺省仍然猜");
+  assert.deepEqual(
+    ghCardLinks(text, "a/b", 5, false).map((l) => [l.kind, l.id]),
+    [["issue", "7"]],
+  );
+  assert.deepEqual(
+    ghCardLinks(text, "a/b", 5).map((l) => l.id),
+    ["7", "669"],
+    "缺省仍然猜",
+  );
 });
 
 test("ghAge：刚刚 / 分钟 / 小时 / 天 四档", () => {
@@ -131,26 +166,52 @@ test("设置：乱值不算「开」（存坏了的偏好别把面板推出来�
 });
 
 test("链接卡上的评审钮：只有 PR 卡画（issue / commit 卡不画一颗点了没用的钮）", () => {
-  assert.deepEqual(reviewAffordance({ kind: "issue", cardRepo: "a/b", sessionRepo: "a/b" }), { show: false, disabled: false, reason: "" });
-  assert.deepEqual(reviewAffordance({ kind: "commit", cardRepo: "a/b", sessionRepo: "a/b" }), { show: false, disabled: false, reason: "" });
+  assert.deepEqual(reviewAffordance({ kind: "issue", cardRepo: "a/b", sessionRepo: "a/b" }), {
+    show: false,
+    disabled: false,
+    reason: "",
+  });
+  assert.deepEqual(reviewAffordance({ kind: "commit", cardRepo: "a/b", sessionRepo: "a/b" }), {
+    show: false,
+    disabled: false,
+    reason: "",
+  });
 });
 
 test("链接卡上的评审钮：同仓可点（仓库名大小写不算差异）", () => {
-  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "Acme/Widgets", sessionRepo: "acme/widgets" }), { show: true, disabled: false, reason: "" });
+  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "Acme/Widgets", sessionRepo: "acme/widgets" }), {
+    show: true,
+    disabled: false,
+    reason: "",
+  });
 });
 
 test("链接卡上的评审钮：会话仓库还没问回来时先亮着（不是一屏灰再变亮）", () => {
-  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "acme/widgets", sessionRepo: "" }), { show: true, disabled: false, reason: "" });
-  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "", sessionRepo: "acme/widgets" }), { show: true, disabled: false, reason: "" });
+  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "acme/widgets", sessionRepo: "" }), {
+    show: true,
+    disabled: false,
+    reason: "",
+  });
+  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "", sessionRepo: "acme/widgets" }), {
+    show: true,
+    disabled: false,
+    reason: "",
+  });
 });
 
 test("链接卡上的评审钮：跨仓灰掉并给理由码（桥那边还会再拒一次）", () => {
-  assert.deepEqual(reviewAffordance({ kind: "pull", cardRepo: "acme/widgets", sessionRepo: "yang-code01/pi-web-client" }), { show: true, disabled: true, reason: "foreign" });
+  assert.deepEqual(
+    reviewAffordance({ kind: "pull", cardRepo: "acme/widgets", sessionRepo: "yang-code01/pi-web-client" }),
+    { show: true, disabled: true, reason: "foreign" },
+  );
 });
 
 test("帧：github.pr / github.seen 只驱动面板，不改纯视图状态", () => {
   // 改这张表的返回值 = 每次 `gh` 调用都重画左栏/状态行，是实打实的性能回退，所以钉住它。
-  assert.deepEqual(applyFrame({ currentId: "s1" }, { type: "github.pr", sessionId: "s1", repo: "a/b", number: 3 }, 0), []);
+  assert.deepEqual(
+    applyFrame({ currentId: "s1" }, { type: "github.pr", sessionId: "s1", repo: "a/b", number: 3 }, 0),
+    [],
+  );
   assert.deepEqual(applyFrame({ currentId: "s1" }, { type: "github.seen", sessionId: "s1", links: [] }, 0), []);
 });
 

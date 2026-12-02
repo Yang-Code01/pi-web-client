@@ -52,12 +52,40 @@ const check = (cond, msg) => {
 
 // ---- Jira 的假数据：两张票 + 一个项目，够面板走完 config → me → issues / projects / recent --------
 const ISSUES = [
-  { key: "CASPH30INC-17967", summary: "探针用的第一张票", type: "Bug", priority: "High", status: "In Progress", assignee: "Probe", updated: "2026-11-17T10:00:00.000+0800" },
-  { key: "ABC_DEF-42", summary: "探针用的第二张票", type: "Task", priority: null, status: "Open", assignee: "Probe", updated: "2026-11-17T09:00:00.000+0800" },
+  {
+    key: "CASPH30INC-17967",
+    summary: "探针用的第一张票",
+    type: "Bug",
+    priority: "High",
+    status: "In Progress",
+    assignee: "Probe",
+    updated: "2026-11-17T10:00:00.000+0800",
+  },
+  {
+    key: "ABC_DEF-42",
+    summary: "探针用的第二张票",
+    type: "Task",
+    priority: null,
+    status: "Open",
+    assignee: "Probe",
+    updated: "2026-11-17T09:00:00.000+0800",
+  },
 ];
 const JIRA_ROUTES = {
-  "/api/jira/config": () => ({ configured: true, siteUrl: "https://acme.atlassian.net", email: "me@acme.dev", keyMask: "…9f2c", readonly: false }),
-  "/api/jira/me": () => ({ accountId: "acc-probe", displayName: "Probe", email: "me@acme.dev", timezone: "Asia/Shanghai", avatarUrl: "" }),
+  "/api/jira/config": () => ({
+    configured: true,
+    siteUrl: "https://acme.atlassian.net",
+    email: "me@acme.dev",
+    keyMask: "…9f2c",
+    readonly: false,
+  }),
+  "/api/jira/me": () => ({
+    accountId: "acc-probe",
+    displayName: "Probe",
+    email: "me@acme.dev",
+    timezone: "Asia/Shanghai",
+    avatarUrl: "",
+  }),
   "/api/jira/issues": () => ({ issues: ISSUES }),
   "/api/jira/projects": () => ({ projects: [{ key: "CASPH30INC", name: "CASPH30" }] }),
   "/api/jira/attachments/root": () => ({ root: null }),
@@ -70,7 +98,15 @@ const child = spawn(process.execPath, [path.join(REPO, "bridge", "dist", "index.
   stdio: ["ignore", "pipe", "pipe"],
   // PI_WEB_TUNNEL=0：隔离实例不起隧道；PI_WEB_NO_EXT=1：不装 / 不探扩展。
   // 不带 PI_HOST_LINK：本进程可能是 7864 那份壳起的会话，带着它子桥会去连壳的命名管道、连不上就退。
-  env: { ...baseEnv, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_AGENT_DIR: AGENT, PI_WEB_ROOT: path.join(REPO, "web", "dist"), PI_WEB_TUNNEL: "0", PI_WEB_NO_EXT: "1" },
+  env: {
+    ...baseEnv,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_AGENT_DIR: AGENT,
+    PI_WEB_ROOT: path.join(REPO, "web", "dist"),
+    PI_WEB_TUNNEL: "0",
+    PI_WEB_NO_EXT: "1",
+  },
 });
 const bridgeOut = [];
 child.stdout.on("data", (b) => bridgeOut.push(b.toString()));
@@ -90,11 +126,16 @@ async function until(fn, ms, label) {
   console.error(bridgeOut.join("").slice(-3000));
   // 超时了先把面板现状打出来：下次再红，一眼看得出停在哪一步（空壳 / 表单 / 报错）。
   if (pageRef && !pageRef.isClosed()) {
-    console.error("面板现状:", await pageRef.evaluate(() => ({
-      back: document.querySelectorAll(".jc-back").length,
-      shellChildren: [...document.querySelectorAll(".jc-console")].map((s) => s.children.length),
-      pane: (document.querySelector(".jc-pane")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 300),
-    })).catch(() => "(页面已不可读)"));
+    console.error(
+      "面板现状:",
+      await pageRef
+        .evaluate(() => ({
+          back: document.querySelectorAll(".jc-back").length,
+          shellChildren: [...document.querySelectorAll(".jc-console")].map((s) => s.children.length),
+          pane: (document.querySelector(".jc-pane")?.textContent ?? "").replace(/\s+/g, " ").slice(0, 300),
+        }))
+        .catch(() => "(页面已不可读)"),
+    );
   }
   throw new Error(`timeout waiting for ${label}`);
 }
@@ -157,7 +198,12 @@ try {
 
   // ---- 1. 点一次：恰好挂载一次
   await jiraBtn.click();
-  await until(async () => (await page.locator(".jira-issue").count()) > 0 && (await page.locator(".jira-issue").first().isVisible()), 15000, "面板出现且列表到货");
+  await until(
+    async () =>
+      (await page.locator(".jira-issue").count()) > 0 && (await page.locator(".jira-issue").first().isVisible()),
+    15000,
+    "面板出现且列表到货",
+  );
   await sleep(1600); // 等 config / me / lists / recent 的迟到重画都落地
   const mounts = await page.evaluate(() => window.__jc.map((m) => ({ ...m })));
   log("挂载记录:", JSON.stringify(mounts));
@@ -165,7 +211,10 @@ try {
   const entered = mounts.filter((m) => m.anims.includes("mac-window-in")).length;
   check(entered === 1 && mounts.length === 1, `入场动画只演一次（带 mac-window-in 的挂载 ${entered} 次）`);
   check((await page.locator(".jc-back").count()) === 1, "页面上只有一个 .jc-back");
-  check((await page.locator('[role="dialog"][aria-label="Jira"]').count()) === 1, "页面上只有一扇 role=dialog 的 Jira 窗");
+  check(
+    (await page.locator('[role="dialog"][aria-label="Jira"]').count()) === 1,
+    "页面上只有一扇 role=dialog 的 Jira 窗",
+  );
   await page.screenshot({ path: path.join(OUT, "panel-open.png") });
 
   // ---- 2. 切分区 / 刷新：重画不许重挂
@@ -191,10 +240,18 @@ try {
 
   // ---- 4. 再点一次：重新开场，仍然只挂一次（关闭时把 shell 清干净了）
   await jiraBtn.click();
-  await until(async () => (await page.locator(".jira-issue").count()) > 0 && (await page.locator(".jira-issue").first().isVisible()), 15000, "面板再次出现");
+  await until(
+    async () =>
+      (await page.locator(".jira-issue").count()) > 0 && (await page.locator(".jira-issue").first().isVisible()),
+    15000,
+    "面板再次出现",
+  );
   await sleep(1600);
   const total = await page.evaluate(() => window.__jc.length);
-  const reentered = await page.evaluate((from) => window.__jc.slice(from).filter((m) => m.anims.includes("mac-window-in")).length, beforeClose);
+  const reentered = await page.evaluate(
+    (from) => window.__jc.slice(from).filter((m) => m.anims.includes("mac-window-in")).length,
+    beforeClose,
+  );
   check(total === beforeClose + 1, `关了再开：只再挂载一次（累计 ${total} 次）`);
   check(reentered === 1, `再次打开入场照旧演一次（实际 ${reentered} 次）`);
 } finally {

@@ -51,11 +51,42 @@ const OVERRIDE = process.env.HINT_CSS ?? "";
 fs.rmSync(path.dirname(OUT), { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "1.4.0",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 // 运行中 + owned：状态行有转圈和「中断」，工具行有「释放会话」—— 和用户截图那一行同一副样子。
-const SES = { id: "probe-hint", name: "下沿一行", cwd: REPO, file: null, owned: true, origin: "web", running: true, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "跑着" };
+const SES = {
+  id: "probe-hint",
+  name: "下沿一行",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "web",
+  running: true,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "跑着",
+};
 // 空闲会话：状态行只剩目录 chip。切会话比给运行中的那条塞帧更接近真实路径，也不会重画掉工具箱。
 const SES_IDLE = { ...SES, id: "probe-hint-idle", name: "下沿一行（空闲）", running: false, preview: "" };
 const ITEMS = [{ kind: "user", id: "u1", ts: Date.now() - 30_000, text: "跑着的时候底下这一行被拆成两行了。" }];
@@ -71,7 +102,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -105,24 +139,60 @@ server.on("upgrade", (req, socket, head) => {
       }
       if (msg.type === "subscribe") {
         const one = msg.sessionId === SES_IDLE.id ? SES_IDLE : SES;
-        ws.send(JSON.stringify({ type: "session", sessionId: one.id, state: one, items: one === SES ? ITEMS : [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: one.id,
+            state: one,
+            items: one === SES ? ITEMS : [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "settings.get") {
-        ws.send(JSON.stringify({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, values: {}, raw: "{}" }));
+        ws.send(
+          JSON.stringify({
+            type: "settings",
+            scope: msg.scope ?? "global",
+            cwd: msg.cwd,
+            path: "probe",
+            exists: false,
+            values: {},
+            raw: "{}",
+          }),
+        );
       }
       if (msg.type === "ext.inventory") {
-        ws.send(JSON.stringify({ type: "ext.inventory", cwd: msg.cwd ?? REPO, packages: [], packagesExtra: [], extensions: [], mcp: [], mcpError: null, updates: 0, checkedAt: Date.now(), mcpReady: true, versionsChecked: true }));
+        ws.send(
+          JSON.stringify({
+            type: "ext.inventory",
+            cwd: msg.cwd ?? REPO,
+            packages: [],
+            packagesExtra: [],
+            extensions: [],
+            mcp: [],
+            mcpError: null,
+            updates: 0,
+            checkedAt: Date.now(),
+            mcpReady: true,
+            versionsChecked: true,
+          }),
+        );
       }
     });
-    ws.send(JSON.stringify({
-      type: "hello",
-      me: ME,
-      sessions: [SES, SES_IDLE],
-      manage: { pin: [], order: [SES.id, SES_IDLE.id], archived: [] },
-      trash: [],
-      tunnel: TUNNEL,
-      ui: { chrome: {}, labels: true },
-    }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: [SES, SES_IDLE],
+        manage: { pin: [], order: [SES.id, SES_IDLE.id], archived: [] },
+        trash: [],
+        tunnel: TUNNEL,
+        ui: { chrome: {}, labels: true },
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -140,10 +210,13 @@ const measure = (page) =>
     const status = hint?.querySelector(".hint-status");
     const tools = hint?.querySelector(".hint-tools");
     if (!hint || !status || !tools) return null;
-    const shown = (box) => [...box.children].filter((n) => n.getClientRects().length > 0 && getComputedStyle(n).display !== "none");
+    const shown = (box) =>
+      [...box.children].filter((n) => n.getClientRects().length > 0 && getComputedStyle(n).display !== "none");
     const statusKids = shown(status);
     const statusGap = parseFloat(getComputedStyle(status).columnGap || "0") || 0;
-    const natural = statusKids.reduce((sum, n) => sum + n.getBoundingClientRect().width, 0) + Math.max(0, statusKids.length - 1) * statusGap;
+    const natural =
+      statusKids.reduce((sum, n) => sum + n.getBoundingClientRect().width, 0) +
+      Math.max(0, statusKids.length - 1) * statusGap;
     const hr = hint.getBoundingClientRect();
     const sr = status.getBoundingClientRect();
     const tr = tools.getBoundingClientRect();
@@ -160,7 +233,7 @@ const measure = (page) =>
       slack: Math.round(inner - need),
       // 比中心，不比 top：两段高度不一样（空闲时状态行只有一颗 chip，工具行是 26px 的按钮），
       // `align-items: center` 会把 top 错开几像素，那不是换行。
-      sameRow: Math.abs((tr.top + tr.height / 2) - (sr.top + sr.height / 2)) < 8,
+      sameRow: Math.abs(tr.top + tr.height / 2 - (sr.top + sr.height / 2)) < 8,
       // 子元素被挤出去多少：`flex: 1 1 0` 那种「让状态行随便缩」的修法会在这里留一截。
       statusOverflow: Math.round(Math.max(0, status.scrollWidth - status.clientWidth)),
       statusText: (status.innerText || "").trim().replace(/\s+/g, " "),
@@ -209,10 +282,34 @@ try {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card");
+  await until(
+    () =>
+      page
+        .locator(".session-card")
+        .count()
+        .then((n) => n > 0),
+    8000,
+    "session card",
+  );
   await page.locator(".session-card").first().click();
-  await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 8000, "composer");
-  await until(() => page.locator(".hint-status.busy").count().then((n) => n === 1), 5000, "running line");
+  await until(
+    () =>
+      page
+        .locator(".hint-tools")
+        .count()
+        .then((n) => n === 1),
+    8000,
+    "composer",
+  );
+  await until(
+    () =>
+      page
+        .locator(".hint-status.busy")
+        .count()
+        .then((n) => n === 1),
+    5000,
+    "running line",
+  );
   if (OVERRIDE) {
     await page.addStyleTag({ content: OVERRIDE });
     console.log(`覆盖样式：${OVERRIDE}`);
@@ -223,7 +320,10 @@ try {
   const WIDTHS = [1600, 1440, 1366, 1280, 1200, 1120, 1024, 960, 900];
   const running = await sweep(page, WIDTHS, "运行中");
   // 这一条是这个 bug 的本体：改前 `flex: 1 1 260px` 预留了 260px，自然宽度明明够，tools 却被挤下去。
-  ok(running.some((r) => r.sameRow && r.slack >= 0), "运行中：至少有一档「够宽且同一行」（改前整列都换行）");
+  ok(
+    running.some((r) => r.sameRow && r.slack >= 0),
+    "运行中：至少有一档「够宽且同一行」（改前整列都换行）",
+  );
   // 960 这一档正好落在「自然宽度够、旧写法却换行」的窗口里，留张图做改前 / 改后的对照。
   await page.setViewportSize({ width: 960, height: 860 });
   await sleep(200);
@@ -232,8 +332,24 @@ try {
   // 2) 空闲：状态行只剩目录 chip，不该因为换行决策变了就塌成一条缝。
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.locator(`.session-card[data-id="${SES_IDLE.id}"]`).dispatchEvent("click");
-  await until(() => page.locator(".hint-status.busy").count().then((n) => n === 0), 8000, "idle line");
-  await until(() => page.locator(".composer .hint-tools").count().then((n) => n === 1), 8000, "idle composer");
+  await until(
+    () =>
+      page
+        .locator(".hint-status.busy")
+        .count()
+        .then((n) => n === 0),
+    8000,
+    "idle line",
+  );
+  await until(
+    () =>
+      page
+        .locator(".composer .hint-tools")
+        .count()
+        .then((n) => n === 1),
+    8000,
+    "idle composer",
+  );
   await sleep(200);
   await sweep(page, [1600, 1024, 900], "空闲");
   await page.setViewportSize({ width: 1024, height: 860 });
@@ -242,10 +358,38 @@ try {
 
   // 3) 等你批准：状态行多了文案和秒数，同样不许溢出、不许把工具行无故挤下去。
   await page.locator(`.session-card[data-id="${SES.id}"]`).dispatchEvent("click");
-  await until(() => page.locator(".hint-status.busy").count().then((n) => n === 1), 8000, "running again");
-  await until(() => page.locator(".composer .hint-tools").count().then((n) => n === 1), 8000, "composer after switch");
-  send({ type: "approval.add", sessionId: SES.id, approval: { id: "ap1", sessionId: SES.id, title: "允许执行 bash？", message: "npm test", createdAt: Date.now() } });
-  await until(() => page.locator(".hint-status.busy.wait").count().then((n) => n === 1), 5000, "waiting line");
+  await until(
+    () =>
+      page
+        .locator(".hint-status.busy")
+        .count()
+        .then((n) => n === 1),
+    8000,
+    "running again",
+  );
+  await until(
+    () =>
+      page
+        .locator(".composer .hint-tools")
+        .count()
+        .then((n) => n === 1),
+    8000,
+    "composer after switch",
+  );
+  send({
+    type: "approval.add",
+    sessionId: SES.id,
+    approval: { id: "ap1", sessionId: SES.id, title: "允许执行 bash？", message: "npm test", createdAt: Date.now() },
+  });
+  await until(
+    () =>
+      page
+        .locator(".hint-status.busy.wait")
+        .count()
+        .then((n) => n === 1),
+    5000,
+    "waiting line",
+  );
   await sleep(200);
   await sweep(page, [1600, 1280, 1024, 760], "等你批准");
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -254,7 +398,10 @@ try {
 
   // 4) 极窄：换行是允许的，但工具行不许横向溢出 composer、状态行也不许被压扁。
   const narrow = await sweep(page, [560, 390], "极窄");
-  ok(narrow.every((r) => r.toolsWidth <= r.hintWidth + 1), "极窄：工具行没横向溢出 composer");
+  ok(
+    narrow.every((r) => r.toolsWidth <= r.hintWidth + 1),
+    "极窄：工具行没横向溢出 composer",
+  );
 
   console.log(`\n截图：${OUT}/1-running.png …`);
   console.log(bad === 0 ? "\nALL OK" : `\n${bad} 处不合格`);

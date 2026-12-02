@@ -25,8 +25,11 @@ test("<title> 直接换掉（首帧 tab 就是对的），全局挂在 </head> �
   const out = injectWindowTitle(page, "测试 t1");
   assert.ok(out.includes("<title>测试 t1</title>"), "title 没换掉");
   assert.ok(out.includes('window.__piWindowTitle="测试 t1"'), "全局没注入");
-  assert.ok(out.indexOf('window.__piWindowTitle') < out.indexOf("</head>"), "全局没进 head");
-  assert.equal(out.replace(/<title>[\s\S]*?<\/title>/, "<title>pi</title>").replace(/<script>[\s\S]*?<\/script>(?=<\/head>)/, ""), page);
+  assert.ok(out.indexOf("window.__piWindowTitle") < out.indexOf("</head>"), "全局没进 head");
+  assert.equal(
+    out.replace(/<title>[\s\S]*?<\/title>/, "<title>pi</title>").replace(/<script>[\s\S]*?<\/script>(?=<\/head>)/, ""),
+    page,
+  );
 });
 
 test("标题里的尖括号与引号不会把标签 / 脚本提前闭合", () => {

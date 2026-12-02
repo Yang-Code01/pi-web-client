@@ -51,10 +51,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-split", name: "拖宽度", cwd: CWD, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "拖宽度" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
+const SES = {
+  id: "probe-split",
+  name: "拖宽度",
+  cwd: CWD,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "拖宽度",
+};
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "拖一下预览的宽度。" },
   { kind: "assistant", id: "a1", ts: Date.now() - 50_000, model: "pi", text: "拖到最右看看还能不能关。" },
@@ -68,7 +98,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -78,7 +111,16 @@ const server = http.createServer((req, res) => {
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
       const name = path.basename(MD);
-      return json(200, { token: "tok", rel: name, name, abs: MD, root: CWD, size: 40, mtime: Date.now(), kind: "markdown" });
+      return json(200, {
+        token: "tok",
+        rel: name,
+        name,
+        abs: MD,
+        root: CWD,
+        size: 40,
+        mtime: Date.now(),
+        kind: "markdown",
+      });
     });
     return;
   }
@@ -113,10 +155,29 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SES.id, state: SES, items: ITEMS, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SES.id,
+          state: SES,
+          items: ITEMS,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SES], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SES],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -135,7 +196,17 @@ try {
 
   // 打开预览（页面自己的入口就是这条事件，见 app.ts 的 pi-preview 监听）。
   await page.evaluate((p) => window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: p } })), MD);
-  await until(async () => (await page.locator(".viewer-body").innerText().catch(() => "")).includes("预览面板里"), 8000, "preview");
+  await until(
+    async () =>
+      (
+        await page
+          .locator(".viewer-body")
+          .innerText()
+          .catch(() => "")
+      ).includes("预览面板里"),
+    8000,
+    "preview",
+  );
   await sleep(200);
 
   const geom = () =>
@@ -150,7 +221,9 @@ try {
         right: Math.round(vr.right),
         full: v.classList.contains("full"),
         chatLeft: chat ? Math.round(chat.getBoundingClientRect().left) : null,
-        grip: grip ? { x: Math.round(grip.getBoundingClientRect().x + grip.getBoundingClientRect().width / 2), y: 300 } : null,
+        grip: grip
+          ? { x: Math.round(grip.getBoundingClientRect().x + grip.getBoundingClientRect().width / 2), y: 300 }
+          : null,
         vw: window.innerWidth,
         // #755：宽度记忆并进了 `pi.dialogGeom.preview`（只有宽度，没有位置）。
         saved: JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "null")?.preview?.w ?? null,
@@ -207,7 +280,10 @@ try {
   check(Boolean(closeBtn?.hittable), "关闭按钮那一点真的点到它（没被盖住）");
   check(Boolean(fullBtn?.hittable), "全屏按钮那一点真的点到它");
   const escaped = btns.filter((b) => !b.inside);
-  check(escaped.length === 0, `没有按钮跑出视口（${escaped.length} 个越界：${escaped.map((b) => b.label).join(" / ") || "无"}）`);
+  check(
+    escaped.length === 0,
+    `没有按钮跑出视口（${escaped.length} 个越界：${escaped.map((b) => b.label).join(" / ") || "无"}）`,
+  );
   await page.screenshot({ path: path.join(OUT, "1-narrowest.png") });
 
   // ---------------------------------------------------------------- 2. 拖到覆盖聊天区：自动全屏
@@ -248,7 +324,12 @@ try {
   const after = await headerButtons();
   check(
     after.every((b) => b.inside),
-    `默认宽度下所有头部按钮都在视口内（${after.filter((b) => !b.inside).map((b) => b.label).join(" / ") || "全部"}）`,
+    `默认宽度下所有头部按钮都在视口内（${
+      after
+        .filter((b) => !b.inside)
+        .map((b) => b.label)
+        .join(" / ") || "全部"
+    }）`,
   );
 } catch (err) {
   failed += 1;

@@ -268,7 +268,9 @@ export class RepoPicker {
     // 这一层自己是仓库时，面包屑末尾直接标出来：省得用户再猜「它算不算」。
     if (this.self) {
       const tag = el("span", "repopick-selftag", tr("本层就是仓库"));
-      const bits = [this.self.branch, this.self.dirty ? tr("{p1} 处改动", { p1: this.self.dirty }) : ""].filter(Boolean);
+      const bits = [this.self.branch, this.self.dirty ? tr("{p1} 处改动", { p1: this.self.dirty }) : ""].filter(
+        Boolean,
+      );
       tag.title = bits.join(" · ");
       this.crumbs.append(tag);
     }
@@ -314,7 +316,10 @@ export class RepoPicker {
       else if (row.info) mark.classList.add("repo");
       btn.append(mark, el("span", "repopick-name", row.name));
       if (row.info) {
-        const bits = [row.info.branch || (row.info.detached ? tr("游离 HEAD") : ""), row.info.dirty ? tr("{p1} 处改动", { p1: row.info.dirty }) : ""].filter(Boolean);
+        const bits = [
+          row.info.branch || (row.info.detached ? tr("游离 HEAD") : ""),
+          row.info.dirty ? tr("{p1} 处改动", { p1: row.info.dirty }) : "",
+        ].filter(Boolean);
         if (bits.length) btn.append(el("span", "repopick-badge", bits.join(" · ")));
       } else if (row.info === null) {
         btn.append(el("span", "repopick-faint", tr("不是仓库")));
@@ -370,7 +375,9 @@ export class RepoPicker {
   /** 键盘上下移：只在当前筛出来的行之间走，仓库行才停（不是仓库的点下去是「进入」，不是选）。 */
   private step(delta: number): void {
     // 只在这一刻**看得见**的仓库行之间走：拿未筛的行算会选中屏幕上根本不存在的那一条。
-    const paths = this.matched().filter((row) => row.info).map((row) => row.path);
+    const paths = this.matched()
+      .filter((row) => row.info)
+      .map((row) => row.path);
     if (!paths.length) return;
     const at = paths.indexOf(this.selected);
     let next = 0;

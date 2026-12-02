@@ -383,7 +383,11 @@ export class GithubPanel {
     for (const account of state?.accounts ?? []) {
       const on = state?.session?.login === account.login;
       const hasPat = state?.pats?.includes(account.login);
-      add(`${account.login}${hasPat ? ` · ${tr("PAT")}` : ""}${on ? " ✓" : ""}`, () => void this.choose(account.login), on ? "on" : "");
+      add(
+        `${account.login}${hasPat ? ` · ${tr("PAT")}` : ""}${on ? " ✓" : ""}`,
+        () => void this.choose(account.login),
+        on ? "on" : "",
+      );
       if (hasPat) add(tr("删掉本机存的这枚 PAT"), () => void this.dropPat(account.login), "dim sub");
     }
     if (state?.session) {
@@ -501,7 +505,8 @@ export class GithubPanel {
     if (card && this.host.ghActions) cells.push(renderGhCard(card, this.host.ghActions));
     const state = this.state;
     if (!state) return cells;
-    if (!state.session) cells.push(el("div", "ghp-hint", tr("还没有可用的 GitHub 账号：存一枚 PAT 就能看私有仓库、也能建 PR。")));
+    if (!state.session)
+      cells.push(el("div", "ghp-hint", tr("还没有可用的 GitHub 账号：存一枚 PAT 就能看私有仓库、也能建 PR。")));
     return cells;
   }
 
@@ -512,7 +517,11 @@ export class GithubPanel {
       if (this.busy && this.issues.length === 0) cells.push(el("div", "ghp-empty", tr("正在读 issue…")));
       else if (this.issues.length === 0)
         cells.push(
-          el("div", "ghp-empty", this.issuesTruncated ? tr("issue 列表没读全，后面可能还有") : tr("这个仓库没有开着的 issue。")),
+          el(
+            "div",
+            "ghp-empty",
+            this.issuesTruncated ? tr("issue 列表没读全，后面可能还有") : tr("这个仓库没有开着的 issue。"),
+          ),
         );
       else {
         cells.push(...this.issues.map((it) => this.issueRow(it)));
@@ -602,7 +611,15 @@ export class GithubPanel {
     const { row, top, meta } = this.rowShell(pr.number, pr.title);
     if (pr.draft) top.append(el("span", "ghp-badge", tr("草稿")));
     const age = ghAge(pr.updatedAt);
-    meta.append(el("span", undefined, [pr.author || "—", `${pr.head} → ${pr.base}`, ghChurn(pr.additions, pr.deletions), age ? ghAgeText(age) : ""].filter(Boolean).join(" · ")));
+    meta.append(
+      el(
+        "span",
+        undefined,
+        [pr.author || "—", `${pr.head} → ${pr.base}`, ghChurn(pr.additions, pr.deletions), age ? ghAgeText(age) : ""]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
     row.append(meta);
     row.onclick = () => {
       this.view = "pull";
@@ -621,7 +638,9 @@ export class GithubPanel {
       openExternal: (url: string) => this.host.openExternal(url),
       askAgent: this.host.askAgent ? (text: string) => this.host.askAgent?.(text) : undefined,
       prefill: this.host.prefill ? (text: string, name?: string) => this.host.prefill?.(text, name) : undefined,
-      newSessionWith: this.host.newSessionWith ? (text: string, name?: string) => this.host.newSessionWith?.(text, name) : undefined,
+      newSessionWith: this.host.newSessionWith
+        ? (text: string, name?: string) => this.host.newSessionWith?.(text, name)
+        : undefined,
     };
   }
 

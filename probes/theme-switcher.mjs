@@ -47,7 +47,13 @@ const parse = (v) => {
   const str = String(v ?? "").trim();
   const hex = str.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
   if (hex) {
-    const h = hex[1].length === 3 ? hex[1].split("").map((c) => c + c).join("") : hex[1];
+    const h =
+      hex[1].length === 3
+        ? hex[1]
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : hex[1];
     return { rgb: [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)), a: 1 };
   }
   const nums = (str.match(/-?\d*\.?\d+/g) ?? []).map(Number);
@@ -143,7 +149,17 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "subscribe" && msg.sessionId === SESSION.id) {
-        ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: SESSION.id,
+            state: SESSION,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage") return;
     });
@@ -155,7 +171,13 @@ server.on("upgrade", (req, socket, head) => {
         manage: { pin: [], order: [SESSION.id], archived: [] },
         trash: [],
         tunnel: ME.tunnel,
-        workspace: { groups: [GROUP], overrides: {}, keys: { [SESSION.cwd.toLowerCase()]: SESSION.ws }, order: [GROUP.id], max: 6 },
+        workspace: {
+          groups: [GROUP],
+          overrides: {},
+          keys: { [SESSION.cwd.toLowerCase()]: SESSION.ws },
+          order: [GROUP.id],
+          max: 6,
+        },
       }),
     );
   });
@@ -206,17 +228,27 @@ const snap = () =>
       swatch: bgOf(".display-sheet .swatch[data-mac-accent]"),
       title: sheet?.querySelector('[data-role="dtitle"]')?.textContent ?? "",
       activeSec: sheet?.querySelector(".st-nav__item.on")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
-      navSecs: [...(sheet?.querySelectorAll(".st-nav__item") ?? [])].map((n) => n.textContent?.replace(/\s+/g, " ").trim() ?? ""),
+      navSecs: [...(sheet?.querySelectorAll(".st-nav__item") ?? [])].map(
+        (n) => n.textContent?.replace(/\s+/g, " ").trim() ?? "",
+      ),
       // 主题页现在身兼数职：chip 行、强调色行、饱和度行、快捷键行都在 data-sec="theme" 里。
-      themeRows: [...(sheet?.querySelectorAll('.set-sub[data-sec="theme"] .settings-row') ?? [])].map((n) => n.querySelector(".settings-name")?.textContent?.trim() ?? ""),
+      themeRows: [...(sheet?.querySelectorAll('.set-sub[data-sec="theme"] .settings-row') ?? [])].map(
+        (n) => n.querySelector(".settings-name")?.textContent?.trim() ?? "",
+      ),
       themeSwatches: sheet?.querySelectorAll('.set-sub[data-sec="theme"] .swatch[data-mac-accent]').length ?? 0,
       accentSec: sheet?.querySelector('[data-role="accent-row"]')?.closest(".set-sub")?.dataset.sec ?? "",
-      toneChips: [...(sheet?.querySelectorAll('[data-role="tone-row"] .tone-chip') ?? [])].map((n) => n.dataset.accentTone ?? ""),
+      toneChips: [...(sheet?.querySelectorAll('[data-role="tone-row"] .tone-chip') ?? [])].map(
+        (n) => n.dataset.accentTone ?? "",
+      ),
       onTone: sheet?.querySelector('[data-role="tone-row"] .tone-chip.on')?.dataset.accentTone ?? "",
-      cards: [...(sheet?.querySelectorAll('[data-role="look-cards"] .st-card') ?? [])].map((n) => (n.textContent ?? "").replace(/\s+/g, " ").trim()),
+      cards: [...(sheet?.querySelectorAll('[data-role="look-cards"] .st-card') ?? [])].map((n) =>
+        (n.textContent ?? "").replace(/\s+/g, " ").trim(),
+      ),
       chips: [...(sheet?.querySelectorAll(".theme-chip") ?? [])].map((n) => n.textContent?.trim() ?? ""),
       onChips: [...(sheet?.querySelectorAll(".theme-chip.on") ?? [])].map((n) => n.dataset.theme ?? ""),
-      demoBgs: [...(sheet?.querySelectorAll(".theme-demo") ?? [])].map((n) => getComputedStyle(n).getPropertyValue("--td-bg").trim()),
+      demoBgs: [...(sheet?.querySelectorAll(".theme-demo") ?? [])].map((n) =>
+        getComputedStyle(n).getPropertyValue("--td-bg").trim(),
+      ),
       cardText: sheet?.querySelector(".st-cards")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
       footBottom: fr ? Math.round(fr.bottom) : null,
       sheetBottom: sr ? Math.round(sr.bottom) : null,
@@ -264,8 +296,14 @@ await openSheet();
 s = await snap();
 const WANT_NAV = ["语言与字号", "对话", "主题与强调色", "工作区", "界面元素"];
 ok(s.navSecs.length === WANT_NAV.length, `外观左栏五项（${s.navSecs.length}：${s.navSecs.join(" | ")}）`);
-ok(WANT_NAV.every((t, i) => (s.navSecs[i] ?? "").startsWith(t)), `五项依次是语言 / 对话 / 主题与强调色 / 工作区 / 界面元素（${s.navSecs.join(" | ")}）`);
-ok(!s.navSecs.some((t) => t.startsWith("Mac 风格") || t.startsWith("颜色")), `「Mac 风格」与「颜色」都不在左栏了（${s.navSecs.join(" | ")}）`);
+ok(
+  WANT_NAV.every((t, i) => (s.navSecs[i] ?? "").startsWith(t)),
+  `五项依次是语言 / 对话 / 主题与强调色 / 工作区 / 界面元素（${s.navSecs.join(" | ")}）`,
+);
+ok(
+  !s.navSecs.some((t) => t.startsWith("Mac 风格") || t.startsWith("颜色")),
+  `「Mac 风格」与「颜色」都不在左栏了（${s.navSecs.join(" | ")}）`,
+);
 ok(!s.navSecs.some((t) => t.includes("配色主题")), `左栏不再有「配色主题」（${s.navSecs.join(" | ")}）`);
 ok(s.activeSec.includes("主题与强调色"), `打开设置落在主题与强调色（${s.activeSec}）`);
 ok(s.title === "主题与强调色", `页标题跟着改名（${s.title}）`);
@@ -287,13 +325,25 @@ const sameScreen = await page.evaluate(() => {
   const chips = rows[0]?.getBoundingClientRect();
   const accent = rows[1]?.getBoundingClientRect();
   if (!pane || !chips || !accent) return null;
-  return { chips: chips.bottom <= pane.bottom + 1 && chips.top >= pane.top - 1, accent: accent.bottom <= pane.bottom + 1 && accent.top >= pane.top - 1 };
+  return {
+    chips: chips.bottom <= pane.bottom + 1 && chips.top >= pane.top - 1,
+    accent: accent.bottom <= pane.bottom + 1 && accent.top >= pane.top - 1,
+  };
 });
-ok(sameScreen?.chips === true && sameScreen?.accent === true, `chip 行与强调色行同屏可见（${JSON.stringify(sameScreen)}）`);
-ok(s.cards.length === 2 && s.cards[0].includes("外观主题") && s.cards[0].includes("Mac 浅色"), `顶上两张卡，第一张写当前主题（${s.cards.join(" | ")}）`);
+ok(
+  sameScreen?.chips === true && sameScreen?.accent === true,
+  `chip 行与强调色行同屏可见（${JSON.stringify(sameScreen)}）`,
+);
+ok(
+  s.cards.length === 2 && s.cards[0].includes("外观主题") && s.cards[0].includes("Mac 浅色"),
+  `顶上两张卡，第一张写当前主题（${s.cards.join(" | ")}）`,
+);
 ok(s.cards[1]?.includes("强调色") && s.cards[1].includes("蓝色"), `第二张写当前强调色（${s.cards[1] ?? ""}）`);
 ok(s.resetTitle.includes("主题"), `「恢复默认」的说明覆盖了主题（${s.resetTitle}）`);
-ok(s.footBottom !== null && Math.abs(s.footBottom - s.sheetBottom) <= 1, `底栏仍贴底（${s.footBottom} vs ${s.sheetBottom}）`);
+ok(
+  s.footBottom !== null && Math.abs(s.footBottom - s.sheetBottom) <= 1,
+  `底栏仍贴底（${s.footBottom} vs ${s.sheetBottom}）`,
+);
 const glass = await page.evaluate(() => getComputedStyle(document.querySelector(".display-sheet")).backdropFilter);
 ok(/blur/.test(glass), `设置台是毛玻璃（backdrop-filter: ${glass}）`);
 
@@ -302,7 +352,9 @@ const swatches = await page.locator('.display-sheet .set-sub[data-sec="theme"] .
 ok(swatches === 8, `macOS 强调色八颗（${swatches}）`);
 const goneRows = await page.evaluate(() => ({
   six: document.querySelectorAll(".display-sheet .swatch[data-accent]").length,
-  text: [...document.querySelectorAll(".display-sheet .settings-row")].some((r) => (r.textContent ?? "").includes("文字亮度")),
+  text: [...document.querySelectorAll(".display-sheet .settings-row")].some((r) =>
+    (r.textContent ?? "").includes("文字亮度"),
+  ),
 }));
 ok(goneRows.six === 0 && goneRows.text === false, `六色行与文字亮度行都删掉了（${JSON.stringify(goneRows)}）`);
 await page.locator('.display-sheet .swatch[data-mac-accent="purple"]').click();
@@ -314,9 +366,16 @@ await sleep(250);
 const keptRow = await page.evaluate(() => {
   const row = document.querySelector('.display-sheet .set-sub[data-sec="theme"] [data-role="accent-row"]');
   const on = row?.querySelector(".swatch.on");
-  return { row: !!row, on: on?.dataset.macAccent ?? "", accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase() };
+  return {
+    row: !!row,
+    on: on?.dataset.macAccent ?? "",
+    accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase(),
+  };
 });
-ok(keptRow.row && keptRow.on === "purple" && keptRow.accent === "#bf5af2", `换主题后强调色行还在、紫色仍亮着且换到深色那档（${JSON.stringify(keptRow)}）`);
+ok(
+  keptRow.row && keptRow.on === "purple" && keptRow.accent === "#bf5af2",
+  `换主题后强调色行还在、紫色仍亮着且换到深色那档（${JSON.stringify(keptRow)}）`,
+);
 await page.locator('.display-sheet .theme-chip[data-theme="mac-light"]').click();
 await sleep(200);
 
@@ -336,7 +395,10 @@ for (const [id, want, scheme, accent] of THEMES) {
   ok(s.accent === accent, `${id}：同是紫色，明暗两档各取各的（${s.accent}）`);
   ok(contrast(s.colorText, s.bg) >= 7, `${id}：正文对比度 ≥ 7（${contrast(s.colorText, s.bg).toFixed(1)}:1）`);
   ok(contrast(s.colorDim, s.bg) >= 4.5, `${id}：次要文字 ≥ 4.5（${contrast(s.colorDim, s.bg).toFixed(1)}:1）`);
-  ok(contrast(s.colorFaint, s.panel3) >= 4.5, `${id}：提示文字对面板 3 ≥ 4.5（${contrast(s.colorFaint, s.panel3).toFixed(1)}:1）`);
+  ok(
+    contrast(s.colorFaint, s.panel3) >= 4.5,
+    `${id}：提示文字对面板 3 ≥ 4.5（${contrast(s.colorFaint, s.panel3).toFixed(1)}:1）`,
+  );
   if (scheme === "light") {
     // 浅底最容易翻车：面板 / 顶栏 / 输入框都不许留写死的深色。
     for (const [name, c] of [
@@ -366,11 +428,17 @@ ok(JSON.stringify(s.toneChips) === JSON.stringify(["vivid", "muted"]), `饱和�
 await page.locator('.display-sheet [data-role="tone-row"] .tone-chip[data-accent-tone="muted"]').click();
 await sleep(250);
 s = await snap();
-ok(s.accentTone === "muted" && s.onTone === "muted", `点「柔和」后 data-accent-tone 与高亮都跟上了（${s.accentTone} / ${s.onTone}）`);
+ok(
+  s.accentTone === "muted" && s.onTone === "muted",
+  `点「柔和」后 data-accent-tone 与高亮都跟上了（${s.accentTone} / ${s.onTone}）`,
+);
 ok(s.accent === "#886b98", `紫色柔和档浅底 #886b98（${s.accent}）`);
 ok(s.accentDim === "#efe2f7", `柔和档的 --accent-dim 也换表（${s.accentDim}）`);
 const mutedSw = await page.evaluate(() =>
-  getComputedStyle(document.querySelector('.display-sheet .swatch[data-mac-accent="blue"]')).getPropertyValue("--sw").trim().toLowerCase(),
+  getComputedStyle(document.querySelector('.display-sheet .swatch[data-mac-accent="blue"]'))
+    .getPropertyValue("--sw")
+    .trim()
+    .toLowerCase(),
 );
 ok(mutedSw === "#5a77a2", `八色块跟着换柔和表（蓝 → #5a77a2，实际 ${mutedSw}）`);
 ok(s.cards[1]?.includes("柔和"), `摘要卡写上了饱和度（${s.cards[1] ?? ""}）`);
@@ -386,7 +454,10 @@ await sleep(350);
 s = await snap();
 ok(s.theme === "mac-light", `恢复默认后主题回 Mac 浅色（${s.theme}）`);
 ok(s.bg === "#f5f5f7", `恢复默认后底色回 #f5f5f7（${s.bg}）`);
-ok(JSON.stringify(s.onChips) === JSON.stringify(["mac-light"]), `恢复默认后 Mac 浅色那颗亮着（${s.onChips.join(",")}）`);
+ok(
+  JSON.stringify(s.onChips) === JSON.stringify(["mac-light"]),
+  `恢复默认后 Mac 浅色那颗亮着（${s.onChips.join(",")}）`,
+);
 ok(s.accentTone === "vivid" && s.onTone === "vivid", `恢复默认后饱和度回鲜艳（${s.accentTone} / ${s.onTone}）`);
 
 // 5) 选深色后刷新：主题与强调色都还在（bootTheme 在登录页之前就落了）
@@ -434,7 +505,10 @@ const withPrefs = async (prefs, fn) => {
   );
   ok(m.theme === "mac-dark", `旧主题 fjord → Mac 深色（${m.theme}）`);
   ok(m.accent === "#30d158", `旧强调色 teal → macOS 绿（${m.accent}）`);
-  ok(m.storedTheme === "mac-dark" && m.storedAccent === "green", `迁移当场写回 pi.prefs（${m.storedTheme} / ${m.storedAccent}）`);
+  ok(
+    m.storedTheme === "mac-dark" && m.storedAccent === "green",
+    `迁移当场写回 pi.prefs（${m.storedTheme} / ${m.storedAccent}）`,
+  );
   ok(!m.keptOld, "旧键（accent / text）不再留在 pi.prefs 里");
 }
 
@@ -487,7 +561,9 @@ const withPrefs = async (prefs, fn) => {
   const intro = await p2.evaluate(() => {
     const sh = document.querySelector(".theme-intro-sheet");
     const ids = [...(sh?.querySelectorAll("[data-role] .theme-chip") ?? [])].map((n) => n.dataset.theme);
-    const groups = [...(sh?.querySelectorAll("[data-role]") ?? [])].filter((n) => n.querySelector(".theme-chip")).map((n) => n.dataset.role);
+    const groups = [...(sh?.querySelectorAll("[data-role]") ?? [])]
+      .filter((n) => n.querySelector(".theme-chip"))
+      .map((n) => n.dataset.role);
     const foot = sh?.querySelector(".sheet-foot")?.getBoundingClientRect();
     return {
       ids,
@@ -499,10 +575,19 @@ const withPrefs = async (prefs, fn) => {
       seen: JSON.parse(localStorage.getItem("pi.prefs") ?? "{}").themeIntroSeen,
     };
   });
-  ok(JSON.stringify(intro.ids) === JSON.stringify(["mac-light", "mac-dark", "mac-midnight"]), `弹窗只有一排三颗（${intro.ids.join(",")}）`);
-  ok(JSON.stringify(intro.groups) === JSON.stringify(["theme-intro-mac"]), `弹窗只有 Mac 那一组（${intro.groups.join(",")}）`);
+  ok(
+    JSON.stringify(intro.ids) === JSON.stringify(["mac-light", "mac-dark", "mac-midnight"]),
+    `弹窗只有一排三颗（${intro.ids.join(",")}）`,
+  );
+  ok(
+    JSON.stringify(intro.groups) === JSON.stringify(["theme-intro-mac"]),
+    `弹窗只有 Mac 那一组（${intro.groups.join(",")}）`,
+  );
   ok(intro.titles.length === 0, `分组标题不再重复「Mac 风格」（${intro.titles.join(" | ") || "无"}）`);
-  ok(JSON.stringify(intro.on) === JSON.stringify(["mac-light"]) && intro.theme === "mac-light", `默认亮着 Mac 浅色（${intro.on.join(",")} / ${intro.theme}）`);
+  ok(
+    JSON.stringify(intro.on) === JSON.stringify(["mac-light"]) && intro.theme === "mac-light",
+    `默认亮着 Mac 浅色（${intro.on.join(",")} / ${intro.theme}）`,
+  );
   ok(intro.footIn, "「开始使用」在视口里");
   ok(intro.seen === true, "弹出即记 themeIntroSeen");
   await p2.locator('.theme-intro-sheet .theme-chip[data-theme="mac-dark"]').click();

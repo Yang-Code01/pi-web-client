@@ -93,7 +93,12 @@ test("stats：写进 stats / usage，重画顺序是 roundstats → modelchip �
   const v = view();
   const out = applyFrame(
     v,
-    statsFrame(S1, { tokens: { input: 10, output: 20, total: 30 }, cost: 0.5, context: { tokens: 40, contextWindow: 200_000 }, policy: { maxTokens: 1 } }),
+    statsFrame(S1, {
+      tokens: { input: 10, output: 20, total: 30 },
+      cost: 0.5,
+      context: { tokens: 40, contextWindow: 200_000 },
+      policy: { maxTokens: 1 },
+    }),
   );
   assert.deepEqual(out, ["roundstats", "modelchip", "queue", "context"]);
   assert.deepEqual(v.stats, { tokens: { input: 10, output: 20, total: 30 }, cost: 0.5 });
@@ -119,17 +124,19 @@ test("stats：context 里没给 contextWindow 时保留上一个（别把上下�
 test("stats / copilot：不是当前会话就什么都不画", () => {
   const v = view();
   assert.deepEqual(applyFrame(v, statsFrame(S2, { tokens: { total: 1 }, cost: 1, context: null })), []);
-  assert.deepEqual(applyFrame(v, copilotFrame(S2, { hasCopilot: true, credits: 1, requests: 1, lastAt: null, otherCost: 0 })), []);
+  assert.deepEqual(
+    applyFrame(v, copilotFrame(S2, { hasCopilot: true, credits: 1, requests: 1, lastAt: null, otherCost: 0 })),
+    [],
+  );
   assert.equal(v.stats.tokens, null);
 });
 
 test("copilot：hasCopilot 不为 true 就当没有（旧 bridge 不发这个帧）", () => {
   const yes = view();
-  assert.deepEqual(applyFrame(yes, copilotFrame(S1, { hasCopilot: true, credits: 4.5, requests: 2, lastAt: null, otherCost: 0 })), [
-    "roundstats",
-    "modelchip",
-    "queue",
-  ]);
+  assert.deepEqual(
+    applyFrame(yes, copilotFrame(S1, { hasCopilot: true, credits: 4.5, requests: 2, lastAt: null, otherCost: 0 })),
+    ["roundstats", "modelchip", "queue"],
+  );
   assert.equal(yes.copilot.credits, 4.5);
   const no = view({ copilot: { hasCopilot: true } });
   applyFrame(no, copilotFrame(S1, { hasCopilot: false }));
@@ -138,7 +145,11 @@ test("copilot：hasCopilot 不为 true 就当没有（旧 bridge 不发这个帧
 
 test("stats / copilot：exec 页签没开着时不重画队列", () => {
   const v = view({ execTabLive: () => false });
-  assert.deepEqual(applyFrame(v, statsFrame(S1, { tokens: null, cost: null, context: null })), ["roundstats", "modelchip", "context"]);
+  assert.deepEqual(applyFrame(v, statsFrame(S1, { tokens: null, cost: null, context: null })), [
+    "roundstats",
+    "modelchip",
+    "context",
+  ]);
   assert.deepEqual(applyFrame(v, copilotFrame(S1, { hasCopilot: true })), ["roundstats", "modelchip"]);
 });
 
@@ -147,7 +158,10 @@ test("stats / copilot：exec 页签没开着时不重画队列", () => {
 test("ctxlog：增量只收有数字 seq 的行，full 整份替换", () => {
   const v = view();
   v.ctxLogs.set(S1, [{ seq: 1, kind: "a" }]);
-  assert.deepEqual(applyFrame(v, ctxlogFrame(S1, { full: false, total: 3, lines: [{ seq: 1 }, { seq: 2 }, { other: "x" }] })), ["context"]);
+  assert.deepEqual(
+    applyFrame(v, ctxlogFrame(S1, { full: false, total: 3, lines: [{ seq: 1 }, { seq: 2 }, { other: "x" }] })),
+    ["context"],
+  );
   // 桥自己负责不重发（D215 的增量语义），页面只按原样追加、丢掉没有 seq 的行。
   assert.deepEqual(v.ctxLogs.get(S1), [{ seq: 1, kind: "a" }, { seq: 1 }, { seq: 2 }]);
   applyFrame(v, ctxlogFrame(S1, { full: true, total: 1, lines: [{ seq: 9 }] }));
@@ -229,7 +243,13 @@ test("approval.remove：从本地队列删掉、计数减回去（不减就永�
 
 // ---------------------------------------------------------------- ask.*
 
-const ask1 = { id: "q1", sessionId: S1, sessionName: "S1", questions: [{ id: "k1", prompt: "先问那个" }], createdAt: 0 };
+const ask1 = {
+  id: "q1",
+  sessionId: S1,
+  sessionName: "S1",
+  questions: [{ id: "k1", prompt: "先问那个" }],
+  createdAt: 0,
+};
 
 test("ask.add：追加、复位折叠、给队列页签一个 arrived", () => {
   const v = view();
@@ -255,7 +275,13 @@ test("ask.remove：填过答案就留一块残影（问卷没答完就关了）"
   assert.deepEqual(out, ["asks", "queue", "tabs", "sessions"]);
   assert.deepEqual(v.asks, []);
   assert.equal(v.sessions[0].asks, 0);
-  assert.deepEqual(v.askLost, { sessionId: S1, id: "q1", title: "先问那个", reason: "工具被中断", lines: ["先问那个\n→ 甲"] });
+  assert.deepEqual(v.askLost, {
+    sessionId: S1,
+    id: "q1",
+    title: "先问那个",
+    reason: "工具被中断",
+    lines: ["先问那个\n→ 甲"],
+  });
 });
 
 test("ask.remove：自己刚答的不算「丢了」，空的也不留残影", () => {
@@ -304,13 +330,31 @@ test("9 个构造器发出去的键名与类型是钉死的（桥与页面对不
   assert.deepEqual(keys(usageFrame(S1, null)), ["sessionId", "type", "usage"]);
   assert.deepEqual(keys(statsFrame(S1, {})), ["sessionId", "type"]);
   assert.deepEqual(keys(copilotFrame(S1, { hasCopilot: true })), ["hasCopilot", "sessionId", "type"]);
-  assert.deepEqual(keys(ctxlogFrame(S1, { full: true, total: 0, lines: [] })), ["full", "lines", "sessionId", "total", "type"]);
+  assert.deepEqual(keys(ctxlogFrame(S1, { full: true, total: 0, lines: [] })), [
+    "full",
+    "lines",
+    "sessionId",
+    "total",
+    "type",
+  ]);
   assert.deepEqual(keys(piStatusFrame(S1, true)), ["running", "sessionId", "type"]);
   assert.deepEqual(keys(approvalAddFrame(S1, {})), ["approval", "sessionId", "type"]);
   assert.deepEqual(keys(approvalRemoveFrame(S1, "a", "approve")), ["decision", "id", "sessionId", "type"]);
   assert.deepEqual(keys(askAddFrame(S1, {}, "t")), ["ask", "sessionId", "tool", "type"]);
-  assert.deepEqual(keys(askRemoveFrame(S1, "q", { status: "answered", answers: {} })), ["answers", "id", "sessionId", "status", "type"]);
-  assert.deepEqual(keys(askRemoveFrame(S1, "q", { status: "cancelled", reason: "x" })), ["id", "reason", "sessionId", "status", "type"]);
+  assert.deepEqual(keys(askRemoveFrame(S1, "q", { status: "answered", answers: {} })), [
+    "answers",
+    "id",
+    "sessionId",
+    "status",
+    "type",
+  ]);
+  assert.deepEqual(keys(askRemoveFrame(S1, "q", { status: "cancelled", reason: "x" })), [
+    "id",
+    "reason",
+    "sessionId",
+    "status",
+    "type",
+  ]);
 });
 
 test("构造器发出来的帧回到表里，仍然是那一帧（同一份词表两端都认）", () => {

@@ -57,9 +57,26 @@ const C = state("stub-c", "会话 C");
 const SESSIONS = [A, B, C];
 const MANAGE = { pin: [A.id, B.id], order: [], archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -68,7 +85,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -97,7 +117,17 @@ server.on("upgrade", (req, socket, head) => {
       }
       const s = SESSIONS.find((x) => x.id === msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       // D146：打开不改排列。桩桥只回快照，不写 pin —— 真桥也是这么做的。
     });
@@ -188,7 +218,10 @@ ok((await page.locator(".ws-session-row .pin-strip").count()) === 1, "置顶条�
 
 await page.locator('.side-toggle[data-side="left"]').click(); // 收起来再拍一张：当前会话未置顶时这条里空着
 await sleep(500);
-await page.screenshot({ path: path.join(REPO, ".scratch/pin-current-off.png"), clip: { x: 0, y: 0, width: 1440, height: 120 } });
+await page.screenshot({
+  path: path.join(REPO, ".scratch/pin-current-off.png"),
+  clip: { x: 0, y: 0, width: 1440, height: 120 },
+});
 
 await browser.close();
 await new Promise((r) => server.close(r));

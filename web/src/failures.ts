@@ -56,7 +56,8 @@ export interface SeenFail {
   at: string;
 }
 
-export type FailCode = "path" | "nocmd" | "perm" | "timeout" | "rate" | "context" | "exit" | "abort" | "stream" | "other";
+export type FailCode =
+  "path" | "nocmd" | "perm" | "timeout" | "rate" | "context" | "exit" | "abort" | "stream" | "other";
 
 const CODE_LABEL: Record<FailCode, string> = {
   path: "路径不存在",
@@ -94,7 +95,12 @@ export function classify(tool: string, out: string, exit: number | null): FailCo
   const s = String(out ?? "");
   if (/\b(aborted|cancell?ed|interrupted)\b|中断|已取消/i.test(s) && tool !== "bash") return "abort";
   if (tool === "bash" && /\b(aborted)\b|请求已中断/i.test(s)) return "abort";
-  if (/(ENOENT|no such file or directory|file not found|does not exist|cannot find the path|找不到(该)?(文件|路径))/i.test(s)) return "path";
+  if (
+    /(ENOENT|no such file or directory|file not found|does not exist|cannot find the path|找不到(该)?(文件|路径))/i.test(
+      s,
+    )
+  )
+    return "path";
   if (/(command not found|not recognized as an internal|不是内部或外部命令|no such command)/i.test(s)) return "nocmd";
   if (/(EACCES|EPERM|permission denied|access is denied|权限不足|拒绝访问)/i.test(s)) return "perm";
   if (/(ETIMEDOUT|timed out|timeout|超时|killed after)/i.test(s)) return "timeout";
@@ -103,7 +109,12 @@ export function classify(tool: string, out: string, exit: number | null): FailCo
   // 模型流夭折：pi 把 provider 的断流当成一次工具级失败报上来（out 通常是 `terminated` 或
   // `Stream ended without finish_reason`），没有退出码，也不属于任何本地命令。它不是「其它」，
   // 归成一类才能看出是网关 / 模型侧在抖。`\bterminated\b` 不会命中 `unterminated`。
-  if (/(stream ended without finish_reason|\bterminated\b|socket hang up|ECONNRESET|ECONNREFUSED|fetch failed|network error|connection reset|连接被重置|响应流中断)/i.test(s)) return "stream";
+  if (
+    /(stream ended without finish_reason|\bterminated\b|socket hang up|ECONNRESET|ECONNREFUSED|fetch failed|network error|connection reset|连接被重置|响应流中断)/i.test(
+      s,
+    )
+  )
+    return "stream";
   if (exit !== null && exit !== 0) return "exit";
   if (/\bexit(ed)? (with )?code [1-9]/i.test(s)) return "exit";
   return "other";
@@ -201,7 +212,8 @@ function progOf(stage: string): string {
 }
 
 /** 只是「先把环境摆好」或 shell 关键字：它们自己几乎不会失败，出事的是后面那步。 */
-const SETUP = /^(?:cd|chdir|pushd|popd|export|set|setx|unset|source|\.|true|:|\.|do|then|else|elif|fi|done|esac|while|until|if|for|case)$/i;
+const SETUP =
+  /^(?:cd|chdir|pushd|popd|export|set|setx|unset|source|\.|true|:|\.|do|then|else|elif|fi|done|esac|while|until|if|for|case)$/i;
 const INTERP = /^(?:python[0-9.]*|py|node|nodejs|deno|bun|ruby|perl|php|lua|pwsh|powershell|bash|sh|zsh)$/i;
 
 function baseOf(p: string): string {
@@ -259,9 +271,14 @@ export function normalizeSig(cmd: string, tool = "bash", out = ""): string {
   const ws = words(stage);
   if (!ws.length) return tool === "bash" ? "" : `${tool} <path>`;
   let i = 0;
-  while (i < ws.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i]) || /^[-<>]/.test(ws[i]) || /^\d*[<>]/.test(ws[i]))) i++;
+  while (i < ws.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i]) || /^[-<>]/.test(ws[i]) || /^\d*[<>]/.test(ws[i])))
+    i++;
   const raw = ws[i] ?? ws[0];
-  const name = tok(raw).replace(/^<path>$/, tool === "bash" ? "" : tool).split(/[\\/]/).pop() ?? "";
+  const name =
+    tok(raw)
+      .replace(/^<path>$/, tool === "bash" ? "" : tool)
+      .split(/[\\/]/)
+      .pop() ?? "";
   // 脚本是内联的（`node -e`/`python -c`/`python -`/`powershell -Command "…"`）：载荷不进签名。
   const args = ws.slice(i + 1);
   const inline = args.some((a) => a === "-" || /^-[ce]$/.test(a) || a.length > 60);
@@ -366,7 +383,8 @@ export function reviewClasses(fails: Iterable<SeenFail>): ReviewClass[] {
   return [...map.values()].sort((a, b) => b.n - a.n);
 }
 
-export function toCommit(fail: SeenFail, why = "", fix = ""): CommitItem {  const out = String(fail.out ?? "");
+export function toCommit(fail: SeenFail, why = "", fix = ""): CommitItem {
+  const out = String(fail.out ?? "");
   const exit = exitCodeOf(out);
   const code = classify(fail.tool, out, exit);
   const sig = normalizeSig(fail.cmd, fail.tool, out);
@@ -377,7 +395,9 @@ export function toCommit(fail: SeenFail, why = "", fix = ""): CommitItem {  cons
     code,
     sig,
     exit,
-    cmd: String(fail.cmd ?? "").split("\n")[0].slice(0, 240),
+    cmd: String(fail.cmd ?? "")
+      .split("\n")[0]
+      .slice(0, 240),
     out: firstLine(out),
     why,
     fix,
@@ -425,7 +445,8 @@ export function clock(at: string): string {
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
-  const today = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  const today =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   return today ? fmtTime(d) : fmtDate(d);
 }
 
@@ -441,7 +462,8 @@ export function failureMarkdown(e: FailEntry, wsLabel: string): string {
   ];
   const causes = causesOf(e);
   if (causes.length === 1) lines.push("", tr("为什么没成：{p1}", { p1: causes[0] }));
-  else if (causes.length > 1) lines.push("", tr("为什么没成：本类混了 {p1} 种原因 —— {p2}", { p1: causes.length, p2: causes.join(tr("；")) }));
+  else if (causes.length > 1)
+    lines.push("", tr("为什么没成：本类混了 {p1} 种原因 —— {p2}", { p1: causes.length, p2: causes.join(tr("；")) }));
   if (e.fix) lines.push("", tr("当时给的修法：{p1}", { p1: e.fix }));
   lines.push("", tr("最近 {p1} 次：", { p1: Math.min(3, e.occ.length) }));
   e.occ.slice(0, 3).forEach((o, i) => {
@@ -508,4 +530,3 @@ export function ctaHost(children: ComposerChild[]): CtaHost {
   }
   return { index: -1, kind: "float" };
 }
-

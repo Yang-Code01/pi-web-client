@@ -16,7 +16,17 @@ export type PiCliOp =
   | { op: "pkg.remove"; source: string; local?: boolean; cwd?: string }
   | { op: "pkg.update"; target: "self" | "extensions" | "models" | "all" | string; force?: boolean; cwd?: string }
   | { op: "mcp.list"; cwd?: string }
-  | { op: "mcp.add"; name: string; command?: string; args?: string[]; url?: string; env?: string[]; local?: boolean; cwd?: string; description?: string }
+  | {
+      op: "mcp.add";
+      name: string;
+      command?: string;
+      args?: string[];
+      url?: string;
+      env?: string[];
+      local?: boolean;
+      cwd?: string;
+      description?: string;
+    }
   | { op: "mcp.remove"; name: string; local?: boolean; cwd?: string }
   | { op: "mcp.login"; name: string; cwd?: string }
   | { op: "mcp.logout"; name: string; cwd?: string };
@@ -37,7 +47,11 @@ function serverName(v: unknown): string {
 }
 
 /** Page request → argv after `cli`, timeout, and whether the output is JSON / the package list. */
-export function buildArgs(req: Record<string, unknown>): { args: string[]; timeoutMs: number; parse: "packages" | "mcp" | null } {
+export function buildArgs(req: Record<string, unknown>): {
+  args: string[];
+  timeoutMs: number;
+  parse: "packages" | "mcp" | null;
+} {
   const local = req.local === true ? ["--local"] : [];
   switch (req.op) {
     case "pkg.list":
@@ -48,7 +62,16 @@ export function buildArgs(req: Record<string, unknown>): { args: string[]; timeo
       return { args: ["remove", text(req.source, "包来源"), ...local], timeoutMs: 5 * 60_000, parse: null };
     case "pkg.update": {
       const t = String(req.target ?? "self");
-      const args = t === "self" ? ["update"] : t === "extensions" ? ["update", "--extensions"] : t === "models" ? ["update", "--models"] : t === "all" ? ["update", "--all"] : ["update", text(t, "包来源")];
+      const args =
+        t === "self"
+          ? ["update"]
+          : t === "extensions"
+            ? ["update", "--extensions"]
+            : t === "models"
+              ? ["update", "--models"]
+              : t === "all"
+                ? ["update", "--all"]
+                : ["update", text(t, "包来源")];
       // #49: `--force` reinstalls pi even when it is already the latest (the failure-recovery path).
       if (req.force === true) args.push("--force");
       return { args, timeoutMs: 15 * 60_000, parse: null };
@@ -63,14 +86,16 @@ export function buildArgs(req: Record<string, unknown>): { args: string[]; timeo
         if (!/^[A-Za-z_][\w]*=/.test(kv)) throw new Error(`环境变量要写成 KEY=VALUE：${kv.slice(0, 40)}`);
         extra.push("--env", kv);
       }
-      if (typeof req.description === "string" && req.description.trim()) extra.push("--description", text(req.description, "描述", 1000));
+      if (typeof req.description === "string" && req.description.trim())
+        extra.push("--description", text(req.description, "描述", 1000));
       for (const h of Array.isArray(req.headers) ? req.headers : []) {
         const kv = text(h, "header", 4000);
         if (!/^[A-Za-z0-9-]+=/.test(kv)) throw new Error(`header 要写成 Name=Value：${kv.slice(0, 40)}`);
         extra.push("--header", kv);
       }
       if (typeof req.exposure === "string" && req.exposure) {
-        if (!["codemode", "deferred", "direct", "hidden"].includes(req.exposure)) throw new Error("exposure 只能是 codemode / deferred / direct / hidden");
+        if (!["codemode", "deferred", "direct", "hidden"].includes(req.exposure))
+          throw new Error("exposure 只能是 codemode / deferred / direct / hidden");
         extra.push("--exposure", req.exposure);
       }
       if (typeof req.url === "string" && req.url.trim()) {
@@ -119,7 +144,8 @@ export function parsePackages(out: string): PackageRow[] {
     // pi prints any object entry — a filtered one, and one 停用 wrote with `autoload: false` — with a
     // trailing " (filtered)". It is a label, not part of the source: kept, it would be handed back to
     // `pi update` / `pi remove` as `npm:x (filtered)` and match nothing.
-    else if (src && !line.startsWith("    ")) rows.push({ scope, source: src[1].trim().replace(/ \(filtered\)$/, ""), path: null });
+    else if (src && !line.startsWith("    "))
+      rows.push({ scope, source: src[1].trim().replace(/ \(filtered\)$/, ""), path: null });
   }
   return rows;
 }
@@ -143,7 +169,12 @@ export async function runPiCli(
     : null;
   if (trust && trust.needed && !trust.saved && trust.fallback === "ask") args.unshift("--approve");
   const env = piChildEnv();
-  const child = spawn(process.execPath, [cli, ...args], { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(process.execPath, [cli, ...args], {
+    cwd,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
   let stdout = "";
   let all = "";
   const take = (b: Buffer, isOut: boolean) => {

@@ -68,56 +68,56 @@ await a.post("/api/peer/send", { peer: bId, text: "探针：光标" });
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
 try {
-const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 860 } });
-await ctx.addCookies([{ name: ca.split("=")[0], value: ca.split("=").slice(1).join("="), url: A }]);
-const page = await ctx.newPage();
-await page.goto(`${A}/peer`);
-await page.waitForSelector(`#list [data-id="${bId}"], #list .row`, { timeout: 15000 });
-const row = (await page.$(`#list [data-id="${bId}"]`)) ?? (await page.$("#list .row"));
-await row.click();
-await page.waitForSelector(".stream .msg", { timeout: 10000 });
+  const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1280, height: 860 } });
+  await ctx.addCookies([{ name: ca.split("=")[0], value: ca.split("=").slice(1).join("="), url: A }]);
+  const page = await ctx.newPage();
+  await page.goto(`${A}/peer`);
+  await page.waitForSelector(`#list [data-id="${bId}"], #list .row`, { timeout: 15000 });
+  const row = (await page.$(`#list [data-id="${bId}"]`)) ?? (await page.$("#list .row"));
+  await row.click();
+  await page.waitForSelector(".stream .msg", { timeout: 10000 });
 
-/** 光标在输入框文字里的偏移（-1 = 选区不在输入框里）。 */
-const caret = () =>
-  page.evaluate(() => {
-    const body = document.querySelector(".peer-rich");
-    const sel = document.getSelection();
-    if (!body || !sel?.rangeCount || !body.contains(sel.anchorNode)) return -1;
-    const r = document.createRange();
-    r.selectNodeContents(body);
-    r.setEnd(sel.anchorNode, sel.anchorOffset);
-    return r.toString().length;
-  });
-const msgCount = () => page.$$eval(".stream .msg", (els) => els.length);
-/** 让 B 发一条给 A，等 A 的轮询拿到并重画；返回重画是否真的发生。 */
-async function redrawByIncoming(text) {
-  const before = await msgCount();
-  await b.post("/api/peer/send", { peer: aId, text });
-  for (let k = 0; k < 40 && (await msgCount()) <= before; k++) await sleep(100);
-  return (await msgCount()) > before;
-}
+  /** 光标在输入框文字里的偏移（-1 = 选区不在输入框里）。 */
+  const caret = () =>
+    page.evaluate(() => {
+      const body = document.querySelector(".peer-rich");
+      const sel = document.getSelection();
+      if (!body || !sel?.rangeCount || !body.contains(sel.anchorNode)) return -1;
+      const r = document.createRange();
+      r.selectNodeContents(body);
+      r.setEnd(sel.anchorNode, sel.anchorOffset);
+      return r.toString().length;
+    });
+  const msgCount = () => page.$$eval(".stream .msg", (els) => els.length);
+  /** 让 B 发一条给 A，等 A 的轮询拿到并重画；返回重画是否真的发生。 */
+  async function redrawByIncoming(text) {
+    const before = await msgCount();
+    await b.post("/api/peer/send", { peer: aId, text });
+    for (let k = 0; k < 40 && (await msgCount()) <= before; k++) await sleep(100);
+    return (await msgCount()) > before;
+  }
 
-await page.click(".peer-rich");
-await page.keyboard.type("abc");
-for (let i = 1; i <= 3; i++) {
-  // 对方来一条消息：A 的轮询拿到后整块重画聊天区。
-  check(`第 ${i} 次重画确实发生`, await redrawByIncoming(`来信 ${i}`));
-  const text = await page.$eval(".peer-rich", (el) => el.textContent);
-  const at = await caret();
-  check(`第 ${i} 次重画后光标仍在末尾`, at === text.length, `caret=${at} len=${text.length}`);
-  await page.keyboard.type(String(i));
-}
-const final = await page.$eval(".peer-rich", (el) => el.textContent);
-check("接着打的字都接在后面", final === "abc123", JSON.stringify(final));
+  await page.click(".peer-rich");
+  await page.keyboard.type("abc");
+  for (let i = 1; i <= 3; i++) {
+    // 对方来一条消息：A 的轮询拿到后整块重画聊天区。
+    check(`第 ${i} 次重画确实发生`, await redrawByIncoming(`来信 ${i}`));
+    const text = await page.$eval(".peer-rich", (el) => el.textContent);
+    const at = await caret();
+    check(`第 ${i} 次重画后光标仍在末尾`, at === text.length, `caret=${at} len=${text.length}`);
+    await page.keyboard.type(String(i));
+  }
+  const final = await page.$eval(".peer-rich", (el) => el.textContent);
+  check("接着打的字都接在后面", final === "abc123", JSON.stringify(final));
 
-// 中间位置也要保住（不是「一律放到末尾」）。
-await page.keyboard.press("ArrowLeft");
-await page.keyboard.press("ArrowLeft");
-// 没重画的话光标本来就在原处，下面那条会假通过：先确认重画真的发生了。
-check("中间位置：重画确实发生", await redrawByIncoming("来信 mid"));
-await page.keyboard.type("Z");
-const mid = await page.$eval(".peer-rich", (el) => el.textContent);
-check("光标停在中间时重画后还在原处", mid === "abc1Z23", JSON.stringify(mid));
+  // 中间位置也要保住（不是「一律放到末尾」）。
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  // 没重画的话光标本来就在原处，下面那条会假通过：先确认重画真的发生了。
+  check("中间位置：重画确实发生", await redrawByIncoming("来信 mid"));
+  await page.keyboard.type("Z");
+  const mid = await page.$eval(".peer-rich", (el) => el.textContent);
+  check("光标停在中间时重画后还在原处", mid === "abc1Z23", JSON.stringify(mid));
 } finally {
   await browser.close();
 }

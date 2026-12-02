@@ -43,7 +43,8 @@ const assert = (cond, msg) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A big directory: 1500 files + 30 folders, plus one nested file for the recursive search.
-for (let i = 0; i < 1500; i++) fs.writeFileSync(path.join(WORK, `file-${String(i).padStart(4, "0")}.txt`), "x".repeat(64 + i), "utf8");
+for (let i = 0; i < 1500; i++)
+  fs.writeFileSync(path.join(WORK, `file-${String(i).padStart(4, "0")}.txt`), "x".repeat(64 + i), "utf8");
 for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(WORK, `dir-${String(i).padStart(2, "0")}`), { recursive: true });
 fs.mkdirSync(path.join(WORK, "docs/a/b"), { recursive: true });
 fs.writeFileSync(path.join(WORK, "docs/a/b/设计说明.md"), "# 设计\n", "utf8");
@@ -58,7 +59,13 @@ function seedSession(sid, cwd, name) {
   const at = new Date().toISOString();
   const rows = [
     { type: "session", version: 3, id: sid, timestamp: at, cwd },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: name }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: name }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name },
   ];
   fs.writeFileSync(path.join(dir, `${sid}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -108,7 +115,9 @@ async function until(fn, ms, label) {
 
 /** "1.2 KB" → bytes, so a sorted column can be checked without trusting the label. */
 function kb(text) {
-  const m = String(text).trim().match(/^([\d.]+)\s*(B|KB|MB|GB)?$/i);
+  const m = String(text)
+    .trim()
+    .match(/^([\d.]+)\s*(B|KB|MB|GB)?$/i);
   if (!m) return Number.NaN;
   const n = Number(m[1]);
   const unit = (m[2] ?? "B").toUpperCase();
@@ -166,9 +175,14 @@ try {
   await page.locator(".new-sheet .dir-filter").fill("dir-0");
   // dir-00 … dir-09 十个 + 顶上那条固定的「↑ 上一级」
   await until(async () => (await page.locator(".new-sheet .dir-row").count()) === 11, 8000, "filtered");
-  const filtered = (await page.$$eval(".new-sheet .dir-row", (els) => els.map((e) => e.textContent ?? ""))).filter((t) => !t.includes("上一级"));
+  const filtered = (await page.$$eval(".new-sheet .dir-row", (els) => els.map((e) => e.textContent ?? ""))).filter(
+    (t) => !t.includes("上一级"),
+  );
   assert(filtered.length === 10, `"dir-0" matches ten folders (got ${filtered.length})`);
-  assert(filtered.every((t) => t.replace("📁 ", "").startsWith("dir-0")), "every row matches the filter");
+  assert(
+    filtered.every((t) => t.replace("📁 ", "").startsWith("dir-0")),
+    "every row matches the filter",
+  );
   const focusOk = await page.evaluate(() => document.activeElement?.classList.contains("dir-filter") ?? false);
   assert(focusOk, "the filter box keeps focus after typing");
   const sheetH2 = (await page.locator(".new-sheet").boundingBox())?.height ?? 0;
@@ -182,7 +196,9 @@ try {
   // ---- 4. 排序：表头换成修改时间，列表顺序跟着换（换方向不再重画整块，高度也不动）
   await page.locator(".new-sheet .dir-filter").fill("");
   await until(async () => (await page.locator(".new-sheet .dir-row").count()) >= 30, 8000, "unfiltered");
-  const sorts = (await page.$$eval(".new-sheet .dir-sort-key", (els) => els.map((e) => e.textContent.trim()))).join(" / ");
+  const sorts = (await page.$$eval(".new-sheet .dir-sort-key", (els) => els.map((e) => e.textContent.trim()))).join(
+    " / ",
+  );
   assert(sorts === "名称 ↑ / 修改时间", `the sheet lists column names, no size column without files (got ${sorts})`);
   await page.locator(".new-sheet .dir-sort-key", { hasText: "修改时间" }).click();
   const dirBtn = ((await page.locator(".new-sheet .dir-sort-key.on").textContent()) ?? "").trim();
@@ -191,14 +207,18 @@ try {
   const dirBtn2 = ((await page.locator(".new-sheet .dir-sort-key.on").textContent()) ?? "").trim();
   assert(dirBtn2 === "修改时间 ↑", `clicking the same column flips it (got ${dirBtn2})`);
   // 换排序不该把列表清空闪一下：旧的一页留着，新的一页到了再整块换。
-  await page.evaluate(() => { document.querySelector(".new-sheet .dir-list")?.replaceChildren(); });
+  await page.evaluate(() => {
+    document.querySelector(".new-sheet .dir-list")?.replaceChildren();
+  });
   await page.locator(".new-sheet .dir-sort-key", { hasText: "名称" }).click();
   const flash = await page.evaluate(async () => {
     const list = document.querySelector(".new-sheet .dir-list");
     const out = { msg: 0, minRows: 999, frames: 0 };
     const t0 = performance.now();
     await new Promise((r) => setTimeout(r, 40));
-    const key = [...document.querySelectorAll(".new-sheet .dir-sort-key")].find((b) => b.textContent.includes("修改时间"));
+    const key = [...document.querySelectorAll(".new-sheet .dir-sort-key")].find((b) =>
+      b.textContent.includes("修改时间"),
+    );
     key?.click();
     while (performance.now() - t0 < 900) {
       out.frames++;
@@ -219,22 +239,35 @@ try {
   // ---- 5. 打开已有的：这个目录有 1 个会话
   const note = await page.locator(".new-sheet .ws-new-note").textContent();
   assert((note ?? "").includes("1 个会话"), `note counts the sessions here (got ${note})`);
-  assert(await page.locator(".new-sheet .sheet-foot .btn", { hasText: "打开已有的" }).isVisible(), "打开已有的 shows up");
+  assert(
+    await page.locator(".new-sheet .sheet-foot .btn", { hasText: "打开已有的" }).isVisible(),
+    "打开已有的 shows up",
+  );
   log("5 note ok:", note);
 
   // ---- 6. API 层的分页 / 排序 / 递归（同一份假树）
-  const api = async (q) => (await fetch(`${BASE}/api/dirs?page=1&path=${encodeURIComponent(WORK)}${q}`, { headers: { cookie } })).json();
+  const api = async (q) =>
+    (await fetch(`${BASE}/api/dirs?page=1&path=${encodeURIComponent(WORK)}${q}`, { headers: { cookie } })).json();
   const bySize = await api("&sort=size&dir=desc&limit=50");
   const sizes = bySize.entries.filter((e) => e.kind === "file").map((e) => e.size);
-  assert(sizes.every((s, i) => i === 0 || sizes[i - 1] >= s), "size desc is monotonic");
+  assert(
+    sizes.every((s, i) => i === 0 || sizes[i - 1] >= s),
+    "size desc is monotonic",
+  );
   assert(sizes[0] > sizes[sizes.length - 1], "size desc actually differs");
   const byName = await api("&limit=5");
-  assert(byName.entries.slice(0, 30).every((e) => e.kind === "dir"), "folders come first");
+  assert(
+    byName.entries.slice(0, 30).every((e) => e.kind === "dir"),
+    "folders come first",
+  );
   const paged = await api("&limit=10&offset=228");
   assert(paged.entries.length === 10 && paged.offset === undefined, "offset paging works");
   assert(paged.total >= 1530, `total is the whole directory (got ${paged.total})`);
   const deep = await api("&q=设计&sub=1");
-  assert(deep.entries.some((e) => (e.rel ?? "").includes("docs/a/b")), "sub search returns rel paths");
+  assert(
+    deep.entries.some((e) => (e.rel ?? "").includes("docs/a/b")),
+    "sub search returns rel paths",
+  );
   assert(!deep.entries.some((e) => (e.rel ?? "").includes("node_modules")), "sub search skips node_modules");
   log("6 api ok:", paged.total, sizes[0]);
 
@@ -251,13 +284,24 @@ try {
   await page.locator(".viewer-browse .dirpicker").waitFor({ timeout: 10000 });
   const fmOn = page.locator(".viewer-browse .dir-sort-key.on");
   await fmOn.waitFor({ timeout: 8000 });
-  assert(((await fmOn.textContent()) ?? "").trim() === "修改时间 ↓", `file manager defaults to 修改时间 ↓ (got ${await fmOn.textContent()})`);
+  assert(
+    ((await fmOn.textContent()) ?? "").trim() === "修改时间 ↓",
+    `file manager defaults to 修改时间 ↓ (got ${await fmOn.textContent()})`,
+  );
   await page.locator(".viewer-browse .dir-sort-key", { hasText: "大小" }).click();
-  await until(async () => {
-    const sizes = await page.$$eval(".viewer-browse .file-row .size", (els) => els.map((e) => e.textContent ?? ""));
-    const nums = sizes.slice(0, 12).map(kb).filter((n) => Number.isFinite(n)).slice(0, 12);
-    return nums.length > 6 && nums.every((n, i) => i === 0 || nums[i - 1] >= n);
-  }, 12000, "size desc in the UI");
+  await until(
+    async () => {
+      const sizes = await page.$$eval(".viewer-browse .file-row .size", (els) => els.map((e) => e.textContent ?? ""));
+      const nums = sizes
+        .slice(0, 12)
+        .map(kb)
+        .filter((n) => Number.isFinite(n))
+        .slice(0, 12);
+      return nums.length > 6 && nums.every((n, i) => i === 0 || nums[i - 1] >= n);
+    },
+    12000,
+    "size desc in the UI",
+  );
   // 递归：包含子目录能找到 docs/a/b 里的文件，行尾带相对路径，且跳过 node_modules
   await page.locator(".viewer-browse .dir-filter").fill("设计");
   await page.locator(".viewer-browse .dir-sub").click();
@@ -265,15 +309,25 @@ try {
   const rel = await page.locator(".viewer-browse .file-row .rel").first().textContent();
   assert((rel ?? "").includes("docs"), `recursive row shows its rel path (got ${rel})`);
   await page.locator(".viewer-browse .dir-filter").fill("junk");
-  await until(async () => ((await page.locator(".viewer-browse .dir-pagecount").textContent()) ?? "").includes("/ 0"), 10000, "no node_modules hit");
-  const junkRows = (await page.$$eval(".viewer-browse .dir-row", (els) => els.map((e) => e.textContent ?? ""))).filter((t) => !t.includes("上一级"));
+  await until(
+    async () => ((await page.locator(".viewer-browse .dir-pagecount").textContent()) ?? "").includes("/ 0"),
+    10000,
+    "no node_modules hit",
+  );
+  const junkRows = (await page.$$eval(".viewer-browse .dir-row", (els) => els.map((e) => e.textContent ?? ""))).filter(
+    (t) => !t.includes("上一级"),
+  );
   assert(junkRows.length === 0, `node_modules is skipped (got ${junkRows.join(",")})`);
   // 路径框：这个文件排在好几页之后，按名字再问一次桥端就该跳过去（而不是只留一句「这一页里没有」）
   await page.locator(".viewer-browse .dir-filter").fill("");
   await page.waitForTimeout(300); // 让 150ms 的筛选防抖先落地，免得它把下一次跳转冲掉
   await page.locator(".viewer-browse .dir-jump-input").fill(path.join(WORK, "file-1499.txt"));
   await page.locator(".viewer-browse .dir-jump-input").press("Enter");
-  await until(async () => (await page.locator(".viewer-browse .file-row.hit").count()) === 1, 10000, "path jump past page one");
+  await until(
+    async () => (await page.locator(".viewer-browse .file-row.hit").count()) === 1,
+    10000,
+    "path jump past page one",
+  );
   const hitName = await page.locator(".viewer-browse .file-row.hit .nm").textContent();
   assert((hitName ?? "").includes("file-1499.txt"), `the jumped-to row is the one asked for (got ${hitName})`);
   await page.screenshot({ path: path.join(OUT, "3-file-manager.png"), animations: "disabled" });
@@ -281,10 +335,19 @@ try {
 
   // ---- 7b. 列表版排序也是一排列名（不是下拉框），点一下排、再点一下翻向
   assert((await page.locator(".viewer-browse .dir-sort-pick").count()) === 0, "the list sort is not a <select>");
-  const keys = (await page.$$eval(".viewer-browse .dir-sort-key", (els) => els.map((e) => e.textContent.trim()))).join(" / ");
-  assert(keys === "名称 / 大小 ↓ / 修改时间", `three clickable column names, the active one carries the arrow (got ${keys})`);
+  const keys = (await page.$$eval(".viewer-browse .dir-sort-key", (els) => els.map((e) => e.textContent.trim()))).join(
+    " / ",
+  );
+  assert(
+    keys === "名称 / 大小 ↓ / 修改时间",
+    `three clickable column names, the active one carries the arrow (got ${keys})`,
+  );
   await page.locator(".viewer-browse .dir-sort-key", { hasText: "名称" }).click();
-  await until(async () => ((await page.locator(".viewer-browse .dir-sort-key.on").textContent()) ?? "").includes("名称"), 8000, "name column on");
+  await until(
+    async () => ((await page.locator(".viewer-browse .dir-sort-key.on").textContent()) ?? "").includes("名称"),
+    8000,
+    "name column on",
+  );
   const nameCol = (await page.locator(".viewer-browse .dir-sort-key.on").textContent()) ?? "";
   assert(nameCol.includes("↑"), `switching column starts ascending (got ${nameCol})`);
   log("7b list sort chips ok");
@@ -300,22 +363,46 @@ try {
   // 路径框和筛选框得是同一行、同一个高度（以前 .dir-filter 的外边距把筛选框顶歪、还被拉高 6px）
   const jbox = await page.locator(".sys-back .dir-jump-input").boundingBox();
   const fbox = await page.locator(".sys-back .fc-filter").boundingBox();
-  assert(!!jbox && !!fbox && Math.abs(jbox.y - fbox.y) <= 0.6, `path and filter share a top edge (${jbox?.y} vs ${fbox?.y})`);
-  assert(!!jbox && !!fbox && Math.abs(jbox.height - fbox.height) <= 0.6, `path and filter are the same height (${jbox?.height} vs ${fbox?.height})`);
+  assert(
+    !!jbox && !!fbox && Math.abs(jbox.y - fbox.y) <= 0.6,
+    `path and filter share a top edge (${jbox?.y} vs ${fbox?.y})`,
+  );
+  assert(
+    !!jbox && !!fbox && Math.abs(jbox.height - fbox.height) <= 0.6,
+    `path and filter are the same height (${jbox?.height} vs ${fbox?.height})`,
+  );
   const timeArrow = await page.locator(".sys-back th.fc-col-time .ar").textContent();
   assert((timeArrow ?? "").trim() === "↓", `the console arrives sorted by 修改时间 ↓ (got ${timeArrow})`);
   await page.locator(".sys-back th.fc-col-size").click();
-  await until(async () => {
-    const nums = (await page.$$eval(".sys-back .fc-table tbody td.fc-col-size", (els) => els.map((e) => e.textContent ?? ""))).map(kb).filter((n) => Number.isFinite(n)).slice(0, 12);
-    return nums.length > 6 && nums.every((n, i) => i === 0 || nums[i - 1] >= n);
-  }, 10000, "console size desc");
+  await until(
+    async () => {
+      const nums = (
+        await page.$$eval(".sys-back .fc-table tbody td.fc-col-size", (els) => els.map((e) => e.textContent ?? ""))
+      )
+        .map(kb)
+        .filter((n) => Number.isFinite(n))
+        .slice(0, 12);
+      return nums.length > 6 && nums.every((n, i) => i === 0 || nums[i - 1] >= n);
+    },
+    10000,
+    "console size desc",
+  );
   const sizeArrow = await page.locator(".sys-back th.fc-col-size .ar").textContent();
   assert((sizeArrow ?? "").trim() === "↓", `clicking 大小 sorts by it (got ${sizeArrow})`);
   await page.locator(".sys-back th.fc-col-size").click();
-  await until(async () => {
-    const nums = (await page.$$eval(".sys-back .fc-table tbody td.fc-col-size", (els) => els.map((e) => e.textContent ?? ""))).map(kb).filter((n) => Number.isFinite(n)).slice(0, 12);
-    return nums.length > 6 && nums.every((n, i) => i === 0 || nums[i - 1] <= n);
-  }, 10000, "console size asc");
+  await until(
+    async () => {
+      const nums = (
+        await page.$$eval(".sys-back .fc-table tbody td.fc-col-size", (els) => els.map((e) => e.textContent ?? ""))
+      )
+        .map(kb)
+        .filter((n) => Number.isFinite(n))
+        .slice(0, 12);
+      return nums.length > 6 && nums.every((n, i) => i === 0 || nums[i - 1] <= n);
+    },
+    10000,
+    "console size asc",
+  );
   await page.screenshot({ path: path.join(OUT, "4-console.png"), animations: "disabled" });
   log("8 console ok");
 
@@ -329,10 +416,18 @@ try {
   const madeName = path.basename(OUTSIDE);
   await page.locator(".new-sheet .dir-jump-input").fill(OUTSIDE);
   await page.locator(".new-sheet .dir-jump-input").press("Enter");
-  await until(async () => ((await page.locator(".new-sheet .ns-where").textContent()) ?? "").includes(madeName), 8000, "browsed to the outside dir");
+  await until(
+    async () => ((await page.locator(".new-sheet .ns-where").textContent()) ?? "").includes(madeName),
+    8000,
+    "browsed to the outside dir",
+  );
   const picksBefore = await page.locator(".new-sheet .ws-new-pick").count();
   await page.locator(".new-sheet .ws-new-add").click();
-  await until(async () => (await page.locator(".new-sheet .ws-new-pick", { hasText: madeName }).count()) === 1, 12000, "new workspace row");
+  await until(
+    async () => (await page.locator(".new-sheet .ws-new-pick", { hasText: madeName }).count()) === 1,
+    12000,
+    "new workspace row",
+  );
   // 行的总数不能当断言：同一个工程根下的目录会被并回一组（这里 work / other 都并进 pi-web-client）。
   assert((await page.locator(".new-sheet .ws-new-pick").count()) >= picksBefore, "no row was lost");
   assert(await page.locator(".new-sheet").isVisible(), "the sheet stayed open");
@@ -349,16 +444,17 @@ try {
   await page.locator(".new-sheet .dir-jump-input").press("Enter");
   await until(async () => (await page.locator(".new-sheet .dir-row").count()) > 5, 8000, "work dir listed");
   await page.waitForTimeout(600);
-  const watchList = () => page.evaluate(() => {
-    window.__flicker = [];
-    const list = document.querySelector(".new-sheet .dir-list");
-    const end = performance.now() + 900;
-    const tick = () => {
-      if (list) window.__flicker.push({ o: Number(getComputedStyle(list).opacity), n: list.children.length });
-      if (performance.now() < end) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
+  const watchList = () =>
+    page.evaluate(() => {
+      window.__flicker = [];
+      const list = document.querySelector(".new-sheet .dir-list");
+      const end = performance.now() + 900;
+      const tick = () => {
+        if (list) window.__flicker.push({ o: Number(getComputedStyle(list).opacity), n: list.children.length });
+        if (performance.now() < end) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
   const reap = async (label) => {
     const f = await page.evaluate(() => {
       const all = window.__flicker.slice();
@@ -366,7 +462,9 @@ try {
       let first = all.findIndex((x) => x.n > 1);
       if (first < 0) first = 0;
       let last = -1;
-      all.forEach((x, i) => { if (x.n > 1) last = i; });
+      all.forEach((x, i) => {
+        if (x.n > 1) last = i;
+      });
       const seen = all.slice(first);
       return {
         seen: seen.length,
@@ -396,7 +494,11 @@ try {
   await page.locator(".new-sheet .dir-mkrow .ns-input").press("Enter");
   await page.waitForTimeout(1500);
   await reap("mkdir");
-  await until(async () => ((await page.locator(".new-sheet .dir-path").innerText()) ?? "").includes("flicker-check"), 8000, "stepped into the new folder");
+  await until(
+    async () => ((await page.locator(".new-sheet .dir-path").innerText()) ?? "").includes("flicker-check"),
+    8000,
+    "stepped into the new folder",
+  );
   log("10 no flicker on refresh");
 
   assert(errors.length === 0, `no page errors (got ${errors.join(" | ")})`);

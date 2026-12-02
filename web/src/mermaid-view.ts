@@ -12,7 +12,7 @@ import { tr } from "./i18n/index.ts";
 import { isTheme, themeInfo } from "./theme.ts";
 
 /** mermaid 自己的类型（不从包里抄一份，改了不会对不上）。 */
-type MermaidApi = typeof import("mermaid")["default"];
+type MermaidApi = (typeof import("mermaid"))["default"];
 
 let loader: Promise<MermaidApi> | null = null;
 /** mermaid 上一次 initialize 用的主题；同一主题不必重复配置全局状态。 */
@@ -45,7 +45,20 @@ export function mermaidTheme(theme: string | undefined): "default" | "dark" {
  * 默认那套 `FORBID_TAGS: ["style"]` 在被覆盖后不会合并，所以照样列上。
  */
 const DP_CONFIG = {
-  FORBID_TAGS: ["style", "img", "video", "audio", "source", "track", "iframe", "embed", "object", "link", "image", "use"],
+  FORBID_TAGS: [
+    "style",
+    "img",
+    "video",
+    "audio",
+    "source",
+    "track",
+    "iframe",
+    "embed",
+    "object",
+    "link",
+    "image",
+    "use",
+  ],
   FORBID_ATTR: ["style", "src", "srcset", "poster", "data"],
 };
 
@@ -64,7 +77,8 @@ function ensureInit(mermaid: MermaidApi): void {
  * void 标签（名字后面必须跟空白 / `/` / `>`，否则 `<colgroup>` 会被当成 `<col>` 改写掉），
  * 属性值里的引号与 `>` 都按引号 eat 掉，不会截断在错的地方。
  */
-const VOID_TAG = /<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi;
+const VOID_TAG =
+  /<(img|br|hr|input|wbr|source|area|col|embed|param|track)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi;
 
 function selfCloseVoidTags(svg: string): string {
   return svg.replace(VOID_TAG, (m, tag: string, attrs: string) => (m.endsWith("/>") ? m : `<${tag}${attrs}/>`));
@@ -75,7 +89,8 @@ export function svgNode(svg: string): SVGSVGElement | null {
   const parse = (s: string): SVGSVGElement | null => {
     const parsed = new DOMParser().parseFromString(s, "image/svg+xml");
     const root = parsed.documentElement;
-    if (!root || root.nodeName.toLowerCase() !== "svg" || parsed.getElementsByTagName("parsererror").length) return null;
+    if (!root || root.nodeName.toLowerCase() !== "svg" || parsed.getElementsByTagName("parsererror").length)
+      return null;
     const node = document.importNode(root, true);
     return node instanceof SVGSVGElement ? node : null;
   };
@@ -126,7 +141,9 @@ export function mermaidBlock(text: string, pre: HTMLElement): HTMLElement {
       // 保留整段原因（parse 错误的行号、片段、Expecting 都在换行后面，只留首行等于没说），
       // 折叠成一行并截断，免得一行错误把版面撑开。
       const reason = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").trim();
-      msg.textContent = tr("Mermaid 图渲染失败：{p1}", { p1: reason.length > 300 ? `${reason.slice(0, 300)}…` : reason });
+      msg.textContent = tr("Mermaid 图渲染失败：{p1}", {
+        p1: reason.length > 300 ? `${reason.slice(0, 300)}…` : reason,
+      });
       box.appendChild(msg);
       box.dataset.state = "error";
     }

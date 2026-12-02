@@ -329,7 +329,11 @@ async function requestJira(
     const e = err as Error;
     const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
     const seconds = Math.round(timeoutMs / 1000);
-    throw new JiraError("jira_network", 502, timedOut ? `Jira ${seconds} 秒内没有响应` : `连不上 Jira：${e?.message ?? e}`);
+    throw new JiraError(
+      "jira_network",
+      502,
+      timedOut ? `Jira ${seconds} 秒内没有响应` : `连不上 Jira：${e?.message ?? e}`,
+    );
   }
 }
 
@@ -593,7 +597,10 @@ async function searchOnce(config: JiraConfig, ctx: JiraCtx, params: SearchParams
   if (!res.ok) throw searchError(res.status, await upstreamMessage(res));
   const body = (await res.json().catch(() => null)) as any;
   const raw = Array.isArray(body?.issues) ? body.issues : [];
-  const issues = raw.map(issueOf).filter((x: JiraIssue) => x.key !== "").slice(0, SEARCH_PAGE_SIZE);
+  const issues = raw
+    .map(issueOf)
+    .filter((x: JiraIssue) => x.key !== "")
+    .slice(0, SEARCH_PAGE_SIZE);
   const nextPageToken =
     typeof body?.nextPageToken === "string" && body.nextPageToken !== "" ? body.nextPageToken : undefined;
   // 新版 search/jql 不返回 total；拿不到 isLast 就按「没有下一页」推断。
@@ -628,11 +635,7 @@ async function searchIssues(config: JiraConfig, ctx: JiraCtx, params: SearchPara
  * 关注者降级：只有 watcher 被 400/403 拒绝时才去掉重试一次；只剩 watcher 就不重试
  * （去掉会变成无条件查询，结果悄悄变宽）。重试仍失败按第二次的错误往上抛。
  */
-async function withWatcherFallback(
-  config: JiraConfig,
-  ctx: JiraCtx,
-  params: SearchParams,
-): Promise<SearchOutcome> {
+async function withWatcherFallback(config: JiraConfig, ctx: JiraCtx, params: SearchParams): Promise<SearchOutcome> {
   const watcher = params.person !== undefined && params.relations.includes("watcher");
   try {
     return await searchOnce(config, ctx, params);
@@ -1231,7 +1234,12 @@ async function downloadPlan(res: http.ServerResponse, ctx: JiraCtx, rawKey: stri
  * 一个字节都不写（D205）。`conflict` 决定撞到同名文件怎么办（#407）：
  * 缺省 → 409 带清单，让页面先问；`skip` → 跳过已存在的、其余照下；`overwrite` → 全部重写。
  */
-async function downloadIssueAttachments(res: http.ServerResponse, ctx: JiraCtx, rawKey: string, conflict: "ask" | "skip" | "overwrite"): Promise<void> {
+async function downloadIssueAttachments(
+  res: http.ServerResponse,
+  ctx: JiraCtx,
+  rawKey: string,
+  conflict: "ask" | "skip" | "overwrite",
+): Promise<void> {
   const config = listConfig(res);
   if (!config) return;
   if (!ISSUE_KEY.test(rawKey)) return fail(res, 400, "jira_key", "工单号看起来不对（应为 ACME-123 这种）");
@@ -1243,7 +1251,12 @@ async function downloadIssueAttachments(res: http.ServerResponse, ctx: JiraCtx, 
   const targets = targetsFor(detail, dir);
   if (conflict === "ask" && targets.some((t) => t.exists)) {
     // 先问再写：这一趟不落地任何文件，页面据此弹「覆盖 / 跳过」。
-    return json(res, 409, { code: "jira_conflict", message: "有同名附件已经在这个目录里了", dir, items: planOf(targets) });
+    return json(res, 409, {
+      code: "jira_conflict",
+      message: "有同名附件已经在这个目录里了",
+      dir,
+      items: planOf(targets),
+    });
   }
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -1254,7 +1267,18 @@ async function downloadIssueAttachments(res: http.ServerResponse, ctx: JiraCtx, 
   const items: JiraDownloadItem[] = [];
   // 串行：一次一个文件，别把桥与 Jira 的连接池打满。
   for (const target of targets) {
-    items.push(await saveOne(config, ctx, dir, target.att, target.fromComments, detail.attachments.issue, used, conflict === "overwrite"));
+    items.push(
+      await saveOne(
+        config,
+        ctx,
+        dir,
+        target.att,
+        target.fromComments,
+        detail.attachments.issue,
+        used,
+        conflict === "overwrite",
+      ),
+    );
   }
   json(res, 200, { dir, items });
 }
@@ -1322,8 +1346,14 @@ async function getProjects(res: http.ServerResponse, ctx: JiraCtx, refresh: bool
   return json(res, 200, { projects });
 }
 
-async function getRecent(res: http.ServerResponse, ctx: JiraCtx, rawKind: string | null, refresh: boolean): Promise<void> {
-  if (rawKind !== "mentions" && rawKind !== "replied") return fail(res, 400, "jira_input", "kind 只能是 mentions 或 replied");
+async function getRecent(
+  res: http.ServerResponse,
+  ctx: JiraCtx,
+  rawKind: string | null,
+  refresh: boolean,
+): Promise<void> {
+  if (rawKind !== "mentions" && rawKind !== "replied")
+    return fail(res, 400, "jira_input", "kind 只能是 mentions 或 replied");
   const config = listConfig(res);
   if (!config) return;
   const cacheKind = `recent:${rawKind}`;
@@ -1469,7 +1499,11 @@ export async function handleJira(
       else await getAvatar(res, ctx);
       return true;
     }
-    if (url.pathname === "/api/jira/search" || url.pathname === "/api/jira/meta" || url.pathname === "/api/jira/users") {
+    if (
+      url.pathname === "/api/jira/search" ||
+      url.pathname === "/api/jira/meta" ||
+      url.pathname === "/api/jira/users"
+    ) {
       if (method !== "GET") {
         fail(res, 405, "bad_method", "不支持这个请求方法");
         return true;

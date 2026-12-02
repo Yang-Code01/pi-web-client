@@ -23,8 +23,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "copilot-credits-"));
 const creditLine = (credits, at = "2026-11-18T00:00:00.000Z") =>
   JSON.stringify({ type: "custom", customType: M.COPILOT_CREDIT_ENTRY, data: { credits, at } }) + "\n";
 
-const accountLine = (data) =>
-  JSON.stringify({ type: "custom", customType: M.COPILOT_ACCOUNT_ENTRY, data }) + "\n";
+const accountLine = (data) => JSON.stringify({ type: "custom", customType: M.COPILOT_ACCOUNT_ENTRY, data }) + "\n";
 
 const assistant = (provider, usd) =>
   JSON.stringify({ type: "message", message: { role: "assistant", provider, usage: { cost: { total: usd } } } }) + "\n";
@@ -109,7 +108,11 @@ test("只有带 github-copilot 的 message 也算 copilot 会话（老会话没�
 
 test("nanoAiu 兜底：条目只带 nanoAiu 时按 1e9 折积分", () => {
   const view = M.copilotFromEntries([
-    { type: "custom", customType: M.COPILOT_CREDIT_ENTRY, data: { nanoAiu: 1_300_000, at: "2026-11-18T00:00:00.000Z" } },
+    {
+      type: "custom",
+      customType: M.COPILOT_CREDIT_ENTRY,
+      data: { nanoAiu: 1_300_000, at: "2026-11-18T00:00:00.000Z" },
+    },
   ]);
   assert.equal(view.credits, 0.0013);
 });
@@ -174,16 +177,25 @@ test("额度快照：缺字段留 null，不猜 0；unlimited / overage 原样�
   assert.equal(bare.account?.resetUtc, null);
   assert.equal(bare.account?.used, 3);
 
-  const empty = M.copilotFromEntries([
-    { type: "custom", customType: M.COPILOT_ACCOUNT_ENTRY, data: { at: "x" } },
-  ]);
+  const empty = M.copilotFromEntries([{ type: "custom", customType: M.COPILOT_ACCOUNT_ENTRY, data: { at: "x" } }]);
   assert.equal(empty.account, null, "两个数字都没有就当没有快照");
 });
 
 test("换算：copilot 请求按 cost×100 入账，标成估算；别的 provider 记美元", () => {
   const view = M.copilotFromEntries([
-    { type: "message", message: { role: "assistant", provider: "github-copilot", usage: { cost: { total: 0.0080125 } }, timestamp: "2026-11-18T05:47:22.732Z" } },
-    { type: "message", message: { role: "assistant", provider: "github-copilot", usage: { cost: { total: 0.13588 } } } },
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        provider: "github-copilot",
+        usage: { cost: { total: 0.0080125 } },
+        timestamp: "2026-11-18T05:47:22.732Z",
+      },
+    },
+    {
+      type: "message",
+      message: { role: "assistant", provider: "github-copilot", usage: { cost: { total: 0.13588 } } },
+    },
     { type: "message", message: { role: "assistant", provider: "wb2api", usage: { cost: { total: 0.42 } } } },
   ]);
   assert.equal(view.hasCopilot, true);
@@ -235,13 +247,19 @@ test("账号额度：按真实 Business 响应解析（含 token 计费与重置
   assert.equal(account?.overagePermitted, true);
   assert.equal(account?.at, "2026-11-18T13:00:00.000Z");
 
-  const stamped = M.accountFrom({ quota_snapshots: { premium_interactions: { used: 1, remaining: 2, quota_reset_at: 1764547200 } } });
+  const stamped = M.accountFrom({
+    quota_snapshots: { premium_interactions: { used: 1, remaining: 2, quota_reset_at: 1764547200 } },
+  });
   assert.equal(stamped?.resetUtc, new Date(1764547200 * 1000).toISOString());
   assert.equal(stamped?.plan, null);
 
   assert.equal(M.accountFrom({}), null);
   assert.equal(M.accountFrom(null), null);
-  assert.equal(M.accountFrom({ quota_snapshots: { premium_interactions: { unlimited: true } } }), null, "没有数字就没有快照");
+  assert.equal(
+    M.accountFrom({ quota_snapshots: { premium_interactions: { unlimited: true } } }),
+    null,
+    "没有数字就没有快照",
+  );
 });
 
 test("账号额度：拉不到（没凭据 / 非 200 / 抛错）一律 null，不抛", async () => {
@@ -255,7 +273,10 @@ test("账号额度：拉不到（没凭据 / 非 200 / 抛错）一律 null，�
     process.env.COPILOT_GITHUB_TOKEN = "gho_test";
     assert.equal(await M.fetchCopilotAccount(async () => ({ ok: false, json: async () => ({}) })), null);
     assert.equal(
-      await M.fetchCopilotAccount(async () => ({ ok: true, json: async () => ({ quota_snapshots: { premium_interactions: { used: 5, remaining: 5 } } }) })).then((a) => a?.used),
+      await M.fetchCopilotAccount(async () => ({
+        ok: true,
+        json: async () => ({ quota_snapshots: { premium_interactions: { used: 5, remaining: 5 } } }),
+      })).then((a) => a?.used),
       5,
     );
     assert.equal(
@@ -309,7 +330,12 @@ test("D339：长任务进行中，第一条 assistant message_end 后即推送 c
     fs.appendFileSync(file, assistant("github-copilot", 0.12));
     s.onPiEvent({
       type: "message_end",
-      message: { role: "assistant", model: "claude-opus-4.5", stopReason: "toolUse", content: [{ type: "text", text: "step 1" }] },
+      message: {
+        role: "assistant",
+        model: "claude-opus-4.5",
+        stopReason: "toolUse",
+        content: [{ type: "text", text: "step 1" }],
+      },
     });
     await new Promise((r) => setTimeout(r, 10));
 
@@ -323,7 +349,12 @@ test("D339：长任务进行中，第一条 assistant message_end 后即推送 c
     fs.appendFileSync(file, assistant("github-copilot", 0.08));
     s.onPiEvent({
       type: "message_end",
-      message: { role: "assistant", model: "claude-opus-4.5", stopReason: "toolUse", content: [{ type: "text", text: "step 2" }] },
+      message: {
+        role: "assistant",
+        model: "claude-opus-4.5",
+        stopReason: "toolUse",
+        content: [{ type: "text", text: "step 2" }],
+      },
     });
     await new Promise((r) => setTimeout(r, 10));
 

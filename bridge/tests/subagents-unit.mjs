@@ -120,7 +120,10 @@ check("agentExcludeDirs：按 settings 文件所在目录解析，整个子树�
   agentFile(path.join(d.agentDir, "agents", "kept.md"), "name: kept");
 
   const out = scan(d);
-  assert.deepEqual(out.agents.map((a) => a.name), ["kept"]);
+  assert.deepEqual(
+    out.agents.map((a) => a.name),
+    ["kept"],
+  );
   assert.ok(!out.directories.some((row) => row.path.includes("skip")));
 });
 
@@ -134,7 +137,10 @@ check("agentScanDirs 里 ! 开头的条目排除那一支", () => {
   agentFile(path.join(d.cwd, "flows", "b", "agents", "flow-b.md"), "name: flow-b");
 
   const out = scan(d);
-  assert.deepEqual(out.agents.map((a) => a.name), ["flow-a"]);
+  assert.deepEqual(
+    out.agents.map((a) => a.name),
+    ["flow-a"],
+  );
   assert.ok(out.directories.some((row) => row.path === path.join(d.cwd, "flows", "a", "agents") && row.count === 1));
   assert.ok(!out.directories.some((row) => row.path.includes(path.join("flows", "b"))));
 });
@@ -192,8 +198,14 @@ check("~/.agents 是 skills 的根，里面的 SKILL.md 不算 agent", () => {
   agentFile(path.join(d.homeDir, ".agents", "skills", "unslop", "SKILL.md"), "name: unslop\ndescription: 界面去 AI 味");
   agentFile(path.join(d.agentDir, "agents", "real.md"), "name: real");
   const out = scan(d);
-  assert.deepEqual(out.agents.map((a) => a.name), ["real"]);
-  assert.equal(out.directories.some((row) => row.path === path.join(d.homeDir, ".agents")), false);
+  assert.deepEqual(
+    out.agents.map((a) => a.name),
+    ["real"],
+  );
+  assert.equal(
+    out.directories.some((row) => row.path === path.join(d.homeDir, ".agents")),
+    false,
+  );
 });
 
 check("旧项目路径 .agents 让给 .pi/agents（同名时项目配置目录赢）", () => {

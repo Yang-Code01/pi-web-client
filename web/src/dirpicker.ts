@@ -2,7 +2,15 @@ import { api, type DirEntry, type DirPage, type DirSortKey } from "./api.ts";
 import { formatBytes } from "./bytes.ts";
 import { createEl as el } from "./chat.ts";
 import { icon, fileIcon } from "./icons.ts";
-import { DEFAULT_SORT, loadDirSort, loadSubSearch, nextDirSort, saveDirSort, saveSubSearch, type DirSort } from "./dirsort.ts";
+import {
+  DEFAULT_SORT,
+  loadDirSort,
+  loadSubSearch,
+  nextDirSort,
+  saveDirSort,
+  saveSubSearch,
+  type DirSort,
+} from "./dirsort.ts";
 import { tr } from "./i18n/index.ts";
 
 /**
@@ -39,7 +47,8 @@ const NARROW_PX = 460;
 /** Explorer 的「复制为路径」会带上一对引号；手输时也常把整条路径括起来。 */
 export function cleanPath(raw: string): string {
   let s = raw.trim();
-  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) s = s.slice(1, -1).trim();
+  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))))
+    s = s.slice(1, -1).trim();
   return s;
 }
 
@@ -55,7 +64,12 @@ export function joinPath(base: string, name: string): string {
 }
 
 export function fileNameOf(p: string): string {
-  return p.split(/[\\/]+/).filter(Boolean).pop() ?? p;
+  return (
+    p
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .pop() ?? p
+  );
 }
 
 /**
@@ -276,7 +290,12 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     const tableEl = el("table", "sys-table fc-table");
     const thead = el("thead");
     const headRow = el("tr");
-    headRow.append(makeTh("name", "", tr("名称")), makeTh("size", "num fc-col-size", tr("大小")), makeTh("mtime", "num fc-col-time", tr("修改时间")), makeTh(null, "fc-ops", tr("操作")));
+    headRow.append(
+      makeTh("name", "", tr("名称")),
+      makeTh("size", "num fc-col-size", tr("大小")),
+      makeTh("mtime", "num fc-col-time", tr("修改时间")),
+      makeTh(null, "fc-ops", tr("操作")),
+    );
     thead.append(headRow);
     tableEl.append(thead, tbody);
     list.append(tableEl);
@@ -290,7 +309,9 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     jumpInput.type = "text";
     jumpInput.spellcheck = false;
     jumpInput.placeholder = tr("输入路径，回车定位到文件夹或文件");
-    jumpInput.title = tr("粘贴绝对路径跳过去（相对路径按当前目录算）：文件夹直接进入，文件跳到它所在的文件夹并标出那一行");
+    jumpInput.title = tr(
+      "粘贴绝对路径跳过去（相对路径按当前目录算）：文件夹直接进入，文件跳到它所在的文件夹并标出那一行",
+    );
     jumpInput.setAttribute("aria-label", tr("跳到路径"));
     jumpErr.setAttribute("role", "status");
     jump.append(jumpInput, jumpErr);
@@ -347,7 +368,14 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     const tools = el("div", "dir-tools");
     if (showFilter) tools.append(findRow);
     if (sortable && !table) tools.append(sortRow);
-    root.append(dirHead, ...(jump ? [jump] : []), ...(tools.childElementCount ? [tools] : []), ...(opts.beforeList ?? []), list, foot);
+    root.append(
+      dirHead,
+      ...(jump ? [jump] : []),
+      ...(tools.childElementCount ? [tools] : []),
+      ...(opts.beforeList ?? []),
+      list,
+      foot,
+    );
   }
   host.append(root);
 
@@ -413,7 +441,10 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     pending.hidden = !paging || !statsPending;
     more.hidden = !paging || entries.length >= total;
     more.disabled = moreBusy;
-    if (paging) count.textContent = truncated ? tr("超过 5 万条，只展示前 5 万") : tr("已加载 {p1} / {p2}", { p1: String(entries.length), p2: String(total) });
+    if (paging)
+      count.textContent = truncated
+        ? tr("超过 5 万条，只展示前 5 万")
+        : tr("已加载 {p1} / {p2}", { p1: String(entries.length), p2: String(total) });
     // 旧桥一次给完（没有分页）时，状态栏就报这一共几条。
     else if (statusPath) count.textContent = tr("{p1} 项", { p1: String(total || entries.length) });
     more.textContent = moreBusy ? tr("读取中…") : tr("加载更多");
@@ -440,8 +471,18 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     const fill = el("i");
     fill.style.width = `${pct}%`;
     bar.append(fill);
-    row.append(el("span", "vol-letter", label), bar, el("span", "vol-pct", `${pct}%`), el("span", "vol-free", tr("{p1} 可用", { p1: formatBytes(vol.free) })));
-    row.title = tr("{p1}\\ 共 {p2} · 已用 {p3} · 剩 {p4}", { p1: label, p2: formatBytes(vol.total), p3: formatBytes(used), p4: formatBytes(vol.free) });
+    row.append(
+      el("span", "vol-letter", label),
+      bar,
+      el("span", "vol-pct", `${pct}%`),
+      el("span", "vol-free", tr("{p1} 可用", { p1: formatBytes(vol.free) })),
+    );
+    row.title = tr("{p1}\\ 共 {p2} · 已用 {p3} · 剩 {p4}", {
+      p1: label,
+      p2: formatBytes(vol.total),
+      p3: formatBytes(used),
+      p4: formatBytes(vol.free),
+    });
     row.onclick = () => void go(vol.root);
     return row;
   };
@@ -513,7 +554,12 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     if (entry.rel) wrap.append(el("span", "rel", entry.rel));
     nameCell.append(wrap);
     const timeText = typeof entry.mtime === "number" ? formatTime(entry.mtime) : "–";
-    row.append(nameCell, el("td", "num fc-col-size fc-dim", tr("文件夹")), el("td", "num fc-col-time fc-dim", timeText), el("td", "fc-ops"));
+    row.append(
+      nameCell,
+      el("td", "num fc-col-size fc-dim", tr("文件夹")),
+      el("td", "num fc-col-time fc-dim", timeText),
+      el("td", "fc-ops"),
+    );
     row.title = join(name);
     row.tabIndex = 0;
     row.onclick = () => void go(join(name));
@@ -661,7 +707,10 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
    * 取一页。`append` 是「加载更多」，`reveal` 是跳转要标的那一行，`allowFallback` 关掉时
    * 打不开的目录在原处报错（跳转框已经先说过一次，别再默默跳去盘符页）。
    */
-  const fetchInto = async (target: string, o: { append?: boolean; reveal?: string; allowFallback?: boolean; keepQuery?: boolean; quiet?: boolean } = {}): Promise<{ ok: true } | { ok: false; error: string }> => {
+  const fetchInto = async (
+    target: string,
+    o: { append?: boolean; reveal?: string; allowFallback?: boolean; keepQuery?: boolean; quiet?: boolean } = {},
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
     const mine = ++seq;
     const append = o.append === true;
     let quiet = !append && o.quiet === true;
@@ -693,7 +742,15 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     }
     let next: DirPage;
     try {
-      next = await api.dirsPage(target, { q: query, offset: append ? entries.length : 0, limit, sort: sort.key, dir: sort.dir, sub: subSearch, files: listFiles });
+      next = await api.dirsPage(target, {
+        q: query,
+        offset: append ? entries.length : 0,
+        limit,
+        sort: sort.key,
+        dir: sort.dir,
+        sub: subSearch,
+        files: listFiles,
+      });
     } catch (ex: any) {
       stopWait();
       if (mine !== seq || !root.isConnected) return { ok: false, error: "" };
@@ -787,7 +844,15 @@ export function mountDirPicker(host: HTMLElement, opts: DirPickerOpts): DirPicke
     const mine = seq;
     let next: DirPage;
     try {
-      next = await api.dirsPage(current, { q: query, offset: 0, limit, sort: sort.key, dir: sort.dir, sub: subSearch, files: listFiles });
+      next = await api.dirsPage(current, {
+        q: query,
+        offset: 0,
+        limit,
+        sort: sort.key,
+        dir: sort.dir,
+        sub: subSearch,
+        files: listFiles,
+      });
     } catch {
       return;
     }

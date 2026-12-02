@@ -43,7 +43,13 @@ fs.mkdirSync(dir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "文件浏览器验证" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "文件浏览器验证" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "文件浏览器" },
 ];
 fs.writeFileSync(path.join(dir, `${SID}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
@@ -67,7 +73,9 @@ function killPort(port) {
       if (m && Number(m[1]) === port && /:0$/.test(m[2])) pids.add(Number(m[3]));
     }
     for (const pid of pids) {
-      try { execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" }); } catch {}
+      try {
+        execSync(`taskkill /PID ${pid} /F`, { stdio: "ignore" });
+      } catch {}
     }
     if (pids.size) console.log(`cleared stale bridge on :${port} (pid ${[...pids].join(",")})`);
   } catch {}
@@ -130,7 +138,10 @@ try {
   const crumbs = await page.locator(".dirpicker .dir-path").textContent();
   assert(crumbs.includes("work"), `path shows the cwd (got ${crumbs})`);
   const shown = await page.$$eval(".dirpicker .file-row .nm", (els) => els.map((e) => e.textContent));
-  assert(shown.includes("笔记.md") && shown.includes("page.html") && shown.includes("plain.txt"), `files shown (got ${shown.join(",")})`);
+  assert(
+    shown.includes("笔记.md") && shown.includes("page.html") && shown.includes("plain.txt"),
+    `files shown (got ${shown.join(",")})`,
+  );
   log("1 browse ok:", shown.join(","));
   await page.screenshot({ path: path.join(OUT, "1-browse.png"), animations: "disabled" });
 
@@ -176,7 +187,11 @@ try {
   await page.locator(".ed-conflict-row .btn", { hasText: "另存副本" }).click();
   await until(() => fs.existsSync(path.join(WORK, "笔记.copy.md")), 8000, "copy file");
   assert(fs.readFileSync(DOC, "utf8").includes("pi 在我编辑时改的"), "original still pi's version");
-  await until(async () => (await page.locator(".viewer-name").textContent()) === "笔记.copy.md", 8000, "viewer shows the copy");
+  await until(
+    async () => (await page.locator(".viewer-name").textContent()) === "笔记.copy.md",
+    8000,
+    "viewer shows the copy",
+  );
   log("5 conflict → 另存副本 ok");
 
   // ---- 6. 引用按钮把路径塞进输入框
@@ -200,7 +215,12 @@ try {
   log("7 dirty guard ok");
 
   // ---- 8. 手机：viewer 占满、编辑整屏
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "zh-CN" });
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: "zh-CN",
+  });
   await phone.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const mp = await phone.newPage();
   mp.on("pageerror", (e) => log("mobile page error:", e.message));
@@ -255,7 +275,14 @@ try {
       const dp = document.querySelector(".ns-browser .dirpicker");
       return {
         rows: document.querySelectorAll(".ns-browser .dirpicker .dir-row").length,
-        list: l ? { sh: l.scrollHeight, ch: l.clientHeight, css: getComputedStyle(l).maxHeight, ov: getComputedStyle(l).overflowY } : null,
+        list: l
+          ? {
+              sh: l.scrollHeight,
+              ch: l.clientHeight,
+              css: getComputedStyle(l).maxHeight,
+              ov: getComputedStyle(l).overflowY,
+            }
+          : null,
         path: dp?.querySelector(".dir-path")?.textContent ?? null,
         input: document.querySelector(".ns-input.mono")?.value ?? null,
       };
@@ -276,7 +303,10 @@ try {
     };
   });
   assert(box.sheet <= box.vh, `sheet stays inside the viewport (${Math.round(box.sheet)} <= ${box.vh})`);
-  assert(box.browser <= box.sheet + 1, `ns-browser does not spill out of the sheet (${Math.round(box.browser)} <= ${Math.round(box.sheet)})`);
+  assert(
+    box.browser <= box.sheet + 1,
+    `ns-browser does not spill out of the sheet (${Math.round(box.browser)} <= ${Math.round(box.sheet)})`,
+  );
   assert(box.scroll > box.client, `long dir list scrolls inside its box (${box.scroll} > ${box.client})`);
   await page.locator(".new-sheet .sheet-head .btn.ghost", { hasText: "取消" }).click();
   log(`9c sheet picker scrolls ok (${Math.round(box.scroll)} > ${Math.round(box.client)})`);

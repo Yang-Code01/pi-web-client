@@ -207,7 +207,9 @@ export function aggregateCtxLog(lines: Line[]): Agg {
   for (const l of lines) {
     if (l.kind === "request" || (!l.kind && l.cats)) {
       const cats = (l.cats ?? {}) as Record<string, number>;
-      const requestSkills = new Set(Array.isArray(l.skills) ? l.skills.map((s: unknown) => String(s)).filter(Boolean) : []);
+      const requestSkills = new Set(
+        Array.isArray(l.skills) ? l.skills.map((s: unknown) => String(s)).filter(Boolean) : [],
+      );
       // v1 / v2 日志没有 skills 字段：`/skill:` 展开的 `<skill name="…">` 会留在 user 条目的 preview。
       for (const item of Array.isArray(l.items) ? l.items : []) {
         if (item?.cat !== "user" || typeof item?.preview !== "string") continue;
@@ -268,7 +270,9 @@ export function aggregateCtxLog(lines: Line[]): Agg {
       else if (l.event === "model") agg.events.model += 1;
     } else if (l.kind === "activity") {
       const kind = String(l.activity ?? "");
-      const tool = String(l.tool ?? (kind === "command" ? "bash" : kind === "file" ? l.op ?? "file" : kind || "tool"));
+      const tool = String(
+        l.tool ?? (kind === "command" ? "bash" : kind === "file" ? (l.op ?? "file") : kind || "tool"),
+      );
       const ts = n(l.ts);
       bump(agg.tools, tool, ts);
       if (kind === "command") bump(agg.cmds, String(l.program ?? "?"), ts);

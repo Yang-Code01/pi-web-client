@@ -36,8 +36,20 @@ function scene() {
   const file = path.join(folder, `2026-11-26T15-41-35-906Z_${BRIDGE_ID}.jsonl`);
   const rows = [
     { type: "session", version: 3, id: FILE_ID, timestamp: "2026-11-26T15:42:39.949Z", cwd },
-    { type: "message", id: "u1", parentId: null, timestamp: "2026-11-26T15:43:20.000Z", message: { role: "user", content: [{ type: "text", text: FIRST }] } },
-    { type: "message", id: "a1", parentId: "u1", timestamp: "2026-11-26T15:43:30.000Z", message: { role: "assistant", content: [{ type: "text", text: "好，我去看看。" }] } },
+    {
+      type: "message",
+      id: "u1",
+      parentId: null,
+      timestamp: "2026-11-26T15:43:20.000Z",
+      message: { role: "user", content: [{ type: "text", text: FIRST }] },
+    },
+    {
+      type: "message",
+      id: "a1",
+      parentId: "u1",
+      timestamp: "2026-11-26T15:43:30.000Z",
+      message: { role: "assistant", content: [{ type: "text", text: "好，我去看看。" }] },
+    },
   ];
   fs.writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
   // 桥按自己的 id 记着「这是网页建的会话」（web-sessions.json）。

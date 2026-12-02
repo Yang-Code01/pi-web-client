@@ -49,7 +49,11 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 
-const encode = (cwd) => `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+const encode = (cwd) =>
+  `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 const DIR = path.join(AGENT, "sessions", encode(WORK));
 fs.mkdirSync(DIR, { recursive: true });
 
@@ -72,7 +76,14 @@ const asstRow = (id, parentId, text, n) => ({
     api: "x",
     provider: "x",
     model: "m",
-    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
     stopReason: "stop",
     timestamp: Date.parse(t(n)),
   },
@@ -197,7 +208,8 @@ const lastFrame = async (type, sessionId) => {
 };
 const waitFrame = (type, sessionId, from = 0, timeout = 20000) =>
   page.waitForFunction(
-    ({ type, sessionId, from }) => window.__historyFrames.slice(from).some((f) => f.type === type && f.sessionId === sessionId),
+    ({ type, sessionId, from }) =>
+      window.__historyFrames.slice(from).some((f) => f.type === type && f.sessionId === sessionId),
     { type, sessionId, from },
     { timeout },
   );
@@ -206,7 +218,11 @@ const userBubbles = () => page.locator(".msg.user").count();
 const pageAssertions = async (label, sid, expectedTotal, expectedHasMore) => {
   const f = await lastFrame("session", sid);
   check(`${label}：是末尾一页`, f?.items != null && f.items <= PAGE_SIZE, `items ${f?.items} ≤ ${PAGE_SIZE}`);
-  check(`${label}：帧带 history`, f?.history?.hasMore === expectedHasMore && f.history?.total === expectedTotal, JSON.stringify(f?.history));
+  check(
+    `${label}：帧带 history`,
+    f?.history?.hasMore === expectedHasMore && f.history?.total === expectedTotal,
+    JSON.stringify(f?.history),
+  );
   check(`${label}：帧远小于整段`, f?.bytes > 0 && f.bytes < 100_000, `${f?.bytes} bytes`);
   check(`${label}：DOM 没画整段`, (await userBubbles()) <= PAGE_SIZE / 2 + 2, `${await userBubbles()} 条用户气泡`);
 };
@@ -229,7 +245,11 @@ try {
   await page.evaluate((sid) => (location.hash = `#/s/${sid}`), SID_A);
   await waitFrame("session", SID_A, markBack, 25000);
   await pageAssertions("切回 A", SID_A, totalA, true);
-  check("切回来仍是第一页，没有把 B 的旧页串进来", (await userBubbles()) === usersA, `${await userBubbles()} vs ${usersA}`);
+  check(
+    "切回来仍是第一页，没有把 B 的旧页串进来",
+    (await userBubbles()) === usersA,
+    `${await userBubbles()} vs ${usersA}`,
+  );
 
   // -- B. 断线重连：自动重新订阅后仍是一页，DOM 不翻倍 ---------------------
   const markDrop = (await frames()).length;
@@ -246,8 +266,16 @@ try {
   writeSession(SID_A, branchRows, new Date());
   await waitFrame("items", SID_A, markBranch, 15000);
   const branchFrame = (await frames()).slice(markBranch).find((f) => f.type === "items" && f.sessionId === SID_A);
-  check("分支切换：items 帧是一页", branchFrame?.items != null && branchFrame.items <= PAGE_SIZE, `items ${branchFrame?.items} ≤ ${PAGE_SIZE}`);
-  check("分支切换：items 帧带 history", branchFrame?.history?.hasMore === true && branchFrame.history?.total === 180, JSON.stringify(branchFrame?.history));
+  check(
+    "分支切换：items 帧是一页",
+    branchFrame?.items != null && branchFrame.items <= PAGE_SIZE,
+    `items ${branchFrame?.items} ≤ ${PAGE_SIZE}`,
+  );
+  check(
+    "分支切换：items 帧带 history",
+    branchFrame?.history?.hasMore === true && branchFrame.history?.total === 180,
+    JSON.stringify(branchFrame?.history),
+  );
   check("分支切换：帧远小于整段", branchFrame?.bytes > 0 && branchFrame.bytes < 100_000, `${branchFrame?.bytes} bytes`);
   await sleep(300);
   const branchUsers = await userBubbles();
@@ -258,8 +286,16 @@ try {
   ws.send(JSON.stringify({ type: "prompt", sessionId: SID_B, text: "wake up" }));
   await waitFrame("items", SID_B, markWake, 30000);
   const wakeFrame = (await frames()).slice(markWake).find((f) => f.type === "items" && f.sessionId === SID_B);
-  check("唤醒续接：items 帧是一页", wakeFrame?.items != null && wakeFrame.items <= PAGE_SIZE, `items ${wakeFrame?.items} ≤ ${PAGE_SIZE}`);
-  check("唤醒续接：items 帧带 history", wakeFrame?.history?.hasMore === true && wakeFrame.history?.total === totalB + 1, JSON.stringify(wakeFrame?.history));
+  check(
+    "唤醒续接：items 帧是一页",
+    wakeFrame?.items != null && wakeFrame.items <= PAGE_SIZE,
+    `items ${wakeFrame?.items} ≤ ${PAGE_SIZE}`,
+  );
+  check(
+    "唤醒续接：items 帧带 history",
+    wakeFrame?.history?.hasMore === true && wakeFrame.history?.total === totalB + 1,
+    JSON.stringify(wakeFrame?.history),
+  );
 
   // -- E. 新建会话：空历史，没有「载入更早」 ------------------------------
   const markCreate = seen.length;
@@ -269,7 +305,11 @@ try {
     fresh = seen.slice(markCreate).find((m) => m.type === "session" && m.state?.id && m.history);
     if (!fresh) await sleep(100);
   }
-  check("新建会话：history = { hasMore: false, total: 0 }", fresh?.history?.hasMore === false && fresh?.history?.total === 0, JSON.stringify(fresh?.history));
+  check(
+    "新建会话：history = { hasMore: false, total: 0 }",
+    fresh?.history?.hasMore === false && fresh?.history?.total === 0,
+    JSON.stringify(fresh?.history),
+  );
   check("新建会话：items 是空的", Array.isArray(fresh?.items) && fresh.items.length === 0, `${fresh?.items?.length}`);
   check("新建会话：页面上没有「载入更早」", (await page.locator(".load-earlier, .history-more").count()) === 0);
 } catch (err) {

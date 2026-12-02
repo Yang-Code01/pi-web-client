@@ -1,21 +1,48 @@
-import { randomBytes } from "node:crypto";
 import os from "node:os";
 import { normAddr } from "./addr.ts";
+import { why } from "./errors.ts";
+import { EDIT_CAPABILITY, editEnvelope, normalizeEdit, type EditPatch } from "./edits.ts";
+import { uuidv7 } from "./ids.ts";
+import { MAX_TEXT_BYTES } from "./limits.ts";
+import { normEmoji, normPriority, normTopic } from "./norms.ts";
 import type { PeerConfig } from "./config.ts";
 import { PROTO, VERSION } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
-import { foldEntries, type Entry, type History, type MixedPart, type NotePayload, type PeerIdentity, type SysInfo, type ViewEntry } from "./history.ts";
-import { GROUP_PREFIX, MAX_GROUP_MEMBERS, canWriteGroup, isGroupId, normalizeGroup, optOutIds, setOptOut, snapshot, type Group, type Groups } from "./groups.ts";
+import {
+  type Entry,
+  type History,
+  type MixedPart,
+  type NotePayload,
+  type PeerIdentity,
+  type SysInfo,
+  type ViewEntry,
+} from "./history.ts";
+import {
+  GROUP_PREFIX,
+  MAX_GROUP_MEMBERS,
+  canWriteGroup,
+  isGroupId,
+  normalizeGroup,
+  optOutIds,
+  setOptOut,
+  snapshot,
+  type Group,
+  type Groups,
+} from "./groups.ts";
 import { normalizeAnnounce, type AnnouncePayload } from "./announce.ts";
 import { normalizeNote } from "./note.ts";
 import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
+import { viewMessages } from "./view.ts";
 import { afterWatermark } from "./history.ts";
 import { covered, type Reads } from "./reads.ts";
-import { MIXED_CAPABILITY, normalizeMixedParts, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import {
+  MIXED_CAPABILITY,
+  normalizeMixedParts,
+  normalizeReplyTo,
+  validateMixedAttachmentSizes,
+} from "./mixed-message.ts";
 
-/** 单条文本上限（决定 25）：再长就让用户改发文件，协议这边硬拒 32 KB。 */
-export const MAX_TEXT_BYTES = 32 * 1024;
 /** 补发公告的默认条数与单次上限：默认值与钳制只在这里定义，http 与调用方共用。 */
 export const REPLAY_DEFAULT = 3;
 export const REPLAY_MAX = 10;
@@ -32,51 +59,9 @@ export const RECALL_MS = 120_000;
 export const TYPING_MS = 3000;
 const TYPING_SEND_MS = 1500;
 
-/** uuidv7：前 48 位是毫秒时间戳，所以跨毫秒天然有序；同一毫秒内剩余位是随机的，不保证先后。 */
-export function uuidv7(now = Date.now()): string {
-  const bytes = randomBytes(16);
-  let ts = BigInt(now);
-  for (let i = 5; i >= 0; i--) {
-    bytes[i] = Number(ts & 0xffn);
-    ts >>= 8n;
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-/**
- * fetch 失败时要往 `cause` 里看一层：Node 只把 `fetch failed` 摆在最外面，
- * 真正的原因（`connect ECONNREFUSED 127.0.0.1:7865` / `getaddrinfo ENOTFOUND`）在 cause 上。
- * 页面要把这句翻成人话（D325），所以这里就要给出有用的那句，而不是「fetch failed」。
- */
-function why(err: unknown): string {
-  const seen = new Set<unknown>();
-  const parts: string[] = [];
-  let cur = err as { message?: unknown; code?: unknown; cause?: unknown } | undefined;
-  while (cur && typeof cur === "object" && !seen.has(cur) && parts.length < 3) {
-    seen.add(cur);
-    const msg = typeof cur.message === "string" ? cur.message : "";
-    const code = typeof cur.code === "string" ? cur.code : "";
-    // 外层那句「fetch failed」没有信息量，有 cause 时丢掉它。
-    const noise = !code && /^fetch failed$/i.test(msg) && Boolean(cur.cause);
-    if (!noise) parts.push(code && !msg.includes(code) ? `${code}: ${msg}` : msg || code);
-    cur = cur.cause as typeof cur;
-  }
-  return parts.join(" ← ") || "fetch failed";
-}
-
 export interface InboxResult {
   status: number;
   body: unknown;
-}
-
-/** 回应用的表情：一小段字（一个 emoji 可能由好几个码点拼成），不许空、不许长。 */
-function normEmoji(raw: unknown): string {
-  const s = typeof raw === "string" ? raw.trim() : "";
-  if (!s || s.length > 16 || /[\s<>]/.test(s)) return "";
-  return s;
 }
 
 export type ControlKind = "friend-request" | "friend-accept" | "friend-quick" | "recall";
@@ -88,16 +73,6 @@ export type ControlKind = "friend-request" | "friend-accept" | "friend-quick" | 
  * - `send()` 由本机页面 / 第 5 片的 pi 工具调用（回环）；
  * - `accept()` 由局域网里的对端 POST `/peer/inbox` 调用。
  */
-/** 消息的「重要 / 紧急」标记（Teams 的传递选项）；别的值一律当普通。 */
-export function normPriority(raw: unknown): "important" | "urgent" | undefined {
-  return raw === "important" || raw === "urgent" ? raw : undefined;
-}
-
-/** 话题（群里「回复这条话题」）：值是话题第一条消息的 id。 */
-export function normTopic(raw: unknown): string | undefined {
-  return typeof raw === "string" && /^[\w-]{8,80}$/.test(raw) ? raw : undefined;
-}
-
 export class Messages {
   /** 对方正在输入：只放内存，进程重启就清空（一条心跳本来也只活 3 秒）。 */
   private readonly typingUntil = new Map<string, number>();
@@ -130,10 +105,22 @@ export class Messages {
   }
 
   private me(): PeerIdentity {
-    return { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, hostname: os.hostname(), port: this.ctx.cfg.port };
+    return {
+      nodeId: this.ctx.nodeId,
+      nickname: this.ctx.cfg.nickname,
+      hostname: os.hostname(),
+      port: this.ctx.cfg.port,
+    };
   }
 
-  private entry(id: string, at: number, from: PeerIdentity, to: string, kind: Entry["kind"], extra: Partial<Entry> = {}): Entry {
+  private entry(
+    id: string,
+    at: number,
+    from: PeerIdentity,
+    to: string,
+    kind: Entry["kind"],
+    extra: Partial<Entry> = {},
+  ): Entry {
     return { id, at, from, to: { kind: isGroupId(to) ? "group" : "node", id: to }, kind, ...extra };
   }
 
@@ -166,7 +153,14 @@ export class Messages {
   }
 
   /** 入队：1:1 一条；群按成员拆成多条（id = `<原 id>@<成员>`），各自补投。 */
-  private enqueue(threadId: string, id: string, kind: Queued["kind"], payload: unknown, at: number, targets: { peerId: string; addr: string; port: number }[]): void {
+  private enqueue(
+    threadId: string,
+    id: string,
+    kind: Queued["kind"],
+    payload: unknown,
+    at: number,
+    targets: { peerId: string; addr: string; port: number }[],
+  ): void {
     const outbox = this.ctx.outbox;
     if (!outbox) throw new Error("outbox 还没准备好");
     const group = isGroupId(threadId);
@@ -222,7 +216,12 @@ export class Messages {
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
     const priority = normPriority(opts.priority);
-    const entry = this.entry(id, at, this.me(), peerId, "mixed", { parts, seq, ...(replyTo ? { replyTo } : {}), ...(priority ? { priority } : {}) });
+    const entry = this.entry(id, at, this.me(), peerId, "mixed", {
+      parts,
+      seq,
+      ...(replyTo ? { replyTo } : {}),
+      ...(priority ? { priority } : {}),
+    });
     this.ctx.history.append(peerId, entry);
     this.enqueue(peerId, id, "mixed", entry, at, targets);
     return { ok: true, id, at, seq };
@@ -332,7 +331,8 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能回应");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note")
+      throw new Error("这条不能回应");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on }));
     // 对方不在线时只在本机生效（和撤回一样）：outbox 需要地址，离线的人没有。群里照样排队。
@@ -352,7 +352,8 @@ export class Messages {
     this.assertWritable(peerId);
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
-    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note") throw new Error("这条不能固定");
+    if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed" && entry.kind !== "note")
+      throw new Error("这条不能固定");
     if (on && this.isRecalled(peerId, id)) throw new Error("撤回了的消息不能固定");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on }));
@@ -362,6 +363,39 @@ export class Messages {
       this.enqueue(peerId, control.id, "pin", control, at, targets);
     }
     return { ok: true, at };
+  }
+
+  /**
+   * 编辑一条自己发过的消息（D499）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
+   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效** —— 与撤回同口径，`local:true`
+   * 让界面说清「这次只在你这边」。
+   */
+  edit(threadId: string, id: string, patch: unknown): { ok: true; at: number; local: boolean } {
+    this.assertWritable(threadId);
+    const entry = this.ctx.history.find(threadId, id);
+    if (!entry) throw new Error("找不到这条消息");
+    if (entry.from.nodeId !== this.ctx.nodeId) throw new Error("只能编辑自己发的");
+    if (this.isRecalled(threadId, id)) throw new Error("撤回的消息不能编辑");
+    const clean = normalizeEdit(entry, patch);
+    const at = Date.now();
+    this.ctx.history.append(threadId, this.entry(uuidv7(at), at, this.me(), threadId, "edit", { ref: id, ...clean }));
+    const targets = this.supportsEdit(threadId) ? this.targets(threadId, false) : [];
+    if (targets.length) {
+      const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
+      this.enqueue(threadId, control.id, "edit", control, at, targets);
+    }
+    this.ctx.log(`编辑 ${id.slice(0, 8)}${targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
+    return { ok: true, at, local: targets.length === 0 };
+  }
+
+  /** 编辑同步得出去吗：1:1 看对方；群只看**在线的**成员（离线的上线后由 outbox 补投）。 */
+  private supportsEdit(threadId: string): boolean {
+    const canSync = (nodeId: string): boolean =>
+      Boolean(this.ctx.discovery.byId(nodeId)?.capabilities.includes(EDIT_CAPABILITY));
+    if (!isGroupId(threadId)) return canSync(threadId);
+    const others = (this.ctx.groups.get(threadId)?.members ?? []).filter((m) => m.nodeId !== this.ctx.nodeId);
+    const online = others.filter((member) => this.ctx.discovery.byId(member.nodeId));
+    return online.length > 0 && online.every((member) => canSync(member.nodeId));
   }
 
   isRecalled(peerId: string, id: string): boolean {
@@ -395,14 +429,19 @@ export class Messages {
 
   /** 这个会话里还有没送到的消息（页面拿它画「发送中」）。 */
   pending(peerId: string): boolean {
-    return (this.ctx.outbox?.pendingFor(peerId) ?? []).some((item) => item.kind === "text" || item.kind === "mixed" || item.kind === "note");
+    return (this.ctx.outbox?.pendingFor(peerId) ?? []).some(
+      (item) => item.kind === "text" || item.kind === "mixed" || item.kind === "note",
+    );
   }
 
   /** 对方不认识 `kind:"mixed"`：退成一条带升级提示的纯文字（附件仍按文件单独到达）。 */
   private async deliverLegacyMixed(item: Queued, group: Group | null): Promise<Verdict> {
     const message = item.payload as Entry;
     const text = Array.isArray(message.parts)
-      ? message.parts.filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text").map((part) => part.text).join("\n")
+      ? message.parts
+          .filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text")
+          .map((part) => part.text)
+          .join("\n")
       : "";
     const fallback = {
       ...message,
@@ -414,7 +453,12 @@ export class Messages {
       const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ proto: PROTO, kind: "text", message: fallback, ...(group ? { group: snapshot(group) } : {}) }),
+        body: JSON.stringify({
+          proto: PROTO,
+          kind: "text",
+          message: fallback,
+          ...(group ? { group: snapshot(group) } : {}),
+        }),
         signal: AbortSignal.timeout(4000),
       });
       const reply = (await res.json().catch(() => ({}))) as { error?: string; retryable?: boolean };
@@ -444,7 +488,9 @@ export class Messages {
       const group = item.thread ? this.ctx.groups.get(item.thread) : null;
       if (item.kind === "mixed") {
         const parts = (item.payload as Entry)?.parts;
-        const fileIds = Array.isArray(parts) ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : [])) : [];
+        const fileIds = Array.isArray(parts)
+          ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : []))
+          : [];
         if (this.mixedFilePending(item.peerId, fileIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
       }
       if (item.kind === "mixed" && this.legacyMixedTarget(item.peerId, Boolean(group))) {
@@ -473,7 +519,8 @@ export class Messages {
 
   /** 收到对端的 inbox 请求。返回 HTTP 状态 + body，由 http 层原样吐出去。 */
   async accept(fromAddr: string, body: any): Promise<InboxResult> {
-    if (body?.proto !== PROTO) return { status: 400, body: { error: `proto 不匹配（我这边 ${PROTO}）`, retryable: false } };
+    if (body?.proto !== PROTO)
+      return { status: 400, body: { error: `proto 不匹配（我这边 ${PROTO}）`, retryable: false } };
     const kind = String(body.kind ?? "");
     if (kind === "text") return this.acceptText(fromAddr, body.message, body.group);
     if (kind === "mixed") return this.acceptMixed(fromAddr, body.message, body.group);
@@ -487,6 +534,7 @@ export class Messages {
     if (kind === "note") return this.acceptNote(fromAddr, body.control);
     if (kind === "react") return this.acceptReact(fromAddr, body.control, body.group);
     if (kind === "pin") return this.acceptPin(fromAddr, body.control, body.group);
+    if (kind === "edit") return this.acceptEdit(fromAddr, body);
     if (kind === "read") return this.acceptRead(fromAddr, body.control, body.group);
     if (kind === "group") return this.acceptGroup(fromAddr, body.control);
     if (kind === "typing") return this.acceptTyping(fromAddr, body.control);
@@ -525,7 +573,11 @@ export class Messages {
     return m.nickname || m.nodeId.slice(0, 8);
   }
 
-  createGroup(name: string, memberIds: string[], opts: { id?: string; announceOnly?: boolean; publisher?: string } = {}): Group {
+  createGroup(
+    name: string,
+    memberIds: string[],
+    opts: { id?: string; announceOnly?: boolean; publisher?: string } = {},
+  ): Group {
     const others = [...new Set(memberIds)].filter((id) => id && id !== this.ctx.nodeId && !isGroupId(id));
     // 更新组（D451）：发布者可能第一个上线，还没人可拉 —— announceOnly 允许只有自己。
     if (!others.length && !opts.announceOnly) throw new Error("至少拉一个人");
@@ -539,7 +591,12 @@ export class Messages {
     if (opts.publisher && !opts.announceOnly) throw new Error("publisher 只对只读群（announceOnly）有意义");
     // 形状不对不能静默丢掉：只读群的 publisher 会退到 owner，建群的脚本却以为远端是发布者（评审 #7）。
     if (opts.publisher && !/^[\w-]{1,64}$/.test(opts.publisher)) throw new Error("发布者 nodeId 不合法");
-    const title = name.trim().slice(0, 64) || members.map((m) => this.nameOf(m)).slice(0, 3).join("、");
+    const title =
+      name.trim().slice(0, 64) ||
+      members
+        .map((m) => this.nameOf(m))
+        .slice(0, 3)
+        .join("、");
     const wanted = typeof opts.id === "string" ? opts.id.trim() : "";
     if (wanted && (!isGroupId(wanted) || wanted.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(wanted))) {
       throw new Error("群 id 只能是字母、数字、下划线与短横线");
@@ -557,10 +614,15 @@ export class Messages {
       at,
       ...(opts.announceOnly ? { announceOnly: true } : {}),
       // publisher 会进快照、对端 normalizeGroup 会截到 64：本机也先按同一形状收口，别让两边值不同（评审 #15）。
-    ...(opts.publisher ? { publisher: opts.publisher } : {}),
+      ...(opts.publisher ? { publisher: opts.publisher } : {}),
     };
     this.ctx.groups.put(group);
-    this.appendSys(group.id, this.me(), { op: "create", actor: this.nameOf(this.me()), name: title, names: members.slice(1).map((m) => this.nameOf(m)) }, at);
+    this.appendSys(
+      group.id,
+      this.me(),
+      { op: "create", actor: this.nameOf(this.me()), name: title, names: members.slice(1).map((m) => this.nameOf(m)) },
+      at,
+    );
     this.broadcastGroup(group);
     this.ctx.log(`建群「${title}」（${members.length} 人）`);
     return group;
@@ -594,7 +656,11 @@ export class Messages {
     const added = fresh.map((id) => this.identity(id));
     const next: Group = { ...group, members: [...group.members, ...added], v: group.v + 1, at: Date.now() };
     this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), { op: "invite", actor: this.nameOf(this.me()), names: added.map((m) => this.nameOf(m)) });
+    this.appendSys(groupId, this.me(), {
+      op: "invite",
+      actor: this.nameOf(this.me()),
+      names: added.map((m) => this.nameOf(m)),
+    });
     this.broadcastGroup(next);
     return next;
   }
@@ -660,7 +726,11 @@ export class Messages {
     }
     const next: Group = { ...group, members, publisher: this.ctx.nodeId, v: group.v + 1, at: Date.now() };
     this.ctx.groups.put(next);
-    this.appendSys(groupId, this.me(), { op: "publisher", actor: this.nameOf(this.me()), name: this.nameOf(this.me()) });
+    this.appendSys(groupId, this.me(), {
+      op: "publisher",
+      actor: this.nameOf(this.me()),
+      name: this.nameOf(this.me()),
+    });
     this.broadcastGroup(next);
     return next;
   }
@@ -680,7 +750,11 @@ export class Messages {
     if (before.name !== after.name) this.appendSys(after.id, actor, { op: "rename", actor: who, name: after.name });
     // 发布者换了机器（D451）：接受，但要让组里的人看见，不能悄悄换掉。
     if (before.publisher !== after.publisher && after.publisher) {
-      this.appendSys(after.id, actor, { op: "publisher", actor: who, name: this.nameOf(this.identity(after.publisher)) });
+      this.appendSys(after.id, actor, {
+        op: "publisher",
+        actor: who,
+        name: this.nameOf(this.identity(after.publisher)),
+      });
     }
     const had = new Set(before.members.map((m) => m.nodeId));
     const has = new Set(after.members.map((m) => m.nodeId));
@@ -705,7 +779,8 @@ export class Messages {
     // 已经退掉的人不该因为别人还按旧名册发消息而继续收到。
     if (optOutIds().has(groupId)) return { status: 200, body: { ok: true, ignored: true } };
     if (group.left) return { status: 200, body: { ok: true, ignored: true } };
-    if (!group.members.some((m) => m.nodeId === claimed.nodeId)) return { status: 403, body: { error: "不是群成员", retryable: false } };
+    if (!group.members.some((m) => m.nodeId === claimed.nodeId))
+      return { status: 403, body: { error: "不是群成员", retryable: false } };
     return null;
   }
 
@@ -762,7 +837,9 @@ export class Messages {
       if (this.ctx.outbox?.has(`${entry.id}@${peerNodeId}`)) continue;
       // 入队时间必须用「现在」：outbox 按 item.at 判 24 小时过期，拿原公告时间会被立刻丢掉（评审 #3）。
       // 气泡时间仍取 payload 里的 entry.at，新成员看到的是原公告的日期。
-      this.enqueue(groupId, entry.id, "text", entry, Date.now(), [{ peerId: peerNodeId, addr: peer.addr, port: peer.port }]);
+      this.enqueue(groupId, entry.id, "text", entry, Date.now(), [
+        { peerId: peerNodeId, addr: peer.addr, port: peer.port },
+      ]);
       sentBefore.add(entry.id);
       sent++;
     }
@@ -770,7 +847,8 @@ export class Messages {
     // 只留还在名册里的人：成员来来回回会让这个 Map 只增不减（评审 #8）。
     // 删的是同一 groupId 下已不在名册里的 key，别的集群一条不动。
     const live = new Set(group.members.map((m) => `${groupId}@${m.nodeId}`));
-    for (const key of this.replayed.keys()) if (key.startsWith(`${groupId}@`) && !live.has(key)) this.replayed.delete(key);
+    for (const key of this.replayed.keys())
+      if (key.startsWith(`${groupId}@`) && !live.has(key)) this.replayed.delete(key);
     return { ok: true, sent };
   }
 
@@ -812,14 +890,27 @@ export class Messages {
       if (!covered(entry, next)) continue;
       authors.set(entry.from.nodeId, entry.from);
     }
-    if (group) for (const id of [...authors.keys()]) if (!group.members.some((m) => m.nodeId === id)) authors.delete(id);
+    if (group)
+      for (const id of [...authors.keys()]) if (!group.members.some((m) => m.nodeId === id)) authors.delete(id);
     if (!authors.size || !this.ctx.outbox) return 0;
     const at = Date.now();
     const id = uuidv7(at);
     const control = { id, at, from: this.me(), upTo: { at: next.at, id: next.id }, ...this.groupField(threadId) };
     const targets = this.memberTargets([...authors.values()]);
     if (group) this.enqueue(threadId, id, "read", control, at, targets);
-    else for (const t of targets) this.ctx.outbox.add({ id, peerId: t.peerId, addr: t.addr, port: t.port, kind: "read", payload: control, at, tries: 0, nextAt: 0 });
+    else
+      for (const t of targets)
+        this.ctx.outbox.add({
+          id,
+          peerId: t.peerId,
+          addr: t.addr,
+          port: t.port,
+          kind: "read",
+          payload: control,
+          at,
+          tries: 0,
+          nextAt: 0,
+        });
     return authors.size;
   }
 
@@ -828,7 +919,8 @@ export class Messages {
     const claimed = control?.from as PeerIdentity | undefined;
     const at = Number(control?.upTo?.at);
     const upId = String(control?.upTo?.id ?? "");
-    if (!claimed?.nodeId || !Number.isFinite(at) || !upId) return { status: 400, body: { error: "bad read", retryable: false } };
+    if (!claimed?.nodeId || !Number.isFinite(at) || !upId)
+      return { status: 400, body: { error: "bad read", retryable: false } };
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
     const where = this.controlThread(control, claimed, snap);
@@ -852,7 +944,47 @@ export class Messages {
     if (this.ctx.history.recentIds(where.thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
-    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false }));
+    this.ctx.history.append(
+      where.thread,
+      this.entry(id, at, claimed, to, "pin", { ref: target, on: control?.on !== false }),
+    );
+    return { status: 200, body: { ok: true } };
+  }
+
+  /**
+   * 收到编辑：**不删原消息**，追加一条 `kind:"edit"` 指向它（与撤回同一套折叠）。
+   * 只认原作者；群里任何人代改别人的消息一律 403。返回 `retryable:false`，别让补投队列打转。
+   */
+  private async acceptEdit(fromAddr: string, envelope: unknown): Promise<InboxResult> {
+    const { control, group } = editEnvelope(envelope);
+    const claimed = control.from;
+    const id = String(control.id ?? "");
+    const target = String(control.target ?? "");
+    if (!claimed?.nodeId || !id || !target) return { status: 400, body: { error: "bad edit", retryable: false } };
+    const check = await this.verifySource(fromAddr, claimed);
+    if (check) return check;
+    const where = this.controlThread(control, claimed, group);
+    if (!("thread" in where)) return where;
+    const blocked = this.writeGate(where.thread, claimed);
+    if (blocked) return blocked;
+    if (this.ctx.history.recentIds(where.thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
+    const original = this.ctx.history.find(where.thread, target);
+    if (original && original.from.nodeId !== claimed.nodeId) {
+      return { status: 403, body: { error: "只能编辑自己发的", retryable: false } };
+    }
+    if (original && this.isRecalled(where.thread, target)) {
+      return { status: 409, body: { error: "撤回了的消息不能编辑", retryable: false } };
+    }
+    let clean: EditPatch;
+    try {
+      clean = normalizeEdit(original, control.edit);
+    } catch (err) {
+      return { status: 400, body: { error: (err as Error).message, retryable: false } };
+    }
+    const at = typeof control.at === "number" ? control.at : Date.now();
+    const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
+    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "edit", { ref: target, ...clean }));
+    this.ctx.log(`${this.nameOf(claimed)} 编辑了一条消息`);
     return { status: 200, body: { ok: true } };
   }
 
@@ -887,12 +1019,15 @@ export class Messages {
     const seq = Number(message?.seq);
     const replyTo = normalizeReplyTo(message?.replyTo);
     const priority = normPriority(message?.priority);
-    this.ctx.history.append(thread, this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
-      parts,
-      ...(Number.isFinite(seq) ? { seq } : {}),
-      ...(replyTo ? { replyTo } : {}),
-      ...(priority ? { priority } : {}),
-    }));
+    this.ctx.history.append(
+      thread,
+      this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
+        parts,
+        ...(Number.isFinite(seq) ? { seq } : {}),
+        ...(replyTo ? { replyTo } : {}),
+        ...(priority ? { priority } : {}),
+      }),
+    );
     return { status: 200, body: { ok: true, id } };
   }
 
@@ -901,7 +1036,8 @@ export class Messages {
     const text = typeof message?.text === "string" ? message.text : "";
     const claimed = message?.from as PeerIdentity | undefined;
     if (!id || !claimed?.nodeId || !text) return { status: 400, body: { error: "bad message", retryable: false } };
-    if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) return { status: 413, body: { error: "太长", retryable: false } };
+    if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES)
+      return { status: 413, body: { error: "太长", retryable: false } };
 
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
@@ -938,7 +1074,9 @@ export class Messages {
         ...(announce ? { announce } : {}),
       }),
     );
-    this.ctx.log(`收到 ${claimed.nickname || claimed.nodeId.slice(0, 8)} 的消息（${Buffer.byteLength(text, "utf8")} 字节）`);
+    this.ctx.log(
+      `收到 ${claimed.nickname || claimed.nodeId.slice(0, 8)} 的消息（${Buffer.byteLength(text, "utf8")} 字节）`,
+    );
     return { status: 200, body: { ok: true, id } };
   }
 
@@ -992,7 +1130,8 @@ export class Messages {
     if (this.isRecalled(where.thread, target)) return { status: 200, body: { ok: true, dup: true } };
     // 群里只认发送者本人撤回自己的消息。
     const original = this.ctx.history.find(where.thread, target);
-    if (original && original.from.nodeId !== claimed.nodeId) return { status: 403, body: { error: "只能撤回自己发的", retryable: false } };
+    if (original && original.from.nodeId !== claimed.nodeId)
+      return { status: 403, body: { error: "只能撤回自己发的", retryable: false } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
     this.ctx.history.append(where.thread, this.entry(uuidv7(at), at, claimed, to, "recall", { ref: target }));
@@ -1006,7 +1145,8 @@ export class Messages {
     const id = String(control?.id ?? "");
     const target = String(control?.target ?? "");
     const emoji = normEmoji(control?.emoji);
-    if (!claimed?.nodeId || !id || !target || !emoji) return { status: 400, body: { error: "bad react", retryable: false } };
+    if (!claimed?.nodeId || !id || !target || !emoji)
+      return { status: 400, body: { error: "bad react", retryable: false } };
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
     const where = this.controlThread(control, claimed, snap);
@@ -1016,7 +1156,10 @@ export class Messages {
     if (this.ctx.history.recentIds(where.thread, 2000).has(id)) return { status: 200, body: { ok: true, dup: true } };
     const at = Number(control?.at) || Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
-    this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "react", { ref: target, emoji, on: control?.on !== false }));
+    this.ctx.history.append(
+      where.thread,
+      this.entry(id, at, claimed, to, "react", { ref: target, emoji, on: control?.on !== false }),
+    );
     return { status: 200, body: { ok: true } };
   }
 
@@ -1109,41 +1252,15 @@ export class Messages {
     await this.ctx.discovery.sendHello(addr, Number(claimed.port) || this.ctx.cfg.port);
     const again = this.ctx.discovery.byId(claimed.nodeId);
     if (again?.ips.includes(addr)) return null;
-    this.ctx.log(`来源 IP 漂移：${claimed.nickname ?? claimed.nodeId.slice(0, 8)} 说自己是 ${addr}，但记着 ${known.ips.join(",")}`);
+    this.ctx.log(
+      `来源 IP 漂移：${claimed.nickname ?? claimed.nodeId.slice(0, 8)} 说自己是 ${addr}，但记着 ${known.ips.join(",")}`,
+    );
     return { status: 409, body: { error: "来源 IP 对不上，重试看看", retryable: true } };
   }
 
   /** 页面要的那一份：receipt / recall 已折叠进消息（P2）。 */
   view(peerId: string, limit: number): ViewEntry[] {
-    const queued = this.ctx.outbox?.pendingFor(peerId) ?? [];
-    const pending = new Set(queued.map((item) => item.msgId ?? item.id));
-    const why = new Map(queued.map((item) => [item.msgId ?? item.id, { tries: item.tries, error: item.lastError }]));
-    // 固定的消息可能很早：多折叠一段，把窗口外被固定的也带上（页面顶上那条要用）。
-    const folded = foldEntries(this.ctx.history.read(peerId, Math.max(limit, 2000)), this.ctx.nodeId, pending, why);
-    if (isGroupId(peerId)) {
-      // 群：有一个人收到就算送到了（离线的人还在排队，但不该让气泡一直转圈）。
-      for (const view of folded) {
-        if (view.state === "sending" && view.ack?.status === "delivered") {
-          view.state = "delivered";
-          delete view.tries;
-          delete view.sendError;
-        }
-      }
-    }
-    // 已读：我发的消息上挂「谁读到了」（别人通过 `read` 回执告诉我的水位）。
-    const marks = Object.entries(this.ctx.reads.of(peerId));
-    if (marks.length) {
-      for (const view of folded) {
-        if (view.from.nodeId !== this.ctx.nodeId || view.recalled) continue;
-        if (view.kind !== "text" && view.kind !== "file" && view.kind !== "note") continue;
-        const who = marks.filter(([, mark]) => covered(view, mark)).map(([nodeId]) => nodeId);
-        if (who.length) view.readBy = who;
-      }
-    }
-    const tail = folded.slice(-limit);
-    const shown = new Set(tail.map((view) => view.id));
-    const pinnedEarlier = folded.filter((view) => view.pinned && !shown.has(view.id)).map((view) => ({ ...view, outside: true }));
-    return [...pinnedEarlier, ...tail];
+    return viewMessages(this.ctx, peerId, limit);
   }
 
   version(): string {

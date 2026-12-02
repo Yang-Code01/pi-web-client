@@ -42,20 +42,30 @@ const assert = (cond, msg) => {
   }
 };
 
-const env = { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_TUNNEL: "0", PI_WEB_HOST: "127.0.0.1" };
+const env = {
+  ...process.env,
+  PI_WEB_PORT: String(PORT),
+  PI_WEB_STATE: STATE,
+  PI_WEB_TUNNEL: "0",
+  PI_WEB_HOST: "127.0.0.1",
+};
 for (const key of ["PI_WEB_TUNNEL"]) env[key] = env[key];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
 bridge.stdout.on("data", (d) => process.stdout.write(`[bridge] ${d}`));
 bridge.stderr.on("data", (d) => process.stdout.write(`[bridge!] ${d}`));
 
-await until(async () => {
-  try {
-    const res = await fetch(`${BASE}/healthz`);
-    return res.ok;
-  } catch {
-    return false;
-  }
-}, 15000, "bridge healthz");
+await until(
+  async () => {
+    try {
+      const res = await fetch(`${BASE}/healthz`);
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+  15000,
+  "bridge healthz",
+);
 const passphrase = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
 log("bridge up, passphrase read");
 
@@ -95,11 +105,21 @@ try {
   await until(async () => dock.isVisible(), 15000, "terminal dock");
   log("dock header:", await dock.locator(".term-title").innerText());
   const rows = dock.locator(".xterm-rows");
-  await until(async () => (await rows.innerText()).toLowerCase().includes("powershell") || (await rows.innerText()).trim().length > 0, 15000, "shell banner");
+  await until(
+    async () =>
+      (await rows.innerText()).toLowerCase().includes("powershell") || (await rows.innerText()).trim().length > 0,
+    15000,
+    "shell banner",
+  );
   await dock.locator(".term-body").click();
   await page.keyboard.type("echo round7-ok");
   await page.keyboard.press("Enter");
-  await until(async () => (await rows.innerText()).includes("round7-ok") && (await rows.innerText()).split("round7-ok").length > 2, 15000, "command output");
+  await until(
+    async () =>
+      (await rows.innerText()).includes("round7-ok") && (await rows.innerText()).split("round7-ok").length > 2,
+    15000,
+    "command output",
+  );
   assert(true, "command ran");
   await page.screenshot({ path: path.join(OUT, "1-terminal.png") });
   log("terminal echoed the command back");
@@ -119,8 +139,12 @@ try {
   const scriptFile = path.join(scriptDir, "hello.ps1");
   const marker = path.join(scriptDir, "ran.txt");
   const scriptText = `Set-Content -Path "${marker.split(path.sep).join("/")}" -Value "round8-ran"`;
-  fs.writeFileSync(scriptFile, `${scriptText}
-`, "utf8");
+  fs.writeFileSync(
+    scriptFile,
+    `${scriptText}
+`,
+    "utf8",
+  );
   const cookies = await context.cookies();
   const cookie = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
   const wsMod = await import(pathToFileURL(wsWrapper()).href);
@@ -130,7 +154,11 @@ try {
     sock.once("error", reject);
   });
   sock.send(JSON.stringify({ type: "open.script", file: scriptFile, cwd: scriptDir, admin: false }));
-  await until(async () => fs.existsSync(marker) && fs.readFileSync(marker, "utf8").includes("round8-ran"), 20000, "script wrote its marker");
+  await until(
+    async () => fs.existsSync(marker) && fs.readFileSync(marker, "utf8").includes("round8-ran"),
+    20000,
+    "script wrote its marker",
+  );
   log("open.script ran:", fs.readFileSync(marker, "utf8").trim());
   sock.close();
 

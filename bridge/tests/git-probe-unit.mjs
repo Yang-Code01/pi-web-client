@@ -24,7 +24,19 @@ const emptyRepo = join(outer, "empty");
 const git = (cwd, ...args) =>
   execFileSync(
     "git",
-    ["-C", cwd, "-c", "core.fsmonitor=false", "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-C",
+      cwd,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { encoding: "utf8" },
   ).trim();
 
@@ -41,7 +53,10 @@ try {
   execFileSync("git", ["init", "-q", "-b", "main", outer], { encoding: "utf8" });
   put(outer, "README.md", "umbrella");
 
-  for (const [dir, branch] of [[api, "feat/x"], [ui, "main"]]) {
+  for (const [dir, branch] of [
+    [api, "feat/x"],
+    [ui, "main"],
+  ]) {
     mkdirSync(dir, { recursive: true });
     execFileSync("git", ["init", "-q", "-b", "main", dir], { encoding: "utf8" });
     put(dir, "a.txt", dir);
@@ -65,7 +80,20 @@ try {
   put(nested, "n.txt", "nested");
 
   // ---------------------------------------------------------------- 基本批量
-  const batch = await probeChildren(outer, ["api", "ui", "empty", "docs", "node_modules", "nested", "missing", ".", "..", "", "api/x", "api"]);
+  const batch = await probeChildren(outer, [
+    "api",
+    "ui",
+    "empty",
+    "docs",
+    "node_modules",
+    "nested",
+    "missing",
+    ".",
+    "..",
+    "",
+    "api/x",
+    "api",
+  ]);
   assert.equal(batch.truncated, false, "名字没超额就不截断");
   assert.deepEqual(
     Object.keys(batch.probes).sort(),
@@ -96,13 +124,21 @@ try {
   assert.equal(fresh.probes.api.branch, "main2", "fresh 绕过缓存，读得到刚切的分支");
 
   // ---------------------------------------------------------------- 上限与截断
-  const many = await probeChildren(outer, Array.from({ length: 70 }, (_, i) => `d${i}`), { limit: 8 });
+  const many = await probeChildren(
+    outer,
+    Array.from({ length: 70 }, (_, i) => `d${i}`),
+    { limit: 8 },
+  );
   assert.equal(many.truncated, true, "70 个名字、上限 8：要报告截断");
   assert.equal(Object.keys(many.probes).length, 8, "只探前 8 个");
   assert.equal(many.probes.d0, null, "截断后仍返回结构（这里是 null）");
 
   // 上限与名字数量相等时不算截断（边界）。
-  const exact = await probeChildren(outer, Array.from({ length: 8 }, (_, i) => `d${i}`), { limit: 8 });
+  const exact = await probeChildren(
+    outer,
+    Array.from({ length: 8 }, (_, i) => `d${i}`),
+    { limit: 8 },
+  );
   assert.equal(exact.truncated, false, "正好等于上限不算截断");
   assert.equal(Object.keys(exact.probes).length, 8);
   assert.equal(exact.probes.d0, null);

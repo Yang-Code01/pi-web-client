@@ -45,7 +45,9 @@ function cleanId(value: unknown): string | null {
 }
 
 function cleanSkill(value: unknown): string | undefined {
-  const name = str(value, 80).trim().replace(/^\/?(skill:)?/, "");
+  const name = str(value, 80)
+    .trim()
+    .replace(/^\/?(skill:)?/, "");
   return name && /^[\w.:-]+$/.test(name) ? name : undefined;
 }
 
@@ -69,7 +71,11 @@ export function sanitizeWorkflow(raw: unknown): StoredWorkflow | null {
     const extra = Array.isArray(s.skills) ? s.skills.map(cleanSkill).filter((x): x is string => !!x) : [];
     if (extra.length) step.skills = [...new Set(extra)].slice(0, 8);
     if (s.optional === true) step.optional = true;
-    if (Array.isArray(s.next)) step.next = s.next.map(cleanId).filter((x): x is string => !!x).slice(0, 8);
+    if (Array.isArray(s.next))
+      step.next = s.next
+        .map(cleanId)
+        .filter((x): x is string => !!x)
+        .slice(0, 8);
     steps.push(step);
   }
   if (!steps.length) return null;
@@ -92,7 +98,10 @@ export function listWorkflows(dir: string | null): StoredWorkflow[] {
   if (!dir) return [];
   let names: string[];
   try {
-    names = fs.readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
+    names = fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith(".json"))
+      .sort();
   } catch {
     return [];
   }

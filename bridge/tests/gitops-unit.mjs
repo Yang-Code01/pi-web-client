@@ -23,7 +23,19 @@ const norm = (text) => text.replace(/\r\n/g, "\n");
 const git = (cwd, ...args) =>
   execFileSync(
     "git",
-    ["-C", cwd, "-c", "core.fsmonitor=false", "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-C",
+      cwd,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
   ).trim();
 
@@ -60,14 +72,46 @@ try {
   assert.equal(GIT_OP_IDS.length, 24, "24 个工作流动词，多一个少一个都要改界面注册表");
   assert.deepEqual(
     [...GIT_OP_IDS].sort(),
-    ["abort", "branch_del", "branch_new", "cherry_pick", "clean_fd", "commit", "continue", "fetch", "merge", "pull", "push", "push_force", "rebase", "reset_hard", "restore", "revert", "stage", "stash", "stash_drop", "stash_pop", "switch", "tag", "tag_del", "unstage"].sort(),
+    [
+      "abort",
+      "branch_del",
+      "branch_new",
+      "cherry_pick",
+      "clean_fd",
+      "commit",
+      "continue",
+      "fetch",
+      "merge",
+      "pull",
+      "push",
+      "push_force",
+      "rebase",
+      "reset_hard",
+      "restore",
+      "revert",
+      "stage",
+      "stash",
+      "stash_drop",
+      "stash_pop",
+      "switch",
+      "tag",
+      "tag_del",
+      "unstage",
+    ].sort(),
   );
   assert.equal(previewGitOp("switch", { branch: "--force" }), null, "`-` 开头的分支名不许进 argv");
   assert.equal(previewGitOp("switch", { branch: "feat/x" })?.[0], "switch", "正常分支名走 switch");
   assert.equal(previewGitOp("unknown-verb"), null, "未知 id 不生成 argv");
-  assert.ok(previewGitOp("cherry_pick", { hashes: `${c1} ${c2}` })?.includes(c2), "多哈希占位符承诺的用法：按空格切成两条");
+  assert.ok(
+    previewGitOp("cherry_pick", { hashes: `${c1} ${c2}` })?.includes(c2),
+    "多哈希占位符承诺的用法：按空格切成两条",
+  );
   assert.ok(previewGitOp("cherry_pick", { hashes: [`${c1}`, `${c2}`] })?.includes(c2), "数组形式的多哈希也要认");
-  assert.ok(previewGitOp("restore", { paths: ["../outside"] }) === null || !previewGitOp("restore", { paths: ["../outside"] })?.includes("../outside"), "`..` 路径不许进 argv");
+  assert.ok(
+    previewGitOp("restore", { paths: ["../outside"] }) === null ||
+      !previewGitOp("restore", { paths: ["../outside"] })?.includes("../outside"),
+    "`..` 路径不许进 argv",
+  );
   const unknown = await executeGitOp(dir, "rm -rf /", { paths: ["--no-preserve-root"] });
   bad(unknown, "网页传任意 argv 一律被拒");
   assert.equal(unknown.code, "unknown_op", "未知 id 有稳定错误码");
@@ -78,7 +122,10 @@ try {
   assert.equal(state0.dirty, 0);
   assert.equal(state0.pending, null);
   const refs0 = await gitRefs(dir);
-  assert.ok(refs0.groups.find((g) => g.name === "本地")?.refs.some((r) => r.name === "main"), "本地分组含 main");
+  assert.ok(
+    refs0.groups.find((g) => g.name === "本地")?.refs.some((r) => r.name === "main"),
+    "本地分组含 main",
+  );
   assert.equal(refs0.groups.find((g) => g.name === "远程")?.refs.length, 0, "init 出来的仓库没有远程跟踪 ref");
 
   // 任意 ref（HEAD~3 / HEAD^ / HEAD@{1}）在历史 tab 和差异 tab 要一致。
@@ -88,9 +135,15 @@ try {
   const diff = await gitDiff(dir, "HEAD~2", "HEAD", "");
   assert.equal(diff.base, "HEAD~2", "差异读不能静默回退到 defaultBase");
   assert.equal(diff.target, "HEAD");
-  assert.ok(diff.files.some((f) => f.path === "b.txt"), "差异文件列表含 b.txt");
+  assert.ok(
+    diff.files.some((f) => f.path === "b.txt"),
+    "差异文件列表含 b.txt",
+  );
   const bfile = diff.files.find((f) => f.path === "b.txt");
-  assert.ok(bfile?.lines.some((l) => l.tag === "add" || l.tag === "mod"), "文本并排行有变化标签");
+  assert.ok(
+    bfile?.lines.some((l) => l.tag === "add" || l.tag === "mod"),
+    "文本并排行有变化标签",
+  );
   assert.equal(diff.limit.lines, 200);
   assert.equal(diff.limit.bytes, 400 * 1024);
   // 根提交：没有父，左侧空树也要出文件，不能抛 base_unknown。
@@ -154,7 +207,10 @@ try {
   assert.equal(before?.branch, "main");
   ok(await executeGitOp(dir, "branch_new", { name: "feat/x", from: "HEAD" }), "新建分支");
   const afterRefs = await gitRefs(dir);
-  assert.ok(afterRefs.groups[0].refs.some((r) => r.name === "feat/x"), "新分支立刻出现在 refs");
+  assert.ok(
+    afterRefs.groups[0].refs.some((r) => r.name === "feat/x"),
+    "新分支立刻出现在 refs",
+  );
   const afterInfo = await gitInfo(dir, false);
   assert.equal(afterInfo?.branch, "main", "branch_new 不移动 HEAD");
   const switched = await executeGitOp(dir, "switch", { branch: "feat/x" });
@@ -172,7 +228,10 @@ try {
   ok(reverted, "revert 单哈希");
   assert.equal(norm(readFileSync(join(dir, "b.txt"), "utf8")), "two\n", "回滚提交生效");
   const injectedHashes = previewGitOp("cherry_pick", { hashes: "h1; rm -rf /" });
-  assert.ok(injectedHashes && injectedHashes.every((a) => !/\s/.test(a)), "多哈希按空白切成 argv 数组，不整条交给 shell");
+  assert.ok(
+    injectedHashes && injectedHashes.every((a) => !/\s/.test(a)),
+    "多哈希按空白切成 argv 数组，不整条交给 shell",
+  );
   assert.ok(!injectedHashes?.includes("-rf"), "`-` 开头的 token 被清洗掉");
   const injectedRun = await executeGitOp(dir, "cherry_pick", { hashes: "h1; rm -rf /" });
   bad(injectedRun, "伪造的哈希列表只是 git 参数错误，不会执行后面的命令");
@@ -209,10 +268,17 @@ try {
   const conflict = await executeGitOp(dir, "merge", { branch: "left" });
   assert.equal(conflict.ok, false, "冲突不是 ok");
   assert.ok(conflict.exitCode !== 0, "冲突带真实退出码");
-  assert.match(`${conflict.stderr}\n${conflict.stdout}`, /CONFLICT|Automatic merge failed|conflict/i, "git 的原始输出（stdout 里的 CONFLICT / 或 stderr）保留给失败卡");
+  assert.match(
+    `${conflict.stderr}\n${conflict.stdout}`,
+    /CONFLICT|Automatic merge failed|conflict/i,
+    "git 的原始输出（stdout 里的 CONFLICT / 或 stderr）保留给失败卡",
+  );
   assert.equal(conflict.code, "conflict", "稳定码 conflict：stdout + stderr 一起判，不能只看 stderr");
   assert.ok(conflict.conflicts.includes("clash.txt"), "冲突文件清单给逐文件标记用");
-  assert.ok(["merge", "rebase", "cherry-pick", "revert"].includes(conflict.pending ?? ""), "pending 让前端只放行中止/继续/handoff");
+  assert.ok(
+    ["merge", "rebase", "cherry-pick", "revert"].includes(conflict.pending ?? ""),
+    "pending 让前端只放行中止/继续/handoff",
+  );
   assert.equal(conflict.refresh, false, "冲突不触发 fresh 刷新");
   const aborted = await executeGitOp(dir, "abort", {});
   ok(aborted, "abort 收掉冲突态");
@@ -254,4 +320,6 @@ try {
   rmSync(root, { recursive: true, force: true });
 }
 
-console.log("git-ops: ok — 白名单 / 24 动词 / 任意 ref / 富差异 / 写后缓存 / 多哈希 / 冲突 / 串行 / 红色确认 / 参数清洗");
+console.log(
+  "git-ops: ok — 白名单 / 24 动词 / 任意 ref / 富差异 / 写后缓存 / 多哈希 / 冲突 / 串行 / 红色确认 / 参数清洗",
+);

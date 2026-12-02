@@ -171,7 +171,14 @@ export class StyleBook {
       if (!m) continue;
       const innerTag = tag === "cellXfs" ? "xf" : tag.slice(0, -1);
       const items = entries(m[2], innerTag);
-      this.sections.push({ tag, open: m[0].slice(0, m[0].indexOf(">") + 1), close: `</${tag}>`, start: m.index, end: m.index + m[0].length, items });
+      this.sections.push({
+        tag,
+        open: m[0].slice(0, m[0].indexOf(">") + 1),
+        close: `</${tag}>`,
+        start: m.index,
+        end: m.index + m[0].length,
+        items,
+      });
       if (tag === "fonts") this.fonts = items;
       else if (tag === "fills") this.fills = items;
       else if (tag === "borders") this.borders = items;
@@ -200,7 +207,14 @@ export class StyleBook {
     let align = /<alignment\b[^>]*\/>/.exec(childInner)?.[0] ?? null;
 
     // 字体：克隆原字体再改开关 / 字号 / 字色。
-    if (patch.b !== undefined || patch.i !== undefined || patch.u !== undefined || patch.fs !== undefined || patch.fc !== undefined || patch.fn !== undefined) {
+    if (
+      patch.b !== undefined ||
+      patch.i !== undefined ||
+      patch.u !== undefined ||
+      patch.fs !== undefined ||
+      patch.fc !== undefined ||
+      patch.fn !== undefined
+    ) {
       let inner = innerOf(this.fonts[fontId] ?? "<font/>", "font");
       inner = toggle(inner, "b", patch.b);
       inner = toggle(inner, "i", patch.i);
@@ -253,17 +267,21 @@ export class StyleBook {
     }
 
     if (patch.h !== undefined || patch.v !== undefined || patch.w !== undefined) {
-      if (
-        patch.h !== undefined ||
-        patch.v !== undefined ||
-        patch.w !== undefined
-      ) {
+      if (patch.h !== undefined || patch.v !== undefined || patch.w !== undefined) {
         let tag = align ?? "<alignment/>";
         if (patch.h !== undefined) {
-          tag = setAttr(tag, "horizontal", patch.h === null ? null : patch.h === "l" ? "left" : patch.h === "c" ? "center" : "right");
+          tag = setAttr(
+            tag,
+            "horizontal",
+            patch.h === null ? null : patch.h === "l" ? "left" : patch.h === "c" ? "center" : "right",
+          );
         }
         if (patch.v !== undefined) {
-          tag = setAttr(tag, "vertical", patch.v === null ? null : patch.v === "t" ? "top" : patch.v === "m" ? "center" : "bottom");
+          tag = setAttr(
+            tag,
+            "vertical",
+            patch.v === null ? null : patch.v === "t" ? "top" : patch.v === "m" ? "center" : "bottom",
+          );
         }
         if (patch.w !== undefined) tag = setAttr(tag, "wrapText", patch.w ? "1" : null);
         const bare = tag.replace(/\s+/g, " ").replace(/>$/, "");
@@ -272,7 +290,11 @@ export class StyleBook {
       }
     }
 
-    open = setAttr(setAttr(setAttr(setAttr(open, "fontId", String(fontId)), "fillId", String(fillId)), "numFmtId", String(numFmtId)), "borderId", String(borderId));
+    open = setAttr(
+      setAttr(setAttr(setAttr(open, "fontId", String(fontId)), "fillId", String(fillId)), "numFmtId", String(numFmtId)),
+      "borderId",
+      String(borderId),
+    );
     const xf = align ? `${open}${align}</xf>` : `${open.replace(/>$/, "/>")}`;
     return this.pushXf(xf);
   }
@@ -329,7 +351,13 @@ export class StyleBook {
     let out = this.xml;
     for (const section of [...this.sections].sort((a, b) => b.start - a.start)) {
       const items =
-        section.tag === "fonts" ? this.fonts : section.tag === "fills" ? this.fills : section.tag === "borders" ? this.borders : this.xfs;
+        section.tag === "fonts"
+          ? this.fonts
+          : section.tag === "fills"
+            ? this.fills
+            : section.tag === "borders"
+              ? this.borders
+              : this.xfs;
       const open = setAttr(section.open, "count", String(items.length));
       out = out.slice(0, section.start) + open + items.join("") + section.close + out.slice(section.end);
     }

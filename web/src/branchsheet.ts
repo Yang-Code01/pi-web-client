@@ -12,9 +12,27 @@ import { createEl as el } from "./chat.ts";
 import { icon, face, type IconName } from "./icons.ts";
 import { api } from "./api.ts";
 import { errText, fmtRelative, tr } from "./i18n/index.ts";
-import type { GitCommit, GitCommitDetail, GitDiff, GitDiffFile, GitExecResult, GitHistory, GitOpParams, GitRefs, GitWorktreeState } from "./types.ts";
+import type {
+  GitCommit,
+  GitCommitDetail,
+  GitDiff,
+  GitDiffFile,
+  GitExecResult,
+  GitHistory,
+  GitOpParams,
+  GitRefs,
+  GitWorktreeState,
+} from "./types.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
-import { GIT_OPS, MANUAL_FILTERS, OPS_BY_ID, OP_GROUPS, opFrames, buildHandoffPrompt, type GitOpDef } from "./git-ops.ts";
+import {
+  GIT_OPS,
+  MANUAL_FILTERS,
+  OPS_BY_ID,
+  OP_GROUPS,
+  opFrames,
+  buildHandoffPrompt,
+  type GitOpDef,
+} from "./git-ops.ts";
 import { sessionNameFromBranchRef } from "./session-name.ts";
 
 /** 一次取多少条；「再加载」按同样大小往后翻。 */
@@ -79,7 +97,10 @@ export class BranchSheet {
   /** 窗口几何句柄：关窗时把它的 ResizeObserver 当场断掉（不等下一次开窗 / resize 才收摊）。 */
   private geom: WindowGeomHandle | null = null;
   private readonly refreshChip: (() => void) | null;
-  private readonly handoff: { prefill: (text: string, name?: string) => void; newSessionWith: (text: string, name?: string) => void } | null;
+  private readonly handoff: {
+    prefill: (text: string, name?: string) => void;
+    newSessionWith: (text: string, name?: string) => void;
+  } | null;
   private readonly root: HTMLElement;
   private readonly sheet: HTMLElement;
   private readonly repoEl: HTMLElement;
@@ -113,7 +134,11 @@ export class BranchSheet {
   private busy = false;
   /** 右栏「本地 / 远程」两组的折叠状态，key 是桥端给的组名；没记过的一律折叠。 */
   private foldedGroups: Record<string, boolean> = (() => {
-    try { return (JSON.parse(localStorage.getItem("pi.goGroupsFolded") ?? "null") as Record<string, boolean> | null) ?? {}; } catch { return {}; }
+    try {
+      return (JSON.parse(localStorage.getItem("pi.goGroupsFolded") ?? "null") as Record<string, boolean> | null) ?? {};
+    } catch {
+      return {};
+    }
   })();
   /** 只要最新那次请求的答案：换对照分支拉得快时，旧答案不许盖新的。 */
   private ticket = 0;
@@ -182,7 +207,10 @@ export class BranchSheet {
     // embedded：外窗已有标题与 ✕，这里只留工具行；分支侧栏改成一个下拉。
     this.sideToggle = btn(tr("分支 · 本地 + 远程"), "btn ghost go-side-toggle");
     this.sideToggle.dataset.sideToggle = "1";
-    this.sideToggle.onclick = () => { this.sideOpen = !this.sideOpen; this.paintSideVisibility(); };
+    this.sideToggle.onclick = () => {
+      this.sideOpen = !this.sideOpen;
+      this.paintSideVisibility();
+    };
     if (this.embedded) {
       title.hidden = true;
       close.hidden = true;
@@ -352,10 +380,21 @@ export class BranchSheet {
    * 差异数据里没有行号（`lines` 只有左右两格文字），所以定位靠**那段代码**而不是行号：
    * 先比改动侧、再比对照侧，都找不到就只切到那个文件。行号只进 tooltip。
    */
-  async openDiffAt(o: { base?: string; commit?: string; worktree?: boolean; path: string; line?: number; code?: string }): Promise<void> {
+  async openDiffAt(o: {
+    base?: string;
+    commit?: string;
+    worktree?: boolean;
+    path: string;
+    line?: number;
+    code?: string;
+  }): Promise<void> {
     const commit = o.commit ?? "";
     const worktree = o.worktree === true;
-    if ((o.base !== undefined && o.base !== this.base) || commit !== this.diffCommit || worktree !== this.diffWorktree) {
+    if (
+      (o.base !== undefined && o.base !== this.base) ||
+      commit !== this.diffCommit ||
+      worktree !== this.diffWorktree
+    ) {
       if (o.base !== undefined) this.base = o.base;
       this.diffCommit = commit;
       this.diffWorktree = worktree;
@@ -370,7 +409,11 @@ export class BranchSheet {
     const idx = files.findIndex((f) => f.path === o.path || f.old === o.path);
     if (idx >= 0) this.diffFile = idx;
     this.paintTabBody();
-    const needle = (o.code ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+    const needle =
+      (o.code ?? "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean) ?? "";
     if (!needle) return;
     const rows = [...this.colsEl.querySelectorAll<HTMLElement>(".go-code")];
     const row = rows.find((r) => r.textContent?.trim() === needle);
@@ -384,10 +427,14 @@ export class BranchSheet {
     const text = this.data?.head || this.fallback;
     const copy = navigator.clipboard?.writeText(text);
     if (!copy) return;
-    void copy.then(() => {
-      button.textContent = tr("已复制");
-      setTimeout(() => { if (button.isConnected) button.textContent = tr("复制分支名"); }, 900);
-    }).catch(() => {});
+    void copy
+      .then(() => {
+        button.textContent = tr("已复制");
+        setTimeout(() => {
+          if (button.isConnected) button.textContent = tr("复制分支名");
+        }, 900);
+      })
+      .catch(() => {});
   }
 
   private async doFetch(): Promise<void> {
@@ -412,7 +459,11 @@ export class BranchSheet {
   }
 
   private saveFoldedGroups(): void {
-    try { localStorage.setItem("pi.goGroupsFolded", JSON.stringify(this.foldedGroups)); } catch { /* 隐私模式之类：不记也行 */ }
+    try {
+      localStorage.setItem("pi.goGroupsFolded", JSON.stringify(this.foldedGroups));
+    } catch {
+      /* 隐私模式之类：不记也行 */
+    }
   }
 
   // ---------------------------------------------------------------- paint
@@ -431,14 +482,23 @@ export class BranchSheet {
 
   private paintError(err: unknown, keep: GitHistory | null = null): void {
     const code = (err as { code?: string } | null)?.code;
-    if (!keep) { this.cmpEl.replaceChildren(); this.tabsEl.replaceChildren(); }
+    if (!keep) {
+      this.cmpEl.replaceChildren();
+      this.tabsEl.replaceChildren();
+    }
     const box = el("div", "branch-note");
     if (code === "empty") {
-      box.append(el("div", "branch-note-title", tr("这个仓库还没有提交")), el("div", "branch-note-sub", tr("有一次提交之后这里就有历史了")));
+      box.append(
+        el("div", "branch-note-title", tr("这个仓库还没有提交")),
+        el("div", "branch-note-sub", tr("有一次提交之后这里就有历史了")),
+      );
     } else {
       box.append(el("div", "branch-note-title", errText(err)));
       const retry = btn(tr("重试"));
-      retry.onclick = () => { this.paintLoading(); void this.load(true); };
+      retry.onclick = () => {
+        this.paintLoading();
+        void this.load(true);
+      };
       box.append(retry);
     }
     this.colsEl.replaceChildren(box);
@@ -457,8 +517,12 @@ export class BranchSheet {
     if (!this.data) return;
     this.fetchBtn.hidden = this.data.branches.length === 0;
     const cmpSig = [
-      this.data.head, this.data.base, this.data.ahead, this.data.behind,
-      this.data.mergeBase?.h ?? "", JSON.stringify(this.data.branches),
+      this.data.head,
+      this.data.base,
+      this.data.ahead,
+      this.data.behind,
+      this.data.mergeBase?.h ?? "",
+      JSON.stringify(this.data.branches),
     ].join("");
     if (cmpSig !== this.cmpSig) {
       this.cmpSig = cmpSig;
@@ -472,7 +536,11 @@ export class BranchSheet {
 
   private paintCmp(data: GitHistory): void {
     const left = el("div", "bc-end left");
-    left.append(el("span", "branch-glyph", "⎇"), el("span", "bc-name", data.head || tr("(未知)")), el("span", "bc-tag", headTag(data)));
+    left.append(
+      el("span", "branch-glyph", "⎇"),
+      el("span", "bc-name", data.head || tr("(未知)")),
+      el("span", "bc-tag", headTag(data)),
+    );
 
     const mid = el("div", "bc-mid");
     const pills = el("div", "bc-pills");
@@ -482,7 +550,10 @@ export class BranchSheet {
     if (!data.behind) behind.classList.add("zero");
     pills.append(ahead, behind);
     mid.append(pills);
-    if (data.mergeBase) mid.append(el("span", "bc-fork", tr("分叉于 {p1} · {p2}", { p1: data.mergeBase.h, p2: fmtRelative(data.mergeBase.at) })));
+    if (data.mergeBase)
+      mid.append(
+        el("span", "bc-fork", tr("分叉于 {p1} · {p2}", { p1: data.mergeBase.h, p2: fmtRelative(data.mergeBase.at) })),
+      );
 
     const right = el("div", "bc-end right");
     const current = data.base || tr("自动 · 跟随 origin/HEAD");
@@ -505,11 +576,20 @@ export class BranchSheet {
     const total = data.ahead + data.behind;
     const a = el("i", "a");
     const b = el("i", "b");
-    if (total > 0) { a.style.flex = String(data.ahead); b.style.flex = String(data.behind); }
-    else { a.style.flex = "0"; b.style.flex = "0"; bar.classList.add("even"); }
+    if (total > 0) {
+      a.style.flex = String(data.ahead);
+      b.style.flex = String(data.behind);
+    } else {
+      a.style.flex = "0";
+      b.style.flex = "0";
+      bar.classList.add("even");
+    }
     bar.append(a, b);
     const counts = el("div", "bc-counts");
-    counts.append(el("span", "", tr("{p1} 条你独有", { p1: data.ahead })), el("span", "", tr("{p1} 条你没有", { p1: data.behind })));
+    counts.append(
+      el("span", "", tr("{p1} 条你独有", { p1: data.ahead })),
+      el("span", "", tr("{p1} 条你没有", { p1: data.behind })),
+    );
     this.cmpEl.replaceChildren(left, mid, right, bar, counts);
   }
 
@@ -562,7 +642,10 @@ export class BranchSheet {
       toggle.setAttribute("aria-expanded", "false");
       allOpen = false;
       foldKey = "";
-      if (listening) { listening = false; document.removeEventListener("pointerdown", outside, true); }
+      if (listening) {
+        listening = false;
+        document.removeEventListener("pointerdown", outside, true);
+      }
     };
     const pick = (value: string): void => {
       input.value = value;
@@ -578,13 +661,22 @@ export class BranchSheet {
       (opts.onSubmit ?? opts.onPick)(value);
     };
     const paint = (query: string, forceOpen = false): void => {
-      if (forceOpen && !menu.hidden) { close(); return; }
+      if (forceOpen && !menu.hidden) {
+        close();
+        return;
+      }
       menu.hidden = false;
       toggle.setAttribute("aria-expanded", "true");
-      if (!listening) { listening = true; document.addEventListener("pointerdown", outside, true); }
+      if (!listening) {
+        listening = true;
+        document.addEventListener("pointerdown", outside, true);
+      }
       const q = query.trim().toLowerCase();
       // 输入变了就收回「全部」：检索是主线，折叠区只是给「想挑别的分支」留的出口。
-      if (query.trim() !== foldKey) { foldKey = query.trim(); allOpen = false; }
+      if (query.trim() !== foldKey) {
+        foldKey = query.trim();
+        allOpen = false;
+      }
       const seen = new Set<string>();
       const all: { name: string; label: string; group: string }[] = [];
       if (opts.auto !== undefined) all.push({ name: "", label: opts.auto, group: tr("自动") });
@@ -622,7 +714,10 @@ export class BranchSheet {
           el("span", "go-cmp-fold-name", tr("全部 {p1} 个分支", { p1: branchTotal })),
           el("span", "go-cmp-fold-count", tr("匹配 {p1}", { p1: hit.filter((r) => r.name !== "").length })),
         );
-        head.onclick = () => { allOpen = !allOpen; paint(query); };
+        head.onclick = () => {
+          allOpen = !allOpen;
+          paint(query);
+        };
         list.append(head);
       }
       for (const r of folded && allOpen ? all : hit) {
@@ -637,13 +732,22 @@ export class BranchSheet {
       use.setAttribute(`data-${opts.key}-use`, "1");
       // AI 卡没有「自动」这一项，空输入时没有可用的东西可选。
       use.disabled = !typed && opts.auto === undefined;
-      use.onclick = () => { if (!use.disabled) pick(typed); };
+      use.onclick = () => {
+        if (!use.disabled) pick(typed);
+      };
       menu.replaceChildren(list, use);
     };
 
-    input.oninput = () => { opts.onInput?.(input.value); paint(input.value); };
-    input.onfocus = () => { if (opts.openOnFocus !== false) paint(input.value); };
-    input.onclick = () => { if (menu.hidden) paint(input.value); };
+    input.oninput = () => {
+      opts.onInput?.(input.value);
+      paint(input.value);
+    };
+    input.onfocus = () => {
+      if (opts.openOnFocus !== false) paint(input.value);
+    };
+    input.onclick = () => {
+      if (menu.hidden) paint(input.value);
+    };
     input.onkeydown = (ev) => {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
@@ -666,19 +770,23 @@ export class BranchSheet {
 
   private paintTabs(): void {
     const tabs: [BranchSheet["tab"], string][] = [
-      ["history", tr("历史")], ["diff", tr("差异")], ["manual", tr("图解手册")],
+      ["history", tr("历史")],
+      ["diff", tr("差异")],
+      ["manual", tr("图解手册")],
     ];
-    this.tabsEl.replaceChildren(...tabs.map(([id, text]) => {
-      const b = btn(text, this.tab === id ? "on" : "");
-      b.dataset.tab = id;
-      b.onclick = () => {
-        this.tab = id;
-        this.paintTabs();
-        this.paintTabBody();
-        if (id === "diff" && !this.diff) void this.loadDiff();
-      };
-      return b;
-    }));
+    this.tabsEl.replaceChildren(
+      ...tabs.map(([id, text]) => {
+        const b = btn(text, this.tab === id ? "on" : "");
+        b.dataset.tab = id;
+        b.onclick = () => {
+          this.tab = id;
+          this.paintTabs();
+          this.paintTabBody();
+          if (id === "diff" && !this.diff) void this.loadDiff();
+        };
+        return b;
+      }),
+    );
   }
 
   private paintTabBody(): void {
@@ -711,12 +819,32 @@ export class BranchSheet {
     const sideTabs = el("div", "go-side-tabs");
     const makeSide = (side: "left" | "right", text: string): HTMLButtonElement => {
       const b = btn(text, this.side === side ? "on" : "");
-      b.onclick = () => { this.side = side; this.paintHistory(); };
+      b.onclick = () => {
+        this.side = side;
+        this.paintHistory();
+      };
       return b;
     };
-    sideTabs.append(makeSide("left", tr("当前 · {p1}", { p1: data.head })), makeSide("right", tr("对照 · {p1}", { p1: data.base })));
-    const left = this.column("left", data.head, headTag(data), tr("{p1} 条你独有", { p1: data.ahead }), data.left, data.more.left);
-    const right = this.column("right", data.base, baseTag(data), tr("{p1} 条你没有", { p1: data.behind }), data.right, data.more.right);
+    sideTabs.append(
+      makeSide("left", tr("当前 · {p1}", { p1: data.head })),
+      makeSide("right", tr("对照 · {p1}", { p1: data.base })),
+    );
+    const left = this.column(
+      "left",
+      data.head,
+      headTag(data),
+      tr("{p1} 条你独有", { p1: data.ahead }),
+      data.left,
+      data.more.left,
+    );
+    const right = this.column(
+      "right",
+      data.base,
+      baseTag(data),
+      tr("{p1} 条你没有", { p1: data.behind }),
+      data.right,
+      data.more.right,
+    );
     const cols = el("div", "branch-cols");
     cols.dataset.show = this.side;
     cols.append(left, right);
@@ -758,7 +886,9 @@ export class BranchSheet {
   private branchSideEl(data: GitHistory): HTMLElement {
     const side = el("aside", "go-branch-side");
     side.append(el("div", "go-side-title", tr("分支 · 本地 + 远程")));
-    for (const g of this.refs?.groups ?? [{ name: tr("历史"), refs: data.branches.map((b) => ({ name: b.name, at: b.at, current: b.name === data.head })) }]) {
+    for (const g of this.refs?.groups ?? [
+      { name: tr("历史"), refs: data.branches.map((b) => ({ name: b.name, at: b.at, current: b.name === data.head })) },
+    ]) {
       // 组头可折叠：分支一多，两组全展开会把右栏撑成一条望不到头的列表。默认折叠。
       const folded = this.foldedGroups[g.name] ?? true;
       const head = btn("", "go-side-group");
@@ -782,7 +912,10 @@ export class BranchSheet {
         b.dataset.branch = r.name;
         b.classList.toggle("on", r.name === this.selectedBranch);
         b.title = tr("选中后交给 agent 打包咨询");
-        b.onclick = () => { this.selectedBranch = r.name; this.paintHistory(); };
+        b.onclick = () => {
+          this.selectedBranch = r.name;
+          this.paintHistory();
+        };
         side.append(b);
       }
     }
@@ -798,12 +931,24 @@ export class BranchSheet {
     return side;
   }
 
-  private column(side: "left" | "right", name: string, tag: string, count: string, rows: GitCommit[], more: boolean): HTMLElement {
+  private column(
+    side: "left" | "right",
+    name: string,
+    tag: string,
+    count: string,
+    rows: GitCommit[],
+    more: boolean,
+  ): HTMLElement {
     const col = el("section", "bc-col");
     col.dataset.side = side;
     const head = el("div", "bc-col-head");
     if (side === "left") head.append(el("span", "branch-glyph", "⎇"));
-    head.append(el("span", "bc-name", name), el("span", "bc-tag", tag), el("span", "grow"), el("span", "bc-count", count));
+    head.append(
+      el("span", "bc-name", name),
+      el("span", "bc-tag", tag),
+      el("span", "grow"),
+      el("span", "bc-count", count),
+    );
     const body = el("div", "bc-rows");
     body.append(...rows.map((row) => this.row(row, side)));
     if (!rows.length) body.append(el("div", "bc-empty", tr("没有提交")));
@@ -831,7 +976,11 @@ export class BranchSheet {
     const subject = el("span", "bc-s");
     if (commit.merge) subject.append(el("span", "bc-badge", "merge"));
     subject.append(document.createTextNode(commit.s));
-    row.append(el("span", "bc-h", commit.h), subject, el("span", "bc-meta", `${commit.an} · ${fmtRelative(commit.at)}`));
+    row.append(
+      el("span", "bc-h", commit.h),
+      subject,
+      el("span", "bc-meta", `${commit.an} · ${fmtRelative(commit.at)}`),
+    );
     row.classList.toggle("right", side === "right");
     // D289: 整行就是「看这条提交的详情」，键盘 Tab 到它、Enter / 空格打开。
     row.tabIndex = 0;
@@ -867,7 +1016,10 @@ export class BranchSheet {
       const b = btn(`${f.status} ${f.path}`, "go-diff-row");
       b.dataset.file = String(i);
       b.classList.toggle("on", i === this.diffFile);
-      b.onclick = () => { this.diffFile = i; this.paintDiff(); };
+      b.onclick = () => {
+        this.diffFile = i;
+        this.paintDiff();
+      };
       list.append(b);
     });
     if (!this.diff.files.length) list.append(el("div", "bc-empty", tr("两边没有差异")));
@@ -911,7 +1063,10 @@ export class BranchSheet {
       const pair = el("div", "go-img-pair");
       const capL = caps?.left ?? tr("对照 · {p1}", { p1: this.diff?.base ?? "" });
       const capR = caps?.right ?? tr("当前 · {p1}", { p1: this.data?.head ?? "" });
-      for (const [cap, src] of [[capL, f.images.base], [capR, f.images.target]] as const) {
+      for (const [cap, src] of [
+        [capL, f.images.base],
+        [capR, f.images.target],
+      ] as const) {
         const cell = el("div", "go-img-cell");
         cell.append(el("span", "go-cap", cap));
         if (src) {
@@ -927,7 +1082,17 @@ export class BranchSheet {
       const grid = el("div", "go-codegrid");
       grid.append(...this.codeRows(f));
       box.append(grid);
-      if (f.truncated) box.append(el("div", "go-trunc", tr("大文件已截断：只显示前 {p1} 行 / {p2} KB", { p1: limit?.lines ?? 200, p2: Math.round((limit?.bytes ?? 409600) / 1024) })));
+      if (f.truncated)
+        box.append(
+          el(
+            "div",
+            "go-trunc",
+            tr("大文件已截断：只显示前 {p1} 行 / {p2} KB", {
+              p1: limit?.lines ?? 200,
+              p2: Math.round((limit?.bytes ?? 409600) / 1024),
+            }),
+          ),
+        );
       if (f.note) box.append(el("div", "go-note", f.note));
     } else {
       box.append(el("div", "go-ph", tr("非文本占位：{p1}", { p1: tr(f.kind) })));
@@ -955,7 +1120,9 @@ export class BranchSheet {
     const card = el("div", "go-card go-commit");
     card.dataset.commit = commit.h;
     card.tabIndex = -1;
-    card.append(this.cardHead(`${commit.h.slice(0, 7)}  ${commit.s}`, `${commit.an} · ${fmtRelative(commit.at)}`, false, "◍"));
+    card.append(
+      this.cardHead(`${commit.h.slice(0, 7)}  ${commit.s}`, `${commit.an} · ${fmtRelative(commit.at)}`, false, "◍"),
+    );
 
     const cardBody = el("div", "go-commit-body");
     const side = el("div", "go-commit-side");
@@ -1011,12 +1178,18 @@ export class BranchSheet {
       } else line(tr("父提交"), tr("（根提交）"));
       const chips = el("span", "go-meta-chips");
       if (d.onHead) chips.append(el("span", "go-commit-chip ok", tr("在当前分支")));
-      chips.append(el("span", d.pushed ? "go-commit-chip" : "go-commit-chip warn", d.pushed ? tr("已推送") : tr("未推送")));
+      chips.append(
+        el("span", d.pushed ? "go-commit-chip" : "go-commit-chip warn", d.pushed ? tr("已推送") : tr("未推送")),
+      );
       if (d.merge) chips.append(el("span", "go-commit-chip", "merge"));
       line(tr("位置"), chips);
       if (d.decorations.trim()) {
         const deco = el("span", "go-meta-chips");
-        for (const one of d.decorations.split(",").map((x) => x.trim()).filter(Boolean)) deco.append(el("span", "go-commit-chip", one));
+        for (const one of d.decorations
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean))
+          deco.append(el("span", "go-commit-chip", one));
         line(tr("引用"), deco);
       }
       const sha = el("span", "go-meta-mono go-meta-sha", d.sha);
@@ -1026,7 +1199,11 @@ export class BranchSheet {
 
       const box = el("div", "go-commit-msg-box");
       box.append(el("div", "go-commit-msg-title", tr("提交说明")));
-      const msg = el("div", d.body ? "go-commit-msg" : "go-commit-msg go-empty", d.body || tr("（只有标题，没有补充说明）"));
+      const msg = el(
+        "div",
+        d.body ? "go-commit-msg" : "go-commit-msg go-empty",
+        d.body || tr("（只有标题，没有补充说明）"),
+      );
       box.append(msg);
       if (d.body.split("\n").length > 6 || d.body.length > 420 || d.bodyTruncated) {
         const more = btn(tr("展开全文"), "go-commit-more");
@@ -1037,7 +1214,8 @@ export class BranchSheet {
         };
         box.append(more);
       }
-      if (d.bodyTruncated) box.append(el("div", "go-note", tr("说明太长，只显示前 {p1} 行", { p1: d.limit.bodyLines })));
+      if (d.bodyTruncated)
+        box.append(el("div", "go-note", tr("说明太长，只显示前 {p1} 行", { p1: d.limit.bodyLines })));
       side.append(box);
     };
 
@@ -1061,7 +1239,11 @@ export class BranchSheet {
         const b = btn("", "go-commit-file");
         b.dataset.commitFile = String(i);
         b.classList.toggle("on", i === picked);
-        b.append(el("span", "go-fstat", f.status), el("span", "go-fpath", f.path), el("span", "go-fnum", f.binary ? tr("二进制") : `+${f.additions} −${f.deletions}`));
+        b.append(
+          el("span", "go-fstat", f.status),
+          el("span", "go-fpath", f.path),
+          el("span", "go-fnum", f.binary ? tr("二进制") : `+${f.additions} −${f.deletions}`),
+        );
         b.title = f.old ? tr("原名 {p1} → 现名 {p2}", { p1: f.old, p2: f.path }) : f.path;
         b.onclick = () => {
           picked = i;
@@ -1071,7 +1253,10 @@ export class BranchSheet {
         fileList.append(b);
       });
       if (!d.files.length) fileList.append(el("div", "bc-empty", tr("这条提交没有文件改动")));
-      if (d.more) fileList.append(el("div", "go-note", tr("只列出前 {p1} 个文件，共 {p2} 个", { p1: d.limit.files, p2: d.total })));
+      if (d.more)
+        fileList.append(
+          el("div", "go-note", tr("只列出前 {p1} 个文件，共 {p2} 个", { p1: d.limit.files, p2: d.total })),
+        );
     };
 
     /**
@@ -1085,7 +1270,11 @@ export class BranchSheet {
       if (!h) return;
       const next = h.from + h.count;
       if (next >= h.total) return;
-      const noteEl = el("div", "go-hunk-more", tr("已显示 {p1}/{p2} 个变更块 · 继续往下滚看剩下的", { p1: next, p2: h.total }));
+      const noteEl = el(
+        "div",
+        "go-hunk-more",
+        tr("已显示 {p1}/{p2} 个变更块 · 继续往下滚看剩下的", { p1: next, p2: h.total }),
+      );
       noteEl.dataset.hunkMore = String(next);
       box.append(noteEl);
     };
@@ -1106,10 +1295,14 @@ export class BranchSheet {
           grid.append(...this.codeRows(full));
           hunkMore(box, full);
         } else if (from === 0) {
-          const one = this.fileDetail(full, {
-            left: d.parents.length ? tr("父提交 · {p1}", { p1: d.parents[0].slice(0, 7) }) : tr("（空树）"),
-            right: tr("本提交 · {p1}", { p1: d.short }),
-          }, null);
+          const one = this.fileDetail(
+            full,
+            {
+              left: d.parents.length ? tr("父提交 · {p1}", { p1: d.parents[0].slice(0, 7) }) : tr("（空树）"),
+              right: tr("本提交 · {p1}", { p1: d.short }),
+            },
+            null,
+          );
           pane.replaceChildren(one);
           hunkMore(one, full);
         }
@@ -1148,9 +1341,7 @@ export class BranchSheet {
         : detail?.merge
           ? tr("这是 merge 提交，摘提交要先指定 -m，操作卡还没有这个入口")
           : null;
-      const revertWhy = detail?.merge
-        ? tr("这是 merge 提交，回滚要先指定 -m，操作卡还没有这个入口")
-        : null;
+      const revertWhy = detail?.merge ? tr("这是 merge 提交，回滚要先指定 -m，操作卡还没有这个入口") : null;
       pick.disabled = !!pickWhy;
       pick.title = pickWhy ?? tr("把这条提交摘到当前分支（走现有的摘提交操作卡）");
       revert.disabled = !!revertWhy;
@@ -1192,7 +1383,10 @@ export class BranchSheet {
     paintFoot();
 
     const cached = this.commitCache.get(key);
-    if (cached) { apply(cached); return; }
+    if (cached) {
+      apply(cached);
+      return;
+    }
     void (async () => {
       try {
         const d = await api.gitCommit(this.dir, commit.h);
@@ -1213,10 +1407,14 @@ export class BranchSheet {
   private async copyText(text: string, button: HTMLButtonElement, label: string): Promise<void> {
     const done = navigator.clipboard?.writeText(text);
     if (!done) return;
-    await done.then(() => {
-      button.textContent = tr("已复制");
-      setTimeout(() => { if (button.isConnected) button.textContent = label; }, 900);
-    }).catch(() => {});
+    await done
+      .then(() => {
+        button.textContent = tr("已复制");
+        setTimeout(() => {
+          if (button.isConnected) button.textContent = label;
+        }, 900);
+      })
+      .catch(() => {});
   }
 
   // ---------------------------------------------------------------- 图解手册
@@ -1227,13 +1425,16 @@ export class BranchSheet {
     for (const f of MANUAL_FILTERS) {
       const b = btn(f, "go-filter");
       b.classList.toggle("on", f === this.manualFilter);
-      b.onclick = () => { this.manualFilter = f; this.paintManual(); };
+      b.onclick = () => {
+        this.manualFilter = f;
+        this.paintManual();
+      };
       filters.append(b);
     }
     const grid = el("div", "go-manual-grid");
     const redOnly = this.manualFilter === MANUAL_FILTERS[1];
     const group = OP_GROUPS.find((g) => tr(g) === this.manualFilter);
-    const ops = GIT_OPS.filter((op) => redOnly ? op.red : !group || op.group === group);
+    const ops = GIT_OPS.filter((op) => (redOnly ? op.red : !group || op.group === group));
     for (const op of ops) {
       const card = el("div", op.red ? "go-mcard red" : "go-mcard");
       card.append(el("div", "go-mcard-head", `${op.glyph}  ${op.title}`), el("div", "go-mcard-sub", op.sub));
@@ -1283,7 +1484,9 @@ export class BranchSheet {
 
   private openVerbs(): void {
     const card = el("div", "go-card go-verbs");
-    card.append(this.cardHead(tr("全部动词 · {p1}", { p1: GIT_OPS.length }), tr("每个动作都有图解、参数和风险说明"), false, ""));
+    card.append(
+      this.cardHead(tr("全部动词 · {p1}", { p1: GIT_OPS.length }), tr("每个动作都有图解、参数和风险说明"), false, ""),
+    );
     const body = el("div", "go-verbs-body");
     for (const g of OP_GROUPS) {
       const box = el("div", "go-verbs-group");
@@ -1311,7 +1514,9 @@ export class BranchSheet {
     req.rows = 3;
     req.placeholder = tr("输入你的要求，例如：判断该切到 main 还是先合并，别直接动 git");
     const preview = pre("");
-    const sync = (value: string): void => { preview.textContent = this.branchPrompt(value, req.value); };
+    const sync = (value: string): void => {
+      preview.textContent = this.branchPrompt(value, req.value);
+    };
     // 和对照分支同一个选择器：可检索、可点、也可直接输 ref；打开卡时不自动弹菜单。
     const picker = this.branchPicker({
       value: this.selectedBranch,
@@ -1328,9 +1533,12 @@ export class BranchSheet {
     req.oninput = () => sync(picker.input.value);
     sync(picker.input.value);
     body.append(
-      el("label", "go-label", tr("① 选一条分支")), picker.wrap,
-      el("label", "go-label", tr("② 输入要求")), req,
-      el("label", "go-label", tr("提示词预览")), preview,
+      el("label", "go-label", tr("① 选一条分支")),
+      picker.wrap,
+      el("label", "go-label", tr("② 输入要求")),
+      req,
+      el("label", "go-label", tr("提示词预览")),
+      preview,
       el("div", "go-note", tr("新会话并预填 / 预填到当前会话都只填不发；复用输入框的 prefill() 与 newSessionWith()。")),
     );
     const acts = el("div", "go-acts");
@@ -1339,7 +1547,8 @@ export class BranchSheet {
     goNew.onclick = () => this.handoffGo(preview.textContent ?? "", true, sessionNameFromBranchRef(picker.input.value));
     const goCur = btn(tr("预填到当前会话"));
     goCur.dataset.aiGo = "current";
-    goCur.onclick = () => this.handoffGo(preview.textContent ?? "", false, sessionNameFromBranchRef(picker.input.value));
+    goCur.onclick = () =>
+      this.handoffGo(preview.textContent ?? "", false, sessionNameFromBranchRef(picker.input.value));
     acts.append(goNew, goCur, this.cancelBtn());
     body.append(acts);
     card.append(body);
@@ -1372,7 +1581,10 @@ export class BranchSheet {
     card.append(this.cardHead(tr("交给 agent"), tr("只填进输入框，不自动发送"), false, ""));
     const body = el("div", "go-card-body");
     const box = pre(prompt);
-    body.append(box, el("div", "go-note", tr("新会话并预填 / 预填到当前会话都只填不发；复用输入框的 prefill() 与 newSessionWith()。")));
+    body.append(
+      box,
+      el("div", "go-note", tr("新会话并预填 / 预填到当前会话都只填不发；复用输入框的 prefill() 与 newSessionWith()。")),
+    );
     const acts = el("div", "go-acts");
     const goNew = btn(tr("新会话并预填"), "btn primary");
     goNew.dataset.aiGo = "new";
@@ -1387,7 +1599,10 @@ export class BranchSheet {
   }
 
   private handoffGo(prompt: string, newSession: boolean, name?: string): void {
-    if (!this.handoff) { this.say(tr("这个面板没接上输入框，提示词已留在卡里"), true); return; }
+    if (!this.handoff) {
+      this.say(tr("这个面板没接上输入框，提示词已留在卡里"), true);
+      return;
+    }
     if (newSession) this.handoff.newSessionWith(prompt, name);
     else this.handoff.prefill(prompt, name);
     this.say(tr("已放进输入框，没有自动发送"));
@@ -1445,7 +1660,7 @@ export class BranchSheet {
       } else if (field.type === "branch" || field.type === "ref") {
         const input = el("input", "go-input") as HTMLInputElement;
         input.dataset.field = field.key;
-        input.value = field.type === "branch" ? (this.selectedBranch || "") : (field.placeholder ?? "");
+        input.value = field.type === "branch" ? this.selectedBranch || "" : (field.placeholder ?? "");
         input.placeholder = field.placeholder ?? "";
         form.append(input);
       } else if (field.type === "textarea") {
@@ -1486,13 +1701,17 @@ export class BranchSheet {
     run.onclick = () => {
       const params = this.readParams(card, op);
       if (!params) return;
-      if (op.red && id !== "restore") { this.openConfirm(op, params); return; }
+      if (op.red && id !== "restore") {
+        this.openConfirm(op, params);
+        return;
+      }
       // restore 的逐文件勾选清单本身就是确认（第 8 轮共识），不再叠第二张红色卡。
       void this.runOp(op, params);
     };
     const agent = btn(tr("交给 agent"));
     agent.dataset.agent = "op";
-    agent.onclick = () => this.openHandoff(this.branchPrompt(this.selectedBranch, tr("{p1}：{p2}", { p1: op.title, p2: op.sample })));
+    agent.onclick = () =>
+      this.openHandoff(this.branchPrompt(this.selectedBranch, tr("{p1}：{p2}", { p1: op.title, p2: op.sample })));
     acts.append(run, agent, this.cancelBtn());
     body.append(acts);
     const result = el("div", "go-result");
@@ -1518,9 +1737,14 @@ export class BranchSheet {
   private filePicker(op: GitOpDef, state: GitWorktreeState | null): HTMLElement {
     const box = el("div", "go-files");
     box.dataset.files = "1";
-    if (!state) { box.append(el("div", "go-note", tr("正在读仓库状态…"))); return box; }
+    if (!state) {
+      box.append(el("div", "go-note", tr("正在读仓库状态…")));
+      return box;
+    }
     const groups: [string, typeof state.staged][] = [
-      [tr("已暂存"), state.staged], [tr("未暂存"), state.unstaged], [tr("未跟踪"), state.untracked],
+      [tr("已暂存"), state.staged],
+      [tr("未暂存"), state.unstaged],
+      [tr("未跟踪"), state.untracked],
     ];
     if (op.id === "restore") groups.shift(); // restore 不列已暂存：只丢工作区改动
     for (const [name, files] of groups) {
@@ -1554,11 +1778,17 @@ export class BranchSheet {
     }
     const picker = card.querySelector<HTMLElement>("[data-files]");
     if (picker) {
-      const paths = [...picker.querySelectorAll<HTMLInputElement>("input[data-path]:checked")].map((i) => i.dataset.path ?? "").filter(Boolean);
-      if (!paths.length) { this.say(tr("先勾中至少一个文件"), true); return null; }
+      const paths = [...picker.querySelectorAll<HTMLInputElement>("input[data-path]:checked")]
+        .map((i) => i.dataset.path ?? "")
+        .filter(Boolean);
+      if (!paths.length) {
+        this.say(tr("先勾中至少一个文件"), true);
+        return null;
+      }
       params.paths = paths;
     }
-    for (const elm of card.querySelectorAll<HTMLInputElement>("[data-switch]")) params[elm.dataset.switch ?? ""] = elm.checked;
+    for (const elm of card.querySelectorAll<HTMLInputElement>("[data-switch]"))
+      params[elm.dataset.switch ?? ""] = elm.checked;
     for (const field of op.fields) {
       if (field.key === "remote" && !params.remote) params.remote = "origin";
       if (field.key === "branch" && !params.branch) params.branch = this.state?.branch ?? "";
@@ -1569,7 +1799,9 @@ export class BranchSheet {
   private openConfirm(op: GitOpDef, params: GitOpParams): void {
     const card = el("div", "go-card go-confirm");
     card.dataset.confirm = op.id;
-    card.append(this.cardHead(tr("确认 · {p1}", { p1: op.title }), tr("红色动作：会丢东西，执行前再看一眼"), true, op.glyph));
+    card.append(
+      this.cardHead(tr("确认 · {p1}", { p1: op.title }), tr("红色动作：会丢东西，执行前再看一眼"), true, op.glyph),
+    );
     const body = el("div", "go-card-body");
     body.append(el("div", "go-danger-title", tr("这一步会丢：")));
     const lose = el("ul", "go-lose");
@@ -1613,7 +1845,9 @@ export class BranchSheet {
     this.say(tr("正在执行 {p1}…", { p1: op.title }));
     const card = this.opLayer.firstElementChild as HTMLElement | null;
     if (card?.querySelector<HTMLElement>("[data-result]")) {
-      card.querySelector<HTMLElement>("[data-result]")!.replaceChildren(el("div", "go-note", tr("正在执行 {p1}…", { p1: op.title })));
+      card
+        .querySelector<HTMLElement>("[data-result]")!
+        .replaceChildren(el("div", "go-note", tr("正在执行 {p1}…", { p1: op.title })));
     }
     try {
       const out = await api.gitOp(this.dir, op.id, clean);
@@ -1652,11 +1886,18 @@ export class BranchSheet {
     const acts = el("div", "go-acts");
     const stash = btn(tr("先 stash，再继续"), "btn primary");
     stash.dataset.dirtyStash = "1";
-    stash.onclick = () => void (async () => {
-      const saved = await api.gitOp(this.dir, "stash", { message: tr("操作 {p1} 之前自动收起", { p1: op.title }), includeUntracked: true });
-      if (!saved.ok) { this.paintResult(saved, OPS_BY_ID.stash, {}); return; }
-      void this.runOp(op, { ...params, __skipDirty: true });
-    })();
+    stash.onclick = () =>
+      void (async () => {
+        const saved = await api.gitOp(this.dir, "stash", {
+          message: tr("操作 {p1} 之前自动收起", { p1: op.title }),
+          includeUntracked: true,
+        });
+        if (!saved.ok) {
+          this.paintResult(saved, OPS_BY_ID.stash, {});
+          return;
+        }
+        void this.runOp(op, { ...params, __skipDirty: true });
+      })();
     const discard = btn(tr("逐文件放弃…"));
     discard.dataset.dirtyDiscard = "1";
     discard.onclick = () => this.openOp("restore");
@@ -1679,18 +1920,26 @@ export class BranchSheet {
     banner.append(el("div", "go-result-title", title));
     // argv 是传给 git 的参数（不含程序名），补上 `git` 才是用户能照着复制的命令。
     banner.append(el("label", "go-label", tr("已执行命令")), pre(`$ git ${out.argv.join(" ")}`));
-    if (out.stdout.trim()) banner.append(el("label", "go-label", tr("git 输出")), pre(out.stdout.trim().slice(0, 4000)));
-    if (out.stderr.trim()) banner.append(el("label", "go-label", tr("原始 stderr")), pre(out.stderr.trim().slice(0, 8000)));
-    if (out.code === "auth") banner.append(el("div", "go-note", tr("配置系统 credential helper 后再试；网页不收集账号密码。")));
-    if (out.code === "identity") banner.append(el("div", "go-note", tr("先在本机配好 user.name / user.email，网页不代填身份。")));
+    if (out.stdout.trim())
+      banner.append(el("label", "go-label", tr("git 输出")), pre(out.stdout.trim().slice(0, 4000)));
+    if (out.stderr.trim())
+      banner.append(el("label", "go-label", tr("原始 stderr")), pre(out.stderr.trim().slice(0, 8000)));
+    if (out.code === "auth")
+      banner.append(el("div", "go-note", tr("配置系统 credential helper 后再试；网页不收集账号密码。")));
+    if (out.code === "identity")
+      banner.append(el("div", "go-note", tr("先在本机配好 user.name / user.email，网页不代填身份。")));
     const acts = el("div", "go-acts");
     const agent = btn(tr("交给 agent 看这个失败"));
     agent.dataset.agent = "result";
-    agent.onclick = () => this.openHandoff(this.branchPrompt(
-      this.selectedBranch,
-      tr("{p1}：{p2}", { p1: op.title, p2: op.sample }),
-      { argv: out.argv, exitCode: out.exitCode, stderr: out.stderr, code: out.code },
-    ));
+    agent.onclick = () =>
+      this.openHandoff(
+        this.branchPrompt(this.selectedBranch, tr("{p1}：{p2}", { p1: op.title, p2: op.sample }), {
+          argv: out.argv,
+          exitCode: out.exitCode,
+          stderr: out.stderr,
+          code: out.code,
+        }),
+      );
     acts.append(agent);
     if (out.pending) {
       const abort = btn(tr("中止冲突操作"));
@@ -1737,7 +1986,8 @@ export class BranchSheet {
     cont.dataset.continue = "1";
     cont.disabled = conflicts.length > 0;
     const sync = (): void => {
-      const left = conflicts.length - [...list.querySelectorAll<HTMLInputElement>("input[data-conflict]:checked")].length;
+      const left =
+        conflicts.length - [...list.querySelectorAll<HTMLInputElement>("input[data-conflict]:checked")].length;
       cont.disabled = left > 0;
       cont.textContent = left ? tr("还差 {p1} 个文件", { p1: left }) : tr("继续");
     };

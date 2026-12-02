@@ -36,37 +36,18 @@ test("buildMatrix：按字段顺序产出，没写 group 的行沿用上一组",
   );
   assert.deepEqual(
     rows.map((r) => r.group),
-    [
-      "模型与思考",
-      "模型与思考",
-      "模型与思考",
-      "会话",
-      "会话",
-      "会话",
-      "会话",
-      "会话",
-      "工具与脚本",
-      "工具与脚本",
-    ],
+    ["模型与思考", "模型与思考", "模型与思考", "会话", "会话", "会话", "会话", "会话", "工具与脚本", "工具与脚本"],
   );
 });
 
 test("buildMatrix：一上来就没有 group 的字段归「其他」", () => {
-  const rows = buildMatrix(
-    [{ key: "shellPath", label: "shell 路径", kind: "text", advanced: true }],
-    {},
-    {},
-    {},
-  );
+  const rows = buildMatrix([{ key: "shellPath", label: "shell 路径", kind: "text", advanced: true }], {}, {}, {});
   assert.equal(rows[0].group, "其他");
   assert.equal(rows[0].advanced, true);
 });
 
 test("buildMatrix：项目覆盖的行带项目值，globalOnly 行没有项目值", () => {
-  const fields = [
-    ...CORE_FIELDS,
-    { key: "cacheWarming", label: "缓存预热", kind: "select", globalOnly: true },
-  ];
+  const fields = [...CORE_FIELDS, { key: "cacheWarming", label: "缓存预热", kind: "select", globalOnly: true }];
   const rows = buildMatrix(
     fields,
     { defaultThinkingLevel: "low", cacheWarming: "off" },
@@ -83,11 +64,7 @@ test("buildMatrix：项目覆盖的行带项目值，globalOnly 行没有项目�
   assert.equal(byKey.defaultThinkingLevel.project, "max");
   assert.equal(byKey.sessionDir.project, "/tmp/s");
   assert.deepEqual(byKey.defaultTools.project, ["+bash"]);
-  assert.equal(
-    rows.filter((r) => r.project !== undefined).length,
-    3,
-    "正好 3 行被项目覆盖",
-  );
+  assert.equal(rows.filter((r) => r.project !== undefined).length, 3, "正好 3 行被项目覆盖");
 
   assert.equal(byKey.cacheWarming.globalOnly, true);
   assert.equal(byKey.cacheWarming.global, "off");
@@ -96,18 +73,15 @@ test("buildMatrix：项目覆盖的行带项目值，globalOnly 行没有项目�
 });
 
 test("effectiveOf：项目已设置 → 项目；否则全局；否则 defaults；都没有 → undefined", () => {
-  assert.deepEqual(
-    effectiveOf("sessionDir", "text", { sessionDir: "/g" }, { sessionDir: "/p" }, {}),
-    { value: "/p", source: "project" },
-  );
-  assert.deepEqual(
-    effectiveOf("sessionDir", "text", { sessionDir: "/g" }, {}, { sessionDir: "/d" }),
-    { value: "/g", source: "global" },
-  );
-  assert.deepEqual(
-    effectiveOf("sessionDir", "text", {}, {}, { sessionDir: "/d" }),
-    { value: "/d", source: "default" },
-  );
+  assert.deepEqual(effectiveOf("sessionDir", "text", { sessionDir: "/g" }, { sessionDir: "/p" }, {}), {
+    value: "/p",
+    source: "project",
+  });
+  assert.deepEqual(effectiveOf("sessionDir", "text", { sessionDir: "/g" }, {}, { sessionDir: "/d" }), {
+    value: "/g",
+    source: "global",
+  });
+  assert.deepEqual(effectiveOf("sessionDir", "text", {}, {}, { sessionDir: "/d" }), { value: "/d", source: "default" });
   assert.deepEqual(effectiveOf("sessionDir", "text", {}, {}, {}), {
     value: undefined,
     source: "default",
@@ -115,18 +89,18 @@ test("effectiveOf：项目已设置 → 项目；否则全局；否则 defaults�
 });
 
 test("空串和 null 按未设置，不挡住下一层", () => {
-  assert.deepEqual(
-    effectiveOf("sessionDir", "text", { sessionDir: "/g" }, { sessionDir: "" }, {}),
-    { value: "/g", source: "global" },
-  );
-  assert.deepEqual(
-    effectiveOf("sessionDir", "text", { sessionDir: "/g" }, { sessionDir: null }, {}),
-    { value: "/g", source: "global" },
-  );
-  assert.deepEqual(
-    effectiveOf("sessionDir", "text", { sessionDir: "" }, { sessionDir: "" }, {}),
-    { value: undefined, source: "default" },
-  );
+  assert.deepEqual(effectiveOf("sessionDir", "text", { sessionDir: "/g" }, { sessionDir: "" }, {}), {
+    value: "/g",
+    source: "global",
+  });
+  assert.deepEqual(effectiveOf("sessionDir", "text", { sessionDir: "/g" }, { sessionDir: null }, {}), {
+    value: "/g",
+    source: "global",
+  });
+  assert.deepEqual(effectiveOf("sessionDir", "text", { sessionDir: "" }, { sessionDir: "" }, {}), {
+    value: undefined,
+    source: "default",
+  });
 });
 
 test("buildMatrix：每行的 effective/source 跟着两层值走", () => {
@@ -185,10 +159,15 @@ test("模型字段：defaultProvider + defaultModel 当一个值，半截配置�
   assert.deepEqual(partialProject[0].effective, { provider: "anthropic", model: "claude-sonnet" });
   assert.equal(partialProject[0].source, "global");
 
-  const fromDefaults = buildMatrix([MODEL_FIELD], {}, {}, {
-    defaultProvider: "google",
-    defaultModel: "gemini",
-  });
+  const fromDefaults = buildMatrix(
+    [MODEL_FIELD],
+    {},
+    {},
+    {
+      defaultProvider: "google",
+      defaultModel: "gemini",
+    },
+  );
   assert.deepEqual(fromDefaults[0].effective, { provider: "google", model: "gemini" });
   assert.equal(fromDefaults[0].source, "default");
 });
@@ -229,10 +208,7 @@ test("inheritText：继承全局 / 继承 pi 默认 / 默认三种文案", () =>
   assert.equal(inheritText("select", "global", "max", field), "继承全局 · max");
   assert.equal(inheritText("select", "default", "medium", field), "继承 pi 默认 · medium");
   assert.equal(inheritText("select", "default", undefined, field), "默认 · auto");
-  assert.equal(
-    inheritText("text", "default", undefined, { ...field, kind: "text", defaultText: undefined }),
-    "默认",
-  );
+  assert.equal(inheritText("text", "default", undefined, { ...field, kind: "text", defaultText: undefined }), "默认");
   assert.equal(
     inheritText("model", "global", { provider: "anthropic", model: "claude" }, MODEL_FIELD),
     "继承全局 · anthropic/claude",
@@ -281,30 +257,22 @@ test("diffPatch：清空已有键 → null；本来就没设置不算变化", ()
 });
 
 test("diffPatch：快照与草稿都是扁平点号键", () => {
-  assert.deepEqual(
-    diffPatch(
-      { "compaction.reserveTokens": 1000 },
-      { "compaction.reserveTokens": 2000 },
-      DIFF_FIELDS,
-    ),
-    { "compaction.reserveTokens": 2000 },
-  );
+  assert.deepEqual(diffPatch({ "compaction.reserveTokens": 1000 }, { "compaction.reserveTokens": 2000 }, DIFF_FIELDS), {
+    "compaction.reserveTokens": 2000,
+  });
 });
 
 test("diffPatch：模型只改一边 → 两个键一起进 patch", () => {
   const snapshot = { defaultProvider: "anthropic", defaultModel: "claude" };
-  assert.deepEqual(
-    diffPatch(snapshot, { defaultProvider: "deepseek", defaultModel: "claude" }, DIFF_FIELDS),
-    { defaultProvider: "deepseek", defaultModel: "claude" },
-  );
-  assert.deepEqual(
-    diffPatch(snapshot, { defaultProvider: "anthropic", defaultModel: "v4" }, DIFF_FIELDS),
-    { defaultProvider: "anthropic", defaultModel: "v4" },
-  );
-  assert.deepEqual(
-    diffPatch(snapshot, { defaultProvider: "anthropic", defaultModel: "claude" }, DIFF_FIELDS),
-    {},
-  );
+  assert.deepEqual(diffPatch(snapshot, { defaultProvider: "deepseek", defaultModel: "claude" }, DIFF_FIELDS), {
+    defaultProvider: "deepseek",
+    defaultModel: "claude",
+  });
+  assert.deepEqual(diffPatch(snapshot, { defaultProvider: "anthropic", defaultModel: "v4" }, DIFF_FIELDS), {
+    defaultProvider: "anthropic",
+    defaultModel: "v4",
+  });
+  assert.deepEqual(diffPatch(snapshot, { defaultProvider: "anthropic", defaultModel: "claude" }, DIFF_FIELDS), {});
 });
 
 test("diffPatch：模型两边都清空 → 两个键都 null", () => {
@@ -316,10 +284,10 @@ test("diffPatch：模型两边都清空 → 两个键都 null", () => {
     ),
     { defaultProvider: null, defaultModel: null },
   );
-  assert.deepEqual(
-    diffPatch({ defaultProvider: "anthropic", defaultModel: "claude" }, {}, DIFF_FIELDS),
-    { defaultProvider: null, defaultModel: null },
-  );
+  assert.deepEqual(diffPatch({ defaultProvider: "anthropic", defaultModel: "claude" }, {}, DIFF_FIELDS), {
+    defaultProvider: null,
+    defaultModel: null,
+  });
 });
 
 test("diffPatch：不修改入参", () => {

@@ -136,17 +136,23 @@ try {
   const save = acp.locator(".settings-foot .btn.primary");
   check("改动之后保存可用", await save.isEnabled());
   await save.click();
-  await page.waitForFunction(
-    () => /已保存/.test(document.querySelector(".settings-note")?.textContent ?? ""),
-    null,
-    { timeout: 20000 },
-  );
+  await page.waitForFunction(() => /已保存/.test(document.querySelector(".settings-note")?.textContent ?? ""), null, {
+    timeout: 20000,
+  });
 
   const after = JSON.parse(fs.readFileSync(CFG, "utf8"));
-  check("磁盘上 pi.subagents.enabled === false", after?.pi?.subagents?.enabled === false, JSON.stringify(after.pi ?? null));
+  check(
+    "磁盘上 pi.subagents.enabled === false",
+    after?.pi?.subagents?.enabled === false,
+    JSON.stringify(after.pi ?? null),
+  );
   check("providers 原样还在", after?.providers?.openrouter?.apiKey === "sk-keep-me");
   check("sessions 原样还在", after?.sessions?.compressAt === 0.7);
-  check("只多了 pi.subagents 这一支", Object.keys(after).sort().join(",") === "pi,providers,sessions", Object.keys(after).join(","));
+  check(
+    "只多了 pi.subagents 这一支",
+    Object.keys(after).sort().join(",") === "pi,providers,sessions",
+    Object.keys(after).join(","),
+  );
 
   // #375：已知问题的一键绕法。应用 → 磁盘上只多 compress.neverPreserveRecentTools = []；撤销 → 回到原样。
   const apply = page.locator('#subagents-acp [data-action="thinking-fix-apply"]');
@@ -154,8 +160,15 @@ try {
   await apply.click();
   await page.waitForSelector('#subagents-acp [data-action="thinking-fix-undo"]', { timeout: 20000 });
   const fixed = JSON.parse(fs.readFileSync(CFG, "utf8"));
-  check("绕法：磁盘上 compress.neverPreserveRecentTools 是 []", JSON.stringify(fixed.compress) === '{"neverPreserveRecentTools":[]}', JSON.stringify(fixed.compress));
-  check("绕法：providers / pi.subagents 原样", fixed?.providers?.openrouter?.apiKey === "sk-keep-me" && fixed?.pi?.subagents?.enabled === false);
+  check(
+    "绕法：磁盘上 compress.neverPreserveRecentTools 是 []",
+    JSON.stringify(fixed.compress) === '{"neverPreserveRecentTools":[]}',
+    JSON.stringify(fixed.compress),
+  );
+  check(
+    "绕法：providers / pi.subagents 原样",
+    fixed?.providers?.openrouter?.apiKey === "sk-keep-me" && fixed?.pi?.subagents?.enabled === false,
+  );
   check("绕法：页面显示已应用", /现在：已应用/.test(await page.locator("#subagents-acp").innerText()));
   await page.locator('#subagents-acp [data-action="thinking-fix-undo"]').click();
   await page.waitForSelector('#subagents-acp [data-action="thinking-fix-apply"]', { timeout: 20000 });
@@ -166,11 +179,9 @@ try {
   const broken = "{ this is not json";
   fs.writeFileSync(CFG, broken, "utf8");
   await page.locator("#subagents-acp .settings-foot .btn.ghost").click();
-  await page.waitForFunction(
-    () => /读不了/.test(document.querySelector("#subagents-acp")?.textContent ?? ""),
-    null,
-    { timeout: 20000 },
-  );
+  await page.waitForFunction(() => /读不了/.test(document.querySelector("#subagents-acp")?.textContent ?? ""), null, {
+    timeout: 20000,
+  });
   const badText = (await page.locator("#subagents-acp").innerText()).trim();
   check("坏 JSON 显示错误", /读不了/.test(badText));
   check("坏 JSON 显示路径", badText.includes(CFG));
@@ -205,7 +216,11 @@ try {
   const oddAfter = JSON.parse(fs.readFileSync(CFG, "utf8"));
   check("陌生档位：别的字段照常写盘", oddAfter?.pi?.subagents?.maxDepth === 2, JSON.stringify(oddAfter.pi.subagents));
   check("陌生档位：thinkingLevel 原样留着 turbo", oddAfter?.pi?.subagents?.thinkingLevel === "turbo");
-  check("陌生档位：没凭空多出键", Object.keys(oddAfter.pi.subagents).sort().join(",") === "enabled,maxDepth,thinkingLevel", Object.keys(oddAfter.pi.subagents).join(","));
+  check(
+    "陌生档位：没凭空多出键",
+    Object.keys(oddAfter.pi.subagents).sort().join(",") === "enabled,maxDepth,thinkingLevel",
+    Object.keys(oddAfter.pi.subagents).join(","),
+  );
 
   await page.screenshot({ path: path.join(ROOT, "acp-delegate.png") });
 } finally {

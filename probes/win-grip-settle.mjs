@@ -1,5 +1,5 @@
 /**
- * 抓手贴角守卫（D498）：**入场动画演完之后，抓手必须还在面板右下角**。
+ * 抓手贴角守卫（D502）：**入场动画演完之后，抓手必须还在面板右下角**。
  *
  * 为什么要有这条：`attachWindowGeom` 用「18 帧」去追 `.sheet` 的入场动画
  * （`mac-window-in`：`translate: 0 -26px` + `scale: .94`）。**帧数不是时间**：60Hz 上 18 帧
@@ -72,7 +72,12 @@ const child = spawn(process.execPath, [BRIDGE], {
       PI_AGENT_DIR: AGENT,
       PI_WEB_ROOT: DIST,
       PI_WEB_NO_EXT: "1",
-    }).filter(([k]) => !/^PI_(HOST|SESSION|WEB_LOOPBACK|WEB_SETTINGS_FILE|WEB_ALLOW_FILE|WEB_WORKFLOW_FILE|BUILD_ID|PEER_PORT)/.test(k)),
+    }).filter(
+      ([k]) =>
+        !/^PI_(HOST|SESSION|WEB_LOOPBACK|WEB_SETTINGS_FILE|WEB_ALLOW_FILE|WEB_WORKFLOW_FILE|BUILD_ID|PEER_PORT)/.test(
+          k,
+        ),
+    ),
   ),
 });
 const stop = () => {
@@ -145,20 +150,30 @@ async function openNotes(page, scale, delayMs) {
   await page.click('[data-act="notes"]');
   await page.waitForSelector(".notes-sheet", { timeout: 5000 });
   const timing = await page.evaluate(() => {
-    const a = document.querySelector(".notes-sheet")?.getAnimations().find((x) => x.animationName === "mac-window-in");
+    const a = document
+      .querySelector(".notes-sheet")
+      ?.getAnimations()
+      .find((x) => x.animationName === "mac-window-in");
     const t = a?.effect?.getTiming();
     return t ? { delay: t.delay, duration: t.duration } : null;
   });
   // 等入场动画真的演完（含延迟那段），再静置几帧：修好之后是 animationend 那一刻摆正。
   await until(
-    () => page.evaluate(() => (document.querySelector(".notes-sheet")?.getAnimations() ?? []).every((a) => a.playState !== "running")),
+    () =>
+      page.evaluate(() =>
+        (document.querySelector(".notes-sheet")?.getAnimations() ?? []).every((a) => a.playState !== "running"),
+      ),
     20000,
     "入场动画结束",
   );
   await sleep(400);
   const probe = await page.evaluate(() => {
     cancelAnimationFrame(window.__probe.raf);
-    return { writes: window.__probe.writes, lastWrite: +window.__probe.lastWrite.toFixed(0), animStart: +window.__probe.animStart.toFixed(0) };
+    return {
+      writes: window.__probe.writes,
+      lastWrite: +window.__probe.lastWrite.toFixed(0),
+      animStart: +window.__probe.animStart.toFixed(0),
+    };
   });
   return { timing, probe };
 }
@@ -171,13 +186,17 @@ async function closeNotes(page) {
 let browser;
 try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 20000, "healthz");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    20000,
+    "healthz",
+  );
   const passphrase = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
 
   browser = await chromium.launch();
@@ -214,7 +233,11 @@ try {
         : "量不到 .notes-back / .notes-sheet / .win-grip",
     );
     // 延迟没生效就说明这条根本没测到东西，别让它悄悄绿着。
-    check(`字号 ${scale}：延迟确实加上了（≥${DELAY_MS * 0.9}ms）`, !!timing && timing.delay >= DELAY_MS * 0.9, timing ? `delay=${timing.delay} duration=${timing.duration}` : "量不到入场动画");
+    check(
+      `字号 ${scale}：延迟确实加上了（≥${DELAY_MS * 0.9}ms）`,
+      !!timing && timing.delay >= DELAY_MS * 0.9,
+      timing ? `delay=${timing.delay} duration=${timing.duration}` : "量不到入场动画",
+    );
     await page.screenshot({ path: path.join(OUT, `grip-delayed-${scale}.png`) });
 
     // ---- 2. 默认时长（460ms、无延迟）：不能为了修上面那条把正常路径弄坏
@@ -224,10 +247,20 @@ try {
     check(
       `字号 ${scale}：默认入场结束后抓手贴角`,
       !!s2 && near(s2.delta.right) && near(s2.delta.bottom),
-      s2 ? `delta=${JSON.stringify(s2.delta)} 抓手=右${s2.grip.r}/下${s2.grip.b} 面板=右${s2.sheet.r}/下${s2.sheet.b}` : "量不到抓手",
+      s2
+        ? `delta=${JSON.stringify(s2.delta)} 抓手=右${s2.grip.r}/下${s2.grip.b} 面板=右${s2.sheet.r}/下${s2.sheet.b}`
+        : "量不到抓手",
     );
-    check(`字号 ${scale}：默认入场没被延迟污染`, !!plain && plain.delay === 0, plain ? `delay=${plain.delay}` : "量不到入场动画");
-    check(`字号 ${scale}：抓手还是 18px 见方`, !!s2 && Math.abs(s2.size - 18) <= 0.6, s2 ? `${s2.size}px` : "量不到抓手");
+    check(
+      `字号 ${scale}：默认入场没被延迟污染`,
+      !!plain && plain.delay === 0,
+      plain ? `delay=${plain.delay}` : "量不到入场动画",
+    );
+    check(
+      `字号 ${scale}：抓手还是 18px 见方`,
+      !!s2 && Math.abs(s2.size - 18) <= 0.6,
+      s2 ? `${s2.size}px` : "量不到抓手",
+    );
     check(`字号 ${scale}：页面没报错`, errors.length === 0, errors.join(" | "));
     await ctx.close();
   }
@@ -237,7 +270,9 @@ try {
 } finally {
   try {
     await browser?.close();
-  } catch {}
+  } catch {
+    /* 已经关了 */
+  }
   stop();
 }
 

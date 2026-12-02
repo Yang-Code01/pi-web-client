@@ -63,7 +63,11 @@ log("ws open");
 
 // 1. create a live session
 ws.send(JSON.stringify({ type: "create", cwd: CWD, name: "e2e 测试会话" }));
-const created = await waitFor((m) => m.type === "session" || (m.type === "session.state" && m.session?.name === "e2e 测试会话"), 60000, "session");
+const created = await waitFor(
+  (m) => m.type === "session" || (m.type === "session.state" && m.session?.name === "e2e 测试会话"),
+  60000,
+  "session",
+);
 const sessionId = created.session?.id ?? created.sessionId ?? created.session?.id;
 log("session:", sessionId);
 
@@ -72,18 +76,29 @@ const mark = seen.length;
 ws.send(JSON.stringify({ type: "prompt", sessionId, text: "只回复两个字：你好" }));
 await waitFor((m) => m.type === "pi.status" && m.sessionId === sessionId && m.running === false, 180000, "turn end");
 const slice = seen.slice(mark);
-const text = slice.filter((m) => m.type === "delta" && m.field === "text").map((m) => m.text).join("");
+const text = slice
+  .filter((m) => m.type === "delta" && m.field === "text")
+  .map((m) => m.text)
+  .join("");
 log(`prompt#1 → deltas=${slice.filter((m) => m.type === "delta").length} reply="${text.slice(0, 40)}"`);
 
 // 3. approval path: a destructive bash command must go through the gate extension
-ws.send(JSON.stringify({ type: "prompt", sessionId, text: `用 bash 工具执行：rm -rf ${REPO}/.scratch/e2e-nonexistent` }));
+ws.send(
+  JSON.stringify({ type: "prompt", sessionId, text: `用 bash 工具执行：rm -rf ${REPO}/.scratch/e2e-nonexistent` }),
+);
 const approval = await waitFor((m) => m.type === "approval.add" && m.sessionId === sessionId, 120000, "approval.add");
 log("approval.add:", approval.approval?.title, "|", approval.approval?.message);
 ws.send(JSON.stringify({ type: "approve", sessionId, approvalId: approval.approval.id, decision: "reject" }));
-const removed = await waitFor((m) => m.type === "approval.remove" && m.id === approval.approval.id, 20000, "approval.remove");
+const removed = await waitFor(
+  (m) => m.type === "approval.remove" && m.id === approval.approval.id,
+  20000,
+  "approval.remove",
+);
 log("approval.remove:", removed.decision);
 const toolEnd = await waitFor((m) => m.type === "tool" && m.phase === "end", 120000, "tool end");
-log(`tool end: name=${toolEnd.toolCallId} isError=${toolEnd.isError} result="${String(toolEnd.result ?? "").slice(0, 80)}"`);
+log(
+  `tool end: name=${toolEnd.toolCallId} isError=${toolEnd.isError} result="${String(toolEnd.result ?? "").slice(0, 80)}"`,
+);
 await waitFor((m) => m.type === "pi.status" && m.sessionId === sessionId && m.running === false, 180000, "turn end");
 log("prompt#2 settled");
 

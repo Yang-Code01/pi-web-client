@@ -77,7 +77,10 @@ export interface GitRefs {
   head: string;
   /** 自动对照：origin/HEAD → origin/main → 第一条远程分支。 */
   defaultBase: string;
-  groups: { name: string; refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[] }[];
+  groups: {
+    name: string;
+    refs: { name: string; at: number; current: boolean; upstream?: string; ahead?: number; behind?: number }[];
+  }[];
 }
 
 export interface GitDiff {
@@ -176,7 +179,11 @@ function count(value: unknown, fallback: number): number {
   return Number.isFinite(n) && n >= 0 && n <= 10000 ? Math.floor(n) : fallback;
 }
 
-async function exec(dir: string, args: string[], opts: { timeout?: number; env?: NodeJS.ProcessEnv; binary?: boolean } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+async function exec(
+  dir: string,
+  args: string[],
+  opts: { timeout?: number; env?: NodeJS.ProcessEnv; binary?: boolean } = {},
+): Promise<{ code: number; stdout: string; stderr: string }> {
   const argv = ["-C", dir, "-c", "core.fsmonitor=false", "-c", "credential.interactive=never", ...args];
   try {
     const { stdout, stderr } = await runGitRaw("git", argv, {
@@ -193,19 +200,26 @@ async function exec(dir: string, args: string[], opts: { timeout?: number; env?:
     const stdout = e.stdout ? String(e.stdout) : "";
     // git 失败时 stderr 才是给用户看的；execFile 的 message 第一行是整条命令，
     // 只在 git 什么都没打印时兜底，并把 `Command failed: …\n` 那一行去掉。
-    const raw = e.stderr ? String(e.stderr) : e.message ?? "git 执行失败";
+    const raw = e.stderr ? String(e.stderr) : (e.message ?? "git 执行失败");
     const stderr = raw.replace(/^Command failed:.*\r?\n/, "");
     return { code, stdout, stderr };
   }
 }
 
 /** 一次读，失败也带 stderr（与上面的只读 `git()` 不同）。 */
-async function read(dir: string, args: string[], timeout = 8000): Promise<{ code: number; stdout: string; stderr: string }> {
+async function read(
+  dir: string,
+  args: string[],
+  timeout = 8000,
+): Promise<{ code: number; stdout: string; stderr: string }> {
   return exec(dir, args, { timeout, env: { ...GIT_ENV } });
 }
 
 function split(out: string): string[] {
-  return out.split("\n").map((l) => l.trim()).filter(Boolean);
+  return out
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 function classify(p: string): GitDiffFile["kind"] {
@@ -213,12 +227,18 @@ function classify(p: string): GitDiffFile["kind"] {
   if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"].includes(ext)) return "image";
   if (ext === ".pdf") return "pdf";
   if ([".xlsx", ".xls", ".csv", ".tsv", ".ods"].includes(ext)) return "sheet";
-  if ([".zip", ".7z", ".gz", ".bin", ".exe", ".dll", ".woff", ".woff2", ".ttf", ".mp4", ".mp3", ".wasm"].includes(ext)) return "binary";
+  if ([".zip", ".7z", ".gz", ".bin", ".exe", ".dll", ".woff", ".woff2", ".ttf", ".mp4", ".mp3", ".wasm"].includes(ext))
+    return "binary";
   return "text";
 }
 
 /** `status --porcelain=v1 -z` 的 rename 行是 `R  new\0old\0`，其余是 `XY path\0`。 */
-function parseStatus(out: string): { staged: GitFile[]; unstaged: GitFile[]; untracked: GitFile[]; conflicts: string[] } {
+function parseStatus(out: string): {
+  staged: GitFile[];
+  unstaged: GitFile[];
+  untracked: GitFile[];
+  conflicts: string[];
+} {
   const fields = out.split("\0");
   const staged: GitFile[] = [];
   const unstaged: GitFile[] = [];
@@ -277,7 +297,8 @@ function pendingFrom(dir: string): GitPending | null {
 /** 一个仓库的完整状态，所有读操作都从这里出，不给网页暴露 git 命令。 */
 export async function gitState(dir: string): Promise<GitState> {
   const top = await read(dir, ["rev-parse", "--show-toplevel"]);
-  if (top.code !== 0 || !top.stdout.trim()) throw Object.assign(new Error("这个目录不在 git 仓库里"), { code: "not_repo" });
+  if (top.code !== 0 || !top.stdout.trim())
+    throw Object.assign(new Error("这个目录不在 git 仓库里"), { code: "not_repo" });
   const repo = path.resolve(dir, top.stdout.trim()).replace(/\\/g, "/");
   const [abbrev, shortHead, status, upstream] = await Promise.all([
     read(repo, ["rev-parse", "--abbrev-ref", "HEAD"]),
@@ -322,7 +343,13 @@ export async function gitRefs(dir: string): Promise<GitRefs> {
   const state = await gitState(dir);
   // `%(refname:short)` 会把本地 `feat/x` 也变成带斜杠的名字，靠 `includes("/")` 分本地/远程
   // 会把本地主题分支误判成远程。用完整 refname 前缀分组，再截成短名。
-  const rows = await read(dir, ["for-each-ref", "--format=%(refname)%09%(committerdate:unix)%09%(upstream:short)%09%(upstream:track)", "--sort=-committerdate", "refs/heads", "refs/remotes"]);
+  const rows = await read(dir, [
+    "for-each-ref",
+    "--format=%(refname)%09%(committerdate:unix)%09%(upstream:short)%09%(upstream:track)",
+    "--sort=-committerdate",
+    "refs/heads",
+    "refs/remotes",
+  ]);
   const groups: GitRefs["groups"] = [
     { name: "本地", refs: [] },
     { name: "远程", refs: [] },
@@ -345,9 +372,10 @@ export async function gitRefs(dir: string): Promise<GitRefs> {
   }
   const sym = await read(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   const remote = groups[1].refs.map((r) => r.name);
-  const defaultBase = sym.code === 0 && sym.stdout.trim()
-    ? sym.stdout.trim()
-    : remote.find((r) => r === "origin/main") ?? remote[0] ?? state.head;
+  const defaultBase =
+    sym.code === 0 && sym.stdout.trim()
+      ? sym.stdout.trim()
+      : (remote.find((r) => r === "origin/main") ?? remote[0] ?? state.head);
   return { repo: state.repo, head: state.head, defaultBase, groups };
 }
 
@@ -359,10 +387,21 @@ function truncate(text: string): { text: string; truncated: boolean } {
 }
 
 /** 用 `git show ref:path` 读一侧内容（不 checkout，不碰工作区）。 */
-async function blob(dir: string, ref: string, p: string, binary = false): Promise<{ code: number; data: string | Buffer }> {
+async function blob(
+  dir: string,
+  ref: string,
+  p: string,
+  binary = false,
+): Promise<{ code: number; data: string | Buffer }> {
   const argv = ["-C", dir, "-c", "core.fsmonitor=false", "show", `${ref}:${p}`];
   try {
-    const { stdout } = await runGitRaw("git", argv, { timeout: 8000, env: GIT_ENV, windowsHide: true, encoding: binary ? "buffer" : "utf8", maxBuffer: 8 * 1024 * 1024 });
+    const { stdout } = await runGitRaw("git", argv, {
+      timeout: 8000,
+      env: GIT_ENV,
+      windowsHide: true,
+      encoding: binary ? "buffer" : "utf8",
+      maxBuffer: 8 * 1024 * 1024,
+    });
     return { code: 0, data: binary ? Buffer.from(stdout) : String(stdout) };
   } catch {
     return { code: 1, data: binary ? Buffer.alloc(0) : "" };
@@ -372,7 +411,12 @@ async function blob(dir: string, ref: string, p: string, binary = false): Promis
 /** 差异的右侧可以是**工作区**而不是某个提交（#651：评审的「工作区改动」模式要看得见它）。 */
 const WORKTREE_SIDE = "\u0000worktree";
 
-async function sideBlob(dir: string, ref: string, p: string, binary = false): Promise<{ code: number; data: string | Buffer }> {
+async function sideBlob(
+  dir: string,
+  ref: string,
+  p: string,
+  binary = false,
+): Promise<{ code: number; data: string | Buffer }> {
   if (ref !== WORKTREE_SIDE) return blob(dir, ref, p, binary);
   try {
     const raw = fs.readFileSync(path.join(dir, p));
@@ -477,7 +521,13 @@ function numstatRows(out: string): NumstatRow[] {
       p = fields[++i] ?? "";
     }
     if (!p) continue;
-    rows.push({ path: p, ...(old ? { old } : {}), additions: Number(add) || 0, deletions: Number(del) || 0, binary: add === "-" || del === "-" });
+    rows.push({
+      path: p,
+      ...(old ? { old } : {}),
+      additions: Number(add) || 0,
+      deletions: Number(del) || 0,
+      binary: add === "-" || del === "-",
+    });
   }
   return rows;
 }
@@ -510,20 +560,32 @@ async function diffOneFile(
     const toUrl = (x: { code: number; data: string | Buffer }): string | null => {
       if (x.code !== 0 || !Buffer.isBuffer(x.data)) return null;
       if (x.data.length > 2 * 1024 * 1024) return null;
-      const mime = p.endsWith(".png") ? "image/png" : p.endsWith(".webp") ? "image/webp" : p.endsWith(".gif") ? "image/gif" : p.endsWith(".bmp") ? "image/bmp" : "image/jpeg";
+      const mime = p.endsWith(".png")
+        ? "image/png"
+        : p.endsWith(".webp")
+          ? "image/webp"
+          : p.endsWith(".gif")
+            ? "image/gif"
+            : p.endsWith(".bmp")
+              ? "image/bmp"
+              : "image/jpeg";
       return `data:${mime};base64,${x.data.toString("base64")}`;
     };
     file.images = { base: toUrl(lb), target: toUrl(rb) };
     file.size = Math.max(Buffer.isBuffer(lb.data) ? lb.data.length : 0, Buffer.isBuffer(rb.data) ? rb.data.length : 0);
     if (!file.images.base && !file.images.target) file.note = "图片太大或读不到，显示占位";
   } else if (kind !== "text" || meta.binary) {
-    file.note = kind === "pdf" ? "PDF 用本机预览对比" : kind === "sheet" ? "表格用本机预览对比" : "二进制文件不显示内容";
+    file.note =
+      kind === "pdf" ? "PDF 用本机预览对比" : kind === "sheet" ? "表格用本机预览对比" : "二进制文件不显示内容";
   } else {
     const [lb, rb] = await Promise.all([sideBlob(dir, left, file.old ?? p), sideBlob(dir, right, p)]);
     const lt = truncate(String(lb.data));
     const rt = truncate(String(rb.data));
     file.lines = sideBySide(lt.text, rt.text);
-    file.truncated = lt.truncated || rt.truncated || Math.max(lt.text.split("\n").length, rt.text.split("\n").length) > TEXT_LIMIT.lines;
+    file.truncated =
+      lt.truncated ||
+      rt.truncated ||
+      Math.max(lt.text.split("\n").length, rt.text.split("\n").length) > TEXT_LIMIT.lines;
     file.size = Math.max(Buffer.byteLength(String(lb.data)), Buffer.byteLength(String(rb.data)));
     if (file.truncated) file.note = `只显示前 ${TEXT_LIMIT.lines} 行 / ${Math.round(TEXT_LIMIT.bytes / 1024)} KB`;
   }
@@ -531,7 +593,13 @@ async function diffOneFile(
 }
 
 /** 默认「当前分支 vs 对照」；`commit` 给了就切「该提交 vs 父提交」。 */
-export async function gitDiff(dir: string, base: string, target = "HEAD", commit = "", worktree = false): Promise<GitDiff> {
+export async function gitDiff(
+  dir: string,
+  base: string,
+  target = "HEAD",
+  commit = "",
+  worktree = false,
+): Promise<GitDiff> {
   const state = await gitState(dir);
   if (worktree) return worktreeDiff(dir, state.repo);
   // 对照检索器允许直接输入 `HEAD~3` / `HEAD^` / `HEAD@{1}` 这类 ref；`ref()` 会拒绝 `~^:`，
@@ -543,7 +611,7 @@ export async function gitDiff(dir: string, base: string, target = "HEAD", commit
   }
   // 根提交没有父：拿空树当左侧，否则 `git diff HEAD^ HEAD` 直接失败。
   const parent = await read(dir, ["rev-parse", "--verify", "--quiet", `${t}^`]);
-  const left = commit ? (parent.stdout.trim() || EMPTY_TREE) : b;
+  const left = commit ? parent.stdout.trim() || EMPTY_TREE : b;
   const right = t;
   const out = await read(dir, ["diff", "--numstat", "-z", "--find-renames", left, right], 12_000);
   const files: GitDiffFile[] = [];
@@ -569,7 +637,12 @@ async function worktreeDiff(dir: string, repo: string): Promise<GitDiff> {
   }
   const others = await read(dir, ["ls-files", "--others", "--exclude-standard", "-z"]);
   for (const p of others.stdout.split("\0").filter(Boolean)) {
-    const file = await diffOneFile(dir, EMPTY_TREE, WORKTREE_SIDE, p, undefined, { status: "A", additions: 0, deletions: 0, binary: false });
+    const file = await diffOneFile(dir, EMPTY_TREE, WORKTREE_SIDE, p, undefined, {
+      status: "A",
+      additions: 0,
+      deletions: 0,
+      binary: false,
+    });
     file.additions = file.lines.filter((l) => l.tag === "add" && l.right).length;
     files.push(file);
   }
@@ -597,7 +670,15 @@ export interface GitCommitDetail {
   onHead: boolean;
   /** 有没有被任何 remote-tracking ref 包含 —— 「已推送」标签。 */
   pushed: boolean;
-  files: { path: string; old?: string; status: string; kind: GitDiffFile["kind"]; additions: number; deletions: number; binary: boolean }[];
+  files: {
+    path: string;
+    old?: string;
+    status: string;
+    kind: GitDiffFile["kind"];
+    additions: number;
+    deletions: number;
+    binary: boolean;
+  }[];
   /** 文件太多，只给了前 FILE_LIMIT 条。 */
   more: boolean;
   total: number;
@@ -610,7 +691,8 @@ const BODY_LIMIT = { lines: 400, chars: 20_000 };
 function clipBody(text: string): { body: string; bodyTruncated: boolean } {
   const body = text.replace(/\s+$/, "").replace(/^\n+/, "");
   const lines = body.split("\n");
-  if (lines.length > BODY_LIMIT.lines) return { body: lines.slice(0, BODY_LIMIT.lines).join("\n"), bodyTruncated: true };
+  if (lines.length > BODY_LIMIT.lines)
+    return { body: lines.slice(0, BODY_LIMIT.lines).join("\n"), bodyTruncated: true };
   if (body.length > BODY_LIMIT.chars) return { body: body.slice(0, BODY_LIMIT.chars), bodyTruncated: true };
   return { body, bodyTruncated: false };
 }
@@ -906,7 +988,12 @@ function errorCode(log: string): string {
   // 冲突误判成 op_failed，前端就不会进「只放行中止 / 继续 / handoff」的冲突态。stdout + stderr 一起看。
   // 注意别用宽泛的 `/credential/`：execFile 附带的 `Command failed: git -c credential.interactive=never …`
   // 会把「没有暂存的改动」这种普通失败误判成鉴权失败。只认 git 自己打印的失败句。
-  if (/could not read Username|Authentication failed|Permission denied \(publickey\)|fatal: could not read|terminal prompts disabled/i.test(log)) return "auth";
+  if (
+    /could not read Username|Authentication failed|Permission denied \(publickey\)|fatal: could not read|terminal prompts disabled/i.test(
+      log,
+    )
+  )
+    return "auth";
   if (/user\.name|user\.email|Please tell me who you are|unable to auto-detect email/i.test(log)) return "identity";
   if (/CONFLICT|Merge conflict|unmerged|needs merge/i.test(log)) return "conflict";
   if (/local changes|would be overwritten|Your local changes|untracked working tree files/i.test(log)) return "dirty";
@@ -915,8 +1002,20 @@ function errorCode(log: string): string {
 
 function blankState(dir: string): GitState {
   return {
-    repo: dir, head: "", branch: "", detached: false, empty: true, dirty: 0,
-    upstream: "", ahead: 0, behind: 0, staged: [], unstaged: [], untracked: [], conflicts: [], pending: null,
+    repo: dir,
+    head: "",
+    branch: "",
+    detached: false,
+    empty: true,
+    dirty: 0,
+    upstream: "",
+    ahead: 0,
+    behind: 0,
+    staged: [],
+    unstaged: [],
+    untracked: [],
+    conflicts: [],
+    pending: null,
   };
 }
 
@@ -931,15 +1030,31 @@ export async function executeGitOp(dir: string, id: string, params: GitOpParams 
       // 不是仓库也要给失败卡画出 argv / stderr / state；抛给路由只会得到半份 {ok:false,error}。
       const message = String((err as Error).message ?? err);
       return {
-        ok: false, exitCode: 1, argv: argvTail, stdout: "", stderr: message,
-        state: blankState(dir), conflicts: [], pending: null, refresh: false, code: "not_repo",
+        ok: false,
+        exitCode: 1,
+        argv: argvTail,
+        stdout: "",
+        stderr: message,
+        state: blankState(dir),
+        conflicts: [],
+        pending: null,
+        refresh: false,
+        code: "not_repo",
       } satisfies GitExecResult;
     }
     const builder = OP_BUILDERS[id];
     if (!builder) {
       return {
-        ok: false, exitCode: 1, argv: argvTail, stdout: "", stderr: `未知操作 id：${id}`,
-        state: before, conflicts: [], pending: before.pending, refresh: false, code: "unknown_op",
+        ok: false,
+        exitCode: 1,
+        argv: argvTail,
+        stdout: "",
+        stderr: `未知操作 id：${id}`,
+        state: before,
+        conflicts: [],
+        pending: before.pending,
+        refresh: false,
+        code: "unknown_op",
       } satisfies GitExecResult;
     }
     let args: string[];
@@ -948,11 +1063,21 @@ export async function executeGitOp(dir: string, id: string, params: GitOpParams 
     } catch (err) {
       const e = err as { message?: string; code?: string };
       return {
-        ok: false, exitCode: 1, argv: argvTail, stdout: "", stderr: e.message ?? "参数不合法",
-        state: before, conflicts: [], pending: before.pending, refresh: false, code: e.code ?? "invalid_params",
+        ok: false,
+        exitCode: 1,
+        argv: argvTail,
+        stdout: "",
+        stderr: e.message ?? "参数不合法",
+        state: before,
+        conflicts: [],
+        pending: before.pending,
+        refresh: false,
+        code: e.code ?? "invalid_params",
       } satisfies GitExecResult;
     }
-    const out = await exec(dir, args, { timeout: id === "fetch" || id === "push" || id === "push_force" || id === "pull" ? 60_000 : 20_000 });
+    const out = await exec(dir, args, {
+      timeout: id === "fetch" || id === "push" || id === "push_force" || id === "pull" ? 60_000 : 20_000,
+    });
     const after = await gitState(dir).catch(() => before);
     invalidateGitCache(dir);
     const pending = after.pending;
@@ -989,8 +1114,20 @@ function _preview(id: string, params: GitOpParams = {}, state?: Partial<GitState
   const builder = OP_BUILDERS[id];
   if (!builder) return null;
   const fake: GitState = {
-    repo: "", head: "HEAD", branch: "HEAD", detached: false, empty: false, dirty: 0,
-    upstream: "", ahead: 0, behind: 0, staged: [], unstaged: [], untracked: [], conflicts: [], pending: null,
+    repo: "",
+    head: "HEAD",
+    branch: "HEAD",
+    detached: false,
+    empty: false,
+    dirty: 0,
+    upstream: "",
+    ahead: 0,
+    behind: 0,
+    staged: [],
+    unstaged: [],
+    untracked: [],
+    conflicts: [],
+    pending: null,
     ...state,
   };
   const out = builder(params, fake);

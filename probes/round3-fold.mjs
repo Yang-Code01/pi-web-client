@@ -50,18 +50,54 @@ const id = "zz-fold-0";
 const dir = path.join(SESSIONS, `--${id}--`);
 fs.mkdirSync(dir, { recursive: true });
 const at = new Date(Date.now() - 600_000).toISOString();
-const longText = Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 行：这是一段很长的提问，用来测试折叠是否真的只在内容过长时出现。`).join("\n");
-const mediumText = Array.from({ length: 6 }, () => "中等长度的提问，在宽窗口里应该看不到折叠按钮，把聊天列拖窄之后才出现。").join("\n");
+const longText = Array.from(
+  { length: 40 },
+  (_, i) => `第 ${i + 1} 行：这是一段很长的提问，用来测试折叠是否真的只在内容过长时出现。`,
+).join("\n");
+const mediumText = Array.from(
+  { length: 6 },
+  () => "中等长度的提问，在宽窗口里应该看不到折叠按钮，把聊天列拖窄之后才出现。",
+).join("\n");
 const shortText = "短问题：这个不该出现折叠按钮。";
-const longAnswer = Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行：助手的长回答，用来确认右上角那个折叠按钮也换成了统一的形状。`).join("\n");
-const longPrompt = Array.from({ length: 12 }, (_, i) => `问题 ${i + 1}：这是一条很长的问卷题干，需要确认它在转录里会被折叠。`).join("\n");
+const longAnswer = Array.from(
+  { length: 30 },
+  (_, i) => `第 ${i + 1} 行：助手的长回答，用来确认右上角那个折叠按钮也换成了统一的形状。`,
+).join("\n");
+const longPrompt = Array.from(
+  { length: 12 },
+  (_, i) => `问题 ${i + 1}：这是一条很长的问卷题干，需要确认它在转录里会被折叠。`,
+).join("\n");
 
 const rows = [
   { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: longText }] } },
-  { type: "message", id: "m2", parentId: "m1", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: longAnswer }] } },
-  { type: "message", id: "m3", parentId: "m2", timestamp: at, message: { role: "user", content: [{ type: "text", text: mediumText }] } },
-  { type: "message", id: "m4", parentId: "m3", timestamp: at, message: { role: "user", content: [{ type: "text", text: shortText }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: longText }] },
+  },
+  {
+    type: "message",
+    id: "m2",
+    parentId: "m1",
+    timestamp: at,
+    message: { role: "assistant", content: [{ type: "text", text: longAnswer }] },
+  },
+  {
+    type: "message",
+    id: "m3",
+    parentId: "m2",
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: mediumText }] },
+  },
+  {
+    type: "message",
+    id: "m4",
+    parentId: "m3",
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: shortText }] },
+  },
   {
     type: "message",
     id: "m5",
@@ -69,7 +105,14 @@ const rows = [
     timestamp: at,
     message: {
       role: "assistant",
-      content: [{ type: "toolCall", id: "t1", name: "questionnaire", arguments: { questions: [{ id: "q1", label: "Q1", prompt: longPrompt, options: [] }] } }],
+      content: [
+        {
+          type: "toolCall",
+          id: "t1",
+          name: "questionnaire",
+          arguments: { questions: [{ id: "q1", label: "Q1", prompt: longPrompt, options: [] }] },
+        },
+      ],
     },
   },
   {
@@ -81,7 +124,16 @@ const rows = [
       role: "assistant",
       content: [
         { type: "text", text: "D236：现在的工具名是 ask_user_question，不是 questionnaire。" },
-        { type: "toolCall", id: "t2", name: "ask_user_question", arguments: { questions: [{ header: "配置", question: "日志级别调成哪个？", options: [{ label: "左边" }, { label: "右边" }] }] } },
+        {
+          type: "toolCall",
+          id: "t2",
+          name: "ask_user_question",
+          arguments: {
+            questions: [
+              { header: "配置", question: "日志级别调成哪个？", options: [{ label: "左边" }, { label: "右边" }] },
+            ],
+          },
+        },
       ],
     },
   },
@@ -95,7 +147,12 @@ const rows = [
       toolCallId: "t2",
       toolName: "ask_user_question",
       isError: false,
-      content: [{ type: "text", text: 'User has answered your questions: "日志级别调成哪个？"="右边". You can now continue with the user\'s answers in mind.' }],
+      content: [
+        {
+          type: "text",
+          text: 'User has answered your questions: "日志级别调成哪个？"="右边". You can now continue with the user\'s answers in mind.',
+        },
+      ],
     },
   },
   { type: "session_info", id: "n1", parentId: "m7", timestamp: at, name: "折叠" },
@@ -162,7 +219,7 @@ try {
   await longbox.scrollIntoViewIfNeeded();
   const box = await longbox.locator(".fold-body").evaluate((el) => ({
     clip: Math.round(el.getBoundingClientRect().height),
-    content: Math.round((el.firstElementChild?.scrollHeight ?? 0)),
+    content: Math.round(el.firstElementChild?.scrollHeight ?? 0),
   }));
   assert(box.clip > 200 && box.clip < 260, `the folded block is clipped to ~240px (got ${JSON.stringify(box)})`);
   assert(box.content > box.clip + 40, `there is more content behind the fold (got ${JSON.stringify(box)})`);
@@ -172,16 +229,32 @@ try {
   log("long message folds and unfolds:", JSON.stringify(box));
 
   // ---------------------------------------------------------------- the ask card uses it too
-  log("cards:", await page.locator(".tool").count(), "qa:", await page.locator(".qa-card").count(), "qa-foldable:", await page.locator(".qa-card .foldable").count());
+  log(
+    "cards:",
+    await page.locator(".tool").count(),
+    "qa:",
+    await page.locator(".qa-card").count(),
+    "qa-foldable:",
+    await page.locator(".qa-card .foldable").count(),
+  );
   const qa = page.locator(".qa-card .foldable").first();
   assert((await qa.getAttribute("class"))?.includes("has-fold"), "the long question card has a fold control");
   log("ask card folds");
 
   // D236: 两个工具名都得成卡（旧名字在历史会话里，新名字是现在的）。这里以前只种了
   // `questionnaire`，所以 `ask_user_question` 退回折叠行一直没人发现。
-  assert((await page.locator(".qa-card").count()) === 2, `both ask tool names render a Q&A card (got ${await page.locator(".qa-card").count()})`);
-  assert((await page.locator(".qa-card", { hasText: "日志级别调成哪个？" }).count()) === 1, "the ask_user_question card shows its prompt");
-  assert((await page.locator(".qa-card .qa-a", { hasText: "右边" }).count()) >= 1, "the ask_user_question card shows the chosen answer");
+  assert(
+    (await page.locator(".qa-card").count()) === 2,
+    `both ask tool names render a Q&A card (got ${await page.locator(".qa-card").count()})`,
+  );
+  assert(
+    (await page.locator(".qa-card", { hasText: "日志级别调成哪个？" }).count()) === 1,
+    "the ask_user_question card shows its prompt",
+  );
+  assert(
+    (await page.locator(".qa-card .qa-a", { hasText: "右边" }).count()) >= 1,
+    "the ask_user_question card shows the chosen answer",
+  );
   assert((await page.locator("details.ops").count()) === 0, "neither ask call is folded into the ops module");
   log("both ask names render a card with their answers");
 
@@ -196,7 +269,11 @@ try {
   await page.mouse.up();
   const sessionsW = await page.evaluate(() => localStorage.getItem("pi.sessionsW"));
   assert(Number(sessionsW) > 460, `the left pane got wider (pi.sessionsW=${sessionsW})`);
-  await until(async () => (await mediumbox.getAttribute("class"))?.includes("has-fold"), 5000, "medium becomes foldable when narrow");
+  await until(
+    async () => (await mediumbox.getAttribute("class"))?.includes("has-fold"),
+    5000,
+    "medium becomes foldable when narrow",
+  );
   log("narrowing the column made the medium message foldable");
   await page.screenshot({ path: path.join(OUT, "2-narrow.png") });
 
@@ -217,10 +294,19 @@ try {
     };
     return { answer: pick(".msg.assistant .msg-fold"), user: pick(".msg.user .foldable .fold-head") };
   });
-  assert(shapes.answer?.cls.includes("fold-head"), `assistant fold uses the shared trigger (got ${JSON.stringify(shapes.answer)})`);
+  assert(
+    shapes.answer?.cls.includes("fold-head"),
+    `assistant fold uses the shared trigger (got ${JSON.stringify(shapes.answer)})`,
+  );
   assert(shapes.answer?.opacity === 1, `assistant fold is visible without hovering (got ${shapes.answer?.opacity})`);
-  assert(shapes.user?.cls.includes("fold-head"), `user message fold uses the shared trigger (got ${JSON.stringify(shapes.user)})`);
-  assert(shapes.user?.chev === shapes.answer?.chev, `both chevrons are the same size (${shapes.user?.chev} vs ${shapes.answer?.chev})`);
+  assert(
+    shapes.user?.cls.includes("fold-head"),
+    `user message fold uses the shared trigger (got ${JSON.stringify(shapes.user)})`,
+  );
+  assert(
+    shapes.user?.chev === shapes.answer?.chev,
+    `both chevrons are the same size (${shapes.user?.chev} vs ${shapes.answer?.chev})`,
+  );
   assert(shapes.user?.rot !== "none", `an expanded fold has its chevron turned (got ${shapes.user?.rot})`);
   log("fold shapes:", JSON.stringify(shapes));
   await page.screenshot({ path: path.join(OUT, "3-fold-shapes.png") });

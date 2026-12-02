@@ -173,7 +173,11 @@ async function newSession(page, name) {
 
 async function runOneTurn(page, sid, text) {
   page.send({ type: "prompt", sessionId: sid, text });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false, 20000, `settle ${text}`);
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false,
+    20000,
+    `settle ${text}`,
+  );
 }
 
 // ---------------------------------------------------------------- A. idle reaping
@@ -205,13 +209,24 @@ async function idleReaping() {
 
     // Messages are untouched: same transcript, no relaunch needed to read it.
     watcher.send({ type: "subscribe", sessionId: sid });
-    const after = await watcher.waitFor((m) => m.type === "session" && m.sessionId === sid, 10000, "snapshot after sleep");
+    const after = await watcher.waitFor(
+      (m) => m.type === "session" && m.sessionId === sid,
+      10000,
+      "snapshot after sleep",
+    );
     const said = (after.items ?? []).filter((i) => i.kind === "assistant").map((i) => i.text);
-    check(said.some((t) => t.includes("echo: hello")), `the transcript is still there (${JSON.stringify(said)})`);
+    check(
+      said.some((t) => t.includes("echo: hello")),
+      `the transcript is still there (${JSON.stringify(said)})`,
+    );
 
     // The next message wakes it: a second launch of the same session id, in a new process.
     watcher.send({ type: "prompt", sessionId: sid, text: "after sleep" });
-    await watcher.waitFor((m) => m.type === "item.replace" && m.item?.text === "echo: after sleep", 20000, "answer after waking");
+    await watcher.waitFor(
+      (m) => m.type === "item.replace" && m.item?.text === "echo: after sleep",
+      20000,
+      "answer after waking",
+    );
     const all = launches(bridge.records(), sid);
     check(all.length === 2, `two launches for the session (${all.length})`);
     check(all.length === 2 && all[1].pid !== all[0].pid, "the wake-up is a new process");
@@ -221,7 +236,10 @@ async function idleReaping() {
     // Bridge settings never leak into pi's environment (#76).
     const argvLines = bridge.records().filter((e) => e.t === "argv");
     const inherited = argvLines.flatMap((e) => e.piWeb ?? []);
-    check(argvLines.every((e) => Array.isArray(e.piWeb)), "the stub records which PI_WEB_* vars it was given");
+    check(
+      argvLines.every((e) => Array.isArray(e.piWeb)),
+      "the stub records which PI_WEB_* vars it was given",
+    );
     check(
       !inherited.includes("PI_WEB_IDLE_MS") &&
         !inherited.includes("PI_WEB_ABORT_GRACE_MS") &&
@@ -302,11 +320,19 @@ async function archiveRelease() {
     const firstPid = lastLaunch(bridge.records(), sid)?.pid;
 
     archive(page, sid);
-    const manage = await page.waitFor((m) => m.type === "manage" && m.manage?.archived?.includes(sid), 5000, "archived");
+    const manage = await page.waitFor(
+      (m) => m.type === "manage" && m.manage?.archived?.includes(sid),
+      5000,
+      "archived",
+    );
     const stamp = manage.manage.archivedAt?.[sid];
     check(typeof stamp === "number" && stamp > 0, `archiving recorded when it happened (${stamp})`);
 
-    const slept = await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT, "release after archive");
+    const slept = await page.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT,
+      "release after archive",
+    );
     check(slept._at - stamp >= ARCHIVE_MS, `the release came after the threshold (${slept._at - stamp} ms)`);
     check(exited(bridge.records(), firstPid), "the pi process really exited (stub recorded its exit)");
     check(lastLaunch(bridge.records(), sid)?.pid === firstPid, "no relaunch: the release did not wake it back up");
@@ -325,7 +351,11 @@ async function archiveRelease() {
 
     // Nothing was lost: the next message cold-starts the same session from its file.
     page.send({ type: "prompt", sessionId: sid, text: "after release" });
-    await page.waitFor((m) => m.type === "item.replace" && m.item?.text === "echo: after release", 20000, "answer after release");
+    await page.waitFor(
+      (m) => m.type === "item.replace" && m.item?.text === "echo: after release",
+      20000,
+      "answer after release",
+    );
     check(launches(bridge.records(), sid).length === 2, "the next message woke a new pi on the same session");
   } finally {
     bridge.stop();
@@ -348,7 +378,11 @@ async function archiveWhileWatched() {
     await page.waitFor((m) => m.type === "session" && m.sessionId === sid, 10000, "snapshot");
 
     archive(page, sid);
-    await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT, "sleep while watched");
+    await page.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT,
+      "sleep while watched",
+    );
     check(exited(bridge.records(), pid), "the pi process really exited even though a page is watching");
 
     const mark = page.seen.length;
@@ -409,7 +443,11 @@ async function archiveCancelledByUnarchive() {
 
     await sleep(ARCHIVE_MS / 2);
     archive(page, sid, false);
-    const off = await page.waitFor((m) => m.type === "manage" && !m.manage?.archived?.includes(sid), 5000, "unarchived");
+    const off = await page.waitFor(
+      (m) => m.type === "manage" && !m.manage?.archived?.includes(sid),
+      5000,
+      "unarchived",
+    );
     check(off.manage.archivedAt?.[sid] === undefined, "unarchiving cleared the clock");
 
     await sleep(TICK_WAIT);
@@ -443,7 +481,11 @@ async function archiveRunningNotInterrupted() {
 
     // Once the run settles the same archive clock is still older than the threshold: it goes now.
     page.send({ type: "abort", sessionId: sid });
-    const slept = await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT * 2, "release after the run");
+    const slept = await page.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT * 2,
+      "release after the run",
+    );
     check(Boolean(slept), "the settled run was released on the next tick");
     check(exited(bridge.records(), pid), "the pi process really exited then");
   } finally {
@@ -470,14 +512,19 @@ async function archiveApprovalHoldsIt() {
     await sleep(TICK_WAIT * 2);
     check(sleptOn(page, sid).length === 0, "the process was not taken down under the card");
     check(!exited(bridge.records(), pid), "its pi process is still there");
-    check(!page.seen.some((m) => m.type === "approval.remove" && m.sessionId === sid), "the card was not discarded either");
+    check(
+      !page.seen.some((m) => m.type === "approval.remove" && m.sessionId === sid),
+      "the card was not discarded either",
+    );
   } finally {
     bridge.stop();
   }
 }
 
 async function archiveWithoutFileKeepsTranscript() {
-  log("D7. a web-born session with no file yet: the process goes, the transcript stays (there is nowhere to read it back from)");
+  log(
+    "D7. a web-born session with no file yet: the process goes, the transcript stays (there is nowhere to read it back from)",
+  );
   const bridge = await startBridge({
     name: "archive-nofile",
     port: await freePort(),
@@ -489,13 +536,24 @@ async function archiveWithoutFileKeepsTranscript() {
     await runOneTurn(page, sid, "hello");
     const pid = lastLaunch(bridge.records(), sid)?.pid;
     archive(page, sid);
-    await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT, "release without a file");
+    await page.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT,
+      "release without a file",
+    );
     check(exited(bridge.records(), pid), "the pi process really exited");
 
     const mark = page.seen.length;
     page.send({ type: "subscribe", sessionId: sid });
-    const after = await page.waitFor((m) => m.type === "session" && m.sessionId === sid && page.seen.indexOf(m) > mark, 10000, "snapshot kept");
-    check(assistantsIn(after).some((t) => t.includes("echo: hello")), "the transcript is still there");
+    const after = await page.waitFor(
+      (m) => m.type === "session" && m.sessionId === sid && page.seen.indexOf(m) > mark,
+      10000,
+      "snapshot kept",
+    );
+    check(
+      assistantsIn(after).some((t) => t.includes("echo: hello")),
+      "the transcript is still there",
+    );
   } finally {
     bridge.stop();
   }
@@ -516,7 +574,11 @@ async function archiveSurvivesRestart() {
     sid = await newSession(page, "restart");
     await runOneTurn(page, sid, "hello");
     archive(page, sid);
-    const manage = await page.waitFor((m) => m.type === "manage" && m.manage?.archived?.includes(sid), 5000, "archived");
+    const manage = await page.waitFor(
+      (m) => m.type === "manage" && m.manage?.archived?.includes(sid),
+      5000,
+      "archived",
+    );
     stamp = manage.manage.archivedAt?.[sid];
     check(typeof stamp === "number" && stamp > 0, `stamped before the restart (${stamp})`);
   } finally {
@@ -536,10 +598,17 @@ async function archiveSurvivesRestart() {
     await page.waitFor((m) => m.type === "hello", 5000, "hello");
     const hello = page.seen.find((m) => m.type === "hello");
     check(hello?.manage?.archived?.includes(sid), "the session is still archived after the restart");
-    check(hello?.manage?.archivedAt?.[sid] === stamp, `the timestamp survived the restart (${hello?.manage?.archivedAt?.[sid]} vs ${stamp})`);
+    check(
+      hello?.manage?.archivedAt?.[sid] === stamp,
+      `the timestamp survived the restart (${hello?.manage?.archivedAt?.[sid]} vs ${stamp})`,
+    );
     // 订阅得赶在第一个 tick 之前：这样即便对象没被丢掉，休眠通知也会送到这里。
     page.send({ type: "subscribe", sessionId: sid });
-    await page.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text ?? ""), TICK_WAIT * 2, "released after the restart");
+    await page.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text ?? ""),
+      TICK_WAIT * 2,
+      "released after the restart",
+    );
   } finally {
     second.stop();
   }
@@ -552,14 +621,18 @@ async function archiveBackfilledAtBoot() {
     name: "archive-legacy",
     port: await freePort(),
     env: { PI_WEB_ARCHIVE_IDLE_MS: "60000" },
-    seed: (state) => fs.writeFileSync(path.join(state, "manage.json"), JSON.stringify({ pin: [], order: [], archived: [legacy] })),
+    seed: (state) =>
+      fs.writeFileSync(path.join(state, "manage.json"), JSON.stringify({ pin: [], order: [], archived: [legacy] })),
   });
   try {
     const bootedAt = Date.now();
     const page = await client(bridge);
     const hello = page.seen.find((m) => m.type === "hello");
     const at = hello?.manage?.archivedAt?.[legacy];
-    check(typeof at === "number" && Math.abs(at - bootedAt) < 20000, `the boot stamped the old archive (${at} vs ${bootedAt})`);
+    check(
+      typeof at === "number" && Math.abs(at - bootedAt) < 20000,
+      `the boot stamped the old archive (${at} vs ${bootedAt})`,
+    );
     const onDisk = JSON.parse(fs.readFileSync(path.join(ROOT, "archive-legacy", "state", "manage.json"), "utf8"));
     check(onDisk.archivedAt?.[legacy] === at, `the stamp was written back (${JSON.stringify(onDisk.archivedAt)})`);
   } finally {

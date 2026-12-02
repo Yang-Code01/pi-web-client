@@ -37,9 +37,17 @@ assert.equal(page.total, N, "total 是过滤后的总数，不随分页变");
 assert.equal(page.statsPending, undefined, "十几轮之后还在 statsPending —— 完成判据又退回了「条目数 ≤ STAT_MAX」");
 
 const sizes = page.entries.filter((e) => e.kind === "file").map((e) => e.size);
-assert.ok(sizes.every((s) => typeof s === "number"), "按大小排序时每一条都要有 size");
-for (let i = 1; i < sizes.length; i++) assert.ok(sizes[i - 1] >= sizes[i], `第 ${i} 条大小没排对：${sizes[i - 1]} < ${sizes[i]}`);
-assert.notDeepEqual(page.entries.map((e) => e.name).slice(0, 3), ["f000000.txt", "f000001.txt", "f000002.txt"], "还是名字序，说明统计没量完、排序被挡住了");
+assert.ok(
+  sizes.every((s) => typeof s === "number"),
+  "按大小排序时每一条都要有 size",
+);
+for (let i = 1; i < sizes.length; i++)
+  assert.ok(sizes[i - 1] >= sizes[i], `第 ${i} 条大小没排对：${sizes[i - 1]} < ${sizes[i]}`);
+assert.notDeepEqual(
+  page.entries.map((e) => e.name).slice(0, 3),
+  ["f000000.txt", "f000001.txt", "f000002.txt"],
+  "还是名字序，说明统计没量完、排序被挡住了",
+);
 
 fs.rmSync(root, { recursive: true, force: true });
 console.log("dirpage-big: ok");

@@ -1298,7 +1298,9 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   background: transparent;
   border: 0;
   border-radius: 7px;
-  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
 }
 
 .st-tabs__btn:hover:not(.on) {

@@ -67,7 +67,12 @@ const errors = [];
 
 /** 打开页面并贴一组同色不同的图（canvas 生成，像真截图一样大）。 */
 async function open({ reducedMotion = "no-preference", scale = 1, width = 900 } = {}) {
-  const ctx = await browser.newContext({ viewport: { width, height: 760 }, deviceScaleFactor: 2, locale: "zh-CN", reducedMotion });
+  const ctx = await browser.newContext({
+    viewport: { width, height: 760 },
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+    reducedMotion,
+  });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`${BASE}/#/s/${sessionId}`, { waitUntil: "domcontentloaded" });
@@ -101,9 +106,9 @@ const pasteColors = (page, colors) =>
       const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
       dt.items.add(new File([blob], `${color}.png`, { type: "image/png" }));
     }
-    document.querySelector("textarea").dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
-    );
+    document
+      .querySelector("textarea")
+      .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   }, colors);
 
 /** 首帧 / 末帧都量一遍：把动画暂停、把 currentTime 推过去，别等墙上的钟。 */
@@ -128,7 +133,13 @@ const flyGeometry = (page) =>
       });
       return ghosts.map((g) => {
         const r = g.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, layout: g.offsetWidth, src: g.querySelector("img")?.src.slice(0, 10) };
+        return {
+          x: r.x + r.width / 2,
+          y: r.y + r.height / 2,
+          w: r.width,
+          layout: g.offsetWidth,
+          src: g.querySelector("img")?.src.slice(0, 10),
+        };
       });
     };
     const start = rectAt(0);
@@ -176,7 +187,11 @@ const recordLanding = (page) =>
   const geo = await flyGeometry(page);
   check("贴两张：`#app` 里冒出一层 .paste-fly", Boolean(geo));
   check("贴两张：两片幽灵", geo?.count === 2, String(geo?.count));
-  check("幽灵里是 data URL 的图", geo?.start.every((g) => g.src.startsWith("data:image")), JSON.stringify(geo?.start.map((g) => g.src)));
+  check(
+    "幽灵里是 data URL 的图",
+    geo?.start.every((g) => g.src.startsWith("data:image")),
+    JSON.stringify(geo?.start.map((g) => g.src)),
+  );
   check(
     "起点落在输入框上方（视觉 px，缩放已换算）",
     Boolean(geo?.box) && geo.start.every((g) => Math.abs(g.x - geo.box.x) < 60 && g.y < geo.box.y),
@@ -198,7 +213,9 @@ const recordLanding = (page) =>
   await pasteColors(page, ["#27ae60"]);
   await page.waitForSelector("#app .paste-fly .ghost", { timeout: 4000 });
   // 等这一层真的被拆掉（既证明收尾发生了，也说明 Promise 不会悬着）。
-  await page.waitForFunction(() => !document.getElementById("app")?.querySelector(":scope > .paste-fly"), null, { timeout: 4000 });
+  await page.waitForFunction(() => !document.getElementById("app")?.querySelector(":scope > .paste-fly"), null, {
+    timeout: 4000,
+  });
   await page.waitForTimeout(500); // 让 260ms 的 `.flash` 定时器跑完
   const after = await page.evaluate(() => {
     const badge = document.querySelector(".row .image-badge");
@@ -243,7 +260,10 @@ const recordLanding = (page) =>
   await page.evaluate(() => document.getAnimations().forEach((a) => a.cancel()));
   const cleaned = await page
     .waitForFunction(() => document.querySelectorAll(".paste-fly .ghost").length === 0, null, { timeout: 4000 })
-    .then(() => true, () => false);
+    .then(
+      () => true,
+      () => false,
+    );
   const after = await page.evaluate(() => ({
     layers: document.querySelectorAll(".paste-fly").length,
     ghosts: document.querySelectorAll(".paste-fly .ghost").length,
@@ -263,7 +283,9 @@ const recordLanding = (page) =>
     window.__seen = { layers: 0, anims: 0 };
     const app = document.getElementById("app");
     new MutationObserver((records) => {
-      for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && n.classList?.contains("paste-fly")) window.__seen.layers++;
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n.nodeType === 1 && n.classList?.contains("paste-fly")) window.__seen.layers++;
     }).observe(app, { childList: true, subtree: true });
     const real = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
@@ -273,7 +295,9 @@ const recordLanding = (page) =>
   });
   await pasteColors(page, ["#8e44ad"]);
   // 等张数真的更新（说明贴图这条路走完了），再回头读观察结果。
-  await page.waitForFunction(() => document.querySelector(".row .image-badge")?.textContent === "+1 图", null, { timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector(".row .image-badge")?.textContent === "+1 图", null, {
+    timeout: 4000,
+  });
   await page.waitForTimeout(200); // 留一点时间给「本来会同帧发生」的动画
   const state = await page.evaluate(() => ({
     layers: window.__seen.layers,

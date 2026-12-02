@@ -61,12 +61,23 @@ function classify(err: any): MailError {
   const text = String(err?.responseText ?? err?.message ?? err ?? "");
   const code = String(err?.code ?? "");
   if (/Unsafe Login|kefu@188\.com/i.test(text)) {
-    return new MailError("imap-id", text, "网易把这次登录当成不安全客户端。确认用的是「客户端授权码」而不是登录密码，并已开启 IMAP 服务。");
+    return new MailError(
+      "imap-id",
+      text,
+      "网易把这次登录当成不安全客户端。确认用的是「客户端授权码」而不是登录密码，并已开启 IMAP 服务。",
+    );
   }
   if (err?.authenticationFailed || /AUTHENTICATIONFAILED|invalid credentials|LOGIN failed|535/i.test(text)) {
-    return new MailError("auth-failed", text, "授权码不对，或者邮箱设置里没开 IMAP/SMTP。去邮箱的「设置 → POP3/SMTP/IMAP」重新生成一个授权码。");
+    return new MailError(
+      "auth-failed",
+      text,
+      "授权码不对，或者邮箱设置里没开 IMAP/SMTP。去邮箱的「设置 → POP3/SMTP/IMAP」重新生成一个授权码。",
+    );
   }
-  if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|EAI_AGAIN/i.test(code) || /ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH/i.test(text)) {
+  if (
+    /ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|EAI_AGAIN/i.test(code) ||
+    /ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH/i.test(text)
+  ) {
     return new MailError("net", text, "连不上服务器。检查网络，或确认服务器地址与端口填对了（IMAP 993 / SMTP 465）。");
   }
   if (/ETIMEDOUT|timeout/i.test(code) || /timed out|timeout/i.test(text)) {
@@ -91,7 +102,13 @@ export function authFailureFor(account: MailAccount, e: MailError): MailError {
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new MailError("timeout", `${what}超时（${Math.round(ms / 1000)}s）`, `${what}没有及时回应，过一会儿再试。`)), ms);
+    const timer = setTimeout(
+      () =>
+        reject(
+          new MailError("timeout", `${what}超时（${Math.round(ms / 1000)}s）`, `${what}没有及时回应，过一会儿再试。`),
+        ),
+      ms,
+    );
     p.then(
       (v) => {
         clearTimeout(timer);
@@ -367,7 +384,11 @@ async function fillHasAttachments(client: ImapFlow, rows: MailSummary[]): Promis
  * （用户报的「邮件不全，只看到 2022 年」就是这么来的，见 D264）。现在的做法：往回扫到预算为止，
  * 按时间排好，再 `slice(offset, offset+limit)`。
  */
-export async function listMessages(account: MailAccount, folder: string, opts: ListOptions = {}): Promise<MailSummary[]> {
+export async function listMessages(
+  account: MailAccount,
+  folder: string,
+  opts: ListOptions = {},
+): Promise<MailSummary[]> {
   const limit = Math.min(Math.max(Math.floor(opts.limit ?? 20) || 1, 1), LIST_LIMIT_MAX);
   const offset = Math.max(0, Math.floor(opts.offset ?? 0) || 0);
   return withImap(account, async (client) => {
@@ -419,15 +440,25 @@ async function fetchRaw(account: MailAccount, folder: string, uid: number): Prom
       // 先只问大小、再决定要不要拉正文：以前是 source + size 一起要，25MB 的闸门在**下载完之后**
       // 才判，等于没挡（D264）。
       const meta: any = await client.fetchOne(String(uid), { size: true }, { uid: true });
-      if (!meta) throw new MailError("not-found", `找不到 uid=${uid} 这封信`, "邮件可能已经被移动或删除，刷新一下列表。");
+      if (!meta)
+        throw new MailError("not-found", `找不到 uid=${uid} 这封信`, "邮件可能已经被移动或删除，刷新一下列表。");
       if (Number(meta.size ?? 0) > MAX_RAW_BYTES) {
-        throw new MailError("too-large", `这封信 ${Math.round(Number(meta.size) / 1024 / 1024)}MB，太大了`, "超过 25MB 的邮件请在邮箱客户端里看。");
+        throw new MailError(
+          "too-large",
+          `这封信 ${Math.round(Number(meta.size) / 1024 / 1024)}MB，太大了`,
+          "超过 25MB 的邮件请在邮箱客户端里看。",
+        );
       }
       const one: any = await client.fetchOne(String(uid), { source: true }, { uid: true });
-      if (!one || !one.source) throw new MailError("not-found", `找不到 uid=${uid} 这封信`, "邮件可能已经被移动或删除，刷新一下列表。");
+      if (!one || !one.source)
+        throw new MailError("not-found", `找不到 uid=${uid} 这封信`, "邮件可能已经被移动或删除，刷新一下列表。");
       const raw = Buffer.isBuffer(one.source) ? one.source : Buffer.from(one.source);
       if (raw.length > MAX_RAW_BYTES) {
-        throw new MailError("too-large", `这封信 ${Math.round(raw.length / 1024 / 1024)}MB，太大了`, "超过 25MB 的邮件请在邮箱客户端里看。");
+        throw new MailError(
+          "too-large",
+          `这封信 ${Math.round(raw.length / 1024 / 1024)}MB，太大了`,
+          "超过 25MB 的邮件请在邮箱客户端里看。",
+        );
       }
       return raw;
     } finally {
@@ -456,7 +487,11 @@ export function isInlineAttachment(part: any): boolean {
   const disposition = String(part?.contentDisposition ?? "").toLowerCase();
   // 有的服务器把内嵌图写成 image/* + Content-ID、不写 Content-Disposition；也算内嵌，
   // 否则它会同时出现在「附件」里，正文里的 cid: 又找不到。
-  return part?.related === true || disposition === "inline" || (!disposition && String(part?.contentType ?? "").startsWith("image/"));
+  return (
+    part?.related === true ||
+    disposition === "inline" ||
+    (!disposition && String(part?.contentType ?? "").startsWith("image/"))
+  );
 }
 
 /** mailparser 的地址是 `AddressObject[]`，每项再包一层 `value`；这里摊平成 {name,address}。 */
@@ -506,7 +541,10 @@ export async function parseMailSource(
     html: parsed.html === false || parsed.html == null ? null : String(parsed.html),
     attachments: (parsed.attachments ?? []).map((a: any, i: number) => ({
       index: i,
-      filename: String(a.filename ?? a.contentId ?? "").replace(/^<|>$/g, "").trim() || `attachment-${i + 1}`,
+      filename:
+        String(a.filename ?? a.contentId ?? "")
+          .replace(/^<|>$/g, "")
+          .trim() || `attachment-${i + 1}`,
       size: Number(a.size ?? 0),
       contentType: String(a.contentType ?? "application/octet-stream"),
       contentId: contentIdOf(a) || null,
@@ -537,7 +575,12 @@ export async function readAttachment(
   const raw = await fetchRaw(account, folder, uid);
   const parsed = await parseMailSource(raw, uid);
   const hit = (parsed._attachments ?? [])[index];
-  if (!hit) throw new MailError("not-found", `没有第 ${index + 1} 个附件`, `这封信的附件清单只有 ${parsed.attachments.length} 项，刷新一下再试。`);
+  if (!hit)
+    throw new MailError(
+      "not-found",
+      `没有第 ${index + 1} 个附件`,
+      `这封信的附件清单只有 ${parsed.attachments.length} 项，刷新一下再试。`,
+    );
   const content = Buffer.isBuffer(hit.content) ? hit.content : Buffer.from(hit.content ?? []);
   return {
     filename: String(hit.filename ?? `attachment-${index + 1}`),
@@ -626,7 +669,11 @@ export async function sendOutgoing(
       // 草稿要的是原始 MIME：用 streamTransport 生成同一份内容，不真发。
       const t = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
       const info: any = await t.sendMail({ ...msg, attachments });
-      return { messageId: String(info.messageId ?? ""), response: "draft", raw: Buffer.isBuffer(info.message) ? info.message : Buffer.from(info.message) };
+      return {
+        messageId: String(info.messageId ?? ""),
+        response: "draft",
+        raw: Buffer.isBuffer(info.message) ? info.message : Buffer.from(info.message),
+      };
     }
     const transport = await transportFor(account);
     const info: any = await withTimeout(transport.sendMail({ ...msg, attachments }), OP_MS, "发送邮件");
@@ -634,7 +681,12 @@ export async function sendOutgoing(
   } catch (err) {
     const e = authFailureFor(account, classify(err));
     // SMTP 的失败给 SMTP 的码：页面按它区分「授权码错」和「发信被限」。
-    if (e.code === "imap-error") throw new MailError("smtp-error", e.message, "SMTP 拒绝了这封信。常见原因是日发信量超限，或收件人被退信策略拦下。");
+    if (e.code === "imap-error")
+      throw new MailError(
+        "smtp-error",
+        e.message,
+        "SMTP 拒绝了这封信。常见原因是日发信量超限，或收件人被退信策略拦下。",
+      );
     throw e;
   }
 }

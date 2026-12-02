@@ -119,7 +119,8 @@ export function readSheetRefs(buf: Uint8Array, dir: Map<string, ZipEntry>, sheet
     const r0 = Number(box[2]) - 1;
     const c1 = box[3] ? idx(box[3]) : c0;
     const r1 = box[4] ? Number(box[4]) - 1 : r0;
-    for (let r = r0; r <= r1 && r < r0 + 2000; r++) for (let c = c0; c <= c1 && c < c0 + 200; c++) links.set(`${r}:${c}`, url);
+    for (let r = r0; r <= r1 && r < r0 + 2000; r++)
+      for (let c = c0; c <= c1 && c < c0 + 200; c++) links.set(`${r}:${c}`, url);
   }
 
   const commentsRel = [...byId.values()].find((v) => /\/comments$/i.test(v.type));

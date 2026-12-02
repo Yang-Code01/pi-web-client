@@ -1,7 +1,27 @@
 import { icon, type IconName, isIconName } from "./icons.ts";
-import { type ChromeContext, type ChromeId, isChromeVisible, isDefaultHidden, isSessionOnly, type PageUiPrefs } from "./chrome.ts";
+import {
+  type ChromeContext,
+  type ChromeId,
+  isChromeVisible,
+  isDefaultHidden,
+  isSessionOnly,
+  type PageUiPrefs,
+} from "./chrome.ts";
 import { isPanelTabRequired, isPanelTabVisible, type PanelTabId } from "./panel-tabs.ts";
-import { clampScale, DEFAULT_PREFS, DEFAULT_SCALE, type Prefs, REGION_DEFAULT_SCALE, REGION_IDS, REGION_STOPS, type RegionId, regionScaleDefault, savePrefs, SIZE_MAX, SIZE_MIN } from "./prefs.ts";
+import {
+  clampScale,
+  DEFAULT_PREFS,
+  DEFAULT_SCALE,
+  type Prefs,
+  REGION_DEFAULT_SCALE,
+  REGION_IDS,
+  REGION_STOPS,
+  type RegionId,
+  regionScaleDefault,
+  savePrefs,
+  SIZE_MAX,
+  SIZE_MIN,
+} from "./prefs.ts";
 import { activeLayout, type LayoutId, LAYOUTS, layoutSupported } from "./layout.ts";
 import { createEl as el } from "./chat.ts";
 import { errText, type Lang, LANGS, tr } from "./i18n/index.ts";
@@ -131,7 +151,12 @@ export const ACCENT_TONE_LABELS: [AccentTone, string][] = [
  * 带小样的主题 chip（设置抽屉与首跑弹窗共用一个，别再各抄一遍）：点一下立即换上并写回偏好。
  * `scope` 返回「哪些 chip 的亮着状态要一起改」—— 抽屉里是整张 sheet，弹窗里是那张弹窗。
  */
-export function themeChipEl(t: ThemeInfo, current: ThemeId, scope: () => ParentNode | null, onPick: (id: ThemeId) => void): HTMLElement {
+export function themeChipEl(
+  t: ThemeInfo,
+  current: ThemeId,
+  scope: () => ParentNode | null,
+  onPick: (id: ThemeId) => void,
+): HTMLElement {
   const chip = el("button", `chip theme-chip${current === t.id ? " on" : ""}`) as HTMLButtonElement;
   chip.type = "button";
   chip.dataset.theme = t.id;
@@ -147,7 +172,8 @@ export function themeChipEl(t: ThemeInfo, current: ThemeId, scope: () => ParentN
   chip.append(demo, el("span", "theme-chip-label", tr(t.label)));
   chip.onclick = () => {
     onPick(t.id);
-    for (const other of scope()?.querySelectorAll<HTMLElement>(".theme-chip") ?? []) other.classList.toggle("on", other.dataset.theme === t.id);
+    for (const other of scope()?.querySelectorAll<HTMLElement>(".theme-chip") ?? [])
+      other.classList.toggle("on", other.dataset.theme === t.id);
   };
   return chip;
 }
@@ -178,7 +204,7 @@ export interface DisplayHost {
   resetTermGeom(): void;
   setPrefLang(next: Lang): void;
   setTabsMax(next: number): void;
-  sheetReturn: { kind: SheetKind; run: () => void; } | null;
+  sheetReturn: { kind: SheetKind; run: () => void } | null;
   syncCompact(): boolean;
   syncGithubCards(): void;
   syncLongCards(redraw?: boolean): void;
@@ -265,7 +291,10 @@ export class DisplaySheet {
     // 滑杆哪天落进 `.sheet-back` 那扇控制台，拖动就永远不让开、也不露胶囊。
     const peekHost = (): HTMLElement | null => rail.closest<HTMLElement>(".st-back, .sheet-back");
     let peeking: ConsolePeek | null = null;
-    const readout = (v: number): { text: string; fill: number } => ({ text: `${Math.round(v * 100)}%`, fill: sizePct(v) });
+    const readout = (v: number): { text: string; fill: number } => ({
+      text: `${Math.round(v * 100)}%`,
+      fill: sizePct(v),
+    });
     /**
      * 收起让开。按**宿主**收，不是按这一根滑杆：胶囊与 `peeking` 类是六根共用的，
      * 按自己那一份收会漏掉「A 的键盘读数还挂着、B 已经在拖」这种情况。
@@ -348,7 +377,11 @@ export class DisplaySheet {
 
     const marks = el("div", "size-marks");
     o.marksAt.forEach((v, i) => {
-      const mark = el("button", `mark${i === 0 ? " first" : ""}${i === o.marksAt.length - 1 ? " last" : ""}`, String(Math.round(v * 100)));
+      const mark = el(
+        "button",
+        `mark${i === 0 ? " first" : ""}${i === o.marksAt.length - 1 ? " last" : ""}`,
+        String(Math.round(v * 100)),
+      );
       mark.dataset.v = v.toFixed(2);
       mark.style.left = `${sizePct(v) * 100}%`;
       mark.title = `${Math.round(v * 100)}%`;
@@ -423,7 +456,12 @@ export class DisplaySheet {
       if (!dragBox) return;
       queue(snapTo(valueAt(ev.clientX)));
       // 阈值：#742 —— 单击轨道跳档 / 点刻度数字不该闪一下，只有真的拖起来了才让开。
-      if (peekOn && !peeking && dragFrom && Math.hypot(ev.clientX - dragFrom.x, ev.clientY - dragFrom.y) >= PEEK_MIN_PX) {
+      if (
+        peekOn &&
+        !peeking &&
+        dragFrom &&
+        Math.hypot(ev.clientX - dragFrom.x, ev.clientY - dragFrom.y) >= PEEK_MIN_PX
+      ) {
         showPeek(next);
       }
     });
@@ -477,8 +515,12 @@ export class DisplaySheet {
       // 设置与控制台那根不露（`peekOn = false`）：它改的就是面板自己的框。
       if (peekOn) showPeek(next, true);
     };
-    range.addEventListener("keyup", () => { if (!dragBox) commit(); });
-    range.addEventListener("blur", () => { if (!dragBox) commit(); });
+    range.addEventListener("keyup", () => {
+      if (!dragBox) commit();
+    });
+    range.addEventListener("blur", () => {
+      if (!dragBox) commit();
+    });
     // 双击轨道回默认：轨上没有「标准」这颗字了，得留一条回到原点的路。
     rail.addEventListener("dblclick", () => commit(o.reset));
 
@@ -521,7 +563,16 @@ export class DisplaySheet {
     reset.onclick = () => {
       // 恢复默认只恢复字号/主题/颜色/布局：语言是「我是谁」，不该被配色重置带走；迁移预览也别再来一遍；
       // 停在哪一页同样是「我的选择」，不一起重置（否则一点恢复默认就被弹回外观页）。
-      this.host.prefs = { ...DEFAULT_PREFS, regionScale: regionScaleDefault(), lang: this.host.prefs.lang, wsIntroSeen: this.host.prefs.wsIntroSeen, themeIntroSeen: this.host.prefs.themeIntroSeen, settingsTab: this.host.prefs.settingsTab, wsExpanded: this.host.prefs.wsExpanded, wsLiveFolded: this.host.prefs.wsLiveFolded };
+      this.host.prefs = {
+        ...DEFAULT_PREFS,
+        regionScale: regionScaleDefault(),
+        lang: this.host.prefs.lang,
+        wsIntroSeen: this.host.prefs.wsIntroSeen,
+        themeIntroSeen: this.host.prefs.themeIntroSeen,
+        settingsTab: this.host.prefs.settingsTab,
+        wsExpanded: this.host.prefs.wsExpanded,
+        wsLiveFolded: this.host.prefs.wsLiveFolded,
+      };
       savePrefs(this.host.prefs);
       this.host.applyPrefs();
       this.open();
@@ -607,7 +658,9 @@ export class DisplaySheet {
     chatPanel.append(
       stRow(
         tr("长用户消息收成卡片"),
-        tr("默认开。占满一屏的粘贴收成一张卡（长消息 · 多少行 · 多少字），点一下在卡里铺开；关掉退回原来露 240px 的折叠"),
+        tr(
+          "默认开。占满一屏的粘贴收成一张卡（长消息 · 多少行 · 多少字），点一下在卡里铺开；关掉退回原来露 240px 的折叠",
+        ),
         stSwitch(longCardBox("longCardUser")),
       ),
       stRow(
@@ -761,20 +814,28 @@ export class DisplaySheet {
       this.host.flashSettings(tr("窗口尺寸已全部还原：开着的窗也当场回到默认大小"));
     };
     langPanel.append(
-      stRow(
-        tr("窗口尺寸"),
-        tr("每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇"),
-        winReset,
-      ),
+      stRow(tr("窗口尺寸"), tr("每扇窗右下角那只抓手拖过的大小都记在这台浏览器里；双击那只抓手只复原这一扇"), winReset),
     );
 
     // 主题：带小样的 chip。小样的强调色跟着当前选的强调色走，换强调色时这里一起重画。
     // 外观只剩 Mac 风格三套（D353）：它们写的是同一个 `prefs.theme`，点一颗立即换上。
     // #591：主题与强调色同住一页 —— 用户要换的是「样子」，这两项是一件事的两半。
     const themeChips = el("div", "chips theme-chips");
-    for (const t of THEMES) themeChips.append(themeChipEl(t, this.host.prefs.theme, () => this.host.currentSheet, (id) => this.host.pickTheme(id)));
+    for (const t of THEMES)
+      themeChips.append(
+        themeChipEl(
+          t,
+          this.host.prefs.theme,
+          () => this.host.currentSheet,
+          (id) => this.host.pickTheme(id),
+        ),
+      );
     const themePanel = section("theme");
-    const themeRow = stRow(tr("外观主题"), tr("整套换成 macOS 的观感：毛玻璃、悬浮侧栏、圆角气泡、弹簧动效"), themeChips);
+    const themeRow = stRow(
+      tr("外观主题"),
+      tr("整套换成 macOS 的观感：毛玻璃、悬浮侧栏、圆角气泡、弹簧动效"),
+      themeChips,
+    );
     themeRow.classList.add("wide");
     themePanel.append(themeRow);
     // Mac 主题下多出来的几颗快捷键（installShortcuts 里的 MAC_KEYS）：Mac 上显示 ⌘，别处显示 Ctrl。
@@ -894,7 +955,11 @@ export class DisplaySheet {
   }
 
   /** 齿轮设置的两大类与各自的子类（顺序就是左栏顺序；「连接与设置」里工具排第一，最常用）。 */
-  private displayGroups(): { tab: Prefs["settingsTab"]; label: string; items: { sec: string; label: string; sub: string }[] }[] {
+  private displayGroups(): {
+    tab: Prefs["settingsTab"];
+    label: string;
+    items: { sec: string; label: string; sub: string }[];
+  }[] {
     return [
       {
         tab: "look",
@@ -938,7 +1003,8 @@ export class DisplaySheet {
     const sec = this.displaySec.look ?? "lang";
     const lang = LANGS.find(([code]) => code === this.host.prefs.lang)?.[1] ?? this.host.prefs.lang;
     const accent = MAC_ACCENT_LABELS.find(([id]) => id === this.host.prefs.macAccent)?.[1] ?? this.host.prefs.macAccent;
-    const tone = ACCENT_TONE_LABELS.find(([id]) => id === this.host.prefs.accentTone)?.[1] ?? this.host.prefs.accentTone;
+    const tone =
+      ACCENT_TONE_LABELS.find(([id]) => id === this.host.prefs.accentTone)?.[1] ?? this.host.prefs.accentTone;
     const layoutId = activeLayout(this.host.prefs);
     const layout = LAYOUTS.find((l) => l.id === layoutId)?.label ?? layoutId;
     const scale = Math.round(this.host.prefs.scale * 100);
@@ -946,7 +1012,11 @@ export class DisplaySheet {
       sec === "lang"
         ? [
             { label: tr("语言"), value: lang, sub: tr("界面与推送") },
-            { label: tr("字号"), value: `${scale}%`, sub: scale === Math.round(DEFAULT_PREFS.scale * 100) ? tr("默认") : tr("已调整") },
+            {
+              label: tr("字号"),
+              value: `${scale}%`,
+              sub: scale === Math.round(DEFAULT_PREFS.scale * 100) ? tr("默认") : tr("已调整"),
+            },
           ]
         : sec === "theme"
           ? [
@@ -984,7 +1054,8 @@ export class DisplaySheet {
     if (persist) this.displaySec[tab] = item.sec;
     for (const page of sheet.querySelectorAll<HTMLElement>(".set-page")) page.hidden = page.dataset.page !== tab;
     if (tab === "conn") this.paintConnPage();
-    for (const sub of sheet.querySelectorAll<HTMLElement>(`.set-page[data-page="${tab}"] .set-sub`)) sub.hidden = sub.dataset.sec !== item.sec;
+    for (const sub of sheet.querySelectorAll<HTMLElement>(`.set-page[data-page="${tab}"] .set-sub`))
+      sub.hidden = sub.dataset.sec !== item.sec;
     if (tab === "look") this.paintLookCards();
     const title = sheet.querySelector<HTMLElement>('[data-role="dtitle"]');
     const sub = sheet.querySelector<HTMLElement>('[data-role="dsub"]');
@@ -1099,7 +1170,13 @@ export class DisplaySheet {
         const res = await api.tunnel(wasUp ? "stop" : "start");
         this.host.tunnel = res.tunnel;
       } catch (err) {
-        this.host.flashToast(wasUp && this.host.me.public ? tr("没收到回包：隧道可能已经关了，这个页面也就断了") : tr("隧道操作失败：{p1}", { p1: errText(err) }), true, 8000);
+        this.host.flashToast(
+          wasUp && this.host.me.public
+            ? tr("没收到回包：隧道可能已经关了，这个页面也就断了")
+            : tr("隧道操作失败：{p1}", { p1: errText(err) }),
+          true,
+          8000,
+        );
       } finally {
         this.host.renderTop();
         this.paintConnPage();
@@ -1117,7 +1194,10 @@ export class DisplaySheet {
     if (this.host.tunnel.error) chan.append(el("div", "notice warn", errText(this.host.tunnel)));
 
     // 关于：两行都能点一下复制（版本、会话目录），报问题时直接粘。
-    const about = section("about", stCards([{ label: tr("bridge"), value: this.host.me.version, sub: `pi ${this.host.me.pi}` }]));
+    const about = section(
+      "about",
+      stCards([{ label: tr("bridge"), value: this.host.me.version, sub: `pi ${this.host.me.pi}` }]),
+    );
     about.classList.add("set-about");
     about.append(this.copyRow(tr("版本"), `pi ${this.host.me.pi} · bridge ${this.host.me.version}`));
     about.append(this.copyRow(tr("会话目录"), this.host.me.sessionsRoot));
@@ -1222,7 +1302,7 @@ export class DisplaySheet {
     if (!pane) return;
     // 重画会把刚按的那颗换掉：按 data-act 把焦点找回去，键盘用户不至于掉回 body。
     const active = document.activeElement;
-    const key = active instanceof HTMLElement && pane.contains(active) ? active.dataset.act ?? "" : "";
+    const key = active instanceof HTMLElement && pane.contains(active) ? (active.dataset.act ?? "") : "";
     const focusable = new Map<string, HTMLElement>();
     const keep = (node: HTMLElement): HTMLElement => {
       if (node.dataset.act) focusable.set(node.dataset.act, node);
@@ -1317,8 +1397,15 @@ export class DisplaySheet {
     const bar = el("div", "chrome-pv-bar");
     bar.append(el("span", "chrome-pv-bar-label", tr("预览宽度")));
     const seg = el("span", "chrome-seg");
-    for (const [width, label] of [["wide", tr("桌面")], ["narrow", tr("手机 390")]] as ["wide" | "narrow", string][]) {
-      const btn = el("button", (width === "narrow") === this.chromePreviewNarrow ? "on" : "", label) as HTMLButtonElement;
+    for (const [width, label] of [
+      ["wide", tr("桌面")],
+      ["narrow", tr("手机 390")],
+    ] as ["wide" | "narrow", string][]) {
+      const btn = el(
+        "button",
+        (width === "narrow") === this.chromePreviewNarrow ? "on" : "",
+        label,
+      ) as HTMLButtonElement;
       btn.type = "button";
       btn.dataset.width = width;
       btn.dataset.act = `width-${width}`;
@@ -1358,7 +1445,11 @@ export class DisplaySheet {
     const wall = el("div", "chrome-wall");
     wall.append(el("div", "levels-label", tr("点一下就收起来，再点一下放回来")));
     const groups: [string, string, [ChromeId, string, string][]][] = [
-      ["top", tr("顶栏按钮"), topItems.map(([id, iconName, name]) => [id, iconName, name] as [ChromeId, IconName, string])],
+      [
+        "top",
+        tr("顶栏按钮"),
+        topItems.map(([id, iconName, name]) => [id, iconName, name] as [ChromeId, IconName, string]),
+      ],
       ["bottom", tr("输入框下沿"), bottomItems.map(([id, name]) => [id, "·", name] as [ChromeId, string, string])],
     ];
     for (const [group, label, items] of groups) {
@@ -1392,18 +1483,12 @@ export class DisplaySheet {
         const tileIc = el("span", "chrome-tile-ic");
         if (isIconName(ic)) tileIc.append(icon(ic, { size: 12 }));
         else tileIc.textContent = ic || "·";
-        tile.append(
-          tileIc,
-          el("span", "chrome-tile-name", name),
-          el("span", "chrome-tile-eye", on ? "●" : "○"),
-        );
+        tile.append(tileIc, el("span", "chrome-tile-name", name), el("span", "chrome-tile-eye", on ? "●" : "○"));
         // 虚着的方块要说清「为什么虚」：会话限定与「默认不显示」都不在 `chrome` 里，光看键看不出来。
         const why: string[] = [];
         if (isSessionOnly(id)) why.push(tr("没开会话时不显示"));
         if (isDefaultHidden(id)) why.push(tr("默认不显示"));
-        const hint = on
-          ? tr("点一下隐藏「{p1}」", { p1: name })
-          : tr("点一下显示「{p1}」", { p1: name });
+        const hint = on ? tr("点一下隐藏「{p1}」", { p1: name }) : tr("点一下显示「{p1}」", { p1: name });
         tile.title = [hint, ...why].join(" · ");
         tile.setAttribute("aria-label", tile.title);
         tile.onclick = () => set(id, !on);
@@ -1425,7 +1510,9 @@ export class DisplaySheet {
     ptReset.title = tr("浏览器关、代码评审与工作流开");
     ptReset.onclick = () => {
       if (!this.host.connected) return;
-      this.host.act(() => this.host.send({ type: "ui.set", panelTabs: { browser: null, review: null, workflow: null } }));
+      this.host.act(() =>
+        this.host.send({ type: "ui.set", panelTabs: { browser: null, review: null, workflow: null } }),
+      );
     };
     ptHead.append(keep(ptReset));
     ptBox.append(ptHead);
@@ -1477,7 +1564,7 @@ export class DisplaySheet {
     if (!pane) return;
     // 重画会把刚按的那颗按钮换掉：按 data-act 把焦点找回去，键盘用户不至于掉回 body。
     const active = document.activeElement;
-    const key = active instanceof HTMLElement && pane.contains(active) ? active.dataset.act ?? "" : "";
+    const key = active instanceof HTMLElement && pane.contains(active) ? (active.dataset.act ?? "") : "";
     const focusable = new Map<string, HTMLElement>();
     const keep = (node: HTMLButtonElement) => {
       focusable.set(node.dataset.act ?? "", node);

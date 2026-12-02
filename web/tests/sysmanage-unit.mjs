@@ -118,9 +118,18 @@ test("filterServices：默认只看非 Microsoft 且运行中；搜索 name/disp
     filterServices(rows, { ...base, showMicrosoft: true }).map((s) => s.name),
     ["svc", "WinSvc", "Dell"],
   );
-  assert.deepEqual(filterServices(rows, { ...base, showStopped: true }).map((s) => s.name), ["svc", "StoppedSvc", "Dell"]);
-  assert.deepEqual(filterServices(rows, { ...base, query: "dell" }).map((s) => s.name), ["Dell"]);
-  assert.deepEqual(filterServices(rows, { ...base, query: "200" }).map((s) => s.name), ["Dell"]);
+  assert.deepEqual(
+    filterServices(rows, { ...base, showStopped: true }).map((s) => s.name),
+    ["svc", "StoppedSvc", "Dell"],
+  );
+  assert.deepEqual(
+    filterServices(rows, { ...base, query: "dell" }).map((s) => s.name),
+    ["Dell"],
+  );
+  assert.deepEqual(
+    filterServices(rows, { ...base, query: "200" }).map((s) => s.name),
+    ["Dell"],
+  );
 });
 
 test("格式化：GiB 口径、开机拆分", () => {

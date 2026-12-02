@@ -77,7 +77,10 @@ const BROWSERS = new Set([
 ]);
 
 export function browserName(name: string): string | null {
-  const base = name.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+  const base = name
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
   return BROWSERS.has(base) ? base : null;
 }
 
@@ -339,7 +342,10 @@ function endpoint(text: string | undefined): { port: number; loopback: boolean }
   const port = Number(text.slice(at + 1));
   if (!Number.isFinite(port)) return null;
   const host = text.slice(0, at).replace(/^\[|\]$/g, "");
-  return { port, loopback: host === "127.0.0.1" || host === "::1" || host === "localhost" || host === "0.0.0.0" || host === "*" };
+  return {
+    port,
+    loopback: host === "127.0.0.1" || host === "::1" || host === "localhost" || host === "0.0.0.0" || host === "*",
+  };
 }
 
 /** ps 的 etime：`[[dd-]hh:]mm:ss`。 */
@@ -351,7 +357,9 @@ export function etimeMs(text: string): number {
 
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { windowsHide: true, maxBuffer: 1 << 24, timeout: 10_000 }, (_err, stdout) => resolve(String(stdout ?? "")));
+    execFile(cmd, args, { windowsHide: true, maxBuffer: 1 << 24, timeout: 10_000 }, (_err, stdout) =>
+      resolve(String(stdout ?? "")),
+    );
   });
 }
 
@@ -375,7 +383,12 @@ class PowerShellProcs {
       const m = /^(\d+),(\d+),(\d+),(.*)$/.exec(line.trim());
       if (!m) continue;
       const fileTime = Number(m[3]);
-      rows.push({ pid: Number(m[1]), ppid: Number(m[2]), created: fileTime ? fileTime / 10_000 - 11_644_473_600_000 : 0, name: m[4] });
+      rows.push({
+        pid: Number(m[1]),
+        ppid: Number(m[2]),
+        created: fileTime ? fileTime / 10_000 - 11_644_473_600_000 : 0,
+        name: m[4],
+      });
     }
     return rows;
   }
@@ -452,7 +465,10 @@ export const defaultSampler: Sampler = async () => {
     return { procs, conns: [...a.conns, ...b.conns], listens: [...a.listens, ...b.listens] };
   }
   const now = Date.now();
-  const [psOut, lsof] = await Promise.all([run("ps", ["-A", "-o", "pid=,ppid=,etime=,comm="]), run("lsof", ["-nP", "-iTCP"])]);
+  const [psOut, lsof] = await Promise.all([
+    run("ps", ["-A", "-o", "pid=,ppid=,etime=,comm="]),
+    run("lsof", ["-nP", "-iTCP"]),
+  ]);
   const procs: ProcRow[] = [];
   for (const line of psOut.split(/\r?\n/)) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);

@@ -56,11 +56,14 @@ export interface ContextHost {
   readonly session: SessionState | null;
   setSheet: (back: HTMLElement) => void;
   sheetKind: SheetKind | null;
-  sheetReturn: { kind: SheetKind; run: () => void; } | null;
-  readonly stats: { tokens: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number; } | null; cost: number | null; };
+  sheetReturn: { kind: SheetKind; run: () => void } | null;
+  readonly stats: {
+    tokens: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number } | null;
+    cost: number | null;
+  };
   readonly subSheetKind: "policy" | "handoff" | "diff" | null;
   subSheetPaint: (() => void) | null;
-  readonly usage: { contextTokens: number | null; contextWindow: number | null; };
+  readonly usage: { contextTokens: number | null; contextWindow: number | null };
   wideBtn: (iconName: IconName, label: string, extra?: string) => HTMLButtonElement;
 }
 
@@ -260,14 +263,16 @@ export class ContextSheet {
             "div",
             "sub-note",
             window
-              ? tr("当前模型窗口 {p1}：两条线都按它的百分比算，且不会越过 pi 自己的压缩线。", { p1: compactSize(window) })
+              ? tr("当前模型窗口 {p1}：两条线都按它的百分比算，且不会越过 pi 自己的压缩线。", {
+                  p1: compactSize(window),
+                })
               : tr("还没拿到窗口大小：发一条消息或在有 pi 在跑的会话里打开。"),
           ),
         );
 
         const draft = {
           compact: policy?.policy.compactFrom === "session" ? policy.policy.compactPercent : null,
-          handoffOn: policy?.policy.handoffFrom === "session" ? !!policy.policy.handoffOn : null as boolean | null,
+          handoffOn: policy?.policy.handoffFrom === "session" ? !!policy.policy.handoffOn : (null as boolean | null),
           handoff: policy?.policy.handoffFrom === "session" ? policy.policy.handoffPercent : null,
         };
         const error = el("div", "sub-error");
@@ -290,7 +295,15 @@ export class ContextSheet {
         const mode = el("select", "sub-select") as HTMLSelectElement;
         mode.dataset.act = "handoff-mode";
         for (const value of ["follow", "on", "off"] as const) {
-          const opt = el("option", "", value === "follow" ? tr("跟随（{p1}）", { p1: this.sourceLabel(policy?.policy.handoffFrom) }) : value === "on" ? tr("开") : tr("关")) as HTMLOptionElement;
+          const opt = el(
+            "option",
+            "",
+            value === "follow"
+              ? tr("跟随（{p1}）", { p1: this.sourceLabel(policy?.policy.handoffFrom) })
+              : value === "on"
+                ? tr("开")
+                : tr("关"),
+          ) as HTMLOptionElement;
           opt.value = value;
           mode.append(opt);
         }
@@ -299,7 +312,15 @@ export class ContextSheet {
           draft.handoffOn = mode.value === "follow" ? null : mode.value === "on";
         };
         hRow.append(mode);
-        hRow.append(el("div", "sub-hint", tr("生效：{p1}", { p1: this.policyLineText(policy?.handoff ?? null, tr("未武装（到不了这条线就不会交接）")) })));
+        hRow.append(
+          el(
+            "div",
+            "sub-hint",
+            tr("生效：{p1}", {
+              p1: this.policyLineText(policy?.handoff ?? null, tr("未武装（到不了这条线就不会交接）")),
+            }),
+          ),
+        );
         body.append(hRow);
 
         this.policyPercentRow(
@@ -337,7 +358,9 @@ export class ContextSheet {
           el(
             "div",
             "sub-note sub-note-dim",
-            tr("项目 / 全局的默认值在「设置 → 消息与压缩」里改（web.autoCompactPercent 等）；这里只覆盖当前会话，清空即恢复跟随。"),
+            tr(
+              "项目 / 全局的默认值在「设置 → 消息与压缩」里改（web.autoCompactPercent 等）；这里只覆盖当前会话，清空即恢复跟随。",
+            ),
           ),
         );
         body.scrollTop = scroll;
@@ -355,8 +378,20 @@ export class ContextSheet {
         const scroll = body.scrollTop;
         body.textContent = "";
         body.append(
-          el("div", "sub-note", tr("交接 = 把这一摊现场写成交接文档，再开一个同目录的新会话读它继续。旧会话会停下并归档，翻回去只是读历史。")),
-          el("div", "sub-note sub-note-dim", tr("手动交接：停当前任务 → 生成交接文档 → 新会话读文档继续。自动交接：上下文到阈值时自动做同一件事（可以连着交接多轮）。")),
+          el(
+            "div",
+            "sub-note",
+            tr(
+              "交接 = 把这一摊现场写成交接文档，再开一个同目录的新会话读它继续。旧会话会停下并归档，翻回去只是读历史。",
+            ),
+          ),
+          el(
+            "div",
+            "sub-note sub-note-dim",
+            tr(
+              "手动交接：停当前任务 → 生成交接文档 → 新会话读文档继续。自动交接：上下文到阈值时自动做同一件事（可以连着交接多轮）。",
+            ),
+          ),
         );
 
         const busy = this.handoffPhase !== null;
@@ -369,7 +404,11 @@ export class ContextSheet {
           };
           body.append(el("div", "sub-note sub-status", step[this.handoffPhase ?? ""] ?? tr("交接进行中…")));
         }
-        const manual = el("button", "btn primary sub-wide", busy ? tr("交接进行中…") : tr("手动交接")) as HTMLButtonElement;
+        const manual = el(
+          "button",
+          "btn primary sub-wide",
+          busy ? tr("交接进行中…") : tr("手动交接"),
+        ) as HTMLButtonElement;
         manual.disabled = busy;
         manual.dataset.act = "handoff-now";
         let armed = false;
@@ -392,9 +431,23 @@ export class ContextSheet {
         const hRow = el("div", "sub-row");
         hRow.append(el("div", "sub-label", tr("自动交接")));
         const on = policy?.handoff != null;
-        hRow.append(el("div", "sub-value", on ? tr("已开启：{p1}", { p1: this.policyLineText(policy!.handoff, "") }) : tr("未开启")));
+        hRow.append(
+          el(
+            "div",
+            "sub-value",
+            on ? tr("已开启：{p1}", { p1: this.policyLineText(policy!.handoff, "") }) : tr("未开启"),
+          ),
+        );
         body.append(hRow);
-        body.append(el("div", "sub-hint", tr("自动交接和自动压缩的阈值不能是同一个值，也不会同时触发：交接在达到阈值时立即中断当前轮，压缩则等这一轮结束。")));
+        body.append(
+          el(
+            "div",
+            "sub-hint",
+            tr(
+              "自动交接和自动压缩的阈值不能是同一个值，也不会同时触发：交接在达到阈值时立即中断当前轮，压缩则等这一轮结束。",
+            ),
+          ),
+        );
         const config = el("button", "btn ghost", tr("设置阈值…"));
         config.onclick = () => this.openPolicySheet();
         const foot = el("div", "sub-foot");

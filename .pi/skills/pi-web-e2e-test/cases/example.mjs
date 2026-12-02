@@ -10,14 +10,14 @@
 export const meta = {
   title: "开新会话 + 输入 + 技能面板",
   expect: "能创建会话、把文字写进 composer、打开并关闭技能面板。",
-  slug: "demo"
+  slug: "demo",
 };
 
 export default async function (h) {
   await h.case({
     id: "new-session-composer",
     title: "开新会话 + 输入 + 技能面板",
-    expect: meta.expect
+    expect: meta.expect,
   });
 
   await h.step("打开「开新会话」", { say: "先点左上角的开新会话。" });
@@ -25,16 +25,12 @@ export default async function (h) {
   await h.expect("新会话面板出现", await h.page.locator(".new-sheet").isVisible(), true);
 
   await h.step("确认创建会话", { say: "直接点新会话，用默认目录。" });
-  await h.click('.new-sheet .sheet-foot button.btn.primary', { label: "新会话" });
+  await h.click(".new-sheet .sheet-foot button.btn.primary", { label: "新会话" });
   await h.waitFor(".composer textarea", { state: "visible", timeout: 20000 });
 
   await h.step("在输入框里打字", { say: "在输入框里打一句话。" });
   await h.fill(".composer textarea", "这是一个 e2e 示例。", { label: "输入框" });
-  await h.expect(
-    "输入框里的文字",
-    await h.page.locator(".composer textarea").inputValue(),
-    "这是一个 e2e 示例。"
-  );
+  await h.expect("输入框里的文字", await h.page.locator(".composer textarea").inputValue(), "这是一个 e2e 示例。");
 
   await h.step("打开技能面板", { say: "再点技能，看看面板能不能弹出来。" });
   await h.click('button[data-act="skills"]', { label: "技能" });

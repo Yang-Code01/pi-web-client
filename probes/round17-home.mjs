@@ -41,10 +41,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const A = { id: "probe-home", name: "有工作目录的会话", cwd: REPO, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "定位探针" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const A = {
+  id: "probe-home",
+  name: "有工作目录的会话",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "定位探针",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let sock = null;
 const send = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
@@ -57,7 +87,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -107,11 +140,30 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: A.id, state: A, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: A.id,
+          state: A,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   // Starts with no sessions: the first half of the probe is the "there is no cwd yet" case.
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -122,21 +174,30 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await until(async () => (await page.locator(".new-session [data-act=\"new\"]").count()) >= 1, 8000, "new-session button");
+  await until(
+    async () => (await page.locator('.new-session [data-act="new"]').count()) >= 1,
+    8000,
+    "new-session button",
+  );
 
   // 1) No session → the button exists, disabled, and says why (an absent button reads as a bug).
-  await page.locator(".new-session [data-act=\"new\"]").click();
+  await page.locator('.new-session [data-act="new"]').click();
   await until(async () => page.locator(".sheet.new-sheet").isVisible(), 5000, "new-session sheet");
   await page.locator(".sheet.new-sheet .ns-row .btn.ghost", { hasText: "浏览" }).click();
-  const sheetHome = page.locator(".sheet.new-sheet .dir-head [data-act=\"dir-home\"]");
+  const sheetHome = page.locator('.sheet.new-sheet .dir-head [data-act="dir-home"]');
   await until(async () => sheetHome.isVisible(), 5000, "⌂ inside the sheet's browser");
   const label = (await sheetHome.innerText()).trim();
   log("label:", label, "| disabled:", await sheetHome.isDisabled(), "| title:", await sheetHome.getAttribute("title"));
   assert(label.includes("工作目录"), `the button is labelled 工作目录 (got ${JSON.stringify(label)})`);
   assert(await sheetHome.isDisabled(), "without a session it is disabled");
-  assert(String(await sheetHome.getAttribute("title")).includes("还没有会话"), "the tooltip explains why it is disabled");
+  assert(
+    String(await sheetHome.getAttribute("title")).includes("还没有会话"),
+    "the tooltip explains why it is disabled",
+  );
   await page.screenshot({ path: path.join(OUT, "1-no-session.png") });
   await page.locator(".sheet.new-sheet .sheet-head .btn.ghost", { hasText: "取消" }).click();
   await until(async () => (await page.locator(".sheet.new-sheet").count()) === 0, 5000, "sheet closes");
@@ -145,22 +206,30 @@ try {
   send({ type: "session.state", session: A });
   await until(async () => (await page.locator(".session-card").count()) >= 1, 5000, "session card");
   await page.locator(".session-card").first().click();
-  await until(async () => await page.locator("[data-act=\"files\"]").isVisible(), 8000, "file explorer button");
-  await page.locator("[data-act=\"files\"]").click();
-  const home = page.locator(".viewer [data-act=\"dir-home\"]").first();
+  await until(async () => await page.locator('[data-act="files"]').isVisible(), 8000, "file explorer button");
+  await page.locator('[data-act="files"]').click();
+  const home = page.locator('.viewer [data-act="dir-home"]').first();
   await until(async () => home.isVisible(), 8000, "⌂ in the file explorer");
   assert(!(await home.isDisabled()), "with a session it is enabled");
   log("explorer title:", await home.getAttribute("title"));
 
   await page.locator(".viewer .dir-row", { hasText: "subfolder" }).first().click();
-  await until(async () => (await page.locator(".viewer .dir-path").first().innerText()).trim().endsWith("subfolder"), 5000, "walked into subfolder/");
+  await until(
+    async () => (await page.locator(".viewer .dir-path").first().innerText()).trim().endsWith("subfolder"),
+    5000,
+    "walked into subfolder/",
+  );
   log("walked to:", (await page.locator(".viewer .dir-path").first().innerText()).replace(/\s+/g, " "));
 
   await home.click();
-  await until(async () => {
-    const crumbs = (await page.locator(".viewer .dir-path").first().innerText()).replace(/\s+/g, " ").trim();
-    return crumbs.endsWith("pi-web-client");
-  }, 5000, "⌂ jumps back to the session cwd");
+  await until(
+    async () => {
+      const crumbs = (await page.locator(".viewer .dir-path").first().innerText()).replace(/\s+/g, " ").trim();
+      return crumbs.endsWith("pi-web-client");
+    },
+    5000,
+    "⌂ jumps back to the session cwd",
+  );
   const back = (await page.locator(".viewer .dir-path").first().innerText()).replace(/\s+/g, " ").trim();
   log("after ⌂:", back);
   assert(back.includes("pi-web-client"), `back at the cwd (got ${JSON.stringify(back)})`);
