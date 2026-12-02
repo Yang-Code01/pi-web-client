@@ -1289,6 +1289,11 @@
     transform: none;
   }
 }
+/* 底牌翻开（table.ts 在确定的瞬间给新牌加 .flip）：只有这一处用它，别让这个类再变成死代码。 */
+.pc.flip {
+  animation: ddz-flip 0.34s ease-out both;
+  transform-origin: 50% 60%;
+}
 @keyframes ddz-flip {
   from {
     transform: rotateY(-96deg) scale(0.94);

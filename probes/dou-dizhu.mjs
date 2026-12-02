@@ -1,5 +1,5 @@
 /**
- * 斗地主端到端（D488 / D489 / D490）。三份真内网通、真桥、真页面，跑完一局。
+ * 斗地主端到端（D501–D508）。三份真内网通、真桥、真页面，跑完一局。
  *
  * 要三份测试环境（同机、互相是好友）。先起：
  *   node .pi/skills/pi-web-client-test-dev/bin/env.mjs start --dir <worktree> --name dz1 --peers 1 --build --no-open
@@ -35,10 +35,23 @@ const check = (name, ok, extra = "") => {
   if (!ok) bad += 1;
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? `  — ${extra}` : ""}`);
 };
+/** 前置条件不成立就地收尾：后面的 snap(null) 会抛 TypeError，整段探针崩掉就看不到后面的结论了。 */
+const fatal = (name, extra = "") => {
+  check(name, false, extra);
+  console.log(`
+1 条失败（探针提前结束）  截图：${SHOTS}`);
+  process.exit(1);
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // ---------------------------------------------------------------- 找三份测试环境
+
+/** instances.json 的两种形状（数组 / {instances: [...]}）统一成数组。 */
+function instanceList(all) {
+  if (!all) return [];
+  return Array.isArray(all) ? all : (all.instances ?? Object.values(all));
+}
 
 function instances() {
   const file = path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev/instances.json");
@@ -52,8 +65,7 @@ function instances() {
 function targets() {
   const env = process.env.PI_DDZ_BRIDGES;
   if (env) {
-    const all = instances();
-    const list = !all ? [] : Array.isArray(all) ? all : (all.instances ?? Object.values(all));
+    const list = instanceList(instances());
     return env.split(",").map((raw, i) => {
       const [bridge, peer] = raw.split(":");
       const root = process.env.PI_TEST_STATE_DIR ?? path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev");
@@ -70,7 +82,7 @@ function targets() {
   const all = instances();
   if (!all)
     throw new Error("找不到 instances.json；先用 test-dev 技能起 dz1/dz2/dz3，或设 PI_DDZ_BRIDGES=17888,17894,17900");
-  const list = Array.isArray(all) ? all : (all.instances ?? Object.values(all));
+  const list = instanceList(all);
   const byName = new Map(list.map((it) => [it.id ?? it.name, it]));
   const out = [];
   for (const name of ["dz1", "dz2", "dz3"]) {
@@ -225,6 +237,7 @@ check("落后 rev 回 409", stale.status === 409, stale.data.error);
 
 // 叫地主：先叫，再让下家抢一次（倍数 ×2），第三家不抢
 let turn = s.turn;
+if (turn === null) fatal("发牌后有人轮到叫牌", "turn=null");
 let sc = await snap(turn);
 const beforeRev = sc.rev;
 const c1 = await act(turn, { kind: "call", yes: true }, sc);
@@ -245,7 +258,7 @@ check("抢一次后倍数 ×2", s.multiplier === 2, String(s.multiplier));
 sc = await snap(s.turn);
 s = await actOrThrow(sc.seat, { kind: "rob", yes: false }, sc);
 
-// 叫完地主之后是「加倍」阶段（D491）：三家各自点一下，全部走完才开打。
+// 叫完地主之后是「加倍」阶段（D502）：三家各自点一下，全部走完才开打。
 for (let i = 0; i < 8; i++) {
   const st = await snap(0);
   if (st.phase === "playing") break;
@@ -259,7 +272,7 @@ for (let i = 0; i < 8; i++) {
   s = await actOrThrow(seat, { kind: "double", yes: seat === st.landlord }, mine);
 }
 check("加倍阶段三家走完", s.bidStage === null && s.doubles >= 1, `doubles=${s.doubles}`);
-check("地主确定", s.landlord !== null && s.phase === "playing", `landlord=${s.landlord}`);
+if (s.landlord === null || s.phase !== "playing") fatal("地主确定", `landlord=${s.landlord} phase=${s.phase}`);
 check("地主手牌 20 张", (await snap(s.landlord)).hand.length === 20);
 check("底牌亮出", Array.isArray(s.bottom) && s.bottom.length === 3);
 check(
@@ -413,7 +426,7 @@ if (!NO_UI) {
   for (const { page } of pages.slice(1)) {
     await page.locator('#rail button[aria-label="消息"]').click();
     await page.waitForSelector("#list .row", { timeout: 8000 });
-    await page.locator("#list .row", { hasText: "dz1" }).first().click();
+    await page.locator("#list .row", { hasText: IDS[0].name }).first().click();
     await page.waitForSelector(".ddz-invite", { timeout: 8000 });
     // 聊天里可能躺着一张老邀请：点最新那张（老的桌早就散了，点了是 404）。
     await page.locator(".ddz-invite button", { hasText: "加入牌桌" }).last().click();
@@ -511,7 +524,7 @@ if (!NO_UI) {
   }
   check("有人叫过地主", callerSeen);
 
-  // 叫完地主之后是「加倍」阶段（D491）：三家各自点「加倍 / 不加倍」才开打。
+  // 叫完地主之后是「加倍」阶段（D502）：三家各自点「加倍 / 不加倍」才开打。
   let doubled = 0;
   for (let step = 0; step < 12; step++) {
     const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
@@ -648,7 +661,7 @@ if (!NO_UI) {
       await sleep(120);
     }
 
-    // 表情与快捷语只作为牌桌事件，不进聊天记录（D490）
+    // 表情与快捷语只作为牌桌事件，不进聊天记录（D507）
     const emote = page.locator(".ddz-emotes button").first();
     if (await emote.count()) {
       await emote.click();

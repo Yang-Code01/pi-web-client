@@ -79,8 +79,8 @@ export class Messages {
   private readonly typingSentAt = new Map<string, number>();
   /** 补发过的公告 id：outbox 投递成功后就删了，光靠它挡不住第二次补发（评审 #11）。 */
   private readonly replayed = new Map<string, Set<string>>();
-  /** 收到斗地主成绩时外面（GameService）来记一笔；history 不依赖游戏模块。 */
-  gameResultHook: ((payload: unknown) => void) | null = null;
+  /** 收到斗地主成绩时由 GameService 来记一笔（带已校验的发送方）；history 不依赖游戏模块。 */
+  gameResultHook: ((payload: unknown, from: string) => void) | null = null;
   private mixedFilePending: (peerId: string, fileIds: string[]) => boolean = () => false;
 
   constructor(
@@ -1059,8 +1059,8 @@ export class Messages {
     const at = Number(message?.at) || Date.now();
     const seq = Number(message?.seq);
     const replyTo = message?.replyTo && typeof message.replyTo === "object" ? message.replyTo : undefined;
-    // 公告 / 邀请卡 / 成绩条：坏形状降级成普通文本，成绩那条顺手交给 gameResultHook（D490）。
-    const extra: MessageExtras = incomingExtras(message, (m) => this.ctx.log(m), this.gameResultHook);
+    // 公告 / 邀请卡 / 成绩条：坏形状降级成普通文本，成绩那条顺手交给 gameResultHook（D502）。
+    const extra: MessageExtras = incomingExtras(message, (m) => this.ctx.log(m), this.gameResultHook, claimed.nodeId);
     // `via` 跟着消息走：对端也要能看见「这条是 agent 代发的」，不能只在自己这边挂徽章。
     this.ctx.history.append(
       thread,

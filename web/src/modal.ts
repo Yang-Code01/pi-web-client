@@ -245,7 +245,25 @@ export function retireOverlay(node: HTMLElement | null): void {
  * 新窗口拿不到 `window.opener`。
  */
 export function openExternal(url: string): void {
-  if (!/^https?:\/\//i.test(url)) return;
+  openAnchor(httpUrl(url));
+}
+
+/**
+ * 同源相对路径的出口（`/?settings=whatsnew` 这类）：站内跳转不能交给 `openExternal`，
+ * 它只收 http(s)，相对路径会被直接丢掉（点了没反应）。
+ */
+export function openLocal(url: string): void {
+  openAnchor(/^\/(?!\/)/.test(url) ? url : null);
+}
+
+/** 打开本地对象 URL（记录截图预览）：认 blob: / data:image，以及已落盘截图用的同源 `/api/image?…`。 */
+export function openBlobImage(url: string): void {
+  openAnchor(/^(blob:|data:image\/|\/api\/image\?)/i.test(url) ? url : null);
+}
+
+/** 几个出口共用的最后一步：`null` 就是不认这个 URL，直接不动作。 */
+export function openAnchor(url: string | null): void {
+  if (!url) return;
   const a = document.createElement("a");
   a.href = url;
   a.target = "_blank";
@@ -253,12 +271,12 @@ export function openExternal(url: string): void {
   a.click();
 }
 
-/** 打开本地对象 URL（记录截图预览）：认 blob: / data:image，以及已落盘截图用的同源 `/api/image?…`。 */
-export function openBlobImage(url: string): void {
-  if (!/^(blob:|data:image\/|\/api\/image\?)/i.test(url)) return;
-  const a = document.createElement("a");
-  a.href = url;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  a.click();
+/** 收成规范的 http(s) 地址（与前导空白、大写 scheme 兼容）；不是就当没有。 */
+function httpUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
 }

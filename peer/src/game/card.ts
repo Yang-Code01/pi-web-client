@@ -1,7 +1,7 @@
 import { TABLE_ID_RE, TOKEN_RE } from "./table.ts";
 
 /**
- * 邀请卡与成绩条挂在**普通文字消息**上（D490）：旧版本不认识这两个字段，就照常显示 `text`。
+ * 邀请卡与成绩条挂在**普通文字消息**上（D502）：旧版本不认识这两个字段，就照常显示 `text`。
  * 形状校验放在这里，`/send` 与 `/peer/inbox` 两边共用 —— 发出去的和收到的必须是同一套标准。
  */
 
@@ -14,8 +14,8 @@ export interface GameInvite {
 }
 
 export interface GameResultPayload {
-  /** 房主那台的 nodeId：桌号只有 4 位，不同房主的桌会撞号，成绩去重要连它一起看。 */
-  host?: string;
+  /** 房主那台的 nodeId：桌号只有 4 位，不同房主的桌会撞号，成绩去重要连它一起看。必填。 */
+  host: string;
   tableId: string;
   roundId: string;
   delta: number;
@@ -45,16 +45,19 @@ export function normalizeResult(raw: unknown): GameResultPayload | null {
   const it = raw as Record<string, unknown>;
   const tableId = typeof it.tableId === "string" ? it.tableId : "";
   const roundId = typeof it.roundId === "string" ? it.roundId : "";
-  const delta = Number(it.delta);
-  if (!TABLE_ID_RE.test(tableId) || !roundId || !Number.isFinite(delta) || Math.abs(delta) > 100_000) return null;
-  const out: GameResultPayload = { tableId, roundId, delta };
+  const host = typeof it.host === "string" ? it.host : "";
+  // delta 只认真的数字：`Number(null)` / `Number("")` 都是 0，脏帧会被当成「0 分」占掉去重键。
+  if (typeof it.delta !== "number" || !Number.isInteger(it.delta) || Math.abs(it.delta) > 100_000) return null;
+  // 成绩必须带房主：去重键靠它，缺了就会和别的房主同号对局撞在一起。
+  if (!TABLE_ID_RE.test(tableId) || !roundId || !NODE_RE.test(host)) return null;
+  const delta = it.delta;
+  const out: GameResultPayload = { host, tableId, roundId, delta };
   // 只认真类型：`Number(null)` / `Number("")` 都是 0，脏字段会被当成合法时间/倍数/座位写进成绩。
   if (typeof it.at === "number" && Number.isFinite(it.at)) out.at = it.at;
   if (typeof it.multiplier === "number" && Number.isFinite(it.multiplier)) out.multiplier = it.multiplier;
   if (typeof it.landlordWin === "boolean") out.landlordWin = it.landlordWin;
   if (typeof it.seat === "number" && Number.isInteger(it.seat)) out.seat = it.seat;
   if (typeof it.landlord === "boolean") out.landlord = it.landlord;
-  if (typeof it.host === "string" && NODE_RE.test(it.host)) out.host = it.host;
   return out;
 }
 

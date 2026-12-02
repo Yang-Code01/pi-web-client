@@ -6,7 +6,7 @@ import { ScoreStore, type ScoreBook } from "./scores.ts";
 import { Table, TableError, TABLE_ID_RE, TOKEN_RE, type TableAction, type TableSnapshot } from "./table.ts";
 
 /**
- * 斗地主的服务层：谁开桌、谁是大厅、成绩落在哪、以及三跳通路（D488）。
+ * 斗地主的服务层：谁开桌、谁是大厅、成绩落在哪、以及三跳通路（D502）。
  *
  * 页面只认本机 peer 的回环接口；本机 peer 再出站去找房主那台 peer。
  * 远端只是把请求转给 `Table`，权威状态始终在房主进程里。
@@ -104,7 +104,7 @@ export class GameService {
 
   // ---------------------------------------------------------------- 房主侧
 
-  /** 开一张桌（回环）：桌号 4 位数字、桌令牌 16 位十六进制（D490）。 */
+  /** 开一张桌（回环）：桌号 4 位数字、桌令牌 16 位十六进制（D502）。 */
   open(): CurrentTable {
     if (this.table && !this.table.isClosed && this.table.seated > 0)
       throw new GameError("已经开了一张桌，先把那张关掉", 409);
@@ -112,6 +112,9 @@ export class GameService {
     const tableId = String(randomInt(1000, 10000));
     const token = randomBytes(8).toString("hex");
     const table = this.startTable(tableId, token);
+    // 上一张桌的墓碑时间要清掉：open() 在 30 秒内重开是允许的，但新桌若经 act:{kind:"close"}
+    // 关掉（不走 close()），tick 会把没过期的墓碑当成早就过期立刻删掉。
+    this.closedAt = 0;
     this.current = {
       tableId,
       token,
@@ -176,7 +179,7 @@ export class GameService {
     return { ok: true };
   }
 
-  /** 结算：自己那记录在本机；别人那按人投递（D490）。 */
+  /** 结算：自己那记录在本机；别人那按人投递（D502）。 */
   private settle(
     table: Table,
     result: {
@@ -204,6 +207,7 @@ export class GameService {
           multiplier: mine,
           landlordWin: result.landlordWin,
           seat,
+          landlord: seat === result.landlord,
         });
         continue;
       }
@@ -317,12 +321,11 @@ export class GameService {
       }
       this.table = null;
     } else {
+      // 离开不需要 rev 校验：带 0 会被房主当成「状态落后」回 409，然后被下面吞掉，座位一直挂到掉线扫描。
       await this.remote<unknown>(current, "act", {
         nodeId: this.deps.nodeId,
         key: current.key,
         act: { kind: "leave" },
-        rev: 0,
-        roundId: "",
       }).catch(() => null);
     }
     this.forget();
@@ -334,10 +337,17 @@ export class GameService {
   }
 
   /** 别人投过来的成绩（本机是参战者那一侧）。 */
-  recordResult(raw: unknown): boolean {
+  recordResult(raw: unknown, from = ""): boolean {
     const rec = normalizeResult(raw);
     if (!rec) {
       this.deps.log("收到的斗地主成绩格式不对，已忽略");
+      return false;
+    }
+    // 只认「发件人就是房主、而且我确实坐在这张桌上」的成绩：否则任何联系人发一条带
+    // gameResult 的消息就能往成绩册里写任意分数（评审 #10，成绩就没可信度了）。
+    const mine = this.current;
+    if (rec.host !== from || !mine || mine.tableId !== rec.tableId || mine.host !== rec.host) {
+      this.deps.log(`忽略一张来路不明的斗地主成绩（${from || "未知"} ← 桌 ${rec.tableId}）`);
       return false;
     }
     return this.scores.record({
@@ -351,10 +361,6 @@ export class GameService {
       seat: rec.seat,
       landlord: rec.landlord,
     });
-  }
-
-  currentTable(): CurrentTable | null {
-    return this.current;
   }
 
   private forget(): void {

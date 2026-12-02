@@ -57,7 +57,19 @@ export async function handlePeerGameRoute(ctx: PeerGameCtx): Promise<boolean> {
   const method = ctx.req.method ?? "";
   // 方法必须和 peer 侧的端点成对：否则一次 GET（图片 src、链接预取）就能开桌 / 关桌 / 代打一步。
   if (method !== route.method) return false;
-  const raw: unknown = method === "POST" ? await ctx.readBody(ctx.req).catch(() => null) : {};
+  let raw: unknown = {};
+  if (method === "POST") {
+    try {
+      raw = await ctx.readBody(ctx.req);
+    } catch (err) {
+      // 读体失败（超过 30MB / 传一半断了）就地报错：吞成空对象会让 join/act 回「格式不对」，
+      // 真正的原因（太大、断了）既不在响应里也不在日志里。
+      const status =
+        typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : 413;
+      ctx.json(ctx.res, status, { error: `请求体没读完：${(err as Error).message}` });
+      return true;
+    }
+  }
   const body = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
     ctx.json(ctx.res, 200, await route.run({ ...ctx, body }));

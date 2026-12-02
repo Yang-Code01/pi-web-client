@@ -109,14 +109,35 @@ test("桌令牌不对回 403，桌号不对回 404", () => {
   service.stop();
 });
 
-test("成绩：同一局同一轮重复投递只记一次，最近 20 局", () => {
-  const { service } = makeService();
-  const base = { tableId: "1234", multiplier: 2, landlordWin: true, seat: 1 };
-  assert.equal(service.recordResult({ ...base, roundId: "1234-1", delta: 4 }), true);
-  assert.equal(service.recordResult({ ...base, roundId: "1234-1", delta: 4 }), false);
-  for (let i = 2; i <= 25; i++) service.recordResult({ ...base, roundId: `1234-${i}`, delta: 1 });
+test("成绩：只认房主本人投来的、而且我确实坐在那张桌上；同一轮只记一次，最近 20 局", async () => {
+  const service = new GameService({
+    nodeId: "n-guest",
+    nickname: () => "客人",
+    discovery: { byId: () => ({ addr: "127.0.0.1", port: 9 }) },
+    messages: { send: () => undefined } as unknown as Messages,
+    log: () => {},
+  });
+  // 先坐进 n-host 的 1234 桌：成绩的「来路」校验要拿 current 对。
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ state: { tableId: "1234", rev: 1, phase: "room" }, key: "k1" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch;
+  try {
+    await service.join({ tableId: "1234", token: "0123456789abcdef", host: "n-host" });
+  } finally {
+    globalThis.fetch = orig;
+  }
+
+  const base = { host: "n-host", tableId: "1234", multiplier: 2, landlordWin: true, seat: 1 };
+  assert.equal(service.recordResult({ ...base, roundId: "1234-1", delta: 4 }, "n-host"), true);
+  assert.equal(service.recordResult({ ...base, roundId: "1234-1", delta: 4 }, "n-host"), false);
+  // 别的联系人冒充房主发的成绩一律不记（评审 #10）。
+  assert.equal(service.recordResult({ ...base, roundId: "1234-2", delta: 99 }, "n-evil"), false);
+  for (let i = 2; i <= 25; i++) service.recordResult({ ...base, roundId: `1234-${i}`, delta: 1 }, "n-host");
   const view = service.scoresView();
-  assert.equal(view.me, "n-host");
+  assert.equal(view.me, "n-guest");
   assert.equal(view.recent.length, 20, "只留最近 20 局");
   assert.equal(view.total, 4 + 24);
   service.stop();

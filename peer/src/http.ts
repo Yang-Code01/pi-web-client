@@ -501,7 +501,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         return json(res, result.status, result.body);
       }
 
-      // 斗地主（D488）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
+      // 斗地主（D502）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
       // 四个巨石文件的 max-lines 棘轮（D498）只许变小，游戏代码不许堆进来。
       if (await handleGameHttp({ game, url, req, res, loopback, readBody, json })) return;
 

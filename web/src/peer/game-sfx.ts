@@ -80,19 +80,23 @@ export class Sfx {
     amp.gain.setValueAtTime(0.0001, at);
     amp.gain.exponentialRampToValueAtTime(peak, at + 0.012);
     amp.gain.exponentialRampToValueAtTime(0.0001, at + t.dur);
-    const tail = t.pan ? this.panner(t.pan, amp) : amp;
-    osc.connect(amp).connect(tail).connect(ctx.destination);
+    const pan = t.pan ? this.panner(t.pan) : null;
+    osc.connect(amp);
+    if (pan) amp.connect(pan).connect(ctx.destination);
+    else amp.connect(ctx.destination);
     osc.start(at);
     osc.stop(at + t.dur + 0.02);
   }
 
-  /** 把一条链挂到左右声像上；没有 StereoPanner 就直连。 */
-  private panner(pan: number, node: AudioNode): AudioNode {
+  /**
+   * 建一条声像链（**不接线**，由调用方决定怎么接）：没有 StereoPanner 就回 null，走直连。
+   * 别在这里连上：前一次实现里它自己接了一次、调用方又接一次，带声像的音全是双份增益（+6dB）。
+   */
+  private panner(pan: number): StereoPannerNode | null {
     const ctx = this.ctx;
-    if (!ctx || typeof ctx.createStereoPanner !== "function") return node;
+    if (!ctx || typeof ctx.createStereoPanner !== "function") return null;
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, pan));
-    node.connect(p);
     return p;
   }
 
@@ -123,8 +127,10 @@ export class Sfx {
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(o.gain ?? 0.09, at);
     amp.gain.exponentialRampToValueAtTime(0.0001, at + o.dur);
-    const tail = o.pan ? this.panner(o.pan, amp) : amp;
-    src.connect(filter).connect(amp).connect(tail).connect(ctx.destination);
+    const pan = o.pan ? this.panner(o.pan) : null;
+    src.connect(filter).connect(amp);
+    if (pan) amp.connect(pan).connect(ctx.destination);
+    else amp.connect(ctx.destination);
     src.start(at);
     src.stop(at + o.dur + 0.02);
   }

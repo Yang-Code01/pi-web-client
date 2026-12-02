@@ -1,5 +1,5 @@
 /**
- * 斗地主的牌型与比大小（D489）。纯函数，不认识牌桌、不认识网络 —— 状态机（table.ts）与
+ * 斗地主的牌型与比大小（D502）。纯函数，不认识牌桌、不认识网络 —— 状态机（table.ts）与
  * 贪心 AI（ai.ts）都只在它上面搭。
  *
  * 牌型就这些：单 / 对 / 三 / 三带一 / 三带二 / 顺子（≥5 张）/ 连对（≥3 对）/
@@ -7,7 +7,7 @@
  * 领出不能「不出」；压牌要么同型同张数更大，要么炸弹 / 王炸 —— 判断全在 `beats()`。
  */
 
-import { CHAIN_MAX_RANK, DECK_SIZE, cardsLabel, rankOf } from "./cards.ts";
+import { CHAIN_MAX_RANK, DECK_SIZE, RANK_JOKER_BIG, RANK_JOKER_SMALL, cardsLabel, rankOf } from "./cards.ts";
 
 export type ComboKind =
   | "single"
@@ -87,7 +87,8 @@ function isCard(card: unknown): card is number {
 /** 王炸：两张王。 */
 function rocketCombo(groups: Tally, n: number): Combo | null {
   const ranks = groups.map(([rank]) => rank);
-  if (n === 2 && ranks.length === 2 && ranks[0] === 16 && ranks[1] === 17) return combo("rocket", 17, 2);
+  if (n === 2 && ranks.length === 2 && ranks[0] === RANK_JOKER_SMALL && ranks[1] === RANK_JOKER_BIG)
+    return combo("rocket", RANK_JOKER_BIG, 2);
   return null;
 }
 
@@ -140,14 +141,7 @@ function fourWingCombo(groups: Tally, cards: readonly number[]): Combo | null {
  * 认一手牌。认不出就是 `null`（不是抛异常）：玩家点错、AI 托管的候选、网络上来的脏 act
  * 都走这里，用 `null` 一条路统一处理。
  *
- * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
- * 的带牌不设限（可以带 2、可以带王）。
- */
-/**
- * 认一手牌。认不出就是 `null`（不是抛异常）：玩家点错、AI 托管的候选、网络上来的脏 act
- * 都走这里，用 `null` 一条路统一处理。
- *
- * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
+ * 段位划分照欢乐斗地主的经典玩法说明：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
  * 的带牌不设限（可以带 2、可以带王）。
  */
 export function parseCombo(cards: readonly number[]): Combo | null {

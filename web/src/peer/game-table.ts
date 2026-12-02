@@ -422,6 +422,8 @@ export class TableView {
 
     // 对手的牌：背面一摞 + 张数；明牌的人直接把牌摊出来。
     if (empty || s.seat === snap.seat || snap.phase === "room") {
+      // 缓存键要跟着清：否则清空后算出同一个键会被当成「没变」直接跳过，牌堆一直是空的。
+      delete refs.stack.dataset.key;
       refs.stack.replaceChildren();
       refs.stack.hidden = true;
     } else if (s.hand && s.hand.length) {
@@ -789,10 +791,10 @@ export class TableView {
     window.setTimeout(() => el.remove(), BUBBLE_MS);
   }
 
-  /** 座位在声场里的左右：右边那家偏右声道，左边那家偏左，自己居中。 */
+  /** 座位在声场里的左右：槽位 0 是自己（居中）、1 是左边那家、2 是右边那家（见 CSS 的 data-seat）。 */
   private pan(seat: SeatNo): number {
-    const slot = this.slotOf(seat);
-    return slot === 1 ? 0.6 : slot === 2 ? -0.6 : 0;
+    const PAN_OF_SLOT: readonly number[] = [0, -0.6, 0.6];
+    return PAN_OF_SLOT[this.slotOf(seat)] ?? 0;
   }
 
   private shake(strong = false): void {
@@ -1052,10 +1054,12 @@ export class TableView {
     this.host.setPicked([...next]);
   }
 
-  /** 点一张牌 = 同点数的全选 / 全取消（QQ 的手感）。 */
+  /** 点一张牌 = 同点数的全选 / 全取消（QQ 的手感）。大小王都算 rank 13，只能按单张自己选。 */
   private pickRank(card: number): void {
-    const rank = faceOf(card).rank;
-    const same = this.snap ? this.snap.hand.filter((c) => faceOf(c).rank === rank) : [card];
+    const face = faceOf(card);
+    const same = !this.snap
+      ? [card]
+      : this.snap.hand.filter((c) => (face.joker ? c === card : faceOf(c).rank === face.rank));
     const on = !this.host.picked.has(card);
     const next = new Set(this.host.picked);
     for (const c of same) {

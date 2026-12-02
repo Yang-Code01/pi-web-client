@@ -3,7 +3,7 @@ import { TableView } from "./game-table.ts";
 import type { TableSnapshot } from "./game-types.ts";
 
 /**
- * 游戏中心里「斗地主」这一页（D488）。
+ * 游戏中心里「斗地主」这一页（D502）。
  *
  * 页面自己不碰远端：所有请求都打到本机桥的 `/api/peer/game/*`，桥再转给本机 peer，
  * 由本机 peer 出站去房主那台。权威状态永远在房主的 peer 进程里，这里拿到的只是快照。
@@ -12,9 +12,6 @@ import type { TableSnapshot } from "./game-types.ts";
  * 轮询 500ms；`rev` 不变就不重画。自己出牌先在本地抹掉手牌（乐观回显），
  * 服务端回来的快照覆盖它。
  */
-
-export type { LastPlay, RoundResult, SeatView, TableEvent, TableSnapshot } from "./game-types.ts";
-export type { TableSnapshot as Snapshot } from "./game-types.ts";
 
 export interface GameInvite {
   tableId: string;
@@ -27,7 +24,7 @@ export interface GamePanelHost {
   /** 点了邀请卡「加入牌桌」：把页面切到游戏页（面板自己不会 go 页面）。 */
   openGame(): void;
   contacts(): { nodeId: string; nickname: string; online: boolean }[];
-  /** 群会话：邀请卡也能发到群里（D490「群聊同一条路」）。 */
+  /** 群会话：邀请卡也能发到群里（D502「群聊同一条路」）。 */
   groups(): { id: string; name: string }[];
   nameOf(nodeId: string): string;
   toast(msg: string): void;
@@ -107,12 +104,24 @@ export class GamePanel {
   private tickTimer: number | null = null;
   private offset = 0;
   private table: TableView | null = null;
+  /** 在途 state 请求的序号：慢的那条回来时不许盖掉新的（rev 会回退、手牌闪一下）。 */
+  private reqSeq = 0;
 
   constructor(host: GamePanelHost) {
     this.host = host;
+    // 监听挂在面板自己的根上，只注册一次：mount() 会在换壳（窗口变窄）时被再调一次，
+    // 写在那里就会一层层叠加回调。
+    this.el.addEventListener("pointerdown", () => {
+      this.pointerDown = true;
+    });
+    const up = () => {
+      this.pointerDown = false;
+    };
+    this.el.addEventListener("pointerup", up);
+    this.el.addEventListener("pointercancel", up);
   }
 
-  /** 只在「游戏」页可见时轮询（D488：心跳就是轮询本身）。 */
+  /** 只在「游戏」页可见时轮询（D502：心跳就是轮询本身）。 */
   setActive(on: boolean): void {
     if (this.active === on) return;
     this.active = on;
@@ -130,7 +139,9 @@ export class GamePanel {
 
   /** 从 `/game/state` 同步一次；404/410 = 现在没坐桌，回大厅。 */
   async refresh(): Promise<void> {
+    const seq = ++this.reqSeq;
     const res = await this.api("/api/peer/game/state");
+    if (seq !== this.reqSeq) return;
     const synced = snapOf(res.data);
     if (res.status === 200 && synced) {
       const next = synced;
@@ -177,6 +188,7 @@ export class GamePanel {
     if (!sure) return;
     const res = await this.api("/api/peer/game/close", {});
     if (res.status !== 200) this.host.toast(textOf(res.data, "error") || tr("关桌失败"));
+    this.picked.clear();
     this.snap = null;
     this.view = "hall";
     await this.refresh();
@@ -186,13 +198,15 @@ export class GamePanel {
   async leaveTable(): Promise<void> {
     const res = await this.api("/api/peer/game/leave", {});
     if (res.status !== 200) this.host.toast(textOf(res.data, "error") || tr("离开失败"));
+    // 选中的牌是上一张桌的：不清掉，下一张桌会拿手里没有的牌去出。
+    this.picked.clear();
     this.snap = null;
     this.view = "hall";
     await this.refresh();
     void this.loadScores();
   }
 
-  /** 点别人的邀请卡：直接进这张桌（D490 的「加入」）。 */
+  /** 点别人的邀请卡：直接进这张桌（D502 的「加入」）。 */
   async join(invite: GameInvite): Promise<void> {
     if (
       this.snap &&
@@ -304,7 +318,7 @@ export class GamePanel {
     }
   }
 
-  /** 聊天里的邀请卡（D490）：旧版本看到的是 `text`，这边认出 `game` 就画成卡片。 */
+  /** 聊天里的邀请卡（D502）：旧版本看到的是 `text`，这边认出 `game` 就画成卡片。 */
   inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
     const card = h("div", "ddz-invite");
     const head = h("div", "ddz-invite-h");
@@ -332,14 +346,6 @@ export class GamePanel {
     }
     host.replaceChildren(this.el);
     this.root = this.el;
-    this.el.addEventListener("pointerdown", () => {
-      this.pointerDown = true;
-    });
-    const up = () => {
-      this.pointerDown = false;
-    };
-    this.el.addEventListener("pointerup", up);
-    this.el.addEventListener("pointercancel", up);
     this.render();
   }
 

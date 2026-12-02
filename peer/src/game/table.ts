@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { rankOf, sortCards } from "./cards.ts";
+import { sortCards } from "./cards.ts";
 import { deal } from "./deal.ts";
 import { suggestMove } from "./ai.ts";
 import { canPlay, type Combo } from "./rules.ts";
 import { multiplier, settle } from "./score.ts";
 
 /**
- * 一张斗地主桌的全部权威状态（D488：状态只活在开桌那台机器的 peer 进程内存里）。
+ * 一张斗地主桌的全部权威状态（D502：状态只活在开桌那台机器的 peer 进程内存里）。
  *
  * 这个类不碰网络、不碰文件、不碰时钟：超时由外面的定时器调 `tick(now)` 推，
  * 结算与投递由 `onRoundEnd` 回调交给 GameService。这样测试可以直接把 `now` 往后拨。
@@ -16,13 +16,13 @@ export type Seat = 0 | 1 | 2;
 export const SEATS: readonly Seat[] = [0, 1, 2];
 export type Phase = "room" | "bidding" | "playing" | "ended";
 
-/** 每一手的思考时间（D489）。 */
+/** 每一手的思考时间（D502）。 */
 export const TURN_MS = 15_000;
 /** 这么久没有请求就当掉线：进托管、结算后释放座位。 */
 export const OFFLINE_MS = 45_000;
 /** 连续这么多次超时就一直托管到本局结束。 */
 export const MAX_TIMEOUTS = 3;
-/** 桌号 4 位数字、桌令牌 16 位十六进制（D490）。 */
+/** 桌号 4 位数字、桌令牌 16 位十六进制（D502）。 */
 export const TABLE_ID_RE = /^\d{4}$/;
 export const TOKEN_RE = /^[0-9a-f]{16}$/;
 
@@ -318,7 +318,7 @@ export class Table {
     return seat === null ? null : this.seats[seat]!.key;
   }
 
-  /** 心跳：state 轮询也算（D488），所以托管的人自己回来拉一次就恢复了「在线」。 */
+  /** 心跳：state 轮询也算（D502），所以托管的人自己回来拉一次就恢复了「在线」。 */
   heartbeat(nodeId: string, now = this.now()): void {
     const seat = this.seatOf(nodeId);
     if (seat !== null) this.touch(seat, now);
@@ -469,7 +469,7 @@ export class Table {
       } else {
         bid.pos++;
         if (bid.pos >= bid.order.length) {
-          // 三家都不叫：重发（D489）。
+          // 三家都不叫：重发（D502）。
           this.log("三家都不叫，重发");
           this.startRound(now);
           return;
@@ -561,7 +561,6 @@ export class Table {
     this.clearAuto(seat);
     this.rev++;
     this.log(`${seat + 1} 号位明牌（倍数 ${this.currentMultiplier()}）`);
-    void now;
   }
 
   private play(seat: Seat, cards: number[], now: number, auto: boolean): void {
@@ -683,7 +682,7 @@ export class Table {
     } catch (err) {
       this.log(`结算回调失败：${(err as Error).message}`);
     }
-    // 掉线/托管的人结算后自动释放座位（D489）。
+    // 掉线/托管的人结算后自动释放座位（D502）。
     for (const seat of SEATS) {
       const s = this.seats[seat];
       if (s && (s.auto || now - s.lastSeen > OFFLINE_MS)) this.releaseSeat(seat, now);
@@ -719,7 +718,7 @@ export class Table {
       return;
     }
     if (this.phase === "bidding" || this.phase === "playing") {
-      // 局中离开：先把座位释放掉，剩下的牌由托管打完（D489）。
+      // 局中离开：先把座位释放掉，剩下的牌由托管打完（D502）。
       // 只有轮到自己时才把截止时间压到现在 —— 否则正在出牌的那个人会被立刻按超时替掉。
       this.releaseSeat(seat, now);
       if (this.turn === seat) this.deadlineAt = Math.min(this.deadlineAt || now, now);
@@ -876,6 +875,7 @@ export class Table {
       hand: seat === null ? [] : [...this.hands[seat]],
       seats: SEATS.map((s) => {
         const info = this.seats[s];
+        const has = info !== null;
         return {
           seat: s,
           nodeId: info?.nodeId ?? "",
@@ -883,13 +883,14 @@ export class Table {
           ready: info?.ready ?? false,
           auto: info?.auto ?? false,
           online: info ? now - info.lastSeen <= OFFLINE_MS : false,
-          cardCount: this.roundSeq > 0 ? this.hands[s].length : 0,
+          // 空座位不能带残留：牌、张数、明牌、加倍都是「坐在这一位的那一局」的事。
+          cardCount: has && this.roundSeq > 0 ? this.hands[s].length : 0,
           score: info?.score ?? 0,
           isHost: info?.nodeId === this.host,
           // 明牌或一局打完：这家的牌对所有人可见（结算面板要摊牌）。
-          hand: this.roundSeq > 0 && (this.revealed[s] || this.phase === "ended") ? [...this.hands[s]] : null,
-          doubled: this.doubled[s],
-          revealed: this.revealed[s],
+          hand: has && this.roundSeq > 0 && (this.revealed[s] || this.phase === "ended") ? [...this.hands[s]] : null,
+          doubled: has && this.doubled[s],
+          revealed: has && this.revealed[s],
         };
       }),
       turn: this.turn,
@@ -925,18 +926,5 @@ export class Table {
   /** 所有人都在房间阶段且坐满了吗（开桌的提示用）。 */
   get seated(): number {
     return this.seats.filter(Boolean).length;
-  }
-
-  hasNode(nodeId: string): boolean {
-    return this.seatOf(nodeId) !== null;
-  }
-
-  /** 发牌之后底牌还在桌上时的展示（D489：确定地主后才亮）。 */
-  peekBottom(): number[] {
-    return [...this.bottom];
-  }
-
-  rankOfCard(card: number): number {
-    return rankOf(card);
   }
 }

@@ -157,14 +157,29 @@ function runOf(groups: Map<number, number[]>, start: number, len: number, size: 
  * 挑带牌：`count` 组、每组 `size` 张，不能从 `exclude` 这些点数的机身里拿。
  * 先挑正好只有 `size` 张的低点数（不拆对子/三张/炸弹），不够再往上借。
  */
+/**
+ * 挑带牌：`count` 组、每组 `size` 张，不能从 `exclude` 这些点数的机身里拿。
+ * 先挑正好只有 `size` 张的低点数（不拆对子/三张/炸弹）；不够再往上借。
+ * 带单（`size` 1）时同一个点数可以借多张 —— `333444+55` 这种两单同点是合法牌型，
+ * 只按「每个点数一张」挑就永远生成不出来（托管能压的牌变成不出）。
+ */
 function pick(groups: Map<number, number[]>, exclude: readonly number[], count: number, size: number): number[] | null {
-  const avail = [...groups.entries()].filter(([rank, cards]) => !exclude.includes(rank) && cards.length >= size);
-  const exact = avail.filter(([, cards]) => cards.length === size).sort((a, b) => a[0] - b[0]);
-  const loose = avail.filter(([, cards]) => cards.length > size).sort((a, b) => a[0] - b[0]);
+  const need = count * size;
+  const ranks = [...groups.entries()]
+    .filter(([rank, cards]) => !exclude.includes(rank) && cards.length >= size)
+    .sort((a, b) => a[1].length - b[1].length || a[0] - b[0]);
   const out: number[] = [];
-  for (const [, cards] of [...exact, ...loose]) {
-    if (out.length >= count * size) break;
-    out.push(...cards.slice(0, size));
-  }
-  return out.length === count * size ? sortCards(out) : null;
+  /** 从一个点数里借最多 `n` 张（跳过已经挑过的）。 */
+  const take = (cards: number[], n: number) => {
+    for (const c of cards) {
+      if (out.length >= need || n <= 0) break;
+      if (out.includes(c)) continue;
+      out.push(c);
+      n--;
+    }
+  };
+  for (const [, cards] of ranks) take(cards, size);
+  // 还差着就往同一个点数里再借：只有带单允许，同点的两对会被认成四张（不合法）。
+  if (size === 1) for (const [, cards] of ranks) take(cards, need);
+  return out.length === need ? sortCards(out) : null;
 }

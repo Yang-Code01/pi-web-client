@@ -1,7 +1,7 @@
 import { readJson, statePath, writeJson } from "../config.ts";
 
 /**
- * 自己的斗地主成绩（D490）：按 nodeId 落在每台机器自己身上。
+ * 自己的斗地主成绩（D502）：按 nodeId 落在每台机器自己身上。
  * 房主每局结算后把 delta 按人投递过来，本机只记「我自己」这一份，别人的总分不在这里。
  */
 export interface ScoreRecord {
@@ -80,7 +80,7 @@ export class ScoreStore {
   /** 记一局。同一个 `host:tableId:roundId` 只算一次（返回 `false` 表示重复，没写盘）。 */
   record(rec: ScoreRecord): boolean {
     const book = this.load();
-    const key = `${rec.host ?? ""}:${rec.tableId}:${rec.roundId}`;
+    const key = `${rec.host}:${rec.tableId}:${rec.roundId}`;
     const seen = (book.seen ??= []);
     if (seen.includes(key)) return false;
     // nodeId 有可能换过（重装 / 换配置）：以当前进程的为准。

@@ -2,7 +2,7 @@ import { applyLang, bootLang, fmtDate, fmtNum, fmtRelative, fmtTime, tr } from "
 import { githubCards } from "../github-cards.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
-import { markSurface, openExternal } from "../modal.ts";
+import { markSurface, openExternal, openLocal } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
 import { hasRichMarkup, isRichEmpty, plainText, sanitizeRich } from "../notes/rich.ts";
@@ -2623,7 +2623,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
   const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
   if (e.game) {
-    // D490：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
+    // D502：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
     box.append(gamePage().inviteCard(e.game, who, mine));
   } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
@@ -3216,10 +3216,10 @@ function announceCard(e: Entry, a: NonNullable<Entry["announce"]>): HTMLElement 
     h("div", "an-how", canHot ? tr("怎么更新：设置 → 工具 → 热部署") : tr("怎么更新：{p1}", { p1: MANUAL_UPDATE })),
   );
   const acts = h("div", "an-acts");
-  acts.append(btnEl(tr("打开更新日志"), "btn", () => openExternal(UPDATE_LOG_URL)));
+  acts.append(btnEl(tr("打开更新日志"), "btn", () => openLocal(UPDATE_LOG_URL)));
   // 热部署能在这台机器上用，才给那颗入口；文案里已经提醒过它会切断正在跑的会话（D451）。
   if (canHot) {
-    acts.append(btnEl(tr("打开热部署"), "btn", () => openExternal(UPDATE_TOOLS_URL)));
+    acts.append(btnEl(tr("打开热部署"), "btn", () => openLocal(UPDATE_TOOLS_URL)));
   }
   card.append(acts);
   return card;
@@ -5234,7 +5234,7 @@ function renderMe(): void {
       if (on) tab.setAttribute("aria-current", "page");
       tab.addEventListener("click", () => {
         goSection(item.id);
-        // D488 的口令入口：点的是「更新公告」这几个字本身，2 秒内连点 5 次。
+        // D501 的口令入口：点的是「更新公告」这几个字本身，2 秒内连点 5 次。
         // 挂在左栏这一项上（不是右侧内容），因为「更新公告」四个字只在这里。
         if (item.id === "updates") gamePage().secretTap();
       });
@@ -5353,7 +5353,7 @@ function updatesCard(): HTMLElement {
     const join = btnEl(tr("重新加入更新组"), "btn", () => void rejoinUpdates());
     acts.append(join);
   }
-  const logs = btnEl(tr("打开更新日志"), "btn", () => openExternal(UPDATE_LOG_URL));
+  const logs = btnEl(tr("打开更新日志"), "btn", () => openLocal(UPDATE_LOG_URL));
   acts.append(logs);
   card.append(acts);
   if (u.lastError) card.append(h("div", "note bad", u.lastError));

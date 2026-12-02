@@ -2,8 +2,8 @@ import { tr } from "../i18n/index.ts";
 import { h } from "./dom.ts";
 import { ic } from "./icons.ts";
 
-export interface NavItem {
-  id: string;
+export interface NavItem<T extends string = string> {
+  id: T;
   icon: string;
   label: string;
   color: string;
@@ -15,17 +15,17 @@ export interface NavItem {
  */
 export function paintNav<T extends string>(
   el: HTMLElement,
-  pages: readonly NavItem[],
+  pages: readonly NavItem<T>[],
   current: T,
   go: (id: T) => void,
   mode: "rail" | "mob",
 ): void {
   el.replaceChildren();
   for (const p of pages) {
-    const b = h("button", current === (p.id as T) ? "on" : "");
+    const b = h("button", current === p.id ? "on" : "");
     b.type = "button";
     b.style.setProperty("--c", p.color);
-    b.addEventListener("click", () => go(p.id as T));
+    b.addEventListener("click", () => go(p.id));
     if (mode === "rail") {
       b.title = tr(p.label);
       b.setAttribute("aria-label", tr(p.label));
