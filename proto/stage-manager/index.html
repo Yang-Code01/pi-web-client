@@ -1,0 +1,649 @@
+<!doctype html>
+<!--
+  一次性原型：台前调度重做（PROTOTYPE，用完丢）。
+  问题：上一版（#837，已回退）不像 mac、动起来卡。三个结构不同的方向放在同一页，?variant=A|B|C 切换。
+  三片共用同一个「窗口引擎」：每个会话只有**一个**窗口元素，台前 / 边栏 / 藏起只是同一个元素的不同 transform；
+  切换不重建 DOM、不动布局属性，只改 transform + opacity，交给合成线程。底部浮条可换成「布局属性动画」对照。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>台前调度 · 原型</title>
+<style>
+:root {
+  --bg: #f5f5f7; --sunken: #ececef; --panel: #ffffff; --panel-2: #f2f2f4; --panel-3: #e8e8ed;
+  --line: #dedee3; --line-soft: #ebebef; --line-strong: #c7c7cc;
+  --text: #1d1d1f; --dim: #515154; --faint: #636366;
+  --accent: #007aff; --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff); --accent-ink: #fff;
+  --ok: #248a3d; --ok-bg: #eaf7ee; --warn: #b25000; --warn-bg: #fff6e5; --warn-dim: #f5d9a6;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wall: radial-gradient(1200px 700px at 70% 30%, #dfe7f5 0%, #eceef4 45%, #f3f1f0 100%);
+  --win-shadow: 0 0 0 0.5px rgba(0,0,0,.14), 0 22px 70px rgba(30,40,80,.22), 0 4px 14px rgba(0,0,0,.08);
+  --glass: rgba(252,252,254,.82); --glass-line: rgba(0,0,0,.09);
+}
+:root[data-theme="dark"] {
+  --bg: #1c1c1e; --sunken: #161618; --panel: #232325; --panel-2: #2c2c2e; --panel-3: #343436;
+  --line: #38383a; --line-soft: #2e2e30; --line-strong: #48484a;
+  --text: #f5f5f7; --dim: #b8b8bd; --faint: #a1a1a6;
+  --accent: #0a84ff; --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e); --accent-ink: #04202b;
+  --ok: #30d158; --ok-bg: #102a18; --warn: #ffd60a; --warn-bg: #2b2508; --warn-dim: #4a400f;
+  --wall: radial-gradient(1200px 700px at 70% 30%, #2a3142 0%, #1e2128 50%, #18181a 100%);
+  --win-shadow: 0 0 0 0.5px rgba(255,255,255,.1), 0 22px 70px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.3);
+  --glass: rgba(40,40,44,.82); --glass-line: rgba(255,255,255,.1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font: 13px/1.5 var(--sans); color: var(--text); background: var(--bg); }
+
+/* ── 假应用外壳：顶栏 + 主区。主区就是「桌面」 ── */
+#app { display: flex; flex-direction: column; height: 100%; }
+.top {
+  flex: none; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px;
+  border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12.5px; color: var(--dim);
+}
+.top b { color: var(--text); }
+.top .sp { flex: 1; }
+.top .tbtn { padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.main { position: relative; flex: 1; min-height: 0; background: var(--wall); overflow: hidden; }
+
+/* B：左栏还在，台前条住在左栏里 */
+.side {
+  display: none; position: absolute; left: 0; top: 0; bottom: 0; width: 248px;
+  border-right: 1px solid var(--line); background: var(--panel-2);
+  padding: 12px 12px 0;
+}
+body[data-variant="B"] .side { display: block; }
+body[data-variant="B"] .main { background: var(--bg); }
+.side .new { width: 100%; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
+.side input { width: 100%; height: 28px; margin-top: 8px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); font: inherit; font-size: 12px; outline: none; }
+.side .cap { margin: 12px 2px 0; font-size: 10.5px; font-weight: 600; color: var(--faint); display: flex; }
+.side .cap span:last-child { margin-left: auto; font-family: var(--mono); }
+
+/* ── 窗口层：所有会话窗口都在这一层，绝对定位在 (0,0)，位置全靠 transform ── */
+#layer { position: absolute; inset: 0; pointer-events: none; }
+.win {
+  position: absolute; left: 0; top: 0;
+  display: flex; flex-direction: column;
+  border-radius: 12px; overflow: hidden;
+  background: var(--panel); box-shadow: var(--win-shadow);
+  transform-origin: 0 0;
+  pointer-events: auto;
+  contain: layout paint style;        /* 窗口内部的排版不外溢到整页 */
+  backface-visibility: hidden;
+  transition-property: transform, opacity, visibility;
+  transition-timing-function: var(--sm-ease);
+}
+/* 对照组：动 left/top/width/height + 阴影，内容每帧重排（「为什么卡」的那条路） */
+body.old .win {
+  transform-origin: 0 50%;
+  transition-property: left, top, width, height, transform, opacity, box-shadow;
+}
+body.old .win.thumb { box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.win.thumb { cursor: pointer; }
+.win.thumb * { pointer-events: none; }
+.win.thumb .msgs { overflow: hidden; }
+
+.tb {
+  flex: none; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px;
+  border-bottom: 1px solid var(--line-soft); background: var(--panel-2); font-size: 12.5px;
+  user-select: none;
+}
+.lights { display: flex; gap: 7px; margin-right: 6px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.15); cursor: pointer; }
+.lights i.y { background: #febc2e; }
+.lights i.g { background: #28c840; }
+.win:not(.key) .lights i { background: var(--panel-3); }
+.win:not(.key) .tb { color: var(--faint); }
+.tb .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.tb b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb .wsn { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+.tb .badge { margin-left: auto; padding: 0 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.tb .badge.run { color: var(--accent); background: var(--accent-bg); border-color: transparent; }
+.tb .badge.wait { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-dim); }
+.msgs { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+.msg { max-width: 720px; }
+.msg.user { align-self: flex-end; }
+.msg.user .body { background: var(--accent); color: var(--accent-ink); padding: 8px 13px; border-radius: 14px 14px 4px 14px; }
+.msg.ai .body { color: var(--text); }
+.msg.ai p { margin: 0 0 6px; }
+.msg pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--sunken); font: 11.5px/1.5 var(--mono); color: var(--dim); white-space: pre-wrap; }
+.composer { flex: none; display: flex; gap: 8px; padding: 10px 14px 14px; }
+.composer .inp { flex: 1; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--faint); padding: 9px 12px; }
+.composer .send { width: 38px; height: 38px; border-radius: 10px; background: var(--accent); }
+
+/* 边栏上的「App 图标」：不随窗口倾斜，压在缩略图左下角（mac 原样） */
+.icon {
+  position: absolute; left: 0; top: 0; z-index: 900; pointer-events: none;
+  display: flex; transition-property: transform, opacity; transition-timing-function: var(--sm-ease);
+}
+.icon .app {
+  width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+  color: #fff; font-weight: 700; font-size: 15px;
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 3px 8px rgba(0,0,0,.25);
+  background-image: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,0) 60%);
+}
+.icon .app + .app { margin-left: -12px; }
+.icon .att { position: absolute; top: -4px; right: -4px; width: 13px; height: 13px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px var(--panel); }
+
+#edge { position: absolute; left: 0; top: 0; bottom: 0; width: 10px; z-index: 950; display: none; }
+body.maxed #edge { display: block; }
+
+/* ── 原型自己的东西（不是设计的一部分）── */
+#hud {
+  position: fixed; right: 12px; bottom: 60px; z-index: 2000; width: 290px; opacity: .92;
+  padding: 10px 12px; border-radius: 10px; background: rgba(20,20,24,.86); color: #e8e8ee;
+  font: 11px/1.55 var(--mono); white-space: pre-wrap; pointer-events: none;
+}
+#hud.off { display: none; }
+#hud .k { color: #9aa3b5; }
+#hud .good { color: #4cd964; } #hud .bad { color: #ff6b6b; }
+.switcher {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2000;
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 999px;
+  background: #111; color: #fff; font-size: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.35);
+  white-space: nowrap;
+}
+.switcher button { border: 0; background: #2b2b2f; color: #fff; border-radius: 999px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.switcher button.on { background: #f5c400; color: #111; }
+.switcher .lbl { min-width: 180px; text-align: center; font-weight: 600; }
+.switcher .sep { width: 1px; height: 18px; background: #444; margin: 0 2px; }
+</style>
+</head>
+<body data-variant="A">
+<div id="app">
+  <div class="top"><b>pi</b><span id="topTitle">台前调度 · 原型</span><span class="sp"></span><span class="tbtn">⌘K</span><span class="tbtn">设置</span></div>
+  <div class="main" id="main">
+    <aside class="side">
+      <button class="new">＋ 开新会话</button>
+      <input id="filter" placeholder="过滤会话…" />
+      <div class="cap"><span>台前调度</span><span id="sideN"></span></div>
+    </aside>
+    <div id="layer"></div>
+    <div id="edge" title="鼠标碰左边缘：边栏滑出来"></div>
+  </div>
+</div>
+<div id="hud"></div>
+<div class="switcher">
+  <button id="prev" title="←">‹</button><span class="lbl" id="vlbl"></span><button id="next" title="→">›</button>
+  <span class="sep"></span>
+  <button id="mode" title="合成层：只动 transform/opacity；布局：动 left/top/width/height + 阴影（对照）">动效：合成层</button>
+  <button id="busy" title="每 50ms 占主线程 35ms，模拟流式渲染时的真实负载">主线程繁忙</button>
+  <button id="slow" title="跟 mac 按住 Shift 一样慢放">慢放 ×5</button>
+  <button id="live" class="on" title="在跑的会话持续往窗口里吐字，缩略图跟着动">实时内容</button>
+  <button id="count">会话 8</button>
+  <button id="theme">深色</button>
+  <button id="hudBtn" class="on">HUD</button>
+</div>
+
+<script>
+// ───────────────────────── 假数据 ─────────────────────────
+const WS = [
+  { id: "web", name: "pi-web-client", color: "#0a84ff", letter: "W" },
+  { id: "erp", name: "hyron-erp", color: "#ff9f0a", letter: "E" },
+  { id: "notes", name: "笔记", color: "#34c759", letter: "N" },
+  { id: "ja", name: "日语翻译", color: "#af52de", letter: "訳" },
+];
+const NAMES = [
+  ["web", "重做台前调度"], ["erp", "订单导出 Excel"], ["web", "热部署失败排查"], ["ja", "合同条款翻译"],
+  ["notes", "周报整理"], ["erp", "库存接口 500"], ["web", "i18n 补日文"], ["notes", "设计评审纪要"],
+  ["ja", "邮件敬语润色"], ["web", "选区反相"], ["erp", "月结报表 SQL"], ["notes", "读书笔记"],
+  ["web", "peer 附件重试"], ["erp", "CSV 导入"], ["ja", "会议纪要日译"], ["web", "左栏性能"],
+];
+const STATES = ["run", "wait", "idle", "run", "idle", "run", "wait", "idle"];
+const STATE_TEXT = { run: "运行中", wait: "等你回复", idle: "待命" };
+const SAY = [
+  "先看一下现在的实现：缩略图是重新画的一套 DOM，点一下要把整棵左栏重渲染一遍。",
+  "量了一下，点击后第一帧 38ms，主要花在样式重算和阴影过渡上。",
+  "改成同一个元素在台前和边栏之间换 transform，不再重建节点。",
+  "下面跑一遍 typecheck，确认 i18n 三种语言键对齐。",
+  "这一步需要你确认：旧的「正在工作」段要不要保留？",
+  "接口返回 500 是因为分页参数传了负数，已经在服务端兜底。",
+  "译文按段落对齐，敬语统一成「です・ます」体。",
+];
+let N = 8;
+let sessions = [];
+function makeSessions(n) {
+  sessions = NAMES.slice(0, n).map(([ws, name], i) => ({ id: "s" + i, ws, name, state: STATES[i % STATES.length] }));
+}
+
+// ───────────────────────── 原型开关 ─────────────────────────
+const params = new URLSearchParams(location.search);
+const VARIANTS = { A: "A · 经典台前（整块桌面）", B: "B · 左栏里的台前", C: "C · 工作区成组 + 多窗口" };
+let variant = VARIANTS[params.get("variant")] ? params.get("variant") : "A";
+let oldMode = params.get("mode") === "layout";
+let slow = false, busy = false, live = true;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";        // mac 那种「快出慢收」
+document.documentElement.style.setProperty("--sm-ease", EASE);
+const DUR = { swap: 480, hover: 260, hide: 340 };
+const dur = (k) => (reduced ? 0 : DUR[k] * (slow ? 5 : 1));
+
+// ───────────────────────── 状态：一组「集合」 ─────────────────────────
+// 集合 = mac 里的「一组窗口」。A / B 每个会话自成一组；C 初始按工作区成组，Shift+点 可以合并进台前。
+let sets = [];          // [{ id, ids: [sessionId…], key }]，按最近使用排序（0 = 最近）
+let stageId = null;     // 台前那一组
+let hoverId = null;
+let maxed = false, revealed = false;
+let filterText = "";
+let setSeq = 0;
+
+function initState() {
+  sets = []; setSeq = 0; maxed = false; revealed = false; hoverId = null;
+  if (variant === "C") {
+    for (const w of WS) {
+      const ids = sessions.filter((s) => s.ws === w.id).map((s) => s.id);
+      if (ids.length) sets.push({ id: "g" + setSeq++, ids, key: ids[0] });
+    }
+  } else {
+    for (const s of sessions) sets.push({ id: "g" + setSeq++, ids: [s.id], key: s.id });
+  }
+  stageId = sets[0].id;
+}
+const sById = (id) => sessions.find((s) => s.id === id);
+const setById = (id) => sets.find((g) => g.id === id);
+const setOf = (sid) => sets.find((g) => g.ids.includes(sid));
+
+// ───────────────────────── DOM：每个会话一个窗口，只建一次 ─────────────────────────
+const layer = document.getElementById("layer");
+const main = document.getElementById("main");
+const wins = new Map();   // sessionId → { el, cur: pose, w, h }
+const icons = new Map();  // setId → el
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function wsOf(s) { return WS.find((w) => w.id === s.ws); }
+
+function buildWindow(s) {
+  const w = wsOf(s);
+  const root = el("div", "win");
+  root.dataset.id = s.id;
+  const tb = el("div", "tb");
+  const lights = el("span", "lights");
+  const r = el("i", "r"), y = el("i", "y"), g = el("i", "g");
+  r.title = "关闭（原型里不做）"; y.title = "放回边栏（C）"; g.title = "铺满 / 还原（A、C）";
+  lights.append(r, y, g);
+  const dot = el("span", "dot"); dot.style.background = w.color;
+  const badge = el("span", "badge " + s.state, STATE_TEXT[s.state]);
+  tb.append(lights, dot, el("b", "", s.name), el("span", "wsn", w.name), badge);
+  const msgs = el("div", "msgs");
+  const n = 5 + (parseInt(s.id.slice(1)) % 4);
+  for (let i = 0; i < n; i++) {
+    const m = el("div", "msg " + (i % 2 ? "ai" : "user"));
+    const body = el("div", "body");
+    if (i % 2 === 0) body.textContent = i === 0 ? `${s.name}：帮我看一下这块，顺便把结论写进 DECISIONS。` : "好，继续。";
+    else {
+      body.append(el("p", "", SAY[(i + n) % SAY.length]), el("p", "", SAY[(i + n + 2) % SAY.length]));
+      if (i % 3 === 1) body.append(el("pre", "", "$ npm --prefix web run typecheck\n✓ i18n 4911 键 × 3 语言\n✓ size-budget app.ts 14473"));
+    }
+    m.append(body); msgs.append(m);
+  }
+  const comp = el("div", "composer");
+  comp.append(el("div", "inp", "给 pi 发消息…"), el("div", "send"));
+  root.append(tb, msgs, comp);
+  layer.append(root);
+
+  root.addEventListener("click", (ev) => onWinClick(s.id, ev));
+  root.addEventListener("pointerenter", () => { const g = setOf(s.id); if (g && g.id !== stageId) { hoverId = g.id; layout("hover"); } });
+  root.addEventListener("pointerleave", (ev) => {
+    const to = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest(".win");
+    const g = setOf(s.id);
+    if (to && g && g.ids.includes(to.dataset.id)) return;   // 在同一叠里换窗口不算离开
+    if (hoverId) { hoverId = null; layout("hover"); }
+  });
+  y.addEventListener("click", (ev) => { ev.stopPropagation(); detach(s.id); });
+  g.addEventListener("click", (ev) => { ev.stopPropagation(); toggleMax(); });
+  wins.set(s.id, { el: root, cur: null, w: 0, h: 0, msgs, last: msgs.lastElementChild });
+}
+
+function iconFor(g) {
+  let e = icons.get(g.id);
+  if (!e) { e = el("div", "icon"); layer.append(e); icons.set(g.id, e); }
+  const wsIds = [...new Set(g.ids.map((id) => sById(id).ws))].slice(0, 2);
+  const sig = wsIds.join(",") + "|" + g.ids.some((id) => sById(id).state === "wait");
+  if (e.dataset.sig !== sig) {
+    e.dataset.sig = sig; e.textContent = "";
+    for (const wid of wsIds) { const w = WS.find((x) => x.id === wid); const a = el("div", "app", w.letter); a.style.backgroundColor = w.color; e.append(a); }
+    if (g.ids.some((id) => sById(id).state === "wait")) e.append(el("span", "att"));
+  }
+  return e;
+}
+
+// ───────────────────────── 几何 ─────────────────────────
+let M = { w: 0, h: 0 };   // 主区尺寸，只在 resize 时量
+function measure() { const r = main.getBoundingClientRect(); M = { w: r.width, h: r.height }; }
+
+function geom() {
+  if (variant === "B") {
+    const side = 248;
+    const stage = { x: side + 10, y: 10, w: M.w - side - 20, h: M.h - 20 };
+    const tw = 190;
+    return { stage, tw, sx: 22, top: 112, gap: 20, centered: false, max: 99, rot: 26 };
+  }
+  const tw = M.w > 1300 ? 168 : 140;
+  const left = tw + 70;
+  const stage = { x: left, y: 22, w: M.w - left - 28, h: M.h - 22 - 66 };
+  const W = Math.min(stage.w, 1080);
+  stage.x += (stage.w - W) / 2; stage.w = W;
+  return { stage, tw, sx: 26, top: 0, gap: 30, centered: true, max: 6, rot: 32 };
+}
+
+// pose = 屏幕上的「位置 + 缩放 + 倾角」。窗口的本体尺寸 (w,h) 只在台前尺寸变化时改。
+const PERSP = 340;   // 屏幕上的透视距离：越小倾斜越「立」
+function tf(p, h) {
+  // 绕左边、以竖直中线为灭点倾斜：translateY(h/2) … rotateY … translateY(-h/2)；透视距离换算到缩放后的单位里。
+  return `translate(${p.x}px,${p.y}px) scale(${p.sx},${p.sy}) translateY(${h / 2}px) perspective(${(PERSP / p.sx).toFixed(1)}px) rotateY(${p.rot}deg) translateY(${-h / 2}px)`;
+}
+
+function computePoses() {
+  const G = geom();
+  const out = new Map();   // sid → { x,y,sx,sy,rot,op,z,w,h,cls,pe }
+  const stageSet = setById(stageId);
+  const S = G.stage;
+
+  // 台前：一组里 n 个窗口，n>1 时缩小、错开叠放（mac 默认就是叠着放）
+  const baseW = S.w, baseH = S.h;
+  if (stageSet) {
+    const n = stageSet.ids.length;
+    if (maxed && n === 1) {
+      out.set(stageSet.ids[0], { x: 0, y: 0, sx: 1, sy: 1, rot: 0, op: 1, z: 500, w: M.w, h: M.h, cls: "stage key", pe: "auto" });
+    } else {
+      const s = n === 1 ? 1 : n === 2 ? 0.8 : 0.72;
+      const ww = baseW * s, hh = baseH * s;
+      const stepX = n > 1 ? Math.min((S.w - ww) / (n - 1), ww * 0.45) : 0;
+      const stepY = n > 1 ? Math.min((S.h - hh) / (n - 1), 34) : 0;
+      const x0 = S.x + (S.w - (ww + stepX * (n - 1))) / 2;
+      const y0 = S.y + (S.h - (hh + stepY * (n - 1))) / 2;
+      stageSet.ids.forEach((sid, i) => {
+        const isKey = sid === stageSet.key;
+        // 台前不缩放、改本体尺寸：缩放过的窗口文字会糊（3D 合成层按 1 倍栅格化再缩），mac 也不缩台前窗口
+        out.set(sid, { x: x0 + i * stepX, y: y0 + i * stepY, sx: 1, sy: 1, rot: 0, op: 1, z: isKey ? 500 : 300 + i, w: Math.round(ww), h: Math.round(hh), cls: "stage" + (isKey ? " key" : ""), pe: "auto" });
+      });
+    }
+  }
+
+  // 边栏：除台前外的组，按最近使用排；B 有过滤
+  let strip = sets.filter((g) => g.id !== stageId);
+  if (variant === "B" && filterText) strip = strip.filter((g) => g.ids.some((id) => sById(id).name.includes(filterText)));
+  const visible = strip.slice(0, G.max);
+  // 整条要放得下：先按宽定缩放，放不下就按高度再缩（mac 的条也是随屏幕高度变小）
+  const nWant = Math.max(1, Math.min(visible.length, G.centered ? G.max : visible.length));
+  const fitH = G.centered ? (M.h - 48 - (nWant - 1) * G.gap) / nWant : Infinity;
+  const k = Math.min(G.tw / baseW, fitH / baseH);
+  const slotH = baseH * k;
+  let count = visible.length;
+  if (!G.centered) count = Math.min(count, Math.max(1, Math.floor((M.h - G.top - 10) / (slotH + G.gap))));
+  const shown = visible.slice(0, count);
+  const total = count * slotH + (count - 1) * G.gap;
+  const y0 = G.centered ? (M.h - total) / 2 - 10 : G.top;
+  const hidden = maxed && !revealed && variant !== "B";
+  // 进边栏的窗口保留自己现在的本体尺寸（只要宽高比没变），只靠缩放变小 —— 省掉一次换尺寸的重排
+  const keep = (sid) => {
+    const W = wins.get(sid);
+    if (W.w && Math.abs(W.h / W.w - baseH / baseW) < 0.01) return { w: W.w, h: W.h, f: baseW / W.w };
+    return { w: baseW, h: baseH, f: 1 };
+  };
+  const iconPose = new Map();
+
+  shown.forEach((g, i) => {
+    const hov = g.id === hoverId;
+    const y = y0 + i * (slotH + G.gap);
+    const x = hidden ? -G.tw - 60 : G.sx + (hov ? 8 : 0);
+    const kk = k * (hov ? 1.05 : 1);
+    const order = [g.key, ...g.ids.filter((id) => id !== g.key)].slice(0, 3);
+    g.ids.forEach((sid) => {
+      const j = order.indexOf(sid);
+      const ks = keep(sid);
+      if (j < 0) { out.set(sid, { x, y, sx: kk * 0.9 * ks.f, sy: kk * 0.9 * ks.f, rot: G.rot, op: 0, z: 10, w: ks.w, h: ks.h, cls: "thumb", pe: "none" }); return; }
+      const off = hov ? 16 : 9;          // 一叠窗口往右上错开；悬停时散得更开
+      const scB = kk * (1 - j * 0.08);
+      const sc = scB * ks.f;
+      out.set(sid, {
+        x: x + j * off, y: y - j * off,
+        sx: sc, sy: sc, rot: hov ? G.rot * 0.45 : G.rot, op: hidden ? 0 : 1 - j * 0.12,
+        z: 200 - i * 4 - j + (hov ? 50 : 0) + (revealed ? 600 : 0), w: ks.w, h: ks.h, cls: "thumb", pe: hidden ? "none" : "auto",
+      });
+    });
+    iconPose.set(g.id, { x: x - 10 + (hov ? 4 : 0), y: y + slotH * (kk / k) - 24, op: hidden ? 0 : 1, s: 1 });
+  });
+  // 溢出 / 过滤掉的：藏在最后一格下方，透明、不接事件
+  const lastY = y0 + count * (slotH + G.gap);
+  for (const g of strip.slice(count).concat(sets.filter((g) => g.id !== stageId && !strip.includes(g)))) {
+    for (const sid of g.ids) { const ks = keep(sid); out.set(sid, { x: G.sx, y: Math.min(lastY, M.h), sx: k * 0.8 * ks.f, sy: k * 0.8 * ks.f, rot: G.rot, op: 0, z: 5, w: ks.w, h: ks.h, cls: "thumb", pe: "none" }); }
+    iconPose.set(g.id, { x: G.sx - 10, y: Math.min(lastY, M.h), op: 0, s: 0.6 });
+  }
+  if (stageSet) {
+    const p = out.get(stageSet.key);
+    iconPose.set(stageSet.id, { x: p.x, y: p.y + 40, op: 0, s: 0.6 });
+  }
+  return { poses: out, iconPose, stripCount: strip.length };
+}
+
+// ───────────────────────── 应用：只写 transform / opacity ─────────────────────────
+let lastClickMs = 0;
+function layout(kind = "swap") {
+  const t0 = performance.now();
+  const { poses, iconPose, stripCount } = computePoses();
+  const d = kind === "none" ? 0 : dur(kind);
+
+  if (oldMode) {
+    for (const [sid, p] of poses) {
+      const W = wins.get(sid);
+      const e = W.el.style;
+      e.transitionDuration = d + "ms";
+      e.left = p.x + "px"; e.top = p.y + "px";
+      e.width = p.w * p.sx + "px"; e.height = p.h * p.sy + "px";
+      e.transform = `perspective(600px) rotateY(${p.rot}deg)`;
+      e.opacity = p.op; e.zIndex = p.z; e.pointerEvents = p.pe;
+      W.el.className = "win " + p.cls;
+      W.cur = p;
+    }
+  } else {
+    // 第一步：本体尺寸要变的窗口（铺满 / 还原），先换尺寸并用反向缩放钉在原处（FLIP），整批只强制一次布局
+    const resized = [];
+    for (const [sid, p] of poses) {
+      const W = wins.get(sid);
+      if (W.w !== p.w || W.h !== p.h) {
+        const c = W.cur;
+        W.el.style.transitionDuration = "0ms";
+        if (c) W.el.style.transform = tf({ ...c, sx: c.sx * W.w / p.w, sy: c.sy * W.h / p.h }, p.h);
+        W.el.style.width = p.w + "px"; W.el.style.height = p.h + "px";
+        W.w = p.w; W.h = p.h; resized.push(W);
+      }
+    }
+    if (resized.length) void layer.offsetWidth;
+    // 第二步：目标 pose，一律 transition 过去
+    for (const [sid, p] of poses) {
+      const W = wins.get(sid);
+      const e = W.el.style;
+      e.transitionDuration = d + "ms";
+      e.transform = tf(p, p.h);
+      e.opacity = p.op; e.zIndex = p.z; e.pointerEvents = p.pe;
+      e.visibility = p.op === 0 ? "hidden" : "visible";   // 藏起来的窗口不留合成层
+      const cls = "win " + p.cls;
+      if (W.el.className !== cls) W.el.className = cls;
+      W.cur = p;
+    }
+  }
+  for (const [gid, ip] of iconPose) {
+    const g = setById(gid); if (!g) continue;
+    const e = iconFor(g).style;
+    e.transitionDuration = d + "ms";
+    e.transform = `translate(${ip.x}px,${ip.y}px) scale(${ip.s})`;
+    e.opacity = ip.op;
+  }
+  for (const [gid, e] of icons) if (!setById(gid)) { e.remove(); icons.delete(gid); }
+  document.getElementById("sideN").textContent = String(stripCount);
+  document.body.classList.toggle("maxed", maxed && variant !== "B");
+  lastClickMs = performance.now() - t0;
+  if (kind === "swap") sample();
+  renderHud();
+}
+
+// ───────────────────────── 交互 ─────────────────────────
+function onWinClick(sid, ev) {
+  const g = setOf(sid);
+  if (!g) return;
+  if (g.id === stageId) {
+    if (g.key !== sid) { g.key = sid; layout("hover"); }   // 台前里点后面那扇：只换前后
+    return;
+  }
+  if (ev.shiftKey && variant === "C") {
+    // Shift+点：把这一组并进台前（mac 的「拖进台前」）
+    const st = setById(stageId);
+    st.ids.push(...g.ids); st.key = g.key;
+    sets = sets.filter((x) => x !== g);
+  } else {
+    // 换台：点中的组到台前，刚才台前的那组回到边栏最上面
+    const st = setById(stageId);
+    sets = [g, st, ...sets.filter((x) => x !== g && x !== st)];
+    stageId = g.id;
+    if (maxed && g.ids.length !== 1) maxed = false;
+  }
+  hoverId = null; revealed = false;
+  layout("swap");
+}
+
+function detach(sid) {
+  if (variant !== "C") return;
+  const st = setById(stageId);
+  if (!st || !st.ids.includes(sid) || st.ids.length < 2) return;
+  st.ids = st.ids.filter((x) => x !== sid);
+  if (st.key === sid) st.key = st.ids[0];
+  const ng = { id: "g" + setSeq++, ids: [sid], key: sid };
+  sets = [st, ng, ...sets.filter((x) => x !== st)];
+  layout("swap");
+}
+
+function toggleMax() {
+  if (variant === "B") return;
+  const st = setById(stageId);
+  if (!st || st.ids.length !== 1) return;
+  maxed = !maxed; revealed = false;
+  layout("swap");
+}
+
+document.getElementById("edge").addEventListener("pointerenter", () => { if (maxed && !revealed) { revealed = true; layout("hide"); } });
+document.addEventListener("pointermove", (ev) => {
+  if (!revealed) return;
+  const G = geom();
+  if (ev.clientX > G.sx + G.tw + 80) { revealed = false; hoverId = null; layout("hide"); }
+}, { passive: true });
+
+document.getElementById("filter").addEventListener("input", (ev) => { filterText = ev.target.value.trim(); layout("hover"); });
+
+// ───────────────────────── 实时内容：在跑的会话往最后一条里吐字 ─────────────────────────
+const TOK = "顺着这条线索继续往下查，结论会写进决定记录。".split("");
+let tokI = 0;
+setInterval(() => {
+  if (!live) return;
+  for (const s of sessions) {
+    if (s.state !== "run") continue;
+    const W = wins.get(s.id);
+    let p = W.tail;
+    if (!p || W.msgs.childElementCount > 14) {
+      if (W.msgs.childElementCount > 14) W.msgs.firstElementChild.remove();
+      const m = el("div", "msg ai"); const b = el("div", "body"); p = el("p", ""); b.append(p); m.append(b); W.msgs.append(m); W.tail = p;
+    }
+    p.textContent += TOK[tokI % TOK.length];
+    if (p.textContent.length > 120) W.tail = null;
+    if (W.el.classList.contains("stage")) W.msgs.scrollTop = W.msgs.scrollHeight;
+  }
+  tokI++;
+}, 120);
+
+// 模拟主线程繁忙：流式 markdown 渲染时，主线程本来就不闲
+setInterval(() => { if (busy) { const t = performance.now(); while (performance.now() - t < 35) {} } }, 50);
+
+// ───────────────────────── 帧采样（HUD）─────────────────────────
+let perf = null;
+function sample() {
+  const span = dur("swap") + 120;
+  const t0 = performance.now();
+  let last = t0; const deltas = []; let longs = 0;
+  let po = null;
+  try { po = new PerformanceObserver((l) => (longs += l.getEntries().length)); po.observe({ type: "longtask" }); } catch { po = null; }
+  const tick = (t) => {
+    deltas.push(t - last); last = t;
+    if (t - t0 < span) requestAnimationFrame(tick);
+    else {
+      po && po.disconnect();
+      const d = deltas.slice(1);
+      const worst = Math.max(...d);
+      const avg = d.reduce((a, b) => a + b, 0) / Math.max(1, d.length);
+      perf = { frames: d.length, fps: Math.round(1000 / avg), worst: Math.round(worst), jank: d.filter((x) => x > 25).length, longs, click: lastClickMs.toFixed(1) };
+      renderHud();
+    }
+  };
+  requestAnimationFrame(tick);
+}
+
+function renderHud() {
+  const hud = document.getElementById("hud");
+  const st = setById(stageId);
+  const nm = (id) => sById(id).name;
+  hud.textContent = "";
+  // 每行是若干段 [文字, 类名?]；只用 textContent 拼，不碰 innerHTML
+  const line = (...parts) => {
+    for (const p of parts) { const [t, c] = Array.isArray(p) ? p : [p]; const s = document.createElement("span"); if (c) s.className = c; s.textContent = t; hud.append(s); }
+    hud.append("\n");
+  };
+  const ok = (b) => (b ? "good" : "bad");
+  line(["变体", "k"], "  " + VARIANTS[variant]);
+  line(["动效", "k"], "  ", oldMode ? ["布局属性（对照）", "bad"] : ["合成层 transform", "good"], (busy ? " · 主线程繁忙" : "") + (slow ? " · 慢放" : ""));
+  line(["台前", "k"], "  " + (st ? st.ids.map((id) => (id === st.key ? "▶" : "") + nm(id)).join(" + ") : "—") + (maxed ? "（铺满）" : ""));
+  line(["边栏", "k"]);
+  sets.filter((g) => g.id !== stageId).forEach((g, i) => line(`  ${i + 1}. ${g.ids.map(nm).join(" / ")}${g.id === hoverId ? "  ← 悬停" : ""}`));
+  if (perf) {
+    line("");
+    line(["上一次切换", "k"]);
+    line("  点击处理  ", [perf.click + " ms", ok(perf.click < 4)]);
+    line(`  主线程帧  ${perf.frames} 帧 · 平均 ${perf.fps} fps`);
+    line("  最长一帧  ", [perf.worst + " ms", ok(perf.worst < 25)], " · 卡顿帧 ", [String(perf.jank), ok(perf.jank === 0)], " · 长任务 " + perf.longs);
+    line(["  合成层模式下动画在合成线程跑，主线程忙也不掉帧；\n  布局模式每帧都要重排窗口内容。", "k"]);
+  }
+}
+
+// ───────────────────────── 启动 / 浮条 ─────────────────────────
+function boot() {
+  for (const { el: e } of wins.values()) e.remove();
+  for (const e of icons.values()) e.remove();
+  wins.clear(); icons.clear();
+  makeSessions(N);
+  initState();
+  document.body.dataset.variant = variant;
+  document.body.classList.toggle("old", oldMode);
+  for (const s of sessions) buildWindow(s);
+  measure();
+  layout("none");
+  perf = null; renderHud();
+  document.getElementById("vlbl").textContent = VARIANTS[variant];
+  document.getElementById("topTitle").textContent = VARIANTS[variant];
+}
+function go(delta) {
+  const keys = Object.keys(VARIANTS);
+  variant = keys[(keys.indexOf(variant) + delta + keys.length) % keys.length];
+  const u = new URL(location.href); u.searchParams.set("variant", variant); history.replaceState(null, "", u);
+  boot();
+}
+document.getElementById("prev").onclick = () => go(-1);
+document.getElementById("next").onclick = () => go(1);
+addEventListener("keydown", (ev) => {
+  if (ev.target.closest && ev.target.closest("input,textarea,[contenteditable]")) return;
+  if (ev.key === "ArrowLeft") go(-1);
+  if (ev.key === "ArrowRight") go(1);
+});
+const tog = (id, fn) => { const b = document.getElementById(id); b.onclick = () => { fn(b); }; return b; };
+const modeBtn = tog("mode", (b) => { oldMode = !oldMode; b.textContent = "动效：" + (oldMode ? "布局（对照）" : "合成层"); b.classList.toggle("on", oldMode); boot(); });
+if (oldMode) { modeBtn.textContent = "动效：布局（对照）"; modeBtn.classList.add("on"); }
+tog("busy", (b) => { busy = !busy; b.classList.toggle("on", busy); renderHud(); });
+tog("slow", (b) => { slow = !slow; b.classList.toggle("on", slow); renderHud(); });
+tog("live", (b) => { live = !live; b.classList.toggle("on", live); });
+tog("count", (b) => { N = N === 8 ? 16 : 8; b.textContent = "会话 " + N; boot(); });
+tog("theme", (b) => { const d = document.documentElement.dataset.theme === "dark"; document.documentElement.dataset.theme = d ? "" : "dark"; b.classList.toggle("on", !d); });
+tog("hudBtn", (b) => { document.getElementById("hud").classList.toggle("off"); b.classList.toggle("on"); });
+addEventListener("resize", () => { measure(); layout("none"); });
+boot();
+</script>
+</body>
+</html>
