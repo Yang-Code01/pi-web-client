@@ -99,7 +99,7 @@ export class TermDock {
   /** C′：头部两个主控（我的 / AI 的），各带一个下拉列表。 */
   private head: TermHead | null = null;
 
-  /** 「关闭全部」的气泡与它的那颗按钮（D503：两边都有时三选一）。 */
+  /** 「关闭全部」的气泡与它的那颗按钮（D504：两边都有时三选一）。 */
   private closePop: HTMLElement | null = null;
 
   private closeAllBtn: HTMLButtonElement | null = null;
@@ -417,7 +417,7 @@ export class TermDock {
     const min = el("button", "term-btn min-btn", tr("－")) as HTMLButtonElement;
     min.title = tr("最小化：收回顶栏的「终端」按钮，shell 继续在后台跑（标签上的 × 才结束它）");
     min.onclick = () => this.minimizeTerm();
-    // D503：一颗「关闭全部」，点开先说清要关哪一边（人开的 / AI 开的 / 全关）。
+    // D504：一颗「关闭全部」，点开先说清要关哪一边（人开的 / AI 开的 / 全关）。
     const close = el("button", "term-btn term-close-all", tr("关闭全部")) as HTMLButtonElement;
     close.title = tr("一次关掉多个终端（可以只关人开的，或只关 AI 开的）");
     close.setAttribute("aria-haspopup", "dialog");
@@ -564,7 +564,7 @@ export class TermDock {
     }
   }
 
-  /** 关闭全部：两边都有时三选一，只有一边时一句确认（D503）。 */
+  /** 关闭全部：两边都有时三选一，只有一边时一句确认（D504）。 */
   private openCloseAll(anchor: HTMLButtonElement): void {
     this.dropClosePop();
     const rows = this.termRows();

@@ -5,7 +5,7 @@ import { renderMarkdown } from "../md.ts";
 import { markSurface } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
-import { hasRichMarkup, isRichEmpty, plainText, sanitizeRich } from "../notes/rich.ts";
+import { hasRichMarkup, isRichEmpty, plainText } from "../notes/rich.ts";
 import { CSV_MAX_BYTES, readCsv } from "../sheet/csv.ts";
 import { SheetDialog } from "../sheet/dialog.ts";
 import "../sheet/sheet.css";
@@ -20,6 +20,10 @@ import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
+import { copyImage, copyText } from "./clipboard.ts";
+import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
+import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
+import { peerFileUrl } from "./file-url.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -1732,8 +1736,14 @@ function renderChat(): void {
   head.append(title, h("div", "grow"));
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
+  const view = cardViewToggle();
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
+    // 混合消息两种外观（用户 2026-12-02 ④）：一体卡看内容、摘要看脉络，点一下换。
+    iconBtn(view.icon, view.label, () => {
+      setCardView(cardView() === "compact" ? "one" : "compact");
+      renderMain();
+    }),
     ...(t.group ? [iconBtn("group", tr("群成员"), () => membersModal(t))] : []),
     ...(readonly ? [] : [iconBtn("attach", tr("发文件"), () => void openPicker(t.nodeId))]),
     iconBtn("more", tr("更多"), (ev) => {
@@ -2030,7 +2040,7 @@ async function addStickerBlob(name: string, blob: Blob): Promise<void> {
 /** 聊天里的图 → 我的表情。`id` 是**取字节**用的那个 id：普通图片消息是消息 id，混合消息里的图片是 `fileId`。 */
 async function addStickerFromEntry(id: string, name: string): Promise<void> {
   try {
-    const res = await fetch(`/api/peer/file?id=${encodeURIComponent(id)}`);
+    const res = await fetch(peerFileUrl(id));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     await addStickerBlob(name || "sticker", await res.blob());
     toast(tr("已添加到我的表情"));
@@ -2188,7 +2198,7 @@ function pickBar(): HTMLElement {
       const who = nameOf(m.from.nodeId, m.from.nickname);
       return `${who} ${clock(m.at)}\n${m.kind === "file" ? `[${m.file?.name ?? ""}]` : searchText(m)}`;
     });
-    void copyText(lines.join("\n\n"));
+    void copyText(lines.join("\n\n"), toast);
   });
   const cancel = h("button", "btn", tr("取消")) as HTMLButtonElement;
   cancel.type = "button";
@@ -2287,7 +2297,7 @@ let viewerDestroy: (() => void) | null = null;
 function openViewer(e: Entry): void {
   const pics = picRefs(S.msgs);
   const items: ViewerItem[] = pics.map((p) => ({
-    url: `/api/peer/file?id=${encodeURIComponent(p.id)}`,
+    url: peerFileUrl(p.id),
     name: p.file.name,
     entryId: p.message.id,
     fileId: p.id,
@@ -2306,6 +2316,7 @@ function openViewer(e: Entry): void {
       const m = S.msgs.find((x) => x.id === item.entryId);
       if (!m) return [];
       return [
+        { label: tr("复制图片"), run: () => void copyImage(item.fileId ?? m.id, toast) },
         { label: tr("添加到表情"), run: () => void addStickerFromEntry(item.fileId ?? m.id, item.name) },
         { label: tr("转发"), run: () => forwardModal([m]) },
         ...(t ? [{ label: tr("在聊天里定位"), run: () => locate(m.id) }] : []),
@@ -2432,7 +2443,7 @@ function noteCard(e: Entry, t: Thread, mine: boolean): HTMLElement {
 /** 截图缩略图：点开大图（与文件预览共用一层）。 */
 function shotThumb(shot: NoteShotInfo): HTMLElement {
   if (!shot.entryId) return h("div", "nthumb missing", tr("还差图"));
-  const url = `/api/peer/file?id=${encodeURIComponent(shot.entryId)}`;
+  const url = peerFileUrl(shot.entryId);
   const img = h("img", "nthumb") as HTMLImageElement;
   img.src = url;
   img.alt = shot.name;
@@ -2469,14 +2480,7 @@ async function acceptNote(e: Entry, t: Thread, btn: HTMLButtonElement): Promise<
 
 /** 预览正文：净化过的 HTML 直接挂节点（选择复制照常用，编辑不了）。 */
 function noteBody(html: string): HTMLElement {
-  const doc = new DOMParser().parseFromString(`<body>${sanitizeRich(html)}</body>`, "text/html");
-  const box = h("div", "note-rich");
-  box.append(...[...doc.body.childNodes].map((node) => document.importNode(node, true)));
-  for (const a of box.querySelectorAll("a")) {
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-  }
-  return box;
+  return richContent(html, "note-rich");
 }
 
 /** 只读预览（#508）：标题、分类、发送时状态、正文、全部截图、来源；没有转发 / agent。 */
@@ -2584,32 +2588,19 @@ function sendStateMeta(e: Entry): (HTMLElement | SVGSVGElement)[] {
 let shownThread = "";
 const shownIds = new Set<string>();
 
-function mixedPartsNode(e: Entry, mine: boolean): HTMLElement {
-  const wrap = h("div", `mixed-parts${mine ? " mine" : ""}`);
-  for (const part of e.parts ?? []) {
-    if (part.kind === "text") {
-      const text = h("div", "mixed-text");
-      if (hasRichMarkup(part.text)) {
-        text.classList.add("rich");
-        text.append(richBubble(part.text));
-      } else {
-        text.classList.add("md");
-        text.append(renderMarkdown(part.text, MD_OPTS));
-      }
-      wrap.append(text);
-    } else {
-      const attachment: Entry = { ...e, id: part.fileId, kind: "file", file: part.file };
-      const item = h("div", "mixed-attachment");
-      item.append(picKind(attachment) ? picBubble(attachment, mine) : fileCard(attachment, mine));
-      const transfer = mine ? S.transfers.find((candidate) => candidate.id === part.fileId) : undefined;
-      if (transfer?.status === "failed") {
-        item.append(actBtn(tr("重试附件"), () => void retryMixedAttachment(e.to.id, part.fileId)));
-      }
-      wrap.append(item);
-    }
-  }
-  return wrap;
-}
+/**
+ * 混合消息的排版交给 `mixed-card.ts`（一体卡 / 摘要两种外观，用户 2026-12-02 ④）：
+ * 这边只提供「文字怎么画、一张附件怎么画、失败了怎么重试」这三件事。
+ */
+const mixedHost: MixedCardHost<Entry> = {
+  text: (text) => mixedTextNode(text, MD_OPTS),
+  media: (e, fileId, file, mine) => {
+    const part: Entry = { ...e, id: fileId, kind: "file", file };
+    return picKind(part) ? picBubble(part, mine) : fileCard(part, mine);
+  },
+  failed: (_id, fileId) => S.transfers.find((candidate) => candidate.id === fileId)?.status === "failed",
+  retry: (e, fileId) => void retryMixedAttachment(e.to.id, fileId),
+};
 
 function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): HTMLElement {
   const mine = e.from.nodeId === myId();
@@ -2646,7 +2637,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
-    box.append(mixedPartsNode(e, mine));
+    box.append(mixedCardNode(e, mine, mixedHost));
   } else if (e.kind === "file" && e.file && picKind(e)) {
     box.append(picBubble(e, mine));
   } else if (e.kind === "file" && e.file) {
@@ -2672,7 +2663,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
       const el = ev.target instanceof Element ? ev.target : null;
       // 链接 / 代码块 / 表格要能自己选中或跳转，不抢成「复制全文」；卡片得自己去开详情（#808）。
       if (el?.closest("a, code, pre, table, .bub-more, .ghlink, .ghcard")) return;
-      void copyText(copy);
+      void copyText(copy, toast);
     });
     addFold(bub, body, text);
     // #808：PR / issue 链接折成卡。只认完整 URL（内网通没有会话仓库可补裸号），
@@ -2699,12 +2690,12 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (thread) box.append(thread);
   msg.append(box);
   if (!ro) {
-    // 一颗常显的「⋯」收口全部动作（复制 / 引用 / 转发 / 固定 / 编辑 / 撤回…）与表情条；
-    // 点气泡不再复制、右键仍当快捷键（D499）。
+    // 一颗常显的「⋯」收口全部动作与表情条，点气泡不再复制、右键仍当快捷键（D499）；
+    // 挂在 `.b` 外面（用户 2026-12-02 ①）：绝对定位在气泡里会压住正文 / 图片 / 文件卡 / 混合附件。
     const more = iconBtn("more", tr("消息操作"), () => messageMenuAt(more, e, t, mine, false));
     more.classList.add("msg-more");
     more.setAttribute("aria-haspopup", "menu");
-    box.append(more);
+    msg.append(more);
   }
   if (S.picked) {
     const ok = canForward(e);
@@ -2730,25 +2721,9 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   return msg;
 }
 
-/** 富文本气泡：净化过的 HTML 落到气泡里，span 只当载体（颜色 / 字号 / 底色不跟过来）。 */
-function richBubble(html: string): HTMLElement {
-  // 本文件不写 innerHTML（仓库规矩，见 `web/src/md.ts` 抬头）：DOMParser 解析完再挂节点。
-  const doc = new DOMParser().parseFromString(`<body>${sanitizeRich(html)}</body>`, "text/html");
-  const box = document.createElement("div");
-  box.append(...[...doc.body.childNodes].map((node) => document.importNode(node, true)));
-  for (const span of [...box.querySelectorAll("span")]) span.replaceWith(...span.childNodes);
-  for (const head of box.querySelectorAll("h1, h2, h3")) head.classList.add("bub-h");
-  for (const a of box.querySelectorAll("a")) {
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-  }
-  return box;
-}
-
-/** 路径链接：复制到剪贴板；气泡里的链接一律新窗口，别把内网通页面顶掉。 */
+/** 路径链接：复制到剪贴板；气泡里的链接一律新窗口。成功提示交给 `copyText` 一次说完（评审 #854-10）。 */
 async function copyPath(path: string): Promise<void> {
-  await copyText(path);
-  toast(tr("已复制路径"));
+  await copyText(path, toast, tr("已复制路径"));
 }
 
 /** 长消息折叠：只切类，不重渲染（滚动位置不跳）；展开状态不落盘。 */
@@ -2836,7 +2811,8 @@ const editFormsHost: EditFormsHost = {
 function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, readonly = false): void {
   // D451 只读群：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
   if (readonly) {
-    if (e.text) openMenu(x, y, [{ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "") }]);
+    if (e.text)
+      openMenu(x, y, [{ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "", toast) }]);
     return;
   }
   const items: { label: string; icon?: string; danger?: boolean; run: () => void }[] = [];
@@ -2847,7 +2823,9 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
     openMenu(x, y, items);
     return;
   }
-  if (e.text) items.push({ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "") });
+  if (e.text) items.push({ label: tr("复制文字"), icon: "copy", run: () => void copyText(e.text ?? "", toast) });
+  // 图片本体也能复制（用户 2026-12-02 ③）；混合消息里的图走看图器那颗。
+  if (picKind(e)) items.push({ label: tr("复制图片"), icon: "image", run: () => void copyImage(e.id, toast) });
   items.push({ label: tr("引用"), icon: "quote", run: () => startReply(e) });
   if (t.group && !t.group.left)
     items.push({ label: tr("回复话题"), icon: "msg", run: () => openTopic(e.topic ?? e.id) });
@@ -3498,7 +3476,7 @@ function picBubble(e: Entry, mine: boolean): HTMLElement {
     /^表情\./.test(f.name) || (picKind(e) === "pic" && Boolean(f.w && f.h && Math.max(f.w, f.h) <= 200 && square));
   const wrap = h("div", `pic${sticker ? " sticker" : ""}`);
   const img = h("img");
-  img.src = `/api/peer/file?id=${encodeURIComponent(e.id)}`;
+  img.src = peerFileUrl(e.id);
   img.alt = f.name;
   img.loading = "lazy";
   img.decoding = "async";
@@ -3555,7 +3533,7 @@ function fileCard(e: Entry, mine: boolean): HTMLElement {
   } else {
     foot.append(h("span", "", tr("对方发来")));
     const dl = h("a", "act", tr("下载"));
-    dl.href = `/api/peer/file?id=${encodeURIComponent(e.id)}`;
+    dl.href = peerFileUrl(e.id);
     dl.download = f.name;
     dl.rel = "noopener";
     dl.addEventListener("click", (ev) => ev.stopPropagation());
@@ -3588,7 +3566,7 @@ function sendingNode(t: Transfer): HTMLElement {
   card.dataset.tid = t.id;
   // 自己发的图片：本机那份字节已经在 peer 的索引里（`send()` 一开始就登记了），
   // 直接拿 `id` 当缩略图。对方发来的还在往收件箱里落、历史里也还没有名字，只给图标。
-  const thumb = mine && isPicName(t.name) ? `/api/peer/file?id=${encodeURIComponent(t.id)}` : null;
+  const thumb = mine && isPicName(t.name) ? peerFileUrl(t.id) : null;
   if (thumb) {
     card.classList.add("thumbed");
     const frame = h("div", "thumb");
@@ -3703,7 +3681,7 @@ function previewEntry(e: Entry): void {
     name: f.name,
     mime: f.mime,
     size: f.size,
-    url: `/api/peer/file?id=${encodeURIComponent(e.id)}`,
+    url: peerFileUrl(e.id),
     entryId: e.id,
   });
 }
@@ -4513,15 +4491,6 @@ async function sendStaged(peer: string, item: Staged): Promise<void> {
   if (id) seenInFlight.add(id);
 }
 
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(tr("已复制"));
-  } catch {
-    toast(tr("复制不了，手动选吧"));
-  }
-}
-
 // ---------------------------------------------------------------- 联系人详情
 
 function contactOf(id: string | null): Contact | undefined {
@@ -4958,7 +4927,7 @@ function renderMe(): void {
     cp.title = tr("复制 nodeId");
     cp.setAttribute("aria-label", tr("复制 nodeId"));
     cp.append(ic("copy"));
-    cp.addEventListener("click", () => void copyText(st.nodeId));
+    cp.addEventListener("click", () => void copyText(st.nodeId, toast));
     nodeV.append(cp);
     kv.append(h("span", "k", tr("nodeId")), nodeV);
     kv.append(h("span", "k", tr("主机名")), h("span", "v", st.hostname));
@@ -5580,7 +5549,7 @@ function threadMenu(x: number, y: number, t: Thread): void {
     {
       label: tr("复制 nodeId"),
       icon: "copy",
-      run: () => void copyText(t.nodeId),
+      run: () => void copyText(t.nodeId, toast),
     },
   ]);
 }
@@ -5602,7 +5571,7 @@ function contactMenu(x: number, y: number, c: Contact): void {
     ...(!c.friend && !c.quick && !c.incoming && !c.outgoing && c.online
       ? [{ label: tr("从附近移除"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
       : []),
-    { label: tr("复制 nodeId"), icon: "copy", run: () => void copyText(c.nodeId) },
+    { label: tr("复制 nodeId"), icon: "copy", run: () => void copyText(c.nodeId, toast) },
     ...(c.friend
       ? [{ label: tr("删除好友"), icon: "trash", danger: true, run: () => void friendAction(c.nodeId, "remove") }]
       : []),

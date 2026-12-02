@@ -12049,7 +12049,7 @@ body.row-resizing {
 .term-head-name {
   font-size: 12px;
 }
-/* D503：头部两段「叠块」——人用两个人形、AI 用星芒，点叠块展开这一段的全部终端。
+/* D504：头部两段「叠块」——人用两个人形、AI 用星芒，点叠块展开这一段的全部终端。
    判窄用 @container（dock 可被拖窄，视口宽度不说明问题）。 */
 .term-groups {
   display: flex;
