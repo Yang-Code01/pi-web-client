@@ -301,6 +301,7 @@ check(
   `head=${whoText} | ${rich.html.slice(0, 120)}`,
 );
 check("富文本不含 ⧉ / 按钮", !rich.html.includes("⧉") && !/<button/i.test(rich.html));
+await sleep(700);
 check("菜单点完自己收起来", (await page.locator(".msg-copy-menu").count()) === 0);
 
 // --- 6. 触屏设备：没有 hover，角标常显 -------------------------------------------------------

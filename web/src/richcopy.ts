@@ -213,7 +213,8 @@ function inlineHtml(node: Node): string {
     }
     if (child.nodeType !== Node.ELEMENT_NODE) continue;
     const el = child as HTMLElement;
-    if (isCopyUi(el)) continue;
+    // `hidden` 的那部分本来就不该被看见（典型是 D462 自动评审回执里折起来的 `pre.rc-raw`）。
+    if (isCopyUi(el) || el.hidden) continue;
     const tag = el.tagName.toLowerCase();
     const inner = inlineHtml(el);
     if (tag === "br") out += "<br>";
@@ -292,7 +293,7 @@ function blockHtml(node: Node): string {
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   const el = node as HTMLElement;
-  if (isCopyUi(el)) return "";
+  if (isCopyUi(el) || el.hidden) return "";
   const special = specialBlock(el);
   if (special !== null) return special;
   const tag = el.tagName.toLowerCase();
@@ -337,6 +338,15 @@ function legacyCopy(clip: RichClip): boolean {
   const parsed = new DOMParser().parseFromString(clip.html, "text/html");
   host.append(document.importNode(parsed.body, true));
   document.body.appendChild(host);
+  // `execCommand` 自己攒的 `text/plain` 是从选中的 DOM 文字推出来的：缩进用的 `&nbsp;` 会变成
+  // U+00A0（不换行空格），贴进终端就是看不见的怪空格。所以复制事件里把两份数据写死 —— HTML
+  // 继续保缩进，纯文本仍是能直接跑的那份源码。
+  const putData = (ev: ClipboardEvent): void => {
+    ev.clipboardData?.setData("text/plain", clip.text);
+    ev.clipboardData?.setData("text/html", clip.html);
+    ev.preventDefault();
+  };
+  document.addEventListener("copy", putData, true);
   const range = document.createRange();
   range.selectNodeContents(host);
   const selection = window.getSelection();
@@ -344,6 +354,7 @@ function legacyCopy(clip: RichClip): boolean {
   selection?.addRange(range);
   const ok = copySelection();
   selection?.removeAllRanges();
+  document.removeEventListener("copy", putData, true);
   host.remove();
   return ok;
 }

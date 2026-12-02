@@ -58,6 +58,8 @@ Get-NetConnectionProfile</code></pre><button type="button" class="md-copy">⧉</
       <tr><td>tab\there</td><td>换\n行</td></tr></tbody>
     </table></div>
     <p>他说 <strong>10.6.2.227:7865</strong> 通了。</p>
+    <!-- D462 自动评审回执：折起来的那份机器原文（hidden），复制时不该被带走 -->
+    <div class="rc-card"><div class="rc-sub">2 条意见</div><pre class="rc-raw" hidden>{&quot;raw&quot;:&quot;机器 JSON 原文&quot;}</pre></div>
     <button class="msg-copy">⧉</button>
     <button class="md-copy">⧉</button>
   </div></div>
@@ -73,7 +75,11 @@ const server = http.createServer((req, res) => {
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(
-    page(req.url.startsWith("/sink") ? `<div id="sink" contenteditable="true" style="min-height:40px"></div>` : ""),
+    page(
+      req.url.startsWith("/sink")
+        ? `<div id="sink" contenteditable="true" style="min-height:40px"></div><textarea id="plain-sink" style="width:400px;height:80px"></textarea>`
+        : "",
+    ),
   );
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -190,6 +196,7 @@ ok(msg.includes("<table"), "表格仍然是表格");
 ok(msg.includes("rgb(198, 120, 221)"), "整条富文本里的代码块保留了高亮色（没有被压成一行 <p>）", msg.slice(0, 240));
 ok(msg.includes("&nbsp;"), "整条富文本里的代码块保留了缩进");
 ok(msg.includes("请他用管理员 PowerShell 跑"), "正文文字没丢", msg.slice(0, 300));
+ok(!msg.includes("机器 JSON 原文"), "折起来的回执原文（hidden）没被吞进复制结果");
 
 // --- 写剪贴板（正常路径） -----------------------------------------------------------------------
 const wrote = await tab.evaluate(async () => {
@@ -245,6 +252,16 @@ ok(
   pasted.includes("Get-NetFirewallRule"),
   "降级后真的粘得回来（内容进剪贴板了）",
   JSON.stringify(pasted.slice(0, 200)),
+);
+// 降级那条路的 `text/plain` 是 `execCommand` 从 DOM 推的 —— 确认它没有被 `&nbsp;` 带成 U+00A0。
+await fallbackTab.click("#plain-sink");
+await fallbackTab.keyboard.press("ControlOrMeta+V");
+const plainPasted = await fallbackTab.evaluate(() => document.getElementById("plain-sink").value);
+ok(!plainPasted.includes("\u00a0"), "降级后纯文本里没有不换行空格（U+00A0）", JSON.stringify(plainPasted.slice(0, 80)));
+ok(
+  plainPasted.replace(/\r\n/g, "\n") === code.source,
+  "降级后纯文本逐字符等于源码",
+  JSON.stringify(plainPasted.slice(0, 80)),
 );
 // 这条会改写剪贴板，所以放在「粘得回来」之后。
 const plainFallback = await fallbackTab.evaluate(async () => RichCopy.writePlain("Get-Net TCPConnection"));

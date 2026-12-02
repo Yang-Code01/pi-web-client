@@ -13447,6 +13447,13 @@ body.row-resizing {
 .msg-copy-item:focus-visible {
   background: var(--mac-fill, rgb(0 0 0 / 6%));
 }
+/* 点了之后就地反馈：成功 ✓ / 失败 ✕ 再收起（和角标同一套手感）。 */
+.msg-copy-item[data-state="ok"] {
+  color: var(--ok, #2f9e44);
+}
+.msg-copy-item[data-state="fail"] {
+  color: var(--danger, #e03131);
+}
 .session-info .info-links {
   display: flex;
   flex-wrap: wrap;

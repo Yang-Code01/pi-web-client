@@ -14,15 +14,6 @@ import { stickMenu } from "./menuplace.ts";
 import { markSurface, pushEscLayer } from "./modal.ts";
 import { markdownClip, messageHtml, writePlain, writeRich, type RichClip } from "./richcopy.ts";
 
-function menuItem(label: string, run: () => void): HTMLButtonElement {
-  const item = document.createElement("button");
-  item.type = "button";
-  item.className = "msg-copy-item";
-  item.textContent = label;
-  item.onclick = () => run();
-  return item;
-}
-
 /** 菜单里那一项「富文本」：正文序列化失败（比如消息还没渲染出 `.body`）就退回原文。 */
 function richClipOf(text: () => string, bodyOf: () => HTMLElement | null): RichClip {
   const body = bodyOf();
@@ -40,10 +31,27 @@ function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLEle
   // 跟全站菜单同一套材质约定（`markSurface(…, "menu")`），否则 Mac 主题那套 `data-mac-surface` 规则对它失效。
   const menu = markSurface(document.createElement("div"), "menu");
   menu.className = "msg-copy-menu";
+  /** 菜单项跑完复制再收起 —— 失败时先显示「复制失败」再关，不要悄悄消失。 */
+  const item = (label: string, run: () => Promise<boolean>): HTMLButtonElement => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "msg-copy-item";
+    btn.textContent = label;
+    btn.onclick = () => {
+      void (async () => {
+        const ok = await run();
+        btn.dataset.state = ok ? "ok" : "fail";
+        btn.textContent = ok ? tr("已复制") : tr("复制失败");
+        window.setTimeout(drop, 600);
+      })();
+    };
+    return btn;
+  };
   const drop = (): void => {
     menu.remove();
     document.removeEventListener("mousedown", away, true);
     document.removeEventListener("scroll", drop, true);
+    watcher.disconnect();
     popEsc();
     if (closeCurrent === drop) closeCurrent = null;
   };
@@ -51,17 +59,16 @@ function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLEle
     if (menu.contains(ev.target as Node) || ev.target === anchor) return;
     drop();
   };
+  // 消息节点被整块重建（切会话、乐观消息被桥版本替换）时 mousedown / scroll / Esc 都不会来，
+  // 菜单会留在新画面上。盯一眼锚点还在不在树上，不在就收。
+  const watcher = new MutationObserver(() => {
+    if (!anchor.isConnected) drop();
+  });
   const popEsc = pushEscLayer({ el: menu, onEsc: drop });
   closeCurrent = drop;
   menu.append(
-    menuItem(tr("复制原文"), () => {
-      drop();
-      void writePlain(text());
-    }),
-    menuItem(tr("复制为富文本"), () => {
-      drop();
-      void writeRich(richClipOf(text, bodyOf));
-    }),
+    item(tr("复制原文"), () => writePlain(text())),
+    item(tr("复制为富文本"), () => writeRich(richClipOf(text, bodyOf))),
   );
   document.body.append(menu);
   stickMenu(menu, anchor.getBoundingClientRect(), { gap: 6 });
@@ -69,6 +76,7 @@ function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLEle
   // 聊天区一滚，锚点就不在原处了，菜单不重排也不关就会钉在视口里漂到别的消息上方（`scroll`
   // 不冒泡，所以挂捕获）。这里不复刻 ws-menu 的「跟着重排」：消息头菜单活得很短，直接收掉更干脆。
   document.addEventListener("scroll", drop, true);
+  watcher.observe(document.body, { childList: true, subtree: true });
 }
 
 /**
