@@ -54,6 +54,9 @@ const ROT = 26;
 const PERSP = 340;
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const FLY_MS = 480;
+/** 落地后最多等中栏多久（新会话的消息要从桥上来）；等到了再用 FADE_MS 交叉淡入。 */
+const REVEAL_WAIT = 1500;
+const FADE_MS = 160;
 /** 快照最多留几个节点：只拍离开时**看得见**的那一屏，留多了只是白占内存。 */
 const SNAP_N = 12;
 const CARD_X = 22;
@@ -110,6 +113,22 @@ function snapshotOf(scroll: HTMLElement, scale: number): HTMLElement | null {
   return root;
 }
 
+/**
+ * 等新会话的历史到：`ChatView.reset()` 整页换完会把「回到底部」（`.chat-jump`）重新挂到末尾，
+ * 而逐条追加用的是 insertBefore —— 所以看到 `.chat-jump` 被加进来，就是这一页历史落定了（空会话也一样）。
+ */
+function watchHistory(scroll: HTMLElement): { done: () => boolean; stop: () => void } {
+  let loaded = false;
+  const mo = new MutationObserver((recs) => {
+    for (const r of recs) {
+      for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains("chat-jump")) loaded = true;
+    }
+    if (loaded) mo.disconnect();
+  });
+  mo.observe(scroll, { childList: true });
+  return { done: () => loaded, stop: () => mo.disconnect() };
+}
+
 /** 没打开过的会话：名字 + 首条消息，占住缩略图。 */
 function placeholderOf(s: SessionState): HTMLElement {
   const root = el("div", "stage-snap stage-ph");
@@ -131,6 +150,10 @@ export class StageStrip {
   private landing: string | null = null;
   private flight: Animation[] = [];
   private flyEls: HTMLElement[] = [];
+  /** 第几次换台：上一次的回调晚到时认得出来，不去碰这一次的替身。 */
+  private gen = 0;
+  private revealRaf = 0;
+  private history: { done: () => boolean; stop: () => void } | null = null;
   private readonly empty = el("div", "empty stage-empty", tr("台前没有别的窗口了。开一个新会话，或在这里等它跑起来。"));
   private dragged = false;
   /** 直接换会话（过滤结果行用）：不飞，交给 App。 */
@@ -337,10 +360,51 @@ export class StageStrip {
       this.flight.push(gout.animate([{ transform: home }, { transform: at(from.x, top + item0Top * s) }], opt));
     }
     pane.style.opacity = "0";
+    this.history = watchHistory(this.host.chatScroll());
+    const gen = ++this.gen;
     void Promise.all(this.flight.map((a) => a.finished)).then(
-      () => this.land(),
-      () => this.land(),
+      () => gen === this.gen && this.reveal(gin, gen),
+      () => undefined,
     );
+  }
+
+  /**
+   * 落地：飞回第一格的那个直接换成条目；飞进中栏的那个**停在原地等中栏准备好**（消息与输入框都画出来了），
+   * 再跟真中栏交叉淡入淡出 —— 否则会先露出半截中栏（先消息、后输入框），视觉上割裂。最多等 REVEAL_WAIT。
+   */
+  private reveal(gin: HTMLElement, gen: number): void {
+    for (const g of this.flyEls) if (g !== gin) g.remove();
+    this.flyEls = [gin];
+    this.flight = [];
+    this.showLanding();
+    const pane = this.host.chatPane();
+    const t0 = performance.now();
+    let settled = 0;
+    const wait = () => {
+      if (gen !== this.gen) return;
+      // 历史到了之后再多等一帧：输入框是同一轮 renderAll 里画的，别让它晚一拍冒出来。
+      if (this.history?.done()) settled++;
+      if (settled < 2 && performance.now() - t0 < REVEAL_WAIT) {
+        this.revealRaf = requestAnimationFrame(wait);
+        return;
+      }
+      this.revealRaf = 0;
+      this.history?.stop();
+      this.history = null;
+      this.flyEls = [];
+      pane.style.opacity = "";
+      pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: "linear" });
+      const fade = gin.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: FADE_MS,
+        easing: "linear",
+        fill: "forwards",
+      });
+      void fade.finished.then(
+        () => gin.remove(),
+        () => gin.remove(),
+      );
+    };
+    wait();
   }
 
   /** 替身：跟中栏一样大、钉在中栏的位置，里面是快照克隆。挂 `#app` 里（跟着字号缩放）。 */
@@ -361,7 +425,11 @@ export class StageStrip {
 
   /** 上一次还在飞就直接落地，不叠动画。 */
   private finish(): void {
-    for (const a of this.flight) a.finish();
+    this.gen++;
+    cancelAnimationFrame(this.revealRaf);
+    this.history?.stop();
+    this.history = null;
+    for (const a of this.flight) a.cancel();
     this.land();
   }
 
@@ -370,6 +438,10 @@ export class StageStrip {
     this.flyEls = [];
     this.flight = [];
     this.host.chatPane().style.opacity = "";
+    this.showLanding();
+  }
+
+  private showLanding(): void {
     const id = this.landing;
     this.landing = null;
     if (id) this.items.get(id)?.it.classList.remove("landing");

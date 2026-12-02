@@ -571,7 +571,7 @@ await sleep(150);
 l = await stage();
 ok(l.hash === "#/s/s-blog", `点缩略图打开那个会话（${l.hash}）`);
 ok(l.fly === 2 || l.fly === 1, `飞行中有替身（${l.fly} 个）`);
-await sleep(800);
+await sleep(1500); // 飞 480ms + 等中栏画好（最多 700ms）+ 交叉淡入 160ms
 l = await stage();
 ok(l.fly === 0 && l.chatOpacity === "1", `落地后替身撤掉、中栏恢复（opacity ${l.chatOpacity}）`);
 ok(!l.items.some((r) => r.id === "s-blog"), "当前会话不在条上（它在中栏）");
