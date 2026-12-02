@@ -641,7 +641,7 @@ html[data-ui="mac"] .sheet-head {
 }
 html[data-ui="mac"] .st-title {
   letter-spacing: -0.01em;
-  font-weight: 700;
+  font-weight: 600;
 }
 html[data-ui="mac"] .st-nav {
   background: color-mix(in srgb, var(--mac-fill) 60%, transparent);

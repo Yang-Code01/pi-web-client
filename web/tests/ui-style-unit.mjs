@@ -117,7 +117,7 @@ function radiusOk(token) {
   const m = /^(\d+(?:\.\d+)?)px$/.exec(token);
   if (!m) return token === "inherit" || token === "unset";
   const n = Number(m[1]);
-  if (n === 999 || n === 99 || n === 100) return true; // 胶囊
+  if (n === 999) return true; // 胶囊（99 / 100 不是档位，别拿它当 999 的简写）
   return RADIUS_STEPS.includes(n);
 }
 
@@ -190,6 +190,31 @@ for (const abs of FILES) {
   }
   for (const g of glassBySelector.values()) {
     if (g.glass && !g.blur) add("glass-no-blur", rel, lineOf(g.at), `${g.selector} 用了玻璃底色却没有 backdrop-filter`);
+  }
+
+  // ---- 刻度规则 5：容器边框不许 ≥2px（要看选择器，所以放块级）
+  // 只查四边（`border` / `border-width`）。单边是引用条 / 缩进线（`border-left: 2px`），macOS 里本来就有；
+  // `currentColor` / `transparent` 是用边框画形状（叉号、占位）；滚动条的内缩与 spinner 的线宽也不是边框。
+  for (const b of blocks(text)) {
+    if (/scrollbar|spin/i.test(b.selector)) continue;
+    for (const m of b.body.matchAll(/(?:^|;)\s*border(?:-width)?\s*:\s*([^;]+)/g)) {
+      const value = m[1];
+      const w = /(\d+(?:\.\d+)?)px/.exec(value);
+      if (w && Number(w[1]) >= 2 && !/transparent|currentColor/.test(value)) {
+        add("border-heavy", rel, lineOf(b.at), `${b.selector} 的容器边框 ${w[1]}px（上限 1px）`);
+      }
+    }
+  }
+
+  // ---- 刻度规则 7：hover 时按钮 / 卡片 / 节点不位移、不放大
+  // 色块和图标指示器（swatch / chev / chip / dot）是例外：它们靠放大或滑动告诉人「这里能点」，
+  // 跟「按钮浮起来」不是一回事。`transform: none` 是复位，不算。
+  for (const b of blocks(text)) {
+    if (!/:hover/.test(b.selector)) continue;
+    if (/swatch|chev|chip|dot|indicator/i.test(b.selector)) continue;
+    const body = b.body.replace(/transform\s*:\s*none/gi, "");
+    const motion = /(?:^|;)\s*(?:transform\s*:\s*(?!none\b)|scale\s*:|translate\s*:|rotate\s*:)/.test(body);
+    if (motion) add("hover-motion", rel, lineOf(b.at), `${b.selector} 在 hover 里改形体`);
   }
 
   // ---- 结构规则 3：自写缓动（只有 mac-base.css / theme-tokens.css 能定义曲线）
@@ -299,6 +324,14 @@ for (const abs of FILES) {
       if (bad.length) add("shadow", rel, at, `自拼阴影：${bad[0]}`);
     }
 
+    // ---- 刻度规则 5：容器边框不许 ≥2px（要看选择器，放到下面块级循环里判）
+
+    // ---- 刻度规则 6：字重只许 400 / 500 / 600
+    if (!isCustomProp && !isSheet && /^(font-weight|font)$/.test(d.prop)) {
+      const m = d.prop === "font-weight" ? /^\s*(\d{3})/.exec(d.value) : /(?:^|\s)(\d{3})(?=\s)/.exec(d.value);
+      if (m && Number(m[1]) >= 700) add("font-weight", rel, at, `字重 ${m[1]}（上限 600）`);
+    }
+
     // ---- 结构规则 4：拿 emoji 当图标（CSS 的 content:）
     if (d.prop === "content" && EMOJI.test(d.value) && !TEXT_SYMBOL.test(d.value)) {
       add("emoji-icon", rel, at, `content 里的 emoji：${d.value}（图标用线性 SVG，见 §6）`);
@@ -326,6 +359,9 @@ export const RULES = {
   "font-size": { label: "字号越档", ratchet: true },
   shadow: { label: "自拼阴影", ratchet: true },
   duration: { label: "裸时长", ratchet: true },
+  "border-heavy": { label: "容器边框过粗", ratchet: true },
+  "font-weight": { label: "字重过重", ratchet: true },
+  "hover-motion": { label: "hover 改形体", ratchet: true },
 };
 
 /**
@@ -438,7 +474,8 @@ function main() {
   console.log("全部通过。\n");
 }
 
-// 只在被直接运行时跑主流程：`ui-style-ratchet-unit.mjs` import 这个文件拿纯函数，
-// 不能顺手把整个仓库又扫一遍（也免得它退出进程）。
+// 只在被直接运行时跑主流程：`ui-style-ratchet-unit.mjs` import 这个文件拿纯函数。
+// 注意文件枚举（walk(SRC)）在模块顶层就已经跑了 —— import 时也会读一遍 25 个 css，
+// 所以单测那边别指望「什么都没发生」，只是不打印、不退出进程而已。
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) main();

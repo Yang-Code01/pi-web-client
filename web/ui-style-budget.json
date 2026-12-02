@@ -9,6 +9,9 @@
     "font-half": 0,
     "font-size": 0,
     "shadow": 0,
-    "duration": 0
+    "duration": 0,
+    "border-heavy": 0,
+    "font-weight": 0,
+    "hover-motion": 0
   }
 }

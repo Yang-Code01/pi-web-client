@@ -273,7 +273,7 @@ input.at-input[type="date"] {
   content: "·";
   margin-left: 6px;
   color: var(--warn);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .at-day {

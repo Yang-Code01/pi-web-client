@@ -371,7 +371,7 @@ body.embedded .brand .nm {
 
 .pill {
   padding: 1px 6px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--dim);
   font-size: 10px;
@@ -415,7 +415,8 @@ body.embedded .brand .nm {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 2px solid var(--panel);
+  /* 2px 的「洞」用 ring 画：和 border 视觉一样，但不占边框（UI-STYLE §3.5）。 */
+  box-shadow: 0 0 0 2px var(--panel);
   background: var(--faint);
 }
 .av .st.on {
@@ -1009,7 +1010,7 @@ body.embedded .brand .nm {
   color: var(--text);
 }
 .peer-tools .tb-b {
-  font-weight: 700;
+  font-weight: 600;
 }
 .peer-tools .tb-i {
   font-style: italic;
@@ -1201,7 +1202,7 @@ body.embedded .brand .nm {
   flex: none;
   width: 34px;
   height: 19px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--panel-3);
   position: relative;
   transition: background var(--dur-1) var(--ease);
@@ -1665,7 +1666,7 @@ body.embedded .brand .nm {
   z-index: 70;
   padding: 7px 13px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--panel-3) 96%, transparent);
   color: var(--text);
   font-size: 12px;
@@ -1827,7 +1828,7 @@ body.embedded .brand .nm {
 }
 .me-chip {
   padding: 1px 7px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--panel-2);
   color: var(--faint);
   font-size: 11px;
@@ -2088,7 +2089,7 @@ body.embedded .brand .nm {
     height: 28px;
     padding: 0 10px;
     border: 1px solid var(--line-soft);
-    border-radius: 99px;
+    border-radius: 999px;
     background: var(--panel);
   }
   .me-tab.on {
@@ -3332,7 +3333,7 @@ body.embedded .brand .nm {
     sans-serif;
 }
 .menu .rstrip button:hover {
-  transform: scale(1.15);
+  background: var(--mac-fill-2, var(--panel-2));
 }
 .menu .rstrip button.on {
   background: var(--accent-bg);

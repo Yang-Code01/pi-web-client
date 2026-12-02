@@ -57,16 +57,20 @@ gh api -X PUT repos/Yang-Code01/pi-web-client/pulls/<n>/merge -f merge_method=me
 
 为什么要有：2026-11 盘点出 **995 处随手写的圆角、181 处自拼阴影、471 处脱离 token 的硬编码色值**。不是谁有意做错——是每次开发时没有标准答案，就随手写一个。现在有了，而且有机器守卫。
 
-可判定的红线（`web/tests/ui-style-unit.mjs`，已挂在 `web` 的 typecheck 里，违规即失败）：
+红线（`web/tests/ui-style-unit.mjs`，已挂在 `web` 的 typecheck 里）。**除标 👁 的以外，违规即失败；👁 的机器判不了，靠 review**：
 
-- **色值只能写在** `web/src/theme-tokens.css` 与 `web/src/mac-base.css`。别处只许 `var(--…)` / `color-mix(in srgb, var(--…) …)` / 自定义属性定义。`#fff` `rgba(0,0,0,.2)` 出现在第三个文件里就是错。
+- **色值只能写在** `web/src/theme-tokens.css` 与 `web/src/mac-base.css`（表格浮窗 `sheet/sheet.css` 整份豁免，见 `docs/UI-STYLE.md` §11）。别处只许 `var(--…)` / `color-mix(in srgb, var(--…) …)` / 自定义属性定义。`#fff` `rgba(0,0,0,.2)` 出现在第三个文件里就是错。
 - **圆角只用八档**：`0` `4` `6` `8` `10` `12` `18` `999px`/`50%`。不写 `5px` `7px` `9px` `14px`。
 - **字号只用七档**：`10` `11` `12` `13` `14` `15` `17`。**不许半像素**（`10.5px` 这类）。
-- **阴影只用四档**：`--mac-shadow-control` / `-panel` / `-menu` / `-window`。不自拼 `0 8px 24px rgba(…)`。
-- **过渡只用三档时长**：`--dur-1` / `--dur-spring` / `--dur-2`；**缓动不许自写** `cubic-bezier(…)`，用 `--mac-ease` / `--mac-spring`。（`animation` 的时长不受限：循环动画有自己的节奏。）
+- **阴影只用五档**：`--mac-shadow-control` / `-glow` / `-panel` / `-menu` / `-window`。不自拼 `0 8px 24px rgba(…)`，
+  也不写 `0 2px 8px color-mix(… var(--accent) …)`（彩色光晕用 `-glow`）。
+- **过渡只用三档时长**：`--dur-1` / `--dur-spring` / `--dur-2`；**缓动不许自写** `cubic-bezier(…)`，
+  也不写裸关键字 `ease` / `linear` / `ease-in-out`——用 `--mac-ease` / `--mac-spring`。（`animation` 的时长不受限：循环动画有自己的节奏。）
 - **玻璃必须配 `backdrop-filter`**：`var(--mac-glass)` / `-strong` 当底色时必须一起写，否则叫「半透明灰块」不是玻璃。
-- **不加 2px 以上的边框**，hover 不位移不放大（macOS 的按钮不弹起来）。
-- **图标是手绘线性 SVG**（24 网格 / 1.5 stroke / `currentColor`），不许 emoji、不许实心彩色图标、不许图标库。
+- **容器边框不超过 1px**（单边的引用条 / 缩进线不算），**字重只用 400 / 500 / 600**，
+  **按钮 / 卡片 / 节点 hover 只改颜色与阴影、不位移不放大**（色块与箭头指示器例外）。
+- 👁 **图标是手绘线性 SVG**（24 网格 / 1.5 stroke / `currentColor`），不许 emoji、不许实心彩色图标、不许图标库。
+  （CSS `content:` 里的 emoji 守卫查得到；TS 里的图标 import 只能靠 review。）
 
 已经踩过的坑（改之前搜一下）：`DECISIONS.md` 的 D342（mac 面开关）、D350（面板与 textarea 画了两层框）、D353（只剩三套主题）、D394（线性图标）、D417（选区在强调色实底上隐形）、D453/455/456（选中态用强调色实底 + 反相字）。
 

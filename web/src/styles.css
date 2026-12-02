@@ -4045,7 +4045,7 @@ body.pin-dragging {
   color: var(--warn-ink);
   font-size: 11px;
   line-height: 16px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------- queue */
@@ -4174,7 +4174,7 @@ body.pin-dragging {
   color: var(--warn-ink);
   font-size: 11px;
   line-height: 16px;
-  font-weight: 700;
+  font-weight: 600;
   text-align: center;
   vertical-align: 1px;
 }
@@ -4466,7 +4466,7 @@ body.pin-dragging {
   border-radius: 50%;
   background: transparent;
   color: transparent;
-  font: 700 10px/1 var(--sans);
+  font: 600 10px/1 var(--sans);
   cursor: pointer;
   transition:
     background-color var(--dur-1) var(--mac-ease, var(--ease)),
@@ -4792,8 +4792,9 @@ body.pin-dragging {
     transform var(--dur-1) var(--mac-ease, var(--ease));
 }
 .wf-g-node:hover {
-  transform: translateY(-1px);
+  /* 只加深阴影与描边，不位移：macOS 的控件 hover 不弹起来（§3.8）。 */
   box-shadow: var(--mac-shadow-panel);
+  border-color: var(--line-strong);
 }
 .wf-g-node:focus-visible {
   outline: 2px solid var(--accent);
@@ -5014,7 +5015,6 @@ body.pin-dragging {
     color var(--dur-1);
 }
 .wf-g-plus:hover {
-  transform: scale(1.18);
   background: var(--accent);
   color: var(--accent-ink);
   border-color: transparent;
@@ -20235,7 +20235,7 @@ body.row-resizing {
   overflow: hidden;
   background: var(--panel-3);
   color: var(--dim);
-  font: 700 10px/1 var(--sans);
+  font: 600 10px/1 var(--sans);
 }
 .mk-av img {
   width: 100%;
@@ -22962,7 +22962,7 @@ body.row-resizing {
 .rv-auto-stage-bar {
   display: block;
   height: 2.5px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--line);
   overflow: hidden;
 }
@@ -23080,7 +23080,7 @@ body.row-resizing {
 }
 .rv-auto-slot {
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   padding: 0 4px;
   border-radius: 4px;
   background: var(--panel-3);
@@ -23133,7 +23133,7 @@ body.row-resizing {
 .rv-auto-bar {
   margin-top: 3px;
   height: 3px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--panel-3);
   overflow: hidden;
 }
@@ -23141,7 +23141,7 @@ body.row-resizing {
   display: block;
   height: 100%;
   width: var(--auto-progress, 36%);
-  border-radius: 99px;
+  border-radius: 999px;
   background: var(--accent);
 }
 

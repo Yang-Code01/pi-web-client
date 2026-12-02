@@ -97,7 +97,7 @@
 
 ---
 
-## 3. 🔒 刻度（只许用档位上的值）
+## 3. 刻度（只许用档位上的值）—— 🔒 守卫会查，👁 靠 review
 
 ### 3.1 圆角：八档
 
@@ -142,8 +142,9 @@
 ### 3.3 字重：三档
 
 `400`（正文）、`500`（控件与强调）、`600`（标题）。**不许 700 / 800**——macOS 界面不用这么重，重了就像网页。
+（守卫会查 `font-weight` 与 `font:` 简写里的字重。）
 
-### 3.4 间距：4 的倍数
+### 3.4 间距：4 的倍数（👁 靠 review，守卫不查）
 
 `2 4 6 8 10 12 16 20 24 32 40`。奇数间距（`3px` `5px` `7px` `9px` `11px`）只允许出现在「为了对齐 0.5px 发丝线」的微调里，别的地方不要。
 
@@ -151,9 +152,13 @@
 
 - `0.5px`：玻璃件、发丝分隔（现代 macOS 的样子）
 - `1px`：实心控件的边框
-- **禁止 2px 及以上的边框**。需要更重就用阴影或底色区分。
+- **容器边框禁止 2px 及以上**。需要更重就用阴影或底色区分。
 
-### 3.6 阴影：只有四档
+守卫只查**四边**（`border` / `border-width`）：单边的 `border-left: 2px` 是引用条 / 缩进线，macOS 里本来就有；
+`transparent` / `currentColor` 是用边框画形状（叉号、占位），滚动条的内缩和 spinner 的线宽也都不算。
+状态点那种「挖一个洞」的效果用 `box-shadow: 0 0 0 2px …` 画，不用 border。
+
+### 3.6 阴影：五档 + 两类结构
 
 | 变量 | 语义 |
 | --- | --- |
@@ -185,7 +190,7 @@
 
 **`animation` 的时长不受三档约束**：循环动画有它自己的节奏（加载指示器 1.2s、呼吸 1.6s、进度条 0.8s），硬套 300ms 会让它看起来像卡住。`transition` 必须走三档。
 
-### 3.7b 被两个文档各自加载的表：token 必须带兜底
+### 3.7b 被两个文档各自加载的表：token 必须带兜底（👁 靠 review，守卫不查）
 
 `sheet/sheet.css`、`wingrip.css` 这类表会被主界面与内网通页面**各自独立 import**，两边的 token 来源
 不完全一样（peer 页面只 import `theme-tokens.css`）。这类表里写 `var(--mac-shadow-window)`、
@@ -200,7 +205,9 @@ background: var(--accent, #007aff);
 
 ### 3.8 交互手感（这条最容易被忘）
 
-- **hover 只改颜色/底色，不位移、不放大。** macOS 的按钮不弹起来。
+- **按钮 / 列表行 / 卡片 / 节点：hover 只改颜色、描边或阴影，不位移、不放大。** macOS 的按钮不弹起来。
+  例外是**色块与箭头指示器**（`swatch` / `chip` / `chev` / `dot`）：它们靠放大或滑动告诉人「这里能点」，
+  跟「按钮浮起来」不是一回事。守卫按选择器放行这几类。
 - **`:active` 用 `scale: 0.96`**（icon-btn 用 `0.92`），配 `var(--mac-spring)`。这是整套界面唯一的「形体变化」。
 - **`prefers-reduced-motion` 下把所有 `scale` 与位移归零**，只留颜色。
 - 焦点环已由 `mac-base.css` 统一给（3px 强调色光晕），**不要给元素单独写 `outline`**。
@@ -230,6 +237,9 @@ background: var(--accent, #007aff);
 ## 5. 强调色：只有三处实底
 
 强调色**实底 + 反相字**（`background: var(--accent); color: var(--accent-ink)`）只允许出现在：
+
+> 注意限定词是「实底 **+ 反相字**」：拿强调色当底色画小点、进度条、色条是正常的（到处都有）；
+> 被限制的是「一整块实底上压着需要读出内容的文字」这一种用法。
 
 1. 主按钮（`.btn.primary`，带渐变）
 2. 选中态：分段控件滑块、页签、`.chip.on`
@@ -262,10 +272,11 @@ background: var(--accent, #007aff);
 
 | 类型 | 行为 |
 | --- | --- |
-| **结构规则**（色值只能在两个 token 文件、玻璃必须配 blour、不许自写 cubic-bezier） | **零容忍**，没有基线 |
+| **结构规则**（色值只能在两个 token 文件、玻璃必须配 blur、不许自写 cubic-bezier） | **零容忍**，没有基线 |
 | **刻度规则**（圆角 / 字号 / 阴影 / 时长必须在档上） | 登记在 `web/ui-style-budget.json`，**只许变少** |
 
-2026-11 这一轮把**两类都清到了 0**（260 处圆角、84 处阴影、271 处裸色、495 处字号、71 处裸时长）。所以现在基线全是 0：新增一处就红。
+2026-11 这一轮把**两类都清到了 0**（260 处圆角、84 处阴影、271 处裸色、495 处字号、71 处裸时长、
+4 处超粗容器边框、10 处 700 字重、3 处 hover 位移/放大）。所以现在基线全是 0：新增一处就红。
 
 改完样式后：
 
@@ -275,11 +286,16 @@ node web/tests/ui-style-unit.mjs --list   # 逐条看违规（行号 + 原文）
 node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 ```
 
+`--tighten` **只能收紧**：任何一项比基线高（或基线里缺这一项却有存量）都会失败；
+确有理由要放宽时显式加 `--force`，并在 PR 里写清为什么。
+
 ---
 
 ## 8. 控件配方（照抄，不要重写）
 
 下面每一段都是从现有代码里抽出来的**标准答案**。要做同样的东西，抄它，别自己调数值。
+
+配方里的颜色和阴影也全部是 token —— 照抄不会触发守卫（`npm --prefix web run typecheck` 里那个）。
 
 ### 8.1 主按钮 / 次按钮 / 幽灵 / 危险
 
@@ -290,9 +306,7 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
   padding: 6px 14px;
   border: 0.5px solid var(--mac-control-line);
   background: var(--mac-control);
-  box-shadow:
-    0 0.5px 1.5px rgba(0, 0, 0, 0.12),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: var(--mac-shadow-control);
   font-family: var(--sans);
   font-weight: 500;
   transition:
@@ -304,9 +318,9 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 
 /* 主按钮：强调色渐变 + 反相字（§5 第 1 处） */
 .btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));
   color: var(--accent-ink);
-  border-color: color-mix(in srgb, var(--accent) 70%, #000);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
 }
 
 .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
@@ -353,7 +367,7 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 .seg__btn[aria-selected="true"] {
   background: var(--accent);        /* §5 第 2 处 */
   color: var(--accent-ink);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: var(--mac-shadow-glow);
 }
 ```
 
@@ -445,6 +459,7 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 | `web/src/sheet/sheet.css` | 只豁免**内容尺度**：色值 / 阴影 / 字号 / 圆角。结构规则（emoji、自写缓动、玻璃缺 blur）照查 | 它是被展示的 Excel 表格（单元格底色、网格线、单元格字号），是「数据长什么样」而不是界面材质；明确不跟主题走。表格以外的面板里，一律照本文规则。 |
 | `web/src/theme-tokens.css` | 全部色值 | 它就是唯一真源 |
 | `web/src/mac-base.css` | 全部色值与阴影 | 它就是唯一真源 |
+| `SHADOW_EXEMPT`（守卫里） | 主题预览那三颗交通灯用 `box-shadow` 画三个圆点（`.theme-demo.mac .td-lights`） | 它不是抬起、不是描边、不是环，三类都不沾 |
 | `mask-image` 的遮罩色 | 用 `var(--mask-ink)`，不算色值 | 遮罩不是可见颜色。**`--mask-ink` 只给 mask 用** —— 可见的阴影 / 描边 / 底色要墨色一律 `--mix-black`，两者职责分开了才不会「给它加主题覆盖、遮罩没变而阴影变色」 |
 | 自定义属性（`--xxx: #hex`） | 允许写色值 | 那是把颜色提升成局部 token（如 `--ci-sys` 的图表配色），定义一次、正文只 `var()` —— 正是本文鼓励的做法 |
 
