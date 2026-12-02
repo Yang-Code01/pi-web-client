@@ -10106,3 +10106,15 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **改过的旧账**：D52 / D67 里「最多 4 个」的说法一并划掉；`probes/term-dialog.mjs` 的「不许有 console error」不再把网络层的 `Failed to load resource` 当错（隔离实例只换 state，会话列表用的是真的 `~/.pi/agent/sessions`，某条真实历史带 GitHub 卡片 / 内网通线程时那些端点取不到数据）。`probes/terminal-multi.mjs` 起桥时剥掉继承来的 `PI_HOST_LINK` / `PI_HOST_PID`：在另一个 bridge 的子进程里跑探针时，新桥会以为自己是「脑」而不去监听端口。
 
 **可改**：12 这个数是前端常量 `USER_TERM_HINT`；AI 的两条是桥端 `MAX_AI_RUNNING`（同时在跑）与 `MAX_AI_KEPT`（退出后留着）；卡片宽 148px（紧凑档 120px）在 `styles.css` 的 `.term-card`；想加最后一行输出或缩略图，从 `term-cards.ts` 的 `paint()` 里加字段即可，桥已经存着每台的 `buf`。
+
+## D502 抓手跟着「入场动画演完」摆，不跟固定帧数（用户 2026-12-02 截图：Windows 上每个弹层右下角的抓手都错位，Mac 上好的）
+
+**问题。** `attachWindowGeom` 用 `settle()` 在挂载后逐帧 `place()`，预算是 **18 帧**。帧数不是时间：60Hz 上 18 帧 = 300ms，`.sheet` 的入场动画（`mac-window-in` 460ms 弹簧，`translate: 0 -26px` + `scale: .94`，原点顶部中央）早演完了，看着贴角；170Hz 上 18 帧只有 106ms，动画才演到 23%，之后**再没有任何东西摆它** —— 动画是纯 `transform`，`ResizeObserver` 只认尺寸变化，`animationend` 当时也没人接。于是抓手冻在「窗还小一圈、还偏上」的位置，直到下一次 `window.resize` 或用户拖拽。用户在 170Hz 的 Windows 上量到偏 (16, 27) CSS px；Mac 多为 60/120Hz，所以同一条路径看不出问题。
+
+**决定。**
+
+- `settle()` 跟「面板身上还在演的动画」而不是固定帧数：每帧 `place()` 之后看 `panel.getAnimations().some(a => a.playState === "running")`，还在演就继续下一帧；`SETTLE_MAX_MS = 2000` 兜底（面板自己挂无限循环动画时别把 rAF 拖到天荒地老）。`SETTLE_FRAMES` 删掉。
+- 另挂 `animationend` / `transitionend`（`ev.target === panel`）再 `place()` 一次：动画比预算长、或者被别处改了时长时，这是唯一的重摆时机。`dispose()` 里一并摘掉监听。
+- `place()` 幂等、只写两个 px 字符串，多摆一次不花钱 —— 所以宁可多兜一层，也别指望「预算刚好够」。
+- **守卫 `probes/win-grip-settle.mjs`（`npm run probe:grip`）：给入场动画垫 `animation-delay: 6000ms`。** 延迟期间面板停在 from 态、**尺寸恒定**，旧代码那 18 帧全浪费在静止里；延迟一结束动画真的演完，没人再摆，终态 delta 立刻红（旧代码实测 `−42.61 / −80.44`（字号 100%）与 `−46.2 / −86.94`（125%），修好后全 0）。这条不靠帧率、也不靠「动画时长」：拉长时长在慢机器上会被 18 帧盖住 —— headless 里玻璃面板一帧要 150–190ms（空闲时只有 27ms），800ms 延迟下 18 帧 ≈ 1.8s 反而把整段动画都追上了，于是**假绿**。延迟按最慢 5fps 算：18 × 200ms × 1.6 ≈ 6s。
+- 同一探针里还断言「默认 460ms 无延迟不坏」「抓手还是 18px」「页面无报错」，这样修法要是把正常路径弄坏也会红。
