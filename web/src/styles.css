@@ -2129,9 +2129,9 @@ html[data-ui="mac"] .peer-frame {
   box-shadow:
     var(--mac-shadow-window);
   transition:
-    background var(--dur-1) ease,
-    border-color var(--dur-1) ease,
-    transform var(--dur-1) ease;
+    background var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
 }
 .sel-ask[hidden] {
   display: none;
@@ -2355,7 +2355,7 @@ html[data-ui="mac"] .peer-frame {
 .ops .chev {
   color: var(--faint);
   font-size: 11px;
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 .ops[open] > summary {
   border-bottom: 1px solid var(--line-soft);
@@ -2633,7 +2633,7 @@ html[data-ui="mac"] .peer-frame {
 .skillgroup .chev {
   color: var(--faint);
   font-size: 11px;
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 .skillgroup[open] > summary {
   border-bottom: 1px solid var(--line-soft);
@@ -2704,8 +2704,8 @@ html[data-ui="mac"] .peer-frame {
   color: var(--dim);
   font: 12px/1.4 var(--mono);
   transition:
-    color var(--dur-1) ease,
-    background var(--dur-1) ease;
+    color var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 .ops-tab:hover {
   color: var(--text);
@@ -2886,7 +2886,7 @@ html[data-ui="mac"] .peer-frame {
 .raw .chev {
   font-size: 11px;
   color: var(--faint);
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 .raw[open] .chev {
   transform: rotate(90deg);
@@ -4788,8 +4788,8 @@ body.pin-dragging {
   cursor: pointer;
   box-shadow: var(--mac-shadow-control);
   transition:
-    box-shadow var(--dur-1) var(--mac-ease, ease),
-    transform var(--dur-1) var(--mac-ease, ease);
+    box-shadow var(--dur-1) var(--mac-ease, var(--ease)),
+    transform var(--dur-1) var(--mac-ease, var(--ease));
 }
 .wf-g-node:hover {
   transform: translateY(-1px);
@@ -5009,8 +5009,8 @@ body.pin-dragging {
   font: 600 13px/1 var(--sans);
   cursor: pointer;
   transition:
-    transform var(--dur-1) var(--mac-spring, ease),
-    background-color var(--dur-1) var(--mac-ease, ease),
+    transform var(--dur-1) var(--mac-spring, var(--ease)),
+    background-color var(--dur-1) var(--mac-ease, var(--ease)),
     color var(--dur-1);
 }
 .wf-g-plus:hover {
@@ -5184,8 +5184,8 @@ body.pin-dragging {
   outline: none;
   resize: vertical;
   transition:
-    box-shadow var(--dur-1) var(--mac-ease, ease),
-    border-color var(--dur-1) var(--mac-ease, ease);
+    box-shadow var(--dur-1) var(--mac-ease, var(--ease)),
+    border-color var(--dur-1) var(--mac-ease, var(--ease));
 }
 .wf-input:focus {
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
@@ -5705,7 +5705,7 @@ textarea.wf-input {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width var(--dur-spring) ease;
+  transition: width var(--dur-spring) var(--ease);
 }
 .exec-plan-tasks {
   display: grid;
@@ -5933,7 +5933,7 @@ button.exec-now-child:hover .exec-now-open {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width var(--dur-spring) ease;
+  transition: width var(--dur-spring) var(--ease);
 }
 .exec-now-summary {
   overflow: hidden;
@@ -8123,7 +8123,7 @@ button.exec-now-child:hover .exec-now-open {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg);
-  transition: width var(--dur-spring) ease;
+  transition: width var(--dur-spring) var(--ease);
 }
 .chrome-pv.narrow {
   width: min(300px, 100%);
@@ -8886,7 +8886,7 @@ button.exec-now-child:hover .exec-now-open {
 .fold-head .chev {
   font-size: 11px;
   color: var(--faint);
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 .fold-head[aria-expanded="true"] .chev {
   transform: rotate(90deg);
@@ -9211,7 +9211,7 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   box-sizing: border-box;
   border-radius: 6px;
   background: var(--c);
-  color: var(--ink-on-color);
+  color: var(--c-ink, var(--ink-on-color));
   font: 600 10px/1 var(--sans);
   letter-spacing: 0.02em;
 }
@@ -9228,7 +9228,7 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   flex: none;
   gap: 1px;
   opacity: 0;
-  transition: opacity var(--dur-1) ease;
+  transition: opacity var(--dur-1) var(--ease);
 }
 .ac-tile:hover .ac-acts,
 .ac-tile:focus-within .ac-acts {
@@ -12674,8 +12674,8 @@ body.row-resizing {
 /* 悬停预览：正文里对应那条用户消息描一圈边（点完那一下也会亮一下再退掉） */
 .msg.user .body {
   transition:
-    border-color var(--dur-1) ease,
-    box-shadow var(--dur-1) ease;
+    border-color var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease);
 }
 .msg.user.turn-flash .body {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
@@ -12683,8 +12683,8 @@ body.row-resizing {
 /* 问卷卡也是刻度带上的一格（用户的回答也是输入），悬停 / 点击同样描一圈 */
 .qa-card {
   transition:
-    border-color var(--dur-1) ease,
-    box-shadow var(--dur-1) ease;
+    border-color var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease);
 }
 .qa-card.turn-flash {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
@@ -12763,7 +12763,7 @@ body.row-resizing {
   color: var(--faint);
   font-size: 12px;
   line-height: 1;
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 .cwd-chip:hover .cwd-chev {
   transform: translateX(2px);
@@ -20810,7 +20810,7 @@ body.row-resizing {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width var(--dur-spring) ease;
+  transition: width var(--dur-spring) var(--ease);
 }
 .exec-copilot-foot {
   overflow: hidden;
@@ -22256,7 +22256,7 @@ body.row-resizing {
   border-right: 1.2px solid var(--faint);
   border-bottom: 1.2px solid var(--faint);
   transform: rotate(-45deg);
-  transition: transform var(--dur-1) ease;
+  transition: transform var(--dur-1) var(--ease);
 }
 .rv-stg[data-open="1"] .rv-chev {
   transform: rotate(45deg);

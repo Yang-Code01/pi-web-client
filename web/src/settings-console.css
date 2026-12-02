@@ -585,8 +585,8 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   border-top: 1px solid var(--line-soft);
   cursor: pointer;
   transition:
-    opacity var(--dur-1) ease,
-    background var(--dur-1) ease;
+    opacity var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 
 .st-cmp-row:hover,

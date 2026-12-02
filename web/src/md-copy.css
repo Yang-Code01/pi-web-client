@@ -36,8 +36,8 @@
   /* 隐着的时候别接鼠标：否则代码块右上角那几列选不中，拖选会莫名其妙停在角标上。 */
   pointer-events: none;
   transition:
-    opacity var(--dur-1) ease,
-    transform var(--dur-1) ease;
+    opacity var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
 }
 
 .md-code:hover .md-copy,

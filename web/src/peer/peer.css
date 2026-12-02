@@ -28,7 +28,7 @@
     0 22px 70px rgba(30, 40, 80, 0.22),
     0 4px 14px rgba(0, 0, 0, 0.08)
   );
-  --pi-scrim-strong: var(--pi-scrim-strong);
+  --pi-scrim-strong: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
 }
 
 /* 这页自己的几个变量（导航四页各自的颜色）。底 / 线 / 字 / 信号色都在 theme-tokens.css。 */

@@ -240,7 +240,7 @@
   text-transform: uppercase;
 }
 
-/* 行高钉在 30px（D320）：`.sys-table` 的 6px 内边距 + 顶对齐 + 11.5px 字号是设置页表格的口径，
+/* 行高钉在 30px（D320）：`.sys-table` 的 6px 内边距 + 顶对齐 + 12px 字号是设置页表格的口径，
    目录表要更紧。加 `.fc-console` 前缀是为了压过 sysmanage.css 里同名的 `.sys-table td`。 */
 .fc-console .fc-table td {
   height: 30px;
@@ -433,7 +433,7 @@
 .fc-table tbody tr .fc-act,
 .file-row .fc-act {
   opacity: 0.72;
-  transition: opacity var(--dur-1) ease;
+  transition: opacity var(--dur-1) var(--ease);
 }
 
 .fc-table tbody tr:hover .fc-act,

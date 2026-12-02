@@ -131,6 +131,9 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2B00}-\u
 /** 排版符号：黑白字形、跟字体走，不算 emoji。 */
 const TEXT_SYMBOL = /^[\s"']*[\u2713\u2714\u2717\u2718\u2022\u00b7\u2014\u2026]+[\s"']*$/u;
 
+/** 去掉 `!important`：它是修饰符，不是长度值（不清洗的话 `12.5px !important` 会静默通过）。 */
+const stripImportant = (value) => value.replace(/!\s*important/gi, "").trim();
+
 /** 按顶层逗号拆：`A, color-mix(in srgb, X, Y), B` 要拆成 3 段，而不是 5 段。 */
 function splitTopLevel(value) {
   const out = [];
@@ -189,12 +192,22 @@ for (const abs of FILES) {
     if (g.glass && !g.blur) add("glass-no-blur", rel, lineOf(g.at), `${g.selector} 用了玻璃底色却没有 backdrop-filter`);
   }
 
-  // ---- 结构规则 3：自写缓动（只有 mac-base.css 能定义新曲线）
-  let cm;
-  const CB = /cubic-bezier\(/g;
-  while ((cm = CB.exec(text))) {
-    if (rel === "mac-base.css" || rel === "theme-tokens.css") continue;
-    add("raw-ease", rel, lineOf(cm.index), "自写 cubic-bezier（用 var(--mac-ease) / var(--mac-spring)）");
+  // ---- 结构规则 3：自写缓动（只有 mac-base.css / theme-tokens.css 能定义曲线）
+  // 不只是 cubic-bezier：`ease` / `linear` / `ease-in-out` 这些关键字同样是「自己挑了一条曲线」，
+  // 而且比 cubic-bezier 更容易混进来（`transition: opacity var(--dur-1) ease` 就这么漏了很久）。
+  if (rel !== "mac-base.css" && rel !== "theme-tokens.css") {
+    let cm;
+    const CB = /cubic-bezier\(/g;
+    while ((cm = CB.exec(text))) {
+      add("raw-ease", rel, lineOf(cm.index), "自写 cubic-bezier（用 var(--mac-ease) / var(--mac-spring)）");
+    }
+    for (const d of declarations(text)) {
+      if (!/^transition(-timing-function)?$/.test(d.prop)) continue;
+      const kw = d.value.match(/(?<![\w-])(ease-in-out|ease-in|ease-out|ease|linear|step-start|step-end)(?![\w-])/g);
+      if (kw && !/var\(--(?:mac-)?ease/.test(d.value)) {
+        add("raw-ease", rel, lineOf(d.at), `裸缓动关键字 ${kw.join(" / ")}（用 var(--mac-ease)）`);
+      }
+    }
   }
 
   for (const d of declarations(text)) {
@@ -207,7 +220,7 @@ for (const abs of FILES) {
     // 但**圆角类**的自定义属性逃不过刻度：`--turn-r: 16px` / `--mk-radius-xl: 20px` 一样是
     // 「随手一个值」，只是藏进了变量里 —— 运行时它就是 border-radius。
     if (!isSheet && isCustomProp && /radius|(^|-)r$/.test(d.prop)) {
-      const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
+      const bad = splitShorthand(stripImportant(d.value)).filter((t) => !radiusOk(t));
       if (bad.length) add("radius", rel, at, `圆角变量不在刻度上：${d.prop}: ${d.value}`);
     }
 
@@ -225,7 +238,7 @@ for (const abs of FILES) {
     // ---- 刻度规则 1：圆角
     if (!isCustomProp && !isSheet && (d.prop === "border-radius" || /^border-[a-z]+-radius$/.test(d.prop))) {
       // 逐段查：`border-radius: 7px var(--r)` 里的 7px 也要报（整条跳过会让 var 变成通行证）。
-      const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
+      const bad = splitShorthand(stripImportant(d.value)).filter((t) => !radiusOk(t));
       if (bad.length) add("radius", rel, at, `圆角不在刻度上：${d.value}`);
     }
 
@@ -239,7 +252,8 @@ for (const abs of FILES) {
       // font-size 可以直接是 token（`var(--fs)`），整条跳过。
       // font 简写不行：它必然带字族 token（`var(--mono)`），拿 isTokenRef 整条跳过，
       // 简写就成了绕开字号的通道 —— `font: 12.5px var(--mono)` 一路无声通过。
-      const direct = d.prop === "font-size" && !isTokenRef(d.value) ? /^(\d+(?:\.\d+)?)px$/.exec(d.value.trim()) : null;
+      const direct =
+        d.prop === "font-size" && !isTokenRef(d.value) ? /^(\d+(?:\.\d+)?)px$/.exec(stripImportant(d.value)) : null;
       if (direct) sizes.push(direct[1]);
       // `font: [style] [weight] <size>[/<line-height>] family` —— 只认 <size> 那一段，
       // 漏掉它等于给「简写」留一条永远查不到的绕行路（历史上真发生过：#PR857 一轮清理后
@@ -349,8 +363,12 @@ function main() {
     // 基线抬上去 —— 那 ui-style-budget.json 的「只许变少」等于没有。确需放宽要显式 --force。
     const relaxed = tightenRefusal(counts, baseline);
     if (relaxed.length && !process.argv.includes("--force")) {
-      for (const k of relaxed)
-        console.log(` FAIL ${RULES[k].label}：基线 ${baseline[k]} → ${counts[k]}（--tighten 只能收紧）`);
+      for (const k of relaxed) {
+        // 缺 key（删 key / 删文件）时 baseline[k] 是 undefined，直接插值只印出「基线 undefined → N」，
+        // 看不出这一项本来是 0 —— 恰好是要拦的那条路径，所以缺项单独说。
+        const from = typeof baseline[k] === "number" ? baseline[k] : "无基线（缺项）";
+        console.log(` FAIL ${RULES[k].label}：基线 ${from} → ${counts[k]}（--tighten 只能收紧）`);
+      }
       console.log("\n先修掉新增的违规；确实要放宽基线时显式加 --force，并在 PR 里写清理由。\n");
       process.exit(1);
     }
