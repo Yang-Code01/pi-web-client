@@ -4,6 +4,7 @@ import { deal } from "./deal.ts";
 import { suggestMove } from "./ai.ts";
 import { canPlay, type Combo } from "./rules.ts";
 import { multiplier, settle } from "./score.ts";
+import { TURN_MS } from "./timing.ts";
 
 /**
  * 一张斗地主桌的全部权威状态（D502：状态只活在开桌那台机器的 peer 进程内存里）。
@@ -16,8 +17,8 @@ export type Seat = 0 | 1 | 2;
 export const SEATS: readonly Seat[] = [0, 1, 2];
 export type Phase = "room" | "bidding" | "playing" | "ended";
 
-/** 每一手的思考时间（D502）。 */
-export const TURN_MS = 15_000;
+/** 每一手的思考时间（D502）：页面也读它画倒计时环，别在这里另写一个数字。 */
+export { TURN_MS };
 /** 这么久没有请求就当掉线：进托管、结算后释放座位。 */
 export const OFFLINE_MS = 45_000;
 /** 连续这么多次超时就一直托管到本局结束。 */
@@ -209,6 +210,8 @@ export class Table {
   private turn: Seat | null = null;
   private deadlineAt = 0;
   private hands: [number[], number[], number[]] = [[], [], []];
+  /** 这一局的牌已经发给这一位了吗：座位上换了人不许看到上一位的残牌。 */
+  private dealt: boolean[] = [false, false, false];
   private bottom: number[] = [];
   private landlord: Seat | null = null;
   private grabs = 0;
@@ -295,6 +298,11 @@ export class Table {
     if (this.phase === "bidding" || this.phase === "playing") throw new TableError("这桌已经开打了", 409);
     const free = SEATS.find((seat) => this.seats[seat] === null);
     if (free === undefined) throw new TableError("这桌坐满了", 409);
+    // 上一位留下的东西一概不继承：牌、加倍、明牌都是「坐在这一位的那一局」的事。
+    this.hands[free] = [];
+    this.dealt[free] = false;
+    this.doubled[free] = false;
+    this.revealed[free] = false;
     this.seats[free] = {
       nodeId,
       nickname: nickname || nodeId.slice(0, 8),
@@ -328,6 +336,11 @@ export class Table {
     const s = this.seats[seat];
     if (!s) return;
     this.seats[seat] = null;
+    // 手牌跟着这个人一起走：留着的话，下一位坐上来的新人会先看到上一位的残牌。
+    this.hands[seat] = [];
+    this.dealt[seat] = false;
+    this.doubled[seat] = false;
+    this.revealed[seat] = false;
     this.pushEvent({ type: "leave", seat, at: now });
     this.rev++;
     this.log(`${s.nickname} 的座位被释放（${seat + 1} 号位）`);
@@ -335,8 +348,7 @@ export class Table {
 
   // ---------------------------------------------------------------- act 入口
 
-  /** 这几种 act 带着上一局的 roundId 到了也算正常：房间态的操作与表情。 */
-  private static readonly ROUND_FREE: ReadonlySet<string> = new Set(["ready", "leave", "close", "emote", "quick"]);
+  /** 见文件末尾的 roundFreeKind()。 */
 
   apply(
     nodeId: string,
@@ -354,7 +366,7 @@ export class Table {
     const key = `${roundId}:${finite ? rev : "-"}:${seat}`;
     if (finite && this.applied.has(key)) return this.snapshot(nodeId, now);
 
-    if (!Table.ROUND_FREE.has(act.kind) && roundId !== this.roundId) {
+    if (!roundFreeKind(act.kind) && roundId !== this.roundId) {
       throw new TableError("这一局已经结束了", 409, this.snapshot(nodeId, now));
     }
     if (finite && rev !== this.rev) {
@@ -419,6 +431,7 @@ export class Table {
     this.roundId = `${this.tableId}-${this.roundSeq}`;
     const dealt = deal();
     this.hands = [dealt.hands[0], dealt.hands[1], dealt.hands[2]];
+    this.dealt = this.seats.map((s) => s !== null);
     this.bottom = dealt.bottom;
     this.phase = "bidding";
     this.landlord = null;
@@ -872,7 +885,7 @@ export class Table {
       phase: this.phase,
       host: this.host,
       seat,
-      hand: seat === null ? [] : [...this.hands[seat]],
+      hand: seat === null || !this.dealt[seat] ? [] : [...this.hands[seat]],
       seats: SEATS.map((s) => {
         const info = this.seats[s];
         const has = info !== null;
@@ -927,4 +940,15 @@ export class Table {
   get seated(): number {
     return this.seats.filter(Boolean).length;
   }
+}
+
+/** 这几种 act 带着上一局的 roundId 到了也算正常：房间态的操作与表情。 */
+const ROUND_FREE: ReadonlySet<string> = new Set(["ready", "leave", "close", "emote", "quick"]);
+
+/**
+ * 这一手是不是「不认版本」的：局域网入口靠它判断缺 `rev` 能不能放行。
+ * 带牌的那种（play / double / reveal / call）一律要 rev，否则重复提交会被执行两次。
+ */
+export function roundFreeKind(kind: string): boolean {
+  return ROUND_FREE.has(kind);
 }

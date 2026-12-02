@@ -71,10 +71,13 @@ function targets() {
       const root = process.env.PI_TEST_STATE_DIR ?? path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev");
       // 端口指定的实例也在 instances.json 里登记着，名字与 state 目录按端口回查，别瞎猜 t1/t2/t3。
       const hit = list.find((it) => Number(it.ports?.bridge ?? it.bridge) === Number(bridge));
+      // 手写端口时可以只给 bridge（`PI_DDZ_BRIDGES=17888,17894,17900` 就是这么用的）：
+      // peer 端口从回查到的 instances.json 那条记录里补，否则 peer 变成 0，后面 fetch /status 直接抛。
+      const peerPort = Number(peer || hit?.ports?.peer || hit?.peer || 0);
       return {
         name: hit ? (hit.id ?? hit.name) : `t${i + 1}`,
         bridge: Number(bridge),
-        peer: Number(peer || 0),
+        peer: peerPort,
         state: hit?.state ?? path.join(root, `t${i + 1}`),
       };
     });
@@ -228,7 +231,8 @@ check("底牌确定地主前不下发", s.bottom === null);
 const others = s.seats.filter((x) => x.seat !== 0);
 check(
   "别人那条只有剩牌数、没有手牌",
-  others.every((x) => x.cardCount === 17),
+  others.every((x) => x.cardCount === 17 && (x.hand === null || x.hand === undefined)),
+  JSON.stringify(others.map((x) => [x.cardCount, x.hand ?? null])),
 );
 
 // rev 冲突与幂等

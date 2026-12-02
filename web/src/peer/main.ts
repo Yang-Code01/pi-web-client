@@ -2,7 +2,7 @@ import { applyLang, bootLang, fmtDate, fmtNum, fmtRelative, fmtTime, tr } from "
 import { githubCards } from "../github-cards.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
-import { markSurface, openExternal, openLocal } from "../modal.ts";
+import { markSurface, openLocal } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
 import { hasRichMarkup, isRichEmpty, plainText, sanitizeRich } from "../notes/rich.ts";

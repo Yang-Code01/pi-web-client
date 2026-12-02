@@ -6,7 +6,21 @@
  * AudioContext 要等第一次用户手势才建得起来，构造函数里不建。
  */
 
+import { readFlag, writeFlag } from "./flags.ts";
+
 const STORE = "peer.gameSfx";
+// 旧的写法存的是 "on"/"off"（D506 那次），`flags.ts` 存的是 "1"/"0"：先把旧值搬过去，
+// 否则升级一次「默认静音」就把已经打开的声音又关回去。
+function legacyMigrate(): void {
+  try {
+    const raw = window.localStorage.getItem(STORE);
+    if (raw === "on" || raw === "off") {
+      writeFlag(STORE, raw === "on");
+    }
+  } catch {
+    /* 隐身模式：没有 localStorage 就没什么可搬的 */
+  }
+}
 
 type Tone = {
   freq: number;
@@ -25,14 +39,9 @@ export class Sfx {
   private lastSay = 0;
 
   constructor() {
-    let saved: string | null = null;
-    try {
-      saved = localStorage.getItem(STORE);
-    } catch {
-      saved = null;
-    }
-    // 默认静音：只有明确存过 "on" 才出声。
-    this.on = saved === "on";
+    legacyMigrate();
+    // 默认静音（D506）：只有明确打开过才出声。
+    this.on = readFlag(STORE);
   }
 
   get enabled(): boolean {
@@ -42,11 +51,7 @@ export class Sfx {
   /** 开关；返回新的状态。 */
   toggle(): boolean {
     this.on = !this.on;
-    try {
-      localStorage.setItem(STORE, this.on ? "on" : "off");
-    } catch {
-      /* 存不了就算了，本次会话照样生效 */
-    }
+    writeFlag(STORE, this.on);
     if (this.on) this.click();
     return this.on;
   }

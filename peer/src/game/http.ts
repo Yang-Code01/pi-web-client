@@ -71,7 +71,7 @@ const LOCAL_ROUTES: Record<string, Route> = {
     body: "optional",
     run: (c, b) => {
       const list = Array.isArray(b.to) ? b.to : [b.to];
-      const targets = list.map((x) => String(x ?? "")).filter(Boolean);
+      const targets = list.map(asText).filter(Boolean);
       if (!targets.length) throw new BadRequest("要发给谁？");
       return c.game.invite(targets);
     },
@@ -86,7 +86,10 @@ const LOCAL_ROUTES: Record<string, Route> = {
       if (!act || typeof act !== "object" || typeof (act as TableAction).kind !== "string") {
         throw new BadRequest("act 格式不对");
       }
-      return c.game.act(act as TableAction, Number(b.rev), asText(b.roundId));
+      const rev = Number(b.rev);
+      // 缺省的 rev 会让「落后 409」与重复提交去重都失效（同一个请求会被执行两次），入口直接 400。
+      if (!Number.isInteger(rev)) throw new BadRequest("缺少 rev");
+      return c.game.act(act as TableAction, rev, asText(b.roundId));
     },
   },
   "/game/leave": { method: "POST", run: (c) => c.game.leave() },

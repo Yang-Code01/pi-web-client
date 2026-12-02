@@ -3,6 +3,7 @@ import { canPlay, comboText } from "../../../peer/src/game/rules.ts";
 import { findMoves } from "../../../peer/src/game/ai.ts";
 import { cardBackEl, cardEl, counterRanks, faceOf } from "./game-cards.ts";
 import { Sfx } from "./game-sfx.ts";
+import { TURN_MS } from "../../../peer/src/game/timing.ts";
 import type { LastPlay, SeatNo, SeatView, TableEvent, TableSnapshot } from "./game-types.ts";
 
 /** 全局只建一个（Sfx 内部懒建 AudioContext，开关也认 localStorage）。 */
@@ -19,7 +20,8 @@ const sharedSfx = new Sfx();
  * 这里只负责在状态变化的那一刻加/去 class。
  */
 
-const TURN_SEC = 15;
+/** 倒计时环按服务端那一份时限算（peer/src/game/timing.ts）：自己另写一个数会静默错开。 */
+const TURN_SEC = TURN_MS / 1000;
 const STAMP_MS = 1200;
 const BUBBLE_MS = 3200;
 
@@ -499,6 +501,9 @@ export class TableView {
   private paintHand(snap: TableSnapshot, newRound: boolean): void {
     const cards = snap.hand;
     const keep = new Set(cards);
+    // 手牌一变（新一局发牌 / 超时托管替我出过牌），选中的牌就成了「手上没有的幽灵牌」：
+    // 画出来还能算牌型、点出去必被服务端驳，而手牌里又没有它的节点可以点掉。
+    for (const card of this.host.picked) if (!keep.has(card)) this.host.picked.delete(card);
     for (const [card, el] of this.handEls) {
       if (!keep.has(card)) {
         el.remove();
@@ -627,7 +632,9 @@ export class TableView {
 
     const me = snap.seat;
     if (snap.turn !== null && snap.turn === me && snap.phase !== "room" && snap.phase !== "ended") {
-      const key = `${snap.roundId}:${snap.turn}`;
+      // 去重键换成「这一局的第几手」：`turn` 就是我的座位、一局内不变，只拿它当键的话
+      // 一局只在第一次轮到我时响，之后再也不提醒。
+      const key = `${snap.roundId}:${snap.played.length}:${snap.passCount}`;
       if (key !== this.turnKey) {
         this.turnKey = key;
         this.sfx.turn();
@@ -899,7 +906,8 @@ export class TableView {
     for (const cell of cells) {
       const left = Math.max(0, cell.total - (played.get(cell.label) ?? 0) - (mine.get(cell.label) ?? 0));
       const box = h("div", `ddz-count-cell${left === 0 ? " none" : ""}`);
-      box.append(h("b", "", cell.total === 1 ? cell.label.slice(1) : cell.label), h("span", "", String(left)));
+      // 两张王各占一格：取首字（小王 → 小，Small Joker → S），`slice(1)` 会两张都变成「王」。
+      box.append(h("b", "", cell.total === 1 ? cell.label.slice(0, 1) : cell.label), h("span", "", String(left)));
       rows.append(box);
     }
     const head = h("div", "ddz-counter-h");

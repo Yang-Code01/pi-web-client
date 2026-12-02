@@ -1,4 +1,5 @@
 import type http from "node:http";
+import { BodyTooLargeError } from "./http-io.ts";
 import type { PeerHost } from "./peer.ts";
 
 /**
@@ -20,7 +21,9 @@ export interface PeerGameCtx {
 
 /** 帧字段一律收成字符串：`String({})` 会变成 "[object Object]"，所以只认字符串 / 数字。 */
 function asText(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return String(v);
+  return "";
 }
 
 type Handler = (ctx: PeerGameCtx & { body: Record<string, unknown> }) => unknown;
@@ -62,11 +65,14 @@ export async function handlePeerGameRoute(ctx: PeerGameCtx): Promise<boolean> {
     try {
       raw = await ctx.readBody(ctx.req);
     } catch (err) {
-      // 读体失败（超过 30MB / 传一半断了）就地报错：吞成空对象会让 join/act 回「格式不对」，
-      // 真正的原因（太大、断了）既不在响应里也不在日志里。
-      const status =
-        typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : 413;
-      ctx.json(ctx.res, status, { error: `请求体没读完：${(err as Error).message}` });
+      // 客户端传一半就断了（关页面 / 断网）：socket 已经没了，再写响应只会得到
+      // ERR_STREAM_DESTROYED / 一条没人听的 error —— 和 http-io.readRawOr 同一道闸。
+      if (ctx.res.destroyed || ctx.res.headersSent) return true;
+      // 两种原因分开报：太大是 413（用户能改），JSON 解析失败 / 断流是 400（客户端 bug）。
+      const tooLarge = err instanceof BodyTooLargeError || /too large/i.test((err as Error)?.message ?? "");
+      ctx.json(ctx.res, tooLarge ? 413 : 400, {
+        error: tooLarge ? "请求体太大了" : `请求体读不出来：${(err as Error)?.message ?? "不是合法的 JSON"}`,
+      });
       return true;
     }
   }

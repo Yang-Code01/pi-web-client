@@ -114,11 +114,13 @@ export class GamePanel {
     this.el.addEventListener("pointerdown", () => {
       this.pointerDown = true;
     });
+    // 松手挂在 window 上：在大厅里按下、拖到面板外（导航栏 / 聊天列）再松，
+    // el 收不到 pointerup，pointerDown 就永久是 true，之后大厅再也不重画（评审 #13）。
     const up = () => {
       this.pointerDown = false;
     };
-    this.el.addEventListener("pointerup", up);
-    this.el.addEventListener("pointercancel", up);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
 
   /** 只在「游戏」页可见时轮询（D502：心跳就是轮询本身）。 */

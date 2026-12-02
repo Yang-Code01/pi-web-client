@@ -189,6 +189,7 @@ import {
   overlaysOpen,
   pushEscLayer,
   retireOverlay,
+  safeExternalUrl,
   startLeaving,
   type SurfaceKind,
   type SurfaceOpts,
@@ -15876,17 +15877,6 @@ function normPath(p: string | null | undefined): string {
 function samePath(a: string | null | undefined, b: string | null | undefined): boolean {
   const na = normPath(a);
   return na !== "" && na === normPath(b);
-}
-
-function safeExternalUrl(raw: string): string | null {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-  return u.href;
 }
 
 function hostOf(raw: string): string {

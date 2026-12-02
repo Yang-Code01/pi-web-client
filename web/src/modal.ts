@@ -245,7 +245,7 @@ export function retireOverlay(node: HTMLElement | null): void {
  * 新窗口拿不到 `window.opener`。
  */
 export function openExternal(url: string): void {
-  openAnchor(httpUrl(url));
+  openAnchor(safeExternalUrl(url));
 }
 
 /**
@@ -271,8 +271,11 @@ export function openAnchor(url: string | null): void {
   a.click();
 }
 
-/** 收成规范的 http(s) 地址（与前导空白、大写 scheme 兼容）；不是就当没有。 */
-function httpUrl(raw: string): string | null {
+/**
+ * 站外链接的校验：只认 http(s)，其余（`javascript:` / `data:` / 相对路径）一律当没有。
+ * 放在这里而不是各页面各写一份：这道闸门有两份实现，迟早一份严、一份松（评审 #25）。
+ */
+export function safeExternalUrl(raw: string): string | null {
   try {
     const u = new URL(raw);
     return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;

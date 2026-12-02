@@ -157,9 +157,6 @@
    周围的按钮与文字仍然吃主题变量，暗色主题下不会刺眼。 */
 
 .ddz-table {
-  --felt-a: #2f8a5b;
-  --felt-b: #10492f;
-  --felt-c: #072a1b;
   --gold: #f4cd76;
   --gold-d: #b5852f;
   --ink: #10261a;
@@ -288,10 +285,6 @@
   justify-content: flex-end;
   padding: 0 0 4px;
   border: 2px solid transparent;
-  background:
-    radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.14), transparent 58%),
-    radial-gradient(90% 80% at 50% 52%, var(--felt-a), var(--felt-b) 62%, var(--felt-c) 100%) padding-box,
-    linear-gradient(160deg, #ffe3a3, var(--gold-d) 42%, #6d4a17) border-box;
   box-shadow:
     inset 0 0 60px rgba(0, 0, 0, 0.45),
     inset 0 2px 0 rgba(255, 255, 255, 0.16),
@@ -1535,10 +1528,6 @@
     --av: 40px;
     padding: 8px;
   }
-  .ddz-seat {
-    width: 118px;
-    padding: 5px 6px 6px;
-  }
   .ddz-seat[data-seat="1"] {
     left: 4px;
     top: 38px;
@@ -1549,7 +1538,6 @@
   }
   .ddz-seat[data-seat="0"] {
     left: 4px;
-    width: 104px;
   }
   .ddz-zone[data-seat="1"] {
     left: 124px;
@@ -1636,8 +1624,11 @@
   }
 }
 
-/* 面板自己的根：挂进 mainEl 之后撑满，好让里面的 .ddz-hall / .ddz-table 用 100% 高度。 */
+/* 面板自己的根：挂进 mainEl 之后撑满，好让里面的 .ddz-hall / .ddz-table 用 100% 高度。
+   它同时是 @container 的参照物：下面的断点量的是**这张页面**的宽度，不是 body 的
+   —— 主区左边还有一条导航栏，拿 body 量会差 ~70px，620/900 两档永远晚一拍（评审 #14）。 */
 .ddz-root {
+  container-type: inline-size;
   position: relative;
   height: 100%;
   min-height: 0;
@@ -2160,4 +2151,17 @@
 }
 .ddz-emotes .ddz-quick {
   max-width: 104px;
+}
+
+/* 窄版座位卡的尺寸放在文件末尾：皮肤段（上面「牌桌皮肤」）又写了一次 `.ddz-seat` 的
+   width / padding，同等权重下后定义者胜，所以写在中段的 @container 里等于没写（评审 #15）。
+   `[data-seat="0"]` 那一格本来就窄一点，也一起搬过来。 */
+@container (max-width: 620px) {
+  .ddz-seat {
+    width: 118px;
+    padding: 5px 6px 6px;
+  }
+  .ddz-seat[data-seat="0"] {
+    width: 104px;
+  }
 }

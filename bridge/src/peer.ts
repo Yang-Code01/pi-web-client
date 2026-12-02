@@ -106,6 +106,19 @@ function textOf(data: unknown, key: string, fallback: string): string {
 }
 
 /**
+ * 读响应体并按 JSON 解析。peer 出错时可能回纯文本 / HTML：解析不了就把原文当 error，
+ * 别让 SyntaxError 盖掉状态码。上传三处（upload / uploadMixed / addSticker）共用它 ——
+ * 各自写一份的时候，响应形状一改就只改到其中一处，把成功当失败。
+ */
+function parseBody(text: string, status: number): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return { error: text.slice(0, 200) || `HTTP ${status}` };
+  }
+}
+
+/**
  * peer 的 HTTP 错误：带上游状态码，桥原样回给页面。
  * 上传头像那层最在意 413（太大）和 400（不是图）的区别，不能都压成 400。
  */
@@ -498,13 +511,7 @@ export class PeerHost {
       },
     );
     const text = await res.text();
-    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
-    let parsed: unknown = null;
-    try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
-    }
+    const parsed = parseBody(text, res.status);
     if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
     if (fieldOf(parsed, "kind") !== "file" || typeof fieldOf(parsed, "fileId") !== "string") {
       throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
@@ -653,13 +660,7 @@ export class PeerHost {
       },
     );
     const text = await res.text();
-    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
-    let parsed: unknown = null;
-    try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
-    }
+    const parsed = parseBody(text, res.status);
     if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
     // `/files/upload` 非 mixed 分支回的是 `files.send()` 的 `{ ok: true, id }`（peer/src/files.ts:596），
     // 只有混合附件才是 `{ kind: "file", fileId }`；按混合形状校验会把每次成功的上传判成失败。
@@ -682,13 +683,8 @@ export class PeerHost {
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
-    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
-    let parsed: unknown = null;
-    try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
-    }
+    // 解析不了就把原文当错误（peer 出错时可能回纯文本 / HTML）。
+    const parsed = parseBody(text, res.status);
     if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
     // `/stickers/add` 回的是 `{ ok: true, sticker }`（peer/src/http.ts:1033），没有 kind/fileId。
     if (fieldOf(parsed, "sticker") === undefined) {

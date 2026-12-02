@@ -5,8 +5,8 @@ import { readJson, statePath, writeJson } from "../config.ts";
  * 房主每局结算后把 delta 按人投递过来，本机只记「我自己」这一份，别人的总分不在这里。
  */
 export interface ScoreRecord {
-  /** 房主那台：桌号 4 位会撞，去重键必须带上它。 */
-  host?: string;
+  /** 房主那台：桌号 4 位会撞，去重键必须带上它（所以必填，不是可选）。 */
+  host: string;
   tableId: string;
   roundId: string;
   delta: number;
@@ -84,16 +84,25 @@ export class ScoreStore {
     const seen = (book.seen ??= []);
     if (seen.includes(key)) return false;
     // nodeId 有可能换过（重装 / 换配置）：以当前进程的为准。
+    const before = { nodeId: book.nodeId, total: book.total, recent: book.recent, updatedAt: book.updatedAt };
+    const beforeSeen = book.seen;
     book.nodeId = this.nodeId;
     book.total += rec.delta;
     book.recent = [rec, ...book.recent].slice(0, RECENT_MAX);
     book.updatedAt = Date.now();
-    seen.push(key);
-    if (seen.length > SEEN_MAX) seen.splice(0, seen.length - SEEN_MAX);
+    book.seen = [...seen, key].slice(-SEEN_MAX);
+    // 先落盘、再占键：写盘失败时内存里的账也不许留下（否则这条键已占用，重投会被当重复），
+    // 而且下次启动会从磁盘读到「没有这一局」，分就永久丢了。
     try {
       writeJson(this.file, book);
     } catch (err) {
+      book.nodeId = before.nodeId;
+      book.total = before.total;
+      book.recent = before.recent;
+      book.updatedAt = before.updatedAt;
+      book.seen = beforeSeen;
       this.log(`成绩落盘失败：${(err as Error).message}`);
+      return false;
     }
     return true;
   }

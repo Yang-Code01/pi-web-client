@@ -3,7 +3,7 @@ import { readJson, statePath, writeJson } from "../config.ts";
 import type { Messages } from "../messages.ts";
 import { asRecord, asText, inviteText, normalizeInvite, normalizeResult, resultText, type GameInvite } from "./card.ts";
 import { ScoreStore, type ScoreBook } from "./scores.ts";
-import { Table, TableError, TABLE_ID_RE, TOKEN_RE, type TableAction, type TableSnapshot } from "./table.ts";
+import { Table, TABLE_ID_RE, TOKEN_RE, roundFreeKind, type TableAction, type TableSnapshot } from "./table.ts";
 
 /**
  * 斗地主的服务层：谁开桌、谁是大厅、成绩落在哪、以及三跳通路（D502）。
@@ -244,6 +244,10 @@ export class GameService {
     ) {
       throw new GameError("你已经开了一张桌，先关掉它", 409);
     }
+    // 已经坐在别人的桌上（guest）时点另一张邀请卡：先把旧座位退掉。
+    // 不退的话旧桌会留一个幽灵座位（局中不会被掉线扫描清掉，要等本局结算），
+    // 这边也会把旧桌结算的成绩当成「来路不明」丢掉。
+    if (this.current && this.current.tableId !== invite.tableId) await this.leave();
     if (invite.host === this.deps.nodeId) {
       if (this.table?.tableId !== invite.tableId || this.table.token !== invite.token || this.table.isClosed) {
         throw new GameError("这张桌已经散了", 410);
@@ -421,7 +425,15 @@ export class GameService {
     if (!act || typeof act !== "object" || typeof (act as TableAction).kind !== "string") {
       throw new GameError("act 格式不对", 400);
     }
-    return table.apply(nodeId, act as TableAction, { rev: Number(body.rev), roundId: asText(body.roundId) });
+    const kind = (act as TableAction).kind;
+    // 漏带 rev 会被 apply 当成「不比版本」：409 与重复提交去重一起失效（同一手可能被执行两次）。
+    // 房间态那几种（ready / leave / emote…）本来就不认版本，允许不带。
+    if (body.rev !== undefined && !Number.isInteger(Number(body.rev))) {
+      throw new GameError("rev 不是整数", 400);
+    }
+    if (body.rev === undefined && !roundFreeKind(kind)) throw new GameError("缺少 rev", 400);
+    const rev = body.rev === undefined ? undefined : Number(body.rev);
+    return table.apply(nodeId, act as TableAction, { rev, roundId: asText(body.roundId) });
   }
 
   private requireTable(tableId: unknown, token: unknown): Table {
@@ -445,7 +457,7 @@ export class GameService {
     body: Record<string, unknown>,
   ): Promise<{ state: T; key?: string }> {
     const peer = this.deps.discovery.byId(current.host);
-    if (!peer) throw new GameError("房主不在线了", 404);
+    if (!peer) throw new GameError("房主不在网上（可能刚重启），稍后再试", 503);
     const base = `http://${peer.addr}:${peer.port}`;
     const url =
       path === "state"
@@ -485,5 +497,3 @@ export class GameService {
     }
   }
 }
-
-export { TableError };

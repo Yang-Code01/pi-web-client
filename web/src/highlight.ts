@@ -1,4 +1,3 @@
-import type { LanguageFn } from "highlight.js";
 /**
  * Q-031: syntax highlighting for the file preview and for markdown code fences.
  *
@@ -12,6 +11,7 @@ import type { LanguageFn } from "highlight.js";
  * The returned string is HTML with the original text escaped by highlight.js, so `textContent` still
  * equals the source — copy/paste and the line gutter keep working.
  */
+import type { LanguageFn } from "highlight.js";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
