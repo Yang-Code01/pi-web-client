@@ -3153,7 +3153,7 @@
       "count": 9
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 329
+      "count": 328
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -3396,11 +3396,8 @@
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 21
+      "count": 20
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
@@ -4212,7 +4209,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 29
+      "count": 28
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1

@@ -1,5 +1,6 @@
 import { tr } from "../i18n/index.ts";
 import { GamePanel } from "./game-panel.ts";
+import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
 
 /**
@@ -45,8 +46,15 @@ export interface GamePageHost {
   toast(msg: string): void;
   goGame(): void;
   renderAll(): void;
-  unlocked(): boolean;
-  unlock(): void;
+}
+
+/** 解锁开关自己管：口令页只看这一个 localStorage 位（D488）。 */
+function gameUnlocked(): boolean {
+  return readFlag("peer.gameUnlocked");
+}
+
+function unlockGame(): void {
+  writeFlag("peer.gameUnlocked", true);
 }
 
 /** 口令（D488）：入口不在任何列表里，「我 → 更新公告」2 秒内连点 5 次才问。 */
@@ -99,7 +107,7 @@ export class GamePage {
 
   /** 导航项：解锁前压根没有第 5 页（D488）。 */
   pages(): { id: Page; icon: string; label: string; color: string }[] {
-    return this.host.unlocked() ? [...BASE_PAGES, GAME_PAGE] : BASE_PAGES;
+    return gameUnlocked() ? [...BASE_PAGES, GAME_PAGE] : BASE_PAGES;
   }
 
   private ui(): GamePanel {
@@ -120,7 +128,7 @@ export class GamePage {
     this.taps.push(now);
     if (this.taps.length < 5) return;
     this.taps = [];
-    if (this.host.unlocked()) {
+    if (gameUnlocked()) {
       this.host.goGame();
       return;
     }
@@ -133,7 +141,7 @@ export class GamePage {
         this.host.toast(tr("口令不对"));
         return;
       }
-      this.host.unlock();
+      unlockGame();
       ui.close();
       this.host.toast(tr("游戏页已经解锁"));
       this.host.renderAll();

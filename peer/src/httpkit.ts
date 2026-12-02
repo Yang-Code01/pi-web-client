@@ -1,9 +1,13 @@
-import type http from "node:http";
+import http from "node:http";
 
 /**
- * peer HTTP 面的几样小工具：读请求体 / 回 JSON / 判回环。从 `http.ts` 搬出来的 ——
- * 那边的 `max-lines` 棘轮（D498）只许变小，游戏端点搬走之后还差几行额度。
+ * peer HTTP 面的几件小工具：回环判定、写 JSON、读请求体。
+ *
+ * 从 `http.ts` 搬出来的（D498 行数棘轮）：它们跟路由表没关系，编辑 / 后续新端点都要用，
+ * 而 `http.ts` 只能变小。
  */
+export const MAX_BODY = 1024 * 1024;
+
 export function isLoopback(req: http.IncomingMessage): boolean {
   const addr = req.socket.remoteAddress ?? "";
   return /^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(addr);
@@ -20,13 +24,10 @@ export function json(
   res.end(payload);
 }
 
-/**
- * 请求体超过上限。和「传到一半断开」（ECONNRESET / req 的 error）区分开：
- * 只有这一种才该回 413，别的失败得让页面提示「重试」而不是「图太大」。
- */
+/** 请求体超过上限。和「传到一半断开」（ECONNRESET / req 的 error）区分开。 */
 export class BodyTooLargeError extends Error {}
 
-/** 读原始字节（文件分块用），不做 JSON 解析。 */
+/** 读原始字节（文件分块 / 头像上传用），不做 JSON 解析。 */
 export function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     let size = 0;

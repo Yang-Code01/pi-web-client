@@ -302,6 +302,8 @@ import {
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
+import { isLoopbackPeer, peerOf } from "./loopback.ts";
+import { claimRoute, watchPeerNotify } from "./peernotify.ts";
 import { openPage, shouldOpenPage } from "./openbrowser.ts";
 import { injectWindowTitle, windowTitleFromEnv } from "./window-title.ts";
 
@@ -532,22 +534,6 @@ function fail(
   extra: Record<string, unknown> = {},
 ): void {
   json(res, status, { ...extra, error, code, ...(params ? { params } : {}) });
-}
-
-/** 回环对端（`::1` / IPv4-mapped / `127.0.0.1`）。/api/ask、/api/preview/open 与 /api/peer 共用一份，
- *  将来放宽一处（比如局域网）不会再漏掉另一处。 */
-function isLoopbackPeer(addr: string): boolean {
-  // 有壳时，壳会按真实对端写 `x-pi-peer: loopback|remote`（转发之后 socket 地址永远是 127.0.0.1）。
-  return addr === "loopback" || /^(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1)$/.test(addr);
-}
-
-/** 对端身份：壳标过的头优先，没有头（直连模式 / 测试）才看 socket 地址。 */
-function peerOf(req: http.IncomingMessage): string {
-  // 只有「壳拉起来的脑」才看得见 x-pi-peer：壳建连前先剥掉客户端自带的这个头，
-  // 再按真实 remoteAddress 重写。没有壳的时候信它，等于谁都能自称回环。
-  const tagged = process.env.PI_HOST_LINK ? req.headers["x-pi-peer"] : undefined;
-  if (typeof tagged === "string" && tagged) return tagged;
-  return req.socket.remoteAddress ?? "";
 }
 
 /**
@@ -1394,6 +1380,18 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    // 编辑一条已发消息（D499）：`local:true` 表示这次只在本机生效（对方离线 / 版本旧）。
+    if (url.pathname === "/api/peer/edit" && req.method === "POST") {
+      const body = (await readBody(req).catch(() => ({}))) as { peer?: string; id?: string; edit?: unknown } | null;
+      try {
+        return json(res, 200, await peer.edit(String(body?.peer ?? ""), String(body?.id ?? ""), body?.edit));
+      } catch (err) {
+        return json(res, 400, { error: (err as Error).message });
+      }
+    }
+    // 认领一条会话通知：多个页面 / 多个 origin 只有第一个认领的能弹（D499）。
+    if (url.pathname === "/api/peer/notify-claim" && req.method === "POST")
+      return claimRoute(req, res, peerNotify, { readBody, json });
     // P3：撤回 / 输入中。
     if (url.pathname === "/api/peer/recall" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));
@@ -3653,19 +3651,15 @@ async function main(): Promise<void> {
   const shouldNotify = (): boolean => notifier.enabled && !anyPresent();
 
   /**
-   * D299 / P4：内网通的新消息也走同一条通知管道。
-   *
-   * 压制条件在 `PeerHost.pollThreads()` 里（自己发的 / 静音 / 免打扰 / 已经记过账），
-   * 这里只看「人是不是在页面前」——在场就不推，跟 pi 会话的口径一致。
+   * D299 / P4：内网通的新消息也走同一条通知管道；认领点见 `peernotify.ts`（D499：一条只弹一次、
+   * 同会话合成一条）。压制条件在 `PeerHost.pollThreads()` 里（自己发的 / 静音 / 免打扰 / 已经
+   * 记过账），这里只看「人是不是在页面前」——在场就不推，跟 pi 会话的口径一致。
    */
-  peer.onNew((thread) => {
-    if (!shouldNotify()) return;
-    const last = thread.last;
-    let body = "发来一条新消息";
-    if (last?.text) body = last.text.replace(/\s+/g, " ").slice(0, 140);
-    else if (last?.file) body = `[文件] ${last.file.name}`;
-    const link = tunnel.state.url ? `${tunnel.state.url}/peer` : `http://127.0.0.1:${cfg.port}/peer`;
-    void notifier.notify(`内网通 · ${thread.nickname}`, body, link);
+  const peerNotify = watchPeerNotify({
+    peer,
+    notifier,
+    shouldNotify,
+    link: () => (tunnel.state.url ? `${tunnel.state.url}/peer` : `http://127.0.0.1:${cfg.port}/peer`),
   });
   sessions.on("approval", (approval) => {
     const session = sessions.get(approval.sessionId);

@@ -18,7 +18,7 @@ import {
   saveAvatarFile,
 } from "./avatar-files.ts";
 import type { AvatarImage } from "./avatar-files.ts";
-import { buildUpdates, type Discovery } from "./discovery.ts";
+import { buildUpdates, PEER_CAPABILITIES, type Discovery } from "./discovery.ts";
 import { isRepo } from "./repo.ts";
 import { CHUNK, SANDBOX_CSP, inlineType, isHtmlType, mimeOf, typeOf } from "./files.ts";
 import type { Files } from "./files.ts";
@@ -32,9 +32,10 @@ import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
+import { editArgs } from "./edits.ts";
+import { BodyTooLargeError, MAX_BODY, isLoopback, json, readRaw } from "./httpkit.ts";
 import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 import type { GameService } from "./game/service.ts";
-import { BodyTooLargeError, isLoopback, json, readRaw } from "./http-io.ts";
 import { handleGameHttp } from "./game/http.ts";
 
 export { BodyTooLargeError };
@@ -54,11 +55,9 @@ export interface PeerContext {
   game: GameService;
 }
 
-const MAX_BODY = 1024 * 1024;
-
 /**
  * 读 JSON 请求体。**留在 http.ts**：返回 `any`（二十多个调用点直接取字段），而
- * `no-explicit-any` 的存量基线登记在本文件里，搬到新文件就算新增违规（D498）。
+ * `no-explicit-any` 的存量基线登记在本文件里，搬到 httpkit.ts 就算新增违规（D498）。
  */
 export function readBody(req: http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -206,7 +205,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       version: VERSION,
       status: activity.status(),
       avatar: cfg.avatar,
-      capabilities: [MIXED_CAPABILITY],
+      capabilities: PEER_CAPABILITIES,
       // hello 应答也要带 opt-out 名单：只靠手动地址单向认识的机器，看不到我们退过哪些组（评审 #9）。
       ...(updates ? { updates } : {}),
     };
@@ -680,6 +679,16 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const body = await readBody(req).catch(() => ({}));
         try {
           return json(res, 200, messages.retry(String(body?.peer ?? ""), String(body?.id ?? "")));
+        } catch (err) {
+          return json(res, 400, { error: (err as Error).message });
+        }
+      }
+
+      if (url.pathname === "/edit" && req.method === "POST") {
+        if (!loopback) return json(res, 403, { error: "只对回环开放" });
+        const { peer, id, patch } = editArgs(await readBody(req).catch(() => ({})));
+        try {
+          return json(res, 200, messages.edit(peer, id, patch));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }

@@ -1,8 +1,5 @@
 import { applyLang, bootLang, fmtDate, fmtNum, fmtRelative, fmtTime, tr } from "../i18n/index.ts";
-import { githubApi } from "../api.ts";
 import { githubCards } from "../github-cards.ts";
-import { issueDetailCells, pullDetailCells, type GhDetailActions } from "../gh-detail.ts";
-import type { IssueDetailView, PullDetailView } from "../github-shared.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
 import { markSurface, openExternal } from "../modal.ts";
@@ -18,9 +15,16 @@ import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
-import { GAME_ICON, GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
+import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
 import { readFlag, writeFlag } from "./flags.ts";
-import { splitMixedComposeHtml } from "./mixed-compose.ts";
+import { picKind, picRefs } from "./pics.ts";
+import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
+import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-notify.ts";
+import { ic } from "./icons.ts";
+import { actBtn, h, iconBtn } from "./dom.ts";
+import { EditUi } from "./edit-ui.ts";
+import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
+import { openGhDetail } from "./gh-sheet.ts";
 
 /**
  * `peer.html` 的脚本：只跟 bridge 说话（cookie + `/api/peer*`），从不直接连 7865。
@@ -152,6 +156,8 @@ interface Entry extends GameEntryFields {
   note?: NoteInfo;
   /** 视图字段（peer 折叠出来，不落盘）：这条已经被撤回。 */
   recalled?: boolean;
+  /** 视图字段：这条被后面某条 `kind:"edit"` 改过（时间旁挂「已编辑」）。 */
+  edited?: boolean;
   /** 视图字段：我自己发的这条现在在哪个态。 */
   state?: "sending" | "delivered" | "failed";
   /** 视图字段：还在排队时试过几次（peer 侧 outbox 现算，不落盘）。 */
@@ -269,97 +275,6 @@ interface Browse {
 type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 
 const MAX_TEXT_BYTES = 32 * 1024;
-const NS = "http://www.w3.org/2000/svg";
-
-// ---------------------------------------------------------------- 图标
-
-/** 单色线性图标。每条 icon 是若干 `d`（24×24、stroke=currentColor）。 */
-const ICONS: Record<string, string[]> = {
-  msg: [
-    "M20.5 11.6c0 3.9-3.8 7.1-8.5 7.1-1 0-2-.15-2.9-.42L4 20l1.4-3.6C4.2 15.2 3.5 13.5 3.5 11.6 3.5 7.7 7.3 4.5 12 4.5s8.5 3.2 8.5 7.1Z",
-  ],
-  contacts: [
-    "M4 20v-1.6A5.4 5.4 0 0 1 9.4 13h1.2A5.4 5.4 0 0 1 16 18.4V20",
-    "M11 3.5a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8Z",
-    "M17 8.2a2.6 2.6 0 1 1 0 5.2",
-    "M18 13.4c2 .5 3 1.8 3 3.6V20",
-  ],
-  transfers: ["M7 4v12", "M7 16l-3-3", "M7 16l3-3", "M17 20V8", "M17 8l-3 3", "M17 8l3 3"],
-  me: ["M12 3.5a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2Z", "M4.5 20v-1.4A6 6 0 0 1 10.5 12.6h3A6 6 0 0 1 19.5 18.6V20"],
-  search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z", "M16.2 16.2 21 21"],
-  plus: ["M12 5v14", "M5 12h14"],
-  send: ["M4.5 12 20.5 4l-6.4 16.2-2.6-6.4L4.5 12Z"],
-  attach: ["M20 11.5 12.4 19a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7-7"],
-  close: ["M6 6l12 12", "M18 6 6 18"],
-  back: ["M15 5l-7 7 7 7"],
-  more: ["M5.5 12h.01", "M12 12h.01", "M18.5 12h.01"],
-  collapse: ["M9 5l7 7-7 7"],
-  star: ["M12 4.2l2.3 4.9 5.2.7-3.8 3.6.9 5.3L12 16.2l-4.6 2.5.9-5.3L4.5 9.8l5.2-.7z"],
-  file: ["M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z", "M14 3.5V8h4.5"],
-  folder: ["M3.5 8a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"],
-  retry: ["M20 12a8 8 0 1 1-2.4-5.7", "M20 4v5h-5"],
-  check: ["M5 13l4.5 4L19 7"],
-  alert: ["M12 8.5v4.5", "M12 16.4h.01", "M12 3.6 21 20H3z"],
-  eyeOff: [
-    "M3 3l18 18",
-    "M10.6 6.3A9.6 9.6 0 0 1 12 6.2c5 0 8 5.8 8 5.8a14 14 0 0 1-2.4 3.3",
-    "M6.4 7.2C3.9 9 3 12 3 12s3 5.8 9 5.8c1.1 0 2.1-.2 3-.5",
-  ],
-  bellOff: ["M6.2 8.5A6 6 0 0 1 18 10.5V14", "M6 14v3h12", "M4 20l16-16", "M10 20a2 2 0 0 0 4 0"],
-  copy: ["M9 9h10v10H9z", "M15 5.5H5.5V15"],
-  trash: ["M4.5 7h15", "M9.5 7V5h5v2", "M6.5 7l.9 13h9.2l.9-13"],
-  userPlus: [
-    "M10 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z",
-    "M3.5 20v-1.5A5.5 5.5 0 0 1 9 13h2",
-    "M17.5 13.5v6",
-    "M14.5 16.5h6",
-  ],
-  refresh: ["M20 11a8 8 0 1 0-1.2 5.2", "M20 4.5V11h-6.5"],
-  monitor: ["M4 5.5h16v10H4z", "M9 20h6", "M12 15.5V20"],
-  disk: ["M4 6.5h16v11H4z", "M7 6.5V4h10v2.5", "M8 12h8"],
-  image: ["M4 5.5h16v13H4z", "M4 15l4.5-4 3.5 3 3-2.5 5 4", "M9 9.2h.01"],
-  smile: [
-    "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Z",
-    "M8.5 14c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2",
-    "M9 9.8h.01",
-    "M15 9.8h.01",
-  ],
-  forward: ["M14 5l6 6-6 6", "M20 11H10a6 6 0 0 0-6 6v1.5"],
-  quote: ["M10 5 4 11l6 6", "M4 11h10a6 6 0 0 1 6 6v1.5"],
-  pin: ["M9 4h6", "M10 4v5.5L7 13h10l-3-3.5V4", "M12 13v7"],
-  group: [
-    "M9 4.5a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4Z",
-    "M3.5 19.5v-1a4.6 4.6 0 0 1 4.6-4.6h1.8a4.6 4.6 0 0 1 4.6 4.6v1",
-    "M15.5 5a3 3 0 0 1 0 5.8",
-    "M17.5 14a4.4 4.4 0 0 1 3 4.2v1.3",
-  ],
-  at: ["M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z", "M15.5 12v1.3a2.4 2.4 0 0 0 4.8 0V12a8.3 8.3 0 1 0-3.3 6.6"],
-  chevR: ["M9.5 6l6 6-6 6"],
-  chevD: ["M6 9.5l6 6 6-6"],
-  bang: ["M12 4.5v10", "M12 19.2h.01"],
-  eye: ["M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z", "M12 9.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z"],
-  select: ["M4.5 4.5h6v6h-6z", "M13.5 7.5H20", "M4.5 13.5h6v6h-6z", "M6 16.5l1.4 1.4L10 15.2", "M13.5 16.5H20"],
-  game: GAME_ICON,
-};
-
-function ic(name: string, cls = ""): SVGSVGElement {
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  if (cls) svg.setAttribute("class", cls);
-  for (const d of ICONS[name] ?? []) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", d);
-    svg.append(p);
-  }
-  return svg;
-}
-
 /** 「我」页的分区 id（S.meSection 与 ME_SECTIONS 共用）。 */
 type MeSection = "profile" | "avatar" | "alerts" | "updates" | "store" | "net" | "ignored";
 
@@ -449,8 +364,43 @@ let textInput: HTMLElement | null = null;
 /** 输入区的富文本实例：换会话要 destroy（它在 document 上挂了监听）。 */
 let composer: RichEditor | null = null;
 let sendBtn: HTMLButtonElement | null = null;
+
+/** 编辑一条已发消息的输入态（D499）：写的是底部这个输入框，不是气泡里就地改。 */
+const editUi = new EditUi({
+  threadId: () => S.thread,
+  editor: () => composer,
+  busy: () => S.sending,
+  setBusy: (on) => {
+    S.sending = on;
+    if (sendBtn) sendBtn.disabled = on;
+  },
+  paintEmpty: () => {
+    if (textInput) textInput.dataset.empty = isRichEmpty(textInput.innerHTML) ? "1" : "0";
+    fitPeerComposer();
+  },
+  bar: () => editHost,
+  clearReply: () => {
+    S.replyTo = null;
+    paintReplyBar();
+  },
+  refresh: async (threadId) => {
+    forceBottom = true;
+    await loadMessages(threadId);
+    await loadThreads();
+    renderAll();
+  },
+  toast,
+  post: editPost,
+});
+
+/** `EditUi` 只要一个「发请求」的口子；包一层是为了不在那边 import 页面自己的 `postJson`。 */
+async function editPost<T>(url: string, body: unknown): Promise<T> {
+  return postJson<T>(url, body);
+}
 /** 引用条所在的槽：换会话时重建，引用 / 取消引用时只重画槽里的东西。 */
 let replyHost: HTMLElement | null = null;
+/** 「编辑消息 · 取消」那条：挂在输入框上方，和引用条同一块地。 */
+let editHost: HTMLElement | null = null;
 /** 输入中的心跳节流：服务端还有一层 1.5 s，这里只是别把每次按键都发出去。 */
 let typingSentAt = 0;
 
@@ -672,23 +622,6 @@ function speedOf(t: Transfer): string {
   return perSec < 1 ? "—" : speed(perSec);
 }
 
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text) node.textContent = text;
-  return node;
-}
-
-function iconBtn(name: string, title: string, act: (ev: MouseEvent) => void): HTMLButtonElement {
-  const b = h("button", "icon-btn");
-  b.type = "button";
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.append(ic(name));
-  b.addEventListener("click", act);
-  return b;
-}
-
 /** 头像：首字母 + 由 nodeId 算出来的稳定色相（同一个人每次都是同一个颜色）。 */
 function hueOf(key: string): number {
   let x = 2166136261 >>> 0;
@@ -906,7 +839,7 @@ async function loadThreads(): Promise<void> {
   } catch {
     S.threads = [];
   }
-  pingUnread();
+  void pingUnread();
 }
 
 /** 桌面通知开关：默认开，浏览器权限要用户点一下才给（`setNotify`）。 */
@@ -926,7 +859,7 @@ let unreadPrimed = false;
  * 首轮只记账不弹（否则一打开就把全部未读弹一遍）；静音会话与免打扰都挡。
  * bridge 那边有一条同样的路（Web Push），两者不冲突：页面开着就是这条，页面关了就是那条。
  */
-function pingUnread(): void {
+async function pingUnread(): Promise<void> {
   // 嵌在主页面弹层里时，通知由主页面统一发（它知道「内网通弹层开着没有」）；这一份只在
   // `/peer` 被单独打开时管用 —— 否则同一件事会弹两条。
   const embedded = window.self !== window.top;
@@ -947,19 +880,14 @@ function pingUnread(): void {
     const body = last
       ? (last.text ?? (last.file ? tr("[文件] {p1}", { p1: last.file.name }) : tr("发来一条新消息")))
       : "";
-    try {
-      const note = new Notification(tr("内网通 · {p1}", { p1: t.nickname }), {
-        body: body.slice(0, 120),
-        tag: t.nodeId,
-      });
-      note.onclick = () => {
-        window.focus();
-        openThread(t.nodeId);
-        note.close();
-      };
-    } catch {
-      /* 不支持 / 权限被撤：不弹就是了 */
-    }
+    // 桥上的认领点说了算：另一个 origin 的页面已经弹过，这条就静默（D499）。
+    if (!(await claimPeerNotify(t.nodeId))) continue;
+    showPeerNotification({
+      thread: t.nodeId,
+      title: peerNotifyTitle(t.nickname, t.unread),
+      body,
+      onClick: () => openThread(t.nodeId),
+    });
   }
   unreadPrimed = true;
 }
@@ -1041,14 +969,30 @@ async function loadContacts(): Promise<void> {
   }
 }
 
-/** 一串消息的指纹：id + 回执状态。轮询拿回来跟上次一样就不必重画。 */
+/**
+ * 一条消息的指纹：状态 / 回应 / 已读 / 固定 / **正文与编辑**。正文也算进去 —— 编辑可能不改
+ * 长度、更不改 id，只比 id + 状态的话改完页面不重画（D499）；整段比较太贵，用 `digest()`。
+ */
+function entrySig(m: Entry): string {
+  const note = m.note ? `${digest(m.note.title + m.note.body)}:${m.note.status}` : "";
+  return [
+    m.id,
+    m.ack?.status ?? "",
+    m.state ?? "",
+    m.recalled ? 1 : 0,
+    (m.reactions ?? []).map((r) => r.emoji + r.who.length).join(","),
+    m.readBy?.length ?? 0,
+    m.pinned ? 1 : 0,
+    m.edited ? 1 : 0,
+    digest(m.text ?? ""),
+    digest(m.file?.name ?? ""),
+    note,
+  ].join(":");
+}
+
+/** 一串消息的指纹：轮询拿回来跟上次一样就不必重画。 */
 function msgSig(): string {
-  return S.msgs
-    .map(
-      (m) =>
-        `${m.id}:${m.ack?.status ?? ""}:${m.state ?? ""}:${m.recalled ? 1 : 0}:${(m.reactions ?? []).map((r) => r.emoji + r.who.length).join(",")}:${m.readBy?.length ?? 0}:${m.pinned ? 1 : 0}`,
-    )
-    .join("|");
+  return S.msgs.map(entrySig).join("|");
 }
 
 /** 拉取序号：只让最新一次请求的响应落到 S.msgs 上。 */
@@ -1078,22 +1022,6 @@ async function loadTransfers(): Promise<void> {
 
 // ---------------------------------------------------------------- 骨架渲染
 
-/** 游戏页的接线都在 game-page.ts：导航项、口令解锁、牌桌与邀请卡（D488 / D490）。 */
-let gamePageInstance: GamePage | null = null;
-function gamePage(): GamePage {
-  return (gamePageInstance ??= new GamePage({
-    ui: { shell: modalShell, input: inputEl, btn: btnEl, close: closeLayer },
-    contacts: () => gameContacts(S.contacts, S.view?.status?.online),
-    groups: () => gameGroups(S.threads),
-    nameOf: (id) => nameOf(id),
-    toast: (msg) => toast(msg),
-    goGame: () => go("game"),
-    renderAll: () => renderAll(),
-    unlocked: () => readFlag("peer.gameUnlocked"),
-    unlock: () => writeFlag("peer.gameUnlocked", true),
-  }));
-}
-
 /** 折叠 / 展开会话列表：折叠后 `paintList` 不进 DOM，主区吃掉整块宽度（同一个 data-nolist）。 */
 function setListCollapsed(on: boolean): void {
   S.listCollapsed = on;
@@ -1113,7 +1041,7 @@ function go(page: Page): void {
     } else S.mview = "list";
   }
   app.dataset.page = page;
-  app.dataset.mview = page === "game" ? "chat" : S.mview;
+  app.dataset.mview = S.mview;
   renderAll();
 }
 
@@ -1221,6 +1149,19 @@ function renderHint(): void {
   off.type = "button";
   off.addEventListener("click", () => go("me"));
   hintEl.append(off);
+}
+
+let gamePageInstance: GamePage | null = null;
+function gamePage(): GamePage {
+  return (gamePageInstance ??= new GamePage({
+    ui: { shell: modalShell, input: inputEl, btn: btnEl, close: closeLayer },
+    contacts: () => gameContacts(S.contacts, S.view?.status?.online),
+    groups: () => gameGroups(S.threads),
+    nameOf: (id) => nameOf(id),
+    toast: (msg) => toast(msg),
+    goGame: () => go("game"),
+    renderAll: () => renderAll(),
+  }));
 }
 
 function renderRail(): void {
@@ -1842,6 +1783,8 @@ function renderChat(): void {
   else if (readonly) compose = announceBar(t);
   else compose = composeBox(t);
   mainEl.append(compose);
+  // 量高度得等它进文档：没挂上去时 `scrollHeight` 是 0，恢复的多行草稿会被压成一行（评审 #847）。
+  if (compose === composeEl) fitPeerComposer();
   const topic = S.topic && t.group ? topicPane(t) : null;
   if (topic) mainEl.append(topic);
   searchHits = hits;
@@ -2076,12 +2019,12 @@ async function addStickerBlob(name: string, blob: Blob): Promise<void> {
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
 }
 
-/** 聊天里的图 → 我的表情。 */
-async function addStickerFromEntry(e: Entry): Promise<void> {
+/** 聊天里的图 → 我的表情。`id` 是**取字节**用的那个 id：普通图片消息是消息 id，混合消息里的图片是 `fileId`。 */
+async function addStickerFromEntry(id: string, name: string): Promise<void> {
   try {
-    const res = await fetch(`/api/peer/file?id=${encodeURIComponent(e.id)}`);
+    const res = await fetch(`/api/peer/file?id=${encodeURIComponent(id)}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await addStickerBlob(e.file?.name ?? "sticker", await res.blob());
+    await addStickerBlob(name || "sticker", await res.blob());
     toast(tr("已添加到我的表情"));
   } catch (err) {
     toast((err as Error).message);
@@ -2332,17 +2275,18 @@ function forwardModal(entries: Entry[]): void {
 
 let viewerDestroy: (() => void) | null = null;
 
-/** 点聊天里的图：同一会话的所有图都能左右翻。 */
+/** 点聊天里的图：同一会话的所有图都能左右翻（图清单见 `pics.ts`）。 */
 function openViewer(e: Entry): void {
-  const pics = S.msgs.filter((m) => !m.recalled && picKind(m));
-  const items: ViewerItem[] = pics.map((m) => ({
-    url: `/api/peer/file?id=${encodeURIComponent(m.id)}`,
-    name: m.file?.name ?? "",
-    entryId: m.id,
+  const pics = picRefs(S.msgs);
+  const items: ViewerItem[] = pics.map((p) => ({
+    url: `/api/peer/file?id=${encodeURIComponent(p.id)}`,
+    name: p.file.name,
+    entryId: p.message.id,
+    fileId: p.id,
   }));
   const index = Math.max(
     0,
-    pics.findIndex((m) => m.id === e.id),
+    pics.findIndex((p) => p.id === e.id),
   );
   closeLayer();
   const t = threadOf(S.thread);
@@ -2354,7 +2298,7 @@ function openViewer(e: Entry): void {
       const m = S.msgs.find((x) => x.id === item.entryId);
       if (!m) return [];
       return [
-        { label: tr("添加到表情"), run: () => void addStickerFromEntry(m) },
+        { label: tr("添加到表情"), run: () => void addStickerFromEntry(item.fileId ?? m.id, item.name) },
         { label: tr("转发"), run: () => forwardModal([m]) },
         ...(t ? [{ label: tr("在聊天里定位"), run: () => locate(m.id) }] : []),
       ];
@@ -2574,78 +2518,6 @@ function showNotePeek(e: Entry, t: Thread): void {
   document.addEventListener("keydown", onKey, true);
 }
 
-/**
- * 气泡里那张 PR / issue 卡点开：**本页**弹层，不新开标签（内网通经常被嵌在别的页里，开新标签
- * 等于把对话丢在后面）。渲染跟聊天右栏是同一份（`gh-detail.ts`），只是外壳换成 `.modal.ghdetail`。
- *
- * 只给外链这一颗动作：这里没有会话 cwd，合并不该从这儿发起（见 `gh-detail.ts` 抬头）。
- */
-function openGhDetail(kind: "pull" | "issue", repo: string, number: number): void {
-  closeLayer();
-  const scrim = h("div", "scrim");
-  const modal = h("div", "modal ghdetail");
-  const head = h("header");
-  head.append(
-    h("strong", "nm", `${repo}#${number}`),
-    iconBtn("close", tr("关闭"), () => closeLayer()),
-  );
-  const body = h("div", "body");
-  const loading = (what: "PR" | "issue"): HTMLElement =>
-    h("div", "ghp-empty", what === "PR" ? tr("正在读 PR…") : tr("正在读 issue…"));
-  body.append(loading(kind === "pull" ? "PR" : "issue"));
-  // ESC 由全局那一层管（`layerEl` 里有东西就关掉），这儿不另装监听。
-  modal.append(head, body);
-  layerEl.append(scrim, modal);
-  scrim.addEventListener("click", () => closeLayer());
-
-  // 详情里的 URL 都是桥转述的 GitHub 响应，但不要闭着眼往外跳：只放 GitHub 自己的 http(s) 链接。
-  const openExternal = (url: string): void => {
-    let href = "";
-    try {
-      const u = new URL(url);
-      if ((u.protocol === "https:" || u.protocol === "http:") && /(^|\.)github\.com$/i.test(u.hostname)) href = u.href;
-    } catch {
-      /* 不是 URL：下面统一提示 */
-    }
-    if (!href) {
-      toast(tr("只打开 GitHub 的链接"));
-      return;
-    }
-    // 走 `<a target=_blank rel=noopener>`：跟 window.open 同一件事，但不在「动态窗口跳转」上再添一个出口。
-    const a = h("a");
-    a.href = href;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    a.click();
-  };
-  const actions: GhDetailActions = { openExternal };
-  const paint = (cells: HTMLElement[]): void => {
-    // 拉取途中被关掉（Esc / 点遮罩）：别再往拆掉的节点上写。
-    if (!modal.isConnected) return;
-    body.replaceChildren(...cells);
-  };
-  const run = async (): Promise<void> => {
-    if (kind === "pull") {
-      const d = await githubApi.pullDetail(repo, number);
-      paint(pullDetailCells(d, actions));
-      return;
-    }
-    const d = await githubApi.issueDetail(repo, number);
-    if (d.kind === "pull") {
-      // issue 与 PR 共用一套编号：这一号其实是 PR，改走 PR 详情，否则读起来像一张残页。
-      paint([loading("PR")]);
-      const pull = await githubApi.pullDetail(repo, number);
-      paint(pullDetailCells(pull, actions));
-      return;
-    }
-    paint(issueDetailCells(d as IssueDetailView, actions));
-  };
-  void run().catch((err: unknown) => {
-    const raw = String((err as Error)?.message ?? err);
-    paint([h("div", "ghp-empty", errorText(raw))]);
-  });
-}
-
 /** 重试几次之后才改口：一次超时可能只是对方正在读盘，连着三次就该说「没响应」了。 */
 const STALL_TRIES = 3;
 
@@ -2667,6 +2539,14 @@ function errorText(raw: string): string {
   if (/ENOTFOUND|EAI_AGAIN/i.test(raw)) return tr("地址解析不出来");
   return raw;
 }
+
+/** 详情弹层的宿主：它只剩「挂哪儿 / 怎么关 / 怎么说一句人话」这几件事在页面这边。 */
+const ghSheetHost = {
+  layer: () => layerEl,
+  close: closeLayer,
+  toast,
+  errorText: (raw: string) => errorText(raw),
+};
 
 /**
  * 自己发的这条现在什么态：返回要挂进 `.tm` 的节点（调用方已经画了时间）。
@@ -2752,11 +2632,12 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (e.replyTo) box.append(quoteBlock(e.replyTo));
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
   const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
-  if (e.announce && fromPublisher) {
+  if (e.game) {
+    // D490：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
+    box.append(gamePage().inviteCard(e.game, who, mine));
+  } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
-  } else if (e.game) {
-    box.append(gamePage().inviteCard(e.game, who, mine));
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
@@ -2793,7 +2674,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     // 点开是本页的详情弹层。挂在 body 外面：折叠只折正文，卡一直露着。
     bub.append(
       ...githubCards(text, {
-        open: (repo, number, kind) => openGhDetail(kind ?? "pull", repo, number),
+        open: (repo, number, kind) => openGhDetail(ghSheetHost, kind ?? "pull", repo, number),
         where: "dialog",
         bareRefs: false,
         max: 2,
@@ -2804,6 +2685,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   const meta = h("div", "tm");
   if (e.via === "pi") meta.append(h("span", "pill pi", tr("pi 代发")));
   meta.append(h("span", "", clock(e.at)));
+  if (e.edited) meta.append(h("span", "edited", tr("已编辑")));
   if (mine) meta.append(...readStateMeta(e, t));
   const rx = ro ? null : reactionRow(e, t);
   if (rx) box.append(rx);
@@ -2811,14 +2693,13 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   const thread = inPane ? null : topicSummary(e, t);
   if (thread) box.append(thread);
   msg.append(box);
-  if (!ro && e.kind !== "note") {
-    // 悬停出来的小笑脸：不用右键也能回应。
-    const quick = iconBtn("smile", tr("回应"), (ev) => {
-      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-      openMenu(r.left, r.bottom + 4, [], reactStrip(e, t));
-    });
-    quick.classList.add("msg-quick");
-    msg.append(quick);
+  if (!ro) {
+    // 一颗常显的「⋯」收口全部动作（复制 / 引用 / 转发 / 固定 / 编辑 / 撤回…）与表情条；
+    // 点气泡不再复制、右键仍当快捷键（D499）。
+    const more = iconBtn("more", tr("消息操作"), () => messageMenuAt(more, e, t, mine, false));
+    more.classList.add("msg-more");
+    more.setAttribute("aria-haspopup", "menu");
+    box.append(more);
   }
   if (S.picked) {
     const ok = canForward(e);
@@ -2900,6 +2781,53 @@ function quoteBlock(ref: { id: string; from: string; excerpt: string }): HTMLEle
   return box;
 }
 
+/**
+ * 从那颗「⋯」弹出菜单：贴着按钮自己的矩形落位（`menuplace.ts` 会做翻转与夹边）。
+ *
+ * 右键那条路仍走 `messageMenu(x, y, …)`：鼠标用户照旧。
+ */
+function messageMenuAt(anchor: HTMLElement, e: Entry, t: Thread, mine: boolean, readonly: boolean): void {
+  const r = anchor.getBoundingClientRect();
+  messageMenu(r.left, r.bottom + 4, e, t, mine, readonly);
+}
+
+/** 正文的便宜摘要（FNV-1a）：编辑可能不改长度，`msgSig` 得看得出「内容变了」。 */
+function digest(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return hash >>> 0;
+}
+
+/** 编辑入口：文字 / 混合进底部输入框，文件卡与记录包各走一个小弹层（D499）。 */
+function startEdit(e: Entry): void {
+  startEditForm(editFormsHost, e);
+}
+
+/** 发一条编辑并重画：两个小弹层共用的收尾。 */
+async function submitEdit(e: Entry, edit: Record<string, unknown>): Promise<void> {
+  const thread = S.thread;
+  if (!thread) return;
+  const res = await postJson<{ local?: boolean }>("/api/peer/edit", { peer: thread, id: e.id, edit });
+  forceBottom = true;
+  await loadMessages(thread);
+  await loadThreads();
+  renderAll();
+  if (res?.local) toast(tr("对方不在线或版本旧：这次只在你这边生效"));
+}
+
+/** 编辑的小弹层：外壳 / 输入框 / 按钮由这边给，画与提交在 `edit-forms.ts` 里。 */
+const editFormsHost: EditFormsHost = {
+  shell: (title) => modalShell(title),
+  input: (placeholder) => inputEl(placeholder),
+  button: (label, cls, run) => btnEl(label, cls, run),
+  close: closeLayer,
+  toast,
+  compose: (entry) => editUi.start(entry),
+  submit: submitEdit,
+  kinds: NOTE_KIND_TEXT,
+  statuses: NOTE_STATUS_TEXT,
+};
+
 function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, readonly = false): void {
   // D451 只读群：除了「复制文字」什么都不给。协议侧也会拒，这里只是不要摆一堆点了会报错的项。
   if (readonly) {
@@ -2921,8 +2849,15 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
   if (canForward(e)) items.push({ label: tr("转发"), icon: "forward", run: () => forwardModal([e]) });
   items.push({ label: tr("多选"), icon: "select", run: () => startPick(e) });
   items.push({ label: e.pinned ? tr("取消固定") : tr("固定"), icon: "pin", run: () => void pinMessage(e, !e.pinned) });
-  if (picKind(e)) items.push({ label: tr("添加到表情"), icon: "smile", run: () => void addStickerFromEntry(e) });
+  if (picKind(e))
+    items.push({
+      label: tr("添加到表情"),
+      icon: "smile",
+      run: () => void addStickerFromEntry(e.id, e.file?.name ?? ""),
+    });
   if (mine && e.state === "failed") items.push({ label: tr("重发"), icon: "retry", run: () => void resend(e) });
+  // 编辑（D499）：自己发的、没撤回的都能改；文件卡改显示名、记录包改标题正文，都从这一颗进来。
+  if (mine && !e.recalled) items.push({ label: tr("编辑"), icon: "pen", run: () => startEdit(e) });
   if (mine && Date.now() - e.at <= 120_000) {
     items.push({ label: tr("撤回"), icon: "trash", danger: true, run: () => void recall(e, t) });
   }
@@ -3537,21 +3472,6 @@ async function recall(e: Entry, t: Thread): Promise<void> {
 }
 
 /**
- * 这条文件消息是不是图片：`"pic"` / `"gif"` / `null`（D305）。
- *
- * QQ 把图片、动图、表情做成三种元素（`PicMsgElem` / `GiphyMsgElem` / `FaceMsgElem`）；
- * 我们只有一种 `kind:"file"`，所以按 mime 分派 —— 分成三种 kind 会把回执、撤回、未读、
- * 折叠那一套全都要跟着分叉，不值当。
- */
-function picKind(e: Entry): "gif" | "pic" | null {
-  if (e.kind !== "file" || !e.file) return null;
-  const mime = (e.file.mime || "").toLowerCase();
-  if (mime === "image/gif" || /\.gif$/i.test(e.file.name)) return "gif";
-  if (mime.startsWith("image/") || /\.(png|jpe?g|webp|bmp|avif)$/i.test(e.file.name)) return "pic";
-  return null;
-}
-
-/**
  * 图片气泡：聊天里直接是图，不是文件卡片（D305）。
  *
  * 尺寸优先用消息里记着的 `w/h`（发/收时在本机读文件头算的）把位置先占住；小图当**表情包**
@@ -3736,16 +3656,6 @@ function patchSending(): void {
 }
 
 /** 卡片右下角那颗小按钮：统一 `<button class="act">`，点它不要连累整张卡片的点击。 */
-function actBtn(label: string, run: () => void): HTMLButtonElement {
-  const b = h("button", "act", label);
-  b.type = "button";
-  b.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    run();
-  });
-  return b;
-}
-
 /** 「打开所在位置」：让这台机器的文件管理器把它选出来（macOS 是 Finder 里的 `open -R`）。 */
 async function revealFile(e: Entry): Promise<void> {
   try {
@@ -4165,6 +4075,8 @@ function composeBox(t: Thread): HTMLElement {
     return composeEl;
   }
   // 换会话：旧编辑器在 document 上挂着 mousedown / keydown，不拆会跟着整页活着。
+  // 换会话：上一条正在编辑的消息不能跟着跑过来（编辑器马上就是别人的了）。
+  editUi.reset();
   composer?.destroy();
   composer = null;
   // 换会话本身已经结束了组字：别让旧编辑器留下的「组字中」把主区永久卡住。
@@ -4174,6 +4086,8 @@ function composeBox(t: Thread): HTMLElement {
   const wrap = h("div", "compose");
   replyHost = h("div", "replyhost");
   replyHost.hidden = true;
+  editHost = h("div", "replyhost edithost");
+  editHost.hidden = true;
   const box = h("div", "box");
   trayHost = h("div", "stage-tray");
   trayHost.hidden = true;
@@ -4216,11 +4130,12 @@ function composeBox(t: Thread): HTMLElement {
   at?.addEventListener("mousedown", (ev) => ev.preventDefault());
   bar2.append(smile, ...(at ? [at] : []), attach, prioButton(t.nodeId), hint, btn);
   box.append(trayHost, toolbar, body, bar2);
-  wrap.append(replyHost, box);
+  wrap.append(replyHost, editHost, box);
   sendBtn = btn;
   composeEl = wrap;
   paintReplyBar();
   paintTray();
+  editUi.paint();
 
   wrap.addEventListener("dragover", (ev) => {
     ev.preventDefault();
@@ -4264,6 +4179,7 @@ function onComposeChange(peerId: string): void {
   const html = ed.html();
   const empty = isRichEmpty(html);
   if (textInput) textInput.dataset.empty = empty ? "1" : "0";
+  fitPeerComposer();
   // P3：输入中。只在本会话面板里发，不发就不发，对端 3 秒后自然过期。
   if (Date.now() - typingSentAt > 1500) {
     typingSentAt = Date.now();
@@ -4317,7 +4233,25 @@ async function buildMixedParts(id: string, html: string, files: Staged[]): Promi
   return parts;
 }
 
+/**
+ * 输入框长高（D499）：空态一行，随内容长到 `min(520px, 面板可用高 × 50%)`（窄版 40%）。
+ *
+ * 与大界面的会话框同一套口径（`App.fitComposer`），但这里不能写 `vh`：`#app` 上有 zoom，
+ * `clientHeight` / `scrollHeight` 都是**布局 px**，量一次、写一次，不会被缩两遍（D123）。
+ */
+function fitPeerComposer(): void {
+  const el = textInput;
+  if (!el) return;
+  el.style.height = "auto";
+  const pane = mainEl.clientHeight;
+  if (pane <= 0) return;
+  const share = mainEl.clientWidth < 560 ? 0.4 : 0.5;
+  el.style.height = `${Math.min(520, Math.round(pane * share), el.scrollHeight)}px`;
+}
+
 async function send(): Promise<void> {
+  // 编辑态下这颗按钮是「保存」：不造新消息，只把改动盖到原来那条上（D499）。
+  if (editUi.active) return editUi.save();
   const id = S.thread;
   const ed = composer;
   if (!id || !ed || S.sending) return;
@@ -4541,8 +4475,9 @@ function paintTray(): void {
         img.alt = item.name;
         cell.append(img);
       } else {
-        cell.append(ic("file"), h("span", "nm", item.name), h("span", "sz", sizeOf(item.size)));
+        cell.append(ic("file"));
       }
+      cell.append(h("span", "nm", item.name), h("span", "sz", sizeOf(item.size)));
       const x = iconBtn("close", tr("移除"), () => unstage(composeFor, item.key));
       x.classList.add("stage-x");
       cell.append(x);
@@ -5973,6 +5908,7 @@ async function boot(): Promise<void> {
 
 void boot();
 
+window.addEventListener("resize", fitPeerComposer);
 window.setInterval(() => {
   void loadStatus().then(() => {
     renderBar();

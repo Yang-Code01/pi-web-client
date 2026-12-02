@@ -171,9 +171,33 @@ export class Notifier {
     }
   }
 
+  /**
+   * 微信那条路上有没有人接：有凭证、也知道发给谁。内网通那条通知靠它判断「桥这边弹得出来吗」
+   * —— 只看 Web Push 订阅数会把只配了微信的用户漏掉（评审 #847）。
+   */
+  get wechatReady(): boolean {
+    try {
+      const creds = JSON.parse(fs.readFileSync(path.join(wechatStateDir(), "credentials.json"), "utf8")) as WechatCreds;
+      if (!creds.token || !creds.baseUrl) return false;
+      if (creds.userId) return true;
+      const tokens = JSON.parse(fs.readFileSync(path.join(wechatStateDir(), "context-tokens.json"), "utf8")) as {
+        lastUserId?: string | null;
+      };
+      return Boolean(tokens.lastUserId);
+    } catch {
+      return false;
+    }
+  }
+
   /** Both channels; Web Push first (fast), WeChat as the reliable one. */
-  async notify(title: string, body: string, url: string, force = false): Promise<{ push: number; wechat: string }> {
-    const push = await this.push(title, body, url, force).catch(() => ({ sent: 0, failed: 0 }));
+  async notify(
+    title: string,
+    body: string,
+    url: string,
+    force = false,
+    extra: { tag?: string; sticky?: boolean } = {},
+  ): Promise<{ push: number; wechat: string }> {
+    const push = await this.push(title, body, url, force, extra).catch(() => ({ sent: 0, failed: 0 }));
     const wx = await this.wechat(`${title}\n${body}\n${url}`).catch((e) => ({ ok: false, reason: String(e) }));
     return { push: push.sent, wechat: wx.ok ? "ok" : (wx.reason ?? "failed") };
   }
