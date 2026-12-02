@@ -12032,65 +12032,314 @@ body.row-resizing {
 .term-head .spacer {
   flex: 1 1 auto;
 }
-/* D68: 一个标签一个 shell。标签条自己横滚，不把「＋」和右侧按钮挤出去。 */
-.term-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 60%;
-  overflow-x: auto;
-  scrollbar-width: none;
+/* C′：头部两个主控。「我的」= 用户自己开的 shell，「AI 的」= term_run 的单条命令。
+   每组只露当前那一台，其余进 chip 旁边的下拉。判窄用 @container（dock 可被拖窄，视口宽度不说明问题）。 */
+.term-head {
+  container-type: inline-size;
 }
-.term-tabs::-webkit-scrollbar {
-  display: none;
-}
-/* 标签条在「多个终端」形态下让位给卡片行（display:flex 会盖掉 UA 的 [hidden]，得自己写一条）。 */
-.term-tabs[hidden] {
-  display: none;
-}
-
-/* D501：多个终端时头部下面那条卡片行 —— 每台一张卡，名字 / 目录 / 状态。 */
-.term-cards {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line-soft);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-.term-cards[hidden],
-.term-cards-group[hidden] {
-  display: none;
-}
-.term-cards::-webkit-scrollbar {
-  display: none;
-}
-.term-cards-group {
+.term-head-title {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: none;
+  color: var(--text);
+  font-weight: 500;
 }
-.term-cards-group + .term-cards-group {
-  padding-left: 10px;
+.term-head-name {
+  font-size: 12px;
+}
+.term-masters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.term-master {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+/* 两组之间一条竖线：否则「我的 ⌄ AI 的」看起来像同一个下拉管两截。 */
+.term-master + .term-master {
+  padding-left: 12px;
   border-left: 1px solid var(--line-soft);
 }
-.term-cards-label {
+.term-master[hidden] {
+  display: none;
+}
+.term-head .term-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.term-master-label {
   flex: none;
   font-size: 11px;
   color: var(--faint);
 }
-.term-cards-list {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.term-master-count {
   flex: none;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
 }
+.term-master.on .term-master-label {
+  color: var(--text);
+}
+.term-master.on .term-master-count {
+  background: var(--accent-dim);
+  color: var(--accent-ink);
+}
+.term-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 240px;
+  height: 26px;
+  padding: 0 3px 0 8px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dim);
+  font: 12px/1 inherit;
+}
+.term-chip:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.term-master.on .term-chip {
+  background: var(--panel-2);
+  border-color: var(--accent-dim);
+  color: var(--text);
+}
+.term-chip.empty {
+  color: var(--faint);
+  font-family: var(--mono);
+}
+.term-chip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.term-chip-dot.term-chip-run {
+  background: var(--ok, var(--accent));
+  animation: term-ai-pulse 1.2s ease-in-out infinite;
+}
+.term-chip-dot.term-chip-ok {
+  background: var(--ok, var(--accent));
+}
+.term-chip-dot.term-chip-bad {
+  background: var(--danger);
+}
+.term-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+.term-chip-ai {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 9px;
+  line-height: 13px;
+}
+.term-chip-ai[hidden] {
+  display: none;
+}
+.term-chip-code {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+}
+.term-chip-code.bad {
+  color: var(--danger);
+}
+.term-chip-x {
+  flex: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--faint);
+}
+.term-chip-x:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.term-chip-x[hidden],
+.term-chip-code[hidden] {
+  display: none;
+}
+.term-master-more {
+  flex: none;
+  width: 16px;
+  height: 26px;
+  cursor: pointer;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--faint);
+  font: 10px/1 var(--mono);
+}
+.term-master-more:focus {
+  outline: none;
+}
+.term-master-more:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+.term-master-more:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+/* 展开时不画实底：常在的方框看起来像第二个按钮，这颗只是 chip 的尾巴。 */
+.term-master.open .term-master-more {
+  color: var(--text);
+  background: transparent;
+}
+.term-master-more[hidden] {
+  display: none;
+}
+.term-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: -4px;
+  display: flex;
+  flex-direction: column;
+  width: 330px;
+  max-width: calc(calc(var(--vw1) * 100) - 24px);
+  max-height: 300px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+.term-pop[hidden] {
+  display: none;
+}
+.term-master:last-of-type .term-pop {
+  left: auto;
+  right: -4px;
+}
+.term-pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 6px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.term-pop-title {
+  color: var(--dim);
+}
+.term-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.term-pop-foot {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 4px 4px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.term-pop-new,
+.term-pop-prune {
+  flex: none;
+  padding: 4px 6px;
+  cursor: pointer;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim);
+  font: 11px/1.6 inherit;
+}
+.term-pop-new:hover,
+.term-pop-prune:hover {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.term-pop-prune[hidden] {
+  display: none;
+}
+/* 列表行就是原来的卡片（.term-card），只是从横排改成下拉里的竖排整行。 */
+.term-pop .term-card {
+  width: 100%;
+  padding: 4px 6px;
+  border-color: transparent;
+  border-radius: 6px;
+}
+.term-pop .term-card:hover {
+  border-color: var(--line);
+  background: var(--panel-3);
+}
+.term-pop .term-card.on {
+  border-color: var(--accent-dim);
+  background: var(--panel-3);
+}
+.term-card-admin {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--warn);
+  font-size: 9px;
+  line-height: 13px;
+}
+.term-card-admin[hidden] {
+  display: none;
+}
+@container (max-width: 760px) {
+  .term-head-title {
+    display: none;
+  }
+}
+@container (max-width: 620px) {
+  .term-master-label {
+    display: none;
+  }
+}
+@container (max-width: 500px) {
+  .term-chip-name {
+    max-width: 84px;
+  }
+  .term-master-count {
+    display: none;
+  }
+  .term-chip-ai {
+    display: none;
+  }
+}
+/* 再窄一档：头部的「＋」和列表里的「＋ 新建」重了，留列表那个；chip 名再收一格。 */
+@container (max-width: 440px) {
+  .term-new {
+    display: none;
+  }
+  .term-chip-name {
+    max-width: 64px;
+  }
+}
+
+/* D501 的卡片行已经由 C′ 的双主控取代：行还叫 .term-card（样式在下面），容器与分组那套没了。 */
 .term-card {
   flex: none;
   width: 148px;
@@ -12154,6 +12403,23 @@ body.row-resizing {
 .term-card-bad .term-card-code {
   color: var(--danger);
 }
+/* 行的第二行：目录在左、状态在右。目录同名时（GG_Bond 这种）全路径才分得清谁是谁。 */
+.term-card-met {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.term-card-st {
+  flex: none;
+  color: var(--faint);
+}
+.term-card-run .term-card-st {
+  color: var(--accent);
+}
+.term-card-bad .term-card-st {
+  color: var(--danger);
+}
 .term-card-ai {
   flex: none;
   padding: 0 4px;
@@ -12177,87 +12443,13 @@ body.row-resizing {
   background: var(--danger-bg);
 }
 .term-card-dir {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--faint);
-  font-family: var(--mono);
-}
-.term-fold {
-  padding: 2px 6px;
-  font-size: 10px;
-  line-height: 1.2;
-}
-.term-fold[hidden],
-.term-prune[hidden] {
-  display: none;
-}
-.term-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 190px;
-  flex: none;
-  padding: 2px 4px 2px 8px;
-  cursor: pointer;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--dim);
-  font: 12px/1.5 inherit;
-}
-.term-tab:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
-}
-.term-tab.on {
-  color: var(--text);
-  background: var(--panel-2);
-  border-color: var(--accent-dim);
-}
-.term-tab-label {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--mono);
-}
-.term-tab-x {
-  flex: none;
-  padding: 0 4px;
-  border-radius: 4px;
   color: var(--faint);
-}
-.term-tab-admin-mark {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10px;
-  line-height: 16px;
-  color: var(--warn);
-  border: 1px solid currentColor;
-}
-/* #815 AI 标签：term_run 开的单条命令 */
-.term-tab-ai-mark {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10px;
-  line-height: 16px;
-  color: var(--accent);
-  border: 1px solid currentColor;
-}
-.term-tab-ai-state {
-  flex: none;
-  font-size: 11px;
-  color: var(--ok, var(--dim));
-}
-.term-tab-ai-running .term-tab-ai-state {
-  color: var(--accent);
-  animation: term-ai-pulse 1.2s ease-in-out infinite;
-}
-.term-tab-ai-failed .term-tab-ai-state {
-  color: var(--danger);
+  font-family: var(--mono);
 }
 @keyframes term-ai-pulse {
   50% {
@@ -12272,10 +12464,6 @@ body.row-resizing {
   line-height: 15px;
   color: var(--accent-ink);
   background: var(--accent);
-}
-.term-tab-x:hover {
-  color: var(--danger);
-  background: var(--danger-bg);
 }
 .term-new {
   flex: none;
@@ -12344,11 +12532,8 @@ body.row-resizing {
   gap: 4px;
   padding: 4px 8px;
 }
-:where(html[data-compact="true"]) .term-tabs {
-  max-width: 46%;
-}
-:where(html[data-compact="true"]) .term-card {
-  width: 120px;
+:where(html[data-compact="true"]) .term-master-label {
+  display: none;
 }
 :where(html[data-compact="true"]) .term-btn {
   padding: 4px 4px;

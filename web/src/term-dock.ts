@@ -8,7 +8,8 @@ import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
 import type { SurfaceKind, SurfaceOpts } from "./modal.ts";
 import { openShellMenu } from "./term-shell-menu.ts";
-import { exitMark, TermCards, type TermCardInfo } from "./term-cards.ts";
+import { TermHead, type TermRowInfo } from "./term-head.ts";
+import { icon } from "./icons.ts";
 import { accentFor, TERM_THEMES } from "./theme.ts";
 import { type Prefs } from "./prefs.ts";
 import { type SessionState } from "./types.ts";
@@ -47,11 +48,11 @@ export interface TermTab {
   /** 用户标签退出后的退出码，活着是 null（AI 标签看 `ai.exitCode`）。 */
   exitCode: number | null;
   ai?: TermAi;
-  aiState?: HTMLElement;
+  /** 用 UAC 提权开的那一个（头部列表里挂「管理员」角标）。 */
+  admin?: boolean;
   term: Terminal;
   fit: FitAddon;
   body: HTMLElement;
-  tab: HTMLButtonElement;
 }
 
 /** 桥发来的原始帧（`handleMsg` 拿到的就是 any）：卡片要的两个字段先窄化再用。 */
@@ -95,10 +96,8 @@ export class TermDock {
   /** D70: one shell per tab, all inside one dock; the bridge owns the processes. */
   termDock: HTMLElement | null = null;
 
-  private termTabStrip: HTMLElement | null = null;
-
-  /** D501：头部下面那条卡片行（多个终端时接管切换，标签条同时收起）。 */
-  private cards: TermCards | null = null;
+  /** C′：头部两个主控（我的 / AI 的），各带一个下拉列表。 */
+  private head: TermHead | null = null;
 
   private termBodies: HTMLElement | null = null;
 
@@ -309,8 +308,8 @@ export class TermDock {
     this.host.raiseWindow(dock);
     this.termOpen = true;
     this.paintTermButton();
-    this.paintCards();
-    this.cards?.show(true);
+    this.paintHead();
+    this.head?.show(true);
     if (was) return;
     requestAnimationFrame(() => {
       const view = (this.termActive && this.termTabs.get(this.termActive)) || [...this.termTabs.values()][0];
@@ -325,7 +324,7 @@ export class TermDock {
     if (!this.termDock) return;
     this.termDock.hidden = true;
     this.termOpen = false;
-    this.cards?.show(false);
+    this.head?.show(false);
     this.paintTermButton();
   }
 
@@ -390,7 +389,8 @@ export class TermDock {
     const grip = el("div", "term-grip");
     grip.title = tr("拖动调整终端高度（双击复原）");
     const head = el("div", "term-head");
-    const strip = el("div", "term-tabs");
+    const title = el("div", "term-head-title");
+    title.append(icon(TOPBAR_ICON.terminal), el("span", "term-head-name", tr("终端")));
     const more = el("button", "term-new", tr("＋")) as HTMLButtonElement;
     more.title = tr("再开一个终端，可选 shell");
     more.onclick = () => openShellMenu(more, this.termShells, (shell) => this.requestTerminal(shell));
@@ -419,16 +419,17 @@ export class TermDock {
       if (id) this.closeTermTab(id, true);
       else this.disposeTermDock();
     };
-    // D501：卡片行自己管卡片、折叠、清退与 12 个的提醒；dock 只把它的头部按钮插进标题栏。
-    const cards = new TermCards({
-      snapshot: () => this.termCards(),
+    // C′：两个主控自己管分组、chip、下拉、清退与 12 个的提醒；dock 只把它插进标题栏。
+    const bar = new TermHead({
+      snapshot: () => this.termRows(),
       activate: (id) => this.activateTerm(id),
       close: (id) => this.closeTermTab(id, true),
-      layoutChanged: () => this.fitActiveTerm(),
+      newTerminal: (anchor) => openShellMenu(anchor, this.termShells, (shell) => this.requestTerminal(shell)),
       hintTooMany: (n) => this.host.flashToast(tr("已经有 {p1} 个终端在跑，关掉不用的会更顺", { p1: n }), false, 6000),
       toast: (text, bad) => this.host.flashToast(text, bad, 2500),
     });
-    head.append(cards.foldButton, strip, more, el("div", "spacer"), cards.pruneButton, admin, min, close);
+    this.head = bar;
+    head.append(title, bar.el, more, el("div", "spacer"), admin, min, close);
     const bodies = el("div", "term-bodies");
     // D93: 右下角那颗抓取带拖宽 + 拖高；标题栏空白处拖走整个 dialog。
     const resize = el("div", "win-grip");
@@ -437,7 +438,7 @@ export class TermDock {
     resize.setAttribute("aria-label", tr("拖动调整终端大小（双击复原）"));
     resize.tabIndex = 0;
     resize.title = tr("拖动调整终端大小（双击复原）");
-    dock.append(grip, head, cards.el, bodies, resize);
+    dock.append(grip, head, bodies, resize);
     this.host.wireWindowRaise(dock);
     // 浮在页面上（overlay 进 #app，跟着外观缩放）：终端不再占对话栏的宽度，也就没有 Q-026 里
     // 「先折叠右栏」那件事了。
@@ -451,8 +452,6 @@ export class TermDock {
       if (this.termDock) this.applyTermGeom(this.termDock);
     });
     this.termDock = dock;
-    this.termTabStrip = strip;
-    this.cards = cards;
     this.termBodies = bodies;
     return dock;
   }
@@ -506,8 +505,6 @@ export class TermDock {
     term.loadAddon(fit);
     term.open(body);
 
-    const { tab, aiState } = this.buildTabButton(id, name, shell, cwd, admin, ai);
-
     const view: TermTab = {
       id,
       shell,
@@ -515,11 +512,11 @@ export class TermDock {
       name,
       lastDataAt: 0,
       exitCode: null,
+      admin,
       term,
       fit,
       body,
-      tab,
-      ...(ai ? { ai, aiState } : {}),
+      ...(ai ? { ai } : {}),
     };
     this.termTabs.set(id, view);
     if (ai) this.paintAiTab(view);
@@ -538,7 +535,7 @@ export class TermDock {
       // dock 本来就开着：保持开着，焦点留在用户原来的标签上。
       dock.hidden = false;
       this.termOpen = true;
-      this.paintCards();
+      this.paintHead();
       return view;
     }
     // `keep` was read before mounting: the tab may have arrived for a minimized dialog, and a
@@ -550,43 +547,8 @@ export class TermDock {
       dock.hidden = true;
       this.termOpen = false;
     }
-    this.paintCards();
+    this.paintHead();
     return view;
-  }
-
-  /** 标签条上那一颗（D68 / #815：管理员与 AI 各挂一颗角标）；卡片行出现时它收起，但不丢。 */
-  private buildTabButton(
-    id: string,
-    name: string,
-    shell: string,
-    cwd: string,
-    admin: boolean,
-    ai?: TermAi,
-  ): { tab: HTMLButtonElement; aiState?: HTMLElement } {
-    const tab = el("button", "term-tab");
-    tab.dataset.id = id;
-    tab.title = (cwd ? `${shell} · ${cwd}` : shell) + (admin ? ` · ${tr("管理员")}` : "");
-    if (admin) {
-      tab.classList.add("term-tab-admin");
-      tab.append(el("span", "term-tab-admin-mark", tr("管理员")));
-    }
-    if (ai) {
-      tab.classList.add("term-tab-ai");
-      tab.append(el("span", "term-tab-ai-mark", "AI"));
-    }
-    tab.append(el("span", "term-tab-label", name));
-    const aiState = ai ? el("span", "term-tab-ai-state") : undefined;
-    if (aiState) tab.append(aiState);
-    const kill = el("span", "term-tab-x", "×");
-    kill.title = tr("关掉这个终端");
-    kill.onclick = (ev) => {
-      ev.stopPropagation();
-      this.closeTermTab(id, true);
-    };
-    tab.append(kill);
-    tab.onclick = () => this.activateTerm(id);
-    this.termTabStrip!.append(tab);
-    return aiState ? { tab, aiState } : { tab };
   }
 
   private fitTerm(view: TermTab): void {
@@ -597,19 +559,10 @@ export class TermDock {
     }
   }
 
-  /** AI 标签的状态：在跑（转圈）/ 退出码 + 耗时；终端按钮跟着刷新计数。 */
+  /** AI 标签的状态改了：头部按快照重画（运行中 / 退出码），顶栏的计数也跟着刷。 */
   paintAiTab(view: TermTab): void {
-    const ai = view.ai;
-    if (!ai || !view.aiState) return;
-    const secs = Math.max(0, Math.round(((ai.endedAt ?? Date.now()) - ai.startedAt) / 1000));
-    const dur = secs >= 60 ? `${Math.floor(secs / 60)}m${secs % 60}s` : `${secs}s`;
-    view.tab.classList.toggle("term-tab-ai-running", ai.running);
-    view.tab.classList.toggle("term-tab-ai-failed", !ai.running && ai.exitCode !== 0);
-    view.aiState.textContent = ai.running ? "…" : exitMark(ai.exitCode);
-    const state = ai.running ? tr("运行中") : tr("已退出，exit {p1}", { p1: ai.exitCode ?? "?" });
-    view.tab.title = `AI · ${ai.command}
-${state} · ${dur}
-${view.cwd}`;
+    if (!view.ai) return;
+    this.paintHead();
     this.paintTermButton();
   }
 
@@ -619,10 +572,9 @@ ${view.cwd}`;
     this.termActive = id;
     for (const [tid, other] of this.termTabs) {
       other.body.hidden = tid !== id;
-      other.tab.classList.toggle("on", tid === id);
     }
-    this.paintCards();
-    this.cards?.reveal(id);
+    this.paintHead();
+    this.head?.reveal(id);
     // 收起的时候不 fit 也不抢焦点：容器是 display:none，量出来的尺寸没有意义（showTermDock 补）。
     if (!this.termOpen) return;
     requestAnimationFrame(() => {
@@ -638,10 +590,9 @@ ${view.cwd}`;
     if (kill) this.host.send({ type: "term.close", id });
     view.term.dispose();
     view.body.remove();
-    view.tab.remove();
     this.termTabs.delete(id);
     this.paintTermButton();
-    this.paintCards();
+    this.paintHead();
     if (this.termActive !== id) return;
     this.termActive = null;
     const next = [...this.termTabs.keys()][0];
@@ -652,11 +603,10 @@ ${view.cwd}`;
   private disposeTermDock(): void {
     for (const id of [...this.termTabs.keys()]) this.closeTermTab(id, false);
     if (this.termDock && this.host.winFront === this.termDock) this.host.winFront = null;
-    this.cards?.show(false);
+    this.head?.dispose();
     this.termDock?.remove();
     this.termDock = null;
-    this.termTabStrip = null;
-    this.cards = null;
+    this.head = null;
     this.termBodies = null;
     this.termActive = null;
     this.termOpen = false;
@@ -664,27 +614,22 @@ ${view.cwd}`;
     this.paintTermButton();
   }
 
-  /** 卡片行的快照（D501）：卡片行自己不存真相，每次重画都从这里取。 */
-  private termCards(): TermCardInfo[] {
+  /** 头部快照：两个主控自己不存真相，每次重画都从这里取。 */
+  private termRows(): TermRowInfo[] {
     return [...this.termTabs.values()].map((t) => ({
       id: t.id,
       name: t.name,
       cwd: t.cwd,
       active: t.id === this.termActive,
       exitCode: t.exitCode,
+      admin: t.admin === true,
       ai: t.ai ? { running: t.ai.running, exitCode: t.ai.exitCode, command: t.ai.command } : null,
       lastDataAt: t.lastDataAt,
     }));
   }
 
-  /**
-   * 切形态（D501）：一个终端 = 原来的标签条；两个以上 = 卡片行接管，标签条收起 —— 同一个名字
-   * 不在同一屏出现两次。
-   */
-  private paintCards(): void {
-    if (!this.cards) return;
-    this.cards.refresh();
-    if (this.termTabStrip) this.termTabStrip.hidden = this.cards.many;
+  private paintHead(): void {
+    this.head?.refresh();
   }
 
   /** 输出到了：记下时间（卡片上的「正在输出」），再写进 xterm。 */
@@ -705,7 +650,7 @@ ${view.cwd}`;
       exited.ai = { ...exited.ai, running: false, exitCode: code, endedAt: Date.now() };
       this.paintAiTab(exited);
     }
-    this.paintCards();
+    this.paintHead();
   }
 
   /** 桥发来的 `term.*` 帧（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 2 阶段）；认领了返回 true，否则交回 App。 */
