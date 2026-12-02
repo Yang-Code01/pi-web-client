@@ -5129,9 +5129,7 @@ function renderMe(): void {
   // —— 更新公告（D451）：局域网里同一份仓库的机器会进这个只读群
   const sectionUpdates = (): HTMLElement => {
     const wrap = h("div", "me-sec");
-    const head = meHead(tr("更新公告"), tr("局域网里同一个仓库的机器会进这个只读群"));
-    head.addEventListener("click", () => gamePage().secretTap());
-    wrap.append(head);
+    wrap.append(meHead(tr("更新公告"), tr("局域网里同一个仓库的机器会进这个只读群")));
     wrap.append(updatesCard());
     return wrap;
   };
@@ -5244,7 +5242,12 @@ function renderMe(): void {
       tab.type = "button";
       tab.append(ic(item.icon), h("span", "me-tab-t", tr(item.label)));
       if (on) tab.setAttribute("aria-current", "page");
-      tab.addEventListener("click", () => goSection(item.id));
+      tab.addEventListener("click", () => {
+        goSection(item.id);
+        // D488 的口令入口：点的是「更新公告」这几个字本身，2 秒内连点 5 次。
+        // 挂在左栏这一项上（不是右侧内容），因为「更新公告」四个字只在这里。
+        if (item.id === "updates") gamePage().secretTap();
+      });
       nav.append(tab);
     }
     pane.replaceChildren(SECTION_BODY[S.meSection]());
