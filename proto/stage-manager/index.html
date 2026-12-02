@@ -16,7 +16,7 @@
   --line: #dedee3; --line-soft: #ebebef; --line-strong: #c7c7cc;
   --text: #1d1d1f; --dim: #515154; --faint: #636366;
   --accent: #007aff; --accent-bg: color-mix(in srgb, var(--accent) 9%, #fff); --accent-ink: #fff;
-  --ok: #248a3d; --ok-bg: #eaf7ee; --warn: #b25000; --warn-bg: #fff6e5; --warn-dim: #f5d9a6;
+  --ok: #248a3d; --ok-bg: #eaf7ee; --review: #00707f; --review-bg: #e6f4f6; --review-dim: #b9dde2; --accent-dim: #dbeaff; --warn: #b25000; --warn-bg: #fff6e5; --warn-dim: #f5d9a6;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --wall: radial-gradient(1200px 700px at 70% 30%, #dfe7f5 0%, #eceef4 45%, #f3f1f0 100%);
@@ -28,7 +28,7 @@
   --line: #38383a; --line-soft: #2e2e30; --line-strong: #48484a;
   --text: #f5f5f7; --dim: #b8b8bd; --faint: #a1a1a6;
   --accent: #0a84ff; --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e); --accent-ink: #04202b;
-  --ok: #30d158; --ok-bg: #102a18; --warn: #ffd60a; --warn-bg: #2b2508; --warn-dim: #4a400f;
+  --ok: #30d158; --ok-bg: #102a18; --review: #4fd0e0; --review-bg: #0d2b31; --review-dim: #1b4a54; --accent-dim: #1d3a5c; --warn: #ffd60a; --warn-bg: #2b2508; --warn-dim: #4a400f;
   --wall: radial-gradient(1200px 700px at 70% 30%, #2a3142 0%, #1e2128 50%, #18181a 100%);
   --win-shadow: 0 0 0 0.5px rgba(255,255,255,.1), 0 22px 70px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.3);
   --glass: rgba(40,40,44,.82); --glass-line: rgba(255,255,255,.1);
@@ -152,6 +152,24 @@ body.old .win.thumb { box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .icon .app + .app { margin-left: -12px; }
 .icon .att { position: absolute; top: -4px; right: -4px; width: 13px; height: 13px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px var(--panel); }
 
+/* B：缩略图下方的说明行 —— 会话名 + 状态胶囊（不随窗口倾斜） */
+.cap2 {
+  position: absolute; left: 0; top: 0; z-index: 880; pointer-events: none;
+  display: flex; align-items: center; gap: 6px; height: 20px;
+  transition-property: transform, opacity; transition-timing-function: var(--sm-ease);
+  font-size: 11.5px;
+}
+.cap2 .nm { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; }
+.cap2 .more { color: var(--faint); font-size: 10.5px; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; height: 18px; border-radius: 999px; font-size: 10.5px; border: 1px solid var(--line); color: var(--faint); background: var(--panel); }
+.chip.run { color: var(--accent); background: var(--accent-bg); border-color: var(--accent-dim); }
+.chip.wait { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-dim); font-weight: 600; }
+.chip.review { color: var(--review); background: var(--review-bg); border-color: var(--review-dim); }
+.chip.run::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .chip.run::before { animation: none; } }
+.tb .badge.review { color: var(--review); background: var(--review-bg); border-color: var(--review-dim); }
+
 #edge { position: absolute; left: 0; top: 0; bottom: 0; width: 10px; z-index: 950; display: none; }
 body.maxed #edge { display: block; }
 
@@ -220,8 +238,9 @@ const NAMES = [
   ["ja", "邮件敬语润色"], ["web", "选区反相"], ["erp", "月结报表 SQL"], ["notes", "读书笔记"],
   ["web", "peer 附件重试"], ["erp", "CSV 导入"], ["ja", "会议纪要日译"], ["web", "左栏性能"],
 ];
-const STATES = ["run", "wait", "idle", "run", "idle", "run", "wait", "idle"];
-const STATE_TEXT = { run: "运行中", wait: "等你回复", idle: "待命" };
+const STATES = ["run", "wait", "review", "idle", "run", "review", "wait", "run"];
+const STATE_TEXT = { run: "运行中", wait: "等你回复", review: "评审中", idle: "待命" };
+const URGENCY = { wait: 3, review: 2, run: 1, idle: 0 };   // 一叠里挑最要紧的那个状态显示
 const SAY = [
   "先看一下现在的实现：缩略图是重新画的一套 DOM，点一下要把整棵左栏重渲染一遍。",
   "量了一下，点击后第一帧 38ms，主要花在样式重算和阴影过渡上。",
@@ -327,6 +346,22 @@ function buildWindow(s) {
   wins.set(s.id, { el: root, cur: null, w: 0, h: 0, msgs, last: msgs.lastElementChild });
 }
 
+const caps = new Map();   // setId → 说明行
+function captionFor(g) {
+  let e = caps.get(g.id);
+  if (!e) { e = el("div", "cap2"); layer.append(e); caps.set(g.id, e); }
+  const lead = sById(g.key);
+  const worst = g.ids.map(sById).reduce((a, b) => (URGENCY[b.state] > URGENCY[a.state] ? b : a));
+  const sig = lead.name + "|" + worst.state + "|" + g.ids.length;
+  if (e.dataset.sig !== sig) {
+    e.dataset.sig = sig; e.textContent = "";
+    e.append(el("span", "nm", lead.name));
+    if (g.ids.length > 1) e.append(el("span", "more", "+" + (g.ids.length - 1)));
+    e.append(el("span", "chip " + worst.state, STATE_TEXT[worst.state]));
+  }
+  return e;
+}
+
 function iconFor(g) {
   let e = icons.get(g.id);
   if (!e) { e = el("div", "icon"); layer.append(e); icons.set(g.id, e); }
@@ -349,8 +384,8 @@ function geom() {
     const side = 248;
     const right = rightOpen ? 320 : 0;
     const stage = { x: side + 10, y: 10, w: M.w - side - right - 20, h: M.h - 20 };
-    const tw = 190;
-    return { stage, tw, sx: 22, top: 112, gap: 20, centered: false, max: 99, rot: 26 };
+    const tw = 160;   // 加了说明行之后再缩一点，1440×860 下能放 4 张
+    return { stage, tw, sx: 22, top: 112, gap: 40, centered: false, max: 99, rot: 26 };
   }
   const tw = M.w > 1300 ? 168 : 140;
   const left = tw + 70;
@@ -436,17 +471,18 @@ function computePoses() {
         z: 200 - i * 4 - j + (hov ? 50 : 0) + (revealed ? 600 : 0), w: ks.w, h: ks.h, cls: "thumb", pe: hidden ? "none" : "auto",
       });
     });
-    iconPose.set(g.id, { x: x - 10 + (hov ? 4 : 0), y: y + slotH * (kk / k) - 24, op: hidden ? 0 : 1, s: 1 });
+    iconPose.set(g.id, { x: x - 10 + (hov ? 4 : 0), y: y + slotH * (kk / k) - (variant === "B" ? 30 : 24), op: hidden ? 0 : 1, s: 1,
+      cap: { x: G.sx, y: y + slotH * (kk / k) + 8, w: G.tw, op: hidden ? 0 : 1 } });
   });
   // 溢出 / 过滤掉的：藏在最后一格下方，透明、不接事件
   const lastY = y0 + count * (slotH + G.gap);
   for (const g of strip.slice(count).concat(sets.filter((g) => g.id !== stageId && !strip.includes(g)))) {
     for (const sid of g.ids) { const ks = keep(sid); out.set(sid, { x: G.sx, y: Math.min(lastY, M.h), sx: k * 0.8 * ks.f, sy: k * 0.8 * ks.f, rot: G.rot, op: 0, z: 5, w: ks.w, h: ks.h, cls: "thumb", pe: "none" }); }
-    iconPose.set(g.id, { x: G.sx - 10, y: Math.min(lastY, M.h), op: 0, s: 0.6 });
+    iconPose.set(g.id, { x: G.sx - 10, y: Math.min(lastY, M.h), op: 0, s: 0.6, cap: { x: G.sx, y: Math.min(lastY, M.h), w: G.tw, op: 0 } });
   }
   if (stageSet) {
     const p = out.get(stageSet.key);
-    iconPose.set(stageSet.id, { x: p.x, y: p.y + 40, op: 0, s: 0.6 });
+    iconPose.set(stageSet.id, { x: p.x, y: p.y + 40, op: 0, s: 0.6, cap: { x: p.x + 20, y: p.y + 10, w: G.tw, op: 0 } });
   }
   return { poses: out, iconPose, stripCount: strip.length };
 }
@@ -503,8 +539,16 @@ function layout(kind = "swap") {
     e.transitionDuration = d + "ms";
     e.transform = `translate(${ip.x}px,${ip.y}px) scale(${ip.s})`;
     e.opacity = ip.op;
+    if (variant === "B" && ip.cap) {
+      const c = captionFor(g).style;
+      c.transitionDuration = d + "ms";
+      c.width = ip.cap.w + "px";
+      c.transform = `translate(${ip.cap.x}px,${ip.cap.y}px)`;
+      c.opacity = ip.cap.op;
+    }
   }
   for (const [gid, e] of icons) if (!setById(gid)) { e.remove(); icons.delete(gid); }
+  for (const [gid, e] of caps) if (!setById(gid)) { e.remove(); caps.delete(gid); }
   document.getElementById("sideN").textContent = String(stripCount);
   if (variant === "B") renderRight(d);
   document.body.classList.toggle("maxed", maxed && variant !== "B");
@@ -613,6 +657,17 @@ setInterval(() => {
   tokI++;
 }, 120);
 
+// 状态会变：每 4 秒挑一个会话换状态，缩略图下的胶囊 / 图标红点 / 窗口徽标一起跟着变
+setInterval(() => {
+  if (!live) return;
+  const s = sessions[Math.floor(Math.random() * sessions.length)];
+  const next = { run: "wait", wait: "run", review: "run", idle: "run" }[s.state];
+  s.state = next;
+  const b = wins.get(s.id).el.querySelector(".badge");
+  b.className = "badge " + next; b.textContent = STATE_TEXT[next];
+  layout("hover");
+}, 4000);
+
 // 模拟主线程繁忙：流式 markdown 渲染时，主线程本来就不闲
 setInterval(() => { if (busy) { const t = performance.now(); while (performance.now() - t < 35) {} } }, 50);
 
@@ -672,7 +727,8 @@ function boot() {
   rightFor = null;
   for (const { el: e } of wins.values()) e.remove();
   for (const e of icons.values()) e.remove();
-  wins.clear(); icons.clear();
+  for (const e of caps.values()) e.remove();
+  wins.clear(); icons.clear(); caps.clear();
   makeSessions(N);
   initState();
   document.body.dataset.variant = variant;
