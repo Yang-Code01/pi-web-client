@@ -57,9 +57,23 @@ test("房主自己坐上桌，两个客人经 LAN 口进来，三家准备后开
   let state = (await service.join({ tableId: current.tableId, token: current.token, host: "n-host" })).state;
   assert.equal(state.seat, 0);
 
-  service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-b", nickname: "乙" });
-  state = service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-c", nickname: "丙" });
+  const keyOf: Record<string, string> = { "n-host": current.key ?? "" };
+  const joinedB = service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-b", nickname: "乙" });
+  keyOf["n-b"] = joinedB.key;
+  const joinedC = service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-c", nickname: "丙" });
+  keyOf["n-c"] = joinedC.key;
+  state = joinedC.state;
   assert.equal(state.seats.filter((s: { nodeId?: string }) => s.nodeId).length, 3);
+
+  // 桌令牌是全桌共用的，nodeId 又在快照里公开：没有座位口令就能替别人拉牌。
+  assert.throws(
+    () => service.lanState({ tableId: current.tableId, token: current.token, nodeId: "n-b", key: keyOf["n-c"] }),
+    (err: unknown) => errorOf(err).status === 403,
+  );
+  assert.equal(
+    service.lanState({ tableId: current.tableId, token: current.token, nodeId: "n-b", key: keyOf["n-b"] }).seats.length,
+    3,
+  );
 
   const seatNode = (seat: number) => state.seats[seat].nodeId;
   for (const seat of [0, 1, 2]) {
@@ -67,6 +81,7 @@ test("房主自己坐上桌，两个客人经 LAN 口进来，三家准备后开
       tableId: current.tableId,
       token: current.token,
       nodeId: seatNode(seat),
+      key: keyOf[seatNode(seat)],
       act: { kind: "ready", on: true },
       rev: state.rev,
       roundId: state.roundId,

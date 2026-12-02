@@ -1,4 +1,4 @@
-import { rankOf, sortCards } from "./cards.ts";
+import { CHAIN_MAX_RANK, RANK_JOKER_BIG, RANK_JOKER_SMALL, rankOf, sortCards } from "./cards.ts";
 import { beats, parseCombo, type Combo } from "./rules.ts";
 
 /**
@@ -32,7 +32,7 @@ function tripleWithWings(ctx: MoveCtx, wingSize: number): void {
 /** 顺子 / 连对 / 飞机机身：每档 `perRank` 张的连号。 */
 function chain(ctx: MoveCtx, perRank: number): void {
   const len = ctx.prev.size / perRank;
-  for (let start = 3; start + len - 1 <= 14; start++) {
+  for (let start = 3; start + len - 1 <= CHAIN_MAX_RANK; start++) {
     const run = runOf(ctx.groups, start, len, perRank);
     if (run) ctx.push(run);
   }
@@ -41,7 +41,7 @@ function chain(ctx: MoveCtx, perRank: number): void {
 /** 飞机带翅膀：机身 k 个连三；带单时 total = 4k，带对时 total = 5k。 */
 function planeWithWings(ctx: MoveCtx, wings: number): void {
   const k = ctx.prev.size / (3 + wings);
-  for (let start = 3; start + k - 1 <= 14; start++) {
+  for (let start = 3; start + k - 1 <= CHAIN_MAX_RANK; start++) {
     const body = runOf(ctx.groups, start, k, 3);
     if (!body) continue;
     const kick = pick(ctx.groups, runRanks(start, k), k, wings);
@@ -82,8 +82,8 @@ function addBombsAndRocket(ctx: MoveCtx): void {
     const bomb = parseCombo(cards);
     if (bomb?.kind === "bomb" && bomb.rank > (ctx.prev.kind === "bomb" ? ctx.prev.rank : 0)) ctx.push(cards);
   }
-  const smallJoker = ctx.groups.get(16)?.[0];
-  const bigJoker = ctx.groups.get(17)?.[0];
+  const smallJoker = ctx.groups.get(RANK_JOKER_SMALL)?.[0];
+  const bigJoker = ctx.groups.get(RANK_JOKER_BIG)?.[0];
   if (smallJoker !== undefined && bigJoker !== undefined) ctx.push([smallJoker, bigJoker]);
 }
 

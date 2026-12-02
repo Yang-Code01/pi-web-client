@@ -10190,3 +10190,16 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - 音效：出手一声掠空（`whoosh`），落点按道具分「啪 / 泼 / 叮」（`splat`），左右声像跟着扔的人走（`pan`）。默认静音，D506 的开关管着。
 
 **验证**：`probes/dou-dizhu.mjs` 新增三项 —— 「扔番茄：道具在飞」「落点溅开」（轮询找 `.ddz-prop-hit`，因为飞行 620ms、溅开只留 680ms）「演完收干净」；全套 109 项通过。截图 `.scratch/dou-dizhu/shots/props-{before,fly,hit}.png`。
+
+## D508 局域网牌桌的「座位口令」：光有桌令牌不能替你出牌（评审 P1 安全项）
+
+评审指出：`/peer/game/state` 与 `/peer/game/act` 原来只认「桌号 + 桌令牌」，身份完全取自请求里自报的 `nodeId`；而 `nodeId` 在快照的 `seats[].nodeId` 里对全桌可见、桌令牌又是所有受邀者共用的。结果桌上任何一人都能拿别人的 `nodeId` 读对方手牌、替对方出牌 —— 斗地主的暗牌等于不存在。
+
+**做法**：给每个座位发一个只有本机知道的 `seatKey`（`randomBytes(8)` 的 hex），存在房主的 `Table` 与本机的 `current.json` 里。
+
+- `lanJoin` 回 `{ state, key }`，把 key 交给客人（桥的 `/api/peer/game/join` 透传）。
+- 之后 `state` / `act` / `leave` 都带 `key`（`?key=` 查询或请求体），`requireSeatKey()` 对不上就 403「这张桌不认这个座位」。
+- 已经坐着的人再 `join` 也必须带原来的 key，否则 403「这个座位已经有人了」—— 否则知道 `nodeId` 的人还是能抢先 join 把座位拿走。
+- 房主自己走本机 `/game/*`，不需要 key（本来就不出网）。
+
+**代价**：本机 `current.json` 被删就等于进不去自己的座位（只能等这局散）。固定跑测试环境的脚本（`.scratch/start-table.mjs`、`probes/dou-dizhu.mjs`）都用本机口，不受影响。

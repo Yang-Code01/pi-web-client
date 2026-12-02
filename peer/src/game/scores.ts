@@ -5,6 +5,8 @@ import { readJson, statePath, writeJson } from "../config.ts";
  * 房主每局结算后把 delta 按人投递过来，本机只记「我自己」这一份，别人的总分不在这里。
  */
 export interface ScoreRecord {
+  /** 房主那台：桌号 4 位会撞，去重键必须带上它。 */
+  host?: string;
   tableId: string;
   roundId: string;
   delta: number;
@@ -75,10 +77,10 @@ export class ScoreStore {
     };
   }
 
-  /** 记一局。同一个 `tableId:roundId` 只算一次（返回 `false` 表示重复，没写盘）。 */
+  /** 记一局。同一个 `host:tableId:roundId` 只算一次（返回 `false` 表示重复，没写盘）。 */
   record(rec: ScoreRecord): boolean {
     const book = this.load();
-    const key = `${rec.tableId}:${rec.roundId}`;
+    const key = `${rec.host ?? ""}:${rec.tableId}:${rec.roundId}`;
     const seen = (book.seen ??= []);
     if (seen.includes(key)) return false;
     // nodeId 有可能换过（重装 / 换配置）：以当前进程的为准。

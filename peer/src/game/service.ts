@@ -37,6 +37,8 @@ export interface CurrentTable {
   token: string;
   host: string;
   role: "host" | "guest";
+  /** 我这座的座位口令（join 时房主发给我，state / act 都要带上）。 */
+  key?: string;
 }
 
 export interface ScoresView extends ScoreBook {
@@ -45,10 +47,13 @@ export interface ScoresView extends ScoreBook {
 }
 
 const TICK_MS = 500;
+/** 关掉的桌在内存里留这么久：别人 join / 拉状态才能拿到 410「散了」，而不是 404「没这桌」。 */
+const CLOSED_TTL_MS = 30_000;
 
 export class GameService {
   private table: Table | null = null;
   private current: CurrentTable | null = null;
+  private closedAt = 0;
   private timer: NodeJS.Timeout | null = null;
   private readonly scores: ScoreStore;
   private readonly file = statePath("game", "current.json");
@@ -82,7 +87,10 @@ export class GameService {
     if (typeof raw.token !== "string" || !TOKEN_RE.test(raw.token)) return null;
     if (typeof raw.host !== "string" || !raw.host) return null;
     if (raw.role !== "host" && raw.role !== "guest") return null;
-    return { tableId: raw.tableId, token: raw.token, host: raw.host, role: raw.role };
+    const key = typeof raw.key === "string" && raw.key ? raw.key : undefined;
+    // 老版本落盘的 guest 没有座位口令，没法再证明「我是这一座」：当它已经散了，重新加入。
+    if (raw.role === "guest" && !key) return null;
+    return { tableId: raw.tableId, token: raw.token, host: raw.host, role: raw.role, key };
   }
 
   private save(): void {
@@ -103,8 +111,14 @@ export class GameService {
     if (this.current?.role === "guest") throw new GameError("你正坐在别人的桌上，先离开那张", 409);
     const tableId = String(randomInt(1000, 10000));
     const token = randomBytes(8).toString("hex");
-    this.startTable(tableId, token);
-    this.current = { tableId, token, host: this.deps.nodeId, role: "host" };
+    const table = this.startTable(tableId, token);
+    this.current = {
+      tableId,
+      token,
+      host: this.deps.nodeId,
+      role: "host",
+      key: table.seatKey(this.deps.nodeId) ?? undefined,
+    };
     this.save();
     this.deps.log(`开了桌 ${tableId}`);
     return this.current;
@@ -126,7 +140,7 @@ export class GameService {
   }
 
   /** 把邀请卡发给一个人或一个群（页面上勾的人）。 */
-  invite(targets: string[]): { ok: true; sent: number } {
+  invite(targets: string[]): { ok: true; sent: number; failed: string[] } {
     if (this.current?.role !== "host" || !this.table || this.table.isClosed)
       throw new GameError("先开一张桌再邀请", 409);
     const invite: GameInvite = {
@@ -147,7 +161,9 @@ export class GameService {
       }
     }
     if (!sent && failed.length) throw new GameError(`一张都没发出去（${failed.join("；")}）`, 400);
-    return { ok: true, sent };
+    // 部分失败不能吞：房主看到 {ok:true,sent:N} 会以为勾的人都收到了。
+    if (failed.length) this.deps.log(`邀请没送到：${failed.join("；")}`);
+    return { ok: true, sent, failed };
   }
 
   close(): { ok: true } {
@@ -155,6 +171,7 @@ export class GameService {
     // 关掉的那张留在内存里当墓碑：别人再来 join / 拉状态才能拿到 410「散了」。
     this.table.closeByHost();
     this.current = null;
+    this.closedAt = Date.now();
     this.save();
     return { ok: true };
   }
@@ -179,6 +196,7 @@ export class GameService {
       const mine = result.multipliers[seat] ?? result.multiplier;
       if (info.nodeId === this.deps.nodeId) {
         this.scores.record({
+          host: table.host,
           tableId: table.tableId,
           roundId: result.roundId,
           delta,
@@ -192,6 +210,7 @@ export class GameService {
       try {
         this.deps.messages.send(info.nodeId, resultText(delta, mine), undefined, undefined, {
           gameResult: {
+            host: table.host,
             tableId: table.tableId,
             roundId: result.roundId,
             delta,
@@ -226,18 +245,27 @@ export class GameService {
         throw new GameError("这张桌已经散了", 410);
       }
       const state = this.table.join(this.deps.nodeId, this.deps.nickname());
-      this.current = { tableId: invite.tableId, token: invite.token, host: invite.host, role: "host" };
+      this.current = {
+        tableId: invite.tableId,
+        token: invite.token,
+        host: invite.host,
+        role: "host",
+        key: this.table.seatKey(this.deps.nodeId) ?? undefined,
+      };
       this.save();
       return { state };
     }
-    const state = await this.remote<TableSnapshot>({ ...invite, role: "guest" }, "join", {
+    const joined = await this.remote<TableSnapshot>({ ...invite, role: "guest" }, "join", {
       ...invite,
       nodeId: this.deps.nodeId,
       nickname: this.deps.nickname(),
+      // 同一张桌重复加入时带上已拿到的口令（新房要的是新座位，没有 key 也无妨）。
+      key: this.current?.tableId === invite.tableId ? this.current.key : undefined,
     });
-    this.current = { tableId: invite.tableId, token: invite.token, host: invite.host, role: "guest" };
+    if (!joined.key) throw new GameError("房主没回座位口令", 502);
+    this.current = { tableId: invite.tableId, token: invite.token, host: invite.host, role: "guest", key: joined.key };
     this.save();
-    return { state };
+    return { state: joined.state };
   }
 
   async state(): Promise<{ state: TableSnapshot }> {
@@ -248,7 +276,10 @@ export class GameService {
       return { state: this.table.snapshot(this.deps.nodeId) };
     }
     try {
-      const state = await this.remote<TableSnapshot>(current, "state", { nodeId: this.deps.nodeId });
+      const { state } = await this.remote<TableSnapshot>(current, "state", {
+        nodeId: this.deps.nodeId,
+        key: current.key,
+      });
       return { state };
     } catch (err) {
       // 房主关桌 / 桌子没了：把本机残留的「我在那张桌」清掉，页面回到大厅。
@@ -263,7 +294,14 @@ export class GameService {
       if (!this.table || this.table.isClosed) throw new GameError("这张桌已经散了", 410);
       return { state: this.table.apply(this.deps.nodeId, act, { rev, roundId }) };
     }
-    return { state: await this.remote<TableSnapshot>(current, "act", { nodeId: this.deps.nodeId, act, rev, roundId }) };
+    const { state } = await this.remote<TableSnapshot>(current, "act", {
+      nodeId: this.deps.nodeId,
+      key: current.key,
+      act,
+      rev,
+      roundId,
+    });
+    return { state };
   }
 
   async leave(): Promise<{ ok: true }> {
@@ -281,6 +319,7 @@ export class GameService {
     } else {
       await this.remote<unknown>(current, "act", {
         nodeId: this.deps.nodeId,
+        key: current.key,
         act: { kind: "leave" },
         rev: 0,
         roundId: "",
@@ -302,6 +341,7 @@ export class GameService {
       return false;
     }
     return this.scores.record({
+      host: rec.host,
       tableId: rec.tableId,
       roundId: rec.roundId,
       delta: rec.delta,
@@ -330,19 +370,37 @@ export class GameService {
   // ---------------------------------------------------------------- 局域网入口（房主侧）
 
   /** `POST /peer/game/join`：只认 tableId + 桌令牌，身份是来源地址 + 自报 nodeId。 */
-  lanJoin(raw: unknown): TableSnapshot {
+  lanJoin(raw: unknown): { state: TableSnapshot; key: string } {
     const body = asRecord(raw);
     const table = this.requireTable(body.tableId, body.token);
     const nodeId = asText(body.nodeId);
     if (!nodeId) throw new GameError("缺少 nodeId", 400);
     const nickname = asText(body.nickname).slice(0, 40);
-    return table.join(nodeId, nickname || nodeId.slice(0, 8));
+    // 已经坐着的人再 join（断线重连 / 重复点邀请）：必须带原来的口令，
+    // 否则知道 nodeId 的人就能把别人的座位抢走。
+    const existing = table.seatKey(nodeId);
+    if (existing && asText(body.key) !== existing) throw new GameError("这个座位已经有人了", 403);
+    const state = table.join(nodeId, nickname || nodeId.slice(0, 8));
+    const key = table.seatKey(nodeId);
+    if (!key) throw new GameError("没坐上这一桌", 500);
+    return { state, key };
   }
 
-  lanState(query: { tableId?: string | null; token?: string | null; nodeId?: string | null }): TableSnapshot {
+  /** 座位口令不匹配就是 403：nodeId 在快照里公开，只靠它等于能替别人看牌、出牌。 */
+  private requireSeatKey(table: Table, nodeId: string, key: unknown): void {
+    if (!key || asText(key) !== table.seatKey(nodeId)) throw new GameError("这张桌不认这个座位", 403);
+  }
+
+  lanState(query: {
+    tableId?: string | null;
+    token?: string | null;
+    nodeId?: string | null;
+    key?: string | null;
+  }): TableSnapshot {
     const table = this.requireTable(query.tableId, query.token);
-    const nodeId = String(query.nodeId ?? "");
+    const nodeId = asText(query.nodeId);
     if (!nodeId) throw new GameError("缺少 nodeId", 400);
+    this.requireSeatKey(table, nodeId, query.key);
     table.heartbeat(nodeId);
     return table.snapshot(nodeId);
   }
@@ -352,6 +410,7 @@ export class GameService {
     const table = this.requireTable(body.tableId, body.token);
     const nodeId = asText(body.nodeId);
     if (!nodeId) throw new GameError("缺少 nodeId", 400);
+    this.requireSeatKey(table, nodeId, body.key);
     const act = body.act;
     if (!act || typeof act !== "object" || typeof (act as TableAction).kind !== "string") {
       throw new GameError("act 格式不对", 400);
@@ -378,13 +437,13 @@ export class GameService {
     current: CurrentTable,
     path: "join" | "state" | "act",
     body: Record<string, unknown>,
-  ): Promise<T> {
+  ): Promise<{ state: T; key?: string }> {
     const peer = this.deps.discovery.byId(current.host);
     if (!peer) throw new GameError("房主不在线了", 404);
     const base = `http://${peer.addr}:${peer.port}`;
     const url =
       path === "state"
-        ? `${base}/peer/game/state?tableId=${encodeURIComponent(current.tableId)}&token=${encodeURIComponent(current.token)}&nodeId=${encodeURIComponent(asText(body.nodeId))}`
+        ? `${base}/peer/game/state?tableId=${encodeURIComponent(current.tableId)}&token=${encodeURIComponent(current.token)}&nodeId=${encodeURIComponent(asText(body.nodeId))}&key=${encodeURIComponent(asText(body.key))}`
         : `${base}/peer/game/${path}`;
     const res = await fetch(url, {
       method: path === "state" ? "GET" : "POST",
@@ -394,10 +453,10 @@ export class GameService {
     }).catch((err: Error) => {
       throw new GameError(`连不上房主：${err.message}`, 502);
     });
-    const data = (await res.json().catch(() => ({}))) as { state?: T; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { state?: T; key?: string; error?: string };
     if (!res.ok) throw new GameError(data?.error ?? `房主回 ${res.status}`, res.status, data?.state);
     if (!data?.state) throw new GameError("房主没回状态", 502);
-    return data.state;
+    return { state: data.state, ...(typeof data.key === "string" ? { key: data.key } : {}) };
   }
 
   // ---------------------------------------------------------------- 时钟
@@ -410,8 +469,13 @@ export class GameService {
       this.deps.log(`牌桌定时器出错：${(err as Error).message}`);
     }
     if (this.table.isClosed) {
-      this.table = null;
-      if (this.current?.role === "host") this.forget();
+      // 墓碑留一会儿（CLOSED_TTL_MS）：页面靠 410 判断「桌散了」，404 会留在牌桌上干等。
+      if (!this.closedAt) this.closedAt = Date.now();
+      if (Date.now() - this.closedAt >= CLOSED_TTL_MS) {
+        this.table = null;
+        this.closedAt = 0;
+        if (this.current?.role === "host") this.forget();
+      }
     }
   }
 }

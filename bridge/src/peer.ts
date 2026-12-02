@@ -92,10 +92,6 @@ const STABLE_MS = 60_000;
  */
 const PORT_PROBE_MS = Number(process.env.PI_PEER_PORT_PROBE_MS ?? 30_000) || 30_000;
 
-/**
- * peer 的 HTTP 错误：带上游状态码，桥原样回给页面。
- * 上传头像那层最在意 413（太大）和 400（不是图）的区别，不能都压成 400。
- */
 /** peer 回的 JSON 值：结构不定（各端点自己约定），转口只按 JSON 的几种形状收窄。 */
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -109,6 +105,10 @@ function textOf(data: unknown, key: string, fallback: string): string {
   return typeof value === "string" && value ? value : fallback;
 }
 
+/**
+ * peer 的 HTTP 错误：带上游状态码，桥原样回给页面。
+ * 上传头像那层最在意 413（太大）和 400（不是图）的区别，不能都压成 400。
+ */
 export class PeerRequestError extends Error {
   readonly status: number;
   /** peer 出错时一起回的最新状态（斗地主 409 用；页面拿它重放那一下）。 */
@@ -661,7 +661,9 @@ export class PeerHost {
       parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
     }
     if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
-    if (fieldOf(parsed, "kind") !== "file" || typeof fieldOf(parsed, "fileId") !== "string") {
+    // `/files/upload` 非 mixed 分支回的是 `files.send()` 的 `{ ok: true, id }`（peer/src/files.ts:596），
+    // 只有混合附件才是 `{ kind: "file", fileId }`；按混合形状校验会把每次成功的上传判成失败。
+    if (typeof fieldOf(parsed, "id") !== "string") {
       throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
     }
     return parsed as { ok: boolean; id: string };
@@ -688,8 +690,9 @@ export class PeerHost {
       parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
     }
     if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
-    if (fieldOf(parsed, "kind") !== "file" || typeof fieldOf(parsed, "fileId") !== "string") {
-      throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
+    // `/stickers/add` 回的是 `{ ok: true, sticker }`（peer/src/http.ts:1033），没有 kind/fileId。
+    if (fieldOf(parsed, "sticker") === undefined) {
+      throw new Error(`peer 回的表情格式不对（HTTP ${res.status}）`);
     }
     return parsed as { ok: boolean; sticker: unknown };
   }

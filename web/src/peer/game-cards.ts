@@ -10,8 +10,12 @@ import { tr } from "../i18n/index.ts";
 
 const RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"];
 const SUITS = ["♠", "♥", "♣", "♦"];
-/** 记牌器按这个顺序列：3 → 2，最后是两张王。 */
-export const COUNTER_RANKS: string[] = [...RANKS, tr("小王"), tr("大王")];
+/** 记牌器按这个顺序列：3 → 2，最后是两张王。
+ * 不能在模块顶层算：peer 的 `applyLang()` 在 main 的模块体里跑，这里求值时会永远停在导入时的中文。
+ */
+export function counterRanks(): string[] {
+  return [...RANKS, tr("小王"), tr("大王")];
+}
 
 export interface Face {
   /** 点数（3…2 / 小王 / 大王）。 */
@@ -90,21 +94,4 @@ export function cardBackEl(size: CardSize = "mini"): HTMLElement {
   el.className = `pc pc-${size} back`;
   el.append(document.createElement("span"));
   return el;
-}
-
-/** 一摞背面 + 张数标签（对手的牌）。 */
-export function cardStackEl(count: number): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.className = "pc-stack";
-  const shown = Math.max(1, Math.min(count, 5));
-  for (let i = 0; i < shown; i++) {
-    const back = cardBackEl("mini");
-    back.style.setProperty("--i", String(i));
-    wrap.append(back);
-  }
-  const n = document.createElement("span");
-  n.className = "pc-n";
-  n.textContent = String(count);
-  wrap.append(n);
-  return wrap;
 }

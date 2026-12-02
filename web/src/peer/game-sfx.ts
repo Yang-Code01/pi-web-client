@@ -179,7 +179,9 @@ export class Sfx {
 
   /** 倒计时最后几秒：越到最后一声越尖。 */
   tick(sec: number): void {
-    const f = sec <= 1 ? 1180 : sec <= 3 ? 980 : 820;
+    let f = 820;
+    if (sec <= 3) f = 980;
+    if (sec <= 1) f = 1180;
     this.tone({ freq: f, dur: 0.05, type: "square", gain: 0.035 });
   }
 

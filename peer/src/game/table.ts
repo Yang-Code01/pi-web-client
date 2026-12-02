@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { rankOf, sortCards } from "./cards.ts";
 import { deal } from "./deal.ts";
 import { suggestMove } from "./ai.ts";
@@ -39,6 +40,11 @@ function takeCards(hand: readonly number[], sorted: readonly number[]): number[]
 export interface SeatState {
   nodeId: string;
   nickname: string;
+  /**
+   * 这一座自己的口令：join 时发一次，之后 state / act 都要带上。
+   * 桌令牌是所有受邀者共用的，nodeId 又在快照里公开 —— 只靠它们等于谁都能替别人看牌、出牌。
+   */
+  key: string;
   ready: boolean;
   /** 托管：连续超时 3 次或 45 秒没请求。 */
   auto: boolean;
@@ -292,6 +298,7 @@ export class Table {
     this.seats[free] = {
       nodeId,
       nickname: nickname || nodeId.slice(0, 8),
+      key: randomBytes(8).toString("hex"),
       ready: false,
       auto: false,
       timeouts: 0,
@@ -299,10 +306,16 @@ export class Table {
       joinedAt: now,
       score: 0,
     };
-    this.events.push({ type: "join", seat: free, nickname: this.seats[free].nickname, at: now });
+    this.pushEvent({ type: "join", seat: free, nickname: this.seats[free].nickname, at: now });
     this.rev++;
     this.log(`${this.seats[free].nickname} 坐上 ${free + 1} 号位`);
     return this.snapshot(nodeId, now);
+  }
+
+  /** 这一座的口令（join 时发给本人；房主自己那座也有一份）。 */
+  seatKey(nodeId: string): string | null {
+    const seat = this.seatOf(nodeId);
+    return seat === null ? null : this.seats[seat]!.key;
   }
 
   /** 心跳：state 轮询也算（D488），所以托管的人自己回来拉一次就恢复了「在线」。 */
@@ -315,7 +328,7 @@ export class Table {
     const s = this.seats[seat];
     if (!s) return;
     this.seats[seat] = null;
-    this.events.push({ type: "leave", seat, at: now });
+    this.pushEvent({ type: "leave", seat, at: now });
     this.rev++;
     this.log(`${s.nickname} 的座位被释放（${seat + 1} 号位）`);
   }
@@ -384,7 +397,7 @@ export class Table {
         this.leave(seat, now);
         return;
       case "close":
-        this.close(seat, now);
+        this.close(seat);
         return;
       default:
         throw new TableError("不认识的动作");
@@ -431,7 +444,7 @@ export class Table {
     this.turn = first;
     this.deadlineAt = now + TURN_MS;
     this.rev++;
-    this.events.push({ type: "deal", roundId: this.roundId, at: now });
+    this.pushEvent({ type: "deal", roundId: this.roundId, at: now });
     this.log(`第 ${this.roundSeq} 局发牌，${order[0] + 1} 号位先叫`);
   }
 
@@ -440,7 +453,7 @@ export class Table {
     if (!bid) throw new TableError("现在不是叫牌的时候", 400);
     if (this.turn !== seat) throw new TableError("还没轮到你", 400);
     if (bid.stage !== stage) throw new TableError(stage === "call" ? "现在是抢地主" : "现在是叫地主", 400);
-    this.events.push({ type: "call", seat, stage, yes, at: now });
+    this.pushEvent({ type: "call", seat, stage, yes, at: now });
     const me = this.seats[seat];
     if (me && !auto) {
       me.timeouts = 0;
@@ -492,7 +505,7 @@ export class Table {
     this.lastPlay = null;
     this.passCount = 0;
     this.deadlineAt = now + TURN_MS;
-    this.events.push({ type: "landlord", seat, grabs: this.grabs, at: now });
+    this.pushEvent({ type: "landlord", seat, grabs: this.grabs, at: now });
     this.rev++;
     this.log(`${seat + 1} 号位当地主（抢了 ${this.grabs} 次），等人加倍`);
   }
@@ -506,7 +519,7 @@ export class Table {
       this.doubles++;
       this.doubled[seat] = true;
     }
-    this.events.push({ type: "double", seat, yes, at: now });
+    this.pushEvent({ type: "double", seat, yes, at: now });
     if (!auto) this.clearAuto(seat);
     bid.pos++;
     if (bid.pos >= bid.order.length) {
@@ -544,7 +557,7 @@ export class Table {
     if (!this.hands[seat].length) throw new TableError("手里没有牌了", 400);
     this.revealed[seat] = true;
     this.reveals++;
-    this.events.push({ type: "reveal", seat, at: now });
+    this.pushEvent({ type: "reveal", seat, at: now });
     this.clearAuto(seat);
     this.rev++;
     this.log(`${seat + 1} 号位明牌（倍数 ${this.currentMultiplier()}）`);
@@ -570,13 +583,13 @@ export class Table {
     this.lastPlay = { seat, cards: sorted, combo };
     this.trick = this.trick.filter((p) => p.seat !== seat);
     this.trick.push({ seat, cards: sorted, combo });
-    this.events.push({ type: "play", seat, cards: [...sorted], at: now });
+    this.pushEvent({ type: "play", seat, cards: [...sorted], at: now });
     this.passCount = 0;
     if (!auto) this.clearAuto(seat);
     if (combo.kind === "bomb" || combo.kind === "rocket") {
       if (combo.kind === "bomb") this.bombs++;
       // 王炸也是炸弹一种演出：页面按 rocket 换一套更强的震屏与音效。
-      this.events.push({ type: "bomb", seat, at: now, rocket: combo.kind === "rocket" });
+      this.pushEvent({ type: "bomb", seat, at: now, rocket: combo.kind === "rocket" });
     }
     if (combo.kind === "rocket") this.rocket = true;
     if (seat === this.landlord) this.landlordPlays++;
@@ -605,7 +618,7 @@ export class Table {
     if (!this.lastPlay || this.lastPlay.seat === seat) throw new TableError("轮到你领出，必须出牌", 400);
     const leader = this.lastPlay.seat;
     this.passCount++;
-    this.events.push({ type: "pass", seat, at: now });
+    this.pushEvent({ type: "pass", seat, at: now });
     if (!auto) this.clearAuto(seat);
     if (this.passCount >= 2) {
       this.lastPlay = null;
@@ -664,32 +677,31 @@ export class Table {
     this.trick = [];
     this.rev++;
     this.log(`第 ${this.roundSeq} 局结束：${landlordWin ? "地主" : "农民"}赢，倍数 ${score.multiplier}`);
+    // 先结算再放座位：settle 按座位取人，提前 release 会让托管 / 掉线的人这一局成绩直接丢掉。
+    try {
+      this.opts.onRoundEnd?.(this, this.result);
+    } catch (err) {
+      this.log(`结算回调失败：${(err as Error).message}`);
+    }
     // 掉线/托管的人结算后自动释放座位（D489）。
     for (const seat of SEATS) {
       const s = this.seats[seat];
       if (s && (s.auto || now - s.lastSeen > OFFLINE_MS)) this.releaseSeat(seat, now);
     }
     for (const s of this.seats) if (s) s.ready = false;
-    try {
-      this.opts.onRoundEnd?.(this, this.result);
-    } catch (err) {
-      this.log(`结算回调失败：${(err as Error).message}`);
-    }
   }
 
   private emote(seat: Seat, act: { to: Seat; id: string }, now: number): void {
     if (!EMOTE_RE.test(act.id)) throw new TableError("不认识的表情");
     const to = Number(act.to);
     if (!SEATS.includes(to as Seat)) throw new TableError("不认识的人");
-    this.events.push({ type: "emote", from: seat, to: to as Seat, id: act.id, at: now });
-    this.trimEvents();
+    this.pushEvent({ type: "emote", from: seat, to: to as Seat, id: act.id, at: now });
     this.rev++;
   }
 
   private quick(seat: Seat, id: string, now: number): void {
     if (!QUICK_RE.test(id)) throw new TableError("不认识的快捷语");
-    this.events.push({ type: "quick", from: seat, id, at: now });
-    this.trimEvents();
+    this.pushEvent({ type: "quick", from: seat, id, at: now });
     this.rev++;
   }
 
@@ -707,24 +719,23 @@ export class Table {
       return;
     }
     if (this.phase === "bidding" || this.phase === "playing") {
-      // 局中离开：交给托管打完，座位立刻释放（D489）。
-      s.auto = true;
-      s.lastSeen = now - OFFLINE_MS - 1;
+      // 局中离开：先把座位释放掉，剩下的牌由托管打完（D489）。
+      // 只有轮到自己时才把截止时间压到现在 —— 否则正在出牌的那个人会被立刻按超时替掉。
       this.releaseSeat(seat, now);
-      this.deadlineAt = Math.min(this.deadlineAt || now, now);
+      if (this.turn === seat) this.deadlineAt = Math.min(this.deadlineAt || now, now);
       this.rev++;
       return;
     }
     this.releaseSeat(seat, now);
   }
 
-  private close(seat: Seat, now: number): void {
+  private close(seat: Seat): void {
     if (this.seats[seat]?.nodeId !== this.host) throw new TableError("只有房主能关桌", 403);
-    this.closeByHost(now);
+    this.closeByHost();
   }
 
   /** 房主关桌；service 手里没有座位号，也走这条（权限在 apply 里已核过）。 */
-  closeByHost(now = this.now()): void {
+  closeByHost(): void {
     if (this.closed) return;
     this.closed = true;
     this.phase = "ended";
@@ -733,7 +744,6 @@ export class Table {
     this.bid = null;
     this.rev++;
     this.log("房主关桌了");
-    void now;
   }
 
   // ---------------------------------------------------------------- 时钟
@@ -842,6 +852,12 @@ export class Table {
       spring: false,
       antiSpring: false,
     });
+  }
+
+  private pushEvent(event: TableEvent): void {
+    this.events.push(event);
+    // 不在这里裁的话，play / pass / deal / bomb 一局一局叠下去永远不回收（快照只取最后 20 条）。
+    this.trimEvents();
   }
 
   private trimEvents(): void {

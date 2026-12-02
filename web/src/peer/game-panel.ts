@@ -283,7 +283,11 @@ export class GamePanel {
       return;
     }
     this.invited.clear();
-    this.host.toast(tr("邀请卡已经发出去了"));
+    // 部分失败也要说：房主看到「已发出」会以为勾的人都收到了。
+    const failed = Array.isArray((res.data as { failed?: unknown } | null)?.failed)
+      ? (res.data as { failed: unknown[] }).failed.length
+      : 0;
+    this.host.toast(failed ? tr("邀请卡发出去了，有 {p1} 个没送到", { p1: String(failed) }) : tr("邀请卡已经发出去了"));
   }
 
   private async api(path: string, body?: unknown): Promise<ApiReply> {

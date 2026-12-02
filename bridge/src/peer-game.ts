@@ -25,28 +25,42 @@ function asText(v: unknown): string {
 
 type Handler = (ctx: PeerGameCtx & { body: Record<string, unknown> }) => unknown;
 
-const ROUTES: Record<string, Handler> = {
-  "/api/peer/game/scores": (c) => c.peer.gameScores(),
-  "/api/peer/game/open": (c) => c.peer.gameOpen(),
-  "/api/peer/game/invite": (c) =>
-    c.peer.gameInvite((Array.isArray(c.body.to) ? c.body.to : [c.body.to]).map(asText).filter(Boolean)),
-  "/api/peer/game/join": (c) => c.peer.gameJoin(c.body),
-  "/api/peer/game/state": (c) => c.peer.gameState(),
-  "/api/peer/game/act": (c) => c.peer.gameAct(c.body.act, Number(c.body.rev), asText(c.body.roundId)),
-  "/api/peer/game/leave": (c) => c.peer.gameLeave(),
-  "/api/peer/game/close": (c) => c.peer.gameClose(),
+interface Route {
+  /** 和 peer 侧的端点成对（peer/src/game/http.ts 的 LAN_ROUTES / LOCAL_ROUTES）。 */
+  method: "GET" | "POST";
+  run: Handler;
+}
+
+const ROUTES: Record<string, Route> = {
+  "/api/peer/game/scores": { method: "GET", run: (c) => c.peer.gameScores() },
+  "/api/peer/game/open": { method: "POST", run: (c) => c.peer.gameOpen() },
+  "/api/peer/game/invite": {
+    method: "POST",
+    run: (c) => c.peer.gameInvite((Array.isArray(c.body.to) ? c.body.to : [c.body.to]).map(asText).filter(Boolean)),
+  },
+  "/api/peer/game/join": { method: "POST", run: (c) => c.peer.gameJoin(c.body) },
+  "/api/peer/game/state": { method: "GET", run: (c) => c.peer.gameState() },
+  "/api/peer/game/act": {
+    method: "POST",
+    run: (c) => c.peer.gameAct(c.body.act, Number(c.body.rev), asText(c.body.roundId)),
+  },
+  "/api/peer/game/leave": { method: "POST", run: (c) => c.peer.gameLeave() },
+  "/api/peer/game/close": { method: "POST", run: (c) => c.peer.gameClose() },
 };
 
 /** 认领了就返回 true（响应已经写过），不认识的路径返回 false 交回 index.ts。 */
 export async function handlePeerGameRoute(ctx: PeerGameCtx): Promise<boolean> {
-  const run = ROUTES[ctx.url.pathname];
-  if (!run) return false;
+  // `Object.hasOwn`：`ROUTES[path]` 会沿原型链认出 /toString、/constructor 这类路径。
+  const path = ctx.url.pathname;
+  if (!Object.hasOwn(ROUTES, path)) return false;
+  const route = ROUTES[path]!;
   const method = ctx.req.method ?? "";
-  if (method !== "GET" && method !== "POST") return false;
+  // 方法必须和 peer 侧的端点成对：否则一次 GET（图片 src、链接预取）就能开桌 / 关桌 / 代打一步。
+  if (method !== route.method) return false;
   const raw: unknown = method === "POST" ? await ctx.readBody(ctx.req).catch(() => null) : {};
   const body = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
-    ctx.json(ctx.res, 200, await run({ ...ctx, body }));
+    ctx.json(ctx.res, 200, await route.run({ ...ctx, body }));
   } catch (err) {
     const anyErr = err as { status?: unknown; message?: unknown; state?: unknown };
     const status = typeof anyErr?.status === "number" ? anyErr.status : 400;

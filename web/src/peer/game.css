@@ -163,8 +163,8 @@
   --gold: #f4cd76;
   --gold-d: #b5852f;
   --ink: #10261a;
-  --card-w: 66px;
-  --card-h: 94px;
+  --card-w: 74px;
+  --card-h: 104px;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -282,8 +282,6 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
   border-radius: 18px;
   display: flex;
   flex-direction: column;
@@ -796,9 +794,14 @@
   --card-h: 33px;
   border-radius: 4px;
 }
-.pc-mini .pc-c,
-.pc-mini .pc-f {
+/* 迷你牌（对手摊牌 / 底牌）：只留左上角点数花色，中间的大字在 24px 宽里会糊成一团 */
+.pc-mini .pc-f,
+.pc-mini .pc-c.pc-br {
   display: none;
+}
+/* 大小王没有花色，左上角那个竖排小标在 24px 里读不出来，就给它们留中间的字 */
+.pc-mini.joker .pc-f {
+  display: grid;
 }
 .pc.back {
   background: repeating-linear-gradient(45deg, #2b5fa8 0 3px, #1d4079 3px 6px), #1d4079;
@@ -1128,7 +1131,7 @@
 }
 .ddz-result-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px 56px;
+  grid-template-columns: minmax(0, 1fr) 44px 56px 40px;
   gap: 6px;
   align-items: center;
   padding: 3px 6px;
@@ -1646,8 +1649,6 @@
   --gold: #ffd98a;
   --gold-d: #b9822d;
   --ink: #1d2430;
-  --card-w: 74px;
-  --card-h: 104px;
   background: radial-gradient(120% 90% at 50% -20%, #2b3f57, #0d1724 62%, #070d16);
   color: #eef5ff;
 }

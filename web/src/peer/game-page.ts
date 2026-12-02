@@ -79,14 +79,6 @@ export function gameGroups(threads: { nodeId: string; nickname: string; group?: 
     .map((th) => ({ id: th.nodeId, name: th.nickname }));
 }
 
-export const GAME_ICON = [
-  "M6 8.5h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3h-1.2l-1.6-2H8.8l-1.6 2H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3Z",
-  "M9 11.6v3",
-  "M7.5 13.1h3",
-  "M15 12.4h.01",
-  "M17.2 14.2h.01",
-];
-
 const BASE_PAGES: { id: Page; icon: string; label: string; color: string }[] = [
   { id: "msg", icon: "msg", label: "消息", color: "var(--c-msg)" },
   { id: "contacts", icon: "contacts", label: "联系人", color: "var(--c-contacts)" },

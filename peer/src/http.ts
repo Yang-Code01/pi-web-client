@@ -38,8 +38,6 @@ import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
 
-export { BodyTooLargeError };
-
 export interface PeerContext {
   cfg: PeerConfig;
   nodeId: string;

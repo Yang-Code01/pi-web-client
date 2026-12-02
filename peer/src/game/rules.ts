@@ -79,13 +79,6 @@ function consecutive(ranks: readonly number[]): boolean {
   return true;
 }
 
-/**
- * 认一手牌。认不出就是 `null`（不是抛异常）：玩家点错、AI 托管的候选、网络上来的脏 act
- * 都走这里，用 `null` 一条路统一处理。
- *
- * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
- * 的带牌不设限（可以带 2、可以带王）。
- */
 /** 一张牌合法吗：0..53 的整数。 */
 function isCard(card: unknown): card is number {
   return typeof card === "number" && Number.isInteger(card) && card >= 0 && card < DECK_SIZE;
@@ -150,6 +143,13 @@ function fourWingCombo(groups: Tally, cards: readonly number[]): Combo | null {
  * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
  * 的带牌不设限（可以带 2、可以带王）。
  */
+/**
+ * 认一手牌。认不出就是 `null`（不是抛异常）：玩家点错、AI 托管的候选、网络上来的脏 act
+ * 都走这里，用 `null` 一条路统一处理。
+ *
+ * 段位划分严格按 D489：顺子 / 连对 / 飞机里的牌**不能含 2 与王**；三带一 / 三带二 / 四带二
+ * 的带牌不设限（可以带 2、可以带王）。
+ */
 export function parseCombo(cards: readonly number[]): Combo | null {
   if (!Array.isArray(cards) || cards.length === 0) return null;
   // Array.isArray 会把 readonly number[] 收窄成 any[]，这里另起一个名字拿回正经类型。
@@ -173,10 +173,6 @@ export function parseCombo(cards: readonly number[]): Combo | null {
   );
 }
 
-/**
- * 在一串「三张」的点数里找飞机。同一串里最长的那一段优先（4 组连三就是 4 组飞机，
- * 不是「3 组飞机 + 3 张翅膀」）；张数对不上的解释一律不认。
- */
 /** 飞机的三种翅膀：不带（3k）、带 k 张单（4k）、带 k 对（5k）。 */
 function planeShape(top: number, k: number, size: number, wings: number[]): Combo | null {
   // 带单的 k 张不设限 —— 可以带 2、可以带王、两对拆成两张单也行；带对必须真是 k 个对子。

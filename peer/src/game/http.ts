@@ -1,4 +1,5 @@
 import type http from "node:http";
+import { asText } from "./card.ts";
 import type { GameService } from "./service.ts";
 import type { TableAction } from "./table.ts";
 
@@ -31,11 +32,6 @@ interface Route {
 }
 
 /** 参数不对就地 400：抛出去由 `fail` 统一回，省一堆 `return json(...)`。 */
-/** 字段收成字符串：`String({})` 会变成 "[object Object]"，所以只认字符串 / 数字。 */
-function asText(v: unknown): string {
-  return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
-}
-
 class BadRequest extends Error {
   readonly status = 400;
 }
@@ -45,7 +41,8 @@ const LAN_ROUTES: Record<string, Route> = {
     method: "POST",
     body: "required",
     badBody: "bad join",
-    run: (c, b) => ({ state: c.game.lanJoin(b) }),
+    // 回 `{ state, key }`：key 是这一座自己的口令，之后的 state / act 都要带上。
+    run: (c, b) => c.game.lanJoin(b),
   },
   "/peer/game/state": {
     method: "GET",
@@ -54,6 +51,7 @@ const LAN_ROUTES: Record<string, Route> = {
         tableId: c.url.searchParams.get("tableId"),
         token: c.url.searchParams.get("token"),
         nodeId: c.url.searchParams.get("nodeId"),
+        key: c.url.searchParams.get("key"),
       }),
     }),
   },

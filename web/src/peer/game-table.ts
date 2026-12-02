@@ -1,9 +1,12 @@
 import { tr } from "../i18n/index.ts";
 import { canPlay, comboText } from "../../../peer/src/game/rules.ts";
 import { findMoves } from "../../../peer/src/game/ai.ts";
-import { COUNTER_RANKS, cardBackEl, cardEl, faceOf } from "./game-cards.ts";
+import { cardBackEl, cardEl, counterRanks, faceOf } from "./game-cards.ts";
 import { Sfx } from "./game-sfx.ts";
 import type { LastPlay, SeatNo, SeatView, TableEvent, TableSnapshot } from "./game-types.ts";
+
+/** 全局只建一个（Sfx 内部懒建 AudioContext，开关也认 localStorage）。 */
+const sharedSfx = new Sfx();
 
 /**
  * 牌桌视图：只管画和动，请求都交给外面（GamePanel）。
@@ -169,7 +172,8 @@ function leadMoves(hand: readonly number[]): number[][] {
 export class TableView {
   readonly el: HTMLElement;
   private readonly host: TableHost;
-  private readonly sfx = new Sfx();
+  // 整个页面共用一份：每次进桌都 new 一个会漏 AudioContext，浏览器上限约 6 个，之后音效静默失效。
+  private readonly sfx = sharedSfx;
   private snap: TableSnapshot | null = null;
 
   private readonly bar: HTMLElement;
@@ -621,7 +625,7 @@ export class TableView {
 
     const me = snap.seat;
     if (snap.turn !== null && snap.turn === me && snap.phase !== "room" && snap.phase !== "ended") {
-      const key = `${snap.roundId}:${snap.rev}:${snap.turn}`;
+      const key = `${snap.roundId}:${snap.turn}`;
       if (key !== this.turnKey) {
         this.turnKey = key;
         this.sfx.turn();
@@ -751,12 +755,12 @@ export class TableView {
     this.sfx.whoosh(this.pan(from));
     anim.onfinish = () => {
       el.remove();
-      this.splat(x1, y1, kind);
+      this.splat(x1, y1, kind, to);
     };
   }
 
   /** 落点：一圈溅开的痕迹 + 一声。送花不砸，只散几点光。 */
-  private splat(x: number, y: number, kind: string): void {
+  private splat(x: number, y: number, kind: string, seat: SeatNo): void {
     const felt = this.feltEl;
     if (!felt) return;
     const hit = h("div", "ddz-prop-hit");
@@ -772,7 +776,7 @@ export class TableView {
       ],
       { duration: kind === "rose" ? 900 : 680, easing: "ease-out" },
     ).onfinish = () => hit.remove();
-    this.sfx.splat(kind, this.pan(this.snap?.seat ?? 0));
+    this.sfx.splat(kind, this.pan(seat));
   }
 
   private bubble(seat: SeatNo, text: string): void {
@@ -855,7 +859,8 @@ export class TableView {
       row.append(h("span", "n", s.nickname || s.nodeId.slice(0, 6)));
       row.append(h("span", "r", s.seat === r.landlord ? tr("地主") : tr("农民")));
       const mult = r.multipliers?.[s.seat];
-      if (mult !== undefined && mult !== r.multiplier) row.append(h("span", "m", tr("×{p1}", { p1: String(mult) })));
+      // 固定留一格：「自己加倍过」才写倍数，不写就是空字符串（少 append 一个会把分数挤到下一行）。
+      row.append(h("span", "m", mult !== undefined && mult !== r.multiplier ? tr("×{p1}", { p1: String(mult) }) : ""));
       const d = r.deltas[s.seat] ?? 0;
       row.append(h("span", `d ${d >= 0 ? "up" : "down"}`, d >= 0 ? `+${d}` : String(d)));
       rows.append(row);
@@ -884,7 +889,7 @@ export class TableView {
       const label = faceOf(card).label;
       played.set(label, (played.get(label) ?? 0) + 1);
     }
-    const cells: { label: string; total: number }[] = COUNTER_RANKS.map((label, i) => ({
+    const cells: { label: string; total: number }[] = counterRanks().map((label, i) => ({
       label,
       total: i < 13 ? 4 : 1,
     }));
@@ -1110,7 +1115,9 @@ export class TableView {
     const me = this.mySeat;
     if (me === null) return seat;
     const rel = (seat - me + 3) % 3;
-    return (rel === 1 ? 2 : rel === 2 ? 1 : 0) as SeatNo;
+    // 逆时针：下家（rel 1）在右槽，上家（rel 2）在左槽。
+    const SLOT_OF_REL: readonly SeatNo[] = [0, 2, 1];
+    return SLOT_OF_REL[rel] ?? seat;
   }
 
   private mkSeat(seat: SeatNo): SeatRefs {

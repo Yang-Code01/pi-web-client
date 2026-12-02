@@ -253,9 +253,9 @@ export function openExternal(url: string): void {
   a.click();
 }
 
-/** 打开本地对象 URL（记录截图预览）：只认 blob: / data:image。 */
+/** 打开本地对象 URL（记录截图预览）：认 blob: / data:image，以及已落盘截图用的同源 `/api/image?…`。 */
 export function openBlobImage(url: string): void {
-  if (!/^(blob:|data:image\/)/i.test(url)) return;
+  if (!/^(blob:|data:image\/|\/api\/image\?)/i.test(url)) return;
   const a = document.createElement("a");
   a.href = url;
   a.target = "_blank";

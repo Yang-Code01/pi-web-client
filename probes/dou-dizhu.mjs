@@ -269,7 +269,6 @@ check(
 
 // 打完这一局（托管那套贪心出牌，走真桥）
 let steps = 0;
-let guard = 0;
 while (s.phase === "playing" && steps++ < 300) {
   const turnSeat = s.turn;
   if (turnSeat === null) {
@@ -291,7 +290,6 @@ while (s.phase === "playing" && steps++ < 300) {
     check("压不住时不出", prev !== null);
     s = await actOrThrow(turnSeat, { kind: "pass" }, me);
   }
-  if (++guard > 400) break;
 }
 check("一局打完", s.phase === "ended", `${steps} 手`);
 const result = s.result;
@@ -343,7 +341,6 @@ if (!NO_UI) {
   const browser = await chromium.launch();
   const pages = [];
   const fail = [];
-  browser.on("page", (p) => p.on("pageerror", (e) => fail.push(`${p.url()} ${e.message}`)));
 
   for (const id of IDS) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "zh-CN" });
@@ -352,7 +349,8 @@ if (!NO_UI) {
     });
     check(`${id.name} 页面登录`, login2.ok(), `HTTP ${login2.status()}`);
     const page = await ctx.newPage();
-    page.on("pageerror", () => {});
+    // 页面是用 ctx.newPage() 建的，`browser.on("page")` 根本收不到；直接挂在这儿才会真收集。
+    page.on("pageerror", (e) => fail.push(`${id.name} ${e.message}`));
     // 关桌 / 换桌都会 confirm：不接的话 Playwright 默认 dismiss，点了等于没点。
     page.on("dialog", (d) => void d.accept());
     await page.addInitScript(() => window.localStorage.setItem("peer.gameUnlocked", "1"));
@@ -482,7 +480,6 @@ if (!NO_UI) {
   // 谁轮到了谁点：按服务端给的 turn 找那一页，点「叫地主」或「抢地主」。
   // 注意别用「手上有没有牌」判断阶段 —— 叫牌阶段页面已经在画 17 张手牌了，
   // 地主拿到 20 张要等抢完；底牌（.ddz-holes）才是「地主定了」的信号。
-  const pageSeat = async (page) => (await stateOf(page))?.seat ?? null;
   const stateOf = (page) =>
     page.evaluate(() =>
       fetch("/api/peer/game/state")

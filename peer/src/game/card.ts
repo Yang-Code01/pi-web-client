@@ -14,6 +14,8 @@ export interface GameInvite {
 }
 
 export interface GameResultPayload {
+  /** 房主那台的 nodeId：桌号只有 4 位，不同房主的桌会撞号，成绩去重要连它一起看。 */
+  host?: string;
   tableId: string;
   roundId: string;
   delta: number;
@@ -46,11 +48,13 @@ export function normalizeResult(raw: unknown): GameResultPayload | null {
   const delta = Number(it.delta);
   if (!TABLE_ID_RE.test(tableId) || !roundId || !Number.isFinite(delta) || Math.abs(delta) > 100_000) return null;
   const out: GameResultPayload = { tableId, roundId, delta };
-  if (Number.isFinite(Number(it.at))) out.at = Number(it.at);
-  if (Number.isFinite(Number(it.multiplier))) out.multiplier = Number(it.multiplier);
+  // 只认真类型：`Number(null)` / `Number("")` 都是 0，脏字段会被当成合法时间/倍数/座位写进成绩。
+  if (typeof it.at === "number" && Number.isFinite(it.at)) out.at = it.at;
+  if (typeof it.multiplier === "number" && Number.isFinite(it.multiplier)) out.multiplier = it.multiplier;
   if (typeof it.landlordWin === "boolean") out.landlordWin = it.landlordWin;
-  if (Number.isInteger(Number(it.seat))) out.seat = Number(it.seat);
+  if (typeof it.seat === "number" && Number.isInteger(it.seat)) out.seat = it.seat;
   if (typeof it.landlord === "boolean") out.landlord = it.landlord;
+  if (typeof it.host === "string" && NODE_RE.test(it.host)) out.host = it.host;
   return out;
 }
 
