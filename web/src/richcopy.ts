@@ -106,6 +106,16 @@ function css(el: Element, prop: string): string {
   }
 }
 
+/**
+ * 取一个**可见**颜色。计算值里「没色」不是空串：透明的底色算成 `rgba(0, 0, 0, 0)`，
+ * 直接 `|| 兜底` 永远不会触发（表头按透明底贴出去就是没底）。
+ */
+function colorOr(el: Element, prop: string, fallback: string): string {
+  const value = css(el, prop);
+  if (!value || value === "transparent" || /^rgba\([^)]*,\s*0(\.0+)?\)$/.test(value)) return fallback;
+  return value;
+}
+
 /** 把一个节点的子树压平成「文本片段 + 它当时的颜色」。嵌套 span 取最里层的颜色。 */
 function runsOf(node: Node, color: string, out: Run[]): void {
   for (const child of node.childNodes) {
@@ -156,8 +166,8 @@ function lineHtml(runs: Run[]): string {
 /** 代码块的外壳：底色 / 描边 / 圆角 / 内距全内联，贴到别处还是一块代码而不是一堆字。 */
 function codeShell(pre: HTMLElement, inner: string): string {
   // 兜底用浅色：读不到计算样式（节点已分离）时，文档的白底上不要突然冒出一块深色。
-  const bg = css(pre, "background-color") || "rgb(246, 246, 248)";
-  const line = css(pre, "border-top-color") || "rgb(214, 214, 220)";
+  const bg = colorOr(pre, "background-color", "rgb(246, 246, 248)");
+  const line = colorOr(pre, "border-top-color", "rgb(214, 214, 220)");
   return `<div style="background:${bg};border:1px solid ${line};border-radius:8px;padding:8px 12px;margin:8px 0">${inner}</div>`;
 }
 
@@ -198,12 +208,18 @@ export function fenceClip(pre: HTMLElement): RichClip {
   return markdownClip(fenceFor(pre));
 }
 
-/** 单元格文本：换行与连续空白压成一个空格（TSV 的一行不许被单元格内容拆开）。 */
-function plainOf(node: Node): string {
-  return (node.textContent ?? "").replace(/\s+/g, " ");
+/** 行内标签 → 包一层同义 HTML；认不出来（或 `<br>`）返回 null 由调用方原样输出。 */
+function inlineTag(el: HTMLElement, inner: string): string | null {
+  const tag = el.tagName.toLowerCase();
+  if (tag === "br") return "<br>";
+  if (tag === "strong" || tag === "b") return `<strong>${inner}</strong>`;
+  if (tag === "em" || tag === "i") return `<em>${inner}</em>`;
+  if (tag === "code") return `<code style="font-family:${MONO};font-size:12px">${inner}</code>`;
+  if (tag === "a") return `<a href="${escapeHtml(el.getAttribute("href") ?? "")}">${inner}</a>`;
+  return null;
 }
 
-/** 行内内容 → 保留语义的 HTML（加粗、斜体、等宽、链接）。 */
+/** 行内内容 → 保留语义的 HTML（加粗、斜体、等宽、链接）。不碰嵌套列表：那是 `li` 的事。 */
 function inlineHtml(node: Node): string {
   let out = "";
   for (const child of node.childNodes) {
@@ -216,13 +232,10 @@ function inlineHtml(node: Node): string {
     // `hidden` 的那部分本来就不该被看见（典型是 D462 自动评审回执里折起来的 `pre.rc-raw`）。
     if (isCopyUi(el) || el.hidden) continue;
     const tag = el.tagName.toLowerCase();
+    // 嵌套列表由 `li` 分支单独渲染，这里跳过，否则子列表会被拍成父项的一段文字。
+    if (tag === "ul" || tag === "ol") continue;
     const inner = inlineHtml(el);
-    if (tag === "br") out += "<br>";
-    else if (tag === "strong" || tag === "b") out += `<strong>${inner}</strong>`;
-    else if (tag === "em" || tag === "i") out += `<em>${inner}</em>`;
-    else if (tag === "code") out += `<code style="font-family:${MONO};font-size:12px">${inner}</code>`;
-    else if (tag === "a") out += `<a href="${escapeHtml(el.getAttribute("href") ?? "")}">${inner}</a>`;
-    else out += inner;
+    out += inlineTag(el, inner) ?? inner;
   }
   return out;
 }
@@ -230,14 +243,14 @@ function inlineHtml(node: Node): string {
 /** 表格 → 富文本：真表格（细边框 + 表头底色），配一份 TSV 兜底贴 Excel。 */
 export function tableClip(wrap: HTMLElement): RichClip {
   const table = wrap.querySelector("table") ?? wrap;
-  // 兜底同样用浅色（理由见 codeShell）。
-  const line = css(table, "border-top-color") || css(wrap, "border-top-color") || "rgb(214, 214, 220)";
-  const headBg = css(wrap.querySelector("th") ?? wrap, "background-color") || "rgb(238, 238, 242)";
+  // 兜底同样用浅色（理由见 codeShell）；透明也要当没取到（见 colorOr）。
+  const line = colorOr(table, "border-top-color", colorOr(wrap, "border-top-color", "rgb(214, 214, 220)"));
+  const headBg = colorOr(wrap.querySelector("th") ?? wrap, "background-color", "rgb(238, 238, 242)");
   const rows = Array.from(table.querySelectorAll("tr"));
   const text = rows
     .map((tr) =>
       Array.from(tr.children)
-        .map((cell) => tsvCell(plainOf(cell)))
+        .map((cell) => tsvCell(cell.textContent ?? ""))
         .join("\t"),
     )
     .join("\n");
@@ -274,6 +287,10 @@ function specialBlock(el: HTMLElement): string | null {
     return pre instanceof HTMLElement ? codeClip(pre).html : null;
   }
   if (el.classList.contains("md-table")) return tableClip(el).html;
+  if (el.classList.contains("md-table-wrap")) {
+    const wrap = el.querySelector(".md-table") ?? el;
+    return tableClip(wrap instanceof HTMLElement ? wrap : el).html;
+  }
   const tag = el.tagName.toLowerCase();
   if (tag === "pre") return codeClip(el).html;
   if (tag === "table") return tableClip(el).html;
@@ -304,7 +321,13 @@ function blockHtml(node: Node): string {
       .join("");
     return `<${tag} style="margin:6px 0;padding-left:20px">${items}</${tag}>`;
   }
-  if (tag === "li") return `<li style="margin:2px 0;line-height:1.6">${inlineHtml(el)}</li>`;
+  if (tag === "li") {
+    const nested = Array.from(el.children)
+      .filter((child) => /^(UL|OL)$/.test(child.tagName))
+      .map((child) => blockHtml(child))
+      .join("");
+    return `<li style="margin:2px 0;line-height:1.6">${inlineHtml(el)}${nested}</li>`;
+  }
   if (tag === "blockquote") {
     return `<blockquote style="margin:6px 0;padding-left:10px;border-left:3px solid ${css(el, "border-left-color") || "currentColor"}">${inlineHtml(el)}</blockquote>`;
   }

@@ -16,9 +16,11 @@ type ChipKind = "code" | "table";
 
 const LABEL: Record<ChipKind, string> = { code: "复制代码", table: "复制表格" };
 
-/** 角标归属的那块：代码块是 `.md-code > pre`，表格是 `.md-table`。 */
+/** 角标归属的那块：代码块是 `.md-code > pre`，表格是 `.md-table-wrap` 里那个可横滚的 `.md-table`。 */
 function ownerOf(btn: HTMLButtonElement, kind: ChipKind): HTMLElement | null {
-  return kind === "code" ? (btn.closest(".md-code")?.querySelector("pre") ?? null) : (btn.closest(".md-table") ?? null);
+  if (kind === "code") return btn.closest<HTMLElement>(".md-code")?.querySelector<HTMLElement>("pre") ?? null;
+  const wrap = btn.closest<HTMLElement>(".md-table-wrap");
+  return wrap?.querySelector<HTMLElement>(".md-table") ?? wrap;
 }
 
 function clipOf(btn: HTMLButtonElement, kind: ChipKind): RichClip | null {

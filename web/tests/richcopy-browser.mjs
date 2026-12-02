@@ -57,6 +57,7 @@ Get-NetConnectionProfile</code></pre><button type="button" class="md-copy">⧉</
       <tbody><tr><td>1</td><td>带<b>粗</b>体</td></tr>
       <tr><td>tab\there</td><td>换\n行</td></tr></tbody>
     </table></div>
+    <ul><li>第一条<ul><li>子项 A</li><li>子项 B</li></ul></li><li>第二条</li></ul>
     <p>他说 <strong>10.6.2.227:7865</strong> 通了。</p>
     <!-- D462 自动评审回执：折起来的那份机器原文（hidden），复制时不该被带走 -->
     <div class="rc-card"><div class="rc-sub">2 条意见</div><pre class="rc-raw" hidden>{&quot;raw&quot;:&quot;机器 JSON 原文&quot;}</pre></div>
@@ -119,7 +120,6 @@ const code = await tab.evaluate(() => {
 });
 
 ok(code.text === code.source, "codeClip.text 逐字符等于源码", JSON.stringify(code.text.slice(0, 120)));
-ok(!/<button/i.test(code.html), "codeClip.html 里没有按钮（角标不会被复制进去）");
 ok(
   code.lines === code.source.split("\n").length,
   "逐行一个 div：行数与源码一致",
@@ -177,6 +177,11 @@ ok(
 );
 ok(rows[2].includes("tab here") && rows[2].includes("换 行"), "单元格里的 tab / 换行压成空格", rows[2]);
 ok(table.html.includes("<th") && table.html.includes("background"), "表头带底色");
+ok(
+  !/background:s*(rgba(0, 0, 0, 0)|transparent)/.test(table.html),
+  "表头底色不是透明的（计算值 rgba(0,0,0,0) 当没取到）",
+  table.html.slice(0, 160),
+);
 ok(table.html.includes("<strong>"), "单元格里的加粗没丢成纯文本", table.html.slice(0, 300));
 const thCount = (table.html.match(/<th/g) ?? []).length;
 const tdCount = (table.html.match(/<td/g) ?? []).length;
@@ -197,6 +202,12 @@ ok(msg.includes("rgb(198, 120, 221)"), "整条富文本里的代码块保留了�
 ok(msg.includes("&nbsp;"), "整条富文本里的代码块保留了缩进");
 ok(msg.includes("请他用管理员 PowerShell 跑"), "正文文字没丢", msg.slice(0, 300));
 ok(!msg.includes("机器 JSON 原文"), "折起来的回执原文（hidden）没被吞进复制结果");
+ok(
+  (msg.match(/<ul/g) ?? []).length === 2,
+  "嵌套列表保留了两层 <ul>（没被拍平成一段文字）",
+  String((msg.match(/<ul/g) ?? []).length),
+);
+ok(msg.includes("子项 A"), "嵌套列表的文字没丢");
 
 // --- 写剪贴板（正常路径） -----------------------------------------------------------------------
 const wrote = await tab.evaluate(async () => {

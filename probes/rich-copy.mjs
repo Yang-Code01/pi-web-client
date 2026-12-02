@@ -172,10 +172,13 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 /** 读剪贴板两份载荷。 */
 async function readClip(page) {
   return page.evaluate(async () => {
-    const items = await navigator.clipboard.read();
-    const out = { types: items[0].types, text: "", html: "" };
-    out.text = await (await items[0].getType("text/plain")).text();
-    if (items[0].types.includes("text/html")) out.html = await (await items[0].getType("text/html")).text();
+    // 复制真失败时剪贴板可能是空的：这里返回空载荷让断言给出 FAIL，而不是抛 TypeError 把整条探针打断。
+    const items = await navigator.clipboard.read().catch(() => []);
+    const first = items[0];
+    if (!first) return { types: [], text: "", html: "" };
+    const out = { types: first.types, text: "", html: "" };
+    out.text = await (await first.getType("text/plain")).text();
+    if (first.types.includes("text/html")) out.html = await (await first.getType("text/html")).text();
     return out;
   });
 }
@@ -238,9 +241,13 @@ check(
 );
 
 // --- 4. 表格角标 ----------------------------------------------------------------------------
-const tableChip = page.locator(".msg.assistant .md-table .md-copy").first();
+const tableChip = page.locator(".msg.assistant .md-table-wrap .md-copy").first();
 check("表格上也有复制角标", (await tableChip.count()) === 1);
-await page.locator(".msg.assistant .md-table").first().hover();
+check(
+  "表格角标在横向滚动容器外面（宽表拖右也不丢）",
+  (await page.locator(".msg.assistant .md-table .md-copy").count()) === 0,
+);
+await page.locator(".msg.assistant .md-table-wrap").first().hover();
 await sleep(150);
 await tableChip.click();
 await sleep(250);
@@ -282,6 +289,13 @@ const whoTime = whoText.split("·").pop()?.trim() ?? "";
 
 await page.locator(".msg.assistant .msg-copy-more").first().click();
 await sleep(200);
+const focusedInMenu = await page.evaluate(() =>
+  Boolean(document.querySelector(".msg-copy-menu")?.contains(document.activeElement)),
+);
+check("菜单一打开焦点就在里面（键盘可达）", focusedInMenu);
+await page.keyboard.press("ArrowDown");
+const focusMoved = await page.evaluate(() => document.activeElement?.classList.contains("msg-copy-item") ?? false);
+check("方向键在菜单项之间走", focusMoved);
 const items = page.locator(".msg-copy-menu .msg-copy-item");
 check("▾ 菜单两项：原文 / 富文本", (await items.count()) === 2, String(await items.count()));
 check(
@@ -303,6 +317,20 @@ check(
 check("富文本不含 ⧉ / 按钮", !rich.html.includes("⧉") && !/<button/i.test(rich.html));
 await sleep(700);
 check("菜单点完自己收起来", (await page.locator(".msg-copy-menu").count()) === 0);
+// Esc 收起菜单后焦点要回到那颗 ▾，不是掉到 body 上。
+await page.locator(".msg.assistant").first().hover();
+await page.locator(".msg.assistant .msg-copy-more").first().click();
+await sleep(150);
+await page.keyboard.press("Escape");
+await sleep(150);
+const backToAnchor = await page.evaluate(() => document.activeElement?.classList.contains("msg-copy-more") ?? false);
+check("Esc 关菜单后焦点回到 ▾", backToAnchor);
+await page.setViewportSize({ width: 1200, height: 900 });
+await page.locator(".msg.assistant .msg-copy-more").first().click();
+await sleep(150);
+await page.setViewportSize({ width: 1100, height: 800 });
+await sleep(200);
+check("窗口尺寸一变菜单就收（不留在旧坐标）", (await page.locator(".msg-copy-menu").count()) === 0);
 
 // --- 6. 触屏设备：没有 hover，角标常显 -------------------------------------------------------
 const touch = await browser.newContext({

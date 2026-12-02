@@ -585,9 +585,11 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
       }
       table.appendChild(tbody);
       wrap.appendChild(table);
-      // 表格也挂一颗角标（真表格 + TSV 两份，贴 Word 保样式、贴 Excel 能分列）。
-      wrap.append(copyChip("table"));
-      frag.appendChild(wrap);
+      // 角标挂在**滚动容器外面**：`.md-table` 是 `overflow-x: auto`，角标放里面会跟着宽表格被横拖走。
+      const shell = document.createElement("div");
+      shell.className = "md-table-wrap";
+      shell.append(wrap, copyChip("table"));
+      frag.appendChild(shell);
       continue;
     }
 

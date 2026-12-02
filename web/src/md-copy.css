@@ -9,7 +9,7 @@
  */
 
 .md-code,
-.md-table {
+.md-table-wrap {
   position: relative;
 }
 
@@ -41,7 +41,7 @@
 }
 
 .md-code:hover .md-copy,
-.md-table:hover .md-copy,
+.md-table-wrap:hover .md-copy,
 .md-copy:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -73,7 +73,7 @@
   }
 
   /* 表格那颗角标压的是表头末列，同样给它留一条道（不压内容）。 */
-  .md-table {
+  .md-table-wrap {
     padding-right: 26px;
   }
 }

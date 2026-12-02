@@ -48,12 +48,16 @@ function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLEle
     return btn;
   };
   const drop = (): void => {
+    // 键盘用户点开菜单后按 Esc：焦点要还给那颗 ▾，不能掉到 body 上。
+    const hadFocus = menu.contains(document.activeElement);
     menu.remove();
     document.removeEventListener("mousedown", away, true);
     document.removeEventListener("scroll", drop, true);
+    window.removeEventListener("resize", drop);
     watcher.disconnect();
     popEsc();
     if (closeCurrent === drop) closeCurrent = null;
+    if (hadFocus) anchor.focus();
   };
   const away = (ev: MouseEvent): void => {
     if (menu.contains(ev.target as Node) || ev.target === anchor) return;
@@ -70,13 +74,26 @@ function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLEle
     item(tr("复制原文"), () => writePlain(text())),
     item(tr("复制为富文本"), () => writeRich(richClipOf(text, bodyOf))),
   );
+  menu.addEventListener("keydown", (ev) => {
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    const items = Array.from(menu.querySelectorAll("button"));
+    if (!items.length) return;
+    ev.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const step = ev.key === "ArrowDown" ? 1 : -1;
+    items[(at + step + items.length) % items.length].focus();
+  });
   document.body.append(menu);
   stickMenu(menu, anchor.getBoundingClientRect(), { gap: 6 });
   document.addEventListener("mousedown", away, true);
   // 聊天区一滚，锚点就不在原处了，菜单不重排也不关就会钉在视口里漂到别的消息上方（`scroll`
   // 不冒泡，所以挂捕获）。这里不复刻 ws-menu 的「跟着重排」：消息头菜单活得很短，直接收掉更干脆。
   document.addEventListener("scroll", drop, true);
+  // 窗口尺寸一变锚点就不在原处了，菜单���在旧坐标跟 ▾ 脱节。
+  window.addEventListener("resize", drop);
   watcher.observe(document.body, { childList: true, subtree: true });
+  // 焦点送进菜单：否则 Tab 会跳去下一条消息的按钮，菜单里的两项键盘根本到不了。
+  menu.querySelector("button")?.focus();
 }
 
 /**
