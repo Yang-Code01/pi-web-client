@@ -6,7 +6,7 @@
  * 「算错了」的性质。
  */
 
-/** 固定底分。D489 明确不做欢乐豆、不做加倍设置，量级只能靠倍数。 */
+/** 固定底分（不做欢乐豆）：量级只能靠倍数 —— 抢地主 / 加倍 / 明牌 / 炸弹 / 王炸 / 春天。 */
 export const BASE_SCORE = 1;
 
 export interface RoundScore {
@@ -14,6 +14,10 @@ export interface RoundScore {
   landlordWin: boolean;
   /** 抢地主次数（每人最多抢一次，总共 0..3）：每抢一次 ×2。 */
   grabs: number;
+  /** 选了「加倍」的人数（0..3）：每选一次 ×2（D501）。 */
+  doubles?: number;
+  /** 明牌次数（0..3）：每明一次 ×2（D501）。 */
+  reveals?: number;
   /** 打出的炸弹个数（含四带二里那个 4？不算 —— 只有真的按炸弹打出去才 ×2）。 */
   bombs: number;
   /** 打出过王炸。 */
@@ -33,11 +37,14 @@ export interface RoundScore {
 export function multiplier(score: RoundScore): number {
   if (score.spring && score.antiSpring) throw new Error("春天与反春不可能同时成立");
   if (score.grabs < 0 || score.bombs < 0) throw new Error("抢地主次数与炸弹数不能是负数");
+  if ((score.doubles ?? 0) < 0 || (score.reveals ?? 0) < 0) throw new Error("加倍与明牌次数不能是负数");
   const grabFactor = 2 ** score.grabs;
+  const doubleFactor = 2 ** (score.doubles ?? 0);
+  const revealFactor = 2 ** (score.reveals ?? 0);
   const bombFactor = 2 ** score.bombs;
   const rocketFactor = score.rocket ? 2 : 1;
   const springFactor = score.spring || score.antiSpring ? 2 : 1;
-  return BASE_SCORE * grabFactor * bombFactor * rocketFactor * springFactor;
+  return BASE_SCORE * grabFactor * doubleFactor * revealFactor * bombFactor * rocketFactor * springFactor;
 }
 
 export interface Settlement {

@@ -17,7 +17,7 @@ test("什么都没发生就是底分 1", () => {
   assert.equal(multiplier(plain), 1);
 });
 
-test("倍数按抢地主 / 炸弹 / 王炸 / 春天叠乘", () => {
+test("倍数按抢地主 / 加倍 / 明牌 / 炸弹 / 王炸 / 春天叠乘", () => {
   assert.equal(multiplier({ ...plain, grabs: 1 }), 2);
   assert.equal(multiplier({ ...plain, grabs: 3 }), 8);
   assert.equal(multiplier({ ...plain, grabs: 1, bombs: 1 }), 4);
@@ -26,6 +26,17 @@ test("倍数按抢地主 / 炸弹 / 王炸 / 春天叠乘", () => {
   assert.equal(multiplier({ ...plain, spring: true }), 2);
   assert.equal(multiplier({ ...plain, antiSpring: true }), 2);
   assert.equal(multiplier({ ...plain, grabs: 2, bombs: 1, rocket: true, spring: true }), 32);
+});
+
+test("加倍与明牌各 ×2，可叠加；没传就当 0", () => {
+  assert.equal(multiplier({ ...plain, doubles: 1 }), 2);
+  assert.equal(multiplier({ ...plain, doubles: 3 }), 8);
+  assert.equal(multiplier({ ...plain, reveals: 1 }), 2);
+  assert.equal(multiplier({ ...plain, doubles: 2, reveals: 1 }), 8);
+  assert.equal(multiplier({ ...plain, grabs: 1, doubles: 1, reveals: 1, bombs: 1 }), 16);
+  assert.equal(multiplier({ ...plain }), 1, "字段缺省不影响旧调用方");
+  assert.throws(() => multiplier({ ...plain, doubles: -1 }));
+  assert.throws(() => multiplier({ ...plain, reveals: -1 }));
 });
 
 test("地主赢拿两份、两农民各输一份；农民赢反过来，三人分守恒", () => {

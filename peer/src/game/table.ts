@@ -59,6 +59,11 @@ export interface SeatView {
   cardCount: number;
   score: number;
   isHost: boolean;
+  /** 明牌（或一局打完）时这几张对所有人可见；否则 null，页面只看 cardCount。 */
+  hand: number[] | null;
+  /** 这一局已经选过「加倍」/「明牌」（页面画按钮与牌背用）。 */
+  doubled: boolean;
+  revealed: boolean;
 }
 
 export type TableEvent =
@@ -104,8 +109,17 @@ export interface TableSnapshot {
   bottom: number[] | null;
   grabs: number;
   multiplier: number;
-  /** 叫牌阶段细分：null = 不在叫牌；call = 叫地主；rob = 抢地主（页面靠它决定按钮是哪一个）。 */
-  bidStage: "call" | "rob" | null;
+  /**
+   * 叫牌阶段细分：null = 不在叫牌；call = 叫地主；rob = 抢地主；double = 叫完了、
+   * 正在加倍（页面靠它决定按钮是哪一个；加倍阶段地主已定、底牌已亮）。
+   */
+  bidStage: "call" | "rob" | "double" | null;
+  /** 已经选过「加倍」的人数（每选一次 ×2）。 */
+  doubles: number;
+  /** 明牌次数（每明一次 ×2）。 */
+  reveals: number;
+  /** 这一局已经打出去的牌（记牌器的权威来源：页面不自己推）。 */
+  played: number[];
   lastPlay: LastPlay | null;
   passCount: number;
   result: RoundResult | null;
@@ -117,6 +131,10 @@ export type TableAction =
   | { kind: "ready"; on: boolean }
   | { kind: "call"; yes: boolean }
   | { kind: "rob"; yes: boolean }
+  /** 加倍：叫完地主后每家选一次，选了 ×2。 */
+  | { kind: "double"; yes: boolean }
+  /** 明牌：把自己的牌亮出来，代价是 ×2。 */
+  | { kind: "reveal" }
   | { kind: "play"; cards: number[] }
   | { kind: "pass" }
   | { kind: "emote"; to: Seat; id: string }
@@ -137,7 +155,8 @@ export class TableError extends Error {
 }
 
 interface BidState {
-  stage: "call" | "rob";
+  /** call = 叫地主；rob = 抢地主；double = 叫完之后每家选一次加倍（地主先选）。 */
+  stage: "call" | "rob" | "double";
   order: Seat[];
   pos: number;
   robQueue: Seat[];
@@ -175,6 +194,12 @@ export class Table {
   private bottom: number[] = [];
   private landlord: Seat | null = null;
   private grabs = 0;
+  private doubles = 0;
+  private reveals = 0;
+  private doubled: boolean[] = [false, false, false];
+  private revealed: boolean[] = [false, false, false];
+  /** 这一局打出去的牌（记牌器）。 */
+  private played: number[] = [];
   private bombs = 0;
   private rocket = false;
   private lastPlay: LastPlay | null = null;
@@ -323,6 +348,12 @@ export class Table {
       case "rob":
         this.bidAct(seat, act.yes, act.kind, now);
         return;
+      case "double":
+        this.doubleAct(seat, act.yes !== false, now);
+        return;
+      case "reveal":
+        this.revealAct(seat, now);
+        return;
       case "play":
         this.play(seat, Array.isArray(act.cards) ? act.cards : [], now, false);
         return;
@@ -365,6 +396,11 @@ export class Table {
     this.phase = "bidding";
     this.landlord = null;
     this.grabs = 0;
+    this.doubles = 0;
+    this.reveals = 0;
+    this.doubled = [false, false, false];
+    this.revealed = [false, false, false];
+    this.played = [];
     this.bombs = 0;
     this.rocket = false;
     this.lastPlay = null;
@@ -432,15 +468,69 @@ export class Table {
     if (seat === null || seat === undefined) throw new TableError("还没有人叫地主", 400);
     this.landlord = seat;
     this.hands[seat] = sortCards([...this.hands[seat], ...this.bottom]);
-    this.bid = null;
-    this.phase = "playing";
+    // 地主定了先加倍（D501：照 QQ 的节奏 —— 地主先选，两个农民按座位各选一次），
+    // 三个人都选完才真的开打。所以 `phase` 这时还是 bidding，靠 bidStage 区分。
+    const order: Seat[] = [seat, ((seat + 1) % 3) as Seat, ((seat + 2) % 3) as Seat];
+    this.bid = { stage: "double", order, pos: 0, robQueue: [], candidate: seat };
     this.turn = seat;
     this.lastPlay = null;
     this.passCount = 0;
     this.deadlineAt = now + TURN_MS;
     this.events.push({ type: "landlord", seat, grabs: this.grabs, at: now });
     this.rev++;
-    this.log(`${seat + 1} 号位当地主（抢了 ${this.grabs} 次）`);
+    this.log(`${seat + 1} 号位当地主（抢了 ${this.grabs} 次），等人加倍`);
+  }
+
+  /** 加倍：每家一次，选了 ×2；三人都选完才开打。 */
+  private doubleAct(seat: Seat, yes: boolean, now: number, auto = false): void {
+    const bid = this.bid;
+    if (!bid || bid.stage !== "double") throw new TableError("现在不是加倍的时候", 400);
+    if (this.turn !== seat) throw new TableError("还没轮到你", 400);
+    if (yes) {
+      this.doubles++;
+      this.doubled[seat] = true;
+    }
+    if (!auto) this.clearAuto(seat);
+    bid.pos++;
+    if (bid.pos >= bid.order.length) {
+      this.beginPlaying(now);
+      return;
+    }
+    this.turn = bid.order[bid.pos]!;
+    this.deadlineAt = now + TURN_MS;
+    this.rev++;
+  }
+
+  /** 加倍走完：地主领出。 */
+  private beginPlaying(now: number): void {
+    const landlord = this.landlord;
+    if (landlord === null) throw new Error("没有地主就开打了");
+    this.bid = null;
+    this.phase = "playing";
+    this.turn = landlord;
+    this.lastPlay = null;
+    this.passCount = 0;
+    this.deadlineAt = now + TURN_MS;
+    this.rev++;
+    this.log(`开打：加倍 ${this.doubles} 次、明牌 ${this.reveals} 次，倍数 ${this.currentMultiplier()}`);
+  }
+
+  /**
+   * 明牌：把自己的牌亮给所有人看，代价是倍数 ×2。
+   * 加倍阶段和出牌阶段都能明，每人每局一次；不影响轮次，也不重置截止时间。
+   */
+  private revealAct(seat: Seat, now: number): void {
+    const stage = this.bid?.stage ?? null;
+    if (stage === "call" || stage === "rob") throw new TableError("先叫完地主再明牌", 400);
+    if (stage !== "double" && this.phase !== "playing") throw new TableError("现在不能明牌", 400);
+    if (this.revealed[seat]) throw new TableError("这一局已经明过牌了", 400);
+    if (!this.hands[seat].length) throw new TableError("手里没有牌了", 400);
+    this.revealed[seat] = true;
+    this.reveals++;
+    this.clearAuto(seat);
+    this.rev++;
+    this.log(`${seat + 1} 号位明牌（倍数 ${this.currentMultiplier()}）`);
+    void now;
   }
 
   private play(seat: Seat, cards: number[], now: number, auto: boolean): void {
@@ -458,6 +548,7 @@ export class Table {
   /** 记下这一手：手牌、上家、炸弹 / 出牌计数，然后换人或结算。 */
   private commitPlay(seat: Seat, sorted: number[], combo: Combo, left: number[], now: number, auto: boolean): void {
     this.hands[seat] = left;
+    this.played.push(...sorted);
     this.lastPlay = { seat, cards: sorted, combo };
     this.passCount = 0;
     if (!auto) this.clearAuto(seat);
@@ -513,6 +604,8 @@ export class Table {
     const score = settle({
       landlordWin,
       grabs: this.grabs,
+      doubles: this.doubles,
+      reveals: this.reveals,
       bombs: this.bombs,
       rocket: this.rocket,
       spring,
@@ -668,6 +761,11 @@ export class Table {
     const greedy = s ? s.auto || now - s.lastSeen > OFFLINE_MS : true;
     this.noteTimeout(s);
     if (this.phase === "bidding") {
+      // 加倍阶段超时/托管：一律不加倍 —— 别替人抬倍数（QQ 的托管也是这样）。
+      if (this.bid?.stage === "double") {
+        this.doubleAct(seat, false, now, true);
+        return;
+      }
       this.autoBid(seat, now);
       return;
     }
@@ -708,6 +806,8 @@ export class Table {
     return multiplier({
       landlordWin: true,
       grabs: this.grabs,
+      doubles: this.doubles,
+      reveals: this.reveals,
       bombs: this.bombs,
       rocket: this.rocket,
       spring: false,
@@ -741,6 +841,10 @@ export class Table {
           cardCount: this.roundSeq > 0 ? this.hands[s].length : 0,
           score: info?.score ?? 0,
           isHost: info?.nodeId === this.host,
+          // 明牌或一局打完：这家的牌对所有人可见（结算面板要摊牌）。
+          hand: this.roundSeq > 0 && (this.revealed[s] || this.phase === "ended") ? [...this.hands[s]] : null,
+          doubled: this.doubled[s],
+          revealed: this.revealed[s],
         };
       }),
       turn: this.turn,
@@ -750,6 +854,9 @@ export class Table {
       grabs: this.grabs,
       multiplier: this.currentMultiplier(),
       bidStage: this.bid?.stage ?? null,
+      doubles: this.doubles,
+      reveals: this.reveals,
+      played: [...this.played],
       lastPlay: this.lastPlay
         ? { seat: this.lastPlay.seat, cards: [...this.lastPlay.cards], combo: this.lastPlay.combo }
         : null,
