@@ -91,6 +91,7 @@
 | `--media-paper` / `--media-ink` | 预览文档的白纸 / 深底上的白字 |
 | `--media-surface` | 媒体查看器的深灰面板与按钮 |
 | `--tooltip-back` | 深色提示气泡的底 |
+| `--ink-on-color` | **任意彩色实底上的白字**（产物类型徽标、按类上色的标签）。不用 `--accent-ink` —— 那个跟着强调色跳 |
 | `--mac-traffic-close` / `-min` / `-max` | 窗口左上角那三颗（macOS 交通灯原色） |
 
 ---
@@ -129,6 +130,13 @@
 **禁止半像素字号**：`10.5px` `11.5px` `12.5px` `9.5px` 一律不允许 —— 字号用整数档，视觉重量的差异靠 `font-weight` 和颜色调，不靠 0.5px。
 
 `em` / `rem` 不在此列：它们是相对单位，本来就跟着基准走。
+
+**两类合法例外**，必须在行尾写标记，守卫才放过：
+
+- `font-size: 26px; /* 图标字号 */` —— 拿字符当图形（头像首字母、‹ › 箭头），字号就是图形尺寸；
+- `font-size: 40px; /* 展示型大字号 */` —— 大数字 / 插画里的字号，不是正文文字。
+
+别拿这两个标记当逃避刻度的口子：它们只对「不是文字」的元素成立。
 
 ### 3.3 字重：三档
 
@@ -387,6 +395,8 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 | `background: #fff` | `background: var(--media-paper)` 或 `var(--panel)` | 深色主题下这块会是白的 |
 | `box-shadow: 0 24px 80px rgba(0,0,0,.5)` | `box-shadow: var(--mac-shadow-window)` | 自拼阴影在三套主题里长得一样 |
 | `rgba(124,196,255,.2)` | `color-mix(in srgb, var(--accent) 20%, transparent)` | 高亮要跟强调色走，否则用户换强调色它还是一片蓝 |
+| 红底 / 彩底上写 `color: var(--accent-ink)` | 红底用 `var(--danger-ink)`，任意彩底用 `var(--ink-on-color)` | `--accent-ink` 会随用户选的强调色在 #fff / #1d1d1f 之间跳，对比度就交给一个无关设置 |
+| `inset 0 0 0 1px …` / `inset 0 -2px 0 …` 换成 `var(--mac-shadow-*)` | **保持 inset** | inset 是结构（描边、凹槽、选中下划线），换成外投影后环没了、凹槽变凸起、页签看不出选中 |
 
 ---
 

@@ -312,7 +312,7 @@
   border-radius: 6px;
   display: grid;
   place-items: center;
-  font: 10.5px/1 var(--mono);
+  font: 11px/1 var(--mono);
   background: var(--panel-2);
   color: var(--faint);
 }
@@ -473,7 +473,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--dim);
-  font: 10.5px/1 inherit;
+  font: 11px/1 inherit;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
@@ -721,7 +721,7 @@
   color: var(--faint);
 }
 .nc-doc-time {
-  font: 10.5px/1 var(--mono);
+  font: 11px/1 var(--mono);
   color: var(--faint);
   white-space: nowrap;
 }
@@ -1060,7 +1060,7 @@
   }
   .nc-title {
     padding: 16px 16px 4px;
-    font-size: 17px;
+    font-size: 15px;
   }
   .tb {
     margin: 4px 16px 8px;
@@ -1094,7 +1094,7 @@
   text-overflow: ellipsis;
 }
 .nc-cell-v {
-  font: 11.5px/1.4 var(--mono);
+  font: 12px/1.4 var(--mono);
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1108,7 +1108,7 @@
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--text);
-  font: 11.5px/1 var(--mono);
+  font: 12px/1 var(--mono);
   outline: none;
 }
 .nc-cell-input .nc-mini:focus {
@@ -1178,7 +1178,7 @@
   display: none;
 }
 .nc-shots-hint {
-  font: 10.5px/1.5 var(--mono);
+  font: 11px/1.5 var(--mono);
   color: var(--faint);
 }
 @container doc (max-width: 760px) {

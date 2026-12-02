@@ -41,7 +41,7 @@
   background: transparent;
   color: var(--dim);
   padding: 0 8px;
-  font: 10.5px/1 var(--sans);
+  font: 11px/1 var(--sans);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -87,7 +87,7 @@
 }
 .ci-kpi-v {
   color: var(--text);
-  font: 600 19px/1.15 var(--sans);
+  font: 600 17px/1.15 var(--sans);
   letter-spacing: -0.2px;
   white-space: nowrap;
   overflow: hidden;
@@ -144,7 +144,7 @@
   background: var(--sunken);
   color: var(--dim);
   padding: 1px 7px;
-  font: 10.5px/1.5 var(--mono);
+  font: 11px/1.5 var(--mono);
   white-space: nowrap;
 }
 .ci-empty {
@@ -212,12 +212,12 @@
 }
 .ci-usage-label {
   color: var(--faint);
-  font: 9px/1 var(--mono);
+  font: 10px/1 var(--mono);
   white-space: nowrap;
 }
 .ci-usage-value {
   color: var(--dim);
-  font: 9px/1.2 var(--mono);
+  font: 10px/1.2 var(--mono);
   white-space: nowrap;
 }
 .ci-legend-note {
@@ -299,14 +299,14 @@
 .ci-legend-pct {
   flex: none;
   color: var(--faint);
-  font: 9.5px/1 var(--mono);
+  font: 10px/1 var(--mono);
 }
 .ci-legend-sub {
   flex: none;
   width: 44px;
   text-align: right;
   color: var(--text);
-  font: 9.5px/1 var(--mono);
+  font: 10px/1 var(--mono);
 }
 
 .ci-heat-body {
@@ -434,7 +434,7 @@
 }
 .ci-tally-n {
   flex: none;
-  font: 10.5px/1 var(--mono);
+  font: 11px/1 var(--mono);
   color: var(--text);
 }
 .ci-tally.on .ci-tally-n {
@@ -444,7 +444,7 @@
   flex: 0 0 58px;
   text-align: right;
   color: var(--faint);
-  font: 9px/1 var(--mono);
+  font: 10px/1 var(--mono);
 }
 
 .ci-projects-table {
@@ -498,7 +498,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--faint);
-  font: 9px/1 var(--mono);
+  font: 10px/1 var(--mono);
 }
 .ci-project-num {
   color: var(--dim);
@@ -530,7 +530,7 @@
   border-radius: 6px;
   background: var(--sunken);
   color: var(--text);
-  font: 10.5px/1 var(--sans);
+  font: 11px/1 var(--sans);
   padding: 0 7px;
 }
 .ci-sessions {

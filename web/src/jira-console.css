@@ -353,7 +353,7 @@
 }
 
 :where(html[data-console-tight="true"]) .jc-title {
-  font-size: 17px;
+  font-size: 15px;
 }
 
 /* #407：行尾的「下载附件」与它下面的一行结果小结。没有结果时整块不占位 */

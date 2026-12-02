@@ -7,7 +7,7 @@
  *
  * 两类规则：
  *  - **结构规则**（零容忍）：色值只能写在两个 token 文件；玻璃必须配 backdrop-filter；
- *    `#app` 外不许裸自写缓动曲线。这些没有基线，违规即失败。
+ *    不许自写缓动曲线；`content:` 里不许 emoji。这些没有基线，违规即失败。
  *  - **刻度规则**（棘轮）：圆角 / 字号 / 阴影 / 时长必须是刻度上的值。存量登记在
  *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
  *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
@@ -55,9 +55,7 @@ const FILES = walk(SRC).sort();
  * 这样报违规时给的行号与源文件对得上。
  */
 function stripComments(text) {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
-    .replace(/(^|[^:])\/\/[^\n]*/g, (m, p1) => p1 + " ".repeat(m.length - p1.length));
+  return text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
 }
 
 /** 位置 → 行号（一次建好行首偏移表，逐条二分）。 */
@@ -197,14 +195,28 @@ for (const abs of FILES) {
       if (bad.length) add("radius", rel, at, `圆角不在刻度上：${d.value}`);
     }
 
-    // ---- 刻度规则 2：字号（半像素 + 不在六档）
-    if (!isCustomProp && d.prop === "font-size" && !isTokenRef(d.value)) {
-      // 只查 px：em / rem 是相对单位，本来就跟着基准走，不是「随手定的一个数」。
-      const m = /^(\d+(?:\.\d+)?)px$/.exec(d.value);
-      if (m) {
-        const n = Number(m[1]);
-        if (Math.abs(n - Math.round(n)) > 0.001) add("font-half", rel, at, `半像素字号：${d.value}`);
-        else if (!FONT_STEPS.includes(n) && n < 40) add("font-size", rel, at, `字号不在七档上：${d.value}`);
+    // ---- 刻度规则 2：字号（font-size 与 font 简写都查）
+    // 只查 px：em / rem 是相对单位，本来就跟着基准走，不是「随手定的一个数」。
+    // 两类合法例外要在行尾写明理由：
+    //   `/* 图标字号 */`     —— 拿字符当图形（头像首字母、‹ › 箭头），字号就是图形尺寸；
+    //   `/* 展示型大字号 */` —— 大数字 / 插画里的字号，不是正文文字。
+    if (!isCustomProp && /^(font-size|font)$/.test(d.prop) && !isTokenRef(d.value)) {
+      const sizes = [];
+      const direct = /^(\d+(?:\.\d+)?)px$/.exec(d.value.trim());
+      if (direct) sizes.push(direct[1]);
+      // `font: [style] [weight] <size>[/<line-height>] family` —— 只认 <size> 那一段，
+      // 漏掉它等于给「简写」留一条永远查不到的绕行路（历史上真发生过：#PR857 一轮清理后
+      // `.cx-md pre` 的 `font: 9.5px` 原地不动）。
+      else if (d.prop === "font") {
+        const m = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s*\/|\s)/.exec(d.value);
+        if (m) sizes.push(m[1]);
+      }
+      const line = raw.split("\n")[at - 1] ?? "";
+      const exempt = /\/\*\s*(图标字号|展示型大字号)/.test(line);
+      for (const s of sizes) {
+        const n = Number(s);
+        if (Math.abs(n - Math.round(n)) > 0.001) add("font-half", rel, at, `半像素字号：${n}px`);
+        else if (!FONT_STEPS.includes(n) && !exempt) add("font-size", rel, at, `字号不在七档上：${n}px`);
       }
     }
 
@@ -225,7 +237,7 @@ for (const abs of FILES) {
     // animation 不查：循环动画有它自己的节奏（加载指示器 1.2s、呼吸 1.6s），不该塞进两档。
     if (!isCustomProp && /^transition(-duration|-delay)?$/.test(d.prop) && !/var\(--dur/.test(d.value)) {
       const bare = (d.value.match(/(?<![\w.-])(?<!\b0)(\d+(?:\.\d+)?)m?s\b/g) ?? []).filter(
-        (x) => !/^0m?s$/.test(x) && !/^1m?s$/.test(x), // 0s = 无延迟；1ms = prefers-reduced-motion 下的「立刻」
+        (x) => !/^0m?s$/.test(x) && !/^1ms$/.test(x), // 0s = 无延迟；1ms = prefers-reduced-motion 下的「立刻」
       );
       if (bare.length) add("duration", rel, at, `裸时长 ${bare.join(" / ")}（用 var(--dur-1/2)）`);
     }

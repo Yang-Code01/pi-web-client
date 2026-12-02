@@ -142,7 +142,7 @@
 .sd-tab.on {
   background: #fff;
   color: #1f2430;
-  box-shadow: var(--mac-shadow-control);
+  box-shadow: inset 0 -2px 0 #4b7ea8;
 }
 .sd-pane {
   flex: 1 1 auto;
@@ -180,7 +180,7 @@
 .sd-viewtab.on {
   background: #fff;
   color: #1f2430;
-  box-shadow: var(--mac-shadow-control);
+  box-shadow: inset 0 -2px 0 #4b7ea8;
 }
 .sd-panes {
   --sd-split: 50%;
@@ -1227,7 +1227,6 @@
   left: 0;
   top: 1px;
   bottom: 1px;
-  border-radius: 0px;
   opacity: 0.5;
   pointer-events: none;
 }

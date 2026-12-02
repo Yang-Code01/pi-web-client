@@ -438,7 +438,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   opacity: 1;
 }
 .console-peek__label {
-  font: 11.5px/1 var(--sans);
+  font: 12px/1 var(--sans);
   color: var(--dim);
 }
 .console-peek__value {

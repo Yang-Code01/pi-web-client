@@ -489,7 +489,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow-x: auto;
-  font: 11.5px/1.55 var(--mono);
+  font: 12px/1.55 var(--mono);
 }
 
 .ghp-doc pre code {

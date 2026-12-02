@@ -1908,7 +1908,7 @@ body.embedded .brand .nm {
 .me-avrow .me-big {
   width: 76px;
   height: 76px;
-  font-size: 17px;
+  font-size: 24px; /* 图标字号 */
 }
 .me-avacts {
   flex: 1;
@@ -2586,7 +2586,7 @@ body.embedded .brand .nm {
 }
 .modal.preview table.csv-grid {
   border-collapse: collapse;
-  font: 11.5px/1.5 var(--mono);
+  font: 12px/1.5 var(--mono);
   color: var(--text);
   min-width: 100%;
 }
@@ -3086,7 +3086,7 @@ body.embedded .brand .nm {
   background: transparent;
   cursor: default;
   font:
-    26px/36px "Apple Color Emoji",
+    17px/36px "Apple Color Emoji",
     "Segoe UI Emoji",
     "Noto Color Emoji",
     sans-serif;
@@ -3172,7 +3172,7 @@ body.embedded .brand .nm {
 }
 .ep-add {
   color: var(--faint);
-  font-size: 17px;
+  font-size: 26px; /* 图标字号 */
   font-weight: 300;
   outline: 1px dashed var(--ep-sep);
   outline-offset: -1px;
@@ -3313,7 +3313,7 @@ body.embedded .brand .nm {
   height: 30px;
   padding: 0;
   font:
-    18px/1 "Segoe UI Emoji",
+    17px/1 "Segoe UI Emoji",
     "Apple Color Emoji",
     "Noto Color Emoji",
     sans-serif;
@@ -3514,7 +3514,7 @@ body.embedded .brand .nm {
   translate: 0 -50%;
   width: 44px;
   height: 64px;
-  font-size: 17px;
+  font-size: 28px; /* 图标字号 */
 }
 .iv-prev {
   left: 12px;

@@ -1467,7 +1467,7 @@
 }
 
 :where(html[data-console-tight="true"]) .sys-wk-hero__digits {
-  font-size: 40px;
+  font-size: 40px; /* 展示型大字号：工作区统计里的大数字 */
 }
 
 :where(html[data-console-tight="true"]) .sys-wk-event {
