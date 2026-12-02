@@ -9,14 +9,20 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-peer-game-"));
 process.env.PI_PEER_STATE = tmp;
 
 const { GameService } = await import("../src/game/service.ts");
+import type { Messages } from "../src/messages.ts";
+
+/** 断言用的错误形状：`GameError` 带 status，409 还会把最新快照带回来。 */
+function errorOf(err: unknown): { status?: number; snapshot?: { rev?: number } } {
+  return typeof err === "object" && err !== null ? (err as { status?: number; snapshot?: { rev?: number } }) : {};
+}
 
 function makeService(clock = { now: 5_000_000 }) {
-  const sent: any[] = [];
+  const sent: unknown[][] = [];
   const service = new GameService({
     nodeId: "n-host",
     nickname: () => "房主",
     discovery: { byId: () => null },
-    messages: { send: (...args: any[]) => sent.push(args) } as any,
+    messages: { send: (...args: unknown[]) => sent.push(args) } as unknown as Messages,
     log: () => {},
   });
   return { service, sent, clock };
@@ -53,7 +59,7 @@ test("房主自己坐上桌，两个客人经 LAN 口进来，三家准备后开
 
   service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-b", nickname: "乙" });
   state = service.lanJoin({ tableId: current.tableId, token: current.token, nodeId: "n-c", nickname: "丙" });
-  assert.equal(state.seats.filter((s: any) => s.nodeId).length, 3);
+  assert.equal(state.seats.filter((s: { nodeId?: string }) => s.nodeId).length, 3);
 
   const seatNode = (seat: number) => state.seats[seat].nodeId;
   for (const seat of [0, 1, 2]) {
@@ -68,7 +74,7 @@ test("房主自己坐上桌，两个客人经 LAN 口进来，三家准备后开
   }
   assert.equal(state.phase, "bidding");
   assert.equal(
-    state.seats.every((s: any) => typeof s.cardCount === "number"),
+    state.seats.every((s: { cardCount?: unknown }) => typeof s.cardCount === "number"),
     true,
   );
   service.stop();
@@ -79,11 +85,11 @@ test("桌令牌不对回 403，桌号不对回 404", () => {
   const current = service.open();
   assert.throws(
     () => service.lanJoin({ tableId: current.tableId, token: "0000000000000000", nodeId: "n-b" }),
-    (err: any) => err.status === 403,
+    (err: unknown) => errorOf(err).status === 403,
   );
   assert.throws(
     () => service.lanJoin({ tableId: "9999", token: current.token, nodeId: "n-b" }),
-    (err: any) => err.status === 404,
+    (err: unknown) => errorOf(err).status === 404,
   );
   service.stop();
 });
@@ -105,7 +111,7 @@ test("没有牌局时取状态回 404", async () => {
   const { service } = makeService();
   await assert.rejects(
     () => service.state(),
-    (err: any) => err.status === 404,
+    (err: unknown) => errorOf(err).status === 404,
   );
   service.stop();
 });
@@ -114,8 +120,8 @@ test("做客时房主回 409，最新快照要一起带回来（不然页面没�
   const service = new GameService({
     nodeId: "n-guest",
     nickname: () => "客人",
-    discovery: { byId: () => ({ addr: "127.0.0.1", port: 9 }) } as any,
-    messages: { send: () => {} } as any,
+    discovery: { byId: () => ({ addr: "127.0.0.1", port: 9 }) },
+    messages: { send: () => undefined } as unknown as Messages,
     log: () => {},
   });
   const snapshot = { tableId: "1234", rev: 9, phase: "room" };
@@ -128,7 +134,7 @@ test("做客时房主回 409，最新快照要一起带回来（不然页面没�
   try {
     await assert.rejects(
       () => service.join({ tableId: "1234", token: "0123456789abcdef", host: "n-host" }),
-      (err: any) => err.status === 409 && err.snapshot?.rev === 9,
+      (err: unknown) => errorOf(err).status === 409 && errorOf(err).snapshot?.rev === 9,
     );
   } finally {
     globalThis.fetch = orig;

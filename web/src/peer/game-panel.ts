@@ -1,5 +1,5 @@
 import { tr } from "../i18n/index.ts";
-import { canPlay, comboText, parseCombo } from "../../../peer/src/game/rules.ts";
+import { canPlay, comboText, type Combo } from "../../../peer/src/game/rules.ts";
 
 /**
  * 游戏中心里「斗地主」这一页（D488）。
@@ -52,7 +52,7 @@ export interface TableSnapshot {
   lastPlay: {
     seat: 0 | 1 | 2;
     cards: number[];
-    combo: { kind: string; rank: number; size: number; chain: number };
+    combo: Combo;
   } | null;
   passCount: number;
   result: {
@@ -113,7 +113,7 @@ function faceOf(card: number): { label: string; suit: string; red: boolean; joke
   const rank = 3 + Math.floor(card / 4);
   const labels = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"];
   const suit = card % 4;
-  return { label: labels[rank - 3] ?? String(rank), suit: SUITS[suit]!, red: suit === 1 || suit === 3, joker: false };
+  return { label: labels[rank - 3] ?? String(rank), suit: SUITS[suit], red: suit === 1 || suit === 3, joker: false };
 }
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
@@ -123,6 +123,48 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: strin
   return el;
 }
 
+/** 桥回的 JSON 在边界收成 unknown：形状由各端点决定，用的地方各查各的。 */
+interface ApiReply {
+  status: number;
+  data: unknown;
+}
+
+interface ScoresView {
+  total: number;
+  recent: { delta: number; at: number; multiplier?: number; landlord?: boolean }[];
+}
+
+/** 桥回的 JSON 值：结构不定（各端点自己约定），取值时按 JSON 的几种形状收窄。 */
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+function pick(data: unknown, key: string): JsonValue | undefined {
+  return data && typeof data === "object" ? (data as Record<string, JsonValue>)[key] : undefined;
+}
+
+/** 服务端快照（含 409 一起带回来的那份）：形状由 `TableSnapshot` 描述，端点保证。 */
+function snapOf(data: unknown): TableSnapshot | null {
+  const state = pick(data, "state");
+  if (!state || typeof state !== "object" || Array.isArray(state)) return null;
+  // SAFETY: 快照是本仓库 peer 的 /game/* 端点自己序列化的，形状就是 TableSnapshot；
+  // 这里只确认「是个对象」，逐字段校验等于把服务端的规则抄一遍。
+  return state as unknown as TableSnapshot;
+}
+
+function textOf(data: unknown, key: string): string {
+  const value = pick(data, key);
+  return typeof value === "string" ? value : "";
+}
+
+/** 成绩视图（总分 + 最近几局）：缺字段就当空，页面别因为一个字段挂了。 */
+function scoresOf(data: unknown): ScoresView {
+  const total = Number(pick(data, "total"));
+  const recent = pick(data, "recent");
+  return {
+    total: Number.isFinite(total) ? total : 0,
+    recent: Array.isArray(recent) ? (recent as ScoresView["recent"]) : [],
+  };
+}
+
 export class GamePanel {
   private readonly host: GamePanelHost;
   private root: HTMLElement | null = null;
@@ -130,10 +172,7 @@ export class GamePanel {
   private snap: TableSnapshot | null = null;
   /** 面板自己的根：paintMain 反复 replaceChildren 也不会把它抖掉。 */
   private readonly el: HTMLElement = h("div", "ddz-root");
-  private scores: {
-    total: number;
-    recent: { delta: number; at: number; multiplier?: number; landlord?: boolean }[];
-  } | null = null;
+  private scores: ScoresView | null = null;
   private picked = new Set<number>();
   private invited = new Set<string>();
   private note = "";
@@ -158,8 +197,8 @@ export class GamePanel {
     this.active = on;
     if (on) {
       void this.refresh();
-      if (this.pollTimer === null) this.pollTimer = window.setInterval(() => void this.refresh(), POLL_MS);
-      if (this.tickTimer === null) this.tickTimer = window.setInterval(() => this.paintClock(), 250);
+      this.pollTimer ??= window.setInterval(() => void this.refresh(), POLL_MS);
+      this.tickTimer ??= window.setInterval(() => this.paintClock(), 250);
     } else {
       if (this.pollTimer !== null) window.clearInterval(this.pollTimer);
       if (this.tickTimer !== null) window.clearInterval(this.tickTimer);
@@ -171,8 +210,9 @@ export class GamePanel {
   /** 从 `/game/state` 同步一次；404/410 = 现在没坐桌，回大厅。 */
   async refresh(): Promise<void> {
     const res = await this.api("/api/peer/game/state");
-    if (res.status === 200 && res.data?.state) {
-      const next = res.data.state as TableSnapshot;
+    const synced = snapOf(res.data);
+    if (res.status === 200 && synced) {
+      const next = synced;
       this.offset = next.now - Date.now();
       const changed = next.rev !== this.snap?.rev || this.view !== "table";
       this.snap = next;
@@ -191,12 +231,14 @@ export class GamePanel {
       }
       return;
     }
-    if (res.status !== 0) this.note = res.data?.error ?? tr("牌桌请求失败（{p1}）", { p1: String(res.status) });
+    if (res.status !== 0) {
+      this.note = textOf(res.data, "error") || tr("牌桌请求失败（{p1}）", { p1: String(res.status) });
+    }
   }
 
   private async loadScores(): Promise<void> {
     const res = await this.api("/api/peer/game/scores");
-    if (res.status === 200) this.scores = res.data;
+    if (res.status === 200) this.scores = scoresOf(res.data);
     this.render();
   }
 
@@ -206,7 +248,7 @@ export class GamePanel {
     const res = await this.api("/api/peer/game/open", {});
     this.busy = false;
     if (res.status !== 200) {
-      this.host.toast(res.data?.error ?? tr("开桌失败"));
+      this.host.toast(textOf(res.data, "error") || tr("开桌失败"));
       return;
     }
     await this.refresh();
@@ -216,7 +258,7 @@ export class GamePanel {
     const sure = window.confirm(tr("关掉牌桌？局中关桌这一局就作废了"));
     if (!sure) return;
     const res = await this.api("/api/peer/game/close", {});
-    if (res.status !== 200) this.host.toast(res.data?.error ?? tr("关桌失败"));
+    if (res.status !== 200) this.host.toast(textOf(res.data, "error") || tr("关桌失败"));
     this.snap = null;
     this.view = "hall";
     await this.refresh();
@@ -225,7 +267,7 @@ export class GamePanel {
 
   async leaveTable(): Promise<void> {
     const res = await this.api("/api/peer/game/leave", {});
-    if (res.status !== 200) this.host.toast(res.data?.error ?? tr("离开失败"));
+    if (res.status !== 200) this.host.toast(textOf(res.data, "error") || tr("离开失败"));
     this.snap = null;
     this.view = "hall";
     await this.refresh();
@@ -242,11 +284,12 @@ export class GamePanel {
       return;
     }
     const res = await this.api("/api/peer/game/join", invite);
-    if (res.status !== 200) {
-      this.host.toast(res.data?.error ?? tr("这张桌进不去"));
+    const joined = snapOf(res.data);
+    if (res.status !== 200 || !joined) {
+      this.host.toast(textOf(res.data, "error") || tr("这张桌进不去"));
       return;
     }
-    this.snap = res.data.state;
+    this.snap = joined;
     this.view = "table";
     // 从聊天里的邀请卡点进来时页面还在「消息」上：切过去再画。
     this.host.openGame();
@@ -261,42 +304,58 @@ export class GamePanel {
       return;
     }
     const before = this.snap;
-    if (optimistic) {
-      const copy = structuredClone(before);
-      optimistic(copy);
-      copy.rev = before.rev + 1;
-      this.snap = copy;
-      this.renderedRev = -1;
-      this.render();
-    }
+    if (optimistic) this.applyOptimistic(before, optimistic);
     this.busy = true;
-    // 409「状态落后」：服务端把最新快照一起回来了，拿它重放 —— 三个人几乎同时点准备时，
-    // 后点的那个必被前一个人的操作挤掉；一次不够，别人还可能再动一次。
-    let res: { status: number; data: any } = { status: 0, data: {} };
+    const res = await this.sendAct(act, before);
+    this.busy = false;
+    this.settleAct(res, before);
+  }
+
+  /** 自己这一手先在本地抹掉（乐观回显），服务端回来的快照会覆盖它。 */
+  private applyOptimistic(before: TableSnapshot, optimistic: (snap: TableSnapshot) => void): void {
+    const copy = structuredClone(before);
+    optimistic(copy);
+    copy.rev = before.rev + 1;
+    this.snap = copy;
+    this.renderedRev = -1;
+    this.render();
+  }
+
+  /**
+   * 发这一手。409「状态落后」时服务端把最新快照一起回来了，拿它重放 —— 三个人几乎同时点准备时，
+   * 后点的那个必被前一个人的操作挤掉；一次不够，别人还可能再动一次。
+   */
+  private async sendAct(act: Record<string, unknown>, before: TableSnapshot): Promise<ApiReply> {
+    let res: ApiReply = { status: 0, data: {} };
     const round = before.roundId;
     for (let attempt = 0; attempt < 4; attempt++) {
       res = await this.api("/api/peer/game/act", {
         act,
-        rev: attempt === 0 ? before.rev : (res.data.state?.rev ?? before.rev),
+        rev: attempt === 0 ? before.rev : (snapOf(res.data)?.rev ?? before.rev),
         roundId: round,
       });
-      if (res.status !== 409 || !res.data?.state) break;
-      this.snap = res.data.state;
-      if (res.data.state.roundId !== round) break; // 换局了就不重放
+      const latest = snapOf(res.data);
+      if (res.status !== 409 || !latest) break;
+      this.snap = latest;
+      if (latest.roundId !== round) break; // 换局了就不重放
       if (attempt < 3) await sleep(40 * (attempt + 1));
     }
-    this.busy = false;
-    if (res.status === 200 && res.data?.state) {
-      this.offset = res.data.state.now - Date.now();
-      this.snap = res.data.state;
+    return res;
+  }
+
+  /** 收尾：200 就吃服务端那份；否则回滚乐观改动并提示（409 可能是落后，也可能是这局结束了）。 */
+  private settleAct(res: ApiReply, before: TableSnapshot): void {
+    const accepted = snapOf(res.data);
+    if (res.status === 200 && accepted) {
+      this.offset = accepted.now - Date.now();
+      this.snap = accepted;
       this.picked.clear();
       this.render();
       return;
     }
-    // 409 可能是「状态落后」（带最新快照）或「这一局结束了」；都按服务端那份回滚乐观改动。
-    this.snap = res.data?.state ?? before;
+    this.snap = snapOf(res.data) ?? before;
     this.renderedRev = -1;
-    this.host.toast(res.data?.error ?? tr("这一手没生效"));
+    this.host.toast(textOf(res.data, "error") || tr("这一手没生效"));
     this.render();
   }
 
@@ -304,21 +363,21 @@ export class GamePanel {
     if (!this.invited.size) return;
     const res = await this.api("/api/peer/game/invite", { to: [...this.invited] });
     if (res.status !== 200) {
-      this.host.toast(res.data?.error ?? tr("邀请没发出去"));
+      this.host.toast(textOf(res.data, "error") || tr("邀请没发出去"));
       return;
     }
     this.invited.clear();
     this.host.toast(tr("邀请卡已经发出去了"));
   }
 
-  private async api(path: string, body?: unknown): Promise<{ status: number; data: any }> {
+  private async api(path: string, body?: unknown): Promise<ApiReply> {
     try {
       const res = await fetch(path, {
         method: body === undefined ? "GET" : "POST",
         headers: { "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      const data = await res.json().catch(() => ({}));
+      const data: unknown = await res.json().catch(() => ({}));
       return { status: res.status, data };
     } catch {
       return { status: 0, data: { error: tr("连不上本机的内网通") } };
@@ -336,7 +395,7 @@ export class GamePanel {
     );
     const meta = h("div", "ddz-invite-m", tr("桌号 {p1}", { p1: invite.tableId }));
     card.append(meta);
-    const join = h("button", "btn pri", tr("加入牌桌")) as HTMLButtonElement;
+    const join = h("button", "btn pri", tr("加入牌桌"));
     join.type = "button";
     join.addEventListener("click", () => void this.join(invite));
     card.append(join);
@@ -404,7 +463,7 @@ export class GamePanel {
     card.append(art);
     card.append(h("div", "ddz-game-name", tr("斗地主")));
     card.append(h("div", "ddz-game-desc", tr("三人一桌，叫地主、抢地主，春天翻倍")));
-    const go = h("button", "btn pri", tr("开一张桌")) as HTMLButtonElement;
+    const go = h("button", "btn pri", tr("开一张桌"));
     go.type = "button";
     go.disabled = this.busy;
     go.addEventListener("click", () => void this.openTable());
@@ -453,8 +512,21 @@ export class GamePanel {
 
   private renderTable(snap: TableSnapshot): HTMLElement {
     const wrap = h("div", "ddz-table");
-    const me = snap.seat;
+    wrap.append(this.renderBar(snap));
+    const seats = h("div", "ddz-seats");
+    for (const s of snap.seats) seats.append(this.renderSeat(s, snap));
+    wrap.append(seats);
+    wrap.append(this.renderMid(snap));
+    if (snap.phase === "ended" && snap.result) wrap.append(this.renderResult(snap));
+    wrap.append(this.renderControls(snap, snap.seat));
+    wrap.append(this.renderHand(snap));
+    wrap.append(this.renderChatter(snap));
+    window.setTimeout(() => this.paintClock(), 0);
+    return wrap;
+  }
 
+  /** 顶栏：桌号、倍数，以及「关桌 / 离开」。 */
+  private renderBar(snap: TableSnapshot): HTMLElement {
     const bar = h("div", "ddz-bar");
     const left = h("div", "ddz-bar-l");
     left.append(h("strong", "", tr("斗地主")), h("span", "ddz-tid", tr("桌号 {p1}", { p1: snap.tableId })));
@@ -466,14 +538,11 @@ export class GamePanel {
     }
     actions.append(this.btn(tr("离开"), "btn", () => void this.leaveTable()));
     bar.append(actions);
-    wrap.append(bar);
+    return bar;
+  }
 
-    wrapper: {
-      const seats = h("div", "ddz-seats");
-      for (const s of snap.seats) seats.append(this.renderSeat(s, snap));
-      wrap.append(seats);
-    }
-
+  /** 中间：底牌 + 上家出的牌 + 倒计时。 */
+  private renderMid(snap: TableSnapshot): HTMLElement {
     const mid = h("div", "ddz-mid");
     if (snap.bottom) {
       const bottom = h("div", "ddz-bottom");
@@ -492,14 +561,11 @@ export class GamePanel {
     }
     const clock = h("div", "ddz-turn");
     mid.append(clock);
-    wrap.append(mid);
+    return mid;
+  }
 
-    if (snap.phase === "ended" && snap.result) {
-      wrap.append(this.renderResult(snap));
-    }
-
-    wrap.append(this.renderControls(snap, me));
-
+  /** 自己那一手牌：点一下选中 / 取消（选中的浮起来）。 */
+  private renderHand(snap: TableSnapshot): HTMLElement {
     const hand = h("div", "ddz-hand");
     for (const card of snap.hand) {
       const el = this.cardEl(card, true);
@@ -511,11 +577,7 @@ export class GamePanel {
       });
       hand.append(el);
     }
-    wrap.append(hand);
-
-    wrap.append(this.renderChatter(snap));
-    window.setTimeout(() => this.paintClock(), 0);
-    return wrap;
+    return hand;
   }
 
   private renderSeat(s: SeatView, snap: TableSnapshot): HTMLElement {
@@ -564,7 +626,15 @@ export class GamePanel {
       return bar;
     }
     const mine = snap.seats[me];
-    if (snap.phase === "room" || snap.phase === "ended") {
+    if (snap.phase === "room" || snap.phase === "ended") return this.roomControls(mine);
+    if (snap.phase === "bidding") return this.bidControls(snap, me);
+    return this.playControls(snap, me);
+  }
+
+  /** 房间 / 结算：准备、邀请（房主才有）。 */
+  private roomControls(mine: SeatView | undefined): HTMLElement {
+    const bar = h("div", "ddz-controls");
+    {
       const ready = this.btn(
         mine?.ready ? tr("取消准备") : tr("准备"),
         mine?.ready ? "btn" : "btn pri",
@@ -578,7 +648,12 @@ export class GamePanel {
       }
       return bar;
     }
-    if (snap.phase === "bidding") {
+  }
+
+  /** 叫 / 抢阶段：轮到自己才给按钮。 */
+  private bidControls(snap: TableSnapshot, me: 0 | 1 | 2): HTMLElement {
+    const bar = h("div", "ddz-controls");
+    {
       if (snap.turn !== me) {
         bar.append(h("div", "ddz-muted", tr("等别人叫牌…")));
         return bar;
@@ -600,13 +675,17 @@ export class GamePanel {
       );
       return bar;
     }
-    // 出牌阶段
+  }
+
+  /** 出牌阶段：出牌 / 不出 / 表情与快捷语。 */
+  private playControls(snap: TableSnapshot, me: 0 | 1 | 2): HTMLElement {
+    const bar = h("div", "ddz-controls");
     if (snap.turn !== me) {
       bar.append(h("div", "ddz-muted", tr("等别人出牌…")));
       return bar;
     }
     const picked = [...this.picked];
-    const prev = snap.lastPlay && snap.lastPlay.seat !== me ? (snap.lastPlay.combo as any) : null;
+    const prev = snap.lastPlay && snap.lastPlay.seat !== me ? snap.lastPlay.combo : null;
     const combo = picked.length ? canPlay(picked, prev) : null;
     if (picked.length) {
       bar.append(h("span", "ddz-picked", combo ? comboText(combo) : tr("这不是一手合法的牌")));
@@ -615,7 +694,6 @@ export class GamePanel {
       const cards = [...this.picked];
       void this.act({ kind: "play", cards }, (copy) => {
         copy.hand = copy.hand.filter((c) => !cards.includes(c));
-        copy.lastPlay = copy.lastPlay;
       });
       this.picked.clear();
     });
@@ -633,7 +711,7 @@ export class GamePanel {
       b.title = tr(em.label);
       wrap.append(b);
     }
-    const quick = h("select", "ddz-quick") as HTMLSelectElement;
+    const quick = h<"select">("select", "ddz-quick");
     quick.append(new Option(tr("快捷语…"), ""));
     for (const q of QUICKS) quick.append(new Option(tr(q.text), q.id));
     quick.addEventListener("change", () => {
@@ -662,7 +740,7 @@ export class GamePanel {
     const pop = h("div", "ddz-invite-pop");
     for (const p of people) {
       const row = h("label", "ddz-invite-row");
-      const box = h("input") as HTMLInputElement;
+      const box = h("input");
       box.type = "checkbox";
       box.checked = this.invited.has(p.nodeId);
       box.addEventListener("change", () => {
@@ -680,7 +758,7 @@ export class GamePanel {
       pop.append(h("div", "ddz-invite-h", tr("群聊")));
       for (const g of chats) {
         const row = h("label", "ddz-invite-row");
-        const box = h("input") as HTMLInputElement;
+        const box = h("input");
         box.type = "checkbox";
         box.checked = this.invited.has(g.id);
         box.addEventListener("change", () => {
@@ -711,16 +789,7 @@ export class GamePanel {
       const fresh = !this.eventsSeen.has(key);
       this.eventsSeen.add(key);
       if (ev.type === "emote" || ev.type === "quick") {
-        const line = h("div", "ddz-chat");
-        if (ev.type === "emote") {
-          const em = EMOTES.find((x) => x.id === ev.id);
-          const seat = snap.seats[ev.from ?? 0];
-          line.textContent = `${seat?.nickname ?? ""} ${em?.face ?? "🙂"}`;
-        } else {
-          const q = QUICKS.find((x) => x.id === ev.id);
-          const seat = snap.seats[ev.from ?? 0];
-          line.textContent = tr("{p1}：{p2}", { p1: seat?.nickname ?? "", p2: q ? tr(q.text) : "" });
-        }
+        const line = h("div", "ddz-chat", this.chatterText(ev, snap));
         if (fresh) line.classList.add("fresh");
         seen.push(ev);
         box.append(line);
@@ -728,6 +797,17 @@ export class GamePanel {
     }
     if (!seen.length) box.append(h("div", "ddz-muted", tr("牌桌上的表情和快捷语只出现在这里，不进聊天记录")));
     return box;
+  }
+
+  /** 一条表情 / 快捷语：`昵称 + 表情` 或 `昵称：那句话`。 */
+  private chatterText(ev: TableEvent, snap: TableSnapshot): string {
+    const seat = snap.seats[ev.from ?? 0];
+    if (ev.type === "emote") {
+      const em = EMOTES.find((x) => x.id === ev.id);
+      return `${seat?.nickname ?? ""} ${em?.face ?? "🙂"}`;
+    }
+    const q = QUICKS.find((x) => x.id === ev.id);
+    return tr("{p1}：{p2}", { p1: seat?.nickname ?? "", p2: q ? tr(q.text) : "" });
   }
 
   private cardEl(card: number, clickable: boolean): HTMLElement {
@@ -739,7 +819,7 @@ export class GamePanel {
   }
 
   private btn(text: string, cls: string, run: () => void): HTMLButtonElement {
-    const b = h("button", cls, text) as HTMLButtonElement;
+    const b = h("button", cls, text);
     b.type = "button";
     b.addEventListener("click", run);
     return b;

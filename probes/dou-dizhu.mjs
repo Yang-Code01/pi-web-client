@@ -22,8 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { REPO } from "../tools/paths.mjs";
 import { loadPlaywright } from "../tools/playwright.mjs";
-import { makeDeck, rankOf, sortCards } from "../peer/src/game/cards.ts";
-import { canPlay, parseCombo } from "../peer/src/game/rules.ts";
+import { parseCombo } from "../peer/src/game/rules.ts";
 import { suggestMove } from "../peer/src/game/ai.ts";
 
 const OUT = path.join(REPO, ".scratch/dou-dizhu");

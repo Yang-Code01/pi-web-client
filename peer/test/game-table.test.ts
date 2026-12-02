@@ -1,5 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+
+/** 断言用的错误形状：`TableError` 带 status，409 还会把最新快照带回来。 */
+function errorOf(err: unknown): { status?: number; snapshot?: { rev?: number } } {
+  return typeof err === "object" && err !== null ? (err as { status?: number; snapshot?: { rev?: number } }) : {};
+}
 import { Table, TURN_MS, type TableSnapshot } from "../src/game/table.ts";
 import { rankOf } from "../src/game/cards.ts";
 
@@ -82,7 +87,7 @@ test("rev 落后回 409 并带最新状态；同一 act 重发不重复执行", 
   snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: stale, roundId: snap.roundId }, clock.now);
   assert.throws(
     () => table.apply(B.node, { kind: "rob", yes: true }, { rev: stale, roundId: snap.roundId }, clock.now),
-    (err: any) => err.status === 409 && err.snapshot?.rev === snap.rev,
+    (err: unknown) => errorOf(err).status === 409 && errorOf(err).snapshot?.rev === snap.rev,
   );
 
   // 同一个请求再发一遍：回当前状态，不再抢第二次。
@@ -124,7 +129,7 @@ test("超时自动出牌：领出时出最小单张，压牌时第一两次保�
   let snap = readyAll(table, clock.now);
   snap = table.apply(ME.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
   snap = table.apply(B.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
-  snap = table.apply(C.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  table.apply(C.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
 
   // 地主（0 号位）超时：自动化最小单张。
   const handBefore = table.handOf(0);

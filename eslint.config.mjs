@@ -20,7 +20,7 @@ const SRC = ["web/src/**/*.ts", "bridge/src/**/*.ts", "bridge/ext/**/*.ts", "pee
 // web 可以拿来用的 bridge / peer 文件：只放「协议 / 纯函数」，前后端必须共用同一份定义。
 // 新增一项要在 PR 里说明为什么不能各写一份。
 const SHARED_BRIDGE = ["./src/frames.ts", "./src/review-verdicts.ts", "./src/review-conv.ts"];
-const SHARED_PEER = ["./src/sandbox.ts"];
+const SHARED_PEER = ["./src/sandbox.ts", "./src/game/rules.ts"];
 
 export default tseslint.config(
   {
