@@ -6,6 +6,7 @@ import { knownAvatar } from "./avatars.ts";
 import { PROTO, VERSION, type PeerConfig } from "./config.ts";
 import { optOutIds } from "./groups.ts";
 import { isRepo } from "./repo.ts";
+import { EDIT_CAPABILITY } from "./edits.ts";
 import { MIXED_CAPABILITY } from "./mixed-message.ts";
 
 /** announce 里的更新组身份（D451）：两个接口共用同一形状，免得分头漂移（评审 #37）。 */
@@ -37,7 +38,13 @@ function normUpdates(raw: unknown): AnnounceUpdates | null {
   return buildUpdates(repo, r?.publisher === true, optOut);
 }
 
-const SUPPORTED_CAPABILITIES = new Set([MIXED_CAPABILITY]);
+/**
+ * 这台机器声明 / 认识的全部能力。**只在这里写一份**：announce 包、hello 应答、入站白名单
+ * 三处都读它，否则加一个能力漏改一处，同一台机器从两条路报出去的能力集就不一样了（评审 #847）。
+ */
+export const PEER_CAPABILITIES = [MIXED_CAPABILITY, EDIT_CAPABILITY];
+
+const SUPPORTED_CAPABILITIES = new Set(PEER_CAPABILITIES);
 
 function normCapabilities(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -198,7 +205,7 @@ export class Discovery extends EventEmitter {
           this.cfg.updates.publisher,
           this.cfg.updates.repo ? [...optOutIds()] : [],
         ) ?? undefined,
-      capabilities: [MIXED_CAPABILITY],
+      capabilities: PEER_CAPABILITIES,
     };
   }
 
