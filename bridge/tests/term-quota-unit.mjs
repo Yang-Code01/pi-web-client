@@ -74,12 +74,35 @@ test("AI commands: seven running at once, none refused", () => {
   assert.equal(terminals.list().filter((t) => t.ai).length, 7);
 });
 
+test("AI commands: the 21st one running at once is refused, and killing one frees the slot", async () => {
+  const { terminals, events } = rig();
+  const ids = [];
+  for (let i = 1; i <= 20; i += 1) {
+    const res = terminals.open({ ...spec(), command: slowCmd, owner: "sess-a" });
+    assert.equal(res.error, undefined, `AI command #${i} was refused: ${res.error ?? ""}`);
+    ids.push(res.id);
+  }
+  const extra = terminals.open({ ...spec(), command: slowCmd, owner: "sess-a" });
+  assert.equal(extra.errCode, "term_ai_limit", `the 21st should be refused, got ${JSON.stringify(extra)}`);
+  assert.match(String(extra.error), /20/, "the refusal names the cap");
+  // 杀掉一条：它退出后名额就回来了（已退出的标签不算跑着的）。
+  assert.equal(terminals.kill(ids[0]), true);
+  await until(() => events.filter((e) => e.exit).length >= 1, 20000);
+  const again = terminals.open({ ...spec(), command: slowCmd, owner: "sess-a" });
+  assert.equal(again.error, undefined, `after killing one: ${again.error ?? ""}`);
+});
+
 test("AI tabs: only the newest 20 finished tabs are kept", async () => {
   const { terminals, events } = rig();
-  for (let i = 0; i < 21; i += 1) {
+  // 先一口气起 20 条（正好是 MAX_AI_RUNNING 的上限），全退掉之后再起第 21 条：
+  // 并发那道阀门与「已退出留多少」是两回事，这里只量后者。
+  for (let i = 0; i < 20; i += 1) {
     const res = terminals.open({ ...spec(), command: shortCmd(`t${i}`), owner: "sess-a" });
     assert.equal(res.error, undefined, `AI command #${i + 1} was refused: ${res.error ?? ""}`);
   }
+  await until(() => events.filter((e) => e.exit).length === 20);
+  const last = terminals.open({ ...spec(), command: shortCmd("t20"), owner: "sess-a" });
+  assert.equal(last.error, undefined, `the 21st (after they all exited): ${last.error ?? ""}`);
   await until(() => events.filter((e) => e.exit).length === 21);
   const left = terminals.list().map((t) => t.id);
   assert.equal(left.length, 20, `finished tabs kept: ${left.length}`);

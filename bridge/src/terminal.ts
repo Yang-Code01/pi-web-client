@@ -25,6 +25,11 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
 import { TermLog } from "./term-log.ts";
+import { aiRunningRefusal, aiTabsToDrop } from "./term-quota.ts";
+import { availableShells, pickShell, shellEnv, type ShellChoice } from "./term-shells.ts";
+
+// 老调用方（`bridge/tests/shells.mjs`、`term-remote.ts`）还从 `terminal.ts` 拿这两个名字。
+export { availableShells, type ShellChoice };
 
 export interface TermHooks {
   onData: (id: string, data: string) => void;
@@ -94,73 +99,10 @@ interface Term {
   };
 }
 
-/**
- * Finished AI tabs kept per owner as history (#848): past this the oldest is forgotten.
- *
- * 跑着的 AI 命令**没有**上限了 —— 用户明确要的（D499：模型不该为并发排队）。代价是模型的死循环
- * 能无限起 pty 子进程、耗尽内存与句柄；这是当初在「取消 6 条」时接受的，不是漏掉的护栏。
- */
-const MAX_AI_KEPT = 20;
 const KEEP_BYTES = 200_000;
-
-export interface ShellChoice {
-  /** Stable key the page sends back in `term.open`. */
-  id: string;
-  label: string;
-  file: string;
-  args: string[];
-}
-
-/**
- * Shells this machine actually has, best first (#23). Windows: PowerShell 7, Windows PowerShell,
- * Git Bash (the shell pi's own `bash` tool uses, docs/windows.md), cmd. Elsewhere: the user's
- * `$SHELL`, then zsh / bash / sh — the old list only knew Windows paths and fell back to cmd.exe.
- */
-export function availableShells(
-  platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env,
-  exists: (f: string) => boolean = fs.existsSync,
-): ShellChoice[] {
-  const out: ShellChoice[] = [];
-  const add = (id: string, label: string, file: string | undefined, args: string[]) => {
-    if (!file || !exists(file) || out.some((s) => s.file === file || s.id === id)) return;
-    out.push({ id, label, file, args });
-  };
-  if (platform === "win32") {
-    const pf = env.ProgramFiles ?? "C:/Program Files";
-    const pf86 = env["ProgramFiles(x86)"] ?? "C:/Program Files (x86)";
-    const sys = path.join(env.SystemRoot ?? "C:/Windows", "System32");
-    add("pwsh", "pwsh", path.join(pf, "PowerShell", "7", "pwsh.exe"), ["-NoLogo"]);
-    add("powershell", "powershell", path.join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"), ["-NoLogo"]);
-    add("git-bash", "Git Bash", path.join(pf, "Git", "bin", "bash.exe"), ["--login", "-i"]);
-    add("git-bash", "Git Bash", path.join(pf86, "Git", "bin", "bash.exe"), ["--login", "-i"]);
-    add("cmd", "cmd", env.ComSpec ?? path.join(sys, "cmd.exe"), []);
-    return out;
-  }
-  const login = env.SHELL;
-  if (login) add(path.basename(login), path.basename(login), login, ["-l"]);
-  add("zsh", "zsh", "/bin/zsh", ["-l"]);
-  add("bash", "bash", "/bin/bash", ["-l"]);
-  add("sh", "sh", "/bin/sh", []);
-  return out;
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
-}
-
-function pickShell(wanted?: string): ShellChoice | null {
-  const all = availableShells();
-  return all.find((s) => s.id === wanted) ?? all[0] ?? null;
-}
-
-/** The environment a shell starts with: the bridge's own, minus pi's private `PI_*` keys. */
-function shellEnv(): Record<string, string> {
-  const env = { ...process.env } as Record<string, string>;
-  for (const key of Object.keys(env)) if (key.startsWith("PI_") || env[key] === undefined) delete env[key];
-  env.TERM = "xterm-256color";
-  env.COLORTERM = "truecolor";
-  return env;
 }
 
 /**
@@ -263,19 +205,19 @@ export class Terminals {
     return [...this.terms].map(([id, term]) => ({ id, cols: 0, rows: 0, ...metaOf(term) }));
   }
 
+  /** 同时在跑的 AI 命令到顶了？到顶就返回该回给调用方的拒绝（规则在 `term-quota.ts`）。 */
+  private aiValve(owner: string) {
+    return aiRunningRefusal(this.terms, owner);
+  }
+
   /**
-   * Finished AI tabs stay readable (#815), but only the newest `MAX_AI_KEPT` of them per owner: past
-   * that the oldest is forgotten and the page is told (`term.gone`). Its process exited long ago, so
-   * this drops a tab, not a running command — no command is ever refused for lack of room.
+   * 已退出的 AI 标签只留最新 `MAX_AI_KEPT` 个：多出来的从最旧的忘掉并通知页面（`term.gone`）。
+   * 它们早就退出了 —— 这里丢的是标签，不是进程。
    */
   private trimAiTabs(owner: string): void {
-    const done = [...this.terms]
-      .filter(([, t]) => t.ai?.owner === owner && t.ai.endedAt != null)
-      .sort((a, b) => (a[1].ai!.endedAt ?? 0) - (b[1].ai!.endedAt ?? 0));
-    while (done.length > MAX_AI_KEPT) {
-      const [oldId] = done.shift()!;
-      this.terms.delete(oldId);
-      this.hooks.onGone?.(oldId);
+    for (const id of aiTabsToDrop(this.terms, owner)) {
+      this.terms.delete(id);
+      this.hooks.onGone?.(id);
     }
   }
 
@@ -318,6 +260,8 @@ export class Terminals {
     opts: TermOpenSpec & { command: string },
   ): OpenedTerm | { error: string; errCode?: string; errParams?: Record<string, string | number> } {
     const owner = String(opts.owner ?? "");
+    const valve = this.aiValve(owner);
+    if (valve) return valve;
     const cols = clamp(opts.cols ?? 120, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
@@ -386,6 +330,31 @@ export class Terminals {
   }
 
   /**
+   * 给 `owner` 一个可用的提权中转：有活着的就复用；带 `grant`（用户刚点过、或工具调用带着授权）
+   * 就经 UAC 起一个；没授权就把「先问用户」原样带回去。
+   */
+  private async ensureBroker(
+    owner: string,
+    grant: boolean | undefined,
+  ): Promise<ElevatedBroker | { error: string; errCode: string; errParams?: Record<string, string | number> }> {
+    const live = this.brokers.get(owner);
+    if (live?.live) return live;
+    if (!grant) return { error: "这个会话还没有管理员授权，先问用户", errCode: "term_admin_needs_grant" };
+    let broker = live;
+    if (!broker) {
+      const fresh = this.makeBroker(() => {
+        if (this.brokers.get(owner) === fresh) this.brokers.delete(owner);
+      });
+      this.brokers.set(owner, fresh);
+      broker = fresh;
+    }
+    const started = await broker.start();
+    if ("error" in started)
+      return { error: started.error, errCode: "term_admin_failed", errParams: { p1: started.error } };
+    return broker;
+  }
+
+  /**
    * An admin AI tab (#816): runs on the session's elevated broker. No live broker and no `grant` →
    * `term_admin_needs_grant` (the tool asks the user first); with `grant` → UAC once, then reuse.
    */
@@ -395,20 +364,10 @@ export class Terminals {
     if (process.platform !== "win32" && !this.customBroker)
       return { error: "本平台暂不支持管理员命令（只有 Windows 有 UAC 中转）", errCode: "term_admin_unsupported" };
     const owner = String(opts.owner ?? "");
-    let broker = this.brokers.get(owner);
-    if (!broker?.live) {
-      if (!opts.grant) return { error: "这个会话还没有管理员授权，先问用户", errCode: "term_admin_needs_grant" };
-      if (!broker) {
-        const fresh = this.makeBroker(() => {
-          if (this.brokers.get(owner) === fresh) this.brokers.delete(owner);
-        });
-        broker = fresh;
-        this.brokers.set(owner, fresh);
-      }
-      const started = await broker.start();
-      if ("error" in started)
-        return { error: started.error, errCode: "term_admin_failed", errParams: { p1: started.error } };
-    }
+    const valve = this.aiValve(owner);
+    if (valve) return valve;
+    const broker = await this.ensureBroker(owner, opts.grant);
+    if ("error" in broker) return broker;
     const cols = clamp(opts.cols ?? 120, 20, 400);
     const rows = clamp(opts.rows ?? 30, 5, 200);
     const cwd = resolveCwd(opts.cwd);
