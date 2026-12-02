@@ -10028,3 +10028,15 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - `occupiedBy` 改成比较真实路径：Windows 临时目录常是 8.3 短名，git 给长名，只比字面会把自己当成「被别处检出」（`hotdeploy-stash-unit` 在这类机器上因此挂在 step 1）。
 - **「要不要暂存」与「暂存干净没有」按同一口径**：stash 去掉 `-u` 之后，两处判断还在数未跟踪文件 —— 工作区里只要有一个（模型文件、临时脚本），`--stash` 就稳定报 `stash-failed`；只有未跟踪文件时 `stash push` 还是空操作、随后找不到 stash。现在两处都只看已跟踪文件（`changedFiles({ untracked: false })`）；不带 `--stash` 时的「有未提交改动」拦截口径不变。`hotdeploy-stash-unit` ③ 断言真走到编译、新增 ③b「只有未跟踪文件」。
 - **web 先编到 `dist.next`，过了门禁才换成 `dist`**：桥直接从磁盘给页面，tsc 与 vite 并行后 tsc 失败时 `dist` 已经被换掉，旧脑会把没过类型检查的包发给刷新的用户。`web/scripts/promote-dist.mjs` 负责换（两次 rename，Windows 上 rename 被占用时退回清空再拷）；根 `scripts/build.mjs` 传 `PI_WEB_DEFER_PROMOTE=1`，**所有**包都过了才换 —— 否则 bridge 编挂、web 已换新也是同一个问题。实测：注入一个 TS 错误后 `web/dist` 的 mtime 不变；`--only bridge,web` 里 bridge 编挂时 `web/dist` 也不变。
+
+## D498 抓手跟着「入场动画演完」摆，不跟固定帧数（用户 2026-12-02 截图：Windows 上每个弹层右下角的抓手都错位，Mac 上好的）
+
+**问题。** `attachWindowGeom` 用 `settle()` 在挂载后逐帧 `place()`，预算是 **18 帧**。帧数不是时间：60Hz 上 18 帧 = 300ms，`.sheet` 的入场动画（`mac-window-in` 460ms 弹簧，`translate: 0 -26px` + `scale: .94`，原点顶部中央）早演完了，看着贴角；170Hz 上 18 帧只有 106ms，动画才演到 23%，之后**再没有任何东西摆它** —— 动画是纯 `transform`，`ResizeObserver` 只认尺寸变化，`animationend` 当时也没人接。于是抓手冻在「窗还小一圈、还偏上」的位置，直到下一次 `window.resize` 或用户拖拽。用户在 170Hz 的 Windows 上量到偏 (16, 27) CSS px；Mac 多为 60/120Hz，所以同一条路径看不出问题。
+
+**决定。**
+
+- `settle()` 跟「面板身上还在演的动画」而不是固定帧数：每帧 `place()` 之后看 `panel.getAnimations().some(a => a.playState === "running")`，还在演就继续下一帧；`SETTLE_MAX_MS = 2000` 兜底（面板自己挂无限循环动画时别把 rAF 拖到天荒地老）。`SETTLE_FRAMES` 删掉。
+- 另挂 `animationend` / `transitionend`（`ev.target === panel`）再 `place()` 一次：动画比预算长、或者被别处改了时长时，这是唯一的重摆时机。`dispose()` 里一并摘掉监听。
+- `place()` 幂等、只写两个 px 字符串，多摆一次不花钱 —— 所以宁可多兜一层，也别指望「预算刚好够」。
+- **守卫 `probes/win-grip-settle.mjs`（`npm run probe:grip`）：给入场动画垫 `animation-delay: 6000ms`。** 延迟期间面板停在 from 态、**尺寸恒定**，旧代码那 18 帧全浪费在静止里；延迟一结束动画真的演完，没人再摆，终态 delta 立刻红（旧代码实测 `−42.61 / −80.44`（字号 100%）与 `−46.2 / −86.94`（125%），修好后全 0）。这条不靠帧率、也不靠「动画时长」：拉长时长在慢机器上会被 18 帧盖住 —— headless 里玻璃面板一帧要 150–190ms（空闲时只有 27ms），800ms 延迟下 18 帧 ≈ 1.8s 反而把整段动画都追上了，于是**假绿**。延迟按最慢 5fps 算：18 × 200ms × 1.6 ≈ 6s。
+- 同一探针里还断言「默认 460ms 无延迟不坏」「抓手还是 18px」「页面无报错」，这样修法要是把正常路径弄坏也会红。
