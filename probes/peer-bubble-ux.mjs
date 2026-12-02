@@ -77,6 +77,7 @@ const ID = {
   recalled: "aaaaaaaa-0000-4000-8000-000000000006",
   failedMixed: "aaaaaaaa-0000-4000-8000-000000000007",
   failedFile: "failed-file-0001",
+  long: "aaaaaaaa-0000-4000-8000-000000000008",
 };
 // 一条数据两处用（消息流里画灰条、会话行当 `last`）：只写一份，改字段不会两边漂（评审 #854-6）。
 const recalledEntry = { ...base(ID.recalled, ZHANG), kind: "text", text: "这条要撤回", recalled: true };
@@ -95,6 +96,8 @@ const entries = [
       { kind: "text", text: "还有第二段文字" },
     ],
   },
+  // 窄版量宽度要一条「一定撞到 max-width」的消息：短气泡的宽度由内容决定。
+  { ...base(ID.long, ZHANG), kind: "text", text: "长".repeat(160) },
   {
     ...base(ID.failedMixed, ME),
     kind: "mixed",
@@ -256,7 +259,7 @@ try {
       };
     });
   });
-  check("① 每条消息都有「⋯」", boxes.length === 6 && boxes.every((b) => b.more), `${boxes.length} 条`);
+  check("① 每条消息都有「⋯」", boxes.length === 7 && boxes.every((b) => b.more), `${boxes.length} 条`);
   for (const b of boxes) {
     if (!b.more || !b.content) continue;
     const overlapW = Math.max(0, Math.min(b.content.r, b.more.r) - Math.max(b.content.l, b.more.l));
@@ -369,6 +372,21 @@ try {
   }, ID.mixed);
   check("④ 点摘要展开附件", expanded.hidden === false && expanded.shown === 2, JSON.stringify(expanded));
   check("④ 展开后按钮说「收起」", expanded.chev.includes("收起"), expanded.chev);
+  const titleOpen = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-summary`)?.getAttribute("title") ?? "",
+    ID.mixed,
+  );
+  check("④ 展开后悬停提示也说「收起」", titleOpen.includes("收起"), titleOpen);
+
+  // 摘要缩略图只画图标：22×22 的格子不该为了一张几 MB 的原图去取字节（评审 #854-16）。
+  const thumbs = await page.evaluate((id) => {
+    const wrap = document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts`);
+    return {
+      imgs: wrap?.querySelectorAll(".mixed-summary img").length ?? -1,
+      tiles: wrap?.querySelectorAll(".mixed-summary .thumbs i").length ?? 0,
+    };
+  }, ID.mixed);
+  check("④ 摘要缩略图不拉原图（图标占位）", thumbs.imgs === 0 && thumbs.tiles >= 2, JSON.stringify(thumbs));
 
   // 摘要行得能键盘操作（评审 #854-3）：div + click 的话 Tab 到不了、读屏也读不出可展开。
   const a11y = await page.evaluate((id) => {
@@ -391,6 +409,11 @@ try {
     ID.mixed,
   );
   check("④ 回车能收起", afterEnter === true, `${afterEnter}`);
+  const titleClosed = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-summary`)?.getAttribute("title") ?? "",
+    ID.mixed,
+  );
+  check("④ 收起后悬停提示说「展开」", titleClosed.includes("展开"), titleClosed);
   await page.keyboard.press(" ");
   const afterSpace = await page.evaluate(
     (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-run`)?.hidden,
@@ -444,6 +467,23 @@ try {
     ID.failedMixed,
   );
   check("⑤ 重画之后还是收起的", stayed === true, `${stayed}`);
+
+  // ---- ⑥ 窄容器里带「⋯」的气泡仍按窄版放宽（评审 #854-14） ----
+  await page.setViewportSize({ width: 780, height: 900 });
+  await sleep(400);
+  // 用一条长消息量：短气泡的宽度由内容决定，量不到 max-width；长气泡会被它卡住。
+  const narrow = await page.evaluate((id) => {
+    const msg = document.querySelector(`.stream .msg[data-id="${id}"]`);
+    const b = msg?.querySelector(".b");
+    if (!msg || !b) return null;
+    return { width: b.getBoundingClientRect().width, row: msg.clientWidth };
+  }, ID.long);
+  const want = narrow ? narrow.row * 0.84 - 30 : 0;
+  check(
+    "⑥ 窄版（<900px）里带「⋯」的气泡是 84% - 30px，不是掉回 78%",
+    Boolean(narrow) && Math.abs(narrow.width - want) <= 3,
+    `${JSON.stringify(narrow)} 期望 ${want.toFixed(1)}`,
+  );
 } finally {
   await browser.close();
   server.close();

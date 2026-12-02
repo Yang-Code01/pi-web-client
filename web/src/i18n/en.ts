@@ -973,6 +973,7 @@ export const en: Dict = {
   "{p1} 个发送失败": "{p1} failed to send",
   "{p1} 张图片": "{p1} images",
   点一下展开附件: "Click to show attachments",
+  点一下收起附件: "Click to hide attachments",
   "混合消息显示成摘要，点一下换成完整卡片": "Mixed messages shown as a summary; click for full cards",
   "混合消息显示成完整卡片，点一下换成摘要": "Mixed messages shown as full cards; click for a summary",
   "{p1} 个没有写入前原文": "{p1} without a copy from before the writes",

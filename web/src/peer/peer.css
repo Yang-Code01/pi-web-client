@@ -2132,6 +2132,11 @@ body.embedded .brand .nm {
   .msg .b {
     max-width: 84%;
   }
+  /* 窄版特意放宽到 84%，带「⋯」的那行也得跟着放宽：上面那条 78% 的规则特异度更高，
+     不在这里补一条的话，窄弹框里气泡会突然窄回 calc(78% - 30px)（评审 #854-14）。 */
+  .stream:not(.picking) .msg:has(> .msg-more) .b {
+    max-width: calc(84% - 30px);
+  }
 }
 
 @container (max-width: 560px) {
@@ -2787,7 +2792,6 @@ body.embedded .brand .nm {
   flex: none;
   align-items: center;
 }
-.mixed-summary .thumbs img,
 .mixed-summary .thumbs i {
   display: grid;
   place-items: center;
@@ -2802,7 +2806,7 @@ body.embedded .brand .nm {
 .mixed-summary .thumbs > * + * {
   margin-left: -7px;
 }
-.mixed-summary .thumbs i.doc svg {
+.mixed-summary .thumbs i svg {
   width: 12px;
   height: 12px;
 }

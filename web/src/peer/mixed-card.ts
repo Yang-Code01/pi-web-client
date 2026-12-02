@@ -1,6 +1,5 @@
 import { tr } from "../i18n/index.ts";
 import { actBtn, h } from "./dom.ts";
-import { peerFileUrl } from "./file-url.ts";
 import { ic } from "./icons.ts";
 import { picKindOf } from "./pics.ts";
 
@@ -154,23 +153,18 @@ function strip<M extends CardMessage>(
   const failures = mine ? run.filter((part) => host.failed(message.id, part.fileId)).length : 0;
   if (failures) autoOpen(key);
   const summary = h("div", "mixed-summary");
-  summary.title = tr("点一下展开附件");
   // 键盘 / 读屏也要能展开（评审 #854-3）：div + click 的话 Tab 根本到不了这里。
   summary.setAttribute("role", "button");
   summary.tabIndex = 0;
   if (failures) summary.classList.add("failed");
   const thumbs = h("span", "thumbs");
+  // 22×22 的格子只做「有几件、是图还是文件」的提示，不取字节：摘要视图本来是省地方 / 省流量
+  // 的那一档，为了三个小方块把原图整份拉下来（一张几 MB）不值当（评审 #854-16）。
+  // 真要看图：点开展开，附件列表里还是完整的图。
   for (const part of run.slice(0, 3)) {
-    if (picKindOf(part.file)) {
-      const img = h("img");
-      img.src = peerFileUrl(part.fileId);
-      img.alt = "";
-      img.loading = "lazy";
-      thumbs.append(img);
-      continue;
-    }
-    const tile = h("i", "doc");
-    tile.append(ic("file"));
+    const pic = picKindOf(part.file);
+    const tile = h("i", pic ? "image" : "doc");
+    tile.append(ic(pic ? "image" : "file"));
     thumbs.append(tile);
   }
   if (run.length > 3) thumbs.append(h("i", "extra", `+${run.length - 3}`));
@@ -184,6 +178,8 @@ function strip<M extends CardMessage>(
     const open = opened.has(key);
     list.hidden = !open;
     chev.textContent = open ? tr("收起") : tr("展开");
+    // 悬停提示得跟着状态走，不能箭头说「收起」、title 还说「展开」（评审 #854-15）。
+    summary.title = open ? tr("点一下收起附件") : tr("点一下展开附件");
     summary.setAttribute("aria-expanded", String(open));
   };
   const toggle = (): void => {

@@ -267,9 +267,6 @@
           linear-gradient(135deg, rgba(255, 255, 255, 0.35), transparent 45%),
           linear-gradient(160deg, #e59ac0, #c2699c 60%, #9d4f7c);
       }
-      .shot.small {
-        min-height: 64px;
-      }
       .file {
         display: flex;
         align-items: center;
@@ -338,6 +335,9 @@
       .one .media .shot {
         min-height: 148px;
       }
+      .one .media .shot + .shot {
+        margin-top: 6px;
+      }
       .one .files {
         display: flex;
         flex-direction: column;
@@ -382,14 +382,6 @@
       }
       .mine .grid .tile b {
         color: #fff;
-      }
-      .b .grow {
-        flex: 1;
-      }
-      .stack {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
       }
 
       /* ---------- C：摘要 + 展开 ---------- */
@@ -494,11 +486,6 @@
         color: var(--faint);
         font: 10px var(--mono);
       }
-      .hint {
-        margin: 10px 2px 0;
-        color: var(--faint);
-        font-size: 11px;
-      }
       footer {
         max-width: 1480px;
         margin: 26px auto 0;
@@ -566,7 +553,10 @@
               <div class="b">
                 <div class="bubble one">
                   <div class="seg plain">收到，我补两张对比图</div>
-                  <figure class="media"><div class="shot alt"></div></figure>
+                  <figure class="media">
+                    <div class="shot alt"></div>
+                    <div class="shot alt"></div>
+                  </figure>
                   <div class="seg">
                     <div class="file">
                       <span class="ic">▧</span>
