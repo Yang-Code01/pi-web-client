@@ -3,7 +3,8 @@
  *
  * 只有 transform / opacity 会动：条目换位置改 `--c/--r`（translate 过渡），悬停改卡片的 rotateY。
  * 尺寸全是 `stage-strip.ts` 量好写进来的变量（--st-tw 缩略图宽、--st-ch 卡高、--st-W/--st-H 中栏、--st-k 缩放、
- * --st-slot 一格高、--st-colw 一列宽、--rows 行数），这里不量任何东西。倾斜：perspective 340px + rotateY 26°，跟原型 B+ 一致。
+ * --st-slot 一格高、--rows 条数）与设置（--st-rot 倾斜、--st-rot-h 悬停时的倾斜、--st-move 时长，见 stage-prefs.ts），
+ * 这里不量任何东西。默认 perspective 340px + rotateY 26°，跟原型 B+ 一致。
  */
 .stage-strip {
   position: relative;
@@ -19,12 +20,11 @@
   position: absolute;
   top: 0;
   left: 0;
-  width: var(--st-colw, 100%);
+  right: 0;
   height: var(--st-slot, 160px);
-  /* 第 --r 行、第 --c 列：左栏够宽时多列（stage-strip.ts 的 measure） */
-  transform: translate(calc(var(--c, 0) * var(--st-colw, 0px)), calc(var(--r, 0) * var(--st-slot, 160px)));
+  transform: translateY(calc(var(--i, 0) * var(--st-slot, 160px)));
   transition:
-    transform 480ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform var(--st-move, 480ms) cubic-bezier(0.32, 0.72, 0, 1),
     opacity 120ms linear;
   /* 滚出视口的条目不排版、不绘制 */
   content-visibility: auto;
@@ -49,14 +49,14 @@
     0 6px 16px rgb(30 40 80 / 18%);
   cursor: pointer;
   transform-origin: 0 50%;
-  transform: perspective(340px) rotateY(26deg);
+  transform: perspective(340px) rotateY(var(--st-rot, 26deg));
   transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
   contain: strict;
   outline: none;
 }
 .stage-item:hover .stage-card,
 .stage-card:focus-visible {
-  transform: perspective(340px) rotateY(11deg) translateX(8px) scale(1.04);
+  transform: perspective(340px) rotateY(var(--st-rot-h, 11deg)) translateX(8px) scale(1.04);
 }
 .stage-card:focus-visible {
   box-shadow:
@@ -86,8 +86,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  /* 拍的就是当时那一屏：从上往下排，上边距由 snapshotOf 按滚动位置写 */
-  justify-content: flex-start;
+  /* 拍的是「打开时会看到的那一屏」：贴底排，高度由 snapshotOf 写成真聊天区的高度 */
+  justify-content: flex-end;
 }
 .stage-snap-composer {
   flex: none;
@@ -376,4 +376,124 @@
   .stage-cap .ago {
     display: none;
   }
+}
+
+/* 设置里关掉的两样 */
+.stage-wrap.no-ago .stage-cap .ago,
+.stage-wrap.no-icon .stage-app {
+  display: none;
+}
+
+/* 条上方的 ⚙ 设置与它的浮层 */
+.stage-head {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 2px;
+}
+.stage-gear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+.stage-gear::before {
+  content: "⚙";
+  font-size: 12px;
+}
+.stage-gear:hover,
+.stage-gear[aria-expanded="true"] {
+  border-color: var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.stage-pop {
+  position: absolute;
+  top: 26px;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 10px;
+  width: 240px;
+  padding: 12px;
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 10px;
+  background: var(--mac-glass-strong, var(--panel));
+  backdrop-filter: var(--mac-blur, none);
+  box-shadow: var(--mac-shadow-menu, 0 12px 36px rgb(0 0 0 / 18%));
+  font-size: 12px;
+  color: var(--text);
+}
+.stage-pop[hidden] {
+  display: none;
+}
+.stage-set-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.stage-set-row input[type="range"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.stage-set-val {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.stage-set-check {
+  display: flex;
+  gap: 8px;
+}
+.stage-set-check input {
+  accent-color: var(--accent);
+}
+.stage-seg {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--sunken);
+}
+.stage-seg button {
+  flex: 1;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stage-seg button[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.stage-set-reset {
+  justify-self: start;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stage-set-reset:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
 }

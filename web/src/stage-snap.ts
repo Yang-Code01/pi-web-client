@@ -1,8 +1,8 @@
 /**
  * 台前调度缩略图的快照（D499）：拍、占位、跨刷新留存。
  *
- * - 拍：离开会话时聊天区**视口里看得见**的那几个节点的克隆 + 一条假输入框，按当时的滚动位置对齐。
- *   只拍看得见的：「最后几条」常常是高度为 0 的工具调用壳，拍下来就是一张黑卡。
+ * - 拍：离开会话时聊天区最后一屏（打开时会看到的样子）的克隆 + 一条假输入框；高度为 0 的工具调用壳不算，
+ *   否则拍下来是一张黑卡。
  * - 留存：页面上只有当前会话的消息，刷新之后别的会话就没有内容可画了，所以按会话存一份 HTML 到
  *   `sessionStorage`（同一个标签页里刷新还在，关了标签页就没了）。单张超过 SNAP_MAX 不存，存满了就算了。
  * - 取回时只当**我们自己画过的 DOM** 来用，但仍然去掉 script / iframe / object / embed 与所有 on* 属性，
@@ -17,21 +17,27 @@ const SNAP_N = 12;
 const SNAP_MAX = 200_000;
 const KEY = "pi.stage.snap.";
 
-export function snapshotOf(scroll: HTMLElement, scale: number): HTMLElement | null {
-  const view = scroll.getBoundingClientRect();
-  const seen: { node: HTMLElement; top: number }[] = [];
-  for (const n of scroll.children) {
-    if (!(n instanceof HTMLElement) || n.classList.contains("chat-jump") || n.classList.contains("chat-more")) continue;
-    const r = n.getBoundingClientRect();
-    if (r.height > 0 && r.bottom > view.top && r.top < view.bottom) seen.push({ node: n, top: r.top - view.top });
+/**
+ * 拍「打开时会看到的那一屏」：会话打开时聊天区落在最新一条，所以拍**最后一屏**（从末尾往前取，攒够聊天区高度为止），
+ * 而不是离开时恰好停在哪。快照的聊天区高度写成真聊天区的高度、内容贴底 —— 替身落地时与真中栏逐像素对齐，
+ * 交叉淡入时内容不跳（用户 2026-12-02：落地那一下内容跳一下）。一个看得见的节点都没有就返回 null。
+ */
+export function snapshotOf(scroll: HTMLElement): HTMLElement | null {
+  const kids = [...scroll.children].filter(
+    (n): n is HTMLElement => n instanceof HTMLElement && !n.matches(".chat-jump, .chat-more") && n.offsetHeight > 0,
+  );
+  if (!kids.length) return null;
+  const view = scroll.clientHeight;
+  const picked: HTMLElement[] = [];
+  let h = 0;
+  for (let i = kids.length - 1; i >= 0 && h < view && picked.length < SNAP_N; i--) {
+    picked.unshift(kids[i]);
+    h += kids[i].offsetHeight + 12; // + .chat-scroll 的 gap
   }
-  if (!seen.length) return null;
   const root = el("div", "stage-snap");
   const body = el("div", "chat-scroll stage-snap-scroll");
-  for (const { node } of seen.slice(0, SNAP_N)) body.append(node.cloneNode(true));
-  // 第一个可见节点可能只露出下半截：用（可能为负的）上边距把它推回当时的位置，减掉 .chat-scroll 自己 16px 的上内边距。
-  const first = body.firstElementChild as HTMLElement;
-  first.style.marginTop = `${Math.round(seen[0].top / scale - 16)}px`;
+  Object.assign(body.style, { flex: "none", height: `${view}px` });
+  for (const node of picked) body.append(node.cloneNode(true));
   for (const n of body.querySelectorAll("[id]")) n.removeAttribute("id");
   root.append(body, el("div", "stage-snap-composer"));
   root.inert = true;
@@ -58,7 +64,8 @@ export function saveSnap(id: string, snap: HTMLElement): void {
     if (html.length > SNAP_MAX) sessionStorage.removeItem(KEY + id);
     else sessionStorage.setItem(KEY + id, html);
   } catch {
-    /* 存满了 / 隐私模式：这张就不留了，刷新后画占位 */
+    // 存满了 / 隐私模式：这张就不留了，刷新后画占位
+    return;
   }
 }
 
@@ -66,7 +73,8 @@ export function dropSnap(id: string): void {
   try {
     sessionStorage.removeItem(KEY + id);
   } catch {
-    /* 同上 */
+    // 同上
+    return;
   }
 }
 

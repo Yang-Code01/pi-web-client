@@ -616,6 +616,29 @@ await page.reload({ waitUntil: "networkidle" });
 await sleep(500);
 await page.screenshot({ path: path.join(REPO, ".scratch/stage-100.png") });
 
+// ⚙ 设置：缩略图大小 / 动画速度 / 倾斜 / 说明行，改了立刻生效并记进 pi.stage.prefs
+await page.locator(".stage-gear").click();
+await sleep(200);
+ok(await page.locator(".stage-pop").isVisible(), "点 ⚙ 打开台前调度设置");
+await page.locator(".stage-pop input[type=range]").first().fill("200");
+await page.locator(".stage-seg button", { hasText: "关" }).click();
+await page.locator(".stage-pop .stage-set-check input").first().uncheck();
+await sleep(200);
+const setv = await page.evaluate(() => ({
+  tw: document.querySelector(".stage-wrap")?.style.getPropertyValue("--st-tw"),
+  move: document.querySelector(".stage-wrap")?.style.getPropertyValue("--st-move"),
+  noAgo: document.querySelector(".stage-wrap")?.classList.contains("no-ago"),
+  saved: JSON.parse(localStorage.getItem("pi.stage.prefs") ?? "{}"),
+}));
+ok(setv.tw === "200px" && setv.move === "0ms" && setv.noAgo, `设置立刻生效（${JSON.stringify(setv)}）`);
+ok(setv.saved.size === 200 && setv.saved.speed === "off" && setv.saved.ago === false, "设置记进 pi.stage.prefs");
+await page.keyboard.press("Escape");
+await sleep(150);
+ok(!(await page.locator(".stage-pop").isVisible()), "Esc 收起设置");
+await page.locator(".stage-gear").click();
+await page.locator(".stage-set-reset").click();
+await page.keyboard.press("Escape");
+
 // 开关：切回「全部会话」= 原来的树，并记进 prefs
 await page.locator(".stage-toggle").click();
 await sleep(300);

@@ -3,7 +3,7 @@
  * 刚才那个飞回第一格。原型与选型（四片里选了 B+）在分支 `proto/stage-manager` 的 `proto/stage-manager/`。
  *
  * 性能约定（#837 被回退就是因为卡，这一版的全部理由）：
- * - 条目**按会话 id 复用**：socket 每推一次只改胶囊文字与 `--i/--c/--r`，不重建；位置全靠 `transform`。
+ * - 条目**按会话 id 复用**：socket 每推一次只改胶囊文字与 `--i`，不重建；位置全靠 `transform`。
  * - 缩略图内容是离开那个会话时的**快照**（聊天区最后几条的克隆，`inert`），按中栏同尺寸排版再整体缩小；
  *   没打开过的会话画首条消息占位。页面上只有当前会话的消息，别的会话没有内容可画。
  * - 换台：两个替身（快照克隆）分别从缩略图飞进中栏、从中栏飞回第一格，只动 transform（WAAPI，合成线程）。
@@ -14,6 +14,7 @@
  */
 import { createEl as el } from "./chat.ts";
 import { fmtRelative, tr } from "./i18n/index.ts";
+import { SPEED_MS, readStagePrefs, stageSettings, type StagePrefs } from "./stage-prefs.ts";
 import { dropSnap, loadSnap, placeholderOf, saveSnap, snapshotOf } from "./stage-snap.ts";
 import { sessionBadge } from "./session-badge.ts";
 import { wsColor, type LiveKind, type LiveRow } from "./tree.ts";
@@ -51,10 +52,8 @@ interface Item {
   snap: HTMLElement | null;
 }
 
-const ROT = 26;
 const PERSP = 340;
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
-const FLY_MS = 480;
 /** 落地后最多等中栏多久（新会话的消息要从桥上来）；等到了再用 FADE_MS 交叉淡入。 */
 const REVEAL_WAIT = 1500;
 const FADE_MS = 160;
@@ -102,7 +101,10 @@ function watchHistory(scroll: HTMLElement): { done: () => boolean; stop: () => v
 }
 
 export class StageStrip {
-  readonly el = el("div", "stage-strip");
+  /** 挂进左栏的整块：上方 ⚙ 设置 + 缩略图条。 */
+  readonly el = el("div", "stage-wrap");
+  private readonly strip = el("div", "stage-strip");
+  private prefs: StagePrefs = readStagePrefs();
   private readonly items = new Map<string, Item>();
   private readonly snaps = new Map<string, HTMLElement>();
   /** 最近用过的在前（mac 的顺序）：刚离开台前的那个回到第一格。 */
@@ -118,8 +120,6 @@ export class StageStrip {
   private history: { done: () => boolean; stop: () => void } | null = null;
   private readonly empty = el("div", "empty stage-empty", tr("台前没有别的窗口了。开一个新会话，或在这里等它跑起来。"));
   private dragged = false;
-  /** 左栏够宽时排几列（measure 算）。 */
-  private cols = 1;
   /** 直接换会话（过滤结果行用）：不飞，交给 App。 */
   readonly open = (id: string, groupId: string): void => this.host.open(id, groupId);
 
@@ -127,11 +127,19 @@ export class StageStrip {
 
   constructor(host: StageHost) {
     this.host = host;
-    this.el.setAttribute("role", "list");
-    this.el.setAttribute("aria-label", tr("台前调度"));
+    this.strip.setAttribute("role", "list");
+    this.strip.setAttribute("aria-label", tr("台前调度"));
+    this.el.append(
+      stageSettings(
+        () => this.prefs,
+        (p) => this.applyPrefs(p),
+      ),
+      this.strip,
+    );
+    this.applyPrefs(this.prefs);
     const ro = new ResizeObserver(() => this.measure());
     ro.observe(host.chatPane());
-    ro.observe(this.el);
+    ro.observe(this.strip);
     this.wireDrag();
   }
 
@@ -140,48 +148,43 @@ export class StageStrip {
     const pane = this.host.chatPane();
     const W = pane.clientWidth;
     const H = pane.clientHeight;
-    const side = this.el.clientWidth;
+    const side = this.strip.clientWidth;
     if (!W || !H || !side) return;
-    // 宽度跟着左栏走（拖宽左栏缩略图跟着变大），右边留出悬停右移与×的地方；高度另封顶在中栏的 42%，
-    // 中栏又高又窄时不至于一张卡占掉半屏。高度封顶以后左栏还宽出一截，就排成多列（用户 2026-12-02：空间没利用上）。
-    const capW = W * 0.42; // 卡高 = 宽 × H/W ≤ 0.42H
-    const cols = Math.max(1, Math.round(side / (capW + CARD_X + 36)));
-    const colW = side / cols;
-    const tw = Math.round(Math.max(84, Math.min(colW - CARD_X - 36, capW)));
+    // 宽度是设置里定的（用户 2026-12-02：不做自适应，给设置）；高度按中栏的宽高比 —— 快照按中栏同尺寸排版，比例得一样。
+    const tw = this.prefs.size;
     const k = tw / W;
     const ch = Math.round(H * k);
-    const s = this.el.style;
-    s.setProperty("--st-W", `${W}px`);
-    s.setProperty("--st-H", `${H}px`);
-    s.setProperty("--st-k", String(k));
-    s.setProperty("--st-colw", `${colW}px`);
-    s.setProperty("--st-capw", `${Math.max(60, colW - CARD_X - 10)}px`);
-    s.setProperty("--st-tw", `${tw}px`);
-    s.setProperty("--st-ch", `${ch}px`);
-    s.setProperty("--st-slot", `${ch + CAP_H + GAP}px`);
-    if (cols !== this.cols) {
-      this.cols = cols;
-      this.order.forEach((id, i) => this.grid(this.items.get(id), i));
-      s.setProperty("--rows", String(Math.ceil(this.order.length / cols)));
-    }
+    const st = this.el.style;
+    st.setProperty("--st-W", `${W}px`);
+    st.setProperty("--st-H", `${H}px`);
+    st.setProperty("--st-k", String(k));
+    st.setProperty("--st-capw", `${Math.max(60, side - CARD_X - 10)}px`);
+    st.setProperty("--st-tw", `${tw}px`);
+    st.setProperty("--st-ch", `${ch}px`);
+    st.setProperty("--st-slot", `${ch + CAP_H + GAP}px`);
   }
 
-  /** 第 i 个落在哪一格：行优先，最近用过的在左上。只改变量，位置由 CSS 的 transform 过渡。 */
-  private grid(item: Item | undefined, i: number): void {
-    if (!item) return;
-    const st = item.it.style;
-    const set = (k: string, v: number) => {
-      if (st.getPropertyValue(k) !== String(v)) st.setProperty(k, String(v));
-    };
-    set("--i", i);
-    set("--c", i % this.cols);
-    set("--r", Math.floor(i / this.cols));
+  /** 设置改了：倾斜 / 时长写成变量，说明行与图标用类开关，大小交给 measure。 */
+  private applyPrefs(p: StagePrefs): void {
+    this.prefs = p;
+    const st = this.el.style;
+    st.setProperty("--st-rot", `${p.tilt}deg`);
+    st.setProperty("--st-rot-h", `${Math.round(p.tilt * 0.42)}deg`);
+    st.setProperty("--st-move", `${SPEED_MS[p.speed]}ms`);
+    this.el.classList.toggle("no-ago", !p.ago);
+    this.el.classList.toggle("no-icon", !p.icon);
+    this.measure();
+  }
+
+  /** 第 i 格：只改变量，位置由 CSS 的 transform 过渡。 */
+  private grid(item: Item, i: number): void {
+    if (item.it.style.getPropertyValue("--i") !== String(i)) item.it.style.setProperty("--i", String(i));
   }
 
   /** 离开一个会话前拍它的快照（`App.openSession` 在换 `currentId` 之前调）。 */
   capture(id: string | null): void {
     if (!id) return;
-    const snap = snapshotOf(this.host.chatScroll(), this.host.uiScale());
+    const snap = snapshotOf(this.host.chatScroll());
     if (!snap) return;
     this.snaps.set(id, snap);
     saveSnap(id, snap);
@@ -212,8 +215,8 @@ export class StageStrip {
       dropSnap(id);
     }
     order.forEach((id, i) => this.place(byId.get(id)!, i, opts.armedId));
-    this.el.style.setProperty("--rows", String(Math.ceil(order.length / this.cols)));
-    if (!order.length) this.el.append(this.empty);
+    this.el.style.setProperty("--rows", String(order.length));
+    if (!order.length) this.strip.append(this.empty);
     else this.empty.remove();
   }
 
@@ -223,7 +226,7 @@ export class StageStrip {
     if (!item) {
       item = this.build(id);
       this.items.set(id, item);
-      this.el.append(item.it);
+      this.strip.append(item.it);
     }
     this.grid(item, i);
     item.it.classList.toggle("landing", id === this.landing);
@@ -323,9 +326,7 @@ export class StageStrip {
     if (this.dragged || id === this.currentId) return;
     this.finish();
     const item = this.items.get(id);
-    // 窄屏（左栏与中栏是两个页签，同时只看得见一个）或减少动态：直接换，不飞。
-    const can = item && !reduced() && typeof item.card.animate === "function" && this.host.chatPane().offsetWidth > 0;
-    const from = can ? this.cardRect(item) : null;
+    const from = item && this.canFly(item) ? this.cardRect(item) : null;
     const out = this.currentId;
     const inSnap = item?.inner.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
     if (from) this.landing = out;
@@ -335,6 +336,12 @@ export class StageStrip {
       return;
     }
     this.fly(from, inSnap, out ? (this.snaps.get(out) ?? null) : null);
+  }
+
+  /** 窄屏（左栏与中栏是两个页签，同时只看得见一个）、减少动态、设置里关了动画：直接换，不飞。 */
+  private canFly(item: Item): boolean {
+    if (reduced() || SPEED_MS[this.prefs.speed] <= 0 || typeof item.card.animate !== "function") return false;
+    return this.host.chatPane().offsetWidth > 0;
   }
 
   /** 缩略图卡片**没倾斜时**的矩形（视觉 px）：条目只有 translateY，卡片的偏移是布局量。 */
@@ -351,15 +358,15 @@ export class StageStrip {
     const W = pr.width / s;
     const H = pr.height / s;
     const k = from.w / s / W;
-    const at = (x: number, y: number) => stagePose((x - pr.left) / s, (y - pr.top) / s, k, ROT, H);
+    const at = (x: number, y: number) => stagePose((x - pr.left) / s, (y - pr.top) / s, k, this.prefs.tilt, H);
     const home = stagePose(0, 0, 1, 0, H);
     // 第一格在哪：条的顶（滚回最上面之后的位置）。左栏滚下去了就顺手平滑滚回去，旧台前落在看得见的地方。
     const scroller = this.host.scroller();
-    const box = this.el.getBoundingClientRect();
+    const box = this.strip.getBoundingClientRect();
     const top = box.top + scroller.scrollTop * s;
     const left = box.left + CARD_X * s; // 第一格永远在第一列
     if (scroller.scrollTop > 0) scroller.scrollTo({ top: 0, behavior: "smooth" });
-    const opt: KeyframeAnimationOptions = { duration: FLY_MS, easing: EASE, fill: "forwards" };
+    const opt: KeyframeAnimationOptions = { duration: SPEED_MS[this.prefs.speed], easing: EASE, fill: "forwards" };
     const gin = this.ghost(inSnap, pr, s, 61);
     this.flight = [gin.animate([{ transform: at(from.x, from.y) }, { transform: home }], opt)];
     if (outSnap) {
@@ -459,31 +466,31 @@ export class StageStrip {
     let y0 = 0;
     let s0 = 0;
     let down = false;
-    this.el.addEventListener("pointerdown", (ev) => {
+    this.strip.addEventListener("pointerdown", (ev) => {
       if (ev.pointerType !== "mouse" || ev.button !== 0 || (ev.target as Element).closest(".stage-x")) return;
       down = true;
       this.dragged = false;
       y0 = ev.clientY;
       s0 = this.host.scroller().scrollTop;
     });
-    this.el.addEventListener("pointermove", (ev) => {
+    this.strip.addEventListener("pointermove", (ev) => {
       if (!down) return;
       const dy = ev.clientY - y0;
       if (!this.dragged && Math.abs(dy) > 5) {
         this.dragged = true;
-        this.el.setPointerCapture(ev.pointerId);
-        this.el.classList.add("dragging");
+        this.strip.setPointerCapture(ev.pointerId);
+        this.strip.classList.add("dragging");
       }
       if (this.dragged) this.host.scroller().scrollTop = s0 - dy / this.host.uiScale();
     });
     const up = () => {
       down = false;
-      this.el.classList.remove("dragging");
+      this.strip.classList.remove("dragging");
       // 松手后紧跟的那次 click 还要被拦下来，下一轮事件再放开。
       setTimeout(() => (this.dragged = false), 0);
     };
-    this.el.addEventListener("pointerup", up);
-    this.el.addEventListener("pointercancel", up);
+    this.strip.addEventListener("pointerup", up);
+    this.strip.addEventListener("pointercancel", up);
   }
 }
 
