@@ -13,7 +13,8 @@
  * 约定：条目**不带** `.session-card` —— 拖动 / 焦点 / 「跳到当前会话」都按 `.session-card[data-id]` 取节点。
  */
 import { createEl as el } from "./chat.ts";
-import { tr } from "./i18n/index.ts";
+import { fmtRelative, tr } from "./i18n/index.ts";
+import { dropSnap, loadSnap, placeholderOf, saveSnap, snapshotOf } from "./stage-snap.ts";
 import { sessionBadge } from "./session-badge.ts";
 import { wsColor, type LiveKind, type LiveRow } from "./tree.ts";
 import type { SessionState } from "./types.ts";
@@ -57,8 +58,6 @@ const FLY_MS = 480;
 /** 落地后最多等中栏多久（新会话的消息要从桥上来）；等到了再用 FADE_MS 交叉淡入。 */
 const REVEAL_WAIT = 1500;
 const FADE_MS = 160;
-/** 快照最多留几个节点：只拍离开时**看得见**的那一屏，留多了只是白占内存。 */
-const SNAP_N = 12;
 const CARD_X = 22;
 const CAP_H = 34;
 /** 卡片在格子里的上边距（与 CSS `.stage-card { top }` 一致）：给阴影留地方，条目有 paint containment。 */
@@ -87,33 +86,6 @@ export function stagePose(x: number, y: number, k: number, rot: number, h: numbe
 }
 
 /**
- * 中栏的快照：离开时**视口里看得见**的那几个节点的克隆 + 一条假输入框，按当时的滚动位置对齐。
- * 只拍看得见的：「最后几条」常常是高度为 0 的工具调用壳，或者消息还没到时只有一行「更早的消息」，
- * 拍下来就是一张黑卡。一个可见节点都没有就返回 null（保留上一张快照 / 占位）。
- * `inert`：不可聚焦、不可选、读屏跳过。
- */
-function snapshotOf(scroll: HTMLElement, scale: number): HTMLElement | null {
-  const view = scroll.getBoundingClientRect();
-  const seen: { node: HTMLElement; top: number }[] = [];
-  for (const n of scroll.children) {
-    if (!(n instanceof HTMLElement) || n.classList.contains("chat-jump") || n.classList.contains("chat-more")) continue;
-    const r = n.getBoundingClientRect();
-    if (r.height > 0 && r.bottom > view.top && r.top < view.bottom) seen.push({ node: n, top: r.top - view.top });
-  }
-  if (!seen.length) return null;
-  const root = el("div", "stage-snap");
-  const body = el("div", "chat-scroll stage-snap-scroll");
-  for (const { node } of seen.slice(0, SNAP_N)) body.append(node.cloneNode(true));
-  // 第一个可见节点可能只露出下半截：用（可能为负的）上边距把它推回当时的位置，减掉 .chat-scroll 自己 16px 的上内边距。
-  const first = body.firstElementChild as HTMLElement;
-  first.style.marginTop = `${Math.round(seen[0].top / scale - 16)}px`;
-  for (const n of body.querySelectorAll("[id]")) n.removeAttribute("id");
-  root.append(body, el("div", "stage-snap-composer"));
-  root.inert = true;
-  return root;
-}
-
-/**
  * 等新会话的历史到：`ChatView.reset()` 整页换完会把「回到底部」（`.chat-jump`）重新挂到末尾，
  * 而逐条追加用的是 insertBefore —— 所以看到 `.chat-jump` 被加进来，就是这一页历史落定了（空会话也一样）。
  */
@@ -127,16 +99,6 @@ function watchHistory(scroll: HTMLElement): { done: () => boolean; stop: () => v
   });
   mo.observe(scroll, { childList: true });
   return { done: () => loaded, stop: () => mo.disconnect() };
-}
-
-/** 没打开过的会话：名字 + 首条消息，占住缩略图。 */
-function placeholderOf(s: SessionState): HTMLElement {
-  const root = el("div", "stage-snap stage-ph");
-  root.append(el("div", "stage-ph-name", s.name || s.id.slice(0, 8)));
-  if (s.preview) root.append(el("div", "stage-ph-text", s.preview.slice(0, 280)));
-  root.append(el("div", "stage-snap-composer"));
-  root.inert = true;
-  return root;
 }
 
 export class StageStrip {
@@ -196,6 +158,7 @@ export class StageStrip {
     const snap = snapshotOf(this.host.chatScroll(), this.host.uiScale());
     if (!snap) return;
     this.snaps.set(id, snap);
+    saveSnap(id, snap);
     const item = this.items.get(id);
     if (item) this.paintSnap(item, null, false);
   }
@@ -217,7 +180,11 @@ export class StageStrip {
       item.it.remove();
       this.items.delete(id);
     }
-    for (const id of [...this.snaps.keys()]) if (!byId.has(id) && id !== opts.currentId) this.snaps.delete(id);
+    for (const id of [...this.snaps.keys()]) {
+      if (byId.has(id) || id === opts.currentId) continue;
+      this.snaps.delete(id);
+      dropSnap(id);
+    }
     order.forEach((id, i) => this.place(byId.get(id)!, i, opts.armedId));
     this.el.style.setProperty("--n", String(order.length));
     if (!order.length) this.el.append(this.empty);
@@ -281,7 +248,8 @@ export class StageStrip {
     const s = row.session;
     const state = stageState(s, row.kind);
     const name = s.name || s.id.slice(0, 8);
-    const sig = [name, row.group, row.groupId, state.text, state.cls, armed ? 1 : 0].join("\u0001");
+    const ago = s.updatedAt ? fmtRelative(s.updatedAt) : "";
+    const sig = [name, ago, row.group, row.groupId, state.text, state.cls, armed ? 1 : 0].join("\u0001");
     const changed = item.sig !== sig;
     this.paintSnap(item, s, changed);
     if (!changed) return;
@@ -293,7 +261,12 @@ export class StageStrip {
     item.app.textContent = (row.group || "·").slice(0, 1).toUpperCase();
     item.app.style.backgroundColor = wsColor(row.groupId);
     item.app.classList.toggle("att", state.cls === "wait");
-    item.cap.replaceChildren(el("span", "nm", name), el("span", `stage-chip ${state.cls}`, state.text));
+    // 同名会话靠最后活跃时间分开（用户 2026-12-02：两个都叫 test，点了像是同一个又弹了一次）。
+    item.cap.replaceChildren(
+      el("span", "nm", name),
+      el("span", "ago", ago),
+      el("span", `stage-chip ${state.cls}`, state.text),
+    );
     item.kill.classList.toggle("armed", armed);
     item.kill.title = armed ? tr("再点一次就删掉") : tr("删除这条会话");
     item.kill.setAttribute("aria-label", item.kill.title);
@@ -301,7 +274,13 @@ export class StageStrip {
 
   /** 有快照就把快照本身挂进卡片（不复制：替身起飞时才克隆）；没有就画占位，名字变了才重画。 */
   private paintSnap(item: Item, s: SessionState | null, changed: boolean): void {
-    const snap = this.snaps.get(item.it.dataset.id ?? "") ?? null;
+    const id = item.it.dataset.id ?? "";
+    let snap = this.snaps.get(id) ?? null;
+    // 刷新页面后内存里没有了：从 sessionStorage 取回上次那张（第一次画这张卡时取一次）。
+    if (!snap && !item.snap && !item.inner.firstChild) {
+      snap = loadSnap(id);
+      if (snap) this.snaps.set(id, snap);
+    }
     if (snap) {
       if (item.snap !== snap) item.inner.replaceChildren(snap);
       item.snap = snap;
@@ -392,8 +371,8 @@ export class StageStrip {
       this.history?.stop();
       this.history = null;
       this.flyEls = [];
+      // 先把真中栏整个放出来（在替身底下），再只淡出替身：两边同时半透明会透出底色，看起来就是闪一下。
       pane.style.opacity = "";
-      pane.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_MS, easing: "linear" });
       const fade = gin.animate([{ opacity: 1 }, { opacity: 0 }], {
         duration: FADE_MS,
         easing: "linear",

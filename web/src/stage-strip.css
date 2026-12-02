@@ -96,8 +96,9 @@
   border-radius: 12px;
   background: var(--panel);
 }
-/* 占位按中栏尺寸排版、缩到一成左右才显示：字要大到缩完还认得出 */
+/* 占位按中栏尺寸排版、缩到一成左右才显示：字要大到缩完还认得出；底色抬一档，深色下不至于一片黑 */
 .stage-ph {
+  background: var(--panel-2);
   justify-content: flex-start;
   padding: 64px 56px 0;
   gap: 28px;
@@ -115,6 +116,14 @@
   font-size: 48px;
   line-height: 1.5;
   color: var(--dim);
+}
+/* 没有首条消息：画几道灰条当「内容」，一眼看出这是一扇还没打开过的窗口 */
+.stage-ph-lines {
+  flex: 1;
+  min-height: 0;
+  background: repeating-linear-gradient(180deg, var(--line) 0 28px, transparent 28px 64px);
+  opacity: 0.7;
+  mask-image: linear-gradient(90deg, #000 70%, transparent);
 }
 .stage-ph .stage-snap-composer {
   margin: 0 -24px 16px;
@@ -163,6 +172,12 @@
   height: 18px;
   font-size: 11.5px;
   pointer-events: none;
+}
+.stage-cap .ago {
+  flex: none;
+  color: var(--faint);
+  font-size: 10px;
+  white-space: nowrap;
 }
 .stage-cap .nm {
   flex: 1;
@@ -344,4 +359,11 @@
   .stage-card {
     transition: none;
   }
+}
+
+/* 替身里的占位只留窗口的样子：会话名 / 首条消息是给缩略图认人的，放大到中栏那么大会一闪而过 */
+.stage-fly .stage-ph-name,
+.stage-fly .stage-ph-text,
+.stage-fly .stage-ph-lines {
+  visibility: hidden;
 }
