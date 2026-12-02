@@ -1,0 +1,261 @@
+/**
+ * 牌桌音效：全部用 WebAudio 现场合成，不带任何音频文件。
+ *
+ * 声音只是「手感」的一部分，不承载信息 —— 所以**默认关**（D506 之后：合成音与 TTS 报牌都可能在
+ * 开会/共享屏幕时突然响起），要听就点顶栏 🔊 打开；`peer.gameSfx` 存在 localStorage 里，跟主题一样是本地偏好。
+ * AudioContext 要等第一次用户手势才建得起来，构造函数里不建。
+ */
+
+const STORE = "peer.gameSfx";
+
+type Tone = {
+  freq: number;
+  dur: number;
+  type?: OscillatorType;
+  gain?: number;
+  at?: number;
+  slide?: number;
+  /** 左右声像：-1 全左、1 全右。座位上的人出牌时按他的方位摆，跟欢乐斗地主一样。 */
+  pan?: number;
+};
+
+export class Sfx {
+  private ctx: AudioContext | null = null;
+  private on: boolean;
+  private lastSay = 0;
+
+  constructor() {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(STORE);
+    } catch {
+      saved = null;
+    }
+    // 默认静音：只有明确存过 "on" 才出声。
+    this.on = saved === "on";
+  }
+
+  get enabled(): boolean {
+    return this.on;
+  }
+
+  /** 开关；返回新的状态。 */
+  toggle(): boolean {
+    this.on = !this.on;
+    try {
+      localStorage.setItem(STORE, this.on ? "on" : "off");
+    } catch {
+      /* 存不了就算了，本次会话照样生效 */
+    }
+    if (this.on) this.click();
+    return this.on;
+  }
+
+  private audio(): AudioContext | null {
+    if (!this.on) return null;
+    if (!this.ctx) {
+      const Ctor =
+        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      try {
+        this.ctx = new Ctor();
+      } catch {
+        return null;
+      }
+    }
+    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+    return this.ctx;
+  }
+
+  private tone(t: Tone): void {
+    const ctx = this.audio();
+    if (!ctx) return;
+    const at = ctx.currentTime + (t.at ?? 0);
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = t.type ?? "triangle";
+    osc.frequency.setValueAtTime(t.freq, at);
+    if (t.slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, t.slide), at + t.dur);
+    const peak = t.gain ?? 0.12;
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(peak, at + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + t.dur);
+    const tail = t.pan ? this.panner(t.pan, amp) : amp;
+    osc.connect(amp).connect(tail).connect(ctx.destination);
+    osc.start(at);
+    osc.stop(at + t.dur + 0.02);
+  }
+
+  /** 把一条链挂到左右声像上；没有 StereoPanner 就直连。 */
+  private panner(pan: number, node: AudioNode): AudioNode {
+    const ctx = this.ctx;
+    if (!ctx || typeof ctx.createStereoPanner !== "function") return node;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    node.connect(p);
+    return p;
+  }
+
+  /** 噪声（发牌、炸弹、出牌的那点「摩擦」）。 */
+  private noise(o: {
+    dur: number;
+    gain?: number;
+    at?: number;
+    from?: number;
+    to?: number;
+    q?: number;
+    pan?: number;
+  }): void {
+    const ctx = this.audio();
+    if (!ctx) return;
+    const at = ctx.currentTime + (o.at ?? 0);
+    const len = Math.max(1, Math.floor(ctx.sampleRate * o.dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = o.q ?? 0.9;
+    filter.frequency.setValueAtTime(o.from ?? 1200, at);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(80, o.to ?? 700), at + o.dur);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(o.gain ?? 0.09, at);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + o.dur);
+    const tail = o.pan ? this.panner(o.pan, amp) : amp;
+    src.connect(filter).connect(amp).connect(tail).connect(ctx.destination);
+    src.start(at);
+    src.stop(at + o.dur + 0.02);
+  }
+
+  click(): void {
+    this.tone({ freq: 640, dur: 0.05, type: "square", gain: 0.05 });
+  }
+
+  /** 发牌：一叠牌「唰」地摊开，每张一点点偏差，听起来才像真的发。 */
+  deal(count = 17): void {
+    for (let i = 0; i < Math.min(count, 12); i++) {
+      this.noise({
+        dur: 0.05,
+        gain: 0.045,
+        at: i * 0.035 + Math.random() * 0.008,
+        from: 2400 + Math.random() * 400,
+        to: 1200,
+        q: 1.4,
+      });
+    }
+    this.tone({ freq: 260, dur: 0.07, type: "triangle", gain: 0.05, at: 0.01 });
+  }
+
+  /** 出牌：一叠牌拍在桌上，seat 决定从哪边传来。 */
+  play(count = 1, pan = 0): void {
+    this.noise({ dur: 0.09, gain: 0.06, from: 1800, to: 600, pan });
+    this.tone({ freq: 420 + count * 8, dur: 0.09, type: "square", gain: 0.05, at: 0.02, pan });
+  }
+
+  pass(pan = 0): void {
+    this.tone({ freq: 220, dur: 0.12, type: "sine", gain: 0.07, slide: 150, pan });
+  }
+
+  /** 炸弹：低频下坠 + 碎屑；王炸再叠一层升调与长尾。 */
+  bomb(rocket = false): void {
+    this.noise({ dur: rocket ? 0.7 : 0.5, gain: rocket ? 0.26 : 0.2, from: 900, to: 80, q: 0.6 });
+    this.tone({ freq: 150, dur: rocket ? 0.6 : 0.45, type: "sawtooth", gain: 0.14, slide: 40 });
+    if (rocket) {
+      this.tone({ freq: 180, dur: 0.5, type: "square", gain: 0.08, slide: 1400, at: 0 });
+      this.noise({ dur: 0.35, gain: 0.1, from: 5200, to: 2400, q: 2.2, at: 0.1 });
+      [1568, 2093].forEach((f, i) => this.tone({ freq: f, dur: 0.3, type: "sine", gain: 0.06, at: 0.18 + i * 0.06 }));
+    }
+  }
+
+  /** 春天/反春：一段上行的铜管感短句。 */
+  spring(): void {
+    [392, 523, 659, 784, 1046].forEach((f, i) =>
+      this.tone({ freq: f, dur: 0.2, type: "sawtooth", gain: 0.07, at: i * 0.08 }),
+    );
+    this.tone({ freq: 1568, dur: 0.5, type: "triangle", gain: 0.05, at: 0.42 });
+  }
+
+  /** 倒计时最后几秒：越到最后一声越尖。 */
+  tick(sec: number): void {
+    const f = sec <= 1 ? 1180 : sec <= 3 ? 980 : 820;
+    this.tone({ freq: f, dur: 0.05, type: "square", gain: 0.035 });
+  }
+
+  /** 结算落分：硬币落袋的两声。 */
+  coin(): void {
+    this.noise({ dur: 0.06, gain: 0.05, from: 3600, to: 2200, q: 2 });
+    [1318, 1760].forEach((f, i) =>
+      this.tone({ freq: f, dur: 0.16, type: "triangle", gain: 0.06, at: 0.04 + i * 0.09 }),
+    );
+  }
+
+  call(yes: boolean): void {
+    if (yes) {
+      this.tone({ freq: 523, dur: 0.1, gain: 0.09 });
+      this.tone({ freq: 784, dur: 0.14, gain: 0.09, at: 0.1 });
+    } else {
+      this.tone({ freq: 330, dur: 0.14, type: "sine", gain: 0.06, slide: 260 });
+    }
+  }
+
+  double(yes: boolean): void {
+    if (yes) {
+      [523, 659, 880].forEach((f, i) => this.tone({ freq: f, dur: 0.1, gain: 0.08, at: i * 0.07 }));
+    } else {
+      this.tone({ freq: 300, dur: 0.1, type: "sine", gain: 0.05 });
+    }
+  }
+
+  reveal(): void {
+    [1046, 1318].forEach((f, i) => this.tone({ freq: f, dur: 0.18, type: "sine", gain: 0.07, at: i * 0.08 }));
+  }
+
+  landlord(): void {
+    [392, 523, 659, 784].forEach((f, i) => this.tone({ freq: f, dur: 0.16, gain: 0.09, at: i * 0.09 }));
+  }
+
+  /** 轮到自己：一声轻叮，不抢戏。 */
+  turn(): void {
+    this.tone({ freq: 880, dur: 0.16, type: "sine", gain: 0.07 });
+    this.tone({ freq: 1320, dur: 0.2, type: "sine", gain: 0.04, at: 0.06 });
+  }
+
+  chat(pan = 0): void {
+    this.tone({ freq: 700, dur: 0.07, type: "sine", gain: 0.06, slide: 900, pan });
+  }
+
+  /**
+   * 报牌的人声。欢乐斗地主里「叫地主 / 抢地主 / 炸弹」都是真人语音，
+   * 那些音频在加密的 TuanjieHLDDZ bundle 里拿不出来（见 D506），这里退回系统 TTS：
+   * 有 zh-CN 嗓音就用，没有就静默跳过 —— 不为了念台词把牌局拖住。
+   */
+  speak(text: string): void {
+    if (!this.on || !text) return;
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const now = Date.now();
+    if (now - this.lastSay < 700) return;
+    this.lastSay = now;
+    try {
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-CN";
+      u.rate = 1.15;
+      u.pitch = 1.05;
+      u.volume = 0.85;
+      synth.speak(u);
+    } catch {
+      /* 没语音包就算了 */
+    }
+  }
+
+  win(): void {
+    [523, 659, 784, 1046].forEach((f, i) => this.tone({ freq: f, dur: 0.22, gain: 0.1, at: i * 0.11 }));
+  }
+
+  lose(): void {
+    [392, 349, 294].forEach((f, i) => this.tone({ freq: f, dur: 0.26, type: "sine", gain: 0.08, at: i * 0.12 }));
+  }
+}
