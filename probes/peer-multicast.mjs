@@ -19,9 +19,11 @@ const a = dgram.createSocket({ type: "udp4", reuseAddr: true });
 const b = dgram.createSocket({ type: "udp4", reuseAddr: true });
 const got = [];
 let down = 0;
-const close = () => (down ? null : (down = 1, a.close(), b.close()));
+const close = () => (down ? null : ((down = 1), a.close(), b.close()));
 const timer = setTimeout(() => {
-  console.log(got.length ? `ok：收到 ${got.length} 条（${got.join(" / ")}）` : "没收到组播——这台机器不放行，只能走手动地址");
+  console.log(
+    got.length ? `ok：收到 ${got.length} 条（${got.join(" / ")}）` : "没收到组播——这台机器不放行，只能走手动地址",
+  );
   close();
   process.exit(got.length ? 0 : 1);
 }, TIMEOUT);

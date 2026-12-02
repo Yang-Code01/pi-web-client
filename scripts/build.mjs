@@ -34,7 +34,11 @@ function onlyTargets() {
     if (arg !== "--only") return;
     const v = process.argv[i + 1];
     if (!v || v.startsWith("--")) return;
-    for (const name of v.split(",").map((s) => s.trim()).filter(Boolean)) picked.push(name);
+    for (const name of v
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      picked.push(name);
   });
   const bad = picked.filter((name) => !PACKAGES.includes(name));
   if (bad.length) {
@@ -54,9 +58,7 @@ function npm(pkg, env) {
     const win = process.platform === "win32";
     const args = ["--prefix", pkg, "run", "build"];
     const opts = { cwd: root, stdio: "inherit", env, windowsHide: true };
-    const child = win
-      ? spawn(`npm ${args.join(" ")}`, { ...opts, shell: true })
-      : spawn("npm", args, opts);
+    const child = win ? spawn(`npm ${args.join(" ")}`, { ...opts, shell: true }) : spawn("npm", args, opts);
     child.on("error", (e) => {
       console.error(`✗ ${pkg} 起不来：${e.message}`);
       done(1);
@@ -67,7 +69,10 @@ function npm(pkg, env) {
 
 function shortSha() {
   try {
-    return execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], { encoding: "utf8", windowsHide: true }).trim();
+    return execFileSync("git", ["-C", root, "rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+      windowsHide: true,
+    }).trim();
   } catch {
     return "nogit";
   }

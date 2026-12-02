@@ -54,15 +54,30 @@ fs.mkdirSync(dir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "更新日志页探针" }] } },
-  { type: "message", id: "m2", parentId: "m1", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: "好。" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "更新日志页探针" }] },
+  },
+  {
+    type: "message",
+    id: "m2",
+    parentId: "m1",
+    timestamp: at,
+    message: { role: "assistant", content: [{ type: "text", text: "好。" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m2", timestamp: at, name: "更新日志页探针" },
 ];
 fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
 
 const PASS = "changelog-probe";
 const salt = crypto.randomBytes(16).toString("hex");
-fs.writeFileSync(path.join(STATE, "passphrase.hash"), `scrypt$${salt}$${crypto.scryptSync(PASS, salt, 32).toString("hex")}`);
+fs.writeFileSync(
+  path.join(STATE, "passphrase.hash"),
+  `scrypt$${salt}$${crypto.scryptSync(PASS, salt, 32).toString("hex")}`,
+);
 fs.writeFileSync(path.join(STATE, "passphrase.txt"), `${PASS}\n`);
 
 /**
@@ -103,7 +118,8 @@ const PRS = new Set([...LOG_TEXT.matchAll(/(?:^|\s)#(\d+)(?=\s|$)/gm)].map((m) =
 const withKind = (k) => batches.filter((b) => b.groups[k]).length;
 // 一条既含修复又含新增的批次：验「按批筛」就靠它。优先要有标题的（`## 未发布` 那一批没标题，
 // 页面上也就不画 h3，拿它比对标题比不出来）。
-const MIXED = batches.find((b) => b.date && b.groups.fix && b.groups.new) ?? batches.find((b) => b.groups.fix && b.groups.new);
+const MIXED =
+  batches.find((b) => b.date && b.groups.fix && b.groups.new) ?? batches.find((b) => b.groups.fix && b.groups.new);
 const SEEN = batches[1]?.title ?? "";
 if (TOTAL < 3 || !MIXED) {
   console.error("CHANGELOG.md 里批次太少，或找不到同时含修复与新增的一批，这个探针验不了");
@@ -196,7 +212,7 @@ try {
       const n = document.querySelector(sel);
       if (!n) return "missing";
       const cs = getComputedStyle(n);
-      return cs.display === "none" || cs.visibility === "hidden" ? "hidden" : (n.offsetWidth > 0 ? "shown" : "zero");
+      return cs.display === "none" || cs.visibility === "hidden" ? "hidden" : n.offsetWidth > 0 ? "shown" : "zero";
     };
     const pane = document.querySelector(".st-pane");
     const console_ = document.querySelector(".st-console");
@@ -216,9 +232,15 @@ try {
     };
   });
   ok(shell.nav === "hidden", `左栏设置导航在阅读态收掉了（${shell.nav}）`);
-  ok(shell.head === "hidden" && shell.foot === "hidden", `控制台头部与底栏都收掉（head=${shell.head} foot=${shell.foot}）`);
+  ok(
+    shell.head === "hidden" && shell.foot === "hidden",
+    `控制台头部与底栏都收掉（head=${shell.head} foot=${shell.foot}）`,
+  );
   ok(shell.cols === 1, `主体只剩一列（${shell.cols}）`);
-  ok(shell.paneScrolls && shell.panePadding === "0px", `滚动交给 pane 自己，且 pane 不留内边距（${shell.panePadding}）`);
+  ok(
+    shell.paneScrolls && shell.panePadding === "0px",
+    `滚动交给 pane 自己，且 pane 不留内边距（${shell.panePadding}）`,
+  );
   ok(shell.title === "更新日志" && shell.sub.includes("每一批改动"), `页头有标题与一行说明（${shell.title}）`);
   ok(shell.back && shell.close, "页头有「‹ 设置」与右上 ✕");
   ok(shell.seg === "本项目", `分段切在「本项目」（${shell.seg}）`);
@@ -240,8 +262,15 @@ try {
   ok(Math.abs(nums.stats[2] - PRS) <= 2, `PR 数 ${nums.stats[2]} ≈ 解析出的 ${PRS} 个`);
   ok(nums.batchCount === TOTAL, `时间线画了 ${nums.batchCount} 批（期望 ${TOTAL}）`);
   const unpub = batches.filter((b) => b.unpublished).length;
-  if (unpub) ok(nums.months[0].label === "未发布" && nums.months[0].n === unpub, `第一格是「未发布」×${unpub}（${nums.months[0]?.label} ${nums.months[0]?.n}）`);
-  ok(nums.months.reduce((n, m) => n + m.n, 0) === TOTAL, `月份计数之和 = 批数（${nums.months.reduce((n, m) => n + m.n, 0)}）`);
+  if (unpub)
+    ok(
+      nums.months[0].label === "未发布" && nums.months[0].n === unpub,
+      `第一格是「未发布」×${unpub}（${nums.months[0]?.label} ${nums.months[0]?.n}）`,
+    );
+  ok(
+    nums.months.reduce((n, m) => n + m.n, 0) === TOTAL,
+    `月份计数之和 = 批数（${nums.months.reduce((n, m) => n + m.n, 0)}）`,
+  );
 
   log("3) 引用 chip");
   const chips = await page.evaluate(() => {
@@ -268,12 +297,23 @@ try {
       fix: b.querySelectorAll(".ico--fix").length,
       other: b.querySelectorAll(".ico--new, .ico--decide").length,
     })),
-    months: [...document.querySelectorAll(".cl-rail .cl-month")].map((m) => Number(m.querySelector("em")?.textContent ?? "0")),
+    months: [...document.querySelectorAll(".cl-rail .cl-month")].map((m) =>
+      Number(m.querySelector("em")?.textContent ?? "0"),
+    ),
   }));
   ok(afterFix.batches.length === withKind("fix"), `只剩含修复的 ${withKind("fix")} 批（${afterFix.batches.length}）`);
-  ok(afterFix.batches.every((b) => b.fix > 0), "留下的每一批都真有修复条目");
-  ok(afterFix.batches.some((b) => b.other > 0), "批内的新增/决定条目没被筛掉（按批筛）");
-  ok(afterFix.batches.some((b) => b.title === MIXED.title), `混合那一批还在（${MIXED.title.slice(0, 18)}…）`);
+  ok(
+    afterFix.batches.every((b) => b.fix > 0),
+    "留下的每一批都真有修复条目",
+  );
+  ok(
+    afterFix.batches.some((b) => b.other > 0),
+    "批内的新增/决定条目没被筛掉（按批筛）",
+  );
+  ok(
+    afterFix.batches.some((b) => b.title === MIXED.title),
+    `混合那一批还在（${MIXED.title.slice(0, 18)}…）`,
+  );
   ok(afterFix.months.reduce((n, m) => n + m, 0) === afterFix.batches.length, "月份计数跟着筛选走");
   await page.screenshot({ path: path.join(OUT, "01-filter-fix.png") });
   ok(beforeFix === TOTAL, `筛前是全部 ${TOTAL} 批`);
@@ -309,18 +349,25 @@ try {
     };
   }, target.key);
   ok(jumped.onKey === target.key, `高亮跟到 ${target.label}（${jumped.onKey}）`);
-  ok(jumped.scrollTop > 40 && Math.abs(jumped.top) <= 40, `真的滚到了那一批（scrollTop=${jumped.scrollTop} top=${jumped.top}）`);
+  ok(
+    jumped.scrollTop > 40 && Math.abs(jumped.top) <= 40,
+    `真的滚到了那一批（scrollTop=${jumped.scrollTop} top=${jumped.top}）`,
+  );
 
   log("6)「上次看到这里」与页底设置块");
   const seen = await page.evaluate((t) => {
     const line = document.querySelector(".cl-unseen");
     const prev = line?.previousElementSibling;
-    const row = [...document.querySelectorAll(".cl-settings .settings-row")].find((r) => (r.textContent ?? "").includes("启动时自动打开更新日志"));
+    const row = [...document.querySelectorAll(".cl-settings .settings-row")].find((r) =>
+      (r.textContent ?? "").includes("启动时自动打开更新日志"),
+    );
     return {
       text: line?.textContent ?? "",
       prevTitle: prev?.querySelector("h3")?.textContent ?? "",
       hasRow: Boolean(row),
-      hasSeen: [...document.querySelectorAll(".cl-settings .settings-row .settings-name")].some((n) => (n.textContent ?? "").includes("上次看到")),
+      hasSeen: [...document.querySelectorAll(".cl-settings .settings-row .settings-name")].some((n) =>
+        (n.textContent ?? "").includes("上次看到"),
+      ),
       inPane: Boolean(document.querySelector(".cl-settings")),
     };
   }, SEEN);
@@ -336,7 +383,9 @@ try {
   await sleep(400);
   const bottom = await page.evaluate(() => {
     const pane = document.querySelector(".st-pane").getBoundingClientRect();
-    const row = [...document.querySelectorAll(".cl-settings .settings-row")].find((r) => (r.textContent ?? "").includes("启动时自动打开更新日志"));
+    const row = [...document.querySelectorAll(".cl-settings .settings-row")].find((r) =>
+      (r.textContent ?? "").includes("启动时自动打开更新日志"),
+    );
     if (!row) return null;
     const box = row.getBoundingClientRect();
     const name = row.querySelector(".settings-name");
@@ -363,7 +412,9 @@ try {
     const page_ = document.querySelector(".cl-page");
     const paneBox = pane.getBoundingClientRect();
     const close = document.querySelector(".cl-close")?.getBoundingClientRect();
-    const row = [...document.querySelectorAll(".cl-settings .settings-row")].find((r) => (r.textContent ?? "").includes("启动时自动打开更新日志"));
+    const row = [...document.querySelectorAll(".cl-settings .settings-row")].find((r) =>
+      (r.textContent ?? "").includes("启动时自动打开更新日志"),
+    );
     row?.scrollIntoView({ block: "center" });
     const rowBox = row?.getBoundingClientRect();
     return {
@@ -419,7 +470,9 @@ try {
   // 这条路进的人少，但它是唯一会碰到 `renderMarkdown` 与 `openPath` 的地方，得单独跑一遍。
   log("10) 旧桥（没有结构化日志）退回 markdown，正文里的文件链接仍能点开");
   // 真实响应得在页面里取：桥的 `/api/changelog` 要会话 cookie，node 那边的 fetch 会被挡回 401。
-  const real = await page.evaluate(() => fetch("/api/changelog?scope=self", { credentials: "same-origin" }).then((r) => r.json()));
+  const real = await page.evaluate(() =>
+    fetch("/api/changelog?scope=self", { credentials: "same-origin" }).then((r) => r.json()),
+  );
   await page.route(/\/api\/changelog\?scope=self$/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...real, log: null }) }),
   );
@@ -437,12 +490,19 @@ try {
   ok(fallback.reader && fallback.md > 200, `没有 log 时退回 markdown（${fallback.md} 字）`);
   ok(!fallback.hasTimeline, "退回 markdown 时不画时间线");
   const decisionLink = fallback.links.find((t) => t.includes("DECISIONS.md"));
-  ok(Boolean(decisionLink), `正文里的 DECISIONS.md 仍是链接（${decisionLink ?? fallback.links.slice(0, 3).join(" / ")}）`);
+  ok(
+    Boolean(decisionLink),
+    `正文里的 DECISIONS.md 仍是链接（${decisionLink ?? fallback.links.slice(0, 3).join(" / ")}）`,
+  );
   await page.locator('.cl-markdown a.file-link[title*="DECISIONS.md"]').first().click();
-  const shown = await until(async () => {
-    const n = page.locator(".viewer .viewer-path");
-    return (await n.count()) ? await n.first().innerText() : null;
-  }, 10000, "viewer opened");
+  const shown = await until(
+    async () => {
+      const n = page.locator(".viewer .viewer-path");
+      return (await n.count()) ? await n.first().innerText() : null;
+    },
+    10000,
+    "viewer opened",
+  );
   ok(shown.includes("DECISIONS.md"), `点链接打开了预览（${shown}）`);
   await page.keyboard.press("Escape");
   await until(async () => (await page.locator(".viewer").count()) === 0, 5000, "viewer closed");
@@ -463,7 +523,9 @@ try {
   await context.addCookies([{ name: cookie2.split("=")[0], value: cookie2.split("=").slice(1).join("="), url: BASE }]);
   // 弹窗的「有没有新批次」走的是 `GET /api/changelog?scope=self&unread=1`（和设置页那个不一样）：
   // 先把真响应抓下来，再把里面的 `log` 抹掉 —— 旧桥就是这个形状。
-  const claim = await page.evaluate(() => fetch("/api/changelog?scope=self&unread=1", { credentials: "same-origin" }).then((r) => r.json()));
+  const claim = await page.evaluate(() =>
+    fetch("/api/changelog?scope=self&unread=1", { credentials: "same-origin" }).then((r) => r.json()),
+  );
   ok(claim.status === "ok" && Boolean(claim.batch), `抓到了弹窗 claim（${claim.status}）`);
   await page.route(/\/api\/changelog\?scope=self&unread=1/, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...claim, log: null }) }),

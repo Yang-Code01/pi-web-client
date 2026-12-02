@@ -40,7 +40,10 @@ const msg = (id, parentId, role, text) => ({
   id,
   parentId,
   timestamp: old,
-  message: role === "user" ? { role, content: [{ type: "text", text }] } : { role, content: [{ type: "text", text }], model: "m", stopReason: "stop" },
+  message:
+    role === "user"
+      ? { role, content: [{ type: "text", text }] }
+      : { role, content: [{ type: "text", text }], model: "m", stopReason: "stop" },
 });
 const rows = [
   { type: "session", version: 3, id: BRANCH_ID, timestamp: old, cwd: REPO },
@@ -66,7 +69,11 @@ const check = (cond, msg) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const piLog = () =>
   fs.existsSync(PI_LOG)
-    ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
     : [];
 
 const bridgeOut = [];
@@ -153,16 +160,28 @@ try {
   const snap = await a.waitFor((m) => m.type === "session" && m.sessionId === BRANCH_ID, 10000, "snapshot");
   const texts = (items) => items.filter((it) => it.kind === "user" || it.kind === "assistant").map((it) => it.text);
   check(
-    JSON.stringify(texts(snap.items)) === JSON.stringify(["first question", "first answer", "current question", "current answer"]),
+    JSON.stringify(texts(snap.items)) ===
+      JSON.stringify(["first question", "first answer", "current question", "current answer"]),
     `leaf branch only (${JSON.stringify(texts(snap.items))})`,
   );
   // The terminal goes back to the other branch and continues there.
   const markA = a.seen.length;
   fs.appendFileSync(branchFile, JSON.stringify(msg("u4", "a2", "user", "back on the old branch")) + "\n");
-  const resent = await a.waitFor((m) => m.type === "items" && m.sessionId === BRANCH_ID, 5000, "branch switch resend", markA);
+  const resent = await a.waitFor(
+    (m) => m.type === "items" && m.sessionId === BRANCH_ID,
+    5000,
+    "branch switch resend",
+    markA,
+  );
   check(
     JSON.stringify(texts(resent.items)) ===
-      JSON.stringify(["first question", "first answer", "abandoned question", "abandoned answer", "back on the old branch"]),
+      JSON.stringify([
+        "first question",
+        "first answer",
+        "abandoned question",
+        "abandoned answer",
+        "back on the old branch",
+      ]),
     `branch switch resends the whole transcript (${JSON.stringify(texts(resent.items))})`,
   );
   // A plain append on the same branch is still incremental.
@@ -170,56 +189,99 @@ try {
   fs.appendFileSync(branchFile, JSON.stringify(msg("a4", "u4", "assistant", "appended answer")) + "\n");
   const added = await a.waitFor((m) => m.type === "item.add" && m.sessionId === BRANCH_ID, 5000, "append", markA2);
   check(added.item.text === "appended answer", "same-branch append arrives as item.add");
-  check(!a.seen.slice(markA2).some((m) => m.type === "items" && m.sessionId === BRANCH_ID), "no full resend for a plain append");
+  check(
+    !a.seen.slice(markA2).some((m) => m.type === "items" && m.sessionId === BRANCH_ID),
+    "no full resend for a plain append",
+  );
 
   // ------------------------------------------------------------------ B. user message reaches every page (#19)
   log("B. a message from page A shows up on page B");
   a.send({ type: "create", cwd: REPO, name: "session-sync" });
-  const created = await a.waitFor((m) => m.type === "session" && m.sessionId && m.sessionId !== BRANCH_ID, 20000, "created");
+  const created = await a.waitFor(
+    (m) => m.type === "session" && m.sessionId && m.sessionId !== BRANCH_ID,
+    20000,
+    "created",
+  );
   const sid = created.sessionId;
   b.send({ type: "subscribe", sessionId: sid });
   await b.waitFor((m) => m.type === "session" && m.sessionId === sid, 5000, "B subscribed");
   a.send({ type: "prompt", sessionId: sid, text: "hello from A", clientId: "local:test-1" });
-  const onB = await b.waitFor((m) => m.type === "item.add" && m.sessionId === sid && m.item?.kind === "user", 5000, "user item on B");
+  const onB = await b.waitFor(
+    (m) => m.type === "item.add" && m.sessionId === sid && m.item?.kind === "user",
+    5000,
+    "user item on B",
+  );
   check(onB.item.text === "hello from A", "page B receives the user message");
   check(onB.clientId === "local:test-1", "broadcast carries the sender's clientId");
-  const onA = await a.waitFor((m) => m.type === "item.add" && m.sessionId === sid && m.item?.kind === "user", 5000, "user item on A");
+  const onA = await a.waitFor(
+    (m) => m.type === "item.add" && m.sessionId === sid && m.item?.kind === "user",
+    5000,
+    "user item on A",
+  );
   check(onA.item.id === onB.item.id, "both pages get the same bridge id");
-  await b.waitFor((m) => m.type === "item.replace" && m.sessionId === sid && m.item?.text === "echo: hello from A", 5000, "answer on B");
+  await b.waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === sid && m.item?.text === "echo: hello from A",
+    5000,
+    "answer on B",
+  );
 
   // ------------------------------------------------------------------ C. extension UI (#18)
   log("C. extension notify / status / widget / title / editor text");
   const markC = b.seen.length;
   a.send({ type: "prompt", sessionId: sid, text: "EXT please" });
-  await b.waitFor((m) => m.type === "item.replace" && m.sessionId === sid && m.item?.text === "echo: EXT please", 5000, "EXT turn done", markC);
+  await b.waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === sid && m.item?.text === "echo: EXT please",
+    5000,
+    "EXT turn done",
+    markC,
+  );
   const sliceC = b.seen.slice(markC);
   const note = sliceC.find((m) => m.type === "notice" && /索引已更新/.test(m.text));
-  check(note?.level === "warn" && note.text === "索引已更新", `notify → warn notice, ANSI stripped (${JSON.stringify(note?.text)})`);
+  check(
+    note?.level === "warn" && note.text === "索引已更新",
+    `notify → warn notice, ANSI stripped (${JSON.stringify(note?.text)})`,
+  );
   const lastExt = [...sliceC].reverse().find((m) => m.type === "ext.ui" && m.sessionId === sid)?.ext;
-  check(JSON.stringify(lastExt?.status) === JSON.stringify([{ key: "lint", text: "lint ✓ 3 files" }]), `status: set, cleared, ANSI stripped (${JSON.stringify(lastExt?.status)})`);
+  check(
+    JSON.stringify(lastExt?.status) === JSON.stringify([{ key: "lint", text: "lint ✓ 3 files" }]),
+    `status: set, cleared, ANSI stripped (${JSON.stringify(lastExt?.status)})`,
+  );
   check(
     lastExt?.widgets?.length === 2 &&
-      lastExt.widgets.some((w) => w.key === "todo" && w.placement === "aboveEditor" && w.lines.join("|") === "TODO|- a|- b") &&
+      lastExt.widgets.some(
+        (w) => w.key === "todo" && w.placement === "aboveEditor" && w.lines.join("|") === "TODO|- a|- b",
+      ) &&
       lastExt.widgets.some((w) => w.key === "foot" && w.placement === "belowEditor"),
     "widgets keep lines and placement",
   );
   // 哨兵载荷不进页面：pi-subagents 那一行 `PI_SUBAGENT_ASYNC_JSON:{…}` 是给客户端解析的，
   // 原样铺出来只是一坨被截断的 JSON；「子代理在跑」另有 D170 的 .bg-bar。
-  check(!(lastExt?.widgets ?? []).some((w) => w.key === "subagent-async" || w.lines.join("").includes("PI_SUBAGENT_ASYNC_JSON")), "protocol-payload widget is dropped");
+  check(
+    !(lastExt?.widgets ?? []).some(
+      (w) => w.key === "subagent-async" || w.lines.join("").includes("PI_SUBAGENT_ASYNC_JSON"),
+    ),
+    "protocol-payload widget is dropped",
+  );
   check(lastExt?.title === "pi — fake title", "title");
   const editor = sliceC.find((m) => m.type === "editor.set" && m.sessionId === sid);
   check(editor?.text === "prefilled by extension", "set_editor_text → editor.set");
   const markC2 = b.seen.length;
   b.send({ type: "subscribe", sessionId: sid });
   const resub = await b.waitFor((m) => m.type === "session" && m.sessionId === sid, 5000, "re-subscribe", markC2);
-  check(resub.ext?.status?.length === 1 && resub.ext?.widgets?.length === 2 && resub.ext?.title === "pi — fake title", "snapshot carries the extension UI for late joiners");
+  check(
+    resub.ext?.status?.length === 1 && resub.ext?.widgets?.length === 2 && resub.ext?.title === "pi — fake title",
+    "snapshot carries the extension UI for late joiners",
+  );
   check(!piLog().some((e) => e.t === "ui-response"), "fire-and-forget requests were not answered");
 
   // ------------------------------------------------------------------ D. compact instructions
   log("D. /compact <instructions>");
   a.send({ type: "compact", sessionId: sid, instructions: "keep the API decisions" });
   await until(() => piLog().some((e) => e.t === "compact-end"), 5000, "compaction");
-  check(piLog().find((e) => e.t === "compact-start")?.instructions === "keep the API decisions", "customInstructions reached pi");
+  check(
+    piLog().find((e) => e.t === "compact-start")?.instructions === "keep the API decisions",
+    "customInstructions reached pi",
+  );
 } catch (err) {
   failed = true;
   console.error("ERROR", err.message);

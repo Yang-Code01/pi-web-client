@@ -86,7 +86,15 @@ function changelogText(maxBytes = 200_000): string {
 export async function selfChangelog(maxBytes = 200_000): Promise<SelfChangelog> {
   const text = changelogText(maxBytes);
   const { branch, commit } = await readHead();
-  return { version: productVersion(), branch, commit, root: ROOT, text, log: parseSelfLog(text), repo: await readRepo() };
+  return {
+    version: productVersion(),
+    branch,
+    commit,
+    root: ROOT,
+    text,
+    log: parseSelfLog(text),
+    repo: await readRepo(),
+  };
 }
 
 /**
@@ -194,7 +202,6 @@ export function whatsnewDecision(input: {
   return { status: "ok", batch: batches[0], older: batches.slice(1, unread) };
 }
 
-
 // ---------------------------------------------------------------- 状态与派发（#588）
 
 /** 「这次启动已经把未读交给了某个页面」—— 只在进程内，重启就清；窗口过了就能再派一次。 */
@@ -262,7 +269,9 @@ export async function takeWhatsnew(
 }
 
 /** 弹窗真的打开了：把「看到哪一批」与「上次弹出时刻」一起写盘。 */
-export function markWhatsnewSeen(now = Date.now()): { ok: true; seenTitle: string } | { ok: false; reason: "not-claimed" } {
+export function markWhatsnewSeen(
+  now = Date.now(),
+): { ok: true; seenTitle: string } | { ok: false; reason: "not-claimed" } {
   if (!claimed) return { ok: false, reason: "not-claimed" };
   const state = readWhatsnewState();
   writeJson(whatsnewFile(), { ...state, seenTitle: claimed.title, lastShownAt: now });

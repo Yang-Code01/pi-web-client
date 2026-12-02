@@ -7,7 +7,13 @@
  * - id 是稳定标识，存在 `pi.prefs.theme` 里：不能翻译、不能改名；显示名走 `tr()`。
  * - 默认是 `mac-light`；旧版本存过的七套配色主题由 `migrateThemePrefs()` 按明暗与色相映射过来。
  */
-import { DEFAULT_MAC_ACCENT, MAC_ACCENTS, MAC_ACCENTS_LIGHT, MAC_ACCENTS_MUTED, MAC_ACCENTS_MUTED_LIGHT } from "./palette.ts";
+import {
+  DEFAULT_MAC_ACCENT,
+  MAC_ACCENTS,
+  MAC_ACCENTS_LIGHT,
+  MAC_ACCENTS_MUTED,
+  MAC_ACCENTS_MUTED_LIGHT,
+} from "./palette.ts";
 
 export const THEME_IDS = ["mac-light", "mac-dark", "mac-midnight"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
@@ -34,9 +40,24 @@ export type ThemeInfo = {
 export const THEMES: ThemeInfo[] = [
   // 照 macOS 的系统配色取值 —— 中性灰阶、不带色偏，信号色用 Apple 的 system 色
   // （浅底用它的高对比版本）。浅色是 Sonoma 窗口那种 #f5f5f7，深色是石墨中性灰，午夜蓝取 MacBook「午夜色」的蓝黑。
-  { id: "mac-light", label: "Mac 浅色", demo: { bg: "#f5f5f7", panel: "#ffffff", text: "#1d1d1f", line: "#c7c7cc" }, light: true },
-  { id: "mac-dark", label: "Mac 深色", demo: { bg: "#1c1c1e", panel: "#2c2c2e", text: "#f5f5f7", line: "#48484a" }, light: false },
-  { id: "mac-midnight", label: "Mac 午夜蓝", demo: { bg: "#171c26", panel: "#242b3a", text: "#eef1f7", line: "#434d63" }, light: false },
+  {
+    id: "mac-light",
+    label: "Mac 浅色",
+    demo: { bg: "#f5f5f7", panel: "#ffffff", text: "#1d1d1f", line: "#c7c7cc" },
+    light: true,
+  },
+  {
+    id: "mac-dark",
+    label: "Mac 深色",
+    demo: { bg: "#1c1c1e", panel: "#2c2c2e", text: "#f5f5f7", line: "#48484a" },
+    light: false,
+  },
+  {
+    id: "mac-midnight",
+    label: "Mac 午夜蓝",
+    demo: { bg: "#171c26", panel: "#242b3a", text: "#eef1f7", line: "#434d63" },
+    light: false,
+  },
 ];
 
 export function isTheme(v: unknown): v is ThemeId {
@@ -82,17 +103,26 @@ const LEGACY_ACCENT_MAP: Record<string, string> = {
  * - 幂等：迁过一次之后 `theme` 已经是 Mac 三套之一，第二次不会再动。
  */
 export function migrateThemePrefs(raw: unknown): { theme: ThemeId; macAccent: string; accentTone: AccentTone } {
-  const p = (raw && typeof raw === "object" ? raw : {}) as { theme?: unknown; accent?: unknown; macAccent?: unknown; accentTone?: unknown };
+  const p = (raw && typeof raw === "object" ? raw : {}) as {
+    theme?: unknown;
+    accent?: unknown;
+    macAccent?: unknown;
+    accentTone?: unknown;
+  };
   // 一律 hasOwn：这些都是普通对象，`in` / 取下标会让 "constructor" / "toString" 混进来。
   const legacyTheme = typeof p.theme === "string" && Object.hasOwn(LEGACY_THEME_MAP, p.theme) ? p.theme : null;
-  const theme: ThemeId = isTheme(p.theme) ? p.theme : (legacyTheme ? LEGACY_THEME_MAP[legacyTheme] : undefined) ?? DEFAULT_THEME;
+  const theme: ThemeId = isTheme(p.theme)
+    ? p.theme
+    : ((legacyTheme ? LEGACY_THEME_MAP[legacyTheme] : undefined) ?? DEFAULT_THEME);
   const stored = typeof p.macAccent === "string" && Object.hasOwn(MAC_ACCENTS, p.macAccent) ? p.macAccent : undefined;
   const legacyAccent =
-    typeof p.accent === "string" && Object.hasOwn(LEGACY_ACCENT_MAP, p.accent) ? LEGACY_ACCENT_MAP[p.accent] : undefined;
+    typeof p.accent === "string" && Object.hasOwn(LEGACY_ACCENT_MAP, p.accent)
+      ? LEGACY_ACCENT_MAP[p.accent]
+      : undefined;
   // D337 之前的版本根本没有 `theme` 键：那时生效的就是 `accent`，同样算「旧用户」。
   // 漏掉这一支会把他们的颜色静默换成系统蓝，而且写回之后再也找不回来。
   const legacyUser = legacyTheme !== null || p.theme === undefined;
-  const macAccent = (legacyUser ? legacyAccent ?? stored : stored) ?? DEFAULT_MAC_ACCENT;
+  const macAccent = (legacyUser ? (legacyAccent ?? stored) : stored) ?? DEFAULT_MAC_ACCENT;
   const accentTone = isAccentTone(p.accentTone) ? p.accentTone : DEFAULT_ACCENT_TONE;
   return { theme, macAccent, accentTone };
 }

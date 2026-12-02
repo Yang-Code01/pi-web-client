@@ -22,7 +22,11 @@ const tools = [
 ];
 approvalGate({ on: (ev, fn) => (handlers[ev] = fn), getAllTools: () => tools, registerTool: () => {} });
 const asked = [];
-const ctx = { cwd: dir, hasUI: true, ui: { confirm: async (title, message) => (asked.push(`${title} | ${message}`), false) } };
+const ctx = {
+  cwd: dir,
+  hasUI: true,
+  ui: { confirm: async (title, message) => (asked.push(`${title} | ${message}`), false) },
+};
 const call = async (toolName, input = {}) => {
   asked.length = 0;
   const r = await handlers.tool_call({ toolName, input }, ctx);
@@ -53,15 +57,19 @@ setMode("ask");
     const dashCSpaced = await call("bash", { command: 'git -C "/tmp/wt dir" push -u origin HEAD' });
     const dashCTwice = await call("bash", { command: "git -C . -C '/tmp/wt/feat/x' push origin HEAD" });
     expect(dashC, { blocked: true, asked: true }, "git -C '…' push 要问");
-    expect(dashCSpaced, { blocked: true, asked: true }, "git -C \"…\" push 也要问");
+    expect(dashCSpaced, { blocked: true, asked: true }, 'git -C "…" push 也要问');
     expect(dashCTwice, { blocked: true, asked: true }, "git -C . -C … push（重复 -C）也要问");
   }
 
   // 绕过路径：全局参数插在中间、GraphQL、并分支的 /merges、反斜杠续行。
   const repoFlag = await call("bash", { command: "gh -R a/b pr merge 12" });
   const prGroupFlag = await call("bash", { command: "gh pr -R a/b merge 12 --squash" });
-  const graphql = await call("bash", { command: `gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:"x"}){pullRequest{merged}}}'` });
-  const autoMerge = await call("bash", { command: `gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}'` });
+  const graphql = await call("bash", {
+    command: `gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:"x"}){pullRequest{merged}}}'`,
+  });
+  const autoMerge = await call("bash", {
+    command: `gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}'`,
+  });
   const merges = await call("bash", { command: "gh api -X POST repos/a/b/merges -f base=main -f head=feat" });
   const continued = await call("bash", { command: "gh -R a/b \\\n  pr merge \\\n  12" });
   expect(repoFlag, { blocked: true, asked: true }, "gh -R a/b pr merge 要问（全局参数插中间）");
@@ -72,7 +80,12 @@ setMode("ask");
   expect(continued, { blocked: true, asked: true }, "反斜杠续行拆开的 gh pr merge 要问");
 
   // 不能因为放宽而误伤日常的只读 gh 命令（多看几眼，代价是多一次审批框）。
-  for (const command of ["gh pr view 12 --json state", "gh pr list --state open", "gh repo view a/b", "gh issue list -R a/b"]) {
+  for (const command of [
+    "gh pr view 12 --json state",
+    "gh pr list --state open",
+    "gh repo view a/b",
+    "gh issue list -R a/b",
+  ]) {
     expect(await call("bash", { command }), { blocked: false, asked: false }, `${command} 不问`);
   }
 }
@@ -83,29 +96,61 @@ expect(await call("read", { path: "a.txt" }), { blocked: false, asked: false }, 
 expect(await call("grep", { pattern: "x" }), { blocked: false, asked: false }, "grep passes");
 expect(await call("question", {}), { blocked: false, asked: false }, "the web's question tool passes");
 expect(await call("mcp__docs__search", {}), { blocked: false, asked: false }, "MCP tool with readOnlyHint passes");
-expect(await call("codemode", { code: "…" }), { blocked: false, asked: false }, "codemode passes (its inner calls come through this hook)");
+expect(
+  await call("codemode", { code: "…" }),
+  { blocked: false, asked: false },
+  "codemode passes (its inner calls come through this hook)",
+);
 expect(await call("mail_read", { uid: 1 }), { blocked: false, asked: false }, "mail_read passes (read-only mail)");
-expect(await call("mail_image", { uid: 1, index: 0 }), { blocked: false, asked: false }, "mail_image passes (reads inline image, no disk)");
-expect(await call("mail_attachment", { uid: 1, index: 0 }), { blocked: true, asked: false }, "mail_attachment blocked (writes disk)");
-expect(await call("mail_send", { to: "a@b.com", subject: "x", text: "y" }), { blocked: true, asked: false }, "mail_send blocked (talks outward)");
+expect(
+  await call("mail_image", { uid: 1, index: 0 }),
+  { blocked: false, asked: false },
+  "mail_image passes (reads inline image, no disk)",
+);
+expect(
+  await call("mail_attachment", { uid: 1, index: 0 }),
+  { blocked: true, asked: false },
+  "mail_attachment blocked (writes disk)",
+);
+expect(
+  await call("mail_send", { to: "a@b.com", subject: "x", text: "y" }),
+  { blocked: true, asked: false },
+  "mail_send blocked (talks outward)",
+);
 expect(await call("bash", { command: "ls" }), { blocked: true, asked: false }, "bash blocked");
 expect(await call("write", { path: "a.txt" }), { blocked: true, asked: false }, "write blocked");
-expect(await call("mcp__db__drop_table", {}), { blocked: true, asked: false }, "MCP tool without the hint blocked (used to pass)");
+expect(
+  await call("mcp__db__drop_table", {}),
+  { blocked: true, asked: false },
+  "MCP tool without the hint blocked (used to pass)",
+);
 expect(await call("todo_write", {}), { blocked: true, asked: false }, "extension tool blocked (used to pass)");
 
 console.log("strict: everything that is not known to only look asks");
 setMode("strict");
 expect(await call("read", { path: "a.txt" }), { blocked: false, asked: false }, "read does not ask");
 expect(await call("bash", { command: "ls" }), { blocked: true, asked: true }, "bash asks (denied here)");
-expect(await call("mcp__db__drop_table", { table: "t" }), { blocked: true, asked: true }, "MCP tool asks (used to pass)");
+expect(
+  await call("mcp__db__drop_table", { table: "t" }),
+  { blocked: true, asked: true },
+  "MCP tool asks (used to pass)",
+);
 console.log(`      asked: ${asked[0]}`);
 setMode("strict", ["tool:mcp__db__drop_table"]);
-expect(await call("mcp__db__drop_table", { table: "t" }), { blocked: false, asked: false }, "\"always\" for a tool remembers the tool");
+expect(
+  await call("mcp__db__drop_table", { table: "t" }),
+  { blocked: false, asked: false },
+  '"always" for a tool remembers the tool',
+);
 expect(await call("todo_write", {}), { blocked: true, asked: true }, "…and only that tool");
 
 console.log("ask (default) and auto are unchanged");
 setMode("ask");
-expect(await call("mcp__db__drop_table", {}), { blocked: false, asked: false }, "ask: non-shell, non-write tool passes as before");
+expect(
+  await call("mcp__db__drop_table", {}),
+  { blocked: false, asked: false },
+  "ask: non-shell, non-write tool passes as before",
+);
 expect(await call("bash", { command: "rm -rf x" }), { blocked: true, asked: true }, "ask: rm still asks");
 setMode("auto");
 expect(await call("bash", { command: "rm -rf x" }), { blocked: false, asked: false }, "auto: nothing asks");

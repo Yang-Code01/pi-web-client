@@ -38,7 +38,19 @@ const check = (name, ok, detail = "") => {
 const git = (cwd, ...args) =>
   execFileSync(
     "git",
-    ["-C", cwd, "-c", "core.fsmonitor=false", "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-C",
+      cwd,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { encoding: "utf8" },
   ).trim();
 
@@ -71,16 +83,20 @@ put(api, "a.txt", "from-feat");
 git(api, "checkout", "-q", "main");
 fs.writeFileSync(path.join(api, "dirty.txt"), "dirty\n");
 put(ui, "u.txt", "ui");
-for (const dir of ["docs", "scripts", "node_modules", ".cache"]) fs.mkdirSync(path.join(umbrella, dir), { recursive: true });
+for (const dir of ["docs", "scripts", "node_modules", ".cache"])
+  fs.mkdirSync(path.join(umbrella, dir), { recursive: true });
 fs.writeFileSync(path.join(umbrella, "docs", "readme.md"), "docs\n");
-check("伞形目录不是仓库", (() => {
-  try {
-    git(umbrella, "rev-parse", "--show-toplevel");
-    return false;
-  } catch {
-    return true;
-  }
-})());
+check(
+  "伞形目录不是仓库",
+  (() => {
+    try {
+      git(umbrella, "rev-parse", "--show-toplevel");
+      return false;
+    } catch {
+      return true;
+    }
+  })(),
+);
 
 fs.mkdirSync(STATE, { recursive: true });
 const env = {
@@ -172,12 +188,23 @@ try {
 
   // 第一层：api / ui 是仓库；docs、scripts 不是；node_modules 与点目录不出现。
   await page.waitForFunction(
-    (dir) => [...document.querySelectorAll(".repos-row")].some((row) => row.dataset.dir === dir && row.querySelector(".repos-git")),
+    (dir) =>
+      [...document.querySelectorAll(".repos-row")].some(
+        (row) => row.dataset.dir === dir && row.querySelector(".repos-git"),
+      ),
     posix(api),
     { timeout: 20000 },
   );
   const names = await page.$$eval(".repos-row .repos-name", (els) => els.map((e) => e.textContent));
-  check("只列目录、藏掉点目录与 node_modules", names.includes("api") && names.includes("ui") && names.includes("docs") && !names.includes("node_modules") && !names.some((n) => n?.startsWith(".")), names.join(","));
+  check(
+    "只列目录、藏掉点目录与 node_modules",
+    names.includes("api") &&
+      names.includes("ui") &&
+      names.includes("docs") &&
+      !names.includes("node_modules") &&
+      !names.some((n) => n?.startsWith(".")),
+    names.join(","),
+  );
   const apiRowText = await page.locator(`.repos-row[data-dir="${api.replace(/\\/g, "/")}"]`).innerText();
   check("子仓库行标了分支", apiRowText.includes("main"), apiRowText);
   const uiRowText = await page.locator(`.repos-row[data-dir="${ui.replace(/\\/g, "/")}"]`).innerText();
@@ -187,12 +214,18 @@ try {
   await page.click(`.repos-row[data-dir="${api.replace(/\\/g, "/")}"]`);
   await page.waitForSelector(".branch-sheet.go-embedded", { timeout: 20000 });
   check("右栏内嵌工作台", (await page.locator(".repos-sheet .branch-back").count()) === 0);
-  check("内嵌时不再画自己的标题和 ✕", (await page.locator(".branch-sheet.go-embedded .branch-title").isHidden()) === true && (await page.locator(".branch-sheet.go-embedded .branch-x").isHidden()) === true);
+  check(
+    "内嵌时不再画自己的标题和 ✕",
+    (await page.locator(".branch-sheet.go-embedded .branch-title").isHidden()) === true &&
+      (await page.locator(".branch-sheet.go-embedded .branch-x").isHidden()) === true,
+  );
   const crumb = await page.locator(".repos-crumb").innerText();
   check("头部显示仓库与分支", crumb.includes("api") && crumb.includes("main"), crumb.replace(/\n/g, " "));
   await page.waitForSelector(".branch-sheet.go-embedded .go-tabs", { timeout: 20000 });
-  await page.waitForSelector(".branch-sheet.go-embedded .go-tabs button[data-tab=\"history\"]", { timeout: 20000 });
-  const tabButtons = await page.$$eval(".branch-sheet.go-embedded .go-tabs button", (els) => els.map((e) => e.getAttribute("data-tab")));
+  await page.waitForSelector('.branch-sheet.go-embedded .go-tabs button[data-tab="history"]', { timeout: 20000 });
+  const tabButtons = await page.$$eval(".branch-sheet.go-embedded .go-tabs button", (els) =>
+    els.map((e) => e.getAttribute("data-tab")),
+  );
   check("三个 tab 都在", tabButtons.length === 3, tabButtons.join("/"));
 
   // 分支 aside 收进面板头部下拉。
@@ -201,11 +234,19 @@ try {
   check("点开浮层能看到分支列表", (await page.locator(".go-side-pop").isVisible()) === true);
   check("浮层里仍有两颗 CTA", (await page.locator(".go-side-pop .go-side-cta").count()) === 2);
   check("浮层里有分支分组标题", (await page.locator(".go-side-pop .go-side-title").innerText()).includes("分支"));
-  check("历史占满宽：aside 不在列里，只在下拉里", (await page.locator(".branch-sheet.go-embedded .go-history aside.go-branch-side").count()) === 0 && (await page.locator(".go-side-pop aside.go-branch-side").count()) === 1);
+  check(
+    "历史占满宽：aside 不在列里，只在下拉里",
+    (await page.locator(".branch-sheet.go-embedded .go-history aside.go-branch-side").count()) === 0 &&
+      (await page.locator(".go-side-pop aside.go-branch-side").count()) === 1,
+  );
 
   // 竖条折叠：折叠后树只剩 26px 的竖条，点它回来。
   await page.click(".repos-tree .repos-fold");
-  check("目录列折叠成竖条", (await page.locator(".repos-strip-tree").isVisible()) === true && (await page.locator(".repos-tree").isHidden()) === true);
+  check(
+    "目录列折叠成竖条",
+    (await page.locator(".repos-strip-tree").isVisible()) === true &&
+      (await page.locator(".repos-tree").isHidden()) === true,
+  );
   const stripLabel = await page.locator(".repos-strip-tree .repos-strip-label").innerText();
   check("竖条上写着「目录」", stripLabel === "目录", stripLabel);
   await page.click(".repos-strip-tree");
@@ -213,7 +254,10 @@ try {
 
   // Esc 层叠：先关分支浮层，再关窗；不是一把把窗关了。
   await page.keyboard.press("Escape");
-  check("第一次 Esc 只关浮层", (await page.locator(".go-side-pop").isHidden()) === true && (await page.locator(".repos-sheet").count()) === 1);
+  check(
+    "第一次 Esc 只关浮层",
+    (await page.locator(".go-side-pop").isHidden()) === true && (await page.locator(".repos-sheet").count()) === 1,
+  );
   await page.keyboard.press("Escape");
   check("第二次 Esc 关窗", (await page.locator(".repos-sheet").count()) === 0);
 
@@ -241,21 +285,55 @@ try {
   await page.click(".cwd-chip");
   await page.waitForSelector(".repos-sheet", { timeout: 15000 });
   const wideState = await page.evaluate(() => {
-    const shown = (sel) => { const n = document.querySelector(sel); return n ? getComputedStyle(n).display !== "none" : false; };
-    return { drawer: shown(".repos-drawerbtn"), rail: shown(".repos-rail"), sheetW: Math.round(parseFloat(getComputedStyle(document.querySelector(".repos-sheet")).width)) };
+    const shown = (sel) => {
+      const n = document.querySelector(sel);
+      return n ? getComputedStyle(n).display !== "none" : false;
+    };
+    return {
+      drawer: shown(".repos-drawerbtn"),
+      rail: shown(".repos-rail"),
+      sheetW: Math.round(parseFloat(getComputedStyle(document.querySelector(".repos-sheet")).width)),
+    };
   });
-  check("宽卡（1240）时三列照旧", wideState.sheetW >= 1000 && wideState.drawer === false && wideState.rail === true, JSON.stringify(wideState));
-  await page.evaluate(() => { document.querySelector(".repos-sheet").style.width = "600px"; });
+  check(
+    "宽卡（1240）时三列照旧",
+    wideState.sheetW >= 1000 && wideState.drawer === false && wideState.rail === true,
+    JSON.stringify(wideState),
+  );
+  await page.evaluate(() => {
+    document.querySelector(".repos-sheet").style.width = "600px";
+  });
   await page.waitForTimeout(250);
   const narrowState = await page.evaluate(() => {
-    const shown = (sel) => { const n = document.querySelector(sel); return n ? getComputedStyle(n).display !== "none" : false; };
-    return { drawer: shown(".repos-drawerbtn"), rail: shown(".repos-rail"), tree: shown(".repos-tree"), crumb: shown(".repos-crumb"), vw: innerWidth };
+    const shown = (sel) => {
+      const n = document.querySelector(sel);
+      return n ? getComputedStyle(n).display !== "none" : false;
+    };
+    return {
+      drawer: shown(".repos-drawerbtn"),
+      rail: shown(".repos-rail"),
+      tree: shown(".repos-tree"),
+      crumb: shown(".repos-crumb"),
+      vw: innerWidth,
+    };
   });
-  check("卡拨到 600（视口还是 1280）：换「目录」抽屉", narrowState.drawer === true && narrowState.vw > 720, JSON.stringify(narrowState));
-  check("同一时刻目录列与仓库列让位", narrowState.rail === false && narrowState.tree === false && narrowState.crumb === false);
-  await page.evaluate(() => { document.querySelector(".repos-sheet").style.width = ""; });
+  check(
+    "卡拨到 600（视口还是 1280）：换「目录」抽屉",
+    narrowState.drawer === true && narrowState.vw > 720,
+    JSON.stringify(narrowState),
+  );
+  check(
+    "同一时刻目录列与仓库列让位",
+    narrowState.rail === false && narrowState.tree === false && narrowState.crumb === false,
+  );
+  await page.evaluate(() => {
+    document.querySelector(".repos-sheet").style.width = "";
+  });
   await page.waitForTimeout(200);
-  check("拨回来自动还原三列", await page.evaluate(() => getComputedStyle(document.querySelector(".repos-rail")).display !== "none"));
+  check(
+    "拨回来自动还原三列",
+    await page.evaluate(() => getComputedStyle(document.querySelector(".repos-rail")).display !== "none"),
+  );
   await page.keyboard.press("Escape");
 
   // 仓库会话：chip 还是复制，不弹窗。
@@ -263,7 +341,10 @@ try {
   await page.waitForSelector(".git-chip", { timeout: 20000 });
   if (await page.locator(".cwd-chip[hidden]").count()) await page.click('.side-toggle[data-act="sessions"]');
   await page.waitForSelector(".cwd-chip:not([hidden])", { timeout: 10000 });
-  check("仓库 cwd 的 chip 仍是复制提示", (await page.getAttribute(".cwd-chip", "title"))?.includes("点一下复制路径") === true);
+  check(
+    "仓库 cwd 的 chip 仍是复制提示",
+    (await page.getAttribute(".cwd-chip", "title"))?.includes("点一下复制路径") === true,
+  );
   await page.click(".cwd-chip");
   await page.waitForTimeout(150);
   check("仓库会话点 chip 不弹窗", (await page.locator(".repos-sheet").count()) === 0);

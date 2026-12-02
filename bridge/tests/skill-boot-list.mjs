@@ -37,7 +37,10 @@ fs.mkdirSync(STATE, { recursive: true });
 // 盘上的那份清单：用户技能目录里放一个，别的什么都不放 —— 「只有 pi 知道」的那个只出现在桩 pi 的回包里。
 const SKILL_DIR = path.join(AGENT, "skills", "alpha-skill");
 fs.mkdirSync(SKILL_DIR, { recursive: true });
-fs.writeFileSync(path.join(SKILL_DIR, "SKILL.md"), "---\nname: alpha-skill\ndescription: 盘上那个技能\n---\n\n正文。\n");
+fs.writeFileSync(
+  path.join(SKILL_DIR, "SKILL.md"),
+  "---\nname: alpha-skill\ndescription: 盘上那个技能\n---\n\n正文。\n",
+);
 
 const PI_COMMANDS = [
   { name: "skill:alpha-skill", description: "盘上那个技能", source: "skill" },
@@ -141,7 +144,11 @@ try {
 
   log(`创建会话（桩 pi 「启动」${STARTUP_MS} ms，桥只等 ${WINDOW_MS} ms）`);
   send({ type: "create", cwd: REPO, name: "启动窗口里的清单" });
-  const created = await waitFor((m) => m.type === "session" && m.state?.name === "启动窗口里的清单", 20000, "session 帧");
+  const created = await waitFor(
+    (m) => m.type === "session" && m.state?.name === "启动窗口里的清单",
+    20000,
+    "session 帧",
+  );
   const sid = created.sessionId ?? created.state?.id;
   check(Boolean(sid), `会话建好 ${sid}`);
   const starting = frames.find((f) => f.msg.type === "session.state" && f.msg.session?.id === sid);
@@ -188,12 +195,18 @@ try {
 
   // ---- 4. 窗口里问了两次，只推一次
   await sleep(400);
-  const pushes = frames.filter((f) => f.msg.type === "commands" && f.msg.sessionId === sid && names(f.msg.commands).includes("skill:boot-only"));
+  const pushes = frames.filter(
+    (f) => f.msg.type === "commands" && f.msg.sessionId === sid && names(f.msg.commands).includes("skill:boot-only"),
+  );
   check(pushes.length === 1, `只推一次（推了 ${pushes.length} 次）`);
 
   // ---- 5. 之后的普通请求仍是权威清单，且不再推
   const t3 = Date.now();
-  const againWait = waitFor((m) => m.type === "commands" && m.sessionId === sid && names(m.commands).length === PI_COMMANDS.length, 10000, "启动后的 commands");
+  const againWait = waitFor(
+    (m) => m.type === "commands" && m.sessionId === sid && names(m.commands).length === PI_COMMANDS.length,
+    10000,
+    "启动后的 commands",
+  );
   send({ type: "commands", sessionId: sid, cwd: REPO });
   const again = await againWait;
   check(Date.now() - t3 < WINDOW_MS, `启动后 commands 也很快（${Date.now() - t3} ms）`);

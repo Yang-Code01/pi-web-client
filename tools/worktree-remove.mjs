@@ -34,8 +34,14 @@ if (!fs.existsSync(wt)) {
 }
 
 // 必须是登记过的 worktree，而且不能是主检出（主检出删不得）。
-const list = execFileSync("git", ["-C", wt, "worktree", "list", "--porcelain"], { encoding: "utf8", windowsHide: true });
-const trees = list.split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => path.resolve(l.slice(9)));
+const list = execFileSync("git", ["-C", wt, "worktree", "list", "--porcelain"], {
+  encoding: "utf8",
+  windowsHide: true,
+});
+const trees = list
+  .split(/\r?\n/)
+  .filter((l) => l.startsWith("worktree "))
+  .map((l) => path.resolve(l.slice(9)));
 const same = (a, b) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 if (!trees.some((t) => same(t, wt))) {
   console.error(`不是登记过的 worktree: ${wt}`);

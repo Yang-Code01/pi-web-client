@@ -12,7 +12,17 @@
  * verdict 归一化与取条目顺序直接引桥端那一份（`bridge/src/review-verdicts.ts`），
  * 别在这里再抄一张同义词表。
  */
-import { LIST_KEYS, PATH_KEYS, VERDICT_KEYS, fenceBlocks, lastTopLevelJsonStart, normVerdict, topLevelJsonRanges, verdictFields, verdictList } from "../../bridge/src/review-verdicts.ts";
+import {
+  LIST_KEYS,
+  PATH_KEYS,
+  VERDICT_KEYS,
+  fenceBlocks,
+  lastTopLevelJsonStart,
+  normVerdict,
+  topLevelJsonRanges,
+  verdictFields,
+  verdictList,
+} from "../../bridge/src/review-verdicts.ts";
 import type { VerdictKind } from "../../bridge/src/review-verdicts.ts";
 
 export type ReceiptKind = VerdictKind;

@@ -11,7 +11,10 @@ import { VERSION } from "./paths.ts";
  */
 const raw: { id?: unknown; webId?: unknown } = (() => {
   try {
-    return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "build-id.json"), "utf8")) ?? {};
+    return (
+      JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "build-id.json"), "utf8")) ??
+      {}
+    );
   } catch {
     return {};
   }

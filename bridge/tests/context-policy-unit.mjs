@@ -27,8 +27,15 @@ test("parsePercent: numbers, numeric strings, junk", () => {
 });
 
 test("contextFromSettings: reads the web.* keys only", () => {
-  const json = { web: { autoCompactPercent: "82", autoHandoffEnabled: true, autoHandoffPercent: 88 }, compaction: { enabled: false } };
-  assert.deepEqual(contextFromSettings(json), { autoCompactPercent: 82, autoHandoffEnabled: true, autoHandoffPercent: 88 });
+  const json = {
+    web: { autoCompactPercent: "82", autoHandoffEnabled: true, autoHandoffPercent: 88 },
+    compaction: { enabled: false },
+  };
+  assert.deepEqual(contextFromSettings(json), {
+    autoCompactPercent: 82,
+    autoHandoffEnabled: true,
+    autoHandoffPercent: 88,
+  });
   assert.deepEqual(contextFromSettings({ web: { autoHandoffEnabled: "yes" } }), {});
   assert.deepEqual(contextFromSettings(null), {});
   assert.equal(compactionEnabledFrom(json), false);
@@ -37,7 +44,11 @@ test("contextFromSettings: reads the web.* keys only", () => {
 
 test("resolveContext: session > project > global, then defaults", () => {
   const p = resolveContext(
-    layers({ autoCompactPercent: 60 }, { autoCompactPercent: 74, autoHandoffEnabled: true, autoHandoffPercent: 82 }, { autoCompactPercent: 90 }),
+    layers(
+      { autoCompactPercent: 60 },
+      { autoCompactPercent: 74, autoHandoffEnabled: true, autoHandoffPercent: 82 },
+      { autoCompactPercent: 90 },
+    ),
   );
   assert.equal(p.compactPercent, 60);
   assert.equal(p.compactFrom, "session");
@@ -110,23 +121,51 @@ test("decideContext: the small-window clamp applies to the handoff line too", ()
 
 test("validateContext: range, equal, and the five-point gap", () => {
   assert.equal(validateContext(resolveContext(layers({ autoCompactPercent: 70 }))), null);
-  assert.deepEqual(validateContext(resolveContext(layers({ autoCompactPercent: 2 }))), { code: "range", field: "compact" });
-  assert.deepEqual(validateContext(resolveContext(layers({ autoCompactPercent: 95 }))), { code: "range", field: "compact" });
+  assert.deepEqual(validateContext(resolveContext(layers({ autoCompactPercent: 2 }))), {
+    code: "range",
+    field: "compact",
+  });
+  assert.deepEqual(validateContext(resolveContext(layers({ autoCompactPercent: 95 }))), {
+    code: "range",
+    field: "compact",
+  });
   assert.deepEqual(validateContext(resolveContext(layers({ autoHandoffEnabled: true, autoHandoffPercent: 3 }))), {
     code: "range",
     field: "handoff",
   });
-  assert.deepEqual(validateContext(resolveContext(layers({ autoCompactPercent: 80, autoHandoffEnabled: true, autoHandoffPercent: 80 }))), {
-    code: "equal",
-  });
-  assert.deepEqual(validateContext(resolveContext(layers({ autoCompactPercent: 70, autoHandoffEnabled: true, autoHandoffPercent: 74 }))), {
-    code: "gap",
-  });
+  assert.deepEqual(
+    validateContext(
+      resolveContext(layers({ autoCompactPercent: 80, autoHandoffEnabled: true, autoHandoffPercent: 80 })),
+    ),
+    {
+      code: "equal",
+    },
+  );
+  assert.deepEqual(
+    validateContext(
+      resolveContext(layers({ autoCompactPercent: 70, autoHandoffEnabled: true, autoHandoffPercent: 74 })),
+    ),
+    {
+      code: "gap",
+    },
+  );
   // Exactly five points is allowed.
-  assert.equal(validateContext(resolveContext(layers({ autoCompactPercent: 70, autoHandoffEnabled: true, autoHandoffPercent: 75 }))), null);
+  assert.equal(
+    validateContext(
+      resolveContext(layers({ autoCompactPercent: 70, autoHandoffEnabled: true, autoHandoffPercent: 75 })),
+    ),
+    null,
+  );
   // A session override colliding with the project's value is still caught (validation runs on the resolved values).
   assert.deepEqual(
-    validateContext(resolveContext(layers({ autoCompactPercent: 82 }, { autoCompactPercent: 70, autoHandoffEnabled: true, autoHandoffPercent: 80 }))),
+    validateContext(
+      resolveContext(
+        layers(
+          { autoCompactPercent: 82 },
+          { autoCompactPercent: 70, autoHandoffEnabled: true, autoHandoffPercent: 80 },
+        ),
+      ),
+    ),
     { code: "gap" },
   );
   // Handoff off: its percentage does not have to stay away from the compaction line.

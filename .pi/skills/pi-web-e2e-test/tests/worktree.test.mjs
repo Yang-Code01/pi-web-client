@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import {
-  currentBranch,
-  gitInfo,
-  mainRoot,
-  mergeBase,
-  resolveCommit,
-  shortHead
-} from "../lib/worktree.mjs";
+import { currentBranch, gitInfo, mainRoot, mergeBase, resolveCommit, shortHead } from "../lib/worktree.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../../../..");
 

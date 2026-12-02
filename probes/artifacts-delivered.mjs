@@ -54,27 +54,48 @@ fs.mkdirSync(dir, { recursive: true });
 const at = (s) => `2026-11-15T10:00:${String(s).padStart(2, "0")}.000Z`;
 const entries = [
   { type: "session", id: SID, cwd: WORK, timestamp: at(0) },
-  { type: "message", id: "e1", timestamp: at(1), message: { role: "user", content: [{ type: "text", text: "做一个期末成绩单表格" }] } },
+  {
+    type: "message",
+    id: "e1",
+    timestamp: at(1),
+    message: { role: "user", content: [{ type: "text", text: "做一个期末成绩单表格" }] },
+  },
   {
     type: "message",
     id: "e2",
     timestamp: at(2),
-    message: { role: "assistant", content: [{ type: "toolCall", id: "call_1", name: "write", arguments: { path: "build_xlsx.py" } }] },
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "call_1", name: "write", arguments: { path: "build_xlsx.py" } }],
+    },
   },
   {
     type: "message",
     id: "e3",
     timestamp: at(3),
-    message: { role: "assistant", content: [{ type: "toolCall", id: "call_2", name: "open_preview", arguments: { path: "期末成绩单.xlsx" } }] },
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "call_2", name: "open_preview", arguments: { path: "期末成绩单.xlsx" } }],
+    },
   },
-  { type: "message", id: "e4", timestamp: at(4), message: { role: "assistant", content: [{ type: "text", text: "已生成并在预览中打开：期末成绩单.xlsx" }] } },
+  {
+    type: "message",
+    id: "e4",
+    timestamp: at(4),
+    message: { role: "assistant", content: [{ type: "text", text: "已生成并在预览中打开：期末成绩单.xlsx" }] },
+  },
 ];
-fs.writeFileSync(path.join(dir, `${at(0).replace(/[:.]/g, "-")}_${SID}.jsonl`), entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+fs.writeFileSync(
+  path.join(dir, `${at(0).replace(/[:.]/g, "-")}_${SID}.jsonl`),
+  entries.map((e) => JSON.stringify(e)).join("\n") + "\n",
+);
 
 /** 上次崩掉留下的 bridge 会占着端口：先清掉，免得跑在旧 dist 上。 */
 function killPort(port) {
   try {
-    const pids = execFileSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+    const pids = execFileSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
     for (const pid of pids) {
       try {
         execFileSync("kill", ["-9", pid.trim()], { stdio: "ignore" });
@@ -144,7 +165,11 @@ try {
   check("xlsx（open_preview 交付）出现在产物列表里", Boolean(book), JSON.stringify(rows.map((r) => r.name)));
   check("工具列说它是打开过的（open_preview×1）", book?.tools === "open_preview×1", book?.tools ?? "");
   check("徽章是「未知」（没有写入前原文）", book?.badge === "未知", book?.badge ?? "");
-  check("说明是脚本产物那条，不是「桥没在运行」", Boolean(book?.why.includes("脚本") && !book.why.includes("桥没在运行")), book?.why ?? "");
+  check(
+    "说明是脚本产物那条，不是「桥没在运行」",
+    Boolean(book?.why.includes("脚本") && !book.why.includes("桥没在运行")),
+    book?.why ?? "",
+  );
   check("没有可对比的改动 → 不给空的 diff 入口", book?.hasDiff === false);
   check("写入过的 py 仍在列表里（write×1）", script?.tools === "write×1", script?.tools ?? "");
   await page.screenshot({ path: path.join(OUT, "1-artifacts.png"), animations: "disabled" });
@@ -170,7 +195,12 @@ try {
     if (!s || !f) return { ok: false };
     const sb = s.getBoundingClientRect();
     const fb = f.getBoundingClientRect();
-    return { ok: fb.bottom <= sb.bottom + 1 && fb.height > 0 && fb.bottom <= window.innerHeight + 1, footBottom: Math.round(fb.bottom), sheetBottom: Math.round(sb.bottom), vh: window.innerHeight };
+    return {
+      ok: fb.bottom <= sb.bottom + 1 && fb.height > 0 && fb.bottom <= window.innerHeight + 1,
+      footBottom: Math.round(fb.bottom),
+      sheetBottom: Math.round(sb.bottom),
+      vh: window.innerHeight,
+    };
   });
   check("字号 150% 下底栏仍在弹窗里", foot.ok === true, JSON.stringify(foot));
   await page.screenshot({ path: path.join(OUT, "3-artifacts-150.png"), animations: "disabled" });

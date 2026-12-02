@@ -60,7 +60,10 @@ export default function sessionLock(pi: any): void {
     if (web && web !== process.pid && alive(web)) {
       const msg = "网页（pi-web-client）正在写这个会话。两边同时写会让会话分叉、互相看不见对方的消息。";
       if (ctx.hasUI) {
-        const pick = await ctx.ui.select(`${msg}\n先在网页上点「让回终端」，再回来打开。`, ["退出 pi", "仍然打开（会分叉）"]);
+        const pick = await ctx.ui.select(`${msg}\n先在网页上点「让回终端」，再回来打开。`, [
+          "退出 pi",
+          "仍然打开（会分叉）",
+        ]);
         if (pick !== "仍然打开（会分叉）") {
           ctx.shutdown();
           return;

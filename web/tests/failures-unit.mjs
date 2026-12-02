@@ -92,7 +92,8 @@ test("管道只取最后一段：前面的过滤器不改结论", () => {
 // 折在「拿 cd 或 | head 当签名」上）：形状必须取自真正出事的那一段。
 
 test("`cd X && 命令`：签名为后面那步，不是 cd", () => {
-  const cmd = 'cd /f/pi-web-client-wt/fix/complete-label/.scratch/complete-label && node cdp.mjs "http://127.0.0.1:7864/" probe1.js 6000';
+  const cmd =
+    'cd /f/pi-web-client-wt/fix/complete-label/.scratch/complete-label && node cdp.mjs "http://127.0.0.1:7864/" probe1.js 6000';
   assert.ok(normalizeSig(cmd, "bash", "node:internal/modules/esm/load:195").startsWith("node"));
   // 没有输出可依时也不回到 cd：最后一段才是链里出事的那步。
   assert.ok(normalizeSig(cmd, "bash").startsWith("node"));
@@ -105,7 +106,8 @@ test("cd 自己不存在：证据把签名拉回 cd", () => {
 });
 
 test("长链里按输出认人：grep 没命中就记 grep", () => {
-  const cmd = 'cd /tmp && curl -s http://127.0.0.1:7864/x.css -o live.css && wc -c live.css && grep -o "\\.a {[^}]*}" live.css';
+  const cmd =
+    'cd /tmp && curl -s http://127.0.0.1:7864/x.css -o live.css && wc -c live.css && grep -o "\\.a {[^}]*}" live.css';
   assert.ok(normalizeSig(cmd, "bash", "123917 live.css").startsWith("grep"));
   assert.ok(normalizeSig(cmd, "bash", "wc: live.css: No such file or directory").startsWith("wc"));
 });
@@ -131,7 +133,7 @@ test("grep 的 -c 是计数不是带值旗标：模式要留在签名里", () =>
 
 test("引号里的分隔符不切段、不留半截引号", () => {
   assert.ok(normalizeSig('grep -o "a && b" f.css', "bash").startsWith("grep"));
-  assert.ok(!normalizeSig('sed -n \'80,115p\' "web/src/ja.ts"', "bash").includes('"'));
+  assert.ok(!normalizeSig("sed -n '80,115p' \"web/src/ja.ts\"", "bash").includes('"'));
 });
 
 test("多行脚本按行切段，仍认得出出事那行", () => {
@@ -146,19 +148,45 @@ test("不同工具、不同分类 → 不同钥匙", () => {
 
 // ---------------------------------------------------------------- 账本视图
 
-const occ = (at) => ({ sid: "s1", name: "会话", at, cmd: "cd /nope", exit: 1, out: "bash: cd: /nope: No such file or directory" });
+const occ = (at) => ({
+  sid: "s1",
+  name: "会话",
+  at,
+  cmd: "cd /nope",
+  exit: 1,
+  out: "bash: cd: /nope: No such file or directory",
+});
 const entry = (over = {}) => ({
-  key: "k1", tool: "bash", code: "path", sig: "cd <path>", count: 3,
-  first: "2026-11-07T01:00:00Z", last: "2026-11-07T02:00:00Z",
-  why: "", fix: "", occ: [occ("2026-11-07T02:00:00Z")], ...over,
+  key: "k1",
+  tool: "bash",
+  code: "path",
+  sig: "cd <path>",
+  count: 3,
+  first: "2026-11-07T01:00:00Z",
+  last: "2026-11-07T02:00:00Z",
+  why: "",
+  fix: "",
+  occ: [occ("2026-11-07T02:00:00Z")],
+  ...over,
 });
 
 test("待修 = 没标修复、没忽略、不是中断", () => {
   const ledger = {
-    version: 1, ws: "w", label: "repo", sessions: {},
-    entries: [entry(), entry({ key: "k2", fixedAt: "x" }), entry({ key: "k3", ignoredAt: "x" }), entry({ key: "k4", code: "abort" })],
+    version: 1,
+    ws: "w",
+    label: "repo",
+    sessions: {},
+    entries: [
+      entry(),
+      entry({ key: "k2", fixedAt: "x" }),
+      entry({ key: "k3", ignoredAt: "x" }),
+      entry({ key: "k4", code: "abort" }),
+    ],
   };
-  assert.deepEqual(ripeEntries(ledger).map((e) => e.key), ["k1"]);
+  assert.deepEqual(
+    ripeEntries(ledger).map((e) => e.key),
+    ["k1"],
+  );
 });
 
 test("状态：忽略压过修复，再犯会复活修复（桥端清 fixedAt）", () => {

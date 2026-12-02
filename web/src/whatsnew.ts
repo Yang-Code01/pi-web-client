@@ -123,7 +123,7 @@ export function openWhatsnew(opts: WhatsnewDialogOptions): void {
   const head = el("header", "sheet-head whatsnew-head");
   head.append(el("div", "sheet-title", tr("本服务更新了什么")));
   const x = el("button", "btn ghost") as HTMLButtonElement;
-    x.append(icon("close", { size: 13 }));
+  x.append(icon("close", { size: 13 }));
   x.type = "button";
   x.title = tr("关闭");
   x.setAttribute("aria-label", tr("关闭"));
@@ -144,8 +144,7 @@ export function openWhatsnew(opts: WhatsnewDialogOptions): void {
   const headerOf = (b: LogBatch): string =>
     b.unpublished ? (b.title ? `未发布 · ${b.title}` : "未发布") : `${b.date} · ${b.title}`;
   // i18n-ignore-end
-  const structured = (title: string): LogBatch | undefined =>
-    opts.log?.batches.find((b) => headerOf(b) === title);
+  const structured = (title: string): LogBatch | undefined => opts.log?.batches.find((b) => headerOf(b) === title);
   const paint = (batch: WhatsnewBatch, small = false): HTMLElement => {
     const hit = structured(batch.title);
     if (hit) {
@@ -164,8 +163,11 @@ export function openWhatsnew(opts: WhatsnewDialogOptions): void {
     const host = el("div", "whatsnew-md settings-changelog");
     // 退回 markdown 时主题行得自己补：结构化那套的 `h3` 是 `renderBatch` 画的，markdown 那套
     // 只有正文（旧桥 / 标题对不上时，不补这行弹窗就只剩一坨没有标题的条目）。
-    if (batch.title) host.append(el("div", small ? "whatsnew-title whatsnew-title--small" : "whatsnew-title", batch.title));
-    host.append(renderMarkdown(batch.body || tr("（这一批没有正文）"), { openPath: (file) => opts.openPath(file, opts.root) }));
+    if (batch.title)
+      host.append(el("div", small ? "whatsnew-title whatsnew-title--small" : "whatsnew-title", batch.title));
+    host.append(
+      renderMarkdown(batch.body || tr("（这一批没有正文）"), { openPath: (file) => opts.openPath(file, opts.root) }),
+    );
     return host;
   };
   body.append(paint(opts.batch));

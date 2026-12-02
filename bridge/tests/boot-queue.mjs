@@ -67,7 +67,13 @@ const writeDiskSession = (id, text) => {
     file,
     [
       { type: "session", version: 3, id, timestamp: at, cwd: REPO },
-      { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text }] } },
+      {
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: at,
+        message: { role: "user", content: [{ type: "text", text }] },
+      },
     ]
       .map((r) => JSON.stringify(r))
       .join("\n") + "\n",
@@ -204,7 +210,11 @@ try {
   // 不给名字：会话名该由启动期发的这条消息决定。
   const mark = seen.length;
   send({ type: "create", cwd: REPO });
-  const created = await waitFor((m) => m.type === "session" && m.state?.starting === true && seen.indexOf(m) >= mark, 20000, "session 帧");
+  const created = await waitFor(
+    (m) => m.type === "session" && m.state?.starting === true && seen.indexOf(m) >= mark,
+    20000,
+    "session 帧",
+  );
   const sid = created.sessionId ?? created.state?.id;
   check(created.state?.starting === true, "刚建好时 starting 为真（这就是启动窗口）");
 
@@ -220,7 +230,10 @@ try {
   check(took < 1000, `气泡在启动窗口里就落地了（${took} ms，pi 还要 ${BOOT_MS} ms 才答话）`);
   check(added.item?.pending === "booting", `item 上带着待发标记（pending=${JSON.stringify(added.item?.pending)}）`);
   check(added.clientId === "local:1", "广播带回了 clientId（那一页据此认领自己的气泡，不重复画）");
-  check(!seen.some((m) => m.type === "notice" && m.sessionId === sid && /没|错|失败/.test(String(m.text))), "启动期发消息没有报错");
+  check(
+    !seen.some((m) => m.type === "notice" && m.sessionId === sid && /没|错|失败/.test(String(m.text))),
+    "启动期发消息没有报错",
+  );
 
   const named = await waitFor(
     (m) => m.type === "session.state" && m.session?.id === sid && m.session?.name === TEXT,
@@ -232,16 +245,26 @@ try {
   check(!records().some((r) => r.t === "prompt"), "窗口里桩 pi 一封 prompt 都没收到（消息在桥里排队）");
 
   log("等 pi 就绪：第一条要被交出去");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false, 20000, "starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false,
+    20000,
+    "starting=false",
+  );
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXT), 10000, "pi 收到这条 prompt");
   const delivered = records().find((r) => r.t === "prompt" && r.text === TEXT);
-  check(delivered?.behavior === null, `交出去时是「开一轮」而不是插话（behavior=${JSON.stringify(delivered?.behavior ?? null)}）`);
+  check(
+    delivered?.behavior === null,
+    `交出去时是「开一轮」而不是插话（behavior=${JSON.stringify(delivered?.behavior ?? null)}）`,
+  );
   const replaced = await waitFor(
     (m) => m.type === "item.replace" && m.sessionId === sid && m.id === added.item.id,
     10000,
     "item.replace sent",
   );
-  check(replaced.item?.pending === "sent", `就绪后同一枚气泡改成已交出（pending=${JSON.stringify(replaced.item?.pending)}）`);
+  check(
+    replaced.item?.pending === "sent",
+    `就绪后同一枚气泡改成已交出（pending=${JSON.stringify(replaced.item?.pending)}）`,
+  );
   check(!seen.some((m) => m.type === "item.remove" && (m.ids ?? []).includes(added.item.id)), "气泡没有被撤掉");
 
   // ---------------------------------------------------------------- B. 启动失败：气泡留着、给一句话
@@ -260,7 +283,11 @@ try {
   const added2 = [];
   for (const [i, text] of TEXTS2.entries()) {
     send({ type: "prompt", sessionId: sid2, text, clientId: `local:2:${i}` });
-    const item = await waitFor((m) => m.type === "item.add" && m.sessionId === sid2 && m.item?.text === text, 1500, `第二个 item.add #${i}`);
+    const item = await waitFor(
+      (m) => m.type === "item.add" && m.sessionId === sid2 && m.item?.text === text,
+      1500,
+      `第二个 item.add #${i}`,
+    );
     check(item.item?.pending === "booting", `第 ${i + 1} 条气泡带着待发标记`);
     added2.push(item);
   }
@@ -277,25 +304,43 @@ try {
       15000,
       "item.replace failed",
     );
-    check(failedItem.item?.pending === "failed", `pi 死在窗口里时气泡标成没发出去（pending=${JSON.stringify(failedItem.item?.pending)}）`);
+    check(
+      failedItem.item?.pending === "failed",
+      `pi 死在窗口里时气泡标成没发出去（pending=${JSON.stringify(failedItem.item?.pending)}）`,
+    );
     check(failedItem.item?.text === added.item.text, "气泡内容还在（没有静默消失）");
   }
-  const notice = await waitFor((m) => m.type === "notice" && m.sessionId === sid2 && m.level === "error", 5000, "失败的说明");
+  const notice = await waitFor(
+    (m) => m.type === "notice" && m.sessionId === sid2 && m.level === "error",
+    5000,
+    "失败的说明",
+  );
   check(/没有发出去/.test(String(notice.text)), `给了一句可读的说明（「${notice.text}」）`);
   check(!/exit code|signal=|spawn|ENOENT/i.test(String(notice.text)), "说明里没有 exit code 之类的内部话术");
-  check(!seen.some((m) => m.type === "item.remove" && added2.some((a) => (m.ids ?? []).includes(a.item.id))), "失败时气泡不被撤掉");
+  check(
+    !seen.some((m) => m.type === "item.remove" && added2.some((a) => (m.ids ?? []).includes(a.item.id))),
+    "失败时气泡不被撤掉",
+  );
 
   // ---------------------------------------------------------------- B2. 点重试 → 拉起 pi → 按序补发
   log("B2. 重试（前端发的就是 claim 帧）：重新拉起 pi，就绪后按原顺序补发两条");
   const markRetry = seen.length;
   send({ type: "claim", sessionId: sid2 });
   const reclaimed = await waitFor(
-    (m) => m.type === "session" && (m.sessionId ?? m.state?.id) === sid2 && m.state?.starting === true && seen.indexOf(m) >= markRetry,
+    (m) =>
+      m.type === "session" &&
+      (m.sessionId ?? m.state?.id) === sid2 &&
+      m.state?.starting === true &&
+      seen.indexOf(m) >= markRetry,
     20000,
     "重试后的 session 帧（starting 为真）",
   );
   check(Boolean(reclaimed), "重试先走接管路径：spawn 之后会话说自己在启动");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid2 && m.session?.starting === false, 20000, "重试后 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid2 && m.session?.starting === false,
+    20000,
+    "重试后 starting=false",
+  );
   await until(() => launches2().length > 1, 15000, "重试拉起的新进程");
   const respawned = launches2().at(-1);
   check(respawned?.pid !== launch.pid, `真的重新起了一个进程（旧 ${launch.pid} → 新 ${respawned?.pid}）`);
@@ -331,9 +376,17 @@ try {
   const sid3 = created3.sessionId ?? created3.state?.id;
   const TEXT3 = "REFUSE 这条 pi 不收";
   send({ type: "prompt", sessionId: sid3, text: TEXT3, clientId: "local:3" });
-  const added3 = await waitFor((m) => m.type === "item.add" && m.sessionId === sid3 && m.item?.text === TEXT3, 1500, "第三个 item.add");
+  const added3 = await waitFor(
+    (m) => m.type === "item.add" && m.sessionId === sid3 && m.item?.text === TEXT3,
+    1500,
+    "第三个 item.add",
+  );
   check(added3.item?.pending === "booting", "第三个气泡先带着待发标记");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid3 && m.session?.starting === false, 20000, "第三个会话就绪");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid3 && m.session?.starting === false,
+    20000,
+    "第三个会话就绪",
+  );
   const refusedItem = await waitFor(
     (m) => m.type === "item.replace" && m.sessionId === sid3 && m.id === added3.item.id && m.item?.pending === "failed",
     15000,
@@ -347,7 +400,10 @@ try {
     "拒收的说明",
   );
   check(/没有发出去/.test(String(refusedNotice.text)), `拒收也有一句人话（「${refusedNotice.text}」）`);
-  check(records().some((r) => r.t === "prompt-rejected" && r.text === TEXT3), "桩 pi 记下了这次拒收（桥不是自己凭空标失败的）");
+  check(
+    records().some((r) => r.t === "prompt-rejected" && r.text === TEXT3),
+    "桩 pi 记下了这次拒收（桥不是自己凭空标失败的）",
+  );
 
   log("C2. 点重试：pi 已经活着，直接补发");
   send({ type: "claim", sessionId: sid3 });
@@ -379,29 +435,44 @@ try {
   check(addedC.item?.pending === "booting", `带待发标记（pending=${JSON.stringify(addedC.item?.pending)}）`);
   check(addedC.clientId === "local:3", "广播带回 clientId（那一页据此认领，不重复画）");
   check(!records().some((r) => r.t === "prompt" && r.text === TEXTC), "窗口里没有硬塞给一个还没答话的 pi");
-  check(
-    !seen.some((m) => m.type === "notice" && m.sessionId === DISK_ID && m.level === "error"),
-    "自动接管没有报错",
-  );
+  check(!seen.some((m) => m.type === "notice" && m.sessionId === DISK_ID && m.level === "error"), "自动接管没有报错");
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === DISK_ID && m.session?.starting === false, 20000, "只读会话 starting=false");
-  await until(() => records().some((r) => r.t === "prompt" && r.text === TEXTC), 10000, "桩 pi 收到只读会话这条 prompt");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === DISK_ID && m.session?.starting === false,
+    20000,
+    "只读会话 starting=false",
+  );
+  await until(
+    () => records().some((r) => r.t === "prompt" && r.text === TEXTC),
+    10000,
+    "桩 pi 收到只读会话这条 prompt",
+  );
   const deliveredC = records().find((r) => r.t === "prompt" && r.text === TEXTC);
   check(deliveredC?.behavior === null, `就绪后开一轮（behavior=${JSON.stringify(deliveredC?.behavior ?? null)}）`);
   const argvC = records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(DISK_FILE));
   check(argvC.length === 1, `这个会话的 pi 只起了一次（argv 里带磁盘文件：${argvC.length} 次）`);
-  check(
-    argvC[0]?.argv?.includes("--session") ?? false,
-    "接管走的是 resume（--session <文件>），不是新会话",
+  check(argvC[0]?.argv?.includes("--session") ?? false, "接管走的是 resume（--session <文件>），不是新会话");
+  const replacedC = await waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === DISK_ID && m.id === addedC.item.id,
+    10000,
+    "只读会话 item.replace sent",
   );
-  const replacedC = await waitFor((m) => m.type === "item.replace" && m.sessionId === DISK_ID && m.id === addedC.item.id, 10000, "只读会话 item.replace sent");
-  check(replacedC.item?.pending === "sent", `同一枚气泡改成已交出（pending=${JSON.stringify(replacedC.item?.pending)}）`);
-  const ownedC = await waitFor((m) => m.type === "session.state" && m.session?.id === DISK_ID && m.session?.owned === true, 10000, "owned 翻转");
+  check(
+    replacedC.item?.pending === "sent",
+    `同一枚气泡改成已交出（pending=${JSON.stringify(replacedC.item?.pending)}）`,
+  );
+  const ownedC = await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === DISK_ID && m.session?.owned === true,
+    10000,
+    "owned 翻转",
+  );
   check(Boolean(ownedC), "发完之后这个会话已经是网页的了（自动接管）");
   // 这一条要等整个握手过去再看：气泡的帧必须排在「开始拉起 pi」（starting:true）之前，
   // 也就是用户打完字的那一刻就看见了它，而不是等拉起 pi + get_state 回来。
   const addedCAt = seen.indexOf(addedC);
-  const startedC = seen.findIndex((m) => m.type === "session.state" && m.session?.id === DISK_ID && m.session?.starting === true);
+  const startedC = seen.findIndex(
+    (m) => m.type === "session.state" && m.session?.id === DISK_ID && m.session?.starting === true,
+  );
   check(
     startedC > 0 && addedCAt < startedC,
     `item.add 排在「开始拉起 pi」之前（item#${addedCAt} < starting#${startedC}）`,
@@ -411,7 +482,11 @@ try {
   // ---------------------------------------------------------------- 7. 接管途中打字：立刻落地，只起一支 pi
   log("7. 点接管之后马上打字：接管还在拉 pi，消息也要立刻落地，而且不能因此把 pi 起两支");
   send({ type: "subscribe", sessionId: CLAIM_ID });
-  const preview4 = await waitFor((m) => m.type === "session" && m.sessionId === CLAIM_ID, 10000, "第二个只读会话的 session 帧");
+  const preview4 = await waitFor(
+    (m) => m.type === "session" && m.sessionId === CLAIM_ID,
+    10000,
+    "第二个只读会话的 session 帧",
+  );
   check(preview4.state?.owned === false, "第二个会话也是只读的");
 
   // 两条消息连着发、中间不等：claim 才进入 openLive（它还卡在 pinPermission 上），prompt 就到了。
@@ -426,32 +501,64 @@ try {
   );
   const tookClaim = Date.now() - t4;
   check(tookClaim < 1000, `接管途中发消息，气泡照样立刻出现（${tookClaim} ms）`);
-  check(addedClaim.item?.pending === "booting", `同样带着待发标记（pending=${JSON.stringify(addedClaim.item?.pending)}）`);
+  check(
+    addedClaim.item?.pending === "booting",
+    `同样带着待发标记（pending=${JSON.stringify(addedClaim.item?.pending)}）`,
+  );
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === CLAIM_ID && m.session?.starting === false, 20000, "接管会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === CLAIM_ID && m.session?.starting === false,
+    20000,
+    "接管会话 starting=false",
+  );
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXTCLAIM), 10000, "桩 pi 收到接管途中那条");
   const argvClaim = records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(CLAIM_FILE));
   check(argvClaim.length === 1, `claim 和 prompt 同时来，pi 只起了一支（${argvClaim.length} 次）`);
   check(records().filter((r) => r.t === "prompt" && r.text === TEXTCLAIM).length === 1, "这条消息只交出去一次");
-  const replacedClaim = await waitFor((m) => m.type === "item.replace" && m.sessionId === CLAIM_ID && m.id === addedClaim.item.id, 10000, "接管途中 item.replace sent");
+  const replacedClaim = await waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === CLAIM_ID && m.id === addedClaim.item.id,
+    10000,
+    "接管途中 item.replace sent",
+  );
   check(replacedClaim.item?.pending === "sent", "气泡最后是已交出");
 
   // ---------------------------------------------------------------- 8. 自动接管没成：气泡标红、说明原因
   log("8. 终端里的 pi 还开着（有 tty 锁）：自动接管会被拒，气泡要标成没发出去");
   fs.mkdirSync(path.join(STATE, "locks"), { recursive: true });
-  fs.writeFileSync(path.join(STATE, "locks", `${LOCKED_ID}.tty.json`), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  fs.writeFileSync(
+    path.join(STATE, "locks", `${LOCKED_ID}.tty.json`),
+    JSON.stringify({ pid: process.pid, at: Date.now() }),
+  );
   send({ type: "subscribe", sessionId: LOCKED_ID });
   await waitFor((m) => m.type === "session" && m.sessionId === LOCKED_ID, 10000, "被锁住的会话的 session 帧");
   const TEXTI = "这条会被锁挡住";
   send({ type: "prompt", sessionId: LOCKED_ID, text: TEXTI, clientId: "local:5" });
-  const addedI = await waitFor((m) => m.type === "item.add" && m.sessionId === LOCKED_ID && m.item?.text === TEXTI, 5000, "被锁会话的 item.add");
+  const addedI = await waitFor(
+    (m) => m.type === "item.add" && m.sessionId === LOCKED_ID && m.item?.text === TEXTI,
+    5000,
+    "被锁会话的 item.add",
+  );
   check(addedI.item?.pending === "booting", "气泡先落地（哪怕是注定发不出去的）");
-  const failed5 = await waitFor((m) => m.type === "item.replace" && m.sessionId === LOCKED_ID && m.id === addedI.item.id, 10000, "被锁会话的 item.replace failed");
-  check(failed5.item?.pending === "failed", `接管被拒时气泡标成没发出去（pending=${JSON.stringify(failed5.item?.pending)}）`);
+  const failed5 = await waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === LOCKED_ID && m.id === addedI.item.id,
+    10000,
+    "被锁会话的 item.replace failed",
+  );
+  check(
+    failed5.item?.pending === "failed",
+    `接管被拒时气泡标成没发出去（pending=${JSON.stringify(failed5.item?.pending)}）`,
+  );
   check(failed5.item?.text === TEXTI, "气泡内容还在");
-  const why5 = await waitFor((m) => m.type === "notice" && m.level === "error" && /终端里的 pi/.test(String(m.text)), 10000, "被拒绝的原因");
+  const why5 = await waitFor(
+    (m) => m.type === "notice" && m.level === "error" && /终端里的 pi/.test(String(m.text)),
+    10000,
+    "被拒绝的原因",
+  );
   check(Boolean(why5), `说清楚了原因（「${why5.text}」）`);
-  check(!records().some((r) => r.t === "argv" && (r.argv ?? []).includes(LOCKED_ID)), "没有去动那个会话（一支 pi 都没起）");
+  check(
+    !records().some((r) => r.t === "argv" && (r.argv ?? []).includes(LOCKED_ID)),
+    "没有去动那个会话（一支 pi 都没起）",
+  );
 
   // ---------------------------------------------------------------- 9. 挡路的没了：点「重试」补发，不哑掉
   log("9. 删掉 tty 锁、点「重试」（前端发的就是 claim 帧）：被拒过的那条要补发出去");
@@ -459,18 +566,34 @@ try {
   const markRetryI = seen.length;
   send({ type: "claim", sessionId: LOCKED_ID });
   await waitFor(
-    (m) => m.type === "item.replace" && m.sessionId === LOCKED_ID && m.id === addedI.item.id && m.item?.pending === "booting" && seen.indexOf(m) >= markRetryI,
+    (m) =>
+      m.type === "item.replace" &&
+      m.sessionId === LOCKED_ID &&
+      m.id === addedI.item.id &&
+      m.item?.pending === "booting" &&
+      seen.indexOf(m) >= markRetryI,
     20000,
     "重试后气泡回到待发",
   );
   check(true, "重试把同一枚气泡放回队列（不是又画一条）");
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXTI), 20000, "桩 pi 收到被拒过的那条");
   const delivered5 = records().find((r) => r.t === "prompt" && r.text === TEXTI);
-  check(delivered5?.behavior === null, `补发时是「开一轮」（behavior=${JSON.stringify(delivered5?.behavior ?? null)}）`);
-  await waitFor((m) => m.type === "item.replace" && m.sessionId === LOCKED_ID && m.id === addedI.item.id && m.item?.pending === "sent", 20000, "重试后气泡改成已交出");
+  check(
+    delivered5?.behavior === null,
+    `补发时是「开一轮」（behavior=${JSON.stringify(delivered5?.behavior ?? null)}）`,
+  );
+  await waitFor(
+    (m) =>
+      m.type === "item.replace" && m.sessionId === LOCKED_ID && m.id === addedI.item.id && m.item?.pending === "sent",
+    20000,
+    "重试后气泡改成已交出",
+  );
   check(true, "补发之后气泡不再是「没发出去」");
   check(
-    !seen.some((m) => m.type === "item.add" && m.sessionId === LOCKED_ID && m.item?.text === TEXTI && seen.indexOf(m) >= markRetryI),
+    !seen.some(
+      (m) =>
+        m.type === "item.add" && m.sessionId === LOCKED_ID && m.item?.text === TEXTI && seen.indexOf(m) >= markRetryI,
+    ),
     "没有重复画一条气泡",
   );
   const retryArgv = records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(LOCKED_FILE));
@@ -494,39 +617,82 @@ try {
     const from = seen.length;
     send({ type: "prompt", sessionId: sid4, text, clientId: `local:3:${i}` });
     added4.push(
-      await waitFor((m) => m.type === "item.add" && m.sessionId === sid4 && m.item?.text === text && seen.indexOf(m) >= from, 2000, `第四个会话的 item.add ${i}`),
+      await waitFor(
+        (m) => m.type === "item.add" && m.sessionId === sid4 && m.item?.text === text && seen.indexOf(m) >= from,
+        2000,
+        `第四个会话的 item.add ${i}`,
+      ),
     );
   }
-  check(added4.every((m) => m.item?.pending === "booting"), "三条都还在桥里排队（pending=booting）");
+  check(
+    added4.every((m) => m.item?.pending === "booting"),
+    "三条都还在桥里排队（pending=booting）",
+  );
   check(!records().some((r) => r.t === "prompt" && TEXTS4.includes(r.text)), "撤回之前桩 pi 一封都没收到");
 
   const restoreFrom = seen.length;
   send({ type: "clearQueue", sessionId: sid4 });
-  const restore = await waitFor((m) => m.type === "queue.restore" && m.sessionId === sid4 && seen.indexOf(m) >= restoreFrom, 5000, "启动期的 queue.restore");
-  check(JSON.stringify(restore.texts) === JSON.stringify(TEXTS4), `三条文本按发出顺序一次退回（${JSON.stringify(restore.texts)}）`);
-  const removed = await waitFor((m) => m.type === "item.remove" && m.sessionId === sid4 && seen.indexOf(m) >= restoreFrom, 5000, "启动期的 item.remove");
+  const restore = await waitFor(
+    (m) => m.type === "queue.restore" && m.sessionId === sid4 && seen.indexOf(m) >= restoreFrom,
+    5000,
+    "启动期的 queue.restore",
+  );
+  check(
+    JSON.stringify(restore.texts) === JSON.stringify(TEXTS4),
+    `三条文本按发出顺序一次退回（${JSON.stringify(restore.texts)}）`,
+  );
+  const removed = await waitFor(
+    (m) => m.type === "item.remove" && m.sessionId === sid4 && seen.indexOf(m) >= restoreFrom,
+    5000,
+    "启动期的 item.remove",
+  );
   const goneIds = Array.isArray(removed.ids) ? removed.ids : [];
-  check(added4.every((m) => goneIds.includes(m.item.id)), `三条气泡一起删掉（${goneIds.length} 个 id）`);
-  check(seen.filter((m) => m.type === "queue.restore" && m.sessionId === sid4).length === 1, "只退回一次（没有「先清一半再清一半」的第二帧）");
+  check(
+    added4.every((m) => goneIds.includes(m.item.id)),
+    `三条气泡一起删掉（${goneIds.length} 个 id）`,
+  );
+  check(
+    seen.filter((m) => m.type === "queue.restore" && m.sessionId === sid4).length === 1,
+    "只退回一次（没有「先清一半再清一半」的第二帧）",
+  );
   check(
     !seen.some((m) => m.type === "session.state" && m.session?.id === sid4 && m.session?.starting === false),
     "撤回的那一刻会话还停在启动窗口里（撤回没有把它拽出来）",
   );
 
-  await until(() => records().some((r) => r.t === "argv" && (r.argv ?? []).includes(sid4)), 10000, "第四个桩 pi 的 argv 行");
-  const launch3 = records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(sid4)).at(-1);
+  await until(
+    () => records().some((r) => r.t === "argv" && (r.argv ?? []).includes(sid4)),
+    10000,
+    "第四个桩 pi 的 argv 行",
+  );
+  const launch3 = records()
+    .filter((r) => r.t === "argv" && (r.argv ?? []).includes(sid4))
+    .at(-1);
   check(!records().some((r) => r.t === "abort" && r.pid === launch3?.pid), "撤回不打断 pi：桩 pi 没收到 abort");
 
   log("等第四个会话启动完成：撤回的那三条不能被补交");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid4 && m.session?.starting === false, 20000, "第四个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid4 && m.session?.starting === false,
+    20000,
+    "第四个会话 starting=false",
+  );
   await sleep(800);
-  check(!records().some((r) => r.t === "prompt" && TEXTS4.includes(r.text)), "启动完成后桩 pi 仍然一封都没收到（不是只清了桥的队头）");
+  check(
+    !records().some((r) => r.t === "prompt" && TEXTS4.includes(r.text)),
+    "启动完成后桩 pi 仍然一封都没收到（不是只清了桥的队头）",
+  );
   check(!seen.some((m) => m.type === "item.replace" && m.sessionId === sid4), "没有气泡被改成「已交出」");
-  check(records().some((r) => r.t === "clear_queue"), "桥也跟 pi 要过它那份队列（两边都清，不是只清一半）");
+  check(
+    records().some((r) => r.t === "clear_queue"),
+    "桥也跟 pi 要过它那份队列（两边都清，不是只清一半）",
+  );
   const AFTER3 = "撤回之后这一句";
   send({ type: "prompt", sessionId: sid4, text: AFTER3, clientId: "local:3:after" });
   await until(() => records().some((r) => r.t === "prompt" && r.text === AFTER3), 10000, "撤回之后的新消息交给 pi");
-  check(records().some((r) => r.t === "prompt" && r.text === AFTER3), "撤回之后同一个会话照常能发（pi 继续启动完了，不用再等一次）");
+  check(
+    records().some((r) => r.t === "prompt" && r.text === AFTER3),
+    "撤回之后同一个会话照常能发（pi 继续启动完了，不用再等一次）",
+  );
 
   // ---------------------------------------------------------------- E. 只退回没交出去的：已 sent 的那条留着
   log("E. 建第五个会话：就绪瞬间只交出第一条，剩下的撤回来");
@@ -544,22 +710,48 @@ try {
     const from = seen.length;
     send({ type: "prompt", sessionId: sid5, text, clientId: `local:4:${i}` });
     added5.push(
-      await waitFor((m) => m.type === "item.add" && m.sessionId === sid5 && m.item?.text === text && seen.indexOf(m) >= from, 2000, `第五个会话的 item.add ${i}`),
+      await waitFor(
+        (m) => m.type === "item.add" && m.sessionId === sid5 && m.item?.text === text && seen.indexOf(m) >= from,
+        2000,
+        `第五个会话的 item.add ${i}`,
+      ),
     );
   }
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid5 && m.session?.starting === false, 20000, "第五个会话 starting=false");
-  const sentOne = await waitFor((m) => m.type === "item.replace" && m.sessionId === sid5 && m.id === added5[0].item.id, 10000, "第一条的 item.replace sent");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid5 && m.session?.starting === false,
+    20000,
+    "第五个会话 starting=false",
+  );
+  const sentOne = await waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === sid5 && m.id === added5[0].item.id,
+    10000,
+    "第一条的 item.replace sent",
+  );
   check(sentOne.item?.pending === "sent", "第一条已经交给 pi（气泡上写着 sent）");
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXTS5[0]), 10000, "第一条交给桩 pi");
 
   const mixedFrom = seen.length;
   send({ type: "clearQueue", sessionId: sid5 });
-  const mixed = await waitFor((m) => m.type === "queue.restore" && m.sessionId === sid5 && seen.indexOf(m) >= mixedFrom, 8000, "混合队列的 queue.restore");
-  check(JSON.stringify(mixed.texts) === JSON.stringify(TEXTS5.slice(1)), `只退回还在桥里的两条（${JSON.stringify(mixed.texts)}）`);
-  const mixedRemoved = await waitFor((m) => m.type === "item.remove" && m.sessionId === sid5 && seen.indexOf(m) >= mixedFrom, 8000, "混合队列的 item.remove");
+  const mixed = await waitFor(
+    (m) => m.type === "queue.restore" && m.sessionId === sid5 && seen.indexOf(m) >= mixedFrom,
+    8000,
+    "混合队列的 queue.restore",
+  );
+  check(
+    JSON.stringify(mixed.texts) === JSON.stringify(TEXTS5.slice(1)),
+    `只退回还在桥里的两条（${JSON.stringify(mixed.texts)}）`,
+  );
+  const mixedRemoved = await waitFor(
+    (m) => m.type === "item.remove" && m.sessionId === sid5 && seen.indexOf(m) >= mixedFrom,
+    8000,
+    "混合队列的 item.remove",
+  );
   const mixedIds = Array.isArray(mixedRemoved.ids) ? mixedRemoved.ids : [];
   check(!mixedIds.includes(added5[0].item.id), "已经 sent 的那条气泡留着");
-  check(added5.slice(1).every((m) => mixedIds.includes(m.item.id)), "还在排队的两个气泡删掉");
+  check(
+    added5.slice(1).every((m) => mixedIds.includes(m.item.id)),
+    "还在排队的两个气泡删掉",
+  );
   await sleep(600);
   check(!records().some((r) => r.t === "prompt" && TEXTS5.slice(1).includes(r.text)), "撤回的两条终究没交给 pi");
 
@@ -588,7 +780,10 @@ try {
     2000,
     "带图那条的 item.add",
   );
-  check(addedImg.item?.pending === "booting", `带图的气泡也立刻落地并排队（pending=${JSON.stringify(addedImg.item?.pending)}）`);
+  check(
+    addedImg.item?.pending === "booting",
+    `带图的气泡也立刻落地并排队（pending=${JSON.stringify(addedImg.item?.pending)}）`,
+  );
   check(
     JSON.stringify(addedImg.item?.images) === JSON.stringify(IMAGES6.map((i) => ({ mimeType: i.mimeType }))),
     `气泡上记着两张图（${JSON.stringify(addedImg.item?.images)}）`,
@@ -600,9 +795,16 @@ try {
     2000,
     "纯文本那条的 item.add",
   );
-  check(!records().some((r) => r.t === "prompt" && (r.text === TEXTIMG || r.text === TEXTONLY)), "窗口里桩 pi 一封都没收到");
+  check(
+    !records().some((r) => r.t === "prompt" && (r.text === TEXTIMG || r.text === TEXTONLY)),
+    "窗口里桩 pi 一封都没收到",
+  );
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid6 && m.session?.starting === false, 20000, "第六个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid6 && m.session?.starting === false,
+    20000,
+    "第六个会话 starting=false",
+  );
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXTIMG), 10000, "带图那条交给桩 pi");
   const imgDelivered = records().find((r) => r.t === "prompt" && r.text === TEXTIMG);
   check(
@@ -619,8 +821,15 @@ try {
     JSON.stringify(imgOrder) === JSON.stringify([TEXTIMG, TEXTONLY]),
     `交给 pi 的顺序与发出顺序一致（${JSON.stringify(imgOrder)}）`,
   );
-  const replacedImg = await waitFor((m) => m.type === "item.replace" && m.sessionId === sid6 && m.id === addedImg.item.id, 10000, "带图那条的 item.replace sent");
-  check(replacedImg.item?.images?.length === 2 && replacedImg.item?.pending === "sent", "改成「已交出」之后气泡上的两张图还在");
+  const replacedImg = await waitFor(
+    (m) => m.type === "item.replace" && m.sessionId === sid6 && m.id === addedImg.item.id,
+    10000,
+    "带图那条的 item.replace sent",
+  );
+  check(
+    replacedImg.item?.images?.length === 2 && replacedImg.item?.pending === "sent",
+    "改成「已交出」之后气泡上的两张图还在",
+  );
 
   // ---------------------------------------------------------------- G. #202 启动期的粘贴块：长文本原样交出去
   log("G. 建第七个会话：启动窗口里贴一大段代码（缩进 + 制表符 + 行尾空格），后面再接着打字");
@@ -654,12 +863,17 @@ try {
   );
   check(addedPaste.item?.text === TEXT7, "气泡里就是拼出来的那一整份（折叠由前端按长度自己算）");
   check(!records().some((r) => r.t === "prompt" && r.text === TEXT7), "窗口里还是没交给 pi");
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid7 && m.session?.starting === false, 20000, "第七个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid7 && m.session?.starting === false,
+    20000,
+    "第七个会话 starting=false",
+  );
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXT7), 10000, "粘贴块那条交给桩 pi");
   const deliveredPaste = records().find((r) => r.t === "prompt" && r.text === TEXT7);
   check(deliveredPaste?.text === TEXT7, "交给 pi 的与气泡、与粘贴的那份一字不差");
   check(
-    deliveredPaste?.text.includes("    if (!id) return; // 行尾留两个空格  ") && deliveredPaste?.text.includes("\tconst tail"),
+    deliveredPaste?.text.includes("    if (!id) return; // 行尾留两个空格  ") &&
+      deliveredPaste?.text.includes("\tconst tail"),
     "缩进、制表符、行尾空格都没被规范化掉",
   );
   check(deliveredPaste?.text.endsWith(`\n\n${TYPED7}`), "打的字接在粘贴块后面，空行分隔");
@@ -679,27 +893,45 @@ try {
   const fromBash = seen.length;
   send({ type: "bash", sessionId: sid8, command: BOOT_CMD, excludeFromContext: false });
   const bashQueued = await waitFor(
-    (m) => m.type === "item.add" && m.sessionId === sid8 && m.item?.kind === "bash" && m.item?.command === BOOT_CMD && seen.indexOf(m) >= fromBash,
+    (m) =>
+      m.type === "item.add" &&
+      m.sessionId === sid8 &&
+      m.item?.kind === "bash" &&
+      m.item?.command === BOOT_CMD &&
+      seen.indexOf(m) >= fromBash,
     1500,
     "启动期的 bash 卡片",
   );
-  check(bashQueued.item?.status === "queued", `卡片立刻落地并标成排队（status=${JSON.stringify(bashQueued.item?.status)}）`);
+  check(
+    bashQueued.item?.status === "queued",
+    `卡片立刻落地并标成排队（status=${JSON.stringify(bashQueued.item?.status)}）`,
+  );
   check(
     !seen.some((m) => m.type === "notice" && m.sessionId === sid8 && m.level === "error"),
     "启动期敲 ! 不再报错（不是「还在启动」）",
   );
   check(!records().some((r) => r.t === "bash" && r.command === BOOT_CMD), "窗口里桩 pi 没收到 bash（pi 还没答话）");
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid8 && m.session?.starting === false, 20000, "第八个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid8 && m.session?.starting === false,
+    20000,
+    "第八个会话 starting=false",
+  );
   const bashRunning = await waitFor(
-    (m) => m.type === "item.replace" && m.sessionId === sid8 && m.id === bashQueued.item.id && m.item?.status === "running",
+    (m) =>
+      m.type === "item.replace" && m.sessionId === sid8 && m.id === bashQueued.item.id && m.item?.status === "running",
     10000,
     "排队卡片改成运行中",
   );
   check(bashRunning.item?.status === "running", "就绪后同一张卡片从 queued 翻成 running");
-  await until(() => records().some((r) => r.t === "bash" && r.command === BOOT_CMD), 10000, "桩 pi 收到启动期排下的 bash");
+  await until(
+    () => records().some((r) => r.t === "bash" && r.command === BOOT_CMD),
+    10000,
+    "桩 pi 收到启动期排下的 bash",
+  );
   const bashDone = await waitFor(
-    (m) => m.type === "item.replace" && m.sessionId === sid8 && m.id === bashQueued.item.id && m.item?.status === "done",
+    (m) =>
+      m.type === "item.replace" && m.sessionId === sid8 && m.id === bashQueued.item.id && m.item?.status === "done",
     10000,
     "bash 结果",
   );
@@ -719,30 +951,50 @@ try {
   const fromRo = seen.length;
   send({ type: "bash", sessionId: RO_BASH_ID, command: RO_CMD, excludeFromContext: false });
   const roQueued = await waitFor(
-    (m) => m.type === "item.add" && m.sessionId === RO_BASH_ID && m.item?.kind === "bash" && m.item?.command === RO_CMD && seen.indexOf(m) >= fromRo,
+    (m) =>
+      m.type === "item.add" &&
+      m.sessionId === RO_BASH_ID &&
+      m.item?.kind === "bash" &&
+      m.item?.command === RO_CMD &&
+      seen.indexOf(m) >= fromRo,
     1500,
     "只读会话的 bash 卡片",
   );
-  check(roQueued.item?.status === "queued", `只读会话的第一条 ! 也先排队（status=${JSON.stringify(roQueued.item?.status)}）`);
+  check(
+    roQueued.item?.status === "queued",
+    `只读会话的第一条 ! 也先排队（status=${JSON.stringify(roQueued.item?.status)}）`,
+  );
   check(
     !seen.some((m) => m.type === "notice" && m.sessionId === RO_BASH_ID && m.level === "error"),
     "自动接管的窗口期里敲 ! 不报错（草稿不会被清掉却没执行）",
   );
   check(!records().some((r) => r.t === "bash" && r.command === RO_CMD), "pi 还在启动，命令没跑");
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === RO_BASH_ID && m.session?.starting === false, 20000, "只读会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === RO_BASH_ID && m.session?.starting === false,
+    20000,
+    "只读会话 starting=false",
+  );
   const roRunning = await waitFor(
-    (m) => m.type === "item.replace" && m.sessionId === RO_BASH_ID && m.id === roQueued.item.id && m.item?.status === "running",
+    (m) =>
+      m.type === "item.replace" &&
+      m.sessionId === RO_BASH_ID &&
+      m.id === roQueued.item.id &&
+      m.item?.status === "running",
     10000,
     "只读会话排队卡片改成运行中",
   );
   check(roRunning.item?.status === "running", "就绪后卡片从 queued 翻成 running");
   const roDone = await waitFor(
-    (m) => m.type === "item.replace" && m.sessionId === RO_BASH_ID && m.id === roQueued.item.id && m.item?.status === "done",
+    (m) =>
+      m.type === "item.replace" && m.sessionId === RO_BASH_ID && m.id === roQueued.item.id && m.item?.status === "done",
     15000,
     "只读会话的 bash 结果",
   );
-  check(String(roDone.item?.output ?? "").includes(`ran: ${RO_CMD}`), `输出回来了（${JSON.stringify(roDone.item?.output)}）`);
+  check(
+    String(roDone.item?.output ?? "").includes(`ran: ${RO_CMD}`),
+    `输出回来了（${JSON.stringify(roDone.item?.output)}）`,
+  );
   const roArgv = records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(RO_BASH_FILE));
   check(roArgv.length === 1 && (roArgv[0]?.argv?.includes("--session") ?? false), "只拉起一支 pi，走的是 resume");
 
@@ -763,32 +1015,67 @@ try {
     const from = seen.length;
     send({ type: "prompt", sessionId: sid9, text, clientId: `local:9:${i}` });
     added9.push(
-      await waitFor((m) => m.type === "item.add" && m.sessionId === sid9 && m.item?.text === text && seen.indexOf(m) >= from, 2000, `第九个会话的 item.add ${i}`),
+      await waitFor(
+        (m) => m.type === "item.add" && m.sessionId === sid9 && m.item?.text === text && seen.indexOf(m) >= from,
+        2000,
+        `第九个会话的 item.add ${i}`,
+      ),
     );
   }
   const J_BASH = "echo 撤回不影响叹号";
   const fromJ = seen.length;
   send({ type: "bash", sessionId: sid9, command: J_BASH, excludeFromContext: false });
   const jBash = await waitFor(
-    (m) => m.type === "item.add" && m.sessionId === sid9 && m.item?.kind === "bash" && m.item?.command === J_BASH && seen.indexOf(m) >= fromJ,
+    (m) =>
+      m.type === "item.add" &&
+      m.sessionId === sid9 &&
+      m.item?.kind === "bash" &&
+      m.item?.command === J_BASH &&
+      seen.indexOf(m) >= fromJ,
     1500,
     "第九个会话的 bash 卡片",
   );
   check(jBash.item?.status === "queued", "启动窗口里的 ! 也在排队");
 
-  await waitFor((m) => m.type === "session.state" && m.session?.id === sid9 && m.session?.starting === false, 20000, "第九个会话 starting=false");
+  await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid9 && m.session?.starting === false,
+    20000,
+    "第九个会话 starting=false",
+  );
   await until(() => records().some((r) => r.t === "prompt" && r.text === TEXTS9[0]), 10000, "泵交出第一条 HOLD");
   check(
-    added9.slice(1).every((a) => seen.some((m) => m.type === "item.replace" && m.sessionId === sid9 && m.id === a.item.id && m.item?.pending === "sent") === false),
+    added9
+      .slice(1)
+      .every(
+        (a) =>
+          seen.some(
+            (m) =>
+              m.type === "item.replace" && m.sessionId === sid9 && m.id === a.item.id && m.item?.pending === "sent",
+          ) === false,
+      ),
     "此刻第二条、第三条还在桥里（没被交出去）",
   );
   const jFrom = seen.length;
   send({ type: "clearQueue", sessionId: sid9 });
-  const jRestore = await waitFor((m) => m.type === "queue.restore" && m.sessionId === sid9 && seen.indexOf(m) >= jFrom, 8000, "泵期间的 queue.restore");
-  check(JSON.stringify(jRestore.texts) === JSON.stringify(TEXTS9.slice(1)), `只退回还在桥里的两条（${JSON.stringify(jRestore.texts)}）`);
-  const jRemoved = await waitFor((m) => m.type === "item.remove" && m.sessionId === sid9 && seen.indexOf(m) >= jFrom, 8000, "泵期间的 item.remove");
+  const jRestore = await waitFor(
+    (m) => m.type === "queue.restore" && m.sessionId === sid9 && seen.indexOf(m) >= jFrom,
+    8000,
+    "泵期间的 queue.restore",
+  );
+  check(
+    JSON.stringify(jRestore.texts) === JSON.stringify(TEXTS9.slice(1)),
+    `只退回还在桥里的两条（${JSON.stringify(jRestore.texts)}）`,
+  );
+  const jRemoved = await waitFor(
+    (m) => m.type === "item.remove" && m.sessionId === sid9 && seen.indexOf(m) >= jFrom,
+    8000,
+    "泵期间的 item.remove",
+  );
   const jIds = Array.isArray(jRemoved.ids) ? jRemoved.ids : [];
-  check(added9.slice(1).every((a) => jIds.includes(a.item.id)), "两条气泡一起删掉");
+  check(
+    added9.slice(1).every((a) => jIds.includes(a.item.id)),
+    "两条气泡一起删掉",
+  );
   check(!jIds.includes(added9[0].item.id), "已经交给 pi 的第一条留着");
   check(!jIds.includes(jBash.item.id), "排队的 ! 卡片不是 prompt 队列的一部分，不被撤回删掉");
   await until(() => records().some((r) => r.t === "bash" && r.command === J_BASH), 10000, "撤回之后 ! 仍然执行");
@@ -817,24 +1104,50 @@ try {
     const from = seen.length;
     send({ type: "prompt", sessionId: sid10, text, clientId: `local:10:${i}` });
     added10.push(
-      await waitFor((m) => m.type === "item.add" && m.sessionId === sid10 && m.item?.text === text && seen.indexOf(m) >= from, 2000, `第十个会话的 item.add ${i}`),
+      await waitFor(
+        (m) => m.type === "item.add" && m.sessionId === sid10 && m.item?.text === text && seen.indexOf(m) >= from,
+        2000,
+        `第十个会话的 item.add ${i}`,
+      ),
     );
   }
   const launches10 = () => records().filter((r) => r.t === "argv" && (r.argv ?? []).includes(sid10));
   await until(() => launches10().length > 0, 10000, "第十个桩 pi 的 argv 行");
   process.kill(launches10().at(-1).pid);
   for (const added of added10) {
-    await waitFor((m) => m.type === "item.replace" && m.sessionId === sid10 && m.id === added.item.id && m.item?.pending === "failed", 15000, "失败气泡");
+    await waitFor(
+      (m) =>
+        m.type === "item.replace" && m.sessionId === sid10 && m.id === added.item.id && m.item?.pending === "failed",
+      15000,
+      "失败气泡",
+    );
   }
-  check(!seen.some((m) => m.type === "notice" && m.sessionId === sid10 && /exit code|signal=/i.test(String(m.text))), "退出通知里没有 exit code / signal");
+  check(
+    !seen.some((m) => m.type === "notice" && m.sessionId === sid10 && /exit code|signal=/i.test(String(m.text))),
+    "退出通知里没有 exit code / signal",
+  );
 
   const kFrom = seen.length;
   send({ type: "clearQueue", sessionId: sid10 });
-  const kRestore = await waitFor((m) => m.type === "queue.restore" && m.sessionId === sid10 && seen.indexOf(m) >= kFrom, 8000, "失败后的 queue.restore");
-  check(JSON.stringify(kRestore.texts) === JSON.stringify(TEXTS10), `失败的那批按原顺序退回（${JSON.stringify(kRestore.texts)}）`);
-  const kRemoved = await waitFor((m) => m.type === "item.remove" && m.sessionId === sid10 && seen.indexOf(m) >= kFrom, 8000, "失败后的 item.remove");
+  const kRestore = await waitFor(
+    (m) => m.type === "queue.restore" && m.sessionId === sid10 && seen.indexOf(m) >= kFrom,
+    8000,
+    "失败后的 queue.restore",
+  );
+  check(
+    JSON.stringify(kRestore.texts) === JSON.stringify(TEXTS10),
+    `失败的那批按原顺序退回（${JSON.stringify(kRestore.texts)}）`,
+  );
+  const kRemoved = await waitFor(
+    (m) => m.type === "item.remove" && m.sessionId === sid10 && seen.indexOf(m) >= kFrom,
+    8000,
+    "失败后的 item.remove",
+  );
   const kIds = Array.isArray(kRemoved.ids) ? kRemoved.ids : [];
-  check(added10.every((a) => kIds.includes(a.item.id)), "两条失败气泡一起删掉（不留在时间线上）");
+  check(
+    added10.every((a) => kIds.includes(a.item.id)),
+    "两条失败气泡一起删掉（不留在时间线上）",
+  );
 
   ws.close();
 } catch (err) {

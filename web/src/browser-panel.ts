@@ -5,7 +5,16 @@
  *
  * 从 app.ts 拆出（docs/PLAN-app-split.md 第 3 阶段）。只搬代码不改逻辑：对 App 的依赖都在 `BrowserPanelHost` 里。
  */
-import { BROWSER_OPS_DEFAULTS, BROWSER_TOOL_PATTERNS, type BrowserOpCard, type BrowserOpsSummary, type BrowserOpStep, type BrowserOpsThresholds, browserOpsView, foldedSteps } from "./browser-ops.ts";
+import {
+  BROWSER_OPS_DEFAULTS,
+  BROWSER_TOOL_PATTERNS,
+  type BrowserOpCard,
+  type BrowserOpsSummary,
+  type BrowserOpStep,
+  type BrowserOpsThresholds,
+  browserOpsView,
+  foldedSteps,
+} from "./browser-ops.ts";
 import { type ExecChildState } from "./exec-view.ts";
 import { tr } from "./i18n/index.ts";
 import { type BgRunView, type Item, type SessionState } from "./types.ts";
@@ -36,35 +45,52 @@ const BROWSER_THRESHOLD_KEYS = ["slowMs", "stuckMs", "silentMs", "loopCount"] as
 function readBrowserCfg(): BrowserCfg {
   const cfg: BrowserCfg = { thresholds: {}, tools: null, commands: [] };
   try {
-    const raw = JSON.parse(localStorage.getItem("pi.browserOps.thresholds") ?? "null") as Record<string, unknown> | null;
+    const raw = JSON.parse(localStorage.getItem("pi.browserOps.thresholds") ?? "null") as Record<
+      string,
+      unknown
+    > | null;
     for (const key of BROWSER_THRESHOLD_KEYS) {
       const value = Number(raw?.[key]);
       if (Number.isFinite(value) && value > 0) cfg.thresholds[key] = value;
     }
-  } catch { cfg.thresholds = {}; }
+  } catch {
+    cfg.thresholds = {};
+  }
   try {
     const raw = JSON.parse(localStorage.getItem("pi.browserOps.tools") ?? "null") as unknown;
     if (Array.isArray(raw)) {
-      const list = raw.filter((name): name is string => typeof name === "string" && name.trim() !== "").map((name) => name.trim());
+      const list = raw
+        .filter((name): name is string => typeof name === "string" && name.trim() !== "")
+        .map((name) => name.trim());
       if (list.length) cfg.tools = list;
     }
-  } catch { cfg.tools = null; }
+  } catch {
+    cfg.tools = null;
+  }
   try {
     const raw = JSON.parse(localStorage.getItem("pi.browserOps.commands") ?? "null") as unknown;
-    if (Array.isArray(raw)) cfg.commands = raw.filter((word): word is string => typeof word === "string" && word.trim() !== "").map((word) => word.trim());
-  } catch { cfg.commands = []; }
+    if (Array.isArray(raw))
+      cfg.commands = raw
+        .filter((word): word is string => typeof word === "string" && word.trim() !== "")
+        .map((word) => word.trim());
+  } catch {
+    cfg.commands = [];
+  }
   return cfg;
 }
 
 function writeBrowserCfg(cfg: BrowserCfg): void {
   try {
-    if (Object.keys(cfg.thresholds).length) localStorage.setItem("pi.browserOps.thresholds", JSON.stringify(cfg.thresholds));
+    if (Object.keys(cfg.thresholds).length)
+      localStorage.setItem("pi.browserOps.thresholds", JSON.stringify(cfg.thresholds));
     else localStorage.removeItem("pi.browserOps.thresholds");
     if (cfg.tools?.length) localStorage.setItem("pi.browserOps.tools", JSON.stringify(cfg.tools));
     else localStorage.removeItem("pi.browserOps.tools");
     if (cfg.commands.length) localStorage.setItem("pi.browserOps.commands", JSON.stringify(cfg.commands));
     else localStorage.removeItem("pi.browserOps.commands");
-  } catch { /* 存不了就用默认值 */ }
+  } catch {
+    /* 存不了就用默认值 */
+  }
 }
 
 export interface BrowserPanelHost {
@@ -115,7 +141,8 @@ export class BrowserPanel {
   // ---------------------------------------------------------------- 浏览器面板 (#503)
   /** 执行页上「这是浏览器操作」那颗按钮：把命令关键词记进名单并回写（已有的不重复加）。 */
   addCommand(keyword: string): void {
-    if (!this.browserCfg.commands.some((word) => word.toLowerCase() === keyword)) this.browserCfg.commands = [...this.browserCfg.commands, keyword];
+    if (!this.browserCfg.commands.some((word) => word.toLowerCase() === keyword))
+      this.browserCfg.commands = [...this.browserCfg.commands, keyword];
     writeBrowserCfg(this.browserCfg);
   }
 
@@ -132,8 +159,11 @@ export class BrowserPanel {
     const childRuns = this.browserMainOnly
       ? []
       : this.host.execRuns
-        .map((run) => ({ name: run.agent || tr("子代理"), items: this.host.execChildStates.get(run.id)?.items ?? [] }))
-        .filter((run) => run.items.length > 0);
+          .map((run) => ({
+            name: run.agent || tr("子代理"),
+            items: this.host.execChildStates.get(run.id)?.items ?? [],
+          }))
+          .filter((run) => run.items.length > 0);
     return browserOpsView({
       items,
       childRuns,
@@ -151,7 +181,9 @@ export class BrowserPanel {
    */
   running(): boolean {
     if (!this.host.chat.loadedItems().some((item) => item.kind === "tool" && item.status === "running")) return false;
-    return this.model().cards.some((card) => card.state === "running" || card.state === "slow" || card.state === "stuck");
+    return this.model().cards.some(
+      (card) => card.state === "running" || card.state === "slow" || card.state === "stuck",
+    );
   }
 
   /** 记下每次调用「最后一次有新输出」的时刻；没输出过的不记，免得把「开始到现在」当成「多久没输出」。 */
@@ -162,7 +194,8 @@ export class BrowserPanel {
       const seen = `${item.partialResult ?? ""}\u0000${item.result ?? ""}`;
       if (this.browserOutputSeen.get(item.toolCallId) === seen) continue;
       this.browserOutputSeen.set(item.toolCallId, seen);
-      if ((item.partialResult ?? "").trim() || (item.result ?? "").trim()) this.browserOutputAt.set(item.toolCallId, now);
+      if ((item.partialResult ?? "").trim() || (item.result ?? "").trim())
+        this.browserOutputAt.set(item.toolCallId, now);
     }
   }
 
@@ -175,7 +208,15 @@ export class BrowserPanel {
     if (this.browserCfgOpen) panel.append(this.browserCfgEditor());
     if (!model.cards.length) {
       panel.append(el("div", "exec-empty", tr("这一轮没有浏览器操作")));
-      panel.append(el("div", "hint", tr("认得出的有：浏览器工具（MCP、agent_browser），以及运行时真的拉起或连上了浏览器的命令。还漏了的话：脚本里打印「::browser 步骤」行，或在「执行」页那一步右边点那颗浏览器图标。")));
+      panel.append(
+        el(
+          "div",
+          "hint",
+          tr(
+            "认得出的有：浏览器工具（MCP、agent_browser），以及运行时真的拉起或连上了浏览器的命令。还漏了的话：脚本里打印「::browser 步骤」行，或在「执行」页那一步右边点那颗浏览器图标。",
+          ),
+        ),
+      );
       return panel;
     }
     const list = el("div", "browser-list");
@@ -189,7 +230,9 @@ export class BrowserPanel {
   }
 
   private browserSigOf(model: BrowserOpsSummary): string {
-    return model.cards.map((card) => `${card.toolCallId}:${card.state}:${card.silent ? 1 : 0}:${card.looping ? 1 : 0}`).join("|");
+    return model.cards
+      .map((card) => `${card.toolCallId}:${card.state}:${card.silent ? 1 : 0}:${card.looping ? 1 : 0}`)
+      .join("|");
   }
 
   private browserSumCard(model: BrowserOpsSummary): HTMLElement {
@@ -205,7 +248,11 @@ export class BrowserPanel {
     if (model.slowestMs !== null && model.total > 1 && !slowestIsCurrent) {
       text.append(sep(), el("span", "", tr("最慢 {p1}", { p1: this.host.execDuration(model.slowestMs) })));
     }
-    const live = el("span", "browser-live", model.current ? tr("当前 {p1}", { p1: this.host.execDuration(model.current.ms) }) : "");
+    const live = el(
+      "span",
+      "browser-live",
+      model.current ? tr("当前 {p1}", { p1: this.host.execDuration(model.current.ms) }) : "",
+    );
     live.dataset.bnow = "";
     live.hidden = !model.current;
     const liveSep = sep();
@@ -261,8 +308,16 @@ export class BrowserPanel {
     const nums = el("div", "browser-cfg-row");
     const fields: { key: keyof BrowserOpsThresholds; label: string; value: number }[] = [
       { key: "slowMs", label: tr("变黄（秒）"), value: (cfg.thresholds.slowMs ?? BROWSER_OPS_DEFAULTS.slowMs) / 1000 },
-      { key: "stuckMs", label: tr("变红（秒）"), value: (cfg.thresholds.stuckMs ?? BROWSER_OPS_DEFAULTS.stuckMs) / 1000 },
-      { key: "silentMs", label: tr("无声（秒）"), value: (cfg.thresholds.silentMs ?? BROWSER_OPS_DEFAULTS.silentMs) / 1000 },
+      {
+        key: "stuckMs",
+        label: tr("变红（秒）"),
+        value: (cfg.thresholds.stuckMs ?? BROWSER_OPS_DEFAULTS.stuckMs) / 1000,
+      },
+      {
+        key: "silentMs",
+        label: tr("无声（秒）"),
+        value: (cfg.thresholds.silentMs ?? BROWSER_OPS_DEFAULTS.silentMs) / 1000,
+      },
       { key: "loopCount", label: tr("打转（次）"), value: cfg.thresholds.loopCount ?? BROWSER_OPS_DEFAULTS.loopCount },
     ];
     const inputs = new Map<keyof BrowserOpsThresholds, HTMLInputElement>();
@@ -297,9 +352,15 @@ export class BrowserPanel {
         if (!Number.isFinite(value) || value <= 0) continue;
         cfg.thresholds[key] = key === "loopCount" ? Math.max(1, Math.round(value)) : Math.round(value * 1000);
       }
-      const list = tools.value.split(/[,，\n]/).map((name) => name.trim()).filter(Boolean);
+      const list = tools.value
+        .split(/[,，\n]/)
+        .map((name) => name.trim())
+        .filter(Boolean);
       cfg.tools = list.length ? list : null;
-      cfg.commands = commands.value.split(/[,，\n]/).map((word) => word.trim()).filter(Boolean);
+      cfg.commands = commands.value
+        .split(/[,，\n]/)
+        .map((word) => word.trim())
+        .filter(Boolean);
       writeBrowserCfg(cfg);
       this.browserCfgOpen = false;
       this.host.renderQueue();
@@ -331,7 +392,10 @@ export class BrowserPanel {
     // 脚本卡把文件名带上：一栏十个 `bash` 分不清谁是谁。
     const who = card.script ? `${card.script} · ` : "";
     if (steps.length) return who + steps.map((step) => this.browserStepText(step, true)).join(" → ");
-    const first = card.intent.split("\n").map((line) => line.trim()).find(Boolean);
+    const first = card.intent
+      .split("\n")
+      .map((line) => line.trim())
+      .find(Boolean);
     return first ? first.slice(0, 80) : tr("浏览器调用");
   }
 
@@ -423,7 +487,8 @@ export class BrowserPanel {
 
   private browserBadge(card: BrowserOpCard): HTMLElement | null {
     if (card.state === "stuck") return el("span", "browser-badge stuck", tr("疑似卡住"));
-    if (card.state === "slow") return el("span", "browser-badge slow", card.silent ? tr("疑似卡住 · 无声") : tr("疑似卡住"));
+    if (card.state === "slow")
+      return el("span", "browser-badge slow", card.silent ? tr("疑似卡住 · 无声") : tr("疑似卡住"));
     if (card.looping) return el("span", "browser-badge looping", tr("打转"));
     if (card.silent) return el("span", "browser-badge silent", tr("无声"));
     if (card.state === "failed") return el("span", "browser-badge failed", tr("失败"));
@@ -435,7 +500,8 @@ export class BrowserPanel {
     const raw = step.target ?? "";
     // 折叠行里不露点哪个坐标、哪段 JS；但 `print` 是脚本自己的旁白（「3) 点击百度一下…」），
     // 恰恰是全卡最像人话的一行，不能遮。
-    const target = coarse && (step.kind === "js" || step.kind === "click" || step.kind === "cdp" || step.kind === "raw") ? "" : raw;
+    const target =
+      coarse && (step.kind === "js" || step.kind === "click" || step.kind === "cdp" || step.kind === "raw") ? "" : raw;
     let text: string;
     switch (step.kind) {
       case "nav":
@@ -476,7 +542,8 @@ export class BrowserPanel {
         if (step.name && !coarse) text += ` · ${step.name}`;
         break;
       case "launch":
-        text = target === "headless" ? tr("启动无头浏览器") : target === "headed" ? tr("启动有头浏览器") : tr("启动浏览器");
+        text =
+          target === "headless" ? tr("启动无头浏览器") : target === "headed" ? tr("启动有头浏览器") : tr("启动浏览器");
         break;
       case "shot":
         text = tr("截图");
@@ -503,7 +570,9 @@ export class BrowserPanel {
         text = tr("读到 · {p1}", { p1: target });
         break;
       case "file":
-        text = /\.(?:mp4|webm)$/i.test(target) ? tr("录像 {p1}", { p1: baseNameOf(target) }) : tr("存下 {p1}", { p1: baseNameOf(target) });
+        text = /\.(?:mp4|webm)$/i.test(target)
+          ? tr("录像 {p1}", { p1: baseNameOf(target) })
+          : tr("存下 {p1}", { p1: baseNameOf(target) });
         break;
       default:
         text = target ? tr("原样执行 · {p1}", { p1: target }) : tr("原样执行");

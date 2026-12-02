@@ -80,8 +80,7 @@ async function until(fn, what, ms = 30000) {
   }
 }
 
-const git = (args) =>
-  execFileSync("git", args, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = (args) => execFileSync("git", args, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 // 一个真仓库 + 一处工作区改动：workspace 模式不需要远端，OCR 的 preview 由假 ocr 给。
 fs.mkdirSync(REPO, { recursive: true });
@@ -103,8 +102,8 @@ fs.writeFileSync(
     "const args = process.argv.slice(2);",
     'if (args.includes("preview")) {',
     '  process.stdout.write(JSON.stringify({ mode: "workspace", files: [{ path: "demo.txt", status: "modified", insertions: 1, deletions: 0 }], excluded_files: [] }));',
-    "} else if (args.includes(\"rule\")) {",
-    "  process.stdout.write(\"\");",
+    '} else if (args.includes("rule")) {',
+    '  process.stdout.write("");',
     "} else {",
     '  process.stdout.write("ocr version 1.9.0\\n");',
     "}",
@@ -175,7 +174,11 @@ host.on("exit", (code, signal) => {
 
 const getJson = async (p) => (await fetch(base + p)).json();
 const post = async (p, extraHeaders = {}, body = {}) => {
-  const res = await fetch(base + p, { method: "POST", headers: { ...origins, ...extraHeaders }, body: JSON.stringify(body) });
+  const res = await fetch(base + p, {
+    method: "POST",
+    headers: { ...origins, ...extraHeaders },
+    body: JSON.stringify(body),
+  });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 
@@ -264,7 +267,16 @@ try {
   const page = await connectWs(cookie);
   await page.waitFor((m) => m.type === "hello", "ws hello");
   const session = "review-swap-e2e";
-  page.ws.send(JSON.stringify({ type: "review.run", dir: REPO, sessionId: session, mode: "workspace", lang: "zh", model: "fake-review" }));
+  page.ws.send(
+    JSON.stringify({
+      type: "review.run",
+      dir: REPO,
+      sessionId: session,
+      mode: "workspace",
+      lang: "zh",
+      model: "fake-review",
+    }),
+  );
   const started = await page.waitFor((m) => m.type === "review.started", "评审开跑");
   const runId = started.runId;
   assert.ok(runId, "review.started 要带 runId");
@@ -293,7 +305,10 @@ try {
   await page2.waitFor((m) => m.type === "hello", "换脑后重连的 hello");
   page2.ws.send(JSON.stringify({ type: "review.get", dir: REPO, sessionId: session }));
   const resumed = await until(
-    () => page2.seen.find((m) => m.type === "review.state" && m.sessionId === session && m.state?.runs?.some((r) => r.id === runId)),
+    () =>
+      page2.seen.find(
+        (m) => m.type === "review.state" && m.sessionId === session && m.state?.runs?.some((r) => r.id === runId),
+      ),
     "新脑回一份 review.state",
   );
   assert.ok(
@@ -302,20 +317,33 @@ try {
   );
 
   // 4. 评审自己跑完：状态是 done，不是 bridge-restart / worker-lost。
-  const done = await until(async () => {
-    page2.ws.send(JSON.stringify({ type: "review.get", dir: REPO, sessionId: session }));
-    await sleep(150);
-    const frames = page2.seen.filter((m) => m.type === "review.state" && m.sessionId === session);
-    const run = runOf(frames.at(-1)?.state, runId);
-    return run?.status === "done" ? run : null;
-  }, "评审跑完（done）", 60000);
+  const done = await until(
+    async () => {
+      page2.ws.send(JSON.stringify({ type: "review.get", dir: REPO, sessionId: session }));
+      await sleep(150);
+      const frames = page2.seen.filter((m) => m.type === "review.state" && m.sessionId === session);
+      const run = runOf(frames.at(-1)?.state, runId);
+      return run?.status === "done" ? run : null;
+    },
+    "评审跑完（done）",
+    60000,
+  );
   assert.equal(done.errorCode ?? "", "", "换脑不该让评审报 bridge-restart / worker-lost");
   assert.equal(done.totalFiles, 1, "假 ocr 给了一个文件");
   await until(() => !alive(workerPid), "评审 worker 收尾退出", 10000);
   await until(() => !fs.existsSync(jobFile(runId)), "job 文件被收掉", 10000);
 
   // 5. 整组停机：先开一条新的（慢的）评审，再停桥，worker 必须跟着走，不许留到后台。
-  page2.ws.send(JSON.stringify({ type: "review.run", dir: REPO, sessionId: session, mode: "workspace", lang: "zh", model: "fake-review" }));
+  page2.ws.send(
+    JSON.stringify({
+      type: "review.run",
+      dir: REPO,
+      sessionId: session,
+      mode: "workspace",
+      lang: "zh",
+      model: "fake-review",
+    }),
+  );
   const started2 = await page2.waitFor((m) => m.type === "review.started" && m.runId !== runId, "第二条评审开跑");
   const pid2 = await until(() => jobPid(started2.runId), "第二条的 worker 起来");
   secondWorkerPid = pid2;
@@ -325,10 +353,14 @@ try {
   await until(async () => exitCode !== null, "壳退出", 15000);
   assert.equal(exitCode, 0, exitSignal ? `主动停机被信号 ${exitSignal} 终止` : "主动停机应该是 0");
   await until(() => !alive(pid2), "停机时评审 worker 被收掉", 10000);
-  const stoppedRun = await until(() => {
-    const run = runOnDisk(started2.runId);
-    return run?.status === "stopped" ? run : null;
-  }, "停机把状态写回 stopped", 5000);
+  const stoppedRun = await until(
+    () => {
+      const run = runOnDisk(started2.runId);
+      return run?.status === "stopped" ? run : null;
+    },
+    "停机把状态写回 stopped",
+    5000,
+  );
   assert.equal(stoppedRun.errorCode, "stopped", "主动停机要落成 stopped，不能留给下次开机 sweep");
 
   // 6. keepReviews=1 是更新器交接：脑按换代退出，detached worker 不能被带走。
@@ -360,7 +392,14 @@ try {
   const page3 = await connectWs(cookie2, base2);
   await page3.waitFor((m) => m.type === "hello", "第二个壳的 ws hello");
   page3.ws.send(
-    JSON.stringify({ type: "review.run", dir: REPO, sessionId: session, mode: "workspace", lang: "zh", model: "fake-review" }),
+    JSON.stringify({
+      type: "review.run",
+      dir: REPO,
+      sessionId: session,
+      mode: "workspace",
+      lang: "zh",
+      model: "fake-review",
+    }),
   );
   const started3 = await page3.waitFor((m) => m.type === "review.started", "keepReviews 评审开跑");
   thirdWorkerPid = await until(() => jobPid(started3.runId), "keepReviews 前 worker 起来");

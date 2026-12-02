@@ -54,8 +54,21 @@ async function loadModules() {
   }
 }
 
-const { MIN_PI_VERSION, REQUIRED_PACKAGES, agentDir, bootstrapCommand, depAction, depStatus, foundPackages, installSource, parsePackages, piTooOld, piCandidates, readPackageJson, statePath } =
-  await loadModules();
+const {
+  MIN_PI_VERSION,
+  REQUIRED_PACKAGES,
+  agentDir,
+  bootstrapCommand,
+  depAction,
+  depStatus,
+  foundPackages,
+  installSource,
+  parsePackages,
+  piTooOld,
+  piCandidates,
+  readPackageJson,
+  statePath,
+} = await loadModules();
 
 const args = new Set(process.argv.slice(2));
 const CHECK = args.has("--check");
@@ -114,8 +127,18 @@ function tail(r, n, sep = " / ") {
 }
 
 function run(cmd, cmdArgs, opts = {}) {
-  const r = spawnSync(cmd, cmdArgs, { encoding: "utf8", timeout: opts.timeout ?? 15 * 60_000, windowsHide: true, ...opts });
-  return { code: r.status ?? (r.error ? -1 : 0), stdout: r.stdout ?? "", stderr: r.stderr ?? "", error: r.error?.message ?? null };
+  const r = spawnSync(cmd, cmdArgs, {
+    encoding: "utf8",
+    timeout: opts.timeout ?? 15 * 60_000,
+    windowsHide: true,
+    ...opts,
+  });
+  return {
+    code: r.status ?? (r.error ? -1 : 0),
+    stdout: r.stdout ?? "",
+    stderr: r.stderr ?? "",
+    error: r.error?.message ?? null,
+  };
 }
 
 // ---------------------------------------------------------------- 1. pi 本体
@@ -302,7 +325,13 @@ function startKey(pi) {
   } catch {
     // 没有 settings.json：pi 还没装过任何包。
   }
-  return JSON.stringify({ pi: pi.cli, version: pi.version, need: REQUIRED_PACKAGES.map(installSource), agent: dir, settings });
+  return JSON.stringify({
+    pi: pi.cli,
+    version: pi.version,
+    need: REQUIRED_PACKAGES.map(installSource),
+    agent: dir,
+    settings,
+  });
 }
 
 function startCheck() {
@@ -356,10 +385,24 @@ if (START) process.exit(startCheck());
 
 // ---------------------------------------------------------------- 主流程
 
-const record = { at: Date.now(), ok: true, error: null, installed: [], skipped: [], pi: null, ocr: null, ocrError: null };
+const record = {
+  at: Date.now(),
+  ok: true,
+  error: null,
+  installed: [],
+  skipped: [],
+  pi: null,
+  ocr: null,
+  ocrError: null,
+};
 const started = Date.now();
 step(`pi-web-client 依赖整备${CHECK ? "（--check：只看不动）" : ""}`);
-if (CI || NO_AUTO) step(CI ? "  （CI：只装子包依赖，不碰全局 pi 目录）" : "  （PI_WEB_NO_AUTOINSTALL=1：不碰全局 pi 目录，要装就 unset 后重跑）");
+if (CI || NO_AUTO)
+  step(
+    CI
+      ? "  （CI：只装子包依赖，不碰全局 pi 目录）"
+      : "  （PI_WEB_NO_AUTOINSTALL=1：不碰全局 pi 目录，要装就 unset 后重跑）",
+  );
 
 let pi = findPi();
 record.pi = pi?.version ?? null;

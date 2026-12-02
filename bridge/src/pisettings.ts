@@ -136,14 +136,16 @@ export async function writeSettings(
 ): Promise<SettingsView> {
   if (scope === "project") {
     if (!cwd) throw new Error("项目设置需要一个工作目录");
-    if (!(await trustInfo(cli, cwd)).effective) throw new Error("这个项目没有被信任：pi 不会读它的 .pi/settings.json，也拒绝写它。先在「项目信任」里信任它。");
+    if (!(await trustInfo(cli, cwd)).effective)
+      throw new Error("这个项目没有被信任：pi 不会读它的 .pi/settings.json，也拒绝写它。先在「项目信任」里信任它。");
   }
   const replacement = typeof change.raw === "string" ? parseObject(change.raw, "编辑的内容") : null;
   const { FileSettingsStorage } = await piModule(cli, "core/settings-manager.js");
   const storage = new FileSettingsStorage(cwd ?? process.cwd(), agentDir());
   storage.withLock(scope, (current: string | undefined) => {
     if (replacement) return `${JSON.stringify(replacement, null, 2)}\n`;
-    const base = current && current.trim() ? parseObject(current, "磁盘上的 settings.json（先用 JSON 编辑修好它）") : {};
+    const base =
+      current && current.trim() ? parseObject(current, "磁盘上的 settings.json（先用 JSON 编辑修好它）") : {};
     return `${JSON.stringify(applyPatch(base, change.patch ?? {}), null, 2)}\n`;
   });
   return readSettings(cli, scope, cwd);
@@ -170,10 +172,16 @@ export async function trustInfo(cli: string, cwd: string): Promise<TrustInfo> {
   const store = new mod.ProjectTrustStore(agentDir());
   const needed = Boolean(mod.hasTrustRequiringProjectResources(cwd));
   const entry = store.getEntry(cwd) as { path: string; decision: boolean } | null;
-  const raw = readJson<{ defaultProjectTrust?: unknown }>(path.join(agentDir(), "settings.json"), {}).defaultProjectTrust;
+  const raw = readJson<{ defaultProjectTrust?: unknown }>(
+    path.join(agentDir(), "settings.json"),
+    {},
+  ).defaultProjectTrust;
   const fallback = raw === "always" || raw === "never" ? raw : "ask";
   const effective = entry ? entry.decision : fallback !== "never";
-  const options = (mod.getProjectTrustOptions(cwd) as { label: string; trusted: boolean }[]).map((o) => ({ label: o.label, trusted: o.trusted }));
+  const options = (mod.getProjectTrustOptions(cwd) as { label: string; trusted: boolean }[]).map((o) => ({
+    label: o.label,
+    trusted: o.trusted,
+  }));
   return { cwd, needed, saved: entry, fallback, effective, options };
 }
 
@@ -227,7 +235,8 @@ export async function installLockExt(cli: string): Promise<{ installed: boolean;
   const view = await readSettings(cli, "global", null);
   if (view.error) throw new Error(`全局 settings.json 读不了：${view.error}`);
   const list = Array.isArray(view.json?.extensions) ? (view.json!.extensions as unknown[]).map(String) : [];
-  if (!list.some((p) => path.resolve(p) === path.resolve(file))) await writeSettings(cli, "global", null, { patch: { extensions: [...list, file] } });
+  if (!list.some((p) => path.resolve(p) === path.resolve(file)))
+    await writeSettings(cli, "global", null, { patch: { extensions: [...list, file] } });
   return lockExtStatus(cli);
 }
 
@@ -236,7 +245,8 @@ export async function uninstallLockExt(cli: string): Promise<{ installed: boolea
   const view = await readSettings(cli, "global", null);
   const list = Array.isArray(view.json?.extensions) ? (view.json!.extensions as unknown[]).map(String) : [];
   const next = list.filter((p) => path.resolve(p) !== path.resolve(file));
-  if (next.length !== list.length) await writeSettings(cli, "global", null, { patch: { extensions: next.length ? next : null } });
+  if (next.length !== list.length)
+    await writeSettings(cli, "global", null, { patch: { extensions: next.length ? next : null } });
   fs.rmSync(file, { force: true });
   return lockExtStatus(cli);
 }

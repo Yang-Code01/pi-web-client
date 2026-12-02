@@ -140,7 +140,11 @@ function deck(n) {
     await sleep(15);
     st = await svc.status(src, mtime);
   }
-  check("driver 抛的码原样回给页面", st.status === "failed" && st.code === "slides_pdf_powerpoint", `${st.status}/${st.code}`);
+  check(
+    "driver 抛的码原样回给页面",
+    st.status === "failed" && st.code === "slides_pdf_powerpoint",
+    `${st.status}/${st.code}`,
+  );
   await svc.status(src, mtime);
   await sleep(60);
   check("失败记住，不自动重试", calls === 1, `calls=${calls}`);
@@ -197,7 +201,11 @@ function deck(n) {
     await sleep(15);
     st = await svc.status(src, mtime);
   }
-  check("页数粗筛先拒，driver 一次都不跑", st.status === "failed" && st.code === "slides_pdf_pages" && calls === 0, `${st.code} calls=${calls}`);
+  check(
+    "页数粗筛先拒，driver 一次都不跑",
+    st.status === "failed" && st.code === "slides_pdf_pages" && calls === 0,
+    `${st.code} calls=${calls}`,
+  );
 
   const big = createPdfService({ dir: "zz-pdf-big", prefix: "zz_pdf", maxBytes: 4, engine });
   const st2 = await big.status(src, mtime);
@@ -237,7 +245,11 @@ function deck(n) {
   }
   const left = fs.readdirSync(path.join(process.env.PI_WEB_STATE, "zz-pdf-prune")).filter((n) => n.endsWith(".pdf"));
   check("缓存只留最近 2 份", left.length === 2, `left=${left.length}`);
-  check("留下的是最后两份", ids.slice(-2).every((id) => left.includes(`${id}.pdf`)), left.join(","));
+  check(
+    "留下的是最后两份",
+    ids.slice(-2).every((id) => left.includes(`${id}.pdf`)),
+    left.join(","),
+  );
 }
 
 // ---------------------------------------------------------------- 2. countSlides
@@ -290,20 +302,39 @@ function deck(n) {
   check("binary 也有 grant（能交给默认程序）", !!fileGrant(openPreview(session, fake).token));
 
   const pdf = put(work, "e.pdf", pdfBytes);
-  check(".pdf 现在是 pdf kind（内嵌查看器，D50 修订）", openPreview(session, pdf).kind === "pdf", openPreview(session, pdf).kind);
+  check(
+    ".pdf 现在是 pdf kind（内嵌查看器，D50 修订）",
+    openPreview(session, pdf).kind === "pdf",
+    openPreview(session, pdf).kind,
+  );
   check(".pdf 仍然能用本机程序打开（D209 统一出口）", !!fileGrant(openPreview(session, pdf).token));
   // 回归：加密/结构化 PDF 的前 8 KB 可能一个 NUL 都没有（字段全是十六进制密文），
   // 曾经因此落到 looksText() → text → 前端把 %PDF- 与压缩流当 UTF-8 渲染成乱码。
-  const asciiPdf = put(work, "g.pdf", Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Encrypt << /A <0123456789ABCDEF> >> >>\nendobj\n%%EOF\n"));
-  check("前 8 KB 无 NUL 的 PDF 也是 pdf，不回落到 text", openPreview(session, asciiPdf).kind === "pdf", openPreview(session, asciiPdf).kind);
+  const asciiPdf = put(
+    work,
+    "g.pdf",
+    Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Encrypt << /A <0123456789ABCDEF> >> >>\nendobj\n%%EOF\n"),
+  );
+  check(
+    "前 8 KB 无 NUL 的 PDF 也是 pdf，不回落到 text",
+    openPreview(session, asciiPdf).kind === "pdf",
+    openPreview(session, asciiPdf).kind,
+  );
 
   const docx = put(work, "f.docx", zipOf({ "word/document.xml": "<d/>" }));
-  check(".docx 是 binary 但有 grant", openPreview(session, docx).kind === "binary" && !!fileGrant(openPreview(session, docx).token));
+  check(
+    ".docx 是 binary 但有 grant",
+    openPreview(session, docx).kind === "binary" && !!fileGrant(openPreview(session, docx).token),
+  );
 
   // 可信根：Jira 附件目录 / 内网通收件箱里的文件，token 绑在那个目录上（不多给一层读权）
   const inJira = put(jira, "KEY-1.pptx", deck(1));
   const pinned = openPreview(session, inJira, [jira]);
-  check("登记过的根把 token 绑到那个根", pinned.root === path.resolve(jira) && pinned.rel === "KEY-1.pptx", `${pinned.root} / ${pinned.rel}`);
+  check(
+    "登记过的根把 token 绑到那个根",
+    pinned.root === path.resolve(jira) && pinned.rel === "KEY-1.pptx",
+    `${pinned.root} / ${pinned.rel}`,
+  );
   const loose = openPreview(session, inJira);
   check("没登记时退回文件所在目录", loose.root === path.resolve(jira) && loose.rel === "KEY-1.pptx", loose.root);
 }

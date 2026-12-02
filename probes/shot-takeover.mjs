@@ -12,7 +12,10 @@ fs.mkdirSync(OUT, { recursive: true });
 const id = process.argv[2];
 
 const browser = await chromium.launch();
-for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["desktop", { width: 1440, height: 900 }]]) {
+for (const [name, viewport] of [
+  ["phone", { width: 390, height: 844 }],
+  ["desktop", { width: 1440, height: 900 }],
+]) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
   await page.goto("http://127.0.0.1:7864/");
   await page.fill("input[type=password], input[type=text]", pass).catch(() => {});
@@ -21,7 +24,11 @@ for (const [name, viewport] of [["phone", { width: 390, height: 844 }], ["deskto
   await page.goto(`http://127.0.0.1:7864/#/s/${id}`);
   await page.waitForSelector(".takeover", { timeout: 15000 });
   await page.waitForTimeout(900);
-  const box = await page.locator(".composer, .composer-inner, .chat-foot").first().boundingBox().catch(() => null);
+  const box = await page
+    .locator(".composer, .composer-inner, .chat-foot")
+    .first()
+    .boundingBox()
+    .catch(() => null);
   await page.screenshot({ path: `${OUT}/takeover-${name}.png`, fullPage: false, ...(box ? { clip: box } : {}) });
   console.log(name, "ok", JSON.stringify(box));
   await page.close();

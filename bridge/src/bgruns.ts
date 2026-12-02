@@ -24,7 +24,17 @@
  * 最终答复从结果文本的 `Return: {…}` 取。
  */
 
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -175,7 +185,14 @@ export function resolveChildSessionFile(file: string): string | undefined {
 
     const realRoot = realpathSync.native(join(tempRoot, rootName));
     const rootFromTemp = relative(tempRoot, realRoot);
-    if (!rootFromTemp || rootFromTemp === ".." || rootFromTemp.startsWith(`..${sep}`) || rootFromTemp.includes(sep) || isAbsolute(rootFromTemp)) return undefined;
+    if (
+      !rootFromTemp ||
+      rootFromTemp === ".." ||
+      rootFromTemp.startsWith(`..${sep}`) ||
+      rootFromTemp.includes(sep) ||
+      isAbsolute(rootFromTemp)
+    )
+      return undefined;
     if (!containsPath(realRoot, realFile)) return undefined;
     return realFile;
   } catch {
@@ -285,7 +302,8 @@ function taskList(a: Record<string, unknown>): Child[] {
  * `agent` 和 `sessionName`（`researcher: <任务原话>`，pi-subagents 落盘时截断过）。
  */
 function childList(d: Record<string, unknown>): Child[] {
-  const wf = d.workflowChildren && typeof d.workflowChildren === "object" ? (d.workflowChildren as Record<string, unknown>) : {};
+  const wf =
+    d.workflowChildren && typeof d.workflowChildren === "object" ? (d.workflowChildren as Record<string, unknown>) : {};
   const raw = Array.isArray(wf.children) ? (wf.children as unknown[]) : [];
   return pickChildren(raw, true);
 }
@@ -300,7 +318,8 @@ function pickChildren(raw: unknown[], sessionNameAsTask = false): Child[] {
     if (!item || typeof item !== "object") continue;
     const c = item as Record<string, unknown>;
     const agent = typeof c.agent === "string" ? c.agent.trim() : "";
-    const name = sessionNameAsTask && typeof c.sessionName === "string" ? c.sessionName.replace(/^[^:]+:\s*/, "").trim() : "";
+    const name =
+      sessionNameAsTask && typeof c.sessionName === "string" ? c.sessionName.replace(/^[^:]+:\s*/, "").trim() : "";
     const task = typeof c.task === "string" ? c.task.trim() : name;
     if (agent || task) out.push({ agent, task });
   }
@@ -317,7 +336,13 @@ function summarizeChildren(kids: Child[]): Child {
   const more = tasks.length > 12 ? `\n… (+${tasks.length - 12})` : "";
   return {
     agent: agents.length > 3 ? `${agents.slice(0, 3).join(" + ")} +${agents.length - 3}` : agents.join(" + "),
-    task: tasks.length === 1 ? tasks[0] : tasks.slice(0, 12).map((t, i) => `${i + 1}. ${t}`).join("\n") + more,
+    task:
+      tasks.length === 1
+        ? tasks[0]
+        : tasks
+            .slice(0, 12)
+            .map((t, i) => `${i + 1}. ${t}`)
+            .join("\n") + more,
   };
 }
 
@@ -476,7 +501,10 @@ function formatChildren(raw: unknown[], limit: number): string | undefined {
 function workflowOutput(dir: string, limit: number): string | undefined {
   const wf = statusObject(dir)?.workflow;
   const value = wf && typeof wf === "object" ? (wf as Record<string, unknown>).value : undefined;
-  const kids = value && typeof value === "object" && Array.isArray((value as Record<string, unknown>).children) ? ((value as Record<string, unknown>).children as unknown[]) : [];
+  const kids =
+    value && typeof value === "object" && Array.isArray((value as Record<string, unknown>).children)
+      ? ((value as Record<string, unknown>).children as unknown[])
+      : [];
   return formatChildren(kids, limit);
 }
 
@@ -671,7 +699,8 @@ export class BgRuns {
     }
     // `acp_delegate_wait` / `_cancel` / 取消回执：同一个 runId 的结束信号，不是新任务。
     if (this.runs.has(id)) {
-      if (ENDED.test(text) && !/Running in the background/.test(text)) this.end(id, FAILED.test(text) ? "failed" : "done");
+      if (ENDED.test(text) && !/Running in the background/.test(text))
+        this.end(id, FAILED.test(text) ? "failed" : "done");
       return;
     }
     // 只有派活的工具才可能开一条新任务：一次 `sed` 出来的文档里也有 `Running in the background`，
@@ -697,8 +726,22 @@ export class BgRuns {
     }
     const childSummary = summarizeChildren(kids);
     const agent = (str(d.agent) ?? str(a.agent) ?? fromText?.[1] ?? fromText?.[2] ?? childSummary.agent ?? "").trim();
-    const task = (str(d.task) ?? str(a.task) ?? (source === "acp" ? TASK_LINE.exec(text)?.[1] : undefined) ?? childSummary.task ?? "").trim();
-    const run: BgRun = { id, source, agent, task, startedAt: Date.now(), state: "running", ...(callId ? { toolCallId: callId } : {}) };
+    const task = (
+      str(d.task) ??
+      str(a.task) ??
+      (source === "acp" ? TASK_LINE.exec(text)?.[1] : undefined) ??
+      childSummary.task ??
+      ""
+    ).trim();
+    const run: BgRun = {
+      id,
+      source,
+      agent,
+      task,
+      startedAt: Date.now(),
+      state: "running",
+      ...(callId ? { toolCallId: callId } : {}),
+    };
     if (workflow) run.workflow = true;
     const live = LIVE_LOG.exec(text)?.[1];
     if (source === "acp") {
@@ -932,7 +975,14 @@ export class BgRuns {
             this.end(id, "done");
             continue;
           }
-          if (st === "failed" || st === "stopped" || st === "cancelled" || st === "canceled" || st === "timeout" || st === "error") {
+          if (
+            st === "failed" ||
+            st === "stopped" ||
+            st === "cancelled" ||
+            st === "canceled" ||
+            st === "timeout" ||
+            st === "error"
+          ) {
             this.end(id, "failed");
             continue;
           }

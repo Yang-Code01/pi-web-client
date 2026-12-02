@@ -108,7 +108,16 @@ export function installPlan(
       text: "winget install --id GitHub.cli -e",
       run: {
         cmd: "winget",
-        args: ["install", "--id", "GitHub.cli", "-e", "--source", "winget", "--accept-source-agreements", "--accept-package-agreements"],
+        args: [
+          "install",
+          "--id",
+          "GitHub.cli",
+          "-e",
+          "--source",
+          "winget",
+          "--accept-source-agreements",
+          "--accept-package-agreements",
+        ],
       },
       // GitHub.cli 是 MSI：winget 必然过一次 UAC。提前说，别让人以为按钮没反应。
       elevated: true,
@@ -117,21 +126,44 @@ export function installPlan(
   }
   if (platform === "darwin") {
     if (!has("brew")) return none;
-    return { manager: "brew", text: "brew install gh", run: { cmd: "brew", args: ["install", "gh"] }, elevated: false, url: MANUAL_URL };
+    return {
+      manager: "brew",
+      text: "brew install gh",
+      run: { cmd: "brew", args: ["install", "gh"] },
+      elevated: false,
+      url: MANUAL_URL,
+    };
   }
   // linux（以及其它 POSIX）
   if (has("brew")) {
-    return { manager: "brew", text: "brew install gh", run: { cmd: "brew", args: ["install", "gh"] }, elevated: false, url: MANUAL_URL };
+    return {
+      manager: "brew",
+      text: "brew install gh",
+      run: { cmd: "brew", args: ["install", "gh"] },
+      elevated: false,
+      url: MANUAL_URL,
+    };
   }
   const table: { id: GhManagerId; text: string; cmd: string; args: string[] }[] = [
     { id: "apt-get", text: "sudo apt-get install -y gh", cmd: "apt-get", args: ["install", "-y", "gh"] },
     { id: "dnf", text: "sudo dnf install -y gh", cmd: "dnf", args: ["install", "-y", "gh"] },
-    { id: "pacman", text: "sudo pacman -S --noconfirm github-cli", cmd: "pacman", args: ["-S", "--noconfirm", "github-cli"] },
+    {
+      id: "pacman",
+      text: "sudo pacman -S --noconfirm github-cli",
+      cmd: "pacman",
+      args: ["-S", "--noconfirm", "github-cli"],
+    },
     { id: "snap", text: "sudo snap install gh", cmd: "snap", args: ["install", "gh"] },
   ];
   for (const row of table) {
     if (!has(row.id)) continue;
-    return { manager: row.id, text: row.text, run: isRoot ? { cmd: row.cmd, args: row.args } : null, elevated: true, url: MANUAL_URL };
+    return {
+      manager: row.id,
+      text: row.text,
+      run: isRoot ? { cmd: row.cmd, args: row.args } : null,
+      elevated: true,
+      url: MANUAL_URL,
+    };
   }
   return none;
 }
@@ -150,7 +182,16 @@ export async function ghSetupStatus(
   const plan = installPlan();
   const bin = resolveGhBinary(ctx);
   if (!bin) {
-    const empty: GhSetupStatus = { installed: false, path: "", version: "", loggedIn: false, accounts: [], error: "", platform: process.platform, plan };
+    const empty: GhSetupStatus = {
+      installed: false,
+      path: "",
+      version: "",
+      loggedIn: false,
+      accounts: [],
+      error: "",
+      platform: process.platform,
+      plan,
+    };
     statusMemo = { key, at: Date.now(), value: empty };
     return empty;
   }
@@ -180,7 +221,13 @@ export function ghSetupCached(): GhSetupStatus | null {
 
 type GhSetupOwner = object;
 
-let active: { op: GhSetupOp; child: ChildProcess; cancelled: boolean; timedOut: boolean; owner: GhSetupOwner | null } | null = null;
+let active: {
+  op: GhSetupOp;
+  child: ChildProcess;
+  cancelled: boolean;
+  timedOut: boolean;
+  owner: GhSetupOwner | null;
+} | null = null;
 
 /** `gh --version` 的 30 秒缓存：状态帧很密，版本号不会每秒钟变一次。 */
 let versionMemo: { bin: string; at: number; value: string } | null = null;
@@ -291,7 +338,9 @@ export async function installGh(
     return { ok: false, error, status };
   }
   if (!plan.run) {
-    const error = plan.text ? "这条命令需要管理员权限：请把它复制到终端里执行。" : "这台机器上没有可用的包管理器，请按官网手动安装。";
+    const error = plan.text
+      ? "这条命令需要管理员权限：请把它复制到终端里执行。"
+      : "这台机器上没有可用的包管理器，请按官网手动安装。";
     const status = await ghSetupStatus(ctx, { fresh: true });
     sink({ op: "install", kind: "error", error, status });
     return { ok: false, error, status };
@@ -357,7 +406,11 @@ export async function installGh(
   resetGithubCaches();
   const status = await ghSetupStatus(ctx, { fresh: true });
   const ok = result.ok && status.installed;
-  const error = ok ? "" : result.ok && !status.installed ? "命令跑完了，但还没找到 gh；试试「重新检测」，或重启一下桥。" : result.error;
+  const error = ok
+    ? ""
+    : result.ok && !status.installed
+      ? "命令跑完了，但还没找到 gh；试试「重新检测」，或重启一下桥。"
+      : result.error;
   sink({ op: "install", kind: ok ? "done" : "error", ok, error, status });
   return { ok, error, status };
 }
@@ -467,7 +520,11 @@ export async function loginGh(
   resetGithubCaches();
   const status = await ghSetupStatus(ctx, { fresh: true });
   const ok = result.ok && status.loggedIn;
-  const error = ok ? "" : result.ok && !status.loggedIn ? "gh 退出了，但还没读到登录态；点「重新检测」再试。" : result.error;
+  const error = ok
+    ? ""
+    : result.ok && !status.loggedIn
+      ? "gh 退出了，但还没读到登录态；点「重新检测」再试。"
+      : result.error;
   sink({ op: "login", kind: ok ? "done" : "error", ok, error, status });
   return { ok, error, status };
 }

@@ -139,7 +139,8 @@ function sid(tag) {
   const dir = tmpdir();
   const id = sid("delivered");
   write(dir, "book.xlsx", "not really a workbook\n");
-  const row = (await listArtifacts(id, dir, [{ path: "book.xlsx", tool: "open_preview", writes: 2, delivered: true }])).items[0];
+  const row = (await listArtifacts(id, dir, [{ path: "book.xlsx", tool: "open_preview", writes: 2, delivered: true }]))
+    .items[0];
   assert.equal(row.status, "unknown");
   assert.equal(row.why, "delivered-only", "脚本产物没有写入前原文，不能说成「桥没在运行」");
   assert.equal(row.tool, "open_preview");
@@ -247,7 +248,8 @@ function sid(tag) {
 {
   const { execFileSync } = await import("node:child_process");
   const repo = tmpdir();
-  const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { stdio: "ignore" });
+  const git = (...a) =>
+    execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { stdio: "ignore" });
   const sub = path.join(repo, "pkg");
   fs.mkdirSync(sub);
   write(sub, "tracked.ts", "a\nb\n");

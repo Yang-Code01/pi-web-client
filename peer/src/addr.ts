@@ -12,7 +12,10 @@
 export function normAddr(addr: string): string {
   // 也有人把 URL 里的 `[::1]` 原样传进来（Host 头 / 手填地址）：先剥方括号再归一，
   // 否则 `[::1]` 和 `127.0.0.1` 会被当成两台机器。
-  return addr.replace(/^\[(.*)\]$/, "$1").replace(/^::ffff:/, "").replace(/^::1$/, "127.0.0.1");
+  return addr
+    .replace(/^\[(.*)\]$/, "$1")
+    .replace(/^::ffff:/, "")
+    .replace(/^::1$/, "127.0.0.1");
 }
 
 /** 同一个地址拼进 URL 时要的 host：IPv6 得带方括号，回环与 IPv4-mapped 先归一到 IPv4。 */

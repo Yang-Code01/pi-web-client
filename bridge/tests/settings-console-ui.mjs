@@ -134,7 +134,10 @@ try {
   await page.keyboard.press("Enter");
   await page.locator(".st-console").waitFor({ timeout: 20000 });
   check((await page.locator(".st-console").count()) === 1, "控制台壳在");
-  check((await page.locator(".st-head").count()) === 1 && (await page.locator(".st-main").count()) === 1, "head + main");
+  check(
+    (await page.locator(".st-head").count()) === 1 && (await page.locator(".st-main").count()) === 1,
+    "head + main",
+  );
   check((await page.locator(".st-foot").count()) === 1, "foot");
   // innerText 会被 text-transform: uppercase 改掉，这里要的是原文。
   const eyebrow = (await page.locator(".st-eyebrow").evaluate((n) => n.textContent ?? "")).trim();
@@ -182,7 +185,7 @@ try {
     labels.join("/") === "全局与项目/项目信任/登录·凭据/口令/扩展与 MCP/子代理/通知/预览与翻译/运行时/更新日志",
     `十项文案（${labels.join(" / ")}）`,
   );
-  await page.locator('.st-head__actions button', { hasText: "关闭" }).click();
+  await page.locator(".st-head__actions button", { hasText: "关闭" }).click();
   await until(async () => (await page.locator(".st-console").count()) === 0, 5000, "close button");
   check((await page.locator(".st-console").count()) === 0, "「关闭」按钮真的关掉面板");
   await page.locator(".composer textarea").fill("/settings");
@@ -217,14 +220,22 @@ try {
       Object.keys(globalAfter).sort().join(",") === "defaultThinkingLevel,theme",
     `全局文件只多了改过的键（${JSON.stringify(globalAfter)}）`,
   );
-  await until(async () => (await thinkRow().locator(".settings-src").innerText()).trim() === "已设置", 15000, "global chip");
+  await until(
+    async () => (await thinkRow().locator(".settings-src").innerText()).trim() === "已设置",
+    15000,
+    "global chip",
+  );
   check(true, "全局已设置 chip 更新");
   await until(async () => await saveBtn().isDisabled(), 15000, "save disabled after save");
   check(await saveBtn().isDisabled(), "保存成功后又回到 disabled");
 
   log("G4. 项目未信任：黄条 + 保存/输入 disabled");
   await page.locator('.st-head__scope .st-seg__btn[data-scope="project"]').click();
-  await until(async () => (await page.locator(".st-title").innerText()).trim() === "设置 · pi-web-client", 15000, "project title");
+  await until(
+    async () => (await page.locator(".st-title").innerText()).trim() === "设置 · pi-web-client",
+    15000,
+    "project title",
+  );
   const untrusted = page.locator(".takeover.warn", { hasText: "没有被信任" });
   await untrusted.waitFor({ timeout: 15000 });
   check((await untrusted.innerText()).includes("去项目信任"), "黄条带「去项目信任」");
@@ -243,7 +254,9 @@ try {
   await until(async () => (await page.locator(".st-cmp").count()) === 0, 15000, "compare closed untrusted");
   check(await page.locator('[data-role="settings-save"]').isDisabled(), "回表单保存仍 disabled");
   check(
-    (await page.locator(".settings-row input, .settings-row select").evaluateAll((nodes) => nodes.every((n) => n.disabled))),
+    await page
+      .locator(".settings-row input, .settings-row select")
+      .evaluateAll((nodes) => nodes.every((n) => n.disabled)),
     "回表单输入仍 disabled",
   );
   await page.screenshot({ path: path.join(SHOTS, "settings-console-untrusted.png") });
@@ -251,7 +264,11 @@ try {
   log("G2. 信任后切项目：继承 placeholder、模型写一对键");
   await ask({ type: "trust.set", cwd: PROJECT, option: 0 }, (m) => m.type === "trust" && m.saved, "trust.set");
   await page.locator(".st-head__actions button", { hasText: "刷新" }).click();
-  await until(async () => (await page.locator(".takeover.warn", { hasText: "没有被信任" }).count()) === 0, 20000, "trusted repaint");
+  await until(
+    async () => (await page.locator(".takeover.warn", { hasText: "没有被信任" }).count()) === 0,
+    20000,
+    "trusted repaint",
+  );
   check((await saveBtn().innerText()).trim() === "保存·项目", "项目作用域按钮写「保存·项目」");
   check(await saveBtn().isDisabled(), "信任后没有改动 → 保存仍 disabled");
   const projectThink = thinkRow();
@@ -276,10 +293,16 @@ try {
   );
   const projectAfter = JSON.parse(fs.readFileSync(PROJECT_FILE, "utf8"));
   check(
-    projectAfter.theme === "dark" && projectAfter.defaultProvider === "stub" && projectAfter.defaultModel === "fake-model-2",
+    projectAfter.theme === "dark" &&
+      projectAfter.defaultProvider === "stub" &&
+      projectAfter.defaultModel === "fake-model-2",
     `项目文件写到 defaultProvider + defaultModel（${JSON.stringify(projectAfter)}）`,
   );
-  await until(async () => (await modelRow().locator(".settings-src").innerText()).trim() === "覆盖", 15000, "project chip");
+  await until(
+    async () => (await modelRow().locator(".settings-src").innerText()).trim() === "覆盖",
+    15000,
+    "project chip",
+  );
   check(true, "项目已覆盖 chip 更新");
   const coverBadge = await until(
     async () => {
@@ -296,10 +319,21 @@ try {
   const dirRow = () => page.locator(".settings-row").filter({ hasText: "会话目录" });
   await dirRow().locator("input").fill("草稿目录");
   await page.locator('.st-head__scope .st-seg__btn[data-scope="global"]').click();
-  await until(async () => (await page.locator(".st-title").innerText()).trim() === "设置 · 全局", 15000, "back to global");
+  await until(
+    async () => (await page.locator(".st-title").innerText()).trim() === "设置 · 全局",
+    15000,
+    "back to global",
+  );
   await page.locator('.st-head__scope .st-seg__btn[data-scope="project"]').click();
-  await until(async () => (await page.locator(".st-title").innerText()).trim() === "设置 · pi-web-client", 15000, "back to project");
-  check((await dirRow().locator("input").inputValue()) === "草稿目录", `草稿还在（${await dirRow().locator("input").inputValue()}）`);
+  await until(
+    async () => (await page.locator(".st-title").innerText()).trim() === "设置 · pi-web-client",
+    15000,
+    "back to project",
+  );
+  check(
+    (await dirRow().locator("input").inputValue()) === "草稿目录",
+    `草稿还在（${await dirRow().locator("input").inputValue()}）`,
+  );
   await dirRow().locator("input").fill("");
 
   log("G3b. 外部改动后刷新：保留草稿并提示会覆盖");
@@ -343,7 +377,10 @@ try {
   const broken = page.locator(".takeover.warn", { hasText: "不是合法的 JSON" });
   await broken.waitFor({ timeout: 15000 });
   check(await page.locator("textarea.settings-json").isVisible(), "坏 JSON 时只剩 JSON 编辑器");
-  check((await page.locator(".settings-row input, .settings-row select").count()) === 0, "坏 JSON 时表单不可编辑（没有输入框）");
+  check(
+    (await page.locator(".settings-row input, .settings-row select").count()) === 0,
+    "坏 JSON 时表单不可编辑（没有输入框）",
+  );
   await page.screenshot({ path: path.join(SHOTS, "settings-console-broken-json.png") });
   fs.writeFileSync(GLOBAL_FILE, JSON.stringify({ theme: "dark", defaultThinkingLevel: "max" }, null, 2));
   await page.locator(".st-head__actions button", { hasText: "刷新" }).click();

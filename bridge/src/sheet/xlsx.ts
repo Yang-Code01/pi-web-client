@@ -396,11 +396,21 @@ export function readBook(buf: Uint8Array): Book {
     if (!size.rows && !size.cols) size = extentOf(partText(buf, dir, part) ?? "");
     // 标签色也在表前缀的 `<sheetPr>` 里，蹭同一段前缀读，不必解整张表。
     const tabTag = /<tabColor\b[^>]*\/?>/.exec(prefix)?.[0];
-    const tabColor = tabTag ? resolveColor(tabTag, theme, book.styles.palette) ?? undefined : undefined;
+    const tabColor = tabTag ? (resolveColor(tabTag, theme, book.styles.palette) ?? undefined) : undefined;
     const cells = Math.max(0, size.rows) * Math.max(0, size.cols);
     const tier = tierOf(cells);
     tiers.set(name, tier);
-    let extras: Extras = { merges: [], widths: new Map(), defaultW: widthPx(8.43), defaultH: heightPx(15), rowH: {}, hiddenRows: [], hiddenCols: [], gridLines: true, freeze: null };
+    let extras: Extras = {
+      merges: [],
+      widths: new Map(),
+      defaultW: widthPx(8.43),
+      defaultH: heightPx(15),
+      rowH: {},
+      hiddenRows: [],
+      hiddenCols: [],
+      gridLines: true,
+      freeze: null,
+    };
     let cfUnsupported = 0;
     let noCache = 0;
     let images: WireImage[] = [];
@@ -440,7 +450,10 @@ export function readBook(buf: Uint8Array): Book {
       ...(state === "hidden" || state === "veryHidden" ? { hidden: true } : {}),
       ...(tabColor ? { tabColor } : {}),
       ...(extras.merges.length ? { merges: extras.merges } : {}),
-      colWidths: Array.from({ length: Math.max(size.cols, ...[...extras.widths.keys()].map((c) => c + 1)) }, (_, c) => extras.widths.get(c) ?? extras.defaultW),
+      colWidths: Array.from(
+        { length: Math.max(size.cols, ...[...extras.widths.keys()].map((c) => c + 1)) },
+        (_, c) => extras.widths.get(c) ?? extras.defaultW,
+      ),
       defaultRowH: extras.defaultH,
       ...(Object.keys(extras.rowH).length ? { rowH: extras.rowH } : {}),
       ...(extras.hiddenRows.length ? { hiddenRows: extras.hiddenRows } : {}),
@@ -459,7 +472,14 @@ export function readBook(buf: Uint8Array): Book {
   const first = sheets[0];
   const pr = /<workbookPr\b[^>]*>/.exec(workbook)?.[0] ?? "";
   const date1904 = /^(1|true)$/i.test(attr(pr, "date1904") ?? "");
-  book.meta = { name: first.name, rows: first.rows, cols: first.cols, sheets, charts: hasChartParts(dir), styles: book.styles.styles };
+  book.meta = {
+    name: first.name,
+    rows: first.rows,
+    cols: first.cols,
+    sheets,
+    charts: hasChartParts(dir),
+    styles: book.styles.styles,
+  };
   book.parts = parts;
   book.dir = dir;
   book.tiers = tiers;
@@ -545,7 +565,7 @@ function cellsOfRow(
     const styleAt = styled >= 0 ? ctx.styles.index[styled] : undefined;
     const horiz = styleAt === undefined ? undefined : ctx.styles.styles[styleAt]?.h;
     const align = horiz === "l" || horiz === "c" || horiz === "r" ? horiz : undefined;
-    const code = styled >= 0 ? ctx.styles.codes[styled] ?? null : null;
+    const code = styled >= 0 ? (ctx.styles.codes[styled] ?? null) : null;
     let cell: WireCell | null = null;
     if (kind === "s" && cached) {
       const text = ctx.strings[Number(v)];
@@ -600,7 +620,16 @@ function cellsOfRow(
  * 只解析 [r0,r1] 的行；深表也不用先把整张表 XML 解成字符串。`bytes` 是这次
  * 实际解出来的表 XML 字节，用来验收「解压字节远小于整表」。
  */
-export function readWindow(buf: Uint8Array, book: Book, sheet: string, r0: number, r1: number, c0: number, c1: number, calc = true): SheetWindow {
+export function readWindow(
+  buf: Uint8Array,
+  book: Book,
+  sheet: string,
+  r0: number,
+  r1: number,
+  c0: number,
+  c1: number,
+  calc = true,
+): SheetWindow {
   const info = book.meta.sheets.find((s) => s.name === sheet);
   const tier = info?.tier ?? book.tiers.get(sheet) ?? "full";
   if (tier === "none") throw Object.assign(new Error("这张表太大，不在这里滚"), { code: "sheet_too_big" });
@@ -614,7 +643,7 @@ export function readWindow(buf: Uint8Array, book: Book, sheet: string, r0: numbe
     styles: (book.styles ??= readStyles(null, null)),
     date1904: book.date1904,
   };
-  const cf = tier === "full" ? book.cf.get(sheet) ?? null : null;
+  const cf = tier === "full" ? (book.cf.get(sheet) ?? null) : null;
   const { rows, bytes } = scanRows(buf, entry, r0, r1, c0, c1, ctx, cf);
   // #435 超链接与批注不在 sheetData 里，等这页的行解完再贴上去（只碰窗口内的格）。
   const refs = book.refs?.get(sheet) ?? readSheetRefs(buf, book.dir, part);
@@ -813,7 +842,16 @@ export class BookCalc implements CalcCtx {
     const info = this.book.meta.sheets.find((s) => s.name === sheet);
     if (!info) return null;
     if (info.rows * info.cols > 400_000) return null;
-    const win = readWindow(this.buf, this.book, sheet, 0, Math.max(0, info.rows - 1), 0, Math.max(0, info.cols - 1), false);
+    const win = readWindow(
+      this.buf,
+      this.book,
+      sheet,
+      0,
+      Math.max(0, info.rows - 1),
+      0,
+      Math.max(0, info.cols - 1),
+      false,
+    );
     const grid = new Map<string, WireCell>();
     for (const row of win.rows) for (const cell of row.cells) grid.set(`${cell.r}:${cell.c}`, cell);
     this.grids.set(sheet, grid);
@@ -864,7 +902,8 @@ export class BookCalc implements CalcCtx {
     // #CIRC! 的格子除外：那是「正在算」的占位，冻进缓存就再也拿不掉了。
     const cells = m.length * (m[0]?.length ?? 0);
     // 先看容量再扫 #CIRC!：不进缓存的矩阵没必要为它多扫一遍
-    const cacheable = cells > 0 && this.rangeCells + cells <= RANGE_CACHE_CELLS && this.ranges.size < RANGE_CACHE_ENTRIES;
+    const cacheable =
+      cells > 0 && this.rangeCells + cells <= RANGE_CACHE_CELLS && this.ranges.size < RANGE_CACHE_ENTRIES;
     const looksFinal = !cacheable || !m.some((row) => row.some((v) => isErr(v) && v.v === "#CIRC!"));
     if (cacheable && looksFinal) {
       out[CACHED_RANGE] = true;

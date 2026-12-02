@@ -6,7 +6,16 @@
  * `trModelPref` / `trDefaultModel` / `trConcurrency` 设置页的「预览」分页也读写，所以留在 App。
  */
 import { type Viewer, type ViewerPane } from "./viewer-state.ts";
-import { guessTrLang, openSyncReview, openTrPicker, type TrAct, trElapsed, trNote, trPendingHead, type TrView } from "./translateview.ts";
+import {
+  guessTrLang,
+  openSyncReview,
+  openTrPicker,
+  type TrAct,
+  trElapsed,
+  trNote,
+  trPendingHead,
+  type TrView,
+} from "./translateview.ts";
 import { errText, tr } from "./i18n/index.ts";
 import { api } from "./api.ts";
 import { sameModel, shortModelName } from "./model-sheet.ts";
@@ -48,7 +57,19 @@ export class TranslatePane {
   }
 
   trOf(v: Viewer): TrView {
-    if (!v.tr) v.tr = { lang: "", doc: null, job: null, busy: false, editing: false, draft: null, dirty: false, stale: false, error: "", msg: "" };
+    if (!v.tr)
+      v.tr = {
+        lang: "",
+        doc: null,
+        job: null,
+        busy: false,
+        editing: false,
+        draft: null,
+        dirty: false,
+        stale: false,
+        error: "",
+        msg: "",
+      };
     return v.tr;
   }
 
@@ -122,7 +143,9 @@ export class TranslatePane {
   trPicker(v: Viewer): void {
     const t = this.trOf(v);
     // D245 / D392: 默认模型是桥那边记的偏好，没有就跟随 pi 全局设置，再没有才退到当前会话的模型。
-    const sessionModel = this.host.models.find((m) => sameModel(m, { provider: this.host.session?.provider, id: this.host.session?.model }));
+    const sessionModel = this.host.models.find((m) =>
+      sameModel(m, { provider: this.host.session?.provider, id: this.host.session?.model }),
+    );
     const pref = this.host.trModelPref || (t.doc ? `${t.doc.provider}/${t.doc.model}` : "") || this.host.trDefaultModel;
     const values = this.host.models.map((m) => `${m.provider}/${m.id}`);
     openTrPicker(
@@ -140,7 +163,7 @@ export class TranslatePane {
         },
         onStart: (lang, provider, model) => void this.startTr(v, lang, provider, model, false),
       },
-    // dialog-geom: 不装抓手 —— 窗由 translateview 自己的 `.choose-back` 接（见那边的 attach）
+      // dialog-geom: 不装抓手 —— 窗由 translateview 自己的 `.choose-back` 接（见那边的 attach）
       (node) => this.host.overlay(node),
     );
   }
@@ -232,7 +255,10 @@ export class TranslatePane {
     if (!t || !job) return;
     const brief = v.body.querySelector(".tr-brief");
     if (brief) {
-      brief.textContent = job.status === "running" ? tr("翻译中 {done}/{total}", { done: job.done, total: job.total || "?" }) : job.note || brief.textContent;
+      brief.textContent =
+        job.status === "running"
+          ? tr("翻译中 {done}/{total}", { done: job.done, total: job.total || "?" })
+          : job.note || brief.textContent;
     }
     const note = v.body.querySelector(".tr-note");
     const noteText = job.status === "running" ? trNote(job) : "";
@@ -313,13 +339,23 @@ export class TranslatePane {
     t.msg = tr("正在把改动折回原文…");
     this.host.paintViewer();
     try {
-      const res = await api.trSync(v.sessionId, { path: info.abs, lang: t.lang, provider: t.doc.provider, model: t.doc.model });
+      const res = await api.trSync(v.sessionId, {
+        path: info.abs,
+        lang: t.lang,
+        provider: t.doc.provider,
+        model: t.doc.model,
+      });
       if (this.host.viewer !== v || v.tr !== t) return;
       t.busy = false;
       t.msg = "";
       this.host.paintViewer();
-    // dialog-geom: 不装抓手 —— 窗由 review-sheet 自己接（这里只是把它挂上去）
-      openSyncReview(res, info.abs, () => void this.applyTr(v, res.id), (node) => this.host.overlay(node));
+      // dialog-geom: 不装抓手 —— 窗由 review-sheet 自己接（这里只是把它挂上去）
+      openSyncReview(
+        res,
+        info.abs,
+        () => void this.applyTr(v, res.id),
+        (node) => this.host.overlay(node),
+      );
     } catch (err: any) {
       if (this.host.viewer !== v || v.tr !== t) return;
       t.busy = false;

@@ -43,11 +43,47 @@ test("aggregateCtxLog：provider Token / 费用 / bill / 按日 / 账本", () =>
   const agg = aggregateCtxLog([
     request(),
     usage(),
-    { v: 3, seq: 3, ts: new Date(2026, 10, 1, 10, 2).getTime(), kind: "activity", activity: "command", tool: "bash", program: "git", durationMs: 20, status: "ok", atSeq: 1 },
-    { v: 3, seq: 4, ts: new Date(2026, 10, 1, 10, 2).getTime(), kind: "activity", activity: "file", tool: "read", op: "read", path: "a.ts", atSeq: 1 },
-    { v: 3, seq: 5, ts: new Date(2026, 10, 1, 10, 3).getTime(), kind: "event", event: "inject", label: "skill:grill-me", atSeq: 1 },
+    {
+      v: 3,
+      seq: 3,
+      ts: new Date(2026, 10, 1, 10, 2).getTime(),
+      kind: "activity",
+      activity: "command",
+      tool: "bash",
+      program: "git",
+      durationMs: 20,
+      status: "ok",
+      atSeq: 1,
+    },
+    {
+      v: 3,
+      seq: 4,
+      ts: new Date(2026, 10, 1, 10, 2).getTime(),
+      kind: "activity",
+      activity: "file",
+      tool: "read",
+      op: "read",
+      path: "a.ts",
+      atSeq: 1,
+    },
+    {
+      v: 3,
+      seq: 5,
+      ts: new Date(2026, 10, 1, 10, 3).getTime(),
+      kind: "event",
+      event: "inject",
+      label: "skill:grill-me",
+      atSeq: 1,
+    },
     request({ seq: 6, ts: new Date(2026, 10, 2, 10).getTime(), turn: 2, total: 200, skills: ["grill-me", "review"] }),
-    usage({ seq: 7, atSeq: 6, ts: new Date(2026, 10, 2, 10, 1).getTime(), usage: { input: 200, output: 100, cacheRead: 1600, cacheWrite: 100, reasoning: 20, totalTokens: 2000 }, out: { reasoning: 20, answer: 60, calls: 20 }, cost: 0.04 }),
+    usage({
+      seq: 7,
+      atSeq: 6,
+      ts: new Date(2026, 10, 2, 10, 1).getTime(),
+      usage: { input: 200, output: 100, cacheRead: 1600, cacheWrite: 100, reasoning: 20, totalTokens: 2000 },
+      out: { reasoning: 20, answer: 60, calls: 20 },
+      cost: 0.04,
+    }),
   ]);
   assert.equal(agg.requests, 2);
   assert.equal(agg.turns, 2);
@@ -77,17 +113,26 @@ test("aggregateCtxLog：provider Token / 费用 / bill / 按日 / 账本", () =>
 });
 
 test("aggregateCtxLog：没有 skill 事件时用 request.skills 去重兜底", () => {
-  const agg = aggregateCtxLog([
-    request({ seq: 1, skills: ["a", "b"] }),
-    request({ seq: 2, turn: 2, skills: ["a"] }),
-  ]);
+  const agg = aggregateCtxLog([request({ seq: 1, skills: ["a", "b"] }), request({ seq: 2, turn: 2, skills: ["a"] })]);
   assert.equal(agg.skills.a.n, 1);
   assert.equal(agg.skills.b.n, 1);
 });
 
 test("aggregateCtxLog：旧日志从 user preview 的 <skill name> 补技能", () => {
   const agg = aggregateCtxLog([
-    request({ seq: 1, skills: [], items: [{ id: "u1", cat: "user", label: "user", tokens: 10, preview: '<skill name="code-review" location="/tmp/SKILL.md">正文…</skill>' }] }),
+    request({
+      seq: 1,
+      skills: [],
+      items: [
+        {
+          id: "u1",
+          cat: "user",
+          label: "user",
+          tokens: 10,
+          preview: '<skill name="code-review" location="/tmp/SKILL.md">正文…</skill>',
+        },
+      ],
+    }),
   ]);
   assert.equal(agg.skills["code-review"].n, 1);
 });
@@ -106,12 +151,26 @@ test("collectContextInsight：扫 ctxlog、跳过随手问、带回 workspace �
     ].join("\n") + "\n",
   );
   const sessions = [
-    { id, name: "测试会话", cwd: "/repo/alpha", ws: "ws1", archived: false, running: true, updatedAt: 123, model: "m", preview: "预览" },
+    {
+      id,
+      name: "测试会话",
+      cwd: "/repo/alpha",
+      ws: "ws1",
+      archived: false,
+      running: true,
+      updatedAt: 123,
+      model: "m",
+      preview: "预览",
+    },
     { id: "ffffffff-1111-2222-3333-444444444444", name: "随手问", cwd: "/tmp", scratch: true, updatedAt: 1 },
   ];
   const data = await collectContextInsight({
     sessions,
-    workspace: { groups: [{ id: "ws1", name: "Alpha", key: "/repo/alpha", manual: false, inRow: true }], overrides: {}, keys: {} },
+    workspace: {
+      groups: [{ id: "ws1", name: "Alpha", key: "/repo/alpha", manual: false, inRow: true }],
+      overrides: {},
+      keys: {},
+    },
     root,
   });
   assert.equal(data.sessions.length, 1, "scratch 不进洞察");

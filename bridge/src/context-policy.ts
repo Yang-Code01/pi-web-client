@@ -96,7 +96,10 @@ export function parsePercent(value: unknown): number | null {
   return Math.round(n);
 }
 
-function pick(layers: ContextLayers, key: keyof ContextSettings): { value: number | boolean; from: SettingSource } | null {
+function pick(
+  layers: ContextLayers,
+  key: keyof ContextSettings,
+): { value: number | boolean; from: SettingSource } | null {
   for (const from of ["session", "project", "global"] as const) {
     const raw = layers[from]?.[key];
     if (raw === undefined || raw === null) continue;
@@ -112,7 +115,10 @@ function pick(layers: ContextLayers, key: keyof ContextSettings): { value: numbe
 
 /** `web.*` 三键从一份 settings.json 里取出来（pi 的 schema 不认识它们，桥自己读）。 */
 export function contextFromSettings(json: Record<string, unknown> | unknown): ContextSettings {
-  const web = (json && typeof json === "object" ? (json as Record<string, unknown>).web : null) as Record<string, unknown> | null;
+  const web = (json && typeof json === "object" ? (json as Record<string, unknown>).web : null) as Record<
+    string,
+    unknown
+  > | null;
   if (!web || typeof web !== "object") return {};
   const out: ContextSettings = {};
   const compact = parsePercent(web.autoCompactPercent);
@@ -125,7 +131,10 @@ export function contextFromSettings(json: Record<string, unknown> | unknown): Co
 
 /** pi 的 `compaction.enabled`（没有就是用 pi 的默认 true）。 */
 export function compactionEnabledFrom(json: Record<string, unknown> | unknown): boolean | null {
-  const compaction = (json && typeof json === "object" ? (json as Record<string, unknown>).compaction : null) as Record<string, unknown> | null;
+  const compaction = (json && typeof json === "object" ? (json as Record<string, unknown>).compaction : null) as Record<
+    string,
+    unknown
+  > | null;
   if (!compaction || typeof compaction !== "object") return null;
   return typeof compaction.enabled === "boolean" ? compaction.enabled : null;
 }
@@ -204,7 +213,8 @@ export function validateContext(policy: ResolvedContext): ContextError | null {
     return { code: "range", field: "compact" };
   }
   if (policy.handoffOn && policy.handoffPercent !== null) {
-    if (policy.handoffPercent < PERCENT_MIN || policy.handoffPercent > PERCENT_MAX) return { code: "range", field: "handoff" };
+    if (policy.handoffPercent < PERCENT_MIN || policy.handoffPercent > PERCENT_MAX)
+      return { code: "range", field: "handoff" };
     if (policy.compactOn) {
       const gap = Math.abs(policy.handoffPercent - policy.compactPercent);
       if (gap === 0) return { code: "equal" };
@@ -242,7 +252,8 @@ export function policyView(input: {
     window: input.window,
     used: input.used,
     compact: policy.compactOn ? effectiveLine(policy.compactPercent, input.window) : null,
-    handoff: policy.handoffOn && policy.handoffPercent !== null ? effectiveLine(policy.handoffPercent, input.window) : null,
+    handoff:
+      policy.handoffOn && policy.handoffPercent !== null ? effectiveLine(policy.handoffPercent, input.window) : null,
     decision: decideContext({ used: input.used, window: input.window, policy }),
   };
 }

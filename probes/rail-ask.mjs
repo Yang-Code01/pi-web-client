@@ -57,15 +57,31 @@ const askOne = { question: "旧的单题？", options: [{ label: "左" }, { labe
 const ALL = [
   { id: "u0", kind: "user", images: [], ts: new Date(Date.now() - 60000).toISOString(), text: "先把这轮问卷答了" },
   {
-    id: "a0:call0", kind: "tool", toolCallId: "call0", name: "ask_user_question", args: askTwo,
+    id: "a0:call0",
+    kind: "tool",
+    toolCallId: "call0",
+    name: "ask_user_question",
+    args: askTwo,
     ts: new Date(Date.now() - 59000).toISOString(),
     result: 'User has answered your questions: "用哪个？"="MySQL", "几号？"="3306". You can now continue.',
   },
-  { id: "a1", kind: "assistant", thinking: "", model: "probe", ts: new Date(Date.now() - 58000).toISOString(), text: "收到。" },
+  {
+    id: "a1",
+    kind: "assistant",
+    thinking: "",
+    model: "probe",
+    ts: new Date(Date.now() - 58000).toISOString(),
+    text: "收到。",
+  },
   { id: "u1", kind: "user", images: [], ts: new Date(Date.now() - 57000).toISOString(), text: "再来一个单题" },
   {
-    id: "a2:call1", kind: "tool", toolCallId: "call1", name: "question", args: askOne,
-    ts: new Date(Date.now() - 56000).toISOString(), result: "",
+    id: "a2:call1",
+    kind: "tool",
+    toolCallId: "call1",
+    name: "question",
+    args: askOne,
+    ts: new Date(Date.now() - 56000).toISOString(),
+    result: "",
   },
 ];
 // 末尾一页从 u1 开始：u0 与那道两题问卷都还没载入。
@@ -78,11 +94,30 @@ const TURNS = [
 ];
 
 const S = {
-  id: "probe-ask", name: "问卷刻度", cwd: path.join(REPO, ".scratch/probe-work/exam"), file: null, owned: true,
-  origin: "web", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "",
+  id: "probe-ask",
+  name: "问卷刻度",
+  cwd: path.join(REPO, ".scratch/probe-work/exam"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 
 function pageBefore(before) {
@@ -91,7 +126,16 @@ function pageBefore(before) {
   return { items: ALL.slice(0, at), hasMore: false };
 }
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -100,12 +144,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -134,16 +182,32 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({
-        type: "session", sessionId: S.id, state: S, items: PAGE, approvals: [], asks: [], budget: null,
-        history: { hasMore: true, truncated: false, turns: TURNS },
-      }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: S.id,
+          state: S,
+          items: PAGE,
+          approvals: [],
+          asks: [],
+          budget: null,
+          history: { hasMore: true, truncated: false, turns: TURNS },
+        }),
+      );
       return;
     }
     if (msg.type === "history.before") {
       olderRequests += 1;
       const page = pageBefore(msg.before);
-      ws.send(JSON.stringify({ type: "history", sessionId: S.id, before: msg.before, items: page.items, hasMore: page.hasMore }));
+      ws.send(
+        JSON.stringify({
+          type: "history",
+          sessionId: S.id,
+          before: msg.before,
+          items: page.items,
+          hasMore: page.hasMore,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [S], manage, trash: [], tunnel: TUNNEL }));
@@ -153,12 +217,17 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
 const rows = (page) => page.locator(".turn-row");
-const rowTexts = (page) => page.evaluate(() => [...document.querySelectorAll(".turn-row .txt")].map((n) => n.textContent));
+const rowTexts = (page) =>
+  page.evaluate(() => [...document.querySelectorAll(".turn-row .txt")].map((n) => n.textContent));
 const askCards = (page) => page.locator(".qa-card");
 async function openPanel(page) {
   if (await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))) return;
   await page.locator(".turn-hit").hover();
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")), 4000, "the list settles");
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")),
+    4000,
+    "the list settles",
+  );
 }
 
 let browser;
@@ -166,7 +235,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 1, 8000, "one session card");
@@ -191,7 +262,10 @@ try {
   await rows(page).nth(3).hover();
   await until(async () => (await page.locator(".qa-card.turn-flash").count()) === 1, 5000, "the ask card flashes");
   const flashedText = await page.locator(".qa-card.turn-flash").textContent();
-  assert(flashedText.includes("旧的单题？"), `亮的是那张旧单题问卷（实际 ${JSON.stringify(flashedText.slice(0, 60))}）`);
+  assert(
+    flashedText.includes("旧的单题？"),
+    `亮的是那张旧单题问卷（实际 ${JSON.stringify(flashedText.slice(0, 60))}）`,
+  );
   assert((await page.locator(".msg.user.turn-flash").count()) === 0, "用户气泡不该跟着亮");
   await page.screenshot({ path: path.join(OUT, "hover-ask.png") });
 
@@ -200,7 +274,11 @@ try {
   assert((await ghostRow.count()) === 1, "ghost 行在（aria-label 带问卷标题）");
   await ghostRow.click();
   await until(async () => (await askCards(page).count()) === 2, 20000, "older page arrives with the ask card");
-  await until(async () => (await page.locator(".qa-card.turn-flash").count()) === 1, 5000, "the arrived ask card flashes");
+  await until(
+    async () => (await page.locator(".qa-card.turn-flash").count()) === 1,
+    5000,
+    "the arrived ask card flashes",
+  );
   const arrived = await page.locator(".qa-card.turn-flash").textContent();
   assert(arrived.includes("数据库") && arrived.includes("端口"), "到货的是那道两题问卷");
   assert(olderRequests === 1, `只翻了一页（实际 ${olderRequests} 次）`);

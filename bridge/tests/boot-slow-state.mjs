@@ -122,9 +122,17 @@ try {
   ws.send(JSON.stringify({ type: "create", cwd: REPO, name: "启动超慢的会话" }));
   const created = await waitFor((m) => m.type === "session" && m.state?.name === "启动超慢的会话", 20000, "session 帧");
   const sid = created.sessionId ?? created.state?.id;
-  const settled = await waitFor((m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false, 20000, "starting=false");
+  const settled = await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false,
+    20000,
+    "starting=false",
+  );
   check(settled._at - t0 < BOOT_MS, `启动窗口一过 starting 就翻 false（${settled._at - t0} ms < ${BOOT_MS} ms）`);
-  const st = await waitFor((m) => m.type === "session.state" && m.session?.id === sid && m.session?.model, 15000, "model 到达").catch(() => null);
+  const st = await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session?.model,
+    15000,
+    "model 到达",
+  ).catch(() => null);
   check(st?.session?.model === "fake-model", `超时之后仍拿到模型 id（${JSON.stringify(st?.session?.model)}）`);
   check(st?.session?.modelName === "Fake Model", `以及模型名（${JSON.stringify(st?.session?.modelName)}）`);
 

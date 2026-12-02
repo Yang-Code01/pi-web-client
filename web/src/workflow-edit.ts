@@ -26,7 +26,10 @@ export function mergeWorkflows(store: WorkflowStore, builtin: readonly Workflow[
   const builtinIds = new Set(builtin.map((w) => w.id));
   const byId = new Map<string, SourcedWorkflow>();
   for (const w of builtin) byId.set(w.id, { ...w, origin: "builtin", overridesBuiltin: false });
-  for (const [origin, list] of [["global", store.global], ["project", store.project]] as const) {
+  for (const [origin, list] of [
+    ["global", store.global],
+    ["project", store.project],
+  ] as const) {
     for (const w of list) byId.set(w.id, { ...w, origin, overridesBuiltin: builtinIds.has(w.id) });
   }
   // 顺序：内置原位（被覆盖的也在原位），自定义的按名字排在后面。
@@ -46,7 +49,12 @@ export function plainWorkflow(workflow: Workflow): Workflow {
 /** 由名字生成一个不重名的 id（小写、短横线；中文名退回 `custom`）。 */
 export function uniqueId(base: string, taken: Iterable<string>): string {
   const used = new Set(taken);
-  const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "custom";
+  const slug =
+    base
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "custom";
   if (!used.has(slug)) return slug;
   for (let n = 2; ; n += 1) if (!used.has(`${slug}-${n}`)) return `${slug}-${n}`;
 }
@@ -62,11 +70,19 @@ export function copyWorkflow(source: Workflow, name: string, taken: Iterable<str
 }
 
 export function blankWorkflow(name: string, firstLabel: string, taken: Iterable<string>): Workflow {
-  return { id: uniqueId("custom", taken), name, summary: "", steps: [{ id: "step-1", label: firstLabel, desc: "", next: [] }] };
+  return {
+    id: uniqueId("custom", taken),
+    name,
+    summary: "",
+    steps: [{ id: "step-1", label: firstLabel, desc: "", next: [] }],
+  };
 }
 
 function stepIdFor(workflow: Workflow, skill: string | undefined): string {
-  return uniqueId(skill || "step", workflow.steps.map((s) => s.id));
+  return uniqueId(
+    skill || "step",
+    workflow.steps.map((s) => s.id),
+  );
 }
 
 export interface NewStep {
@@ -79,19 +95,30 @@ export interface NewStep {
  * 在一条边 from → to 中间插一步：from 指向 to 的那一项换成新步骤（保持它在去向里的位置，
  * 默认路线不变），新步骤 next = [to]。新步骤放进数组 from 之后，列表顺序跟流程走。
  */
-export function insertBetween(workflow: Workflow, from: string, to: string, step: NewStep): { workflow: Workflow; id: string } {
+export function insertBetween(
+  workflow: Workflow,
+  from: string,
+  to: string,
+  step: NewStep,
+): { workflow: Workflow; id: string } {
   const base = explicitNext(workflow);
   const id = stepIdFor(base, step.skill);
   const created: WorkflowStep = { id, label: step.label, desc: step.desc ?? "", next: [to] };
   if (step.skill) created.skill = step.skill;
-  const steps = base.steps.map((s) => (s.id === from ? { ...s, next: (s.next ?? []).map((n) => (n === to ? id : n)) } : s));
+  const steps = base.steps.map((s) =>
+    s.id === from ? { ...s, next: (s.next ?? []).map((n) => (n === to ? id : n)) } : s,
+  );
   const at = steps.findIndex((s) => s.id === from);
   steps.splice(at + 1, 0, created);
   return { workflow: { ...base, steps }, id };
 }
 
 /** 接在某一步后面（没有去向的末尾步骤用它）；after 为空就是流程最前面。 */
-export function appendAfter(workflow: Workflow, after: string | null, step: NewStep): { workflow: Workflow; id: string } {
+export function appendAfter(
+  workflow: Workflow,
+  after: string | null,
+  step: NewStep,
+): { workflow: Workflow; id: string } {
   const base = explicitNext(workflow);
   const id = stepIdFor(base, step.skill);
   const created: WorkflowStep = { id, label: step.label, desc: step.desc ?? "", next: [] };
@@ -118,11 +145,12 @@ export function removeStep(workflow: Workflow, id: string): Workflow {
     .map((s) => {
       if (!(s.next ?? []).includes(id)) return s;
       const next: string[] = [];
-      for (const n of s.next ?? []) for (const m of n === id ? through : [n]) if (m !== s.id && !next.includes(m)) next.push(m);
+      for (const n of s.next ?? [])
+        for (const m of n === id ? through : [n]) if (m !== s.id && !next.includes(m)) next.push(m);
       return { ...s, next };
     });
   const oldStart = base.start ?? base.steps[0]!.id;
-  const start = oldStart === id ? through[0] ?? steps[0]!.id : base.start;
+  const start = oldStart === id ? (through[0] ?? steps[0]!.id) : base.start;
   const out: Workflow = { ...base, steps };
   if (start) out.start = start;
   else delete out.start;
@@ -146,12 +174,20 @@ export function updateStep(workflow: Workflow, id: string, patch: Partial<Omit<W
 export function addNext(workflow: Workflow, id: string, to: string): Workflow {
   const base = explicitNext(workflow);
   if (id === to) return base;
-  return { ...base, steps: base.steps.map((s) => (s.id === id && !(s.next ?? []).includes(to) ? { ...s, next: [...(s.next ?? []), to] } : s)) };
+  return {
+    ...base,
+    steps: base.steps.map((s) =>
+      s.id === id && !(s.next ?? []).includes(to) ? { ...s, next: [...(s.next ?? []), to] } : s,
+    ),
+  };
 }
 
 export function removeNext(workflow: Workflow, id: string, to: string): Workflow {
   const base = explicitNext(workflow);
-  return { ...base, steps: base.steps.map((s) => (s.id === id ? { ...s, next: (s.next ?? []).filter((n) => n !== to) } : s)) };
+  return {
+    ...base,
+    steps: base.steps.map((s) => (s.id === id ? { ...s, next: (s.next ?? []).filter((n) => n !== to) } : s)),
+  };
 }
 
 /** 把某条去向挪到第一个 = 设成默认。 */
@@ -159,7 +195,9 @@ export function makeDefaultNext(workflow: Workflow, id: string, to: string): Wor
   const base = explicitNext(workflow);
   return {
     ...base,
-    steps: base.steps.map((s) => (s.id === id && (s.next ?? []).includes(to) ? { ...s, next: [to, ...(s.next ?? []).filter((n) => n !== to)] } : s)),
+    steps: base.steps.map((s) =>
+      s.id === id && (s.next ?? []).includes(to) ? { ...s, next: [to, ...(s.next ?? []).filter((n) => n !== to)] } : s,
+    ),
   };
 }
 

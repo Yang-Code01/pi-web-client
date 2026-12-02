@@ -11,7 +11,30 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adfToText, browseUrl, downloadMark, emptySearch, formatBytes, formatUpdated, handoffPrompt, isUnread, issueMeta, recentSeenKey, recentSnippet, relativeTime, keyMask, mergeSearchPage, normalizeSearch, readSavedSearch, searchQuery, searchCountNote, serializeSearch, siteUrlProblem, SEARCH_RELATIONS, SEARCH_STORAGE_KEY } from "../src/jira-shared.ts";
+import {
+  adfToText,
+  browseUrl,
+  downloadMark,
+  emptySearch,
+  formatBytes,
+  formatUpdated,
+  handoffPrompt,
+  isUnread,
+  issueMeta,
+  recentSeenKey,
+  recentSnippet,
+  relativeTime,
+  keyMask,
+  mergeSearchPage,
+  normalizeSearch,
+  readSavedSearch,
+  searchQuery,
+  searchCountNote,
+  serializeSearch,
+  siteUrlProblem,
+  SEARCH_RELATIONS,
+  SEARCH_STORAGE_KEY,
+} from "../src/jira-shared.ts";
 
 const bad = (raw) => {
   const problem = siteUrlProblem(raw);
@@ -76,7 +99,14 @@ test("更新时间按本地时区格式化，解不出时间给空串", () => {
   assert.equal(formatUpdated("not a date"), "");
 });
 
-const issue = { key: "ACME-9", summary: "x", type: "Task", priority: null, status: "To Do", updated: "2026-11-05T14:02:11.000Z" };
+const issue = {
+  key: "ACME-9",
+  summary: "x",
+  type: "Task",
+  priority: null,
+  status: "To Do",
+  updated: "2026-11-05T14:02:11.000Z",
+};
 
 test("工单元信息：用 · 连类型 / 优先级 / 状态 / 时间，空优先级显示 —，搜索模式带经办人", () => {
   const meta = issueMeta(issue);
@@ -96,8 +126,14 @@ test("分页合并：过期序号整页丢弃，同序号按 key 去重追加", 
   const b = { ...issue, key: "ACME-2" };
   const c = { ...issue, key: "ACME-3" };
   assert.equal(mergeSearchPage([a], [b], 1, 2), null, "旧请求的页必须整页丢弃");
-  assert.deepEqual(mergeSearchPage([a], [a, b], 2, 2).map((i) => i.key), ["ACME-1", "ACME-2"]);
-  assert.deepEqual(mergeSearchPage([a], [b, c], 2, 2).map((i) => i.key), ["ACME-1", "ACME-2", "ACME-3"]);
+  assert.deepEqual(
+    mergeSearchPage([a], [a, b], 2, 2).map((i) => i.key),
+    ["ACME-1", "ACME-2"],
+  );
+  assert.deepEqual(
+    mergeSearchPage([a], [b, c], 2, 2).map((i) => i.key),
+    ["ACME-1", "ACME-2", "ACME-3"],
+  );
 });
 
 test("结果脚注：未加载完只报条数，加载完补「已全部加载」", () => {
@@ -130,7 +166,9 @@ test("ADF：无序 / 有序列表，嵌套缩进", () => {
           { type: "paragraph", content: [{ type: "text", text: "二" }] },
           {
             type: "bulletList",
-            content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "二之一" }] }] }],
+            content: [
+              { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "二之一" }] }] },
+            ],
           },
         ],
       },
@@ -150,7 +188,11 @@ test("ADF：无序 / 有序列表，嵌套缩进", () => {
 
 test("ADF：代码块保留换行并加围栏", () => {
   const text = adfToText(
-    doc({ type: "codeBlock", attrs: { language: "ts" }, content: [{ type: "text", text: "const a = 1;\nconst b = 2;" }] }),
+    doc({
+      type: "codeBlock",
+      attrs: { language: "ts" },
+      content: [{ type: "text", text: "const a = 1;\nconst b = 2;" }],
+    }),
   );
   assert.equal(text, "```\nconst a = 1;\nconst b = 2;\n```");
 });
@@ -333,7 +375,11 @@ test("searchQuery / normalizeSearch：未分配不带人员与关系，但不清
 });
 
 test("searchQuery：选定的人用 personAccountId，自由文本用 person", () => {
-  const picked = normalizeSearch({ ...emptySearch(), person: { accountId: "acc-1", displayName: "Ada" }, personText: "ignored" });
+  const picked = normalizeSearch({
+    ...emptySearch(),
+    person: { accountId: "acc-1", displayName: "Ada" },
+    personText: "ignored",
+  });
   assert.equal(picked.person.accountId, "acc-1");
   assert.equal(picked.personText, "");
   assert.equal(searchQuery(picked).get("personAccountId"), "acc-1");
@@ -349,8 +395,12 @@ test("normalizeSearch：项目清空连带清具体状态与类别", () => {
 });
 
 test("normalizeSearch：关系去重、未知值丢弃、有人却没勾关系时回默认三项", () => {
-  assert.deepEqual(normalizeSearch({ ...emptySearch(), relations: ["watcher", "bogus", "watcher"] }).relations, ["watcher"]);
-  assert.deepEqual(normalizeSearch({ ...emptySearch(), personText: "Ada", relations: [] }).relations, [...SEARCH_RELATIONS]);
+  assert.deepEqual(normalizeSearch({ ...emptySearch(), relations: ["watcher", "bogus", "watcher"] }).relations, [
+    "watcher",
+  ]);
+  assert.deepEqual(normalizeSearch({ ...emptySearch(), personText: "Ada", relations: [] }).relations, [
+    ...SEARCH_RELATIONS,
+  ]);
 });
 
 test("serializeSearch / readSavedSearch：条件往返，坏 JSON / 版本不对返回 null", () => {
@@ -377,7 +427,15 @@ test("serializeSearch / readSavedSearch：条件往返，坏 JSON / 版本不对
 
 test("readSavedSearch：单个字段类型/枚举不对只丢该字段", () => {
   const s = readSavedSearch(
-    JSON.stringify({ v: 1, title: 5, sort: "bogus", order: "sideways", relations: ["nope"], project: "acme", status: "Done" }),
+    JSON.stringify({
+      v: 1,
+      title: 5,
+      sort: "bogus",
+      order: "sideways",
+      relations: ["nope"],
+      project: "acme",
+      status: "Done",
+    }),
   );
   assert.equal(s.title, "");
   assert.equal(s.sort, "updated");
@@ -407,7 +465,15 @@ test("搜索条件往返：工单号存进 localStorage，读回来还在", () =
 
 // ---------------------------------------------------------------- 最近消息
 
-const recentItem = (at) => ({ key: "A-1", summary: "", status: "", statusCategory: "", priority: "", updated: at, comment: { id: "1", at, author: "x", body: null } });
+const recentItem = (at) => ({
+  key: "A-1",
+  summary: "",
+  status: "",
+  statusCategory: "",
+  priority: "",
+  updated: at,
+  comment: { id: "1", at, author: "x", body: null },
+});
 
 test("isUnread：没看过（null）一律不算新；之后的评论才算", () => {
   assert.equal(isUnread(recentItem("2026-11-20T10:00:00Z"), null), false);
@@ -423,9 +489,21 @@ test("recentSeenKey：站点去尾斜杠，按账号分开", () => {
 });
 
 test("recentSnippet：ADF 压成一行并截断", () => {
-  const body = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "第一行" }] }, { type: "paragraph", content: [{ type: "text", text: "第二行" }] }] };
+  const body = {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "第一行" }] },
+      { type: "paragraph", content: [{ type: "text", text: "第二行" }] },
+    ],
+  };
   assert.equal(recentSnippet(body), "第一行 第二行");
-  assert.equal(recentSnippet({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(20) }] }] }, 5), "xxxxx…");
+  assert.equal(
+    recentSnippet(
+      { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(20) }] }] },
+      5,
+    ),
+    "xxxxx…",
+  );
   assert.equal(recentSnippet(null), "");
 });
 

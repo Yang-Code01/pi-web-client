@@ -282,7 +282,13 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
   function paintNav(): void {
     nav.replaceChildren();
     const group = (label: string): HTMLElement => el("div", "fse-nav-group", label);
-    const item = (o: { icon: string; label: string; count?: string; on?: boolean; title?: string }): HTMLButtonElement => {
+    const item = (o: {
+      icon: string;
+      label: string;
+      count?: string;
+      on?: boolean;
+      title?: string;
+    }): HTMLButtonElement => {
       const b = el("button", "sys-nav__item") as HTMLButtonElement;
       b.type = "button";
       b.classList.toggle("on", o.on === true);
@@ -389,7 +395,8 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
         p3: String(lastMs),
       });
     }
-    const sig = (status?.volumes ?? []).map((v) => `${v.id}:${v.count}:${v.enabled ? 1 : 0}`).join("|") + `|${active.size}`;
+    const sig =
+      (status?.volumes ?? []).map((v) => `${v.id}:${v.count}:${v.enabled ? 1 : 0}`).join("|") + `|${active.size}`;
     if (sig !== volumeSig) {
       volumeSig = sig;
       paintNav();
@@ -416,7 +423,15 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     // 带上 id：这条回包被丢掉（用户此刻又改词了）时，下一次普通查询不会误用它。
     qid += 1;
     requeryKeep = { id: qid, path: rows[sel]?.path ?? null };
-    opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
+    opts.send({
+      type: "filesearch.query",
+      id: qid,
+      q: input.value,
+      volumes: [...active],
+      sort: sort.col,
+      dir: sort.dir,
+      limit: LIMIT,
+    });
   }
 
   // 同步函数：发请求就完事，回包在 opts.onMessage 里处理（早先这里有个永远不成立的
@@ -426,7 +441,15 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
     // 换了搜索词 / 换了排序就是一张新表：回到顶部（放在发请求这一步，而不是 paintRows 里 ——
     // 索引状态一刷新就重画一遍，那不该把用户挑好的滚动位置抢走）。
     body.scrollTop = 0;
-    opts.send({ type: "filesearch.query", id: qid, q: input.value, volumes: [...active], sort: sort.col, dir: sort.dir, limit: LIMIT });
+    opts.send({
+      type: "filesearch.query",
+      id: qid,
+      q: input.value,
+      volumes: [...active],
+      sort: sort.col,
+      dir: sort.dir,
+      limit: LIMIT,
+    });
     clearBtn.hidden = !input.value;
   }
 
@@ -503,7 +526,13 @@ export function openFileSearch(opts: FileSearchOpts): FileSearchHandle {
           () => opts.onReveal(row.path, row.isDir),
         ),
       );
-      node.append(name, dir, el("span", "fse-c3", row.isDir ? "—" : fmtSize(row.size)), el("span", "fse-c4", fmtTime(row.mtime)), acts);
+      node.append(
+        name,
+        dir,
+        el("span", "fse-c3", row.isDir ? "—" : fmtSize(row.size)),
+        el("span", "fse-c4", fmtTime(row.mtime)),
+        acts,
+      );
       // 网格的每一格都是 cell：row 的子元素不带 role 时，读屏器会把整行读成一串散字。
       for (const c of node.children) c.setAttribute("role", "cell");
       node.onclick = () => {

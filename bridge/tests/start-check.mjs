@@ -21,7 +21,10 @@ const BOOTSTRAP = path.join(ROOT, "scripts", "bootstrap.mjs");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-start-check-"));
 
 // findPi() 按 <cli 所在目录>/../.. 读 package.json 的版本。
-fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "9.9.9" }));
+fs.writeFileSync(
+  path.join(tmp, "package.json"),
+  JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "9.9.9" }),
+);
 const cliDir = path.join(tmp, "pkg", "dist");
 fs.mkdirSync(cliDir, { recursive: true });
 const FAKE_PI = path.join(cliDir, "cli.mjs");
@@ -46,7 +49,10 @@ process.exit(2);
 // 桩 npm：bootstrap 认 `npm_execpath` 里那个以 npm-cli.js 结尾、且真的存在的文件。
 const fakeNpm = path.join(tmp, "stub", "npm-cli.js");
 fs.mkdirSync(path.dirname(fakeNpm), { recursive: true });
-fs.writeFileSync(fakeNpm, `import fs from "node:fs";\nif (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, process.argv.slice(2).join(" ") + "\\n");\n`);
+fs.writeFileSync(
+  fakeNpm,
+  `import fs from "node:fs";\nif (process.env.FAKE_NPM_LOG) fs.appendFileSync(process.env.FAKE_NPM_LOG, process.argv.slice(2).join(" ") + "\\n");\n`,
+);
 
 const pkgDir = (name, version) => {
   const dir = path.join(tmp, "pkgs", ...name.split("/"), version);
@@ -160,7 +166,12 @@ assert.match(fail.out, /没法确认/);
 
 // 8. 低于下限也是「没备齐」：拦下来，并且说清是旧、不是缺（D393）。
 const belowFloor = start({
-  installed: [["pi-subagents", "0.86.0"], "@juicesharp/rpiv-ask-user-question", "@juicesharp/rpiv-todo", "pi-web-access"],
+  installed: [
+    ["pi-subagents", "0.86.0"],
+    "@juicesharp/rpiv-ask-user-question",
+    "@juicesharp/rpiv-todo",
+    "pi-web-access",
+  ],
   env: { PI_WEB_NO_AUTOINSTALL: "1" },
 });
 assert.equal(belowFloor.code, 1, belowFloor.out);
@@ -172,7 +183,12 @@ assert.doesNotMatch(belowFloor.out, /rpiv/, "其余齐的不该被一起点名")
 // 8b. 比下限新：跟齐了一样放行 —— 不降级、不提示。
 for (const newer of ["0.90.0", "0.92.0", "1.0.0"]) {
   const up = start({
-    installed: [["pi-subagents", newer], "@juicesharp/rpiv-ask-user-question", "@juicesharp/rpiv-todo", "pi-web-access"],
+    installed: [
+      ["pi-subagents", newer],
+      "@juicesharp/rpiv-ask-user-question",
+      "@juicesharp/rpiv-todo",
+      "pi-web-access",
+    ],
   });
   assert.equal(up.code, 0, `${newer} 应该放行：${up.out}`);
   assert.doesNotMatch(up.out, /旧/, "新于下限不该提「旧」");
@@ -189,7 +205,12 @@ assert.equal(againAtFloor.calls, 0, "到了下限就记住，不该每次启动�
 
 // 9. 整备脚本（不带 --start）：低于下限就真的 pi install 到下限那一版。
 const upgraded = bootstrap({
-  installed: [["pi-subagents", "0.86.0"], "@juicesharp/rpiv-ask-user-question", "@juicesharp/rpiv-todo", "pi-web-access"],
+  installed: [
+    ["pi-subagents", "0.86.0"],
+    "@juicesharp/rpiv-ask-user-question",
+    "@juicesharp/rpiv-todo",
+    "pi-web-access",
+  ],
 });
 assert.equal(upgraded.code, 0, upgraded.out);
 assert.deepEqual(upgraded.installs, ["npm:pi-subagents@0.90.0"], "只升这一个，落点是下限那版");
@@ -198,7 +219,12 @@ assert.match(upgraded.out, /0\.86\.0/, "说清从哪一版升上来");
 // 9b. 齐了（含比下限新的）：一次 pi install 都不跑。
 for (const version of ["0.90.0", "0.92.0"]) {
   const noop = bootstrap({
-    installed: [[`pi-subagents`, version], "@juicesharp/rpiv-ask-user-question", "@juicesharp/rpiv-todo", "pi-web-access"],
+    installed: [
+      [`pi-subagents`, version],
+      "@juicesharp/rpiv-ask-user-question",
+      "@juicesharp/rpiv-todo",
+      "pi-web-access",
+    ],
   });
   assert.equal(noop.code, 0, noop.out);
   assert.deepEqual(noop.installs, [], `${version} 不该被升或降`);
@@ -206,7 +232,12 @@ for (const version of ["0.90.0", "0.92.0"]) {
 
 // 9c. --check 判「旧」不及格，但一个字节都不往全局目录写。
 const checkOld = run({
-  installed: [["pi-subagents", "0.86.0"], "@juicesharp/rpiv-ask-user-question", "@juicesharp/rpiv-todo", "pi-web-access"],
+  installed: [
+    ["pi-subagents", "0.86.0"],
+    "@juicesharp/rpiv-ask-user-question",
+    "@juicesharp/rpiv-todo",
+    "pi-web-access",
+  ],
   args: ["--check"],
 });
 assert.equal(checkOld.code, 1, checkOld.out);
@@ -214,7 +245,10 @@ assert.deepEqual(checkOld.installs, [], "--check 不许装东西");
 assert.match(checkOld.out, /0\.90\.0/);
 
 // 10. pi 太旧：拦下（npm install 会升级 pi）。
-fs.writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "0.1.0" }));
+fs.writeFileSync(
+  path.join(tmp, "package.json"),
+  JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "0.1.0" }),
+);
 const old = start();
 assert.equal(old.code, 1, old.out);
 assert.match(old.out, /0\.1\.0/);

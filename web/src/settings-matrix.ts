@@ -105,8 +105,7 @@ export function effectiveOf(
   projectJson: SettingsJson | null | undefined,
   defaults: SettingsJson | null | undefined,
 ): { value: SettingCell; source: SettingSource } {
-  const read = (json: SettingsJson | null | undefined): SettingCell =>
-    readValue(key, kind, json);
+  const read = (json: SettingsJson | null | undefined): SettingCell => readValue(key, kind, json);
 
   const project = read(projectJson);
   if (project !== undefined) return { value: project, source: "project" };
@@ -145,9 +144,7 @@ export function buildMatrix(
       source,
       globalOnly: Boolean(field.globalOnly),
       advanced: Boolean(field.advanced),
-      ...(field.kind === "list" && global !== undefined && project !== undefined
-        ? { merge: true }
-        : {}),
+      ...(field.kind === "list" && global !== undefined && project !== undefined ? { merge: true } : {}),
     });
   }
   return rows;
@@ -176,12 +173,7 @@ export function formatCell(kind: SettingKind, value: SettingCell): string {
 }
 
 /** 空输入框里那行灰字：这一格不写，保存后会落到哪一层。 */
-export function inheritText(
-  kind: SettingKind,
-  source: SettingSource,
-  value: SettingCell,
-  field: MatrixField,
-): string {
+export function inheritText(kind: SettingKind, source: SettingSource, value: SettingCell, field: MatrixField): string {
   if (source === "project") return "";
   const text = formatCell(kind, value);
   if (source === "global") return text ? tr("继承全局 · {p1}", { p1: text }) : "";
@@ -198,9 +190,7 @@ function sameCell(a: SettingCell, b: SettingCell): boolean {
   if (a && b && typeof a === "object" && typeof b === "object") {
     const keys = Object.keys(a);
     if (keys.length !== Object.keys(b).length) return false;
-    return keys.every(
-      (key) => Object.prototype.hasOwnProperty.call(b, key) && sameCell(a[key], b[key]),
-    );
+    return keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && sameCell(a[key], b[key]));
   }
   return false;
 }
@@ -221,9 +211,7 @@ export function diffPatch(
 ): Record<string, unknown | null> {
   const patch: Record<string, unknown | null> = {};
   const at = (json: SettingsJson | null | undefined, key: string): SettingCell =>
-    json && Object.prototype.hasOwnProperty.call(json, key)
-      ? (json[key] as SettingCell)
-      : undefined;
+    json && Object.prototype.hasOwnProperty.call(json, key) ? (json[key] as SettingCell) : undefined;
 
   for (const field of fields) {
     if (field.kind === "model") {

@@ -92,7 +92,12 @@ export class Tunnel extends EventEmitter {
     try {
       child = spawn(this.bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
     } catch (err: any) {
-      this.setState({ status: "error", error: `启动 cloudflared 失败：${err.message}`, errCode: "cloudflared_spawn", errParams: { p1: err.message } });
+      this.setState({
+        status: "error",
+        error: `启动 cloudflared 失败：${err.message}`,
+        errCode: "cloudflared_spawn",
+        errParams: { p1: err.message },
+      });
       return;
     }
     this.child = child;
@@ -119,7 +124,12 @@ export class Tunnel extends EventEmitter {
     child.stdout?.on("data", watch);
 
     child.on("error", (err: Error) => {
-      this.setState({ status: "error", error: `cloudflared 错误：${err.message}`, errCode: "cloudflared_error", errParams: { p1: err.message } });
+      this.setState({
+        status: "error",
+        error: `cloudflared 错误：${err.message}`,
+        errCode: "cloudflared_error",
+        errParams: { p1: err.message },
+      });
     });
 
     child.on("exit", (code: number | null) => {
@@ -132,7 +142,11 @@ export class Tunnel extends EventEmitter {
       }
       // 原因就在 stderr 最后那条 ERR 里（QUIC 被限速时是 `context deadline exceeded`），别吞掉。
       const why = errTail ? `：${errTail}` : "";
-      this.setState({ status: this.wants ? "error" : "off", url: null, error: this.wants ? `cloudflared 退出（code=${code}）${why}` : null });
+      this.setState({
+        status: this.wants ? "error" : "off",
+        url: null,
+        error: this.wants ? `cloudflared 退出（code=${code}）${why}` : null,
+      });
       if (this.wants) this.retry();
     });
 

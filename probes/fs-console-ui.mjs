@@ -60,15 +60,30 @@ fs.mkdirSync(dir, { recursive: true });
 const at = (s) => `2026-11-18T10:00:${String(s).padStart(2, "0")}.000Z`;
 const entries = [
   { type: "session", version: 3, id: SID, cwd: WORK, timestamp: at(0) },
-  { type: "message", id: "e1", timestamp: at(1), message: { role: "user", content: [{ type: "text", text: "看看这个目录" }] } },
-  { type: "message", id: "e2", timestamp: at(2), message: { role: "assistant", content: [{ type: "text", text: "好。" }] } },
+  {
+    type: "message",
+    id: "e1",
+    timestamp: at(1),
+    message: { role: "user", content: [{ type: "text", text: "看看这个目录" }] },
+  },
+  {
+    type: "message",
+    id: "e2",
+    timestamp: at(2),
+    message: { role: "assistant", content: [{ type: "text", text: "好。" }] },
+  },
 ];
-fs.writeFileSync(path.join(dir, `${at(0).replace(/[:.]/g, "-")}_${SID}.jsonl`), entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+fs.writeFileSync(
+  path.join(dir, `${at(0).replace(/[:.]/g, "-")}_${SID}.jsonl`),
+  entries.map((e) => JSON.stringify(e)).join("\n") + "\n",
+);
 
 /** 上一轮崩掉的 bridge 会占着端口，先清掉（否则跑在旧 dist 上）。 */
 function killPort(port) {
   try {
-    const pids = execFileSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" }).split("\n").filter(Boolean);
+    const pids = execFileSync("lsof", ["-ti", `tcp:${port}`], { encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
     for (const pid of pids) {
       try {
         execFileSync("kill", ["-9", pid.trim()], { stdio: "ignore" });
@@ -87,8 +102,15 @@ const env = {
   PI_WEB_ROOT: path.join(REPO, "web", "dist"),
   PI_AGENT_DIR: AGENT,
 };
-execFileSync(process.execPath, [path.join(REPO, "bridge", "dist", "index.js"), "--passphrase", PASS], { env, stdio: "ignore" });
-const bridge = spawn(process.execPath, [path.join(REPO, "bridge", "dist", "index.js")], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
+execFileSync(process.execPath, [path.join(REPO, "bridge", "dist", "index.js"), "--passphrase", PASS], {
+  env,
+  stdio: "ignore",
+});
+const bridge = spawn(process.execPath, [path.join(REPO, "bridge", "dist", "index.js")], {
+  cwd: REPO,
+  env,
+  stdio: ["ignore", "pipe", "pipe"],
+});
 const log = [];
 bridge.stdout.on("data", (b) => log.push(b.toString()));
 bridge.stderr.on("data", (b) => log.push(b.toString()));
@@ -122,12 +144,18 @@ try {
   const shell = await page.evaluate(() => ({
     nav: document.querySelectorAll(".viewer-browse .fc-nav").length,
     railItems: [...document.querySelectorAll(".viewer-browse .fc-nav .sys-nav__label")].map((e) => e.textContent),
-    cols: [...document.querySelectorAll(".fc-pane .fc-table thead th")].map((e) => e.textContent.replace(/\s*[↑↓]\s*$/, "")),
+    cols: [...document.querySelectorAll(".fc-pane .fc-table thead th")].map((e) =>
+      e.textContent.replace(/\s*[↑↓]\s*$/, ""),
+    ),
     foot: document.querySelector(".fc-pane .dir-pagefoot .dir-footpath")?.textContent ?? "",
     head: Boolean(document.querySelector(".viewer-browse .sys-head")),
   }));
   check("浏览页是控制台壳：有左栏", shell.nav === 1, `nav=${shell.nav} items=${shell.railItems.join("/")}`);
-  check("左栏有工作目录 / 此电脑 / 最近", ["工作目录", "此电脑", "最近"].every((t) => shell.railItems.some((x) => x.includes(t))), shell.railItems.join("/"));
+  check(
+    "左栏有工作目录 / 此电脑 / 最近",
+    ["工作目录", "此电脑", "最近"].every((t) => shell.railItems.some((x) => x.includes(t))),
+    shell.railItems.join("/"),
+  );
   check("表头是四列", shell.cols.join(",") === "名称,大小,修改时间,操作", shell.cols.join(","));
   check("状态栏写着当前目录", shell.foot.endsWith(fileName(WORK)), shell.foot);
   check("浏览页没有重复的标题栏", shell.head === false);
@@ -142,7 +170,10 @@ try {
   // ---- 3. 回到浏览 → 行内「引用」插进输入框
   await page.locator(".viewer-head .pane-seg button", { hasText: "浏览" }).click();
   await page.locator(".fc-pane .fc-table tbody tr.file-row").first().waitFor({ timeout: 10000 });
-  await page.locator(".fc-pane .fc-table tbody tr.file-row", { hasText: "plain.txt" }).locator(".fc-act", { hasText: "引用" }).click();
+  await page
+    .locator(".fc-pane .fc-table tbody tr.file-row", { hasText: "plain.txt" })
+    .locator(".fc-act", { hasText: "引用" })
+    .click();
   const composer = await page.locator(".composer textarea").first().inputValue();
   check("行内「引用」把路径插进输入框", composer.includes("plain.txt"), composer.trim());
   await page.locator(".composer textarea").first().fill("");
@@ -166,7 +197,11 @@ try {
     path: document.querySelector(".fc-pane .dir-footpath")?.textContent ?? "",
     hit: document.querySelector(".fc-pane tbody tr.file-row.hit")?.textContent ?? "",
   }));
-  check("跳到文件：落在父目录并标出该行", jumped.path.endsWith("sub") && jumped.hit.includes("inside.md"), `${jumped.path} · ${jumped.hit}`);
+  check(
+    "跳到文件：落在父目录并标出该行",
+    jumped.path.endsWith("sub") && jumped.hit.includes("inside.md"),
+    `${jumped.path} · ${jumped.hit}`,
+  );
   await page.screenshot({ path: path.join(OUT, "3-jump.png"), animations: "disabled" });
 
   // ---- 6. 面包屑：既有段、点了真跳
@@ -175,7 +210,9 @@ try {
   await page.locator(".fc-pane .dir-path .crumb", { hasText: "此电脑" }).click();
   // 「此电脑」页在各平台的形态不一样（Windows 是盘符行，POSIX 上多半是空的根）：只看面包屑收回一段。
   // 面包屑收回到只剩「此电脑」就算到位（POSIX 上它就是根，Windows 上是盘符行）。
-  await page.waitForFunction(() => document.querySelectorAll(".fc-pane .dir-path .crumb").length === 1, null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll(".fc-pane .dir-path .crumb").length === 1, null, {
+    timeout: 10000,
+  });
   check("点「此电脑」回到盘符页", true);
 
   // ---- 7. ＋文件夹：建完停在原地并标出新建的那一行
@@ -192,7 +229,10 @@ try {
   await page.screenshot({ path: path.join(OUT, "4-mkdir.png"), animations: "disabled" });
 
   // ---- 8. 窄版：面板自己的宽度不够时收左栏，页面不许横向溢出
-  for (const [w, h] of [[900, 780], [560, 800]]) {
+  for (const [w, h] of [
+    [900, 780],
+    [560, 800],
+  ]) {
     await page.setViewportSize({ width: w, height: h });
     await sleep(350);
     const near = await page.evaluate(() => {
@@ -252,5 +292,10 @@ if (bad.length) process.exit(1);
 
 /** 路径最后一段（不管分隔符）。 */
 function fileName(p) {
-  return p.split(/[\\/]+/).filter(Boolean).pop() ?? p;
+  return (
+    p
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .pop() ?? p
+  );
 }

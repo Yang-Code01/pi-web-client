@@ -81,7 +81,8 @@ test("isTheme 只认这三套：删掉的七套配色主题、以及各种错值
   for (const gone of ["midnight", "daylight", "ember", "fjord", "light", "dusk", "paper"]) {
     assert.ok(!isTheme(gone), `旧配色主题 ${gone} 不该再被认作主题`);
   }
-  for (const bad of ["", null, undefined, "night", "Dark", "mac-light ", 42, {}]) assert.ok(!isTheme(bad), `不该认：${bad}`);
+  for (const bad of ["", null, undefined, "night", "Dark", "mac-light ", 42, {}])
+    assert.ok(!isTheme(bad), `不该认：${bad}`);
 });
 
 test("themeInfo 遇到不认识的 id 回默认那套，不抛", () => {
@@ -101,18 +102,25 @@ test("强调色统一走 macOS 八色表：浅底用亮色表，深底用深色�
   for (const tone of ACCENT_TONES) {
     for (const t of THEMES) {
       const table = accentTable(t.id, tone);
-      for (const id of Object.keys(MAC_ACCENTS)) assert.deepEqual(accentFor(t.id, id, tone), table[id], `${t.id} / ${tone} / ${id} 取错了表`);
+      for (const id of Object.keys(MAC_ACCENTS))
+        assert.deepEqual(accentFor(t.id, id, tone), table[id], `${t.id} / ${tone} / ${id} 取错了表`);
       assert.deepEqual(accentFor(t.id, "chartreuse", tone), table.blue, `${t.id} / ${tone} 不认识的颜色应回系统蓝`);
       assert.deepEqual(accentFor(t.id, "ice", tone), table.blue, `${t.id} / ${tone} 删掉的六色 id 应回系统蓝`);
     }
   }
-  assert.deepEqual(accentFor("nope", "purple", "vivid"), MAC_ACCENTS_LIGHT.purple, "不认识的主题按默认那套（Mac 浅色）算");
+  assert.deepEqual(
+    accentFor("nope", "purple", "vivid"),
+    MAC_ACCENTS_LIGHT.purple,
+    "不认识的主题按默认那套（Mac 浅色）算",
+  );
 });
 
 test("强调色底上的字：亮的换深字、深的留白字，不认识的颜色按系统蓝算", () => {
   // 深底那张表：黄 / 橙 / 绿够亮，要深字；蓝 / 紫 / 粉 / 红 / 石墨留白字。
-  for (const bright of ["yellow", "orange", "green"]) assert.equal(accentInk("mac-dark", bright, "vivid"), "#1d1d1f", `mac-dark / ${bright}`);
-  for (const deep of ["blue", "purple", "pink", "red", "graphite"]) assert.equal(accentInk("mac-dark", deep, "vivid"), "#ffffff", `mac-dark / ${deep}`);
+  for (const bright of ["yellow", "orange", "green"])
+    assert.equal(accentInk("mac-dark", bright, "vivid"), "#1d1d1f", `mac-dark / ${bright}`);
+  for (const deep of ["blue", "purple", "pink", "red", "graphite"])
+    assert.equal(accentInk("mac-dark", deep, "vivid"), "#ffffff", `mac-dark / ${deep}`);
   // 浅底那张表的黄已经压深（#a05a00），白字才读得清。
   assert.equal(accentInk("mac-light", "yellow", "vivid"), "#ffffff");
   assert.equal(accentInk("mac-light", "graphite", "vivid"), "#ffffff");
@@ -121,7 +129,11 @@ test("强调色底上的字：亮的换深字、深的留白字，不认识的�
     assert.equal(accentInk("mac-dark", id, "muted"), "#ffffff", `mac-dark / muted / ${id} 该留白字`);
     assert.equal(accentInk("mac-light", id, "muted"), "#ffffff", `mac-light / muted / ${id} 该留白字`);
   }
-  assert.equal(accentInk("mac-dark", "constructor", "vivid"), accentInk("mac-dark", "blue", "vivid"), "不认识的颜色按系统蓝算");
+  assert.equal(
+    accentInk("mac-dark", "constructor", "vivid"),
+    accentInk("mac-dark", "blue", "vivid"),
+    "不认识的颜色按系统蓝算",
+  );
 });
 
 test("柔和档（D438）：正文对面板 ≥4.5，按钮字按明暗各守各的线", () => {
@@ -142,16 +154,30 @@ test("饱和度只认 vivid / muted，没存过或错值落鲜艳，迁移幂等
   assert.equal(DEFAULT_ACCENT_TONE, "vivid");
   assert.equal(migrateThemePrefs({}).accentTone, "vivid");
   assert.equal(migrateThemePrefs({ accentTone: "muted" }).accentTone, "muted");
-  for (const bad of ["Muted", "soft", "", null, 42, {}]) assert.equal(migrateThemePrefs({ accentTone: bad }).accentTone, "vivid", `不该认：${bad}`);
+  for (const bad of ["Muted", "soft", "", null, 42, {}])
+    assert.equal(migrateThemePrefs({ accentTone: bad }).accentTone, "vivid", `不该认：${bad}`);
   for (const ok of ["vivid", "muted"]) assert.ok(isAccentTone(ok));
   for (const bad of ["Muted", "soft", "", null, 42, {}]) assert.ok(!isAccentTone(bad), `不该认：${bad}`);
 });
 
 test("终端配色：三套都齐 16 色 + 底/字/选区，浅底主题的底确实比字亮", () => {
   const ANSI = [
-    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-    "brightBlack", "brightRed", "brightGreen", "brightYellow",
-    "brightBlue", "brightMagenta", "brightCyan", "brightWhite",
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "brightBlack",
+    "brightRed",
+    "brightGreen",
+    "brightYellow",
+    "brightBlue",
+    "brightMagenta",
+    "brightCyan",
+    "brightWhite",
   ];
   for (const t of THEMES) {
     const p = TERM_THEMES[t.id];
@@ -173,7 +199,10 @@ test("主题令牌：兜底即 Mac 浅色，深色与午夜蓝各一块，浅色
   assert.ok(/:root\s*\{[^}]*color-scheme:\s*light/m.test(CSS), "兜底得声明浅色配色方案");
   for (const id of ["mac-dark", "mac-midnight"]) {
     assert.ok(CSS.includes(`:root[data-theme="${id}"] {`), `${id} 缺少主题块`);
-    assert.ok(/color-scheme:\s*dark/.test(CSS.slice(CSS.indexOf(`:root[data-theme="${id}"] {`))), `${id} 缺少深色配色方案`);
+    assert.ok(
+      /color-scheme:\s*dark/.test(CSS.slice(CSS.indexOf(`:root[data-theme="${id}"] {`))),
+      `${id} 缺少深色配色方案`,
+    );
   }
   assert.ok(!CSS.includes(':root[data-theme="mac-light"]'), "浅色令牌只该有一处（兜底就是它）");
 });
@@ -216,25 +245,53 @@ test("老偏好迁移：主题按明暗与色相落进三套，强调色按最�
 
 test("迁移不碰已选 Mac 主题的人：主题原样、强调色原样", () => {
   for (const id of THEME_IDS) {
-    assert.deepEqual(migrateThemePrefs({ theme: id, accent: "teal", macAccent: "pink" }), { theme: id, macAccent: "pink", accentTone: "vivid" }, `${id} 被改了`);
+    assert.deepEqual(
+      migrateThemePrefs({ theme: id, accent: "teal", macAccent: "pink" }),
+      { theme: id, macAccent: "pink", accentTone: "vivid" },
+      `${id} 被改了`,
+    );
   }
 });
 
 test("D337 之前的偏好没有 theme 键：那时生效的 accent 照样要搬过去", () => {
-  assert.deepEqual(migrateThemePrefs({ accent: "teal" }), { theme: DEFAULT_THEME, macAccent: "green", accentTone: "vivid" });
-  assert.deepEqual(migrateThemePrefs({ scale: 1.25 }), { theme: DEFAULT_THEME, macAccent: "blue", accentTone: "vivid" });
+  assert.deepEqual(migrateThemePrefs({ accent: "teal" }), {
+    theme: DEFAULT_THEME,
+    macAccent: "green",
+    accentTone: "vivid",
+  });
+  assert.deepEqual(migrateThemePrefs({ scale: 1.25 }), {
+    theme: DEFAULT_THEME,
+    macAccent: "blue",
+    accentTone: "vivid",
+  });
 });
 
 test("迁移不认原型链上的名字：constructor / toString 这类值一律落默认", () => {
-  assert.deepEqual(migrateThemePrefs({ theme: "constructor" }), { theme: DEFAULT_THEME, macAccent: "blue", accentTone: "vivid" });
-  assert.deepEqual(migrateThemePrefs({ theme: "mac-dark", macAccent: "toString" }), { theme: "mac-dark", macAccent: "blue", accentTone: "vivid" });
-  assert.deepEqual(migrateThemePrefs({ theme: "fjord", accent: "hasOwnProperty" }), { theme: "mac-dark", macAccent: "blue", accentTone: "vivid" });
+  assert.deepEqual(migrateThemePrefs({ theme: "constructor" }), {
+    theme: DEFAULT_THEME,
+    macAccent: "blue",
+    accentTone: "vivid",
+  });
+  assert.deepEqual(migrateThemePrefs({ theme: "mac-dark", macAccent: "toString" }), {
+    theme: "mac-dark",
+    macAccent: "blue",
+    accentTone: "vivid",
+  });
+  assert.deepEqual(migrateThemePrefs({ theme: "fjord", accent: "hasOwnProperty" }), {
+    theme: "mac-dark",
+    macAccent: "blue",
+    accentTone: "vivid",
+  });
   assert.deepEqual(accentFor("mac-dark", "constructor", "vivid"), MAC_ACCENTS.blue);
 });
 
 test("迁移对错值落默认，且幂等（迁过一次再迁不会再变）", () => {
   assert.deepEqual(migrateThemePrefs({}), { theme: DEFAULT_THEME, macAccent: "blue", accentTone: "vivid" });
-  assert.deepEqual(migrateThemePrefs({ theme: "nope", accent: "chartreuse", macAccent: "nope" }), { theme: DEFAULT_THEME, macAccent: "blue", accentTone: "vivid" });
+  assert.deepEqual(migrateThemePrefs({ theme: "nope", accent: "chartreuse", macAccent: "nope" }), {
+    theme: DEFAULT_THEME,
+    macAccent: "blue",
+    accentTone: "vivid",
+  });
   const once = migrateThemePrefs({ theme: "dusk", accent: "teal" });
   assert.deepEqual(migrateThemePrefs(once), once, "已经是新值了，第二次迁移不该再动");
 });
@@ -247,11 +304,44 @@ const MAC_CSS = fs.readFileSync(path.join(REPO, "web/src/mac.css"), "utf8");
 
 /** 曾经写在名单里的外壳类名。它们现在只允许作为「这一面自己的覆盖」出现，不许再被批量列进 :is()。 */
 const OLD_SHELLS = [
-  "st-back", "sheet-back", "sys-back", "jc-back", "mc-back", "jira-ask-back", "jira-picker", "sheet-sub-back",
-  "choose-back", "peer-pick", "image-view", "st-console", "sys-console", "jc-console", "mc-console", "mc-confirm",
-  "argdialog-panel", "jira-ask", "peer-pick-panel", "branch-sheet", "repos-sheet", "jira-picker-box",
-  "ctx-menu", "pin-menu", "perm-menu", "term-menu", "fail-menu", "go-cmp-menu", "mk-menu", "ws-pop",
-  "complete-pop", "jira-user-pop", "jira-handoff-pop", "skill-panel", "turn-note", "pin-note", "fail-toast", "update-bar",
+  "st-back",
+  "sheet-back",
+  "sys-back",
+  "jc-back",
+  "mc-back",
+  "jira-ask-back",
+  "jira-picker",
+  "sheet-sub-back",
+  "choose-back",
+  "peer-pick",
+  "image-view",
+  "st-console",
+  "sys-console",
+  "jc-console",
+  "mc-console",
+  "mc-confirm",
+  "argdialog-panel",
+  "jira-ask",
+  "peer-pick-panel",
+  "branch-sheet",
+  "repos-sheet",
+  "jira-picker-box",
+  "ctx-menu",
+  "pin-menu",
+  "perm-menu",
+  "term-menu",
+  "fail-menu",
+  "go-cmp-menu",
+  "mk-menu",
+  "ws-pop",
+  "complete-pop",
+  "jira-user-pop",
+  "jira-handoff-pop",
+  "skill-panel",
+  "turn-note",
+  "pin-note",
+  "fail-toast",
+  "update-bar",
 ];
 
 test("材质级由标记驱动：mac.css 只认 data-mac-surface，四张手抄名单不许回来", () => {
@@ -332,7 +422,7 @@ test("两个页面在 head 里预挂深色主题（D472）：id 表与 theme.ts 
     const listed = [...snippet.matchAll(/t\s*===\s*"([\w-]+)"/g)].map((m) => m[1]).sort();
     assert.deepEqual(listed, dark, `${rel} 的预挂主题表与 theme.ts 的深色主题不一致`);
     // 必须在样式表 / 模块脚本之前：跑到它们后面就等于没预挂（那时主题早就该由 JS 挂了）。
-    for (const marker of ["<link rel=\"stylesheet\"", "<script type=\"module\""]) {
+    for (const marker of ['<link rel="stylesheet"', '<script type="module"']) {
       const m = html.indexOf(marker);
       if (m >= 0) assert.ok(at < m, `${rel} 的预挂脚本跑到了 ${marker} 后面`);
     }

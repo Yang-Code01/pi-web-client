@@ -91,7 +91,15 @@ const SESSIONS = [
 const byId = (id) => SESSIONS.find((s) => s.id === id);
 const manage = { pin: [], order: [], archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 /** `max: 2` —— gamma 被收进 ＋N，第 7 段顺便把那条入口也走一遍。 */
 const workspace = () => ({
   groups: [
@@ -106,7 +114,16 @@ const workspace = () => ({
 });
 const stripOf = ({ items: _drop, ...rest }) => rest;
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -115,11 +132,15 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
-  if (url.pathname === "/api/git") return json(200, { repo: CWD_A, branch: "main", detached: false, empty: false, dirty: 0 });
+  if (url.pathname === "/api/git")
+    return json(200, { repo: CWD_A, branch: "main", detached: false, empty: false, dirty: 0 });
   if (url.pathname === "/api/dirs") {
     const dir = url.searchParams.get("path") ?? "";
     return json(200, { path: dir, parent: path.dirname(dir), dirs: [], files: [], error: "" });
@@ -153,10 +174,28 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe") {
         const s = byId(msg.sessionId);
         if (!s) return;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: stripOf(s), items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: stripOf(s),
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
     });
-    const hello = { type: "hello", me: ME, sessions: SESSIONS.map(stripOf), manage, workspace: workspace(), trash: [], tunnel: TUNNEL };
+    const hello = {
+      type: "hello",
+      me: ME,
+      sessions: SESSIONS.map(stripOf),
+      manage,
+      workspace: workspace(),
+      trash: [],
+      tunnel: TUNNEL,
+    };
     if (legacyHello) delete hello.workspace;
     ws.send(JSON.stringify(hello));
   });
@@ -250,7 +289,10 @@ await opens("wm-b1");
 ok(true, "4. 刷新后切 beta 仍是记忆里的 wm-b1");
 
 // ---------------------------------------------------------------- 5. 记忆那颗被删
-SESSIONS.splice(SESSIONS.findIndex((x) => x.id === "wm-a1"), 1);
+SESSIONS.splice(
+  SESSIONS.findIndex((x) => x.id === "wm-a1"),
+  1,
+);
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector(".session-card", { state: "attached", timeout: 15000 });
 await sleep(500);
@@ -270,7 +312,11 @@ ok(s.hash === "#/s/wm-b2", "6. 记忆那颗被归档：落到 wm-b2，不自动�
 
 // ---------------------------------------------------------------- 7. 空组（从 ＋N 里切）
 await page.locator(".ws-tabs-more").click();
-await until(async () => (await page.locator(`.ws-tabs-menu .pm-item[data-ws="${G}"]`).count()) > 0, 4000, "＋N 里的 gamma");
+await until(
+  async () => (await page.locator(`.ws-tabs-menu .pm-item[data-ws="${G}"]`).count()) > 0,
+  4000,
+  "＋N 里的 gamma",
+);
 await page.locator(`.ws-tabs-menu .pm-item[data-ws="${G}"]`).first().click();
 await until(async () => (await snap()).empty !== null, 6000, "gamma 的空态");
 s = await snap();
@@ -307,7 +353,11 @@ await setLayout("d");
 // 色点条只在左栏收起时出现（它就是那颗「展开回去」的按钮）。
 const collapsed = () => page.evaluate(() => document.querySelector(".main")?.classList.contains("no-left") ?? false);
 if (!(await collapsed())) await page.locator('.icon-btn[data-side="left"]').first().click();
-await until(async () => ((await page.locator(".ws-strip").count()) > 0 && (await page.locator(".ws-strip").isVisible())), 6000, "壳 D 色点条");
+await until(
+  async () => (await page.locator(".ws-strip").count()) > 0 && (await page.locator(".ws-strip").isVisible()),
+  6000,
+  "壳 D 色点条",
+);
 await page.locator(`.ws-strip .ws-axis-item[data-ws="${A}"]`).first().click();
 s = await opens("wm-a1");
 ok(s.hash === "#/s/wm-a1", `9. 壳 D 色点条切 alpha 落在记忆里的 wm-a1（${s.hash}）`);
@@ -348,7 +398,10 @@ await sleep(500);
 await lp.locator(`.ws-tab[data-ws="${B}"]`).first().click();
 await until(async () => (await lp.evaluate(() => location.hash)).startsWith("#/s/wm-"), 8000, "旧桥切组也开会话");
 const legacyHash = await lp.evaluate(() => location.hash);
-ok(legacyHash === "#/s/wm-b2", `11. 旧桥没有工作区快照：同一条规则落到最近活动那颗（★ 那颗是 wm-b1，实际 ${legacyHash}）`);
+ok(
+  legacyHash === "#/s/wm-b2",
+  `11. 旧桥没有工作区快照：同一条规则落到最近活动那颗（★ 那颗是 wm-b1，实际 ${legacyHash}）`,
+);
 legacyHello = false;
 await legacy.close();
 

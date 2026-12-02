@@ -37,30 +37,27 @@ function fakePackage(name, schema) {
   return path.join(pkg, "dist", "cli", "entry.js");
 }
 
-const cliWithSchema = fakePackage(
-  "with-schema",
-  {
-    type: "object",
-    properties: {
-      compaction: {
-        type: "object",
-        properties: {
-          reserveTokens: { type: "integer", default: 16384 },
-          keepRecentTokens: { type: "integer", default: 4321 },
-        },
+const cliWithSchema = fakePackage("with-schema", {
+  type: "object",
+  properties: {
+    compaction: {
+      type: "object",
+      properties: {
+        reserveTokens: { type: "integer", default: 16384 },
+        keepRecentTokens: { type: "integer", default: 4321 },
       },
-      codemode: {
-        type: "object",
-        properties: { mode: { type: "string", enum: ["on", "only"], default: "only" } },
-      },
-      images: {
-        type: "object",
-        properties: { blockImages: { type: "boolean", default: true } },
-      },
-      retry: { type: "object", properties: { maxRetries: { type: "object", title: "no leaf here" } } },
     },
+    codemode: {
+      type: "object",
+      properties: { mode: { type: "string", enum: ["on", "only"], default: "only" } },
+    },
+    images: {
+      type: "object",
+      properties: { blockImages: { type: "boolean", default: true } },
+    },
+    retry: { type: "object", properties: { maxRetries: { type: "object", title: "no leaf here" } } },
   },
-);
+});
 
 check("schema 的默认值拍平成点号键（含嵌套几层）", () => {
   const d = settingDefaults(cliWithSchema);

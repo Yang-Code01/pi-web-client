@@ -144,7 +144,10 @@ function repoMark(): SVGSVGElement {
   svg.setAttribute("fill", "currentColor");
   const p = document.createElementNS(NS, "path");
   p.setAttribute("fill-rule", "evenodd");
-  p.setAttribute("d", "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z");
+  p.setAttribute(
+    "d",
+    "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z",
+  );
   svg.append(p);
   return svg;
 }
@@ -200,7 +203,12 @@ function installButton(item: McpMarketItem, state: McpMarketState, actions: McpM
   const b = el("button", "mk-install", tr("安装")) as HTMLButtonElement;
   b.type = "button";
   b.disabled = state.readOnly || !usable;
-  b.title = usable ? "" : item.options.map((o) => o.unavailable).filter(Boolean).join(tr("；"));
+  b.title = usable
+    ? ""
+    : item.options
+        .map((o) => o.unavailable)
+        .filter(Boolean)
+        .join(tr("；"));
   b.onclick = () => actions.onOpenInstall(item);
   return b;
 }
@@ -211,7 +219,9 @@ function card(item: McpMarketItem, state: McpMarketState, actions: McpMarketActi
   const main = el("div", "mk-card-main");
   const titleLine = el("div", "mk-title-line");
   const repo = item.repo;
-  const title = repo ? (el("a", "mk-name", item.title || item.name) as HTMLAnchorElement) : (el("span", "mk-name", item.title || item.name) as HTMLElement);
+  const title = repo
+    ? (el("a", "mk-name", item.title || item.name) as HTMLAnchorElement)
+    : (el("span", "mk-name", item.title || item.name) as HTMLElement);
   if (title instanceof HTMLAnchorElement && repo) {
     title.href = repo;
     title.target = "_blank";
@@ -263,7 +273,10 @@ function searchRow(state: McpMarketState, actions: McpMarketActions): HTMLElemen
   icon.setAttribute("stroke", "currentColor");
   icon.setAttribute("stroke-width", "1.2");
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", "M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586ZM10.2991 10.3933L14.7783 14.8725");
+  p.setAttribute(
+    "d",
+    "M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586ZM10.2991 10.3933L14.7783 14.8725",
+  );
   icon.append(p);
   field.append(icon);
   const input = el("input", "") as HTMLInputElement;
@@ -321,7 +334,10 @@ function categoryRow(state: McpMarketState, items: McpMarketItem[], actions: Mcp
   const cats = el("div", "mk-cats");
   const wrap = el("div", "mk-cats-wrap");
   for (const kind of MCP_KINDS) {
-    const count = kind.id === "all" ? items.length : items.filter((p) => mcpKinds(p).includes(kind.id as Exclude<McpCategory, "all">)).length;
+    const count =
+      kind.id === "all"
+        ? items.length
+        : items.filter((p) => mcpKinds(p).includes(kind.id as Exclude<McpCategory, "all">)).length;
     const b = el("button", `mk-pill${state.category === kind.id ? " on" : ""}`) as HTMLButtonElement;
     b.type = "button";
     if (kind.id === "all") {
@@ -358,7 +374,11 @@ export function renderMcpMarket(state: McpMarketState, actions: McpMarketActions
   const root = el("div", "mk-root mk-mcp-root");
   const tabs = el("div", "mk-tabs");
   const tab = (id: McpTab, label: string, count?: number) => {
-    const b = el("button", `mk-tab${state.tab === id ? " on" : ""}`, count && count > 0 ? `${label} (${count})` : label) as HTMLButtonElement;
+    const b = el(
+      "button",
+      `mk-tab${state.tab === id ? " on" : ""}`,
+      count && count > 0 ? `${label} (${count})` : label,
+    ) as HTMLButtonElement;
     b.type = "button";
     b.onclick = () => actions.onTab(id);
     tabs.append(b);
@@ -392,9 +412,19 @@ export function renderMcpMarket(state: McpMarketState, actions: McpMarketActions
   if (state.error) note.append(el("span", "mk-note-bad", state.error));
   else if (state.items) {
     const notes: string[] = [tr("来源是官方 MCP Registry，按仓库的 GitHub star 排序。")];
-    if (state.building) notes.push(tr("排行数据正在后台建立（第一次要几分钟，取决于网络），现在显示的是 Registry 的直接搜索结果，没有 star；建好后这里会自动换成排行。"));
+    if (state.building)
+      notes.push(
+        tr(
+          "排行数据正在后台建立（第一次要几分钟，取决于网络），现在显示的是 Registry 的直接搜索结果，没有 star；建好后这里会自动换成排行。",
+        ),
+      );
     else if (state.truncated) notes.push(tr("Registry 条目太多，排行只统计了前面的一部分。"));
-    else if (!state.starsComplete) notes.push(state.hasToken ? tr("部分仓库的 star 没查到。") : tr("没登录 GitHub CLI（gh），star 只查到一部分：运行 gh auth login 后排行更准。"));
+    else if (!state.starsComplete)
+      notes.push(
+        state.hasToken
+          ? tr("部分仓库的 star 没查到。")
+          : tr("没登录 GitHub CLI（gh），star 只查到一部分：运行 gh auth login 后排行更准。"),
+      );
     note.append(el("span", "", notes.join("")));
   }
   body.append(note);
@@ -422,7 +452,11 @@ export function renderMcpMarket(state: McpMarketState, actions: McpMarketActions
     mountMasonry(wrap, ranked.slice(0, Math.max(12, state.visible)), (item) => card(item, state, actions));
     if (ranked.length > Math.max(12, state.visible)) {
       const more = el("div", "mk-load-more");
-      const b = el("button", "mk-install", tr("加载更多（还有 {p1} 个）", { p1: ranked.length - Math.max(12, state.visible) })) as HTMLButtonElement;
+      const b = el(
+        "button",
+        "mk-install",
+        tr("加载更多（还有 {p1} 个）", { p1: ranked.length - Math.max(12, state.visible) }),
+      ) as HTMLButtonElement;
       b.type = "button";
       b.onclick = () => actions.onVisible(state.visible + 30);
       more.append(b);

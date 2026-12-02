@@ -21,7 +21,14 @@ const receipt = {
 };
 
 test("围栏写法：小结留作正文，回执从正文里摘掉", () => {
-  const text = ["第 3 轮 3 条意见都核实了：a 已修，b 误报，c 留到下一轮。", "", "```json", JSON.stringify(receipt), "```", ""].join("\n");
+  const text = [
+    "第 3 轮 3 条意见都核实了：a 已修，b 误报，c 留到下一轮。",
+    "",
+    "```json",
+    JSON.stringify(receipt),
+    "```",
+    "",
+  ].join("\n");
   const cut = receiptIn(text);
   assert.ok(cut);
   assert.equal(cut.prose.includes('"verdicts"'), false, "正文里不该留着回执");
@@ -68,7 +75,14 @@ test("普通回答里的 JSON 示例不折：没有 verdicts / 已知判定", ()
 });
 
 test("只有 path 没有 verdict 的条目丢掉，不影响同一条回复里的真判定", () => {
-  const cut = receiptIn(JSON.stringify({ items: [{ path: "a.ts", line: 3 }, { path: "b.ts", verdict: "fixed" }] }));
+  const cut = receiptIn(
+    JSON.stringify({
+      items: [
+        { path: "a.ts", line: 3 },
+        { path: "b.ts", verdict: "fixed" },
+      ],
+    }),
+  );
   assert.ok(cut);
   assert.equal(cut.receipt.items.length, 1);
   assert.equal(cut.receipt.items[0].path, "b.ts");
@@ -85,13 +99,20 @@ test("空 verdicts 不遮住 items / findings", () => {
   const viaItems = receiptIn(JSON.stringify({ verdicts: [], items: [{ path: "a.ts", verdict: "fixed" }] }));
   assert.ok(viaItems);
   assert.equal(viaItems.receipt.fixed, 1);
-  const viaFindings = receiptIn(JSON.stringify({ verdicts: [], items: [], findings: [{ path: "b.ts", verdict: "wontfix" }] }));
+  const viaFindings = receiptIn(
+    JSON.stringify({ verdicts: [], items: [], findings: [{ path: "b.ts", verdict: "wontfix" }] }),
+  );
   assert.ok(viaFindings);
   assert.equal(viaFindings.receipt.wont, 1);
 });
 
 test("verdicts 映射与 items 同时出现时按桥端优先级取 items", () => {
-  const cut = receiptIn(JSON.stringify({ verdicts: { 0: { path: "a.ts", verdict: "fixed" } }, items: [{ path: "b.ts", verdict: "wontfix" }] }));
+  const cut = receiptIn(
+    JSON.stringify({
+      verdicts: { 0: { path: "a.ts", verdict: "fixed" } },
+      items: [{ path: "b.ts", verdict: "wontfix" }],
+    }),
+  );
   assert.ok(cut);
   assert.equal(cut.receipt.wont, 1);
   assert.equal(cut.receipt.fixed, 0);
@@ -110,21 +131,32 @@ test("why / note 里带代码围栏也能折：围栏收尾取最后一个", () 
 });
 
 test("正文里落单的 { / [ 不影响尾扫", () => {
-  const cut = receiptIn(`把 \`{\` 补上，看 [1 这里的说明\n${JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }] })}`);
+  const cut = receiptIn(
+    `把 \`{\` 补上，看 [1 这里的说明\n${JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed" }] })}`,
+  );
   assert.ok(cut);
   assert.equal(cut.receipt.fixed, 1);
   assert.ok(cut.prose.includes("补上"));
 });
 
 test("verdicts 写成对象映射也认；只有 path 没有 verdict 的条目不收", () => {
-  const cut = receiptIn(JSON.stringify({ verdicts: { 0: { verdict: "fixed", why: "改了" }, 1: { path: "b.ts", why: "没写判定" } } }));
+  const cut = receiptIn(
+    JSON.stringify({ verdicts: { 0: { verdict: "fixed", why: "改了" }, 1: { path: "b.ts", why: "没写判定" } } }),
+  );
   assert.ok(cut);
   assert.equal(cut.receipt.items.length, 1);
   assert.equal(cut.receipt.fixed, 1);
 });
 
 test("items 写法与宽松判定词", () => {
-  const cut = receiptIn(JSON.stringify({ items: [{ path: "a.ts", verdict: "FP" }, { path: "b.ts", verdict: "done" }] }));
+  const cut = receiptIn(
+    JSON.stringify({
+      items: [
+        { path: "a.ts", verdict: "FP" },
+        { path: "b.ts", verdict: "done" },
+      ],
+    }),
+  );
   assert.ok(cut);
   assert.equal(cut.receipt.fp, 1);
   assert.equal(cut.receipt.fixed, 1);
@@ -152,7 +184,9 @@ test("顶层数组（老会话整条就是数组）也认，与桥端 verdictLis
 });
 
 test("正文里有落单的半角引号也不影响尾扫（引号只在 JSON 里算字符串边界）", () => {
-  const cut = receiptIn(`结论是"修了\n${JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed", why: "没动别处" }] })}`);
+  const cut = receiptIn(
+    `结论是"修了\n${JSON.stringify({ verdicts: [{ path: "a.ts", verdict: "fixed", why: "没动别处" }] })}`,
+  );
   assert.ok(cut);
   assert.equal(cut.prose, '结论是"修了');
   assert.equal(cut.receipt.fixed, 1);
@@ -192,7 +226,10 @@ test("字符串里带花括号也不配错：按 JSON 的字符串规则扫", ()
 // 无围栏那条路走的是 bridge/src/review-verdicts.ts 的 topLevelJsonRanges（不是 JSON.parse），
 // 单独喂一份带括号与转义的尾随 JSON，否则「按 JSON 的字符串规则扫」这句只测到了 JSON.parse。
 test("无围栏尾随 JSON：尾扫不把字符串里的 } 当结尾", () => {
-  const tricky = { verdicts: [{ path: "a.ts", verdict: "fixed", why: '含 "引号" 与 } 的说明' }], note: "结尾带 { 的说明" };
+  const tricky = {
+    verdicts: [{ path: "a.ts", verdict: "fixed", why: '含 "引号" 与 } 的说明' }],
+    note: "结尾带 { 的说明",
+  };
   const cut = receiptIn(`说明。\n${JSON.stringify(tricky)}`);
   assert.ok(cut);
   assert.equal(cut.prose, "说明。");
@@ -211,7 +248,7 @@ test("无围栏：正文先贴形似回执的示例、真正的回执在后，�
 
 test("流式：前面贴 [1,2] 示例时别把回执之前的正文一起藏", () => {
   const src = '小结。\n先看 [1,2] 这个坐标\n{"verdicts":[{"path":"a.ts","verdict":"fixed"';
-  assert.equal(streamingProse(src), '小结。\n先看 [1,2] 这个坐标');
+  assert.equal(streamingProse(src), "小结。\n先看 [1,2] 这个坐标");
 });
 
 test("围栏漏了收尾 ```：开口那行不留在正文里渲染成空代码块", () => {

@@ -24,7 +24,18 @@ import { fetchPullRequestRef } from "../src/gitpr.ts";
 
 const HOST = "127.0.0.2"; // 不在 NO_PROXY 白名单里：127.0.0.1/localhost 会被 curl 跳过代理
 const saved = { ...process.env };
-const proxyKeys = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "BILLION_CONTEXT_PROXY", "NO_PROXY", "no_proxy", "PI_AGENT_DIR"];
+const proxyKeys = [
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+  "BILLION_CONTEXT_PROXY",
+  "NO_PROXY",
+  "no_proxy",
+  "PI_AGENT_DIR",
+];
 for (const key of proxyKeys) delete process.env[key];
 
 const readBody = (req) =>
@@ -84,8 +95,12 @@ execFileSync("git", ["init", "-q", "--bare", bare], { windowsHide: true });
 execFileSync("git", ["clone", "-q", bare, seed], { windowsHide: true });
 fs.writeFileSync(path.join(seed, "a.txt"), "a\n");
 execFileSync("git", ["-C", seed, "add", "-A"], { windowsHide: true });
-execFileSync("git", ["-C", seed, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "init"], { windowsHide: true });
-execFileSync("git", ["-C", seed, "push", "-q", bare, "HEAD:refs/pull/636/head", "HEAD:refs/heads/main"], { windowsHide: true });
+execFileSync("git", ["-C", seed, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "init"], {
+  windowsHide: true,
+});
+execFileSync("git", ["-C", seed, "push", "-q", bare, "HEAD:refs/pull/636/head", "HEAD:refs/heads/main"], {
+  windowsHide: true,
+});
 const headSha = execFileSync("git", ["-C", seed, "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim();
 
 // ---------------------------------------------------------------- 两个 origin
@@ -153,10 +168,13 @@ const proxy = http.createServer(async (req, res) => {
   const url = new URL(req.url);
   const headers = { ...req.headers };
   for (const key of ["proxy-connection", "connection", "host"]) delete headers[key];
-  const fwd = http.request({ host: HOST, port: goodPort, path: `${url.pathname}${url.search}`, method: req.method, headers }, (up) => {
-    res.writeHead(up.statusCode ?? 502, up.headers);
-    up.pipe(res);
-  });
+  const fwd = http.request(
+    { host: HOST, port: goodPort, path: `${url.pathname}${url.search}`, method: req.method, headers },
+    (up) => {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
   fwd.on("error", () => {
     if (!res.headersSent) res.writeHead(502);
     res.end();
@@ -171,7 +189,9 @@ const proxyPort = await listen(proxy);
 // ---------------------------------------------------------------- 被测仓库
 const repo = path.join(workRoot, "repo");
 execFileSync("git", ["init", "-q", repo], { windowsHide: true });
-execFileSync("git", ["-C", repo, "remote", "add", "origin", `http://${HOST}:${badPort}/o/r.git`], { windowsHide: true });
+execFileSync("git", ["-C", repo, "remote", "add", "origin", `http://${HOST}:${badPort}/o/r.git`], {
+  windowsHide: true,
+});
 
 const agentDir = (httpProxy) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-agent-"));
@@ -196,7 +216,10 @@ try {
     const logs = [];
     const ref = await fetchPullRequestRef(repo, 636, (line) => logs.push(line));
     assert.equal(ref, "refs/pi-web/pr-636");
-    const got = execFileSync("git", ["-C", repo, "rev-parse", "refs/pi-web/pr-636"], { encoding: "utf8", windowsHide: true }).trim();
+    const got = execFileSync("git", ["-C", repo, "rev-parse", "refs/pi-web/pr-636"], {
+      encoding: "utf8",
+      windowsHide: true,
+    }).trim();
     assert.equal(got, headSha, "取回来的必须是被评的那条提交");
     assert.ok(stats.badPosts > 0, "直连那一路确实打到坏 origin 上了");
     assert.ok(stats.proxied > 0, "代理那一路确实被用上了");
@@ -220,7 +243,9 @@ try {
     // 压根不发 POST —— 这里要的是「第一次取、必须传包」那个现场。
     const fresh = path.join(workRoot, "repo2");
     execFileSync("git", ["init", "-q", fresh], { windowsHide: true });
-    execFileSync("git", ["-C", fresh, "remote", "add", "origin", `http://${HOST}:${badPort}/o/r.git`], { windowsHide: true });
+    execFileSync("git", ["-C", fresh, "remote", "add", "origin", `http://${HOST}:${badPort}/o/r.git`], {
+      windowsHide: true,
+    });
     const before = stats.badPosts;
     await assert.rejects(
       // 候选与现探都钉成空：不然会去探本机系统代理与在听端口，结果就跟着机器跑了。
@@ -239,7 +264,9 @@ try {
     process.env.PI_AGENT_DIR = agentDir("");
     const fresh = path.join(workRoot, "repo3");
     execFileSync("git", ["init", "-q", fresh], { windowsHide: true });
-    execFileSync("git", ["-C", fresh, "remote", "add", "origin", `http://${HOST}:${badPort}/o/r.git`], { windowsHide: true });
+    execFileSync("git", ["-C", fresh, "remote", "add", "origin", `http://${HOST}:${badPort}/o/r.git`], {
+      windowsHide: true,
+    });
     const logs = [];
     // 现探用真的 netstat + 真的 CONNECT 探测：只把结果限定成这台测试代理
     const ref = await fetchPullRequestRef(fresh, 636, (line) => logs.push(line), {
@@ -248,7 +275,8 @@ try {
     });
     assert.equal(ref, "refs/pi-web/pr-636");
     assert.ok(
-      logs.some((l) => l.startsWith("本机探到 1 个代理")) && logs.includes(`代理 http://${HOST}:${proxyPort}（最多 90s）`),
+      logs.some((l) => l.startsWith("本机探到 1 个代理")) &&
+        logs.includes(`代理 http://${HOST}:${proxyPort}（最多 90s）`),
       `日志里应当能看到现探那一步：\n${logs.join("\n")}`,
     );
   });

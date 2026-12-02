@@ -19,7 +19,7 @@ export interface PiUpdateHost {
   readonly currentId: string | null;
   readonly extMgr: ExtManager;
   readonly me: Me;
-  opFor: (key: string) => { key: string; op: string; state: "queued" | "running"; } | undefined;
+  opFor: (key: string) => { key: string; op: string; state: "queued" | "running" } | undefined;
   overlay: (node: HTMLElement, kind?: SurfaceKind, opts?: SurfaceOpts) => void;
   paintSettings: () => void;
   piCli: (req: Record<string, unknown>, key: string) => void;
@@ -36,7 +36,8 @@ export class PiUpdatePanel {
   }
 
   /** #49 pi 本体：the version check's answer, the last self-update's outcome, and whether a check is in flight. */
-  private piUpd: { latest: string | null; source?: string; checkedAt: number; update: boolean; error?: string } | null = null;
+  private piUpd: { latest: string | null; source?: string; checkedAt: number; update: boolean; error?: string } | null =
+    null;
 
   private piChecking = false;
 
@@ -71,7 +72,11 @@ export class PiUpdatePanel {
     row.append(recheck);
     const busy = Boolean(this.host.me.public) || Boolean(this.host.opFor("pi")) || this.piUpdRun === "running";
     if (upd?.update || (upd && upd.error)) {
-      const go = el("button", "btn primary", this.piUpdRun === "running" ? tr("更新中…") : tr("更新 pi")) as HTMLButtonElement;
+      const go = el(
+        "button",
+        "btn primary",
+        this.piUpdRun === "running" ? tr("更新中…") : tr("更新 pi"),
+      ) as HTMLButtonElement;
       go.disabled = busy;
       go.onclick = () => this.confirm(false);
       row.append(go);
@@ -80,7 +85,13 @@ export class PiUpdatePanel {
     }
     box.append(row);
     if (this.piUpdRun === "ok") {
-      box.append(el("div", "login-result", tr("已更新到 {p1}。已开着的会话仍是旧版本，新开的会话自动用新版。", { p1: this.host.me.pi })));
+      box.append(
+        el(
+          "div",
+          "login-result",
+          tr("已更新到 {p1}。已开着的会话仍是旧版本，新开的会话自动用新版。", { p1: this.host.me.pi }),
+        ),
+      );
       const tools = el("div", "settings-foot");
       if (this.host.session?.owned) {
         const again = el("button", "btn", tr("重启当前会话")) as HTMLButtonElement;
@@ -136,7 +147,9 @@ export class PiUpdatePanel {
     const p = el(
       "p",
       "",
-      tr("要联网，可能几分钟；会替换全局安装的 pi{p1}。期间不要关页面；失败没有自动回滚，重装可再点一次。", { p1: latest }),
+      tr("要联网，可能几分钟；会替换全局安装的 pi{p1}。期间不要关页面；失败没有自动回滚，重装可再点一次。", {
+        p1: latest,
+      }),
     );
     p.style.color = "var(--faint)";
     p.style.fontSize = "13px";

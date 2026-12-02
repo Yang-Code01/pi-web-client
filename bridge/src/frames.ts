@@ -348,7 +348,8 @@ export type ClientFrameType =
 
 export type ReviewMode = "workspace" | "range" | "commit" | "pr";
 export type ReviewSeverity = "critical" | "high" | "medium" | "low";
-export type ReviewCategory = "bug" | "security" | "performance" | "maintainability" | "test" | "style" | "documentation" | "other";
+export type ReviewCategory =
+  "bug" | "security" | "performance" | "maintainability" | "test" | "style" | "documentation" | "other";
 export type ReviewMark = "accept" | "ignore" | "false-positive";
 export type ReviewRunStatus = "running" | "done" | "stopped" | "failed" | "stale";
 
@@ -562,13 +563,18 @@ export function tipForRun(run: ReviewRun, tips: ReviewTips | undefined, tipsAt =
   // 换到别的分支之后它当然指向别处，那不是「有新提交」，重评读的也是另一份代码。
   // 这条判据必须在**每条记录**上做：tips 按 ref 共享，同一个 `HEAD` 底下可能躺着好几条
   // 别的分支留下来的记录，拿「最新那条当时在哪条分支」去代表它们，就会把那些记录误标。
-  if (isHeadTarget(run) && String(run.headRef ?? "").trim() && tipsBranch && String(run.headRef).trim() !== tipsBranch) return "";
+  if (isHeadTarget(run) && String(run.headRef ?? "").trim() && tipsBranch && String(run.headRef).trim() !== tipsBranch)
+    return "";
   return String((tips ?? {})[target.ref] ?? "").trim();
 }
 
 /** `to` 是不是那个会随风漂的 `HEAD`（`HEAD` / `head` 都算，盘上是 ocr 回显的原文）。 */
 function isHeadTarget(run: ReviewRun): boolean {
-  return String(run.to ?? "").trim().toUpperCase() === "HEAD";
+  return (
+    String(run.to ?? "")
+      .trim()
+      .toUpperCase() === "HEAD"
+  );
 }
 
 /**
@@ -773,7 +779,10 @@ export function copilotFrame(sessionId: string, view: Omit<CopilotFrame, "type" 
   return { ...view, type: "copilot", sessionId };
 }
 
-export function ctxlogFrame(sessionId: string, p: { full: boolean; total: number; lines: readonly unknown[] }): CtxlogFrame {
+export function ctxlogFrame(
+  sessionId: string,
+  p: { full: boolean; total: number; lines: readonly unknown[] },
+): CtxlogFrame {
   return { type: "ctxlog", sessionId, ...p };
 }
 

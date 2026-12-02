@@ -157,7 +157,14 @@ export function highlightCode(text: string, nameOrLabel: string): string | null 
 }
 
 /** hljs escapes exactly these five in its output; nothing else can appear inside its text nodes. */
-const ENT: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#x27;": "'", "&#39;": "'" };
+const ENT: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#x27;": "'",
+  "&#39;": "'",
+};
 function unescapeHtml(s: string): string {
   return s.replace(/&(?:amp|lt|gt|quot|#x27|#39);/g, (m) => ENT[m] ?? m);
 }

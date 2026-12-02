@@ -103,9 +103,16 @@ await page.waitForTimeout(1200);
 
 const tunButton = () => page.locator(".queue button", { hasText: "公网隧道" }).first();
 const label = () => tunButton().textContent();
-const toast = () => page.locator(".fail-toast").first().textContent().catch(() => "");
+const toast = () =>
+  page
+    .locator(".fail-toast")
+    .first()
+    .textContent()
+    .catch(() => "");
 
-await tunButton().waitFor({ timeout: 10000 }).catch(() => {});
+await tunButton()
+  .waitFor({ timeout: 10000 })
+  .catch(() => {});
 check("队列面板里有隧道按钮", (await tunButton().count()) > 0, await label().catch(() => "none"));
 
 // A. 失败要说话。
@@ -115,7 +122,11 @@ await page.route("**/api/tunnel", (route) =>
 await tunButton().click();
 await page.waitForTimeout(900);
 const badToast = await toast();
-check("失败 → 弹出带原因的 toast", badToast.includes("隧道操作失败") && badToast.includes("桥那边炸了"), JSON.stringify(badToast));
+check(
+  "失败 → 弹出带原因的 toast",
+  badToast.includes("隧道操作失败") && badToast.includes("桥那边炸了"),
+  JSON.stringify(badToast),
+);
 check("失败 → 标签不变（没关成就不谎报）", (await label()) === "开公网隧道", await label());
 await page.screenshot({ path: path.join(OUT, "tunnel-ui-fail.png") });
 
@@ -128,7 +139,11 @@ await page.route("**/api/tunnel", (route) =>
     body: JSON.stringify({ tunnel: { status: "up", url: URL_UP, error: null, updatedAt: Date.now() } }),
   }),
 );
-await page.locator(".fail-toast").first().waitFor({ state: "detached", timeout: 12000 }).catch(() => {});
+await page
+  .locator(".fail-toast")
+  .first()
+  .waitFor({ state: "detached", timeout: 12000 })
+  .catch(() => {});
 await tunButton().click();
 await page.waitForTimeout(900);
 check("成功 → 标签翻成「关掉公网隧道」", (await label()) === "关掉公网隧道", await label());
@@ -142,7 +157,11 @@ await page.route("**/api/tunnel", (route) => route.abort("connectionreset"));
 await tunButton().click();
 await page.waitForTimeout(900);
 const deadToast = await toast();
-check("回包丢了 → 也会说出来", deadToast.includes("隧道操作失败") || deadToast.includes("没收到回包"), JSON.stringify(deadToast));
+check(
+  "回包丢了 → 也会说出来",
+  deadToast.includes("隧道操作失败") || deadToast.includes("没收到回包"),
+  JSON.stringify(deadToast),
+);
 
 await browser.close();
 done();

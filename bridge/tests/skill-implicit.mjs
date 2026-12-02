@@ -25,7 +25,12 @@ const SKILL = {
   link: false,
   removable: true,
 };
-const OTHER = { ...SKILL, name: "grilling", path: path.join(ROOT, "grilling"), description: "把计划拷问到站不住的地方。" };
+const OTHER = {
+  ...SKILL,
+  name: "grilling",
+  path: path.join(ROOT, "grilling"),
+  description: "把计划拷问到站不住的地方。",
+};
 const SKILLS = [SKILL, OTHER];
 const SKILL_MD = path.join(SKILL.path, "SKILL.md");
 
@@ -59,7 +64,10 @@ const user = { id: "u1", kind: "user", text: "画一张等距图，讲讲 bridge
 const said = { id: "a1", kind: "assistant", text: "先按等距图的规矩来。", thinking: "" };
 const read = (id, p) => ({ id, kind: "tool", toolCallId: id, name: "read", args: { path: p }, status: "ok" });
 
-const items = withSkillItems([user, said, read("t1", SKILL_MD), read("t2", "F:\\pi-web-client\\bridge\\src\\runtime.ts"), read("t3", SKILL_MD)], SKILLS);
+const items = withSkillItems(
+  [user, said, read("t1", SKILL_MD), read("t2", "F:\\pi-web-client\\bridge\\src\\runtime.ts"), read("t3", SKILL_MD)],
+  SKILLS,
+);
 const cards = items.filter((it) => it.kind === "skill");
 assert.equal(cards.length, 1);
 ok("同一个 SKILL.md 读两遍，一轮只画一张卡");
@@ -74,21 +82,46 @@ assert.equal(items.indexOf(card), 2);
 ok("卡落在那个 read 之前（ops 模块在客户端收到第一张工具卡时才建，所以卡在模块上面）");
 
 // 一轮一个：新的 user 之后同名技能可以再画一次
-const two = withSkillItems([user, said, read("t1", SKILL_MD), { id: "u2", kind: "user", text: "再来一张。", images: [] }, read("t4", SKILL_MD)], SKILLS);
-assert.deepEqual(two.filter((it) => it.kind === "skill").map((it) => it.why), ["先按等距图的规矩来。", "再来一张。"]);
+const two = withSkillItems(
+  [user, said, read("t1", SKILL_MD), { id: "u2", kind: "user", text: "再来一张。", images: [] }, read("t4", SKILL_MD)],
+  SKILLS,
+);
+assert.deepEqual(
+  two.filter((it) => it.kind === "skill").map((it) => it.why),
+  ["先按等距图的规矩来。", "再来一张。"],
+);
 ok("下一轮说了新话：新的一张卡，理由换成这一轮的话（旧那句不能被拿来当新线索）");
 
 // ---------------------------------------------------------------- 回放：真会话文件的样子
 const entries = [
-  { type: "message", id: "e1", timestamp: "2026-11-08T04:00:00.000Z", parentId: null, message: { role: "user", content: [{ type: "text", text: "画一张等距图。" }] } },
+  {
+    type: "message",
+    id: "e1",
+    timestamp: "2026-11-08T04:00:00.000Z",
+    parentId: null,
+    message: { role: "user", content: [{ type: "text", text: "画一张等距图。" }] },
+  },
   {
     type: "message",
     id: "e2",
     timestamp: "2026-11-08T04:00:01.000Z",
     parentId: "e1",
-    message: { role: "assistant", model: "m", content: [{ type: "text", text: "" }, { type: "toolCall", id: "c1", name: "read", arguments: { path: SKILL_MD } }] },
+    message: {
+      role: "assistant",
+      model: "m",
+      content: [
+        { type: "text", text: "" },
+        { type: "toolCall", id: "c1", name: "read", arguments: { path: SKILL_MD } },
+      ],
+    },
   },
-  { type: "message", id: "e3", timestamp: "2026-11-08T04:00:02.000Z", parentId: "e2", message: { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "# anatomy" }] } },
+  {
+    type: "message",
+    id: "e3",
+    timestamp: "2026-11-08T04:00:02.000Z",
+    parentId: "e2",
+    message: { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "# anatomy" }] },
+  },
 ];
 const replay = withSkillItems(entriesToItems(entries), SKILLS);
 const replayCard = replay.find((it) => it.kind === "skill");
@@ -97,7 +130,10 @@ assert.equal(replayCard?.whyFrom, "user");
 assert.equal(replayCard?.id, "e2:c1:skill");
 ok("老会话回放：模型一句没说，理由退回本轮用户消息（whyFrom=user）");
 
-assert.equal(withSkillItems(entriesToItems(entries), []).some((it) => it.kind === "skill"), false);
+assert.equal(
+  withSkillItems(entriesToItems(entries), []).some((it) => it.kind === "skill"),
+  false,
+);
 ok("没有技能清单（或 cwd 为空）时什么都不插，绝不瞎标");
 
 // ---------------------------------------------------------------- 实时：调用点自己算卡
@@ -112,9 +148,27 @@ ok("实时：本轮已有同名卡就返回 undefined（不重复画）");
 // 多步轮次：先说话，再来一条只有工具调用、正文为空的 assistant 消息 —— 理由仍取它说的那句，
 // 而且回放给的就是实时那张卡（刷新不换词）。
 const entries2 = [
-  { type: "message", id: "u1", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "user", content: [{ type: "text", text: "把这批页面按 anatomy 的规矩画一下。" }] } },
-  { type: "message", id: "a1", timestamp: "2026-01-01T00:00:01.000Z", message: { role: "assistant", content: [{ type: "text", text: "先看一眼 anatomy 的规矩。" }] } },
-  { type: "message", id: "a2", timestamp: "2026-01-01T00:00:02.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "t9", name: "read", arguments: { path: SKILL_MD } }] } },
+  {
+    type: "message",
+    id: "u1",
+    timestamp: "2026-01-01T00:00:00.000Z",
+    message: { role: "user", content: [{ type: "text", text: "把这批页面按 anatomy 的规矩画一下。" }] },
+  },
+  {
+    type: "message",
+    id: "a1",
+    timestamp: "2026-01-01T00:00:01.000Z",
+    message: { role: "assistant", content: [{ type: "text", text: "先看一眼 anatomy 的规矩。" }] },
+  },
+  {
+    type: "message",
+    id: "a2",
+    timestamp: "2026-01-01T00:00:02.000Z",
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "t9", name: "read", arguments: { path: SKILL_MD } }],
+    },
+  },
 ];
 const stepsCard = withSkillItems(entriesToItems(entries2), SKILLS).find((it) => it.kind === "skill");
 assert.equal(stepsCard?.whyFrom, "model");

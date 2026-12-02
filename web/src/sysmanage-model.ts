@@ -18,8 +18,7 @@ export const DNS_PRESETS: DnsPreset[] = [
   { id: "cloudflare", label: "Cloudflare", servers: ["1.1.1.1"] },
 ];
 
-const IPV4 =
-  /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
 export function isIpv4(text: string): boolean {
   return IPV4.test(text.trim());
@@ -90,7 +89,10 @@ export interface PortFilter {
 export function visiblePorts(ports: SysPort[], opts: PortFilter): SysPort[] {
   return ports.filter((p) => {
     if (opts.filter === "bridge") {
-      return (opts.bridgePid !== null && p.pid === opts.bridgePid) || (opts.bridgePort !== null && p.port === opts.bridgePort);
+      return (
+        (opts.bridgePid !== null && p.pid === opts.bridgePid) ||
+        (opts.bridgePort !== null && p.port === opts.bridgePort)
+      );
     }
     if (!opts.showLoopback && p.scope === "loopback") return false;
     if (opts.filter === "external") return p.scope !== "loopback";
@@ -110,11 +112,7 @@ export function filterServices(services: SysService[], opts: ServiceFilter): Sys
     if (!opts.showMicrosoft && s.microsoft) return false;
     if (!opts.showStopped && s.state !== "Running") return false;
     if (!q) return true;
-    return (
-      s.name.toLowerCase().includes(q) ||
-      s.display.toLowerCase().includes(q) ||
-      String(s.pid ?? "").includes(q)
-    );
+    return s.name.toLowerCase().includes(q) || s.display.toLowerCase().includes(q) || String(s.pid ?? "").includes(q);
   });
 }
 

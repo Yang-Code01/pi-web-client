@@ -183,7 +183,9 @@ export class ChangelogPage {
               text: tr("打开 docs/DECISIONS.md，搜 D{p1} 看这条决定的全文。", { p1: String(n) }),
               level: "info",
             });
-            window.dispatchEvent(new CustomEvent("pi-preview", { detail: { path: resolveFromRoot(root, "docs/DECISIONS.md") } }));
+            window.dispatchEvent(
+              new CustomEvent("pi-preview", { detail: { path: resolveFromRoot(root, "docs/DECISIONS.md") } }),
+            );
           },
         });
         page.append(this.whatsnewPrefs(out));

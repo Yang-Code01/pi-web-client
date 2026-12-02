@@ -45,7 +45,11 @@ const api = (base, cookie) => ({
     return { ok: res.ok, data: await res.json().catch(() => ({})) };
   },
   raw: async (p, buf) => {
-    const res = await fetch(base + p, { method: "POST", headers: { cookie, "content-type": "application/octet-stream" }, body: buf });
+    const res = await fetch(base + p, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/octet-stream" },
+      body: buf,
+    });
     return { ok: res.ok, data: await res.json().catch(() => ({})) };
   },
 });
@@ -104,7 +108,10 @@ await a.post("/api/peer/friend", { peer: bId, action: "quick", on: true });
 await b.post("/api/peer/friend", { peer: aId, action: "quick", on: true });
 await a.post("/api/peer/thread", { peer: bId, draft: "" });
 // 一张远大于窗口的图：适应后缩小显示，最能看出偏没偏。
-const up = await a.raw(`/api/peer/upload?peer=${bId}&name=${encodeURIComponent("超大图.png")}`, png(3000, 2000, [40, 160, 90]));
+const up = await a.raw(
+  `/api/peer/upload?peer=${bId}&name=${encodeURIComponent("超大图.png")}`,
+  png(3000, 2000, [40, 160, 90]),
+);
 check("A 发一张 3000×2000 的图", up.ok, JSON.stringify(up.data));
 
 const { chromium } = await loadPlaywright();
@@ -198,7 +205,11 @@ try {
   await sleep(300);
   const end = await page.evaluate(() => {
     const i = document.querySelector('#list input[data-keep="search"]');
-    return { value: i?.value, rows: document.querySelectorAll("#list .row").length, focused: document.activeElement === i };
+    return {
+      value: i?.value,
+      rows: document.querySelectorAll("#list .row").length,
+      focused: document.activeElement === i,
+    };
   });
   check("上屏后值是中文、列表按中文过滤", end.value === "测试" && end.rows >= 1 && end.focused, JSON.stringify(end));
 
@@ -211,7 +222,14 @@ try {
   await page.evaluate(() => {
     window.__rowClick = "none";
     // 捕获阶段记：行自己的点击处理会同步重画列表，冒泡到 document 时目标已经摘下来了。
-    document.addEventListener("click", (e) => (window.__rowClick = e.target.closest?.("#list .row") ? "row" : e.target.id || e.target.className || e.target.tagName), { once: true, capture: true });
+    document.addEventListener(
+      "click",
+      (e) =>
+        (window.__rowClick = e.target.closest?.("#list .row")
+          ? "row"
+          : e.target.id || e.target.className || e.target.tagName),
+      { once: true, capture: true },
+    );
   });
   const box2 = await page.locator("#list .row").first().boundingBox();
   await page.mouse.move(box2.x + 40, box2.y + box2.height / 2);
@@ -219,7 +237,11 @@ try {
   await sleep(120);
   await page.mouse.up();
   await sleep(300);
-  check("拼字中点会话行，click 落在行上", (await page.evaluate(() => window.__rowClick)) === "row", await page.evaluate(() => window.__rowClick));
+  check(
+    "拼字中点会话行，click 落在行上",
+    (await page.evaluate(() => window.__rowClick)) === "row",
+    await page.evaluate(() => window.__rowClick),
+  );
 
   // ---- 4. IndexedDB 里有坏记录 / 事务异常也不许把页面拖死
   await page.evaluate(
@@ -229,18 +251,33 @@ try {
         r.onupgradeneeded = () => r.result.createObjectStore("staged");
         r.onsuccess = () => {
           const tx = r.result.transaction("staged", "readwrite");
-          tx.objectStore("staged").put([{ name: "坏.png", blob: "不是 Blob" }, { size: 3 }, null, { name: "好.png", path: "C:/x/好.png", size: 9 }], peer);
+          tx.objectStore("staged").put(
+            [
+              { name: "坏.png", blob: "不是 Blob" },
+              { size: 3 },
+              null,
+              { name: "好.png", path: "C:/x/好.png", size: 9 },
+            ],
+            peer,
+          );
           tx.oncomplete = () => (r.result.close(), res());
         };
       }),
     bId,
   );
   await page.reload();
-  const up2 = await page.waitForSelector("#list .row", { timeout: 15000 }).then(() => true, () => false);
+  const up2 = await page.waitForSelector("#list .row", { timeout: 15000 }).then(
+    () => true,
+    () => false,
+  );
   check("坏记录在库里，页面照样起得来", up2);
   await ((await page.$(`#list [data-id="${bId}"]`)) ?? (await page.$("#list .row"))).click();
   await sleep(500);
-  check("坏记录被丢掉、好的那件还在", (await page.$$(".stage-item")).length === 1, String((await page.$$(".stage-item")).length));
+  check(
+    "坏记录被丢掉、好的那件还在",
+    (await page.$$(".stage-item")).length === 1,
+    String((await page.$$(".stage-item")).length),
+  );
   for (const x of await page.$$(".stage-item .stage-x")) await x.click();
 } catch (err) {
   console.log("FAIL 异常", err);

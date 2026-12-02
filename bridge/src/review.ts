@@ -38,7 +38,15 @@ import type {
 } from "./frames.ts";
 
 // 形状住在 `frames.ts`（桥与页面共用一份），这里给本文件与其它桥模块沿用原来的名字。
-export type { ReviewFinding, ReviewMark, ReviewMode, ReviewRun, ReviewRunStatus, ReviewSkip, ReviewState } from "./frames.ts";
+export type {
+  ReviewFinding,
+  ReviewMark,
+  ReviewMode,
+  ReviewRun,
+  ReviewRunStatus,
+  ReviewSkip,
+  ReviewState,
+} from "./frames.ts";
 export type Severity = ReviewSeverity;
 export type Category = ReviewCategory;
 
@@ -49,7 +57,16 @@ export type RunStatus = ReviewRunStatus;
 export const GROUP_FILES = 8;
 
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
-const CATEGORIES: Category[] = ["bug", "security", "performance", "maintainability", "test", "style", "documentation", "other"];
+const CATEGORIES: Category[] = [
+  "bug",
+  "security",
+  "performance",
+  "maintainability",
+  "test",
+  "style",
+  "documentation",
+  "other",
+];
 
 export class ReviewError extends Error {
   code: string;
@@ -266,7 +283,9 @@ export function buildPrompt(
   return [
     PROTOCOL,
     "",
-    group && group.total > 1 ? `## 分组\n\n这次评审分了 ${group.total} 组，你只负责第 ${group.index} 组：只评下面这些文件，评完就把 JSON 交回来，不要去看别的文件。\n` : "",
+    group && group.total > 1
+      ? `## 分组\n\n这次评审分了 ${group.total} 组，你只负责第 ${group.index} 组：只评下面这些文件，评完就把 JSON 交回来，不要去看别的文件。\n`
+      : "",
     `## 本次范围\n\n${range}`,
     "",
     `取 diff 的命令（把 <文件> 换成清单里的路径）：\`${cmd}\``,
@@ -593,7 +612,8 @@ export function tipTargets(runs: readonly ReviewRun[]): TipTarget[] {
   const picked: { target: TipTarget; at: number }[] = [];
   for (const run of runs ?? []) {
     const target = tipTargetOf(run);
-    if (target) picked.push({ target: { ...target, headRef: str(run.headRef) }, at: Date.parse(run.startedAt ?? "") || 0 });
+    if (target)
+      picked.push({ target: { ...target, headRef: str(run.headRef) }, at: Date.parse(run.startedAt ?? "") || 0 });
   }
   picked.sort((a, b) => b.at - a.at);
   const seen = new Set<string>();
@@ -968,7 +988,9 @@ function reviewJobRunning(job: ReviewJob | null | undefined): boolean {
   if (!job || !reviewJobAlive(job)) return false;
   const beat = readBeatFile(job.runId);
   if (beat) {
-    return beat.pid === Number(job.pid) && beat.startedAt === job.startedAt && Date.now() - beat.at < WORKER_BEAT_STALE_MS;
+    return (
+      beat.pid === Number(job.pid) && beat.startedAt === job.startedAt && Date.now() - beat.at < WORKER_BEAT_STALE_MS
+    );
   }
   const started = Date.parse(job.startedAt);
   const grace = job.pid ? WORKER_PID_GRACE_MS : WORKER_START_GRACE_MS;
@@ -1282,7 +1304,13 @@ function ocrInvocation(): { cmd: string; prefix: string[] } {
   return { cmd: "ocr", prefix: [] };
 }
 
-function runCapture(cmd: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<{ stdout: string; stderr: string; code: number | null }> {
+function runCapture(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, env: piChildEnv(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
@@ -1307,13 +1335,20 @@ function runCapture(cmd: string, args: string[], cwd: string, timeoutMs: number,
     child.stdout?.on("data", (d: string) => (stdout += d));
     child.stderr?.on("data", (d: string) => (stderr = (stderr + d).slice(-4000)));
     child.on("error", (err: NodeJS.ErrnoException) => {
-      finish(() => reject(new ReviewError(err?.code === "ENOENT" ? "ocr_missing" : "failed", err?.message ?? String(err))));
+      finish(() =>
+        reject(new ReviewError(err?.code === "ENOENT" ? "ocr_missing" : "failed", err?.message ?? String(err))),
+      );
     });
     child.on("close", (code) => finish(() => resolve({ stdout, stderr, code })));
   });
 }
 
-async function runOcr(argv: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
+async function runOcr(
+  argv: string[],
+  cwd: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ stdout: string; stderr: string }> {
   const { cmd, prefix } = ocrInvocation();
   const args = prefix.length ? [...prefix, ...quoteForCmd(argv)] : argv;
   const out = await runCapture(cmd, args, cwd, timeoutMs, signal);
@@ -1330,7 +1365,12 @@ function quoteForCmd(args: string[]): string[] {
 }
 
 function firstLine(text: string): string {
-  return (text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  return (
+    (text ?? "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean) ?? ""
+  );
 }
 
 export interface ChildEvent {
@@ -1420,7 +1460,9 @@ export function childWhy(res: Partial<ChildResult>): string {
  * 截断放在「拼进给人看的文案」这一步，子进程交上来的原话本身不丢。
  */
 export function clip(text: string, max = 300): string {
-  const s = String(text ?? "").replace(/\s+/g, " ").trim();
+  const s = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
@@ -1454,7 +1496,8 @@ export function noOutputMessage(why: string, tokens: number): string {
       "这跟评审范围和模型贵不贵都无关 —— 先确认这个来源通不通（网关 / 网络 / 凭据），换个来源也能先跑起来。"
     );
   }
-  if (own) return `重试后仍然没有给出结论（${used}）。子进程原话：${clip(own)}。可以换个模型或来源，或把范围缩小（少选几个文件 / 换一次提交）再跑。`;
+  if (own)
+    return `重试后仍然没有给出结论（${used}）。子进程原话：${clip(own)}。可以换个模型或来源，或把范围缩小（少选几个文件 / 换一次提交）再跑。`;
   return `重试后仍然没有给出结论（${used}）。可以换个模型或来源，或把范围缩小（少选几个文件 / 换一次提交）再跑。`;
 }
 
@@ -1608,7 +1651,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     id: runId,
     mode: o.mode,
     from: o.base ?? "",
-    to: o.mode === "commit" ? o.commit ?? "HEAD" : "HEAD",
+    to: o.mode === "commit" ? (o.commit ?? "HEAD") : "HEAD",
     mergeBase: "",
     pr: o.mode === "pr" ? prNumber : 0,
     prTitle: "",
@@ -1711,7 +1754,10 @@ export function cancelReview(dir: string, session = "", runId = ""): boolean {
 }
 
 /** 上一次**同一个范围**里完成的评审：三态只跟它比。 */
-function prevDoneRun(state: ReviewState, scope: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">): ReviewRun | null {
+function prevDoneRun(
+  state: ReviewState,
+  scope: Pick<ReviewRun, "mode" | "from" | "to" | "mergeBase" | "pr">,
+): ReviewRun | null {
   for (let i = state.runs.length - 1; i >= 0; i -= 1) {
     const run = state.runs[i];
     if (run.status !== "done") continue;
@@ -1724,7 +1770,11 @@ function prevDoneRun(state: ReviewState, scope: Pick<ReviewRun, "mode" | "from" 
  * 没被交代的文件也要列出来：`preview` 说可评、模型既没给意见也没说 skip 的那些，
  * 说明这一轮它没看到 —— 归到 `not_reported`，不许当「评过了没问题」。
  */
-export function unaccounted(preview: Preview | null, reported: PreviewSkip[], findings: readonly Finding[]): PreviewSkip[] {
+export function unaccounted(
+  preview: Preview | null,
+  reported: PreviewSkip[],
+  findings: readonly Finding[],
+): PreviewSkip[] {
   const out: PreviewSkip[] = [...(preview?.skipped ?? [])];
   for (const item of reported) if (!out.some((x) => x.path === item.path)) out.push(item);
   // 有意见的文件当然算交代过了 —— 只看 skipped 会把它们误报成「模型没说」。
@@ -1762,7 +1812,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     // 只给 done 记：`tipTargetOf()` 对失败 / 停止的那几条本来就返回 null。
     // **读盘之前**先算完：这个 await 之后才读→写，中间不留窗口，别把别人刚标的一条盖回去。
     if (patch.status === "done") {
-      Object.assign(patch, await safeHeadStamp(run, { shaOf: (ref) => gitShaOf(root, ref), branch: () => gitBranchOf(root) }));
+      Object.assign(
+        patch,
+        await safeHeadStamp(run, { shaOf: (ref) => gitShaOf(root, ref), branch: () => gitBranchOf(root) }),
+      );
     }
     const state = readReviewState(root, session);
     const onDisk = state.runs.find((r) => r.id === run.id);
@@ -1832,7 +1885,17 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
         } catch {
           /* 已经关了 */
         }
-        resolve({ code, text, stderr, aborted: signal.aborted, touched, tokens: localTokens, lines: outLines, silent, error: childError });
+        resolve({
+          code,
+          text,
+          stderr,
+          aborted: signal.aborted,
+          touched,
+          tokens: localTokens,
+          lines: outLines,
+          silent,
+          error: childError,
+        });
       };
       const guard = setTimeout(() => {
         try {
@@ -1875,7 +1938,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           return;
         }
         // 工具在跑 = 它还活着：一条 grep / find / git 可以几分钟不吐字（D484）。
-        if ((ev?.type === "tool_execution_start" || ev?.type === "tool_execution_end") && typeof ev.toolCallId === "string") {
+        if (
+          (ev?.type === "tool_execution_start" || ev?.type === "tool_execution_end") &&
+          typeof ev.toolCallId === "string"
+        ) {
           if (ev.type === "tool_execution_start") inFlight.add(ev.toolCallId);
           else inFlight.delete(ev.toolCallId);
         }
@@ -1911,9 +1977,14 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       // PR 的代码不在本地：先把 `refs/pull/N/head` 与 base 分支 fetch 下来（不动工作区），
       // 再按普通的「范围」走 —— 分片、规则、三态全复用。
       emit({ phase: "fetch" } as Partial<Progress>);
-      const resolved = await resolvePullRequest(root, Number(opts.pr) || 0, (line) => emit({ currentFile: line } as Partial<Progress>), {
-        env: opts.ghEnv,
-      });
+      const resolved = await resolvePullRequest(
+        root,
+        Number(opts.pr) || 0,
+        (line) => emit({ currentFile: line } as Partial<Progress>),
+        {
+          env: opts.ghEnv,
+        },
+      );
       base = resolved.from;
       target = resolved.to;
       run.pr = resolved.pr;
@@ -1931,7 +2002,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     run.from = preview.from || run.from;
     run.to = preview.to || run.to;
     run.totalFiles = preview.files.length;
-    note(`ocr 分片：可评 ${preview.files.length} 个文件` + (preview.skipped.length ? `，另有 ${preview.skipped.length} 个被排除` : ""));
+    note(
+      `ocr 分片：可评 ${preview.files.length} 个文件` +
+        (preview.skipped.length ? `，另有 ${preview.skipped.length} 个被排除` : ""),
+    );
     emit({ phase: "rules", totalFiles: preview.files.length });
 
     if (!preview.files.length) {
@@ -1941,7 +2015,13 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
 
     // 31 个文件一次塞给一个子进程，实测它把 46 万 token 花在逛仓库上、最后什么都不答 ——
     // 分组跑：每组一个子进程、一份小提示词，各自交 JSON，最后合起来。
-    const rules = (await rulesFor(root, preview.files.map((f) => f.path), signal)).slice(0, 4000);
+    const rules = (
+      await rulesFor(
+        root,
+        preview.files.map((f) => f.path),
+        signal,
+      )
+    ).slice(0, 4000);
     const groups = chunkFiles(preview.files);
     const plan: ReviewGroupPlan[] = groups.map((files, i) => ({
       index: i + 1,
@@ -2004,7 +2084,10 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
         }
         // 其余（没答也没报错，或 429 / ECONNRESET / 超上下文这种只影响一组的错）：照老规矩再问一次，
         // 明确让它「别再调工具」—— 单次限流就靠这一次翻盘（D454 评审意见 1）。
-        note(`第 ${i + 1} 组没给结论（${clip(why, 160)}；已用 ${Math.round(res.tokens / 1000)}k token），重试一次`, i + 1);
+        note(
+          `第 ${i + 1} 组没给结论（${clip(why, 160)}；已用 ${Math.round(res.tokens / 1000)}k token），重试一次`,
+          i + 1,
+        );
         const nudge = `${prompt}\n\n## 立即收尾\n\n不要再调用任何工具。根据你已经看到的内容直接输出上面那个 JSON 对象；宁可少报，也要把 JSON 交回来。`;
         res = await runChild(nudge);
         if (res.aborted) break;
@@ -2047,7 +2130,13 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       emitPlan();
     }
     const state = readReviewState(root, session);
-    const prevRun = prevDoneRun(state, { mode: opts.mode, from: run.from, to: run.to, mergeBase: preview.mergeBase, pr: run.pr });
+    const prevRun = prevDoneRun(state, {
+      mode: opts.mode,
+      from: run.from,
+      to: run.to,
+      mergeBase: preview.mergeBase,
+      pr: run.pr,
+    });
     const merged = mergeFindings(prevRun?.findings ?? [], collected, state.marks);
     const skipped = unaccounted(preview, lastSkipped, collected);
     const total = preview.files.length;
@@ -2207,13 +2296,11 @@ function readProgressFile(job: ReviewJob): Progress | null {
     if (!["preview", "fetch", "rules", "review", "done"].includes(phase)) return null;
     // 盘上的进度是脑广播给页面的输入：逐字段归一化，别把 `tokens:"7"` / 半截 plan 原样发出去。
     const log: ReviewLogLine[] = Array.isArray(raw.log)
-      ? raw.log
-          .filter(isRecord)
-          .map((line) => ({
-            at: num(line.at),
-            text: str(line.text),
-            ...(typeof line.group === "number" ? { group: line.group } : {}),
-          }))
+      ? raw.log.filter(isRecord).map((line) => ({
+          at: num(line.at),
+          text: str(line.text),
+          ...(typeof line.group === "number" ? { group: line.group } : {}),
+        }))
       : [];
     const plan = readPlan(raw.plan);
     const findings = readFindings(raw.findings);
@@ -2387,7 +2474,7 @@ function tickOneReview(runId: string, a: Active): void {
     tokens: last?.tokens || run.tokens,
     reviewedFiles: last?.reviewedFiles || run.reviewedFiles,
     totalFiles: last?.totalFiles || run.totalFiles,
-    error: run.errorCode === "stopped" ? "" : run.error ?? "",
+    error: run.errorCode === "stopped" ? "" : (run.error ?? ""),
     errorCode: run.errorCode ?? "",
   };
   notify.onProgress?.(job, final);
@@ -2461,7 +2548,9 @@ function ghEnvOnly(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
 /** 起一次 detached 执行进程。ghEnv（会话选的 GitHub 令牌）只走环境变量，不落盘。 */
 function spawnReviewWorker(job: ReviewJob, ghEnv?: NodeJS.ProcessEnv): void {
   const entry = reviewWorkerEntry();
-  const args = entry.endsWith(".ts") ? ["--experimental-strip-types", entry, reviewJobFile(job.runId)] : [entry, reviewJobFile(job.runId)];
+  const args = entry.endsWith(".ts")
+    ? ["--experimental-strip-types", entry, reviewJobFile(job.runId)]
+    : [entry, reviewJobFile(job.runId)];
   ensureDir(reviewJobsDir());
   const logFd = fs.openSync(reviewLogFile(job.runId), "a");
   const env: NodeJS.ProcessEnv = { ...piChildEnv(), ...ghEnvOnly(ghEnv) };
@@ -2569,13 +2658,12 @@ export function resumeReviewJobs(): number {
         cancelRequested: fs.existsSync(reviewCancelFile(j.runId)),
         job: j,
       });
-      const progress =
-        readProgressFile(j) ?? {
-          ...freshProgress(j),
-          totalFiles: run.totalFiles,
-          reviewedFiles: run.reviewedFiles,
-          tokens: run.tokens,
-        };
+      const progress = readProgressFile(j) ?? {
+        ...freshProgress(j),
+        totalFiles: run.totalFiles,
+        reviewedFiles: run.reviewedFiles,
+        tokens: run.tokens,
+      };
       progressMap.set(j.runId, progress);
       notify.onProgress?.(j, progress);
       notify.onState?.(j);
@@ -2612,9 +2700,7 @@ export function resumeReviewJobs(): number {
  * 换脑（retire）**不**走这里 —— 那条路正是要让评审继续跑。
  */
 export async function stopAllReviews(waitMs = 3000): Promise<number> {
-  const jobs = [...active.values()]
-    .map((a) => a.job)
-    .filter((job): job is ReviewJob => !!job);
+  const jobs = [...active.values()].map((a) => a.job).filter((job): job is ReviewJob => !!job);
   if (!jobs.length) return 0;
   for (const job of jobs) requestCancel(job);
   const until = Date.now() + waitMs;
@@ -2898,6 +2984,8 @@ export function installOcr(onLine: (line: string) => void): Promise<{ ok: boolea
     child.stdout?.on("data", (d: string) => feed(d));
     child.stderr?.on("data", (d: string) => feed(d));
     child.on("error", (err) => resolve({ ok: false, error: err?.message ?? String(err) }));
-    child.on("close", (code) => resolve(code === 0 ? { ok: true, error: "" } : { ok: false, error: firstLine(tail) || `npm 退出码 ${code}` }));
+    child.on("close", (code) =>
+      resolve(code === 0 ? { ok: true, error: "" } : { ok: false, error: firstLine(tail) || `npm 退出码 ${code}` }),
+    );
   });
 }

@@ -56,7 +56,11 @@ console.warn = (m) => warnings.push(String(m));
 check(sessions.trashList().length === 0, "截断的回收站读成空表（而不是崩溃）");
 const bak = backup();
 check(fs.readFileSync(bak, "utf8") === original, "备份保留原始字节");
-check(warnings.some((m) => m.includes("已备份到")), "日志说清了备份位置", warnings.join(" | "));
+check(
+  warnings.some((m) => m.includes("已备份到")),
+  "日志说清了备份位置",
+  warnings.join(" | "),
+);
 check(!fs.existsSync(trashFile), "留档后原文件已移走，不会被当成空回收站再写一遍");
 
 sessions.purge(["t1"]);

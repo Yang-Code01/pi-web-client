@@ -79,10 +79,30 @@ bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
 bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
 
 /* Jira 那几个 HTTP 口拦成假数据（和 probes/jira-handoff-name.mjs 同一份），不连真站点。 */
-const ISSUE = { key: "CASPH30INC-17967", summary: "探针用的票", type: "Bug", priority: "High", status: "In Progress", assignee: "Probe", updated: "2026-11-17T10:00:00.000+0800" };
+const ISSUE = {
+  key: "CASPH30INC-17967",
+  summary: "探针用的票",
+  type: "Bug",
+  priority: "High",
+  status: "In Progress",
+  assignee: "Probe",
+  updated: "2026-11-17T10:00:00.000+0800",
+};
 const JIRA_ROUTES = {
-  "/api/jira/config": () => ({ configured: true, siteUrl: "https://acme.atlassian.net", email: "me@acme.dev", keyMask: "…9f2c", readonly: false }),
-  "/api/jira/me": () => ({ accountId: "acc-probe", displayName: "Probe", email: "me@acme.dev", timezone: "Asia/Shanghai", avatarUrl: "" }),
+  "/api/jira/config": () => ({
+    configured: true,
+    siteUrl: "https://acme.atlassian.net",
+    email: "me@acme.dev",
+    keyMask: "…9f2c",
+    readonly: false,
+  }),
+  "/api/jira/me": () => ({
+    accountId: "acc-probe",
+    displayName: "Probe",
+    email: "me@acme.dev",
+    timezone: "Asia/Shanghai",
+    avatarUrl: "",
+  }),
   "/api/jira/issues": () => ({ issues: [ISSUE] }),
   "/api/jira/projects": () => ({ projects: [{ key: "CASPH30INC", name: "CASPH30" }] }),
   "/api/jira/attachments/root": () => ({ root: null }),
@@ -101,7 +121,10 @@ const audit = (page, rootSel) =>
       const parse = (s) => {
         const m = String(s).match(/rgba?\(([^)]+)\)/);
         if (!m) return null;
-        const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+        const p = m[1]
+          .split(/[\s,/]+/)
+          .filter(Boolean)
+          .map(Number);
         return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
       };
       const over = (src, dst) => {
@@ -120,7 +143,12 @@ const audit = (page, rootSel) =>
         const l2 = rel(b);
         return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
       };
-      const hex = (c) => "#" + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+      const hex = (c) =>
+        "#" +
+        c
+          .slice(0, 3)
+          .map((v) => Math.round(v).toString(16).padStart(2, "0"))
+          .join("");
       const root = document.querySelector(rootSel);
       if (!root) return { missing: true, items: [] };
       const dark = document.documentElement.dataset.theme !== "mac-light";
@@ -146,7 +174,10 @@ const audit = (page, rootSel) =>
         const ink = over([fg[0], fg[1], fg[2], fg[3] * op], bg);
         items.push({
           text: (el.textContent ?? "").trim().slice(0, 20),
-          cls: el.className && typeof el.className === "string" ? "." + el.className.split(" ")[0] : el.tagName.toLowerCase(),
+          cls:
+            el.className && typeof el.className === "string"
+              ? "." + el.className.split(" ")[0]
+              : el.tagName.toLowerCase(),
           color: hex(ink),
           bg: hex(bg),
           opacity: Number(op.toFixed(2)),
@@ -191,7 +222,12 @@ const contrastOf = (a, b) => {
     };
     return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
   };
-  const pick = (c) => (String(c).match(/rgba?\(([^)]+)\)/)?.[1] ?? "").split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number);
+  const pick = (c) =>
+    (String(c).match(/rgba?\(([^)]+)\)/)?.[1] ?? "")
+      .split(/[\s,/]+/)
+      .filter(Boolean)
+      .slice(0, 3)
+      .map(Number);
   const l1 = lum(pick(a));
   const l2 = lum(pick(b));
   return Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
@@ -207,13 +243,17 @@ const CASES = [
 
 let browser;
 try {
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 25000, "healthz");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    25000,
+    "healthz",
+  );
 
   const login = await fetch(`${BASE}/api/login`, {
     method: "POST",
@@ -257,11 +297,19 @@ try {
       const p = new URL(route.request().url()).pathname;
       const stub = JIRA_ROUTES[p];
       if (stub) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stub(route.request().url())) });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(stub(route.request().url())),
+        });
         return;
       }
       const download = p.endsWith("/download") || p.endsWith("/downloaded");
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(download ? { dir: "", items: [] } : {}) });
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(download ? { dir: "", items: [] } : {}),
+      });
     });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-act="jira"]', { timeout: 20000 });
@@ -287,7 +335,12 @@ try {
       `${menu.hoverBg} vs --accent ${accentRgb}`,
     );
     check(`${label}：交接菜单 hover 后有两行字可量`, menu.items.length >= 2, describe(menu.items));
-    for (const it of menu.items) check(`${label}：交接菜单 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`);
+    for (const it of menu.items)
+      check(
+        `${label}：交接菜单 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`,
+        it.ratio >= FLOOR,
+        `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`,
+      );
     /* 截图裁到浮层本身：给人看「hover 之后这一行长什么样」。 */
     const shotOf = async (sel, name) => {
       const clip = await page.locator(sel).evaluate((el) => {
@@ -307,7 +360,9 @@ try {
     await push(`需要你回答 · 修改bug ${batch}`, "这次要连服务一起重启吗？（新接口 /api/…）");
     await push(`需要你回答 · 自动评审修改 ${batch}`, "「处于自动 Review 开启状态」按哪个窗口…");
     await page.waitForSelector(".remind-bell:not([hidden])", { timeout: 10000 });
-    await page.waitForFunction(() => Number(document.querySelector(".remind-bell")?.dataset.count ?? 0) >= 2, null, { timeout: 8000 });
+    await page.waitForFunction(() => Number(document.querySelector(".remind-bell")?.dataset.count ?? 0) >= 2, null, {
+      timeout: 8000,
+    });
     await page.click(".remind-bell");
     await page.waitForSelector(".remind-pop .remind-row:not(.settled)", { timeout: 5000 });
     const live = page.locator(".remind-pop .remind-row:not(.settled)").first();
@@ -321,7 +376,12 @@ try {
     );
     check(`${label}：提醒行 hover 后有三处字可量`, liveAudit.items.length >= 3, describe(liveAudit.items));
     const liveWorst = worst(liveAudit.items);
-    for (const it of liveAudit.items) check(`${label}：提醒行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`);
+    for (const it of liveAudit.items)
+      check(
+        `${label}：提醒行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`,
+        it.ratio >= FLOOR,
+        `${it.ratio}（字 ${it.color} / 底 ${it.bg}）`,
+      );
     if (liveWorst) console.log(`       最差的一条：${liveWorst.cls} ${liveWorst.ratio}:1`);
     else console.log(`       没有量到任何一行字（${describe(liveAudit.items)}）`);
     await shotOf(".remind-pop", "remind");
@@ -341,7 +401,12 @@ try {
       `${settledAudit.hoverBg} vs --accent ${accentRgb}`,
     );
     check(`${label}：已读行 hover 后至少两处字可量`, settledAudit.items.length >= 2, describe(settledAudit.items));
-    for (const it of settledAudit.items) check(`${label}：已读行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`, it.ratio >= FLOOR, `${it.ratio}（字 ${it.color} / 底 ${it.bg} / 不透明度 ${it.opacity}）`);
+    for (const it of settledAudit.items)
+      check(
+        `${label}：已读行 ${it.cls}「${it.text}」对比度 ≥ ${FLOOR}`,
+        it.ratio >= FLOOR,
+        `${it.ratio}（字 ${it.color} / 底 ${it.bg} / 不透明度 ${it.opacity}）`,
+      );
     await shotOf(".remind-pop", "remind-settled");
 
     /* ---- 4. 笔记 / 出错记录里的「交给 agent」（`.note-handoff`，notesheet.ts 的 handoffMenu）----

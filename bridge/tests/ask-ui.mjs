@@ -31,7 +31,15 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(STATE, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 
-const env = { ...process.env, PI_WEB_STATE: STATE, PI_WEB_WHATS_NEW: "0", PI_WEB_PORT: String(PORT), PI_WEB_HOST: "127.0.0.1", PI_WEB_TUNNEL: "0", PI_WEB_ROOT: path.join(ROOT, "web", "dist") };
+const env = {
+  ...process.env,
+  PI_WEB_STATE: STATE,
+  PI_WEB_WHATS_NEW: "0",
+  PI_WEB_PORT: String(PORT),
+  PI_WEB_HOST: "127.0.0.1",
+  PI_WEB_TUNNEL: "0",
+  PI_WEB_ROOT: path.join(ROOT, "web", "dist"),
+};
 execFileSync(process.execPath, [DIST, "--passphrase", PASS], { env, stdio: "ignore" });
 const bridge = spawn(process.execPath, [DIST], { env, stdio: ["ignore", "pipe", "pipe"] });
 let bridgeLog = "";
@@ -77,7 +85,10 @@ check("session created", Boolean(sessionId), String(sessionId));
 log("session", sessionId);
 
 const toolResult = (name, from = 0) => {
-  const items = seen.slice(from).filter((m) => m.type === "item.replace" && m.item?.kind === "tool" && String(m.item.name).startsWith(name)).map((m) => m.item);
+  const items = seen
+    .slice(from)
+    .filter((m) => m.type === "item.replace" && m.item?.kind === "tool" && String(m.item.name).startsWith(name))
+    .map((m) => m.item);
   return items.at(-1)?.result ?? "";
 };
 
@@ -109,11 +120,13 @@ const shot = async (name) => {
 try {
   // -- turn 1: single question, answered from the inline panel ------------
   const start1 = seen.length;
-  ws.send(JSON.stringify({
-    type: "prompt",
-    sessionId,
-    text: "只调用 ask_user_question 工具一次，问我「选左边还是右边？」，选项只要「左边」和「右边」。不要做任何别的事。",
-  }));
+  ws.send(
+    JSON.stringify({
+      type: "prompt",
+      sessionId,
+      text: "只调用 ask_user_question 工具一次，问我「选左边还是右边？」，选项只要「左边」和「右边」。不要做任何别的事。",
+    }),
+  );
   await page.waitForSelector(".ask-slot .ask-opts", { timeout: ASK_WAIT });
   check("the inline panel opens by itself when a question arrives", true);
   const progress = seen.filter((m) => m.type === "pi.status" && m.running === true).length > 0;
@@ -143,7 +156,10 @@ try {
   // Reload: the pending ask must come back from the snapshot, not from live events.
   await page.reload();
   await page.waitForSelector(".app", { timeout: 20000 });
-  const replayed = await page.waitForSelector(".ask-slot .ask-opts", { timeout: 20000 }).then(() => true).catch(() => false);
+  const replayed = await page
+    .waitForSelector(".ask-slot .ask-opts", { timeout: 20000 })
+    .then(() => true)
+    .catch(() => false);
   check("a reload replays the pending question", replayed);
   await shot("panel-replayed");
 
@@ -156,11 +172,13 @@ try {
 
   // -- turn 2: questionnaire, two tabs, explicit submit -------------------
   const start2 = seen.length;
-  ws.send(JSON.stringify({
-    type: "prompt",
-    sessionId,
-    text: "只调用 ask_user_question 工具一次，一次问我两个问题：1) 主题，选项「商务」「休闲」；2) 语气，选项「正式」「轻松」。不要做任何别的事。",
-  }));
+  ws.send(
+    JSON.stringify({
+      type: "prompt",
+      sessionId,
+      text: "只调用 ask_user_question 工具一次，一次问我两个问题：1) 主题，选项「商务」「休闲」；2) 语气，选项「正式」「轻松」。不要做任何别的事。",
+    }),
+  );
   await page.waitForSelector(".ask-slot .ask-opts", { timeout: ASK_WAIT });
   const tabs = await page.locator(".ask-tab").count();
   check("both questions show up as tabs", tabs === 2, String(tabs));
@@ -168,20 +186,30 @@ try {
   await page.locator(".ask-opt", { hasText: "轻松" }).click();
   await shot("panel-multi");
   const submit = page.locator(".ask-foot .btn.primary");
-  check("submit becomes available once every question is answered", (await submit.innerText()).includes("提交"), await submit.innerText());
+  check(
+    "submit becomes available once every question is answered",
+    (await submit.innerText()).includes("提交"),
+    await submit.innerText(),
+  );
   await submit.click();
   await page.waitForSelector(".ask-slot", { state: "detached", timeout: 20000 });
   await waitTurnEnd(start2, "questionnaire");
   const r2 = toolResult("ask_user_question", start2);
-  check("both answers reached the model", /="商务"/.test(r2) && /="轻松"/.test(r2), r2.replace(/\n/g, " | ").slice(0, 140));
+  check(
+    "both answers reached the model",
+    /="商务"/.test(r2) && /="轻松"/.test(r2),
+    r2.replace(/\n/g, " | ").slice(0, 140),
+  );
 
   // -- turn 3: cancel ------------------------------------------------------
   const start3 = seen.length;
-  ws.send(JSON.stringify({
-    type: "prompt",
-    sessionId,
-    text: "只调用 ask_user_question 工具一次，问我「继续吗？」，选项「继续」「停止」。不要做任何别的事。",
-  }));
+  ws.send(
+    JSON.stringify({
+      type: "prompt",
+      sessionId,
+      text: "只调用 ask_user_question 工具一次，问我「继续吗？」，选项「继续」「停止」。不要做任何别的事。",
+    }),
+  );
   await page.waitForSelector(".ask-slot .ask-opts", { timeout: ASK_WAIT });
   await page.locator(".ask-head .btn.danger-text", { hasText: "取消提问" }).click();
   await page.waitForSelector(".ask-slot", { state: "detached", timeout: 20000 });
@@ -200,11 +228,13 @@ try {
   }
   check("the column starts this turn collapsed", await queueHidden(), "");
   const start4 = seen.length;
-  ws.send(JSON.stringify({
-    type: "prompt",
-    sessionId,
-    text: "只调用 ask_user_question 工具一次，问我「继续吗？」，选项「继续」「停止」。不要做任何别的事。",
-  }));
+  ws.send(
+    JSON.stringify({
+      type: "prompt",
+      sessionId,
+      text: "只调用 ask_user_question 工具一次，问我「继续吗？」，选项「继续」「停止」。不要做任何别的事。",
+    }),
+  );
   await page.waitForSelector(".queue .ask-slot .ask-opts", { timeout: ASK_WAIT });
   check("a question re-opens the collapsed column by itself", !(await queueHidden()), "");
   const autoW = await page.evaluate(
@@ -223,19 +253,28 @@ try {
   check("free text reaches the model as User wrote", /="随便写点"/.test(r4), r4.slice(0, 100));
 
   // -- phone layout --------------------------------------------------------
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: "zh-CN" });
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+  });
   await phone.addCookies([{ name: cookieName, value: cookieValue, domain: "127.0.0.1", path: "/" }]);
   const p = await phone.newPage();
   await p.goto(`${BASE}/#/s/${sessionId}`);
   await p.waitForSelector(".app", { timeout: 20000 });
   const start5 = seen.length;
-  ws.send(JSON.stringify({
-    type: "prompt",
-    sessionId,
-    text: "只调用 ask_user_question 工具一次，问我「选左边还是右边？」，选项只要「左边」和「右边」。不要做任何别的事。",
-  }));
+  ws.send(
+    JSON.stringify({
+      type: "prompt",
+      sessionId,
+      text: "只调用 ask_user_question 工具一次，问我「选左边还是右边？」，选项只要「左边」和「右边」。不要做任何别的事。",
+    }),
+  );
   await p.waitForSelector(".composer .ask-slot .ask-opts", { timeout: ASK_WAIT });
-  check("on a phone the panel is above the composer, not in a column", (await p.locator(".queue .ask-slot").count()) === 0);
+  check(
+    "on a phone the panel is above the composer, not in a column",
+    (await p.locator(".queue .ask-slot").count()) === 0,
+  );
   await p.screenshot({ path: path.join(OUT, "ask-phone.png") });
   log("shot ask-phone.png");
   await p.locator(".ask-opt", { hasText: "左边" }).click();
@@ -245,11 +284,13 @@ try {
 
   // -- turn 6: 中断 releases a pending question ------------------------
   const start6 = seen.length;
-  ws.send(JSON.stringify({
-    type: "prompt",
-    sessionId,
-    text: "只调用 ask_user_question 工具一次，问我「继续吗？」，选项「继续」「停止」。不要做任何别的事。",
-  }));
+  ws.send(
+    JSON.stringify({
+      type: "prompt",
+      sessionId,
+      text: "只调用 ask_user_question 工具一次，问我「继续吗？」，选项「继续」「停止」。不要做任何别的事。",
+    }),
+  );
   await page.waitForSelector(".ask-slot .ask-opts", { timeout: ASK_WAIT });
   // 收起右栏 = 题目回落到 composer（D189 的窄屏/收起形态）。
   await page.locator('[data-act="queue"]').click();
@@ -270,23 +311,40 @@ try {
   await page.mouse.wheel(0, 4000);
   await page.waitForSelector(".composer .ask-slot .ask-head", { timeout: 3000 });
   check("scrolling back to the bottom unfolds it", (await page.locator(".composer .ask-strip").count()) === 0);
-  check("and the half-typed draft survived the fold", (await draft.inputValue()) === "草稿还在", await draft.inputValue());
+  check(
+    "and the half-typed draft survived the fold",
+    (await draft.inputValue()) === "草稿还在",
+    await draft.inputValue(),
+  );
   await draft.fill("");
   await page.locator(".composer .ask-head .btn.ghost", { hasText: "收起" }).click();
   const manualStrip = await page.locator(".composer .ask-strip").isVisible();
   await sleep(350);
   await page.mouse.wheel(0, 4000);
   await sleep(400);
-  check("a manual fold stays folded at the bottom", manualStrip && (await page.locator(".composer .ask-strip").isVisible()));
+  check(
+    "a manual fold stays folded at the bottom",
+    manualStrip && (await page.locator(".composer .ask-strip").isVisible()),
+  );
   await page.locator(".composer .ask-strip .btn.primary", { hasText: "回答" }).click();
   check("回答 unfolds it again", await page.locator(".composer .ask-head").isVisible());
   await page.locator('[data-act="interrupt"]').click();
   await page.waitForSelector(".ask-slot", { state: "detached", timeout: 30000 }).catch(() => {});
   await sleep(800);
-  check("interrupting the run clears the panel", !(await page.locator(".ask-slot").isVisible().catch(() => false)));
+  check(
+    "interrupting the run clears the panel",
+    !(await page
+      .locator(".ask-slot")
+      .isVisible()
+      .catch(() => false)),
+  );
   await sleep(1500);
   const removed = seen.slice(start6).filter((m) => m.type === "ask.remove");
-  check("the pending ask was cancelled, not left hanging", removed.some((m) => m.status === "cancelled"), JSON.stringify(removed.map((m) => m.status)));
+  check(
+    "the pending ask was cancelled, not left hanging",
+    removed.some((m) => m.status === "cancelled"),
+    JSON.stringify(removed.map((m) => m.status)),
+  );
   // 中断只结束这一轮，pi 子进程留在会话里继续待命（`owned` 仍为 true 是正常的），
   // 所以要验证的是「这一轮停了」，不是「进程没了」。
   const stopped = () => {

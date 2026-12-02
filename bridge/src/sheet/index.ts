@@ -5,7 +5,15 @@
  * 表格端点不接受前端给的任意路径；mtime 变了就是文件被改过，让用户重新打开。
  */
 import fs from "node:fs";
-import { readBook, findInSheet, readWindow as readWindowFrom, type Book, type SheetMatches, type SheetWindow, type WorkbookMeta } from "./xlsx.ts";
+import {
+  readBook,
+  findInSheet,
+  readWindow as readWindowFrom,
+  type Book,
+  type SheetMatches,
+  type SheetWindow,
+  type WorkbookMeta,
+} from "./xlsx.ts";
 import { entryBytes } from "./zip.ts";
 import { imageType } from "./media.ts";
 

@@ -198,7 +198,11 @@ async function newSession(page, name) {
 
 async function runOneTurn(page, sid, text) {
   page.send({ type: "prompt", sessionId: sid, text });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false, 20000, `settle ${text}`);
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false,
+    20000,
+    `settle ${text}`,
+  );
 }
 
 // ------------------------------------------ A. change → restart → still the new values
@@ -218,7 +222,10 @@ async function persists() {
     const saved = await edit(page, { idleMs, watermarkBytes }, "saved");
     check(saved.saved === true, `改值回了 saved: true（${JSON.stringify(saved.saved)}）`);
     check(saved.lifecycle?.idleMs === idleMs, `空闲阈值立刻变成 ${idleMs} ms（${saved.lifecycle?.idleMs}）`);
-    check(saved.lifecycle?.watermarkBytes === watermarkBytes, `水位立刻变成 ${watermarkBytes} 字节（${saved.lifecycle?.watermarkBytes}）`);
+    check(
+      saved.lifecycle?.watermarkBytes === watermarkBytes,
+      `水位立刻变成 ${watermarkBytes} 字节（${saved.lifecycle?.watermarkBytes}）`,
+    );
   } finally {
     await first.stop();
   }
@@ -228,7 +235,10 @@ async function persists() {
     const page = await client(second);
     const after = await stats(page, "after restart");
     check(after.lifecycle?.idleMs === idleMs, `重启桥之后空闲阈值仍是 5 分钟（${after.lifecycle?.idleMs}）`);
-    check(after.lifecycle?.watermarkBytes === watermarkBytes, `重启桥之后水位仍是 800 MB（${after.lifecycle?.watermarkBytes}）`);
+    check(
+      after.lifecycle?.watermarkBytes === watermarkBytes,
+      `重启桥之后水位仍是 800 MB（${after.lifecycle?.watermarkBytes}）`,
+    );
   } finally {
     await second.stop();
   }
@@ -237,7 +247,10 @@ async function persists() {
 // ------------------------- B. bad values are refused, and nothing lands on disk
 async function refusedValues() {
   log("B. 0 / 负数 / 非数字 / 空 都被拒（saved: false），值不变、也不写盘；公共隧道来的连接连改都不许改");
-  const bridge = await startBridge({ name: "refuse", lifecycle: { idleMs: 5 * MIN, watermarkBytes: 800 * 1024 * 1024 } });
+  const bridge = await startBridge({
+    name: "refuse",
+    lifecycle: { idleMs: 5 * MIN, watermarkBytes: 800 * 1024 * 1024 },
+  });
   const keep = { idleMs: 5 * MIN, watermarkBytes: 800 * 1024 * 1024 };
   try {
     const page = await client(bridge);
@@ -265,7 +278,12 @@ async function refusedValues() {
     const pub = await client(bridge, { "cf-connecting-ip": "203.0.113.9" });
     const mark = pub.seen.length;
     pub.send({ type: "runtime.settings", idleMs: 9 * MIN });
-    const demand = await pub.waitAfter(mark, (m) => m.type === "need-stepup" || m.type === "runtime.stats", 5000, "public edit");
+    const demand = await pub.waitAfter(
+      mark,
+      (m) => m.type === "need-stepup" || m.type === "runtime.stats",
+      5000,
+      "public edit",
+    );
     check(demand.type === "need-stepup", `从公共隧道改阈值被要求重新输口令（${demand.type}）`);
     check(pub.since(mark, (m) => m.type === "runtime.stats").length === 0, "而且没有回 stats —— 那条写入没有走到写盘");
 
@@ -274,14 +292,22 @@ async function refusedValues() {
     const before = Date.now();
     const markStep = pub.seen.length;
     pub.send({ type: "stepup", passphrase: bridge.pass });
-    const ok = await pub.waitAfter(markStep, (m) => m.type === "stepup-ok" || m.type === "notice", 5000, "public step-up");
+    const ok = await pub.waitAfter(
+      markStep,
+      (m) => m.type === "stepup-ok" || m.type === "notice",
+      5000,
+      "public step-up",
+    );
     check(ok.type === "stepup-ok", `补一次口令就放行（${ok.type}）`);
     check(ok.ttl === 24 * 60 * 60 * 1000, `step-up 窗口按 ttl 给到 1 天（${ok.ttl}）`);
     check(Math.abs(ok.until - (before + ok.ttl)) < 5000, `until 与 ttl 对得上（${ok.until} vs ${before + ok.ttl}）`);
     pub.close();
 
     const now = await stats(page, "after refusals");
-    check(now.lifecycle?.idleMs === keep.idleMs && now.lifecycle?.watermarkBytes === keep.watermarkBytes, "被拒的那些写一个都没生效");
+    check(
+      now.lifecycle?.idleMs === keep.idleMs && now.lifecycle?.watermarkBytes === keep.watermarkBytes,
+      "被拒的那些写一个都没生效",
+    );
   } finally {
     await bridge.stop();
   }
@@ -313,7 +339,10 @@ async function idleTakesEffectNow() {
     // Two whole ticks at the default (two hours, D372): nothing may happen (that is the "before" state).
     const mark = page.seen.length;
     await sleep(TICK_MS * 2 + 500);
-    check(!page.since(mark, (m) => m.type === "notice" && m.sessionId === sid).length, `默认的 ${DEFAULT_IDLE_MS / MIN} 分钟还没到：两个 tick 都没休眠`);
+    check(
+      !page.since(mark, (m) => m.type === "notice" && m.sessionId === sid).length,
+      `默认的 ${DEFAULT_IDLE_MS / MIN} 分钟还没到：两个 tick 都没休眠`,
+    );
     check(exited(bridge.records(), pid) === false, "pi 进程还在");
 
     const editedAt = Date.now();
@@ -321,7 +350,12 @@ async function idleTakesEffectNow() {
     check(edited.lifecycle?.idleMs === 2000, `阈值已经改成 2 秒（${edited.lifecycle?.idleMs}）`);
     // Measured from the moment the edit was *sent*: the reply itself can be a tick behind, because
     // answering a write samples the process table first.
-    const slept = await page.waitAfter(mark, (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), 2000 + TICK_WAIT, "sleep after edit");
+    const slept = await page.waitAfter(
+      mark,
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      2000 + TICK_WAIT,
+      "sleep after edit",
+    );
     check(slept._at >= editedAt, "改完之后才休眠（之前那两个 tick 一次都没有）");
     check(slept._at - editedAt <= TICK_MS * 2, `改完下一个 tick 就休眠了（改了 ${slept._at - editedAt} ms 之后）`);
     check(exited(bridge.records(), pid), "pi 进程真的退了（桩记录了 exit）");
@@ -340,14 +374,23 @@ async function watermarkOnTheNextTick() {
     await stats(page, "defaults");
     const small = 600 * 1024 * 1024;
     const edited = await edit(page, { watermarkBytes: small }, "watermark → 600 MB");
-    check(edited.lifecycle?.watermarkBytes === small, `回的那条里水位已经是 600 MB（${edited.lifecycle?.watermarkBytes}）`);
+    check(
+      edited.lifecycle?.watermarkBytes === small,
+      `回的那条里水位已经是 600 MB（${edited.lifecycle?.watermarkBytes}）`,
+    );
 
     // No request: this frame can only come from the GC tick, which is where the cap judgement runs.
     // (按水位踢人是 #79；这里验的是它将来读到的那个数不在启动时缓存。)
     const mark = page.seen.length;
     const ticked = await page.waitAfter(mark, (m) => m.type === "runtime.stats", TICK_WAIT, "tick 广播");
-    check(ticked.lifecycle?.watermarkBytes === small, `下一个 tick 的广播带的就是 600 MB（${ticked.lifecycle?.watermarkBytes}）`);
-    check(ticked.lifecycle?.idleMs === DEFAULT_IDLE_MS, `没改空闲阈值，所以它还是默认的 ${DEFAULT_IDLE_MS / MIN} 分钟（${ticked.lifecycle?.idleMs}）`);
+    check(
+      ticked.lifecycle?.watermarkBytes === small,
+      `下一个 tick 的广播带的就是 600 MB（${ticked.lifecycle?.watermarkBytes}）`,
+    );
+    check(
+      ticked.lifecycle?.idleMs === DEFAULT_IDLE_MS,
+      `没改空闲阈值，所以它还是默认的 ${DEFAULT_IDLE_MS / MIN} 分钟（${ticked.lifecycle?.idleMs}）`,
+    );
   } finally {
     await bridge.stop();
   }

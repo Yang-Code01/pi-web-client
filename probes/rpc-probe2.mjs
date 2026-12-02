@@ -9,58 +9,86 @@ const OUT = path.resolve("probes/out");
 fs.mkdirSync(OUT, { recursive: true });
 const log = (...a) => console.error("##", ...a);
 
-const child = spawn(process.execPath, [
-	CLI, "--mode", "rpc", "--no-extensions",
-	"--extension", path.resolve("probes/gate-probe.ts"),
-	"--session-dir", path.resolve("probes/tmp/sessions2"),
-	"--no-skills", "--no-prompt-templates", "--no-mcp",
-], { stdio: ["pipe", "pipe", "pipe"] });
+const child = spawn(
+  process.execPath,
+  [
+    CLI,
+    "--mode",
+    "rpc",
+    "--no-extensions",
+    "--extension",
+    path.resolve("probes/gate-probe.ts"),
+    "--session-dir",
+    path.resolve("probes/tmp/sessions2"),
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-mcp",
+  ],
+  { stdio: ["pipe", "pipe", "pipe"] },
+);
 
 const pending = new Map();
 const ui = [];
-let buf = "", n = 0;
+let buf = "",
+  n = 0;
 const events = [];
 child.stdout.on("data", (c) => {
-	buf += c.toString("utf8");
-	let i;
-	while ((i = buf.indexOf("\n")) >= 0) {
-		let line = buf.slice(0, i);
-		buf = buf.slice(i + 1);
-		if (line.endsWith("\r")) line = line.slice(0, -1);
-		if (!line) continue;
-		let r;
-		try { r = JSON.parse(line); } catch { continue; }
-		if (r.type === "response") { const p = pending.get(r.id); if (p) { pending.delete(r.id); p(r); } }
-		else if (r.type === "extension_ui_request") ui.push(r);
-		else events.push(r.type);
-	}
+  buf += c.toString("utf8");
+  let i;
+  while ((i = buf.indexOf("\n")) >= 0) {
+    let line = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (!line) continue;
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (r.type === "response") {
+      const p = pending.get(r.id);
+      if (p) {
+        pending.delete(r.id);
+        p(r);
+      }
+    } else if (r.type === "extension_ui_request") ui.push(r);
+    else events.push(r.type);
+  }
 });
-function send(cmd) { const id = `r_${++n}`; child.stdin.write(JSON.stringify({ ...cmd, id }) + "\n"); return id; }
+function send(cmd) {
+  const id = `r_${++n}`;
+  child.stdin.write(JSON.stringify({ ...cmd, id }) + "\n");
+  return id;
+}
 function call(cmd, ms = 15000) {
-	const id = `r_${++n}`;
-	return new Promise((res) => {
-		const t = setTimeout(() => res({ timeout: true }), ms);
-		pending.set(id, (r) => { clearTimeout(t); res(r); });
-		child.stdin.write(JSON.stringify({ ...cmd, id }) + "\n");
-	});
+  const id = `r_${++n}`;
+  return new Promise((res) => {
+    const t = setTimeout(() => res({ timeout: true }), ms);
+    pending.set(id, (r) => {
+      clearTimeout(t);
+      res(r);
+    });
+    child.stdin.write(JSON.stringify({ ...cmd, id }) + "\n");
+  });
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitUi = async (pat, ms = 90000) => {
-	const t0 = Date.now();
-	while (Date.now() - t0 < ms) {
-		const hit = ui.find((r) => pat.test(JSON.stringify(r)) && !r._done);
-		if (hit) return hit;
-		await sleep(100);
-	}
-	return null;
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    const hit = ui.find((r) => pat.test(JSON.stringify(r)) && !r._done);
+    if (hit) return hit;
+    await sleep(100);
+  }
+  return null;
 };
 const waitSettled = async (ms = 90000) => {
-	const t0 = Date.now();
-	while (Date.now() - t0 < ms) {
-		if (events[events.length - 1] === "agent_settled") return true;
-		await sleep(100);
-	}
-	return false;
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (events[events.length - 1] === "agent_settled") return true;
+    await sleep(100);
+  }
+  return false;
 };
 
 await new Promise((r) => child.once("spawn", r));
@@ -100,6 +128,14 @@ log("C settled=", s3);
 // 状态
 const st = await call({ type: "get_state" });
 log("state.isStreaming=", st.data?.isStreaming, "msgCount=", st.data?.messageCount);
-fs.writeFileSync(path.join(OUT, "probe2-notes.json"), JSON.stringify({ ui: ui.map((u) => ({ method: u.method, timeout: u.timeout })) }, null, 1));
+fs.writeFileSync(
+  path.join(OUT, "probe2-notes.json"),
+  JSON.stringify({ ui: ui.map((u) => ({ method: u.method, timeout: u.timeout })) }, null, 1),
+);
 child.stdin.end();
-setTimeout(() => { try { child.kill(); } catch {} process.exit(0); }, 1200);
+setTimeout(() => {
+  try {
+    child.kill();
+  } catch {}
+  process.exit(0);
+}, 1200);

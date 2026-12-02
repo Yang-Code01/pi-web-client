@@ -45,7 +45,9 @@ for (const root of roots) {
 }
 
 if (bad.length) {
-  console.error("abs-import-check: 模块路径不能写绝对路径（换台机器或删掉 worktree 就找不到了），改成相对路径的 import：");
+  console.error(
+    "abs-import-check: 模块路径不能写绝对路径（换台机器或删掉 worktree 就找不到了），改成相对路径的 import：",
+  );
   for (const b of bad) console.error("  " + b);
   process.exit(1);
 }

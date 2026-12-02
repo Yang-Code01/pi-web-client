@@ -44,7 +44,18 @@ if (!fs.existsSync(ENTRY)) {
 process.env.PI_PEER_STATE = path.join(ROOT, "unit");
 fs.mkdirSync(process.env.PI_PEER_STATE, { recursive: true });
 const { Outbox } = await import(pathToFileURL(path.join(DIST, "outbox.js")).href);
-const item = (id, peerId, extra = {}) => ({ id, peerId, addr: "10.0.0.1", port: 1, kind: "text", payload: {}, at: Date.now(), tries: 0, nextAt: 0, ...extra });
+const item = (id, peerId, extra = {}) => ({
+  id,
+  peerId,
+  addr: "10.0.0.1",
+  port: 1,
+  kind: "text",
+  payload: {},
+  at: Date.now(),
+  tries: 0,
+  nextAt: 0,
+  ...extra,
+});
 
 async function until(fn, ms = 10_000) {
   const end = Date.now() + ms;
@@ -59,7 +70,10 @@ async function until(fn, ms = 10_000) {
 {
   // 1. 保序：m1 第一次 409，m2 不许先到。两条都已在落盘的队列里（重启后补投的真实形状），
   // 这样同一轮 flush 就会看到它们俩 —— 旧代码在这一轮里跳过 m1 直接投 m2。
-  fs.writeFileSync(path.join(process.env.PI_PEER_STATE, "outbox.json"), JSON.stringify([item("m1", "P"), item("m2", "P")]));
+  fs.writeFileSync(
+    path.join(process.env.PI_PEER_STATE, "outbox.json"),
+    JSON.stringify([item("m1", "P"), item("m2", "P")]),
+  );
   const arrived = [];
   let m1Tries = 0;
   const box = new Outbox({
@@ -122,7 +136,13 @@ const ANN = await freePort();
 const procs = [];
 function start(name, port) {
   const child = spawn(process.execPath, [ENTRY], {
-    env: { ...process.env, PI_PEER_STATE: path.join(ROOT, name), PI_PEER_PORT: String(port), PI_PEER_ANNOUNCE_PORT: String(ANN), PI_PEER_NICKNAME: name },
+    env: {
+      ...process.env,
+      PI_PEER_STATE: path.join(ROOT, name),
+      PI_PEER_PORT: String(port),
+      PI_PEER_ANNOUNCE_PORT: String(ANN),
+      PI_PEER_NICKNAME: name,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", (b) => process.env.PEER_E2E_VERBOSE && process.stdout.write(`[${name}] ${b}`));
@@ -130,11 +150,24 @@ function start(name, port) {
   procs.push(child);
   return child;
 }
-const stopAll = () => procs.forEach((p) => { try { p.kill(); } catch { /* 已经退了 */ } });
+const stopAll = () =>
+  procs.forEach((p) => {
+    try {
+      p.kill();
+    } catch {
+      /* 已经退了 */
+    }
+  });
 process.on("exit", stopAll);
 const get = async (port, p) => (await fetch(`http://127.0.0.1:${port}${p}`)).json();
 const post = async (port, p, body) =>
-  (await fetch(`http://127.0.0.1:${port}${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  (
+    await fetch(`http://127.0.0.1:${port}${p}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+  ).json();
 async function waitFor(fn, ms = 20_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -157,7 +190,10 @@ try {
   check(Boolean(seen), "A 看见 B");
 
   // 4. 记录包回执
-  const note = await post(PA, "/note", { peer: bId, note: { title: "回执", body: "<p>x</p>", kind: "bug", status: "pending", shots: [] } });
+  const note = await post(PA, "/note", {
+    peer: bId,
+    note: { title: "回执", body: "<p>x</p>", kind: "bug", status: "pending", shots: [] },
+  });
   const noteState = await waitFor(async () => {
     const e = (await get(PA, `/messages?peer=${bId}`)).entries.find((x) => x.id === note.id);
     return e?.state === "delivered" ? e.state : null;
@@ -171,9 +207,15 @@ try {
   fs.writeFileSync(file, bytes);
   const sha = createHash("sha256").update(bytes).digest("hex");
   const sent = await post(PA, "/files/send", { peer: bId, path: file });
-  const got = await waitFor(async () => (await get(PB, `/messages?peer=${aId}`)).entries.find((e) => e.id === sent.id && e.kind === "file"), 15_000);
+  const got = await waitFor(
+    async () => (await get(PB, `/messages?peer=${aId}`)).entries.find((e) => e.id === sent.id && e.kind === "file"),
+    15_000,
+  );
   check(got?.file?.sha256 === sha && got.file.size === bytes.length, "文件收到，哈希与大小对得上");
-  const mine = await waitFor(async () => (await get(PA, `/messages?peer=${bId}`)).entries.find((e) => e.id === sent.id), 5000);
+  const mine = await waitFor(
+    async () => (await get(PA, `/messages?peer=${bId}`)).entries.find((e) => e.id === sent.id),
+    5000,
+  );
   check(Boolean(mine), "发送方也落了文件卡片");
 
   // 5. B 下线 → A 发 → B 换端口回来
@@ -182,9 +224,14 @@ try {
   const later = await post(PA, "/send", { peer: bId, text: "换端口之后" });
   check(later.ok === true, "B 下线后仍能入队");
   start("B", PB2);
-  const moved = await waitFor(async () => (await get(PA, "/status")).online.find((p) => p.nodeId === bId && p.port === PB2));
+  const moved = await waitFor(async () =>
+    (await get(PA, "/status")).online.find((p) => p.nodeId === bId && p.port === PB2),
+  );
   check(Boolean(moved), "A 学到 B 的新端口");
-  const arrived = await waitFor(async () => (await get(PB2, `/messages?peer=${aId}`)).entries.some((e) => e.text === "换端口之后"), 30_000);
+  const arrived = await waitFor(
+    async () => (await get(PB2, `/messages?peer=${aId}`)).entries.some((e) => e.text === "换端口之后"),
+    30_000,
+  );
   check(Boolean(arrived), "换端口前排队的消息送到了新端口");
 } finally {
   stopAll();

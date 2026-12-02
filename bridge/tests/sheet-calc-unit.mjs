@@ -57,38 +57,38 @@ const eq = (src, want) => {
 
 // 引用与聚合
 eq("SUM(B2:B5)", 700);
-eq("SUMIF(A2:A5,\"华东\",B2:B5)", 400);
-eq("SUMIFS(B2:B5,A2:A5,\"华东\",C2:C5,\">2\")", 300);
-eq("COUNTIF(A2:A5,\"华*\")", 4);
-eq("COUNTIF(A2:A5,\"华?\")", 4);
-eq("COUNTIFS(A2:A5,\"华东\",C2:C5,\">=3\")", 1);
-eq("AVERAGEIFS(B2:B5,A2:A5,\"华东\")", 200);
-eq("MAXIFS(B2:B5,A2:A5,\"华东\")", 300);
-eq("MINIFS(B2:B5,A2:A5,\"华东\")", 100);
+eq('SUMIF(A2:A5,"华东",B2:B5)', 400);
+eq('SUMIFS(B2:B5,A2:A5,"华东",C2:C5,">2")', 300);
+eq('COUNTIF(A2:A5,"华*")', 4);
+eq('COUNTIF(A2:A5,"华?")', 4);
+eq('COUNTIFS(A2:A5,"华东",C2:C5,">=3")', 1);
+eq('AVERAGEIFS(B2:B5,A2:A5,"华东")', 200);
+eq('MAXIFS(B2:B5,A2:A5,"华东")', 300);
+eq('MINIFS(B2:B5,A2:A5,"华东")', 100);
 eq("COUNTBLANK(E9:F9)", 2);
 eq("SUMPRODUCT(B2:B5,C2:C5)", 100 * 2 + 250 * 5 + 300 * 3 + 50 * 1);
-eq("COUNTIF(D2:D5,\">=2024-02-01\")", 3);
+eq('COUNTIF(D2:D5,">=2024-02-01")', 3);
 
 // 文本
-eq("TEXT(1234.5,\"#,##0.00\")", "1,234.50");
-eq("TEXT(0.123,\"0.0%\")", "12.3%");
-eq("TEXT(45000,\"yyyy-mm-dd\")", "2023-03-15");
-eq("TEXT(1234.5,\"0.0,\")", "1.2"); // 尾部逗号是「除以 1000」，不显示
-eq("TEXT(1234,\"[DBNum2]0\")", "壹仟贰佰叁拾肆");
-eq("VALUE(\"12.5\")", 12.5);
-eq("NUMBERVALUE(\"1.234,56\",\",\",\".\")", 1234.56);
-eq("T(\"abc\")", "abc");
-eq("N(\"abc\")", 0);
+eq('TEXT(1234.5,"#,##0.00")', "1,234.50");
+eq('TEXT(0.123,"0.0%")', "12.3%");
+eq('TEXT(45000,"yyyy-mm-dd")', "2023-03-15");
+eq('TEXT(1234.5,"0.0,")', "1.2"); // 尾部逗号是「除以 1000」，不显示
+eq('TEXT(1234,"[DBNum2]0")', "壹仟贰佰叁拾肆");
+eq('VALUE("12.5")', 12.5);
+eq('NUMBERVALUE("1.234,56",",",".")', 1234.56);
+eq('T("abc")', "abc");
+eq('N("abc")', 0);
 eq("N(TRUE)", 1);
 eq("CHAR(65)", "A");
-eq("CODE(\"A\")", 65);
-eq("CLEAN(\"a\u0007b\")", "ab");
-eq("EXACT(\"a\",\"A\")", false);
-eq("PROPER(\"hello world\")", "Hello World");
-eq("SEARCH(\"c*\",\"abcdef\")", 3);
-eq("SEARCH(\"z\",\"abcdef\")", "#VALUE!");
-eq("REPLACE(\"abcdef\",2,3,\"X\")", "aXef");
-eq("TEXTJOIN(\"-\",TRUE,\"a\",\"\",\"b\")", "a-b");
+eq('CODE("A")', 65);
+eq('CLEAN("a\u0007b")', "ab");
+eq('EXACT("a","A")', false);
+eq('PROPER("hello world")', "Hello World");
+eq('SEARCH("c*","abcdef")', 3);
+eq('SEARCH("z","abcdef")', "#VALUE!");
+eq('REPLACE("abcdef",2,3,"X")', "aXef");
+eq('TEXTJOIN("-",TRUE,"a","","b")', "a-b");
 eq("FIXED(1234.567,1)", "1,234.6");
 eq("FIXED(1234.567,1,TRUE)", "1234.6");
 eq("DOLLAR(1234.5)", "$1,234.50");
@@ -96,7 +96,7 @@ eq("DOLLAR(1234.5)", "$1,234.50");
 // 日期与时间
 eq("DATE(2024,1,5)", 45296);
 eq("DATE(2024,13,1)", 45658);
-eq("DATEVALUE(\"2024-03-15\")", 45366);
+eq('DATEVALUE("2024-03-15")', 45366);
 eq("TIME(6,30,0)", 0.2708333333333333);
 eq("HOUR(0.75)", 18);
 eq("MINUTE(0.5)", 0);
@@ -109,9 +109,9 @@ eq("DAYS360(DATE(2024,1,31),DATE(2024,3,31))", 60);
 eq("EDATE(DATE(2024,1,31),1)", 45351);
 eq("EOMONTH(DATE(2024,1,15),0)", 45322);
 eq("EOMONTH(DATE(2024,1,15),1)", 45351);
-eq("DATEDIF(DATE(2024,1,1),DATE(2025,3,15),\"Y\")", 1);
-eq("DATEDIF(DATE(2024,1,1),DATE(2025,3,15),\"M\")", 14);
-eq("DATEDIF(DATE(2024,1,1),DATE(2025,3,15),\"D\")", 439);
+eq('DATEDIF(DATE(2024,1,1),DATE(2025,3,15),"Y")', 1);
+eq('DATEDIF(DATE(2024,1,1),DATE(2025,3,15),"M")', 14);
+eq('DATEDIF(DATE(2024,1,1),DATE(2025,3,15),"D")', 439);
 eq("YEARFRAC(DATE(2024,1,1),DATE(2024,7,1))", 0.5);
 eq("NETWORKDAYS(DATE(2024,1,1),DATE(2024,1,31))", 23);
 eq("WORKDAY(DATE(2024,1,31),1)", 45323); // 2024-01-31 是周三，下一个工作日是 02-01
@@ -153,7 +153,7 @@ eq("ROUNDUP(2.67,2)", 2.67); // 二进制误差不能把它抬成 2.68
 eq("ROUNDDOWN(-0.4,0)", 0);
 eq("FIXED(12345678901234.5,2)", "12,345,678,901,234.50");
 eq("FIXED(-1234.567,1)", "-1,234.6");
-eq("TEXT(12345678901234.5,\"#,##0.00\")", "12,345,678,901,234.50");
+eq('TEXT(12345678901234.5,"#,##0.00")', "12,345,678,901,234.50");
 
 // 统计
 eq("MEDIAN(1,2,3,4)", 2.5);
@@ -179,15 +179,15 @@ eq("MAXA(1,TRUE)", 1);
 eq("TRIMMEAN(B2:B5,0.5)", 175);
 
 // 查找
-eq("HLOOKUP(\"金额\",B1:D2,2,FALSE)", 100);
+eq('HLOOKUP("金额",B1:D2,2,FALSE)', 100);
 eq("LOOKUP(3,C2:C3,A2:A3)", "华东"); // 近似匹配要求升序，只拿排好的两行试
-eq("XLOOKUP(\"华南\",A2:A5,B2:B5)", 250);
-eq("XLOOKUP(\"华南\",A2:A5,C2:C5)", 5);
-eq("XLOOKUP(\"火星\",A2:A5,B2:B5,\"没有\")", "没有");
-eq("XLOOKUP(\"华南\",A2:A5,B2:B5,\"没有\")", 250);
-eq("MATCH(\"华南\",A2:A5,0)", 2);
+eq('XLOOKUP("华南",A2:A5,B2:B5)', 250);
+eq('XLOOKUP("华南",A2:A5,C2:C5)', 5);
+eq('XLOOKUP("火星",A2:A5,B2:B5,"没有")', "没有");
+eq('XLOOKUP("华南",A2:A5,B2:B5,"没有")', 250);
+eq('MATCH("华南",A2:A5,0)', 2);
 eq("INDEX(B2:B5,2)", 250);
-eq("CHOOSE(2,\"甲\",\"乙\",\"丙\")", "乙");
+eq('CHOOSE(2,"甲","乙","丙")', "乙");
 eq("ROWS(B2:B5)", 4);
 eq("COLUMNS(B1:D1)", 3);
 eq("ROW()", 1);
@@ -198,8 +198,8 @@ eq("COLUMN(D2)", 4);
 // 逻辑与信息
 eq("IFS(FALSE,1,TRUE,2)", 2);
 eq("IFS(FALSE,1,FALSE,2)", "#N/A");
-eq("SWITCH(2,1,\"一\",2,\"二\",\"其他\")", "二");
-eq("SWITCH(9,1,\"一\",2,\"二\",\"其他\")", "其他");
+eq('SWITCH(2,1,"一",2,"二","其他")', "二");
+eq('SWITCH(9,1,"一",2,"二","其他")', "其他");
 eq("XOR(TRUE,TRUE,TRUE)", true);
 eq("ISERR(1/0)", true);
 eq("ISNA(NA())", true);
@@ -208,7 +208,7 @@ eq("ISLOGICAL(TRUE)", true);
 eq("ISNONTEXT(1)", true);
 eq("ISEVEN(4)", true);
 eq("ISODD(4)", false);
-eq("TYPE(\"a\")", 2);
+eq('TYPE("a")', 2);
 eq("ERROR.TYPE(1/0)", 2);
 eq("ERROR.TYPE(1)", "#N/A");
 
@@ -224,19 +224,18 @@ eq("NPV(0.1,-100,60,60)", 3.7565740045078755);
 // 工程
 eq("DEC2BIN(5)", "101");
 eq("DEC2HEX(255)", "FF");
-eq("BIN2DEC(\"101\")", 5);
-eq("HEX2DEC(\"FF\")", 255);
+eq('BIN2DEC("101")', 5);
+eq('HEX2DEC("FF")', 255);
 eq("DELTA(1,1)", 1);
 eq("GESTEP(5,4)", 1);
 
 // 错误传播
 eq("SUM(1,1/0)", "#DIV/0!");
-eq("SUMIF(A2:A5,\"火星\",B2:B5)", 0);
+eq('SUMIF(A2:A5,"火星",B2:B5)', 0);
 eq("NOSUCHFN(1)", "#NAME?");
 eq("1/0", "#DIV/0!");
-eq("\"3\"+4", 7);
-eq("\"x\"+4", "#VALUE!");
-
+eq('"3"+4', 7);
+eq('"x"+4', "#VALUE!");
 
 // 省略的参数：空位算 0（以前整条公式解析失败，被报成「函数名拼错」的 #NAME?）
 eq("IF(1>0,42,)", 42);
@@ -281,7 +280,6 @@ eq("XMATCH(4,C2:C5,1)", 2);
 // HLOOKUP 行号越界向 VLOOKUP 看齐
 eq('HLOOKUP("金额",B1:D2,3,FALSE)', "#REF!");
 eq('HLOOKUP("金额",B1:D2,0,FALSE)', "#VALUE!");
-
 
 // 非法日期不能静默进位（Date.UTC 会把 2 月 31 日算成 3 月 2 日）
 eq('DATEVALUE("2024-02-31")', "#VALUE!");
@@ -343,7 +341,7 @@ const CASES = [
   'VLOOKUP("abc",A1:B8,2,FALSE)',
   'VLOOKUP("Abc",A1:B8,2,FALSE)',
   'VLOOKUP("null",A1:B8,2,FALSE)',
-  'VLOOKUP(10,A1:B8,2,FALSE)',
+  "VLOOKUP(10,A1:B8,2,FALSE)",
   'VLOOKUP("10",A1:B8,2,FALSE)',
   "VLOOKUP(2.5,A1:B8,2,FALSE)",
   'VLOOKUP("火星",A1:B8,2,FALSE)',
@@ -357,14 +355,19 @@ const eqIdx = (src, want, grid = PURE) => {
     console.error(`FAIL ${src}\n     要 ${JSON.stringify(want)}\n     得 ${JSON.stringify(got)}`);
   }
 };
-for (const [grid, label] of [[PURE, "纯文本/数字列"], [BOOLY, "带逻辑值的列"]]) {
+for (const [grid, label] of [
+  [PURE, "纯文本/数字列"],
+  [BOOLY, "带逻辑值的列"],
+]) {
   for (const src of CASES.map((s) => s.replace("B8", `B${grid.length - 1}`))) {
     n++;
     const linear = looked(src, lookCtx(grid, false));
     const indexed = looked(src, lookCtx(grid, true));
     if (linear !== indexed) {
       failures++;
-      console.error(`FAIL 索引与线性扫不一致（${label}）${src}\n     线性 ${JSON.stringify(linear)}\n     索引 ${JSON.stringify(indexed)}`);
+      console.error(
+        `FAIL 索引与线性扫不一致（${label}）${src}\n     线性 ${JSON.stringify(linear)}\n     索引 ${JSON.stringify(indexed)}`,
+      );
     }
   }
 }
@@ -376,8 +379,8 @@ eqIdx('VLOOKUP("10",A1:B8,2,FALSE)', '文本 "10"'); // 文本与数字永不相
 eqIdx("VLOOKUP(10,A1:B8,2,FALSE)", "数字 10");
 eqIdx("VLOOKUP(2.5,A1:B8,2,FALSE)", "数字 2.5");
 eqIdx('VLOOKUP("火星",A1:B8,2,FALSE)', "#N/A");
-  // 逻辑值列：不建索引。TRUE 与数字 1 在 cmp() 里相等，但**不等于**文本 "1"（以前因为
-  // Number("x") 是 NaN、两个方向都 false，会被当成相等，整个逻辑值列都能被任何文本命中）
+// 逻辑值列：不建索引。TRUE 与数字 1 在 cmp() 里相等，但**不等于**文本 "1"（以前因为
+// Number("x") 是 NaN、两个方向都 false，会被当成相等，整个逻辑值列都能被任何文本命中）
 eqIdx("VLOOKUP(TRUE,A1:B7,2,FALSE)", "数字 1", BOOLY);
 eqIdx('VLOOKUP("1",A1:B7,2,FALSE)', '文本 "1"', BOOLY);
 eqIdx('VLOOKUP("火星",A1:B7,2,FALSE)', "#N/A", BOOLY);

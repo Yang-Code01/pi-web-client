@@ -74,7 +74,10 @@ export function writeJson(file: string, value: unknown): void {
  * 「开机读一次、改一次就整份写回」的存储不能这么用 —— 一次截断或 EBUSY 就会让内存从空状态
  * 长出来，下一次写回把盘上的真数据整份覆盖，且不可逆。
  */
-export function readJsonChecked<T>(file: string, fallback: T): { ok: boolean; value: T; error?: string; code?: string } {
+export function readJsonChecked<T>(
+  file: string,
+  fallback: T,
+): { ok: boolean; value: T; error?: string; code?: string } {
   try {
     return { ok: true, value: JSON.parse(fs.readFileSync(file, "utf8")) as T };
   } catch (err) {
@@ -135,8 +138,8 @@ export function loadConfig(): PeerConfig {
     manual: Array.isArray(saved.manual) ? saved.manual.filter((s) => typeof s === "string") : [],
     updates: {
       repo: isRepo(savedRepo) ? savedRepo : "",
-        // repo 不合法时 publisher 也跟着关：否则 announce 会带出「发布者开着、仓库为空」的矛盾状态（评审 #7）。
-        publisher: isRepo(savedRepo) && saved.updates?.publisher === true,
+      // repo 不合法时 publisher 也跟着关：否则 announce 会带出「发布者开着、仓库为空」的矛盾状态（评审 #7）。
+      publisher: isRepo(savedRepo) && saved.updates?.publisher === true,
     },
   };
 }

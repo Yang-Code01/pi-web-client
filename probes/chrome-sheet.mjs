@@ -58,7 +58,15 @@ const byId = (id) => SESSIONS.find((s) => s.id === id);
 const GROUP = { id: "f:/proj-01", name: "proj-01", key: "F:/proj-01", manual: false };
 const MANAGE = { pin: [], order: SESSIONS.map((s) => s.id), archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 const workspace = () => ({ groups: [GROUP], overrides: {}, keys: { "f:/proj-01": GROUP.id } });
 
 /** 桥端那份偏好：键缺失 = 默认。`labels` 是 D469 的「显示名称」，文件里只留关掉这一种状态。 */
@@ -129,7 +137,17 @@ server.on("upgrade", (req, socket, head) => {
       const s = byId(msg.sessionId);
       if (msg.type === "subscribe" && s) {
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "ui.get") ws.send(JSON.stringify({ type: "ui", ui: uiPayload() }));
       if (msg.type === "ui.set") {
@@ -142,7 +160,16 @@ server.on("upgrade", (req, socket, head) => {
       }
     });
     ws.send(
-      JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace(), ui: uiPayload() }),
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+        ui: uiPayload(),
+      }),
     );
   });
 });
@@ -166,7 +193,10 @@ const snap = (page) =>
     const tile = (id) => pane?.querySelector(`.chrome-tile[data-chrome="${id}"]`) ?? null;
     const cap = (id) => pane?.querySelector(`.chrome-pv [data-chrome="${id}"]`) ?? null;
     const rects = (n) => (n ? n.getBoundingClientRect() : null);
-    const right = Math.max(0, ...[...document.querySelectorAll(".chrome-pane .chrome-tile")].map((n) => rects(n).right));
+    const right = Math.max(
+      0,
+      ...[...document.querySelectorAll(".chrome-pane .chrome-tile")].map((n) => rects(n).right),
+    );
     return {
       exists: Boolean(pane),
       pvNarrow: pane?.querySelector(".chrome-pv")?.classList.contains("narrow") ?? false,
@@ -183,13 +213,16 @@ const snap = (page) =>
       viewport: Math.round(document.documentElement.clientWidth),
       labelsOff: document.documentElement.dataset.chromeLabels ?? "",
       pvNames: {
-        shown: [...document.querySelectorAll(".chrome-pane .pv-name")].filter((n) => n.getClientRects().length > 0).length,
+        shown: [...document.querySelectorAll(".chrome-pane .pv-name")].filter((n) => n.getClientRects().length > 0)
+          .length,
         total: document.querySelectorAll(".chrome-pane .pv-name").length,
         // 预览里的模型 chip 不是按钮名字（它是一整条信息），关掉名称时它留着名字是**故意的**。
         modelShown: Boolean(document.querySelector(".chrome-pane .chrome-pv-model .pv-name")?.getClientRects().length),
       },
       wallNames: {
-        shown: [...document.querySelectorAll(".chrome-pane .chrome-tile-name")].filter((n) => n.getClientRects().length > 0).length,
+        shown: [...document.querySelectorAll(".chrome-pane .chrome-tile-name")].filter(
+          (n) => n.getClientRects().length > 0,
+        ).length,
         total: document.querySelectorAll(".chrome-pane .chrome-tile-name").length,
       },
       names: (() => {
@@ -211,7 +244,9 @@ const openSession = async (page) => {
   await page.evaluate(() => {
     location.hash = "#/s/s-1";
   });
-  await page.waitForFunction(() => document.querySelector(".topbar .title")?.textContent !== "pi", null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector(".topbar .title")?.textContent !== "pi", null, {
+    timeout: 8000,
+  });
   await sleep(250);
 };
 const openSheet = async (page) => {
@@ -245,9 +280,15 @@ const newPage = async (width) => {
   await openSheet(page);
   let d = await snap(page);
   ok(d.exists, "A 预览与开关墙画出来了");
-  ok(d.caps.terminal && d.tiles.terminal === true && d.tileDash.terminal === "solid", "A 默认：终端在预览里、方块实线亮着");
+  ok(
+    d.caps.terminal && d.tiles.terminal === true && d.tileDash.terminal === "solid",
+    "A 默认：终端在预览里、方块实线亮着",
+  );
   ok(d.caps.artifacts, "A 开了会话：产物在预览里");
-  ok(!d.caps.files && d.tiles.files === false && d.tileDash.files === "dashed", "A 文件管理器默认不在预览里、方块虚着（D332）");
+  ok(
+    !d.caps.files && d.tiles.files === false && d.tileDash.files === "dashed",
+    "A 文件管理器默认不在预览里、方块虚着（D332）",
+  );
 
   await page.locator('.chrome-pv-btn[data-chrome="terminal"]').click();
   await sleep(250);
@@ -270,7 +311,12 @@ const newPage = async (width) => {
   await sleep(250);
   d = await snap(page);
   ok(chrome.skills === false && !d.caps.skills, "A 点预览下沿的「技能」：桥收到 skills:false，预览里消失");
-  ok(!(await page.evaluate(() => Boolean(document.querySelector('.hint-tools [data-act="skills"]')?.getClientRects().length))), "A 真下沿的「技能」跟着不画");
+  ok(
+    !(await page.evaluate(() =>
+      Boolean(document.querySelector('.hint-tools [data-act="skills"]')?.getClientRects().length),
+    )),
+    "A 真下沿的「技能」跟着不画",
+  );
   await page.context().close();
 }
 
@@ -285,7 +331,10 @@ const newPage = async (width) => {
   await sleep(250);
   let d = await snap(page);
   ok(d.pvNarrow, "B 切到「手机 390」：预览收窄");
-  ok(!d.caps.files && d.tiles.files === false && d.tileDash.files === "dashed", "B 窄档下文件管理器不画、方块虚着（默认，与档位无关）");
+  ok(
+    !d.caps.files && d.tiles.files === false && d.tileDash.files === "dashed",
+    "B 窄档下文件管理器不画、方块虚着（默认，与档位无关）",
+  );
   ok(d.caps.artifacts && d.tiles.artifacts === true, "B 窄档下产物照旧画（宽度不改默认）");
   ok(!(await seen(page, "files")), "B 真顶栏（1440）同样不画文件管理器（D332）");
   ok(chrome.files === undefined, "B 只是看，不写盘：chrome 里没有 files");
@@ -321,24 +370,44 @@ const newPage = async (width) => {
   await openSession(page);
   await openSheet(page);
   let d = await snap(page);
-  ok(d.tiles.terminal === false && d.tiles.peer === false && d.tiles.ext === false, "C 起始：两份 false 都在方块上（虚线）");
+  ok(
+    d.tiles.terminal === false && d.tiles.peer === false && d.tiles.ext === false,
+    "C 起始：两份 false 都在方块上（虚线）",
+  );
 
   await page.locator('.chrome-all[data-group="top"]').click();
   await sleep(250);
   d = await snap(page);
   const topPatch = sent.at(-1)?.chrome ?? {};
-  ok(TOP.every((id) => topPatch[id] === null), "C 顶栏「全部显示」发的是 null（删键），不是 true");
-  ok(TOP.every((id) => !(id in chrome)), "C 顶栏组的键全删了");
+  ok(
+    TOP.every((id) => topPatch[id] === null),
+    "C 顶栏「全部显示」发的是 null（删键），不是 true",
+  );
+  ok(
+    TOP.every((id) => !(id in chrome)),
+    "C 顶栏组的键全删了",
+  );
   ok(chrome.ext === false, "C 顶栏「全部显示」不碰下沿的 ext");
-  ok(TOP.filter((id) => id !== "files").every((id) => d.tiles[id] === true) && d.tiles.files === false && d.tiles.ext === false, "C 顶栏方块全亮、文件管理器回默认虚着，下沿的扩展还虚着");
+  ok(
+    TOP.filter((id) => id !== "files").every((id) => d.tiles[id] === true) &&
+      d.tiles.files === false &&
+      d.tiles.ext === false,
+    "C 顶栏方块全亮、文件管理器回默认虚着，下沿的扩展还虚着",
+  );
 
   await page.locator('.chrome-all[data-group="bottom"]').click();
   await sleep(250);
   d = await snap(page);
   const botPatch = sent.at(-1)?.chrome ?? {};
-  ok(BOTTOM.every((id) => botPatch[id] === null), "C 下沿「全部显示」发的也是 null");
+  ok(
+    BOTTOM.every((id) => botPatch[id] === null),
+    "C 下沿「全部显示」发的也是 null",
+  );
   ok(Object.keys(chrome).length === 0, `C 下沿组的键全删了，桥端回到默认（${JSON.stringify(chrome)}）`);
-  ok(ALL.filter((id) => id !== "files").every((id) => d.tiles[id] === true) && d.tiles.files === false, "C 其余十块全亮（文件管理器回默认，不亮）");
+  ok(
+    ALL.filter((id) => id !== "files").every((id) => d.tiles[id] === true) && d.tiles.files === false,
+    "C 其余十块全亮（文件管理器回默认，不亮）",
+  );
   await page.context().close();
 }
 
@@ -354,17 +423,29 @@ const newPage = async (width) => {
   const wideTop = d.topBtn;
   ok(d.names.inBar && !d.names.inWall, "E 拨杆在预览下方那行工具里，不在开关墙里");
   ok(d.names.checked === true, "E 默认就是打开的（键缺失 = 显示名称）");
-  ok(d.pvNames.shown > 0 && d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total, `E 默认：预览带名字、开关墙方块名都在（${d.pvNames.shown} / ${d.wallNames.shown}/${d.wallNames.total}）`);
+  ok(
+    d.pvNames.shown > 0 && d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total,
+    `E 默认：预览带名字、开关墙方块名都在（${d.pvNames.shown} / ${d.wallNames.shown}/${d.wallNames.total}）`,
+  );
 
   await page.locator(".chrome-labels input").uncheck();
   await sleep(300);
   d = await snap(page);
   const patch = sent.at(-1);
-  ok(patch?.type === "ui.set" && patch.labels === false && !("chrome" in patch), `E 点一下发的是 { labels:false }，不碰 chrome（${JSON.stringify(patch)}）`);
+  ok(
+    patch?.type === "ui.set" && patch.labels === false && !("chrome" in patch),
+    `E 点一下发的是 { labels:false }，不碰 chrome（${JSON.stringify(patch)}）`,
+  );
   ok(labels === false, "E 桥端那份偏好移成关");
   ok(d.labelsOff === "off", 'E 根元素带 data-chrome-labels="off"（页面对这枚设置的唯一输出）');
-  ok(d.pvNames.shown === 1 && d.pvNames.modelShown && d.pvNames.total > 1, `E 预览里只剩模型 chip 的名字（${d.pvNames.shown}/${d.pvNames.total}）—— 它是信息不是名字`);
-  ok(d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total, `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`);
+  ok(
+    d.pvNames.shown === 1 && d.pvNames.modelShown && d.pvNames.total > 1,
+    `E 预览里只剩模型 chip 的名字（${d.pvNames.shown}/${d.pvNames.total}）—— 它是信息不是名字`,
+  );
+  ok(
+    d.wallNames.total > 0 && d.wallNames.shown === d.wallNames.total,
+    `E 开关墙的方块名照旧（${d.wallNames.shown}/${d.wallNames.total}）—— 那是设置项的名字`,
+  );
   ok(d.topBtn < wideTop - 30 && d.topBtn === 28, `E 真顶栏那颗收成 28px（${wideTop} → ${d.topBtn}）`);
   const row = await page.evaluate(() => {
     // 布局 px：`#app` 上的 zoom 不进 offsetWidth，28 就是这个 28。
@@ -386,7 +467,10 @@ const newPage = async (width) => {
     const cs = getComputedStyle(document.querySelector('.hint-tools [data-act="skills"]'));
     return { pad: cs.paddingLeft, gap: cs.columnGap };
   });
-  ok(offStyle.pad === "0px" && offStyle.gap === "0px", `E 与窄屏那一档同一套尺寸（padding ${offStyle.pad} / gap ${offStyle.gap}）`);
+  ok(
+    offStyle.pad === "0px" && offStyle.gap === "0px",
+    `E 与窄屏那一档同一套尺寸（padding ${offStyle.pad} / gap ${offStyle.gap}）`,
+  );
   const boxes = Object.entries(row.buttons);
   ok(
     boxes.every(([, x]) => x.w === 28 && x.h === 28 && x.lb === "none"),
@@ -445,7 +529,9 @@ const newPage = async (width) => {
   const before = sent.length;
   acceptUpgrades = false;
   for (const ws of clients) ws.close();
-  await page.waitForFunction(() => document.querySelector(".chrome-pane")?.classList.contains("offline"), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector(".chrome-pane")?.classList.contains("offline"), null, {
+    timeout: 5000,
+  });
   await sleep(200);
   let d = await snap(page);
   ok(d.offline, "D 桥断了：整块标成 offline（置灰）");

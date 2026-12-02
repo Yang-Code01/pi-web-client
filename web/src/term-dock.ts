@@ -110,7 +110,10 @@ export class TermDock {
     const vw = window.innerWidth / s;
     const vh = window.innerHeight / s;
     const narrow = this.host.compact();
-    return { w: narrow ? vw - 16 : Math.min(1080, vw - 32), h: narrow ? Math.min(vh * 0.42, 340) : Math.min(vh * 0.46, 420) };
+    return {
+      w: narrow ? vw - 16 : Math.min(1080, vw - 32),
+      h: narrow ? Math.min(vh * 0.42, 340) : Math.min(vh * 0.46, 420),
+    };
   }
 
   /** 底边至少要留出的空：桌面上是 margin，窄屏上还要让开底部三标签（不 56px 与 CSS 里的 bottom 一致）。 */
@@ -268,7 +271,9 @@ export class TermDock {
   showAiTerm(q: { id?: string; command?: string }): void {
     let view = q.id ? this.termTabs.get(q.id) : undefined;
     if (!view && q.command) {
-      view = [...this.termTabs.values()].filter((t) => t.ai?.command === q.command).sort((a, b) => b.ai!.startedAt - a.ai!.startedAt)[0];
+      view = [...this.termTabs.values()]
+        .filter((t) => t.ai?.command === q.command)
+        .sort((a, b) => b.ai!.startedAt - a.ai!.startedAt)[0];
     }
     if (!view) {
       this.host.flashToast(tr("这个终端标签已经关掉了"), false, 3000);
@@ -457,7 +462,10 @@ export class TermDock {
   /** One tab = one shell: its own xterm, its own body, its own socket id. */
   /** 终端配色：主题那套 16 色 + 当前强调色当光标（浅底主题下已经是亮色模式那一档，饱和度跟设置走）。 */
   private termPalette(): { [key: string]: string } {
-    return { ...TERM_THEMES[this.host.prefs.theme], cursor: accentFor(this.host.prefs.theme, this.host.prefs.macAccent, this.host.prefs.accentTone).accent };
+    return {
+      ...TERM_THEMES[this.host.prefs.theme],
+      cursor: accentFor(this.host.prefs.theme, this.host.prefs.macAccent, this.host.prefs.accentTone).accent,
+    };
   }
 
   /** 主题/强调色/饱和度变了就把配色写给所有已开的终端；同一组（`theme/accent/tone`）只写一次。 */
@@ -633,11 +641,21 @@ ${view.cwd}`;
   handleMsg(msg: any): boolean {
     switch (msg.type as ServerFrameType) {
       case "term.opened": {
-        this.addTermTab(String(msg.id ?? ""), String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
+        this.addTermTab(
+          String(msg.id ?? ""),
+          String(msg.shell ?? "shell"),
+          String(msg.cwd ?? ""),
+          msg.admin === true,
+          termAiOf(msg),
+        );
         break;
       }
       case "term.list": {
-        if (Array.isArray(msg.shells)) this.termShells = msg.shells.map((x: { id?: unknown; label?: unknown }) => ({ id: String(x.id ?? ""), label: String(x.label ?? x.id ?? "") }));
+        if (Array.isArray(msg.shells))
+          this.termShells = msg.shells.map((x: { id?: unknown; label?: unknown }) => ({
+            id: String(x.id ?? ""),
+            label: String(x.label ?? x.id ?? ""),
+          }));
         // D70: the shells outlive the page. Adopt whatever the bridge still has, then replay each.
         const items = Array.isArray(msg.items) ? (msg.items as { id?: unknown }[]) : [];
         for (const item of items) if (item?.id) this.host.send({ type: "term.attach", id: String(item.id) });
@@ -645,7 +663,9 @@ ${view.cwd}`;
       }
       case "term.replay": {
         const id = String(msg.id ?? "");
-        const view = this.termTabs.get(id) ?? this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
+        const view =
+          this.termTabs.get(id) ??
+          this.addTermTab(id, String(msg.shell ?? "shell"), String(msg.cwd ?? ""), msg.admin === true, termAiOf(msg));
         const ai = termAiOf(msg);
         if (ai && view.ai) {
           view.ai = ai;
@@ -676,7 +696,12 @@ ${view.cwd}`;
       case "term.error": {
         // 那个 shell 没开成：把在飞的标记清掉，不然按钮会以为还有一次在启动中。
         this.termWantAt = 0;
-        this.host.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: String(msg.message ?? tr("终端启动失败")), level: "error" });
+        this.host.chat.add({
+          id: `n:${Date.now()}`,
+          kind: "notice",
+          text: String(msg.message ?? tr("终端启动失败")),
+          level: "error",
+        });
         break;
       }
       default:

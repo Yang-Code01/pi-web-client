@@ -73,7 +73,10 @@ const SEED = {
   subagents: {
     agentOverrides: { reviewer: { thinking: "high" } },
     agentOverridesByProvider: { wb2api: { reviewer: { model: "wb2api/old-model", thinking: "low" } } },
-    watchdog: { enabled: true, children: { model: "stub/watch-model", overrides: { reviewer: { model: "stub/wd-model" } } } },
+    watchdog: {
+      enabled: true,
+      children: { model: "stub/watch-model", overrides: { reviewer: { model: "stub/wd-model" } } },
+    },
   },
 };
 fs.writeFileSync(GLOBAL_FILE, `${JSON.stringify(SEED, null, 2)}\n`);
@@ -141,7 +144,11 @@ try {
   check(Boolean(sid), `会话（${sid}）`);
 
   browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "zh-CN" });
+  const ctx = await browser.newContext({
+    viewport: { width: 1360, height: 900 },
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+  });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => {
@@ -166,7 +173,9 @@ try {
   fs.writeFileSync(GLOBAL_FILE, `${JSON.stringify(late, null, 2)}\n`);
   await page.locator(".st-nav__item", { hasText: "子代理" }).click();
   await until(() => page.locator(".subagents-page").count(), 20000, "subagents page");
-  const maxThinking = page.locator("#subagents-default label.settings-row", { hasText: "maxThinking" }).locator("select");
+  const maxThinking = page
+    .locator("#subagents-default label.settings-row", { hasText: "maxThinking" })
+    .locator("select");
   await until(async () => (await maxThinking.inputValue()) === "low", 20000, "maxThinking reloaded on tab entry");
   check((await maxThinking.inputValue()) === "low", "进 tab 重问了 settings.get：磁盘上新加的 maxThinking 直接出现");
 
@@ -184,8 +193,13 @@ try {
   const providerThinking = providerRow.locator("select.ns-input");
   check((await providerModel.inputValue()) === "wb2api/old-model", "provider 覆盖的 model 读的是磁盘值");
   check((await providerThinking.inputValue()) === "low", "同一行的 thinking 读的是磁盘值");
-  const watchdogRow = page.locator(".subagents-adv-block", { hasText: "看门狗" }).locator("tr", { hasText: "reviewer" });
-  check((await watchdogRow.locator('input[list="subagents-models"]').inputValue()) === "stub/wd-model", "看门狗按 agent 的覆盖也在");
+  const watchdogRow = page
+    .locator(".subagents-adv-block", { hasText: "看门狗" })
+    .locator("tr", { hasText: "reviewer" });
+  check(
+    (await watchdogRow.locator('input[list="subagents-models"]').inputValue()) === "stub/wd-model",
+    "看门狗按 agent 的覆盖也在",
+  );
   await page.screenshot({ path: path.join(SHOTS, "1-advanced-open.png") });
 
   // ---------------------------------------------------------------- D. 改 model 并保存
@@ -195,7 +209,11 @@ try {
   await providerModel.fill("wb2api/new-model");
   check(!(await saveButton.isDisabled()), "改了之后保存可点");
   await saveButton.click();
-  await until(() => readJson(GLOBAL_FILE).subagents?.agentOverridesByProvider?.wb2api?.reviewer?.model === "wb2api/new-model", 10000, "save");
+  await until(
+    () => readJson(GLOBAL_FILE).subagents?.agentOverridesByProvider?.wb2api?.reviewer?.model === "wb2api/new-model",
+    10000,
+    "save",
+  );
   await sleep(400);
   check((await providerModel.inputValue()) === "wb2api/new-model", "保存后重画仍是磁盘上的新值");
   await page.screenshot({ path: path.join(SHOTS, "2-saved.png") });
@@ -212,10 +230,7 @@ try {
   );
   check(disk.subagents.agentOverridesByProvider.wb2api.reviewer.thinking === "low", "同一行的 thinking 一字未动");
   check(disk.subagents.agentOverrides.reviewer.thinking === "high", "相邻的 agentOverrides.reviewer.thinking 一字未动");
-  check(
-    JSON.stringify(disk.subagents.watchdog) === JSON.stringify(SEED.subagents.watchdog),
-    "watchdog 那一支没被写回",
-  );
+  check(JSON.stringify(disk.subagents.watchdog) === JSON.stringify(SEED.subagents.watchdog), "watchdog 那一支没被写回");
   check(disk.theme === "dark", "settings.json 别的顶层键原样");
   try {
     assert.deepEqual(disk, expected);
@@ -234,7 +249,9 @@ try {
   await page.locator(".st-nav__item", { hasText: "子代理" }).click();
   await until(() => page.locator(".subagents-page").count(), 20000, "subagents page");
   await page.locator("details.subagents-advanced summary").click();
-  const providerRow2 = page.locator(".subagents-adv-block", { hasText: "按 provider 覆盖" }).locator("tr", { hasText: "wb2api / reviewer" });
+  const providerRow2 = page
+    .locator(".subagents-adv-block", { hasText: "按 provider 覆盖" })
+    .locator("tr", { hasText: "wb2api / reviewer" });
   await until(async () => (await providerRow2.count()) > 0, 20000, "provider row after reload");
   check(
     (await providerRow2.locator('input[list="subagents-models"]').inputValue()) === "wb2api/new-model",
@@ -253,10 +270,7 @@ try {
   check(await plainRow.locator("input").isEnabled(), "没点号的普通 agent 仍可编辑 model");
   check(await dottedRow.locator("input").isDisabled(), "名字带「.」：model 覆盖只读");
   check(await dottedRow.locator("select").isDisabled(), "名字带「.」：thinking 覆盖只读");
-  check(
-    (await dottedRow.innerText()).includes("点号键会插错层"),
-    "名字带「.」：行里写明为什么只读",
-  );
+  check((await dottedRow.innerText()).includes("点号键会插错层"), "名字带「.」：行里写明为什么只读");
   check(await dottedRow.locator("button.subagents-clear").isDisabled(), "名字带「.」：清空也按不动");
   check(await saveButton.isDisabled(), "整页没有脏键 —— 只读行不会悄悄生成 patch");
   await page.screenshot({ path: path.join(SHOTS, "3-agents.png") });

@@ -66,10 +66,7 @@ function surfaceNames(code) {
   return names;
 }
 
-const COMPARE = [
-  /\.target\s*[!=]==?\s*((?:this\.)?[\w.]+)/g,
-  /((?:this\.)?[\w.]+)\s*[!=]==?\s*\w+\??\.target\b/g,
-];
+const COMPARE = [/\.target\s*[!=]==?\s*((?:this\.)?[\w.]+)/g, /((?:this\.)?[\w.]+)\s*[!=]==?\s*\w+\??\.target\b/g];
 
 /** `(ev.target as HTMLElement) === back` → `ev.target === back`：TS 强转不能让比较漏网。 */
 const unCast = (line) => line.replace(/\(\s*([\w.?]+\.target)\s+as\s+[\w.<>|\s]+?\)/g, "$1");

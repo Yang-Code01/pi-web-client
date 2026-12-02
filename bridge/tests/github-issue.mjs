@@ -139,7 +139,11 @@ const server = http.createServer((req, res) => {
   }
   // 代理剥掉了 Link：满页（100 条）没给 next，也得自己再问一页。
   if (url.pathname === "/repos/acme/nolink/issues") {
-    if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 100 }, (_, i) => rows.pull(6000 + i)));
+    if (url.searchParams.get("page") === "1")
+      return send(
+        200,
+        Array.from({ length: 100 }, (_, i) => rows.pull(6000 + i)),
+      );
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(41)]);
     return send(200, []);
   }
@@ -151,17 +155,28 @@ const server = http.createServer((req, res) => {
   }
   // 只有一页、正好 20 条 issue 又没 Link：凑满 20 条就收工，这不是「没读全」。
   if (url.pathname === "/repos/acme/twenty/issues") {
-    return send(200, url.searchParams.get("page") === "1" ? Array.from({ length: 20 }, (_, i) => rows.issue(700 + i)) : []);
+    return send(
+      200,
+      url.searchParams.get("page") === "1" ? Array.from({ length: 20 }, (_, i) => rows.issue(700 + i)) : [],
+    );
   }
   // 上游把 per_page 压到 10 又剥掉 Link：更小的整数倍也得再问一页。
   if (url.pathname === "/repos/acme/capped10/issues") {
-    if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 10 }, (_, i) => rows.pull(9500 + i)));
+    if (url.searchParams.get("page") === "1")
+      return send(
+        200,
+        Array.from({ length: 10 }, (_, i) => rows.pull(9500 + i)),
+      );
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(61)]);
     return send(200, []);
   }
   // 上游把 per_page 压到 30 又剥掉 Link：短页也不能当末页。
   if (url.pathname === "/repos/acme/capped/issues") {
-    if (url.searchParams.get("page") === "1") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(7000 + i)));
+    if (url.searchParams.get("page") === "1")
+      return send(
+        200,
+        Array.from({ length: 30 }, (_, i) => rows.pull(7000 + i)),
+      );
     if (url.searchParams.get("page") === "2") return send(200, [rows.issue(51)]);
     return send(200, []);
   }
@@ -175,7 +190,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   // 一页就 25 条真 issue：slice(0,20) 截掉 5 条，也要标没读全。
-  if (url.pathname === "/repos/acme/many/issues") return send(200, Array.from({ length: 25 }, (_, i) => rows.issue(100 + i)));
+  if (url.pathname === "/repos/acme/many/issues")
+    return send(
+      200,
+      Array.from({ length: 25 }, (_, i) => rows.issue(100 + i)),
+    );
   // Link 绕回读过的页：不能当末页。
   if (url.pathname === "/repos/acme/loop/issues") {
     const page = url.searchParams.get("page");
@@ -188,7 +207,11 @@ const server = http.createServer((req, res) => {
     return;
   }
   // 每页都像被截断（30 条、无 Link）、3 页预算用完仍是 PR：必须标没读全。
-  if (url.pathname === "/repos/acme/cappedfull/issues") return send(200, Array.from({ length: 30 }, (_, i) => rows.pull(8000 + i)));
+  if (url.pathname === "/repos/acme/cappedfull/issues")
+    return send(
+      200,
+      Array.from({ length: 30 }, (_, i) => rows.pull(8000 + i)),
+    );
   // 列表的 page>1 默认是空页（到底）：各用例自己覆盖需要第二页的那些仓库。
   if (/\/repos\/[^/]+\/[^/]+\/issues$/.test(url.pathname) && Number(url.searchParams.get("page") ?? 1) > 1) {
     return send(200, []);
@@ -198,8 +221,10 @@ const server = http.createServer((req, res) => {
   // PR 详情：三路评论全挂（403），但详情本身要能打开，并明确说评论没取到。
   if (url.pathname === "/repos/acme/comments/pulls/9") return send(200, { ...rows.pull(9), head: { sha: "abc123" } });
   if (url.pathname === "/repos/acme/comments/pulls/9/files") return send(200, []);
-  if (/\/repos\/acme\/comments\/commits\/abc123\//.test(url.pathname)) return send(200, { total_count: 0, check_runs: [], statuses: [] });
-  if (/\/repos\/acme\/comments\/(issues|pulls)\/9\/(comments|reviews)$/.test(url.pathname)) return send(403, { message: "forbidden" });
+  if (/\/repos\/acme\/comments\/commits\/abc123\//.test(url.pathname))
+    return send(200, { total_count: 0, check_runs: [], statuses: [] });
+  if (/\/repos\/acme\/comments\/(issues|pulls)\/9\/(comments|reviews)$/.test(url.pathname))
+    return send(403, { message: "forbidden" });
   return send(404, { message: `no route ${url.pathname}` });
 });
 
@@ -330,7 +355,10 @@ test("issue 列表：第二页撞额度时，第一页读到的照出、只标�
   const r = await call(getIssues, { repo: "acme/flaky" });
   assert.equal(r.status, 200);
   assert.equal(r.body.ok, true);
-  assert.deepEqual(r.body.issues.map((i) => i.number), [21]);
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [21],
+  );
   assert.equal(r.body.issuesTruncated, true);
 });
 
@@ -347,7 +375,10 @@ test("issue 列表：Link 还说有下一页但本页是空的，就当到底（
   seen.length = 0;
   const r = await call(getIssues, { repo: "acme/hollow" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.issues.map((i) => i.number), [31]);
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [31],
+  );
   assert.equal(r.body.issuesTruncated, false);
   // 只该打两页：第一页 + 空的那一页。
   assert.equal(seen.filter((p) => p === "/repos/acme/hollow/issues").length, 2);
@@ -357,7 +388,10 @@ test("issue 列表：满页但上游没给 Link，也要自己翻下一页，不
   seen.length = 0;
   const r = await call(getIssues, { repo: "acme/nolink" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.issues.map((i) => i.number), [41]);
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [41],
+  );
   assert.equal(r.body.issuesTruncated, false);
   // 第一页（满 100 条、无 Link）→ 第二页（1 条 issue，不像被截断，收工）。
   assert.equal(seen.filter((p) => p === "/repos/acme/nolink/issues").length, 2);
@@ -367,7 +401,10 @@ test("issue 列表：上游压小 per_page 又没 Link，短页也要继续翻�
   seen.length = 0;
   const r = await call(getIssues, { repo: "acme/capped" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.issues.map((i) => i.number), [51]);
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [51],
+  );
   assert.equal(r.body.issuesTruncated, false);
 });
 
@@ -407,7 +444,10 @@ test("issue 列表：正好凑满 20 条而 Link 还有下一页时，也要标�
 test("issue 列表：上游把 per_page 压到 10 又没 Link，也要再问一页", async () => {
   const r = await call(getIssues, { repo: "acme/capped10" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.issues.map((i) => i.number), [61]);
+  assert.deepEqual(
+    r.body.issues.map((i) => i.number),
+    [61],
+  );
   assert.equal(r.body.issuesTruncated, false);
 });
 

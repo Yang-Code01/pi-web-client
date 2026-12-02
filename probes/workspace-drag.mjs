@@ -66,11 +66,28 @@ const SESSIONS = [
 ];
 const MANAGE = { pin: [], order: ["d-1", "d-2", "d-3"], archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 /** 页面发来的所有消息（断言「发了什么 / 什么也没发」）。 */
 const msgs = [];
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -111,7 +128,17 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "manage" && msg.action !== "opened") msgs.push(msg);
       const s = SESSIONS.find((x) => x.id === msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       // 组内重排：#94 的 arrange 只动 pin / order，组的顺序由派生规则决定，不整写。
       if (msg.type === "manage" && msg.action === "arrange") {
@@ -133,7 +160,17 @@ server.on("upgrade", (req, socket, head) => {
         cast({ type: "sessions.list", sessions: SESSIONS, workspace: WORKSPACE });
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, workspace: WORKSPACE, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        workspace: WORKSPACE,
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -168,10 +205,18 @@ const tree = () =>
       const line = document.querySelector(".drop-line");
       if (!line) return null;
       const box = line.getBoundingClientRect();
-      return { ws: line.dataset.ws, index: line.dataset.index, pool: line.dataset.pool, height: Math.round(box.height), top: Math.round(box.top) };
+      return {
+        ws: line.dataset.ws,
+        index: line.dataset.index,
+        pool: line.dataset.pool,
+        height: Math.round(box.height),
+        top: Math.round(box.top),
+      };
     })(),
     pool: Boolean(document.querySelector(".ws-pool")),
-    dragging: [...document.querySelectorAll(".session-card.dragging, .session-card.over-top, .session-card.over-bottom")].map((c) => c.dataset.id),
+    dragging: [
+      ...document.querySelectorAll(".session-card.dragging, .session-card.over-top, .session-card.over-bottom"),
+    ].map((c) => c.dataset.id),
   }));
 
 const groupOrder = (t, id) => t.groups.find((g) => g.id === id)?.cards ?? [];
@@ -185,7 +230,11 @@ const center = async (locator) => {
 const debugRects = async (label, point) => {
   if (!process.env.DRAG_DEBUG) return;
   const dump = await page.evaluate(() => ({
-    groups: [...document.querySelectorAll(".ws-sec")].map((s) => ({ ws: s.dataset.ws, top: Math.round(s.getBoundingClientRect().top), bottom: Math.round(s.getBoundingClientRect().bottom) })),
+    groups: [...document.querySelectorAll(".ws-sec")].map((s) => ({
+      ws: s.dataset.ws,
+      top: Math.round(s.getBoundingClientRect().top),
+      bottom: Math.round(s.getBoundingClientRect().bottom),
+    })),
     head: (() => {
       const h = document.querySelector(".ws-head");
       const r = h?.getBoundingClientRect();
@@ -256,7 +305,10 @@ let t = await tree();
 ok(t.groups.length === 3, `左栏出现 ${t.groups.length} 个组（app / blog / fresh，fresh 是空组）`);
 ok(groupOrder(t, APP.id).join(",") === "d-1,d-2,d-3", `app 组初始顺序 ${groupOrder(t, APP.id).join(",")}`);
 ok(t.groups.find((g) => g.id === FRESH.id)?.empty === true, "空的手建组显示空态，也能当落点");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-open.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-open.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 
 // ── 1) 拖动中出现落点线，指对组与位置 ──────────────────────────────
 let drag = await grip("d-3");
@@ -270,16 +322,28 @@ ok(t.line?.index === "1", `落点线标出插入位置 1（穿过唯一卡片的
 ok(t.line?.height === 2, `落点线是 2px 一条（实测 ${t.line?.height}px）`);
 ok(t.pool === true, "拖动期间出现「放回工程」落点");
 ok(t.dragging.includes("d-3"), "被拖的卡片带 .dragging，没有残留旧的 over-top/over-bottom");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-line.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-line.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 
 const before = msgs.length;
 await drag.drop();
 t = await tree();
 const moved = msgs.slice(before).filter((m) => m.action === "ws.move");
 ok(moved.length === 1, `松手只发一条 ws.move（实际 ${moved.length} 条：${JSON.stringify(msgs.slice(before))}）`);
-ok(moved[0]?.ids?.join(",") === "d-3" && moved[0]?.wsId === BLOG.id, `ws.move 带对 ids 与目标组（${JSON.stringify(moved[0])}）`);
-ok(msgs.slice(before).every((m) => m.action !== "arrange"), "跨组不发 arrange（别顺手重写 order）");
-ok(groupOrder(t, BLOG.id).join(",").includes("d-3") && !groupOrder(t, APP.id).includes("d-3"), `d-3 到了 blog（blog=${groupOrder(t, BLOG.id).join(",")}；app=${groupOrder(t, APP.id).join(",")}）`);
+ok(
+  moved[0]?.ids?.join(",") === "d-3" && moved[0]?.wsId === BLOG.id,
+  `ws.move 带对 ids 与目标组（${JSON.stringify(moved[0])}）`,
+);
+ok(
+  msgs.slice(before).every((m) => m.action !== "arrange"),
+  "跨组不发 arrange（别顺手重写 order）",
+);
+ok(
+  groupOrder(t, BLOG.id).join(",").includes("d-3") && !groupOrder(t, APP.id).includes("d-3"),
+  `d-3 到了 blog（blog=${groupOrder(t, BLOG.id).join(",")}；app=${groupOrder(t, APP.id).join(",")}）`,
+);
 ok(t.line === null && t.pool === false, "松手后高亮与「放回工程」都收掉了");
 await sleep(400);
 await page.reload({ waitUntil: "networkidle" });
@@ -301,10 +365,19 @@ await drag.drop();
 const arranged = msgs.slice(mark).filter((m) => m.action === "arrange");
 ok(arranged.length === 1, `同组重排发一条 arrange（${JSON.stringify(msgs.slice(mark))}）`);
 const orderSent = arranged[0]?.order ?? [];
-ok(orderSent.indexOf("d-2") >= 0 && orderSent.indexOf("d-2") < orderSent.indexOf("d-1"), `arrange 里 d-1 排到了 d-2 后面（${orderSent.join(",")}）`);
-ok(msgs.slice(mark).every((m) => m.action !== "ws.move"), "同组重排不发 ws.move");
+ok(
+  orderSent.indexOf("d-2") >= 0 && orderSent.indexOf("d-2") < orderSent.indexOf("d-1"),
+  `arrange 里 d-1 排到了 d-2 后面（${orderSent.join(",")}）`,
+);
+ok(
+  msgs.slice(mark).every((m) => m.action !== "ws.move"),
+  "同组重排不发 ws.move",
+);
 t = await tree();
-ok(groupOrder(t, APP.id).join(",") === "d-2,d-1", `app 组变成 ${groupOrder(t, APP.id).join(",")}（原 ${orderBefore.join(",")}）`);
+ok(
+  groupOrder(t, APP.id).join(",") === "d-2,d-1",
+  `app 组变成 ${groupOrder(t, APP.id).join(",")}（原 ${orderBefore.join(",")}）`,
+);
 await sleep(400);
 await page.reload({ waitUntil: "networkidle" });
 await passGate();
@@ -318,7 +391,10 @@ point = await groupHeadPoint(FRESH.id);
 await drag.to(point.x, point.y);
 t = await tree();
 await debugRects("empty", point);
-ok(t.line?.ws === FRESH.id && t.line?.index === "0", `空组也是落点：线画在组头下面、位置 0（${JSON.stringify(t.line)}）`);
+ok(
+  t.line?.ws === FRESH.id && t.line?.index === "0",
+  `空组也是落点：线画在组头下面、位置 0（${JSON.stringify(t.line)}）`,
+);
 const markEmpty = msgs.length;
 await drag.drop();
 const toEmpty = msgs.slice(markEmpty).filter((m) => m.action === "ws.move");
@@ -337,9 +413,15 @@ ok(t.line?.pool === "true", `指针在「放回工程」上：线切成放回色
 const markPool = msgs.length;
 await drag.drop();
 const restored = msgs.slice(markPool).filter((m) => m.action === "ws.move");
-ok(restored.length === 1 && restored[0]?.wsId === "", `放回工程发 ws.move 且 wsId 是空串（${JSON.stringify(restored[0])}）`);
+ok(
+  restored.length === 1 && restored[0]?.wsId === "",
+  `放回工程发 ws.move 且 wsId 是空串（${JSON.stringify(restored[0])}）`,
+);
 t = await tree();
-ok(groupOrder(t, BLOG.id).includes("d-blog") && !("d-blog" in WORKSPACE.overrides), `d-blog 回到 cwd 推导的 blog 组、override 删掉了（blog=${groupOrder(t, BLOG.id).join(",")}，overrides=${JSON.stringify(WORKSPACE.overrides)}）`);
+ok(
+  groupOrder(t, BLOG.id).includes("d-blog") && !("d-blog" in WORKSPACE.overrides),
+  `d-blog 回到 cwd 推导的 blog 组、override 删掉了（blog=${groupOrder(t, BLOG.id).join(",")}，overrides=${JSON.stringify(WORKSPACE.overrides)}）`,
+);
 
 // ── 5) Esc / 失焦 / 拖离：高亮清掉，且什么也不发 ──────────────────
 drag = await grip("d-1");
@@ -387,7 +469,10 @@ ok(outside.length === 0, `标签页行 / 竖列 / 图标条里没有可拖元素
 const draggableCount = await page.evaluate(() => document.querySelectorAll('[draggable="true"]').length);
 ok(draggableCount > 0, `树里的卡片确实可拖（${draggableCount} 张）`);
 
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-done.png`), clip: { x: 0, y: 0, width: 380, height: 820 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-done.png`),
+  clip: { x: 0, y: 0, width: 380, height: 820 },
+});
 await browser.close();
 await new Promise((r) => server.close(r));
 console.log(bad ? `\n${bad} FAILURE(S)` : "\nall checks passed");

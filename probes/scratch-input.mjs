@@ -47,10 +47,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
-const SESSION = { id: "probe-chat", name: "主会话", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "输入框探针" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+const SESSION = {
+  id: "probe-chat",
+  name: "主会话",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "输入框探针",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let sock = null;
 /** 随手问的桥侧状态：`/__probe/running?on=1` 这类开关改它，再推一帧 `scratch` 让页面跟上。 */
@@ -76,7 +106,10 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
@@ -114,7 +147,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: SESSION, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: SESSION,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
     if (msg.type === "scratch.open") {
       // 开一个新随手问：清掉上一轮的状态，页面上看到的是一问一答的干净起点。
@@ -136,7 +179,16 @@ wss.on("connection", (ws) => {
       );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [SESSION], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [SESSION],
+      manage: { pin: [], order: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -153,10 +205,15 @@ const open = async () => {
   // 字号钉在 100%，后面单独测 150%。
   await page.evaluate(() => localStorage.setItem("pi.prefs", JSON.stringify({ scale: 1 })));
   await page.reload({ waitUntil: "networkidle" });
-  if ((await page.locator(".session-card").count()) === 0) await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
+  if ((await page.locator(".session-card").count()) === 0)
+    await until(async () => (await page.locator(".session-card").count()) >= 1, 8000, "session card");
   await page.locator(".session-card").first().click();
   await page.locator(".icon-btn.wide", { hasText: "随手问" }).first().click();
-  await until(async () => (await page.locator(".scratch-sheet textarea.sc-input").count()) === 1, 8000, "scratch input");
+  await until(
+    async () => (await page.locator(".scratch-sheet textarea.sc-input").count()) === 1,
+    8000,
+    "scratch input",
+  );
 };
 
 const field = page.locator(".scratch-sheet textarea.sc-input");
@@ -202,7 +259,10 @@ try {
   const empty = await layout();
   assert(empty.rows === 1, `空框 rows 是 1（${empty.rows}）`);
   assert(empty.box > 10 && empty.box <= ONE_ROW, `空框只有一行高（${empty.box.toFixed(1)}px）`);
-  assert(empty.sheetBottom <= empty.viewport + 1, `dialog 没伸出视口（${empty.sheetBottom.toFixed(0)} ≤ ${empty.viewport}）`);
+  assert(
+    empty.sheetBottom <= empty.viewport + 1,
+    `dialog 没伸出视口（${empty.sheetBottom.toFixed(0)} ≤ ${empty.viewport}）`,
+  );
 
   // 2. 打 8 行：长高、封顶在 38% 视口，且 dialog 仍在屏幕里。
   await field.fill(lines(8));
@@ -210,7 +270,10 @@ try {
   const grown = await layout();
   assert(grown.box > empty.box + 40, `8 行比空框高（${grown.box.toFixed(1)} > ${empty.box.toFixed(1)}）`);
   assert(grown.box <= grown.cap + 2, `没越过 CSS 上限（${grown.box.toFixed(1)} ≤ ${grown.cap.toFixed(1)}）`);
-  assert(grown.sheetBottom <= grown.viewport + 1, `长高后 dialog 还在视口里（${grown.sheetBottom.toFixed(0)} ≤ ${grown.viewport}）`);
+  assert(
+    grown.sheetBottom <= grown.viewport + 1,
+    `长高后 dialog 还在视口里（${grown.sheetBottom.toFixed(0)} ≤ ${grown.viewport}）`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-grown.png") });
 
   // 3. 粘 12 行：折成一块，框收回一行；折块摘要里有行数。
@@ -218,7 +281,11 @@ try {
   await sleep(80);
   const pasted = lines(12, "粘贴行");
   await pasteAt(".scratch-sheet textarea.sc-input", pasted);
-  await until(async () => (await page.locator(".scratch-sheet .paste-block").count()) === 1, 4000, "folded paste block");
+  await until(
+    async () => (await page.locator(".scratch-sheet .paste-block").count()) === 1,
+    4000,
+    "folded paste block",
+  );
   const meta = (await page.locator(".scratch-sheet .paste-meta").first().textContent()) ?? "";
   assert(/12\s*行/.test(meta), `折块写着 12 行（"${meta}"）`);
   const folded = await layout();
@@ -230,7 +297,11 @@ try {
   await field.press("Enter");
   await until(async () => prompts.length === 1, 4000, "the prompt");
   assert(prompts[0].text === `${pasted}\n\n尾巴`, `拼起来发：${JSON.stringify(prompts[0].text.slice(0, 60))}…`);
-  await until(async () => (await page.locator(".scratch-sheet .paste-block").count()) === 0, 4000, "fold cleared on echo");
+  await until(
+    async () => (await page.locator(".scratch-sheet .paste-block").count()) === 0,
+    4000,
+    "fold cleared on echo",
+  );
   await sleep(80);
   assert((await field.inputValue()) === "", "回显后输入框清空");
   const afterEcho = await layout();
@@ -239,7 +310,11 @@ try {
 
   // 5. 跑着时按 Enter：不发，在 📎 那一行闪原因，3 秒内自己消失。
   await fetch(`${BASE}/__probe/running?on=1`);
-  await until(async () => (await field.getAttribute("placeholder"))?.includes("跑着呢") === true, 4000, "running placeholder");
+  await until(
+    async () => (await field.getAttribute("placeholder"))?.includes("跑着呢") === true,
+    4000,
+    "running placeholder",
+  );
   const placeholder = await field.getAttribute("placeholder");
   assert(placeholder?.includes("Shift+Enter"), `跑着时的占位也说了换行键（"${placeholder}"）`);
   await field.fill("这条应该发不出去");
@@ -256,9 +331,17 @@ try {
   // 6. dialog 开着、焦点在 page body：粘贴归随手问（不再漏进背后那个看不见的会话）。
   await field.fill("");
   await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
-  await page.locator(".scratch-sheet .scratch-title, .scratch-sheet .sheet-title").first().click().catch(() => {});
+  await page
+    .locator(".scratch-sheet .scratch-title, .scratch-sheet .sheet-title")
+    .first()
+    .click()
+    .catch(() => {});
   await pasteAt("body", lines(9, "框外粘贴"));
-  await until(async () => (await page.locator(".scratch-sheet .paste-block").count()) === 1, 4000, "outer paste lands in scratch");
+  await until(
+    async () => (await page.locator(".scratch-sheet .paste-block").count()) === 1,
+    4000,
+    "outer paste lands in scratch",
+  );
   await page.screenshot({ path: path.join(OUT, "6-outer-paste.png") });
 
   // 7. 关掉 dialog 再粘：归主输入框（随手问的块不涨）。
@@ -279,7 +362,11 @@ try {
   // 刷新后当前会话还在的话直接就是对话页，会话卡在侧栏里、不一定可见：有卡且可见才点。
   const card = page.locator(".session-card").first();
   if ((await card.count()) > 0 && (await card.isVisible())) await card.click();
-  await until(async () => (await page.locator(".icon-btn.wide", { hasText: "随手问" }).count()) >= 1, 8000, "the scratch button at 150%");
+  await until(
+    async () => (await page.locator(".icon-btn.wide", { hasText: "随手问" }).count()) >= 1,
+    8000,
+    "the scratch button at 150%",
+  );
   await page.locator(".icon-btn.wide", { hasText: "随手问" }).first().click();
   await until(async () => (await field.count()) === 1, 8000, "scratch input at 150%");
   await field.fill(lines(20));
@@ -297,9 +384,15 @@ try {
     };
   });
   assert(Math.abs(zoomed.scale - 1.5) < 0.001, `字号真是 150%（${zoomed.scale}）`);
-  assert(zoomed.visual <= zoomed.layout * zoomed.scale + 3, `上限只乘一次（视觉 ${zoomed.visual.toFixed(0)} ≤ ${(zoomed.layout * zoomed.scale).toFixed(0)}）`);
+  assert(
+    zoomed.visual <= zoomed.layout * zoomed.scale + 3,
+    `上限只乘一次（视觉 ${zoomed.visual.toFixed(0)} ≤ ${(zoomed.layout * zoomed.scale).toFixed(0)}）`,
+  );
   assert(zoomed.visual < zoomed.layout * zoomed.scale * 1.5 - 10, `没有被乘两次（${zoomed.visual.toFixed(0)}）`);
-  assert(zoomed.sheetBottom <= zoomed.viewport + 1, `150% 时底行还在视口里（${zoomed.sheetBottom.toFixed(0)} ≤ ${zoomed.viewport}）`);
+  assert(
+    zoomed.sheetBottom <= zoomed.viewport + 1,
+    `150% 时底行还在视口里（${zoomed.sheetBottom.toFixed(0)} ≤ ${zoomed.viewport}）`,
+  );
   await page.screenshot({ path: path.join(OUT, "8-zoom-150.png") });
 
   assert(errors.length === 0, `没有页面异常（${errors.join(" | ")}）`);

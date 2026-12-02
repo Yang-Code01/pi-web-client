@@ -59,7 +59,11 @@ check("第 2 张：按序号取，不是重复第 1 张", second?.mimeType === "
 check("越界（n=2）返回 null", (await loadEntryImage(file, "entry-with-images", 2)) === null);
 check("不存在的条目返回 null", (await loadEntryImage(file, "missing-entry", 0)) === null);
 check("非 message 条目返回 null", (await loadEntryImage(file, "text-only", 0)) === null);
-check("负序号 / 非整数返回 null", (await loadEntryImage(file, "entry-with-images", -1)) === null && (await loadEntryImage(file, "entry-with-images", 1.5)) === null);
+check(
+  "负序号 / 非整数返回 null",
+  (await loadEntryImage(file, "entry-with-images", -1)) === null &&
+    (await loadEntryImage(file, "entry-with-images", 1.5)) === null,
+);
 
 fs.rmSync(dir, { recursive: true, force: true });
 const failed = results.filter((ok) => !ok).length;

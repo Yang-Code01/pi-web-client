@@ -235,7 +235,8 @@ export function tabRenameBox(
   const width = Math.max(0, Math.min(Math.max(anchor.width, TAB_RENAME_MIN_WIDTH), room));
   const left = Math.max(TAB_RENAME_EDGE, Math.min(anchor.left, viewport.width - width - TAB_RENAME_EDGE));
   let top = anchor.bottom + TAB_RENAME_GAP;
-  if (top + TAB_RENAME_HEIGHT > viewport.height - TAB_RENAME_EDGE) top = anchor.top - TAB_RENAME_GAP - TAB_RENAME_HEIGHT;
+  if (top + TAB_RENAME_HEIGHT > viewport.height - TAB_RENAME_EDGE)
+    top = anchor.top - TAB_RENAME_GAP - TAB_RENAME_HEIGHT;
   top = Math.max(TAB_RENAME_EDGE, Math.min(top, viewport.height - TAB_RENAME_HEIGHT - TAB_RENAME_EDGE));
   return { left, top, width };
 }

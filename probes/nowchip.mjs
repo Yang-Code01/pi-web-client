@@ -68,9 +68,26 @@ const workspace = () => ({
 });
 const MANAGE = { pin: [], order: [A1, A2, B1], archived: [] };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -109,7 +126,17 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe" && s) {
         // 真桥的 state 不带 ws（它只挂在 sessions.list 的条目上）。
         const { ws: _ws, ...plain } = s;
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: plain, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: plain,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
       if (msg.type === "manage" && msg.action === "opened") {
         const id = String(msg.id ?? "");
@@ -117,7 +144,17 @@ server.on("upgrade", (req, socket, head) => {
         ws.send(JSON.stringify({ type: "manage", manage: MANAGE, workspace: workspace() }));
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, trash: [], tunnel: TUNNEL, workspace: workspace() }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        trash: [],
+        tunnel: TUNNEL,
+        workspace: workspace(),
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -170,7 +207,10 @@ ok(Boolean(c?.accent) && c?.accent !== "rgba(0, 0, 0, 0)", `工作区色点有�
 ok((c?.live ?? "").includes("live"), "本地会话的在线点是绿的");
 ok(c?.buttons === 0, "它不是按钮（票面：指示，不做动作）");
 const a1Accent = c?.accent;
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-expanded.png`), clip: { x: 0, y: 0, width: 1000, height: 110 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-expanded.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 110 },
+});
 
 // 2) 左栏收起：还在（横栏不是它的替代品）
 await page.locator('.side-toggle[data-side="left"]').click();
@@ -179,7 +219,10 @@ c = await chip();
 ok(c?.hidden === false && c?.count === 1, "左栏收起后这颗仍在");
 ok((await barTitle()) === "追加开发", "收起后名字没丢（那颗上还在）");
 ok((await page.locator(".pin-strip").isVisible()) === true, "（对照）收起时横栏也在，但那是另一条东西");
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-collapsed.png`), clip: { x: 0, y: 0, width: 1000, height: 140 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-collapsed.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 140 },
+});
 await page.locator('.side-toggle[data-side="left"]').click();
 await sleep(400);
 
@@ -193,15 +236,26 @@ ok(Boolean(c?.accent) && c?.accent !== a1Accent, `色点换成另一个工作区
 const b1Accent = c?.accent;
 
 // 4) 待处理：角标与本地队列一致，消掉就消失（树里用的也是 .badge.wait 这一套）
-cast({ type: "approval.add", sessionId: B1, approval: { id: "ap-1", sessionId: B1, title: "rm -rf", message: "x", createdAt: Date.now() } });
+cast({
+  type: "approval.add",
+  sessionId: B1,
+  approval: { id: "ap-1", sessionId: B1, title: "rm -rf", message: "x", createdAt: Date.now() },
+});
 await sleep(300);
 c = await chip();
 ok(c?.badge === "待确认" && c?.badgeCls.includes("wait"), `1 个待确认 → 角标「${c?.badge}」(${c?.badgeCls})`);
-cast({ type: "approval.add", sessionId: B1, approval: { id: "ap-2", sessionId: B1, title: "git push", message: "y", createdAt: Date.now() } });
+cast({
+  type: "approval.add",
+  sessionId: B1,
+  approval: { id: "ap-2", sessionId: B1, title: "git push", message: "y", createdAt: Date.now() },
+});
 await sleep(300);
 c = await chip();
 ok(c?.badge === "待确认 2", `2 个待确认 → 角标「${c?.badge}」`);
-await page.screenshot({ path: path.join(REPO, `.scratch/${SHOT}-pending.png`), clip: { x: 0, y: 0, width: 1000, height: 110 } });
+await page.screenshot({
+  path: path.join(REPO, `.scratch/${SHOT}-pending.png`),
+  clip: { x: 0, y: 0, width: 1000, height: 110 },
+});
 cast({ type: "approval.remove", sessionId: B1, id: "ap-1" });
 cast({ type: "approval.remove", sessionId: B1, id: "ap-2" });
 await sleep(400);
@@ -211,7 +265,13 @@ ok(c?.badge === "", "待确认清空后角标不占位置");
 cast({
   type: "ask.add",
   sessionId: B1,
-  ask: { id: "ask-1", sessionId: B1, sessionName: "客户甲的后台", createdAt: Date.now(), questions: [{ id: "q1", prompt: "继续吗？", options: [{ value: "y", label: "继续" }] }] },
+  ask: {
+    id: "ask-1",
+    sessionId: B1,
+    sessionName: "客户甲的后台",
+    createdAt: Date.now(),
+    questions: [{ id: "q1", prompt: "继续吗？", options: [{ value: "y", label: "继续" }] }],
+  },
 });
 await sleep(300);
 c = await chip();

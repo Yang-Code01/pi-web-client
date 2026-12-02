@@ -16,7 +16,8 @@ import os from "node:os";
 import path from "node:path";
 import { fetchPullRequestRef, isRefLockRace } from "../src/gitpr.ts";
 
-const git = (args, cwd) => execFileSync("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", windowsHide: true }).trim();
+const git = (args, cwd) =>
+  execFileSync("git", cwd ? ["-C", cwd, ...args] : args, { encoding: "utf8", windowsHide: true }).trim();
 const NO_ROUTES = { proxies: () => [], discover: async () => [] };
 
 const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pi-gitpr-lock-"));
@@ -71,7 +72,10 @@ try {
       fs.rmSync(lock, { force: true });
     }
     assert.equal(git(["rev-parse", "refs/pi-web/pr-7"], repo), first);
-    assert.ok(logs.some((l) => l.includes("正被另一个 git 进程写")), `应当留下重取日志：\n${logs.join("\n")}`);
+    assert.ok(
+      logs.some((l) => l.includes("正被另一个 git 进程写")),
+      `应当留下重取日志：\n${logs.join("\n")}`,
+    );
     assert.ok(!logs.some((l) => l.startsWith("代理")), "抢锁不是网络问题，不该去换代理");
   });
 

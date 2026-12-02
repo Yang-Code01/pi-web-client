@@ -144,19 +144,30 @@ function childProcessNames(text) {
     for (const raw of m[1].split(",")) {
       const piece = raw.trim().replace(/^type\s+/, "");
       if (!piece) continue;
-      const local = piece.split(/\s+as\s+/).pop()?.trim();
+      const local = piece
+        .split(/\s+as\s+/)
+        .pop()
+        ?.trim();
       if (local) names.add(local);
     }
   }
-  for (const m of text.matchAll(/import\s*\*\s*as\s+([\w$]+)\s*from\s*["'](?:node:)?child_process["']/g)) spaces.add(m[1]);
+  for (const m of text.matchAll(/import\s*\*\s*as\s+([\w$]+)\s*from\s*["'](?:node:)?child_process["']/g))
+    spaces.add(m[1]);
   for (const m of text.matchAll(/import\s+([\w$]+)\s+from\s*["'](?:node:)?child_process["']/g)) spaces.add(m[1]);
-  for (const m of text.matchAll(/(?:const|let|var)\s+\{([^}]*)\}\s*=\s*require\(\s*["'](?:node:)?child_process["']\s*\)/g)) {
+  for (const m of text.matchAll(
+    /(?:const|let|var)\s+\{([^}]*)\}\s*=\s*require\(\s*["'](?:node:)?child_process["']\s*\)/g,
+  )) {
     for (const raw of m[1].split(",")) {
-      const local = raw.trim().split(/\s*:\s*/).pop()?.trim();
+      const local = raw
+        .trim()
+        .split(/\s*:\s*/)
+        .pop()
+        ?.trim();
       if (local) names.add(local);
     }
   }
-  for (const m of text.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*require\(\s*["'](?:node:)?child_process["']\s*\)/g)) spaces.add(m[1]);
+  for (const m of text.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*require\(\s*["'](?:node:)?child_process["']\s*\)/g))
+    spaces.add(m[1]);
   return { names, spaces };
 }
 
@@ -166,7 +177,8 @@ function childProcessNames(text) {
  */
 function promisifyAliases(text, names, spaces) {
   const aliases = new Map();
-  const re = /(?:const|let|var)\s+([\w$]+)\s*=\s*(?:[\w$]+[ \t]*\.[ \t]*)?promisify\(\s*(?:(?:[\w$]+[ \t]*\.[ \t]*)?([\w$]+)[ \t]*\.[ \t]*)?(exec|execFile|spawn|execSync)\s*\)/g;
+  const re =
+    /(?:const|let|var)\s+([\w$]+)\s*=\s*(?:[\w$]+[ \t]*\.[ \t]*)?promisify\(\s*(?:(?:[\w$]+[ \t]*\.[ \t]*)?([\w$]+)[ \t]*\.[ \t]*)?(exec|execFile|spawn|execSync)\s*\)/g;
   for (const m of text.matchAll(re)) {
     const [, local, ns, api] = m;
     if (ns ? spaces.has(ns) : names.has(api)) aliases.set(local, api);
@@ -264,9 +276,18 @@ function selfTest() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spawn-hidden-"));
   const write = (name, body) => fs.writeFileSync(path.join(dir, name), body);
   write("bad.mjs", 'import { spawn } from "node:child_process";\nspawn("git", ["status"], { stdio: "ignore" });\n');
-  write("bad-false.mjs", 'import { execFileSync } from "node:child_process";\nexecFileSync("git", ["status"], { windowsHide: false });\n');
-  write("good.mjs", 'import { spawn } from "node:child_process";\nspawn("git", ["status"], { stdio: "ignore",\n  windowsHide: true });\n');
-  write("marked.mjs", 'import { execFileSync } from "node:child_process";\n// spawn-visible-ok: 自测用的例外\nexecFileSync("explorer", ["."]);\n');
+  write(
+    "bad-false.mjs",
+    'import { execFileSync } from "node:child_process";\nexecFileSync("git", ["status"], { windowsHide: false });\n',
+  );
+  write(
+    "good.mjs",
+    'import { spawn } from "node:child_process";\nspawn("git", ["status"], { stdio: "ignore",\n  windowsHide: true });\n',
+  );
+  write(
+    "marked.mjs",
+    'import { execFileSync } from "node:child_process";\n// spawn-visible-ok: 自测用的例外\nexecFileSync("explorer", ["."]);\n',
+  );
   write(
     "alias.mjs",
     'import { execFile } from "node:child_process";\nimport { promisify } from "node:util";\nconst run = promisify(execFile);\nrun("git", ["status"]);\n',
@@ -313,7 +334,9 @@ if (argv.includes("--self-test")) {
     process.exit(1);
   }
   if (!paths.length && scanned < MIN_FILES) {
-    console.error(`check-spawn-hidden: 只扫到 ${scanned} 个引用 child_process 的文件（应当 ≥ ${MIN_FILES}）；范围被改坏了？`);
+    console.error(
+      `check-spawn-hidden: 只扫到 ${scanned} 个引用 child_process 的文件（应当 ≥ ${MIN_FILES}）；范围被改坏了？`,
+    );
     process.exit(1);
   }
   if (problems.length) {

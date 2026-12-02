@@ -73,7 +73,14 @@ let bridgeLog = "";
 bridge.stdout.on("data", (b) => (bridgeLog += b.toString()));
 bridge.stderr.on("data", (b) => (bridgeLog += b.toString()));
 
-const piLog = () => (fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+const piLog = () =>
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 
 for (let i = 0; i < 100; i++) {
   try {
@@ -155,11 +162,28 @@ try {
     const p = document.querySelector(".perm-btn").getBoundingClientRect();
     const t = document.querySelector(".composer textarea").getBoundingClientRect();
     const r = document.querySelector(".composer .row").getBoundingClientRect();
-    return { c: { x: c.x, y: c.y, w: c.width, h: c.height, b: c.bottom }, p: { x: p.x, y: p.y, w: p.width, h: p.height }, t: { h: t.height, top: t.top }, row: r.height };
+    return {
+      c: { x: c.x, y: c.y, w: c.width, h: c.height, b: c.bottom },
+      p: { x: p.x, y: p.y, w: p.width, h: p.height },
+      t: { h: t.height, top: t.top },
+      row: r.height,
+    };
   });
-  check("竖着叠在权限按钮上方", geo.c.b <= geo.p.y && geo.p.y - geo.c.b <= 6, `继续底 ${geo.c.b.toFixed(1)} / 权限顶 ${geo.p.y.toFixed(1)}`);
-  check("同宽（一颗按钮宽的贴片，不是另一行）", Math.abs(geo.c.w - geo.p.w) < 1, `${geo.c.w.toFixed(1)} vs ${geo.p.w.toFixed(1)}`);
-  check("整行只比输入框高一点（≤ 6px）", geo.row - geo.t.h <= 6, `row ${geo.row.toFixed(1)} vs textarea ${geo.t.h.toFixed(1)}`);
+  check(
+    "竖着叠在权限按钮上方",
+    geo.c.b <= geo.p.y && geo.p.y - geo.c.b <= 6,
+    `继续底 ${geo.c.b.toFixed(1)} / 权限顶 ${geo.p.y.toFixed(1)}`,
+  );
+  check(
+    "同宽（一颗按钮宽的贴片，不是另一行）",
+    Math.abs(geo.c.w - geo.p.w) < 1,
+    `${geo.c.w.toFixed(1)} vs ${geo.p.w.toFixed(1)}`,
+  );
+  check(
+    "整行只比输入框高一点（≤ 6px）",
+    geo.row - geo.t.h <= 6,
+    `row ${geo.row.toFixed(1)} vs textarea ${geo.t.h.toFixed(1)}`,
+  );
   await shot("empty", await composerClip());
 
   // -- B. one finished turn, then one that gets interrupted --------------
@@ -195,13 +219,19 @@ try {
   await button.click();
   let sent = null;
   for (let i = 0; i < 100; i++) {
-    sent = piLog().slice(before).find((r) => r.t === "turn");
+    sent = piLog()
+      .slice(before)
+      .find((r) => r.t === "turn");
     if (sent) break;
     await sleep(100);
   }
   check("发出去的是字面「继续」", sent?.text === "继续", JSON.stringify(sent?.text));
   check("草稿还在输入框里", (await page.locator(".composer textarea").inputValue()) === "草稿别动");
-  const bubble = await page.locator(".msg.user .body").last().innerText().catch(() => "");
+  const bubble = await page
+    .locator(".msg.user .body")
+    .last()
+    .innerText()
+    .catch(() => "");
   check("对话里出现一条「继续」", bubble.trim() === "继续", JSON.stringify(bubble.slice(0, 40)));
   for (let i = 0; i < 100; i++) {
     if (!(await button.isDisabled())) break;
@@ -227,7 +257,9 @@ try {
   await enPage.locator(".continue-btn").click();
   let sentEn = null;
   for (let i = 0; i < 100; i++) {
-    sentEn = piLog().slice(beforeEn).find((r) => r.t === "turn");
+    sentEn = piLog()
+      .slice(beforeEn)
+      .find((r) => r.t === "turn");
     if (sentEn) break;
     await sleep(100);
   }
@@ -243,7 +275,10 @@ try {
     await sleep(100);
   }
   check("输入框上方出现提示条", (await bar.count()) === 1);
-  const barText = await page.locator(".bg-bar .bg-text").innerText().catch(() => "");
+  const barText = await page
+    .locator(".bg-bar .bg-text")
+    .innerText()
+    .catch(() => "");
   check("提示条说是子代理在跑", /子代理运行中/.test(barText), JSON.stringify(barText));
   check("提示条写着是谁", /researcher/.test(barText), JSON.stringify(barText));
   check(
@@ -254,9 +289,16 @@ try {
       return b.bottom <= r.top + 1;
     }),
   );
-  check("计时在走", /\d+:\d\d/.test(await page.locator(".bg-bar .bg-elapsed").innerText()), await page.locator(".bg-bar .bg-elapsed").innerText());
+  check(
+    "计时在走",
+    /\d+:\d\d/.test(await page.locator(".bg-bar .bg-elapsed").innerText()),
+    await page.locator(".bg-bar .bg-elapsed").innerText(),
+  );
   check("「继续」灰了 —— pi 会在它回来时接着做", await button.isDisabled());
-  const badges = await page.locator(".badge").allInnerTexts().catch(() => []);
+  const badges = await page
+    .locator(".badge")
+    .allInnerTexts()
+    .catch(() => []);
   check("左栏那枚是「后台」而不是「完成」", badges.includes("后台"), JSON.stringify(badges.slice(0, 8)));
   await shot("bg", await composerClip());
 
@@ -266,18 +308,48 @@ try {
   let sheet = page.locator(".sheet.bg-sheet");
   await sheet.waitFor({ timeout: 5000 }).catch(() => {});
   check("点横幅能开详情", (await sheet.count()) === 1);
-  check("标题是「子代理」", /^子代理$/.test((await page.locator(".sheet.bg-sheet .sheet-title").innerText().catch(() => "")).trim()));
-  const cardText = await page.locator(".bg-run").innerText().catch(() => "");
+  check(
+    "标题是「子代理」",
+    /^子代理$/.test(
+      (
+        await page
+          .locator(".sheet.bg-sheet .sheet-title")
+          .innerText()
+          .catch(() => "")
+      ).trim(),
+    ),
+  );
+  const cardText = await page
+    .locator(".bg-run")
+    .innerText()
+    .catch(() => "");
   check("详情里写着是谁", /researcher/.test(cardText), JSON.stringify(cardText.slice(0, 120)));
   check("详情里写着派了什么活", /look at the files/.test(cardText), JSON.stringify(cardText.slice(0, 120)));
   check("详情里带着 runId", /del_fake/.test(cardText));
   for (let i = 0; i < 40; i++) {
-    if (/continueState/.test(await page.locator(".bg-run-log").innerText().catch(() => ""))) break;
+    if (
+      /continueState/.test(
+        await page
+          .locator(".bg-run-log")
+          .innerText()
+          .catch(() => ""),
+      )
+    )
+      break;
     await sleep(100);
   }
-  const logText = await page.locator(".bg-run-log").innerText().catch(() => "");
+  const logText = await page
+    .locator(".bg-run-log")
+    .innerText()
+    .catch(() => "");
   check("过程里能看到它在跑什么", /continueState/.test(logText), JSON.stringify(logText.slice(0, 120)));
-  check("还在跑的时候没有「最终输出」", (await page.locator(".bg-run-out").isVisible().catch(() => false)) === false);
+  check(
+    "还在跑的时候没有「最终输出」",
+    (await page
+      .locator(".bg-run-out")
+      .isVisible()
+      .catch(() => false)) === false,
+  );
   await shot("bg-sheet", { x: 0, y: 0, width: 900, height: 620 });
   await page.locator(".sheet.bg-sheet .sheet-head button").click();
   check("关掉之后详情不在了", (await page.locator(".sheet.bg-sheet").count()) === 0);
@@ -286,7 +358,10 @@ try {
   const bgBadge = page.locator(".badge.clickable").first();
   check("「后台」徽标可点", (await bgBadge.count()) === 1);
   await bgBadge.click();
-  await page.locator(".sheet.bg-sheet").waitFor({ timeout: 5000 }).catch(() => {});
+  await page
+    .locator(".sheet.bg-sheet")
+    .waitFor({ timeout: 5000 })
+    .catch(() => {});
   check("点徽标也能开详情", (await page.locator(".sheet.bg-sheet").count()) === 1);
   await page.locator(".sheet.bg-sheet .sheet-head button").click();
 
@@ -304,10 +379,21 @@ try {
   // -- H. 跑完了（D170）：提示条翻成「看结果」，但「继续」不再被拦 -------------------
   await turn("BGDONE now");
   for (let i = 0; i < 100; i++) {
-    if (/已结束/.test(await page.locator(".bg-bar .bg-text").innerText().catch(() => ""))) break;
+    if (
+      /已结束/.test(
+        await page
+          .locator(".bg-bar .bg-text")
+          .innerText()
+          .catch(() => ""),
+      )
+    )
+      break;
     await sleep(100);
   }
-  const idleText = await page.locator(".bg-bar .bg-text").innerText().catch(() => "");
+  const idleText = await page
+    .locator(".bg-bar .bg-text")
+    .innerText()
+    .catch(() => "");
   check("完成通知一到，提示条翻成「已结束」", /子代理已结束/.test(idleText), JSON.stringify(idleText));
   check("跑完了就不再拦「继续」", !(await button.isDisabled()));
   check("跑完的样子不再闪", (await page.locator(".bg-bar.idle").count()) === 1);
@@ -318,10 +404,21 @@ try {
   sheet = page.locator(".sheet.bg-sheet");
   await sheet.waitFor({ timeout: 5000 }).catch(() => {});
   check("跑完之后徽标/横幅还点得开", (await sheet.count()) === 1);
-  const doneText = await page.locator(".bg-run").innerText().catch(() => "");
+  const doneText = await page
+    .locator(".bg-run")
+    .innerText()
+    .catch(() => "");
   check("卡片上写「已完成」", /已完成/.test(doneText), JSON.stringify(doneText.slice(0, 160)));
   check("是总耗时不是「结束至今」", /用了/.test(doneText), JSON.stringify(doneText.slice(0, 160)));
-  check("最终输出出来了", /三条接口都已对齐/.test(await page.locator(".bg-run-out").innerText().catch(() => "")));
+  check(
+    "最终输出出来了",
+    /三条接口都已对齐/.test(
+      await page
+        .locator(".bg-run-out")
+        .innerText()
+        .catch(() => ""),
+    ),
+  );
   await shot("bg-done-sheet", { x: 0, y: 0, width: 900, height: 620 });
   await page.locator(".sheet.bg-sheet .sheet-head button").click();
 

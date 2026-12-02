@@ -10,7 +10,13 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { displayUserText, normalizeUserText, skillExpansion, titleFromUserText, typedSkill } from "../src/sessionfile.ts";
+import {
+  displayUserText,
+  normalizeUserText,
+  skillExpansion,
+  titleFromUserText,
+  typedSkill,
+} from "../src/sessionfile.ts";
 import { entriesToItems } from "../src/items.ts";
 import { skillOf } from "../../web/src/skill.ts";
 
@@ -123,7 +129,12 @@ ok("folded item without location omits skillPath");
 
 // 10. An attached image appends `[图片]` to `contentText`; that is not user prose and must not end
 //     up as the command's args (the bubble draws its own 「附 N 张图片」 notice).
-const withImage = entriesToItems([entry("u4", null, [{ type: "text", text: withArgs }, { type: "image", mimeType: "image/png" }])])[0];
+const withImage = entriesToItems([
+  entry("u4", null, [
+    { type: "text", text: withArgs },
+    { type: "image", mimeType: "image/png" },
+  ]),
+])[0];
 assert.equal(withImage.text, "/skill:grill-me 看看 #72");
 assert.equal(withImage.images.length, 1);
 assert.equal(withImage.skill, "grill-me");

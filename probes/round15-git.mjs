@@ -47,12 +47,56 @@ const until = async (fn, ms, what) => {
 };
 const norm = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const REPO_INFO = { repo: REPO, branch: "main", detached: false, empty: false, dirty: 3 };
-const A = { id: "probe-git", name: "仓库里的会话", cwd: REPO, file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "分支探针" };
-const B = { id: "probe-plain", name: "不在仓库里的会话", cwd: path.resolve(REPO, "..", "not-a-repo"), file: null, owned: false, origin: "disk", running: false, done: false, updatedAt: Date.now() - 60_000, approvals: 0, asks: 0, locked: false, preview: "普通目录" };
+const A = {
+  id: "probe-git",
+  name: "仓库里的会话",
+  cwd: REPO,
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "分支探针",
+};
+const B = {
+  id: "probe-plain",
+  name: "不在仓库里的会话",
+  cwd: path.resolve(REPO, "..", "not-a-repo"),
+  file: null,
+  owned: false,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now() - 60_000,
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "普通目录",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 
 let sock = null;
 const send = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
@@ -66,7 +110,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -115,10 +162,29 @@ wss.on("connection", (ws) => {
     }
     if (msg.type === "subscribe") {
       const state = msg.sessionId === B.id ? B : A;
-      ws.send(JSON.stringify({ type: "session", sessionId: state.id, state, items: [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: state.id,
+          state,
+          items: [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
-  ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [A, B], manage: { pin: [], order: [], archive: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+  ws.send(
+    JSON.stringify({
+      type: "hello",
+      me: ME,
+      sessions: [A, B],
+      manage: { pin: [], order: [], archive: [], archived: [] },
+      trash: [],
+      tunnel: TUNNEL,
+    }),
+  );
 });
 
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -129,7 +195,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 860 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) >= 2, 8000, "session cards");
 
@@ -161,10 +229,25 @@ try {
   await until(async () => (await page.locator(".branch-sheet").count()) >= 1, 5000, "branch workbench");
   const branchButtons = page.locator(".branch-sheet .branch-tools button");
   const labels = await branchButtons.allInnerTexts();
-  log("branch header:", labels.map((s) => s.trim()).filter(Boolean).join(" · "));
-  assert(labels.some((s) => s.includes("复制分支名")), "the branch copy button is in the header");
-  assert(labels.some((s) => s.includes("复制路径")), "the path copy button is in the header");
-  assert((await page.locator('.branch-sheet [data-copy-path="1"]').count()) === 1, "the path copy button is marked for tests");
+  log(
+    "branch header:",
+    labels
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(" · "),
+  );
+  assert(
+    labels.some((s) => s.includes("复制分支名")),
+    "the branch copy button is in the header",
+  );
+  assert(
+    labels.some((s) => s.includes("复制路径")),
+    "the path copy button is in the header",
+  );
+  assert(
+    (await page.locator('.branch-sheet [data-copy-path="1"]').count()) === 1,
+    "the path copy button is marked for tests",
+  );
   await page.screenshot({ path: path.join(OUT, "2-workbench.png") });
   await page.locator(".branch-sheet .branch-x").click();
   await until(async () => (await page.locator(".branch-sheet").count()) === 0, 4000, "workbench closes");
@@ -173,15 +256,33 @@ try {
   send({ type: "session.state", session: { ...A, running: true, updatedAt: Date.now() } });
   await until(async () => (await page.locator(".hint-status.busy").count()) >= 1, 5000, "busy line");
   const busy = page.locator(".hint-status.busy").first();
-  send({ type: "tool", sessionId: A.id, phase: "start", toolCallId: "t1", name: "bash", args: { command: "npm test" }, summary: `cd ${REPO} && npm test` });
+  send({
+    type: "tool",
+    sessionId: A.id,
+    phase: "start",
+    toolCallId: "t1",
+    name: "bash",
+    args: { command: "npm test" },
+    summary: `cd ${REPO} && npm test`,
+  });
   // 状态行不再报「正在执行 bash」：转圈 + 中断就位即可，细节在右栏「执行 → 现在」。
   // 但要等 tool 帧真的被处理完（工具卡出现）再断言，否则「没写文字」可能只是帧还没到。
   // 工具卡是 `.tool` 直插「工具操作」模块，外面没有 `.msg` 包裹；按 live-tool:t1 精确定位。
-  await until(async () => (await page.locator('.tool[data-item-id="live-tool:t1"]').count()) >= 1, 5000, "tool card for t1");
+  await until(
+    async () => (await page.locator('.tool[data-item-id="live-tool:t1"]').count()) >= 1,
+    5000,
+    "tool card for t1",
+  );
   assert((await busy.locator(".act-text").count()) === 0, "the busy line no longer names the tool");
   log("busy row: spinner + 中断 ✓");
   assert((await busy.locator(".cwd-chip").count()) === 1, "the path chip is still there while running");
-  assert((await busy.locator(".cwd-chip").first().evaluate((n) => n.parentElement?.firstElementChild === n)) === true, "the path chip stays first in the busy line");
+  assert(
+    (await busy
+      .locator(".cwd-chip")
+      .first()
+      .evaluate((n) => n.parentElement?.firstElementChild === n)) === true,
+    "the path chip stays first in the busy line",
+  );
   assert((await busy.locator(".git-chip").count()) === 0, "no flat branch tail while running");
   await page.screenshot({ path: path.join(OUT, "3-running.png") });
 
@@ -193,24 +294,37 @@ try {
 
   // 5) A directory that is not a repo: last segment + chevron; clicking opens 目录与仓库.
   await page.locator(".session-card", { hasText: B.name }).first().click();
-  await until(async () => (await page.locator(".cwd-chip").innerText()).includes("not-a-repo"), 8000, "chip for the plain directory");
+  await until(
+    async () => (await page.locator(".cwd-chip").innerText()).includes("not-a-repo"),
+    8000,
+    "chip for the plain directory",
+  );
   const plainChip = page.locator(".cwd-chip").first();
   const plainText = (await plainChip.innerText()).replace(/\s+/g, " ").trim();
   const plainTitle = await plainChip.getAttribute("title");
   log("non-repo chip:", plainText, "|", String(plainTitle).replace(/\s+/g, " | "));
-  assert(plainText.includes("not-a-repo") && plainText.includes("›"), `non-repo chip is the last segment + chevron (got ${JSON.stringify(plainText)})`);
+  assert(
+    plainText.includes("not-a-repo") && plainText.includes("›"),
+    `non-repo chip is the last segment + chevron (got ${JSON.stringify(plainText)})`,
+  );
   assert(!plainText.includes("⎇"), "no git mark outside a repo");
   assert((await hint.locator("kbd").count()) === 0, "the key hints stay in the tooltip here too");
   assert(String(plainTitle).includes("点一下打开目录与仓库"), "the tooltip says the click opens folder + repos");
   await page.screenshot({ path: path.join(OUT, "4-non-repo.png") });
   await plainChip.click();
   await until(async () => (await page.locator(".repos-sheet").count()) >= 1, 5000, "folder + repos window");
-  assert((await page.locator(".repos-sheet .repos-copy").count()) === 1, "the folder window keeps its copy-path button");
+  assert(
+    (await page.locator(".repos-sheet .repos-copy").count()) === 1,
+    "the folder window keeps its copy-path button",
+  );
   await page.screenshot({ path: path.join(OUT, "5-repos.png") });
   await page.locator(".repos-sheet .repos-x").click();
 
   // Switching sessions asks the bridge again (fresh=1), so a checkout in the terminal shows up.
-  assert(gitCalls.some((c) => c.fresh && norm(c.dir) === norm(B.cwd)), "switching to a session refetches with fresh=1");
+  assert(
+    gitCalls.some((c) => c.fresh && norm(c.dir) === norm(B.cwd)),
+    "switching to a session refetches with fresh=1",
+  );
   log("fresh refetch on session switch ✓");
   log("ALL OK");
 } finally {

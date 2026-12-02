@@ -38,7 +38,15 @@ async function login(base) {
 const api = (base, cookie) => ({
   get: async (p) => (await fetch(base + p, { headers: { cookie } })).json(),
   post: async (p, body) =>
-    (await fetch(base + p, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body ?? {}) })).json().catch(() => ({})),
+    (
+      await fetch(base + p, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify(body ?? {}),
+      })
+    )
+      .json()
+      .catch(() => ({})),
 });
 
 // ---- 准备：A 加 B 为联系人，两边各说几句，好让截图里有自己的、对方的气泡。
@@ -136,7 +144,11 @@ await openChat(page);
 await setTheme(other, "mac-light");
 await sleep(400);
 const live = await look(page);
-check("别的标签页换成 Mac 浅色，开着的内网通当场跟", live.theme === "mac-light" && live.ui === "mac", `${live.theme}/${live.ui}`);
+check(
+  "别的标签页换成 Mac 浅色，开着的内网通当场跟",
+  live.theme === "mac-light" && live.ui === "mac",
+  `${live.theme}/${live.ui}`,
+);
 await other.close();
 
 // ---- 3. 弹框（iframe）里：Mac 下 iframe 透明，外层玻璃透上来
@@ -150,7 +162,11 @@ for (const theme of ["mac-light", "mac-dark"]) {
   await openChat(frame);
   const l = await look(frame);
   check(`弹框 ${theme}：iframe 里同一套主题`, l.theme === theme && l.ui === "mac", `${l.theme}/${l.ui}`);
-  check(`弹框 ${theme}：页面底透明`, l.bodyBg === "rgba(0, 0, 0, 0)" && l.bodyImg === "none", `${l.bodyBg} ${l.bodyImg.slice(0, 30)}`);
+  check(
+    `弹框 ${theme}：页面底透明`,
+    l.bodyBg === "rgba(0, 0, 0, 0)" && l.bodyImg === "none",
+    `${l.bodyBg} ${l.bodyImg.slice(0, 30)}`,
+  );
   const frameBg = await page.$eval(".peer-frame", (el) => getComputedStyle(el).backgroundColor);
   check(`弹框 ${theme}：iframe 元素也透明`, frameBg === "rgba(0, 0, 0, 0)", frameBg);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `embedded-${theme}.png`) });
@@ -163,10 +179,14 @@ await openChat(page);
 const before = await page.$$eval(".msg .bub", (n) => n.length);
 await page.evaluate(() => {
   window.__bounced = new Set();
-  document.addEventListener("animationstart", (ev) => {
-    const m = ev.target.closest?.(".msg");
-    if (m && ev.target.classList.contains("bub")) window.__bounced.add(m.dataset.id);
-  }, true);
+  document.addEventListener(
+    "animationstart",
+    (ev) => {
+      const m = ev.target.closest?.(".msg");
+      if (m && ev.target.classList.contains("bub")) window.__bounced.add(m.dataset.id);
+    },
+    true,
+  );
 });
 await page.click(".box [contenteditable], .box textarea");
 await page.keyboard.type("抖不抖");

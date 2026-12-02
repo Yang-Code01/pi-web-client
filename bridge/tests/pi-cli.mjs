@@ -23,7 +23,10 @@ fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(STATE, { recursive: true });
 fs.mkdirSync(path.join(AGENT, "sessions"), { recursive: true });
 fs.mkdirSync(path.join(PKG, "extensions"), { recursive: true });
-fs.writeFileSync(path.join(PKG, "package.json"), JSON.stringify({ name: "demo-pkg", version: "1.0.0", keywords: ["pi-package"] }));
+fs.writeFileSync(
+  path.join(PKG, "package.json"),
+  JSON.stringify({ name: "demo-pkg", version: "1.0.0", keywords: ["pi-package"] }),
+);
 fs.writeFileSync(path.join(PKG, "extensions", "x.ts"), "export default function () {}\n");
 
 // The parsers, without a bridge.
@@ -41,10 +44,23 @@ const check = (cond, msg) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 log("A. argv is built, not passed through");
-check(JSON.stringify(buildArgs({ op: "pkg.install", source: "npm:foo", local: true }).args) === JSON.stringify(["install", "npm:foo", "--local"]), "install argv");
-check(JSON.stringify(buildArgs({ op: "mcp.add", name: "gh", command: "npx", args: ["-y", "srv"], env: ["A=1"] }).args) === JSON.stringify(["mcp", "add", "gh", "--env", "A=1", "--", "npx", "-y", "srv"]), "mcp add argv (stdio)");
+check(
+  JSON.stringify(buildArgs({ op: "pkg.install", source: "npm:foo", local: true }).args) ===
+    JSON.stringify(["install", "npm:foo", "--local"]),
+  "install argv",
+);
+check(
+  JSON.stringify(buildArgs({ op: "mcp.add", name: "gh", command: "npx", args: ["-y", "srv"], env: ["A=1"] }).args) ===
+    JSON.stringify(["mcp", "add", "gh", "--env", "A=1", "--", "npx", "-y", "srv"]),
+  "mcp add argv (stdio)",
+);
 let threw = 0;
-for (const bad of [{ op: "mcp.add", name: "a b", command: "x" }, { op: "pkg.install", source: "x\n--evil" }, { op: "mcp.add", name: "a", url: "file:///etc" }, { op: "rm -rf" }]) {
+for (const bad of [
+  { op: "mcp.add", name: "a b", command: "x" },
+  { op: "pkg.install", source: "x\n--evil" },
+  { op: "mcp.add", name: "a", url: "file:///etc" },
+  { op: "rm -rf" },
+]) {
   try {
     buildArgs(bad);
   } catch {
@@ -52,13 +68,31 @@ for (const bad of [{ op: "mcp.add", name: "a b", command: "x" }, { op: "pkg.inst
   }
 }
 check(threw === 4, "bad names / newlines / non-http URLs / unknown ops refused");
-check(JSON.stringify(parsePackages("User packages:\n  npm:a\n    C:\\x\\a\n  ..\\pkg\n    C:\\pkg\nProject packages:\n  npm:b\n")) === JSON.stringify([{ scope: "user", source: "npm:a", path: "C:\\x\\a" }, { scope: "user", source: "..\\pkg", path: "C:\\pkg" }, { scope: "project", source: "npm:b", path: null }]), "pi list parsed");
+check(
+  JSON.stringify(
+    parsePackages("User packages:\n  npm:a\n    C:\\x\\a\n  ..\\pkg\n    C:\\pkg\nProject packages:\n  npm:b\n"),
+  ) ===
+    JSON.stringify([
+      { scope: "user", source: "npm:a", path: "C:\\x\\a" },
+      { scope: "user", source: "..\\pkg", path: "C:\\pkg" },
+      { scope: "project", source: "npm:b", path: null },
+    ]),
+  "pi list parsed",
+);
 
 delete process.env.PI_BIN;
 const bridgeOut = [];
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
   cwd: REPO,
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_TUNNEL: "0", PI_AGENT_DIR: AGENT, PI_CODING_AGENT_DIR: AGENT, PI_OFFLINE: "1" },
+  env: {
+    ...process.env,
+    PI_WEB_PORT: String(PORT),
+    PI_WEB_STATE: STATE,
+    PI_WEB_TUNNEL: "0",
+    PI_AGENT_DIR: AGENT,
+    PI_CODING_AGENT_DIR: AGENT,
+    PI_OFFLINE: "1",
+  },
   stdio: ["ignore", "pipe", "pipe"],
 });
 bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
@@ -98,7 +132,11 @@ try {
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "passphrase");
   await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
-  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ passphrase: pass }) });
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: pass }),
+  });
   const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
   ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie } });
   ws.on("message", (buf) => {
@@ -120,24 +158,48 @@ try {
   check(Array.isArray(d.data) && d.data.length === 0, "nothing installed in the fixture");
   const mark = seen.length;
   d = await run({ op: "pkg.install", source: PKG }, "install");
-  const out = seen.slice(mark).filter((m) => m.type === "picli.out").map((m) => m.text).join("");
+  const out = seen
+    .slice(mark)
+    .filter((m) => m.type === "picli.out")
+    .map((m) => m.text)
+    .join("");
   check(d.code === 0 && /Installed/.test(out), `installed, output streamed (${out.trim().split("\n").pop()})`);
-  check(JSON.parse(fs.readFileSync(path.join(AGENT, "settings.json"), "utf8")).packages?.length === 1, "pi recorded it in the fixture settings.json");
+  check(
+    JSON.parse(fs.readFileSync(path.join(AGENT, "settings.json"), "utf8")).packages?.length === 1,
+    "pi recorded it in the fixture settings.json",
+  );
   d = await run({ op: "pkg.list" }, "list one");
   const row = d.data?.[0];
-  check(row?.scope === "user" && path.resolve(row.path) === path.resolve(PKG), `listed with its path (${JSON.stringify(row)})`);
+  check(
+    row?.scope === "user" && path.resolve(row.path) === path.resolve(PKG),
+    `listed with its path (${JSON.stringify(row)})`,
+  );
   await waitFor((m) => m.type === "catalog", 30000, "catalog after install");
   d = await run({ op: "pkg.remove", source: row.path }, "remove");
-  check(d.code === 0 && JSON.parse(fs.readFileSync(path.join(AGENT, "settings.json"), "utf8")).packages.length === 0, "removed by its resolved path");
+  check(
+    d.code === 0 && JSON.parse(fs.readFileSync(path.join(AGENT, "settings.json"), "utf8")).packages.length === 0,
+    "removed by its resolved path",
+  );
 
   log("C. MCP servers");
   d = await run({ op: "mcp.add", name: "bogus", command: "definitely-not-a-command", args: ["--x"] }, "mcp add");
-  check(d.code === 0 && JSON.parse(fs.readFileSync(path.join(AGENT, "mcp.json"), "utf8")).mcpServers?.bogus?.command === "definitely-not-a-command", "added to the fixture mcp.json");
+  check(
+    d.code === 0 &&
+      JSON.parse(fs.readFileSync(path.join(AGENT, "mcp.json"), "utf8")).mcpServers?.bogus?.command ===
+        "definitely-not-a-command",
+    "added to the fixture mcp.json",
+  );
   d = await run({ op: "mcp.list" }, "mcp list");
   const srv = d.data?.servers?.find((x) => x.name === "bogus");
-  check(srv && srv.state === "failed" && srv.error, `listed with its state and error even though pi exits 1 (${srv?.state})`);
+  check(
+    srv && srv.state === "failed" && srv.error,
+    `listed with its state and error even though pi exits 1 (${srv?.state})`,
+  );
   d = await run({ op: "mcp.remove", name: "bogus" }, "mcp remove");
-  check(d.code === 0 && !JSON.parse(fs.readFileSync(path.join(AGENT, "mcp.json"), "utf8")).mcpServers?.bogus, "removed");
+  check(
+    d.code === 0 && !JSON.parse(fs.readFileSync(path.join(AGENT, "mcp.json"), "utf8")).mcpServers?.bogus,
+    "removed",
+  );
   const bad = await run({ op: "mcp.add", name: "bad name", command: "x" }, "bad");
   check(d && bad.code === -1 && /服务名/.test(bad.error ?? ""), "invalid request refused before anything runs");
 } catch (err) {

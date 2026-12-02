@@ -79,7 +79,11 @@ export class ComposerComplete {
   completePinned = false;
 
   /** pi's commands for the current session (get_commands), for the `/` menu. */
-  private piCommands: { sessionId: string; at: number; list: { name: string; description: string; source: string; viewable?: boolean }[] } | null = null;
+  private piCommands: {
+    sessionId: string;
+    at: number;
+    list: { name: string; description: string; source: string; viewable?: boolean }[];
+  } | null = null;
 
   private fileQuerySeq = 0;
 
@@ -94,8 +98,16 @@ export class ComposerComplete {
     const cmd = slashSpan(text, caret);
     if (cmd) {
       const query = cmd.query;
-      if (!this.piCommands || this.piCommands.sessionId !== this.host.currentId || Date.now() - this.piCommands.at > 60_000) {
-        this.piCommands = { sessionId: this.host.currentId, at: Date.now(), list: this.piCommands?.sessionId === this.host.currentId ? this.piCommands.list : [] };
+      if (
+        !this.piCommands ||
+        this.piCommands.sessionId !== this.host.currentId ||
+        Date.now() - this.piCommands.at > 60_000
+      ) {
+        this.piCommands = {
+          sessionId: this.host.currentId,
+          at: Date.now(),
+          list: this.piCommands?.sessionId === this.host.currentId ? this.piCommands.list : [],
+        };
         this.host.send({ type: "commands", sessionId: this.host.currentId, cwd: this.host.session?.cwd });
       }
       this.show("cmd", cmd.start, cmd.end, query, this.commandItems(query));
@@ -109,7 +121,9 @@ export class ComposerComplete {
       // Keep the old rows while the next answer is on its way: no flicker per keystroke.
       if (!this.complete || this.complete.mode !== "file") this.show("file", start, end, query, []);
       else Object.assign(this.complete, { start, end, query });
-      fetch(`/api/files?id=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(query)}`, { credentials: "same-origin" })
+      fetch(`/api/files?id=${encodeURIComponent(sessionId)}&q=${encodeURIComponent(query)}`, {
+        credentials: "same-origin",
+      })
         .then((r) => r.json())
         .then((out: { files?: string[] }) => {
           if (seq !== this.fileQuerySeq || this.complete?.mode !== "file" || this.host.currentId !== sessionId) return;
@@ -126,7 +140,12 @@ export class ComposerComplete {
 
   /** Built-in commands the page runs itself, then pi's own (extension / template / skill). */
   private commandItems(query: string): CommandItem[] {
-    const all: CommandItem[] = BUILTIN_COMMANDS.map(([name, desc]) => ({ insert: `/${name} `, label: `/${name}`, desc, tag: tr("内建") }));
+    const all: CommandItem[] = BUILTIN_COMMANDS.map(([name, desc]) => ({
+      insert: `/${name} `,
+      label: `/${name}`,
+      desc,
+      tag: tr("内建"),
+    }));
     const tagOf: Record<string, string> = { extension: tr("扩展"), prompt: tr("模板"), skill: tr("技能") };
     for (const c of this.piCommands?.list ?? []) {
       if (all.some((x) => x.label === `/${c.name}`)) continue;
@@ -151,7 +170,8 @@ export class ComposerComplete {
       if (row) this.host.els.composerHost.insertBefore(node, row);
       else this.host.els.composerHost.append(node);
     }
-    const sel = this.complete && this.complete.mode === mode ? Math.min(this.complete.sel, Math.max(0, items.length - 1)) : 0;
+    const sel =
+      this.complete && this.complete.mode === mode ? Math.min(this.complete.sel, Math.max(0, items.length - 1)) : 0;
     this.complete = { mode, start, end, query, items, sel, node };
     this.paint();
   }
@@ -273,7 +293,11 @@ export class ComposerComplete {
     switch (msg.type as ServerFrameType) {
       case "commands":
         if (msg.sessionId !== this.host.currentId) break;
-        this.piCommands = { sessionId: String(msg.sessionId), at: Date.now(), list: Array.isArray(msg.commands) ? msg.commands : [] };
+        this.piCommands = {
+          sessionId: String(msg.sessionId),
+          at: Date.now(),
+          list: Array.isArray(msg.commands) ? msg.commands : [],
+        };
         if (this.complete?.mode === "cmd") this.update();
         break;
       default:

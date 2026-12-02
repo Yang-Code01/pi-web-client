@@ -70,7 +70,14 @@ if (lenMismatch) {
   );
 }
 
-if (lenMismatch || missingInWeb.length || extraInWeb.length || dupes(peerIds).length || dupes(webIds).length || !peerIds.length) {
+if (
+  lenMismatch ||
+  missingInWeb.length ||
+  extraInWeb.length ||
+  dupes(peerIds).length ||
+  dupes(webIds).length ||
+  !peerIds.length
+) {
   if (!peerIds.length) console.error("peer-avatars-check: peer 侧清单是空的");
   if (missingInWeb.length) console.error(`peer 有、web 没画：${missingInWeb.join(", ")}`);
   if (extraInWeb.length) console.error(`web 画了、peer 不认：${extraInWeb.join(", ")}`);

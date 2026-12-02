@@ -49,7 +49,9 @@ async function waitHealthy() {
   for (let i = 0; i < 120; i += 1) {
     try {
       if ((await fetch(`${BASE}/healthz`)).ok) return;
-    } catch { /* bridge is starting */ }
+    } catch {
+      /* bridge is starting */
+    }
     await sleep(100);
   }
   throw new Error(`bridge did not become healthy:\n${bridgeLog.slice(-3000)}`);
@@ -111,15 +113,35 @@ try {
   first.ws.send(JSON.stringify({ type: "prompt", sessionId, text: "PLAN snapshot scenario" }));
   const planFrame = await waitFor(
     first.frames,
-    (frame) => frame.type === "plan" && frame.sessionId === sessionId && frame.plan?.tasks?.some((task) => task.id === 2 && task.status === "in_progress"),
+    (frame) =>
+      frame.type === "plan" &&
+      frame.sessionId === sessionId &&
+      frame.plan?.tasks?.some((task) => task.id === 2 && task.status === "in_progress"),
     promptAt,
   );
   assert.ok(planFrame, "todo tool completion broadcasts the full plan snapshot");
-  assert.deepEqual(planFrame.plan.tasks.map((task) => task.id), [1, 2, 3, 4]);
-  const liveTodoItem = await waitFor(first.frames, (frame) => frame.type === "item.replace" && frame.sessionId === sessionId && frame.item?.kind === "tool" && frame.item.name === "todo", promptAt);
+  assert.deepEqual(
+    planFrame.plan.tasks.map((task) => task.id),
+    [1, 2, 3, 4],
+  );
+  const liveTodoItem = await waitFor(
+    first.frames,
+    (frame) =>
+      frame.type === "item.replace" &&
+      frame.sessionId === sessionId &&
+      frame.item?.kind === "tool" &&
+      frame.item.name === "todo",
+    promptAt,
+  );
   assert.ok(liveTodoItem, "live todo completion replaces the tool item");
   assert.deepEqual(liveTodoItem.item.plan, planFrame.plan, "live todo item carries the resulting plan snapshot");
-  assert.ok(await waitFor(first.frames, (frame) => frame.type === "pi.status" && frame.sessionId === sessionId && frame.running === false, promptAt));
+  assert.ok(
+    await waitFor(
+      first.frames,
+      (frame) => frame.type === "pi.status" && frame.sessionId === sessionId && frame.running === false,
+      promptAt,
+    ),
+  );
   socket.close();
   socket = null;
   await stopBridge(bridge);
@@ -134,17 +156,37 @@ try {
   await second.opened;
   await waitFor(second.frames, (frame) => frame.type === "hello");
   second.ws.send(JSON.stringify({ type: "subscribe", sessionId }));
-  const reopened = await waitFor(second.frames, (frame) => frame.type === "session" && frame.sessionId === sessionId && frame.history);
+  const reopened = await waitFor(
+    second.frames,
+    (frame) => frame.type === "session" && frame.sessionId === sessionId && frame.history,
+  );
   assert.ok(reopened, "reopening a session returns its history frame");
-  assert.deepEqual(reopened.plan?.tasks.map((task) => task.id), [1, 2, 3, 4]);
+  assert.deepEqual(
+    reopened.plan?.tasks.map((task) => task.id),
+    [1, 2, 3, 4],
+  );
   assert.equal(reopened.plan?.tasks.find((task) => task.id === 2)?.status, "in_progress");
   const replayedTodoItem = reopened.items.find((item) => item.kind === "tool" && item.name === "todo");
   assert.ok(replayedTodoItem, "replayed tail includes the todo tool item");
   assert.deepEqual(replayedTodoItem.plan, reopened.plan, "replayed todo item carries its historical snapshot");
-  assert.ok(reopened.history.turns.length > reopened.items.length, `${reopened.history.turns.length} full turns vs ${reopened.items.length} tail-page items`);
-  assert.equal(reopened.history.turns[1]?.id, reopened.plan?.listedRound, "listing round is retained from the persisted branch snapshot");
-  assert.equal(reopened.items.some((item) => item.id === reopened.plan?.listedRound), false, "the listed round is not on the returned tail page");
-  assert.ok(reopened.history.turns.some((turn) => turn.id === reopened.plan?.listedRound), "the full turn index still resolves the listing round");
+  assert.ok(
+    reopened.history.turns.length > reopened.items.length,
+    `${reopened.history.turns.length} full turns vs ${reopened.items.length} tail-page items`,
+  );
+  assert.equal(
+    reopened.history.turns[1]?.id,
+    reopened.plan?.listedRound,
+    "listing round is retained from the persisted branch snapshot",
+  );
+  assert.equal(
+    reopened.items.some((item) => item.id === reopened.plan?.listedRound),
+    false,
+    "the listed round is not on the returned tail page",
+  );
+  assert.ok(
+    reopened.history.turns.some((turn) => turn.id === reopened.plan?.listedRound),
+    "the full turn index still resolves the listing round",
+  );
 
   console.log("exec-plan-e2e: plan frame and replayed session snapshot passed");
 } catch (error) {

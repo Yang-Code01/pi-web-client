@@ -58,25 +58,67 @@ const BULLET = (i) =>
 const answers = (n) => {
   const out = [];
   for (let i = 0; i < n; i++) {
-    out.push({ id: `u${i}`, kind: "user", text: ASK[i], images: [], ts: new Date(Date.now() - (n - i) * 60000).toISOString() });
+    out.push({
+      id: `u${i}`,
+      kind: "user",
+      text: ASK[i],
+      images: [],
+      ts: new Date(Date.now() - (n - i) * 60000).toISOString(),
+    });
     const paras = [];
-    for (let k = 0; k < 14; k++) paras.push(`${BULLET(i)}\n\n- 要点 ${k + 1}：把 buildModal() 换成共用的一份\n- 要点 ${k + 1}：计时器挪到右上角`);
-    out.push({ id: `a${i}`, kind: "assistant", text: paras.join("\n\n"), thinking: "", model: "probe", ts: new Date(Date.now() - (n - i) * 59000).toISOString() });
+    for (let k = 0; k < 14; k++)
+      paras.push(`${BULLET(i)}\n\n- 要点 ${k + 1}：把 buildModal() 换成共用的一份\n- 要点 ${k + 1}：计时器挪到右上角`);
+    out.push({
+      id: `a${i}`,
+      kind: "assistant",
+      text: paras.join("\n\n"),
+      thinking: "",
+      model: "probe",
+      ts: new Date(Date.now() - (n - i) * 59000).toISOString(),
+    });
   }
   return out;
 };
 
 const SESSION = {
-  id: "probe-last", name: "最后一轮 · 4 轮", cwd: path.join(REPO, ".scratch/probe-work/x"), file: null,
-  owned: true, origin: "web", running: false, done: false, updatedAt: Date.now(),
-  approvals: 0, asks: 0, locked: false, preview: "", items: answers(4),
+  id: "probe-last",
+  name: "最后一轮 · 4 轮",
+  cwd: path.join(REPO, ".scratch/probe-work/x"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items: answers(4),
 };
 const strip = ({ items: _drop, ...rest }) => rest;
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -85,12 +127,16 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
-  if (url.pathname === "/api/dirs") return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
+  if (url.pathname === "/api/dirs")
+    return json(200, { path: url.searchParams.get("path") ?? "", parent: "F:", dirs: [], files: [], error: "" });
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
   if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -118,7 +164,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: SESSION.id, state: strip(SESSION), items: SESSION.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: SESSION.id,
+          state: strip(SESSION),
+          items: SESSION.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(SESSION)], manage, trash: [], tunnel: TUNNEL }));
@@ -128,20 +184,27 @@ await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 log("fake bridge on", BASE);
 
 const rect = (page, sel, i = 0) =>
-  page.evaluate(([s, k]) => {
-    const node = document.querySelectorAll(s)[k];
-    if (!node) return null;
-    const r = node.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
-  }, [sel, i]);
-const gapBelow = (page) => page.evaluate(() => {
-  const s = document.querySelector(".chat-scroll");
-  return s.scrollHeight - s.scrollTop - s.clientHeight;
-});
+  page.evaluate(
+    ([s, k]) => {
+      const node = document.querySelectorAll(s)[k];
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+    },
+    [sel, i],
+  );
+const gapBelow = (page) =>
+  page.evaluate(() => {
+    const s = document.querySelector(".chat-scroll");
+    return s.scrollHeight - s.scrollTop - s.clientHeight;
+  });
 const scrollTopOf = (page) => page.evaluate(() => document.querySelector(".chat-scroll").scrollTop);
 /** 那一轮的用户气泡此刻是否在闪（.turn-flash 只亮 1200ms，必须在点完后立刻读）。 */
 const flashing = (page, k) =>
-  page.evaluate((n) => document.querySelectorAll(".chat-scroll .msg.user")[n]?.classList.contains("turn-flash") ?? false, k);
+  page.evaluate(
+    (n) => document.querySelectorAll(".chat-scroll .msg.user")[n]?.classList.contains("turn-flash") ?? false,
+    k,
+  );
 /** 等平滑滚动停下来：连续三次采样同一个 scrollTop。 */
 async function settle(page) {
   let last = -1;
@@ -166,10 +229,17 @@ const userCount = (page) => page.locator(lastUserSel).count();
 async function openPanel(page) {
   if (await page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open"))) return;
   await page.locator(".turn-hit").hover();
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")), 4000, "the list opens");
-  await until(async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")), 4000, "the expansion settles");
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("open")),
+    4000,
+    "the list opens",
+  );
+  await until(
+    async () => page.evaluate(() => document.querySelector(".turn-rail").classList.contains("settled")),
+    4000,
+    "the expansion settles",
+  );
 }
-
 
 /** 点一行/刻度之后量「那一轮的用户气泡在哪」。`i` 是用户消息在正文里的序号。 */
 async function checkLandsOn(page, i, label, flash) {
@@ -178,7 +248,10 @@ async function checkLandsOn(page, i, label, flash) {
   const r = await rect(page, lastUserSel, i);
   const gap = await gapBelow(page);
   log(`${label}: round ${i + 1} top`, r.top.toFixed(1), "pane", top.toFixed(1), "gap below", gap, "flash", flash);
-  assert(Math.abs(r.top - (top + 6)) < 20, `${label}: round ${i + 1} lands at the top (top ${r.top.toFixed(1)}, pane ${top.toFixed(1)})`);
+  assert(
+    Math.abs(r.top - (top + 6)) < 20,
+    `${label}: round ${i + 1} lands at the top (top ${r.top.toFixed(1)}, pane ${top.toFixed(1)})`,
+  );
   assert(gap > 200, `${label}: there is still a long way down from round ${i + 1} (gap ${gap})`);
   assert(flash, `${label}: round ${i + 1} flashes its user bubble`);
   assert(await page.locator(".chat-jump").isVisible(), `${label}: jumping up stops following (回到底部 is back)`);
@@ -189,8 +262,12 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
-  page.on("pageerror", (e) => log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")));
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
+  page.on("pageerror", (e) =>
+    log("page error:", e.message, (e.stack ?? "").split(String.fromCharCode(10)).slice(0, 4).join(" | ")),
+  );
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 1, 8000, "the session card");
   await page.locator('.session-card[data-id="probe-last"]').click();
@@ -205,7 +282,9 @@ try {
   //    收起时那一列短横只是它的「影子」形态（指针落上去就会展开成面板，见 D265），
   //    这里用 evaluate 直接触发它的 click（键盘聚焦 + Enter 是同一条路），点的仍是那个处理器。
   await page.mouse.move(40, 40);
-  await page.evaluate(() => document.querySelectorAll(".turn-row")[document.querySelectorAll(".turn-row").length - 1].click());
+  await page.evaluate(() =>
+    document.querySelectorAll(".turn-row")[document.querySelectorAll(".turn-row").length - 1].click(),
+  );
   const flash1 = await flashing(page, 3);
   await checkLandsOn(page, 3, "last dash", flash1);
   await page.screenshot({ path: path.join(OUT, "1-last-dash.png") });
@@ -215,7 +294,9 @@ try {
   await until(async () => (await gapBelow(page)) < 4, 5000, "back at the bottom");
   await sleep(300);
   await openPanel(page);
-  const cur = await page.evaluate(() => [...document.querySelectorAll(".turn-row")].findIndex((r) => r.classList.contains("cur")));
+  const cur = await page.evaluate(() =>
+    [...document.querySelectorAll(".turn-row")].findIndex((r) => r.classList.contains("cur")),
+  );
   assert(cur === 3, `at the bottom the last row is current (got ${cur})`);
   await page.locator(".turn-row").last().click();
   const flash2 = await flashing(page, 3);

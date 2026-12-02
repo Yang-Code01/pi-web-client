@@ -211,7 +211,9 @@ export function joinAddress(local: string, domain: string): string {
  * 但域名已经由当前邮箱类型带出来了。
  */
 export function localPartFor(address: string, domain: string): string | null {
-  const dom = String(domain ?? "").trim().toLowerCase();
+  const dom = String(domain ?? "")
+    .trim()
+    .toLowerCase();
   if (!dom) return null;
   const addr = String(address ?? "").trim();
   if (!addr) return "";
@@ -237,15 +239,21 @@ export function retargetAddress(
 ): string {
   const addr = String(address ?? "").trim();
   if (!addr) return "";
-  const to = String(toDomain ?? "").trim().toLowerCase();
+  const to = String(toDomain ?? "")
+    .trim()
+    .toLowerCase();
   const parts = splitAddress(addr);
   if (!parts) return to ? joinAddress(addr, to) : addr;
-  const from = String(fromDomain ?? "").trim().toLowerCase();
+  const from = String(fromDomain ?? "")
+    .trim()
+    .toLowerCase();
   const current = parts.domain.trim().toLowerCase();
   const known = new Set<string>();
   if (from) known.add(from);
   for (const d of knownDomains) {
-    const normalized = String(d ?? "").trim().toLowerCase();
+    const normalized = String(d ?? "")
+      .trim()
+      .toLowerCase();
     if (normalized) known.add(normalized);
   }
   if (!known.has(current)) return addr;
@@ -338,7 +346,8 @@ export function whenText(ms: number, now = Date.now()): string {
   if (Number.isNaN(d.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
   const t = new Date(now);
-  if (d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth() && d.getDate() === t.getDate())
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 

@@ -49,7 +49,7 @@ const win = readWindow(buf, book, info.name, 0, 6, 0, 3);
 const text = (r, c) => win.rows[r]?.cells.find((x) => x.c === c)?.t;
 
 check("中文大写数字写得进去、读得回来", () => assert.equal(text(4, 2), "壹佰贰拾叁万肆仟伍佰陆拾柒点捌玖"));
-check("自定义后缀 0.00\"元\"", () => assert.equal(text(1, 2), "12.50元"));
+check('自定义后缀 0.00"元"', () => assert.equal(text(1, 2), "12.50元"));
 check("分数 # ?/??", () => assert.equal(text(2, 2), "3 14/99"));
 check("中文日期 yyyy年m月d日", () => assert.equal(text(3, 2), "2024年1月1日"));
 

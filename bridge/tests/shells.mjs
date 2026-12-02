@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { availableShells } from "../dist/terminal.js";
 
-const has = (...files) => (f) => files.map((x) => path.normalize(x)).includes(path.normalize(f));
+const has =
+  (...files) =>
+  (f) =>
+    files.map((x) => path.normalize(x)).includes(path.normalize(f));
 const ids = (list) => list.map((s) => s.id);
 
 // Linux / macOS: $SHELL first, then the usual ones; never cmd.exe.
@@ -25,7 +28,12 @@ assert.deepEqual(ids(list), ["zsh", "sh"]);
 console.log("ok 3  $SHELL already in the list is not repeated");
 
 // Windows: PowerShell 7, Windows PowerShell, Git Bash, cmd — whatever exists.
-const env = { ProgramFiles: "C:/Program Files", "ProgramFiles(x86)": "C:/Program Files (x86)", SystemRoot: "C:/Windows", ComSpec: "C:/Windows/System32/cmd.exe" };
+const env = {
+  ProgramFiles: "C:/Program Files",
+  "ProgramFiles(x86)": "C:/Program Files (x86)",
+  SystemRoot: "C:/Windows",
+  ComSpec: "C:/Windows/System32/cmd.exe",
+};
 list = availableShells(
   "win32",
   env,

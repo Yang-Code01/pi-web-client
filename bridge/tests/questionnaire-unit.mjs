@@ -18,8 +18,23 @@ const args = {
         { label: "改 npm 包", description: "会被覆盖" },
       ],
     },
-    { header: "范围", question: "开关管哪些？", multiSelect: true, options: [{ label: "推送", description: "a" }, { label: "微信", description: "b" }, { label: "邮件", description: "c" }] },
-    { question: "还有补充吗？", options: [{ label: "没有", description: "x" }, { label: "有", description: "y" }] },
+    {
+      header: "范围",
+      question: "开关管哪些？",
+      multiSelect: true,
+      options: [
+        { label: "推送", description: "a" },
+        { label: "微信", description: "b" },
+        { label: "邮件", description: "c" },
+      ],
+    },
+    {
+      question: "还有补充吗？",
+      options: [
+        { label: "没有", description: "x" },
+        { label: "有", description: "y" },
+      ],
+    },
   ],
 };
 const line = (o, i) => `${i + 1}. ${o.label} — ${o.description}`;
@@ -40,12 +55,26 @@ assert.equal(parsed[1].multiSelect, true);
 assert.equal(parseQuestionnaire({ questions: JSON.stringify(args.questions) }).length, 3, "double-encoded args decode");
 assert.equal(parseQuestionnaire({}), null);
 assert.equal(matchDialog(parsed, "[方案] 问卷用哪种修法？\n\n--- preview ---", new Set()).id, "q1");
-assert.equal(matchDialog(parsed, "[方案] 问卷用哪种修法？", new Set(["q1"])), null, "taken questions are not matched again");
-assert.equal(replyFor(parsed[1], { id: "q2", value: "", label: "", picks: [1, 3], text: "还有短信" }, "input", []), "1,3; 还有短信");
+assert.equal(
+  matchDialog(parsed, "[方案] 问卷用哪种修法？", new Set(["q1"])),
+  null,
+  "taken questions are not matched again",
+);
+assert.equal(
+  replyFor(parsed[1], { id: "q2", value: "", label: "", picks: [1, 3], text: "还有短信" }, "input", []),
+  "1,3; 还有短信",
+);
 assert.equal(replyFor(parsed[1], { id: "q2", value: "", label: "", picks: [], text: "都不要" }, "input", []), "都不要");
 assert.equal(replyFor(parsed[0], { id: "q1", value: "x", label: "x", index: 2 }, "select", ["a", "b"]), "b");
-assert.equal(replyFor(parsed[0], { id: "q1", value: "自己写", label: "自己写", wasCustom: true }, "select", ["a"]), "自己写");
-assert.equal(replyFor(parsed[0], { id: "q1", value: "x", label: "x", index: 1 }, "input", []), null, "kind mismatch → ask on its own");
+assert.equal(
+  replyFor(parsed[0], { id: "q1", value: "自己写", label: "自己写", wasCustom: true }, "select", ["a"]),
+  "自己写",
+);
+assert.equal(
+  replyFor(parsed[0], { id: "q1", value: "x", label: "x", index: 1 }, "input", []),
+  null,
+  "kind mismatch → ask on its own",
+);
 
 // session flow ------------------------------------------------------------
 const session = new Session("pi", null, { id: "questionnaire-unit" });
@@ -78,7 +107,12 @@ session.answerAsk(ask.id, [
 await tick();
 assert.deepEqual(responses.shift(), { id: "ui1", value: line(args.questions[0].options[1], 1) });
 
-session.onUiRequest({ id: "ui2", method: "input", title: "[范围] 开关管哪些？\n\n1. 推送 — a\n\nEnter the numbers", placeholder: "1,3" });
+session.onUiRequest({
+  id: "ui2",
+  method: "input",
+  title: "[范围] 开关管哪些？\n\n1. 推送 — a\n\nEnter the numbers",
+  placeholder: "1,3",
+});
 await tick();
 assert.deepEqual(responses.shift(), { id: "ui2", value: "1,2" }, "out-of-range picks are dropped, the rest sorted");
 

@@ -20,7 +20,19 @@ const dir = join(root, "work");
 const git = (cwd, ...args) =>
   execFileSync(
     "git",
-    ["-C", cwd, "-c", "core.fsmonitor=false", "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+    [
+      "-C",
+      cwd,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=t@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
   ).trim();
 
@@ -76,7 +88,10 @@ try {
   git(dir, "merge", "-q", "--no-ff", "-m", "merge side", "side");
   const merge = git(dir, "rev-parse", "HEAD");
   // 长正文：标题 + 500 行
-  writeFileSync(join(dir, "msg.txt"), `docs: 长说明\n\n${Array.from({ length: 500 }, (_, i) => `第 ${i + 1} 行`).join("\n")}\n`);
+  writeFileSync(
+    join(dir, "msg.txt"),
+    `docs: 长说明\n\n${Array.from({ length: 500 }, (_, i) => `第 ${i + 1} 行`).join("\n")}\n`,
+  );
   put("long.txt", "x\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-F", "msg.txt");
@@ -95,7 +110,11 @@ try {
   assert.equal(d2.merge, false);
   assert.equal(d2.onHead, true, "当前分支的祖先 → onHead");
   assert.equal(d2.pushed, false, "没有 remote-tracking ref 时不算已推送");
-  assert.deepEqual(d2.files.map((f) => f.path), ["b.txt"], "numstat 只列这条提交动过的文件");
+  assert.deepEqual(
+    d2.files.map((f) => f.path),
+    ["b.txt"],
+    "numstat 只列这条提交动过的文件",
+  );
   assert.equal(d2.files.find((f) => f.path === "b.txt").additions, 1);
   assert.equal(d2.total, 1);
   assert.equal(d2.more, false);
@@ -110,12 +129,18 @@ try {
   // ---------------------------------------------------------------- 根提交与正文
   const d1 = await gitCommitDetail(dir, c1);
   assert.deepEqual(d1.parents, [], "根提交没有父");
-  assert.deepEqual(d1.files.map((f) => f.path), ["a.txt"]);
+  assert.deepEqual(
+    d1.files.map((f) => f.path),
+    ["a.txt"],
+  );
   assert.equal(d1.files[0].additions, 1, "根提交对着空树算增行");
   const f1 = await gitCommitFile(dir, c1, "a.txt");
   assert.equal(f1.kind, "text");
   assert.equal(f1.lines[0].tag, "hunk", "文本差异从块头开始");
-  assert.ok(f1.lines.some((l) => l.right === "one"), "根提交左侧是空树 → 全算新增");
+  assert.ok(
+    f1.lines.some((l) => l.right === "one"),
+    "根提交左侧是空树 → 全算新增",
+  );
 
   const dLong = await gitCommitDetail(dir, longMsg);
   assert.equal(dLong.subject, "docs: 长说明");
@@ -133,21 +158,34 @@ try {
   const fr = await gitCommitFile(dir, c4, "c.txt", "b.txt");
   assert.equal(fr.status, "R");
   assert.equal(fr.hunks.total, 1, "rename 带改动 → 一块");
-  assert.ok(fr.lines.some((l) => l.left === "row 1"), "左侧读的是旧路径 b.txt");
-  assert.ok(fr.lines.some((l) => l.right === "row 1 changed" && l.tag === "mod"), "右侧是本提交里的新内容");
+  assert.ok(
+    fr.lines.some((l) => l.left === "row 1"),
+    "左侧读的是旧路径 b.txt",
+  );
+  assert.ok(
+    fr.lines.some((l) => l.right === "row 1 changed" && l.tag === "mod"),
+    "右侧是本提交里的新内容",
+  );
 
   const dm = await gitCommitDetail(dir, merge);
   assert.equal(dm.merge, true);
   assert.equal(dm.parents.length, 2);
   assert.equal(dm.parents[0], c4, "第一父是合进来的那一侧之前的分支尖");
   assert.ok(dm.parents.includes(side));
-  assert.deepEqual(dm.files.map((f) => f.path), ["side.txt"], "merge 对照第一父：只多出 side 的文件");
+  assert.deepEqual(
+    dm.files.map((f) => f.path),
+    ["side.txt"],
+    "merge 对照第一父：只多出 side 的文件",
+  );
 
   // ---------------------------------------------------------------- 两个文件的并排内容
   const f2 = await gitCommitFile(dir, c2, "b.txt");
   assert.equal(f2.path, "b.txt");
   assert.equal(f2.additions, 1);
-  assert.ok(f2.lines.some((l) => l.right === "two" && l.tag === "add"), "新增文件右侧有内容");
+  assert.ok(
+    f2.lines.some((l) => l.right === "two" && l.tag === "add"),
+    "新增文件右侧有内容",
+  );
 
   // ---------------------------------------------------------------- 按变更块分页
   // 改在文件后半段也要看得到：只取 `@@` 块，不读两侧整篇；一页 20 块，滚到底再要下一页。

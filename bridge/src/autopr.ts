@@ -50,7 +50,9 @@ export async function readAutoPr(opts: AutoPrQuery): Promise<AutoPrView> {
   // REST 要 `owner/name`，而 `dir` 是目录。这一步以前漏了，别把两件事再合成一个参数。
   const slug = localRepoName(opts.dir);
   if (!slug) {
-    throw Object.assign(new Error(`这个目录的 origin 不是 GitHub 仓库，认不出 owner/name：${opts.dir}`), { code: "not_github" });
+    throw Object.assign(new Error(`这个目录的 origin 不是 GitHub 仓库，认不出 owner/name：${opts.dir}`), {
+      code: "not_github",
+    });
   }
   const ctx = { upstreamApi: opts.apiBase };
   const raw = await githubRest(ctx, opts.token, `/repos/${slug}/pulls/${opts.pr}`);

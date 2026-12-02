@@ -25,9 +25,18 @@ const browser = await chromium.launch();
 
 for (const [tag, viewport, userAgent] of [
   ["desktop-1280", { width: 1280, height: 860 }, null],
-  ["mobile-390", { width: 390, height: 844 }, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"],
+  [
+    "mobile-390",
+    { width: 390, height: 844 },
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+  ],
 ]) {
-  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 2, locale: "zh-CN", ...(userAgent ? { userAgent } : {}) });
+  const ctx = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+    ...(userAgent ? { userAgent } : {}),
+  });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/#/s/${sessionId}`, { waitUntil: "domcontentloaded" });
   if (await page.locator('input[type="password"]').count()) {

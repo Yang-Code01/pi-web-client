@@ -53,13 +53,22 @@ IDS.forEach((id, i) => {
   const at = new Date(Date.now() - (i + 1) * 60_000).toISOString();
   const rows = [
     { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `${NAMES[i]}：先聊聊这一步。` }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: `${NAMES[i]}：先聊聊这一步。` }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: NAMES[i] },
   ];
   fs.writeFileSync(path.join(dir, `${id}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 });
 // Pin 接口联调 above 登录改造 — the strip must follow this order, not the list's time order.
-fs.writeFileSync(path.join(STATE, "manage.json"), JSON.stringify({ pin: ["zz-pin-1", "zz-pin-0"], order: [], archived: [] }));
+fs.writeFileSync(
+  path.join(STATE, "manage.json"),
+  JSON.stringify({ pin: ["zz-pin-1", "zz-pin-0"], order: [], archived: [] }),
+);
 
 const bridge = spawn(process.execPath, ["bridge/dist/index.js"], {
   cwd: CWD,
@@ -108,7 +117,10 @@ try {
   assert(labels[0].includes("接口联调"), `pin order is respected (got ${JSON.stringify(labels)})`);
   assert(labels[1].includes("登录改造"), `second pin follows (got ${JSON.stringify(labels)})`);
   assert(!labels.join().includes("文档校对"), "an unpinned session is not on the strip");
-  log("strip:", labels.map((l) => l.replace(/\s+/g, " ").trim()));
+  log(
+    "strip:",
+    labels.map((l) => l.replace(/\s+/g, " ").trim()),
+  );
   await page.screenshot({ path: path.join(OUT, "1-strip.png") });
 
   // 收起左栏：行 2 不再长出一颗「展开左栏」（顶栏左上角那颗就能展开）。
@@ -119,12 +131,20 @@ try {
 
   // A chip is a shortcut, not a decoration.
   await chips.first().click();
-  await until(async () => (await page.locator(".topbar .title").innerText()).includes("接口联调"), 6000, "chip opens its session");
+  await until(
+    async () => (await page.locator(".topbar .title").innerText()).includes("接口联调"),
+    6000,
+    "chip opens its session",
+  );
   log("chip opened the session");
 
   // And the topbar toggle puts the column back (the strip no longer carries its own copy).
   await page.locator(".icon-btn.side-toggle[data-side=left]").click();
-  await until(async () => (await page.locator(".session-list").isVisible()) && (await strip.isVisible()), 4000, "column restored");
+  await until(
+    async () => (await page.locator(".session-list").isVisible()) && (await strip.isVisible()),
+    4000,
+    "column restored",
+  );
   assert(await page.locator(".session-card").first().isVisible(), "the session column is back");
   log("展开左栏 restores the column");
 
@@ -132,7 +152,9 @@ try {
   await page.locator(".icon-btn.side-toggle[data-side=left]").click();
   await until(async () => strip.isVisible(), 4000, "strip visible again");
   await page.evaluate(async () => {
-    const el = document.querySelector(".session-card .card-acts .card-act[title*='取消置顶'], .session-card .card-acts .card-act[title*='置顶']");
+    const el = document.querySelector(
+      ".session-card .card-acts .card-act[title*='取消置顶'], .session-card .card-acts .card-act[title*='置顶']",
+    );
     if (el) el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   await sleep(600);

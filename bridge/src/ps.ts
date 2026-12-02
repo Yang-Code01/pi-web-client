@@ -43,12 +43,21 @@ export function runPowerShell(script: string, timeoutMs = PS_TIMEOUT): Promise<P
       "utf8",
     );
   } catch (err) {
-    return Promise.resolve({ code: -1, stdout: "", stderr: `写临时脚本失败：${String((err as Error).message)}`, timedOut: false });
+    return Promise.resolve({
+      code: -1,
+      stdout: "",
+      stderr: `写临时脚本失败：${String((err as Error).message)}`,
+      timedOut: false,
+    });
   }
   return new Promise((resolve) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], {
-      windowsHide: true,
-    });
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file],
+      {
+        windowsHide: true,
+      },
+    );
     let stdout = "";
     let stderr = "";
     let done = false;

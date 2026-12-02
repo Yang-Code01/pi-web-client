@@ -76,7 +76,11 @@ function endpoint(tenant: string, tail: string): string {
   return `${AUTH_HOST}/${encodeURIComponent(tenant || DEFAULT_TENANT)}/oauth2/v2.0/${tail}`;
 }
 
-async function postForm(url: string, form: Record<string, string>, fetcher: Fetcher): Promise<{ status: number; body: any }> {
+async function postForm(
+  url: string,
+  form: Record<string, string>,
+  fetcher: Fetcher,
+): Promise<{ status: number; body: any }> {
   let res: Response;
   try {
     res = await fetcher(url, {
@@ -171,9 +175,17 @@ function tokensFrom(body: any, prev?: MailOAuth | null): OAuthTokens | null {
 }
 
 /** 开始一次设备码登录。返回给页面：抄码、打开网址、按 `intervalMs` 轮询。 */
-export async function startDeviceLogin(accountId: string, oauth: MailOAuth, fetcher: Fetcher = fetch): Promise<OAuthLogin> {
+export async function startDeviceLogin(
+  accountId: string,
+  oauth: MailOAuth,
+  fetcher: Fetcher = fetch,
+): Promise<OAuthLogin> {
   if (!oauth.clientId) throw new MailError("bad-input", "没有客户端 ID", "先在表单里填 Microsoft 应用的客户端 ID。");
-  const { status, body } = await postForm(endpoint(oauth.tenant, "devicecode"), { client_id: oauth.clientId, scope: M365_SCOPES }, fetcher);
+  const { status, body } = await postForm(
+    endpoint(oauth.tenant, "devicecode"),
+    { client_id: oauth.clientId, scope: M365_SCOPES },
+    fetcher,
+  );
   if (status !== 200 || !body?.device_code) throw oauthFailure(status, body);
   const now = Date.now();
   const expiresIn = Number(body.expires_in) > 0 ? Number(body.expires_in) : 900;
@@ -213,7 +225,11 @@ export async function pollDeviceLogin(accountId: string, fetcher: Fetcher = fetc
 
   const { status, body } = await postForm(
     endpoint(state.tenant, "token"),
-    { grant_type: "urn:ietf:params:oauth:grant-type:device_code", client_id: state.clientId, device_code: state.deviceCode },
+    {
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      client_id: state.clientId,
+      device_code: state.deviceCode,
+    },
     fetcher,
   );
   const tokens = tokensFrom(body);
@@ -252,7 +268,11 @@ export async function accessTokenFor(account: MailAccount, fetcher: Fetcher = fe
   const oauth = account.oauth;
   if (account.auth !== "oauth" || !oauth) throw new MailError("bad-input", "这个账号用授权码，不需要 OAuth 令牌");
   if (!oauth.refreshToken && !oauth.accessToken) {
-    throw new MailError("oauth-needed", "还没用 Microsoft 登录过", "在邮箱面板里点「用 Microsoft 登录」，按提示到 microsoft.com/devicelogin 输入设备码。");
+    throw new MailError(
+      "oauth-needed",
+      "还没用 Microsoft 登录过",
+      "在邮箱面板里点「用 Microsoft 登录」，按提示到 microsoft.com/devicelogin 输入设备码。",
+    );
   }
   if (oauth.accessToken && oauth.expiresAt - REFRESH_MARGIN_MS > Date.now()) return oauth.accessToken;
   if (!oauth.refreshToken) {

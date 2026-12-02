@@ -20,7 +20,12 @@ export function splitMixedComposeHtml(html: string, attachments: readonly Compos
   let chunk = "";
   let last = 0;
 
-  const closeTags = (): string => stack.slice().reverse().map(({ name }) => `</${name}>`).join("");
+  const closeTags = (): string =>
+    stack
+      .slice()
+      .reverse()
+      .map(({ name }) => `</${name}>`)
+      .join("");
   const openTags = (): string => stack.map(({ open }) => open).join("");
   const flushText = (): void => {
     const text = chunk + closeTags();

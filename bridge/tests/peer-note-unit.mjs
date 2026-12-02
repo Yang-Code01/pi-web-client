@@ -38,7 +38,11 @@ test("normalizeNote 接受合法载荷并拒绝超限 / 坏清单", () => {
   assert.throws(() => normalizeNote({ ...good, kind: "other" }), /分类/);
   assert.throws(() => normalizeNote({ ...good, shots: [{ name: "a.png", size: 1, sha256: "nope" }] }), /截图清单/);
   assert.throws(
-    () => normalizeNote({ ...good, shots: Array.from({ length: 25 }, (_, i) => ({ name: `${i}.png`, size: 1, sha256: sha("a") })) }),
+    () =>
+      normalizeNote({
+        ...good,
+        shots: Array.from({ length: 25 }, (_, i) => ({ name: `${i}.png`, size: 1, sha256: sha("a") })),
+      }),
     /截图太多/,
   );
 });
@@ -84,7 +88,13 @@ test("importNote 原子落盘：分类保留、状态待处理、origin 与截�
   assert.equal(listed?.title, "来自小王的记录");
   assert.equal(JSON.parse(fs.readFileSync(notesFile(), "utf8")).notes.length, 1);
   // 再导入一条是新的 id，不覆盖上一条。
-  const again = importNote({ title: "第二条", body: "", kind: "bug", shots: [], origin: { peerEntryId: "e2", nodeId: "p", nickname: "", hostname: "", at: 2 } });
+  const again = importNote({
+    title: "第二条",
+    body: "",
+    kind: "bug",
+    shots: [],
+    origin: { peerEntryId: "e2", nodeId: "p", nickname: "", hostname: "", at: 2 },
+  });
   assert.notEqual(again.id, note.id);
   assert.equal(listNotes().length, 2);
 });

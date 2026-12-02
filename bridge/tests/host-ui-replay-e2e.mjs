@@ -75,9 +75,7 @@ function stats() {
   if (!files.length) return null;
   // 跟 host-shell-e2e 一样按 mtime 取最新的一份：两代假脑同时活着时，`files[0]` 可能拿到
   // 上一代那份（它可能停在半路、还没写 port）。
-  const newest = files
-    .map((f) => ({ f, t: fs.statSync(path.join(BRAINS, f)).mtimeMs }))
-    .sort((a, b) => b.t - a.t)[0].f;
+  const newest = files.map((f) => ({ f, t: fs.statSync(path.join(BRAINS, f)).mtimeMs })).sort((a, b) => b.t - a.t)[0].f;
   try {
     return JSON.parse(fs.readFileSync(path.join(BRAINS, newest), "utf8"));
   } catch {
@@ -135,7 +133,11 @@ try {
 
   const t0 = Date.now();
   await brainGet("/attach?sessionId=s1");
-  const ui = await until(() => stats()?.attachedUi ?? (stats()?.spawnFailed ? [] : null), "attach 的回报（症状：壳 attached 超时）", 10000);
+  const ui = await until(
+    () => stats()?.attachedUi ?? (stats()?.spawnFailed ? [] : null),
+    "attach 的回报（症状：壳 attached 超时）",
+    10000,
+  );
   assert.equal(stats().spawnFailed, null, "attach 不该被拒");
   console.log(`attach 回帧 ${Date.now() - t0} ms，交回 ${ui.length} 条 UI 帧`);
   assert.ok(

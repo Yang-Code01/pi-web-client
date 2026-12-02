@@ -38,7 +38,12 @@ export class TreeSheet {
     if (!sessionId || this.branching) return;
     this.host.act(() => {
       this.branching = true;
-      this.host.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("正在分叉（pi 在写新的会话文件）…"), level: "info" });
+      this.host.chat.add({
+        id: `n:${Date.now()}`,
+        kind: "notice",
+        text: tr("正在分叉（pi 在写新的会话文件）…"),
+        level: "info",
+      });
       this.host.send({ type: "fork", sessionId, ...target });
     });
   }
@@ -48,7 +53,12 @@ export class TreeSheet {
     if (!sessionId || this.branching) return;
     this.host.act(() => {
       this.branching = true;
-      this.host.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("正在复制当前分支为新会话…"), level: "info" });
+      this.host.chat.add({
+        id: `n:${Date.now()}`,
+        kind: "notice",
+        text: tr("正在复制当前分支为新会话…"),
+        level: "info",
+      });
       this.host.send({ type: "clone", sessionId });
     });
   }
@@ -80,7 +90,10 @@ export class TreeSheet {
     this.host.send({ type: "tree", sessionId: this.host.currentId });
   }
 
-  private fill(nodes: { id: string; parent: string | null; text: string; ts: string | null; current: boolean }[], truncated: boolean): void {
+  private fill(
+    nodes: { id: string; parent: string | null; text: string; ts: string | null; current: boolean }[],
+    truncated: boolean,
+  ): void {
     const body = this.host.sheet?.querySelector(".tree-body");
     if (!body) return;
     body.replaceChildren();
@@ -92,7 +105,9 @@ export class TreeSheet {
       el(
         "div",
         "tree-hint",
-        tr("每条是你发过的一条消息，缩进表示分支。⑂ = 从这条消息之前分叉成新会话（消息放回输入框）；● = pi 会接着走的那条分支。终端里 /tree 切到的分支，要在终端里继续，或者分叉出来。"),
+        tr(
+          "每条是你发过的一条消息，缩进表示分支。⑂ = 从这条消息之前分叉成新会话（消息放回输入框）；● = pi 会接着走的那条分支。终端里 /tree 切到的分支，要在终端里继续，或者分叉出来。",
+        ),
       ),
     );
     if (truncated) body.append(el("div", "tree-hint warn", tr("会话文件太大，只读了后半段：更早的分支没有画出来。")));
@@ -108,7 +123,8 @@ export class TreeSheet {
         row.style.paddingLeft = `${8 + Math.min(depth, 12) * 16}px`;
         row.append(el("span", "tree-dot", n.current ? "●" : "○"), el("span", "tree-text", n.text));
         const when = n.ts ? new Date(n.ts) : null;
-        if (when && !Number.isNaN(when.getTime())) row.append(el("span", "tree-ts", `${fmtDate(when)} ${fmtTime(when)}`));
+        if (when && !Number.isNaN(when.getTime()))
+          row.append(el("span", "tree-ts", `${fmtDate(when)} ${fmtTime(when)}`));
         const fork = el("button", "tool-btn", tr("⑂ 分叉")) as HTMLButtonElement;
         fork.title = tr("从这条消息之前分叉成新会话，消息放回输入框");
         fork.onclick = () => this.forkAt({ entryId: n.id, text: n.text });
@@ -126,7 +142,8 @@ export class TreeSheet {
   handleMsg(msg: any): boolean {
     switch (msg.type as ServerFrameType) {
       case "tree":
-        if (msg.sessionId === this.host.currentId && this.host.sheetKind === "tree") this.fill(Array.isArray(msg.nodes) ? msg.nodes : [], Boolean(msg.truncated));
+        if (msg.sessionId === this.host.currentId && this.host.sheetKind === "tree")
+          this.fill(Array.isArray(msg.nodes) ? msg.nodes : [], Boolean(msg.truncated));
         break;
       default:
         return false;

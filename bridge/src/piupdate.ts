@@ -53,7 +53,11 @@ function readText(file: string): string | null {
 
 /** The registry an update would install from: env override, npmrc, then npm's own default. */
 export function npmRegistry(): string {
-  const raw = process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY || npmrcRegistry() || "https://registry.npmjs.org/";
+  const raw =
+    process.env.npm_config_registry ||
+    process.env.NPM_CONFIG_REGISTRY ||
+    npmrcRegistry() ||
+    "https://registry.npmjs.org/";
   return raw.endsWith("/") ? raw : `${raw}/`;
 }
 

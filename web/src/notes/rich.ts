@@ -46,12 +46,68 @@ const ALLOWED = new Set([
 const VOID = new Set(["br", "hr"]);
 
 /** 会单独占一行的标签：透明容器里只要有它们，就不能把容器升成段落。 */
-const BLOCK_LEVEL = new Set(["p", "br", "h1", "h2", "h3", "ul", "ol", "li", "pre", "blockquote", "hr", "table", "thead", "tbody", "tr", "th", "td"]);
+const BLOCK_LEVEL = new Set([
+  "p",
+  "br",
+  "h1",
+  "h2",
+  "h3",
+  "ul",
+  "ol",
+  "li",
+  "pre",
+  "blockquote",
+  "hr",
+  "table",
+  "thead",
+  "tbody",
+  "tr",
+  "th",
+  "td",
+]);
 /** 白名单外但按行分块的标签（浏览器 Ctrl+C 网页常产出 `<div>一行</div>`）。 */
-const BLOCKISH = new Set(["div", "section", "article", "header", "footer", "aside", "nav", "main", "figure", "figcaption", "dl", "dt", "dd", "address", "center", "form", "fieldset", "legend", "details", "summary", "h4", "h5", "h6"]);
+const BLOCKISH = new Set([
+  "div",
+  "section",
+  "article",
+  "header",
+  "footer",
+  "aside",
+  "nav",
+  "main",
+  "figure",
+  "figcaption",
+  "dl",
+  "dt",
+  "dd",
+  "address",
+  "center",
+  "form",
+  "fieldset",
+  "legend",
+  "details",
+  "summary",
+  "h4",
+  "h5",
+  "h6",
+]);
 
 /** 这些标签连里面的字一起扔：粘一份带 <script> 的页面进来时不该留下死代码。 */
-const DROP_WITH_CONTENT = new Set(["script", "style", "iframe", "object", "embed", "svg", "math", "template", "noscript", "textarea", "title", "head", "img"]);
+const DROP_WITH_CONTENT = new Set([
+  "script",
+  "style",
+  "iframe",
+  "object",
+  "embed",
+  "svg",
+  "math",
+  "template",
+  "noscript",
+  "textarea",
+  "title",
+  "head",
+  "img",
+]);
 
 const STYLE_PROPS = new Set(["color", "background-color", "font-size"]);
 
@@ -96,7 +152,10 @@ function cleanStyle(raw: string): string {
     const at = decl.indexOf(":");
     if (at < 0) continue;
     const prop = decl.slice(0, at).trim().toLowerCase();
-    const value = decl.slice(at + 1).trim().toLowerCase();
+    const value = decl
+      .slice(at + 1)
+      .trim()
+      .toLowerCase();
     if (!prop || !value || !STYLE_PROPS.has(prop)) continue;
     if (prop === "font-size") {
       const m = /^(\d+(?:\.\d+)?)em$/.exec(value);
@@ -413,7 +472,10 @@ export function richToMarkdown(html: string): string {
         }
         case "blockquote": {
           const inner = blocks(node.children).trim();
-          out += `${inner.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n")}\n\n`;
+          out += `${inner
+            .split("\n")
+            .map((line) => `> ${line}`.trimEnd())
+            .join("\n")}\n\n`;
           break;
         }
         case "ul":
@@ -457,7 +519,7 @@ export function richToMarkdown(html: string): string {
     .trim();
 }
 
-/** 净化后的 HTML 再解析成一棵树（导出纯文本 / Markdown 用）。 */function parse(html: string): RichNode[] {
+/** 净化后的 HTML 再解析成一棵树（导出纯文本 / Markdown 用）。 */ function parse(html: string): RichNode[] {
   const clean = sanitizeRich(html);
   const root: RichNode = { tag: null, attrs: {}, children: [] };
   const stack: RichNode[] = [root];

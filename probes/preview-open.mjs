@@ -111,11 +111,21 @@ bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
 bridge.stderr.on("data", (b) => bridgeOut.push(b.toString()));
 
 const piLog = () =>
-  fs.existsSync(PI_LOG) ? fs.readFileSync(PI_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  fs.existsSync(PI_LOG)
+    ? fs
+        .readFileSync(PI_LOG, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
 const spawnLine = (sid) => piLog().find((l) => l.t === "argv" && (l.argv ?? []).includes(sid) && l.loopback);
 
 const post = async (url, body) => {
-  const res = await fetch(`${BASE}${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(`${BASE}${url}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
   return { status: res.status, data: await res.json().catch(() => null) };
 };
 
@@ -190,7 +200,11 @@ try {
     .waitForFunction((name) => document.querySelector(".viewer-name")?.textContent === name, NAME, { timeout: 15000 })
     .then(() => true)
     .catch(() => false);
-  title = (await page.locator(".viewer-name").textContent({ timeout: 1000 }).catch(() => "")) ?? "";
+  title =
+    (await page
+      .locator(".viewer-name")
+      .textContent({ timeout: 1000 })
+      .catch(() => "")) ?? "";
   check("viewer 弹出来了", (await page.locator(".viewer").count()) === 1);
   check(`标题是文件名（${NAME}）`, titled && title === NAME, JSON.stringify(title));
   check("正文渲染成 markdown 预览", (await page.locator(".viewer-body .md-doc").count()) === 1);
@@ -207,7 +221,8 @@ try {
         viewers: document.querySelectorAll(".viewer").length,
       };
     });
-  const unchanged = (a, b) => a.name === b.name && a.html === b.html && a.viewers === b.viewers && a.scrollTop === b.scrollTop;
+  const unchanged = (a, b) =>
+    a.name === b.name && a.html === b.html && a.viewers === b.viewers && a.scrollTop === b.scrollTop;
 
   await page.locator(".viewer-body").evaluate((el) => (el.scrollTop = 400));
   await sleep(400);
@@ -235,7 +250,11 @@ try {
 
   // ---- 7. 请求指向别的会话 → no-page，而且当前页面一点没动（不能只断言「没弹 viewer」）
   const wrong = await post("/api/preview/open", { token: tokenB, path: DOC2 });
-  check("请求指向别的会话 → no-page", wrong.data?.ok === false && wrong.data?.reason === "no-page", JSON.stringify(wrong.data));
+  check(
+    "请求指向别的会话 → no-page",
+    wrong.data?.ok === false && wrong.data?.reason === "no-page",
+    JSON.stringify(wrong.data),
+  );
   await sleep(600);
   const afterWrong = await snapshot(page);
   check(
@@ -243,7 +262,11 @@ try {
     afterWrong.name === before.name && afterWrong.html === before.html && afterWrong.viewers === before.viewers,
     `${JSON.stringify(afterWrong.name)} viewers=${afterWrong.viewers}`,
   );
-  check("wrong-session 之后滚动位置没变", afterWrong.scrollTop === before.scrollTop, `${before.scrollTop} → ${afterWrong.scrollTop}`);
+  check(
+    "wrong-session 之后滚动位置没变",
+    afterWrong.scrollTop === before.scrollTop,
+    `${before.scrollTop} → ${afterWrong.scrollTop}`,
+  );
   await page.screenshot({ path: path.join(OUT, "2-wrong-session.png"), animations: "disabled" });
 
   // ---- 8. 前端双保险：sessionId 不是当前会话的 preview.open 直接丢掉
@@ -251,8 +274,16 @@ try {
   pageWs.send(JSON.stringify({ type: "preview.open", sessionId: sidB, path: DOC2 }));
   await sleep(800);
   const afterForged = await snapshot(page);
-  check("伪造的错会话投递被前端丢掉（内容）", unchanged(before, afterForged), JSON.stringify({ name: afterForged.name, viewers: afterForged.viewers }));
-  check("伪造的错会话投递被前端丢掉（滚动位置）", afterForged.scrollTop === before.scrollTop, `${before.scrollTop} → ${afterForged.scrollTop}`);
+  check(
+    "伪造的错会话投递被前端丢掉（内容）",
+    unchanged(before, afterForged),
+    JSON.stringify({ name: afterForged.name, viewers: afterForged.viewers }),
+  );
+  check(
+    "伪造的错会话投递被前端丢掉（滚动位置）",
+    afterForged.scrollTop === before.scrollTop,
+    `${before.scrollTop} → ${afterForged.scrollTop}`,
+  );
 
   // 正对照：同一条伪造消息，sessionId 对了就会被打开 —— 否则上一条断言是空的。
   pageWs.send(JSON.stringify({ type: "preview.open", sessionId: sid, path: DOC2 }));
@@ -274,8 +305,14 @@ try {
   const t2 = Date.now();
   while (Date.now() - t2 < 15000) {
     both = await post("/api/preview/open", { token, path: DOC3 });
-    const n1 = await page.locator(".viewer-name").textContent({ timeout: 500 }).catch(() => "");
-    const n2 = await page2.locator(".viewer-name").textContent({ timeout: 500 }).catch(() => "");
+    const n1 = await page
+      .locator(".viewer-name")
+      .textContent({ timeout: 500 })
+      .catch(() => "");
+    const n2 = await page2
+      .locator(".viewer-name")
+      .textContent({ timeout: 500 })
+      .catch(() => "");
     if (both.data?.ok && n1 === "三份.md" && n2 === "三份.md") break;
     await sleep(300);
   }
@@ -287,14 +324,20 @@ try {
   // ---- 10/11. html 与代码文件：也是落在预览态（`pane === "preview"`），标题是文件名。
   // 两种文件在页面上长得完全不一样（html 在沙箱 iframe 里渲染，代码是带行号的 `<pre>`），
   // 只测 md 会漏掉「打开是打开了，但落到编辑/浏览态上」这种回归。
-  const paneName = async (p) => (await p.locator(".viewer-head .pane-seg button.on").textContent({ timeout: 1000 }).catch(() => "")) ?? "";
+  const paneName = async (p) =>
+    (await p
+      .locator(".viewer-head .pane-seg button.on")
+      .textContent({ timeout: 1000 })
+      .catch(() => "")) ?? "";
 
   const HTML_DOC = path.join(WORK, "演示.html");
-  fs.writeFileSync(HTML_DOC, "<!doctype html><meta charset=\"utf-8\"><h1>演示页</h1>\n", "utf8");
+  fs.writeFileSync(HTML_DOC, '<!doctype html><meta charset="utf-8"><h1>演示页</h1>\n', "utf8");
   const htmlReply = await post("/api/preview/open", { token, path: HTML_DOC });
   check("html: 桥说打开了", htmlReply.data?.ok === true, JSON.stringify(htmlReply.data));
   const htmlTitled = await page
-    .waitForFunction(() => document.querySelector(".viewer-name")?.textContent === "演示.html", null, { timeout: 15000 })
+    .waitForFunction(() => document.querySelector(".viewer-name")?.textContent === "演示.html", null, {
+      timeout: 15000,
+    })
     .then(() => true)
     .catch(() => false);
   check("html: 标题是文件名（演示.html）", htmlTitled);
@@ -312,7 +355,11 @@ try {
     .catch(() => false);
   check("代码: 标题是文件名（示例.py）", codeTitled);
   check("代码: 落在预览态", (await paneName(page)) === "预览", await paneName(page));
-  const codeText = (await page.locator(".viewer-body pre.viewer-src").textContent({ timeout: 2000 }).catch(() => "")) ?? "";
+  const codeText =
+    (await page
+      .locator(".viewer-body pre.viewer-src")
+      .textContent({ timeout: 2000 })
+      .catch(() => "")) ?? "";
   check("代码: 正文是带行号的源码", codeText.includes("open_preview code marker"), codeText.slice(0, 80));
   await page.screenshot({ path: path.join(OUT, "5-code.png"), animations: "disabled" });
 
@@ -325,13 +372,18 @@ try {
   const pdfReply = await post("/api/preview/open", { token, path: PDF_DOC });
   check("pdf: 桥说打开了", pdfReply.data?.ok === true, JSON.stringify(pdfReply.data));
   const pdfTitled = await page
-    .waitForFunction(() => document.querySelector(".viewer-name")?.textContent === "白皮书.pdf", null, { timeout: 15000 })
+    .waitForFunction(() => document.querySelector(".viewer-name")?.textContent === "白皮书.pdf", null, {
+      timeout: 15000,
+    })
     .then(() => true)
     .catch(() => false);
   check("pdf: 标题是文件名（白皮书.pdf）", pdfTitled);
   check("pdf: 落在预览态", (await paneName(page)) === "预览", await paneName(page));
-  check("pdf: 正文是 iframe，不是当文本读的 <pre>", (await page.locator(".viewer-body iframe.viewer-frame").count()) === 1
-    && (await page.locator(".viewer-body pre.viewer-src").count()) === 0);
+  check(
+    "pdf: 正文是 iframe，不是当文本读的 <pre>",
+    (await page.locator(".viewer-body iframe.viewer-frame").count()) === 1 &&
+      (await page.locator(".viewer-body pre.viewer-src").count()) === 0,
+  );
   const pdfInfo = await page.evaluate(async (p) => {
     const res = await fetch("/api/preview", {
       method: "POST",
@@ -340,9 +392,19 @@ try {
     });
     return { status: res.status, body: await res.json().catch(() => null) };
   }, PDF_DOC);
-  check("pdf: /api/preview 回 kind=pdf（不是 text 也不是 binary）", pdfInfo.body?.kind === "pdf", `HTTP ${pdfInfo.status} ${String(pdfInfo.body?.kind)}`);
-  const pdfRaw = await fetch(`${BASE}${pdfInfo.body?.token ? `/raw/${pdfInfo.body.token}/${pdfInfo.body.rel}` : "/raw"}`);
-  check("pdf: /raw 的 content-type 是 application/pdf", pdfRaw.headers.get("content-type") === "application/pdf", String(pdfRaw.headers.get("content-type")));
+  check(
+    "pdf: /api/preview 回 kind=pdf（不是 text 也不是 binary）",
+    pdfInfo.body?.kind === "pdf",
+    `HTTP ${pdfInfo.status} ${String(pdfInfo.body?.kind)}`,
+  );
+  const pdfRaw = await fetch(
+    `${BASE}${pdfInfo.body?.token ? `/raw/${pdfInfo.body.token}/${pdfInfo.body.rel}` : "/raw"}`,
+  );
+  check(
+    "pdf: /raw 的 content-type 是 application/pdf",
+    pdfRaw.headers.get("content-type") === "application/pdf",
+    String(pdfRaw.headers.get("content-type")),
+  );
   await sleep(2500); // PDF 插件自渲染要一会儿（有头模式下才画得出来），截图前等它落定
   await page.screenshot({ path: path.join(OUT, "6-pdf.png"), animations: "disabled" });
 
@@ -364,7 +426,11 @@ try {
     const body = await res.json().catch(() => null);
     return { status: res.status, abs: body?.abs, kind: body?.kind, token: !!body?.token };
   }, PDF_DOC);
-  check("pdf: 隧道头生效（200 / kind=pdf / abs 被抹空 / token 还在）", tunnelProbe.status === 200 && tunnelProbe.kind === "pdf" && tunnelProbe.abs === "" && tunnelProbe.token === true, JSON.stringify(tunnelProbe));
+  check(
+    "pdf: 隧道头生效（200 / kind=pdf / abs 被抹空 / token 还在）",
+    tunnelProbe.status === 200 && tunnelProbe.kind === "pdf" && tunnelProbe.abs === "" && tunnelProbe.token === true,
+    JSON.stringify(tunnelProbe),
+  );
   await refresh.click();
   await sleep(1500);
   await refresh.click();
@@ -372,8 +438,16 @@ try {
   const pdfAfterRefresh = {
     frames: await page.locator(".viewer-body iframe.viewer-frame").count(),
     errors: await page.locator(".viewer-msg.err").count(),
-    errText: await page.locator(".viewer-msg.err").first().textContent().catch(() => ""),
-    title: await page.locator(".viewer-name").first().textContent().catch(() => ""),
+    errText: await page
+      .locator(".viewer-msg.err")
+      .first()
+      .textContent()
+      .catch(() => ""),
+    title: await page
+      .locator(".viewer-name")
+      .first()
+      .textContent()
+      .catch(() => ""),
   };
   check(
     "pdf: 公网会话连按两次 ⟳ 仍是内嵌查看器（不变成「路径为空」的错误框）",

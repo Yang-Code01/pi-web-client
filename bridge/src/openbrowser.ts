@@ -17,14 +17,19 @@ export function shouldOpenPage(
   env: NodeJS.ProcessEnv = process.env,
   isTTY: boolean = Boolean(process.stdout.isTTY),
 ): boolean {
-  const flag = String(env.PI_WEB_OPEN ?? "").trim().toLowerCase();
+  const flag = String(env.PI_WEB_OPEN ?? "")
+    .trim()
+    .toLowerCase();
   if (ON.has(flag)) return true;
   if (OFF.has(flag)) return false;
   return isTTY;
 }
 
 /** 交给系统默认浏览器：Windows `start`，macOS `open`，Linux `xdg-open`。 */
-export function browserCommand(url: string, platform: NodeJS.Platform = process.platform): { cmd: string; args: string[] } {
+export function browserCommand(
+  url: string,
+  platform: NodeJS.Platform = process.platform,
+): { cmd: string; args: string[] } {
   // `start` 会把第一个带引号的参数当成窗口标题，空的 `""` 占住它，URL 才被当成 URL。
   if (platform === "win32") return { cmd: "cmd.exe", args: ["/c", "start", "", url] };
   if (platform === "darwin") return { cmd: "open", args: [url] };

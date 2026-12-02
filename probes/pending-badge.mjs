@@ -50,11 +50,28 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const base = { cwd: REPO, file: null, owned: false, origin: "disk", updatedAt: Date.now() - 60_000, preview: "" };
 const SESSIONS = [
   { ...base, id: "s-other", name: "别的事", running: false, done: false, approvals: 0, asks: 0, locked: false },
-  { ...base, id: "s-bug", name: "skill 商店安装报错", running: true, done: false, approvals: 0, asks: 0, locked: false },
+  {
+    ...base,
+    id: "s-bug",
+    name: "skill 商店安装报错",
+    running: true,
+    done: false,
+    approvals: 0,
+    asks: 0,
+    locked: false,
+  },
 ];
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
 const ASK = {
@@ -62,9 +79,26 @@ const ASK = {
   sessionId: "s-bug",
   sessionName: "skill 商店安装报错",
   createdAt: Date.now(),
-  questions: [{ id: "q1", label: "Q1", prompt: "技能商店的 raw.githubusercontent.com 被重置，怎么修？", options: [{ value: "a", label: "加备用源 + 修报错（推荐）" }, { value: "b", label: "只修报错" }], allowOther: true }],
+  questions: [
+    {
+      id: "q1",
+      label: "Q1",
+      prompt: "技能商店的 raw.githubusercontent.com 被重置，怎么修？",
+      options: [
+        { value: "a", label: "加备用源 + 修报错（推荐）" },
+        { value: "b", label: "只修报错" },
+      ],
+      allowOther: true,
+    },
+  ],
 };
-const APPROVAL = { id: "appr_probe1", sessionId: "s-other", title: "需要确认", message: "rm -rf build", createdAt: Date.now() };
+const APPROVAL = {
+  id: "appr_probe1",
+  sessionId: "s-other",
+  title: "需要确认",
+  message: "rm -rf build",
+  createdAt: Date.now(),
+};
 
 /** 每条会话当前待着的队列 —— 假桥的「权威值」，subscribe 时原样发回去。 */
 const pending = { "s-other": { approvals: [], asks: [] }, "s-bug": { approvals: [], asks: [] } };
@@ -74,19 +108,40 @@ let snapshotDelay = 0;
 const send = (msg) => sock?.readyState === 1 && sock.send(JSON.stringify(msg));
 const snapshot = (id) => {
   const s = SESSIONS.find((x) => x.id === id);
-  return { type: "session", sessionId: id, state: { ...s, approvals: pending[id].approvals.length, asks: pending[id].asks.length }, items: [{ kind: "user", id: "u1", text: "帮我看看这个报错。" }], approvals: pending[id].approvals, asks: pending[id].asks, budget: null };
+  return {
+    type: "session",
+    sessionId: id,
+    state: { ...s, approvals: pending[id].approvals.length, asks: pending[id].asks.length },
+    items: [{ kind: "user", id: "u1", text: "帮我看看这个报错。" }],
+    approvals: pending[id].approvals,
+    asks: pending[id].asks,
+    budget: null,
+  };
 };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   if (url.pathname === "/healthz") return res.writeHead(200, { "content-type": "application/json" }).end('{"ok":true}');
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") {
     res.writeHead(200, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" }));
+    return res.end(
+      JSON.stringify({
+        version: "probe",
+        pi: "probe",
+        public: false,
+        tunnel: TUNNEL,
+        pushKey: null,
+        pushCount: 0,
+        sessionsRoot: "probe",
+      }),
+    );
   }
   const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
   const file = path.join(DIST, rel);
@@ -140,7 +195,15 @@ wss.on("connection", (ws) => {
   });
   send({
     type: "hello",
-    me: { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" },
+    me: {
+      version: "probe",
+      pi: "probe",
+      public: false,
+      tunnel: TUNNEL,
+      pushKey: null,
+      pushCount: 0,
+      sessionsRoot: "probe",
+    },
     sessions: SESSIONS.map((s) => ({ ...s })),
     manage: { pin: SESSIONS.map((s) => s.id), order: [], archived: [] },
     trash: [],
@@ -159,7 +222,8 @@ try {
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(`${BASE}/#/`, { waitUntil: "networkidle" });
   const card = (id) => page.locator(`.session-card[data-id="${id}"]`);
-  const badge = async (id) => ((await card(id).locator(".badge").count()) ? (await card(id).locator(".badge").first().innerText()).trim() : "");
+  const badge = async (id) =>
+    (await card(id).locator(".badge").count()) ? (await card(id).locator(".badge").first().innerText()).trim() : "";
   await until(async () => (await page.locator(".session-card").count()) === 2, 8000, "two session cards");
 
   // 1. 看 A 时 B 来一个问题：旧代码把这条 ask 记进 approvals —— 卡片会显示「待确认」。
@@ -202,9 +266,16 @@ try {
   await until(async () => (await badge("s-bug")) === "待回答", 4000, "B waiting again");
   snapshotDelay = 900;
   await card("s-bug").click();
-  await until(async () => (await card("s-bug").getAttribute("class"))?.includes("active"), 4000, "B active (slow snapshot)");
+  await until(
+    async () => (await card("s-bug").getAttribute("class"))?.includes("active"),
+    4000,
+    "B active (slow snapshot)",
+  );
   await sleep(120);
-  assert((await badge("s-bug")) === "待回答", `切过去的瞬间徽标不许消失（got ${(await badge("s-bug")) || "(无徽标)"}）`);
+  assert(
+    (await badge("s-bug")) === "待回答",
+    `切过去的瞬间徽标不许消失（got ${(await badge("s-bug")) || "(无徽标)"}）`,
+  );
   await until(async () => (await badge("s-bug")) === "待回答", 4000, "B 待回答 after snapshot");
   log("5 OK 慢快照切过去，徽标一直在:", await badge("s-bug"));
   await page.screenshot({ path: path.join(OUT, "5-slow-snapshot.png") });

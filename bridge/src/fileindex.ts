@@ -150,7 +150,11 @@ export function volumeOf(root: string): string {
 /** 本机可扫的根：Windows 枚举 A–Z 里能读的盘，其余平台只 `/`。测试用 `PI_WEB_FILEINDEX_ROOTS` 顶掉。 */
 export function defaultRoots(): string[] {
   const configured = (process.env.PI_WEB_FILEINDEX_ROOTS ?? "").trim();
-  if (configured) return configured.split(path.delimiter).map((p) => p.trim()).filter(Boolean);
+  if (configured)
+    return configured
+      .split(path.delimiter)
+      .map((p) => p.trim())
+      .filter(Boolean);
   if (process.platform !== "win32") return ["/"];
   const roots: string[] = [];
   for (let c = 65; c <= 90; c++) {
@@ -404,7 +408,9 @@ export class FileIndex {
     this.stateValue = "scanning";
     // 扫到一半进程被杀（bridge 重启、关窗口）时库里只落了一半的行，而 lastScanAt 不会写。
     // 留个 scanStartedAt：下次 open() 看见它就知道「该重扫」，否则半套索引会被当成已经就绪。
-    db.prepare("INSERT INTO meta(k, v) VALUES('scanStartedAt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(String(Date.now()));
+    db.prepare("INSERT INTO meta(k, v) VALUES('scanStartedAt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(
+      String(Date.now()),
+    );
     this.publish();
 
     const started = performance.now();
@@ -471,7 +477,15 @@ export class FileIndex {
               dirStatFailed = true;
             }
             if (isDir) stack.push(abs);
-            batch.push([abs, ent.name.toLowerCase(), size, Math.round(mtime), isDir ? 1 : 0, volumeOf(dir), this.scanGen]);
+            batch.push([
+              abs,
+              ent.name.toLowerCase(),
+              size,
+              Math.round(mtime),
+              isDir ? 1 : 0,
+              volumeOf(dir),
+              this.scanGen,
+            ]);
             this.scanned += 1;
             if (batch.length >= BATCH) {
               flush();
@@ -494,12 +508,17 @@ export class FileIndex {
       // `gen < ?` 而不是 `!=`：区间能走 idx_files_gen，`!=` 在 2M 行上是一次全表扫（同步）。
       db.prepare("DELETE FROM files WHERE gen < ?").run(this.scanGen);
       db.prepare("DELETE FROM meta WHERE k = 'scanStartedAt'").run();
-      db.prepare("INSERT INTO meta(k, v) VALUES('lastScanAt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(String(Date.now()));
+      db.prepare("INSERT INTO meta(k, v) VALUES('lastScanAt', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(
+        String(Date.now()),
+      );
       // 这一轮已经把每个目录都 lstat 过一遍了：标一句「目录时间是真值」，老库的补数就不必再跑。
       // 有目录 lstat 失败时不能标：那些行的 mtime 还停在 0，标上去 backfillDirTimes() 以后每次都直接 return，
       // 它们就永远缺时间（跟补数里「EPERM/EBUSY 不写完成标记」同一口径）。没标就一次重扫才修好。
       if (!dirStatFailed) {
-        db.prepare("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(DIR_MTIME_META, String(Date.now()));
+        db.prepare("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(
+          DIR_MTIME_META,
+          String(Date.now()),
+        );
       }
       this.lastScanAt = Date.now();
       this.refreshCounts();
@@ -561,7 +580,9 @@ export class FileIndex {
         // 批内各目录互不相干，一次并发 stat（串行的话每批墙钟时间 = 200 次 lstat 之和）。
         // 报错原样留着：ENOENT / ENOTDIR = 已经没了，跳过就行（下一次扫描按 gen 清）；
         // 其它错误（EPERM / EBUSY）是临时的，记一笔、这一轮不写完成标记。
-        const stats = await Promise.all(rows.map((row) => fsp.lstat(row.path).catch((err: NodeJS.ErrnoException) => err)));
+        const stats = await Promise.all(
+          rows.map((row) => fsp.lstat(row.path).catch((err: NodeJS.ErrnoException) => err)),
+        );
         // 算完再确认代数：扫描在补数期间开始了（`this.gen` 被抬到本轮 scanGen），它会自己给目录写真值，
         // 这批再写就是拿旧代数覆盖扫描刚写的新行，扫描收尾的 gen 清理会把那行删掉、
         // 目录从而从结果里消失到下一次全量扫描。就此收手。
@@ -646,7 +667,9 @@ export class FileIndex {
     const db = this.db;
     if (db) {
       try {
-        db.prepare("INSERT INTO meta(k, v) VALUES('volumes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(JSON.stringify([...this.enabled]));
+        db.prepare("INSERT INTO meta(k, v) VALUES('volumes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").run(
+          JSON.stringify([...this.enabled]),
+        );
       } catch {
         // 落盘失败只是下次启动要重设一次，不该让这次勾选失败。
       }
@@ -755,7 +778,15 @@ export class FileIndex {
       const isDir = st.isDirectory();
       // 目录的体积一律记 0（跟全盘扫描同一口径）：库里混着两种值的话，「按大小排」会把某个目录
       // 排到文件中间，而面板上那一格显示的是「—」。
-      this.upsert.run(abs, name.toLowerCase(), isDir ? 0 : st.size, Math.round(st.mtimeMs), isDir ? 1 : 0, volumeOf(abs), this.gen);
+      this.upsert.run(
+        abs,
+        name.toLowerCase(),
+        isDir ? 0 : st.size,
+        Math.round(st.mtimeMs),
+        isDir ? 1 : 0,
+        volumeOf(abs),
+        this.gen,
+      );
     } catch {
       try {
         this.remove.run(abs);
@@ -845,13 +876,16 @@ export class FileIndex {
   private plan(
     rawq: string,
     opts: QueryOptions,
-  ): {
-    limit: number;
-    offset: number;
-    sort: SortKey;
-    dir: SortDir;
-    stages: Array<{ sql: string; args: Array<string | number> }>;
-  } | null | undefined {
+  ):
+    | {
+        limit: number;
+        offset: number;
+        sort: SortKey;
+        dir: SortDir;
+        stages: Array<{ sql: string; args: Array<string | number> }>;
+      }
+    | null
+    | undefined {
     if (!this.db) return null;
     const limit = Math.min(LIMIT_MAX, Math.max(1, Math.round(opts.limit ?? LIMIT_DEFAULT)));
     const offset = Math.min(OFFSET_MAX, Math.max(0, Math.round(opts.offset ?? 0)));
@@ -875,7 +909,10 @@ export class FileIndex {
     const glob = escapeLike(low);
     const stages: Array<{ sql: string; args: Array<string | number> }> = [
       // 第一段：名字前缀，idx_files_nlow 上的区间。U+10FFFF 是 UTF-8 里最大的码位，区间恰好盖住所有以 low 开头的名字。
-      { sql: `${cols} WHERE nlow >= ? AND nlow < ?${volSql} ORDER BY ${order} LIMIT ?`, args: [low, `${low}\u{10FFFF}`, ...volArgs, fetch] },
+      {
+        sql: `${cols} WHERE nlow >= ? AND nlow < ?${volSql} ORDER BY ${order} LIMIT ?`,
+        args: [low, `${low}\u{10FFFF}`, ...volArgs, fetch],
+      },
       // 第二段：名字子串。
       {
         sql: `${cols} WHERE rowid IN (SELECT rowid FROM files INDEXED BY idx_files_nlow WHERE nlow LIKE ? ESCAPE '\\')${volSql} ORDER BY ${order} LIMIT ?`,
@@ -885,7 +922,10 @@ export class FileIndex {
     if (/[\\/]/.test(q)) {
       // 第三段：路径子串。Windows 上库里存的是 `\`，用户敲 `/` 也算。
       const pathGlob = escapeLike(process.platform === "win32" ? q.replace(/\//g, "\\") : q);
-      stages.push({ sql: `${cols} NOT INDEXED WHERE path LIKE ? ESCAPE '\\'${volSql} ORDER BY ${order} LIMIT ?`, args: [`%${pathGlob}%`, ...volArgs, fetch] });
+      stages.push({
+        sql: `${cols} NOT INDEXED WHERE path LIKE ? ESCAPE '\\'${volSql} ORDER BY ${order} LIMIT ?`,
+        args: [`%${pathGlob}%`, ...volArgs, fetch],
+      });
     }
     return { ...bounds, stages };
   }

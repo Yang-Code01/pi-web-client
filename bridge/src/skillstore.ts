@@ -34,7 +34,17 @@ export interface SkillNet {
 }
 
 /** Socket-level failures: "this host is unreachable from here", not "this file is gone". */
-const NET_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "EHOSTUNREACH", "ENETUNREACH", "ECONNABORTED"]);
+const NET_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ECONNABORTED",
+]);
 
 function unreachable(err: unknown): boolean {
   const e = err as { code?: string; message?: string } | null;
@@ -45,7 +55,8 @@ function unreachable(err: unknown): boolean {
 /** Files are binaries in general (scripts, fonts, images): never decode as UTF-8. */
 async function download(url: string): Promise<Buffer> {
   const res = await requestRaw(url, { timeoutMs: 60_000, headers: { accept: "*/*" } });
-  if (res.status < 200 || res.status >= 300) throw Object.assign(new Error(`${hostOf(url)} 返回 ${res.status}`), { code: `HTTP_${res.status}` });
+  if (res.status < 200 || res.status >= 300)
+    throw Object.assign(new Error(`${hostOf(url)} 返回 ${res.status}`), { code: `HTTP_${res.status}` });
   return res.body;
 }
 
@@ -79,7 +90,10 @@ const FILE_HINT = "（直连 GitHub 被重置的话，在 pi 的设置里填 htt
  * that message is the useful one. The thrown error keeps `code` (`HTTP_404`, `ECONNRESET`…), because
  * `installSkill` tells a missing file from a dead network by it.
  */
-export function fileFetcher(fetchOne: (url: string) => Promise<Buffer>, clock: () => number = Date.now): SkillNet["file"] {
+export function fileFetcher(
+  fetchOne: (url: string) => Promise<Buffer>,
+  clock: () => number = Date.now,
+): SkillNet["file"] {
   const down = new Map<string, number>();
   const HOST_TTL = 10 * 60_000;
   return async (url, opts = {}) => {
@@ -188,7 +202,9 @@ async function githubTree(repo: string, net: SkillNet): Promise<[string, number]
   const headers: Record<string, string> = { accept: "application/vnd.github+json" };
   if (token) headers.authorization = `Bearer ${token}`;
   const data = await net.json(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, headers);
-  const blobs = (Array.isArray(data?.tree) ? data.tree : []).filter((e: any) => e?.type === "blob" && typeof e.path === "string");
+  const blobs = (Array.isArray(data?.tree) ? data.tree : []).filter(
+    (e: any) => e?.type === "blob" && typeof e.path === "string",
+  );
   if (!blobs.length) throw new Error("空仓库");
   return blobs.map((e: any) => [String(e.path), Number(e.size) || 0] as [string, number]);
 }
@@ -229,8 +245,18 @@ export function pickSkillDir(dirs: string[], key: string): string | null {
   const depth = (p: string): number => (p ? p.split("/").length : 0);
   // A repo that keeps parallel copies (`skills/x`, `.claude/skills/x`, `.codex/skills/x`) should give
   // the plain `skills/` one: it is the copy pi itself (and every other client) reads.
-  const preferred = (p: string): number => (p.startsWith("skills/") ? 0 : p.startsWith(".claude/skills/") ? 1 : p.startsWith(".codex/skills/") ? 2 : p.startsWith(".agents/skills/") ? 3 : 4);
-  const best = (list: string[]): string | null => list.slice().sort((a, b) => depth(a) - depth(b) || preferred(a) - preferred(b) || a.localeCompare(b))[0] ?? null;
+  const preferred = (p: string): number =>
+    p.startsWith("skills/")
+      ? 0
+      : p.startsWith(".claude/skills/")
+        ? 1
+        : p.startsWith(".codex/skills/")
+          ? 2
+          : p.startsWith(".agents/skills/")
+            ? 3
+            : 4;
+  const best = (list: string[]): string | null =>
+    list.slice().sort((a, b) => depth(a) - depth(b) || preferred(a) - preferred(b) || a.localeCompare(b))[0] ?? null;
   const n = norm(want);
   const exact = dirs.filter((d) => base(d) === want);
   if (exact.length) return best(exact);
@@ -291,7 +317,10 @@ export function skillMeta(repo: string, dir: string, net: SkillNet = LIVE_NET): 
     const file = dir ? `${dir}/SKILL.md` : "SKILL.md";
     const text = (await net.file(...fileFetch(repo, file))).toString("utf8");
     const fm = frontmatter(text);
-    const meta: SkillMeta = { name: fm.name || (dir ? (dir.split("/").pop() ?? dir) : repo) , description: fm.description ?? "" };
+    const meta: SkillMeta = {
+      name: fm.name || (dir ? (dir.split("/").pop() ?? dir) : repo),
+      description: fm.description ?? "",
+    };
     const cache = readJson<MetaCache>(metaCacheFile(), {});
     cache[key] = { at: Date.now(), ...meta };
     writeCache(metaCacheFile(), cache);
@@ -369,7 +398,11 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T, index: num
 const searchMemo = new Map<string, { at: number; items: StoreSkill[] }>();
 const SEARCH_TTL = 10 * 60_000;
 
-export async function searchSkillStore(query: string, limit: number, net: SkillNet = LIVE_NET): Promise<SkillSearchResult> {
+export async function searchSkillStore(
+  query: string,
+  limit: number,
+  net: SkillNet = LIVE_NET,
+): Promise<SkillSearchResult> {
   const q = query.trim();
   if (q.length < 2) throw new Error("技能搜索至少输入 2 个字符");
   const key = q.toLowerCase();
@@ -420,7 +453,9 @@ export async function describeStoreSkills(items: StoreSkill[], net: SkillNet = L
 
 /** Frontmatter descriptions are whole paragraphs; the store shows two lines. */
 function oneLine(text: string, max = 400): string {
-  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const flat = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
@@ -440,12 +475,24 @@ const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 export function parseSource(raw: string): ParsedSource {
   const input = String(raw ?? "").trim();
   if (!input) return { kind: "invalid", reason: "先填一个仓库（owner/repo）或本机目录" };
-  const local = input === "." || input === ".." || input.startsWith("./") || input.startsWith("../") || input.startsWith("~") || /^[A-Za-z]:[\\/]/.test(input) || path.isAbsolute(input);
+  const local =
+    input === "." ||
+    input === ".." ||
+    input.startsWith("./") ||
+    input.startsWith("../") ||
+    input.startsWith("~") ||
+    /^[A-Za-z]:[\\/]/.test(input) ||
+    path.isAbsolute(input);
   if (local) return { kind: "local", path: path.resolve(expandTilde(input)) };
-  const gh = /^(?:git@github\.com:|git:\/\/github\.com\/|https?:\/\/(?:www\.)?github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.+?))?)?\/?$/.exec(input);
+  const gh =
+    /^(?:git@github\.com:|git:\/\/github\.com\/|https?:\/\/(?:www\.)?github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/]+)(?:\/(.+?))?)?\/?$/.exec(
+      input,
+    );
   if (gh) {
     const [, repo, ref, sub] = gh;
-    const subPath = sub ? safeRelative(sub.replace(/\/(?:SKILL\.md)?$/i, (m) => (/SKILL\.md/i.test(m) ? "" : m))) : null;
+    const subPath = sub
+      ? safeRelative(sub.replace(/\/(?:SKILL\.md)?$/i, (m) => (/SKILL\.md/i.test(m) ? "" : m)))
+      : null;
     return { kind: "repo", repo, ref: ref || "HEAD", path: subPath || null };
   }
   if (REPO_RE.test(input)) return { kind: "repo", repo: input, ref: "HEAD", path: null };
@@ -455,7 +502,8 @@ export function parseSource(raw: string): ParsedSource {
 
 function expandTilde(p: string): string {
   if (p === "~") return process.env.USERPROFILE || process.env.HOME || p;
-  if (p.startsWith("~/") || (process.platform === "win32" && p.startsWith("~\\"))) return path.join(process.env.USERPROFILE || process.env.HOME || "~", p.slice(2));
+  if (p.startsWith("~/") || (process.platform === "win32" && p.startsWith("~\\")))
+    return path.join(process.env.USERPROFILE || process.env.HOME || "~", p.slice(2));
   return p;
 }
 
@@ -602,7 +650,8 @@ export interface StoreMarker {
 
 function safeName(raw: string): string {
   const name = String(raw ?? "").trim();
-  if (!name || name === "." || name === ".." || name.length > 64 || /[\\/\u0000]/.test(name)) throw new Error(`技能名不合法：${raw}`);
+  if (!name || name === "." || name === ".." || name.length > 64 || /[\\/\u0000]/.test(name))
+    throw new Error(`技能名不合法：${raw}`);
   return name;
 }
 
@@ -664,7 +713,9 @@ export async function installSkill(req: InstallRequest, net: SkillNet = LIVE_NET
   const skillMd = dir ? `${dir}/SKILL.md` : "SKILL.md";
   if (!files.some(([f]) => f === skillMd)) throw new Error(`${parsed.repo} 里没有 ${skillMd}`);
   const meta = await skillMeta(parsed.repo, dir, net).catch(() => null);
-  const name = safeName(req.name || meta?.name || (dir ? (dir.split("/").pop() ?? dir) : parsed.repo.split("/").pop() || "skill"));
+  const name = safeName(
+    req.name || meta?.name || (dir ? (dir.split("/").pop() ?? dir) : parsed.repo.split("/").pop() || "skill"),
+  );
   const target = path.join(root, name);
   const marker: StoreMarker = { source: parsed.repo, dir, at: Date.now() };
   prepareTarget(target, marker);
@@ -716,7 +767,10 @@ export async function installSkill(req: InstallRequest, net: SkillNet = LIVE_NET
 function prepareTarget(target: string, marker: StoreMarker): void {
   if (!fs.existsSync(target)) return;
   const prev = readJson<StoreMarker | null>(path.join(target, STORE_MARKER), null);
-  const same = prev && ((marker.source && prev.source === marker.source && (prev.dir ?? "") === (marker.dir ?? "")) || (marker.local && prev.local === marker.local));
+  const same =
+    prev &&
+    ((marker.source && prev.source === marker.source && (prev.dir ?? "") === (marker.dir ?? "")) ||
+      (marker.local && prev.local === marker.local));
   if (!same) throw new Error(`已经有同名技能：${target}（先在「已安装」里卸载，或换个名字）`);
   fs.rmSync(target, { recursive: true, force: true });
 }
@@ -756,7 +810,11 @@ export function installedSkills(cwd: string | null): InstalledSkill[] {
   return scanSkillEntries(cwd)
     .map((entry) => {
       const marker = readJson<StoreMarker | null>(path.join(entry.path, STORE_MARKER), null);
-      return { ...entry, from: marker ? (marker.source ?? marker.local ?? null) : null, installedAt: marker?.at ?? null };
+      return {
+        ...entry,
+        from: marker ? (marker.source ?? marker.local ?? null) : null,
+        installedAt: marker?.at ?? null,
+      };
     })
     .sort((a, b) => Number(b.removable) - Number(a.removable) || a.name.localeCompare(b.name));
 }
@@ -768,7 +826,8 @@ export function installedSkills(cwd: string | null): InstalledSkill[] {
 export function removeSkill(target: string): { name: string; dir: string; link: boolean; root: string } {
   const abs = path.resolve(String(target ?? ""));
   const root = userSkillRootOf(abs);
-  if (!root) throw new Error(`只能删用户技能目录（${path.join(agentDir(), "skills")}、~/.agents/skills）里的技能：${abs}`);
+  if (!root)
+    throw new Error(`只能删用户技能目录（${path.join(agentDir(), "skills")}、~/.agents/skills）里的技能：${abs}`);
   const st = fs.lstatSync(abs, { throwIfNoEntry: false });
   if (!st) throw new Error(`已经不在了：${abs}`);
   if (st.isSymbolicLink()) {

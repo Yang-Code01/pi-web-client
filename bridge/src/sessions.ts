@@ -5,7 +5,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { RpcChild } from "./rpc.ts";
 import { brainLink } from "./brainlink.ts";
-import { displayUserText, loadEntries, loadEntryImage, listSessionFiles, normalizeUserText, readMeta, titleFromUserText, typedSkill, type SessionEntry, type SessionFileMeta } from "./sessionfile.ts";
+import {
+  displayUserText,
+  loadEntries,
+  loadEntryImage,
+  listSessionFiles,
+  normalizeUserText,
+  readMeta,
+  titleFromUserText,
+  typedSkill,
+  type SessionEntry,
+  type SessionFileMeta,
+} from "./sessionfile.ts";
 import { skillCompatText } from "./skillcompat.ts";
 import { CopilotTally, fetchCopilotAccount, type CopilotAccountView, type CopilotView } from "./copilot-credits.ts";
 import {
@@ -19,7 +30,19 @@ import {
   statsFrame,
   usageFrame,
 } from "./frames.ts";
-import { BASH_KEEP, currentBranch, customMessageItem, entriesToItems, skillItemFor, summarizeToolArgs, withSkillItems, type BashItem, type Item, type ToolItem, type UserItem } from "./items.ts";
+import {
+  BASH_KEEP,
+  currentBranch,
+  customMessageItem,
+  entriesToItems,
+  skillItemFor,
+  summarizeToolArgs,
+  withSkillItems,
+  type BashItem,
+  type Item,
+  type ToolItem,
+  type UserItem,
+} from "./items.ts";
 import { fileURLToPath } from "node:url";
 import { piModule } from "./pimods.ts";
 import { describeLaunch, launchArgs, readLaunch, writeLaunch, type LaunchOptions } from "./launch.ts";
@@ -28,7 +51,19 @@ import { DELIVERY_HINT, PLAN_HINT } from "./delivery.ts";
 import { forgetSession } from "./artifacts.ts";
 import { clearWorkflowHint, workflowHintFile, writeWorkflowHint } from "./workflowhint.ts";
 import { ensureGithubBin } from "./github.ts";
-import { agentDir, ensureDir, quarantineStateFile, scratchCwd, scratchSessionsDir, sessionsRoot, sessionsRootInfo, statePath, readJson, readJsonChecked, writeJson } from "./paths.ts";
+import {
+  agentDir,
+  ensureDir,
+  quarantineStateFile,
+  scratchCwd,
+  scratchSessionsDir,
+  sessionsRoot,
+  sessionsRootInfo,
+  statePath,
+  readJson,
+  readJsonChecked,
+  writeJson,
+} from "./paths.ts";
 import { fetchModels, type ModelInfo } from "./pi.ts";
 import { Manage } from "./manage.ts";
 import { Workspaces, groupId, normalizePath, type PlaceContext, type WsGroup } from "./workspaces.ts";
@@ -77,42 +112,64 @@ const PROMPT_UNCONFIRMED = "这条消息没等到 pi 确认，说不准排进去
 
 /** The approval gate ships next to the bridge sources, not inside dist. */
 function approvalGatePath(): string {
-  return process.env.PI_WEB_GATE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "approval-gate.ts");
+  return (
+    process.env.PI_WEB_GATE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "approval-gate.ts")
+  );
 }
 
 /** #224：`open_preview` 只属于网页会话 —— 它做的事就是把文件交给网页的预览面板。 */
 function previewToolPath(): string {
-  return process.env.PI_WEB_PREVIEW_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "open-preview.ts");
+  return (
+    process.env.PI_WEB_PREVIEW_TOOL ??
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "open-preview.ts")
+  );
 }
 
 /** #815：term_run 四件套，命令跑在网页终端的 AI 标签里（不开桌面窗口）。只在网页会话里挂。 */
 function webTerminalToolPath(): string {
-  return process.env.PI_WEB_TERMINAL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "web-terminal.ts");
+  return (
+    process.env.PI_WEB_TERMINAL_TOOL ??
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "web-terminal.ts")
+  );
 }
 
 /** D208：写入前留原文。和预览工具一样只在网页会话里挂 —— 终端里的 pi 没有这个弹窗。 */
 function artifactToolPath(): string {
-  return process.env.PI_WEB_ARTIFACT_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "artifact-snapshot.ts");
+  return (
+    process.env.PI_WEB_ARTIFACT_TOOL ??
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "artifact-snapshot.ts")
+  );
 }
 
 /** #357：计划收尾核对（`agent_before_settle`），开关在设置里，默认关。 */
 function planNudgePath(): string {
-  return process.env.PI_WEB_PLAN_NUDGE_EXT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "plan-nudge.ts");
+  return (
+    process.env.PI_WEB_PLAN_NUDGE_EXT ??
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "plan-nudge.ts")
+  );
 }
 
 /** 提问兜底：正文里提问、没走 `ask_user_question` 就拉回来重问（`agent_before_settle`），默认开。 */
 function askNudgePath(): string {
-  return process.env.PI_WEB_ASK_NUDGE_EXT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "ask-nudge.ts");
+  return (
+    process.env.PI_WEB_ASK_NUDGE_EXT ??
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "ask-nudge.ts")
+  );
 }
 
 /** 邮箱工具（`mail_*`）：和预览工具一样只挂网页会话 —— 终端里的 pi 没有邮箱面板可确认。 */
 function mailToolPath(): string {
-  return process.env.PI_WEB_MAIL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "mail.ts");
+  return (
+    process.env.PI_WEB_MAIL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "mail.ts")
+  );
 }
 
 /** 工作流合约：每轮把「现在在哪一步」注入系统提示词，并在收尾前做一次软纠偏。 */
 function workflowGuardPath(): string {
-  return process.env.PI_WEB_WORKFLOW_GUARD ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "workflow-guard.ts");
+  return (
+    process.env.PI_WEB_WORKFLOW_GUARD ??
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "workflow-guard.ts")
+  );
 }
 
 /** #384：Context 面板的数据源（`context_with_system`），每次 LLM 调用前把六类组成估算落盘。模板里的
@@ -478,7 +535,10 @@ export function readHeader(file: string): { type?: string; version?: number; id?
 }
 
 export function encodeCwd(cwd: string): string {
-  return `--${path.resolve(cwd).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+  return `--${path
+    .resolve(cwd)
+    .replace(/^[/\\]/, "")
+    .replace(/[/\\:]/g, "-")}--`;
 }
 
 export function isPermissionMode(v: unknown): v is PermissionMode {
@@ -694,7 +754,10 @@ function contextFile(id: string): string {
 }
 
 function readContextOverride(id: string): ContextSettings {
-  const raw = readJson<{ compactPercent?: unknown; handoffEnabled?: unknown; handoffPercent?: unknown }>(contextFile(id), {});
+  const raw = readJson<{ compactPercent?: unknown; handoffEnabled?: unknown; handoffPercent?: unknown }>(
+    contextFile(id),
+    {},
+  );
   const out: ContextSettings = {};
   const compact = Number(raw?.compactPercent);
   if (Number.isFinite(compact) && compact !== 0) out.autoCompactPercent = Math.round(compact);
@@ -973,7 +1036,13 @@ const SCRATCH_THINKING = "off";
  * `bootFailed`（重试会双发），而是带着这个记号留在 `bootQueue` 里，让撤回 / 退出 / 读回磁盘都还
  * 认得出它；泵走到它就停，等一个真信号（`resumeBootQueue`）再放下。
  */
-type BootEntry = { id: string; text: string; images?: { data: string; mimeType: string }[]; behavior: "steer" | "followUp"; unsure?: boolean };
+type BootEntry = {
+  id: string;
+  text: string;
+  images?: { data: string; mimeType: string }[];
+  behavior: "steer" | "followUp";
+  unsure?: boolean;
+};
 
 /** #200：失败的原因决定那句人话怎么说 —— 界面不出现 exit code 这类内部话术。 */
 type BootFailure = "boot" | "stopped" | "refused";
@@ -1137,7 +1206,9 @@ export class Session extends EventEmitter {
   }
 
   /** Internal child-session subscription data; never send `sessionFile` to the browser. */
-  bgChildSession(runId: string): { run: Pick<BgRun, "id" | "toolCallId" | "agent" | "task" | "state">; sessionFile?: string } | undefined {
+  bgChildSession(
+    runId: string,
+  ): { run: Pick<BgRun, "id" | "toolCallId" | "agent" | "task" | "state">; sessionFile?: string } | undefined {
     const run = this.bgRuns.get(runId);
     if (!run) return undefined;
     const sessionFile = this.bgRuns.childSessionFile(runId);
@@ -1150,7 +1221,8 @@ export class Session extends EventEmitter {
   /** D170 详情：一个 run 的活动记录尾 + 最终答复（只读临时目录里的痕迹文件）。 */
   bgLog(runId: string, limit?: number): { run?: BgRun; log?: string; out?: string } {
     return this.bgRuns.readLog(runId, limit);
-  }  private draftCounter = 0;
+  }
+  private draftCounter = 0;
   /** Set while close() is taking pi down on purpose: its exit and shutdown noise are expected. */
   private closing = false;
   private closeQuietly = false;
@@ -1306,7 +1378,12 @@ export class Session extends EventEmitter {
   applyPermission(mode: PermissionMode): void {
     if (this.state.permission === mode) return;
     this.setState({ permission: mode }, { touch: false });
-    this.emitWs({ type: "notice", sessionId: this.state.id, text: `权限模式已切换为「${PERMISSION_LABEL[mode]}」，下一次工具调用起生效`, level: mode === "auto" ? "warn" : "info" });
+    this.emitWs({
+      type: "notice",
+      sessionId: this.state.id,
+      text: `权限模式已切换为「${PERMISSION_LABEL[mode]}」，下一次工具调用起生效`,
+      level: mode === "auto" ? "warn" : "info",
+    });
   }
 
   private emitWs(payload: any): void {
@@ -1342,7 +1419,9 @@ export class Session extends EventEmitter {
   private decorateBrowserEvidence(): void {
     const saved = readEvidence(this.state.id);
     if (!Object.keys(saved).length) return;
-    this.items = this.items.map((it) => (it.kind === "tool" && saved[it.toolCallId] ? { ...it, browser: saved[it.toolCallId] } : it));
+    this.items = this.items.map((it) =>
+      it.kind === "tool" && saved[it.toolCallId] ? { ...it, browser: saved[it.toolCallId] } : it,
+    );
   }
 
   private loadFromFile(): boolean {
@@ -1352,7 +1431,13 @@ export class Session extends EventEmitter {
       // 回放计划快照供当前计划区与每条 todo 卡片的历史快照共用。
       const planReplay = planReplayFromEntries(res.entries);
       this.plan = planReplay.plan;
-      this.items = this.keepUnsentBubbles(withSkillItems(entriesToItems(res.entries, planReplay.toolResults), this.skillsHere(), this.state.cwd || undefined));
+      this.items = this.keepUnsentBubbles(
+        withSkillItems(
+          entriesToItems(res.entries, planReplay.toolResults),
+          this.skillsHere(),
+          this.state.cwd || undefined,
+        ),
+      );
       this.decorateBrowserEvidence();
       this.state.truncated = res.truncated;
       this.readError = null;
@@ -1410,7 +1495,8 @@ export class Session extends EventEmitter {
             this.emitWs({ type: "item.replace", sessionId: this.state.id, id: before[i].id, item: this.items[i] });
           }
         }
-        for (const item of this.items.slice(before.length)) this.emitWs({ type: "item.add", sessionId: this.state.id, item });
+        for (const item of this.items.slice(before.length))
+          this.emitWs({ type: "item.add", sessionId: this.state.id, item });
       }
     } catch {
       /* ignore */
@@ -1470,7 +1556,12 @@ export class Session extends EventEmitter {
     try {
       await this.rpc!.request("set_session_name", { name }, 15000);
     } catch (err: any) {
-      this.emitWs({ type: "notice", sessionId: this.state.id, text: `pi 没把这个名字写进会话文件：${err?.message ?? err}`, level: "warn" });
+      this.emitWs({
+        type: "notice",
+        sessionId: this.state.id,
+        text: `pi 没把这个名字写进会话文件：${err?.message ?? err}`,
+        level: "warn",
+      });
     }
   }
 
@@ -1512,11 +1603,22 @@ export class Session extends EventEmitter {
       for (const b of this.bootBash.splice(0)) this.failBash(b.itemId, "pi 进程退出了，这条命令没有跑");
       // A stop the user asked for is not news; only an exit nobody asked for is worth the stderr tail.
       if (closing) {
-        if (!quiet) this.emitWs({ type: "notice", sessionId: id, text: "已停止运行，历史留在磁盘，发消息会自动接管。", level: "info" });
+        if (!quiet)
+          this.emitWs({
+            type: "notice",
+            sessionId: id,
+            text: "已停止运行，历史留在磁盘，发消息会自动接管。",
+            level: "info",
+          });
       } else {
         // #200 AC6 / D183: 退出原因里的 exit code / signal 是给日志看的，界面只留人话。
         console.log(`[exit] ${id} pi 进程退出：${reason}`);
-        this.emitWs({ type: "notice", sessionId: id, text: "pi 进程意外退出了（可能有别的终端占着这个会话）。历史留在磁盘，发消息会重新接管。", level: "warn" });
+        this.emitWs({
+          type: "notice",
+          sessionId: id,
+          text: "pi 进程意外退出了（可能有别的终端占着这个会话）。历史留在磁盘，发消息会重新接管。",
+          level: "warn",
+        });
       }
       // A deliberately paused 随手问 has no external writer and keeps its live transcript snapshot.
       // Other closed sessions still tail the file so terminal updates remain visible.
@@ -1732,7 +1834,12 @@ export class Session extends EventEmitter {
       if (!s) continue;
       try {
         const obj = JSON.parse(s);
-        if (obj && typeof obj === "object" && typeof obj.seq === "number" && (typeof obj.kind === "string" || obj.cats)) {
+        if (
+          obj &&
+          typeof obj === "object" &&
+          typeof obj.seq === "number" &&
+          (typeof obj.kind === "string" || obj.cats)
+        ) {
           if (!obj.kind && obj.cats) obj.kind = "request"; // PR #386 初版的日志没有 kind
           out.push(obj);
         }
@@ -1957,9 +2064,21 @@ export class Session extends EventEmitter {
         if (!this.draftId || !stev) break;
         const type = String(stev.type ?? "");
         if (type === "text_delta" && stev.delta) {
-          this.emitWs({ type: "delta", sessionId: this.state.id, id: this.draftId, field: "text", text: String(stev.delta) });
+          this.emitWs({
+            type: "delta",
+            sessionId: this.state.id,
+            id: this.draftId,
+            field: "text",
+            text: String(stev.delta),
+          });
         } else if (type === "thinking_delta" && stev.delta) {
-          this.emitWs({ type: "delta", sessionId: this.state.id, id: this.draftId, field: "thinking", text: String(stev.delta) });
+          this.emitWs({
+            type: "delta",
+            sessionId: this.state.id,
+            id: this.draftId,
+            field: "thinking",
+            text: String(stev.delta),
+          });
         }
         break;
       }
@@ -2017,7 +2136,12 @@ export class Session extends EventEmitter {
         void this.refreshCopilot();
         for (const call of calls) {
           // D199：模型自己 read 了某个 SKILL.md 就是隐式触发 —— 在它那张 read 卡之前立一张技能卡。
-          const card = skillItemFor(this.items, this.skillsHere(), { name: String(call.name ?? ""), args: call.arguments }, this.state.cwd || undefined);
+          const card = skillItemFor(
+            this.items,
+            this.skillsHere(),
+            { name: String(call.name ?? ""), args: call.arguments },
+            this.state.cwd || undefined,
+          );
           if (card) {
             const item: Item = { ...card, id: `live-skill:${String(call.id ?? "")}`, ts: new Date().toISOString() };
             this.emitWs({ type: "item.add", sessionId: this.state.id, item });
@@ -2055,7 +2179,13 @@ export class Session extends EventEmitter {
         break;
       }
       case "tool_execution_update": {
-        this.emitWs({ type: "tool", phase: "update", sessionId: this.state.id, toolCallId: ev.toolCallId, partial: contentText(ev.partialResult).slice(0, 8000) });
+        this.emitWs({
+          type: "tool",
+          phase: "update",
+          sessionId: this.state.id,
+          toolCallId: ev.toolCallId,
+          partial: contentText(ev.partialResult).slice(0, 8000),
+        });
         break;
       }
       case "tool_execution_end": {
@@ -2131,8 +2261,18 @@ export class Session extends EventEmitter {
         if (!ev.willRetry) this.endCompaction();
         if (!ev.aborted && !ev.errorMessage && typeof ev.result?.summary === "string" && ev.result.summary.trim()) {
           // Same card the file view draws for a compaction entry (#31): the summary is what the model now sees.
-          const before = typeof ev.result.tokensBefore === "number" ? `（压缩前约 ${Math.round(ev.result.tokensBefore / 1000)}K token）` : "";
-          const item: Item = { id: `compaction:${Date.now()}`, ts: new Date().toISOString(), kind: "summary", variant: "compaction", title: `上下文已压缩${before}`, text: ev.result.summary };
+          const before =
+            typeof ev.result.tokensBefore === "number"
+              ? `（压缩前约 ${Math.round(ev.result.tokensBefore / 1000)}K token）`
+              : "";
+          const item: Item = {
+            id: `compaction:${Date.now()}`,
+            ts: new Date().toISOString(),
+            kind: "summary",
+            variant: "compaction",
+            title: `上下文已压缩${before}`,
+            text: ev.result.summary,
+          };
           this.upsert(item);
           this.emitWs({ type: "item.add", sessionId: this.state.id, item });
           break;
@@ -2156,11 +2296,17 @@ export class Session extends EventEmitter {
         const count = Number.isFinite(attempt) && Number.isFinite(max) && max > 0 ? `（第 ${attempt}/${max} 次）` : "";
         const wait = Number.isFinite(delay) && delay > 0 ? `${Math.round(delay / 1000)} 秒后` : "";
         const why = typeof ev.errorMessage === "string" && ev.errorMessage ? `：${ev.errorMessage.slice(0, 300)}` : "";
-        this.emitWs({ type: "notice", sessionId: this.state.id, text: `请求失败${why}。${wait}重试${count}…`, level: "warn" });
+        this.emitWs({
+          type: "notice",
+          sessionId: this.state.id,
+          text: `请求失败${why}。${wait}重试${count}…`,
+          level: "warn",
+        });
         break;
       }
       case "auto_retry_end":
-        if (ev.success) this.emitWs({ type: "notice", sessionId: this.state.id, text: "重试成功，继续。", level: "info" });
+        if (ev.success)
+          this.emitWs({ type: "notice", sessionId: this.state.id, text: "重试成功，继续。", level: "info" });
         else
           this.emitWs({
             type: "notice",
@@ -2210,13 +2356,18 @@ export class Session extends EventEmitter {
   }
 
   /** Q-032: 把「为什么没发生」写进用户正在看的那段聊天，而不是默默失败。`code` 让界面按语言重写。 */
-  notice(text: string, level: "info" | "warn" | "error" = "info", i18n?: { code: string; params?: Record<string, string> }): void {
+  notice(
+    text: string,
+    level: "info" | "warn" | "error" = "info",
+    i18n?: { code: string; params?: Record<string, string> },
+  ): void {
     this.emitWs({ type: "notice", sessionId: this.state.id, text, level, ...i18n });
   }
 
   private logUiTimeout(method: string, timeout: unknown): void {
     const ms = typeof timeout === "number" && timeout > 0 ? timeout : null;
-    if (ms !== null) this.notice(`ui.${method} 请求带了 ${Math.round(ms / 1000)} 秒超时，已忽略（提问不设上限）`, "info");
+    if (ms !== null)
+      this.notice(`ui.${method} 请求带了 ${Math.round(ms / 1000)} 秒超时，已忽略（提问不设上限）`, "info");
   }
 
   /**
@@ -2263,7 +2414,12 @@ export class Session extends EventEmitter {
     return false;
   }
 
-  private replyFromQuestionnaire(open: OpenQuestionnaire, uiId: string, req: any, question: QuestionnaireQuestion): void {
+  private replyFromQuestionnaire(
+    open: OpenQuestionnaire,
+    uiId: string,
+    req: any,
+    question: QuestionnaireQuestion,
+  ): void {
     const out = open.outcome!;
     if (out.cancelled || !out.answers) {
       this.rpc?.uiRespond({ id: uiId, cancelled: true });
@@ -2311,9 +2467,19 @@ export class Session extends EventEmitter {
           data.patterns.push(pattern);
           writeJson(file, data);
         }
-        this.emitWs({ type: "notice", sessionId: this.state.id, text: `已记住「${pattern}」，本会话内这一类不再问你`, level: "info" });
+        this.emitWs({
+          type: "notice",
+          sessionId: this.state.id,
+          text: `已记住「${pattern}」，本会话内这一类不再问你`,
+          level: "info",
+        });
       } else {
-        this.emitWs({ type: "notice", sessionId: this.state.id, text: "这是复合命令，只批准了这一次，不会记住", level: "info" });
+        this.emitWs({
+          type: "notice",
+          sessionId: this.state.id,
+          text: "这是复合命令，只批准了这一次，不会记住",
+          level: "info",
+        });
       }
     }
     this.approvals.delete(id);
@@ -2360,7 +2526,9 @@ export class Session extends EventEmitter {
       const got = answers.find((a) => a.id === q.id);
       if (!got) continue;
       if (q.multiSelect) {
-        const picks = [...new Set((got.picks ?? []).map(Number))].filter((n) => Number.isInteger(n) && n >= 1 && n <= q.options.length).sort((a, b) => a - b);
+        const picks = [...new Set((got.picks ?? []).map(Number))]
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= q.options.length)
+          .sort((a, b) => a - b);
         const text = q.allowOther === false ? "" : String(got.text ?? "").trim();
         if (!picks.length && !text) continue;
         const label = [...picks.map((n) => q.options[n - 1].label), ...(text ? [text] : [])].join("、");
@@ -2370,8 +2538,15 @@ export class Session extends EventEmitter {
       // Values must come from the offered options unless the question allowed free text.
       const known = q.options.find((o) => o.value === got.value);
       if (known)
-        clean.push({ id: q.id, value: known.value, label: known.label, wasCustom: false, index: q.options.indexOf(known) + 1 });
-      else if (q.allowOther !== false) clean.push({ id: q.id, value: String(got.value), label: String(got.label ?? got.value), wasCustom: true });
+        clean.push({
+          id: q.id,
+          value: known.value,
+          label: known.label,
+          wasCustom: false,
+          index: q.options.indexOf(known) + 1,
+        });
+      else if (q.allowOther !== false)
+        clean.push({ id: q.id, value: String(got.value), label: String(got.label ?? got.value), wasCustom: true });
     }
     if (clean.length !== ask.questions.length) {
       this.emitWs({ type: "notice", sessionId: this.state.id, text: "答案不完整，仍等你作答", level: "warn" });
@@ -2421,7 +2596,12 @@ export class Session extends EventEmitter {
     this.clearFinished();
     // pi throws on a prompt submitted mid-compaction: hold it until the compaction is over.
     if (this.compaction) {
-      this.emitWs({ type: "notice", sessionId: this.state.id, text: "正在压缩上下文，这条消息会在压缩完成后发出。", level: "info" });
+      this.emitWs({
+        type: "notice",
+        sessionId: this.state.id,
+        text: "正在压缩上下文，这条消息会在压缩完成后发出。",
+        level: "info",
+      });
       await this.compaction.done;
       if (!this.rpc?.alive) throw new Error("会话已经停止，这条消息没有发出");
     }
@@ -2513,7 +2693,8 @@ export class Session extends EventEmitter {
       if (/^timeout after /.test(why)) throw new PromptUnconfirmed(PROMPT_UNCONFIRMED);
       this.unqueueUser(userId);
       // 极少见：重发时 pi 又说还在跑。别把第二句英文丢给人。
-      if (/already processing/i.test(why)) throw new Error("pi 还在忙这一轮，这条消息没能排进去；等它这一轮结束后再发一次");
+      if (/already processing/i.test(why))
+        throw new Error("pi 还在忙这一轮，这条消息没能排进去；等它这一轮结束后再发一次");
       throw again;
     }
   }
@@ -2666,7 +2847,8 @@ export class Session extends EventEmitter {
       const next = this.bootQueue.shift() as BootEntry;
       const message: any = { type: "prompt", message: skillCompatText(this.state.cwd ?? null, next.text) };
       if (this.state.running) message.streamingBehavior = next.behavior === "followUp" ? "followUp" : "steer";
-      if (next.images?.length) message.images = next.images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
+      if (next.images?.length)
+        message.images = next.images.map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
       if (message.streamingBehavior) this.queuedUser.push({ id: next.id, text: next.text });
       this.markUserPending(next.id, "sent");
       let res: any;
@@ -2759,11 +2941,13 @@ export class Session extends EventEmitter {
     }
     const what = entries.length > 1 ? "这几条消息" : "这条消息";
     const why = cause === "refused" ? "pi 没收下" : cause === "stopped" ? "pi 已经停了" : "pi 没能起来";
-    const next =
-      cause === "refused"
-        ? "点「重试」会重新发一次。"
-        : "点「重试」会先拉起 pi，再按原顺序补发。";
-    this.emitWs({ type: "notice", sessionId: this.state.id, text: `${what}没有发出去：${why}。${next}`, level: "error" });
+    const next = cause === "refused" ? "点「重试」会重新发一次。" : "点「重试」会先拉起 pi，再按原顺序补发。";
+    this.emitWs({
+      type: "notice",
+      sessionId: this.state.id,
+      text: `${what}没有发出去：${why}。${next}`,
+      level: "error",
+    });
   }
 
   /** 改气泡上的待发标记并发 `item.replace`：这是别的标签页唯一能看见它的途径。 */
@@ -2840,7 +3024,9 @@ export class Session extends EventEmitter {
     }
     // pi expands the command before it queues it, so `clear_queue` hands back the whole SKILL.md;
     // fold it back on the way to the editor, and compare the same way the bubbles were recorded.
-    const piTexts = [...(data?.steering ?? []), ...(data?.followUp ?? [])].map((t) => normalizeUserText(String(t))).filter((t) => t.trim());
+    const piTexts = [...(data?.steering ?? []), ...(data?.followUp ?? [])]
+      .map((t) => normalizeUserText(String(t)))
+      .filter((t) => t.trim());
     // 命运未卜那条如果其实排进了 pi 的队列，`clear_queue` 会把它再交一遍 —— 正文只还一次。
     const once = new Set(booted.filter((q) => q.unsure).map((q) => normalizeUserText(q.text)));
     for (let i = piTexts.length - 1; i >= 0; i -= 1) {
@@ -2926,7 +3112,11 @@ export class Session extends EventEmitter {
     let done: BashItem;
     try {
       // A shell command can run for a long time; pi answers when it exits or is aborted.
-      const r = await rpc.request<any>("bash", { command, ...(excludeFromContext ? { excludeFromContext: true } : {}) }, 24 * 3600 * 1000);
+      const r = await rpc.request<any>(
+        "bash",
+        { command, ...(excludeFromContext ? { excludeFromContext: true } : {}) },
+        24 * 3600 * 1000,
+      );
       done = {
         ...item,
         output: String(r?.output ?? run.output).slice(-BASH_KEEP),
@@ -2994,7 +3184,12 @@ export class Session extends EventEmitter {
       // Targeted removal, not a full `items` resend: that would also wipe the live draft mid-run.
       this.emitWs({ type: "item.remove", sessionId: this.state.id, ids });
     }
-    this.emitWs({ type: "notice", sessionId: this.state.id, text: `已撤回 ${count} 条排队中的消息，放回了输入框。`, level: "info" });
+    this.emitWs({
+      type: "notice",
+      sessionId: this.state.id,
+      text: `已撤回 ${count} 条排队中的消息，放回了输入框。`,
+      level: "info",
+    });
   }
 
   /** Compaction is long (minutes on a big context); its events, not a short timeout, bound it. */
@@ -3033,7 +3228,12 @@ export class Session extends EventEmitter {
       this.items = [];
       this.autoCompactUsed = false;
       this.setState({ file: null, truncated: false }, { touch: false });
-      this.emitWs({ type: "items", sessionId: this.state.id, items: [], history: { hasMore: false, total: 0, turns: [] } });
+      this.emitWs({
+        type: "items",
+        sessionId: this.state.id,
+        items: [],
+        history: { hasMore: false, total: 0, turns: [] },
+      });
       this.emitWs({ type: "session.state", session: this.state });
       this.touch();
       return;
@@ -3053,7 +3253,12 @@ export class Session extends EventEmitter {
     this.items = [];
     this.autoCompactUsed = false;
     this.setState({ file, truncated: false }, { touch: false });
-    this.emitWs({ type: "items", sessionId: this.state.id, items: [], history: { hasMore: false, total: 0, turns: [] } });
+    this.emitWs({
+      type: "items",
+      sessionId: this.state.id,
+      items: [],
+      history: { hasMore: false, total: 0, turns: [] },
+    });
     this.touch();
     if (before && before !== file) {
       try {
@@ -3193,7 +3398,11 @@ export class Session extends EventEmitter {
       const res = await this.rpc.request<any>("get_commands", {}, 30000);
       return (res?.commands ?? [])
         .filter((c: any) => c && typeof c.name === "string" && c.name)
-        .map((c: any) => ({ name: String(c.name), description: String(c.description ?? ""), source: String(c.source ?? "") }));
+        .map((c: any) => ({
+          name: String(c.name),
+          description: String(c.description ?? ""),
+          source: String(c.source ?? ""),
+        }));
     } catch {
       return null;
     }
@@ -3231,7 +3440,12 @@ export class Session extends EventEmitter {
 
   private diskCommands(): CommandRow[] {
     // 磁盘清单本来就是扫出来的：每条都有 SKILL.md，`viewable` 恒真。
-    return this.diskSkills().map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill", viewable: true }));
+    return this.diskSkills().map((sk) => ({
+      name: `skill:${sk.name}`,
+      description: sk.description,
+      source: "skill",
+      viewable: true,
+    }));
   }
 
   /** 有活进程但还在启动：清单只能靠磁盘，别去问一个答不了的进程（D357）。 */
@@ -3318,7 +3532,12 @@ export class Session extends EventEmitter {
    * Settings a running pi can take without a restart (#26): queue delivery modes, automatic
    * compaction, automatic retry. Everything else in settings.json needs /reload.
    */
-  async applyRuntime(r: { steeringMode?: string; followUpMode?: string; autoCompaction?: boolean; autoRetry?: boolean }): Promise<string[]> {
+  async applyRuntime(r: {
+    steeringMode?: string;
+    followUpMode?: string;
+    autoCompaction?: boolean;
+    autoRetry?: boolean;
+  }): Promise<string[]> {
     const rpc = this.rpc;
     if (!rpc?.alive) return [];
     const done: string[] = [];
@@ -3386,7 +3605,10 @@ export class Session extends EventEmitter {
             if (this.extWidgets.delete(key)) this.emitExtUi();
             return true;
           }
-          this.extWidgets.set(key, { lines, placement: req.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor" });
+          this.extWidgets.set(key, {
+            lines,
+            placement: req.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor",
+          });
         } else this.extWidgets.delete(key);
         this.emitExtUi();
         return true;
@@ -3455,7 +3677,10 @@ export class Session extends EventEmitter {
    * 三处整页帧（分支切换 / 唤醒续接 / 快照）与桥的 `frameFor` 都从这里取，别各拼一份。
    */
   frame(opts: { full?: boolean } = {}): { items: Item[]; history: SessionHistory } {
-    return itemsFrame(this.items, { full: Boolean(opts.full) || Boolean(this.state.scratch), truncated: this.state.truncated === true });
+    return itemsFrame(this.items, {
+      full: Boolean(opts.full) || Boolean(this.state.scratch),
+      truncated: this.state.truncated === true,
+    });
   }
 
   idleFor(): number {
@@ -3967,7 +4192,12 @@ export class SessionManager extends EventEmitter {
     return session;
   }
 
-  async create(cwd: string, name?: string, launch: LaunchOptions = {}, opts: { scratch?: boolean } = {}): Promise<Session> {
+  async create(
+    cwd: string,
+    name?: string,
+    launch: LaunchOptions = {},
+    opts: { scratch?: boolean } = {},
+  ): Promise<Session> {
     let isDir = false;
     try {
       isDir = fs.statSync(cwd).isDirectory();
@@ -4099,7 +4329,12 @@ export class SessionManager extends EventEmitter {
     }
     ensureDir(scratchCwd());
     ensureDir(scratchSessionsDir());
-    const session = await this.create(scratchCwd(), SCRATCH_NAME, { tools: SCRATCH_TOOLS, thinking: SCRATCH_THINKING }, { scratch: true });
+    const session = await this.create(
+      scratchCwd(),
+      SCRATCH_NAME,
+      { tools: SCRATCH_TOOLS, thinking: SCRATCH_THINKING },
+      { scratch: true },
+    );
     this.scratchId = session.state.id;
     return session;
   }
@@ -4202,9 +4437,13 @@ export class SessionManager extends EventEmitter {
    * resolution, which can append a thinking_level_change entry to the SOURCE file — a second
    * writer on a file a terminal may own (D8).
    */
-  async branchOff(id: string, how: { entryId?: string; index?: number; text?: string } | "clone"): Promise<{ sessionId: string; text: string | null }> {
+  async branchOff(
+    id: string,
+    how: { entryId?: string; index?: number; text?: string } | "clone",
+  ): Promise<{ sessionId: string; text: string | null }> {
     const where = this.locate(id);
-    if (!where?.file || !fs.existsSync(where.file)) throw new Error("这个会话还没有写到磁盘，发过一条消息之后才能分叉 / 复制");
+    if (!where?.file || !fs.existsSync(where.file))
+      throw new Error("这个会话还没有写到磁盘，发过一条消息之后才能分叉 / 复制");
     // open() migrates v1/v2 files by rewriting them in place: never do that to a file we do not own.
     const header = readHeader(where.file);
     if (header?.version !== 3) throw new Error("这个会话文件是旧格式，先在终端里用 pi 打开一次让它升级，再来分叉");
@@ -4224,7 +4463,11 @@ export class SessionManager extends EventEmitter {
         // the folded command back, so compare what a human would see, not the stored bytes.
         const users = (sm.getBranch(sm.getLeafId()) as any[]).filter(isUser);
         const byIndex = users[how.index];
-        if (byIndex && (!how.text || normalizeUserText(contentText(byIndex.message.content)) === normalizeUserText(how.text))) entry = byIndex;
+        if (
+          byIndex &&
+          (!how.text || normalizeUserText(contentText(byIndex.message.content)) === normalizeUserText(how.text))
+        )
+          entry = byIndex;
         else if (how.text) {
           const want = normalizeUserText(how.text);
           entry = [...users].reverse().find((u) => normalizeUserText(contentText(u.message.content)) === want);
@@ -4270,7 +4513,8 @@ export class SessionManager extends EventEmitter {
    */
   importFile(source: string): { sessionId: string } {
     const src = path.resolve(source.trim().replace(/^"(.*)"$/, "$1"));
-    if (!src.endsWith(".jsonl") || !fs.existsSync(src) || !fs.statSync(src).isFile()) throw new Error(`不是一个存在的 .jsonl 文件：${src}`);
+    if (!src.endsWith(".jsonl") || !fs.existsSync(src) || !fs.statSync(src).isFile())
+      throw new Error(`不是一个存在的 .jsonl 文件：${src}`);
     const meta = readMeta(src);
     if (!meta) throw new Error("文件第一行不是 pi 的会话头（type: session），不能导入");
     // 复制过来名字不变，列表认的就是这个名字里的 id（见 idFromSessionFile）；不是新发现一个 "-1" 会话。
@@ -4278,7 +4522,8 @@ export class SessionManager extends EventEmitter {
     if (this.metaFor(id)) throw new Error(`会话 ${id} 已经在列表里了`);
     const root = sessionsRootInfo();
     // pi's layout: a custom session dir is flat; the default one has a folder per cwd.
-    const dir = root.source === "default" || root.source === "PI_AGENT_DIR" ? path.join(root.dir, encodeCwd(meta.cwd)) : root.dir;
+    const dir =
+      root.source === "default" || root.source === "PI_AGENT_DIR" ? path.join(root.dir, encodeCwd(meta.cwd)) : root.dir;
     fs.mkdirSync(dir, { recursive: true });
     const { name, ext } = path.parse(path.basename(src));
     let dest = path.join(dir, `${name}${ext}`);
@@ -4391,7 +4636,8 @@ export class SessionManager extends EventEmitter {
     if (!keys.some((key) => key in patch)) return null;
     const layers = await this.readContextSettings(scope === "project" ? cwd : null);
     const draft: ContextSettings = { ...(scope === "project" ? layers.project : layers.global) };
-    const percent = (value: unknown): number | null => (value === null || value === undefined ? null : parsePercent(value as any));
+    const percent = (value: unknown): number | null =>
+      value === null || value === undefined ? null : parsePercent(value as any);
     if ("web.autoCompactPercent" in patch) {
       const value = percent(patch["web.autoCompactPercent"]);
       if (value === null) delete draft.autoCompactPercent;
@@ -4581,11 +4827,7 @@ export class SessionManager extends EventEmitter {
       const ready = await this.waitForDoc(session, doc, 5 * 60_000);
       if (!ready) throw new Error("5 分钟内没等到交接文档；这个会话还能继续用，什么也没改。");
       emitPhase("forking");
-      const next = await this.create(
-        session.state.cwd,
-        `${session.state.name ?? "会话"}（接棒）`,
-        readLaunch(id),
-      );
+      const next = await this.create(session.state.cwd, `${session.state.name ?? "会话"}（接棒）`, readLaunch(id));
       created = next;
       const permission = readPermissionFile(id);
       if (permission) {
@@ -4599,8 +4841,7 @@ export class SessionManager extends EventEmitter {
       void next
         .prompt(
           `（来自${opts.manual ? "手动" : "自动"}交接）先读这份交接文档：${doc}
-` +
-            "然后按里面的「下一步」继续这个任务。文档里提到的文件与决定就是当前的现场，不要从头再来一遍。",
+` + "然后按里面的「下一步」继续这个任务。文档里提到的文件与决定就是当前的现场，不要从头再来一遍。",
         )
         .catch((error: unknown) => {
           const reason = error instanceof Error ? error.message : String(error);
@@ -4812,7 +5053,8 @@ export class SessionManager extends EventEmitter {
     if (session.live) return session;
     // #30: a terminal pi with the session-lock extension says so explicitly — no guessing by mtime.
     const tty = readTtyLock(id);
-    if (tty) throw new Error(`终端里的 pi（PID ${tty.pid}）正开着这个会话。先在那边退出（/quit）或换个会话，再在这里接管。`);
+    if (tty)
+      throw new Error(`终端里的 pi（PID ${tty.pid}）正开着这个会话。先在那边退出（/quit）或换个会话，再在这里接管。`);
     // D8: a file that changed seconds ago probably still has a terminal writer — unless the last
     // write came from our own pi, which has exited since (stop → reclaim right away must work).
     const file = session.state.file;
@@ -4829,7 +5071,10 @@ export class SessionManager extends EventEmitter {
       }
     }
     await session.pinPermission();
-    await session.startLive({ resume: Boolean(session.state.file), ws: this.workspaces.groupFor(id, session.state.cwd ?? "", this.place()) });
+    await session.startLive({
+      resume: Boolean(session.state.file),
+      ws: this.workspaces.groupFor(id, session.state.cwd ?? "", this.place()),
+    });
     // 用上了就重新计时（D430）：否则下一 tick 还会觉得它「归档已久」，刚起来的 pi 立刻又被收掉。
     this.manage.touchArchived(id, Date.now());
     this.emitState(session.state);
@@ -4933,7 +5178,10 @@ export class SessionManager extends EventEmitter {
     if (!Array.isArray(expectedIds)) {
       return { ok: false, deleted: false, reasonCode: "confirmation-list-required" };
     }
-    const currentIds = this.list().filter((session) => session.ws === id).map((session) => session.id).sort();
+    const currentIds = this.list()
+      .filter((session) => session.ws === id)
+      .map((session) => session.id)
+      .sort();
     const expected = [...new Set(expectedIds)].sort();
     if (expected.length !== expectedIds.length || expected.join("\n") !== currentIds.join("\n")) {
       return { ok: false, deleted: false, reasonCode: "membership-changed" };
@@ -4986,7 +5234,13 @@ export class SessionManager extends EventEmitter {
     const workspaceSnapshot = this.workspaces.snapshot();
     const workspaceGroups = new Map(workspaceSnapshot.groups.map((group) => [group.id, group]));
     const metas = new Map(this.metas().map((m) => [this.idOfFile(m), m]));
-    const targets: { id: string; name: string; file: string | null; cwd?: string; workspace?: TrashItem["workspace"] }[] = [];
+    const targets: {
+      id: string;
+      name: string;
+      file: string | null;
+      cwd?: string;
+      workspace?: TrashItem["workspace"];
+    }[] = [];
     const skipped: RemoveReport["skipped"] = [];
     for (const id of ids) {
       const session = this.sessions.get(id);
@@ -5002,11 +5256,17 @@ export class SessionManager extends EventEmitter {
       }
       const workspaceId = listed.get(id)?.ws;
       const group = workspaceId ? workspaceGroups.get(workspaceId) : undefined;
-      const orderIndex = group ? workspaceSnapshot.order?.indexOf(group.id) ?? -1 : -1;
+      const orderIndex = group ? (workspaceSnapshot.order?.indexOf(group.id) ?? -1) : -1;
       const workspace = group
         ? { group: { ...group }, order: orderIndex >= 0 ? orderIndex : workspaceSnapshot.groups.length }
         : undefined;
-      targets.push({ id, name, file: session?.state.file ?? meta?.file ?? null, cwd: session?.state.cwd ?? meta?.cwd, workspace });
+      targets.push({
+        id,
+        name,
+        file: session?.state.file ?? meta?.file ?? null,
+        cwd: session?.state.cwd ?? meta?.cwd,
+        workspace,
+      });
     }
     // 运行中的先交还写者，多个并行：一个卡住的 rpc 不该让整批按 7 秒一个排队等（close 的两次等待）。
     const held = targets.map((t) => this.sessions.get(t.id)).filter((s): s is Session => Boolean(s?.live));
@@ -5015,7 +5275,12 @@ export class SessionManager extends EventEmitter {
     settled.forEach((r, i) => {
       const s = held[i];
       if (r.status === "fulfilled") released.push(s.state.id);
-      else skipped.push({ id: s.state.id, name: s.state.name, reason: `停止这个会话失败（${r.reason?.message ?? r.reason}）` });
+      else
+        skipped.push({
+          id: s.state.id,
+          name: s.state.name,
+          reason: `停止这个会话失败（${r.reason?.message ?? r.reason}）`,
+        });
     });
     const blocked = new Set(skipped.map((s) => s.id));
     const binnedIds: string[] = [];
@@ -5035,7 +5300,9 @@ export class SessionManager extends EventEmitter {
         }
         const root = sessionsRootInfo();
         const dir =
-          root.source === "default" || root.source === "PI_AGENT_DIR" ? path.join(root.dir, encodeCwd(t.cwd)) : root.dir;
+          root.source === "default" || root.source === "PI_AGENT_DIR"
+            ? path.join(root.dir, encodeCwd(t.cwd))
+            : root.dir;
         file = path.join(dir, `${Date.now()}_${t.id}.jsonl`);
         let created = false;
         try {
@@ -5044,13 +5311,20 @@ export class SessionManager extends EventEmitter {
           created = true;
           try {
             const timestamp = new Date().toISOString();
-            fs.writeFileSync(fd, `${JSON.stringify({ type: "session", version: 3, id: t.id, timestamp, cwd: t.cwd })}\n`);
+            fs.writeFileSync(
+              fd,
+              `${JSON.stringify({ type: "session", version: 3, id: t.id, timestamp, cwd: t.cwd })}\n`,
+            );
           } finally {
             fs.closeSync(fd);
           }
         } catch (err: any) {
           if (created) {
-            try { fs.rmSync(file, { force: true }); } catch { /* leave other sessions alone */ }
+            try {
+              fs.rmSync(file, { force: true });
+            } catch {
+              /* leave other sessions alone */
+            }
           }
           skipped.push({ id: t.id, name: t.name, reason: `空会话无法移入垃圾箱（${err?.code ?? err}）` });
           continue;
@@ -5270,7 +5544,8 @@ export class SessionManager extends EventEmitter {
         };
       })
       .sort((a, b) => b.idleMs - a.idleMs);
-    const totalBytes = sample.failure === null && sessions.length ? [...sample.bytes.values()].reduce((sum, n) => sum + n, 0) : null;
+    const totalBytes =
+      sample.failure === null && sessions.length ? [...sample.bytes.values()].reduce((sum, n) => sum + n, 0) : null;
     const cfg = lifecycle();
     return {
       running: sessions.length,
@@ -5363,7 +5638,7 @@ export class SessionManager extends EventEmitter {
   private async lifecycleTick(): Promise<void> {
     const cfg = lifecycle();
     // D462：豁免开着时，正在自动评审的会话不进三把刀的候选名单。关掉就和改动前完全一样。
-    const active = cfg.autoReviewExempt ? this.autoReview?.active() ?? new Set<string>() : new Set<string>();
+    const active = cfg.autoReviewExempt ? (this.autoReview?.active() ?? new Set<string>()) : new Set<string>();
     this.endStuckRuns(cfg);
     this.sleepIdleSessions(cfg, active);
     // 归档后释放（D430）：插在空闲之后、采样之前 —— 归档比空闲更确定，但奔跑的一轮、

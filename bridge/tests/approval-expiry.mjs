@@ -123,7 +123,10 @@ async function startBridge({ name, port }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ passphrase: pass }),
     });
-    if (!login.ok) throw new Error(`login failed (${login.status}) — is another bridge still holding port ${port}?\n${out.join("")}`);
+    if (!login.ok)
+      throw new Error(
+        `login failed (${login.status}) — is another bridge still holding port ${port}?\n${out.join("")}`,
+      );
     return (login.headers.get("set-cookie") ?? "").split(";")[0];
   }
   const cookie = await waitReady();
@@ -193,7 +196,11 @@ const exited = (records, pid) => records.some((e) => e.t === "exit" && e.pid ===
 async function newSession(page, name) {
   const mark = page.seen.length;
   page.send({ type: "create", cwd: REPO, name });
-  const created = await page.waitFor((m) => m.type === "session" && m.sessionId && page.seen.indexOf(m) >= mark, 20000, `create ${name}`);
+  const created = await page.waitFor(
+    (m) => m.type === "session" && m.sessionId && page.seen.indexOf(m) >= mark,
+    20000,
+    `create ${name}`,
+  );
   return created.sessionId;
 }
 
@@ -207,8 +214,16 @@ async function hangApproval(page, sid) {
 async function idleSibling(page) {
   const other = await newSession(page, "ticker");
   page.send({ type: "prompt", sessionId: other, text: "hello" });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === other && m.running === false, 20000, "ticker settled");
-  await page.waitFor((m) => m.type === "notice" && m.sessionId === other && /休眠/.test(m.text), IDLE_MS + TICK_WAIT, "ticker slept");
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === other && m.running === false,
+    20000,
+    "ticker settled",
+  );
+  await page.waitFor(
+    (m) => m.type === "notice" && m.sessionId === other && /休眠/.test(m.text),
+    IDLE_MS + TICK_WAIT,
+    "ticker slept",
+  );
   return other;
 }
 
@@ -233,9 +248,16 @@ async function expiresWhenNobodyPresent() {
     await sleep(IDLE_MS / 2);
     check(!tab.seen.some((m) => m.type === "approval.remove"), "half a threshold away is not enough to expire it");
 
-    const expired = await tab.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "approval_expired", TICK_WAIT + IDLE_MS, "expiry notice");
+    const expired = await tab.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && m.code === "approval_expired",
+      TICK_WAIT + IDLE_MS,
+      "expiry notice",
+    );
     check(expired._at - awayAt >= IDLE_MS, `it expired only after the threshold (${expired._at - awayAt} ms)`);
-    check(/过期/.test(String(expired.text)) && /重/.test(String(expired.text)), `the notice says it expired and can be sent again (${JSON.stringify(expired.text)})`);
+    check(
+      /过期/.test(String(expired.text)) && /重/.test(String(expired.text)),
+      `the notice says it expired and can be sent again (${JSON.stringify(expired.text)})`,
+    );
 
     const removed = tab.seen.find((m) => m.type === "approval.remove" && m.sessionId === sid);
     check(removed?.decision === "cancel", `the approval was dropped through the cancel path (${removed?.decision})`);
@@ -246,16 +268,26 @@ async function expiresWhenNobodyPresent() {
       "pi saw the tool call discarded (stub recorded the cancelled confirm)",
     );
 
-    const slept = await tab.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT, "sleep notice");
+    const slept = await tab.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT,
+      "sleep notice",
+    );
     check(slept._at >= expired._at, "it slept as part of the same expiry");
-    check(bridge.records().some((e) => e.t === "abort"), "the turn was aborted before pi was ended (the idle-sleep close)");
+    check(
+      bridge.records().some((e) => e.t === "abort"),
+      "the turn was aborted before pi was ended (the idle-sleep close)",
+    );
     check(exited(bridge.records(), pid), "the pi process really exited (stub recorded its exit)");
 
     // Messages stay: the next message wakes the same session in a new process.
     tab.send({ type: "prompt", sessionId: sid, text: "hello" });
     await tab.waitFor((m) => m.type === "item.replace" && m.item?.text === "echo: hello", 20000, "answer after waking");
     const all = launches(bridge.records(), sid);
-    check(all.length === 2 && all[1].pid !== all[0].pid, `the next message woke it as a new process (${all.length} launches)`);
+    check(
+      all.length === 2 && all[1].pid !== all[0].pid,
+      `the next message woke it as a new process (${all.length} launches)`,
+    );
   } finally {
     await bridge.stop();
   }
@@ -283,7 +315,10 @@ async function neverExpiresWhileSomebodyIsPresent() {
     const ticker = await idleSibling(phone);
     await sleep(IDLE_MS * 2);
 
-    check(!watcher.seen.some((m) => m.type === "notice" && m.code === "approval_expired"), `no expiry ${Math.round(IDLE_MS * 2)} ms after the threshold (it would have been 3×)`);
+    check(
+      !watcher.seen.some((m) => m.type === "notice" && m.code === "approval_expired"),
+      `no expiry ${Math.round(IDLE_MS * 2)} ms after the threshold (it would have been 3×)`,
+    );
     check(!watcher.seen.some((m) => m.type === "approval.remove"), "the approval card is still there");
     check(!watcher.notices(sid).some((n) => /休眠/.test(n.text)), "the approval session did not sleep");
     check(!watcher.notices(ticker).some((n) => /过期/.test(n.text)), "the ticker had nothing to expire");
@@ -293,13 +328,27 @@ async function neverExpiresWhileSomebodyIsPresent() {
     // Still answerable: the approval is live, not a leftover card.
     const stamp = watcher.seen.length;
     watcher.send({ type: "subscribe", sessionId: sid });
-    const snap = await watcher.waitFor((m) => m.type === "session" && m.sessionId === sid && watcher.seen.indexOf(m) >= stamp, 10000, "snapshot with the approval");
-    check((snap.approvals ?? []).length === 1, `the snapshot still carries the pending approval (${(snap.approvals ?? []).length})`);
+    const snap = await watcher.waitFor(
+      (m) => m.type === "session" && m.sessionId === sid && watcher.seen.indexOf(m) >= stamp,
+      10000,
+      "snapshot with the approval",
+    );
+    check(
+      (snap.approvals ?? []).length === 1,
+      `the snapshot still carries the pending approval (${(snap.approvals ?? []).length})`,
+    );
 
     // And it really is answerable: approving it ends the turn.
     watcher.send({ type: "approve", sessionId: sid, approvalId: snap.approvals[0].id, decision: "approve" });
-    await watcher.waitFor((m) => m.type === "item.replace" && m.item?.text === "confirm: approved", 20000, "the approved turn finishes");
-    check(bridge.records().some((e) => e.t === "confirm-reply" && e.reply === "approved"), "pi ran the call after the approval");
+    await watcher.waitFor(
+      (m) => m.type === "item.replace" && m.item?.text === "confirm: approved",
+      20000,
+      "the approved turn finishes",
+    );
+    check(
+      bridge.records().some((e) => e.t === "confirm-reply" && e.reply === "approved"),
+      "pi ran the call after the approval",
+    );
   } finally {
     await bridge.stop();
   }
@@ -320,13 +369,24 @@ async function askExpiresToo() {
 
     const awayAt = Date.now();
     tab.present(false);
-    const expired = await tab.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "ask_expired", TICK_WAIT + IDLE_MS, "ask expiry notice");
+    const expired = await tab.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && m.code === "ask_expired",
+      TICK_WAIT + IDLE_MS,
+      "ask expiry notice",
+    );
     check(expired._at - awayAt >= IDLE_MS, `it expired only after the threshold (${expired._at - awayAt} ms)`);
     const removed = tab.seen.find((m) => m.type === "ask.remove" && m.sessionId === sid);
     check(removed?.status === "cancelled", `the ask was dropped through the cancel path (${removed?.status})`);
     await until(() => bridge.records().some((e) => e.t === "ask-reply"), 5000, "the pending post was answered");
-    check(bridge.records().some((e) => e.t === "ask-reply" && e.cancelled), "pi saw the question cancelled instead of waiting forever");
-    await tab.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT, "sleep notice");
+    check(
+      bridge.records().some((e) => e.t === "ask-reply" && e.cancelled),
+      "pi saw the question cancelled instead of waiting forever",
+    );
+    await tab.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT,
+      "sleep notice",
+    );
     check(exited(bridge.records(), pid), "the pi process really exited");
   } finally {
     await bridge.stop();
@@ -353,15 +413,29 @@ async function freshCardIsNotExpired() {
     // TICK_MS is shorter than IDLE_MS, so at least one tick really looked at this card while it
     // was still young. The absence half was already past the threshold; the card's own age was not.
     await sleep(TICK_MS + 300);
-    check(!tab.seen.some((m) => m.type === "notice" && m.code === "approval_expired"), "人早走了满阈值，但卡片才挂上 1 秒多 —— 这一轮 tick 没丢它");
+    check(
+      !tab.seen.some((m) => m.type === "notice" && m.code === "approval_expired"),
+      "人早走了满阈值，但卡片才挂上 1 秒多 —— 这一轮 tick 没丢它",
+    );
     check(!tab.seen.some((m) => m.type === "approval.remove"), "审批卡片还在（没走 cancel 那条路）");
     check(!exited(bridge.records(), pid), "它的 pi 进程也还在");
 
     // The card's own clock runs out eventually: same threshold, counted from its birth.
-    const expired = await tab.waitFor((m) => m.type === "notice" && m.sessionId === sid && m.code === "approval_expired", IDLE_MS + TICK_WAIT, "eventual expiry");
+    const expired = await tab.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && m.code === "approval_expired",
+      IDLE_MS + TICK_WAIT,
+      "eventual expiry",
+    );
     check(expired._at - bornAt >= IDLE_MS, `它自己挂满阈值之后才过期（挂上后 ${expired._at - bornAt} ms）`);
-    check(tab.seen.some((m) => m.type === "approval.remove" && m.decision === "cancel"), "到那时才走 cancel 那条路");
-    await tab.waitFor((m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text), TICK_WAIT, "sleep notice");
+    check(
+      tab.seen.some((m) => m.type === "approval.remove" && m.decision === "cancel"),
+      "到那时才走 cancel 那条路",
+    );
+    await tab.waitFor(
+      (m) => m.type === "notice" && m.sessionId === sid && /休眠/.test(m.text),
+      TICK_WAIT,
+      "sleep notice",
+    );
     check(exited(bridge.records(), pid), "然后 pi 进程真的退了");
   } finally {
     await bridge.stop();

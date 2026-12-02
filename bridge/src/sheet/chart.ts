@@ -106,11 +106,19 @@ function cacheOf(inner: string, kind: "num" | "str"): (string | number | null)[]
 }
 
 function textOf(inner: string): string {
-  return [...inner.matchAll(/<(?:a|A):t(?:\s[^>]*)?>([\s\S]*?)<\/(?:a|A):t>/g)].map((m) => m[1] ?? "").join("").trim();
+  return [...inner.matchAll(/<(?:a|A):t(?:\s[^>]*)?>([\s\S]*?)<\/(?:a|A):t>/g)]
+    .map((m) => m[1] ?? "")
+    .join("")
+    .trim();
 }
 
 /** 读一张表里的全部图表。`values` 把 `Sheet!$A$1:$B$3` 取成值。 */
-export function readSheetCharts(buf: Uint8Array, dir: Map<string, ZipEntry>, sheetPart: string, values: RangeValues): WireChart[] {
+export function readSheetCharts(
+  buf: Uint8Array,
+  dir: Map<string, ZipEntry>,
+  sheetPart: string,
+  values: RangeValues,
+): WireChart[] {
   const text = (part: string): string | null => {
     const entry = dir.get(part);
     if (!entry) return null;

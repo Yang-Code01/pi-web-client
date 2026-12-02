@@ -167,7 +167,13 @@ export function batchesAfter(batches: WhatsnewBatch[], lastTitle: string): Whats
 
 export class UpdatesLan {
   private readonly stateFile = statePath("updates", "publisher.json");
-  private state: UpdatesState = { lastCommit: "", lastBatchTitle: "", lastAnnouncedAt: 0, lastCheckAt: 0, lastError: "" };
+  private state: UpdatesState = {
+    lastCommit: "",
+    lastBatchTitle: "",
+    lastAnnouncedAt: 0,
+    lastCheckAt: 0,
+    lastError: "",
+  };
   private timer: NodeJS.Timeout | null = null;
   private firstTimer: NodeJS.Timeout | null = null;
   private inviteTimer: NodeJS.Timeout | null = null;
@@ -248,7 +254,10 @@ export class UpdatesLan {
     if (this.repoCache && Date.now() - this.repoCache.at < 60_000) return this.repoCache.info;
     let info: RepoInfo | null = null;
     try {
-      const { stdout } = await run("git", ["-C", ROOT, "remote", "get-url", "origin"], { timeout: 5_000, windowsHide: true });
+      const { stdout } = await run("git", ["-C", ROOT, "remote", "get-url", "origin"], {
+        timeout: 5_000,
+        windowsHide: true,
+      });
       const repo = repoSlugFromRemote(stdout);
       if (repo && repo.length > 120) {
         // peer 的 config 只收 120 字符：超长的多段路径会被静默丢掉，用户永远进不了组（评审 #27）。
@@ -374,7 +383,13 @@ export class UpdatesLan {
     if (!status) return [];
     const have = new Set((group?.members ?? []).map((m) => m.nodeId));
     return status.online
-      .filter((p) => p.nodeId !== me && sameRepo(p.updates?.repo, info.repo) && !p.updates?.optOut?.includes(info.groupId) && !have.has(p.nodeId))
+      .filter(
+        (p) =>
+          p.nodeId !== me &&
+          sameRepo(p.updates?.repo, info.repo) &&
+          !p.updates?.optOut?.includes(info.groupId) &&
+          !have.has(p.nodeId),
+      )
       .map((p) => p.nodeId);
   }
 
@@ -424,7 +439,9 @@ export class UpdatesLan {
       }
     }
     // 补公告彼此独立：并行发，别让 N 台机器把 10 秒一轮的 reconcile 拖住（评审 #12）。
-    await Promise.all(invited.map((nodeId) => this.peer.replayAnnouncements(info.groupId, nodeId, 3).catch(() => null)));
+    await Promise.all(
+      invited.map((nodeId) => this.peer.replayAnnouncements(info.groupId, nodeId, 3).catch(() => null)),
+    );
   }
 
   private async git(args: string[]): Promise<string> {
@@ -568,9 +585,7 @@ export class UpdatesLan {
       const text = this.composeText(info, commit, batches, subjects);
       // 没有新 CHANGELOG 批次、只走 subjects 回退时 batches 是空的：peer 的 normalizeAnnounce
       // 会拒掉空公告，整次播报就失败、lastCommit 也永远不推进（评审 #1）。这种情况发普通文本。
-      const announce: PeerAnnounce | null = batches.length
-        ? { repo: info.repo, commit, batches, howTo: "auto" }
-        : null;
+      const announce: PeerAnnounce | null = batches.length ? { repo: info.repo, commit, batches, howTo: "auto" } : null;
       await this.peer.sendText(info.groupId, text, undefined, undefined, announce ? { announce } : {});
       this.state.lastCommit = commit;
       if (batches.length) this.state.lastBatchTitle = batches[0].title;

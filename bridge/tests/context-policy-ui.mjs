@@ -59,7 +59,9 @@ try {
     try {
       healthy = (await fetch(`${BASE}/healthz`)).ok;
       if (healthy) break;
-    } catch { /* bridge is starting */ }
+    } catch {
+      /* bridge is starting */
+    }
     await sleep(200);
   }
   check("bridge started", healthy);
@@ -84,7 +86,8 @@ try {
     if (!sessionId) await sleep(100);
   }
   check("session created", Boolean(sessionId));
-  for (let i = 0; i < 100 && !frames.some((f) => f.type === "stats" && f.sessionId === sessionId); i += 1) await sleep(100);
+  for (let i = 0; i < 100 && !frames.some((f) => f.type === "stats" && f.sessionId === sessionId); i += 1)
+    await sleep(100);
 
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "zh-CN" });
@@ -99,7 +102,11 @@ try {
   await page.locator('[data-act="context"]').click();
   await page.waitForSelector(".context-sheet", { timeout: 10000 });
   const actions = page.locator(".context-sheet .sheet-actions > .btn");
-  check("context sheet header has 4 buttons (3 new + close)", (await actions.count()) === 4, String(await actions.count()));
+  check(
+    "context sheet header has 4 buttons (3 new + close)",
+    (await actions.count()) === 4,
+    String(await actions.count()),
+  );
   // AGENTS.md「网格里的可隐藏子元素」：横幅 hidden 时它不占格子，底栏必须仍贴底（#484 新增的
   // .handoff-banner 若被算进模板，输入框会被挤出 1fr —— 这个断言就是防它复发）。
   const stick = await page.evaluate(() => {
@@ -112,9 +119,18 @@ try {
       gap: Math.round(pane.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom),
     };
   });
-  check("banner hidden keeps the composer at the bottom", !!stick && stick.bannerHidden && Math.abs(stick.gap) <= 2, JSON.stringify(stick));
+  check(
+    "banner hidden keeps the composer at the bottom",
+    !!stick && stick.bannerHidden && Math.abs(stick.gap) <= 2,
+    JSON.stringify(stick),
+  );
 
-  check("the three entries exist", (await page.locator('.sheet-actions [data-act="context-policy"]').count()) === 1 && (await page.locator('.sheet-actions [data-act="context-compact"]').count()) === 1 && (await page.locator('.sheet-actions [data-act="context-handoff"]').count()) === 1);
+  check(
+    "the three entries exist",
+    (await page.locator('.sheet-actions [data-act="context-policy"]').count()) === 1 &&
+      (await page.locator('.sheet-actions [data-act="context-compact"]').count()) === 1 &&
+      (await page.locator('.sheet-actions [data-act="context-handoff"]').count()) === 1,
+  );
 
   // --- 阈值子弹窗 ---------------------------------------------------------
   await page.locator('[data-act="context-policy"]').click();
@@ -131,20 +147,43 @@ try {
   await page.locator('[data-act="handoff-mode"]').selectOption("on");
   await page.locator('input[data-role="handoff-percent"]').fill("42");
   await page.locator('[data-act="policy-save"]').click();
-  await page.waitForFunction(() => (document.querySelector(".sub-error")?.textContent ?? "").length > 0, null, { timeout: 5000 });
-  check("a 2-point gap is rejected before it reaches the bridge", (await page.locator(".sub-error").innerText()).includes("5 个百分点"), await page.locator(".sub-error").innerText());
+  await page.waitForFunction(() => (document.querySelector(".sub-error")?.textContent ?? "").length > 0, null, {
+    timeout: 5000,
+  });
+  check(
+    "a 2-point gap is rejected before it reaches the bridge",
+    (await page.locator(".sub-error").innerText()).includes("5 个百分点"),
+    await page.locator(".sub-error").innerText(),
+  );
   check("nothing was saved", frames.filter((f) => f.type === "context.policy").length === before);
 
   await page.locator('input[data-role="handoff-percent"]').fill("45");
   await page.locator('[data-act="policy-save"]').click();
   let saved = null;
   for (let i = 0; i < 60 && !saved; i += 1) {
-    saved = frames.find((f) => f.type === "context.policy" && f.sessionId === sessionId && f.policy?.layers?.session?.autoCompactPercent === 40) ?? null;
+    saved =
+      frames.find(
+        (f) =>
+          f.type === "context.policy" &&
+          f.sessionId === sessionId &&
+          f.policy?.layers?.session?.autoCompactPercent === 40,
+      ) ?? null;
     if (!saved) await sleep(100);
   }
-  check("saving writes a session-level override", Boolean(saved) && saved.policy.layers.session.autoHandoffPercent === 45, JSON.stringify(saved?.policy?.layers ?? null));
-  check("the session override resolves as the effective source", saved?.policy?.policy?.compactFrom === "session" && saved?.policy?.policy?.handoffFrom === "session");
-  check("the effective line is clamped to the model window", saved?.policy?.compact?.line === 80_000, String(saved?.policy?.compact?.line));
+  check(
+    "saving writes a session-level override",
+    Boolean(saved) && saved.policy.layers.session.autoHandoffPercent === 45,
+    JSON.stringify(saved?.policy?.layers ?? null),
+  );
+  check(
+    "the session override resolves as the effective source",
+    saved?.policy?.policy?.compactFrom === "session" && saved?.policy?.policy?.handoffFrom === "session",
+  );
+  check(
+    "the effective line is clamped to the model window",
+    saved?.policy?.compact?.line === 80_000,
+    String(saved?.policy?.compact?.line),
+  );
 
   await page.keyboard.press("Escape");
   await page.waitForSelector(".sub-sheet", { state: "detached", timeout: 5000 });
@@ -154,12 +193,19 @@ try {
   await page.locator('[data-act="context-handoff"]').click();
   await page.waitForSelector('.sub-sheet [data-act="handoff-now"]', { timeout: 5000 });
   const handText = await page.locator(".sub-sheet").innerText();
-  check("handoff sheet explains manual and automatic modes", handText.includes("手动交接") && handText.includes("自动交接"));
+  check(
+    "handoff sheet explains manual and automatic modes",
+    handText.includes("手动交接") && handText.includes("自动交接"),
+  );
   check("handoff sheet shows the saved automatic line", handText.includes("45"), handText.slice(0, 300));
   const manual = page.locator('[data-act="handoff-now"]');
   check("manual handoff asks for a second click first", (await manual.innerText()).trim() === "手动交接");
   await manual.click();
-  await page.waitForFunction(() => document.querySelector('[data-act="handoff-now"]')?.textContent?.includes("确认交接"), null, { timeout: 5000 });
+  await page.waitForFunction(
+    () => document.querySelector('[data-act="handoff-now"]')?.textContent?.includes("确认交接"),
+    null,
+    { timeout: 5000 },
+  );
   check("the first click arms instead of starting", !frames.some((f) => f.type === "handoff.state"));
   await page.keyboard.press("Escape");
   await page.waitForSelector(".sub-sheet", { state: "detached", timeout: 5000 });
@@ -173,7 +219,9 @@ try {
   }
   // 桥收到 compact 之后 fake-pi 会回 compaction_start / end；页面至少不该报错。
   check("compact button does not blow up the page", pageErrors.length === 0, pageErrors.join("; "));
-  console.log(`  info   compact frames seen: ${frames.filter((f) => f.type === "compacted" || f.type === "compaction").length}`);
+  console.log(
+    `  info   compact frames seen: ${frames.filter((f) => f.type === "compacted" || f.type === "compaction").length}`,
+  );
 
   // --- 手动交接全流程（假 pi 会把交接文档写出来）---------------------------
   // #484 回归：交接完成后新会话建出来了，页面却没切过去，停在空白（用户实报）。
@@ -184,17 +232,33 @@ try {
   await page.locator('[data-act="handoff-now"]').click();
   let doneFrame = null;
   for (let i = 0; i < 300 && !doneFrame; i += 1) {
-    doneFrame = frames.find((f) => f.type === "handoff.state" && f.sessionId === sourceId && f.phase === "done") ?? null;
+    doneFrame =
+      frames.find((f) => f.type === "handoff.state" && f.sessionId === sourceId && f.phase === "done") ?? null;
     if (!doneFrame) await sleep(100);
   }
   check("handoff reports done with a new session", Boolean(doneFrame?.newId), JSON.stringify(doneFrame ?? null));
   const newId = String(doneFrame.newId);
-  await page.waitForFunction((id) => location.hash.endsWith(id) && !!document.querySelector(".composer-input textarea"), newId, { timeout: 20000 });
+  await page.waitForFunction(
+    (id) => location.hash.endsWith(id) && !!document.querySelector(".composer-input textarea"),
+    newId,
+    { timeout: 20000 },
+  );
   check("page follows the handoff into the new session", (await page.evaluate(() => location.hash)).endsWith(newId));
-  check("the new session shows a working composer (not the blank state)", await page.locator(".composer-input textarea").isVisible());
+  check(
+    "the new session shows a working composer (not the blank state)",
+    await page.locator(".composer-input textarea").isVisible(),
+  );
   // D349：接棒的新会话在 create() 里置顶，落在 pin 末尾。
-  check("the handoff session is pinned at the end (D349)", frames.some((f) => f.type === "manage" && Array.isArray(f.manage?.pin) && f.manage.pin.at(-1) === newId));
-  check("the old session is archived after handoff", frames.some((f) => f.type === "manage" && Array.isArray(f.manage?.archived) && f.manage.archived.includes(sourceId)));
+  check(
+    "the handoff session is pinned at the end (D349)",
+    frames.some((f) => f.type === "manage" && Array.isArray(f.manage?.pin) && f.manage.pin.at(-1) === newId),
+  );
+  check(
+    "the old session is archived after handoff",
+    frames.some(
+      (f) => f.type === "manage" && Array.isArray(f.manage?.archived) && f.manage.archived.includes(sourceId),
+    ),
+  );
 
   check("page has no uncaught errors", pageErrors.length === 0, pageErrors.join("; "));
   console.log("All context-policy smoke checks passed.");

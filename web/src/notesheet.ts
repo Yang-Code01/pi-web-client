@@ -389,7 +389,16 @@ export class NotesSheet {
     };
     this.gsearchEl = gsearch;
 
-    head.append(listToggle, title, this.headBadgeEl, this.headCountEl, el("div", "grow"), gsearch, nb, closeButton(tr("关闭"), () => this.close()));
+    head.append(
+      listToggle,
+      title,
+      this.headBadgeEl,
+      this.headCountEl,
+      el("div", "grow"),
+      gsearch,
+      nb,
+      closeButton(tr("关闭"), () => this.close()),
+    );
     return head;
   }
 
@@ -502,7 +511,17 @@ export class NotesSheet {
     this.actionsEl = el("div", "nc-actions") as HTMLElement;
     this.footEl = el("div", "nc-foot", "");
 
-    scroll.append(this.emptyEl, this.stateEl, this.titleEl, this.toolbarEl, this.bodyHost, this.shotsEl, this.metaEl, this.actionsEl, this.footEl);
+    scroll.append(
+      this.emptyEl,
+      this.stateEl,
+      this.titleEl,
+      this.toolbarEl,
+      this.bodyHost,
+      this.shotsEl,
+      this.metaEl,
+      this.actionsEl,
+      this.footEl,
+    );
     return scroll;
   }
 
@@ -558,7 +577,14 @@ export class NotesSheet {
     head.append(el("span", "nc-nav-title", tr("分区")), fold);
     nav.append(head);
 
-    const item = (key: string, glyph: IconName | string, label: string, count: number, on: boolean, run: () => void): HTMLElement => {
+    const item = (
+      key: string,
+      glyph: IconName | string,
+      label: string,
+      count: number,
+      on: boolean,
+      run: () => void,
+    ): HTMLElement => {
       const b = el("button", `nc-nav-item${on ? " on" : ""}`) as HTMLButtonElement;
       b.dataset.key = key;
       b.title = label;
@@ -575,12 +601,22 @@ export class NotesSheet {
     };
 
     for (const k of NOTE_KINDS) {
-      const pending = notes.filter((n) => n.kind === k.id && n.status === "pending" && !n.archivedAt && !n.deletedAt).length;
-      nav.append(item(k.id, k.glyph, k.label, pending, !searching && this.view === "active" && this.kind === k.id, () => this.setKind(k.id)));
+      const pending = notes.filter(
+        (n) => n.kind === k.id && n.status === "pending" && !n.archivedAt && !n.deletedAt,
+      ).length;
+      nav.append(
+        item(k.id, k.glyph, k.label, pending, !searching && this.view === "active" && this.kind === k.id, () =>
+          this.setKind(k.id),
+        ),
+      );
     }
     nav.append(el("div", "nc-nav-sep"));
     const ripe = ripeEntries(this.ledger).length;
-    nav.append(item("failures", "bolt", tr("AI 出错记录"), ripe, !searching && this.view === "failures", () => this.setView("failures")));
+    nav.append(
+      item("failures", "bolt", tr("AI 出错记录"), ripe, !searching && this.view === "failures", () =>
+        this.setView("failures"),
+      ),
+    );
 
     const viewItem = (id: "archived" | "trash", glyph: IconName | string, label: string, count: number): HTMLElement =>
       item(id, glyph, label, count, !searching && this.view === id, () => this.setView(id));
@@ -616,9 +652,10 @@ export class NotesSheet {
     this.headCountEl.textContent = searching
       ? tr("{p1} · {p2} 条命中", { p1: tr("全部记录"), p2: here })
       : tr("{p1} · {p2} 条在眼前", { p1: this.viewLabel(), p2: here });
-    const pending = !searching && this.view === "active"
-      ? notes.filter((n) => n.kind === this.kind && n.status === "pending" && !n.archivedAt && !n.deletedAt).length
-      : 0;
+    const pending =
+      !searching && this.view === "active"
+        ? notes.filter((n) => n.kind === this.kind && n.status === "pending" && !n.archivedAt && !n.deletedAt).length
+        : 0;
     this.headBadgeEl.hidden = !pending;
     this.headBadgeEl.textContent = pending ? String(pending) : "";
     this.headBadgeEl.title = pending ? tr("这一类还有 {p1} 条待处理", { p1: pending }) : "";
@@ -803,12 +840,18 @@ export class NotesSheet {
       return this.host.notes().filter((n) => !n.deletedAt && !n.archivedAt && this.matches(n, gq));
     }
     const q = this.query;
-    return this.host.notes().filter((n) => this.inView(n) && (this.view !== "active" || n.kind === this.kind) && (!q || this.matches(n, q)));
+    return this.host
+      .notes()
+      .filter((n) => this.inView(n) && (this.view !== "active" || n.kind === this.kind) && (!q || this.matches(n, q)));
   }
 
   /** 检索只看人写得出来的字段：标题、正文（按纯文本）。 */
   private matches(n: Note, q: string): boolean {
-    return [n.title, this.summaryOf(n)].some((v) => String(v ?? "").toLowerCase().includes(q));
+    return [n.title, this.summaryOf(n)].some((v) =>
+      String(v ?? "")
+        .toLowerCase()
+        .includes(q),
+    );
   }
 
   /** 顶栏全局检索有没有字；有就是「结果视图」，view / kind 原封不动（清空后原路返回）。 */
@@ -901,16 +944,19 @@ export class NotesSheet {
       this.bannerEl.hidden = true;
       return;
     }
-    const pending = this.host.notes().filter((n) => n.kind === this.kind && n.status === "pending" && !n.archivedAt && !n.deletedAt);
+    const pending = this.host
+      .notes()
+      .filter((n) => n.kind === this.kind && n.status === "pending" && !n.archivedAt && !n.deletedAt);
     if (!pending.length) {
       this.bannerEl.hidden = true;
       return;
     }
     const oldest = Math.min(...pending.map((n) => n.createdAt || n.updatedAt || Date.now()));
     const days = Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000));
-    const text = days >= 1
-      ? tr("这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
-      : tr("这一类还有 {p1} 条待处理没动。", { p1: pending.length });
+    const text =
+      days >= 1
+        ? tr("这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
+        : tr("这一类还有 {p1} 条待处理没动。", { p1: pending.length });
     const close = el("button", "nc-banner-x");
     close.append(icon("close", { size: 13 }));
     close.title = tr("今天先不看这条");
@@ -955,7 +1001,10 @@ export class NotesSheet {
     top.append(el("span", "nc-row-title", n.title), status);
     row.append(top);
 
-    const summary = this.summaryOf(n).split("\n").find((line) => line.trim()) ?? "";
+    const summary =
+      this.summaryOf(n)
+        .split("\n")
+        .find((line) => line.trim()) ?? "";
     if (summary) row.append(el("div", "nc-row-body", summary));
 
     const meta = el("div", "nc-row-meta");
@@ -1091,15 +1140,22 @@ export class NotesSheet {
       const empty = this.emptyEl;
       empty.replaceChildren();
       if (this.view === "active") {
-        empty.append(el("div", "nc-empty-title", tr("左边点一条来改，或者")), (() => {
-          const b = el("button", "btn primary", tr("＋ 记一条"));
-          b.onclick = () => this.newNote();
-          return b;
-        })());
+        empty.append(
+          el("div", "nc-empty-title", tr("左边点一条来改，或者")),
+          (() => {
+            const b = el("button", "btn primary", tr("＋ 记一条"));
+            b.onclick = () => this.newNote();
+            return b;
+          })(),
+        );
       } else {
         // 归档 / 垃圾箱只能看和复原：这里不摆「记一条」，不然存下去的新记录不在这堆里，看起来像没存上。
         empty.append(
-          el("div", "nc-empty-title", this.view === "trash" ? tr("垃圾箱里的记录不能改。") : tr("归档里的记录不能直接改。")),
+          el(
+            "div",
+            "nc-empty-title",
+            this.view === "trash" ? tr("垃圾箱里的记录不能改。") : tr("归档里的记录不能直接改。"),
+          ),
           el("div", "nc-empty-hint", tr("左边点一条看一眼；要改先「复原」放回列表。")),
         );
       }
@@ -1152,7 +1208,10 @@ export class NotesSheet {
     this.metaEl.replaceChildren(...this.metaCells(note ?? {}));
     this.actionsEl.replaceChildren(...this.actionButtons(note ?? {}));
     this.footEl.textContent = this.editing?.id
-      ? tr("已自动保存 · 改于 {p1} · {p2} 字", { p1: stamp(this.editing.note.updatedAt ?? Date.now()), p2: this.wordsOf(this.editing.note) })
+      ? tr("已自动保存 · 改于 {p1} · {p2} 字", {
+          p1: stamp(this.editing.note.updatedAt ?? Date.now()),
+          p2: this.wordsOf(this.editing.note),
+        })
       : tr("停手一下就自动存；Ctrl+S 立刻存。正文支持 Markdown 那套：``` 换行变代码块。");
   }
 
@@ -1193,7 +1252,11 @@ export class NotesSheet {
       tiles.push(tile);
     };
     for (const path of note.shots ?? []) {
-      add(`/api/image?path=${encodeURIComponent(path)}`, path.split(/[\\/]/).pop() ?? "", readOnly ? undefined : () => this.removeShot(path));
+      add(
+        `/api/image?path=${encodeURIComponent(path)}`,
+        path.split(/[\\/]/).pop() ?? "",
+        readOnly ? undefined : () => this.removeShot(path),
+      );
     }
     this.pendingShots.forEach((dataUrl, i) => {
       add(dataUrl, tr("新图 {p1}", { p1: i + 1 }), () => {
@@ -1230,7 +1293,8 @@ export class NotesSheet {
       tiles.push(pick);
       tiles.push(el("span", "nc-shots-hint", tr("Ctrl+V 粘贴截图 / 拖文件进来 · 保存时一起落盘")));
     }
-    if (readOnly && note.deletedAt) tiles.push(el("span", "nc-shots-hint", tr("删于 {p1}", { p1: stamp(note.deletedAt) })));
+    if (readOnly && note.deletedAt)
+      tiles.push(el("span", "nc-shots-hint", tr("删于 {p1}", { p1: stamp(note.deletedAt) })));
     return tiles;
   }
 
@@ -1326,8 +1390,18 @@ export class NotesSheet {
       add(`${STATUS_GLYPH[status]} ${STATUS_LABEL[status]}`, tr("点一下就落盘"), () => this.setStatus(status));
     }
     if (this.editing?.id) {
-      add("archive", tr("不在列表里，复原才回来"), () => this.editing?.id && this.setLife(this.editing.id, "archived"), tr("归档"));
-      add("trash", tr("放进垃圾箱，可复原"), () => this.editing?.id && this.setLife(this.editing.id, "trashed"), tr("删除"));
+      add(
+        "archive",
+        tr("不在列表里，复原才回来"),
+        () => this.editing?.id && this.setLife(this.editing.id, "archived"),
+        tr("归档"),
+      );
+      add(
+        "trash",
+        tr("放进垃圾箱，可复原"),
+        () => this.editing?.id && this.setLife(this.editing.id, "trashed"),
+        tr("删除"),
+      );
     }
     mountOverlay(pop);
     setTimeout(
@@ -1408,7 +1482,10 @@ export class NotesSheet {
     };
     const waiting = el("button") as HTMLButtonElement;
     waiting.disabled = true;
-    waiting.append(el("span", "handoff-label", tr("正在问内网通…")), el("span", "handoff-hint", tr("只看一眼它开没开")));
+    waiting.append(
+      el("span", "handoff-label", tr("正在问内网通…")),
+      el("span", "handoff-hint", tr("只看一眼它开没开")),
+    );
     pop.append(waiting);
     mountOverlay(pop);
     setTimeout(
@@ -1426,11 +1503,15 @@ export class NotesSheet {
       .then((view) => {
         if (!pop.isConnected) return;
         pop.replaceChildren();
-        const why = view.enabled ? "" : (view.reason || (view.running ? tr("内网通正在重启，等它起来再试") : tr("内网通没启用")));
+        const why = view.enabled
+          ? ""
+          : view.reason || (view.running ? tr("内网通正在重启，等它起来再试") : tr("内网通没启用"));
         const empty = blank ? tr("先写点东西") : "";
         add(
           tr("提交给好友"),
-          why || empty || (tooBig ? peerGuardHint(tooBig) : tr("打包标题、正文、分类、状态与 {p1} 张图", { p1: full.shots.length })),
+          why ||
+            empty ||
+            (tooBig ? peerGuardHint(tooBig) : tr("打包标题、正文、分类、状态与 {p1} 张图", { p1: full.shots.length })),
           Boolean(why) || blank || Boolean(tooBig),
           () => void this.submitToPeer(),
         );
@@ -1457,7 +1538,12 @@ export class NotesSheet {
     if (!person) return;
     let shots: ShotMeta[] = [];
     try {
-      shots = (await peerJson<{ shots: ShotMeta[] }>("/api/notes/measure", { method: "POST", body: JSON.stringify({ paths: latest.shots }) })).shots;
+      shots = (
+        await peerJson<{ shots: ShotMeta[] }>("/api/notes/measure", {
+          method: "POST",
+          body: JSON.stringify({ paths: latest.shots }),
+        })
+      ).shots;
     } catch (err) {
       this.say(tr("读不到截图：{p1}", { p1: (err as Error).message }), true);
       return;
@@ -1484,7 +1570,10 @@ export class NotesSheet {
       });
       for (let i = 0; i < latest.shots.length; i += 1) {
         try {
-          await peerJson("/api/peer/sendfile", { method: "POST", body: JSON.stringify({ peer: person.nodeId, path: latest.shots[i] }) });
+          await peerJson("/api/peer/sendfile", {
+            method: "POST",
+            body: JSON.stringify({ peer: person.nodeId, path: latest.shots[i] }),
+          });
         } catch (err) {
           throw new Error(tr("记录包已发出，但第 {p1} 张图没发出去：{p2}", { p1: i + 1, p2: (err as Error).message }));
         }
@@ -1564,7 +1653,9 @@ export class NotesSheet {
           if (!wrap.isConnected) return;
           const paint = (): void => {
             const q = search.value.trim().toLowerCase();
-            const rows = people.filter((p) => !q || p.nickname.toLowerCase().includes(q) || p.hostname.toLowerCase().includes(q));
+            const rows = people.filter(
+              (p) => !q || p.nickname.toLowerCase().includes(q) || p.hostname.toLowerCase().includes(q),
+            );
             list.replaceChildren();
             if (!rows.length) {
               list.append(el("div", "peer-pick-empty", q ? tr("没有匹配的人") : tr("现在没有在线的人")));
@@ -1573,7 +1664,11 @@ export class NotesSheet {
             for (const p of rows) {
               const row = el("button", "peer-pick-row") as HTMLButtonElement;
               row.disabled = !p.online;
-              row.append(el("span", `pp-dot${p.online ? " on" : ""}`), el("span", "pp-name", p.nickname), el("span", "pp-host", p.hostname));
+              row.append(
+                el("span", `pp-dot${p.online ? " on" : ""}`),
+                el("span", "pp-name", p.nickname),
+                el("span", "pp-host", p.hostname),
+              );
               if (p.nodeId === last) row.append(el("span", "pp-last", tr("上次")));
               if (!p.online) row.append(el("span", "pp-off", tr("离线")));
               row.onclick = () => done(p);
@@ -1584,14 +1679,16 @@ export class NotesSheet {
           paint();
         })
         .catch((err: Error) => {
-          if (wrap.isConnected) list.replaceChildren(el("div", "peer-pick-empty", tr("连不上内网通：{p1}", { p1: err.message })));
+          if (wrap.isConnected)
+            list.replaceChildren(el("div", "peer-pick-empty", tr("连不上内网通：{p1}", { p1: err.message })));
         });
     });
   }
 
   private async peerPeople(): Promise<PeerPerson[]> {
     const view = await peerJson<PeerView>("/api/peer");
-    if (!view.enabled) throw new Error(view.reason || (view.running ? tr("内网通正在重启，等它起来再试") : tr("内网通没启用")));
+    if (!view.enabled)
+      throw new Error(view.reason || (view.running ? tr("内网通正在重启，等它起来再试") : tr("内网通没启用")));
     const contacts = await peerJson<{ contacts: PeerContact[] }>("/api/peer/contacts").catch(() => ({ contacts: [] }));
     const me = view.status?.nodeId;
     const online = new Map((view.status?.online ?? []).map((p) => [p.nodeId, p]));
@@ -1609,7 +1706,9 @@ export class NotesSheet {
       if (id === me) continue;
       people.set(id, { nodeId: id, nickname: p.nickname || p.hostname, hostname: p.hostname, online: true });
     }
-    return [...people.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.nickname.localeCompare(b.nickname, "zh"));
+    return [...people.values()].sort(
+      (a, b) => Number(b.online) - Number(a.online) || a.nickname.localeCompare(b.nickname, "zh"),
+    );
   }
 
   /** 提交前的确认页：给的是「对方会收到什么」，不是编辑框。 */
@@ -1628,7 +1727,10 @@ export class NotesSheet {
       };
       row(tr("标题"), note.title);
       row(tr("收件人"), `${person.nickname} · ${person.hostname}`);
-      row(tr("分类 / 状态"), `${NOTE_KINDS.find((k) => k.id === note.kind)?.label ?? note.kind} · ${STATUS_LABEL[note.status]}`);
+      row(
+        tr("分类 / 状态"),
+        `${NOTE_KINDS.find((k) => k.id === note.kind)?.label ?? note.kind} · ${STATUS_LABEL[note.status]}`,
+      );
       row(tr("截图"), tr("{p1} 张 · {p2}", { p1: shots.length, p2: kb(total) }));
       if (missing) row(tr("缺图"), tr("还差 {p1} 张，等图到齐再提交", { p1: missing }), true);
       const foot = el("div", "peer-confirm-foot");
@@ -1668,7 +1770,8 @@ export class NotesSheet {
     const now = Date.now();
     const body = note.body ?? "";
     const text = plainText(body);
-    const title = (note.title ?? "").trim() || (text.split("\n").find((line) => line.trim()) ?? "").slice(0, 60) || tr("未命名");
+    const title =
+      (note.title ?? "").trim() || (text.split("\n").find((line) => line.trim()) ?? "").slice(0, 60) || tr("未命名");
     if (isRichEmpty(body) && !title.trim()) {
       this.say(tr("先写点什么"), true);
       return null;
@@ -1851,7 +1954,10 @@ export class NotesSheet {
     // 自动保存：脚注就说「已自动保存 · 时间 · 字数」。
     if (this.editing?.id === note.id) {
       this.editing.note.body = this.editor?.html() ?? this.editing.note.body;
-      this.footEl.textContent = tr("已自动保存 · 改于 {p1} · {p2} 字", { p1: stamp(note.updatedAt), p2: this.wordsOf(this.editing.note) });
+      this.footEl.textContent = tr("已自动保存 · 改于 {p1} · {p2} 字", {
+        p1: stamp(note.updatedAt),
+        p2: this.wordsOf(this.editing.note),
+      });
     }
     this.paintEditor();
     for (const w of this.saveWaiters.splice(0)) {
@@ -1886,5 +1992,3 @@ function readDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
-
-

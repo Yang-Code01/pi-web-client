@@ -9,7 +9,22 @@
  */
 
 /** 写进状态 / 协议里的稳定 id（不是文案）。顶栏 9 颗、下沿 5 颗。 */
-export const CHROME_IDS = ["artifacts", "terminal", "files", "notes", "peer", "scratch", "jira", "mail", "filesearch", "skills", "context", "ext", "attach", "model"] as const;
+export const CHROME_IDS = [
+  "artifacts",
+  "terminal",
+  "files",
+  "notes",
+  "peer",
+  "scratch",
+  "jira",
+  "mail",
+  "filesearch",
+  "skills",
+  "context",
+  "ext",
+  "attach",
+  "model",
+] as const;
 export type ChromeId = (typeof CHROME_IDS)[number];
 
 /** 只有三种状态：键缺失 / `false` / `true`。 */
@@ -51,7 +66,11 @@ const NARROW_CSS_HIDDEN: readonly ChromeId[] = ["files"];
  * 这一颗画不画。`id` 收 `string` 是因为桥可能带来更新版本的 id：不认识的按默认画，旧页面不该
  * 因此把新按钮藏掉。
  */
-export function isChromeVisible(id: ChromeId | string, chrome: ChromeState | null | undefined, ctx: ChromeContext): boolean {
+export function isChromeVisible(
+  id: ChromeId | string,
+  chrome: ChromeState | null | undefined,
+  ctx: ChromeContext,
+): boolean {
   if (!(CHROME_IDS as readonly string[]).includes(id)) return true;
   if (isSessionOnly(id) && !ctx.hasSession) return false;
   const choice = chrome?.[id as ChromeId];
@@ -95,7 +114,11 @@ export interface PageUiPrefs {
 
 export function uiPrefsFrom(ui: unknown): PageUiPrefs {
   const value = (ui && typeof ui === "object" ? ui : {}) as { chrome?: unknown; labels?: unknown; panelTabs?: unknown };
-  return { chrome: chromeFrom(value.chrome), labels: labelsOn(value.labels), panelTabs: panelTabsFrom(value.panelTabs) };
+  return {
+    chrome: chromeFrom(value.chrome),
+    labels: labelsOn(value.labels),
+    panelTabs: panelTabsFrom(value.panelTabs),
+  };
 }
 
 /**

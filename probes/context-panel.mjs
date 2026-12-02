@@ -32,9 +32,43 @@ const seg = (turns, stepsPerTurn) => {
       const cats = { sys: 600, tools: 12000, user: 100 + k, inject: 2900, skill: 5700, asst: 400 * k, toolr: 600 * k };
       const total = Object.values(cats).reduce((a, b) => a + b, 0);
       last = ++seq;
-      lines.push({ v: 3, seq: last, ts: 1_795_000_000_000 + k * 1000, kind: "request", turn: t, step: s, total, cats, items: [] });
-      lines.push({ v: 3, seq: ++seq, ts: 1_795_000_000_000 + k * 1000 + 500, kind: "usage", atSeq: last, durationMs: 800, waitMs: 100, usage: { input: 100, output: 50, cacheRead: 900, cacheWrite: 0, totalTokens: 1050 }, out: { reasoning: 10, answer: 20, calls: 5 } });
-      lines.push({ v: 3, seq: ++seq, ts: 1_795_000_000_000 + k * 1000 + 700, kind: "activity", activity: "file", tool: "read", op: "read", path: `src/f${k}.ts`, added: 0, removed: 0, status: "ok", atSeq: last, durationMs: 5 });
+      lines.push({
+        v: 3,
+        seq: last,
+        ts: 1_795_000_000_000 + k * 1000,
+        kind: "request",
+        turn: t,
+        step: s,
+        total,
+        cats,
+        items: [],
+      });
+      lines.push({
+        v: 3,
+        seq: ++seq,
+        ts: 1_795_000_000_000 + k * 1000 + 500,
+        kind: "usage",
+        atSeq: last,
+        durationMs: 800,
+        waitMs: 100,
+        usage: { input: 100, output: 50, cacheRead: 900, cacheWrite: 0, totalTokens: 1050 },
+        out: { reasoning: 10, answer: 20, calls: 5 },
+      });
+      lines.push({
+        v: 3,
+        seq: ++seq,
+        ts: 1_795_000_000_000 + k * 1000 + 700,
+        kind: "activity",
+        activity: "file",
+        tool: "read",
+        op: "read",
+        path: `src/f${k}.ts`,
+        added: 0,
+        removed: 0,
+        status: "ok",
+        atSeq: last,
+        durationMs: 5,
+      });
     }
   }
 };

@@ -114,7 +114,10 @@ test("逐字符喂进去：与一次给全文完全一致", () => {
   // 分界里带**多个只有空白的行**：那是唯一会破坏「分块追加 == 一次给全文」的形状
   //（空白先到、换行后到，一小段空白行会暂时落在 tail 里）。
   const full = "para one\nline two\n \n  \n b\n\nfour";
-  const streamed = appendLikeDialog(full, [...full].map((_, i) => i + 1));
+  const streamed = appendLikeDialog(
+    full,
+    [...full].map((_, i) => i + 1),
+  );
   const whole = splitThinking(full);
   assert.deepEqual(streamed.done, whole.done);
   assert.equal(visibleTail(streamed.tail), visibleTail(whole.tail));

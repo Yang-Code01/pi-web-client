@@ -29,9 +29,15 @@ function tasksFrom(value: unknown): PlanTask[] | null {
   for (const valueTask of value) {
     if (!valueTask || typeof valueTask !== "object") return null;
     const task = valueTask as Record<string, unknown>;
-    if (!Number.isSafeInteger(task.id) || typeof task.subject !== "string" || !STATUSES.has(task.status as PlanTaskStatus)) return null;
+    if (
+      !Number.isSafeInteger(task.id) ||
+      typeof task.subject !== "string" ||
+      !STATUSES.has(task.status as PlanTaskStatus)
+    )
+      return null;
     if (task.activeForm !== undefined && typeof task.activeForm !== "string") return null;
-    if (task.blockedBy !== undefined && (!Array.isArray(task.blockedBy) || !task.blockedBy.every(Number.isSafeInteger))) return null;
+    if (task.blockedBy !== undefined && (!Array.isArray(task.blockedBy) || !task.blockedBy.every(Number.isSafeInteger)))
+      return null;
     tasks.push({
       id: task.id as number,
       subject: task.subject,
@@ -47,11 +53,7 @@ function isOpen(plan: PlanSnapshot | null): boolean {
   return Boolean(plan?.tasks.some((task) => task.status !== "completed" && task.status !== "deleted"));
 }
 
-function applyDetails(
-  previous: PlanSnapshot | null,
-  details: unknown,
-  roundId: string | null,
-): PlanSnapshot | null {
+function applyDetails(previous: PlanSnapshot | null, details: unknown, roundId: string | null): PlanSnapshot | null {
   if (!details || typeof details !== "object") return previous;
   const envelope = details as Record<string, unknown>;
   const tasks = tasksFrom(envelope.tasks);

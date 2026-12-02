@@ -99,11 +99,12 @@ try {
     chat.append(globalThis.Md.renderMarkdown("```mermaid\ngraph TD\n A-->B\n```"));
     document.body.append(chat);
     const end = Date.now() + 20000;
-    while (Date.now() < end && doc.querySelector('.md-mermaid[data-state="pending"]')) await new Promise((r) => setTimeout(r, 100));
+    while (Date.now() < end && doc.querySelector('.md-mermaid[data-state="pending"]'))
+      await new Promise((r) => setTimeout(r, 100));
     const boxes = [...doc.querySelectorAll(".md-mermaid")];
     return {
       states: boxes.map((b) => b.dataset.state),
-    pending: boxes.filter((b) => b.dataset.state === "pending").length,
+      pending: boxes.filter((b) => b.dataset.state === "pending").length,
       svgs: boxes.map((b) => b.querySelectorAll("svg").length),
       classText: boxes[0]?.textContent ?? "",
       svgWidth: boxes[0]?.querySelector("svg")?.getAttribute("width") ?? null,
@@ -123,14 +124,20 @@ try {
       tableColgroup: boxes[4]?.querySelectorAll("colgroup").length ?? -1,
       tableText: boxes[4]?.textContent ?? "",
       urlState: boxes[5]?.dataset.state ?? null,
-      urlFetchy: boxes[5]?.querySelectorAll("img, video, audio, source, track, iframe, embed, object, link, use, image").length ?? -1,
+      urlFetchy:
+        boxes[5]?.querySelectorAll("img, video, audio, source, track, iframe, embed, object, link, use, image")
+          .length ?? -1,
       urlAnySrc: boxes[5]?.querySelectorAll("[src], [srcset], [poster], [data]").length ?? -1,
       urlText: boxes[5]?.textContent ?? "",
       jsPre: doc.querySelectorAll(":scope > pre").length,
       chatMermaid: chat.querySelectorAll(".md-mermaid").length,
       chatPre: chat.querySelectorAll("pre").length,
       strayTemp: document.querySelectorAll('body > [id^="dmd-mermaid-"]').length,
-      themes: [globalThis.Md.mermaidTheme("mac-light"), globalThis.Md.mermaidTheme("mac-dark"), globalThis.Md.mermaidTheme(undefined)],
+      themes: [
+        globalThis.Md.mermaidTheme("mac-light"),
+        globalThis.Md.mermaidTheme("mac-dark"),
+        globalThis.Md.mermaidTheme(undefined),
+      ],
     };
   }, src);
 } finally {
@@ -141,7 +148,10 @@ assert.equal(out.pending, 0, "20 秒内没有图还停在 pending（渲染卡住
 assert.deepEqual(out.states, ["ok", "ok", "error", "ok", "ok", "ok"], "五张合法图渲染成功、坏图标成 error");
 assert.deepEqual(out.svgs, [1, 1, 0, 1, 1, 1], "成功的块里是一张 svg，失败的块里没有");
 assert.ok(out.classText.includes("Foo") && out.classText.includes("bar()"), "类图里有类名和方法名");
-assert.ok(out.svgViewBox > 0 && Number(out.svgWidth) === Math.ceil(out.svgViewBox), "svg 按 viewBox 原始宽铺开（不是 width=100%，宽图靠横向滚动）");
+assert.ok(
+  out.svgViewBox > 0 && Number(out.svgWidth) === Math.ceil(out.svgViewBox),
+  "svg 按 viewBox 原始宽铺开（不是 width=100%，宽图靠横向滚动）",
+);
 assert.equal(out.seqHasImg, 0, "strict 模式下标签里的 <img> 被清掉");
 assert.equal(out.seqHasOnerror, 0, "没有带 onerror 属性的元素进入页面");
 assert.ok(out.seqText.includes("hi"), "清掉标签后正文还在");
@@ -161,7 +171,10 @@ assert.equal(out.urlFetchy, 0, "会发请求的元素（img/video/link/use…）
 assert.equal(out.urlAnySrc, 0, "没有任何 src/srcset/poster/data 属性留在图里");
 // `<video>` 这类容器被整只删掉时，DOMPurify 连它里面的字一起删（`<video …>乙` → 空）：可接受，
 // 比留一个 300×150 的空白框好。剩下三个节点的正文必须还在。
-assert.ok(["甲", "丙", "丁"].every((t) => out.urlText.includes(t)), "禁掉标签后，标签外的正文还在（image/link/use 那几个节点的字）");
+assert.ok(
+  ["甲", "丙", "丁"].every((t) => out.urlText.includes(t)),
+  "禁掉标签后，标签外的正文还在（image/link/use 那几个节点的字）",
+);
 assert.deepEqual(requests, [], "整个渲染过程零外链请求（请求发生在 mermaid 量标签尺寸时，比 svgNode 早得多）");
 assert.equal(out.jsPre, 1, "普通代码块不受影响");
 assert.equal(out.chatMermaid, 0, "聊天模式不画图");

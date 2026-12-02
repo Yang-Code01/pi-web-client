@@ -6,7 +6,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mcpRelevance, rankMcpHits } from "../src/market.ts";
-const m = (name, extra = {}) => ({ name, title: "", description: "", version: "1", repo: null, stars: 0, options: [], ...extra });
+const m = (name, extra = {}) => ({
+  name,
+  title: "",
+  description: "",
+  version: "1",
+  repo: null,
+  stars: 0,
+  options: [],
+  ...extra,
+});
 test("relevance", () => {
   assert.ok(mcpRelevance(m("com.newrelic/mcp-server"), "newrelic") > 0);
   assert.ok(mcpRelevance(m("io.github.Harusame64/desktop-touch-mcp"), "desktop-touch") > 0);

@@ -88,7 +88,8 @@ try {
     if (!sid) await sleep(100);
   }
   if (!sid) throw new Error(`no session:\n${bridgeOut.join("").slice(-2000)}`);
-  const prompt = (text, clientId) => ws.send(JSON.stringify({ type: "prompt", sessionId: sid, text, images: [], clientId }));
+  const prompt = (text, clientId) =>
+    ws.send(JSON.stringify({ type: "prompt", sessionId: sid, text, images: [], clientId }));
 
   browser = await chromium.launch({ headless: !process.env.PW_HEADFUL });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
@@ -142,7 +143,10 @@ try {
   check("左栏至少两条 run", (await page.locator(".bg-nav-item").count()) >= 2);
   await failItem.click();
   const failCard = page.locator(".bg-run:not([hidden])").first();
-  check("点左栏就换到失败那一页", ((await failCard.locator(".bg-run-id").textContent()) ?? "").includes("call_00_79ZGyKVyGhxhy8l7XsKw7723"));
+  check(
+    "点左栏就换到失败那一页",
+    ((await failCard.locator(".bg-run-id").textContent()) ?? "").includes("call_00_79ZGyKVyGhxhy8l7XsKw7723"),
+  );
   const stateText = (await failCard.locator(".bg-run-state").textContent()) ?? "";
   check("失败那张卡标了「失败」", stateText.includes("失败"), stateText);
   const errText = await failCard
@@ -150,7 +154,10 @@ try {
     .textContent({ timeout: 12000 })
     .catch(() => null);
   check("失败原因照原样出现在卡上", (errText ?? "").startsWith("The workflow script is missing."), errText ?? "(空)");
-  check("失败卡不出「最终输出」（没有 Return 块）", (await failCard.locator(".bg-run-out").count()) === 0 || !(await failCard.locator(".bg-run-out").isVisible()));
+  check(
+    "失败卡不出「最终输出」（没有 Return 块）",
+    (await failCard.locator(".bg-run-out").count()) === 0 || !(await failCard.locator(".bg-run-out").isVisible()),
+  );
   check("失败卡不摆空的过程框", !(await failCard.locator(".bg-run-log").isVisible()));
   await page.locator(".bg-sheet").screenshot({ path: path.join(OUT, "2-failed.png"), animations: "disabled" });
 
@@ -183,10 +190,7 @@ try {
   await page.locator('.bg-nav-item[aria-selected="true"]').focus();
   await page.keyboard.press("ArrowUp");
   check("第一条上按 ↑ 不动", (await selId()) === firstId);
-  check(
-    "↑ 到头时焦点还在 tab 上",
-    await page.evaluate(() => document.activeElement?.getAttribute("role") === "tab"),
-  );
+  check("↑ 到头时焦点还在 tab 上", await page.evaluate(() => document.activeElement?.getAttribute("role") === "tab"));
   await page.keyboard.press("End");
   const lastId = await selId();
   check("End 跳到末条", Boolean(lastId) && lastId !== firstId, `${firstId} → ${lastId}`);
@@ -222,7 +226,9 @@ try {
     await page.locator(".bg-run:not([hidden]) .bg-run-head").evaluate((n) => n.getBoundingClientRect().height < 40),
   );
   // 横条里 ←→ 才是换页键（ARIA 对横向 tablist 的推荐键位），↑↓ 不再认。
-  await page.waitForFunction(() => document.querySelector(".bg-nav-list")?.getAttribute("aria-orientation") === "horizontal");
+  await page.waitForFunction(
+    () => document.querySelector(".bg-nav-list")?.getAttribute("aria-orientation") === "horizontal",
+  );
   const narrowFrom = await selId();
   await page.locator('.bg-nav-item[aria-selected="true"]').focus();
   await page.keyboard.press("ArrowRight");
@@ -272,7 +278,9 @@ try {
       if (!w.__bgForceEmpty || m?.type !== "bg.list") return orig.call(this, data);
       w.__bgEmptyRewrite += 1;
       setTimeout(() => {
-        const ev = new MessageEvent("message", { data: JSON.stringify({ type: "bg.list", sessionId: m.sessionId, runs: [] }) });
+        const ev = new MessageEvent("message", {
+          data: JSON.stringify({ type: "bg.list", sessionId: m.sessionId, runs: [] }),
+        });
         this.onmessage?.(ev);
       }, 0);
       return undefined;

@@ -36,7 +36,13 @@ const FAKE_TABLE = path.join(REPO, "bridge", "tests", "fixtures", "fake-tasklist
  * not survive either: 7884 is held by Trend Micro (TmListen.exe) on one machine, and 7877–8635 is
  * a Windows reserved block on another — `listen` there fails with EACCES.
  */
-const PORTS = { order: await freePort(), keepOne: await freePort(), protect: await freePort(), blindCap: await freePort(), blindIdle: await freePort() };
+const PORTS = {
+  order: await freePort(),
+  keepOne: await freePort(),
+  protect: await freePort(),
+  blindCap: await freePort(),
+  blindIdle: await freePort(),
+};
 const TICK_MS = 1000;
 const TICK_WAIT = TICK_MS * 4;
 const MB = 1024 * 1024;
@@ -227,7 +233,11 @@ async function openClient(bridge, cookie) {
  */
 const lastPid = async (bridge, sid) => {
   for (let i = 0; i < 120; i += 1) {
-    const hit = bridge.pi().filter((e) => e.t === "argv" && e.argv.includes(sid)).at(-1)?.pid ?? null;
+    const hit =
+      bridge
+        .pi()
+        .filter((e) => e.t === "argv" && e.argv.includes(sid))
+        .at(-1)?.pid ?? null;
     if (hit !== null) return hit;
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -249,7 +259,11 @@ async function newSession(page, name) {
 
 async function runOneTurn(page, sid, text) {
   page.send({ type: "prompt", sessionId: sid, text });
-  await page.waitFor((m) => m.type === "pi.status" && m.sessionId === sid && m.running === false, 20000, `settle ${text}`);
+  await page.waitFor(
+    (m) => m.type === "pi.status" && m.sessionId === sid && m.running === false,
+    20000,
+    `settle ${text}`,
+  );
 }
 
 /** The notice the memory cap produces, kept so phase D can prove the idle rule says the same thing. */
@@ -272,7 +286,10 @@ async function orderedReaping() {
     const newer = await newSession(page, "第二老");
     await runOneTurn(page, newer, "hello");
     const newerPid = await lastPid(bridge, newer);
-    check(olderPid !== null && newerPid !== null && olderPid !== newerPid, `两个 pi 是两个进程（${olderPid} / ${newerPid}）`);
+    check(
+      olderPid !== null && newerPid !== null && olderPid !== newerPid,
+      `两个 pi 是两个进程（${olderPid} / ${newerPid}）`,
+    );
 
     // 400 MB each = 800 MB over a 500 MB cap: one reap is enough, and there is a decoy 3 GB row
     // that must not be counted (counting it would reap both).
@@ -280,7 +297,11 @@ async function orderedReaping() {
     bridge.setTable(rows);
 
     page.send({ type: "runtime.stats" });
-    const before = await page.waitFor((m) => m.type === "runtime.stats" && m.running === 2, 10000, "runtime.stats 超水位");
+    const before = await page.waitFor(
+      (m) => m.type === "runtime.stats" && m.running === 2,
+      10000,
+      "runtime.stats 超水位",
+    );
     check(before.totalBytes === 819_200 * 1024, `总额只算我们自己那两个 pid（${before.totalBytes} 字节）`);
     check(before.sessions[0].id === older, "闲得最久的排在第一位");
 
@@ -296,10 +317,17 @@ async function orderedReaping() {
     await sleep(TICK_MS * 3);
     check(!sleptNotice(page, newer), "第二个没有被收（800 → 400 MB 已经在水位以下）");
     check(!exited(bridge.pi(), newerPid), "第二个的 pi 还在");
-    check(sleptNotice(page, older) && page.notices(older).filter((n) => /休眠/.test(n.text)).length === 1, "同一个会话只收到一条休眠说明");
+    check(
+      sleptNotice(page, older) && page.notices(older).filter((n) => /休眠/.test(n.text)).length === 1,
+      "同一个会话只收到一条休眠说明",
+    );
 
     page.send({ type: "runtime.stats" });
-    const after = await page.waitFor((m) => m.type === "runtime.stats" && m.running === 1, 10000, "runtime.stats 降下来");
+    const after = await page.waitFor(
+      (m) => m.type === "runtime.stats" && m.running === 1,
+      10000,
+      "runtime.stats 降下来",
+    );
     check(after.totalBytes === 409_600 * 1024, `总额降到水位以下（${after.totalBytes} ≤ ${500 * MB}）`);
 
     // One tick, one reading: a second sample per tick would mean the panel and the cap each sample.

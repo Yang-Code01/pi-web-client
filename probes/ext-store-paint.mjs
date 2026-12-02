@@ -46,10 +46,40 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-store", name: "商店", cwd: CWD, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "store" };
+const ME = {
+  version: "probe",
+  pi: "1.4.0",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
+const SES = {
+  id: "probe-store",
+  name: "商店",
+  cwd: CWD,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "store",
+};
 const ITEMS = [
   { kind: "user", id: "u1", ts: Date.now() - 60_000, text: "商店" },
   { kind: "assistant", id: "a1", ts: Date.now() - 50_000, model: "pi", text: "商店探针。" },
@@ -84,13 +114,35 @@ const mcpItem = (i, name, title, identifier) => ({
   version: "1.0.0",
   repo: `https://github.com/probe/${i}`,
   stars: 4000 - i * 137,
-  options: [{ kind: "npm", label: "npx（npm 包）", identifier, version: "1.0.0", transport: "stdio", env: [], headers: [], args: [] }],
+  options: [
+    {
+      kind: "npm",
+      label: "npx（npm 包）",
+      identifier,
+      version: "1.0.0",
+      transport: "stdio",
+      env: [],
+      headers: [],
+      args: [],
+    },
+  ],
 });
 const MCP_ITEMS = [
   mcpItem(1, "io.github.exa/exa-mcp-server", "exa", "exa-mcp-server"), // 装过的那个
-  ...Array.from({ length: 9 }, (_, i) => mcpItem(i + 2, `io.github.probe/mcp-${i + 2}`, `mcp-${i + 2}`, `mcp-${i + 2}`)),
+  ...Array.from({ length: 9 }, (_, i) =>
+    mcpItem(i + 2, `io.github.probe/mcp-${i + 2}`, `mcp-${i + 2}`, `mcp-${i + 2}`),
+  ),
 ];
-const localStage = { packages: [], extensions: [], mcp: [], mcpError: null, updates: 0, checkedAt: Date.now(), mcpReady: false, versionsChecked: false };
+const localStage = {
+  packages: [],
+  extensions: [],
+  mcp: [],
+  mcpError: null,
+  updates: 0,
+  checkedAt: Date.now(),
+  mcpReady: false,
+  versionsChecked: false,
+};
 const mcpStage = { ...localStage, mcp: [MCP_INSTALLED], mcpReady: true };
 const versionStage = { ...mcpStage, versionsChecked: true };
 
@@ -105,7 +157,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -147,12 +202,31 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "settings.get") {
-      send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, values: {}, raw: "{}" });
+      send({
+        type: "settings",
+        scope: msg.scope ?? "global",
+        cwd: msg.cwd,
+        path: "probe",
+        exists: false,
+        values: {},
+        raw: "{}",
+      });
       return;
     }
     if (msg.type === "pi.update.check") {
       // 真桥会答；延迟 400ms 是故意的：先让首帧渲染出来
-      setTimeout(() => send({ type: "pi.update.status", current: ME.pi, latest: ME.pi, source: "npm", checkedAt: Date.now(), update: false }), 400);
+      setTimeout(
+        () =>
+          send({
+            type: "pi.update.status",
+            current: ME.pi,
+            latest: ME.pi,
+            source: "npm",
+            checkedAt: Date.now(),
+            update: false,
+          }),
+        400,
+      );
       return;
     }
     if (msg.type === "lockext.get") {
@@ -190,8 +264,20 @@ wss.on("connection", (ws) => {
       // 第一次问商店之后补推两段库存：真桥在检查版本时也会接着推。
       // 页面若在渲染里发请求，这两次重画就会再各发一个 mcp.store。
       if (world.mcpStore.length === 1) {
-        setTimeout(() => sockets.forEach((s) => s.readyState === 1 && s.send(JSON.stringify({ type: "ext.inventory", cwd: CWD, ...mcpStage }))), 150);
-        setTimeout(() => sockets.forEach((s) => s.readyState === 1 && s.send(JSON.stringify({ type: "ext.inventory", cwd: CWD, ...versionStage }))), 300);
+        setTimeout(
+          () =>
+            sockets.forEach(
+              (s) => s.readyState === 1 && s.send(JSON.stringify({ type: "ext.inventory", cwd: CWD, ...mcpStage })),
+            ),
+          150,
+        );
+        setTimeout(
+          () =>
+            sockets.forEach(
+              (s) => s.readyState === 1 && s.send(JSON.stringify({ type: "ext.inventory", cwd: CWD, ...versionStage })),
+            ),
+          300,
+        );
       }
       return;
     }
@@ -201,7 +287,14 @@ wss.on("connection", (ws) => {
       return;
     }
   });
-  send({ type: "hello", me: ME, sessions: [SES], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL });
+  send({
+    type: "hello",
+    me: ME,
+    sessions: [SES],
+    manage: { pin: [], order: [], archived: [] },
+    trash: [],
+    tunnel: TUNNEL,
+  });
 });
 
 const { chromium } = await loadPlaywright();
@@ -252,7 +345,10 @@ try {
     seen1.add(await searchBox(host).inputValue());
     await sleep(20);
   }
-  check(typed1 === "abcdef" && !seen1.has("abc"), `T1 弹窗：请求在途时打的字不能被回包回滚（打的是「${typed1}」，期间输入框出现 ${JSON.stringify([...seen1])}）`);
+  check(
+    typed1 === "abcdef" && !seen1.has("abc"),
+    `T1 弹窗：请求在途时打的字不能被回包回滚（打的是「${typed1}」，期间输入框出现 ${JSON.stringify([...seen1])}）`,
+  );
 
   // T7 一次防抖只该发一个请求
   world.extStore.length = 0;
@@ -280,7 +376,9 @@ try {
   const sheetBody = page.locator(".ext-sheet .settings-body");
   await sheetBody.evaluate((b) => (b.scrollTop = Math.min(40, b.scrollHeight - b.clientHeight)));
   const before8 = await sheetBody.evaluate((b) => b.scrollTop);
-  sockets.forEach((s) => s.readyState === 1 && s.send(JSON.stringify({ type: "ext.inventory", cwd: CWD, ...versionStage })));
+  sockets.forEach(
+    (s) => s.readyState === 1 && s.send(JSON.stringify({ type: "ext.inventory", cwd: CWD, ...versionStage })),
+  );
   await sleep(300);
   const after8 = await sheetBody.evaluate((b) => b.scrollTop);
   check(after8 === before8, `T8 弹窗：重画后滚动位置不跳（推前 ${before8}，推后 ${after8}）`);
@@ -291,12 +389,19 @@ try {
   // ---------------------------------------------------------------- T5 / T2 设置页
   await page.locator(".composer-input textarea").fill("/settings");
   await page.locator(".composer-input textarea").press("Enter");
-  await until(async () => (await page.locator('.st-nav__item[data-tab="ext"]').count()) === 1, 8000, "settings nav ext");
+  await until(
+    async () => (await page.locator('.st-nav__item[data-tab="ext"]').count()) === 1,
+    8000,
+    "settings nav ext",
+  );
   await page.locator('.st-nav__item[data-tab="ext"]').click();
   await sleep(80); // 重入发生在 click 的同步栈里，这里只看首帧
   const nHost = await page.locator(".st-pane .ext-host").count();
   const nBox = await page.locator('.st-pane .ext-host input[placeholder^="搜索"]').count();
-  check(nHost === 1, `T5 设置页只该有一份「扩展与 MCP」，首帧拿到 ${nHost} 份、${nBox} 个搜索框（paintExtSettings → paintPiUpdate 末尾 checkPiUpdate → paintExtIfOpen 同步重入 paintSettings）`);
+  check(
+    nHost === 1,
+    `T5 设置页只该有一份「扩展与 MCP」，首帧拿到 ${nHost} 份、${nBox} 个搜索框（paintExtSettings → paintPiUpdate 末尾 checkPiUpdate → paintExtIfOpen 同步重入 paintSettings）`,
+  );
   await until(async () => (await page.locator(".st-pane .ext-host").count()) === 1, 5000, "settings ext page");
   const sHost = page.locator(".st-pane .ext-host").last();
   await page.locator(".st-pane .ext-host .chip", { hasText: "MCP 商店" }).last().click();
@@ -316,7 +421,9 @@ try {
   const scroll2 = await pane.evaluate((b) => b.scrollTop);
   const focus2 = await page.evaluate(() => {
     const a = document.activeElement;
-    return a instanceof HTMLInputElement ? { ph: a.placeholder.slice(0, 6), caret: a.selectionStart } : { ph: String(a?.tagName), caret: null };
+    return a instanceof HTMLInputElement
+      ? { ph: a.placeholder.slice(0, 6), caret: a.selectionStart }
+      : { ph: String(a?.tagName), caret: null };
   });
   check(typed2 === "abcdef", `设置页打字时是「abcdef」（拿到 ${typed2}）`);
   check(after2 === "abcdef", `T2 设置页：回复到达后仍是我打的「abcdef」（拿到「${after2}」）`);

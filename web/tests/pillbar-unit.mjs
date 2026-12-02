@@ -43,7 +43,10 @@ test("title 串起名字、cwd、徽标说明，空的那些不留下多余分�
 
 // #120 行 2 画的是「本区里点过 ★ 的会话」，不是本区全部会话。
 const rowIds = (ids, stars) =>
-  starredSessions(ids.map((id) => ({ ...session, id })), stars).map((s) => s.id);
+  starredSessions(
+    ids.map((id) => ({ ...session, id })),
+    stars,
+  ).map((s) => s.id);
 
 test("行 2 的胶囊按 ★ 的顺序排，与会话列表自己的顺序无关", () => {
   assert.deepEqual(rowIds(["a", "b", "c"], ["c", "a"]), ["c", "a"]);
@@ -63,7 +66,10 @@ test("在别组置顶的会话不串进来：本区列表里没有的 ★ id 一
 
 // D210：本区没定义（没有当前会话 / 反查不到组）时一颗都不画，**不**退到全量置顶。
 const zoneIds = (ids, stars) =>
-  starredSessions(ids?.map((id) => ({ ...session, id })), stars).map((s) => s.id);
+  starredSessions(
+    ids?.map((id) => ({ ...session, id })),
+    stars,
+  ).map((s) => s.id);
 
 test("没有当前会话 → 行 2 清空（不拿全量置顶顶上去）", () => {
   assert.deepEqual(zoneIds(null, ["a", "b", "c"]), []);

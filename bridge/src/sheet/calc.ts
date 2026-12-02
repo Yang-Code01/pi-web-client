@@ -10,7 +10,27 @@
  * 宁可显示错误，也不显示一个看起来像对的错数。
  */
 
-import { criteria, cmp, err, firstErr, flatten, isErr, isMx, numbers, scalar, serialToday, serialToDate, toBool, toNum, toStr, CACHED_RANGE, type CalcCtx, type EvalVal, type Matrix, type Val } from "./value.ts";
+import {
+  criteria,
+  cmp,
+  err,
+  firstErr,
+  flatten,
+  isErr,
+  isMx,
+  numbers,
+  scalar,
+  serialToday,
+  serialToDate,
+  toBool,
+  toNum,
+  toStr,
+  CACHED_RANGE,
+  type CalcCtx,
+  type EvalVal,
+  type Matrix,
+  type Val,
+} from "./value.ts";
 import { EXTRA_FNS } from "./functions.ts";
 import { roundDecimal } from "./decimal.ts";
 
@@ -315,47 +335,47 @@ class Parser {
 /* ---------------------------------------------------------------- 求值 */
 
 function binNode(n: Node & { k: "bin" }, ctx: CalcCtx, sheet: string | null): EvalVal {
-      const a = evalNode(n.a, ctx, sheet);
-      const b = evalNode(n.b, ctx, sheet);
-      if (n.op === "&") {
-        const x = toStr(a);
-        const y = toStr(b);
-        if (typeof x !== "string") return x;
-        if (typeof y !== "string") return y;
-        return x + y;
-      }
-      if (["=", "<>", "<", ">", "<=", ">="].includes(n.op)) {
-        const x = scalar(a);
-        const y = scalar(b);
-        if (isErr(x)) return x;
-        if (isErr(y)) return y;
-        const c = cmp(x, y);
-        if (n.op === "=") return c === 0;
-        if (n.op === "<>") return c !== 0;
-        if (n.op === "<") return c < 0;
-        if (n.op === ">") return c > 0;
-        if (n.op === "<=") return c <= 0;
-        return c >= 0;
-      }
-      const x = toNum(a);
-      const y = toNum(b);
-      if (typeof x !== "number") return x;
-      if (typeof y !== "number") return y;
-      switch (n.op) {
-        case "+":
-          return x + y;
-        case "-":
-          return x - y;
-        case "*":
-          return x * y;
-        case "/":
-          return y === 0 ? err("#DIV/0!") : x / y;
-        case "^":
-          return Math.pow(x, y);
-        default:
-          return err("#VALUE!");
-      }
-    }
+  const a = evalNode(n.a, ctx, sheet);
+  const b = evalNode(n.b, ctx, sheet);
+  if (n.op === "&") {
+    const x = toStr(a);
+    const y = toStr(b);
+    if (typeof x !== "string") return x;
+    if (typeof y !== "string") return y;
+    return x + y;
+  }
+  if (["=", "<>", "<", ">", "<=", ">="].includes(n.op)) {
+    const x = scalar(a);
+    const y = scalar(b);
+    if (isErr(x)) return x;
+    if (isErr(y)) return y;
+    const c = cmp(x, y);
+    if (n.op === "=") return c === 0;
+    if (n.op === "<>") return c !== 0;
+    if (n.op === "<") return c < 0;
+    if (n.op === ">") return c > 0;
+    if (n.op === "<=") return c <= 0;
+    return c >= 0;
+  }
+  const x = toNum(a);
+  const y = toNum(b);
+  if (typeof x !== "number") return x;
+  if (typeof y !== "number") return y;
+  switch (n.op) {
+    case "+":
+      return x + y;
+    case "-":
+      return x - y;
+    case "*":
+      return x * y;
+    case "/":
+      return y === 0 ? err("#DIV/0!") : x / y;
+    case "^":
+      return Math.pow(x, y);
+    default:
+      return err("#VALUE!");
+  }
+}
 
 function evalNode(n: Node, ctx: CalcCtx, sheet: string | null): EvalVal {
   switch (n.k) {
@@ -447,9 +467,6 @@ function exactRow(m: Matrix, key: Val): number {
 }
 
 /* ---------------------------------------------------------------- 函数 */
-
-
-
 
 import type { Fn, FnNode } from "./functions.ts";
 
@@ -784,7 +801,37 @@ function callFn(n: Node & { k: "fn" }, ctx: CalcCtx, sheet: string | null): Eval
 }
 
 /** IF / IFERROR 这类要看得到错误值自己决定，不能在这里统一短路（每次调用重建一个 Set 太贵）。 */
-const SELF_HANDLED = new Set(["IF", "IFERROR", "IFNA", "ISERROR", "ISERR", "ISNA", "TYPE", "ERROR.TYPE", "AGGREGATE", "IFS", "SWITCH", "N", "T", "TEXT", "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "ISLOGICAL", "ISNUMBER", "ISTEXT", "ISNONTEXT", "ISBLANK", "ISEVEN", "ISODD"]);
+const SELF_HANDLED = new Set([
+  "IF",
+  "IFERROR",
+  "IFNA",
+  "ISERROR",
+  "ISERR",
+  "ISNA",
+  "TYPE",
+  "ERROR.TYPE",
+  "AGGREGATE",
+  "IFS",
+  "SWITCH",
+  "N",
+  "T",
+  "TEXT",
+  "COUNTIF",
+  "COUNTIFS",
+  "SUMIF",
+  "SUMIFS",
+  "AVERAGEIF",
+  "AVERAGEIFS",
+  "MAXIFS",
+  "MINIFS",
+  "ISLOGICAL",
+  "ISNUMBER",
+  "ISTEXT",
+  "ISNONTEXT",
+  "ISBLANK",
+  "ISEVEN",
+  "ISODD",
+]);
 
 /* ---------------------------------------------------------------- 入口 */
 

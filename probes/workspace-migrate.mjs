@@ -76,9 +76,26 @@ const MANAGE = { pin: ["s-tools"], order: ["s-main"], archived: [ARCH.id] };
 /** 页面发来的 manage 指令（#178 旧桥兼容：拖标签不该发 ws.tabs）。 */
 const MSGS = [];
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "stub", pi: "stub", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "stub" };
+const ME = {
+  version: "stub",
+  pi: "stub",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "stub",
+};
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -113,10 +130,30 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "manage") MSGS.push(msg);
       const s = SESSIONS.find((x) => x.id === msg.sessionId);
       if (msg.type === "subscribe" && s) {
-        ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: [], approvals: [], asks: [], budget: null }));
+        ws.send(
+          JSON.stringify({
+            type: "session",
+            sessionId: s.id,
+            state: s,
+            items: [],
+            approvals: [],
+            asks: [],
+            budget: null,
+          }),
+        );
       }
     });
-    ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage: MANAGE, workspace: WORKSPACE, trash: [], tunnel: TUNNEL }));
+    ws.send(
+      JSON.stringify({
+        type: "hello",
+        me: ME,
+        sessions: SESSIONS,
+        manage: MANAGE,
+        workspace: WORKSPACE,
+        trash: [],
+        tunnel: TUNNEL,
+      }),
+    );
   });
 });
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
@@ -163,7 +200,13 @@ const snapshot = (page) =>
         n: sec.querySelectorAll(".session-card").length,
       })),
       // 归档段默认是收起的，卡片不一定在 DOM 里，数它组头的「(N)」更稳。
-      archived: Number((document.querySelector('.session-sec[data-sec="archived"] .sess-head .n')?.textContent ?? "").replace(/\D/g, "")) || 0,
+      archived:
+        Number(
+          (document.querySelector('.session-sec[data-sec="archived"] .sess-head .n')?.textContent ?? "").replace(
+            /\D/g,
+            "",
+          ),
+        ) || 0,
       prefs,
       storageKeys: Object.keys(localStorage),
     };
@@ -194,12 +237,21 @@ const mismatch = s.groups.filter((g) => {
   const row = s.intro?.rows.find((r) => r.ws === g.ws);
   return !row || row.name !== g.name || row.n !== g.n;
 });
-ok(s.groups.length === 3 && mismatch.length === 0, `每行的名字与会话数跟左栏一致（${s.groups.map((g) => `${g.name}:${g.n}`).join(" / ")}）`);
+ok(
+  s.groups.length === 3 && mismatch.length === 0,
+  `每行的名字与会话数跟左栏一致（${s.groups.map((g) => `${g.name}:${g.n}`).join(" / ")}）`,
+);
 const sumN = (s.intro?.sum ?? "").match(/会建 (\d+) 个工作区、(\d+) 个会话/);
 ok(Boolean(sumN) && Number(sumN[1]) === s.groups.length, `汇总句里的组数取自同一棵树（${s.intro?.sum}）`);
 const nonArchived = s.groups.reduce((k, g) => k + g.n, 0);
-ok(Number(sumN?.[2]) === nonArchived && nonArchived === 6, `汇总句里的会话数 = 左栏卡片总数 ${nonArchived}（归档的那条不算）`);
-ok(s.archived === 1 && !s.intro?.rows.some((r) => r.name === "归档里的旧会话"), `归档区自己有一条（${s.archived}），但不进预览的任何一行`);
+ok(
+  Number(sumN?.[2]) === nonArchived && nonArchived === 6,
+  `汇总句里的会话数 = 左栏卡片总数 ${nonArchived}（归档的那条不算）`,
+);
+ok(
+  s.archived === 1 && !s.intro?.rows.some((r) => r.name === "归档里的旧会话"),
+  `归档区自己有一条（${s.archived}），但不进预览的任何一行`,
+);
 const movedRows = s.intro?.rows.reduce((k, r) => k + r.moved, 0) ?? -1;
 ok(movedRows === MOVED, `「拖过的」只数桥记下的 override：${movedRows} / 期望 ${MOVED}`);
 ok(s.prefs.wsIntroSeen === undefined, "确认之前不写标记（prefs.wsIntroSeen 还没出现）");
@@ -212,7 +264,10 @@ await sleep(500);
 s = await snapshot(first.page);
 ok(s.intro === null, "点「就这样开始」后预览收掉");
 ok(s.prefs.wsIntroSeen === true, "标记写进同一份 prefs：pi.prefs.wsIntroSeen = true");
-ok(s.storageKeys.filter((k) => k !== "pi.prefs" && /intro|ws|work/i.test(k)).length === 0, `没有为预览另开 storage key（${s.storageKeys.join(", ")}）`);
+ok(
+  s.storageKeys.filter((k) => k !== "pi.prefs" && /intro|ws|work/i.test(k)).length === 0,
+  `没有为预览另开 storage key（${s.storageKeys.join(", ")}）`,
+);
 
 await first.page.reload({ waitUntil: "networkidle" });
 await passGate(first.page);

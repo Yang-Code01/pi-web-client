@@ -35,7 +35,8 @@ const warned = new Set<string>();
 
 /** 首次打开时用：跟浏览器，认不出的语言给英文。zh-Hant / zh-TW 也落简体（见 docs/I18N.md 限制）。 */
 export function detectLang(): Lang {
-  const list = typeof navigator === "undefined" ? [] : [...(navigator.languages ?? []), navigator.language].filter(Boolean);
+  const list =
+    typeof navigator === "undefined" ? [] : [...(navigator.languages ?? []), navigator.language].filter(Boolean);
   for (const raw of list) {
     const tag = String(raw).toLowerCase();
     if (tag.startsWith("zh")) return "zh-Hans";
@@ -154,7 +155,18 @@ export function fmtRelative(ts: number, now: number = Date.now()): string {
 export function errText(err: unknown): string {
   // 两种命名都在用：HTTP 响应走 `{code, params}`（bridge 的 fail()），WS 事件 / 隧道状态走
   // `{errCode, errParams}`（`code` 在那几个 payload 里已经是退出码，占不得）。
-  const e = err as { code?: string; params?: Params; errCode?: string; errParams?: Params; message?: string; error?: string; text?: string } | null | undefined;
+  const e = err as
+    | {
+        code?: string;
+        params?: Params;
+        errCode?: string;
+        errParams?: Params;
+        message?: string;
+        error?: string;
+        text?: string;
+      }
+    | null
+    | undefined;
   const code = e?.code ?? e?.errCode;
   if (code) {
     const key = `bridge.err.${code}`;

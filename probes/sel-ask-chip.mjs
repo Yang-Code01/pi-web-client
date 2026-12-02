@@ -59,15 +59,44 @@ const ITEMS = [
   },
 ];
 const mk = (id, name, extra) => ({
-  id, name, cwd: path.join(REPO, ".scratch/probe-work"), file: null, owned: true, origin: "web",
-  running: false, done: false, updatedAt: now, approvals: 0, asks: 0, locked: false, preview: "", ...extra,
+  id,
+  name,
+  cwd: path.join(REPO, ".scratch/probe-work"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: now,
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  ...extra,
 });
 const SESSIONS = [mk("s-1", "选区可见性"), mk("s-2", "别的会话", { updatedAt: now - 90000, done: true })];
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: now };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: ["s-1", "s-2"], order: [], archived: [] };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -76,7 +105,10 @@ const server = http.createServer((req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -106,11 +138,30 @@ wss.on("connection", (ws) => {
     }
     // 随手问打开时桥会回一帧状态；这里只给个空会话，输入框那侧不等它。
     if (msg.type === "scratch.open") {
-      ws.send(JSON.stringify({ type: "scratch", sessionId: "scratch-probe", state: { id: "scratch-probe", running: false, scratch: true }, items: [], models: [], ctx: null }));
+      ws.send(
+        JSON.stringify({
+          type: "scratch",
+          sessionId: "scratch-probe",
+          state: { id: "scratch-probe", running: false, scratch: true },
+          items: [],
+          models: [],
+          ctx: null,
+        }),
+      );
     }
     if (msg.type === "subscribe") {
       const s = SESSIONS.find((x) => x.id === msg.sessionId) ?? SESSIONS[0];
-      ws.send(JSON.stringify({ type: "session", sessionId: s.id, state: s, items: s.id === "s-1" ? ITEMS : [], approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: s.id,
+          state: s,
+          items: s.id === "s-1" ? ITEMS : [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: SESSIONS, manage, trash: [], tunnel: TUNNEL }));
@@ -259,7 +310,13 @@ async function sampleChip(page, g) {
         edge: read({ x: ox, y: oy + h / 2 - 3, w: 1, h: 6 }),
       };
     },
-    { b64: png.toString("base64"), ox: Math.floor(g.chip.left) - clip.x, oy: Math.floor(g.chip.top) - clip.y, w: g.chip.w, h: g.chip.h },
+    {
+      b64: png.toString("base64"),
+      ox: Math.floor(g.chip.left) - clip.x,
+      oy: Math.floor(g.chip.top) - clip.y,
+      w: g.chip.w,
+      h: g.chip.h,
+    },
   );
 }
 
@@ -286,7 +343,11 @@ try {
   check("拖选拿到了文字", text.trim().length > 10, `${text.length} 字`);
   let geo = await chipGeo(page);
   check("拖选后胶囊可见", chipVisible(geo), JSON.stringify(geo?.chip));
-  check("100% 字号下胶囊是 CSS 原尺寸（没被多除一次）", geo?.zoom === "1" && Math.abs(geo.chip.h - 26) < 1.5, `zoom=${geo?.zoom} h=${geo?.chip?.h}`);
+  check(
+    "100% 字号下胶囊是 CSS 原尺寸（没被多除一次）",
+    geo?.zoom === "1" && Math.abs(geo.chip.h - 26) < 1.5,
+    `zoom=${geo?.zoom} h=${geo?.chip?.h}`,
+  );
   check("胶囊文字是「问一下」", geo?.label === "问一下", geo?.label ?? "没找到");
   check("胶囊在选区末行下方、不出窗口", chipPlaced(geo), JSON.stringify({ chip: geo?.chip, last: geo?.last }));
   check("胶囊挂在 #app 里（跟着字号缩放）", geo?.inApp === true);
@@ -302,8 +363,15 @@ try {
   await sleep(150);
   const quoted = await page.inputValue(".sc-input");
   check("点胶囊后随手问打开了", await page.isVisible(".scratch-sheet"));
-  check("引用逐行带「> 」", quoted.startsWith("> ") && quoted.split("\n").filter((l) => l.startsWith("> ")).length === lines.length, JSON.stringify(quoted.slice(0, 60)));
-  check("引用里有选中的首行与末行", lines.length > 0 && quoted.includes(lines[0]) && quoted.includes(lines[lines.length - 1]));
+  check(
+    "引用逐行带「> 」",
+    quoted.startsWith("> ") && quoted.split("\n").filter((l) => l.startsWith("> ")).length === lines.length,
+    JSON.stringify(quoted.slice(0, 60)),
+  );
+  check(
+    "引用里有选中的首行与末行",
+    lines.length > 0 && quoted.includes(lines[0]) && quoted.includes(lines[lines.length - 1]),
+  );
   check("引用块后留了空行给用户接着写", /\n\n$/.test(quoted), JSON.stringify(quoted.slice(-8)));
   geo = await chipGeo(page);
   check("点完胶囊自己收起来了", hidden(geo));
@@ -382,8 +450,16 @@ try {
   await dragOver(zoomPage, ".chat-scroll .msg.assistant .body");
   const zgeo = await chipGeo(zoomPage);
   check("字号 150% 下胶囊可见", chipVisible(zgeo), `zoom=${zoomApplied}`);
-  check("字号 150% 下胶囊是 26px 的 1.5 倍（zoom 真生效了）", Math.abs((zgeo?.chip?.h ?? 0) - 26 * 1.5) < 2, `zoom=${zgeo?.zoom} h=${zgeo?.chip?.h}`);
-  check("字号 150% 下仍贴着选区末行、不出窗口", chipPlaced(zgeo), JSON.stringify({ chip: zgeo?.chip, last: zgeo?.last, zoom: zgeo?.zoom }));
+  check(
+    "字号 150% 下胶囊是 26px 的 1.5 倍（zoom 真生效了）",
+    Math.abs((zgeo?.chip?.h ?? 0) - 26 * 1.5) < 2,
+    `zoom=${zgeo?.zoom} h=${zgeo?.chip?.h}`,
+  );
+  check(
+    "字号 150% 下仍贴着选区末行、不出窗口",
+    chipPlaced(zgeo),
+    JSON.stringify({ chip: zgeo?.chip, last: zgeo?.last, zoom: zgeo?.zoom }),
+  );
   await zoomPage.screenshot({ path: path.join(OUT, "zoom-150.png") });
   await zoomCtx.close();
 
@@ -438,7 +514,11 @@ try {
       panelVar >= 4.5 && bubbleVar >= 4.5,
       `面板 ${panelVar.toFixed(2)}:1 ${hex(onPanel.ink.ink)}/${hex(onPanel.fill.bg)} · 气泡 ${bubbleVar.toFixed(2)}:1 ${hex(onBubble.ink.ink)}/${hex(onBubble.fill.bg)}`,
     );
-    check(`${theme} · 胶囊是玻璃（backdrop-filter 带 blur）`, /blur/.test(style.blur), style.blur || "没有 backdrop-filter");
+    check(
+      `${theme} · 胶囊是玻璃（backdrop-filter 带 blur）`,
+      /blur/.test(style.blur),
+      style.blur || "没有 backdrop-filter",
+    );
     check(
       `${theme} · 玻璃是透的：叠在蓝气泡上和叠在面板上不是一个色`,
       chanDiff(onBubble.fill.bg, onPanel.fill.bg) >= 8,

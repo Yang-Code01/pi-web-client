@@ -84,7 +84,9 @@ await a.post("/api/peer/thread", { peer: bId, draft: "" });
 const TOKEN = `落位${Date.now().toString(36)}`;
 check("B 先发一条（A 那条在他左侧）", (await b.post("/api/peer/send", { peer: aId, text: `探针 ${TOKEN} 对方` })).ok);
 for (let i = 0; i < 20; i++) {
-  const got = ((await a.get(`/api/peer/messages?peer=${bId}&limit=20`)).entries ?? []).filter((m) => (m.text ?? "").includes(TOKEN));
+  const got = ((await a.get(`/api/peer/messages?peer=${bId}&limit=20`)).entries ?? []).filter((m) =>
+    (m.text ?? "").includes(TOKEN),
+  );
   if (got.length) break;
   await sleep(300);
 }
@@ -103,7 +105,11 @@ await page.waitForSelector(`#list [data-id="${bId}"], #list .row`, { timeout: 20
 const row = (await page.$(`#list [data-id="${bId}"]`)) ?? (await page.$("#list .row"));
 await row.click();
 await page.waitForSelector(".stream .msg", { timeout: 15000 });
-await page.waitForFunction((t) => [...document.querySelectorAll(".stream .msg")].filter((m) => m.textContent.includes(t)).length >= 2, TOKEN, { timeout: 15000 });
+await page.waitForFunction(
+  (t) => [...document.querySelectorAll(".stream .msg")].filter((m) => m.textContent.includes(t)).length >= 2,
+  TOKEN,
+  { timeout: 15000 },
+);
 
 /** 菜单整块在视口里（左右各留 8px 边距可以，但一像素都不许出去）。 */
 async function menuBox() {
@@ -111,7 +117,17 @@ async function menuBox() {
     const m = document.querySelector("#layer .menu");
     if (!m) return null;
     const r = m.getBoundingClientRect();
-    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, hasStrip: Boolean(m.querySelector(".rstrip")) };
+    return {
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+      w: r.width,
+      h: r.height,
+      vw: innerWidth,
+      vh: innerHeight,
+      hasStrip: Boolean(m.querySelector(".rstrip")),
+    };
   });
 }
 async function expectInside(name) {
@@ -125,7 +141,11 @@ async function expectInside(name) {
   if (box.top < 7.5) over.push(`上 ${box.top.toFixed(1)}`);
   if (box.right > box.vw - 7.5) over.push(`右 ${(box.right - box.vw).toFixed(1)}px 出界`);
   if (box.bottom > box.vh - 7.5) over.push(`下 ${(box.bottom - box.vh).toFixed(1)}px 出界`);
-  check(name, over.length === 0, `菜单 ${box.w}x${box.h} @ ${box.left.toFixed(0)},${box.top.toFixed(0)} 视口 ${box.vw}x${box.vh}${over.length ? "  ← " + over.join(" + ") : ""}`);
+  check(
+    name,
+    over.length === 0,
+    `菜单 ${box.w}x${box.h} @ ${box.left.toFixed(0)},${box.top.toFixed(0)} 视口 ${box.vw}x${box.vh}${over.length ? "  ← " + over.join(" + ") : ""}`,
+  );
   return box;
 }
 
@@ -155,7 +175,9 @@ await page.evaluate(() => {
 await sleep(200);
 // 滚到最底，最后一条就贴着窗口底：右键它 = 竖向最坏的那个位置。
 const lastBox = await page.locator(".stream .msg").last().boundingBox();
-await page.mouse.click(Math.min(lastBox.x + lastBox.width - 6, 718), Math.min(lastBox.y + lastBox.height - 6, 418), { button: "right" });
+await page.mouse.click(Math.min(lastBox.x + lastBox.width - 6, 718), Math.min(lastBox.y + lastBox.height - 6, 418), {
+  button: "right",
+});
 const box3 = await expectInside("矮窗口贴底右键：菜单整块在窗口里（该翻上去就翻上去）");
 await page.screenshot({ path: path.join(OUT, "short-window-menu.png") });
 await page.keyboard.press("Escape");

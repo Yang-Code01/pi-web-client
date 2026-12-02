@@ -162,16 +162,23 @@ function asInt(v: unknown, fallback: number): number {
 
 /** 白名单比的是裸地址：`Name <a@b.com>` 与 `a@b.com` 是同一个人。 */
 function recipientSet(mail: { to?: unknown; cc?: unknown; bcc?: unknown }): string[] {
-  return [...splitRecipients(mail.to), ...splitRecipients(mail.cc), ...splitRecipients(mail.bcc)].map((one) => bareAddress(one));
+  return [...splitRecipients(mail.to), ...splitRecipients(mail.cc), ...splitRecipients(mail.bcc)].map((one) =>
+    bareAddress(one),
+  );
 }
 
 /** 附件参数 → `{filename, path}`，存在性在这里就查。草稿与回复共用。导出去是为了单测。 */
 export function normalizeAttachments(raw: unknown): { filename: string; path: string }[] {
   const attachments = (Array.isArray(raw) ? raw : [])
-    .map((a: any) => (typeof a === "string" ? { filename: path.basename(a), path: a } : { filename: String(a?.filename ?? ""), path: String(a?.path ?? "") }))
+    .map((a: any) =>
+      typeof a === "string"
+        ? { filename: path.basename(a), path: a }
+        : { filename: String(a?.filename ?? ""), path: String(a?.path ?? "") },
+    )
     .filter((a: any) => a.path);
   for (const a of attachments) {
-    if (!fs.existsSync(a.path)) throw new MailError("not-found", `附件不存在：${a.path}`, "附件要给本机绝对路径，并且文件得真的在那儿。");
+    if (!fs.existsSync(a.path))
+      throw new MailError("not-found", `附件不存在：${a.path}`, "附件要给本机绝对路径，并且文件得真的在那儿。");
     if (!a.filename) a.filename = path.basename(a.path);
   }
   return attachments;
@@ -187,7 +194,8 @@ export function normalizeMail(input: any): OutgoingMail {
   }
   const text = typeof input?.text === "string" ? input.text : "";
   const html = typeof input?.html === "string" ? input.html : "";
-  if (!text.trim() && !html.trim()) throw new MailError("bad-input", "正文是空的", "至少给 `text`（纯文本）或 `html` 写点内容。");
+  if (!text.trim() && !html.trim())
+    throw new MailError("bad-input", "正文是空的", "至少给 `text`（纯文本）或 `html` 写点内容。");
   return {
     to,
     cc: splitRecipients(input?.cc),
@@ -240,19 +248,28 @@ async function performSend(opts: {
 
     const bad = recipientsDenied(config, recipientSet(mail));
     if (bad.length) {
-      return { ok: false, code: "recipients", error: `收件人不在白名单里：${bad.join(", ")}（设置里「收件人白名单」只允许名单内的地址）` };
+      return {
+        ok: false,
+        code: "recipients",
+        error: `收件人不在白名单里：${bad.join(", ")}（设置里「收件人白名单」只允许名单内的地址）`,
+      };
     }
 
     if (!opts.asDraft && config.policy.dailySendLimit > 0) {
       const used = sentToday(account.id, Date.now(), "agent");
       if (used >= config.policy.dailySendLimit) {
-        return { ok: false, code: "rate-limited", error: `今天这个账号已经发了 ${used} 封，到上限了（设置里「每日发信上限」）。明天再发，或者把上限调高。` };
+        return {
+          ok: false,
+          code: "rate-limited",
+          error: `今天这个账号已经发了 ${used} 封，到上限了（设置里「每日发信上限」）。明天再发，或者把上限调高。`,
+        };
       }
     }
 
     // 人自己点的发送不再二次确认：他眼前就是收件人和正文。AI 发才要。
     if (!opts.asDraft && config.policy.confirmSend) {
-      if (!opts.sessionId || !opts.confirm) return { ok: false, code: "no-page", error: "这封邮件要人确认后才能发，但请求没有带上会话，没法在页面上问。" };
+      if (!opts.sessionId || !opts.confirm)
+        return { ok: false, code: "no-page", error: "这封邮件要人确认后才能发，但请求没有带上会话，没法在页面上问。" };
       const ack = await opts.confirm(opts.sessionId, {
         account: account.label,
         from: account.address,
@@ -264,7 +281,12 @@ async function performSend(opts: {
       });
       if (!ack.ok) {
         const code = ack.reason ?? "declined";
-        return { ok: false, code, error: ack.text ?? (code === "no-page" ? "没有页面在看这个会话，没法确认，这封信没有发。" : "用户没有确认发送。") };
+        return {
+          ok: false,
+          code,
+          error:
+            ack.text ?? (code === "no-page" ? "没有页面在看这个会话，没法确认，这封信没有发。" : "用户没有确认发送。"),
+        };
       }
     }
   }
@@ -274,7 +296,17 @@ async function performSend(opts: {
       const built = await sendOutgoing(account, mail, { dryRun: true });
       const raw = built.raw ?? Buffer.from("");
       const uid = await appendDraft(account, raw);
-      appendAudit({ t: Date.now(), account: account.id, from: account.address, to: mail.to, subject: mail.subject, by, tool: opts.tool, ok: true, messageId: "draft" });
+      appendAudit({
+        t: Date.now(),
+        account: account.id,
+        from: account.address,
+        to: mail.to,
+        subject: mail.subject,
+        by,
+        tool: opts.tool,
+        ok: true,
+        messageId: "draft",
+      });
       return { ok: true, draftUid: uid };
     }
     const sent = await sendOutgoing(account, mail);
@@ -291,8 +323,21 @@ async function performSend(opts: {
     });
     return { ok: true, messageId: sent.messageId };
   } catch (err) {
-    const e = err instanceof MailError ? err : new MailError("smtp-error", String((err as Error)?.message ?? err), "发送失败了。");
-    appendAudit({ t: Date.now(), account: account.id, from: account.address, to: mail.to, subject: mail.subject, by, tool: opts.tool, ok: false, error: e.code });
+    const e =
+      err instanceof MailError
+        ? err
+        : new MailError("smtp-error", String((err as Error)?.message ?? err), "发送失败了。");
+    appendAudit({
+      t: Date.now(),
+      account: account.id,
+      from: account.address,
+      to: mail.to,
+      subject: mail.subject,
+      by,
+      tool: opts.tool,
+      ok: false,
+      error: e.code,
+    });
     return { ok: false, code: e.code, error: e.hint || e.message };
   }
 }
@@ -304,7 +349,12 @@ async function performSend(opts: {
  * 两条口径：页面口是人**自己**动手（读、发、取附件都不看「AI 权限」），工具口才看 `policyDenial`；
  * 隧道访客一律 403，不管读写。
  */
-export async function handleMail(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: MailCtx): Promise<boolean> {
+export async function handleMail(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  ctx: MailCtx,
+): Promise<boolean> {
   if (!url.pathname.startsWith("/api/mail/")) return false;
   if (url.pathname.startsWith("/api/mail/tool/")) return false; // 工具口在闸外，另一条路
   if (ctx.publicReq) {
@@ -362,12 +412,16 @@ export async function handleMail(req: http.IncomingMessage, res: http.ServerResp
         account.lastError = null;
       }
       // 地址不分大小写（QQ / 163 / Gmail 都当同一个信箱）。
-      const dup = config.accounts.find((a) => a.address.toLowerCase() === account.address.toLowerCase() && a.id !== account.id);
+      const dup = config.accounts.find(
+        (a) => a.address.toLowerCase() === account.address.toLowerCase() && a.id !== account.id,
+      );
       if (dup) {
         fail(res, 400, "duplicate", `${account.address} 已经配过了（${dup.label}）`);
         return true;
       }
-      config.accounts = prev ? config.accounts.map((a) => (a.id === prev.id ? account : a)) : [...config.accounts, account];
+      config.accounts = prev
+        ? config.accounts.map((a) => (a.id === prev.id ? account : a))
+        : [...config.accounts, account];
       config.defaultAccount = config.defaultAccount ?? account.id;
       writeMailConfig(config);
       json(res, 200, { ok: true, account: publicAccount(account) });
@@ -486,9 +540,16 @@ export async function handleMail(req: http.IncomingMessage, res: http.ServerResp
         attachments: typeof p.attachments === "boolean" ? p.attachments : config.policy.attachments,
         mutate: typeof p.mutate === "boolean" ? p.mutate : config.policy.mutate,
         confirmSend: typeof p.confirmSend === "boolean" ? p.confirmSend : config.policy.confirmSend,
-        recipients: Array.isArray(p.recipients) ? p.recipients.map((x: unknown) => String(x ?? "").trim()).filter(Boolean) : config.policy.recipients,
-        dailySendLimit: typeof p.dailySendLimit === "number" && p.dailySendLimit >= 0 ? Math.floor(p.dailySendLimit) : config.policy.dailySendLimit,
-        accountIds: Array.isArray(p.accountIds) ? p.accountIds.map((x: unknown) => String(x ?? "")).filter(Boolean) : config.policy.accountIds,
+        recipients: Array.isArray(p.recipients)
+          ? p.recipients.map((x: unknown) => String(x ?? "").trim()).filter(Boolean)
+          : config.policy.recipients,
+        dailySendLimit:
+          typeof p.dailySendLimit === "number" && p.dailySendLimit >= 0
+            ? Math.floor(p.dailySendLimit)
+            : config.policy.dailySendLimit,
+        accountIds: Array.isArray(p.accountIds)
+          ? p.accountIds.map((x: unknown) => String(x ?? "")).filter(Boolean)
+          : config.policy.accountIds,
       };
       config.policy = next;
       writeMailConfig(config);
@@ -569,7 +630,14 @@ export async function handleMail(req: http.IncomingMessage, res: http.ServerResp
       const account = pageAccount(res, config, body?.account);
       if (!account) return true;
       const mail = normalizeMail(body);
-      const out = await performSend({ config, account, mail, by: "page", asDraft: Boolean(body?.draft), confirm: ctx.confirm });
+      const out = await performSend({
+        config,
+        account,
+        mail,
+        by: "page",
+        asDraft: Boolean(body?.draft),
+        confirm: ctx.confirm,
+      });
       if (!out.ok) {
         // 页面发信不过 AI 权限，所以这里不会再有 policy-denied（D264）。
         fail(res, 400, out.code ?? "send_failed", out.error ?? "发送失败");
@@ -596,7 +664,12 @@ export async function handleMail(req: http.IncomingMessage, res: http.ServerResp
     return true;
   } catch (err) {
     if (err instanceof MailError) {
-      const status = err.code === "not-found" ? 404 : err.code === "bad-input" || err.code === "auth-failed" || err.code === "imap-id" ? 400 : 500;
+      const status =
+        err.code === "not-found"
+          ? 404
+          : err.code === "bad-input" || err.code === "auth-failed" || err.code === "imap-id"
+            ? 400
+            : 500;
       fail(res, status, err.code, err.hint || err.message);
       return true;
     }
@@ -645,7 +718,12 @@ function toolJson(res: http.ServerResponse, body: unknown): void {
  * 处理 `/api/mail/tool/<name>`。站在 cookie 闸**前**：只认回环对端 + 会话级 token（样板同
  * `/api/preview/open`）。每个工具都按 `policyDenial` 判过再动手。
  */
-export async function handleMailTool(req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: MailToolCtx): Promise<boolean> {
+export async function handleMailTool(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  url: URL,
+  ctx: MailToolCtx,
+): Promise<boolean> {
   if (!url.pathname.startsWith("/api/mail/tool/")) return false;
   if (req.method !== "POST") {
     toolJson(res, toolFail("bad_method", "工具口只接受 POST"));
@@ -663,77 +741,95 @@ export async function handleMailTool(req: http.IncomingMessage, res: http.Server
   try {
     switch (name) {
       case "mail_accounts": {
-        const allowed = config.accounts.filter((a) => a.enabled && (!config.policy.accountIds.length || config.policy.accountIds.includes(a.id)));
+        const allowed = config.accounts.filter(
+          (a) => a.enabled && (!config.policy.accountIds.length || config.policy.accountIds.includes(a.id)),
+        );
         // 默认账号如果停用 / 没对 AI 开放，换成第一个可用的，别让人拿到一个必定被拒的默认值。
         const fallback = allowed[0]?.id ?? null;
         const wantDefault = allowed.some((a) => a.id === config.defaultAccount) ? config.defaultAccount : fallback;
-        return toolJson(res, {
-          ok: true,
-          accounts: allowed.map((a) => ({ id: a.id, label: a.label, address: a.address, verifiedAt: a.verifiedAt })),
-          defaultAccount: wantDefault,
-          // `mutate` 在 v1 没有对应动作、面板也不给这个开关：别把「改状态」报成一个可调的权限（D264）。
-          policy: agentPolicyView(config.policy),
-        }), true;
+        return (
+          toolJson(res, {
+            ok: true,
+            accounts: allowed.map((a) => ({ id: a.id, label: a.label, address: a.address, verifiedAt: a.verifiedAt })),
+            defaultAccount: wantDefault,
+            // `mutate` 在 v1 没有对应动作、面板也不给这个开关：别把「改状态」报成一个可调的权限（D264）。
+            policy: agentPolicyView(config.policy),
+          }),
+          true
+        );
       }
 
       case "mail_list": {
         const account = findAccount(config, args?.account ?? null);
-        if (!account) return toolJson(res, toolFail("no-account", "还没有配邮箱账号。先让用户在邮箱面板里加一个。")), true;
+        if (!account)
+          return (toolJson(res, toolFail("no-account", "还没有配邮箱账号。先让用户在邮箱面板里加一个。")), true);
         const denied = policyDenial(config, "read", account);
-        if (denied) return toolJson(res, toolFail(denied, denialText(denied))), true;
+        if (denied) return (toolJson(res, toolFail(denied, denialText(denied))), true);
         const messages = await listMessages(account, String(args?.folder ?? "INBOX"), {
           limit: asInt(args?.limit, 20),
           offset: asInt(args?.offset, 0),
           unreadOnly: Boolean(args?.unread),
         });
-        return toolJson(res, { ok: true, account: account.id, folder: String(args?.folder ?? "INBOX"), messages }), true;
+        return (
+          toolJson(res, { ok: true, account: account.id, folder: String(args?.folder ?? "INBOX"), messages }),
+          true
+        );
       }
 
       case "mail_read": {
         const account = findAccount(config, args?.account ?? null);
-        if (!account) return toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true;
+        if (!account) return (toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true);
         const denied = policyDenial(config, "read", account);
-        if (denied) return toolJson(res, toolFail(denied, denialText(denied))), true;
+        if (denied) return (toolJson(res, toolFail(denied, denialText(denied))), true);
         const uid = asInt(args?.uid, -1);
-        if (uid < 0) return toolJson(res, toolFail("bad-input", "要给 `uid`（从 mail_list 里拿）。")), true;
+        if (uid < 0) return (toolJson(res, toolFail("bad-input", "要给 `uid`（从 mail_list 里拿）。")), true);
         // 工具口保留 cid:：内嵌图片的 base64 不进模型上下文，图片另走 mail_image。
         const detail = await readMessage(account, String(args?.folder ?? "INBOX"), uid, { keepCidLinks: true });
         // 「取附件」管的是往磁盘写文件，正文不该连坐：纯 HTML 的信以前就变成「没有纯文本正文」。
         const canAttach = !policyDenial(config, "attachments", account);
-        return toolJson(res, {
-          ok: true,
-          message: {
-            ...detail,
-            // 正文太长会把上下文吃满：留 20000 字，多的截断并说清楚。
-            text: clip(detail.text, 20000, "正文"),
-            html: clip(htmlForModel(detail.html ?? ""), 20000, "HTML 正文") || null,
-            // 附件能不能落盘由 `attachmentsAllowed` 一个信号说清，别每项再塞一个没人读的字段。
-            attachments: detail.attachments,
-          },
-          attachmentsAllowed: canAttach,
-        }), true;
+        return (
+          toolJson(res, {
+            ok: true,
+            message: {
+              ...detail,
+              // 正文太长会把上下文吃满：留 20000 字，多的截断并说清楚。
+              text: clip(detail.text, 20000, "正文"),
+              html: clip(htmlForModel(detail.html ?? ""), 20000, "HTML 正文") || null,
+              // 附件能不能落盘由 `attachmentsAllowed` 一个信号说清，别每项再塞一个没人读的字段。
+              attachments: detail.attachments,
+            },
+            attachmentsAllowed: canAttach,
+          }),
+          true
+        );
       }
 
       case "mail_send":
       case "mail_draft":
       case "mail_reply": {
         const account = findAccount(config, args?.account ?? null);
-        if (!account) return toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true;
+        if (!account) return (toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true);
         let mail: OutgoingMail;
         if (name === "mail_reply") {
           const deniedRead = policyDenial(config, "read", account);
-          if (deniedRead) return toolJson(res, toolFail(deniedRead, denialText(deniedRead))), true;
+          if (deniedRead) return (toolJson(res, toolFail(deniedRead, denialText(deniedRead))), true);
           const uid = asInt(args?.uid, -1);
-          if (uid < 0) return toolJson(res, toolFail("bad-input", "要给 `uid`（要回复的那封信）。")), true;
+          if (uid < 0) return (toolJson(res, toolFail("bad-input", "要给 `uid`（要回复的那封信）。")), true);
           const src = await readMessage(account, String(args?.folder ?? "INBOX"), uid);
           const bodyText = typeof args?.text === "string" ? args.text : "";
-          if (!bodyText.trim()) return toolJson(res, toolFail("bad-input", "回复要有 `text` 正文。")), true;
+          if (!bodyText.trim()) return (toolJson(res, toolFail("bad-input", "回复要有 `text` 正文。")), true);
           const quoted = src.text
             .split("\n")
             .map((line: string) => `> ${line}`)
             .join("\n");
           if (!src.fromAddress) {
-            return toolJson(res, toolFail("bad-input", `这封（uid=${uid}）没有可用的发件人地址，回不了；用 mail_send 自己填收件人。`)), true;
+            return (
+              toolJson(
+                res,
+                toolFail("bad-input", `这封（uid=${uid}）没有可用的发件人地址，回不了；用 mail_send 自己填收件人。`),
+              ),
+              true
+            );
           }
           mail = {
             to: [src.fromAddress],
@@ -743,7 +839,9 @@ export async function handleMailTool(req: http.IncomingMessage, res: http.Server
             attachments: normalizeAttachments(args?.attachments),
           };
           if (args?.replyAll) {
-            mail.cc = [...src.to, ...src.cc].filter((a) => !a.includes(account!.address) && !a.includes(src.fromAddress));
+            mail.cc = [...src.to, ...src.cc].filter(
+              (a) => !a.includes(account!.address) && !a.includes(src.fromAddress),
+            );
           }
         } else {
           mail = normalizeMail(args ?? {});
@@ -758,45 +856,76 @@ export async function handleMailTool(req: http.IncomingMessage, res: http.Server
           confirm: ctx.confirm,
           asDraft: name === "mail_draft",
         });
-        if (!out.ok) return toolJson(res, toolFail(out.code ?? "send_failed", out.error ?? "发送失败")), true;
-        return toolJson(res, { ...out, account: account.id }), true;
+        if (!out.ok) return (toolJson(res, toolFail(out.code ?? "send_failed", out.error ?? "发送失败")), true);
+        return (toolJson(res, { ...out, account: account.id }), true);
       }
 
       case "mail_image": {
         const account = findAccount(config, args?.account ?? null);
-        if (!account) return toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true;
+        if (!account) return (toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true);
         // 看内嵌图片不写磁盘，归「读邮件」管；不用让用户为了看一张图打开「取附件」。
         const denied = policyDenial(config, "read", account);
-        if (denied) return toolJson(res, toolFail(denied, denialText(denied))), true;
+        if (denied) return (toolJson(res, toolFail(denied, denialText(denied))), true);
         const uid = asInt(args?.uid, -1);
-        if (uid < 0) return toolJson(res, toolFail("bad-input", "要给 `uid`。")), true;
+        if (uid < 0) return (toolJson(res, toolFail("bad-input", "要给 `uid`。")), true);
         const file = await readAttachment(account, String(args?.folder ?? "INBOX"), uid, asInt(args?.index, 0));
-        const mime = String(file.contentType ?? "").split(";")[0].trim().toLowerCase().replace(/^image\/jpg$/, "image/jpeg");
+        const mime = String(file.contentType ?? "")
+          .split(";")[0]
+          .trim()
+          .toLowerCase()
+          .replace(/^image\/jpg$/, "image/jpeg");
         if (!mime.startsWith("image/")) {
-          return toolJson(res, toolFail("not-image", `第 ${asInt(args?.index, 0)} 项不是图片（${mime || "未知类型"}），用 mail_attachment 下载。`)), true;
+          return (
+            toolJson(
+              res,
+              toolFail(
+                "not-image",
+                `第 ${asInt(args?.index, 0)} 项不是图片（${mime || "未知类型"}），用 mail_attachment 下载。`,
+              ),
+            ),
+            true
+          );
         }
         if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(mime)) {
-          return toolJson(res, toolFail("not-image", `图片格式 ${mime} 不能直接看，用 mail_attachment 存到本机再用 open_preview。`)), true;
+          return (
+            toolJson(
+              res,
+              toolFail("not-image", `图片格式 ${mime} 不能直接看，用 mail_attachment 存到本机再用 open_preview。`),
+            ),
+            true
+          );
         }
         if (file.content.length > MAX_IMAGE_BYTES) {
-          return toolJson(res, toolFail("image-too-large", `这张图 ${Math.round(file.content.length / 1024 / 1024 * 10) / 10}MB，超过 3MB，用 mail_attachment 存到本机再看。`)), true;
+          return (
+            toolJson(
+              res,
+              toolFail(
+                "image-too-large",
+                `这张图 ${Math.round((file.content.length / 1024 / 1024) * 10) / 10}MB，超过 3MB，用 mail_attachment 存到本机再看。`,
+              ),
+            ),
+            true
+          );
         }
-        return toolJson(res, {
-          ok: true,
-          filename: file.filename,
-          contentType: mime,
-          size: file.content.length,
-          base64: file.content.toString("base64"),
-        }), true;
+        return (
+          toolJson(res, {
+            ok: true,
+            filename: file.filename,
+            contentType: mime,
+            size: file.content.length,
+            base64: file.content.toString("base64"),
+          }),
+          true
+        );
       }
 
       case "mail_attachment": {
         const account = findAccount(config, args?.account ?? null);
-        if (!account) return toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true;
+        if (!account) return (toolJson(res, toolFail("no-account", "还没有配邮箱账号。")), true);
         const denied = policyDenial(config, "attachments", account);
-        if (denied) return toolJson(res, toolFail(denied, denialText(denied))), true;
+        if (denied) return (toolJson(res, toolFail(denied, denialText(denied))), true);
         const uid = asInt(args?.uid, -1);
-        if (uid < 0) return toolJson(res, toolFail("bad-input", "要给 `uid`。")), true;
+        if (uid < 0) return (toolJson(res, toolFail("bad-input", "要给 `uid`。")), true);
         const file = await readAttachment(account, String(args?.folder ?? "INBOX"), uid, asInt(args?.index, 0));
         const dir = path.join(statePath("mail"), "downloads", account.id);
         fs.mkdirSync(dir, { recursive: true });
@@ -808,14 +937,17 @@ export async function handleMailTool(req: http.IncomingMessage, res: http.Server
           target = path.join(dir, `${path.basename(safe, ext)}-${i}${ext}`);
         }
         fs.writeFileSync(target, file.content);
-        return toolJson(res, { ok: true, path: target, filename: path.basename(target), size: file.content.length }), true;
+        return (
+          toolJson(res, { ok: true, path: target, filename: path.basename(target), size: file.content.length }),
+          true
+        );
       }
 
       default:
-        return toolJson(res, toolFail("bad_tool", `没有 mail_${name.replace(/^mail_/, "")} 这个工具`)), true;
+        return (toolJson(res, toolFail("bad_tool", `没有 mail_${name.replace(/^mail_/, "")} 这个工具`)), true);
     }
   } catch (err) {
-    if (err instanceof MailError) return toolJson(res, toolFail(err.code, err.hint || err.message)), true;
-    return toolJson(res, toolFail("mail_internal", String((err as Error)?.message ?? err))), true;
+    if (err instanceof MailError) return (toolJson(res, toolFail(err.code, err.hint || err.message)), true);
+    return (toolJson(res, toolFail("mail_internal", String((err as Error)?.message ?? err))), true);
   }
 }

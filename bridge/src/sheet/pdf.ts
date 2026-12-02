@@ -65,7 +65,9 @@ function runSoffice(args: string[]): Promise<void> {
           reject(new SheetPdfError("sheet_pdf_timeout", `转换超时（${TIMEOUT_MS / 1000} 秒）`));
           return;
         }
-        reject(new SheetPdfError("sheet_pdf_failed", `LibreOffice 退出码 ${(err as any).code ?? "?"}：${said.slice(-300)}`));
+        reject(
+          new SheetPdfError("sheet_pdf_failed", `LibreOffice 退出码 ${(err as any).code ?? "?"}：${said.slice(-300)}`),
+        );
       },
     );
     child = proc;

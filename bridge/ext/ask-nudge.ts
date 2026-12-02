@@ -152,7 +152,8 @@ export function pendingQuestion(branch: any[]): PendingQuestion | null {
     if (msg.role === "toolResult" && ASK_TOOLS.test(String(msg.toolName ?? ""))) return null;
     if (msg.role === "assistant" && Array.isArray(msg.content)) {
       const asked = msg.content.some(
-        (part: any) => (part?.type === "toolCall" || part?.type === "tool_use") && ASK_TOOLS.test(String(part.name ?? "")),
+        (part: any) =>
+          (part?.type === "toolCall" || part?.type === "tool_use") && ASK_TOOLS.test(String(part.name ?? "")),
       );
       if (asked) return null;
     }
@@ -262,10 +263,15 @@ export function danglingDetail(input: any, toolCallId: string | undefined, branc
     if (!msg) continue;
     if (msg.role === "assistant") {
       turnChars += visibleLength(msg);
-      if (Array.isArray(msg.content) && msg.content.some((p: any) => p?.type === "toolCall" && p.id === toolCallId)) current = msg;
+      if (Array.isArray(msg.content) && msg.content.some((p: any) => p?.type === "toolCall" && p.id === toolCallId))
+        current = msg;
     }
     // 同一段引用已经拦过一次：放行。
-    if (msg.role === "toolResult" && ASK_TOOLS.test(String(msg.toolName ?? "")) && textOf(msg).includes(`${DETAIL_GUARD_MARK}#${hash}`)) {
+    if (
+      msg.role === "toolResult" &&
+      ASK_TOOLS.test(String(msg.toolName ?? "")) &&
+      textOf(msg).includes(`${DETAIL_GUARD_MARK}#${hash}`)
+    ) {
       return null;
     }
   }

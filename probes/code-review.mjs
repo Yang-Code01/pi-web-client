@@ -68,7 +68,10 @@ function stateFileFor(repo) {
   const root = path.join(STATE, "review");
   const norm = (dir) => {
     try {
-      return fs.realpathSync.native(dir).replace(/[\\/]+$/, "").toLowerCase();
+      return fs.realpathSync
+        .native(dir)
+        .replace(/[\\/]+$/, "")
+        .toLowerCase();
     } catch {
       return "";
     }
@@ -92,7 +95,10 @@ function stateFileFor(repo) {
   return "";
 }
 git("init", "-q");
-fs.writeFileSync(path.join(WORK, "user.ts"), "export function nameOf(user: { name: string }): string {\n  return user.name;\n}\n");
+fs.writeFileSync(
+  path.join(WORK, "user.ts"),
+  "export function nameOf(user: { name: string }): string {\n  return user.name;\n}\n",
+);
 git("add", "-A");
 git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "init");
 fs.writeFileSync(
@@ -105,7 +111,13 @@ fs.mkdirSync(sessionDir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "code review probe" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "code review probe" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "code review probe" },
 ];
 fs.writeFileSync(path.join(sessionDir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -116,7 +128,9 @@ const ocrCommand = () =>
 const hasOcr = (() => {
   try {
     const { cmd, args } = ocrCommand();
-    return execFileSync(cmd, [...args, "version"], { encoding: "utf8", windowsHide: true }).includes("open-code-review");
+    return execFileSync(cmd, [...args, "version"], { encoding: "utf8", windowsHide: true }).includes(
+      "open-code-review",
+    );
   } catch {
     return false;
   }
@@ -139,7 +153,12 @@ const cleanEnv = () => {
   for (const key of Object.keys(env)) {
     if (key.startsWith("PI_WEB_")) drop(key);
     else if (key.startsWith("PI_SDK_")) drop(key);
-    else if (["PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "PI_MODEL", "PI_PROVIDER", "PI_REASONING_LEVEL"].includes(key)) drop(key);
+    else if (
+      ["PI_CODING_AGENT", "PI_SESSION_ID", "PI_SESSION_FILE", "PI_MODEL", "PI_PROVIDER", "PI_REASONING_LEVEL"].includes(
+        key,
+      )
+    )
+      drop(key);
   }
   return env;
 };
@@ -207,7 +226,11 @@ async function pickModel(page) {
     await rows.first().waitFor({ timeout: 8000 });
   } catch {
     // 模型目录还没到：空态那一行点一下重试（跟设置页同一个手势）。
-    await page.locator(".model-sheet .pm-empty").first().click({ timeout: 5000 }).catch(() => {});
+    await page
+      .locator(".model-sheet .pm-empty")
+      .first()
+      .click({ timeout: 5000 })
+      .catch(() => {});
     try {
       await rows.first().waitFor({ timeout: 20000 });
     } catch {
@@ -241,7 +264,11 @@ try {
     await openReviewTab(page);
     await until(async () => (await page.locator(".rv-install").count()) === 1, 20000, "install block");
     const text = await page.locator(".rv-install").innerText();
-    check("没装 ocr 时给安装命令", text.includes("npm i -g @alibaba-group/open-code-review"), text.replace(/\n/g, " / ").slice(0, 80));
+    check(
+      "没装 ocr 时给安装命令",
+      text.includes("npm i -g @alibaba-group/open-code-review"),
+      text.replace(/\n/g, " / ").slice(0, 80),
+    );
     check("没装 ocr 时「开始评审」不可点", await page.locator(".rv-run").first().isDisabled(), "");
     await page.context().close();
   }
@@ -252,12 +279,30 @@ try {
   await until(async () => (await page.locator(".session-card").count()) >= 1, 30000, "session card");
   await page.locator(".session-card").first().click();
   await openReviewTab(page);
-  const credit = (await page.locator(".rv-credit").first().innerText().catch(() => "")).trim();
-  check("写明评审内核来自 open code review", /open code review/.test(credit), credit.replace(/\n/g, " / ").slice(0, 60));
-  check("默认范围是「GitHub PR」", await modeIs(page, "pr"), (await modeTile(page, "pr").getAttribute("aria-pressed")) ?? "?");
+  const credit = (
+    await page
+      .locator(".rv-credit")
+      .first()
+      .innerText()
+      .catch(() => "")
+  ).trim();
+  check(
+    "写明评审内核来自 open code review",
+    /open code review/.test(credit),
+    credit.replace(/\n/g, " / ").slice(0, 60),
+  );
+  check(
+    "默认范围是「GitHub PR」",
+    await modeIs(page, "pr"),
+    (await modeTile(page, "pr").getAttribute("aria-pressed")) ?? "?",
+  );
   // 先挑一个模型：记录卡上要写的是「这一次用的模型」，不挑的话只能记「没记模型」。
   await pickModel(page);
-  check("挑完模型 chip 上有名字", !(await page.locator(".rv-model").first().innerText()).includes("默认模型"), (await page.locator(".rv-model").first().innerText()).trim());
+  check(
+    "挑完模型 chip 上有名字",
+    !(await page.locator(".rv-model").first().innerText()).includes("默认模型"),
+    (await page.locator(".rv-model").first().innerText()).trim(),
+  );
   await modeTile(page, "workspace").click();
   await page.locator(".rv-run:not([disabled])").first().waitFor({ timeout: 30000 });
   await page.locator(".rv-run").first().click();
@@ -268,7 +313,11 @@ try {
     // D420：跑着的时候这张「评什么」描述的是**下一条**，所以不再整张禁用；停止是每条记录自己的事。
     check("评审中「评什么」不再整张锁住（它描述下一条）", await modeTile(page, "workspace").isEnabled(), "");
     check("评审中模型 chip 也能换（只影响下一条）", !(await page.locator(".rv-model").first().isDisabled()), "");
-    check("主按钮仍是「开始评审」，不再变成中断", (await page.locator(".rv-run").first().innerText()).includes("开始"), "");
+    check(
+      "主按钮仍是「开始评审」，不再变成中断",
+      (await page.locator(".rv-run").first().innerText()).includes("开始"),
+      "",
+    );
     check(
       "在跑的那一条自己有「停止」",
       (await page.locator(".rv-run-card.is-live .rv-run-stop").first().innerText()).includes("停止"),
@@ -363,7 +412,10 @@ try {
   );
   fs.mkdirSync(path.join(REPO, ".scratch", "shots"), { recursive: true });
   await page.waitForTimeout(500);
-  await page.locator(".rv-sheet").screenshot({ path: path.join(REPO, ".scratch", "shots", "code-review-sheet.png") }).catch(() => {});
+  await page
+    .locator(".rv-sheet")
+    .screenshot({ path: path.join(REPO, ".scratch", "shots", "code-review-sheet.png") })
+    .catch(() => {});
   // 一键交给 agent：全部 / 按严重度；点「全部」应把整批连同上下文放进输入框。
   const bulkAll = page.locator(".rv-bulk-btn.all");
   check("详情里有一键交给 agent", (await bulkAll.count()) === 1, "");
@@ -394,11 +446,18 @@ try {
   const modelBefore = (await page.locator(".rv-model").innerText()).trim();
   await pickModel(page);
   const modelAfter = (await page.locator(".rv-model").innerText()).trim();
-  check("模型 chip 打开的是「模型与思考」弹层，挑完会换掉", modelAfter !== modelBefore && modelAfter.length > 0, `${modelBefore} → ${modelAfter}`);
+  check(
+    "模型 chip 打开的是「模型与思考」弹层，挑完会换掉",
+    modelAfter !== modelBefore && modelAfter.length > 0,
+    `${modelBefore} → ${modelAfter}`,
+  );
 
   const shots = path.join(REPO, ".scratch", "shots");
   fs.mkdirSync(shots, { recursive: true });
-  await page.locator(".review").screenshot({ path: path.join(shots, "code-review-panel.png") }).catch(() => {});
+  await page
+    .locator(".review")
+    .screenshot({ path: path.join(shots, "code-review-panel.png") })
+    .catch(() => {});
 
   // ---------------------------------------------------------------- 3) 详情里点一条 → 分支工作台「差异」
   await page.locator(".rv-run-card").first().locator(".rv-run-more").click();
@@ -425,16 +484,28 @@ try {
     await page.locator(".rv-sheet").waitFor({ timeout: 10000 });
   }
   // 上一步已经把它展开了；再点一次等于收起，所以先看状态。
-  if (!(await page.locator(".rv-sheet .rv-body").first().isVisible())) await page.locator(".rv-sheet .rv-line").first().click();
+  if (!(await page.locator(".rv-sheet .rv-body").first().isVisible()))
+    await page.locator(".rv-sheet .rv-line").first().click();
   await page.locator(".rv-sheet .rv-fix").first().click();
   await page.locator(".handoff-sheet").waitFor({ timeout: 10000 });
-  const handoffName = await page.locator(".handoff-body .rv-hint").first().innerText().catch(() => "");
+  const handoffName = await page
+    .locator(".handoff-body .rv-hint")
+    .first()
+    .innerText()
+    .catch(() => "");
   check("交给 agent 先问去处（当前会话 / 新开会话）", /名字/.test(handoffName), handoffName.slice(0, 40));
   await page.waitForTimeout(300);
-  await page.locator(".handoff-sheet").screenshot({ path: path.join(REPO, ".scratch", "shots", "code-review-handoff.png") }).catch(() => {});
+  await page
+    .locator(".handoff-sheet")
+    .screenshot({ path: path.join(REPO, ".scratch", "shots", "code-review-handoff.png") })
+    .catch(() => {});
   await page.locator(".handoff-actions .btn.primary").click();
   const composer = await page.locator(".composer-input textarea").first().inputValue();
-  check("选「插到当前会话」后把意见放进输入框", composer.includes("代码评审意见"), composer.slice(0, 40).replace(/\n/g, " "));
+  check(
+    "选「插到当前会话」后把意见放进输入框",
+    composer.includes("代码评审意见"),
+    composer.slice(0, 40).replace(/\n/g, " "),
+  );
 
   // ---------------------------------------------------------------- 5) 中途停止
   if (await page.locator(".rv-sheet").count()) {
@@ -467,7 +538,15 @@ try {
     const starts = async () => {
       await page.locator(".rv-run").first().click();
     };
-    const countRunning = async () => Number((await page.locator(".rv-runs-head").innerText().catch(() => "")).match(/(\d+) 个在跑/)?.[1] ?? 0);
+    const countRunning = async () =>
+      Number(
+        (
+          await page
+            .locator(".rv-runs-head")
+            .innerText()
+            .catch(() => "")
+        ).match(/(\d+) 个在跑/)?.[1] ?? 0,
+      );
 
     await starts();
     await until(async () => (await countRunning()) === 1, 30000, "one running");
@@ -475,9 +554,19 @@ try {
 
     await starts();
     await until(async () => (await countRunning()) === 2, 30000, "two running");
-    check("两条同时在跑：一条一张卡，各自有停止", (await page.locator(".rv-run-card.is-live .rv-run-stop").count()) === 2, "");
+    check(
+      "两条同时在跑：一条一张卡，各自有停止",
+      (await page.locator(".rv-run-card.is-live .rv-run-stop").count()) === 2,
+      "",
+    );
     check("开满两条后主按钮置灰", await page.locator(".rv-run").first().isDisabled(), "");
-    const why = (await page.locator(".rv-hint.rv-why").first().innerText().catch(() => "")).trim();
+    const why = (
+      await page
+        .locator(".rv-hint.rv-why")
+        .first()
+        .innerText()
+        .catch(() => "")
+    ).trim();
     check("置灰同时说明为什么（已满 2 个）", /2/.test(why) && /停/.test(why), why.slice(0, 40));
 
     // 停一条：只停那一条，额度回来，焦点不被抢走（我们此刻停在列表上）。
@@ -499,7 +588,8 @@ try {
     // 前提：桥**每次从盘上读**状态（`readReviewState()` 没有内存缓存），所以直接改文件有效。
     // 哪天线那边加了缓存，这一段会变成「找不到卡 / 标不出现」的空断言 —— 那时要改成走桥自己的入口。
     const file = stateFileFor(WORK);
-    if (!file) throw new Error("找不到这次会话的评审状态文件：桥换了存放规则？（这条探针按文件里的 repo 字段找，不复刻散列名）");
+    if (!file)
+      throw new Error("找不到这次会话的评审状态文件：桥换了存放规则？（这条探针按文件里的 repo 字段找，不复刻散列名）");
     const before = git("rev-parse", "HEAD").trim();
     const startedAt = new Date(Date.now() - 60000).toISOString();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -550,7 +640,12 @@ try {
           run({ id: "seeded-outdated" }),
           // 第二条指向一个**不存在的 ref**：桥 rev-parse 认不出 → 没有 key → 不该标。
           // 这就是「离线 / 超时 / ref 被删」那一类「核对不到」的样子。
-          run({ id: "seeded-unknown", to: "feat/gone", from: "HEAD~1", startedAt: new Date(Date.now() - 120000).toISOString() }),
+          run({
+            id: "seeded-unknown",
+            to: "feat/gone",
+            from: "HEAD~1",
+            startedAt: new Date(Date.now() - 120000).toISOString(),
+          }),
         ],
       }),
     );
@@ -566,9 +661,17 @@ try {
     await page.locator(".rv-runs-reload").first().click();
     const stale = page.locator(".rv-run-stale").first();
     await stale.waitFor({ timeout: 20000 });
-    check("提交之后那条完成的记录长出「有新提交」", (await stale.innerText()).trim() === "有新提交", (await stale.innerText()).trim());
+    check(
+      "提交之后那条完成的记录长出「有新提交」",
+      (await stale.innerText()).trim() === "有新提交",
+      (await stale.innerText()).trim(),
+    );
     const note = await stale.getAttribute("title");
-    check("hover 里写着两头是哪两个提交", Boolean(note) && note.includes(before.slice(0, 7)) && note.includes(after.slice(0, 7)), String(note));
+    check(
+      "hover 里写着两头是哪两个提交",
+      Boolean(note) && note.includes(before.slice(0, 7)) && note.includes(after.slice(0, 7)),
+      String(note),
+    );
     const again = page.locator(".rv-run-again").first();
     check("过时的那条底行多一颗「重新评审」", (await again.count()) === 1, "");
     check("「重新评审」能点（没有同 PR 在跑、额度也没满）", !(await again.isDisabled()), "");
@@ -577,10 +680,7 @@ try {
     const workspaceCards = await page.locator(".rv-run-card", { hasText: "工作区改动" }).count();
     check("只有过时那条带标", cardsWithChip === 1, `${cardsWithChip} 张带标`);
     check("工作区那条还在列表里（不是被覆盖掉的空断言）", workspaceCards >= 1, `${workspaceCards} 张工作区卡`);
-    const unknownChip = await page
-      .locator(".rv-run-card", { hasText: "feat/gone" })
-      .locator(".rv-run-stale")
-      .count();
+    const unknownChip = await page.locator(".rv-run-card", { hasText: "feat/gone" }).locator(".rv-run-stale").count();
     check("核对不到的那条（ref 已经不在）安静地没有标", unknownChip === 0, `${unknownChip} 张`);
 
     // 点它：按原范围再开一条（真跑），这里只验「开出去了」，随后立刻停掉。
@@ -611,7 +711,13 @@ try {
     const prHint = (
       await until(
         async () => {
-          const text = (await page.locator(".rv-prmenu .rv-hint").first().innerText().catch(() => "")).trim();
+          const text = (
+            await page
+              .locator(".rv-prmenu .rv-hint")
+              .first()
+              .innerText()
+              .catch(() => "")
+          ).trim();
           return text && !text.includes("正在拉") ? text : "";
         },
         20000,
@@ -622,9 +728,23 @@ try {
     await page.locator(".rv-prq").fill("7");
     check("PR 模式：号也能直接输，填完就能开评", await page.locator(".rv-run").first().isEnabled(), "");
   } else {
-    const ghText = (await page.locator(".ghs").first().innerText().catch(() => "")).replace(/\s+/g, " ");
-    check("gh 没就绪时 PR 那一格换成安装/登录卡（D428）", /gh/.test(ghText) && /登录|装/.test(ghText), ghText.slice(0, 60));
-    check("那张卡上有一颗「重新检测」", (await page.locator(".ghs").first().locator("button", { hasText: "重新检测" }).count()) >= 1, "");
+    const ghText = (
+      await page
+        .locator(".ghs")
+        .first()
+        .innerText()
+        .catch(() => "")
+    ).replace(/\s+/g, " ");
+    check(
+      "gh 没就绪时 PR 那一格换成安装/登录卡（D428）",
+      /gh/.test(ghText) && /登录|装/.test(ghText),
+      ghText.slice(0, 60),
+    );
+    check(
+      "那张卡上有一颗「重新检测」",
+      (await page.locator(".ghs").first().locator("button", { hasText: "重新检测" }).count()) >= 1,
+      "",
+    );
   }
 
   // ---------------------------------------------------------------- 7) 字号 150%：面板底栏还在屏里
@@ -638,7 +758,11 @@ try {
   await openReviewTab(page);
   const box = await page.locator(".rv-run").first().boundingBox();
   const vh = await page.evaluate(() => window.innerHeight);
-  check("字号 150% 下按钮仍落在视口里", Boolean(box) && box.y + box.height <= vh, box ? `y=${Math.round(box.y)} h=${Math.round(box.height)} vh=${vh}` : "no box");
+  check(
+    "字号 150% 下按钮仍落在视口里",
+    Boolean(box) && box.y + box.height <= vh,
+    box ? `y=${Math.round(box.y)} h=${Math.round(box.height)} vh=${vh}` : "no box",
+  );
   // #741：带标那张卡底行有两颗按钮（重新评审 / 完整详情），150% 下也得留在卡里且同一行。
   {
     // 量不到就记一条 FAIL，别让 `until` 抛出把后面「刷新后范围接上」那几条一起吞掉。
@@ -651,7 +775,11 @@ try {
           const a = card.querySelector(".rv-run-again").getBoundingClientRect();
           const m = card.querySelector(".rv-run-more").getBoundingClientRect();
           if (!c.width || !a.width || !m.width) return null;
-          return { inside: a.right <= c.right + 1 && m.right <= c.right + 1, sameRow: Math.abs(a.top - m.top) <= 6, gap: Math.round(m.top - a.top) };
+          return {
+            inside: a.right <= c.right + 1 && m.right <= c.right + 1,
+            sameRow: Math.abs(a.top - m.top) <= 6,
+            gap: Math.round(m.top - a.top),
+          };
         }),
       15000,
       "outdated card foot",
@@ -674,7 +802,11 @@ try {
       `${await modeTile(page, "pr").getAttribute("aria-pressed")} / ${prAfterReload}`,
     );
   } else {
-    check("刷新后范围还是「GitHub PR」（gh 没就绪那屏没有输号框）", await modeIs(page, "pr"), await modeTile(page, "pr").getAttribute("aria-pressed"));
+    check(
+      "刷新后范围还是「GitHub PR」（gh 没就绪那屏没有输号框）",
+      await modeIs(page, "pr"),
+      await modeTile(page, "pr").getAttribute("aria-pressed"),
+    );
   }
 } catch (err) {
   failures += 1;

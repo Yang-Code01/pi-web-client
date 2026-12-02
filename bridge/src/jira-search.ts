@@ -44,10 +44,7 @@ const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,9}$/;
 const FULL_KEY = /^[A-Za-z][A-Za-z0-9_]*-\d{1,9}$/;
 
 /** 工单号输入判定：空 / 一个或多个完整号 / 半截号（交给 `workItemKey ~` 模糊查）。 */
-export type KeyQuery =
-  | { kind: "none" }
-  | { kind: "exact"; keys: string[] }
-  | { kind: "fuzzy"; token: string };
+export type KeyQuery = { kind: "none" } | { kind: "exact"; keys: string[] } | { kind: "fuzzy"; token: string };
 
 /**
  * 工单号框的输入按形状自动分流，不做实时请求（服务端一次判完）：
@@ -278,8 +275,7 @@ export function buildSearchJql(params: SearchParams): string {
 
   const direction = params.order === "asc" ? "ASC" : "DESC";
   // priority 的次序不稳定，补一个更新时间；updated 自己不重复。
-  const orderBy =
-    params.sort === "priority" ? `priority ${direction}, updated DESC` : `${params.sort} ${direction}`;
+  const orderBy = params.sort === "priority" ? `priority ${direction}, updated DESC` : `${params.sort} ${direction}`;
   const where = clauses.join(" AND ");
   return `${where ? `${where} ` : ""}ORDER BY ${orderBy}`;
 }

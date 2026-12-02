@@ -6,7 +6,16 @@ import { ChatView, createEl as el, stampOf } from "./chat.ts";
 import { BUILD_ID } from "./build.ts";
 import { documentTitle } from "./window-title.ts";
 import { applyFrame, type FrameView, type RedrawKey, type ServerFrameType } from "./frames.ts";
-import { copilotFromFrame, creditsToUsd, formatAge, formatCredits, formatReset, isMixed, usedPercent, type CopilotView } from "./copilot.ts";
+import {
+  copilotFromFrame,
+  creditsToUsd,
+  formatAge,
+  formatCredits,
+  formatReset,
+  isMixed,
+  usedPercent,
+  type CopilotView,
+} from "./copilot.ts";
 import { fileNameOf, hasPathToken, mountDirPicker, type DirPicker, type DirPickerState } from "./dirpicker.ts";
 import { openFileConsole, type DeviceUploadUi, type FileConsoleHandle } from "./fileconsole.ts";
 import { GithubPanel } from "./github-panel.ts";
@@ -52,34 +61,136 @@ import { CSV_MAX_BYTES, csvWindow, readCsv, reparseCsv, type CsvData } from "./s
 import { ScratchChat } from "./scratch.ts";
 import { SelAsk } from "./selask.ts";
 import { appendModelOptions } from "./modelgroups.ts";
-import { compactSize, modelMultiplier, ModelSheet, sameModel, shortModelName, type ModelSheetHost } from "./model-sheet.ts";
+import {
+  compactSize,
+  modelMultiplier,
+  ModelSheet,
+  sameModel,
+  shortModelName,
+  type ModelSheetHost,
+} from "./model-sheet.ts";
 import { NewSessionSheet, WS_CREATE_DIR_CAP, type NewSessionHost } from "./new-session-sheet.ts";
 import { relativeTime, SessionManager, type SessionManagerHost } from "./session-manager.ts";
 import { fmtSize } from "./fmtsize.ts";
 import { stCards, stRow, stSection, stSwitch } from "./st-kit.ts";
 import { skillOf } from "./skill.ts";
-import { isChromeVisible, narrowForcedVisible, uiPrefsFrom, type ChromeContext, type ChromeId, type PageUiPrefs } from "./chrome.ts";
+import {
+  isChromeVisible,
+  narrowForcedVisible,
+  uiPrefsFrom,
+  type ChromeContext,
+  type ChromeId,
+  type PageUiPrefs,
+} from "./chrome.ts";
 import { isPanelTabVisible } from "./panel-tabs.ts";
-import { defaultWorkflowState, evidenceChanged, mergeEvidence, parseWorkflowState, setChoice, setOverride, shouldSendWorkflowHint, skillEvidence, stepNextIds, stepSkills, workflowProgress, type Workflow, type WorkflowItemLike, type WorkflowProgress, type WorkflowState } from "./workflow.ts";
+import {
+  defaultWorkflowState,
+  evidenceChanged,
+  mergeEvidence,
+  parseWorkflowState,
+  setChoice,
+  setOverride,
+  shouldSendWorkflowHint,
+  skillEvidence,
+  stepNextIds,
+  stepSkills,
+  workflowProgress,
+  type Workflow,
+  type WorkflowItemLike,
+  type WorkflowProgress,
+  type WorkflowState,
+} from "./workflow.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
 import { mergeWorkflows, type SourcedWorkflow, type WorkflowOrigin } from "./workflow-edit.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
-import { execView, type ExecChildRunInput, type ExecChildState, type ExecMetricsView, type ExecPhase, type ExecPlanSnapshot, type ExecPlanView, type ExecRound, type ExecRoundStats, type ExecStatsSnapshot, type ExecSubagentRow, type ExecViewModel } from "./exec-view.ts";
+import {
+  execView,
+  type ExecChildRunInput,
+  type ExecChildState,
+  type ExecMetricsView,
+  type ExecPhase,
+  type ExecPlanSnapshot,
+  type ExecPlanView,
+  type ExecRound,
+  type ExecRoundStats,
+  type ExecStatsSnapshot,
+  type ExecSubagentRow,
+  type ExecViewModel,
+} from "./exec-view.ts";
 import { buildTree, type LiveKind, type LiveRow, type Tree, type TreeGroup } from "./tree.ts";
 import { pickLanding, parseLast, pruneLast, recordLast, type WsLast } from "./wsmemory.ts";
-import { TABS_DEFAULT, birthReveal, clampMax, moveToFront, newTabFold, rowModel, tabHitTest, tabReorder, type BirthReveal, type TabHit, type TabModel, type TabRect, type TabRowModel } from "./wstabs.ts";
+import {
+  TABS_DEFAULT,
+  birthReveal,
+  clampMax,
+  moveToFront,
+  newTabFold,
+  rowModel,
+  tabHitTest,
+  tabReorder,
+  type BirthReveal,
+  type TabHit,
+  type TabModel,
+  type TabRect,
+  type TabRowModel,
+} from "./wstabs.ts";
 import { armFocus, consumeFocus, type PendingFocusState } from "./focusfollow.ts";
 import { openWsMenu, type WsMenuHandle } from "./wsmenu.ts";
 import { stickMenu } from "./menuplace.ts";
 import { newerTunnel } from "./tunnel-snapshot.ts";
-import { WS_NAME_MAX, cleanDirPath, dirBaseName, dropBlocker, dropHint, hasRowMembership, wsCreateAction, wsNeighborsAfterDrop, workspaceDeleteReason, type DirResolution } from "./wsmanage.ts";
+import {
+  WS_NAME_MAX,
+  cleanDirPath,
+  dirBaseName,
+  dropBlocker,
+  dropHint,
+  hasRowMembership,
+  wsCreateAction,
+  wsNeighborsAfterDrop,
+  workspaceDeleteReason,
+  type DirResolution,
+} from "./wsmanage.ts";
 import { moveTo } from "./drag.ts";
-import type { AskAnswer, AskRequest, ApprovalRequest, ExtUi, GitInfo, Item, ManageState, Me, Note, ModelInfo, PermissionMode, PreviewInfo, RuntimeStats, SessionHistory, SessionState, SheetMeta, SheetWindow, SkillInfo, SleepAllReceipt, TrashItem, TunnelState, WorkspaceState } from "./types.ts";
+import type {
+  AskAnswer,
+  AskRequest,
+  ApprovalRequest,
+  ExtUi,
+  GitInfo,
+  Item,
+  ManageState,
+  Me,
+  Note,
+  ModelInfo,
+  PermissionMode,
+  PreviewInfo,
+  RuntimeStats,
+  SessionHistory,
+  SessionState,
+  SheetMeta,
+  SheetWindow,
+  SkillInfo,
+  SleepAllReceipt,
+  TrashItem,
+  TunnelState,
+  WorkspaceState,
+} from "./types.ts";
 import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
-import { escapeTopLayer, LEAVE_MS, markSurface, mountOverlay, overlaysOpen, pushEscLayer, retireOverlay, startLeaving, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
+import {
+  escapeTopLayer,
+  LEAVE_MS,
+  markSurface,
+  mountOverlay,
+  overlaysOpen,
+  pushEscLayer,
+  retireOverlay,
+  startLeaving,
+  type SurfaceKind,
+  type SurfaceOpts,
+} from "./modal.ts";
 import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet, wfT } from "./workflow-graph-sheet.ts";
@@ -150,7 +261,8 @@ const CONTINUE_TEXT = "继续";
  * 措辞与 bridge/ext/plan-nudge.ts 的自动核对同一个意思：只对齐事实，不借机接着干、不为交差打勾。
  */
 // i18n-ignore-start 给模型的指令，不是界面文案
-const PLAN_SYNC_TEXT = "用 todo 把执行面板上的计划同步成实际进度：确实做完的标 completed，不再需要的 delete，整份作废就 clear；没做完的保持原状。只做这一件事，做完回一句「计划已同步」。";
+const PLAN_SYNC_TEXT =
+  "用 todo 把执行面板上的计划同步成实际进度：确实做完的标 completed，不再需要的 delete，整份作废就 clear；没做完的保持原状。只做这一件事，做完回一句「计划已同步」。";
 // i18n-ignore-end
 
 /** #455 上传暂存区的前端上限：和桥的 64 MB / 10 个对齐，先拦一道省得白传。 */
@@ -194,7 +306,18 @@ const queueFocusKey = (node: Element): string => `${node.tagName.toLowerCase()}.
  * 形状（节点类型 / 标签 / class / 属性个数 / 子节点个数）有一处对不上就返回 false，调用方照旧
  * 整块换掉；途中已经搬过去的属性留在原地不影响结果 —— 接下来那块整个就没影了。
  */
-const PATCHED_HANDLERS = ["onclick", "ondblclick", "oncontextmenu", "onkeydown", "oninput", "onchange", "onmouseenter", "onmouseleave", "onfocus", "onblur"] as const;
+const PATCHED_HANDLERS = [
+  "onclick",
+  "ondblclick",
+  "oncontextmenu",
+  "onkeydown",
+  "oninput",
+  "onchange",
+  "onmouseenter",
+  "onmouseleave",
+  "onfocus",
+  "onblur",
+] as const;
 
 function patchSameShape(old: Node, next: Node): boolean {
   if (old.nodeType !== next.nodeType) return false;
@@ -248,26 +371,52 @@ export class App {
     const app = this;
     return {
       send: (msg) => this.socket.send(msg),
-      get ctxLogs() { return app.ctxLogs; },
+      get ctxLogs() {
+        return app.ctxLogs;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
-      get currentId() { return app.currentId; },
+      get currentId() {
+        return app.currentId;
+      },
       flashToast: (...a) => this.flashToast(...a),
       openFromList: (...a) => this.openFromList(...a),
       openSubSheet: (...a) => this.openSubSheet(...a),
       // dialog-geom: 转发 —— 上下文弹窗的 attachWindowGeom 在 context-sheet.ts 里接
       overlay: (...a) => this.overlay(...a),
-      get policy() { return app.policy; },
-      get session() { return app.session; },
+      get policy() {
+        return app.policy;
+      },
+      get session() {
+        return app.session;
+      },
       setSheet: (...a) => this.setSheet(...a),
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
-      get sheetReturn() { return app.sheetReturn; },
-      set sheetReturn(v) { app.sheetReturn = v; },
-      get stats() { return app.stats; },
-      get subSheetKind() { return app.subSheetKind; },
-      get subSheetPaint() { return app.subSheetPaint; },
-      set subSheetPaint(v) { app.subSheetPaint = v; },
-      get usage() { return app.usage; },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
+      get sheetReturn() {
+        return app.sheetReturn;
+      },
+      set sheetReturn(v) {
+        app.sheetReturn = v;
+      },
+      get stats() {
+        return app.stats;
+      },
+      get subSheetKind() {
+        return app.subSheetKind;
+      },
+      get subSheetPaint() {
+        return app.subSheetPaint;
+      },
+      set subSheetPaint(v) {
+        app.subSheetPaint = v;
+      },
+      get usage() {
+        return app.usage;
+      },
       wideBtn: (...a) => this.wideBtn(...a),
     };
   }
@@ -322,34 +471,78 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get askAutoFolded() { return app.askAutoFolded; },
-      set askAutoFolded(v) { app.askAutoFolded = v; },
-      get askAutoOpened() { return app.askAutoOpened; },
-      set askAutoOpened(v) { app.askAutoOpened = v; },
-      get askDockMuted() { return app.askDockMuted; },
-      set askDockMuted(v) { app.askDockMuted = v; },
-      get askDrafts() { return app.askDrafts; },
-      get askFolded() { return app.askFolded; },
-      set askFolded(v) { app.askFolded = v; },
-      get askLost() { return app.askLost; },
-      set askLost(v) { app.askLost = v; },
-      get asks() { return app.asks; },
-      set asks(v) { app.asks = v; },
-      get chat() { return app.chat; },
-      get collapsed() { return app.collapsed; },
+      get askAutoFolded() {
+        return app.askAutoFolded;
+      },
+      set askAutoFolded(v) {
+        app.askAutoFolded = v;
+      },
+      get askAutoOpened() {
+        return app.askAutoOpened;
+      },
+      set askAutoOpened(v) {
+        app.askAutoOpened = v;
+      },
+      get askDockMuted() {
+        return app.askDockMuted;
+      },
+      set askDockMuted(v) {
+        app.askDockMuted = v;
+      },
+      get askDrafts() {
+        return app.askDrafts;
+      },
+      get askFolded() {
+        return app.askFolded;
+      },
+      set askFolded(v) {
+        app.askFolded = v;
+      },
+      get askLost() {
+        return app.askLost;
+      },
+      set askLost(v) {
+        app.askLost = v;
+      },
+      get asks() {
+        return app.asks;
+      },
+      set asks(v) {
+        app.asks = v;
+      },
+      get chat() {
+        return app.chat;
+      },
+      get collapsed() {
+        return app.collapsed;
+      },
       compact: (...a) => this.compact(...a),
       composerPlaceholder: (...a) => this.composerPlaceholder(...a),
-      get composerText() { return app.composerText; },
-      set composerText(v) { app.composerText = v; },
-      get currentId() { return app.currentId; },
-      get els() { return app.els; },
-      get fails() { return app.fails; },
+      get composerText() {
+        return app.composerText;
+      },
+      set composerText(v) {
+        app.composerText = v;
+      },
+      get currentId() {
+        return app.currentId;
+      },
+      get els() {
+        return app.els;
+      },
+      get fails() {
+        return app.fails;
+      },
       fillHintStatus: (...a) => this.fillHintStatus(...a),
       fitComposer: (...a) => this.fitComposer(...a),
       frameView: (...a) => this.frameView(...a),
       go: (...a) => this.go(...a),
-      get lastAnsweredAsk() { return app.lastAnsweredAsk; },
-      set lastAnsweredAsk(v) { app.lastAnsweredAsk = v; },
+      get lastAnsweredAsk() {
+        return app.lastAnsweredAsk;
+      },
+      set lastAnsweredAsk(v) {
+        app.lastAnsweredAsk = v;
+      },
       noteDraft: (...a) => this.noteDraft(...a),
       openPreview: (...a) => this.openPreview(...a),
       renderPanes: (...a) => this.renderPanes(...a),
@@ -357,9 +550,13 @@ export class App {
       renderTabs: (...a) => this.renderTabs(...a),
       renderTop: (...a) => this.renderTop(...a),
       syncWorkflowHint: (...a) => this.syncWorkflowHint(...a),
-      get textarea() { return app.textarea; },
+      get textarea() {
+        return app.textarea;
+      },
       uiScale: (...a) => this.uiScale(...a),
-      get viewer() { return app.viewer; },
+      get viewer() {
+        return app.viewer;
+      },
     };
   }
 
@@ -388,15 +585,29 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get chat() { return app.chat; },
-      get currentId() { return app.currentId; },
-      get els() { return app.els; },
-      get execChildStates() { return app.execChildStates; },
+      get chat() {
+        return app.chat;
+      },
+      get currentId() {
+        return app.currentId;
+      },
+      get els() {
+        return app.els;
+      },
+      get execChildStates() {
+        return app.execChildStates;
+      },
       execDuration: (...a) => this.execDuration(...a),
-      get execRuns() { return app.execRuns; },
-      get queueTab() { return app.queueTab; },
+      get execRuns() {
+        return app.execRuns;
+      },
+      get queueTab() {
+        return app.queueTab;
+      },
       renderQueue: (...a) => this.renderQueue(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
     };
   }
 
@@ -465,31 +676,59 @@ export class App {
     const app = this;
     return {
       send: (msg) => this.socket.send(msg),
-      get branchSheet() { return app.branchSheet; },
-      set branchSheet(v) { app.branchSheet = v; },
+      get branchSheet() {
+        return app.branchSheet;
+      },
+      set branchSheet(v) {
+        app.branchSheet = v;
+      },
       closeModal: (...a) => this.closeModal(...a),
-      get collapsed() { return app.collapsed; },
-      get currentId() { return app.currentId; },
-      get els() { return app.els; },
+      get collapsed() {
+        return app.collapsed;
+      },
+      get currentId() {
+        return app.currentId;
+      },
+      get els() {
+        return app.els;
+      },
       flashToast: (...a) => this.flashToast(...a),
       ghCardActions: (...a) => this.ghCardActions(...a),
-      get ghSetup() { return app.ghSetup; },
-      get git() { return app.git; },
-      get githubPanel() { return app.githubPanel; },
-      get githubRepoAsked() { return app.githubRepoAsked; },
-      get githubRepos() { return app.githubRepos; },
-      get models() { return app.models; },
-      get modelSheet() { return app.modelSheet; },
+      get ghSetup() {
+        return app.ghSetup;
+      },
+      get git() {
+        return app.git;
+      },
+      get githubPanel() {
+        return app.githubPanel;
+      },
+      get githubRepoAsked() {
+        return app.githubRepoAsked;
+      },
+      get githubRepos() {
+        return app.githubRepos;
+      },
+      get models() {
+        return app.models;
+      },
+      get modelSheet() {
+        return app.modelSheet;
+      },
       newSessionWith: (...a) => this.newSessionWith(...a),
       openFromList: (...a) => this.openFromList(...a),
       // dialog-geom: 转发 —— 评审相关弹窗的 attachWindowGeom 在 review-panel.ts 里接
       overlay: (...a) => this.overlay(...a),
       prefill: (...a) => this.prefill(...a),
-      get queueTab() { return app.queueTab; },
+      get queueTab() {
+        return app.queueTab;
+      },
       refreshGit: (...a) => this.refreshGit(...a),
       renderQueue: (...a) => this.renderQueue(...a),
       selectQueueTab: (...a) => this.selectQueueTab(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       togglePane: (...a) => this.togglePane(...a),
     };
   }
@@ -512,13 +751,23 @@ export class App {
     const app = this;
     return {
       send: (msg) => this.socket.send(msg),
-      get currentId() { return app.currentId; },
+      get currentId() {
+        return app.currentId;
+      },
       currentWs: (...a) => this.currentWs(...a),
-      get els() { return app.els; },
+      get els() {
+        return app.els;
+      },
       flashToast: (...a) => this.flashToast(...a),
-      get notesSheet() { return app.notesSheet; },
-      get session() { return app.session; },
-      get workspaces() { return app.workspaces; },
+      get notesSheet() {
+        return app.notesSheet;
+      },
+      get session() {
+        return app.session;
+      },
+      get workspaces() {
+        return app.workspaces;
+      },
     };
   }
 
@@ -562,15 +811,27 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       closeSheet: (...a) => this.closeSheet(...a),
-      get currentId() { return app.currentId; },
-      get els() { return app.els; },
-      get fails() { return app.fails; },
+      get currentId() {
+        return app.currentId;
+      },
+      get els() {
+        return app.els;
+      },
+      get fails() {
+        return app.fails;
+      },
       // dialog-geom: 转发 —— 子代理详情的抓手由 bg-runs.ts 在建窗处 attachWindowGeom
       overlay: (...a) => this.overlay(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       setSheet: (...a) => this.setSheet(...a),
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
     };
   }
 
@@ -605,7 +866,10 @@ export class App {
   private mkWaits = new Map<string, (res: { path?: string; error?: string }) => void>();
   /** Session whose claim is in flight: spawning pi takes a few seconds. */
   private claiming: string | null = null;
-  private usage: { contextTokens: number | null; contextWindow: number | null } = { contextTokens: null, contextWindow: null };
+  private usage: { contextTokens: number | null; contextWindow: number | null } = {
+    contextTokens: null,
+    contextWindow: null,
+  };
   /** #484：当前会话解析后的两条阈值（会话 > 项目 > 全局，再按当前窗口夹取）。 */
   private policy: CtxPolicy | null = null;
   /** Extension status lines / widgets / title for the current session (#18). */
@@ -620,15 +884,27 @@ export class App {
     const app = this;
     return {
       send: (msg) => this.socket.send(msg),
-      get composerText() { return app.composerText; },
-      set composerText(v) { app.composerText = v; },
-      get currentId() { return app.currentId; },
-      get els() { return app.els; },
+      get composerText() {
+        return app.composerText;
+      },
+      set composerText(v) {
+        app.composerText = v;
+      },
+      get currentId() {
+        return app.currentId;
+      },
+      get els() {
+        return app.els;
+      },
       fitComposer: (...a) => this.fitComposer(...a),
       noteDraft: (...a) => this.noteDraft(...a),
       openPreview: (...a) => this.openPreview(...a),
-      get session() { return app.session; },
-      get textarea() { return app.textarea; },
+      get session() {
+        return app.session;
+      },
+      get textarea() {
+        return app.textarea;
+      },
     };
   }
 
@@ -641,15 +917,25 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get chat() { return app.chat; },
+      get chat() {
+        return app.chat;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
-      get currentId() { return app.currentId; },
+      get currentId() {
+        return app.currentId;
+      },
       // dialog-geom: 转发 —— /tree 会话树表，几何在 TreeSheet.open() 里 attachWindowGeom
       overlay: (...a) => this.overlay(...a),
       setSheet: (...a) => this.setSheet(...a),
-      get sheet() { return app.sheet; },
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
+      get sheet() {
+        return app.sheet;
+      },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
     };
   }
 
@@ -688,17 +974,33 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get deps() { return app.depsPanel.deps; },
-      get depsAt() { return app.depsPanel.depsAt; },
-      get depsLoading() { return app.depsPanel.depsLoading; },
+      get deps() {
+        return app.depsPanel.deps;
+      },
+      get depsAt() {
+        return app.depsPanel.depsAt;
+      },
+      get depsLoading() {
+        return app.depsPanel.depsLoading;
+      },
       loadDeps: (...a) => this.depsPanel.load(...a),
-      get models() { return app.models; },
+      get models() {
+        return app.models;
+      },
       paintSettings: (...a) => this.paintSettings(...a),
       paintSettingsJson: (...a) => this.paintSettingsJson(...a),
-      get session() { return app.session; },
-      get settingsView() { return app.settingsView; },
-      get subagentsScan() { return app.subagentsScan; },
-      set subagentsScan(v) { app.subagentsScan = v; },
+      get session() {
+        return app.session;
+      },
+      get settingsView() {
+        return app.settingsView;
+      },
+      get subagentsScan() {
+        return app.subagentsScan;
+      },
+      set subagentsScan(v) {
+        app.subagentsScan = v;
+      },
       flashSettings: (...a) => this.flashSettings(...a),
       sheetKind: () => this.sheetKind,
       settingsTab: () => this.settingsTab,
@@ -709,7 +1011,13 @@ export class App {
    * D161: 设置面板底部那块「把现有会话也改掉」。`permDefaultsFor` 是已经问过桥的 cwd key
    * （空串 = 全局页），这样重绘不会一直重问同一个问题。
    */
-  private permDefaults: { cwd: string | null; mode: string; source: string; path: string | null; total: number } | null = null;
+  private permDefaults: {
+    cwd: string | null;
+    mode: string;
+    source: string;
+    path: string | null;
+    total: number;
+  } | null = null;
   private permDefaultsFor: string | null = null;
   /** settings-passphrase.ts */
   private readonly passphrasePage = new PassphrasePage(this.hostPassphrasePage());
@@ -721,9 +1029,13 @@ export class App {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
       flashSettings: (...a) => this.flashSettings(...a),
-      get me() { return app.me; },
+      get me() {
+        return app.me;
+      },
       paintSettings: (...a) => this.paintSettings(...a),
-      get stepUntil() { return app.stepUntil; },
+      get stepUntil() {
+        return app.stepUntil;
+      },
       sheetKind: () => this.sheetKind,
       settingsTab: () => this.settingsTab,
     };
@@ -745,9 +1057,13 @@ export class App {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
       paintSettings: (...a) => this.paintSettings(...a),
-      get settingsTab() { return app.settingsTab; },
+      get settingsTab() {
+        return app.settingsTab;
+      },
       flashSettings: (...a) => this.flashSettings(...a),
-      get sheetKind() { return app.sheetKind; },
+      get sheetKind() {
+        return app.sheetKind;
+      },
     };
   }
 
@@ -765,25 +1081,43 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get cliOps() { return app.cliOps; },
-      get cliRun() { return app.cliRun; },
+      get cliOps() {
+        return app.cliOps;
+      },
+      get cliRun() {
+        return app.cliRun;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
-      get currentId() { return app.currentId; },
+      get currentId() {
+        return app.currentId;
+      },
       flashSettings: (...a) => this.flashSettings(...a),
       flashToast: (...a) => this.flashToast(...a),
-      get me() { return app.me; },
+      get me() {
+        return app.me;
+      },
       opFor: (...a) => this.opFor(...a),
       opLabel: (...a) => this.opLabel(...a),
       // dialog-geom: 转发 —— 扩展管理器与市场弹窗的 attachWindowGeom 在 ext-manager.ts 里接
       overlay: (...a) => this.overlay(...a),
       paintSettings: (...a) => this.paintSettings(...a),
       piCli: (...a) => this.piCli(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       setSheet: (...a) => this.setSheet(...a),
-      get settingsTab() { return app.settingsTab; },
-      get sheet() { return app.sheet; },
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
+      get settingsTab() {
+        return app.settingsTab;
+      },
+      get sheet() {
+        return app.sheet;
+      },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
     };
   }
 
@@ -795,10 +1129,14 @@ export class App {
     const app = this;
     return {
       execTabLive: (...a) => this.execTabLive(...a),
-      get extMgr() { return app.extMgr; },
+      get extMgr() {
+        return app.extMgr;
+      },
       paintSettings: (...a) => this.paintSettings(...a),
       renderQueue: (...a) => this.renderQueue(...a),
-      get sheetKind() { return app.sheetKind; },
+      get sheetKind() {
+        return app.sheetKind;
+      },
     };
   }
 
@@ -806,7 +1144,13 @@ export class App {
   private hintTools: HTMLElement | null = null;
   private skillButton: HTMLButtonElement | null = null;
   private attachButton: HTMLButtonElement | null = null;
-  private cliRun: { runId: string | null; op: string; out: string; code: number | null | undefined; error?: string } | null = null;
+  private cliRun: {
+    runId: string | null;
+    op: string;
+    out: string;
+    code: number | null | undefined;
+    error?: string;
+  } | null = null;
   /**
    * D113: the writes this page started and has not seen finish, keyed by the `reqId` it sent. Each one
    * names the row it belongs to, so only that row's buttons wait — clicks on other rows queue up.
@@ -823,16 +1167,28 @@ export class App {
       act: (...a) => this.act(...a),
       closeSheet: (...a) => this.closeSheet(...a),
       closeSkillPalette: (...a) => this.closeSkillPalette(...a),
-      get currentId() { return app.currentId; },
-      get me() { return app.me; },
+      get currentId() {
+        return app.currentId;
+      },
+      get me() {
+        return app.me;
+      },
       openPreview: (...a) => this.openPreview(...a),
       // dialog-geom: 转发 —— 技能商店的 attachWindowGeom 在 skill-store.ts 的 openSkillStore 里接
       overlay: (...a) => this.overlay(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       setSheet: (...a) => this.setSheet(...a),
-      get sheet() { return app.sheet; },
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
+      get sheet() {
+        return app.sheet;
+      },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
     };
   }
 
@@ -846,18 +1202,30 @@ export class App {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
       closeModal: (...a) => this.closeModal(...a),
-      get currentId() { return app.currentId; },
-      get extMgr() { return app.extMgr; },
-      get me() { return app.me; },
+      get currentId() {
+        return app.currentId;
+      },
+      get extMgr() {
+        return app.extMgr;
+      },
+      get me() {
+        return app.me;
+      },
       opFor: (...a) => this.opFor(...a),
       // dialog-geom: 转发 —— 「更新 pi？」确认框，几何由 PiUpdatePanel 那一侧注明
       overlay: (...a) => this.overlay(...a),
       paintSettings: (...a) => this.paintSettings(...a),
       piCli: (...a) => this.piCli(...a),
       renderQueue: (...a) => this.renderQueue(...a),
-      get session() { return app.session; },
-      get settingsTab() { return app.settingsTab; },
-      set settingsTab(v) { app.settingsTab = v; },
+      get session() {
+        return app.session;
+      },
+      get settingsTab() {
+        return app.settingsTab;
+      },
+      set settingsTab(v) {
+        app.settingsTab = v;
+      },
     };
   }
 
@@ -871,19 +1239,31 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get chat() { return app.chat; },
+      get chat() {
+        return app.chat;
+      },
       compact: (...a) => this.compact(...a),
-      get els() { return app.els; },
+      get els() {
+        return app.els;
+      },
       flashToast: (...a) => this.flashToast(...a),
       // dialog-geom: 转发 —— 终端 dock 的抓手在 term-dock.ts 的 wireTermGrip 里接
       overlay: (...a) => this.overlay(...a),
-      get prefs() { return app.prefs; },
+      get prefs() {
+        return app.prefs;
+      },
       raiseWindow: (...a) => this.raiseWindow(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       setWideLabel: (...a) => this.setWideLabel(...a),
       uiScale: (...a) => this.uiScale(...a),
-      get winFront() { return app.winFront; },
-      set winFront(v) { app.winFront = v; },
+      get winFront() {
+        return app.winFront;
+      },
+      set winFront(v) {
+        app.winFront = v;
+      },
       wireWindowRaise: (...a) => this.wireWindowRaise(...a),
     };
   }
@@ -892,7 +1272,10 @@ export class App {
   private queue: { steering: string[]; followUp: string[] } = { steering: [], followUp: [] };
   private queueBar: HTMLElement | null = null;
   /** Cumulative numbers from get_session_stats, for the 会话 section of the model sheet (#15). */
-  private stats: { tokens: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number } | null; cost: number | null } = {
+  private stats: {
+    tokens: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number } | null;
+    cost: number | null;
+  } = {
     tokens: null,
     cost: null,
   };
@@ -928,33 +1311,77 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get dragId() { return app.dragId; },
-      set dragId(v) { app.dragId = v; },
-      get dragPool() { return app.dragPool; },
-      set dragPool(v) { app.dragPool = v; },
-      get dragScope() { return app.dragScope; },
-      get dropLine() { return app.dropLine; },
-      set dropLine(v) { app.dropLine = v; },
-      get els() { return app.els; },
+      get dragId() {
+        return app.dragId;
+      },
+      set dragId(v) {
+        app.dragId = v;
+      },
+      get dragPool() {
+        return app.dragPool;
+      },
+      set dragPool(v) {
+        app.dragPool = v;
+      },
+      get dragScope() {
+        return app.dragScope;
+      },
+      get dropLine() {
+        return app.dropLine;
+      },
+      set dropLine(v) {
+        app.dropLine = v;
+      },
+      get els() {
+        return app.els;
+      },
       expandWs: (...a) => this.expandWs(...a),
-      get filter() { return app.filter; },
+      get filter() {
+        return app.filter;
+      },
       flashToast: (...a) => this.flashToast(...a),
-      get manage() { return app.manage; },
-      set manage(v) { app.manage = v; },
+      get manage() {
+        return app.manage;
+      },
+      set manage(v) {
+        app.manage = v;
+      },
       matchesFilter: (...a) => this.matchesFilter(...a),
-      get pendingFocus() { return app.pendingFocus; },
-      set pendingFocus(v) { app.pendingFocus = v; },
+      get pendingFocus() {
+        return app.pendingFocus;
+      },
+      set pendingFocus(v) {
+        app.pendingFocus = v;
+      },
       projectNameOf: (...a) => this.projectNameOf(...a),
       renderSessions: (...a) => this.renderSessions(...a),
-      get sessions() { return app.sessions; },
-      get workspaces() { return app.workspaces; },
-      get wsPopBody() { return app.wsPopBody; },
-      get wsRenameDraft() { return app.wsRenameDraft; },
-      set wsRenameDraft(v) { app.wsRenameDraft = v; },
-      get wsRenameFocus() { return app.wsRenameFocus; },
-      set wsRenameFocus(v) { app.wsRenameFocus = v; },
-      get wsRenameId() { return app.wsRenameId; },
-      set wsRenameId(v) { app.wsRenameId = v; },
+      get sessions() {
+        return app.sessions;
+      },
+      get workspaces() {
+        return app.workspaces;
+      },
+      get wsPopBody() {
+        return app.wsPopBody;
+      },
+      get wsRenameDraft() {
+        return app.wsRenameDraft;
+      },
+      set wsRenameDraft(v) {
+        app.wsRenameDraft = v;
+      },
+      get wsRenameFocus() {
+        return app.wsRenameFocus;
+      },
+      set wsRenameFocus(v) {
+        app.wsRenameFocus = v;
+      },
+      get wsRenameId() {
+        return app.wsRenameId;
+      },
+      set wsRenameId(v) {
+        app.wsRenameId = v;
+      },
       socketStatus: () => this.socket.status,
     };
   }
@@ -995,40 +1422,68 @@ export class App {
     const app = this;
     return {
       sheet: this.sheetHost(),
-      get currentSheet() { return app.sheet; },
+      get currentSheet() {
+        return app.sheet;
+      },
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
       applyPrefs: (...a) => this.applyPrefs(...a),
-      get connected() { return app.connected; },
-      get currentId() { return app.currentId; },
+      get connected() {
+        return app.connected;
+      },
+      get currentId() {
+        return app.currentId;
+      },
       enablePush: (...a) => this.enablePush(...a),
       flashSettings: (...a) => this.flashSettings(...a),
       flashToast: (...a) => this.flashToast(...a),
-      get foldsFrozen() { return app.foldsFrozen; },
-      set foldsFrozen(v) { app.foldsFrozen = v; },
-      get me() { return app.me; },
+      get foldsFrozen() {
+        return app.foldsFrozen;
+      },
+      set foldsFrozen(v) {
+        app.foldsFrozen = v;
+      },
+      get me() {
+        return app.me;
+      },
       openContextInsightSheet: (...a) => this.ctxSheet.openContextInsightSheet(...a),
       openSettingsSheet: (...a) => this.openSettingsSheet(...a),
       paintConsoleFolds: (...a) => this.paintConsoleFolds(...a),
       paintRegionScales: (...a) => this.paintRegionScales(...a),
       pickTheme: (...a) => this.pickTheme(...a),
-      get prefs() { return app.prefs; },
-      set prefs(v) { app.prefs = v; },
+      get prefs() {
+        return app.prefs;
+      },
+      set prefs(v) {
+        app.prefs = v;
+      },
       renderChat: (...a) => this.renderChat(...a),
       renderPanes: (...a) => this.renderPanes(...a),
       renderTop: (...a) => this.renderTop(...a),
       resetTermGeom: (...a) => this.term.resetTermGeom(...a),
       setPrefLang: (...a) => this.setPrefLang(...a),
       setTabsMax: (...a) => this.setTabsMax(...a),
-      get sheetReturn() { return app.sheetReturn; },
-      set sheetReturn(v) { app.sheetReturn = v; },
+      get sheetReturn() {
+        return app.sheetReturn;
+      },
+      set sheetReturn(v) {
+        app.sheetReturn = v;
+      },
       syncCompact: (...a) => this.syncCompact(...a),
       syncGithubCards: (...a) => this.syncGithubCards(...a),
       syncLongCards: (...a) => this.syncLongCards(...a),
-      get tunnel() { return app.tunnel; },
-      set tunnel(v) { app.tunnel = v; },
-      get uiPrefs() { return app.uiPrefs; },
-      get workspaces() { return app.workspaces; },
+      get tunnel() {
+        return app.tunnel;
+      },
+      set tunnel(v) {
+        app.tunnel = v;
+      },
+      get uiPrefs() {
+        return app.uiPrefs;
+      },
+      get workspaces() {
+        return app.workspaces;
+      },
     };
   }
 
@@ -1049,12 +1504,18 @@ export class App {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
     return {
-      get chat() { return app.chat; },
+      get chat() {
+        return app.chat;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
       runAction: (...a) => this.runAction(...a),
       setSheet: (...a) => this.setSheet(...a),
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
       withdrawBoot: (...a) => this.withdrawBoot(...a),
     };
   }
@@ -1328,7 +1789,25 @@ export class App {
     this.els.fsearch = fsearch;
     // #96：「当前在哪」那颗自己是一个挂载点，不绑死在 topbar 的结构里（#97 / #98 换布局时
     // 只要把它挪到别处）。A 里它在行 2 的最左，B/C/D 里挪进顶栏（见 `paintShell()`）。
-    topbar.append(collapseLeft, dot, nowSlotTop, title, sub, files, term, fs, notes, peer, scratch, jira, mail, fsearch, this.hotChip, look, collapseRight);
+    topbar.append(
+      collapseLeft,
+      dot,
+      nowSlotTop,
+      title,
+      sub,
+      files,
+      term,
+      fs,
+      notes,
+      peer,
+      scratch,
+      jira,
+      mail,
+      fsearch,
+      this.hotChip,
+      look,
+      collapseRight,
+    );
     const main = el("div", "main");
 
     const sessionsPane = el("section", "pane");
@@ -1470,7 +1949,39 @@ export class App {
     shell.append(topbar, wsTabsRow, sessionRow, mainWrap, tabs);
     app.append(shell);
 
-    Object.assign(this.els, { topbar, wsTabsRow, wsTabs, wsTabsAdd, wsTabsMore, sessionRow, pinStrip, collapseLeft, collapseRight, look, files, term, fs, dot, title, sub, main, sessionsPane, sessionsInner, manageBar, sessFilter, manageBtn, binBtn, newBtn, sessList, chatPane, scroll, composerHost, queuePane, queueInner, tabs });
+    Object.assign(this.els, {
+      topbar,
+      wsTabsRow,
+      wsTabs,
+      wsTabsAdd,
+      wsTabsMore,
+      sessionRow,
+      pinStrip,
+      collapseLeft,
+      collapseRight,
+      look,
+      files,
+      term,
+      fs,
+      dot,
+      title,
+      sub,
+      main,
+      sessionsPane,
+      sessionsInner,
+      manageBar,
+      sessFilter,
+      manageBtn,
+      binBtn,
+      newBtn,
+      sessList,
+      chatPane,
+      scroll,
+      composerHost,
+      queuePane,
+      queueInner,
+      tabs,
+    });
     this.shellEl = shell;
     this.reminders = new ReminderCenter({
       /* A 壳（且不窄）钉在 ★ 行右端；B/C/D 与窄屏退回顶栏 —— 那几套壳里这一行根本不画。 */
@@ -1569,7 +2080,9 @@ export class App {
     // 图片字节在会话文件里，只有 app 知道当前会话 id；刚发出、还没落盘的 `user:N` 气泡由桥内存兜底。
     this.chat.setImageSource((itemId, index) => {
       const id = this.currentId;
-      return id ? `/api/session/image?id=${encodeURIComponent(id)}&item=${encodeURIComponent(itemId)}&n=${index}` : null;
+      return id
+        ? `/api/session/image?id=${encodeURIComponent(id)}&item=${encodeURIComponent(itemId)}&n=${index}`
+        : null;
     });
     this.chat.onBashStop = () => this.act(() => this.socket.send({ type: "abortBash", sessionId: this.currentId }));
     this.syncGithubCards();
@@ -1734,7 +2247,11 @@ export class App {
     // `this.sheet` 存的是 `.st-back`，见 `openDisplaySheet()`），所以先归一成那扇 `.st-console`。
     // `clientWidth` 在 zoom 子树里返回的是**布局 px**（1400 窗口、zoom 2 实测：rect 1378 / clientWidth 688），
     // 正好是后面那几个阈值要的单位，不要再除一道 zoom。
-    const panel = con ? (con.matches(".st-console") ? con : con.querySelector<HTMLElement>(":scope > .st-console")) : null;
+    const panel = con
+      ? con.matches(".st-console")
+        ? con
+        : con.querySelector<HTMLElement>(":scope > .st-console")
+      : null;
     const measured = panel && panel.clientWidth > 0 ? panel.clientWidth : null;
     const w = measured ?? Math.min(1080 * frame, this.consoleAvail(con)) / z;
     // 档位会反过来改变面板宽度（窄版把宿主 padding 改小、面板 `width:100%`），所以**出档要带滞回**：
@@ -1801,7 +2318,6 @@ export class App {
     this.applyQueueTabEvent({ type: "asks", count: this.asks.length, arrived: asksArrived });
     this.applyQueueTabEvent({ type: "approvals", count: this.approvals.length });
   }
-
 
   private togglePane(side: "sessions" | "queue"): void {
     this.collapsed[side] = !this.collapsed[side];
@@ -1948,7 +2464,12 @@ export class App {
       const { images, others } = splitImages(Array.from(ev.dataTransfer.files));
       if (images.length) void this.addImages(images);
       if (others.length) {
-        this.warn(tr("浏览器拖拽拿不到「{p1}」的完整路径。请在资源管理器里复制它再 {p2}，或用「文件」按钮选", { p1: others.map((f) => f.name).join(tr("、")), p2: PASTE_KEY }));
+        this.warn(
+          tr("浏览器拖拽拿不到「{p1}」的完整路径。请在资源管理器里复制它再 {p2}，或用「文件」按钮选", {
+            p1: others.map((f) => f.name).join(tr("、")),
+            p2: PASTE_KEY,
+          }),
+        );
       }
     });
     if (!this.compact()) this.tab = "sessions";
@@ -2004,9 +2525,12 @@ export class App {
   private noteDraft(): void {
     if (!this.currentId) return;
     if (this.composerText || this.images.length || this.pastes.length) {
-      this.drafts.set(this.currentId, { text: this.composerText, images: [...this.images], pastes: this.pastes.map((p) => ({ ...p })) });
-    }
-    else this.drafts.delete(this.currentId);
+      this.drafts.set(this.currentId, {
+        text: this.composerText,
+        images: [...this.images],
+        pastes: this.pastes.map((p) => ({ ...p })),
+      });
+    } else this.drafts.delete(this.currentId);
     this.persistDrafts();
   }
 
@@ -2223,7 +2747,9 @@ export class App {
         }
         if (msg.workspace) this.workspaces = msg.workspace as WorkspaceState;
         // #278：旧桥不带 caps —— 缺这一项就当它不会按目录建组。
-        this.bridgeCaps = Array.isArray(msg.caps) ? (msg.caps as unknown[]).filter((c): c is string => typeof c === "string") : [];
+        this.bridgeCaps = Array.isArray(msg.caps)
+          ? (msg.caps as unknown[]).filter((c): c is string => typeof c === "string")
+          : [];
         this.publicAccess = msg.public === true;
         this.execChildSubscribed.clear();
         // 自定义工作流：断线重连后重新要一次列表（上一次可能没发出去，或文件已在别处改过）。
@@ -2317,11 +2843,13 @@ export class App {
         this.policy = (msg.policy as CtxPolicy | null) ?? null;
         this.ext = (msg.ext as ExtUi | undefined) ?? { status: [], widgets: [], title: null };
         if ("trust" in msg) this.trust = (msg.trust as TrustState | null) ?? null;
-        this.queue = msg.queue ? { steering: msg.queue.steering ?? [], followUp: msg.queue.followUp ?? [] } : { steering: [], followUp: [] };
-        this.execPlan = msg.plan && typeof msg.plan === "object" ? msg.plan as ExecPlanSnapshot : null;
+        this.queue = msg.queue
+          ? { steering: msg.queue.steering ?? [], followUp: msg.queue.followUp ?? [] }
+          : { steering: [], followUp: [] };
+        this.execPlan = msg.plan && typeof msg.plan === "object" ? (msg.plan as ExecPlanSnapshot) : null;
         this.execPlanRounds = Array.isArray((msg.history as SessionHistory | undefined)?.turns)
-          ? (msg.history as SessionHistory).turns!
-              // 问卷卡也占刻度带（#rail-ask），但「执行→计划」的轮次编号只数用户消息，不然 round 全部错位。
+          ? (msg.history as SessionHistory)
+              .turns!// 问卷卡也占刻度带（#rail-ask），但「执行→计划」的轮次编号只数用户消息，不然 round 全部错位。
               .filter((turn) => turn.kind !== "ask")
               .map((turn, index) => ({ id: turn.id, ordinal: index + 1 }))
           : [];
@@ -2385,7 +2913,9 @@ export class App {
         const turns = (msg.history as SessionHistory | undefined)?.turns;
         // 同上：刻度带上的问卷卡不进计划轮次（`kind` 缺省的老桥当 user）。
         if (Array.isArray(turns))
-          this.execPlanRounds = turns.filter((turn) => turn.kind !== "ask").map((turn, index) => ({ id: turn.id, ordinal: index + 1 }));
+          this.execPlanRounds = turns
+            .filter((turn) => turn.kind !== "ask")
+            .map((turn, index) => ({ id: turn.id, ordinal: index + 1 }));
         this.chat.reset((msg.items ?? []) as Item[], msg.history as SessionHistory | undefined);
         if (this.execTabLive()) this.renderQueue();
         // 刷新 / 换设备回来：快照里那些失败的条目也要能被「总结」到，不然按钮永远不亮。
@@ -2395,7 +2925,7 @@ export class App {
         break;
       case "plan":
         if (msg.sessionId !== this.currentId) break;
-        this.execPlan = msg.plan && typeof msg.plan === "object" ? msg.plan as ExecPlanSnapshot : null;
+        this.execPlan = msg.plan && typeof msg.plan === "object" ? (msg.plan as ExecPlanSnapshot) : null;
         if (this.execTabLive()) this.renderQueue();
         break;
       case "history":
@@ -2409,10 +2939,13 @@ export class App {
       case "item.add":
         if (msg.sessionId !== this.currentId) break;
         const item = msg.item as Item;
-        const latestRoundBefore = [...this.chat.loadedItems()].reverse().find(
-          (loaded) => loaded.kind === "user" && loaded.id !== item.id && loaded.id !== msg.clientId,
-        );
-        if (item.kind === "user" && (this.execSelectedRound === null || this.execSelectedRound === latestRoundBefore?.id)) {
+        const latestRoundBefore = [...this.chat.loadedItems()]
+          .reverse()
+          .find((loaded) => loaded.kind === "user" && loaded.id !== item.id && loaded.id !== msg.clientId);
+        if (
+          item.kind === "user" &&
+          (this.execSelectedRound === null || this.execSelectedRound === latestRoundBefore?.id)
+        ) {
           this.execSelectedRound = null;
           this.execSelectedPlanTaskId = null;
         }
@@ -2458,16 +2991,20 @@ export class App {
         const runId = String(msg.runId ?? "");
         const incoming = Array.isArray(msg.items) ? (msg.items as Item[]) : [];
         const previous = this.execChildStates.get(runId);
-        const items = msg.type === "exec.child.snapshot" || msg.reset === true
-          ? incoming
-          : [...new Map([...(previous?.items ?? []), ...incoming].map((item) => [item.id, item])).values()];
+        const items =
+          msg.type === "exec.child.snapshot" || msg.reset === true
+            ? incoming
+            : [...new Map([...(previous?.items ?? []), ...incoming].map((item) => [item.id, item])).values()];
         this.execChildErrors.delete(runId);
         this.execChildStates.set(runId, {
           items,
-          plan: msg.plan === undefined
-            ? previous?.plan ?? null
-            : msg.plan && typeof msg.plan === "object" ? msg.plan as ExecPlanSnapshot : null,
-          stats: msg.stats && typeof msg.stats === "object" ? msg.stats as ExecStatsSnapshot : null,
+          plan:
+            msg.plan === undefined
+              ? (previous?.plan ?? null)
+              : msg.plan && typeof msg.plan === "object"
+                ? (msg.plan as ExecPlanSnapshot)
+                : null,
+          stats: msg.stats && typeof msg.stats === "object" ? (msg.stats as ExecStatsSnapshot) : null,
           state: msg.state === "done" || msg.state === "failed" ? msg.state : "running",
           pending: msg.pending === true,
         });
@@ -2490,7 +3027,10 @@ export class App {
         break;
       case "queue":
         if (msg.sessionId !== this.currentId) break;
-        this.queue = { steering: Array.isArray(msg.steering) ? msg.steering.map(String) : [], followUp: Array.isArray(msg.followUp) ? msg.followUp.map(String) : [] };
+        this.queue = {
+          steering: Array.isArray(msg.steering) ? msg.steering.map(String) : [],
+          followUp: Array.isArray(msg.followUp) ? msg.followUp.map(String) : [],
+        };
         this.fillQueueBar();
         break;
       case "item.replace":
@@ -2602,7 +3142,10 @@ export class App {
           this.socket.send({ type: "mail.confirm.done", reqId, ok: false, reason: "stale" });
           break;
         }
-        if (!this.mailConfirm) this.mailConfirm = new MailConfirmDialog({ send: (ack) => this.socket.send({ type: "mail.confirm.done", ...ack }) });
+        if (!this.mailConfirm)
+          this.mailConfirm = new MailConfirmDialog({
+            send: (ack) => this.socket.send({ type: "mail.confirm.done", ...ack }),
+          });
         this.mailConfirm.ask(reqId, frame.mail);
         break;
       }
@@ -2638,7 +3181,10 @@ export class App {
         // Only the answer to the question this sheet asked: a slow reply for another project must
         // not repaint this one with somebody else's count.
         const cwd = typeof msg.cwd === "string" ? msg.cwd : null;
-        const want = this.settingsTab === "global" && this.settingsScope === "project" ? (this.settingsView.project?.cwd ?? "") : "";
+        const want =
+          this.settingsTab === "global" && this.settingsScope === "project"
+            ? (this.settingsView.project?.cwd ?? "")
+            : "";
         if ((cwd ?? "") !== want) break;
         this.permDefaults = {
           cwd,
@@ -2658,7 +3204,11 @@ export class App {
         break;
       }
       case "attendance.reminder":
-        this.showAttendanceReminder(String(msg.title ?? tr("加班申请提醒")), String(msg.body ?? ""), String(msg.tag ?? ""));
+        this.showAttendanceReminder(
+          String(msg.title ?? tr("加班申请提醒")),
+          String(msg.body ?? ""),
+          String(msg.tag ?? ""),
+        );
         break;
       case "reminders": {
         this.reminders?.setView(msg as any);
@@ -2688,9 +3238,15 @@ export class App {
         };
         // D120 / #78：`saved` 只在回答一次阈值写入时出现。
         if (msg.saved === true) this.flashSettings(tr("已保存：空闲阈值下一个 tick 就生效，不用重启桥。"));
-        if (msg.saved === false) this.flashSettings(tr("没有保存：空闲与水位必须是大于 0 的数；归档后释放可以是 0（不释放）。"), true);
+        if (msg.saved === false)
+          this.flashSettings(tr("没有保存：空闲与水位必须是大于 0 的数；归档后释放可以是 0（不释放）。"), true);
         // 回答自己的写入一定要重画；每分钟一次的广播则不能把正在输入的阈值抢掉（换 DOM 就是丢光标、丢草稿）。
-        if (this.sheetKind === "settings" && this.settingsTab === "runtime" && (msg.saved !== undefined || !runtimeThresholdFocused())) this.paintSettings();
+        if (
+          this.sheetKind === "settings" &&
+          this.settingsTab === "runtime" &&
+          (msg.saved !== undefined || !runtimeThresholdFocused())
+        )
+          this.paintSettings();
         break;
       case "runtime.sleepAll": {
         // D120 / #80：回执点名没睡的那几个，比一个「完成」有用得多。
@@ -2703,7 +3259,12 @@ export class App {
       }
       case "lockext":
         this.lockExt = { installed: Boolean(msg.installed), path: String(msg.path ?? "") };
-        if (msg.saved) this.flashSettings(msg.installed ? tr("已装进 pi 的全局扩展：之后启动的终端 pi 会登记自己开着的会话") : tr("已从 pi 的全局扩展里移除"));
+        if (msg.saved)
+          this.flashSettings(
+            msg.installed
+              ? tr("已装进 pi 的全局扩展：之后启动的终端 pi 会登记自己开着的会话")
+              : tr("已从 pi 的全局扩展里移除"),
+          );
         if (this.sheetKind === "settings" && this.settingsTab === "global") this.paintSettings();
         break;
       // 装 gh / 登录 gh（D428）：设备码只发给发起登录的那条连接，所以这里只交给 store。
@@ -2717,7 +3278,10 @@ export class App {
         if (msg.sessionId && msg.sessionId !== this.currentId) break;
         if (!githubFeature(this.prefs).autoPanel) break;
         const number = Number(msg.number);
-        this.openGithubPanel(Number.isFinite(number) && number > 0 ? number : undefined, String(msg.repo ?? "") || undefined);
+        this.openGithubPanel(
+          Number.isFinite(number) && number > 0 ? number : undefined,
+          String(msg.repo ?? "") || undefined,
+        );
         break;
       }
       // `gh pr list` / `gh pr view` 这类的收尾：不抢栏位，面板开着就顺手刷一下。
@@ -2761,10 +3325,12 @@ export class App {
         // 没有 reqId 的 done（老桥 / 另一个标签页起的）也要把对应行放开，否则那颗按钮永远停在
         // 「排队中…」——宁可多放一个，也不要卡死一行。
         if (msg.reqId) this.cliOps.delete(String(msg.reqId));
-        else for (const [id, entry] of this.cliOps) if (entry.op === op) {
-          this.cliOps.delete(id);
-          break;
-        }
+        else
+          for (const [id, entry] of this.cliOps)
+            if (entry.op === op) {
+              this.cliOps.delete(id);
+              break;
+            }
         if (this.cliRun && (this.cliRun.runId === msg.runId || !this.cliRun.runId)) {
           this.cliRun.code = typeof msg.code === "number" ? msg.code : null;
           if (msg.error) this.cliRun.error = errText(msg);
@@ -2795,10 +3361,11 @@ export class App {
             if (mine) mine.state = "running";
           }
         } else if (msg.state === "done") {
-          for (const [id, entry] of this.cliOps) if (entry.op === opName) {
-            this.cliOps.delete(id);
-            break;
-          }
+          for (const [id, entry] of this.cliOps)
+            if (entry.op === opName) {
+              this.cliOps.delete(id);
+              break;
+            }
         }
         if (msg.state === "done" && msg.error) this.flashSettings(String(msg.error), true);
         this.extMgr.paintExtIfOpen();
@@ -2842,10 +3409,14 @@ export class App {
         // `Inventory` 与这里的 `ExtInventory` 是同一份契约，RPC 只是丢了类型。
         this.extMgr.extInv = mergeInventory(this.extMgr.extInv, msg as unknown as ExtInventory);
         // 失败卡片要靠「装了什么」给插件点名：pi 的 RPC 不提供 extensionId，只有文本可用。
-        setKnownPlugins([
-          ...this.extMgr.extInv.packages.map((p) => p.name ?? ""),
-          ...this.extMgr.extInv.extensions.flatMap((e) => [e.id, e.label]),
-        ].map((n) => n.split(/[\\/]/).pop() ?? n).map((n) => n.replace(/\.(ts|js|mjs|cjs)$/i, "")));
+        setKnownPlugins(
+          [
+            ...this.extMgr.extInv.packages.map((p) => p.name ?? ""),
+            ...this.extMgr.extInv.extensions.flatMap((e) => [e.id, e.label]),
+          ]
+            .map((n) => n.split(/[\\/]/).pop() ?? n)
+            .map((n) => n.replace(/\.(ts|js|mjs|cjs)$/i, "")),
+        );
         if (this.extMgr.extInv.mcpReady) this.extMgr.extInvLoading = false;
         if (this.extMgr.extInv.versionsChecked) {
           this.extMgr.extCheckLoading = false;
@@ -2874,7 +3445,12 @@ export class App {
       case "import.result": {
         this.treeSheet.branching = false;
         if (msg.error) {
-          this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("{p1}失败：{p2}", { p1: msg.type === "import.result" ? "导入" : "分叉 / 复制", p2: msg.error }), level: "error" });
+          this.chat.add({
+            id: `n:${Date.now()}`,
+            kind: "notice",
+            text: tr("{p1}失败：{p2}", { p1: msg.type === "import.result" ? "导入" : "分叉 / 复制", p2: msg.error }),
+            level: "error",
+          });
           break;
         }
         const id = String(msg.sessionId ?? "");
@@ -2885,7 +3461,12 @@ export class App {
         // Said once the new session's snapshot is in: the snapshot resets the transcript.
         this.afterOpen = {
           id,
-          text: msg.type === "import.result" ? tr("已导入，这是导入的会话。") : msg.text ? tr("已分叉成新会话，原来那条消息放回了输入框。") : tr("已复制成新会话。"),
+          text:
+            msg.type === "import.result"
+              ? tr("已导入，这是导入的会话。")
+              : msg.text
+                ? tr("已分叉成新会话，原来那条消息放回了输入框。")
+                : tr("已复制成新会话。"),
         };
         break;
       }
@@ -2958,9 +3539,13 @@ export class App {
           const freshId = String(msg.id ?? "");
           if (msg.created !== false && freshId) this.expandWs(freshId);
           this.newSheet.newSheetPicks?.();
-          const fresh = buildTree(this.sessions, this.manage, this.workspaces, "").groups.find((g) => g.id === String(msg.id ?? ""));
+          const fresh = buildTree(this.sessions, this.manage, this.workspaces, "").groups.find(
+            (g) => g.id === String(msg.id ?? ""),
+          );
           this.flashToast(
-            msg.created === false ? tr("这个工作区已经在列表里") : tr("已新建工作区「{p1}」", { p1: fresh?.name ?? "" }),
+            msg.created === false
+              ? tr("这个工作区已经在列表里")
+              : tr("已新建工作区「{p1}」", { p1: fresh?.name ?? "" }),
             false,
             3600,
           );
@@ -2989,7 +3574,11 @@ export class App {
             if (where.where === "row") {
               note = tr("已建在 {p1}，横条第 {p2} 位", { p1: name, p2: where.row ?? 0 });
             } else if (where.where !== "unknown") {
-              note = tr("已建在 {p1}，收在 ＋{p2} 里（第 {p3} 位）", { p1: name, p2: where.outside, p3: where.folded ?? 0 });
+              note = tr("已建在 {p1}，收在 ＋{p2} 里（第 {p3} 位）", {
+                p1: name,
+                p2: where.outside,
+                p3: where.folded ?? 0,
+              });
             }
             // 空组：直接开新会话、目录已填（取消就停在原会话，不回滚、不揣进空对话）。
             this.newSheet.open({ cwd: cleanDirPath(group.key), note });
@@ -3029,7 +3618,9 @@ export class App {
         // 不落点的话 currentId 会是 null，而 ★ 行在没有当前会话时按 D210 一颗都不排：删掉自己那一颗，
         // 整条置顶跟着消失（只剩 ＋），要等点一次工作区标签（它会打开本区第一颗会话）才回来。
         // 同批被删掉的那几颗不能当邻居，所以整批 gone 都传进 `alsoArchived`。
-        const next = neighborAfterArchive(this.rowIds.includes(left) ? this.rowIds : [left, ...this.rowIds], left, [...gone]);
+        const next = neighborAfterArchive(this.rowIds.includes(left) ? this.rowIds : [left, ...this.rowIds], left, [
+          ...gone,
+        ]);
         if (next) {
           this.openSession(next);
           this.go(this.tab);
@@ -3077,7 +3668,8 @@ export class App {
         this.mergeSession(msg.session);
         break;
       case "error":
-        if (msg.code === "session_not_found" && msg.sessionId === this.currentId) this.showSessionReclaim(String(msg.sessionId));
+        if (msg.code === "session_not_found" && msg.sessionId === this.currentId)
+          this.showSessionReclaim(String(msg.sessionId));
         break;
       case "notice":
         // A failed create comes back as an untargeted error notice: show it in the dialog instead.
@@ -3085,7 +3677,8 @@ export class App {
           this.newSheet.creating.finish(msg.code ? errText(msg) : String(msg.text ?? tr("启动失败")));
           break;
         }
-        if (this.claiming && msg.level === "error" && (!msg.sessionId || msg.sessionId === this.claiming)) this.endClaim();
+        if (this.claiming && msg.level === "error" && (!msg.sessionId || msg.sessionId === this.claiming))
+          this.endClaim();
         // #278：按目录建组失败（目录读不了 / 桥拒绝）—— 请求正在飞、对话框还开着就只在那里说一声，
         // 不关它、不切走；别的 notice 照旧进聊天流。
         if (this.sheetKind === "wsnew" && this.wsNewBusy && !msg.sessionId) {
@@ -3095,13 +3688,24 @@ export class App {
           break;
         }
         // D110：`code` 存在时按语言渲染，否则显示 bridge 给的原句（多数是 pi 产出的文本）。
-        if (!msg.sessionId || msg.sessionId === this.currentId) this.chat.add({ id: `n:${Date.now()}:${Math.random()}`, kind: "notice", text: msg.code ? errText(msg) : msg.text, level: msg.level ?? "info" });
+        if (!msg.sessionId || msg.sessionId === this.currentId)
+          this.chat.add({
+            id: `n:${Date.now()}:${Math.random()}`,
+            kind: "notice",
+            text: msg.code ? errText(msg) : msg.text,
+            level: msg.level ?? "info",
+          });
         break;
       case "need-stepup":
         // Our window and the bridge's disagreed (e.g. after a reconnect): that write was dropped.
         this.stepUntil = 0;
         this.stepResync = true;
-        this.chat.add({ id: `n:${Date.now()}:${Math.random()}`, kind: "notice", text: tr("口令验证已过期，刚才的操作没有执行，验证后请重做一次"), level: "warn" });
+        this.chat.add({
+          id: `n:${Date.now()}:${Math.random()}`,
+          kind: "notice",
+          text: tr("口令验证已过期，刚才的操作没有执行，验证后请重做一次"),
+          level: "warn",
+        });
         this.askStepUp();
         // 流程图弹窗还在等保存 / 删除的回包：那次写被桥丢了，把按钮从「保存中…」放出来。
         this.wfGraph.storeReply({ error: tr("口令验证已过期，刚才的操作没有执行，验证后请重做一次") });
@@ -3111,7 +3715,7 @@ export class App {
         // does not re-ask early; `until` is the older bridge's absolute fallback. One-minute margin
         // either way, so the UI re-asks just before the bridge would refuse.
         const ttl = Number(msg.ttl);
-        this.stepUntil = ttl > 0 ? Date.now() + ttl - 60_000 : (Number(msg.until) - 60_000 || 0);
+        this.stepUntil = ttl > 0 ? Date.now() + ttl - 60_000 : Number(msg.until) - 60_000 || 0;
         this.closeModal();
         for (const run of this.pending.splice(0)) run();
         // `stepResync` 为真 = 刚才有过一次被桥丢掉的写入（它回的是 `need-stepup`）。只有这条路要按
@@ -3305,11 +3909,14 @@ export class App {
     };
     // dialog-geom: 不装抓手 —— alert 形确认：`.modal` 里那张表单写死 `min(360px, 100%)`，拉大只是把表单留在中间
     this.overlay(modal);
-    pushEscLayer({ el: modal, onEsc: () => {
-      this.pending = [];
-      modal.remove();
-      this.repaintDisplayAfterStepUp();
-    } });
+    pushEscLayer({
+      el: modal,
+      onEsc: () => {
+        this.pending = [];
+        modal.remove();
+        this.repaintDisplayAfterStepUp();
+      },
+    });
     input.focus();
   }
 
@@ -3352,7 +3959,15 @@ export class App {
     // The bubble below is optimistic; the bridge echoes `clientId` back so this page adopts its own
     // broadcast instead of drawing the message twice (#19).
     const clientId = `local:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-    const payload = { type: "prompt", sessionId: this.currentId, text, images: this.images, clientId, behavior, workflow: this.buildWorkflowHint() };
+    const payload = {
+      type: "prompt",
+      sessionId: this.currentId,
+      text,
+      images: this.images,
+      clientId,
+      behavior,
+      workflow: this.buildWorkflowHint(),
+    };
     // Clear the composer only once the message really goes out: a dismissed step-up keeps the draft.
     this.act(() => {
       // The step-up modal may have sat in between: only clear the composer if we are still there.
@@ -3360,7 +3975,14 @@ export class App {
         this.composerText = "";
         this.images = [];
         this.pastes = [];
-        this.chat.add({ id: clientId, kind: "user", text: text || tr("（图片）"), images: [], ...(skill ? { skill } : {}), ts: new Date().toISOString() });
+        this.chat.add({
+          id: clientId,
+          kind: "user",
+          text: text || tr("（图片）"),
+          images: [],
+          ...(skill ? { skill } : {}),
+          ts: new Date().toISOString(),
+        });
         this.renderChat();
         // D250: 按回车的是他本人 —— 读完旧文发一条，自己那条不能落在视口外面等一颗「有新内容」。
         this.chat.follow();
@@ -3518,7 +4140,11 @@ export class App {
         return done();
       case "export":
         // pi's own HTML export, in a new tab (#24). `/export jsonl` downloads the raw session file.
-        window.open(`/api/export?id=${encodeURIComponent(sessionId)}&format=${/jsonl/i.test(arg) ? "jsonl" : "html"}`, "_blank", "noopener");
+        window.open(
+          `/api/export?id=${encodeURIComponent(sessionId)}&format=${/jsonl/i.test(arg) ? "jsonl" : "html"}`,
+          "_blank",
+          "noopener",
+        );
         return done();
       case "debug":
         window.open(`/api/log?id=${encodeURIComponent(sessionId)}`, "_blank", "noopener");
@@ -3678,7 +4304,8 @@ export class App {
     if (phase === "thinking" || phase === "writing") {
       // D481：上一段的正文不丢 —— 空闲时「上一轮思考」那一行会用到它。
       // 只有思考那一类才配当「上一轮思考」：回复正文（writing）不往这儿搬。
-      if (this.execThinkKind === "thinking" && hasThinkingText(this.execThinkText)) this.execLastThink = this.execThinkText;
+      if (this.execThinkKind === "thinking" && hasThinkingText(this.execThinkText))
+        this.execLastThink = this.execThinkText;
       this.execStreamChars = 0;
       this.execStreamText = "";
       this.execThinkText = "";
@@ -3746,8 +4373,13 @@ export class App {
     const sheet = new BranchSheet({
       dir: cwd,
       branch: git.branch,
-      refreshChip: () => { void this.refreshGit(true); },
-      handoff: { prefill: (text, name) => this.prefill(text, name), newSessionWith: (text, name) => this.newSessionWith(text, name) },
+      refreshChip: () => {
+        void this.refreshGit(true);
+      },
+      handoff: {
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
+      },
     });
     sheet.onClose = () => {
       if (this.branchSheet === sheet) this.branchSheet = null;
@@ -3767,8 +4399,13 @@ export class App {
     }
     const sheet = new ReposSheet({
       cwd,
-      refreshChip: () => { void this.refreshGit(true); },
-      handoff: { prefill: (text, name) => this.prefill(text, name), newSessionWith: (text, name) => this.newSessionWith(text, name) },
+      refreshChip: () => {
+        void this.refreshGit(true);
+      },
+      handoff: {
+        prefill: (text, name) => this.prefill(text, name),
+        newSessionWith: (text, name) => this.newSessionWith(text, name),
+      },
     });
     sheet.onClose = () => {
       if (this.reposSheet === sheet) this.reposSheet = null;
@@ -3841,7 +4478,13 @@ export class App {
       // 路径 chip 独占这一行（分支标在它里面）；只有没有 cwd 的会话才退回按键提示。
       // Enter/Shift+Enter/粘贴的完整说明在 chip 的 title 里，输入框的占位符也写着 Enter 发送。
       if (this.cwdChip) box.replaceChildren();
-      else box.replaceChildren(el("kbd", "", "Enter"), el("span", "", tr("发送 · Shift+Enter 换行 · ")), el("kbd", "", PASTE_KEY), el("span", "", tr(" 粘贴截图")));
+      else
+        box.replaceChildren(
+          el("kbd", "", "Enter"),
+          el("span", "", tr("发送 · Shift+Enter 换行 · ")),
+          el("kbd", "", PASTE_KEY),
+          el("span", "", tr(" 粘贴截图")),
+        );
       this.paintWithdraw(box);
       return;
     }
@@ -3858,15 +4501,21 @@ export class App {
       stop.dataset.act = "interrupt";
       stop.title = tr("中断当前回复");
       stop.onclick = () => this.act(() => this.socket.send({ type: "abort", sessionId: this.currentId }));
-      box.replaceChildren(...(waiting
-        ? [el("span", "act-spin"), el("span", "act-text", waiting), el("span", "act-time"), stop]
-        : [el("span", "act-spin"), stop]));
+      box.replaceChildren(
+        ...(waiting
+          ? [el("span", "act-spin"), el("span", "act-text", waiting), el("span", "act-time"), stop]
+          : [el("span", "act-spin"), stop]),
+      );
     }
     box.className = `hint-status busy${waiting ? " wait" : ""}`;
     if (waiting) {
       const secs = Math.max(0, Math.round((Date.now() - this.runSince) / 1000));
       const time = box.querySelector<HTMLElement>(".act-time");
-      if (time) time.textContent = secs >= 60 ? tr("{p1}分{p2}秒", { p1: Math.floor(secs / 60), p2: String(secs % 60).padStart(2, "0") }) : tr("{p1}秒", { p1: secs });
+      if (time)
+        time.textContent =
+          secs >= 60
+            ? tr("{p1}分{p2}秒", { p1: Math.floor(secs / 60), p2: String(secs % 60).padStart(2, "0") })
+            : tr("{p1}秒", { p1: secs });
     }
     this.paintWithdraw(box);
   }
@@ -3922,7 +4571,10 @@ export class App {
    * 都从这里拿。以前两处各写一遍 `scale * consoleScale` / `Math.max(...)`，改一处就静默脱节。
    */
   private consoleVars(): { zoom: number; frame: number } {
-    return { zoom: this.prefs.scale * this.prefs.consoleScale, frame: Math.max(this.prefs.scale, this.prefs.consoleScale) };
+    return {
+      zoom: this.prefs.scale * this.prefs.consoleScale,
+      frame: Math.max(this.prefs.scale, this.prefs.consoleScale),
+    };
   }
 
   /**
@@ -3931,7 +4583,11 @@ export class App {
    */
   private syncLongCards(redraw = true): void {
     if (!this.chat) return;
-    const next = { user: this.prefs.longCardUser, assistant: this.prefs.longCardAssistant, tool: this.prefs.longCardTool };
+    const next = {
+      user: this.prefs.longCardUser,
+      assistant: this.prefs.longCardAssistant,
+      tool: this.prefs.longCardTool,
+    };
     const prev = this.chat.longCards;
     if (prev.user === next.user && prev.assistant === next.assistant && prev.tool === next.tool) return;
     this.chat.longCards = next;
@@ -3984,7 +4640,8 @@ export class App {
     const { wsTabsRow, topbar, sessionRow, collapseLeft } = this.els;
     if (!wsTabsRow || !topbar || !sessionRow) return;
     if (shellParts(activeLayout(this.prefs)).tabsRow) {
-      if (wsTabsRow.parentElement !== topbar) topbar.insertBefore(wsTabsRow, collapseLeft?.nextSibling ?? topbar.firstChild);
+      if (wsTabsRow.parentElement !== topbar)
+        topbar.insertBefore(wsTabsRow, collapseLeft?.nextSibling ?? topbar.firstChild);
       return;
     }
     const shell = sessionRow.parentElement;
@@ -4237,7 +4894,10 @@ export class App {
         ? tr("[文件] {p1}", { p1: String(last.file.name) })
         : tr("发来一条新消息");
     try {
-      const note = new Notification(tr("内网通 · {p1}", { p1: String(newest.nickname ?? "") }), { body, tag: `peer-${id}` });
+      const note = new Notification(tr("内网通 · {p1}", { p1: String(newest.nickname ?? "") }), {
+        body,
+        tag: `peer-${id}`,
+      });
       note.onclick = () => {
         window.focus();
         this.openPeerSheet();
@@ -4256,7 +4916,8 @@ export class App {
     badge.textContent = n > 99 ? "99+" : String(n);
     const btn = this.els.peer;
     if (btn) {
-      btn.title = n > 0 ? tr("内网通：{p1} 条未读", { p1: String(n) }) : tr("内网通：发现同一内网里的人，直接对话、传文件");
+      btn.title =
+        n > 0 ? tr("内网通：{p1} 条未读", { p1: String(n) }) : tr("内网通：发现同一内网里的人，直接对话、传文件");
     }
   }
 
@@ -4446,15 +5107,33 @@ export class App {
       sheet: this.sheetHost(),
       send: (msg) => this.socket.send(msg),
       act: (run) => this.act(run),
-      get currentId() { return app.currentId; },
-      get session() { return app.session; },
-      set session(v) { app.session = v; },
-      get models() { return app.models; },
-      get modelsError() { return app.modelsError; },
-      set modelsError(v) { app.modelsError = v; },
-      get modelsAsked() { return app.modelsAsked; },
-      get policy() { return app.policy; },
-      get usage() { return app.usage; },
+      get currentId() {
+        return app.currentId;
+      },
+      get session() {
+        return app.session;
+      },
+      set session(v) {
+        app.session = v;
+      },
+      get models() {
+        return app.models;
+      },
+      get modelsError() {
+        return app.modelsError;
+      },
+      set modelsError(v) {
+        app.modelsError = v;
+      },
+      get modelsAsked() {
+        return app.modelsAsked;
+      },
+      get policy() {
+        return app.policy;
+      },
+      get usage() {
+        return app.usage;
+      },
       requestModels: (force) => this.requestModels(force),
       fillModelChip: () => this.fillModelChip(),
       renderTop: () => this.renderTop(),
@@ -4616,7 +5295,15 @@ export class App {
 
     if (!this.skills.length) {
       // D357：pi 还在启动 —— 磁盘那份清单几十毫秒就到，真空着也只能说「还没到」，不能说「没有」。
-      list.append(el("div", "skill-empty", this.session?.starting ? tr("pi 正在启动（加载扩展，通常几秒）…技能表随后到") : tr("技能列表还没到，稍等一下…")));
+      list.append(
+        el(
+          "div",
+          "skill-empty",
+          this.session?.starting
+            ? tr("pi 正在启动（加载扩展，通常几秒）…技能表随后到")
+            : tr("技能列表还没到，稍等一下…"),
+        ),
+      );
       return;
     }
     if (!items.length) {
@@ -4794,13 +5481,27 @@ export class App {
       send: (msg) => this.socket.send(msg),
       act: (run) => this.act(run),
       flashToast: (text, bad, ms) => this.flashToast(text, bad, ms),
-      get session() { return app.session; },
-      get sessions() { return app.sessions; },
-      get models() { return app.models; },
-      get manage() { return app.manage; },
-      get workspaces() { return app.workspaces; },
-      get bridgeCaps() { return app.bridgeCaps; },
-      get mkWaits() { return app.mkWaits; },
+      get session() {
+        return app.session;
+      },
+      get sessions() {
+        return app.sessions;
+      },
+      get models() {
+        return app.models;
+      },
+      get manage() {
+        return app.manage;
+      },
+      get workspaces() {
+        return app.workspaces;
+      },
+      get bridgeCaps() {
+        return app.bridgeCaps;
+      },
+      get mkWaits() {
+        return app.mkWaits;
+      },
       currentWsId: () => this.currentWsId(),
       dirHome: (getCwd) => this.dirHome(getCwd),
       openFromList: (id) => this.openFromList(id),
@@ -4848,7 +5549,9 @@ export class App {
     this.hotChip.hidden = !off;
     if (!off) return;
     this.hotChip.textContent = tr("主检出在 {branch}", { branch: this.hotBranch });
-    this.hotChip.title = tr("主检出的源码在这条分支上（不是 main）。点开热部署，把 {port} 放回去。", { port: this.hotPort });
+    this.hotChip.title = tr("主检出的源码在这条分支上（不是 main）。点开热部署，把 {port} 放回去。", {
+      port: this.hotPort,
+    });
   }
 
   /** #484：当前会话已经交接出去时，顶部一条「已交给新会话：<名字>」+ 跳转。 */
@@ -4887,7 +5590,10 @@ export class App {
     this.paintHotChip();
     setToggle(collapseLeft, this.collapsed.sessions, tr("会话列表"));
     setToggle(collapseRight, this.collapsed.queue, tr("待办队列"));
-    collapseRight.classList.toggle("alert", this.collapsed.queue && (this.approvals.length > 0 || this.asks.length > 0));
+    collapseRight.classList.toggle(
+      "alert",
+      this.collapsed.queue && (this.approvals.length > 0 || this.asks.length > 0),
+    );
     this.fillModelChip();
     this.renderNowChip();
   }
@@ -4900,7 +5606,16 @@ export class App {
     if (!this.nowChip) return;
     const s = this.session;
     if (!s) {
-      this.nowChip.render({ hidden: true, workspace: "", name: "", accent: null, live: "", badge: null, label: "", title: "" });
+      this.nowChip.render({
+        hidden: true,
+        workspace: "",
+        name: "",
+        accent: null,
+        live: "",
+        badge: null,
+        label: "",
+        title: "",
+      });
       return;
     }
     const listed = this.sessions.find((x) => x.id === s.id);
@@ -4961,7 +5676,12 @@ export class App {
       ctxText.textContent = `${compactSize(used)}/${compactSize(win)}`;
       const line = this.policy?.compact?.line ?? null;
       ctx.classList.toggle("hot", line != null && used >= line);
-      ctx.title = this.policy?.compact ? tr("自动压缩线 {p1}%（{p2}）", { p1: String(Math.round(this.policy.compact.percent)), p2: compactSize(this.policy.compact.line) }) : "";
+      ctx.title = this.policy?.compact
+        ? tr("自动压缩线 {p1}%（{p2}）", {
+            p1: String(Math.round(this.policy.compact.percent)),
+            p2: compactSize(this.policy.compact.line),
+          })
+        : "";
       meterBar.style.width = `${Math.min(100, Math.max(2, Math.round((used / win) * 100)))}%`;
     } else if (win) {
       ctxText.textContent = `–/${compactSize(win)}`;
@@ -4979,7 +5699,12 @@ export class App {
     rateEl.textContent = live ? `${Math.round(this.rate)} tok/s` : "";
     rateEl.classList.toggle("live", this.turnAt != null);
 
-    chip.title = [this.session?.modelName ?? this.session?.model ?? tr("模型"), thinking ? tr("思考 {p1}", { p1: thinking }) : tr("思考 –"), ctxText.textContent, live ? rateEl.textContent : ""]
+    chip.title = [
+      this.session?.modelName ?? this.session?.model ?? tr("模型"),
+      thinking ? tr("思考 {p1}", { p1: thinking }) : tr("思考 –"),
+      ctxText.textContent,
+      live ? rateEl.textContent : "",
+    ]
       .filter(Boolean)
       .join(" · ");
   }
@@ -5048,7 +5773,8 @@ export class App {
     }
     // #100：树底部一行「新建工作区」—— 手建的空组也能有会话被拖进来（落点见 wsSection 的 .session-cards）。
     host.append(this.wsCreateRow());
-    if (tree.archived.length) host.append(this.sessionSection("archived", tr("已归档"), this.archivedOpen ? tree.archived : []));
+    if (tree.archived.length)
+      host.append(this.sessionSection("archived", tr("已归档"), this.archivedOpen ? tree.archived : []));
     // 「放回工程」只在拖动时出现；socket 推送顺手重画一次也不会把它弄丢。
     if (this.dragId) this.wsTree.showPool(this.dragId);
     this.wsTree.wireTreeDrops(host);
@@ -5151,7 +5877,7 @@ export class App {
     card.append(el("span", "live-name", s.name || s.id.slice(0, 8)));
     const badge = sessionBadge(s);
     // 档位取色沿用它自己的 cls（`session-badge.ts` 是唯一判定）；只有 live 独有的两档要自己补。
-    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : badge?.cls ?? "idle";
+    const cls = row.kind === "idle" ? "idle" : row.kind === "start" ? "run" : (badge?.cls ?? "idle");
     card.append(el("span", `badge ${cls}`, this.liveText(s, row.kind)));
     return card;
   }
@@ -5178,14 +5904,21 @@ export class App {
    * 两边各抄一遍就会漂（一边改了口径，位置提示就和真正画出来的横条对不上）。`order` 没按树过滤，
    * 横条那边自己滤掉树里没有的组。
    */
-  private wsRowInput(tree: ReturnType<typeof buildTree>): { order: string[]; max: number; members: string[] | null; ordered: boolean } {
+  private wsRowInput(tree: ReturnType<typeof buildTree>): {
+    order: string[];
+    max: number;
+    members: string[] | null;
+    ordered: boolean;
+  } {
     // #173：标签行与左栏用同一份 `order`（含折叠组），不再按名字或最近活动另排一套。
     // 旧桥没下发 order 时退回树的组序（此时树自己也是按名字排的）。
     const bridgeOrder = this.wsOrder();
     const order = bridgeOrder?.length ? bridgeOrder : tree.groups.map((group) => group.id);
     // #276：旧桥的组没有 inRow → 全员都在横条里，也不画 ⊙ / 左侧菜单项。
     const rowAware = hasRowMembership(this.workspaces.groups);
-    const members = rowAware ? this.workspaces.groups.filter((group) => group.inRow !== false).map((group) => group.id) : null;
+    const members = rowAware
+      ? this.workspaces.groups.filter((group) => group.inRow !== false).map((group) => group.id)
+      : null;
     // 旧桥没下发 order 时顺序只是页面兜底，拖了也无处落库（#178 R34）。
     return { order, max: this.workspaces.max ?? TABS_DEFAULT, members, ordered: Boolean(bridgeOrder?.length) };
   }
@@ -5201,7 +5934,9 @@ export class App {
     const id = this.wsBirthInTree;
     if (!id) return;
     this.wsBirthInTree = null;
-    const row = Array.from(this.els.sessList.querySelectorAll<HTMLElement>(".ws-sec")).find((node) => node.dataset.ws === id);
+    const row = Array.from(this.els.sessList.querySelectorAll<HTMLElement>(".ws-sec")).find(
+      (node) => node.dataset.ws === id,
+    );
     if (!row) return;
     row.scrollIntoView({ block: "nearest" });
     const head = row.querySelector<HTMLElement>(".ws-head");
@@ -5255,7 +5990,15 @@ export class App {
     const introMac = el("div", "theme-intro-group");
     introMac.dataset.role = "theme-intro-mac";
     const introRow = el("div", "chips theme-chips");
-    for (const t of THEMES) introRow.append(themeChipEl(t, this.prefs.theme, () => sheet, (id) => this.pickTheme(id)));
+    for (const t of THEMES)
+      introRow.append(
+        themeChipEl(
+          t,
+          this.prefs.theme,
+          () => sheet,
+          (id) => this.pickTheme(id),
+        ),
+      );
     introMac.append(introRow);
     body.append(introMac);
 
@@ -5304,14 +6047,32 @@ export class App {
     sheet.append(head);
 
     const body = el("div", "ws-intro");
-    body.append(el("p", "ws-intro-lead", tr("左栏要按工作区分组了：同一个工程根下的会话归到一组，组里 ★ 排前，归档的另放最后一区。下面是你会看到的样子。")));
+    body.append(
+      el(
+        "p",
+        "ws-intro-lead",
+        tr(
+          "左栏要按工作区分组了：同一个工程根下的会话归到一组，组里 ★ 排前，归档的另放最后一区。下面是你会看到的样子。",
+        ),
+      ),
+    );
 
     // 数字全部数自同一棵树：组 = 左栏那一排组头，会话 = 组里的卡片，「拖过的」= 桥记下的 override。
     const overrides = this.workspaces.overrides ?? {};
     const total = tree.groups.reduce((n, g) => n + g.sessions.length, 0);
     const moved = tree.groups.reduce((n, g) => n + g.sessions.filter((s) => overrides[s.id] === g.id).length, 0);
     body.append(
-      el("div", "ws-intro-sum", moved ? tr("会建 {p1} 个工作区、{p2} 个会话，其中 {p3} 个是你拖过的", { p1: tree.groups.length, p2: total, p3: moved }) : tr("会建 {p1} 个工作区、{p2} 个会话", { p1: tree.groups.length, p2: total })),
+      el(
+        "div",
+        "ws-intro-sum",
+        moved
+          ? tr("会建 {p1} 个工作区、{p2} 个会话，其中 {p3} 个是你拖过的", {
+              p1: tree.groups.length,
+              p2: total,
+              p3: moved,
+            })
+          : tr("会建 {p1} 个工作区、{p2} 个会话", { p1: tree.groups.length, p2: total }),
+      ),
     );
 
     const rows = el("div", "ws-intro-rows");
@@ -5320,7 +6081,11 @@ export class App {
       row.dataset.ws = group.id;
       const dot = el("span", "ws-dot");
       dot.style.background = group.color;
-      row.append(dot, el("span", "ws-intro-name", group.name), el("span", "ws-intro-n", tr("{p1} 个会话", { p1: group.sessions.length })));
+      row.append(
+        dot,
+        el("span", "ws-intro-name", group.name),
+        el("span", "ws-intro-n", tr("{p1} 个会话", { p1: group.sessions.length })),
+      );
       const own = group.sessions.filter((s) => overrides[s.id] === group.id).length;
       if (own) row.append(el("span", "ws-intro-moved", tr("其中 {p1} 个是你拖过的", { p1: own })));
       rows.append(row);
@@ -5381,7 +6146,10 @@ export class App {
     head.tabIndex = 0;
     head.setAttribute("aria-expanded", String(!collapsed));
     head.title = collapsed ? tr("展开这个工作区") : tr("收起这个工作区");
-    head.setAttribute("aria-label", tr("{p1}，{p2} 个会话，{p3}", { p1: group.name, p2: group.count, p3: collapsed ? tr("已收起") : tr("已展开") }));
+    head.setAttribute(
+      "aria-label",
+      tr("{p1}，{p2} 个会话，{p3}", { p1: group.name, p2: group.count, p3: collapsed ? tr("已收起") : tr("已展开") }),
+    );
     head.append(el("span", "chev", collapsed ? "▸" : "▾"));
     const dot = el("span", "ws-dot");
     dot.style.background = group.color;
@@ -5461,7 +6229,9 @@ export class App {
     for (const s of group.sessions) cards.append(this.sessionCard(s));
     // 手建的空组：显示空态，不显示一个没有内容的组头（后端派生的组不可能为空，过滤态下整组会消失）。
     if (!group.sessions.length) {
-      cards.append(el("div", "empty ws-empty", group.count ? tr("这个工作区里的会话都归档了。") : tr("这个工作区里还没有会话。")));
+      cards.append(
+        el("div", "empty ws-empty", group.count ? tr("这个工作区里的会话都归档了。") : tr("这个工作区里还没有会话。")),
+      );
     }
     sec.append(cards);
     return sec;
@@ -5511,7 +6281,8 @@ export class App {
           ? { checked: info.inRow !== false, onToggle: () => this.setWsRow(group.id, info.inRow === false) }
           : undefined,
       // #279：有会话（包括归档会话）时说明删除效果；空组不需要多一行提示。
-      dropHint: info && this.sessions.some((s) => wsOf(s, this.workspaces, s.ws)?.id === group.id) ? dropHint(info) : undefined,
+      dropHint:
+        info && this.sessions.some((s) => wsOf(s, this.workspaces, s.ws)?.id === group.id) ? dropHint(info) : undefined,
       onRename: () => this.wsTree.startWsRename(group.id),
       onFront: () => this.moveWsToFront(group.id),
       onDrop: () => this.dropWs(group.id),
@@ -5578,9 +6349,15 @@ export class App {
 
     const summary = el("div", "ws-delete-summary");
     summary.append(el("strong", "", group.name || group.key || group.id));
-    summary.append(el("p", "", sessions.length
-      ? tr("确认后，以下会话将移入垃圾箱；从垃圾箱还原会话时，工作区也会恢复。")
-      : tr("这个工作区里没有会话，确认后只会删除工作区。")));
+    summary.append(
+      el(
+        "p",
+        "",
+        sessions.length
+          ? tr("确认后，以下会话将移入垃圾箱；从垃圾箱还原会话时，工作区也会恢复。")
+          : tr("这个工作区里没有会话，确认后只会删除工作区。"),
+      ),
+    );
     sheet.append(summary);
 
     const list = el("div", "ws-delete-list");
@@ -5604,7 +6381,14 @@ export class App {
     confirm.dataset.act = "confirm";
     confirm.onclick = () => {
       this.closeSheet();
-      this.act(() => this.socket.send({ type: "manage", action: "ws.delete", id, sessionIds: sessions.map((session) => session.id) }));
+      this.act(() =>
+        this.socket.send({
+          type: "manage",
+          action: "ws.delete",
+          id,
+          sessionIds: sessions.map((session) => session.id),
+        }),
+      );
     };
     foot.append(cancel, confirm);
     sheet.append(foot);
@@ -5689,7 +6473,9 @@ export class App {
     if (!group) return;
     this.gotoGroup(group);
     if (group.sessions.length) return;
-    const row = Array.from(this.els.sessList.querySelectorAll<HTMLElement>(".ws-sec")).find((node) => node.dataset.ws === id);
+    const row = Array.from(this.els.sessList.querySelectorAll<HTMLElement>(".ws-sec")).find(
+      (node) => node.dataset.ws === id,
+    );
     row?.scrollIntoView({ block: "center" });
   }
 
@@ -5886,7 +6672,11 @@ export class App {
     const bottomActs = el("span", "card-acts bottom");
     row.append(el("span", "grip", "⣿"));
     const dot = el("span", `dot ${s.running ? "busy" : s.owned ? "live" : ""}`);
-    dot.title = s.running ? tr("运行中") : s.owned ? tr("网页已接管（pi 进程在本服务里）") : tr("未接管（只读历史；发消息会自动接管）");
+    dot.title = s.running
+      ? tr("运行中")
+      : s.owned
+        ? tr("网页已接管（pi 进程在本服务里）")
+        : tr("未接管（只读历史；发消息会自动接管）");
     row.append(dot);
     if (editing) {
       const field = el("input", "rename-input");
@@ -5911,7 +6701,7 @@ export class App {
         if (this.renameId === s.id) this.commitRename();
       };
       if (this.renameFocus || this.renameCaret != null) {
-        const pos = this.renameFocus ? null : this.renameCaret ?? this.renameDraft.length;
+        const pos = this.renameFocus ? null : (this.renameCaret ?? this.renameDraft.length);
         queueMicrotask(() => {
           field.focus();
           if (pos == null) field.select();
@@ -6040,24 +6830,37 @@ export class App {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
     return {
-      get chat() { return app.chat; },
+      get chat() {
+        return app.chat;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
       closeSubSheet: (...a) => this.closeSubSheet(...a),
-      get currentId() { return app.currentId; },
+      get currentId() {
+        return app.currentId;
+      },
       mountSubSheet: (...a) => this.mountSubSheet(...a),
       openPreview: (...a) => this.openPreview(...a),
       // dialog-geom: 转发 —— 产物 / diff 弹窗的 attachWindowGeom 在 artifacts-sheet.ts 里接
       overlay: (...a) => this.overlay(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       setSheet: (...a) => this.setSheet(...a),
       settingsSegButton: (...a) => this.settingsSegButton(...a),
-      get sheet() { return app.sheet; },
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
-      get subSheet() { return app.subSheet; },
+      get sheet() {
+        return app.sheet;
+      },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
+      get subSheet() {
+        return app.subSheet;
+      },
     };
   }
-
 
   /**
    * `preview.open` 的回执（#224 复审）：只有真把 viewer 拉起来了才算「打开了」。
@@ -6103,7 +6906,11 @@ export class App {
     close.focus();
   }
 
-  private async openPreview(path: string, sessionId: string | null = this.currentId, replace = false): Promise<boolean> {
+  private async openPreview(
+    path: string,
+    sessionId: string | null = this.currentId,
+    replace = false,
+  ): Promise<boolean> {
     if (!sessionId) return false;
     // D388：⟳ 刷新 / 返回前进要的是「重新读一遍」，不跟正在跑的那一趟合并。
     if (replace) return this.openPreviewNow(path, sessionId, true);
@@ -6556,7 +7363,8 @@ export class App {
         // 交接只预填：与 branchsheet 的「交给 agent」同一对出口，不在这里另造一套。
         prefill: (text, name) => this.prefill(text, name),
         newSessionWith: (text, name) => this.newSessionWith(text, name),
-        ghCard: () => this.ghSetup.card(Boolean(this.review.reviewAccountUsed) || this.review.reviewAccounts.some((a) => a.pat)),
+        ghCard: () =>
+          this.ghSetup.card(Boolean(this.review.reviewAccountUsed) || this.review.reviewAccounts.some((a) => a.pat)),
         ghActions: this.ghCardActions(),
         onClose: () => {
           this.githubPanel = null;
@@ -6612,7 +7420,15 @@ export class App {
     const sessionId = this.currentId;
     if (!sessionId) return;
     const clientId = `local:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-    const payload = { type: "prompt", sessionId, text, images: [], clientId, behavior: "steer", workflow: this.buildWorkflowHint() };
+    const payload = {
+      type: "prompt",
+      sessionId,
+      text,
+      images: [],
+      clientId,
+      behavior: "steer",
+      workflow: this.buildWorkflowHint(),
+    };
     this.act(() => {
       if (this.currentId !== sessionId) return;
       this.chat.add({ id: clientId, kind: "user", text, images: [], ts: new Date().toISOString() });
@@ -6859,7 +7675,8 @@ export class App {
     const h = this.histOf(sessionId);
     const cur = h.steps[h.at];
     if (cur) {
-      if (step.browseDir !== undefined && cur.browseDir !== undefined && samePath(cur.browseDir, step.browseDir)) return;
+      if (step.browseDir !== undefined && cur.browseDir !== undefined && samePath(cur.browseDir, step.browseDir))
+        return;
       if (step.browseDir === undefined && cur.browseDir === undefined) {
         if (cur.path && step.path && samePath(cur.path, step.path)) return;
         if (!cur.path && !step.path && (cur.url ?? "") === (step.url ?? "")) return;
@@ -6971,7 +7788,10 @@ export class App {
     const external = safeExternalUrl(href);
     if (!rel || !cur) {
       // 外站，或者 ../ 跳出目录树（那边会 403）：记一格占位，← 依然能回来。
-      this.pushStep({ path: null, url: external ?? undefined, label: external ? hostOf(external) : tr("跳出了目录树") }, v.sessionId);
+      this.pushStep(
+        { path: null, url: external ?? undefined, label: external ? hostOf(external) : tr("跳出了目录树") },
+        v.sessionId,
+      );
       this.showExt(v, external ?? "", external ? hostOf(external) : tr("跳出了目录树"));
       return;
     }
@@ -7009,11 +7829,19 @@ export class App {
     head.replaceChildren();
     const title = el("div", "viewer-title");
     const browsing = v.pane === "browse";
-    const name = info?.name ?? (v.ext ? v.ext.label : browsing ? tr("浏览本机文件") : (v.path.split(/[\\/]/).filter(Boolean).pop() ?? v.path));
+    const name =
+      info?.name ??
+      (v.ext ? v.ext.label : browsing ? tr("浏览本机文件") : (v.path.split(/[\\/]/).filter(Boolean).pop() ?? v.path));
     const viewerFace = el("span", "viewer-ico");
     viewerFace.append(icon(browsing && !info ? "folder" : v.ext ? "link" : fileIcon(name), { size: 14 }));
     title.append(viewerFace, el("span", "viewer-name", name));
-    const subText = info ? `${info.abs} · ${fmtSize(info.size)}` : v.ext ? v.ext.url : browsing ? v.lastDir || this.session?.cwd || tr("此电脑") : v.path;
+    const subText = info
+      ? `${info.abs} · ${fmtSize(info.size)}`
+      : v.ext
+        ? v.ext.url
+        : browsing
+          ? v.lastDir || this.session?.cwd || tr("此电脑")
+          : v.path;
     const sub = el("div", "viewer-path", subText);
     sub.title = info?.abs ?? subText;
     const left = el("div", "viewer-titles");
@@ -7086,7 +7914,10 @@ export class App {
     }
     if (info && (info.kind === "markdown" || info.kind === "html") && v.pane === "preview") {
       const seg = el("div", "viewer-seg");
-      for (const [m, label] of [["render", tr("渲染")], ["source", tr("源码")]] as const) {
+      for (const [m, label] of [
+        ["render", tr("渲染")],
+        ["source", tr("源码")],
+      ] as const) {
         const b = el("button", v.mode === m ? "on" : "", label);
         b.onclick = () => {
           if (v.mode === m) return;
@@ -7263,7 +8094,9 @@ export class App {
         body,
         info,
         url,
-        desktop ? tr("这个格式这里不支持，用本机程序打开") : tr("二进制文件（{p1}），这里不直接显示。", { p1: fmtSize(info.size) }),
+        desktop
+          ? tr("这个格式这里不支持，用本机程序打开")
+          : tr("二进制文件（{p1}），这里不直接显示。", { p1: fmtSize(info.size) }),
         desktop,
       );
       return;
@@ -7319,7 +8152,9 @@ export class App {
     return {
       choose: (...a) => this.choose(...a),
       openPreview: (...a) => this.openPreview(...a),
-      get viewer() { return app.viewer; },
+      get viewer() {
+        return app.viewer;
+      },
       warn: (...a) => this.warn(...a),
     };
   }
@@ -7404,7 +8239,10 @@ export class App {
         settings: (tab) => this.openSettingsSheet(tab),
         // #252：交给 agent 的两个出口与笔记面板同一套实现（预填只填、新会话不自动发）。
         // #487：两个出口都多带一个名字 —— 票号去掉前缀，填进新会话面板的名字框。
-        handoff: { prefill: (text, name) => this.prefill(text, name), newSessionWith: (text, name) => this.newSessionWith(text, name) },
+        handoff: {
+          prefill: (text, name) => this.prefill(text, name),
+          newSessionWith: (text, name) => this.newSessionWith(text, name),
+        },
         // D209：附件下载到本机后，点一行就在这次的预览里打开（没有会话时安静地什么都不做）。
         openFile: (path) => void this.openPreview(path),
         onClose: () => this.syncViewerLayer(),
@@ -7463,7 +8301,9 @@ export class App {
     noteGlyph.append(icon("bug", { size: 15 }));
     btn.replaceChildren(noteGlyph);
     btn.classList.toggle("has-pending", count > 0);
-    btn.title = count ? tr("记录：{p1} 条待处理（Ctrl+Shift+B）", { p1: count }) : tr("记录 bug / 变更 / 想法 / 杂事（Ctrl+Shift+B）");
+    btn.title = count
+      ? tr("记录：{p1} 条待处理（Ctrl+Shift+B）", { p1: count })
+      : tr("记录 bug / 变更 / 想法 / 杂事（Ctrl+Shift+B）");
   }
 
   /**
@@ -7943,25 +8783,45 @@ export class App {
     const app = this;
     return {
       loadViewerText: (...a) => this.loadViewerText(...a),
-      get models() { return app.models; },
+      get models() {
+        return app.models;
+      },
       // dialog-geom: 转发 —— 翻译模型选择与同步评审窗的抓手在 translateview.ts / review-sheet 里接
       overlay: (...a) => this.overlay(...a),
       paintViewer: (...a) => this.paintViewer(...a),
-      get session() { return app.session; },
+      get session() {
+        return app.session;
+      },
       setPane: (...a) => this.setPane(...a),
-      get trConcurrency() { return app.trConcurrency; },
-      set trConcurrency(v) { app.trConcurrency = v; },
-      get trDefaultModel() { return app.trDefaultModel; },
-      set trDefaultModel(v) { app.trDefaultModel = v; },
-      get trModelPref() { return app.trModelPref; },
-      set trModelPref(v) { app.trModelPref = v; },
-      get viewer() { return app.viewer; },
+      get trConcurrency() {
+        return app.trConcurrency;
+      },
+      set trConcurrency(v) {
+        app.trConcurrency = v;
+      },
+      get trDefaultModel() {
+        return app.trDefaultModel;
+      },
+      set trDefaultModel(v) {
+        app.trDefaultModel = v;
+      },
+      get trModelPref() {
+        return app.trModelPref;
+      },
+      set trModelPref(v) {
+        app.trModelPref = v;
+      },
+      get viewer() {
+        return app.viewer;
+      },
     };
   }
 
-
   /** 两三个选项的小弹窗，返回选中的 id（背景点击 / Esc 算 cancel）。 */
-  private choose(title: string, buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[]): Promise<string> {
+  private choose(
+    title: string,
+    buttons: { id: string; label: string; primary?: boolean; danger?: boolean }[],
+  ): Promise<string> {
     return new Promise((resolve) => {
       const back = el("div", "choose-back");
       const box = el("div", "choose");
@@ -7979,8 +8839,8 @@ export class App {
       pushEscLayer({ el: back, onEsc: () => done("cancel") });
       box.append(row);
       back.append(box);
-    // dialog-geom: 不装抓手 —— alert 形的「选一个」小框，几行字
-    this.overlay(back, "window", { enter: "alert" });
+      // dialog-geom: 不装抓手 —— alert 形的「选一个」小框，几行字
+      this.overlay(back, "window", { enter: "alert" });
     });
   }
 
@@ -7992,8 +8852,12 @@ export class App {
 
   private pinIds(ids: string[], on: boolean): void {
     if (!ids.length) return;
-    const pin = on ? [...ids, ...this.manage.pin.filter((id) => !ids.includes(id))] : this.manage.pin.filter((id) => !ids.includes(id));
-    const order = on ? this.manage.order.filter((id) => !ids.includes(id)) : [...ids, ...this.manage.order.filter((id) => !ids.includes(id))];
+    const pin = on
+      ? [...ids, ...this.manage.pin.filter((id) => !ids.includes(id))]
+      : this.manage.pin.filter((id) => !ids.includes(id));
+    const order = on
+      ? this.manage.order.filter((id) => !ids.includes(id))
+      : [...ids, ...this.manage.order.filter((id) => !ids.includes(id))];
     this.wsTree.sendArrangement(pin, order);
   }
 
@@ -8063,10 +8927,18 @@ export class App {
       sheet: this.sheetHost(),
       send: (msg) => this.socket.send(msg),
       act: (run) => this.act(run),
-      get manage() { return app.manage; },
-      get sessions() { return app.sessions; },
-      get trash() { return app.trash; },
-      get currentId() { return app.currentId; },
+      get manage() {
+        return app.manage;
+      },
+      get sessions() {
+        return app.sessions;
+      },
+      get trash() {
+        return app.trash;
+      },
+      get currentId() {
+        return app.currentId;
+      },
       pinIds: (ids, on) => this.pinIds(ids, on),
       archiveIds: (ids, on) => this.archiveIds(ids, on),
       applyRename: (id, raw) => this.applyRename(id, raw),
@@ -8134,7 +9006,12 @@ export class App {
       setTimeout(() => {
         if (this.claiming !== id) return;
         this.endClaim();
-        this.chat.add({ id: `n:${Date.now()}`, kind: "notice", text: tr("等了 60 秒还没接管成功，看看服务端日志"), level: "warn" });
+        this.chat.add({
+          id: `n:${Date.now()}`,
+          kind: "notice",
+          text: tr("等了 60 秒还没接管成功，看看服务端日志"),
+          level: "warn",
+        });
       }, 60000);
     });
   }
@@ -8176,7 +9053,13 @@ export class App {
       // 才说「还没有会话」；有会话（含只剩已归档那种）只是没打开，就说「还没打开」。
       const group = this.emptyWs();
       if (group) {
-        box.append(el("div", "chat-empty-title", group.count ? tr("{p1}里的会话还没打开", { p1: group.name }) : tr("{p1}里还没有会话", { p1: group.name })));
+        box.append(
+          el(
+            "div",
+            "chat-empty-title",
+            group.count ? tr("{p1}里的会话还没打开", { p1: group.name }) : tr("{p1}里还没有会话", { p1: group.name }),
+          ),
+        );
         box.append(el("div", "chat-empty-hint", tr("左边选一个，或者开一个新的")));
         const here = el("button", "btn primary", tr("在{p1}里开一个会话", { p1: group.name })) as HTMLButtonElement;
         here.type = "button";
@@ -8196,7 +9079,15 @@ export class App {
     const t = this.trust;
     if (t && s && t.cwd === s.cwd && t.needed && !t.saved && !t.effective) {
       const bar = el("div", "takeover warn trust-bar");
-      bar.append(el("span", "", tr("这个目录有 pi 的项目配置（.pi/ 下的设置、扩展、技能或 MCP）。网页里的 pi 不能弹信任提示，所以没有加载它们。")));
+      bar.append(
+        el(
+          "span",
+          "",
+          tr(
+            "这个目录有 pi 的项目配置（.pi/ 下的设置、扩展、技能或 MCP）。网页里的 pi 不能弹信任提示，所以没有加载它们。",
+          ),
+        ),
+      );
       const go = el("button", "btn", tr("决定是否信任…")) as HTMLButtonElement;
       go.onclick = () => this.openSettingsSheet("trust");
       bar.append(go);
@@ -8205,7 +9096,13 @@ export class App {
 
     if (s && !s.owned) {
       const bar = el("div", "takeover warn");
-      bar.append(el("span", "", tr("这个会话来自磁盘（只读预览）。发消息会自动接管；终端里如果有 pi 在写同一个文件，先退出那边。")));
+      bar.append(
+        el(
+          "span",
+          "",
+          tr("这个会话来自磁盘（只读预览）。发消息会自动接管；终端里如果有 pi 在写同一个文件，先退出那边。"),
+        ),
+      );
       bar.append(this.claimButton());
       host.append(bar);
     }
@@ -8233,10 +9130,11 @@ export class App {
     // #317: the box scrolls on its own once it is at its cap; keep the top fade in step with it.
     input.onscroll = () => this.syncComposerFade();
     // A click on a suggestion blurs the field first: give the click time to land.
-    input.onblur = () => setTimeout(() => {
-      if (this.completer.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
-      if (document.activeElement !== this.textarea) this.completer.close();
-    }, 150);
+    input.onblur = () =>
+      setTimeout(() => {
+        if (this.completer.completePinned) return; // #799：点「查看」后焦点去了预览，菜单要留着
+        if (document.activeElement !== this.textarea) this.completer.close();
+      }, 150);
     input.onpaste = (ev) => {
       // A big paste becomes its own folded block, so what you type next stays separate and visible.
       const pasted = ev.clipboardData?.getData("text/plain") ?? "";
@@ -8285,7 +9183,10 @@ export class App {
     this.skillButton = skillBtn;
     const pathBtn = this.wideBtn(HINT_ICON.attach, tr("文件"));
     pathBtn.dataset.act = "attach";
-    pathBtn.title = tr("选文件：图片直接附加，其他文件插入完整路径（pi 会自己去读）。截图或资源管理器里复制的文件也可以 {p1}", { p1: PASTE_KEY });
+    pathBtn.title = tr(
+      "选文件：图片直接附加，其他文件插入完整路径（pi 会自己去读）。截图或资源管理器里复制的文件也可以 {p1}",
+      { p1: PASTE_KEY },
+    );
     pathBtn.onclick = () => this.openFilePicker();
     this.attachButton = pathBtn;
     const chip = el("button", "model-chip");
@@ -8374,14 +9275,38 @@ export class App {
     if (s?.owned) {
       const used = this.usage.contextTokens;
       const win = this.usage.contextWindow;
-      row(tr("上下文"), used == null ? tr("–（压缩后要等下一轮才有数）") : tr("{p1}{p2}", { p1: n(used), p2: win ? tr(" / {p1}（{p2}%）", { p1: n(win), p2: Math.round((used / win) * 100) }) : "" }));
+      row(
+        tr("上下文"),
+        used == null
+          ? tr("–（压缩后要等下一轮才有数）")
+          : tr("{p1}{p2}", {
+              p1: n(used),
+              p2: win ? tr(" / {p1}（{p2}%）", { p1: n(win), p2: Math.round((used / win) * 100) }) : "",
+            }),
+      );
       const t = this.stats.tokens;
-      row(tr("累计 token"), t ? tr("输入 {p1} · 输出 {p2} · 缓存读 {p3} · 缓存写 {p4}", { p1: n(t.input), p2: n(t.output), p3: n(t.cacheRead), p4: n(t.cacheWrite) }) : "–");
-      row(tr("累计费用"), this.sessionMoneyText(), this.copilot?.hasCopilot
-        ? this.copilot.account?.remaining == null
-          ? tr("Copilot 积分（1 积分 = $0.01）")
-          : tr("Copilot 积分（1 积分 = $0.01）· 账号本月还剩 {p1}", { p1: formatCredits(this.copilot.account.remaining) })
-        : tr("pi 按模型价格表算的估计值（get_session_stats）"));
+      row(
+        tr("累计 token"),
+        t
+          ? tr("输入 {p1} · 输出 {p2} · 缓存读 {p3} · 缓存写 {p4}", {
+              p1: n(t.input),
+              p2: n(t.output),
+              p3: n(t.cacheRead),
+              p4: n(t.cacheWrite),
+            })
+          : "–",
+      );
+      row(
+        tr("累计费用"),
+        this.sessionMoneyText(),
+        this.copilot?.hasCopilot
+          ? this.copilot.account?.remaining == null
+            ? tr("Copilot 积分（1 积分 = $0.01）")
+            : tr("Copilot 积分（1 积分 = $0.01）· 账号本月还剩 {p1}", {
+                p1: formatCredits(this.copilot.account.remaining),
+              })
+          : tr("pi 按模型价格表算的估计值（get_session_stats）"),
+      );
     } else {
       row(tr("用量"), tr("接管后可见（数字来自正在运行的 pi）"));
     }
@@ -8389,7 +9314,12 @@ export class App {
     if (s?.launch) row(tr("启动参数"), s.launch);
     const t = this.trust;
     if (t && s && t.cwd === s.cwd && t.needed) {
-      const v = row(tr("项目信任"), t.saved ? tr("{p1}（{p2}）", { p1: t.saved.decision ? tr("已信任") : tr("不信任"), p2: t.saved.path }) : tr("未决定 → {p1} .pi 配置", { p1: t.effective ? tr("加载") : tr("不加载") }));
+      const v = row(
+        tr("项目信任"),
+        t.saved
+          ? tr("{p1}（{p2}）", { p1: t.saved.decision ? tr("已信任") : tr("不信任"), p2: t.saved.path })
+          : tr("未决定 → {p1} .pi 配置", { p1: t.effective ? tr("加载") : tr("不加载") }),
+      );
       v.style.cursor = "pointer";
       v.title = tr("点这里修改（/trust）");
       v.onclick = () => this.openSettingsSheet("trust");
@@ -8449,7 +9379,11 @@ export class App {
     hint.placeholder = tr("压缩时要特别保留什么（可选，例如：保留接口设计的决定）");
     const go = el("button", "btn", tr("立即压缩")) as HTMLButtonElement;
     go.disabled = !s?.owned || Boolean(s?.running);
-    go.title = !s?.owned ? tr("接管会话后才能压缩") : s?.running ? tr("这一轮结束后再压缩") : tr("把较早的对话总结成摘要，腾出上下文");
+    go.title = !s?.owned
+      ? tr("接管会话后才能压缩")
+      : s?.running
+        ? tr("这一轮结束后再压缩")
+        : tr("把较早的对话总结成摘要，腾出上下文");
     const run = () => {
       const sessionId = this.currentId;
       if (!sessionId || go.disabled) return;
@@ -8470,9 +9404,14 @@ export class App {
     const used = this.usage.contextTokens;
     const win = this.usage.contextWindow;
     const bits: string[] = [];
-    if (s?.owned && used != null) bits.push(tr("上下文 {p1}{p2}", { p1: compactSize(used) || used, p2: win ? `/${compactSize(win)}` : "" }));
+    if (s?.owned && used != null)
+      bits.push(tr("上下文 {p1}{p2}", { p1: compactSize(used) || used, p2: win ? `/${compactSize(win)}` : "" }));
     if (s?.owned && this.stats.cost != null) {
-      bits.push(this.copilot?.hasCopilot ? tr("{p1} 积分", { p1: formatCredits(this.copilot.credits) }) : `$${this.stats.cost.toFixed(4)}`);
+      bits.push(
+        this.copilot?.hasCopilot
+          ? tr("{p1} 积分", { p1: formatCredits(this.copilot.credits) })
+          : `$${this.stats.cost.toFixed(4)}`,
+      );
     }
     bits.push(tr("导出 · 会话树 · 压缩"));
     peek.textContent = bits.join(" · ");
@@ -8481,7 +9420,9 @@ export class App {
       caret.textContent = this.modelSheet.sessionInfoOpen ? "▾" : "▸";
       peek.hidden = this.modelSheet.sessionInfoOpen;
       head.setAttribute("aria-expanded", String(this.modelSheet.sessionInfoOpen));
-      head.title = this.modelSheet.sessionInfoOpen ? tr("收起会话信息") : tr("展开：用量、费用、会话文件、导出、会话树、立即压缩");
+      head.title = this.modelSheet.sessionInfoOpen
+        ? tr("收起会话信息")
+        : tr("展开：用量、费用、会话文件、导出、会话树、立即压缩");
     };
     head.onclick = () => {
       this.modelSheet.sessionInfoOpen = !this.modelSheet.sessionInfoOpen;
@@ -8711,7 +9652,11 @@ export class App {
   private selectSettingsTab(tab: SettingsTab): void {
     const cwd = this.session?.cwd ?? "";
     // 进更新日志前记下这一格：阅读态里没有左栏，回来全靠页头那个「‹ 设置」。
-    if ((tab === "changelog" || tab === "whatsnew") && this.settingsTab !== "changelog" && this.settingsTab !== "whatsnew") {
+    if (
+      (tab === "changelog" || tab === "whatsnew") &&
+      this.settingsTab !== "changelog" &&
+      this.settingsTab !== "whatsnew"
+    ) {
       this.settingsReturnTab = this.settingsNavKey(this.settingsTab) as SettingsTab;
     }
     this.settingsTab = tab;
@@ -8995,7 +9940,11 @@ export class App {
     const cards = el("div", "st-cards");
     const card = (label: string, value: string, subText: string, cls = ""): HTMLElement => {
       const c = el("div", `st-card${cls ? ` ${cls}` : ""}`);
-      c.append(el("div", "st-card__label", label), el("div", "st-card__value", value), el("div", "st-card__sub", subText));
+      c.append(
+        el("div", "st-card__label", label),
+        el("div", "st-card__value", value),
+        el("div", "st-card__sub", subText),
+      );
       return c;
     };
     const modelText = model ? formatCell("model", model.effective as Parameters<typeof formatCell>[1]) : "";
@@ -9032,12 +9981,7 @@ export class App {
   }
 
   /** 两个页内分段控件（作用域 / 更新日志）共用同一种带选中态的按钮。 */
-  private settingsSegButton(
-    name: "scope" | "tab",
-    id: string,
-    label: string,
-    on: boolean,
-  ): HTMLButtonElement {
+  private settingsSegButton(name: "scope" | "tab", id: string, label: string, on: boolean): HTMLButtonElement {
     const b = el("button", `st-seg__btn${on ? " on" : ""}`, label) as HTMLButtonElement;
     b.type = "button";
     b.dataset[name] = id;
@@ -9052,17 +9996,24 @@ export class App {
     // 数据项是 getter / setter，里面的 this 是宿主对象，所以先把 App 存进 app
     const app = this;
     return {
-      get chat() { return app.chat; },
+      get chat() {
+        return app.chat;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
       paintSettings: (...a) => this.paintSettings(...a),
       selectSettingsTab: (...a) => this.selectSettingsTab(...a),
-      get settingsReturnTab() { return app.settingsReturnTab; },
+      get settingsReturnTab() {
+        return app.settingsReturnTab;
+      },
       settingsSegButton: (...a) => this.settingsSegButton(...a),
-      get settingsTab() { return app.settingsTab; },
-      set settingsTab(v) { app.settingsTab = v; },
+      get settingsTab() {
+        return app.settingsTab;
+      },
+      set settingsTab(v) {
+        app.settingsTab = v;
+      },
     };
   }
-
 
   /**
    * D245 / D392: 预览里的翻译默认用哪个模型。默认**跟随 pi 全局设置**里的 `defaultProvider` +
@@ -9077,12 +10028,24 @@ export class App {
     const fallback = this.trDefaultModel;
     pane.append(
       stCards([
-        { label: tr("翻译模型"), value: resolved || want || "—", sub: this.trModelPref ? tr("你选的") : tr("跟随 pi 默认"), cls: "wide" },
-        { label: tr("pi 默认模型"), value: fallback || "—", sub: fallback ? tr("恢复默认会回到它") : tr("pi 全局设置里没设"), cls: "wide" },
+        {
+          label: tr("翻译模型"),
+          value: resolved || want || "—",
+          sub: this.trModelPref ? tr("你选的") : tr("跟随 pi 默认"),
+          cls: "wide",
+        },
+        {
+          label: tr("pi 默认模型"),
+          value: fallback || "—",
+          sub: fallback ? tr("恢复默认会回到它") : tr("pi 全局设置里没设"),
+          cls: "wide",
+        },
       ]),
     );
     if (want && !resolved) {
-      pane.append(el("div", "hint warn", tr("这个模型现在不在模型目录里（{p1}），下次翻译会先让你挑一个。", { p1: want })));
+      pane.append(
+        el("div", "hint warn", tr("这个模型现在不在模型目录里（{p1}），下次翻译会先让你挑一个。", { p1: want })),
+      );
     }
     const sel = el("select", "ns-input tr-modelsel") as HTMLSelectElement;
     appendModelOptions(sel, this.models, undefined, (m) => shortModelName(m.name), tr("当前使用"));
@@ -9126,13 +10089,17 @@ export class App {
     panel.append(
       stRow(
         tr("翻译用的默认模型"),
-        tr("预览右上角的「译」会用这里选的模型：另起一个 pi 子进程翻，不占当前对话的上下文。译文只存在本机，原文不动；在对照里改的译文可以再写回原文。"),
+        tr(
+          "预览右上角的「译」会用这里选的模型：另起一个 pi 子进程翻，不占当前对话的上下文。译文只存在本机，原文不动；在对照里改的译文可以再写回原文。",
+        ),
         sel,
         "label",
       ),
       stRow(
         tr("同时翻几块"),
-        tr("每个往返的固定等待（起进程 + 等模型开口）跟正文长短无关，所以几块一起翻才快；撞到模型限流会自动降并发、退避重发。"),
+        tr(
+          "每个往返的固定等待（起进程 + 等模型开口）跟正文长短无关，所以几块一起翻才快；撞到模型限流会自动降并发、退避重发。",
+        ),
         conc,
         "label",
       ),
@@ -9183,7 +10150,9 @@ export class App {
     panel.append(
       stRow(
         tr("需要你时发通知"),
-        tr("等你批准或回答时，推送到 Windows 通知（Web Push）和微信。正看着这个页面时不发：只有切到别的标签页、最小化浏览器或切到别的程序时才发。一份问卷只发一条。"),
+        tr(
+          "等你批准或回答时，推送到 Windows 通知（Web Push）和微信。正看着这个页面时不发：只有切到别的标签页、最小化浏览器或切到别的程序时才发。一份问卷只发一条。",
+        ),
         stSwitch(box),
         "label",
       ),
@@ -9200,7 +10169,11 @@ export class App {
     const panel2 = el("div", "settings-panel");
     panel2.append(
       stRow(tr("这台设备"), tr("浏览器会先问一次授权；同意后这台设备才收得到 Windows 通知。"), push),
-      stRow(tr("发一条试试"), tr("Web Push 已订阅 {p1} 台设备。测试通知不受开关影响，页面在前也会弹。", { p1: this.me.pushCount }), test),
+      stRow(
+        tr("发一条试试"),
+        tr("Web Push 已订阅 {p1} 台设备。测试通知不受开关影响，页面在前也会弹。", { p1: this.me.pushCount }),
+        test,
+      ),
     );
     body.append(panel2);
 
@@ -9228,8 +10201,17 @@ export class App {
     body.append(
       stCards([
         { label: tr("运行中 pi"), value: String(stats.running), sub: tr("{p1} 个在跑一轮", { p1: busy }) },
-        { label: tr("占用内存"), value: cost || "—", sub: tr("桥拉起的子进程合计"), cls: stats.unavailable ? "warn" : "" },
-        { label: tr("空闲休眠"), value: tr("{p1} 分钟", { p1: plainNumber(stats.lifecycle.idleMs / MINUTE_MS) }), sub: tr("闲够了就收") },
+        {
+          label: tr("占用内存"),
+          value: cost || "—",
+          sub: tr("桥拉起的子进程合计"),
+          cls: stats.unavailable ? "warn" : "",
+        },
+        {
+          label: tr("空闲休眠"),
+          value: tr("{p1} 分钟", { p1: plainNumber(stats.lifecycle.idleMs / MINUTE_MS) }),
+          sub: tr("闲够了就收"),
+        },
         {
           label: tr("归档后释放"),
           value:
@@ -9238,14 +10220,20 @@ export class App {
               : tr("不释放"),
           sub: tr("归档够久就放手"),
         },
-        { label: tr("内存水位"), value: `${plainNumber(stats.lifecycle.watermarkBytes / GB)} GB`, sub: tr("超了先收最久没用的") },
+        {
+          label: tr("内存水位"),
+          value: `${plainNumber(stats.lifecycle.watermarkBytes / GB)} GB`,
+          sub: tr("超了先收最久没用的"),
+        },
       ]),
     );
     body.append(
       el(
         "div",
         "runtime-summary",
-        cost ? tr("运行中 pi：{p1} 个 · {p2}", { p1: stats.running, p2: cost }) : tr("运行中 pi：{p1} 个", { p1: stats.running }),
+        cost
+          ? tr("运行中 pi：{p1} 个 · {p2}", { p1: stats.running, p2: cost })
+          : tr("运行中 pi：{p1} 个", { p1: stats.running }),
       ),
     );
     // 一个 pi 都没起的时候按钮灰着：按下去也没东西可睡，不值得试一次才知道。
@@ -9254,7 +10242,15 @@ export class App {
     sleepAll.disabled = stats.running === 0;
     sleepAll.onclick = () => {
       const reviewing = this.activeAutoReviewCount();
-      if (reviewing > 0 && !window.confirm(tr("有 {p1} 个会话正在自动评审：它们会被休眠（这是手动操作，不受豁免开关影响）。继续吗？", { p1: String(reviewing) }))) return;
+      if (
+        reviewing > 0 &&
+        !window.confirm(
+          tr("有 {p1} 个会话正在自动评审：它们会被休眠（这是手动操作，不受豁免开关影响）。继续吗？", {
+            p1: String(reviewing),
+          }),
+        )
+      )
+        return;
       this.sleepAllReceipt = null;
       this.socket.send({ type: "runtime.sleepAll" });
       this.paintSettings();
@@ -9290,7 +10286,9 @@ export class App {
       el(
         "div",
         "st-note",
-        tr("内存数字来自桥自己拉起的那些 pi 子进程（Windows 用 tasklist，macOS / Linux 用 ps），不按进程名过滤。读不到就写「不可用」，不猜、不留空。"),
+        tr(
+          "内存数字来自桥自己拉起的那些 pi 子进程（Windows 用 tasklist，macOS / Linux 用 ps），不按进程名过滤。读不到就写「不可用」，不猜、不留空。",
+        ),
       ),
     );
     if (!stats.sessions.length) {
@@ -9324,7 +10322,9 @@ export class App {
         "i",
         "",
         on
-          ? tr("空闲休眠、归档后释放、内存水位都不碰在跑的自动评审；到水位的 2 倍只暂停后续轮次，不取消当前轮。不保护：评审子进程的 30 分钟闸与 90 秒无输出闸；审批 / 询问的过期照旧。")
+          ? tr(
+              "空闲休眠、归档后释放、内存水位都不碰在跑的自动评审；到水位的 2 倍只暂停后续轮次，不取消当前轮。不保护：评审子进程的 30 分钟闸与 90 秒无输出闸；审批 / 询问的过期照旧。",
+            )
           : tr("关闭后与以前一样：空闲 / 归档 / 水位三条规则照常收会话；正在评的一轮可能被收掉。"),
       ),
     );
@@ -9380,7 +10380,9 @@ export class App {
       el(
         "div",
         "hint",
-        tr("空闲与归档的阈值下一个 tick 就生效；内存水位等下一次采样（60 秒一次）。三个值都写进桥的状态目录，重启桥也还在。归档后释放写 0 就是不释放。"),
+        tr(
+          "空闲与归档的阈值下一个 tick 就生效；内存水位等下一次采样（60 秒一次）。三个值都写进桥的状态目录，重启桥也还在。归档后释放写 0 就是不释放。",
+        ),
       ),
     );
     const save = el("button", "btn primary", tr("保存阈值")) as HTMLButtonElement;
@@ -9422,7 +10424,11 @@ export class App {
 
     const tools = el("div", "st-cmp-tools");
     tools.append(el("span", "st-cmp-note", tr("表格只读，点一行回到表单；表单里改，保存时只写你改过的键")));
-    const filter = el("button", "btn ghost st-cmp-filter", only ? tr("显示全部") : tr("只看项目覆盖")) as HTMLButtonElement;
+    const filter = el(
+      "button",
+      "btn ghost st-cmp-filter",
+      only ? tr("显示全部") : tr("只看项目覆盖"),
+    ) as HTMLButtonElement;
     filter.type = "button";
     filter.dataset.role = "settings-filter";
     filter.setAttribute("aria-pressed", String(only));
@@ -9477,7 +10483,8 @@ export class App {
         line.append(node);
       } else {
         const node = cell("global", "unset");
-        const fallback = cellText(row.kind, effectiveOf(row.key, row.kind, null, null, defaults).value) || f.defaultText || "";
+        const fallback =
+          cellText(row.kind, effectiveOf(row.key, row.kind, null, null, defaults).value) || f.defaultText || "";
         node.append(el("span", "st-cmp-v", fallback ? tr("默认 · {p1}", { p1: fallback }) : tr("默认|继承")));
         line.append(node);
       }
@@ -9542,7 +10549,9 @@ export class App {
     // 路径已经在工具条上；这里只在「文件还不存在」时补一句。
     if (!view.exists) body.append(el("div", "settings-path", tr("（还没有这个文件，保存时创建）")));
     if (view.error) {
-      body.append(el("div", "takeover warn bad", tr("{p1}。下面的表单不可用，用「编辑 JSON」修好文件。", { p1: view.error })));
+      body.append(
+        el("div", "takeover warn bad", tr("{p1}。下面的表单不可用，用「编辑 JSON」修好文件。", { p1: view.error })),
+      );
       const holder = el("div", "settings-json-host");
       body.append(holder);
       this.paintSettingsJson(holder, view);
@@ -9662,8 +10671,17 @@ export class App {
       let input: HTMLInputElement | HTMLSelectElement;
       if (f.kind === "bool") {
         const sel = el("select", "ns-input") as HTMLSelectElement;
-        sel.append(new Option(empty || tr("（清空）"), ""), new Option(tr("开"), "true"), new Option(tr("关"), "false"));
-        sel.value = typeof current === "boolean" ? String(current) : current === null || current === undefined ? "" : String(current);
+        sel.append(
+          new Option(empty || tr("（清空）"), ""),
+          new Option(tr("开"), "true"),
+          new Option(tr("关"), "false"),
+        );
+        sel.value =
+          typeof current === "boolean"
+            ? String(current)
+            : current === null || current === undefined
+              ? ""
+              : String(current);
         sel.onchange = () => setDraft(f.key, sel.value === "" ? null : sel.value === "true");
         input = sel;
       } else if (f.kind === "select" || f.kind === "model") {
@@ -9678,7 +10696,8 @@ export class App {
           const opts = f.choices ? f.choices.map((c) => [c.value, c.label]) : (f.options ?? []).map((o) => [o, o]);
           for (const [v, label] of opts) sel.append(new Option(label, v));
         }
-        if (cur && ![...sel.options].some((o) => o.value === cur)) sel.append(new Option(tr("{p1}（当前）", { p1: cur }), cur));
+        if (cur && ![...sel.options].some((o) => o.value === cur))
+          sel.append(new Option(tr("{p1}（当前）", { p1: cur }), cur));
         sel.value = cur;
         sel.onchange = () => {
           if (f.kind === "model") {
@@ -9693,7 +10712,14 @@ export class App {
         // A timeout is a number or the word "disabled", so a number field would hide the second case.
         if (f.kind === "number" && !f.allowDisabled) inp.type = "number";
         inp.placeholder = empty || f.placeholder || "";
-        inp.value = f.kind === "list" ? (Array.isArray(current) ? current.join(", ") : "") : current == null ? "" : String(current);
+        inp.value =
+          f.kind === "list"
+            ? Array.isArray(current)
+              ? current.join(", ")
+              : ""
+            : current == null
+              ? ""
+              : String(current);
         inp.oninput = () => {
           const value = inp.value.trim();
           if (!value) {
@@ -9712,7 +10738,14 @@ export class App {
             if (!ok) return;
             return setDraft(f.key, Math.round(n));
           }
-          if (f.kind === "list") return setDraft(f.key, value.split(",").map((x) => x.trim()).filter(Boolean));
+          if (f.kind === "list")
+            return setDraft(
+              f.key,
+              value
+                .split(",")
+                .map((x) => x.trim())
+                .filter(Boolean),
+            );
           setDraft(f.key, value);
         };
         input = inp;
@@ -9729,7 +10762,13 @@ export class App {
     if (scope === "global") body.append(this.lockExtBox());
     // Nested objects cannot be a row in this form, so name them here instead of hiding them.
     const jsonOnly = el("div", "settings-jsononly");
-    jsonOnly.append(el("span", "settings-hint", tr("复杂对象，用 JSON 编辑：modelThinkingLevels、thinkingBudgets、compaction.modelOverrides。")));
+    jsonOnly.append(
+      el(
+        "span",
+        "settings-hint",
+        tr("复杂对象，用 JSON 编辑：modelThinkingLevels、thinkingBudgets、compaction.modelOverrides。"),
+      ),
+    );
     const goJson = el("button", "btn ghost", tr("去改 JSON")) as HTMLButtonElement;
     goJson.onclick = () => this.paintSettingsJson(body, view);
     jsonOnly.append(goJson);
@@ -9749,17 +10788,31 @@ export class App {
         el(
           "div",
           "settings-hint",
-          tr("{p1} 个会话是在各自创建时钉下的默认权限，不是你手动选的。要不要把它们也改成各自现在的默认值？每个会话按自己项目里的设置算。", { p1: String(pd.total) }),
+          tr(
+            "{p1} 个会话是在各自创建时钉下的默认权限，不是你手动选的。要不要把它们也改成各自现在的默认值？每个会话按自己项目里的设置算。",
+            { p1: String(pd.total) },
+          ),
         ),
       );
       let layer = tr("pi 的出厂值");
       if (pd.source === "global") layer = tr("全局设置");
       else if (pd.source === "project") layer = tr("项目设置");
-      box.append(el("div", "settings-hint", tr("现在的默认值：{p1}（来自{p2}）", { p1: permMode(pd.mode).label, p2: layer })));
+      box.append(
+        el("div", "settings-hint", tr("现在的默认值：{p1}（来自{p2}）", { p1: permMode(pd.mode).label, p2: layer })),
+      );
       if (pd.path) box.append(el("div", "settings-hint", pd.path));
-      const btn = el("button", "btn ghost", tr("把这 {p1} 个会话改成各自的默认值", { p1: String(pd.total) })) as HTMLButtonElement;
+      const btn = el(
+        "button",
+        "btn ghost",
+        tr("把这 {p1} 个会话改成各自的默认值", { p1: String(pd.total) }),
+      ) as HTMLButtonElement;
       btn.onclick = () =>
-        this.act(() => this.socket.send({ type: "permission.applyDefault", ...(scope === "project" && view.cwd ? { cwd: view.cwd } : {}) }));
+        this.act(() =>
+          this.socket.send({
+            type: "permission.applyDefault",
+            ...(scope === "project" && view.cwd ? { cwd: view.cwd } : {}),
+          }),
+        );
       box.append(btn);
       body.append(box);
     }
@@ -9769,7 +10822,13 @@ export class App {
     foot.append(json, el("span", "spacer"));
     body.append(foot);
     if (this.session?.owned) {
-      const reload = el("div", "settings-hint", tr("新开的会话直接用新设置；正在运行的会话里，除了队列方式、自动压缩、自动重试，其它要重新加载（重启这个会话的 pi）才生效。"));
+      const reload = el(
+        "div",
+        "settings-hint",
+        tr(
+          "新开的会话直接用新设置；正在运行的会话里，除了队列方式、自动压缩、自动重试，其它要重新加载（重启这个会话的 pi）才生效。",
+        ),
+      );
       const btn = el("button", "btn ghost", tr("重新加载当前会话")) as HTMLButtonElement;
       btn.disabled = Boolean(this.session.running);
       btn.title = this.session.running ? tr("这一轮结束后再重新加载") : "/reload";
@@ -9834,14 +10893,20 @@ export class App {
     this.act(() => {
       // 改完默认值，「还在用默认」的那份清单要重新算一遍。
       if ("web.defaultPermission" in changed) this.permDefaultsFor = null;
-      this.socket.send({ type: "settings.set", scope, ...(scope === "project" ? { cwd: view.cwd } : {}), patch: changed });
+      this.socket.send({
+        type: "settings.set",
+        scope,
+        ...(scope === "project" ? { cwd: view.cwd } : {}),
+        patch: changed,
+      });
       // The four a running pi takes without a restart: apply them to the open session now.
       const runtime: Record<string, unknown> = {};
       if ("steeringMode" in changed && changed.steeringMode) runtime.steeringMode = changed.steeringMode;
       if ("followUpMode" in changed && changed.followUpMode) runtime.followUpMode = changed.followUpMode;
       if (typeof changed["compaction.enabled"] === "boolean") runtime.autoCompaction = changed["compaction.enabled"];
       if (typeof changed["retry.enabled"] === "boolean") runtime.autoRetry = changed["retry.enabled"];
-      if (sessionId && this.session?.owned && Object.keys(runtime).length) this.socket.send({ type: "runtime", sessionId, ...runtime });
+      if (sessionId && this.session?.owned && Object.keys(runtime).length)
+        this.socket.send({ type: "runtime", sessionId, ...runtime });
     });
   }
 
@@ -9853,15 +10918,27 @@ export class App {
       el(
         "div",
         "settings-hint",
-        tr("pi 自己不锁会话文件，网页和终端同时写同一个会话会分叉。装上这个小扩展后，终端里的 pi 会登记自己开着的会话（网页就不会去接管它，列表里显示「终端占用」），打开一个网页正在写的会话时也会先提醒你。只影响之后启动的终端 pi。"),
+        tr(
+          "pi 自己不锁会话文件，网页和终端同时写同一个会话会分叉。装上这个小扩展后，终端里的 pi 会登记自己开着的会话（网页就不会去接管它，列表里显示「终端占用」），打开一个网页正在写的会话时也会先提醒你。只影响之后启动的终端 pi。",
+        ),
       ),
     );
     const st = this.lockExt;
     const row = el("div", "settings-foot");
-    row.append(el("span", `login-status${st?.installed ? " ok" : ""}`, st ? (st.installed ? tr("已安装（{p1}）", { p1: st.path }) : tr("未安装")) : tr("读取中…")));
+    row.append(
+      el(
+        "span",
+        `login-status${st?.installed ? " ok" : ""}`,
+        st ? (st.installed ? tr("已安装（{p1}）", { p1: st.path }) : tr("未安装")) : tr("读取中…"),
+      ),
+    );
     row.append(el("span", "spacer"));
     if (st) {
-      const b = el("button", st.installed ? "btn ghost" : "btn", st.installed ? tr("移除") : tr("安装到 pi 的全局扩展")) as HTMLButtonElement;
+      const b = el(
+        "button",
+        st.installed ? "btn ghost" : "btn",
+        st.installed ? tr("移除") : tr("安装到 pi 的全局扩展"),
+      ) as HTMLButtonElement;
       b.onclick = () => this.act(() => this.socket.send({ type: "lockext.set", on: !st.installed }));
       row.append(b);
     }
@@ -9888,7 +10965,14 @@ export class App {
         return;
       }
       const raw = ta.value;
-      this.act(() => this.socket.send({ type: "settings.set", scope: view.scope, ...(view.scope === "project" ? { cwd: view.cwd } : {}), raw }));
+      this.act(() =>
+        this.socket.send({
+          type: "settings.set",
+          scope: view.scope,
+          ...(view.scope === "project" ? { cwd: view.cwd } : {}),
+          raw,
+        }),
+      );
     };
     foot.append(back, el("span", "spacer"), save);
     body.append(ta, foot);
@@ -9903,15 +10987,37 @@ export class App {
     }
     const fallbackText = t.effective ? tr("按信任处理（会加载）") : tr("按不信任处理（不会加载）");
     const lines = [
-      t.needed ? tr("这个目录有需要信任才会加载的 pi 资源（.pi/settings.json、.pi/mcp.json、.pi/extensions|skills|prompts|themes、SYSTEM.md 等）。") : tr("这个目录没有需要信任的 pi 资源，信任与否都不影响。"),
-      t.saved ? tr("已保存的决定：{p1}（{p2}）", { p1: t.saved.decision ? tr("信任") : tr("不信任"), p2: t.saved.path }) : tr("没有保存的决定。全局 defaultProjectTrust = {p1}；网页里的 pi 不能弹提示，因此{p2}。", { p1: t.fallback, p2: fallbackText }),
+      t.needed
+        ? tr(
+            "这个目录有需要信任才会加载的 pi 资源（.pi/settings.json、.pi/mcp.json、.pi/extensions|skills|prompts|themes、SYSTEM.md 等）。",
+          )
+        : tr("这个目录没有需要信任的 pi 资源，信任与否都不影响。"),
+      t.saved
+        ? tr("已保存的决定：{p1}（{p2}）", { p1: t.saved.decision ? tr("信任") : tr("不信任"), p2: t.saved.path })
+        : tr("没有保存的决定。全局 defaultProjectTrust = {p1}；网页里的 pi 不能弹提示，因此{p2}。", {
+            p1: t.fallback,
+            p2: fallbackText,
+          }),
       tr("决定写在 ~/.pi/agent/trust.json，和终端里的 /trust 是同一份。"),
     ];
     body.append(
       stCards([
-        { label: tr("需要信任"), value: t.needed ? tr("是") : tr("否"), sub: t.needed ? tr("有项目级 pi 资源") : tr("信不信都不影响") },
-        { label: tr("已保存的决定"), value: t.saved ? (t.saved.decision ? tr("信任") : tr("不信任")) : tr("没有"), sub: t.saved ? t.saved.path : `defaultProjectTrust = ${t.fallback} · ${fallbackText}` },
-        { label: tr("现在"), value: t.effective ? tr("会加载") : tr("不会加载"), sub: tr("项目的 .pi 资源"), cls: t.needed && !t.effective ? "warn" : "" },
+        {
+          label: tr("需要信任"),
+          value: t.needed ? tr("是") : tr("否"),
+          sub: t.needed ? tr("有项目级 pi 资源") : tr("信不信都不影响"),
+        },
+        {
+          label: tr("已保存的决定"),
+          value: t.saved ? (t.saved.decision ? tr("信任") : tr("不信任")) : tr("没有"),
+          sub: t.saved ? t.saved.path : `defaultProjectTrust = ${t.fallback} · ${fallbackText}`,
+        },
+        {
+          label: tr("现在"),
+          value: t.effective ? tr("会加载") : tr("不会加载"),
+          sub: tr("项目的 .pi 资源"),
+          cls: t.needed && !t.effective ? "warn" : "",
+        },
       ]),
     );
     body.append(stSection(tr("决定"), cwd));
@@ -9922,13 +11028,23 @@ export class App {
     t.options.forEach((o, i) => {
       // bridge 只给英文标签（Trust / Do not trust / Trust parent folder (…)），这里翻成人话。
       const parent = /^Trust parent folder \((.*)\)$/.exec(o.label);
-      const label = o.label === "Trust" ? tr("信任这个目录") : o.label === "Do not trust" ? tr("不信任") : parent ? tr("信任上级目录 {p1}", { p1: parent[1] }) : o.label;
+      const label =
+        o.label === "Trust"
+          ? tr("信任这个目录")
+          : o.label === "Do not trust"
+            ? tr("不信任")
+            : parent
+              ? tr("信任上级目录 {p1}", { p1: parent[1] })
+              : o.label;
       const b = el("button", `btn${o.trusted ? " primary" : ""}`, label) as HTMLButtonElement;
       b.onclick = () => this.act(() => this.socket.send({ type: "trust.set", cwd, option: i }));
       opts.append(b);
     });
     panel.append(opts);
-    if (this.session?.owned) body.append(el("div", "st-note", tr("改了之后，正在运行的会话要「重新加载」（/reload）才会按新的决定加载项目资源。")));
+    if (this.session?.owned)
+      body.append(
+        el("div", "st-note", tr("改了之后，正在运行的会话要「重新加载」（/reload）才会按新的决定加载项目资源。")),
+      );
   }
 
   /** share-sheet.ts */
@@ -9940,18 +11056,27 @@ export class App {
     return {
       send: (msg) => this.socket.send(msg),
       act: (...a) => this.act(...a),
-      get chat() { return app.chat; },
+      get chat() {
+        return app.chat;
+      },
       closeSheet: (...a) => this.closeSheet(...a),
-      get currentId() { return app.currentId; },
+      get currentId() {
+        return app.currentId;
+      },
       // dialog-geom: 转发 —— /share 与 /bug 两张表，几何在 ShareSheet.sheet() 里 attachWindowGeom
       overlay: (...a) => this.overlay(...a),
       setSheet: (...a) => this.setSheet(...a),
-      get sheet() { return app.sheet; },
-      get sheetKind() { return app.sheetKind; },
-      set sheetKind(v) { app.sheetKind = v; },
+      get sheet() {
+        return app.sheet;
+      },
+      get sheetKind() {
+        return app.sheetKind;
+      },
+      set sheetKind(v) {
+        app.sheetKind = v;
+      },
     };
   }
-
 
   /**
    * Run one of pi's maintenance subcommands (bridge/src/picli.ts); the console shows its output.
@@ -10051,7 +11176,9 @@ export class App {
     };
     if (this.extAbove) {
       this.extAbove.replaceChildren(
-        ...ext.widgets.filter((w) => w.placement === "aboveEditor" && w.lines.length).map((w) => block(w.lines, "ext-widget", tr("扩展小部件：{p1}", { p1: w.key }))),
+        ...ext.widgets
+          .filter((w) => w.placement === "aboveEditor" && w.lines.length)
+          .map((w) => block(w.lines, "ext-widget", tr("扩展小部件：{p1}", { p1: w.key }))),
       );
     }
     if (this.extBelow) {
@@ -10174,7 +11301,15 @@ export class App {
     this.retellSent = { id: sessionId, at: Date.now() };
     const text = tr("等一下。我不明白你在这里进行到哪一步。请重新说明。先提供上下文。然后使用简体技术中文来说明。");
     const clientId = `local:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
-    const payload = { type: "prompt", sessionId, text, images: [], clientId, behavior: "steer", workflow: this.buildWorkflowHint() };
+    const payload = {
+      type: "prompt",
+      sessionId,
+      text,
+      images: [],
+      clientId,
+      behavior: "steer",
+      workflow: this.buildWorkflowHint(),
+    };
     this.act(() => {
       if (this.currentId !== sessionId) return;
       this.chat.add({ id: clientId, kind: "user", text, images: [], ts: new Date().toISOString() });
@@ -10201,9 +11336,7 @@ export class App {
     // 重画会重建 textarea，草稿文字会从 `composerText` 填回去，但光标位置和焦点不会 —— 收回来。
     // `renderChat()` 现在自己也做这件事（D285），但点这个按钮时焦点在按钮上，它不接手，所以这里仍要收；
     // 两处用同一套参数（preventScroll + 完整选区），别一边恢复选区、一边把选区塔成光标。
-    const caret = this.textarea
-      ? { start: this.textarea.selectionStart, end: this.textarea.selectionEnd }
-      : null;
+    const caret = this.textarea ? { start: this.textarea.selectionStart, end: this.textarea.selectionEnd } : null;
     this.act(() => {
       if (this.currentId === id) {
         this.chat.add({ id: clientId, kind: "user", text, images: [], ts: new Date().toISOString() });
@@ -10216,7 +11349,15 @@ export class App {
           ta.setSelectionRange(caret.start, caret.end);
         }
       }
-      this.socket.send({ type: "prompt", sessionId: id, text, images: [], clientId, behavior: "steer", workflow: this.buildWorkflowHint() });
+      this.socket.send({
+        type: "prompt",
+        sessionId: id,
+        text,
+        images: [],
+        clientId,
+        behavior: "steer",
+        workflow: this.buildWorkflowHint(),
+      });
     });
   }
 
@@ -10265,7 +11406,12 @@ export class App {
       const row = el("button", `perm-opt perm-${m.id}${m.id === current ? " on" : ""}`);
       const rowIc = el("span", "perm-ico");
       rowIc.append(icon(m.icon, { size: 14 }));
-      row.append(rowIc, el("span", "perm-name", m.label), el("span", "perm-check", m.id === current ? "✓" : ""), el("span", "perm-desc", m.desc));
+      row.append(
+        rowIc,
+        el("span", "perm-name", m.label),
+        el("span", "perm-check", m.id === current ? "✓" : ""),
+        el("span", "perm-desc", m.desc),
+      );
       row.onclick = () => {
         close();
         if (m.id === current) return;
@@ -10511,11 +11657,15 @@ export class App {
       // 失败时输入框、草稿、待发图片都不动：图片留到全部上传成功之后才附加。
       const code = ex?.code;
       ui.fail(
-        code === "session" ? tr("这个会话不在了，刷新后再试")
-        : code === "too_large" ? tr("文件太大了（上限 64 MB）")
-        : code === "unsupported" ? tr("桥的版本不支持上传，更新后再试")
-        : code === "network" ? tr("网络断了，文件没传上去")
-        : tr("上传失败：{p1}", { p1: ex?.message ?? ex }),
+        code === "session"
+          ? tr("这个会话不在了，刷新后再试")
+          : code === "too_large"
+            ? tr("文件太大了（上限 64 MB）")
+            : code === "unsupported"
+              ? tr("桥的版本不支持上传，更新后再试")
+              : code === "network"
+                ? tr("网络断了，文件没传上去")
+                : tr("上传失败：{p1}", { p1: ex?.message ?? ex }),
       );
       return;
     }
@@ -10568,7 +11718,12 @@ export class App {
     const wanted = new Set(names.map((n) => n.toLowerCase()));
     const hits = paths.filter((p) => wanted.has((p.split(/[\\/]/).pop() ?? "").toLowerCase()));
     if (!hits.length) {
-      this.warn(tr("剪贴板里找不到「{p1}」的路径（复制的文件不在这台电脑上？）。{p2}", { p1: names.join(tr("、")), p2: fallback }));
+      this.warn(
+        tr("剪贴板里找不到「{p1}」的路径（复制的文件不在这台电脑上？）。{p2}", {
+          p1: names.join(tr("、")),
+          p2: fallback,
+        }),
+      );
       return;
     }
     this.insertPaths(hits);
@@ -10901,7 +12056,12 @@ export class App {
       this.thinkDialog?.finish();
     }
     const snapshot = this.execStatsSnapshot();
-    const hasSnapshot = snapshot.tokens !== null || snapshot.cost !== null || snapshot.credits != null || snapshot.contextTokens !== null || snapshot.contextWindow !== null;
+    const hasSnapshot =
+      snapshot.tokens !== null ||
+      snapshot.cost !== null ||
+      snapshot.credits != null ||
+      snapshot.contextTokens !== null ||
+      snapshot.contextWindow !== null;
     this.execRoundStats[item.id] = { baseline: hasSnapshot ? snapshot : null, final: hasSnapshot ? snapshot : null };
     if (this.currentId) saveExecRoundStats(this.currentId, this.execRoundStats);
   }
@@ -10939,9 +12099,10 @@ export class App {
     this.execChildSubscribed.add(runId);
     this.execChildErrors.delete(runId);
     const current = this.execChildStates.get(runId);
-    this.execChildStates.set(runId, current
-      ? { ...current, pending: true }
-      : { items: [], plan: null, stats: null, state: "running", pending: true });
+    this.execChildStates.set(
+      runId,
+      current ? { ...current, pending: true } : { items: [], plan: null, stats: null, state: "running", pending: true },
+    );
     this.socket.send({ type: "exec.child.subscribe", sessionId: this.currentId, runId });
   }
 
@@ -10955,7 +12116,8 @@ export class App {
     if (this.execChildTimer !== null) window.clearInterval(this.execChildTimer);
     this.execChildTimer = null;
     for (const runId of this.execChildSubscribed) {
-      if (this.execChildSessionId) this.socket.send({ type: "exec.child.unsubscribe", sessionId: this.execChildSessionId, runId });
+      if (this.execChildSessionId)
+        this.socket.send({ type: "exec.child.unsubscribe", sessionId: this.execChildSessionId, runId });
     }
     this.execChildSubscribed.clear();
   }
@@ -10993,7 +12155,7 @@ export class App {
         task: run.task,
         state: run.state,
         startedAt: run.startedAt,
-        items: this.execChildExpanded.has(run.id) ? this.execChildStates.get(run.id)?.items ?? [] : [],
+        items: this.execChildExpanded.has(run.id) ? (this.execChildStates.get(run.id)?.items ?? []) : [],
         plan: this.execChildStates.get(run.id)?.plan ?? null,
         stats: this.execChildStates.get(run.id)?.stats ?? null,
       })),
@@ -11013,7 +12175,10 @@ export class App {
   }
 
   private execSummary(): string {
-    const sentences = this.execStreamText.split(/[.!?。！？\n]+/).map((part) => part.trim()).filter(Boolean);
+    const sentences = this.execStreamText
+      .split(/[.!?。！？\n]+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
     return (sentences.at(-1) ?? "").slice(-120);
   }
 
@@ -11029,17 +12194,20 @@ export class App {
     if (!plan) {
       if (mini) return box;
       const todo = this.depsPanel.deps?.packages.find((pkg) => pkg.id === "todo");
-      box.append(el(
-        "div",
-        "exec-plan-empty",
-        todo && !todo.installed
-          ? tr("未安装计划扩展；请到设置 → 扩展安装 {p1}", { p1: "@juicesharp/rpiv-todo" })
-          : tr("本任务没有列计划"),
-      ));
+      box.append(
+        el(
+          "div",
+          "exec-plan-empty",
+          todo && !todo.installed
+            ? tr("未安装计划扩展；请到设置 → 扩展安装 {p1}", { p1: "@juicesharp/rpiv-todo" })
+            : tr("本任务没有列计划"),
+        ),
+      );
       return box;
     }
 
-    if (!mini && !plan.tasks.some((task) => task.id === this.execSelectedPlanTaskId)) this.execSelectedPlanTaskId = null;
+    if (!mini && !plan.tasks.some((task) => task.id === this.execSelectedPlanTaskId))
+      this.execSelectedPlanTaskId = null;
     const heading = el("div", "exec-plan-heading");
     heading.append(el("strong", "", tr("计划 {p1}/{p2}", { p1: plan.done, p2: plan.total })));
     if (!mini && plan.listedRoundOrdinal !== null) {
@@ -11086,7 +12254,7 @@ export class App {
       const selected = !mini && this.execSelectedPlanTaskId === task.id;
       const row = mini
         ? el("div", `exec-plan-task ${task.status}`)
-        : el("button", `exec-plan-task ${task.status}${selected ? " picked" : ""}`) as HTMLButtonElement;
+        : (el("button", `exec-plan-task ${task.status}${selected ? " picked" : ""}`) as HTMLButtonElement);
       if (!mini) {
         (row as HTMLButtonElement).type = "button";
         row.dataset.planTaskId = String(task.id);
@@ -11095,11 +12263,13 @@ export class App {
       row.title = task.subject;
       const marker = task.status === "completed" ? "✓" : task.status === "in_progress" ? "◌" : "○";
       const markerNode = el("span", "exec-plan-state", marker);
-      const statusLabel = task.status === "completed" ? tr("已完成") : task.status === "in_progress" ? tr("进行中") : tr("待做");
+      const statusLabel =
+        task.status === "completed" ? tr("已完成") : task.status === "in_progress" ? tr("进行中") : tr("待做");
       markerNode.setAttribute("aria-label", statusLabel);
       const copy = el("div", "exec-plan-copy");
       copy.append(el("span", "exec-plan-subject", task.subject));
-      if (task.status === "in_progress" && task.activeForm) copy.append(el("span", "exec-plan-active", task.activeForm));
+      if (task.status === "in_progress" && task.activeForm)
+        copy.append(el("span", "exec-plan-active", task.activeForm));
       for (const id of task.waitingOn) copy.append(el("span", "exec-plan-waiting", tr("等 #{p1}", { p1: id })));
       row.append(markerNode, copy, el("span", "exec-plan-step-count", tr("{p1} 步", { p1: task.stepCount })));
       if (!mini) {
@@ -11121,14 +12291,19 @@ export class App {
     let title = tr("现在");
     if (activeTask && view.plan) {
       const parts = { p1: view.plan.done + 1, p2: view.plan.total, p3: activeTask.subject };
-      title = view.plan.staleTools === null ? tr("现在 · 计划 {p1}/{p2} · {p3}", parts) : tr("最后记录 · 计划 {p1}/{p2} · {p3}", parts);
+      title =
+        view.plan.staleTools === null
+          ? tr("现在 · 计划 {p1}/{p2} · {p3}", parts)
+          : tr("最后记录 · 计划 {p1}/{p2} · {p3}", parts);
     }
     card.append(el("h2", "", title));
     if (view.now.kind === "thinking" || view.now.kind === "writing") {
       const label = view.now.kind === "thinking" ? tr("思考中") : tr("正在写回复");
       // 只要还在流就点得开：刷新 / 重连之后内存里那段正文是空的，但这一行不该变成点不动的死行 ——
       // 打开后就跟着之后的流长（重连之前那半段桥不会重发，见 D481 的代价）。
-      card.append(this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), () => this.openThink(true)));
+      card.append(
+        this.execThinkLine(tr("{p1} · 已 {p2} 字", { p1: label, p2: view.now.characters }), () => this.openThink(true)),
+      );
       if (view.now.summary) card.append(el("div", "exec-now-summary", `“${view.now.summary}”`));
       for (const active of view.now.activeTools) card.append(this.execActiveTool(active));
     } else if (view.now.kind === "tool") {
@@ -11140,7 +12315,9 @@ export class App {
       const duration = view.now.previousDurationMs === null ? "" : this.execDuration(view.now.previousDurationMs);
       const message = duration
         ? tr("空闲 · 上一轮 {p1} · {p2}", { p1: duration, p2: result })
-        : result ? tr("空闲 · {p1}", { p1: result }) : tr("空闲");
+        : result
+          ? tr("空闲 · {p1}", { p1: result })
+          : tr("空闲");
       card.append(el("div", "exec-now-line", message));
       // D481：跑完也照样能点开回看这一轮的思考 —— 那时正文来自落定的转录，不受流缓冲影响。
       const past = this.lastThinkingText();
@@ -11158,17 +12335,19 @@ export class App {
         row.type = "button";
         row.title = tr("点开看子代理的完整任务");
         row.setAttribute("aria-haspopup", "dialog");
-        row.onclick = () => this.openArgsDialog({
-          title: tr("子代理任务"),
-          meta: this.execDuration(child.elapsedMs),
-          blocks: child.step === child.task
-            ? [{ label: tr("任务"), text: child.task }]
-            : [
-              { label: tr("子代理"), text: label },
-              ...(child.task && child.task !== label ? [{ label: tr("任务"), text: child.task }] : []),
-              ...(child.step !== label ? [{ label: tr("当前步骤"), text: child.step }] : []),
-            ],
-        });
+        row.onclick = () =>
+          this.openArgsDialog({
+            title: tr("子代理任务"),
+            meta: this.execDuration(child.elapsedMs),
+            blocks:
+              child.step === child.task
+                ? [{ label: tr("任务"), text: child.task }]
+                : [
+                    { label: tr("子代理"), text: label },
+                    ...(child.task && child.task !== label ? [{ label: tr("任务"), text: child.task }] : []),
+                    ...(child.step !== label ? [{ label: tr("当前步骤"), text: child.step }] : []),
+                  ],
+          });
       }
       line.append(el("b", "", label), el("span", "exec-args", child.step));
       if (long) line.append(el("span", "exec-now-open", "⤢"));
@@ -11304,7 +12483,12 @@ export class App {
    *  按「词」认，不按子串：`/read/` 会命中 spreadsheet / breadcrumbs，`/ls/` 会命中 tools。
    *  工具名是 `web_search` / `mcp__xxx__read_file` 这种下划线拼接的，拆成词就是它自己的名字。 */
   private argDialogIcon(tool?: string): IconName {
-    const words = new Set((tool ?? "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+    const words = new Set(
+      (tool ?? "")
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean),
+    );
     const any = (...names: string[]) => names.some((name) => words.has(name));
     if (any("bash", "sh", "shell", "exec", "terminal", "command")) return "terminal";
     if (any("write", "edit", "patch", "notebook")) return "pencil";
@@ -11325,7 +12509,13 @@ export class App {
    * 窗口材质（mac.css 的玻璃遮罩 + 14px 窗 + 弹簧入场）由 `openModalShell()` 打的 `window` 标记负责，
    * 不在这段函数里 —— 外壳与「思考」阅读框共用一份（`modalshell.ts`）。
    */
-  private openArgsDialog(opts: { title: string; meta?: string; tool?: string; blocks: ArgBlock[]; facts?: ArgFact[] }): void {
+  private openArgsDialog(opts: {
+    title: string;
+    meta?: string;
+    tool?: string;
+    blocks: ArgBlock[];
+    facts?: ArgFact[];
+  }): void {
     this.argsDialogClose?.();
     const panel = el("div", "argdialog-panel");
     const head = el("div", "argdialog-head");
@@ -11342,7 +12532,10 @@ export class App {
       // 只能有一套规矩，就是「看到什么拷什么」。
       const text = opts.blocks.map((block) => block.text).join("\n\n");
       const done = navigator.clipboard?.writeText(text);
-      done?.then(() => this.flashToast(tr("已复制到剪贴板"), false, 1600), () => this.flashToast(tr("复制失败"), true, 1600));
+      done?.then(
+        () => this.flashToast(tr("已复制到剪贴板"), false, 1600),
+        () => this.flashToast(tr("复制失败"), true, 1600),
+      );
     };
     const close = el("button", "argdialog-btn argdialog-close") as HTMLButtonElement;
     close.append(icon("close", { size: 13 }));
@@ -11414,7 +12607,9 @@ export class App {
   }
 
   private execMetricNumber(value: number | null): string {
-    return value === null ? "–" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+    return value === null
+      ? "–"
+      : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
   }
 
   private execMetricCost(value: number | null): string {
@@ -11436,7 +12631,11 @@ export class App {
   /** 会话级的「多少钱」：有 copilot 记录时积分（+ 别的 provider 的 $），否则还是 pi 的美元估计。 */
   private sessionMoneyText(): string {
     if (this.copilot?.hasCopilot) {
-      return this.execMoneyText({ cost: this.stats.cost, credits: this.copilot.credits, otherCost: this.copilot.otherCost });
+      return this.execMoneyText({
+        cost: this.stats.cost,
+        credits: this.copilot.credits,
+        otherCost: this.copilot.otherCost,
+      });
     }
     return this.stats.cost === null ? "–" : `$${this.stats.cost.toFixed(4)}`;
   }
@@ -11458,7 +12657,9 @@ export class App {
         el(
           "span",
           "exec-copilot-plan",
-          account.entitlement ? tr("{p1} · 每月 {p2}", { p1: account.plan, p2: formatCredits(account.entitlement) }) : account.plan,
+          account.entitlement
+            ? tr("{p1} · 每月 {p2}", { p1: account.plan, p2: formatCredits(account.entitlement) })
+            : account.plan,
         ),
       );
     }
@@ -11471,7 +12672,11 @@ export class App {
       if (note) item.append(el("span", "exec-copilot-note", note));
       grid.append(item);
     };
-    cell(tr("本轮"), metrics.credits === null ? "–" : formatCredits(metrics.credits), creditsToUsd(metrics.credits) ?? undefined);
+    cell(
+      tr("本轮"),
+      metrics.credits === null ? "–" : formatCredits(metrics.credits),
+      creditsToUsd(metrics.credits) ?? undefined,
+    );
     cell(tr("会话累计"), formatCredits(copilot.credits), creditsToUsd(copilot.credits) ?? undefined);
     if (account) {
       if (account.unlimited) {
@@ -11480,10 +12685,16 @@ export class App {
       } else {
         cell(
           tr("本月已用"),
-          account.entitlement === null ? formatCredits(account.used) : `${formatCredits(account.used)} / ${formatCredits(account.entitlement)}`,
+          account.entitlement === null
+            ? formatCredits(account.used)
+            : `${formatCredits(account.used)} / ${formatCredits(account.entitlement)}`,
         );
         const percent = account.percentRemaining;
-        cell(tr("剩余"), formatCredits(account.remaining), percent === null ? undefined : tr("还剩 {p1}%", { p1: percent.toFixed(percent < 10 ? 1 : 0) }));
+        cell(
+          tr("剩余"),
+          formatCredits(account.remaining),
+          percent === null ? undefined : tr("还剩 {p1}%", { p1: percent.toFixed(percent < 10 ? 1 : 0) }),
+        );
       }
     }
     box.append(grid);
@@ -11504,7 +12715,9 @@ export class App {
 
     const notes: string[] = [];
     if (isMixed(copilot)) {
-      notes.push(tr("本轮与会话累计只算 copilot 部分；其它 provider 另计 {p1}", { p1: this.execMetricCost(copilot.otherCost) }));
+      notes.push(
+        tr("本轮与会话累计只算 copilot 部分；其它 provider 另计 {p1}", { p1: this.execMetricCost(copilot.otherCost) }),
+      );
     }
     const reset = formatReset(account?.resetUtc ?? null);
     if (reset) notes.push(tr("重置 {p1}（本地 {p2}）", { p1: reset.utc, p2: reset.local }));
@@ -11564,11 +12777,20 @@ export class App {
     grid.append(...cells);
     card.append(grid);
 
-    const subtotal = (label: string, totals: { cost: number | null; credits: number | null; otherCost: number | null; tokens: number | null }) => {
+    const subtotal = (
+      label: string,
+      totals: { cost: number | null; credits: number | null; otherCost: number | null; tokens: number | null },
+    ) => {
       const row = el("div", "exec-metric-subtotal");
       row.append(el("span", "exec-metric-label", label));
       const tokenLabel = tr("Token 数");
-      row.append(el("span", "exec-metric-total", `${this.execMetricNumber(totals.tokens)} ${tokenLabel} · ${this.execMoneyText(totals)}`));
+      row.append(
+        el(
+          "span",
+          "exec-metric-total",
+          `${this.execMetricNumber(totals.tokens)} ${tokenLabel} · ${this.execMoneyText(totals)}`,
+        ),
+      );
       return row;
     };
     const subtotals = el("div", "exec-metric-subtotals");
@@ -11579,11 +12801,17 @@ export class App {
     const context = el("div", "exec-context");
     const percent = metrics.contextPercent;
     const percentText = percent === null ? "–" : `${percent.toFixed(1).replace(/\.0$/, "")}%`;
-    context.append(el("div", "exec-context-label", tr("上下文 {p1} / {p2} · {p3}", {
-      p1: this.execMetricNumber(metrics.contextTokens),
-      p2: this.execMetricNumber(metrics.contextWindow),
-      p3: percentText,
-    })));
+    context.append(
+      el(
+        "div",
+        "exec-context-label",
+        tr("上下文 {p1} / {p2} · {p3}", {
+          p1: this.execMetricNumber(metrics.contextTokens),
+          p2: this.execMetricNumber(metrics.contextWindow),
+          p3: percentText,
+        }),
+      ),
+    );
     const bar = el("div", "exec-context-bar");
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-label", tr("上下文占用"));
@@ -11609,9 +12837,14 @@ export class App {
     const button = el("button", "exec-child-step") as HTMLButtonElement;
     button.type = "button";
     const state = el("span", `exec-state ${step.status}`);
-    state.textContent = step.status === "running" ? "◌" : step.status === "error" ? "✗" : step.status === "success" ? "✓" : "•";
+    state.textContent =
+      step.status === "running" ? "◌" : step.status === "error" ? "✗" : step.status === "success" ? "✓" : "•";
     const summary = typeof step.args === "string" ? step.args : this.execArgs(step.args);
-    button.append(state, el("span", "exec-step-name", step.kind === "skill" ? tr("技能 · {p1}", { p1: step.label }) : step.label), el("span", "exec-step-args", summary));
+    button.append(
+      state,
+      el("span", "exec-step-name", step.kind === "skill" ? tr("技能 · {p1}", { p1: step.label }) : step.label),
+      el("span", "exec-step-args", summary),
+    );
     // D232: 步骤详情（参数 + 结果摘要）不再就地铺开，点行开对话框 —— 跟「现在」卡的长参数同一套。
     const blocks: ArgBlock[] = [];
     const facts: ArgFact[] = [];
@@ -11629,7 +12862,14 @@ export class App {
     if (blocks.length) {
       button.title = tr("点开看这一步的参数与结果");
       button.setAttribute("aria-haspopup", "dialog");
-      button.onclick = () => this.openArgsDialog({ title: step.label, meta: tr("子代理步骤"), tool: step.kind === "tool" ? step.label : undefined, blocks, facts });
+      button.onclick = () =>
+        this.openArgsDialog({
+          title: step.label,
+          meta: tr("子代理步骤"),
+          tool: step.kind === "tool" ? step.label : undefined,
+          blocks,
+          facts,
+        });
     }
     wrap.append(button);
     return wrap;
@@ -11647,17 +12887,37 @@ export class App {
     toggle.setAttribute("aria-label", expanded ? tr("折叠子代理") : tr("展开子代理"));
     const identity = row.agent ? tr("子代理 · {p1}", { p1: row.agent }) : tr("子代理");
     toggle.append(el("span", "exec-subagent-caret", expanded ? "▾" : "▸"), el("span", "exec-subagent-title", identity));
-    if (row.plan) toggle.append(el("span", "exec-subagent-plan", tr("计划 {p1}/{p2}", { p1: row.plan.done, p2: row.plan.total })));
-    const statusText = row.status === "running" ? tr("运行中") : row.status === "done" ? tr("已完成") : row.status === "failed" ? tr("失败") : tr("等待状态");
+    if (row.plan)
+      toggle.append(el("span", "exec-subagent-plan", tr("计划 {p1}/{p2}", { p1: row.plan.done, p2: row.plan.total })));
+    const statusText =
+      row.status === "running"
+        ? tr("运行中")
+        : row.status === "done"
+          ? tr("已完成")
+          : row.status === "failed"
+            ? tr("失败")
+            : tr("等待状态");
     toggle.append(el("span", `exec-subagent-status ${row.status}`, statusText));
     const totals = el("span", "exec-subagent-totals");
-    totals.append(this.execMetricNumber(row.stats.tokens), document.createTextNode(" "), el("span", "", tr("Token 数")), document.createTextNode(" · "), this.execMoneyText(row.stats));
+    totals.append(
+      this.execMetricNumber(row.stats.tokens),
+      document.createTextNode(" "),
+      el("span", "", tr("Token 数")),
+      document.createTextNode(" · "),
+      this.execMoneyText(row.stats),
+    );
     toggle.append(totals);
     toggle.onclick = () => this.toggleExecChild(row.runId);
     wrap.append(toggle);
     if (row.task) wrap.append(el("div", "exec-subagent-task", row.task));
     if (row.locked) {
-      wrap.append(el("div", "exec-subagent-note", this.publicAccess ? tr("公网访问时子代理详情已锁定") : tr("当前桥不支持子代理会话订阅")));
+      wrap.append(
+        el(
+          "div",
+          "exec-subagent-note",
+          this.publicAccess ? tr("公网访问时子代理详情已锁定") : tr("当前桥不支持子代理会话订阅"),
+        ),
+      );
       return wrap;
     }
     if (!expanded) return wrap;
@@ -11670,7 +12930,11 @@ export class App {
       wrap.append(el("div", "exec-empty", tr("等待子代理会话…")));
       return wrap;
     }
-    const childDone = childState?.state === "done" || childState?.state === "failed" || row.status === "done" || row.status === "failed";
+    const childDone =
+      childState?.state === "done" ||
+      childState?.state === "failed" ||
+      row.status === "done" ||
+      row.status === "failed";
     if (childDone && !row.steps.length && !row.plan) {
       wrap.append(el("div", "exec-empty", tr("子代理已结束，没有可用的会话记录")));
       return wrap;
@@ -11764,7 +13028,8 @@ export class App {
   private lastWorkflowHint = "";
 
   /** 自定义工作流（D492）：桥按会话目录读回的两处文件；换会话重新要。 */
-  private workflowStore: { sessionId: string; global: Workflow[]; project: Workflow[]; hasProject: boolean } | null = null;
+  private workflowStore: { sessionId: string; global: Workflow[]; project: Workflow[]; hasProject: boolean } | null =
+    null;
   private workflowStoreAsked = "";
   /** 「说明 · 流程图」弹窗（workflow-graph-sheet.ts）。 */
   private readonly wfGraph = new WorkflowGraphSheet({
@@ -11786,7 +13051,11 @@ export class App {
   private requestWorkflows(): void {
     if (!this.currentId || this.workflowStoreAsked === this.currentId) return;
     this.workflowStoreAsked = this.currentId;
-    this.socket.send({ type: "workflows.list", sessionId: this.currentId, ...(this.session?.cwd ? { cwd: this.session.cwd } : {}) });
+    this.socket.send({
+      type: "workflows.list",
+      sessionId: this.currentId,
+      ...(this.session?.cwd ? { cwd: this.session.cwd } : {}),
+    });
   }
 
   /** 项目 > 全局 > 内置合并后的全部流程；还没读回来时只有内置。 */
@@ -11838,14 +13107,26 @@ export class App {
     select.setAttribute("aria-label", tr("选择工作流"));
     // 分组：内置（改过的也留在原位，标「已改」）/ 项目 / 全局。
     const all = this.workflowList();
-    const groups: [WorkflowOrigin, string][] = [["builtin", tr("内置")], ["project", tr("项目")], ["global", tr("全局")]];
+    const groups: [WorkflowOrigin, string][] = [
+      ["builtin", tr("内置")],
+      ["project", tr("项目")],
+      ["global", tr("全局")],
+    ];
     for (const [origin, label] of groups) {
-      const items = all.filter((w) => (origin === "builtin" ? w.origin === "builtin" || w.overridesBuiltin : w.origin === origin && !w.overridesBuiltin));
+      const items = all.filter((w) =>
+        origin === "builtin"
+          ? w.origin === "builtin" || w.overridesBuiltin
+          : w.origin === origin && !w.overridesBuiltin,
+      );
       if (!items.length) continue;
       const group = el("optgroup") as HTMLOptGroupElement;
       group.label = label;
       for (const w of items) {
-        const option = el("option", "", wfT(w, w.name) + (w.overridesBuiltin ? tr("（已改）") : "")) as HTMLOptionElement;
+        const option = el(
+          "option",
+          "",
+          wfT(w, w.name) + (w.overridesBuiltin ? tr("（已改）") : ""),
+        ) as HTMLOptionElement;
         option.value = w.id;
         option.selected = w.id === workflow.id;
         group.append(option);
@@ -11873,7 +13154,11 @@ export class App {
     const text = el("span", "wf-contract-text");
     text.append(
       el("span", "wf-contract-title", tr("让模型按这条流程走")),
-      el("span", "wf-contract-hint", tr("打开后每轮把当前步告诉模型，并在写规格 / 拆票步偷写代码时提醒一次；关着时只在右栏记进度。")),
+      el(
+        "span",
+        "wf-contract-hint",
+        tr("打开后每轮把当前步告诉模型，并在写规格 / 拆票步偷写代码时提醒一次；关着时只在右栏记进度。"),
+      ),
     );
     const toggle = el("input") as HTMLInputElement;
     toggle.type = "checkbox";
@@ -12018,7 +13303,11 @@ export class App {
    * 2B：这一步的独立详情 —— 文件、对话、issue/PR（命令不列：那是过程，不是产物）。
    * 归属靠技能证据的时间窗；没有窗口就直说，不从别的步骤借记录。
    */
-  private async openWorkflowStepSheet(progress: WorkflowProgress, index: number, t: (text: string) => string = tr): Promise<void> {
+  private async openWorkflowStepSheet(
+    progress: WorkflowProgress,
+    index: number,
+    t: (text: string) => string = tr,
+  ): Promise<void> {
     const sessionId = this.currentId;
     const row = progress.steps[index];
     if (!sessionId || !row) return;
@@ -12090,7 +13379,10 @@ export class App {
     const all = el("button", "btn", tr("看全部产物")) as HTMLButtonElement;
     all.type = "button";
     all.onclick = () => void this.artifacts.openArtifactsSheet();
-    foot.append(el("div", "wf-sheet-foot-hint", tr("文件归属按技能运行的时间窗估算；跨步骤改同一文件会各步都列。")), all);
+    foot.append(
+      el("div", "wf-sheet-foot-hint", tr("文件归属按技能运行的时间窗估算；跨步骤改同一文件会各步都列。")),
+      all,
+    );
     sheet.append(head, body, foot);
     back.append(sheet);
     attachWindowGeom("workflow-step", { back, panel: sheet, min: [420, 420] });
@@ -12110,7 +13402,9 @@ export class App {
       for (const art of data.items) files.append(this.artifacts.artifactRow(sessionId, art, data));
     } catch (err: unknown) {
       if (this.sheet !== back) return;
-      files.replaceChildren(empty(tr("读不到这一步的产物：{p1}", { p1: err instanceof Error ? err.message : String(err) })));
+      files.replaceChildren(
+        empty(tr("读不到这一步的产物：{p1}", { p1: err instanceof Error ? err.message : String(err) })),
+      );
     }
   }
 
@@ -12119,7 +13413,8 @@ export class App {
     const model = this.execModel();
     this.execSelectedRound = model.selectedRound;
     const panel = el("div", "exec-panel");
-    if (!this.depsPanel.deps && !this.depsPanel.depsLoading && Date.now() - this.depsPanel.depsAt > 30_000) this.depsPanel.load(false);
+    if (!this.depsPanel.deps && !this.depsPanel.depsLoading && Date.now() - this.depsPanel.depsAt > 30_000)
+      this.depsPanel.load(false);
     const { text: questionBadge } = askBadge(this.asks);
     if (questionBadge) {
       const hint = el("button", "exec-ask-hint", tr("{p1} 道题等你回答 →", { p1: questionBadge })) as HTMLButtonElement;
@@ -12156,13 +13451,17 @@ export class App {
     for (const row of model.timeline) {
       const selectedPlanTaskId = this.execSelectedPlanTaskId;
       const selected = selectedPlanTaskId !== null && row.planTaskId === selectedPlanTaskId;
-      const button = el("button", `exec-step${selectedPlanTaskId === null ? "" : selected ? " selected" : " dimmed"}`) as HTMLButtonElement;
+      const button = el(
+        "button",
+        `exec-step${selectedPlanTaskId === null ? "" : selected ? " selected" : " dimmed"}`,
+      ) as HTMLButtonElement;
       button.type = "button";
       button.dataset.itemId = row.id;
       button.dataset.planTaskId = row.planTaskId === null ? "" : String(row.planTaskId);
       button.title = tr("点击跳到聊天里的这一步");
       const state = el("span", `exec-state ${row.status}`);
-      state.textContent = row.status === "running" ? "◌" : row.status === "error" ? "✗" : row.status === "success" ? "✓" : "•";
+      state.textContent =
+        row.status === "running" ? "◌" : row.status === "error" ? "✗" : row.status === "success" ? "✓" : "•";
       const name = row.kind === "skill" ? tr("技能 · {p1}", { p1: row.label }) : row.label;
       button.append(state, el("span", "exec-step-name", name), el("span", "exec-step-args", this.execArgs(row.args)));
       const duration = el("span", "exec-step-duration", this.execDuration(row.durationMs));
@@ -12181,7 +13480,7 @@ export class App {
       if (keyword) {
         entry.classList.add("markable");
         const mark = el("button", "exec-step-mark") as HTMLButtonElement;
-    mark.append(icon("window", { size: 13 }));
+        mark.append(icon("window", { size: 13 }));
         mark.type = "button";
         mark.title = tr("这是浏览器操作：把「{p1}」加进命令关键词，以后的调用都算", { p1: keyword });
         mark.onclick = () => {
@@ -12253,7 +13552,9 @@ export class App {
     // 路径落空（gh 卡检查完插入/移除、菜单、加载态都会挪位置）就按控件身份找，但只认独一无二的那颗：
     // 宁可这次不还原，也别把焦点塞给别的按钮，把后面的按键喂错地方。
     if (!target) {
-      const same = [...host.querySelectorAll<HTMLElement>(QUEUE_FOCUSABLE)].filter((el) => queueFocusKey(el) === focus.key);
+      const same = [...host.querySelectorAll<HTMLElement>(QUEUE_FOCUSABLE)].filter(
+        (el) => queueFocusKey(el) === focus.key,
+      );
       if (same.length !== 1) return;
       target = same[0];
     }
@@ -12290,7 +13591,8 @@ export class App {
     }
     const duration = this.els.queueInner?.querySelector<HTMLElement>("[data-exec-duration]");
     if (duration) duration.textContent = this.execDuration(this.execModel().metrics.durationMs) || "–";
-    for (const node of this.els.queueInner?.querySelectorAll<HTMLElement>(".exec-step-duration[data-started-at]") ?? []) {
+    for (const node of this.els.queueInner?.querySelectorAll<HTMLElement>(".exec-step-duration[data-started-at]") ??
+      []) {
       const at = Date.parse(node.dataset.startedAt ?? "");
       if (Number.isFinite(at)) node.textContent = this.execDuration(Math.max(0, Date.now() - at));
     }
@@ -12458,7 +13760,8 @@ export class App {
         host.append(el("h2", "", tr("等你回答")));
         if (this.askDockUi.askDock()) {
           host.append(this.askDockUi.askPanel(this.asks[0], "queue"));
-          if (this.asks.length > 1) host.append(el("div", "hint", tr("还有 {p1} 份等着，答完这份再来。", { p1: this.asks.length - 1 })));
+          if (this.asks.length > 1)
+            host.append(el("div", "hint", tr("还有 {p1} 份等着，答完这份再来。", { p1: this.asks.length - 1 })));
         } else {
           for (const a of this.asks) host.append(this.askDockUi.askCard(a));
         }
@@ -12470,7 +13773,6 @@ export class App {
     }
     this.els.queuePane.scrollTop = kept;
   }
-
 
   private runAction(id: string): void {
     switch (id) {
@@ -12597,9 +13899,10 @@ export class App {
     const btn = el("button", `ws-axis-item${item.current ? " on" : ""}`) as HTMLButtonElement;
     btn.type = "button";
     btn.dataset.ws = item.id;
-    btn.title = item.current && sessionName
-      ? tr("{p1} · {p2}（当前）", { p1: item.name, p2: sessionName })
-      : tr("{p1}，{p2} 个会话", { p1: item.name, p2: item.count });
+    btn.title =
+      item.current && sessionName
+        ? tr("{p1} · {p2}（当前）", { p1: item.name, p2: sessionName })
+        : tr("{p1}，{p2} 个会话", { p1: item.name, p2: item.count });
     btn.setAttribute("aria-label", tr("{p1}，{p2} 个会话", { p1: item.name, p2: item.count }));
     if (item.current) btn.setAttribute("aria-current", "true");
     const dot = el("span", "ws-axis-dot");
@@ -12643,7 +13946,11 @@ export class App {
     const root = norm(repo);
     if (norm(clean) === root) return { name: base(repo), sub: "" };
     if (norm(clean).startsWith(root + "/")) {
-      const rest = clean.slice(repo.length + 1).split(/[\\/]/).filter(Boolean).join("/");
+      const rest = clean
+        .slice(repo.length + 1)
+        .split(/[\\/]/)
+        .filter(Boolean)
+        .join("/");
       return { name: base(repo), sub: rest ? `/${rest}` : "" };
     }
     return { name: base(clean), sub: "" };
@@ -12801,7 +14108,9 @@ export class App {
       this.wsBirthId = null;
       const reveal = birthReveal({ order, max, current: cur ?? undefined, members, id: born });
       if (reveal.where === "row") {
-        const slot = Array.from(wsTabs.querySelectorAll<HTMLElement>(".ws-tab-slot")).find((n) => n.dataset.ws === born);
+        const slot = Array.from(wsTabs.querySelectorAll<HTMLElement>(".ws-tab-slot")).find(
+          (n) => n.dataset.ws === born,
+        );
         slot?.scrollIntoView({ inline: "nearest", block: "nearest" });
       } else if (reveal.where === "more" || reveal.where === "off") {
         this.wsMoreFresh = born;
@@ -12935,11 +14244,7 @@ export class App {
    * #121：`＋N` 点开 = 列出横条外的组；点一行切过去并把下拉关掉。
    * #276：新桥分两段 —— 左「装不下」只切组，右「不在横条里」放回横条并切过去；旧桥仍是单列。
    */
-  private toggleTabsMore(
-    model: TabRowModel,
-    byId: Map<string, TreeGroup<SessionState>>,
-    rowAware: boolean,
-  ): void {
+  private toggleTabsMore(model: TabRowModel, byId: Map<string, TreeGroup<SessionState>>, rowAware: boolean): void {
     if (this.tabsMore) {
       this.closeTabsMore();
       return;
@@ -13010,7 +14315,9 @@ export class App {
       board.append(overflow, offRow);
       pop.append(board);
     } else {
-      const groups = model.more.map((id) => byId.get(id)).filter((group): group is TreeGroup<SessionState> => Boolean(group));
+      const groups = model.more
+        .map((id) => byId.get(id))
+        .filter((group): group is TreeGroup<SessionState> => Boolean(group));
       pop.append(el("div", "pm-head", tr("还有 {p1} 个工作区", { p1: groups.length })));
       for (const group of groups) {
         pop.append(
@@ -13088,7 +14395,10 @@ export class App {
     // 读时就顺手剪：组已经不在了、或这一组的记忆已经不是要落地的那颗（被删 / 被归档 / 被拖走），
     // 都不留到下一次写。（`pruneLast()` 没东西可剪时返回同一份，不必白写一次 localStorage。）
     const live = new Set((this.workspaces?.groups ?? []).map((g) => g.id));
-    const kept = pruneLast(last, (entry, id) => (live.size ? live.has(id) : true) && (id !== wsId || entry.id === landing));
+    const kept = pruneLast(
+      last,
+      (entry, id) => (live.size ? live.has(id) : true) && (id !== wsId || entry.id === landing),
+    );
     if (kept !== last) writeWsLast(kept);
     return landing;
   }
@@ -13322,7 +14632,11 @@ export class App {
     item.tabIndex = 0;
     if (s.id === curId) item.setAttribute("aria-current", "true");
     const dot = el("span", `dot ${s.running ? "busy" : s.owned ? "live" : ""}`);
-    dot.title = s.running ? tr("运行中") : s.owned ? tr("网页已接管（pi 进程在本服务里）") : tr("未接管（只读历史；发消息会自动接管）");
+    dot.title = s.running
+      ? tr("运行中")
+      : s.owned
+        ? tr("网页已接管（pi 进程在本服务里）")
+        : tr("未接管（只读历史；发消息会自动接管）");
     item.append(dot, el("span", "ws-pop-item-name", s.name || s.id.slice(0, 8)));
     const chip = this.badgeChip(s);
     if (chip) item.append(chip);
@@ -13520,7 +14834,9 @@ export class App {
 
     /** 这一条里按 DOM 序排的会话 id（拖完按它算新顺序）。 */
     const local = (): string[] =>
-      [...strip.querySelectorAll<HTMLElement>(".pin-chip[data-pin-id]")].map((n) => n.dataset.pinId ?? "").filter(Boolean);
+      [...strip.querySelectorAll<HTMLElement>(".pin-chip[data-pin-id]")]
+        .map((n) => n.dataset.pinId ?? "")
+        .filter(Boolean);
 
     /** 其余胶囊的横向占位：拖动源自己剔掉，否则它永远吸住落点。 */
     const rects = (): TabRect[] =>
@@ -13734,7 +15050,13 @@ export class App {
     const cs = getComputedStyle(live);
     const borders = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
     const box = cs.boxSizing === "border-box" ? 0 : borders + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-    const vbox = cs.boxSizing === "border-box" ? 0 : parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const vbox =
+      cs.boxSizing === "border-box"
+        ? 0
+        : parseFloat(cs.borderTopWidth) +
+          parseFloat(cs.borderBottomWidth) +
+          parseFloat(cs.paddingTop) +
+          parseFloat(cs.paddingBottom);
     const r = { width: parseFloat(cs.width) + box, height: parseFloat(cs.height) + vbox };
     const gap = parseFloat(getComputedStyle(host).columnGap) || 0;
     // 收拢只动这一颗胶囊（chip.parentElement 就是 .pin-strip，动它会把整条缩没）。
@@ -13747,7 +15069,11 @@ export class App {
       whiteSpace: "nowrap",
       pointerEvents: "none",
     });
-    const fade = live.animate([{ opacity: "1" }, { opacity: "0" }], { duration: 220, easing: "ease-out", fill: "forwards" });
+    const fade = live.animate([{ opacity: "1" }, { opacity: "0" }], {
+      duration: 220,
+      easing: "ease-out",
+      fill: "forwards",
+    });
     fade.onfinish = () => {
       const shut = live.animate(
         [
@@ -13787,7 +15113,12 @@ export class App {
     clone.classList.add("pin-flyer");
     markSurface(clone, "paper");
     clone.removeAttribute("data-pin-key");
-    Object.assign(clone.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    Object.assign(clone.style, {
+      left: `${r.left}px`,
+      top: `${r.top}px`,
+      width: `${r.width}px`,
+      height: `${r.height}px`,
+    });
     document.body.append(clone);
     this.pinAnim = id;
     if (this.collapsed.sessions) {
@@ -13842,7 +15173,11 @@ export class App {
     }
     this.pinAnim = id;
     chip.style.pointerEvents = "none";
-    const fade = chip.animate([{ opacity: "1" }, { opacity: "0" }], { duration: 220, easing: "ease-out", fill: "forwards" });
+    const fade = chip.animate([{ opacity: "1" }, { opacity: "0" }], {
+      duration: 220,
+      easing: "ease-out",
+      fill: "forwards",
+    });
     fade.onfinish = () => {
       this.pinAnim = null;
       chip.style.pointerEvents = "";
@@ -13866,7 +15201,10 @@ export class App {
     const bin = this.binBtn;
     if (!bin) return;
     bin.classList.add("hit");
-    bin.animate([{ transform: "scale(1)" }, { transform: "scale(1.22)" }, { transform: "scale(1)" }], { duration: 340, easing: "cubic-bezier(.22,.68,0,1)" });
+    bin.animate([{ transform: "scale(1)" }, { transform: "scale(1.22)" }, { transform: "scale(1)" }], {
+      duration: 340,
+      easing: "cubic-bezier(.22,.68,0,1)",
+    });
     window.setTimeout(() => bin.classList.remove("hit"), 900);
   }
 
@@ -13875,9 +15213,19 @@ export class App {
     document.querySelector(".pin-note")?.remove();
     const note = markSurface(el("div", "pin-note", text), "menu");
     document.body.append(note);
-    note.animate([{ opacity: "0", transform: "translateY(6px)" }, { opacity: "1", transform: "none" }], { duration: 160, easing: "ease-out" });
+    note.animate(
+      [
+        { opacity: "0", transform: "translateY(6px)" },
+        { opacity: "1", transform: "none" },
+      ],
+      { duration: 160, easing: "ease-out" },
+    );
     window.setTimeout(() => {
-      note.animate([{ opacity: "1" }, { opacity: "0" }], { duration: 220, easing: "ease-out", fill: "forwards" }).onfinish = () => note.remove();
+      note.animate([{ opacity: "1" }, { opacity: "0" }], {
+        duration: 220,
+        easing: "ease-out",
+        fill: "forwards",
+      }).onfinish = () => note.remove();
     }, 2400);
   }
 
@@ -13886,7 +15234,9 @@ export class App {
     const bin = this.binBtn;
     if (!bin) return;
     const n = this.trash.length;
-    bin.title = n ? tr("垃圾箱里 {p1} 个会话（删掉的会先进这里，可以还原）", { p1: n }) : tr("垃圾箱：删掉的会话会先进这里，可以还原");
+    bin.title = n
+      ? tr("垃圾箱里 {p1} 个会话（删掉的会先进这里，可以还原）", { p1: n })
+      : tr("垃圾箱：删掉的会话会先进这里，可以还原");
     bin.classList.toggle("has-trash", n > 0);
     const count = bin.querySelector(".bin-count") ?? bin.appendChild(el("span", "bin-count"));
     count.textContent = n ? String(n) : "";
@@ -13898,7 +15248,8 @@ export class App {
       btn.classList.toggle("on", key === this.tab);
       const old = btn.querySelector(".pip");
       old?.remove();
-      if (key === "queue" && this.approvals.length + this.asks.length) btn.append(el("span", "pip", String(this.approvals.length + this.asks.length)));
+      if (key === "queue" && this.approvals.length + this.asks.length)
+        btn.append(el("span", "pip", String(this.approvals.length + this.asks.length)));
     }
   }
 }
@@ -13932,7 +15283,8 @@ function isExecStatsSnapshot(value: unknown): value is ExecStatsSnapshot {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const snapshot = value as Record<string, unknown>;
   const finiteOrNull = (number: unknown) => number === null || (typeof number === "number" && Number.isFinite(number));
-  if (!finiteOrNull(snapshot.cost) || !finiteOrNull(snapshot.contextTokens) || !finiteOrNull(snapshot.contextWindow)) return false;
+  if (!finiteOrNull(snapshot.cost) || !finiteOrNull(snapshot.contextTokens) || !finiteOrNull(snapshot.contextWindow))
+    return false;
   if (snapshot.tokens === null) return true;
   if (!snapshot.tokens || typeof snapshot.tokens !== "object" || Array.isArray(snapshot.tokens)) return false;
   return ["input", "output", "cacheRead", "cacheWrite", "total"].every((key) => {
@@ -13943,14 +15295,20 @@ function isExecStatsSnapshot(value: unknown): value is ExecStatsSnapshot {
 
 function readExecRoundStats(sessionId: string): Record<string, ExecRoundStats> {
   try {
-    const raw = JSON.parse(localStorage.getItem(`pi.execRoundStats.${encodeURIComponent(sessionId)}`) ?? "null") as unknown;
+    const raw = JSON.parse(
+      localStorage.getItem(`pi.execRoundStats.${encodeURIComponent(sessionId)}`) ?? "null",
+    ) as unknown;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     const records: Record<string, ExecRoundStats> = {};
     for (const [id, value] of Object.entries(raw)) {
       if (!value || typeof value !== "object" || Array.isArray(value)) continue;
       const record = value as Record<string, unknown>;
-      const baseline = record.baseline === null || isExecStatsSnapshot(record.baseline) ? record.baseline as ExecStatsSnapshot | null : null;
-      const final = record.final === null || isExecStatsSnapshot(record.final) ? record.final as ExecStatsSnapshot | null : null;
+      const baseline =
+        record.baseline === null || isExecStatsSnapshot(record.baseline)
+          ? (record.baseline as ExecStatsSnapshot | null)
+          : null;
+      const final =
+        record.final === null || isExecStatsSnapshot(record.final) ? (record.final as ExecStatsSnapshot | null) : null;
       if ("baseline" in record || "final" in record) records[id] = { baseline, final };
     }
     return records;
@@ -14031,7 +15389,8 @@ function writeWsLast(last: WsLast): void {
 function mergeInventory(prev: ExtInventory | null, next: ExtInventory): ExtInventory {
   if (!prev) return next;
   // 刷新 starts over with `packages: []` until `pi list` answers: keep the old rows meanwhile.
-  if (next.packagesReady === false && prev.packagesReady !== false) next = { ...next, packages: prev.packages, packagesReady: true };
+  if (next.packagesReady === false && prev.packagesReady !== false)
+    next = { ...next, packages: prev.packages, packagesReady: true };
   // 刷新 re-reads mcp.json before `pi mcp list` reconnects: keep the last known state of a row whose
   // config did not change instead of flipping every 已连接 back to 连接中 (stale-while-revalidate).
   if (!next.mcpReady) {
@@ -14040,7 +15399,13 @@ function mergeInventory(prev: ExtInventory | null, next: ExtInventory): ExtInven
       ...next,
       mcp: next.mcp.map((m) => {
         const old = known.get(`${m.source}\u0000${m.name}`);
-        return old && m.state === "connecting" && old.state !== "connecting" && old.enabled === m.enabled && old.transport === m.transport ? { ...m, state: old.state, tools: old.tools, error: old.error } : m;
+        return old &&
+          m.state === "connecting" &&
+          old.state !== "connecting" &&
+          old.enabled === m.enabled &&
+          old.transport === m.transport
+          ? { ...m, state: old.state, tools: old.tools, error: old.error }
+          : m;
       }),
     };
   }
@@ -14052,7 +15417,9 @@ function mergeInventory(prev: ExtInventory | null, next: ExtInventory): ExtInven
     packages: next.packages.map((p) => {
       if (next.packagesChecked) return p;
       const old = pkgPrev.get(p.source);
-      return old && old.version === p.version ? { ...p, latest: old.latest, update: old.update, checkError: old.checkError } : p;
+      return old && old.version === p.version
+        ? { ...p, latest: old.latest, update: old.update, checkError: old.checkError }
+        : p;
     }),
     mcp: next.mcp.map((m) => {
       const old = mcpPrev.get(`${m.source}\u0000${m.name}`);
@@ -14104,94 +15471,286 @@ type SettingField = {
  */
 function settingFields(): SettingField[] {
   return [
-  { key: "defaultModel", label: tr("默认模型"), kind: "model", group: tr("模型与思考"), defaultText: tr("自动，挑一个能用的"), hint: "defaultProvider + defaultModel" },
-  { key: "defaultThinkingLevel", label: tr("默认思考档位"), kind: "select", options: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
-  { key: "enabledModels", label: tr("循环切换的模型范围"), kind: "list", hint: tr("逗号分隔，支持通配（终端的 /scoped-models）"), placeholder: tr("例如 claude-*, gpt-5*"), defaultText: tr("全部可用") },
-  { key: "cacheWarming", label: tr("缓存预热"), kind: "select", options: ["off", "streaming", "idle"], globalOnly: true, hint: tr("off 不预热；streaming 只在跑的时候续缓存；idle 连不跑的时候也续。省下的钱不到 $0.05 不会动手") },
+    {
+      key: "defaultModel",
+      label: tr("默认模型"),
+      kind: "model",
+      group: tr("模型与思考"),
+      defaultText: tr("自动，挑一个能用的"),
+      hint: "defaultProvider + defaultModel",
+    },
+    {
+      key: "defaultThinkingLevel",
+      label: tr("默认思考档位"),
+      kind: "select",
+      options: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    },
+    {
+      key: "enabledModels",
+      label: tr("循环切换的模型范围"),
+      kind: "list",
+      hint: tr("逗号分隔，支持通配（终端的 /scoped-models）"),
+      placeholder: tr("例如 claude-*, gpt-5*"),
+      defaultText: tr("全部可用"),
+    },
+    {
+      key: "cacheWarming",
+      label: tr("缓存预热"),
+      kind: "select",
+      options: ["off", "streaming", "idle"],
+      globalOnly: true,
+      hint: tr("off 不预热；streaming 只在跑的时候续缓存；idle 连不跑的时候也续。省下的钱不到 $0.05 不会动手"),
+    },
 
-  { key: "sessionDir", label: tr("会话目录"), kind: "text", group: tr("会话"), defaultText: tr("pi 的会话目录"), hint: tr("会话文件放哪。相对路径从工作目录解析，项目设置会盖过全局；改完要重启 bridge 才会按新目录列会话") },
-  { key: "sessionShareDestination", label: tr("/share 发到哪"), kind: "select", options: ["auto", "gist", "radius"], hint: tr("auto = 登录了 Radius 就发 Radius，否则建 GitHub gist") },
-  { key: "images.autoResize", label: tr("图片自动缩"), kind: "bool", hint: tr("上传的图先压到模型能吃的大小") },
-  { key: "images.blockImages", label: tr("不给模型发图片"), kind: "bool", hint: tr("整张图换成一段说明文字，省 token 但模型看不见图") },
-  { key: "enableSkillCommands", label: tr("技能注册成 /skill:名字"), kind: "bool" },
+    {
+      key: "sessionDir",
+      label: tr("会话目录"),
+      kind: "text",
+      group: tr("会话"),
+      defaultText: tr("pi 的会话目录"),
+      hint: tr("会话文件放哪。相对路径从工作目录解析，项目设置会盖过全局；改完要重启 bridge 才会按新目录列会话"),
+    },
+    {
+      key: "sessionShareDestination",
+      label: tr("/share 发到哪"),
+      kind: "select",
+      options: ["auto", "gist", "radius"],
+      hint: tr("auto = 登录了 Radius 就发 Radius，否则建 GitHub gist"),
+    },
+    { key: "images.autoResize", label: tr("图片自动缩"), kind: "bool", hint: tr("上传的图先压到模型能吃的大小") },
+    {
+      key: "images.blockImages",
+      label: tr("不给模型发图片"),
+      kind: "bool",
+      hint: tr("整张图换成一段说明文字，省 token 但模型看不见图"),
+    },
+    { key: "enableSkillCommands", label: tr("技能注册成 /skill:名字"), kind: "bool" },
 
-  // D161: 桥自有键（web. 命名空间），存在 pi 的 settings.json 里，读写和别的设置同一条路。
-  {
-    key: "web.defaultPermission",
-    label: tr("新会话的默认权限"),
-    kind: "select",
-    group: tr("工具与脚本"),
-    // Literal per repaint (not `PERM_MODES`): that table is module-level, so its labels freeze the
-    // first language — the same mode ids, translated now, when the language changes without a reload.
-    choices: [
-      { value: "readonly", label: tr("只读") },
-      { value: "strict", label: tr("逐个确认") },
-      { value: "ask", label: tr("危险时确认") },
-      { value: "auto", label: tr("全自动") },
-    ],
-    defaultText: tr("危险时确认"),
-    hint: tr("新会话第一次打开时用它，之后在这里改也不影响老会话；手动改过权限的会话永远不动"),
-  },
-  // #357: 桥自有键。只认全局：扩展在 pi 子进程里每次停下都现读这份文件，项目级还要过信任，不值得。
-  {
-    key: "web.planNudge",
-    label: tr("停下前核对计划"),
-    kind: "bool",
-    globalOnly: true,
-    defaultText: tr("关"),
-    hint: tr("agent 停下前，计划还有没关的项、且上次更新后又调用了 5 次以上工具，就让它多跑一小步只用 todo 对齐计划（用户看不到这句提醒，会多花一次请求）。改了立即生效"),
-  },
-  // D320: 提问兜底。默认开，只有显式 false 才关；扩展在 pi 子进程里每次停下现读。
-  {
-    key: "web.askNudge",
-    label: tr("停下前核对提问"),
-    kind: "bool",
-    globalOnly: true,
-    defaultText: tr("开"),
-    hint: tr("agent 停下前，如果它是在正文里向你提问、却没调用 ask_user_question，就让它改走表单再停一次（同一段问句只提醒一次，整会话最多两次，会多花一次请求）。改了立即生效"),
-  },
-  // D487: `Skill` 工具在 pi 里不存在。默认开，只有显式 false 才关；桥在发 prompt 时现读全局设置。
-  {
-    key: "web.skillCompatHint",
-    label: tr("技能兼容提示"),
-    kind: "bool",
-    globalOnly: true,
-    defaultText: tr("开"),
-    hint: tr("用 /skill: 调用的技能，正文里如果写着 Call the Skill tool（Claude Code 的写法），发送时在末尾补一句「pi 没有这个工具，先用 read 读完被点名的 SKILL.md」。不写这句，模型往往直接开工、不读技能（会多花一点上下文）。改了立即生效"),
-  },
-  { key: "defaultTools", label: tr("默认工具"), kind: "list", group: tr("工具与脚本"), hint: tr("逗号分隔；普通名字＝只用这些，+x / -x＝在默认基础上增减"), placeholder: tr("例如 read, bash, +codemode") },
-  { key: "codemode.mode", label: tr("codemode 工具模式"), kind: "select", options: ["on", "only"], hint: tr("on = 已声明的工具照常直接调；only = 只留 codemode，所有工具都从脚本里调") },
-  { key: "codemode.inlineBudget", label: tr("codemode 工具清单预算"), kind: "number", hint: tr("最多花多少 token（字符数 ÷ 4）列工具；挤不下的靠 searchTools 找，0 = 只列命名空间") },
-  { key: "shellPath", label: tr("shell 路径"), kind: "text", defaultText: tr("按平台自动找"), hint: tr("bash 工具用的 shell（Windows 默认找 Git Bash）") },
+    // D161: 桥自有键（web. 命名空间），存在 pi 的 settings.json 里，读写和别的设置同一条路。
+    {
+      key: "web.defaultPermission",
+      label: tr("新会话的默认权限"),
+      kind: "select",
+      group: tr("工具与脚本"),
+      // Literal per repaint (not `PERM_MODES`): that table is module-level, so its labels freeze the
+      // first language — the same mode ids, translated now, when the language changes without a reload.
+      choices: [
+        { value: "readonly", label: tr("只读") },
+        { value: "strict", label: tr("逐个确认") },
+        { value: "ask", label: tr("危险时确认") },
+        { value: "auto", label: tr("全自动") },
+      ],
+      defaultText: tr("危险时确认"),
+      hint: tr("新会话第一次打开时用它，之后在这里改也不影响老会话；手动改过权限的会话永远不动"),
+    },
+    // #357: 桥自有键。只认全局：扩展在 pi 子进程里每次停下都现读这份文件，项目级还要过信任，不值得。
+    {
+      key: "web.planNudge",
+      label: tr("停下前核对计划"),
+      kind: "bool",
+      globalOnly: true,
+      defaultText: tr("关"),
+      hint: tr(
+        "agent 停下前，计划还有没关的项、且上次更新后又调用了 5 次以上工具，就让它多跑一小步只用 todo 对齐计划（用户看不到这句提醒，会多花一次请求）。改了立即生效",
+      ),
+    },
+    // D320: 提问兜底。默认开，只有显式 false 才关；扩展在 pi 子进程里每次停下现读。
+    {
+      key: "web.askNudge",
+      label: tr("停下前核对提问"),
+      kind: "bool",
+      globalOnly: true,
+      defaultText: tr("开"),
+      hint: tr(
+        "agent 停下前，如果它是在正文里向你提问、却没调用 ask_user_question，就让它改走表单再停一次（同一段问句只提醒一次，整会话最多两次，会多花一次请求）。改了立即生效",
+      ),
+    },
+    // D487: `Skill` 工具在 pi 里不存在。默认开，只有显式 false 才关；桥在发 prompt 时现读全局设置。
+    {
+      key: "web.skillCompatHint",
+      label: tr("技能兼容提示"),
+      kind: "bool",
+      globalOnly: true,
+      defaultText: tr("开"),
+      hint: tr(
+        "用 /skill: 调用的技能，正文里如果写着 Call the Skill tool（Claude Code 的写法），发送时在末尾补一句「pi 没有这个工具，先用 read 读完被点名的 SKILL.md」。不写这句，模型往往直接开工、不读技能（会多花一点上下文）。改了立即生效",
+      ),
+    },
+    {
+      key: "defaultTools",
+      label: tr("默认工具"),
+      kind: "list",
+      group: tr("工具与脚本"),
+      hint: tr("逗号分隔；普通名字＝只用这些，+x / -x＝在默认基础上增减"),
+      placeholder: tr("例如 read, bash, +codemode"),
+    },
+    {
+      key: "codemode.mode",
+      label: tr("codemode 工具模式"),
+      kind: "select",
+      options: ["on", "only"],
+      hint: tr("on = 已声明的工具照常直接调；only = 只留 codemode，所有工具都从脚本里调"),
+    },
+    {
+      key: "codemode.inlineBudget",
+      label: tr("codemode 工具清单预算"),
+      kind: "number",
+      hint: tr("最多花多少 token（字符数 ÷ 4）列工具；挤不下的靠 searchTools 找，0 = 只列命名空间"),
+    },
+    {
+      key: "shellPath",
+      label: tr("shell 路径"),
+      kind: "text",
+      defaultText: tr("按平台自动找"),
+      hint: tr("bash 工具用的 shell（Windows 默认找 Git Bash）"),
+    },
 
-  { key: "steeringMode", label: tr("引导消息处理方式"), kind: "select", group: tr("消息与压缩"), options: ["one-at-a-time", "all"], hint: tr("一条一条交给模型，还是攒着一次给") },
-  { key: "followUpMode", label: tr("排到之后的消息处理方式"), kind: "select", options: ["one-at-a-time", "all"] },
-  { key: "compaction.enabled", label: tr("自动压缩"), kind: "bool" },
-  { key: "compaction.reserveTokens", label: tr("压缩：保留的空余 token"), kind: "number" },
-  { key: "compaction.keepRecentTokens", label: tr("压缩：保留最近的 token"), kind: "number" },
-  { key: "web.autoCompactPercent", label: tr("自动压缩阈值（窗口百分比）"), kind: "number", defaultText: "70", hint: tr("上下文用到窗口的这个百分比就自动压缩；夹在 5–90%，不会越过 pi 自己的压缩线。会话级覆盖在上下文面板的「自动压缩」里改（#484）") },
-  { key: "web.autoHandoffEnabled", label: tr("自动交接"), kind: "bool", defaultText: tr("关"), hint: tr("到阈值时停下来写交接文档，再开一个同目录的新会话接着做；关着不影响手动交接") },
-  { key: "web.autoHandoffPercent", label: tr("自动交接阈值（窗口百分比）"), kind: "number", defaultText: tr("留空＝不开启"), hint: tr("与自动压缩至少差 5 个百分点；两条不能相同（同一时间只执行其中一个）") },
+    {
+      key: "steeringMode",
+      label: tr("引导消息处理方式"),
+      kind: "select",
+      group: tr("消息与压缩"),
+      options: ["one-at-a-time", "all"],
+      hint: tr("一条一条交给模型，还是攒着一次给"),
+    },
+    { key: "followUpMode", label: tr("排到之后的消息处理方式"), kind: "select", options: ["one-at-a-time", "all"] },
+    { key: "compaction.enabled", label: tr("自动压缩"), kind: "bool" },
+    { key: "compaction.reserveTokens", label: tr("压缩：保留的空余 token"), kind: "number" },
+    { key: "compaction.keepRecentTokens", label: tr("压缩：保留最近的 token"), kind: "number" },
+    {
+      key: "web.autoCompactPercent",
+      label: tr("自动压缩阈值（窗口百分比）"),
+      kind: "number",
+      defaultText: "70",
+      hint: tr(
+        "上下文用到窗口的这个百分比就自动压缩；夹在 5–90%，不会越过 pi 自己的压缩线。会话级覆盖在上下文面板的「自动压缩」里改（#484）",
+      ),
+    },
+    {
+      key: "web.autoHandoffEnabled",
+      label: tr("自动交接"),
+      kind: "bool",
+      defaultText: tr("关"),
+      hint: tr("到阈值时停下来写交接文档，再开一个同目录的新会话接着做；关着不影响手动交接"),
+    },
+    {
+      key: "web.autoHandoffPercent",
+      label: tr("自动交接阈值（窗口百分比）"),
+      kind: "number",
+      defaultText: tr("留空＝不开启"),
+      hint: tr("与自动压缩至少差 5 个百分点；两条不能相同（同一时间只执行其中一个）"),
+    },
 
-  { key: "transport", label: tr("流式通道"), kind: "select", group: tr("网络与重试"), options: ["auto", "sse", "websocket", "websocket-cached"], hint: tr("auto 让 pi 自己挑；provider 不支持就会退回 SSE") },
-  { key: "httpProxy", label: tr("HTTP 代理"), kind: "text", globalOnly: true, placeholder: "http://127.0.0.1:7890", defaultText: tr("直连") },
-  { key: "retry.enabled", label: tr("自动重试"), kind: "bool" },
-  { key: "retry.maxRetries", label: tr("最多重试次数"), kind: "number" },
+    {
+      key: "transport",
+      label: tr("流式通道"),
+      kind: "select",
+      group: tr("网络与重试"),
+      options: ["auto", "sse", "websocket", "websocket-cached"],
+      hint: tr("auto 让 pi 自己挑；provider 不支持就会退回 SSE"),
+    },
+    {
+      key: "httpProxy",
+      label: tr("HTTP 代理"),
+      kind: "text",
+      globalOnly: true,
+      placeholder: "http://127.0.0.1:7890",
+      defaultText: tr("直连"),
+    },
+    { key: "retry.enabled", label: tr("自动重试"), kind: "bool" },
+    { key: "retry.maxRetries", label: tr("最多重试次数"), kind: "number" },
 
-  { key: "enableInstallTelemetry", label: tr("安装/更新匿名上报"), kind: "bool", group: tr("隐私与信任"), hint: tr("不控制更新检查，只控制那条安装/更新记录") },
-  { key: "enableAnalytics", label: tr("分析数据共享"), kind: "bool", hint: tr("目前只有实验性的首次设置会用到") },
-  { key: "defaultProjectTrust", label: tr("没有决定时的项目信任"), kind: "select", options: ["ask", "always", "never"], globalOnly: true, hint: tr("网页里 ask 按信任处理（不能弹提示）") },
+    {
+      key: "enableInstallTelemetry",
+      label: tr("安装/更新匿名上报"),
+      kind: "bool",
+      group: tr("隐私与信任"),
+      hint: tr("不控制更新检查，只控制那条安装/更新记录"),
+    },
+    { key: "enableAnalytics", label: tr("分析数据共享"), kind: "bool", hint: tr("目前只有实验性的首次设置会用到") },
+    {
+      key: "defaultProjectTrust",
+      label: tr("没有决定时的项目信任"),
+      kind: "select",
+      options: ["ask", "always", "never"],
+      globalOnly: true,
+      hint: tr("网页里 ask 按信任处理（不能弹提示）"),
+    },
 
-  { key: "shellCommandPrefix", label: tr("命令前缀"), kind: "text", advanced: true, hint: tr("拼在每条 shell 命令前面，例如 source ~/.bashrc &&") },
-  { key: "npmCommand", label: tr("npm 命令"), kind: "list", advanced: true, hint: tr("装扩展/查包时用的命令与参数，逗号分隔") },
-  { key: "selfUpdateCommand", label: tr("自我更新命令"), kind: "list", globalOnly: true, advanced: true, hint: tr("「更新 pi」按钮跑的命令，逗号分隔，支持 {packageName} {version} {installSpec}；留空用 pi 自己的") },
-  { key: "httpIdleTimeoutMs", label: tr("HTTP 空闲超时"), kind: "number", advanced: true, allowDisabled: true, hint: tr("多久没收到字节就断开（毫秒），填 disabled 关掉") },
-  { key: "websocketConnectTimeoutMs", label: tr("WebSocket 连接超时"), kind: "number", advanced: true, allowDisabled: true, hint: tr("毫秒，填 disabled 关掉") },
-  { key: "retry.baseDelayMs", label: tr("重试起始等待"), kind: "number", advanced: true, hint: tr("毫秒，指数退避的起点") },
-  { key: "retry.maxAgentDelayMs", label: tr("重试最长等待"), kind: "number", advanced: true, hint: tr("毫秒，退避的上限") },
-  { key: "retry.provider.timeoutMs", label: tr("provider 单次超时"), kind: "number", advanced: true, defaultText: tr("跟随 HTTP 空闲超时"), hint: tr("毫秒") },
-  { key: "retry.provider.maxRetries", label: tr("provider 级重试次数"), kind: "number", advanced: true, hint: tr("保持默认 0，除非 provider 明确要求：它会把配额/限流错误拖慢") },
-  { key: "retry.provider.maxRetryDelayMs", label: tr("provider 请求的最长等待"), kind: "number", advanced: true, hint: tr("毫秒，0 = 不限制") },
+    {
+      key: "shellCommandPrefix",
+      label: tr("命令前缀"),
+      kind: "text",
+      advanced: true,
+      hint: tr("拼在每条 shell 命令前面，例如 source ~/.bashrc &&"),
+    },
+    {
+      key: "npmCommand",
+      label: tr("npm 命令"),
+      kind: "list",
+      advanced: true,
+      hint: tr("装扩展/查包时用的命令与参数，逗号分隔"),
+    },
+    {
+      key: "selfUpdateCommand",
+      label: tr("自我更新命令"),
+      kind: "list",
+      globalOnly: true,
+      advanced: true,
+      hint: tr("「更新 pi」按钮跑的命令，逗号分隔，支持 {packageName} {version} {installSpec}；留空用 pi 自己的"),
+    },
+    {
+      key: "httpIdleTimeoutMs",
+      label: tr("HTTP 空闲超时"),
+      kind: "number",
+      advanced: true,
+      allowDisabled: true,
+      hint: tr("多久没收到字节就断开（毫秒），填 disabled 关掉"),
+    },
+    {
+      key: "websocketConnectTimeoutMs",
+      label: tr("WebSocket 连接超时"),
+      kind: "number",
+      advanced: true,
+      allowDisabled: true,
+      hint: tr("毫秒，填 disabled 关掉"),
+    },
+    {
+      key: "retry.baseDelayMs",
+      label: tr("重试起始等待"),
+      kind: "number",
+      advanced: true,
+      hint: tr("毫秒，指数退避的起点"),
+    },
+    {
+      key: "retry.maxAgentDelayMs",
+      label: tr("重试最长等待"),
+      kind: "number",
+      advanced: true,
+      hint: tr("毫秒，退避的上限"),
+    },
+    {
+      key: "retry.provider.timeoutMs",
+      label: tr("provider 单次超时"),
+      kind: "number",
+      advanced: true,
+      defaultText: tr("跟随 HTTP 空闲超时"),
+      hint: tr("毫秒"),
+    },
+    {
+      key: "retry.provider.maxRetries",
+      label: tr("provider 级重试次数"),
+      kind: "number",
+      advanced: true,
+      hint: tr("保持默认 0，除非 provider 明确要求：它会把配额/限流错误拖慢"),
+    },
+    {
+      key: "retry.provider.maxRetryDelayMs",
+      label: tr("provider 请求的最长等待"),
+      kind: "number",
+      advanced: true,
+      hint: tr("毫秒，0 = 不限制"),
+    },
   ];
 }
 
@@ -14245,9 +15804,24 @@ interface VStep {
 }
 
 const PERM_MODES: { id: PermissionMode; icon: IconName; label: string; desc: string }[] = [
-  { id: "readonly", icon: "lock", label: tr("只读"), desc: tr("只放行读文件 / 搜索 / 列目录这类只看的工具，写文件、执行命令、MCP 与扩展工具一律拦下（适合先出方案）") },
-  { id: "strict", icon: "pointer", label: tr("逐个确认"), desc: tr("写文件、执行命令、调用 MCP / 扩展工具都要你批准；只看的工具不用") },
-  { id: "ask", icon: "shield", label: tr("危险时确认"), desc: tr("只拦删除、push、装依赖、写项目外文件等危险操作（默认）") },
+  {
+    id: "readonly",
+    icon: "lock",
+    label: tr("只读"),
+    desc: tr("只放行读文件 / 搜索 / 列目录这类只看的工具，写文件、执行命令、MCP 与扩展工具一律拦下（适合先出方案）"),
+  },
+  {
+    id: "strict",
+    icon: "pointer",
+    label: tr("逐个确认"),
+    desc: tr("写文件、执行命令、调用 MCP / 扩展工具都要你批准；只看的工具不用"),
+  },
+  {
+    id: "ask",
+    icon: "shield",
+    label: tr("危险时确认"),
+    desc: tr("只拦删除、push、装依赖、写项目外文件等危险操作（默认）"),
+  },
   { id: "auto", icon: "bolt", label: tr("全自动"), desc: tr("不拦截任何操作，风险自负") },
 ];
 
@@ -14278,7 +15852,9 @@ function loadDrafts(): Map<string, Draft> {
     if (Array.isArray(raw)) {
       for (const [id, text, pastes] of raw) {
         if (typeof id !== "string" || typeof text !== "string") continue;
-        const blocks = Array.isArray(pastes) ? pastes.filter((p): p is string => typeof p === "string").map((p) => ({ text: p, open: false })) : [];
+        const blocks = Array.isArray(pastes)
+          ? pastes.filter((p): p is string => typeof p === "string").map((p) => ({ text: p, open: false }))
+          : [];
         map.set(id, { text, images: [], pastes: blocks });
       }
     }
@@ -14440,7 +16016,8 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
 const PASTE_KEY = /Mac|iPhone|iPad|iPod/.test(`${navigator.platform} ${navigator.userAgent}`) ? "⌘V" : "Ctrl+V";
 
 /** #106: 表格类文件即使读不了（.xls/.ods/加密包），也用「这个格式这里不支持」而不是通用二进制文案。 */
-const DESKTOP_OPEN = /\.(xlsx|xlsm|xlsb|xls|ods|pptx|pptm|ppsx|potx|ppt|pps|pdf|doc|docx|mp4|m4v|webm|ogv|mov|mkv|avi|wmv|flv|mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i;
+const DESKTOP_OPEN =
+  /\.(xlsx|xlsm|xlsb|xls|ods|pptx|pptm|ppsx|potx|ppt|pps|pdf|doc|docx|mp4|m4v|webm|ogv|mov|mkv|avi|wmv|flv|mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i;
 
 /** #542: stop whatever video / audio is in this subtree before it is torn down — no sound from a
  * panel the user already moved away from, and no half-open range request keeping the file busy
@@ -14470,4 +16047,3 @@ function policyErrorText(error: any): string {
   if (code === "skill") return tr("没装 handoff 技能（/skill:handoff）：自动交接用不了");
   return String(error?.message ?? error ?? tr("保存失败"));
 }
-

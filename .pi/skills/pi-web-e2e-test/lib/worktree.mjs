@@ -7,13 +7,11 @@ function gitRun(dir, args, options = {}) {
     encoding: "utf8",
     windowsHide: true,
     timeout: options.timeout == null ? 60000 : options.timeout,
-    maxBuffer: 8 * 1024 * 1024
+    maxBuffer: 8 * 1024 * 1024,
   });
   if (result.error) throw new Error(`git 执行失败：${result.error.message}`);
   if (result.status !== 0) {
-    throw new Error(
-      `git ${args.join(" ")} 失败（退出码 ${result.status}）\n${String(result.stderr || "").trim()}`
-    );
+    throw new Error(`git ${args.join(" ")} 失败（退出码 ${result.status}）\n${String(result.stderr || "").trim()}`);
   }
   return String(result.stdout || "").trim();
 }
@@ -53,7 +51,7 @@ export function mergeBase(dir, base = "main") {
     }
   }
   throw new Error(
-    `算不出与 ${base} 的 merge-base。请确认本地有 ${base} / origin/${base}，或用 --before <ref> 指定。\n${errors.join("\n")}`
+    `算不出与 ${base} 的 merge-base。请确认本地有 ${base} / origin/${base}，或用 --before <ref> 指定。\n${errors.join("\n")}`,
   );
 }
 
@@ -64,7 +62,7 @@ export function gitInfo(dir) {
     branch: currentBranch(dir),
     head: head.slice(0, 9),
     headFull: head,
-    dirty: isDirty(dir)
+    dirty: isDirty(dir),
   };
 }
 
@@ -106,13 +104,14 @@ export function createBeforeWorktree(options) {
     linked = linkDeps(main, dir);
   } catch (error) {
     // Don't leave a half-created worktree behind.
-    const cleanup = spawnSync(
-      process.execPath,
-      [path.join(main, "tools", "worktree-remove.mjs"), dir, "--force"],
-      { encoding: "utf8", windowsHide: true }
-    );
+    const cleanup = spawnSync(process.execPath, [path.join(main, "tools", "worktree-remove.mjs"), dir, "--force"], {
+      encoding: "utf8",
+      windowsHide: true,
+    });
     if (cleanup.status !== 0) {
-      const detail = String(cleanup.stderr || cleanup.stdout || cleanup.error?.message || "").trim().slice(0, 1000);
+      const detail = String(cleanup.stderr || cleanup.stdout || cleanup.error?.message || "")
+        .trim()
+        .slice(0, 1000);
       throw new Error(`${error.message}
 清理半成品 worktree 失败（退出码 ${cleanup.status ?? "?"}）：${detail}`);
     }
@@ -142,13 +141,13 @@ export function removeBeforeWorktree(options) {
   const result = spawnSync(process.execPath, [script, dir, "--force"], {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 120000
+    timeout: 120000,
   });
   gitRun(main, ["worktree", "prune"], { timeout: 60000 });
   return {
     dir,
     status: result.status == null ? -1 : result.status,
     output: `${String(result.stdout || "")}${String(result.stderr || "")}`.trim(),
-    removed: !fs.existsSync(dir)
+    removed: !fs.existsSync(dir),
   };
 }

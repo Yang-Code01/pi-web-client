@@ -184,7 +184,11 @@ export function normalizeConventions(raw: unknown): AutoConventions {
   const r = (raw ?? {}) as Record<string, unknown>;
   // 一行化：`check` 会原样拼进「必读」的提示词，值里带个换行就等于多插一条给 agent 的指令
   // （手改过的状态文件 / 别的调用方都可能带进来）。`<input>` 本身敲不进换行，所以这里不算改写用户输入。
-  const text = (v: unknown): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, CONV_MAX_LEN);
+  const text = (v: unknown): string =>
+    String(v ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, CONV_MAX_LEN);
   const remote = text(r.remote);
   const worktree = text(r.worktree);
   return {

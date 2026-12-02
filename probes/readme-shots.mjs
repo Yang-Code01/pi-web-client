@@ -73,24 +73,61 @@ function sessionFile({ id, cwd, at, turns }) {
     parent = entry.id;
   };
   push({ type: "session", version: 3, id, timestamp: new Date(t0).toISOString(), cwd });
-  push({ type: "model_change", id: `mc-${id}`, parentId: null, timestamp: stamp(), provider: "anthropic", modelId: "claude-sonnet-4-5" });
-  push({ type: "thinking_level_change", id: `tl-${id}`, parentId: `mc-${id}`, timestamp: stamp(), thinkingLevel: "medium" });
+  push({
+    type: "model_change",
+    id: `mc-${id}`,
+    parentId: null,
+    timestamp: stamp(),
+    provider: "anthropic",
+    modelId: "claude-sonnet-4-5",
+  });
+  push({
+    type: "thinking_level_change",
+    id: `tl-${id}`,
+    parentId: `mc-${id}`,
+    timestamp: stamp(),
+    thinkingLevel: "medium",
+  });
   let seq = 0;
   const idOf = (tag) => `${id.slice(-4)}-${String(++seq).padStart(2, "0")}-${tag}`;
   const user = (text) =>
-    push({ type: "message", id: idOf("u"), parentId: parent, timestamp: stamp(), message: { role: "user", content: [{ type: "text", text }], timestamp: t0 + n * 1000 } });
+    push({
+      type: "message",
+      id: idOf("u"),
+      parentId: parent,
+      timestamp: stamp(),
+      message: { role: "user", content: [{ type: "text", text }], timestamp: t0 + n * 1000 },
+    });
   const say = (text, thinking = "") => {
     const content = [];
     if (thinking) content.push({ type: "thinking", thinking });
     content.push({ type: "text", text });
-    push({ type: "message", id: idOf("a"), parentId: parent, timestamp: stamp(), message: { role: "assistant", content, model: "claude-sonnet-4-5", stopReason: "stop", timestamp: t0 + n * 1000 } });
+    push({
+      type: "message",
+      id: idOf("a"),
+      parentId: parent,
+      timestamp: stamp(),
+      message: { role: "assistant", content, model: "claude-sonnet-4-5", stopReason: "stop", timestamp: t0 + n * 1000 },
+    });
   };
   const call = (name, args, thinking = "") => {
     const callId = `call_${id.slice(-4)}_${++seq}`;
     const content = [];
     if (thinking) content.push({ type: "thinking", thinking });
     content.push({ type: "toolCall", id: callId, name, arguments: args });
-    push({ type: "message", id: idOf("t"), parentId: parent, timestamp: stamp(), message: { role: "assistant", content, model: "claude-sonnet-4-5", stopReason: "toolUse", timestamp: t0 + n * 1000 } });
+    push({
+      type: "message",
+      id: idOf("t"),
+      parentId: parent,
+      timestamp: stamp(),
+      message: {
+        role: "assistant",
+        content,
+        model: "claude-sonnet-4-5",
+        stopReason: "toolUse",
+        timestamp: t0 + n * 1000,
+      },
+    });
     return callId;
   };
   const result = (callId, text, isError = false) =>
@@ -99,12 +136,24 @@ function sessionFile({ id, cwd, at, turns }) {
       id: idOf("r"),
       parentId: parent,
       timestamp: stamp(),
-      message: { role: "toolResult", toolCallId: callId, toolName: "bash", content: [{ type: "text", text }], isError, timestamp: t0 + n * 1000 },
+      message: {
+        role: "toolResult",
+        toolCallId: callId,
+        toolName: "bash",
+        content: [{ type: "text", text }],
+        isError,
+        timestamp: t0 + n * 1000,
+      },
     });
 
   for (const turn of turns) turn({ user, say, call, result });
 
-  const file = path.join(AGENT, "sessions", enc(cwd), `${new Date(t0).toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`);
+  const file = path.join(
+    AGENT,
+    "sessions",
+    enc(cwd),
+    `${new Date(t0).toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`,
+  );
   fs.writeFileSync(file, `${lines.join("\n")}\n`);
   return file;
 }
@@ -126,29 +175,61 @@ function seedSessions() {
     turns: [
       ({ user, call, result, say }) => {
         user("审批超时现在是 5 分钟，改成 8 分钟；先看看这个值写在哪几个地方");
-        const c1 = call("bash", { command: "rg -n \"timeout: 5 \* 60|审批超时\" bridge/ext bridge/src docs/DECISIONS.md" }, "先确认有几个落点，别只改一处留下不一致的注释。");
-        result(c1, `${EXT}:134:    const ok = await ctx.ui.confirm(…, { timeout: 5 * 60 * 1000 });\ndocs/DECISIONS.md:31:- 审批超时 \`5 分钟\`；长任务推送阈值 \`> 5 分钟\`\n`);
+        const c1 = call(
+          "bash",
+          { command: 'rg -n "timeout: 5 \* 60|审批超时" bridge/ext bridge/src docs/DECISIONS.md' },
+          "先确认有几个落点，别只改一处留下不一致的注释。",
+        );
+        result(
+          c1,
+          `${EXT}:134:    const ok = await ctx.ui.confirm(…, { timeout: 5 * 60 * 1000 });\ndocs/DECISIONS.md:31:- 审批超时 \`5 分钟\`；长任务推送阈值 \`> 5 分钟\`\n`,
+        );
         const c2 = call("read", { path: EXT });
-        result(c2, "…\n  // Timeout is the user's friend: an unanswered prompt must not hang the tool forever.\n  const ok = await ctx.ui.confirm(`需要确认：${risk.why}`, `${toolName} → ${detail}`, { timeout: 5 * 60 * 1000 });\n…");
-        say("落点只有两个：`bridge/ext/approval-gate.ts:134` 的 `timeout: 5 * 60 * 1000`，和 `docs/DECISIONS.md` 里 D14 的默认值表。前端不写死这个数——审批卡上的倒计时读的是 bridge 发过去的 `deadline`，所以只改这两处就够，别的一行动。");
+        result(
+          c2,
+          "…\n  // Timeout is the user's friend: an unanswered prompt must not hang the tool forever.\n  const ok = await ctx.ui.confirm(`需要确认：${risk.why}`, `${toolName} → ${detail}`, { timeout: 5 * 60 * 1000 });\n…",
+        );
+        say(
+          "落点只有两个：`bridge/ext/approval-gate.ts:134` 的 `timeout: 5 * 60 * 1000`，和 `docs/DECISIONS.md` 里 D14 的默认值表。前端不写死这个数——审批卡上的倒计时读的是 bridge 发过去的 `deadline`，所以只改这两处就够，别的一行动。",
+        );
       },
       ({ user, call, result, say }) => {
         user("改吧，D14 那张表也一起更新");
-        const e1 = call("edit", { path: EXT, oldText: "{ timeout: 5 * 60 * 1000 }", newText: "{ timeout: 8 * 60 * 1000 }" });
+        const e1 = call("edit", {
+          path: EXT,
+          oldText: "{ timeout: 5 * 60 * 1000 }",
+          newText: "{ timeout: 8 * 60 * 1000 }",
+        });
         result(e1, `已修改 ${EXT}`);
-        const e2 = call("edit", { path: "docs/DECISIONS.md", oldText: "- 审批超时 `5 分钟`", newText: "- 审批超时 `8 分钟`" });
+        const e2 = call("edit", {
+          path: "docs/DECISIONS.md",
+          oldText: "- 审批超时 `5 分钟`",
+          newText: "- 审批超时 `8 分钟`",
+        });
         result(e2, "已修改 docs/DECISIONS.md");
         const t1 = call("bash", { command: "npm run typecheck" });
-        result(t1, "bridge/src/index.ts(214,9): error TS2322: Type 'number' is not assignable to type 'string | undefined'.\n\n1 error", true);
-        const e3 = call("edit", { path: EXT, oldText: "const APPROVAL_TIMEOUT_MIN = 8;", newText: "const APPROVAL_TIMEOUT_MIN = \"8\";" });
+        result(
+          t1,
+          "bridge/src/index.ts(214,9): error TS2322: Type 'number' is not assignable to type 'string | undefined'.\n\n1 error",
+          true,
+        );
+        const e3 = call("edit", {
+          path: EXT,
+          oldText: "const APPROVAL_TIMEOUT_MIN = 8;",
+          newText: 'const APPROVAL_TIMEOUT_MIN = "8";',
+        });
         result(e3, `已修改 ${EXT}`);
         const t2 = call("bash", { command: "npm run typecheck && npm test" });
         result(t2, "bridge tsc --noEmit: ok\nweb tsc --noEmit: ok\n\ne2e: 12 passed\n");
-        say("两处都改了（`approval-gate.ts` 的 8 分钟 + D14 的表）。中间那次 `npm run typecheck` 挂了一下：我把超时改成常量时顺手写成了 `8`（数字），`ui.confirm` 的 `timeout` 要的是 `number | undefined` 但那个位置期望字符串——改成带引号的写法就过了。`npm test` 12 passed。");
+        say(
+          "两处都改了（`approval-gate.ts` 的 8 分钟 + D14 的表）。中间那次 `npm run typecheck` 挂了一下：我把超时改成常量时顺手写成了 `8`（数字），`ui.confirm` 的 `timeout` 要的是 `number | undefined` 但那个位置期望字符串——改成带引号的写法就过了。`npm test` 12 passed。",
+        );
       },
       ({ user, say }) => {
         user("一句话总结，我贴到 PR 描述里");
-        say("把审批超时从 5 分钟放宽到 8 分钟（`bridge/ext/approval-gate.ts`），并同步 D14 的默认值表；前端不受影响，倒计时一直读 bridge 下发的 `deadline`。");
+        say(
+          "把审批超时从 5 分钟放宽到 8 分钟（`bridge/ext/approval-gate.ts`），并同步 D14 的默认值表；前端不受影响，倒计时一直读 bridge 下发的 `deadline`。",
+        );
       },
     ],
   });
@@ -160,9 +241,14 @@ function seedSessions() {
     turns: [
       ({ user, call, result, say }) => {
         user("手机上打字时输入框被键盘顶飞了，帮我看下 100vh 那套");
-        const c = call("bash", { command: "rg -n \"100vh|dvh|visualViewport\" web/src/styles.css web/src/app.ts" });
-        result(c, "web/src/styles.css:22:  height: 100vh;\nweb/src/app.ts:1141:    visualViewport?.addEventListener(\"resize\", …);\n");
-        say("`100vh` 在移动端是「键盘没弹起时」的高度，键盘一弹浏览器不重排它，所以整列被顶上去。`visualViewport` 的监听已经有了，问题在根节点：把 `height: 100vh` 换成 `100dvh`，再让 `visualViewport.resize` 时写 `--vvh` 兜旧 Safari。");
+        const c = call("bash", { command: 'rg -n "100vh|dvh|visualViewport" web/src/styles.css web/src/app.ts' });
+        result(
+          c,
+          'web/src/styles.css:22:  height: 100vh;\nweb/src/app.ts:1141:    visualViewport?.addEventListener("resize", …);\n',
+        );
+        say(
+          "`100vh` 在移动端是「键盘没弹起时」的高度，键盘一弹浏览器不重排它，所以整列被顶上去。`visualViewport` 的监听已经有了，问题在根节点：把 `height: 100vh` 换成 `100dvh`，再让 `visualViewport.resize` 时写 `--vvh` 兜旧 Safari。",
+        );
       },
     ],
   });
@@ -174,7 +260,9 @@ function seedSessions() {
     turns: [
       ({ user, say }) => {
         user("GLOSSARY 还是空表，把已经定下来的词补三五个进去");
-        say("先只补有争议的词，别铺全：`会话`（进程，不是文件）、`接管`（写者换成网页）、`审批`（危险模式被门禁拦下的那一次）、`产物`（本会话写/改过的文件列表）。这四个都在代码里各有一套叫法，写清楚能省掉后面每次的重新解释。");
+        say(
+          "先只补有争议的词，别铺全：`会话`（进程，不是文件）、`接管`（写者换成网页）、`审批`（危险模式被门禁拦下的那一次）、`产物`（本会话写/改过的文件列表）。这四个都在代码里各有一套叫法，写清楚能省掉后面每次的重新解释。",
+        );
       },
     ],
   });
@@ -186,9 +274,11 @@ function seedSessions() {
     turns: [
       ({ user, call, result, say }) => {
         user("列表里有些会话永远显示「运行中」，是不是死锁没清掉");
-        const c = call("bash", { command: "ls \"$LOCALAPPDATA/pi-web-client/locks\" | wc -l" });
+        const c = call("bash", { command: 'ls "$LOCALAPPDATA/pi-web-client/locks" | wc -l' });
         result(c, "13\n");
-        say("13 个锁文件全都没有对应进程——死进程留下的锁没人清，列表就按「有锁 = 在跑」渲染了。修法是 `pidAlive()` 用 `process.kill(pid, 0)` 判活（`EPERM` 算活着），读到就删，再加一个 60 秒扫一遍的 `sweepLocks()`。");
+        say(
+          "13 个锁文件全都没有对应进程——死进程留下的锁没人清，列表就按「有锁 = 在跑」渲染了。修法是 `pidAlive()` 用 `process.kill(pid, 0)` 判活（`EPERM` 算活着），读到就删，再加一个 60 秒扫一遍的 `sweepLocks()`。",
+        );
       },
     ],
   });
@@ -199,7 +289,12 @@ async function shootRealBridge() {
   const pass = fs.readFileSync(path.join(STATE, "passphrase.txt"), "utf8").trim();
   const browser = await launchBrowser();
   const open = async (width, height) => {
-    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, locale: "zh-CN", colorScheme: "dark" });
+    const ctx = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 2,
+      locale: "zh-CN",
+      colorScheme: "dark",
+    });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => log("page error:", e.message));
     page.on("console", (m) => m.type() === "error" && log("console:", m.text().slice(0, 160)));
@@ -241,19 +336,31 @@ async function shootRealBridge() {
     await page.click('[data-act="files"]');
     const into = async (name) => {
       await until(async () => (await page.locator(".dir-row").count()) > 0, 10000, `rows in ${name}`);
-      await page.locator(".dir-row", { hasText: new RegExp(`\\b${name}$`) }).first().click();
+      await page
+        .locator(".dir-row", { hasText: new RegExp(`\\b${name}$`) })
+        .first()
+        .click();
       await sleep(700);
     };
     await into("bridge");
     await into("ext");
     await page.locator(".file-row", { hasText: "approval-gate.ts" }).first().click();
-    await until(async () => (await page.locator(".viewer .viewer-name").textContent()) === "approval-gate.ts", 10000, "approval-gate.ts preview");
+    await until(
+      async () => (await page.locator(".viewer .viewer-name").textContent()) === "approval-gate.ts",
+      10000,
+      "approval-gate.ts preview",
+    );
     await sleep(900);
     // Q-031: a .ts preview must actually be coloured (main's highlight.js, not my old lexer), not just line-numbered.
     const toks = await page.evaluate(() => {
       const count = (sel) => document.querySelectorAll(sel).length;
       const first = document.querySelector(".viewer-src code .hljs-keyword")?.textContent ?? "";
-      return { kw: count(".viewer-src .hljs-keyword"), comment: count(".viewer-src .hljs-comment"), str: count(".viewer-src .hljs-string"), first };
+      return {
+        kw: count(".viewer-src .hljs-keyword"),
+        comment: count(".viewer-src .hljs-comment"),
+        str: count(".viewer-src .hljs-string"),
+        first,
+      };
     });
     log("highlight tokens in approval-gate.ts:", JSON.stringify(toks));
     if (!toks.kw || !toks.comment) throw new Error("预览没有高亮：.ts 文件应当有 keyword / comment token");
@@ -269,7 +376,10 @@ async function shootRealBridge() {
     await page.click('[data-act="terminal"]');
     await until(async () => (await page.locator(".term-dock").count()) > 0, 15000, "terminal dock");
     const typeIn = async (cmd) => {
-      await page.locator(".term-body:not([hidden]) .xterm-helper-textarea").click().catch(() => {});
+      await page
+        .locator(".term-body:not([hidden]) .xterm-helper-textarea")
+        .click()
+        .catch(() => {});
       await page.keyboard.type(cmd, { delay: 12 });
       await page.keyboard.press("Enter");
     };
@@ -277,7 +387,11 @@ async function shootRealBridge() {
     await sleep(1800);
     await page.locator(".term-new").click();
     await until(async () => (await page.locator(".term-tab").count()) === 2, 20000, "a second terminal tab");
-    await until(async () => (await page.locator(".term-tab.on .term-tab-label").textContent())?.includes("#2") === true, 20000, "the new tab is active");
+    await until(
+      async () => (await page.locator(".term-tab.on .term-tab-label").textContent())?.includes("#2") === true,
+      20000,
+      "the new tab is active",
+    );
     await typeIn("ls bridge/ext");
     await sleep(2500); // let the shell actually print: a shot of an empty pty is a lie
     shots.push(path.join(OUT, "terminal.png"));
@@ -305,7 +419,8 @@ async function shootRealBridge() {
       };
     });
     log("markdown inline render:", JSON.stringify(md));
-    if (md.rawImageSyntax || md.rawBracketTail) throw new Error("markdown 里留下了原始 ![...] / ](...) 文本（D67 回归）");
+    if (md.rawImageSyntax || md.rawBracketTail)
+      throw new Error("markdown 里留下了原始 ![...] / ](...) 文本（D67 回归）");
     if (!md.codeInLink) throw new Error("链接标签里的行内代码又变成字面反引号了（D67 回归）");
   }
 
@@ -355,7 +470,13 @@ async function shootRealBridge() {
           leaf: ![...node.children].some((c) => c.getBoundingClientRect().right > w + 1),
         });
       }
-      return { viewport: w, doc: document.documentElement.scrollWidth, n: bad.length, worst: bad.filter((b) => b.leaf).slice(0, 6), all: bad.map((b) => `${b.tag}.${b.cls}[x${b.x} w${b.w} sw${b.sw}${b.leaf ? " LEAF" : ""}]`) };
+      return {
+        viewport: w,
+        doc: document.documentElement.scrollWidth,
+        n: bad.length,
+        worst: bad.filter((b) => b.leaf).slice(0, 6),
+        all: bad.map((b) => `${b.tag}.${b.cls}[x${b.x} w${b.w} sw${b.sw}${b.leaf ? " LEAF" : ""}]`),
+      };
     });
     const dims = `mobile: viewport ${over.viewport}, documentElement.scrollWidth ${over.doc}`;
     log(over.doc > over.viewport + 1 ? `${dims}  ← 横向溢出！` : `${dims} (no horizontal overflow)`);
@@ -377,14 +498,22 @@ function stubSession(kind) {
   // or (ask) check whether the long-task push threshold should move with it.
   const items = [
     { id: "s1", kind: "user", text: "顺手 commit 一下，message 写清为什么是 8 分钟", images: [], ts: at(210) },
-    { id: "s2", kind: "assistant", text: "", thinking: "先看 diff，确认只有那两处改动再提交。", model: "claude-sonnet-4-5", ts: at(206) },
+    {
+      id: "s2",
+      kind: "assistant",
+      text: "",
+      thinking: "先看 diff，确认只有那两处改动再提交。",
+      model: "claude-sonnet-4-5",
+      ts: at(206),
+    },
     {
       id: "s3",
       kind: "tool",
       toolCallId: "call_demo_1",
       name: "bash",
       args: { command: "git diff --stat" },
-      result: " bridge/ext/approval-gate.ts | 2 +-\n docs/DECISIONS.md          | 2 +-\n 2 files changed, 2 insertions(+), 2 deletions(-)",
+      result:
+        " bridge/ext/approval-gate.ts | 2 +-\n docs/DECISIONS.md          | 2 +-\n 2 files changed, 2 insertions(+), 2 deletions(-)",
       status: "ok",
       ts: at(202),
     },
@@ -393,7 +522,7 @@ function stubSession(kind) {
       kind: "tool",
       toolCallId: "call_demo_2",
       name: "bash",
-      args: { command: "git commit -am \"fix: 审批超时 5 → 8 分钟（D14 同步）\"" },
+      args: { command: 'git commit -am "fix: 审批超时 5 → 8 分钟（D14 同步）"' },
       result: "[main 3f19ac2] fix: 审批超时 5 → 8 分钟（D14 同步）\n 2 files changed, 2 insertions(+), 2 deletions(-)",
       status: "ok",
       ts: at(190),
@@ -406,8 +535,24 @@ function stubSession(kind) {
       model: "claude-sonnet-4-5",
       ts: at(186),
     },
-    { id: "s6", kind: "user", text: kind === "approval" ? "推开吧，推到 main" : "长任务推送的阈值要不要跟着改？", images: [], ts: at(60) },
-    { id: "s7", kind: "assistant", text: "", thinking: kind === "approval" ? "推到 main 是不可逆的外发动作，门禁会拦。" : "这个得问，D4 的阈值和审批超时是两条独立的线。", model: "claude-sonnet-4-5", ts: at(56) },
+    {
+      id: "s6",
+      kind: "user",
+      text: kind === "approval" ? "推开吧，推到 main" : "长任务推送的阈值要不要跟着改？",
+      images: [],
+      ts: at(60),
+    },
+    {
+      id: "s7",
+      kind: "assistant",
+      text: "",
+      thinking:
+        kind === "approval"
+          ? "推到 main 是不可逆的外发动作，门禁会拦。"
+          : "这个得问，D4 的阈值和审批超时是两条独立的线。",
+      model: "claude-sonnet-4-5",
+      ts: at(56),
+    },
   ];
   items.push(
     kind === "approval"
@@ -476,7 +621,11 @@ function stubSession(kind) {
                 header: "阈值",
                 prompt: "长任务推送阈值（现在是 5 分钟）要不要一起放宽到 8 分钟？",
                 options: [
-                  { value: "5", label: "保持 5 分钟（推荐）", description: "它是「一条命令跑多久才值得推手机」，和等审批的耐心不是一回事" },
+                  {
+                    value: "5",
+                    label: "保持 5 分钟（推荐）",
+                    description: "它是「一条命令跑多久才值得推手机」，和等审批的耐心不是一回事",
+                  },
                   { value: "8", label: "也改成 8 分钟", description: "两条线对齐，少一个要记的数字" },
                 ],
                 allowOther: true,
@@ -512,7 +661,16 @@ async function shootStub() {
     pushCount: 0,
     sessionsRoot: path.join(AGENT, "sessions"),
   };
-  const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+  const MIME = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".html": "text/html",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".woff2": "font/woff2",
+    ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
+  };
   const strip = ({ items: _drop, ...rest }) => rest;
 
   const server = http.createServer((req, res) => {
@@ -523,11 +681,15 @@ async function shootStub() {
     };
     if (url.pathname === "/healthz") return json(200, { ok: true });
     if (url.pathname === "/api/login") {
-      res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+      });
       return res.end('{"ok":true}');
     }
     if (url.pathname === "/api/me") return json(200, ME);
-    if (url.pathname === "/api/git") return json(200, { repo: "alpha-cache", branch: "main", detached: false, empty: false, dirty: 1 });
+    if (url.pathname === "/api/git")
+      return json(200, { repo: "alpha-cache", branch: "main", detached: false, empty: false, dirty: 1 });
     const rel = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\//, "");
     const file = path.join(DIST, rel);
     if (!path.resolve(file).startsWith(path.resolve(DIST)) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -564,7 +726,16 @@ async function shootStub() {
           );
         }
       });
-      ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(mode.state)], manage: { pin: [], order: [], archived: [] }, trash: [], tunnel: TUNNEL }));
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          me: ME,
+          sessions: [strip(mode.state)],
+          manage: { pin: [], order: [], archived: [] },
+          trash: [],
+          tunnel: TUNNEL,
+        }),
+      );
     });
   });
 
@@ -573,7 +744,12 @@ async function shootStub() {
   const shots = [];
   const open = async (stub, width, height) => {
     mode = sets[stub];
-    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, locale: "zh-CN", colorScheme: "dark" });
+    const ctx = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 2,
+      locale: "zh-CN",
+      colorScheme: "dark",
+    });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => log("page error:", e.message));
     await page.goto(`${BASE}/?stub=${stub}`, { waitUntil: "networkidle" });
@@ -626,7 +802,14 @@ async function main() {
   const child = spawn(process.execPath, [BRIDGE], {
     cwd: REPO,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_AGENT_DIR: AGENT, PI_WEB_ROOT: DIST, PI_WEB_NO_EXT: "1" },
+    env: {
+      ...process.env,
+      PI_WEB_PORT: String(PORT),
+      PI_WEB_STATE: STATE,
+      PI_AGENT_DIR: AGENT,
+      PI_WEB_ROOT: DIST,
+      PI_WEB_NO_EXT: "1",
+    },
   });
   child.stderr.on("data", (b) => log("bridge:", String(b).trim().slice(0, 200)));
   const stop = () => {
@@ -638,13 +821,17 @@ async function main() {
   };
   process.on("exit", stop);
   await until(() => fs.existsSync(path.join(STATE, "passphrase.txt")), 20000, "bridge passphrase");
-  await until(async () => {
-    try {
-      return (await fetch(`${BASE}/healthz`)).ok;
-    } catch {
-      return false;
-    }
-  }, 20000, "bridge health");
+  await until(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/healthz`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    20000,
+    "bridge health",
+  );
   log("bridge up");
 
   const real = await shootRealBridge();

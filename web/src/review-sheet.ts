@@ -310,7 +310,11 @@ export class ReviewSheet {
             p2: plan.length,
             p3: clock(started ?? 0) || "—",
           })
-        : tr("第 {p1}/{p2} 组 · {p3} 个文件", { p1: groupIndex, p2: plan.length || view.group?.total || "?", p3: num(files) });
+        : tr("第 {p1}/{p2} 组 · {p3} 个文件", {
+            p1: groupIndex,
+            p2: plan.length || view.group?.total || "?",
+            p3: num(files),
+          });
       this.subTime.textContent = this.estimateText(plan, view.elapsedMs);
       this.subTokens.textContent = modelName;
     } else if (view.phase === "failed" || view.phase === "stopped") {
@@ -382,7 +386,7 @@ export class ReviewSheet {
   private renderLog(view: ReviewPanelInput["view"]): void {
     const sig = [
       view.phase,
-      view.running ? view.progress?.currentFile ?? "" : "",
+      view.running ? (view.progress?.currentFile ?? "") : "",
       view.timeline.map((l) => `${l.at}:${l.text}`).join("|"),
       view.plan.map((g) => `${g.index}/${g.state}/${g.files}/${g.findings}`).join(","),
       [...this.openStages.entries()].map(([k, v]) => `${k}=${v}`).join(","),
@@ -460,7 +464,11 @@ export class ReviewSheet {
           const row = el("div", "rv-rl rv-rl-now");
           row.append(
             el("span", "rv-rl-at", ""),
-            el("span", "rv-rl-tx", view.progress?.currentFile ? tr("正在读 {p1}", { p1: view.progress.currentFile }) : tr("等一下…")),
+            el(
+              "span",
+              "rv-rl-tx",
+              view.progress?.currentFile ? tr("正在读 {p1}", { p1: view.progress.currentFile }) : tr("等一下…"),
+            ),
           );
           lines.append(row);
         }
@@ -501,13 +509,14 @@ export class ReviewSheet {
       // 签名必须含正文/位置/代码：另一批评审结果里 key 重合的可能性不能赌，
       // 只要内容变了就重画，否则数量不变时会一直显示旧意见（等长改动也算变了，所以取哈希）。
       view.groups
-        .map((g) =>
-          `${g.path}@${g.findings
-            .map(
-              (f) =>
-                `${f.key}:${f.mark}:${f.severity}:${f.state}:${f.startLine}:${hash(f.content)}:${hash(f.existingCode)}:${hash(f.suggestionCode)}`,
-            )
-            .join(",")}`,
+        .map(
+          (g) =>
+            `${g.path}@${g.findings
+              .map(
+                (f) =>
+                  `${f.key}:${f.mark}:${f.severity}:${f.state}:${f.startLine}:${hash(f.content)}:${hash(f.existingCode)}:${hash(f.suggestionCode)}`,
+              )
+              .join(",")}`,
         )
         .join("|"),
     ].join("#");
@@ -654,7 +663,7 @@ function renderFindings(input: ReviewPanelInput): HTMLElement {
 
   // ---- 空态
   if (view.empty) {
-    root.append(el("div", "empty", tr("评过了，一条意见都没有。"))) ;
+    root.append(el("div", "empty", tr("评过了，一条意见都没有。")));
   }
 
   // ---- 没评的文件（先摆出来：不许让人以为评全了）

@@ -69,11 +69,23 @@ export function readAcpDelegate(file: string = acpConfigPath()): AcpDelegateView
     text = fs.readFileSync(file, "utf8");
   } catch (err) {
     const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
-    return { path: file, exists: !missing, error: missing ? null : message(err), config: { ...EMPTY }, neverPreserveRecentTools: null };
+    return {
+      path: file,
+      exists: !missing,
+      error: missing ? null : message(err),
+      config: { ...EMPTY },
+      neverPreserveRecentTools: null,
+    };
   }
   try {
     const root = parseRoot(text, file);
-    return { path: file, exists: true, error: null, config: readConfig(root), neverPreserveRecentTools: readRecentTools(root) };
+    return {
+      path: file,
+      exists: true,
+      error: null,
+      config: readConfig(root),
+      neverPreserveRecentTools: readRecentTools(root),
+    };
   } catch (err) {
     return { path: file, exists: true, error: message(err), config: { ...EMPTY }, neverPreserveRecentTools: null };
   }
@@ -167,7 +179,8 @@ function parseRoot(text: string, file: string): Record<string, unknown> {
     throw new Error(`${file} 里的 pi.subagents 不是对象也不是布尔值`);
   }
   const compress = root.compress;
-  if (compress !== undefined && compress !== null && !asRecord(compress)) throw new Error(`${file} 里的 compress 不是对象`);
+  if (compress !== undefined && compress !== null && !asRecord(compress))
+    throw new Error(`${file} 里的 compress 不是对象`);
   return root;
 }
 

@@ -72,7 +72,11 @@ let err = "";
 
 async function report(exit: number): Promise<void> {
   try {
-    await post("/api/github/shim/report", { argv, exit, stdout: out.slice(-TAIL), stderr: err.slice(-TAIL), login: identity.login }, 3000);
+    await post(
+      "/api/github/shim/report",
+      { argv, exit, stdout: out.slice(-TAIL), stderr: err.slice(-TAIL), login: identity.login },
+      3000,
+    );
   } catch {
     /* 记账失败不该改变这条命令的结果 */
   }
@@ -147,7 +151,12 @@ async function api(pathname: string, init: RequestInit = {}): Promise<any> {
 
 function git(args: string[]): Promise<string> {
   return new Promise((resolve) => {
-    execFile("git", ["-C", identity.cwd, ...args], { encoding: "utf8", timeout: 10_000, windowsHide: true }, (e, stdout) => resolve(e ? "" : (stdout ?? "").trim()));
+    execFile(
+      "git",
+      ["-C", identity.cwd, ...args],
+      { encoding: "utf8", timeout: 10_000, windowsHide: true },
+      (e, stdout) => resolve(e ? "" : (stdout ?? "").trim()),
+    );
   });
 }
 
@@ -200,7 +209,9 @@ async function prList(): Promise<number> {
   const repo = await repoName();
   const rows = await api(`/repos/${repo}/pulls?state=open&per_page=20&sort=updated&direction=desc`);
   for (const pr of Array.isArray(rows) ? rows : []) {
-    process.stdout.write(`#${pr.number}\t${pr.draft ? "DRAFT\t" : ""}${pr.title}\t${pr.head?.ref} → ${pr.base?.ref}\t${pr.html_url}\n`);
+    process.stdout.write(
+      `#${pr.number}\t${pr.draft ? "DRAFT\t" : ""}${pr.title}\t${pr.head?.ref} → ${pr.base?.ref}\t${pr.html_url}\n`,
+    );
   }
   return 0;
 }
@@ -208,7 +219,9 @@ async function prList(): Promise<number> {
 async function currentPrNumber(repo: string, state = "all"): Promise<number> {
   const head = (await git(["rev-parse", "--abbrev-ref", "HEAD"])) || "";
   const owner = repo.split("/")[0];
-  const rows = await api(`/repos/${repo}/pulls?head=${encodeURIComponent(`${owner}:${head}`)}&state=${state}&per_page=1`);
+  const rows = await api(
+    `/repos/${repo}/pulls?head=${encodeURIComponent(`${owner}:${head}`)}&state=${state}&per_page=1`,
+  );
   return Number(rows?.[0]?.number ?? 0);
 }
 
@@ -232,11 +245,16 @@ async function prView(args: string[]): Promise<number> {
       baseRefName: pr?.base?.ref,
       isDraft: pr?.draft,
     };
-    const fields = asJson.split(",").map((s) => s.trim()).filter(Boolean);
+    const fields = asJson
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     const picked = fields.length ? Object.fromEntries(fields.filter((f) => f in bag).map((f) => [f, bag[f]])) : bag;
     process.stdout.write(`${JSON.stringify(picked, null, 2)}\n`);
   } else {
-    process.stdout.write(`#${pr?.number} ${pr?.title}\n${pr?.state}${pr?.draft ? "（草稿）" : ""} · ${pr?.head?.ref} → ${pr?.base?.ref}\n${pr?.html_url}\n\n${pr?.body ?? ""}\n`);
+    process.stdout.write(
+      `#${pr?.number} ${pr?.title}\n${pr?.state}${pr?.draft ? "（草稿）" : ""} · ${pr?.head?.ref} → ${pr?.base?.ref}\n${pr?.html_url}\n\n${pr?.body ?? ""}\n`,
+    );
   }
   return 0;
 }
@@ -273,7 +291,9 @@ async function authStatus(): Promise<number> {
           : identity.source === "active"
             ? "gh 的 active 账号"
             : "存的 PAT";
-  process.stdout.write(`github.com\n  ✓ 以 ${identity.login} 身份工作（${how}）\n  - 真 gh：${identity.realGh ?? "没装，走内置实现"}\n`);
+  process.stdout.write(
+    `github.com\n  ✓ 以 ${identity.login} 身份工作（${how}）\n  - 真 gh：${identity.realGh ?? "没装，走内置实现"}\n`,
+  );
   return 0;
 }
 

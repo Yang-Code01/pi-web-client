@@ -82,7 +82,11 @@ check("没有文件 → null", readWorkflowHint(path.join(dir, "none.json")) ===
 fs.writeFileSync(file, JSON.stringify(hint("spec")), "utf8");
 process.env.PI_WEB_WORKFLOW_FILE = file;
 const handlers = {};
-const pi = { on: (name, fn) => { handlers[name] = fn; } };
+const pi = {
+  on: (name, fn) => {
+    handlers[name] = fn;
+  },
+};
 workflowGuard(pi);
 const options = { sections: {} };
 await handlers.before_agent_start({ systemPromptOptions: options });
@@ -106,7 +110,10 @@ fs.writeFileSync(file, JSON.stringify({ ...hint("spec"), updatedAt: "2026-12-01T
 await handlers.before_agent_start({ systemPromptOptions: { sections: {} } });
 await handlers.tool_call({ toolName: "write", input: { path: "src/a.ts" } });
 await handlers.before_agent_start({ systemPromptOptions: { sections: {} } });
-const fresh = await handlers.agent_before_settle({ outcome: "completed", context: { canContinue: true }, entries: [] }, {});
+const fresh = await handlers.agent_before_settle(
+  { outcome: "completed", context: { canContinue: true }, entries: [] },
+  {},
+);
 check("上一轮写的源码不算到新一轮", fresh === undefined);
 
 // 换步（updatedAt 变）后可以再提醒

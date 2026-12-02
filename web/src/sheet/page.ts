@@ -46,10 +46,7 @@ export class SheetPage {
     this.state = "idle";
     const box = document.createElement("div");
     box.className = "sd-pg-idle";
-    box.append(
-      dim(tr("这个文件没有图表")),
-      dim(tr("页面视图是 LibreOffice 排出来的打印版式，表格、图表都在纸上。")),
-    );
+    box.append(dim(tr("这个文件没有图表")), dim(tr("页面视图是 LibreOffice 排出来的打印版式，表格、图表都在纸上。")));
     const go = document.createElement("button");
     go.type = "button";
     go.className = "sd-act";

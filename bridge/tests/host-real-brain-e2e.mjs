@@ -208,10 +208,7 @@ try {
 
   // 2b. 启动时就要把模型名 / 档位从 pi 的 get_state 带回来 —— 输入框下的模型 chip 读的就是它们。
   const booted = await page.waitFor(
-    (m) =>
-      m.type === "session.state" &&
-      m.session?.id === sessionId &&
-      m.session?.modelName === "Fake Model · x1 · 1M",
+    (m) => m.type === "session.state" && m.session?.id === sessionId && m.session?.modelName === "Fake Model · x1 · 1M",
     "启动时把模型名带回来",
   );
   assert.equal(booted.session.model, "fake-model", "model id 也要带回来");
@@ -227,10 +224,7 @@ try {
   assert.ok(piPid > 0, "shell 应该拿着 pi 的 pid");
 
   // 3. 换脑之前答掉那条审批，换脑之后它不能再问一遍
-  const approval = await page.waitFor(
-    (m) => m.type === "approval.add" && m.approval?.id === "u-confirm",
-    "审批到页面",
-  );
+  const approval = await page.waitFor((m) => m.type === "approval.add" && m.approval?.id === "u-confirm", "审批到页面");
   page.ws.send(JSON.stringify({ type: "approve", sessionId, approvalId: approval.approval.id, decision: "approve" }));
   await until(() => answersSoFar().length === 1, "pi 收到一次回答");
   assert.deepEqual(answersSoFar(), ["u-confirm"], "回答应该原样带着 id 回到 pi");
@@ -295,10 +289,7 @@ try {
   const page3 = await connectWs(cookie);
   await page3.waitFor((m) => m.type === "hello", "换壳后重连的 hello");
   page3.ws.send(JSON.stringify({ type: "subscribe", sessionId }));
-  const reAdopted = await until(
-    () => snapshotWithModel(page3, sessionId),
-    "重拉的脑 adopt 之后模型名回填",
-  );
+  const reAdopted = await until(() => snapshotWithModel(page3, sessionId), "重拉的脑 adopt 之后模型名回填");
   assert.equal(reAdopted.thinkingLevel, "low", "重拉的脑 adopt 后思考档位也要回来");
   try {
     page3.ws.close();

@@ -48,7 +48,9 @@ await page.evaluate(async () => {
     const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
     dt.items.add(new File([blob], `${color}.png`, { type: "image/png" }));
   }
-  document.querySelector("textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  document
+    .querySelector("textarea")
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 });
 await page.waitForTimeout(700);
 await page.screenshot({ path: `${OUT}/image-sheet-composer-1280.png` });

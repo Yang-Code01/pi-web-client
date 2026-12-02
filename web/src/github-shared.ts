@@ -359,7 +359,10 @@ export function issueMetaLine(it: Pick<IssueRow, "author" | "comments" | "update
     .join(" · ");
 }
 
-/** `+128 −42`；两个都是 0 时给空串（草稿 PR 常常还没有差异）。 */export function ghChurn(additions: number, deletions: number): string {
+/** `+128 −42`；两个都是 0 时给空串（草稿 PR 常常还没有差异）。 */ export function ghChurn(
+  additions: number,
+  deletions: number,
+): string {
   if (!additions && !deletions) return "";
   return `+${additions} −${deletions}`;
 }

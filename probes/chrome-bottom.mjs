@@ -41,12 +41,50 @@ const until = async (fn, ms, what) => {
   throw new Error(`timeout waiting for ${what}`);
 };
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "1.4.0", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
-const SES = { id: "probe-290", name: "下沿五颗", cwd: REPO, file: null, owned: true, origin: "disk", running: false, done: false, updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "chrome" };
+const ME = {
+  version: "probe",
+  pi: "1.4.0",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
+const SES = {
+  id: "probe-290",
+  name: "下沿五颗",
+  cwd: REPO,
+  file: null,
+  owned: true,
+  origin: "disk",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "chrome",
+};
 // 只读会话：owned:false 时 composer 里没有 `release-btn`，五颗全关后 `.hint-tools` 应该真是空的。
-const SES_RO = { ...SES, id: "probe-290-ro", name: "下沿五颗（只读）", owned: false, origin: "disk", preview: "chrome" };
+const SES_RO = {
+  ...SES,
+  id: "probe-290-ro",
+  name: "下沿五颗（只读）",
+  owned: false,
+  origin: "disk",
+  preview: "chrome",
+};
 const ITEMS = [{ kind: "user", id: "u1", ts: Date.now() - 60_000, text: "下沿" }];
 const MANAGE = { pin: [], order: [SES.id, SES_RO.id], archived: [] };
 
@@ -107,7 +145,15 @@ server.on("upgrade", (req, socket, head) => {
       if (msg.type === "subscribe") {
         const one = msg.sessionId === SES_RO.id ? SES_RO : SES;
         const { ws: _ws, ...plain } = one;
-        send({ type: "session", sessionId: one.id, state: plain, items: one === SES ? ITEMS : [], approvals: [], asks: [], budget: null });
+        send({
+          type: "session",
+          sessionId: one.id,
+          state: plain,
+          items: one === SES ? ITEMS : [],
+          approvals: [],
+          asks: [],
+          budget: null,
+        });
         return;
       }
       if (msg.type === "ui.set") {
@@ -116,7 +162,15 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "settings.get") {
-        send({ type: "settings", scope: msg.scope ?? "global", cwd: msg.cwd, path: "probe", exists: false, values: {}, raw: "{}" });
+        send({
+          type: "settings",
+          scope: msg.scope ?? "global",
+          cwd: msg.cwd,
+          path: "probe",
+          exists: false,
+          values: {},
+          raw: "{}",
+        });
         return;
       }
       if (msg.type === "lockext.get") {
@@ -124,7 +178,18 @@ server.on("upgrade", (req, socket, head) => {
         return;
       }
       if (msg.type === "ext.inventory") {
-        send({ type: "ext.inventory", cwd: msg.cwd ?? REPO, packages: [], extensions: [], mcp: [], mcpError: null, updates: 0, checkedAt: Date.now(), mcpReady: true, versionsChecked: true });
+        send({
+          type: "ext.inventory",
+          cwd: msg.cwd ?? REPO,
+          packages: [],
+          extensions: [],
+          mcp: [],
+          mcpError: null,
+          updates: 0,
+          checkedAt: Date.now(),
+          mcpReady: true,
+          versionsChecked: true,
+        });
         return;
       }
     });
@@ -136,7 +201,9 @@ server.on("upgrade", (req, socket, head) => {
       trash: [],
       tunnel: TUNNEL,
       // 刻意只带 chrome；`helloLegacy` 那一轮再单独塞旧布尔，验证页面不拿它当第二真源。
-      ui: world.helloLegacy ? { showExtButton: false, chrome: {} } : { chrome: { ...world.chrome }, labels: world.labels },
+      ui: world.helloLegacy
+        ? { showExtButton: false, chrome: {} }
+        : { chrome: { ...world.chrome }, labels: world.labels },
     });
   });
 });
@@ -173,17 +240,41 @@ const bottomRow = async (page) => ({
 });
 const openSession = async (page, id = SES.id) => {
   await page.locator(`.session-card[data-id="${id}"]`).click();
-  await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 8000, "composer");
+  await until(
+    () =>
+      page
+        .locator(".hint-tools")
+        .count()
+        .then((n) => n === 1),
+    8000,
+    "composer",
+  );
 };
 const openExtSettings = async (page) => {
   // `/settings` 是内置命令：走输入框，和用户路径一致（顶栏没有常驻的设置入口）。
   const input = page.locator(".composer textarea");
   await input.fill("/settings");
   await input.press("Enter");
-  await until(() => page.locator(".settings-sheet").count().then((n) => n === 1), 5000, "settings sheet");
+  await until(
+    () =>
+      page
+        .locator(".settings-sheet")
+        .count()
+        .then((n) => n === 1),
+    5000,
+    "settings sheet",
+  );
   // 页签早就改名成「插件与 MCP」了（按钮也叫插件），这里跟着改：这条断言跟 D469 无关，只是老选择器已经点不到。
   await page.getByRole("button", { name: "插件与 MCP", exact: true }).click();
-  await until(() => page.locator(".ext-switch input").count().then((n) => n === 1), 5000, "ext switch");
+  await until(
+    () =>
+      page
+        .locator(".ext-switch input")
+        .count()
+        .then((n) => n === 1),
+    5000,
+    "ext switch",
+  );
 };
 const extChecked = (page) => page.locator(".ext-switch input").isChecked();
 
@@ -193,12 +284,24 @@ try {
   page = await context.newPage();
   page.on("pageerror", (e) => console.log("pageerror:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card");
+  await until(
+    () =>
+      page
+        .locator(".session-card")
+        .count()
+        .then((n) => n > 0),
+    8000,
+    "session card",
+  );
   await openSession(page);
   await until(() => toolsShown(page), 5000, "hint tools");
 
   // 1) 默认：五颗都在，整行也在
-  ok(JSON.stringify(await bottomRow(page)) === JSON.stringify({ skills: true, context: true, ext: true, attach: true, model: true }), `默认五颗全画（${JSON.stringify(await bottomRow(page))}）`);
+  ok(
+    JSON.stringify(await bottomRow(page)) ===
+      JSON.stringify({ skills: true, context: true, ext: true, attach: true, model: true }),
+    `默认五颗全画（${JSON.stringify(await bottomRow(page))}）`,
+  );
 
   // 2) 设置面板往返：勾 → 取消勾 → 下沿消失 → 勾回来
   await openExtSettings(page);
@@ -206,10 +309,19 @@ try {
   await page.locator(".ext-switch input").uncheck();
   await until(async () => !(await shown(page, SEL.ext)), 5000, "ext button hidden after uncheck");
   ok(!(await shown(page, SEL.ext)), "面板里关掉 → 下沿那颗扩展消失");
-  ok((await bottomRow(page)).skills && (await bottomRow(page)).context && (await bottomRow(page)).attach && (await bottomRow(page)).model, "只少扩展，另外四颗不动");
+  ok(
+    (await bottomRow(page)).skills &&
+      (await bottomRow(page)).context &&
+      (await bottomRow(page)).attach &&
+      (await bottomRow(page)).model,
+    "只少扩展，另外四颗不动",
+  );
   await until(async () => (await extChecked(page)) === false, 5000, "switch stays off after repaint");
   const first = world.sets.at(-1);
-  ok(first?.chrome?.ext === false && !("showExtButton" in first), `页面发的是 chrome.ext=false，不带旧字段（${JSON.stringify(first)}）`);
+  ok(
+    first?.chrome?.ext === false && !("showExtButton" in first),
+    `页面发的是 chrome.ext=false，不带旧字段（${JSON.stringify(first)}）`,
+  );
 
   // 另一个客户端 / 同一份偏好被 ui.set 改回 true：面板里的勾跟着变，下沿那颗回来
   world.chrome.ext = true;
@@ -219,7 +331,15 @@ try {
   ok((await extChecked(page)) && (await shown(page, SEL.ext)), "ui.set 改回 → 面板勾选与下沿那颗一起回来");
 
   await page.getByRole("button", { name: "关闭", exact: true }).click();
-  await until(() => page.locator(".settings-sheet").count().then((n) => n === 0), 5000, "settings closed");
+  await until(
+    () =>
+      page
+        .locator(".settings-sheet")
+        .count()
+        .then((n) => n === 0),
+    5000,
+    "settings closed",
+  );
 
   // 3) 逐颗关：每关一颗只少那一颗
   const off = new Set();
@@ -229,7 +349,10 @@ try {
     pushUi();
     await until(async () => !(await shown(page, SEL[id])), 5000, `${id} hidden`);
     const q = await bottomRow(page);
-    ok(q[id] === false && Object.entries(q).every(([k, v]) => v === !off.has(k)), `关掉 ${id} 只少这一颗（${JSON.stringify(q)}）`);
+    ok(
+      q[id] === false && Object.entries(q).every(([k, v]) => v === !off.has(k)),
+      `关掉 ${id} 只少这一颗（${JSON.stringify(q)}）`,
+    );
   }
 
   // 4) 下沿五颗全关（#384 之后多了「上下文」一颗，老探针只关了四颗，这条早就是假红）：整行不占位
@@ -244,30 +367,71 @@ try {
     const status = document.querySelector(".composer .hint-status");
     return { hint: hint?.getBoundingClientRect().height ?? 0, status: status?.getBoundingClientRect().height ?? 0 };
   });
-  ok(gap.hint > 0 && Math.abs(gap.hint - gap.status) < 2, `整行高度回到只剩状态行（hint ${gap.hint} / status ${gap.status}）`);
+  ok(
+    gap.hint > 0 && Math.abs(gap.hint - gap.status) < 2,
+    `整行高度回到只剩状态行（hint ${gap.hint} / status ${gap.status}）`,
+  );
 
   // 开回一颗：整行跟着回来
   world.chrome.model = true;
   pushUi();
   await until(() => toolsShown(page), 5000, "hint tools back");
-  ok((await toolsShown(page)) && (await shown(page, SEL.model)) && !(await shown(page, SEL.skills)), "开回模型 → 整行回来，其余仍是关的");
+  ok(
+    (await toolsShown(page)) && (await shown(page, SEL.model)) && !(await shown(page, SEL.skills)),
+    "开回模型 → 整行回来，其余仍是关的",
+  );
 
   // 5) 刷新：hello 带回同一份 chrome，五颗照旧
   world.chrome = { skills: false, context: false, ext: false, attach: false, model: false };
   await page.reload({ waitUntil: "networkidle" });
-  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card after reload");
+  await until(
+    () =>
+      page
+        .locator(".session-card")
+        .count()
+        .then((n) => n > 0),
+    8000,
+    "session card after reload",
+  );
   await openSession(page, SES_RO.id);
-  await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer after reload");
+  await until(
+    () =>
+      page
+        .locator(".hint-tools")
+        .count()
+        .then((n) => n === 1),
+    5000,
+    "composer after reload",
+  );
   await until(async () => !(await toolsShown(page)), 5000, "collapsed after reload");
-  ok(!(await toolsShown(page)) && Object.values(await bottomRow(page)).every((v) => !v), "刷新后 hello 的 chrome 生效，五颗仍然全关（含「上下文」）");
+  ok(
+    !(await toolsShown(page)) && Object.values(await bottomRow(page)).every((v) => !v),
+    "刷新后 hello 的 chrome 生效，五颗仍然全关（含「上下文」）",
+  );
 
   // 6) 老客户端只发 showExtButton、chrome 里没有 ext：页面不拿它当第二真源
   world.chrome = {};
   world.helloLegacy = true;
   await page.reload({ waitUntil: "networkidle" });
-  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card legacy");
+  await until(
+    () =>
+      page
+        .locator(".session-card")
+        .count()
+        .then((n) => n > 0),
+    8000,
+    "session card legacy",
+  );
   await openSession(page, SES_RO.id);
-  await until(() => page.locator(".hint-tools").count().then((n) => n === 1), 5000, "composer legacy");
+  await until(
+    () =>
+      page
+        .locator(".hint-tools")
+        .count()
+        .then((n) => n === 1),
+    5000,
+    "composer legacy",
+  );
   await until(() => toolsShown(page), 5000, "hint tools legacy");
   ok(await shown(page, SEL.ext), "hello 只有旧 showExtButton:false、chrome 为空 → 扩展仍按默认画（旧字段不是数据源）");
   // 7) D469「显示名称」：关掉后下沿四颗收成 28×28、模型 chip 与角标原样不动（角标不是名称）
@@ -276,7 +440,15 @@ try {
   world.helloLegacy = false;
   // 不用 pushUi()：这条广播发给的是马上要被 reload 销毁的旧页面，新页面拿的是 hello 里那份。
   await page.reload({ waitUntil: "networkidle" });
-  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card for labels");
+  await until(
+    () =>
+      page
+        .locator(".session-card")
+        .count()
+        .then((n) => n > 0),
+    8000,
+    "session card for labels",
+  );
   await openSession(page, SES.id);
   await until(() => toolsShown(page), 5000, "hint tools for labels");
 
@@ -316,16 +488,28 @@ try {
     }, SEL);
 
   let s = await shape();
-  ok(s.attr === "" && s.skills.lb !== "none" && s.skills.icon, `名称开着：下沿是「图标 + 文字」（${s.skills.w}px，lb ${s.skills.lb}）`);
-  ok([s.skills, s.context, s.attach, s.ext].every((x) => x.w > 40 && x.lb !== "none" && x.icon), `名称开着：四颗都是「图标 + 文字」的宽按钮（${[s.skills.w, s.context.w, s.attach.w, s.ext.w].join("/")}）`);
+  ok(
+    s.attr === "" && s.skills.lb !== "none" && s.skills.icon,
+    `名称开着：下沿是「图标 + 文字」（${s.skills.w}px，lb ${s.skills.lb}）`,
+  );
+  ok(
+    [s.skills, s.context, s.attach, s.ext].every((x) => x.w > 40 && x.lb !== "none" && x.icon),
+    `名称开着：四颗都是「图标 + 文字」的宽按钮（${[s.skills.w, s.context.w, s.attach.w, s.ext.w].join("/")}）`,
+  );
 
   world.labels = false;
   pushUi();
   await sleep(250);
   s = await shape();
   ok(s.attr === "off", '关掉后根元素带 data-chrome-labels="off"');
-  ok([s.skills, s.context, s.attach, s.ext].every((x) => x.w === 28 && x.h === 28), `四颗都是 28×28（${[s.skills.w, s.context.w, s.attach.w, s.ext.w].join("/")}）`);
-  ok([s.skills, s.context, s.attach, s.ext].every((x) => x.lb === "none" && x.icon), "文字全收掉、图标都还在（title / aria-label 照旧）");
+  ok(
+    [s.skills, s.context, s.attach, s.ext].every((x) => x.w === 28 && x.h === 28),
+    `四颗都是 28×28（${[s.skills.w, s.context.w, s.attach.w, s.ext.w].join("/")}）`,
+  );
+  ok(
+    [s.skills, s.context, s.attach, s.ext].every((x) => x.lb === "none" && x.icon),
+    "文字全收掉、图标都还在（title / aria-label 照旧）",
+  );
   ok(s.chip.parts >= 6 && s.chip.w !== 28, `模型 chip 没被收成方块（${s.chip.w}px、${s.chip.parts} 段信息）`);
 
   // 角标不跟名称一起收：插件可更新数照旧贴在图标角上。
@@ -333,12 +517,23 @@ try {
   await sleep(250);
   s = await shape();
   ok(s.badge, "关掉名称后插件可更新角标照旧画着（角标不是名称）");
-  ok(s.badgePos && Math.abs(s.badgePos.dx) <= 6 && Math.abs(s.badgePos.dy) <= 6, `角标贴在按钮自己的右上角（dx ${s.badgePos?.dx} / dy ${s.badgePos?.dy}）—— 按钮上是 .icon-btn.wide 的 position:relative`);
+  ok(
+    s.badgePos && Math.abs(s.badgePos.dx) <= 6 && Math.abs(s.badgePos.dy) <= 6,
+    `角标贴在按钮自己的右上角（dx ${s.badgePos?.dx} / dy ${s.badgePos?.dy}）—— 按钮上是 .icon-btn.wide 的 position:relative`,
+  );
   ok(await shown(page, SEL.model), "模型 chip 仍然占着位置（没被隐藏）");
 
   // 刷新：hello 带回 labels:false，仍是纯图标。
   await page.reload({ waitUntil: "networkidle" });
-  await until(() => page.locator(".session-card").count().then((n) => n > 0), 8000, "session card after labels reload");
+  await until(
+    () =>
+      page
+        .locator(".session-card")
+        .count()
+        .then((n) => n > 0),
+    8000,
+    "session card after labels reload",
+  );
   await openSession(page, SES.id);
   await until(() => toolsShown(page), 5000, "hint tools after labels reload");
   s = await shape();
@@ -350,13 +545,19 @@ try {
   await page.setViewportSize({ width: 390, height: 900 });
   await sleep(300);
   s = await shape();
-  ok(s.attr === "" && s.skills.w === 28 && s.skills.lb === "none", `390px、名称开着：下沿也是 28px 纯图标（${s.skills.w}px）`);
+  ok(
+    s.attr === "" && s.skills.w === 28 && s.skills.lb === "none",
+    `390px、名称开着：下沿也是 28px 纯图标（${s.skills.w}px）`,
+  );
   // 窄屏这一档与 `html[data-chrome-labels="off"]` 是逐字重复的两组声明：内距与缝也得是同一套（0）。
   const narrowStyle = await page.evaluate(() => {
     const cs = getComputedStyle(document.querySelector('.hint-tools [data-act="skills"]'));
     return { pad: cs.paddingLeft, gap: cs.columnGap };
   });
-  ok(narrowStyle.pad === "0px" && narrowStyle.gap === "0px", `390px：与关掉名称那一档同一套尺寸（padding ${narrowStyle.pad} / gap ${narrowStyle.gap}）`);
+  ok(
+    narrowStyle.pad === "0px" && narrowStyle.gap === "0px",
+    `390px：与关掉名称那一档同一套尺寸（padding ${narrowStyle.pad} / gap ${narrowStyle.gap}）`,
+  );
   ok(s.docScroll <= s.viewport, `390px：不横向溢出（${s.docScroll} <= ${s.viewport}）`);
 } catch (e) {
   bad += 1;

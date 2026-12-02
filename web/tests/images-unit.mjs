@@ -22,22 +22,37 @@ const transfer = (items, files = []) => ({
 test("splitImages：图片按原顺序归 images，其余归 others", () => {
   const files = [file("a.png", "image/png"), file("b.pdf", "application/pdf"), file("c.jpg", "image/jpeg")];
   const { images, others } = splitImages(files);
-  assert.deepEqual(images.map((f) => f.name), ["a.png", "c.jpg"]);
-  assert.deepEqual(others.map((f) => f.name), ["b.pdf"]);
+  assert.deepEqual(
+    images.map((f) => f.name),
+    ["a.png", "c.jpg"],
+  );
+  assert.deepEqual(
+    others.map((f) => f.name),
+    ["b.pdf"],
+  );
 });
 
 test("splitImages：type 为空（有些拖拽来源不给）算其它", () => {
-  assert.deepEqual(splitImages([file("x", "")]).others.map((f) => f.name), ["x"]);
+  assert.deepEqual(
+    splitImages([file("x", "")]).others.map((f) => f.name),
+    ["x"],
+  );
 });
 
 test("pastedFilesFrom：items 里的非 file 项（纯文字）被跳过", () => {
   const dt = transfer([{ kind: "string" }, { kind: "file", file: file("shot.png", "image/png") }]);
-  assert.deepEqual(pastedFilesFrom(dt).map((f) => f.name), ["shot.png"]);
+  assert.deepEqual(
+    pastedFilesFrom(dt).map((f) => f.name),
+    ["shot.png"],
+  );
 });
 
 test("pastedFilesFrom：items 拿不到文件时退回 files（Safari 只给一边）", () => {
   const dt = transfer([], [file("fallback.png", "image/png")]);
-  assert.deepEqual(pastedFilesFrom(dt).map((f) => f.name), ["fallback.png"]);
+  assert.deepEqual(
+    pastedFilesFrom(dt).map((f) => f.name),
+    ["fallback.png"],
+  );
 });
 
 test("pastedFilesFrom：没有剪贴板数据就是空数组，不抛", () => {

@@ -60,7 +60,10 @@ check("环境变量优先：文件 true、env 0 时以 env 为准（测试接缝
 
 check("阈值对象带着这个开关，页面能读到", () => {
   const out = lifecycle();
-  assert.deepEqual(Object.keys(out).sort(), ["abortGraceMs", "archiveIdleMs", "autoReviewExempt", "idleMs", "scratchIdleMs", "watermarkBytes"].sort());
+  assert.deepEqual(
+    Object.keys(out).sort(),
+    ["abortGraceMs", "archiveIdleMs", "autoReviewExempt", "idleMs", "scratchIdleMs", "watermarkBytes"].sort(),
+  );
 });
 
 if (failures) {

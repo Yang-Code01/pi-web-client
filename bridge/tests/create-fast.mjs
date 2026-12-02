@@ -130,11 +130,18 @@ try {
   log(`  应答用了 ${took} ms（预算 ${BUDGET_MS} ms），会话 ${sid}`);
 
   check(took < BUDGET_MS, `create 没有等 pi 启动（${took} ms < ${BUDGET_MS} ms；桩 pi 要 ${BOOT_MS} ms 才答话）`);
-  check(created.state?.starting === true, `刚创建时会话标着 starting（拿到 ${JSON.stringify(created.state?.starting)}）`);
+  check(
+    created.state?.starting === true,
+    `刚创建时会话标着 starting（拿到 ${JSON.stringify(created.state?.starting)}）`,
+  );
   check(!bridgeOut.join("").includes("get_state"), "创建路径没有阻塞等待 get_state（日志里没有它的超时痕迹）");
 
   log("等桩 pi 答完 get_state，starting 要自己翻下去");
-  const settled = await waitFor((m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false, 20000, "starting=false");
+  const settled = await waitFor(
+    (m) => m.type === "session.state" && m.session?.id === sid && m.session?.starting === false,
+    20000,
+    "starting=false",
+  );
   const flipAt = settled._at - t0;
   check(Boolean(settled), "starting 翻成 false 了（页面不会永远停在「启动中」）");
   check(flipAt >= BOOT_MS - 150, `翻转发生在 pi 真正就绪之后（${flipAt} ms ≥ ${BOOT_MS} ms）`);
@@ -145,14 +152,23 @@ try {
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l));
-  check(records.some((r) => r.t === "boot-slow"), "桩 pi 记录了这次「慢启动」");
-  check(records.some((r) => r.t === "argv"), "桩 pi 真的被拉起来了");
+  check(
+    records.some((r) => r.t === "boot-slow"),
+    "桩 pi 记录了这次「慢启动」",
+  );
+  check(
+    records.some((r) => r.t === "argv"),
+    "桩 pi 真的被拉起来了",
+  );
 
   // 桥日志里那行「启动完成 X ms」是这次新加的诊断出口。
   // stdout 的读取与 WS 消息是两条通道：桥写完这行日志可能比 session.state 晚到几十毫秒，等一会儿再判。
   let bootLine;
   for (let i = 0; i < 50 && !bootLine; i += 1) {
-    bootLine = bridgeOut.join("").split("\n").find((l) => l.includes("[boot]") && l.includes(sid));
+    bootLine = bridgeOut
+      .join("")
+      .split("\n")
+      .find((l) => l.includes("[boot]") && l.includes(sid));
     if (!bootLine) await sleep(100);
   }
   check(Boolean(bootLine), `桥日志里有启动耗时（${bootLine?.trim() ?? "没有找到"}）`);

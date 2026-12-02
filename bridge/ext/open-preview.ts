@@ -67,7 +67,10 @@ const openPreviewTool = {
   parameters: {
     type: "object",
     properties: {
-      path: { type: "string", description: "要打开的文件路径：相对路径按会话的工作目录解析。会话目录之外的绝对路径只有在会话里提到过才能打开" },
+      path: {
+        type: "string",
+        description: "要打开的文件路径：相对路径按会话的工作目录解析。会话目录之外的绝对路径只有在会话里提到过才能打开",
+      },
     },
     required: ["path"],
     additionalProperties: false,
@@ -85,7 +88,11 @@ const openPreviewTool = {
       return textResult(`没打开：${why}`, { ok: false, reason: "channel" });
     }
     if (reply.ok) {
-      return textResult(`已在网页里打开「${reply.name ?? target}」。`, { ok: true, path: reply.path, name: reply.name });
+      return textResult(`已在网页里打开「${reply.name ?? target}」。`, {
+        ok: true,
+        path: reply.path,
+        name: reply.name,
+      });
     }
     // 解释一律用桥回来的 `text`，这里只补一句「接下来做什么」（#224 复审：同一句话不能有三个作者）。
     const reason = String(reply.reason ?? "");

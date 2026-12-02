@@ -27,8 +27,31 @@ const KINDS: Kind[] = [
     label: "脚本",
     color: "#3178c6",
     exts: [
-      "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "sh", "bash", "zsh", "ps1", "go", "rs",
-      "java", "kt", "c", "h", "cc", "cpp", "hpp", "rb", "php", "swift", "lua", "sql",
+      "ts",
+      "tsx",
+      "js",
+      "jsx",
+      "mjs",
+      "cjs",
+      "py",
+      "sh",
+      "bash",
+      "zsh",
+      "ps1",
+      "go",
+      "rs",
+      "java",
+      "kt",
+      "c",
+      "h",
+      "cc",
+      "cpp",
+      "hpp",
+      "rb",
+      "php",
+      "swift",
+      "lua",
+      "sql",
     ],
   },
   { id: "page", label: "页面", color: "#ff9f0a", exts: ["html", "htm", "vue", "svelte", "astro"] },
@@ -130,7 +153,9 @@ function groupByKind(items: TurnArtifact[]): { kind: Kind; items: TurnArtifact[]
 /** 收起态左边那叠纸：每种类型一张，最多三张，颜色一眼看出「这轮动了什么」。 */
 function fan(items: TurnArtifact[]): HTMLElement {
   const wrap = el("span", "ac-fan");
-  const kinds = groupByKind(items).slice(0, 3).map((g) => g.kind);
+  const kinds = groupByKind(items)
+    .slice(0, 3)
+    .map((g) => g.kind);
   if (!kinds.length) kinds.push(OTHER);
   wrap.classList.toggle("is-stack", kinds.length > 1);
   for (const k of kinds) {
@@ -188,7 +213,9 @@ function focusedSlot(card: HTMLElement): { path: string; act: string } | "head" 
 
 function restoreFocus(card: HTMLElement, slot: { path: string; act: string }): void {
   const box = [...card.querySelectorAll<HTMLElement>(".ac-tile")].find((t) => t.dataset.path === slot.path);
-  const btn = box?.querySelector<HTMLButtonElement>(slot.act === "quote" ? ".ac-act.quote" : ".ac-acts .ac-act:not(.quote)");
+  const btn = box?.querySelector<HTMLButtonElement>(
+    slot.act === "quote" ? ".ac-act.quote" : ".ac-acts .ac-act:not(.quote)",
+  );
   btn?.focus({ preventScroll: true });
 }
 
@@ -216,12 +243,12 @@ function paint(card: HTMLElement): void {
   head.onclick = () => setOpen(!st.open);
 
   const main = el("span", "ac-main");
-  main.append(
-    el("b", "ac-title", tr("{p1} 个产物", { p1: String(total) })),
-    el("span", "ac-sub", summary(st.items)),
-  );
+  main.append(el("b", "ac-title", tr("{p1} 个产物", { p1: String(total) })), el("span", "ac-sub", summary(st.items)));
   const recent = el("span", "ac-recent");
-  const last = st.items.slice(Math.max(0, total - 2)).reverse().map((i) => baseName(i.path));
+  const last = st.items
+    .slice(Math.max(0, total - 2))
+    .reverse()
+    .map((i) => baseName(i.path));
   if (last.length) recent.textContent = tr("最近 {p1}", { p1: last.join(tr("、")) });
   head.append(fan(st.items), main, recent, el("span", "ac-chev"));
 

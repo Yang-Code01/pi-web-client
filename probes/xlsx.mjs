@@ -64,7 +64,12 @@ function findSoffice() {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return out.split(/\r?\n/).map((x) => x.trim()).find(Boolean) ?? null;
+    return (
+      out
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .find(Boolean) ?? null
+    );
   } catch {
     return null;
   }
@@ -80,12 +85,20 @@ fs.mkdirSync(dir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "xlsx 骨架验证" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "xlsx 骨架验证" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "xlsx 骨架" },
 ];
 fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
 
-const { makeFixtures, makeUnsupportedFixtures, buildXlsx, makeStressFixtures } = await import(modp(path.join(REPO, "bridge/tests/fixtures/make-xlsx.mjs")));
+const { makeFixtures, makeUnsupportedFixtures, buildXlsx, makeStressFixtures } = await import(
+  modp(path.join(REPO, "bridge/tests/fixtures/make-xlsx.mjs"))
+);
 const made = makeFixtures(WORK);
 const odd = makeUnsupportedFixtures(WORK);
 const stresses = await makeStressFixtures(WORK);
@@ -176,7 +189,9 @@ try {
     const headers = r.headers();
     let head = "";
     try {
-      head = Buffer.from(await r.body()).subarray(0, 5).toString("latin1");
+      head = Buffer.from(await r.body())
+        .subarray(0, 5)
+        .toString("latin1");
     } catch {
       /* fetch 预检把 body 取消了，字节走 iframe 那一趟 */
     }
@@ -207,7 +222,10 @@ try {
   };
 
   const openSheet = async (name = "plain.xlsx") => {
-    await page.locator(".topbar .icon-btn", { hasText: "文件管理器" }).first().evaluate((el) => el.click());
+    await page
+      .locator(".topbar .icon-btn", { hasText: "文件管理器" })
+      .first()
+      .evaluate((el) => el.click());
     const row = page.locator(".file-row", { hasText: name }).first();
     await row.waitFor({ timeout: 20000 });
     await row.evaluate((el) => el.click());
@@ -218,7 +236,10 @@ try {
 
   /** 从文件管理器点开一个文件，不管它落在哪条分支（浮窗 / 二进制面板）。 */
   const openFile = async (name) => {
-    await page.locator(".topbar .icon-btn", { hasText: "文件管理器" }).first().evaluate((el) => el.click());
+    await page
+      .locator(".topbar .icon-btn", { hasText: "文件管理器" })
+      .first()
+      .evaluate((el) => el.click());
     const row = page.locator(".file-row", { hasText: name }).first();
     await row.waitFor({ timeout: 20000 });
     await row.evaluate((el) => el.click());
@@ -246,7 +267,14 @@ try {
       const el = document.querySelector(".sd");
       if (!el) return null;
       const r = el.getBoundingClientRect();
-      return { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) };
+      return {
+        l: Math.round(r.left),
+        t: Math.round(r.top),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        r: Math.round(r.right),
+        b: Math.round(r.bottom),
+      };
     });
   // #755：表格浮窗的几何并进了 `pi.dialogGeom.sheet`（含位置）。
   const geom = () => page.evaluate(() => JSON.parse(localStorage.getItem("pi.dialogGeom") ?? "null")?.sheet ?? null);
@@ -272,7 +300,11 @@ try {
   const title = await page.locator(".sd-name").first().textContent();
   const subtitle = await page.locator(".sd-path").first().textContent();
   check("标题是文件名", title?.trim() === "plain.xlsx", String(title));
-  check("副标题是路径", (subtitle ?? "").includes(WORK.replace(/\//g, "\\")) || (subtitle ?? "").includes(WORK), String(subtitle));
+  check(
+    "副标题是路径",
+    (subtitle ?? "").includes(WORK.replace(/\//g, "\\")) || (subtitle ?? "").includes(WORK),
+    String(subtitle),
+  );
   check("没有遮罩", (await page.locator(".sd-back, .sheet-back").count()) === 0);
   check("不是 viewer 面板", (await page.locator(".viewer").count()) === 0);
   check("不抢焦点", await page.evaluate(() => !document.querySelector(".sd")?.contains(document.activeElement)));
@@ -284,7 +316,9 @@ try {
     const cs = getComputedStyle(cell);
     return {
       // #107：查找框在工具条上，网格本身（.sd-view）里仍然一个输入控件都没有。
-      fields: root.querySelectorAll(".sd-view input, .sd-view textarea, .sd-view select, .sd-view [contenteditable='true']").length,
+      fields: root.querySelectorAll(
+        ".sd-view input, .sd-view textarea, .sd-view select, .sd-view [contenteditable='true']",
+      ).length,
       cursor: cs.cursor,
       select: cs.userSelect,
       editable: cell.isContentEditable,
@@ -318,7 +352,7 @@ try {
   await page.evaluate(() => {
     const view = document.querySelector(".sd-view");
     if (view) {
-      const rh = document.querySelector(".sd-cell[data-r=\"0\"]")?.offsetHeight ?? 20;
+      const rh = document.querySelector('.sd-cell[data-r="0"]')?.offsetHeight ?? 20;
       view.scrollTop = 60 * rh;
       view.dispatchEvent(new Event("scroll"));
     }
@@ -328,11 +362,26 @@ try {
   check("滚动后显示别的行", later !== null && later !== "华东", String(later));
   await page.screenshot({ path: path.join(OUT, "02-scrolled.png") });
 
-  check("每次窗口请求都带行区间", windowRequests.length > 0 && windowRequests.every((b) => Number.isFinite(b.r0) && Number.isFinite(b.r1)), JSON.stringify(windowRequests.slice(-3)));
+  check(
+    "每次窗口请求都带行区间",
+    windowRequests.length > 0 && windowRequests.every((b) => Number.isFinite(b.r0) && Number.isFinite(b.r1)),
+    JSON.stringify(windowRequests.slice(-3)),
+  );
   // 小表（151 行）预取 3 屏时可能刚好覆盖全表，这不算错；只要求窗口有上限、字段形状对。
-  check("窗口请求不超过 400 行", windowRequests.every((b) => b.r1 - b.r0 + 1 <= 400), JSON.stringify(windowRequests.map((b) => [b.r0, b.r1])));
-  check("滚动后请求覆盖第 61 行", windowRequests.some((b) => b.r0 <= 60 && b.r1 >= 60), JSON.stringify(windowRequests.map((b) => [b.r0, b.r1])));
-  check("请求没有整表字段", windowRequests.every((b) => !("all" in b) && !("rows" in b)));
+  check(
+    "窗口请求不超过 400 行",
+    windowRequests.every((b) => b.r1 - b.r0 + 1 <= 400),
+    JSON.stringify(windowRequests.map((b) => [b.r0, b.r1])),
+  );
+  check(
+    "滚动后请求覆盖第 61 行",
+    windowRequests.some((b) => b.r0 <= 60 && b.r1 >= 60),
+    JSON.stringify(windowRequests.map((b) => [b.r0, b.r1])),
+  );
+  check(
+    "请求没有整表字段",
+    windowRequests.every((b) => !("all" in b) && !("rows" in b)),
+  );
 
   // 回到顶部，后面量几何。
   await page.evaluate(() => {
@@ -368,7 +417,11 @@ try {
   const b0 = await box();
   await drag(".sd-head", -120, 60);
   const b1 = await box();
-  check("拖标题栏移动", Math.abs(b1.l - (b0.l - 120)) <= 2 && Math.abs(b1.t - (b0.t + 60)) <= 2, `${JSON.stringify(b0)} → ${JSON.stringify(b1)}`);
+  check(
+    "拖标题栏移动",
+    Math.abs(b1.l - (b0.l - 120)) <= 2 && Math.abs(b1.t - (b0.t + 60)) <= 2,
+    `${JSON.stringify(b0)} → ${JSON.stringify(b1)}`,
+  );
   check("移动后尺寸不变", b1.w === b0.w && b1.h === b0.h);
   check("几何写进 localStorage", (await geom()) !== null, JSON.stringify(await geom()));
 
@@ -413,7 +466,11 @@ try {
 
   await openSheet();
   const b8 = await box();
-  check("重开后位置还在", Math.abs(b8.l - kept.l) <= 2 && Math.abs(b8.t - kept.t) <= 2, `${JSON.stringify(kept)} → ${JSON.stringify(b8)}`);
+  check(
+    "重开后位置还在",
+    Math.abs(b8.l - kept.l) <= 2 && Math.abs(b8.t - kept.t) <= 2,
+    `${JSON.stringify(kept)} → ${JSON.stringify(b8)}`,
+  );
   check("重开后大小还在", b8.w === kept.w && b8.h === kept.h, `${kept.w}x${kept.h} → ${b8.w}x${b8.h}`);
   await page.screenshot({ path: path.join(OUT, "04-reopened.png") });
 
@@ -423,7 +480,11 @@ try {
   await page.locator(".topbar .icon-btn", { hasText: "文件管理器" }).first().waitFor({ timeout: 15000 });
   await openSheet();
   const b9 = await box();
-  check("刷新后位置还在", Math.abs(b9.l - kept.l) <= 2 && Math.abs(b9.t - kept.t) <= 2, `${JSON.stringify(kept)} → ${JSON.stringify(b9)}`);
+  check(
+    "刷新后位置还在",
+    Math.abs(b9.l - kept.l) <= 2 && Math.abs(b9.t - kept.t) <= 2,
+    `${JSON.stringify(kept)} → ${JSON.stringify(b9)}`,
+  );
   check("刷新后大小还在", b9.w === kept.w && b9.h === kept.h, `${kept.w}x${kept.h} → ${b9.w}x${b9.h}`);
 
   // ---------------------------------------------------------------- 结构保真（#108）
@@ -450,7 +511,12 @@ try {
   const a1 = await cellBox(1, 0);
   check("合并区横跨多列", tb !== null && a1 !== null && tb.w > a1.w * 8, JSON.stringify({ merged: tb, oneCol: a1 }));
   check("合并区里没有空格子", (await page.locator('.sd-cell[data-r="0"][data-c="1"]').count()) === 0);
-  check("合并格标题居中", (await page.evaluate(() => getComputedStyle(document.querySelector('.sd-cell[data-r="0"][data-c="0"]')).justifyContent)) === "center");
+  check(
+    "合并格标题居中",
+    (await page.evaluate(
+      () => getComputedStyle(document.querySelector('.sd-cell[data-r="0"][data-c="0"]')).justifyContent,
+    )) === "center",
+  );
 
   // 列宽取文件值：A 列 width=18 → 131px，H 列 width=5 → 40px；窄列长文本被裁，不撑破布局。
   const wa = (await cellBox(1, 0))?.w ?? 0;
@@ -468,7 +534,11 @@ try {
       nowrap: getComputedStyle(el).whiteSpace,
     };
   });
-  check("窄列内容被裁不撑破", narrow?.clip === true && narrow?.ovf === false && narrow?.nowrap === "nowrap", JSON.stringify(narrow));
+  check(
+    "窄列内容被裁不撑破",
+    narrow?.clip === true && narrow?.ovf === false && narrow?.nowrap === "nowrap",
+    JSON.stringify(narrow),
+  );
 
   // 数字 / 货币 / 百分比 / 日期 / 时刻：格式取自文件，45678 必须是日期。
   check("货币格式", (await cellText(2, 2)) === "¥1,234.50", String(await cellText(2, 2)));
@@ -496,16 +566,27 @@ try {
   check("表比窗口宽，能横向滚动", scrolled > 100, String(scrolled));
   const frozenTitle = await cellBox(0, 0);
   const frozenCol = await cellBox(20, 0);
-  check("滚动后冻结行还贴在顶上", !!frozenTitle && Math.abs(frozenTitle.t - viewBox.t) <= 2, JSON.stringify({ frozenTitle, viewBox }));
-  check("滚动后冻结列还贴在左边", !!frozenCol && Math.abs(frozenCol.l - viewBox.l) <= 2, JSON.stringify({ frozenCol, viewBox }));
-  check("冻结分界线可见", await page.evaluate(() => {
-    const v = document.querySelector(".sd-frz-v");
-    const h = document.querySelector(".sd-frz-h");
-    const vb = (el) => (el ? el.getBoundingClientRect() : null);
-    const a = vb(v);
-    const b = vb(h);
-    return !!a && !!b && a.height > 100 && b.width > 100;
-  }));
+  check(
+    "滚动后冻结行还贴在顶上",
+    !!frozenTitle && Math.abs(frozenTitle.t - viewBox.t) <= 2,
+    JSON.stringify({ frozenTitle, viewBox }),
+  );
+  check(
+    "滚动后冻结列还贴在左边",
+    !!frozenCol && Math.abs(frozenCol.l - viewBox.l) <= 2,
+    JSON.stringify({ frozenCol, viewBox }),
+  );
+  check(
+    "冻结分界线可见",
+    await page.evaluate(() => {
+      const v = document.querySelector(".sd-frz-v");
+      const h = document.querySelector(".sd-frz-h");
+      const vb = (el) => (el ? el.getBoundingClientRect() : null);
+      const a = vb(v);
+      const b = vb(h);
+      return !!a && !!b && a.height > 100 && b.width > 100;
+    }),
+  );
   await page.screenshot({ path: path.join(OUT, "06-frozen.png") });
 
   // 底部工作表：只列可见的两张，切换后内容变、滚动位置归零，当前表有选中态。
@@ -517,10 +598,13 @@ try {
   await until(async () => (await cellText(0, 0)) === "明细表头", 5000, "sheet switched");
   check("切换后内容变了", (await cellText(0, 0)) === "明细表头", String(await cellText(0, 0)));
   check("切换后滚动位置归零", (await page.evaluate(() => document.querySelector(".sd-view").scrollTop)) === 0);
-  check("当前表有选中态", await page.evaluate(() => {
-    const on = [...document.querySelectorAll(".sd-wstab")].filter((b) => b.getAttribute("aria-selected") === "true");
-    return on.length === 1 && on[0].textContent?.trim() === "明细";
-  }));
+  check(
+    "当前表有选中态",
+    await page.evaluate(() => {
+      const on = [...document.querySelectorAll(".sd-wstab")].filter((b) => b.getAttribute("aria-selected") === "true");
+      return on.length === 1 && on[0].textContent?.trim() === "明细";
+    }),
+  );
   await page.screenshot({ path: path.join(OUT, "07-sheet-switch.png") });
   await page.locator(".sd-wstab", { hasText: "报表" }).first().click();
   await until(async () => (await cellText(0, 0)) === "2024 年度销售汇总", 5000, "sheet switched back");
@@ -577,7 +661,11 @@ try {
 
   // 字体：标题 18pt 粗体深蓝；表头白字；正文 11pt。
   const titleCss = await cellCss(0, 0);
-  check("标题字号取文件值", titleCss?.size === 24 && titleCss?.weight === 700, JSON.stringify({ size: titleCss?.size, weight: titleCss?.weight }));
+  check(
+    "标题字号取文件值",
+    titleCss?.size === 24 && titleCss?.weight === 700,
+    JSON.stringify({ size: titleCss?.size, weight: titleCss?.weight }),
+  );
   check("标题颜色取主题 rgb", !!titleCss && sameRgb(titleCss.color, [31, 56, 100]), JSON.stringify(titleCss?.color));
   const head = await cellCss(1, 0);
   check("表头深蓝填充", !!head && sameRgb(head.bg, [31, 78, 121]), JSON.stringify(head?.bg));
@@ -587,14 +675,27 @@ try {
 
   // 边框：细灰四边 → 相邻格共用一条 1px，不是叠成 2px。
   const bodied = await cellCss(2, 0);
-  check("细边框来自样式表", bodied?.bt === "solid" && bodied?.bl === "solid" && bodied?.bw === 1, JSON.stringify({ bt: bodied?.bt, bl: bodied?.bl, bw: bodied?.bw }));
+  check(
+    "细边框来自样式表",
+    bodied?.bt === "solid" && bodied?.bl === "solid" && bodied?.bw === 1,
+    JSON.stringify({ bt: bodied?.bt, bl: bodied?.bl, bw: bodied?.bw }),
+  );
   const headBottom = await page.evaluate(() => {
     const a = document.querySelector('.sd-cell[data-r="2"][data-c="0"]');
     const b = document.querySelector('.sd-cell[data-r="3"][data-c="0"]');
     if (!a || !b) return null;
-    return { a: getComputedStyle(a).borderBottomWidth, b: getComputedStyle(b).borderTopWidth, ab: a.getBoundingClientRect().bottom, bt: b.getBoundingClientRect().top };
+    return {
+      a: getComputedStyle(a).borderBottomWidth,
+      b: getComputedStyle(b).borderTopWidth,
+      ab: a.getBoundingClientRect().bottom,
+      bt: b.getBoundingClientRect().top,
+    };
   });
-  check("相邻格只画一条边框", headBottom?.a === "0px" && headBottom?.b !== "0px" && Math.abs(headBottom?.ab - headBottom?.bt) <= 1, JSON.stringify(headBottom));
+  check(
+    "相邻格只画一条边框",
+    headBottom?.a === "0px" && headBottom?.b !== "0px" && Math.abs(headBottom?.ab - headBottom?.bt) <= 1,
+    JSON.stringify(headBottom),
+  );
 
   // 数字格式 + 对齐：货币右对齐，负数按格式变成红括号，放不下就满格 #。
   const money = await cellCss(2, 2);
@@ -602,42 +703,76 @@ try {
   check("数字右对齐", /^(flex|flow)-end$/.test(money?.align ?? ""), JSON.stringify(money?.align));
   check("负数按格式显示括号", (await cellText(4, 9)) === "(400.00)", String(await cellText(4, 9)));
   const wide = await cellCss(2, 3);
-  check("数字放不下显示 ###", wide?.hash === true && /^#+$/.test(wide?.text ?? ""), JSON.stringify({ text: wide?.text, hash: wide?.hash }));
+  check(
+    "数字放不下显示 ###",
+    wide?.hash === true && /^#+$/.test(wide?.text ?? ""),
+    JSON.stringify({ text: wide?.text, hash: wide?.hash }),
+  );
 
   // 排版：换行、溢出到右边的空格、右缩进两格。
   check("wrapText 真是换行", (await cellCss(2, 6))?.wrap === "pre-wrap", JSON.stringify((await cellCss(2, 6))?.wrap));
   const spill = await cellCss(11, 1);
-  check("长文本溢出到右侧空格", spill?.ovf === true && spill?.overflowPx > 0, JSON.stringify({ ovf: spill?.ovf, over: spill?.overflowPx }));
+  check(
+    "长文本溢出到右侧空格",
+    spill?.ovf === true && spill?.overflowPx > 0,
+    JSON.stringify({ ovf: spill?.ovf, over: spill?.overflowPx }),
+  );
   const wrapFit = await page.evaluate(() =>
-    [...document.querySelectorAll(".sd-cell[data-wrap=\"1\"]")].map((el) => {
+    [...document.querySelectorAll('.sd-cell[data-wrap="1"]')].map((el) => {
       const span = el.querySelector(".sd-txt");
       const cb = el.getBoundingClientRect();
       const sb = span ? span.getBoundingClientRect() : null;
-      return { r: el.dataset.r, c: el.dataset.c, cellH: Math.round(cb.height), spanH: sb ? Math.round(sb.height) : 0, bottomGap: sb ? Math.round(cb.bottom - sb.bottom) : null };
+      return {
+        r: el.dataset.r,
+        c: el.dataset.c,
+        cellH: Math.round(cb.height),
+        spanH: sb ? Math.round(sb.height) : 0,
+        bottomGap: sb ? Math.round(cb.bottom - sb.bottom) : null,
+      };
     }),
   );
-  check("换行内容不被行高截断", wrapFit.length > 0 && wrapFit.every((w) => w.cellH >= w.spanH), JSON.stringify(wrapFit));
+  check(
+    "换行内容不被行高截断",
+    wrapFit.length > 0 && wrapFit.every((w) => w.cellH >= w.spanH),
+    JSON.stringify(wrapFit),
+  );
   const indented = await cellCss(11, 0);
   check("indent 变成左内边距", (indented?.pad ?? 0) >= 12, JSON.stringify(indented?.pad));
 
   // 合计行：黄底粗体；第二张表关掉网格线。
   const total = await cellCss(10, 0);
-  check("合计行黄底粗体", !!total && sameRgb(total.bg, [255, 242, 204]) && total.weight === 700, JSON.stringify({ bg: total?.bg, weight: total?.weight }));
+  check(
+    "合计行黄底粗体",
+    !!total && sameRgb(total.bg, [255, 242, 204]) && total.weight === 700,
+    JSON.stringify({ bg: total?.bg, weight: total?.weight }),
+  );
   await page.screenshot({ path: path.join(OUT, "08-styled.png") });
   await page.locator(".sd-wstab", { hasText: "说明" }).first().click();
   await until(async () => (await cellText(0, 0)) === "无网格线的说明页", 5000, "styled sheet 2");
   await page.waitForTimeout(150);
   const noGrid = await cellCss(1, 0);
-  check("showGridLines=0 时不画网格线", noGrid?.bt === "none" && noGrid?.bl === "none", JSON.stringify({ bt: noGrid?.bt, bl: noGrid?.bl }));
+  check(
+    "showGridLines=0 时不画网格线",
+    noGrid?.bt === "none" && noGrid?.bl === "none",
+    JSON.stringify({ bt: noGrid?.bt, bl: noGrid?.bl }),
+  );
   check("说明页文本左对齐", /^(flex|flow)-start$/.test(noGrid?.align ?? ""), JSON.stringify(noGrid?.align));
   const closeDbg = await page.evaluate(() => {
     const c = document.querySelector(".sd-close");
     const b = c?.getBoundingClientRect();
     const hit = b ? document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) : null;
-    return { has: !!c, box: b ? [b.left, b.top, b.width, b.height] : null, hit: hit ? `${hit.tagName}.${hit.className}` : null };
+    return {
+      has: !!c,
+      box: b ? [b.left, b.top, b.width, b.height] : null,
+      hit: hit ? `${hit.tagName}.${hit.className}` : null,
+    };
   });
   log(`关闭键 ${JSON.stringify(closeDbg)}`);
-  await page.locator(".sd-close").first().click({ timeout: 5000 }).catch((e) => log(`关闭键点不动 ${e.message.split("\n")[0]}`));
+  await page
+    .locator(".sd-close")
+    .first()
+    .click({ timeout: 5000 })
+    .catch((e) => log(`关闭键点不动 ${e.message.split("\n")[0]}`));
   if (await page.locator(".sd").count()) await page.evaluate(() => document.querySelector(".sd-close")?.click());
   await until(async () => (await page.locator(".sd").count()) === 0, 5000, "dialog closed");
 
@@ -655,7 +790,11 @@ try {
   await until(async () => (await imgs()).every((i) => i.done && i.nw > 0), 8000, "images decoded");
   const pic = await imgs();
   check("两张图都挂上了", pic.length === 2, JSON.stringify(pic));
-  check("图片字节真的取到了", pic.every((i) => i.nw > 0), JSON.stringify(pic));
+  check(
+    "图片字节真的取到了",
+    pic.every((i) => i.nw > 0),
+    JSON.stringify(pic),
+  );
   const positioned = await page.evaluate(() =>
     [...document.querySelectorAll(".sd-img")].every((n) => getComputedStyle(n).position === "absolute"),
   );
@@ -727,7 +866,11 @@ try {
   await page.keyboard.up("Shift");
   await page.keyboard.press("Delete");
   await page.waitForTimeout(150);
-  check("Delete 清掉选区", (await cellText(5, 1)) === "" && (await cellText(5, 2)) === "", `${await cellText(5, 1)}/${await cellText(5, 2)}`);
+  check(
+    "Delete 清掉选区",
+    (await cellText(5, 1)) === "" && (await cellText(5, 2)) === "",
+    `${await cellText(5, 1)}/${await cellText(5, 2)}`,
+  );
 
   await saveBtn.click();
   await until(async () => ((await saveBtn.textContent()) ?? "").includes("已保存"), 10000, "saved");
@@ -792,7 +935,6 @@ try {
   await page.locator(".sd-close").first().click();
   await until(async () => (await page.locator(".sd").count()) === 0, 5000, "dialog closed");
 
-
   // ---------------------------------------------------------------- 功能补齐（D266）
   // 数字格式菜单（含 WPS 的特殊格式）、色板、边框、清除、填充柄、Ctrl+方向键、选区统计、
   // 函数库——都是「点了就真生效」的，最后再存一次盘证明自定义格式写回了文件。
@@ -817,7 +959,9 @@ try {
   if (fillBox && rowBox) {
     await page.mouse.move(fillBox.x + fillBox.width / 2, fillBox.y + fillBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(fillBox.x + fillBox.width / 2, fillBox.y + fillBox.height / 2 + rowBox.height - 3, { steps: 4 });
+    await page.mouse.move(fillBox.x + fillBox.width / 2, fillBox.y + fillBox.height / 2 + rowBox.height - 3, {
+      steps: 4,
+    });
     await page.mouse.up();
     await page.waitForTimeout(200);
   }
@@ -827,7 +971,11 @@ try {
   await page.locator('.sd-cell[data-r="5"][data-c="7"]').click();
   await page.keyboard.press("Control+ArrowDown");
   await page.waitForTimeout(150);
-  check("Ctrl+↓ 跳到连续区末尾", (await page.locator(".sd-fx-ref").inputValue()) === "H8", await page.locator(".sd-fx-ref").inputValue());
+  check(
+    "Ctrl+↓ 跳到连续区末尾",
+    (await page.locator(".sd-fx-ref").inputValue()) === "H8",
+    await page.locator(".sd-fx-ref").inputValue(),
+  );
 
   // 选区统计（WPS 底栏那条）
   await page.locator('.sd-cell[data-r="5"][data-c="7"]').click();
@@ -840,14 +988,18 @@ try {
 
   // 清除菜单
   await page.locator('.sd-rb-dd:has(.sd-rb-b[title="清除内容 / 格式 / 条件格式"]) .sd-rb-caret-b').click();
-  await page.locator('.sd-rb-menu .sd-rb-mi', { hasText: "清除内容" }).first().click();
+  await page.locator(".sd-rb-menu .sd-rb-mi", { hasText: "清除内容" }).first().click();
   await page.waitForTimeout(200);
-  check("清除内容把三格都清空", (await cellText(6, 7)) === "" && (await cellText(7, 7)) === "", `${await cellText(6, 7)}/${await cellText(7, 7)}`);
+  check(
+    "清除内容把三格都清空",
+    (await cellText(6, 7)) === "" && (await cellText(7, 7)) === "",
+    `${await cellText(6, 7)}/${await cellText(7, 7)}`,
+  );
 
   // 边框菜单
   await page.locator('.sd-cell[data-r="6"][data-c="7"]').click();
   await page.locator('.sd-rb-dd:has(.sd-rb-b[title="给选区加细边框（四周 + 网格）"]) .sd-rb-caret-b').click();
-  await page.locator('.sd-rb-menu .sd-rb-mi', { hasText: "下边框" }).first().click();
+  await page.locator(".sd-rb-menu .sd-rb-mi", { hasText: "下边框" }).first().click();
   await page.waitForTimeout(200);
   const bdCss = await page.evaluate(() => {
     const self = getComputedStyle(document.querySelector('.sd-cell[data-r="6"][data-c="7"]'));
@@ -861,9 +1013,11 @@ try {
   await page.locator('.sd-rb-dd:has(.sd-rb-b[title="填充：黄 / 无 切换"]) .sd-rb-caret-b').click();
   const swatches = await page.locator(".sd-rb-menu .sd-rb-swatch").count();
   check("色板铺出了主题色 + 标准色", swatches >= 20, String(swatches));
-  await page.locator('.sd-rb-menu .sd-rb-mi', { hasText: "#C00000" }).first().click();
+  await page.locator(".sd-rb-menu .sd-rb-mi", { hasText: "#C00000" }).first().click();
   await page.waitForTimeout(200);
-  const bgPick = await page.evaluate(() => getComputedStyle(document.querySelector('.sd-cell[data-r="6"][data-c="7"]')).backgroundColor);
+  const bgPick = await page.evaluate(
+    () => getComputedStyle(document.querySelector('.sd-cell[data-r="6"][data-c="7"]')).backgroundColor,
+  );
   check("点色板立刻换底色", bgPick === "rgb(192, 0, 0)", bgPick);
 
   // 数字格式菜单：WPS 的特殊格式（中文大写数字）
@@ -872,14 +1026,18 @@ try {
   await page.keyboard.press("Enter");
   await page.locator('.sd-cell[data-r="6"][data-c="7"]').click();
   await page.locator('.sd-rb-dd:has(.sd-rb-b[title*="数字格式"]) .sd-rb-caret-b').click();
-  await page.locator('.sd-rb-menu .sd-rb-mi', { hasText: "中文大写数字" }).first().click();
+  await page.locator(".sd-rb-menu .sd-rb-mi", { hasText: "中文大写数字" }).first().click();
   await page.waitForTimeout(250);
-  check("数字格式菜单：中文大写数字（立刻改样子，不等存盘）", (await cellText(6, 7)) === "壹点伍", String(await cellText(6, 7)));
+  check(
+    "数字格式菜单：中文大写数字（立刻改样子，不等存盘）",
+    (await cellText(6, 7)) === "壹点伍",
+    String(await cellText(6, 7)),
+  );
 
   // 函数库：点 SUM 就把 =SUM( 放进公式栏
   await page.locator('.sd-rb-tab[data-pane="formula"]').click();
   await page.locator('.sd-rb-dd:has(.sd-rb-b[title="数学与三角函数"]) .sd-rb-caret-b').click();
-  await page.locator('.sd-rb-menu .sd-rb-mi', { hasText: /^SUM$/ }).first().click();
+  await page.locator(".sd-rb-menu .sd-rb-mi", { hasText: /^SUM$/ }).first().click();
   await page.waitForTimeout(200);
   const fxValue = await page.locator(".sd-fx-body").inputValue();
   check("函数库把 =SUM( 填进公式栏", fxValue === "=SUM(", fxValue);
@@ -925,7 +1083,7 @@ try {
   await page.keyboard.down("Shift");
   await page.locator('.sd-cell[data-r="2"][data-c="3"]').click();
   await page.keyboard.up("Shift");
-  await page.locator(".sd-rb-tab[data-pane=\"home\"]").click();
+  await page.locator('.sd-rb-tab[data-pane="home"]').click();
   await page.locator('.sd-rb-b[title="把选中区域合并成一格"]').click();
   await until(async () => (await page.locator('.sd-cell[data-r="2"][data-c="2"]').count()) === 0, 20000, "merged");
   const mergedW = await page.evaluate(() =>
@@ -947,10 +1105,18 @@ try {
     await openSheet("filter.xlsx");
     await page.locator(".sd-editbtn").first().click();
     await page.waitForTimeout(200);
-    check("有筛选区的列头有箭头", (await page.locator(".sd-fbtn").count()) === 2, String(await page.locator(".sd-fbtn").count()));
+    check(
+      "有筛选区的列头有箭头",
+      (await page.locator(".sd-fbtn").count()) === 2,
+      String(await page.locator(".sd-fbtn").count()),
+    );
     await page.locator('.sd-fbtn[data-c="0"]').click();
     await page.waitForTimeout(150);
-    check("候选值来自这一列", (await page.locator(".sd-list-i").count()) === 4, String(await page.locator(".sd-list-i").count()));
+    check(
+      "候选值来自这一列",
+      (await page.locator(".sd-list-i").count()) === 4,
+      String(await page.locator(".sd-list-i").count()),
+    );
     await page.locator(".sd-list-i", { hasText: "华东" }).first().click();
     await page.waitForTimeout(700);
     check("筛掉的行走掉了", (await page.locator('.sd-cell[data-r="2"][data-c="0"]').count()) === 0);
@@ -978,7 +1144,11 @@ try {
     check("选项来自文件里的列表", (await items.count()) === 3, String(await items.count()));
     await items.filter({ hasText: "待定" }).first().click();
     await page.waitForTimeout(200);
-    check("选中后写进格子", (await a2.locator(".sd-txt").innerText()).trim() === "待定", await a2.locator(".sd-txt").innerText());
+    check(
+      "选中后写进格子",
+      (await a2.locator(".sd-txt").innerText()).trim() === "待定",
+      await a2.locator(".sd-txt").innerText(),
+    );
     const b2 = page.locator('.sd-cell[data-r="1"][data-c="1"]');
     await b2.locator(".sd-dd").click();
     await page.waitForTimeout(120);
@@ -1040,9 +1210,17 @@ try {
     check("超链接是蓝色下划线", color === "rgb(11, 87, 208)", color);
     const note = page.locator('.sd-cell[data-r="2"][data-c="2"]');
     check("批注格子带 is-note", (await note.getAttribute("class"))?.includes("is-note") === true);
-    check("批注正文在 title 上", (await note.getAttribute("title")) === "第一段 第二段", await note.getAttribute("title"));
+    check(
+      "批注正文在 title 上",
+      (await note.getAttribute("title")) === "第一段 第二段",
+      await note.getAttribute("title"),
+    );
     const inner = page.locator('.sd-cell[data-r="1"][data-c="1"]');
-    check("页内跳转保留 # 前缀", (await inner.getAttribute("title")) === "#'链接'!A1:B2", await inner.getAttribute("title"));
+    check(
+      "页内跳转保留 # 前缀",
+      (await inner.getAttribute("title")) === "#'链接'!A1:B2",
+      await inner.getAttribute("title"),
+    );
     await page.screenshot({ path: path.join(OUT, "13-refs.png") });
     await page.locator(".sd-close").first().click();
     await page.waitForTimeout(200);
@@ -1131,7 +1309,12 @@ try {
               }
             : null,
           icon: icon
-            ? { level: icon.dataset.level, set: icon.dataset.set, glyph: icon.textContent ?? "", color: getComputedStyle(icon).color }
+            ? {
+                level: icon.dataset.level,
+                set: icon.dataset.set,
+                glyph: icon.textContent ?? "",
+                color: getComputedStyle(icon).color,
+              }
             : null,
         };
       },
@@ -1149,7 +1332,11 @@ try {
   const csMid = await fxOf(11, 1);
   const csMax = await fxOf(10, 1);
   check("色阶最小值偏红", rgb(csMin?.bg)[0] > rgb(csMin?.bg)[1] + 60, String(csMin?.bg));
-  check("色阶中点偏黄", rgb(csMid?.bg)[0] > 200 && rgb(csMid?.bg)[1] > 180 && rgb(csMid?.bg)[2] < 180, String(csMid?.bg));
+  check(
+    "色阶中点偏黄",
+    rgb(csMid?.bg)[0] > 200 && rgb(csMid?.bg)[1] > 180 && rgb(csMid?.bg)[2] < 180,
+    String(csMid?.bg),
+  );
   check("色阶最大值偏绿", rgb(csMax?.bg)[1] > rgb(csMax?.bg)[0] + 30, String(csMax?.bg));
   check("色阶三档颜色各不相同", new Set([csMin?.bg, csMid?.bg, csMax?.bg]).size === 3);
   await page.screenshot({ path: path.join(OUT, "09-cf.png") });
@@ -1159,12 +1346,24 @@ try {
   const barMid = await fxOf(5, 2);
   const barBig = await fxOf(10, 2);
   const frac = (x) => (x?.bar ? x.bar.w / x.bar.cw : NaN);
-  check("数据条存在", !!barSmall?.bar && !!barMid?.bar && !!barBig?.bar, JSON.stringify({ barSmall, barMid, barBig }).slice(0, 200));
+  check(
+    "数据条存在",
+    !!barSmall?.bar && !!barMid?.bar && !!barBig?.bar,
+    JSON.stringify({ barSmall, barMid, barBig }).slice(0, 200),
+  );
   check("数据条 100 → 10% 格宽", Math.abs(frac(barSmall) - 0.1) <= 0.02, String(frac(barSmall)));
   check("数据条 500 → 50% 格宽", Math.abs(frac(barMid) - 0.5) <= 0.03, String(frac(barMid)));
   check("数据条 1000 → 满格", frac(barBig) >= 0.94, String(frac(barBig)));
-  check("数据条长度随值成比例", frac(barBig) / frac(barSmall) > 8.5 && frac(barMid) / frac(barSmall) > 4.2, `${frac(barBig) / frac(barSmall)} / ${frac(barMid) / frac(barSmall)}`);
-  check("数据条边上文字仍可读", barMid?.text.includes("500") && rgb(barMid?.color).reduce((a, b) => a + b, 0) < 400, `${barMid?.text} / ${barMid?.color}`);
+  check(
+    "数据条长度随值成比例",
+    frac(barBig) / frac(barSmall) > 8.5 && frac(barMid) / frac(barSmall) > 4.2,
+    `${frac(barBig) / frac(barSmall)} / ${frac(barMid) / frac(barSmall)}`,
+  );
+  check(
+    "数据条边上文字仍可读",
+    barMid?.text.includes("500") && rgb(barMid?.color).reduce((a, b) => a + b, 0) < 400,
+    `${barMid?.text} / ${barMid?.color}`,
+  );
 
   // 图标集：1 / 4 / 8 落在三个等级，每个格子都有图标且不撑破列宽。
   const iconCount = await page.locator(".sd-cell .sd-icon").count();
@@ -1172,8 +1371,16 @@ try {
   const iconLow = await fxOf(1, 3);
   const iconMid = await fxOf(4, 3);
   const iconHigh = await fxOf(8, 3);
-  check("图标集有三个等级", new Set([iconLow?.icon?.level, iconMid?.icon?.level, iconHigh?.icon?.level]).size === 3, JSON.stringify([iconLow?.icon, iconMid?.icon, iconHigh?.icon]));
-  check("图标等级随值上升", Number(iconLow?.icon?.level) < Number(iconMid?.icon?.level) && Number(iconMid?.icon?.level) < Number(iconHigh?.icon?.level));
+  check(
+    "图标集有三个等级",
+    new Set([iconLow?.icon?.level, iconMid?.icon?.level, iconHigh?.icon?.level]).size === 3,
+    JSON.stringify([iconLow?.icon, iconMid?.icon, iconHigh?.icon]),
+  );
+  check(
+    "图标等级随值上升",
+    Number(iconLow?.icon?.level) < Number(iconMid?.icon?.level) &&
+      Number(iconMid?.icon?.level) < Number(iconHigh?.icon?.level),
+  );
   check("图标不撑破列宽", iconLow?.w === barSmall?.w, `${iconLow?.w} vs ${barSmall?.w}`);
 
   // 单元格值规则：小于 0 红字、大于 0 绿字加粗、等于 0 黄底、介于 10..20 浅绿底。
@@ -1205,13 +1412,19 @@ try {
   await page.keyboard.down("Shift");
   await page.locator('.sd-cell[data-r="10"][data-c="1"]').click();
   await page.keyboard.up("Shift");
-  await page.locator(".sd-rb-tab[data-pane=\"home\"]").click();
+  await page.locator('.sd-rb-tab[data-pane="home"]').click();
   await page.locator('.sd-rb-b[title="清除选中区域的条件格式"]').click();
-  await until(async () => {
-    const bg = await page.evaluate(() => getComputedStyle(document.querySelector('.sd-cell[data-r="1"][data-c="1"]')).backgroundColor);
-    return bg === "rgb(255, 255, 255)";
-  }, 20000, "cf cleared");
-  const cfBar = await page.evaluate(() => document.querySelectorAll('.sd-bar').length);
+  await until(
+    async () => {
+      const bg = await page.evaluate(
+        () => getComputedStyle(document.querySelector('.sd-cell[data-r="1"][data-c="1"]')).backgroundColor,
+      );
+      return bg === "rgb(255, 255, 255)";
+    },
+    20000,
+    "cf cleared",
+  );
+  const cfBar = await page.evaluate(() => document.querySelectorAll(".sd-bar").length);
   check("清条件格式只清了那一列，数据条还在", cfBar > 0, String(cfBar));
   // ---------------------------------------------------------------- 公式与缺缓存值（#111）
   // 公式只用文件里存的结果；没存结果的格子显空（不猜 0），公式原文留给公式栏 / 悬停 / 状态条。
@@ -1226,10 +1439,12 @@ try {
       const ref = document.querySelector(".sd-fx-ref");
       if (!bar || !body) return null;
       return {
-        text: (body instanceof HTMLInputElement ? body.value : body.textContent ?? "").trim(),
-        ref: (ref instanceof HTMLInputElement ? ref.value : ref?.textContent ?? "").trim(),
+        text: (body instanceof HTMLInputElement ? body.value : (body.textContent ?? "")).trim(),
+        ref: (ref instanceof HTMLInputElement ? ref.value : (ref?.textContent ?? "")).trim(),
         hidden: bar.hidden || getComputedStyle(bar).display === "none",
-        above: Math.round(bar.getBoundingClientRect().bottom) <= Math.round(document.querySelector(".sd-view").getBoundingClientRect().top) + 1,
+        above:
+          Math.round(bar.getBoundingClientRect().bottom) <=
+          Math.round(document.querySelector(".sd-view").getBoundingClientRect().top) + 1,
         h: Math.round(bar.getBoundingClientRect().height),
       };
     });
@@ -1296,7 +1511,11 @@ try {
   const nc = await ncInfo();
   // #435 起这些格子不再显空：文件没存结果就自己算（10 × 3.5 = 35）。
   check("缺缓存值的公式算出了 35", nc?.text === "35", JSON.stringify(nc?.text));
-  check("算出来的格子不再画红虚线", nc?.outline !== "dashed", JSON.stringify({ outline: nc?.outline, width: nc?.outlineWidth, color: nc?.outlineColor }));
+  check(
+    "算出来的格子不再画红虚线",
+    nc?.outline !== "dashed",
+    JSON.stringify({ outline: nc?.outline, width: nc?.outlineWidth, color: nc?.outlineColor }),
+  );
   check("悬停给公式本身", /B3\*C3/.test(nc?.title ?? ""), JSON.stringify({ title: nc?.title, text: nc?.text }));
 
   await clickCell(2, 3);
@@ -1308,7 +1527,11 @@ try {
     const cs = getComputedStyle(el);
     return { style: cs.boxShadow, width: cs.outlineWidth, color: cs.outlineColor };
   });
-  check("选中格边框画出来了", /inset/.test(selRing.style ?? "") && /15, 118, 110/.test(selRing.style ?? ""), JSON.stringify(selRing));
+  check(
+    "选中格边框画出来了",
+    /inset/.test(selRing.style ?? "") && /15, 118, 110/.test(selRing.style ?? ""),
+    JSON.stringify(selRing),
+  );
   check("选中之后值还在", (await cellText(2, 3)) === "35", String(await cellText(2, 3)));
 
   const st1 = await status();
@@ -1337,10 +1560,19 @@ try {
     if (!bar) return null;
     const buttons = [...bar.querySelectorAll("button")].map((b) => b.textContent.trim());
     const a = bar.querySelector("a.sd-dl");
-    return { buttons, href: a?.getAttribute("href") ?? null, text: a?.textContent.trim() ?? null, dl: a ? a.hasAttribute("download") : false };
+    return {
+      buttons,
+      href: a?.getAttribute("href") ?? null,
+      text: a?.textContent.trim() ?? null,
+      dl: a ? a.hasAttribute("download") : false,
+    };
   });
   check("底栏有「用默认程序打开」", foot?.buttons.includes("用默认程序打开") === true, JSON.stringify(foot?.buttons));
-  check("底栏有「在文件夹中显示」", foot?.buttons.some((b) => b.includes("在文件夹中显示")) === true, JSON.stringify(foot?.buttons));
+  check(
+    "底栏有「在文件夹中显示」",
+    foot?.buttons.some((b) => b.includes("在文件夹中显示")) === true,
+    JSON.stringify(foot?.buttons),
+  );
   check("下载仍是裸地址", /^\/raw\/[^/]+\/plain\.xlsx$/.test(String(foot?.href)), String(foot?.href));
   check("下载是 <a download>，不看桥的脸色", foot?.dl === true && foot?.text === "下载", JSON.stringify(foot));
   const token = String(foot?.href ?? "").split("/")[2] ?? "";
@@ -1348,7 +1580,11 @@ try {
   // 公网来客：桌面上的动作一律不开
   const pubOpen = await api("/api/open", { token }, AS_TUNNEL);
   check("公网点「用默认程序打开」被拒", pubOpen.status === 403, JSON.stringify(pubOpen));
-  check("公网拒绝说了原因", pubOpen.data?.code === "open_public" && /本机/.test(String(pubOpen.data?.error)), JSON.stringify(pubOpen.data));
+  check(
+    "公网拒绝说了原因",
+    pubOpen.data?.code === "open_public" && /本机/.test(String(pubOpen.data?.error)),
+    JSON.stringify(pubOpen.data),
+  );
   const pubReveal = await api("/api/reveal", { path: made.plain }, AS_TUNNEL);
   check("公网点「在文件夹中显示」仍被拒", pubReveal.status === 403, JSON.stringify(pubReveal));
 
@@ -1358,13 +1594,33 @@ try {
   const forged = await api("/api/open", { token: "forged-token-000", path: odd.legacy });
   check("伪造凭据不开文件", forged.status === 403 && forged.data?.code === "sheet_grant", JSON.stringify(forged));
   const forgedMeta = await api("/api/sheet/meta", { token: "forged-token-000", path: made.plain });
-  check("伪造凭据读不了表", forgedMeta.status === 403 && forgedMeta.data?.code === "sheet_grant", JSON.stringify(forgedMeta));
+  check(
+    "伪造凭据读不了表",
+    forgedMeta.status === 403 && forgedMeta.data?.code === "sheet_grant",
+    JSON.stringify(forgedMeta),
+  );
 
   // 表格端点只认发放时记下的那份文件：body 里再带一个 path 也不看
   const metaPath = await api("/api/sheet/meta", { token, path: odd.legacy });
-  check("表端点忽略请求里的 path", metaPath.status === 200 && metaPath.data?.sheets?.[0]?.name === "销量", JSON.stringify(metaPath.data).slice(0, 200));
-  const winPath = await api("/api/sheet/window", { token, path: odd.legacy, sheet: "销量", r0: 0, r1: 3, c0: 0, c1: 2 });
-  check("取数也忽略请求里的 path", winPath.status === 200 && winPath.data?.rows?.[1]?.cells?.[0]?.t === "华东", JSON.stringify(winPath.data).slice(0, 200));
+  check(
+    "表端点忽略请求里的 path",
+    metaPath.status === 200 && metaPath.data?.sheets?.[0]?.name === "销量",
+    JSON.stringify(metaPath.data).slice(0, 200),
+  );
+  const winPath = await api("/api/sheet/window", {
+    token,
+    path: odd.legacy,
+    sheet: "销量",
+    r0: 0,
+    r1: 3,
+    c0: 0,
+    c1: 2,
+  });
+  check(
+    "取数也忽略请求里的 path",
+    winPath.status === 200 && winPath.data?.rows?.[1]?.cells?.[0]?.t === "华东",
+    JSON.stringify(winPath.data).slice(0, 200),
+  );
 
   // ---------------------------------------------------------------- #106 文件被改
   await sleep(60);
@@ -1372,7 +1628,7 @@ try {
   await page.evaluate(() => {
     const view = document.querySelector(".sd-view");
     if (view) {
-      const rh = document.querySelector(".sd-cell[data-r=\"0\"]")?.offsetHeight ?? 20;
+      const rh = document.querySelector('.sd-cell[data-r="0"]')?.offsetHeight ?? 20;
       view.scrollTop = 60 * rh;
       view.dispatchEvent(new Event("scroll"));
     }
@@ -1384,7 +1640,11 @@ try {
   await page.screenshot({ path: path.join(OUT, "05-stale.png") });
 
   const staleOpen = await api("/api/open", { token });
-  check("过期凭据不开文件", staleOpen.status === 400 && staleOpen.data?.code === "sheet_stale", JSON.stringify(staleOpen));
+  check(
+    "过期凭据不开文件",
+    staleOpen.status === 400 && staleOpen.data?.code === "sheet_stale",
+    JSON.stringify(staleOpen),
+  );
 
   await page.locator(".sd-block button", { hasText: "重新打开" }).first().click();
   await until(async () => (await cellText(1, 0)) === "更换后", 10000, "重新打开后的新内容");
@@ -1397,7 +1657,11 @@ try {
   const legacyPrev = await api("/api/preview", { sessionId: SID, path: odd.legacy });
   check(".xls 归到二进制分支", legacyPrev.data?.kind === "binary", JSON.stringify(legacyPrev.data)?.slice(0, 160));
   const legacyMeta = await api("/api/sheet/meta", { token: legacyPrev.data?.token });
-  check(".xls 不给读表", legacyMeta.status === 400 && legacyMeta.data?.code === "sheet_unsupported", JSON.stringify(legacyMeta));
+  check(
+    ".xls 不给读表",
+    legacyMeta.status === 400 && legacyMeta.data?.code === "sheet_unsupported",
+    JSON.stringify(legacyMeta),
+  );
 
   for (const name of ["legacy.xls", "secret.xlsx", "table.ods"]) {
     await openFile(name);
@@ -1424,7 +1688,11 @@ try {
     const out = await api("/api/open", { token: prev.data?.token, path: "C:\\\\Windows\\\\win.ini" });
     check("本机开文件成功", out.status === 200 && out.data?.ok === true, JSON.stringify(out));
     const said = bridgeOut.join("").slice(before.length);
-    check("开的是发放过的那份，不是 body 里的 path", said.includes(path.basename(tmp)) && !said.includes("win.ini"), said.trim().slice(-200));
+    check(
+      "开的是发放过的那份，不是 body 里的 path",
+      said.includes(path.basename(tmp)) && !said.includes("win.ini"),
+      said.trim().slice(-200),
+    );
     await sleep(1500);
     try {
       fs.rmSync(tmp, { force: true });
@@ -1444,7 +1712,7 @@ try {
   /** #433：「网格 / 页面视图」两颗按钮按用户要求去掉了，纸面改从功能区「页面 → 纸张视图」切。 */
   const togglePaper = async () => {
     await page.locator('.sd-rb-tab[data-pane="page"]').click();
-    await page.locator('.sd-rb-b', { hasText: "纸张视图" }).click();
+    await page.locator(".sd-rb-b", { hasText: "纸张视图" }).click();
   };
 
   const closeSheet = async () => {
@@ -1456,7 +1724,10 @@ try {
 
   /** 点开一张表，量「点文件行 → 第一格出现」；none 档等的是 .sd-block。 */
   const openStress = async (name) => {
-    await page.locator(".topbar .icon-btn", { hasText: "文件管理器" }).first().evaluate((el) => el.click());
+    await page
+      .locator(".topbar .icon-btn", { hasText: "文件管理器" })
+      .first()
+      .evaluate((el) => el.click());
     const row = page.locator(".file-row", { hasText: name }).first();
     await row.waitFor({ timeout: 20000 });
     const t0 = performance.now();
@@ -1509,7 +1780,12 @@ try {
       ps.kill();
     } catch {}
     const vals = fs.existsSync(file)
-      ? fs.readFileSync(file, "utf8").trim().split(/\s+/).map(Number).filter((n) => n > 0)
+      ? fs
+          .readFileSync(file, "utf8")
+          .trim()
+          .split(/\s+/)
+          .map(Number)
+          .filter((n) => n > 0)
       : [];
     fs.rmSync(file, { force: true });
     fs.rmSync(stop, { force: true });
@@ -1525,9 +1801,27 @@ try {
   const sameToken = samePrev.data?.token;
   const sameMeta = await api("/api/sheet/meta", { token: sameToken });
   const sameSheet = sameMeta.data?.sheets?.[0]?.name;
-  const sameA = await api("/api/sheet/window", { token: sameToken, sheet: sameSheet, r0: 1200, r1: 1400, c0: 0, c1: 99 });
-  const sameB = await api("/api/sheet/window", { token: sameToken, sheet: sameSheet, r0: 1200, r1: 1400, c0: 0, c1: 99 });
-  check("同一区间两次结果一致", sameA.status === 200 && JSON.stringify(sameA.data) === JSON.stringify(sameB.data), `${sameA.status}/${sameB.status}`);
+  const sameA = await api("/api/sheet/window", {
+    token: sameToken,
+    sheet: sameSheet,
+    r0: 1200,
+    r1: 1400,
+    c0: 0,
+    c1: 99,
+  });
+  const sameB = await api("/api/sheet/window", {
+    token: sameToken,
+    sheet: sameSheet,
+    r0: 1200,
+    r1: 1400,
+    c0: 0,
+    c1: 99,
+  });
+  check(
+    "同一区间两次结果一致",
+    sameA.status === 200 && JSON.stringify(sameA.data) === JSON.stringify(sameB.data),
+    `${sameA.status}/${sameB.status}`,
+  );
 
   for (const s of stresses) {
     await restartBridge();
@@ -1535,17 +1829,34 @@ try {
     const got = await withRss(async () => {
       const first = await openStress(s.name);
       const tierText = (await page.locator(".sd-tier").first().textContent()) ?? "";
-      check(`${s.name} 落在 ${s.tier} 档`, tierText.includes(num(s.cells)) && tierText.includes(tierWord[s.tier]), tierText);
+      check(
+        `${s.name} 落在 ${s.tier} 档`,
+        tierText.includes(num(s.cells)) && tierText.includes(tierWord[s.tier]),
+        tierText,
+      );
 
       const reqs = windowRequests.slice(winStart);
       const top = reqs[0];
-      const vis = await page.evaluate(() => Math.ceil((document.querySelector(".sd-view")?.clientHeight ?? 0) / (document.querySelector(".sd-cell[data-r=\"0\"]")?.offsetHeight ?? 20)));
+      const vis = await page.evaluate(() =>
+        Math.ceil(
+          (document.querySelector(".sd-view")?.clientHeight ?? 0) /
+            (document.querySelector('.sd-cell[data-r="0"]')?.offsetHeight ?? 20),
+        ),
+      );
       let bytesTop = 0;
       let partBytes = 0;
       if (s.tier !== "none") {
-        check(`${s.name} 只取窗口不是整表`, reqs.length > 0 && reqs.every((b) => b.r1 - b.r0 + 1 < s.rows), JSON.stringify(reqs.slice(0, 2)));
+        check(
+          `${s.name} 只取窗口不是整表`,
+          reqs.length > 0 && reqs.every((b) => b.r1 - b.r0 + 1 < s.rows),
+          JSON.stringify(reqs.slice(0, 2)),
+        );
         // 顶部没有「上方」可预取：可见段 + 下方 3 屏 ≈ 4 屏；滚到中间时才是 7 屏。
-        check(`${s.name} 预取 3 屏`, !!top && top.r1 - top.r0 + 1 >= vis * 3 && top.r1 - top.r0 + 1 <= 400, `可见 ${vis} 行，请求 ${top ? top.r1 - top.r0 + 1 : 0} 行`);
+        check(
+          `${s.name} 预取 3 屏`,
+          !!top && top.r1 - top.r0 + 1 >= vis * 3 && top.r1 - top.r0 + 1 <= 400,
+          `可见 ${vis} 行，请求 ${top ? top.r1 - top.r0 + 1 : 0} 行`,
+        );
         const bg = await page.evaluate(() => {
           const el = document.querySelector('.sd-cell[data-r="5"][data-c="1"]');
           return el ? getComputedStyle(el).backgroundColor : null;
@@ -1567,8 +1878,15 @@ try {
         check(`${s.name} 顶部只解一小段`, bytesTop > 0 && bytesTop < partBytes / 2, `${bytesTop} / ${partBytes}`);
       } else {
         const block = (await page.locator(".sd-block").first().textContent()) ?? "";
-        check("不给档只给清单 + 尺寸", block.includes(`${num(s.rows)} 行 × ${num(s.cols)} 列`), block.replace(/\s+/g, " ").slice(0, 160));
-        check("不给档有「用本机程序打开」", (await page.locator(".sd-block button", { hasText: "用本机程序打开" }).count()) === 1);
+        check(
+          "不给档只给清单 + 尺寸",
+          block.includes(`${num(s.rows)} 行 × ${num(s.cols)} 列`),
+          block.replace(/\s+/g, " ").slice(0, 160),
+        );
+        check(
+          "不给档有「用本机程序打开」",
+          (await page.locator(".sd-block button", { hasText: "用本机程序打开" }).count()) === 1,
+        );
         check("不给档没有网格", (await page.locator(".sd-cell").count()) === 0);
         check("不给档不取窗口", reqs.length === 0, JSON.stringify(reqs));
       }
@@ -1598,7 +1916,11 @@ try {
         });
       }, s.rows - 1);
       check(`${s.name} 快速拖到底不长时间空白`, deepMs >= 0 && deepMs < 2000, `${Math.round(deepMs)}ms`);
-      check(`${s.name} 拖到底就是最后一行`, (await cellText(s.rows - 1, 0)) === String(s.rows), String(await cellText(s.rows - 1, 0)));
+      check(
+        `${s.name} 拖到底就是最后一行`,
+        (await cellText(s.rows - 1, 0)) === String(s.rows),
+        String(await cellText(s.rows - 1, 0)),
+      );
       await page.evaluate(() => {
         const view = document.querySelector(".sd-view");
         if (view) {
@@ -1625,7 +1947,9 @@ try {
       deepMs: deepMs === null ? null : Math.round(deepMs),
     };
     stressNumbers.push(rec);
-    log(`#110 ${s.name}: 首屏 ${rec.firstScreenMs}ms，峰值 RSS ${(rec.peakRss / 1048576).toFixed(0)}MB，顶部解压 ${rec.bytesTop}B / ${rec.partBytes}B，拖到底 ${rec.deepMs}ms`);
+    log(
+      `#110 ${s.name}: 首屏 ${rec.firstScreenMs}ms，峰值 RSS ${(rec.peakRss / 1048576).toFixed(0)}MB，顶部解压 ${rec.bytesTop}B / ${rec.partBytes}B，拖到底 ${rec.deepMs}ms`,
+    );
     await closeSheet();
   }
   const numbersPath = path.join(OUT, "stress-numbers.json");
@@ -1638,172 +1962,215 @@ try {
   // 浮窗几何已被上面改过，先清掉记忆回到默认尺寸。
   await clearSheetGeom();
   // ---------------------------------------------------------------- 页面视图（#112）
-if (SKIP_PDF) {
-  // 没有 LibreOffice：转换必然失败，但「失败只影响页面视图」仍然可验。
-  await openSheet("chart.xlsx");
-  check("没有 LibreOffice 时网格仍可用", (await cellText(0, 0)) === "地区", String(await cellText(0, 0)));
-  await togglePaper();
-  await page.locator(".sd-pg-error").waitFor({ timeout: 20000 });
-  const reason = await page.locator(".sd-pg-error").innerText();
-  check("没有 LibreOffice 时页面视图说原因", reason.includes("LibreOffice"), reason);
-  check("失败后给出重试按钮", (await page.locator(".sd-pg-error .sd-act").count()) === 1);
-  await closeSheet();
-  console.log("SKIP #112：自动转换 / 缓存命中 / PDF 字节 / 两档布局的断言（无 LibreOffice）");
-} else {
-  const splitState = () =>
-    page.evaluate(() => {
-      const grid = document.querySelector(".sd-gridpane");
-      const paper = document.querySelector(".sd-pg");
-      const divider = document.querySelector(".sd-split");
-      const tabs = document.querySelector(".sd-viewtabs");
-      const gb = grid?.getBoundingClientRect();
-      const pb = paper?.getBoundingClientRect();
-      const tb = tabs?.getBoundingClientRect();
-      return {
-        grid: gb ? { w: Math.round(gb.width), l: Math.round(gb.left) } : null,
-        paper: pb ? { w: Math.round(pb.width), l: Math.round(pb.left) } : null,
-        gridShown: !!gb && grid.offsetParent !== null && getComputedStyle(grid).display !== "none",
-        paperShown: !!pb && paper.offsetParent !== null && getComputedStyle(paper).display !== "none",
-        divider: !!divider && getComputedStyle(divider).display !== "none",
-        tabs: !!tb && getComputedStyle(tabs).display !== "none" && tb.width > 0,
-      };
-    });
-  const splitRatio = async () => {
-    const st = await splitState();
-    return st.grid && st.paper ? st.grid.w / (st.grid.w + st.paper.w) : 0;
-  };
-  /** #433：纸面现在是功能区里的一个开关，不是两个标签，所以按「目标状态」点，别数次数。 */
-  const setPaper = async (on) => {
-    for (let i = 0; i < 5; i++) {
+  if (SKIP_PDF) {
+    // 没有 LibreOffice：转换必然失败，但「失败只影响页面视图」仍然可验。
+    await openSheet("chart.xlsx");
+    check("没有 LibreOffice 时网格仍可用", (await cellText(0, 0)) === "地区", String(await cellText(0, 0)));
+    await togglePaper();
+    await page.locator(".sd-pg-error").waitFor({ timeout: 20000 });
+    const reason = await page.locator(".sd-pg-error").innerText();
+    check("没有 LibreOffice 时页面视图说原因", reason.includes("LibreOffice"), reason);
+    check("失败后给出重试按钮", (await page.locator(".sd-pg-error .sd-act").count()) === 1);
+    await closeSheet();
+    console.log("SKIP #112：自动转换 / 缓存命中 / PDF 字节 / 两档布局的断言（无 LibreOffice）");
+  } else {
+    const splitState = () =>
+      page.evaluate(() => {
+        const grid = document.querySelector(".sd-gridpane");
+        const paper = document.querySelector(".sd-pg");
+        const divider = document.querySelector(".sd-split");
+        const tabs = document.querySelector(".sd-viewtabs");
+        const gb = grid?.getBoundingClientRect();
+        const pb = paper?.getBoundingClientRect();
+        const tb = tabs?.getBoundingClientRect();
+        return {
+          grid: gb ? { w: Math.round(gb.width), l: Math.round(gb.left) } : null,
+          paper: pb ? { w: Math.round(pb.width), l: Math.round(pb.left) } : null,
+          gridShown: !!gb && grid.offsetParent !== null && getComputedStyle(grid).display !== "none",
+          paperShown: !!pb && paper.offsetParent !== null && getComputedStyle(paper).display !== "none",
+          divider: !!divider && getComputedStyle(divider).display !== "none",
+          tabs: !!tb && getComputedStyle(tabs).display !== "none" && tb.width > 0,
+        };
+      });
+    const splitRatio = async () => {
       const st = await splitState();
-      if (st.paperShown === on) return;
-      await togglePaper();
-      await page.waitForTimeout(250);
-    }
-  };
+      return st.grid && st.paper ? st.grid.w / (st.grid.w + st.paper.w) : 0;
+    };
+    /** #433：纸面现在是功能区里的一个开关，不是两个标签，所以按「目标状态」点，别数次数。 */
+    const setPaper = async (on) => {
+      for (let i = 0; i < 5; i++) {
+        const st = await splitState();
+        if (st.paperShown === on) return;
+        await togglePaper();
+        await page.waitForTimeout(250);
+      }
+    };
 
-  const getBefore = pdfResponses.filter((r) => r.method === "GET").length;
-  await openSheet("chart.xlsx");
-  check("图表文件打开先出格子", (await splitState()).gridShown && !(await splitState()).paperShown, JSON.stringify(await splitState()));
-  // 后台已把转换跑起来（#112：先出格子，页面视图在后台生成）；点「页面视图」标签切过去，等 iframe 出来。
-  await togglePaper();
-  await page.locator(".sd-pg-frame").waitFor({ timeout: 90000 });
-  check("宽窗两栏都在", (await splitState()).gridShown && (await splitState()).paperShown, JSON.stringify(await splitState()));
-  await page.waitForTimeout(2500);
-  const frameSrc = await page.locator(".sd-pg-frame").getAttribute("src");
-  const framePath = (() => {
-    try {
-      return new URL(String(frameSrc), page.url()).pathname;
-    } catch {
-      return "";
-    }
-  })();
-  check("iframe 指向页面视图端点", framePath === "/api/sheet/pdf" && String(frameSrc).includes("token="), String(frameSrc));
-  const firstGet = pdfResponses.find((r) => r.method === "GET");
-  check("第一次打开触发一次转换", pdfResponses.filter((r) => r.method === "GET").length === getBefore + 1, JSON.stringify(pdfResponses.map((r) => r.method)));
-  check("PDF 响应是 application/pdf", firstGet?.type.includes("application/pdf") === true, JSON.stringify(firstGet));
-  check("PDF 端点不带 CSP sandbox", firstGet?.csp === null, String(firstGet?.csp));
-  const direct = await page.request.get(new URL(String(frameSrc), page.url()).href);
-  const bytes = await direct.body();
-  check("PDF 端点返回 %PDF 字节", direct.status() === 200 && bytes.subarray(0, 5).toString("latin1") === "%PDF-", `${direct.status()} ${bytes.subarray(0, 5).toString("latin1")}`);
-  await page.screenshot({ path: path.join(OUT, "08-page-view.png") });
+    const getBefore = pdfResponses.filter((r) => r.method === "GET").length;
+    await openSheet("chart.xlsx");
+    check(
+      "图表文件打开先出格子",
+      (await splitState()).gridShown && !(await splitState()).paperShown,
+      JSON.stringify(await splitState()),
+    );
+    // 后台已把转换跑起来（#112：先出格子，页面视图在后台生成）；点「页面视图」标签切过去，等 iframe 出来。
+    await togglePaper();
+    await page.locator(".sd-pg-frame").waitFor({ timeout: 90000 });
+    check(
+      "宽窗两栏都在",
+      (await splitState()).gridShown && (await splitState()).paperShown,
+      JSON.stringify(await splitState()),
+    );
+    await page.waitForTimeout(2500);
+    const frameSrc = await page.locator(".sd-pg-frame").getAttribute("src");
+    const framePath = (() => {
+      try {
+        return new URL(String(frameSrc), page.url()).pathname;
+      } catch {
+        return "";
+      }
+    })();
+    check(
+      "iframe 指向页面视图端点",
+      framePath === "/api/sheet/pdf" && String(frameSrc).includes("token="),
+      String(frameSrc),
+    );
+    const firstGet = pdfResponses.find((r) => r.method === "GET");
+    check(
+      "第一次打开触发一次转换",
+      pdfResponses.filter((r) => r.method === "GET").length === getBefore + 1,
+      JSON.stringify(pdfResponses.map((r) => r.method)),
+    );
+    check("PDF 响应是 application/pdf", firstGet?.type.includes("application/pdf") === true, JSON.stringify(firstGet));
+    check("PDF 端点不带 CSP sandbox", firstGet?.csp === null, String(firstGet?.csp));
+    const direct = await page.request.get(new URL(String(frameSrc), page.url()).href);
+    const bytes = await direct.body();
+    check(
+      "PDF 端点返回 %PDF 字节",
+      direct.status() === 200 && bytes.subarray(0, 5).toString("latin1") === "%PDF-",
+      `${direct.status()} ${bytes.subarray(0, 5).toString("latin1")}`,
+    );
+    await page.screenshot({ path: path.join(OUT, "08-page-view.png") });
 
-  // 分界线拖动：左栏变窄，比例记进 localStorage。
-  const wide0 = await splitRatio();
-  await drag(".sd-split", -160, 0);
-  const wide1 = await splitRatio();
-  const storedSplit = await page.evaluate(() => Number(localStorage.getItem("pi.sheetSplit")));
-  check("拖分界线改变左右比例", wide1 < wide0 - 0.1, `${wide0.toFixed(2)} → ${wide1.toFixed(2)}`);
-  check("比例写进 localStorage", Math.abs(storedSplit - wide1) < 0.03, `${storedSplit} vs ${wide1}`);
-  check("分界线仍在两栏之间", (await page.evaluate(() => {
-    const g = document.querySelector(".sd-gridpane").getBoundingClientRect();
-    const p = document.querySelector(".sd-pg").getBoundingClientRect();
-    const d = document.querySelector(".sd-split").getBoundingClientRect();
-    return d.left >= g.right - 1 && d.right <= p.left + 1;
-  })));
+    // 分界线拖动：左栏变窄，比例记进 localStorage。
+    const wide0 = await splitRatio();
+    await drag(".sd-split", -160, 0);
+    const wide1 = await splitRatio();
+    const storedSplit = await page.evaluate(() => Number(localStorage.getItem("pi.sheetSplit")));
+    check("拖分界线改变左右比例", wide1 < wide0 - 0.1, `${wide0.toFixed(2)} → ${wide1.toFixed(2)}`);
+    check("比例写进 localStorage", Math.abs(storedSplit - wide1) < 0.03, `${storedSplit} vs ${wide1}`);
+    check(
+      "分界线仍在两栏之间",
+      await page.evaluate(() => {
+        const g = document.querySelector(".sd-gridpane").getBoundingClientRect();
+        const p = document.querySelector(".sd-pg").getBoundingClientRect();
+        const d = document.querySelector(".sd-split").getBoundingClientRect();
+        return d.left >= g.right - 1 && d.right <= p.left + 1;
+      }),
+    );
 
-  // 同一文件第二次打开：不再发起转换，纸面直接出来。
-  await closeSheet();
-  const getBeforeReopen = pdfResponses.filter((r) => r.method === "GET").length;
-  const tOpen0 = Date.now();
-  await openSheet("chart.xlsx");
-  await togglePaper();
-  await page.locator(".sd-pg-frame").waitFor({ timeout: 15000 });
-  const reopenMs = Date.now() - tOpen0;
-  check("第二次打开直接出来", reopenMs < 6000, `${reopenMs}ms`);
-  check("第二次没有重新转换", pdfResponses.filter((r) => r.method === "GET").length === getBeforeReopen + 1, JSON.stringify(pdfResponses.map((r) => r.method)));
-  const reopenedRatio = await splitRatio();
-  check("重开后分界比例还在", Math.abs(reopenedRatio - wide1) < 0.03, `${reopenedRatio.toFixed(2)} vs ${wide1.toFixed(2)}`);
+    // 同一文件第二次打开：不再发起转换，纸面直接出来。
+    await closeSheet();
+    const getBeforeReopen = pdfResponses.filter((r) => r.method === "GET").length;
+    const tOpen0 = Date.now();
+    await openSheet("chart.xlsx");
+    await togglePaper();
+    await page.locator(".sd-pg-frame").waitFor({ timeout: 15000 });
+    const reopenMs = Date.now() - tOpen0;
+    check("第二次打开直接出来", reopenMs < 6000, `${reopenMs}ms`);
+    check(
+      "第二次没有重新转换",
+      pdfResponses.filter((r) => r.method === "GET").length === getBeforeReopen + 1,
+      JSON.stringify(pdfResponses.map((r) => r.method)),
+    );
+    const reopenedRatio = await splitRatio();
+    check(
+      "重开后分界比例还在",
+      Math.abs(reopenedRatio - wide1) < 0.03,
+      `${reopenedRatio.toFixed(2)} vs ${wide1.toFixed(2)}`,
+    );
 
-  // 缩到 900 以下：只剩一个面，靠功能区的「纸张视图」切。
-  await drag(".sd-resize", -400, 0);
-  await setPaper(false);
-  let st = await splitState();
-  check("窄窗不再有网格/页面视图标签", !st.tabs, JSON.stringify(st));
-  check("窄窗分界线消失", !st.divider);
-  check("窄窗只剩网格", st.gridShown && !st.paperShown, JSON.stringify(st));
-  await setPaper(true);
-  st = await splitState();
-  check("窄窗切到纸面", !st.gridShown && st.paperShown && (await page.locator(".sd-pg-frame").count()) === 1, JSON.stringify(st));
-  await page.screenshot({ path: path.join(OUT, "09-page-view-narrow.png") });
-  await setPaper(false);
-  st = await splitState();
-  check("窄窗切回网格", st.gridShown && !st.paperShown, JSON.stringify(st));
+    // 缩到 900 以下：只剩一个面，靠功能区的「纸张视图」切。
+    await drag(".sd-resize", -400, 0);
+    await setPaper(false);
+    let st = await splitState();
+    check("窄窗不再有网格/页面视图标签", !st.tabs, JSON.stringify(st));
+    check("窄窗分界线消失", !st.divider);
+    check("窄窗只剩网格", st.gridShown && !st.paperShown, JSON.stringify(st));
+    await setPaper(true);
+    st = await splitState();
+    check(
+      "窄窗切到纸面",
+      !st.gridShown && st.paperShown && (await page.locator(".sd-pg-frame").count()) === 1,
+      JSON.stringify(st),
+    );
+    await page.screenshot({ path: path.join(OUT, "09-page-view-narrow.png") });
+    await setPaper(false);
+    st = await splitState();
+    check("窄窗切回网格", st.gridShown && !st.paperShown, JSON.stringify(st));
 
-  await drag(".sd-resize", 400, 0);
-  await setPaper(false);
-  st = await splitState();
-  check("拉宽后回到整幅网格", st.gridShown && !st.paperShown && !st.divider && st.grid.w > 1000, JSON.stringify(st));
-  await setPaper(true);
-  st = await splitState();
-  check("宽窗切页面视图回到并排", st.gridShown && st.paperShown && st.divider, JSON.stringify(st));
-  check("拉宽后比例仍是记住的那份", Math.abs((await splitRatio()) - wide1) < 0.03);
-  await setPaper(false);
-  st = await splitState();
-  check("宽窗切回网格收起纸面", st.gridShown && !st.paperShown, JSON.stringify(st));
-  await closeSheet();
+    await drag(".sd-resize", 400, 0);
+    await setPaper(false);
+    st = await splitState();
+    check("拉宽后回到整幅网格", st.gridShown && !st.paperShown && !st.divider && st.grid.w > 1000, JSON.stringify(st));
+    await setPaper(true);
+    st = await splitState();
+    check("宽窗切页面视图回到并排", st.gridShown && st.paperShown && st.divider, JSON.stringify(st));
+    check("拉宽后比例仍是记住的那份", Math.abs((await splitRatio()) - wide1) < 0.03);
+    await setPaper(false);
+    st = await splitState();
+    check("宽窗切回网格收起纸面", st.gridShown && !st.paperShown, JSON.stringify(st));
+    await closeSheet();
 
-  // 没有图表的文件不自动转，手动也能看版式。
-  const getBeforeManual = pdfResponses.filter((r) => r.method === "GET").length;
-  await openSheet("report.xlsx");
-  check("无图表默认整幅网格", (await splitState()).grid.w > 1000 && !(await splitState()).paperShown, JSON.stringify(await splitState()));
-  check("无图表文件不自动转", pdfResponses.filter((r) => r.method === "GET").length === getBeforeManual);
-  check("宽窗没有网格/页面视图标签", !(await splitState()).tabs);
-  await setPaper(true);
-  check("无图表给出「生成页面视图」按钮", (await page.locator(".sd-pg-idle .sd-act").count()) === 1);
-  await page.locator(".sd-pg-idle .sd-act").click();
-  await page.locator(".sd-pg-frame").waitFor({ timeout: 90000 });
-  await page.waitForTimeout(1500);
-  check("手动也能看页面视图", (await page.locator(".sd-pg-frame").count()) === 1);
-  await page.screenshot({ path: path.join(OUT, "10-page-view-manual.png") });
-  await closeSheet();
+    // 没有图表的文件不自动转，手动也能看版式。
+    const getBeforeManual = pdfResponses.filter((r) => r.method === "GET").length;
+    await openSheet("report.xlsx");
+    check(
+      "无图表默认整幅网格",
+      (await splitState()).grid.w > 1000 && !(await splitState()).paperShown,
+      JSON.stringify(await splitState()),
+    );
+    check("无图表文件不自动转", pdfResponses.filter((r) => r.method === "GET").length === getBeforeManual);
+    check("宽窗没有网格/页面视图标签", !(await splitState()).tabs);
+    await setPaper(true);
+    check("无图表给出「生成页面视图」按钮", (await page.locator(".sd-pg-idle .sd-act").count()) === 1);
+    await page.locator(".sd-pg-idle .sd-act").click();
+    await page.locator(".sd-pg-frame").waitFor({ timeout: 90000 });
+    await page.waitForTimeout(1500);
+    check("手动也能看页面视图", (await page.locator(".sd-pg-frame").count()) === 1);
+    await page.screenshot({ path: path.join(OUT, "10-page-view-manual.png") });
+    await closeSheet();
 
-  // 转换失败只影响页面视图：桥端回 JSON 错误，界面说原因，网格照常能滚。
-  await page.route("**/api/sheet/pdf**", (route) =>
-    route.fulfill({
-      status: 502,
-      contentType: "application/json",
-      body: JSON.stringify({ error: "probe 模拟：LibreOffice 不在", code: "sheet_pdf_failed" }),
-    }),
-  );
-  await openSheet("chart.xlsx");
-  // 先出格子，失败只影响页面视图：网格照常能滚。
-  check("转换失败时网格仍可用", (await cellText(0, 0)) === "地区", String(await cellText(0, 0)));
-  await togglePaper();
-  await page.locator(".sd-pg-error").waitFor({ timeout: 20000 });
-  const failText = await page.locator(".sd-pg-error").innerText();
-  check("转换失败显示原因", failText.includes("LibreOffice 不在"), failText);
-  check("转换失败后有重试", (await page.locator(".sd-pg-error .sd-act").count()) === 1);
-  await page.unroute("**/api/sheet/pdf**");
-  await closeSheet();
-}
+    // 转换失败只影响页面视图：桥端回 JSON 错误，界面说原因，网格照常能滚。
+    await page.route("**/api/sheet/pdf**", (route) =>
+      route.fulfill({
+        status: 502,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "probe 模拟：LibreOffice 不在", code: "sheet_pdf_failed" }),
+      }),
+    );
+    await openSheet("chart.xlsx");
+    // 先出格子，失败只影响页面视图：网格照常能滚。
+    check("转换失败时网格仍可用", (await cellText(0, 0)) === "地区", String(await cellText(0, 0)));
+    await togglePaper();
+    await page.locator(".sd-pg-error").waitFor({ timeout: 20000 });
+    const failText = await page.locator(".sd-pg-error").innerText();
+    check("转换失败显示原因", failText.includes("LibreOffice 不在"), failText);
+    check("转换失败后有重试", (await page.locator(".sd-pg-error .sd-act").count()) === 1);
+    await page.unroute("**/api/sheet/pdf**");
+    await closeSheet();
+  }
 
   const tab = (name) => page.locator(`.sd-tab[data-tab="${name}"]`).first();
   const srcText = async () => page.locator(".sd-src").first().inputValue();
 
   await openSheet("utf8.csv");
   check("CSV 开在表格浮窗里", (await page.locator(".sd").count()) === 1);
-  check("CSV 有表格 / 源码两个标签页", (await page.locator(".sd-tab").count()) === 2, String(await page.locator(".sd-tab").count()));
+  check(
+    "CSV 有表格 / 源码两个标签页",
+    (await page.locator(".sd-tab").count()) === 2,
+    String(await page.locator(".sd-tab").count()),
+  );
   check("CSV 中文表头", (await cellText(0, 0)) === "地区", String(await cellText(0, 0)));
   check("CSV 列数正确", (await page.locator(".sd-col").count()) === 4, String(await page.locator(".sd-col").count()));
   check("CSV 引号里的分号不断列", (await cellText(1, 1)) === "螺丝;M4", String(await cellText(1, 1)));
@@ -1812,7 +2179,11 @@ if (SKIP_PDF) {
 
   await tab("source").click();
   const u8src = await srcText();
-  check("源码是解码后的原文", u8src.includes('地区;产品;单价;备注') && u8src.includes('华东;"螺丝;M4";12.5'), u8src.slice(0, 60));
+  check(
+    "源码是解码后的原文",
+    u8src.includes("地区;产品;单价;备注") && u8src.includes('华东;"螺丝;M4";12.5'),
+    u8src.slice(0, 60),
+  );
   await page.screenshot({ path: path.join(OUT, "06-csv-source.png") });
   await tab("grid").click();
   check("切回表格仍有格子", (await cellText(0, 0)) === "地区");
@@ -1825,29 +2196,49 @@ if (SKIP_PDF) {
   check("BOM 不残留在整片格子", !(bomAll ?? "").includes("\ufeff"));
   await tab("source").click();
   const bomSrc = await srcText();
-  check("BOM 源码开头没有 BOM 字符", !bomSrc.startsWith("\ufeff") && bomSrc.startsWith("地区,产品"), JSON.stringify(bomSrc.slice(0, 12)));
+  check(
+    "BOM 源码开头没有 BOM 字符",
+    !bomSrc.startsWith("\ufeff") && bomSrc.startsWith("地区,产品"),
+    JSON.stringify(bomSrc.slice(0, 12)),
+  );
   await closeSheet();
 
   await openSheet("gbk.csv");
-  check("GBK 中文正确", (await cellText(1, 0)) === "华东" && (await cellText(1, 1)) === "螺丝", `${await cellText(1, 0)}/${await cellText(1, 1)}`);
+  check(
+    "GBK 中文正确",
+    (await cellText(1, 0)) === "华东" && (await cellText(1, 1)) === "螺丝",
+    `${await cellText(1, 0)}/${await cellText(1, 1)}`,
+  );
   await tab("source").click();
   const gbkSrc = await srcText();
   check("GBK 源码已解码", gbkSrc.includes("华东;螺丝;12.5;中文备注"), gbkSrc.slice(0, 40));
   await page.locator(".sd-src").first().fill(gbkSrc.replace("螺丝;12.5", "螺丝钉;12.5"));
   await page.locator(".sd-save").first().click();
-  await until(async () => ((await page.locator(".sd-save-msg").first().textContent()) ?? "").includes("已保存"), 8000, "csv saved");
+  await until(
+    async () => ((await page.locator(".sd-save-msg").first().textContent()) ?? "").includes("已保存"),
+    8000,
+    "csv saved",
+  );
   const gbkAfter = fs.readFileSync(made.csv.gbk);
   const gbkText = new TextDecoder("gbk").decode(gbkAfter);
   check("GBK 保存后内容已写入", gbkText.includes("华东;螺丝钉;12.5;中文备注"), gbkText.split("\r\n")[1]);
-  check("GBK 保存后仍是 GBK", (() => {
-    try {
-      new TextDecoder("utf-8", { fatal: true }).decode(gbkAfter);
-      return false;
-    } catch {
-      return true;
-    }
-  })(), `${gbkAfter.length} bytes`);
-  check("GBK 保存后分隔符不变", gbkText.split(";").length === 13 && !gbkText.includes("\t"), `${gbkText.split(";").length} 段`);
+  check(
+    "GBK 保存后仍是 GBK",
+    (() => {
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(gbkAfter);
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
+    `${gbkAfter.length} bytes`,
+  );
+  check(
+    "GBK 保存后分隔符不变",
+    gbkText.split(";").length === 13 && !gbkText.includes("\t"),
+    `${gbkText.split(";").length} 段`,
+  );
   await closeSheet();
 
   await openSheet("big.csv");
@@ -1873,7 +2264,7 @@ if (SKIP_PDF) {
         c: cur ? Number(cur.dataset.c) : null,
         ref: (() => {
           const el = document.querySelector(".sd-fx-ref");
-          return (el instanceof HTMLInputElement ? el.value : el?.textContent ?? "").trim();
+          return (el instanceof HTMLInputElement ? el.value : (el?.textContent ?? "")).trim();
         })(),
         count: ids.length,
         ids: ids.sort(),
@@ -2010,9 +2401,17 @@ if (SKIP_PDF) {
     }
     return { on: null, count: "" };
   })();
-  check("Enter 跳到下一处（滚过去并高亮）", /^2\/\d+$/.test(found2.count) && found2.on === "9:0", JSON.stringify(found2));
+  check(
+    "Enter 跳到下一处（滚过去并高亮）",
+    /^2\/\d+$/.test(found2.count) && found2.on === "9:0",
+    JSON.stringify(found2),
+  );
   await page.locator(".sd-find-in").first().fill("不存在的东西");
-  await until(async () => ((await page.locator(".sd-find-count").first().textContent()) ?? "").trim() === "0/0", 8000, "find 0/0");
+  await until(
+    async () => ((await page.locator(".sd-find-count").first().textContent()) ?? "").trim() === "0/0",
+    8000,
+    "find 0/0",
+  );
   check("找不到就没有高亮", (await page.locator(".sd-cell.hit").count()) === 0);
   await page.keyboard.press("Escape");
   check("Esc 收起查找框", await page.evaluate(() => document.querySelector(".sd-find")?.hidden === true));
@@ -2075,7 +2474,8 @@ if (SKIP_PDF) {
     const closeBtn = document.querySelector(".sd-close");
     const cb = closeBtn.getBoundingClientRect();
     const hit = document.elementFromPoint(cb.left + cb.width / 2, cb.top + cb.height / 2);
-    const inside = (r) => r.left >= sdb.left - 1 && r.right <= sdb.right + 1 && r.top >= sdb.top - 1 && r.bottom <= sdb.bottom + 1;
+    const inside = (r) =>
+      r.left >= sdb.left - 1 && r.right <= sdb.right + 1 && r.top >= sdb.top - 1 && r.bottom <= sdb.bottom + 1;
     const tools = document.querySelector(".sd-tools");
     const foot = document.querySelector(".sd-foot");
     const acts = [...document.querySelectorAll(".sd-foot .sd-act")];

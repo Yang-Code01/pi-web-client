@@ -82,15 +82,44 @@ const items = [
   { id: "a0", kind: "assistant", text: ANSWER, thinking: "", model: "probe", ts: new Date().toISOString() },
 ];
 const A = {
-  id: "probe-a", name: "会话 A", cwd: path.join(REPO, ".scratch/probe-work/exam"), file: null, owned: true, origin: "web", running: false, done: false,
-  updatedAt: Date.now(), approvals: 0, asks: 0, locked: false, preview: "", items,
+  id: "probe-a",
+  name: "会话 A",
+  cwd: path.join(REPO, ".scratch/probe-work/exam"),
+  file: null,
+  owned: true,
+  origin: "web",
+  running: false,
+  done: false,
+  updatedAt: Date.now(),
+  approvals: 0,
+  asks: 0,
+  locked: false,
+  preview: "",
+  items,
 };
 const TUNNEL = { status: "off", url: null, error: null, updatedAt: Date.now() };
-const ME = { version: "probe", pi: "probe", public: false, tunnel: TUNNEL, pushKey: null, pushCount: 0, sessionsRoot: "probe" };
+const ME = {
+  version: "probe",
+  pi: "probe",
+  public: false,
+  tunnel: TUNNEL,
+  pushKey: null,
+  pushCount: 0,
+  sessionsRoot: "probe",
+};
 const manage = { pin: [], order: [], archived: [] };
 const strip = ({ items: _drop, ...rest }) => rest;
 
-const MIME = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const MIME = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
+};
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", BASE);
   const json = (code, body) => {
@@ -99,7 +128,10 @@ const server = http.createServer(async (req, res) => {
   };
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/login" && req.method === "POST") {
-    res.writeHead(200, { "content-type": "application/json", "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": "pwc=probe; Path=/; HttpOnly; SameSite=Lax",
+    });
     return res.end('{"ok":true}');
   }
   if (url.pathname === "/api/me") return json(200, ME);
@@ -114,8 +146,10 @@ const server = http.createServer(async (req, res) => {
       if (dir === SRC) return json(200, { files: [{ name: "app.ts", size: 4096, mtime: NOW }] });
       return json(200, { files: [] });
     }
-    if (!dir) return json(200, { path: "", parent: null, dirs: VOLUMES.map((v) => v.root), files: [], volumes: VOLUMES });
-    if (dir === CWD) return json(200, { path: CWD, parent: path.join(REPO, ".scratch/probe-work"), dirs: ["src"], files: FILES });
+    if (!dir)
+      return json(200, { path: "", parent: null, dirs: VOLUMES.map((v) => v.root), files: [], volumes: VOLUMES });
+    if (dir === CWD)
+      return json(200, { path: CWD, parent: path.join(REPO, ".scratch/probe-work"), dirs: ["src"], files: FILES });
     if (dir === SRC) return json(200, { path: SRC, parent: CWD, dirs: [], files: ["app.ts"] });
     if (dir === "D:\\") return json(200, { path: "D:\\", parent: "", dirs: [], files: [] });
     return json(200, { path: dir, parent: "", dirs: [], files: [], error: "" });
@@ -147,7 +181,17 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "subscribe") {
-      ws.send(JSON.stringify({ type: "session", sessionId: A.id, state: strip(A), items: A.items, approvals: [], asks: [], budget: null }));
+      ws.send(
+        JSON.stringify({
+          type: "session",
+          sessionId: A.id,
+          state: strip(A),
+          items: A.items,
+          approvals: [],
+          asks: [],
+          budget: null,
+        }),
+      );
     }
   });
   ws.send(JSON.stringify({ type: "hello", me: ME, sessions: [strip(A)], manage, trash: [], tunnel: TUNNEL }));
@@ -208,7 +252,9 @@ try {
   browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "zh-CN" });
   const page = await context.newPage();
-  page.on("console", (m) => { if (m.type() === "error") log("console:", m.text()); });
+  page.on("console", (m) => {
+    if (m.type() === "error") log("console:", m.text());
+  });
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
   await until(async () => (await page.locator(".session-card").count()) === 1, 8000, "the session card");
@@ -218,12 +264,22 @@ try {
 
   // 1) 附件选择器（桌面宽度下就是那个"宽"的面板）里，名字先出来、大小后到
   await page.locator('.hint-tools [data-act="attach"]').click();
-  await until(async () => (await page.locator(".sheet.file-picker .dirpicker").count()) === 1, 5000, "the attach sheet");
+  await until(
+    async () => (await page.locator(".sheet.file-picker .dirpicker").count()) === 1,
+    5000,
+    "the attach sheet",
+  );
   await until(async () => (await page.locator(".sheet.file-picker .file-row").count()) === 4, 5000, "four file rows");
   const early = await fileRows(page);
-  log("rows before stats:", early.map((r) => ({ name: r.name, size: r.size })));
+  log(
+    "rows before stats:",
+    early.map((r) => ({ name: r.name, size: r.size })),
+  );
   assert(early.length === 4, `the four files are listed (got ${early.length})`);
-  assert(early.every((r) => r.size === ""), `sizes are still empty while the stats request is in flight (got ${JSON.stringify(early.map((r) => r.size))})`);
+  assert(
+    early.every((r) => r.size === ""),
+    `sizes are still empty while the stats request is in flight (got ${JSON.stringify(early.map((r) => r.size))})`,
+  );
 
   await until(async () => (await fileRows(page)).every((r) => r.size !== ""), 5000, "the sizes to land");
   const done = await fileRows(page);
@@ -233,17 +289,32 @@ try {
   assert(byName["sessions.ts"].size === "60.9 KB", `60.9 KB (got ${byName["sessions.ts"].size})`);
   assert(byName["installer.exe"].size === "4.2 GB", `4.2 GB (got ${byName["installer.exe"].size})`);
   assert(byName[LONG].size === "1.4 MB", `1.4 MB (got ${byName[LONG].size})`);
-  assert(/^\d{2}:\d{2}$/.test(byName["index.ts"].time), `today's file shows a clock time (got ${byName["index.ts"].time})`);
-  assert(/^\d{4}-\d{2}-\d{2}$/.test(byName["installer.exe"].time), `an old file spells the year (got ${byName["installer.exe"].time})`);
+  assert(
+    /^\d{2}:\d{2}$/.test(byName["index.ts"].time),
+    `today's file shows a clock time (got ${byName["index.ts"].time})`,
+  );
+  assert(
+    /^\d{4}-\d{2}-\d{2}$/.test(byName["installer.exe"].time),
+    `an old file spells the year (got ${byName["installer.exe"].time})`,
+  );
   for (const [name, st] of Object.entries(STATS)) {
-    assert(byName[name].time === expectTime(st.mtime), `${name} shows ${expectTime(st.mtime)} (got ${byName[name].time})`);
+    assert(
+      byName[name].time === expectTime(st.mtime),
+      `${name} shows ${expectTime(st.mtime)} (got ${byName[name].time})`,
+    );
   }
-  assert(done.every((r) => r.sizeAlign === "right"), "sizes are right aligned");
+  assert(
+    done.every((r) => r.sizeAlign === "right"),
+    "sizes are right aligned",
+  );
   const sizeRights = new Set(done.map((r) => r.sizeRight));
   const timeRights = new Set(done.map((r) => r.timeRight));
   assert(sizeRights.size === 1, `all sizes share one right edge (got ${[...sizeRights].join(", ")})`);
   assert(timeRights.size === 1, `all mtimes share one right edge (got ${[...timeRights].join(", ")})`);
-  assert(done.every((r) => r.height <= 44), `rows stay compact (max ${Math.max(...done.map((r) => r.height))}px)`);
+  assert(
+    done.every((r) => r.height <= 44),
+    `rows stay compact (max ${Math.max(...done.map((r) => r.height))}px)`,
+  );
   assert(byName[LONG].truncated, "the absurd file name is truncated, not wrapped");
   await page.screenshot({ path: `${OUT}/1-sheet-files.png` });
 
@@ -252,20 +323,37 @@ try {
   await until(async () => (await page.locator(".dirpicker .vol-row").count()) === 3, 5000, "three drive rows");
   const drives = await driveRows(page);
   log("drives:", drives);
-  assert(drives.map((d) => d.label).join(",") === "C:,D:,E:", `drive letters (got ${drives.map((d) => d.label).join(",")})`);
+  assert(
+    drives.map((d) => d.label).join(",") === "C:,D:,E:",
+    `drive letters (got ${drives.map((d) => d.label).join(",")})`,
+  );
   assert(drives[0].pct === "79%", `C: is 79% used (got ${drives[0].pct})`);
   assert(drives[1].pct === "92%", `D: is 92% used (got ${drives[1].pct})`);
   assert(drives[1].tight && !drives[1].full, "D: at 92% is flagged 吃紧, not 塞满");
   assert(!drives[0].tight && !drives[2].tight, "C: and E: stay neutral");
-  assert(drives[1].fillWidth / drives[1].barWidth > 0.85, `D: bar is filled to its percentage (${drives[1].fillWidth}/${drives[1].barWidth})`);
+  assert(
+    drives[1].fillWidth / drives[1].barWidth > 0.85,
+    `D: bar is filled to its percentage (${drives[1].fillWidth}/${drives[1].barWidth})`,
+  );
   assert(drives[0].free === "55.7 GB 可用", `C: shows what is left (got ${drives[0].free})`);
-  assert(drives[0].title.includes("265.3 GB") && drives[0].title.includes("209.6 GB"), `the tooltip spells out 共/已用 (got ${drives[0].title})`);
-  assert(drives.every((d) => d.pctShown), "at this width the percentage is shown");
+  assert(
+    drives[0].title.includes("265.3 GB") && drives[0].title.includes("209.6 GB"),
+    `the tooltip spells out 共/已用 (got ${drives[0].title})`,
+  );
+  assert(
+    drives.every((d) => d.pctShown),
+    "at this width the percentage is shown",
+  );
   await page.screenshot({ path: `${OUT}/2-this-pc.png` });
 
   // 3) 点盘符进得去（不是死行）
   await page.locator(".dirpicker .vol-row").nth(1).click();
-  await until(async () => (await page.evaluate(() => document.querySelector(".dirpicker .dir-path")?.textContent ?? "")).includes("D:"), 4000, "entering D:");
+  await until(
+    async () =>
+      (await page.evaluate(() => document.querySelector(".dirpicker .dir-path")?.textContent ?? "")).includes("D:"),
+    4000,
+    "entering D:",
+  );
 
   // 4) 回到目录：筛选重画后大小还在（否则一输入就把这一排清空）
   await page.locator('.dirpicker .crumb[title="此电脑"]').click();
@@ -276,20 +364,33 @@ try {
   await page.locator(".dirpicker .dir-filter").fill("in");
   await sleep(200);
   const filtered = await fileRows(page);
-  log("filtered:", filtered.map((r) => `${r.name}=${r.size}`));
+  log(
+    "filtered:",
+    filtered.map((r) => `${r.name}=${r.size}`),
+  );
   assert(filtered.length === 2, `筛选 keeps only the matching files (got ${filtered.length})`);
-  assert(filtered.every((r) => r.size !== ""), `筛选 does not drop the sizes (got ${JSON.stringify(filtered.map((r) => r.size))})`);
+  assert(
+    filtered.every((r) => r.size !== ""),
+    `筛选 does not drop the sizes (got ${JSON.stringify(filtered.map((r) => r.size))})`,
+  );
   await page.locator(".dirpicker .dir-filter").fill("");
 
   // 5) 进子目录再回来：换目录会把旧的大小丢掉，回来时重新取
-  await page.locator('.dirpicker .dir-row', { hasText: "src" }).first().click();
+  await page.locator(".dirpicker .dir-row", { hasText: "src" }).first().click();
   await until(async () => (await fileRows(page)).some((r) => r.name === "app.ts"), 4000, "the child folder");
   await until(async () => (await fileRows(page)).every((r) => r.size !== ""), 4000, "the child folder's sizes");
   const child = await fileRows(page);
   assert(child[0].size === "4 KB", `the child folder's file gets its own size (got ${child[0].size})`);
   await page.locator('.sheet.file-picker [data-act="dir-home"]').click();
-  await until(async () => (await fileRows(page)).every((r) => r.size !== ""), 4000, "the parent folder's sizes to come back");
-  assert((await fileRows(page)).every((r) => r.name !== "app.ts"), "no rows leak from the child folder");
+  await until(
+    async () => (await fileRows(page)).every((r) => r.size !== ""),
+    4000,
+    "the parent folder's sizes to come back",
+  );
+  assert(
+    (await fileRows(page)).every((r) => r.name !== "app.ts"),
+    "no rows leak from the child folder",
+  );
 
   // 6) 窄容器（手机宽度下的同一个弹层）：百分比让位，路径与剩余还在
   await page.locator('.dirpicker .crumb[title="此电脑"]').click();
@@ -299,9 +400,18 @@ try {
   const narrow = await driveRows(page);
   log("narrow:", narrow);
   assert(narrow[0].pickerWidth < 460, `sanity: the picker is actually narrow (${narrow[0].pickerWidth}px)`);
-  assert(narrow.every((d) => !d.pctShown), "the percentage is dropped when there is no room");
-  assert(narrow.every((d) => d.free.includes("可用")), "剩余容量 survives the narrow layout");
-  assert(narrow.every((d) => d.barWidth > 40), `the bar keeps a usable width (${narrow.map((d) => d.barWidth).join(", ")})`);
+  assert(
+    narrow.every((d) => !d.pctShown),
+    "the percentage is dropped when there is no room",
+  );
+  assert(
+    narrow.every((d) => d.free.includes("可用")),
+    "剩余容量 survives the narrow layout",
+  );
+  assert(
+    narrow.every((d) => d.barWidth > 40),
+    `the bar keeps a usable width (${narrow.map((d) => d.barWidth).join(", ")})`,
+  );
   await page.screenshot({ path: `${OUT}/3-narrow.png` });
 
   log("ALL OK");

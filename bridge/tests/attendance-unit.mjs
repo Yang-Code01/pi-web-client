@@ -139,7 +139,13 @@ test("loginRetryDelay 单调递增并且有上限", () => {
 
 // ---------------------------------------------------------------- 提交指纹
 
-const base = { account: "TS0001", startTime: "2026-11-16T18:00:00", endTime: "2026-11-16T20:00:00", hours: 2, reason: '{"type":"进度延迟"}' };
+const base = {
+  account: "TS0001",
+  startTime: "2026-11-16T18:00:00",
+  endTime: "2026-11-16T20:00:00",
+  hours: 2,
+  reason: '{"type":"进度延迟"}',
+};
 
 test("receiptKey 同内容同指纹，与大小写/首尾空格无关", () => {
   const a = M.receiptKey(base);
@@ -234,7 +240,7 @@ test("mapRow：day_type 1/2/3 都是休息日", () => {
 
 test("mapRow：字段名可以换（换 OA 只改映射）", () => {
   const row = M.mapRow(
-    { work_date: "2026-11-02", rest: 1, "in": "08:55", out: "19:05", ot: 2 },
+    { work_date: "2026-11-02", rest: 1, in: "08:55", out: "19:05", ot: 2 },
     { day: "work_date", dayType: "rest", clockIn: "in", clockOut: "out", overtime: "ot" },
   );
   assert.equal(row.date, "2026-11-02");
@@ -360,7 +366,10 @@ test("summarize：空列表不会 NaN", () => {
 });
 
 test("summarize：加班小时按 0.1 收口，不出现 5.999999", () => {
-  const rows = [M.mapRow({ day: "2026-11-14(六)", day_type: 1, ov: 1.5 }), M.mapRow({ day: "2026-11-15(日)", day_type: 1, ov: 1.5 })];
+  const rows = [
+    M.mapRow({ day: "2026-11-14(六)", day_type: 1, ov: 1.5 }),
+    M.mapRow({ day: "2026-11-15(日)", day_type: 1, ov: 1.5 }),
+  ];
   assert.equal(M.summarize(rows).overtime, 3);
 });
 
@@ -446,7 +455,10 @@ test("checkLeaveDraft：合格草稿没有毛病，逐条毛病", () => {
 
 test("leaveOaTimes：按 OA 的格式拼起止时间", () => {
   assert.deepEqual(M.leaveOaTimes(leave), { start: "2026-11-23 09:00:00", end: "2026-11-24 18:00:00" });
-  assert.deepEqual(M.leaveOaTimes({ ...leave, type: "其他" }), { start: "2026-11-23 00:00:00", end: "2026-11-24 00:00:00" });
+  assert.deepEqual(M.leaveOaTimes({ ...leave, type: "其他" }), {
+    start: "2026-11-23 00:00:00",
+    end: "2026-11-24 00:00:00",
+  });
 });
 
 test("estimateLeave：工作日整天 8h、半天 4h，跳过休息日；其他按自然日", () => {
@@ -537,7 +549,7 @@ test("ruleProblem：关着就不管，开着才挑毛病", () => {
 
 test("reminderDue：不在今天 / 没到点 / 今天已经发过，都不发", () => {
   const rule = { enabled: true, days: [2], time: "18:00", text: "x" };
-  const now = new Date(2026, 10, 17, 18, 5);   // 周二 18:05
+  const now = new Date(2026, 10, 17, 18, 5); // 周二 18:05
   assert.equal(R.reminderDue({ ...rule, enabled: false }, "", now).fire, false);
   assert.equal(R.reminderDue({ ...rule, days: [1] }, "", now).fire, false);
   assert.equal(R.reminderDue({ ...rule, time: "18:30" }, "", now).fire, false);
@@ -581,15 +593,27 @@ test("parsePerson 拆「姓名-工号」，缺一半也不炸", () => {
 });
 
 test("resolvePeople 按工号对 id，对不上的直接丢", () => {
-  assert.deepEqual(A.resolvePeople(["王五-TS0003", "赵六-TS0004"], pool).map((p) => p.userId), [11, 12]);
+  assert.deepEqual(
+    A.resolvePeople(["王五-TS0003", "赵六-TS0004"], pool).map((p) => p.userId),
+    [11, 12],
+  );
   assert.deepEqual(A.resolvePeople(["王五-TS9999"], pool), []);
-  assert.deepEqual(A.resolvePeople(["赵六"], pool).map((p) => p.userId), [12]);
-  assert.deepEqual(A.resolvePeople(["王五-TS0003", "王五-TS0003", "", null, 7], pool).map((p) => p.userId), [11]);
+  assert.deepEqual(
+    A.resolvePeople(["赵六"], pool).map((p) => p.userId),
+    [12],
+  );
+  assert.deepEqual(
+    A.resolvePeople(["王五-TS0003", "王五-TS0003", "", null, 7], pool).map((p) => p.userId),
+    [11],
+  );
   assert.deepEqual(A.resolvePeople(null, pool), []);
 });
 
 test("readDepartManagers 只取 last.depart_manager", () => {
-  assert.deepEqual(A.readDepartManagers({ last: { depart_manager: ["王五-TS0003", "赵六-TS0004"] } }), ["王五-TS0003", "赵六-TS0004"]);
+  assert.deepEqual(A.readDepartManagers({ last: { depart_manager: ["王五-TS0003", "赵六-TS0004"] } }), [
+    "王五-TS0003",
+    "赵六-TS0004",
+  ]);
   assert.deepEqual(A.readDepartManagers({ data: [{ depart_manager: "张一-TS0010" }] }), []);
   assert.deepEqual(A.readDepartManagers({ last: { depart_manager: "王五-TS0003" } }), []);
   assert.deepEqual(A.readDepartManagers(null), []);
@@ -603,9 +627,23 @@ test("lastLeadApprover 取最新那条的 idx1，处理过就看 handle_user_nam
     ],
     2: [{ workflow_index: 1, workflow_user_name: "王五-TS0003,赵六-TS0004", handle_user_name: "王五-TS0003" }],
   };
-  assert.equal(A.lastLeadApprover([{ code: 1, start_time: "2026-11-10T18:00:00" }, { code: 2, start_time: "2026-11-16T18:00:00" }], workflow), "王五-TS0003");
+  assert.equal(
+    A.lastLeadApprover(
+      [
+        { code: 1, start_time: "2026-11-10T18:00:00" },
+        { code: 2, start_time: "2026-11-16T18:00:00" },
+      ],
+      workflow,
+    ),
+    "王五-TS0003",
+  );
   assert.equal(A.lastLeadApprover([{ code: 1, start_time: "2026-11-10T18:00:00" }], workflow), "李四-TS0002");
-  assert.equal(A.lastLeadApprover([{ code: 2, start_time: "2026-11-16T18:00:00" }], { 2: [{ workflow_index: 1, workflow_user_name: "王五-TS0003,赵六-TS0004", handle_user_name: "" }] }), "王五-TS0003");
+  assert.equal(
+    A.lastLeadApprover([{ code: 2, start_time: "2026-11-16T18:00:00" }], {
+      2: [{ workflow_index: 1, workflow_user_name: "王五-TS0003,赵六-TS0004", handle_user_name: "" }],
+    }),
+    "王五-TS0003",
+  );
   assert.equal(A.lastLeadApprover([], workflow), "");
   assert.equal(A.lastLeadApprover([{ code: 404, start_time: "2026-11-16T18:00:00" }], workflow), "");
 });

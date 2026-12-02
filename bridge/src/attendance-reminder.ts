@@ -88,9 +88,7 @@ export function normalizeRule(input: unknown, base: ReminderRule = DEFAULT_RULE)
     if (minutes !== null) out.time = clockOfMinutes(minutes);
   }
   if (Array.isArray(raw.days)) {
-    const days = raw.days
-      .map((d) => Number(d))
-      .filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+    const days = raw.days.map((d) => Number(d)).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
     out.days = Array.from(new Set(days)).sort((a, b) => a - b);
   }
   return out;

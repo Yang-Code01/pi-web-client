@@ -224,9 +224,15 @@ export class ReminderCenter {
     this.pop.replaceChildren();
 
     const head = el("div", "remind-pop-head");
-    head.append(el("b", "", tr("等你的事")), el("span", "remind-pop-count", waiting.length ? tr("{p1} 件在等你", { p1: waiting.length }) : tr("都处理完了")));
+    head.append(
+      el("b", "", tr("等你的事")),
+      el("span", "remind-pop-count", waiting.length ? tr("{p1} 件在等你", { p1: waiting.length }) : tr("都处理完了")),
+    );
     const modes = el("div", "remind-modes");
-    for (const [key, label] of [["event", tr("按事件")], ["session", tr("按会话")]] as const) {
+    for (const [key, label] of [
+      ["event", tr("按事件")],
+      ["session", tr("按会话")],
+    ] as const) {
       const on = (key === "session") === this.grouped;
       const b = el("button", `remind-mode${on ? " on" : ""}`, label);
       b.type = "button";
@@ -279,7 +285,9 @@ export class ReminderCenter {
       const head = el("div", "remind-card-head");
       const approvals = rows.filter((r) => r.kind === "approval").length;
       const asks = rows.filter((r) => r.kind === "ask").length;
-      const tag = [approvals ? tr("待确认 {p1}", { p1: approvals }) : "", asks ? tr("待回答 {p1}", { p1: asks }) : ""].filter(Boolean).join(" · ");
+      const tag = [approvals ? tr("待确认 {p1}", { p1: approvals }) : "", asks ? tr("待回答 {p1}", { p1: asks }) : ""]
+        .filter(Boolean)
+        .join(" · ");
       head.append(el("span", "remind-card-name", first.sessionId ? first.sessionName : tr("其它")));
       if (tag) head.append(el("span", "remind-card-tag", tag));
       head.append(el("span", "remind-card-time", relativeTime(Math.max(...rows.map((r) => r.createdAt)))));
@@ -293,7 +301,8 @@ export class ReminderCenter {
         line.onclick = () => this.go(r);
         card.append(line);
       }
-      if (first.sessionId && muted.has(first.sessionId)) card.append(el("div", "remind-card-note", tr("这个会话静音中，不计角标")));
+      if (first.sessionId && muted.has(first.sessionId))
+        card.append(el("div", "remind-card-note", tr("这个会话静音中，不计角标")));
       out.push(card);
     }
     if (settled.length) {
@@ -306,7 +315,10 @@ export class ReminderCenter {
   private row(r: Reminder, settled: boolean, isMuted: boolean): HTMLElement {
     /* 会话已经不在（删了 / 换了机器）→ 那一条灰掉不可点：点过去只会开一个空会话。 */
     const gone = !!r.sessionId && !this.hooks.hasSession(r.sessionId);
-    const row = el("button", `remind-row${settled ? " settled" : ""}${isMuted ? " muted" : ""}${gone ? " missing" : ""}`);
+    const row = el(
+      "button",
+      `remind-row${settled ? " settled" : ""}${isMuted ? " muted" : ""}${gone ? " missing" : ""}`,
+    );
     row.type = "button";
     row.dataset.reminderId = r.id;
     if (gone) row.disabled = true;
@@ -374,7 +386,8 @@ function bellIcon(): SVGSVGElement {
 type Bucket = "today" | "yesterday" | "earlier";
 
 function dayBucket(at: number): Bucket {
-  const same = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const same = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   const when = new Date(at);
   const now = new Date();
   if (same(when, now)) return "today";

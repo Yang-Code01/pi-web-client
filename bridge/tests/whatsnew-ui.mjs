@@ -116,7 +116,11 @@ try {
   check(Boolean(created), `会话（${created.sessionId}）`);
 
   browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "zh-CN" });
+  const ctx = await browser.newContext({
+    viewport: { width: 1360, height: 900 },
+    deviceScaleFactor: 2,
+    locale: "zh-CN",
+  });
   await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => {
@@ -139,10 +143,14 @@ try {
   check(labels.includes("pi") && labels.includes("本项目"), `两个分段（${labels.join(" / ")}）`);
 
   await page.locator('.st-seg__btn[data-tab="whatsnew"]').click();
-  const ours = await until(async () => {
-    const t = await bodyText();
-    return t.includes("当前版本") && t.length > 200 ? t : null;
-  }, 15000, "self changelog");
+  const ours = await until(
+    async () => {
+      const t = await bodyText();
+      return t.includes("当前版本") && t.length > 200 ? t : null;
+    },
+    15000,
+    "self changelog",
+  );
   check(ours.includes("当前版本 0.1.0"), "顶部显示项目的版本");
   check(ours.includes("历史分页与子代理设置"), "正文是我们自己的批次标题");
   check(ours.includes("#228") || ours.includes("#229"), "条目带 PR 锚点");
@@ -172,17 +180,27 @@ try {
   // ---------------------------------------------------------------- B. 切回 pi 那份
   log("B. 切回「pi」那段");
   await page.locator('.st-seg__btn[data-tab="changelog"]').click();
-  const pi = await until(async () => {
-    const t = await bodyText();
-    return t.includes("Changelog") && t.length > 200 ? t : null;
-  }, 15000, "pi changelog");
+  const pi = await until(
+    async () => {
+      const t = await bodyText();
+      return t.includes("Changelog") && t.length > 200 ? t : null;
+    },
+    15000,
+    "pi changelog",
+  );
   check(!pi.includes("历史分页与子代理设置"), "pi 那页没有我们的批次（两份不串味）");
   check((await page.locator(".st-seg__btn.on").innerText()).trim() === "pi", "分段亮回「pi」");
 
   // ---------------------------------------------------------------- C. /whatsnew 直达
   log("C. 关掉面板，敲 /whatsnew");
   // 阅读态没有设置头部了（D406），关闭用页面右上那颗 ✕。
-  check((await page.locator(".st-head").isVisible().catch(() => false)) === false, "阅读态没有设置头部");
+  check(
+    (await page
+      .locator(".st-head")
+      .isVisible()
+      .catch(() => false)) === false,
+    "阅读态没有设置头部",
+  );
   await page.locator(".cl-close").click();
   await until(async () => (await page.locator(".settings-sheet").count()) === 0, 5000, "sheet closed");
   await page.locator(".composer textarea").fill("/whatsnew");
@@ -196,16 +214,24 @@ try {
   log("D. 点条目末尾的 D 引用，打开 docs/DECISIONS.md");
   // 旧的正文链接（markdown 那套的 a.file-link）随结构化条目一起没了；现在路径在 chip 上（D406）。
   await page.locator(".cl-timeline button.ref").first().click();
-  const shown = await until(async () => {
-    const n = page.locator(".viewer .viewer-path");
-    return (await n.count()) ? n.first().innerText() : null;
-  }, 10000, "viewer opened");
+  const shown = await until(
+    async () => {
+      const n = page.locator(".viewer .viewer-path");
+      return (await n.count()) ? n.first().innerText() : null;
+    },
+    10000,
+    "viewer opened",
+  );
   check(shown.includes("DECISIONS.md"), `预览里打开的是 ${shown}`);
   // 只看路径会假通过：解析错 cwd 时路径照旧显示，正文却是空的。
-  const previewText = await until(async () => {
-    const t = await page.locator(".viewer-body").first().innerText();
-    return t.includes("D195") ? t : null;
-  }, 15000, "DECISIONS 正文");
+  const previewText = await until(
+    async () => {
+      const t = await page.locator(".viewer-body").first().innerText();
+      return t.includes("D195") ? t : null;
+    },
+    15000,
+    "DECISIONS 正文",
+  );
   check(previewText.includes("D195"), "预览里读到的确实是 DECISIONS.md 正文");
   // D308：从面板里点开的预览压在面板上面，面板自己不许被关 —— 关掉预览还得回到这一页。
   check((await page.locator(".settings-sheet").count()) === 1, "点链接后更新日志面板还在");

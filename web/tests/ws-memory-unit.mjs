@@ -70,7 +70,11 @@ test("parseLast：丢掉结构不对的条目，留下好的（坏数据不能�
     notObject: "s4",
     nullish: null,
   });
-  assert.deepEqual(parseLast(raw), { good: { id: "s1", at: 2 }, noAt: { id: "s2", at: 0 }, badAt: { id: "s3", at: 0 } });
+  assert.deepEqual(parseLast(raw), {
+    good: { id: "s1", at: 2 },
+    noAt: { id: "s2", at: 0 },
+    badAt: { id: "s3", at: 0 },
+  });
 });
 
 // ---------------------------------------------------------------- 写入与剪枝

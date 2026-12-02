@@ -65,14 +65,70 @@ export interface StyleTable {
 
 /** 老式索引色（ECMA-376 §18.8.27）。只到 63；64 是「自动」。 */
 const INDEXED = [
-  "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
-  "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
-  "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080",
-  "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF",
-  "000080", "FF00FF", "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF",
-  "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC", "CC99FF", "FFCC99",
-  "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696",
-  "003366", "339966", "003300", "333300", "993300", "993366", "333399", "333333",
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "800000",
+  "008000",
+  "000080",
+  "808000",
+  "800080",
+  "008080",
+  "C0C0C0",
+  "808080",
+  "9999FF",
+  "993366",
+  "FFFFCC",
+  "CCFFFF",
+  "660066",
+  "FF8080",
+  "0066CC",
+  "CCCCFF",
+  "000080",
+  "FF00FF",
+  "FFFF00",
+  "00FFFF",
+  "800080",
+  "800000",
+  "008080",
+  "0000FF",
+  "00CCFF",
+  "CCFFFF",
+  "CCFFCC",
+  "FFFF99",
+  "99CCFF",
+  "FF99CC",
+  "CC99FF",
+  "FFCC99",
+  "3366FF",
+  "33CCCC",
+  "99CC00",
+  "FFCC00",
+  "FF9900",
+  "FF6600",
+  "666699",
+  "969696",
+  "003366",
+  "339966",
+  "003300",
+  "333300",
+  "993300",
+  "993366",
+  "333399",
+  "333333",
 ];
 
 /**
@@ -83,7 +139,20 @@ const INDEXED = [
  * `<color theme="1"/>`，按 XML 顺序会解析成白色，整张表的正文会消失（2026-11-16 用 WPS
  * 打开 `theme 0…11` 的样张逐格对色确认）。
  */
-const THEME_SLOTS = ["lt1", "dk1", "lt2", "dk2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+const THEME_SLOTS = [
+  "lt1",
+  "dk1",
+  "lt2",
+  "dk2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hlink",
+  "folHlink",
+];
 
 /** `#RRGGBB` → 按 Excel 的 tint 算法调亮/调暗（在 HLS 的亮度上做）。 */
 export function tint(rgb: string, t: number): string {
@@ -120,7 +189,10 @@ export function tint(rgb: string, t: number): string {
     else v = p;
     return Math.round(v * 255);
   };
-  return `#${[ch(h + 1 / 3), ch(h), ch(h - 1 / 3)].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  return `#${[ch(h + 1 / 3), ch(h), ch(h - 1 / 3)]
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase()}`;
 }
 
 /** 主题色板：`theme1.xml` 的 clrScheme，按 THEME_SLOTS 顺序给 `#RRGGBB`。 */
@@ -147,7 +219,8 @@ const H_ALIGN: Record<string, "l" | "c" | "r" | "j"> = { left: "l", center: "c",
 function colorOf(tag: string | undefined, theme: string[], palette: string[] = INDEXED): string | null {
   if (!tag) return null;
   const rgb = attr(tag, "rgb");
-  if (rgb && /^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(rgb)) return `#${(rgb.length === 8 ? rgb.slice(2) : rgb).toUpperCase()}`;
+  if (rgb && /^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(rgb))
+    return `#${(rgb.length === 8 ? rgb.slice(2) : rgb).toUpperCase()}`;
   const idx = attr(tag, "indexed");
   if (idx !== null && /^\d+$/.test(idx)) {
     // 64 及以后是「自动 / 系统色」，别自作主张。
@@ -258,7 +331,7 @@ function readFills(xml: string, theme: string[], palette: string[]): (string | n
     const bg = colorOf(/<bgColor\b[^>]*\/?>/.exec(inner)?.[0], theme, palette);
     // 纯色填充：Excel 把颜色写在 fgColor 上；花纹填充只在超过 50% 密度的花纹上才算「看得出底色」。
     if (kind === "solid") out.push(fg ?? bg);
-    else out.push(fg && /^(dark|medium)/i.test(kind) ? fg : bg ?? fg);
+    else out.push(fg && /^(dark|medium)/i.test(kind) ? fg : (bg ?? fg));
   }
   return out;
 }
@@ -278,7 +351,10 @@ function readBorders(xml: string, theme: string[], palette: string[]): WireBorde
       // 写成子元素 `<left><style val="thin"/></left>`（顺序还可能是 color 在前）。两种都得认。
       const style = attr(el[1] ?? "", "style") ?? attr(/<style\b[^>]*\/?>/.exec(el[2] ?? "")?.[0] ?? "", "val");
       if (!style || style === "none") continue;
-      bd[side[0] as "t" | "r" | "b" | "l"] = edgeCss(style, colorOf(/<color\b[^>]*\/?>/.exec(el[2] ?? "")?.[0], theme, palette));
+      bd[side[0] as "t" | "r" | "b" | "l"] = edgeCss(
+        style,
+        colorOf(/<color\b[^>]*\/?>/.exec(el[2] ?? "")?.[0], theme, palette),
+      );
     }
     out.push(bd);
   }

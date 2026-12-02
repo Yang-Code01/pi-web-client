@@ -48,7 +48,13 @@ for (const [i, name] of names.entries()) {
   const at = new Date(Date.now() - (i + 1) * 3600_000).toISOString();
   const rows = [
     { type: "session", version: 3, id, timestamp: at, cwd: CWD },
-    { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: `${name}的工作` }] } },
+    {
+      type: "message",
+      id: "m1",
+      parentId: null,
+      timestamp: at,
+      message: { role: "user", content: [{ type: "text", text: `${name}的工作` }] },
+    },
     { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name },
   ];
   const file = path.join(dir, `${id}.jsonl`);

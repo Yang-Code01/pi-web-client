@@ -7,7 +7,15 @@ export type Volume = { root: string; total: number; free: number };
 export type FileStat = { name: string; size: number; mtime: number };
 
 /** D110: `errCode` 让前端把 `error` 那句中文换成本地语言（见 web/src/i18n 的 errText）。 */
-type Listing = { path: string; parent: string | null; dirs: string[]; files?: string[]; volumes?: Volume[]; error?: string; errCode?: string };
+type Listing = {
+  path: string;
+  parent: string | null;
+  dirs: string[];
+  files?: string[];
+  volumes?: Volume[];
+  error?: string;
+  errCode?: string;
+};
 
 /** Used/total for one drive root; null when the volume refuses to answer (a sleeping network drive). */
 function volumeOf(root: string): Volume | null {
@@ -52,9 +60,12 @@ export function listDirs(raw: string, withFiles = false): Listing {
     }
     return { path: "", parent: null, dirs: drives, volumes, ...(withFiles ? { files: [] } : {}) };
   }
-  const order = (a: string, b: string) => Number(a.startsWith(".")) - Number(b.startsWith(".")) || a.localeCompare(b, "zh-CN");
+  const order = (a: string, b: string) =>
+    Number(a.startsWith(".")) - Number(b.startsWith(".")) || a.localeCompare(b, "zh-CN");
   try {
-    const entries = fs.readdirSync(abs, { withFileTypes: true }).filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+    const entries = fs
+      .readdirSync(abs, { withFileTypes: true })
+      .filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
     const dirs = entries
       .filter((d) => d.isDirectory() || (d.isSymbolicLink() && isDir(path.join(abs, d.name))))
       .map((d) => d.name)
@@ -69,7 +80,14 @@ export function listDirs(raw: string, withFiles = false): Listing {
       .slice(0, 2000);
     return { path: abs, parent, dirs, files };
   } catch (err: any) {
-    return { path: abs, parent, dirs: [], ...(withFiles ? { files: [] } : {}), error: err?.code === "ENOENT" ? "目录不存在" : `读不了这个目录：${err?.code ?? err}`, errCode: err?.code === "ENOENT" ? "dirs_missing" : "dirs_unreadable" };
+    return {
+      path: abs,
+      parent,
+      dirs: [],
+      ...(withFiles ? { files: [] } : {}),
+      error: err?.code === "ENOENT" ? "目录不存在" : `读不了这个目录：${err?.code ?? err}`,
+      errCode: err?.code === "ENOENT" ? "dirs_missing" : "dirs_unreadable",
+    };
   }
 }
 
@@ -143,7 +161,9 @@ function byName(a: DirEntry, b: DirEntry): number {
 export function filterEntries(entries: DirEntry[], q: string): DirEntry[] {
   const needle = q.trim().toLowerCase();
   if (!needle) return entries;
-  return entries.filter((e) => e.name.toLowerCase().includes(needle) || (e.rel ? e.rel.toLowerCase().includes(needle) : false));
+  return entries.filter(
+    (e) => e.name.toLowerCase().includes(needle) || (e.rel ? e.rel.toLowerCase().includes(needle) : false),
+  );
 }
 
 /**
@@ -157,7 +177,7 @@ export function orderEntries(entries: DirEntry[], sort: DirSort, dir: "asc" | "d
   const cmp = (a: DirEntry, b: DirEntry): number => {
     if (sort === "name") return byName(a, b) * mul;
     if (a.kind === "dir" || b.kind === "dir") return byName(a, b);
-    const key = sort === "size" ? ((a.size ?? -1) - (b.size ?? -1)) : ((a.mtime ?? 0) - (b.mtime ?? 0));
+    const key = sort === "size" ? (a.size ?? -1) - (b.size ?? -1) : (a.mtime ?? 0) - (b.mtime ?? 0);
     return key * mul || byName(a, b) * mul;
   };
   return entries.slice().sort((a, b) => (a.kind === b.kind ? cmp(a, b) : a.kind === "dir" ? -1 : 1));
@@ -175,7 +195,12 @@ const cacheKey = (abs: string): string => (process.platform === "win32" ? abs.to
 
 type Measured = { size: number; mtime: number };
 
-async function measure(abs: string, entries: DirEntry[], into: Map<string, Measured>, deadline: number): Promise<boolean> {
+async function measure(
+  abs: string,
+  entries: DirEntry[],
+  into: Map<string, Measured>,
+  deadline: number,
+): Promise<boolean> {
   let at = 0;
   let done = true;
   const keyOf = (e: DirEntry): string => e.rel ?? e.name;
@@ -252,12 +277,23 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     }
     const entries: DirEntry[] = drives.map((name) => ({ name, kind: "dir" }));
     const page = pageEntries(orderEntries(entries, "name", "asc"), offset, limit);
-    return { path: "", parent: null, total: entries.length, truncated: false, entries: page, dirs: page.map((e) => e.name), volumes, ...(withFiles ? { files: [] } : {}) };
+    return {
+      path: "",
+      parent: null,
+      total: entries.length,
+      truncated: false,
+      entries: page,
+      dirs: page.map((e) => e.name),
+      volumes,
+      ...(withFiles ? { files: [] } : {}),
+    };
   }
 
   let entries: DirEntry[];
   try {
-    const dirents = (await fs.promises.readdir(abs, { withFileTypes: true })).filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+    const dirents = (await fs.promises.readdir(abs, { withFileTypes: true })).filter(
+      (d) => !/^(\$|System Volume Information$)/i.test(d.name),
+    );
     entries = [];
     for (const d of dirents) {
       if (d.isDirectory()) entries.push({ name: d.name, kind: "dir" });
@@ -267,7 +303,16 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
       else if (d.isSymbolicLink()) entries.push({ name: d.name, kind: isDir(path.join(abs, d.name)) ? "dir" : "file" });
     }
   } catch (err: any) {
-    return { path: abs, parent, total: 0, truncated: false, entries: [], dirs: [], ...(withFiles ? { files: [] } : {}), ...errorOf(err) };
+    return {
+      path: abs,
+      parent,
+      total: 0,
+      truncated: false,
+      entries: [],
+      dirs: [],
+      ...(withFiles ? { files: [] } : {}),
+      ...errorOf(err),
+    };
   }
 
   let truncated = false;
@@ -300,7 +345,8 @@ export async function listDirPage(raw: string, opts: DirPageQuery = {}): Promise
     // 前端看到 statsPending 会隔一会儿再问一次，那时缓存已经热了。
     statsPending = !finished;
   }
-  const ordered = statsPending && sort !== "name" ? orderEntries(filtered, "name", "asc") : orderEntries(filtered, sort, dirOrder);
+  const ordered =
+    statsPending && sort !== "name" ? orderEntries(filtered, "name", "asc") : orderEntries(filtered, sort, dirOrder);
   const page = pageEntries(ordered, offset, limit);
   return {
     path: abs,
@@ -347,7 +393,9 @@ export function statFiles(raw: string): FileStat[] {
   const abs = path.resolve(target);
   let entries: fs.Dirent[];
   try {
-    entries = fs.readdirSync(abs, { withFileTypes: true }).filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
+    entries = fs
+      .readdirSync(abs, { withFileTypes: true })
+      .filter((d) => !/^(\$|System Volume Information$)/i.test(d.name));
   } catch {
     return [];
   }
@@ -372,7 +420,9 @@ export function statFiles(raw: string): FileStat[] {
 export function clipboardFiles(): Promise<string[]> {
   const run = (cmd: string, args: string[]) =>
     new Promise<string>((resolve, reject) => {
-      execFile(cmd, args, { timeout: 8000, windowsHide: true, encoding: "utf8" }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+      execFile(cmd, args, { timeout: 8000, windowsHide: true, encoding: "utf8" }, (err, stdout) =>
+        err ? reject(err) : resolve(stdout),
+      );
     });
   const lines = (out: string) =>
     out
@@ -381,11 +431,13 @@ export function clipboardFiles(): Promise<string[]> {
       .filter(Boolean);
   if (process.platform === "win32") {
     // Windows PowerShell 5.1 (STA, has -Format FileDropList); UTF-8 out so CJK paths survive.
-    const script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }";
+    const script =
+      "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }";
     return run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]).then(lines);
   }
   if (process.platform === "darwin") {
-    const script = 'set out to ""\ntry\nrepeat with f in (the clipboard as «class furl» as list)\nset out to out & POSIX path of f & linefeed\nend repeat\nend try\nreturn out';
+    const script =
+      'set out to ""\ntry\nrepeat with f in (the clipboard as «class furl» as list)\nset out to out & POSIX path of f & linefeed\nend repeat\nend try\nreturn out';
     return run("osascript", ["-e", script]).then(lines);
   }
   return run("xclip", ["-selection", "clipboard", "-t", "text/uri-list", "-o"]).then((out) =>
@@ -412,7 +464,8 @@ function checkEntryName(kind: EntryKind, rawName: string): string {
   if (process.platform === "win32") {
     if (/[<>:"|?*]/.test(name)) throw new Error(`${kind}名不能包含 < > : " | ? *`);
     if (/[. ]$/.test(name)) throw new Error(`Windows 下${kind}名不能以空格或 . 结尾`);
-    if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(name)) throw new Error(`「${name}」是 Windows 保留名，换一个`);
+    if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(name))
+      throw new Error(`「${name}」是 Windows 保留名，换一个`);
   }
   return name;
 }
@@ -435,7 +488,11 @@ export function makeDir(parent: string, rawName: string): string {
     fs.mkdirSync(target);
   } catch (err: any) {
     if (err?.code === "EEXIST") throw new Error(`已经存在：${target}`);
-    throw new Error(err?.code === "EACCES" || err?.code === "EPERM" ? `没有权限在这里建文件夹：${base}` : `建不了：${err?.message ?? err}`);
+    throw new Error(
+      err?.code === "EACCES" || err?.code === "EPERM"
+        ? `没有权限在这里建文件夹：${base}`
+        : `建不了：${err?.message ?? err}`,
+    );
   }
   return target;
 }

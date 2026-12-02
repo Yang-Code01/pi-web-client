@@ -19,7 +19,7 @@ function runCli(args, label) {
     cwd: REPO_DIR,
     encoding: "utf8",
     timeout: 8 * 60 * 1000,
-    windowsHide: true
+    windowsHide: true,
   });
   if (result.status !== 0) {
     const tail = `${result.stdout || ""}\n${result.stderr || ""}`.trim().slice(-4000);
@@ -37,7 +37,7 @@ function audioCodec(file) {
   return execFileSync(
     ffprobe,
     ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file],
-    { encoding: "utf8", windowsHide: true }
+    { encoding: "utf8", windowsHide: true },
   ).trim();
 }
 
@@ -65,7 +65,7 @@ test(
       repoDir: REPO_DIR,
       name: envName,
       build: true,
-      log: (line) => console.log(`[env] ${line}`)
+      log: (line) => console.log(`[env] ${line}`),
     });
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-web-e2e-smoke-"));
     const bugOut = path.join(root, "bug");
@@ -87,9 +87,9 @@ test(
           "cli-smoke",
           "--title",
           "CLI 冒烟",
-          "--no-tts"
+          "--no-tts",
         ],
-        "bug"
+        "bug",
       );
       const bugSpec = readJson(path.join(bugOut, "spec.json"));
       assert.equal(bugSpec.schema, 1);
@@ -122,9 +122,9 @@ test(
           "cli-smoke-change",
           "--title",
           "CLI 变更冒烟",
-          "--no-tts"
+          "--no-tts",
         ],
-        "change"
+        "change",
       );
       const changeSpec = readJson(path.join(changeOut, "spec.json"));
       const beforeVideo = assertSide(changeSpec, "before", changeOut);
@@ -147,26 +147,33 @@ test(
       const { chromium } = await loadPlaywright();
       browser = await chromium.launch({
         headless: true,
-        args: ["--autoplay-policy=no-user-gesture-required"]
+        args: ["--autoplay-policy=no-user-gesture-required"],
       });
       const page = await browser.newPage();
       const pageErrors = [];
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.goto(pathToFileURL(changeHtml).href);
       await page.waitForSelector("video");
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll("video")].every((video) => video.readyState >= 2)
-      );
+      await page.waitForFunction(() => [...document.querySelectorAll("video")].every((video) => video.readyState >= 2));
       await page.click(".chip");
       await page.click("[data-sync-play]");
       await page.waitForTimeout(500);
       const paused = await page.$$eval("video", (videos) => videos.map((video) => video.paused));
       assert.ok(paused.length >= 2, "报告里没有 before/after 两段视频");
-      assert.ok(paused.every((value) => value === false), "点同步播放后仍有视频没有播放");
+      assert.ok(
+        paused.every((value) => value === false),
+        "点同步播放后仍有视频没有播放",
+      );
       await page.$eval('video[data-side="after"]', (video) => video.pause());
       await page.waitForTimeout(300);
-      const solo = await page.$$eval("video", (videos) => videos.map((video) => ({ side: video.dataset.side, paused: video.paused })));
-      assert.equal(solo.find((item) => item.side === "before").paused, false, "单独暂停 after 后 before 不应被带着暂停");
+      const solo = await page.$$eval("video", (videos) =>
+        videos.map((video) => ({ side: video.dataset.side, paused: video.paused })),
+      );
+      assert.equal(
+        solo.find((item) => item.side === "before").paused,
+        false,
+        "单独暂停 after 后 before 不应被带着暂停",
+      );
       assert.equal(solo.find((item) => item.side === "after").paused, true, "单独暂停 after 失败");
       assert.deepEqual(pageErrors, [], `报告脚本报错：${pageErrors.join("; ")}`);
       const active = await page.$$eval(".chip.active", (chips) => chips.length);
@@ -180,5 +187,5 @@ test(
       }
       fs.rmSync(root, { recursive: true, force: true });
     }
-  }
+  },
 );

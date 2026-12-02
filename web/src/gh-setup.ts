@@ -321,7 +321,11 @@ function copyText(text: string, btn: HTMLButtonElement): void {
       btn.textContent = before;
     }, 1200);
   };
-  if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(text).then(() => flash(tr("已复制")), () => flash(tr("复制失败")));
+  if (navigator.clipboard?.writeText)
+    void navigator.clipboard.writeText(text).then(
+      () => flash(tr("已复制")),
+      () => flash(tr("复制失败")),
+    );
   else {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -344,7 +348,9 @@ export function renderGhCard(data: GhCardData, actions: GhCardActions): HTMLElem
 
   const head = el("div", "ghs-head");
   if (!data.installed) {
-    head.append(el("span", "ghs-title", data.mode === "line" ? tr("没装 gh：评审走内置 REST") : tr("GitHub CLI 还没就绪")));
+    head.append(
+      el("span", "ghs-title", data.mode === "line" ? tr("没装 gh：评审走内置 REST") : tr("GitHub CLI 还没就绪")),
+    );
     head.append(
       el(
         "span",
@@ -358,7 +364,9 @@ export function renderGhCard(data: GhCardData, actions: GhCardActions): HTMLElem
     head.append(el("span", "ghs-title", data.mode === "line" ? tr("gh 没登录：评审用 PAT") : tr("gh 还没登录")));
     head.append(el("span", "ghs-sub", tr("浏览器里确认一次即可，不用复制令牌。")));
   } else {
-    head.append(el("span", "ghs-title", tr("gh {p1} · 已登录 {p2}", { p1: data.version || "?", p2: data.accounts[0] ?? "?" })));
+    head.append(
+      el("span", "ghs-title", tr("gh {p1} · 已登录 {p2}", { p1: data.version || "?", p2: data.accounts[0] ?? "?" })),
+    );
   }
   box.append(head);
 
@@ -382,7 +390,8 @@ export function renderGhCard(data: GhCardData, actions: GhCardActions): HTMLElem
       copy.onclick = () => copyText(data.plan.text, copy);
       cmd.append(copy);
       box.append(cmd);
-      if (data.plan.elevated && !data.plan.run) box.append(el("div", "ghs-hint", tr("需要管理员权限：复制到终端里执行。")));
+      if (data.plan.elevated && !data.plan.run)
+        box.append(el("div", "ghs-hint", tr("需要管理员权限：复制到终端里执行。")));
     } else {
       box.append(el("div", "ghs-hint", tr("这台机器上没有可用的包管理器，请按官网安装。")));
     }

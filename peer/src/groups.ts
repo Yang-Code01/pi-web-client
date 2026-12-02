@@ -58,7 +58,10 @@ export function normalizeGroup(raw: unknown): Group | null {
   }
   return {
     id,
-    name: String(src.name ?? "").trim().slice(0, 64) || "群聊",
+    name:
+      String(src.name ?? "")
+        .trim()
+        .slice(0, 64) || "群聊",
     members,
     owner: String(src.owner ?? ""),
     createdAt: Number(src.createdAt) || Date.now(),
@@ -66,7 +69,9 @@ export function normalizeGroup(raw: unknown): Group | null {
     at: Number(src.at) || Date.now(),
     ...(src.announceOnly === true ? { announceOnly: true } : {}),
     // publisher 参与写权限判定：形状不对就当没配，别把带空格的字符串塞进名册当幽灵成员（评审 #11）。
-    ...(typeof src.publisher === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(src.publisher) ? { publisher: src.publisher } : {}),
+    ...(typeof src.publisher === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(src.publisher)
+      ? { publisher: src.publisher }
+      : {}),
   };
 }
 
@@ -241,26 +246,26 @@ export class Groups {
     // 从没进过组的新机器仍可以正常接管：先被发布者拉进组（拿到 v），再打开开关走 v+1。
     const takeover = Boolean(
       before &&
-        next.announceOnly === true &&
-        next.publisher &&
-        next.publisher === claimer &&
-        next.publisher !== before.publisher &&
-        !before.publisher &&
-        before.owner === claimer,
+      next.announceOnly === true &&
+      next.publisher &&
+      next.publisher === claimer &&
+      next.publisher !== before.publisher &&
+      !before.publisher &&
+      before.owner === claimer,
     );
     if (!takeover && before && (next.v < before.v || (next.v === before.v && next.at <= before.at))) return null;
     // 发布者必须在新名册里：旧名单满员时不能把他挤掉（评审 #2）。
     // 补进去的是「完整身份」而不是裸 nodeId：before 里已经有昵称/头像就沿用（评审 #9）。
     const pub = next.publisher;
     const pubIdentity = pub
-      ? (next.members.find((m) => m.nodeId === pub) ??
-        before?.members.find((m) => m.nodeId === pub) ?? { nodeId: pub })
+      ? (next.members.find((m) => m.nodeId === pub) ?? before?.members.find((m) => m.nodeId === pub) ?? { nodeId: pub })
       : null;
     let incoming: PeerIdentity[] = next.members;
     if (pubIdentity && !next.members.some((m) => m.nodeId === pubIdentity.nodeId)) {
       // 满员也要补：publisher 不在名册里会让只读群没人能写（评审 #3）。
       // 挤掉最后一位（最近拉进来的）而不是发布者；名册本身仍受 MAX 约束。
-      const room = next.members.length >= MAX_GROUP_MEMBERS ? next.members.slice(0, MAX_GROUP_MEMBERS - 1) : next.members;
+      const room =
+        next.members.length >= MAX_GROUP_MEMBERS ? next.members.slice(0, MAX_GROUP_MEMBERS - 1) : next.members;
       incoming = [pubIdentity, ...room];
     }
     const seen = new Set<string>();
@@ -272,9 +277,10 @@ export class Groups {
         return true;
       })
       .slice(0, MAX_GROUP_MEMBERS);
-    const merged: Group = takeover && before
-      ? { ...next, v: before.v + 1, at: Math.max(next.at, Date.now()), members }
-      : { ...next, members };
+    const merged: Group =
+      takeover && before
+        ? { ...next, v: before.v + 1, at: Math.max(next.at, Date.now()), members }
+        : { ...next, members };
     const after: Group = { ...merged, ...(merged.members.some((m) => m.nodeId === me) ? {} : { left: true }) };
     this.put(after);
     return { before, after };

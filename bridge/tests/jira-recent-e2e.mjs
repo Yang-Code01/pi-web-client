@@ -21,7 +21,14 @@ const { handleJira, recentJql, adfMentions, pickRecentComment } = await import("
 const ME = "acc-me";
 const issue = (key, updated) => ({
   key,
-  fields: { summary: `S ${key}`, issuetype: { name: "Bug" }, priority: null, status: { name: "Open" }, assignee: null, updated },
+  fields: {
+    summary: `S ${key}`,
+    issuetype: { name: "Bug" },
+    priority: null,
+    status: { name: "Open" },
+    assignee: null,
+    updated,
+  },
 });
 const mention = (id) => ({ type: "mention", attrs: { id, text: "@x" } });
 const doc = (...content) => ({ type: "doc", content: [{ type: "paragraph", content }] });
@@ -92,7 +99,11 @@ async function call(method, route, body) {
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 
-await call("PUT", "/api/jira/config", { siteUrl: "https://acme.atlassian.net", email: "me@acme.com", apiKey: "tok-123456" });
+await call("PUT", "/api/jira/config", {
+  siteUrl: "https://acme.atlassian.net",
+  email: "me@acme.com",
+  apiKey: "tok-123456",
+});
 
 test("JQL 由桥写死；accountId 形状不对就不拼", () => {
   assert.equal(recentJql("mentions", ME), `comment ~ "${ME}" ORDER BY updated DESC`);
@@ -112,10 +123,13 @@ test("mentions：别人 @ 我的那条，按评论时间新到旧；读不到评
   const out = await call("GET", "/api/jira/recent?kind=mentions&jql=project%3DX");
   assert.equal(out.status, 200);
   assert.ok(lastJql.startsWith("comment ~"), "页面传的 jql 被忽略");
-  assert.deepEqual(out.json.items.map((x) => [x.key, x.comment.id, x.comment.author]), [
-    ["A-2", "21", "carol"],
-    ["A-1", "12", "bob"],
-  ]);
+  assert.deepEqual(
+    out.json.items.map((x) => [x.key, x.comment.id, x.comment.author]),
+    [
+      ["A-2", "21", "carol"],
+      ["A-1", "12", "bob"],
+    ],
+  );
   assert.equal(out.json.skipped, 1);
   assert.equal(out.json.items[0].summary, "S A-2");
   assert.equal(out.json.items[0].comment.body.type, "doc");
@@ -125,10 +139,13 @@ test("replied：我写的最新一条；只改字段的工单不出现", async (
   const out = await call("GET", "/api/jira/recent?kind=replied");
   assert.equal(out.status, 200);
   assert.ok(lastJql.includes("updatedBy"));
-  assert.deepEqual(out.json.items.map((x) => [x.key, x.comment.id]), [
-    ["A-1", "13"],
-    ["A-3", "31"],
-  ]);
+  assert.deepEqual(
+    out.json.items.map((x) => [x.key, x.comment.id]),
+    [
+      ["A-1", "13"],
+      ["A-3", "31"],
+    ],
+  );
 });
 
 test("60 秒缓存；refresh=1 绕过", async () => {

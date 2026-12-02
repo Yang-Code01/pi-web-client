@@ -84,7 +84,11 @@ check("拼回逐字节相同", parts.map((p) => p.text).join("\n") === secs[0]);
 const blocks = splitBlocks("a\n\nb\n\n\nc");
 check("空行分块", blocks.length === 3 && blocks[2] === "c", JSON.stringify(blocks));
 const chunks = packChunks(["x".repeat(30), "y".repeat(30), "z".repeat(30)], 70);
-check("分块不超过上限", chunks.every((c) => c.length <= 70), chunks.map((c) => c.length).join(","));
+check(
+  "分块不超过上限",
+  chunks.every((c) => c.length <= 70),
+  chunks.map((c) => c.length).join(","),
+);
 check("分块内容不丢", chunks.join("").replace(/\n/g, "").length === 90);
 const big = packChunks([Array.from({ length: 10 }, (_, i) => `line ${i}`).join("\n")], 20);
 check("超长块按行切", big.length > 1 && big.every((c) => c.length <= 20), big.map((c) => c.length).join(","));
@@ -134,7 +138,10 @@ check(
   `${splitBlocks(first.sections[0].src).length} → ${splitBlocks(first.sections[0].out).length}`,
 );
 check("表格行被翻译但结构没变", tableDiff(first.sections[1].src, first.sections[1].out) === null);
-check("gen 与 out 初始相同", first.sections.every((s) => s.gen === s.out));
+check(
+  "gen 与 out 初始相同",
+  first.sections.every((s) => s.gen === s.out),
+);
 
 const before = calls;
 const keep = new Map(first.sections.map((s) => [s.heading || "\u0000preamble", s]));
@@ -157,7 +164,11 @@ doc.sections[1].out = doc.sections[1].out.replace("中止してください。",
 const reverse = async (body) =>
   body.split("【原文】\n")[1].split("\n\n【")[0].replace("中止してください。", "中止してください（改）。");
 const plan = await planSync(doc, run, reverse);
-check("只产生 1 处改动", plan.edits.length === 1, `${JSON.stringify(plan.edits.map((e) => e.before.slice(0, 30)))} warnings=${JSON.stringify(plan.warnings)}`);
+check(
+  "只产生 1 处改动",
+  plan.edits.length === 1,
+  `${JSON.stringify(plan.edits.map((e) => e.before.slice(0, 30)))} warnings=${JSON.stringify(plan.warnings)}`,
+);
 const applied = applySync(DOC, plan.edits);
 check("写回只动了表格那一块", applied.text.includes("中止してください（改）。") && applied.applied.length === 1);
 
@@ -224,14 +235,19 @@ const thinPara = { src: "本文の要約", gen: "本文的概要", out: "本文�
 const jaPara = await reverseBlock(thinPara, run, async () => "本文の要点をまとめたもの");
 check("日文稿里假名很少的正文块写回日文也不会被判错", jaPara.includes("要点"), jaPara);
 // 反向：整篇不是日文时（中文稿里只夹了一段日文引文），中文标题写回不能当成跑偏。
-const zhBody = "今天读了一段日本客户来信，里面写着自己最近在忙交付的事情，还提到下周会来上海出差，让我们提前把会议室和资料准备好。".repeat(2);
+const zhBody =
+  "今天读了一段日本客户来信，里面写着自己最近在忙交付的事情，还提到下周会来上海出差，让我们提前把会议室和资料准备好。".repeat(
+    2,
+  );
 const zhDoc = {
-  sections: [{
-    heading: "# 学习笔记",
-    src: `# 学习笔记\n\n今天读了一段「ありがとうございます」，意思是谢谢。\n\n${zhBody}\n`,
-    gen: `# 学习笔记\n\n今天读了一句感谢。\n\n${zhBody}\n`,
-    out: `# 学习笔记（二）\n\n今天读了一句感谢。\n\n${zhBody}\n`,
-  }],
+  sections: [
+    {
+      heading: "# 学习笔记",
+      src: `# 学习笔记\n\n今天读了一段「ありがとうございます」，意思是谢谢。\n\n${zhBody}\n`,
+      gen: `# 学习笔记\n\n今天读了一句感谢。\n\n${zhBody}\n`,
+      out: `# 学习笔记（二）\n\n今天读了一句感谢。\n\n${zhBody}\n`,
+    },
+  ],
 };
 const zhPlan = await planSync(zhDoc, run, async () => "# 学习笔记 二");
 check(
@@ -258,23 +274,50 @@ check("日文稿里确实是中文的块，写回日文仍然被拦", /日文/.t
 const sepPlan = await planSync(
   {
     sections: [
-      { heading: "# 見出し", src: "# 見出し\n\n本文です。\n\n---\n", gen: "# 标题\n\n这是正文。\n\n---\n", out: "# 我的标题\n\n这是正文。\n\n---\n" },
+      {
+        heading: "# 見出し",
+        src: "# 見出し\n\n本文です。\n\n---\n",
+        gen: "# 标题\n\n这是正文。\n\n---\n",
+        out: "# 我的标题\n\n这是正文。\n\n---\n",
+      },
       // `---` 被吞 + 尾部多了空行：一处真改动都没有。
-      { heading: "## 二", src: "## 二\n\n本文です。\n\n---\n", gen: "## 二\n\n这是正文。\n\n---\n", out: "## 二\n\n这是正文。\n\n---\n\n\n" },
+      {
+        heading: "## 二",
+        src: "## 二\n\n本文です。\n\n---\n",
+        gen: "## 二\n\n这是正文。\n\n---\n",
+        out: "## 二\n\n这是正文。\n\n---\n\n\n",
+      },
     ],
   },
   run,
   reverse,
 );
-check("尾部空行与 `---` 被吞都不算结构变了", sepPlan.edits.length === 1 && sepPlan.warnings.length === 0, `edits=${sepPlan.edits.length} warnings=${JSON.stringify(sepPlan.warnings)}`);
+check(
+  "尾部空行与 `---` 被吞都不算结构变了",
+  sepPlan.edits.length === 1 && sepPlan.warnings.length === 0,
+  `edits=${sepPlan.edits.length} warnings=${JSON.stringify(sepPlan.warnings)}`,
+);
 check("改写的是标题那一块", sepPlan.edits[0].before === "# 見出し", JSON.stringify(sepPlan.edits[0]));
 // 真的合并了段落（块数对不上）还是要退回整节重译。
 const merged = await planSync(
-  { sections: [{ heading: "## 二", src: "## 二\n\nAです。\n\nBです。\n", gen: "## 二\n\nA。\n\nB。\n", out: "## 二\n\nA。B。\n" }] },
+  {
+    sections: [
+      {
+        heading: "## 二",
+        src: "## 二\n\nAです。\n\nBです。\n",
+        gen: "## 二\n\nA。\n\nB。\n",
+        out: "## 二\n\nA。B。\n",
+      },
+    ],
+  },
   run,
   reverse,
 );
-check("块数真对不上时仍然整节重译", merged.warnings.length === 1 && merged.edits.length === 1, JSON.stringify(merged.warnings));
+check(
+  "块数真对不上时仍然整节重译",
+  merged.warnings.length === 1 && merged.edits.length === 1,
+  JSON.stringify(merged.warnings),
+);
 check("正文其余部分没被动", applied.text.startsWith("# 変更一覧") && applied.text.includes("注番を追加する。"));
 check("改的是表格行不是整篇", applied.text.split("\n").length === DOC.split("\n").length);
 
@@ -283,7 +326,11 @@ check("找不到的块报 missing", gone.missing.length === 1 && gone.applied.le
 
 /* ── 假模型返回了原文（偷懒） → 保留原文并告警 ───────────────────────── */
 const echo = async (chunk) => chunk;
-const lazy = await translateDoc("## 見出し\n\n連携種別がDIASに切り替える場合、オフラインで受領した納品書を中止してください。\n", run, echo);
+const lazy = await translateDoc(
+  "## 見出し\n\n連携種別がDIASに切り替える場合、オフラインで受領した納品書を中止してください。\n",
+  run,
+  echo,
+);
 check("照抄原文被拦下只告警不崩", lazy.sections[0].out.includes("連携種別") && lazy.warnings.length >= 0);
 
 /* ── 模型调用失败：绝不把「原文」当「译文」摆成翻完了 ──────────────── */
@@ -294,8 +341,16 @@ const jpOne = "## 見出し\n\n注番を追加する。\n";
 const dead = await translateDoc(jpOne, run, boom);
 check("调用失败时保留原文", dead.sections[0].out === dead.sections[0].src, dead.sections[0].out.slice(0, 30));
 check("调用失败时这节标 failed", dead.sections[0].failed === true);
-check("调用失败时 failures 带原始原因", dead.failures.length === 1 && /Connection error/.test(dead.failures[0]), JSON.stringify(dead.failures));
-check("调用失败也算告警", dead.warnings.some((w) => /Connection error/.test(w)), JSON.stringify(dead.warnings));
+check(
+  "调用失败时 failures 带原始原因",
+  dead.failures.length === 1 && /Connection error/.test(dead.failures[0]),
+  JSON.stringify(dead.failures),
+);
+check(
+  "调用失败也算告警",
+  dead.warnings.some((w) => /Connection error/.test(w)),
+  JSON.stringify(dead.warnings),
+);
 
 // 一篇里只挂了一节：失败的那节标 failed、保留原文，翻好的那节照常出译文、不算失败。
 const jpTwo = "## A\n\n注番を追加する。\n\n## B\n\n納品書を中止してください。\n";
@@ -308,7 +363,11 @@ check("部分失败：一共两节", partial.sections.length === 2);
 check("部分失败：只给失败节标 failed", partial.sections[0].failed === true && !partial.sections[1].failed);
 check("部分失败：失败节保留原文", partial.sections[0].out === partial.sections[0].src);
 check("部分失败：成功节是真译文", partial.sections[1].out !== partial.sections[1].src);
-check("部分失败：failures 只记挂掉的那块", partial.failures.length === 1 && /Connection error/.test(partial.failures[0]), JSON.stringify(partial.failures));
+check(
+  "部分失败：failures 只记挂掉的那块",
+  partial.failures.length === 1 && /Connection error/.test(partial.failures[0]),
+  JSON.stringify(partial.failures),
+);
 
 // 旧坏缓存（out === src、没有 failed 字段，就是用户截图里那份）点「更新」必须真重翻。
 const badKeep = new Map(dead.sections.map((s) => [s.heading || "\u0000preamble", s]));
@@ -351,11 +410,15 @@ delete process.env.no_proxy;
 const childEnv = piChildEnv();
 check(
   "pi 子进程 NO_PROXY 含 loopback",
-  ["127.0.0.1", "localhost", "::1"].every((h) => (childEnv.NO_PROXY ?? "").includes(h) && (childEnv.no_proxy ?? "").includes(h)),
+  ["127.0.0.1", "localhost", "::1"].every(
+    (h) => (childEnv.NO_PROXY ?? "").includes(h) && (childEnv.no_proxy ?? "").includes(h),
+  ),
   childEnv.NO_PROXY,
 );
-if (savedUpper === undefined) delete process.env.NO_PROXY; else process.env.NO_PROXY = savedUpper;
-if (savedLower === undefined) delete process.env.no_proxy; else process.env.no_proxy = savedLower;
+if (savedUpper === undefined) delete process.env.NO_PROXY;
+else process.env.NO_PROXY = savedUpper;
+if (savedLower === undefined) delete process.env.no_proxy;
+else process.env.no_proxy = savedLower;
 /* ── D392：块级并发 ───────────────────────────────────────────────────── */
 
 // 8 节 × 3 块：块名带节号，拼错位置一眼就看得出来。源文用拉丁字，避免撞上「译文照抄」护栏。
@@ -381,8 +444,16 @@ const uneven = async (chunk) => {
 
 const serial = await translateDoc(WIDE, run, uneven, { limit: 1 });
 const conc = await translateDoc(WIDE, run, uneven, { limit: 4 });
-check("并发与串行的输出逐节一致", conc.sections.length === serial.sections.length && conc.sections.every((s, i) => s.out === serial.sections[i].out), `${serial.sections.length} 节`);
-check("并发也不丢节、顺序按原文", conc.sections.map((s) => s.heading).join("|") === serial.sections.map((s) => s.heading).join("|"), conc.sections.map((s) => s.heading).join("|"));
+check(
+  "并发与串行的输出逐节一致",
+  conc.sections.length === serial.sections.length && conc.sections.every((s, i) => s.out === serial.sections[i].out),
+  `${serial.sections.length} 节`,
+);
+check(
+  "并发也不丢节、顺序按原文",
+  conc.sections.map((s) => s.heading).join("|") === serial.sections.map((s) => s.heading).join("|"),
+  conc.sections.map((s) => s.heading).join("|"),
+);
 
 // 同时在飞的数量不许超过 limit。
 let live = 0;
@@ -406,13 +477,25 @@ await translateDoc(WIDE, run, uneven, {
   onProgress: (done, total, note) => progress.push([done, total, note]),
 });
 // D392 修订：onSection 每次给整份数组（可以有空洞），所以看的是「已翻节数」而不是数组长度。
-check("onSection 的已翻节数每次加一、不回头", snaps.every((n, i) => (i === 0 ? n === 0 : n === snaps[i - 1] + 1)) && snaps.length === 9, JSON.stringify(snaps));
-check("onProgress 的 done 单调不减且到顶", progress.every((p, i) => i === 0 || p[0] >= progress[i - 1][0]) && progress.at(-1)?.[0] === 8, JSON.stringify(progress.slice(-2)));
+check(
+  "onSection 的已翻节数每次加一、不回头",
+  snaps.every((n, i) => (i === 0 ? n === 0 : n === snaps[i - 1] + 1)) && snaps.length === 9,
+  JSON.stringify(snaps),
+);
+check(
+  "onProgress 的 done 单调不减且到顶",
+  progress.every((p, i) => i === 0 || p[0] >= progress[i - 1][0]) && progress.at(-1)?.[0] === 8,
+  JSON.stringify(progress.slice(-2)),
+);
 
 // 在飞块数要报给页面（副行那句「正在翻 N 块」）。
 const inflight = [];
 await translateDoc(WIDE, run, peaky, { limit: 4, onInflight: (n) => inflight.push(n) });
-check("onInflight 报过正数、结尾归零", inflight.some((n) => n > 0) && inflight.at(-1) === 0, JSON.stringify([...new Set(inflight)]));
+check(
+  "onInflight 报过正数、结尾归零",
+  inflight.some((n) => n > 0) && inflight.at(-1) === 0,
+  JSON.stringify([...new Set(inflight)]),
+);
 
 // 复用（keep）在并发下一样成立：一场也不调模型。
 const keepWide = new Map(conc.sections.map((s) => [s.heading || "\u0000preamble", s]));
@@ -423,26 +506,42 @@ const counted = async (c) => {
 };
 const keptAll = await translateDoc(WIDE, run, counted, { limit: 4, keep: keepWide });
 check("keep 命中时并发一场也不跑", keptCalls === 0, `calls ${keptCalls}`);
-check("keep 复用后内容一致", keptAll.sections.every((s, i) => s.out === conc.sections[i].out));
+check(
+  "keep 复用后内容一致",
+  keptAll.sections.every((s, i) => s.out === conc.sections[i].out),
+);
 
 // 429 不是「这块翻坏了」：降并发、退避重发，不计入 MAX_RETRY、不写 failure。
 const fast = { ...run, backoffMs: 0 };
 let n429 = 0;
 const onceLimited = async (chunk) => {
-  if (n429++ === 0) throw new Error('failed: 429 {"message":"inference exceeds tpm/rpm limit","type":"rate_limit_error"}');
+  if (n429++ === 0)
+    throw new Error('failed: 429 {"message":"inference exceeds tpm/rpm limit","type":"rate_limit_error"}');
   return fake(chunk);
 };
 const recovered = await translateDoc(jpOne, fast, onceLimited);
-check("429 认得出是限流", isRateLimit('429 rate_limit_error'), "isRateLimit");
-check("撞一次 429 退避后仍然翻成", recovered.failures.length === 0 && recovered.sections[0].out !== recovered.sections[0].src, JSON.stringify(recovered.failures));
-check("429 不计进「保留原文」的告警", !recovered.warnings.some((w) => w.includes("保留原文")), JSON.stringify(recovered.warnings));
+check("429 认得出是限流", isRateLimit("429 rate_limit_error"), "isRateLimit");
+check(
+  "撞一次 429 退避后仍然翻成",
+  recovered.failures.length === 0 && recovered.sections[0].out !== recovered.sections[0].src,
+  JSON.stringify(recovered.failures),
+);
+check(
+  "429 不计进「保留原文」的告警",
+  !recovered.warnings.some((w) => w.includes("保留原文")),
+  JSON.stringify(recovered.warnings),
+);
 
 // 一直限流：重发名额用完后才当失败（保留原文 + 一条 failure）。
 const always429 = async () => {
   throw new Error('429 {"message":"inference exceeds tpm/rpm limit"}');
 };
 const dead429 = await translateDoc(jpOne, fast, always429);
-check("连续限流用尽重发后记为没翻成", dead429.failures.length === 1 && dead429.sections[0].failed === true, JSON.stringify(dead429.failures));
+check(
+  "连续限流用尽重发后记为没翻成",
+  dead429.failures.length === 1 && dead429.sections[0].failed === true,
+  JSON.stringify(dead429.failures),
+);
 check("连续限流时保留原文", dead429.sections[0].out === dead429.sections[0].src);
 
 // 取消：不等这一块翻完，在飞的子进程当场全杀。
@@ -474,20 +573,36 @@ check("取消立刻抛出 Aborted", cancelErr?.name === "Aborted", String(cancel
 check("取消时在飞的几块全被杀", killed === 4, `killed ${killed}`);
 
 // 旋钮的边界。
-check("并发度夹在 1–8", clampConcurrency(0) === 1 && clampConcurrency(99) === 8 && clampConcurrency(3.6) === 4 && clampConcurrency("abc") === 4, [clampConcurrency(0), clampConcurrency(99), clampConcurrency(3.6), clampConcurrency("abc")].join(","));
+check(
+  "并发度夹在 1–8",
+  clampConcurrency(0) === 1 &&
+    clampConcurrency(99) === 8 &&
+    clampConcurrency(3.6) === 4 &&
+    clampConcurrency("abc") === 4,
+  [clampConcurrency(0), clampConcurrency(99), clampConcurrency(3.6), clampConcurrency("abc")].join(","),
+);
 writeTrPrefs({ concurrency: 99 });
 check("prefs 存并发时也夹紧", readTrPrefs().concurrency === 8, String(readTrPrefs().concurrency));
 writeTrPrefs({ concurrency: 2 });
-check("prefs 读回刚存的值，且不碰模型偏好", readTrPrefs().concurrency === 2 && readTrPrefs().model === "", JSON.stringify(readTrPrefs()));
-
-
+check(
+  "prefs 读回刚存的值，且不碰模型偏好",
+  readTrPrefs().concurrency === 2 && readTrPrefs().model === "",
+  JSON.stringify(readTrPrefs()),
+);
 
 /* ── D392 修订：缓存可以有空洞（视口优先） ─────────────────────────────── */
 
 // 整份数组一次给（骨架先落盘），长度永远等于原文的节数。
 const shapes = [];
-await translateDoc(WIDE, run, uneven, { limit: 4, onSection: (s) => shapes.push(s.map((x) => (x.out ? "x" : "·")).join("")) });
-check("onSection 每次给整份数组（长度 = 总节数）", shapes.every((x) => x.length === 8), shapes[0]);
+await translateDoc(WIDE, run, uneven, {
+  limit: 4,
+  onSection: (s) => shapes.push(s.map((x) => (x.out ? "x" : "·")).join("")),
+});
+check(
+  "onSection 每次给整份数组（长度 = 总节数）",
+  shapes.every((x) => x.length === 8),
+  shapes[0],
+);
 check("第一份是全空壳（先把骨架落盘）", /^·+$/.test(shapes[0] ?? ""), shapes[0]);
 check("最后一份全填满", /^x+$/.test(shapes.at(-1) ?? ""), shapes.at(-1));
 
@@ -525,7 +640,11 @@ const holeDoc = (fills) => ({
 });
 writeDoc(holeDoc(true));
 const back = readDoc(holesAbs, "zh");
-check("readDoc 保留空洞（长度仍是 2）", back?.sections.length === 2 && back.sections[1].out === "", JSON.stringify(back?.sections.map((x) => x.out)));
+check(
+  "readDoc 保留空洞（长度仍是 2）",
+  back?.sections.length === 2 && back.sections[1].out === "",
+  JSON.stringify(back?.sections.map((x) => x.out)),
+);
 writeDoc(holeDoc(false));
 check("整份都是空壳时当作没有译文", readDoc(holesAbs, "zh") === null);
 

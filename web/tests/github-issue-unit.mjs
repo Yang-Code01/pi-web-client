@@ -37,11 +37,23 @@ test("卡片缓存键：同号的 PR 与 issue 各存各的，仓库名不分成
 
 test("标签折行：只露前 max 颗，余下折成 +N", () => {
   const labels = ["a", "b", "c", "d"].map((name) => ({ name, color: "ededed" }));
-  assert.deepEqual(issueLabelsShown(labels, 2).shown.map((l) => l.name), ["a", "b"]);
+  assert.deepEqual(
+    issueLabelsShown(labels, 2).shown.map((l) => l.name),
+    ["a", "b"],
+  );
   assert.equal(issueLabelsShown(labels, 2).more, 2);
   assert.equal(issueLabelsShown(labels, 9).more, 0);
   // 空标签（GitHub 允许 name 为空的脏数据）不该占一颗位置。
-  assert.equal(issueLabelsShown([{ name: "", color: "" }, { name: "x", color: "" }], 2).shown.length, 1);
+  assert.equal(
+    issueLabelsShown(
+      [
+        { name: "", color: "" },
+        { name: "x", color: "" },
+      ],
+      2,
+    ).shown.length,
+    1,
+  );
   assert.equal(issueLabelsShown([], 2).more, 0);
   assert.equal(issueLabelsShown(undefined, 2).shown.length, 0);
 });

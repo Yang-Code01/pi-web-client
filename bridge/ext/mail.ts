@@ -48,7 +48,11 @@ async function callTool(name: string, args: Record<string, unknown>, timeoutMs: 
   });
   const body = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) {
-    return { ok: false, code: String(body?.code ?? `http-${res.status}`), error: String(body?.error ?? `桥回了 HTTP ${res.status}`) };
+    return {
+      ok: false,
+      code: String(body?.code ?? `http-${res.status}`),
+      error: String(body?.error ?? `桥回了 HTTP ${res.status}`),
+    };
   }
   return body as ToolReply;
 }
@@ -148,13 +152,23 @@ const mailAccountsTool = {
       const reply = await callTool("mail_accounts", {}, READ_MS);
       if (!reply.ok) return textResult(`没拿到账号：${explain(reply, "原因不明")}`, { ok: false, code: reply.code });
       const accounts = (reply.accounts as any[]) ?? [];
-      if (!accounts.length) return textResult("用户还没有配置任何邮箱账号。请他打开顶栏的「邮箱」面板，填地址和客户端授权码。", { ok: false, code: "no-account" });
-      const lines = accounts.map((a) => `- ${a.id} · ${a.label} · ${a.address}${a.id === reply.defaultAccount ? "（默认）" : ""}`);
+      if (!accounts.length)
+        return textResult("用户还没有配置任何邮箱账号。请他打开顶栏的「邮箱」面板，填地址和客户端授权码。", {
+          ok: false,
+          code: "no-account",
+        });
+      const lines = accounts.map(
+        (a) => `- ${a.id} · ${a.label} · ${a.address}${a.id === reply.defaultAccount ? "（默认）" : ""}`,
+      );
       const p = (reply.policy as any) ?? {};
       const on = (v: boolean) => (v ? "开" : "关");
       // 「改邮箱状态」（mutate）在 v1 里没有对应动作，面板也不给那个开关：别向模型报一个不存在的项。
       const policy = `读 ${on(p.read)} / 发 ${on(p.send)} / 草稿 ${on(p.draft)} / 附件 ${on(p.attachments)} / 发送前确认 ${on(p.confirmSend)} / 日上限 ${p.dailySendLimit || "不限"}`;
-      return textResult(`账号：\n${lines.join("\n")}\n\n权限：${policy}`, { ok: true, accounts: reply.accounts, policy: reply.policy });
+      return textResult(`账号：\n${lines.join("\n")}\n\n权限：${policy}`, {
+        ok: true,
+        accounts: reply.accounts,
+        policy: reply.policy,
+      });
     } catch (err: any) {
       return textResult(`没拿到账号：${String(err?.message ?? err)}`, { ok: false, code: "channel" });
     }
@@ -183,13 +197,24 @@ const mailListTool = {
       const reply = await callTool("mail_list", params ?? {}, READ_MS);
       if (!reply.ok) return textResult(`没列出来：${explain(reply, "原因不明")}`, { ok: false, code: reply.code });
       const rows = (reply.messages as any[]) ?? [];
-      if (!rows.length) return textResult(`${reply.folder} 里没有${params?.unread ? "未读" : params?.offset ? "更早的" : ""}邮件。`, { ok: true, messages: [] });
+      if (!rows.length)
+        return textResult(`${reply.folder} 里没有${params?.unread ? "未读" : params?.offset ? "更早的" : ""}邮件。`, {
+          ok: true,
+          messages: [],
+        });
       const lines = rows.map(
         (m) =>
           `- uid=${m.uid} · ${dateText(m.date)} · ${m.unread ? "未读 · " : ""}${m.hasAttachments ? "📎 · " : ""}${m.from || "(未知发件人)"} — ${m.subject}`,
       );
-      const more = rows.length >= Number(params?.limit ?? 20) ? `\n（可能还有更早的：再调一次带 offset=${Number(params?.offset ?? 0) + rows.length}）` : "";
-      return textResult(`${reply.folder}（${rows.length} 封）：\n${lines.join("\n")}${more}`, { ok: true, folder: reply.folder, messages: rows });
+      const more =
+        rows.length >= Number(params?.limit ?? 20)
+          ? `\n（可能还有更早的：再调一次带 offset=${Number(params?.offset ?? 0) + rows.length}）`
+          : "";
+      return textResult(`${reply.folder}（${rows.length} 封）：\n${lines.join("\n")}${more}`, {
+        ok: true,
+        folder: reply.folder,
+        messages: rows,
+      });
     } catch (err: any) {
       return textResult(`没列出来：${String(err?.message ?? err)}`, { ok: false, code: "channel" });
     }
@@ -220,14 +245,24 @@ const mailReadTool = {
       const all: any[] = m.attachments ?? [];
       // `inline` 是桥按 Content-Disposition / related 判出来的；带 Content-ID 的普通图片附件
       // （disposition=attachment）仍应留在附件清单里，不能只看 cid。
-      const images = all.filter((a) => a.inline && a.contentId && String(a.contentType ?? "").toLowerCase().startsWith("image/"));
+      const images = all.filter(
+        (a) =>
+          a.inline &&
+          a.contentId &&
+          String(a.contentType ?? "")
+            .toLowerCase()
+            .startsWith("image/"),
+      );
       const files = all.filter((a) => !a.inline);
       const attach = files.length
         ? `\n\n附件（${files.length}）：\n${files.map((a: any) => `- #${a.index} ${a.filename}（${Math.round((a.size ?? 0) / 1024)}KB，${a.contentType}）`).join("\n")}`
         : "";
       const imageList = images.length
         ? `\n\n内嵌图片（${images.length}）：\n${images
-            .map((a: any) => `- #${a.index} ${a.filename}（${Math.round((a.size ?? 0) / 1024)}KB，${a.contentType}${a.contentId ? `，cid: ${a.contentId}` : ""}）`)
+            .map(
+              (a: any) =>
+                `- #${a.index} ${a.filename}（${Math.round((a.size ?? 0) / 1024)}KB，${a.contentType}${a.contentId ? `，cid: ${a.contentId}` : ""}）`,
+            )
             .join("\n")}\n（要看图片内容用 mail_image，带同样的 uid 和 index）`
         : "";
       // 纯 HTML 的信以前到这里就只剩「(没有纯文本正文)」—— 扒标签给模型看一眼。
@@ -237,7 +272,10 @@ const mailReadTool = {
       const head = `主题：${m.subject}\n发件人：${m.from}\n收件人：${(m.to ?? []).join(", ") || "(无)"}\n时间：${dateText(m.date)}`;
       const note = fromHtml ? "\n\n（这封信只有 HTML 正文，下面是扒掉标签的纯文本）" : "";
       // 附件清单照样给，但「落盘」要用户开过「取附件」：说清，别让人以为点了就能下。
-      const lock = files.length && reply.attachmentsAllowed === false ? "\n（要存到本机得让用户在邮箱设置里打开「取附件」。）" : "";
+      const lock =
+        files.length && reply.attachmentsAllowed === false
+          ? "\n（要存到本机得让用户在邮箱设置里打开「取附件」。）"
+          : "";
       return textResult(`${head}\n\n${body || "(没有可读正文)"}${note}${attach}${imageList}${lock}`, {
         ok: true,
         message: m,
@@ -266,7 +304,8 @@ const mailSendTool = {
   label: "发邮件",
   description:
     "用用户配好的邮箱账号发一封邮件。发送前可能要用户在页面上确认（取决于设置），所以这一步会等。失败时按 `code` 处置：`declined`/`no-page` = 没发出，别重试；`rate-limited` = 当天额度用完；`recipients` = 收件人不在白名单；`policy-denied:send` = 设置里关着发信。成功后返回 messageId。",
-  promptSnippet: "mail_send(account?, to, subject, text, cc?, bcc?, html?, attachments?) → 发一封邮件（可能需要在页面上确认）",
+  promptSnippet:
+    "mail_send(account?, to, subject, text, cc?, bcc?, html?, attachments?) → 发一封邮件（可能需要在页面上确认）",
   parameters: {
     type: "object",
     properties: sendParams,
@@ -280,7 +319,10 @@ const mailSendTool = {
       return textResult(`已发送（messageId: ${reply.messageId || "无"}）。`, { ok: true, messageId: reply.messageId });
     } catch (err: any) {
       const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
-      return textResult(`没发出：${timedOut ? "页面一直没回应确认请求。" : String(err?.message ?? err)}`, { ok: false, code: "channel" });
+      return textResult(`没发出：${timedOut ? "页面一直没回应确认请求。" : String(err?.message ?? err)}`, {
+        ok: false,
+        code: "channel",
+      });
     }
   },
 };
@@ -334,7 +376,10 @@ const mailReplyTool = {
       return textResult(`已回复（messageId: ${reply.messageId || "无"}）。`, { ok: true, messageId: reply.messageId });
     } catch (err: any) {
       const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
-      return textResult(`没发出去：${timedOut ? "页面一直没回应确认请求。" : String(err?.message ?? err)}`, { ok: false, code: "channel" });
+      return textResult(`没发出去：${timedOut ? "页面一直没回应确认请求。" : String(err?.message ?? err)}`, {
+        ok: false,
+        code: "channel",
+      });
     }
   },
 };
@@ -395,7 +440,11 @@ const mailAttachmentTool = {
     try {
       const reply = await callTool("mail_attachment", params ?? {}, READ_MS);
       if (!reply.ok) return textResult(`没取下来：${explain(reply, "原因不明")}`, { ok: false, code: reply.code });
-      return textResult(`已保存到 ${reply.path}（${Math.round(Number(reply.size ?? 0) / 1024)}KB）。`, { ok: true, path: reply.path, size: reply.size });
+      return textResult(`已保存到 ${reply.path}（${Math.round(Number(reply.size ?? 0) / 1024)}KB）。`, {
+        ok: true,
+        path: reply.path,
+        size: reply.size,
+      });
     } catch (err: any) {
       return textResult(`没取下来：${String(err?.message ?? err)}`, { ok: false, code: "channel" });
     }

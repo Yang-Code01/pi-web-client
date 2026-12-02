@@ -21,9 +21,8 @@ const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "pi-jir
 process.env.PI_WEB_STATE = path.join(tmp, "state");
 fs.mkdirSync(process.env.PI_WEB_STATE, { recursive: true });
 
-const { attachmentRedirectAllowed, attachmentRootProblem, avatarUrlAllowed, handleJira, safeFileName } = await import(
-  "../src/jira.ts"
-);
+const { attachmentRedirectAllowed, attachmentRootProblem, avatarUrlAllowed, handleJira, safeFileName } =
+  await import("../src/jira.ts");
 
 // ---------------------------------------------------------------- 假 Jira
 
@@ -40,7 +39,18 @@ let searchHits = 0;
 /** 每次 search/jql 收到的 nextPageToken（断言分页透传）。 */
 const searchTokens = [];
 /** 上游每被命中一次就 +1：用来断言缓存命中与 `refresh=1` 绕过。#251 再加按附件 id 计数的 content。 */
-const hits = { myself: 0, search: 0, projects: 0, issue: 0, comment: 0, types: 0, priorities: 0, statuses: 0, users: 0, content: {} };
+const hits = {
+  myself: 0,
+  search: 0,
+  projects: 0,
+  issue: 0,
+  comment: 0,
+  types: 0,
+  priorities: 0,
+  statuses: 0,
+  users: 0,
+  content: {},
+};
 /** #251：第二跳（签名 URL 那一跳）收到的 Authorization —— 必须是 null。 */
 let secondHopAuth = null;
 /** 上游收到的最后一个 `search/jql` 查询串（断言页面传不进来任意查询）。 */
@@ -142,7 +152,8 @@ const jira = http.createServer((req, res) => {
     hits.issue++;
     lastIssuePath = url.pathname;
     if (deny()) return;
-    if (detailMode === "404") return send(404, { errorMessages: ["Issue does not exist or you do not have permission to see it."] });
+    if (detailMode === "404")
+      return send(404, { errorMessages: ["Issue does not exist or you do not have permission to see it."] });
     return send(200, {
       key: "ACME-12",
       fields: {
@@ -508,7 +519,12 @@ test("DELETE 清掉凭据，回到未配置", async () => {
 
 test("隧道只读：PUT / DELETE 403，GET 照常", async () => {
   freshState();
-  const put = await call("PUT", "/api/jira/config", { siteUrl: SITE, email: EMAIL, apiKey: TOKEN }, { "x-test-tunnel": "1" });
+  const put = await call(
+    "PUT",
+    "/api/jira/config",
+    { siteUrl: SITE, email: EMAIL, apiKey: TOKEN },
+    { "x-test-tunnel": "1" },
+  );
   assert.equal(put.status, 403);
   assert.equal(put.json.code, "tunnel_readonly");
 
@@ -536,7 +552,10 @@ test("头像允许名单：站点自己与 Atlassian CDN 放行，其它一律�
     true,
   );
   assert.equal(avatarUrlAllowed("https://evil.example/a.png", SITE), false);
-  assert.equal(avatarUrlAllowed("http://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/x.png", SITE), false);
+  assert.equal(
+    avatarUrlAllowed("http://avatar-management--avatars.us-west-2.prod.public.atl-paas.net/x.png", SITE),
+    false,
+  );
   // 带 userinfo / 端口 / fragment 的也拒绝。
   assert.equal(avatarUrlAllowed("https://user:pw@acme.atlassian.net/a.png", SITE), false);
   assert.equal(avatarUrlAllowed("https://acme.atlassian.net:8443/a.png", SITE), false);
@@ -843,7 +862,10 @@ test("POST download：没设根目录 → 400 need_root，一个字节都不写"
   assert.match(out.json.error, /还没设置附件目录/);
   assert.equal(hits.issue, 0, "没目录就别去拉详情");
   assert.ok(!fs.existsSync(path.join(state, "jira", "attachments.json")));
-  assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith("ACME-77")), []);
+  assert.deepEqual(
+    fs.readdirSync(tmp).filter((name) => name.startsWith("ACME-77")),
+    [],
+  );
 });
 
 test("POST download：落到 <root>/<KEY>/，清洗 / 重名 / 超限 / 跳转各按规则", async () => {
@@ -912,7 +934,11 @@ test("POST download：重下同一工单先撞 409 确认，不悄悄覆盖", as
   const skip = await call("POST", "/api/jira/issues/ACME-77/download?conflict=skip");
   assert.equal(skip.status, 200);
   assert.ok(skip.json.items.filter((it) => it.status === "exists").length >= 3);
-  assert.ok(!skip.json.items.some((it) => it.status === "saved" && onDisk.has(path.basename(it.path)) && it.filename === "same.pdf"));
+  assert.ok(
+    !skip.json.items.some(
+      (it) => it.status === "saved" && onDisk.has(path.basename(it.path)) && it.filename === "same.pdf",
+    ),
+  );
   assert.deepEqual(fs.readdirSync(dir).sort(), first);
 
   // 覆盖：仍是同一批文件名，内容被重写。
@@ -997,7 +1023,10 @@ test("GET downloaded：目录不存在 / 为空都说没下过，隧道访客也
   assert.equal(after.status, 200);
   assert.equal(after.json.dir, dir);
   assert.equal(after.json.count, 1);
-  assert.deepEqual(after.json.files.map((file) => file.name), ["only.txt"]);
+  assert.deepEqual(
+    after.json.files.map((file) => file.name),
+    ["only.txt"],
+  );
 });
 
 test("safeFileName：非法字符 / 保留名 / 空名 / 结尾点 / 长度", () => {
@@ -1094,7 +1123,10 @@ test("GET search：工单号前缀模糊与标题、项目取交集并返回匹�
   searchMode = "ticket";
   const out = await call("GET", "/api/jira/search?key=17967&title=%E7%99%BB%E5%BD%95&project=CASPH30INC");
   assert.equal(out.status, 200);
-  assert.deepEqual(out.json.issues.map((issue) => issue.key), ["CASPH30INC-17967"]);
+  assert.deepEqual(
+    out.json.issues.map((issue) => issue.key),
+    ["CASPH30INC-17967"],
+  );
   assert.equal(
     lastSearch.get("jql"),
     'workItemKey ~ "17967*" AND summary ~ "登录" AND project = "CASPH30INC" ORDER BY updated DESC',

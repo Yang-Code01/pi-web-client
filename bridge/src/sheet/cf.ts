@@ -485,7 +485,10 @@ function lerp(a: string, b: string, t: number): string {
   const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
   const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
   const out = pa.map((v, i) => Math.round(v + (pb[i] - v) * t));
-  return `#${out.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  return `#${out
+    .map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase()}`;
 }
 
 const SCALE_2 = ["#F8696B", "#63BE7B"];
@@ -521,7 +524,9 @@ function iconAt(set: string, level: number): IconStyle | null {
   const style = ICONS[set];
   if (style && level >= 0 && level < style.g.length) return style;
   const glyphs = FALLBACK_ICONS[level >= 0 ? Math.max(3, Math.min(5, level + 1)) : 3];
-  return glyphs ? { g: glyphs, c: glyphs.map((_, i) => `rgba(70, 78, 90, ${0.45 + (0.35 * i) / Math.max(1, glyphs.length - 1)})`), } : null;
+  return glyphs
+    ? { g: glyphs, c: glyphs.map((_, i) => `rgba(70, 78, 90, ${0.45 + (0.35 * i) / Math.max(1, glyphs.length - 1)})`) }
+    : null;
 }
 
 function cellValueOf(kind: string, body: string, strings: string[]): Value {
@@ -607,7 +612,9 @@ export function buildCf(xml: string, strings: string[], dxfs: Dxf[]): SheetCf {
           },
         });
       } else if (type === "cellIs" && dxf) {
-        const formulas = [...body.matchAll(/<formula\b[^>]*>([\s\S]*?)<\/formula>/g)].map((f) => unescapeXml(f[1] ?? ""));
+        const formulas = [...body.matchAll(/<formula\b[^>]*>([\s\S]*?)<\/formula>/g)].map((f) =>
+          unescapeXml(f[1] ?? ""),
+        );
         try {
           rules.push({
             ...base,
@@ -623,7 +630,8 @@ export function buildCf(xml: string, strings: string[], dxfs: Dxf[]): SheetCf {
           unsupported++;
         }
       } else if (type === "expression" && dxf) {
-        const formula = [...body.matchAll(/<formula\b[^>]*>([\s\S]*?)<\/formula>/g)].map((f) => unescapeXml(f[1] ?? ""))[0] ?? "";
+        const formula =
+          [...body.matchAll(/<formula\b[^>]*>([\s\S]*?)<\/formula>/g)].map((f) => unescapeXml(f[1] ?? ""))[0] ?? "";
         try {
           rules.push({ ...base, kind: "expr", ast: parseFormula(formula), anchor, dxf });
         } catch (err) {
@@ -670,7 +678,10 @@ export function buildCf(xml: string, strings: string[], dxfs: Dxf[]): SheetCf {
     const max = nums.length ? nums[nums.length - 1] : 0;
     if (rule.kind === "scale") {
       const cfvos = rule.cfvos ?? [];
-      const stops = (rule.stops ?? []).map((s, i) => ({ v: resolveCfvo(cfvos[i] ?? { t: "min", v: 0 }, nums, min, max), rgb: s.rgb }));
+      const stops = (rule.stops ?? []).map((s, i) => ({
+        v: resolveCfvo(cfvos[i] ?? { t: "min", v: 0 }, nums, min, max),
+        rgb: s.rgb,
+      }));
       stops.sort((a, b) => a.v - b.v);
       rule.stops = stops;
     } else if (rule.bar) {

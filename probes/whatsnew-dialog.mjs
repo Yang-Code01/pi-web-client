@@ -53,8 +53,20 @@ fs.mkdirSync(dir, { recursive: true });
 const at = new Date().toISOString();
 const rows = [
   { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
-  { type: "message", id: "m1", parentId: null, timestamp: at, message: { role: "user", content: [{ type: "text", text: "更新日志弹窗探针" }] } },
-  { type: "message", id: "m2", parentId: "m1", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: "好。" }] } },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "更新日志弹窗探针" }] },
+  },
+  {
+    type: "message",
+    id: "m2",
+    parentId: "m1",
+    timestamp: at,
+    message: { role: "assistant", content: [{ type: "text", text: "好。" }] },
+  },
   { type: "session_info", id: "n1", parentId: "m2", timestamp: at, name: "更新日志弹窗探针" },
 ];
 fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
@@ -63,7 +75,10 @@ fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringi
 // 老用户看到的那条路。口令固定，后面直接拿它登录。
 const PASS = "whatsnew-probe";
 const salt = crypto.randomBytes(16).toString("hex");
-fs.writeFileSync(path.join(STATE, "passphrase.hash"), `scrypt$${salt}$${crypto.scryptSync(PASS, salt, 32).toString("hex")}`);
+fs.writeFileSync(
+  path.join(STATE, "passphrase.hash"),
+  `scrypt$${salt}$${crypto.scryptSync(PASS, salt, 32).toString("hex")}`,
+);
 fs.writeFileSync(path.join(STATE, "passphrase.txt"), `${PASS}\n`);
 
 /** CHANGELOG.md 里的批次标题（文件顺序 = 新的在前），探针自己解析一遍当期望值。 */
@@ -88,7 +103,11 @@ const NEWEST_FIRST = (() => {
   const at = lines.findIndex((line) => /^##\s/.test(line));
   for (const line of lines.slice(at)) {
     if (line !== lines[at] && /^##\s/.test(line)) break;
-    if (/^\s*- /.test(line)) return line.replace(/^\s*-\s*/, "").replace(/[`*]/g, "").slice(0, 12);
+    if (/^\s*- /.test(line))
+      return line
+        .replace(/^\s*-\s*/, "")
+        .replace(/[`*]/g, "")
+        .slice(0, 12);
   }
   return "";
 })();
@@ -231,9 +250,15 @@ try {
   ok(body1.title.trim() === shortTitle(NEWEST), `弹的是最新一批（${body1.title.trim().slice(0, 24)}…）`);
   ok(body1.date.trim().length > 0, `条目头上有日期或「未发布」（${body1.date.trim()}）`);
   ok(body1.text.includes(NEWEST_FIRST), `正文里就是最新那批的第一条（${NEWEST_FIRST}…）`);
-  ok(body1.summary.includes(String(TITLES.length - 1)), `「还有 N 批更早的」N=${TITLES.length - 1}（${body1.summary}）`);
+  ok(
+    body1.summary.includes(String(TITLES.length - 1)),
+    `「还有 N 批更早的」N=${TITLES.length - 1}（${body1.summary}）`,
+  );
   ok(body1.text.length > 20, "正文渲染出了内容");
-  ok(body1.buttons.join("|").includes("知道了") && body1.buttons.join("|").includes("看全部日志"), `底部两颗按钮（${body1.buttons.join(" / ")}）`);
+  ok(
+    body1.buttons.join("|").includes("知道了") && body1.buttons.join("|").includes("看全部日志"),
+    `底部两颗按钮（${body1.buttons.join(" / ")}）`,
+  );
   await sleep(400);
   ok(readState()?.seenTitle === NEWEST, "一打开就把已读写到状态目录");
   await page.screenshot({ path: path.join(OUT, "01-first-run.png") });
@@ -297,7 +322,8 @@ try {
   ok(landed.seg.trim() === "本项目", `页内分段切在「本项目」（${landed.seg.trim()}）`);
   const afterSettings = readState();
   ok(
-    afterSettings?.seenTitle === beforeSettings?.seenTitle && afterSettings?.lastShownAt === beforeSettings?.lastShownAt,
+    afterSettings?.seenTitle === beforeSettings?.seenTitle &&
+      afterSettings?.lastShownAt === beforeSettings?.lastShownAt,
     "在设置页里自己翻完不算已读（状态文件一个字节没动）",
   );
   const settings = await page.evaluate(() => {
@@ -311,7 +337,10 @@ try {
   const seenRow = settings.find((r) => r.name.includes("上次看到"));
   const switchRow = settings.find((r) => r.name.includes("启动时自动打开更新日志"));
   ok(Boolean(seenRow), "设置页有「上次看到」这一行");
-  ok((seenRow?.ctl ?? "").includes(NEWEST.slice(0, 12)), `「上次看到」显示的是最新那批（${(seenRow?.ctl ?? "").slice(0, 26)}…）`);
+  ok(
+    (seenRow?.ctl ?? "").includes(NEWEST.slice(0, 12)),
+    `「上次看到」显示的是最新那批（${(seenRow?.ctl ?? "").slice(0, 26)}…）`,
+  );
   ok(switchRow?.checked === true, "开关默认开");
   // D367：这两行的容器曾经拿成横排小节头，整页被挤成一列字 —— 文字断言拦不住，只有几何能露出来。
   const squished = await page.evaluate(() =>
@@ -342,7 +371,9 @@ try {
     return false;
   };
   const flipSwitch = async (want) => {
-    const input = page.locator(".settings-row", { hasText: "启动时自动打开更新日志" }).locator('input[type="checkbox"]');
+    const input = page
+      .locator(".settings-row", { hasText: "启动时自动打开更新日志" })
+      .locator('input[type="checkbox"]');
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       // 上一次点击可能只是 POST 落盘慢一点：真值已经是 `want` 就直接算成，别再点一次 ——
       // 第二次点击会把刚存下的值又翻回去，越点越不像。
@@ -356,7 +387,10 @@ try {
     return 0;
   };
   const offTries = await flipSwitch(false);
-  ok(offTries > 0, `关掉开关会写进状态目录（关着期间已读不前进${offTries > 1 ? `，第 ${offTries} 次点击才生效` : ""}）`);
+  ok(
+    offTries > 0,
+    `关掉开关会写进状态目录（关着期间已读不前进${offTries > 1 ? `，第 ${offTries} 次点击才生效` : ""}）`,
+  );
   const onTries = await flipSwitch(true);
   // `flipSwitch` 两次都没落盘时返回 0 —— 那种情况下只看 `readState().enabled` 可能被上一次
   // 就已是 true 的状态蒙过去，这一次点击根本没验到。
