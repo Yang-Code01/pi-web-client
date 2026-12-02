@@ -73,7 +73,7 @@ export type TableEvent =
   | { type: "leave"; seat: Seat; at: number }
   | { type: "deal"; roundId: string; at: number }
   | { type: "landlord"; seat: Seat; grabs: number; at: number }
-  | { type: "bomb"; seat: Seat; at: number }
+  | { type: "bomb"; seat: Seat; at: number; rocket?: boolean }
   /** 叫 / 抢：页面靠它在座位上盖一个「叫地主」「不叫」的印章。 */
   | { type: "call"; seat: Seat; stage: "call" | "rob"; yes: boolean; at: number }
   /** 加倍 / 不加倍：同样只给页面画印章和放音效用。 */
@@ -573,9 +573,10 @@ export class Table {
     this.events.push({ type: "play", seat, cards: [...sorted], at: now });
     this.passCount = 0;
     if (!auto) this.clearAuto(seat);
-    if (combo.kind === "bomb") {
-      this.bombs++;
-      this.events.push({ type: "bomb", seat, at: now });
+    if (combo.kind === "bomb" || combo.kind === "rocket") {
+      if (combo.kind === "bomb") this.bombs++;
+      // 王炸也是炸弹一种演出：页面按 rocket 换一套更强的震屏与音效。
+      this.events.push({ type: "bomb", seat, at: now, rocket: combo.kind === "rocket" });
     }
     if (combo.kind === "rocket") this.rocket = true;
     if (seat === this.landlord) this.landlordPlays++;

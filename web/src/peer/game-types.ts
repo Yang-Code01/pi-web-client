@@ -38,7 +38,7 @@ export type TableEvent =
   | { type: "leave"; seat: SeatNo; at: number }
   | { type: "deal"; roundId: string; at: number }
   | { type: "landlord"; seat: SeatNo; grabs: number; at: number }
-  | { type: "bomb"; seat: SeatNo; at: number }
+  | { type: "bomb"; seat: SeatNo; at: number; rocket?: boolean }
   | { type: "call"; seat: SeatNo; stage: "call" | "rob"; yes: boolean; at: number }
   | { type: "double"; seat: SeatNo; yes: boolean; at: number }
   | { type: "reveal"; seat: SeatNo; at: number }

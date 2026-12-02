@@ -197,6 +197,9 @@ export class TableView {
   private seen = new Set<string>();
   private stampTimers = new Map<SeatNo, number>();
   private dealTimer = 0;
+  private burstEl!: HTMLElement;
+  private burstTimer = 0;
+  private lastTickSec = 0;
   private shakeTimer = 0;
   private shakeHandTimer = 0;
   /** 拖动选牌：`on` 是这一笔要把牌选上还是取消；`start` 是按下那张，没拖动就当成一次点击。 */
@@ -254,6 +257,7 @@ export class TableView {
     this.counterEl = h("div", "ddz-counter");
     this.counterEl.hidden = true;
     this.flash = h("div", "ddz-flash");
+    this.burstEl = h("div", "ddz-burst");
 
     felt.append(
       holes,
@@ -270,6 +274,7 @@ export class TableView {
       this.resultLayer,
       this.counterEl,
       this.flash,
+      this.burstEl,
     );
     this.el.append(bar, felt);
 
@@ -620,6 +625,7 @@ export class TableView {
         return;
       case "call":
         this.sfx.call(ev.yes);
+        this.sfx.speak(ev.yes ? (ev.stage === "rob" ? tr("抢地主") : tr("叫地主")) : tr("不叫"));
         this.stamp(
           ev.seat,
           ev.yes ? (ev.stage === "rob" ? tr("抢地主") : tr("叫地主")) : tr("不叫"),
@@ -635,15 +641,18 @@ export class TableView {
         this.stamp(ev.seat, tr("明牌"), "hi");
         return;
       case "play":
-        this.sfx.play(ev.cards.length);
+        this.sfx.play(ev.cards.length, this.pan(ev.seat));
         return;
       case "pass":
-        this.sfx.pass();
+        this.sfx.pass(this.pan(ev.seat));
+        this.sfx.speak(tr("不要"));
         this.stamp(ev.seat, tr("不要"), "soft");
         return;
       case "bomb":
-        this.sfx.bomb();
-        this.shake();
+        this.sfx.bomb(ev.rocket);
+        this.sfx.speak(ev.rocket ? tr("王炸") : tr("炸弹"));
+        this.shake(ev.rocket);
+        this.burst(ev.rocket);
         return;
       case "landlord":
         this.sfx.landlord();
@@ -652,13 +661,13 @@ export class TableView {
       case "emote": {
         const em = EMOTES.find((x) => x.id === ev.id);
         this.bubble(ev.from, em?.face ?? "🙂");
-        this.sfx.chat();
+        this.sfx.chat(this.pan(ev.from));
         return;
       }
       case "quick": {
         const q = QUICKS.find((x) => x.id === ev.id);
         this.bubble(ev.from, tr(q?.text ?? ""));
-        this.sfx.chat();
+        this.sfx.chat(this.pan(ev.from));
         return;
       }
       case "join":
@@ -697,17 +706,37 @@ export class TableView {
     window.setTimeout(() => el.remove(), BUBBLE_MS);
   }
 
-  private shake(): void {
-    this.flash.classList.remove("on");
-    this.el.classList.remove("shake");
+  /** 座位在声场里的左右：右边那家偏右声道，左边那家偏左，自己居中。 */
+  private pan(seat: SeatNo): number {
+    const slot = this.slotOf(seat);
+    return slot === 1 ? 0.6 : slot === 2 ? -0.6 : 0;
+  }
+
+  private shake(strong = false): void {
+    this.flash.classList.remove("on", "strong");
+    this.el.classList.remove("shake", "boom");
     void this.el.offsetWidth;
+    if (strong) this.flash.classList.add("strong");
     this.flash.classList.add("on");
-    this.el.classList.add("shake");
+    this.el.classList.add(strong ? "boom" : "shake");
     window.clearTimeout(this.shakeTimer);
-    this.shakeTimer = window.setTimeout(() => {
-      this.el.classList.remove("shake");
-      this.flash.classList.remove("on");
-    }, 620);
+    this.shakeTimer = window.setTimeout(
+      () => {
+        this.el.classList.remove("shake", "boom");
+        this.flash.classList.remove("on", "strong");
+      },
+      strong ? 820 : 620,
+    );
+  }
+
+  /** 炸弹的冲击环：从桌心散开一圈。王炸散两圈、更金。 */
+  private burst(rocket = false): void {
+    this.burstEl.className = "ddz-burst";
+    this.burstEl.classList.toggle("rocket", rocket);
+    void this.burstEl.offsetWidth;
+    this.burstEl.classList.add("on");
+    window.clearTimeout(this.burstTimer);
+    this.burstTimer = window.setTimeout(() => this.burstEl.classList.remove("on"), rocket ? 900 : 700);
   }
 
   private paintResult(snap: TableSnapshot): void {
@@ -758,6 +787,8 @@ export class TableView {
     if (me !== null) {
       if (win) this.sfx.win();
       else this.sfx.lose();
+      if (r.spring || r.antiSpring) this.sfx.spring();
+      this.sfx.coin();
     }
   }
 
@@ -829,6 +860,12 @@ export class TableView {
         });
     this.timeEl.classList.toggle("mine", mine);
     this.timeEl.classList.toggle("hot", left <= 5000);
+    if (left <= 5000 && sec > 0 && sec !== this.lastTickSec) {
+      this.lastTickSec = sec;
+      this.sfx.tick(sec);
+    } else if (left > 5000) {
+      this.lastTickSec = 0;
+    }
     const p = Math.max(0, Math.min(1, left / (TURN_SEC * 1000)));
     for (const slot of [0, 1, 2] as SeatNo[]) {
       const refs = this.seats[slot]!;

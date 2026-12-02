@@ -10161,3 +10161,19 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **决定**：`web/src/peer/game.css` 末尾加独立「牌桌皮肤」段（不改 DOM 结构与状态机），只做四件事 —— 绒布与木边（7px 渐变边框 + 内金线 + 内阴影）、信息牌（金匾徽章、蓝张数牌、白字昵称）、按钮语义化（`pri` 金 / `ghost` 玻璃，`game-table.ts` 里把 `ready/call/double/play` 标 `pri`、`invite/nobid/nodouble/hint/pass` 标 `ghost`）、手牌平铺（`paintHand()` 里把 `--tilt`/`--drop` 固定成 0 —— 原先是 0.7°/张的扇形，牌面数字会歪成一片）。
 
 **验证**：`npm --prefix web run typecheck`（含 size-budget 与 viewport 守卫）、`npm run build`、`probes/dou-dizhu.mjs` 106 项全过；截图 `.scratch/dou-dizhu/shots/table.png`。样张在 `.scratch/ddz-table/prototype/index.html`（三套变体），最终取 A 版的配色与材质、按面板宽度重排。
+
+## D506 音效与演出：接手不了欢乐斗地主的音频资源，改成「合成手感的音 + 系统 TTS 报牌 + 纯 CSS 演出」（用户 2026-12-02 要求「用 rea 把音效、动画效果移植过来」）
+
+**为什么移植不了**（每条都是实测，不是推测）：
+
+- 音效全在 `HLDDZ3D_Data/StreamingAssets/aa/StandaloneWindows64/sound_split_*_group_assets_all.bundle`（31 个：bgm、chat_man/woman、ingame_man/woman/special），文件头 `TuanjieHLDDZ` —— 团结引擎自加密，不是 UnityFS。REA 打开直接拒：`{"code":"target_unavailable","details":{"reason":"unsupported binary format","constraint":"file_format_rejected","selection_at_failure":{"kind":"binary","path":"…/HLDDZ3D.exe"}}}`；craft-anything 的 `game-unity-bundle-list` 也报 `"… isn't a UnityFS bundle."`。
+- 唯一能直接读的音频是 `Game/cdnpackages/Sound/bgm/2026zhounianqing/*.ogg`（7 个：欢迎/普通/激情/胜利/失败），那是**周年庆活动的 BGM**，不是经典牌桌的音效，而且把商业音乐拷进仓库不合适。
+- 窗口也截不到：主窗口在屏幕外（`-21333,-21333,…`）、`PrintWindow` 全黑，所以连「照着听/照着看」都做不到。
+
+**决定**（三件事）：
+
+1. `web/src/peer/game-sfx.ts` 继续**全部现场合成**（一个音频文件都没有），按欢乐斗地主的听感补齐：发牌加随机微差、出牌/不要按座位走左右声像（`StereoPanner`，右边那家 +0.6、左边 −0.6）、炸弹加低频下坠与碎屑、**王炸**另叠升调 + 高频长尾、**春天/反春**一段上行铜管、倒计时最后 5 秒每秒一响（越近越尖）、结算两声硬币。
+2. 报牌台词用系统 TTS（`speechSynthesis`，`lang:"zh-CN"`，700ms 节流、失败静默）：叫地主 / 抢地主 / 不叫 / 不要 / 炸弹 / 王炸。没有中文嗓音的机器上就是没有台词，不影响出牌。
+3. 演出全部是 CSS 关键帧 + 一次 class 切换：炸弹/王炸从桌心散一圈冲击环（`.ddz-burst`，王炸更大更金）、王炸震屏换 `ddz-boom`（位移多一档、闪光是白热而不是黄）、倒计时最后 5 秒数字脉冲、结算卡胜利时金晕 + 光线扫入（`.ddz-result-glow` / `ddz-rays`），春天另放一段音。服务端 `bomb` 事件加了 `rocket?: boolean`，页面才能区分炸弹与王炸。
+
+**验证**：`probes/dou-dizhu.mjs` 106 项全过（含「页面没有脚本异常」，说明 TTS/声像在没有语音包的 Chromium 里不抛错）；`npm --prefix peer test` 63 条、typecheck 与 build 通过。演出本身只能在真浏览器里看，无头环境只验证不报错。

@@ -1951,3 +1951,131 @@
   color: rgba(255, 255, 255, 0.05);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.06);
 }
+
+/* ---------------------------------------------------------------- 演出
+ * 王炸/炸弹的冲击环、更狠的震屏、倒计时最后几秒的脉冲、结算的光晕。
+ * 全部是纯 CSS + 一次 class 切换，不加计时器、不阻断操作（D506）。
+ */
+.ddz-burst {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: 7;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 236, 190, 0.85);
+  box-shadow:
+    0 0 24px rgba(255, 226, 150, 0.65),
+    inset 0 0 18px rgba(255, 226, 150, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.2);
+}
+.ddz-burst.on {
+  animation: ddz-burst 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ddz-burst.rocket {
+  border-color: #ffe6a3;
+  box-shadow:
+    0 0 34px #ffd98a,
+    inset 0 0 26px #ffd98a;
+}
+.ddz-burst.rocket.on {
+  animation: ddz-burst 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes ddz-burst {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.2);
+    border-width: 6px;
+  }
+  70% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(14);
+    border-width: 1px;
+  }
+}
+
+/* 王炸的震屏比炸弹多一档位移，闪光也更白 */
+.ddz-table.boom {
+  animation: ddz-boom 0.8s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+@keyframes ddz-boom {
+  8%,
+  92% {
+    transform: translate(0, 0);
+  }
+  14% {
+    transform: translate(-6px, 4px) rotate(-0.3deg);
+  }
+  26% {
+    transform: translate(9px, -5px) rotate(0.3deg);
+  }
+  38% {
+    transform: translate(-11px, -3px);
+  }
+  52% {
+    transform: translate(8px, 6px);
+  }
+  66% {
+    transform: translate(-5px, 2px);
+  }
+  80% {
+    transform: translate(3px, -2px);
+  }
+}
+.ddz-flash.strong {
+  background: radial-gradient(circle at 50% 46%, rgba(255, 255, 255, 0.95), rgba(255, 226, 150, 0) 62%);
+}
+
+/* 倒计时进入最后 5 秒：数字跳、红得更快 */
+.ddz-time.hot {
+  animation: ddz-time-hot 0.9s ease-in-out infinite;
+}
+@keyframes ddz-time-hot {
+  50% {
+    transform: scale(1.08);
+    color: #ffd98a;
+  }
+}
+
+/* 结算：胜利一圈金晕慢慢收，失败只是暗下去，不闪不抖 */
+.ddz-result.win .ddz-result-card {
+  box-shadow:
+    0 26px 60px rgba(0, 0, 0, 0.55),
+    0 0 40px rgba(255, 214, 130, 0.35),
+    inset 0 0 0 1px rgba(255, 226, 170, 0.45);
+  animation:
+    ddz-result-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) both,
+    ddz-result-glow 1.8s ease-out 0.3s both;
+}
+@keyframes ddz-result-glow {
+  0% {
+    filter: brightness(1.25) saturate(1.2);
+  }
+  100% {
+    filter: none;
+  }
+}
+/* 春天/反春：结算卡上方扫过一道金光 */
+.ddz-result.win .ddz-result-rays {
+  animation: ddz-rays 1.1s ease-out both;
+}
+@keyframes ddz-rays {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+  40% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.55;
+    transform: scale(1.15) rotate(2deg);
+  }
+}
