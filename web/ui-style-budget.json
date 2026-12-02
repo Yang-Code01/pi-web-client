@@ -12,6 +12,7 @@
     "duration": 0,
     "border-heavy": 0,
     "font-weight": 0,
-    "hover-motion": 0
+    "hover-motion": 0,
+    "self-ref": 0
   }
 }

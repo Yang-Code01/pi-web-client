@@ -1191,8 +1191,12 @@
   z-index: 5;
   box-sizing: border-box;
   margin: 0;
+  /* 编辑态那圈青：容器边框限 1px（§3.5），剩下 1px 用 ring 补，白边退到第 2 层。
+     两层必须写在同一条 box-shadow 里，分两条写后一条会覆盖前一条。 */
   border: 1px solid #0f766e;
-  box-shadow: 0 0 0 1px #0f766e;
+  box-shadow:
+    0 0 0 1px #0f766e,
+    0 0 0 2px #fff;
   outline: none;
   resize: none;
   overflow: hidden;
@@ -1200,7 +1204,6 @@
   color: #1f2430;
   padding: 0 4px;
   border-radius: 0;
-  box-shadow: 0 0 0 1px #fff;
 }
 /* #427：文件里钉在格子上的图片。压在格子之上、选区之下，不吃指针事件。 */
 .sd-chart {

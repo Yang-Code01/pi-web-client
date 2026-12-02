@@ -229,8 +229,7 @@ html[data-ui="mac"] :is(.btn, .send) {
   border: 0.5px solid var(--mac-control-line);
   background: var(--mac-control);
   color: var(--text);
-  box-shadow:
-    var(--mac-shadow-control);
+  box-shadow: var(--mac-shadow-control);
   font-weight: 500;
   transition:
     filter var(--dur-1) var(--mac-ease),

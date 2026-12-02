@@ -412,10 +412,11 @@ body.embedded .brand .nm {
   position: absolute;
   right: -1px;
   bottom: -1px;
-  width: 9px;
-  height: 9px;
+  /* 5px 色点 + 2px ring = 9px 外廓，和原来「9px 盒子 + 2px border（border-box）」的观感一致。
+     ring 不占盒子，所以盒子本身要缩到 5px，否则会长出 2px 去（评审抓到的那处）。 */
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  /* 2px 的「洞」用 ring 画：和 border 视觉一样，但不占边框（UI-STYLE §3.5）。 */
   box-shadow: 0 0 0 2px var(--panel);
   background: var(--faint);
 }

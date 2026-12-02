@@ -875,7 +875,13 @@ body.col-resizing {
   mask-image: linear-gradient(to left, transparent 0, var(--mask-ink) 26px);
 }
 .dir-path.cut.cut-end {
-  mask-image: linear-gradient(to right, transparent 0, var(--mask-ink) 26px, var(--mask-ink) calc(100% - 26px), transparent);
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--mask-ink) 26px,
+    var(--mask-ink) calc(100% - 26px),
+    transparent
+  );
 }
 .dir-list {
   max-height: calc(var(--vh1) * 55);
@@ -2126,8 +2132,7 @@ html[data-ui="mac"] .peer-frame {
   font-size: 12px;
   line-height: 1;
   white-space: nowrap;
-  box-shadow:
-    var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window);
   transition:
     background var(--dur-1) var(--ease),
     border-color var(--dur-1) var(--ease),
@@ -3152,7 +3157,7 @@ html[data-ui="mac"] .peer-frame {
   font-size: 12px;
 }
 .composer .hint-status.wait {
-  color: var(--warn, var(--warn));
+  color: var(--warn);
 }
 .composer .hint-status .act-text {
   min-width: 0;
@@ -4146,8 +4151,7 @@ body.pin-dragging {
   background: var(--accent);
   /* 选中再重一档：强调色实底上 12px 字只有 3.65:1（默认蓝，D456），加粗把辨识度补回来。 */
   font-weight: 600;
-  box-shadow:
-    var(--mac-shadow-glow);
+  box-shadow: var(--mac-shadow-glow);
 }
 .queue .exec-tabs .pip {
   min-width: 14px;
@@ -4365,7 +4369,12 @@ body.pin-dragging {
   border-radius: 999px;
   cursor: pointer;
   background-color: var(--mac-track, var(--line-strong));
-  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mix-black) 14%, transparent) 8px, transparent 9px);
+  background-image: radial-gradient(
+    circle,
+    var(--mac-knob) 0 7.5px,
+    color-mix(in srgb, var(--mix-black) 14%, transparent) 8px,
+    transparent 9px
+  );
   background-size: 20px 20px;
   background-repeat: no-repeat;
   background-position: 0 50%;
@@ -4653,8 +4662,7 @@ body.pin-dragging {
   background: var(--mac-glass-solid, var(--panel));
   color: var(--text);
   font-weight: 600;
-  box-shadow:
-    var(--mac-shadow-control);
+  box-shadow: var(--mac-shadow-control);
 }
 .wf-next-btn:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
@@ -5227,7 +5235,12 @@ textarea.wf-input {
   border-radius: 999px;
   cursor: pointer;
   background-color: var(--mac-track, var(--line-strong));
-  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mix-black) 14%, transparent) 8px, transparent 9px);
+  background-image: radial-gradient(
+    circle,
+    var(--mac-knob) 0 7.5px,
+    color-mix(in srgb, var(--mix-black) 14%, transparent) 8px,
+    transparent 9px
+  );
   background-size: 20px 20px;
   background-repeat: no-repeat;
   background-position: 0 50%;
@@ -8865,7 +8878,11 @@ button.exec-now-child:hover .exec-now-open {
 }
 .foldable.folded .fold-body {
   max-height: 240px;
-  -webkit-mask-image: linear-gradient(180deg, var(--mask-ink) 68%, color-mix(in srgb, var(--mix-black) 15%, transparent));
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    var(--mask-ink) 68%,
+    color-mix(in srgb, var(--mix-black) 15%, transparent)
+  );
   mask-image: linear-gradient(180deg, var(--mask-ink) 68%, color-mix(in srgb, var(--mix-black) 15%, transparent));
 }
 /* Q-016: one fold trigger for the whole transcript — chevron on the left, label on the right,
@@ -9372,7 +9389,7 @@ html[data-chrome-labels="off"] .chrome-pv-tool:not(.chrome-pv-model) .pv-name {
   z-index: 46;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  background: var(--bg, var(--bg));
+  background: var(--bg);
   border-left: 1px solid var(--line);
   box-shadow: var(--mac-shadow-window);
   animation: viewer-in var(--dur-2) var(--ease);
@@ -12585,12 +12602,29 @@ body.row-resizing {
   mask-image: linear-gradient(to bottom, transparent 0, var(--mask-ink) 16px, var(--mask-ink) 100%);
 }
 .turn-list.fade-bottom {
-  -webkit-mask-image: linear-gradient(to bottom, var(--mask-ink) 0, var(--mask-ink) calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--mask-ink) 0,
+    var(--mask-ink) calc(100% - 16px),
+    transparent 100%
+  );
   mask-image: linear-gradient(to bottom, var(--mask-ink) 0, var(--mask-ink) calc(100% - 16px), transparent 100%);
 }
 .turn-list.fade-top.fade-bottom {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--mask-ink) 16px, var(--mask-ink) calc(100% - 16px), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, var(--mask-ink) 16px, var(--mask-ink) calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--mask-ink) 16px,
+    var(--mask-ink) calc(100% - 16px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--mask-ink) 16px,
+    var(--mask-ink) calc(100% - 16px),
+    transparent 100%
+  );
 }
 
 /* 收起时唯一接指针的东西：盖在那一列短横上的透明按钮（hover / 聚焦都经它）。 */
@@ -12756,7 +12790,7 @@ body.row-resizing {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--warn, var(--warn));
+  background: var(--warn);
 }
 .cwd-chip .cwd-chev {
   flex: none;
@@ -14005,7 +14039,7 @@ body.row-resizing {
   color: var(--dim);
 }
 .settings-sheet .runtime-bytes.bad {
-  color: var(--warn, var(--warn));
+  color: var(--warn);
 }
 .settings-sheet .runtime-thresholds {
   display: grid;
@@ -22735,7 +22769,11 @@ body.row-resizing {
 .lm-card.has-card > .lm-scroll {
   max-height: 96px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, var(--mask-ink) 58%, color-mix(in srgb, var(--mix-black) 12%, transparent));
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    var(--mask-ink) 58%,
+    color-mix(in srgb, var(--mix-black) 12%, transparent)
+  );
   mask-image: linear-gradient(180deg, var(--mask-ink) 58%, color-mix(in srgb, var(--mix-black) 12%, transparent));
   cursor: pointer;
 }

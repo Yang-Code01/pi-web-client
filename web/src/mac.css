@@ -352,8 +352,7 @@ html[data-ui="mac"] .btn {
   padding: 6px 14px;
   border: 0.5px solid var(--mac-control-line);
   background: var(--mac-control);
-  box-shadow:
-    var(--mac-shadow-control);
+  box-shadow: var(--mac-shadow-control);
   font-family: var(--sans);
   font-weight: 500;
   transition:
@@ -466,8 +465,7 @@ html[data-ui="mac"] .st-seg__btn.on {
   color: var(--accent-ink);
   background: var(--accent);
   border-color: transparent;
-  box-shadow:
-    var(--mac-shadow-glow);
+  box-shadow: var(--mac-shadow-glow);
 }
 
 /* 设置里的勾选框 → iOS / macOS 开关。只改设置台与设置行里的，列表多选的勾选框保持勾选框。 */
@@ -482,7 +480,12 @@ html[data-ui="mac"] :is(.settings-row, .st-console) input[type="checkbox"] {
   border: 0;
   cursor: pointer;
   background-color: var(--mac-track);
-  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mix-black) 14%, transparent) 8px, transparent 9px);
+  background-image: radial-gradient(
+    circle,
+    var(--mac-knob) 0 7.5px,
+    color-mix(in srgb, var(--mix-black) 14%, transparent) 8px,
+    transparent 9px
+  );
   background-size: 20px 20px;
   background-repeat: no-repeat;
   background-position: 0 50%;

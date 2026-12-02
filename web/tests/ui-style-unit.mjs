@@ -79,7 +79,11 @@ function lineIndex(text) {
 /** 逐条声明：`prop: value`（值里带 `;` 的不会出现，CSS 声明块不嵌套）。 */
 function declarations(text) {
   const out = [];
-  const re = /([-a-z][-a-z0-9]*)\s*:\s*([^;{}]*)/gi;
+  // 只认「声明块里」的 prop:value —— 前面必须是 `;` 或 `{`。
+  // 否则 `.y:focus-visible` 会被读成 prop="y" value="focus-visible"、`@media (min-width: 600px)`
+  // 被读成 prop="min-width"，而 bare-color 是唯一不看 prop 名的检查，选择器里出现 `black`
+  // 或 `#hex`（如 `[data-theme="black"]`）就会被误报成硬编码色值。
+  const re = /(?<=[;{])\s*([-a-z][-a-z0-9]*)\s*:\s*([^;{}]*)/gi;
   let m;
   while ((m = re.exec(text))) out.push({ prop: m[1].toLowerCase(), value: m[2].trim(), at: m.index });
   return out;
@@ -324,6 +328,14 @@ for (const abs of FILES) {
       if (bad.length) add("shadow", rel, at, `自拼阴影：${bad[0]}`);
     }
 
+    // ---- 结构规则 6：自引用兜底 `var(--x, var(--x))`
+    // 兜底值等于被兜底项，等于没有兜底；而且变量缺失时整条声明是 invalid at computed-value time，
+    // 会被**丢掉**（不是退回默认值）—— 比不写兜底更糟。上一轮把 `var(--ease, ease)` 的
+    // `ease` 批量换成 `var(--ease)` 时就是这么造出来的。
+    if (/(--[a-z0-9-]+)\s*,\s*var\(\s*\1\s*\)/i.test(d.value)) {
+      add("self-ref", rel, at, `自引用兜底：${d.value.trim()}`);
+    }
+
     // ---- 刻度规则 5：容器边框不许 ≥2px（要看选择器，放到下面块级循环里判）
 
     // ---- 刻度规则 6：字重只许 400 / 500 / 600
@@ -362,6 +374,7 @@ export const RULES = {
   "border-heavy": { label: "容器边框过粗", ratchet: true },
   "font-weight": { label: "字重过重", ratchet: true },
   "hover-motion": { label: "hover 改形体", ratchet: true },
+  "self-ref": { label: "自引用兜底", ratchet: false },
 };
 
 /**
