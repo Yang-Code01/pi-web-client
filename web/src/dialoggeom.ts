@@ -63,8 +63,12 @@ const KEY_STEP: Readonly<Record<string, readonly [number, number]>> = {
 };
 /** 布局宽小于它就当作窄屏（与 `App.compact()` 同一个阈值）。 */
 const COMPACT = 900;
-/** 开场动画最多演这么久，这段时间里逐帧把抓手贴回角上。 */
-const SETTLE_FRAMES = 18;
+/**
+ * 开场动画演完之前，逐帧把抓手贴回角上；最多跟这么多毫秒。
+ * **别再用帧数当预算**（旧值是 18 帧）：帧数不是时间 —— 60Hz 上 18 帧 = 300ms，弹簧早演完了；
+ * 170Hz 上只有 106ms，动画才演到 23%，之后没人再摆，抓手就冻在「窗还小一圈、还偏上」的位置（D502）。
+ */
+const SETTLE_MAX_MS = 2000;
 /** 更老的「只有终端高度」那个键（Q-026 时代）。 */
 const LEGACY_TERM_H = "pi.termH";
 
@@ -645,13 +649,16 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     apply();
     place();
   }
-  // 之后再把开场那十几帧跟一遍：入场动画（抽屉推进 / 窗口落下）期间 rect 一直在动，
-  // ResizeObserver 只认尺寸变化，看不到位移。等挂载也在这几帧里 —— 窗口被立刻关掉的极端情况下
-  // 帧数用完就收工，别留下一个永远转下去的 rAF。
+  /** 面板自己身上还在演的动画（入场动画、`apply()` 写的尺寸过渡）。子元素的不算：与本壳位置无关。 */
+  const playing = (): boolean => panel.getAnimations().some((a) => a.playState === "running");
+  // 入场动画（抽屉推进 / 窗口落下）期间 rect 一直在动，而 ResizeObserver 只认尺寸变化，看不到位移，
+  // 所以先逐帧跟一遍。跟到动画**演完**为止，不是跟固定帧数：帧数在 60Hz 和 170Hz 上差三倍，
+  // 按帧数收工就会在半路上停手（D502）。窗口立刻被关掉的极端情况下 `SETTLE_MAX_MS` 兜底，
+  // 别留下一个永远转下去的 rAF。
   let settleToken = 0;
   const settle = (): void => {
     const token = ++settleToken;
-    let tries = SETTLE_FRAMES;
+    const startedAt = performance.now();
     const tick = (): void => {
       if (token !== settleToken) return; // 又开了一轮新的（收起再打开），这轮作废
       if (panel.isConnected) {
@@ -660,12 +667,25 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
           apply();
         }
         place();
+        if (playing() && performance.now() - startedAt < SETTLE_MAX_MS) {
+          requestAnimationFrame(tick);
+          return;
+        }
       }
-      if (--tries > 0) requestAnimationFrame(tick);
+      // 收工了：最后一帧的 rect 就是动画的终值 —— 但动画如果比 `SETTLE_MAX_MS` 还长（或者被
+      // 别处改了时长），收工时它还在半路。那就交给下面的 `animationend` 再摆一次。
     };
     requestAnimationFrame(tick);
   };
   settle();
+
+  // 兜底：入场动画什么时候结束就什么时候再摆一次。`settle()` 只跟有限的一段时间，动画比它长
+  // （或帧率低到追不上）时，这里是唯一的重摆时机；`place()` 幂等，多摆一次不花钱。
+  const onPanelAnimEnd = (ev: AnimationEvent | TransitionEvent): void => {
+    if (ev.target === panel) place();
+  };
+  panel.addEventListener("animationend", onPanelAnimEnd);
+  panel.addEventListener("transitionend", onPanelAnimEnd);
 
   // 按下那一刻的宽度：`save()` 靠它分辨「用户真拉了」与「只是点了一下抓手」（后者宽度是
   // `apply()` 铺的，可能已经被视口夹小，拿它存回去就是永久丢掉了用户原来的记忆）。
@@ -733,6 +753,8 @@ export function attachWindowGeom(id: DialogId, opts: AttachOpts): WindowGeomHand
     const win = live.get(panel);
     if (win) win.drop();
     live.delete(panel);
+    panel.removeEventListener("animationend", onPanelAnimEnd);
+    panel.removeEventListener("transitionend", onPanelAnimEnd);
     grip.remove();
   };
   return { grip, suspend, apply, dispose };
