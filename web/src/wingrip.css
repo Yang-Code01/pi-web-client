@@ -85,7 +85,7 @@
 .win-grip-x:hover::after,
 .win-grip-x.dragging::after,
 .win-grip-x:focus-visible::after {
-  background: var(--accent);
+  background: var(--accent, #007aff);
   opacity: 1;
 }
 .win-grip-x:focus-visible {

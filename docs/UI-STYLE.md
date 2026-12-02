@@ -180,6 +180,19 @@
 
 **`animation` 的时长不受三档约束**：循环动画有它自己的节奏（加载指示器 1.2s、呼吸 1.6s、进度条 0.8s），硬套 300ms 会让它看起来像卡住。`transition` 必须走三档。
 
+### 3.7b 被两个文档各自加载的表：token 必须带兜底
+
+`sheet/sheet.css`、`wingrip.css` 这类表会被主界面与内网通页面**各自独立 import**，两边的 token 来源
+不完全一样（peer 页面只 import `theme-tokens.css`）。这类表里写 `var(--mac-shadow-window)`、
+`var(--accent)` 时一律给兜底值：
+
+```css
+box-shadow: var(--mac-shadow-window, 0 24px 70px rgba(0, 0, 0, 0.45));
+background: var(--accent, #007aff);
+```
+
+否则导入链少一个 token，整个阴影 / 抓手会**静默消失**，而不是退化成默认样式。
+
 ### 3.8 交互手感（这条最容易被忘）
 
 - **hover 只改颜色/底色，不位移、不放大。** macOS 的按钮不弹起来。
@@ -419,10 +432,10 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 
 | 位置 | 豁免什么 | 理由 |
 | --- | --- | --- |
-| `web/src/sheet/sheet.css` | **整份文件**：色值 / 阴影 / 字号 / 圆角全不查 | 它是被展示的 Excel 表格（单元格底色、网格线、单元格字号），是「数据长什么样」而不是界面材质；明确不跟主题走。表格以外的面板里，一律照本文规则。 |
+| `web/src/sheet/sheet.css` | 只豁免**内容尺度**：色值 / 阴影 / 字号 / 圆角。结构规则（emoji、自写缓动、玻璃缺 blur）照查 | 它是被展示的 Excel 表格（单元格底色、网格线、单元格字号），是「数据长什么样」而不是界面材质；明确不跟主题走。表格以外的面板里，一律照本文规则。 |
 | `web/src/theme-tokens.css` | 全部色值 | 它就是唯一真源 |
 | `web/src/mac-base.css` | 全部色值与阴影 | 它就是唯一真源 |
-| `mask-image` 的遮罩色 | 用 `var(--mask-ink)`，不算色值 | 遮罩不是可见颜色 |
+| `mask-image` 的遮罩色 | 用 `var(--mask-ink)`，不算色值 | 遮罩不是可见颜色。**`--mask-ink` 只给 mask 用** —— 可见阴影 / 描边的墨色一律 `--mix-black`，两者职责分开了才不会「给它加主题覆盖、遮罩没变而阴影变色」 |
 | 自定义属性（`--xxx: #hex`） | 允许写色值 | 那是把颜色提升成局部 token（如 `--ci-sys` 的图表配色），定义一次、正文只 `var()` —— 正是本文鼓励的做法 |
 
 新增豁免要同时改三处：本文这张表、守卫的白名单、`DECISIONS.md` 里一条 D 编号。

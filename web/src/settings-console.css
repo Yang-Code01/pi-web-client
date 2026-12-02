@@ -49,7 +49,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: var(--mac-scrim-strong);
+  background: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
   backdrop-filter: blur(2px);
 }
 
@@ -73,7 +73,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
 }
 
 /* ---------------------------------------------------------------- header */

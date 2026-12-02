@@ -1058,9 +1058,9 @@
   .tb-wide {
     display: none;
   }
+  /* 窄栏只收紧内边距：字号缩到 17 就与正文 h1 同号、缩到 15 就比 h1 还小，两头都不对。 */
   .nc-title {
     padding: 16px 16px 4px;
-    font-size: 15px;
   }
   .tb {
     margin: 4px 16px 8px;

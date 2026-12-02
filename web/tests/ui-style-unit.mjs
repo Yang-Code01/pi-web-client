@@ -138,11 +138,11 @@ for (const abs of FILES) {
   const text = stripComments(raw);
   const lineOf = lineIndex(text);
   const isTokenFile = TOKEN_FILES.has(rel);
-  // 表格浮窗整份豁免：单元格的字号、颜色、网格线是「数据长什么样」，不是界面材质（§11）。
-  if (rel === SHEET_FILE) continue;
-
   // ---- 结构规则 1：裸色值只在两个 token 文件里（下面按声明逐条判，自定义属性算局部 token）
   const checkColors = !isTokenFile && rel !== SHEET_FILE;
+  // 表格浮窗只豁免「内容尺度」：色值 / 阴影 / 字号 / 圆角（单元格长什么样，§11）。
+  // 结构规则（emoji / 自写缓动 / 玻璃缺 blur）照样查 —— 那不是「数据」，是写法。
+  const isSheet = rel === SHEET_FILE;
 
   // ---- 结构规则 2：玻璃必须配 blur（同一选择器的所有状态块合并看）
   // 只看「真的当底色用」的玻璃：`--mac-glass-solid` 是 92% 不透明，本来就不需要模糊；
@@ -180,7 +180,7 @@ for (const abs of FILES) {
 
     // 但**圆角类**的自定义属性逃不过刻度：`--turn-r: 16px` / `--mk-radius-xl: 20px` 一样是
     // 「随手一个值」，只是藏进了变量里 —— 运行时它就是 border-radius。
-    if (isCustomProp && /radius|(^|-)r$/.test(d.prop)) {
+    if (!isSheet && isCustomProp && /radius|(^|-)r$/.test(d.prop)) {
       const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
       if (bad.length) add("radius", rel, at, `圆角变量不在刻度上：${d.prop}: ${d.value}`);
     }
@@ -197,7 +197,7 @@ for (const abs of FILES) {
     }
 
     // ---- 刻度规则 1：圆角
-    if (!isCustomProp && (d.prop === "border-radius" || /^border-[a-z]+-radius$/.test(d.prop))) {
+    if (!isCustomProp && !isSheet && (d.prop === "border-radius" || /^border-[a-z]+-radius$/.test(d.prop))) {
       if (isTokenRef(d.value)) continue;
       const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
       if (bad.length) add("radius", rel, at, `圆角不在刻度上：${d.value}`);
@@ -208,7 +208,7 @@ for (const abs of FILES) {
     // 两类合法例外要在行尾写明理由：
     //   `/* 图标字号 */`     —— 拿字符当图形（头像首字母、‹ › 箭头），字号就是图形尺寸；
     //   `/* 展示型大字号 */` —— 大数字 / 插画里的字号，不是正文文字。
-    if (!isCustomProp && /^(font-size|font)$/.test(d.prop)) {
+    if (!isCustomProp && !isSheet && /^(font-size|font)$/.test(d.prop)) {
       const sizes = [];
       // font-size 可以直接是 token（`var(--fs)`），整条跳过。
       // font 简写不行：它必然带字族 token（`var(--mono)`），拿 isTokenRef 整条跳过，
@@ -222,9 +222,12 @@ for (const abs of FILES) {
         const m = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s*\/|\s)/.exec(d.value);
         if (m) sizes.push(m[1]);
       }
-      // 注释可能在声明的最后一行（`font:` 简写经常跨行），按整条声明取原文。
-      const declText = raw.slice(d.at, d.at + d.prop.length + d.value.length + 200);
-      const exempt = /\/\*\s*(图标字号|展示型大字号)/.test(declText);
+      // 注释可能在声明的最后一行（`font:` 简写经常跨行），所以取到「值结束那一行的行尾」为止。
+      // 不能多取几百字：那会越过本条声明，把下一条带注释的声明也算进来，一个注释豁免一片。
+      const valueEnd = d.at + d.prop.length + 1 + d.value.length;
+      const nl = raw.indexOf("\n", valueEnd);
+      const restOfLine = raw.slice(valueEnd, nl === -1 ? raw.length : nl);
+      const exempt = /\/\*\s*(图标字号|展示型大字号)/.test(restOfLine);
       for (const s of sizes) {
         const n = Number(s);
         if (Math.abs(n - Math.round(n)) > 0.001) add("font-half", rel, at, `半像素字号：${n}px`);
@@ -277,7 +280,11 @@ const baseline = fs.existsSync(BUDGET) ? JSON.parse(fs.readFileSync(BUDGET, "utf
 if (TIGHTEN) {
   // 棘轮的方向性要由工具保证，不能靠自觉：踩了新增违规、CI 红着，跑一次 --tighten 就能把
   // 基线抬上去 —— 那 ui-style-budget.json 的「只许变少」等于没有。确需放宽要显式 --force。
-  const relaxed = Object.keys(RULES).filter((k) => typeof baseline[k] === "number" && counts[k] > baseline[k]);
+  // 两种「放宽」都拦：① 基线里有的项涨上去了；② 基线里**没有**这一项却有存量
+  // （删 key / 删整个文件都属于这一类 —— 不拦的话清空 json 就是万能放行条）。
+  const relaxed = Object.keys(RULES).filter((k) =>
+    typeof baseline[k] === "number" ? counts[k] > baseline[k] : counts[k] > 0,
+  );
   if (relaxed.length && !process.argv.includes("--force")) {
     for (const k of relaxed)
       console.log(` FAIL ${RULES[k].label}：基线 ${baseline[k]} → ${counts[k]}（--tighten 只能收紧）`);
@@ -318,10 +325,15 @@ for (const [rule, meta] of Object.entries(RULES)) {
     continue;
   }
   if (base === undefined) {
-    // 还没登记基线：第一次跑先只提示，不判失败（否则这个 PR 一落地就全红）
-    ok(`${meta.label} ${now} 处（未登记基线，跑 --tighten 登记）`);
-    if (LIST)
-      for (const v of violations.filter((x) => x.rule === rule)) console.log(`        ${v.file}:${v.line}  ${v.text}`);
+    // 基线里没有这一项 —— 不能当成「还没登记，先放过」：删掉 ui-style-budget.json（或删掉某个
+    // key）就能让所有刻度规则回到放行状态，等于把棘轮变成建议。缺项就是缺项。
+    if (now === 0) {
+      ok(`${meta.label} 0 处（基线缺这一项，跑 --tighten 补上）`);
+    } else {
+      fail(`${meta.label} ${now} 处，但基线里没有这一项（跑 --tighten 登记；不要靠删 key 过关）`);
+      for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 8))
+        console.log(`        ${v.file}:${v.line}  ${v.text}`);
+    }
     continue;
   }
   if (now > base) {

@@ -1366,7 +1366,7 @@ body.embedded .brand .nm {
 .scrim {
   position: fixed;
   inset: 0;
-  background: var(--mac-scrim-strong);
+  background: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
   backdrop-filter: blur(1.5px);
 }
 
@@ -1378,7 +1378,7 @@ body.embedded .brand .nm {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel-2);
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
 }
 .menu button {
   display: flex;
@@ -1426,7 +1426,7 @@ body.embedded .brand .nm {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel-2);
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
   overflow: hidden;
 }
 .modal header {
@@ -1488,7 +1488,7 @@ body.embedded .brand .nm {
   display: grid;
   place-items: center;
   padding: 18px;
-  background: var(--mac-scrim-strong);
+  background: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
   backdrop-filter: blur(1.5px);
 }
 .picker[hidden] {
@@ -1502,7 +1502,7 @@ body.embedded .brand .nm {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
   overflow: hidden;
 }
 .phead {
@@ -2507,7 +2507,7 @@ body.embedded .brand .nm {
   line-height: 1.3;
 }
 .modal.preview .md-doc h1 {
-  font-size: 17px;
+  font-size: 20px; /* 展示型大字号：预览文档的一级标题，得压过 h2(17) / h3(15) */
 }
 .modal.preview .md-doc h2 {
   font-size: 17px;
@@ -2999,7 +2999,7 @@ body.embedded .brand .nm {
   border: 0.5px solid var(--line);
   border-radius: 12px;
   background: var(--ep-bg);
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
   overflow: hidden;
   font-family: var(--sans);
 }
@@ -3977,7 +3977,7 @@ label.group-row {
   flex-direction: column;
   background: var(--bg);
   border-left: 1px solid var(--line);
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
 }
 .topic-head {
   display: flex;

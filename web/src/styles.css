@@ -2684,7 +2684,7 @@ html[data-ui="mac"] .peer-frame {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mask-ink) 22%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mix-black) 22%, transparent);
 }
 /* display:flex 会把 hidden 属性顶掉，这里得自己让路。 */
 .ops-tabs[hidden] {
@@ -4366,7 +4366,7 @@ body.pin-dragging {
   border-radius: 999px;
   cursor: pointer;
   background-color: var(--mac-track, var(--line-strong));
-  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mask-ink) 14%, transparent) 8px, transparent 9px);
+  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mix-black) 14%, transparent) 8px, transparent 9px);
   background-size: 20px 20px;
   background-repeat: no-repeat;
   background-position: 0 50%;
@@ -5180,7 +5180,7 @@ body.pin-dragging {
   border-radius: 6px;
   background: var(--mac-glass-solid, var(--panel));
   color: var(--text);
-  box-shadow: inset 0 0.5px 1px color-mix(in srgb, var(--mask-ink) 6%, transparent);
+  box-shadow: inset 0 0.5px 1px color-mix(in srgb, var(--mix-black) 6%, transparent);
   font: 12px/1.5 var(--sans);
   outline: none;
   resize: vertical;
@@ -5228,7 +5228,7 @@ textarea.wf-input {
   border-radius: 999px;
   cursor: pointer;
   background-color: var(--mac-track, var(--line-strong));
-  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mask-ink) 14%, transparent) 8px, transparent 9px);
+  background-image: radial-gradient(circle, var(--mac-knob) 0 7.5px, color-mix(in srgb, var(--mix-black) 14%, transparent) 8px, transparent 9px);
   background-size: 20px 20px;
   background-repeat: no-repeat;
   background-position: 0 50%;
@@ -6782,7 +6782,7 @@ button.exec-now-child:hover .exec-now-open {
   border-radius: 10px;
   border: 0.5px solid var(--mac-glass-line);
   background: var(--sunken);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--mask-ink) 6%, transparent);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--mix-black) 6%, transparent);
   color: var(--text);
   font: 13px/1.7 var(--mono);
   white-space: pre-wrap;
@@ -7183,19 +7183,19 @@ button.exec-now-child:hover .exec-now-open {
   cursor: pointer;
   border: 0;
   background: var(--sw);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mask-ink) 30%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mix-black) 30%, transparent);
   transition: box-shadow var(--dur-1) var(--ease);
 }
 /* 悬停与选中都只用「环」，不用 transform：这些点只有 26px，缩放会连带把这一行的基线抖一下，
    而且浅色点（ice）配白环几乎看不出边界 —— 环外面垫一道面板色，等于给选中留一道缝。 */
 .swatch:hover {
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--mask-ink) 30%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--mix-black) 30%, transparent),
     0 0 0 2px var(--line-strong);
 }
 .swatch.on {
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--mask-ink) 30%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--mix-black) 30%, transparent),
     0 0 0 2px var(--panel),
     0 0 0 3px var(--text);
 }
@@ -8866,8 +8866,8 @@ button.exec-now-child:hover .exec-now-open {
 }
 .foldable.folded .fold-body {
   max-height: 240px;
-  -webkit-mask-image: linear-gradient(180deg, var(--mask-ink) 68%, color-mix(in srgb, var(--mask-ink) 15%, transparent));
-  mask-image: linear-gradient(180deg, var(--mask-ink) 68%, color-mix(in srgb, var(--mask-ink) 15%, transparent));
+  -webkit-mask-image: linear-gradient(180deg, var(--mask-ink) 68%, color-mix(in srgb, var(--mix-black) 15%, transparent));
+  mask-image: linear-gradient(180deg, var(--mask-ink) 68%, color-mix(in srgb, var(--mix-black) 15%, transparent));
 }
 /* Q-016: one fold trigger for the whole transcript — chevron on the left, label on the right,
    same size and same hover everywhere. Each owner keeps its own open/closed state. */
@@ -19704,8 +19704,8 @@ body.row-resizing {
 
 /* ---------------------------------------------------------------- 插件市场（照本机 DeepSeek Harness dshmarket 1.73.19）
    几何从 dshmarket 的 Market.module.css 与 1440×900 宿主实测里拿：
-   内容宽 960 / 三列卡片 310.66 / 列距 10 / 卡片圆角 20 / 内边距 12 14 / 标题 14·20·500 /
-   正文 12·18 / 标签 11·17 / 搜索框高 32·圆角 12 / 内层页签高 32·字号 13。配色换成本项目
+   内容宽 960 / 三列卡片 310.66 / 列距 10 / 卡片圆角 18（本项目的八档，原图是 20）/ 内边距 12 14 /
+   标题 14·20·500 / 正文 12·17 / 标签 11·17 / 搜索框高 32·圆角 12 / 内层页签高 32·字号 13。配色换成本项目
    的暗色令牌，但层级、间距与尺寸不改。 */
 .mk-root {
   --mk-radius-xl: 18px;
@@ -22736,8 +22736,8 @@ body.row-resizing {
 .lm-card.has-card > .lm-scroll {
   max-height: 96px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, var(--mask-ink) 58%, color-mix(in srgb, var(--mask-ink) 12%, transparent));
-  mask-image: linear-gradient(180deg, var(--mask-ink) 58%, color-mix(in srgb, var(--mask-ink) 12%, transparent));
+  -webkit-mask-image: linear-gradient(180deg, var(--mask-ink) 58%, color-mix(in srgb, var(--mix-black) 12%, transparent));
+  mask-image: linear-gradient(180deg, var(--mask-ink) 58%, color-mix(in srgb, var(--mix-black) 12%, transparent));
   cursor: pointer;
 }
 /* 展开：正文在卡里自己滚，「收起」换到底边（标题行让位，免得两个入口各说一套） */
