@@ -80,7 +80,7 @@
 }
 .whatsnew-md code {
   font: 12px var(--mono);
-  background: var(--mac-fill-2);
+  background: var(--sunken);
   border-radius: 4px;
   padding: 0 3px;
 }

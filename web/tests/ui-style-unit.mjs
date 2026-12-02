@@ -12,11 +12,12 @@
  *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
  *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
  *
- * 刻度（改它就先改 docs/UI-STYLE.md §3）：
+ * 刻度（真值只在下面的重 * 常量里，这段是给人读的；改刻度先改 docs/UI-STYLE.md §3）：
  *  - 圆角 0 / 4 / 6 / 8 / 10 / 12 / 18 / 999px / 50%（多角写法每角都要在档上）
- *  - 字号 10 / 11 / 12 / 13 / 15 / 17（半像素一律不许新增）
- *  - 阴影 var(--mac-shadow-panel|menu|window) / none，外加结构阴影（inset 高光、焦点环）
- *  - 时长 var(--dur-1) / var(--dur-2)，缓动 var(--mac-ease) / var(--mac-spring)
+ *  - 字号 10 / 11 / 12 / 13 / 14 / 15 / 17（半像素一律不许新增；font-size 与 `font:` 简写都查，
+ *    行尾标 `图标字号` 或 `展示型大字号` 注释的放过）
+ *  - 阴影 var(--mac-shadow-control|panel|menu|window) / none，外加结构阴影（inset 高光、焦点环）
+ *  - 时长 var(--dur-1) / var(--dur-spring) / var(--dur-2)；animation 不查；缓动 var(--mac-ease) / var(--mac-spring)
  *
  * Run: node web/tests/ui-style-unit.mjs            （已挂在 `npm --prefix web run typecheck`）
  *      node web/tests/ui-style-unit.mjs --tighten  （清理之后收紧基线）
@@ -129,7 +130,7 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2B00}-\u
 /** 排版符号：黑白字形、跟字体走，不算 emoji。 */
 const TEXT_SYMBOL = /^[\s"']*[\u2713\u2714\u2717\u2718\u2022\u00b7\u2014\u2026]+[\s"']*$/u;
 
-const BARE_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab|lch|hwb)\(|\b(?:white|black)\b/;
+const BARE_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab|lch|hwb)\(\s*[\d.]|\b(?:white|black)\b/;
 
 for (const abs of FILES) {
   const rel = path.relative(SRC, abs).replaceAll(path.sep, "/");
@@ -137,6 +138,8 @@ for (const abs of FILES) {
   const text = stripComments(raw);
   const lineOf = lineIndex(text);
   const isTokenFile = TOKEN_FILES.has(rel);
+  // 表格浮窗整份豁免：单元格的字号、颜色、网格线是「数据长什么样」，不是界面材质（§11）。
+  if (rel === SHEET_FILE) continue;
 
   // ---- 结构规则 1：裸色值只在两个 token 文件里（下面按声明逐条判，自定义属性算局部 token）
   const checkColors = !isTokenFile && rel !== SHEET_FILE;
@@ -147,7 +150,9 @@ for (const abs of FILES) {
   // 合并看的原因：`.chip` 在基础块里写了 blur、`:hover` 只改底色，分开判会把正常的级联当成违规。
   const glassBySelector = new Map();
   for (const b of blocks(text)) {
-    const base = b.selector.replace(/:(hover|active|focus|focus-visible|focus-within|disabled|checked)\b/g, "");
+    // 长词必须排在 `focus` 前面：`\b` 在 `focus` 与 `-visible` 之间成立，
+    // 短词在前会把 `:focus-visible` 削成 `-visible`，与基础块 `.x` 归不到同一个 key。
+    const base = b.selector.replace(/:(focus-visible|focus-within|hover|active|focus|disabled|checked)\b/g, "");
     const prev = glassBySelector.get(base) ?? { glass: false, blur: false, at: b.at, selector: b.selector };
     if (/(?:^|;)\s*background(?:-color)?\s*:[^;]*var\(--mac-glass(-strong)?\)/.test(b.body)) prev.glass = true;
     if (/backdrop-filter\s*:/.test(b.body)) prev.blur = true;
@@ -181,10 +186,13 @@ for (const abs of FILES) {
     }
 
     // ---- 结构规则 1：裸色值（只许写在两个 token 文件）
-    // 值里已经引用了 token 的（`var(--x, #兜底)`、`color-mix(… var(--accent) …, #fff)`）不算裸色值：
-    // 兜底值本来就取不到，而混色端点属于「怎么调这个 token」，不是另一个颜色。
-    if (checkColors && !isCustomProp && !/var\(--/.test(d.value)) {
-      const hit = d.value.match(BARE_COLOR);
+    // 裸色值：先把每一段 `var(...)` 挖掉再查 —— `var(--x, #hex)` 的兜底本来就取不到，不算颜色。
+    // 但**同一条声明里别处**的硬编码色值必须还在射程内：整条只要出现一个 `var(--` 就放过，
+    // `box-shadow: 0 1px 3px color-mix(… var(--accent) …), inset 0 0.5px 0 rgba(255,255,255,.3)`
+    // 这种「混进去一个 token 就免疫」的写法就永远查不到。
+    if (checkColors && !isCustomProp) {
+      const stripped = d.value.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "V");
+      const hit = stripped.match(BARE_COLOR);
       if (hit) add("bare-color", rel, at, `硬编码色值 ${hit[0]}（只许 var(--…)）`);
     }
 
@@ -200,9 +208,12 @@ for (const abs of FILES) {
     // 两类合法例外要在行尾写明理由：
     //   `/* 图标字号 */`     —— 拿字符当图形（头像首字母、‹ › 箭头），字号就是图形尺寸；
     //   `/* 展示型大字号 */` —— 大数字 / 插画里的字号，不是正文文字。
-    if (!isCustomProp && /^(font-size|font)$/.test(d.prop) && !isTokenRef(d.value)) {
+    if (!isCustomProp && /^(font-size|font)$/.test(d.prop)) {
       const sizes = [];
-      const direct = /^(\d+(?:\.\d+)?)px$/.exec(d.value.trim());
+      // font-size 可以直接是 token（`var(--fs)`），整条跳过。
+      // font 简写不行：它必然带字族 token（`var(--mono)`），拿 isTokenRef 整条跳过，
+      // 简写就成了绕开字号的通道 —— `font: 12.5px var(--mono)` 一路无声通过。
+      const direct = d.prop === "font-size" && !isTokenRef(d.value) ? /^(\d+(?:\.\d+)?)px$/.exec(d.value.trim()) : null;
       if (direct) sizes.push(direct[1]);
       // `font: [style] [weight] <size>[/<line-height>] family` —— 只认 <size> 那一段，
       // 漏掉它等于给「简写」留一条永远查不到的绕行路（历史上真发生过：#PR857 一轮清理后
@@ -211,8 +222,9 @@ for (const abs of FILES) {
         const m = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s*\/|\s)/.exec(d.value);
         if (m) sizes.push(m[1]);
       }
-      const line = raw.split("\n")[at - 1] ?? "";
-      const exempt = /\/\*\s*(图标字号|展示型大字号)/.test(line);
+      // 注释可能在声明的最后一行（`font:` 简写经常跨行），按整条声明取原文。
+      const declText = raw.slice(d.at, d.at + d.prop.length + d.value.length + 200);
+      const exempt = /\/\*\s*(图标字号|展示型大字号)/.test(declText);
       for (const s of sizes) {
         const n = Number(s);
         if (Math.abs(n - Math.round(n)) > 0.001) add("font-half", rel, at, `半像素字号：${n}px`);
@@ -263,6 +275,15 @@ for (const v of violations) counts[v.rule] += 1;
 const baseline = fs.existsSync(BUDGET) ? JSON.parse(fs.readFileSync(BUDGET, "utf8")).counts : {};
 
 if (TIGHTEN) {
+  // 棘轮的方向性要由工具保证，不能靠自觉：踩了新增违规、CI 红着，跑一次 --tighten 就能把
+  // 基线抬上去 —— 那 ui-style-budget.json 的「只许变少」等于没有。确需放宽要显式 --force。
+  const relaxed = Object.keys(RULES).filter((k) => typeof baseline[k] === "number" && counts[k] > baseline[k]);
+  if (relaxed.length && !process.argv.includes("--force")) {
+    for (const k of relaxed)
+      console.log(` FAIL ${RULES[k].label}：基线 ${baseline[k]} → ${counts[k]}（--tighten 只能收紧）`);
+    console.log("\n先修掉新增的违规；确实要放宽基线时显式加 --force，并在 PR 里写清理由。\n");
+    process.exit(1);
+  }
   const next = {
     note: "UI 风格存量基线：只许变少。清理后跑 `node web/tests/ui-style-unit.mjs --tighten` 收紧。规则见 docs/UI-STYLE.md。",
     counts: Object.fromEntries(Object.keys(RULES).map((k) => [k, counts[k]])),

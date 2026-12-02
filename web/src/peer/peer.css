@@ -132,7 +132,7 @@ body.embedded .brand .nm {
   color: var(--dim);
 }
 .meta {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
 }
 .bar .spacer {
@@ -296,7 +296,7 @@ body.embedded .brand .nm {
 }
 .group-title .n {
   margin-left: auto;
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 
@@ -352,7 +352,7 @@ body.embedded .brand .nm {
   gap: 3px;
 }
 .row .tm {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 
@@ -581,7 +581,7 @@ body.embedded .brand .nm {
 .day {
   margin: 14px 0 10px;
   text-align: center;
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 
@@ -709,14 +709,14 @@ body.embedded .brand .nm {
   border-radius: 6px;
   background: var(--sunken);
   overflow-x: auto;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .bub-body.md code,
 .bub-body.rich code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--panel-3);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .bub-body.md pre code,
 .bub-body.rich pre code {
@@ -822,7 +822,7 @@ body.embedded .brand .nm {
   white-space: nowrap;
 }
 .fcard .sz {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 .fbot {
@@ -830,7 +830,7 @@ body.embedded .brand .nm {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 .fbot .act {
@@ -897,7 +897,7 @@ body.embedded .brand .nm {
   white-space: nowrap;
 }
 .fsend .sz {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
   white-space: nowrap;
   overflow: hidden;
@@ -1151,7 +1151,7 @@ body.embedded .brand .nm {
   color: var(--faint);
 }
 .kv .v {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -1283,14 +1283,14 @@ body.embedded .brand .nm {
   white-space: nowrap;
 }
 .trow .s {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 .trow .pct {
   text-align: right;
 }
 .trow .pct b {
-  font: 600 11.5px var(--mono);
+  font: 600 12px var(--mono);
   color: var(--accent);
 }
 .trow .pct span {
@@ -1626,7 +1626,7 @@ body.embedded .brand .nm {
   color: var(--accent);
 }
 .files li .sz {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 .pfoot {
@@ -2210,7 +2210,7 @@ body.embedded .brand .nm {
   border-radius: 8px;
   background: var(--danger);
   color: var(--danger-ink);
-  font: 600 9.5px var(--mono);
+  font: 600 10px var(--mono);
   line-height: 15px;
   text-align: center;
   box-shadow: 0 0 0 2px var(--panel);
@@ -2435,7 +2435,7 @@ body.embedded .brand .nm {
 .modal.preview .meta {
   padding: 8px 15px;
   border-bottom: 1px solid var(--line-soft);
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
 }
 .modal.preview img {
@@ -2643,7 +2643,7 @@ body.embedded .brand .nm {
   border-radius: 8px;
   background: var(--panel-3);
   color: var(--text);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .ppath input:focus {
   outline: none;
@@ -2901,13 +2901,13 @@ body.embedded .brand .nm {
   border-radius: 6px;
   background: var(--sunken);
   overflow-x: auto;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .note-rich code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--panel-3);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .note-rich pre code {
   padding: 0;
@@ -2949,7 +2949,7 @@ body.embedded .brand .nm {
 .note-from {
   padding: 12px 15px 14px;
   color: var(--faint);
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
 }
 
 .note-edit-body {
@@ -3086,10 +3086,10 @@ body.embedded .brand .nm {
   background: transparent;
   cursor: default;
   font:
-    17px/36px "Apple Color Emoji",
+    26px/36px "Apple Color Emoji",
     "Segoe UI Emoji",
     "Noto Color Emoji",
-    sans-serif;
+    sans-serif; /* 图标字号：字形撑满 36px 的格子，和同一面板的 .ep-add 对齐 */
   text-align: center;
   overflow: hidden;
 }
@@ -3487,7 +3487,7 @@ body.embedded .brand .nm {
   font-size: 13px;
 }
 .iv-count {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--dim);
 }
 .iv-btn {
@@ -3546,7 +3546,7 @@ body.embedded .brand .nm {
 }
 .iv-pct {
   min-width: 48px;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--dim);
   text-align: center;
 }

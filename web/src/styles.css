@@ -2715,7 +2715,7 @@ html[data-ui="mac"] .peer-frame {
   background: var(--panel-3);
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent),
-    0 1px 2px rgba(0, 0, 0, 0.35);
+    var(--mac-shadow-control);
 }
 .ops-tab .cnt {
   font: 11px/1 var(--mono);
@@ -3673,8 +3673,8 @@ body.ws-tab-dragging .ws-tab:hover:not(.on) {
   height: 13px;
   padding: 0 3px;
   border-radius: 999px;
-  background: var(--warn);
-  color: color-mix(in srgb, var(--warn) 70%, var(--text));
+  background: var(--warn-bg);
+  color: var(--warn);
   font-size: 10px;
   font-weight: 600;
   line-height: 13px;
@@ -4147,7 +4147,7 @@ body.pin-dragging {
   /* 选中再重一档：强调色实底上 12px 字只有 3.65:1（默认蓝，D456），加粗把辨识度补回来。 */
   font-weight: 600;
   box-shadow:
-    0 0.5px 0 rgba(0, 0, 0, 0.06),
+    0 0.5px 0 color-mix(in srgb, var(--mix-black) 6%, transparent),
     0 1px 4px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .queue .exec-tabs .pip {
@@ -4584,8 +4584,8 @@ body.pin-dragging {
   filter: brightness(0.94);
 }
 .wf-btn.primary {
-  border-color: color-mix(in srgb, var(--accent) 70%, #000);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));
   color: var(--accent-ink);
 }
 .wf-btn:focus-visible {
@@ -4794,7 +4794,7 @@ body.pin-dragging {
 }
 .wf-g-node:hover {
   transform: translateY(-1px);
-  box-shadow: var(--mac-shadow-control);
+  box-shadow: var(--mac-shadow-panel);
 }
 .wf-g-node:focus-visible {
   outline: 2px solid var(--accent);
@@ -6841,7 +6841,7 @@ button.exec-now-child:hover .exec-now-open {
   max-width: 60ch;
   margin: 0 auto;
   color: var(--text);
-  font: 13.3px/1.75 var(--sans);
+  font: 13px/1.75 var(--sans);
 }
 /* 段内换行原样保留（模型的思考里常有短行对齐的片段），长串不留着横向撑开。 */
 .think-p {
@@ -7052,7 +7052,7 @@ button.exec-now-child:hover .exec-now-open {
 /* ---------------------------------------------------------------- settings drawer */
 /* 顶栏那颗齿轮（以前是 Aa）：13px 的 ⚙ 在这个等宽字体里糊成一圈，16px 才看得出八颗齿。 */
 .icon-btn.set-btn {
-  font: 400 15px/1 var(--mono);
+  font: 400 16px/1 var(--mono); /* 图标字号 */
 }
 /* 标题 + 两枚页签钉在顶上，只有页自己滚（以前是整块 .sheet 一起滚，翻到底想换页得滚回顶上）。
    grid 换成 flex 列：`.set-page` 撑满剩下那点高，min-height:0 是让它真的能缩下来（不加就是 overflow 不触发）。 */
@@ -7190,12 +7190,12 @@ button.exec-now-child:hover .exec-now-open {
    而且浅色点（ice）配白环几乎看不出边界 —— 环外面垫一道面板色，等于给选中留一道缝。 */
 .swatch:hover {
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 1px color-mix(in srgb, var(--mask-ink) 30%, transparent),
     0 0 0 2px var(--line-strong);
 }
 .swatch.on {
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 1px color-mix(in srgb, var(--mask-ink) 30%, transparent),
     0 0 0 2px var(--panel),
     0 0 0 3px var(--text);
 }
@@ -11277,14 +11277,14 @@ video.md-media {
   flex: 0 0 auto;
   min-width: 62px;
   text-align: right;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
 }
 .file-row .mtime {
   flex: 0 0 auto;
   min-width: 68px;
   text-align: right;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
 }
 .dirpicker.narrow .vol-row .vol-pct {
@@ -11395,7 +11395,7 @@ video.md-media {
   align-items: center;
   gap: 10px;
   padding: 8px 2px 2px;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
 }
 .dir-pagecount {
@@ -13164,7 +13164,7 @@ body.row-resizing {
   color: var(--faint);
 }
 .msg.bash .bash-state {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--ok);
 }
 .msg.bash .bash-state.bad {
@@ -13244,7 +13244,7 @@ body.row-resizing {
   margin-bottom: 8px;
 }
 .session-info .info-path {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13703,7 +13703,7 @@ body.row-resizing {
   min-width: 0;
 }
 .settings-sheet .settings-path {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
   word-break: break-all;
 }
@@ -13833,7 +13833,7 @@ body.row-resizing {
   min-width: 0;
 }
 .settings-sheet .passphrase-value {
-  font: 12.5px var(--mono);
+  font: 13px var(--mono);
   letter-spacing: 0.02em;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -13935,7 +13935,7 @@ body.row-resizing {
   color: var(--accent);
 }
 .settings-sheet .login-code {
-  font: 500 18px var(--mono);
+  font: 500 17px var(--mono);
   letter-spacing: 2px;
   padding: 2px 8px;
   border: 1px solid var(--line);
@@ -14176,7 +14176,7 @@ body.row-resizing {
   border-radius: 8px;
   background: var(--warn);
   color: var(--bg);
-  font: 500 11px/16px var(--mono);
+  font: 500 11px/15px var(--mono);
   text-align: center;
 }
 .sheet.settings-sheet.ext-sheet {
@@ -14213,7 +14213,7 @@ body.row-resizing {
   border-radius: 12px;
   background: transparent;
   color: var(--dim);
-  font: 400 14px/20px var(--sans);
+  font: 400 14px/17px var(--sans);
   white-space: nowrap;
 }
 .ext-host .ext-tabs .chip:hover {
@@ -14226,7 +14226,7 @@ body.row-resizing {
   font-weight: 500;
   box-shadow:
     inset 0 0 0 1px var(--line-soft),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+    var(--mac-shadow-control);
 }
 /* D113: the stages of the inventory load, and one spinner per busy row. */
 .ext-host .act-spin,
@@ -15947,7 +15947,7 @@ body.row-resizing {
   cursor: not-allowed;
 }
 .subagents-sheet .subagents-path {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
   overflow-wrap: anywhere;
 }
@@ -16045,7 +16045,7 @@ body.row-resizing {
 }
 .subagents-sheet .subagents-nav a .n {
   margin-left: auto;
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--line-lit);
 }
 .subagents-sheet .subagents-sep {
@@ -16081,7 +16081,7 @@ body.row-resizing {
 .subagents-sheet .subagents-badge {
   display: inline-flex;
   align-items: center;
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -16166,7 +16166,7 @@ body.row-resizing {
   border-bottom: 0;
 }
 .subagents-sheet .subagents-agents td.agent {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--text);
   white-space: nowrap;
 }
@@ -16276,7 +16276,7 @@ body.row-resizing {
   border-bottom: 0;
 }
 .subagents-sheet .subagents-adv-rows td.name {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--text);
   white-space: nowrap;
 }
@@ -16360,7 +16360,7 @@ body.row-resizing {
 }
 .branch-repo {
   color: var(--faint);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -16422,7 +16422,7 @@ body.row-resizing {
   justify-content: flex-end;
 }
 .bc-name {
-  font: 12.5px var(--mono);
+  font: 13px var(--mono);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -16472,13 +16472,13 @@ body.row-resizing {
   background: transparent;
 }
 .bc-fork {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
   white-space: nowrap;
 }
 .bc-base {
   appearance: none;
-  font: 12.5px var(--mono);
+  font: 13px var(--mono);
   color: var(--text);
   background: var(--panel-2);
   border: 1px solid var(--line);
@@ -16598,7 +16598,7 @@ body.row-resizing {
   background: var(--panel-2);
 }
 .bc-h {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
 }
 .bc-s {
@@ -17758,7 +17758,7 @@ body.row-resizing {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 46%;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -18060,7 +18060,7 @@ body.row-resizing {
 .go-cmp-input {
   appearance: none;
   width: min(190px, calc(var(--vw1) * 18));
-  font: 12.5px var(--mono);
+  font: 13px var(--mono);
   color: var(--text);
   background: var(--panel-2);
   border: 1px solid var(--line);
@@ -18127,7 +18127,7 @@ body.row-resizing {
   border-radius: 6px;
   background: transparent;
   color: var(--dim);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   padding: 5px 8px;
   cursor: pointer;
 }
@@ -18159,7 +18159,7 @@ body.row-resizing {
   border-radius: 0;
   background: transparent;
   color: var(--dim);
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   padding: 7px 8px 4px;
   margin-top: 4px;
   cursor: pointer;
@@ -18260,7 +18260,7 @@ body.row-resizing {
   overflow-wrap: anywhere;
 }
 .go-cap {
-  font: 10.5px var(--mono);
+  font: 11px var(--mono);
   color: var(--faint);
   padding: 4px 0;
   text-align: center;
@@ -18322,7 +18322,7 @@ body.row-resizing {
   border: 0;
   background: transparent;
   color: var(--dim);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   padding: 5px 12px;
   cursor: pointer;
   overflow: hidden;
@@ -18396,7 +18396,7 @@ body.row-resizing {
   text-align: center;
 }
 .go-file-head {
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--dim);
   padding-bottom: 8px;
   overflow-wrap: anywhere;
@@ -18699,7 +18699,7 @@ body.row-resizing {
   height: 96px;
 }
 .go-arrow {
-  font: 18px var(--mono);
+  font: 18px var(--mono); /* 图标字号：流程图里的箭头 */
   color: var(--accent);
 }
 .go-form {
@@ -18807,7 +18807,7 @@ body.row-resizing {
   border-radius: 8px;
   background: var(--panel);
   color: var(--dim);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   padding: 6px 8px;
   cursor: pointer;
   white-space: nowrap;
@@ -19308,7 +19308,7 @@ body.row-resizing {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel-2);
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--faint);
 }
 .repos-crumb:empty {
@@ -19421,7 +19421,7 @@ body.row-resizing {
   height: 26px;
   border-radius: 6px;
   padding-right: 7px;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .repos-row:hover,
 .repos-card:hover {
@@ -19505,7 +19505,7 @@ body.row-resizing {
   padding: 7px 8px;
   border-color: var(--line-soft);
   margin-bottom: 5px;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
 }
 .repos-card-top {
   display: flex;
@@ -19734,7 +19734,7 @@ body.row-resizing {
   color: var(--dim);
   border-radius: var(--mk-radius-sm);
   padding: 0 10px;
-  font: 13px/20px var(--sans);
+  font: 13px/17px var(--sans);
   white-space: nowrap;
   cursor: pointer;
   display: inline-flex;
@@ -19776,7 +19776,7 @@ body.row-resizing {
   border-radius: 8px;
   background: transparent;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line);
   white-space: nowrap;
@@ -19869,7 +19869,7 @@ body.row-resizing {
   outline: none;
   background: transparent;
   color: var(--text);
-  font: 13px/20px var(--sans);
+  font: 13px/17px var(--sans);
 }
 .mk-search input::placeholder {
   color: var(--faint);
@@ -19886,7 +19886,7 @@ body.row-resizing {
   border-radius: 50%;
   background: var(--panel-3);
   color: var(--dim);
-  font: 14px/18px var(--sans);
+  font: 14px/17px var(--sans);
   cursor: pointer;
 }
 .mk-search-clear:hover {
@@ -19908,7 +19908,7 @@ body.row-resizing {
   border-radius: 8px;
   background: transparent;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line);
   white-space: nowrap;
@@ -19963,7 +19963,7 @@ body.row-resizing {
   border-radius: 6px;
   background: transparent;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
 }
 .mk-filter-item:hover {
@@ -19993,7 +19993,7 @@ body.row-resizing {
   border-radius: 999px;
   background: transparent;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   display: inline-flex;
   align-items: center;
   cursor: pointer;
@@ -20011,7 +20011,7 @@ body.row-resizing {
 .mk-note {
   padding: 0 4px 8px;
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
 }
 .mk-note-bad {
   color: var(--danger);
@@ -20050,7 +20050,7 @@ body.row-resizing {
   border-radius: 8px;
   background: transparent;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
 }
 .mk-recent-hide:hover {
@@ -20130,7 +20130,7 @@ body.row-resizing {
 .mk-recent-desc {
   margin: 0;
   color: var(--faint);
-  font: 12px/16px var(--sans);
+  font: 12px/15px var(--sans);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -20145,7 +20145,7 @@ body.row-resizing {
   border: 0;
   background: none;
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
 }
 .mk-recent-show:hover {
@@ -20204,7 +20204,7 @@ body.row-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font: 500 14px/20px var(--sans);
+  font: 500 14px/17px var(--sans);
   text-decoration: none;
 }
 .mk-name:hover {
@@ -20250,11 +20250,11 @@ body.row-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--dim);
-  font: 11px/18px var(--sans);
+  font: 11px/17px var(--sans);
 }
 .mk-meta {
   color: var(--faint);
-  font: 11px/18px var(--sans);
+  font: 11px/17px var(--sans);
   white-space: nowrap;
 }
 .mk-card-action {
@@ -20270,7 +20270,7 @@ body.row-resizing {
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line);
   white-space: nowrap;
@@ -20290,13 +20290,13 @@ body.row-resizing {
 }
 .mk-ok {
   color: var(--ok);
-  font: 600 12px/18px var(--sans);
+  font: 600 12px/17px var(--sans);
   white-space: nowrap;
 }
 .mk-desc {
   margin: 0;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -20352,7 +20352,7 @@ body.row-resizing {
   background: none;
   padding: 0;
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -20367,7 +20367,7 @@ body.row-resizing {
   cursor: pointer;
   color: var(--faint);
   padding: 0 2px;
-  font: 14px/16px var(--sans);
+  font: 14px/15px var(--sans);
   letter-spacing: 1px;
 }
 .mk-more > summary::-webkit-details-marker {
@@ -20399,7 +20399,7 @@ body.row-resizing {
   border-radius: 6px;
   background: none;
   color: var(--text);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   cursor: pointer;
   text-decoration: none;
 }
@@ -20422,7 +20422,7 @@ body.row-resizing {
   gap: 12px;
   text-align: center;
   color: var(--dim);
-  font: 13px/20px var(--sans);
+  font: 13px/17px var(--sans);
 }
 .mk-empty-text {
   white-space: pre-wrap;
@@ -20434,7 +20434,7 @@ body.row-resizing {
   gap: 8px;
   padding: 48px 0;
   color: var(--dim);
-  font: 13px/20px var(--sans);
+  font: 13px/17px var(--sans);
 }
 .mk-spin {
   width: 13px;
@@ -20473,11 +20473,11 @@ body.row-resizing {
 }
 .mk-adv-title {
   color: var(--text);
-  font: 500 14px/20px var(--sans);
+  font: 500 14px/17px var(--sans);
 }
 .mk-adv-hint {
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
 }
 .mk-adv-form {
   display: flex;
@@ -20495,7 +20495,7 @@ body.row-resizing {
   border-radius: 8px;
   background: var(--sunken);
   color: var(--text);
-  font: 13px/20px var(--sans);
+  font: 13px/17px var(--sans);
   outline: none;
 }
 .mk-input:focus {
@@ -20522,7 +20522,7 @@ body.row-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font: 13px/20px var(--mono);
+  font: 13px/17px var(--mono);
 }
 
 /* MCP 市场沿用插件市场的 .mk-* 外观；这里只补它自己的表单面板和嵌入清单。 */
@@ -20547,12 +20547,12 @@ body.row-resizing {
   align-items: center;
   min-width: 0;
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
 }
 .ext-inst-label {
   margin: 6px 4px 0;
   color: var(--text);
-  font: 600 13px/20px var(--sans);
+  font: 600 13px/17px var(--sans);
 }
 .ext-inst-list {
   display: grid;
@@ -20590,7 +20590,7 @@ body.row-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font: 500 14px/20px var(--sans);
+  font: 500 14px/17px var(--sans);
 }
 .ext-row-meta {
   min-width: 0;
@@ -20598,7 +20598,7 @@ body.row-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
 }
 .ext-row-sub {
   overflow: hidden;
@@ -20616,7 +20616,7 @@ body.row-resizing {
   align-items: center;
   white-space: nowrap;
   color: var(--dim);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
 }
 .ext-state.ok {
   color: var(--ok);
@@ -20641,13 +20641,13 @@ body.row-resizing {
 }
 .ext-row-err {
   color: var(--danger);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
   word-break: break-word;
 }
 .ext-row .ext-tools > summary {
   cursor: pointer;
   color: var(--faint);
-  font: 12px/18px var(--sans);
+  font: 12px/17px var(--sans);
 }
 .mk-install.primary {
   background: var(--accent);
@@ -20697,7 +20697,7 @@ body.row-resizing {
 }
 .mk-form-title {
   color: var(--text);
-  font: 500 14px/20px var(--sans);
+  font: 500 14px/17px var(--sans);
 }
 .mk-form-panel .ext-form {
   width: 100%;
@@ -20728,7 +20728,7 @@ body.row-resizing {
   border-radius: 8px;
   background: var(--danger);
   color: var(--text);
-  font: 600 9.5px var(--mono);
+  font: 600 10px var(--mono);
   line-height: 15px;
   text-align: center;
   pointer-events: none;
@@ -23927,7 +23927,7 @@ body.row-resizing {
 }
 .rc-n {
   display: block;
-  font-size: 17px;
+  font-size: 26px; /* 展示型大字号：三栏统计（通过 / 误报 / 不修）的主数字 */
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.03em;

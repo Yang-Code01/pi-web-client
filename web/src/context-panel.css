@@ -396,7 +396,7 @@ button.cx-chip:hover {
 }
 .cx-current-num b {
   color: var(--text);
-  font: 600 22px/1.05 var(--sans);
+  font: 600 22px/1.05 var(--sans); /* 展示型大字号：当前上下文用量的主数字 */
   letter-spacing: -0.3px;
 }
 .cx-current-num span {

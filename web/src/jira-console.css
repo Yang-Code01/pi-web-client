@@ -212,7 +212,7 @@
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  font: 12.5px var(--sans);
+  font: 13px var(--sans);
   color: var(--dim);
   text-align: left;
   cursor: pointer;

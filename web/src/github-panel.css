@@ -753,7 +753,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
-  box-shadow: var(--mac-shadow-window);
+  box-shadow: var(--mac-shadow-menu);
   display: flex;
   flex-direction: column;
   gap: 1px;

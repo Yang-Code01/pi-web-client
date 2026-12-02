@@ -93,6 +93,7 @@
 | `--tooltip-back` | 深色提示气泡的底 |
 | `--ink-on-color` | **任意彩色实底上的白字**（产物类型徽标、按类上色的标签）。不用 `--accent-ink` —— 那个跟着强调色跳 |
 | `--mac-traffic-close` / `-min` / `-max` | 窗口左上角那三颗（macOS 交通灯原色） |
+| `--mix-white` / `--mix-black` | `color-mix(… var(--accent) 88%, var(--mix-white))` 里的「往白 / 往黑」。它们不是颜色，是调亮 / 压暗的两个端点 |
 
 ---
 
@@ -395,6 +396,7 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 | `background: #fff` | `background: var(--media-paper)` 或 `var(--panel)` | 深色主题下这块会是白的 |
 | `box-shadow: 0 24px 80px rgba(0,0,0,.5)` | `box-shadow: var(--mac-shadow-window)` | 自拼阴影在三套主题里长得一样 |
 | `rgba(124,196,255,.2)` | `color-mix(in srgb, var(--accent) 20%, transparent)` | 高亮要跟强调色走，否则用户换强调色它还是一片蓝 |
+| 底是 `var(--warn)`、字又写 `color-mix(… var(--warn) …)` | 徽标用 `var(--warn-bg)` 淡底 + `var(--warn)` 字 | 同一个信号色当底又当字，深色主题下是 #fbdf10 on #ffd60a（1.1:1），数字看不见 |
 | 红底 / 彩底上写 `color: var(--accent-ink)` | 红底用 `var(--danger-ink)`，任意彩底用 `var(--ink-on-color)` | `--accent-ink` 会随用户选的强调色在 #fff / #1d1d1f 之间跳，对比度就交给一个无关设置 |
 | `inset 0 0 0 1px …` / `inset 0 -2px 0 …` 换成 `var(--mac-shadow-*)` | **保持 inset** | inset 是结构（描边、凹槽、选中下划线），换成外投影后环没了、凹槽变凸起、页签看不出选中 |
 
@@ -417,7 +419,7 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 
 | 位置 | 豁免什么 | 理由 |
 | --- | --- | --- |
-| `web/src/sheet/sheet.css` | **整份文件**：色值与阴影不查 | 它是被展示的 Excel 表格（单元格底色、网格线、字体），是「数据长什么样」而不是界面材质；明确不跟主题走。表格以外的面板里，一律照本文规则。 |
+| `web/src/sheet/sheet.css` | **整份文件**：色值 / 阴影 / 字号 / 圆角全不查 | 它是被展示的 Excel 表格（单元格底色、网格线、单元格字号），是「数据长什么样」而不是界面材质；明确不跟主题走。表格以外的面板里，一律照本文规则。 |
 | `web/src/theme-tokens.css` | 全部色值 | 它就是唯一真源 |
 | `web/src/mac-base.css` | 全部色值与阴影 | 它就是唯一真源 |
 | `mask-image` 的遮罩色 | 用 `var(--mask-ink)`，不算色值 | 遮罩不是可见颜色 |

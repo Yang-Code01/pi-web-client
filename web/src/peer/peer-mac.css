@@ -246,12 +246,12 @@ html[data-ui="mac"] :is(.btn, .send):active:not(:disabled) {
 }
 html[data-ui="mac"] :is(.btn.pri, .send),
 html[data-ui="mac"] .btn.pri:hover {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff), var(--accent));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--mix-white)), var(--accent));
   color: var(--accent-ink);
-  border-color: color-mix(in srgb, var(--accent) 70%, #000);
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
   box-shadow:
     0 1px 3px color-mix(in srgb, var(--accent) 40%, transparent),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.3);
+    inset 0 0.5px 0 color-mix(in srgb, var(--mix-white) 30%, transparent);
 }
 html[data-ui="mac"] .btn.dng {
   color: var(--danger);

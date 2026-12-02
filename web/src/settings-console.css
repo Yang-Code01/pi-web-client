@@ -517,7 +517,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 }
 
 :where(html[data-st-tight="true"]) .st-title {
-  font-size: 17px;
+  font-size: 15px;
 }
 
 :where(html[data-st-tight="true"]) .st-badges {

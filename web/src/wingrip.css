@@ -41,7 +41,7 @@
 .win-grip:hover::after,
 .win-grip.dragging::after,
 .win-grip:focus-visible::after {
-  border-color: var(--accent);
+  border-color: var(--accent, #007aff);
 }
 .win-grip[hidden] {
   display: none;

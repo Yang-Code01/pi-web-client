@@ -46,6 +46,10 @@
   --danger-ink: #ffffff;
   /* mask-image 的遮罩墨色：只认 alpha，三套主题都是纯黑。别在别处写 #000。 */
   --mask-ink: #000;
+  /* 混色端点：`color-mix(in srgb, var(--accent) 88%, var(--mix-white))` 里的「往白 / 往黑」。
+     它们不是颜色，是调 lighten/darken 的两个端点，所以不跟主题走。 */
+  --mix-white: #ffffff;
+  --mix-black: #000000;
   /* 任意彩色实底上的白字：产物类型徽标的 kind 色、按类上色的标签（`--c`）之类。
      不能用 --accent-ink —— 那个跟着用户选的强调色在 #fff / #1d1d1f 之间跳，
      浅强调色配白字、深强调色配彩底都会掉对比度（PR #857 评审第 2、4 条）。 */
