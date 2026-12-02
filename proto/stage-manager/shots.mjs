@@ -18,6 +18,8 @@ page.on("pageerror", (e) => errors.push(e.message));
 
 async function firstThumb() {
   return page.evaluate(() => {
+    const mini = [...document.querySelectorAll(".mini-item:not([hidden]) .card")];
+    if (mini.length) { const r = mini[0].getBoundingClientRect(); return { x: r.left + 40, y: r.top + 40 }; }
     const t = [...document.querySelectorAll(".win.thumb")].filter((e) => e.style.opacity !== "0").sort((a, b) => b.style.zIndex - a.style.zIndex)[0];
     const r = t.getBoundingClientRect();
     return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.5 };
@@ -25,7 +27,7 @@ async function firstThumb() {
 }
 const hud = () => page.evaluate(() => document.querySelector("#hud").textContent.split("上一次切换")[1] ?? "");
 
-for (const v of ["A", "B", "C"]) {
+for (const v of ["A", "B", "B2", "C"]) {
   await page.goto(`${file}?variant=${v}`);
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(here, `shot-${v}.png`) });
@@ -54,6 +56,12 @@ for (const mode of ["", "layout"]) {
   }
   console.log(mode || "transform", "\n  " + runs.join("\n  "));
 }
+// B+：滚轮滚到底再截一张
+await page.goto(`${file}?variant=B2`);
+await page.mouse.move(120, 500);
+await page.mouse.wheel(0, 900);
+await page.waitForTimeout(600);
+await page.screenshot({ path: path.join(here, "shot-B2-scrolled.png") });
 // 动画中途截一帧（慢放）
 await page.goto(`${file}?variant=C`);
 await page.click("#slow");

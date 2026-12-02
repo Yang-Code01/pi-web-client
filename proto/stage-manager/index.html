@@ -54,8 +54,8 @@ body { font: 13px/1.5 var(--sans); color: var(--text); background: var(--bg); }
   border-right: 1px solid var(--line); background: var(--panel-2);
   padding: 12px 12px 0;
 }
-body[data-variant="B"] .side { display: block; }
-body[data-variant="B"] .main { background: var(--bg); }
+body[data-variant="B"] .side, body[data-variant="B2"] .side { display: block; }
+body[data-variant="B"] .main, body[data-variant="B2"] .main { background: var(--bg); }
 .side .new { width: 100%; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
 .side input { width: 100%; height: 28px; margin-top: 8px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); font: inherit; font-size: 12px; outline: none; }
 .side .cap { margin: 12px 2px 0; font-size: 10.5px; font-weight: 600; color: var(--faint); display: flex; }
@@ -66,7 +66,7 @@ body[data-variant="B"] .main { background: var(--bg); }
   display: none; position: absolute; right: 0; top: 0; bottom: 0; width: 320px;
   border-left: 1px solid var(--line); background: var(--panel-2); padding: 10px 12px; overflow: hidden;
 }
-body[data-variant="B"]:not(.noright) .rside { display: block; }
+body[data-variant="B"]:not(.noright) .rside, body[data-variant="B2"]:not(.noright) .rside { display: block; }
 .rtabs { display: flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--sunken); font-size: 11.5px; }
 .rtabs span { flex: 1; text-align: center; padding: 3px 0; border-radius: 6px; color: var(--dim); white-space: nowrap; }
 .rtabs span.on { background: var(--accent); color: var(--accent-ink); }
@@ -83,7 +83,7 @@ body[data-variant="B"]:not(.noright) .rside { display: block; }
 .rplan.done { color: var(--faint); text-decoration: line-through; }
 .rplan.cur { color: var(--text); font-weight: 600; }
 #rToggle { display: none; cursor: pointer; }
-body[data-variant="B"] #rToggle { display: inline-block; }
+body[data-variant="B"] #rToggle, body[data-variant="B2"] #rToggle { display: inline-block; }
 body.noright #rToggle { background: var(--panel); color: var(--faint); }
 
 /* ── 窗口层：所有会话窗口都在这一层，绝对定位在 (0,0)，位置全靠 transform ── */
@@ -170,6 +170,34 @@ body.old .win.thumb { box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 @media (prefers-reduced-motion: reduce) { .chip.run::before { animation: none; } }
 .tb .badge.review { color: var(--review); background: var(--review-bg); border-color: var(--review-dim); }
 
+/* B+：原生滚动的缩略图条 */
+.strip-vp {
+  position: absolute; left: 0; top: 112px; bottom: 0; width: 248px; z-index: 5;
+  overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin;
+  cursor: default; user-select: none;
+}
+.strip-vp.dragging { cursor: grabbing; }
+.strip-track { position: relative; }
+.mini-item {
+  position: absolute; left: 0; top: 0; width: 248px; cursor: pointer;
+  transition-property: transform; transition-timing-function: var(--sm-ease);
+  content-visibility: auto; contain-intrinsic-size: 248px 180px;   /* 滚出视口的不排版、不绘制 */
+}
+.mini-item[hidden] { display: none; }
+.mini-item .card {
+  position: absolute; left: 22px; top: 0; overflow: hidden; border-radius: 3px;
+  background: var(--panel); box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 6px 16px rgba(30,40,80,.18);
+  transform-origin: 0 50%; transform: perspective(340px) rotateY(26deg);
+  transition: transform 260ms var(--sm-ease);
+  contain: strict;
+}
+.mini-item:hover .card { transform: perspective(340px) rotateY(11deg) translateX(8px) scale(1.04); }
+.mini-item .inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; pointer-events: none; }
+.mini-item .inner .msgs { overflow: hidden; }
+.mini-item .icon { transition: none; }
+.mini-item .cap2 { transition: none; }
+.pane2 { transition: none; }
+
 #edge { position: absolute; left: 0; top: 0; bottom: 0; width: 10px; z-index: 950; display: none; }
 body.maxed #edge { display: block; }
 
@@ -220,6 +248,7 @@ body.maxed #edge { display: block; }
   <button id="slow" title="跟 mac 按住 Shift 一样慢放">慢放 ×5</button>
   <button id="live" class="on" title="在跑的会话持续往窗口里吐字，缩略图跟着动">实时内容</button>
   <button id="count">会话 8</button>
+  <button id="long" title="每个会话 160 条消息：A/B/C 的每扇缩略图都是完整窗口，DOM 跟着翻倍；B+ 只有台前那一扇">长对话</button>
   <button id="theme">深色</button>
   <button id="hudBtn" class="on">HUD</button>
 </div>
@@ -251,6 +280,7 @@ const SAY = [
   "译文按段落对齐，敬语统一成「です・ます」体。",
 ];
 let N = 8;
+let LONG = new URLSearchParams(location.search).get("long") === "1";
 let sessions = [];
 function makeSessions(n) {
   sessions = NAMES.slice(0, n).map(([ws, name], i) => ({ id: "s" + i, ws, name, state: STATES[i % STATES.length] }));
@@ -258,7 +288,7 @@ function makeSessions(n) {
 
 // ───────────────────────── 原型开关 ─────────────────────────
 const params = new URLSearchParams(location.search);
-const VARIANTS = { A: "A · 经典台前（整块桌面）", B: "B · 左栏里的台前", C: "C · 工作区成组 + 多窗口" };
+const VARIANTS = { A: "A · 经典台前（整块桌面）", B: "B · 左栏里的台前", B2: "B+ · 左栏台前（单窗口 · 极致性能）", C: "C · 工作区成组 + 多窗口" };
 let variant = VARIANTS[params.get("variant")] ? params.get("variant") : "A";
 let oldMode = params.get("mode") === "layout";
 let slow = false, busy = false, live = true;
@@ -317,17 +347,7 @@ function buildWindow(s) {
   const badge = el("span", "badge " + s.state, STATE_TEXT[s.state]);
   tb.append(lights, dot, el("b", "", s.name), el("span", "wsn", w.name), badge);
   const msgs = el("div", "msgs");
-  const n = 5 + (parseInt(s.id.slice(1)) % 4);
-  for (let i = 0; i < n; i++) {
-    const m = el("div", "msg " + (i % 2 ? "ai" : "user"));
-    const body = el("div", "body");
-    if (i % 2 === 0) body.textContent = i === 0 ? `${s.name}：帮我看一下这块，顺便把结论写进 DECISIONS。` : "好，继续。";
-    else {
-      body.append(el("p", "", SAY[(i + n) % SAY.length]), el("p", "", SAY[(i + n + 2) % SAY.length]));
-      if (i % 3 === 1) body.append(el("pre", "", "$ npm --prefix web run typecheck\n✓ i18n 4911 键 × 3 语言\n✓ size-budget app.ts 14473"));
-    }
-    m.append(body); msgs.append(m);
-  }
+  for (const m of msgsOf(s)) msgs.append(msgEl(m));
   const comp = el("div", "composer");
   comp.append(el("div", "inp", "给 pi 发消息…"), el("div", "send"));
   root.append(tb, msgs, comp);
@@ -559,9 +579,9 @@ function layout(kind = "swap") {
 
 // 右栏只换内容不动位置：台前换了会话就淡入新内容（opacity，不重排中栏）
 const TOOLS = ["read web/src/app.ts", "bash npm --prefix web run typecheck", "edit web/src/stage-strip.ts", "grep stageMode", "bash node probes/workspace-tree.mjs"];
-function renderRight(d) {
+function renderRight(d, only) {
   const st = setById(stageId);
-  const sid = st && st.key;
+  const sid = only || (st && st.key);
   if (!sid || sid === rightFor) return;
   rightFor = sid;
   const s = sById(sid), w = wsOf(s);
@@ -642,6 +662,7 @@ const TOK = "顺着这条线索继续往下查，结论会写进决定记录。"
 let tokI = 0;
 setInterval(() => {
   if (!live) return;
+  if (variant === "B2") { b2Live(TOK[tokI++ % TOK.length]); return; }
   for (const s of sessions) {
     if (s.state !== "run") continue;
     const W = wins.get(s.id);
@@ -663,6 +684,7 @@ setInterval(() => {
   const s = sessions[Math.floor(Math.random() * sessions.length)];
   const next = { run: "wait", wait: "run", review: "run", idle: "run" }[s.state];
   s.state = next;
+  if (variant === "B2") { b2State(s); return; }
   const b = wins.get(s.id).el.querySelector(".badge");
   b.className = "badge " + next; b.textContent = STATE_TEXT[next];
   layout("hover");
@@ -707,9 +729,18 @@ function renderHud() {
   const ok = (b) => (b ? "good" : "bad");
   line(["变体", "k"], "  " + VARIANTS[variant]);
   line(["动效", "k"], "  ", oldMode ? ["布局属性（对照）", "bad"] : ["合成层 transform", "good"], (busy ? " · 主线程繁忙" : "") + (slow ? " · 慢放" : ""));
+  if (variant === "B2") {
+    const heavy = b2.panes.filter((p) => p.childElementCount).length;
+    line(["台前", "k"], "  " + (b2.stage ? nm(b2.stage) : "—"));
+    line(["边栏", "k"], `  ${b2.order.length} 个 · 滚动 ${Math.round(b2Scroll)}px（滚轮 / 按住拖）`);
+    line(["DOM", "k"], "   全页 " + document.getElementsByTagName("*").length + " 个节点 · 完整聊天窗 ", [String(heavy), ok(heavy <= 1 || !!b2.spareFor)], " 扇");
+    line(["预画", "k"], "  " + (b2.spareFor ? nm(b2.spareFor) + "（悬停预画好了，点它没有重活）" : "—") + (perf ? " · 上次点击" + (b2.lastPrefetched ? "命中预画" : "现画") : ""));
+  } else {
+  line(["DOM", "k"], "   全页 " + document.getElementsByTagName("*").length + " 个节点 · 完整聊天窗 " + wins.size + " 扇");
   line(["台前", "k"], "  " + (st ? st.ids.map((id) => (id === st.key ? "▶" : "") + nm(id)).join(" + ") : "—") + (maxed ? "（铺满）" : ""));
   line(["边栏", "k"]);
   sets.filter((g) => g.id !== stageId).forEach((g, i) => line(`  ${i + 1}. ${g.ids.map(nm).join(" / ")}${g.id === hoverId ? "  ← 悬停" : ""}`));
+  }
   if (perf) {
     line("");
     line(["上一次切换", "k"]);
@@ -720,8 +751,272 @@ function renderHud() {
   }
 }
 
+// ═════════════════════ B+：单窗口 + 轻量缩略图（极致性能）═════════════════════
+// 跟真客户端一样，任何时候只有**一扇**完整的聊天 DOM（当前会话）；换台的 480ms 里最多两扇（新的飞进来、旧的飞回去）。
+// 边栏缩略图是轻量迷你窗（只画最后 4 条，~30 个节点），按台前窗口同尺寸排版再整体缩小，所以落地时和真窗口对得上。
+// 边栏是原生滚动容器：滚轮 / 触控板在合成线程滚，主线程忙也不卡；鼠标按住可以上下拖。
+const ROT2 = 26;
+const S2 = { tw: 150, cap: 28, gap: 14, top: 112, x: 22 };
+const b2 = { spareFor: null, lastPrefetched: false, order: [], stage: null, items: new Map(), panes: [], cur: 0, flight: null, vp: null, track: null, liveP: null, dragged: false };
+
+function b2Geom() {
+  const right = rightOpen ? 320 : 0, side = 248;
+  const st = { x: side + 10, y: 10, w: Math.round(M.w - side - right - 20), h: Math.round(M.h - 20) };
+  const ch = Math.round(S2.tw * st.h / st.w);
+  return { st, ch, k: S2.tw / st.w, slot: ch + S2.cap + S2.gap };
+}
+
+function msgsOf(s) {
+  if (s.msgs) return s.msgs;
+  const n = LONG ? 160 : 5 + (parseInt(s.id.slice(1)) % 4);   // 长对话：真实会话动辄上百条
+  s.msgs = [];
+  for (let i = 0; i < n; i++) {
+    if (i % 2 === 0) s.msgs.push({ u: true, t: i === 0 ? `${s.name}：帮我看一下这块，顺便把结论写进 DECISIONS。` : "好，继续。" });
+    else s.msgs.push({ u: false, p: [SAY[(i + n) % SAY.length], SAY[(i + n + 2) % SAY.length]], pre: i % 3 === 1 });
+  }
+  return s.msgs;
+}
+function msgEl(m) {
+  const d = el("div", "msg " + (m.u ? "user" : "ai"));
+  const b = el("div", "body");
+  if (m.u) b.textContent = m.t;
+  else {
+    for (const p of m.p) b.append(el("p", "", p));
+    if (m.pre) b.append(el("pre", "", "$ npm --prefix web run typecheck\n✓ i18n 4911 键 × 3 语言\n✓ size-budget app.ts 14473"));
+  }
+  d.append(b);
+  return d;
+}
+/** 一扇窗口的内容：标题条 + 消息 + 输入框。lite = 只画最后 4 条（缩略图用）。 */
+function winBody(s, lite) {
+  const w = wsOf(s);
+  const tb = el("div", "tb");
+  const lights = el("span", "lights");
+  lights.append(el("i", "r"), el("i", "y"), el("i", "g"));
+  const dot = el("span", "dot"); dot.style.background = w.color;
+  tb.append(lights, dot, el("b", "", s.name), el("span", "wsn", w.name), el("span", "badge " + s.state, STATE_TEXT[s.state]));
+  const msgs = el("div", "msgs");
+  const all = msgsOf(s);
+  for (const m of lite ? all.slice(-8) : all) msgs.append(msgEl(m));
+  const comp = el("div", "composer");
+  comp.append(el("div", "inp", "给 pi 发消息…"), el("div", "send"));
+  return { tb, msgs, comp };
+}
+
+function b2Prefetch(sid) {
+  if (b2.flight || b2.spareFor === sid || sid === b2.stage) return;
+  const run = () => { if (b2.flight) return; b2Fill(b2.panes[1 - b2.cur], sid, true); b2.spareFor = sid; scheduleHud(); };
+  if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: 120 }); else run();
+}
+function b2Fill(pane, sid, spare) {
+  const s = sById(sid);
+  const { tb, msgs, comp } = winBody(s, false);
+  pane.textContent = "";
+  pane.append(tb, msgs, comp);
+  const last = msgs.lastElementChild;
+  if (spare) return;
+  b2.liveP = last && last.classList.contains("ai") ? last.querySelector("p:last-of-type") : null;
+  msgs.scrollTop = msgs.scrollHeight;   // 落在最新一条，和缩略图「底部对齐」一致
+}
+
+function b2Mini(sid) {
+  const s = sById(sid), w = wsOf(s);
+  const I = b2.items.get(sid);
+  const { tb, msgs, comp } = winBody(s, true);
+  I.inner.textContent = "";
+  I.inner.append(tb, msgs, comp);
+  msgs.scrollTop = 1e6;   // 跟台前那扇一样停在最新一条（只排这张卡自己：card 是 contain: strict）
+  const worst = s.state;
+  I.cap.textContent = "";
+  I.cap.append(el("span", "nm", s.name), el("span", "chip " + worst, STATE_TEXT[worst]));
+  I.ico.textContent = "";
+  const a = el("div", "app", w.letter); a.style.backgroundColor = w.color; I.ico.append(a);
+  if (s.state === "wait") I.ico.append(el("span", "att"));
+}
+
+function b2Item(sid) {
+  const it = el("div", "mini-item");
+  const card = el("div", "card");
+  const inner = el("div", "inner");
+  card.append(inner);
+  const ico = el("div", "icon");
+  const cap = el("div", "cap2");
+  it.append(card, ico, cap);
+  b2.track.append(it);
+  it.addEventListener("click", () => { if (!b2.dragged) b2Activate(sid); });
+  // 悬停 80ms 就在空闲时把这个会话预先画进备用那扇：点下去时只剩动画，没有重活
+  let t = 0;
+  it.addEventListener("pointerenter", () => { t = setTimeout(() => b2Prefetch(sid), 80); });
+  it.addEventListener("pointerleave", () => clearTimeout(t));
+  b2.items.set(sid, { it, card, inner, ico, cap });
+  b2Mini(sid);
+}
+
+/** 尺寸只在启动 / 改窗口 / 收右栏时算一次；之后换台不碰任何布局属性。 */
+function b2Size() {
+  const G = b2Geom();
+  for (const p of b2.panes) Object.assign(p.style, { left: G.st.x + "px", top: G.st.y + "px", width: G.st.w + "px", height: G.st.h + "px" });
+  for (const I of b2.items.values()) {
+    Object.assign(I.it.style, { height: G.slot + "px" });
+    Object.assign(I.card.style, { width: S2.tw + "px", height: G.ch + "px" });
+    Object.assign(I.inner.style, { width: G.st.w + "px", height: G.st.h + "px", transform: `scale(${G.k})` });
+    I.ico.style.transform = `translate(${S2.x - 10}px,${G.ch - 28}px)`;
+    Object.assign(I.cap.style, { width: S2.tw + "px", transform: `translate(${S2.x}px,${G.ch + 8}px)` });
+  }
+}
+
+function b2Place(animate) {
+  const G = b2Geom();
+  const d = animate ? dur("swap") : 0;
+  b2.order.forEach((sid, i) => {
+    const s = b2.items.get(sid).it.style;
+    s.transitionDuration = d + "ms";
+    s.transform = `translateY(${i * G.slot}px)`;
+  });
+  b2.track.style.height = b2.order.length * G.slot + 24 + "px";
+  document.getElementById("sideN").textContent = String(b2.order.length);
+}
+
+function b2Activate(sid) {
+  if (sid === b2.stage) return;
+  if (b2.flight) for (const a of b2.flight) a.finish();   // 上一次还在飞：直接落地，不叠动画
+  const t0 = performance.now();
+  const G = b2Geom();
+  const idx = b2.order.indexOf(sid);
+  const scrollTop = b2.vp.scrollTop;
+  const fromY = S2.top + idx * G.slot - scrollTop;
+  const outId = b2.stage;
+  const inc = b2.panes[1 - b2.cur], out = b2.panes[b2.cur];
+
+  if (b2.spareFor === sid) {                              // 悬停时已经预画好了：只接上实时输出
+    const last = inc.querySelector(".msgs").lastElementChild;
+    b2.liveP = last && last.classList.contains("ai") ? last.querySelector("p:last-of-type") : null;
+    inc.querySelector(".msgs").scrollTop = 1e6;
+  } else b2Fill(inc, sid);                                // 没预画：唯一一次重活在这里
+  const prefetched = b2.spareFor === sid;
+  b2.spareFor = null;
+  const at = (x, y, k, rot) => tf({ x: x - G.st.x, y: y - G.st.y, sx: k, sy: k, rot }, G.st.h);
+  const home = tf({ x: 0, y: 0, sx: 1, sy: 1, rot: 0 }, G.st.h);
+
+  // 边栏：点中的那张藏起来（它变成了正在起飞的窗口），旧台前插到第一格、先透明，落地那一刻再显出来
+  b2.items.get(sid).it.hidden = true;
+  b2.order.splice(idx, 1);
+  b2.order.unshift(outId);
+  requestAnimationFrame(() => b2Mini(outId));            // 它落地前是透明的：重画挪到下一帧，点击这一刻不做排版
+  const outItem = b2.items.get(outId).it;
+  outItem.hidden = false;
+  outItem.style.transitionDuration = "0ms";
+  outItem.style.transform = "translateY(0px)";
+  outItem.style.opacity = "0";
+  b2Place(true);
+  if (scrollTop) b2.vp.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  b2.stage = sid;
+
+  const D = dur("swap");
+  const opt = { duration: D, easing: EASE, fill: "forwards" };
+  inc.style.visibility = "visible"; inc.style.zIndex = "60"; out.style.zIndex = "50";
+  const a1 = inc.animate([{ transform: at(S2.x, fromY, G.k, ROT2) }, { transform: home }], opt);
+  const a2 = out.animate([{ transform: home }, { transform: at(S2.x, S2.top, G.k, ROT2) }], opt);
+  b2.flight = [a1, a2];
+  b2.cur = 1 - b2.cur;
+  a2.finished.then(() => {
+    outItem.style.opacity = "1";
+    out.style.visibility = "hidden";
+    out.textContent = "";                                 // 旧的那扇丢掉：常驻的完整聊天 DOM 永远只有一扇
+    a2.cancel();
+  });
+  a1.finished.then(() => a1.cancel());
+  Promise.all([a1.finished, a2.finished]).then(() => { b2.flight = null; });
+  renderRight(D, sid);
+  lastClickMs = performance.now() - t0;
+  b2.lastPrefetched = prefetched;
+  sample();
+  renderHud();
+}
+
+function b2Boot() {
+  if (b2.vp) b2.vp.remove();
+  for (const p of b2.panes) p.remove();
+  b2.items.clear(); b2.panes = []; b2.flight = null; b2.cur = 0; b2.spareFor = null;
+  b2.order = sessions.map((s) => s.id);
+  b2.stage = b2.order.shift();
+  const vp = el("div", "strip-vp");
+  const track = el("div", "strip-track");
+  vp.append(track);
+  main.append(vp);
+  b2.vp = vp; b2.track = track;
+  for (let i = 0; i < 2; i++) { const p = el("div", "win pane2 key"); p.style.visibility = "hidden"; main.append(p); b2.panes.push(p); }
+  for (const s of sessions) b2Item(s.id);
+  b2.items.get(b2.stage).it.hidden = true;
+  b2Size();
+  b2Place(false);
+  b2Fill(b2.panes[0], b2.stage);
+  b2.panes[0].style.visibility = "visible";
+  renderRight(0, b2.stage);
+
+  // 鼠标按住拖动滚动（滚轮 / 触控板 / 触屏走原生滚动，不经过这里）
+  let y0 = 0, s0 = 0, down = false;
+  vp.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "mouse" || ev.button !== 0) return;
+    down = true; b2.dragged = false; y0 = ev.clientY; s0 = vp.scrollTop;
+  });
+  vp.addEventListener("pointermove", (ev) => {
+    if (!down) return;
+    const dy = ev.clientY - y0;
+    if (!b2.dragged && Math.abs(dy) > 5) { b2.dragged = true; vp.setPointerCapture(ev.pointerId); vp.classList.add("dragging"); }
+    if (b2.dragged) vp.scrollTop = s0 - dy;
+  });
+  const up = () => { down = false; vp.classList.remove("dragging"); setTimeout(() => (b2.dragged = false), 0); };
+  vp.addEventListener("pointerup", up);
+  vp.addEventListener("pointercancel", up);
+  vp.addEventListener("scroll", () => { b2Scroll = vp.scrollTop; scheduleHud(); }, { passive: true });
+}
+let b2Scroll = 0;
+let hudQueued = false;
+function scheduleHud() { if (!hudQueued) { hudQueued = true; requestAnimationFrame(() => { hudQueued = false; renderHud(); }); } }
+
+// 实时内容：台前那扇每个字都追加；边栏迷你窗每秒最多重画一次，飞行中不动
+let b2MiniTick = 0;
+function b2Live(tok) {
+  for (const s of sessions) {
+    if (s.state !== "run") continue;
+    const ms = msgsOf(s);
+    let last = ms[ms.length - 1];
+    if (!last || last.u || !last.live || last.p[0].length > 120) {
+      last = { u: false, p: [""], live: true };
+      ms.push(last);
+      if (ms.length > 16) ms.shift();
+      if (s.id === b2.stage) {
+        const pane = b2.panes[b2.cur];
+        const box = pane.querySelector(".msgs");
+        const m = msgEl(last); box.append(m);
+        if (box.childElementCount > 16) box.firstElementChild.remove();
+        b2.liveP = m.querySelector("p");
+      }
+    }
+    last.p[0] += tok;
+    if (s.id === b2.stage && b2.liveP) {
+      b2.liveP.textContent = last.p[0];
+      const box = b2.liveP.closest(".msgs");
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+  const now = performance.now();
+  if (now - b2MiniTick > 1000 && !b2.flight) {
+    b2MiniTick = now;
+    for (const s of sessions) if (s.state === "run" && s.id !== b2.stage) b2Mini(s.id);
+  }
+}
+function b2State(s) {
+  if (s.id === b2.stage) {
+    const b = b2.panes[b2.cur].querySelector(".badge");
+    if (b) { b.className = "badge " + s.state; b.textContent = STATE_TEXT[s.state]; }
+  } else b2Mini(s.id);
+}
+
 // ───────────────────────── 启动 / 浮条 ─────────────────────────
-document.getElementById("rToggle").onclick = () => { rightOpen = !rightOpen; document.body.classList.toggle("noright", !rightOpen); layout("swap"); };
+document.getElementById("rToggle").onclick = () => { rightOpen = !rightOpen; document.body.classList.toggle("noright", !rightOpen);
+  if (variant === "B2") { b2Size(); b2Place(false); } else layout("swap"); };
 
 function boot() {
   rightFor = null;
@@ -733,9 +1028,13 @@ function boot() {
   initState();
   document.body.dataset.variant = variant;
   document.body.classList.toggle("old", oldMode);
-  for (const s of sessions) buildWindow(s);
   measure();
-  layout("none");
+  if (variant === "B2") { for (const sid of [...b2.items.keys()]) b2.items.get(sid).it.remove(); b2Boot(); }
+  else {
+    if (b2.vp) { b2.vp.remove(); b2.vp = null; for (const p of b2.panes) p.remove(); b2.panes = []; }
+    for (const s of sessions) buildWindow(s);
+    layout("none");
+  }
   perf = null; renderHud();
   document.getElementById("vlbl").textContent = VARIANTS[variant];
   document.getElementById("topTitle").textContent = VARIANTS[variant];
@@ -759,10 +1058,12 @@ if (oldMode) { modeBtn.textContent = "动效：布局（对照）"; modeBtn.clas
 tog("busy", (b) => { busy = !busy; b.classList.toggle("on", busy); renderHud(); });
 tog("slow", (b) => { slow = !slow; b.classList.toggle("on", slow); renderHud(); });
 tog("live", (b) => { live = !live; b.classList.toggle("on", live); });
+const longBtn = tog("long", (b) => { LONG = !LONG; b.classList.toggle("on", LONG); boot(); });
+if (LONG) longBtn.classList.add("on");
 tog("count", (b) => { N = N === 8 ? 16 : 8; b.textContent = "会话 " + N; boot(); });
 tog("theme", (b) => { const d = document.documentElement.dataset.theme === "dark"; document.documentElement.dataset.theme = d ? "" : "dark"; b.classList.toggle("on", !d); });
 tog("hudBtn", (b) => { document.getElementById("hud").classList.toggle("off"); b.classList.toggle("on"); });
-addEventListener("resize", () => { measure(); layout("none"); });
+addEventListener("resize", () => { measure(); if (variant === "B2") { b2Size(); b2Place(false); } else layout("none"); });
 boot();
 </script>
 </body>
