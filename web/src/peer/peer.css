@@ -15,6 +15,8 @@
    选文件浮层上挂出来的是个 0 尺寸、无定位的空 div。 */
 @import "../wingrip.css";
 @import "./peer-mac.css";
+/* 台球弹层（内网通的第二款游戏，peer/billiard/sheet.ts） */
+@import "./billiard.css";
 
 /* 这页自己的几个变量（导航四页各自的颜色）。底 / 线 / 字 / 信号色都在 theme-tokens.css。 */
 :root {

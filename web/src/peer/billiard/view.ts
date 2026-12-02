@@ -3,7 +3,7 @@
 // 逻辑坐标 → 画布坐标：等比缩放 + 居中，所有数值都来自 engine 的几何，
 // 这样服务端只传球心/速度，两边画出来一致。
 
-import { BilliardTable, EXIT_SECONDS, type Ball, type Preview } from "./engine";
+import { BilliardTable, EXIT_SECONDS, type Ball, type Preview } from "../../../../peer/src/billiard/engine.ts";
 
 export interface ViewColors {
   feltTop: string;
@@ -217,18 +217,23 @@ export function fitLayout(table: BilliardTable, cssWidth: number, cssHeight: num
 export class BilliardView {
   private ctx: CanvasRenderingContext2D;
   private colors: ViewColors;
+  private canvas: HTMLCanvasElement;
+  private table: BilliardTable;
   private dpr = 1;
   layout: Layout = { scale: 1, offsetX: 0, offsetY: 0, width: 1, height: 1 };
 
-  constructor(
-    private canvas: HTMLCanvasElement,
-    private table: BilliardTable,
-    colors: ViewColors = DARK_COLORS,
-  ) {
+  constructor(canvas: HTMLCanvasElement, table: BilliardTable, colors: ViewColors = DARK_COLORS) {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("2d context unavailable");
+    this.canvas = canvas;
+    this.table = table;
     this.ctx = ctx;
     this.colors = colors;
+  }
+
+  setTable(table: BilliardTable): void {
+    this.table = table;
+    this.layout = fitLayout(table, this.layout.width, this.layout.height);
   }
 
   setColors(colors: ViewColors): void {

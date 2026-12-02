@@ -13,6 +13,8 @@ import { CSV_MAX_BYTES, readCsv } from "../sheet/csv.ts";
 import { SheetDialog } from "../sheet/dialog.ts";
 import "../sheet/sheet.css";
 import { bootTheme } from "../theme.ts";
+import { openBilliard } from "./billiard/sheet.ts";
+import { parseInvite } from "../../../peer/src/billiard/card.ts";
 import { AVATAR_IDS, avatarUrl, customAvatarHash, randomAvatarId } from "./avatars.ts";
 import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
@@ -311,6 +313,7 @@ const ICONS: Record<string, string[]> = {
   bang: ["M12 4.5v10", "M12 19.2h.01"],
   eye: ["M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z", "M12 9.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z"],
   select: ["M4.5 4.5h6v6h-6z", "M13.5 7.5H20", "M4.5 13.5h6v6h-6z", "M6 16.5l1.4 1.4L10 15.2", "M13.5 16.5H20"],
+  ball: ["M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17Z", "M12 8.6a3.4 3.4 0 1 1 0 6.8 3.4 3.4 0 0 1 0-6.8Z"],
 };
 
 function ic(name: string, cls = ""): SVGSVGElement {
@@ -1383,6 +1386,7 @@ function renderThreadList(): void {
   const head = h("div", "listhead");
   head.append(
     searchBox(tr("搜索会话")),
+    iconBtn("ball", tr("开一桌台球"), () => openBilliardSheet()),
     iconBtn("group", tr("发起群聊"), () => groupModal({})),
     iconBtn("back", tr("收起会话列表"), () => setListCollapsed(true)),
   );
@@ -2269,6 +2273,70 @@ function forwardModal(entries: Entry[]): void {
   filter.focus();
 }
 
+// ---------------------------------------------------------------- 台球
+
+/** 开弹层：台球的状态全在 peer 那边，这里只负责把页面接上（物理与规则见 peer/src/billiard）。 */
+function openBilliardSheet(): void {
+  const st = S.view?.status;
+  openBilliard({
+    layer: layerEl,
+    closeLayer,
+    postJson,
+    getJson,
+    toast,
+    people: () => {
+      const seen = new Map<string, { nodeId: string; nickname: string; online: boolean }>();
+      for (const c of S.contacts) {
+        if (!c.friend && !c.quick) continue;
+        seen.set(c.nodeId, { nodeId: c.nodeId, nickname: c.nickname, online: c.online });
+      }
+      for (const t of S.threads) {
+        if (!seen.has(t.nodeId)) seen.set(t.nodeId, { nodeId: t.nodeId, nickname: t.nickname, online: t.online });
+      }
+      return [...seen.values()]
+        .filter((p) => p.nodeId !== st?.nodeId)
+        .sort((a, b) => Number(b.online) - Number(a.online) || a.nickname.localeCompare(b.nickname));
+    },
+    me: () => ({ nodeId: st?.nodeId ?? "", nickname: st?.nickname ?? "" }),
+  });
+}
+
+/** 消息里的邀请：正文带固定文案，从发信人那里拿 host（转发无效） */
+function billiardInviteOf(e: Entry): { tableId: string; token: string } | null {
+  if (e.kind !== "text" || !e.text) return null;
+  return parseInvite(e.text);
+}
+
+function billiardCard(e: Entry, inv: { tableId: string; token: string }): HTMLElement {
+  const card = h("div", "bl-card");
+  const tt = h("div", "tt");
+  tt.append(
+    h("b", "", tr("台球邀请 · 桌号 {p1}", { p1: inv.tableId })),
+    h("span", "", tr("进一张真台面：图标当球，进一球得一分")),
+  );
+  const go = h("button", "btn pri", tr("加入")) as HTMLButtonElement;
+  go.type = "button";
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    go.textContent = tr("加入中…");
+    try {
+      await postJson("/api/peer/billiard/join", {
+        host: e.from.nodeId,
+        tableId: inv.tableId,
+        token: inv.token,
+      });
+      closeLayer();
+      openBilliardSheet();
+    } catch (err) {
+      toast((err as Error).message);
+      go.disabled = false;
+      go.textContent = tr("加入");
+    }
+  });
+  card.append(ic("ball", "bl-ic"), tt, go);
+  return card;
+}
+
 // ---------------------------------------------------------------- 看图
 
 let viewerDestroy: (() => void) | null = null;
@@ -2720,6 +2788,9 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
       }),
     );
     box.append(bub);
+    // 台球邀请：正文照旧读，气泡下面多一张带「加入」的卡（转发无效：host 只认发信人）。
+    const invite = billiardInviteOf(e);
+    if (invite) box.append(billiardCard(e, invite));
   }
   const meta = h("div", "tm");
   if (e.via === "pi") meta.append(h("span", "pill pi", tr("pi 代发")));
