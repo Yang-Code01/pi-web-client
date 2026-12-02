@@ -363,10 +363,10 @@
 **可改**：想加自动过期，在 `Sessions.purge()` 前挂个启动时扫描即可；payload 目录是 `trashPayload()` 里的一个 `statePath("trash", …)`。
 
 ## D52 真终端：bridge 里挂 node-pty，窗口开箱即用但按「本机 + 二次口令」收窄
-决定：terminal 走 bridge 内置的 `node-pty`（`bridge/src/terminal.ts` 的 `Terminals`），不上第二套本地 service；每个会话最多同时 4 个，默认 shell 按 `pwsh` → `powershell.exe` → `cmd.exe` 逐级回退，cwd 取当前会话目录。安全边界三层：公网隧道请求一律拒（`publicReq`）、开终端必须过 `requireStepUp()`（二次口令，10 分钟；D186 起 1 天）、只接受 cookie 鉴权的 ws。`.ps1/.psm1/.cmd/.bat` 在文件浏览器里右键可「用 PowerShell 运行 / 以管理员身份运行」，提权一律 `Start-Process -Verb RunAs` 另开桌面窗口（当前终端不升级，也接管不了提权进程的输入）。
+决定：terminal 走 bridge 内置的 `node-pty`（`bridge/src/terminal.ts` 的 `Terminals`），不上第二套本地 service；~~每个会话最多同时 4 个~~（**D499 已取消这道门**：没有硬上限，前端数到第 13 个时提醒一次），默认 shell 按 `pwsh` → `powershell.exe` → `cmd.exe` 逐级回退，cwd 取当前会话目录。安全边界三层：公网隧道请求一律拒（`publicReq`）、开终端必须过 `requireStepUp()`（二次口令，10 分钟；D186 起 1 天）、只接受 cookie 鉴权的 ws。`.ps1/.psm1/.cmd/.bat` 在文件浏览器里右键可「用 PowerShell 运行 / 以管理员身份运行」，提权一律 `Start-Process -Verb RunAs` 另开桌面窗口（当前终端不升级，也接管不了提权进程的输入）。
 为什么：这个产品的用户就坐在跑 bridge 的那台机器上，需求是「一个能 `cd`、能跑交互式程序的窗口」，用一次性命令回显冒充终端会在第一个交互式程序上露馅。选内置而不是新 service，是因为新 service 要再解决一遍鉴权、保活、安装与开机自启，收益为零。提权只能新进程（Windows 没有别的路），所以干脆承认它：桌面窗口 + 应用内面板不假装自己是管理员。
 **踩过的坑**：`spawn` 带 `detached: true` 在 Windows 是 `DETACHED_PROCESS`（无控制台），而 `Start-Process` 需要桌面会话 —— 结果是**静默成功但什么都不做**（退出码 0、脚本没跑）。去掉 `detached`、保留 `stdio: "ignore"` + `windowsHide` + `unref()` 才对。
-**可改**：并发上限是 `MAX_TERMS`；默认 shell 顺序在 `whichPowerShell()`；想禁掉终端，删掉 ws 里 `term.*` 那几支即可，前端按钮会自然报「不支持」。
+**可改**：~~并发上限是 `MAX_TERMS`~~（D499 已删）；默认 shell 顺序在 `whichPowerShell()`；想禁掉终端，删掉 ws 里 `term.*` 那几支即可，前端按钮会自然报「不支持」。
 
 ## D53 会话状态只在一处计算：`sessionBadge`
 
@@ -620,7 +620,7 @@
 
 **换回页面时怎么恢复**：连接建立后发 `term.list`，对每个还活着的 shell 发 `term.attach` 拿全量回放。`term.replay` 是**整段**缓冲，所以写入前先 `term.reset()` —— 断线重连时不清就会把历史追加两遍。sessionStorage 里那个 `pi.termId` 一并删掉：终端属于桥，不属于某个浏览器标签页。
 
-**代价**：非当前标签的 body 是 `hidden`，xterm 在隐藏容器里量不出尺寸，所以切回来要重 `fit()`（`activateTerm()` 里下一帧做）；最多 4 个（桥的上限，超了会以 `term.error` 回一条提示）。
+**代价**：非当前标签的 body 是 `hidden`，xterm 在隐藏容器里量不出尺寸，所以切回来要重 `fit()`（`activateTerm()` 里下一帧做）；~~最多 4 个（桥的上限，超了会以 `term.error` 回一条提示）~~ —— D499 取消了上限，两个以上时头部改用卡片行（见 D499）。
 
 **验证**：`node probes/terminal-multi.mjs` —— 两层：UI 层（1 个标签 → `＋` → 2 个、任意时刻只有 1 个 body 可见、点标签切 `.on`、标签可分辨），协议层（**另开一个 WS 客户端**分别给两个 id 发 `term.input`，确认回显各自回到自己的 id、两条流不交叉）。xterm 是画在 canvas 上的，DOM 里读不到文字，所以「两个 shell 是两个进程」只能这么证。
 
@@ -10083,3 +10083,26 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价**：每个代码块 / 表格多一颗 hover 角标（触屏常显，给 `pre` 右侧留 34px 通道免得压字）；富文本 HTML 体积约为源码的 3–4 倍（长块另设上限，见 `codeClip` 注释）；消息头从一颗按钮变两颗。`chat.ts` 里删掉本地 `copyButton` 后净减 6 行，`size-budget` 顺手收紧到 2836。
 
 **验证**：`npx eslint`/`prettier --check`/`npm run typecheck`/`npm run size-budget` 全绿（`lint:prune` 因删掉的两处 suppression 掉了一条 `no-misused-promises` 与一条 `no-unnecessary-type-assertion`）；三层测试共 14（`web/tests/richcopy-unit.mjs`，进 CI 的 typecheck 链）+ 37（`web/tests/richcopy-browser.mjs`，esbuild + 真 Chromium，含 `navigator.clipboard` 缺失、execCommand 失败、超长块不上色三条边界）+ 28（`probes/rich-copy.mjs`，桩桥真点击、读两份载荷、触屏常显、消息头菜单、iframe 白底截图）。回归：`probes/sel-ask-chip.mjs` 全过（选区胶囊没被新角标带坏）。`probes/skill-block.mjs` 在本机跑不了（要独占 7864/7865 端口与壳握手），它断言的那条路径 —— 消息头主按钮调 `navigator.clipboard.writeText` —— 由 `writePlain()` 原样保住，并在浏览器单测里单独断言。
+
+## D501 终端：取消 4 个上限（12 个时提醒一次）+ 头部卡片行接管切换（spec #848，用户 2026-12-02「关掉这个限制；多个终端时最上方加一个方便切换和查看的设计」）
+
+**决定**：桥不再拦数量，前端换成一张卡片行来切；AI 标签从「6 条上限」变成「已退出的留最新 20 个」。
+
+- **桥端**：`MAX_TERMS` 与 `open()` / `openAdmin()` 两处 `term_limit` 拒绝一起删除，`userCount()` 与 UAC 等待计数（`starting`）随之消失 —— 它们只服务于那道门。`MAX_AI_TERMS = 6`（满了先收最旧、全在跑就报 `term_ai_limit`）拆成两条规则：**已退出的**只保留最新 `MAX_AI_KEPT = 20` 个（某条 AI 命令退出时，若该会话已退出的标签超过 20，就从最旧的开始移除并推 `term.gone`）；**在跑的**另有 `MAX_AI_RUNNING = 20` 一道阀门（满了回 `term_ai_limit`，退一条就释放名额）。
+- **为什么跑着的还要留一道 20**（PR #852 评审补的）：旧的 6 条限的是「模型为并发排队」，那条该删；但完全无上限意味着模型的死循环能一直起 pty 子进程、把内存与句柄耗尽。20 条远超任何正当的 fan-out，真撞上就是 runaway，该报错而不是继续起。两道数各管一头：阀门管**同时在跑**，保留规则管**退完留着看历史**。
+- **12 个的提醒在前端**：页面自己数「我的、还活着的」标签（不含 AI、不含已退出），数到第 13 个弹一次 toast，一个页面会话只说一次（刷新 / 重连后重记）。桥不参与提示，也不新增帧。
+- **形态切换**：标签数 = 1 时仍是原来的标签条；≥ 2 时卡片行露出来、标签条 `hidden`（同一个名字不在同一屏出现两次）。卡片行可折叠，状态存 localStorage `pi.termCardsCollapsed`（与终端几何同族，不进 prefs）；dialog 高度不因卡片行出现而变化，正文让出约 52px，折叠后还回去。
+- **卡片内容**：名字（同名带 `#2`）+ 目录 + 状态点。状态口径：最后一块输出 < 1.5s 算「正在输出」，否则「空闲」；`term.exit` 到了就是「已退出」，0 → ✓、非 0 → ✗N；AI 标签在跑时转圈。不显示最后一行输出、不做缩略图。分组「我的 / AI 的」，按开启顺序横排、超出横滚，当前那张自动滚进视野。
+- **卡片动作**：点一下切过去；× 只关这一张；右键菜单「切过去 / 复制目录 / 关闭 / 关闭其他」，**「关闭其他」只关同一组**；头部一颗「清掉已退出的」只在我自己的组真有已退出标签时出现，只清我的组。我的已退出标签**不**自动清理。
+- **代码位置**：卡片行是独立模块 `web/src/term-cards.ts`（`TermCardsHost` 接口 + `TermCards` 类），`TermDock` 只转调 —— 它当时已 712 行，直接加必破 800（D498 的 `max-lines` 与 `size-budget.json`）。状态全部由前端从已有帧算出来（`term.data` 记 `lastDataAt`、`term.exit` 记 `exitCode`），**没有新增 WS 帧**。
+- **不做**：键盘快捷键（Ctrl+1..9 / Ctrl+Tab）、卡片上的最后一行输出、缩略图、多行排布、把上限做成设置项。
+
+**为什么**：`MAX_TERMS = 4` 是 D52 里随手定的数，不是安全边界（真正的边界是公网拒绝、二次口令、cookie 鉴权的 ws）；它挡住的只是「同时开五个目录的 shell」这种正常用法。数量放开之后真正缺的是「看得见」：标签条只有目录名，同名加 `#2`，哪个在跑、哪个死了、哪个是 AI 开的都看不出来。卡片行把这两件事分开 —— 头部管切换、卡片管状态。取消 AI 的 6 条是因为它和用户终端不是一回事：AI 的并发不该让模型去排队等，但要有个保留上限，否则挂一天会攒出几十个死标签（每个还带 200KB 回放缓冲）。
+
+**代价（用户当场接受的）**：12 只数「我的、活的」，所以攒了 13 张死标签永远不会触发提醒；清理出口只有卡片 × 与「清掉已退出的」。另外两个形态（1 个 ↔ 多个）来回切是最容易出 bug 的地方，`probes/terminal-multi.mjs` 专门覆盖了「关到 1 个时退回标签条」。
+
+**验证**：`bridge/tests/term-quota-unit.mjs`（真 pty，`npm run test:term-api` 之外另跑）：连开 5 个用户终端不被拒、管理员标签到第 8 个也照开、7 条 AI 命令同时在跑仍能再开、同时在跑的第 21 条被拒（杀掉一条后名额释放）、21 条已退出的 AI 标签只留 20 个（最旧的被移除并收到 `term.gone`）。`probes/terminal-multi.mjs` 改写为新契约（60 条断言）：1 个 → 标签条；第 2 个 → 卡片行出现且标签条收起；点卡片切 body；折叠 / 展开并把高度还给正文；刷新后折叠状态还在；敲 `exit 7` → 卡片 ✗7 且「清掉已退出的」出现、点它只清退出的并退回标签条；右键菜单四项、复制目录真的进剪贴板；× 只关一张；「关闭其他」只关同组；用 WS 一路开到 13 个都开得起来、只提醒一次、第 14 个不再提醒；协议层仍验两条流不串线。回归：`probes/term-ai-tab.mjs`（AI 卡片角标 / AI 组 / 「关闭其他」不连坐 AI）、`probes/term-dialog.mjs`（几何 / 收起 / 接管）、`probes/term-shell-menu.mjs` 全绿；`npm run typecheck`（含 i18n、viewport、size-budget）干净。
+
+**改过的旧账**：D52 / D67 里「最多 4 个」的说法一并划掉；`probes/term-dialog.mjs` 的「不许有 console error」不再把网络层的 `Failed to load resource` 当错（隔离实例只换 state，会话列表用的是真的 `~/.pi/agent/sessions`，某条真实历史带 GitHub 卡片 / 内网通线程时那些端点取不到数据）。`probes/terminal-multi.mjs` 起桥时剥掉继承来的 `PI_HOST_LINK` / `PI_HOST_PID`：在另一个 bridge 的子进程里跑探针时，新桥会以为自己是「脑」而不去监听端口。
+
+**可改**：12 这个数是前端常量 `USER_TERM_HINT`；AI 的两条是桥端 `MAX_AI_RUNNING`（同时在跑）与 `MAX_AI_KEPT`（退出后留着）；卡片宽 148px（紧凑档 120px）在 `styles.css` 的 `.term-card`；想加最后一行输出或缩略图，从 `term-cards.ts` 的 `paint()` 里加字段即可，桥已经存着每台的 `buf`。

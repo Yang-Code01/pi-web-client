@@ -10,7 +10,7 @@ import path from "node:path";
 
 process.env.PI_WEB_TERM_LOG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "term-log-test-"));
 import { after, test } from "node:test";
-import { Terminals, MAX_AI_TERMS, commandShell } from "../src/terminal.ts";
+import { Terminals, commandShell } from "../src/terminal.ts";
 import { handleTermApi, plainTerminalText } from "../src/term-api.ts";
 
 // node-pty 的 ConPTY 句柄会把事件循环挂住：用例跑完给一秒收尾，然后退出。
@@ -120,24 +120,21 @@ test("别的会话拿不到这个 id：not-found；admin 没授权先回 needs-g
   a.terminals.closeAll();
 });
 
-test("AI 标签不占用户的 4 个名额；每会话上限满了先收最旧的已结束标签", async () => {
+test("AI 标签与用户终端互不占名额，AI 命令没有并发上限", async () => {
   const { terminals, deps, events } = rig();
   const ids = [];
-  for (let i = 0; i < MAX_AI_TERMS; i++) {
+  // 以前这个会话只允许 6 条，第 7 条会被拒；现在想跑多少跑多少。
+  for (let i = 0; i < 7; i++) {
     const run = await handleTermApi("run", { command: nodeCmd(`process.exit(${i})`) }, deps);
     assert.equal(run.body.ok, true, JSON.stringify(run.body));
     ids.push(run.body.id);
     await handleTermApi("read", { id: run.body.id, waitMs: 20000 }, deps);
   }
-  // 用户自己的终端照开（4 个名额与 AI 无关）。
+  // 用户自己的终端照开（两者互不影响）。
   const user = terminals.open({});
   assert.ok(!("error" in user), JSON.stringify(user));
-  const extra = await handleTermApi("run", { command: nodeCmd("process.exit(9)") }, deps);
-  assert.equal(extra.body.ok, true);
-  assert.equal(terminals.describe(ids[0]), null, "最旧的已结束标签被收掉");
-  assert.ok(
-    events.some((e) => e.gone === ids[0]),
-    "收掉时通知页面（term.gone）",
-  );
+  // 已退出 7 个，还没到保留上限 20，一个都不该被收。
+  assert.ok(terminals.describe(ids[0]), "已退出的 AI 标签仍然留着");
+  assert.ok(!events.some((e) => e.gone), "没到上限就不收标签");
   terminals.closeAll();
 });
