@@ -497,8 +497,6 @@ export const en: Dict = {
   清掉已退出的: "Clear exited",
   "把我自己已经退出的终端收掉（AI 的命令保留最新 20 个）":
     "Drops the terminals I opened that have exited (AI commands keep the newest 20)",
-  收起终端卡片行: "Collapse the terminal cards",
-  展开终端卡片行: "Expand the terminal cards",
   正在输出: "Producing output",
   "AI 的命令": "AI command",
   "已经有 {p1} 个终端在跑，关掉不用的会更顺":
