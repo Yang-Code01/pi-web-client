@@ -9,7 +9,7 @@
  * 只在浏览器里被调用（`web/tests/richcopy-browser.mjs`）。两半拆开是为了让最容易出错的空白 / 转义
  * 规则有一条 CI 闸。
  *
- * 决策见 `.scratch/rich-copy-spec.md`（14 条）。
+ * 决策见 `docs/DECISIONS.md` 的 D499。
  */
 
 /** 一次复制交给剪贴板的两份载荷：`text/html` 管「看起来一样」，`text/plain` 管「拿到手里能用」。 */
@@ -155,8 +155,9 @@ function lineHtml(runs: Run[]): string {
 
 /** 代码块的外壳：底色 / 描边 / 圆角 / 内距全内联，贴到别处还是一块代码而不是一堆字。 */
 function codeShell(pre: HTMLElement, inner: string): string {
-  const bg = css(pre, "background-color") || "rgb(30,30,46)";
-  const line = css(pre, "border-top-color") || "rgb(69,71,90)";
+  // 兜底用浅色：读不到计算样式（节点已分离）时，文档的白底上不要突然冒出一块深色。
+  const bg = css(pre, "background-color") || "rgb(246, 246, 248)";
+  const line = css(pre, "border-top-color") || "rgb(214, 214, 220)";
   return `<div style="background:${bg};border:1px solid ${line};border-radius:8px;padding:8px 12px;margin:8px 0">${inner}</div>`;
 }
 
@@ -228,8 +229,9 @@ function inlineHtml(node: Node): string {
 /** 表格 → 富文本：真表格（细边框 + 表头底色），配一份 TSV 兜底贴 Excel。 */
 export function tableClip(wrap: HTMLElement): RichClip {
   const table = wrap.querySelector("table") ?? wrap;
-  const line = css(table, "border-top-color") || css(wrap, "border-top-color") || "rgb(69,71,90)";
-  const headBg = css(wrap.querySelector("th") ?? wrap, "background-color") || "rgb(49,50,68)";
+  // 兜底同样用浅色（理由见 codeShell）。
+  const line = css(table, "border-top-color") || css(wrap, "border-top-color") || "rgb(214, 214, 220)";
+  const headBg = css(wrap.querySelector("th") ?? wrap, "background-color") || "rgb(238, 238, 242)";
   const rows = Array.from(table.querySelectorAll("tr"));
   const text = rows
     .map((tr) =>

@@ -1,5 +1,5 @@
 /*
- * 代码块 / 表格右上角那颗复制角标（`.scratch/rich-copy-spec.md`）。
+ * 代码块 / 表格右上角那颗复制角标（`docs/DECISIONS.md` D499）。
  *
  * 独立成一份是因为它要被两个页面同时 import：主界面（`styles.css`）与内网通（`peer/peer.css`）——
  * 两边都渲染 markdown，角标得在两边长得一样。跟 `theme-tokens.css` / `wingrip.css` 同一套做法。
@@ -70,5 +70,10 @@
 
   .md-code pre {
     padding-right: 34px;
+  }
+
+  /* 表格那颗角标压的是表头末列，同样给它留一条道（不压内容）。 */
+  .md-table {
+    padding-right: 26px;
   }
 }

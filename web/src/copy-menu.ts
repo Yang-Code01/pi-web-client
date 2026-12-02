@@ -1,5 +1,5 @@
 /**
- * 消息头那颗 ⧉ 的「原文 / 富文本」两选一（决策见 `.scratch/rich-copy-spec.md`）。
+ * 消息头那颗 ⧉ 的「原文 / 富文本」两选一（决策见 `docs/DECISIONS.md` 的 D499）。
  *
  * 主按钮保持老行为（复制整条消息的 markdown 原文，和终端里的 `/copy` 是同一份东西），右边一颗 `▾`
  * 才展开菜单：多出一项「复制为富文本」—— 把渲染后的正文（标题 / 加粗 / 列表 / 代码块 / 表格）连同
@@ -8,24 +8,11 @@
  * 独立成一个模块而不是塞回 `chat.ts`：那个文件已经在 `size-budget.json` 里贴着上限，且这段逻辑与
  * 消息渲染无关，只跟剪贴板有关。
  */
+import { copyAndFlash } from "./copy-flash.ts";
 import { tr } from "./i18n/index.ts";
 import { stickMenu } from "./menuplace.ts";
 import { pushEscLayer } from "./modal.ts";
 import { markdownClip, messageHtml, writePlain, writeRich, type RichClip } from "./richcopy.ts";
-
-/** 复制结果就地反馈：成功 ✓ 一秒，失败 ✕ 并说明原因（和角标同一套手感）。 */
-async function flash(btn: HTMLButtonElement, run: () => Promise<boolean>): Promise<void> {
-  const ok = await run();
-  btn.textContent = ok ? "✓" : "✕";
-  btn.title = ok ? tr("已复制") : tr("复制失败：这个地址拿不到剪贴板");
-  window.setTimeout(
-    () => {
-      btn.textContent = "⧉";
-      btn.title = tr("复制原文");
-    },
-    ok ? 900 : 1600,
-  );
-}
 
 function menuItem(label: string, run: () => void): HTMLButtonElement {
   const item = document.createElement("button");
@@ -44,21 +31,26 @@ function richClipOf(text: () => string, bodyOf: () => HTMLElement | null): RichC
   return html ? { html, text: plain } : markdownClip(plain);
 }
 
+/** 现在开着的那份菜单的收尾函数（换一颗 ▾ 点开时要先把旧的连监听一起摘干净）。 */
+let closeCurrent: (() => void) | null = null;
+
 /** 菜单挂在 body 上（跟着 `#app` 的 zoom 会算错 px），落位交给全站那一份规矩。 */
 function openMenu(anchor: HTMLElement, text: () => string, bodyOf: () => HTMLElement | null): void {
-  document.querySelector(".msg-copy-menu")?.remove();
+  closeCurrent?.();
   const menu = document.createElement("div");
   menu.className = "msg-copy-menu";
   const drop = (): void => {
     menu.remove();
     document.removeEventListener("mousedown", away, true);
     popEsc();
+    if (closeCurrent === drop) closeCurrent = null;
   };
   const away = (ev: MouseEvent): void => {
     if (menu.contains(ev.target as Node) || ev.target === anchor) return;
     drop();
   };
   const popEsc = pushEscLayer({ el: menu, onEsc: drop });
+  closeCurrent = drop;
   menu.append(
     menuItem(tr("复制原文"), () => {
       drop();
@@ -85,12 +77,13 @@ export function copyHeader(text: () => string, bodyOf: () => HTMLElement | null)
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "msg-copy";
+  btn.dataset.label = tr("复制原文");
   btn.textContent = "⧉";
-  btn.title = tr("复制原文");
+  btn.title = btn.dataset.label;
   btn.onclick = (ev) => {
     ev.stopPropagation();
     // 老行为原样：`writeText` 写的还是 markdown 原文（`/copy` 的网页版）。
-    void flash(btn, () => writePlain(text()));
+    void copyAndFlash(btn, () => writePlain(text()));
   };
   const more = document.createElement("button");
   more.type = "button";

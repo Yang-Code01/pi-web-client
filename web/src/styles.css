@@ -1,6 +1,6 @@
 @import "./theme-tokens.css";
 @import "./wingrip.css";
-/* 代码块 / 表格右上角的复制角标（`.scratch/rich-copy-spec.md`）：内网通也渲染 markdown，两边共用这一份。 */
+/* 代码块 / 表格右上角的复制角标（`docs/DECISIONS.md` D499）：内网通也渲染 markdown，两边共用这一份。 */
 @import "./md-copy.css";
 
 /*

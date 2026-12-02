@@ -507,7 +507,7 @@ export function renderMarkdown(src: string, opts: MdOptions = {}): DocumentFragm
         frag.appendChild(mermaidBlock(text, pre));
         continue;
       }
-      // 代码块外面包一层定位容器，右上角挂「复制」角标（`.scratch/rich-copy-spec.md`）：
+      // 代码块外面包一层定位容器，右上角挂「复制」角标（`docs/DECISIONS.md` D499）：
       // 复制入口跟着围栏一起生，所以聊天 / 随手问 / 内网通 / PR 详情都有，不用各接一遍。
       const shell = document.createElement("div");
       shell.className = "md-code";

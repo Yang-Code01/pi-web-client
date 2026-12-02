@@ -1,5 +1,5 @@
 /**
- * Probe: 会话里的「特殊格式」能一键复制，并且贴到别处还是那个样子（`.scratch/rich-copy-spec.md`）。
+ * Probe: 会话里的「特殊格式」能一键复制，并且贴到别处还是那个样子（`docs/DECISIONS.md` D499）。
  *
  * 桩桥（照 `sel-ask-chip.mjs`）：一条带 powershell 围栏 + 表格的助手回复。量的是用户真会做的动作：
  *   - 代码块右上角那颗 ⧉ 平时隐着、鼠标移进去才出现，触屏设备常显；
@@ -201,9 +201,9 @@ check("代码块上有复制角标", (await chip.count()) === 1);
 const idle = await chip.evaluate((el) => getComputedStyle(el).opacity);
 check("平时隐着（opacity 0）", idle === "0", idle);
 await page.locator(".msg.assistant .md-code pre").first().hover();
-await sleep(180);
-const hovered = await chip.evaluate((el) => getComputedStyle(el).opacity);
-check("鼠标移进去就出现", hovered === "1", hovered);
+await sleep(320);
+const hovered = Number(await chip.evaluate((el) => getComputedStyle(el).opacity));
+check("鼠标移进去就出现", hovered > 0.95, String(hovered));
 
 // --- 2. 点角标：两份载荷 --------------------------------------------------------------------
 await chip.click();

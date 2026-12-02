@@ -90,7 +90,7 @@ const ok = (cond, what, extra) => {
 
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch();
-const ctx = await browser.newContext();
+const ctx = await browser.newContext({ locale: "zh-CN" });
 await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
 const tab = await ctx.newPage();
 await tab.goto(`${BASE}/`);

@@ -1,5 +1,5 @@
 /**
- * 代码块 / 表格右上角那颗复制角标（决策见 `.scratch/rich-copy-spec.md`）。
+ * 代码块 / 表格右上角那颗复制角标（决策见 `docs/DECISIONS.md` 的 D499）。
  *
  * 为什么挂在 `md.ts` 里而不是每个面板各接一次：`renderMarkdown()` 被聊天、随手问、内网通、PR 详情、
  * md 预览十几个地方共用，围栏与表格只有一处渲染 —— 在那里造角标，一处生效到处都有，也不会有
@@ -8,13 +8,11 @@
  * 两种命中：左键 = 富文本（`richcopy.writeRich`，两份载荷），右键 / ⌥ 左键 = markdown 围栏（贴回聊天
  * 还能重新上色）。复制从**源码**取，不从选区取 —— 所以软折行、行号、角标本身都进不去。
  */
+import { copyAndFlash } from "./copy-flash.ts";
 import { tr } from "./i18n/index.ts";
 import { codeClip, fenceClip, tableClip, writeRich, type RichClip } from "./richcopy.ts";
 
 type ChipKind = "code" | "table";
-
-/** 每颗角标自己的恢复定时器（连点时别让前一个 timeout 把新的 ✓ 提前抹掉）。 */
-const timers = new WeakMap<HTMLButtonElement, number>();
 
 const LABEL: Record<ChipKind, string> = { code: "复制代码", table: "复制表格" };
 
@@ -29,28 +27,10 @@ function clipOf(btn: HTMLButtonElement, kind: ChipKind): RichClip | null {
   return kind === "code" ? codeClip(owner) : tableClip(owner);
 }
 
-/** 复制结果就地反馈：成功变 ✓，两条路都不通才变 ✕ 并把原因写进 tooltip。 */
-function flash(btn: HTMLButtonElement, ok: boolean): void {
-  window.clearTimeout(timers.get(btn));
-  btn.dataset.state = ok ? "ok" : "fail";
-  btn.textContent = ok ? "✓" : "✕";
-  btn.title = ok ? tr("已复制") : tr("复制失败：这个地址拿不到剪贴板");
-  const restore = window.setTimeout(
-    () => {
-      btn.dataset.state = "";
-      btn.textContent = "⧉";
-      btn.title = btn.dataset.label ?? btn.title;
-    },
-    ok ? 900 : 1600,
-  );
-  timers.set(btn, restore);
-}
-
 async function run(btn: HTMLButtonElement, get: () => RichClip | null): Promise<void> {
   const clip = get();
   if (!clip) return;
-  btn.dataset.state = "busy";
-  flash(btn, await writeRich(clip));
+  await copyAndFlash(btn, () => writeRich(clip));
 }
 
 /** 造一颗角标。`md.ts` 只负责把它 append 进 `.md-code` / `.md-table`。 */
