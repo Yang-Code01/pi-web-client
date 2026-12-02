@@ -1,5 +1,5 @@
 /**
- * 终端卡片行（D499 / #848）：终端 dock 头部下面那一条「每台一张卡」的概览。
+ * 终端卡片行（D501 / #848）：终端 dock 头部下面那一条「每台一张卡」的概览。
  *
  * 为什么单独一个模块：`TermDock` 当时已经 712 行，卡片行本身要管分组、横滚跟随、折叠、右键菜单、
  * 「清掉已退出的」与 12 个的提醒，塞回去必破 800 行（D498 的 `max-lines` 与 `size-budget.json`）。
@@ -16,7 +16,7 @@ import { copyToClipboard, shortDir } from "./ui-util.ts";
 
 /** 最后一块输出之后多久不再算「正在输出」。 */
 const BUSY_MS = 1500;
-/** 我自己开着的终端数超过它时提醒一次（D499）。 */
+/** 我自己开着的终端数超过它时提醒一次（D501）。 */
 const USER_TERM_HINT = 12;
 /** 折叠状态存哪：跟终端几何同族（localStorage，不进 prefs）。 */
 const COLLAPSE_KEY = "pi.termCardsCollapsed";

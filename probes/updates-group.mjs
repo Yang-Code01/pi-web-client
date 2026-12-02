@@ -252,7 +252,7 @@ try {
   check(menuItems.length === 1 && menuItems[0].includes("复制文字"), "成员右键菜单只剩复制文字", menuItems);
   await page.keyboard.press("Escape");
 
-  check((await page.locator(".msg-quick").count()) === 0, "成员看不到回应笑脸");
+  check((await page.locator(".msg-more").count()) === 0, "只读群成员看不到「⋯」");
   check((await page.locator(".reacts").count()) === 0, "成员消息上没有回应行（发布者的回应也不画操作）");
   await page.screenshot({ path: path.join(OUT, "member.png"), fullPage: false });
 

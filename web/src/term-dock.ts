@@ -97,7 +97,7 @@ export class TermDock {
 
   private termTabStrip: HTMLElement | null = null;
 
-  /** D499：头部下面那条卡片行（多个终端时接管切换，标签条同时收起）。 */
+  /** D501：头部下面那条卡片行（多个终端时接管切换，标签条同时收起）。 */
   private cards: TermCards | null = null;
 
   private termBodies: HTMLElement | null = null;
@@ -267,7 +267,7 @@ export class TermDock {
   // ---------------------------------------------------------------- terminal (Q-007 · D70 · D92)
   /**
    * 终端是一个浮在页面上的 dialog（D92）：一个 dock、多个标签，每个标签一个真的 shell（桥里
-   * 不再限数量，D499）。顶栏那颗「终端」按钮只负责把它拿出来 / 把焦点带回当前标签；它被「－」收起来
+   * 不再限数量，D501）。顶栏那颗「终端」按钮只负责把它拿出来 / 把焦点带回当前标签；它被「－」收起来
    * 之后，桥里的 shell 和这里的 xterm 都还在跑，再打开看到的还是同一个进程。
    */
   openTerminal(): void {
@@ -416,7 +416,7 @@ export class TermDock {
       if (id) this.closeTermTab(id, true);
       else this.disposeTermDock();
     };
-    // D499：卡片行自己管卡片、折叠、清退与 12 个的提醒；dock 只把它的头部按钮插进标题栏。
+    // D501：卡片行自己管卡片、折叠、清退与 12 个的提醒；dock 只把它的头部按钮插进标题栏。
     const cards = new TermCards({
       snapshot: () => this.termCards(),
       activate: (id) => this.activateTerm(id),
@@ -661,7 +661,7 @@ ${view.cwd}`;
     this.paintTermButton();
   }
 
-  /** 卡片行的快照（D499）：卡片行自己不存真相，每次重画都从这里取。 */
+  /** 卡片行的快照（D501）：卡片行自己不存真相，每次重画都从这里取。 */
   private termCards(): TermCardInfo[] {
     return [...this.termTabs.values()].map((t) => ({
       id: t.id,
@@ -675,7 +675,7 @@ ${view.cwd}`;
   }
 
   /**
-   * 切形态（D499）：一个终端 = 原来的标签条；两个以上 = 卡片行接管，标签条收起 —— 同一个名字
+   * 切形态（D501）：一个终端 = 原来的标签条；两个以上 = 卡片行接管，标签条收起 —— 同一个名字
    * 不在同一屏出现两次。
    */
   private paintCards(): void {

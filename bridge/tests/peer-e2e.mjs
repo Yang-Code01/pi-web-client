@@ -928,6 +928,79 @@ try {
   }
   log("ok 超过 2 分钟的撤回被拒（400 + 文案）");
 
+  // ---- D499：编辑一条已发消息（两边同步、原文留在 JSONL、不是自己的不能改） ----
+  const editSend = await fetch("http://127.0.0.1:17965/send", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, text: "编辑前" }),
+  });
+  if (!editSend.ok) throw new Error(`发「编辑前」失败：${editSend.status} ${await editSend.text()}`);
+  const editSentBody = await editSend.json();
+  if (!editSentBody.id) throw new Error(`/send 没回 id：${JSON.stringify(editSentBody)}`);
+  const editTargetId = editSentBody.id;
+  await until(
+    "B 收到「编辑前」",
+    async () => (await msgsOf(17966, sa)).find((e) => e.id === editTargetId && e.text === "编辑前"),
+    8000,
+  );
+  const editRes = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: editTargetId, edit: { text: "编辑后" } }),
+  });
+  const editBody = await editRes.json();
+  if (!editRes.ok) throw new Error(`编辑失败：${editRes.status} ${JSON.stringify(editBody)}`);
+  if (editBody.local !== false) throw new Error(`对方在线且支持时不该是 local：${JSON.stringify(editBody)}`);
+  await until(
+    "自己这边看到新正文与「已编辑」",
+    async () => {
+      const row = (await msgsOf(17965, sb)).find((e) => e.id === editTargetId);
+      return row?.text === "编辑后" && row?.edited === true ? row : null;
+    },
+    8000,
+  );
+  const editedTheirs = await until(
+    "对端看到的也是新正文",
+    async () => (await msgsOf(17966, sa)).find((e) => e.id === editTargetId && e.text === "编辑后"),
+    8000,
+  );
+  if (editedTheirs.edited !== true) throw new Error("对端那条没挂「已编辑」");
+  // append-only：原文还在 A 的历史文件里。
+  const aHistory = fs.readFileSync(path.join(ROOT, "a", "history", `${sb}.jsonl`), "utf8");
+  if (!aHistory.includes("编辑前")) throw new Error("编辑把原文从历史里抹掉了");
+  // A 这边塞一条「B 发来的」消息（这条用例里消息只往一个方向走，没有现成的）。
+  const foreignId = "foreign-" + Date.now();
+  fs.appendFileSync(
+    path.join(ROOT, "a", "history", `${sb}.jsonl`),
+    JSON.stringify({
+      id: foreignId,
+      at: Date.now(),
+      from: { nodeId: sb, nickname: "乙" },
+      to: { kind: "node", id: sa },
+      kind: "text",
+      text: "别人发的",
+    }) + String.fromCharCode(10),
+  );
+  const editForeign = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: foreignId, edit: { text: "改别人的" } }),
+  });
+  if (editForeign.status !== 400) throw new Error(`编辑别人的消息应 400，实际 ${editForeign.status}`);
+  const editRecalled = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: recallTarget.id, edit: { text: "改撤回的" } }),
+  });
+  if (editRecalled.status !== 400) throw new Error(`编辑撤回了的消息应 400，实际 ${editRecalled.status}`);
+  const editEmpty = await fetch("http://127.0.0.1:17965/edit", {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ peer: sb, id: editTargetId, edit: { text: "   " } }),
+  });
+  if (editEmpty.status !== 400) throw new Error(`改成空消息应 400，实际 ${editEmpty.status}`);
+  log("ok 编辑两边同步、原文留在历史里，改别人的 / 撤回的 / 改成空都被拒");
+
   // 重发：同一个 id 再投一次，历史里还是一条，对端也只有一份。
   const retryTarget = (await msgsOf(17965, sb)).find((e) => e.kind === "text" && e.text === "未读一");
   const retryRes = await fetch("http://127.0.0.1:17965/send/retry", {

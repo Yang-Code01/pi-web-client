@@ -1,3 +1,4 @@
+import { copyHeader } from "./copy-menu.ts";
 import { addTurnArtifact, createArtifactCard } from "./artifact-card.ts";
 import { artifactSources, noteArtifact, noteMentioned, toolPath, type ArtifactSource } from "./artifact-sources.ts";
 import { askQuestions, askTurnLabel, parseAskResult } from "./ask-result.ts";
@@ -1866,7 +1867,13 @@ export class ChatView {
     const who = el("div", "who");
     if (item.kind === "user") {
       who.textContent = headLine(tr("你"), item.ts);
-      if (item.text.trim()) who.append(copyButton(() => item.text));
+      if (item.text.trim())
+        who.append(
+          copyHeader(
+            () => item.text,
+            () => wrap.querySelector(".body"),
+          ),
+        );
       if (this.onFork && item.text.trim()) {
         // #17 `/fork`: a new session holding everything before this message, the message back in the editor.
         const fork = el("button", "msg-copy msg-fork", "⑂") as HTMLButtonElement;
@@ -1887,7 +1894,13 @@ export class ChatView {
       if (this.onGithubOpen) wrap.append(...this.githubCardsFor(item.text, 2));
     } else {
       who.textContent = headLine(item.model ?? "pi", item.ts, item.stopReason === "aborted" ? tr(" · 已中断") : "");
-      if (item.text.trim()) who.append(copyButton(() => item.text));
+      if (item.text.trim())
+        who.append(
+          copyHeader(
+            () => item.text,
+            () => wrap.querySelector(".body"),
+          ),
+        );
       wrap.append(who);
       // A message that only carries thinking/tool calls has no prose to show:
       // an empty bubble there is pure noise. `delta()` appends `.stream` itself,
@@ -2818,25 +2831,4 @@ function previewLine(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
   return plain.length > 120 ? `${plain.slice(0, 120)}…` : plain || tr("（已收起）");
-}
-
-/** ⧉ in a message header: copies the raw markdown / text, as `/copy` does in the terminal (#24). */
-function copyButton(text: () => string): HTMLButtonElement {
-  const btn = el("button", "msg-copy", "⧉") as HTMLButtonElement;
-  btn.type = "button";
-  btn.title = tr("复制原文");
-  btn.onclick = (ev) => {
-    ev.stopPropagation();
-    const done = navigator.clipboard?.writeText(text());
-    if (!done) {
-      btn.title = tr("这个地址拿不到剪贴板（http 的局域网地址浏览器不给）");
-      btn.textContent = "✕";
-      return;
-    }
-    void done.then(() => {
-      btn.textContent = "✓";
-      setTimeout(() => (btn.textContent = "⧉"), 1000);
-    });
-  };
-  return btn;
 }

@@ -10045,7 +10045,46 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **已知缺口**：已超标的函数在基线里只算 1 次，继续变长不会被拦。
 
-## D499 终端：取消 4 个上限（12 个时提醒一次）+ 头部卡片行接管切换（spec #848，用户 2026-12-02「关掉这个限制；多个终端时最上方加一个方便切换和查看的设计」）
+## D499 内网通：消息可编辑 + 动作收口一颗「⋯」+ 提醒去重 + 图文竖排（spec #845，用户 2026-12-01「内网通信息发送可编辑」+ 截图两张）
+
+**要什么。** 用户四条：① 发过的消息能改；② 点气泡复制与右键菜单收成消息上的一颗按钮；③ 提醒会重复（截图里同一批消息挂在 `127.0.0.1` 与 `localhost` 两个 origin 下）；④ 混合消息（图文）横向挤在一行，输入区附件也横排，输入框不能像会话框那样长高。拷问四轮定下：不限时、全部消息类型都能改且**两边同步**、编辑走底部输入框预填（混合消息把附件列成不可改的条，文件卡 / 记录包走小弹层）、编辑不提醒只挂「已编辑」、对方离线 / 版本旧时与撤回同口径（只改本机 + 提示）、一颗「⋯」常显在气泡右上角内侧且右键保留、输入框上限照会话框 `min(520px, 面板高 × 50%)`（窄版 40%）、混合消息片段满气泡宽、一个大 PR 交付。
+
+**① 编辑。** 与撤回同形：历史 append-only，编辑本身是一行 `kind:"edit" {ref, text? / parts? / name? / note?}`，`foldEntries` 时盖到原消息上并挂视图字段 `edited`（`peer/src/edit-fold.ts`）；`isMessage` 白名单不动 —— 编辑不算消息，不计未读、不抢会话 `last`。白名单重建在 `peer/src/edits.ts`：文字改正文（空 / 超 32 KB 拒）、文件卡只改显示名（≤120 字、不许换行）、记录包改标题 / 正文 / 分类 / 状态（截图清单沿用原文）、混合消息只许改文字段并逐件按 `fileId` 对回附件（少一件、多一件、换位置都拒）。能力 `edit-message-v1` 进 announce / hello，收到编辑的一方要校验来源 IP、只认原作者、撤回态拒收、群写权限照旧。同步口径与撤回一致：群要求**在线的**每个成员都声明支持，否则只落本机，`local:true` 让页面说清「这次只在你这边生效」。入口在消息菜单：文字 / 混合 → 底部输入框预填 + 上方「编辑消息 · 取消」条（复用 `RichEditor` / 组字守卫 / `composeEl` 复用 —— 消息流每 2.5 秒整块重画，气泡里就地编辑会被下一条来信打断）；文件卡 / 记录包 → 小弹层。
+
+**② 一颗「⋯」。** `.msg-quick`（悬停笑脸）删掉，换成 `.msg-more`：绝对定位在气泡右上角内侧、**常显**（触屏没有 hover），点开就是原来的整张菜单 + 表情条；点气泡不再复制（`copyText` 从 click 摘掉、`title` 去掉、cursor 还原），复制成为菜单第一项；右键保留当快捷键。`msgSig`/`entrySig` 补上正文、`edited`、文件名、记录包的摘要（`digest()` 便宜哈希）—— 编辑可能不改长度，只比 id + 状态的话改完页面不重画。
+
+**③ 提醒去重。** 三条路各弹一次（主页面 `pollPeer`、`/peer` 单开页 `pingUnread`、桥的 Web Push），互相不知道对方弹过；截图里的两遍就是两个 origin 各弹了一次。桥当唯一认领点：`POST /api/peer/notify-claim`（`bridge/src/peernotify.ts`，内存、按会话 30 秒窗口、先到先得），桥自己的 Web Push 路径也走它，但**一条送达渠道都没有时不认领**（Web Push 订阅与微信都不可用；认了也没人弹，反而把页面那条挡掉）。两个页面在自检通过后认领（`web/src/peer/peer-notify.ts`，认领失败一律放行：旧桥 / 断网时宁可多弹一条），`tag` 统一成 `peer-<会话>`、标题带「（N 条未读）」—— 同一会话只留一张卡片，后来的替换前面的。Web Push 那条路上 tag 只能在同一 origin 内折叠：`push-subs.json` 里每个 origin 是一条独立端点，桥分不出「同一台机器的两个 origin」与「两台设备」。
+
+**④ 竖排 + 长高。** `.mixed-parts` 改一列、`align-items: stretch`，附件卡 `max-width: 100%`（下限 260px 保住文件名）；`.stage-tray` 改 `grid` 一列，图片缩略图缩成 36px 方图并补上文件名 / 大小。`.peer-rich` 空态一行（44px），上限由 `fitPeerComposer()` 按面板高写 inline height：`min(520, 面板高 × 50%)`、窄版 40%，量的是**布局 px**（`#app` 有 zoom，写 `vh` 会被缩两遍，D123）。
+
+**为什么。** 编辑沿用「追加一条控制行 + 折叠」这套（D299 的撤回）而不是原地改历史：原文可追溯、对端补投天然幂等、`foldEntries` 一处收口，页面只画折叠后的那一份。收口一颗按钮是因为三个入口各管一段（点 = 复制、右键 = 全部动作、悬停 = 表情），用户要先猜「这件事归哪个手势」；常显而非常显在 hover，是因为内网通经常被塞进窄弹框、触屏上根本没有 hover。去重放在桥而不是页面，是因为只有桥同时看得见所有 origin 与所有页面。
+
+**顺手的搬家（D498 行数棘轮逼出来的，都是纯搬运）。** `web/src/peer/`：`icons.ts`（图标表 89 行）、`dom.ts`（`h` / `iconBtn` / `actBtn`）、`gh-sheet.ts`（PR / issue 详情弹层）、`peer-notify.ts`、`edit-ui.ts`、`edit-fold` 对应的 `peer/src/edit-fold.ts`；`peer/src/`：`ids.ts`（uuidv7）、`norms.ts`（`normEmoji` / `normPriority` / `normTopic`）、`limits.ts`、`errors.ts`（`why`）、`view.ts`（`viewMessages`）、`httpkit.ts`（回环判定 / 写 JSON / 体上限）、`edits.ts`；`bridge/src/`：`loopback.ts`（`peerOf` / `isLoopbackPeer`）、`peernotify.ts`。`eslint-suppressions.json` 只跑了 `npm run lint:prune`（app.ts / peer main.ts 各收紧 1）。
+
+**验证。** `bridge/tests/peer-e2e.mjs` 新增一段端到端（两台真 peer）：A 改一条已发消息 → 两边都看到新正文与 `edited`、`local:false`、原文仍在 A 的 JSONL 里；改别人的 / 改已撤回的 / 改成空都被 400 拒。`peer/test/edits.test.ts`（10 条：文字 / 文件 / 记录包 / 混合四种 patch 的白名单与拒绝、`applyEdit` 的字段覆盖、找不到原文时按字段判形状）；`bridge/tests/peer-notify-unit.mjs`（认领窗口 30 秒、跨会话互不影响、过期记录清理、标题条数与正文取值）；`probes/peer-message-edit.mjs`（假 API + 真 Chromium：一颗常显「⋯」+ 菜单含编辑、点气泡不再复制、混合消息四段各自一行且撑满气泡、编辑预填与 `/api/peer/edit` 载荷、输入框长高上限、通知先认领后弹）；旧探针同步改选择器（`peer-menu-fit.mjs` 的 `.msg-quick` → `.msg-more`；`updates-group.mjs` 只读群断言改成「看不到「⋯」」）。`npm run typecheck`（含 i18n 4917 键 × 3 语、size-budget）、`npm run build`、`npm run lint` 全绿。**没跑到的**：探针要 Playwright，这台机器上没装（`loadPlaywright` 报找不到），`probes/peer-message-edit.mjs` 只按 `peer-compose-ime.mjs` 的桩写法写、未实际执行；真机两端联调也没做。
+
+**看图器那条回归（修在 #849）。** 只按消息 id 收图的画廊碰不上混合消息的附件（它在 `parts[].fileId` 上）：点图 `findIndex` 得 -1、落到第 0 张。现在清单在 `web/src/peer/pics.ts`，`PicRef.id` 是取字节用的 id、`message` 是它所在的消息，`ViewerItem` 因此多一个 `fileId`（添加到表情按它取字节，转发 / 定位按 `entryId`）。守它的两件：`web/tests/pics-unit.mjs`（4 例，已挂进 web 的 typecheck 链）与 `probes/peer-viewer-mixed.mjs`（假 API + 真 Chromium 12 项，改前 7 红）。
+
+**已知缺口。** 群编辑只扇出到在线成员（与撤回同口径，离线成员一直看到旧文本）；文件卡改名只改显示字段（对端已落盘的文件名不动）；混合消息编辑不能增删附件、不能调顺序；旧版本在 JSONL 里但没有「修改记录」界面；记录包正文按纯文本编辑（没动正文时原样发回，改了就把富文本压成纯文本）。
+
+## D500 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）
+
+**决定**：复制行为从「只有消息头一颗 ⧉ 拷 markdown 原文」扩成三层，都在同一个 PR 里。
+
+- **入口**：代码块右上角一颗角标（鼠标移进代码块才浮现，`@media (hover: none)` 下常显），表格右上角同样一颗。角标造在 `md.ts` 渲染围栏 / 表格那一处，所以聊天、随手问、内网通、PR/issue 详情、md 预览一处生效到处都有。消息头的 ⧉ 保持老行为（复制 markdown 原文，和终端 `/copy` 同一份），右边新加一颗 `▾`，菜单里多一项「复制为富文本」。
+- **载荷**：一次写入两份 —— `text/plain` 是裸代码（能直接贴终端 / 输入框跑），`text/html` 是自带内联样式的富文本（颜色、底色、圆角、内距、缩进全在 style 里）。表格的 `text/plain` 是 TSV（贴 Excel 直接分列），`text/html` 是真表格（细边框 + 表头底色）。代码块角标另有一条「markdown 围栏版」命中（右键 / ⌥ 左键），贴回聊天能重新上色。
+- **保真怎么做**：不从选区取，从**源码**取文本（`code.textContent` 逐字符等于围栏内容，软折行 / 行号 / 角标都进不去）；颜色逐 span 用 `getComputedStyle()` 取出来内联（这正是「贴到别处变黑白」的根因：高亮色全在 `styles.css` 的 `.hl .hljs-*` 里）；HTML 结构不用 `<pre>`，改成**逐行 `<div>` + 行首空格转 `&nbsp;`**，因为 Word / 飞书 / 微信 / 石墨这些富文本目标普遍不吃 `white-space: pre` 里的普通空白。行内连续空格只留第一个普通空格当折行点，全转 `&nbsp;` 的话长命令在 Word 里会直接溢出页面。
+- **配色跟当前主题原样**（所见即所得）。暗色主题下复制出来就是暗底彩字，贴进白底文档会是一块深色 —— 这是明确的取舍，不另做「浅色版」。
+- **降级**：内网用 `http://192.168.x.x` 访问时 `navigator.clipboard` 根本不存在（非安全上下文），此时把 HTML 塞进藏起来的 contenteditable、选中后 `document.execCommand("copy")`，两份载荷照样进剪贴板；两条路都不通才返回 false，按钮显示 ✕ 而不是假装 ✓。纯文本那一份优先走 `writeText`（老行为、也是 `/copy` 的网页版），拿不到 Clipboard API 时才降级。
+- **不做**：行内 `code`（单击仍是路径预览，加复制会把两种意图搞混）、终端面板（xterm 是 canvas，不走 DOM 复制）、doc 模式里的 mermaid 图。整条消息的富文本只拷正文，不带「谁说的 · 几点 · 哪个模型」那行（`messageHtml()` 在活的 `.body` 上遍历、跳过按钮与 `hidden` 节点 —— 克隆会让代码块取不到计算颜色，`hidden` 的 `pre.rc-raw` 这类本该藏起来的原文也不该被带走；消息头天然不在里面）。
+
+**为什么**：截图里的痛点是把 agent 给的命令抄走要么手动拖选、要么整条复制再自己删；而拖选进剪贴板的是**页面选的 DOM**，颜色离开本页 CSS 就没了，粘进 Word 只剩一堆字。所以「复制」必须自己拼一份自带样式的 HTML，而不是让浏览器复制选中内容。
+
+**代价**：每个代码块 / 表格多一颗 hover 角标（触屏常显，给 `pre` 右侧留 34px 通道免得压字）；富文本 HTML 体积约为源码的 3–4 倍（长块另设上限，见 `codeClip` 注释）；消息头从一颗按钮变两颗。`chat.ts` 里删掉本地 `copyButton` 后净减 6 行，`size-budget` 顺手收紧到 2836。
+
+**验证**：`npx eslint`/`prettier --check`/`npm run typecheck`/`npm run size-budget` 全绿（`lint:prune` 因删掉的两处 suppression 掉了一条 `no-misused-promises` 与一条 `no-unnecessary-type-assertion`）；三层测试共 14（`web/tests/richcopy-unit.mjs`，进 CI 的 typecheck 链）+ 37（`web/tests/richcopy-browser.mjs`，esbuild + 真 Chromium，含 `navigator.clipboard` 缺失、execCommand 失败、超长块不上色三条边界）+ 28（`probes/rich-copy.mjs`，桩桥真点击、读两份载荷、触屏常显、消息头菜单、iframe 白底截图）。回归：`probes/sel-ask-chip.mjs` 全过（选区胶囊没被新角标带坏）。`probes/skill-block.mjs` 在本机跑不了（要独占 7864/7865 端口与壳握手），它断言的那条路径 —— 消息头主按钮调 `navigator.clipboard.writeText` —— 由 `writePlain()` 原样保住，并在浏览器单测里单独断言。
+
+## D501 终端：取消 4 个上限（12 个时提醒一次）+ 头部卡片行接管切换（spec #848，用户 2026-12-02「关掉这个限制；多个终端时最上方加一个方便切换和查看的设计」）
 
 **决定**：桥不再拦数量，前端换成一张卡片行来切；AI 标签从「6 条上限」变成「已退出的留最新 20 个」。
 

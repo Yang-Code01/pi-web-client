@@ -1,5 +1,5 @@
 /**
- * Probe: 终端多开 + 卡片行（#848 / D499）。
+ * Probe: 终端多开 + 卡片行（#848 / D501）。
  *
  * 两层，因为 xterm 画在 canvas 上、DOM 里读不到字：
  *
@@ -246,12 +246,17 @@ await sleep(300);
 ok(sock.readyState === 1, "协议层另开一个 WS 客户端连上了");
 
 // 这条输出不触发任何页面事件：能不能看到 ● 全靠那个 1 秒的钟（收起再打开后它得自己回来）。
+// 发几遍再等：钟是 1 秒一格、● 只亮 1.5 秒，一发一等都踩在窗口上就会假阳。
 const clockId = (await cardIds())[0];
-sock.send(JSON.stringify({ type: "term.input", id: clockId, data: "echo clock-tick\n" }));
-ok(
-  await waitFor(async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-run`).count()) === 1, 4000),
-  "重新打开后卡片跟着输出亮起来（每秒重画恢复了）",
-);
+let sawRun = false;
+for (let i = 0; i < 3 && !sawRun; i += 1) {
+  sock.send(JSON.stringify({ type: "term.input", id: clockId, data: "echo clock-tick\n" }));
+  sawRun = await waitFor(
+    async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-run`).count()) === 1,
+    2600,
+  );
+}
+ok(sawRun, "重新打开后卡片跟着输出亮起来（每秒重画恢复了）");
 ok(
   await waitFor(
     async () => (await page.locator(`.term-card[data-id="${clockId}"].term-card-idle`).count()) === 1,
@@ -350,7 +355,7 @@ const openViaWs = async () => {
 };
 for (let i = 0; i < 12; i += 1) assert(await openViaWs(), `第 ${i + 2} 个终端`);
 ok((await cardCount()) === 13, `13 个终端同时开着（${await cardCount()}）`);
-// 当前那张卡片必须整张落在可见窗口里，而且这一行真的需要横滚（D499 的「跟着当前卡片走」）。
+// 当前那张卡片必须整张落在可见窗口里，而且这一行真的需要横滚（D501 的「跟着当前卡片走」）。
 const rowBox = await page.locator(".term-cards").boundingBox();
 const activeBox = await page.locator(".term-card.on").boundingBox();
 const right = (activeBox?.x ?? 0) + (activeBox?.width ?? 0);

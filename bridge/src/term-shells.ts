@@ -1,5 +1,5 @@
 /**
- * 这台机器上有哪些 shell、第一个该用哪个、以及 shell 起来时的环境（D499 从 `terminal.ts` 摘出来：
+ * 这台机器上有哪些 shell、第一个该用哪个、以及 shell 起来时的环境（D501 从 `terminal.ts` 摘出来：
  * 那份文件贴着 800 行的行数棘轮，而这几件事跟 pty 的生命周期没有关系）。
  */
 import fs from "node:fs";

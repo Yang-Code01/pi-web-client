@@ -248,7 +248,7 @@ try {
   assert((await userCard.getAttribute("class")).includes("on"), "user card stays active after an AI tab arrives");
   assert(await dock.isVisible(), "dock stays open");
   assert((await termBtn.getAttribute("data-ai-running")) === "2", "count goes to 2");
-  // AI 卡片带角标，并且单独成组（分组是 D499 定的）。
+  // AI 卡片带角标，并且单独成组（分组是 D501 定的）。
   assert((await dock.locator(".term-card-ai:visible").count()) === 2, "AI cards carry the AI badge");
   const aiGroup = dock.locator(".term-cards-group").nth(1);
   assert((await aiGroup.locator(".term-cards-label").innerText()).includes("AI"), "AI cards sit in their own group");
