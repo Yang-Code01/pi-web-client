@@ -68,6 +68,8 @@ export class BilliardService {
   // ── 本机面 ────────────────────────────────────────────────────────────
 
   open(practice: boolean): BilliardSnapshot {
+    // 一个人同时只坐一张桌：开新桌先把远桌的座位退掉，否则对方会一直等一个已经走了的人。
+    this.leaveRemote();
     const tableId = this.freshTableId();
     const token = randomBytes(8).toString("hex");
     const room = new BilliardRoom(
@@ -77,7 +79,6 @@ export class BilliardService {
       practice,
     );
     this.mine = room;
-    this.joined = null;
     return room.snapshot("host");
   }
 
@@ -119,6 +120,8 @@ export class BilliardService {
       method: "POST",
       body: { tableId, token, nodeId: this.deps.nodeId, nickname: this.deps.nickname },
     });
+    // 坐上别人的桌就当自己那张桌散了：`state()` 只认一张桌，留着本机的桌会让页面永远看到旧的。
+    this.mine = null;
     this.joined = { host, tableId, token };
     return { ...snap, seat: snap.seat ?? "guest" };
   }
@@ -161,14 +164,18 @@ export class BilliardService {
 
   leave(): void {
     if (this.mine) this.mine.leave(this.deps.nodeId);
+    this.leaveRemote();
+  }
+
+  /** 退掉远桌的座位（本机开的桌不动）。对方离线时这只是尽力而为，失败不影响本地状态。 */
+  private leaveRemote(): void {
     const j = this.joined;
+    if (!j) return;
     this.joined = null;
-    if (j) {
-      void this.remote(j.host, "/peer/billiard/leave", {
-        method: "POST",
-        body: { tableId: j.tableId, token: j.token, nodeId: this.deps.nodeId },
-      }).catch(() => undefined);
-    }
+    void this.remote(j.host, "/peer/billiard/leave", {
+      method: "POST",
+      body: { tableId: j.tableId, token: j.token, nodeId: this.deps.nodeId },
+    }).catch(() => undefined);
   }
 
   close(): void {
