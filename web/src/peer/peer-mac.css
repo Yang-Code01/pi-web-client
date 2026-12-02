@@ -250,7 +250,7 @@ html[data-ui="mac"] .btn.pri:hover {
   color: var(--accent-ink);
   border-color: color-mix(in srgb, var(--accent) 70%, var(--mix-black));
   box-shadow:
-    0 1px 3px color-mix(in srgb, var(--accent) 40%, transparent),
+    var(--mac-shadow-glow),
     inset 0 0.5px 0 color-mix(in srgb, var(--mix-white) 30%, transparent);
 }
 html[data-ui="mac"] .btn.dng {

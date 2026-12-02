@@ -18,6 +18,19 @@
 @import "../md-copy.css";
 @import "./peer-mac.css";
 
+/* 浮窗那一套的降级值（#857 评审）：`--mac-shadow-window` / `--mac-scrim-strong` 只在 mac-base 的
+   `[data-theme="…"]` 块里定义，首帧（bootTheme 挂 data-theme 之前）还没有。本文件有 7 处要用，
+   与其把同一串字面量抄 7 遍（还抄漏了一层），不如在这里定义一次、下面只用别名。 */
+:root {
+  --pi-window-shadow: var(
+    --mac-shadow-window,
+    0 0 0 0.5px rgba(0, 0, 0, 0.14),
+    0 22px 70px rgba(30, 40, 80, 0.22),
+    0 4px 14px rgba(0, 0, 0, 0.08)
+  );
+  --pi-scrim-strong: var(--pi-scrim-strong);
+}
+
 /* 这页自己的几个变量（导航四页各自的颜色）。底 / 线 / 字 / 信号色都在 theme-tokens.css。 */
 :root {
   --c-msg: var(--accent);
@@ -1366,7 +1379,7 @@ body.embedded .brand .nm {
 .scrim {
   position: fixed;
   inset: 0;
-  background: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
+  background: var(--pi-scrim-strong);
   backdrop-filter: blur(1.5px);
 }
 
@@ -1378,7 +1391,7 @@ body.embedded .brand .nm {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel-2);
-  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
+  box-shadow: var(--pi-window-shadow);
 }
 .menu button {
   display: flex;
@@ -1426,7 +1439,7 @@ body.embedded .brand .nm {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel-2);
-  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
+  box-shadow: var(--pi-window-shadow);
   overflow: hidden;
 }
 .modal header {
@@ -1488,7 +1501,7 @@ body.embedded .brand .nm {
   display: grid;
   place-items: center;
   padding: 18px;
-  background: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
+  background: var(--pi-scrim-strong);
   backdrop-filter: blur(1.5px);
 }
 .picker[hidden] {
@@ -1502,7 +1515,7 @@ body.embedded .brand .nm {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
-  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
+  box-shadow: var(--pi-window-shadow);
   overflow: hidden;
 }
 .phead {
@@ -2999,7 +3012,7 @@ body.embedded .brand .nm {
   border: 0.5px solid var(--line);
   border-radius: 12px;
   background: var(--ep-bg);
-  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
+  box-shadow: var(--pi-window-shadow);
   overflow: hidden;
   font-family: var(--sans);
 }
@@ -3977,7 +3990,7 @@ label.group-row {
   flex-direction: column;
   background: var(--bg);
   border-left: 1px solid var(--line);
-  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
+  box-shadow: var(--pi-window-shadow);
 }
 .topic-head {
   display: flex;

@@ -117,6 +117,8 @@
   --warn-bg: #2b2508;
   --warn-dim: #4a400f;
   --danger: #ff453a;
+  /* 深色主题的 danger 是亮红，反相字要用深墨（白字只有 3.7:1）。 */
+  --danger-ink: #10141a;
   --danger-bg: #331311;
   --danger-dim: #55221e;
   color-scheme: dark;
@@ -150,6 +152,7 @@
   --warn: #ffd60a;
   --warn-bg: #2a2614;
   --warn-dim: #48401b;
+  --danger-ink: #10141a;
   --danger: #ff453a;
   --danger-bg: #33171d;
   --danger-dim: #55252b;

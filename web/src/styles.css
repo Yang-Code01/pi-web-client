@@ -4147,8 +4147,7 @@ body.pin-dragging {
   /* 选中再重一档：强调色实底上 12px 字只有 3.65:1（默认蓝，D456），加粗把辨识度补回来。 */
   font-weight: 600;
   box-shadow:
-    0 0.5px 0 color-mix(in srgb, var(--mix-black) 6%, transparent),
-    0 1px 4px color-mix(in srgb, var(--accent) 45%, transparent);
+    var(--mac-shadow-glow);
 }
 .queue .exec-tabs .pip {
   min-width: 14px;
@@ -20727,7 +20726,7 @@ body.row-resizing {
   padding: 0 4px;
   border-radius: 8px;
   background: var(--danger);
-  color: var(--text);
+  color: var(--danger-ink);
   font: 600 10px var(--mono);
   line-height: 15px;
   text-align: center;

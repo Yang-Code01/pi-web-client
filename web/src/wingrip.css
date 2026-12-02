@@ -77,7 +77,7 @@
   width: 3px;
   height: 46px;
   border: 0;
-  border-radius: 4px;
+  /* 3px 宽的元素上写 4px 圆角会被浏览器按比例压成 1.5px —— 不如不写。 */
   background: var(--faint, #8a8a8e);
   opacity: 0.45;
   transition: opacity var(--dur-1, 140ms) var(--ease, ease);

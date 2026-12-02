@@ -158,13 +158,17 @@
 | 变量 | 语义 |
 | --- | --- |
 | `--mac-shadow-control` | 控件微阴影：按钮、chip、小件的「贴上去」 |
+| `--mac-shadow-glow` | **强调色光晕**：主按钮 / 选中 chip 抬起时那一点彩色光（不是灰阴影，别用 `color-mix(var(--accent) …)` 自己拼） |
 | `--mac-shadow-panel` | 贴在内容上的面板、气泡、卡片抬起 |
 | `--mac-shadow-menu` | 菜单、下拉、浮出层 |
 | `--mac-shadow-window` | 真窗口（对话框、独立浮窗、查看器） |
 
 **禁止自拼 `0 8px 24px rgba(0,0,0,.4)`**。要更重的阴影，说明这东西该用 `--mac-shadow-window`；要更轻的，说明它根本不该有阴影（改用 `--line` 描边）。
 
-`inset` 高光（`inset 0 0.5px 0 var(--mac-glass-hi)`）与焦点环（`0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent)`）是两类**结构阴影** —— 它们描边而非抬起，不占四档，但也别再新增第三种写法。
+`inset` 高光（`inset 0 0.5px 0 var(--mac-glass-hi)`）与环（`0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent)`）是两类**结构阴影** —— 它们描边而非抬起，不占档位。
+
+守卫按**逗号分段**判：每一段要么是整段一个 `var(--mac-shadow-*)`、要么是环（`0 0 0 Npx …`）、要么是 `inset …`。
+其余一律算自拼 —— 包括 `0 2px 8px color-mix(in srgb, var(--accent) 40%, transparent)`：混一个 token 进去不等于用了 token。
 
 ### 3.7 动效：两条曲线、三档时长
 
@@ -435,7 +439,7 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 | `web/src/sheet/sheet.css` | 只豁免**内容尺度**：色值 / 阴影 / 字号 / 圆角。结构规则（emoji、自写缓动、玻璃缺 blur）照查 | 它是被展示的 Excel 表格（单元格底色、网格线、单元格字号），是「数据长什么样」而不是界面材质；明确不跟主题走。表格以外的面板里，一律照本文规则。 |
 | `web/src/theme-tokens.css` | 全部色值 | 它就是唯一真源 |
 | `web/src/mac-base.css` | 全部色值与阴影 | 它就是唯一真源 |
-| `mask-image` 的遮罩色 | 用 `var(--mask-ink)`，不算色值 | 遮罩不是可见颜色。**`--mask-ink` 只给 mask 用** —— 可见阴影 / 描边的墨色一律 `--mix-black`，两者职责分开了才不会「给它加主题覆盖、遮罩没变而阴影变色」 |
+| `mask-image` 的遮罩色 | 用 `var(--mask-ink)`，不算色值 | 遮罩不是可见颜色。**`--mask-ink` 只给 mask 用** —— 可见的阴影 / 描边 / 底色要墨色一律 `--mix-black`，两者职责分开了才不会「给它加主题覆盖、遮罩没变而阴影变色」 |
 | 自定义属性（`--xxx: #hex`） | 允许写色值 | 那是把颜色提升成局部 token（如 `--ci-sys` 的图表配色），定义一次、正文只 `var()` —— 正是本文鼓励的做法 |
 
 新增豁免要同时改三处：本文这张表、守卫的白名单、`DECISIONS.md` 里一条 D 编号。

@@ -33,6 +33,9 @@
     0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22), 0 4px 14px rgba(0, 0, 0, 0.08);
   /* 控件微阴影：按钮 / chip / 小件贴在内容上时那一点点抬起。别拿它当浮层阴影。 */
   --mac-shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.12), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  /* 强调色光晕：主按钮 / 选中 chip 抬起时带的那一点彩色光。它不是灰阴影，单独一档；
+     深色底上要更亮才看得见，所以透明度跟主题走。 */
+  --mac-shadow-glow: 0 1px 4px color-mix(in srgb, var(--accent) 40%, transparent);
   --mac-shadow-panel: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(40, 50, 90, 0.1);
   --mac-shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 12px 36px rgba(0, 0, 0, 0.18);
   /* 重遮罩：全屏浮层（图片查看器、大面板）压住整页时用，比 --mac-scrim 重得多。 */
@@ -60,6 +63,7 @@
   --mac-shadow-window:
     0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 26px 80px rgba(0, 0, 0, 0.55);
   --mac-shadow-control: 0 0.5px 1.5px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
+  --mac-shadow-glow: 0 1px 4px color-mix(in srgb, var(--accent) 50%, transparent);
   --mac-shadow-panel:
     0 0 0 0.5px rgba(0, 0, 0, 0.6), inset 0 0.5px 0 rgba(255, 255, 255, 0.08), 0 10px 34px rgba(0, 0, 0, 0.35);
   --mac-shadow-menu:
@@ -88,6 +92,7 @@
   --mac-shadow-window:
     0 0 0 0.5px rgba(0, 0, 0, 0.7), inset 0 0.5px 0 rgba(200, 220, 255, 0.14), 0 26px 80px rgba(0, 6, 20, 0.6);
   --mac-shadow-control: 0 0.5px 1.5px rgba(0, 6, 20, 0.5), inset 0 0.5px 0 rgba(200, 220, 255, 0.1);
+  --mac-shadow-glow: 0 1px 4px color-mix(in srgb, var(--accent) 50%, transparent);
   --mac-shadow-panel:
     0 0 0 0.5px rgba(0, 0, 0, 0.55), inset 0 0.5px 0 rgba(200, 220, 255, 0.1), 0 10px 34px rgba(0, 6, 20, 0.4);
   --mac-shadow-menu:

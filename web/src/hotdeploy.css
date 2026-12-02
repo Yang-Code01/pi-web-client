@@ -415,13 +415,13 @@
   gap: 8px;
 }
 .hot-acts .btn {
-  background: color-mix(in srgb, var(--mask-ink) 25%, transparent);
+  background: color-mix(in srgb, var(--mix-black) 25%, transparent);
   border-color: currentColor;
   color: inherit;
   opacity: 0.85;
 }
 .hot-acts .btn:hover {
-  background: color-mix(in srgb, var(--mask-ink) 40%, transparent);
+  background: color-mix(in srgb, var(--mix-black) 40%, transparent);
   opacity: 1;
 }
 .hot-count {

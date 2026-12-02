@@ -25,6 +25,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const WEB = path.resolve(import.meta.dirname, "..");
 const SRC = path.join(WEB, "src");
@@ -130,7 +131,32 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2B00}-\u
 /** 排版符号：黑白字形、跟字体走，不算 emoji。 */
 const TEXT_SYMBOL = /^[\s"']*[\u2713\u2714\u2717\u2718\u2022\u00b7\u2014\u2026]+[\s"']*$/u;
 
+/** 按顶层逗号拆：`A, color-mix(in srgb, X, Y), B` 要拆成 3 段，而不是 5 段。 */
+function splitTopLevel(value) {
+  const out = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of value) {
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    if (ch === "," && depth === 0) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
 const BARE_COLOR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab|lch|hwb)\(\s*[\d.]|\b(?:white|black)\b/;
+
+/**
+ * 阴影的白名单：主题预览里那三颗交通灯是用 box-shadow 画的三个圆点
+ * （`.theme-demo.mac .td-lights`），跟「抬起」「描边」都不是一回事。
+ */
+const SHADOW_EXEMPT = [/^\d+(?:\.\d+)?px 0 var\(--mac-traffic-/];
 
 for (const abs of FILES) {
   const rel = path.relative(SRC, abs).replaceAll(path.sep, "/");
@@ -198,7 +224,7 @@ for (const abs of FILES) {
 
     // ---- 刻度规则 1：圆角
     if (!isCustomProp && !isSheet && (d.prop === "border-radius" || /^border-[a-z]+-radius$/.test(d.prop))) {
-      if (isTokenRef(d.value)) continue;
+      // 逐段查：`border-radius: 7px var(--r)` 里的 7px 也要报（整条跳过会让 var 变成通行证）。
       const bad = splitShorthand(d.value).filter((t) => !radiusOk(t));
       if (bad.length) add("radius", rel, at, `圆角不在刻度上：${d.value}`);
     }
@@ -236,11 +262,27 @@ for (const abs of FILES) {
     }
 
     // ---- 刻度规则 3：阴影
-    if (!isCustomProp && rel !== SHEET_FILE && d.prop === "box-shadow" && !isTokenRef(d.value)) {
-      const structural =
-        /^inset\s/.test(d.value) || // 内高光 / 内描边
-        /^\s*0\s+0\s+0\s+[\d.]+px\s+color-mix\(in srgb, var\(--accent\)/.test(d.value); // 焦点环
-      if (!structural) add("shadow", rel, at, `自拼阴影：${d.value}`);
+    // 不能因为值里出现 `var(--…)` 就整条放过：`0 2px 8px color-mix(… var(--accent) …)` 是自拼的
+    // 彩色光晕，照样该走四档。把函数调用剥掉后，只要还剩 px 就说明偏移/模糊是自己写的。
+    // 按逗号分段判，每段只许三种形态：
+    //   ① 整段就是一个阴影 token（`var(--mac-shadow-menu)`）；
+    //   ② 环（`0 0 0 3px …`）—— 用阴影画描边，是结构不是抬起；
+    //   ③ `inset …` —— 内高光 / 内凹槽，也是结构。
+    // 其余一律是自拼阴影，包括 `0 2px 8px color-mix(… var(--accent) …)` 这种彩色光晕：
+    // 只要值里出现 var 就整条放过，等于给「混一个 token 就免疫」开绿灯。
+    if (!isCustomProp && rel !== SHEET_FILE && d.prop === "box-shadow") {
+      const parts = splitTopLevel(d.value);
+      const isNone = (part) => part === "none";
+      // 允许 `var(--mac-shadow-menu)`，也允许带兜底的 `var(--x, 0 2px 8px …)`：
+      // 兜底只是降级值，不是「自己又写了一层阴影」。
+      const isShadowToken = (part) =>
+        /^var\(--[a-z-]*shadow[a-z-]*\)$/.test(part) || /^var\(--[a-z-]*shadow[a-z-]*,\s/.test(part);
+      const isRing = (part) => /^0\s+0\s+0\s+(?:0|[\d.]+px)\s/.test(part);
+      const isInset = (part) => /^inset\s/.test(part);
+      const bad = parts.filter(
+        (p) => !isNone(p) && !isShadowToken(p) && !isRing(p) && !isInset(p) && !SHADOW_EXEMPT.some((re) => re.test(p)),
+      );
+      if (bad.length) add("shadow", rel, at, `自拼阴影：${bad[0]}`);
     }
 
     // ---- 结构规则 4：拿 emoji 当图标（CSS 的 content:）
@@ -260,7 +302,7 @@ for (const abs of FILES) {
 }
 
 // ---------------------------------------------------------------- 汇总
-const RULES = {
+export const RULES = {
   "bare-color": { label: "裸色值", ratchet: false },
   "glass-no-blur": { label: "玻璃缺 blur", ratchet: false },
   "raw-ease": { label: "自写缓动", ratchet: false },
@@ -272,85 +314,113 @@ const RULES = {
   duration: { label: "裸时长", ratchet: true },
 };
 
-const counts = Object.fromEntries(Object.keys(RULES).map((k) => [k, 0]));
-for (const v of violations) counts[v.rule] += 1;
-
-const baseline = fs.existsSync(BUDGET) ? JSON.parse(fs.readFileSync(BUDGET, "utf8")).counts : {};
-
-if (TIGHTEN) {
-  // 棘轮的方向性要由工具保证，不能靠自觉：踩了新增违规、CI 红着，跑一次 --tighten 就能把
-  // 基线抬上去 —— 那 ui-style-budget.json 的「只许变少」等于没有。确需放宽要显式 --force。
-  // 两种「放宽」都拦：① 基线里有的项涨上去了；② 基线里**没有**这一项却有存量
-  // （删 key / 删整个文件都属于这一类 —— 不拦的话清空 json 就是万能放行条）。
-  const relaxed = Object.keys(RULES).filter((k) =>
-    typeof baseline[k] === "number" ? counts[k] > baseline[k] : counts[k] > 0,
-  );
-  if (relaxed.length && !process.argv.includes("--force")) {
-    for (const k of relaxed)
-      console.log(` FAIL ${RULES[k].label}：基线 ${baseline[k]} → ${counts[k]}（--tighten 只能收紧）`);
-    console.log("\n先修掉新增的违规；确实要放宽基线时显式加 --force，并在 PR 里写清理由。\n");
-    process.exit(1);
-  }
-  const next = {
-    note: "UI 风格存量基线：只许变少。清理后跑 `node web/tests/ui-style-unit.mjs --tighten` 收紧。规则见 docs/UI-STYLE.md。",
-    counts: Object.fromEntries(Object.keys(RULES).map((k) => [k, counts[k]])),
-  };
-  fs.writeFileSync(BUDGET, `${JSON.stringify(next, null, 2)}\n`);
-  console.log(`\n基线已收紧：${JSON.stringify(next.counts)}`);
-  process.exit(0);
+/**
+ * 棘轮判定（纯函数，`web/tests/ui-style-ratchet-unit.mjs` 直接测它）。
+ * 返回：
+ *  - `missing-clean`  基线里没有这一项，且现在是 0（补登记即可，不算违规）
+ *  - `missing-dirty`  基线里没有这一项，但已有存量 —— 等于「靠删 key 绕过」，必须失败
+ *  - `relaxed`        比基线多（新增违规）
+ *  - `tighter`        比基线少（清理了，该收紧基线）
+ *  - `same`
+ */
+export function ruleStatus(now, base) {
+  if (base === undefined) return now === 0 ? "missing-clean" : "missing-dirty";
+  if (now > base) return "relaxed";
+  if (now < base) return "tighter";
+  return "same";
 }
 
-let failed = 0;
-const fail = (msg) => {
-  console.log(` FAIL ${msg}`);
-  failed += 1;
-};
-const ok = (msg) => console.log(`  ok   ${msg}`);
+/**
+ * `--tighten` 该不该拒绝（纯函数）。两种「放宽」都算：
+ *  ① 基线里有的项涨上去了；② 基线里没有这一项却有存量（删 key / 删整个文件都属于这一类）。
+ */
+export function tightenRefusal(counts, baseline) {
+  return Object.keys(RULES).filter((k) => (typeof baseline[k] === "number" ? counts[k] > baseline[k] : counts[k] > 0));
+}
 
-console.log(`UI 风格守卫（${FILES.length} 个 css，规则见 docs/UI-STYLE.md）\n`);
+function main() {
+  const counts = Object.fromEntries(Object.keys(RULES).map((k) => [k, 0]));
+  for (const v of violations) counts[v.rule] += 1;
 
-for (const [rule, meta] of Object.entries(RULES)) {
-  const now = counts[rule];
-  const base = baseline[rule];
-  if (!meta.ratchet) {
-    // 结构规则：零容忍
-    if (now === 0) {
-      ok(`${meta.label} 0 处`);
-      continue;
+  const baseline = fs.existsSync(BUDGET) ? JSON.parse(fs.readFileSync(BUDGET, "utf8")).counts : {};
+
+  if (TIGHTEN) {
+    // 棘轮的方向性要由工具保证，不能靠自觉：踩了新增违规、CI 红着，跑一次 --tighten 就能把
+    // 基线抬上去 —— 那 ui-style-budget.json 的「只许变少」等于没有。确需放宽要显式 --force。
+    const relaxed = tightenRefusal(counts, baseline);
+    if (relaxed.length && !process.argv.includes("--force")) {
+      for (const k of relaxed)
+        console.log(` FAIL ${RULES[k].label}：基线 ${baseline[k]} → ${counts[k]}（--tighten 只能收紧）`);
+      console.log("\n先修掉新增的违规；确实要放宽基线时显式加 --force，并在 PR 里写清理由。\n");
+      process.exit(1);
     }
-    fail(`${meta.label} ${now} 处（零容忍）`);
-    for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 8))
-      console.log(`        ${v.file}:${v.line}  ${v.text}`);
-    if (!LIST && now > 8) console.log(`        …另有 ${now - 8} 处，加 --list 看全部`);
-    continue;
+    const next = {
+      note: "UI 风格存量基线：只许变少。清理后跑 `node web/tests/ui-style-unit.mjs --tighten` 收紧。规则见 docs/UI-STYLE.md。",
+      counts: Object.fromEntries(Object.keys(RULES).map((k) => [k, counts[k]])),
+    };
+    fs.writeFileSync(BUDGET, `${JSON.stringify(next, null, 2)}\n`);
+    console.log(`\n基线已收紧：${JSON.stringify(next.counts)}`);
+    process.exit(0);
   }
-  if (base === undefined) {
-    // 基线里没有这一项 —— 不能当成「还没登记，先放过」：删掉 ui-style-budget.json（或删掉某个
-    // key）就能让所有刻度规则回到放行状态，等于把棘轮变成建议。缺项就是缺项。
-    if (now === 0) {
-      ok(`${meta.label} 0 处（基线缺这一项，跑 --tighten 补上）`);
-    } else {
-      fail(`${meta.label} ${now} 处，但基线里没有这一项（跑 --tighten 登记；不要靠删 key 过关）`);
+
+  let failed = 0;
+  const fail = (msg) => {
+    console.log(` FAIL ${msg}`);
+    failed += 1;
+  };
+  const ok = (msg) => console.log(`  ok   ${msg}`);
+
+  console.log(`UI 风格守卫（${FILES.length} 个 css，规则见 docs/UI-STYLE.md）\n`);
+
+  for (const [rule, meta] of Object.entries(RULES)) {
+    const now = counts[rule];
+    const base = baseline[rule];
+    if (!meta.ratchet) {
+      // 结构规则：零容忍
+      if (now === 0) {
+        ok(`${meta.label} 0 处`);
+        continue;
+      }
+      fail(`${meta.label} ${now} 处（零容忍）`);
       for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 8))
         console.log(`        ${v.file}:${v.line}  ${v.text}`);
+      if (!LIST && now > 8) console.log(`        …另有 ${now - 8} 处，加 --list 看全部`);
+      continue;
     }
-    continue;
+    // 基线里没有这一项不能当成「还没登记，先放过」：删掉 ui-style-budget.json（或删掉某个 key）
+    // 就能让所有刻度规则回到放行状态，等于把棘轮变成建议。缺项就是缺项。
+    switch (ruleStatus(now, base)) {
+      case "missing-clean":
+        ok(`${meta.label} 0 处（基线缺这一项，跑 --tighten 补上）`);
+        break;
+      case "missing-dirty":
+        fail(`${meta.label} ${now} 处，但基线里没有这一项（跑 --tighten 登记；不要靠删 key 过关）`);
+        for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 8))
+          console.log(`        ${v.file}:${v.line}  ${v.text}`);
+        break;
+      case "relaxed":
+        fail(`${meta.label} ${now} 处 > 基线 ${base}（新增 ${now - base} 处）`);
+        for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 10))
+          console.log(`        ${v.file}:${v.line}  ${v.text}`);
+        if (!LIST && now > 10) console.log(`        …另有 ${now - 10} 处，加 --list 看全部`);
+        break;
+      case "tighter":
+        ok(`${meta.label} ${now} 处（基线 ${base}，已变少 —— 跑 --tighten 收紧）`);
+        break;
+      default:
+        ok(`${meta.label} ${now} 处（与基线一致）`);
+    }
   }
-  if (now > base) {
-    fail(`${meta.label} ${now} 处 > 基线 ${base}（新增 ${now - base} 处）`);
-    for (const v of violations.filter((x) => x.rule === rule).slice(0, LIST ? Infinity : 10))
-      console.log(`        ${v.file}:${v.line}  ${v.text}`);
-    if (!LIST && now > 10) console.log(`        …另有 ${now - 10} 处，加 --list 看全部`);
-  } else if (now < base) {
-    ok(`${meta.label} ${now} 处（基线 ${base}，已变少 —— 跑 --tighten 收紧）`);
-  } else {
-    ok(`${meta.label} ${now} 处（与基线一致）`);
+
+  console.log("");
+  if (failed) {
+    console.log(`${failed} 项不合格。规则见 docs/UI-STYLE.md；清理后跑 --tighten 收紧基线。\n`);
+    process.exit(1);
   }
+  console.log("全部通过。\n");
 }
 
-console.log("");
-if (failed) {
-  console.log(`${failed} 项不合格。规则见 docs/UI-STYLE.md；清理后跑 --tighten 收紧基线。\n`);
-  process.exit(1);
-}
-console.log("全部通过。\n");
+// 只在被直接运行时跑主流程：`ui-style-ratchet-unit.mjs` import 这个文件拿纯函数，
+// 不能顺手把整个仓库又扫一遍（也免得它退出进程）。
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isMain) main();
