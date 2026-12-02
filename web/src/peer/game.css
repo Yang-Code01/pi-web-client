@@ -2079,3 +2079,79 @@
     transform: scale(1.15) rotate(2deg);
   }
 }
+
+/* ---------------------------------------------------------------- 互动道具
+ * 扔番茄 / 砸鸡蛋 / 请喝咖啡 / 送花：道具本体与落点都用 emoji + 一圈溅开，
+ * 走 WAAPI 定位（起止点随窗口和 slot 变），CSS 只管质感。
+ */
+.ddz-prop {
+  position: absolute;
+  z-index: 8;
+  font-size: 38px;
+  line-height: 1;
+  pointer-events: none;
+  will-change: transform;
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
+}
+.ddz-prop[data-kind="tomato"],
+.ddz-prop[data-kind="egg"] {
+  font-size: 34px;
+}
+.ddz-prop-hit {
+  position: absolute;
+  z-index: 7;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+.ddz-prop-hit[data-kind="tomato"] {
+  background: radial-gradient(
+    circle,
+    rgba(255, 96, 78, 0.95) 0 18%,
+    rgba(214, 32, 26, 0.7) 34%,
+    rgba(150, 12, 18, 0) 68%
+  );
+}
+.ddz-prop-hit[data-kind="egg"] {
+  background: radial-gradient(
+    circle at 44% 42%,
+    #fff3c4 0 16%,
+    rgba(255, 214, 92, 0.85) 34%,
+    rgba(255, 190, 40, 0) 66%
+  );
+}
+.ddz-prop-hit[data-kind="coffee"] {
+  background: radial-gradient(
+    circle,
+    rgba(120, 74, 38, 0.85) 0 22%,
+    rgba(84, 48, 22, 0.55) 40%,
+    rgba(60, 34, 16, 0) 70%
+  );
+}
+.ddz-prop-hit[data-kind="rose"] {
+  background: radial-gradient(
+    circle,
+    rgba(255, 190, 220, 0.9) 0 14%,
+    rgba(255, 140, 180, 0.45) 34%,
+    rgba(255, 120, 170, 0) 64%
+  );
+  box-shadow: 0 0 26px rgba(255, 160, 200, 0.6);
+}
+
+/* 八个表情挤在一行里：缩小按钮、压缩快捷语，宁可小一点也别折行压到手牌 */
+.ddz-emotes {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.ddz-emote {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 15px;
+}
+.ddz-emotes .ddz-quick {
+  max-width: 104px;
+}

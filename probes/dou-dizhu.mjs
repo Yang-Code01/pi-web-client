@@ -658,6 +658,23 @@ if (!NO_UI) {
       await sleep(400);
       check("点表情后牌桌上冒出一条", (await page.locator(".ddz-bubble").count()) > 0);
     }
+    // 互动道具（扔番茄）：从自己座位飞过去，落点溅一下
+    const props = page.locator(".ddz-emotes button");
+    if ((await props.count()) >= 5) {
+      await props.nth(4).click();
+      await sleep(160);
+      const flying = await page.locator(".ddz-prop").count();
+      check("扔番茄：道具在飞", flying > 0, String(flying));
+      // 飞行 620ms 后才出现落点、溅开只留 680ms：轮询而不是猜时间
+      let hit = 0;
+      for (let t = 0; t < 14 && !hit; t++) {
+        await sleep(100);
+        hit = await page.locator(".ddz-prop-hit").count();
+      }
+      check("扔番茄：落点溅开", hit > 0);
+      await sleep(900);
+      check("扔番茄：演完收干净", (await page.locator(".ddz-prop, .ddz-prop-hit").count()) === 0);
+    }
     const quick = page.locator(".ddz-quick");
     if (await quick.count()) {
       const opts = await quick.locator("option").count();

@@ -20,11 +20,20 @@ const TURN_SEC = 15;
 const STAMP_MS = 1200;
 const BUBBLE_MS = 3200;
 
+/**
+ * 表情分两种：贴脸的气泡（说自己），和扔过去砸人的道具（对别人）。
+ * 道具那几条会从自己的座位飞向对家，落点溅一下 —— 欢乐斗地主的「扔番茄 / 送咖啡」
+ * 那一套的落点是同样的意思，实现见 flyProp()。
+ */
 const EMOTES = [
-  { id: "smile", face: "😄", label: "笑一个" },
-  { id: "cry", face: "😭", label: "哭给你看" },
-  { id: "angry", face: "😠", label: "生气了" },
-  { id: "thanks", face: "🤝", label: "谢啦" },
+  { id: "smile", face: "😄", label: "笑一个", prop: "" },
+  { id: "cry", face: "😭", label: "哭给你看", prop: "" },
+  { id: "angry", face: "😠", label: "生气了", prop: "" },
+  { id: "thanks", face: "🤝", label: "谢啦", prop: "" },
+  { id: "tomato", face: "🍅", label: "扔番茄", prop: "tomato" },
+  { id: "coffee", face: "☕", label: "请喝咖啡", prop: "coffee" },
+  { id: "egg", face: "🥚", label: "砸鸡蛋", prop: "egg" },
+  { id: "rose", face: "🌹", label: "送花", prop: "rose" },
 ];
 
 const QUICKS = [
@@ -166,6 +175,7 @@ export class TableView {
   private readonly bar: HTMLElement;
   private readonly multEl: HTMLElement;
   private readonly timeEl: HTMLElement;
+  private readonly feltEl: HTMLElement;
   private readonly btnReveal: HTMLButtonElement;
   private readonly btnSfx: HTMLButtonElement;
   private readonly btnExit: HTMLButtonElement;
@@ -233,6 +243,7 @@ export class TableView {
 
     // ---- 桌面
     const felt = h("div", "ddz-felt");
+    this.feltEl = felt;
     const holes = h("div", "ddz-holes");
     holes.append(h("span", "ddz-holes-t", tr("底牌")));
     this.holesC = h("div", "ddz-holes-c");
@@ -660,8 +671,12 @@ export class TableView {
         return;
       case "emote": {
         const em = EMOTES.find((x) => x.id === ev.id);
-        this.bubble(ev.from, em?.face ?? "🙂");
-        this.sfx.chat(this.pan(ev.from));
+        if (em?.prop) {
+          this.flyProp(ev.from, ev.to, em.face, em.prop);
+        } else {
+          this.bubble(ev.from, em?.face ?? "🙂");
+          this.sfx.chat(this.pan(ev.from));
+        }
         return;
       }
       case "quick": {
@@ -694,6 +709,70 @@ export class TableView {
         el.classList.remove("on");
       }, STAMP_MS),
     );
+  }
+
+  /**
+   * 把道具从发的人座位扔到收的人座位：一条抛物线 + 自转，落点溅开。
+   * 用 WAAPI 而不是 CSS 类，是因为起止点要按当前布局量（窗口大小、slot 都变）。
+   */
+  private flyProp(from: SeatNo, to: SeatNo, face: string, kind: string): void {
+    const felt = this.feltEl;
+    const a = this.seats[this.slotOf(from)]?.root.getBoundingClientRect();
+    const b = this.seats[this.slotOf(to)]?.root.getBoundingClientRect();
+    if (!felt || !a || !b) return;
+    const fr = felt.getBoundingClientRect();
+    const x0 = a.left + a.width / 2 - fr.left;
+    const y0 = a.top + a.height * 0.32 - fr.top;
+    const x1 = b.left + b.width / 2 - fr.left;
+    const y1 = b.top + b.height * 0.4 - fr.top;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const el = h("div", "ddz-prop", face);
+    el.dataset.kind = kind;
+    el.style.left = `${x0}px`;
+    el.style.top = `${y0}px`;
+    felt.append(el);
+    const spin = kind === "rose" ? 180 : 480;
+    const anim = el.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(0.85) rotate(0deg)", opacity: 0.9 },
+        {
+          transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 - 64}px)) scale(1.2) rotate(${spin * 0.45}deg)`,
+          opacity: 1,
+          offset: 0.55,
+        },
+        {
+          transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1) rotate(${spin}deg)`,
+          opacity: 1,
+        },
+      ],
+      { duration: 620, easing: "cubic-bezier(0.34, 0.5, 0.6, 1)" },
+    );
+    this.sfx.whoosh(this.pan(from));
+    anim.onfinish = () => {
+      el.remove();
+      this.splat(x1, y1, kind);
+    };
+  }
+
+  /** 落点：一圈溅开的痕迹 + 一声。送花不砸，只散几点光。 */
+  private splat(x: number, y: number, kind: string): void {
+    const felt = this.feltEl;
+    if (!felt) return;
+    const hit = h("div", "ddz-prop-hit");
+    hit.dataset.kind = kind;
+    hit.style.left = `${x}px`;
+    hit.style.top = `${y}px`;
+    felt.append(hit);
+    hit.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(0.3)", opacity: 0.95 },
+        { transform: "translate(-50%, -50%) scale(1.15)", opacity: 0.8, offset: 0.45 },
+        { transform: "translate(-50%, -50%) scale(1.45)", opacity: 0 },
+      ],
+      { duration: kind === "rose" ? 900 : 680, easing: "ease-out" },
+    ).onfinish = () => hit.remove();
+    this.sfx.splat(kind, this.pan(this.snap?.seat ?? 0));
   }
 
   private bubble(seat: SeatNo, text: string): void {

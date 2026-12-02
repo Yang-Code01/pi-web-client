@@ -222,6 +222,28 @@ export class Sfx {
     this.tone({ freq: 1320, dur: 0.2, type: "sine", gain: 0.04, at: 0.06 });
   }
 
+  /** 扔道具掠过空气的一声。 */
+  whoosh(pan = 0): void {
+    this.noise({ dur: 0.34, gain: 0.07, from: 700, to: 2600, q: 1.1, pan });
+  }
+
+  /** 落点：番茄/鸡蛋是「啪」的一声湿响，咖啡是泼出来的水声，花只是几点清脆。 */
+  splat(kind: string, pan = 0): void {
+    if (kind === "rose") {
+      [1568, 2093, 2637].forEach((f, i) =>
+        this.tone({ freq: f, dur: 0.14, type: "sine", gain: 0.05, at: i * 0.06, pan }),
+      );
+      return;
+    }
+    if (kind === "coffee") {
+      this.noise({ dur: 0.22, gain: 0.09, from: 1400, to: 480, q: 0.8, pan });
+      this.tone({ freq: 320, dur: 0.16, type: "sine", gain: 0.05, slide: 180, pan });
+      return;
+    }
+    this.noise({ dur: 0.14, gain: 0.12, from: 1900, to: 300, q: 0.5, pan });
+    this.tone({ freq: 180, dur: 0.12, type: "sawtooth", gain: 0.06, slide: 90, pan });
+  }
+
   chat(pan = 0): void {
     this.tone({ freq: 700, dur: 0.07, type: "sine", gain: 0.06, slide: 900, pan });
   }

@@ -10177,3 +10177,16 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 3. 演出全部是 CSS 关键帧 + 一次 class 切换：炸弹/王炸从桌心散一圈冲击环（`.ddz-burst`，王炸更大更金）、王炸震屏换 `ddz-boom`（位移多一档、闪光是白热而不是黄）、倒计时最后 5 秒数字脉冲、结算卡胜利时金晕 + 光线扫入（`.ddz-result-glow` / `ddz-rays`），春天另放一段音。服务端 `bomb` 事件加了 `rocket?: boolean`，页面才能区分炸弹与王炸。
 
 **验证**：`probes/dou-dizhu.mjs` 106 项全过（含「页面没有脚本异常」，说明 TTS/声像在没有语音包的 Chromium 里不抛错）；`npm --prefix peer test` 63 条、typecheck 与 build 通过。演出本身只能在真浏览器里看，无头环境只验证不报错。
+
+## D507 互动道具（扔番茄 / 砸鸡蛋 / 请喝咖啡 / 送花）自己做，不从游戏里搬（用户 2026-12-02 要求「rea 把扔番茄、送咖啡等做进来」）
+
+**搬不了的理由同 D506**：这些互动的贴图与动画同样在 `sound_split_*` / `playingdlc_*` 那批 `TuanjieHLDDZ` 加密 bundle 里，REA 打开一律 `unsupported binary format`，运行时也读不到 UI 树（窗口在屏幕外 + `PrintWindow` 全黑）。所以照**行为**做，不照素材做。
+
+**行为**（对齐欢乐斗地主的那几个互动）：点一下就**朝别人扔过去**，不是在自己头上冒气泡 —— 所以道具走 `emote` 事件的 `to` 字段（服务端 `emote()` 本来就把 `to` 归一到一个合法座位，D489）。
+
+- `EMOTES` 里四项带 `prop` 字段（`tomato` / `coffee` / `egg` / `rose`），前四个仍是贴脸气泡。
+- `flyProp(from, to, face, kind)`：用 WAAPI 把 emoji 从发的人座位沿抛物线扔到收的人座位（起止点每次按 `getBoundingClientRect()` 现量，窗口大小和 slot 都会变，所以不写死坐标），自转 480°（花只转 180°）。
+- `splat(x, y, kind)`：落点一圈溅开 —— 番茄红、鸡蛋黄、咖啡褐、花是粉色光点；680ms（花 900ms）后自己删掉，不留节点。
+- 音效：出手一声掠空（`whoosh`），落点按道具分「啪 / 泼 / 叮」（`splat`），左右声像跟着扔的人走（`pan`）。默认静音，D506 的开关管着。
+
+**验证**：`probes/dou-dizhu.mjs` 新增三项 —— 「扔番茄：道具在飞」「落点溅开」（轮询找 `.ddz-prop-hit`，因为飞行 620ms、溅开只留 680ms）「演完收干净」；全套 109 项通过。截图 `.scratch/dou-dizhu/shots/props-{before,fly,hit}.png`。
