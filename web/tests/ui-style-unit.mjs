@@ -12,7 +12,8 @@
  *    `web/ui-style-budget.json`，**只许变少**：新增一处就失败，减少后跑
  *    `node web/tests/ui-style-unit.mjs --tighten` 收紧基线。
  *
- * 刻度（真值只在下面的重 * 常量里，这段是给人读的；改刻度先改 docs/UI-STYLE.md §3）：
+ * 刻度（真值在 `RADIUS_STEPS` / `FONT_STEPS` / `FONT_WEIGHTS` 三个常量里，这段是给人读的；
+ * 改刻度先改 docs/UI-STYLE.md §3，再改常量，两边必须一致）：
  *  - 圆角 0 / 4 / 6 / 8 / 10 / 12 / 18 / 999px / 50%（多角写法每角都要在档上）
  *  - 字号 10 / 11 / 12 / 13 / 14 / 15 / 17（半像素一律不许新增；font-size 与 `font:` 简写都查，
  *    行尾标 `图标字号` 或 `展示型大字号` 注释的放过）
@@ -40,6 +41,8 @@ const SHEET_FILE = "sheet/sheet.css";
 
 const RADIUS_STEPS = [0, 4, 6, 8, 10, 12, 18];
 const FONT_STEPS = [10, 11, 12, 13, 14, 15, 17];
+/** 字重四档：正文 / 控件 / 小标题 / 强调标题。`650` 是既有写法里最常用的强调档，收编成第四档。 */
+const FONT_WEIGHTS = [400, 500, 600, 650];
 
 // ---------------------------------------------------------------- 收集文件
 function walk(dir, out = []) {
@@ -338,10 +341,16 @@ for (const abs of FILES) {
 
     // ---- 刻度规则 5：容器边框不许 ≥2px（要看选择器，放到下面块级循环里判）
 
-    // ---- 刻度规则 6：字重只许 400 / 500 / 600
+    // ---- 刻度规则 6：字重只许 400 / 500 / 600 / 650
+    // 只拦 `>= 700` 是不够的：`650` / `550` / `620` 这些「看着像 600」的值会一路溜过去，
+    // 而 `bolder` / `bold` 关键字连数字都匹配不上。这里连关键字一起判。
     if (!isCustomProp && !isSheet && /^(font-weight|font)$/.test(d.prop)) {
-      const m = d.prop === "font-weight" ? /^\s*(\d{3})/.exec(d.value) : /(?:^|\s)(\d{3})(?=\s)/.exec(d.value);
-      if (m && Number(m[1]) >= 700) add("font-weight", rel, at, `字重 ${m[1]}（上限 600）`);
+      const keyword = /^\s*(bolder|bold|lighter)\s*$/i.exec(d.value);
+      const m = d.prop === "font-weight" ? /^\s*(\d{3})\b/.exec(d.value) : /(?:^|\s)(\d{3})(?=\s)/.exec(d.value);
+      if (keyword) add("font-weight", rel, at, `字重关键字 ${keyword[1]}（用 400/500/600/650）`);
+      else if (m && !FONT_WEIGHTS.includes(Number(m[1]))) {
+        add("font-weight", rel, at, `字重 ${m[1]}（只许 ${FONT_WEIGHTS.join("/")}）`);
+      }
     }
 
     // ---- 结构规则 4：拿 emoji 当图标（CSS 的 content:）
@@ -351,10 +360,16 @@ for (const abs of FILES) {
 
     // ---- 刻度规则 4：过渡时长（只查 transition）
     // animation 不查：循环动画有它自己的节奏（加载指示器 1.2s、呼吸 1.6s），不该塞进两档。
-    if (!isCustomProp && /^transition(-duration|-delay)?$/.test(d.prop) && !/var\(--dur/.test(d.value)) {
-      const bare = (d.value.match(/(?<![\w.-])(?<!\b0)(\d+(?:\.\d+)?)m?s\b/g) ?? []).filter(
-        (x) => !/^0m?s$/.test(x) && !/^1ms$/.test(x), // 0s = 无延迟；1ms = prefers-reduced-motion 下的「立刻」
-      );
+    // 分的是**段**不是声明：`transition: color var(--dur-1) var(--ease), border-color 3s ease`
+    // 里前一段合规、后一段裸写，整条豁免就把它放过去了 —— 和 box-shadow / 裸色值同一条原则。
+    if (!isCustomProp && /^transition(-duration|-delay)?$/.test(d.prop)) {
+      const bare = [];
+      for (const part of splitTopLevel(d.value)) {
+        if (/var\(--dur/.test(part)) continue;
+        for (const x of part.match(/(?<![\w.-])(?<!\b0)(\d+(?:\.\d+)?)m?s\b/g) ?? []) {
+          if (!/^0m?s$/.test(x) && !/^1ms$/.test(x)) bare.push(x); // 0s = 无延迟；1ms = 「立刻」
+        }
+      }
       if (bare.length) add("duration", rel, at, `裸时长 ${bare.join(" / ")}（用 var(--dur-1/2)）`);
     }
   }

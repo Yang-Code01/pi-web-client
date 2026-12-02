@@ -460,7 +460,7 @@
   min-width: 0;
   color: var(--text);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -705,7 +705,7 @@
 .sys-preset__name {
   color: var(--text);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .sys-preset__ip {
@@ -951,7 +951,7 @@
 .sys-svc__name {
   color: var(--text);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .sys-svc__id {

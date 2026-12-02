@@ -1052,7 +1052,7 @@ body.col-resizing {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--dim);
-  font-weight: 550;
+  font-weight: 500;
   font-size: 12px;
 }
 .ws-head:hover .label,
@@ -1094,7 +1094,7 @@ body.col-resizing {
   min-width: 0;
   padding: 2px 6px;
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   border-radius: 6px;
 }
 .ws-head .ws-more {
@@ -1242,7 +1242,7 @@ body.col-resizing {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 550;
+  font-weight: 500;
 }
 .live-card .badge {
   flex: none;
@@ -1397,7 +1397,7 @@ body.col-resizing {
 .ws-pool .label {
   flex: none;
   color: var(--dim);
-  font-weight: 550;
+  font-weight: 500;
   font-size: 12px;
 }
 .ws-pool .sub {
@@ -1503,7 +1503,7 @@ body.col-resizing {
 .ws-delete-name {
   color: var(--text);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .ws-delete-path {
@@ -3800,7 +3800,7 @@ html:not([data-layout="a"]) .topbar .sub {
 }
 .ws-pop-sec-head.on {
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
 }
 .ws-pop-sec-name {
   flex: 1;
@@ -22895,7 +22895,7 @@ body.row-resizing {
 }
 .rv-auto-title b {
   font-size: 13px;
-  font-weight: 620;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -22917,7 +22917,7 @@ body.row-resizing {
 }
 .rv-auto-pill {
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
   white-space: nowrap;
@@ -23129,7 +23129,7 @@ body.row-resizing {
   color: var(--warn);
 }
 .rv-auto-model {
-  font-weight: 620;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -23534,7 +23534,7 @@ body.row-resizing {
 }
 .rv-auto-sw-card .txt b {
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 .rv-auto-sw-card .txt i {
   font-size: 11px;
@@ -23784,7 +23784,7 @@ body.row-resizing {
   font-size: 10px;
   padding: 1px 5px;
   border-radius: 6px;
-  font-weight: 620;
+  font-weight: 600;
 }
 .rv-auto-f-top .tag.critical {
   background: var(--danger-bg);

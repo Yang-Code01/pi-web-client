@@ -8,6 +8,12 @@
  */
 /* 表格浮窗（D166 · #105）：和终端并列的一扇窗，不是 viewer 面板，也没有遮罩。
    纸张永远是浅色（像 Excel 的一张纸），不跟暗色主题走。 */
+:root {
+  /* 浮窗与菜单的降级值：sheet.css 被主界面与内网通各自 import，兜底只能自带，不能再抄三遍。 */
+  --sd-window-shadow: var(--mac-shadow-window, 0 24px 70px rgba(0, 0, 0, 0.45));
+  --sd-menu-shadow: var(--mac-shadow-menu, 0 12px 36px rgba(0, 0, 0, 0.18));
+}
+
 .sd {
   position: fixed;
   z-index: 46;
@@ -19,7 +25,7 @@
   border-radius: 12px;
   background: #fff;
   color: #1f2430;
-  box-shadow: var(--mac-shadow-window, 0 24px 70px rgba(0, 0, 0, 0.45));
+  box-shadow: var(--sd-window-shadow);
   animation: sd-pop 140ms ease-out;
   user-select: none;
 }
@@ -1094,7 +1100,7 @@
   border: 1px solid #d9dee5;
   border-radius: 8px;
   background: #fff;
-  box-shadow: var(--mac-shadow-window, 0 24px 70px rgba(0, 0, 0, 0.45));
+  box-shadow: var(--sd-menu-shadow);
 }
 .sd-list-i {
   display: block;
@@ -1308,7 +1314,7 @@
   background: #fff;
   border: 1px solid #d8dde5;
   border-radius: 6px;
-  box-shadow: var(--mac-shadow-window, 0 24px 70px rgba(0, 0, 0, 0.45));
+  box-shadow: var(--sd-menu-shadow);
   padding: 4px;
 }
 .sd-rb-mg + .sd-rb-mg {

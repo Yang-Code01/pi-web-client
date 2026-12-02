@@ -485,7 +485,7 @@ body.embedded .brand .nm {
 }
 .list .row.on .av .st,
 .main .av .st {
-  border-color: var(--panel);
+  box-shadow: 0 0 0 2px var(--panel);
 }
 
 /* ------------------------------------------------------------------ 主区 */
@@ -1111,8 +1111,9 @@ body.embedded .brand .nm {
   font-size: 17px;
 }
 .hero .av .st {
-  width: 12px;
-  height: 12px;
+  /* ring 不占盒子：8px + 2×2px = 12px 外廓（旧写法是 12px 盒子含 2px border）。 */
+  width: 8px;
+  height: 8px;
 }
 .hero .t {
   min-width: 0;
@@ -3188,7 +3189,7 @@ body.embedded .brand .nm {
 .ep-add {
   color: var(--faint);
   font-size: 26px; /* 图标字号 */
-  font-weight: 300;
+  font-weight: 400;
   outline: 1px dashed var(--ep-sep);
   outline-offset: -1px;
 }

@@ -77,7 +77,8 @@
   width: 3px;
   height: 46px;
   border: 0;
-  /* 3px 宽的元素上写 4px 圆角会被浏览器按比例压成 1.5px —— 不如不写。 */
+  /* 原来是 `border-radius: 2px`：3px 宽的元素上 2px 圆角会被浏览器按比例压成 1.5px，
+     渲染出来和直角几乎没差。0 不在圆角刻度上不重要（这里本来就不写圆角），所以直接删掉。 */
   background: var(--faint, #8a8a8e);
   opacity: 0.45;
   transition: opacity var(--dur-1, 140ms) var(--ease, ease);

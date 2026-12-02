@@ -93,7 +93,7 @@ html[data-ui="mac"] .avwrap .unread {
   box-shadow: 0 0 0 2px var(--mac-glass-solid);
 }
 html[data-ui="mac"] .av .st {
-  border-color: var(--mac-glass-solid);
+  box-shadow: 0 0 0 2px var(--mac-glass-solid);
 }
 
 /* 主区：顶上一条、底下输入区、固定条、记录内搜索，都是薄玻璃。 */

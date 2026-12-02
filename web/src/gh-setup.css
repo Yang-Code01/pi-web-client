@@ -118,7 +118,7 @@
   color: var(--danger);
   word-break: break-word;
 }
-.ghs-patform {
+.ghs-platform {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

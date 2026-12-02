@@ -17,7 +17,8 @@ interface Kind {
   label: string;
   /** 类型块的底色。 */
   color: string;
-  /** 底色上该用哪种字。亮底（橙 / 绿 / 灰 / 紫）用深字，蓝底用白字 —— 见 `docs/UI-STYLE.md` §5。 */
+  /** 底色上该用哪种字：亮底（橙 #ff9f0a / 绿 #34c759 / 灰 #8e8e93）用深字；
+   *  蓝与紫调深过，白字也过 4.5:1 —— 见 `docs/UI-STYLE.md` §5 的七类实测。 */
   ink: string;
   exts: string[];
 }
@@ -166,8 +167,7 @@ function fan(items: TurnArtifact[]): HTMLElement {
   wrap.classList.toggle("is-stack", kinds.length > 1);
   for (const k of kinds) {
     const sheet = el("i", "ac-sheet");
-    sheet.style.setProperty("--c", k.color);
-    sheet.style.setProperty("--c-ink", k.ink);
+    sheet.style.setProperty("--c", k.color); // 叠纸没有文字，不需要 --c-ink
     wrap.append(sheet);
   }
   return wrap;
