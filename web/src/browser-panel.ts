@@ -8,7 +8,7 @@
 import { BROWSER_OPS_DEFAULTS, BROWSER_TOOL_PATTERNS, type BrowserOpCard, type BrowserOpsSummary, type BrowserOpStep, type BrowserOpsThresholds, browserOpsView, foldedSteps } from "./browser-ops.ts";
 import { type ExecChildState } from "./exec-view.ts";
 import { tr } from "./i18n/index.ts";
-import { type Item, type SessionState } from "./types.ts";
+import { type BgRunView, type Item, type SessionState } from "./types.ts";
 import { ChatView, createEl as el } from "./chat.ts";
 import { icon } from "./icons.ts";
 
@@ -75,7 +75,7 @@ export interface BrowserPanelHost {
   readonly els: Record<string, HTMLElement>;
   readonly execChildStates: Map<string, ExecChildState>;
   execDuration: (ms: number | null) => string;
-  readonly execRuns: import("E:/yqm/pi-web-client-wt/app-split-seven/web/src/types").BgRunView[];
+  readonly execRuns: BgRunView[];
   readonly queueTab: "needs" | "exec" | "browser" | "review" | "workflow";
   renderQueue: () => void;
   readonly session: SessionState | null;
