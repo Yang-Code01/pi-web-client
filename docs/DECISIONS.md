@@ -10149,3 +10149,15 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - 三份测试实例 announce 端口不同、互相发现不了：跑前 `POST /peer/add` 手动登记另两台 `127.0.0.1:<peer>`（`--peers 1` 的多开本来就没有共享组播端口）。
 - UI 段的「关桌 / 换桌」会弹 `confirm`，Playwright 默认 dismiss，等于点了没点：每个 page 注册 `dialog → accept()`。
 - 上次中途失败会把页面留在牌桌、或留下 409「状态落后了」：`actOrThrow` 遇 409 重拉一次再试；`openGame` 见 `.ddz-table` 就直接从页面里打 `close`/`leave` 再重进大厅；开跑前按座位 `isHost` 关桌（只 `leave` 关不掉房主的桌）。
+
+## D505 牌桌照欢乐斗地主的真实观感重做皮肤：蓝灰绒布 + 厚木边 + 金/白信息牌，但不做椭圆桌与实景背景（用户 2026-12-02 要求「ui 要和欢乐斗地主靠拢」）
+
+**事实来源**：拿不到游戏里的真实贴图，也没有可读的 UI 树 —— `HLDDZ3D.exe` 的窗口被移到屏幕外（`rect -21333,-21333,-21175,-21307`），`PrintWindow` 两个句柄都返回 `ok=False`、导出全黑；`StreamingAssets/aa/StandaloneWindows64` 的 910 个 bundle 头是 `TuanjieHLDDZ`（团结引擎自加密，`game-unity-bundle-list` 直接报 `isn't a UnityFS bundle`）；REA 的运行时 UI 能力在 Windows 不可用（`observe_native_ui` → `{"code":"capability_unavailable","provider_id":"ghidra","reason":"Native macOS utilities require macOS."}`）。所以视觉依据只有用户提供的牌桌截图（1933×1105）。
+
+**截图里能照搬的**：木边宽厚、绒布是**蓝灰**（`#6a8ba4→#2f4358`）而不是纯深绿；桌面信息牌是深海军蓝半透明底板 + 白字；名字是三行结构（金匾称号 / 白字昵称 / 金色金币行）；张数是蓝色小牌；出牌是**金色**胶囊、次要动作是灰玻璃；扑克是白底 + 衬线数字、红黑分明；中央只有极淡的品牌暗纹。
+
+**不做椭圆桌与实景背景**：`.ddz-felt` 同时承载座位、出牌区、手牌、动作行（全部是 `felt` 的子元素），把容器改成椭圆会把手牌与按钮一起压成弧形；牌桌是内网通里的一块面板（约 900×600），塞写实天际线只会剩十几像素的边。所以保留圆角矩形的木边桌面，把「欢乐斗地主」的材质、配色与字重搬进来。
+
+**决定**：`web/src/peer/game.css` 末尾加独立「牌桌皮肤」段（不改 DOM 结构与状态机），只做四件事 —— 绒布与木边（7px 渐变边框 + 内金线 + 内阴影）、信息牌（金匾徽章、蓝张数牌、白字昵称）、按钮语义化（`pri` 金 / `ghost` 玻璃，`game-table.ts` 里把 `ready/call/double/play` 标 `pri`、`invite/nobid/nodouble/hint/pass` 标 `ghost`）、手牌平铺（`paintHand()` 里把 `--tilt`/`--drop` 固定成 0 —— 原先是 0.7°/张的扇形，牌面数字会歪成一片）。
+
+**验证**：`npm --prefix web run typecheck`（含 size-budget 与 viewport 守卫）、`npm run build`、`probes/dou-dizhu.mjs` 106 项全过；截图 `.scratch/dou-dizhu/shots/table.png`。样张在 `.scratch/ddz-table/prototype/index.html`（三套变体），最终取 A 版的配色与材质、按面板宽度重排。

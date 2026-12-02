@@ -292,8 +292,7 @@
   border: 2px solid transparent;
   background:
     radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.14), transparent 58%),
-    radial-gradient(90% 80% at 50% 52%, var(--felt-a), var(--felt-b) 62%, var(--felt-c) 100%)
-      padding-box,
+    radial-gradient(90% 80% at 50% 52%, var(--felt-a), var(--felt-b) 62%, var(--felt-c) 100%) padding-box,
     linear-gradient(160deg, #ffe3a3, var(--gold-d) 42%, #6d4a17) border-box;
   box-shadow:
     inset 0 0 60px rgba(0, 0, 0, 0.45),
@@ -402,7 +401,9 @@
 }
 .ddz-seat.turn {
   border-color: rgba(244, 205, 118, 0.7);
-  box-shadow: 0 0 0 1px rgba(244, 205, 118, 0.4), 0 0 18px rgba(244, 205, 118, 0.22);
+  box-shadow:
+    0 0 0 1px rgba(244, 205, 118, 0.4),
+    0 0 18px rgba(244, 205, 118, 0.22);
   background: rgba(0, 0, 0, 0.3);
 }
 .ddz-seat.off .ddz-av {
@@ -417,8 +418,7 @@
   width: var(--av);
   height: var(--av);
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 32% 26%, hsl(var(--hue, 150) 62% 52%), hsl(var(--hue, 150) 55% 34%));
+  background: radial-gradient(circle at 32% 26%, hsl(var(--hue, 150) 62% 52%), hsl(var(--hue, 150) 55% 34%));
   box-shadow:
     inset 0 2px 4px rgba(255, 255, 255, 0.35),
     0 3px 8px rgba(0, 0, 0, 0.35);
@@ -801,9 +801,7 @@
   display: none;
 }
 .pc.back {
-  background:
-    repeating-linear-gradient(45deg, #2b5fa8 0 3px, #1d4079 3px 6px),
-    #1d4079;
+  background: repeating-linear-gradient(45deg, #2b5fa8 0 3px, #1d4079 3px 6px), #1d4079;
   box-shadow:
     0 2px 5px rgba(0, 0, 0, 0.35),
     inset 0 0 0 1px rgba(255, 255, 255, 0.28);
@@ -970,7 +968,9 @@
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
-  transition: transform 0.12s, background 0.12s;
+  transition:
+    transform 0.12s,
+    background 0.12s;
 }
 .ddz-emote:hover {
   transform: translateY(-2px) scale(1.06);
@@ -1073,11 +1073,7 @@
 .ddz-result-rays {
   position: absolute;
   inset: -60%;
-  background: repeating-conic-gradient(
-    from 0deg,
-    rgba(255, 214, 120, 0.55) 0deg 8deg,
-    transparent 8deg 22deg
-  );
+  background: repeating-conic-gradient(from 0deg, rgba(255, 214, 120, 0.55) 0deg 8deg, transparent 8deg 22deg);
   animation: ddz-spin 14s linear infinite;
   opacity: 0.55;
 }
@@ -1639,4 +1635,319 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* ================================================================ 牌桌皮肤
+ * 照欢乐斗地主真实牌桌取材（用户提供的牌桌截图，2026-12-02）：蓝灰绒布 + 厚木边 +
+ * 金/白两色信息牌 + 白底衬线扑克。只做外观，不动 DOM 与状态机（D505）。
+ * 灯芯绒质感、木纹高光全部用渐变叠出来，不引外部素材。
+ */
+.ddz-table {
+  --gold: #ffd98a;
+  --gold-d: #b9822d;
+  --ink: #1d2430;
+  --card-w: 74px;
+  --card-h: 104px;
+  background: radial-gradient(120% 90% at 50% -20%, #2b3f57, #0d1724 62%, #070d16);
+  color: #eef5ff;
+}
+
+/* 顶栏：深蓝玻璃 + 金线，和桌面同一个色系 */
+.ddz-bar {
+  border: 1px solid rgba(255, 217, 138, 0.22);
+  background: linear-gradient(180deg, rgba(14, 34, 56, 0.92), rgba(9, 22, 38, 0.72));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 10px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(8px);
+}
+.ddz-brand {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.ddz-brand i {
+  color: var(--gold);
+}
+.ddz-tid,
+.ddz-time {
+  color: rgba(233, 242, 255, 0.72);
+}
+.ddz-time.hot {
+  color: #ffb59a;
+}
+.ddz-ico {
+  border-radius: 9px;
+  color: #eaf3ff;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.ddz-ico:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+.ddz-mult {
+  border-radius: 999px;
+  background: rgba(4, 18, 32, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 217, 138, 0.3);
+}
+.ddz-mult b {
+  color: var(--gold);
+}
+
+/* 桌面：木边 7px + 蓝灰绒布，中央是柔和的一团光 */
+.ddz-felt {
+  border-width: 7px;
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 92% at 50% -6%, rgba(255, 255, 255, 0.16), transparent 58%),
+    radial-gradient(88% 76% at 50% 52%, #6a8ba4 0%, #55738c 44%, #40596f 76%, #2f4358 100%) padding-box,
+    linear-gradient(150deg, #eed0a0 0%, #d2a468 22%, #b07f3f 48%, #8a5c26 68%, #c99b5e 88%, #e8c896 100%) border-box;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 244, 214, 0.28),
+    inset 0 0 70px rgba(8, 22, 38, 0.55),
+    inset 0 -20px 50px rgba(0, 0, 0, 0.38),
+    0 16px 40px rgba(0, 0, 0, 0.45);
+}
+.ddz-felt::before {
+  background-image:
+    repeating-linear-gradient(46deg, rgba(255, 255, 255, 0.045) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-46deg, rgba(0, 0, 0, 0.05) 0 1px, transparent 1px 5px);
+  opacity: 0.75;
+}
+.ddz-felt::after {
+  color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 232, 190, 0.1);
+}
+
+/* 底牌：深海军蓝底板 + 三张牌背 */
+.ddz-holes {
+  padding: 5px 10px 4px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(10, 30, 52, 0.62), rgba(8, 22, 38, 0.42));
+  border: 1px solid rgba(190, 220, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 16px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(4px);
+}
+.ddz-holes-t {
+  color: rgba(226, 238, 255, 0.8);
+  letter-spacing: 0.12em;
+}
+.ddz-holes-c {
+  gap: 3px;
+}
+
+/* 座位：头像牌 + 白字名牌 + 金币行，照截图里「称号金匾 + 名字 + 金币」的三行 */
+.ddz-seat {
+  --av: 58px;
+  width: 132px;
+  padding: 0;
+  gap: 3px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  align-items: flex-start;
+}
+.ddz-seat.turn {
+  background: none;
+  box-shadow: none;
+}
+.ddz-seat.empty {
+  opacity: 0.5;
+  background: none;
+}
+.ddz-av {
+  width: var(--av);
+  height: calc(var(--av) * 1.22);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 255, 255, 0.35), transparent 56%),
+    linear-gradient(180deg, hsl(var(--hue, 205) 34% 74%), hsl(var(--hue, 205) 30% 44%));
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+}
+/* 头像下沿压一道暗角，像立绘落进桌面 */
+.ddz-av::after {
+  content: "";
+  position: absolute;
+  inset: 58% 0 0;
+  background: linear-gradient(180deg, transparent, rgba(12, 24, 38, 0.55));
+  pointer-events: none;
+}
+.ddz-av-t {
+  position: relative;
+  z-index: 1;
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+.ddz-ring {
+  inset: -3px;
+  border-radius: 17px;
+  background: conic-gradient(var(--gold) calc(var(--p, 1) * 360deg), rgba(255, 255, 255, 0.18) 0);
+  mask: none;
+  -webkit-mask: none;
+  opacity: 0.9;
+}
+.ddz-seat.ticking .ddz-ring,
+.ddz-seat.turn .ddz-ring {
+  animation: ddz-ring-pulse 1s ease-in-out infinite;
+}
+.ddz-tn {
+  bottom: -10px;
+  min-width: 30px;
+  height: 20px;
+  line-height: 19px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: #eaf5ff;
+  background: linear-gradient(180deg, #4a76b8, #24406f);
+  border: 1px solid rgba(180, 215, 255, 0.5);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+}
+.ddz-nm {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  max-width: 132px;
+}
+.ddz-badges {
+  justify-content: flex-start;
+  gap: 4px;
+}
+.ddz-badge {
+  border-radius: 4px;
+  font-size: 10px;
+  padding: 1px 6px;
+  color: #3a2408;
+  background: linear-gradient(180deg, #ffeeb6, #f2c057 60%, #d99a2b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.ddz-badge.hi {
+  color: #fff;
+  background: linear-gradient(180deg, #ff8a6a, #d63a24 60%, #a9210f);
+}
+.ddz-info {
+  font-size: 11px;
+  color: rgba(233, 243, 255, 0.75);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.ddz-stack .ddz-count {
+  border-radius: 8px;
+  color: #eaf5ff;
+  background: linear-gradient(180deg, #4a76b8, #24406f);
+  border: 1px solid rgba(180, 215, 255, 0.5);
+}
+
+/* 地主帽/印章：金匾质感 */
+.ddz-hat {
+  background: linear-gradient(180deg, #ff8a6a, #d63a24 60%, #a9210f);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.ddz-stamp {
+  border-radius: 999px;
+  font-weight: 800;
+  color: #3a2408;
+  background: linear-gradient(180deg, #fff2c4, #f7cb75 55%, #e0a63c);
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.ddz-stamp.lord {
+  color: #fff;
+  background: linear-gradient(180deg, #ff8a6a, #d63a24 60%, #a9210f);
+}
+
+/* 扑克：白底 + 衬线数字，红黑分明 */
+.pc {
+  border-radius: 7px;
+  background: linear-gradient(170deg, #fffefa, #f7f3e7 80%, #eae5d6);
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.09);
+  font-family: "Times New Roman", Georgia, "Songti SC", serif;
+}
+.pc-c b,
+.pc-f b {
+  font-family: inherit;
+  font-weight: 700;
+}
+.pc.red {
+  --ink: #cf3327;
+  color: var(--ink);
+}
+.pc.back {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.1) 0 5px, transparent 5px 11px),
+    linear-gradient(160deg, #3f6fb8, #274a86 60%, #1b3563);
+  box-shadow:
+    0 5px 12px rgba(0, 0, 0, 0.42),
+    inset 0 0 0 2px rgba(222, 236, 255, 0.8),
+    inset 0 0 0 3px rgba(22, 44, 84, 0.55);
+}
+
+/* 出牌按钮：金色胶囊（出牌）/ 半透明玻璃（不出、提示） */
+.ddz-btn {
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #4a2a04;
+  background: linear-gradient(180deg, #fff0bd, #ffcf6b 46%, #eea733 100%);
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -3px 0 rgba(150, 88, 10, 0.4);
+}
+.ddz-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.ddz-btn.ghost,
+.ddz-btn.go.ghost {
+  color: #f1f7ff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.36),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.ddz-btn:disabled {
+  filter: grayscale(0.5) brightness(0.8);
+}
+
+/* 手牌：抬得高一点，选中压金边 */
+.ddz-hand .pc-hand.sel {
+  box-shadow:
+    0 16px 26px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 2px #ffd98a;
+}
+/* 主要动作（叫地主/加倍/准备/出牌）统一金色胶囊；`.pri` 原本是浅金，和底色撞在一起 */
+.ddz-btn.pri,
+.ddz-btn.go {
+  color: #4a2a04;
+  background: linear-gradient(180deg, #fff0bd, #ffcf6b 46%, #eea733 100%);
+  border-color: rgba(120, 78, 12, 0.35);
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -3px 0 rgba(150, 88, 10, 0.4);
+}
+/* 中央暗纹：截图里桌心是一行小字 + 极淡的品牌字，不套圆环 */
+.ddz-felt::after {
+  content: "斗地主";
+  border: 0;
+  box-shadow: none;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  font-size: 92px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: rgba(255, 255, 255, 0.05);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.06);
 }

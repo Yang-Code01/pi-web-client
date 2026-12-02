@@ -275,15 +275,15 @@ export class TableView {
 
     // ---- 操作按钮：建一次，之后只切显示与文案（重画会把点击弄丢）
     this.buttons = {
-      ready: btn(tr("准备"), "ddz-btn go", () => this.ready()),
-      invite: btn(tr("邀请好友"), "ddz-btn", () => this.host.invite()),
+      ready: btn(tr("准备"), "ddz-btn pri", () => this.ready()),
+      invite: btn(tr("邀请好友"), "ddz-btn ghost", () => this.host.invite()),
       call: btn(tr("叫地主"), "ddz-btn pri", () => this.call(this.snap?.bidStage !== "rob")),
-      nobid: btn(tr("不叫"), "ddz-btn", () => this.call(false)),
+      nobid: btn(tr("不叫"), "ddz-btn ghost", () => this.call(false)),
       double: btn(tr("加倍"), "ddz-btn pri", () => this.double(true)),
-      nodouble: btn(tr("不加倍"), "ddz-btn", () => this.double(false)),
-      hint: btn(tr("提示"), "ddz-btn", () => this.hint()),
-      pass: btn(tr("不出"), "ddz-btn", () => this.host.act({ kind: "pass" })),
-      play: btn(tr("出牌"), "ddz-btn go", () => this.play()),
+      nodouble: btn(tr("不加倍"), "ddz-btn ghost", () => this.double(false)),
+      hint: btn(tr("提示"), "ddz-btn ghost", () => this.hint()),
+      pass: btn(tr("不出"), "ddz-btn ghost", () => this.host.act({ kind: "pass" })),
+      play: btn(tr("出牌"), "ddz-btn pri", () => this.play()),
     };
     this.pickedTip = h("span", "ddz-picked-tip");
     this.emoteRow = h("div", "ddz-emotes");
@@ -496,7 +496,6 @@ export class TableView {
       const fit = (avail - cw) / ((n - 1) * cw) - 1;
       this.handEl.style.setProperty("--ov", Math.max(-0.76, Math.min(-0.4, fit)).toFixed(3));
     }
-    const center = (n - 1) / 2;
     cards.forEach((card, i) => {
       let el = this.handEls.get(card);
       if (!el) {
@@ -505,11 +504,10 @@ export class TableView {
         this.handEls.set(card, el);
         this.handEl.append(el);
       }
-      const t = i - center;
       el.style.setProperty("--i", String(i));
-      // 扇形只要一点点弧：QQ 的手牌几乎是平的，倾角大了牌面数字会歪成一团。
-      el.style.setProperty("--tilt", `${(t * 0.7).toFixed(2)}deg`);
-      el.style.setProperty("--drop", `${Math.max(0, Math.abs(t) * 1.1)}px`);
+      // 平铺：欢乐斗地主的手牌是整排直牌，只靠重叠表现顺序，不倾斜也不错位。
+      el.style.setProperty("--tilt", "0deg");
+      el.style.setProperty("--drop", "0px");
       el.classList.toggle("sel", this.host.picked.has(card));
     });
     if (newRound) this.dealAnimation();
