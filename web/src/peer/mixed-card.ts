@@ -1,0 +1,159 @@
+import { tr } from "../i18n/index.ts";
+import { actBtn, h } from "./dom.ts";
+import { ic } from "./icons.ts";
+import { picKindOf } from "./pics.ts";
+
+/**
+ * 混合消息（一条里既有字又有图 / 文件）的两种外观（用户 2026-12-02 ④）。
+ *
+ * - `one`（默认）：整条画成**一张卡** —— 文字段、图片、文件行都在同一个边框里，用发丝线分节。
+ *   改之前每一件各自带边框 / 间距，一条消息看着像好几条（用户报的就是这个）。
+ * - `compact`：附件收成一行缩略图 + 「N 个附件」，点一下在原位展开。聊天记录最清爽。
+ *
+ * 两种都不改数据：片段顺序、点图看大图、文件卡的预览 / 下载 / 打开所在位置、失败重试都还在，
+ * 只是外面套的壳不同。选择记在 localStorage（和 `peer.pinFold` 一样是本机偏好）。
+ *
+ * 为什么单独成模块：`main.ts` 已经顶到 D498 的行数预算，而且这里的「展开过哪几段」跟收发
+ * 协议毫无关系。消息流每 2.5 秒整段重画，所以展开状态必须活在 DOM 外面。
+ */
+
+export interface CardFile {
+  name: string;
+  size: number;
+  mime: string;
+  w?: number;
+  h?: number;
+}
+
+export type CardPart = { kind: "text"; text: string } | { kind: "file"; fileId: string; file: CardFile };
+/** 这里只关心「片段列表」与「消息 id」（展开状态的键、失败重试要回传原消息）。 */
+export interface CardMessage {
+  id: string;
+  parts?: CardPart[];
+}
+
+/** 页面把「怎么画文字 / 一张图或文件卡 / 失败重试」交进来，模块只管排版与开关。 */
+export interface MixedCardHost<M extends CardMessage> {
+  text(text: string): HTMLElement;
+  media(message: M, fileId: string, file: CardFile, mine: boolean): HTMLElement;
+  failed(messageId: string, fileId: string): boolean;
+  retry(message: M, fileId: string): void;
+}
+
+export type CardView = "one" | "compact";
+
+const KEY = "peer.cardView";
+
+export function cardView(): CardView {
+  try {
+    return window.localStorage.getItem(KEY) === "compact" ? "compact" : "one";
+  } catch {
+    return "one";
+  }
+}
+
+export function setCardView(view: CardView): void {
+  try {
+    window.localStorage.setItem(KEY, view);
+  } catch {
+    /* 隐身模式：这次点开的这一屏照样生效，只是重开就忘了 */
+  }
+}
+
+/** 会话头部那颗切换按钮要的图标与提示（画由 `main.ts` 负责）。 */
+export function cardViewToggle(): { icon: string; label: string } {
+  return cardView() === "compact"
+    ? { icon: "cards", label: tr("混合消息显示成摘要，点一下换成完整卡片") }
+    : { icon: "rows", label: tr("混合消息显示成完整卡片，点一下换成摘要") };
+}
+
+/** 已经展开的附件段（键 = `消息 id:第几段`）。 */
+const opened = new Set<string>();
+
+type FilePart = Extract<CardPart, { kind: "file" }>;
+
+export function mixedCardNode<M extends CardMessage>(message: M, mine: boolean, host: MixedCardHost<M>): HTMLElement {
+  const compact = cardView() === "compact";
+  const wrap = h("div", `mixed-parts ${compact ? "compact" : "one"}${mine ? " mine" : ""}`);
+  let run: FilePart[] = [];
+  let index = 0;
+  // 连续的附件算一段：一体卡里逐件摆出来，摘要里收成一条（文字按原位置插在段之间）。
+  const flush = (): void => {
+    if (!run.length) return;
+    const key = `${message.id}:${index}`;
+    index += 1;
+    if (compact) wrap.append(strip(run, key, message, mine, host));
+    else for (const part of run) wrap.append(media(part, message, mine, host));
+    run = [];
+  };
+  for (const part of message.parts ?? []) {
+    if (part.kind === "text") {
+      flush();
+      wrap.append(host.text(part.text));
+      continue;
+    }
+    run.push(part);
+  }
+  flush();
+  return wrap;
+}
+
+function media<M extends CardMessage>(part: FilePart, message: M, mine: boolean, host: MixedCardHost<M>): HTMLElement {
+  const item = h("div", "mixed-attachment");
+  item.append(host.media(message, part.fileId, part.file, mine));
+  // 自己发的附件传失败时，重试照旧挂在那一件下面（D499），不跟着外观变。
+  if (mine && host.failed(message.id, part.fileId)) {
+    item.append(actBtn(tr("重试附件"), () => host.retry(message, part.fileId)));
+  }
+  return item;
+}
+
+/** 摘要那一行：缩略图 + 「N 个附件」+ 展开 / 收起；展开后附件按原顺序列在下面。 */
+function strip<M extends CardMessage>(
+  run: FilePart[],
+  key: string,
+  message: M,
+  mine: boolean,
+  host: MixedCardHost<M>,
+): HTMLElement {
+  const summary = h("div", "mixed-summary");
+  summary.title = tr("点一下展开附件");
+  const thumbs = h("span", "thumbs");
+  for (const part of run.slice(0, 3)) {
+    if (picKindOf(part.file)) {
+      const img = h("img");
+      img.src = `/api/peer/file?id=${encodeURIComponent(part.fileId)}`;
+      img.alt = "";
+      img.loading = "lazy";
+      thumbs.append(img);
+      continue;
+    }
+    const tile = h("i", "doc");
+    tile.append(ic("file"));
+    thumbs.append(tile);
+  }
+  if (run.length > 3) thumbs.append(h("i", "extra", `+${run.length - 3}`));
+  const chev = h("span", "chev", opened.has(key) ? tr("收起") : tr("展开"));
+  summary.append(thumbs, h("span", "cap", summarizeRun(run)), chev);
+  const list = h("div", "mixed-run");
+  for (const part of run) list.append(media(part, message, mine, host));
+  list.hidden = !opened.has(key);
+  summary.addEventListener("click", () => {
+    const on = !opened.has(key);
+    if (on) opened.add(key);
+    else opened.delete(key);
+    list.hidden = !on;
+    chev.textContent = on ? tr("收起") : tr("展开");
+  });
+  const group = h("div", "mixed-group");
+  group.append(summary, list);
+  return group;
+}
+
+/** 「3 个文件」/「2 张图片」/「5 个附件」：只有一种时说得具体点。 */
+function summarizeRun(run: FilePart[]): string {
+  const pics = run.filter((part) => picKindOf(part.file)).length;
+  if (!pics) return tr("{p1} 个文件", { p1: String(run.length) });
+  if (pics === run.length) return tr("{p1} 张图片", { p1: String(pics) });
+  return tr("{p1} 个附件", { p1: String(run.length) });
+}

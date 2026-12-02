@@ -954,6 +954,11 @@ export const en: Dict = {
   最近写入在前: "most recent write first",
   "{p1} 个 · {p2}": "{p1} items · {p2}",
   "{p1} 个文件": "{p1} files",
+  "{p1} 个附件": "{p1} attachments",
+  "{p1} 张图片": "{p1} images",
+  点一下展开附件: "Click to show attachments",
+  "混合消息显示成摘要，点一下换成完整卡片": "Mixed messages shown as a summary; click for full cards",
+  "混合消息显示成完整卡片，点一下换成摘要": "Mixed messages shown as full cards; click for a summary",
   "{p1} 个没有写入前原文": "{p1} without a copy from before the writes",
   "左栏按状态 / 来源筛选；点一行看它的改动，右边的「预览」直接在查看器里打开":
     "Filter by status or source on the left. Click a row to see its changes; the “Preview” button on the right opens it in the viewer.",

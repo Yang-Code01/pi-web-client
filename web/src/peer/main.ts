@@ -21,6 +21,8 @@ import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-n
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
 import { copyImage, copyText } from "./clipboard.ts";
+import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
+import { mixedTextNode, richBubble } from "./bubble-text.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -1733,8 +1735,14 @@ function renderChat(): void {
   head.append(title, h("div", "grow"));
   const tools = h("div", "tools");
   const readonly = readonlyGroup(t);
+  const view = cardViewToggle();
   tools.append(
     iconBtn("search", tr("搜索聊天记录（Ctrl+F）"), () => openSearch()),
+    // 混合消息两种外观（用户 2026-12-02 ④）：一体卡看内容、摘要看脉络，点一下换。
+    iconBtn(view.icon, view.label, () => {
+      setCardView(cardView() === "compact" ? "one" : "compact");
+      renderMain();
+    }),
     ...(t.group ? [iconBtn("group", tr("群成员"), () => membersModal(t))] : []),
     ...(readonly ? [] : [iconBtn("attach", tr("发文件"), () => void openPicker(t.nodeId))]),
     iconBtn("more", tr("更多"), (ev) => {
@@ -2586,32 +2594,19 @@ function sendStateMeta(e: Entry): (HTMLElement | SVGSVGElement)[] {
 let shownThread = "";
 const shownIds = new Set<string>();
 
-function mixedPartsNode(e: Entry, mine: boolean): HTMLElement {
-  const wrap = h("div", `mixed-parts${mine ? " mine" : ""}`);
-  for (const part of e.parts ?? []) {
-    if (part.kind === "text") {
-      const text = h("div", "mixed-text");
-      if (hasRichMarkup(part.text)) {
-        text.classList.add("rich");
-        text.append(richBubble(part.text));
-      } else {
-        text.classList.add("md");
-        text.append(renderMarkdown(part.text, MD_OPTS));
-      }
-      wrap.append(text);
-    } else {
-      const attachment: Entry = { ...e, id: part.fileId, kind: "file", file: part.file };
-      const item = h("div", "mixed-attachment");
-      item.append(picKind(attachment) ? picBubble(attachment, mine) : fileCard(attachment, mine));
-      const transfer = mine ? S.transfers.find((candidate) => candidate.id === part.fileId) : undefined;
-      if (transfer?.status === "failed") {
-        item.append(actBtn(tr("重试附件"), () => void retryMixedAttachment(e.to.id, part.fileId)));
-      }
-      wrap.append(item);
-    }
-  }
-  return wrap;
-}
+/**
+ * 混合消息的排版交给 `mixed-card.ts`（一体卡 / 摘要两种外观，用户 2026-12-02 ④）：
+ * 这边只提供「文字怎么画、一张附件怎么画、失败了怎么重试」这三件事。
+ */
+const mixedHost: MixedCardHost<Entry> = {
+  text: (text) => mixedTextNode(text, MD_OPTS),
+  media: (e, fileId, file, mine) => {
+    const part: Entry = { ...e, id: fileId, kind: "file", file };
+    return picKind(part) ? picBubble(part, mine) : fileCard(part, mine);
+  },
+  failed: (_id, fileId) => S.transfers.find((candidate) => candidate.id === fileId)?.status === "failed",
+  retry: (e, fileId) => void retryMixedAttachment(e.to.id, fileId),
+};
 
 function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): HTMLElement {
   const mine = e.from.nodeId === myId();
@@ -2648,7 +2643,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   } else if (e.kind === "note" && e.note) {
     box.append(noteCard(e, t, mine));
   } else if (e.kind === "mixed" && e.parts) {
-    box.append(mixedPartsNode(e, mine));
+    box.append(mixedCardNode(e, mine, mixedHost));
   } else if (e.kind === "file" && e.file && picKind(e)) {
     box.append(picBubble(e, mine));
   } else if (e.kind === "file" && e.file) {
@@ -2730,21 +2725,6 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     messageMenu(ev.clientX, ev.clientY, e, t, mine, ro);
   });
   return msg;
-}
-
-/** 富文本气泡：净化过的 HTML 落到气泡里，span 只当载体（颜色 / 字号 / 底色不跟过来）。 */
-function richBubble(html: string): HTMLElement {
-  // 本文件不写 innerHTML（仓库规矩，见 `web/src/md.ts` 抬头）：DOMParser 解析完再挂节点。
-  const doc = new DOMParser().parseFromString(`<body>${sanitizeRich(html)}</body>`, "text/html");
-  const box = document.createElement("div");
-  box.append(...[...doc.body.childNodes].map((node) => document.importNode(node, true)));
-  for (const span of [...box.querySelectorAll("span")]) span.replaceWith(...span.childNodes);
-  for (const head of box.querySelectorAll("h1, h2, h3")) head.classList.add("bub-h");
-  for (const a of box.querySelectorAll("a")) {
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-  }
-  return box;
 }
 
 /** 路径链接：复制到剪贴板；气泡里的链接一律新窗口，别把内网通页面顶掉。 */

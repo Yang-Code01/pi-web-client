@@ -280,6 +280,63 @@ try {
   const clip2 = await page.evaluate(() => window.__clip ?? []);
   check("③ 看图器复制也落 PNG", clip2[1]?.type === "image/png", JSON.stringify(clip2[1]));
   check("③ 取的是混合消息里那张图的字节", fileHits.includes(ID.mixedPic), `requests=${fileHits.join(",")}`);
+
+  // ---- ④ 混合消息两种外观（用户 2026-12-02 ④：选 A 一体卡 + C 摘要，给一颗切换按钮） ----
+  await page.keyboard.press("Escape"); // 先把看图器关掉，不然灯箱挡住头部按钮
+  await page.waitForSelector("#layer .iv", { state: "detached", timeout: 5000 }).catch(() => {});
+  const oneCard = await page.evaluate((id) => {
+    const wrap = document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts`);
+    if (!wrap) return null;
+    return {
+      one: wrap.classList.contains("one"),
+      radius: parseFloat(getComputedStyle(wrap).borderTopLeftRadius),
+      border: getComputedStyle(wrap).borderTopWidth,
+      kids: [...wrap.children].length,
+    };
+  }, ID.mixed);
+  check("④ 默认是一体卡（整条只有一圈边框）", oneCard?.one === true && oneCard?.radius > 6, JSON.stringify(oneCard));
+  check("④ 一体卡的边框真的画出来了", parseFloat(oneCard?.border ?? "0") > 0, `${oneCard?.border}`);
+
+  await page.click('.head .tools button[title*="混合消息"]');
+  await page.waitForFunction(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts.compact`) !== null,
+    ID.mixed,
+    { timeout: 5000 },
+  );
+  const compact = await page.evaluate((id) => {
+    const wrap = document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts.compact`);
+    return {
+      summary: wrap?.querySelector(".mixed-summary .cap")?.textContent ?? "",
+      thumbs: wrap?.querySelectorAll(".mixed-summary .thumbs > *").length ?? 0,
+      runHidden: wrap?.querySelector(".mixed-run")?.hidden ?? null,
+      attachments: wrap?.querySelectorAll(".mixed-attachment").length ?? 0,
+    };
+  }, ID.mixed);
+  check("④ 点一下换成摘要：附件收成一行", compact.thumbs >= 2 && compact.runHidden === true, JSON.stringify(compact));
+  check("④ 摘要说清有几种附件", compact.summary.includes("附件"), compact.summary);
+
+  await page.click(`.stream .msg[data-id="${ID.mixed}"] .mixed-summary`);
+  const expanded = await page.evaluate((id) => {
+    const wrap = document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts.compact`);
+    return {
+      hidden: wrap?.querySelector(".mixed-run")?.hidden ?? null,
+      shown: wrap?.querySelectorAll(".mixed-run .mixed-attachment").length ?? 0,
+      chev: wrap?.querySelector(".mixed-summary .chev")?.textContent ?? "",
+    };
+  }, ID.mixed);
+  check("④ 点摘要展开附件", expanded.hidden === false && expanded.shown === 2, JSON.stringify(expanded));
+  check("④ 展开后按钮说「收起」", expanded.chev.includes("收起"), expanded.chev);
+
+  // 选择是本机偏好：刷新之后还是摘要（跟 `peer.pinFold` 一个口径）。
+  await page.reload();
+  await page.waitForSelector("#list [data-id]", { timeout: 15000 });
+  await (await page.$(`#list [data-id="${ZHANG}"]`)).click();
+  await page.waitForSelector(".stream .msg", { timeout: 10000 });
+  const kept = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts.compact`) !== null,
+    ID.mixed,
+  );
+  check("④ 刷新后还记得选的是摘要", kept === true);
 } finally {
   await browser.close();
   server.close();
