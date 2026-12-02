@@ -5653,6 +5653,7 @@ export const en: Dict = {
   "提示": "Hint",
   "明牌": "Show cards",
   "未准备": "Not ready",
+  "不能这么出": "That is not a valid play",
   "没有能出的牌": "No playable cards",
   "胜利": "Victory",
   "记牌器": "Card counter",

@@ -341,8 +341,19 @@ export class GamePanel {
 
   private render(): void {
     if (!this.root) return;
-    // 重画会换掉按钮节点：手指/鼠标还没松开的这一下会跟着没（点不中）。
-    // 按住期间先记下来，松手后再画。
+    if (this.view === "table" && this.snap) {
+      const view = this.tableView();
+      if (this.mode !== "table") {
+        this.root.replaceChildren(view.el);
+        this.mode = "table";
+        this.hallKey = "";
+      }
+      // 牌桌是差量更新的（不换节点），按住期间也可以画：选牌当场就能看到。
+      view.update(this.snap);
+      return;
+    }
+    // 大厅是整块 replaceChildren：重画会换掉按钮节点，手指/鼠标还没松开的这一下
+    // 会跟着没（点不中）。所以只在按住期间把这一下拖到松手后。
     if (this.pointerDown) {
       if (!this.renderPending) {
         this.renderPending = true;
@@ -351,16 +362,6 @@ export class GamePanel {
           this.render();
         }, 160);
       }
-      return;
-    }
-    if (this.view === "table" && this.snap) {
-      const view = this.tableView();
-      if (this.mode !== "table") {
-        this.root.replaceChildren(view.el);
-        this.mode = "table";
-        this.hallKey = "";
-      }
-      view.update(this.snap);
       return;
     }
     this.table = null;
@@ -381,11 +382,6 @@ export class GamePanel {
       invite: () => this.inviteModal(),
       toast: (msg) => this.host.toast(msg),
       picked: this.picked,
-      toggleCard: (card) => {
-        if (this.picked.has(card)) this.picked.delete(card);
-        else this.picked.add(card);
-        this.render();
-      },
       setPicked: (cards) => {
         this.picked.clear();
         for (const card of cards) this.picked.add(card);

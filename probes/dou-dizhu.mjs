@@ -541,11 +541,21 @@ if (!NO_UI) {
     // 手牌是扇形重叠的（右边那张盖住左边那张的右半截），中心点会被邻居接走，
     // 所以点「露出来的左上角」——人也只能点这里。
     const clickCard = (n = 0) => page.locator(".ddz-hand .pc").nth(n).click({ position: { x: 7, y: 18 } });
-    const before = await page.locator(".ddz-hand .pc.sel").count();
-    await clickCard();
-    await sleep(150);
-    const after = await page.locator(".ddz-hand .pc.sel").count();
-    check("点一下牌能被选中", before === 0 && after === 1, `${before} → ${after}`);
+    const cards = () => page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc")].map((x) => Number(x.dataset.card)));
+    const sel = () => page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc.sel")].map((x) => Number(x.dataset.card)));
+    const rankOf = (card) => Math.floor(card / 4);
+    const all = await cards();
+    const before = (await sel()).length;
+    // 点「露出一角」的那张：QQ 的手感是同点数整组一起选中。
+    await page.locator(`.ddz-hand .pc[data-card="${all[0]}"]`).click({ position: { x: 7, y: 18 } });
+    await sleep(250);
+    const got = await sel();
+    const same = all.filter((c) => rankOf(c) === rankOf(all[0])).length;
+    check(
+      "点一下牌按点数整组选中",
+      before === 0 && got.length === same && got.every((c) => rankOf(c) === rankOf(all[0])),
+      `${before} → ${got.length}（同点数 ${same} 张）`,
+    );
     check(
       "选中之后「出牌」可点",
       (await page.locator(".ddz-actions button", { hasText: "出牌" }).isDisabled()) === false,
@@ -553,7 +563,50 @@ if (!NO_UI) {
     await page.screenshot({ path: path.join(SHOTS, "table.png") });
     await clickCard();
     await sleep(150);
-    check("再点一下取消选中", (await page.locator(".ddz-hand .pc.sel").count()) === 0);
+    check("再点一下取消选中", (await sel()).length === 0);
+
+    // 拖选：按住从左往右划，划过的牌一起选上（QQ 的手感）
+    const boxOf = (card) =>
+      page.evaluate((c) => {
+        const r = document.querySelector(`.ddz-hand .pc[data-card="${c}"]`).getBoundingClientRect();
+        return { x: r.x + 7, y: r.y + 18 };
+      }, card);
+    const from = await boxOf(all[0]);
+    const to = await boxOf(all[2]);
+    const drag = async (a, b) => {
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      for (let k = 1; k <= 8; k++) {
+        await page.mouse.move(a.x + ((b.x - a.x) * k) / 8, a.y + ((b.y - a.y) * k) / 8);
+      }
+      await page.mouse.up();
+      await sleep(200);
+    };
+    await drag(from, to);
+    const dragged = await sel();
+    check("按住拖动能连选", dragged.length >= 2, `${dragged.length} 张`);
+    await drag(to, from); // 从选中的牌往回划 = 一起取消
+    check("往回划能一起取消", (await sel()).length === 0);
+
+    // 出牌按钮不灰：选中两个不同点数（各一张）→ 点了抖一下 + 一句提示，牌不出
+    const counts = new Map();
+    for (const c of all) counts.set(rankOf(c), (counts.get(rankOf(c)) ?? 0) + 1);
+    const soloes = all.filter((c) => counts.get(rankOf(c)) === 1);
+    if (soloes.length >= 2) {
+      const pickOne = (c) => page.locator(`.ddz-hand .pc[data-card="${c}"]`).click({ position: { x: 7, y: 18 } });
+      await pickOne(soloes[0]);
+      await pickOne(soloes[1]);
+      await sleep(120);
+      const handBefore = (await cards()).length;
+      await page.locator(".ddz-actions button", { hasText: "出牌" }).click();
+      await sleep(250);
+      const toast = await page.evaluate(() => document.querySelector("#toast")?.textContent ?? "");
+      check("不合法时出牌按钮照样能点并说明原因", toast.includes("不能这么出"), toast);
+      check("被拒的牌没出去", (await cards()).length === handBefore);
+      await pickOne(soloes[0]);
+      await pickOne(soloes[1]);
+      await sleep(120);
+    }
 
     // 表情与快捷语只作为牌桌事件，不进聊天记录（D490）
     const emote = page.locator(".ddz-emotes button").first();

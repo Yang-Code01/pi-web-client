@@ -43,7 +43,6 @@ export interface TableHost {
   invite(): void;
   toast(msg: string): void;
   picked: Set<number>;
-  toggleCard(card: number): void;
   setPicked(cards: number[]): void;
   /** 服务端时间（本地时钟 + 偏移），倒计时按它算。 */
   serverNow(): number;
@@ -80,7 +79,10 @@ function signature(cards: readonly number[]): string {
   return [...cards].sort((a, b) => a - b).join(",");
 }
 
-/** 领出时的「提示」候选：每种牌型给最小的那一个，按从小到大排。 */
+/**
+ * 领出时的「提示」候选：把所有能出的牌型都列出来（从小到大），连点提示就轮着换。
+ * 顺子/连对/飞机只用到 A（rank 11），2 与大小王不进这些牌型。
+ */
 function leadMoves(hand: readonly number[]): number[][] {
   const byRank = new Map<number, number[]>();
   for (const card of hand) {
@@ -95,56 +97,55 @@ function leadMoves(hand: readonly number[]): number[][] {
     if (cards.length && canPlay(cards, null)) out.push(cards);
   };
   const size = (rank: number): number => byRank.get(rank)?.length ?? 0;
-  const plain = ranks.filter((r) => r < 13);
+  const take = (rank: number, n: number): number[] => (byRank.get(rank) ?? []).slice(0, n);
+  const chainable = ranks.filter((r) => r <= 11);
 
-  if (plain[0] !== undefined) push([byRank.get(plain[0])![0]!]);
-  for (const n of [2, 3]) {
-    const r = plain.find((x) => size(x) >= n);
-    if (r !== undefined) push(byRank.get(r)!.slice(0, n));
+  // 单张 / 对子 / 三张：每个点数各一份。
+  for (const r of ranks) {
+    push(take(r, 1));
+    if (size(r) >= 2) push(take(r, 2));
+    if (size(r) >= 3) push(take(r, 3));
   }
-  const tri = plain.find((x) => size(x) >= 3);
-  if (tri !== undefined) {
-    const three = byRank.get(tri)!.slice(0, 3);
-    const one = plain.find((x) => x !== tri && size(x) >= 1);
-    if (one !== undefined) push([...three, byRank.get(one)![0]!]);
-    const two = plain.find((x) => x !== tri && size(x) >= 2);
-    if (two !== undefined) push([...three, ...byRank.get(two)!.slice(0, 2)]);
-  }
-
-  // 顺子：5 张以上连续单牌（2 与大小王不进顺子）。
-  let run: number[] = [];
-  const flushRun = (): void => {
-    if (run.length >= 5) push(run.map((r) => byRank.get(r)![0]!));
-    run = [];
-  };
-  for (const r of plain) {
-    if (r > 11) break;
-    if (run.length && r !== run[run.length - 1]! + 1) flushRun();
-    run.push(r);
-  }
-  flushRun();
-
-  // 连对：3 对以上连续对子。
-  let chain: number[] = [];
-  const flushChain = (): void => {
-    if (chain.length >= 3) push(chain.flatMap((r) => byRank.get(r)!.slice(0, 2)));
-    chain = [];
-  };
-  for (const r of plain) {
-    if (r > 11) break;
-    if (size(r) < 2) {
-      flushChain();
-      continue;
+  // 三带一 / 三带二：每个三张 × 每一种带牌。
+  for (const r of ranks) {
+    if (size(r) < 3) continue;
+    const three = take(r, 3);
+    for (const k of ranks) {
+      if (k === r) continue;
+      push([...three, ...take(k, 1)]);
+      if (size(k) >= 2) push([...three, ...take(k, 2)]);
     }
-    if (chain.length && r !== chain[chain.length - 1]! + 1) flushChain();
-    chain.push(r);
   }
-  flushChain();
-
-  const bomb = plain.find((x) => size(x) === 4);
-  if (bomb !== undefined) push(byRank.get(bomb)!.slice(0, 4));
-  const sj = byRank.get(13);
-  if (sj && sj.length === 2) push([...sj]);
+  // 顺子：5 张起，每个起点、每个长度都给。
+  for (let i = 0; i < chainable.length; i++) {
+    for (let len = 5; i + len <= chainable.length; len++) {
+      const seq = chainable.slice(i, i + len);
+      if (seq[len - 1]! - seq[0]! !== len - 1) break;
+      push(seq.map((r) => byRank.get(r)![0]!));
+    }
+  }
+  // 连对：3 对起。
+  for (let i = 0; i < chainable.length; i++) {
+    for (let len = 3; i + len <= chainable.length; len++) {
+      const seq = chainable.slice(i, i + len);
+      if (seq[len - 1]! - seq[0]! !== len - 1) break;
+      if (seq.some((r) => size(r) < 2)) break;
+      push(seq.flatMap((r) => take(r, 2)));
+    }
+  }
+  // 飞机：2 组三张起。
+  for (let i = 0; i < chainable.length; i++) {
+    for (let len = 2; i + len <= chainable.length; len++) {
+      const seq = chainable.slice(i, i + len);
+      if (seq[len - 1]! - seq[0]! !== len - 1) break;
+      if (seq.some((r) => size(r) < 3)) break;
+      push(seq.flatMap((r) => take(r, 3)));
+    }
+  }
+  // 炸弹与王炸放最后：真要拆的时候才轮到它们。
+  for (const r of ranks) if (size(r) === 4) push(take(r, 4));
+  const jokers = byRank.get(13) ?? [];
+  if (jokers.length === 2) push(jokers);
 
   // 同一手牌可能被两条路都列出来：按签名去重。
   const seen = new Set<string>();
@@ -177,6 +178,8 @@ export class TableView {
   private readonly flash: HTMLElement;
   private readonly zones: HTMLElement[] = [];
   private readonly stamps: HTMLElement[] = [];
+  /** 我的绝对座位（0/1/2）；三个座位卡与出牌区按「视觉槽位」摆放，见 slotOf()。 */
+  private mySeat: SeatNo | null = null;
   private readonly seats: SeatRefs[] = [];
   private readonly handEls = new Map<number, HTMLElement>();
   private readonly buttons: Record<string, HTMLButtonElement>;
@@ -195,6 +198,9 @@ export class TableView {
   private stampTimers = new Map<SeatNo, number>();
   private dealTimer = 0;
   private shakeTimer = 0;
+  private shakeHandTimer = 0;
+  /** 拖动选牌：`on` 是这一笔要把牌选上还是取消；`start` 是按下那张，没拖动就当成一次点击。 */
+  private drag: { on: boolean; moved: boolean; last: number; start: number } | null = null;
 
   constructor(host: TableHost) {
     this.host = host;
@@ -229,16 +235,16 @@ export class TableView {
     this.holesC = h("div", "ddz-holes-c");
     holes.append(this.holesC);
 
-    for (const seat of [1, 2, 0] as SeatNo[]) this.seats[seat] = this.mkSeat(seat);
-    for (const seat of [0, 1, 2] as SeatNo[]) {
+    for (const slot of [1, 2, 0] as SeatNo[]) this.seats[slot] = this.mkSeat(slot);
+    for (const slot of [0, 1, 2] as SeatNo[]) {
       const zone = h("div", "ddz-zone");
-      zone.dataset.seat = String(seat);
-      this.zones[seat] = zone;
+      zone.dataset.seat = String(slot);
+      this.zones[slot] = zone;
     }
-    for (const seat of [0, 1, 2] as SeatNo[]) {
+    for (const slot of [0, 1, 2] as SeatNo[]) {
       const stamp = h("div", "ddz-stamp");
-      stamp.dataset.seat = String(seat);
-      this.stamps[seat] = stamp;
+      stamp.dataset.seat = String(slot);
+      this.stamps[slot] = stamp;
     }
 
     this.handEl = h("div", "ddz-hand");
@@ -313,6 +319,7 @@ export class TableView {
     this.emoteRow.hidden = true;
     this.pickedTip.hidden = true;
     this.paintSfx();
+    this.bindDrag();
 
     // 牌桌区域按住时不重画：交给外面的 pointerDown 逻辑，这里只记倒计时。
   }
@@ -321,6 +328,7 @@ export class TableView {
 
   update(snap: TableSnapshot): void {
     this.snap = snap;
+    this.mySeat = snap.seat;
     const roundKey = `${snap.tableId}:${snap.roundId}`;
     const newRound = roundKey !== this.roundKey && snap.phase !== "room";
     if (roundKey !== this.roundKey) this.resultKey = "";
@@ -363,7 +371,7 @@ export class TableView {
   }
 
   private paintSeat(s: SeatView, snap: TableSnapshot): void {
-    const refs = this.seats[s.seat]!;
+    const refs = this.seats[this.slotOf(s.seat)]!;
     const empty = !s.nodeId;
     refs.root.classList.toggle("empty", empty);
     refs.root.classList.toggle("turn", snap.turn === s.seat);
@@ -445,10 +453,11 @@ export class TableView {
     for (const play of snap.trick) bySeat.set(play.seat, play);
     for (const seat of [0, 1, 2] as SeatNo[]) {
       const play = bySeat.get(seat);
+      const slot = this.slotOf(seat);
       const key = play ? signature(play.cards) : "";
-      if (key === this.zoneKeys[seat]) continue;
-      this.zoneKeys[seat] = key;
-      const zone = this.zones[seat]!;
+      if (key === this.zoneKeys[slot]) continue;
+      this.zoneKeys[slot] = key;
+      const zone = this.zones[slot]!;
       if (!play) {
         zone.replaceChildren();
         zone.hidden = true;
@@ -495,7 +504,6 @@ export class TableView {
       if (!el) {
         el = cardEl(card, "hand");
         el.classList.add("pickable");
-        el.addEventListener("click", () => this.host.toggleCard(card));
         this.handEls.set(card, el);
         this.handEl.append(el);
       }
@@ -571,7 +579,8 @@ export class TableView {
     } else {
       if (myTurn) {
         show("hint", "play", "pass");
-        b.play.disabled = !combo;
+        // QQ 的出牌按钮永远能点：牌不对时晃一下并说明，而不是直接灰掉。
+        b.play.disabled = false;
         b.pass.disabled = !prev;
         b.hint.disabled = false;
       } else {
@@ -661,16 +670,17 @@ export class TableView {
   }
 
   private stamp(seat: SeatNo, text: string, kind: string): void {
-    const el = this.stamps[seat]!;
+    const slot = this.slotOf(seat);
+    const el = this.stamps[slot]!;
     el.classList.remove("on", "pri", "hi", "soft", "lord");
     el.textContent = text;
     if (kind) el.classList.add(kind);
     void el.offsetWidth;
     el.classList.add("on");
-    const old = this.stampTimers.get(seat);
+    const old = this.stampTimers.get(slot);
     if (old) window.clearTimeout(old);
     this.stampTimers.set(
-      seat,
+      slot,
       window.setTimeout(() => {
         el.classList.remove("on");
       }, STAMP_MS),
@@ -680,7 +690,7 @@ export class TableView {
   private bubble(seat: SeatNo, text: string): void {
     if (!text) return;
     const el = h("div", "ddz-bubble", text);
-    el.dataset.seat = String(seat);
+    el.dataset.seat = String(this.slotOf(seat));
     this.bubbleLayer.append(el);
     while (this.bubbleLayer.childElementCount > 3) this.bubbleLayer.firstElementChild?.remove();
     window.setTimeout(() => el.classList.add("out"), BUBBLE_MS - 260);
@@ -801,7 +811,7 @@ export class TableView {
     const live = (snap.phase === "bidding" || snap.phase === "playing") && snap.turn !== null;
     if (!live) {
       this.timeEl.textContent = "";
-      for (const seat of [0, 1, 2] as SeatNo[]) this.seats[seat]!.root.classList.remove("ticking");
+      for (const slot of [0, 1, 2] as SeatNo[]) this.seats[slot]!.root.classList.remove("ticking");
       return;
     }
     const left = Math.max(0, snap.deadlineAt - this.host.serverNow());
@@ -816,9 +826,9 @@ export class TableView {
     this.timeEl.classList.toggle("mine", mine);
     this.timeEl.classList.toggle("hot", left <= 5000);
     const p = Math.max(0, Math.min(1, left / (TURN_SEC * 1000)));
-    for (const seat of [0, 1, 2] as SeatNo[]) {
-      const refs = this.seats[seat]!;
-      const on = snap.turn === seat;
+    for (const slot of [0, 1, 2] as SeatNo[]) {
+      const refs = this.seats[slot]!;
+      const on = snap.turn !== null && this.slotOf(snap.turn) === slot;
       refs.root.classList.toggle("ticking", on);
       refs.tn.textContent = on ? String(sec) : "";
       if (on) refs.ring.style.setProperty("--p", p.toFixed(3));
@@ -849,8 +859,14 @@ export class TableView {
   }
 
   private play(): void {
+    const snap = this.snap;
     const cards = [...this.host.picked];
     if (!cards.length) return;
+    const prev = snap && snap.lastPlay && snap.lastPlay.seat !== snap.seat ? snap.lastPlay.combo : null;
+    if (!canPlay(cards, prev)) {
+      this.refuse();
+      return;
+    }
     this.sfx.click();
     this.host.setPicked([]);
     this.host.act({ kind: "play", cards }, (copy: TableSnapshot) => {
@@ -858,7 +874,86 @@ export class TableView {
     });
   }
 
-  /** 提示：跟牌时列能压住的，领出时列各种牌型的最小一手，连点就轮着换。 */
+  /**
+   * 手牌上的拖动连选：按住之后划过的牌一起选上（从选中的牌开始划就是一起取消），
+   * 没拖动就是一次点击 = 同点数全选 / 全取消。
+   * 选中逻辑全走指针事件：pointerdown 上 preventDefault 会让浏览器不再补 click。
+   */
+  private bindDrag(): void {
+    const hand = this.handEl;
+    hand.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const card = this.cardAt(e.target);
+      if (card === null) return;
+      this.drag = { on: !this.host.picked.has(card), moved: false, last: card, start: card };
+      hand.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    hand.addEventListener("pointermove", (e) => {
+      const drag = this.drag;
+      if (!drag) return;
+      const card = this.cardAt(document.elementFromPoint(e.clientX, e.clientY));
+      if (card === null || card === drag.last) return;
+      drag.last = card;
+      if (!drag.moved) {
+        drag.moved = true;
+        this.pick(drag.start, drag.on);
+        this.sfx.click();
+      }
+      this.pick(card, drag.on);
+    });
+    const end = (): void => {
+      const drag = this.drag;
+      this.drag = null;
+      if (!drag || drag.moved) return;
+      this.pickRank(drag.start);
+    };
+    hand.addEventListener("pointerup", end);
+    hand.addEventListener("pointercancel", end);
+  }
+
+  private cardAt(node: EventTarget | null): number | null {
+    const el = node instanceof Element ? node.closest(".pc-hand") : null;
+    if (!el || !this.handEl.contains(el)) return null;
+    const raw = (el as HTMLElement).dataset.card;
+    const card = raw === undefined ? Number.NaN : Number(raw);
+    return Number.isFinite(card) ? card : null;
+  }
+
+  private pick(card: number, on: boolean): void {
+    const next = new Set(this.host.picked);
+    if (on) next.add(card);
+    else next.delete(card);
+    this.host.setPicked([...next]);
+  }
+
+  /** 点一张牌 = 同点数的全选 / 全取消（QQ 的手感）。 */
+  private pickRank(card: number): void {
+    const rank = faceOf(card).rank;
+    const same = this.snap ? this.snap.hand.filter((c) => faceOf(c).rank === rank) : [card];
+    const on = !this.host.picked.has(card);
+    const next = new Set(this.host.picked);
+    for (const c of same) {
+      if (on) next.add(c);
+      else next.delete(c);
+    }
+    this.host.setPicked([...next]);
+    this.sfx.click();
+  }
+
+  /** 出的牌不合法：抖一下手牌 + 一句话，不静默失败。 */
+  private refuse(): void {
+    this.sfx.click();
+    const hand = this.handEl;
+    hand.classList.remove("shake");
+    void hand.offsetWidth;
+    hand.classList.add("shake");
+    window.clearTimeout(this.shakeHandTimer);
+    this.shakeHandTimer = window.setTimeout(() => hand.classList.remove("shake"), 460);
+    this.host.toast(tr("不能这么出"));
+  }
+
+  /** 提示：跟牌时列能压住的，领出时列所有牌型，连点就一份一份轮着换。 */
   private hint(): void {
     const snap = this.snap;
     if (!snap || snap.seat === null || snap.turn !== snap.seat) return;
@@ -885,6 +980,17 @@ export class TableView {
     const mine = snap && snap.seat !== null ? snap.seats[snap.seat] : undefined;
     if (mine?.isHost) this.host.close();
     else this.host.leave();
+  }
+
+  /**
+   * 绝对座位 → 视觉槽位。出牌顺序是逆时针：自己永远在下面，下家在右边，上家在左边。
+   * 没有座位（旁观 / 大厅）时按绝对座位摆。
+   */
+  private slotOf(seat: SeatNo): SeatNo {
+    const me = this.mySeat;
+    if (me === null) return seat;
+    const rel = (seat - me + 3) % 3;
+    return (rel === 1 ? 2 : rel === 2 ? 1 : 0) as SeatNo;
   }
 
   private mkSeat(seat: SeatNo): SeatRefs {

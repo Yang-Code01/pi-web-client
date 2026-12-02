@@ -866,6 +866,27 @@
   animation: ddz-deal 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
   animation-delay: calc(var(--i, 0) * 16ms);
 }
+/* 出的牌不合法时抖一下：让人知道“点了，但这么出不行”，不是没反应。 */
+.ddz-hand.shake {
+  animation: ddz-hand-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes ddz-hand-shake {
+  15% {
+    transform: translateX(-7px);
+  }
+  30% {
+    transform: translateX(6px);
+  }
+  45% {
+    transform: translateX(-5px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+  80% {
+    transform: translateX(-2px);
+  }
+}
 
 /* ---------------------------------------------------------------- 操作区 */
 
