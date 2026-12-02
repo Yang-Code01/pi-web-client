@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { Terminals } from "../src/terminal.ts";
+import { AiQuota } from "../src/term-quota.ts";
 
 // node-pty 的 ConPTY 句柄会把事件循环挂住：用例跑完给一秒收尾，然后退出。
 after(() => setTimeout(() => process.exit(process.exitCode ?? 0), 1000).unref());
@@ -63,6 +64,18 @@ test("admin tabs count the same way: an eighth tab is still allowed", async () =
     assert.equal(res.error, undefined, `admin tab #${i} was refused: ${res.error ?? ""}`);
   }
   assert.equal(terminals.list().length, 8);
+});
+
+test("quota counts the commands that are still starting (they wait for UAC, tags do not exist yet)", () => {
+  const quota = new AiQuota();
+  const tab = (owner) => ({ ai: { owner, endedAt: null } });
+  const nineteen = Array.from({ length: 19 }, (_, i) => [`t${i}`, tab("o")]);
+  assert.equal(quota.refusal("o", nineteen), null, "19 running is fine");
+  // 第 20 条正在等 UAC：它还没有标签，但名额已经占了 —— 同时到达的第 21 条必须被挡回去。
+  quota.reserve("o");
+  assert.equal(quota.refusal("o", nineteen)?.errCode, "term_ai_limit");
+  quota.release("o");
+  assert.equal(quota.refusal("o", nineteen), null, "released → a new one may start");
 });
 
 test("AI commands: seven running at once, none refused", () => {

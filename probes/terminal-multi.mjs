@@ -209,6 +209,12 @@ ok(tallAfter > tallBefore + 20, `折叠把高度还给正文 (${Math.round(tallB
 
 // --- it remembers across a reload -----------------------------------------------------------------
 await page.reload({ waitUntil: "domcontentloaded" });
+// 刷新后偶尔会先落在登录页（桥那一刻的 cookie 验不过），跟首次登录同一条路再进一次。
+await page.waitForSelector('.session-card, .new-session, input[type="password"]', { timeout: 20000 });
+if (await page.locator('input[type="password"]').count()) {
+  await page.fill('input[type="password"]', pass);
+  await page.click('button:has-text("进入")');
+}
 await page.waitForSelector(".session-card, .new-session", { timeout: 20000 });
 await sleep(1200);
 await openDock();

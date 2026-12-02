@@ -25,11 +25,11 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
 import { TermLog } from "./term-log.ts";
-import { aiRunningRefusal, aiTabsToDrop } from "./term-quota.ts";
-import { availableShells, pickShell, shellEnv, type ShellChoice } from "./term-shells.ts";
+import { AiQuota } from "./term-quota.ts";
+import { availableShells, commandShell, pickShell, shellEnv, type ShellChoice } from "./term-shells.ts";
 
 // 老调用方（`bridge/tests/shells.mjs`、`term-remote.ts`）还从 `terminal.ts` 拿这两个名字。
-export { availableShells, type ShellChoice };
+export { availableShells, commandShell, type ShellChoice };
 
 export interface TermHooks {
   onData: (id: string, data: string) => void;
@@ -105,32 +105,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-/**
- * The process an AI tab runs (#815): the command itself under a non-interactive shell, still in a
- * pty (ConPTY: no window). PowerShell's own exit code for `-Command` is 0/1, so the wrapper hands
- * back the last native exit code when there is one.
- */
-export function commandShell(
-  command: string,
-  platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env,
-  exists: (f: string) => boolean = fs.existsSync,
-): ShellChoice | null {
-  if (platform === "win32") {
-    const ps = availableShells(platform, env, exists).find((s) => s.id === "pwsh" || s.id === "powershell");
-    if (!ps) return null;
-    const script = `$global:LASTEXITCODE = 0\n${command}\n$__ok = $?\nif ($global:LASTEXITCODE) { exit $global:LASTEXITCODE }\nif (-not $__ok) { exit 1 }\nexit 0`;
-    return {
-      id: ps.id,
-      label: ps.label,
-      file: ps.file,
-      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-    };
-  }
-  const sh = env.SHELL && exists(env.SHELL) ? env.SHELL : "/bin/sh";
-  return { id: "sh", label: sh.split("/").pop() ?? "sh", file: sh, args: ["-lc", command] };
-}
-
 /** Windows: take the whole process tree of an AI tab's shell (see `Terminals.kill`). */
 function killTree(pid: number | undefined): void {
   if (process.platform !== "win32" || !pid) return;
@@ -178,6 +152,8 @@ export class Terminals {
   /** Per-session elevated brokers (D496): the grant lives as long as the broker does. */
   private brokers = new Map<string, ElevatedBroker>();
   private readonly makeBroker: (onClosed: () => void) => ElevatedBroker;
+  /** AI 标签的数量规则（同时在跑 / 已退出留多少）；起命令前先占名额。 */
+  private readonly aiQuota = new AiQuota();
   /** Tests inject a broker that needs no UAC; only then may admin commands run off Windows. */
   private readonly customBroker: boolean;
 
@@ -207,7 +183,7 @@ export class Terminals {
 
   /** 同时在跑的 AI 命令到顶了？到顶就返回该回给调用方的拒绝（规则在 `term-quota.ts`）。 */
   private aiValve(owner: string) {
-    return aiRunningRefusal(this.terms, owner);
+    return this.aiQuota.refusal(owner, this.terms);
   }
 
   /**
@@ -215,7 +191,7 @@ export class Terminals {
    * 它们早就退出了 —— 这里丢的是标签，不是进程。
    */
   private trimAiTabs(owner: string): void {
-    for (const id of aiTabsToDrop(this.terms, owner)) {
+    for (const id of this.aiQuota.dropIds(owner, this.terms)) {
       this.terms.delete(id);
       this.hooks.onGone?.(id);
     }
@@ -366,6 +342,13 @@ export class Terminals {
     const owner = String(opts.owner ?? "");
     const valve = this.aiValve(owner);
     if (valve) return valve;
+    // 起一条要等 UAC（最长两分钟）：先把名额占上，注册成标签再放回去 —— 只查一次的话，
+    // 同时到达的一批都能在这一段里挤过去，上限就挡不住死循环了。
+    return this.aiQuota.within(owner, () => this.spawnAdminAi(owner, opts));
+  }
+
+  /** `openAdminCommand` 的本体：拿中转、起命令、注册标签；名额由调用方占好。 */
+  private async spawnAdminAi(owner: string, opts: TermOpenSpec & { command: string }) {
     const broker = await this.ensureBroker(owner, opts.grant);
     if ("error" in broker) return broker;
     const cols = clamp(opts.cols ?? 120, 20, 400);

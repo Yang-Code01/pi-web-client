@@ -61,3 +61,29 @@ export function shellEnv(): Record<string, string> {
   env.COLORTERM = "truecolor";
   return env;
 }
+
+/**
+ * The process an AI tab runs (#815): the command itself under a non-interactive shell, still in a
+ * pty (ConPTY: no window). PowerShell's own exit code for `-Command` is 0/1, so the wrapper hands
+ * back the last native exit code when there is one.
+ */
+export function commandShell(
+  command: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (f: string) => boolean = fs.existsSync,
+): ShellChoice | null {
+  if (platform === "win32") {
+    const ps = availableShells(platform, env, exists).find((s) => s.id === "pwsh" || s.id === "powershell");
+    if (!ps) return null;
+    const script = `$global:LASTEXITCODE = 0\n${command}\n$__ok = $?\nif ($global:LASTEXITCODE) { exit $global:LASTEXITCODE }\nif (-not $__ok) { exit 1 }\nexit 0`;
+    return {
+      id: ps.id,
+      label: ps.label,
+      file: ps.file,
+      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    };
+  }
+  const sh = env.SHELL && exists(env.SHELL) ? env.SHELL : "/bin/sh";
+  return { id: "sh", label: sh.split("/").pop() ?? "sh", file: sh, args: ["-lc", command] };
+}
