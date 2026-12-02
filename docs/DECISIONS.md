@@ -10028,3 +10028,19 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - `occupiedBy` 改成比较真实路径：Windows 临时目录常是 8.3 短名，git 给长名，只比字面会把自己当成「被别处检出」（`hotdeploy-stash-unit` 在这类机器上因此挂在 step 1）。
 - **「要不要暂存」与「暂存干净没有」按同一口径**：stash 去掉 `-u` 之后，两处判断还在数未跟踪文件 —— 工作区里只要有一个（模型文件、临时脚本），`--stash` 就稳定报 `stash-failed`；只有未跟踪文件时 `stash push` 还是空操作、随后找不到 stash。现在两处都只看已跟踪文件（`changedFiles({ untracked: false })`）；不带 `--stash` 时的「有未提交改动」拦截口径不变。`hotdeploy-stash-unit` ③ 断言真走到编译、新增 ③b「只有未跟踪文件」。
 - **web 先编到 `dist.next`，过了门禁才换成 `dist`**：桥直接从磁盘给页面，tsc 与 vite 并行后 tsc 失败时 `dist` 已经被换掉，旧脑会把没过类型检查的包发给刷新的用户。`web/scripts/promote-dist.mjs` 负责换（两次 rename，Windows 上 rename 被占用时退回清空再拷）；根 `scripts/build.mjs` 传 `PI_WEB_DEFER_PROMOTE=1`，**所有**包都过了才换 —— 否则 bridge 编挂、web 已换新也是同一个问题。实测：注入一个 TS 错误后 `web/dist` 的 mtime 不变；`--only bridge,web` 里 bridge 编挂时 `web/dist` 也不变。
+
+## D498 引入代码规范：ESLint（type-checked）+ Prettier + 全仓行数棘轮 + husky + CI（spec #841，用户 2026-12-02「防止再出现 app.ts 这么大的文件」）
+
+**决定**：一个 PR 落地，细则与理由见 `docs/CODING-STANDARDS.md`。
+
+- **工具**：ESLint flat config + typescript-eslint `recommendedTypeChecked` + `stylisticTypeChecked`（只对 `web/src` `bridge/src` `bridge/ext` `peer/src`），脚本类 `.mjs` 只跑 `@eslint/js` recommended；Prettier（双引号、分号、2 空格、`printWidth` 120 —— 贴原风格，量过：0 tab、单引号 1.5k vs 双引号 157k）。
+- **防巨石**：新代码 `max-lines` 800 / `max-lines-per-function` 80 / `complexity` 15。存量违规用 ESLint bulk suppressions（`eslint-suppressions.json`，约 8,900 处）只拦新增；但 suppressions 按「次数」计，已超标文件再长也只算 1 次，所以 `size-budget` 从「只管 app.ts」扩成**全仓棘轮**：格式化后超过 800 行的 60 个文件按当前行数登记，只许变小（脚本挪到 `tools/size-budget.mjs`，表在根 `size-budget.json`，`--tighten` 只降不升）。
+- **依赖方向**：`web`/`bridge`/`peer` 互不 import（白名单 4 个共享协议文件）、`import-x/no-cycle`（引入时只有 `mailoauth ↔ mailtransport` 一个环）、只有 `main.ts` 能 import `app.ts`。
+- **卡点**：husky + lint-staged（暂存文件 prettier + eslint）；GitHub Actions `ci.yml`（format:check / lint / size-budget / typecheck），合入后由仓库主人设为 `main` ruleset 的必过项。
+- **全仓格式化**同一 PR 里单独一个提交，登记在 `.git-blame-ignore-revs`。格式化把 `styles.css` 里行尾的 `/* 不在 #app */` 挪到了 `}` 后面，viewport-units 守卫按行认标记，已手工放回声明行。
+
+**为什么**：`app.ts` 是在「没有任何约束」的情况下长到 27,692 行的；`size-budget` 只管一个文件，`peer/main.ts`、`bridge/index.ts`、`sessions.ts` 已各 5,000+ 行照样在长。只管行数不够 —— 1,572 行的 `onMessage` 是同一种病，类型层面的 `any` 传染与漏 `await` 也是可维护性问题，所以对齐大型 TS 项目的完整规范。存量不强制清理（用户：「后续我会优化」），只保证不再变坏。
+
+**验证**：格式化前后跑全部 169 个 `*-unit.mjs`，失败集合一致（9 个，均为 worktree 环境 / 需先 build，build 后其中 4 个通过）；`npm run build`、`npm run typecheck` 全绿。验收：81 行函数、复杂度 16、漏 await、801 行文件、web→bridge 实现、两模块互相 import、模块 import `../app.ts` 均报错，`frames.ts` 白名单不报；`web/src/peer/main.ts` 加一行 size-budget 红；钩子拒提交 lint 错误、自动格式化通过的文件。全仓 `eslint .` 约 1.5 分钟。
+
+**已知缺口**：已超标的函数在基线里只算 1 次，继续变长不会被拦。
