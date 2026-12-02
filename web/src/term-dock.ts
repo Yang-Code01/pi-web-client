@@ -497,6 +497,7 @@ export class TermDock {
     const name = twins ? `${base} #${twins + 1}` : base;
     const body = el("div", "term-body");
     body.dataset.id = id;
+    paintAdminMark(body, admin);
     this.termBodies!.append(body);
 
     const term = new Terminal({
@@ -798,4 +799,19 @@ export class TermDock {
     }
     return true;
   }
+}
+
+/**
+ * 提权终端在正文最左边、路径开始的地方挂一枚「管理员」（D504）。
+ *
+ * 头部不再单独挂旗：谁提权的，看它自己那屏的提示符左边就知道。标记是正文里的绝对定位元素，
+ * `.term-body.is-admin` 的左边距给出一条窄槽，路径从标记右边开始，不压字。
+ */
+function paintAdminMark(body: HTMLElement, admin: boolean): void {
+  if (!admin) return;
+  body.classList.add("is-admin");
+  const tag = el("span", "term-admin-tag", tr("管理员"));
+  tag.title = tr("管理员模式");
+  tag.setAttribute("aria-hidden", "true");
+  body.append(tag);
 }

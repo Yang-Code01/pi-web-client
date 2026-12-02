@@ -12028,7 +12028,8 @@ body.row-resizing {
   border-bottom: 1px solid var(--line-soft);
   font-size: 12px;
   color: var(--dim);
-  cursor: grab;
+  /* 拖动靠手势，不靠光标暗示：标题条上不再出现那只「✋ 抓手」（用户要求）。 */
+  cursor: default;
 }
 .term-head .spacer {
   flex: 1 1 auto;
@@ -12479,9 +12480,34 @@ body.row-resizing {
   display: flex;
 }
 .term-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 4px 4px 4px 8px;
+}
+/* 提权终端：正文最左边、路径开始的地方挂一枚「管理员」。给左侧留一条窄槽，
+   路径从标记右边开始，不压在提示符上。 */
+.term-body.is-admin {
+  padding-left: 58px;
+}
+.term-admin-tag {
+  position: absolute;
+  left: 8px;
+  top: 5px;
+  z-index: 2;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--warn, #b8860b) 32%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn, #b8860b) 12%, transparent);
+  color: var(--warn, #b8860b);
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+  user-select: none;
+}
+.term-admin-tag[hidden] {
+  display: none;
 }
 .term-body[hidden] {
   display: none;

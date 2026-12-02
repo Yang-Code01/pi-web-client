@@ -17,9 +17,6 @@
   --win-grip-x: 12px;
   /* 底栏右下角要给抓手让出的距离：抓手正好压住「确定 / 保存」那颗按钮的角，多留 8px 呼吸。 */
   --win-grip-foot-pad: calc(var(--win-grip-size) + 8px);
-  /* 抓手的记号：三条沿右下角斜着排的短线（macOS / Windows 都是这个形状）。
-     用 mask 而不是直接画 border，颜色才吃 `--faint` / `--accent`，深浅两套主题不用各写一份。 */
-  --win-grip-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 12L12 3M7.5 12L12 7.5M10.5 12L12 10.5' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 
 .win-grip {
@@ -33,19 +30,18 @@
 .win-grip::after {
   content: "";
   position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 14px;
-  height: 14px;
-  background-color: var(--faint, #8a8a8e);
-  -webkit-mask: var(--win-grip-mark) center / contain no-repeat;
-  mask: var(--win-grip-mark) center / contain no-repeat;
-  transition: background-color var(--dur-1, 140ms) var(--ease, ease);
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--faint, #8a8a8e);
+  border-bottom: 2px solid var(--faint, #8a8a8e);
+  border-radius: 0 0 4px 0;
 }
 .win-grip:hover::after,
 .win-grip.dragging::after,
 .win-grip:focus-visible::after {
-  background-color: var(--accent, #007aff);
+  border-color: var(--accent, #007aff);
 }
 .win-grip[hidden] {
   display: none;
