@@ -90,6 +90,25 @@
 
 .bl-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
+/* 力度条：靠左，和右侧的动作按钮分开 */
+.bl-power {
+  margin-right: auto;
+  align-self: center;
+  width: 168px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+}
+.bl-power[hidden] { display: none; }
+.bl-power > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, #7dd3fc), var(--accent));
+}
+
 /* 邀请人列表 */
 .bl-invite {
   position: fixed;

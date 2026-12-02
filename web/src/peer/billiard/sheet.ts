@@ -60,6 +60,8 @@ class BilliardSheet {
   private holding = false;
   private heldSince = 0;
   private pointer: { x: number; y: number } | null = null;
+  private readonly power: HTMLDivElement;
+  private readonly powerFill: HTMLElement;
 
   constructor(host: BilliardHost) {
     this.host = host;
@@ -72,6 +74,12 @@ class BilliardSheet {
     this.hud.className = "bl-hud";
     this.bar = document.createElement("div");
     this.bar.className = "bl-bar";
+    // 力度条：球杆后撤也能看出力度，但按住时指针常挡在杆上，给一条明确的读数。
+    this.power = document.createElement("div");
+    this.power.className = "bl-power";
+    this.power.hidden = true;
+    this.powerFill = document.createElement("i");
+    this.power.append(this.powerFill);
     this.root = document.createElement("div");
     this.root.className = "bl-sheet";
   }
@@ -248,11 +256,11 @@ class BilliardSheet {
     const practice = button(tr("练一局"), "pri", () => void this.openTable(true));
     const duel = button(tr("和朋友打一局"), "", () => void this.openTable(false));
     this.hud.append(hint);
-    this.bar.append(practice, duel);
+    this.bar.append(this.power, practice, duel);
   }
 
   private paintBar(snap: BilliardSnapshot): void {
-    this.bar.replaceChildren();
+    this.bar.replaceChildren(this.power);
     if (snap.phase === "waiting") {
       this.bar.append(
         button(tr("邀请好友"), "pri", () => this.inviteModal()),
@@ -505,8 +513,19 @@ class BilliardSheet {
       this.table.charge = this.chargeNow();
       if (this.pointer) this.table.aimAt(this.pointer.x, this.pointer.y);
     }
+    this.paintPower();
     if (this.playing && this.track) this.playTrack(now);
     this.view.draw(now);
+  }
+
+  /** 力度条只在按住时露面；松手后隐藏，避免看着一条停在半路的读数以为还没发出去。 */
+  private paintPower(): void {
+    const live = this.holding && this.ready();
+    if (this.power.hidden === live) this.power.hidden = !live;
+    if (!live) return;
+    const pct = Math.round(Math.min(1, Math.max(0, this.table.charge)) * 100);
+    this.powerFill.style.width = `${pct}%`;
+    this.power.dataset.power = String(pct);
   }
 
   /** 把轨迹帧铺到本地球表上（帧间线性插值，20fps 看起来也不会一顿一顿） */

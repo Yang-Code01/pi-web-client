@@ -272,12 +272,13 @@ export class BilliardView {
     // 袋口 / 球杆 / 台面细节都裁在外框内，不让它们吃到页面背景上
     this.clipRail(() => this.drawPockets());
     this.drawPreview(this.table.preview());
-    for (const ball of this.table.balls) if (!ball.sunk) this.drawBall(ball);
-    if (!this.table.white.sunk) this.drawBall(this.table.white);
-    this.drawExits();
+    // 球杆在球之前画：贴着台边的杆尾会被球遮住，跟真台面上一样。
     if (this.table.phase === "ready" || this.table.phase === "stroke") {
       this.clipRail(() => this.drawCue());
     }
+    for (const ball of this.table.balls) if (!ball.sunk) this.drawBall(ball);
+    if (!this.table.white.sunk) this.drawBall(this.table.white);
+    this.drawExits();
     ctx.restore();
     void now;
   }
