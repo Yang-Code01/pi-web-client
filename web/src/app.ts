@@ -4894,7 +4894,7 @@ export class App {
       : last.file?.name
         ? tr("[文件] {p1}", { p1: String(last.file.name) })
         : tr("发来一条新消息");
-    // 桥上的认领点说了算：另一个 origin / 另一个页面已经弹过，这条就静默（D5xx）。
+    // 桥上的认领点说了算：另一个 origin / 另一个页面已经弹过，这条就静默（D499）。
     const who = newest as { nodeId?: string; nickname?: string; unread?: number };
     const threadId = String(who.nodeId ?? "");
     if (!(await claimPeerNotify(threadId))) return;

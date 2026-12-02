@@ -1,10 +1,10 @@
-import type { Entry, MixedPart, NotePayload } from "./history.ts";
+import type { Entry, MixedPart, NotePayload, PeerIdentity } from "./history.ts";
 import { MAX_TEXT_BYTES } from "./limits.ts";
 import { normalizeMixedParts } from "./mixed-message.ts";
 import { normalizeNote } from "./note.ts";
 
 /**
- * 编辑一条已发消息（D5xx）。
+ * 编辑一条已发消息（D499）。
  *
  * 和撤回同一套形状：历史是 append-only 的，编辑本身也是一行 `kind:"edit"`，指向被改的那条；
  * `foldEntries` 折叠时把它盖上去（看 `history.ts`），原文永远留在 JSONL 里。协议侧只做三件事：
@@ -99,15 +99,45 @@ function patchMixedParts(original: MixedPart[] | null, raw: unknown): MixedPart[
   const after = parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : []));
   if (before.length !== after.length || before.some((id, i) => id !== after[i]))
     throw new Error("附件不能增删或挪位置");
-  for (const part of parts) {
-    if (part.kind !== "text") continue;
-    if (Buffer.byteLength(part.text, "utf8") > MAX_TEXT_BYTES) throw new Error("太长（上限 32 KB）");
-  }
-  return parts;
+  const known = new Map(original.flatMap((part) => (part.kind === "file" ? [[part.fileId, part] as const] : [])));
+  return parts.map((part) => {
+    if (part.kind === "text") {
+      if (Buffer.byteLength(part.text, "utf8") > MAX_TEXT_BYTES) throw new Error("太长（上限 32 KB）");
+      return part;
+    }
+    // 附件的 name / size / mime / sha256 / 宽高一律用**原消息那一份**：patch 里带什么都不认，
+    // 否则改一次就能把对端卡片的描述改成跟字节对不上（评审 #847）。
+    return known.get(part.fileId) ?? part;
+  });
 }
 
 /** 这条消息能不能改：撤回过的、系统灰条、回执 / 回应 / 固定这些控制行都不行。 */
 export function editable(entry: Entry): boolean {
   if (entry.kind !== "text" && entry.kind !== "mixed" && entry.kind !== "file" && entry.kind !== "note") return false;
   return true;
+}
+
+/** 收到的 `kind:"edit"` 信封：`control` 是消息体，`group` 是群快照（与其它控制消息同形）。 */
+export interface EditControl {
+  from?: PeerIdentity;
+  id?: string;
+  target?: string;
+  at?: number;
+  edit?: unknown;
+  group?: string;
+}
+
+/**
+ * 信封拆成定型的两块：`readBody` 给回来的可能是 `null`（JSON 就是 `null`），全当缺参数。
+ * `accept()` 那边传的是整个 body，控制消息在 `control` 里。
+ */
+export function editEnvelope(raw: unknown): { control: EditControl; group?: unknown } {
+  const envelope = (raw ?? {}) as { control?: EditControl; group?: unknown };
+  return { control: envelope.control ?? {}, group: envelope.group };
+}
+
+/** `/edit` 路由的入参：同样挡掉 `null` body，别把内部 TypeError 当 400 回给页面。 */
+export function editArgs(raw: unknown): { peer: string; id: string; patch: unknown } {
+  const body = (raw ?? {}) as { peer?: string; id?: string; edit?: unknown };
+  return { peer: String(body.peer ?? ""), id: String(body.id ?? ""), patch: body.edit };
 }

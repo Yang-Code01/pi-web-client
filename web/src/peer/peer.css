@@ -647,7 +647,7 @@ body.embedded .brand .nm {
 .msg .tm .bad {
   color: var(--danger);
 }
-/* 「已编辑」：时间旁边一小截，不抢眼球（D5xx）。 */
+/* 「已编辑」：时间旁边一小截，不抢眼球（D499）。 */
 .msg .tm .edited {
   color: var(--faint);
   font-style: italic;
@@ -934,7 +934,7 @@ body.embedded .brand .nm {
 }
 /* 输入区正文（#515）：与记录面板同一个 RichEditor。空态一行，跟内容长高；
  * 上限按「面板可用高 × 50%（窄版 40%，再封顶 520px）」算，由 `fitPeerComposer()` 写 inline
- * height（D5xx，与大界面会话框同一套口径）。这里不要写 max-height：会把 inline 那一路顶掉。 */
+ * height（D499，与大界面会话框同一套口径）。这里不要写 max-height：会把 inline 那一路顶掉。 */
 .peer-rich {
   min-height: 44px;
   overflow-y: auto;
@@ -2687,7 +2687,7 @@ body.embedded .brand .nm {
   line-height: 0;
 }
 .mixed-parts {
-  /* 一件一行（D5xx）：以前是 flex-wrap，两个文件卡会挤在同一行、文字跟在后面。
+  /* 一件一行（D499）：以前是 flex-wrap，两个文件卡会挤在同一行、文字跟在后面。
    * 竖排之后附件与文字按发送顺序自上而下，卡片撑满气泡内宽。 */
   display: flex;
   flex-direction: column;
@@ -3559,7 +3559,7 @@ body.embedded .brand .nm {
 
 /* 暂存附件托盘：粘贴 / 拖入 / 选择器挑的文件先停在输入框上方，按发送才发。 */
 .stage-tray {
-  /* 一件一行（D5xx）：横排时三个附件会挤成一条，文件名全靠省略号。 */
+  /* 一件一行（D499）：横排时三个附件会挤成一条，文件名全靠省略号。 */
   display: grid;
   gap: 4px;
   padding: 8px 8px 2px;

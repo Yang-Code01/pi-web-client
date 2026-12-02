@@ -142,3 +142,22 @@ test("applyEdit：记录包整份替换（截图清单跟着新那份走）", ()
   assert.equal(target.note.status, "done");
   assert.equal(target.edited, true);
 });
+
+test("混合消息：附件的 name / size / mime 一律取原消息那份（patch 里的不认）", () => {
+  const mixed = entry({
+    kind: "mixed",
+    text: undefined,
+    parts: [
+      { kind: "text", text: "<p>正文</p>" },
+      { kind: "file", fileId: "f1", file: { name: "a.md", size: 3, mime: "text/markdown" } },
+    ],
+  });
+  const patch = normalizeEdit(mixed, {
+    parts: [
+      { kind: "text", text: "<p>改过</p>" },
+      { kind: "file", fileId: "f1", file: { name: "假名字.bin", size: 999_999, mime: "application/zip" } },
+    ],
+  });
+  const file = patch.parts?.find((part) => part.kind === "file");
+  assert.deepEqual(file?.kind === "file" ? file.file : null, { name: "a.md", size: 3, mime: "text/markdown" });
+});

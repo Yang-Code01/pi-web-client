@@ -5,7 +5,7 @@ import { h, iconBtn } from "./dom.ts";
 import { partsToComposeHtml, splitMixedComposeHtml } from "./mixed-compose.ts";
 
 /**
- * 「编辑一条已发消息」的输入态（D5xx）。
+ * 「编辑一条已发消息」的输入态（D499）。
  *
  * 入口在消息菜单里，写的位置是**底部输入框**（不是气泡里就地改）：消息流每 2.5 秒轮询一次、
  * 有变化就整块换 DOM，气泡里的 `contenteditable` 会被下一条来信打断；底部这套有 `composeEl`
@@ -47,11 +47,21 @@ export interface EditUiHost {
   post<T>(url: string, body: unknown): Promise<T>;
 }
 
+/** 编辑器里的暂存 key（`s1` / `s2`…）↔ 真附件 id：胶囊只认前者，协议只认后者。 */
+interface EditingAttachment {
+  key: string;
+  fileId: string;
+  name: string;
+  size: number;
+}
+
 interface Editing {
   id: string;
   mixed: boolean;
   origin: EditTarget;
-  attachments: { key: string; name: string; size: number }[];
+  attachments: EditingAttachment[];
+  /** 进编辑态之前输入框里的内容：取消 / 保存完之后原样还回去，别把没发出去的草稿吃掉。 */
+  stash: string;
 }
 
 export class EditUi {
@@ -71,14 +81,19 @@ export class EditUi {
   start(target: EditTarget): void {
     const ed = this.host.editor();
     if (!ed) return;
-    const attachments = (target.parts ?? []).flatMap((part) =>
-      part.kind === "file" ? [{ key: part.fileId, name: part.file.name, size: part.file.size }] : [],
+    const attachments = (target.parts ?? []).flatMap((part, index) =>
+      part.kind === "file"
+        ? [{ key: `s${index + 1}`, fileId: part.fileId, name: part.file.name, size: part.file.size }]
+        : [],
     );
-    this.current = { id: target.id, mixed: target.kind === "mixed", origin: target, attachments };
+    // 进编辑态要覆盖输入框：先把用户还没发出去的那份存下来（取消 / 保存完 restore()）。
+    const stash = ed.html();
+    this.current = { id: target.id, mixed: target.kind === "mixed", origin: target, attachments, stash };
     if (target.kind === "mixed") {
+      const keys = new Map(attachments.map((item) => [item.fileId, item.key]));
       ed.setHtml(
-        partsToComposeHtml(target.parts ?? []),
-        (key) => attachments.find((a) => a.key === key)?.name ?? tr("附件"),
+        partsToComposeHtml(target.parts ?? [], (fileId) => keys.get(fileId) ?? ""),
+        (key) => attachments.find((item) => item.key === key)?.name ?? tr("附件"),
       );
     } else {
       // 老消息是纯文本：直接塞进 contenteditable 会把 `<` 当标签解析，先转义。
@@ -103,20 +118,25 @@ export class EditUi {
     bar.append(row);
   }
 
-  /** 取消：清空输入框与编辑态（草稿不落盘 —— 编辑的不是新消息）。 */
+  /** 取消：退出编辑态并把进编辑之前那份草稿还回去（不是清空输入框）。 */
   cancel(): void {
     if (!this.current) return;
+    const stash = this.current.stash;
     this.current = null;
-    this.host.editor()?.setHtml("");
-    this.host.paintEmpty();
+    this.restore(stash);
     this.paint();
   }
 
-  /** 换会话 / 重开输入框时把编辑态丢掉（底部编辑器已经是别人的了）。 */
+  /** 换会话 / 重开输入框时只丢编辑态：编辑器马上就是别人的了，不该往新会话里恢复草稿。 */
   reset(): void {
-    if (!this.current) return;
     this.current = null;
     this.paint();
+  }
+
+  /** 把进编辑态之前那份内容还回输入框（`setHtml` 不会触发 onChange，草稿仍是原来那份）。 */
+  private restore(stash: string): void {
+    this.host.editor()?.setHtml(stash);
+    this.host.paintEmpty();
   }
 
   /** 保存：按原消息的种类组 patch，只发被改的那一份内容。 */
@@ -125,21 +145,18 @@ export class EditUi {
     const ed = this.host.editor();
     const threadId = this.host.threadId();
     if (!editing || !ed || !threadId || this.host.busy()) return;
+    const stash = editing.stash;
     const html = ed.html();
-    let edit: Record<string, unknown>;
-    if (editing.mixed) {
-      edit = { parts: this.wireParts(editing, html) };
-    } else {
-      const text = hasRichMarkup(html) ? html : plainText(html).trim();
-      if (!text.trim()) return this.host.toast(tr("不能改成空消息"));
-      edit = { text };
-    }
+    const text = hasRichMarkup(html) ? html : plainText(html).trim();
+    if (!editing.mixed && !text.trim()) return this.host.toast(tr("不能改成空消息"));
     this.host.setBusy(true);
     try {
+      // 组 patch 也放在 try 里：混合消息的附件对不上时 `wireParts` 会抛，落成未处理的
+      // rejection 时用户既看不到提示、也退不出编辑态（评审 #847）。
+      const edit = editing.mixed ? { parts: this.wireParts(editing, html) } : { text };
       const res = await this.host.post<{ local?: boolean }>("/api/peer/edit", { peer: threadId, id: editing.id, edit });
       this.current = null;
-      ed.setHtml("");
-      this.host.paintEmpty();
+      this.restore(stash);
       this.paint();
       await this.host.refresh(threadId);
       if (res?.local) this.host.toast(tr("对方不在线或版本旧：这次只在你这边生效"));
@@ -152,14 +169,16 @@ export class EditUi {
 
   /** 把输入框里的内容拆回混合消息的片段：附件整件沿用原来那份元数据（字节不重传）。 */
   private wireParts(editing: Editing, html: string): unknown[] {
+    const byKey = new Map(editing.attachments.map((item) => [item.key, item]));
     const files = new Map(
       (editing.origin.parts ?? []).flatMap((part) => (part.kind === "file" ? [[part.fileId, part.file] as const] : [])),
     );
     return splitMixedComposeHtml(html, editing.attachments).map((part) => {
       if (part.kind === "text") return { kind: "text", text: part.text };
-      const file = files.get(part.key);
-      if (!file) throw new Error(tr("附件对不上，先取消再重来"));
-      return { kind: "file", fileId: part.key, file: { name: file.name, size: file.size, mime: file.mime } };
+      const item = byKey.get(part.key);
+      const file = item ? files.get(item.fileId) : undefined;
+      if (!item || !file) throw new Error(tr("附件对不上，先取消再重来"));
+      return { kind: "file", fileId: item.fileId, file: { name: file.name, size: file.size, mime: file.mime } };
     });
   }
 }

@@ -1,8 +1,9 @@
 import { tr } from "../i18n/index.ts";
+import { plainText, textToRich } from "../notes/rich.ts";
 import { h } from "./dom.ts";
 
 /**
- * 「编辑一条已发消息」的入口分发与小弹层（D5xx）。
+ * 「编辑一条已发消息」的入口分发与小弹层（D499）。
  *
  * 文字 / 混合消息进底部输入框（`edit-ui.ts`）；文件卡只换显示名、记录包改标题 / 正文 /
  * 分类 / 状态，这两个各开一个小弹层 —— 底部输入框装不下它们的字段。
@@ -87,7 +88,9 @@ function renameFileModal(host: EditFormsHost, e: EditableEntry): void {
     }
   };
   input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") void go();
+    // 组字中上屏的那一下回车不是「提交」；`save.disabled` 时请求已经在飞，别重复 POST。
+    if (ev.key !== "Enter" || ev.isComposing || save.disabled) return;
+    void go();
   });
 }
 
@@ -99,11 +102,9 @@ function editNoteModal(host: EditFormsHost, e: EditableEntry): void {
   const title = host.input(tr("标题"));
   title.value = note.title;
   title.maxLength = 200;
-  // 正文是净化过的 HTML：弹层里按纯文本改，没改动就原样发回去（格式不会因为改个标题就丢）。
-  const plainBody = note.body
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  // 正文是净化过的 HTML：弹层里按**纯文本**改（`plainText` 保留段落与 `<br>` 的换行，
+  // 不是把整篇压成一行）。没改动就原样发回去，格式不会因为只改了标题就丢。
+  const plainBody = plainText(note.body);
   const body = h("textarea", "note-edit-body");
   body.value = plainBody;
   const kind = pickSelect(host.kinds, note.kind);
@@ -129,7 +130,9 @@ function editNoteModal(host: EditFormsHost, e: EditableEntry): void {
       await host.submit(e, {
         note: {
           title: nextTitle,
-          body: body.value === plainBody ? note.body : body.value,
+          // 改过就把纯文本按「空行切段、单换行当 <br>」写回富文本（并转义一次），
+          // 不能把 textarea 里的裸文本直接当 HTML 存 —— `&`、`<` 会被二次转义（评审 #847）。
+          body: body.value === plainBody ? note.body : textToRich(body.value),
           kind: kind.value,
           status: status.value,
         },

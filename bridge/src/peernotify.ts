@@ -3,7 +3,7 @@ import type { Notifier } from "./notify.ts";
 import type { PeerThread } from "./peer.ts";
 
 /**
- * 内网通新消息的系统通知：**一条消息只该弹一次**（D5xx）。
+ * 内网通新消息的系统通知：**一条消息只该弹一次**（D499）。
  *
  * 之前三条路各弹各的 —— 主页面 `pollPeer`、`/peer` 单开页、桥的 Web Push —— 互相不知道
  * 对方弹过；两个浏览器 origin（`127.0.0.1` 与 `localhost`）开着同一份桥时，同一条消息就
@@ -49,7 +49,8 @@ export function peerNotifyText(thread: PeerThread): { title: string; body: strin
 /**
  * 把「内网通新消息 → 桌面通知」接到桥的 notifier 上。
  *
- * 没有 Web Push 订阅时**不认领**：认了也没人能弹，反而会把页面那条也挡掉。
+ * 没有任何送达渠道（Web Push 订阅与微信都不可用）时**不认领**：认了也没人能弹，反而
+ * 会把页面那条也挡掉。
  * 返回认领点，`/api/peer/notify-claim` 与页面共用同一份。
  */
 export function watchPeerNotify(opts: {
@@ -61,10 +62,15 @@ export function watchPeerNotify(opts: {
   const claims = new PeerNotifyClaims();
   opts.peer.onNew((thread) => {
     if (!opts.shouldNotify()) return;
-    if (opts.notifier.subscriptionCount() === 0) return;
+    // 桥这边得有**至少一条**送达渠道才认领：Web Push 订阅或微信。只看订阅数会把只配了
+    // 微信的人从这次改动起变成「永远收不到」（评审 #847）。认领了却弹不出来的话，还会
+    // 把页面那条也一起挡掉。
+    if (opts.notifier.subscriptionCount() === 0 && !opts.notifier.wechatReady) return;
     if (!claims.claim(thread.nodeId)) return;
     const { title, body } = peerNotifyText(thread);
-    void opts.notifier.notify(title, body, opts.link());
+    // tag 带上会话：同一会话的重复推送在每个 origin 内按 tag 折叠（跨 origin 的订阅是各自
+    // 独立的 Web Push 端点，桥这边分不出「同一台机器的两个 origin」与「两台设备」）。
+    void opts.notifier.notify(title, body, opts.link(), false, { tag: `peer-${thread.nodeId}` });
   });
   return claims;
 }

@@ -505,7 +505,7 @@ export class PeerHost {
     return this.request("POST", "/send", body);
   }
 
-  /** 编辑一条自己发过的消息（D5xx）：能同步就同步，`local:true` = 这次只在本机生效。 */
+  /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
   edit(peer: string, id: string, edit: unknown): Promise<{ ok: boolean; at: number; local: boolean }> {
     return this.request("POST", "/edit", { peer, id, edit });
   }

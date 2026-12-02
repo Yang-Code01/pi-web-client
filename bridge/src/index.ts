@@ -1431,16 +1431,16 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    // 编辑一条已发消息（D5xx）：`local:true` 表示这次只在本机生效（对方离线 / 版本旧）。
+    // 编辑一条已发消息（D499）：`local:true` 表示这次只在本机生效（对方离线 / 版本旧）。
     if (url.pathname === "/api/peer/edit" && req.method === "POST") {
-      const body = (await readBody(req).catch(() => ({}))) as { peer?: string; id?: string; edit?: unknown };
+      const body = (await readBody(req).catch(() => ({}))) as { peer?: string; id?: string; edit?: unknown } | null;
       try {
-        return json(res, 200, await peer.edit(String(body.peer ?? ""), String(body.id ?? ""), body.edit));
+        return json(res, 200, await peer.edit(String(body?.peer ?? ""), String(body?.id ?? ""), body?.edit));
       } catch (err) {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    // 认领一条会话通知：多个页面 / 多个 origin 只有第一个认领的能弹（D5xx）。
+    // 认领一条会话通知：多个页面 / 多个 origin 只有第一个认领的能弹（D499）。
     if (url.pathname === "/api/peer/notify-claim" && req.method === "POST")
       return claimRoute(req, res, peerNotify, { readBody, json });
     // P3：撤回 / 输入中。
@@ -3702,7 +3702,7 @@ async function main(): Promise<void> {
   const shouldNotify = (): boolean => notifier.enabled && !anyPresent();
 
   /**
-   * D299 / P4：内网通的新消息也走同一条通知管道；认领点见 `peernotify.ts`（D5xx：一条只弹一次、
+   * D299 / P4：内网通的新消息也走同一条通知管道；认领点见 `peernotify.ts`（D499：一条只弹一次、
    * 同会话合成一条）。压制条件在 `PeerHost.pollThreads()` 里（自己发的 / 静音 / 免打扰 / 已经
    * 记过账），这里只看「人是不是在页面前」——在场就不推，跟 pi 会话的口径一致。
    */

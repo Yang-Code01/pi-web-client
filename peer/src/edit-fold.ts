@@ -1,7 +1,7 @@
 import type { Entry, ViewEntry } from "./history.ts";
 
 /**
- * 把一条 `kind:"edit"` 盖到原消息上（`foldEntries` 调它，D5xx）。
+ * 把一条 `kind:"edit"` 盖到原消息上（`foldEntries` 调它，D499）。
  *
  * 单独放在这个文件里，是为了让 `peer/test` 能直接测：`history.ts` / `groups.ts` 里的类用了
  * 参数属性，`node --test` 的 strip-only 模式一 import 就报 `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`。

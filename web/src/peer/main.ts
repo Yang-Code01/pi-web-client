@@ -362,7 +362,7 @@ let textInput: HTMLElement | null = null;
 let composer: RichEditor | null = null;
 let sendBtn: HTMLButtonElement | null = null;
 
-/** 编辑一条已发消息的输入态（D5xx）：写的是底部这个输入框，不是气泡里就地改。 */
+/** 编辑一条已发消息的输入态（D499）：写的是底部这个输入框，不是气泡里就地改。 */
 const editUi = new EditUi({
   threadId: () => S.thread,
   editor: () => composer,
@@ -894,7 +894,7 @@ async function pingUnread(): Promise<void> {
     const body = last
       ? (last.text ?? (last.file ? tr("[文件] {p1}", { p1: last.file.name }) : tr("发来一条新消息")))
       : "";
-    // 桥上的认领点说了算：另一个 origin 的页面已经弹过，这条就静默（D5xx）。
+    // 桥上的认领点说了算：另一个 origin 的页面已经弹过，这条就静默（D499）。
     if (!(await claimPeerNotify(t.nodeId))) continue;
     showPeerNotification({
       thread: t.nodeId,
@@ -984,10 +984,8 @@ async function loadContacts(): Promise<void> {
 }
 
 /**
- * 一条消息的指纹：状态 / 回应 / 已读 / 固定 / **正文与编辑**。
- *
- * 正文也算进去：编辑可能不改长度、更不改 id，只比 id + 状态的话改完页面不重画（D5xx）。
- * 正文用 `digest()`，整段字符串比较太贵。
+ * 一条消息的指纹：状态 / 回应 / 已读 / 固定 / **正文与编辑**。正文也算进去 —— 编辑可能不改
+ * 长度、更不改 id，只比 id + 状态的话改完页面不重画（D499）；整段比较太贵，用 `digest()`。
  */
 function entrySig(m: Entry): string {
   const note = m.note ? `${digest(m.note.title + m.note.body)}:${m.note.status}` : "";
@@ -1792,6 +1790,8 @@ function renderChat(): void {
   else if (readonly) compose = announceBar(t);
   else compose = composeBox(t);
   mainEl.append(compose);
+  // 量高度得等它进文档：没挂上去时 `scrollHeight` 是 0，恢复的多行草稿会被压成一行（评审 #847）。
+  if (compose === composeEl) fitPeerComposer();
   const topic = S.topic && t.group ? topicPane(t) : null;
   if (topic) mainEl.append(topic);
   searchHits = hits;
@@ -2698,7 +2698,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   msg.append(box);
   if (!ro) {
     // 一颗常显的「⋯」收口全部动作（复制 / 引用 / 转发 / 固定 / 编辑 / 撤回…）与表情条；
-    // 点气泡不再复制、右键仍当快捷键（D5xx）。
+    // 点气泡不再复制、右键仍当快捷键（D499）。
     const more = iconBtn("more", tr("消息操作"), () => messageMenuAt(more, e, t, mine, false));
     more.classList.add("msg-more");
     more.setAttribute("aria-haspopup", "menu");
@@ -2801,7 +2801,7 @@ function digest(text: string): number {
   return hash >>> 0;
 }
 
-/** 编辑入口：文字 / 混合进底部输入框，文件卡与记录包各走一个小弹层（D5xx）。 */
+/** 编辑入口：文字 / 混合进底部输入框，文件卡与记录包各走一个小弹层（D499）。 */
 function startEdit(e: Entry): void {
   startEditForm(editFormsHost, e);
 }
@@ -2854,7 +2854,7 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
   items.push({ label: e.pinned ? tr("取消固定") : tr("固定"), icon: "pin", run: () => void pinMessage(e, !e.pinned) });
   if (picKind(e)) items.push({ label: tr("添加到表情"), icon: "smile", run: () => void addStickerFromEntry(e) });
   if (mine && e.state === "failed") items.push({ label: tr("重发"), icon: "retry", run: () => void resend(e) });
-  // 编辑（D5xx）：自己发的、没撤回的都能改；文件卡改显示名、记录包改标题正文，都从这一颗进来。
+  // 编辑（D499）：自己发的、没撤回的都能改；文件卡改显示名、记录包改标题正文，都从这一颗进来。
   if (mine && !e.recalled) items.push({ label: tr("编辑"), icon: "pen", run: () => startEdit(e) });
   if (mine && Date.now() - e.at <= 120_000) {
     items.push({ label: tr("撤回"), icon: "trash", danger: true, run: () => void recall(e, t) });
@@ -4149,7 +4149,6 @@ function composeBox(t: Thread): HTMLElement {
   paintReplyBar();
   paintTray();
   editUi.paint();
-  fitPeerComposer();
 
   wrap.addEventListener("dragover", (ev) => {
     ev.preventDefault();
@@ -4248,7 +4247,7 @@ async function buildMixedParts(id: string, html: string, files: Staged[]): Promi
 }
 
 /**
- * 输入框长高（D5xx）：空态一行，随内容长到 `min(520px, 面板可用高 × 50%)`（窄版 40%）。
+ * 输入框长高（D499）：空态一行，随内容长到 `min(520px, 面板可用高 × 50%)`（窄版 40%）。
  *
  * 与大界面的会话框同一套口径（`App.fitComposer`），但这里不能写 `vh`：`#app` 上有 zoom，
  * `clientHeight` / `scrollHeight` 都是**布局 px**，量一次、写一次，不会被缩两遍（D123）。
@@ -4264,7 +4263,7 @@ function fitPeerComposer(): void {
 }
 
 async function send(): Promise<void> {
-  // 编辑态下这颗按钮是「保存」：不造新消息，只把改动盖到原来那条上（D5xx）。
+  // 编辑态下这颗按钮是「保存」：不造新消息，只把改动盖到原来那条上（D499）。
   if (editUi.active) return editUi.save();
   const id = S.thread;
   const ed = composer;

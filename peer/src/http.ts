@@ -18,7 +18,7 @@ import {
   saveAvatarFile,
 } from "./avatar-files.ts";
 import type { AvatarImage } from "./avatar-files.ts";
-import { buildUpdates, type Discovery } from "./discovery.ts";
+import { buildUpdates, PEER_CAPABILITIES, type Discovery } from "./discovery.ts";
 import { isRepo } from "./repo.ts";
 import { CHUNK, SANDBOX_CSP, inlineType, isHtmlType, mimeOf, typeOf } from "./files.ts";
 import type { Files } from "./files.ts";
@@ -32,7 +32,7 @@ import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
-import { EDIT_CAPABILITY } from "./edits.ts";
+import { editArgs } from "./edits.ts";
 import { MAX_BODY, isLoopback, json } from "./httpkit.ts";
 import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 
@@ -231,7 +231,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       version: VERSION,
       status: activity.status(),
       avatar: cfg.avatar,
-      capabilities: [MIXED_CAPABILITY, EDIT_CAPABILITY],
+      capabilities: PEER_CAPABILITIES,
       // hello 应答也要带 opt-out 名单：只靠手动地址单向认识的机器，看不到我们退过哪些组（评审 #9）。
       ...(updates ? { updates } : {}),
     };
@@ -708,9 +708,9 @@ export function createPeerServer(ctx: PeerContext): http.Server {
 
       if (url.pathname === "/edit" && req.method === "POST") {
         if (!loopback) return json(res, 403, { error: "只对回环开放" });
-        const body = (await readBody(req).catch(() => ({}))) as { peer?: string; id?: string; edit?: unknown };
+        const { peer, id, patch } = editArgs(await readBody(req).catch(() => ({})));
         try {
-          return json(res, 200, messages.edit(String(body.peer ?? ""), String(body.id ?? ""), body.edit));
+          return json(res, 200, messages.edit(peer, id, patch));
         } catch (err) {
           return json(res, 400, { error: (err as Error).message });
         }

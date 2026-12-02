@@ -159,7 +159,7 @@ check("这条菜单确实带 rstrip（否则测的不是那条路）", Boolean(b
 await page.screenshot({ path: path.join(OUT, "right-edge-menu.png") });
 await page.keyboard.press("Escape");
 
-// ---- 2. 「⋯」按钮：从气泡右上角那颗弹出，菜单同样不能出界（D5xx 之后它带整张菜单 + emoji 排）
+// ---- 2. 「⋯」按钮：从气泡右上角那颗弹出，菜单同样不能出界（D499 之后它带整张菜单 + emoji 排）
 await mineRow.locator(".msg-more").click();
 await expectInside("「⋯」按钮：菜单整块在窗口里");
 await page.keyboard.press("Escape");

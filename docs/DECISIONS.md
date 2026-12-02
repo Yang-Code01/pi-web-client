@@ -10053,7 +10053,7 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **② 一颗「⋯」。** `.msg-quick`（悬停笑脸）删掉，换成 `.msg-more`：绝对定位在气泡右上角内侧、**常显**（触屏没有 hover），点开就是原来的整张菜单 + 表情条；点气泡不再复制（`copyText` 从 click 摘掉、`title` 去掉、cursor 还原），复制成为菜单第一项；右键保留当快捷键。`msgSig`/`entrySig` 补上正文、`edited`、文件名、记录包的摘要（`digest()` 便宜哈希）—— 编辑可能不改长度，只比 id + 状态的话改完页面不重画。
 
-**③ 提醒去重。** 三条路各弹一次（主页面 `pollPeer`、`/peer` 单开页 `pingUnread`、桥的 Web Push），互相不知道对方弹过；截图里的两遍就是两个 origin 各弹了一次。桥当唯一认领点：`POST /api/peer/notify-claim`（`bridge/src/peernotify.ts`，内存、按会话 30 秒窗口、先到先得），桥自己的 Web Push 路径也走它，但**没有订阅时不认领**（认了也没人弹，反而把页面那条挡掉）。两个页面在自检通过后认领（`web/src/peer/peer-notify.ts`，认领失败一律放行：旧桥 / 断网时宁可多弹一条），`tag` 统一成 `peer-<会话>`、标题带「（N 条未读）」—— 同一会话只留一张卡片，后来的替换前面的。
+**③ 提醒去重。** 三条路各弹一次（主页面 `pollPeer`、`/peer` 单开页 `pingUnread`、桥的 Web Push），互相不知道对方弹过；截图里的两遍就是两个 origin 各弹了一次。桥当唯一认领点：`POST /api/peer/notify-claim`（`bridge/src/peernotify.ts`，内存、按会话 30 秒窗口、先到先得），桥自己的 Web Push 路径也走它，但**一条送达渠道都没有时不认领**（Web Push 订阅与微信都不可用；认了也没人弹，反而把页面那条挡掉）。两个页面在自检通过后认领（`web/src/peer/peer-notify.ts`，认领失败一律放行：旧桥 / 断网时宁可多弹一条），`tag` 统一成 `peer-<会话>`、标题带「（N 条未读）」—— 同一会话只留一张卡片，后来的替换前面的。Web Push 那条路上 tag 只能在同一 origin 内折叠：`push-subs.json` 里每个 origin 是一条独立端点，桥分不出「同一台机器的两个 origin」与「两台设备」。
 
 **④ 竖排 + 长高。** `.mixed-parts` 改一列、`align-items: stretch`，附件卡 `max-width: 100%`（下限 260px 保住文件名）；`.stage-tray` 改 `grid` 一列，图片缩略图缩成 36px 方图并补上文件名 / 大小。`.peer-rich` 空态一行（44px），上限由 `fitPeerComposer()` 按面板高写 inline height：`min(520, 面板高 × 50%)`、窄版 40%，量的是**布局 px**（`#app` 有 zoom，写 `vh` 会被缩两遍，D123）。
 

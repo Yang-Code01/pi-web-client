@@ -1,5 +1,5 @@
 /**
- * 内网通四项改造的端到端探针（D5xx）：
+ * 内网通四项改造的端到端探针（D499）：
  *
  *   ① 一颗常显的「⋯」：点开就是整张菜单（含「编辑」），点气泡不再写剪贴板；
  *   ② 混合消息竖排：附件一件一行、宽度撑满气泡；
@@ -127,14 +127,16 @@ const browser = await chromium.launch();
 try {
   const ctx = await browser.newContext({ locale: "zh-CN", viewport: { width: 1240, height: 820 } });
   const page = await ctx.newPage();
-  // 通知：别真弹（headless 里也没权限），记下构造与认领调用的先后。
+  // 通知：别真弹（headless 里也没权限）。`seq` 记下「认领 / 弹」的先后 —— 第 ⑤ 段要断言
+  // 先认领后弹，只看「弹过没有」的话，认领逻辑整个坏掉也能绿。
   await ctx.addInitScript(() => {
     const w = window;
-    w.__notify = { constructed: [], claims: [] };
+    w.__notify = { seq: [], constructed: [] };
     class FakeNotification {
       static permission = "granted";
       static requestPermission = async () => "granted";
       constructor(title, options) {
+        w.__notify.seq.push("notify");
         w.__notify.constructed.push({ title, options });
       }
       close() {}
@@ -154,7 +156,7 @@ try {
     else if (p === "/api/peer/transfers") body = { transfers: [], free: 1e12 };
     else if (p === "/api/peer/ignored") body = { ignored: [] };
     else if (p === "/api/peer/notify-claim") {
-      await page.evaluate((t) => window.__notify.claims.push(t), "called");
+      await page.evaluate(() => window.__notify.seq.push("claim")).catch(() => {});
       body = { ok: true, claimed: true };
     } else if (p === "/api/peer/edit") {
       edits.push(JSON.parse(req.postData() ?? "{}"));
@@ -250,12 +252,24 @@ try {
   check("④ 敲 20 行长高了", grown.h > empty.h + 40, `${empty.h} → ${grown.h}`);
   check("④ 长高不超过 min(520, 面板高 × 50%)", grown.h <= grown.cap + 2, `${grown.h} vs ${grown.cap}`);
 
-  // ---- ⑤ 通知认领：先认领再弹 ----
+  // ---- ⑤ 通知认领：页面在后台时「先认领、再弹」 ----
+  // `pingUnread` 只在 `document.hidden` 时弹，所以先把这一页装成后台，再把未读从 1 顶到 2，
+  // 等下一轮 /threads（4 秒）自己走到认领 → 弹通知。
+  thread.unread = 2;
+  entries.push({ ...base("aaaaaaaa-0000-4000-8000-0000000000ff", ZHANG), kind: "text", text: "后台来的" });
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page
+    .waitForFunction(() => (window.__notify?.seq ?? []).includes("notify"), undefined, { timeout: 15000 })
+    .catch(() => {});
   const notify = await page.evaluate(() => window.__notify);
+  check("⑤ 后台来了新消息会弹一条", notify.constructed.length === 1, String(notify.constructed.length));
   check(
     "⑤ 弹之前先认领（桥是唯一认领点）",
-    notify.claims.length > 0 || notify.constructed.length === 0,
-    JSON.stringify(notify),
+    notify.seq[0] === "claim" && notify.seq.includes("notify"),
+    notify.seq.join("→"),
   );
 } finally {
   await browser.close();

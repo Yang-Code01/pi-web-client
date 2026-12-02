@@ -1,7 +1,7 @@
 import os from "node:os";
 import { normAddr } from "./addr.ts";
 import { why } from "./errors.ts";
-import { EDIT_CAPABILITY, normalizeEdit } from "./edits.ts";
+import { EDIT_CAPABILITY, editEnvelope, normalizeEdit, type EditPatch } from "./edits.ts";
 import { uuidv7 } from "./ids.ts";
 import { MAX_TEXT_BYTES } from "./limits.ts";
 import { normEmoji, normPriority, normTopic } from "./norms.ts";
@@ -366,7 +366,7 @@ export class Messages {
   }
 
   /**
-   * 编辑一条自己发过的消息（D5xx）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
+   * 编辑一条自己发过的消息（D499）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
    * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效** —— 与撤回同口径，`local:true`
    * 让界面说清「这次只在你这边」。
    */
@@ -388,13 +388,14 @@ export class Messages {
     return { ok: true, at, local: targets.length === 0 };
   }
 
-  /** 这条编辑同步得出去吗：群要求**在线的**每个成员都声明支持（离线的本来也收不到）。 */
+  /** 编辑同步得出去吗：1:1 看对方；群只看**在线的**成员（离线的上线后由 outbox 补投）。 */
   private supportsEdit(threadId: string): boolean {
-    const can = (nodeId: string): boolean =>
+    const canSync = (nodeId: string): boolean =>
       Boolean(this.ctx.discovery.byId(nodeId)?.capabilities.includes(EDIT_CAPABILITY));
-    if (!isGroupId(threadId)) return can(threadId);
-    const others = this.ctx.groups.get(threadId)?.members.filter((m) => m.nodeId !== this.ctx.nodeId) ?? [];
-    return others.every((member) => can(member.nodeId));
+    if (!isGroupId(threadId)) return canSync(threadId);
+    const others = (this.ctx.groups.get(threadId)?.members ?? []).filter((m) => m.nodeId !== this.ctx.nodeId);
+    const online = others.filter((member) => this.ctx.discovery.byId(member.nodeId));
+    return online.length > 0 && online.every((member) => canSync(member.nodeId));
   }
 
   isRecalled(peerId: string, id: string): boolean {
@@ -955,22 +956,14 @@ export class Messages {
    * 只认原作者；群里任何人代改别人的消息一律 403。返回 `retryable:false`，别让补投队列打转。
    */
   private async acceptEdit(fromAddr: string, envelope: unknown): Promise<InboxResult> {
-    const envelopeBody = (envelope ?? {}) as { control?: unknown; group?: unknown };
-    const body = (envelopeBody.control ?? {}) as {
-      from?: PeerIdentity;
-      id?: string;
-      target?: string;
-      at?: number;
-      edit?: unknown;
-      group?: string;
-    };
-    const claimed = body.from;
-    const id = String(body.id ?? "");
-    const target = String(body.target ?? "");
+    const { control, group } = editEnvelope(envelope);
+    const claimed = control.from;
+    const id = String(control.id ?? "");
+    const target = String(control.target ?? "");
     if (!claimed?.nodeId || !id || !target) return { status: 400, body: { error: "bad edit", retryable: false } };
     const check = await this.verifySource(fromAddr, claimed);
     if (check) return check;
-    const where = this.controlThread(body, claimed, envelopeBody.group);
+    const where = this.controlThread(control, claimed, group);
     if (!("thread" in where)) return where;
     const blocked = this.writeGate(where.thread, claimed);
     if (blocked) return blocked;
@@ -982,13 +975,13 @@ export class Messages {
     if (original && this.isRecalled(where.thread, target)) {
       return { status: 409, body: { error: "撤回了的消息不能编辑", retryable: false } };
     }
-    let clean;
+    let clean: EditPatch;
     try {
-      clean = normalizeEdit(original, body.edit);
+      clean = normalizeEdit(original, control.edit);
     } catch (err) {
       return { status: 400, body: { error: (err as Error).message, retryable: false } };
     }
-    const at = typeof body.at === "number" ? body.at : Date.now();
+    const at = typeof control.at === "number" ? control.at : Date.now();
     const to = isGroupId(where.thread) ? where.thread : this.ctx.nodeId;
     this.ctx.history.append(where.thread, this.entry(id, at, claimed, to, "edit", { ref: target, ...clean }));
     this.ctx.log(`${this.nameOf(claimed)} 编辑了一条消息`);
