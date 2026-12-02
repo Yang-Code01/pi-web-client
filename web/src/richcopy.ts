@@ -9,7 +9,7 @@
  * 只在浏览器里被调用（`web/tests/richcopy-browser.mjs`）。两半拆开是为了让最容易出错的空白 / 转义
  * 规则有一条 CI 闸。
  *
- * 决策见 `docs/DECISIONS.md` 的 D499。
+ * 决策见 `docs/DECISIONS.md` 的 D500。
  */
 
 /** 一次复制交给剪贴板的两份载荷：`text/html` 管「看起来一样」，`text/plain` 管「拿到手里能用」。 */

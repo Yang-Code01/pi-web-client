@@ -8,7 +8,7 @@ import { PROTO, VERSION } from "./config.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Entry, History, PeerIdentity } from "./history.ts";
 import { canWriteGroup, isGroupId, type GroupGate } from "./groups.ts";
-import { uuidv7 } from "./messages.ts";
+import { uuidv7 } from "./ids.ts";
 import { imageSize, type ImageSize } from "./image.ts";
 import { validateMixedAttachmentSizes } from "./mixed-message.ts";
 

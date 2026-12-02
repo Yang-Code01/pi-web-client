@@ -3168,7 +3168,7 @@
       "count": 9
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 329
+      "count": 328
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -4232,7 +4232,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 29
+      "count": 28
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1

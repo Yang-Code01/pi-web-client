@@ -505,6 +505,11 @@ export class PeerHost {
     return this.request("POST", "/send", body);
   }
 
+  /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
+  edit(peer: string, id: string, edit: unknown): Promise<{ ok: boolean; at: number; local: boolean }> {
+    return this.request("POST", "/edit", { peer, id, edit });
+  }
+
   /** P2：重发同一条消息（同一个 id），不造新消息。 */
   retrySend(peer: string, id: string): Promise<{ ok: boolean }> {
     return this.request("POST", "/send/retry", { peer, id });

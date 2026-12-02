@@ -17,6 +17,7 @@ export interface Queued {
     | "friend-accept"
     | "friend-quick"
     | "recall"
+    | "edit"
     | "react"
     | "pin"
     | "group"

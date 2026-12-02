@@ -240,6 +240,7 @@ import { PiUpdatePanel, type PiUpdateHost } from "./settings-pi-update.ts";
 import { ComposerComplete, type ComposerCompleteHost } from "./composer-complete.ts";
 import { ShareSheet, type ShareSheetHost } from "./share-sheet.ts";
 import { TreeSheet, type TreeSheetHost } from "./tree-sheet.ts";
+import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer/peer-notify.ts";
 
 type Tab = "sessions" | "chat" | "queue";
 
@@ -4893,19 +4894,16 @@ export class App {
       : last.file?.name
         ? tr("[文件] {p1}", { p1: String(last.file.name) })
         : tr("发来一条新消息");
-    try {
-      const note = new Notification(tr("内网通 · {p1}", { p1: String(newest.nickname ?? "") }), {
-        body,
-        tag: `peer-${id}`,
-      });
-      note.onclick = () => {
-        window.focus();
-        this.openPeerSheet();
-        note.close();
-      };
-    } catch {
-      /* 不支持 / 权限被撤：不弹就是了 */
-    }
+    // 桥上的认领点说了算：另一个 origin / 另一个页面已经弹过，这条就静默（D499）。
+    const who = newest as { nodeId?: string; nickname?: string; unread?: number };
+    const threadId = String(who.nodeId ?? "");
+    if (!(await claimPeerNotify(threadId))) return;
+    showPeerNotification({
+      thread: threadId,
+      title: peerNotifyTitle(String(who.nickname ?? ""), Number(who.unread) || 0),
+      body,
+      onClick: () => this.openPeerSheet(),
+    });
   }
 
   private paintPeerBadge(): void {
