@@ -27,7 +27,7 @@ for (const long of [0, 1]) {
     const clicks = [];
     for (let i = 0; i < 5; i++) {
       const q = await p.evaluate((isB2) => {
-        const els = [...document.querySelectorAll(isB2 ? ".mini-item:not([hidden]) .card" : ".win.thumb")];
+        const els = [...document.querySelectorAll(isB2 ? ".mini-item:not(.gone) .card" : ".win.thumb")];
         const ok = els.filter((e) => getComputedStyle(e).opacity !== "0" && getComputedStyle(e).visibility !== "hidden");
         const r = ok.map((e) => e.getBoundingClientRect()).filter((x) => x.top > 120 && x.bottom < 840 && x.width > 20)[1];
         return { x: r.left + 30, y: r.top + 30 };

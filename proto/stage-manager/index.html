@@ -165,9 +165,8 @@ body.old .win.thumb { box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .chip.run { color: var(--accent); background: var(--accent-bg); border-color: var(--accent-dim); }
 .chip.wait { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-dim); font-weight: 600; }
 .chip.review { color: var(--review); background: var(--review-bg); border-color: var(--review-dim); }
-.chip.run::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { .chip.run::before { animation: none; } }
+/* 运行中只给一个实心点，不做无限呼吸动画：页面静止时合成器一帧都不该出（16 个呼吸点 = 永远 60fps 在跑） */
+.chip.run::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .tb .badge.review { color: var(--review); background: var(--review-bg); border-color: var(--review-dim); }
 
 /* B+：原生滚动的缩略图条 */
@@ -183,7 +182,10 @@ body.old .win.thumb { box-shadow: 0 2px 6px rgba(0,0,0,.15); }
   transition-property: transform; transition-timing-function: var(--sm-ease);
   content-visibility: auto; contain-intrinsic-size: 248px 180px;   /* 滚出视口的不排版、不绘制 */
 }
-.mini-item[hidden] { display: none; }
+.mini-item.gone { opacity: 0; pointer-events: none; }
+/* 两扇台前窗口常驻合成层：备用那扇预画时就栅格化好，起飞第一帧不用现栅格化 */
+.pane2 { will-change: transform; }
+.pane2.off { opacity: 0; pointer-events: none; }
 .mini-item .card {
   position: absolute; left: 22px; top: 0; overflow: hidden; border-radius: 3px;
   background: var(--panel); box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 6px 16px rgba(30,40,80,.18);
@@ -245,7 +247,7 @@ body.maxed #edge { display: block; }
   <span class="sep"></span>
   <button id="mode" title="合成层：只动 transform/opacity；布局：动 left/top/width/height + 阴影（对照）">动效：合成层</button>
   <button id="busy" title="每 50ms 占主线程 35ms，模拟流式渲染时的真实负载">主线程繁忙</button>
-  <button id="slow" title="跟 mac 按住 Shift 一样慢放">慢放 ×5</button>
+  <button id="slow" title="点一下循环：关 → ×2 → ×5（mac 按住 Shift 也是慢放）">慢放</button>
   <button id="live" class="on" title="在跑的会话持续往窗口里吐字，缩略图跟着动">实时内容</button>
   <button id="count">会话 8</button>
   <button id="long" title="每个会话 160 条消息：A/B/C 的每扇缩略图都是完整窗口，DOM 跟着翻倍；B+ 只有台前那一扇">长对话</button>
@@ -291,12 +293,13 @@ const params = new URLSearchParams(location.search);
 const VARIANTS = { A: "A · 经典台前（整块桌面）", B: "B · 左栏里的台前", B2: "B+ · 左栏台前（单窗口 · 极致性能）", C: "C · 工作区成组 + 多窗口" };
 let variant = VARIANTS[params.get("variant")] ? params.get("variant") : "A";
 let oldMode = params.get("mode") === "layout";
-let slow = false, busy = false, live = true;
+let slow = 1, busy = false, live = true;
+let flightUntil = 0;   // 换台动画进行中：实时内容暂停写 DOM，主线程不给合成线程添堵
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";        // mac 那种「快出慢收」
 document.documentElement.style.setProperty("--sm-ease", EASE);
 const DUR = { swap: 480, hover: 260, hide: 340 };
-const dur = (k) => (reduced ? 0 : DUR[k] * (slow ? 5 : 1));
+const dur = (k) => (reduced ? 0 : DUR[k] * slow);
 
 // ───────────────────────── 状态：一组「集合」 ─────────────────────────
 // 集合 = mac 里的「一组窗口」。A / B 每个会话自成一组；C 初始按工作区成组，Shift+点 可以合并进台前。
@@ -573,7 +576,7 @@ function layout(kind = "swap") {
   if (variant === "B") renderRight(d);
   document.body.classList.toggle("maxed", maxed && variant !== "B");
   lastClickMs = performance.now() - t0;
-  if (kind === "swap") sample();
+  if (kind === "swap") { flightUntil = performance.now() + d + 30; sample(); }
   renderHud();
 }
 
@@ -661,7 +664,7 @@ document.getElementById("filter").addEventListener("input", (ev) => { filterText
 const TOK = "顺着这条线索继续往下查，结论会写进决定记录。".split("");
 let tokI = 0;
 setInterval(() => {
-  if (!live) return;
+  if (!live || performance.now() < flightUntil) return;
   if (variant === "B2") { b2Live(TOK[tokI++ % TOK.length]); return; }
   for (const s of sessions) {
     if (s.state !== "run") continue;
@@ -680,7 +683,7 @@ setInterval(() => {
 
 // 状态会变：每 4 秒挑一个会话换状态，缩略图下的胶囊 / 图标红点 / 窗口徽标一起跟着变
 setInterval(() => {
-  if (!live) return;
+  if (!live || performance.now() < flightUntil) return;
   const s = sessions[Math.floor(Math.random() * sessions.length)];
   const next = { run: "wait", wait: "run", review: "run", idle: "run" }[s.state];
   s.state = next;
@@ -728,7 +731,7 @@ function renderHud() {
   };
   const ok = (b) => (b ? "good" : "bad");
   line(["变体", "k"], "  " + VARIANTS[variant]);
-  line(["动效", "k"], "  ", oldMode ? ["布局属性（对照）", "bad"] : ["合成层 transform", "good"], (busy ? " · 主线程繁忙" : "") + (slow ? " · 慢放" : ""));
+  line(["动效", "k"], "  ", oldMode ? ["布局属性（对照）", "bad"] : ["合成层 transform", "good"], (busy ? " · 主线程繁忙" : "") + (slow > 1 ? " · 慢放 ×" + slow : ""));
   if (variant === "B2") {
     const heavy = b2.panes.filter((p) => p.childElementCount).length;
     line(["台前", "k"], "  " + (b2.stage ? nm(b2.stage) : "—"));
@@ -899,12 +902,12 @@ function b2Activate(sid) {
   const home = tf({ x: 0, y: 0, sx: 1, sy: 1, rot: 0 }, G.st.h);
 
   // 边栏：点中的那张藏起来（它变成了正在起飞的窗口），旧台前插到第一格、先透明，落地那一刻再显出来
-  b2.items.get(sid).it.hidden = true;
+  b2.items.get(sid).it.classList.add("gone");
   b2.order.splice(idx, 1);
   b2.order.unshift(outId);
   requestAnimationFrame(() => b2Mini(outId));            // 它落地前是透明的：重画挪到下一帧，点击这一刻不做排版
   const outItem = b2.items.get(outId).it;
-  outItem.hidden = false;
+  outItem.classList.remove("gone");
   outItem.style.transitionDuration = "0ms";
   outItem.style.transform = "translateY(0px)";
   outItem.style.opacity = "0";
@@ -914,14 +917,15 @@ function b2Activate(sid) {
 
   const D = dur("swap");
   const opt = { duration: D, easing: EASE, fill: "forwards" };
-  inc.style.visibility = "visible"; inc.style.zIndex = "60"; out.style.zIndex = "50";
+  inc.classList.remove("off"); inc.style.zIndex = "60"; out.style.zIndex = "50";
+  flightUntil = performance.now() + D + 30;
   const a1 = inc.animate([{ transform: at(S2.x, fromY, G.k, ROT2) }, { transform: home }], opt);
   const a2 = out.animate([{ transform: home }, { transform: at(S2.x, S2.top, G.k, ROT2) }], opt);
   b2.flight = [a1, a2];
   b2.cur = 1 - b2.cur;
   a2.finished.then(() => {
     outItem.style.opacity = "1";
-    out.style.visibility = "hidden";
+    out.classList.add("off");
     out.textContent = "";                                 // 旧的那扇丢掉：常驻的完整聊天 DOM 永远只有一扇
     a2.cancel();
   });
@@ -945,13 +949,13 @@ function b2Boot() {
   vp.append(track);
   main.append(vp);
   b2.vp = vp; b2.track = track;
-  for (let i = 0; i < 2; i++) { const p = el("div", "win pane2 key"); p.style.visibility = "hidden"; main.append(p); b2.panes.push(p); }
+  for (let i = 0; i < 2; i++) { const p = el("div", "win pane2 key off"); main.append(p); b2.panes.push(p); }
   for (const s of sessions) b2Item(s.id);
-  b2.items.get(b2.stage).it.hidden = true;
+  b2.items.get(b2.stage).it.classList.add("gone");
   b2Size();
   b2Place(false);
   b2Fill(b2.panes[0], b2.stage);
-  b2.panes[0].style.visibility = "visible";
+  b2.panes[0].classList.remove("off");
   renderRight(0, b2.stage);
 
   // 鼠标按住拖动滚动（滚轮 / 触控板 / 触屏走原生滚动，不经过这里）
@@ -1002,7 +1006,7 @@ function b2Live(tok) {
     }
   }
   const now = performance.now();
-  if (now - b2MiniTick > 1000 && !b2.flight) {
+  if (now - b2MiniTick > 1000 && !b2.flight && now >= flightUntil) {
     b2MiniTick = now;
     for (const s of sessions) if (s.state === "run" && s.id !== b2.stage) b2Mini(s.id);
   }
@@ -1056,7 +1060,7 @@ const tog = (id, fn) => { const b = document.getElementById(id); b.onclick = () 
 const modeBtn = tog("mode", (b) => { oldMode = !oldMode; b.textContent = "动效：" + (oldMode ? "布局（对照）" : "合成层"); b.classList.toggle("on", oldMode); boot(); });
 if (oldMode) { modeBtn.textContent = "动效：布局（对照）"; modeBtn.classList.add("on"); }
 tog("busy", (b) => { busy = !busy; b.classList.toggle("on", busy); renderHud(); });
-tog("slow", (b) => { slow = !slow; b.classList.toggle("on", slow); renderHud(); });
+tog("slow", (b) => { slow = slow === 1 ? 2 : slow === 2 ? 5 : 1; b.textContent = slow > 1 ? "慢放 ×" + slow : "慢放"; b.classList.toggle("on", slow > 1); renderHud(); });
 tog("live", (b) => { live = !live; b.classList.toggle("on", live); });
 const longBtn = tog("long", (b) => { LONG = !LONG; b.classList.toggle("on", LONG); boot(); });
 if (LONG) longBtn.classList.add("on");

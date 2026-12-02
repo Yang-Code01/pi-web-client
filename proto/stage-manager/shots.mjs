@@ -18,7 +18,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 
 async function firstThumb() {
   return page.evaluate(() => {
-    const mini = [...document.querySelectorAll(".mini-item:not([hidden]) .card")];
+    const mini = [...document.querySelectorAll(".mini-item:not(.gone) .card")];
     if (mini.length) { const r = mini[0].getBoundingClientRect(); return { x: r.left + 40, y: r.top + 40 }; }
     const t = [...document.querySelectorAll(".win.thumb")].filter((e) => e.style.opacity !== "0").sort((a, b) => b.style.zIndex - a.style.zIndex)[0];
     const r = t.getBoundingClientRect();
