@@ -955,6 +955,7 @@ export const en: Dict = {
   "{p1} 个 · {p2}": "{p1} items · {p2}",
   "{p1} 个文件": "{p1} files",
   "{p1} 个附件": "{p1} attachments",
+  "{p1} 个发送失败": "{p1} failed to send",
   "{p1} 张图片": "{p1} images",
   点一下展开附件: "Click to show attachments",
   "混合消息显示成摘要，点一下换成完整卡片": "Mixed messages shown as a summary; click for full cards",

@@ -1,5 +1,6 @@
 import { tr } from "../i18n/index.ts";
 import { actBtn, h } from "./dom.ts";
+import { peerFileUrl } from "./file-url.ts";
 import { ic } from "./icons.ts";
 import { picKindOf } from "./pics.ts";
 
@@ -69,6 +70,20 @@ export function cardViewToggle(): { icon: string; label: string } {
 
 /** 已经展开的附件段（键 = `消息 id:第几段`）。 */
 const opened = new Set<string>();
+/**
+ * 上限按「插过的段」算，超出先淘汰最早插入的那条（`Set` 的迭代顺序就是插入顺序）。
+ * 只加不删会跟着聊天记录一直长 —— 切会话 / 删消息之后这些键再没人用（评审 #854-2）。
+ */
+const MAX_OPENED = 200;
+
+function remember(key: string): void {
+  opened.add(key);
+  while (opened.size > MAX_OPENED) {
+    const oldest = opened.values().next().value;
+    if (oldest === undefined) break;
+    opened.delete(oldest);
+  }
+}
 
 type FilePart = Extract<CardPart, { kind: "file" }>;
 
@@ -116,13 +131,21 @@ function strip<M extends CardMessage>(
   mine: boolean,
   host: MixedCardHost<M>,
 ): HTMLElement {
+  // 自己发的附件传失败时，这一段的「重试附件」挂在每一件下面（D499）。收起状态会把它藏掉，
+  // 所以失败的段一进来就摊开，摘要行上也直接写清有几件没发出去（评审 #854-1）。
+  const failures = mine ? run.filter((part) => host.failed(message.id, part.fileId)).length : 0;
+  if (failures) remember(key);
   const summary = h("div", "mixed-summary");
   summary.title = tr("点一下展开附件");
+  // 键盘 / 读屏也要能展开（评审 #854-3）：div + click 的话 Tab 根本到不了这里。
+  summary.setAttribute("role", "button");
+  summary.tabIndex = 0;
+  if (failures) summary.classList.add("failed");
   const thumbs = h("span", "thumbs");
   for (const part of run.slice(0, 3)) {
     if (picKindOf(part.file)) {
       const img = h("img");
-      img.src = `/api/peer/file?id=${encodeURIComponent(part.fileId)}`;
+      img.src = peerFileUrl(part.fileId);
       img.alt = "";
       img.loading = "lazy";
       thumbs.append(img);
@@ -133,17 +156,29 @@ function strip<M extends CardMessage>(
     thumbs.append(tile);
   }
   if (run.length > 3) thumbs.append(h("i", "extra", `+${run.length - 3}`));
-  const chev = h("span", "chev", opened.has(key) ? tr("收起") : tr("展开"));
-  summary.append(thumbs, h("span", "cap", summarizeRun(run)), chev);
+  const cap = h("span", "cap", summarizeRun(run));
+  if (failures) cap.append(h("span", "bad", tr("{p1} 个发送失败", { p1: String(failures) })));
+  const chev = h("span", "chev");
+  summary.append(thumbs, cap, chev);
   const list = h("div", "mixed-run");
   for (const part of run) list.append(media(part, message, mine, host));
-  list.hidden = !opened.has(key);
-  summary.addEventListener("click", () => {
-    const on = !opened.has(key);
-    if (on) opened.add(key);
-    else opened.delete(key);
-    list.hidden = !on;
-    chev.textContent = on ? tr("收起") : tr("展开");
+  const sync = (): void => {
+    const open = opened.has(key);
+    list.hidden = !open;
+    chev.textContent = open ? tr("收起") : tr("展开");
+    summary.setAttribute("aria-expanded", String(open));
+  };
+  const toggle = (): void => {
+    if (opened.has(key)) opened.delete(key);
+    else remember(key);
+    sync();
+  };
+  sync();
+  summary.addEventListener("click", toggle);
+  summary.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    toggle();
   });
   const group = h("div", "mixed-group");
   group.append(summary, list);

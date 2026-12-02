@@ -421,8 +421,7 @@ export class History {
       const contact = byContact.get(nodeId);
       const known = contact ?? live ?? byId.get(row.from.nodeId) ?? byContact.get(row.from.nodeId);
       const from = row.from.nodeId === nodeId ? row.from : null;
-      // 未读 = 对方发来的**消息**：文本与文件都算（D300 之后文件谁都能发，再不计数就会
-      // 出现「文件悄悄落在会话里、列表上一点动静都没有」）。回执与撤回记录不算。
+      // 文字 / 混合消息的条数（会话行的 `count`；未读在 `summarizeTail()` 里算）。
       const texts = tail.filter((entry) => entry.kind === "text" || entry.kind === "mixed").length;
       const anyOnline = group ? group.members.some((m) => m.nodeId !== input.me && byId.has(m.nodeId)) : false;
       out.push({

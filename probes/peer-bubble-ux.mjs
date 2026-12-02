@@ -75,7 +75,11 @@ const ID = {
   mixed: "aaaaaaaa-0000-4000-8000-000000000005",
   mixedPic: "mixed-pic-0001",
   recalled: "aaaaaaaa-0000-4000-8000-000000000006",
+  failedMixed: "aaaaaaaa-0000-4000-8000-000000000007",
+  failedFile: "failed-file-0001",
 };
+// 一条数据两处用（消息流里画灰条、会话行当 `last`）：只写一份，改字段不会两边漂（评审 #854-6）。
+const recalledEntry = { ...base(ID.recalled, ZHANG), kind: "text", text: "这条要撤回", recalled: true };
 const entries = [
   { ...base(ID.text, ZHANG), kind: "text", text: "在吗？帮我看一下这个方案" },
   { ...base(ID.mineText, ME), kind: "text", text: "我看看，稍等" },
@@ -91,9 +95,16 @@ const entries = [
       { kind: "text", text: "还有第二段文字" },
     ],
   },
-  { ...base(ID.recalled, ZHANG), kind: "text", text: "这条要撤回", recalled: true },
+  {
+    ...base(ID.failedMixed, ME),
+    kind: "mixed",
+    parts: [
+      { kind: "text", text: "这条里有一件没发出去" },
+      { kind: "file", fileId: ID.failedFile, file: DOC },
+    ],
+  },
+  recalledEntry,
 ];
-const recalledLast = { ...base(ID.recalled, ZHANG), kind: "text", text: "这条要撤回", recalled: true };
 const status = {
   ok: true,
   proto: 1,
@@ -122,7 +133,7 @@ const thread = {
   nickname: "小张",
   hostname: "小张-pc",
   port: 7865,
-  last: recalledLast,
+  last: recalledEntry,
   count: 5,
   online: true,
   unread: 0,
@@ -186,7 +197,22 @@ try {
     else if (p === "/api/peer/threads") body = { threads: [thread] };
     else if (p === "/api/peer/contacts") body = { contacts: [contact] };
     else if (p === "/api/peer/messages") body = { entries };
-    else if (p === "/api/peer/transfers") body = { transfers: [], free: 1e12 };
+    else if (p === "/api/peer/transfers")
+      body = {
+        transfers: [
+          {
+            id: ID.failedFile,
+            peerId: ZHANG,
+            direction: "out",
+            name: DOC.name,
+            size: DOC.size,
+            status: "failed",
+            at,
+            done: 0,
+          },
+        ],
+        free: 1e12,
+      };
     else if (p === "/api/peer/ignored") body = { ignored: [] };
     else body = { ok: true };
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
@@ -230,7 +256,7 @@ try {
       };
     });
   });
-  check("① 每条消息都有「⋯」", boxes.length === 5 && boxes.every((b) => b.more), `${boxes.length} 条`);
+  check("① 每条消息都有「⋯」", boxes.length === 6 && boxes.every((b) => b.more), `${boxes.length} 条`);
   for (const b of boxes) {
     if (!b.more || !b.content) continue;
     const overlapW = Math.max(0, Math.min(b.content.r, b.more.r) - Math.max(b.content.l, b.more.l));
@@ -327,6 +353,34 @@ try {
   check("④ 点摘要展开附件", expanded.hidden === false && expanded.shown === 2, JSON.stringify(expanded));
   check("④ 展开后按钮说「收起」", expanded.chev.includes("收起"), expanded.chev);
 
+  // 摘要行得能键盘操作（评审 #854-3）：div + click 的话 Tab 到不了、读屏也读不出可展开。
+  const a11y = await page.evaluate((id) => {
+    const el = document.querySelector(`.stream .msg[data-id="${id}"] .mixed-summary`);
+    return {
+      role: el?.getAttribute("role") ?? "",
+      tabindex: el?.getAttribute("tabindex") ?? "",
+      expanded: el?.getAttribute("aria-expanded") ?? "",
+    };
+  }, ID.mixed);
+  check(
+    "④ 摘要行是键盘按钮（role / tabindex / aria-expanded 都在）",
+    a11y.role === "button" && a11y.tabindex === "0" && a11y.expanded === "true",
+    JSON.stringify(a11y),
+  );
+  await page.focus(`.stream .msg[data-id="${ID.mixed}"] .mixed-summary`);
+  await page.keyboard.press("Enter");
+  const afterEnter = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-run`)?.hidden,
+    ID.mixed,
+  );
+  check("④ 回车能收起", afterEnter === true, `${afterEnter}`);
+  await page.keyboard.press(" ");
+  const afterSpace = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-run`)?.hidden,
+    ID.mixed,
+  );
+  check("④ 空格能展开", afterSpace === false, `${afterSpace}`);
+
   // 选择是本机偏好：刷新之后还是摘要（跟 `peer.pinFold` 一个口径）。
   await page.reload();
   await page.waitForSelector("#list [data-id]", { timeout: 15000 });
@@ -337,6 +391,26 @@ try {
     ID.mixed,
   );
   check("④ 刷新后还记得选的是摘要", kept === true);
+
+  // ---- ⑤ 摘要视图里失败的附件不能被收起来（评审 #854-1：D499 的重试入口不许被藏掉） ----
+  const failed = await page.evaluate((id) => {
+    const wrap = document.querySelector(`.stream .msg[data-id="${id}"] .mixed-parts`);
+    const summary = wrap?.querySelector(".mixed-summary");
+    const run = wrap?.querySelector(".mixed-run");
+    const retry = [...(wrap?.querySelectorAll(".mixed-run .mixed-attachment .act") ?? [])].find((b) =>
+      (b.textContent ?? "").includes("重试附件"),
+    );
+    return {
+      compact: wrap?.classList.contains("compact") ?? false,
+      marked: summary?.classList.contains("failed") ?? false,
+      cap: summary?.querySelector(".cap")?.textContent ?? "",
+      open: run ? !run.hidden : null,
+      retry: retry ? retry.getBoundingClientRect().height > 0 : false,
+    };
+  }, ID.failedMixed);
+  check("⑤ 摘要行标出了「发送失败」", failed.marked && failed.cap.includes("发送失败"), JSON.stringify(failed));
+  check("⑤ 失败的那段默认摊开", failed.open === true, `${failed.open}`);
+  check("⑤ 「重试附件」看得见、点得到", failed.retry === true, `${failed.retry}`);
 } finally {
   await browser.close();
   server.close();

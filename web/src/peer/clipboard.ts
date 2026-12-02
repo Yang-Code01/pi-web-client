@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { peerFileUrl } from "./file-url.ts";
 
 /**
  * 内网通里的「复制」：一段文字、一张图。
@@ -14,11 +15,14 @@ import { tr } from "../i18n/index.ts";
 /** `type` 由调用方给一句提示（页面的 `toast`）：模块不 import 页面状态，免得绕回去。 */
 type Say = (text: string) => void;
 
-/** 复制一段文字。 */
-export async function copyText(text: string, say: Say): Promise<void> {
+/**
+ * 复制一段文字。`ok` 是成功时那句提示（默认「已复制」）：
+ * 同一条路上失败提示不能被后面一句成功盖掉（评审 #854-10），所以只在这里说一次。
+ */
+export async function copyText(text: string, say: Say, ok = tr("已复制")): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    say(tr("已复制"));
+    say(ok);
   } catch {
     say(tr("复制不了，手动选吧"));
   }
@@ -26,7 +30,7 @@ export async function copyText(text: string, say: Say): Promise<void> {
 
 /** 复制一张聊天里的图片（`id` 是取字节用的那一个：图片消息是消息 id，混合消息是 `fileId`）。 */
 export async function copyImage(id: string, say: Say): Promise<void> {
-  const ok = await copyImageBytes(`/api/peer/file?id=${encodeURIComponent(id)}`);
+  const ok = await copyImageBytes(peerFileUrl(id));
   say(ok ? tr("已复制图片") : tr("复制不了这张图"));
 }
 

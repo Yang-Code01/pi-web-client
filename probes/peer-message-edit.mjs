@@ -179,8 +179,9 @@ try {
     const b = bubble.getBoundingClientRect();
     return {
       opacity: getComputedStyle(btn).opacity,
-      // 用户 2026-12-02 ① 之后它挪到气泡外面了：`left` 在气泡右侧（对方）或左侧（自己）。
-      outsideBubble: r.right <= b.left + 2 || r.left >= b.right - 2,
+      // 用户 2026-12-02 ① 之后它挪到气泡外面了：水平方向整块分开，纵向还得紧挨着气泡
+      // （只看水平的话，按钮被挤到下一行或行外很远处也照样绿，评审 #854-7）。
+      outsideBubble: (r.right <= b.left - 2 || r.left >= b.right + 2) && r.bottom > b.top + 2 && r.top < b.bottom - 2,
       title: bubble.getAttribute("title"),
       cursor: getComputedStyle(bubble).cursor,
     };

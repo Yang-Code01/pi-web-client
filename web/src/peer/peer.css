@@ -2823,6 +2823,16 @@ body.embedded .brand .nm {
   font-size: 11px;
   color: var(--faint);
 }
+/* 有附件没发出去：摘要行自己就得看得出来，不能只藏在展开后的列表里（评审 #854-1）。 */
+.mixed-summary.failed {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+.mixed-summary .cap .bad {
+  margin-left: 6px;
+  color: var(--danger);
+  font-size: 10.5px;
+}
 .mixed-run {
   display: flex;
   flex-direction: column;

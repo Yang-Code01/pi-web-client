@@ -23,6 +23,7 @@ import { actBtn, h, iconBtn } from "./dom.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
 import { mixedTextNode, richBubble } from "./bubble-text.ts";
+import { peerFileUrl } from "./file-url.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
 import { openGhDetail } from "./gh-sheet.ts";
@@ -2039,7 +2040,7 @@ async function addStickerBlob(name: string, blob: Blob): Promise<void> {
 /** 聊天里的图 → 我的表情。`id` 是**取字节**用的那个 id：普通图片消息是消息 id，混合消息里的图片是 `fileId`。 */
 async function addStickerFromEntry(id: string, name: string): Promise<void> {
   try {
-    const res = await fetch(`/api/peer/file?id=${encodeURIComponent(id)}`);
+    const res = await fetch(peerFileUrl(id));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     await addStickerBlob(name || "sticker", await res.blob());
     toast(tr("已添加到我的表情"));
@@ -2296,7 +2297,7 @@ let viewerDestroy: (() => void) | null = null;
 function openViewer(e: Entry): void {
   const pics = picRefs(S.msgs);
   const items: ViewerItem[] = pics.map((p) => ({
-    url: `/api/peer/file?id=${encodeURIComponent(p.id)}`,
+    url: peerFileUrl(p.id),
     name: p.file.name,
     entryId: p.message.id,
     fileId: p.id,
@@ -2442,7 +2443,7 @@ function noteCard(e: Entry, t: Thread, mine: boolean): HTMLElement {
 /** 截图缩略图：点开大图（与文件预览共用一层）。 */
 function shotThumb(shot: NoteShotInfo): HTMLElement {
   if (!shot.entryId) return h("div", "nthumb missing", tr("还差图"));
-  const url = `/api/peer/file?id=${encodeURIComponent(shot.entryId)}`;
+  const url = peerFileUrl(shot.entryId);
   const img = h("img", "nthumb") as HTMLImageElement;
   img.src = url;
   img.alt = shot.name;
@@ -2727,10 +2728,9 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   return msg;
 }
 
-/** 路径链接：复制到剪贴板；气泡里的链接一律新窗口，别把内网通页面顶掉。 */
+/** 路径链接：复制到剪贴板；气泡里的链接一律新窗口。成功提示交给 `copyText` 一次说完（评审 #854-10）。 */
 async function copyPath(path: string): Promise<void> {
-  await copyText(path, toast);
-  toast(tr("已复制路径"));
+  await copyText(path, toast, tr("已复制路径"));
 }
 
 /** 长消息折叠：只切类，不重渲染（滚动位置不跳）；展开状态不落盘。 */
@@ -3483,7 +3483,7 @@ function picBubble(e: Entry, mine: boolean): HTMLElement {
     /^表情\./.test(f.name) || (picKind(e) === "pic" && Boolean(f.w && f.h && Math.max(f.w, f.h) <= 200 && square));
   const wrap = h("div", `pic${sticker ? " sticker" : ""}`);
   const img = h("img");
-  img.src = `/api/peer/file?id=${encodeURIComponent(e.id)}`;
+  img.src = peerFileUrl(e.id);
   img.alt = f.name;
   img.loading = "lazy";
   img.decoding = "async";
@@ -3540,7 +3540,7 @@ function fileCard(e: Entry, mine: boolean): HTMLElement {
   } else {
     foot.append(h("span", "", tr("对方发来")));
     const dl = h("a", "act", tr("下载"));
-    dl.href = `/api/peer/file?id=${encodeURIComponent(e.id)}`;
+    dl.href = peerFileUrl(e.id);
     dl.download = f.name;
     dl.rel = "noopener";
     dl.addEventListener("click", (ev) => ev.stopPropagation());
@@ -3573,7 +3573,7 @@ function sendingNode(t: Transfer): HTMLElement {
   card.dataset.tid = t.id;
   // 自己发的图片：本机那份字节已经在 peer 的索引里（`send()` 一开始就登记了），
   // 直接拿 `id` 当缩略图。对方发来的还在往收件箱里落、历史里也还没有名字，只给图标。
-  const thumb = mine && isPicName(t.name) ? `/api/peer/file?id=${encodeURIComponent(t.id)}` : null;
+  const thumb = mine && isPicName(t.name) ? peerFileUrl(t.id) : null;
   if (thumb) {
     card.classList.add("thumbed");
     const frame = h("div", "thumb");
@@ -3688,7 +3688,7 @@ function previewEntry(e: Entry): void {
     name: f.name,
     mime: f.mime,
     size: f.size,
-    url: `/api/peer/file?id=${encodeURIComponent(e.id)}`,
+    url: peerFileUrl(e.id),
     entryId: e.id,
   });
 }

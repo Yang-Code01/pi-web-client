@@ -49,6 +49,33 @@ test("对方撤回最后一条：会话行留在原位，但只说「撤回了�
   assert.equal(only.last?.recalled, true);
 });
 
+test("撤回的副本连 parts / note / file 一起抹掉（不只是 text）", () => {
+  const mixed = msg("x1", {
+    kind: "mixed",
+    text: undefined,
+    parts: [{ kind: "text", text: "被撤回的正文" }],
+  });
+  const t1 = tail(mixed, recall("rx1", "x1"));
+  assert.equal(t1.last?.recalled, true);
+  assert.equal(t1.last?.parts, undefined, "混合消息的正文片段也要抹掉");
+
+  const file = msg("x2", {
+    kind: "file",
+    text: undefined,
+    file: { name: "plan-cancel.md", size: 8800, mime: "text/markdown" },
+  });
+  const t2 = tail(file, recall("rx2", "x2"));
+  assert.equal(t2.last?.file, undefined, "文件卡不能再把文件名 / 大小带给页面");
+
+  const note = msg("x3", {
+    kind: "note",
+    text: undefined,
+    note: { title: "记录包", body: "<p>正文</p>", kind: "bug", status: "pending", shots: [] },
+  });
+  const t3 = tail(note, recall("rx3", "x3"));
+  assert.equal(t3.last?.note, undefined, "记录包的正文也不能留在撤回副本里");
+});
+
 test("撤回后未读归零：红点不该挂在头像上", () => {
   assert.equal(tail(msg("n1"), msg("n2"), msg("n3")).unread, 3);
   const t = tail(msg("n1"), msg("n2"), msg("n3"), recall("r2", "n2"));

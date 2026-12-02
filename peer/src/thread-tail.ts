@@ -49,14 +49,22 @@ export function summarizeTail(tail: readonly Entry[], input: TailInput): TailSum
   for (let i = tail.length - 1; i >= 0; i -= 1) {
     const entry = tail[i];
     if (!isMessage(entry)) continue;
-    // 被撤回的那条留在原位（会话不搬家），但只留一句「撤回了一条消息」：原文抹掉。
-    last = alive(entry) ? entry : { ...entry, recalled: true, text: undefined };
+    // 被撤回的那条留在原位（会话不搬家），但只留一句「撤回了一条消息」：正文与附件一起抹掉
+    //（`text` 之外还有混合消息的 `parts`、记录包的 `note`、文件卡的 `file`，评审 #854-5）。
+    last = alive(entry)
+      ? entry
+      : { ...entry, recalled: true, text: undefined, parts: undefined, note: undefined, file: undefined };
     break;
   }
   return { last, ...countUnread(tail, alive, input) };
 }
 
-/** 未读那几项：对方发来的、在我水位之后的、没被撤回的消息。 */
+/**
+ * 未读那几项：对方发来的、在我水位之后的、没被撤回的消息。
+ *
+ * 文本与文件都算（D300 之后文件谁都能发，不计数就会出现「文件悄悄落在会话里、列表上一点
+ * 动静都没有」）；回执与撤回记录不算 —— 撤回是把原消息从这两项里**摘掉**，不是再加一条。
+ */
 function countUnread(tail: readonly Entry[], alive: (entry: Entry) => boolean, input: TailInput) {
   let unread = 0;
   let urgent = false;
