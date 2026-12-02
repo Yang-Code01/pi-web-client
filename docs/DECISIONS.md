@@ -10044,3 +10044,20 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **验证**：格式化前后跑全部 169 个 `*-unit.mjs`，失败集合一致（9 个，均为 worktree 环境 / 需先 build，build 后其中 4 个通过）；`npm run build`、`npm run typecheck` 全绿。验收：81 行函数、复杂度 16、漏 await、801 行文件、web→bridge 实现、两模块互相 import、模块 import `../app.ts` 均报错，`frames.ts` 白名单不报；`web/src/peer/main.ts` 加一行 size-budget 红；钩子拒提交 lint 错误、自动格式化通过的文件。全仓 `eslint .` 约 1.5 分钟。
 
 **已知缺口**：已超标的函数在基线里只算 1 次，继续变长不会被拦。
+
+## D499 会话里的特殊格式能一键复制，并且贴到别处还是那个样子（用户 2026-12-02「复制 AI 给我的命令还得手动选，贴到别处就没了样子」）
+
+**决定**：复制行为从「只有消息头一颗 ⧉ 拷 markdown 原文」扩成三层，都在同一个 PR 里。
+
+- **入口**：代码块右上角一颗角标（鼠标移进代码块才浮现，`@media (hover: none)` 下常显），表格右上角同样一颗。角标造在 `md.ts` 渲染围栏 / 表格那一处，所以聊天、随手问、内网通、PR/issue 详情、md 预览一处生效到处都有。消息头的 ⧉ 保持老行为（复制 markdown 原文，和终端 `/copy` 同一份），右边新加一颗 `▾`，菜单里多一项「复制为富文本」。
+- **载荷**：一次写入两份 —— `text/plain` 是裸代码（能直接贴终端 / 输入框跑），`text/html` 是自带内联样式的富文本（颜色、底色、圆角、内距、缩进全在 style 里）。表格的 `text/plain` 是 TSV（贴 Excel 直接分列），`text/html` 是真表格（细边框 + 表头底色）。代码块角标另有一条「markdown 围栏版」命中（右键 / ⌥ 左键），贴回聊天能重新上色。
+- **保真怎么做**：不从选区取，从**源码**取文本（`code.textContent` 逐字符等于围栏内容，软折行 / 行号 / 角标都进不去）；颜色逐 span 用 `getComputedStyle()` 取出来内联（这正是「贴到别处变黑白」的根因：高亮色全在 `styles.css` 的 `.hl .hljs-*` 里）；HTML 结构不用 `<pre>`，改成**逐行 `<div>` + 行首空格转 `&nbsp;`**，因为 Word / 飞书 / 微信 / 石墨这些富文本目标普遍不吃 `white-space: pre` 里的普通空白。行内连续空格只留第一个普通空格当折行点，全转 `&nbsp;` 的话长命令在 Word 里会直接溢出页面。
+- **配色跟当前主题原样**（所见即所得）。暗色主题下复制出来就是暗底彩字，贴进白底文档会是一块深色 —— 这是明确的取舍，不另做「浅色版」。
+- **降级**：内网用 `http://192.168.x.x` 访问时 `navigator.clipboard` 根本不存在（非安全上下文），此时把 HTML 塞进藏起来的 contenteditable、选中后 `document.execCommand("copy")`，两份载荷照样进剪贴板；两条路都不通才返回 false，按钮显示 ✕ 而不是假装 ✓。纯文本那一份优先走 `writeText`（老行为、也是 `/copy` 的网页版），拿不到 Clipboard API 时才降级。
+- **不做**：行内 `code`（单击仍是路径预览，加复制会把两种意图搞混）、终端面板（xterm 是 canvas，不走 DOM 复制）、doc 模式里的 mermaid 图。整条消息的富文本只拷正文，不带「谁说的 · 几点 · 哪个模型」那行（`messageHtml()` 从 `.body` 克隆再删按钮，消息头天然不在里面）。
+
+**为什么**：截图里的痛点是把 agent 给的命令抄走要么手动拖选、要么整条复制再自己删；而拖选进剪贴板的是**页面选的 DOM**，颜色离开本页 CSS 就没了，粘进 Word 只剩一堆字。所以「复制」必须自己拼一份自带样式的 HTML，而不是让浏览器复制选中内容。
+
+**代价**：每个代码块 / 表格多一颗 hover 角标（触屏常显，给 `pre` 右侧留 34px 通道免得压字）；富文本 HTML 体积约为源码的 3–4 倍（长块另设上限，见 `codeClip` 注释）；消息头从一颗按钮变两颗。`chat.ts` 里删掉本地 `copyButton` 后净减 6 行，`size-budget` 顺手收紧到 2836。
+
+**验证**：`npx eslint`/`prettier --check`/`npm run typecheck`/`npm run size-budget` 全绿（`lint:prune` 因删掉的两处 suppression 掉了一条 `no-misused-promises` 与一条 `no-unnecessary-type-assertion`）；三层测试共 14（`web/tests/richcopy-unit.mjs`，进 CI 的 typecheck 链）+ 37（`web/tests/richcopy-browser.mjs`，esbuild + 真 Chromium，含 `navigator.clipboard` 缺失、execCommand 失败、超长块不上色三条边界）+ 28（`probes/rich-copy.mjs`，桩桥真点击、读两份载荷、触屏常显、消息头菜单、iframe 白底截图）。回归：`probes/sel-ask-chip.mjs` 全过（选区胶囊没被新角标带坏）。`probes/skill-block.mjs` 在本机跑不了（要独占 7864/7865 端口与壳握手），它断言的那条路径 —— 消息头主按钮调 `navigator.clipboard.writeText` —— 由 `writePlain()` 原样保住，并在浏览器单测里单独断言。
