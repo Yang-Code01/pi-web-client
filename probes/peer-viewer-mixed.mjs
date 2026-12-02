@@ -207,10 +207,23 @@ try {
   check("③ 底栏有「在聊天里定位」", String(bar?.extra).includes("在聊天里定位"));
 
   // ---- ④「添加到表情」取的是这张图（fileId）的字节 ----
+  // 上一段 ArrowRight 会给 `.iv-img` 重新赋一次同样的 src（go(1)），那次请求可能晚于下面的
+  // 清空才被 route 接住 —— 不清干净的话，即使「添加到表情」错用了消息 id，残留的那次命中也能
+  // 让断言变绿（评审 1）。所以先等灯箱里这张图自己加载完，再清空、再只看这一段新请求。
+  await page
+    .waitForFunction(() => document.querySelector("#layer .iv-img")?.complete === true, undefined, { timeout: 3000 })
+    .catch(() => {});
+  await sleep(150);
   fileHits.length = 0;
   await page.locator("#layer .iv-extra button", { hasText: "添加到表情" }).first().click();
-  await sleep(400);
-  check("④ 取字节用的是 fileId", fileHits.includes(MIX_FILE), fileHits.join(",") || "一次都没取");
+  for (let i = 0; i < 40 && !stickerAdds.length; i++) await sleep(50);
+  // 只要**一次**取字节的请求，而且必须是 fileId：多出一次就说明这段窗口漏进了别的请求（红最好，
+  // 免得下一次又静默地凭残留命中变绿）。
+  check(
+    "④ 取字节用的是 fileId（且只有这一次请求）",
+    fileHits.length === 1 && fileHits[0] === MIX_FILE,
+    fileHits.join(",") || "一次都没取",
+  );
   check("④ 表情名跟着这张图", stickerAdds.length === 1 && stickerAdds[0] === "新图.png", stickerAdds.join(","));
 
   // ---- ⑤「在聊天里定位」落到混合消息上（不是落到 fileId 上） ----
