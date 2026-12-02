@@ -9,18 +9,29 @@ import { h } from "./dom.ts";
  * 同一条路，放在 6000 行的 `main.ts` 里只会挡住新功能。
  */
 
-/** 富文本气泡：净化过的 HTML 落到气泡里，span 只当载体（颜色 / 字号 / 底色不跟过来）。 */
-export function richBubble(html: string): HTMLElement {
+/**
+ * 净化过的富文本 → 一个容器（气泡、记录包预览共用）。
+ *
+ * 净化（`sanitizeRich`）+ 外链加固（`target` / `rel`）只写这一处：两处各抄一份的话，改净化规则
+ * 或外链策略时漏掉一边，记录包正文与气泡正文就会表现不一致（评审 #854-12）。
+ */
+export function richContent(html: string, cls: string): HTMLElement {
   // 本文件不写 innerHTML（仓库规矩，见 `web/src/md.ts` 抬头）：DOMParser 解析完再挂节点。
   const doc = new DOMParser().parseFromString(`<body>${sanitizeRich(html)}</body>`, "text/html");
-  const box = document.createElement("div");
+  const box = h("div", cls);
   box.append(...[...doc.body.childNodes].map((node) => document.importNode(node, true)));
-  for (const span of [...box.querySelectorAll("span")]) span.replaceWith(...span.childNodes);
-  for (const head of box.querySelectorAll("h1, h2, h3")) head.classList.add("bub-h");
   for (const a of box.querySelectorAll("a")) {
     a.target = "_blank";
     a.rel = "noopener noreferrer";
   }
+  return box;
+}
+
+/** 富文本气泡：净化过的 HTML 落到气泡里，span 只当载体（颜色 / 字号 / 底色不跟过来）。 */
+export function richBubble(html: string): HTMLElement {
+  const box = richContent(html, "");
+  for (const span of [...box.querySelectorAll("span")]) span.replaceWith(...span.childNodes);
+  for (const head of box.querySelectorAll("h1, h2, h3")) head.classList.add("bub-h");
   return box;
 }
 

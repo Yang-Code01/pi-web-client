@@ -284,6 +284,9 @@ try {
   await page.waitForSelector("#layer .menu", { timeout: 3000 });
   const picMenu = await page.evaluate(() => document.querySelector("#layer .menu")?.textContent ?? "");
   check("③ 图片消息的菜单里有「复制图片」", picMenu.includes("复制图片"), picMenu.slice(0, 80));
+  // 缩略图在渲染时已经取过一次字节（`img.src`），所以「取过没有」不能当判据 —— 数点击前后的
+  // 次数差：复制这条路自己必须再取一次（评审 #854-13）。
+  const picHits = fileHits.filter((id) => id === ID.pic).length;
   await page.locator("#layer .menu > button", { hasText: "复制图片" }).first().click();
   await page.waitForFunction(() => (window.__clip?.length ?? 0) > 0, undefined, { timeout: 5000 }).catch(() => {});
   const clip1 = await page.evaluate(() => window.__clip ?? []);
@@ -292,11 +295,24 @@ try {
     clip1[0]?.type === "image/png" && clip1[0]?.size === PNG.length,
     JSON.stringify(clip1[0]),
   );
-  check("③ 取的是这张图的字节", fileHits.includes(ID.pic), `requests=${[...new Set(fileHits)].join(",")}`);
+  const picHitsAfter = fileHits.filter((id) => id === ID.pic).length;
+  check("③ 复制时确实重新取了这张图的字节", picHitsAfter === picHits + 1, `${picHits} → ${picHitsAfter}`);
 
   // ---- ③ 图片能复制：看图器（混合消息里的那张图） ----
   await page.click(`.stream .msg[data-id="${ID.mixed}"] .mixed-attachment img`);
   await page.waitForSelector("#layer .iv", { timeout: 5000 });
+  // 看图器自己也会拉一次大图；等它落定再数，免得把那次算到复制头上。
+  await page
+    .waitForFunction(
+      () => {
+        const img = document.querySelector("#layer .iv-img");
+        return Boolean(img && img.complete && img.naturalWidth > 0);
+      },
+      undefined,
+      { timeout: 5000 },
+    )
+    .catch(() => {});
+  const mixedHits = fileHits.filter((id) => id === ID.mixedPic).length;
   const viewerBtns = await page.evaluate(() =>
     [...document.querySelectorAll("#layer .iv .iv-btn")].map((b) => b.textContent?.trim() ?? ""),
   );
@@ -305,7 +321,8 @@ try {
   await page.waitForFunction(() => (window.__clip?.length ?? 0) > 1, undefined, { timeout: 5000 }).catch(() => {});
   const clip2 = await page.evaluate(() => window.__clip ?? []);
   check("③ 看图器复制也落 PNG", clip2[1]?.type === "image/png", JSON.stringify(clip2[1]));
-  check("③ 取的是混合消息里那张图的字节", fileHits.includes(ID.mixedPic), `requests=${fileHits.join(",")}`);
+  const mixedHitsAfter = fileHits.filter((id) => id === ID.mixedPic).length;
+  check("③ 看图器复制取的是混合消息里那张图", mixedHitsAfter === mixedHits + 1, `${mixedHits} → ${mixedHitsAfter}`);
 
   // ---- ④ 混合消息两种外观（用户 2026-12-02 ④：选 A 一体卡 + C 摘要，给一颗切换按钮） ----
   await page.keyboard.press("Escape"); // 先把看图器关掉，不然灯箱挡住头部按钮
@@ -411,6 +428,22 @@ try {
   check("⑤ 摘要行标出了「发送失败」", failed.marked && failed.cap.includes("发送失败"), JSON.stringify(failed));
   check("⑤ 失败的那段默认摊开", failed.open === true, `${failed.open}`);
   check("⑤ 「重试附件」看得见、点得到", failed.retry === true, `${failed.retry}`);
+
+  // 用户亲手收起之后，重画（轮询 / 发消息）不许再把它弹开（评审 #854-11）。
+  await page.click(`.stream .msg[data-id="${ID.failedMixed}"] .mixed-summary`);
+  const collapsed = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-run`)?.hidden,
+    ID.failedMixed,
+  );
+  check("⑤ 失败段能收起", collapsed === true, `${collapsed}`);
+  await page.click('.head .tools button[title*="混合消息"]');
+  await page.click('.head .tools button[title*="混合消息"]');
+  await sleep(300);
+  const stayed = await page.evaluate(
+    (id) => document.querySelector(`.stream .msg[data-id="${id}"] .mixed-run`)?.hidden,
+    ID.failedMixed,
+  );
+  check("⑤ 重画之后还是收起的", stayed === true, `${stayed}`);
 } finally {
   await browser.close();
   server.close();

@@ -76,13 +76,31 @@ const opened = new Set<string>();
  */
 const MAX_OPENED = 200;
 
+/** 超过上限就淘汰最早插入的那些（`Set` 的迭代顺序就是插入顺序）。 */
+function trim(set: Set<string>): void {
+  while (set.size > MAX_OPENED) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+}
+
 function remember(key: string): void {
   opened.add(key);
-  while (opened.size > MAX_OPENED) {
-    const oldest = opened.values().next().value;
-    if (oldest === undefined) break;
-    opened.delete(oldest);
-  }
+  trim(opened);
+}
+
+/**
+ * 「失败段自动摊开」只做一次：渲染路径每 2.5 秒跑一遍，每次都 remember 的话用户点「收起」
+ * 下一帧就被弹开，收起失败段根本做不到（评审 #854-11）。用户自己展开 / 收回走 `opened`。
+ */
+const autoOpened = new Set<string>();
+
+function autoOpen(key: string): void {
+  if (autoOpened.has(key)) return;
+  autoOpened.add(key);
+  trim(autoOpened);
+  remember(key);
 }
 
 type FilePart = Extract<CardPart, { kind: "file" }>;
@@ -134,7 +152,7 @@ function strip<M extends CardMessage>(
   // 自己发的附件传失败时，这一段的「重试附件」挂在每一件下面（D499）。收起状态会把它藏掉，
   // 所以失败的段一进来就摊开，摘要行上也直接写清有几件没发出去（评审 #854-1）。
   const failures = mine ? run.filter((part) => host.failed(message.id, part.fileId)).length : 0;
-  if (failures) remember(key);
+  if (failures) autoOpen(key);
   const summary = h("div", "mixed-summary");
   summary.title = tr("点一下展开附件");
   // 键盘 / 读屏也要能展开（评审 #854-3）：div + click 的话 Tab 根本到不了这里。
@@ -169,8 +187,11 @@ function strip<M extends CardMessage>(
     summary.setAttribute("aria-expanded", String(open));
   };
   const toggle = (): void => {
-    if (opened.has(key)) opened.delete(key);
-    else remember(key);
+    if (opened.has(key)) {
+      opened.delete(key);
+      // 用户亲手收起过：别让下一帧的「失败自动摊开」又把它弹回来。
+      autoOpened.add(key);
+    } else remember(key);
     sync();
   };
   sync();

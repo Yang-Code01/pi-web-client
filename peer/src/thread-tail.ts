@@ -36,7 +36,11 @@ export interface TailInput {
   readId?: string;
 }
 
-/** 视图里要显示的三种「一条消息」：回执不占位，撤回也不单独占位（它把原气泡换掉）。 */
+/**
+ * 视图里要显示的**四种**「一条消息」：text / file / mixed / note。
+ * 回执不占位，撤回也不单独占位（它把原气泡换掉）；群的系统灰条走 `kind:"sys"` 那条分支，
+ * 不算消息 —— 未读与 @ 的判断都以这个清单为准。
+ */
 export function isMessage(entry: Entry): boolean {
   return entry.kind === "text" || entry.kind === "file" || entry.kind === "mixed" || entry.kind === "note";
 }

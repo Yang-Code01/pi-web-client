@@ -5,7 +5,7 @@ import { renderMarkdown } from "../md.ts";
 import { markSurface } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
-import { hasRichMarkup, isRichEmpty, plainText, sanitizeRich } from "../notes/rich.ts";
+import { hasRichMarkup, isRichEmpty, plainText } from "../notes/rich.ts";
 import { CSV_MAX_BYTES, readCsv } from "../sheet/csv.ts";
 import { SheetDialog } from "../sheet/dialog.ts";
 import "../sheet/sheet.css";
@@ -22,7 +22,7 @@ import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
-import { mixedTextNode, richBubble } from "./bubble-text.ts";
+import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
@@ -2480,14 +2480,7 @@ async function acceptNote(e: Entry, t: Thread, btn: HTMLButtonElement): Promise<
 
 /** 预览正文：净化过的 HTML 直接挂节点（选择复制照常用，编辑不了）。 */
 function noteBody(html: string): HTMLElement {
-  const doc = new DOMParser().parseFromString(`<body>${sanitizeRich(html)}</body>`, "text/html");
-  const box = h("div", "note-rich");
-  box.append(...[...doc.body.childNodes].map((node) => document.importNode(node, true)));
-  for (const a of box.querySelectorAll("a")) {
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-  }
-  return box;
+  return richContent(html, "note-rich");
 }
 
 /** 只读预览（#508）：标题、分类、发送时状态、正文、全部截图、来源；没有转发 / agent。 */
