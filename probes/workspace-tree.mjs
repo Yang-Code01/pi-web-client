@@ -260,26 +260,34 @@ const openMenu = async (wsId) => {
   return menu();
 };
 
-/** #790「正在工作」分区：位置、组头、行、空态、收起。 */
-const live = () =>
+/** D499 台前调度：缩略图条的条目、倾斜、状态胶囊、当前会话、过滤结果。 */
+const stage = () =>
   page.evaluate(() => {
-    const sec = document.querySelector(".live-sec");
-    const rows = [...(sec?.querySelectorAll(".live-card") ?? [])];
+    const strip = document.querySelector(".stage-strip");
+    const items = [...(strip?.querySelectorAll(".stage-item") ?? [])].sort(
+      (a, b) => Number(a.style.getPropertyValue("--i")) - Number(b.style.getPropertyValue("--i")),
+    );
     return {
-      present: Boolean(sec),
-      firstChild: Boolean(sec) && sec.parentElement?.firstElementChild === sec,
-      title: sec?.querySelector(".ws-head .label")?.textContent ?? null,
-      count: sec?.querySelector(".ws-head .n")?.textContent ?? null,
-      folded: sec?.classList.contains("folded") === true,
-      empty: sec?.querySelector(".live-empty")?.textContent?.trim() ?? null,
-      rows: rows.map((r) => ({
-        id: r.dataset.id ?? "",
-        ws: r.querySelector(".live-ws")?.textContent ?? "",
-        name: r.querySelector(".live-name")?.textContent ?? "",
-        badge: r.querySelector(".badge")?.textContent ?? "",
-        active: r.classList.contains("active"),
-        visible: r.offsetParent !== null,
-      })),
+      present: Boolean(strip?.isConnected),
+      mode: document.querySelector(".stage-toggle .label")?.textContent ?? null,
+      empty: strip?.querySelector(".stage-empty")?.textContent?.trim() ?? null,
+      hits: [...document.querySelectorAll(".stage-hit")].map((r) => r.dataset.id ?? ""),
+      fly: document.querySelectorAll(".stage-fly").length,
+      chatOpacity: getComputedStyle(document.querySelector(".chat-pane")).opacity,
+      hash: location.hash,
+      items: items.map((it) => {
+        const card = it.querySelector(".stage-card");
+        return {
+          id: it.dataset.id ?? "",
+          i: it.style.getPropertyValue("--i"),
+          name: it.querySelector(".stage-cap .nm")?.textContent ?? "",
+          chip: it.querySelector(".stage-chip")?.textContent ?? "",
+          transform: card ? getComputedStyle(card).transform : "",
+          width: card?.getBoundingClientRect().width ?? 0,
+          landing: it.classList.contains("landing"),
+          sessionCard: it.querySelector(".session-card") !== null || it.classList.contains("session-card"),
+        };
+      }),
     };
   });
 
@@ -518,97 +526,135 @@ await page.keyboard.press("Escape");
 await sleep(200);
 ok((await page.locator(".ws-rename-input").count()) === 0, "Esc 退出改名，组头恢复");
 
-// 10) #790「正在工作」：跨工作区的活会话。桩桥里把两条标成 owned（真桥 = 有进程在写），其中 blog 还在跑。
+// 10) D499 台前调度：只放在跑的（owned）会话，当前会话在中栏所以不在条上。
+//     自动化浏览器默认「全部会话」（上面 1–9 段测的树）；这一段用逃生口切到台前调度。
 SESSIONS.find((s) => s.id === "s-blog").owned = true;
 SESSIONS.find((s) => s.id === "s-blog").running = true;
 SESSIONS.find((s) => s.id === "s-blog").asks = 0; // 这份桩里它带一条待回答，先摘掉才能测「在跑」这一档
 SESSIONS.find((s) => s.id === "s-tools").owned = true;
-await page.evaluate(() => {
-  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
-  delete cur.wsLiveFolded;
-  localStorage.setItem("pi.prefs", JSON.stringify(cur));
-});
-await page.reload({ waitUntil: "networkidle" });
-await passGate();
-await sleep(500);
-l = await live();
-ok(l.present && l.firstChild, "「正在工作」在左栏树最顶上（第一个分区）");
-ok(l.title === "正在工作" && l.count === "2", `组头：${l.title}，${l.count} 条`);
-ok(l.rows.length === 2, `只列 owned 的两条（${l.rows.map((r) => r.id).join(", ")}）`);
-ok(l.rows[0]?.id === "s-blog" && l.rows[0]?.badge === "运行中", `在跑的排前面（${l.rows[0]?.badge}）`);
-ok(l.rows[1]?.id === "s-tools" && l.rows[1]?.badge === "待命", `进程在但没活的写「待命」（${l.rows[1]?.badge}）`);
+await page.evaluate(() => sessionStorage.setItem("pi.probe.stageMode", "stage"));
+await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+await sleep(600);
+l = await stage();
+ok(l.present && l.mode === "台前调度", `默认台前调度：条在左栏里（开关写「${l.mode}」）`);
+ok((await page.locator(".ws-sec").count()) === 0, "台前调度模式下不画工作区树");
+const ids = l.items.map((r) => r.id).sort();
+ok(ids.join() === "s-blog,s-tools", `只列 owned 的两条（${ids.join(", ")}）`);
 ok(
-  l.rows[0]?.ws === "blog" && l.rows[0]?.name === "写篇博客",
-  `行 = 工作区名 · 会话名（${l.rows[0]?.ws} · ${l.rows[0]?.name}）`,
+  l.items.every((r) => r.transform.startsWith("matrix3d")),
+  `缩略图是倾斜的（${l.items[0]?.transform.slice(0, 24)}…）`,
 );
 ok(
-  (await page.locator(".live-card.session-card").count()) === 0,
-  "行不复用 .session-card（拖动 / 焦点选择器不会认错人）",
+  l.items.every((r) => !r.sessionCard),
+  "条目不复用 .session-card（拖动 / 焦点选择器不会认错人）",
 );
+const blogRow = l.items.find((r) => r.id === "s-blog");
+const toolsRow = l.items.find((r) => r.id === "s-tools");
 ok(
-  (await page.locator('.live-card .pin-btn, .live-card .ws-more, .live-card[draggable="true"]').count()) === 0,
-  "行只负责跳转：没有 ★ / ⋯，也不可拖",
+  blogRow?.name === "写篇博客" && blogRow?.chip === "运行中",
+  `缩略图下写会话名 + 状态（${blogRow?.name} · ${blogRow?.chip}）`,
 );
+ok(toolsRow?.chip === "待命", `进程在但没活的写「待命」（${toolsRow?.chip}）`);
 
-// 点行 → 打开那颗会话（跨工作区），且所属组会展开（不是只落在折叠组头上）
-await page.locator(`.ws-sec[data-ws="${BLOG.id}"] .ws-head`).click();
-await sleep(250);
-ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === true, "先把 blog 组收起，验证跳转会自动展开");
-await page.locator('.live-card[data-id="s-blog"]').click();
+// 悬停：卡片转正一些（transform 变了），只动 transform
+const flat = blogRow?.transform;
+await page.locator('.stage-item[data-id="s-blog"] .stage-card').hover();
 await sleep(400);
-ok((await live()).rows[0]?.active, "点行后该行高亮（当前会话）");
-ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === false, "点行后所属工作区已展开");
-await page.locator(`.ws-sec[data-ws="${BLOG.id}"] .ws-head`).click();
-await sleep(250);
-await page.locator('.live-card[data-id="s-blog"]').click();
-await sleep(300);
-ok((await tree()).groups.find((g) => g.id === BLOG.id)?.folded === false, "点的就是当前会话时也会重画并展开组");
+ok((await stage()).items.find((r) => r.id === "s-blog")?.transform !== flat, "悬停时卡片转正（transform 变了）");
 
-// 过滤：打会话名 → 只留命中；无命中 → 整段不画
-await page.fill(".session-filter", "写篇博客");
+// 条目按 id 复用：换台会整个重画左栏，s-tools 的节点要还是同一个（不重建 = 不闪、不重排）
+await page.evaluate(() => (window.__stageNode = document.querySelector('.stage-item[data-id="s-tools"]')));
+
+// 点缩略图 → 打开那个会话；替身飞完撤掉、中栏恢复不透明；它从条上消失
+await page.locator('.stage-item[data-id="s-blog"] .stage-card').click();
+await sleep(150);
+l = await stage();
+ok(l.hash === "#/s/s-blog", `点缩略图打开那个会话（${l.hash}）`);
+ok(l.fly === 2 || l.fly === 1, `飞行中有替身（${l.fly} 个）`);
+await sleep(1500); // 飞 480ms + 等中栏画好（最多 700ms）+ 交叉淡入 160ms
+l = await stage();
+ok(l.fly === 0 && l.chatOpacity === "1", `落地后替身撤掉、中栏恢复（opacity ${l.chatOpacity}）`);
+ok(!l.items.some((r) => r.id === "s-blog"), "当前会话不在条上（它在中栏）");
+ok(
+  await page.evaluate(() => document.querySelector('.stage-item[data-id="s-tools"]') === window.__stageNode),
+  "换台后其它条目是原来那个节点（按 id 复用，不重建）",
+);
+
+// 再点另一个：刚才那个回到第一格
+await page.locator('.stage-item[data-id="s-tools"] .stage-card').click();
+await sleep(900);
+l = await stage();
+ok(l.items[0]?.id === "s-blog" && l.items[0]?.i === "0", `刚离开台前的回到第一格（${l.items[0]?.id}）`);
+ok(!l.items.some((r) => r.landing), "落地后没有条目还是透明的");
+
+// 过滤：命中平铺成行（含休眠）；清空回到条
+await page.fill(".session-filter", "博客");
 await sleep(300);
-l = await live();
-ok(l.rows.length === 1 && l.rows[0].id === "s-blog", `过滤按会话名收窄（${l.rows.length}）`);
-await page.locator(".live-head").click();
-await sleep(200);
-ok((await live()).folded === false && (await tree()).prefs.wsLiveFolded === false, "过滤中点组头不写展开偏好");
-await page.fill(".session-filter", "没有这条");
-await sleep(300);
-ok(!(await live()).present, "过滤无命中时整段不画，不留空组头");
+l = await stage();
+ok(l.hits.includes("s-blog") && !l.present, `过滤时换成命中行（${l.hits.join(", ")}）`);
 await page.fill(".session-filter", "");
 await sleep(300);
+ok((await stage()).present, "清空过滤回到缩略图条");
 
-// 收起 / 记住 / 默认展开
-await page.locator(".live-head").click();
-await sleep(300);
-l = await live();
-t = await tree();
-ok(l.folded && l.rows.every((r) => !r.visible), "点组头收起：行藏起来");
-ok(t.prefs.wsLiveFolded === true, "收起状态记进 pi.prefs.wsLiveFolded");
-await page.reload({ waitUntil: "networkidle" });
-await passGate();
-await sleep(500);
-ok((await live()).folded, "刷新后仍然收起");
-await page.locator(".live-head").click();
-await sleep(300);
-ok((await tree()).prefs.wsLiveFolded === false && !(await live()).folded, "再点一次展开并记住");
+// 字号 150%：缩略图不塌（窗口放宽到 1600，否则左栏会被自适应收起）
+await page.setViewportSize({ width: 1600, height: 900 });
 await page.evaluate(() => {
   const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
-  delete cur.wsLiveFolded;
-  localStorage.setItem("pi.prefs", JSON.stringify(cur));
+  localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, scale: 1.5 }));
 });
 await page.reload({ waitUntil: "networkidle" });
-await passGate();
-await sleep(500);
-ok(!(await live()).folded, "没有这条偏好时默认展开");
-
-// 空态：没有活会话时这一段仍然在，写一行空态。
-for (const s of SESSIONS) s.owned = false;
+await sleep(600);
+l = await stage();
+ok(l.items.length > 0 && l.items.every((r) => r.width > 40), `字号 150% 下缩略图仍有宽度（${l.items[0]?.width}）`);
+await page.screenshot({ path: path.join(REPO, ".scratch/stage-150.png") });
+await page.evaluate(() => {
+  const cur = JSON.parse(localStorage.getItem("pi.prefs") ?? "{}") ?? {};
+  localStorage.setItem("pi.prefs", JSON.stringify({ ...cur, scale: 1 }));
+});
+await page.setViewportSize({ width: 1180, height: 900 });
 await page.reload({ waitUntil: "networkidle" });
-await passGate();
 await sleep(500);
-l = await live();
-ok(l.present && l.rows.length === 0 && l.empty === "现在没有在工作的会话", `没有活会话时留空态（${l.empty}）`);
+await page.screenshot({ path: path.join(REPO, ".scratch/stage-100.png") });
+
+// ⚙ 设置：缩略图大小 / 动画速度 / 倾斜 / 说明行，改了立刻生效并记进 pi.stage.prefs
+await page.locator(".stage-gear").click();
+await sleep(200);
+ok(await page.locator(".stage-pop").isVisible(), "点 ⚙ 打开台前调度设置");
+await page.locator(".stage-pop input[type=range]").first().fill("200");
+await page.locator(".stage-seg button", { hasText: "关" }).click();
+await page.locator(".stage-pop .stage-set-check input").first().uncheck();
+await sleep(200);
+const setv = await page.evaluate(() => ({
+  tw: document.querySelector(".stage-wrap")?.style.getPropertyValue("--st-tw"),
+  move: document.querySelector(".stage-wrap")?.style.getPropertyValue("--st-move"),
+  noAgo: document.querySelector(".stage-wrap")?.classList.contains("no-ago"),
+  saved: JSON.parse(localStorage.getItem("pi.stage.prefs") ?? "{}"),
+}));
+ok(setv.tw === "200px" && setv.move === "0ms" && setv.noAgo, `设置立刻生效（${JSON.stringify(setv)}）`);
+ok(setv.saved.size === 200 && setv.saved.speed === "off" && setv.saved.ago === false, "设置记进 pi.stage.prefs");
+await page.keyboard.press("Escape");
+await sleep(150);
+ok(!(await page.locator(".stage-pop").isVisible()), "Esc 收起设置");
+await page.locator(".stage-gear").click();
+await page.locator(".stage-set-reset").click();
+await page.keyboard.press("Escape");
+
+// 开关：切回「全部会话」= 原来的树，并记进 prefs
+await page.locator(".stage-toggle").click();
+await sleep(300);
+t = await tree();
+ok((await page.locator(".ws-sec").count()) > 0 && !(await stage()).present, "点开关切回全部会话（工作区树）");
+ok(t.prefs.stageMode === false, "模式记进 pi.prefs.stageMode");
+await page.locator(".stage-toggle").click();
+await sleep(300);
+ok((await stage()).present, "再点一次回到台前调度");
+
+// 空态：没有别的在跑的会话
+for (const x of SESSIONS) x.owned = false;
+await page.reload({ waitUntil: "networkidle" });
+await sleep(500);
+l = await stage();
+ok(l.items.length === 0 && Boolean(l.empty), `没有在跑的会话时留空态（${l.empty}）`);
 
 await browser.close();
 await new Promise((r) => server.close(r));

@@ -1,0 +1,499 @@
+/*
+ * 台前调度（D499）。样式只在这里：左栏树（`.session-card`）还是老样子，两套不共用选择器。
+ *
+ * 只有 transform / opacity 会动：条目换位置改 `--c/--r`（translate 过渡），悬停改卡片的 rotateY。
+ * 尺寸全是 `stage-strip.ts` 量好写进来的变量（--st-tw 缩略图宽、--st-ch 卡高、--st-W/--st-H 中栏、--st-k 缩放、
+ * --st-slot 一格高、--rows 条数）与设置（--st-rot 倾斜、--st-rot-h 悬停时的倾斜、--st-move 时长，见 stage-prefs.ts），
+ * 这里不量任何东西。默认 perspective 340px + rotateY 26°，跟原型 B+ 一致。
+ */
+.stage-strip {
+  position: relative;
+  height: calc(var(--rows, 0) * var(--st-slot, 160px) + 8px);
+  margin: 2px -4px 0;
+  user-select: none;
+}
+.stage-strip.dragging {
+  cursor: grabbing;
+}
+
+.stage-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--st-slot, 160px);
+  transform: translateY(calc(var(--i, 0) * var(--st-slot, 160px)));
+  transition:
+    transform var(--st-move, 480ms) cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 120ms linear;
+  /* 滚出视口的条目不排版、不绘制 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+.stage-item.landing {
+  opacity: 0;
+  transition: none;
+}
+
+.stage-card {
+  position: absolute;
+  top: 8px;
+  left: 22px;
+  width: var(--st-tw, 150px);
+  height: var(--st-ch, 110px);
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 0.5px var(--mac-glass-line, rgb(0 0 0 / 14%)),
+    0 6px 16px rgb(30 40 80 / 18%);
+  cursor: pointer;
+  transform-origin: 0 50%;
+  transform: perspective(340px) rotateY(var(--st-rot, 26deg));
+  transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  contain: strict;
+  outline: none;
+}
+.stage-item:hover .stage-card,
+.stage-card:focus-visible {
+  transform: perspective(340px) rotateY(var(--st-rot-h, 11deg)) translateX(8px) scale(1.04);
+}
+.stage-card:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 6px 16px rgb(30 40 80 / 18%);
+}
+
+/* 迷你窗：按中栏同尺寸排版，整体缩到卡片大小 —— 飞进中栏时跟真窗口对得上 */
+.stage-inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--st-W, 800px);
+  height: var(--st-H, 600px);
+  transform-origin: 0 0;
+  transform: scale(var(--st-k, 0.18));
+  pointer-events: none;
+}
+.stage-snap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+}
+.stage-snap-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  /* 拍的是「打开时会看到的那一屏」：贴底排，高度由 snapshotOf 写成真聊天区的高度 */
+  justify-content: flex-end;
+}
+.stage-snap-composer {
+  flex: none;
+  height: 44px;
+  margin: 10px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+/* 占位按中栏尺寸排版、缩到一成左右才显示：字要大到缩完还认得出；底色抬一档，深色下不至于一片黑 */
+.stage-ph {
+  background: var(--panel-2);
+  justify-content: flex-start;
+  padding: 64px 56px 0;
+  gap: 28px;
+}
+.stage-ph-name {
+  font-size: 96px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+}
+.stage-ph-text {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 48px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+/* 没有首条消息：画几道灰条当「内容」，一眼看出这是一扇还没打开过的窗口 */
+.stage-ph-lines {
+  flex: 1;
+  min-height: 0;
+  background: repeating-linear-gradient(180deg, var(--line) 0 28px, transparent 28px 64px);
+  opacity: 0.7;
+  mask-image: linear-gradient(90deg, #000 70%, transparent);
+}
+.stage-ph .stage-snap-composer {
+  margin: 0 -24px 16px;
+}
+
+/* 左下角的工作区「App 图标」：不随卡片倾斜（mac 原样）。等你回复挂红点。 */
+.stage-app {
+  position: absolute;
+  top: calc(var(--st-ch, 110px) - 18px);
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 28%), rgb(255 255 255 / 0%) 60%);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 20%),
+    0 3px 8px rgb(0 0 0 / 22%);
+  pointer-events: none;
+}
+.stage-app.att::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 1.5px var(--panel);
+}
+
+/* 缩略图下面一行：会话名 + 状态胶囊 */
+.stage-cap {
+  position: absolute;
+  top: calc(var(--st-ch, 110px) + 16px);
+  left: 22px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* 说明行用整栏宽（不跟卡片一样窄），左栏拖窄时名字也不至于被时间与胶囊挤没 */
+  width: var(--st-capw, 200px);
+  container-type: inline-size;
+  height: 18px;
+  font-size: 11.5px;
+  pointer-events: none;
+}
+.stage-cap .ago {
+  flex: none;
+  color: var(--faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.stage-cap .nm {
+  flex: 1 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+.stage-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--faint);
+  font-size: 10.5px;
+}
+.stage-chip.run {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent-dim);
+}
+/* 运行中只给一个实心点：不做无限呼吸动画，页面静止时合成器一帧都不该出 */
+.stage-chip.run::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.stage-chip.wait {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-dim);
+  font-weight: 600;
+}
+.stage-chip.reviewing {
+  color: var(--review);
+  background: var(--review-bg);
+  border-color: var(--review-dim);
+}
+.stage-chip.done {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-dim);
+}
+.stage-chip.lock {
+  color: var(--dim);
+}
+
+.stage-x {
+  position: absolute;
+  top: 2px;
+  left: calc(22px + var(--st-tw, 150px) - 12px);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.stage-item:hover .stage-x,
+.stage-item:focus-within .stage-x,
+.stage-x.armed {
+  opacity: 1;
+}
+.stage-x:hover,
+.stage-x.armed {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.stage-empty {
+  padding: 10px 8px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--faint);
+}
+
+/* 换台时的两个替身：钉在中栏的位置，只动 transform */
+.stage-fly {
+  position: fixed;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--mac-shadow-window, 0 22px 70px rgb(30 40 80 / 22%));
+  transform-origin: 0 0;
+  will-change: transform;
+  contain: strict;
+  pointer-events: none;
+}
+
+.stage-hits {
+  display: grid;
+  gap: 1px;
+  padding: 2px 2px 14px;
+}
+.stage-hint {
+  padding: 6px 8px 3px;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.stage-hit {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.stage-hit:hover {
+  background: var(--panel-2);
+}
+.stage-hit .dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.stage-hit .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text);
+}
+.stage-hit .meta {
+  flex: none;
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--faint);
+}
+
+/* 「开新会话」下面那行模式开关：显示当前模式与在跑条数，点一下换模式 */
+.stage-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stage-toggle:hover {
+  border-color: var(--line-strong);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.stage-toggle .n {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-item,
+  .stage-card {
+    transition: none;
+  }
+}
+
+/* 替身里的占位只留窗口的样子：会话名 / 首条消息是给缩略图认人的，放大到中栏那么大会一闪而过 */
+.stage-fly .stage-ph-name,
+.stage-fly .stage-ph-text,
+.stage-fly .stage-ph-lines {
+  visibility: hidden;
+}
+
+/* 左栏拖得很窄：先让出「几分钟前」，名字和状态胶囊留着 */
+@container (max-width: 170px) {
+  .stage-cap .ago {
+    display: none;
+  }
+}
+
+/* 设置里关掉的两样 */
+.stage-wrap.no-ago .stage-cap .ago,
+.stage-wrap.no-icon .stage-app {
+  display: none;
+}
+
+/* 条上方的 ⚙ 设置与它的浮层 */
+.stage-head {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 2px;
+}
+.stage-gear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+.stage-gear::before {
+  content: "⚙";
+  font-size: 12px;
+}
+.stage-gear:hover,
+.stage-gear[aria-expanded="true"] {
+  border-color: var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.stage-pop {
+  position: absolute;
+  top: 26px;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 10px;
+  width: 240px;
+  padding: 12px;
+  border: 0.5px solid var(--mac-glass-line, var(--line));
+  border-radius: 10px;
+  background: var(--mac-glass-strong, var(--panel));
+  backdrop-filter: var(--mac-blur, none);
+  box-shadow: var(--mac-shadow-menu, 0 12px 36px rgb(0 0 0 / 18%));
+  font-size: 12px;
+  color: var(--text);
+}
+.stage-pop[hidden] {
+  display: none;
+}
+.stage-set-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.stage-set-row input[type="range"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.stage-set-val {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+.stage-set-check {
+  display: flex;
+  gap: 8px;
+}
+.stage-set-check input {
+  accent-color: var(--accent);
+}
+.stage-seg {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--sunken);
+}
+.stage-seg button {
+  flex: 1;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stage-seg button[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.stage-set-reset {
+  justify-self: start;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.stage-set-reset:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
