@@ -529,6 +529,40 @@ export class PeerHost {
     return this.request("POST", "/presence", {}, { repoll: false });
   }
 
+  // ── 台球（D-台球）：本机 peer 是权威端，桥只转口。单人练习与邀请对战同一个口。 ──
+  billiardOpen(practice: boolean): Promise<any> {
+    return this.call("/billiard/open", { practice });
+  }
+
+  billiardInvite(to: string[]): Promise<{ ok: boolean; sent: number; tableId: string }> {
+    return this.call("/billiard/invite", { to });
+  }
+
+  billiardJoin(input: { host: string; tableId: string; token: string }): Promise<any> {
+    return this.call("/billiard/join", input);
+  }
+
+  /** 状态轮询：不进 poll()，页面自己按 250ms 拉（`repoll:false` 是不让 GET 顺手触发整份 peer 状态刷新） */
+  billiardState(since = 0): Promise<{ ok: boolean; state: unknown | null }> {
+    return this.request("GET", `/billiard/state?since=${since}`, undefined, { repoll: false });
+  }
+
+  billiardShot(power: number, aimX: number, aimY: number, rev?: number): Promise<any> {
+    return this.call("/billiard/shot", { power, aimX, aimY, rev });
+  }
+
+  billiardRestart(): Promise<any> {
+    return this.call("/billiard/restart");
+  }
+
+  billiardLeave(): Promise<{ ok: boolean }> {
+    return this.call("/billiard/leave");
+  }
+
+  billiardClose(): Promise<{ ok: boolean }> {
+    return this.call("/billiard/close");
+  }
+
   contacts(): Promise<{ contacts: unknown[] }> {
     return this.request("GET", "/contacts");
   }

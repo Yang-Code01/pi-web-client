@@ -24,6 +24,8 @@ import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
 import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import type { BilliardService } from "./billiard/service.ts";
+import { RoomError } from "./billiard/room.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -37,6 +39,7 @@ export interface PeerContext {
   threads: Threads;
   activity: LocalActivity;
   groups: Groups;
+  billiard: BilliardService;
 }
 
 const MAX_BODY = 1024 * 1024;
@@ -97,6 +100,12 @@ function json(res: http.ServerResponse, status: number, body: unknown, extra: Re
   const payload = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
   res.end(payload);
+}
+
+/** 台球的业务错误自带状态码（404 没桌 / 410 桌散了 / 403 令牌不对 / 409 抢跑） */
+function roomError(res: http.ServerResponse, err: unknown): void {
+  if (err instanceof RoomError) return json(res, err.status, { error: err.message });
+  return json(res, 500, { error: (err as Error).message });
 }
 
 /**
@@ -178,7 +187,7 @@ function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
 }
 
 export function createPeerServer(ctx: PeerContext): http.Server {
-  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups } = ctx;
+  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, billiard } = ctx;
 
   /**
    * 按 nodeId 取头像字节：「我」直接读自己 `cfg.avatar` 对应的文件；对端先看本地缓存，
@@ -535,6 +544,115 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       if (url.pathname === "/peer/file/end" && req.method === "POST") {
         const result = files.end(url.searchParams.get("token") ?? "");
         return json(res, result.status, result.body);
+      }
+
+      if (url.pathname === "/peer/billiard/join" && req.method === "POST") {
+        const body = await readBody(req).catch(() => null);
+        if (!body) return json(res, 400, { error: "bad body", retryable: false });
+        try {
+          return json(res, 200, billiard.lanJoin(body));
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/peer/billiard/state" && req.method === "GET") {
+        try {
+          return json(res, 200, billiard.lanState(url.searchParams));
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/peer/billiard/shot" && req.method === "POST") {
+        const body = await readBody(req).catch(() => null);
+        if (!body) return json(res, 400, { error: "bad body", retryable: false });
+        try {
+          return json(res, 200, billiard.lanShot(body));
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/peer/billiard/leave" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        try {
+          return json(res, 200, billiard.lanLeave(body));
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      // 本机面（只给本机页面 / pi 工具）：开桌、邀请、加入、状态、出杆、离桌、关桌。
+      if (url.pathname.startsWith("/billiard/") && !loopback) {
+        return json(res, 403, { error: "只对回环开放" });
+      }
+
+      if (url.pathname === "/billiard/open" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        try {
+          return json(res, 200, { ok: true, state: billiard.open(body?.practice === true) });
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/billiard/invite" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        const to = Array.isArray(body?.to) ? body.to.map(String) : body?.to ? [String(body.to)] : [];
+        if (!to.length) return json(res, 400, { error: "没有要邀请的人" });
+        try {
+          return json(res, 200, { ok: true, ...billiard.invite(to) });
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/billiard/join" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        try {
+          return json(res, 200, { ok: true, state: await billiard.join(body ?? {}) });
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/billiard/state" && req.method === "GET") {
+        try {
+          const since = Number(url.searchParams.get("since")) || 0;
+          return json(res, 200, { ok: true, state: await billiard.state(since) });
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/billiard/shot" && req.method === "POST") {
+        const body = await readBody(req).catch(() => ({}));
+        try {
+          const rev = body?.rev === undefined ? undefined : Number(body.rev);
+          const state = await billiard.shoot(Number(body?.power) || 0, Number(body?.aimX) || 0, Number(body?.aimY) || 0, rev);
+          return json(res, 200, { ok: true, state });
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/billiard/restart" && req.method === "POST") {
+        try {
+          return json(res, 200, { ok: true, state: billiard.restart() });
+        } catch (err) {
+          return roomError(res, err);
+        }
+      }
+
+      if (url.pathname === "/billiard/leave" && req.method === "POST") {
+        billiard.leave();
+        return json(res, 200, { ok: true });
+      }
+
+      if (url.pathname === "/billiard/close" && req.method === "POST") {
+        billiard.close();
+        return json(res, 200, { ok: true });
       }
 
       // 以下三条只给本机页面 / pi 工具用。历史只在回环上可读（决定 4；隧道里那条 403 是设计好的）。

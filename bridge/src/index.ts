@@ -1264,6 +1264,52 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    // 台球（D-台球）：内网通的第二款游戏 —— 单人练习 + 邀请对战，端点与斗地主完全隔开。
+    if (url.pathname.startsWith("/api/peer/billiard/")) {
+      const tail = url.pathname.slice("/api/peer/billiard/".length);
+      const body = req.method === "POST" ? await readBody(req).catch(() => ({})) : ({} as any);
+      try {
+        if (tail === "open" && req.method === "POST") {
+          return json(res, 200, await peer.billiardOpen(body?.practice === true));
+        }
+        if (tail === "invite" && req.method === "POST") {
+          const to = Array.isArray(body?.to) ? body.to.map(String) : body?.to ? [String(body.to)] : [];
+          if (!to.length) return json(res, 400, { error: "没有要邀请的人" });
+          return json(res, 200, await peer.billiardInvite(to));
+        }
+        if (tail === "join" && req.method === "POST") {
+          return json(
+            res,
+            200,
+            await peer.billiardJoin({
+              host: String(body?.host ?? ""),
+              tableId: String(body?.tableId ?? ""),
+              token: String(body?.token ?? ""),
+            }),
+          );
+        }
+        if (tail === "state" && req.method === "GET") {
+          const since = Number(url.searchParams.get("since")) || 0;
+          return json(res, 200, await peer.billiardState(since));
+        }
+        if (tail === "shot" && req.method === "POST") {
+          const rev = body?.rev === undefined ? undefined : Number(body.rev);
+          return json(
+            res,
+            200,
+            await peer.billiardShot(Number(body?.power) || 0, Number(body?.aimX) || 0, Number(body?.aimY) || 0, rev),
+          );
+        }
+        if (tail === "restart" && req.method === "POST") return json(res, 200, await peer.billiardRestart());
+        if (tail === "leave" && req.method === "POST") return json(res, 200, await peer.billiardLeave());
+        if (tail === "close" && req.method === "POST") return json(res, 200, await peer.billiardClose());
+        return json(res, 404, { error: "没有这个接口" });
+      } catch (err) {
+        // peer 的状态原样带回去：404「没这张桌」/ 410「已散」/ 409「抢跑」页面要分开处理。
+        if (err instanceof PeerRequestError) return json(res, err.status, { error: err.message });
+        return json(res, 500, { error: (err as Error).message });
+      }
+    }
     // P4：页面心跳（away 由 peer 按最后一次活动推）。
     if (url.pathname === "/api/peer/presence" && req.method === "POST") {
       try {

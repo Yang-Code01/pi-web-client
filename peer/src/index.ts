@@ -13,6 +13,7 @@ import { Files } from "./files.ts";
 import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
+import { BilliardService } from "./billiard/service.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -124,7 +125,17 @@ const files = new Files({
 messages.setMixedFilePending((peerId, fileIds) => files.mixedPendingFor(peerId, fileIds));
 files.onMixedReady((fileIds) => outbox.nudgeMixedFiles(fileIds));
 
-const server = createPeerServer({ cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups });
+// 台球：权威桌活在本进程；邀请就是一条普通文字消息（见 billiard/card.ts）
+const billiard = new BilliardService({
+  nodeId,
+  nickname: cfg.nickname,
+  send: (to, text) => messages.send(to, text),
+  peers: () =>
+    discovery.online().map((p) => ({ nodeId: p.nodeId, nickname: p.nickname, addr: p.addr, port: p.port })),
+});
+billiard.start();
+
+const server = createPeerServer({ cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, billiard });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   // 端口被占 = 已经有一份 peer 在跑。直接退出而不是自动换端口：bridge 要能看出「没起来」。
