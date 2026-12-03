@@ -3735,6 +3735,14 @@ body.embedded .brand .nm {
   color: var(--faint);
   font-size: 11px;
 }
+/* 非图片的托盘行只有一个裸 `ic("file")`：不钉尺寸它按 SVG 默认的 300×150 铺开，
+ * 整行涨到 150px，输入框被顶出可用区（用户 2026-12-03 ①）。和 `.fcard .ic svg` 一档。 */
+.stage-item > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--dim);
+}
 .stage-item.pic img {
   flex: none;
   width: 36px;
