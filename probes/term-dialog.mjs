@@ -45,10 +45,21 @@ const until = async (fn, ms, what) => {
 fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(WORK, { recursive: true });
 fs.mkdirSync(SHOTS, { recursive: true });
+// 探针可能正跑在另一个 bridge 的子进程里：那份 PI_HOST_LINK 会让新桥以为自己是「脑」，
+// 于是它去找别人的管道，而不是自己监听端口（实测：healthz 一直 000）。
+const spawnEnv = {
+  ...process.env,
+  PI_WEB_PORT: String(PORT),
+  PI_WEB_STATE: STATE,
+  PI_WEB_ROOT: DIST,
+  PI_WEB_NO_EXT: "1",
+};
+delete spawnEnv.PI_HOST_LINK;
+delete spawnEnv.PI_HOST_PID;
 const child = spawn(process.execPath, [path.join(REPO, "bridge/dist/index.js")], {
   cwd: REPO,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, PI_WEB_PORT: String(PORT), PI_WEB_STATE: STATE, PI_WEB_ROOT: DIST, PI_WEB_NO_EXT: "1" },
+  env: spawnEnv,
 });
 const bridgeLog = [];
 child.stdout.on("data", (b) => bridgeLog.push(String(b)));
@@ -168,8 +179,11 @@ ok(!(await termBtn.getAttribute("class")).includes("term-live"), "还没有 shel
 // --- 2. open → minimize --------------------------------------------------------------------------
 await termBtn.click();
 ok(await until(async () => page.locator(".term-dock").isVisible(), 15000, "dialog visible"), "点按钮弹出 dialog");
-ok(await until(async () => (await page.locator(".term-tab").count()) === 1, 15000, "one tab"), "dialog 里一个标签");
-const shellId = await page.locator(".term-tab").getAttribute("data-id");
+ok(
+  await until(async () => (await page.locator(".term-pile:not(.empty)").count()) === 1, 15000, "one tab"),
+  "dialog 里一个标签",
+);
+const shellId = await page.locator(".term-pile:not(.empty)").getAttribute("data-id");
 const rows = page.locator(".term-dock .xterm-rows");
 await until(async () => (await rows.innerText()).trim().length > 0, 20000, "shell banner");
 
@@ -291,7 +305,7 @@ ok(
   await until(async () => !(await page.locator(".term-dock").isVisible()), 5000, "minimized"),
   "「－」把 dialog 收了起来",
 );
-ok((await page.locator(".term-tab").count()) === 1, "收起只是藏视图，标签还在");
+ok((await page.locator(".term-pile:not(.empty)").count()) === 1, "收起只是藏视图，标签还在");
 ok((await termBtn.getAttribute("class")).includes("term-live"), "收起后顶栏按钮亮着");
 ok((await termBtn.innerText()).includes("终端"), `按钮还是那颗「${(await termBtn.innerText()).trim()}」`);
 
@@ -319,7 +333,10 @@ ok(echoed, "收起期间那个 shell 还在收输入、还回显（同一台 pty
 
 await termBtn.click();
 ok(await until(async () => page.locator(".term-dock").isVisible(), 8000, "reopened"), "再点顶栏按钮回到 dialog");
-ok((await page.locator(".term-tab").getAttribute("data-id")) === shellId, "回来的还是同一个标签（没有重新开 shell）");
+ok(
+  (await page.locator(".term-pile:not(.empty)").getAttribute("data-id")) === shellId,
+  "回来的还是同一个标签（没有重新开 shell）",
+);
 ok(
   await until(
     async () => (await page.locator(".term-dock .xterm-rows").innerText()).includes("MK_ALIVE_2"),
@@ -352,7 +369,7 @@ ok(
   await until(async () => page.locator(".term-dock").isVisible(), 8000, "dialog after reload"),
   "点按钮把 dialog 拿回来",
 );
-ok((await page.locator(".term-tab").getAttribute("data-id")) === shellId, "刷新后接管的还是那个 shell id");
+ok((await page.locator(".term-pile:not(.empty)").getAttribute("data-id")) === shellId, "刷新后接管的还是那个 shell id");
 ok(
   await until(
     async () => (await page.locator(".term-dock .xterm-rows").innerText()).includes("MK_ALIVE_2"),
@@ -385,7 +402,9 @@ ok(tabsBox && box.y + box.height <= tabsBox.y + 2, "dialog 底边在底部三标
 await page.screenshot({ path: path.join(SHOTS, "3-mobile.png") });
 
 // --- 5. × kills it for real ----------------------------------------------------------------------
-await page.locator(".term-tab .term-tab-x").click();
+// 单个终端的 × 现在在展开条里：先展开「人开的」，再点第一个块的 ×。
+await page.locator('.term-grp[data-group="mine"] .term-gbtn').click();
+await page.locator(".term-tray:not([hidden]) .term-blk .term-blk-x").first().click();
 ok(
   await until(async () => (await page.locator(".term-dock").count()) === 0, 6000, "dialog gone"),
   "× 结束了那个 shell，dialog 也收走",

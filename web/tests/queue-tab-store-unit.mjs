@@ -1,5 +1,5 @@
 /**
- * 右栏页签的每会话记忆（D506）：`web/src/queue-tab-store.ts` 的读写与归一。
+ * 右栏页签的每会话记忆（D508）：`web/src/queue-tab-store.ts` 的读写与归一。
  *
  * Run: node --experimental-strip-types --test web/tests/queue-tab-store-unit.mjs
  */

@@ -5817,7 +5817,7 @@ ok 本机状态（online/away）进 /status 与在线表
 
 - **收到的文件给两颗按钮**：`下载`（`/api/peer/file?id=`，带 `download`，强制落盘）与 `预览`。点卡片本身仍是 D209 的「用本机程序打开」，那颗按钮的位置不变。
 - **「预览」走本工程的预览面板，不在内网通页面里另造一个预览器**：内网通页面 `POST /api/peer/preview { id }` → 桥用既有 `peer.filePath(id)` 把 id 解成收件目录里的绝对路径 → 通过 WS 广播 `{type:"peer.preview", path}` → 主页面 `onPeerPreview()` 关掉弹层、调 `App.openPreview(path)`。绝对路径只由桥自己解析，客户端递不上任意路径。收件箱本来就是 D209 列进 `previewPins()` 的可信预览根，所以不用另开信任口子。
-- **未读件数画在顶栏「🌐 内网通」那颗按钮上**：主页面每 12 秒轮询一次 `/api/peer/threads` 求和（未读是**服务端**算的，`threads.json` 里的水位），徽标显示 `N` / `99+`。清空仍然只由内网通页面打开会话时打水位完成 —— 主页面不记第二份状态。
+- **未读件数画在顶栏「🌐 内网通」那颗按钮上**：主页面每 12 秒轮询一次 `/api/peer/threads` 求和（未读是**服务端**算的，`threads.json` 里的水位），徽标显示 `N` / `99+`。清空仍然只由内网通页面打开会话时打水位完成 —— 主页面不记第二份状态。**（D505 起：内网通页面打完水位会 `postMessage` 一声，主页面收到就当场重取，那 12 秒只是兜底。）**
 - **系统提示（两条路，互不重叠）**：主页面在「未读增加且不是自己发的、不是静音、没开免打扰、内网通弹层没开着（或页面不可见）」时 `new Notification()`；弹层关着 / 页面没开时由 bridge 的 `Notifier` 走 Web Push（D299 的 P4）。内网通页面自己那份通知**只在它被单独打开**（`window.self === window.top`）时才发，嵌在弹层里时交给主页面，避免同一件事弹两条。
 - **通知权限借着一次用户手势问**：第一次点「🌐 内网通」时如果 `Notification.permission === "default"`，就地 `requestPermission()`；问过就不再问。开关沿用内网通设置页那颗「桌面通知」（`localStorage["peer.notify"]`），两边共用一份。
 
@@ -10086,6 +10086,8 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 ## D501 终端：取消 4 个上限（12 个时提醒一次）+ 头部卡片行接管切换（spec #848，用户 2026-12-02「关掉这个限制；多个终端时最上方加一个方便切换和查看的设计」）
 
+> 头部的「卡片行接管 / 折叠 / 标签条」**已被 D506 取代**（换成「人 / AI 两段叠块」）；取消上限、12 台提醒、AI 保留 20 与在跑 20 全部仍然有效。
+
 **决定**：桥不再拦数量，前端换成一张卡片行来切；AI 标签从「6 条上限」变成「已退出的留最新 20 个」。
 
 - **桥端**：`MAX_TERMS` 与 `open()` / `openAdmin()` 两处 `term_limit` 拒绝一起删除，`userCount()` 与 UAC 等待计数（`starting`）随之消失 —— 它们只服务于那道门。`MAX_AI_TERMS = 6`（满了先收最旧、全在跑就报 `term_ai_limit`）拆成两条规则：**已退出的**只保留最新 `MAX_AI_KEPT = 20` 个（某条 AI 命令退出时，若该会话已退出的标签超过 20，就从最旧的开始移除并推 `term.gone`）；**在跑的**另有 `MAX_AI_RUNNING = 20` 一道阀门（满了回 `term_ai_limit`，退一条就释放名额）。
@@ -10161,7 +10163,73 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **验证**：`npm --prefix web run typecheck` 全绿（含新守卫）；`npm run build:web` 通过；守卫反证过三次：塞 `content: "🔥"` 报 emoji、塞 `border-radius: 7px` 报越档、塞 `box-shadow: 0 8px 24px rgba(0,0,0,.4)` 报自拼（每次跑完都还原）。基线已收紧到全 0（`node web/tests/ui-style-unit.mjs --tighten`）。
 
-## D506 右栏页签跟随会话：`pi.queueTab` 拆成「全局最近一次 + 每会话现场」两颗键（用户「右侧现在状态是全局的，想要跟随会话」）
+## D505 内网通：打完水位当场告诉主页面，顶栏徽标不再干等 12 秒那一轮（用户 2026-12-03「点了内网通、看完消息关掉弹层，徽标没有立即消失，之后才消失」）
+
+**问题。** D301 起未读件数画在顶栏按钮上，主页面每 12 秒问一次 `/api/peer/threads`。服务端的水位在你看消息那一两秒内就降了（内网通页面 `markRead()` → `POST /api/peer/read`），但主页面手里还是上一轮算出来的 `peerUnread`，于是关掉弹层之后数字还挂着，最多 12 秒（平均 6 秒）才掉。用户看到的就是「没有立即消失，之后消失了」。
+
+**决定。** 加一条最小喊话通道，不新增 WS 帧、不改数据流：
+
+- 内网通页面 `markRead()` **打水位成功之后**才 `postMessage({ type: "peer-read" })` 给外层（`peer-notify.ts` 的 `reportPeerRead()`；单开页 `/peer` 没有外层，直接不喊）。
+- 主页面监听同源的这条消息，120ms 去抖后立刻重取一次 `/api/peer/threads`（`peer-notify.ts` 的 `watchPeerRead()` → `PeerWatch.refresh()`）。12 秒那一轮留着当兜底。
+- 顺手把这整段（轮询 + 徽标 + 系统提示）从 `app.ts` 挪成独立模块 `web/src/peer/peer-watch.ts`（`PeerWatchHost` 接口 + `PeerWatch` 类，照 `docs/PLAN-app-split.md` §3）：`app.ts` 已经顶到 16047 行的预算（D498「登记过只许变小」），而这一块本来就自洽（只需「按钮 / 徽标 / 弹层开着没有 / 点通知开弹层」四件事）。挪完 `app.ts` 少 101 行，预算跟着 `--tighten` 收到 15946；`web/src/peer/main.ts` 净增 0 行（只多一个 import 项与一个 `.then()`）。
+
+**为什么不做「关弹层时刷一次」。** 关掉那一刻服务端可能还没落盘：iframe 一拆，飞在半路的 `POST /api/peer/read` 就被浏览器掐断，这一次重取只会拿到旧数、然后就没有下文了；而且它盖不住「弹层还开着、徽标在背后本该已经对了」那一半。谁打的读谁喊，时序才对。
+
+**只认同网内通那一扇 iframe，不是「同源就行」**（评审补的）：同源不等于同一个意思 —— 预览里那些同源 iframe 随手 `postMessage` 一下，就能把主页面的轮询从 12 秒一轮催成 120ms 一轮（约 100 倍请求量），所以 `watchPeerRead()` 除了验 `ev.origin`，还要看 `ev.source.frameElement` 是不是 `.peer-frame`（跨域取不到的、不是内网通的，一律不算）。这不是权限边界（同源页面本来就能自己 `fetch`），挡的是不相干页面顺手把轮询催快。
+
+**代价。** 内网通页面每打一次水位就多一条 message（`markRead()` 只在 `unread > 0` 时动手，`S.threads` 刷新后就自然停），主页面多一次 `/api/peer/threads`。「关掉弹层」这条路径不再依赖轮询，但**另一个 origin / 另一个窗口**里看完的消息仍然只由那 12 秒兜底 —— 那是跨页面的事，不在这一条里。
+
+**验证。** 新探针 `probes/peer-badge-read.mjs`（自起一份丢弃式 bridge + 桩会话，`/api/peer*` 全走 route 桩，不需要第二个实例）：① 主页面轮到自己那轮时徽标是 2；② 弹层开着、还没看那个会话，跨过内网通页面 2.5 秒那一轮，徽标仍是 2（没有白送一次清零）；③ 另起一张**同源但不是内网通**的 iframe 喊一声 `peer-read`，主页面不重取、徽标不动；④ 点开会话后 **1.2 秒内**徽标消失，并且主页面在这 1.2 秒内又取了一次 threads（route 里按 `request.frame().parentFrame()` 区分「主页面问的」与「iframe 自己问的」，实测 160 ms 量级）；⑤ 把定时那一轮的响应**压住 1.8 秒**（它带的是读之前的快照，未读还是 2），它姗姗来迟落地后徽标不许被画回 2；⑥ 关掉弹层徽标不回来。
+
+**「不是 12 秒定时器碰巧到点」是被断言出来的，不是假设**（三轮评审补的）：探针在第 2 步先**等**主页面 12 秒那一轮真的到点（那一刻 `readAt` 还是 0，所以主页面取 threads 只可能是定时器来的），拿这一次当锚点、`+12s` 当下一轮的下界（间隔只会往后漂、不会早到），要求它离打水位那一刻还有 2 秒以上（实测 11 秒左右），而判定窗口只有 1.2 秒；万一未来某次时序贴上了，④ 会带着「离 12 秒那一轮还远（定时器在 X ms 之后）」红，而不是保佑绿。
+
+**锚点为什么不能用「第一次取 threads」（第二轮评审 ①）**：`PeerWatch.start()` 是先 `setInterval(…, 12_000)` 再 `setTimeout(…, 2500)`，所以第一次取 threads（2.5 秒那次）比间隔的起点**晚 2.5 秒**；拿它加 12s 算「下一轮」会整体晚 2.5 秒，恰好在窗口里那一轮就会被算成「还在 2.6 秒之外」，守卫自己失效。现在等的是一次**真的到点**的轮次，不再靠任何启动偏移量。
+
+**锚点取「请求到达的时刻」，不取「探到条件那一刻」（第三轮评审 ①）**：探针的 `until()` 早先返回的是 `Date.now()`（轮询 60ms 一格，再检查一下），比真实到点晚一点，`+12s` 就又把这笔账算宽了 —— 同一个方向上的偏差，只是小很多。现在 `until()` 返回 `fn` 自己的真值，锚点直接用 route 里记下的 `t`。
+
+**乱序的旧快照必须整份丢掉（第三轮评审 ③）**：多了「已读」这个 120ms 的触发源之后，两次刷新可能重叠，先发后到的旧响应会把 `seen` 从新 id 退回旧 id（旧消息被当成新的再弹一次，下一轮 12 秒又把新消息再弹一次）。`PeerWatch.refresh()` 现在带一个单调序号，落地时比一下 `mine !== this.seq`：**过期快照连 `paintUnread` 与 `notifyNewest` 都不进**。探针第 ⑤ 步就是这条的守卫（去掉序号判断 → 第 ⑤⑥ 步红，徽标被画回 2）。
+
+**响应回 `null` 不再炸（第三轮评审 ②）**：`load()` 用 `as` 断言挡不了 `null`，`data.threads` 会当场抛，而调用点是不带 catch 的 `void this.refresh()`（未处理的 rejection，那一轮徽标与通知白白跳过）。现在 `view` / `data` 都按可空处理，`Array.isArray(data?.threads)`、`view?.status?.…`，与改造前的防御一致。
+
+**改前实测红（三个方向都验过）**：把 `watchPeerRead(...)` 那行注释掉重建 → ④⑤⑥ 与「又取了一次 threads」红（徽标上还是 2，要等 12 秒那一轮）；把 `fromPeerFrame()` 那道门去掉重建 → ③ 红（那个同源 iframe 一句话就把 threads 催了一次）；把序号判断去掉重建 → ⑤⑥ 红（被压住的旧快照把徽标画回 2）。夹具里未读那条故意排在第二个：内网通页面 `boot()` 会把 `threads[0]` 记成当前会话、列表视图下也按 2.5 秒一轮给它打水位，排在第一个的话弹层一开就自己清掉了。`npm run typecheck`（含 i18n / viewport / size-budget）/ `npm run lint` / `prettier --check` / `npm run build` 全绿。探针起桥时剥掉继承来的 `PI_HOST_LINK`：在 pi-web 的终端里跑时它指向正在跑的那只壳，不剥新桥会以为自己是「脑」、只去连别人的管道而不监听端口。
+
+**可改。** 去抖窗口是 `PeerWatch.refreshSoon()` 里的 120ms；想让另一个窗口看完也立刻掉，得把这条喊话换成 `BroadcastChannel` 或走桥上的一条广播，那时再加。
+
+## D506 终端头部换成「人 / AI 两段叠块」，替换 D501 的卡片行（用户 2026-12-03 选的原型 S1）
+
+**决定**：终端 dialog 的头部只留两段 —— 人（`users` 图标）与 AI（`robot` 图标，一个机器人头）。每段 = 图标按钮 + 计数 + 一块「叠块」：叠块露着这一段当前那一台（状态点 + 名字 + 状态/退出码），后面两条窄边表示「这里还有一叠」。点图标或叠块就展开这一段的展开条（`.term-tray`），横排本段全部终端块（`.term-blk`）：点块切过去、右键四项、`×` 只关这一台；展开条里还有 `＋ 新建`（只在「人」那段）和「清掉已退出的」。再点一下同一段（或 Esc / 点别处）收起。
+
+- **图标分人 / AI，不用文字**：段名只在展开条里写成「人开的 n / AI 开的 n」；头部不再出现「我的 / AI 的」。AI 那颗一开始是 `sparkle`（四角星 + 旁边一颗小星），14px 下两颗星糊成一团、也看不出是「谁在跑」，按用户 2026-12-03「AI 的图标修一下，重新换个」换成新画的 `robot`（方脸 + 两个眼睛点 + 天线，`web/src/icons.ts`）。
+- **空的「AI 的」整段不显示**：那一段只能由 agent 建，露一个「＋ 新建」会把人引到用户终端上。空的「人」段叠块写「＋ 新建」。
+- **关闭 = 「关闭全部」**（按用户的三种情况）：两边都有时气泡是三行「只关「我开的」n 个 / 只关「AI 开的」n 个 / 全部关掉 n 个」+ 取消；只有一边时是一句确认。关完还有剩 → 自动最小化，底部恢复条写「已关掉 N 个，还剩 M 个终端 · 恢复」；全关也最小化，恢复条改成「再开一个」。
+- **管理员有提示**：三处一起说同一件事 —— 提权那台在块的行首挂盾形图标（展开条里的块与头部叠块都挂）、它自己的终端正文最左边、路径开始处挂一枚「管理员」标记（正文左内边距让路径从标记右边开始）；头部不再单独挂旗。管理员按钮仍是文字（用户要求，不用盾牌图标）。
+- **点头部的按钮不再把展开条收掉**：dock 默认居中，收掉展开条会让它自己变矮、整体上移，刚按下的那颗按钮就从指针底下滑走，click 直接丢掉（探针实测「点 ＋ 没反应」）。所以「点外面收起」把整扇 dock 都算作里面 —— 连正文也算（展开着要在正文里敲命令、拖选文本；用户 2026-12-03），只有点 dock 之外或 Esc 才收起。
+- **默认位置在画面正中**：没存过位置的（新用户 / 新设备）`.term-dock` 用 `top: 50%` 居中；紧凑（手机）档仍贴底部三标签上方。
+- **状态口径不变**（D501）：最后一块输出 < 1.5s 算「正在输出」，否则「空闲」；`term.exit` 到了就是已退出，0 → ✓、非 0 → ✗N。每秒时钟只在 dock 可见时跑。12 台提醒保留（`USER_TERM_HINT`）。
+- **代码位置**：`web/src/term-head.ts`（`TermRowInfo` / `TermHeadHost` 接口 + `TermHead` 类，约 480 行）管两段、叠块、展开条、右键与清退；`TermDock` 只转调，并负责「关闭全部」的气泡（`.term-close-pop`）与关完的最小化。`web/src/term-cards.ts` 删除。样式在 `styles.css` 的 `.term-groups / .term-grp / .term-gbtn / .term-gnum / .term-pile / .term-tray* / .term-blk* / .term-blk-admin / .term-admin-tag / .term-close-pop*`；窄版用 `@container` 三档（620 / 500 / 440）。标题条光标是普通箭头（不上那只「✋ 抓手」）；右下角角标仍是原来的边框括号。
+- **不做**：键盘快捷键、把两段做成可拖排序、在叠块上直接显示全路径（全路径在块的 `title` 与「复制目录」里）。
+
+**为什么**：用户看完四个原型选了 C，又看了 C′ 实机后要求「还是人和 ai 分两块。两部分顶部有一个个叠块，点击叠块，展开某一部分的，人和 ai 用图标区分，而不是现在的显示」。C′ 的「组名 + chip + ⌄」在窄屏读起来像两个下拉管、也看不出哪台是提权开的；叠块把「有几台、当前哪台、什么状态」压在 26px 高的一行里，要找别的终端再展开那一叠，头部不会随终端变多而变宽。
+
+**代价**：展开那一段会多占一行（默认 420 高的 dock 里仍够用）；叠块只露当前那一台的名字，同一目录开了几台时要展开才分得清 `#2`；窄到 500px 以下还会藏标题文字与「管理员」按钮（手机上本来也点不了 UAC）。
+
+**验证**：`npm --prefix web run typecheck`（tsc + i18n 三语 + viewport + size-budget + unit）、`npm run lint`、`npm run size-budget` 全绿；`probes/terminal-multi.mjs`（1 → 14 台、叠块开合、块切换、右键四项、× 只关一块、关闭其他只关同段、第 13 台提醒、展开条横滚把当前块滚进视野）、`probes/term-ai-tab.mjs`（AI 段计数与叠块同步、已退出 AI 留 20）、`probes/term-dialog.mjs`（几何 / 收起 / 接管 / × 结束）全过；真机 1440 / 390 两档截图与深浅两套主题看过，1400×900 下 dock 居中（`top: 243`，上下各 243）。
+
+**改过的旧账**：D501 的「卡片行接管 / 可折叠 / 标签条」一节作废（取消上限、12 台提醒、AI 保留 20 与在跑 20 的阀门都还在）；本条目早前写的「组名 + chip + ⌄」双主控版本在同一天被 S1 叠块取代，没有进过 main。`GLOSSARY.md` 的「终端主控」词条已按叠块重写。
+
+## D507 关终端时不再闪出一个控制台窗口（用户 2026-12-03「为啥我关闭终端后，系统会弹出一个系统的命令行窗口，一闪而过」）
+
+**问题**：在一台**没有控制台**的桥（detached 启动器 / 计划任务 / 本机测试环境的 `env.mjs` 都是 `detached: true`）上关掉一台终端，桌面上会闪出一个黑框。
+
+**根因**：`Terminals.close()` → `pty.kill()` → node-pty 的 `WindowsPtyAgent.kill()`。ConPTY（非 DLL 变体）那一条会先 `fork()` 一个 `conpty_console_list_agent` 去枚举这个控制台里的进程、再逐个 `process.kill`，而 `child_process.fork()` 的 `windowsHide` 默认是 **false**。父进程没有控制台时，Windows 会给这个 agent 新分配一个**看得见**的控制台窗口 —— 一闪而过的就是它（窗口标题是 `…\node.exe` 的路径）。同一条坑 `bridge/src/peer.ts` 早就踩过并显式传了 `windowsHide: true`；node-pty 这一次 fork 我们塞不进参数。
+
+**决定**：新增 `bridge/src/hidden-fork.ts`，在桥这一层把 `child_process.fork` 的默认参数补上 `windowsHide: true`（node-pty 编译后是 `child_process_1.fork(...)`，取的就是同一个模块对象的属性，改一处、所有调用方都跟着变）。`terminal.ts` 与 `term-elevated-host.ts` 各调一次，幂等；非 Windows 是 no-op；调用方自己写了 `windowsHide` 的仍按它自己的。
+
+**为什么不是换成 ConPTY 的 DLL 变体**（`useConptyDll: true`，那条路不发这次 fork）：DLL 那条路收终端时不再枚举控制台进程，用户自己开的标签里如果还挂着子进程（shell 里起的 node），它们会被漏掉 —— `Terminals.kill()` 里那段「ConPTY 的 kill 只靠 node-pty 枚举控制台进程」的注释就是为这个写的。
+
+**验证**：`.scratch/watch-console-win2.ps1`（`EnumWindows` 每 25ms 抓 `ConsoleWindowClass` / `CASCADIA_HOSTING_WINDOW_CLASS` 的新窗口，带 hwnd、标题、pid）：改前 `term.close` 之后约 1s 冒出一扇（标题 `C:\nvm4w\nodejs\node.exe`），改后连续几轮开 / 关都不再出现。**这是时序相关的问题，不是每次都闪**（同一台机器改前也只抓到一次），所以结论只能说到「把这条成因拿掉」，不能说到「每次都复现过再修」。
+
+## D508 右栏页签跟随会话：`pi.queueTab` 拆成「全局最近一次 + 每会话现场」两颗键（用户「右侧现在状态是全局的，想要跟随会话」）
 
 **问题：** 右栏（需要你 / 执行 / 浏览器 / 代码评审 / 工作流）当前页签只存一颗 `localStorage["pi.queueTab"]`，`readQueueTab()` 只在启动时读一次，`openSession()` / `resetSessionView()` 完全不碰它。于是在会话 A 点开「工作流」，切到会话 B 看到的还是「工作流」——而工作流进度、执行轮次统计、评审选中的模型早就是按会话各记一份了，只有页签这颗是页面级的。
 
@@ -10177,4 +10245,4 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **代价 / 可改：** ①同一会话开两个标签页时页签选择互不同步（改造前也一样，没有 storage 事件同步）。②会话删了键还留着（与 `pi.workflow.<id>` / `pi.execRoundStats.<id>` 同一口径，一个键十几字节）。③切会话不再「接着上一颗看」：如果用户本来就想全局固定一颗，这次改动会让他觉得每换一个会话都在换页。④以后若要「跟着工作区而不是会话」，只需换掉键的粒度，`queue-tab-store.ts` 的读写面不用动。
 
-**验证：** `web/tests/queue-tab-store-unit.mjs`（15 项：全局键与会话键互不串、坏 JSON / 未知页签 / 读不了的存储都当没记忆、`recall === tab` 收成 null、写失败不炸；换会话的三级回落（会话记忆 → 全局键 → 需要你）与可见性收口后**一个字节都不写盘**；`user` 双写而 `auto` 只写会话键、`auto` 状态未变时不写、`fallback` 两处都不写。已挂进 `web` 的 typecheck 链）。`npm --prefix web run typecheck`（含 i18n / ui-style / size-budget 全套）、`npm run lint`、`npm run build:web` / `build:bridge` 全绿；`web/src/app.ts` 停在棘轮线内（16046 ≤ 16047，`size-budget -- --tighten` 已收紧）。**没跑成的：** `node bridge/tests/ask-tab-ui.mjs`（这台机器没装 playwright，`tools/playwright.mjs` 直接报「一个都没找到」），所以 D231 的自动切换 / 还原在浏览器里的行为待有 playwright 的机器或用户实测复核。
+**验证：** `web/tests/queue-tab-store-unit.mjs`（15 项：全局键与会话键互不串、坏 JSON / 未知页签 / 读不了的存储都当没记忆、`recall === tab` 收成 null、写失败不炸；换会话的三级回落（会话记忆 → 全局键 → 需要你）与可见性收口后**一个字节都不写盘**；`user` 双写而 `auto` 只写会话键、`auto` 状态未变时不写、`fallback` 两处都不写。已挂进 `web` 的 typecheck 链）。`npm --prefix web run typecheck`（含 i18n / ui-style / size-budget 全套）、`npm run lint`、`npm run build:web` / `build:bridge` 全绿；`web/src/app.ts` 停在棘轮线内（合入 main 后 15944 ≤ 15944，`size-budget -- --tighten` 已收紧）。**没跑成的：** `node bridge/tests/ask-tab-ui.mjs`（这台机器没装 playwright，`tools/playwright.mjs` 直接报「一个都没找到」），所以 D231 的自动切换 / 还原在浏览器里的行为待有 playwright 的机器或用户实测复核。

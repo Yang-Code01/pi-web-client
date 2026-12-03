@@ -17,6 +17,7 @@
 import net from "node:net";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
+import "./hidden-fork.ts"; // node-pty 收 shell 时 fork 的那个进程不许弹控制台窗口（见该文件）
 
 interface SpawnMsg {
   t: "spawn";
