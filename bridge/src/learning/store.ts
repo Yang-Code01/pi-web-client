@@ -1,0 +1,387 @@
+/**
+ * 学习台的落盘层（#865）：一份学习台 = 一个目录，一个问答 = 一个文件。
+ *
+ * 为什么不是一个大 JSON：问答会长到上百条、每条带着模型自画的块，整读整写会让列表页跟着变慢，
+ * 而且中途写坏就整份学习台都没了。一问答一文件（D507）之后，坏的那一条只坏它自己。
+ *
+ * 两套根（`ws/<工作区>` 与 `all/`）互不迁移：切「全局一份」只是换读哪个根，原来那份原地不动 ——
+ * 迁移是这类功能最容易吃掉用户数据的地方（D507）。软删也一样：挪进本级 `_deleted/`，名字前缀是
+ * 时间戳，去掉前缀改回去就恢复。回收处按根分开，免得一次恢复把全局那份搬进某个工作区。
+ *
+ * 路径全部在这里校验：`wsKey` / `slug` / 问答 id / 回收处名字都不许带 `..`，因为这些东西有一半
+ * 来自浏览器（用户写的那句话、URL 里的 slug），不能让它们决定文件落在根外面。
+ */
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { ensureDir, readJsonChecked, writeJson } from "../paths.ts";
+
+export const LEARNING_LOCATIONS = ["workspace", "global"] as const;
+export type LearningLocation = (typeof LEARNING_LOCATIONS)[number];
+
+export interface LearningSettings {
+  /** 读哪个根：跟着工作区，还是全局一份。切换不迁移数据。 */
+  location: LearningLocation;
+  /** 开题 / 提问用哪个模型；没选就用全局默认（#866 起才有用）。 */
+  model?: string;
+}
+
+/** `topic.json`：一个学习台的元信息。`ask` 是用户写的那句话，开题跑完之后 `title` 会变成更好的那个。 */
+export interface TopicMeta {
+  schema: 1;
+  slug: string;
+  title: string;
+  ask: string;
+  /** 工作区原文（归一化过的 cwd），显示与「接上」用。全局那份也记着它是从哪儿起的。 */
+  path?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 列表页一行。`lastQuestion` / `qaCount` 是扫 `qa/` 得出的，不额外存一份真相。 */
+export interface TopicRow {
+  slug: string;
+  title: string;
+  asks: string;
+  lastQuestion: string | null;
+  qaCount: number;
+  updatedAt: number;
+}
+
+export interface QaRecord {
+  id: string;
+  at: number;
+  q: string;
+  /** 其余字段（块、锚点、颜色、标记…）由上层自定，这里原样存取。 */
+  [field: string]: unknown;
+}
+
+export class LearningError extends Error {
+  readonly code: "bad-path" | "bad-input" | "not-found";
+  constructor(code: LearningError["code"], message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const DELETED_RE = /^(\d{10,16})-([a-z0-9][a-z0-9-]{0,63})$/;
+
+function badPath(what: string): never {
+  throw new LearningError("bad-path", `${what}里有不允许的路径片段`);
+}
+
+/**
+ * 工作区 key 的校验：它来自浏览器（归一化 cwd），`..` 一律拒绝 —— 一个工作区的路径里本来就不会有。
+ * 合法的 key 再折成「看得懂的前缀 + 短哈希」当目录名，于是它连字符集都不再影响落盘位置。
+ */
+function wsKeyOf(raw: unknown): string {
+  const key = typeof raw === "string" ? raw.trim() : "";
+  if (!key) throw new LearningError("bad-input", "没有工作区");
+  if (key.includes("\0")) badPath("工作区");
+  if (key.split(/[\\/]+/).some((seg) => seg === ".." || seg === ".")) badPath("工作区");
+  return key;
+}
+
+/** 工作区目录名：`proj-a-1a2b3c4d`。带哈希是因为两台机器的同名目录不能撞在一起。 */
+function wsDirOf(wsKey: string): string {
+  const base = wsKey
+    .replace(/\\/g, "/")
+    .replace(/\/+$/, "")
+    .split("/")
+    .pop();
+  const name =
+    (base ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 24) || "ws";
+  const hash = createHash("sha1").update(wsKey).digest("hex").slice(0, 8);
+  return `${name}-${hash}`;
+}
+
+function slugOf(raw: unknown): string {
+  const slug = typeof raw === "string" ? raw.trim() : "";
+  if (slug.includes("..") || !SLUG_RE.test(slug)) badPath("学习台名字");
+  return slug;
+}
+
+function qaIdOf(raw: unknown): string {
+  const id = typeof raw === "string" ? raw.trim() : "";
+  if (id.includes("..") || !SLUG_RE.test(id)) badPath("问答编号");
+  return id;
+}
+
+/** 中文标题折不出 slug 时给个稳定的兜底；重名由调用方去避让。 */
+function slugify(title: string): string {
+  const ascii = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48)
+    .replace(/-+$/, "");
+  return SLUG_RE.test(ascii) ? ascii : "topic";
+}
+
+function isLocation(value: unknown): value is LearningLocation {
+  return value === "workspace" || value === "global";
+}
+
+export class LearningStore {
+  private readonly rootDir: string;
+
+  constructor(opts: { root: string }) {
+    this.rootDir = opts.root;
+  }
+
+  root(): string {
+    return this.rootDir;
+  }
+
+  // ------------------------------------------------------------ 设置
+
+  settings(): LearningSettings {
+    const file = path.join(this.root(), "settings.json");
+    const got = readJsonChecked<Partial<LearningSettings>>(file, {});
+    const value = got.ok && got.value && typeof got.value === "object" ? got.value : {};
+    return {
+      location: isLocation(value.location) ? value.location : "workspace",
+      ...(typeof value.model === "string" && value.model ? { model: value.model } : {}),
+    };
+  }
+
+  setLocation(location: LearningLocation): LearningSettings {
+    if (!isLocation(location)) throw new LearningError("bad-input", "存储位置只有「跟着工作区」与「全局一份」两种");
+    const next: LearningSettings = { ...this.settings(), location };
+    writeJson(path.join(this.root(), "settings.json"), next);
+    return next;
+  }
+
+  /** 当前这一级的根目录：`ws/<工作区>` 或 `all`。 */
+  private base(location: LearningLocation, wsKey: string): string {
+    if (location === "global") return ensureDir(path.join(this.root(), "all"));
+    return ensureDir(path.join(this.root(), "ws", wsDirOf(wsKey)));
+  }
+
+  private topicsDir(location: LearningLocation, wsKey: string): string {
+    return path.join(this.base(location, wsKey), "topics");
+  }
+
+  private trashDir(location: LearningLocation, wsKey: string): string {
+    return path.join(this.base(location, wsKey), "_deleted");
+  }
+
+  private topicDir(location: LearningLocation, wsKey: string, slug: string): string {
+    return path.join(this.topicsDir(location, wsKey), slug);
+  }
+
+  // ------------------------------------------------------------ 建台 / 列台 / 读
+
+  createTopic(input: { wsKey: string; title: string }): TopicMeta {
+    const wsKey = wsKeyOf(input.wsKey);
+    const ask = String(input.title ?? "").trim();
+    if (!ask) throw new LearningError("bad-input", "先写一句想学什么");
+    const location = this.settings().location;
+    const dir = this.topicsDir(location, wsKey);
+    ensureDir(dir);
+
+    let slug = slugify(ask);
+    for (let n = 2; fs.existsSync(path.join(dir, slug)); n++) slug = `${slugify(ask).slice(0, 56)}-${n}`;
+
+    const now = Date.now();
+    const meta: TopicMeta = {
+      schema: 1,
+      slug,
+      title: ask.slice(0, 120),
+      ask,
+      path: wsKey,
+      createdAt: now,
+      updatedAt: now,
+    };
+    ensureDir(path.join(dir, slug, "qa"));
+    ensureDir(path.join(dir, slug, "files"));
+    writeJson(path.join(dir, slug, "topic.json"), meta);
+    return meta;
+  }
+
+  /** 一个根下一列。`location` 不写就是设置里那个（列表页默认用它）。 */
+  listTopics(input: { wsKey: string; location?: LearningLocation }): TopicRow[] {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const dir = this.topicsDir(location, wsKey);
+    const rows: TopicRow[] = [];
+    for (const slug of readDirs(dir)) {
+      const meta = this.readMeta(location, wsKey, slug);
+      if (!meta) continue; // 坏掉的目录（写一半、手工动过）不拖垮整页列表
+      const qa = this.readQa(location, wsKey, slug);
+      const latest = qa.reduce<QaRecord | null>((a, b) => (!a || b.at >= a.at ? b : a), null);
+      rows.push({
+        slug: meta.slug,
+        title: meta.title,
+        asks: meta.ask,
+        lastQuestion: latest?.q ?? null,
+        qaCount: qa.length,
+        updatedAt: meta.updatedAt,
+      });
+    }
+    return rows.sort((a, b) => b.updatedAt - a.updatedAt || a.slug.localeCompare(b.slug));
+  }
+
+  /** 另一套根里还有几份（列表页那句「另有一份在 X」）。 */
+  otherRoot(input: { wsKey: string }): { location: LearningLocation; count: number } {
+    const location: LearningLocation = this.settings().location === "global" ? "workspace" : "global";
+    return { location, count: this.listTopics({ wsKey: input.wsKey, location }).length };
+  }
+
+  readTopic(input: { wsKey: string; slug: string; location?: LearningLocation }): {
+    meta: TopicMeta;
+    qa: QaRecord[];
+  } {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const meta = this.readMeta(location, wsKey, slugOf(input.slug));
+    if (!meta) throw new LearningError("not-found", "没有这个学习台");
+    return { meta, qa: this.readQa(location, wsKey, meta.slug) };
+  }
+
+  private readMeta(location: LearningLocation, wsKey: string, rawSlug: string): TopicMeta | null {
+    const slug = slugOf(rawSlug);
+    const got = readJsonChecked<Partial<TopicMeta>>(
+      path.join(this.topicDir(location, wsKey, slug), "topic.json"),
+      {},
+    );
+    if (!got.ok || !got.value || typeof got.value !== "object") return null;
+    const value = got.value;
+    if (typeof value.title !== "string") return null;
+    const createdAt = typeof value.createdAt === "number" ? value.createdAt : 0;
+    return {
+      schema: 1,
+      slug,
+      title: value.title,
+      ask: typeof value.ask === "string" ? value.ask : value.title,
+      ...(typeof value.path === "string" ? { path: value.path } : {}),
+      createdAt,
+      updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : createdAt,
+    };
+  }
+
+  private readQa(location: LearningLocation, wsKey: string, slug: string): QaRecord[] {
+    const dir = path.join(this.topicDir(location, wsKey, slug), "qa");
+    const out: QaRecord[] = [];
+    for (const id of readFiles(dir)) {
+      const got = readJsonChecked<QaRecord | null>(path.join(dir, id), null);
+      if (!got.ok || !got.value || typeof got.value !== "object") continue;
+      if (typeof got.value.q !== "string") continue;
+      out.push(got.value);
+    }
+    return out.sort((a, b) => (a.at ?? 0) - (b.at ?? 0) || String(a.id).localeCompare(String(b.id)));
+  }
+
+  // ------------------------------------------------------------ 写问答
+
+  writeQa(input: { wsKey: string; slug: string; qa: QaRecord; location?: LearningLocation }): void {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const slug = slugOf(input.slug);
+    const id = qaIdOf(input.qa?.id);
+    const meta = this.readMeta(location, wsKey, slug);
+    if (!meta) throw new LearningError("not-found", "没有这个学习台");
+    writeJson(path.join(this.topicDir(location, wsKey, slug), "qa", `${id}.json`), { ...input.qa, id });
+    // 「最近使用」按最后问的那句算：列表页靠它排序，不去扫全部问答文件。
+    const at = typeof input.qa.at === "number" ? input.qa.at : Date.now();
+    if (at > meta.updatedAt) writeJson(path.join(this.topicDir(location, wsKey, slug), "topic.json"), {
+      ...meta,
+      updatedAt: at,
+    });
+  }
+
+  // ------------------------------------------------------------ 软删 / 回收处
+
+  deleteTopic(input: { wsKey: string; slug: string; location?: LearningLocation }): { name: string } {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const slug = slugOf(input.slug);
+    const src = this.topicDir(location, wsKey, slug);
+    if (!fs.existsSync(src)) throw new LearningError("not-found", "没有这个学习台");
+    const name = this.freeTrashName(location, wsKey, slug);
+    ensureDir(this.trashDir(location, wsKey));
+    fs.renameSync(src, path.join(this.trashDir(location, wsKey), name));
+    return { name };
+  }
+
+  /** 同一个 slug 在回收处可能已经有上一份，别把旧的覆盖掉。 */
+  private freeTrashName(location: LearningLocation, wsKey: string, slug: string): string {
+    const trash = this.trashDir(location, wsKey);
+    const stamp = Date.now();
+    let name = `${stamp}-${slug}`;
+    for (let n = 2; fs.existsSync(path.join(trash, name)); n++) name = `${stamp}-${slug}-${n}`;
+    return name;
+  }
+
+  listDeleted(input: { wsKey: string; location?: LearningLocation }): {
+    name: string;
+    slug: string;
+    title: string;
+    deletedAt: number;
+  }[] {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const trash = this.trashDir(location, wsKey);
+    const out: { name: string; slug: string; title: string; deletedAt: number }[] = [];
+    for (const name of readDirs(trash)) {
+      const m = DELETED_RE.exec(name);
+      if (!m) continue;
+      const got = readJsonChecked<Partial<TopicMeta>>(path.join(trash, name, "topic.json"), {});
+      const title = got.ok && typeof got.value?.title === "string" ? got.value.title : m[2];
+      out.push({ name, slug: m[2], title, deletedAt: Number(m[1]) });
+    }
+    return out.sort((a, b) => b.deletedAt - a.deletedAt);
+  }
+
+  /** 把回收处那个目录改名挪回 `topics/`；名字不对（带 `../`）直接拒绝。 */
+  restoreTopic(input: { wsKey: string; name: string; location?: LearningLocation }): { slug: string } {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const m = name.includes("..") ? null : DELETED_RE.exec(name);
+    if (!m) badPath("回收处");
+    const src = path.join(this.trashDir(location, wsKey), name);
+    if (!fs.existsSync(src)) throw new LearningError("not-found", "回收处没有这一份");
+    // 同一个 slug 在这期间又被建过一次：让位给它，恢复回来的那份挂个序号，别覆盖别人的。
+    const topics = ensureDir(this.topicsDir(location, wsKey));
+    let slug = m[2];
+    for (let n = 2; fs.existsSync(path.join(topics, slug)); n++) slug = `${m[2].slice(0, 56)}-${n}`;
+    fs.renameSync(src, path.join(topics, slug));
+    if (slug !== m[2]) {
+      const got = readJsonChecked<Partial<TopicMeta>>(path.join(topics, slug, "topic.json"), {});
+      if (got.ok && got.value && typeof got.value.title === "string") {
+        writeJson(path.join(topics, slug, "topic.json"), { ...got.value, slug });
+      }
+    }
+    return { slug };
+  }
+}
+
+/** 目录下的子目录名（不排序，调用方自己排）。不存在就是空。 */
+function readDirs(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+/** 目录下的文件名。不存在就是空。 */
+function readFiles(dir: string): string[] {
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isFile() && d.name.endsWith(".json"))
+      .map((d) => d.name);
+  } catch {
+    return [];
+  }
+}

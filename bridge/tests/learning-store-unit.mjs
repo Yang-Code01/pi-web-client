@@ -1,0 +1,176 @@
+/**
+ * 学习台的落盘层（#865）：建台 / 列台 / 写问答 / 软删 / 按目录名恢复 / 两套存储根 / 路径穿越。
+ *
+ * 这一层只跟真文件系统打交道 —— 探针与页面都靠它，所以它自己必须先把「两个工作区互不串」「删了
+ * 还能捞回来」「拿到 `../` 不许写到根外面」这三件事钉死。上面的事（开题、AI、渲染）都不在这里。
+ *
+ *   node --experimental-strip-types bridge/tests/learning-store-unit.mjs
+ *   （Node 22 要加 `--experimental-strip-types`；Node 26 起类型剥离默认开启。）
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+const { LearningStore } = await import("../src/learning/store.ts");
+
+const WS_A = "F:/proj-a";
+const WS_B = "F:/proj-b";
+/** 路径校验的报错只保证「说了这是路径问题」，不锁死整句文案。 */
+const BAD_PATH = /路径|path|非法|invalid/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** 每个用例一个干净根目录：互不干扰，也不会在仓库里留下东西。 */
+const made = [];
+function freshRoot() {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "learning-store-"));
+  made.push(parent);
+  // 根放在一层自己的父目录下面：要验证「没写到根外面」时，数的目录只要看这一层。
+  const root = path.join(parent, "learning");
+  fs.mkdirSync(root);
+  return { parent, root, store: new LearningStore({ root }) };
+}
+
+test.after(() => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("建台：立刻能在列表里看到，标题就是用户写的那句话", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "想学什么：数据库索引为什么快" });
+  assert.ok(made.slug, "建台当场就该有 slug（不能等开题）");
+  const list = store.listTopics({ wsKey: WS_A });
+  assert.equal(list.length, 1);
+  assert.equal(list[0].slug, made.slug);
+  assert.equal(list[0].title, "想学什么：数据库索引为什么快", "开题跑完之前，标题先用用户那句话");
+  assert.equal(list[0].qaCount, 0);
+  assert.equal(list[0].lastQuestion, null);
+});
+
+test("列台：按最近使用排；两个工作区各自独立", async () => {
+  const { store } = freshRoot();
+  const first = store.createTopic({ wsKey: WS_A, title: "先建的那个" });
+  const second = store.createTopic({ wsKey: WS_A, title: "后建的那个" });
+  await sleep(6);
+  store.writeQa({ wsKey: WS_A, slug: first.slug, qa: { id: "q1", q: "又问了一句", at: Date.now() } });
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_A }).map((t) => t.slug),
+    [first.slug, second.slug],
+    "刚问过话的那个排到最前",
+  );
+
+  const other = store.createTopic({ wsKey: WS_B, title: "另一个工作区的" });
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_B }).map((t) => t.slug),
+    [other.slug],
+    "别的学习台不会串到这个工作区",
+  );
+  assert.equal(store.listTopics({ wsKey: WS_A }).length, 2);
+});
+
+test("写问答：一个问答一个文件，列台能读出「最后问的问题」与问答数", () => {
+  const { store } = freshRoot();
+  const { slug } = store.createTopic({ wsKey: WS_A, title: "索引" });
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "q1", q: "第一问", at: 1_000 } });
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "q2", q: "第二问", at: 2_000 } });
+  const row = store.listTopics({ wsKey: WS_A })[0];
+  assert.equal(row.qaCount, 2);
+  assert.equal(row.lastQuestion, "第二问", "最后问的那句按时间取，不按文件名");
+
+  const detail = store.readTopic({ wsKey: WS_A, slug });
+  assert.equal(detail.meta.title, "索引");
+  assert.deepEqual(
+    detail.qa.map((x) => x.id).sort(),
+    ["q1", "q2"],
+  );
+  assert.equal(detail.qa.find((x) => x.id === "q2").q, "第二问");
+});
+
+test("软删：挪进回收处，列表里没了，但文件还在；按目录名改回去就恢复", () => {
+  const { store } = freshRoot();
+  const { slug } = store.createTopic({ wsKey: WS_A, title: "会被删掉的" });
+  const gone = store.deleteTopic({ wsKey: WS_A, slug });
+  assert.deepEqual(store.listTopics({ wsKey: WS_A }), [], "删掉就不在列表里了");
+  assert.ok(gone.name.endsWith(slug), `回收处的名字带原 slug（实际 ${gone.name}）`);
+
+  const trash = store.listDeleted({ wsKey: WS_A });
+  assert.equal(trash.length, 1);
+  assert.equal(trash[0].name, gone.name);
+  assert.equal(trash[0].title, "会被删掉的", "回收处也认得它原来叫什么");
+
+  const back = store.restoreTopic({ wsKey: WS_A, name: gone.name });
+  assert.equal(back.slug, slug);
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_A }).map((t) => t.slug),
+    [slug],
+    "恢复之后回到原来的位置",
+  );
+  assert.equal(store.listDeleted({ wsKey: WS_A }).length, 0);
+});
+
+test("两套根：切到「全局一份」之后两个根都能列，切回来数据还在", () => {
+  const { store } = freshRoot();
+  const mine = store.createTopic({ wsKey: WS_A, title: "跟着工作区的" });
+  assert.equal(store.settings().location, "workspace", "默认跟着工作区");
+
+  store.setLocation("global");
+  assert.equal(store.settings().location, "global");
+  assert.deepEqual(store.listTopics({ wsKey: WS_A }), [], "切到全局之后看到的不是工作区那份");
+  const shared = store.createTopic({ wsKey: WS_A, title: "全局那份" });
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_A }).map((t) => t.slug),
+    [shared.slug],
+  );
+
+  const other = store.otherRoot({ wsKey: WS_A });
+  assert.equal(other.location, "workspace");
+  assert.equal(other.count, 1, "「另有一份在工作区」要数得出来");
+
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_A, location: "workspace" }).map((t) => t.slug),
+    [mine.slug],
+    "另一份原地不动、照样能列（只读打开就靠这条）",
+  );
+
+  store.setLocation("workspace");
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_A }).map((t) => t.slug),
+    [mine.slug],
+    "切回来数据都在",
+  );
+  assert.equal(store.otherRoot({ wsKey: WS_A }).count, 1, "反过来说全局那份也还在");
+});
+
+test("路径穿越：`../` 一律拒绝，不会在根外面落下任何东西", () => {
+  const { parent, store } = freshRoot();
+  const before = fs.readdirSync(parent).length;
+
+  assert.throws(() => store.createTopic({ wsKey: "../../etc", title: "x" }), BAD_PATH, "wsKey 里的 ..");
+  const { slug } = store.createTopic({ wsKey: WS_A, title: "正常的一个" });
+  assert.throws(() => store.listTopics({ wsKey: "../.." }), BAD_PATH, "列台也不吃坏的 wsKey");
+  assert.throws(() => store.readTopic({ wsKey: WS_A, slug: "../x" }), BAD_PATH, "slug 里的 ..");
+  assert.throws(
+    () => store.writeQa({ wsKey: WS_A, slug, qa: { id: "../../x", q: "q", at: 1 } }),
+    BAD_PATH,
+    "问答 id 里的 ..",
+  );
+  assert.throws(() => store.restoreTopic({ wsKey: WS_A, name: "../ws" }), BAD_PATH, "回收处名字里的 ..");
+  assert.equal(fs.readdirSync(parent).length, before, "根外面没有多出任何目录");
+});
+
+test("回收处按根分开：在全局根里删的，恢复也回全局根", () => {
+  const { store } = freshRoot();
+  const mine = store.createTopic({ wsKey: WS_A, title: "工作区那份" });
+  store.setLocation("global");
+  const shared = store.createTopic({ wsKey: WS_A, title: "全局那份" });
+  const gone = store.deleteTopic({ wsKey: WS_A, slug: shared.slug });
+  assert.equal(store.listDeleted({ wsKey: WS_A, location: "workspace" }).length, 0, "工作区根的回收处是空的");
+  const back = store.restoreTopic({ wsKey: WS_A, name: gone.name });
+  assert.equal(back.slug, shared.slug);
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_A, location: "workspace" }).map((t) => t.slug),
+    [mine.slug],
+    "工作区那份完全没被碰过",
+  );
+});
