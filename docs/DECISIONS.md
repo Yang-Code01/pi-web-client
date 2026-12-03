@@ -5817,7 +5817,7 @@ ok 本机状态（online/away）进 /status 与在线表
 
 - **收到的文件给两颗按钮**：`下载`（`/api/peer/file?id=`，带 `download`，强制落盘）与 `预览`。点卡片本身仍是 D209 的「用本机程序打开」，那颗按钮的位置不变。
 - **「预览」走本工程的预览面板，不在内网通页面里另造一个预览器**：内网通页面 `POST /api/peer/preview { id }` → 桥用既有 `peer.filePath(id)` 把 id 解成收件目录里的绝对路径 → 通过 WS 广播 `{type:"peer.preview", path}` → 主页面 `onPeerPreview()` 关掉弹层、调 `App.openPreview(path)`。绝对路径只由桥自己解析，客户端递不上任意路径。收件箱本来就是 D209 列进 `previewPins()` 的可信预览根，所以不用另开信任口子。
-- **未读件数画在顶栏「🌐 内网通」那颗按钮上**：主页面每 12 秒轮询一次 `/api/peer/threads` 求和（未读是**服务端**算的，`threads.json` 里的水位），徽标显示 `N` / `99+`。清空仍然只由内网通页面打开会话时打水位完成 —— 主页面不记第二份状态。
+- **未读件数画在顶栏「🌐 内网通」那颗按钮上**：主页面每 12 秒轮询一次 `/api/peer/threads` 求和（未读是**服务端**算的，`threads.json` 里的水位），徽标显示 `N` / `99+`。清空仍然只由内网通页面打开会话时打水位完成 —— 主页面不记第二份状态。**（D504 起：内网通页面打完水位会 `postMessage` 一声，主页面收到就当场重取，那 12 秒只是兜底。）**
 - **系统提示（两条路，互不重叠）**：主页面在「未读增加且不是自己发的、不是静音、没开免打扰、内网通弹层没开着（或页面不可见）」时 `new Notification()`；弹层关着 / 页面没开时由 bridge 的 `Notifier` 走 Web Push（D299 的 P4）。内网通页面自己那份通知**只在它被单独打开**（`window.self === window.top`）时才发，嵌在弹层里时交给主页面，避免同一件事弹两条。
 - **通知权限借着一次用户手势问**：第一次点「🌐 内网通」时如果 `Notification.permission === "default"`，就地 `requestPermission()`；问过就不再问。开关沿用内网通设置页那颗「桌面通知」（`localStorage["peer.notify"]`），两边共用一份。
 
@@ -10141,3 +10141,22 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **验证。** `probes/peer-bubble-ux.mjs`（假 API + 真 Chromium）：四种内容各量 `.msg-more` 与内容的几何交叠、按钮在内容外侧、还在这一行里；会话行按 `last.recalled` 说撤回且没有未读数字；菜单 / 看图器各复制一次并读回剪贴板里的 PNG 头；④ 默认一体卡只有一圈边框、点头部按钮换成摘要（缩略图 + 「N 个附件」、附件收起）、点摘要展开、刷新后还记得选的是摘要。改前 ①③ 全红、④ 不存在。`peer/test/threads-recall.test.ts`（4 项）改前 3 红：撤回后 `last` 说撤回（原文抹掉）、未读归零、紧急 / @ 不再亮、自己撤回自己也算。`npm run typecheck` / `npm run lint` / `npm run build:web` / `probes/peer-viewer-mixed.mjs` 全绿；`probes/peer-message-edit.mjs` 的 ① 断言同步改成「按钮在气泡外」，其余仍是改动前那 5 项红（旧断言，与本条无关）。
 
+## D504 内网通：打完水位当场告诉主页面，顶栏徽标不再干等 12 秒那一轮（用户 2026-12-03「点了内网通、看完消息关掉弹层，徽标没有立即消失，之后才消失」）
+
+**问题。** D301 起未读件数画在顶栏按钮上，主页面每 12 秒问一次 `/api/peer/threads`。服务端的水位在你看消息那一两秒内就降了（内网通页面 `markRead()` → `POST /api/peer/read`），但主页面手里还是上一轮算出来的 `peerUnread`，于是关掉弹层之后数字还挂着，最多 12 秒（平均 6 秒）才掉。用户看到的就是「没有立即消失，之后消失了」。
+
+**决定。** 加一条最小喊话通道，不新增 WS 帧、不改数据流：
+
+- 内网通页面 `markRead()` **打水位成功之后**才 `postMessage({ type: "peer-read" })` 给外层（`peer-notify.ts` 的 `reportPeerRead()`；单开页 `/peer` 没有外层，直接不喊）。
+- 主页面监听同源的这条消息，120ms 去抖后立刻重取一次 `/api/peer/threads`（`peer-notify.ts` 的 `watchPeerRead()` → `PeerWatch.refresh()`）。12 秒那一轮留着当兜底。
+- 顺手把这整段（轮询 + 徽标 + 系统提示）从 `app.ts` 挪成独立模块 `web/src/peer/peer-watch.ts`（`PeerWatchHost` 接口 + `PeerWatch` 类，照 `docs/PLAN-app-split.md` §3）：`app.ts` 已经顶到 16047 行的预算（D498「登记过只许变小」），而这一块本来就自洽（只需「按钮 / 徽标 / 弹层开着没有 / 点通知开弹层」四件事）。挪完 `app.ts` 少 101 行，预算跟着 `--tighten` 收到 15946；`web/src/peer/main.ts` 净增 0 行（只多一个 import 项与一个 `.then()`）。
+
+**为什么不做「关弹层时刷一次」。** 关掉那一刻服务端可能还没落盘：iframe 一拆，飞在半路的 `POST /api/peer/read` 就被浏览器掐断，这一次重取只会拿到旧数、然后就没有下文了；而且它盖不住「弹层还开着、徽标在背后本该已经对了」那一半。谁打的读谁喊，时序才对。
+
+**为什么只认同源、不认那个 iframe。** 弹层每次打开都换 `?v=时间戳`（`openPeerSheet()` 里那句），认不出稳定身份；而这条消息的效果只是「让主页面重取一次未读数」，同源页面喊了也无害（最坏多一次 GET）。
+
+**代价。** 内网通页面每打一次水位就多一条 message（`markRead()` 只在 `unread > 0` 时动手，`S.threads` 刷新后就自然停），主页面多一次 `/api/peer/threads`。「关掉弹层」这条路径不再依赖轮询，但**另一个 origin / 另一个窗口**里看完的消息仍然只由那 12 秒兜底 —— 那是跨页面的事，不在这一条里。
+
+**验证。** 新探针 `probes/peer-badge-read.mjs`（自起一份丢弃式 bridge + 桩会话，`/api/peer*` 全走 route 桩，不需要第二个实例）：① 主页面轮到自己那轮时徽标是 2；② 弹层开着、还没看那个会话，跨过内网通页面 2.5 秒那一轮，徽标仍是 2（没有白送一次清零）；③ 点开会话后 **1.2 秒内**徽标消失，并且主页面在这 1.2 秒内又取了一次 threads（route 里按 `request.frame().parentFrame()` 区分「主页面问的」与「iframe 自己问的」，实测 133 ms）；④ 关掉弹层徽标不回来。**改前实测红**：把 `watchPeerRead(...)` 那行注释掉重建，③④ 与「主页面又取了一次 threads」三条一起红（徽标上还是 2，要等 12 秒那一轮）。夹具里未读那条故意排在第二个：内网通页面 `boot()` 会把 `threads[0]` 记成当前会话、列表视图下也按 2.5 秒一轮给它打水位，排在第一个的话弹层一开就自己清掉了。`npm run typecheck`（含 i18n / viewport / size-budget）/ `npm run lint` / `prettier --check` / `npm run build` 全绿。探针起桥时剥掉继承来的 `PI_HOST_LINK`：在 pi-web 的终端里跑时它指向正在跑的那只壳，不剥新桥会以为自己是「脑」、只去连别人的管道而不监听端口。
+
+**可改。** 去抖窗口是 `PeerWatch.refreshSoon()` 里的 120ms；想让另一个窗口看完也立刻掉，得把这条喊话换成 `BroadcastChannel` 或走桥上的一条广播，那时再加。

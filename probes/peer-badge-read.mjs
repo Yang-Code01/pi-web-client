@@ -1,0 +1,311 @@
+/**
+ * 内网通未读徽标：**看完消息之后那个数字必须当场掉**，不许等主页面 12 秒一轮的轮询。
+ *
+ * 守的是「立刻」这件事，不是「最后会清掉」：主页面每 12 秒问一次 `/api/peer/threads`，只要肯等，
+ * 谁都能绿。所以拆成四条一起断言：
+ *   1. 前提成立：主页面轮到自己那次轮询，徽标上是 2；
+ *   2. 弹层开着、还没看那个会话时徽标仍是 2（跨过内网通页面 2.5 秒的那一轮，不能白送一次清零）；
+ *   3. 点开会话（内网通页面 `POST /api/peer/read` 打水位 → `reportPeerRead` 喊一声）之后
+ *      **1.2 秒内**徽标消失，并且主页面在这 1.2 秒内确实又取了一次 `/api/peer/threads` ——
+ *      说明是「已读」这条消息把它催来的，不是 12 秒的定时器碰巧到点；
+ *   4. 关掉弹层，徽标不会又冒回来。
+ *
+ * 夹具里放两条会话：**未读那条排在第二个**。内网通页面 boot 时会把 `threads[0]` 记成当前会话
+ * （`peer/main.ts` 的 `boot()`，列表视图下也会按 2.5 秒一轮给它打水位），所以第一个必须是未读 0
+ * 的那条，否则弹层一开就自己清掉了，第 2 条断言没法测。
+ *
+ * Run: npm run build && node probes/peer-badge-read.mjs
+ * （自起一份 bridge（临时状态目录 + 桩会话），`/api/peer*` 全走 route 桩，不碰 7864、不需要第二个实例。）
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { REPO } from "../tools/paths.mjs";
+import { loadPlaywright } from "../tools/playwright.mjs";
+
+const { chromium } = await loadPlaywright();
+
+const DIST = path.join(REPO, "bridge/dist/index.js");
+if (!fs.existsSync(DIST)) {
+  console.error("bridge/dist/index.js 不存在：先 npm run build");
+  process.exit(2);
+}
+
+const PORT = Number(process.env.PI_WEB_PORT ?? 7942);
+const ROOT = path.join(REPO, ".scratch/peer-badge-read");
+const STATE = path.join(ROOT, "state");
+const AGENT = path.join(ROOT, "agent");
+const SESSIONS = path.join(AGENT, "sessions");
+const WORK = path.join(ROOT, "work");
+const BASE = `http://127.0.0.1:${PORT}`;
+const SID = "zz-peer-badge";
+const PASS = "peer-badge-probe";
+
+fs.rmSync(ROOT, { recursive: true, force: true });
+for (const d of [STATE, SESSIONS, WORK]) fs.mkdirSync(d, { recursive: true });
+
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 桩会话：顶栏那颗「内网通」按钮不属于会话，但空工作区会把整条顶栏收掉，所以给一个能开的会话。
+const dir = path.join(SESSIONS, `--${SID}--`);
+fs.mkdirSync(dir, { recursive: true });
+const at = new Date().toISOString();
+const rows = [
+  { type: "session", version: 3, id: SID, timestamp: at, cwd: WORK },
+  {
+    type: "message",
+    id: "m1",
+    parentId: null,
+    timestamp: at,
+    message: { role: "user", content: [{ type: "text", text: "未读徽标探针" }] },
+  },
+  { type: "session_info", id: "n1", parentId: "m1", timestamp: at, name: "未读徽标探针" },
+];
+fs.writeFileSync(path.join(dir, `${SID}.jsonl`), `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+
+const salt = crypto.randomBytes(16).toString("hex");
+fs.writeFileSync(
+  path.join(STATE, "passphrase.hash"),
+  `scrypt$${salt}$${crypto.scryptSync(PASS, salt, 32).toString("hex")}`,
+);
+fs.writeFileSync(path.join(STATE, "passphrase.txt"), `${PASS}\n`);
+
+// ---------------------------------------------------------------- /api/peer 的桩
+const ME = "probe-me";
+/** 未读那条：排在第二个（见文件头），点它才算「看过了」。 */
+const UNREAD_PEER = "probe-peer-1";
+/** 内网通页面 boot 记成当前会话的那条：未读 0，免得弹层一开就把水位打了。 */
+const QUIET_PEER = "probe-peer-2";
+let unread = 2;
+/** 内网通页面**第一次**打水位的时刻（`POST /api/peer/read`），0 = 还没打。 */
+let readAt = 0;
+/** 每次取 `/api/peer/threads` 的时刻，以及它是谁问的（`main` = 主页面自己，false = 弹层里那个 iframe）。 */
+const threadsAt = [];
+
+const VIEW = {
+  enabled: true,
+  running: true,
+  reason: "",
+  status: {
+    nodeId: ME,
+    nickname: "探头",
+    hostname: "probe-host",
+    port: 7865,
+    online: [],
+    config: {
+      hidden: false,
+      pauseFiles: false,
+      dnd: false,
+      inbox: "",
+      manual: [],
+      updates: { repo: "", publisher: false },
+    },
+  },
+};
+const entryOf = (peer, text, ageMs) => ({
+  id: `e-${peer}`,
+  at: Date.now() - ageMs,
+  from: { nodeId: peer, nickname: peer === UNREAD_PEER ? "对方" : "旁人" },
+  to: { kind: "node", id: ME },
+  kind: "text",
+  text,
+});
+const threadOf = (peer, nickname, unreadOf) => ({
+  nodeId: peer,
+  nickname,
+  hostname: "peer-host",
+  port: 7865,
+  last: entryOf(peer, "在吗", peer === UNREAD_PEER ? 60_000 : 600_000),
+  count: 1,
+  online: true,
+  status: "",
+  lastSeen: Date.now(),
+  unread: unreadOf,
+  pinned: false,
+  muted: false,
+  draft: "",
+  lastMine: false,
+  sending: false,
+  typing: false,
+});
+
+/** `/api/peer*` 的桩：按 pathname 分发，没列到的一律 `{ok:true}`。 */
+function stubPeer(route) {
+  const p = new URL(route.request().url()).pathname;
+  const json = (body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  if (p === "/api/peer/read") {
+    // 只记第一次：点开会话与那个 2.5 秒的贴底轮次可能各打一次，取第一次才是「刚看完」的起点。
+    if (!readAt) readAt = Date.now();
+    unread = 0;
+    return json({ ok: true });
+  }
+  if (p === "/api/peer/threads") {
+    // 弹层里的 iframe 自己也会取一次（打完水位紧接着 `loadThreads()`），但那不证明主页面知道。
+    let main = false;
+    try {
+      main = route.request().frame()?.parentFrame() === null;
+    } catch {
+      /* 取不到 frame 就当不是主页面 */
+    }
+    threadsAt.push({ t: Date.now(), main });
+    return json({
+      threads: [threadOf(QUIET_PEER, "旁人", 0), threadOf(UNREAD_PEER, "对方", unread)],
+    });
+  }
+  if (p === "/api/peer/messages") {
+    const who = new URL(route.request().url()).searchParams.get("peer") ?? UNREAD_PEER;
+    return json({ entries: [entryOf(who, "在吗", 60_000)] });
+  }
+  if (p === "/api/peer") return json(VIEW);
+  if (p === "/api/peer/transfers") return json({ transfers: [], free: 1 << 30 });
+  if (p === "/api/peer/contacts") return json({ contacts: [] });
+  if (p === "/api/peer/stickers") return json({ stickers: [] });
+  if (p === "/api/peer/custom-avatars") return json({ uploads: [] });
+  if (p === "/api/peer/ignored") return json({ nodeIds: [] });
+  return json({ ok: true });
+}
+
+let bridge = null;
+let bridgeOut = [];
+function startBridge() {
+  // `PI_HOST_LINK` 是从起探针的那一层继承下来的（在 pi-web 的终端里跑时，它指向正在跑的那只壳）：
+  // 不拆掉的话这份 bridge 会以为自己是那只壳的「脑子」，去连别人的管道，然后起不来。
+  const env = { ...process.env };
+  delete env.PI_HOST_LINK;
+  bridge = spawn(process.execPath, [DIST], {
+    cwd: REPO,
+    env: {
+      ...env,
+      PI_WEB_PORT: String(PORT),
+      PI_WEB_STATE: STATE,
+      PI_WEB_TUNNEL: "0",
+      PI_AGENT_DIR: AGENT,
+      // 这一探针的 peer 全走 route 桩：真开 peer 只是多一个 LAN 监听，没好处还可能撞上机器上跑着的那份。
+      PI_PEER: "0",
+      PI_WEB_WHATS_NEW: "0",
+      PI_WEB_FILEINDEX_ROOTS: WORK,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  bridgeOut = [];
+  bridge.stdout.on("data", (b) => bridgeOut.push(b.toString()));
+  bridge.stderr.on("data", (b) => bridgeOut.push(b.toString()));
+}
+async function stopBridge() {
+  if (!bridge) return;
+  bridge.kill();
+  bridge = null;
+  for (let i = 0; i < 100; i++) {
+    try {
+      await fetch(`${BASE}/healthz`);
+      await sleep(80);
+    } catch {
+      return;
+    }
+  }
+}
+async function until(fn, ms, label) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    try {
+      const v = await fn();
+      if (v) return Date.now();
+    } catch {
+      /* 还没好，接着等 */
+    }
+    await sleep(60);
+  }
+  console.error(bridgeOut.join("").slice(-3000));
+  throw new Error(`timeout: ${label}`);
+}
+
+const fails = [];
+const ok = (cond, label) => {
+  console.log(`  ${cond ? "✔" : "✖"} ${label}`);
+  if (!cond) fails.push(label);
+};
+
+/** 徽标：主页面顶栏那颗（`.peer-unread`），读它的可见性与文字。 */
+const badge = (page) =>
+  page.evaluate(() => {
+    const n = document.querySelector("[data-act='peer'] .peer-unread");
+    if (!n) return { there: false, hidden: true, text: "" };
+    return { there: true, hidden: n.hidden || n.offsetWidth === 0, text: (n.textContent ?? "").trim() };
+  });
+
+let browser = null;
+try {
+  startBridge();
+  await until(async () => (await fetch(`${BASE}/healthz`)).ok, 20000, "bridge up");
+  const login = await fetch(`${BASE}/api/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passphrase: PASS }),
+  });
+  const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  if (!cookie) throw new Error(`登录没拿到 cookie（HTTP ${login.status}）`);
+
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+  await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
+  await context.route("**/api/peer**", stubPeer);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => log("page error:", e.message));
+  await page.goto(`${BASE}/#/s/${SID}`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("[data-act='peer']", { timeout: 20000 });
+
+  log("1) 主页面自己轮询到 2 条未读");
+  await until(
+    async () => {
+      const b = await badge(page);
+      return b.there && !b.hidden && b.text === "2";
+    },
+    15000,
+    "徽标显示 2",
+  );
+  const first = await badge(page);
+  ok(!first.hidden && first.text === "2", `徽标显示 2 条未读（${JSON.stringify(first)}）`);
+
+  log("2) 打开弹层、还没看那个会话：徽标不动");
+  await page.click("[data-act='peer']");
+  const frame = page.frameLocator(".peer-frame");
+  await frame.locator(`div.row[data-id="${UNREAD_PEER}"]`).waitFor({ timeout: 20000 });
+  // 跨过内网通页面自己那一轮 2.5 秒：当前会话是未读 0 的那条，所以这里不该有任何水位。
+  await sleep(3500);
+  const stillThere = await badge(page);
+  ok(readAt === 0, `没看会话时没有打水位（readAt=${readAt ? Date.now() - readAt : "无"}）`);
+  ok(!stillThere.hidden && stillThere.text === "2", `弹层开着时徽标仍是 2（${JSON.stringify(stillThere)}）`);
+
+  log("3) 点开会话 = 打水位 → 外层徽标当场掉");
+  // 用 dispatch 而不是真鼠标：外层 `#app` 上有 zoom，Playwright 在 iframe 里的命中测试会被它带偏，
+  // 报「`.listbox` 拦截了指针」而永远点不下去（真机上点得动）。这里要验的是打完水位之后徽标的时序，
+  // 行本身的点击由 `row.addEventListener("click", …)` 接，dispatch 走的就是同一个处理函数。
+  await frame.locator(`div.row[data-id="${UNREAD_PEER}"]`).dispatchEvent("click");
+  await until(() => Promise.resolve(readAt > 0), 12000, "打水位");
+  const clearedAt = await until(async () => (await badge(page)).hidden, 1200, "徽标消失").catch(() => 0);
+  const gone = await badge(page);
+  ok(clearedAt > 0 && gone.hidden, `打完水位后徽标消失（${clearedAt ? `${clearedAt - readAt} ms` : "1.2 秒内没掉"}）`);
+  // 主页面得**再**取一次 threads 才知道该清零 —— 这一次是不是「已读」催来的，看它离打水位有多近。
+  const after = threadsAt.filter((x) => x.main && x.t >= readAt - 50);
+  const lag = after.length ? after[0].t - readAt : -1;
+  ok(lag >= 0 && lag <= 1200, `打完水位后主页面又取了一次 threads（${lag >= 0 ? `${lag} ms` : "没取"}）`);
+
+  log("4) 关掉弹层，徽标不回来");
+  await page.click(".peer-sheet .peer-head-acts button:last-child");
+  await sleep(900);
+  const closed = await badge(page);
+  ok(closed.hidden, `关掉弹层后徽标仍是隐藏的（${JSON.stringify(closed)}）`);
+} catch (err) {
+  console.error(err);
+  fails.push(String(err?.message ?? err));
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  await stopBridge();
+  if (fails.length) {
+    console.log(`✖ ${fails.length} 项没过：\n - ${fails.join("\n - ")}`);
+    process.exit(1);
+  }
+  console.log("✔ 全部通过");
+}
