@@ -87,7 +87,8 @@ interface TraySec {
   prune: HTMLButtonElement | null;
 }
 
-const GROUP_ICON = { mine: "users", ai: "sparkle" } as const;
+/** 「人 / AI」两段的图标：人形 `users`，AI 用机器人头 `robot`（以前是 `sparkle`，14px 下两颗星糊成一团）。 */
+const GROUP_ICON = { mine: "users", ai: "robot" } as const;
 
 /** 管理员终端的行首标记：盾形图标，谁提权的看这一行就知道（D504）。 */
 function adminMark(): HTMLElement {
