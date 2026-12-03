@@ -10427,3 +10427,35 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **为什么不改协议**：让截图跟着 note 一条发（或走 `mixed` 附件）都要动 note 帧格式 + 桥端的 `resolveNoteShots`（它按「同一个人、在记录包之后、sha 对得上」在历史里找文件条目），还要给 peer 的 `stored` 索引补 sha。三条 bug 里只有第 3 条值得做这种改动，而它在「画」这一层就有干净的解 —— 用户要的结果（卡片里有图、下面不再多出一串）已经成立。
 
 **验证**：`probes/peer-compose-files.mjs`（假 API + 真构建产物，约 3 秒，13 条）：① 托盘行 ≤ 48px、图标 ≤ 18px、输入框底边不出面板；② 只挑一张图按发送 → 恰好一条 `/api/peer/sendfile`（不是 `/send/mixed`）、托盘清空；③ 记录卡 + 一条被认领的截图 + 一张还没到的 + 一条不相干的文件 → 只有被认领的那条不画，卡片缩略图、差额提示、其它条目都在。**改动前跑同一份探针红 5 项**（托盘 770px / 756×756 / 输入框 1068 > 面板 820 / 期望 sendfile 实到 send/mixed / 截图层照画）。另加 `web/tests/message-shape-unit.mjs`（9 条纯函数边界，已挂进 `npm run test:note`）。`npm run test:note`（含 `peer-e2e` / `peer-ui`）、`probes/peer-viewer-mixed` / `peer-bubble-ux`、`npm --prefix web run typecheck`（含 size-budget：`main.ts` 靠把两个判断搬进 `message-shape.ts` 保住 5971 行的预算）、`npm run lint`、`format:check` 全过。**没修的两处探针红**（与本条无关，改动前就红）：`probes/peer-message-edit.mjs` 的 4 项旧断言（D503 已经记过「改动前就红、与本条无关」）、`probes/peer-compose-ime.mjs` 的「假 API 没盖住 `/api/updates`」。
+
+## D521 内网通支持给离线的人发消息：发送方补投 7 天、判据统一 30 秒（#882）
+
+**问题。** 内网通 1:1 的消息发不给离线的人，不是没能力而是入口把「对方在线」当成了前置条件：
+
+1. `peer/src/messages.ts` 的 `targets(threadId, needOnline = true)` 对 1:1 走 `discovery.byId()`，查不到就抛「这个人已经不在线了：刷新在线列表再试」；`send()` / `sendMixed()` / `sendNote()` 都用默认值，`retry()`（重发）用的 `targets(peerId, false)` 对 1:1 离线直接返回 `[]` —— **一条失败的消息在对方离线时连重发都点不动**。
+2. `discovery.byId()` 拿的是 `seen` 表条目，要等 `IP_TTL_MS`（5 分钟）过了才消失；而界面上的「在线 / 离线」读的是 `OFFLINE_MS`（30 秒）。于是「对方刚关机 5 分钟内」碰巧能入队，之后一律 400 —— 两个窗口互相打脸，用户看到的是「界面说离线，发出去报另一个错」。
+3. 群聊早就支持：`targets()` 对群返回全部成员、地址留空，对方上线时 `Outbox.locate()` 现查地址补投。补投能力（5 秒 tick、按人串行保序、落盘、24 小时过期）本来就在，缺的只是 1:1 那道检查。
+
+**决定。**（用户 2026-12-03 四轮 grilling 定稿，规格与验收标准全文在 #882）
+
+1. **交付模型 = 发送方补投，不做局域网中转。** 消息进本机 `outbox.json`（附件复制进 `state/out`），对方的机器出现在局域网就补投。
+2. **范围 = 五类**：1:1 文字、记录包、带附件的混合消息、控制消息（撤回 / 编辑 / 表情 / 已读 / 置顶）、普通文件与群文件。
+3. **7 天窗口**（`EXPIRE_MS` 与混合附件补投的 `MIXED_PENDING_MS` 一起改），过期落一条「超过 7 天没送到」的回执 + 可重发（离线也能重入队）。不提前提醒。
+4. **判据统一到 30 秒在线窗口**：1:1 气泡显示「对方离线，上线后自动发送」、输入框上方一行提示、会话行等待标记；仍在 5 分钟宽限内的旧地址照样试一次（组播被挡而 TCP 通时还能直达），但界面按 30 秒说话。
+5. **接收端按到达时刻算未读与排序**：append 时记 `rcvAt`，`thread-tail.ts` 的未读与会话列表排序用 `max(at, rcvAt)`，气泡时间仍显示发送时刻；不加「离线补发」标记。
+6. **每个收件人 500 条 / 附件合计 2 GB**，超了拒收并说清（群消息的成员副本按该成员计）。
+7. **跑醒时机**：订阅 discovery 的 `change` 直接踢一次队列，不等 5 秒 tick 与最多 60 秒退避。
+8. **撤回删队列、编辑改队列**：消息还在队列里时，撤回 = 从队列删掉它（本机留灰条），编辑 = 改写队列里的载荷 —— 对方只看到最终版本。已送达的照旧走直连；表情 / 已读 / 置顶离线也排队。
+9. **「取消发送」复用它原来的位置**（撤回那颗按钮），不受 5 分钟窗口限制，附件副本一起删。
+10. **记录包：截图先传、正文后投，按条目 id 认领。** note 帧带 `shots[].entryId`，`bridge/src/peer-notes.ts` 的 `resolveNoteShots()` 先按 id 认领、没带 id 的老帧退回原来的「之后 + sha256」匹配。
+11. **混合消息投递那一刻再判版本**：在线但没声明 mixed → 降级成纯文字 + 附件按文件逐个送到（`deliverLegacyMixed()` 已有）。
+12. **普通文件**复制进 `state/out`，传输页挂一行「等他上线」，对方上线后自动传，**传完才落文件卡片**（与今天一致）。
+13. **群聊一致性**：群消息与群文件对离线成员同样排队；退群 / 解散时把队列里该群的成员副本一起删掉。
+
+**为什么。** 不做中转：局域网里没有谁该当信箱 —— 谁可信、存多久、怎么防重复与窥探都要重新定，而「对方上线那一刻发送方通常也开着」已经覆盖绝大多数场景。选「删队列 / 改队列」而不是把撤回与编辑当普通控制消息补投：消息还没到过对方手里，补一条撤回只会让对方看到一个指向不存在消息的灰条，而且 5 分钟窗口会让「离线三天后才想撤回」永远失败。选「按条目 id 认领截图」而不是放宽 `resolveNoteShots()` 的位置条件：它现在要求文件条目在 note **之后**，而「截图到齐再投正文」天然把文件排在前面；放宽位置会让早先单独发过的同字节图片被后来的记录包抢进卡片、从消息流里消失。选 `rcvAt` 而不是把 `at` 改写成投递时刻：气泡时间要说真话（他是 13:00 写的），但未读与会话排序必须是「刚刚到的东西」。
+
+**代价。** 三条模型边界写在这里，不当作 bug 修：我这台机器关机期间没人替他投；隐身者（不发 announce、不回 hello）与关机无从区分，照常排到过期；组播被挡且双方没互加地址时互相发现不了。7 天窗口让「地址填错了」的反馈从立刻变成 7 天后；附件复制进 `state/out` 占盘（上限 2 GB/人）；混合消息降级意味着老对端看不到一体卡；`rcvAt` 是历史行上的新字段（追加写，旧版本忽略）。
+
+**验证**（实现 PR 落地后回填结果）：`bridge/tests/peer-outbox.mjs` 新增「超过 5 分钟宽限仍能入队并补投」「7 天过期」「取消 / 编辑队列」「混合降级」「记录包按 id 认领」；新增 `bridge/tests/peer-offline-e2e.mjs`（两份真 peer，判据窗口用 `PI_PEER_*` 环境变量压缩，否则 e2e 要真等 30 秒以上）；`bridge/tests/peer-ui.mjs`（气泡文案、输入框提示、会话行等待标记、「取消发送」菜单项）；`npm run typecheck`（含 `i18n-check`、`ui-style-unit`、`size-budget`）、`npm run lint`、`format:check`。
+
+**验证（2026-12-03 落地）**：`node bridge/tests/peer-offline-e2e.mjs` 全部通过 —— 覆盖「对方离线且已过 IP 宽限仍能入队 → 上线自动补投 → 发送侧变已送达」「队满拒收且不在历史里留一条什么态都不是的气泡」「撤回删队列（对方永远收不到）」「编辑改队列（对方只看到最终版本，重发也用最终版本）」「迟到的消息按到达时刻算未读、气泡时间仍是发送时刻」「普通文件排队 → 传输页 `waiting` → 上线后自动传、双方落卡片」「带附件的混合消息」「记录包：截图先到、正文后到，清单里带着 `entryId`」。`bridge/tests/peer-outbox.mjs` 新增 4 段（7 天过期文案 / 每收件人 500 条上限 / 取消命中每个成员副本 / 编辑只换载荷）；`peer/test/thread-tail.test.ts` 4 条（`arrivedAt` 与未读）；`web/tests/pending-state-unit.mjs` 3 条（判据与文案）。`npm run typecheck`（含 `i18n-check` / `ui-style-unit` / `size-budget`）、`npm run lint`（含 `lint:prune` 收紧）、`prettier --check` 全绿；四个超过 800 行的文件（`peer/src/messages.ts`、`peer/src/files.ts`、`peer/src/http.ts`、`web/src/peer/main.ts`）都靠拆出 `offline.ts` / `pending-files.ts` / `transfer-view.ts` / `send-note.ts` 回到预算内并 `--tighten`。**没跑的一项**：`bridge/tests/peer-offline-ui.mjs`（Playwright；这台机器没装 playwright，跑不了浏览器断言），页面那几条另有 `pending-state-unit` 覆盖判据与文案。

@@ -22,6 +22,7 @@ import type { RuleBook } from "./rules.ts";
 import type { Note, NoteKind, NoteStatus, NotesLayout } from "./types.ts";
 import "./notes.css";
 import { tr } from "./i18n/index.ts";
+import { sendNoteToPeer } from "./peer/send-note.ts";
 import { appZoom, markSurface, mountOverlay, openBlobImage, pushEscLayer, retireOverlay } from "./modal.ts";
 
 export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string }[] = [
@@ -1553,31 +1554,7 @@ export class NotesSheet {
     this.peerBusy = true;
     this.say(tr("提交中…"));
     try {
-      await peerJson("/api/peer/sendnote", {
-        method: "POST",
-        body: JSON.stringify({
-          peer: person.nodeId,
-          note: {
-            title: latest.title,
-            body: latest.body,
-            kind: latest.kind,
-            status: latest.status,
-            shots,
-            noteCreatedAt: latest.createdAt,
-            noteUpdatedAt: latest.updatedAt,
-          },
-        }),
-      });
-      for (let i = 0; i < latest.shots.length; i += 1) {
-        try {
-          await peerJson("/api/peer/sendfile", {
-            method: "POST",
-            body: JSON.stringify({ peer: person.nodeId, path: latest.shots[i] }),
-          });
-        } catch (err) {
-          throw new Error(tr("记录包已发出，但第 {p1} 张图没发出去：{p2}", { p1: i + 1, p2: (err as Error).message }));
-        }
-      }
+      await sendNoteToPeer(person, latest, shots);
       writeLastPeer(person.nodeId);
       this.say(tr("已提交给 {p1}", { p1: person.nickname }));
     } catch (err) {

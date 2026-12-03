@@ -2466,9 +2466,6 @@
     }
   },
   "peer/src/files.ts": {
-    "@typescript-eslint/consistent-type-definitions": {
-      "count": 1
-    },
     "@typescript-eslint/no-empty-function": {
       "count": 1
     },
@@ -2621,7 +2618,7 @@
       "count": 2
     },
     "complexity": {
-      "count": 11
+      "count": 10
     },
     "max-lines": {
       "count": 1
@@ -4152,9 +4149,6 @@
     },
     "no-useless-assignment": {
       "count": 1
-    },
-    "preserve-caught-error": {
-      "count": 1
     }
   },
   "web/src/nowchip.ts": {
@@ -4199,9 +4193,6 @@
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 28
     },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 22
     },
@@ -4221,7 +4212,7 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 9
+      "count": 8
     },
     "prefer-const": {
       "count": 1

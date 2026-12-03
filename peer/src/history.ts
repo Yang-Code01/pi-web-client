@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { statePath } from "./config.ts";
 import { applyEdit } from "./edit-fold.ts";
-import { isMessage, summarizeTail } from "./thread-tail.ts";
+import { arrivedAt, isMessage, summarizeTail } from "./thread-tail.ts";
 
 /** 已读水位的判据（D299）：`messages` / `http` 从这儿拿，实现跟会话行那套在一起。 */
 export { afterWatermark } from "./thread-tail.ts";
@@ -43,6 +43,13 @@ export interface NoteShot {
   name: string;
   size: number;
   sha256: string;
+  /**
+   * 这张截图在**发送方历史里**的文件条目 id（#882 / D521）。
+   *
+   * 离线时截图先传、正文后投，文件条目落在 note 前面；接收侧要靠它把图认领进卡片
+   * （`bridge/src/peer-notes.ts` 的 `resolveNoteShots`），位置与 sha 只是老帧的退路。
+   */
+  entryId?: string;
 }
 
 /** 记录包正文：标题 / 净化 HTML / 分类 / 发送时状态 / 截图清单（#507 / #508）。 */
@@ -73,7 +80,15 @@ export type MixedPart =
 
 export interface Entry {
   id: string;
+  /** 发送方写这条的时刻（接收侧原样保留，气泡上显示的就是它）。 */
   at: number;
+  /**
+   * 这条落进**我这台机器**历史的时刻（#882 / D521）。只有收到的消息带它，自己发的没有。
+   *
+   * 为什么要多一个：对方离线三天发的那条，`at` 比我三天前的已读水位还旧 —— 按 `at` 算未读，
+   * 它会静悄悄塞进历史。未读与会话列表排序一律按 `arrivedAt(entry)`（`thread-tail.ts`）。
+   */
+  rcvAt?: number;
   from: PeerIdentity;
   to: { kind: "node" | "group"; id: string };
   kind: EntryKind;
@@ -467,6 +482,10 @@ export class History {
           : {}),
       });
     }
-    return out.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.last?.at ?? 0) - (a.last?.at ?? 0));
+    // 排序按**到达**时刻：补投到的一条三天前的消息，也该像刚收到的那样浮上来（#882）。
+    return out.sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) || (b.last ? arrivedAt(b.last) : 0) - (a.last ? arrivedAt(a.last) : 0),
+    );
   }
 }

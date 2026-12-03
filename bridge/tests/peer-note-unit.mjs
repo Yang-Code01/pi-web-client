@@ -68,6 +68,66 @@ test("resolveNoteShots 只认记录包之后、同一个人、未被更早的卡
   assert.deepEqual(resolveNoteShots(entries, "missing"), []);
 });
 
+test("resolveNoteShots 先按 entryId 认领（截图先到、正文后到）", () => {
+  // #882 / D521：离线时是「截图先传、正文后投」，文件条目落在 note **前面**，
+  // 位置条件（index > note）不再成立，要靠发送方在帧里带的条目 id 认领。
+  const entries = [
+    { id: "f1", at: 1, kind: "file", from: { nodeId: "p" }, file: { sha256: sha("a") } },
+    { id: "f2", at: 2, kind: "file", from: { nodeId: "p" }, file: { sha256: sha("b") } },
+    {
+      id: "n1",
+      at: 3,
+      kind: "note",
+      from: { nodeId: "p" },
+      note: {
+        shots: [
+          { sha256: sha("a"), entryId: "f1" },
+          { sha256: sha("b"), entryId: "f2" },
+          // 指向别人的文件：不认领，退回 sha 也找不到（这里故意没有 sha 命中的了）。
+          { sha256: sha("c"), entryId: "f-other" },
+        ],
+      },
+    },
+    { id: "f-other", at: 4, kind: "file", from: { nodeId: "q" }, file: { sha256: sha("c") } },
+  ];
+  assert.deepEqual(resolveNoteShots(entries, "n1"), ["f1", "f2", null]);
+});
+
+test("resolveNoteShots：没有 entryId 的老帧照旧按「之后 + sha256」匹配", () => {
+  const entries = [
+    { id: "f1", at: 1, kind: "file", from: { nodeId: "p" }, file: { sha256: sha("a") } },
+    {
+      id: "n1",
+      at: 3,
+      kind: "note",
+      from: { nodeId: "p" },
+      note: { shots: [{ sha256: sha("a") }] },
+    },
+  ];
+  // 老发送方不写 entryId：文件在 note 之前，只能认不下来（旧行为就是如此，不往回改）。
+  assert.deepEqual(resolveNoteShots(entries, "n1"), [null]);
+});
+
+test("normalizeNote：截图清单里的 entryId 会保留下来（补投时按它认领）", () => {
+  const note = normalizeNote({
+    title: "带 id 的记录",
+    body: "<p>x</p>",
+    kind: "bug",
+    status: "pending",
+    shots: [{ name: "a.png", size: 1, sha256: sha("a"), entryId: "01a23c00-1111-7000-8000-000000000001" }],
+  });
+  assert.equal(note.shots[0].entryId, "01a23c00-1111-7000-8000-000000000001");
+  // 不像条目 id 的值不往下传（白名单重建，别让对端塞任意字符串进历史）。
+  const bad = normalizeNote({
+    title: "坏的",
+    body: "",
+    kind: "bug",
+    status: "pending",
+    shots: [{ name: "a.png", size: 1, sha256: sha("a"), entryId: "../../etc/passwd" }],
+  });
+  assert.equal(bad.shots[0].entryId, undefined);
+});
+
 test("importNote 原子落盘：分类保留、状态待处理、origin 与截图都在", () => {
   const note = importNote({
     title: "来自小王的记录",

@@ -12,7 +12,7 @@ interface EntryLike {
   at: number;
   kind?: string;
   from?: { nodeId?: string; nickname?: string; hostname?: string };
-  note?: { shots?: Array<{ sha256?: string }> };
+  note?: { shots?: Array<{ sha256?: string; entryId?: string }> };
   file?: { sha256?: string };
 }
 
@@ -44,6 +44,30 @@ export function markAccepted(entryId: string, noteId: string): void {
  * 规则（#507）：同一个人发的、在记录包之后到达的、sha 对得上的、还没被更早的记录包认领的。
  * 按历史顺序扫一遍，先到的记录包先认领，避免两张卡抢同一张图。
  */
+/** 认领一张截图：先按发送方给的条目 id，再退回「note 之后 + 同一个人 + sha256」的老规矩。 */
+function claimShot(
+  list: EntryLike[],
+  note: EntryLike,
+  shot: { sha256?: string; entryId?: string },
+  used: Set<string>,
+): EntryLike | undefined {
+  if (shot.entryId && !used.has(shot.entryId)) {
+    const byId = list.find(
+      (file) => file.kind === "file" && file.id === shot.entryId && file.from?.nodeId === note.from?.nodeId,
+    );
+    if (byId) return byId;
+  }
+  const at = list.indexOf(note);
+  return list.find(
+    (file, index) =>
+      file.kind === "file" &&
+      index > at &&
+      file.from?.nodeId === note.from?.nodeId &&
+      file.file?.sha256 === shot.sha256 &&
+      !used.has(file.id),
+  );
+}
+
 export function resolveNoteShots(entries: unknown[], noteId: string): Array<string | null> {
   const list = (Array.isArray(entries) ? entries : []) as EntryLike[];
   const note = list.find((e) => e.id === noteId && e.kind === "note");
@@ -54,14 +78,8 @@ export function resolveNoteShots(entries: unknown[], noteId: string): Array<stri
     if (entry.kind !== "note" || !entry.note) continue;
     const picked: Array<string | null> = [];
     for (const shot of entry.note.shots ?? []) {
-      const hit = list.find(
-        (file, index) =>
-          file.kind === "file" &&
-          index > list.indexOf(entry) &&
-          file.from?.nodeId === entry.from?.nodeId &&
-          file.file?.sha256 === shot.sha256 &&
-          !used.has(file.id),
-      );
+      // 离线时是「截图先传、正文后投」，文件条目在 note 之前，所以先按 id 认（老帧退回位置 + sha）。
+      const hit = claimShot(list, entry, shot, used);
       if (hit) used.add(hit.id);
       picked.push(hit?.id ?? null);
     }

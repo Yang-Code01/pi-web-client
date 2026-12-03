@@ -105,7 +105,17 @@ export function mentioned(text: string, name: string | undefined): boolean {
  * 同毫秒没法靠时间区分（uuidv7 的随机位不保证顺序），用 id 字典序兜底：它只在本机一致，
  * 而水位本来也只在本机用 —— 不拿它跟对端对表。
  */
-export function afterWatermark(entry: Pick<Entry, "at" | "id">, readAt: number, readId: string): boolean {
-  if (entry.at !== readAt) return entry.at > readAt;
+/**
+ * 这条消息「该按哪个时刻排队」：发送时刻与到达时刻取大的那个（#882 / D521）。
+ *
+ * 自己发的、以及老历史里没有 `rcvAt` 的条目，结果就是 `at` —— 行为与以前一致。
+ */
+export function arrivedAt(entry: Pick<Entry, "at" | "rcvAt">): number {
+  return Math.max(entry.at, entry.rcvAt ?? 0);
+}
+
+export function afterWatermark(entry: Pick<Entry, "at" | "rcvAt" | "id">, readAt: number, readId: string): boolean {
+  const at = arrivedAt(entry);
+  if (at !== readAt) return at > readAt;
   return readId ? entry.id > readId : true;
 }
