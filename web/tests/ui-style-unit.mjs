@@ -38,6 +38,12 @@ const LIST = process.argv.includes("--list");
 const TOKEN_FILES = new Set(["theme-tokens.css", "mac-base.css"]);
 /** 内容色例外：表格浮窗的数据配色，在文件顶部定义 `--sheet-*`（§11）。 */
 const SHEET_FILE = "sheet/sheet.css";
+/**
+ * 整份豁免：牌桌皮肤（D517，§11）。它是照真实欢乐斗地主复刻的一张「游戏画面」，
+ * 色值 / 阴影 / 字号 / 圆角 / 字重 / 缓动都来自那套皮肤本身，不是界面材质；
+ * 想让牌桌跟主题走，等于让蓝灰绒布桌跟着 mac 主题变绿 —— D513 明确说它不跟主题。
+ */
+const FULL_EXEMPT = new Set(["peer/game.css"]);
 
 const RADIUS_STEPS = [0, 4, 6, 8, 10, 12, 18];
 const FONT_STEPS = [10, 11, 12, 13, 14, 15, 17];
@@ -176,6 +182,8 @@ const SHADOW_EXEMPT = [/^\d+(?:\.\d+)?px 0 var\(--mac-traffic-/];
 
 for (const abs of FILES) {
   const rel = path.relative(SRC, abs).replaceAll(path.sep, "/");
+  // 整份豁免的文件连结构规则也不查：见文件头的 FULL_EXEMPT（§11 的登记表里有理由）。
+  if (FULL_EXEMPT.has(rel)) continue;
   const raw = fs.readFileSync(abs, "utf8");
   const text = stripComments(raw);
   const lineOf = lineIndex(text);

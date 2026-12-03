@@ -185,9 +185,12 @@ import {
   LEAVE_MS,
   markSurface,
   mountOverlay,
+  openAnchor,
+  openExternal,
   overlaysOpen,
   pushEscLayer,
   retireOverlay,
+  safeExternalUrl,
   startLeaving,
   type SurfaceKind,
   type SurfaceOpts,
@@ -15663,27 +15666,11 @@ const ASK_DOCK_PLACEHOLDER = tr("直接打字回答（Enter 作答 · Shift+Ente
 const UNSUPPORTED_BUILTINS: Record<string, string> = {};
 
 /** Opens a link in a new tab, but only if it stays on this origin (previews are same-origin /raw/…). */
-/** 外链只放行 http(s)，并且始终交给一个带 rel=noopener 的真链接去开（和 openSameOrigin 同一个理由）。 */
-function openExternal(url: string): void {
-  const safe = safeExternalUrl(url);
-  if (!safe) return;
-  const a = document.createElement("a");
-  a.href = safe;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  a.click();
-}
-
 function openSameOrigin(url: string): void {
   const target = new URL(url, location.href);
   if (target.origin !== location.origin) return;
-  // A real anchor with rel=noopener does the same job as window.open without handing the URL to a
-  // navigation sink: the origin check above is the gate, this is just the click.
-  const a = document.createElement("a");
-  a.href = target.href;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  a.click();
+  // 真链接 + rel=noopener 与 window.open 等价，但不用把 URL 交给导航 sink：上面那道 origin 检查才是闸门。
+  openAnchor(target.href);
 }
 
 /** 预览历史里的一步（D63）。`browseDir` 表示浏览态的某一个目录；`path` 为空且非浏览态表示「外链 / 越界」。 */
@@ -15787,17 +15774,6 @@ function normPath(p: string | null | undefined): string {
 function samePath(a: string | null | undefined, b: string | null | undefined): boolean {
   const na = normPath(a);
   return na !== "" && na === normPath(b);
-}
-
-function safeExternalUrl(raw: string): string | null {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-  return u.href;
 }
 
 function hostOf(raw: string): string {

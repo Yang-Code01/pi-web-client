@@ -29,7 +29,7 @@ import {
   type Group,
   type Groups,
 } from "./groups.ts";
-import { normalizeAnnounce, type AnnouncePayload } from "./announce.ts";
+import { incomingExtras, outgoingExtras, type MessageExtras } from "./message-extras.ts";
 import { normalizeNote } from "./note.ts";
 import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
@@ -79,6 +79,8 @@ export class Messages {
   private readonly typingSentAt = new Map<string, number>();
   /** 补发过的公告 id：outbox 投递成功后就删了，光靠它挡不住第二次补发（评审 #11）。 */
   private readonly replayed = new Map<string, Set<string>>();
+  /** 收到斗地主成绩时由 GameService 来记一笔（带已校验的发送方）；history 不依赖游戏模块。 */
+  gameResultHook: ((payload: unknown, from: string) => void) | null = null;
   private mixedFilePending: (peerId: string, fileIds: string[]) => boolean = () => false;
 
   constructor(
@@ -232,7 +234,7 @@ export class Messages {
     text: string,
     via?: "pi",
     replyTo?: Entry["replyTo"],
-    opts: { priority?: unknown; topic?: unknown; announce?: unknown } = {},
+    opts: { priority?: unknown; topic?: unknown; announce?: unknown; game?: unknown; gameResult?: unknown } = {},
   ): { ok: true; id: string; at: number; seq: number } {
     const trimmed = text.replace(/\s+$/, "");
     if (!trimmed.trim()) throw new Error("空消息");
@@ -243,10 +245,9 @@ export class Messages {
     // 先判只读（成员得到的应该是「只有发布者能发」，而不是 announce 校验的报错），
     // 公告也只允许出现在更新组里 —— 普通会话不该冒出更新卡片（评审 #13）。
     this.assertWritable(peerId);
-    const announce = opts.announce ? normalizeAnnounce(opts.announce) : null;
-    // 调用方明确要发公告却传了非法形状：不能静默退化成普通文本，否则发布者以为推了（评审 #9）。
-    if (opts.announce && !announce) throw new Error("公告格式不对，没发出去");
-    if (announce && this.ctx.groups.get(peerId)?.announceOnly !== true) throw new Error("只有更新组能发公告");
+    // 公告 / 邀请卡 / 成绩条：形状校验在 message-extras.ts，这里只管更新组那条规矩。
+    const extra: MessageExtras = outgoingExtras(opts);
+    if (extra.announce && this.ctx.groups.get(peerId)?.announceOnly !== true) throw new Error("只有更新组能发公告");
     const targets = this.targets(peerId);
     const at = Date.now();
     const id = uuidv7(at);
@@ -261,7 +262,7 @@ export class Messages {
       ...(replyTo ? { replyTo } : {}),
       ...(priority ? { priority } : {}),
       ...(topic ? { topic } : {}),
-      ...(announce ? { announce } : {}),
+      ...extra,
     });
     this.ctx.history.append(peerId, entry);
     this.enqueue(peerId, id, "text", entry, at, targets);
@@ -1058,9 +1059,8 @@ export class Messages {
     const at = Number(message?.at) || Date.now();
     const seq = Number(message?.seq);
     const replyTo = message?.replyTo && typeof message.replyTo === "object" ? message.replyTo : undefined;
-    const announce: AnnouncePayload | null = message?.announce ? normalizeAnnounce(message.announce) : null;
-    // 对端说这是公告但形状不对：降级成普通文本是兼容老/坏客户端，但别一声不吭（评审 #12）。
-    if (message?.announce && !announce) this.ctx.log("收到的公告格式不对，已按普通文本落库");
+    // 公告 / 邀请卡 / 成绩条：坏形状降级成普通文本，成绩那条顺手交给 gameResultHook（D510）。
+    const extra: MessageExtras = incomingExtras(message, (m) => this.ctx.log(m), this.gameResultHook, claimed.nodeId);
     // `via` 跟着消息走：对端也要能看见「这条是 agent 代发的」，不能只在自己这边挂徽章。
     this.ctx.history.append(
       thread,
@@ -1071,7 +1071,7 @@ export class Messages {
         ...(replyTo ? { replyTo } : {}),
         ...(normPriority(message?.priority) ? { priority: normPriority(message?.priority) } : {}),
         ...(normTopic(message?.topic) ? { topic: normTopic(message?.topic) } : {}),
-        ...(announce ? { announce } : {}),
+        ...extra,
       }),
     );
     this.ctx.log(

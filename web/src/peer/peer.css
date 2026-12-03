@@ -17,6 +17,7 @@
 /* 代码块 / 表格右上角的复制角标：跟主界面同一份（两个页面都渲染 markdown）。 */
 @import "../md-copy.css";
 @import "./peer-mac.css";
+@import "./game.css";
 
 /* 浮窗那一套的降级值（#857 评审）：`--mac-shadow-window` / `--mac-scrim-strong` 只在 mac-base 的
    `[data-theme="…"]` 块里定义，首帧（bootTheme 挂 data-theme 之前）还没有。本文件有 7 处要用，
@@ -37,6 +38,7 @@
   --c-contacts: var(--ok);
   --c-transfers: color-mix(in srgb, var(--accent) 50%, #a78bfa);
   --c-me: var(--dim);
+  --c-game: color-mix(in srgb, var(--accent) 55%, #f0b429);
   /* 自己发的气泡：强调色往面板里调一点（午夜下约等于原来的 #123744 / #1d4f63）。 */
   --mine-bg: color-mix(in srgb, var(--accent) 16%, var(--panel-2));
   --mine-line: color-mix(in srgb, var(--accent) 30%, var(--line));

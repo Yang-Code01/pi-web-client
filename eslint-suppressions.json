@@ -1369,31 +1369,16 @@
   },
   "bridge/src/peer.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
-    },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 2
+      "count": 8
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 2
-    },
-    "@typescript-eslint/prefer-optional-chain": {
-      "count": 3
     },
     "complexity": {
       "count": 1
     },
     "no-useless-assignment": {
-      "count": 4
+      "count": 1
     }
   },
   "bridge/src/pi.ts": {
@@ -2553,7 +2538,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 10
@@ -2627,7 +2612,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 82
+      "count": 79
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 13
@@ -2636,7 +2621,7 @@
       "count": 2
     },
     "complexity": {
-      "count": 12
+      "count": 11
     },
     "max-lines": {
       "count": 1
@@ -3845,14 +3830,6 @@
   "web/src/handoff-sheet.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
-    }
-  },
-  "web/src/highlight.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
     }
   },
   "web/src/hotdeploy.ts": {

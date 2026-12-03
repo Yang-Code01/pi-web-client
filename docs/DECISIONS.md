@@ -10246,3 +10246,133 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价 / 可改：** ①同一会话开两个标签页时页签选择互不同步（改造前也一样，没有 storage 事件同步）。②会话删了键还留着（与 `pi.workflow.<id>` / `pi.execRoundStats.<id>` 同一口径，一个键十几字节）。③切会话不再「接着上一颗看」：如果用户本来就想全局固定一颗，这次改动会让他觉得每换一个会话都在换页。④以后若要「跟着工作区而不是会话」，只需换掉键的粒度，`queue-tab-store.ts` 的读写面不用动。
 
 **验证：** `web/tests/queue-tab-store-unit.mjs`（15 项：全局键与会话键互不串、坏 JSON / 未知页签 / 读不了的存储都当没记忆、`recall === tab` 收成 null、写失败不炸；换会话的三级回落（会话记忆 → 全局键 → 需要你）与可见性收口后**一个字节都不写盘**；`user` 双写而 `auto` 只写会话键、`auto` 状态未变时不写、`fallback` 两处都不写。已挂进 `web` 的 typecheck 链）。`npm --prefix web run typecheck`（含 i18n / ui-style / size-budget 全套）、`npm run lint`、`npm run build:web` / `build:bridge` 全绿；`web/src/app.ts` 停在棘轮线内（合入 main 后 15944 ≤ 15944，`size-budget -- --tighten` 已收紧）。**没跑成的：** `node bridge/tests/ask-tab-ui.mjs`（这台机器没装 playwright，`tools/playwright.mjs` 直接报「一个都没找到」），所以 D231 的自动切换 / 还原在浏览器里的行为待有 playwright 的机器或用户实测复核。
+
+## D509 斗地主的口令入口改挂在左栏「更新公告」这几个字上（用户 2026-12-02「现在点击的是更新公告的里面内容，修改成点击更新公告这几个字，连续点击 5 次」）
+
+**决定**：`secretTap()` 从 `sectionUpdates()` 里的标题 `meHead` 挪到左栏 `ME_SECTIONS` 渲染循环那一处 —— 点「更新公告」这一项照旧跳分区，同时在 2 秒窗口里数点击，满 5 下弹口令框；解锁后导航立刻多出「游戏」一项。
+
+**为什么**：用户想点的是「更新公告」这几个字本身，而标题 `meHead` 只有进了那个分区才存在，页面滚一下还会被带出视野；那一项是常驻的，任何页面都点得到。挂在 nav 上也不破坏「点条目 = 跳转」的老语义（先跳再数）。
+
+**验证**：`probes/dou-dizhu.mjs` 的所有用例都从这条入口进游戏页；`web` 的 typecheck（i18n / size-budget / viewport 单位）绿。
+
+## D510 斗地主牌桌照 QQ 斗地主的观感重做，补齐「提示 / 加倍 / 明牌 / 记牌器」（用户 2026-12-02「界面效果和操作逻辑都要跟 QQ 斗地主一样，动画也要一致」）
+
+**决定**：
+
+- **前端拆四块**：`web/src/peer/game-types.ts`（快照的镜像类型 —— 故意不 import `peer/src/game/table.ts`，那边拖进 node 依赖）、`game-cards.ts`（牌面，纯 CSS 绘制，不拷素材）、`game-sfx.ts`（WebAudio 合成短音效，localStorage `peer.gameSfx` 可关）、`game-table.ts`（`TableView`：牌桌 DOM + 动画 + 交互）。`game-panel.ts` 收缩到大厅 / 邀请卡 / 轮询 / `act` 重放，约 470 行。
+- **节点常驻、差分更新**：牌桌只在 `rev` 变化时 `update()` —— 手牌按牌值缓存节点只增删、出牌区按牌签名比对、底牌变了才重建、按钮只切 `hidden` / 文案 / `disabled`。整块 `replaceChildren` 会把发牌动画、选牌状态一起抹掉（大厅那层踩过一次：按钮每 500ms 重建一次，Playwright 报 `element is not stable`）。
+- **后端补齐流程**（`peer/src/game/table.ts`）：叫完地主先进 `bidStage:"double"`（每人一次性「加倍 / 不加倍」，超时视为不加倍），再开打；`reveal` 明牌每局一次、牌对所有人可见、倍数 ×2；快照带 `played`（记牌器）、`trick`（这一墩各家出过的牌，两家不要就清空）与 `call/double/reveal/play/pass` 事件（动画与印章都吃它）。`score.ts` 的倍数连乘 `doubles` / `reveals`。
+- **提示**：跟牌用 `peer/src/game/ai.ts` 的 `findMoves(hand, prev)`；领出时自己列候选（单 / 对 / 三 / 三带一 / 三带二 / 顺子 / 连对 / 炸弹 / 王炸，全部过 `canPlay` 校验），连点换下一手。
+- **手牌宽度按容器算**：`--ov`（负重叠）由 `(可用宽 - 单张宽) / ((n-1) × 单张宽)` 反解，夹在 `-0.76…-0.4`；窄窗口（容器 ≤900px）把手牌两侧留白从 224px 收到 16px，自己那张座位卡改成横排小卡挪到手牌上方。
+
+**为什么**：QQ 牌桌「像」靠的是分层（桌布 / 座位 / 每人出牌区 / 手牌 / 操作区）与常驻节点上的小动画，不是每次重绘；加倍、明牌是叫完地主后必经的一步，缺了流程就是断的。音效现成合成而不打包音频：仓里没有音频资源管线，合成几十行、还省一次请求。
+
+**验证**：`peer/test/*.test.ts` 61 条（加倍、明牌、事件流、trick、倍数）；`web` typecheck（i18n 三语齐全、viewport 单位、size-budget）；`probes/dou-dizhu.mjs` 91 项全过 —— 三台真实例 + 真 Chromium：叫 / 抢 / 加倍 / 出牌 / 不出 / 提示 / 明牌 / 结算 / 关桌 410、页面无脚本异常、四台成绩一致。另外量过窄版：容器 ≤900px 时内网通换单栏壳（`SECTION.main` 会变 0×0），`paintMain()` 里对游戏页强制 `data-mview="chat"`，否则点进游戏只剩一个空列表。
+
+## D511 斗地主的选牌与出牌按 QQ 的手感来（用户 2026-12-02「选牌、出牌 逻辑没有和 qq 斗地主逻辑不同」）
+
+**决定**（四个候选用户在问卷里全选）：
+
+- 点一张牌 = 同点数的整组一起选中 / 取消。
+- 按住拖动手牌 = 划过的牌一起选上；从已选中的牌开始划 = 一起取消。
+- 「出牌」永远可点：牌型不合法时手牌抖一下 + toast「不能这么出」，不再把按钮灰掉（灰掉看不出差在哪）。
+- 「提示」领出时把所有牌型都列出来（单 / 对 / 三 / 三带一 / 三带二 / 顺子 / 连对 / 飞机 / 炸弹 / 王炸），连点一份份轮换。
+
+**为什么**：QQ 的这几个手势是肌肉记忆，灰按钮把「为什么不能出」变成了猜。四样都是纯前端交互，服务端规则不动 —— 不合法的请求本来就被 `canPlay` 挡成 400。
+
+**顺带修的两处**
+
+- **座位轮转**：座位卡 / 出牌区 / 印章原先按绝对座位摆，只有房主看着对，坐 1、2 号位的人出牌会落进别人面前。改成 `slotOf(seat)`（`rel = (seat - me + 3) % 3`，1 → 右、2 → 左、0 → 下），三个数组按槽位索引，CSS 不用动。
+- **`GamePanel.render()` 的「按住期间不重画」只留在大厅**：牌桌是差量更新、不换节点；旧写法让选牌要等 160ms 才画出来（探针在 150ms 处读到 0 张选中，误报成「点了没反应」）。
+
+**验证**：`probes/dou-dizhu.mjs` 102 项全过 —— 新增「点一下按点数整组选中 / 按住拖动能连选 / 往回划能一起取消 / 不合法时出牌按钮照样能点并说明原因、被拒的牌没出去」；提示连点实测 8 次拿到 8 种不同牌。截图 `.scratch/dou-dizhu/shots/table.png`。
+
+## D512 结算按欢乐斗地主的「一对一分」：农民单人加倍只放大自己那一对，公共倍数里不再连乘加倍（用户 2026-12-02 要求把欢乐斗地主里的经典斗地主做进内网通）
+
+**事实来源**（craft-anything 0.6.1 CLI 的 `--deep`，项目 `.scratch/craft-ddz`；目标 `E:/WeGameApps/rail_apps/Hlddz3D(2002047)/Game`）：
+
+- `Game/Config/PlayModeRuleCfg3D.pbbin.app3d`（198560 B，protobuf 里夹 HTML 文案）「欢乐经典」结算段原文：「先出完手牌的阵营（地主、农民）为胜利方，**两个农民作为一个整体和地主进行结算**。」「最终结算倍数受局中打出炸弹数量、明牌、底牌牌型、玩家自己加倍倍数影响，其中**农民单人加倍倍数只对自己生效，不会影响另一个农民**。」
+- 同一份配置里「单机玩法」：无明牌、无加倍，底分 1，结算积分可为负；「不洗牌」牌型与经典相同、只改发牌。`ExplanationCfg` 的「叫分制」赛事规则（炸弹 +1、春天 +2、空炸才翻倍）**不是**经典场，不能套。
+- `global-metadata.dat`（IL2CPP v31）里中文字面量与 `CardType/CardRule/Doudizhu` 类型名都搜不到，客户端不含牌型判定明文；`StringInfoCfg3D` 只有 UI 串与错误文案（「您选择的牌型不符合规则」「您没有牌大过上家」）。
+
+**决定**：
+
+- `peer/src/game/score.ts`：`multiplier()` 只算**公共倍数** = 底分 1 × 2^抢地主 × 2^明牌 × 2^炸弹 × 王炸 × 春天；不再有 `doubles` 输入。`settle()` 收 `landlordDouble` 与 `farmerDoubles: [boolean, boolean]`，两对各算一份 `units[i] = 公共 × 地主加倍 × 该农民加倍`，地主收支 = ±(units[0]+units[1])，三人零和。`Settlement.multipliers` 给出每人**实收/实付倍数**（地主 = 公共 × 地主加倍；农民 = units[i]，已含地主加倍）。
+- `peer/src/game/table.ts` 的 `RoundResult` 用 `multipliers: number[]` 取代旧的 `unit`；每人的成绩与消息里的倍数都按自己那一份写（`service.ts` 用 `result.multipliers[seat]`）。
+- 前端结算面板显示自己的倍数，结果行只在「与我不同」时多挂一个 `×N` 小标。
+
+**为什么**：旧实现把所有人的加倍次数连乘进同一个全局倍数，再按「地主 ±2、农民 ∓1」分，结果是农民 A 加倍会把农民 B 与地主的输赢一起放大 —— 与官方文案直接矛盾。改成一对接一对之后，「农民 B 不加倍」时他的输赢与农民 A 的加倍无关，但地主从 A 收的确实是 A 那份放大后的分。
+
+**不做**：「底牌牌型」影响倍数在客户端配置里查不到口径（只有文案），不建模；叫抢阶段每人一次、被抢者不反抢，来自 UI 串里没有「反抢」而 `ExplanationCfg` 赛事规则里也没有。
+
+**验证**：`peer/test/game-score.test.ts`（公共倍数不含加倍、农民单加倍 [4,2] / 地主 6、地主加倍叠农民 [8,4] / 地主 12、零和）+ `game-table.test.ts` 加倍后公共倍数仍为 2；`npm --prefix peer test` 63 条全过；`probes/dou-dizhu.mjs` 106 项全过（三台真实例 + 真 Chromium，含结算 `mult=[8,8,8] deltas=[8,-16,8]` 与「地主与两农民按各人倍数结算」）。
+
+**探针顺带修的三处**（都在 `probes/dou-dizhu.mjs`，否则连跑两次必挂）：
+
+- 三份测试实例 announce 端口不同、互相发现不了：跑前 `POST /peer/add` 手动登记另两台 `127.0.0.1:<peer>`（`--peers 1` 的多开本来就没有共享组播端口）。
+- UI 段的「关桌 / 换桌」会弹 `confirm`，Playwright 默认 dismiss，等于点了没点：每个 page 注册 `dialog → accept()`。
+- 上次中途失败会把页面留在牌桌、或留下 409「状态落后了」：`actOrThrow` 遇 409 重拉一次再试；`openGame` 见 `.ddz-table` 就直接从页面里打 `close`/`leave` 再重进大厅；开跑前按座位 `isHost` 关桌（只 `leave` 关不掉房主的桌）。
+
+## D513 牌桌照欢乐斗地主的真实观感重做皮肤：蓝灰绒布 + 厚木边 + 金/白信息牌，但不做椭圆桌与实景背景（用户 2026-12-02 要求「ui 要和欢乐斗地主靠拢」）
+
+**事实来源**：拿不到游戏里的真实贴图，也没有可读的 UI 树 —— `HLDDZ3D.exe` 的窗口被移到屏幕外（`rect -21333,-21333,-21175,-21307`），`PrintWindow` 两个句柄都返回 `ok=False`、导出全黑；`StreamingAssets/aa/StandaloneWindows64` 的 910 个 bundle 头是 `TuanjieHLDDZ`（团结引擎自加密，`game-unity-bundle-list` 直接报 `isn't a UnityFS bundle`）；REA 的运行时 UI 能力在 Windows 不可用（`observe_native_ui` → `{"code":"capability_unavailable","provider_id":"ghidra","reason":"Native macOS utilities require macOS."}`）。所以视觉依据只有用户提供的牌桌截图（1933×1105）。
+
+**截图里能照搬的**：木边宽厚、绒布是**蓝灰**（`#6a8ba4→#2f4358`）而不是纯深绿；桌面信息牌是深海军蓝半透明底板 + 白字；名字是三行结构（金匾称号 / 白字昵称 / 金色金币行）；张数是蓝色小牌；出牌是**金色**胶囊、次要动作是灰玻璃；扑克是白底 + 衬线数字、红黑分明；中央只有极淡的品牌暗纹。
+
+**不做椭圆桌与实景背景**：`.ddz-felt` 同时承载座位、出牌区、手牌、动作行（全部是 `felt` 的子元素），把容器改成椭圆会把手牌与按钮一起压成弧形；牌桌是内网通里的一块面板（约 900×600），塞写实天际线只会剩十几像素的边。所以保留圆角矩形的木边桌面，把「欢乐斗地主」的材质、配色与字重搬进来。
+
+**决定**：`web/src/peer/game.css` 末尾加独立「牌桌皮肤」段（不改 DOM 结构与状态机），只做四件事 —— 绒布与木边（7px 渐变边框 + 内金线 + 内阴影）、信息牌（金匾徽章、蓝张数牌、白字昵称）、按钮语义化（`pri` 金 / `ghost` 玻璃，`game-table.ts` 里把 `ready/call/double/play` 标 `pri`、`invite/nobid/nodouble/hint/pass` 标 `ghost`）、手牌平铺（`paintHand()` 里把 `--tilt`/`--drop` 固定成 0 —— 原先是 0.7°/张的扇形，牌面数字会歪成一片）。
+
+**验证**：`npm --prefix web run typecheck`（含 size-budget 与 viewport 守卫）、`npm run build`、`probes/dou-dizhu.mjs` 106 项全过；截图 `.scratch/dou-dizhu/shots/table.png`。样张在 `.scratch/ddz-table/prototype/index.html`（三套变体），最终取 A 版的配色与材质、按面板宽度重排。
+
+## D514 音效与演出：接手不了欢乐斗地主的音频资源，改成「合成手感的音 + 系统 TTS 报牌 + 纯 CSS 演出」（用户 2026-12-02 要求「用 rea 把音效、动画效果移植过来」）
+
+**为什么移植不了**（每条都是实测，不是推测）：
+
+- 音效全在 `HLDDZ3D_Data/StreamingAssets/aa/StandaloneWindows64/sound_split_*_group_assets_all.bundle`（31 个：bgm、chat_man/woman、ingame_man/woman/special），文件头 `TuanjieHLDDZ` —— 团结引擎自加密，不是 UnityFS。REA 打开直接拒：`{"code":"target_unavailable","details":{"reason":"unsupported binary format","constraint":"file_format_rejected","selection_at_failure":{"kind":"binary","path":"…/HLDDZ3D.exe"}}}`；craft-anything 的 `game-unity-bundle-list` 也报 `"… isn't a UnityFS bundle."`。
+- 唯一能直接读的音频是 `Game/cdnpackages/Sound/bgm/2026zhounianqing/*.ogg`（7 个：欢迎/普通/激情/胜利/失败），那是**周年庆活动的 BGM**，不是经典牌桌的音效，而且把商业音乐拷进仓库不合适。
+- 窗口也截不到：主窗口在屏幕外（`-21333,-21333,…`）、`PrintWindow` 全黑，所以连「照着听/照着看」都做不到。
+
+**决定**（三件事）：
+
+1. `web/src/peer/game-sfx.ts` 继续**全部现场合成**（一个音频文件都没有），按欢乐斗地主的听感补齐：发牌加随机微差、出牌/不要按座位走左右声像（`StereoPanner`，右边那家 +0.6、左边 −0.6）、炸弹加低频下坠与碎屑、**王炸**另叠升调 + 高频长尾、**春天/反春**一段上行铜管、倒计时最后 5 秒每秒一响（越近越尖）、结算两声硬币。
+2. 报牌台词用系统 TTS（`speechSynthesis`，`lang:"zh-CN"`，700ms 节流、失败静默）：叫地主 / 抢地主 / 不叫 / 不要 / 炸弹 / 王炸。没有中文嗓音的机器上就是没有台词，不影响出牌。
+3. 演出全部是 CSS 关键帧 + 一次 class 切换：炸弹/王炸从桌心散一圈冲击环（`.ddz-burst`，王炸更大更金）、王炸震屏换 `ddz-boom`（位移多一档、闪光是白热而不是黄）、倒计时最后 5 秒数字脉冲、结算卡胜利时金晕 + 光线扫入（`.ddz-result-glow` / `ddz-rays`），春天另放一段音。服务端 `bomb` 事件加了 `rocket?: boolean`，页面才能区分炸弹与王炸。
+
+**验证**：`probes/dou-dizhu.mjs` 106 项全过（含「页面没有脚本异常」，说明 TTS/声像在没有语音包的 Chromium 里不抛错）；`npm --prefix peer test` 63 条、typecheck 与 build 通过。演出本身只能在真浏览器里看，无头环境只验证不报错。
+
+## D515 互动道具（扔番茄 / 砸鸡蛋 / 请喝咖啡 / 送花）自己做，不从游戏里搬（用户 2026-12-02 要求「rea 把扔番茄、送咖啡等做进来」）
+
+**搬不了的理由同 D514**：这些互动的贴图与动画同样在 `sound_split_*` / `playingdlc_*` 那批 `TuanjieHLDDZ` 加密 bundle 里，REA 打开一律 `unsupported binary format`，运行时也读不到 UI 树（窗口在屏幕外 + `PrintWindow` 全黑）。所以照**行为**做，不照素材做。
+
+**行为**（对齐欢乐斗地主的那几个互动）：点一下就**朝别人扔过去**，不是在自己头上冒气泡 —— 所以道具走 `emote` 事件的 `to` 字段（服务端 `emote()` 本来就把 `to` 归一到一个合法座位，D489）。
+
+- `EMOTES` 里四项带 `prop` 字段（`tomato` / `coffee` / `egg` / `rose`），前四个仍是贴脸气泡。
+- `flyProp(from, to, face, kind)`：用 WAAPI 把 emoji 从发的人座位沿抛物线扔到收的人座位（起止点每次按 `getBoundingClientRect()` 现量，窗口大小和 slot 都会变，所以不写死坐标），自转 480°（花只转 180°）。
+- `splat(x, y, kind)`：落点一圈溅开 —— 番茄红、鸡蛋黄、咖啡褐、花是粉色光点；680ms（花 900ms）后自己删掉，不留节点。
+- 音效：出手一声掠空（`whoosh`），落点按道具分「啪 / 泼 / 叮」（`splat`），左右声像跟着扔的人走（`pan`）。默认静音，D514 的开关管着。
+
+**验证**：`probes/dou-dizhu.mjs` 新增三项 —— 「扔番茄：道具在飞」「落点溅开」（轮询找 `.ddz-prop-hit`，因为飞行 620ms、溅开只留 680ms）「演完收干净」；全套 109 项通过。截图 `.scratch/dou-dizhu/shots/props-{before,fly,hit}.png`。
+
+## D516 局域网牌桌的「座位口令」：光有桌令牌不能替你出牌（评审 P1 安全项）
+
+评审指出：`/peer/game/state` 与 `/peer/game/act` 原来只认「桌号 + 桌令牌」，身份完全取自请求里自报的 `nodeId`；而 `nodeId` 在快照的 `seats[].nodeId` 里对全桌可见、桌令牌又是所有受邀者共用的。结果桌上任何一人都能拿别人的 `nodeId` 读对方手牌、替对方出牌 —— 斗地主的暗牌等于不存在。
+
+**做法**：给每个座位发一个只有本机知道的 `seatKey`（`randomBytes(8)` 的 hex），存在房主的 `Table` 与本机的 `current.json` 里。
+
+- `lanJoin` 回 `{ state, key }`，把 key 交给客人（桥的 `/api/peer/game/join` 透传）。
+- 之后 `state` / `act` / `leave` 都带 `key`（`?key=` 查询或请求体），`requireSeatKey()` 对不上就 403「这张桌不认这个座位」。
+- 已经坐着的人再 `join` 也必须带原来的 key，否则 403「这个座位已经有人了」—— 否则知道 `nodeId` 的人还是能抢先 join 把座位拿走。
+- 房主自己走本机 `/game/*`，不需要 key（本来就不出网）。
+
+**代价**：本机 `current.json` 被删就等于进不去自己的座位（只能等这局散）。固定跑测试环境的脚本（`.scratch/start-table.mjs`、`probes/dou-dizhu.mjs`）都用本机口，不受影响。
+
+## D517 牌桌皮肤 `peer/game.css` 整份豁免界面风格守卫（合入 main 时 `ui-style-unit` 判了 338 处不合格）
+
+**决定**：给 `web/src/peer/game.css` 做**整份**豁免 —— `docs/UI-STYLE.md` §11 的登记表加一行、守卫里的 `FULL_EXEMPT` 加这份文件、决策记在这里（§11 要求三处一起改）。牌桌以外的页面（大厅、邀请卡、内网通其它面板）照旧全量照查。
+
+**为什么**：这份 CSS 是一张**游戏画面**，不是界面材质。色值（蓝灰绒布 `#6a8ba4→#2f4358`、7px 木边、金匾 `#f2d489`）、阴影（桌面内投影、牌面抬起）、字号与字重（扑克点数的衬线大字）、圆角（牌角 6px、座位卡 18px）全部照真实欢乐斗地主复刻，D513 写明了它**不跟主题走**。按 §1 的材质体系要求它改成 `var(--…)`，要么把桌布绑到 mac 主题上（三套主题下牌桌变色，正是不该发生的事），要么把这几十个色值硬提成一批只为它存在的 token —— 后者只是把违规挪个地方。
+
+**代价**：这份文件从此不受风格守卫保护，改它只能靠 review。所以守卫里那三条**结构**规则（emoji、自写缓动、玻璃缺 blur）也一并不查了 —— 一律按「整份豁免」口径。
+
+**验证**：`node web/tests/ui-style-unit.mjs` → 全部通过；`npm run typecheck`（含这份守卫）全绿。

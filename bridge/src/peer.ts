@@ -92,17 +92,46 @@ const STABLE_MS = 60_000;
  */
 const PORT_PROBE_MS = Number(process.env.PI_PEER_PORT_PROBE_MS ?? 30_000) || 30_000;
 
+/** peer 回的 JSON 值：结构不定（各端点自己约定），转口只按 JSON 的几种形状收窄。 */
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+function fieldOf(data: unknown, key: string): JsonValue | undefined {
+  return data && typeof data === "object" ? (data as Record<string, JsonValue>)[key] : undefined;
+}
+
+/** 取一个字符串字段：没有 / 空串就用兜底文案（`error` 那一类）。 */
+function textOf(data: unknown, key: string, fallback: string): string {
+  const value = fieldOf(data, key);
+  return typeof value === "string" && value ? value : fallback;
+}
+
+/**
+ * 读响应体并按 JSON 解析。peer 出错时可能回纯文本 / HTML：解析不了就把原文当 error，
+ * 别让 SyntaxError 盖掉状态码。上传三处（upload / uploadMixed / addSticker）共用它 ——
+ * 各自写一份的时候，响应形状一改就只改到其中一处，把成功当失败。
+ */
+function parseBody(text: string, status: number): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return { error: text.slice(0, 200) || `HTTP ${status}` };
+  }
+}
+
 /**
  * peer 的 HTTP 错误：带上游状态码，桥原样回给页面。
  * 上传头像那层最在意 413（太大）和 400（不是图）的区别，不能都压成 400。
  */
 export class PeerRequestError extends Error {
   readonly status: number;
+  /** peer 出错时一起回的最新状态（斗地主 409 用；页面拿它重放那一下）。 */
+  readonly state?: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, state?: unknown) {
     super(message);
     this.name = "PeerRequestError";
     this.status = status;
+    if (state !== undefined) this.state = state;
   }
 }
 
@@ -337,7 +366,7 @@ export class PeerHost {
       signal: AbortSignal.timeout(4000),
     });
     const text = await res.text();
-    let parsed: any = null;
+    let parsed: unknown = null;
     try {
       parsed = JSON.parse(text);
     } catch {
@@ -345,7 +374,13 @@ export class PeerHost {
     }
     // 上游状态得带着走：桥的转口要能区分「peer 说 404」与「peer 连不上」，
     // 后者是 fetch 自己抛的 TypeError，不该被当成请求参数错误。
-    if (!res.ok) throw new PeerRequestError(parsed?.error ?? `peer 回 ${res.status}`, res.status);
+    if (!res.ok) {
+      throw new PeerRequestError(
+        textOf(parsed, "error", `peer 回 ${res.status}`),
+        res.status,
+        fieldOf(parsed, "state"),
+      );
+    }
     if (method === "POST" && opts.repoll !== false) await this.poll();
     return parsed;
   }
@@ -476,16 +511,11 @@ export class PeerHost {
       },
     );
     const text = await res.text();
-    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
-    let parsed: any = null;
-    try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
-    }
-    if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
-    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string")
+    const parsed = parseBody(text, res.status);
+    if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
+    if (fieldOf(parsed, "kind") !== "file" || typeof fieldOf(parsed, "fileId") !== "string") {
       throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
+    }
     return parsed;
   }
 
@@ -503,6 +533,39 @@ export class PeerHost {
     if (via) body.via = via;
     if (replyTo) body.replyTo = replyTo;
     return this.request("POST", "/send", body);
+  }
+
+  /** 斗地主（D488）：桥只转发「页面 ↔ 本机 peer」这一段，远端由本机 peer 出站。 */
+  gameScores(): Promise<unknown> {
+    return this.request("GET", "/game/scores");
+  }
+
+  gameOpen(): Promise<unknown> {
+    return this.call("/game/open");
+  }
+
+  gameInvite(to: string[]): Promise<unknown> {
+    return this.call("/game/invite", { to });
+  }
+
+  gameJoin(invite: unknown): Promise<unknown> {
+    return this.call("/game/join", invite);
+  }
+
+  gameState(): Promise<unknown> {
+    return this.request("GET", "/game/state");
+  }
+
+  gameAct(act: unknown, rev: number, roundId: string): Promise<unknown> {
+    return this.call("/game/act", { act, rev, roundId });
+  }
+
+  gameLeave(): Promise<unknown> {
+    return this.call("/game/leave");
+  }
+
+  gameClose(): Promise<unknown> {
+    return this.call("/game/close");
   }
 
   /** 编辑一条自己发过的消息（D499）：能同步就同步，`local:true` = 这次只在本机生效。 */
@@ -597,17 +660,14 @@ export class PeerHost {
       },
     );
     const text = await res.text();
-    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
-    let parsed: any = null;
-    try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
-    }
-    if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
-    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string")
+    const parsed = parseBody(text, res.status);
+    if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
+    // `/files/upload` 非 mixed 分支回的是 `files.send()` 的 `{ ok: true, id }`（peer/src/files.ts:596），
+    // 只有混合附件才是 `{ kind: "file", fileId }`；按混合形状校验会把每次成功的上传判成失败。
+    if (typeof fieldOf(parsed, "id") !== "string") {
       throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
-    return parsed;
+    }
+    return parsed as { ok: boolean; id: string };
   }
 
   /** 「我的表情」：本机收藏的小图（存在 peer 的 state 目录里）。 */
@@ -623,17 +683,14 @@ export class PeerHost {
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
-    // peer 出错时可能回纯文本 / HTML：解析不了就把原文当错误，别让 SyntaxError 盖掉状态码。
-    let parsed: any = null;
-    try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = { error: text.slice(0, 200) || `HTTP ${res.status}` };
+    // 解析不了就把原文当错误（peer 出错时可能回纯文本 / HTML）。
+    const parsed = parseBody(text, res.status);
+    if (!res.ok) throw new Error(textOf(parsed, "error", `HTTP ${res.status}`));
+    // `/stickers/add` 回的是 `{ ok: true, sticker }`（peer/src/http.ts:1033），没有 kind/fileId。
+    if (fieldOf(parsed, "sticker") === undefined) {
+      throw new Error(`peer 回的表情格式不对（HTTP ${res.status}）`);
     }
-    if (!res.ok) throw new Error(parsed?.error ?? `HTTP ${res.status}`);
-    if (!parsed || parsed.kind !== "file" || typeof parsed.fileId !== "string")
-      throw new Error(`peer 回的附件格式不对（HTTP ${res.status}）`);
-    return parsed;
+    return parsed as { ok: boolean; sticker: unknown };
   }
 
   removeSticker(id: string): Promise<{ ok: boolean }> {

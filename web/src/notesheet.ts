@@ -22,7 +22,7 @@ import type { RuleBook } from "./rules.ts";
 import type { Note, NoteKind, NoteStatus, NotesLayout } from "./types.ts";
 import "./notes.css";
 import { tr } from "./i18n/index.ts";
-import { appZoom, markSurface, mountOverlay, pushEscLayer, retireOverlay } from "./modal.ts";
+import { appZoom, markSurface, mountOverlay, openBlobImage, pushEscLayer, retireOverlay } from "./modal.ts";
 
 export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string }[] = [
   { id: "bug", label: "bug", glyph: "bug" },
@@ -1241,7 +1241,7 @@ export class NotesSheet {
       const img = el("img") as HTMLImageElement;
       img.src = src;
       img.alt = alt;
-      img.onclick = () => window.open(src, "_blank");
+      img.onclick = () => openBlobImage(src);
       tile.append(img);
       if (remove) {
         const x = el("button", "nc-shot-x", "×");
