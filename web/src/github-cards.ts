@@ -40,6 +40,7 @@ import {
   type ReviewAffordance,
 } from "./github-shared.ts";
 import { tr } from "./i18n/index.ts";
+import { openExternal } from "./modal.ts";
 import "./github-panel.css";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -298,7 +299,7 @@ function cardFor(link: GhLink, hosts: GithubCardHosts, exact: Set<string>): HTML
       if (link.repo) hosts.open(link.repo, number, "issue");
       return;
     }
-    window.open(link.url, "_blank", "noopener");
+    openExternal(link.url);
   };
   if (isIssue) return issueCard(card, link, number, title, meta, hosts);
   if (!isPull) {

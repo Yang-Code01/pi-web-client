@@ -96,6 +96,8 @@ fs.writeFileSync(
     "const list = (() => { try { return JSON.parse(fs.readFileSync(calls, 'utf8')); } catch { return []; } })();",
     "list.push(Date.now());",
     "if (calls) fs.writeFileSync(calls, JSON.stringify(list));",
+    // D519：换家重试要能验证「第二次真的用了兜底那一家」，所以把 argv 也记一份。
+    'if (process.env.FAKE_PI_ARGV) fs.appendFileSync(process.env.FAKE_PI_ARGV, process.argv.slice(2).join(" ") + "\\n");',
     "const mode = process.env.FAKE_PI_MODE || 'error';",
     "const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');",
     "if (mode === 'error' || mode === 'error-exit') {",
@@ -121,6 +123,17 @@ fs.writeFileSync(
     "  await new Promise((r) => setTimeout(r, 3000));",
     "  out({ type: 'tool_execution_end', toolCallId: 'call-stall', toolName: 'bash', isError: false, result: 'ok' });",
     "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
+    "} else if (mode === 'stall-then-ok') {",
+    "  // D519：第一次卡在工具上（同 tool-stall），换一家重试的那一次正常交卷。",
+    "  if (list.length === 1) {",
+    "    out({ type: 'turn_start' });",
+    "    out({ type: 'message_start', message: { role: 'assistant', content: [] } });",
+    "    out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-stall', name: 'bash', arguments: { command: 'grep -rn x .' } }], usage: { totalTokens: 3 }, stopReason: 'toolUse' } });",
+    "    out({ type: 'tool_execution_start', toolCallId: 'call-stall', toolName: 'bash', args: { command: 'grep -rn x .' } });",
+    "    setInterval(() => {}, 1000);",
+    "    await new Promise(() => {});",
+    "  }",
+    "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
     "} else if (mode === 'idle-stall') {",
     "  // 没工具、就是一句话不说：基础窗口仍要杀（放宽的只是「工具在跑」那一档）。",
     "  out({ type: 'turn_start' });",
@@ -141,11 +154,12 @@ const childEnv = (mode, scenario) => ({
   PI_BIN: fakePi,
   FAKE_PI_MODE: mode,
   FAKE_PI_CALLS: path.join(TMP, `calls-${scenario}.json`),
+  FAKE_PI_ARGV: path.join(TMP, `argv-${scenario}.txt`),
   // 拆成两组要有 GROUP_FILES + 1 个文件；跟着常量算，不写死 9（改分组阈值时这条不该莫名其妙变红）。
   FAKE_OCR_FILE_COUNT: scenario === "split" ? String(review.GROUP_FILES + 1) : "1",
   // D484：沉默窗口默认 90 秒（工具在跑时 8 倍）—— 测试里压到 1 秒 / 8 秒，
   // 免得「工具在跑」那一档要真等 12 分钟才出结果。
-  ...(scenario.endsWith("-stall") ? { PI_WEB_REVIEW_SILENCE_MS: "1000" } : {}),
+  ...(scenario.includes("stall") ? { PI_WEB_REVIEW_SILENCE_MS: "1000" } : {}),
   PATH: `${BIN}${path.delimiter}${process.env.PATH ?? ""}`,
 });
 
@@ -153,6 +167,18 @@ const childEnv = (mode, scenario) => ({
 const callsOf = (scenario) => {
   try {
     return JSON.parse(fs.readFileSync(path.join(TMP, `calls-${scenario}.json`), "utf8"));
+  } catch {
+    return [];
+  }
+};
+
+/** 某个场景里假 pi 每次被起时的 argv（换行分隔）。 */
+const argvOf = (scenario) => {
+  try {
+    return fs
+      .readFileSync(path.join(TMP, `argv-${scenario}.txt`), "utf8")
+      .split("\n")
+      .filter(Boolean);
   } catch {
     return [];
   }
@@ -186,7 +212,7 @@ async function waitRun(session, runId, ms = 30000) {
   }
 }
 
-const start = (session, model = "cn:glm-5.4") => {
+const start = (session, model = "cn:glm-5.4", fallback) => {
   const { runId } = review.startReview({
     dir: REPO,
     mode: "workspace",
@@ -194,6 +220,7 @@ const start = (session, model = "cn:glm-5.4") => {
     model,
     provider: "wb2api",
     lang: "zh",
+    ...(fallback ? { fallback } : {}),
   });
   return runId;
 };
@@ -341,8 +368,37 @@ try {
       assert.match(run.error, /没有任何输出/, `实际：${run.error}`);
       assert.doesNotMatch(run.error, /退出码 null|的评审进程退出码/, `实际：${run.error}`);
     });
-    check("沉默被杀：不重试（退出码非 0 直接判失败）", () => {
+    check("沉默被杀：没另一家兜底 → 不重试（退出码非 0 直接判失败）", () => {
       assert.equal(calls.length, 1, `实际起了 ${calls.length} 次`);
+    });
+  });
+
+  // ---- 2f. 卡住但这一轮还有另一家：换它重试一次，时间线要说清卡在哪个工具（D519） ----
+  await scenario("卡住换家重试", async () => {
+    const session = "s-stall-fallback";
+    const runId = start(session, "cn:deepseek-v4.1-flash", {
+      provider: "github-copilot",
+      model: "gemini-3.8-flash",
+      label: "Gemini 3.8 Flash",
+    });
+    await runWorker(runId, "stall-then-ok", "stall-fallback");
+    const run = await waitRun(session, runId);
+    const argv = argvOf("stall-fallback");
+
+    check("换家重试之后这一组答上了 → 整轮 done", () => {
+      assert.equal(run.status, "done", `实际：${run.status} / ${run.error}`);
+      assert.equal(run.plan?.[0]?.state, "done", `实际：${JSON.stringify(run.plan)}`);
+      assert.equal(run.findings.length, 0);
+    });
+    check("第二次真的用了兜底那一家（argv 里的 --model）", () => {
+      assert.equal(argv.length, 2, `实际起了 ${argv.length} 次`);
+      assert.match(argv[0], /--model cn:deepseek-v4\.1-flash/, `实际：${argv[0]}`);
+      assert.match(argv[1], /--model gemini-3\.8-flash/, `实际：${argv[1]}`);
+    });
+    check("时间线写清卡在哪个工具上，以及换成了哪一家", () => {
+      const text = (run.log ?? []).map((l) => l.text).join("\n");
+      assert.match(text, /卡在 bash: grep -rn x/, `实际：${text}`);
+      assert.match(text, /换 Gemini 3\.8 Flash 重试一次/, `实际：${text}`);
     });
   });
 

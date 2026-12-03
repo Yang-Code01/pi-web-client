@@ -11,6 +11,7 @@
  * The returned string is HTML with the original text escaped by highlight.js, so `textContent` still
  * equals the source — copy/paste and the line gutter keep working.
  */
+import type { LanguageFn } from "highlight.js";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
@@ -33,7 +34,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 
-const LANGS: Record<string, any> = {
+const LANGS: Record<string, LanguageFn> = {
   bash,
   c,
   css,

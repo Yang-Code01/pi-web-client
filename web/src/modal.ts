@@ -236,3 +236,50 @@ export function retireOverlay(node: HTMLElement | null): void {
   }
   window.setTimeout(() => node.remove(), LEAVE_MS);
 }
+
+/**
+ * 站外链接的出口：只放行 http(s)，一律 `noopener noreferrer`。
+ *
+ * 别在各调用点手写 `window.open`：正文里的 URL 有时是模型 / 用户给的，`javascript:`、
+ * `data:text/html` 这类 scheme 一进新窗口就绕过同源限制了。用 `<a rel>` 而不是 `open`，
+ * 新窗口拿不到 `window.opener`。
+ */
+export function openExternal(url: string): void {
+  openAnchor(safeExternalUrl(url));
+}
+
+/**
+ * 同源相对路径的出口（`/?settings=whatsnew` 这类）：站内跳转不能交给 `openExternal`，
+ * 它只收 http(s)，相对路径会被直接丢掉（点了没反应）。
+ */
+export function openLocal(url: string): void {
+  openAnchor(/^\/(?!\/)/.test(url) ? url : null);
+}
+
+/** 打开本地对象 URL（记录截图预览）：认 blob: / data:image，以及已落盘截图用的同源 `/api/image?…`。 */
+export function openBlobImage(url: string): void {
+  openAnchor(/^(blob:|data:image\/|\/api\/image\?)/i.test(url) ? url : null);
+}
+
+/** 几个出口共用的最后一步：`null` 就是不认这个 URL，直接不动作。 */
+export function openAnchor(url: string | null): void {
+  if (!url) return;
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.click();
+}
+
+/**
+ * 站外链接的校验：只认 http(s)，其余（`javascript:` / `data:` / 相对路径）一律当没有。
+ * 放在这里而不是各页面各写一份：这道闸门有两份实现，迟早一份严、一份松（评审 #25）。
+ */
+export function safeExternalUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}

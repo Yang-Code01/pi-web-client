@@ -23,3 +23,35 @@ export function json(
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
   res.end(payload);
 }
+
+/** 请求体超过上限。和「传到一半断开」（ECONNRESET / req 的 error）区分开。 */
+export class BodyTooLargeError extends Error {}
+
+/** 读原始字节（文件分块 / 头像上传用），不做 JSON 解析。 */
+export function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    let tooLarge = false;
+    req.on("data", (c: Buffer) => {
+      // 同上：不 destroy，让处理器还能回 413。
+      if (tooLarge) return;
+      size += c.length;
+      if (size > limit) {
+        tooLarge = true;
+        chunks.length = 0;
+        reject(new BodyTooLargeError("body too large"));
+        // 同上：不再继续吞字节，响应写完由 Node 收尾。
+        req.pause();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+    // 同上：传一半断开也走失败回调。
+    req.on("close", () => {
+      if (!req.complete) reject(new Error("request aborted"));
+    });
+  });
+}

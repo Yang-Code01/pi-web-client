@@ -33,8 +33,10 @@ import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
 import { isGroupId, optOutIds } from "./groups.ts";
 import { editArgs } from "./edits.ts";
-import { MAX_BODY, isLoopback, json } from "./httpkit.ts";
+import { BodyTooLargeError, MAX_BODY, isLoopback, json, readRaw } from "./httpkit.ts";
 import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import type { GameService } from "./game/service.ts";
+import { handleGameHttp } from "./game/http.ts";
 
 export interface PeerContext {
   cfg: PeerConfig;
@@ -48,6 +50,17 @@ export interface PeerContext {
   threads: Threads;
   activity: LocalActivity;
   groups: Groups;
+  game: GameService;
+}
+
+/**
+ * 读 JSON 请求体。**留在 http.ts**：返回 `any`（二十多个调用点直接取字段），而
+ * `no-explicit-any` 的存量基线登记在本文件里，搬到 httpkit.ts 就算新增违规（D498）。
+ */
+export async function readBody(req: http.IncomingMessage): Promise<any> {
+  // 分块读、超限就停、传一半断开——这套逻辑只在 httpkit.ts 里有一份（评审 #23）：
+  // 两份拷贝各自演进会出现「只在大 body 上表现不同」的差异。
+  return JSON.parse((await readRaw(req, MAX_BODY)).toString("utf8") || "{}");
 }
 
 /** 分块请求的体上限：一个 CHUNK 再加一点余量。 */
@@ -101,85 +114,13 @@ export class Ignored {
 }
 
 /**
- * 请求体超过上限。和「传到一半断开」（ECONNRESET / req 的 error）区分开：
- * 只有这一种才该回 413，别的失败得让页面提示「重试」而不是「图太大」。
- */
-export class BodyTooLargeError extends Error {}
-
-function readBody(req: http.IncomingMessage): Promise<any> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    let tooLarge = false;
-    req.on("data", (c: Buffer) => {
-      // 超限只拒一次，剩下的字节继续收下再丢掉：直接 destroy 会把 socket 一起带走，
-      // 外面那句 `json(res, 413)` 就再也写不出去了（调用方看到的是连接被重置）。
-      if (tooLarge) return;
-      size += c.length;
-      if (size > MAX_BODY) {
-        tooLarge = true;
-        chunks.length = 0;
-        reject(new BodyTooLargeError("body too large"));
-        // 拒绝后暂停读：既让处理器能把 413 / 400 写回去，又不会陪着攻击者把
-        // 一个无限 body 全收下（请求没读完就结束响应，Node 自己会关连接）。
-        req.pause();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => {
-      try {
-        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
-      } catch (err) {
-        reject(err as Error);
-      }
-    });
-    req.on("error", reject);
-    // 客户端没传完就断开时 `error` 不一定触发，但 `close` 会：没收到完整请求就关，
-    // 按「上传中断」拒掉，别让 Promise 悬着（评审 4-5）。
-    req.on("close", () => {
-      if (!req.complete) reject(new Error("request aborted"));
-    });
-  });
-}
-
-/**
  * peer 的 HTTP 面。三条规矩：
  * - `/status`、`/peer/add`、`/peer/refresh` 只认回环（本机 bridge 用），局域网访问一律 403；
  * - `/peer/hello` 与将来的 `/peer/inbox` 对局域网开放（这就是协议本体），靠 `proto` 挡旧版本；
  * - 对端是谁不看它自报的字段，看 `req.socket.remoteAddress`（决定 7/10）。
  */
-/** 读原始字节（文件分块用），不做 JSON 解析。 */
-function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    let tooLarge = false;
-    req.on("data", (c: Buffer) => {
-      // 同上：不 destroy，让处理器还能回 413。
-      if (tooLarge) return;
-      size += c.length;
-      if (size > limit) {
-        tooLarge = true;
-        chunks.length = 0;
-        reject(new BodyTooLargeError("body too large"));
-        // 同上：不再继续吞字节，响应写完由 Node 收尾。
-        req.pause();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
-    // 同上：传一半断开也走失败回调。
-    req.on("close", () => {
-      if (!req.complete) reject(new Error("request aborted"));
-    });
-  });
-}
-
 export function createPeerServer(ctx: PeerContext): http.Server {
-  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups } = ctx;
+  const { cfg, nodeId, discovery, history, messages, relations, files, ignored, threads, activity, groups, game } = ctx;
 
   /**
    * 按 nodeId 取头像字节：「我」直接读自己 `cfg.avatar` 对应的文件；对端先看本地缓存，
@@ -528,6 +469,10 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const result = await messages.accept(from, body);
         return json(res, result.status, result.body);
       }
+
+      // 斗地主（D510）：端点自己一块（peer/src/game/http.ts），这里只做一次转调 ——
+      // 四个巨石文件的 max-lines 棘轮（D498）只许变小，游戏代码不许堆进来。
+      if (await handleGameHttp({ game, url, req, res, loopback, readBody, json })) return;
 
       // 第 4 片：文件。三条都在局域网面上，但都没法绕过 begin（决定 13/24）：
       // token 只在收方 begin 成功后才存在，伪造 from 的人拿不到 token，写不进盘。

@@ -358,6 +358,8 @@ export class BrainLink extends EventEmitter {
         this.emit("usage-snapshot", this.usageTotals);
         return;
       case "deploy-state":
+        // SAFETY: 帧来自本机 shell 的 `deploy-state` 消息，形状由 `deployState` 在发送端定义；
+        // 这里只把整帧当状态存下来，不做字段读取，所以不需要逐字段校验。
         this.deployState = msg as unknown as DeployState;
         this.emit("deploy-state", this.deployState);
         return;

@@ -300,6 +300,8 @@ import {
   slidesPdfStatus,
   slidesProbe,
 } from "./slides/index.ts";
+import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
+import { handlePeerGameRoute } from "./peer-game.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { isLoopbackPeer, peerOf } from "./loopback.ts";
 import { claimRoute, watchPeerNotify } from "./peernotify.ts";
@@ -316,7 +318,6 @@ interface Config {
 
 /** D186：公网写入窗口 1 天（原 D15 是 10 分钟）—— 手机上批准不该一轮对话就重输一次口令。 */
 const STEP_UP_MS = 24 * 60 * 60 * 1000;
-const MAX_BODY = 30 * 1024 * 1024;
 /** #455 与 MAX_UPLOAD_BYTES 同一个数：readRaw 被挡和 saveUpload 自查，回的是同一句话。 */
 const UPLOAD_TOO_LARGE = "文件太大了（上限 64 MB）";
 /**
@@ -479,6 +480,13 @@ function notifyToken(): string {
   return token;
 }
 
+const MAX_BODY = 30 * 1024 * 1024;
+
+/**
+ * 读 JSON 请求体。和 json / readRaw 不一样，它**留在 index.ts**：返回类型是 `any`，
+ * 一百多个调用点都靠这个直接取字段，而 `no-explicit-any` 的存量基线登记在本文件里 ——
+ * 搬到新文件就会算成新增违规（D498）。
+ */
 function readBody(req: http.IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -503,60 +511,6 @@ function readBody(req: http.IncomingMessage): Promise<any> {
   });
 }
 
-/** 请求体超过上限（readRaw 的拒绝原因之一；另一种是传到一半断开）。 */
-class BodyTooLargeError extends Error {}
-
-/** 读原始字节（上传剪贴板图片）。和 readBody 的区别只有「不 JSON.parse」。 */
-function readRaw(req: http.IncomingMessage, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    let tooLarge = false;
-    req.on("data", (c: Buffer) => {
-      // 超限只拒一次，其余字节继续收下再丢掉：req.destroy() 会连 socket 一起销毁，
-      // 调用方那句 413 就写不出去了（评审 #6）。
-      if (tooLarge) return;
-      size += c.length;
-      if (size > limit) {
-        tooLarge = true;
-        chunks.length = 0;
-        reject(new BodyTooLargeError("body too large"));
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
-    req.on("close", () => {
-      if (!req.complete) reject(new Error("request aborted"));
-    });
-  });
-}
-
-/**
- * readRaw 的请求体错误自己回响应：超限 413、传到一半断开 400。
- * 返回 null 表示已经回过响应，调用方直接 return。
- * 以前调用方统一 `.catch(() => null)` 再回 413「太大了」，断网 / 关页面也会被说成文件太大，
- * 用户会照着去改文件大小（评审 7-1）。
- */
-async function readRawOr(
-  res: http.ServerResponse,
-  req: http.IncomingMessage,
-  limit: number,
-  tooLarge: string,
-): Promise<Buffer | null> {
-  try {
-    return await readRaw(req, limit);
-  } catch (err) {
-    // 客户端已经断开（传一半关页面 / 断网）时 res 也已经关了：再写响应没有意义，
-    // 对已销毁的流写还会触发 ERR_STREAM_DESTROYED / 未处理的 error（评审 9-3）。
-    if (res.destroyed || res.headersSent) return null;
-    if (err instanceof BodyTooLargeError) json(res, 413, { error: tooLarge }, { connection: "close" });
-    else json(res, 400, { error: "上传中断了，再试一次" });
-    return null;
-  }
-}
-
 /** 页面断开（关页面 / 取消请求）就 abort 上游，别让到 peer 的请求自己跑完。 */
 function abortOnClose(res: http.ServerResponse): AbortSignal {
   const ctrl = new AbortController();
@@ -564,17 +518,6 @@ function abortOnClose(res: http.ServerResponse): AbortSignal {
     if (!res.writableEnded) ctrl.abort();
   });
   return ctrl.signal;
-}
-
-function json(
-  res: http.ServerResponse,
-  status: number,
-  body: unknown,
-  extra: Record<string, string | string[]> = {},
-): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra });
-  res.end(payload);
 }
 
 /**
@@ -1376,6 +1319,12 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
+    // 斗地主（D488）：转发细节在 peer-game.ts（错误状态原样带回去，邀请卡靠它判满座 / 已散）。
+    if (
+      url.pathname.startsWith("/api/peer/game/") &&
+      (await handlePeerGameRoute({ url, req, res, peer, readBody, json }))
+    )
+      return;
     // 固定消息 + 群聊（create / rename / invite / leave）：原样转给 peer。
     if (url.pathname === "/api/peer/pin" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}));
@@ -3306,9 +3255,8 @@ async function main(): Promise<void> {
   /**
    * 自动评审眼里的一个 PR（判定要用的那几格，REST + checks 在 `autopr.ts`）。
    *
-   * 这一层只负责桥里才做得到的两件事：按**会话的工作区**选账号（`.pi/settings.json` 里的
-   * githubAccount 跟工作区走，不跟评审仓库根走 —— 会话可能开在子目录，与 `review.auto.start`
-   * 里 git 用仓库根不是同一个口径，别「统一」掉），以及把「读不到」翻成一句人话（`autoPrFailure`，带上「按哪个号查的」）。
+   * 这一层只管桥里才做得到的两件事：按**会话的工作区**选账号（`.pi/settings.json` 里的 githubAccount 跟工作区走，
+   * 不与评审仓库根同一个口径 —— 会话可能开在子目录，别「统一」掉；以及把「读不到」翻成人话（`autoPrFailure`）。
    */
   const autoPrView = async (
     repo: string,
@@ -3332,7 +3280,7 @@ async function main(): Promise<void> {
   };
 
   const autoHost: AutoHost = {
-    async start({ dir, scope, session, model, lang, history, twin }) {
+    async start({ dir, scope, session, model, lang, history, twin, fallback }) {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || dir, session);
       const started = startReview({
         dir,
@@ -3349,6 +3297,7 @@ async function main(): Promise<void> {
         auto: true,
         history,
         twin,
+        fallback, // D519：一组卡住时换的那一家（同轮的另一家模型）
       });
       return { runId: started.runId, repo: started.repo };
     },

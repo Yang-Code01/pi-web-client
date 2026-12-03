@@ -2,7 +2,7 @@ import { applyLang, bootLang, fmtDate, fmtNum, fmtRelative, fmtTime, tr } from "
 import { githubCards } from "../github-cards.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
-import { markSurface } from "../modal.ts";
+import { markSurface, openLocal } from "../modal.ts";
 import { attachWindowGeom } from "../dialoggeom.ts";
 import { RichEditor } from "../notes/editor.ts";
 import { hasRichMarkup, isRichEmpty, plainText } from "../notes/rich.ts";
@@ -15,14 +15,18 @@ import { emojiPanel, QUICK_REACTIONS, type Sticker } from "./emoji.ts";
 import { SANDBOX_TOKENS } from "./sandbox.ts";
 import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
+import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
+import { readFlag, writeFlag } from "./flags.ts";
 import { picKind, picRefs } from "./pics.ts";
 import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, reportPeerRead, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
+import { paintNav } from "./nav-rail.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
 import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
+import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
@@ -118,7 +122,7 @@ interface UploadRow {
   at: number;
 }
 
-interface Entry {
+interface Entry extends GameEntryFields {
   id: string;
   at: number;
   from: { nodeId: string; nickname?: string; hostname?: string; port?: number; avatar?: string };
@@ -274,7 +278,7 @@ interface Browse {
   entries: BrowseEntry[];
 }
 
-type Page = "msg" | "contacts" | "transfers" | "me";
+type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 
 const MAX_TEXT_BYTES = 32 * 1024;
 /** 「我」页的分区 id（S.meSection 与 ME_SECTIONS 共用）。 */
@@ -520,23 +524,6 @@ const byteLen = (text: string): number => new TextEncoder().encode(text).length;
 /** 除了普通段落/换行，还有别的标签才算「带了格式」：纯文字仍发纯文本，老气泡不变。 */
 const hasFormat = (html: string): boolean =>
   /<[a-z][^>]*>/i.test(html.replace(/<p(?:\s[^>]*)?>|<\/p>|<br(?:\s[^>]*)?>|<\/br>/gi, ""));
-
-/** localStorage 里的布尔开关：存 `"1"` / `"0"`，读写都包一层 try（隐身模式下会抛）。 */
-function readFlag(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeFlag(key: string, on: boolean): void {
-  try {
-    window.localStorage.setItem(key, on ? "1" : "0");
-  } catch {
-    /* 隐身模式 */
-  }
-}
 
 /** 时间/相对时间统一走 i18n 的 fmt*：手写 toLocale* 会脱离当前语言（docs/I18N.md）。 */
 function ago(ts: number): string {
@@ -1041,13 +1028,6 @@ async function loadTransfers(): Promise<void> {
 
 // ---------------------------------------------------------------- 骨架渲染
 
-const PAGES: { id: Page; icon: string; label: string; color: string }[] = [
-  { id: "msg", icon: "msg", label: "消息", color: "var(--c-msg)" },
-  { id: "contacts", icon: "contacts", label: "联系人", color: "var(--c-contacts)" },
-  { id: "transfers", icon: "transfers", label: "传输", color: "var(--c-transfers)" },
-  { id: "me", icon: "me", label: "我", color: "var(--c-me)" },
-];
-
 /** 折叠 / 展开会话列表：折叠后 `paintList` 不进 DOM，主区吃掉整块宽度（同一个 data-nolist）。 */
 function setListCollapsed(on: boolean): void {
   S.listCollapsed = on;
@@ -1177,30 +1157,25 @@ function renderHint(): void {
   hintEl.append(off);
 }
 
+let gamePageInstance: GamePage | null = null;
+function gamePage(): GamePage {
+  return (gamePageInstance ??= new GamePage({
+    ui: { shell: modalShell, input: inputEl, btn: btnEl, close: closeLayer },
+    contacts: () => gameContacts(S.contacts, S.view?.status?.online),
+    groups: () => gameGroups(S.threads),
+    nameOf: (id) => nameOf(id),
+    toast: (msg) => toast(msg),
+    goGame: () => go("game"),
+    renderAll: () => renderAll(),
+  }));
+}
+
 function renderRail(): void {
-  railEl.replaceChildren();
-  for (const p of PAGES) {
-    const b = h("button", S.page === p.id ? "on" : "");
-    b.type = "button";
-    b.title = tr(p.label);
-    b.setAttribute("aria-label", tr(p.label));
-    b.style.setProperty("--c", p.color);
-    b.append(ic(p.icon), h("span", "tag", tr(p.label)));
-    b.addEventListener("click", () => go(p.id));
-    railEl.append(b);
-  }
+  paintNav(railEl, gamePage().pages(), S.page, go, "rail");
 }
 
 function renderMobnav(): void {
-  mobEl.replaceChildren();
-  for (const p of PAGES) {
-    const b = h("button", S.page === p.id ? "on" : "");
-    b.type = "button";
-    b.style.setProperty("--c", p.color);
-    b.append(ic(p.icon), h("span", "", tr(p.label)));
-    b.addEventListener("click", () => go(p.id));
-    mobEl.append(b);
-  }
+  paintNav(mobEl, gamePage().pages(), S.page, go, "mob");
 }
 
 /**
@@ -1326,7 +1301,7 @@ function renderList(): void {
 function paintList(): void {
   listEl.replaceChildren();
   // 我页没有列表：整块宽度让给右侧。光把 list 隐藏不够 —— 网格会自动补位，main 会被挤到第二列。
-  const noList = S.page === "me" || S.listCollapsed;
+  const noList = S.page === "me" || S.page === "game" || S.listCollapsed;
   app.dataset.nolist = noList ? "1" : "0";
   listEl.style.display = noList ? "none" : "";
   if (noList) return;
@@ -1648,6 +1623,14 @@ function renderMain(): void {
 }
 
 function paintMain(): void {
+  if (gamePage().paint(S.page, mainEl)) {
+    // 游戏页没有列表：窄版单栏时要把主区露出来，否则只剩一个空列表、连牌桌都进不去。
+    if (app.dataset.mview !== "chat") {
+      S.mview = "chat";
+      app.dataset.mview = "chat";
+    }
+    return;
+  }
   mainEl.replaceChildren();
   if (S.page === "msg") {
     renderChat();
@@ -1768,8 +1751,7 @@ function renderChat(): void {
     shownIds.clear();
     shownThread = t.nodeId;
   }
-  for (const e of S.msgs) {
-    if (e.kind === "receipt" || e.kind === "recall" || e.kind === "react" || e.kind === "pin" || e.outside) continue;
+  for (const e of streamEntries(S.msgs)) {
     // 话题里的回复不进主消息流（Teams 的做法）：话题第一条下面挂「N 条回复」，点开在右边看。
     if (inTopic(e)) continue;
     const day = dayLabel(e.at);
@@ -2631,7 +2613,10 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   if (e.replyTo) box.append(quoteBlock(e.replyTo));
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
   const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
-  if (e.announce && fromPublisher) {
+  if (e.game) {
+    // D515：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
+    box.append(gamePage().inviteCard(e.game, who, mine));
+  } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
     box.append(announceCard(e, e.announce));
   } else if (e.kind === "note" && e.note) {
@@ -3209,10 +3194,10 @@ function announceCard(e: Entry, a: NonNullable<Entry["announce"]>): HTMLElement 
     h("div", "an-how", canHot ? tr("怎么更新：设置 → 工具 → 热部署") : tr("怎么更新：{p1}", { p1: MANUAL_UPDATE })),
   );
   const acts = h("div", "an-acts");
-  acts.append(btnEl(tr("打开更新日志"), "btn", () => window.open(UPDATE_LOG_URL, "_blank", "noopener")));
+  acts.append(btnEl(tr("打开更新日志"), "btn", () => openLocal(UPDATE_LOG_URL)));
   // 热部署能在这台机器上用，才给那颗入口；文案里已经提醒过它会切断正在跑的会话（D451）。
   if (canHot) {
-    acts.append(btnEl(tr("打开热部署"), "btn", () => window.open(UPDATE_TOOLS_URL, "_blank", "noopener")));
+    acts.append(btnEl(tr("打开热部署"), "btn", () => openLocal(UPDATE_TOOLS_URL)));
   }
   card.append(acts);
   return card;
@@ -4246,7 +4231,7 @@ async function send(): Promise<void> {
   // 有格式就发 HTML（接收端按 hasRichMarkup 判定为富文本）；纯文字仍发纯文本，老气泡不变。
   const text = hasText ? (hasFormat(html) ? html : plainText(html)) : "";
   if (byteLen(text) > MAX_TEXT_BYTES) return toast(tr("太长（上限 32 KB），改用文件发"));
-  const mixed = (hasText && files.length > 0) || files.length > 1 || html.includes("[[peer-file:");
+  const mixed = isMixedSend(files.length, hasText);
   const attachmentBytes = files.reduce((total, item) => total + item.size, 0);
   if (mixed && attachmentBytes > 10 * 1024 ** 3) return toast(tr("附件总量不能超过 10 GB"));
   S.sending = true;
@@ -5216,7 +5201,12 @@ function renderMe(): void {
       tab.type = "button";
       tab.append(ic(item.icon), h("span", "me-tab-t", tr(item.label)));
       if (on) tab.setAttribute("aria-current", "page");
-      tab.addEventListener("click", () => goSection(item.id));
+      tab.addEventListener("click", () => {
+        goSection(item.id);
+        // D514 的口令入口：点的是「更新公告」这几个字本身，2 秒内连点 5 次。
+        // 挂在左栏这一项上（不是右侧内容），因为「更新公告」四个字只在这里。
+        if (item.id === "updates") gamePage().secretTap();
+      });
       nav.append(tab);
     }
     pane.replaceChildren(SECTION_BODY[S.meSection]());
@@ -5332,7 +5322,7 @@ function updatesCard(): HTMLElement {
     const join = btnEl(tr("重新加入更新组"), "btn", () => void rejoinUpdates());
     acts.append(join);
   }
-  const logs = btnEl(tr("打开更新日志"), "btn", () => window.open(UPDATE_LOG_URL, "_blank", "noopener"));
+  const logs = btnEl(tr("打开更新日志"), "btn", () => openLocal(UPDATE_LOG_URL));
   acts.append(logs);
   card.append(acts);
   if (u.lastError) card.append(h("div", "note bad", u.lastError));

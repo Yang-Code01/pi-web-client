@@ -14,6 +14,7 @@ import { Files } from "./files.ts";
 import { LocalActivity } from "./presence.ts";
 import { Threads } from "./threads.ts";
 import { Groups } from "./groups.ts";
+import { GameService } from "./game/service.ts";
 
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
@@ -137,6 +138,16 @@ const files = new Files({
 messages.setMixedFilePending((peerId, fileIds) => files.mixedPendingFor(peerId, fileIds));
 files.onMixedReady((fileIds) => outbox.nudgeMixedFiles(fileIds));
 
+const game = new GameService({
+  nodeId,
+  nickname: () => cfg.nickname,
+  discovery,
+  messages,
+  log,
+});
+// 别人投过来的成绩（D510）：本机自己不参战也是记在这一台机器上。
+messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
+
 const server = createPeerServer({
   cfg,
   nodeId,
@@ -149,6 +160,7 @@ const server = createPeerServer({
   threads,
   activity,
   groups,
+  game,
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
@@ -163,10 +175,12 @@ server.listen(cfg.port, cfg.bind, () => {
   if (cfg.hidden) log("隐身：只收不发，不会出现在别人的在线列表里");
   discovery.start();
   outbox.start();
+  game.start();
 });
 
 const shutdown = (sig: string): void => {
   log(`收到 ${sig}，退出`);
+  game.stop();
   discovery.stop();
   outbox.stop();
   server.close(() => process.exit(0));
