@@ -1,0 +1,344 @@
+# PLAN · Learning（默认隐藏的 AI 讲解台）
+
+> 状态：**设计定稿待批，代码未写**。每一条结论都来自 2026-12-03 与用户逐条拷问的结果（决策树已走完，没有默认假设）。行号基于 `origin/main` 的 `ce335745`，实现时会漂移，以函数名为准。
+> 决策记录见 `docs/DECISIONS.md` 的 D521~D523；词条见 `GLOSSARY.md`。
+
+## 0. 一句话
+
+顶栏「内网通」旁边多一颗**默认隐藏**的 **Learning** 按钮（设置 → 外观 → 界面元素里打开），点开是一扇跟内网通同款的居中 dialog，里面 `iframe` 一个 `/learning` 子应用：问一句，AI 边讲边画（自写 SVG、11 种结构化图、一步一页），支持追问链、复述、目录、地图、标记、页颜色。学习记录按工作区落盘。**没打开开关的机器上，不多一个字节、不多一个节点。**
+
+---
+
+## 1. 已定的决策
+
+| # | 决策 | 结论 | 为什么 |
+| --- | --- | --- | --- |
+| 1 | 形态 | iframe 子应用（`/learning`），不是主 bundle 里的面板 | 见 §3 |
+| 2 | 入口可见性 | 进 `chrome` 三态的 `CHROME_IDS` + `DEFAULT_HIDDEN`，存桥端 `ui.json` | 复用已有机制，不发明第二套开关 |
+| 3 | 「不影响既存」 | 零痕迹 + 守卫测试：关着时不 import 入口以外代码、不发 `/api/learning` 请求、不多一个 DOM 节点 | 用户明确选了最强档 |
+| 4 | 交互范围 | 全套：追问链 + 复述 + 目录 + 地图 + 荧光笔标记 + 页颜色（18 档） | 用户选了「交互全套」 |
+| 5 | 图种类 | `draw` + `steps` + 11 种结构化图（tree/web/flow/compare/cause/analogy/layers/instance/timeline/scale/formula） | 用户选了最大档 |
+| 6 | AI 运行在哪 | 一条追问链一条**专用 pi 会话**（`--session-dir` 指到扫描不到的目录），闲置释放 | 不串味、复用停止/模型/额度，且不进左栏列表 |
+| 7 | 学习记录落盘 | 默认跟工作区（key = 归一化 cwd），设置里可切「全局一份」，切换**不自动迁移** | 用户选的；迁移是这类功能最容易出事的地方 |
+| 8 | 模型 | 跟随本项目；Learning 里通过 `postMessage` 叫**主站那扇真的**模型切换窗 | 用户要求「复用本项目的切换 dialog」，只有一份 UI |
+| 9 | AI 权限 | 读当前工作区 + 可上网；**只能写 Learning 自己的目录** | 用户选的；比上游更严（上游也写 `files/`，这里落在 Learning 目录） |
+| 10 | 开题 | 搬：新建学习台时后台让 AI 起标题、写底稿、列资料路径、想起步问题 | 上游体验的大半 |
+| 11 | `answer-spec.md` | 随代码走（`web/src/learning/spec.md`，`?raw` 内联），**用户不可改** | 提示词与渲染管线必须同版本，否则格式一改页面就崩 |
+| 12 | 删除 | 软删：挪进 `_deleted/<时间>-<slug>/` | 误删代价极低，且与上游一致 |
+| 13 | 交付 | 一个 PR（一个分支），分支内按模块分 commit；验收起隔离实例真跑 | 用户知会体量后仍选一个 PR |
+
+---
+
+## 2. 接入点（要改的现有文件，逐处）
+
+| 文件 | 改什么 | 参照 |
+| --- | --- | --- |
+| `web/src/chrome.ts` | `CHROME_IDS` 加 `learning`；`DEFAULT_HIDDEN` 加 `learning` | `:12`、`:49`；默认隐藏的先例是 `files` |
+| `bridge/src/extmgr.ts` | `ui.json` 的白名单同步加 `learning` | `:494` 附近（**两端不一致时开关会静默失效，这是最容易漏的一处**） |
+| `web/src/app.ts` | 顶栏按钮：照 `wideBtn(TOPBAR_ICON.peer, tr("内网通"))` 插在内网通之后；点击只调 `openLearningSheet(host)`，其它留在新模块里 | `:1750-1764`；`paintChrome()` 的 `show()` `:4764-4768` |
+| `web/src/learning-sheet.ts` | **新建**：`openModalShell` + `<iframe src="/learning">` + 跨帧协议应答 + 把主站模型窗的结果回传 | 外壳用法抄 `:12582-12601`（参数窗）/ `thinkdialog.ts:232`；iframe 抄 `openPeerSheet()` `:4922` |
+| `web/src/dialoggeom-ids.ts` | `WINDOW_IDS` 加 `learning`（否则 `dialog-geom-unit` 会红） | `:17` |
+| `web/src/display-sheet.ts` | 「界面元素」开关墙加一行（图标 + 文案 `Learning`） | `:1335-1347`（内网通那行在 `:1338`） |
+| `web/vite.config.ts` | `build.rollupOptions.input` 加 `learning: learning.html` | `:34-41`（现有 `main` / `peer`） |
+| `web/learning.html` | **新建**：第三张入口页 | 照 `web/peer.html` |
+| `bridge/src/index.ts` | ① `serveStatic` 里 `/learning` → `learning.html`（跟 `/peer` 同一处改写，否则会掉进 `index.html` 兜底）；② cookie 闸的 `/api/peer` 前缀扩成 `/api/peer` + `/api/learning`；③ 挂 Learning 路由 | `:439-443`、`:1236-1242`、`:1249-1357` |
+| `web/src/i18n/en.ts` / `ja.ts` | Learning 全部文案的译文（`i18n-check` 会拦） | 新增约 150 条 |
+
+---
+
+## 3. 为什么是 iframe，代价是什么
+
+`/peer` 已经是这个形状：`web/` 的第二个 HTML 入口（`web/vite.config.ts` 多入口），桥 `serveStatic` 把 `/peer` 改写到 `peer.html`，页面只跟桥说话（登录 cookie + `/api/peer/*`），不连 7865 的 peer 进程。
+
+抄它的理由：
+
+1. **隔离**。Learning 的页面 JS 崩了只坏 iframe；AI 自写的标记关在自己的文档里，碰不到主应用 DOM。
+2. **体积**。Learning 自己的 chunk 与样式不进主包，关着开关的机器一个字节都不下。13 种图 + 三栏布局保守估计 3000+ 行前端代码。
+3. **不碰巨石**。`web/src/app.ts` 已 16047 行、在 `size-budget.json` 名单里。这套东西进去必然撞红线。
+4. **先例已趟平**。主题同步、字号缩放、cookie 鉴权、探针骨架（`probes/peer-*.mjs` 自带迷你静态服务器 + stub API）都有现成的照抄对象。
+
+代价（照实说）：
+
+- 主题 / 字号 / 界面语言**要自己再接一遍**：主站的 `data-theme`、`--ui-scale`、`locale` 得经 `postMessage` 送进 iframe，Learning 内部要自己认这三样。这是本方案最大的一笔重复劳动，也是它唯一比「主 bundle 面板」贵的地方。
+- 跨帧调试比同文档难：探针里要 `page.frameLocator()`。
+- 两套样式表：`web/src/learning/*.css` 走同一套 token（`var(--…)`），但**裸色值只许作为自定义属性定义**出现在 Learning 自己的 token 文件里（守卫 `web/tests/ui-style-unit.mjs` 会扫 `web/src` 全树）。
+
+---
+
+## 4. 跨帧协议（主站 ↔ `/learning`）
+
+同一 origin（`/` 与 `/learning` 同源），所以只认 `event.origin === location.origin` **且** `event.source === iframe.contentWindow`，`type` 走白名单，`reqId` 一次性用完即弃。协议类型定义集中在 `web/src/learning/frame.ts`，主站与子应用共用。
+
+| 方向 | `type` | 载荷 | 说明 |
+| --- | --- | --- | --- |
+| 主站 → iframe | `learning:init` | `{ theme, locale, uiScale, workspace: { id, name, path }, model, models }` | iframe `load` 后必发一次，子应用等它到了才渲染 |
+| 主站 → iframe | `learning:theme` / `learning:scale` / `learning:locale` | `{ theme }` / `{ uiScale }` / `{ locale }` | 主站改动时推送，不重载 iframe |
+| 主站 → iframe | `learning:model` | `{ model }` | 模型窗选完回传后的确认 |
+| 主站 → iframe | `learning:closing` | `{}` | 关窗前通知，子应用取消在途请求、冻结流 |
+| iframe → 主站 | `learning:open-model-sheet` | `{ reqId, model }` | 主站开**真的**模型切换窗；打开前记住当前聚焦元素，关窗后把焦点交回 iframe |
+| 主站 → iframe | `learning:model-picked` | `{ reqId, model }` | 选中 |
+| 主站 → iframe | `learning:model-cancelled` | `{ reqId }` | 取消（子应用保持原值） |
+
+**为什么不是「主站把模型列表送进去、自己画一个下拉」**：那样会有两份 UI 慢慢漂移（主站改样式、改分组、加思考档位，Learning 不知道）。代价是这套协议要维护——写进 `frame.ts` 的注释里。
+
+---
+
+## 5. 桥端 API（`/api/learning/*`）
+
+全部平铺在 `bridge/src/index.ts` 的路由链里（跟 `/api/peer/*` 同一处），实现在新文件 `bridge/src/learning/http.ts`。
+**每个 handler 都包 try/catch，抛错只回 500 不动进程**——这是「三层降级」的第二层。
+
+| 方法 | 路径 | 干什么 |
+| --- | --- | --- |
+| GET | `/api/learning/topics?ws=<id>` | 当前存储位置下、这个工作区的学习台列表（标题 / 最后问题 / 问答数 / 时间 / `preparing`） |
+| POST | `/api/learning/topics` | 新建学习台：立刻建目录，同步回 id，后台异步跑「开题」 |
+| GET | `/api/learning/topics/<slug>` | 全量：`topic.json` + 全部 `qa/*.json`（问答数上百时分页，见下） |
+| POST | `/api/learning/topics/<slug>/ask` | **NDJSON 流**：`{delta}` / `{status, reset:true}` / `{done, text, model}` / `{error, code, message, partial}` |
+| POST | `/api/learning/topics/<slug>/qa/<id>` | 改写单条问答的「看法」字段：`color` / `marks` / `qmarks` / `kept` |
+| POST | `/api/learning/topics/<slug>/delete` | 软删：`_deleted/<时间>-<slug>/`；删单条追问链另有 `.../qa/<id>/delete` |
+| GET | `/api/learning/files?slug=&path=files/…` | 读 AI 存下的资料（只认 `files/` 下的相对路径） |
+| GET/POST | `/api/learning/settings` | `{ location: "workspace" \| "global", model? }` |
+
+流式回传用 **NDJSON**（`application/x-ndjson` + chunked），跟上游一致：iframe 里的页面本来就走 `fetch`，不需要另开 WebSocket；`res.on("close")` 时 kill 会话（用户点停止或关窗）。
+
+---
+
+## 6. 专用 pi 会话（一条追问链一个）
+
+**不进左栏列表**不是靠过滤，而是靠事实：会话列表是**磁盘扫描**出来的（`bridge/src/sessions.ts:3962` 的 `metas()` → `listSessionFiles(sessionsRoot())`），所以把会话文件写到扫描不到的目录就不存在。`scratch`（随手问）就是这么干的（`sessions.ts:1750`）：
+
+```ts
+if (this.state.scratch) args.push("--session-dir", scratchSessionsDir());
+```
+
+Learning 照抄，但每链一个目录：
+
+```
+<state>/learning/sessions/<wsKey>/<topicSlug>/<threadId>/
+```
+
+- **粒度**：一条追问链一支会话。上下文天然干净（A 链的内容不会串到 B 链），停止 / 模型切换 / 额度统计全部复用现有机制。
+- **闲置释放**：默认 10 分钟没有新提问就 kill（可配）。文件留着，下次进来重新拉起。
+- **冷启**：首字延迟比复用会话高 1~3 秒（pi 起来要读扩展）。这是选这个粒度的已知代价，写在 §12 的验收项里量一次。
+- **模型**：来自 Learning 的设置（经主站模型窗选），拼进 `launchArgs()`（`bridge/src/launch.ts:89-106`，`--model` / `--thinking`）。未选时用全局默认。
+- **权限**：`--tools` 白名单（读 / 搜 / 上网 / 只能写 Learning 目录）。**pi 侧的对应开关未核实**（见 §14），这是开工前唯一必须先确认的技术点。
+- **停止**：kill 进程，把已收到的内容存成 `interrupted: true`（上游的做法，保证中断后不是白丢）。
+
+---
+
+## 7. 数据与落盘
+
+状态目录用桥的 `statePath()`（`bridge/src/paths.ts:127`），不用 peer 的 `~/.pi-peer`（那是另一个进程的状态）。
+
+```
+<state>/learning/
+  settings.json                      { location, model? }
+  ws/<wsKey>/topics/<slug>/          location = "workspace" 时的根
+  all/topics/<slug>/                 location = "global" 时的根
+    topic.json
+    qa/<id>.json                     一次问答一个文件（用户选的）
+    files/                           AI 能写的唯一地方
+  _deleted/<时间>-<slug>/            软删
+  sessions/<wsKey>/<topicSlug>/<threadId>/
+```
+
+- `wsKey` = 归一化后的 cwd（前端算好，经 `postMessage` 的 `workspace.id` 传进来，与主站 `wsOf()` 同一口径，`web/src/nowchip.ts:70`）。`topic.json` 里另存 `path` 原文，用于显示与「接上」。
+- `topic.json` 字段照上游 `schema.md`：`schema / slug / title / scope / learner / sources[] / brief / starters[] / createdAt / preparing`。**`learner` 与 `brief` 是每次提问都要带上的上下文**，别省。
+- `qa/<id>.json`：`id / at / q / thread / anchor{qa,start,end,text} / retell{qa} / color / blocks[] / interrupted / marks[] / qmarks[]`。
+- **存储位置切换不迁移**：切到「全局」后，原来 `ws/<wsKey>/` 下的数据原地保留；列表页顶部提示「另有一份在 <位置>，只读可见」，点一下可以打开（只读）。迁移做成显式按钮之前不自动做。
+- 删除一律挪目录：学习台整目录 → `_deleted/`；单条追问链 → `_deleted/<slug>-chain/<id>.json`。UI 上要点两下才删（跟主站删会话同一个手感）。
+
+---
+
+## 8. 回答格式与渲染
+
+### 8.1 块协议（`web/src/learning/spec.md`，4~6KB）
+
+沿用上游：模型只输出**一行一个 JSON 对象**，不要代码块、不要别的字。
+
+```json
+{"t":"text","md":"一两句话直接回答"}
+{"t":"view","kind":"draw","title":"这张图在看什么","alt":"一句话：画了什么、用的什么比喻","svg":"<svg viewBox=\"0 0 720 300\">…</svg>"}
+{"t":"view","kind":"steps","title":"…","alt":"…","steps":[{"say":"第 1 页图里那句话"}],"svg":"<svg …>"}
+{"t":"view","kind":"compare","items":[{"name":"内存"}],"rows":[{"aspect":"断电以后","values":["没了"]}],"bottom":"一句话结论"}
+{"t":"saved","path":"files/速查表.md","note":"存了什么"}
+```
+
+硬约束（写进 spec，也写进 `check` 式的自检探针）：
+
+- `svg` 必须完整 `<svg>`、写 `viewBox`、**不写** `width`/`height`；正文 `viewBox` 宽 720；`draw` ≤12KB；`steps` 也 ≤12KB。
+- 颜色**只许** `var(--…)`（`--ink` / `--ink-2` / `--rule` / `--sheet` / `--paper` / `--accent` / `--accent-soft` / `--marker` / `--ok` / `--r-causes` / `--r-contrast`，由 Learning 自己的 `tokens.css` 提供，值来自主站 `theme-tokens.css`）。
+- 禁用 `<script> <style> <image> <foreignObject> <a>`、外链、事件属性。
+- 图上的字要**脱离正文可读**：完整句子、真术语 + 一句大白话，关系用真箭头画、不写 `→` / `=` 当暗号。
+- 文字不超过四句；同一件事不讲两遍（文字说了答案，图里只讲图上那样东西）。
+
+### 8.2 13 种图
+
+`draw` / `steps` 之外 11 种是**结构化数据**（由我们自己画，排版稳、可测）：
+
+| kind | 数据形状（校验规则） |
+| --- | --- |
+| `tree` | `root{name,note,children[]}`，深度 ≤5、每层 ≤10 |
+| `web` | `center{name}` + `links[{name,note,rel}]`，`rel` 走 11 项白名单，≤10 条 |
+| `flow` | `actors[{id,name}]`（≤5） + `steps[{from,to,at,title,body}]`（≤10），引用必须在 actors 里 |
+| `compare` | `items[]`（2~4） + `rows[{aspect,values[]}]`（values 长度必须等于 items） + `bottom` |
+| `cause` | `chain[]`（≥2 环） |
+| `analogy` | `pairs[]` + `breaks`（**必须写「哪里不像」**） |
+| `layers` | `layers[]`（≥2 层） |
+| `instance` | `code` + `lang` + `marks[{line,note}]`，或 `rows[{label,value}]` |
+| `timeline` | `events[]` |
+| `scale` | `items[{value,…}]`，`value` 必须是数字 |
+| `formula` | `tex` + `parts[{sym,means}]` + `read` |
+
+- 每种一个文件：`web/src/learning/views/<kind>.ts`，统一签名 `render(v: View): HTMLElement`，注册表 `views/index.ts`。**不许拼 HTML 字符串再 `innerHTML`**（主站 `md.ts` 的规矩），要用节点构造器。
+- `formula` 需要新依赖 **`katex`**（约 300KB）。照 `mermaid-view.ts` 的做法 `import()` 懒加载、只对 `formula` 生效；这是整个功能**唯一新增的依赖**。若不愿加，第一版把 `formula` 降级为等宽文本显示（可改）。
+- 结构化图的校验规则照上游 `render.mjs` 的 `checkBlock()` 移植，做成 `web/src/learning/validate.ts`：**只警告不拦**（页面尽量照样显示，坏的那一张降级成「这张图没画出来」+ 一行原因）。
+
+### 8.3 自写 SVG 的安全线（按序执行）
+
+模型写的 SVG 是不可信内容。进 DOM 前四步，一步都不能省（`web/src/learning/agent-svg.ts`）：
+
+1. `DOMParser.parseFromString(svg, "image/svg+xml")` 解析，**不走 `innerHTML`**；解析失败 → 降级成源码文本块。
+2. 白名单清洗：删 `<script> <style> <image> <foreignObject> <a>` 与全部 `on*` 属性、`href`/`xlink:href` 指向外部、`<use>` 指向外链；`style` 属性只保留 `fill/stroke/stroke-width/opacity`（与 `mermaid-view.ts` 的 `DP_CONFIG` 同一套理由：DOMPurify 放行的 `<img src>` 会在**量尺寸时**就发请求）。
+3. **id 命名空间化**：每张图的所有 `id` 加 `d<n>-` 前缀，并重写所有 `url(#id)` 与裸 `#id` 引用（`<marker>` 的箭头最典型的雷）。缺这一步，两张图都叫 `arrow` 就会串。
+4. 排版修补：`style.maxWidth = viewBox 宽 + "px"`，删掉 `width`/`height` 属性；`dataset.fixed` 打标保证重画幂等。
+
+尺寸上限：单张 SVG 文本 > 12KB 不画，显示「这张图太大了」+ 源码折叠。
+
+### 8.4 流式（边收边画）
+
+照上游两段纯函数：
+
+- `scan(text)`：手写括号 + 字符串状态机，挑出**已经完整**的 JSON 对象。
+- `repair(text)`：给还没写完的那个对象补引号 / 括号；补不上就回退到上一个逗号或闭合括号再补。于是模型写第二张图的时候，第一张已经在屏幕上。
+- 未写完的图渲染失败时**静默**（`live` 标志），不要弹「这张图没画出来」。
+- 模型去查资料时，桥发 `{status, reset:true}`：**之前说的话作废**，页面清空重画（上游同款，避免"我查一下"这类话混进答案）。
+
+### 8.5 标记（荧光笔）的锚定
+
+存「在回答纯文本里的字符偏移 + 原文片段」（`marks[{start,end,text}]`），渲染时按 `textContent` 偏移加 `<mark>`；**偏移对不上时按原文搜索一次**（上游 `locate()` 的做法）。字号 80~200%、三套主题、区域倍率都会让几何变，但字符坐标不变——所以锚的是字符不是像素。
+
+---
+
+## 9. 界面
+
+**两级**（跟主站「列表 → 详情」一致）：
+
+1. **列表页**：顶部一个大输入框「想学什么？」+ 当前工作区已有的学习台（标题 / 最后问的问题 / 几个问答 / 多久以前），最近用的在前。没有学习台时输入框下面放 3 个能点的问题（它们是内容，不是操作说明）。
+2. **学习页**：左目录（一页一行，追问链挂在出自的那一页下、缩进一格）｜ 中问答（回答 + 图）｜ 右追问链卡片（对齐它引用的那段，点开可以接着问，单击展开成整页）。顶栏：小房子回列表 / 返回 / 学习台名 / 地图 / 复述合集。
+
+- 「页面上不放操作说明」（上游 `docs/design.md` 的原则）：只留状态（连接中 / 正在回答 / 中断了）。
+- 复述：回答右上角一个图标（悬停才现），点开进入单独一页（**看不到原回答**），用自己话讲一遍 → AI 画「你讲的模型」（错的标红、漏的画虚线空框）+「改过来的模型」（改动处用黄圈点出）；每张图右上角书签图标可收进列表页的「思维模型」。
+- 页颜色：18 档淡色，**只作自定义属性定义**写在 Learning 自己的 `tokens.css`（守卫允许自定义属性定义，不许裸色值写进规则体）。
+- 尺寸：dialog 跟内网通同款（居中 + 可最大化 + `dialoggeom` 记忆）；Learning 内部一律 `calc(var(--vh1) * N)`，**不写裸 `vh`/`vw`**（`#app` 有 zoom，iframe 内独立文档不吃它，但为一致性照抄规矩）。
+
+---
+
+## 10. 零痕迹与守卫
+
+**关着开关时必须成立的三条**（`probes/learning-zero-trace.mjs` 断言）：
+
+1. `document.querySelector('[data-act="learning"]')` 为 `null`，且顶栏按钮行的几何与基线逐像素一致（关着时不多一个节点）；
+2. `performance.getEntriesByType("resource")` 里没有 Learning 的 chunk、没有 `/api/learning/*` 请求；
+3. 打开开关 → 按钮出现在内网通**之后**；点开 → dialog 起来、iframe 加载、`Esc` 能关；关掉 dialog → 无残留节点与定时器。
+
+要跟着改的既有守卫：
+
+| 守卫 | 改什么 |
+| --- | --- |
+| `web/tests/dialog-geom-unit.mjs` | `WINDOW_IDS` 加 `learning`（它在跟源码 `attachWindowGeom` 调用点对账） |
+| `probes/esc-dialogs.mjs` / `probes/mac-dialogs.mjs` | 名单补这扇窗（照 peer 那扇的三件套：遮罩玻璃 / 面板圆角 / 退场） |
+| `web/tests/ui-style-unit.mjs` | 不改代码；新 CSS 必须落在八档圆角 / 七档字号 / 五档阴影上 |
+| `web/i18n-check.mjs` | 不改代码；`web/src/learning/**` 里的中文必须都有 en/ja |
+| `size-budget.json` | 不改代码；新文件不超 800 行、函数不超 80 行，就不需要登记 |
+
+新增探针（骨架抄 `probes/peer-bubble-ux.mjs`：自带迷你静态服务器 + stub `/api/learning/*` + 真 Chromium）：
+
+- `probes/learning-zero-trace.mjs` —— 上面三条。
+- `probes/learning-blocks.mjs` —— stub 一段 NDJSON：`text` / `draw` / `steps` / 11 种结构化图 / `saved` 各渲染一次；`data-step` 翻页只切显隐；两张图都叫 `arrow` 时箭头不串；塞一段带 `<script>` 与外链 `<image>` 的 SVG，必须被清干净。
+- `probes/learning-marks.mjs` —— 标记在字号 100% / 150% 下都落在同样的字上；偏移故意写错时按原文回退。
+
+---
+
+## 11. 文件清单
+
+**前端（新）**
+
+```
+web/learning.html
+web/src/learning/main.ts          启动 + postMessage 握手
+web/src/learning/frame.ts         跨帧协议类型（主站侧共用）
+web/src/learning/api.ts           /api/learning/* 的 fetch 封装
+web/src/learning/stream.ts        NDJSON 解析（scan / repair）+ 增量块
+web/src/learning/store.ts         页面状态（学习台 / 页 / 追问链 / 草稿）
+web/src/learning/blocks.ts        块渲染 + 一轮的重画
+web/src/learning/validate.ts      11 种结构化图的校验（只警告）
+web/src/learning/agent-svg.ts     自写 SVG 的四步安全线
+web/src/learning/steps.ts         data-step / data-say 翻页
+web/src/learning/views/*.ts       13 种图（一文件一种）
+web/src/learning/toc.ts           左目录
+web/src/learning/map.ts           顶地图
+web/src/learning/marks.ts         荧光笔
+web/src/learning/tones.ts         页颜色 18 档
+web/src/learning/retell.ts        复述
+web/src/learning/spec.md          answer-spec（?raw 内联）
+web/src/learning/tokens.css       颜色 / 字号 / 材质（自定义属性定义）
+web/src/learning/learning.css     布局与组件样式（可再拆 2~3 份）
+```
+
+**前端（改）**：§2 那 10 处。
+
+**桥端（新）**
+
+```
+bridge/src/learning/store.ts      数据层（主题 / 问答 / files / _deleted / 存储位置）
+bridge/src/learning/agent.ts      专用会话池（--session-dir、闲置释放、kill、模型）
+bridge/src/learning/http.ts       /api/learning/* 路由
+```
+
+> `answer-spec` **只放在前端**（`web/src/learning/spec.md`，`?raw` 内联），拼成 prompt 的那一段由前端放进请求体传给桥，桥不读这份文件。这样改提示词只有一个地方。
+
+---
+
+## 12. 交付与验收
+
+一个 PR，分支 `feat/learning`，从 `origin/main` 起。分支内按模块分 commit（顺序即实现顺序）：
+
+1. `feat(web): Learning 入口——chrome 三态 + 顶栏按钮 + dialog 空壳`（含零痕迹探针）
+2. `feat(bridge): /learning 路由 + /api/learning 骨架 + 数据层`
+3. `feat(learning): 子应用骨架 + 块渲染 + agent-svg 安全线`
+4. `feat(learning): 13 种图`
+5. `feat(learning): 专用 pi 会话 + 流式 + 停止/中断`
+6. `feat(learning): 追问链 + 目录 + 标记 + 页颜色`
+7. `feat(learning): 地图 + 复述 + 开题`
+8. `test(learning): 三条探针 + 守卫名单`
+
+**合之前必须做到**：
+
+- `npm run lint` / `npm run typecheck`（含 `ui-style-unit`、`i18n-check`、`size-budget`、`test:viewport`）全绿；
+- 既有探针全绿，**外加**「开关关着时跑一遍，与改动前零差异」；
+- 用 `pi-web-client-test-dev` 起隔离实例（不碰 7864 上的正式桥），真跑一遍：开题 → 问一句 → 看图 → 翻一页 → 选中一段追问 → 复述一次 → 删掉一条再恢复；录屏或截图附在 PR 上；
+- 量一次冷启首字延迟并写进 PR（选「一链一会话」的已知代价）。
+
+**回滚**：Learning 全部是新增文件 + §2 那 10 处小改动；`git revert` 整个 PR 即恢复原状。关掉开关（`ui.json` 里 `learning:false`）是一键的软回滚。
+
+---
+
+## 13. 非目标（明确不做）
+
+- **不做课程笔记**：上游的 `lesson` / `fold` / `img` / 视频时间链（那是作者私有工具，`schema.md` 里也标了「公开版不带这个工具」）。
+- **不迁移**历史学习记录（换存储位置不搬数据；要做也得是显式按钮 + 预览）。
+- **不让 AI 写工作区里的文件**（只写 Learning 目录）。
+- **不把 Learning 的问答混进主站会话历史**（专用会话文件在扫描不到的目录里）。
+- **不做手机版适配**（跟着主站窄版走即可，不单独设计）。
+
+---
+
+## 14. 未核实 / 开工前必须先确认
+
+1. **pi 侧的权限白名单**：上游用 Claude 的 `--allowedTools` + `--permission-mode dontAsk`。pi 的对应开关（工具白名单 / 只读目录 / 允许写的目录）**没有核实过**，这是唯一会阻塞开工的技术点。
+2. **专用会话的「续接」**：闲置释放后重新拉起，是 `--session <id>` 还是从 `--session-dir` 里挑最新一份？要看 `RpcChild` / `pi` 的 rpc 参数（`bridge/src/rpc.ts:46`、`bridge/src/sessions.ts:1704`）。若不能续，退化为「释放前把本链的全部问答拼进下一轮 prompt」。
+3. **`/learning` 与 `/peer` 的路径改写**必须在同一处 `serveStatic`（`bridge/src/index.ts:439`），漏了会掉进 `index.html` 兜底、打开成聊天界面。
+4. **`bridge/src/extmgr.ts` 的白名单常量名**没逐行核对（scout 只给了位置）；两端不一致时开关会静默失效。
+5. **`katex` 依赖**：只服务 `formula`，新增约 300KB（懒加载）。若不接受，`formula` 降级为等宽文本。
+6. **两份 `AGENTS.md` 的 worktree 路径不一致**：仓库写 `F:/pi-web-client-wt/`，全局写 `E:/yqm/pi-web-client-wt/`，本机没有 `F:` 盘（实测），本次沿用 `E:/yqm/pi-web-client-wt/`。文档里那一行是否要改，另开一个改动确认，不夹在这个 PR 里。
