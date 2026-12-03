@@ -49,7 +49,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: var(--mac-scrim-strong, rgba(4, 6, 9, 0.62));
+  background: var(--mac-scrim-strong);
   backdrop-filter: blur(2px);
 }
 
@@ -73,7 +73,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: var(--mac-shadow-window, 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 22px 70px rgba(30, 40, 80, 0.22));
+  box-shadow: var(--mac-shadow-window);
 }
 
 /* ---------------------------------------------------------------- header */
@@ -429,7 +429,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   backdrop-filter: var(--mac-blur, none);
   border: 0.5px solid var(--mac-glass-line, var(--line-strong));
   border-radius: 12px;
-  box-shadow: var(--mac-shadow-menu, 0 12px 34px rgba(0, 0, 0, 0.38));
+  box-shadow: var(--mac-shadow-menu);
   opacity: 0;
   pointer-events: none;
   transform: translateX(-50%);

@@ -257,12 +257,13 @@ for (const abs of FILES) {
     }
 
     // ---- 结构规则 1：裸色值（只许写在两个 token 文件）
-    // 裸色值：先把每一段 `var(...)` 挖掉再查 —— `var(--x, #hex)` 的兜底本来就取不到，不算颜色。
-    // 但**同一条声明里别处**的硬编码色值必须还在射程内：整条只要出现一个 `var(--` 就放过，
-    // `box-shadow: 0 1px 3px color-mix(… var(--accent) …), inset 0 0.5px 0 rgba(255,255,255,.3)`
-    // 这种「混进去一个 token 就免疫」的写法就永远查不到。
+    // 裸色值：只挖掉 `var(--名字` 这一截，**兜底值留在射程内** —— 变量缺失时浏览器用的就是它，
+    // `var(--x, rgba(…))` 不查的话任何硬编码色都能套一层 var 混过去（#857 评审）。
+    // 真要降级值，就把它提升成自定义属性（照 peer.css 的 `--pi-scrim-strong`）。
+    // 同一条声明里别处的硬编码色值也在射程内：不能「混进去一个 token 就免疫」，
+    // `box-shadow: 0 1px 3px color-mix(… var(--accent) …), inset 0 0.5px 0 rgba(255,255,255,.3)`。
     if (checkColors && !isCustomProp) {
-      const stripped = d.value.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "V");
+      const stripped = d.value.replace(/var\(\s*--[\w-]+\s*,?/g, "V(");
       const hit = stripped.match(BARE_COLOR);
       if (hit) add("bare-color", rel, at, `硬编码色值 ${hit[0]}（只许 var(--…)）`);
     }

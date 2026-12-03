@@ -8,6 +8,11 @@
  * 并给 `pre` 右侧留出一条通道，免得盖住代码。
  */
 
+/* 兜底写在局部 token 里（UI-STYLE §3.7b）：内网通页首帧还没挂 data-theme 时 `--mac-shadow-menu` 不存在。 */
+:root {
+  --md-copy-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+}
+
 .md-code,
 .md-table-wrap {
   position: relative;
@@ -29,7 +34,7 @@
   background: var(--mac-glass-strong, var(--panel));
   border: 0.5px solid var(--mac-glass-line, var(--line));
   border-radius: 6px;
-  box-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+  box-shadow: var(--md-copy-shadow);
   -webkit-backdrop-filter: var(--mac-blur, none);
   backdrop-filter: var(--mac-blur, none);
   opacity: 0;

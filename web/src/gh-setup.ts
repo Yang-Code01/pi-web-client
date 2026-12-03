@@ -441,7 +441,7 @@ export function renderGhCard(data: GhCardData, actions: GhCardActions): HTMLElem
   if (data.error) box.append(el("div", "ghs-error", data.error));
 
   if (data.patOpen) {
-    const form = el("div", "ghs-platform");
+    const form = el("div", "ghs-patform");
     const input = el("input", "ghs-pat") as HTMLInputElement;
     input.type = "password";
     input.value = data.patDraft;

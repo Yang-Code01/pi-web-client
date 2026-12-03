@@ -17,6 +17,11 @@
   --win-grip-x: 12px;
   /* 底栏右下角要给抓手让出的距离：抓手正好压住「确定 / 保存」那颗按钮的角，多留 8px 呼吸。 */
   --win-grip-foot-pad: calc(var(--win-grip-size) + 8px);
+  /* 颜色的兜底写在这里、正文只用别名：风格守卫会查普通声明里 `var(--x, …)` 的兜底色，
+     自定义属性算局部 token 放行（#857 评审；同 peer.css 的 `--pi-scrim-strong`）。 */
+  --win-grip-ink: var(--faint, #8a8a8e);
+  --win-grip-on: var(--accent, #007aff);
+  --win-grip-ring: var(--accent-dim, rgba(0, 122, 255, 0.45));
 }
 
 .win-grip {
@@ -34,21 +39,21 @@
   bottom: 4px;
   width: 7px;
   height: 7px;
-  border-right: 2px solid var(--faint, #8a8a8e);
-  border-bottom: 2px solid var(--faint, #8a8a8e);
+  border-right: 2px solid var(--win-grip-ink);
+  border-bottom: 2px solid var(--win-grip-ink);
   border-radius: 0 0 4px 0;
 }
 .win-grip:hover::after,
 .win-grip.dragging::after,
 .win-grip:focus-visible::after {
-  border-color: var(--accent, #007aff);
+  border-color: var(--win-grip-on);
 }
 .win-grip[hidden] {
   display: none;
 }
 /* 键盘用户：Tab 到那 18px 的角上得看见焦点在哪。描边往里收，别把爪子推到面板外面。 */
 .win-grip:focus-visible {
-  outline: 2px solid var(--accent-dim, rgba(0, 122, 255, 0.45));
+  outline: 2px solid var(--win-grip-ring);
   outline-offset: -2px;
   border-radius: 4px;
 }
@@ -79,14 +84,14 @@
   border: 0;
   /* 原来是 `border-radius: 2px`：3px 宽的元素上 2px 圆角会被浏览器按比例压成 1.5px，
      渲染出来和直角几乎没差。0 不在圆角刻度上不重要（这里本来就不写圆角），所以直接删掉。 */
-  background: var(--faint, #8a8a8e);
+  background: var(--win-grip-ink);
   opacity: 0.45;
   transition: opacity var(--dur-1, 140ms) var(--ease, ease);
 }
 .win-grip-x:hover::after,
 .win-grip-x.dragging::after,
 .win-grip-x:focus-visible::after {
-  background: var(--accent, #007aff);
+  background: var(--win-grip-on);
   opacity: 1;
 }
 .win-grip-x:focus-visible {

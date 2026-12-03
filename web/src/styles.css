@@ -5066,7 +5066,7 @@ body.pin-dragging {
   background: var(--mac-glass-strong, var(--panel));
   backdrop-filter: var(--mac-blur, none);
   -webkit-backdrop-filter: var(--mac-blur, none);
-  box-shadow: var(--mac-shadow-menu, 0 8px 24px rgba(0, 0, 0, 0.18));
+  box-shadow: var(--mac-shadow-menu);
 }
 .wf-skill-search {
   width: 100%;
@@ -13608,7 +13608,7 @@ body.row-resizing {
   background: var(--mac-glass-strong, var(--panel));
   border: 0.5px solid var(--mac-glass-line, var(--line));
   border-radius: 10px;
-  box-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+  box-shadow: var(--mac-shadow-menu);
   -webkit-backdrop-filter: var(--mac-blur, none);
   backdrop-filter: var(--mac-blur, none);
 }
@@ -13625,7 +13625,7 @@ body.row-resizing {
 }
 .msg-copy-item:hover,
 .msg-copy-item:focus-visible {
-  background: var(--mac-fill, rgb(0 0 0 / 6%));
+  background: var(--mac-fill);
 }
 /* 点了之后就地反馈：成功 ✓ / 失败 ✕ 再收起（和角标同一套手感）。 */
 .msg-copy-item[data-state="ok"] {
@@ -17478,7 +17478,7 @@ body.row-resizing {
   border-left: 1px solid var(--line);
 }
 .jira-recent-seg button.on {
-  background: var(--accent-soft, rgba(80, 140, 255, 0.14));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--fg);
 }
 .jira-recent-seg button b {

@@ -192,18 +192,23 @@
 
 **`animation` 的时长不受三档约束**：循环动画有它自己的节奏（加载指示器 1.2s、呼吸 1.6s、进度条 0.8s），硬套 300ms 会让它看起来像卡住。`transition` 必须走三档。
 
-### 3.7b 被两个文档各自加载的表：token 必须带兜底（👁 靠 review，守卫不查）
+### 3.7b 被两个文档各自加载的表：token 必须带兜底，兜底写在局部 token 里
 
-`sheet/sheet.css`、`wingrip.css` 这类表会被主界面与内网通页面**各自独立 import**，两边的 token 来源
-不完全一样（peer 页面只 import `theme-tokens.css`）。这类表里写 `var(--mac-shadow-window)`、
-`var(--accent)` 时一律给兜底值：
+`sheet/sheet.css`、`wingrip.css`、`md-copy.css` 这类表会被主界面与内网通页面**各自独立 import**，两边的 token 来源
+不完全一样（peer 页面首帧还没挂 `data-theme`，`--mac-*` 那一套暂时不存在）。这类表里用
+`var(--mac-shadow-window)`、`var(--accent)` 时一律给兜底值，**但兜底色只许写在表头 `:root` 的局部 token 里**，
+正文只用别名 —— 守卫会查普通声明里 `var(--x, …)` 的兜底值（变量缺失时浏览器用的就是它）：
 
 ```css
-box-shadow: var(--mac-shadow-window, 0 24px 70px rgba(0, 0, 0, 0.45));
-background: var(--accent, #007aff);
+:root {
+  --win-grip-on: var(--accent, #007aff);
+  --md-copy-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+}
+.win-grip-x:hover { background: var(--win-grip-on); }
 ```
 
 否则导入链少一个 token，整个阴影 / 抓手会**静默消失**，而不是退化成默认样式。
+只在主界面加载的表不用兜底：`main.ts` 首行 `bootTheme()` 恒挂三套主题之一，`--mac-*` 始终有定义。
 
 ### 3.8 交互手感（这条最容易被忘）
 
