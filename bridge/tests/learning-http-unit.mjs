@@ -1,0 +1,154 @@
+/**
+ * `/api/learning/*`（#865）：列表页要的四件事 —— 列台、建台、软删 / 恢复、读写存储位置。
+ *
+ * 这一层只验「HTTP 上看得见的东西」：状态码、返回体、坏请求不把进程带走。真文件系统（临时目录），
+ * 不碰 pi、不碰模型 —— 提问的流式响应是 #866 的事，这里不占位。
+ *
+ *   node --experimental-strip-types bridge/tests/learning-http-unit.mjs
+ */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { json } from "../src/http-io.ts";
+
+const { LearningStore } = await import("../src/learning/store.ts");
+const { handleLearningRoute } = await import("../src/learning/http.ts");
+
+const WS = "F:/proj-a";
+const parents = [];
+
+/** 起一个真 HTTP 服务：路由不认领就 404，认领了自己写响应。 */
+async function serve() {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "learning-http-"));
+  parents.push(parent);
+  const store = new LearningStore({ root: path.join(parent, "learning") });
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const readBody = async (r) => {
+      const chunks = [];
+      for await (const c of r) chunks.push(c);
+      const text = Buffer.concat(chunks).toString("utf8");
+      return text ? JSON.parse(text) : {};
+    };
+    const handled = await handleLearningRoute({ url, req, res, store, readBody, json });
+    if (!handled) json(res, 404, { error: "no route" });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, p, body) => {
+    const res = await fetch(`${base}${p}`, {
+      method,
+      headers: body ? { "content-type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  return { base, call, server, store };
+}
+
+test.after(() => {
+  for (const dir of parents) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("列台 → 建台 → 再列：建完当场就在列表里", async () => {
+  const { call, server } = await serve();
+  try {
+    const empty = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.topics, []);
+    assert.equal(empty.body.location, "workspace", "默认跟着工作区");
+
+    const made = await call("POST", "/api/learning/topics", { ws: WS, title: "想学什么：索引为什么快" });
+    assert.equal(made.status, 200);
+    assert.ok(made.body.topic.slug);
+
+    const list = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.equal(list.body.topics.length, 1);
+    assert.equal(list.body.topics[0].title, "想学什么：索引为什么快");
+    assert.equal(list.body.topics[0].qaCount, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test("删两下的第二下：删完进回收处，列表里没了；恢复回来还在列表里", async () => {
+  const { call, server } = await serve();
+  try {
+    const { body: made } = await call("POST", "/api/learning/topics", { ws: WS, title: "会被删掉的" });
+    const slug = made.topic.slug;
+    const gone = await call("POST", `/api/learning/topics/${slug}/delete`, { ws: WS });
+    assert.equal(gone.status, 200);
+    assert.ok(gone.body.name.endsWith(slug));
+
+    const after = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.deepEqual(after.body.topics, []);
+
+    const trash = await call("GET", `/api/learning/deleted?ws=${encodeURIComponent(WS)}`);
+    assert.equal(trash.body.items.length, 1);
+    assert.equal(trash.body.items[0].title, "会被删掉的");
+
+    const back = await call("POST", "/api/learning/deleted/restore", { ws: WS, name: gone.body.name });
+    assert.equal(back.status, 200);
+    assert.equal(back.body.slug, slug);
+    const again = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.deepEqual(
+      again.body.topics.map((t) => t.slug),
+      [slug],
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("切存储位置：切到全局后列表是空的、但告诉页面「另一份在工作区有几份」", async () => {
+  const { call, server } = await serve();
+  try {
+    await call("POST", "/api/learning/topics", { ws: WS, title: "跟着工作区的" });
+    const cut = await call("POST", "/api/learning/settings", { location: "global" });
+    assert.equal(cut.status, 200);
+    assert.equal(cut.body.settings.location, "global");
+
+    const list = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.deepEqual(list.body.topics, []);
+    assert.equal(list.body.other.location, "workspace");
+    assert.equal(list.body.other.count, 1);
+
+    const read = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}&location=workspace`);
+    assert.equal(read.body.topics.length, 1, "另一份原地不动、照样能列");
+
+    const back = await call("POST", "/api/learning/settings", { location: "workspace" });
+    assert.equal(back.body.settings.location, "workspace");
+  } finally {
+    server.close();
+  }
+});
+
+test("坏路径 / 找不到：400 与 404 各归各的，服务不塌", async () => {
+  const { call, server } = await serve();
+  try {
+    const bad = await call("GET", `/api/learning/topics?ws=${encodeURIComponent("../../etc")}`);
+    assert.equal(bad.status, 400);
+    assert.ok(bad.body.error, "说清楚为什么不行");
+
+    const badRestore = await call("POST", "/api/learning/deleted/restore", { ws: WS, name: "../ws" });
+    assert.equal(badRestore.status, 400);
+
+    const badLocation = await call("POST", "/api/learning/settings", { location: "everywhere" });
+    assert.equal(badLocation.status, 400);
+
+    const missing = await call("GET", `/api/learning/topics/nope-123?ws=${encodeURIComponent(WS)}`);
+    assert.equal(missing.status, 404);
+
+    const noRoute = await call("GET", "/api/learning/nothing-here");
+    assert.equal(noRoute.status, 404, "不认识的路径交回给上层的 404");
+
+    // 出错之后同一个服务照样能用。
+    const ok = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.equal(ok.status, 200);
+  } finally {
+    server.close();
+  }
+});

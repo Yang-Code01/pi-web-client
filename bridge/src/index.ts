@@ -302,6 +302,9 @@ import {
 } from "./slides/index.ts";
 import { BodyTooLargeError, json, readRaw, readRawOr } from "./http-io.ts";
 import { handlePeerGameRoute } from "./peer-game.ts";
+import { handlePeerStickersRoute } from "./peer-stickers.ts";
+import { LearningStore } from "./learning/store.ts";
+import { handleLearningRoute } from "./learning/http.ts";
 import { PeerHost, PeerRequestError, peerEntry } from "./peer.ts";
 import { isLoopbackPeer, peerOf } from "./loopback.ts";
 import { claimRoute, watchPeerNotify } from "./peernotify.ts";
@@ -421,6 +424,9 @@ const WEB_ROOT = (() => {
 })();
 
 const INDEX_HTML = path.join(WEB_ROOT, "index.html");
+// 学习台的落盘层（#865）：状态目录下的 `learning/`，跟桥的其它状态同一处。
+// 构造时不建目录：真正列台 / 建台时才落盘，于是「从没打开过 Learning」的机器上一个字节也不多。
+const learningStore = new LearningStore({ root: statePath("learning") });
 // D360：测试实例的窗口标题（`PI_WEB_WINDOW_TITLE`，由测试环境脚本设成「测试 <实例名>」）。正式实例没设。
 const WINDOW_TITLE = windowTitleFromEnv();
 
@@ -1185,6 +1191,14 @@ async function main(): Promise<void> {
     if (url.pathname.startsWith("/api/peer") && !ok && (publicReq || !loopbackPeer)) {
       return json(res, 401, { error: "unauthorized" });
     }
+
+    // ---------------------------------------------------------------- Learning (#865)
+    // 学习台的数据也在磁盘上，闸门与 peer 同一条：隧道过来又没 cookie 的请求一律 401。
+    // 路由细节在 learning/http.ts（列台 / 建台 / 软删 / 恢复 / 存储位置）。
+    if (url.pathname.startsWith("/api/learning") && !ok && (publicReq || !loopbackPeer)) {
+      return json(res, 401, { error: "unauthorized" });
+    }
+    if (await handleLearningRoute({ url, req, res, store: learningStore, readBody, json })) return;
     if (url.pathname === "/api/peer") {
       const view = peer.view();
       return json(res, 200, { ...view, enabled: peerOn && view.enabled });
@@ -1508,53 +1522,9 @@ async function main(): Promise<void> {
         return json(res, 400, { error: (err as Error).message });
       }
     }
-    // 「我的表情」：列表 / 收藏（原始字节，上限 5 MB）/ 删除 / 取图 / 发送。
-    if (url.pathname === "/api/peer/stickers" && req.method === "GET") {
-      try {
-        return json(res, 200, await peer.stickers());
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
-    if (url.pathname === "/api/peer/stickers/add" && req.method === "POST") {
-      const raw = await readRawOr(res, req, 5 * 1024 * 1024, "表情太大了（上限 5 MB）");
-      if (!raw) return;
-      try {
-        return json(res, 200, await peer.addSticker(url.searchParams.get("name") || "表情.png", raw));
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
-    if (url.pathname === "/api/peer/stickers/remove" && req.method === "POST") {
-      const body = await readBody(req).catch(() => ({}));
-      try {
-        return json(res, 200, await peer.removeSticker(String(body?.id ?? "")));
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
-    if (url.pathname === "/api/peer/stickers/send" && req.method === "POST") {
-      const body = await readBody(req).catch(() => ({}));
-      try {
-        return json(res, 200, await peer.sendSticker(String(body?.peer ?? ""), String(body?.id ?? "")));
-      } catch (err) {
-        return json(res, 400, { error: (err as Error).message });
-      }
-    }
-    if (url.pathname === "/api/peer/stickers/raw" && req.method === "GET") {
-      try {
-        const upstream = await peer.stickerStream(url.searchParams.get("id") ?? "");
-        if (!upstream.ok) return json(res, upstream.status, { error: "没有这个表情" });
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        res.writeHead(200, {
-          "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
-          "content-length": buf.length,
-          "cache-control": "private, max-age=86400",
-        });
-        return void res.end(buf);
-      } catch (err) {
-        return json(res, 404, { error: (err as Error).message });
-      }
+    // 「我的表情」：列表 / 收藏 / 删除 / 取图 / 发送 —— 细节在 peer-stickers.ts（给 size-budget 腾地方）。
+    if (url.pathname === "/api/peer/stickers" || url.pathname.startsWith("/api/peer/stickers/")) {
+      if (await handlePeerStickersRoute({ url, req, res, peer, readBody })) return;
     }
     if (url.pathname === "/api/peer/upload" && req.method === "POST") {
       const raw = await readRawOr(res, req, MAX_UPLOAD_BYTES, "太大了（上限 64 MB）");
