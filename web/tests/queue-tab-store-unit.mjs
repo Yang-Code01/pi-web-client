@@ -1,5 +1,5 @@
 /**
- * 右栏页签的每会话记忆（D505）：`web/src/queue-tab-store.ts` 的读写与归一。
+ * 右栏页签的每会话记忆（D506）：`web/src/queue-tab-store.ts` 的读写与归一。
  *
  * Run: node --experimental-strip-types --test web/tests/queue-tab-store-unit.mjs
  */
@@ -10,9 +10,11 @@ import {
   QUEUE_TAB_SESSION_PREFIX,
   isQueueTab,
   parseQueueTabState,
+  persistQueueTab,
   queueTabSessionKey,
   readGlobalQueueTab,
   readQueueTabState,
+  resolveQueueTab,
   writeGlobalQueueTab,
   writeQueueTabState,
 } from "../src/queue-tab-store.ts";
@@ -112,4 +114,89 @@ test("会话键：没有会话 / 没有键 / 坏 JSON / 读不了都当没记忆
 test("读全局键不把会话键当自己的", () => {
   const storage = fakeStorage({ [queueTabSessionKey("s1")]: JSON.stringify({ tab: "exec", recall: null }) });
   assert.equal(readGlobalQueueTab(storage), "needs");
+});
+
+const allVisible = () => true;
+
+test("换会话：有记忆就用它，没有就用全局键，都没有就落到需要你", () => {
+  const storage = fakeStorage({ [QUEUE_TAB_KEY]: "review" });
+  assert.deepEqual(resolveQueueTab(storage, "s1", allVisible), { tab: "review", recall: null });
+
+  writeQueueTabState(storage, "s1", { tab: "needs", recall: "exec" });
+  writeQueueTabState(storage, "s2", { tab: "workflow", recall: null });
+  assert.deepEqual(resolveQueueTab(storage, "s1", allVisible), { tab: "needs", recall: "exec" });
+  assert.deepEqual(resolveQueueTab(storage, "s2", allVisible), { tab: "workflow", recall: null });
+  // 没有记忆的会话不被别人的记忆影响，只看全局键。
+  assert.deepEqual(resolveQueueTab(storage, "s3", allVisible), { tab: "review", recall: null });
+
+  // 没开会话同理（全局键仍是指路的那个）。
+  assert.deepEqual(resolveQueueTab(storage, null, allVisible), { tab: "review", recall: null });
+  assert.deepEqual(resolveQueueTab(fakeStorage(), "s1", allVisible), { tab: "needs", recall: null });
+});
+
+test("换会话：记忆指着关掉的页签时收口，但一个字节都不写盘", () => {
+  const storage = fakeStorage();
+  const hide = (tab) => tab !== "browser" && tab !== "workflow";
+
+  writeQueueTabState(storage, "s1", { tab: "browser", recall: "exec" });
+  const before = new Map(storage.map);
+  // tab 被关掉：整份塌回需要你，临时切换也无从还原。
+  assert.deepEqual(resolveQueueTab(storage, "s1", hide), { tab: "needs", recall: null });
+  // recall 被关掉：当前页签留着，只把临时切换丢掉。
+  writeQueueTabState(storage, "s2", { tab: "exec", recall: "workflow" });
+  assert.deepEqual(resolveQueueTab(storage, "s2", hide), { tab: "exec", recall: null });
+  assert.deepEqual([...storage.map], [...before.entries()].concat([[...storage.map].at(-1)]), "收口不写盘");
+  // 更直接的判据：收口前后那份 s2 的键仍是写进去的原值。
+  assert.deepEqual(readQueueTabState(storage, "s2"), { tab: "exec", recall: "workflow" });
+  assert.deepEqual(readQueueTabState(storage, "s1"), { tab: "browser", recall: "exec" });
+});
+
+test("写盘策略 user：会话现场与全局键都写，状态没变也写", () => {
+  const storage = fakeStorage({ [QUEUE_TAB_KEY]: "needs" });
+  const state = { tab: "exec", recall: null };
+  persistQueueTab(storage, "s1", { tab: "exec", recall: null }, state, "user");
+  assert.deepEqual(readQueueTabState(storage, "s1"), { tab: "exec", recall: null });
+  assert.equal(readGlobalQueueTab(storage), "exec");
+
+  // 同一个状态再点一次：全局键仍然跟着走（它就是「最近一次的选择」）。
+  persistQueueTab(storage, "s2", state, { tab: "exec", recall: null }, "user");
+  assert.equal(readGlobalQueueTab(storage), "exec");
+  assert.deepEqual(readQueueTabState(storage, "s2"), { tab: "exec", recall: null });
+});
+
+test("写盘策略 user：没开会话时只写全局键", () => {
+  const storage = fakeStorage();
+  persistQueueTab(storage, null, { tab: "exec", recall: null }, { tab: "review", recall: null }, "user");
+  assert.equal(readGlobalQueueTab(storage), "review");
+  assert.equal(storage.map.size, 1);
+});
+
+test("写盘策略 auto：只写会话现场，全局键一动不动", () => {
+  const storage = fakeStorage({ [QUEUE_TAB_KEY]: "exec" });
+  // 问卷到达：切到需要你，把原页签记进 recall。
+  persistQueueTab(storage, "s1", { tab: "exec", recall: null }, { tab: "needs", recall: "exec" }, "auto");
+  assert.deepEqual(readQueueTabState(storage, "s1"), { tab: "needs", recall: "exec" });
+  assert.equal(readGlobalQueueTab(storage), "exec", "自动跳转不许污染全局键");
+
+  // 答完还原：回到 exec。
+  persistQueueTab(storage, "s1", { tab: "needs", recall: "exec" }, { tab: "exec", recall: null }, "auto");
+  assert.deepEqual(readQueueTabState(storage, "s1"), { tab: "exec", recall: null });
+  assert.equal(readGlobalQueueTab(storage), "exec");
+});
+
+test("写盘策略 auto：状态没变就一次都不写", () => {
+  const storage = fakeStorage();
+  // 只改计数（askingCount / approvalsCount 变了但 tab 与 recall 没动）不该落盘。
+  persistQueueTab(storage, "s1", { tab: "exec", recall: null }, { tab: "exec", recall: null }, "auto");
+  assert.equal(storage.map.size, 0);
+});
+
+test("写盘策略 fallback：两处都不写（回落不是选择）", () => {
+  const storage = fakeStorage({ [QUEUE_TAB_KEY]: "exec" });
+  writeQueueTabState(storage, "s1", { tab: "browser", recall: null });
+  const before = new Map(storage.map);
+  persistQueueTab(storage, "s1", { tab: "browser", recall: null }, { tab: "needs", recall: null }, "fallback");
+  assert.deepEqual([...storage.map], [...before]);
+  assert.deepEqual(readQueueTabState(storage, "s1"), { tab: "browser", recall: null });
+  assert.equal(readGlobalQueueTab(storage), "exec");
 });

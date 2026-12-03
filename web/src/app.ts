@@ -2314,12 +2314,12 @@ export class App {
     if (fellBack) this.tabMemory = { ...this.tabMemory, tab: "needs", recall: null };
     this.queueTab = this.tabMemory.tab;
     if (previous === "exec" && this.queueTab !== "exec") this.stopExecChildWatches();
-    // D505：该写哪颗键、写不写，全在 `persistQueueTab()` 那一处定义。
+    // D506：该写哪颗键、写不写，全在 `persistQueueTab()` 那一处定义。
     const mode = event.type === "user-tab" ? "user" : fellBack ? "fallback" : "auto";
     persistQueueTab(browserQueueTabStorage(), this.currentId, before, this.tabMemory, mode);
   }
 
-  /** D505：换会话就把右栏页签换成那个会话自己记的那颗（没记忆就用全局键）。子代理 watch 已经由
+  /** D506：换会话就把右栏页签换成那个会话自己记的那颗（没记忆就用全局键）。子代理 watch 已经由
    * 外层的 `resetSessionView()` 停掉了，这里不再重复一次。 */
   private restoreQueueTab(): void {
     const tabs = this.uiPrefs.panelTabs;
