@@ -240,6 +240,31 @@ await inner?.press("body", "Escape");
 await sleep(400);
 ok(!(await page.evaluate(() => Boolean(document.querySelector(".learning-back")))), "焦点在 iframe 里按 Esc 也能关窗");
 
+// F2 点遮罩：不关窗（D437 —— 只有灯箱开 dismiss，别的窗口点遮罩只轻弹），面板弹一下。
+await page.click('.topbar [data-act="learning"]');
+await sleep(700);
+const maskPoint = await page.evaluate(() => {
+  const back = document.querySelector(".learning-back");
+  if (!back) return null;
+  const r = back.getBoundingClientRect();
+  // 遮罩上沿往里 8px：面板是居中的，这个点一定在面板外面（最大化还没发生）。
+  return { x: r.left + r.width / 2, y: r.top + 8 };
+});
+await page.mouse.click(maskPoint.x, maskPoint.y);
+await sleep(80);
+const masked = await page.evaluate(() => {
+  const back = document.querySelector(".learning-back");
+  const panel = back?.querySelector(".sheet");
+  return {
+    still: Boolean(back),
+    nudging: (panel?.getAnimations?.() ?? []).some((a) => a.id === "backdrop-nudge"),
+  };
+});
+ok(masked.still, "点遮罩不关窗（D437）");
+ok(masked.nudging, "点遮罩时面板轻弹一下");
+await page.keyboard.press("Escape");
+await sleep(300);
+
 // G 最大化：不只是加类，几何真的铺满；再关掉
 await page.click('.topbar [data-act="learning"]');
 await sleep(800);
