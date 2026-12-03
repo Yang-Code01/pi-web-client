@@ -49,7 +49,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(4, 6, 9, 0.62);
+  background: var(--mac-scrim-strong);
   backdrop-filter: blur(2px);
 }
 
@@ -72,8 +72,8 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   font-family: var(--sans);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  border-radius: 12px;
+  box-shadow: var(--mac-shadow-window);
 }
 
 /* ---------------------------------------------------------------- header */
@@ -102,7 +102,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   margin: 3px 0 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 25px;
+  font-size: 17px;
   font-weight: 650;
   line-height: 1.15;
   text-overflow: ellipsis;
@@ -123,7 +123,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
 .st-sub .mono {
   color: var(--faint);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .st-badges {
@@ -139,7 +139,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   height: 20px;
   padding: 0 8px;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: 11px;
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -197,7 +197,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
 .st-nav__group {
   padding: 12px 11px 4px;
   color: var(--faint);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -216,7 +216,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   padding: 8px 11px;
   color: var(--dim);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
@@ -299,7 +299,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   padding: 4px 11px;
   color: var(--dim);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -344,7 +344,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   padding: 0 6px;
   color: var(--faint);
   font-family: var(--sans);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
   background: var(--panel-2);
@@ -373,7 +373,7 @@ body > :is(.st-back, .sheet-back):has(> .st-console) {
   gap: 12px;
   padding: 8px 16px;
   color: var(--faint);
-  font-size: 10.5px;
+  font-size: 11px;
   border-top: 1px solid var(--line-soft);
 }
 
@@ -428,8 +428,8 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   -webkit-backdrop-filter: var(--mac-blur, none);
   backdrop-filter: var(--mac-blur, none);
   border: 0.5px solid var(--mac-glass-line, var(--line-strong));
-  border-radius: 14px;
-  box-shadow: var(--mac-shadow-menu, 0 12px 34px rgba(0, 0, 0, 0.38));
+  border-radius: 12px;
+  box-shadow: var(--mac-shadow-menu);
   opacity: 0;
   pointer-events: none;
   transform: translateX(-50%);
@@ -438,7 +438,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   opacity: 1;
 }
 .console-peek__label {
-  font: 11.5px/1 var(--sans);
+  font: 12px/1 var(--sans);
   color: var(--dim);
 }
 .console-peek__value {
@@ -517,7 +517,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 }
 
 :where(html[data-st-tight="true"]) .st-title {
-  font-size: 20px;
+  font-size: 15px;
 }
 
 :where(html[data-st-tight="true"]) .st-badges {
@@ -585,8 +585,8 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   border-top: 1px solid var(--line-soft);
   cursor: pointer;
   transition:
-    opacity 0.12s ease,
-    background 0.12s ease;
+    opacity var(--dur-1) var(--ease),
+    background var(--dur-1) var(--ease);
 }
 
 .st-cmp-row:hover,
@@ -648,7 +648,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   flex: none;
   padding: 0 5px;
   color: var(--accent);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   line-height: 14px;
   background: color-mix(in srgb, var(--accent) 9%, transparent);
@@ -863,7 +863,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   padding: 0;
   border: 0;
   color: var(--dim);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.1em;
 }
@@ -875,7 +875,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 .settings-group__meta {
   color: var(--faint);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   letter-spacing: 0;
 }
@@ -886,7 +886,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   overflow: hidden;
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 .st-console.settings-sheet .settings-advanced {
@@ -933,15 +933,15 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 
 .settings-name {
   color: var(--text);
-  font-size: 12.5px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .settings-key {
   overflow: hidden;
   color: var(--faint);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -960,7 +960,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   padding: 6px 8px;
   font-size: 12px;
   background: var(--panel);
-  border-radius: 7px;
+  border-radius: 8px;
 }
 
 .st-console.settings-sheet .settings-row > .settings-src {
@@ -1015,7 +1015,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   padding: 11px 14px;
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 .st-console.settings-sheet .settings-foot {
@@ -1127,7 +1127,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   line-height: 1.55;
   background: color-mix(in srgb, var(--accent) 7%, transparent);
   border-left: 2px solid var(--accent);
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 8px 8px 0;
 }
 
 .st-pane > .hint.warn {
@@ -1178,7 +1178,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   overflow: hidden;
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 .st-console.settings-sheet .login-row {
@@ -1199,7 +1199,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 .st-console.settings-sheet .login-run {
   margin-bottom: 12px;
   background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 /* 运行时 */
@@ -1209,7 +1209,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
 
 .st-console.settings-sheet .settings-group .runtime-actions .btn {
   padding: 3px 10px;
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: 0;
 }
 
@@ -1218,7 +1218,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   overflow: hidden;
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 .st-console.settings-sheet .runtime-row {
@@ -1237,7 +1237,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   padding: 12px 14px;
   background: color-mix(in srgb, var(--panel-2) 72%, transparent);
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 12px;
 }
 
 .st-console.settings-sheet .runtime-thresholds .hint {
@@ -1297,7 +1297,7 @@ body > :is(.st-back, .sheet-back)[data-mac-surface].peeking {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   transition:
     background var(--dur-1) var(--ease),
     color var(--dur-1) var(--ease);
