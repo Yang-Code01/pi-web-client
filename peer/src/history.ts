@@ -43,6 +43,13 @@ export interface NoteShot {
   name: string;
   size: number;
   sha256: string;
+  /**
+   * 这张截图在**发送方历史里**的文件条目 id（#882 / D521）。
+   *
+   * 离线时截图先传、正文后投，文件条目落在 note 前面；接收侧要靠它把图认领进卡片
+   * （`bridge/src/peer-notes.ts` 的 `resolveNoteShots`），位置与 sha 只是老帧的退路。
+   */
+  entryId?: string;
 }
 
 /** 记录包正文：标题 / 净化 HTML / 分类 / 发送时状态 / 截图清单（#507 / #508）。 */

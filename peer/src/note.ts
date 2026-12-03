@@ -31,7 +31,9 @@ export function normalizeNote(raw: unknown): NotePayload {
     const size = Number(shot?.size);
     const sha256 = typeof shot?.sha256 === "string" ? shot.sha256.toLowerCase() : "";
     if (!name || !Number.isFinite(size) || size < 0 || !SHA256.test(sha256)) throw new Error("截图清单不合法");
-    return { name, size, sha256 };
+    // 条目 id 只留看着像 id 的短串（白名单重建：对端塞什么进历史由我们说了算）。
+    const entryId = typeof shot?.entryId === "string" && /^[A-Za-z0-9._:-]{1,80}$/.test(shot.entryId) ? shot.entryId : undefined;
+    return { name, size, sha256, ...(entryId ? { entryId } : {}) };
   });
   const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const note: NotePayload = {

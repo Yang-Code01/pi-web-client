@@ -7,6 +7,7 @@
  * 用法：node bridge/tests/peer-offline-e2e.mjs   （先 npm run build:peer）
  */
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -271,6 +272,77 @@ try {
     15_000,
   );
   check(Boolean(ownCard), "发送方也落了文件卡片");
+
+  // ---------------------------------------------------------------- 6. 带附件的混合消息也能排队
+  const PG = await freePort();
+  let g = start("G", PG);
+  const gId = await waitFor(async () => (await get(PG, "/status")).nodeId);
+  await waitFor(async () => (await get(PA, "/status")).online.some((p) => p.nodeId === gId), 10_000);
+  g.kill();
+  await waitGone(PG);
+  await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === gId), 15_000);
+  const mixedSent = await post(PA, "/send/mixed", {
+    peer: gId,
+    parts: [
+      { kind: "text", text: "混合消息的正文" },
+      { kind: "file", path: filePath, name: "离线排队.bin" },
+    ],
+  });
+  check(mixedSent.ok === true, "对方离线时混合消息也能排队", JSON.stringify(mixedSent));
+  g = start("G", PG);
+  const mixedAtG = await waitFor(async () => {
+    const list = (await get(PG, `/messages?peer=${aId}`)).entries;
+    return list.find((e) => e.id === mixedSent.id && e.kind === "mixed") ?? null;
+  }, 40_000);
+  check(Boolean(mixedAtG), "上线后混合消息自动补到");
+  check(
+    (mixedAtG?.parts ?? []).some((p) => p.kind === "text" && p.text === "混合消息的正文") &&
+      (mixedAtG?.parts ?? []).some((p) => p.kind === "file"),
+    "附件与正文都在（不是缺图的一体卡）",
+    JSON.stringify(mixedAtG?.parts),
+  );
+
+  // ------------------------------------------- 7. 记录包：截图先传、正文后投，按 entryId 认领
+  const PH = await freePort();
+  let h = start("H", PH);
+  const hId = await waitFor(async () => (await get(PH, "/status")).nodeId);
+  await waitFor(async () => (await get(PA, "/status")).online.some((p) => p.nodeId === hId), 10_000);
+  h.kill();
+  await waitGone(PH);
+  await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === hId), 15_000);
+  const shotPath = path.join(ROOT, "截图-1.png");
+  const shotBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  fs.writeFileSync(shotPath, shotBytes);
+  const shot = await post(PA, "/files/send", { peer: hId, path: shotPath, name: "截图-1.png" });
+  check(shot.ok === true, "截图也能先排队", JSON.stringify(shot));
+  const noteSent = await post(PA, "/note", {
+    peer: hId,
+    note: {
+      title: "离线时写的记录",
+      body: "<p>带一张截图</p>",
+      kind: "bug",
+      status: "pending",
+      shots: [
+        { name: "截图-1.png", size: shotBytes.length, sha256: createHash("sha256").update(shotBytes).digest("hex"), entryId: shot.id },
+      ],
+    },
+  });
+  check(noteSent.ok === true, "记录包也能排队", JSON.stringify(noteSent));
+  h = start("H", PH);
+  const atH = await waitFor(async () => {
+    const list = (await get(PH, `/messages?peer=${aId}`)).entries;
+    return list.some((e) => e.id === noteSent.id) ? list : null;
+  }, 40_000);
+  check(Boolean(atH), "上线后记录包自动补到");
+  const noteIdx = (atH ?? []).findIndex((e) => e.id === noteSent.id);
+  const shotIdx = (atH ?? []).findIndex((e) => e.id === shot.id);
+  check(shotIdx >= 0 && shotIdx < noteIdx, "截图先到、记录包后到（图不会缺）", `shot@${shotIdx} note@${noteIdx}`);
+  const noteAtH = (atH ?? [])[noteIdx];
+  check(
+    noteAtH?.note?.shots?.[0]?.entryId === shot.id,
+    "记录包的截图清单里带着文件条目 id（桥上靠它认领）",
+    JSON.stringify(noteAtH?.note?.shots?.[0]),
+  );
 } finally {
   stopAll();
 }

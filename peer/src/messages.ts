@@ -522,6 +522,13 @@ export class Messages {
           : [];
         if (this.mixedFilePending(item.peerId, fileIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
       }
+      // 记录包同理（#882 / D521）：离线时是「截图先传、正文后投」，图没到就先别让对方看到缺图的卡片。
+      if (item.kind === "note") {
+        const shotIds = ((item.payload as Entry)?.note?.shots ?? []).flatMap((shot) =>
+          shot.entryId ? [shot.entryId] : [],
+        );
+        if (this.mixedFilePending(item.peerId, shotIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
+      }
       if (item.kind === "mixed" && this.legacyMixedTarget(item.peerId, Boolean(group))) {
         return this.deliverLegacyMixed(item, group);
       }

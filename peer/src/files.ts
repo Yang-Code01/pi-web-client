@@ -378,11 +378,13 @@ export class Files {
           );
           pending.needsCard = false;
         }
-        const transfer = this.transfers.get(pending.id);
-        if (transfer) {
-          transfer.status = "done";
-          transfer.bytes = pending.size;
-        }
+      }
+      // 传输状态两种都要改：混合附件的「done」是 outbox 放行那条消息的依据
+      // （`mixedPendingFor` 会看 transfer.status === "sending"）。
+      const transfer = this.transfers.get(pending.id);
+      if (transfer) {
+        transfer.status = "done";
+        transfer.bytes = pending.size;
       }
       return "sent";
     } catch (err) {

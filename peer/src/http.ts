@@ -181,8 +181,9 @@ export function createPeerServer(ctx: PeerContext): http.Server {
   const assertMixedPeerSupport = (peerId: string): void => {
     if (isGroupId(peerId)) return;
     const peer = discovery.byId(peerId);
-    // 离线时根本拿不到对方的能力声明：别说成「对方不支持」，那会让人去催对方升级。
-    if (!peer) throw new Error("对方不在线；带附件的混合消息要对方在线时发送（消息和附件已保留）");
+    // 离线时根本拿不到对方的能力声明（#882 / D521）：先排队，投递那一刻再判
+    // —— 旧版本会在 `legacyMixedTarget()` 那一步降级成纯文字 + 文件。
+    if (!peer) return;
     if (!peer.capabilities.includes(MIXED_CAPABILITY)) {
       throw new Error("对方尚不支持混合消息；升级后可发送（消息和附件已保留）");
     }

@@ -12,7 +12,7 @@ interface EntryLike {
   at: number;
   kind?: string;
   from?: { nodeId?: string; nickname?: string; hostname?: string };
-  note?: { shots?: Array<{ sha256?: string }> };
+  note?: { shots?: Array<{ sha256?: string; entryId?: string }> };
   file?: { sha256?: string };
 }
 
@@ -54,14 +54,22 @@ export function resolveNoteShots(entries: unknown[], noteId: string): Array<stri
     if (entry.kind !== "note" || !entry.note) continue;
     const picked: Array<string | null> = [];
     for (const shot of entry.note.shots ?? []) {
-      const hit = list.find(
-        (file, index) =>
-          file.kind === "file" &&
-          index > list.indexOf(entry) &&
-          file.from?.nodeId === entry.from?.nodeId &&
-          file.file?.sha256 === shot.sha256 &&
-          !used.has(file.id),
-      );
+      // 先按发送方给的条目 id 认领（#882 / D521）：离线时是「截图先传、正文后投」，
+      // 文件条目在 note **之前**，位置条件不成立。老帧没有这个字段，退回下面的猜测。
+      const byId =
+        shot.entryId && !used.has(shot.entryId)
+          ? list.find((file) => file.kind === "file" && file.id === shot.entryId && file.from?.nodeId === entry.from?.nodeId)
+          : undefined;
+      const hit =
+        byId ??
+        list.find(
+          (file, index) =>
+            file.kind === "file" &&
+            index > list.indexOf(entry) &&
+            file.from?.nodeId === entry.from?.nodeId &&
+            file.file?.sha256 === shot.sha256 &&
+            !used.has(file.id),
+        );
       if (hit) used.add(hit.id);
       picked.push(hit?.id ?? null);
     }
