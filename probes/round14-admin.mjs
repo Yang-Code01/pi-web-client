@@ -217,7 +217,7 @@ try {
 
   const dock = page.locator(".term-dock");
   // 标题栏早拆了（D92），shell 与 cwd 写在标签的 title 上。
-  const title = String(await dock.locator(".term-tab").first().getAttribute("title"));
+  const title = String(await dock.locator(".term-blk").first().getAttribute("title"));
   assert(title.includes(CWD), `the tab names the shell and its cwd (got ${title})`);
   log("dock:", title);
 
@@ -235,11 +235,11 @@ try {
   assert(!seen.some((m) => m.type === "term.elevate"), "管理员 no longer asks for a desktop window (term.elevate)");
   // 管理员终端是 dock 里的一个新标签，带「管理员」标记。
   await until(
-    async () => (await dock.locator(".term-tab.term-tab-admin").count()) === 1,
+    async () => (await dock.locator(".term-blk:has(.term-blk-admin:not([hidden]))").count()) === 1,
     4000,
     "admin tab in the dock",
   );
-  assert((await dock.locator(".term-tab").count()) === 2, "the admin tab is added next to the plain one");
+  assert((await dock.locator(".term-blk").count()) === 2, "the admin tab is added next to the plain one");
   log("sent:", JSON.stringify(sent));
   await page.screenshot({ path: path.join(OUT, "1-admin.png") });
 

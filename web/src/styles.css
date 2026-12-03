@@ -11947,6 +11947,14 @@ video.md-media {
     opacity: 0.4;
   }
 }
+/* 窄版是贴底 + `translateX(-50%)`（没有纵向的 -50%）：再按上面那帧走，dock 会从半个自身高度
+   的地方滑下来。窄版单独一帧：从比落点低 10px 处浮上来，和以前贴底时的入场一致。 */
+@keyframes term-pop-compact {
+  from {
+    transform: translate(-50%, 10px);
+    opacity: 0.4;
+  }
+}
 /* 拖过 / 拉过之后是 left/top 钉住的，就不再重放「从底部弹上来」那个位移。 */
 .term-dock.pinned {
   animation: none;
@@ -12387,6 +12395,10 @@ body.row-resizing {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* dock 是 `overflow: hidden` 而且能被拖到 140px 高：气泡比 dock 高时下面几行（「取消」在内）
+     会被裁掉、点不到。给自己一个上限并在内部横滚，任何高度下都能点到每一项。 */
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
   width: 230px;
   padding: 5px;
   border: 1px solid var(--line);
@@ -12548,6 +12560,7 @@ body.row-resizing {
   top: auto;
   bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+  animation-name: term-pop-compact;
 }
 :where(html[data-compact="true"]) .term-head {
   gap: 4px;

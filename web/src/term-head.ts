@@ -166,6 +166,9 @@ export class TermHead {
   refresh(): void {
     const items = this.host.snapshot();
     this.items = items;
+    // 开着的那一段已经一台不剩（最后一台刚被关掉）：展开条跟着收起，
+    // 否则「AI 的」整段藏了之后，dock 上还挂着一整条「AI 开的 0」的空横条。
+    if (this.open !== null && !items.some((item) => (item.ai !== null) === (this.open === "ai"))) this.open = null;
     const now = Date.now();
     this.paintGroup(
       this.groups.mine,
@@ -233,11 +236,10 @@ export class TermHead {
   private paintGroup(group: GroupView, items: TermRowInfo[], now: number): void {
     // 空的「AI 的」整段藏起来：那一组只能由 agent 建，露出来会让人以为点了能开用户终端。
     group.box.hidden = group.key === "ai" && items.length === 0;
-    const ids = items.map((item) => item.id);
-    if (!group.pick || !ids.includes(group.pick)) {
-      group.pick = items.find((item) => item.active)?.id ?? ids[0] ?? null;
-    }
-    if (items.some((item) => item.active)) group.pick = items.find((item) => item.active)!.id;
+    // pick 跟当前这台走；这一组没有当前（另一组在前台）就留着上次挑的那台，它没了才退回第一台。
+    const active = items.find((item) => item.active)?.id ?? null;
+    if (active) group.pick = active;
+    else if (!group.pick || !items.some((item) => item.id === group.pick)) group.pick = items[0]?.id ?? null;
     const current = items.find((item) => item.id === group.pick) ?? null;
     this.paintPile(group, items, current, now);
   }
