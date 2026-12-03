@@ -24,12 +24,16 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
+import { installHiddenFork } from "./hidden-fork.ts";
 import { TermLog } from "./term-log.ts";
 import { AiQuota } from "./term-quota.ts";
 import { availableShells, commandShell, pickShell, shellEnv, type ShellChoice } from "./term-shells.ts";
 
 // 老调用方（`bridge/tests/shells.mjs`、`term-remote.ts`）还从 `terminal.ts` 拿这两个名字。
 export { availableShells, commandShell, type ShellChoice };
+
+// node-pty 收终端时 fork 的 `conpty_console_list_agent` 不许弹控制台窗口（见 hidden-fork.ts）。
+installHiddenFork();
 
 export interface TermHooks {
   onData: (id: string, data: string) => void;

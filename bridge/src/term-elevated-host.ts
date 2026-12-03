@@ -17,6 +17,10 @@
 import net from "node:net";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
+import { installHiddenFork } from "./hidden-fork.ts";
+
+// 收 shell 时 node-pty 会 fork 一个进程枚举控制台，不许它弹窗口（见 hidden-fork.ts）。
+installHiddenFork();
 
 interface SpawnMsg {
   t: "spawn";
