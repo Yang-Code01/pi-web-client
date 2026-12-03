@@ -139,8 +139,8 @@ test("轮次上的说明：桥只给码，这里翻成人话；认不出来的�
   assert.equal(noteText("user-stopped"), "你按了停止");
   assert.equal(noteText("migrated"), "早先停在这一轮，结果没收口");
   assert.equal(
-    errorText({ errorCode: "child_no_output", error: "90 秒没有任何输出" }),
-    "评审进程 90 秒没有任何输出，被当成卡住中止",
+    errorText({ errorCode: "child_no_output", error: "90 秒没有任何输出（超过静默窗口，进程被中止）" }),
+    "评审进程长时间没有任何输出，被当成卡住中止：90 秒没有任何输出（超过静默窗口，进程被中止）",
   );
   assert.equal(errorText({ errorCode: "weird", error: "网关掉线" }), "网关掉线");
   assert.equal(noteText("stale"), "桥重启了，这一轮没跑完");

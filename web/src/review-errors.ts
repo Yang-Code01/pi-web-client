@@ -19,7 +19,7 @@ const KNOWN: Record<string, string> = {
   ocr_too_old: "ocr 版本太老，需要 1.9.0 以上",
   ocr_failed: "ocr 出错，没能说清这次要评哪些文件",
   child_failed: "评审进程挂了",
-  child_no_output: "评审进程 90 秒没有任何输出，被当成卡住中止",
+  child_no_output: "评审进程长时间没有任何输出，被当成卡住中止",
   timeout: "评审超时了",
   cancelled: "已停止",
   not_reported: "模型没交代这个文件",

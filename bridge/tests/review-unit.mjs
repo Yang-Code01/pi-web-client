@@ -38,6 +38,9 @@ import {
   REVIEW_SILENCE_MS,
   REVIEW_TOOL_QUIET_MS,
   silenceLimit,
+  windowText,
+  stallRetryable,
+  runGroupChild,
   clip,
   noOutputMessage,
   readChildEvent,
@@ -1297,9 +1300,97 @@ check("childWhy：子进程自己报的错最优先", () => {
 });
 
 check("childWhy：没原话才退到沉默/退出码", () => {
-  assert.equal(childWhy({ error: "", silent: true, stderr: "", code: null, lines: 0 }), "90 秒没有任何输出");
+  assert.equal(
+    childWhy({ error: "", silent: true, stderr: "", code: null, lines: 0 }),
+    "90 秒没有任何输出（超过静默窗口，进程被中止）",
+  );
   assert.equal(childWhy({ error: "", silent: false, stderr: "boom\nmore", code: 1, lines: 3 }), "boom");
   assert.equal(childWhy({ error: "", silent: false, stderr: "", code: 0, lines: 37 }), "退出码 0、输出 37 行");
+});
+
+// D519：真机上那一组是「有工具在跑」那一档杀掉的（安静 12 分 20 秒），但面板写着「90 秒」——
+// 事故时长和卡在哪个工具上一起丢了。现在两档各自报数，并把在途工具带出来。
+check("childWhy：12 分钟被工具窗口杀掉时，说清窗口与卡住的工具（不能再说 90 秒）", () => {
+  const why = childWhy({
+    error: "",
+    silent: true,
+    silentWindow: REVIEW_TOOL_QUIET_MS,
+    silentFor: 739_900,
+    stalledTool: "bash: grep -rn queueTab . --include=*.ts",
+    stderr: "",
+    code: null,
+    lines: 12,
+  });
+  assert.match(why, /12 分钟/, `实际：${why}`);
+  assert.match(why, /bash: grep -rn queueTab/, `实际：${why}`);
+  assert.doesNotMatch(why, /90 秒/, `实际：${why}`);
+  assert.doesNotMatch(why, /退出码 null/, `实际：${why}`);
+});
+
+check("childWhy：30 分钟硬超时不叫「沉默」", () => {
+  const why = childWhy({ error: "", silent: false, hardTimeout: true, stderr: "", code: null, lines: 3 });
+  assert.match(why, /30 分钟/, `实际：${why}`);
+  assert.match(why, /硬超时/, `实际：${why}`);
+});
+
+check("windowText：两档都写成人话", () => {
+  assert.equal(windowText(90_000), "90 秒");
+  assert.equal(windowText(720_000), "12 分钟");
+  assert.equal(windowText(1_000), "1 秒");
+});
+
+check("stallRetryable：只给「被沉默守卫杀掉」的那一种换家", () => {
+  assert.equal(stallRetryable({ silent: true }), true);
+  assert.equal(stallRetryable({ silent: true, hardTimeout: true }), false, "硬超时跑满 30 分钟，换家等于再等 30 分钟");
+  assert.equal(stallRetryable({ silent: true, aborted: true }), false, "用户按停不该重试");
+  assert.equal(stallRetryable({ silent: false, code: 1 }), false, "崩了/报错的走既有重试管");
+});
+
+// D519：卡住的那一组换另一家再试一次 —— 真机上 deepseek 卡满 12 分钟，孪生 gemini 35 秒就交卷。
+await checkAsync("runGroupChild：卡住就换另一家重试一次，答上了算这一组的", async () => {
+  const calls = [];
+  const child = (prompt, over) => {
+    calls.push(over?.model ?? "primary");
+    if (calls.length === 1) {
+      return Promise.resolve({
+        code: null,
+        text: "",
+        silent: true,
+        silentWindow: 720_000,
+        stalledTool: "bash: grep -rn x .",
+      });
+    }
+    return Promise.resolve({ code: 0, text: '{"findings":[],"skipped":[]}', silent: false });
+  };
+  const retried = [];
+  const out = await runGroupChild(child, "prompt", { provider: "github-copilot", model: "gemini-3.8-flash" }, (first) =>
+    retried.push(first.stalledTool),
+  );
+  assert.equal(out.retried, true);
+  assert.equal(calls.length, 2, `实际起了 ${calls.length} 次`);
+  assert.equal(calls[1], "gemini-3.8-flash", `重试要用兜底那一家，实际：${calls[1]}`);
+  assert.equal(out.res.code, 0, "换家之后的结果就是这一组的结果");
+  assert.equal(retried[0], "bash: grep -rn x .", "时间线要能写出卡在哪个工具上");
+});
+
+await checkAsync("runGroupChild：没兜底 / 不是卡住时不重试", async () => {
+  let calls = 0;
+  const crashed = () => {
+    calls += 1;
+    return Promise.resolve({ code: 1, text: "", silent: false, stderr: "boom" });
+  };
+  const a = await runGroupChild(crashed, "p", { provider: "p", model: "m" });
+  assert.equal(a.retried, false);
+  assert.equal(calls, 1, "崩了的不该换家（同 prompt 只会再撞一次）");
+  const b = await runGroupChild(
+    () => {
+      calls += 1;
+      return Promise.resolve({ code: null, text: "", silent: true, silentWindow: 90_000 });
+    },
+    "p",
+    undefined,
+  );
+  assert.equal(b.retried, false, "手评没有另一家，卡住就如实报失败");
 });
 
 // D484：真机那次全仓 grep 安静跑了 6 分 5 秒（一行输出都没有），90 秒一刀切会把正常干活的子进程杀掉，
