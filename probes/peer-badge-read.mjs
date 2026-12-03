@@ -5,14 +5,17 @@
  * 谁都能绿。所以「1.2 秒内掉了」这条不能单独用 —— 12 秒那一轮要是恰好落在窗口里，链路全坏也能绿。
  * 做法是先把「这一刻定时器还远」变成前提：先**等**主页面 12 秒那一轮真的到点（那一刻还没有人看过会话，
  * 所以主页面取 threads 只可能是定时器来的），拿它当锚点 + 12s 就是下一轮的下界（间隔只会往后漂），
- * 要求它离打水位那一刻还有 2 秒以上；离得不够远就直接红，而不是侥幸绿。一共五条：
+ * 要求它离打水位那一刻还有 2 秒以上；离得不够远就直接红，而不是侥幸绿。锚点用**请求到达的时刻**
+ * （route 里记的 `mains()[1].t`），不用「探到条件那一刻」（那会晚 0–60ms+，又把这笔账算宽了）。一共六条：
  *   1. 前提成立：主页面轮到自己那次轮询，徽标上是 2；
  *   2. 弹层开着、还没看那个会话时徽标仍是 2（跨过内网通页面 2.5 秒的那一轮，不能白送一次清零）；
  *   3. 同源**别的** iframe 喊 `peer-read` 不算数（只认内网通那一扇，否则同源页面就能把 12 秒一轮
  *      催成 120ms 一轮）；
  *   4. 点开会话（`POST /api/peer/read` → `reportPeerRead` 喊一声）之后 **1.2 秒内**徽标消失、主页面
  *      又取了一次 threads，且那一刻离 12 秒定时器还有 2 秒以上 —— 所以是喊话催的，不是定时器到点；
- *   5. 关掉弹层，徽标不会又冒回来。
+ *   5. 乱序不发疯：第 2 步把定时那一轮的响应压住 1.8 秒（它的快照里未读还是 2），它姗姗来迟落地后
+ *      徽标不许被画回 2（旧快照整份丢掉，`seen` 也不许回退）；
+ *   6. 关掉弹层，徽标不会又冒回来。
  *
  * 夹具里放两条会话：**未读那条排在第二个**。内网通页面 boot 时会把 `threads[0]` 记成当前会话
  * （`peer/main.ts` 的 `boot()`，列表视图下也会按 2.5 秒一轮给它打水位），所以第一个必须是未读 0
@@ -135,8 +138,11 @@ const threadOf = (peer, nickname, unreadOf) => ({
   typing: false,
 });
 
+/** 把「下一轮主页面 threads」的响应压后多久发出去（ms）：用来造乱序，验旧快照会被丢掉。 */
+let holdNextMainThreads = 0;
+
 /** `/api/peer*` 的桩：按 pathname 分发，没列到的一律 `{ok:true}`。 */
-function stubPeer(route) {
+async function stubPeer(route) {
   const p = new URL(route.request().url()).pathname;
   const json = (body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   if (p === "/api/peer/read") {
@@ -154,9 +160,16 @@ function stubPeer(route) {
       /* 取不到 frame 就当不是主页面 */
     }
     threadsAt.push({ t: Date.now(), main });
-    return json({
+    // 快照在**请求到达那一刻**就取好：压后发出去的必须是「读之前」的那份，才叫旧快照。
+    const body = JSON.stringify({
       threads: [threadOf(QUIET_PEER, "旁人", 0), threadOf(UNREAD_PEER, "对方", unread)],
     });
+    if (main && holdNextMainThreads > 0) {
+      const ms = holdNextMainThreads;
+      holdNextMainThreads = 0;
+      await sleep(ms);
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body });
   }
   if (p === "/api/peer/messages") {
     const who = new URL(route.request().url()).searchParams.get("peer") ?? UNREAD_PEER;
@@ -215,7 +228,9 @@ async function until(fn, ms, label) {
   while (Date.now() - t0 < ms) {
     try {
       const v = await fn();
-      if (v) return Date.now();
+      // 返回 `fn` 的真值，**不是**「探到条件那一刻」：锚点这类需要真实时刻的地方要拿它自己给的数，
+      // 拿「探到的那一刻」会整体偏晚（轮询间隔 60ms + 检查耗时），判据就被算宽了（评审 ①）。
+      if (v) return v;
     } catch {
       /* 还没好，接着等 */
     }
@@ -289,13 +304,13 @@ try {
   // 所以主页面第一次真去取 threads 的时刻（2.5 秒那次）比间隔的起点**晚 2.5 秒** —— 拿它加 12s 算
   // 「下一轮」会整体晚 2.5 秒，离得最近的那一轮就会被当成「还很远」（评审 ①）。现在改成等第二次取
   // threads：那一刻 `readAt` 还是 0，主页面拿到的每一次都只可能是定时器来的，这一次就是锚点，
-  // 间隔只会往后漂、不会早到，所以「锚点 + 12s」是下一轮的下界。
+  // 间隔只会往后漂、不会早到，所以「锚点 + 12s」是下一轮的下界。锚点取 route 里记的**请求到达时刻**，
+  // 不是 `until()` 探到条件那一刻（后者晚 0–60ms+，又把这笔账算宽了）。
+  // 同时把这一轮的响应压住 1.8 秒：它带的是「读之前」的快照（未读还是 2），「已读」喊话催来的那一轮
+  // 会追在它前面落地 —— 第 5 步要看这份旧快照姗姗来迟时会不会把徽标又画回 2（评审 ③）。
+  holdNextMainThreads = 1800;
   const mains = () => threadsAt.filter((x) => x.main);
-  const timerFireAt = await until(
-    () => Promise.resolve(mains().length >= 2 ? mains()[1].t : 0),
-    20000,
-    "12 秒那一轮到点",
-  );
+  const timerFireAt = await until(() => Promise.resolve(mains()[1]?.t ?? 0), 20000, "12 秒那一轮到点");
   const stillThere = await badge(page);
   ok(readAt === 0, `没看会话时没有打水位（readAt=${readAt ? Date.now() - readAt : "无"}）`);
   ok(!stillThere.hidden && stillThere.text === "2", `弹层开着时徽标仍是 2（${JSON.stringify(stillThere)}）`);
@@ -329,7 +344,9 @@ try {
   const nextTimer = timerFireAt + 12_000;
   const slack = nextTimer - (readAt + 1200);
   ok(slack >= 800, `打水位那一刻离 12 秒那一轮还远（定时器在 ${nextTimer - readAt} ms 之后）`);
-  const clearedAt = await until(async () => (await badge(page)).hidden, 1200, "徽标消失").catch(() => 0);
+  const clearedAt = await until(async () => ((await badge(page)).hidden ? Date.now() : 0), 1200, "徽标消失").catch(
+    () => 0,
+  );
   const gone = await badge(page);
   ok(clearedAt > 0 && gone.hidden, `打完水位后徽标消失（${clearedAt ? `${clearedAt - readAt} ms` : "1.2 秒内没掉"}）`);
   // 主页面得**再**取一次 threads 才知道该清零 —— 这一次是不是「已读」催来的，看它离打水位有多近。
@@ -337,7 +354,14 @@ try {
   const lag = after.length ? after[0].t - readAt : -1;
   ok(lag >= 0 && lag <= 1200, `打完水位后主页面又取了一次 threads（${lag >= 0 ? `${lag} ms` : "没取"}）`);
 
-  log("5) 关掉弹层，徽标不回来");
+  log("5) 压住的旧快照落地：徽标不许被画回 2");
+  // 那份响应里未读还是 2（读之前的快照），现在才落地。旧快照必须整份丢掉：徽标不许回退，
+  // `seen` 也不许退回旧 id（否则同一条消息会被再弹一次通知）。
+  await sleep(Math.max(0, timerFireAt + 1800 + 600 - Date.now()));
+  const afterStale = await badge(page);
+  ok(afterStale.hidden, `旧快照落地后徽标仍是隐藏的（${JSON.stringify(afterStale)}）`);
+
+  log("6) 关掉弹层，徽标不回来");
   await page.click(".peer-sheet .peer-head-acts button:last-child");
   await sleep(900);
   const closed = await badge(page);

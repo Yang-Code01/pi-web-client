@@ -55,6 +55,8 @@ export class PeerWatch {
   private primed = false;
   private timer = 0;
   private soon = 0;
+  /** 第几轮刷新。响应会乱序（「已读」喊话那一轮可能追在 12 秒那一轮后面）：只认最新发起的那一轮。 */
+  private seq = 0;
   private readonly host: PeerWatchHost;
 
   constructor(host: PeerWatchHost) {
@@ -109,24 +111,28 @@ export class PeerWatch {
   }
 
   private async refresh(): Promise<void> {
+    const mine = ++this.seq;
     const both = await this.load();
-    if (!both) return;
+    // 有更晚发起的一轮（或这一轮自己失败）：这份快照已经过期，**连 `seen` 也不许回写**。
+    // 否则旧快照会把 `seen` 退到旧 id、旧消息被当成新的重弹一次，下一轮 12 秒又把新消息再弹一次
+    // （评审 ③）。乱序只在「后来又发起过一轮」时才有害，所以比一个序号就够。
+    if (!both || mine !== this.seq) return;
     this.paintUnread(both.threads);
     await this.notifyNewest(both.threads, both.view);
   }
 
-  private async load(): Promise<{ view: View; threads: Thread[] } | null> {
-    let view: View;
-    let data: { threads?: Thread[] };
+  private async load(): Promise<{ view: View | null; threads: Thread[] } | null> {
     try {
       const [a, b] = await Promise.all([fetch("/api/peer"), fetch("/api/peer/threads")]);
       if (!a.ok || !b.ok) return null;
-      view = (await a.json()) as View;
-      data = (await b.json()) as { threads?: Thread[] };
+      // 旧桥 / 被裁剪的响应可能回 `null`：类型断言不会替我们挡，`data.threads` 会当场抛，
+      // 而调用点是不带 catch 的 `void this.refresh()` —— 那一轮徽标与通知就白白跳过了。
+      const view = (await a.json()) as View | null;
+      const data = (await b.json()) as { threads?: Thread[] } | null;
+      return { view, threads: Array.isArray(data?.threads) ? data.threads : [] };
     } catch {
       return null;
     }
-    return { view, threads: Array.isArray(data.threads) ? data.threads : [] };
   }
 
   private paintUnread(threads: Thread[]): void {
@@ -134,7 +140,7 @@ export class PeerWatch {
     this.paint();
   }
 
-  private async notifyNewest(threads: Thread[], view: View): Promise<void> {
+  private async notifyNewest(threads: Thread[], view: View | null): Promise<void> {
     const newest = PeerWatch.newest(threads);
     const last = newest?.last;
     if (!newest || !last) return;
@@ -170,9 +176,9 @@ export class PeerWatch {
   }
 
   /** 各种「这条不该弹」的理由：自己发的、静音且不紧急、免打扰、正看着弹层、开关关着。 */
-  private silent(last: LastMsg, thread: Thread, view: View): boolean {
-    if (String(last.from?.nodeId ?? "") === String(view.status?.nodeId ?? "")) return true;
-    if (view.status?.config?.dnd === true) return true;
+  private silent(last: LastMsg, thread: Thread, view: View | null): boolean {
+    if (String(last.from?.nodeId ?? "") === String(view?.status?.nodeId ?? "")) return true;
+    if (view?.status?.config?.dnd === true) return true;
     if (thread.muted === true && !thread.urgent && !thread.mention) return true;
     if (this.host.looking()) return true;
     return !this.notifyOn();
