@@ -142,6 +142,13 @@ try {
       close() {}
     }
     Object.defineProperty(w, "Notification", { value: FakeNotification, configurable: true });
+    // 点气泡复制走 `navigator.clipboard.writeText`：headless 里真写没权限，桩一下才验得了行为
+    // （评审 #854-17：原来只断言 title，点击行为本身没有任何覆盖）。
+    w.__copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => void w.__copied.push(text) },
+    });
   });
 
   const edits = [];
@@ -179,15 +186,21 @@ try {
     const b = bubble.getBoundingClientRect();
     return {
       opacity: getComputedStyle(btn).opacity,
-      insideBubble: r.top >= b.top - 2 && r.right <= b.right + 2 && r.left > b.left,
+      // 用户 2026-12-02 ① 之后它挪到气泡外面了：水平方向整块分开，纵向还得紧挨着气泡
+      // （只看水平的话，按钮被挤到下一行或行外很远处也照样绿，评审 #854-7）。
+      outsideBubble: (r.right <= b.left - 2 || r.left >= b.right + 2) && r.bottom > b.top + 2 && r.top < b.bottom - 2,
       title: bubble.getAttribute("title"),
-      cursor: getComputedStyle(bubble).cursor,
     };
   });
   check("① 每颗气泡右上角都有一颗「⋯」", Boolean(more));
   check("① 它常显（不靠 hover）", more?.opacity === "1", `opacity=${more?.opacity}`);
-  check("① 它落在气泡右上角内侧", more?.insideBubble === true);
-  check("① 气泡不再写「点击复制」", more?.title === null, `title=${more?.title}`);
+  check("① 它落在气泡外面（不压内容）", more?.outsideBubble === true);
+  check("① 气泡提示写着「点击复制」", more?.title === "点击复制", `title=${more?.title}`);
+  // 提示得和行为一致：点一下正文真的进剪贴板（不是只看 title 就算过）。
+  await page.click(".stream .msg .bub");
+  await sleep(150);
+  const copied = await page.evaluate(() => window.__copied ?? []);
+  check("① 点气泡真的复制正文", copied.includes("在吗？"), JSON.stringify(copied));
 
   await page.click(".stream .msg .msg-more");
   await page.waitForSelector("#layer .menu", { timeout: 3000 });

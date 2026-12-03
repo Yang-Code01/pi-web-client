@@ -4,7 +4,7 @@ import type { Sfx } from "./game-sfx.ts";
 import type { SeatNo, TableEvent } from "./game-types.ts";
 
 /**
- * 一条牌桌事件在页面上产生的**动静**（D502）：印章、报牌、音效、气泡、道具、震屏。
+ * 一条牌桌事件在页面上产生的**动静**（D507）：印章、报牌、音效、气泡、道具、震屏。
  *
  * 从 `game-table.ts` 的 `onEvent` 里搬出来的（那个 switch 圈复杂度 28，D498 的上限 15）：
  * 这里按 `type` 查表，一个事件一支小函数，加新事件不用再动一支长 switch。

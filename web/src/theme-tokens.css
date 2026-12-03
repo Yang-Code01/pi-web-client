@@ -22,6 +22,9 @@
   --text: #1d1d1f;
   --dim: #515154;
   --faint: #636366;
+  /* 「空闲 / 未启用」的状态点：要比文字退后一层。浅色里 --faint 本身就够暗；
+     深色里 --faint 亮到接近正文，所以落到描边那一档（#857 评审，原值 #4b5563）。 */
+  --dot-idle: var(--faint);
   /* 信号色四档：本色 / 淡底 / 淡边 / 亮底上的深字 */
   --accent: #007aff;
   --accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
@@ -44,6 +47,27 @@
   --danger-bg: #fff0f1;
   --danger-dim: #f7c6cb;
   --danger-ink: #ffffff;
+  /* mask-image 的遮罩墨色：只认 alpha，三套主题都是纯黑。**只给 mask 用**——
+     可见的阴影 / 描边要墨色请用 --mix-black（把 --mask-ink 用在那里，以后给它加主题覆盖时
+     遮罩没变、那批阴影会跟着变色）。 */
+  --mask-ink: #000;
+  /* 混色端点：`color-mix(in srgb, var(--accent) 88%, var(--mix-white))` 里的「往白 / 往黑」。
+     它们不是颜色，是调 lighten/darken 的两个端点，所以不跟主题走。 */
+  --mix-white: #ffffff;
+  --mix-black: #000000;
+  /* 任意彩色实底上的白字：产物类型徽标的 kind 色、按类上色的标签（`--c`）之类。
+     不能用 --accent-ink —— 那个跟着用户选的强调色在 #fff / #1d1d1f 之间跳，
+     浅强调色配白字、深强调色配彩底都会掉对比度（PR #857 评审第 2、4 条）。 */
+  --ink-on-color: #ffffff;
+  /* 媒体查看器（图片 / 视频）的衬底：媒体自己要的纯黑，不是界面底色。 */
+  --media-back: #000;
+  /* 媒体 / 预览的纸面与深底：iframe 里的文档、幻灯片、图片查看器。**不跟主题走** ——
+     白纸在深色主题下也得是白的，否则预览看起来像坏了。 */
+  --media-paper: #ffffff;
+  --media-ink: #ffffff;
+  --media-surface: #14181e;
+  /* 深色提示气泡（悬停在图上那种）。三套主题都是同一个深色。 */
+  --tooltip-back: #171b21;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --r: 12px;
@@ -51,6 +75,10 @@
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --dur-1: 140ms;
   --dur-2: 180ms;
+  /* 弹簧类过渡（按下回弹、展开、宽度推进）的时长：比 dur-2 略长，留出回弹的余量。
+     mac 面在 mac-base.css 覆盖成 250ms（那边 dur-1 160 / dur-2 300）；两处都是「这一套主题里
+     比常规过渡慢一点的那一档」，值不相等是因为两套主题的基准不同。 */
+  --dur-spring: 200ms;
   /* 视口单位的「缩放修正」：`#app` 上挂着 zoom，CSS 里的 `78vh` 会被再乘一次缩放（D123 的同一个坑）。
      要写几成视口，就写 `calc(var(--vh1) * 78)` —— 这已经是 1% 视口高、除过缩放的长度，
      乘上 zoom 之后刚好就是 78% 视口。宽度的 `--vw1` 同理。
@@ -77,6 +105,7 @@
   --text: #f5f5f7;
   --dim: #b8b8bd;
   --faint: #a1a1a6;
+  --dot-idle: var(--line-strong);
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
   --accent-ink: #04202b;
@@ -92,6 +121,8 @@
   --warn-bg: #2b2508;
   --warn-dim: #4a400f;
   --danger: #ff453a;
+  /* 深色主题的 danger 是亮红，反相字要用深墨（白字只有 3.7:1）。 */
+  --danger-ink: #10141a;
   --danger-bg: #331311;
   --danger-dim: #55221e;
   color-scheme: dark;
@@ -111,6 +142,7 @@
   --text: #eef1f7;
   --dim: #b3bccc;
   --faint: #a3adbf;
+  --dot-idle: var(--line-strong);
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, #171c26);
   --accent-ink: #04202b;
@@ -125,6 +157,7 @@
   --warn: #ffd60a;
   --warn-bg: #2a2614;
   --warn-dim: #48401b;
+  --danger-ink: #10141a;
   --danger: #ff453a;
   --danger-bg: #33171d;
   --danger-dim: #55252b;

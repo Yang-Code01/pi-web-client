@@ -1,5 +1,5 @@
 /**
- * 斗地主牌桌的**形状**（D502）：座位、事件、快照、动作。只有类型与几个常量，没有逻辑 ——
+ * 斗地主牌桌的**形状**（D507）：座位、事件、快照、动作。只有类型与几个常量，没有逻辑 ——
  * `table.ts` 顶到了 `max-lines` 800 的线（D498），这些形状留在里面等于让每一处小改动
  * 都挤同一个文件。
  *
@@ -16,7 +16,7 @@ export type Phase = "room" | "bidding" | "playing" | "ended";
 export const OFFLINE_MS = 45_000;
 /** 连续这么多次超时就一直托管到本局结束。 */
 export const MAX_TIMEOUTS = 3;
-/** 桌号 4 位数字、桌令牌 16 位十六进制（D502）。 */
+/** 桌号 4 位数字、桌令牌 16 位十六进制（D507）。 */
 export const TABLE_ID_RE = /^\d{4}$/;
 export const TOKEN_RE = /^[0-9a-f]{16}$/;
 

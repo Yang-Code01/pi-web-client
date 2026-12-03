@@ -17,15 +17,19 @@ interface Kind {
   label: string;
   /** 类型块的底色。 */
   color: string;
+  /** 底色上该用哪种字：亮底（橙 #ff9f0a / 绿 #34c759 / 灰 #8e8e93）用深字；
+   *  蓝与紫调深过，白字也过 4.5:1 —— 见 `docs/UI-STYLE.md` §5 的七类实测。 */
+  ink: string;
   exts: string[];
 }
 
 const KINDS: Kind[] = [
-  { id: "style", label: "样式", color: "#2f7cf6", exts: ["css", "scss", "sass", "less", "styl"] },
+  { id: "style", label: "样式", color: "#2069d8", ink: "#ffffff", exts: ["css", "scss", "sass", "less", "styl"] },
   {
     id: "script",
     label: "脚本",
     color: "#3178c6",
+    ink: "#ffffff",
     exts: [
       "ts",
       "tsx",
@@ -54,27 +58,30 @@ const KINDS: Kind[] = [
       "sql",
     ],
   },
-  { id: "page", label: "页面", color: "#ff9f0a", exts: ["html", "htm", "vue", "svelte", "astro"] },
+  { id: "page", label: "页面", color: "#ff9f0a", ink: "#10141a", exts: ["html", "htm", "vue", "svelte", "astro"] },
   {
     id: "image",
     label: "图片",
-    color: "#af52de",
+    color: "#9d43cc",
+    ink: "#ffffff",
     exts: ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "avif", "heic", "pdf"],
   },
   {
     id: "doc",
     label: "文档",
     color: "#8e8e93",
+    ink: "#10141a",
     exts: ["md", "markdown", "mdx", "txt", "doc", "docx", "rtf", "adoc"],
   },
   {
     id: "data",
     label: "数据",
     color: "#34c759",
+    ink: "#10141a",
     exts: ["json", "jsonl", "yaml", "yml", "toml", "csv", "tsv", "xls", "xlsx", "db", "sqlite"],
   },
 ];
-const OTHER: Kind = { id: "other", label: "其他", color: "#636366", exts: [] };
+const OTHER: Kind = { id: "other", label: "其他", color: "#636366", ink: "#ffffff", exts: [] };
 
 /** 类型块上的字：太长的扩展名换成更好认的写法。 */
 const BADGE: Record<string, string> = {
@@ -160,7 +167,7 @@ function fan(items: TurnArtifact[]): HTMLElement {
   wrap.classList.toggle("is-stack", kinds.length > 1);
   for (const k of kinds) {
     const sheet = el("i", "ac-sheet");
-    sheet.style.setProperty("--c", k.color);
+    sheet.style.setProperty("--c", k.color); // 叠纸没有文字，不需要 --c-ink
     wrap.append(sheet);
   }
   return wrap;
@@ -189,6 +196,7 @@ function tile(item: TurnArtifact): HTMLElement {
   box.title = item.writes > 1 ? `${item.path} ×${item.writes}` : item.path;
   const badge = el("span", "ac-badge", badgeOf(item.path));
   badge.style.setProperty("--c", k.color);
+  badge.style.setProperty("--c-ink", k.ink);
   const quote = actButton(tr("引用"), tr("把路径引用到输入框"), "quote", () => {
     window.dispatchEvent(new CustomEvent("pi-quote", { detail: { path: item.path } }));
   });

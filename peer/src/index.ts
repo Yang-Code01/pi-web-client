@@ -145,7 +145,7 @@ const game = new GameService({
   messages,
   log,
 });
-// 别人投过来的成绩（D502）：本机自己不参战也是记在这一台机器上。
+// 别人投过来的成绩（D507）：本机自己不参战也是记在这一台机器上。
 messages.gameResultHook = (payload, from) => game.recordResult(payload, from);
 
 const server = createPeerServer({

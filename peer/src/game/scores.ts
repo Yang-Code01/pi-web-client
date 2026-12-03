@@ -1,7 +1,7 @@
 import { readJson, statePath, writeJson } from "../config.ts";
 
 /**
- * 自己的斗地主成绩（D502）：按 nodeId 落在每台机器自己身上。
+ * 自己的斗地主成绩（D507）：按 nodeId 落在每台机器自己身上。
  * 房主每局结算后把 delta 按人投递过来，本机只记「我自己」这一份，别人的总分不在这里。
  */
 export interface ScoreRecord {

@@ -2,7 +2,7 @@ import { canPlay } from "../../../peer/src/game/rules.ts";
 import { faceOf } from "./game-cards.ts";
 
 /**
- * 领出时的「提示」候选（D502）：把手里能出的牌型列一遍，连点提示就一份一份轮着换。
+ * 领出时的「提示」候选（D507）：把手里能出的牌型列一遍，连点提示就一份一份轮着换。
  *
  * 跟牌时的候选来自 `peer/src/game/ai.ts` 的 `findMoves`（托管用的是同一份）；
  * 领出时它用不上（它要一个「上家」）。两边都只生成**候选**，合不合法仍由 `canPlay()`

@@ -37,13 +37,13 @@ export type {
 export { MAX_TIMEOUTS, OFFLINE_MS, SEATS, TABLE_ID_RE, TOKEN_RE } from "./table-types.ts";
 
 /**
- * 一张斗地主桌的全部权威状态（D502：状态只活在开桌那台机器的 peer 进程内存里）。
+ * 一张斗地主桌的全部权威状态（D507：状态只活在开桌那台机器的 peer 进程内存里）。
  *
  * 这个类不碰网络、不碰文件、不碰时钟：超时由外面的定时器调 `tick(now)` 推，
  * 结算与投递由 `onRoundEnd` 回调交给 GameService。这样测试可以直接把 `now` 往后拨。
  */
 
-/** 每一手的思考时间（D502）：页面也读它画倒计时环，别在这里另写一个数字。 */
+/** 每一手的思考时间（D507）：页面也读它画倒计时环，别在这里另写一个数字。 */
 export { TURN_MS };
 
 /** 从手里拿掉这几张；拿不出来就报「手里没有这几张牌」。 */
@@ -222,7 +222,7 @@ export class Table {
     return seat === null ? null : this.seats[seat]!.key;
   }
 
-  /** 心跳：state 轮询也算（D502），所以托管的人自己回来拉一次就恢复了「在线」。 */
+  /** 心跳：state 轮询也算（D507），所以托管的人自己回来拉一次就恢复了「在线」。 */
   heartbeat(nodeId: string, now = this.now()): void {
     const seat = this.seatOf(nodeId);
     if (seat !== null) this.touch(seat, now);
@@ -384,7 +384,7 @@ export class Table {
       } else {
         bid.pos++;
         if (bid.pos >= bid.order.length) {
-          // 三家都不叫：重发（D502）。
+          // 三家都不叫：重发（D507）。
           this.log("三家都不叫，重发");
           this.startRound(now);
           return;
@@ -412,7 +412,7 @@ export class Table {
     if (seat === null || seat === undefined) throw new TableError("还没有人叫地主", 400);
     this.landlord = seat;
     this.hands[seat] = sortCards([...this.hands[seat], ...this.bottom]);
-    // 地主定了先加倍（D501：照 QQ 的节奏 —— 地主先选，两个农民按座位各选一次），
+    // 地主定了先加倍（D506：照 QQ 的节奏 —— 地主先选，两个农民按座位各选一次），
     // 三个人都选完才真的开打。所以 `phase` 这时还是 bidding，靠 bidStage 区分。
     const order: Seat[] = [seat, ((seat + 1) % 3) as Seat, ((seat + 2) % 3) as Seat];
     this.bid = { stage: "double", order, pos: 0, robQueue: [], candidate: seat };
@@ -552,7 +552,7 @@ export class Table {
     const landlordWin = winner === landlord;
     const spring = landlordWin && this.farmerPlays === 0;
     const antiSpring = !landlordWin && this.landlordPlays <= 1;
-    // 两个农民按座位升序，settle 的 farmers 也按这个顺序；各自加倍互不影响（D504）。
+    // 两个农民按座位升序，settle 的 farmers 也按这个顺序；各自加倍互不影响（D509）。
     const farmerSeats = SEATS.filter((seat) => seat !== landlord);
     const score = settle({
       landlordWin,
@@ -597,7 +597,7 @@ export class Table {
     } catch (err) {
       this.log(`结算回调失败：${(err as Error).message}`);
     }
-    // 掉线/托管的人结算后自动释放座位（D502）。
+    // 掉线/托管的人结算后自动释放座位（D507）。
     for (const seat of SEATS) {
       const s = this.seats[seat];
       if (s && (s.auto || now - s.lastSeen > OFFLINE_MS)) this.releaseSeat(seat, now);
@@ -633,7 +633,7 @@ export class Table {
       return;
     }
     if (this.phase === "bidding" || this.phase === "playing") {
-      // 局中离开：先把座位释放掉，剩下的牌由托管打完（D502）。
+      // 局中离开：先把座位释放掉，剩下的牌由托管打完（D507）。
       // 只有轮到自己时才把截止时间压到现在 —— 否则正在出牌的那个人会被立刻按超时替掉。
       this.releaseSeat(seat, now);
       if (this.turn === seat) this.deadlineAt = Math.min(this.deadlineAt || now, now);

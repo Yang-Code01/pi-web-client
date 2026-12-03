@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { statePath } from "./config.ts";
 import { applyEdit } from "./edit-fold.ts";
+import { isMessage, summarizeTail } from "./thread-tail.ts";
+
+/** 已读水位的判据（D299）：`messages` / `http` 从这儿拿，实现跟会话行那套在一起。 */
+export { afterWatermark } from "./thread-tail.ts";
 import type { AnnouncePayload } from "./announce.ts";
 import type { ThreadMeta } from "./threads.ts";
 import type { GameInvite, GameResultPayload } from "./game/card.ts";
@@ -110,11 +114,11 @@ export interface Entry {
    */
   announce?: AnnouncePayload;
   /**
-   * 斗地主邀请卡（D502）：同样是 `kind:"text"`，旧版本看到的是 `text` 那句
+   * 斗地主邀请卡（D507）：同样是 `kind:"text"`，旧版本看到的是 `text` 那句
    * 「XXX 邀请你来打斗地主」，认识它的页面画成带「加入」的卡片。
    */
   game?: GameInvite;
-  /** 一局的成绩（房主按人投递，D502）：本机收到后记进 `game/scores.json`。 */
+  /** 一局的成绩（房主按人投递，D507）：本机收到后记进 `game/scores.json`。 */
   gameResult?: GameResultPayload;
 }
 
@@ -170,7 +174,8 @@ export interface ThreadSummary {
   nickname: string;
   hostname: string;
   port: number;
-  last: Entry | null;
+  /** 最后一条可显示的消息；全被撤回时带 `recalled`（页面 `preview()` 说「撤回了一条消息」）。 */
+  last: (Entry & { recalled?: boolean }) | null;
   count: number;
   online: boolean;
   /** 对端报的状态：online / away / busy（旧对端没有这个字段，按 online 算）。 */
@@ -198,20 +203,8 @@ export interface ThreadSummary {
 
 const TAIL_BYTES = 512 * 1024;
 
-/** 这段文字有没有 @ 到我（`@所有人` 也算）。正文可能是富文本 HTML，先剥标签。 */
-export function mentioned(text: string, name: string | undefined): boolean {
-  const plain = text.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
-  if (plain.includes("@所有人")) return true;
-  return Boolean(name) && plain.includes(`@${name}`);
-}
-
 function safeName(nodeId: string): string {
   return nodeId.replace(/[^a-zA-Z0-9_-]/g, "_");
-}
-
-/** 视图里要显示的三种「一条消息」：回执不占位，撤回也不单独占位（它把原气泡换掉）。 */
-function isMessage(entry: Entry): boolean {
-  return entry.kind === "text" || entry.kind === "file" || entry.kind === "mixed" || entry.kind === "note";
 }
 
 /**
@@ -417,43 +410,26 @@ export class History {
     for (const name of files) {
       const nodeId = name.slice(0, -".jsonl".length);
       const tail = this.read(nodeId, 2000);
-      let last: Entry | null = null;
-      for (let i = tail.length - 1; i >= 0; i -= 1) {
-        if (isMessage(tail[i])) {
-          last = tail[i];
-          break;
-        }
-      }
+      const meta = input.meta(nodeId);
+      // 撤回折进最后一条 / 未读：被撤回的那条不算「最后说了什么」，也不该继续挂在红点上。
+      const { last, unread, urgent, mention } = summarizeTail(tail, {
+        me: input.me,
+        meName: input.meName,
+        readAt: meta.readAt,
+        readId: meta.readId,
+      });
       const group = nodeId.startsWith("grp-") ? (input.group?.(nodeId) ?? null) : null;
       // 刚建好的群还没人说话：拿最后一条灰条（「X 创建了群」）占住会话行。
-      if (!last && group) last = [...tail].reverse().find((entry) => entry.kind === "sys") ?? null;
-      if (!last) continue;
+      const row = last ?? (group ? ([...tail].reverse().find((entry) => entry.kind === "sys") ?? null) : null);
+      if (!row) continue;
       // 最后一条是我发的（回执 / 回信）时 `last.from` 是我，`from` 为 null：
       // 这时候只有通讯录还记着他的名字，不回退就会把 uuid 前 8 位当昵称显示。
       // 名字先看通讯录：那里是我给他起的备注（D303 改名只改本机），在线表里是他自报的昵称。
       const live = byId.get(nodeId);
       const contact = byContact.get(nodeId);
-      const known = contact ?? live ?? byId.get(last.from.nodeId) ?? byContact.get(last.from.nodeId);
-      const from = last.from.nodeId === nodeId ? last.from : null;
-      const meta = input.meta(nodeId);
-      // 未读 = 对方发来的**消息**：文本与文件都算（D300 之后文件谁都能发，再不计数就会
-      // 出现「文件悄悄落在会话里、列表上一点动静都没有」）。回执与撤回记录不算。
-      let unread = 0;
-      let urgent = false;
-      let mention = false;
-      for (const entry of tail) {
-        if (!isMessage(entry)) continue;
-        if (entry.from.nodeId === input.me) continue;
-        if (meta.readAt !== undefined && !afterWatermark(entry, meta.readAt, meta.readId ?? "")) continue;
-        unread += 1;
-        if (entry.priority === "urgent") urgent = true;
-        if (
-          (entry.kind === "text" && mentioned(entry.text ?? "", input.meName)) ||
-          (entry.kind === "mixed" &&
-            entry.parts?.some((part) => part.kind === "text" && mentioned(part.text, input.meName)))
-        )
-          mention = true;
-      }
+      const known = contact ?? live ?? byId.get(row.from.nodeId) ?? byContact.get(row.from.nodeId);
+      const from = row.from.nodeId === nodeId ? row.from : null;
+      // 文字 / 混合消息的条数（会话行的 `count`；未读在 `summarizeTail()` 里算）。
       const texts = tail.filter((entry) => entry.kind === "text" || entry.kind === "mixed").length;
       const anyOnline = group ? group.members.some((m) => m.nodeId !== input.me && byId.has(m.nodeId)) : false;
       out.push({
@@ -461,7 +437,7 @@ export class History {
         nickname: group ? group.name : known?.nickname || from?.nickname || nodeId.slice(0, 8),
         hostname: group ? "" : live?.hostname || known?.hostname || from?.hostname || "",
         port: group ? 0 : (live?.port ?? known?.port ?? from?.port ?? 0),
-        last,
+        last: row,
         count: texts,
         online: group ? anyOnline : byId.has(nodeId),
         status: group ? (anyOnline ? "online" : "offline") : (live?.status ?? (live ? "online" : "offline")),
@@ -472,7 +448,7 @@ export class History {
         pinned: meta.pinned === true,
         muted: meta.muted === true,
         draft: meta.draft ?? "",
-        lastMine: last.from.nodeId === input.me,
+        lastMine: row.from.nodeId === input.me,
         sending: input.pending(nodeId),
         typing: input.typing(nodeId),
         urgent,
@@ -493,15 +469,4 @@ export class History {
     }
     return out.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.last?.at ?? 0) - (a.last?.at ?? 0));
   }
-}
-
-/**
- * 一条消息在不在水位之后。
- *
- * 同毫秒没法靠时间区分（uuidv7 的随机位不保证顺序），用 id 字典序兜底：它只在本机一致，
- * 而水位本来也只在本机用 —— 不拿它跟对端对表。
- */
-export function afterWatermark(entry: Pick<Entry, "at" | "id">, readAt: number, readId: string): boolean {
-  if (entry.at !== readAt) return entry.at > readAt;
-  return readId ? entry.id > readId : true;
 }

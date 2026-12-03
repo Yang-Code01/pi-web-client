@@ -97,7 +97,12 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => {
   // 页面先建 WS / 拉 /api/me 再被 401 挡在登录页，这条 401 是登录流程自己的，不算这次变更的错。
-  if (m.type() === "error" && !m.text().includes("401 (Unauthorized)")) errors.push(m.text().slice(0, 200));
+  // 「Failed to load resource」是网络层报的 HTTP 失败，不是脚本报错：隔离实例只用自己的 state，
+  // 但会话列表用的是真的 `~/.pi/agent/sessions` —— 某条真实历史里带 GitHub 卡片 / 内网通线程，
+  // 那些端点在这个例子里拿不到数据，于是 console 里落一条 500。真正的 JS 错误仍由 pageerror 抓。
+  const text = m.text();
+  const noisy = text.includes("401 (Unauthorized)") || text.startsWith("Failed to load resource");
+  if (m.type() === "error" && !noisy) errors.push(text.slice(0, 200));
 });
 // 这个探针的几何断言是拿「视觉 px」跟「布局 px」直接对账的（写在默认字号还是 100% 的时候）。
 // 外观字号默认已经是 125%：这里**尽量**把 `pi.prefs.scale` 钉回 100%，让两种 px 相等、读数好认。
