@@ -336,11 +336,20 @@ try {
   await page.screenshot({ path: path.join(OUT, "5-view-in-terminal.png") });
 
   // 5b) 展开条开着时把这一组最后一个 AI 关掉：展开条要跟着收起，不留一整条「AI 开的 0」。
+  const aiBlocks = () => dock.locator('.term-tray-sec[data-group="ai"] .term-blk');
   await openPop("ai");
   assert(await dock.locator('.term-tray-sec[data-group="ai"]').isVisible(), "AI 段的展开条开着");
-  while ((await dock.locator('.term-tray-sec[data-group="ai"] .term-blk').count()) > 0) {
+  // 先得有块可关：AI 段本来就是空的话，下面两条断言会白过，这条检查等于空转。
+  const aiCount = await aiBlocks().count();
+  assert(aiCount > 0, `AI 段里有可关的块（${aiCount} 个）`);
+  // 有上限地关，每一步都用带超时的 until：点不动（关闭链路回归）时报超时，别把探针挂死在这里。
+  for (let left = aiCount; left > 0; left -= 1) {
     await dock.locator('.term-tray-sec[data-group="ai"] .term-blk-x').first().click();
-    await sleep(150);
+    await until(
+      async () => (await aiBlocks().count()) === left - 1,
+      4000,
+      `关掉第 ${aiCount - left + 1} 个 AI 块后还剩 ${left - 1} 个`,
+    );
   }
   await until(async () => await dock.locator(".term-tray").isHidden(), 4000, "AI 空了之后展开条收起");
   assert(await dock.locator('.term-grp[data-group="ai"]').isHidden(), "空的 AI 段整段隐藏");

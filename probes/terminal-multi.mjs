@@ -293,10 +293,17 @@ await sleep(200);
 await page.locator(".term-body:not([hidden])").click();
 await page.keyboard.type("exit 7");
 await page.keyboard.press("Enter");
-ok(
-  await waitFor(async () => (await page.locator(`.term-blk[data-id="${exitId}"].term-blk-bad`).count()) === 1, 15000),
-  `退出的那一行变成 ✗${bad ? "" : ""}`,
+const exitRow = () => page.locator(`.term-blk[data-id="${exitId}"]`);
+const exited = await waitFor(
+  async () => (await page.locator(`.term-blk[data-id="${exitId}"].term-blk-bad`).count()) === 1,
+  15000,
 );
+// 失败时把现场写进断言：类名与行上的退出码，总比一句「变成 ✗」能定位。
+const exitClass = (await exitRow().count())
+  ? ((await exitRow().getAttribute("class")) ?? "")
+  : "(这一行已经不在 DOM 里)";
+const exitCode = (await exitRow().count()) ? ((await exitRow().locator(".term-blk-code").textContent()) ?? "") : "";
+ok(exited, `退出的那一行变成 ✗（class=${exitClass}，行上写着 ${exitCode || "空"}）`);
 ok((await page.locator(`.term-blk[data-id="${exitId}"] .term-blk-code`).textContent()) === "✗7", "行上写着退出码 7");
 await openPop();
 ok(await minePop().locator(".term-tray-prune").isVisible(), "有已退出的终端了，「清掉已退出的」露面");

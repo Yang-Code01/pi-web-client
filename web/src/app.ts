@@ -1728,8 +1728,6 @@ export class App {
     const term = this.wideBtn(TOPBAR_ICON.terminal, tr("终端"));
     term.dataset.act = "terminal";
     term.title = tr("在这台电脑上开一个真的 shell（本机 / 局域网可用，公网隧道下禁用）");
-    // 收起/打开两态会改写 title（说明怎么回来），关掉之后要能退回这句能力说明而不是一句光秀秀的「终端」。
-    this.term.termIdleTitle = term.title;
     // aria-label 永远跟 title 一致（paintTermButton 也是这么写的）：以前这里先写了个短名「终端」，
     // 在 `term.list` 回来之前读屏器听到的和悬停看到的不一样。
     term.setAttribute("aria-label", term.title);
@@ -4753,6 +4751,8 @@ export class App {
     show("artifacts", files, tr("本会话写过的文件（md / html / 图片…点开预览）"), true);
     show("terminal", term, tr("在这台电脑上开一个真的 shell（本机 / 局域网可用，公网隧道下禁用）"));
     // 数量 / AI 计数由 TermDock 画：setWideLabel() 会清掉它们，切会话 / 改语言都经过这里。
+    // 没有终端时它用 termIdleTitle 写回 title / aria-label —— 永远记刚写进去的那句，切语言才跟得上。
+    this.term.termIdleTitle = term.title;
     this.term.paintTermButton();
     this.setWideLabel(fs, TOPBAR_ICON.files, tr("文件管理器|顶栏按钮"));
     show("files", fs, tr("文件资源管理器：浏览这台电脑的盘符与目录，打开或直接编辑文本文件"), true);
