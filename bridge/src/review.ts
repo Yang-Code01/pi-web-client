@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { ensureDir, piChildEnv, quarantineStateFile, readJsonChecked, stateDir, statePath } from "./paths.ts";
 import { resolvePi } from "./pi.ts";
+import { LANG_NAME, buildPrompt, previewArgs, reviewArgs, type ReviewLang } from "./review-prompt.ts";
 import { localRepoName, resolvePullRequest } from "./gitpr.ts";
 import { isCommitSha, tipTargetOf } from "./frames.ts";
 import type {
@@ -38,6 +39,10 @@ import type {
 } from "./frames.ts";
 
 // 形状住在 `frames.ts`（桥与页面共用一份），这里给本文件与其它桥模块沿用原来的名字。
+// 提示词与 argv 住 `review-prompt.ts`、判活与换家重试住 `review-stall.ts`（D518）—— 这里只转出去，
+// 读者与老调用点不用改 import 路径。
+export { LANG_NAME, buildPrompt, diffCommandFor, previewArgs, reviewArgs } from "./review-prompt.ts";
+export type { ReviewLang } from "./review-prompt.ts";
 export type {
   ReviewFinding,
   ReviewMark,
@@ -196,138 +201,11 @@ export interface PreviewTarget {
   cwd: string;
 }
 
-/** `ocr delegate preview` 的 argv（不含 ocr 自身）。三种模式一一对应。 */
-export function previewArgs(t: PreviewTarget): string[] {
-  const args = ["delegate", "preview"];
-  if (t.mode === "range" || t.mode === "pr") {
-    args.push("--from", String(t.base ?? "").trim() || "HEAD", "--to", String(t.target ?? "").trim() || "HEAD");
-  } else if (t.mode === "commit") {
-    args.push("-c", String(t.commit ?? "").trim() || "HEAD");
-  }
-  args.push("--format", "json");
-  return args;
-}
-
-/** 提示词里给 agent 的那条取 diff 的命令：要求它与 ocr 的分片口径一致。 */
-export function diffCommandFor(p: Preview, file: string): string {
-  const target = p.to || "HEAD";
-  if (p.mode === "commit") return `git --no-pager diff ${target === "HEAD" ? "HEAD" : target}~1 ${target} -- ${file}`;
-  if (p.mode === "range" || p.mode === "pr") {
-    const base = p.mergeBase || p.from || "HEAD";
-    return `git --no-pager diff ${base}..${target} -- ${file}`;
-  }
-  return `git --no-pager diff HEAD -- ${file}`;
-}
-
-// ---------------------------------------------------------------------------
-// 提示词
-// ---------------------------------------------------------------------------
-
-const LANG_NAME = { zh: "中文", en: "English", ja: "日本語" } as const;
-export type ReviewLang = keyof typeof LANG_NAME;
-
-const PROTOCOL = `你是代码评审员。只按下面给的规则与文件清单工作，不去改任何文件。
-
-输出协议（必须严格遵守）：
-- 最后**只输出一个 JSON 对象**，不要解释、不要寒暄；可以用一个 \`\`\`json 围栏包住。
-- 形状：
-  {"findings":[{"path":"相对路径","content":"一句话说清问题与影响","start_line":12,"end_line":14,"category":"bug|security|performance|maintainability|test|style|documentation|other","severity":"critical|high|medium|low","existing_code":"命中的原文片段（必须逐字来自文件）","suggestion_code":"可选的修改片段"}],"skipped":[{"path":"相对路径","reason":"为什么没评"}]}
-- 清单里的**每一个文件**都要交代：出现在 findings 里算 reviewed，没评的放 skipped 并写 reason，不许漏。
-- 先看 diff（git --no-pager diff / git show）。只有光看 diff 判断不了时才读整个文件，**不要**在整个仓库里检索无关代码 —— 那些 token 不会让意见变准。
-- 定位必须指向改动的那几行；找不到确切行就给 start_line: 0，不要编行号。
-- 只报真问题：没有缺陷就别硬凑，findings 允许是空数组。
-- 不报风格偏好、不报「建议加注释」这类空话；说不清影响的不报。`;
-
 /** 把可评文件切成若干组（每组的文件由一个子进程评完）。 */
 export function chunkFiles<T>(files: readonly T[], size = GROUP_FILES): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < files.length; i += Math.max(1, size)) out.push(files.slice(i, i + Math.max(1, size)));
   return out;
-}
-
-/** 一次评审的提示词。规则来自 `ocr delegate rule`（可能为空），语言跟着界面走。 */
-export function buildPrompt(
-  p: Preview,
-  lang: ReviewLang,
-  rules: string,
-  group?: { index: number; total: number },
-  history: readonly ReviewHistoryItem[] = [],
-): string {
-  const files = p.files.map((f) => `- ${f.path}${f.status ? `（${f.status}）` : ""}`).join("\n");
-  const cmd = diffCommandFor(p, "<文件>");
-  const range =
-    p.mode === "commit"
-      ? `这次评的是单个提交 ${p.to || "HEAD"}。`
-      : p.mode === "pr"
-        ? `这次评的是一个 GitHub PR：${p.from || "?"} 到 ${p.to || "HEAD"}（合并基准 ${p.mergeBase || "未知"}）。`
-        : p.mode === "range"
-          ? `这次评的是 ${p.from || "?"} 到 ${p.to || "HEAD"} 的改动（合并基准 ${p.mergeBase || "未知"}）。`
-          : `这次评的是工作区里未提交的改动。`;
-  const rulesBlock = rules.trim() ? `\n## 这个仓库命中的规则\n\n${rules.trim()}\n` : "";
-  // 自动评审换模型时不带记忆：不把「判过了」写进来，新的一家就会把同一件事再提一遍（D476）。
-  const historyBlock = history.length
-    ? [
-        "",
-        "## 前几轮已经判定过的（不要重开）",
-        "",
-        "下面是之前几轮里逐条的判定与理由，评的是同一份 PR 的早期版本。",
-        "只有当①这次的改动引入了新问题，或②那条判定事实上错了，才再提；提之前先写清是哪一条、错在哪。",
-        "原样重提、换个说法再提一遍，都算噪声。",
-        "",
-        ...history.map(
-          (h) =>
-            `- ${h.path}:${h.line || "-"} · ${h.category || "other"}${h.round ? ` · 第 ${h.round} 轮` : ""} · ${h.verdict || "judged"}：${h.why}${h.content ? `（原意见：${h.content}）` : ""}`,
-        ),
-      ].join("\n")
-    : "";
-  return [
-    PROTOCOL,
-    "",
-    group && group.total > 1
-      ? `## 分组\n\n这次评审分了 ${group.total} 组，你只负责第 ${group.index} 组：只评下面这些文件，评完就把 JSON 交回来，不要去看别的文件。\n`
-      : "",
-    `## 本次范围\n\n${range}`,
-    "",
-    `取 diff 的命令（把 <文件> 换成清单里的路径）：\`${cmd}\``,
-    "需要更多上下文时，可以读整个文件、也可以在仓库里检索；不要改文件、不要跑测试、不要提交。",
-    rulesBlock,
-    historyBlock,
-    `## 要评的文件\n\n${files}`,
-    "",
-    `## 语言\n\ncontent / reason 用${LANG_NAME[lang]}写；existing_code 与 suggestion_code 必须是原文代码，不翻译。`,
-  ].join("\n");
-}
-
-// ---------------------------------------------------------------------------
-// 子进程参数
-// ---------------------------------------------------------------------------
-
-/**
- * 评审子进程的 argv（不含 node 与 pi 的 cli 路径）。
- *
- * `--tools` 是**整份替换**默认工具：只留 read/bash/grep/find/ls，`edit`/`write` 根本不存在，
- * 所以「评审进程改不了工作区」是 argv 保证的，不是提示词求它别改。`-ne` 让扩展一个都不加载，
- * `-nc` 不读 AGENTS.md（评审口径只认 OCR 的规则，不认本仓库的自述）。
- */
-export function reviewArgs(o: { model?: string; provider?: string; thinking?: string }): string[] {
-  const args = [
-    "--mode",
-    "json",
-    "--print",
-    "--no-session",
-    "--tools",
-    "read,bash,grep,find,ls",
-    "--no-context-files",
-    "--no-skills",
-    "--no-prompt-templates",
-    "--no-mcp",
-    "-ne",
-    "--thinking",
-    o.thinking || "low",
-  ];
-  if (o.provider) args.push("--provider", o.provider);
-  if (o.model) args.push("--model", o.model);
-  return args;
 }
 
 // ---------------------------------------------------------------------------
@@ -778,34 +656,32 @@ export function cleanRuns(repo: string, session = ""): ReviewState {
 // 跑一次
 // ---------------------------------------------------------------------------
 
-const REVIEW_TIMEOUT_MS = 30 * 60_000;
-
-/**
- * 一行输出都没有多久算这孩子卡住了。
- *
- * 正常跑着的 pi 最迟几秒就会吐 session/turn_start 或流式 message_update，所以 90 秒够判断
- * 「它一句话都不说了」；但**工具在跑的时候不适用**（见 `REVIEW_TOOL_QUIET_MS`）。
- * 测试用 `PI_WEB_REVIEW_SILENCE_MS` 把它压进秒级。
- */
-export const REVIEW_SILENCE_MS = Number(process.env.PI_WEB_REVIEW_SILENCE_MS ?? 90_000) || 90_000;
-
-/**
- * 有工具正在跑时的静默上限（默认是基础窗口的 8 倍，12 分钟）。
- *
- * 一条 `grep -rn "x" --include=* .` 在整仓上（含 node_modules、.git）实测安静跑 6 分 5 秒，
- * 期间一行 stdout 都没有 —— 按 90 秒那条规则会把正常干活的孩子杀掉，面板只剩
- * 「第 1 组的评审进程退出码 null」（D484）。工具的开始 / 结束 / 每段输出都会刷新计时，
- * 所以这一条只用来兜「工具自己卡死」。
- */
-export const REVIEW_TOOL_QUIET_MS = REVIEW_SILENCE_MS * 8;
-
-/** 沉默了该不该杀：有工具在跑就放宽到 `REVIEW_TOOL_QUIET_MS`。 */
-export function silenceLimit(toolsInFlight: number): number {
-  return toolsInFlight > 0 ? REVIEW_TOOL_QUIET_MS : REVIEW_SILENCE_MS;
-}
-
-/** 检查间隔：默认 5 秒（基础窗口的 1/18）；测试把窗口压短时跟着压。 */
-const SILENCE_TICK_MS = Math.max(25, Math.min(5_000, Math.floor(REVIEW_SILENCE_MS / 18)));
+// 判活 / 文案 / 换家重试都在 `review-stall.ts` 里（D518）：这个文件已经在体积棘轮上，新能力不往这儿加。
+import {
+  REVIEW_TIMEOUT_MS,
+  SILENCE_TICK_MS,
+  childWhy,
+  clip,
+  firstLine,
+  readFallback,
+  runGroupChild,
+  silenceLimit,
+  toolLabel,
+  windowText,
+  type ReviewFallback,
+} from "./review-stall.ts";
+export {
+  REVIEW_SILENCE_MS,
+  REVIEW_TIMEOUT_MS,
+  REVIEW_TOOL_QUIET_MS,
+  childWhy,
+  clip,
+  runGroupChild,
+  silenceLimit,
+  stallRetryable,
+  windowText,
+} from "./review-stall.ts";
+export type { ReviewFallback } from "./review-stall.ts";
 
 /** 一个会话最多同时在评几条（D420）。数的是**会话**，不是仓库：换个仓库也共用这份额度。 */
 export const MAX_RUNS_PER_SESSION = 2;
@@ -827,6 +703,8 @@ export interface ReviewJobOpts {
   pr?: number;
   model?: string;
   provider?: string;
+  /** D518：这一组卡住时换的那一家（自动评审的孪生模型）。它只有 provider/model 名字，落盘不涉密钥。 */
+  fallback?: ReviewFallback;
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表、单独算留存预算）。 */
   auto?: boolean;
@@ -895,6 +773,7 @@ function readJobOpts(raw: unknown): ReviewJobOpts | null {
   if (!MODES.has(mode as ReviewMode) || !Object.prototype.hasOwnProperty.call(LANG_NAME, lang)) return null;
   const pr = Number(raw.pr);
   const history = sanitizeHistory(raw.history);
+  const fallback = readFallback(raw.fallback);
   return {
     mode: mode as ReviewMode,
     lang: lang as ReviewLang,
@@ -904,6 +783,7 @@ function readJobOpts(raw: unknown): ReviewJobOpts | null {
     pr: Number.isInteger(pr) && pr > 0 ? pr : undefined,
     model: str(raw.model) || undefined,
     provider: str(raw.provider) || undefined,
+    ...(fallback ? { fallback } : {}),
     ...(history.length ? { history } : {}),
   };
 }
@@ -1364,15 +1244,6 @@ function quoteForCmd(args: string[]): string[] {
   return args.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a));
 }
 
-function firstLine(text: string): string {
-  return (
-    (text ?? "")
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find(Boolean) ?? ""
-  );
-}
-
 export interface ChildEvent {
   /** 助手这轮答的话（非助手消息没有）。 */
   text?: string;
@@ -1439,32 +1310,21 @@ export interface ChildResult {
   tokens: number;
   lines: number;
   silent: boolean;
+  /** 被杀那一刻已经安静了多久（毫秒）。复盘要的是这个数，不是窗口长度。 */
+  silentFor: number;
+  /** 判断时用的是哪一档窗口：没工具 = `REVIEW_SILENCE_MS`，有工具 = `REVIEW_TOOL_QUIET_MS`。 */
+  silentWindow: number;
+  /** 被杀那一刻还没结束的工具（`bash: git --no-pager diff …`）；没有工具在跑就是空串。 */
+  stalledTool: string;
+  /** 被 30 分钟硬超时杀的（不是沉默）。 */
+  hardTimeout: boolean;
   /** pi 替 provider 转达的原话（`stopReason: "error"` 的 errorMessage），没有就是空串。 */
   error: string;
 }
 
 /**
- * 「子进程一句话没答」的原因：它自己报的错最有用（`stopReason: "error"` 的 errorMessage，
- * 比如 `connect EHOSTDOWN 192.168.31.36:7863`），其次沉默超时，最后才是「退出码 0、输出 N 行」。
- * 最后那条对定位几乎没用：正常的子进程也是三四十行、也是退出码 0（D454）。
+ * 工具连通不上之类的「原话」判定入口。判活 / 文案 / 换家重试都搬到了 `review-stall.ts`（D518）。
  */
-export function childWhy(res: Partial<ChildResult>): string {
-  const own = String(res.error ?? "").trim();
-  if (own) return own;
-  if (res.silent) return `${Math.round(REVIEW_SILENCE_MS / 1000)} 秒没有任何输出`;
-  return firstLine(String(res.stderr ?? "")) || `退出码 ${res.code ?? "-"}、输出 ${res.lines ?? 0} 行`;
-}
-
-/**
- * 原话可能是一整段上游响应（含内网地址、请求 id、甚至回显的头部）：用户要的是线索，不是搬运。
- * 截断放在「拼进给人看的文案」这一步，子进程交上来的原话本身不丢。
- */
-export function clip(text: string, max = 300): string {
-  const s = String(text ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
-}
 
 /**
  * 「来源整个连不上」的原话 —— 只收**建立连接那一步**的失败：解析不到、路由不到、连接被拒、
@@ -1592,6 +1452,8 @@ export interface StartOptions {
   ghEnv?: NodeJS.ProcessEnv;
   model?: string;
   provider?: string;
+  /** D518：卡住时换一家重试用（自动评审传孪生模型，手评不传）。 */
+  fallback?: ReviewFallback;
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表，留存另算一份预算）。 */
   auto?: boolean;
@@ -1691,6 +1553,7 @@ export function startReview(o: StartOptions): { runId: string; repo: string } {
     model: o.model ?? "",
     provider: o.provider ?? "",
     lang: o.lang,
+    ...(o.fallback?.model ? { fallback: o.fallback } : {}),
     ...(Array.isArray(o.history) && o.history.length ? { history: sanitizeHistory(o.history) } : {}),
   };
   const job: ReviewJob = { runId, repo: root, session, startedAt, opts };
@@ -1851,11 +1714,17 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
     // 自己删。这里保留删除只会让人误以为脑里还有一份。
   };
 
-  /** 起一个子进程评一组：边跑边发进度，结束时把它答的那段话交回来。 */
-  const runChild = (prompt: string) =>
+  /**
+   * 起一个子进程评一组：边跑边发进度，结束时把它答的那段话交回来。
+   *
+   * `override` = 换一家重试（D518）：同一份提示词只换 provider/model，其余一概不变。
+   */
+  const runChild = (prompt: string, override?: ReviewFallback) =>
     new Promise<ChildResult>((resolve) => {
       const pi = resolvePi();
-      const proc = spawn(process.execPath, [pi.cli, ...reviewArgs({ model: opts.model, provider: opts.provider })], {
+      const model = override?.model ?? opts.model;
+      const provider = override?.provider ?? opts.provider;
+      const proc = spawn(process.execPath, [pi.cli, ...reviewArgs({ model, provider })], {
         cwd: root,
         env: piChildEnv(),
         stdio: ["pipe", "pipe", "pipe"],
@@ -1869,9 +1738,17 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       let localTokens = 0;
       let outLines = 0;
       let silent = false;
+      /** 被杀那一刻的现场：安静了多久、用的哪一档窗口、卡在哪个工具上（D518）。 */
+      let silentFor = 0;
+      let silentWindow = 0;
+      let stalledTool = "";
+      let hardTimeout = false;
       let lastOut = Date.now();
-      /** 还没结束的工具调用（toolCallId）：有它在跑的时候不算「沉默」，工具本身可能几分钟不吐字。 */
-      const inFlight = new Set<string>();
+      /**
+       * 还没结束的工具调用：toolCallId → 一句话标签。有它在跑的时候不算「沉默」，
+       * 工具本身可能几分钟不吐字；留着标签才知道被杀时卡在哪一条命令上（D484 / D518）。
+       */
+      const inFlight = new Map<string, string>();
       const touched = new Set<string>();
       let settled = false;
       const finishChild = (code: number | null) => {
@@ -1894,10 +1771,15 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           tokens: localTokens,
           lines: outLines,
           silent,
+          silentFor,
+          silentWindow,
+          stalledTool,
+          hardTimeout,
           error: childError,
         });
       };
       const guard = setTimeout(() => {
+        hardTimeout = true;
         try {
           proc.kill();
         } catch {
@@ -1907,8 +1789,12 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       // 一行输出都没有超过 `silenceLimit()`：正常跑着的 pi 最迟几秒就会吐 session/turn_start。
       // 有工具在跑时窗口放宽 —— 安静跑几分钟的 grep / find / git 是正常的干活，不是卡住（D484）。
       const silence = setInterval(() => {
-        if (Date.now() - lastOut < silenceLimit(inFlight.size)) return;
+        const limit = silenceLimit(inFlight.size);
+        if (Date.now() - lastOut < limit) return;
         silent = true;
+        silentFor = Date.now() - lastOut;
+        silentWindow = limit;
+        stalledTool = [...inFlight.values()].slice(0, 2).join(" ｜ ");
         clearInterval(silence);
         try {
           proc.kill();
@@ -1942,7 +1828,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           (ev?.type === "tool_execution_start" || ev?.type === "tool_execution_end") &&
           typeof ev.toolCallId === "string"
         ) {
-          if (ev.type === "tool_execution_start") inFlight.add(ev.toolCallId);
+          if (ev.type === "tool_execution_start") inFlight.set(ev.toolCallId, toolLabel(ev));
           else inFlight.delete(ev.toolCallId);
         }
         if (ev?.type === "tool_execution_start") {
@@ -2051,7 +1937,14 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       note(`第 ${i + 1}/${groups.length} 组开始：${groups[i].length} 个文件`, i + 1);
       const sub: Preview = { ...preview, files: groups[i] };
       const prompt = buildPrompt(sub, opts.lang, rules, { index: i + 1, total: groups.length }, opts.history ?? []);
-      let res = await runChild(prompt);
+      // 卡住（被沉默守卫杀掉）就换另一家再试一次：真机上 deepseek 安静 12 分钟被杀，孪生 gemini 同 prompt 35 秒就交卷（D518）。
+      const retryNote = (first: ChildResult) =>
+        note(
+          `第 ${i + 1} 组卡在 ${clip(first.stalledTool.trim() ? first.stalledTool : "子进程", 120)}` +
+            `（安静 ${windowText(first.silentFor || first.silentWindow)}），换 ${opts.fallback?.label ?? opts.fallback?.model ?? "另一家"} 重试一次`,
+          i + 1,
+        );
+      let res = (await runGroupChild(runChild, prompt, opts.fallback, retryNote)).res;
       if (res.aborted) break;
       if (res.code !== 0) {
         // 子进程崩了（或守卫把它杀了）也照样以它自己报的原话为先：网关掉线时它可能先吐了
@@ -2089,7 +1982,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
           i + 1,
         );
         const nudge = `${prompt}\n\n## 立即收尾\n\n不要再调用任何工具。根据你已经看到的内容直接输出上面那个 JSON 对象；宁可少报，也要把 JSON 交回来。`;
-        res = await runChild(nudge);
+        res = (await runGroupChild(runChild, nudge, opts.fallback, retryNote)).res;
         if (res.aborted) break;
         if (res.code !== 0) {
           failed = { why: childWhy(res), group: i + 1 };
@@ -2841,6 +2734,8 @@ export async function runReviewJob(jobFile: string): Promise<void> {
         ghEnv: ghEnvOnly(process.env),
         model: job.opts.model,
         provider: job.opts.provider,
+        // D518：兜底那一家也得从 job 文件读回来 —— 否则换脑 / 重跑之后「卡住换家」就默默失效了。
+        ...(job.opts.fallback?.model ? { fallback: job.opts.fallback } : {}),
         lang: job.opts.lang,
         ...(job.opts.history?.length ? { history: job.opts.history } : {}),
       },

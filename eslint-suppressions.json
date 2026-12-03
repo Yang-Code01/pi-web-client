@@ -1574,7 +1574,7 @@
       "count": 46
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 12
+      "count": 11
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 5

@@ -3255,9 +3255,8 @@ async function main(): Promise<void> {
   /**
    * 自动评审眼里的一个 PR（判定要用的那几格，REST + checks 在 `autopr.ts`）。
    *
-   * 这一层只负责桥里才做得到的两件事：按**会话的工作区**选账号（`.pi/settings.json` 里的
-   * githubAccount 跟工作区走，不跟评审仓库根走 —— 会话可能开在子目录，与 `review.auto.start`
-   * 里 git 用仓库根不是同一个口径，别「统一」掉），以及把「读不到」翻成一句人话（`autoPrFailure`，带上「按哪个号查的」）。
+   * 这一层只管桥里才做得到的两件事：按**会话的工作区**选账号（`.pi/settings.json` 里的 githubAccount 跟工作区走，
+   * 不与评审仓库根同一个口径 —— 会话可能开在子目录，别「统一」掉；以及把「读不到」翻成人话（`autoPrFailure`）。
    */
   const autoPrView = async (
     repo: string,
@@ -3281,7 +3280,7 @@ async function main(): Promise<void> {
   };
 
   const autoHost: AutoHost = {
-    async start({ dir, scope, session, model, lang, history, twin }) {
+    async start({ dir, scope, session, model, lang, history, twin, fallback }) {
       const gh = await sessionGhAccount(sessions.get(session)?.state.cwd || dir, session);
       const started = startReview({
         dir,
@@ -3298,6 +3297,7 @@ async function main(): Promise<void> {
         auto: true,
         history,
         twin,
+        fallback, // D518：一组卡住时换的那一家（同轮的另一家模型）
       });
       return { runId: started.runId, repo: started.repo };
     },

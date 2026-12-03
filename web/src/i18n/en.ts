@@ -5434,8 +5434,8 @@ export const en: Dict = {
   "正在合并 PR，等合并结束再改": "Merging the PR; wait for the merge to finish before changing",
   "早先停在这一轮，结果没收口": "Stopped in this round earlier; no verdict was recorded",
   评审没能启动: "Review failed to start",
-  "评审进程 90 秒没有任何输出，被当成卡住中止":
-    "The review process produced no output for 90 seconds and was stopped as stuck",
+  "评审进程长时间没有任何输出，被当成卡住中止":
+    "The review process produced no output for a long time and was stopped as stuck",
   思考正文: "Thinking text",
   跟随最新: "Follow latest",
   "正在跟随最新内容，往上滚就暂停": "Following the latest text — scroll up to pause",

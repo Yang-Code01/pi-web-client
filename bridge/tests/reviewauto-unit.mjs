@@ -816,9 +816,9 @@ function makeHost(over = {}) {
     finished: [],
     cancelled: [],
     state: { running: false, last: "", err: "", head: "s0", dirty: false },
-    async start({ scope, model, history, twin }) {
+    async start({ scope, model, history, twin, fallback }) {
       const runId = `run-${this.runs.length + 1}`;
-      this.runs.push({ runId, scope, model, history, twin: Boolean(twin) });
+      this.runs.push({ runId, scope, model, history, twin: Boolean(twin), fallback: fallback?.model || "" });
       return { runId, repo: "/repo" };
     },
     progress(repo, session, runId) {
@@ -1858,6 +1858,24 @@ await checkAsync("运行中改后续轮次：改 config 不动已开始的轮次
     ["b2", "a2"],
     "下一轮：主评审 B2，第二家 A2",
   );
+});
+
+// D518：某一组卡住时会换另一家重试 —— 所以两家各自都要拿到「对方」当兜底。
+// 拿不到（比如只起了一家 / 老记录没固化）就不换家，如实报失败。
+await checkAsync("两家互相当兜底：主评审带第二家，第二家带主评审", async () => {
+  const host = makeHost();
+  const runner = new AutoRunner(host);
+  runner.start({ session: S, config: cfg({ mode: "pr", pr: 5 }) });
+  await flush();
+  assert.deepEqual(
+    host.runs.slice(0, 2).map((r) => [r.model.model, r.fallback]),
+    [
+      ["a", "b"],
+      ["b", "a"],
+    ],
+  );
+  // 第二家没起来时，主评审手里仍然有兜底（它只是并行那一条没起，兜底照样可用）。
+  assert.equal(host.runs[0].fallback, "b", "主评审的兜底不该因为第二家没起来就丢");
 });
 
 await checkAsync("第二家没起来：这一轮只跑一家、不一轮签收；下一轮照旧两家", async () => {
