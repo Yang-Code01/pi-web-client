@@ -83,6 +83,7 @@ import {
   type PageUiPrefs,
 } from "./chrome.ts";
 import { isPanelTabVisible } from "./panel-tabs.ts";
+import { browserQueueTabStorage, persistQueueTab, readGlobalQueueTab, resolveQueueTab } from "./queue-tab-store.ts";
 import {
   defaultWorkflowState,
   evidenceChanged,
@@ -563,7 +564,7 @@ export class App {
 
   private connected = false;
   private tab: Tab = "sessions";
-  private queueTab: QueueTab = readQueueTab();
+  private queueTab: QueueTab = readGlobalQueueTab(browserQueueTabStorage());
   /** 正在画右栏（重入闸，见 renderQueue）。 */
   private queueDrawing = false;
   private queueDirty = false;
@@ -2304,13 +2305,25 @@ export class App {
 
   private applyQueueTabEvent(event: TabEvent): void {
     const previous = this.queueTab;
+    const before = this.tabMemory;
     this.tabMemory = reduce(this.tabMemory, event, { compact: this.compact() });
     // 自动跳转也可能落到一颗已隐藏的页签（recall 是关掉之前记下的）：这里统一收口到常驻页签。
-    if (!isPanelTabVisible(this.tabMemory.tab, this.uiPrefs.panelTabs)) {
-      this.tabMemory = { ...this.tabMemory, tab: "needs", recall: null };
-    }
+    const fellBack = !isPanelTabVisible(this.tabMemory.tab, this.uiPrefs.panelTabs);
+    if (fellBack) this.tabMemory = { ...this.tabMemory, tab: "needs", recall: null };
     this.queueTab = this.tabMemory.tab;
     if (previous === "exec" && this.queueTab !== "exec") this.stopExecChildWatches();
+    // D508：该写哪颗键、写不写，全在 `persistQueueTab()` 那一处定义。
+    const mode = event.type === "user-tab" ? "user" : fellBack ? "fallback" : "auto";
+    persistQueueTab(browserQueueTabStorage(), this.currentId, before, this.tabMemory, mode);
+  }
+
+  /** D508：换会话就把右栏页签换成那个会话自己记的那颗（没记忆就用全局键）。子代理 watch 已经由
+   * 外层的 `resetSessionView()` 停掉了，这里不再重复一次。 */
+  private restoreQueueTab(): void {
+    const tabs = this.uiPrefs.panelTabs;
+    const saved = resolveQueueTab(browserQueueTabStorage(), this.currentId, (tab) => isPanelTabVisible(tab, tabs));
+    this.tabMemory = { ...saved, asksCount: 0, approvalsCount: 0 };
+    this.queueTab = saved.tab;
   }
 
   private syncQueueTabMemory(asksArrived: boolean): void {
@@ -2618,7 +2631,7 @@ export class App {
     this.execChildExpanded.clear();
     this.approvals = [];
     this.asks = [];
-    this.syncQueueTabMemory(false);
+    this.restoreQueueTab();
     this.pendingFresh = false;
     this.usage = { contextTokens: null, contextWindow: null };
     this.rate = 0;
@@ -11902,11 +11915,6 @@ export class App {
     if (!isPanelTabVisible(tab, this.uiPrefs.panelTabs)) tab = "needs";
     this.applyQueueTabEvent({ type: "user-tab", tab });
     if (tab === "review") this.review.loadReview();
-    try {
-      localStorage.setItem("pi.queueTab", tab);
-    } catch {
-      // Private browsing may disable storage; the current page still remembers the selection.
-    }
     this.renderQueue();
   }
 
@@ -15156,15 +15164,6 @@ function setToggle(btn: HTMLElement, collapsed: boolean, label: string): void {
   if (!btn.firstElementChild) btn.append(icon("sidebar", { size: 15 }));
   btn.title = collapsed ? tr("展开{p1}", { p1: label }) : tr("收起{p1}", { p1: label });
   btn.setAttribute("aria-pressed", String(collapsed));
-}
-
-function readQueueTab(): QueueTab {
-  try {
-    const saved = localStorage.getItem("pi.queueTab");
-    return saved === "exec" || saved === "browser" || saved === "review" || saved === "workflow" ? saved : "needs";
-  } catch {
-    return "needs";
-  }
 }
 
 function readFlag(key: string): boolean {
