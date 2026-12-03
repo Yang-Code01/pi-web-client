@@ -22,6 +22,16 @@ import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictL
 import type { VerdictKind } from "./review-verdicts.ts";
 import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
+// 轮数与槽位是纯函数，住在 `reviewauto-rounds.ts`（D519 拆出）；这里转出去，老调用点不用改。
+import { clampRounds, clampRoundsForEdit, slotOf } from "./reviewauto-rounds.ts";
+export {
+  DEFAULT_MAX_ROUNDS,
+  MAX_ROUNDS_CAP,
+  MIN_ROUNDS,
+  clampRounds,
+  clampRoundsForEdit,
+  slotOf,
+} from "./reviewauto-rounds.ts";
 import { mergeTwinFindings } from "./frames.ts";
 import type { ReviewFinding, ReviewMark, ReviewMode, ReviewRunStatus } from "./frames.ts";
 import {
@@ -274,6 +284,11 @@ export interface AutoHost {
     session: string;
     model: AutoModel;
     lang: ReviewLang;
+    /**
+     * D519：这一组卡住（被沉默守卫杀掉）时换的那一家 —— 自动评审就用同一轮的另一家。
+     * 两家都起不来时才没有这个值，那时卡住就是「这轮失败」，不重试。
+     */
+    fallback?: AutoModel;
     /** 前几轮判过的意见（D476）：拼进提示词，换一家模型时才不会把同一件事再提一遍。 */
     history?: ReviewHistoryItem[];
     /** D477：这一条是同一轮的第二家（并行的两条评同一个 PR，不算重复开）。 */
@@ -349,7 +364,6 @@ export interface AutoHost {
 // 纯逻辑（单测直接打这里）
 // ---------------------------------------------------------------------------
 
-export const MIN_ROUNDS = 2;
 /** 补过「还没提交」那句提醒之后，等它回话的宽限期（过了还这样才判「改了没提交」）。 */
 export const NUDGE_GRACE_MS = 2 * 60 * 1000;
 /** 换脑后等壳里的会话被认领进来的宽限（`activate` 比 `resume` 晚几秒；超了才判「会话没了」）。 */
@@ -360,33 +374,9 @@ const MEMORY_NO_MERGE = "内存到了水位的 2 倍，自动评审停在这一�
 const MEMORY_BEFORE = "内存到了水位的 2 倍，自动评审先停在这里（没有取消这一轮）";
 /** 合并那句话发出后，至少等这么久再去问 PR 状态（prompt 可能还排在会话的队里）。 */
 export const MERGE_MIN_WAIT_MS = 15 * 1000;
-export const MAX_ROUNDS_CAP = 30;
-export const DEFAULT_MAX_ROUNDS = 10;
 
 /** 注入进会话的那段话的抬头标记：页面靠它把长提示词折成一张轮次卡。 */
 export const AUTO_MARK = "[pi-web:auto]";
-
-export function clampRounds(n: unknown): number {
-  const v = Math.floor(Number(n) || 0);
-  if (!Number.isFinite(v) || v < MIN_ROUNDS) return DEFAULT_MAX_ROUNDS;
-  return Math.min(MAX_ROUNDS_CAP, v);
-}
-
-/**
- * 运行中改轮数：不能低于**已经开始的轮次**（那等于改历史），也不能低于双签的 2 轮。
- * 与新起一条时的 `clampRounds` 分开：那边 `1` 要退回默认 10，这边 `1` 是「这一轮结束就停」。
- */
-export function clampRoundsForEdit(n: unknown, cur: unknown): number {
-  const floor = Math.max(MIN_ROUNDS, Math.floor(Number(cur) || 0));
-  const v = Math.floor(Number(n) || 0);
-  if (!Number.isFinite(v) || v <= 0) return floor;
-  return Math.min(MAX_ROUNDS_CAP, Math.max(floor, v));
-}
-
-/** 第 n 轮用哪个槽：A 先，之后交替（D462 第 1 条）。 */
-export function slotOf(n: number): "A" | "B" {
-  return n % 2 === 1 ? "A" : "B";
-}
 
 /**
  * 哪些意见算「阻塞」：只有它们才值得再开一轮。
@@ -1682,6 +1672,15 @@ export class AutoRunner {
       const model = round.model
         ? { provider: round.provider || slotModel.provider, model: round.model, label: round.label || slotModel.label }
         : slotModel;
+      // 另一家（D477 的孪生）先算出来：它既是要并行的第二条，也是主评审卡住时的兜底（D519）。
+      const other = slot === "A" ? state.config.models.b : state.config.models.a;
+      const twinModel = round.twin?.model
+        ? {
+            provider: round.twin.provider || other.provider,
+            model: round.twin.model,
+            label: round.twin.label || other.label,
+          }
+        : other;
       const out = await this.host.start({
         dir: state.config.repo,
         scope,
@@ -1689,6 +1688,7 @@ export class AutoRunner {
         model,
         lang: state.config.lang,
         history: this.historyFor(state),
+        ...(twinModel.model ? { fallback: twinModel } : {}),
       });
       round.runId = out.runId;
       // 起的过程中被按停 / 接管：状态已经不是 running 了，这条 run 没人会去读 —— 取消掉，
@@ -1700,14 +1700,6 @@ export class AutoRunner {
       // 第二家（D477）：与主评审并行评同一个 sha。起不来（会话里已经有两条在评 / 重复 PR 被拒）
       // 就只跑这一家 —— 并行是省轮次的手段，不该变成「这一轮能不能跑」的前提。
       // 重跑（暂停后「继续」）要用轮次里固化的那一家，跟主评审一个道理。
-      const other = slot === "A" ? state.config.models.b : state.config.models.a;
-      const twinModel = round.twin?.model
-        ? {
-            provider: round.twin.provider || other.provider,
-            model: round.twin.model,
-            label: round.twin.label || other.label,
-          }
-        : other;
       if (twinModel.model) {
         try {
           const twin = await this.host.start({
@@ -1718,6 +1710,8 @@ export class AutoRunner {
             lang: state.config.lang,
             history: this.historyFor(state),
             twin: true,
+            // 它自己卡住时换回主评审那一家（D519）。
+            fallback: model,
           });
           round.twin = {
             runId: twin.runId,

@@ -10397,3 +10397,22 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价**：① 选对子/三张要多点几下（拖一下也行）；② 手牌与出牌区的顺序不再一致（出牌区按服务端升序），要对照着看的是点数不是下标；③ 降序以后「大牌在左」，习惯了升序的人会觉得反过来；④ 结算卡不再压暗操作条（视觉上不如整块压暗统一），换的是「结束后马上能再来一局」。
 
 **验证**：`probes/dou-dizhu-ux.mjs`（桩桥 + 真 `Table` + 真 `web/dist`，种子牌 345667）22 项全过；同一份探针在改动前跑出 **10 条红**（同点数全选、悬停把选中按回去、升序、窄窗口手牌顶出桌布 77px、隐藏期间重画后牌距掉到 18px、表情只能扔下家、结算层挡住准备）。`web/tests/game-hand-unit.mjs`（5 条：降序 / 同点数按花色 / 345667 排成 7 6 6 5 4 3 / 不改原数组 / 整副牌严格降序）。`npm run typecheck`、`npm run lint`、`npm run size-budget`、`npm run format:check` 全绿。
+
+## D519 评审子进程「卡住」时报出真正的那一档窗口与卡住的工具；卡住的那组换另一家重试一次（用户 2026-12-03「查询一下为啥自动评审挂了」→ 查出来是 739.9 秒被工具窗口杀掉、面板写着 90 秒）
+
+**决定。**
+
+- **文案按实际生效的窗口报数**。`childWhy()` 现在读 `ChildResult.silentWindow`：没工具在跑报「90 秒没有任何输出（超过静默窗口）」，有工具在跑报「工具 `bash: grep -rn …` 卡了 12 分钟没结束（超过工具窗口）」。30 分钟那道硬超时单列一句，不再混进「沉默」。
+- **杀的时候记下现场**。`runChild()` 的 `inFlight` 从 `Set<toolCallId>` 换成 `Map<toolCallId, 一句话标签>`，标签取 `toolName + args.command/pattern/path/query`（截 160 字）；守卫触发时把 `silentFor` / `silentWindow` / `stalledTool` 一起交回去。
+- **卡住就换一家重试一次**。新函数 `runGroupChild()`：一组被沉默守卫杀掉、且这一轮还有另一家模型时，用**同一份提示词**换 provider/model 重跑一次；换成的那家答上了，这组就照它的结果算。不是静默的失败（网关连不上 / 超上下文 / 崩了）不换家 —— 那是另一批既有重试管（D454）的事。
+- **兜底那家随 job 落盘**（`ReviewJobOpts.fallback`）。`reviewauto.ts` 在起第 n 轮时把「同轮的另一家」传给 `startReview()`，两条 run 互为兜底；`readJobOpts` 会校验这个字段，`runReviewJob` 再把它读回来 —— 否则换脑 / 暂停后继续就静默退化成「不重试」。
+- **UI 不再写死 90 秒**：`web/src/review-errors.ts` 的 `child_no_output` 改成「评审进程长时间没有任何输出，被当成卡住中止」，具体秒数由桥给的原话补在后面（`en.ts` / `ja.ts` 同键跟着改）。
+- **顺手拆出三个模块**（`review.ts` 在体积棘轮上）：`review-stall.ts`（窗口 / 判活 / 文案 / 换家重试）、`review-prompt.ts`（`previewArgs` / `diffCommandFor` / `buildPrompt` / `reviewArgs`）、`reviewauto-rounds.ts`（轮数夹取与 `slotOf`）。`review.ts` 2991 → 2886 行、`reviewauto.ts` 2322 → 2316 行，`npm run size-budget -- --tighten` 已收紧；`eslint-suppressions.json` 只减不增（`prefer-nullish-coalescing` 12 → 11）。
+
+**为什么。** 真机 2026-12-03 14:05 那次自动评审（PR #878，第 1 组 5 个文件）失败在 `cn:deepseek-v4.1-flash`（本地 wb2api 网关）这一家：分组 06:05:52 开始，06:18:12 被杀，**安静 739.9 秒** —— 正好是 `REVIEW_TOOL_QUIET_MS`（90 秒 × 8 = 720 秒）加一次 5 秒打点。也就是说当时有一个工具调用一直没结束，而面板写的是「90 秒没有任何输出」：`childWhy()` 不看是哪一档，一律印 `REVIEW_SILENCE_MS`。结果是**事故时长和「卡在哪条命令上」一起丢了**，只能重跑复现。
+
+同一份 diff、同一轮里的孪生 `github-copilot/gemini-3.8-flash` **35 秒**就评完 5/5 个文件（0 条意见）；翻历史 18 次失败里有 9 次是同一家 `wb2api` + `deepseek-v4.1-flash`（另外一次它自己的原话是 `503 {"code":"no_healthy…}`）。照线上 argv / 提示词（含 `ocr delegate rule`）/ 模型 / `piChildEnv()` 复刻两遍，分别 558.1 秒（31 次工具调用）与 498.2 秒（25 次），`tool_execution_start` 与 `tool_execution_end` 全配平、最长静默 4.8 秒 —— 是偶发卡死，不是这份 diff 有什么问题。所以在「说清」之外还差一件事：卡住的那组明明还有另一家能评，整轮却直接判死。
+
+**代价。** 两家都卡住时会多烧一次兜底那家的 token（单组、单次，且只在静默被杀时发生）。工具名只能来自子进程 stdout 的 `tool_execution_start`，如果 pi 那边连这个事件都没来得及吐（例如启动即挂），文案退回「静默窗口」那一档 —— 但那时秒数是对的。
+
+**验证**：`bridge/tests/review-unit.mjs`（12 分钟那档必须说「12 分钟」且带工具名、不许再出现「90 秒」/「退出码 null」；`stallRetryable` 四种走向；`runGroupChild` 换家 / 不换家）；`bridge/tests/review-connect-error-e2e.mjs` 新增 2f 场景（假 pi 第一次卡在 `grep -rn x .`、第二次交卷 → 整轮 done；`argv-<场景>.txt` 里第二次必须是 `--model gemini-3.8-flash`；时间线里有「卡在 bash: grep -rn x」与「换 Gemini 3.8 Flash 重试一次」）；`bridge/tests/reviewauto-unit.mjs`（两家互相当兜底）；`web/tests/reviewauto-unit.mjs`（人话里不再有「90 秒」）。`npm run typecheck` / `lint` / `format:check` / `size-budget` 全绿。
