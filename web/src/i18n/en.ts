@@ -977,8 +977,8 @@ export const en: Dict = {
   "混合消息显示成摘要，点一下换成完整卡片": "Mixed messages shown as a summary; click for full cards",
   "混合消息显示成完整卡片，点一下换成摘要": "Mixed messages shown as full cards; click for a summary",
   "{p1} 个没有写入前原文": "{p1} without a copy from before the writes",
-  "左栏按状态 / 来源筛选；点一行看它的改动，右边的「预览」直接在查看器里打开":
-    "Filter by status or source on the left. Click a row to see its changes; the “Preview” button on the right opens it in the viewer.",
+  "左栏按状态 / 来源筛选；点一行在查看器里预览，行里的「看改动」对比写入前后的差异":
+    "Filter by status or source on the left. Click a row to preview the file in the viewer; “See diff” compares it with the copy from before the write.",
   "j / k 换文件 · ← / → 换 hunk · Esc 关闭": "j / k switch file · ← / → next hunk · Esc to close",
   "二进制文件，只记了大小：{p1} → {p2}": "Binary file — only the size is recorded: {p1} → {p2}",
   "和写入前相比没有变化。": "No change since before the write.",
