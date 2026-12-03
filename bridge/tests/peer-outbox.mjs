@@ -206,7 +206,17 @@ async function until(fn, ms = 10_000) {
   box.add(item("keep", "P3"));
   const cancelled = box.cancel("c");
   check([...cancelled].sort().join(",") === "P1,P2", "取消命中同一条消息的每个成员副本", [...cancelled].join(","));
-  check(box.pending().map((it) => it.id).join(",") === "keep", "取消把命中的都删了", box.pending().map((it) => it.id).join(","));
+  check(
+    box
+      .pending()
+      .map((it) => it.id)
+      .join(",") === "keep",
+    "取消把命中的都删了",
+    box
+      .pending()
+      .map((it) => it.id)
+      .join(","),
+  );
   check(box.cancel("c").size === 0, "已经取消过的不再命中");
   box.stop();
 }

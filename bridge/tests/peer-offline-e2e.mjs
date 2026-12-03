@@ -88,7 +88,9 @@ const post = async (port, p, body) =>
 async function waitGone(port, ms = 8000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const alive = await fetch(`http://127.0.0.1:${port}/status`).then(() => true).catch(() => false);
+    const alive = await fetch(`http://127.0.0.1:${port}/status`)
+      .then(() => true)
+      .catch(() => false);
     if (!alive) return true;
     await sleep(100);
   }
@@ -165,8 +167,7 @@ try {
   const overflow = await post(PA, "/send", { peer: cId, text: "这条该被拒" });
   check(/上限/.test(String(overflow.error ?? "")), "第 9 条被拒收并说清原因", JSON.stringify(overflow));
   const stuck = await waitFor(
-    async () =>
-      (await get(PA, `/messages?peer=${cId}`)).entries.find((e) => e.text === "这条该被拒"),
+    async () => (await get(PA, `/messages?peer=${cId}`)).entries.find((e) => e.text === "这条该被拒"),
     1500,
   );
   check(!stuck, "被拒的那条不在历史里留一条发不出去的气泡", `实际 ${stuck?.id ?? ""}`);
@@ -323,7 +324,12 @@ try {
       kind: "bug",
       status: "pending",
       shots: [
-        { name: "截图-1.png", size: shotBytes.length, sha256: createHash("sha256").update(shotBytes).digest("hex"), entryId: shot.id },
+        {
+          name: "截图-1.png",
+          size: shotBytes.length,
+          sha256: createHash("sha256").update(shotBytes).digest("hex"),
+          entryId: shot.id,
+        },
       ],
     },
   });

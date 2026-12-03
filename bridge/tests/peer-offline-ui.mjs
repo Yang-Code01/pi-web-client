@@ -91,7 +91,15 @@ const status = {
   hostname: "probe",
   port: 17965,
   online: [
-    { nodeId: ZHANG, nickname: "小张", hostname: "小张-pc", addr: "127.0.0.1", port: 7865, lastSeen: at, ips: ["127.0.0.1"] },
+    {
+      nodeId: ZHANG,
+      nickname: "小张",
+      hostname: "小张-pc",
+      addr: "127.0.0.1",
+      port: 7865,
+      lastSeen: at,
+      ips: ["127.0.0.1"],
+    },
   ],
   config: { hidden: false, pauseFiles: false, dnd: false, inbox: "C:/inbox", manual: [] },
 };
@@ -166,7 +174,11 @@ try {
   check("菜单里没有「撤回」（排队中的不是撤回）", !labels.includes("撤回"), JSON.stringify(labels));
   await page.click('.layer .menu button:has-text("取消发送")');
   for (let i = 0; i < 40 && !recalled; i++) await page.waitForTimeout(50);
-  check("点了取消发送打 /api/peer/recall", recalled?.peer === QIAN && recalled?.id === queued.id, JSON.stringify(recalled));
+  check(
+    "点了取消发送打 /api/peer/recall",
+    recalled?.peer === QIAN && recalled?.id === queued.id,
+    JSON.stringify(recalled),
+  );
 
   // ---- 5. 在线会话：没有提示条，气泡仍是「发送中…」 ----
   await page.click('.listbox .row:has-text("小张")');

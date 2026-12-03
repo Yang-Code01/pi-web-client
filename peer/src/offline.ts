@@ -170,7 +170,11 @@ export function assertMixedSupport(discovery: OfflineCtx["discovery"], peerId: s
 }
 
 /** 群消息：某个成员队列满了只跳过他那一条，不拖住其它成员（返回 false = 别排给他）。 */
-export function roomForMember(outbox: { assertRoom(peerId: string): void }, peerId: string, log: (msg: string) => void): boolean {
+export function roomForMember(
+  outbox: { assertRoom(peerId: string): void },
+  peerId: string,
+  log: (msg: string) => void,
+): boolean {
   try {
     outbox.assertRoom(peerId);
     return true;

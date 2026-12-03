@@ -275,7 +275,9 @@ export class Outbox {
       // 没有这一步的话，对方上线时我们可能正卡在 60 秒的退避里，对方只露一面就下线了（#882）。
       const live = this.opts.locate?.(item.peerId);
       if (live && (!item.addr || live.addr !== item.addr || live.port !== item.port)) {
-        this.opts.log(`改投 ${item.id.slice(0, 8)}：${item.addr || "（未知）"}:${item.port || "?"} → ${live.addr}:${live.port}`);
+        this.opts.log(
+          `改投 ${item.id.slice(0, 8)}：${item.addr || "（未知）"}:${item.port || "?"} → ${live.addr}:${live.port}`,
+        );
         item.addr = live.addr;
         item.port = live.port;
         item.tries = 0;

@@ -484,7 +484,8 @@ export class History {
     }
     // 排序按**到达**时刻：补投到的一条三天前的消息，也该像刚收到的那样浮上来（#882）。
     return out.sort(
-      (a, b) => Number(b.pinned) - Number(a.pinned) || (b.last ? arrivedAt(b.last) : 0) - (a.last ? arrivedAt(a.last) : 0),
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) || (b.last ? arrivedAt(b.last) : 0) - (a.last ? arrivedAt(a.last) : 0),
     );
   }
 }
