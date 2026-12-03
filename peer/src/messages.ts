@@ -1061,6 +1061,7 @@ export class Messages {
       thread,
       this.entry(id, at, claimed, groupId || this.ctx.nodeId, "mixed", {
         parts,
+        rcvAt: Date.now(),
         ...(Number.isFinite(seq) ? { seq } : {}),
         ...(replyTo ? { replyTo } : {}),
         ...(priority ? { priority } : {}),
@@ -1109,6 +1110,8 @@ export class Messages {
         ...(normPriority(message?.priority) ? { priority: normPriority(message?.priority) } : {}),
         ...(normTopic(message?.topic) ? { topic: normTopic(message?.topic) } : {}),
         ...extra,
+        // 到达时刻（#882 / D521）：补投到的消息 at 可能比我的已读水位还旧，未读要按这个算。
+        rcvAt: Date.now(),
       }),
     );
     this.ctx.log(
@@ -1135,7 +1138,12 @@ export class Messages {
     const seq = Number(control?.seq);
     this.ctx.history.append(
       claimed.nodeId,
-      this.entry(id, at, claimed, this.ctx.nodeId, "note", { note, ...(Number.isFinite(seq) ? { seq } : {}) }),
+      this.entry(id, at, claimed, this.ctx.nodeId, "note", {
+        note,
+        ...(Number.isFinite(seq) ? { seq } : {}),
+        // 到达时刻（#882 / D521）：记录包可能是对方几天前排队的。
+        rcvAt: Date.now(),
+      }),
     );
     this.ctx.log(`收到 ${claimed.nickname || claimed.nodeId.slice(0, 8)} 的一条记录（${note.shots.length} 张图）`);
     return { status: 200, body: { ok: true, id } };

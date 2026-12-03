@@ -543,6 +543,8 @@ export class Files {
       this.ctx.history.append(waiting.thread ?? waiting.peerId, {
         id: waiting.messageId,
         at: Date.now(),
+        // 到达时刻（#882 / D521）：文件是「传完才算收到」，和消息的 at 可能差好几天。
+        rcvAt: Date.now(),
         from: waiting.thread && waiting.from ? waiting.from : { nodeId: waiting.peerId },
         to: waiting.thread ? { kind: "group", id: waiting.thread } : { kind: "node", id: this.ctx.nodeId },
         kind: "file",

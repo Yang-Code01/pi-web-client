@@ -213,6 +213,31 @@ try {
     return e?.state === "delivered" ? e.state : null;
   }, 10_000);
   check(keptDelivered === "delivered", "留着的那条在发送侧变成已送达", `state=${keptDelivered}`);
+
+  // ---------------------------------------------------------------- 4. 迟到的消息：未读按到达时刻算
+  const PE = await freePort();
+  let e = start("E", PE);
+  const eId = await waitFor(async () => (await get(PE, "/status")).nodeId);
+  await waitFor(async () => (await get(PA, "/status")).online.some((p) => p.nodeId === eId), 10_000);
+  e.kill();
+  await waitGone(PE);
+  await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === eId), 15_000);
+  const late = await post(PA, "/send", { peer: eId, text: "他到得比它写得晚得多" });
+  // 把 E 的已读水位直接写进它的 threads.json（先于启动，不靠 HTTP 也不抢先）：
+  // 水位在这条消息「以后」，如果还按 at 算它永远算已读 —— 这就是要修的那个 bug。
+  fs.writeFileSync(
+    path.join(ROOT, "E", "threads.json"),
+    JSON.stringify({ [aId]: { readAt: late.at + 1, readId: "水位-在这条之后" } }),
+  );
+  e = start("E", PE);
+  const row = await waitFor(async () => {
+    const list = (await get(PE, "/threads")).threads ?? [];
+    const hit = list.find((t) => t.nodeId === aId && t.last?.id === late.id);
+    return hit ?? null;
+  }, 20_000);
+  check(Boolean(row), "迟到的消息也进了会话");
+  check(row?.unread === 1, "未读按到达时刻算（不是 0）", `unread=${row?.unread}`);
+  check(row?.last?.at === late.at, "气泡上还是他的发送时刻", `at=${row?.last?.at} 期望 ${late.at}`);
 } finally {
   stopAll();
 }

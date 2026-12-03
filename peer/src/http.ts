@@ -25,6 +25,7 @@ import type { Files } from "./files.ts";
 import { listDir } from "./fsbrowse.ts";
 import { MAX_STICKER_BYTES, addSticker, listStickers, removeSticker, stickerCopy, stickerPath } from "./stickers.ts";
 import { afterWatermark, type History } from "./history.ts";
+import { arrivedAt } from "./thread-tail.ts";
 import { REPLAY_DEFAULT, REPLAY_MAX, type Messages } from "./messages.ts";
 import type { Relations } from "./peers.ts";
 import { MAX_MARKET_FRAME, ingest, manifestResponse, parseFrame, touchBlob } from "./market.ts";
@@ -583,11 +584,16 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         // 那几条用户根本没看到，跟着标已读还会给对方发出错的回执。找不到送来那条
         // （不在尾部窗口里）就原样采信，不乱推。
         let mark = { at, id };
+        // 给对端的已读回执只能用**原始 `at`**（`reads.json` 与 `covered()` 都是这个坐标系）。
+        // 不能把到达时刻发过去：一条补投到的三天前的消息会让水位跳到「三天后」，
+        // 把对端还没送到的消息一起标成已读。
+        let seenAt = at;
         const tail = history.read(peerId, 2000);
         const stop = tail.findIndex((entry) => entry.id === id);
         if (stop >= 0) {
           for (const entry of tail.slice(0, stop + 1)) {
-            if (afterWatermark(entry, mark.at, mark.id)) mark = { at: entry.at, id: entry.id };
+            if (afterWatermark(entry, mark.at, mark.id)) mark = { at: arrivedAt(entry), id: entry.id };
+            if (entry.at > seenAt) seenAt = entry.at;
           }
         }
         // 水位往前走了才回「已读」：告诉这段里发过消息的人。
@@ -596,7 +602,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
         const meta = threads.setRead(peerId, mark);
         if (moved) {
           try {
-            messages.sendRead(peerId, { at: before.readAt, id: before.readId }, mark);
+            messages.sendRead(peerId, { at: before.readAt, id: before.readId }, { at: seenAt, id });
           } catch (err) {
             console.warn(`[peer] 已读回执没发出去：${(err as Error).message}`);
           }
