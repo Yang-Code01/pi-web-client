@@ -4810,14 +4810,13 @@ export class App {
   }
 
   // ---------------------------------------------------------------- peer sheet (#45)
+  // 未读徽标 / 系统通知 / 那 12 秒一轮的轮询都在 `peer/peer-watch.ts`（PeerWatch）；这里只管弹层本身。
   /**
    * The LAN page as a dialog rather than a new tab: it is one more thing you look at while the
    * session stays put. The body is an iframe of the standalone `/peer` document, so the peer page
    * keeps its own entry (openable directly) without a second implementation; the iframe is removed
    * on close, which also stops its polling.
    */
-  // 轮询 / 徽标 / 系统通知都在 `peer/peer-watch.ts`（PeerWatch）：这里只管转调。
-
   private openPeerSheet(): void {
     this.closeSheet();
     this.sheetKind = "peer";

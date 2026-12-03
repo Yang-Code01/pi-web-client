@@ -3,9 +3,9 @@
  *
  * 守的是「立刻」这件事，不是「最后会清掉」：主页面每 12 秒问一次 `/api/peer/threads`，只要肯等，
  * 谁都能绿。所以「1.2 秒内掉了」这条不能单独用 —— 12 秒那一轮要是恰好落在窗口里，链路全坏也能绿。
- * 做法是把「这一刻定时器还远」当成断言先算出来：定时器的锚点是主页面**第一次**轮询（启动时
- * `setInterval` 从那一刻起算），于是下一轮落在 `first + 12k` 上是可预测的；拿它跟打水位那一刻比，
- * 离得不够远就直接红（而不是侥幸绿）。一共五条：
+ * 做法是先把「这一刻定时器还远」变成前提：先**等**主页面 12 秒那一轮真的到点（那一刻还没有人看过会话，
+ * 所以主页面取 threads 只可能是定时器来的），拿它当锚点 + 12s 就是下一轮的下界（间隔只会往后漂），
+ * 要求它离打水位那一刻还有 2 秒以上；离得不够远就直接红，而不是侥幸绿。一共五条：
  *   1. 前提成立：主页面轮到自己那次轮询，徽标上是 2；
  *   2. 弹层开着、还没看那个会话时徽标仍是 2（跨过内网通页面 2.5 秒的那一轮，不能白送一次清零）；
  *   3. 同源**别的** iframe 喊 `peer-read` 不算数（只认内网通那一扇，否则同源页面就能把 12 秒一轮
@@ -281,12 +281,21 @@ try {
   const first = await badge(page);
   ok(!first.hidden && first.text === "2", `徽标显示 2 条未读（${JSON.stringify(first)}）`);
 
-  log("2) 打开弹层、还没看那个会话：徽标不动");
+  log("2) 打开弹层、还没看那个会话：徽标不动，并等 12 秒那一轮真的到点");
   await page.click("[data-act='peer']");
   const frame = page.frameLocator(".peer-frame");
   await frame.locator(`div.row[data-id="${UNREAD_PEER}"]`).waitFor({ timeout: 20000 });
-  // 跨过内网通页面自己那一轮 2.5 秒：当前会话是未读 0 的那条，所以这里不该有任何水位。
-  await sleep(3500);
+  // 锚点必须用**真的到点**的那一轮：`start()` 是先 `setInterval(…, 12_000)` 再 `setTimeout(…, 2500)`，
+  // 所以主页面第一次真去取 threads 的时刻（2.5 秒那次）比间隔的起点**晚 2.5 秒** —— 拿它加 12s 算
+  // 「下一轮」会整体晚 2.5 秒，离得最近的那一轮就会被当成「还很远」（评审 ①）。现在改成等第二次取
+  // threads：那一刻 `readAt` 还是 0，主页面拿到的每一次都只可能是定时器来的，这一次就是锚点，
+  // 间隔只会往后漂、不会早到，所以「锚点 + 12s」是下一轮的下界。
+  const mains = () => threadsAt.filter((x) => x.main);
+  const timerFireAt = await until(
+    () => Promise.resolve(mains().length >= 2 ? mains()[1].t : 0),
+    20000,
+    "12 秒那一轮到点",
+  );
   const stillThere = await badge(page);
   ok(readAt === 0, `没看会话时没有打水位（readAt=${readAt ? Date.now() - readAt : "无"}）`);
   ok(!stillThere.hidden && stillThere.text === "2", `弹层开着时徽标仍是 2（${JSON.stringify(stillThere)}）`);
@@ -315,12 +324,11 @@ try {
   // 行本身的点击由 `row.addEventListener("click", …)` 接，dispatch 走的就是同一个处理函数。
   await frame.locator(`div.row[data-id="${UNREAD_PEER}"]`).dispatchEvent("click");
   await until(() => Promise.resolve(readAt > 0), 12000, "打水位");
-  // 先把「不是定时器到点」这一步当真结论算出来：主页面第一次轮询就是 `setInterval` 的锚点，
-  // 之后每一轮落在 `first + 12k` 上。要是这一刻离下一轮不足 2 秒，这个探针当场红（而不是侥幸绿）。
-  const firstMain = threadsAt.find((x) => x.main)?.t ?? 0;
-  const nextTimer = firstMain + 12_000 * Math.max(1, Math.ceil((readAt - firstMain + 1) / 12_000));
+  // 「不是定时器到点」当结论算出来：拿上一次**真的到点**的那一轮当锚点，`+12s` 就是下一轮（下界）。
+  // 要是打水位的这一刻离下一轮不足 2 秒，这个探针当场红（而不是侥幸绿）。
+  const nextTimer = timerFireAt + 12_000;
   const slack = nextTimer - (readAt + 1200);
-  ok(firstMain > 0 && slack >= 800, `打水位那一刻离 12 秒那一轮还远（定时器在 ${nextTimer - readAt} ms 之后）`);
+  ok(slack >= 800, `打水位那一刻离 12 秒那一轮还远（定时器在 ${nextTimer - readAt} ms 之后）`);
   const clearedAt = await until(async () => (await badge(page)).hidden, 1200, "徽标消失").catch(() => 0);
   const gone = await badge(page);
   ok(clearedAt > 0 && gone.hidden, `打完水位后徽标消失（${clearedAt ? `${clearedAt - readAt} ms` : "1.2 秒内没掉"}）`);
