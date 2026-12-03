@@ -12115,7 +12115,7 @@ body.row-resizing {
   text-align: left;
   cursor: pointer;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--dim);
   font: 11px/1.35 inherit;
@@ -12172,7 +12172,7 @@ body.row-resizing {
   flex: none;
   padding: 0 4px;
   border-radius: 4px;
-  font-size: 9px;
+  font-size: 10px;
   line-height: 13px;
   color: var(--accent);
   border: 1px solid currentColor;

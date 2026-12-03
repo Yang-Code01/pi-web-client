@@ -2750,7 +2750,7 @@ body.embedded .brand .nm {
 .mixed-parts.one {
   gap: 0;
   border: 0.5px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--panel-2);
   overflow: hidden;
 }
@@ -2778,7 +2778,7 @@ body.embedded .brand .nm {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .mixed-parts.one .pic img {
-  border-radius: 9px;
+  border-radius: 10px;
 }
 .mixed-parts.compact {
   gap: 4px;
@@ -2796,7 +2796,7 @@ body.embedded .brand .nm {
   max-width: 100%;
   padding: 5px 9px;
   border: 1px solid var(--line-soft);
-  border-radius: 11px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--text) 4%, transparent);
   cursor: pointer;
 }
@@ -2813,7 +2813,7 @@ body.embedded .brand .nm {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--panel) 60%, transparent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--dim);
@@ -2827,7 +2827,7 @@ body.embedded .brand .nm {
   height: 12px;
 }
 .mixed-summary .thumbs i.extra {
-  font: 9.5px var(--mono);
+  font: 10px var(--mono);
 }
 .mixed-summary .cap {
   flex: 1;
@@ -2835,7 +2835,7 @@ body.embedded .brand .nm {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--dim);
 }
 .mixed-summary .chev {
@@ -2851,7 +2851,7 @@ body.embedded .brand .nm {
 .mixed-summary .cap .bad {
   margin-left: 6px;
   color: var(--danger);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .mixed-run {
   display: flex;
