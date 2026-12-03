@@ -15,6 +15,7 @@ export const CHROME_IDS = [
   "files",
   "notes",
   "peer",
+  "learning",
   "scratch",
   "jira",
   "mail",
@@ -46,7 +47,7 @@ const SESSION_ONLY: readonly string[] = ["artifacts", "files"];
  * 文件管理器的 560px 规则（D138）只在显式 `true` 时还要「顶开样式表」这件事上继续存在，
  * 不再从宽度推默认。
  */
-const DEFAULT_HIDDEN: readonly ChromeId[] = ["files"];
+const DEFAULT_HIDDEN: readonly ChromeId[] = ["files", "learning"];
 
 /** 只在会话里才有内容的 id：没开会话时连显式打开也画不出来。列表只在这里写一次。 */
 export function isSessionOnly(id: ChromeId | string): boolean {

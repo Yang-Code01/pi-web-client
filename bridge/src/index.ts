@@ -23,6 +23,7 @@ import {
   verifyPassphrase,
 } from "./auth.ts";
 import { stateDir } from "./paths.ts";
+import { entryPage } from "./subpages.ts";
 import { noticesText } from "./notices.ts";
 import { describeContextError } from "./context-policy.ts";
 import { pageBefore } from "./history.ts";
@@ -436,8 +437,7 @@ const MIME: Record<string, string> = {
 
 function serveStatic(res: http.ServerResponse, rel: string): void {
   const clean = rel.split("?")[0];
-  // 第二张页面：`/peer` 落到 peer.html，不能掉进 index.html 兜底（否则打开的是聊天界面）。
-  const wanted = clean === "/peer" || clean === "/peer/" ? "/peer.html" : clean;
+  const wanted = entryPage(clean);
   const target = path.join(WEB_ROOT, path.normalize(wanted).replace(/^([/\\])+/, ""));
   const file =
     target.startsWith(WEB_ROOT) && fs.existsSync(target) && fs.statSync(target).isFile() ? target : INDEX_HTML;

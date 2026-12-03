@@ -1658,6 +1658,9 @@ export const en: Dict = {
   "先把改动按「保存」存一下，交给 agent 的是存下的内容": "Press Save first; the agent gets what's saved",
   内网通: "LAN",
   "内网通：发现同一内网里的人，直接对话、传文件": "LAN: find people on the same network, chat and send files directly",
+  "Learning：问一句，AI 边讲边画一张图讲给你听": "Learning: ask one thing and the AI explains it by drawing a picture as it talks",
+  "学习台正在建设中：入口、开关与这扇窗已经能用，内容随后就到。":
+    "The study desk is still being built: the entry, its switch and this window already work, the content follows.",
   "写进输入框，Enter 才发": "Fills the input box; nothing is sent until you press Enter",
   "删于 {p1}": "Deleted {p1}",
   "删除（放垃圾箱，可复原）": "Delete (to trash, restorable)",

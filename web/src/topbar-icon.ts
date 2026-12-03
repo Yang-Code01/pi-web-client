@@ -11,6 +11,7 @@ export const TOPBAR_ICON = {
   files: "folder",
   notes: "bug",
   peer: "users",
+  learning: "book",
   scratch: "bubble",
   jira: "lozenge",
   mail: "mail",

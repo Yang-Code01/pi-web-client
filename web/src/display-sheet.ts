@@ -1322,7 +1322,6 @@ export class DisplaySheet {
     const head = el("div", "chrome-head");
     head.append(el("span", "levels-label", tr("顶栏 / 下沿预览")));
     pane.append(head);
-
     // ---- 上半：实时预览。点胶囊就是关掉那颗，和真顶栏同一个 `hidden` 语义。
     const pv = el("div", `chrome-pv${this.chromePreviewNarrow ? " narrow" : ""}`);
     const pvTop = el("div", "chrome-pv-top");
@@ -1333,6 +1332,7 @@ export class DisplaySheet {
       ["files", "folder", tr("文件管理器|顶栏按钮")],
       ["notes", "bug", "bug"],
       ["peer", "users", tr("内网通")],
+      ["learning", "book", tr("Learning")],
       ["scratch", "bubble", tr("随手问")],
       ["jira", "lozenge", "Jira"],
       ["mail", "mail", tr("邮箱")],

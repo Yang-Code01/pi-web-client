@@ -180,7 +180,6 @@ import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
 import {
-  escapeTopLayer,
   LEAVE_MS,
   markSurface,
   mountOverlay,
@@ -194,7 +193,8 @@ import {
 import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet, wfT } from "./workflow-graph-sheet.ts";
-import { attachWindowGeom, clearGeom, loadGeom, saveGeom, type WindowGeomHandle } from "./dialoggeom.ts";
+import { attachWindowGeom, clearGeom, loadGeom, saveGeom } from "./dialoggeom.ts";
+import { openPeerSheet } from "./peer-sheet.ts";
 import {
   buildMatrix,
   diffPatch,
@@ -788,8 +788,6 @@ export class App {
    *  滑块离手、读数跟手指下的位置对不上（2026-11-29 实测：字号拖到 150% 时轨道左边缘从 379
    *  跳到 66，同一指针位置的读数从 52% 变 58%）。档位等松手落盘时再算一次就够了。 */
   private foldsFrozen = false;
-  /** 内网通那扇的几何句柄：它自带「最大化」，最大化期间要把抓手与 inline 尺寸让开。 */
-  private peerGeom: WindowGeomHandle | null = null;
   /** D321：文件搜索面板（打开时才有，关掉就置 null；`filesearch.*` 帧路由到它）。 */
   private fileSearch: FileSearchHandle | null = null;
   private modelChip: HTMLButtonElement | null = null;
@@ -861,7 +859,7 @@ export class App {
     button: () => this.els.peer ?? null,
     badge: () => this.peerBadge,
     looking: () => this.sheetKind === "peer" && !document.hidden,
-    openSheet: () => this.openPeerSheet(),
+    openSheet: () => openPeerSheet(this.sheetHost()),
   });
   /** 新建文件夹 / 新建文件共用一个等待表：两条结果的形状一样（`{ path }` / `{ error }`，D167）。 */
   private mkWaits = new Map<string, (res: { path?: string; error?: string }) => void>();
@@ -1752,7 +1750,7 @@ export class App {
     // 点它是一次用户手势：顺手把通知权限问一次（没问过才问，问过就不再打扰）。
     peer.onclick = () => {
       this.peerWatch.askPermission();
-      this.openPeerSheet();
+      openPeerSheet(this.sheetHost());
     };
     // 之前没登记进 els，`paintChrome()` 里那段 `if (peer)` 一直是死代码：切语言时这颗不动。
     this.els.peer = peer;
@@ -4713,6 +4711,37 @@ export class App {
    * 最后都落回这里；可见性问纯函数 `isChromeVisible()`（web/src/chrome.ts），不在别处再拼条件。
    * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这八颗。
    */
+  /** #864：Learning 那颗按钮。只有「开关打开」时它才存在（零痕迹，见 `paintLearning`）。 */
+  private learningBtn: HTMLButtonElement | null = null;
+
+  /**
+   * #864：按可见性建 / 摘 Learning 的那颗按钮。
+   *
+   * 与其它八颗的区别是「关着时 DOM 里真的没有它」：节点本身是这里按需造的，关掉就 `remove()`。
+   * 点它是**动态 import** —— 关着开关的机器上 `learning-sheet.ts` 连同 iframe 外壳一个字节都不加载。
+   */
+  private paintLearning(peer: HTMLElement): void {
+    const on = isChromeVisible("learning", this.uiPrefs.chrome, this.chromeCtx());
+    if (!on) {
+      this.learningBtn?.remove();
+      return;
+    }
+    if (!this.learningBtn) {
+      const btn = this.wideBtn(TOPBAR_ICON.learning, tr("Learning"));
+      btn.title = tr("Learning：问一句，AI 边讲边画一张图讲给你听");
+      btn.dataset.act = "learning";
+      btn.onclick = () => {
+        void import("./learning-sheet.ts").then((m) => m.openLearningSheet(this.sheetHost()));
+      };
+      this.learningBtn = btn;
+    }
+    const btn = this.learningBtn;
+    this.setWideLabel(btn, TOPBAR_ICON.learning, tr("Learning"));
+    btn.title = tr("Learning：问一句，AI 边讲边画一张图讲给你听");
+    if (!btn.isConnected) peer.after(btn);
+    btn.hidden = false;
+  }
+
   private paintChrome(): void {
     const { look, files, term, fs, notes, peer, scratch, jira, mail, fsearch, manageBtn, binBtn, tabs } = this.els;
     const newBtn = this.els.newBtn as HTMLButtonElement;
@@ -4768,6 +4797,9 @@ export class App {
       if (this.peerBadge) peer.append(this.peerBadge);
       this.peerWatch.paint();
     }
+    // #864：Learning 默认不显示。它跟别人不一样的是「关着时 DOM 里根本没有这个节点」：
+    // 可见才建、关掉就摘走 —— 这样零痕迹不是靠 `hidden` 装出来的，探针也不会被假阴性糊弄。
+    this.paintLearning(peer);
     if (scratch) {
       this.setWideLabel(scratch, TOPBAR_ICON.scratch, tr("随手问"));
       show("scratch", scratch, tr("随手问：不进会话列表、不带上下文、不改本机的一个 dialog"));
@@ -4807,93 +4839,6 @@ export class App {
       if (head && head.nodeType === Node.TEXT_NODE) head.textContent = next;
       else btn.prepend(next);
     }
-  }
-
-  // ---------------------------------------------------------------- peer sheet (#45)
-  // 未读徽标 / 系统通知 / 那 12 秒一轮的轮询都在 `peer/peer-watch.ts`（PeerWatch）；这里只管弹层本身。
-  /**
-   * The LAN page as a dialog rather than a new tab: it is one more thing you look at while the
-   * session stays put. The body is an iframe of the standalone `/peer` document, so the peer page
-   * keeps its own entry (openable directly) without a second implementation; the iframe is removed
-   * on close, which also stops its polling.
-   */
-  private openPeerSheet(): void {
-    this.closeSheet();
-    this.sheetKind = "peer";
-    const back = el("div", "sheet-back center");
-
-    const sheet = el("div", "sheet peer-sheet");
-    const head = el("div", "sheet-head");
-    const title = el("div", "sheet-title", tr("内网通"));
-    // 最大化：铺满整个浏览器窗口，再点还原；记住上一次的状态，下次打开照旧。
-    const MAX_KEY = "pi-web.peer.max";
-    const maxBtn = el("button", "btn ghost peer-max");
-    const paintMax = (on: boolean): void => {
-      back.classList.toggle("peer-max-on", on);
-      sheet.classList.toggle("max", on);
-      // 最大化靠 CSS 的 `width/height: 100%`，抓手伸出的 inline 尺寸会盖住它 —— 让几何先退场。
-      this.peerGeom?.suspend(on);
-      maxBtn.textContent = on ? tr("还原") : tr("最大化");
-      maxBtn.title = on ? tr("还原成弹框") : tr("铺满整个窗口（双击标题栏也行）");
-    };
-    const toggleMax = (): void => {
-      const on = !sheet.classList.contains("max");
-      try {
-        localStorage.setItem(MAX_KEY, on ? "1" : "0");
-      } catch {
-        /* 隐私模式：只是记不住 */
-      }
-      paintMax(on);
-    };
-    let saved = false;
-    try {
-      saved = localStorage.getItem(MAX_KEY) === "1";
-    } catch {
-      /* ignore */
-    }
-    paintMax(saved);
-    maxBtn.onclick = toggleMax;
-    head.ondblclick = (ev) => {
-      if ((ev.target as HTMLElement).closest("button")) return;
-      toggleMax();
-    };
-    const tab = el("button", "btn ghost", tr("新标签页"));
-    tab.title = tr("在新标签页里单独打开内网通");
-    tab.onclick = () => {
-      window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
-      this.closeSheet();
-    };
-    const close = el("button", "btn ghost", tr("关闭"));
-    close.onclick = () => this.closeSheet();
-    const acts = el("div", "peer-head-acts");
-    acts.append(tab, maxBtn, close);
-    head.append(title, acts);
-
-    const frame = document.createElement("iframe");
-    frame.className = "peer-frame";
-    frame.title = tr("内网通");
-    // 带一个每次打开都变的 query：`peer.html` 里引的 bundle 文件名是构建哈希，
-    // 但 HTML 自己会被浏览器缓存 —— 不换 query 的话，弹框会一直加载上一次构建的页面
-    // （第 2 片上线时，用户看到的「在线」里就没有「发消息」按钮）。
-    frame.src = `/peer?v=${Date.now()}`;
-
-    sheet.append(head, frame);
-    // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
-    const onPeerEsc = (ev: MessageEvent): void => {
-      if (!frame.isConnected) {
-        window.removeEventListener("message", onPeerEsc);
-        return;
-      }
-      if (ev.source !== frame.contentWindow || ev.data?.type !== "peer-esc") return;
-      escapeTopLayer();
-    };
-    window.addEventListener("message", onPeerEsc);
-    back.append(sheet);
-    this.peerGeom = attachWindowGeom("peer", { back, panel: sheet, min: [560, 420] });
-    // `paintMax(saved)` 在上面、比接线早：这里补一次，让「上次是最大化」的那一开就退场。
-    this.peerGeom?.suspend(sheet.classList.contains("max"));
-    this.overlay(back);
-    this.setSheet(back);
   }
 
   /**
@@ -4963,10 +4908,6 @@ export class App {
     this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
-    // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
-    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
-    this.peerGeom?.dispose();
-    this.peerGeom = null;
     this.display.wsPane = null;
     this.display.chromePane = null;
     // #278：按目录新建的对话框关掉 = 这一次不建了；还挂着的「请求在飞」与重画钩子一起摘掉。

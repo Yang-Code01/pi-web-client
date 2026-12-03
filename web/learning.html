@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Learning · pi</title>
+    <!-- 首帧就挂主题（D472，与 peer.html 同一段）：CSS 阻塞渲染、ESM 不阻塞，不先挂 data-theme
+         的话深色用户会看到「打开闪一下白底」。`bootTheme()` 跑起来之后原样覆盖。 -->
+    <script>
+      (function () {
+        try {
+          var t = (JSON.parse(localStorage.getItem("pi.prefs") || "null") || {}).theme;
+          if (t === "mac-dark" || t === "mac-midnight") {
+            document.documentElement.dataset.theme = t;
+            document.documentElement.style.colorScheme = "dark";
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- 只留挂载点：骨架由 `src/learning/main.ts` 渲染（#864 是占位页，#865 起换成列表页 / 学习页）。 -->
+    <main id="learning-root" class="learning-root"></main>
+    <script type="module" src="/src/learning/main.ts"></script>
+  </body>
+</html>

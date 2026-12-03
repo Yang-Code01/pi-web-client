@@ -1,0 +1,46 @@
+/**
+ * Learning 子应用自己的样式（#864：占位页）。
+ *
+ * 规矩跟主站一样：颜色只吃 `theme-tokens.css` 里那套变量（这个页面 import 了主站的两份 token 表），
+ * 不写裸色值；圆角 / 字号只用既有刻度。以后的三栏布局另开文件，不往这里堆。
+ */
+@import "../theme-tokens.css";
+@import "../mac-base.css";
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+
+.learning-root {
+  box-sizing: border-box;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+}
+
+.ln-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.ln-soon {
+  margin: 0;
+  max-width: 34em;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
