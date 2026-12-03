@@ -10416,3 +10416,14 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价。** 两家都卡住时会多烧一次兜底那家的 token（单组、单次，且只在静默被杀时发生）。工具名只能来自子进程 stdout 的 `tool_execution_start`，如果 pi 那边连这个事件都没来得及吐（例如启动即挂），文案退回「静默窗口」那一档 —— 但那时秒数是对的。
 
 **验证**：`bridge/tests/review-unit.mjs`（12 分钟那档必须说「12 分钟」且带工具名、不许再出现「90 秒」/「退出码 null」；`stallRetryable` 四种走向；`runGroupChild` 换家 / 不换家）；`bridge/tests/review-connect-error-e2e.mjs` 新增 2f 场景（假 pi 第一次卡在 `grep -rn x .`、第二次交卷 → 整轮 done；`argv-<场景>.txt` 里第二次必须是 `--model gemini-3.8-flash`；时间线里有「卡在 bash: grep -rn x」与「换 Gemini 3.8 Flash 重试一次」）；`bridge/tests/reviewauto-unit.mjs`（两家互相当兜底）；`web/tests/reviewauto-unit.mjs`（人话里不再有「90 秒」）。`npm run typecheck` / `lint` / `format:check` / `size-budget` 全绿。
+## D520 内网通附件三连：托盘行不许撑高输入框、单张图不打字也能发、记录卡的截图层不重复画（用户 2026-12-03 反馈）
+
+用户一次报了三条，三条都在同一段「把附件弄进输入框 → 发出去」的路上，根因各不相同：
+
+1. **文件放进输入框把输入框顶没了**：`.stage-item` 里那颗非图片图标是裸的 `ic("file")`，页面 CSS 只给 `.stage-x svg` 与 `.fcard .ic svg` 钉过尺寸，这一颗没有 —— 内联 SVG 没有 `width/height` 时按默认 **300×150** 铺开，托盘行量到 770px 高、图标 756×756，输入框被推出面板（截图里那个「撑满分区的白文件图标」就是它，`.nm` 被挤成 0 宽，所以只剩文件名看不见、大小还在）。**决定**：`.stage-item > svg { flex: none; width/height: 16px }`，和文件卡图标同一档。
+2. **选择器挑一张图、不打字，按发送什么也没发生**：页面把「输入框里有附件胶囊」直接当混合消息，而后端 `/send/mixed` 两处都卡「至少两个片段」（`normalizeMixedParts` / `Messages.sendMixed`），于是这条请求必然 400 —— 界面表现就是按了没反应（toast 一闪）。更糟的是客户端**先在 `/upload/mixed` 把字节推给对端**、再被 400 拒，对端于是多出一条没有消息的传输。**决定**：混合与否只看**片段数**（`fileCount + (hasText ? 1 : 0) >= 2`，`web/src/peer/message-shape.ts` 的 `isMixedSend`）。只有一件附件、一个字没打 → 走普通文件发送（`/api/peer/sendfile` / `/api/peer/upload`），图片照样是图片气泡；两件附件、或者附件 + 文字 → 仍然是原来的混合卡。
+3. **「提交给好友」带截图的记录，卡片里有图、下面还多出一串图片**：记录包的协议只带截图清单（名字 / 大小 / sha256），本体逐张走文件通道（`notesheet.ts` 的 `submitToPeer` 发完 note 帧后「逐张补截图」），而文件通道落地时会在**双方历史里各写一条 `kind:"file"`** —— 卡片已经用 `shots[].entryId` 把它们画成缩略图了，消息流再列一遍就成了「额外发的图片」。**决定**：只在**画**这一层去重 —— `streamEntries()`（同模块）把「已被某条记录卡的 `shots[].entryId` 认领的文件条目」从消息流里摘掉；历史、接受导入（`bridge/src/peer-notes.ts`）、预览、传输列表一律不动。卡片写着「还差 N 张图」时，那几张的条目照旧画（它们没被认领），所以不会把「图还没到」的现场藏起来。
+
+**为什么不改协议**：让截图跟着 note 一条发（或走 `mixed` 附件）都要动 note 帧格式 + 桥端的 `resolveNoteShots`（它按「同一个人、在记录包之后、sha 对得上」在历史里找文件条目），还要给 peer 的 `stored` 索引补 sha。三条 bug 里只有第 3 条值得做这种改动，而它在「画」这一层就有干净的解 —— 用户要的结果（卡片里有图、下面不再多出一串）已经成立。
+
+**验证**：`probes/peer-compose-files.mjs`（假 API + 真构建产物，约 3 秒，13 条）：① 托盘行 ≤ 48px、图标 ≤ 18px、输入框底边不出面板；② 只挑一张图按发送 → 恰好一条 `/api/peer/sendfile`（不是 `/send/mixed`）、托盘清空；③ 记录卡 + 一条被认领的截图 + 一张还没到的 + 一条不相干的文件 → 只有被认领的那条不画，卡片缩略图、差额提示、其它条目都在。**改动前跑同一份探针红 5 项**（托盘 770px / 756×756 / 输入框 1068 > 面板 820 / 期望 sendfile 实到 send/mixed / 截图层照画）。另加 `web/tests/message-shape-unit.mjs`（9 条纯函数边界，已挂进 `npm run test:note`）。`npm run test:note`（含 `peer-e2e` / `peer-ui`）、`probes/peer-viewer-mixed` / `peer-bubble-ux`、`npm --prefix web run typecheck`（含 size-budget：`main.ts` 靠把两个判断搬进 `message-shape.ts` 保住 5971 行的预算）、`npm run lint`、`format:check` 全过。**没修的两处探针红**（与本条无关，改动前就红）：`probes/peer-message-edit.mjs` 的 4 项旧断言（D503 已经记过「改动前就红、与本条无关」）、`probes/peer-compose-ime.mjs` 的「假 API 没盖住 `/api/updates`」。

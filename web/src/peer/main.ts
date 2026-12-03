@@ -26,6 +26,7 @@ import { paintNav } from "./nav-rail.ts";
 import { copyImage, copyText } from "./clipboard.ts";
 import { cardView, cardViewToggle, mixedCardNode, setCardView, type MixedCardHost } from "./mixed-card.ts";
 import { mixedTextNode, richBubble, richContent } from "./bubble-text.ts";
+import { isMixedSend, streamEntries } from "./message-shape.ts";
 import { peerFileUrl } from "./file-url.ts";
 import { EditUi } from "./edit-ui.ts";
 import { startEdit as startEditForm, type EditFormsHost } from "./edit-forms.ts";
@@ -1750,8 +1751,7 @@ function renderChat(): void {
     shownIds.clear();
     shownThread = t.nodeId;
   }
-  for (const e of S.msgs) {
-    if (e.kind === "receipt" || e.kind === "recall" || e.kind === "react" || e.kind === "pin" || e.outside) continue;
+  for (const e of streamEntries(S.msgs)) {
     // 话题里的回复不进主消息流（Teams 的做法）：话题第一条下面挂「N 条回复」，点开在右边看。
     if (inTopic(e)) continue;
     const day = dayLabel(e.at);
@@ -4231,7 +4231,7 @@ async function send(): Promise<void> {
   // 有格式就发 HTML（接收端按 hasRichMarkup 判定为富文本）；纯文字仍发纯文本，老气泡不变。
   const text = hasText ? (hasFormat(html) ? html : plainText(html)) : "";
   if (byteLen(text) > MAX_TEXT_BYTES) return toast(tr("太长（上限 32 KB），改用文件发"));
-  const mixed = (hasText && files.length > 0) || files.length > 1 || html.includes("[[peer-file:");
+  const mixed = isMixedSend(files.length, hasText);
   const attachmentBytes = files.reduce((total, item) => total + item.size, 0);
   if (mixed && attachmentBytes > 10 * 1024 ** 3) return toast(tr("附件总量不能超过 10 GB"));
   S.sending = true;
