@@ -79,6 +79,7 @@ export class TopicList {
     this.trashBtn = button(tr("回收处"));
     this.trashBtn.onclick = () => {
       this.trashOpen = !this.trashOpen;
+      this.settingsOpen = false;
       this.confirming = null;
       if (this.trashOpen) void this.loadTrash();
       else this.paint();
@@ -101,6 +102,15 @@ export class TopicList {
       this.pop.append(item);
     }
     this.pop.append(el("p", "ln-pop-note", tr("切换不搬数据：原来那份还在原地，列表上会告诉你它在哪里。")));
+
+    // 点外面收起：与主站的下拉同一个手感（主站那套挂在自己的 document 上，这个页面是另一个文档）。
+    document.addEventListener("pointerdown", (ev) => {
+      if (!this.settingsOpen) return;
+      const target = ev.target as Node | null;
+      if (target && (this.pop.contains(target) || this.locBtn.contains(target))) return;
+      this.settingsOpen = false;
+      this.paint();
+    });
 
     const form = el("form", "ln-ask");
     this.input = el("input", "ln-input");
