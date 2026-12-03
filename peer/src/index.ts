@@ -175,6 +175,8 @@ server.listen(cfg.port, cfg.bind, () => {
   if (cfg.hidden) log("隐身：只收不发，不会出现在别人的在线列表里");
   discovery.start();
   outbox.start();
+  // 在线表一变就踢一次队列：对方刚上线的那一刻就是补投的时机，不等 5 秒 tick 与最多 60 秒退避（#882）。
+  discovery.on("change", () => void outbox.flush());
   game.start();
 });
 

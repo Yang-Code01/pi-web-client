@@ -97,10 +97,20 @@ export interface SeenPeer {
   capabilities: string[];
 }
 
-/** 30 秒没 announce 就当离线（announce 间隔 10 秒，允许丢两包）。 */
-const OFFLINE_MS = 30_000;
+/**
+ * 30 秒没 announce 就当离线（announce 间隔 10 秒，允许丢两包）。
+ *
+ * `PI_PEER_OFFLINE_MS` / `PI_PEER_IP_TTL_MS` 只给测试压窗口用（`bridge/tests/peer-offline-e2e.mjs`）：
+ * 不压的话「对方离线」要真等 30 秒，回归跑不起。默认值就是线上值，环境变量不设时一个行为都不变。
+ */
+const OFFLINE_MS = Number(process.env.PI_PEER_OFFLINE_MS) || 30_000;
 /** IP 集合留 5 分钟就删（决定 7）。 */
-const IP_TTL_MS = 5 * 60_000;
+const IP_TTL_MS = Number(process.env.PI_PEER_IP_TTL_MS) || 5 * 60_000;
+/**
+ * 多久扫一次过期条目。压窗口时跟着 IP 宽限走，否则条目要在表里多躺最多 5 秒
+ * —— 那 5 秒里 `byId()` 还查得到人，判据压了等于没压。
+ */
+const PRUNE_MS = Math.min(5_000, IP_TTL_MS);
 const ANNOUNCE_MS = 10_000;
 
 export class Discovery extends EventEmitter {
@@ -139,7 +149,7 @@ export class Discovery extends EventEmitter {
       }
       this.announce();
       this.timer = setInterval(() => this.announce(), ANNOUNCE_MS);
-      this.pruneTimer = setInterval(() => this.prune(), 5_000);
+      this.pruneTimer = setInterval(() => this.prune(), PRUNE_MS);
     });
   }
 

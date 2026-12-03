@@ -154,6 +154,16 @@ export class Messages {
       });
   }
 
+  /**
+   * 1:1 的排队目标：**对方离线不离线都返回一条**，离线时地址留空 —— 等他重新出现在在线表里，
+   * `Outbox.locate()` 会把地址补上（#882 / D521）。群走 `targets()`（本来就逐成员排队）。
+   */
+  private queueTarget(threadId: string): { peerId: string; addr: string; port: number }[] {
+    if (isGroupId(threadId)) return this.targets(threadId);
+    const peer = this.ctx.discovery.byId(threadId);
+    return [{ peerId: threadId, addr: peer?.addr ?? "", port: peer?.port ?? 0 }];
+  }
+
   /** 入队：1:1 一条；群按成员拆成多条（id = `<原 id>@<成员>`），各自补投。 */
   private enqueue(
     threadId: string,
@@ -187,16 +197,12 @@ export class Messages {
   sendNote(peerId: string, raw: unknown): { ok: true; id: string; at: number; seq: number } {
     const note = normalizeNote(raw);
     if (isGroupId(peerId)) throw new Error("群里暂不支持发记录");
-    const peer = this.ctx.discovery.byId(peerId);
-    if (!peer) throw new Error("这个人已经不在线了：刷新在线列表再试");
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
     const entry = this.entry(id, at, this.me(), peerId, "note", { note, seq });
     this.ctx.history.append(peerId, entry);
-    const outbox = this.ctx.outbox;
-    if (!outbox) throw new Error("outbox 还没准备好");
-    outbox.add({ id, peerId, addr: peer.addr, port: peer.port, kind: "note", payload: entry, at, tries: 0, nextAt: 0 });
+    this.enqueue(peerId, id, "note", entry, at, this.queueTarget(peerId));
     return { ok: true, id, at, seq };
   }
 
@@ -213,7 +219,7 @@ export class Messages {
     validateMixedAttachmentSizes(parts.flatMap((part) => (part.kind === "file" ? [part.file.size] : [])));
     if (bytes > MAX_TEXT_BYTES) throw new Error("太长（上限 32 KB）");
     this.assertWritable(peerId);
-    const targets = this.targets(peerId);
+    const targets = this.queueTarget(peerId);
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
@@ -248,7 +254,7 @@ export class Messages {
     // 公告 / 邀请卡 / 成绩条：形状校验在 message-extras.ts，这里只管更新组那条规矩。
     const extra: MessageExtras = outgoingExtras(opts);
     if (extra.announce && this.ctx.groups.get(peerId)?.announceOnly !== true) throw new Error("只有更新组能发公告");
-    const targets = this.targets(peerId);
+    const targets = this.queueTarget(peerId);
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
@@ -285,8 +291,7 @@ export class Messages {
     // 还在排队的那条（页面上的「立即重试」）：只把下一次尝试提前。
     // 不能再 `add()` 一次 —— 它按 id 去重，什么也不会发生，用户点完会以为按钮坏了。
     if (outbox.nudge(entry.id)) return { ok: true };
-    const targets = isGroupId(peerId) ? this.targets(peerId) : this.targets(peerId, false);
-    if (!targets.length) throw new Error("这个人已经不在线了：等他上线再重发");
+    const targets = this.queueTarget(peerId);
     const kind = entry.kind === "note" ? "note" : "text";
     this.enqueue(peerId, entry.id, kind, entry, Date.now(), targets);
     return { ok: true };

@@ -216,15 +216,19 @@ export class Outbox {
         this.settle(item, { ok: false, retryable: false, error: "超过 24 小时没送到" });
         continue;
       }
-      // 队头还在退避：后面的陪它等（保序）。
-      if (now < item.nextAt) return;
+      // 对方刚回到在线表（地址从空 / 旧地址变成新地址）：退避立刻作废，这一轮就试。
+      // 没有这一步的话，对方上线时我们可能正卡在 60 秒的退避里，对方只露一面就下线了（#882）。
       const live = this.opts.locate?.(item.peerId);
-      if (live && (live.addr !== item.addr || live.port !== item.port)) {
-        this.opts.log(`改投 ${item.id.slice(0, 8)}：${item.addr}:${item.port} → ${live.addr}:${live.port}`);
+      if (live && (!item.addr || live.addr !== item.addr || live.port !== item.port)) {
+        this.opts.log(`改投 ${item.id.slice(0, 8)}：${item.addr || "（未知）"}:${item.port || "?"} → ${live.addr}:${live.port}`);
         item.addr = live.addr;
         item.port = live.port;
+        item.tries = 0;
+        item.nextAt = 0;
         this.save();
       }
+      // 队头还在退避：后面的陪它等（保序）。对方刚回来时上面已经把 nextAt 清零了。
+      if (now < item.nextAt) return;
       const verdict = await this.opts.deliver(item);
       if (verdict.ok || !verdict.retryable) {
         this.settle(item, verdict);
