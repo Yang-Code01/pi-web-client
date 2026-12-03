@@ -3,7 +3,7 @@ import { comboText, type Combo } from "../../../peer/src/game/rules.ts";
 import type { TableSnapshot } from "./game-types.ts";
 
 /**
- * 「这一屏该显示哪几颗按钮、写什么字」（D509）。
+ * 「这一屏该显示哪几颗按钮、写什么字」（D510）。
  *
  * 从 `game-table.ts` 的 `paintControls` 里搬出来的（那支方法圈复杂度 38，D498 的上限是 15）：
  * 这里只**算出**一份计划，DOM 由 `applyControls` 一次性套上去 —— 纯函数好测，也不会因为

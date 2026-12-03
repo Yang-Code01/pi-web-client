@@ -2614,7 +2614,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
   // 公告卡只认发布者：成员（或冒用 nodeId 的人）发的 announce 字段必须按普通文本画（评审 #9）。
   const fromPublisher = Boolean(t.group?.announceOnly && e.from.nodeId === (t.group.publisher || t.group.owner));
   if (e.game) {
-    // D514：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
+    // D515：邀请卡（旧版客户端看到的仍是同一条 text：「XXX 邀请你来打斗地主」）。
     box.append(gamePage().inviteCard(e.game, who, mine));
   } else if (e.announce && fromPublisher) {
     // D451：公告卡片自己画正文，不再走气泡那条路（否则同一段正文会画两遍）。
@@ -5203,7 +5203,7 @@ function renderMe(): void {
       if (on) tab.setAttribute("aria-current", "page");
       tab.addEventListener("click", () => {
         goSection(item.id);
-        // D513 的口令入口：点的是「更新公告」这几个字本身，2 秒内连点 5 次。
+        // D514 的口令入口：点的是「更新公告」这几个字本身，2 秒内连点 5 次。
         // 挂在左栏这一项上（不是右侧内容），因为「更新公告」四个字只在这里。
         if (item.id === "updates") gamePage().secretTap();
       });

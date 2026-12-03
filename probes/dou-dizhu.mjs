@@ -1,5 +1,5 @@
 /**
- * 斗地主端到端（D508–D515）。三份真内网通、真桥、真页面，跑完一局。
+ * 斗地主端到端（D509–D516）。三份真内网通、真桥、真页面，跑完一局。
  *
  * 要三份测试环境（同机、互相是好友）。先起：
  *   node .pi/skills/pi-web-client-test-dev/bin/env.mjs start --dir <worktree> --name dz1 --peers 1 --build --no-open
@@ -276,7 +276,7 @@ check("抢一次后倍数 ×2", s.multiplier === 2, String(s.multiplier));
 sc = await snap(s.turn);
 s = await actOrThrow(sc.seat, { kind: "rob", yes: false }, sc);
 
-// 叫完地主之后是「加倍」阶段（D509）：三家各自点一下，全部走完才开打。
+// 叫完地主之后是「加倍」阶段（D510）：三家各自点一下，全部走完才开打。
 for (let i = 0; i < 8; i++) {
   const st = await snap(0);
   if (st.phase === "playing") break;
@@ -540,7 +540,7 @@ if (!NO_UI) {
   }
   check("有人叫过地主", callerSeen);
 
-  // 叫完地主之后是「加倍」阶段（D509）：三家各自点「加倍 / 不加倍」才开打。
+  // 叫完地主之后是「加倍」阶段（D510）：三家各自点「加倍 / 不加倍」才开打。
   let doubled = 0;
   for (let step = 0; step < 12; step++) {
     const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
@@ -677,7 +677,7 @@ if (!NO_UI) {
       await sleep(120);
     }
 
-    // 表情与快捷语只作为牌桌事件，不进聊天记录（D514）
+    // 表情与快捷语只作为牌桌事件，不进聊天记录（D515）
     const emote = page.locator(".ddz-emotes button").first();
     if (await emote.count()) {
       await emote.click();

@@ -5,7 +5,7 @@ import { mkSeat, type SeatRefs } from "./game-seat.ts";
 import type { SeatNo } from "./game-types.ts";
 
 /**
- * 牌桌的 DOM 骨架（D509）：顶栏、桌面、三个座位卡、出牌区、印章、手牌行、操作行。
+ * 牌桌的 DOM 骨架（D510）：顶栏、桌面、三个座位卡、出牌区、印章、手牌行、操作行。
  *
  * 从 `game-table.ts` 的构造函数里搬出来的（那里顶到 max-lines-per-function 的 80 行线，
  * D498）。**只建一次**：之后 `TableView` 只改这些节点的文本与 class —— 每 500ms 的重画

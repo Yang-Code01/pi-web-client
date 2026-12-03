@@ -3,7 +3,7 @@ import { TableView } from "./game-table.ts";
 import type { TableSnapshot } from "./game-types.ts";
 
 /**
- * 游戏中心里「斗地主」这一页（D509）。
+ * 游戏中心里「斗地主」这一页（D510）。
  *
  * 页面自己不碰远端：所有请求都打到本机桥的 `/api/peer/game/*`，桥再转给本机 peer，
  * 由本机 peer 出站去房主那台。权威状态永远在房主的 peer 进程里，这里拿到的只是快照。
@@ -24,7 +24,7 @@ export interface GamePanelHost {
   /** 点了邀请卡「加入牌桌」：把页面切到游戏页（面板自己不会 go 页面）。 */
   openGame(): void;
   contacts(): { nodeId: string; nickname: string; online: boolean }[];
-  /** 群会话：邀请卡也能发到群里（D509「群聊同一条路」）。 */
+  /** 群会话：邀请卡也能发到群里（D510「群聊同一条路」）。 */
   groups(): { id: string; name: string }[];
   nameOf(nodeId: string): string;
   toast(msg: string): void;
@@ -123,7 +123,7 @@ export class GamePanel {
     window.addEventListener("pointercancel", up);
   }
 
-  /** 只在「游戏」页可见时轮询（D509：心跳就是轮询本身）。 */
+  /** 只在「游戏」页可见时轮询（D510：心跳就是轮询本身）。 */
   setActive(on: boolean): void {
     if (this.active === on) return;
     this.active = on;
@@ -208,7 +208,7 @@ export class GamePanel {
     void this.loadScores();
   }
 
-  /** 点别人的邀请卡：直接进这张桌（D509 的「加入」）。 */
+  /** 点别人的邀请卡：直接进这张桌（D510 的「加入」）。 */
   async join(invite: GameInvite): Promise<void> {
     if (
       this.snap &&
@@ -320,7 +320,7 @@ export class GamePanel {
     }
   }
 
-  /** 聊天里的邀请卡（D509）：旧版本看到的是 `text`，这边认出 `game` 就画成卡片。 */
+  /** 聊天里的邀请卡（D510）：旧版本看到的是 `text`，这边认出 `game` 就画成卡片。 */
   inviteCard(invite: GameInvite, fromName: string, mine: boolean): HTMLElement {
     const card = h("div", "ddz-invite");
     const head = h("div", "ddz-invite-h");

@@ -1,7 +1,7 @@
 import type { TableEvent } from "./game-types.ts";
 
 /**
- * 牌桌的「气氛」常量与事件去重键（D509）。从 `game-table.ts` 搬出来：那边顶着
+ * 牌桌的「气氛」常量与事件去重键（D510）。从 `game-table.ts` 搬出来：那边顶着
  * `max-lines` 800 的线（D498），这些是纯数据 + 纯函数，跟绘制无关。
  *
  * 文案（`label` / `text`）在用它们的地方过 `tr()`（见 TableView 构造里那两处），

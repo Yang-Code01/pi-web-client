@@ -6,7 +6,7 @@ import { ScoreStore, type ScoreBook } from "./scores.ts";
 import { Table, TABLE_ID_RE, TOKEN_RE, roundFreeKind, type TableAction, type TableSnapshot } from "./table.ts";
 
 /**
- * 斗地主的服务层：谁开桌、谁是大厅、成绩落在哪、以及三跳通路（D509）。
+ * 斗地主的服务层：谁开桌、谁是大厅、成绩落在哪、以及三跳通路（D510）。
  *
  * 页面只认本机 peer 的回环接口；本机 peer 再出站去找房主那台 peer。
  * 远端只是把请求转给 `Table`，权威状态始终在房主进程里。
@@ -104,7 +104,7 @@ export class GameService {
 
   // ---------------------------------------------------------------- 房主侧
 
-  /** 开一张桌（回环）：桌号 4 位数字、桌令牌 16 位十六进制（D509）。 */
+  /** 开一张桌（回环）：桌号 4 位数字、桌令牌 16 位十六进制（D510）。 */
   open(): CurrentTable {
     if (this.table && !this.table.isClosed && this.table.seated > 0)
       throw new GameError("已经开了一张桌，先把那张关掉", 409);
@@ -179,7 +179,7 @@ export class GameService {
     return { ok: true };
   }
 
-  /** 结算：自己那记录在本机；别人那按人投递（D509）。 */
+  /** 结算：自己那记录在本机；别人那按人投递（D510）。 */
   private settle(
     table: Table,
     result: {

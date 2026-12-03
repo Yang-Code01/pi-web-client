@@ -114,11 +114,11 @@ export interface Entry {
    */
   announce?: AnnouncePayload;
   /**
-   * 斗地主邀请卡（D509）：同样是 `kind:"text"`，旧版本看到的是 `text` 那句
+   * 斗地主邀请卡（D510）：同样是 `kind:"text"`，旧版本看到的是 `text` 那句
    * 「XXX 邀请你来打斗地主」，认识它的页面画成带「加入」的卡片。
    */
   game?: GameInvite;
-  /** 一局的成绩（房主按人投递，D509）：本机收到后记进 `game/scores.json`。 */
+  /** 一局的成绩（房主按人投递，D510）：本机收到后记进 `game/scores.json`。 */
   gameResult?: GameResultPayload;
 }
 
