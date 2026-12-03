@@ -2100,6 +2100,8 @@
 .ddz-fx-stream,
 .ddz-fx-ripple {
   position: absolute;
+  /* 座位卡 5、手牌 6、印章 7：道具必须压在这三层之上，否则飞到人身上就被卡片盖住（穿模） */
+  z-index: 7;
   pointer-events: none;
   will-change: transform;
 }
@@ -2263,7 +2265,7 @@
   border: 2px solid rgba(255, 255, 255, 0.5);
 }
 .ddz-fx-crack {
-  z-index: 9;
+  z-index: 8;
 }
 
 /* 道具盘：四样带名字的格子，从「🎁」按钮上方展开 */

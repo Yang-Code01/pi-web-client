@@ -130,6 +130,13 @@ function scatter(opts: {
   }
 }
 
+/** 朝四周散开的最远距离：不能超出毡面剩下的边，否则被 overflow 切掉（看着像穿出桌面）。 */
+function reach(scene: Scene, spot: Spot, want: number): number {
+  const roomX = Math.min(spot.x, scene.felt.clientWidth - spot.x) - 26;
+  const roomY = Math.min(spot.y, scene.felt.clientHeight - spot.y) - 26;
+  return Math.max(36, Math.min(want, Math.min(roomX, roomY)));
+}
+
 function rnd(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
@@ -276,16 +283,48 @@ function steam(scene: Scene, spot: Spot, count = 3, life = 1300): void {
 
 /* ---------------------------------------------------------------- 咖啡 */
 
-/** 壶该停在哪儿，才能让嘴尖正好压在杯口上方 `gap` 处。 */
-function potSpot(cup: Spot, s: number, gap = 44): { pot: Spot; tip: Spot; mouthY: number } {
-  const mouthY = cup.y - CUP_MOUTH * s;
-  const tip = { x: cup.x, y: mouthY - gap * s };
+/** 壶嘴尖相对壶心（绕中心转 TILT 度之后），按壶的 scale 缩放。 */
+function spoutOffset(potScale: number): Spot {
   const rad = (TILT * Math.PI) / 180;
-  const off = {
-    x: (SPOUT.x * Math.cos(rad) - SPOUT.y * Math.sin(rad)) * s,
-    y: (SPOUT.x * Math.sin(rad) + SPOUT.y * Math.cos(rad)) * s,
+  return {
+    x: (SPOUT.x * Math.cos(rad) - SPOUT.y * Math.sin(rad)) * potScale,
+    y: (SPOUT.x * Math.sin(rad) + SPOUT.y * Math.cos(rad)) * potScale,
   };
+}
+
+/** 壶转过 TILT 度之后的包围盒半边长：60×44 的盒子转完比原来大，夹边界要按它算。 */
+function potBoxHalf(potScale: number): { w: number; h: number } {
+  const rad = (TILT * Math.PI) / 180;
+  return {
+    w: ((60 * Math.abs(Math.cos(rad)) + 44 * Math.abs(Math.sin(rad))) / 2) * potScale,
+    h: ((60 * Math.abs(Math.sin(rad)) + 44 * Math.abs(Math.cos(rad))) / 2) * potScale,
+  };
+}
+
+/** 壶该停在哪儿，才能让嘴尖正好压在杯口上方 `gapPx` 处。 */
+function potSpot(cup: Spot, s: number, gapPx: number, potScale = s): { pot: Spot; tip: Spot; mouthY: number } {
+  const mouthY = cup.y - CUP_MOUTH * s;
+  const tip = { x: cup.x, y: mouthY - gapPx };
+  const off = spoutOffset(potScale);
   return { pot: { x: tip.x - off.x, y: tip.y - off.y }, tip, mouthY };
+}
+
+/**
+ * 杯子该放哪儿：贴着人（座位朝桌心那一侧、头像高度），但顶上两排座位离毡面上沿只有 ~80px，
+ * 壶在杯子上方要占掉一百多 —— 让不开就会被 `.ddz-felt` 的 overflow 切掉半截（穿出桌面）。
+ * 所以杯子按「壶顶不出上沿」往下让，最多让到把整壶装下为止。
+ */
+function cupSpotFor(scene: Scene): { cup: Spot; cupScale: number; potScale: number } {
+  const cupScale = scene.s * 1.25;
+  const potScale = cupScale * 0.9;
+  const gap = 26 * potScale;
+  const potHalfH = potBoxHalf(potScale).h;
+  const need = 10 + potHalfH + spoutOffset(potScale).y + gap + CUP_MOUTH * cupScale;
+  return {
+    cup: { x: scene.spot.x, y: Math.max(scene.spot.y, need) },
+    cupScale,
+    potScale,
+  };
 }
 
 function streamFx(scene: Scene, from: Spot, to: Spot, dur: number): void {
@@ -304,15 +343,24 @@ function streamFx(scene: Scene, from: Spot, to: Spot, dur: number): void {
 /** 煮咖啡这整套：杯先站好，壶飞过来倾斜，咖啡浇进杯里，冒汽，最后一起淡掉。 */
 async function coffeeFx(scene: Scene): Promise<void> {
   const s = scene.s;
+  const { cup: cupAt, cupScale, potScale } = cupSpotFor(scene);
   const cup = cupEl();
-  cup.style.scale = String(s * 1.25);
-  at(cup, scene.spot);
+  cup.style.scale = String(cupScale);
+  at(cup, cupAt);
   cup.style.opacity = "0";
   scene.felt.append(cup);
-  const { pot: potAt, tip, mouthY } = potSpot(scene.spot, s * 1.25);
+  const mouthY = cupAt.y - CUP_MOUTH * cupScale;
+  const wanted = potSpot(cupAt, cupScale, 26 * potScale, potScale);
+  const half = potBoxHalf(potScale);
+  const potAt = {
+    x: Math.min(Math.max(wanted.pot.x, half.w + 4), scene.felt.clientWidth - half.w - 4),
+    y: Math.min(Math.max(wanted.pot.y, half.h + 4), scene.felt.clientHeight - half.h - 4),
+  };
+  const off = spoutOffset(potScale);
+  const tip = { x: potAt.x + off.x, y: potAt.y + off.y };
 
   const pot = potEl();
-  pot.style.scale = String(s * 1.25);
+  pot.style.scale = String(potScale);
   await flyTo(scene, pot, { x: potAt.x, y: potAt.y - 26 * s }, 0);
   if (!cup.isConnected) return;
   scene.land();
@@ -325,7 +373,7 @@ async function coffeeFx(scene: Scene): Promise<void> {
     ],
     { duration: 280, easing: "cubic-bezier(.2,.8,.3,1)" },
   );
-  ripple(scene, scene.spot, 46 * s);
+  ripple(scene, cupAt, 46 * s);
 
   at(pot, potAt);
   anim(
@@ -348,7 +396,7 @@ async function coffeeFx(scene: Scene): Promise<void> {
   await sleep(520);
   if (!cup.isConnected) return;
   await fadeOut(pot, 280);
-  steam(scene, { x: scene.spot.x, y: mouthY - 6 * s }, 3, 1300);
+  steam(scene, { x: cupAt.x, y: mouthY - 6 * s }, 3, 1300);
   await sleep(1100);
   await fadeOut(cup, 380);
 }
@@ -365,8 +413,9 @@ async function roseFx(scene: Scene): Promise<void> {
   scene.land();
 
   const glow = h("div", "ddz-fx-glow");
-  glow.style.width = `${210 * s}px`;
-  glow.style.height = `${210 * s}px`;
+  const glowR = Math.min(210 * s, reach(scene, scene.spot, 105 * s) * 1.5);
+  glow.style.width = `${glowR}px`;
+  glow.style.height = `${glowR}px`;
   scene.felt.append(at(glow, scene.spot));
   anim(
     glow,
@@ -378,10 +427,11 @@ async function roseFx(scene: Scene): Promise<void> {
     { duration: 900, easing: "ease-out" },
   ).onfinish = () => glow.remove();
 
+  const petalReach = reach(scene, scene.spot, 190 * s) / 1.3; // 末帧还会再飘 1.25 倍
   for (let i = 0; i < 22; i += 1) {
     const petal = h("div", "ddz-fx-petal");
     const angle = (i / 22) * Math.PI * 2 + rnd(-0.3, 0.3);
-    const far = rnd(70, 190) * s;
+    const far = rnd(petalReach * 0.4, petalReach);
     const tx = Math.cos(angle) * far;
     const ty = Math.sin(angle) * far * 0.62;
     petal.style.width = `${rnd(10, 17) * s}px`;
@@ -526,7 +576,7 @@ async function eggFx(scene: Scene): Promise<void> {
     origin: spot,
     count: 7,
     size: [4 * s, 8 * s],
-    dist: [26 * s, 60 * s],
+    dist: [26 * s, Math.min(60 * s, reach(scene, spot, 60 * s) / 1.25)],
     fall: [26 * s, 52 * s],
     life: [700, 1000],
     clip: "polygon(0 0, 100% 22%, 72% 100%, 18% 78%)",
@@ -559,7 +609,7 @@ async function tomatoFx(scene: Scene): Promise<void> {
     origin: spot,
     count: 11,
     size: [9 * s, 18 * s],
-    dist: [36 * s, 96 * s],
+    dist: [36 * s, Math.min(96 * s, reach(scene, spot, 96 * s) / 1.25)],
     fall: [40 * s, 80 * s],
     life: [760, 1100],
     clip: "polygon(0 12%, 48% 0, 100% 26%, 82% 100%, 22% 86%)",
@@ -619,7 +669,7 @@ function juiceSplat(scene: Scene, spot: Spot): void {
     drop.style.height = `${r * 1.4 * s}px`;
     scene.felt.append(at(drop, { x: spot.x, y: spot.y }));
     const angle = rnd(-Math.PI, 0);
-    const far = rnd(46, 92) * s;
+    const far = rnd(46 * s, Math.min(92 * s, reach(scene, spot, 92 * s) / 1.15));
     anim(
       drop,
       [
@@ -656,8 +706,8 @@ function sceneOf(kind: string, host: PropFxHost): Scene {
     dir,
     s,
     start: { x: from.left + from.width / 2 - fr.left, y: from.top + from.height / 2 - fr.top - 6 },
-    // 落在座位朝桌心的那一侧：碎片才摊得开，也不压住名字
-    spot: { x: toC.x + dir * to.width * 2, y: toC.y + to.height * 1.1 },
+    // 落在座位朝桌心的那一侧、和头像齐高：贴着人，碎片也摊得开
+    spot: { x: toC.x + dir * to.width * 2, y: toC.y + to.height * 0.2 },
     land: () => host.sfx.splat(kind, host.pan),
   };
 }

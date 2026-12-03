@@ -10442,5 +10442,5 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **为什么单开一个模块**：`game-table.ts` 顶着 `max-lines` 800 的线（D498），而这些全是「画一个东西 + 排一串动画」，跟牌桌状态无关 —— 只认「毡面、两端头像、声像」。尺寸按头像直径缩放（设计基准 48px），窗口变大、头像换尺寸比例都还成立。
 
-**验证**：`probes/dou-dizhu.mjs` 的页面段改成逐个道具验本体与落地演出（`.ddz-fx-cup.full` / `.ddz-fx-petal` / `.ddz-fx-shell` / `.ddz-fx-juice`），并留 `prop-*.png` 截图；三份真内网通真桥真页面跑完一整局，全绿。`npm --prefix web run typecheck`（含 `i18n-check`：新增文案「道具」的中/英/日）、`npm run lint`、`format:check`、`npm run size-budget` 全过。
+**验证**：`probes/dou-dizhu.mjs` 的页面段改成逐个道具验本体与落地演出（`.ddz-fx-cup.full` / `.ddz-fx-petal` / `.ddz-fx-shell` / `.ddz-fx-juice`），并留 `prop-*.png` 截图；三份真内网通真桥真页面跑完一整局，全绿。每一项再补一条**几何**断言：演出元素不许出毡面、不许画在座位卡下面（用户当场报的「穿模、位置不对」就是这两条：`.ddz-fx-*` 当时没写 z-index，落在座位卡 5、手牌 6 之下；落点又按 `头像中心 + 1.1 个头高` 算，正好落在卡片名字那一行 —— 现在改成头像齐高、朝桌心一侧，并且杯子会给「壶在杯子上方」让出位置，壶按转过 55° 之后的包围盒夹在毡面里）。`npm --prefix web run typecheck`（含 `i18n-check`：新增文案「道具」的中/英/日）、`npm run lint`、`format:check`、`npm run size-budget` 全过。
 

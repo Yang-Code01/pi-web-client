@@ -706,6 +706,39 @@ if (!NO_UI) {
         check(`${label}：${what}`, seen);
         // 留一张演出中的图：这类改动光看断言看不出好不好看
         if (seen) await page.screenshot({ path: path.join(SHOTS, `prop-${slug}.png`) });
+        // 穿模 / 出界：道具得画在座位卡之上、且整只留在毡面里（D521 修过一次：z-index 忘了写、
+        // 壶比毡面上沿还高，结果被 overflow 切半截、卡片把道具挡住）
+        const geom = await page.evaluate(() => {
+          const felt = document.querySelector(".ddz-felt");
+          const fr = felt.getBoundingClientRect();
+          const zOf = (el) => {
+            for (let n = el; n && n !== document.body; n = n.parentElement) {
+              const z = getComputedStyle(n).zIndex;
+              if (z !== "auto" && z !== "") return Number(z);
+            }
+            return 0;
+          };
+          const boxes = [...document.querySelectorAll(".ddz-felt > [class*='ddz-fx-']")].map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              cls: el.className,
+              l: r.left - fr.left,
+              t: r.top - fr.top,
+              r: r.right - fr.left,
+              b: r.bottom - fr.top,
+              z: zOf(el),
+            };
+          });
+          const seatZ = zOf(document.querySelector(".ddz-seat"));
+          let out = 0;
+          let under = 0;
+          for (const b of boxes) {
+            if (b.l < -1 || b.t < -1 || b.r > fr.width + 1 || b.b > fr.height + 1) out += 1;
+            if (b.z < seatZ) under += 1;
+          }
+          return { count: boxes.length, out, under, seatZ, z: boxes.map((b) => b.z) };
+        });
+        check(`${label}：不出毡面、不断在座位卡下面`, geom.out === 0 && geom.under === 0, JSON.stringify(geom));
         // 队列化的演出（咖啡要浇、蛋要裂）别让下一发压上来
         await sleep(2600);
       };
