@@ -121,6 +121,12 @@ export class GamePanel {
     };
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    // 切窗口 / 切标签回来：布局可能是在「隐藏」或另一个尺寸下画的，回到前台时重铺一次。
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      this.table?.relayout();
+      if (this.active) void this.refresh();
+    });
   }
 
   /** 只在「游戏」页可见时轮询（D510：心跳就是轮询本身）。 */
@@ -131,6 +137,8 @@ export class GamePanel {
       void this.refresh();
       this.pollTimer ??= window.setInterval(() => void this.refresh(), POLL_MS);
       this.tickTimer ??= window.setInterval(() => this.paintClock(), 250);
+      // 在别的页上待着的时候窗口可能被拉过：回来先按新尺寸重铺手牌。
+      this.table?.relayout();
     } else {
       if (this.pollTimer !== null) window.clearInterval(this.pollTimer);
       if (this.tickTimer !== null) window.clearInterval(this.tickTimer);
@@ -344,11 +352,13 @@ export class GamePanel {
     // 还连着文档、只是不再显示，isConnected 会一直是 true，牌桌就跟着旧壳一起消失。
     if (this.el.parentElement === host) {
       this.paintClock();
+      this.table?.relayout();
       return;
     }
     host.replaceChildren(this.el);
     this.root = this.el;
     this.render();
+    this.table?.relayout();
   }
 
   private render(): void {
@@ -397,7 +407,10 @@ export class GamePanel {
       setPicked: (cards) => {
         this.picked.clear();
         for (const card of cards) this.picked.add(card);
-        this.render();
+        // 只是选中的牌变了：只切 `.sel` 与按钮，不整桌重画。拖动连选时每划过一张都会走这里，
+        // 整桌重画会把手牌节点重新量一遍、动画重启，手感就是「胶黏」。
+        if (this.table) this.table.refreshPicked();
+        else this.render();
       },
       serverNow: () => Date.now() + this.offset,
     });
