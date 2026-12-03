@@ -1,7 +1,7 @@
 /**
  * 牌桌音效：全部用 WebAudio 现场合成，不带任何音频文件。
  *
- * 声音只是「手感」的一部分，不承载信息 —— 所以**默认关**（D511 之后：合成音与 TTS 报牌都可能在
+ * 声音只是「手感」的一部分，不承载信息 —— 所以**默认关**（D513 之后：合成音与 TTS 报牌都可能在
  * 开会/共享屏幕时突然响起），要听就点顶栏 🔊 打开；`peer.gameSfx` 存在 localStorage 里，跟主题一样是本地偏好。
  * AudioContext 要等第一次用户手势才建得起来，构造函数里不建。
  */
@@ -9,7 +9,7 @@
 import { readFlag, writeFlag } from "./flags.ts";
 
 const STORE = "peer.gameSfx";
-// 旧的写法存的是 "on"/"off"（D511 那次），`flags.ts` 存的是 "1"/"0"：先把旧值搬过去，
+// 旧的写法存的是 "on"/"off"（D513 那次），`flags.ts` 存的是 "1"/"0"：先把旧值搬过去，
 // 否则升级一次「默认静音」就把已经打开的声音又关回去。
 function legacyMigrate(): void {
   try {
@@ -40,7 +40,7 @@ export class Sfx {
 
   constructor() {
     legacyMigrate();
-    // 默认静音（D511）：只有明确打开过才出声。
+    // 默认静音（D513）：只有明确打开过才出声。
     this.on = readFlag(STORE);
   }
 
@@ -268,7 +268,7 @@ export class Sfx {
 
   /**
    * 报牌的人声。欢乐斗地主里「叫地主 / 抢地主 / 炸弹」都是真人语音，
-   * 那些音频在加密的 TuanjieHLDDZ bundle 里拿不出来（见 D511），这里退回系统 TTS：
+   * 那些音频在加密的 TuanjieHLDDZ bundle 里拿不出来（见 D513），这里退回系统 TTS：
    * 有 zh-CN 嗓音就用，没有就静默跳过 —— 不为了念台词把牌局拖住。
    */
   speak(text: string): void {

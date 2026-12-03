@@ -4,7 +4,7 @@ import type { GameService } from "./service.ts";
 import type { TableAction } from "./table.ts";
 
 /**
- * 斗地主的 HTTP 端点（D507）。从 `peer/src/http.ts` 搬出来的：那边的 `max-lines` 棘轮
+ * 斗地主的 HTTP 端点（D509）。从 `peer/src/http.ts` 搬出来的：那边的 `max-lines` 棘轮
  * （D498）只许变小，游戏这一坨放进去就超预算，而它本来就自成一块（桌号 + 桌令牌自己校验）。
  *
  * 三类口：

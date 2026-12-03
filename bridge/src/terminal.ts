@@ -7,8 +7,7 @@
  * - only loopback / LAN clients ever reach it (the ws switch refuses tunnel traffic before calling),
  *   and `term.open` additionally needs a fresh passphrase (step-up, 1 day since D186);
  * - as many shells as the user opens (D501 dropped the cap), killed with the bridge or on `term.close`;
- * - a shell is a child of this process: it keeps working across a page reload (the buffer is
- *   replayed on `attach`) but never survives the bridge.
+ * - a shell is a child of this process: alive across page reloads (buffer replayed on `attach`), never past the bridge.
  *
  * Elevation: Windows cannot hand a non-elevated parent the console of an elevated child, so an
  * admin tab is not spawned here directly. The bridge opens a one-off named pipe and lets UAC start
@@ -24,6 +23,7 @@ import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import * as pty from "node-pty";
+import "./hidden-fork.ts"; // node-pty 收终端时 fork 的那个进程不许弹控制台窗口（见该文件）
 import { TermLog } from "./term-log.ts";
 import { AiQuota } from "./term-quota.ts";
 import { availableShells, commandShell, pickShell, shellEnv, type ShellChoice } from "./term-shells.ts";

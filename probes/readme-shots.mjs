@@ -386,9 +386,9 @@ async function shootRealBridge() {
     await typeIn("git log --oneline -3");
     await sleep(1800);
     await page.locator(".term-new").click();
-    await until(async () => (await page.locator(".term-tab").count()) === 2, 20000, "a second terminal tab");
+    await until(async () => (await page.locator(".term-blk").count()) === 2, 20000, "a second terminal tab");
     await until(
-      async () => (await page.locator(".term-tab.on .term-tab-label").textContent())?.includes("#2") === true,
+      async () => (await page.locator(".term-blk.on .term-blk-name").textContent())?.includes("#2") === true,
       20000,
       "the new tab is active",
     );

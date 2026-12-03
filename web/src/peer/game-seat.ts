@@ -5,7 +5,7 @@ import { hueOf } from "./game-events.ts";
 import type { SeatNo, SeatView, TableSnapshot } from "./game-types.ts";
 
 /**
- * 一个座位卡（D507）：头像 + 倒计时环 + 地主帽 + 名字 + 徽章 + 张数 / 摊开的手牌。
+ * 一个座位卡（D509）：头像 + 倒计时环 + 地主帽 + 名字 + 徽章 + 张数 / 摊开的手牌。
  *
  * 从 `game-table.ts` 搬出来的（那边顶着 max-lines 800 的线，D498）：建一次、之后只改
  * 文本与 class —— 每 500ms 的轮询不能推倒重来，否则还在按着的这一下点击会丢。

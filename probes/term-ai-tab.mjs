@@ -232,37 +232,63 @@ try {
   await termBtn.click();
   const dock = page.locator(".term-dock");
   await until(async () => dock.isVisible(), 8000, "dock opens on click");
-  const cards = dock.locator(".term-card");
-  assert(await dock.locator(".term-tabs").isVisible(), "一个标签时还是标签条");
+  const cards = dock.locator(".term-blk");
+  const group = (key) => dock.locator(`.term-grp[data-group="${key}"]`);
+  const chipName = (key) => group(key).locator(".term-fname").textContent();
+  const groupCount = (key) => group(key).locator(".term-gnum").textContent();
+  const openPop = async (key) => {
+    const pop = dock.locator(`.term-tray-sec[data-group="${key}"]`);
+    if (await pop.isHidden()) await group(key).locator(".term-gbtn").click();
+    await pop.waitFor({ state: "visible", timeout: 4000 });
+    return pop;
+  };
+  assert((await group("mine").locator(".term-pile").count()) === 1, "人那段留着叠块（空的写 ＋ 新建）");
+  assert((await groupCount("mine")) === "0", "还没有我的终端时计数是 0");
+  assert((await groupCount("ai")) === "1", "「AI 的」计数写着 1");
   // 已有 AI 标签时点按钮只展开 dock；用户自己的 shell 由假 bridge 直接回一个。
   push({ type: "term.opened", id: "tuser", shell: "powershell.exe", cwd: CWD });
   await until(async () => (await cards.count()) >= 2, 8000, "user shell card");
-  assert(await dock.locator(".term-tabs").isHidden(), "两个终端时标签条收起，卡片行接管");
-  assert(await dock.locator(".term-cards").isVisible(), "卡片行露出来");
-  const userCard = dock.locator('.term-card[data-id="tuser"]');
-  await userCard.click();
+  assert((await groupCount("mine")) === "1", "AI 的命令不混进「我的」");
+  const userCard = dock.locator('.term-blk[data-id="tuser"]');
+  await (await openPop("mine")).locator('.term-blk[data-id="tuser"]').click();
   await until(async () => (await userCard.getAttribute("class")).includes("on"), 4000, "user card active");
+  assert((await chipName("mine")) === (await userCard.locator(".term-blk-name").textContent()), "叠块换成用户那台");
   push(aiOpened("tai2", "ping -n 30 127.0.0.1"));
   await until(async () => (await cards.count()) === 3, 4000, "second AI card");
   await sleep(300);
   assert((await userCard.getAttribute("class")).includes("on"), "user card stays active after an AI tab arrives");
   assert(await dock.isVisible(), "dock stays open");
   assert((await termBtn.getAttribute("data-ai-running")) === "2", "count goes to 2");
-  // AI 卡片带角标，并且单独成组（分组是 D501 定的）。
-  assert((await dock.locator(".term-card-ai:visible").count()) === 2, "AI cards carry the AI badge");
-  const aiGroup = dock.locator(".term-cards-group").nth(1);
-  assert((await aiGroup.locator(".term-cards-label").innerText()).includes("AI"), "AI cards sit in their own group");
+  // #854：切会话 / 改语言 / 拖窗口都会走 paintChrome()，它以前把按钮的字整个换掉，
+  // 计数与 AI 徽标一起没了。窗口 resize 是最容易在探针里触发那一跳的路径。
+  const vp = page.viewportSize();
+  await page.setViewportSize({ width: (vp?.width ?? 1200) - 24, height: vp?.height ?? 800 });
+  await sleep(400);
+  assert((await termBtn.getAttribute("data-ai-running")) === "2", "paintChrome keeps the AI count");
+  assert((await termBtn.locator(".term-ai-count").count()) === 1, "paintChrome keeps the AI badge");
+  if (vp) await page.setViewportSize(vp);
+  await sleep(200);
+  // AI 的终端单独成段（分组是 D501 定的；S1 换成两段叠块，不再挂 AI 铭牌）。
+  assert(
+    (await dock.locator('.term-tray-sec[data-group="ai"] .term-blk').count()) === 2,
+    `AI 段里有 2 个块（实际 ${await dock.locator('.term-tray-sec[data-group="ai"] .term-blk').count()}）`,
+  );
+  assert(
+    (await dock.locator('.term-tray-sec[data-group="ai"] .term-tray-label').textContent()).includes("AI"),
+    "AI 的终端单独成段",
+  );
+  assert((await groupCount("ai")) === "2", "AI 那段计数写着 2");
   await page.screenshot({ path: path.join(OUT, "2-open.png") });
 
   // 3. 退出：卡片留着，显示退出码，计数降下来。
   push({ type: "term.exit", id: "tai1", code: 0 });
   push({ type: "term.exit", id: "tai2", code: 3 });
   await until(async () => (await termBtn.getAttribute("data-ai-running")) === "0", 4000, "count back to 0");
-  const c1 = dock.locator('.term-card[data-id="tai1"]');
-  const c2 = dock.locator('.term-card[data-id="tai2"]');
-  assert((await c1.locator(".term-card-code").innerText()) === "✓", "exit 0 shows ✓");
-  assert((await c2.locator(".term-card-code").innerText()) === "✗3", "exit 3 shows ✗3");
-  assert((await c2.getAttribute("class")).includes("term-card-bad"), "failed card is marked");
+  const c1 = dock.locator('.term-blk[data-id="tai1"]');
+  const c2 = dock.locator('.term-blk[data-id="tai2"]');
+  assert((await c1.locator(".term-blk-code").textContent()) === "✓", "exit 0 shows ✓");
+  assert((await c2.locator(".term-blk-code").textContent()) === "✗3", "exit 3 shows ✗3");
+  assert((await c2.getAttribute("class")).includes("term-blk-bad"), "failed card is marked");
   assert(String(await c2.getAttribute("title")).includes("ping -n 30"), "card title names the AI command");
   assert((await termBtn.locator(".term-ai-count").count()) === 0, "no badge when nothing runs");
   await page.screenshot({ path: path.join(OUT, "3-exited.png") });
@@ -274,18 +300,18 @@ try {
   // 5. 「关闭其他」只关同组：我的终端清理时不连坐 AI 的命令。
   push({ type: "term.opened", id: "tuser2", shell: "cmd", cwd: CWD });
   await until(async () => (await cards.count()) === 3, 4000, "another user card");
-  await userCard.click({ button: "right" });
-  await page.waitForSelector(".term-card-menu", { timeout: 4000 });
-  await page.locator(".term-card-menu .term-menu-item", { hasText: "关闭其他" }).click();
+  await (await openPop("mine")).locator('.term-blk[data-id="tuser"]').click({ button: "right" });
+  await page.waitForSelector(".term-blk-menu", { timeout: 4000 });
+  await page.locator(".term-blk-menu .term-menu-item", { hasText: "关闭其他" }).click();
   await until(
-    async () => (await dock.locator('.term-card[data-id="tuser2"]').count()) === 0,
+    async () => (await dock.locator('.term-blk[data-id="tuser2"]').count()) === 0,
     4000,
     "same-group card closed",
   );
-  assert((await dock.locator('.term-card[data-id="tai2"]').count()) === 1, "the AI card survives 关闭其他");
+  assert((await dock.locator('.term-blk[data-id="tai2"]').count()) === 1, "the AI card survives 关闭其他");
 
   // 6. 工具卡「在终端里看」：dock 收着、用户卡片在前台；点了才弹出来并切到那张 AI 卡片。
-  await userCard.click();
+  await (await openPop("mine")).locator('.term-blk[data-id="tuser"]').click();
   await page.locator(".term-dock .min-btn").click();
   await until(async () => !(await dock.isVisible()), 4000, "dock minimized");
   push({
@@ -304,9 +330,29 @@ try {
   assert((await go.innerText()).includes("在终端里看"), "button label");
   await go.click();
   await until(async () => dock.isVisible(), 4000, "click opens the dock");
-  const aiCard = dock.locator('.term-card[data-id="tai2"]');
+  const aiCard = dock.locator('.term-blk[data-id="tai2"]');
   await until(async () => (await aiCard.getAttribute("class")).includes("on"), 4000, "the AI card is brought to front");
+  assert((await chipName("ai")) === (await aiCard.locator(".term-blk-name").textContent()), "AI 段的叠块换成那一台");
   await page.screenshot({ path: path.join(OUT, "5-view-in-terminal.png") });
+
+  // 5b) 展开条开着时把这一组最后一个 AI 关掉：展开条要跟着收起，不留一整条「AI 开的 0」。
+  const aiBlocks = () => dock.locator('.term-tray-sec[data-group="ai"] .term-blk');
+  await openPop("ai");
+  assert(await dock.locator('.term-tray-sec[data-group="ai"]').isVisible(), "AI 段的展开条开着");
+  // 先得有块可关：AI 段本来就是空的话，下面两条断言会白过，这条检查等于空转。
+  const aiCount = await aiBlocks().count();
+  assert(aiCount > 0, `AI 段里有可关的块（${aiCount} 个）`);
+  // 有上限地关，每一步都用带超时的 until：点不动（关闭链路回归）时报超时，别把探针挂死在这里。
+  for (let left = aiCount; left > 0; left -= 1) {
+    await dock.locator('.term-tray-sec[data-group="ai"] .term-blk-x').first().click();
+    await until(
+      async () => (await aiBlocks().count()) === left - 1,
+      4000,
+      `关掉第 ${aiCount - left + 1} 个 AI 块后还剩 ${left - 1} 个`,
+    );
+  }
+  await until(async () => await dock.locator(".term-tray").isHidden(), 4000, "AI 空了之后展开条收起");
+  assert(await dock.locator('.term-grp[data-group="ai"]').isHidden(), "空的 AI 段整段隐藏");
 
   log("ALL OK");
 } finally {

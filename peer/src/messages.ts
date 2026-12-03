@@ -1059,7 +1059,7 @@ export class Messages {
     const at = Number(message?.at) || Date.now();
     const seq = Number(message?.seq);
     const replyTo = message?.replyTo && typeof message.replyTo === "object" ? message.replyTo : undefined;
-    // 公告 / 邀请卡 / 成绩条：坏形状降级成普通文本，成绩那条顺手交给 gameResultHook（D507）。
+    // 公告 / 邀请卡 / 成绩条：坏形状降级成普通文本，成绩那条顺手交给 gameResultHook（D509）。
     const extra: MessageExtras = incomingExtras(message, (m) => this.ctx.log(m), this.gameResultHook, claimed.nodeId);
     // `via` 跟着消息走：对端也要能看见「这条是 agent 代发的」，不能只在自己这边挂徽章。
     this.ctx.history.append(

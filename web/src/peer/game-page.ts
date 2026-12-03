@@ -4,7 +4,7 @@ import { readFlag, writeFlag } from "./flags.ts";
 import type { GameInvite } from "./game-panel.ts";
 
 /**
- * 内网通「游戏」这一页的接线（D507）：导航里那一项、解锁口令、牌桌 / 邀请卡的挂点。
+ * 内网通「游戏」这一页的接线（D509）：导航里那一项、解锁口令、牌桌 / 邀请卡的挂点。
  *
  * 为什么要单独一个文件：`web/src/peer/main.ts` 在 `size-budget.json` 里是「只许变小」的
  * 巨石文件（D498），这一坨直接写进去就超预算。主页面只留 `gamePage()` 那一个转调，
@@ -13,7 +13,7 @@ import type { GameInvite } from "./game-panel.ts";
 
 type Page = "msg" | "contacts" | "transfers" | "me" | "game";
 
-/** 挂在一条文字消息上的游戏字段（D507）：`Entry` 直接 extends 这个，别在那边各写一份。 */
+/** 挂在一条文字消息上的游戏字段（D509）：`Entry` 直接 extends 这个，别在那边各写一份。 */
 export interface GameEntryFields {
   /** 邀请卡（邀请人用 `kind:"text"` 发，旧版照常显示 text）。 */
   game?: GameInvite;
@@ -40,7 +40,7 @@ export interface GameUiBits {
 export interface GamePageHost {
   ui: GameUiBits;
   contacts(): { nodeId: string; nickname: string; online: boolean }[];
-  /** 群会话：邀请卡也能发到群里（D507）。 */
+  /** 群会话：邀请卡也能发到群里（D509）。 */
   groups(): { id: string; name: string }[];
   nameOf(nodeId: string): string;
   toast(msg: string): void;
@@ -48,7 +48,7 @@ export interface GamePageHost {
   renderAll(): void;
 }
 
-/** 解锁开关自己管：口令页只看这一个 localStorage 位（D506）。 */
+/** 解锁开关自己管：口令页只看这一个 localStorage 位（D508）。 */
 function gameUnlocked(): boolean {
   return readFlag("peer.gameUnlocked");
 }
@@ -58,7 +58,7 @@ function unlockGame(): void {
 }
 
 /**
- * 口令（D506）：入口不在任何列表里，「我 → 更新公告」2 秒内连点 5 次才问。
+ * 口令（D508）：入口不在任何列表里，「我 → 更新公告」2 秒内连点 5 次才问。
  *
  * 这不是安全边界：明文常量随前端包下发，localStorage 也谁都能改。它只是「别让功能从
  * 导航里冒出来」的开关 —— 数据本身仍然要登录（`/api/login` 口令）才拿得到。
@@ -74,7 +74,7 @@ export function gameContacts(
   return rows.map((c) => ({ nodeId: c.nodeId, nickname: c.nickname, online: up.has(c.nodeId) }));
 }
 
-/** 邀请卡也能发到群里（D507）：只列还没退的群会话。 */
+/** 邀请卡也能发到群里（D509）：只列还没退的群会话。 */
 export function gameGroups(threads: { nodeId: string; nickname: string; group?: unknown }[]): {
   id: string;
   name: string;
@@ -102,7 +102,7 @@ export class GamePage {
     this.host = host;
   }
 
-  /** 导航项：解锁前压根没有第 5 页（D507）。 */
+  /** 导航项：解锁前压根没有第 5 页（D509）。 */
   pages(): { id: Page; icon: string; label: string; color: string }[] {
     return gameUnlocked() ? [...BASE_PAGES, GAME_PAGE] : BASE_PAGES;
   }

@@ -3,7 +3,7 @@ import { h } from "./dom.ts";
 import type { RoundResult, SeatView, TableSnapshot } from "./game-types.ts";
 
 /**
- * 结算卡（D507）：谁赢、多少倍、自己这一局的分、三家各自的收支。
+ * 结算卡（D509）：谁赢、多少倍、自己这一局的分、三家各自的收支。
  *
  * 从 `game-table.ts` 的 `paintResult` 里搬出来的（那支方法圈复杂度 37，D498 的上限 15）：
  * 这里只**造 DOM**，什么时候挂上去、放什么音效由 `TableView` 决定。
