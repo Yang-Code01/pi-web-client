@@ -286,14 +286,14 @@ export class Messages {
     const entry = this.ctx.history.find(peerId, id);
     if (!entry) throw new Error("找不到这条消息");
     if (entry.from.nodeId !== this.ctx.nodeId) throw new Error("不是自己发的，重发不了");
-    if (entry.kind !== "text" && entry.kind !== "note") throw new Error("文件重发请从磁盘再选一次");
+    if (!["text", "note", "mixed"].includes(entry.kind)) throw new Error("文件重发请从磁盘再选一次");
     const outbox = this.ctx.outbox;
     if (!outbox) throw new Error("outbox 还没准备好");
     // 还在排队的那条（页面上的「立即重试」）：只把下一次尝试提前。
     // 不能再 `add()` 一次 —— 它按 id 去重，什么也不会发生，用户点完会以为按钮坏了。
     if (outbox.nudge(entry.id)) return { ok: true };
     const targets = this.queueTarget(peerId);
-    const kind = entry.kind === "note" ? "note" : "text";
+    const kind = entry.kind === "note" || entry.kind === "mixed" ? entry.kind : "text";
     this.enqueue(peerId, entry.id, kind, entry, Date.now(), targets);
     return { ok: true };
   }
