@@ -33,8 +33,14 @@ if (!fs.existsSync(ENTRY)) {
   process.exit(2);
 }
 
-/** 离线判据与 IP 宽限都压到 0.8 秒：判据不缩短的话，光等「离线」就要 30 秒。 */
-const TIGHT = { PI_PEER_OFFLINE_MS: "800", PI_PEER_IP_TTL_MS: "800" };
+/**
+ * 只给**发送方**压窗口：离线判据与 IP 宽限 0.8 秒（不压的话光等「离线」就要 30 秒），
+ * 外加把每收件人上限压到 8 条好测「队满」。
+ *
+ * 接收方**不能**压：对端也要靠这 5 分钟记住发送方的地址，压到 0.8 秒会让
+ * `verifySource()` 每次都回 409「还没学到你」，补投永远成功不了（这个坑实测踩过）。
+ */
+const TIGHT = { PI_PEER_OFFLINE_MS: "800", PI_PEER_IP_TTL_MS: "800", PI_PEER_MAX_PER_PEER: "8" };
 
 const ANN = await freePort();
 const procs = [];
@@ -46,10 +52,12 @@ function start(name, port, extraEnv = {}) {
       PI_PEER_PORT: String(port),
       PI_PEER_ANNOUNCE_PORT: String(ANN),
       PI_PEER_NICKNAME: name,
-      ...TIGHT,
       ...extraEnv,
     },
     stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.on("exit", (code) => {
+    if (code !== 0 && code !== null) log(`${name} 退出了：code=${code}`);
   });
   child.stdout.on("data", (b) => process.env.PEER_E2E_VERBOSE && process.stdout.write(`[${name}] ${b}`));
   child.stderr.on("data", (b) => process.stdout.write(`[${name}!] ${b}`));
@@ -75,6 +83,17 @@ const post = async (port, p, body) =>
       body: JSON.stringify(body),
     })
   ).json();
+/** 等端口上的 peer 真的没了：立刻换一个新进程上同一端口会 EADDRINUSE（peer 以 2 退出）。 */
+async function waitGone(port, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const alive = await fetch(`http://127.0.0.1:${port}/status`).then(() => true).catch(() => false);
+    if (!alive) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
 async function waitFor(fn, ms = 20_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -91,7 +110,7 @@ let aId = "";
 let bId = "";
 
 try {
-  start("A", PA);
+  start("A", PA, TIGHT);
   let b = start("B", PB);
   aId = await waitFor(async () => (await get(PA, "/status")).nodeId);
   bId = await waitFor(async () => (await get(PB, "/status")).nodeId);
@@ -100,6 +119,7 @@ try {
 
   // ---------------------------------------------------------------- 1. 离线也能入队 + 上线补投
   b.kill();
+  await waitGone(PB);
   // 等 A 把 B 从在线表和 seen 里都忘掉：这是现在的硬失败点（5 分钟 IP 宽限内碰巧能发）。
   const gone = await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === bId), 15_000);
   check(Boolean(gone), "B 下线后 A 的在线表里没有他");
@@ -125,6 +145,74 @@ try {
     return e?.state === "delivered" ? e.state : null;
   }, 15_000);
   check(delivered === "delivered", "A 侧变成已送达", `state=${delivered}`);
+
+  // ---------------------------------------------------------------- 2. 队满：拒收，且不留一条「什么态都不是」的气泡
+  const PC = await freePort();
+  let c = start("C", PC);
+  const cId = await waitFor(async () => (await get(PC, "/status")).nodeId);
+  await waitFor(async () => (await get(PA, "/status")).online.some((p) => p.nodeId === cId), 10_000);
+  c.kill();
+  await waitGone(PC);
+  await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === cId), 15_000);
+  const filled = [];
+  for (let i = 0; i < 8; i += 1) filled.push(await post(PA, "/send", { peer: cId, text: `塞满他说 ${i}` }));
+  check(
+    filled.every((r) => r.ok === true),
+    "队满之前每一条都能排",
+    JSON.stringify(filled.filter((r) => !r.ok)),
+  );
+  const overflow = await post(PA, "/send", { peer: cId, text: "这条该被拒" });
+  check(/上限/.test(String(overflow.error ?? "")), "第 9 条被拒收并说清原因", JSON.stringify(overflow));
+  const stuck = await waitFor(
+    async () =>
+      (await get(PA, `/messages?peer=${cId}`)).entries.find((e) => e.text === "这条该被拒"),
+    1500,
+  );
+  check(!stuck, "被拒的那条不在历史里留一条发不出去的气泡", `实际 ${stuck?.id ?? ""}`);
+
+  // ------------------------------------------- 3. 撤回删队列 / 编辑改队列（对方上线后只看得到最终版本）
+  const PD = await freePort();
+  let d = start("D", PD);
+  const dId = await waitFor(async () => (await get(PD, "/status")).nodeId);
+  await waitFor(async () => (await get(PA, "/status")).online.some((p) => p.nodeId === dId), 10_000);
+  d.kill();
+  await waitGone(PD);
+  await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === dId), 15_000);
+
+  const doomed = await post(PA, "/send", { peer: dId, text: "这条要撤回" });
+  const kept = await post(PA, "/send", { peer: dId, text: "这条留着" });
+  const edited = await post(PA, "/send", { peer: dId, text: "旧标题" });
+  const recall = await post(PA, "/recall", { peer: dId, id: doomed.id });
+  check(recall.ok === true, "排队中的消息能撤回（不受 5 分钟窗口影响）", JSON.stringify(recall));
+  const edit = await post(PA, "/edit", { peer: dId, id: edited.id, edit: { text: "改过的标题" } });
+  check(edit.ok === true && edit.local === false, "排队中的消息编辑算「会同步出去」", JSON.stringify(edit));
+
+  d = start("D", PD);
+  const arrivedKept = await waitFor(
+    async () => (await get(PD, `/messages?peer=${aId}`)).entries.some((e) => e.text === "这条留着"),
+    20_000,
+  );
+  check(Boolean(arrivedKept), "没撤回的那条照常补到");
+  const dEntries = await waitFor(async () => {
+    const list = (await get(PD, `/messages?peer=${aId}`)).entries;
+    return list.some((e) => e.text === "改过的标题") ? list : null;
+  }, 20_000);
+  check(Boolean(dEntries), "编辑过的那条也补到了");
+  check(!(dEntries ?? []).some((e) => e.text === "这条要撤回"), "撤回的那条从来没到过对方手里");
+  check(
+    !(dEntries ?? []).some((e) => e.text === "旧标题"),
+    "编辑过的只到最终版本（旧文本没漏出去）",
+    JSON.stringify((dEntries ?? []).filter((e) => e.kind === "text").map((e) => e.text)),
+  );
+  const recalledOnA = await waitFor(async () =>
+    (await get(PA, `/messages?peer=${dId}`)).entries.find((e) => e.id === doomed.id),
+  );
+  check(recalledOnA?.recalled === true, "发送方本机留一条「你撤回了一条消息」", JSON.stringify(recalledOnA?.recalled));
+  const keptDelivered = await waitFor(async () => {
+    const e = (await get(PA, `/messages?peer=${dId}`)).entries.find((x) => x.id === kept.id);
+    return e?.state === "delivered" ? e.state : null;
+  }, 10_000);
+  check(keptDelivered === "delivered", "留着的那条在发送侧变成已送达", `state=${keptDelivered}`);
 } finally {
   stopAll();
 }

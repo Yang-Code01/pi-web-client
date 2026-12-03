@@ -177,6 +177,15 @@ export class Messages {
     if (!outbox) throw new Error("outbox 还没准备好");
     const group = isGroupId(threadId);
     for (const t of targets) {
+      // 群：某个人队列满了只跳过他那一条，不拖住其它成员（#882 / D521）。
+      if (group) {
+        try {
+          outbox.assertRoom(t.peerId);
+        } catch {
+          this.ctx.log(`待发送队列满了：这条没排给 ${t.peerId.slice(0, 8)}`);
+          continue;
+        }
+      }
       outbox.add({
         id: group ? `${id}@${t.peerId}` : id,
         peerId: t.peerId,
@@ -197,6 +206,7 @@ export class Messages {
   sendNote(peerId: string, raw: unknown): { ok: true; id: string; at: number; seq: number } {
     const note = normalizeNote(raw);
     if (isGroupId(peerId)) throw new Error("群里暂不支持发记录");
+    this.assertRoom(peerId);
     const at = Date.now();
     const id = uuidv7(at);
     const seq = this.ctx.history.nextSeq(peerId);
@@ -219,6 +229,7 @@ export class Messages {
     validateMixedAttachmentSizes(parts.flatMap((part) => (part.kind === "file" ? [part.file.size] : [])));
     if (bytes > MAX_TEXT_BYTES) throw new Error("太长（上限 32 KB）");
     this.assertWritable(peerId);
+    this.assertRoom(peerId);
     const targets = this.queueTarget(peerId);
     const at = Date.now();
     const id = uuidv7(at);
@@ -251,6 +262,7 @@ export class Messages {
     // 先判只读（成员得到的应该是「只有发布者能发」，而不是 announce 校验的报错），
     // 公告也只允许出现在更新组里 —— 普通会话不该冒出更新卡片（评审 #13）。
     this.assertWritable(peerId);
+    this.assertRoom(peerId);
     // 公告 / 邀请卡 / 成绩条：形状校验在 message-extras.ts，这里只管更新组那条规矩。
     const extra: MessageExtras = outgoingExtras(opts);
     if (extra.announce && this.ctx.groups.get(peerId)?.announceOnly !== true) throw new Error("只有更新组能发公告");
@@ -300,7 +312,9 @@ export class Messages {
   /**
    * 撤回（D299 / P3）：本机先落一条 `kind:"recall"` 的记录（原消息不删），再通知对端。
    *
-   * 对端离线时只在本机生效 —— 不做「等他上线再告诉他撤回」：那条消息他可能早就看过了。
+   * 还在待发送队列里的那条是特例：它从没到过对方那里，**撤回 = 取消**（直接从队列删掉，
+   * 不补投撤回控制消息）——否则对方会上线后收到一条原文、紧接着一条指向它的灰条，
+   * 而 5 分钟窗口会让「离线三天后才后悔」永远撤不掉（#882 / D521）。
    */
   recall(peerId: string, id: string): { ok: true; at: number } {
     // 先判能不能写，再判这条消息在不在：只读群里成员连「找不到」都不该问得出来。
@@ -311,14 +325,17 @@ export class Messages {
     if (entry.kind !== "text" && entry.kind !== "file" && entry.kind !== "mixed") throw new Error("这条撤不回");
     if (this.isRecalled(peerId, id)) throw new Error("已经撤回过了");
     const at = Date.now();
-    if (at - entry.at > RECALL_MS) throw new Error("超过撤回时间，不能被撤回");
+    const cancelled = this.ctx.outbox?.cancel(id) ?? new Set<string>();
+    if (!cancelled.size && at - entry.at > RECALL_MS) throw new Error("超过撤回时间，不能被撤回");
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "recall", { ref: id }));
-    const targets = this.targets(peerId, false);
+    // 已经投出去的那些（群里有人收到）才需要补一条撤回控制消息；还在排队的已经撤下来了。
+    const targets = this.queueTarget(peerId).filter((t) => !cancelled.has(t.peerId));
     if (targets.length) {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, ...this.groupField(peerId) };
       this.enqueue(peerId, control.id, "recall", control, at, targets);
     }
-    this.ctx.log(`撤回 ${id.slice(0, 8)}${targets.length ? "" : "（对方不在线：只在本机生效）"}`);
+    const tail = cancelled.size ? "（已从待发送队列里撤下）" : "（只在本机生效）";
+    this.ctx.log(`撤回 ${id.slice(0, 8)}${targets.length ? "" : tail}`);
     return { ok: true, at };
   }
 
@@ -329,7 +346,7 @@ export class Messages {
 
   /**
    * 表情回应：本机先落一条 `kind:"react"`（指向原消息、带 emoji 与 on），再通知对端。
-   * 对端在线时走 outbox（失败会补投）；离线时只在本机生效。
+   * 对端离线也排队（他上线后补到；旧版本会把这个 kind 当 unknown 丢掉，settled 里会记一行）。
    */
   react(peerId: string, id: string, emoji: string, on: boolean): { ok: true; at: number } {
     const e = normEmoji(emoji);
@@ -341,8 +358,7 @@ export class Messages {
       throw new Error("这条不能回应");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "react", { ref: id, emoji: e, on }));
-    // 对方不在线时只在本机生效（和撤回一样）：outbox 需要地址，离线的人没有。群里照样排队。
-    const targets = this.targets(peerId, false);
+    const targets = this.queueTarget(peerId);
     if (targets.length) {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, emoji: e, on, ...this.groupField(peerId) };
       this.enqueue(peerId, control.id, "react", control, at, targets);
@@ -363,7 +379,7 @@ export class Messages {
     if (on && this.isRecalled(peerId, id)) throw new Error("撤回了的消息不能固定");
     const at = Date.now();
     this.ctx.history.append(peerId, this.entry(uuidv7(at), at, this.me(), peerId, "pin", { ref: id, on }));
-    const targets = this.targets(peerId, false);
+    const targets = this.queueTarget(peerId);
     if (targets.length) {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, on, ...this.groupField(peerId) };
       this.enqueue(peerId, control.id, "pin", control, at, targets);
@@ -373,8 +389,11 @@ export class Messages {
 
   /**
    * 编辑一条自己发过的消息（D499）：先在本机落一条 `kind:"edit"`（原文留着，append-only），
-   * 能同步就进 outbox；对方离线 / 版本旧时**只在本机生效** —— 与撤回同口径，`local:true`
-   * 让界面说清「这次只在你这边」。
+   * 能同步就进 outbox。
+   *
+   * 还在待发送队列里的那条是特例：**只改队列里的载荷**，对方上线后只会看到最终版本，
+   * 不会先收到原文再收到一个 edit（#882 / D521）。对方离线时不知道版本，先排队，
+   * 投递那一刻再判能力（`deliver()` 里那个 `knownUnsupported`）。
    */
   edit(threadId: string, id: string, patch: unknown): { ok: true; at: number; local: boolean } {
     this.assertWritable(threadId);
@@ -385,23 +404,23 @@ export class Messages {
     const clean = normalizeEdit(entry, patch);
     const at = Date.now();
     this.ctx.history.append(threadId, this.entry(uuidv7(at), at, this.me(), threadId, "edit", { ref: id, ...clean }));
-    const targets = this.supportsEdit(threadId) ? this.targets(threadId, false) : [];
+    const patched = this.ctx.outbox?.patch(id, { ...entry, ...clean }) ?? new Set<string>();
+    // 已经投出去的才需要补控制消息；已知是旧版本的跳过（离线的人先排队，投递时再判）。
+    const targets = this.queueTarget(threadId).filter((t) => !patched.has(t.peerId) && !this.knownUnsupported(t.peerId));
     if (targets.length) {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
       this.enqueue(threadId, control.id, "edit", control, at, targets);
     }
-    this.ctx.log(`编辑 ${id.slice(0, 8)}${targets.length ? "" : "（未同步：对方离线或版本旧）"}`);
-    return { ok: true, at, local: targets.length === 0 };
+    const local = patched.size === 0 && targets.length === 0;
+    this.ctx.log(`编辑 ${id.slice(0, 8)}${local ? "（未同步：对方版本旧）" : patched.size ? "（还在排队，已改成最终版本）" : ""}`);
+    return { ok: true, at, local };
   }
 
-  /** 编辑同步得出去吗：1:1 看对方；群只看**在线的**成员（离线的上线后由 outbox 补投）。 */
-  private supportsEdit(threadId: string): boolean {
-    const canSync = (nodeId: string): boolean =>
-      Boolean(this.ctx.discovery.byId(nodeId)?.capabilities.includes(EDIT_CAPABILITY));
-    if (!isGroupId(threadId)) return canSync(threadId);
-    const others = (this.ctx.groups.get(threadId)?.members ?? []).filter((m) => m.nodeId !== this.ctx.nodeId);
-    const online = others.filter((member) => this.ctx.discovery.byId(member.nodeId));
-    return online.length > 0 && online.every((member) => canSync(member.nodeId));
+  /** 这个人在线且明确声明了「不支持编辑」：那就不发，也别排队（旧版本会把 edit 当 unknown 丢掉）。 */
+  private knownUnsupported(nodeId: string): boolean {
+    const live = this.ctx.discovery.byId(nodeId);
+    if (!live) return false;
+    return !live.capabilities.includes(EDIT_CAPABILITY);
   }
 
   isRecalled(peerId: string, id: string): boolean {
@@ -490,6 +509,10 @@ export class Messages {
   async deliver(item: Queued): Promise<Verdict> {
     // 群里离线的成员：入队时没有地址，等他上线（`locate` 补上地址）再投。
     if (!item.addr || !item.port) return { ok: false, retryable: true, error: "对方不在线" };
+    // 控制消息也要看能力：离线时不知道对方版本，等他上线才发现是旧版本，就别一直重试（#882 / D521）。
+    if (item.kind === "edit" && this.knownUnsupported(item.peerId)) {
+      return { ok: false, retryable: false, error: "对方版本不支持编辑" };
+    }
     try {
       const group = item.thread ? this.ctx.groups.get(item.thread) : null;
       if (item.kind === "mixed") {
@@ -811,6 +834,15 @@ export class Messages {
     if (!group.members.some((m) => m.nodeId === this.ctx.nodeId)) throw new Error("你不在这个群的名册里");
     if (canWriteGroup(group, this.ctx.nodeId)) return;
     throw new Error("这是只读的更新组：只有发布者能发消息");
+  }
+
+  /**
+   * 1:1 发送前的队列预检（#882 / D521）：`send()` 是「先落历史、再入队」，
+   * 等 `add()` 才抛的话，历史里会留一条既不是 sending 也不是 failed 的气泡、看着像发出去了。
+   */
+  private assertRoom(peerId: string): void {
+    if (isGroupId(peerId)) return;
+    this.ctx.outbox?.assertRoom(peerId);
   }
 
   /**

@@ -40,8 +40,21 @@ export interface Queued {
 /** 对端明确说「以后也别试了」就扔；只有超时 / 配额 / IP 漂移这类才值得重试（决定 21/22）。 */
 export type Verdict = { ok: true } | { ok: false; retryable: boolean; error: string };
 
-const EXPIRE_MS = 24 * 3600_000;
+const EXPIRE_MS = Number(process.env.PI_PEER_EXPIRE_MS) || 7 * 24 * 3600_000;
 const FLUSH_MS = 5000;
+/** 每个收件人的队列上限（#882 / D521）：一个会话 500 条，满了拒收新的而不是默默丢掉。 */
+export const MAX_PER_PEER = Number(process.env.PI_PEER_MAX_PER_PEER) || 500;
+
+/** 过期文案里的那个窗口：跟着 `EXPIRE_MS` 走，测试压窗口时文案不会说谎。 */
+function expireLabel(): string {
+  if (EXPIRE_MS >= 24 * 3600_000) return `${Math.round(EXPIRE_MS / 86400_000)} 天`;
+  if (EXPIRE_MS >= 3600_000) return `${Math.round(EXPIRE_MS / 3600_000)} 小时`;
+  return `${Math.max(1, Math.round(EXPIRE_MS / 1000))} 秒`;
+}
+
+function fullMessage(): string {
+  return `给对方待发送的消息太多了（上限 ${MAX_PER_PEER} 条）：等他上线，或者先取消几条`;
+}
 
 export class Outbox {
   private items: Queued[] = [];
@@ -117,6 +130,7 @@ export class Outbox {
   /** 按 id 去重：重发（P2）拿的是同一条消息的同一个 id，重复入队只会投两遍。 */
   add(item: Queued): void {
     if (this.items.some((other) => other.id === item.id)) return;
+    if (this.count(item.peerId) >= MAX_PER_PEER) throw new Error(fullMessage());
     // 同一个人前面还有在退避的：新消息要排在它们后面（保序），所以顺手让队头现在就试，
     // 否则新消息得陪着等最多 60 秒。
     for (const other of this.items) if (other.peerId === item.peerId) other.nextAt = 0;
@@ -125,8 +139,49 @@ export class Outbox {
     void this.flush();
   }
 
+  /**
+   * 这个收件人还能不能再排一条：1:1 发送前先问一句。
+   *
+   * 为什要在发送前问：`Messages.send()` 是「先落历史、再入队」，等入队时才抛的话，
+   * 历史里会留一条既不是 sending 也不是 failed 的气泡 —— 看着像发出去了。
+   */
+  assertRoom(peerId: string): void {
+    if (this.count(peerId) >= MAX_PER_PEER) throw new Error(fullMessage());
+  }
+
+  private count(peerId: string): number {
+    let n = 0;
+    for (const other of this.items) if (other.peerId === peerId) n += 1;
+    return n;
+  }
+
   has(id: string): boolean {
     return this.items.some((item) => item.id === id);
+  }
+
+  /**
+   * 取消一条还在排队里的消息（撤回 / 取消发送）：按 id 或群消息的 `msgId` 命中，
+   * 返回受影响的收件人。已经投出去的不在队列里，所以这里不会误伤（#882 / D521）。
+   */
+  cancel(idOrMsgId: string): Set<string> {
+    const hit = this.items.filter((it) => it.id === idOrMsgId || it.msgId === idOrMsgId);
+    if (!hit.length) return new Set();
+    const ids = new Set(hit.map((it) => it.id));
+    this.items = this.items.filter((it) => !ids.has(it.id));
+    this.save();
+    return new Set(hit.map((it) => it.peerId));
+  }
+
+  /**
+   * 改写一条还在排队里的消息的载荷（编辑）：顺序与退避都不动，对方只会看到最终版本。
+   * 返回被改写的收件人；空集 = 它已经投出去了，得走控制消息那条路。
+   */
+  patch(idOrMsgId: string, payload: unknown): Set<string> {
+    const hit = this.items.filter((it) => it.id === idOrMsgId || it.msgId === idOrMsgId);
+    if (!hit.length) return new Set();
+    for (const it of hit) it.payload = payload;
+    this.save();
+    return new Set(hit.map((it) => it.peerId));
   }
 
   /**
@@ -213,7 +268,7 @@ export class Outbox {
     for (const item of queue) {
       const now = Date.now();
       if (now - item.at > EXPIRE_MS) {
-        this.settle(item, { ok: false, retryable: false, error: "超过 24 小时没送到" });
+        this.settle(item, { ok: false, retryable: false, error: `超过 ${expireLabel()}没送到` });
         continue;
       }
       // 对方刚回到在线表（地址从空 / 旧地址变成新地址）：退避立刻作废，这一轮就试。
