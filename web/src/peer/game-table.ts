@@ -10,6 +10,7 @@ import { eventKey } from "./game-events.ts";
 import { resultView } from "./game-result.ts";
 import { createLayout } from "./game-layout.ts";
 import { leadMoves, signature } from "./game-moves.ts";
+import { playProp } from "./game-prop-fx.ts";
 import { paintSeat as paintSeatCard, type SeatRefs } from "./game-seat.ts";
 import { Sfx } from "./game-sfx.ts";
 import { TURN_MS } from "../../../peer/src/game/timing.ts";
@@ -77,6 +78,8 @@ export class TableView {
   private readonly pickedTip: HTMLElement;
   private readonly aimTip: HTMLElement;
   private readonly emoteRow: HTMLElement;
+  /** 道具盘：只由「🎁」按钮和选目标这两处开关。 */
+  private readonly propTray: HTMLElement;
 
   private roundKey = "";
   private handOrderKey = "";
@@ -137,6 +140,7 @@ export class TableView {
     this.pickedTip = lay.pickedTip;
     this.aimTip = lay.aimTip;
     this.emoteRow = lay.emoteRow;
+    this.propTray = lay.propTray;
     this.seats.push(...lay.seats);
     this.zones.push(...lay.zones);
     this.stamps.push(...lay.stamps);
@@ -384,7 +388,7 @@ export class TableView {
     pan: (seat) => this.pan(seat),
     stamp: (seat, text, kind) => this.stamp(seat, text, kind ?? ""),
     bubble: (seat, text) => this.bubble(seat, text),
-    flyProp: (from, to, face, kind) => this.flyProp(from, to, face, kind),
+    flyProp: (from, to, kind) => this.flyProp(from, to, kind),
     shake: (strong) => this.shake(strong),
     burst: (rocket) => this.burst(rocket),
   };
@@ -408,67 +412,20 @@ export class TableView {
   }
 
   /**
-   * 把道具从发的人座位扔到收的人座位：一条抛物线 + 自转，落点溅开。
-   * 用 WAAPI 而不是 CSS 类，是因为起止点要按当前布局量（窗口大小、slot 都变）。
+   * 把道具从发的人那儿扔到收的人身上：本体、飞行、落地演出都在 `game-prop-fx.ts`。
+   * 这里只负责把两头量出来（座位卡会随窗口和 slot 变，坐标不能缓存）。
    */
-  private flyProp(from: SeatNo, to: SeatNo, face: string, kind: string): void {
-    const felt = this.feltEl;
-    const a = this.seats[this.slotOf(from)]?.root.getBoundingClientRect();
-    const b = this.seats[this.slotOf(to)]?.root.getBoundingClientRect();
-    if (!felt || !a || !b) return;
-    const fr = felt.getBoundingClientRect();
-    const x0 = a.left + a.width / 2 - fr.left;
-    const y0 = a.top + a.height * 0.32 - fr.top;
-    const x1 = b.left + b.width / 2 - fr.left;
-    const y1 = b.top + b.height * 0.4 - fr.top;
-    const dx = x1 - x0;
-    const dy = y1 - y0;
-    const el = h("div", "ddz-prop", face);
-    el.dataset.kind = kind;
-    el.style.left = `${x0}px`;
-    el.style.top = `${y0}px`;
-    felt.append(el);
-    const spin = kind === "rose" ? 180 : 480;
-    const anim = el.animate(
-      [
-        { transform: "translate(-50%, -50%) scale(0.85) rotate(0deg)", opacity: 0.9 },
-        {
-          transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 - 64}px)) scale(1.2) rotate(${spin * 0.45}deg)`,
-          opacity: 1,
-          offset: 0.55,
-        },
-        {
-          transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1) rotate(${spin}deg)`,
-          opacity: 1,
-        },
-      ],
-      { duration: 620, easing: "cubic-bezier(0.34, 0.5, 0.6, 1)" },
-    );
-    this.sfx.whoosh(this.pan(from));
-    anim.onfinish = () => {
-      el.remove();
-      this.splat(x1, y1, kind, to);
-    };
-  }
-
-  /** 落点：一圈溅开的痕迹 + 一声。送花不砸，只散几点光。 */
-  private splat(x: number, y: number, kind: string, seat: SeatNo): void {
-    const felt = this.feltEl;
-    if (!felt) return;
-    const hit = h("div", "ddz-prop-hit");
-    hit.dataset.kind = kind;
-    hit.style.left = `${x}px`;
-    hit.style.top = `${y}px`;
-    felt.append(hit);
-    hit.animate(
-      [
-        { transform: "translate(-50%, -50%) scale(0.3)", opacity: 0.95 },
-        { transform: "translate(-50%, -50%) scale(1.15)", opacity: 0.8, offset: 0.45 },
-        { transform: "translate(-50%, -50%) scale(1.45)", opacity: 0 },
-      ],
-      { duration: kind === "rose" ? 900 : 680, easing: "ease-out" },
-    ).onfinish = () => hit.remove();
-    this.sfx.splat(kind, this.pan(seat));
+  private flyProp(from: SeatNo, to: SeatNo, kind: string): void {
+    const fromSeat = this.seats[this.slotOf(from)];
+    const toSeat = this.seats[this.slotOf(to)];
+    if (!this.feltEl || !fromSeat || !toSeat) return;
+    playProp(kind, {
+      felt: this.feltEl,
+      fromAv: fromSeat.av,
+      toAv: toSeat.av,
+      pan: this.pan(from),
+      sfx: this.sfx,
+    });
   }
 
   private bubble(seat: SeatNo, text: string): void {
@@ -747,6 +704,7 @@ export class TableView {
    * 再点同一颗表情 = 取消。
    */
   private beginEmote(id: string): void {
+    this.propTray.hidden = true;
     this.emotePick = this.emotePick === id ? null : id;
     this.sfx.click();
     this.paintAim();
@@ -755,6 +713,7 @@ export class TableView {
   /** 从选目标里退出来（再点一次 / Esc / 轮次变了）。 */
   private endAim(): void {
     this.emotePick = null;
+    this.propTray.hidden = true;
     this.paintAim();
   }
 

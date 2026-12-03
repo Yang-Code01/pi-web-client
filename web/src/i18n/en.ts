@@ -5708,6 +5708,7 @@ export const en: Dict = {
   扔番茄: "Toss a tomato",
   砸鸡蛋: "Throw an egg",
   请喝咖啡: "Buy you a coffee",
+  道具: "Props",
   送花: "Send flowers",
   王炸: "Rocket",
   剩几张没见: "Cards not seen",

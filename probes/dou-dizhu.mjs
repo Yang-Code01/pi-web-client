@@ -693,24 +693,35 @@ if (!NO_UI) {
       // 事件要等服务端那一轮快照回来（500ms 轮询 + busy 时还会推迟一拍），别只等 400ms。
       check("点表情后牌桌上冒出一条", await pollCount(page, ".ddz-bubble", 2500));
     }
-    // 互动道具（扔番茄）：从自己座位飞过去，落点溅一下
-    const props = page.locator(".ddz-emotes button");
-    if ((await props.count()) >= 5) {
-      await props.nth(4).click();
-      await sleep(120);
-      await page.locator('.ddz-seat[data-seat="1"] .ddz-av').click({ force: true });
-      await sleep(160);
-      const flying = await page.locator(".ddz-prop").count();
-      check("扔番茄：道具在飞", flying > 0, String(flying));
-      // 飞行 620ms 后才出现落点、溅开只留 680ms：轮询而不是猜时间
-      let hit = 0;
-      for (let t = 0; t < 14 && !hit; t++) {
-        await sleep(100);
-        hit = await page.locator(".ddz-prop-hit").count();
-      }
-      check("扔番茄：落点溅开", hit > 0);
-      await sleep(900);
-      check("扔番茄：演完收干净", (await page.locator(".ddz-prop, .ddz-prop-hit").count()) === 0);
+    // 互动道具：托盘里选一样 → 点座位卡扔过去，本体和落地演出各自认自己的东西
+    // （D521：扔番茄不再是「emoji 落点溅一圈」，咖啡/花/蛋都有各自的演法）
+    const gift = page.locator(".ddz-emotes .ddz-prop-open");
+    if (await gift.count()) {
+      const throwProp = async (label, selector, what, slug) => {
+        await gift.click();
+        await page.locator(".ddz-prop-item", { hasText: label }).click();
+        await sleep(120);
+        await page.locator('.ddz-seat[data-seat="1"] .ddz-av').click({ force: true });
+        const seen = await pollCount(page, selector, 4000);
+        check(`${label}：${what}`, seen);
+        // 留一张演出中的图：这类改动光看断言看不出好不好看
+        if (seen) await page.screenshot({ path: path.join(SHOTS, `prop-${slug}.png`) });
+        // 队列化的演出（咖啡要浇、蛋要裂）别让下一发压上来
+        await sleep(2600);
+      };
+      await throwProp("请喝咖啡", ".ddz-fx-cup.full", "咖啡倒进杯里", "coffee");
+      await throwProp("送花", ".ddz-fx-petal", "花瓣散开", "rose");
+      await throwProp("砸鸡蛋", ".ddz-fx-shell", "蛋壳裂成两瓣", "egg");
+      await throwProp("扔番茄", ".ddz-fx-juice", "汁摊开", "tomato");
+      await sleep(1200);
+      check(
+        "道具演完收干净",
+        (await page
+          .locator(
+            ".ddz-felt > .ddz-fx-cup, .ddz-felt > .ddz-fx-shell, .ddz-felt > .ddz-fx-juice, .ddz-felt > .ddz-fx-petal, .ddz-felt > .ddz-fx-stream",
+          )
+          .count()) === 0,
+      );
     }
     const quick = page.locator(".ddz-quick");
     if (await quick.count()) {

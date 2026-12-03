@@ -19,7 +19,7 @@ export interface EventStage {
   pan(seat: SeatNo): number;
   stamp(seat: SeatNo, text: string, kind?: string): void;
   bubble(seat: SeatNo, text: string): void;
-  flyProp(from: SeatNo, to: SeatNo, face: string, kind: string): void;
+  flyProp(from: SeatNo, to: SeatNo, kind: string): void;
   shake(strong?: boolean): void;
   burst(rocket?: boolean): void;
 }
@@ -61,7 +61,7 @@ const HANDLERS: { [K in TableEvent["type"]]: Handler<K> } = {
   emote: (ev, stage) => {
     const em = EMOTES.find((x) => x.id === ev.id);
     if (em?.prop) {
-      stage.flyProp(ev.from, ev.to, em.face, em.prop);
+      stage.flyProp(ev.from, ev.to, em.prop);
       return;
     }
     stage.bubble(ev.from, em?.face ?? "🙂");

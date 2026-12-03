@@ -10427,3 +10427,20 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **为什么不改协议**：让截图跟着 note 一条发（或走 `mixed` 附件）都要动 note 帧格式 + 桥端的 `resolveNoteShots`（它按「同一个人、在记录包之后、sha 对得上」在历史里找文件条目），还要给 peer 的 `stored` 索引补 sha。三条 bug 里只有第 3 条值得做这种改动，而它在「画」这一层就有干净的解 —— 用户要的结果（卡片里有图、下面不再多出一串）已经成立。
 
 **验证**：`probes/peer-compose-files.mjs`（假 API + 真构建产物，约 3 秒，13 条）：① 托盘行 ≤ 48px、图标 ≤ 18px、输入框底边不出面板；② 只挑一张图按发送 → 恰好一条 `/api/peer/sendfile`（不是 `/send/mixed`）、托盘清空；③ 记录卡 + 一条被认领的截图 + 一张还没到的 + 一条不相干的文件 → 只有被认领的那条不画，卡片缩略图、差额提示、其它条目都在。**改动前跑同一份探针红 5 项**（托盘 770px / 756×756 / 输入框 1068 > 面板 820 / 期望 sendfile 实到 send/mixed / 截图层照画）。另加 `web/tests/message-shape-unit.mjs`（9 条纯函数边界，已挂进 `npm run test:note`）。`npm run test:note`（含 `peer-e2e` / `peer-ui`）、`probes/peer-viewer-mixed` / `peer-bubble-ux`、`npm --prefix web run typecheck`（含 size-budget：`main.ts` 靠把两个判断搬进 `message-shape.ts` 保住 5971 行的预算）、`npm run lint`、`format:check` 全过。**没修的两处探针红**（与本条无关，改动前就红）：`probes/peer-message-edit.mjs` 的 4 项旧断言（D503 已经记过「改动前就红、与本条无关」）、`probes/peer-compose-ime.mjs` 的「假 API 没盖住 `/api/updates`」。
+
+## D521 互动道具改「飞递托盘 + 拟物本体」：咖啡真的倒、蛋壳真的裂、番茄真的打撒（用户 2026-12-03 反馈）
+
+用户的原话是「现在鲜花、咖啡，动效没有，比如咖啡，要有倒咖啡的动效」，接着又要求「鸡蛋要有蛋壳裂的动效、番茄要有番茄被打撒的动效，拟物风格，倒咖啡改成倒星巴克」。
+
+改动前四样道具共用同一套演法：一个 emoji 抛物线飞过去 + 落点一圈 `radial-gradient` 溅开（`.ddz-prop` / `.ddz-prop-hit`），四样只有配色不同 —— 看不出是咖啡还是鸡蛋，用户看到的就是「没有动效」。
+
+**决定**（原型在 `.scratch/prototype-props/`，三个方案里用户选的 A「飞递托盘」）：
+
+1. **本体是画的**：星巴克外带杯（锥形杯身 + 绿带 + 塞壬）、咖啡壶、蛋、番茄都是内联 SVG / CSS 画的，只有「送花」还留着 emoji（花本身没有可演的机械动作）。落点也从「压在座位卡上」挪到座位**朝桌心**的那一侧，碎片才摊得开、不盖住名字。
+2. **每样道具自己的落地演出**（`web/src/peer/game-prop-fx.ts`）：咖啡 = 壶飞过去 → 倾斜 → 咖啡从壶嘴浇进杯子（杯里涨起来、杯口涟漪、冒汽）；鸡蛋 = 落地压扁 → 先闪一道裂缝 → 壳裂成两瓣翻出去 + 碎壳屑 + 蛋清摊开 + 蛋黄；番茄 = 压扁 → 汁摊开（三瓣 + 甩出去的水珠）+ 果皮碎片 + 籽；送花 = 花飞过去炸成 22 片花瓣，座位上开一朵。
+3. **UI 换成托盘**：八个表情挤在一行里，道具只剩 emoji、没有名字。现在贴脸表情留在操作行，四样道具收进「🎁」按钮，点开是一盘带名字的格子（`.ddz-prop-tray`），选完之后仍然沿用原来的「点谁就扔给谁」。
+
+**为什么单开一个模块**：`game-table.ts` 顶着 `max-lines` 800 的线（D498），而这些全是「画一个东西 + 排一串动画」，跟牌桌状态无关 —— 只认「毡面、两端头像、声像」。尺寸按头像直径缩放（设计基准 48px），窗口变大、头像换尺寸比例都还成立。
+
+**验证**：`probes/dou-dizhu.mjs` 的页面段改成逐个道具验本体与落地演出（`.ddz-fx-cup.full` / `.ddz-fx-petal` / `.ddz-fx-shell` / `.ddz-fx-juice`），并留 `prop-*.png` 截图；三份真内网通真桥真页面跑完一整局，全绿。`npm --prefix web run typecheck`（含 `i18n-check`：新增文案「道具」的中/英/日）、`npm run lint`、`format:check`、`npm run size-budget` 全过。
+
