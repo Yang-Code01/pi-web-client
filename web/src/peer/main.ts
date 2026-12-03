@@ -17,7 +17,7 @@ import { loadStash, saveStash, type StashItem } from "./stash.ts";
 import { imageViewer, type ViewerItem } from "./viewer.ts";
 import { picKind, picRefs } from "./pics.ts";
 import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
-import { claimPeerNotify, peerNotifyTitle, showPeerNotification } from "./peer-notify.ts";
+import { claimPeerNotify, peerNotifyTitle, reportPeerRead, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
 import { copyImage, copyText } from "./clipboard.ts";
@@ -1372,7 +1372,7 @@ function badgeText(n: number): string {
 async function markRead(t: Thread): Promise<void> {
   if (!t.last || t.unread === 0) return;
   try {
-    await postJson("/api/peer/read", { peer: t.nodeId, at: t.last.at, id: t.last.id });
+    await postJson("/api/peer/read", { peer: t.nodeId, at: t.last.at, id: t.last.id }).then(reportPeerRead);
   } catch {
     /* 落后一拍不算错：下一轮轮询会重试 */
   }
