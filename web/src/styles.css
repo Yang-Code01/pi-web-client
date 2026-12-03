@@ -11920,14 +11920,15 @@ video.md-media {
    不再占对话栏的宽度；最小化 = [hidden]，桥里的 shell 照旧在跑。
    z-index 45：在顶栏（20）和输入框浮层（40）之上，但比弹口令的 modal（50）、底部 sheet（60）低 ——
    那些东西该盖住终端。和文件预览（46）是平等的两扇窗，D111：点 / 聚焦哪一扇，哪一扇拿 47。 */
-/* 现在宽 / 高由 JS 按窗口与缩放算好写进 style（CSS 里的 vh/vw 在 #app 的 zoom 下会被再乘一次），
-   这里的尺寸只是 JS 未跑之前的兜底。 */
+/* 没拖过的默认位置：正中（2026-12-03 用户：新用户打开时落在画面下方，改到中央）。
+   窄版仍贴底（要避开底部三标签），见下面 data-compact 那段。 */
 .term-dock {
   position: fixed;
   z-index: 45;
   left: 50%;
-  bottom: 16px;
-  transform: translateX(-50%);
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
   width: min(1080px, calc(calc(var(--vw1) * 100) - 32px));
   height: min(calc(var(--vh1) * 46), 420px);
   display: flex;
@@ -11942,6 +11943,14 @@ video.md-media {
 }
 @keyframes term-pop {
   from {
+    transform: translate(-50%, calc(-50% + 10px));
+    opacity: 0.4;
+  }
+}
+/* 窄版是贴底 + `translateX(-50%)`（没有纵向的 -50%）：再按上面那帧走，dock 会从半个自身高度
+   的地方滑下来。窄版单独一帧：从比落点低 10px 处浮上来，和以前贴底时的入场一致。 */
+@keyframes term-pop-compact {
+  from {
     transform: translate(-50%, 10px);
     opacity: 0.4;
   }
@@ -11955,10 +11964,19 @@ video.md-media {
   z-index: 47;
 }
 /* D93: 标题栏空白处是「拖走」，右下角那只角是「拖大拖小」。 */
-body.win-dragging,
-body.win-dragging .term-head {
+body.win-dragging {
   cursor: grabbing;
   user-select: none;
+}
+/* D506 追补：拖终端 dock 的全程都不出现「手」（用户 2026-12-03：抓在标题条上拖，还是会冒出一只抓手）。
+   上面那条原来带一个 `.term-head` 分支，特定性 (0,2,1) 压过 `.term-head` 自己的 `cursor: default`，
+   所以抓在标题条上一拖就变回抓手；dock 里没有自己 cursor 的区域（展开条、正文容器）也一样。
+   这里只按回这一扇窗，文件预览 / 表格浮窗照旧 grabbing；两只抓手与按钮的 cursor 各有自己的规则。 */
+body.win-dragging .term-head,
+body.win-dragging .term-dock,
+body.win-dragging .term-tray,
+body.win-dragging .term-bodies {
+  cursor: default;
 }
 body.win-resizing,
 body.win-resizing .term-grip,
@@ -12041,238 +12059,404 @@ body.row-resizing {
   border-bottom: 1px solid var(--line-soft);
   font-size: 12px;
   color: var(--dim);
-  cursor: grab;
+  /* 拖动靠手势，不靠光标暗示：标题条上不再出现那只「✋ 抓手」（用户要求）。 */
+  cursor: default;
 }
 .term-head .spacer {
   flex: 1 1 auto;
 }
-/* D68: 一个标签一个 shell。标签条自己横滚，不把「＋」和右侧按钮挤出去。 */
-.term-tabs {
+/* C′：头部两个主控。「我的」= 用户自己开的 shell，「AI 的」= term_run 的单条命令。
+   每组只露当前那一台，其余进 chip 旁边的下拉。判窄用 @container（dock 可被拖窄，视口宽度不说明问题）。 */
+.term-head {
+  container-type: inline-size;
+}
+.term-head-title {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 60%;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 6px;
+  flex: none;
+  color: var(--text);
+  font-weight: 500;
 }
-.term-tabs::-webkit-scrollbar {
-  display: none;
+.term-head-name {
+  font-size: 12px;
 }
-/* 标签条在「多个终端」形态下让位给卡片行（display:flex 会盖掉 UA 的 [hidden]，得自己写一条）。 */
-.term-tabs[hidden] {
-  display: none;
-}
-
-/* D501：多个终端时头部下面那条卡片行 —— 每台一张卡，名字 / 目录 / 状态。 */
-.term-cards {
+/* D506：头部两段「叠块」——人用两个人形、AI 用机器人头（`robot`），点叠块展开这一段的全部终端。
+   判窄用 @container（dock 可被拖窄，视口宽度不说明问题）。 */
+.term-groups {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: none;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line-soft);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
-.term-cards[hidden],
-.term-cards-group[hidden] {
-  display: none;
-}
-.term-cards::-webkit-scrollbar {
-  display: none;
-}
-.term-cards-group {
+.term-grp {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex: none;
+  min-width: 0;
 }
-.term-cards-group + .term-cards-group {
+/* 两段之间一条竖线：否则人和 AI 的叠块会连成一排，看不出分组。 */
+.term-grp + .term-grp {
   padding-left: 10px;
   border-left: 1px solid var(--line-soft);
 }
-.term-cards-label {
+.term-grp[hidden] {
+  display: none;
+}
+.term-gbtn {
   flex: none;
-  font-size: 11px;
+  width: 22px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--faint);
 }
-.term-cards-list {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
+.term-gbtn:hover {
+  color: var(--text);
+  background: var(--panel-3);
 }
-.term-card {
+.term-grp.on .term-gbtn {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+.term-gnum {
   flex: none;
-  width: 148px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 3px 6px;
-  text-align: left;
+  min-width: 14px;
+  padding: 1px 4px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--faint);
+  font: 10px/1.3 var(--mono);
+  text-align: center;
+}
+.term-grp.on .term-gnum {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.term-pile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 250px;
+  height: 26px;
+  padding: 0 8px 0 14px;
   cursor: pointer;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: transparent;
   color: var(--dim);
-  font: 11px/1.35 inherit;
+  font: 12px/1 inherit;
 }
-.term-card:hover {
+.term-pile:hover {
   color: var(--text);
   border-color: var(--line-strong);
 }
-.term-card.on {
+.term-grp.on .term-pile {
   color: var(--text);
   background: var(--panel-2);
   border-color: var(--accent-dim);
 }
-.term-card-top {
-  display: flex;
+.term-pile.empty {
+  padding-left: 8px;
+  color: var(--faint);
+  font-family: var(--mono);
+}
+/* 叠块的「后面几张」：两条窄边，纯装饰，点不到。 */
+.term-edge {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  width: 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel-2);
+  pointer-events: none;
+  opacity: 0.75;
+}
+.term-edge:nth-of-type(1) {
+  left: 3px;
+}
+.term-edge:nth-of-type(2) {
+  left: 7px;
+  opacity: 0.45;
+}
+.term-pile.empty .term-edge {
+  display: none;
+}
+.term-front {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
-.term-card-dot {
+.term-fdot {
   flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--faint);
 }
-.term-card-run .term-card-dot {
+.term-fdot-run {
   background: var(--ok, var(--accent));
   animation: term-ai-pulse 1.2s ease-in-out infinite;
 }
-.term-card-ok .term-card-dot {
+.term-fdot-ok {
   background: var(--ok, var(--accent));
 }
-.term-card-bad .term-card-dot {
+.term-fdot-bad {
   background: var(--danger);
 }
-.term-card-name {
-  flex: 1 1 auto;
+.term-fdot[hidden] {
+  display: none;
+}
+.term-fname {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--mono);
 }
-.term-card-code {
+.term-fst {
   flex: none;
-  font-family: var(--mono);
   color: var(--faint);
+  font-size: 10px;
 }
-.term-card-bad .term-card-code {
+.term-fst.bad {
   color: var(--danger);
 }
-.term-card-ai {
-  flex: none;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 10px;
-  line-height: 13px;
-  color: var(--accent);
-  border: 1px solid currentColor;
-}
-.term-card-ai[hidden] {
+.term-fst[hidden] {
   display: none;
 }
-.term-card-x {
+/* 管理员终端：标记在它自己那一行的行首（盾形），头部不再挂旗。 */
+.term-blk-admin {
   flex: none;
-  padding: 0 3px;
-  border-radius: 4px;
-  color: var(--faint);
+  color: var(--warn);
 }
-.term-card-x:hover {
-  color: var(--danger);
-  background: var(--danger-bg);
+.term-blk-admin[hidden] {
+  display: none;
 }
-.term-card-dir {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.term-head .term-btn {
+  flex: none;
   white-space: nowrap;
-  color: var(--faint);
-  font-family: var(--mono);
 }
-.term-fold {
-  padding: 2px 6px;
-  font-size: 10px;
-  line-height: 1.2;
+
+/* 展开条：这一段的全部终端横排，块多时自己横滚（头部高度不跟着变）。 */
+.term-tray {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel-2);
 }
-.term-fold[hidden],
-.term-prune[hidden] {
+.term-tray[hidden] {
   display: none;
 }
-.term-tab {
-  display: inline-flex;
+.term-tray-sec {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.term-tray-sec[hidden] {
+  display: none;
+}
+.term-tray-label {
+  flex: none;
+  padding-right: 2px;
+  color: var(--faint);
+  font-size: 10px;
+}
+.term-tray-list {
+  display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 190px;
   flex: none;
-  padding: 2px 4px 2px 8px;
+}
+.term-tray-new,
+.term-tray-prune {
+  flex: none;
+  padding: 3px 7px;
+  cursor: pointer;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  font: 11px/1.4 inherit;
+}
+.term-tray-new:hover,
+.term-tray-prune:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.term-tray-new[hidden],
+.term-tray-prune[hidden] {
+  display: none;
+}
+.term-blk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 3px 0 7px;
   cursor: pointer;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: transparent;
   color: var(--dim);
-  font: 12px/1.5 inherit;
+  font: 11px/1 inherit;
 }
-.term-tab:hover {
+.term-blk:hover {
   color: var(--text);
   border-color: var(--line-strong);
 }
-.term-tab.on {
+.term-blk.on {
   color: var(--text);
-  background: var(--panel-2);
+  background: var(--panel-3);
   border-color: var(--accent-dim);
 }
-.term-tab-label {
+.term-blk-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.term-blk-dot.run {
+  background: var(--ok, var(--accent));
+  animation: term-ai-pulse 1.2s ease-in-out infinite;
+}
+.term-blk-dot.ok {
+  background: var(--ok, var(--accent));
+}
+.term-blk-dot.bad {
+  background: var(--danger);
+}
+.term-blk-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--mono);
 }
-.term-tab-x {
+.term-blk-st {
   flex: none;
-  padding: 0 4px;
+  color: var(--faint);
+  font-size: 10px;
+}
+.term-blk-run .term-blk-st {
+  color: var(--accent);
+}
+.term-blk-bad .term-blk-st {
+  color: var(--danger);
+}
+.term-blk-st[hidden],
+.term-blk-code[hidden] {
+  display: none;
+}
+.term-blk-code {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+}
+.term-blk-bad .term-blk-code {
+  color: var(--danger);
+}
+.term-blk-x {
+  flex: none;
+  padding: 0 3px;
   border-radius: 4px;
   color: var(--faint);
 }
-.term-tab-admin-mark {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10px;
-  line-height: 16px;
-  color: var(--warn);
-  border: 1px solid currentColor;
+.term-blk-x:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
 }
-/* #815 AI 标签：term_run 开的单条命令 */
-.term-tab-ai-mark {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 4px;
-  font-size: 10px;
-  line-height: 16px;
-  color: var(--accent);
-  border: 1px solid currentColor;
+
+/* 关闭全部：两边都有时三选一，只有一边时一句确认。 */
+.term-close-pop {
+  position: absolute;
+  z-index: 30;
+  top: 32px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* dock 是 `overflow: hidden` 而且能被拖到 140px 高：气泡比 dock 高时下面几行（「取消」在内）
+     会被裁掉、点不到。给自己一个上限并在内部横滚，任何高度下都能点到每一项。 */
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
+  width: 230px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  box-shadow: var(--mac-shadow-menu);
 }
-.term-tab-ai-state {
-  flex: none;
+.term-close-pop-head {
+  padding: 4px 7px 6px;
+  color: var(--faint);
   font-size: 11px;
-  color: var(--ok, var(--dim));
 }
-.term-tab-ai-running .term-tab-ai-state {
-  color: var(--accent);
-  animation: term-ai-pulse 1.2s ease-in-out infinite;
+.term-close-pop-btn {
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: 11px/1.3 inherit;
 }
-.term-tab-ai-failed .term-tab-ai-state {
+.term-close-pop-btn:hover {
+  background: var(--panel-3);
+}
+.term-close-pop-btn.bad {
   color: var(--danger);
 }
+.term-close-pop-btn.bad:hover {
+  background: var(--danger-bg);
+}
+.term-close-pop-btn.cancel {
+  color: var(--faint);
+}
+@container (max-width: 620px) {
+  .term-fst {
+    display: none;
+  }
+}
+@container (max-width: 500px) {
+  .term-head-name,
+  .term-admin {
+    display: none;
+  }
+  .term-pile {
+    max-width: 120px;
+  }
+}
+/* 再窄一档：头部的「＋」和展开条里的「＋ 新建」重了，留展开条那个。 */
+@container (max-width: 440px) {
+  .term-new {
+    display: none;
+  }
+  .term-pile {
+    max-width: 104px;
+  }
+}
+
 @keyframes term-ai-pulse {
   50% {
     opacity: 0.35;
@@ -12286,10 +12470,6 @@ body.row-resizing {
   line-height: 15px;
   color: var(--accent-ink);
   background: var(--accent);
-}
-.term-tab-x:hover {
-  color: var(--danger);
-  background: var(--danger-bg);
 }
 .term-new {
   flex: none;
@@ -12335,9 +12515,34 @@ body.row-resizing {
   display: flex;
 }
 .term-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 4px 4px 4px 8px;
+}
+/* 提权终端：正文最左边、路径开始的地方挂一枚「管理员」。给左侧留一条窄槽，
+   路径从标记右边开始，不压在提示符上。 */
+.term-body.is-admin {
+  padding-left: 58px;
+}
+.term-admin-tag {
+  position: absolute;
+  left: 8px;
+  top: 5px;
+  z-index: 2;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn);
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+  user-select: none;
+}
+.term-admin-tag[hidden] {
+  display: none;
 }
 .term-body[hidden] {
   display: none;
@@ -12352,17 +12557,14 @@ body.row-resizing {
 :where(html[data-compact="true"]) .term-dock {
   width: calc(calc(var(--vw1) * 100) - 16px);
   height: min(calc(var(--vh1) * 42), 340px);
+  top: auto;
   bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  animation-name: term-pop-compact;
 }
 :where(html[data-compact="true"]) .term-head {
   gap: 4px;
   padding: 4px 8px;
-}
-:where(html[data-compact="true"]) .term-tabs {
-  max-width: 46%;
-}
-:where(html[data-compact="true"]) .term-card {
-  width: 120px;
 }
 :where(html[data-compact="true"]) .term-btn {
   padding: 4px 4px;

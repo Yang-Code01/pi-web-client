@@ -233,7 +233,7 @@ try {
   await termBtn.click();
   const dock = page.locator(".term-dock");
   await until(async () => await dock.isVisible(), 8000, "terminal dock");
-  await until(async () => (await page.locator(".term-tab").count()) === 1, 4000, "first tab");
+  await until(async () => (await page.locator(".term-blk").count()) === 1, 4000, "first terminal block");
 
   const grip = page.locator(".term-grip").first();
   const gb = await grip.boundingBox();
@@ -370,7 +370,7 @@ try {
   // ---- 4) 「－」 keeps the shell alive and shows the running bars --------------------------------
   await page.locator(".term-btn.min-btn").click();
   await until(async () => !(await dock.isVisible()), 2000, "dock minimized");
-  ok((await page.locator(".term-tab").count()) === 1, "minimizing does not kill the shell (tab still alive)");
+  ok((await page.locator(".term-blk").count()) === 1, "minimizing does not kill the shell (block still there)");
   const state = await termBtn.getAttribute("data-term-state");
   ok(state === "min", `the topbar button says it was minimized (data-term-state=${state})`);
   const bars = termBtn.locator(".term-bars");
@@ -448,12 +448,15 @@ try {
   // 再点顶栏：回到同一个 shell，音柱收掉。
   await termBtn.click();
   await until(async () => await dock.isVisible(), 4000, "dock back");
-  ok((await page.locator(".term-tab").count()) === 1, "reopening returns to the same shell");
+  ok((await page.locator(".term-blk").count()) === 1, "reopening returns to the same shell");
   ok((await termBtn.getAttribute("data-term-state")) === "open", "the button says the dock is open again");
   ok((await termBtn.locator(".term-bars").count()) === 0, "the bars go away while the dock is on screen");
 
-  // ---- 5) 关闭 ends it: no bars, no accent ---------------------------------------------------
-  await page.locator(".term-btn", { hasText: "关闭" }).click();
+  // ---- 5) 关闭全部 ends it: no bars, no accent ------------------------------------------------
+  // 一颗「关闭全部」→ 先说清关哪一边（只有一边时是一句确认）→ 点确认才真关。
+  await page.locator(".term-btn", { hasText: "关闭全部" }).click();
+  await until(async () => (await page.locator(".term-close-pop").count()) === 1, 2000, "close-all popup");
+  await page.locator(".term-close-pop-btn", { hasText: "关掉这" }).click();
   await until(async () => (await page.locator(".term-dock").count()) === 0, 4000, "dock closed");
   const afterClose = await termBtn.getAttribute("data-term-state");
   ok(afterClose === "off", `closing leaves no live state (data-term-state=${afterClose})`);
