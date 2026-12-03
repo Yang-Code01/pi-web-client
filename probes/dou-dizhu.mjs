@@ -43,6 +43,15 @@ const fatal = (name, extra = "") => {
   process.exit(1);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** 轮询某个选择器的数量，最多等 `ms`：一次性演出（气泡、道具）别用固定 sleep 赌时序。 */
+async function pollCount(page, selector, ms) {
+  for (let t = 0; t < ms; t += 100) {
+    if ((await page.locator(selector).count()) > 0) return true;
+    await sleep(100);
+  }
+  return false;
+}
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // ---------------------------------------------------------------- 找三份测试环境
@@ -53,8 +62,13 @@ function instanceList(all) {
   return Array.isArray(all) ? all : (all.instances ?? Object.values(all));
 }
 
+/** 测试环境的 state 根：`PI_TEST_STATE_DIR` 可以整体挪盘（技能文档里就是这么写的），别只看家目录。 */
+function stateRoot() {
+  return process.env.PI_TEST_STATE_DIR ?? path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev");
+}
+
 function instances() {
-  const file = path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev/instances.json");
+  const file = path.join(stateRoot(), "instances.json");
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
@@ -68,7 +82,7 @@ function targets() {
     const list = instanceList(instances());
     return env.split(",").map((raw, i) => {
       const [bridge, peer] = raw.split(":");
-      const root = process.env.PI_TEST_STATE_DIR ?? path.join(os.homedir(), ".pi/agent/state/pi-web-test-dev");
+      const root = stateRoot();
       // 端口指定的实例也在 instances.json 里登记着，名字与 state 目录按端口回查，别瞎猜 t1/t2/t3。
       const hit = list.find((it) => Number(it.ports?.bridge ?? it.bridge) === Number(bridge));
       // 手写端口时可以只给 bridge（`PI_DDZ_BRIDGES=17888,17894,17900` 就是这么用的）：
@@ -508,20 +522,18 @@ if (!NO_UI) {
   for (let step = 0; step < 12; step++) {
     const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
     if (states.some((s) => s?.phase === "playing" || s?.bidStage === "double")) break;
-    const idx = states.findIndex((s) => s?.phase === "bidding" && s.turn !== null && s.turn !== undefined);
+    // 挑「轮到谁」的那一页：`turn` 三张快照都一样，只有 `seat === turn` 才算轮到我。
+    const idx = states.findIndex((s) => s?.phase === "bidding" && s.turn !== null && s.seat === s.turn);
     if (idx < 0) {
       await sleep(400);
       continue;
     }
     const st = states[idx];
     const label = st.bidStage === "rob" ? "抢地主" : "叫地主";
-    const btn = pages[idx].page.locator(".ddz-actions button", { hasText: label });
-    await btn
-      .first()
-      .waitFor({ timeout: 6000 })
-      .catch(() => {});
-    if (await btn.count()) {
-      await btn.first().click();
+    const btn = pages[idx].page.locator(".ddz-actions button", { hasText: label }).first();
+    await btn.waitFor({ state: "visible", timeout: 6000 }).catch(() => {});
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.click();
       if (label === "叫地主") callerSeen = true;
     }
     await sleep(400);
@@ -533,7 +545,7 @@ if (!NO_UI) {
   for (let step = 0; step < 12; step++) {
     const states = await Promise.all(pages.map(({ page }) => stateOf(page)));
     if (states.some((s) => s?.phase === "playing")) break;
-    const idx = states.findIndex((s) => s?.phase === "bidding" && s.bidStage === "double");
+    const idx = states.findIndex((s) => s?.phase === "bidding" && s.bidStage === "double" && s.seat === s.turn);
     if (idx < 0) {
       await sleep(400);
       continue;
@@ -669,8 +681,8 @@ if (!NO_UI) {
     const emote = page.locator(".ddz-emotes button").first();
     if (await emote.count()) {
       await emote.click();
-      await sleep(400);
-      check("点表情后牌桌上冒出一条", (await page.locator(".ddz-bubble").count()) > 0);
+      // 事件要等服务端那一轮快照回来（500ms 轮询 + busy 时还会推迟一拍），别只等 400ms。
+      check("点表情后牌桌上冒出一条", await pollCount(page, ".ddz-bubble", 2500));
     }
     // 互动道具（扔番茄）：从自己座位飞过去，落点溅一下
     const props = page.locator(".ddz-emotes button");
@@ -693,8 +705,7 @@ if (!NO_UI) {
     if (await quick.count()) {
       const opts = await quick.locator("option").count();
       if (opts > 1) await quick.selectOption({ index: 1 });
-      await sleep(600);
-      check("快捷语能发出去", (await page.locator(".ddz-bubble").count()) > 0);
+      check("快捷语能发出去", await pollCount(page, ".ddz-bubble", 2500));
     }
   }
 
