@@ -1,10 +1,18 @@
 import { tr } from "../i18n/index.ts";
-import { canPlay, comboText } from "../../../peer/src/game/rules.ts";
+import { canPlay, type Combo } from "../../../peer/src/game/rules.ts";
 import { findMoves } from "../../../peer/src/game/ai.ts";
+import { h } from "./dom.ts";
 import { cardBackEl, cardEl, counterRanks, faceOf } from "./game-cards.ts";
+import { applyControls, controlPlan, type ControlName } from "./game-controls.ts";
+import { applyEvent, type EventStage } from "./game-event-effects.ts";
+import { eventKey } from "./game-events.ts";
+import { resultView } from "./game-result.ts";
+import { createLayout } from "./game-layout.ts";
+import { leadMoves, signature } from "./game-moves.ts";
+import { paintSeat as paintSeatCard, type SeatRefs } from "./game-seat.ts";
 import { Sfx } from "./game-sfx.ts";
 import { TURN_MS } from "../../../peer/src/game/timing.ts";
-import type { LastPlay, SeatNo, SeatView, TableEvent, TableSnapshot } from "./game-types.ts";
+import type { LastPlay, SeatNo, TableSnapshot } from "./game-types.ts";
 
 /** 全局只建一个（Sfx 内部懒建 AudioContext，开关也认 localStorage）。 */
 const sharedSfx = new Sfx();
@@ -25,31 +33,6 @@ const TURN_SEC = TURN_MS / 1000;
 const STAMP_MS = 1200;
 const BUBBLE_MS = 3200;
 
-/**
- * 表情分两种：贴脸的气泡（说自己），和扔过去砸人的道具（对别人）。
- * 道具那几条会从自己的座位飞向对家，落点溅一下 —— 欢乐斗地主的「扔番茄 / 送咖啡」
- * 那一套的落点是同样的意思，实现见 flyProp()。
- */
-const EMOTES = [
-  { id: "smile", face: "😄", label: "笑一个", prop: "" },
-  { id: "cry", face: "😭", label: "哭给你看", prop: "" },
-  { id: "angry", face: "😠", label: "生气了", prop: "" },
-  { id: "thanks", face: "🤝", label: "谢啦", prop: "" },
-  { id: "tomato", face: "🍅", label: "扔番茄", prop: "tomato" },
-  { id: "coffee", face: "☕", label: "请喝咖啡", prop: "coffee" },
-  { id: "egg", face: "🥚", label: "砸鸡蛋", prop: "egg" },
-  { id: "rose", face: "🌹", label: "送花", prop: "rose" },
-];
-
-const QUICKS = [
-  { id: "q0", text: "快点啊，等到花儿都谢了" },
-  { id: "q1", text: "你的牌打得也太好了吧" },
-  { id: "q2", text: "不要走，决战到天亮" },
-  { id: "q3", text: "大家好，很高兴见到各位" },
-  { id: "q4", text: "和你合作真是太愉快了" },
-  { id: "q5", text: "再见了，我会想你们的" },
-];
-
 export interface TableHost {
   act(act: Record<string, unknown>, optimistic?: (snap: TableSnapshot) => void): void;
   leave(): void;
@@ -60,115 +43,6 @@ export interface TableHost {
   setPicked(cards: number[]): void;
   /** 服务端时间（本地时钟 + 偏移），倒计时按它算。 */
   serverNow(): number;
-}
-
-interface SeatRefs {
-  root: HTMLElement;
-  av: HTMLElement;
-  avText: HTMLElement;
-  ring: HTMLElement;
-  tn: HTMLElement;
-  hat: HTMLElement;
-  name: HTMLElement;
-  badges: HTMLElement;
-  info: HTMLElement;
-  stack: HTMLElement;
-}
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
-function btn(text: string, cls: string, run: () => void): HTMLButtonElement {
-  const b = h("button", cls, text);
-  b.type = "button";
-  b.addEventListener("click", run);
-  return b;
-}
-
-function signature(cards: readonly number[]): string {
-  return [...cards].sort((a, b) => a - b).join(",");
-}
-
-/**
- * 领出时的「提示」候选：把所有能出的牌型都列出来（从小到大），连点提示就轮着换。
- * 顺子/连对/飞机只用到 A（rank 11），2 与大小王不进这些牌型。
- */
-function leadMoves(hand: readonly number[]): number[][] {
-  const byRank = new Map<number, number[]>();
-  for (const card of hand) {
-    const rank = faceOf(card).rank;
-    const list = byRank.get(rank);
-    if (list) list.push(card);
-    else byRank.set(rank, [card]);
-  }
-  const ranks = [...byRank.keys()].sort((a, b) => a - b);
-  const out: number[][] = [];
-  const push = (cards: number[]): void => {
-    if (cards.length && canPlay(cards, null)) out.push(cards);
-  };
-  const size = (rank: number): number => byRank.get(rank)?.length ?? 0;
-  const take = (rank: number, n: number): number[] => (byRank.get(rank) ?? []).slice(0, n);
-  const chainable = ranks.filter((r) => r <= 11);
-
-  // 单张 / 对子 / 三张：每个点数各一份。
-  for (const r of ranks) {
-    push(take(r, 1));
-    if (size(r) >= 2) push(take(r, 2));
-    if (size(r) >= 3) push(take(r, 3));
-  }
-  // 三带一 / 三带二：每个三张 × 每一种带牌。
-  for (const r of ranks) {
-    if (size(r) < 3) continue;
-    const three = take(r, 3);
-    for (const k of ranks) {
-      if (k === r) continue;
-      push([...three, ...take(k, 1)]);
-      if (size(k) >= 2) push([...three, ...take(k, 2)]);
-    }
-  }
-  // 顺子：5 张起，每个起点、每个长度都给。
-  for (let i = 0; i < chainable.length; i++) {
-    for (let len = 5; i + len <= chainable.length; len++) {
-      const seq = chainable.slice(i, i + len);
-      if (seq[len - 1]! - seq[0]! !== len - 1) break;
-      push(seq.map((r) => byRank.get(r)![0]!));
-    }
-  }
-  // 连对：3 对起。
-  for (let i = 0; i < chainable.length; i++) {
-    for (let len = 3; i + len <= chainable.length; len++) {
-      const seq = chainable.slice(i, i + len);
-      if (seq[len - 1]! - seq[0]! !== len - 1) break;
-      if (seq.some((r) => size(r) < 2)) break;
-      push(seq.flatMap((r) => take(r, 2)));
-    }
-  }
-  // 飞机：2 组三张起。
-  for (let i = 0; i < chainable.length; i++) {
-    for (let len = 2; i + len <= chainable.length; len++) {
-      const seq = chainable.slice(i, i + len);
-      if (seq[len - 1]! - seq[0]! !== len - 1) break;
-      if (seq.some((r) => size(r) < 3)) break;
-      push(seq.flatMap((r) => take(r, 3)));
-    }
-  }
-  // 炸弹与王炸放最后：真要拆的时候才轮到它们。
-  for (const r of ranks) if (size(r) === 4) push(take(r, 4));
-  const jokers = byRank.get(13) ?? [];
-  if (jokers.length === 2) push(jokers);
-
-  // 同一手牌可能被两条路都列出来：按签名去重。
-  const seen = new Set<string>();
-  return out.filter((cards) => {
-    const key = signature(cards);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 export class TableView {
@@ -192,13 +66,14 @@ export class TableView {
   private readonly resultLayer: HTMLElement;
   private readonly counterEl: HTMLElement;
   private readonly flash: HTMLElement;
+  private readonly burstEl: HTMLElement;
   private readonly zones: HTMLElement[] = [];
   private readonly stamps: HTMLElement[] = [];
   /** 我的绝对座位（0/1/2）；三个座位卡与出牌区按「视觉槽位」摆放，见 slotOf()。 */
   private mySeat: SeatNo | null = null;
   private readonly seats: SeatRefs[] = [];
   private readonly handEls = new Map<number, HTMLElement>();
-  private readonly buttons: Record<string, HTMLButtonElement>;
+  private readonly buttons: Record<ControlName, HTMLButtonElement>;
   private readonly pickedTip: HTMLElement;
   private readonly emoteRow: HTMLElement;
 
@@ -213,7 +88,6 @@ export class TableView {
   private seen = new Set<string>();
   private stampTimers = new Map<SeatNo, number>();
   private dealTimer = 0;
-  private burstEl!: HTMLElement;
   private burstTimer = 0;
   private lastTickSec = 0;
   private shakeTimer = 0;
@@ -223,125 +97,46 @@ export class TableView {
 
   constructor(host: TableHost) {
     this.host = host;
-    this.el = h("div", "ddz-table");
-
-    // ---- 顶栏
-    const bar = h("div", "ddz-bar");
-    const brand = h("div", "ddz-brand");
-    brand.append(h("i", "", "♠"), h("span", "", tr("斗地主")));
-    const tid = h("span", "ddz-tid", "");
-    tid.dataset.role = "tid";
-    const mult = h("span", "ddz-mult");
-    mult.append(h("span", "ddz-base", tr("底分 {p1}", { p1: "1" })), h("b", "", "×1"));
-    this.multEl = mult;
-    const time = h("span", "ddz-time", "");
-    this.timeEl = time;
-    const right = h("div", "ddz-bar-r");
-    this.btnReveal = btn(tr("明牌"), "ddz-ico", () => this.reveal());
-    this.btnReveal.title = tr("把牌亮给所有人看，倍数翻倍（每局一次）");
-    const btnCounter = btn(tr("记牌器"), "ddz-ico", () => this.toggleCounter());
-    this.btnSfx = btn("", "ddz-ico ico-only", () => this.toggleSfx());
-    this.btnSfx.title = tr("音效");
-    this.btnExit = btn(tr("离开"), "ddz-ico", () => this.exit());
-    right.append(this.btnReveal, btnCounter, this.btnSfx, this.btnExit);
-    bar.append(brand, tid, mult, time, right);
-    this.bar = bar;
-
-    // ---- 桌面
-    const felt = h("div", "ddz-felt");
-    this.feltEl = felt;
-    const holes = h("div", "ddz-holes");
-    holes.append(h("span", "ddz-holes-t", tr("底牌")));
-    this.holesC = h("div", "ddz-holes-c");
-    holes.append(this.holesC);
-
-    for (const slot of [1, 2, 0] as SeatNo[]) this.seats[slot] = this.mkSeat(slot);
-    for (const slot of [0, 1, 2] as SeatNo[]) {
-      const zone = h("div", "ddz-zone");
-      zone.dataset.seat = String(slot);
-      this.zones[slot] = zone;
-    }
-    for (const slot of [0, 1, 2] as SeatNo[]) {
-      const stamp = h("div", "ddz-stamp");
-      stamp.dataset.seat = String(slot);
-      this.stamps[slot] = stamp;
-    }
-
-    this.handEl = h("div", "ddz-hand");
-    this.actions = h("div", "ddz-actions");
-    this.bubbleLayer = h("div", "ddz-bubbles");
-    this.resultLayer = h("div", "ddz-result");
-    this.counterEl = h("div", "ddz-counter");
-    this.counterEl.hidden = true;
-    this.flash = h("div", "ddz-flash");
-    this.burstEl = h("div", "ddz-burst");
-
-    felt.append(
-      holes,
-      this.seats[1]!.root,
-      this.seats[2]!.root,
-      this.seats[0]!.root,
-      this.zones[0]!,
-      this.zones[1]!,
-      this.zones[2]!,
-      ...this.stamps,
-      this.handEl,
-      this.actions,
-      this.bubbleLayer,
-      this.resultLayer,
-      this.counterEl,
-      this.flash,
-      this.burstEl,
-    );
-    this.el.append(bar, felt);
-
-    // ---- 操作按钮：建一次，之后只切显示与文案（重画会把点击弄丢）
-    this.buttons = {
-      ready: btn(tr("准备"), "ddz-btn pri", () => this.ready()),
-      invite: btn(tr("邀请好友"), "ddz-btn ghost", () => this.host.invite()),
-      call: btn(tr("叫地主"), "ddz-btn pri", () => this.call(this.snap?.bidStage !== "rob")),
-      nobid: btn(tr("不叫"), "ddz-btn ghost", () => this.call(false)),
-      double: btn(tr("加倍"), "ddz-btn pri", () => this.double(true)),
-      nodouble: btn(tr("不加倍"), "ddz-btn ghost", () => this.double(false)),
-      hint: btn(tr("提示"), "ddz-btn ghost", () => this.hint()),
-      pass: btn(tr("不出"), "ddz-btn ghost", () => this.host.act({ kind: "pass" })),
-      play: btn(tr("出牌"), "ddz-btn pri", () => this.play()),
-    };
-    this.pickedTip = h("span", "ddz-picked-tip");
-    this.emoteRow = h("div", "ddz-emotes");
-    for (const em of EMOTES) {
-      const b = btn(em.face, "ddz-emote", () => this.host.act({ kind: "emote", to: this.nextSeat(), id: em.id }));
-      b.title = tr(em.label);
-      this.emoteRow.append(b);
-    }
-    const quick = h<"select">("select", "ddz-quick");
-    quick.append(new Option(tr("快捷语…"), ""));
-    for (const q of QUICKS) quick.append(new Option(tr(q.text), q.id));
-    quick.addEventListener("change", () => {
-      if (quick.value) this.host.act({ kind: "quick", id: quick.value });
-      quick.value = "";
+    // 骨架建一次（见 game-layout.ts）：之后只改文本与 class，轮询不换节点。
+    const lay = createLayout({
+      reveal: () => this.reveal(),
+      counter: () => this.toggleCounter(),
+      sfx: () => this.toggleSfx(),
+      exit: () => this.exit(),
+      invite: () => this.host.invite(),
+      ready: () => this.ready(),
+      call: (yes) => this.call(yes),
+      double: (yes) => this.double(yes),
+      hint: () => this.hint(),
+      pass: () => this.host.act({ kind: "pass" }),
+      play: () => this.play(),
+      emote: (id) => this.host.act({ kind: "emote", to: this.nextSeat(), id }),
+      quick: (id) => this.host.act({ kind: "quick", id }),
     });
-    this.emoteRow.append(quick);
-    this.actions.append(
-      this.buttons.ready!,
-      this.buttons.invite!,
-      this.buttons.call!,
-      this.buttons.nobid!,
-      this.buttons.double!,
-      this.buttons.nodouble!,
-      this.buttons.hint!,
-      this.buttons.pass!,
-      this.buttons.play!,
-      this.pickedTip,
-      this.emoteRow,
-    );
-    for (const b of Object.values(this.buttons)) b.hidden = true;
-    this.emoteRow.hidden = true;
-    this.pickedTip.hidden = true;
+    this.el = lay.root;
+    this.bar = lay.bar;
+    this.multEl = lay.multEl;
+    this.timeEl = lay.timeEl;
+    this.btnReveal = lay.btnReveal;
+    this.btnSfx = lay.btnSfx;
+    this.btnExit = lay.btnExit;
+    this.feltEl = lay.feltEl;
+    this.holesC = lay.holesC;
+    this.handEl = lay.handEl;
+    this.actions = lay.actions;
+    this.bubbleLayer = lay.bubbleLayer;
+    this.resultLayer = lay.resultLayer;
+    this.counterEl = lay.counterEl;
+    this.flash = lay.flash;
+    this.burstEl = lay.burstEl;
+    this.buttons = lay.buttons;
+    this.pickedTip = lay.pickedTip;
+    this.emoteRow = lay.emoteRow;
+    this.seats.push(...lay.seats);
+    this.zones.push(...lay.zones);
+    this.stamps.push(...lay.stamps);
     this.paintSfx();
     this.bindDrag();
-
-    // 牌桌区域按住时不重画：交给外面的 pointerDown 逻辑，这里只记倒计时。
   }
 
   // ---------------------------------------------------------------- 更新
@@ -355,7 +150,7 @@ export class TableView {
     this.roundKey = roundKey;
 
     this.paintBar(snap);
-    for (const s of snap.seats) this.paintSeat(s, snap);
+    for (const s of snap.seats) paintSeatCard(this.seats[this.slotOf(s.seat)], s, snap);
     this.paintHoles(snap);
     this.paintZones(snap);
     this.paintHand(snap, newRound);
@@ -390,66 +185,6 @@ export class TableView {
     this.btnExit.textContent = mine?.isHost ? tr("关桌") : tr("离开");
   }
 
-  private paintSeat(s: SeatView, snap: TableSnapshot): void {
-    const refs = this.seats[this.slotOf(s.seat)]!;
-    const empty = !s.nodeId;
-    refs.root.classList.toggle("empty", empty);
-    refs.root.classList.toggle("turn", snap.turn === s.seat);
-    refs.root.classList.toggle("lord", snap.landlord === s.seat);
-    refs.root.classList.toggle("off", !empty && !s.online);
-    refs.hat.hidden = snap.landlord !== s.seat;
-    refs.avText.textContent = empty ? "?" : s.nickname.slice(0, 1);
-    refs.av.style.setProperty("--hue", String(hueOf(s.nodeId || String(s.seat))));
-    refs.name.textContent = empty ? tr("空座位") : s.nickname || s.nodeId.slice(0, 6);
-
-    const badges: { text: string; hi?: boolean }[] = [];
-    if (s.isHost) badges.push({ text: tr("房主") });
-    if (s.auto) badges.push({ text: tr("托管") });
-    if (s.revealed) badges.push({ text: tr("明牌"), hi: true });
-    if (s.doubled) badges.push({ text: tr("加倍"), hi: true });
-    refs.badges.replaceChildren(
-      ...badges.map((b) => {
-        const el = h("b", "ddz-badge", b.text);
-        if (b.hi) el.classList.add("hi");
-        return el;
-      }),
-    );
-    refs.badges.hidden = badges.length === 0;
-
-    const bits: string[] = [];
-    if (snap.phase !== "room") bits.push(tr("剩 {p1} 张", { p1: String(s.cardCount) }));
-    bits.push(tr("{p1} 分", { p1: String(s.score) }));
-    if (snap.phase === "room" || snap.phase === "ended") bits.push(s.ready ? tr("已准备") : tr("未准备"));
-    refs.info.textContent = empty ? "" : bits.join(" · ");
-
-    // 对手的牌：背面一摞 + 张数；明牌的人直接把牌摊出来。
-    if (empty || s.seat === snap.seat || snap.phase === "room") {
-      // 缓存键要跟着清：否则清空后算出同一个键会被当成「没变」直接跳过，牌堆一直是空的。
-      delete refs.stack.dataset.key;
-      refs.stack.replaceChildren();
-      refs.stack.hidden = true;
-    } else if (s.hand && s.hand.length) {
-      refs.stack.hidden = false;
-      const key = `h:${s.hand.join(",")}`;
-      if (refs.stack.dataset.key !== key) {
-        refs.stack.dataset.key = key;
-        refs.stack.replaceChildren(...s.hand.map((c) => cardEl(c, "mini")));
-      }
-    } else {
-      refs.stack.hidden = false;
-      const key = `b:${s.cardCount}`;
-      if (refs.stack.dataset.key !== key) {
-        refs.stack.dataset.key = key;
-        const backs = Array.from({ length: Math.min(6, Math.max(1, s.cardCount)) }, (_, i) => {
-          const back = cardBackEl("mini");
-          back.style.setProperty("--i", String(i));
-          return back;
-        });
-        refs.stack.replaceChildren(...backs, h("span", "ddz-count", String(s.cardCount)));
-      }
-    }
-  }
-
   private paintHoles(snap: TableSnapshot): void {
     const key = snap.bottom ? snap.bottom.join(",") : "back";
     if (key === this.holesKey) return;
@@ -479,7 +214,7 @@ export class TableView {
       const key = play ? signature(play.cards) : "";
       if (key === this.zoneKeys[slot]) continue;
       this.zoneKeys[slot] = key;
-      const zone = this.zones[slot]!;
+      const zone = this.zones[slot];
       if (!play) {
         zone.replaceChildren();
         zone.hidden = true;
@@ -513,7 +248,9 @@ export class TableView {
     const n = cards.length;
     this.handEl.style.setProperty("--n", String(Math.max(1, n)));
     // 手牌铺多宽按「留出自己座位那一块」算：窄窗口下两边没有座位卡，可以铺满。
-    const cw = (cards.length ? this.handEls.get(cards[0]!)?.offsetWidth : 0) || 66;
+    const firstWidth = cards.length ? (this.handEls.get(cards[0])?.offsetWidth ?? 0) : 0;
+    // 还没布局（offsetWidth 为 0）时按 66px 的牌宽估，别算出一个零宽的手牌行。
+    const cw = firstWidth || 66;
     if (n <= 1) {
       this.handEl.style.setProperty("--ov", "0");
     } else {
@@ -551,9 +288,9 @@ export class TableView {
   private paintControls(snap: TableSnapshot): void {
     const me = snap.seat;
     const mine = me === null ? undefined : snap.seats[me];
-    const pick = [...this.host.picked];
-    const prev = snap.lastPlay && snap.lastPlay.seat !== me ? snap.lastPlay.combo : null;
-    const combo = pick.length ? canPlay(pick, prev) : null;
+    const picked = [...this.host.picked];
+    const prev = this.lastCombo(snap);
+    const combo = picked.length ? canPlay(picked, prev) : null;
     const key = [
       snap.phase,
       snap.bidStage ?? "-",
@@ -561,63 +298,13 @@ export class TableView {
       String(me),
       mine?.ready ? 1 : 0,
       mine?.isHost ? 1 : 0,
-      pick.length ? signature(pick) : "",
+      picked.length ? signature(picked) : "",
       combo ? combo.kind : "",
       snap.reveals,
     ].join("|");
     if (key === this.controlsKey) return;
     this.controlsKey = key;
-
-    const b = this.buttons;
-    const show = (...keys: (keyof typeof b)[]): void => {
-      for (const name of Object.keys(b) as (keyof typeof b)[]) b[name].hidden = !keys.includes(name);
-    };
-    const room = snap.phase === "room" || snap.phase === "ended";
-    const bidStage = snap.bidStage;
-    const myTurn = snap.turn !== null && snap.turn === me;
-
-    if (me === null) {
-      show();
-      this.pickedTip.hidden = true;
-      this.emoteRow.hidden = true;
-      return;
-    }
-    if (room) {
-      show("ready", "invite");
-      b.invite.hidden = !mine?.isHost;
-      b.ready.textContent = mine?.ready ? tr("取消准备") : tr("准备");
-      b.ready.classList.toggle("go", !mine?.ready);
-      b.ready.disabled = false;
-    } else if (snap.phase === "bidding" && (bidStage === "call" || bidStage === "rob")) {
-      if (myTurn) {
-        show("call", "nobid");
-        b.call.textContent = bidStage === "rob" ? tr("抢地主") : tr("叫地主");
-        b.nobid.textContent = bidStage === "rob" ? tr("不抢") : tr("不叫");
-      } else {
-        show();
-      }
-    } else if (snap.phase === "bidding" && bidStage === "double") {
-      if (myTurn) show("double", "nodouble");
-      else show();
-    } else {
-      if (myTurn) {
-        show("hint", "play", "pass");
-        // QQ 的出牌按钮永远能点：牌不对时晃一下并说明，而不是直接灰掉。
-        b.play.disabled = false;
-        b.pass.disabled = !prev;
-        b.hint.disabled = false;
-      } else {
-        show();
-      }
-    }
-
-    const showEmotes = snap.phase === "playing" || (snap.phase === "bidding" && bidStage === "double");
-    this.emoteRow.hidden = !showEmotes;
-
-    const tip = !pick.length ? "" : combo ? comboText(combo) : tr("这不是一手合法的牌");
-    this.pickedTip.textContent = tip;
-    this.pickedTip.hidden = !tip || !myTurn;
-    this.pickedTip.classList.toggle("bad", !!pick.length && !combo);
+    applyControls(this.buttons, this.pickedTip, this.emoteRow, controlPlan(snap, picked, combo, prev !== null));
   }
 
   /** 事件流：印章、音效、表情气泡、炸弹闪白。只处理没见过的。 */
@@ -626,7 +313,7 @@ export class TableView {
       const key = eventKey(ev);
       if (this.seen.has(key)) continue;
       this.seen.add(key);
-      this.onEvent(ev, snap);
+      applyEvent(ev, this.stage);
     }
     if (this.seen.size > 120) this.seen = new Set([...this.seen].slice(-60));
 
@@ -642,73 +329,21 @@ export class TableView {
     }
   }
 
-  private onEvent(ev: TableEvent, snap: TableSnapshot): void {
-    switch (ev.type) {
-      case "deal":
-        this.sfx.deal(snap.hand.length || 17);
-        return;
-      case "call":
-        this.sfx.call(ev.yes);
-        this.sfx.speak(ev.yes ? (ev.stage === "rob" ? tr("抢地主") : tr("叫地主")) : tr("不叫"));
-        this.stamp(
-          ev.seat,
-          ev.yes ? (ev.stage === "rob" ? tr("抢地主") : tr("叫地主")) : tr("不叫"),
-          ev.yes ? "pri" : "",
-        );
-        return;
-      case "double":
-        this.sfx.double(ev.yes);
-        this.stamp(ev.seat, ev.yes ? tr("加倍") : tr("不加倍"), ev.yes ? "pri" : "");
-        return;
-      case "reveal":
-        this.sfx.reveal();
-        this.stamp(ev.seat, tr("明牌"), "hi");
-        return;
-      case "play":
-        this.sfx.play(ev.cards.length, this.pan(ev.seat));
-        return;
-      case "pass":
-        this.sfx.pass(this.pan(ev.seat));
-        this.sfx.speak(tr("不要"));
-        this.stamp(ev.seat, tr("不要"), "soft");
-        return;
-      case "bomb":
-        this.sfx.bomb(ev.rocket);
-        this.sfx.speak(ev.rocket ? tr("王炸") : tr("炸弹"));
-        this.shake(ev.rocket);
-        this.burst(ev.rocket);
-        return;
-      case "landlord":
-        this.sfx.landlord();
-        this.stamp(ev.seat, tr("地主"), "lord");
-        return;
-      case "emote": {
-        const em = EMOTES.find((x) => x.id === ev.id);
-        if (em?.prop) {
-          this.flyProp(ev.from, ev.to, em.face, em.prop);
-        } else {
-          this.bubble(ev.from, em?.face ?? "🙂");
-          this.sfx.chat(this.pan(ev.from));
-        }
-        return;
-      }
-      case "quick": {
-        const q = QUICKS.find((x) => x.id === ev.id);
-        this.bubble(ev.from, tr(q?.text ?? ""));
-        this.sfx.chat(this.pan(ev.from));
-        return;
-      }
-      case "join":
-        this.bubble(ev.seat, tr("{p1} 来了", { p1: ev.nickname }));
-        return;
-      case "leave":
-        return;
-    }
-  }
+  /** 事件演出要的那几样能力（见 game-event-effects.ts）：都转调回本视图。 */
+  private readonly stage: EventStage = {
+    sfx: this.sfx,
+    myHandCount: () => this.snap?.hand.length ?? 0,
+    pan: (seat) => this.pan(seat),
+    stamp: (seat, text, kind) => this.stamp(seat, text, kind ?? ""),
+    bubble: (seat, text) => this.bubble(seat, text),
+    flyProp: (from, to, face, kind) => this.flyProp(from, to, face, kind),
+    shake: (strong) => this.shake(strong),
+    burst: (rocket) => this.burst(rocket),
+  };
 
   private stamp(seat: SeatNo, text: string, kind: string): void {
     const slot = this.slotOf(seat);
-    const el = this.stamps[slot]!;
+    const el = this.stamps[slot];
     el.classList.remove("on", "pri", "hi", "soft", "lord");
     el.textContent = text;
     if (kind) el.classList.add(kind);
@@ -842,47 +477,15 @@ export class TableView {
     const key = `${r.roundId}:${r.at}`;
     if (key === this.resultKey) return;
     this.resultKey = key;
-    const me = snap.seat;
-    const win = me !== null && ((r.landlordWin && me === r.landlord) || (!r.landlordWin && me !== r.landlord));
+    const { card, win } = resultView(snap, r);
     this.resultLayer.hidden = false;
-    this.resultLayer.className = `ddz-result ${me === null ? "" : win ? "win" : "lose"}`;
-
-    const card = h("div", "ddz-result-card");
-    card.append(h("div", "ddz-result-rays"));
-    const delta = me === null ? 0 : (r.deltas[me] ?? 0);
-    card.append(h("div", "ddz-result-t", me === null ? tr("这一局结束") : win ? tr("胜利") : tr("失败")));
-    const bits: string[] = [
-      tr("倍数 ×{p1}", { p1: String(me === null ? r.multiplier : (r.multipliers?.[me] ?? r.multiplier)) }),
-    ];
-    if (r.spring) bits.push(tr("春天"));
-    if (r.antiSpring) bits.push(tr("反春"));
-    card.append(h("div", "ddz-result-m", bits.join(" · ")));
-    if (me !== null) {
-      const d = h("div", `ddz-result-d ${delta >= 0 ? "up" : "down"}`, delta >= 0 ? `+${delta}` : String(delta));
-      card.append(d);
-    }
-    const rows = h("div", "ddz-result-rows");
-    for (const s of snap.seats) {
-      if (!s.nodeId) continue;
-      const row = h("div", `ddz-result-row${s.seat === r.landlord ? " lord" : ""}`);
-      row.append(h("span", "n", s.nickname || s.nodeId.slice(0, 6)));
-      row.append(h("span", "r", s.seat === r.landlord ? tr("地主") : tr("农民")));
-      const mult = r.multipliers?.[s.seat];
-      // 固定留一格：「自己加倍过」才写倍数，不写就是空字符串（少 append 一个会把分数挤到下一行）。
-      row.append(h("span", "m", mult !== undefined && mult !== r.multiplier ? tr("×{p1}", { p1: String(mult) }) : ""));
-      const d = r.deltas[s.seat] ?? 0;
-      row.append(h("span", `d ${d >= 0 ? "up" : "down"}`, d >= 0 ? `+${d}` : String(d)));
-      rows.append(row);
-    }
-    card.append(rows);
-    card.append(h("div", "ddz-result-foot", tr("想再来一局就点「准备」")));
+    this.resultLayer.className = `ddz-result ${kindOfResult(win)}`;
     this.resultLayer.replaceChildren(card);
-    if (me !== null) {
-      if (win) this.sfx.win();
-      else this.sfx.lose();
-      if (r.spring || r.antiSpring) this.sfx.spring();
-      this.sfx.coin();
-    }
+    if (win === null) return;
+    if (win) this.sfx.win();
+    else this.sfx.lose();
+    if (r.spring || r.antiSpring) this.sfx.spring();
+    this.sfx.coin();
   }
 
   private paintCounter(snap: TableSnapshot): void {
@@ -937,32 +540,49 @@ export class TableView {
   paintClock(): void {
     const snap = this.snap;
     if (!snap) return;
-    const live = (snap.phase === "bidding" || snap.phase === "playing") && snap.turn !== null;
-    if (!live) {
-      this.timeEl.textContent = "";
-      for (const slot of [0, 1, 2] as SeatNo[]) this.seats[slot]!.root.classList.remove("ticking");
+    if (!clockLive(snap)) {
+      this.clearClock();
       return;
     }
     const left = Math.max(0, snap.deadlineAt - this.host.serverNow());
     const sec = Math.ceil(left / 1000);
+    this.paintClockText(snap, left, sec);
+    this.tickSound(left, sec);
+    this.paintRings(snap, sec, Math.max(0, Math.min(1, left / (TURN_SEC * 1000))));
+  }
+
+  /** 不在叫牌 / 出牌（或没有轮到谁）时把倒计时清空。 */
+  private clearClock(): void {
+    this.timeEl.textContent = "";
+    for (const slot of [0, 1, 2] as SeatNo[]) this.seats[slot].root.classList.remove("ticking");
+  }
+
+  private paintClockText(snap: TableSnapshot, left: number, sec: number): void {
     const mine = snap.seat !== null && snap.turn === snap.seat;
+    const nick = snap.turn === null ? "" : (snap.seats[snap.turn]?.nickname ?? "");
     this.timeEl.textContent = mine
       ? tr("轮到你 · {p1} 秒", { p1: String(sec) })
-      : tr("{p1} 出牌中 · {p2} 秒", {
-          p1: snap.turn === null ? "" : (snap.seats[snap.turn]?.nickname ?? ""),
-          p2: String(sec),
-        });
+      : tr("{p1} 出牌中 · {p2} 秒", { p1: nick, p2: String(sec) });
     this.timeEl.classList.toggle("mine", mine);
     this.timeEl.classList.toggle("hot", left <= 5000);
-    if (left <= 5000 && sec > 0 && sec !== this.lastTickSec) {
+  }
+
+  /** 最后 5 秒每秒一响；回到 5 秒以上要重置，否则下一轮倒计时不响。 */
+  private tickSound(left: number, sec: number): void {
+    if (left > 5000) {
+      this.lastTickSec = 0;
+      return;
+    }
+    if (sec > 0 && sec !== this.lastTickSec) {
       this.lastTickSec = sec;
       this.sfx.tick(sec);
-    } else if (left > 5000) {
-      this.lastTickSec = 0;
     }
-    const p = Math.max(0, Math.min(1, left / (TURN_SEC * 1000)));
+  }
+
+  /** 座位上的倒计时环与那个秒数。 */
+  private paintRings(snap: TableSnapshot, sec: number, p: number): void {
     for (const slot of [0, 1, 2] as SeatNo[]) {
-      const refs = this.seats[slot]!;
+      const refs = this.seats[slot];
       const on = snap.turn !== null && this.slotOf(snap.turn) === slot;
       refs.root.classList.toggle("ticking", on);
       refs.tn.textContent = on ? String(sec) : "";
@@ -997,7 +617,7 @@ export class TableView {
     const snap = this.snap;
     const cards = [...this.host.picked];
     if (!cards.length) return;
-    const prev = snap && snap.lastPlay && snap.lastPlay.seat !== snap.seat ? snap.lastPlay.combo : null;
+    const prev = this.lastCombo(snap);
     if (!canPlay(cards, prev)) {
       this.refuse();
       return;
@@ -1090,11 +710,18 @@ export class TableView {
     this.host.toast(tr("不能这么出"));
   }
 
+  /** 上家压着的那手牌（自己出的不算「上家」，领出时是 null）。 */
+  private lastCombo(snap: TableSnapshot | null): Combo | null {
+    const last = snap?.lastPlay ?? null;
+    return last && last.seat !== snap?.seat ? last.combo : null;
+  }
+
   /** 提示：跟牌时列能压住的，领出时列所有牌型，连点就一份一份轮着换。 */
   private hint(): void {
     const snap = this.snap;
-    if (!snap || snap.seat === null || snap.turn !== snap.seat) return;
-    const prev = snap.lastPlay && snap.lastPlay.seat !== snap.seat ? snap.lastPlay.combo : null;
+    if (!snap) return;
+    if (snap.seat === null || snap.turn !== snap.seat) return;
+    const prev = this.lastCombo(snap);
     const moves = prev ? findMoves(snap.hand, prev) : leadMoves(snap.hand);
     if (!moves.length) {
       this.host.toast(tr("没有能出的牌"));
@@ -1102,7 +729,7 @@ export class TableView {
     }
     const cur = signature([...this.host.picked]);
     const at = moves.findIndex((m) => signature(m) === cur);
-    const next = moves[(at + 1) % moves.length]!;
+    const next = moves[(at + 1) % moves.length];
     this.host.setPicked(next);
     this.sfx.click();
   }
@@ -1131,59 +758,16 @@ export class TableView {
     const SLOT_OF_REL: readonly SeatNo[] = [0, 2, 1];
     return SLOT_OF_REL[rel] ?? seat;
   }
-
-  private mkSeat(seat: SeatNo): SeatRefs {
-    const root = h("div", "ddz-seat");
-    root.dataset.seat = String(seat);
-    const av = h("div", "ddz-av");
-    const ring = h("div", "ddz-ring");
-    const avText = h("span", "ddz-av-t");
-    const tn = h("b", "ddz-tn");
-    av.append(ring, avText, tn);
-    const hat = h("div", "ddz-hat", tr("地主"));
-    const name = h("div", "ddz-nm");
-    const badges = h("div", "ddz-badges");
-    const info = h("div", "ddz-info");
-    const stack = h("div", "ddz-stack");
-    root.append(av, hat, name, badges, info, stack);
-    return { root, av, avText, ring, tn, hat, name, badges, info, stack };
-  }
 }
 
-function eventKey(ev: TableEvent): string {
-  switch (ev.type) {
-    case "emote":
-      return `emote:${ev.at}:${ev.from}:${ev.id}`;
-    case "quick":
-      return `quick:${ev.at}:${ev.from}:${ev.id}`;
-    case "join":
-      return `join:${ev.at}:${ev.seat}`;
-    case "leave":
-      return `leave:${ev.at}:${ev.seat}`;
-    case "deal":
-      return `deal:${ev.roundId}`;
-    case "landlord":
-      return `lord:${ev.at}:${ev.seat}`;
-    case "bomb":
-      return `bomb:${ev.at}:${ev.seat}`;
-    case "call":
-      return `call:${ev.at}:${ev.seat}:${ev.stage}`;
-    case "double":
-      return `double:${ev.at}:${ev.seat}`;
-    case "reveal":
-      return `reveal:${ev.at}:${ev.seat}`;
-    case "play":
-      return `play:${ev.at}:${ev.seat}`;
-    case "pass":
-      return `pass:${ev.at}:${ev.seat}`;
-    default:
-      return `event:${JSON.stringify(ev)}`;
-  }
+/** 结算层只多一个 win / lose 的 class（旁观时一个都不加）。 */
+function kindOfResult(win: boolean | null): string {
+  if (win === null) return "";
+  return win ? "win" : "lose";
 }
 
-/** 头像底色：按 nodeId 散列到 0..360，同一个人每次进来都一样。 */
-function hueOf(key: string): number {
-  let sum = 0;
-  for (let i = 0; i < key.length; i++) sum = (sum * 31 + key.charCodeAt(i)) % 360;
-  return sum;
+/** 正在叫牌 / 出牌，而且有「轮到谁」：这两个阶段才有倒计时。 */
+function clockLive(snap: TableSnapshot): boolean {
+  const cardPhase = snap.phase === "bidding" || snap.phase === "playing";
+  return cardPhase && snap.turn !== null;
 }

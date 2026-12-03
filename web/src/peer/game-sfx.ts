@@ -22,7 +22,7 @@ function legacyMigrate(): void {
   }
 }
 
-type Tone = {
+interface Tone {
   freq: number;
   dur: number;
   type?: OscillatorType;
@@ -31,7 +31,7 @@ type Tone = {
   slide?: number;
   /** 左右声像：-1 全左、1 全右。座位上的人出牌时按他的方位摆，跟欢乐斗地主一样。 */
   pan?: number;
-};
+}
 
 export class Sfx {
   private ctx: AudioContext | null = null;
@@ -68,7 +68,11 @@ export class Sfx {
         return null;
       }
     }
-    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+    // 恢复失败（浏览器策略）也不影响播放：拿不到就静默，别抛给调用点。
+    if (this.ctx.state === "suspended")
+      void this.ctx.resume().catch(() => {
+        /* 浏览器不让恢复时静默 */
+      });
     return this.ctx;
   }
 
