@@ -225,39 +225,56 @@ ok(!/404|nope/i.test(frameText), "iframe 里不是 404");
 const frameTopbar = frame ? await frame.$(".topbar") : null;
 ok(!frameTopbar, "iframe 里不是聊天主界面");
 
-// E Esc 关掉，且不留残渣
+// E 先关掉 C 打开的那扇（Esc），再看焦点有没有回到按钮上
 await page.keyboard.press("Escape");
 await sleep(400);
-const afterEsc = await page.evaluate(() => ({
-  back: Boolean(document.querySelector(".learning-back")),
-  frame: Boolean(document.querySelector(".learning-back iframe")),
-}));
-ok(!afterEsc.back && !afterEsc.frame, "Esc 关掉弹窗、不留残留节点");
+const focusBack = await page.evaluate(() => document.activeElement?.dataset?.act ?? "");
+ok(focusBack === "learning", `关窗后焦点回到按钮上（实际 ${focusBack || "body"}）`);
 
-// F 再关掉开关：按钮消失，顶栏几何回到基线
+// F 焦点在 iframe 里时按 Esc 也能关（主文档收不到跨文档 keydown，靠子页面 postMessage 转达）
+await page.click('.topbar [data-act="learning"]');
+await sleep(900);
+const inner = page.frames().find((f) => /\/learning(\?|$)/.test(f.url()));
+// 用 frame 自己派发按键，不点坐标：遮罩在 iframe 之上，靠鼠标坐标点进去会被它挡住。
+await inner?.press("body", "Escape");
+await sleep(400);
+ok(!(await page.evaluate(() => Boolean(document.querySelector(".learning-back")))), "焦点在 iframe 里按 Esc 也能关窗");
+
+// G 最大化：不只是加类，几何真的铺满；再关掉
+await page.click('.topbar [data-act="learning"]');
+await sleep(800);
+const maxed = await page.evaluate(() => {
+  const back = document.querySelector(".learning-back");
+  const sheet = back?.querySelector(".sheet");
+  const btn = back?.querySelector(".sheet-max");
+  if (!back || !sheet || !btn) return { has: false };
+  const before = sheet.getBoundingClientRect().width;
+  btn.click();
+  const after = sheet.getBoundingClientRect();
+  return {
+    has: true,
+    before: Math.round(before),
+    afterW: Math.round(after.width),
+    backW: Math.round(back.getBoundingClientRect().width),
+    on: back.classList.contains("sheet-max-on"),
+    stored: localStorage.getItem("pi-web.learning.max"),
+  };
+});
+ok(maxed.has, "弹窗头部有最大化按钮");
+ok(maxed.on === true && maxed.stored === "1", "点一下记住「最大化」这件事");
+ok(maxed.afterW > maxed.before + 40, `最大化后真的变宽了（${maxed.before} → ${maxed.afterW}）`);
+ok(maxed.afterW >= maxed.backW - 2, `最大化后铺满遮罩（${maxed.afterW} vs ${maxed.backW}）`);
+await page.keyboard.press("Escape");
+await sleep(300);
+
+// H 关掉开关：按钮消失、顶栏几何回到基线
 broadcast({ type: "ui", ui: { ...uiPayload(), chrome: {} } });
 await sleep(300);
 ok(!(await seen()), "关掉开关后按钮消失");
 const back1 = await barGeom();
 ok(JSON.stringify(back1) === JSON.stringify(closedGeom), "关掉后顶栏几何回到基线");
 
-// G 最大化与尺寸记忆（跟内网通那扇同一套）
-broadcast({ type: "ui", ui: { ...uiPayload(), chrome: { learning: true } } });
-await sleep(200);
-await page.click('.topbar [data-act="learning"]');
-await sleep(700);
-const maxed = await page.evaluate(() => {
-  const back = document.querySelector(".learning-back");
-  const btn = back?.querySelector(".sheet-max");
-  if (!back || !btn) return { has: false };
-  btn.click();
-  return { has: true, on: back.classList.contains("sheet-max-on"), stored: localStorage.getItem("pi-web.learning.max") };
-});
-ok(maxed.has, "弹窗头部有最大化按钮");
-ok(maxed.on === true && maxed.stored === "1", "点一下铺满整个窗口，并记住这次选择");
-await page.keyboard.press("Escape");
-
-// H 页面没崩
+// I 页面没崩
 ok(errors.length === 0, `主页面没有 JS 异常（${errors.join(" / ") || "无"}）`);
 
 await browser.close();

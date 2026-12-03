@@ -14,9 +14,9 @@ body {
 }
 
 body {
-  background: var(--sheet);
-  color: var(--ink);
-  font-family: var(--font-ui);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
   font-size: 14px;
 }
 
@@ -41,6 +41,6 @@ body {
 .ln-soon {
   margin: 0;
   max-width: 34em;
-  color: var(--ink-2);
+  color: var(--dim);
   line-height: 1.6;
 }

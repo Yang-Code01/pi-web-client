@@ -11,9 +11,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { initMessage, parseFrame } from "../src/learning/frame.ts";
 
-test("认得的初始化消息：三个字段各就各位", () => {
-  const msg = parseFrame({ type: "learning:init", theme: "mac-dark", lang: "ja", scale: 1.25 });
-  assert.deepEqual(msg, { type: "learning:init", theme: "mac-dark", lang: "ja", scale: 1.25 });
+test("认得的初始化消息：语言各就各位", () => {
+  assert.deepEqual(parseFrame({ type: "learning:init", lang: "ja" }), { type: "learning:init", lang: "ja" });
+});
+
+test("子页面的 Esc 转达：只认这一个类型", () => {
+  assert.deepEqual(parseFrame({ type: "learning:esc" }), { type: "learning:esc" });
 });
 
 test("不认识的一律丢掉：非对象 / 数组 / 空 / 别的 type", () => {
@@ -22,30 +25,17 @@ test("不认识的一律丢掉：非对象 / 数组 / 空 / 别的 type", () => 
   }
 });
 
-test("字段缺一个就丢：主题或语言是空串 / 非字符串都不算", () => {
-  const ok = { type: "learning:init", theme: "mac-light", lang: "zh-Hans", scale: 1 };
+test("语言是空串 / 非字符串就不算初始化消息", () => {
+  const ok = { type: "learning:init", lang: "zh-Hans" };
   assert.ok(parseFrame(ok));
-  assert.equal(parseFrame({ ...ok, theme: "" }), null);
-  assert.equal(parseFrame({ ...ok, theme: 3 }), null);
+  assert.equal(parseFrame({ ...ok, lang: "" }), null);
   assert.equal(parseFrame({ ...ok, lang: "  " }), null);
+  assert.equal(parseFrame({ ...ok, lang: 3 }), null);
   assert.equal(parseFrame({ ...ok, lang: null }), null);
 });
 
-test("字号倍率不认识就回落到 1：0、负数、NaN、字符串都不许当倍率", () => {
-  const ok = { type: "learning:init", theme: "mac-light", lang: "en" };
-  for (const scale of [0, -1, Number.NaN, "1.5", null, undefined]) {
-    assert.equal(parseFrame({ ...ok, scale })?.scale, 1, String(scale));
-  }
-  assert.equal(parseFrame({ ...ok, scale: 1.5 })?.scale, 1.5);
-});
-
 test("主站那侧拼消息：给空了就用默认值，绝不发出空串", () => {
-  assert.deepEqual(initMessage("mac-dark", "en", 1.25), {
-    type: "learning:init",
-    theme: "mac-dark",
-    lang: "en",
-    scale: 1.25,
-  });
-  assert.equal(initMessage("", "", 1).theme, "mac-light");
-  assert.equal(initMessage("", "", 1).lang, "zh-Hans");
+  assert.deepEqual(initMessage("en"), { type: "learning:init", lang: "en" });
+  assert.equal(initMessage("").lang, "zh-Hans");
+  assert.equal(initMessage("   ").lang, "zh-Hans");
 });
