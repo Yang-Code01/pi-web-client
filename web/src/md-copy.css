@@ -8,6 +8,11 @@
  * 并给 `pre` 右侧留出一条通道，免得盖住代码。
  */
 
+/* 兜底写在局部 token 里（UI-STYLE §3.7b）：内网通页首帧还没挂 data-theme 时 `--mac-shadow-menu` 不存在。 */
+:root {
+  --md-copy-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+}
+
 .md-code,
 .md-table-wrap {
   position: relative;
@@ -26,18 +31,18 @@
   color: var(--fg, inherit);
   cursor: pointer;
   /* 材质跟主题走（D418）：玻璃底 + 发丝描边 + 菜单投影。非 mac 主题没有这些 token 时退回面板色。 */
-  background: var(--mac-glass-strong, var(--panel, #ffffff));
-  border: 0.5px solid var(--mac-glass-line, var(--line, #dedee3));
+  background: var(--mac-glass-strong, var(--panel));
+  border: 0.5px solid var(--mac-glass-line, var(--line));
   border-radius: 6px;
-  box-shadow: var(--mac-shadow-menu, 0 2px 8px rgb(0 0 0 / 18%));
+  box-shadow: var(--md-copy-shadow);
   -webkit-backdrop-filter: var(--mac-blur, none);
   backdrop-filter: var(--mac-blur, none);
   opacity: 0;
   /* 隐着的时候别接鼠标：否则代码块右上角那几列选不中，拖选会莫名其妙停在角标上。 */
   pointer-events: none;
   transition:
-    opacity 0.12s ease,
-    transform 0.12s ease;
+    opacity var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
 }
 
 .md-code:hover .md-copy,
@@ -54,11 +59,11 @@
 }
 
 .md-copy[data-state="ok"] {
-  color: var(--ok, #2f9e44);
+  color: var(--ok);
 }
 
 .md-copy[data-state="fail"] {
-  color: var(--danger, #e03131);
+  color: var(--danger);
 }
 
 /* 触屏：没有 hover，常显；给代码右侧留 26px，角标不压字。 */

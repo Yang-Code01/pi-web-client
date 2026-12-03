@@ -51,7 +51,7 @@
 .whatsnew-older > summary {
   cursor: pointer;
   color: var(--faint);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* 正文：日志是「### 新增 / 修复 / 设计决定 + 列表」，不依赖设置页那套 `.settings-sheet` 作用域。 */
@@ -62,7 +62,7 @@
 .whatsnew-md h1,
 .whatsnew-md h2,
 .whatsnew-md h3 {
-  font-size: 12.5px;
+  font-size: 13px;
   margin: 12px 0 4px;
   letter-spacing: 0.04em;
   color: var(--faint);
@@ -80,7 +80,7 @@
 }
 .whatsnew-md code {
   font: 12px var(--mono);
-  background: rgba(127, 127, 127, 0.16);
+  background: var(--sunken);
   border-radius: 4px;
   padding: 0 3px;
 }
