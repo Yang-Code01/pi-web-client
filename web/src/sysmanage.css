@@ -429,8 +429,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--faint);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--faint) 16%, transparent);
+  background: var(--dot-idle);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot-idle) 16%, transparent);
 }
 
 .sys-dot--ok {
@@ -444,7 +444,7 @@
 }
 
 .sys-dot--dim {
-  background: var(--faint);
+  background: var(--dot-idle);
 }
 
 .sys-adapter__main {
@@ -873,7 +873,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--faint);
+  background: var(--dot-idle);
 }
 
 .sys-firewall__chip.on::before {

@@ -22,6 +22,9 @@
   --text: #1d1d1f;
   --dim: #515154;
   --faint: #636366;
+  /* 「空闲 / 未启用」的状态点：要比文字退后一层。浅色里 --faint 本身就够暗；
+     深色里 --faint 亮到接近正文，所以落到描边那一档（#857 评审，原值 #4b5563）。 */
+  --dot-idle: var(--faint);
   /* 信号色四档：本色 / 淡底 / 淡边 / 亮底上的深字 */
   --accent: #007aff;
   --accent-hover: color-mix(in srgb, var(--accent) 82%, #000);
@@ -102,6 +105,7 @@
   --text: #f5f5f7;
   --dim: #b8b8bd;
   --faint: #a1a1a6;
+  --dot-idle: var(--line-strong);
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, #1c1c1e);
   --accent-ink: #04202b;
@@ -138,6 +142,7 @@
   --text: #eef1f7;
   --dim: #b3bccc;
   --faint: #a3adbf;
+  --dot-idle: var(--line-strong);
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #fff);
   --accent-bg: color-mix(in srgb, var(--accent) 14%, #171c26);
   --accent-ink: #04202b;
