@@ -6,8 +6,9 @@ import { dragFloat, pinFloat } from "./floatwin.ts";
 import { tr } from "./i18n/index.ts";
 import { TOPBAR_ICON } from "./topbar-icon.ts";
 import { type ChatView, createEl as el } from "./chat.ts";
-import { markSurface, pushEscLayer, type SurfaceKind, type SurfaceOpts } from "./modal.ts";
-import { stickMenu } from "./menuplace.ts";
+import type { SurfaceKind, SurfaceOpts } from "./modal.ts";
+import { openShellMenu } from "./term-shell-menu.ts";
+import { exitMark, TermCards, type TermCardInfo } from "./term-cards.ts";
 import { accentFor, TERM_THEMES } from "./theme.ts";
 import { type Prefs } from "./prefs.ts";
 import { type SessionState } from "./types.ts";
@@ -39,12 +40,25 @@ export interface TermTab {
   id: string;
   shell: string;
   cwd: string;
+  /** 卡片 / 标签上的名字（目录名，同名带 `#2`）。 */
+  name: string;
+  /** 最后一块输出到达的时刻；卡片上的「正在输出」靠它。 */
+  lastDataAt: number;
+  /** 用户标签退出后的退出码，活着是 null（AI 标签看 `ai.exitCode`）。 */
+  exitCode: number | null;
   ai?: TermAi;
   aiState?: HTMLElement;
   term: Terminal;
   fit: FitAddon;
   body: HTMLElement;
   tab: HTMLButtonElement;
+}
+
+/** 桥发来的原始帧（`handleMsg` 拿到的就是 any）：卡片要的两个字段先窄化再用。 */
+interface RawTermFrame {
+  id?: string;
+  data?: string;
+  code?: number;
 }
 
 /** D93: 终端 dialog 的几何（布局 px），现在和每一扇窗口一起存在 `pi.dialogGeom.term`。 */
@@ -78,10 +92,13 @@ export class TermDock {
   /** Shells the bridge can open (term.list), for the ＋ menu (#23). */
   termShells: { id: string; label: string }[] = [];
 
-  /** D70: one shell per tab, all inside one dock; the bridge owns the processes (max 4). */
+  /** D70: one shell per tab, all inside one dock; the bridge owns the processes. */
   termDock: HTMLElement | null = null;
 
   private termTabStrip: HTMLElement | null = null;
+
+  /** D501：头部下面那条卡片行（多个终端时接管切换，标签条同时收起）。 */
+  private cards: TermCards | null = null;
 
   private termBodies: HTMLElement | null = null;
 
@@ -250,7 +267,7 @@ export class TermDock {
   // ---------------------------------------------------------------- terminal (Q-007 · D70 · D92)
   /**
    * 终端是一个浮在页面上的 dialog（D92）：一个 dock、多个标签，每个标签一个真的 shell（桥里
-   * `MAX_TERMS = 4`）。顶栏那颗「终端」按钮只负责把它拿出来 / 把焦点带回当前标签；它被「－」收起来
+   * 不再限数量，D501）。顶栏那颗「终端」按钮只负责把它拿出来 / 把焦点带回当前标签；它被「－」收起来
    * 之后，桥里的 shell 和这里的 xterm 都还在跑，再打开看到的还是同一个进程。
    */
   openTerminal(): void {
@@ -292,6 +309,8 @@ export class TermDock {
     this.host.raiseWindow(dock);
     this.termOpen = true;
     this.paintTermButton();
+    this.paintCards();
+    this.cards?.show(true);
     if (was) return;
     requestAnimationFrame(() => {
       const view = (this.termActive && this.termTabs.get(this.termActive)) || [...this.termTabs.values()][0];
@@ -306,6 +325,7 @@ export class TermDock {
     if (!this.termDock) return;
     this.termDock.hidden = true;
     this.termOpen = false;
+    this.cards?.show(false);
     this.paintTermButton();
   }
 
@@ -358,41 +378,6 @@ export class TermDock {
     this.host.send({ type: "term.open", cols: 100, rows: 26, cwd, ...(shell ? { shell } : {}) });
   }
 
-  /** #23: ＋ offers every shell the bridge found (PowerShell, Git Bash, cmd · $SHELL, zsh, bash…). */
-  private openShellMenu(anchor: HTMLElement): void {
-    const existing = document.querySelector(".term-menu");
-    if (existing) {
-      existing.remove();
-      return;
-    }
-    if (this.termShells.length < 2) {
-      this.requestTerminal();
-      return;
-    }
-    const menu = markSurface(el("div", "term-menu"), "menu");
-    for (const sh of this.termShells) {
-      const item = el("button", "term-menu-item", sh.label) as HTMLButtonElement;
-      item.type = "button";
-      item.onclick = () => {
-        menu.remove();
-        this.requestTerminal(sh.id);
-      };
-      menu.append(item);
-    }
-    document.body.append(menu);
-    // 挂上 body 之后才量得准；落位交给全站那一份规矩（#756）：下方放得下就往下开，放不下才翻上去，
-    // 两头都只剩一条缝就封顶自己滚。以前这里写死「贴着锚点往上弹」，dock 拉高一点菜单就顶出窗口，
-    // 压住顶栏、上沿还被屏幕切掉。
-    stickMenu(menu, anchor.getBoundingClientRect(), { gap: 6 });
-    pushEscLayer({ el: menu, onEsc: () => menu.remove() });
-    const away = (ev: MouseEvent) => {
-      if (menu.contains(ev.target as Node) || ev.target === anchor) return;
-      menu.remove();
-      document.removeEventListener("mousedown", away, true);
-    };
-    document.addEventListener("mousedown", away, true);
-  }
-
   /** The dialog is created once and shared by every tab; `term.opened` / `term.replay` fill it. */
   private ensureTermDock(): HTMLElement {
     if (this.termDock) return this.termDock;
@@ -404,8 +389,8 @@ export class TermDock {
     const head = el("div", "term-head");
     const strip = el("div", "term-tabs");
     const more = el("button", "term-new", tr("＋")) as HTMLButtonElement;
-    more.title = tr("再开一个终端（最多 4 个），可选 shell");
-    more.onclick = () => this.openShellMenu(more);
+    more.title = tr("再开一个终端，可选 shell");
+    more.onclick = () => openShellMenu(more, this.termShells, (shell) => this.requestTerminal(shell));
     const admin = el("button", "term-btn", tr("管理员")) as HTMLButtonElement;
     admin.title = tr("在这里再开一个管理员终端标签（弹一次 UAC，点「是」后就在网页里用）");
     admin.onclick = () => {
@@ -431,7 +416,16 @@ export class TermDock {
       if (id) this.closeTermTab(id, true);
       else this.disposeTermDock();
     };
-    head.append(strip, more, el("div", "spacer"), admin, min, close);
+    // D501：卡片行自己管卡片、折叠、清退与 12 个的提醒；dock 只把它的头部按钮插进标题栏。
+    const cards = new TermCards({
+      snapshot: () => this.termCards(),
+      activate: (id) => this.activateTerm(id),
+      close: (id) => this.closeTermTab(id, true),
+      layoutChanged: () => this.fitActiveTerm(),
+      hintTooMany: (n) => this.host.flashToast(tr("已经有 {p1} 个终端在跑，关掉不用的会更顺", { p1: n }), false, 6000),
+      toast: (text, bad) => this.host.flashToast(text, bad, 2500),
+    });
+    head.append(cards.foldButton, strip, more, el("div", "spacer"), cards.pruneButton, admin, min, close);
     const bodies = el("div", "term-bodies");
     // D93: 右下角那颗抓取带拖宽 + 拖高；标题栏空白处拖走整个 dialog。
     const resize = el("div", "win-grip");
@@ -440,7 +434,7 @@ export class TermDock {
     resize.setAttribute("aria-label", tr("拖动调整终端大小（双击复原）"));
     resize.tabIndex = 0;
     resize.title = tr("拖动调整终端大小（双击复原）");
-    dock.append(grip, head, bodies, resize);
+    dock.append(grip, head, cards.el, bodies, resize);
     this.host.wireWindowRaise(dock);
     // 浮在页面上（overlay 进 #app，跟着外观缩放）：终端不再占对话栏的宽度，也就没有 Q-026 里
     // 「先折叠右栏」那件事了。
@@ -455,6 +449,7 @@ export class TermDock {
     });
     this.termDock = dock;
     this.termTabStrip = strip;
+    this.cards = cards;
     this.termBodies = bodies;
     return dock;
   }
@@ -508,34 +503,21 @@ export class TermDock {
     term.loadAddon(fit);
     term.open(body);
 
-    const tab = el("button", "term-tab") as HTMLButtonElement;
-    tab.dataset.id = id;
-    tab.title = (cwd ? `${shell} · ${cwd}` : shell) + (admin ? ` · ${tr("管理员")}` : "");
-    if (admin) {
-      tab.classList.add("term-tab-admin");
-      tab.append(el("span", "term-tab-admin-mark", tr("管理员")));
-    }
-    let aiState: HTMLElement | undefined;
-    if (ai) {
-      tab.classList.add("term-tab-ai");
-      tab.append(el("span", "term-tab-ai-mark", "AI"));
-    }
-    tab.append(el("span", "term-tab-label", name));
-    if (ai) {
-      aiState = el("span", "term-tab-ai-state");
-      tab.append(aiState);
-    }
-    const kill = el("span", "term-tab-x", "×");
-    kill.title = tr("关掉这个终端");
-    kill.onclick = (ev) => {
-      ev.stopPropagation();
-      this.closeTermTab(id, true);
-    };
-    tab.append(kill);
-    tab.onclick = () => this.activateTerm(id);
-    this.termTabStrip!.append(tab);
+    const { tab, aiState } = this.buildTabButton(id, name, shell, cwd, admin, ai);
 
-    const view: TermTab = { id, shell, cwd, term, fit, body, tab, ...(ai ? { ai, aiState } : {}) };
+    const view: TermTab = {
+      id,
+      shell,
+      cwd,
+      name,
+      lastDataAt: 0,
+      exitCode: null,
+      term,
+      fit,
+      body,
+      tab,
+      ...(ai ? { ai, aiState } : {}),
+    };
     this.termTabs.set(id, view);
     if (ai) this.paintAiTab(view);
     this.paintTermButton();
@@ -553,6 +535,7 @@ export class TermDock {
       // dock 本来就开着：保持开着，焦点留在用户原来的标签上。
       dock.hidden = false;
       this.termOpen = true;
+      this.paintCards();
       return view;
     }
     // `keep` was read before mounting: the tab may have arrived for a minimized dialog, and a
@@ -564,7 +547,43 @@ export class TermDock {
       dock.hidden = true;
       this.termOpen = false;
     }
+    this.paintCards();
     return view;
+  }
+
+  /** 标签条上那一颗（D68 / #815：管理员与 AI 各挂一颗角标）；卡片行出现时它收起，但不丢。 */
+  private buildTabButton(
+    id: string,
+    name: string,
+    shell: string,
+    cwd: string,
+    admin: boolean,
+    ai?: TermAi,
+  ): { tab: HTMLButtonElement; aiState?: HTMLElement } {
+    const tab = el("button", "term-tab");
+    tab.dataset.id = id;
+    tab.title = (cwd ? `${shell} · ${cwd}` : shell) + (admin ? ` · ${tr("管理员")}` : "");
+    if (admin) {
+      tab.classList.add("term-tab-admin");
+      tab.append(el("span", "term-tab-admin-mark", tr("管理员")));
+    }
+    if (ai) {
+      tab.classList.add("term-tab-ai");
+      tab.append(el("span", "term-tab-ai-mark", "AI"));
+    }
+    tab.append(el("span", "term-tab-label", name));
+    const aiState = ai ? el("span", "term-tab-ai-state") : undefined;
+    if (aiState) tab.append(aiState);
+    const kill = el("span", "term-tab-x", "×");
+    kill.title = tr("关掉这个终端");
+    kill.onclick = (ev) => {
+      ev.stopPropagation();
+      this.closeTermTab(id, true);
+    };
+    tab.append(kill);
+    tab.onclick = () => this.activateTerm(id);
+    this.termTabStrip!.append(tab);
+    return aiState ? { tab, aiState } : { tab };
   }
 
   private fitTerm(view: TermTab): void {
@@ -583,7 +602,7 @@ export class TermDock {
     const dur = secs >= 60 ? `${Math.floor(secs / 60)}m${secs % 60}s` : `${secs}s`;
     view.tab.classList.toggle("term-tab-ai-running", ai.running);
     view.tab.classList.toggle("term-tab-ai-failed", !ai.running && ai.exitCode !== 0);
-    view.aiState.textContent = ai.running ? "…" : ai.exitCode === 0 ? "✓" : `✗${ai.exitCode ?? ""}`;
+    view.aiState.textContent = ai.running ? "…" : exitMark(ai.exitCode);
     const state = ai.running ? tr("运行中") : tr("已退出，exit {p1}", { p1: ai.exitCode ?? "?" });
     view.tab.title = `AI · ${ai.command}
 ${state} · ${dur}
@@ -599,6 +618,8 @@ ${view.cwd}`;
       other.body.hidden = tid !== id;
       other.tab.classList.toggle("on", tid === id);
     }
+    this.paintCards();
+    this.cards?.reveal(id);
     // 收起的时候不 fit 也不抢焦点：容器是 display:none，量出来的尺寸没有意义（showTermDock 补）。
     if (!this.termOpen) return;
     requestAnimationFrame(() => {
@@ -617,6 +638,7 @@ ${view.cwd}`;
     view.tab.remove();
     this.termTabs.delete(id);
     this.paintTermButton();
+    this.paintCards();
     if (this.termActive !== id) return;
     this.termActive = null;
     const next = [...this.termTabs.keys()][0];
@@ -627,14 +649,60 @@ ${view.cwd}`;
   private disposeTermDock(): void {
     for (const id of [...this.termTabs.keys()]) this.closeTermTab(id, false);
     if (this.termDock && this.host.winFront === this.termDock) this.host.winFront = null;
+    this.cards?.show(false);
     this.termDock?.remove();
     this.termDock = null;
     this.termTabStrip = null;
+    this.cards = null;
     this.termBodies = null;
     this.termActive = null;
     this.termOpen = false;
     this.termWantAt = 0;
     this.paintTermButton();
+  }
+
+  /** 卡片行的快照（D501）：卡片行自己不存真相，每次重画都从这里取。 */
+  private termCards(): TermCardInfo[] {
+    return [...this.termTabs.values()].map((t) => ({
+      id: t.id,
+      name: t.name,
+      cwd: t.cwd,
+      active: t.id === this.termActive,
+      exitCode: t.exitCode,
+      ai: t.ai ? { running: t.ai.running, exitCode: t.ai.exitCode, command: t.ai.command } : null,
+      lastDataAt: t.lastDataAt,
+    }));
+  }
+
+  /**
+   * 切形态（D501）：一个终端 = 原来的标签条；两个以上 = 卡片行接管，标签条收起 —— 同一个名字
+   * 不在同一屏出现两次。
+   */
+  private paintCards(): void {
+    if (!this.cards) return;
+    this.cards.refresh();
+    if (this.termTabStrip) this.termTabStrip.hidden = this.cards.many;
+  }
+
+  /** 输出到了：记下时间（卡片上的「正在输出」），再写进 xterm。 */
+  private onTermData(msg: RawTermFrame): void {
+    const view = msg.id ? this.termTabs.get(msg.id) : undefined;
+    if (!view) return;
+    view.lastDataAt = Date.now();
+    if (typeof msg.data === "string") view.term.write(msg.data);
+  }
+
+  /** 进程退了：页面上写一行提示，标签留着；用户标签记下退出码（卡片上画 ✓ / ✗N）。 */
+  private onTermExit(msg: RawTermFrame): void {
+    const exited = msg.id ? this.termTabs.get(msg.id) : undefined;
+    const code = typeof msg.code === "number" ? msg.code : 0;
+    exited?.term.write(tr("\r\n[进程已退出，exit {p1}]\r\n", { p1: code }));
+    if (exited && !exited.ai) exited.exitCode = code;
+    if (exited?.ai) {
+      exited.ai = { ...exited.ai, running: false, exitCode: code, endedAt: Date.now() };
+      this.paintAiTab(exited);
+    }
+    this.paintCards();
   }
 
   /** 桥发来的 `term.*` 帧（从 App.onMessage 搬来，docs/PLAN-app-split.md 第 2 阶段）；认领了返回 true，否则交回 App。 */
@@ -677,16 +745,11 @@ ${view.cwd}`;
         break;
       }
       case "term.data": {
-        this.termTabs.get(String(msg.id ?? ""))?.term.write(String(msg.data ?? ""));
+        this.onTermData(msg as RawTermFrame);
         break;
       }
       case "term.exit": {
-        const exited = this.termTabs.get(String(msg.id ?? ""));
-        exited?.term.write(tr("\r\n[进程已退出，exit {p1}]\r\n", { p1: Number(msg.code ?? 0) }));
-        if (exited?.ai) {
-          exited.ai = { ...exited.ai, running: false, exitCode: Number(msg.code ?? 0), endedAt: Date.now() };
-          this.paintAiTab(exited);
-        }
+        this.onTermExit(msg as RawTermFrame);
         break;
       }
       case "term.gone": {

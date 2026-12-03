@@ -12060,6 +12060,152 @@ body.row-resizing {
 .term-tabs::-webkit-scrollbar {
   display: none;
 }
+/* 标签条在「多个终端」形态下让位给卡片行（display:flex 会盖掉 UA 的 [hidden]，得自己写一条）。 */
+.term-tabs[hidden] {
+  display: none;
+}
+
+/* D501：多个终端时头部下面那条卡片行 —— 每台一张卡，名字 / 目录 / 状态。 */
+.term-cards {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.term-cards[hidden],
+.term-cards-group[hidden] {
+  display: none;
+}
+.term-cards::-webkit-scrollbar {
+  display: none;
+}
+.term-cards-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.term-cards-group + .term-cards-group {
+  padding-left: 10px;
+  border-left: 1px solid var(--line-soft);
+}
+.term-cards-label {
+  flex: none;
+  font-size: 11px;
+  color: var(--faint);
+}
+.term-cards-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.term-card {
+  flex: none;
+  width: 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 6px;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dim);
+  font: 11px/1.35 inherit;
+}
+.term-card:hover {
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.term-card.on {
+  color: var(--text);
+  background: var(--panel-2);
+  border-color: var(--accent-dim);
+}
+.term-card-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.term-card-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.term-card-run .term-card-dot {
+  background: var(--ok, var(--accent));
+  animation: term-ai-pulse 1.2s ease-in-out infinite;
+}
+.term-card-ok .term-card-dot {
+  background: var(--ok, var(--accent));
+}
+.term-card-bad .term-card-dot {
+  background: var(--danger);
+}
+.term-card-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+.term-card-code {
+  flex: none;
+  font-family: var(--mono);
+  color: var(--faint);
+}
+.term-card-bad .term-card-code {
+  color: var(--danger);
+}
+.term-card-ai {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  line-height: 13px;
+  color: var(--accent);
+  border: 1px solid currentColor;
+}
+.term-card-ai[hidden] {
+  display: none;
+}
+.term-card-x {
+  flex: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--faint);
+}
+.term-card-x:hover {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.term-card-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-family: var(--mono);
+}
+.term-fold {
+  padding: 2px 6px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.term-fold[hidden],
+.term-prune[hidden] {
+  display: none;
+}
 .term-tab {
   display: inline-flex;
   align-items: center;
@@ -12214,6 +12360,9 @@ body.row-resizing {
 }
 :where(html[data-compact="true"]) .term-tabs {
   max-width: 46%;
+}
+:where(html[data-compact="true"]) .term-card {
+  width: 120px;
 }
 :where(html[data-compact="true"]) .term-btn {
   padding: 4px 4px;

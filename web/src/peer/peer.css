@@ -615,22 +615,24 @@ body.embedded .brand .nm {
   min-width: 0;
 }
 
-/* 一颗常显的「⋯」：气泡右上角内侧，点开就是全部动作 + 表情条。
- * 气泡右上角让出 28px 给它，正文不会从按钮底下开始。 */
+/* 一颗常显的「⋯」：气泡**外面**、贴着它，点开就是全部动作 + 表情条。
+ * 原来是绝对定位在气泡右上角内侧、靠 `.bub` 的 28px 内边距让位 —— 那只对文字气泡成立：
+ * 图片 / 文件卡 / 混合消息没有那圈让位，按钮直接压在内容上（用户 2026-12-02 ①）。
+ * 现在它是 `.msg` 的 flex 兄弟，自己占一列，正文永远到不了它底下。 */
 .msg-more.icon-btn {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  z-index: 2;
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
   width: 22px;
   height: 22px;
   padding: 0;
   color: var(--faint);
-  background: color-mix(in srgb, var(--panel-2) 78%, transparent);
+  background: transparent;
   border-radius: 8px;
 }
-.msg.mine .msg-more.icon-btn {
-  background: color-mix(in srgb, var(--mine-bg) 82%, transparent);
+/* 气泡 + 头像 + 「⋯」得挤在一行：78% 的上限在窄版里让出按钮那一列（22px 按钮 + 8px 间距）。 */
+.stream:not(.picking) .msg:has(> .msg-more) .b {
+  max-width: calc(78% - 30px);
 }
 .msg-more.icon-btn svg {
   width: 14px;
@@ -639,9 +641,11 @@ body.embedded .brand .nm {
 .msg-more.icon-btn:hover,
 .msg-more.icon-btn:focus-visible {
   color: var(--text);
+  background: color-mix(in srgb, var(--panel-2) 78%, transparent);
 }
-.msg .bub {
-  padding-right: 28px;
+.msg.mine .msg-more.icon-btn:hover,
+.msg.mine .msg-more.icon-btn:focus-visible {
+  background: color-mix(in srgb, var(--mine-bg) 82%, transparent);
 }
 .msg .tm {
   display: flex;
@@ -2144,6 +2148,11 @@ body.embedded .brand .nm {
   .msg .b {
     max-width: 84%;
   }
+  /* 窄版特意放宽到 84%，带「⋯」的那行也得跟着放宽：上面那条 78% 的规则特异度更高，
+     不在这里补一条的话，窄弹框里气泡会突然窄回 calc(78% - 30px)（评审 #854-14）。 */
+  .stream:not(.picking) .msg:has(> .msg-more) .b {
+    max-width: calc(84% - 30px);
+  }
 }
 
 @container (max-width: 560px) {
@@ -2734,6 +2743,124 @@ body.embedded .brand .nm {
   /* 竖排之后卡片跟着气泡走：窄气泡里也留得下 260px 才能看清文件名。 */
   min-width: min(100%, 260px);
   max-width: 100%;
+}
+
+/* 混合消息的两种外观（用户 2026-12-02 ④，状态在 `mixed-card.ts`）：
+ * 一体卡 = 整条只有一圈边框、段与段之间用发丝线分节；摘要 = 附件收成一行。 */
+.mixed-parts.one {
+  gap: 0;
+  border: 0.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.msg.mine .mixed-parts.one {
+  border-color: var(--mine-line);
+  background: var(--mine-bg);
+}
+.mixed-parts.one > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+}
+.mixed-parts.one .mixed-text {
+  padding: 8px 12px;
+}
+.mixed-parts.one .mixed-attachment {
+  padding: 8px;
+}
+/* 卡里的文件行不再套第二层边框：图标 + 名字 + 大小 + 动作就是一行。 */
+.mixed-parts.one .fcard {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.mixed-parts.one .fcard .ic {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.mixed-parts.one .pic img {
+  border-radius: 9px;
+}
+.mixed-parts.compact {
+  gap: 4px;
+}
+.mixed-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+.mixed-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  cursor: pointer;
+}
+.mixed-summary:hover {
+  border-color: var(--line-strong);
+}
+.mixed-summary .thumbs {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.mixed-summary .thumbs i {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--panel) 60%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--dim);
+  object-fit: cover;
+}
+.mixed-summary .thumbs > * + * {
+  margin-left: -7px;
+}
+.mixed-summary .thumbs i svg {
+  width: 12px;
+  height: 12px;
+}
+.mixed-summary .thumbs i.extra {
+  font: 9.5px var(--mono);
+}
+.mixed-summary .cap {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.mixed-summary .chev {
+  flex: none;
+  font-size: 11px;
+  color: var(--faint);
+}
+/* 有附件没发出去：摘要行自己就得看得出来，不能只藏在展开后的列表里（评审 #854-1）。 */
+.mixed-summary.failed {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+.mixed-summary .cap .bad {
+  margin-left: 6px;
+  color: var(--danger);
+  font-size: 10.5px;
+}
+.mixed-run {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 2px;
+}
+.mixed-run[hidden] {
+  display: none;
 }
 .pic img {
   display: block;
