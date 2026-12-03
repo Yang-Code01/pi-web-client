@@ -88,7 +88,13 @@ function declarations(text) {
   // 或 `#hex`（如 `[data-theme="black"]`）就会被误报成硬编码色值。
   const re = /(?<=[;{])\s*([-a-z][-a-z0-9]*)\s*:\s*([^;{}]*)/gi;
   let m;
-  while ((m = re.exec(text))) out.push({ prop: m[1].toLowerCase(), value: m[2].trim(), at: m.index });
+  // `at` / `end` 取「属性名第一个字符」与「值的最后一个字符之后」：匹配里前导的换行 + 缩进、冒号两侧的空白
+  // 都不算。否则行号报到上一行，跨行 `font:` 的「行尾豁免注释」也会对不上行（#857 评审）。
+  while ((m = re.exec(text))) {
+    const at = m.index + (m[0].length - m[0].trimStart().length);
+    const end = m.index + m[0].length - (m[2].length - m[2].trimEnd().length);
+    out.push({ prop: m[1].toLowerCase(), value: m[2].trim(), at, end });
+  }
   return out;
 }
 
@@ -297,7 +303,7 @@ for (const abs of FILES) {
       }
       // 注释可能在声明的最后一行（`font:` 简写经常跨行），所以取到「值结束那一行的行尾」为止。
       // 不能多取几百字：那会越过本条声明，把下一条带注释的声明也算进来，一个注释豁免一片。
-      const valueEnd = d.at + d.prop.length + 1 + d.value.length;
+      const valueEnd = d.end;
       const nl = raw.indexOf("\n", valueEnd);
       const restOfLine = raw.slice(valueEnd, nl === -1 ? raw.length : nl);
       const exempt = /\/\*\s*(图标字号|展示型大字号)/.test(restOfLine);
