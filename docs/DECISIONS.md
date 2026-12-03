@@ -10160,3 +10160,21 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价 / 可改**：①圆角收敛后，`7px → 8px`（81 处）、`9px → 10px`（31 处，分段控件槽）、`5px → 6px`（40 处）会有 1px 的可见差异；`14/16px → 12px` 让部分卡片/气泡内层更紧。②半像素字号消失后，一些角落的文字行宽变化 ±4%，长标题可能多换一行。③新增 15 个 token（`--mac-shadow-control`、`--mac-shadow-glow`、`--mac-scrim-strong`、`--mask-ink`、`--media-paper/ink/surface`、`--tooltip-back`、`--mac-traffic-close/min/max`、`--dur-spring`、`--ink-on-color`、`--mix-white`、`--mix-black`），token 表面变宽，但每一档都有明确语义，不是为了某处临时调的。④守卫对 `animation` 时长、`em`/`rem` 字号、自定义属性里的色值不设限——它们本来就该跟着别的东西走。
 
 **验证**：`npm --prefix web run typecheck` 全绿（含新守卫）；`npm run build:web` 通过；守卫反证过三次：塞 `content: "🔥"` 报 emoji、塞 `border-radius: 7px` 报越档、塞 `box-shadow: 0 8px 24px rgba(0,0,0,.4)` 报自拼（每次跑完都还原）。基线已收紧到全 0（`node web/tests/ui-style-unit.mjs --tighten`）。
+
+## D505 右栏页签跟随会话：`pi.queueTab` 拆成「全局最近一次 + 每会话现场」两颗键（用户「右侧现在状态是全局的，想要跟随会话」）
+
+**问题：** 右栏（需要你 / 执行 / 浏览器 / 代码评审 / 工作流）当前页签只存一颗 `localStorage["pi.queueTab"]`，`readQueueTab()` 只在启动时读一次，`openSession()` / `resetSessionView()` 完全不碰它。于是在会话 A 点开「工作流」，切到会话 B 看到的还是「工作流」——而工作流进度、执行轮次统计、评审选中的模型早就是按会话各记一份了，只有页签这颗是页面级的。
+
+**决定：**
+
+1. **拆两颗键，语义不同。** `pi.queueTab`（全局）只记**用户点过的**那颗页签，等于「最近一次的选择」；`pi.queueTab.<会话id>`（每会话一个，照 `pi.workflow.<id>` 的形状与不剪枝的惯例）记这个会话右栏的**现场** `{ tab, recall }`。
+2. **什么时候写哪颗。** 用户点页签（含链接卡那种程序式跳转）：会话键 + 全局键都写；自动跳转（问卷到达切到需要你、答完还原）只写会话键；被设置里关掉的页签收口回「需要你」的那一下谁都不写。收口规则与写盘规则收进 `web/src/queue-tab-store.ts`（`persistQueueTab()` 的 `user` / `auto` / `fallback` 三态），App 只转调。
+3. **没有记忆时回落全局键。** 新建的会话、升级前就存在的会话、以及没开会话时的右栏都从全局键起步 —— 升级那一下谁都不会觉得自己的选择被重置。
+4. **切会话立刻换页签**（`resetSessionView()` 里的 `restoreQueueTab()`），随后快照落地仍按「到达」处理（`syncQueueTabMemory(true)`）：那个会话有待答问卷就仍自动跳到「需要你」，`recall` 记着要还原到哪颗。D231 的状态机不动，只是 `tab` / `recall` 从页面级变成会话级；`asksCount` / `approvalsCount` 不进盘，每次用当前会话的现场重算。
+5. **只跟页签。** 右栏宽度 `pi.queueW`、收起 `pi.collapse.queue`、滚动位置、执行面板里选中的计划项继续全局 / 不记 —— 宽度这类布局偏好按会话各存一份，切会话时右栏会当场变宽变窄，不值。
+
+**为什么：** 右栏回答的是「这个会话现在有什么要我处理」，页签选择是这个问题的一部分；宽度与收起是这台屏幕的事。两颗键分开而不是把 `pi.queueTab` 改成对象，是因为全局键必须继续只记录用户点击 —— D231 依赖它（自动跳转不污染偏好），探针（`probes/review-*.mjs`）也靠它在会话建立前预置页签。
+
+**代价 / 可改：** ①同一会话开两个标签页时页签选择互不同步（改造前也一样，没有 storage 事件同步）。②会话删了键还留着（与 `pi.workflow.<id>` / `pi.execRoundStats.<id>` 同一口径，一个键十几字节）。③切会话不再「接着上一颗看」：如果用户本来就想全局固定一颗，这次改动会让他觉得每换一个会话都在换页。④以后若要「跟着工作区而不是会话」，只需换掉键的粒度，`queue-tab-store.ts` 的读写面不用动。
+
+**验证：** `web/tests/queue-tab-store-unit.mjs`（8 项：全局键与会话键互不串、坏 JSON / 未知页签 / 读不了的存储都当没记忆、`recall === tab` 收成 null、写失败不炸；已挂进 `web` 的 typecheck 链）。`npm --prefix web run typecheck`（含 i18n / ui-style / size-budget 全套）、`npm run lint`、`npm run build:web` / `build:bridge` 全绿；`web/src/app.ts` 停在棘轮线内（16046 ≤ 16047，`size-budget -- --tighten` 已收紧）。**没跑成的：** `node bridge/tests/ask-tab-ui.mjs`（这台机器没装 playwright，`tools/playwright.mjs` 直接报「一个都没找到」），所以 D231 的自动切换 / 还原在浏览器里的行为待有 playwright 的机器或用户实测复核。
