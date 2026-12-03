@@ -22,6 +22,7 @@ import type { RuleBook } from "./rules.ts";
 import type { Note, NoteKind, NoteStatus, NotesLayout } from "./types.ts";
 import "./notes.css";
 import { tr } from "./i18n/index.ts";
+import { sendNoteToPeer } from "./peer/send-note.ts";
 import { appZoom, markSurface, mountOverlay, openBlobImage, pushEscLayer, retireOverlay } from "./modal.ts";
 
 export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string }[] = [
@@ -1553,35 +1554,7 @@ export class NotesSheet {
     this.peerBusy = true;
     this.say(tr("提交中…"));
     try {
-      // 先逐张发截图、拿到文件条目 id，再发记录包（#882 / D521）：离线时是「截图先传、正文后投」，
-      // 对方收到的卡片靠这个 id 把图认领进来（桥上 `resolveNoteShots` 先按 id 认）。
-      const shotIds: string[] = [];
-      for (let i = 0; i < latest.shots.length; i += 1) {
-        try {
-          const sent = await peerJson<{ id?: string }>("/api/peer/sendfile", {
-            method: "POST",
-            body: JSON.stringify({ peer: person.nodeId, path: latest.shots[i] }),
-          });
-          shotIds.push(String(sent?.id ?? ""));
-        } catch (err) {
-          throw new Error(tr("第 {p1} 张图没发出去：{p2}", { p1: i + 1, p2: (err as Error).message }));
-        }
-      }
-      await peerJson("/api/peer/sendnote", {
-        method: "POST",
-        body: JSON.stringify({
-          peer: person.nodeId,
-          note: {
-            title: latest.title,
-            body: latest.body,
-            kind: latest.kind,
-            status: latest.status,
-            shots: shots.map((shot, i) => (shotIds[i] ? { ...shot, entryId: shotIds[i] } : shot)),
-            noteCreatedAt: latest.createdAt,
-            noteUpdatedAt: latest.updatedAt,
-          },
-        }),
-      });
+      await sendNoteToPeer(person, latest, shots);
       writeLastPeer(person.nodeId);
       this.say(tr("已提交给 {p1}", { p1: person.nickname }));
     } catch (err) {

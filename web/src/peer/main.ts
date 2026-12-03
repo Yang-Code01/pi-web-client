@@ -1,4 +1,6 @@
 import { applyLang, bootLang, fmtDate, fmtNum, fmtRelative, fmtTime, tr } from "../i18n/index.ts";
+import { inFlight, liveTransfers, percentOf, seenInFlight, sendingWord, sizeOf, speedOf } from "./transfer-view.ts";
+import { cancelSendText, isOfflineThread, queuedHintText, queuedRowText, queuedStateText } from "./pending-state.ts";
 import { githubCards } from "../github-cards.ts";
 import { placeMenu } from "../menuplace.ts";
 import { renderMarkdown } from "../md.ts";
@@ -18,7 +20,7 @@ import { imageViewer, type ViewerItem } from "./viewer.ts";
 import { GamePage, gameContacts, gameGroups, type GameEntryFields } from "./game-page.ts";
 import { readFlag, writeFlag } from "./flags.ts";
 import { picKind, picRefs } from "./pics.ts";
-import { splitMixedComposeHtml, partsToComposeHtml } from "./mixed-compose.ts";
+import { splitMixedComposeHtml } from "./mixed-compose.ts";
 import { claimPeerNotify, peerNotifyTitle, reportPeerRead, showPeerNotification } from "./peer-notify.ts";
 import { ic } from "./icons.ts";
 import { actBtn, h, iconBtn } from "./dom.ts";
@@ -257,6 +259,8 @@ interface Transfer {
   bytes: number;
   status: "sending" | "receiving" | "done" | "failed";
   error?: string;
+  /** 还没送出去、在等对方上线（#882 / D521）：`status` 仍是 sending。 */
+  waiting?: boolean;
   /** 这条开始传的时刻（服务器给的，算速率与那一行时间用）。 */
   at: number;
 }
@@ -543,89 +547,6 @@ function dayLabel(ts: number): string {
   y.setDate(y.getDate() - 1);
   if (same(d, y)) return tr("昨天");
   return fmtDate(ts);
-}
-
-function sizeOf(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let n = bytes;
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
-}
-
-function percentOf(t: Transfer): number {
-  return t.size ? Math.min(100, Math.round((t.bytes / t.size) * 100)) : 100;
-}
-
-/** 正在传的一条（还没定性的那种）。 */
-function inFlight(t: Transfer): boolean {
-  return t.status === "sending" || t.status === "receiving";
-}
-
-/**
- * 这一次开页面期间「我发出去过 / 亲眼看着它开始传」的那些传输 id。
- *
- * 为什么要有它：传完了历史里会有真卡片顶掉占位；**传失败的永远不会**，直接撤掉只会让人觉得
- * 「刚才那个文件呢」。所以失败的留一张红卡在最后，但只留这一批 id —— `/transfers` 会把失败
- * 记录留到 peer 重启（最多 20 条），不设这个闸，隔天打开会话尾巴上就是一串昨天半夜的红卡。
- *
- * 记账有两个入口：轮询里看到还在传（收别人的那次），以及**自己刚按了「发送」并拿到 id**
- * （`sendStaged()`）—— 后者不能省：像「发给已离线的 1:1 联系人」「只读更新组」「不在名册」
- * 这类失败在 `Files.run()` 开头就抛，状态从 sending 直接跳到 failed，1.2 秒一轮的轮询一次都
- * 看不到它 sending，只靠轮询记账的话对话里既没有占位也没有红卡，人就彻底不知道没发出去。
- */
-const seenInFlight = new Set<string>();
-
-/**
- * 这个会话里正在传（或传失败了）的东西，按开始时间排。
- *
- * 为什么要它：peer 只在整份文件传完、核完哈希之后才往历史里写卡片（`Files.run()` 的最后一件事），
- * 所以传输期间对话流里一条都没有 —— 用户 2026-11-30 报「发送大文件没有进度提示，发图片、视频时
- * 不知道当前进度」。`/transfers` 本来每 1.2 秒就在手上，补进消息流就够，不用动协议。
- *
- * 认会话靠 `thread ?? peerId`：1:1 两个方向都是对方的 nodeId，群文件发出去时 peerId 就是群 id，
- * 收进来时 peerId 是发件人、另有 `thread` 指回群（见 peer/src/files.ts 的 `Transfer.thread`）。
- */
-function liveTransfers(threadId: string): Transfer[] {
-  if (!threadId) return [];
-  return S.transfers
-    .filter(
-      (t) =>
-        t.status !== "done" && (t.status !== "failed" || seenInFlight.has(t.id)) && (t.thread ?? t.peerId) === threadId,
-    )
-    .sort((a, b) => a.at - b.at);
-}
-
-/** 「发送中 42%」那种一行字（气泡里与左栏会话行共用）。 */
-function sendingWord(t: Transfer): string {
-  const p1 = String(percentOf(t));
-  if (t.status === "failed") return t.direction === "out" ? tr("发送失败") : tr("接收失败");
-  return t.direction === "out" ? tr("发送中 {p1}%", { p1 }) : tr("接收中 {p1}%", { p1 });
-}
-
-function speed(bytes: number): string {
-  return `${sizeOf(bytes)}/s`;
-}
-
-/**
- * 传输速率：`/transfers` 只给累计字节和状态，没有速率字段，所以自己采样求差。
- * 每渲染一次更新一次样本（1.2 秒一轮），样本太旧（换了状态 / 停了很久）就报 `—`。
- */
-const rateSamples = new Map<string, { bytes: number; at: number }>();
-
-function speedOf(t: Transfer): string {
-  const now = Date.now();
-  const running = t.status === "sending" || t.status === "receiving";
-  const prev = rateSamples.get(t.id);
-  rateSamples.set(t.id, { bytes: t.bytes, at: now });
-  if (!running) return "";
-  if (!prev || now - prev.at < 200 || now - prev.at > 10_000) return "—";
-  const perSec = Math.max(0, (t.bytes - prev.bytes) / ((now - prev.at) / 1000));
-  return perSec < 1 ? "—" : speed(perSec);
 }
 
 /** 头像：首字母 + 由 nodeId 算出来的稳定色相（同一个人每次都是同一个颜色）。 */
@@ -1408,8 +1329,9 @@ function threadRow(t: Thread): HTMLElement {
   const sub = h("div", "s");
   // 正在传的时候这一行说进度：文件不走 outbox，`last` 要等传完才变成那张卡片，
   // 不然传输的几分钟里这一行一直是上一句旧话，看着像什么都没发生。
-  const live = liveTransfers(t.nodeId).find(inFlight);
+  const live = liveTransfers(S.transfers, t.nodeId).find(inFlight);
   if (live) sub.append(h("span", "sending", sendingWord(live)));
+  else if (t.sending) sub.append(h("span", "sending", isOfflineThread(t) ? queuedRowText() : tr("发送中…")));
   else if (t.typing) sub.append(h("span", "typing", tr("对方正在输入…")));
   else if (t.draft) sub.append(h("span", "draft", tr("草稿：{p1}", { p1: plainText(t.draft).slice(0, 80) })));
   else {
@@ -1770,7 +1692,7 @@ function renderChat(): void {
   }
   // 正在传的文件：历史里还没有它（peer 传完才写卡片），就按 /transfers 补在最后一条后面。
   // 多选转发时不画：那一屏是「挑一条历史」，一条还在传的东西挑不了。
-  const sending = S.picked ? [] : liveTransfers(t.nodeId);
+  const sending = S.picked ? [] : liveTransfers(S.transfers, t.nodeId);
   for (const live of sending) stream.append(sendingNode(live));
   if (!S.msgs.length && !sending.length) {
     stream.append(h("div", "empty", tr("还没有消息，说点什么吧")));
@@ -2548,8 +2470,11 @@ const ghSheetHost = {
  * `sending` 分两种：刚发出去就是「发送中…」；连着几次投不进去就改口说「对方没响应」，
  * 并把这颗「立即重试」给出去 —— 否则对端根本连不上时，气泡能一直显示「发送中…」到 24 小时。
  */
-function sendStateMeta(e: Entry): (HTMLElement | SVGSVGElement)[] {
+function sendStateMeta(e: Entry, offline = false): (HTMLElement | SVGSVGElement)[] {
   if (e.state === "sending") {
+    // 对方离线（#882 / D521）：不是「在传」也不是「没响应」，是排队等他上线。这时「立即重试」
+    // 没有意义（没有可重投的地址），所以不给这颗按钮。
+    if (offline) return [ic("clock", "sending"), h("span", "sending", queuedStateText())];
     if (!stalled(e)) return [h("span", "sending", tr("发送中…"))];
     const why = h("span", "stall", tr("对方没响应（已重试 {p1} 次）", { p1: String(e.tries ?? 0) }));
     if (e.sendError) why.title = errorText(e.sendError);
@@ -2826,8 +2751,15 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
   if (mine && e.state === "failed") items.push({ label: tr("重发"), icon: "retry", run: () => void resend(e) });
   // 编辑（D499）：自己发的、没撤回的都能改；文件卡改显示名、记录包改标题正文，都从这一颗进来。
   if (mine && !e.recalled) items.push({ label: tr("编辑"), icon: "pen", run: () => startEdit(e) });
-  if (mine && Date.now() - e.at <= 120_000) {
-    items.push({ label: tr("撤回"), icon: "trash", danger: true, run: () => void recall(e, t) });
+  // 排队中的那条：撤回 = 从待发送队列里删掉，不受 5 分钟窗口限制（#882 / D521）。
+  const queued = mine && e.state === "sending";
+  if (queued || (mine && Date.now() - e.at <= 120_000)) {
+    items.push({
+      label: queued ? cancelSendText() : tr("撤回"),
+      icon: "trash",
+      danger: true,
+      run: () => void recall(e, t),
+    });
   }
   // 快捷回应放在菜单最上面（和微信 / Slack 一样），一起交给 openMenu 量尺寸。
   openMenu(x, y, items, reactStrip(e, t));
@@ -2838,7 +2770,7 @@ function messageMenu(x: number, y: number, e: Entry, t: Thread, mine: boolean, r
 /** 自己这条的状态：送达之后再看谁读了（1:1「已读」，群里「N 人已读」点开看名单）。 */
 function readStateMeta(e: Entry, t: Thread): (HTMLElement | SVGSVGElement)[] {
   const readers = e.readBy ?? [];
-  if (e.state === "sending" || e.state === "failed" || !readers.length) return sendStateMeta(e);
+  if (e.state === "sending" || e.state === "failed" || !readers.length) return sendStateMeta(e, isOfflineThread(t));
   if (!t.group) return [ic("eye", "ok"), h("span", "ok", tr("已读"))];
   const others = t.group.members.filter((m) => m.nodeId !== myId());
   const count = others.filter((m) => readers.includes(m.nodeId)).length;
@@ -3617,7 +3549,7 @@ function patchSending(): void {
     if (t && t.status !== "done") paintSending(el, t);
   }
   for (const row of listEl.querySelectorAll<HTMLElement>(".row[data-id]")) {
-    const t = liveTransfers(row.dataset.id ?? "").find(inFlight);
+    const t = liveTransfers(S.transfers, row.dataset.id ?? "").find(inFlight);
     const hint = row.querySelector<HTMLElement>(".s .sending");
     if (t && hint) hint.textContent = sendingWord(t);
   }
@@ -4057,6 +3989,8 @@ function composeBox(t: Thread): HTMLElement {
   editHost = h("div", "replyhost edithost");
   editHost.hidden = true;
   const box = h("div", "box");
+  // 对方离线时先说一句这条会排队（#882 / D521）：不然按了回车、气泡一直「待发送」，人以为卡了。
+  if (isOfflineThread(t)) box.append(h("div", "queue-hint", queuedHintText()));
   trayHost = h("div", "stage-tray");
   trayHost.hidden = true;
   // 精简工具栏（#515）：粗 / 斜 / 下划线 / 删除线 / 列表 / 引用 / 代码块。行内代码与链接靠 Markdown 输入规则。
@@ -5947,7 +5881,7 @@ window.setInterval(() => {
       return;
     }
     if (S.page !== "msg") return;
-    const chat = liveTransfers(S.thread ?? "")
+    const chat = liveTransfers(S.transfers, S.thread ?? "")
       .map((t) => t.id)
       .join(",");
     const rows = S.transfers

@@ -1047,6 +1047,12 @@ body.embedded .brand .nm {
   gap: 4px;
   padding: 4px 6px 6px;
 }
+/* 对方离线时输入框上方那行（#882 / D521）：一句解释，不抢眼。 */
+.queue-hint {
+  padding: 0 12px 4px;
+  font-size: 11px;
+  color: var(--faint);
+}
 .bar2 .hintline {
   flex: 1;
   font-size: 11px;

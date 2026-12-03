@@ -1,7 +1,6 @@
 import os from "node:os";
 import { normAddr } from "./addr.ts";
-import { why } from "./errors.ts";
-import { EDIT_CAPABILITY, editEnvelope, normalizeEdit, type EditPatch } from "./edits.ts";
+import { editEnvelope, normalizeEdit, type EditPatch } from "./edits.ts";
 import { uuidv7 } from "./ids.ts";
 import { MAX_TEXT_BYTES } from "./limits.ts";
 import { normEmoji, normPriority, normTopic } from "./norms.ts";
@@ -11,7 +10,6 @@ import type { Discovery } from "./discovery.ts";
 import {
   type Entry,
   type History,
-  type MixedPart,
   type NotePayload,
   type PeerIdentity,
   type SysInfo,
@@ -31,17 +29,13 @@ import {
 } from "./groups.ts";
 import { incomingExtras, outgoingExtras, type MessageExtras } from "./message-extras.ts";
 import { normalizeNote } from "./note.ts";
+import { createDelivery, knownUnsupported, queueTargets, roomForMember, type Target } from "./offline.ts";
 import type { Outbox, Queued, Verdict } from "./outbox.ts";
 import type { Relations } from "./peers.ts";
 import { viewMessages } from "./view.ts";
 import { afterWatermark } from "./history.ts";
 import { covered, type Reads } from "./reads.ts";
-import {
-  MIXED_CAPABILITY,
-  normalizeMixedParts,
-  normalizeReplyTo,
-  validateMixedAttachmentSizes,
-} from "./mixed-message.ts";
+import { normalizeMixedParts, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 
 /** 补发公告的默认条数与单次上限：默认值与钳制只在这里定义，http 与调用方共用。 */
 export const REPLAY_DEFAULT = 3;
@@ -95,12 +89,19 @@ export class Messages {
       reads: Reads;
       log: (msg: string) => void;
     },
-  ) {}
+  ) {
+    this.delivery = createDelivery({
+      discovery: this.ctx.discovery,
+      group: (id) => this.ctx.groups.get(id),
+      attachmentPending: (peerId, fileIds) => this.mixedFilePending(peerId, fileIds),
+    });
+  }
 
-  /** outbox 的 `deliver` 反过来要调本类，所以两边只能先建后接。 */
   attachOutbox(outbox: Outbox): void {
     this.ctx.outbox = outbox;
   }
+
+  private delivery!: (item: Queued) => Promise<Verdict>;
 
   setMixedFilePending(check: (peerId: string, fileIds: string[]) => boolean): void {
     this.mixedFilePending = check;
@@ -154,14 +155,9 @@ export class Messages {
       });
   }
 
-  /**
-   * 1:1 的排队目标：**对方离线不离线都返回一条**，离线时地址留空 —— 等他重新出现在在线表里，
-   * `Outbox.locate()` 会把地址补上（#882 / D521）。群走 `targets()`（本来就逐成员排队）。
-   */
-  private queueTarget(threadId: string): { peerId: string; addr: string; port: number }[] {
-    if (isGroupId(threadId)) return this.targets(threadId);
-    const peer = this.ctx.discovery.byId(threadId);
-    return [{ peerId: threadId, addr: peer?.addr ?? "", port: peer?.port ?? 0 }];
+  /** 1:1 的排队目标：离线也返回一条（地址留空），群走 `targets()`（本来就逐成员排队）。 */
+  private queueTarget(threadId: string): Target[] {
+    return queueTargets(this.ctx.discovery, (id) => this.targets(id), threadId, isGroupId(threadId));
   }
 
   /** 入队：1:1 一条；群按成员拆成多条（id = `<原 id>@<成员>`），各自补投。 */
@@ -178,14 +174,7 @@ export class Messages {
     const group = isGroupId(threadId);
     for (const t of targets) {
       // 群：某个人队列满了只跳过他那一条，不拖住其它成员（#882 / D521）。
-      if (group) {
-        try {
-          outbox.assertRoom(t.peerId);
-        } catch {
-          this.ctx.log(`待发送队列满了：这条没排给 ${t.peerId.slice(0, 8)}`);
-          continue;
-        }
-      }
+      if (group && !roomForMember(outbox, t.peerId, this.ctx.log)) continue;
       outbox.add({
         id: group ? `${id}@${t.peerId}` : id,
         peerId: t.peerId,
@@ -406,21 +395,18 @@ export class Messages {
     this.ctx.history.append(threadId, this.entry(uuidv7(at), at, this.me(), threadId, "edit", { ref: id, ...clean }));
     const patched = this.ctx.outbox?.patch(id, { ...entry, ...clean }) ?? new Set<string>();
     // 已经投出去的才需要补控制消息；已知是旧版本的跳过（离线的人先排队，投递时再判）。
-    const targets = this.queueTarget(threadId).filter((t) => !patched.has(t.peerId) && !this.knownUnsupported(t.peerId));
+    const targets = this.queueTarget(threadId).filter(
+      (t) => !patched.has(t.peerId) && !knownUnsupported(this.ctx.discovery, t.peerId),
+    );
     if (targets.length) {
       const control = { id: uuidv7(at), at, from: this.me(), target: id, edit: clean, ...this.groupField(threadId) };
       this.enqueue(threadId, control.id, "edit", control, at, targets);
     }
     const local = patched.size === 0 && targets.length === 0;
-    this.ctx.log(`编辑 ${id.slice(0, 8)}${local ? "（未同步：对方版本旧）" : patched.size ? "（还在排队，已改成最终版本）" : ""}`);
+    this.ctx.log(
+      `编辑 ${id.slice(0, 8)}${local ? "（未同步：对方版本旧）" : patched.size ? "（还在排队，已改成最终版本）" : ""}`,
+    );
     return { ok: true, at, local };
-  }
-
-  /** 这个人在线且明确声明了「不支持编辑」：那就不发，也别排队（旧版本会把 edit 当 unknown 丢掉）。 */
-  private knownUnsupported(nodeId: string): boolean {
-    const live = this.ctx.discovery.byId(nodeId);
-    if (!live) return false;
-    return !live.capabilities.includes(EDIT_CAPABILITY);
   }
 
   isRecalled(peerId: string, id: string): boolean {
@@ -459,98 +445,9 @@ export class Messages {
     );
   }
 
-  /** 对方不认识 `kind:"mixed"`：退成一条带升级提示的纯文字（附件仍按文件单独到达）。 */
-  private async deliverLegacyMixed(item: Queued, group: Group | null): Promise<Verdict> {
-    const message = item.payload as Entry;
-    const text = Array.isArray(message.parts)
-      ? message.parts
-          .filter((part): part is Extract<MixedPart, { kind: "text" }> => part.kind === "text")
-          .map((part) => part.text)
-          .join("\n")
-      : "";
-    const fallback = {
-      ...message,
-      id: `${message.id}:legacy-text`,
-      kind: "text",
-      text: `此消息含有序混合内容，建议升级内网通以获得完整显示。${text ? `\n\n${text}` : ""}`,
-    };
-    try {
-      const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          proto: PROTO,
-          kind: "text",
-          message: fallback,
-          ...(group ? { group: snapshot(group) } : {}),
-        }),
-        signal: AbortSignal.timeout(4000),
-      });
-      const reply = (await res.json().catch(() => ({}))) as { error?: string; retryable?: boolean };
-      if (res.ok) return { ok: true };
-      return { ok: false, retryable: reply.retryable !== false, error: reply.error ?? `HTTP ${res.status}` };
-    } catch (err) {
-      return { ok: false, retryable: true, error: why(err) };
-    }
-  }
-
-  /**
-   * 这个收件人要不要收降级文字。群里沿用原口径（在线表里没声明能力就降级）；
-   * 1:1 发送前已经预检过能力，这里只兜「入队后对方换回旧版」—— 必须在线表里看得到他且没声明能力，
-   * 离线时不知道版本，照发 mixed。
-   */
-  private legacyMixedTarget(peerId: string, group: boolean): boolean {
-    const live = this.ctx.discovery.byId(peerId);
-    if (group) return !live?.capabilities.includes(MIXED_CAPABILITY);
-    return Boolean(live) && !live?.capabilities.includes(MIXED_CAPABILITY);
-  }
-
-  /** outbox 的投递器：一次 HTTP POST，4xx 里带 `retryable` 决定「等 24 小时」还是「立刻红」。 */
+  /** outbox 的投递器（#882 / D521 搬进 `offline.ts`：离线判据与降级都在那里）。 */
   async deliver(item: Queued): Promise<Verdict> {
-    // 群里离线的成员：入队时没有地址，等他上线（`locate` 补上地址）再投。
-    if (!item.addr || !item.port) return { ok: false, retryable: true, error: "对方不在线" };
-    // 控制消息也要看能力：离线时不知道对方版本，等他上线才发现是旧版本，就别一直重试（#882 / D521）。
-    if (item.kind === "edit" && this.knownUnsupported(item.peerId)) {
-      return { ok: false, retryable: false, error: "对方版本不支持编辑" };
-    }
-    try {
-      const group = item.thread ? this.ctx.groups.get(item.thread) : null;
-      if (item.kind === "mixed") {
-        const parts = (item.payload as Entry)?.parts;
-        const fileIds = Array.isArray(parts)
-          ? parts.flatMap((part) => (part.kind === "file" ? [part.fileId] : []))
-          : [];
-        if (this.mixedFilePending(item.peerId, fileIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
-      }
-      // 记录包同理（#882 / D521）：离线时是「截图先传、正文后投」，图没到就先别让对方看到缺图的卡片。
-      if (item.kind === "note") {
-        const shotIds = ((item.payload as Entry)?.note?.shots ?? []).flatMap((shot) =>
-          shot.entryId ? [shot.entryId] : [],
-        );
-        if (this.mixedFilePending(item.peerId, shotIds)) return { ok: false, retryable: true, error: "附件仍在补投" };
-      }
-      if (item.kind === "mixed" && this.legacyMixedTarget(item.peerId, Boolean(group))) {
-        return this.deliverLegacyMixed(item, group);
-      }
-      const extra = group ? { group: snapshot(group) } : {};
-      // text / mixed 带整条消息，其余是控制消息体。
-      const carriesMessage = item.kind === "text" || item.kind === "mixed";
-      const body = carriesMessage
-        ? { proto: PROTO, kind: item.kind, message: item.payload, ...extra }
-        : { proto: PROTO, kind: item.kind, control: item.payload, ...extra };
-      const res = await fetch(`http://${item.addr}:${item.port}/peer/inbox`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(4000),
-      });
-      const reply = (await res.json().catch(() => ({}))) as { error?: string; retryable?: boolean };
-      if (res.ok) return { ok: true };
-      return { ok: false, retryable: reply.retryable !== false, error: reply.error ?? `HTTP ${res.status}` };
-    } catch (err) {
-      // 连不上（对端关了 / 换了 IP）先当可重试：24 小时内他再上线还能补到。
-      return { ok: false, retryable: true, error: why(err) };
-    }
+    return this.delivery(item);
   }
 
   /** 收到对端的 inbox 请求。返回 HTTP 状态 + body，由 http 层原样吐出去。 */
@@ -843,10 +740,7 @@ export class Messages {
     throw new Error("这是只读的更新组：只有发布者能发消息");
   }
 
-  /**
-   * 1:1 发送前的队列预检（#882 / D521）：`send()` 是「先落历史、再入队」，
-   * 等 `add()` 才抛的话，历史里会留一条既不是 sending 也不是 failed 的气泡、看着像发出去了。
-   */
+  /** 1:1 发送前的队列预检：等 `add()` 才抛的话，历史里会留一条看着像发出去了的气泡。 */
   private assertRoom(peerId: string): void {
     if (isGroupId(peerId)) return;
     this.ctx.outbox?.assertRoom(peerId);

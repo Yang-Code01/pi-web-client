@@ -32,10 +32,11 @@ import { MAX_MARKET_FRAME, ingest, manifestResponse, parseFrame, touchBlob } fro
 import type { LocalActivity } from "./presence.ts";
 import type { Threads } from "./threads.ts";
 import type { Groups } from "./groups.ts";
-import { isGroupId, optOutIds } from "./groups.ts";
+import { optOutIds } from "./groups.ts";
 import { editArgs } from "./edits.ts";
 import { BodyTooLargeError, MAX_BODY, isLoopback, json, readRaw } from "./httpkit.ts";
-import { MIXED_CAPABILITY, normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
+import { assertMixedSupport } from "./offline.ts";
+import { normalizeReplyTo, validateMixedAttachmentSizes } from "./mixed-message.ts";
 import type { GameService } from "./game/service.ts";
 import { handleGameHttp } from "./game/http.ts";
 
@@ -178,16 +179,7 @@ export function createPeerServer(ctx: PeerContext): http.Server {
       ...(updates ? { updates } : {}),
     };
   };
-  const assertMixedPeerSupport = (peerId: string): void => {
-    if (isGroupId(peerId)) return;
-    const peer = discovery.byId(peerId);
-    // 离线时根本拿不到对方的能力声明（#882 / D521）：先排队，投递那一刻再判
-    // —— 旧版本会在 `legacyMixedTarget()` 那一步降级成纯文字 + 文件。
-    if (!peer) return;
-    if (!peer.capabilities.includes(MIXED_CAPABILITY)) {
-      throw new Error("对方尚不支持混合消息；升级后可发送（消息和附件已保留）");
-    }
-  };
+  const assertMixedPeerSupport = (peerId: string): void => assertMixedSupport(discovery, peerId);
   const configView = () => ({
     hidden: cfg.hidden,
     pauseFiles: cfg.pauseFiles,
