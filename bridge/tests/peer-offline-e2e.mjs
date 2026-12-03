@@ -238,6 +238,39 @@ try {
   check(Boolean(row), "迟到的消息也进了会话");
   check(row?.unread === 1, "未读按到达时刻算（不是 0）", `unread=${row?.unread}`);
   check(row?.last?.at === late.at, "气泡上还是他的发送时刻", `at=${row?.last?.at} 期望 ${late.at}`);
+
+  // ---------------------------------------------------------------- 5. 普通文件也能排队
+  const PF = await freePort();
+  let f = start("F", PF);
+  const fId = await waitFor(async () => (await get(PF, "/status")).nodeId);
+  await waitFor(async () => (await get(PA, "/status")).online.some((p) => p.nodeId === fId), 10_000);
+  f.kill();
+  await waitGone(PF);
+  await waitFor(async () => !(await get(PA, "/status")).online.some((p) => p.nodeId === fId), 15_000);
+  const filePath = path.join(ROOT, "离线排队.bin");
+  fs.writeFileSync(filePath, Buffer.alloc(64 * 1024, 7));
+  const sentFile = await post(PA, "/files/send", { peer: fId, path: filePath, name: "离线排队.bin" });
+  check(sentFile.ok === true, "对方离线时文件也能排队", JSON.stringify(sentFile));
+  const waiting = await waitFor(
+    async () => (await get(PA, "/transfers")).transfers.find((t) => t.id === sentFile.id && t.waiting === true),
+    5000,
+  );
+  check(Boolean(waiting), "排队期间传输页能看出「在等他上线」", JSON.stringify(waiting));
+  f = start("F", PF);
+  const fileAtF = await waitFor(
+    async () => (await get(PF, `/messages?peer=${aId}`)).entries.find((e) => e.id === sentFile.id),
+    40_000,
+  );
+  check(
+    fileAtF?.kind === "file" && fileAtF?.file?.size === 64 * 1024,
+    "上线后文件自动传到（双方各一张卡片）",
+    JSON.stringify(fileAtF?.file),
+  );
+  const ownCard = await waitFor(
+    async () => (await get(PA, `/messages?peer=${fId}`)).entries.find((e) => e.id === sentFile.id),
+    15_000,
+  );
+  check(Boolean(ownCard), "发送方也落了文件卡片");
 } finally {
   stopAll();
 }

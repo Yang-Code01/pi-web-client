@@ -142,6 +142,11 @@ export interface Transfer {
   status: "sending" | "receiving" | "done" | "failed";
   error?: string;
   at: number;
+  /**
+   * 还没送出去、在等对方上线（#882 / D521）：`status` 仍是 `sending`，
+   * 但页面该说「等他上线」而不是画个 0% 的进度条。
+   */
+  waiting?: boolean;
 }
 
 interface Waiting {
@@ -192,11 +197,20 @@ type PendingMixedFile = {
   /** 按收件人记的失败次数与下次可试时间（退避）。 */
   tries?: Record<string, number>;
   nextAt?: Record<string, number>;
+  /**
+   * 普通文件（拖进对话 / 群文件）而不是混合消息的附件：推过去时对方要落卡片，
+   * 发送方这张卡片也可能还没落（`needsCard`）。老记录没有这个字段 = 混合附件。
+   */
+  plain?: boolean;
+  /** 发送方这边还没落文件卡片：推成功后补一张（#882 / D521）。 */
+  needsCard?: boolean;
 };
 
-/** 群混合附件补投的期限，与 outbox 的 24 小时对齐。 */
-const MIXED_PENDING_MS = 24 * 3600_000;
+/** 附件 / 文件的补投期限，与 outbox 的 7 天对齐（#882 / D521）。 */
+const MIXED_PENDING_MS = Number(process.env.PI_PEER_EXPIRE_MS) || 7 * 24 * 3600_000;
 const MIXED_RETRY_MAX_MS = 10 * 60_000;
+/** 每个收件人待发送附件的合计上限（#882 / D521）。 */
+const MAX_PENDING_BYTES = 2 * 1024 ** 3;
 
 export class Files {
   private tokens = new Map<string, Waiting>();
@@ -308,6 +322,7 @@ export class Files {
           );
           pending.peers = [];
           ready.add(pending.id);
+          if (pending.plain) this.fail(pending.id, `超过 ${Math.round(MIXED_PENDING_MS / 86400_000)} 天没送到`);
         }
         for (const peerId of [...pending.peers]) {
           const outcome = await this.pushPending(pending, peerId, now);
@@ -335,10 +350,40 @@ export class Files {
   ): Promise<"sent" | "failed" | "skipped"> {
     const peer = this.ctx.discovery.byId(peerId);
     if (!peer || now < (pending.nextAt?.[peerId] ?? 0)) return "skipped";
+    const plain = pending.plain === true;
     try {
-      await this.push(peer, pending.path, pending.name, pending.id, pending.size, pending.sha256, pending.thread, true);
+      await this.push(
+        peer,
+        pending.path,
+        pending.name,
+        pending.id,
+        pending.size,
+        pending.sha256,
+        pending.thread,
+        !plain,
+      );
       pending.peers = pending.peers.filter((id) => id !== peerId);
       if (pending.nextAt) delete pending.nextAt[peerId];
+      if (plain) {
+        // 普通文件：发送方这张卡片（如果还没落）与传输状态在这时候补上 —— 传完才算发出去。
+        if (pending.needsCard) {
+          this.appendOwnCard(
+            pending.id,
+            pending.thread,
+            isGroupId(pending.thread),
+            pending.name,
+            pending.size,
+            pending.sha256,
+            pending.path,
+          );
+          pending.needsCard = false;
+        }
+        const transfer = this.transfers.get(pending.id);
+        if (transfer) {
+          transfer.status = "done";
+          transfer.bytes = pending.size;
+        }
+      }
       return "sent";
     } catch (err) {
       // 推不过去的人退避（5 秒起翻倍，最多 10 分钟），不然每 5 秒重推整个文件、刷一行日志。
@@ -387,7 +432,10 @@ export class Files {
   }
 
   transfers_(): Transfer[] {
-    return [...this.transfers.values()].sort((a, b) => b.at - a.at).slice(0, 20);
+    return [...this.transfers.values()]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 20)
+      .map((t) => (this.mixedPending.has(t.id) ? { ...t, waiting: true } : t));
   }
 
   // ------------------------------------------------------------------ 收
@@ -602,6 +650,8 @@ export class Files {
     options: { mixed?: boolean } = {},
   ): Promise<{ ok: true; id: string }> {
     const stat = fs.statSync(localPath);
+    // 对方离线时这条文件会进补投队列：队列满了当场拒，别让它变成一张红卡（#882 / D521）。
+    if (!isGroupId(peerId) && !this.ctx.discovery.byId(peerId)) this.assertPendingRoom(peerId, stat.size);
     const id = uuidv7();
     // 自己发的也要能被「预览 / 打开」找到：索引里指向原路径（不是副本，用户挪了就是挪了）。
     this.stored[id] = { path: localPath, name, size: stat.size, mime: mimeOf(name) };
@@ -721,9 +771,9 @@ export class Files {
     }
     const targets = group ? (this.ctx.groupMembers?.(threadId) ?? null) : [threadId];
     if (!targets) throw new Error("不在这个群里了");
-    if (!group && !this.ctx.discovery.byId(threadId)) throw new Error("这个人已经不在线了");
     const sha256 = await this.sha256(localPath);
-    // 群文件：挑在线的成员逐个传（文件不走 outbox，离线的人这次收不到）；只要有一个人收到就算发出去了。
+    // 文件也排队（#882 / D521）：对方离线、或者这次传失败，都进补投队列等他上线再传。
+    // 以前 1:1 离线直接拒、群里普通文件只挑在线的人，等于「离线就永远收不到」。
     let endName = name;
     let sent = 0;
     let lastError = "";
@@ -731,53 +781,93 @@ export class Files {
     for (const peerId of targets) {
       const peer = this.ctx.discovery.byId(peerId);
       if (!peer) {
-        lastError = "群里没有在线的人";
-        if (group && mixed) pendingPeers.push(peerId);
+        lastError = group ? "群里没有在线的人" : "对方不在线";
+        if (this.hasRoom(peerId, size)) pendingPeers.push(peerId);
+        else lastError = "对方的待发送附件满了";
         continue;
       }
       try {
         endName = await this.push(peer, localPath, name, id, size, sha256, group ? threadId : undefined, mixed);
         sent += 1;
       } catch (err) {
-        if (!group) throw err;
         lastError = (err as Error).message;
-        if (mixed) pendingPeers.push(peerId);
-        this.ctx.log(`群文件 ${name} → ${peer.nickname} 没发出去：${lastError}`);
+        if (this.hasRoom(peerId, size)) pendingPeers.push(peerId);
+        this.ctx.log(`发文件 ${name} → ${peer.nickname} 这次没成：${lastError}`);
       }
     }
-    if (group && mixed && pendingPeers.length) {
+    if (pendingPeers.length) {
       this.mixedPending.set(id, {
         id,
         thread: threadId,
-        path: localPath,
+        path: this.queueCopy(id, localPath, name),
         name,
         size,
         sha256,
         peers: [...new Set(pendingPeers)],
         at: Date.now(),
+        ...(mixed ? {} : { plain: true, needsCard: sent === 0 }),
       });
       this.saveMixedPending();
+      this.ctx.log(`文件 ${name} 进补投队列（${pendingPeers.length} 人等上线）`);
     }
-    if (!sent && !(group && mixed && pendingPeers.length)) throw new Error(lastError || "群里没有在线的人");
+    if (!sent && !pendingPeers.length) throw new Error(lastError || "群里没有在线的人");
 
-    // 自己这边也留一张卡片：发出去的东西在对话里要看得见。
-    const mime = mimeOf(name);
-    const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(localPath) : null;
-    if (!mixed)
-      this.ctx.history.append(threadId, {
-        id,
-        at: Date.now(),
-        from: { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, port: this.ctx.cfg.port },
-        to: group ? { kind: "group", id: threadId } : { kind: "node", id: threadId },
-        kind: "file",
-        file: { name: endName, size, mime, sha256, ...(dims ? { w: dims.w, h: dims.h } : {}) },
-      });
+    // 自己这边也留一张卡片：发出去的东西在对话里要看得见。还没送出去的那些等推成功再补
+    // （`pushPending` 里按 `needsCard`）。
+    if (!mixed && sent) this.appendOwnCard(id, threadId, group, endName, size, sha256, localPath);
     const transfer = this.transfers.get(id);
-    if (transfer) {
+    if (transfer && sent) {
       transfer.status = "done";
       transfer.bytes = size;
     }
-    this.ctx.log(`发出 ${name}（${Math.round(size / 1024)} KB）`);
+    if (sent) this.ctx.log(`发出 ${name}（${Math.round(size / 1024)} KB）`);
+  }
+
+  /** 发送方这边的文件卡片（自己发的在对话里也要看得见）。 */
+  private appendOwnCard(
+    id: string,
+    threadId: string,
+    group: boolean,
+    name: string,
+    size: number,
+    sha256: string,
+    localPath: string,
+  ): void {
+    const mime = mimeOf(name);
+    const dims: ImageSize | null = /^image\//.test(mime) ? imageSize(localPath) : null;
+    this.ctx.history.append(threadId, {
+      id,
+      at: Date.now(),
+      from: { nodeId: this.ctx.nodeId, nickname: this.ctx.cfg.nickname, port: this.ctx.cfg.port },
+      to: group ? { kind: "group", id: threadId } : { kind: "node", id: threadId },
+      kind: "file",
+      file: { name, size, mime, sha256, ...(dims ? { w: dims.w, h: dims.h } : {}) },
+    });
+  }
+
+  /** 进补投队列的文件先复制到 `state/out`：用户挪走 / 删掉原文件之后还得投得出去（#882）。 */
+  private queueCopy(id: string, localPath: string, name: string): string {
+    const dest = path.join(statePath("out"), `${id}${path.extname(name)}`);
+    if (path.resolve(dest) !== path.resolve(localPath)) fs.copyFileSync(localPath, dest);
+    const stored = this.stored[id];
+    if (stored) {
+      stored.path = dest;
+      this.saveStored();
+    }
+    return dest;
+  }
+
+  /** 这个收件人还放得下这么大的附件吗（每收件人 2 GB）。 */
+  private hasRoom(peerId: string, size: number): boolean {
+    let used = 0;
+    for (const pending of this.mixedPending.values()) if (pending.peers.includes(peerId)) used += pending.size;
+    return used + size <= MAX_PENDING_BYTES;
+  }
+
+  /** `/files/send` 的同步预检：对方离线且队列放不下时当场 400，而不是变成一张红卡。 */
+  private assertPendingRoom(peerId: string, size: number): void {
+    if (this.hasRoom(peerId, size)) return;
+    throw new Error("给对方待发送的附件太多了（合计上限 2 GB）：等他上线，或者先取消几条");
   }
 
   /** 一次 begin → 分块 → end，返回对方落盘后的文件名。 */
