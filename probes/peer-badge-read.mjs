@@ -2,13 +2,17 @@
  * 内网通未读徽标：**看完消息之后那个数字必须当场掉**，不许等主页面 12 秒一轮的轮询。
  *
  * 守的是「立刻」这件事，不是「最后会清掉」：主页面每 12 秒问一次 `/api/peer/threads`，只要肯等，
- * 谁都能绿。所以拆成四条一起断言：
+ * 谁都能绿。所以「1.2 秒内掉了」这条不能单独用 —— 12 秒那一轮要是恰好落在窗口里，链路全坏也能绿。
+ * 做法是把「这一刻定时器还远」当成断言先算出来：定时器的锚点是主页面**第一次**轮询（启动时
+ * `setInterval` 从那一刻起算），于是下一轮落在 `first + 12k` 上是可预测的；拿它跟打水位那一刻比，
+ * 离得不够远就直接红（而不是侥幸绿）。一共五条：
  *   1. 前提成立：主页面轮到自己那次轮询，徽标上是 2；
  *   2. 弹层开着、还没看那个会话时徽标仍是 2（跨过内网通页面 2.5 秒的那一轮，不能白送一次清零）；
- *   3. 点开会话（内网通页面 `POST /api/peer/read` 打水位 → `reportPeerRead` 喊一声）之后
- *      **1.2 秒内**徽标消失，并且主页面在这 1.2 秒内确实又取了一次 `/api/peer/threads` ——
- *      说明是「已读」这条消息把它催来的，不是 12 秒的定时器碰巧到点；
- *   4. 关掉弹层，徽标不会又冒回来。
+ *   3. 同源**别的** iframe 喊 `peer-read` 不算数（只认内网通那一扇，否则同源页面就能把 12 秒一轮
+ *      催成 120ms 一轮）；
+ *   4. 点开会话（`POST /api/peer/read` → `reportPeerRead` 喊一声）之后 **1.2 秒内**徽标消失、主页面
+ *      又取了一次 threads，且那一刻离 12 秒定时器还有 2 秒以上 —— 所以是喊话催的，不是定时器到点；
+ *   5. 关掉弹层，徽标不会又冒回来。
  *
  * 夹具里放两条会话：**未读那条排在第二个**。内网通页面 boot 时会把 `threads[0]` 记成当前会话
  * （`peer/main.ts` 的 `boot()`，列表视图下也会按 2.5 秒一轮给它打水位），所以第一个必须是未读 0
@@ -251,6 +255,15 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
   await context.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: BASE }]);
   await context.route("**/api/peer**", stubPeer);
+  // 第 3 条用：一张与宿主同源、但**不是**内网通那一扇的 iframe（`srcdoc` 的 `location.origin` 是
+  // `"null"`，喊话会被浏览器直接拒，所以得给一个真的同源地址）。
+  await context.route("**/probe-other-frame", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body: '<script>parent.postMessage({ type: "peer-read" }, location.origin); document.title = "sent";</script>',
+    }),
+  );
   const page = await context.newPage();
   page.on("pageerror", (e) => log("page error:", e.message));
   await page.goto(`${BASE}/#/s/${SID}`, { waitUntil: "domcontentloaded" });
@@ -278,12 +291,36 @@ try {
   ok(readAt === 0, `没看会话时没有打水位（readAt=${readAt ? Date.now() - readAt : "无"}）`);
   ok(!stillThere.hidden && stillThere.text === "2", `弹层开着时徽标仍是 2（${JSON.stringify(stillThere)}）`);
 
-  log("3) 点开会话 = 打水位 → 外层徽标当场掉");
+  log("3) 同源别的 iframe 喊「已读」不算数");
+  const mainCount = () => threadsAt.filter((x) => x.main).length;
+  const beforeInjected = mainCount();
+  const injected = await page.evaluate(async () => {
+    const f = document.createElement("iframe");
+    f.src = "/probe-other-frame";
+    document.body.append(f);
+    await new Promise((r) => f.addEventListener("load", () => r(null), { once: true }));
+    await new Promise((r) => setTimeout(r, 700));
+    const sent = f.contentDocument?.title === "sent";
+    f.remove();
+    return sent;
+  });
+  ok(injected, "注入的同源 iframe 确实喊了一声（消息真的发出去了，不是白测）");
+  ok(mainCount() === beforeInjected, `那一声没让主页面重取 threads（${beforeInjected} → ${mainCount()}）`);
+  const afterInjected = await badge(page);
+  ok(!afterInjected.hidden && afterInjected.text === "2", `徽标没被那一声动过（${JSON.stringify(afterInjected)}）`);
+
+  log("4) 点开会话 = 打水位 → 外层徽标当场掉");
   // 用 dispatch 而不是真鼠标：外层 `#app` 上有 zoom，Playwright 在 iframe 里的命中测试会被它带偏，
   // 报「`.listbox` 拦截了指针」而永远点不下去（真机上点得动）。这里要验的是打完水位之后徽标的时序，
   // 行本身的点击由 `row.addEventListener("click", …)` 接，dispatch 走的就是同一个处理函数。
   await frame.locator(`div.row[data-id="${UNREAD_PEER}"]`).dispatchEvent("click");
   await until(() => Promise.resolve(readAt > 0), 12000, "打水位");
+  // 先把「不是定时器到点」这一步当真结论算出来：主页面第一次轮询就是 `setInterval` 的锚点，
+  // 之后每一轮落在 `first + 12k` 上。要是这一刻离下一轮不足 2 秒，这个探针当场红（而不是侥幸绿）。
+  const firstMain = threadsAt.find((x) => x.main)?.t ?? 0;
+  const nextTimer = firstMain + 12_000 * Math.max(1, Math.ceil((readAt - firstMain + 1) / 12_000));
+  const slack = nextTimer - (readAt + 1200);
+  ok(firstMain > 0 && slack >= 800, `打水位那一刻离 12 秒那一轮还远（定时器在 ${nextTimer - readAt} ms 之后）`);
   const clearedAt = await until(async () => (await badge(page)).hidden, 1200, "徽标消失").catch(() => 0);
   const gone = await badge(page);
   ok(clearedAt > 0 && gone.hidden, `打完水位后徽标消失（${clearedAt ? `${clearedAt - readAt} ms` : "1.2 秒内没掉"}）`);
@@ -292,7 +329,7 @@ try {
   const lag = after.length ? after[0].t - readAt : -1;
   ok(lag >= 0 && lag <= 1200, `打完水位后主页面又取了一次 threads（${lag >= 0 ? `${lag} ms` : "没取"}）`);
 
-  log("4) 关掉弹层，徽标不回来");
+  log("5) 关掉弹层，徽标不回来");
   await page.click(".peer-sheet .peer-head-acts button:last-child");
   await sleep(900);
   const closed = await badge(page);

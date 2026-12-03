@@ -50,18 +50,33 @@ export function reportPeerRead(): void {
   }
 }
 
+/** 内网通那一扇 iframe 的类名（`app.ts` 的 `openPeerSheet()` 建它时写的）。 */
+const PEER_FRAME = "peer-frame";
+
 /**
  * 主页面这一侧：收到内网通页面的「已读」喊话就调 `fn`。
  *
- * 只认同源消息：这个喊话的效果就是让主页面重取一次未读，同源页面喊了也无害，不必再认是不是
- * 内网通那个 iframe（它每开一次都换 query，认不出稳定身份）。
+ * 只认**内网通那一扇 iframe**，不只验同源：同源页面 / 同源 iframe 本来就能自己 fetch（所以这条
+ * 不是权限边界），但同源不等于同一个意思 —— 预览里那些同源 iframe 随手 `postMessage` 一下，就能把
+ * 主页面的未读轮询从 12 秒一轮催成 120ms 一轮（约 100 倍请求量）。挡的就是这一下。
  */
 export function watchPeerRead(fn: () => void): void {
   window.addEventListener("message", (ev: MessageEvent) => {
     if (ev.origin !== window.location.origin) return;
     if ((ev.data as { type?: string } | null)?.type !== PEER_READ) return;
+    if (!fromPeerFrame(ev.source)) return;
     fn();
   });
+}
+
+/** `ev.source` 是不是内网通那扇 iframe（跨域取不到 `frameElement` 的，一律不算）。 */
+function fromPeerFrame(source: MessageEventSource | null): boolean {
+  try {
+    const frame = (source as Window | null)?.frameElement;
+    return frame instanceof HTMLIFrameElement && frame.classList.contains(PEER_FRAME);
+  } catch {
+    return false;
+  }
 }
 
 /**
