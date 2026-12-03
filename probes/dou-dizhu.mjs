@@ -603,11 +603,12 @@ if (!NO_UI) {
     const page = pages[myTurn].page;
     // 手牌是扇形重叠的（右边那张盖住左边那张的右半截），中心点会被邻居接走，
     // 所以点「露出来的左上角」——人也只能点这里。
+    // 牌是叠着的：每张只露出左边一条（约 34–45px），点这一条才落到自己身上。
     const clickCard = (n = 0) =>
       page
         .locator(".ddz-hand .pc")
         .nth(n)
-        .click({ position: { x: 7, y: 18 } });
+        .click({ position: { x: 20, y: 18 } });
     const cards = () =>
       page.evaluate(() => [...document.querySelectorAll(".ddz-hand .pc")].map((x) => Number(x.dataset.card)));
     const sel = () =>
@@ -615,16 +616,20 @@ if (!NO_UI) {
     const rankOf = (card) => Math.floor(card / 4);
     const all = await cards();
     const before = (await sel()).length;
-    // 点「露出一角」的那张：QQ 的手感是同点数整组一起选中。
-    await page.locator(`.ddz-hand .pc[data-card="${all[0]}"]`).click({ position: { x: 7, y: 18 } });
+    // 点一张只选这一张（D518：原来的「同点数整组选中」让 34567 这种顺子选不出来）。
+    await page.locator(`.ddz-hand .pc[data-card="${all[0]}"]`).click({ position: { x: 20, y: 18 } });
     await sleep(250);
     const got = await sel();
-    const same = all.filter((c) => rankOf(c) === rankOf(all[0])).length;
-    check(
-      "点一下牌按点数整组选中",
-      before === 0 && got.length === same && got.every((c) => rankOf(c) === rankOf(all[0])),
-      `${before} → ${got.length}（同点数 ${same} 张）`,
-    );
+    check("点一张只选中这一张", before === 0 && got.length === 1 && got[0] === all[0], `${before} → ${got.length} 张`);
+    // 再点同点数的另一张，才是一对。
+    const sibling = all.find((c) => c !== all[0] && rankOf(c) === rankOf(all[0]));
+    if (sibling !== undefined) {
+      await page.locator(`.ddz-hand .pc[data-card="${sibling}"]`).click({ position: { x: 20, y: 18 } });
+      await sleep(200);
+      check("再点同点数的另一张才是一对", (await sel()).length === 2, `${(await sel()).length} 张`);
+      await page.locator(`.ddz-hand .pc[data-card="${sibling}"]`).click({ position: { x: 20, y: 18 } });
+      await sleep(150);
+    }
     check(
       "选中之后「出牌」可点",
       (await page.locator(".ddz-actions button", { hasText: "出牌" }).isDisabled()) === false,
@@ -638,7 +643,7 @@ if (!NO_UI) {
     const boxOf = (card) =>
       page.evaluate((c) => {
         const r = document.querySelector(`.ddz-hand .pc[data-card="${c}"]`).getBoundingClientRect();
-        return { x: r.x + 7, y: r.y + 18 };
+        return { x: r.x + 16, y: r.y + 18 };
       }, card);
     const from = await boxOf(all[0]);
     const to = await boxOf(all[2]);
@@ -662,7 +667,7 @@ if (!NO_UI) {
     for (const c of all) counts.set(rankOf(c), (counts.get(rankOf(c)) ?? 0) + 1);
     const soloes = all.filter((c) => counts.get(rankOf(c)) === 1);
     if (soloes.length >= 2) {
-      const pickOne = (c) => page.locator(`.ddz-hand .pc[data-card="${c}"]`).click({ position: { x: 7, y: 18 } });
+      const pickOne = (c) => page.locator(`.ddz-hand .pc[data-card="${c}"]`).click({ position: { x: 20, y: 18 } });
       await pickOne(soloes[0]);
       await pickOne(soloes[1]);
       await sleep(120);
@@ -680,7 +685,11 @@ if (!NO_UI) {
     // 表情与快捷语只作为牌桌事件，不进聊天记录（D515）
     const emote = page.locator(".ddz-emotes button").first();
     if (await emote.count()) {
+      // D518：点表情先选目标，再点座位卡才扔出去（原来只会扔下家）。
       await emote.click();
+      await sleep(150);
+      check("点表情后亮出可选目标", (await page.locator(".ddz-table.aiming .ddz-seat.aim").count()) === 2);
+      await page.locator('.ddz-seat[data-seat="2"] .ddz-av').click({ force: true });
       // 事件要等服务端那一轮快照回来（500ms 轮询 + busy 时还会推迟一拍），别只等 400ms。
       check("点表情后牌桌上冒出一条", await pollCount(page, ".ddz-bubble", 2500));
     }
@@ -688,6 +697,8 @@ if (!NO_UI) {
     const props = page.locator(".ddz-emotes button");
     if ((await props.count()) >= 5) {
       await props.nth(4).click();
+      await sleep(120);
+      await page.locator('.ddz-seat[data-seat="1"] .ddz-av').click({ force: true });
       await sleep(160);
       const flying = await page.locator(".ddz-prop").count();
       check("扔番茄：道具在飞", flying > 0, String(flying));

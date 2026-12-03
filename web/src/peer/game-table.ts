@@ -3,6 +3,7 @@ import { canPlay, type Combo } from "../../../peer/src/game/rules.ts";
 import { findMoves } from "../../../peer/src/game/ai.ts";
 import { h } from "./dom.ts";
 import { cardBackEl, cardEl, counterRanks, faceOf } from "./game-cards.ts";
+import { handOrder } from "./game-hand.ts";
 import { applyControls, controlPlan, type ControlName } from "./game-controls.ts";
 import { applyEvent, type EventStage } from "./game-event-effects.ts";
 import { eventKey } from "./game-events.ts";
@@ -61,7 +62,6 @@ export class TableView {
   private readonly btnExit: HTMLButtonElement;
   private readonly holesC: HTMLElement;
   private readonly handEl: HTMLElement;
-  private readonly actions: HTMLElement;
   private readonly bubbleLayer: HTMLElement;
   private readonly resultLayer: HTMLElement;
   private readonly counterEl: HTMLElement;
@@ -75,9 +75,14 @@ export class TableView {
   private readonly handEls = new Map<number, HTMLElement>();
   private readonly buttons: Record<ControlName, HTMLButtonElement>;
   private readonly pickedTip: HTMLElement;
+  private readonly aimTip: HTMLElement;
   private readonly emoteRow: HTMLElement;
 
   private roundKey = "";
+  private handOrderKey = "";
+  /** 点了哪颗表情、正在等「扔给谁」。null = 不在选目标。 */
+  private emotePick: string | null = null;
+  private readonly resizeObserver: ResizeObserver | null;
   private zoneKeys: [string, string, string] = ["", "", ""];
   private holesKey = "";
   private controlsKey = "";
@@ -110,7 +115,7 @@ export class TableView {
       hint: () => this.hint(),
       pass: () => this.host.act({ kind: "pass" }),
       play: () => this.play(),
-      emote: (id) => this.host.act({ kind: "emote", to: this.nextSeat(), id }),
+      emote: (id) => this.beginEmote(id),
       quick: (id) => this.host.act({ kind: "quick", id }),
     });
     this.el = lay.root;
@@ -123,7 +128,6 @@ export class TableView {
     this.feltEl = lay.feltEl;
     this.holesC = lay.holesC;
     this.handEl = lay.handEl;
-    this.actions = lay.actions;
     this.bubbleLayer = lay.bubbleLayer;
     this.resultLayer = lay.resultLayer;
     this.counterEl = lay.counterEl;
@@ -131,12 +135,27 @@ export class TableView {
     this.burstEl = lay.burstEl;
     this.buttons = lay.buttons;
     this.pickedTip = lay.pickedTip;
+    this.aimTip = lay.aimTip;
     this.emoteRow = lay.emoteRow;
     this.seats.push(...lay.seats);
     this.zones.push(...lay.zones);
     this.stamps.push(...lay.stamps);
     this.paintSfx();
     this.bindDrag();
+    // 座位卡平时不接点击；点了表情之后它们是「扔给谁」的目标（见 aimAt）。
+    for (const slot of [0, 1, 2] as SeatNo[]) this.seats[slot].root.addEventListener("click", () => this.aimAt(slot));
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.emotePick) this.endAim();
+    });
+    // 手牌的重叠比例按容器宽度算；窗口拖动 / 换壳 / 从隐藏回来都要重算，
+    // 不能只等下一次状态变化（那时可能已经是一排顶出桌布的牌了）。
+    this.resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.layoutHand());
+    this.resizeObserver?.observe(this.handEl);
+  }
+
+  /** 窗口 / 外壳尺寸变了之后重铺手牌（`--ov` 依赖容器宽度）。 */
+  relayout(): void {
+    this.layoutHand();
   }
 
   // ---------------------------------------------------------------- 更新
@@ -151,6 +170,7 @@ export class TableView {
 
     this.paintBar(snap);
     for (const s of snap.seats) paintSeatCard(this.seats[this.slotOf(s.seat)], s, snap);
+    if (this.emotePick && !emotesAllowed(snap)) this.endAim();
     this.paintHoles(snap);
     this.paintZones(snap);
     this.paintHand(snap, newRound);
@@ -234,7 +254,8 @@ export class TableView {
 
   /** 自己的手牌：按牌缓存节点，只增删不重建（选中的位置才不会跳）。 */
   private paintHand(snap: TableSnapshot, newRound: boolean): void {
-    const cards = snap.hand;
+    // 展示顺序是降序（见 game-hand.ts）；节点按牌缓存，只有顺序真的变了才重排 DOM。
+    const cards = handOrder(snap.hand);
     const keep = new Set(cards);
     // 手牌一变（新一局发牌 / 超时托管替我出过牌），选中的牌就成了「手上没有的幽灵牌」：
     // 画出来还能算牌型、点出去必被服务端驳，而手牌里又没有它的节点可以点掉。
@@ -245,36 +266,63 @@ export class TableView {
         this.handEls.delete(card);
       }
     }
-    const n = cards.length;
-    this.handEl.style.setProperty("--n", String(Math.max(1, n)));
-    // 手牌铺多宽按「留出自己座位那一块」算：窄窗口下两边没有座位卡，可以铺满。
-    const firstWidth = cards.length ? (this.handEls.get(cards[0])?.offsetWidth ?? 0) : 0;
-    // 还没布局（offsetWidth 为 0）时按 66px 的牌宽估，别算出一个零宽的手牌行。
-    const cw = firstWidth || 66;
-    if (n <= 1) {
-      this.handEl.style.setProperty("--ov", "0");
-    } else {
-      const narrow = this.handEl.clientWidth < 920;
-      const gutter = narrow ? 16 : 224;
-      const avail = Math.max(160, this.handEl.clientWidth - gutter * 2);
-      const fit = (avail - cw) / ((n - 1) * cw) - 1;
-      this.handEl.style.setProperty("--ov", Math.max(-0.76, Math.min(-0.4, fit)).toFixed(3));
+    for (const card of cards) {
+      if (this.handEls.has(card)) continue;
+      const el = cardEl(card, "hand");
+      el.classList.add("pickable");
+      this.handEls.set(card, el);
+      this.handEl.append(el);
+    }
+    const orderKey = cards.join(",");
+    if (orderKey !== this.handOrderKey) {
+      this.handOrderKey = orderKey;
+      // append 已有节点 = 挪位置，不重建：选中的 CSS 与拖动都不断。
+      for (const card of cards) {
+        const el = this.handEls.get(card);
+        if (el) this.handEl.append(el);
+      }
     }
     cards.forEach((card, i) => {
-      let el = this.handEls.get(card);
-      if (!el) {
-        el = cardEl(card, "hand");
-        el.classList.add("pickable");
-        this.handEls.set(card, el);
-        this.handEl.append(el);
-      }
+      const el = this.handEls.get(card)!;
       el.style.setProperty("--i", String(i));
       // 平铺：欢乐斗地主的手牌是整排直牌，只靠重叠表现顺序，不倾斜也不错位。
       el.style.setProperty("--tilt", "0deg");
       el.style.setProperty("--drop", "0px");
       el.classList.toggle("sel", this.host.picked.has(card));
     });
+    this.layoutHand();
     if (newRound) this.dealAnimation();
+  }
+
+  /**
+   * 手牌铺多宽：重叠比例 `--ov` 按容器宽度算。
+   *
+   * 容器还没布局（标签页隐藏、窗口最小化时 `clientWidth` 是 0）就**不动**：把量到的 0 当宽度
+   * 会把整排挤成一摞，而且等窗口回来也没有人再算一次（那就是「切窗口后显示异常」）。
+   */
+  private layoutHand(): void {
+    const n = this.handEl.childElementCount;
+    this.handEl.style.setProperty("--n", String(Math.max(1, n)));
+    if (n <= 1) {
+      this.handEl.style.setProperty("--ov", "0");
+      return;
+    }
+    const width = this.handEl.clientWidth;
+    if (!width) return;
+    const first = this.handEl.firstElementChild as HTMLElement | null;
+    const cw = first?.offsetWidth ?? 0;
+    if (!cw) return;
+    // 宽屏时两边留出自己座位的宽度，窄屏铺满（那时自己座位挪到了手上方）。
+    const gutter = width < 920 ? 16 : 224;
+    const avail = Math.max(cw, width - gutter * 2 - 20);
+    const fit = (avail - cw) / ((n - 1) * cw) - 1;
+    this.handEl.style.setProperty("--ov", Math.max(-0.76, Math.min(-0.4, fit)).toFixed(3));
+  }
+
+  /** 只是选中的牌变了：只切 `.sel` 与按钮，不整桌重画（拖动连选每划过一张都会走这里）。 */
+  refreshPicked(): void {
+    for (const [card, el] of this.handEls) el.classList.toggle("sel", this.host.picked.has(card));
+    if (this.snap) this.paintControls(this.snap);
   }
 
   private dealAnimation(): void {
@@ -631,7 +679,8 @@ export class TableView {
 
   /**
    * 手牌上的拖动连选：按住之后划过的牌一起选上（从选中的牌开始划就是一起取消），
-   * 没拖动就是一次点击 = 同点数全选 / 全取消。
+   * 没拖动就是一次点击 = **只选这一张**（2026-12-03 的手感单：原来点一张 6 会把两个 6
+   * 一起选上，34567 这种顺子根本选不出来）。
    * 选中逻辑全走指针事件：pointerdown 上 preventDefault 会让浏览器不再补 click。
    */
   private bindDrag(): void {
@@ -641,6 +690,8 @@ export class TableView {
       const card = this.cardAt(e.target);
       if (card === null) return;
       this.drag = { on: !this.host.picked.has(card), moved: false, last: card, start: card };
+      // 划过牌的时候不要那 140ms 的过渡：拖着走的那一格要跟手，不能黏在后面。
+      hand.classList.add("dragging");
       hand.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
@@ -660,8 +711,9 @@ export class TableView {
     const end = (): void => {
       const drag = this.drag;
       this.drag = null;
+      hand.classList.remove("dragging");
       if (!drag || drag.moved) return;
-      this.pickRank(drag.start);
+      this.pickOne(drag.start);
     };
     hand.addEventListener("pointerup", end);
     hand.addEventListener("pointercancel", end);
@@ -682,20 +734,48 @@ export class TableView {
     this.host.setPicked([...next]);
   }
 
-  /** 点一张牌 = 同点数的全选 / 全取消（QQ 的手感）。大小王都算 rank 13，只能按单张自己选。 */
-  private pickRank(card: number): void {
-    const face = faceOf(card);
-    const same = !this.snap
-      ? [card]
-      : this.snap.hand.filter((c) => (face.joker ? c === card : faceOf(c).rank === face.rank));
-    const on = !this.host.picked.has(card);
-    const next = new Set(this.host.picked);
-    for (const c of same) {
-      if (on) next.add(c);
-      else next.delete(c);
-    }
-    this.host.setPicked([...next]);
+  /** 点一张牌：只切这一张（大小王不会因为“同点数”被连带选中）。 */
+  private pickOne(card: number): void {
+    this.pick(card, !this.host.picked.has(card));
     this.sfx.click();
+  }
+
+  // ---------------------------------------------------------------- 互动表情的目标
+
+  /**
+   * 点表情先选「扔给谁」，再点一张座位卡扔出去（2026-12-03：原来写死只扔下家）。
+   * 再点同一颗表情 = 取消。
+   */
+  private beginEmote(id: string): void {
+    this.emotePick = this.emotePick === id ? null : id;
+    this.sfx.click();
+    this.paintAim();
+  }
+
+  /** 从选目标里退出来（再点一次 / Esc / 轮次变了）。 */
+  private endAim(): void {
+    this.emotePick = null;
+    this.paintAim();
+  }
+
+  private paintAim(): void {
+    const on = this.emotePick !== null;
+    this.el.classList.toggle("aiming", on);
+    for (const slot of [0, 1, 2] as SeatNo[]) {
+      // 自己那一格不是目标：道具只能扔给另外两家。
+      this.seats[slot].root.classList.toggle("aim", on && slot !== 0);
+    }
+    this.aimTip.hidden = !on;
+    this.aimTip.textContent = on ? tr("点谁就扔给谁，Esc 取消") : "";
+  }
+
+  private aimAt(slot: SeatNo): void {
+    const id = this.emotePick;
+    if (!id) return;
+    const seat = this.seatOfSlot(slot);
+    this.endAim();
+    if (seat === this.mySeat) return;
+    this.host.act({ kind: "emote", to: seat, id });
   }
 
   /** 出的牌不合法：抖一下手牌 + 一句话，不静默失败。 */
@@ -734,11 +814,6 @@ export class TableView {
     this.sfx.click();
   }
 
-  private nextSeat(): SeatNo {
-    const me = this.snap?.seat ?? 0;
-    return ((me + 1) % 3) as SeatNo;
-  }
-
   private exit(): void {
     const snap = this.snap;
     const mine = snap && snap.seat !== null ? snap.seats[snap.seat] : undefined;
@@ -758,6 +833,14 @@ export class TableView {
     const SLOT_OF_REL: readonly SeatNo[] = [0, 2, 1];
     return SLOT_OF_REL[rel] ?? seat;
   }
+
+  /** 视觉槽位 → 绝对座位（`slotOf` 的反函数，1 / 2 互换）。 */
+  private seatOfSlot(slot: SeatNo): SeatNo {
+    const me = this.mySeat;
+    if (me === null) return slot;
+    const REL_OF_SLOT: readonly SeatNo[] = [0, 2, 1];
+    return REL_OF_SLOT[slot] === undefined ? slot : (((me + REL_OF_SLOT[slot]) % 3) as SeatNo);
+  }
 }
 
 /** 结算层只多一个 win / lose 的 class（旁观时一个都不加）。 */
@@ -770,4 +853,9 @@ function kindOfResult(win: boolean | null): string {
 function clockLive(snap: TableSnapshot): boolean {
   const cardPhase = snap.phase === "bidding" || snap.phase === "playing";
   return cardPhase && snap.turn !== null;
+}
+
+/** 表情行只在出牌 / 加倍阶段出现；别的阶段留着「选目标」只会让人困惑。 */
+function emotesAllowed(snap: TableSnapshot): boolean {
+  return snap.phase === "playing" || (snap.phase === "bidding" && snap.bidStage === "double");
 }

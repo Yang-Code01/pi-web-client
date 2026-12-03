@@ -96,7 +96,7 @@ fs.writeFileSync(
     "const list = (() => { try { return JSON.parse(fs.readFileSync(calls, 'utf8')); } catch { return []; } })();",
     "list.push(Date.now());",
     "if (calls) fs.writeFileSync(calls, JSON.stringify(list));",
-    // D518：换家重试要能验证「第二次真的用了兜底那一家」，所以把 argv 也记一份。
+    // D519：换家重试要能验证「第二次真的用了兜底那一家」，所以把 argv 也记一份。
     'if (process.env.FAKE_PI_ARGV) fs.appendFileSync(process.env.FAKE_PI_ARGV, process.argv.slice(2).join(" ") + "\\n");',
     "const mode = process.env.FAKE_PI_MODE || 'error';",
     "const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');",
@@ -124,7 +124,7 @@ fs.writeFileSync(
     "  out({ type: 'tool_execution_end', toolCallId: 'call-stall', toolName: 'bash', isError: false, result: 'ok' });",
     "  out({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: JSON.stringify({ findings: [], skipped: [] }) }], usage: { totalTokens: 7 }, stopReason: 'stop' } });",
     "} else if (mode === 'stall-then-ok') {",
-    "  // D518：第一次卡在工具上（同 tool-stall），换一家重试的那一次正常交卷。",
+    "  // D519：第一次卡在工具上（同 tool-stall），换一家重试的那一次正常交卷。",
     "  if (list.length === 1) {",
     "    out({ type: 'turn_start' });",
     "    out({ type: 'message_start', message: { role: 'assistant', content: [] } });",
@@ -373,7 +373,7 @@ try {
     });
   });
 
-  // ---- 2f. 卡住但这一轮还有另一家：换它重试一次，时间线要说清卡在哪个工具（D518） ----
+  // ---- 2f. 卡住但这一轮还有另一家：换它重试一次，时间线要说清卡在哪个工具（D519） ----
   await scenario("卡住换家重试", async () => {
     const session = "s-stall-fallback";
     const runId = start(session, "cn:deepseek-v4.1-flash", {

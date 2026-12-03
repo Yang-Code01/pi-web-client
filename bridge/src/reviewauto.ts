@@ -22,7 +22,7 @@ import { VERDICT_KINDS, fenceBlocks, topLevelJsonRanges, verdictFields, verdictL
 import type { VerdictKind } from "./review-verdicts.ts";
 import { sanitizeHistory, sessionKey } from "./review.ts";
 import type { ReviewHistoryItem, ReviewLang } from "./review.ts";
-// 轮数与槽位是纯函数，住在 `reviewauto-rounds.ts`（D518 拆出）；这里转出去，老调用点不用改。
+// 轮数与槽位是纯函数，住在 `reviewauto-rounds.ts`（D519 拆出）；这里转出去，老调用点不用改。
 import { clampRounds, clampRoundsForEdit, slotOf } from "./reviewauto-rounds.ts";
 export {
   DEFAULT_MAX_ROUNDS,
@@ -285,7 +285,7 @@ export interface AutoHost {
     model: AutoModel;
     lang: ReviewLang;
     /**
-     * D518：这一组卡住（被沉默守卫杀掉）时换的那一家 —— 自动评审就用同一轮的另一家。
+     * D519：这一组卡住（被沉默守卫杀掉）时换的那一家 —— 自动评审就用同一轮的另一家。
      * 两家都起不来时才没有这个值，那时卡住就是「这轮失败」，不重试。
      */
     fallback?: AutoModel;
@@ -1672,7 +1672,7 @@ export class AutoRunner {
       const model = round.model
         ? { provider: round.provider || slotModel.provider, model: round.model, label: round.label || slotModel.label }
         : slotModel;
-      // 另一家（D477 的孪生）先算出来：它既是要并行的第二条，也是主评审卡住时的兜底（D518）。
+      // 另一家（D477 的孪生）先算出来：它既是要并行的第二条，也是主评审卡住时的兜底（D519）。
       const other = slot === "A" ? state.config.models.b : state.config.models.a;
       const twinModel = round.twin?.model
         ? {
@@ -1710,7 +1710,7 @@ export class AutoRunner {
             lang: state.config.lang,
             history: this.historyFor(state),
             twin: true,
-            // 它自己卡住时换回主评审那一家（D518）。
+            // 它自己卡住时换回主评审那一家（D519）。
             fallback: model,
           });
           round.twin = {

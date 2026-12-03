@@ -1,5 +1,5 @@
 /**
- * 评审子进程「卡住」这件事的三块判断：多久算卡、怎么把它说清、卡了以后换哪一家重试（D518）。
+ * 评审子进程「卡住」这件事的三块判断：多久算卡、怎么把它说清、卡了以后换哪一家重试（D519）。
  *
  * 从 `review.ts` 拆出来的：那个文件已经在体积棘轮上（`size-budget.json`），新能力写成独立模块。
  * 这里只碰「子进程的生产与解读」，不认识评审状态、进度帧、git 与 ocr —— 于是单测可以直接喂事件。
@@ -35,7 +35,7 @@ export function silenceLimit(toolsInFlight: number): number {
 /** 检查间隔：默认 5 秒（基础窗口的 1/18）；测试把窗口压短时跟着压。 */
 export const SILENCE_TICK_MS = Math.max(25, Math.min(5_000, Math.floor(REVIEW_SILENCE_MS / 18)));
 
-/** 窗口长度写成人话：`90 秒` / `12 分钟`。两种档都得说清，别把 12 分钟的事故说成 90 秒（D518）。 */
+/** 窗口长度写成人话：`90 秒` / `12 分钟`。两种档都得说清，别把 12 分钟的事故说成 90 秒（D519）。 */
 export function windowText(ms: number): string {
   const sec = Math.max(1, Math.round(ms / 1000));
   // 90 秒还是「90 秒」，别四舍五入成「2 分钟」；满两分钟才换单位。
@@ -67,7 +67,7 @@ export function firstLine(text: string): string {
  * 工具在途时的一句话标签（`bash: git --no-pager diff …`）。
  *
  * 只给事故复盘用：不拼进提示词、不回给模型。以前被杀时只知道「有工具在跑」，
- * 没记是哪一条，于是「哪个命令卡了 12 分钟」只能重跑复现（D518）。
+ * 没记是哪一条，于是「哪个命令卡了 12 分钟」只能重跑复现（D519）。
  */
 export function toolLabel(ev: unknown): string {
   const rec = (ev ?? {}) as Record<string, unknown>;
@@ -88,7 +88,7 @@ export function childWhy(res: Partial<ChildResult>): string {
   if (own) return own;
   if (res.silent) {
     // 沉默有**两档窗口**：没工具 90 秒，有工具 8 倍（12 分钟）。以前两档都印「90 秒」，于是真机上
-    // 安静了 12 分钟才被杀的那次，面板写着 90 秒 —— 事故时长和「卡在哪个工具上」一起丢了（D518）。
+    // 安静了 12 分钟才被杀的那次，面板写着 90 秒 —— 事故时长和「卡在哪个工具上」一起丢了（D519）。
     const win = Number(res.silentWindow) > 0 ? Number(res.silentWindow) : REVIEW_SILENCE_MS;
     const tool = String(res.stalledTool ?? "").trim();
     if (tool) return `工具 ${clip(tool, 140)} 卡了 ${windowText(win)}没结束（超过工具窗口，进程被中止）`;
@@ -98,7 +98,7 @@ export function childWhy(res: Partial<ChildResult>): string {
   return firstLine(String(res.stderr ?? "")) || `退出码 ${res.code ?? "-"}、输出 ${res.lines ?? 0} 行`;
 }
 
-/** 一次分组尝试能换的那一家模型：自动评审的两家互相当兜底（D518）。 */
+/** 一次分组尝试能换的那一家模型：自动评审的两家互相当兜底（D519）。 */
 export interface ReviewFallback {
   provider: string;
   model: string;
@@ -127,7 +127,7 @@ export function stallRetryable(res: Partial<ChildResult>): boolean {
 }
 
 /**
- * 起一组子进程；**卡住**就换另一家模型再试一次（D518）。
+ * 起一组子进程；**卡住**就换另一家模型再试一次（D519）。
  *
  * 为什么只对「卡住」换家：静默被杀不是这一家给的答案不对，而是它的进程再没说过话 —— 同一份 diff
  * 换一家往往几十秒就交卷（真机：deepseek 卡满 12 分钟，孪生 gemini 35 秒评完 5/5 个文件）。

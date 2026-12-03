@@ -1,4 +1,5 @@
 import { tr } from "../i18n/index.ts";
+import { rankOf } from "../../../peer/src/game/cards.ts";
 
 /**
  * 牌面：54 张牌 → DOM。牌桌、底牌、出牌区、结算摊牌都用这一套。
@@ -32,7 +33,9 @@ export interface Face {
 export function faceOf(card: number): Face {
   if (card === 53) return { label: tr("大王"), suit: "", red: true, joker: true, rank: 13 };
   if (card === 52) return { label: tr("小王"), suit: "", red: false, joker: true, rank: 13 };
-  const rank = 3 + Math.floor(card / 4);
+  // 点数的编码只有 `peer/src/game/cards.ts` 一份（eslint 的 SHARED_PEER）：抄一个算式在这里，
+  // 以后改牌堆就会静默错开。
+  const rank = rankOf(card);
   const suit = card % 4;
   return {
     label: RANKS[rank - 3] ?? String(rank),

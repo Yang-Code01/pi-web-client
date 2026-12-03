@@ -55,6 +55,8 @@ export interface Layout {
   burstEl: HTMLElement;
   buttons: Record<ButtonName, HTMLButtonElement>;
   pickedTip: HTMLElement;
+  /** 「点谁就扔给谁」那一行提示（只在选表情目标时显）。 */
+  aimTip: HTMLElement;
   emoteRow: HTMLElement;
 }
 
@@ -118,6 +120,8 @@ function buildActions(act: LayoutActions) {
     play: btn(tr("出牌"), "ddz-btn pri", act.play),
   };
   const pickedTip = h("span", "ddz-picked-tip");
+  const aimTip = h("span", "ddz-aim");
+  aimTip.hidden = true;
   const emoteRow = h("div", "ddz-emotes");
   for (const em of EMOTES) {
     const b = btn(em.face, "ddz-emote", () => act.emote(em.id));
@@ -132,7 +136,7 @@ function buildActions(act: LayoutActions) {
     quick.value = "";
   });
   emoteRow.append(quick);
-  return { buttons, pickedTip, emoteRow };
+  return { buttons, pickedTip, aimTip, emoteRow };
 }
 
 export function createLayout(act: LayoutActions): Layout {
@@ -178,12 +182,12 @@ export function createLayout(act: LayoutActions): Layout {
   actions.append(
     ...(Object.keys(acts.buttons) as ButtonName[]).map((name) => acts.buttons[name]),
     acts.pickedTip,
+    acts.aimTip,
     acts.emoteRow,
   );
   for (const b of Object.values(acts.buttons)) b.hidden = true;
   acts.emoteRow.hidden = true;
   acts.pickedTip.hidden = true;
-
   return {
     root,
     ...top,
@@ -199,6 +203,7 @@ export function createLayout(act: LayoutActions): Layout {
     burstEl,
     buttons: acts.buttons,
     pickedTip: acts.pickedTip,
+    aimTip: acts.aimTip,
     emoteRow: acts.emoteRow,
   };
 }

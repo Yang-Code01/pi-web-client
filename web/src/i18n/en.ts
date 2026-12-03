@@ -5659,6 +5659,7 @@ export const en: Dict = {
   打一局之后这里会出现最近的对局: "Recent games show up here after one round",
   托管: "Autoplay",
   抢地主: "Rob landlord",
+  "点谁就扔给谁，Esc 取消": "Click whose seat to throw it to · Esc cancels",
   斗地主: "Dou Dizhu",
   斗地主邀请: "Dou Dizhu invite",
   春天: "Spring",

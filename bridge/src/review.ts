@@ -39,7 +39,7 @@ import type {
 } from "./frames.ts";
 
 // 形状住在 `frames.ts`（桥与页面共用一份），这里给本文件与其它桥模块沿用原来的名字。
-// 提示词与 argv 住 `review-prompt.ts`、判活与换家重试住 `review-stall.ts`（D518）—— 这里只转出去，
+// 提示词与 argv 住 `review-prompt.ts`、判活与换家重试住 `review-stall.ts`（D519）—— 这里只转出去，
 // 读者与老调用点不用改 import 路径。
 export { LANG_NAME, buildPrompt, diffCommandFor, previewArgs, reviewArgs } from "./review-prompt.ts";
 export type { ReviewLang } from "./review-prompt.ts";
@@ -656,7 +656,7 @@ export function cleanRuns(repo: string, session = ""): ReviewState {
 // 跑一次
 // ---------------------------------------------------------------------------
 
-// 判活 / 文案 / 换家重试都在 `review-stall.ts` 里（D518）：这个文件已经在体积棘轮上，新能力不往这儿加。
+// 判活 / 文案 / 换家重试都在 `review-stall.ts` 里（D519）：这个文件已经在体积棘轮上，新能力不往这儿加。
 import {
   REVIEW_TIMEOUT_MS,
   SILENCE_TICK_MS,
@@ -703,7 +703,7 @@ export interface ReviewJobOpts {
   pr?: number;
   model?: string;
   provider?: string;
-  /** D518：这一组卡住时换的那一家（自动评审的孪生模型）。它只有 provider/model 名字，落盘不涉密钥。 */
+  /** D519：这一组卡住时换的那一家（自动评审的孪生模型）。它只有 provider/model 名字，落盘不涉密钥。 */
   fallback?: ReviewFallback;
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表、单独算留存预算）。 */
@@ -1323,7 +1323,7 @@ export interface ChildResult {
 }
 
 /**
- * 工具连通不上之类的「原话」判定入口。判活 / 文案 / 换家重试都搬到了 `review-stall.ts`（D518）。
+ * 工具连通不上之类的「原话」判定入口。判活 / 文案 / 换家重试都搬到了 `review-stall.ts`（D519）。
  */
 
 /**
@@ -1452,7 +1452,7 @@ export interface StartOptions {
   ghEnv?: NodeJS.ProcessEnv;
   model?: string;
   provider?: string;
-  /** D518：卡住时换一家重试用（自动评审传孪生模型，手评不传）。 */
+  /** D519：卡住时换一家重试用（自动评审传孪生模型，手评不传）。 */
   fallback?: ReviewFallback;
   lang: ReviewLang;
   /** D462：这是自动评审的一轮（不画进记录列表，留存另算一份预算）。 */
@@ -1717,7 +1717,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
   /**
    * 起一个子进程评一组：边跑边发进度，结束时把它答的那段话交回来。
    *
-   * `override` = 换一家重试（D518）：同一份提示词只换 provider/model，其余一概不变。
+   * `override` = 换一家重试（D519）：同一份提示词只换 provider/model，其余一概不变。
    */
   const runChild = (prompt: string, override?: ReviewFallback) =>
     new Promise<ChildResult>((resolve) => {
@@ -1738,7 +1738,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       let localTokens = 0;
       let outLines = 0;
       let silent = false;
-      /** 被杀那一刻的现场：安静了多久、用的哪一档窗口、卡在哪个工具上（D518）。 */
+      /** 被杀那一刻的现场：安静了多久、用的哪一档窗口、卡在哪个工具上（D519）。 */
       let silentFor = 0;
       let silentWindow = 0;
       let stalledTool = "";
@@ -1746,7 +1746,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       let lastOut = Date.now();
       /**
        * 还没结束的工具调用：toolCallId → 一句话标签。有它在跑的时候不算「沉默」，
-       * 工具本身可能几分钟不吐字；留着标签才知道被杀时卡在哪一条命令上（D484 / D518）。
+       * 工具本身可能几分钟不吐字；留着标签才知道被杀时卡在哪一条命令上（D484 / D519）。
        */
       const inFlight = new Map<string, string>();
       const touched = new Set<string>();
@@ -1937,7 +1937,7 @@ async function execute(ctx: ExecuteCtx): Promise<void> {
       note(`第 ${i + 1}/${groups.length} 组开始：${groups[i].length} 个文件`, i + 1);
       const sub: Preview = { ...preview, files: groups[i] };
       const prompt = buildPrompt(sub, opts.lang, rules, { index: i + 1, total: groups.length }, opts.history ?? []);
-      // 卡住（被沉默守卫杀掉）就换另一家再试一次：真机上 deepseek 安静 12 分钟被杀，孪生 gemini 同 prompt 35 秒就交卷（D518）。
+      // 卡住（被沉默守卫杀掉）就换另一家再试一次：真机上 deepseek 安静 12 分钟被杀，孪生 gemini 同 prompt 35 秒就交卷（D519）。
       const retryNote = (first: ChildResult) =>
         note(
           `第 ${i + 1} 组卡在 ${clip(first.stalledTool.trim() ? first.stalledTool : "子进程", 120)}` +
@@ -2734,7 +2734,7 @@ export async function runReviewJob(jobFile: string): Promise<void> {
         ghEnv: ghEnvOnly(process.env),
         model: job.opts.model,
         provider: job.opts.provider,
-        // D518：兜底那一家也得从 job 文件读回来 —— 否则换脑 / 重跑之后「卡住换家」就默默失效了。
+        // D519：兜底那一家也得从 job 文件读回来 —— 否则换脑 / 重跑之后「卡住换家」就默默失效了。
         ...(job.opts.fallback?.model ? { fallback: job.opts.fallback } : {}),
         lang: job.opts.lang,
         ...(job.opts.history?.length ? { history: job.opts.history } : {}),

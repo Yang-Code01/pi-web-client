@@ -1308,7 +1308,7 @@ check("childWhy：没原话才退到沉默/退出码", () => {
   assert.equal(childWhy({ error: "", silent: false, stderr: "", code: 0, lines: 37 }), "退出码 0、输出 37 行");
 });
 
-// D518：真机上那一组是「有工具在跑」那一档杀掉的（安静 12 分 20 秒），但面板写着「90 秒」——
+// D519：真机上那一组是「有工具在跑」那一档杀掉的（安静 12 分 20 秒），但面板写着「90 秒」——
 // 事故时长和卡在哪个工具上一起丢了。现在两档各自报数，并把在途工具带出来。
 check("childWhy：12 分钟被工具窗口杀掉时，说清窗口与卡住的工具（不能再说 90 秒）", () => {
   const why = childWhy({
@@ -1346,7 +1346,7 @@ check("stallRetryable：只给「被沉默守卫杀掉」的那一种换家", ()
   assert.equal(stallRetryable({ silent: false, code: 1 }), false, "崩了/报错的走既有重试管");
 });
 
-// D518：卡住的那一组换另一家再试一次 —— 真机上 deepseek 卡满 12 分钟，孪生 gemini 35 秒就交卷。
+// D519：卡住的那一组换另一家再试一次 —— 真机上 deepseek 卡满 12 分钟，孪生 gemini 35 秒就交卷。
 await checkAsync("runGroupChild：卡住就换另一家重试一次，答上了算这一组的", async () => {
   const calls = [];
   const child = (prompt, over) => {
