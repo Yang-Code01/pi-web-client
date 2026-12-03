@@ -28,6 +28,8 @@ export interface ScoreBook {
 export const RECENT_MAX = 20;
 /** 去重窗口：同一条 gameResult 被 outbox 重投 / 用户重放时不能记两次。 */
 const SEEN_MAX = 100;
+/** 写盘重试次数：首次 + 2 次重试（EPERM 是毫秒级的，不需要 sleep）。 */
+const WRITE_TRIES = 3;
 
 interface Stored extends ScoreBook {
   seen?: string[];
@@ -93,17 +95,23 @@ export class ScoreStore {
     book.seen = [...seen, key].slice(-SEEN_MAX);
     // 先落盘、再占键：写盘失败时内存里的账也不许留下（否则这条键已占用，重投会被当重复），
     // 而且下次启动会从磁盘读到「没有这一局」，分就永久丢了。
-    try {
-      writeJson(this.file, book);
-    } catch (err) {
-      book.nodeId = before.nodeId;
-      book.total = before.total;
-      book.recent = before.recent;
-      book.updatedAt = before.updatedAt;
-      book.seen = beforeSeen;
-      this.log(`成绩落盘失败：${(err as Error).message}`);
-      return false;
+    // 写盘重试：Windows 上 `renameSync` 会被杀毒 / 索引器偶发挡一下（EPERM / EBUSY / UNKNOWN），
+    // 一次就放弃等于把这一局的分静默弄丢（全量跑测试时实测过 `total` 无缘无故少两分）。
+    let lastErr: Error | null = null;
+    for (let attempt = 0; attempt < WRITE_TRIES; attempt++) {
+      try {
+        writeJson(this.file, book);
+        return true;
+      } catch (err) {
+        lastErr = err as Error;
+      }
     }
-    return true;
+    book.nodeId = before.nodeId;
+    book.total = before.total;
+    book.recent = before.recent;
+    book.updatedAt = before.updatedAt;
+    book.seen = beforeSeen;
+    this.log(`成绩落盘失败：${lastErr?.message ?? "未知原因"}`);
+    return false;
   }
 }

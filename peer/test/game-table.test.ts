@@ -277,3 +277,81 @@ test("房主关桌：桌子散了", () => {
   assert.equal(table.isClosed, true);
   assert.equal(snap.phase, "ended");
 });
+
+/** 让 B 当地主：ME 不叫、B 叫、C 与 ME 都不抢，然后三人都不加倍。 */
+function startWithLandlordB(table: Table, now: number): TableSnapshot {
+  let snap = readyAll(table, now);
+  snap = table.apply(ME.node, { kind: "call", yes: false }, { rev: snap.rev, roundId: snap.roundId }, now);
+  snap = table.apply(B.node, { kind: "call", yes: true }, { rev: snap.rev, roundId: snap.roundId }, now);
+  snap = table.apply(C.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, now);
+  snap = table.apply(ME.node, { kind: "rob", yes: false }, { rev: snap.rev, roundId: snap.roundId }, now);
+  return snap;
+}
+
+/** 一直把时钟往后拨到某一局打完（托管会替离开的人出牌），返回 tick 抛过的错。 */
+function runToEnd(table: Table, clock: { now: number }, limit = 400): string[] {
+  const errors: string[] = [];
+  for (let i = 0; i < limit && table.currentPhase !== "ended"; i++) {
+    clock.now += TURN_MS + 1;
+    try {
+      table.tick(clock.now);
+    } catch (err) {
+      errors.push((err as Error).message);
+    }
+  }
+  return errors;
+}
+
+test("局中离开：地主在领出时离开，托管接着打，不会把桌子钉死", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = startWithLandlordB(table, clock.now);
+  snap = doubleAll(table, snap, clock.now, [false, false, false]);
+  assert.equal(snap.phase, "playing");
+  assert.equal(snap.turn, 1, "地主先领出");
+
+  // 领出那一刻离开：手牌被清空的话，托管这手 pass 会抛错，tick 每 500ms 抛一次 → 整桌卡死。
+  snap = table.apply(B.node, { kind: "leave" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.seats[1]!.nodeId, "");
+
+  clock.now += TURN_MS + 1;
+  assert.doesNotThrow(() => table.tick(clock.now));
+  snap = table.snapshot(ME.node, clock.now);
+  assert.equal(snap.phase, "playing", "桌子还在打，不是卡死");
+  assert.equal(snap.played.length > 0, true, "托管替他领出了一手");
+
+  const errors = runToEnd(table, clock);
+  assert.deepEqual(errors, [], "整局打下来 tick 一次都不该抛");
+  snap = table.snapshot(ME.node, clock.now);
+  assert.equal(snap.phase, "ended", "托管把这一局打完了");
+  assert.notEqual(snap.result, null);
+  assert.equal(
+    snap.result!.deltas.reduce((sum, d) => sum + d, 0),
+    0,
+    "三个人仍然守恒",
+  );
+});
+
+test("局中离开：叫过地主的人离开，底牌仍然归他，20 张不会被凭空吞掉", () => {
+  const { table, clock } = makeTable();
+  seatUp(table, [ME, B, C]);
+  let snap = startWithLandlordB(table, clock.now);
+  assert.equal(snap.bidStage, "double");
+
+  // 加倍阶段就走：这时他已经是地主、底牌已经并进手牌。
+  snap = table.apply(B.node, { kind: "leave" }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.seats[1]!.nodeId, "");
+  // 他那一手加倍由定时器替他选「不加倍」，然后另外两家加倍。
+  clock.now += TURN_MS + 1;
+  table.tick(clock.now);
+  snap = table.snapshot(ME.node, clock.now);
+  assert.equal(snap.bidStage, "double", "还差另外两家的加倍");
+  // 加倍的顺序是「地主先、然后按座位往后」：B 是 1 号位，所以接 C 再接 ME。
+  snap = table.apply(C.node, { kind: "double", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  snap = table.apply(ME.node, { kind: "double", yes: false }, { rev: snap.rev, roundId: snap.roundId }, clock.now);
+  assert.equal(snap.phase, "playing");
+
+  assert.equal(table.handOf(1).length, 20, "地主 20 张：17 张手牌 + 3 张底牌");
+  assert.deepEqual(runToEnd(table, clock), []);
+  assert.equal(table.snapshot(ME.node, clock.now).phase, "ended");
+});

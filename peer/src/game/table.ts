@@ -336,11 +336,17 @@ export class Table {
     const s = this.seats[seat];
     if (!s) return;
     this.seats[seat] = null;
-    // 手牌跟着这个人一起走：留着的话，下一位坐上来的新人会先看到上一位的残牌。
-    this.hands[seat] = [];
-    this.dealt[seat] = false;
-    this.doubled[seat] = false;
-    this.revealed[seat] = false;
+    // 局中离开：手牌**不能**跟着人走。`autoAct` 是按 `hands[seat]` 把这一局打完的，清空之后
+    // 轮到这一座领出时 `pass()` 会抛「轮到你领出，必须出牌」，而 `tick()` 每 500ms 抛同一句、
+    // 谁都不再前进 —— 整桌永久卡死（评审 #3）。本局不会有新人坐上来（`join` 在
+    // bidding / playing 阶段直接 409），所以这些牌留在座位号上不会被人看到。
+    // 房间 / 结算阶段才清：那时才真的有下一位要坐。
+    if (!this.midRound()) {
+      this.hands[seat] = [];
+      this.dealt[seat] = false;
+      this.doubled[seat] = false;
+      this.revealed[seat] = false;
+    }
     this.pushEvent({ type: "leave", seat, at: now });
     this.rev++;
     this.log(`${s.nickname} 的座位被释放（${seat + 1} 号位）`);
@@ -798,6 +804,11 @@ export class Table {
 
   /** 正在叫牌 / 出牌（这两个阶段才有「轮到谁」与截止时间）。 */
   private cardPhase(): boolean {
+    return this.midRound();
+  }
+
+  /** 这一局还在进行：手牌属于「坐在这一位的那一局」，中途不能跟着人清掉。 */
+  private midRound(): boolean {
     return this.phase === "bidding" || this.phase === "playing";
   }
 
@@ -819,6 +830,15 @@ export class Table {
         return;
       }
       this.autoBid(seat, now);
+      return;
+    }
+    // 兜底：手牌空了却还轮到这一座（正常走不到 —— 出完最后一张就直接结算了）。真到了这里
+    // 不能再调 `pass()`：领出时它必抛，而 tick 每 500ms 抛一次会把整桌钉死。宁可跳过这一手。
+    if (!this.hands[seat].length) {
+      this.log(`第 ${seat + 1} 号位没有手牌却轮到他，跳过这一手`);
+      this.turn = ((seat + 1) % 3) as Seat;
+      this.deadlineAt = now + TURN_MS;
+      this.rev++;
       return;
     }
     const prev = this.lastPlay && this.lastPlay.seat !== seat ? this.lastPlay.combo : null;
