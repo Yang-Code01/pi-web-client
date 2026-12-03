@@ -321,7 +321,7 @@ const peerTools = [
         body: JSON.stringify({ peer: String(params?.peer ?? ""), text: String(params?.text ?? ""), via: "pi" }),
       });
       return textResult(
-        `发出去了（消息 id ${String(body.id ?? "").slice(0, 8)}…）。对方在线时会立刻收到；不在线就排队 24 小时。`,
+        `发出去了（消息 id ${String(body.id ?? "").slice(0, 8)}…）。对方在线时会立刻收到；不在线就排队，7 天内他上线后自动送到。`,
         { id: body.id },
       );
     },

@@ -3260,7 +3260,7 @@ function groupModal(opts: { preset?: string[]; groupId?: string }): void {
   ui.body.append(
     filter,
     list,
-    h("p", "note", tr("群消息由发送方逐个投给每位成员；离线的人上线后补发（最多 24 小时）。")),
+    h("p", "note", tr("群消息由发送方逐个投给每位成员；离线的人上线后补发（最多 7 天）。")),
   );
   ui.foot.append(btnEl(tr("取消"), "btn", closeLayer), goBtn);
   ui.mount();

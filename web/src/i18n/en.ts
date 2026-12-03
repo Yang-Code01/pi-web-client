@@ -4794,8 +4794,7 @@ export const en: Dict = {
   "群名（可以不填，先用成员名字）": "Group name (optional — defaults to member names)",
   群成员: "Members",
   "群成员 · {p1}": "Members · {p1}",
-  "群消息由发送方逐个投给每位成员；离线的人上线后补发（最多 24 小时）。":
-    "Group messages are delivered by the sender to each member; offline members get them when they come back (up to 24 hours).",
+  "群消息由发送方逐个投给每位成员；离线的人上线后补发（最多 7 天）。": "Group messages are delivered to each member by the sender; offline members get them when they are back (within 7 days).",
   "还有 {p1} 条固定消息": "{p1} more pinned",
   "这条太早了，往上翻翻聊天记录找找": "That message is too far back — scroll up in the history to find it",
   "退出「{p1}」？退出后收不到这个群的新消息，聊天记录还留在本机。":

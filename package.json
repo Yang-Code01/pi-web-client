@@ -141,6 +141,8 @@
     "test:peer": "node bridge/tests/peer-e2e.mjs && node bridge/tests/peer-history.mjs && node bridge/tests/peer-read-watermark.mjs && node bridge/tests/peer-group-e2e.mjs && node bridge/tests/peer-port-recovery.mjs && npm run test:updates",
     "test:updates": "node --experimental-strip-types bridge/tests/updates-lan-unit.mjs && node bridge/tests/peer-updates-e2e.mjs",
     "test:peer:ui": "node bridge/tests/peer-ui.mjs",
+    "test:peer-offline": "node bridge/tests/peer-offline-e2e.mjs",
+    "test:peer-offline:ui": "node bridge/tests/peer-offline-ui.mjs",
     "probe:bg-runs": "node probes/bg-runs.mjs",
     "probe:peer-progress": "node probes/peer-send-progress.mjs",
     "probe:peer-edit": "node probes/peer-message-edit.mjs",
