@@ -51,41 +51,58 @@ const ROUTES: Record<string, Route> = {
   "/api/peer/game/close": { method: "POST", run: (c) => c.peer.gameClose() },
 };
 
+/** 读请求体的结果：`ok:false` 表示「已经回好响应了，直接 return」。 */
+type BodyResult = { ok: true; body: unknown } | { ok: false };
+
+/**
+ * 读 POST 体；失败就地回 413 / 400 并返回 `ok:false`。
+ *
+ * 客户端传一半就断了（关页面 / 断网）时 socket 已经没了，再写响应只会得到
+ * ERR_STREAM_DESTROYED / 一条没人听的 error —— 和 http-io.readRawOr 同一道闸。
+ */
+async function readBodyOrVoid(ctx: PeerGameCtx): Promise<BodyResult> {
+  try {
+    return { ok: true, body: await ctx.readBody(ctx.req) };
+  } catch (err) {
+    if (ctx.res.destroyed || ctx.res.headersSent) return { ok: false };
+    // 两种原因分开报：太大是 413（用户能改），JSON 解析失败 / 断流是 400（客户端 bug）。
+    const tooLarge = err instanceof BodyTooLargeError || /too large/i.test((err as Error)?.message ?? "");
+    ctx.json(ctx.res, tooLarge ? 413 : 400, {
+      error: tooLarge ? "请求体太大了" : `请求体读不出来：${(err as Error)?.message ?? "不是合法的 JSON"}`,
+    });
+    return { ok: false };
+  }
+}
+
+/** 牌局错误原样回：`status` 与 409 一起带回来的最新快照都要透传到页面。 */
+function respondError(ctx: PeerGameCtx, err: unknown): void {
+  const anyErr = err as { status?: unknown; message?: unknown; state?: unknown };
+  const status = typeof anyErr?.status === "number" ? anyErr.status : 400;
+  const body: Record<string, unknown> = { error: String((err as Error).message ?? err) };
+  // 409「状态落后」会把最新快照带回来，页面拿它重放那一下，别在这儿吃掉。
+  if (anyErr?.state) body.state = anyErr.state;
+  ctx.json(ctx.res, status, body);
+}
+
 /** 认领了就返回 true（响应已经写过），不认识的路径返回 false 交回 index.ts。 */
 export async function handlePeerGameRoute(ctx: PeerGameCtx): Promise<boolean> {
   // `Object.hasOwn`：`ROUTES[path]` 会沿原型链认出 /toString、/constructor 这类路径。
   const path = ctx.url.pathname;
   if (!Object.hasOwn(ROUTES, path)) return false;
-  const route = ROUTES[path]!;
-  const method = ctx.req.method ?? "";
+  const route = ROUTES[path];
   // 方法必须和 peer 侧的端点成对：否则一次 GET（图片 src、链接预取）就能开桌 / 关桌 / 代打一步。
-  if (method !== route.method) return false;
+  if ((ctx.req.method ?? "") !== route.method) return false;
   let raw: unknown = {};
-  if (method === "POST") {
-    try {
-      raw = await ctx.readBody(ctx.req);
-    } catch (err) {
-      // 客户端传一半就断了（关页面 / 断网）：socket 已经没了，再写响应只会得到
-      // ERR_STREAM_DESTROYED / 一条没人听的 error —— 和 http-io.readRawOr 同一道闸。
-      if (ctx.res.destroyed || ctx.res.headersSent) return true;
-      // 两种原因分开报：太大是 413（用户能改），JSON 解析失败 / 断流是 400（客户端 bug）。
-      const tooLarge = err instanceof BodyTooLargeError || /too large/i.test((err as Error)?.message ?? "");
-      ctx.json(ctx.res, tooLarge ? 413 : 400, {
-        error: tooLarge ? "请求体太大了" : `请求体读不出来：${(err as Error)?.message ?? "不是合法的 JSON"}`,
-      });
-      return true;
-    }
+  if (route.method === "POST") {
+    const read = await readBodyOrVoid(ctx);
+    if (!read.ok) return true;
+    raw = read.body;
   }
   const body = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   try {
     ctx.json(ctx.res, 200, await route.run({ ...ctx, body }));
   } catch (err) {
-    const anyErr = err as { status?: unknown; message?: unknown; state?: unknown };
-    const status = typeof anyErr?.status === "number" ? anyErr.status : 400;
-    const errBody: Record<string, unknown> = { error: String((err as Error).message ?? err) };
-    // 409「状态落后」会把最新快照带回来，页面拿它重放那一下，别在这儿吃掉。
-    if (anyErr?.state) errBody.state = anyErr.state;
-    ctx.json(ctx.res, status, errBody);
+    respondError(ctx, err);
   }
   return true;
 }

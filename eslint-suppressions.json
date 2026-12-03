@@ -1378,7 +1378,7 @@
       "count": 1
     },
     "no-useless-assignment": {
-      "count": 4
+      "count": 1
     }
   },
   "bridge/src/pi.ts": {
@@ -2544,7 +2544,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 10

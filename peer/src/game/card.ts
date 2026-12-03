@@ -40,9 +40,10 @@ export function normalizeInvite(raw: unknown): GameInvite | null {
   return { tableId, token, host, ...(hostName ? { hostName } : {}) };
 }
 
-export function normalizeResult(raw: unknown): GameResultPayload | null {
-  if (!raw || typeof raw !== "object") return null;
-  const it = raw as Record<string, unknown>;
+/** 必填三项（host / tableId / roundId / delta）：任何一项不对就整帧丢掉。 */
+function requiredOf(
+  it: Record<string, unknown>,
+): Omit<GameResultPayload, "at" | "multiplier" | "landlordWin" | "seat" | "landlord"> | null {
   const tableId = typeof it.tableId === "string" ? it.tableId : "";
   const roundId = typeof it.roundId === "string" ? it.roundId : "";
   const host = typeof it.host === "string" ? it.host : "";
@@ -50,15 +51,29 @@ export function normalizeResult(raw: unknown): GameResultPayload | null {
   if (typeof it.delta !== "number" || !Number.isInteger(it.delta) || Math.abs(it.delta) > 100_000) return null;
   // 成绩必须带房主：去重键靠它，缺了就会和别的房主同号对局撞在一起。
   if (!TABLE_ID_RE.test(tableId) || !roundId || !NODE_RE.test(host)) return null;
-  const delta = it.delta;
-  const out: GameResultPayload = { host, tableId, roundId, delta };
-  // 只认真类型：`Number(null)` / `Number("")` 都是 0，脏字段会被当成合法时间/倍数/座位写进成绩。
+  return { host, tableId, roundId, delta: it.delta };
+}
+
+/**
+ * 可选字段：只认真类型。`Number(null)` / `Number("")` 都是 0，脏字段会被当成
+ * 合法的时间 / 倍数 / 座位写进成绩。
+ */
+function optionalOf(it: Record<string, unknown>): Omit<GameResultPayload, "host" | "tableId" | "roundId" | "delta"> {
+  const out: Omit<GameResultPayload, "host" | "tableId" | "roundId" | "delta"> = {};
   if (typeof it.at === "number" && Number.isFinite(it.at)) out.at = it.at;
   if (typeof it.multiplier === "number" && Number.isFinite(it.multiplier)) out.multiplier = it.multiplier;
   if (typeof it.landlordWin === "boolean") out.landlordWin = it.landlordWin;
   if (typeof it.seat === "number" && Number.isInteger(it.seat)) out.seat = it.seat;
   if (typeof it.landlord === "boolean") out.landlord = it.landlord;
   return out;
+}
+
+export function normalizeResult(raw: unknown): GameResultPayload | null {
+  if (!raw || typeof raw !== "object") return null;
+  const it = raw as Record<string, unknown>;
+  const required = requiredOf(it);
+  if (!required) return null;
+  return { ...required, ...optionalOf(it) };
 }
 
 /** 邀请卡上那句给旧版本看的正文。 */

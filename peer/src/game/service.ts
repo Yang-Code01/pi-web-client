@@ -236,33 +236,40 @@ export class GameService {
   async join(input: unknown): Promise<{ state: TableSnapshot }> {
     const invite = normalizeInvite(input);
     if (!invite) throw new GameError("邀请卡格式不对", 400);
-    if (
-      this.table &&
-      !this.table.isClosed &&
-      this.current?.role === "host" &&
-      this.current.tableId !== invite.tableId
-    ) {
-      throw new GameError("你已经开了一张桌，先关掉它", 409);
-    }
+    this.assertCanJoin(invite);
     // 已经坐在别人的桌上（guest）时点另一张邀请卡：先把旧座位退掉。
     // 不退的话旧桌会留一个幽灵座位（局中不会被掉线扫描清掉，要等本局结算），
     // 这边也会把旧桌结算的成绩当成「来路不明」丢掉。
     if (this.current && this.current.tableId !== invite.tableId) await this.leave();
-    if (invite.host === this.deps.nodeId) {
-      if (this.table?.tableId !== invite.tableId || this.table.token !== invite.token || this.table.isClosed) {
-        throw new GameError("这张桌已经散了", 410);
-      }
-      const state = this.table.join(this.deps.nodeId, this.deps.nickname());
-      this.current = {
-        tableId: invite.tableId,
-        token: invite.token,
-        host: invite.host,
-        role: "host",
-        key: this.table.seatKey(this.deps.nodeId) ?? undefined,
-      };
-      this.save();
-      return { state };
+    return invite.host === this.deps.nodeId ? this.joinOwn(invite) : this.joinRemote(invite);
+  }
+
+  /** 开着自己的桌时不能再进别人的桌：先关掉，别留两张桌。 */
+  private assertCanJoin(invite: GameInvite): void {
+    const mine = this.current;
+    if (!this.table || this.table.isClosed || mine?.role !== "host") return;
+    if (mine.tableId !== invite.tableId) throw new GameError("你已经开了一张桌，先关掉它", 409);
+  }
+
+  /** 邀请卡指向本机：不用出站，直接在自己的 `Table` 上坐回去。 */
+  private joinOwn(invite: GameInvite): { state: TableSnapshot } {
+    if (this.table?.tableId !== invite.tableId || this.table.token !== invite.token || this.table.isClosed) {
+      throw new GameError("这张桌已经散了", 410);
     }
+    const state = this.table.join(this.deps.nodeId, this.deps.nickname());
+    this.current = {
+      tableId: invite.tableId,
+      token: invite.token,
+      host: invite.host,
+      role: "host",
+      key: this.table.seatKey(this.deps.nodeId) ?? undefined,
+    };
+    this.save();
+    return { state };
+  }
+
+  /** 邀请卡指向别人：出站去房主那台，把座位口令带回来存好。 */
+  private async joinRemote(invite: GameInvite): Promise<{ state: TableSnapshot }> {
     const joined = await this.remote<TableSnapshot>({ ...invite, role: "guest" }, "join", {
       ...invite,
       nodeId: this.deps.nodeId,
@@ -350,7 +357,7 @@ export class GameService {
     // 只认「发件人就是房主、而且我确实坐在这张桌上」的成绩：否则任何联系人发一条带
     // gameResult 的消息就能往成绩册里写任意分数（评审 #10，成绩就没可信度了）。
     const mine = this.current;
-    if (rec.host !== from || !mine || mine.tableId !== rec.tableId || mine.host !== rec.host) {
+    if (rec.host !== from || mine?.tableId !== rec.tableId || mine?.host !== rec.host) {
       this.deps.log(`忽略一张来路不明的斗地主成绩（${from || "未知"} ← 桌 ${rec.tableId}）`);
       return false;
     }
