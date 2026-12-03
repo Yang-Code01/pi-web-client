@@ -756,6 +756,36 @@ if (!NO_UI) {
           .count()) === 0,
       );
     }
+    // 记牌器：钉在右侧空地，不许压在手牌 / 操作行上（用户报过「记牌器会挡住牌」）
+    await page.locator(".ddz-bar button", { hasText: "记牌器" }).click();
+    await page.waitForSelector(".ddz-counter:not([hidden])", { timeout: 5000 });
+    await sleep(250);
+    const counterGeom = await page.evaluate(() => {
+      const felt = document.querySelector(".ddz-felt").getBoundingClientRect();
+      const rel = (el) => {
+        const r = el.getBoundingClientRect();
+        return { l: r.left - felt.left, t: r.top - felt.top, r: r.right - felt.left, b: r.bottom - felt.top };
+      };
+      const ov = (a, b) =>
+        Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+      const counter = rel(document.querySelector(".ddz-counter"));
+      const cards = [...document.querySelectorAll(".ddz-hand .pc")].map(rel);
+      return {
+        cards: cards.reduce((n, c) => n + ov(counter, c), 0),
+        actions: ov(counter, rel(document.querySelector(".ddz-actions"))),
+        outside:
+          Math.max(0, -counter.l) +
+          Math.max(0, -counter.t) +
+          Math.max(0, counter.r - felt.width) +
+          Math.max(0, counter.b - felt.height),
+      };
+    });
+    check(
+      "记牌器不压手牌 / 操作行、不出毡面",
+      counterGeom.cards === 0 && counterGeom.actions === 0 && counterGeom.outside === 0,
+      JSON.stringify(counterGeom),
+    );
+    await page.locator(".ddz-bar button", { hasText: "记牌器" }).click();
     const quick = page.locator(".ddz-quick");
     if (await quick.count()) {
       const opts = await quick.locator("option").count();

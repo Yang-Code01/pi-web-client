@@ -1162,8 +1162,12 @@
   position: absolute;
   z-index: 11;
   right: 10px;
-  bottom: 8px;
+  /* 位置由 TableView.placeCounter() 算好写进 style（上排座位卡下沿 → 手牌/操作行上沿之间的空地）：
+     原来贴底（bottom: 8px）正好压住手牌右半边和操作行。 */
+  top: 226px;
   width: 268px;
+  max-height: 320px;
+  overflow: auto;
   padding: 9px 10px 10px;
   border-radius: 12px;
   background: rgba(6, 30, 18, 0.94);

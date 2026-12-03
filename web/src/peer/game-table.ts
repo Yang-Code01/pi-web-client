@@ -80,6 +80,8 @@ export class TableView {
   private readonly emoteRow: HTMLElement;
   /** 道具盘：只由「🎁」按钮和选目标这两处开关。 */
   private readonly propTray: HTMLElement;
+  /** 操作行（量记牌器的落点要用它的上沿）。 */
+  private readonly actionsEl: HTMLElement;
 
   private roundKey = "";
   private handOrderKey = "";
@@ -141,6 +143,7 @@ export class TableView {
     this.aimTip = lay.aimTip;
     this.emoteRow = lay.emoteRow;
     this.propTray = lay.propTray;
+    this.actionsEl = lay.actions;
     this.seats.push(...lay.seats);
     this.zones.push(...lay.zones);
     this.stamps.push(...lay.stamps);
@@ -160,6 +163,7 @@ export class TableView {
   /** 窗口 / 外壳尺寸变了之后重铺手牌（`--ov` 依赖容器宽度）。 */
   relayout(): void {
     this.layoutHand();
+    this.placeCounter();
   }
 
   // ---------------------------------------------------------------- 更新
@@ -493,6 +497,27 @@ export class TableView {
     this.sfx.coin();
   }
 
+  /**
+   * 记牌器的落点：右侧那块「上排座位卡下沿 → 手牌 / 操作行上沿」的空地。
+   * 原来贴底（bottom: 8px）正好压住手牌右半边和操作行（D521 之后用户报的「挡住牌」）。
+   * 档位太矮（900×640）时让它自己变矮滚动，也绝不压在牌上。
+   */
+  private placeCounter(): void {
+    if (!this.counterOpen) return;
+    const felt = this.feltEl.getBoundingClientRect();
+    // 只看**上排**两张座位卡：自己那张在左下角，拿它的下沿会把记牌器直接推到桌面最底
+    const upper = this.seats
+      .map((s) => s.root.getBoundingClientRect())
+      .filter((r) => r.top + r.height / 2 < felt.top + felt.height / 2)
+      .map((r) => r.bottom - felt.top);
+    const seatBottom = upper.length ? Math.max(...upper) : 0;
+    const top = Math.max(8, seatBottom + 10);
+    const bottom =
+      Math.min(this.handEl.getBoundingClientRect().top, this.actionsEl.getBoundingClientRect().top) - felt.top - 10;
+    this.counterEl.style.top = `${top}px`;
+    this.counterEl.style.maxHeight = `${Math.max(96, bottom - top)}px`;
+  }
+
   private paintCounter(snap: TableSnapshot): void {
     this.counterEl.hidden = !this.counterOpen;
     if (!this.counterOpen) return;
@@ -521,6 +546,7 @@ export class TableView {
     const head = h("div", "ddz-counter-h");
     head.append(h("span", "", tr("记牌器")), h("span", "ddz-muted", tr("剩几张没见")));
     this.counterEl.replaceChildren(head, rows);
+    this.placeCounter();
   }
 
   private toggleCounter(): void {
