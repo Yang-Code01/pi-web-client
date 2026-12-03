@@ -198,7 +198,7 @@
     "test:gh-setup": "node --experimental-strip-types bridge/tests/gh-setup-unit.mjs && node --experimental-strip-types bridge/tests/gitpr-rest-e2e.mjs",
     "test:workflow": "node --experimental-strip-types web/tests/panel-tabs-unit.mjs && node --experimental-strip-types web/tests/workflow-unit.mjs && node --experimental-strip-types web/tests/workflow-artifacts-unit.mjs && node --experimental-strip-types web/tests/workflow-graph-unit.mjs && node --experimental-strip-types web/tests/workflow-edit-unit.mjs && node --experimental-strip-types bridge/tests/workflow-guard-unit.mjs && node --experimental-strip-types bridge/tests/workflows-unit.mjs",
     "probe:peer-viewer": "node probes/peer-viewer-mixed.mjs",
-    "probe:learning": "node probes/learning-zero-trace.mjs",
+    "probe:learning": "node probes/learning-zero-trace.mjs && node probes/learning-list.mjs",
     "probe:peer-compose": "node probes/peer-compose-files.mjs"
   },
   "dependencies": {

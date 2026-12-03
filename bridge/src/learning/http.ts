@@ -126,7 +126,11 @@ async function topicRoute(ctx: LearningHttpCtx, method: string, rest: string): P
     return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
   }
   if (!action && method === "GET") {
-    const { meta, qa } = ctx.store.readTopic({ wsKey: text(ctx.url.searchParams.get("ws")), slug });
+    const { meta, qa } = ctx.store.readTopic({
+      wsKey: text(ctx.url.searchParams.get("ws")),
+      slug,
+      location: locationOf(ctx.url.searchParams.get("location")),
+    });
     return reply(ctx, { meta, qa });
   }
   return false;

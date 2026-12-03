@@ -12,7 +12,8 @@
  */
 import { createEl as el } from "./chat.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
-import { initMessage, parseFrame } from "./learning/frame.ts";
+import { initMessage, parseFrame, NO_WORKSPACE } from "./learning/frame.ts";
+import { normalizeWsPath } from "./nowchip.ts";
 import { getLang, tr } from "./i18n/index.ts";
 import type { SheetHost } from "./sheet-host.ts";
 
@@ -27,11 +28,15 @@ function frameSrc(): string {
 /**
  * 打开 Learning。
  *
+ * `cwd` 是当前会话的工作目录：学习台按工作区分开存，所以子页面必须知道这一份 #865）。归一化在这里
+ * 做一次（与主站 `wsOf()` 同一口径），没开会话就给它 `NO_WORKSPACE`。
+ *
  * `host` 是 App 的面板接口（`sheet-host.ts`）：这里只管建 DOM 与接线，关窗、Esc 栈、层级让位
  * 都交给宿主。焦点在 iframe 里时主文档收不到 keydown —— 子页面按 Esc 会 postMessage 回来
  * （内网通那扇同款），这里接住并关窗。
  */
-export function openLearningSheet(host: SheetHost): void {
+export function openLearningSheet(host: SheetHost, cwd = ""): void {
+  const wsKey = normalizeWsPath(cwd) || NO_WORKSPACE;
   const restoreTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   host.begin("learning");
   const back = el("div", "sheet-back center learning-back");
@@ -83,10 +88,11 @@ export function openLearningSheet(host: SheetHost): void {
     /* ignore */
   }
 
-  // iframe 起来之后把主站现在的偏好推给它（这条消息只有语言：主题与字号倍率走同源 `localStorage`
-  // 与父窗口的 `zoom`，多送一份就是第二个真相）。
+  // iframe 起来之后把主站现在的偏好推给它（语言 + 当前工作区；主题与字号倍率走同源 `localStorage`
+  // 与父窗口的 `zoom`，多送一份就是第二个真相）。这扇窗是模态的，开着的时候用户换不了会话，
+  // 所以只发一次就够。
   const onLoad = (): void => {
-    frame.contentWindow?.postMessage(initMessage(getLang()), location.origin);
+    frame.contentWindow?.postMessage(initMessage(getLang(), wsKey), location.origin);
   };
   frame.addEventListener("load", onLoad);
 

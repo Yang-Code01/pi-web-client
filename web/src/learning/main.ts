@@ -1,29 +1,82 @@
 /**
- * 学习台正在建设中：入口、开关与这扇窗已经能用，内容随后就到。
+ * Learning 子应用的入口（#864 / #865）。
+ *
+ * 地址即状态：`#/` 列表、`#/o/<root>` 只读看另一套根、`#/t/<slug>` 占位学习页、`#/ro/<root>/<slug>`
+ * 只读看另一套根里的某一份。用 hash 而不是自建状态机，是因为弹窗关上再打开（甚至刷新 iframe）之后
+ * 还得回到同一页 —— 而且 #866 换成真学习页时路由不用动。
+ *
+ * 工作区由主站经 `learning:init` 送进来（列表按工作区分开存）。它没到之前先不画：几十毫秒的事，
+ * 画错工作区反而更晃眼；1 秒还没到就当成「没有会话」兜底，省得直接打开 `/learning` 时一片空白。
  */
 import { applyLang, bootLang, getLang, isLang, tr } from "../i18n/index.ts";
 import { bootTheme } from "../theme.ts";
-import { parseFrame } from "./frame.ts";
+import type { LearningLocation } from "./api.ts";
+import { el } from "./dom.ts";
+import { NO_WORKSPACE, parseFrame } from "./frame.ts";
+import { TopicList } from "./list.ts";
+import { mountTopic } from "./topic.ts";
 import "./learning.css";
 
 applyLang(bootLang());
 bootTheme();
 
 const root = document.getElementById("learning-root");
+let ws = NO_WORKSPACE;
+let ready = false;
 
-/** 现在这个页面只有一个占位说明：内容（列表页 / 学习页）从 #865 起陆续进来。 */
-function paint(): void {
-  if (!root) return;
-  root.replaceChildren();
-  const title = document.createElement("h1");
-  title.className = "ln-title";
-  title.textContent = tr("Learning");
-  const note = document.createElement("p");
-  note.className = "ln-soon";
-  note.textContent = tr("学习台正在建设中：入口、开关与这扇窗已经能用，内容随后就到。");
-  root.append(title, note);
+function isLocation(value: string): value is LearningLocation {
+  return value === "workspace" || value === "global";
 }
-paint();
+
+function route(): void {
+  if (!root) return;
+  if (!ready) {
+    root.replaceChildren(el("p", "ln-muted", tr("正在打开…")));
+    return;
+  }
+  const hash = location.hash || "#/";
+  const readOnlyTopic = /^#\/ro\/([^/]+)\/(.+)$/.exec(hash);
+  if (readOnlyTopic && isLocation(readOnlyTopic[1])) {
+    const from = readOnlyTopic[1];
+    mountTopic(root, decodeURIComponent(readOnlyTopic[2]), {
+      ws: () => ws,
+      back: () => {
+        location.hash = `#/o/${from}`;
+      },
+      readonly: from,
+    });
+    return;
+  }
+  const topic = /^#\/t\/(.+)$/.exec(hash);
+  if (topic) {
+    mountTopic(root, decodeURIComponent(topic[1]), {
+      ws: () => ws,
+      back: () => {
+        location.hash = "#/";
+      },
+      readonly: null,
+    });
+    return;
+  }
+  const other = /^#\/o\/([^/]+)$/.exec(hash);
+  const page = new TopicList(
+    root,
+    {
+      ws: () => ws,
+      open: (slug, readOnly) => {
+        const target = encodeURIComponent(slug);
+        location.hash = readOnly ? `#/ro/${readOnly}/${target}` : `#/t/${target}`;
+      },
+      go: (next) => {
+        location.hash = next;
+      },
+    },
+    other && isLocation(other[1]) ? other[1] : null,
+  );
+  page.mount();
+}
+
+window.addEventListener("hashchange", route);
 
 window.addEventListener("message", (ev) => {
   // 同源 + 只能来自父窗口（主站）。两个都查，缺一个就等于谁都能改你的语言。
@@ -34,8 +87,20 @@ window.addEventListener("message", (ev) => {
   // 重跑一次 `bootTheme()` 就是「读现在那份」，不另存第二个真相。
   if (isLang(msg.lang) && msg.lang !== getLang()) applyLang(msg.lang);
   bootTheme();
-  paint();
+  const changed = !ready || msg.ws !== ws;
+  ws = msg.ws;
+  ready = true;
+  if (changed) route();
 });
+
+// 直接打开 `/learning`（没有父窗口送 init）时别一直空着：1 秒后按「没有会话」起步。
+setTimeout(() => {
+  if (ready) return;
+  ready = true;
+  route();
+}, 1000);
+
+route();
 
 // 焦点在 iframe 里时主文档收不到 keydown：转达「按了 Esc」，由外层关窗。
 window.addEventListener("keydown", (ev) => {

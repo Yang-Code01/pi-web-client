@@ -4747,7 +4747,7 @@ export class App {
       btn.title = tr("Learning：问一句，AI 边讲边画一张图讲给你听");
       btn.dataset.act = "learning";
       btn.onclick = () => {
-        void import("./learning-sheet.ts").then((m) => m.openLearningSheet(this.sheetHost()));
+        void import("./learning-sheet.ts").then((m) => m.openLearningSheet(this.sheetHost(), this.session?.cwd ?? ""));
       };
       this.learningBtn = btn;
     }

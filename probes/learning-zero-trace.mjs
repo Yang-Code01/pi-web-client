@@ -79,6 +79,12 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/healthz") return json(200, { ok: true });
   if (url.pathname === "/api/me") return json(200, ME);
   if (url.pathname === "/api/git") return json(200, { repo: null });
+  // 列表页起来就会要这两口（#865）：不给的话它会把「404」写在页面上，而这个探针查的是
+  // 「iframe 里不是 404」—— 假的真不了，该给的接口还是得给。
+  if (url.pathname === "/api/learning/topics") {
+    return json(200, { ok: true, location: "workspace", topics: [], other: { location: "global", count: 0 } });
+  }
+  if (url.pathname === "/api/learning/settings") return json(200, { ok: true, settings: { location: "workspace" } });
   // 桥的 serveStatic 对 `/learning` 的改写：不这么写就会给 index.html（聊天界面）。
   const clean = url.pathname === "/learning" || url.pathname === "/learning/" ? "/learning.html" : url.pathname;
   const rel = clean === "/" ? "index.html" : clean.replace(/^\//, "");

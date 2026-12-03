@@ -80,10 +80,7 @@ test("写问答：一个问答一个文件，列台能读出「最后问的问�
 
   const detail = store.readTopic({ wsKey: WS_A, slug });
   assert.equal(detail.meta.title, "索引");
-  assert.deepEqual(
-    detail.qa.map((x) => x.id).sort(),
-    ["q1", "q2"],
-  );
+  assert.deepEqual(detail.qa.map((x) => x.id).sort(), ["q1", "q2"]);
   assert.equal(detail.qa.find((x) => x.id === "q2").q, "第二问");
 });
 

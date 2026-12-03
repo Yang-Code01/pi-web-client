@@ -85,11 +85,7 @@ function wsKeyOf(raw: unknown): string {
 
 /** 工作区目录名：`proj-a-1a2b3c4d`。带哈希是因为两台机器的同名目录不能撞在一起。 */
 function wsDirOf(wsKey: string): string {
-  const base = wsKey
-    .replace(/\\/g, "/")
-    .replace(/\/+$/, "")
-    .split("/")
-    .pop();
+  const base = wsKey.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop();
   const name =
     (base ?? "")
       .toLowerCase()
@@ -246,10 +242,7 @@ export class LearningStore {
 
   private readMeta(location: LearningLocation, wsKey: string, rawSlug: string): TopicMeta | null {
     const slug = slugOf(rawSlug);
-    const got = readJsonChecked<Partial<TopicMeta>>(
-      path.join(this.topicDir(location, wsKey, slug), "topic.json"),
-      {},
-    );
+    const got = readJsonChecked<Partial<TopicMeta>>(path.join(this.topicDir(location, wsKey, slug), "topic.json"), {});
     if (!got.ok || !got.value || typeof got.value !== "object") return null;
     const value = got.value;
     if (typeof value.title !== "string") return null;
@@ -289,10 +282,11 @@ export class LearningStore {
     writeJson(path.join(this.topicDir(location, wsKey, slug), "qa", `${id}.json`), { ...input.qa, id });
     // 「最近使用」按最后问的那句算：列表页靠它排序，不去扫全部问答文件。
     const at = typeof input.qa.at === "number" ? input.qa.at : Date.now();
-    if (at > meta.updatedAt) writeJson(path.join(this.topicDir(location, wsKey, slug), "topic.json"), {
-      ...meta,
-      updatedAt: at,
-    });
+    if (at > meta.updatedAt)
+      writeJson(path.join(this.topicDir(location, wsKey, slug), "topic.json"), {
+        ...meta,
+        updatedAt: at,
+      });
   }
 
   // ------------------------------------------------------------ 软删 / 回收处

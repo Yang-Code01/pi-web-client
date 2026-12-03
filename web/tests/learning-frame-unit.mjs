@@ -9,10 +9,24 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initMessage, parseFrame } from "../src/learning/frame.ts";
+import { initMessage, NO_WORKSPACE, parseFrame } from "../src/learning/frame.ts";
 
-test("认得的初始化消息：语言各就各位", () => {
-  assert.deepEqual(parseFrame({ type: "learning:init", lang: "ja" }), { type: "learning:init", lang: "ja" });
+test("认得的初始化消息：语言与工作区各就各位", () => {
+  assert.deepEqual(parseFrame({ type: "learning:init", lang: "ja", ws: "F:/proj-a" }), {
+    type: "learning:init",
+    lang: "ja",
+    ws: "F:/proj-a",
+  });
+});
+
+test("工作区缺了 / 是空串：兜底成「没有会话」，但消息还是初始化消息", () => {
+  for (const ws of [undefined, null, "", "   ", 3]) {
+    assert.deepEqual(parseFrame({ type: "learning:init", lang: "en", ws }), {
+      type: "learning:init",
+      lang: "en",
+      ws: NO_WORKSPACE,
+    });
+  }
 });
 
 test("子页面的 Esc 转达：只认这一个类型", () => {
@@ -34,8 +48,10 @@ test("语言是空串 / 非字符串就不算初始化消息", () => {
   assert.equal(parseFrame({ ...ok, lang: null }), null);
 });
 
-test("主站那侧拼消息：给空了就用默认值，绝不发出空串", () => {
-  assert.deepEqual(initMessage("en"), { type: "learning:init", lang: "en" });
+test("主站那侧拼消息：语言给空了就用默认值，工作区给空了落到 NO_WORKSPACE", () => {
+  assert.deepEqual(initMessage("en", "F:/proj-a"), { type: "learning:init", lang: "en", ws: "F:/proj-a" });
   assert.equal(initMessage("").lang, "zh-Hans");
   assert.equal(initMessage("   ").lang, "zh-Hans");
+  assert.equal(initMessage("en").ws, NO_WORKSPACE);
+  assert.equal(initMessage("en", "  ").ws, NO_WORKSPACE);
 });

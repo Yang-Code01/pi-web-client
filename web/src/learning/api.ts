@@ -1,0 +1,107 @@
+/**
+ * `/api/learning/*` 的 fetch 封装（#865）。
+ *
+ * 同一个 origin（`/learning` 与 `/` 同源），所以 cookie 自动带上，不必自己塞令牌。桥那边每个
+ * handler 都兜住了异常；这里要做的只是把「桥没回话 / 回了错误」翻成一句人话，交给页面显示 ——
+ * 列表页宁可写「桥没起来」，也不要白屏。
+ */
+import { tr } from "../i18n/index.ts";
+
+export type LearningLocation = "workspace" | "global";
+
+/** 列表页一行（与 `bridge/src/learning/store.ts` 的 `TopicRow` 字段一一对应）。 */
+export interface TopicRow {
+  slug: string;
+  title: string;
+  /** 用户当初写的那句话（开题跑完前 title 与它相同）。 */
+  asks: string;
+  lastQuestion: string | null;
+  qaCount: number;
+  updatedAt: number;
+}
+
+export interface TopicList {
+  location: LearningLocation;
+  topics: TopicRow[];
+  /** 另一套根里还有几份（列表页那句「另有一份在 X」）。 */
+  other: { location: LearningLocation; count: number };
+}
+
+export interface DeletedRow {
+  name: string;
+  slug: string;
+  title: string;
+  deletedAt: number;
+}
+
+export interface TopicDetail {
+  meta: { slug: string; title: string; ask: string; path?: string; createdAt: number; updatedAt: number };
+  qa: { id: string; at: number; q: string }[];
+}
+
+/** 桥回的错误体：`{ ok:false, code, error }`。错误文案原样给页面，别自己编。 */
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/learning${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error(tr("桥没有回话（可能没在运行）"));
+  }
+  let body: Record<string, unknown> | null = null;
+  try {
+    body = (await res.json()) as Record<string, unknown>;
+  } catch {
+    /* 不是 JSON：多半是被代理 / 登录页挡了，下面按状态码给一句话 */
+  }
+  if (!res.ok || body?.ok === false) {
+    const said = typeof body?.error === "string" ? body.error : "";
+    throw new Error(said || tr("桥回了 {status}，不是预期的答复", { status: res.status }));
+  }
+  return body as T;
+}
+
+const q = (params: Record<string, string | undefined>): string => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) search.set(key, value);
+  const text = search.toString();
+  return text ? `?${text}` : "";
+};
+
+export function listTopics(input: { ws: string; location?: LearningLocation }): Promise<TopicList> {
+  return call<TopicList>(`/topics${q({ ws: input.ws, location: input.location })}`);
+}
+
+export function createTopic(input: { ws: string; title: string }): Promise<{ topic: { slug: string; title: string } }> {
+  return call(`/topics`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function readTopic(input: { ws: string; slug: string; location?: LearningLocation }): Promise<TopicDetail> {
+  return call<TopicDetail>(`/topics/${encodeURIComponent(input.slug)}${q({ ws: input.ws, location: input.location })}`);
+}
+
+export function deleteTopic(input: { ws: string; slug: string }): Promise<{ name: string }> {
+  return call(`/topics/${encodeURIComponent(input.slug)}/delete`, {
+    method: "POST",
+    body: JSON.stringify({ ws: input.ws }),
+  });
+}
+
+export function listDeleted(input: { ws: string }): Promise<{ items: DeletedRow[] }> {
+  return call(`/deleted${q({ ws: input.ws })}`);
+}
+
+export function restoreTopic(input: { ws: string; name: string }): Promise<{ slug: string }> {
+  return call(`/deleted/restore`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getSettings(): Promise<{ settings: { location: LearningLocation } }> {
+  return call(`/settings`);
+}
+
+export function setLocation(location: LearningLocation): Promise<{ settings: { location: LearningLocation } }> {
+  return call(`/settings`, { method: "POST", body: JSON.stringify({ location }) });
+}
