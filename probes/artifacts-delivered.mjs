@@ -15,7 +15,7 @@
  * 两个 Windows 上的坑（已修，写在这里免得下个人再踩）：手写会话头行要 `version: 3`、`session_info`
  * 与 `model_change` 开头、条目用 `parentId` 串成链、工具调用后面跟 `toolResult`，否则桥会把它当成
  * 另一份空会话（id 都给你改掉、产物一个没有）；`os.tmpdir()` 在 Windows 上是 8.3 短名，`mkdtemp`
- * 会照拄，必须先用 `realpathSync.native` 展开。桥刚起步时还偶尔抢在 ws 前面读到空历史，所以整页重试最多三次。
+ * 会照抄，必须先用 `realpathSync.native` 展开。桥刚起步时还偶尔抢在 ws 前面读到空历史，所以整页重试最多三次。
  *
  *   node probes/artifacts-delivered.mjs
  */

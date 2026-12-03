@@ -326,7 +326,11 @@ export class ArtifactsSheet {
     ctl.append(open);
     // 点行本身 = 预览（不关产物面板，D308）；diff 只留「看改动」那颗按钮 ——
     // 以前点行是「有可比改动就看改动」，用户看着这一行只想要文件本身。
-    row.onclick = () => void this.host.openPreview(r.path);
+    // 例外：已删除的行磁盘上已经不在了，预览只会是一屏报错；那种行点开仍是删除的 diff。
+    row.onclick = () => {
+      if (r.status === "deleted" && r.diffable) void this.openDiffSheet(sessionId, r.path, data);
+      else void this.host.openPreview(r.path);
+    };
     row.append(label, hint, ctl, el("span", `art-badge st-${r.status}`, this.artStatusLabel(r.status)));
     return row;
   }
