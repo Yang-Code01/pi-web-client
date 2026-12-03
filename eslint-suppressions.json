@@ -3134,11 +3134,8 @@
     "@typescript-eslint/no-base-to-string": {
       "count": 3
     },
-    "@typescript-eslint/no-empty-function": {
-      "count": 1
-    },
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 13
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 4
@@ -3156,16 +3153,13 @@
       "count": 19
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 40
+      "count": 33
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 9
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 328
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
+      "count": 310
     },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 1
@@ -3183,7 +3177,7 @@
       "count": 1
     },
     "complexity": {
-      "count": 42
+      "count": 41
     },
     "max-lines": {
       "count": 1
@@ -3195,7 +3189,7 @@
       "count": 7
     },
     "no-useless-assignment": {
-      "count": 5
+      "count": 3
     }
   },
   "web/src/argview.ts": {

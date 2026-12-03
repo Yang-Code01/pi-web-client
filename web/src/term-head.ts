@@ -1,5 +1,5 @@
 /**
- * 终端 dock 的头部（D505「叠块」，替换 D501 的标签条 + 卡片行）：人 / AI 两段，各用图标分开。
+ * 终端 dock 的头部（D506「叠块」，替换 D501 的标签条 + 卡片行）：人 / AI 两段，各用图标分开。
  *
  * 每段是一叠块：图标 + 这一段的台数 + 最前面那一台的块（状态点 + 名字 + 状态词）。点图标或叠块展开
  * 这一段的全部终端（横排在头部下方的一条里），点里面某一块切过去。人和 AI 只靠图标与位置区分，
@@ -90,7 +90,7 @@ interface TraySec {
 /** 「人 / AI」两段的图标：人形 `users`，AI 用机器人头 `robot`（以前是 `sparkle`，14px 下两颗星糊成一团）。 */
 const GROUP_ICON = { mine: "users", ai: "robot" } as const;
 
-/** 管理员终端的行首标记：盾形图标，谁提权的看这一行就知道（D505）。 */
+/** 管理员终端的行首标记：盾形图标，谁提权的看这一行就知道（D506）。 */
 function adminMark(): HTMLElement {
   const box = el("span", "term-blk-admin");
   box.hidden = true;
@@ -350,7 +350,7 @@ export class TermHead {
     box.type = "button";
     box.dataset.id = item.id;
     const dot = el("span", "term-blk-dot");
-    // D505：管理员终端不再在头部挂旗，改在它自己那一行的行首（盾形图标），
+    // D506：管理员终端不再在头部挂旗，改在它自己那一行的行首（盾形图标），
     // 一行一台终端，谁提权的看这一行就知道。
     const admin = adminMark();
     const name = el("span", "term-blk-name");

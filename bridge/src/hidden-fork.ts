@@ -13,7 +13,7 @@
  *
  * 只补默认值：调用方自己写了 `windowsHide` 的仍按它自己的来。非 Windows 上是 no-op。
  *
- * 记在 D506。验证：`.scratch/watch-console-win2.ps1`（`EnumWindows` 每 25ms 抓一次 `ConsoleWindowClass` 的新窗口）——
+ * 记在 D507。验证：`.scratch/watch-console-win2.ps1`（`EnumWindows` 每 25ms 抓一次 `ConsoleWindowClass` 的新窗口）——
  * 改前每次 `term.close` 都会冒出一扇，改后不再出现。
  */
 import { createRequire } from "node:module";

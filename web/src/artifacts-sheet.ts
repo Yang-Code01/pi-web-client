@@ -46,7 +46,8 @@ export class ArtifactsSheet {
    * D208: 产物弹窗（方案 A「设置式分组」，原型 web/prototype/artifacts-console.html 的 A）。
    * 外壳同设置页 .st-console：左栏「状态 / 来源」分组带计数；右栏是统计卡 + 排序与路径预览栏 + 清单。
    * 「状态不是工具名」—— 每行的 新增/修改 来自桥对「写入前的原文」和现在的文件的比较，所以 write 覆盖一个已有文件会显示「修改」。
-   * 点一行直接开独立 diff 弹窗（C 方案）；没有可对比的改动就直接在预览里打开。
+   * 点一行就在查看器里预览那个文件（键盘 Enter / 空格落在行上也一样，和行里的「预览」同一条路）；
+   * 要对比写入前后的差异点行里的「看改动」（C 方案独立 diff 弹窗）—— 行管「看文件」，按钮管「看改了什么」。
    */
   async openArtifactsSheet(): Promise<void> {
     if (!this.host.currentId) return;
@@ -89,7 +90,7 @@ export class ArtifactsSheet {
     main.append(nav, pane);
 
     const foot = el("footer", "st-foot");
-    const defaultHint = tr("左栏按状态 / 来源筛选；点一行看它的改动，右边的「预览」直接在查看器里打开");
+    const defaultHint = tr("左栏按状态 / 来源筛选；点一行在查看器里预览，行里的「看改动」对比写入前后的差异");
     const hint = el("span", "st-foot__hint", defaultHint);
     foot.append(hint, el("span", "st-foot__meta", "pi-web-client"));
     sheet.append(head, main, foot);
@@ -323,9 +324,11 @@ export class ArtifactsSheet {
       void this.host.openPreview(r.path);
     };
     ctl.append(open);
-    // 点行本身还是「主操作」：有可比改动就看改动，没有就看文件（和以前一致）。
+    // 点行本身 = 预览（不关产物面板，D308）；diff 只留「看改动」那颗按钮 ——
+    // 以前点行是「有可比改动就看改动」，用户看着这一行只想要文件本身。
+    // 例外：已删除的行磁盘上已经不在了，预览只会是一屏报错；那种行点开仍是删除的 diff。
     row.onclick = () => {
-      if (r.diffable) void this.openDiffSheet(sessionId, r.path, data);
+      if (r.status === "deleted" && r.diffable) void this.openDiffSheet(sessionId, r.path, data);
       else void this.host.openPreview(r.path);
     };
     row.append(label, hint, ctl, el("span", `art-badge st-${r.status}`, this.artStatusLabel(r.status)));
