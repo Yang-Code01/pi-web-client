@@ -196,8 +196,12 @@ await page.locator('.term-grp[data-group="mine"] .term-gbtn').focus();
 await page.keyboard.press("Escape");
 ok(await waitFor(async () => minePop().isHidden(), 2000), "Esc 收起列表");
 await openPop();
-await page.locator(".term-dock .term-body, .chat-head").first().click({ button: "left" });
-ok(await waitFor(async () => minePop().isHidden(), 2000), "点外面收起列表");
+// 点终端正文（命令行那一块）不许把它收进去：展开发着还得能敲命令、拖选文本（用户 2026-12-03）。
+await page.locator(".term-body:not([hidden])").click();
+await sleep(300);
+ok(await minePop().isVisible(), "点正文（命令行）展开条留着");
+await page.mouse.click(5, 5);
+ok(await waitFor(async () => minePop().isHidden(), 2000), "点 dock 外面才收起列表");
 
 // --- the second shell bumps the count, chip still shows only the current one -----------------------
 ok(await addShell(), "＋ 再开一台");
@@ -409,6 +413,27 @@ ok(await waitFor(async () => (await toast.count()) === 0, 9000), "提醒自己�
 assert(await openViaWs(), "第 14 个照样能开");
 await sleep(1500);
 ok((await page.locator(".fail-toast").count()) === 0, "第 14 个不再重复提醒");
+
+// --- 拖 dock 的全程不出「手」(用户 2026-12-03：抓在标题条上一拖就冒出手光标) ----------------------
+const titleBox = await page.locator(".term-head-title").boundingBox();
+if (titleBox) {
+  const gx = titleBox.x + titleBox.width / 2;
+  const gy = titleBox.y + titleBox.height / 2;
+  await page.mouse.move(gx, gy);
+  await page.mouse.down();
+  await page.mouse.move(gx + 30, gy + 12);
+  await sleep(150);
+  const dragCur = await page.evaluate(() => ({
+    dragging: document.body.classList.contains("win-dragging"),
+    head: getComputedStyle(document.querySelector(".term-head")).cursor,
+    bodies: getComputedStyle(document.querySelector(".term-bodies")).cursor,
+  }));
+  await page.mouse.up();
+  ok(dragCur.dragging, "标题条按下去真的在拖（body.win-dragging）");
+  ok(dragCur.head === "default" && dragCur.bodies === "default", `拖动时不出抓手 (${JSON.stringify(dragCur)})`);
+} else {
+  ok(false, "量不到标题条，拖动手势这条没测成");
+}
 
 // --- cleanup ---------------------------------------------------------------------------------------
 for (const id of await cardIds()) sock.send(JSON.stringify({ type: "term.close", id }));

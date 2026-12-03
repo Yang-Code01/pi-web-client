@@ -11942,10 +11942,19 @@ video.md-media {
   z-index: 47;
 }
 /* D93: 标题栏空白处是「拖走」，右下角那只角是「拖大拖小」。 */
-body.win-dragging,
-body.win-dragging .term-head {
+body.win-dragging {
   cursor: grabbing;
   user-select: none;
+}
+/* D504 追补：拖终端 dock 的全程都不出现「手」（用户 2026-12-03：抓在标题条上拖，还是会冒出一只抓手）。
+   上面那条原来带一个 `.term-head` 分支，特定性 (0,2,1) 压过 `.term-head` 自己的 `cursor: default`，
+   所以抓在标题条上一拖就变回抓手；dock 里没有自己 cursor 的区域（展开条、正文容器）也一样。
+   这里只按回这一扇窗，文件预览 / 表格浮窗照旧 grabbing；两只抓手与按钮的 cursor 各有自己的规则。 */
+body.win-dragging .term-head,
+body.win-dragging .term-dock,
+body.win-dragging .term-tray,
+body.win-dragging .term-bodies {
+  cursor: default;
 }
 body.win-resizing,
 body.win-resizing .term-grip,

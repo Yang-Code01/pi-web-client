@@ -432,11 +432,14 @@ export class TermHead {
     return null;
   }
 
+  /**
+   * 点外面才收起。"里面"是整个 dock，不只是标题栏：展开着的时候还要能在正文里点、敲命令、拖选
+   * （用户 2026-12-03：展开条开着时点一下命令行，它就自己收进去了）。
+   */
   private readonly onOutside = (ev: Event): void => {
     if (this.open === null) return;
     const target = ev.target as Node;
-    const head = this.el.parentElement;
-    if (this.el.contains(target) || this.tray.contains(target) || head?.contains(target)) return;
+    if (this.el.closest(".term-dock")?.contains(target)) return;
     this.open = null;
     this.refresh();
   };
