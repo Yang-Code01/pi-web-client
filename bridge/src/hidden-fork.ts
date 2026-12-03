@@ -13,7 +13,7 @@
  *
  * 只补默认值：调用方自己写了 `windowsHide` 的仍按它自己的来。非 Windows 上是 no-op。
  *
- * 验证：`.scratch/watch-console-win.ps1`（`EnumWindows` 每 25ms 抓一次 `ConsoleWindowClass` 的新窗口）——
+ * 记在 D506。验证：`.scratch/watch-console-win2.ps1`（`EnumWindows` 每 25ms 抓一次 `ConsoleWindowClass` 的新窗口）——
  * 改前每次 `term.close` 都会冒出一扇，改后不再出现。
  */
 import { createRequire } from "node:module";
@@ -30,9 +30,7 @@ export function installHiddenFork(): void {
   const cp = createRequire(import.meta.url)("node:child_process") as { fork: ForkLike };
   const native = cp.fork;
   const hide = (opts: unknown): object =>
-    opts && typeof opts === "object" && !Array.isArray(opts)
-      ? { windowsHide: true, ...(opts as object) }
-      : { windowsHide: true };
+    opts && typeof opts === "object" && !Array.isArray(opts) ? { windowsHide: true, ...opts } : { windowsHide: true };
   cp.fork = (modulePath: string, ...rest: unknown[]): ChildProcess => {
     // `fork(path, options)` 与 `fork(path, args, options)` 两种写法都要认得。
     const [second, third] = rest;
@@ -40,3 +38,6 @@ export function installHiddenFork(): void {
     return native(modulePath, hide(second));
   };
 }
+
+// 被 import 即生效：`terminal.ts` / `term-elevated-host.ts` 只写 `import "./hidden-fork.ts"`。
+installHiddenFork();
