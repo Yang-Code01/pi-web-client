@@ -16,7 +16,7 @@ import {
   type AgentKey as AskKey,
   type AgentReply as AskReply,
 } from "./agent.ts";
-import { LearningError, type LearningLocation, type LearningStore } from "./store.ts";
+import { LearningError, type LearningLocation, type LearningStore, type QaAnchor } from "./store.ts";
 
 export interface LearningHttpCtx {
   url: URL;
@@ -46,6 +46,15 @@ const PREFIX = "/api/learning";
  */
 const OPENING_THREAD = "opening";
 const TOPICS = `${PREFIX}/topics/`;
+
+/**
+ * 锚点选文的上限（#868）：一段选文不该是整本书 —— 超了按字数截断，区间跟着夹回来。
+ * 这个上限只管「存下来多少」，不影响用户选多长（超长的那次仍会用开头这一段当引子）。
+ */
+const ANCHOR_TEXT_MAX = 2000;
+
+/** 线程名（追问链的 id 就是它）：保留名 `main` / `opening`，其余必须是 slug 形状。 */
+const THREAD_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 type Body = Record<string, unknown>;
 
@@ -146,23 +155,65 @@ async function topicsRoute(ctx: LearningHttpCtx, method: string): Promise<boolea
 
 /** `/api/learning/topics/<slug>` 与 `<slug>/delete`。 */
 async function topicRoute(ctx: LearningHttpCtx, method: string, rest: string): Promise<boolean> {
-  const [rawSlug = "", action = ""] = rest.split("/");
+  const [rawSlug = "", action = "", ...tail] = rest.split("/");
   if (!rawSlug) return false;
   const slug = decodeSlug(rawSlug);
   if (action === "ask" && method === "POST") return askRoute(ctx, slug);
   if (action === "stop" && method === "POST") return stopRoute(ctx, slug);
   if (action === "meta" && method === "POST") return metaRoute(ctx, slug);
+  if (action === "chains") return chainsRoute(ctx, method, slug, tail);
   if (action === "delete" && method === "POST") {
     const body = await bodyOf(ctx);
     return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
   }
   if (!action && method === "GET") {
-    const { meta, qa } = ctx.store.readTopic({
-      wsKey: text(ctx.url.searchParams.get("ws")),
-      slug,
-      location: locationOf(ctx.url.searchParams.get("location")),
+    const wsKey = text(ctx.url.searchParams.get("ws"));
+    const location = locationOf(ctx.url.searchParams.get("location"));
+    const { meta, qa } = ctx.store.readTopic({ wsKey, slug, location });
+    // 追问链随全量一起回：页面要它们才能把问答分到卡片上，也才知道哪条链挂在哪儿。
+    const chains = ctx.store.listChains({ wsKey, slug, location });
+    return reply(ctx, { meta, qa, chains });
+  }
+  return false;
+}
+
+/**
+ * 追问链的删与恢复（#868）：`chains/<id>/delete`、`chains/deleted`、`chains/restore`。
+ *
+ * 删是一条 POST、恢复也是一条 POST —— 跟学习台那对（`delete` / `deleted` + `restore`）同一个手感，
+ * 但回收处按学习台分开放在 `<学习台>/_deleted/`：学习台被删走时链的备份跟着走，恢复学习台时
+ * 也一起回来，不会出现「链的备份还在、台子没了」这种修不好的状态。
+ */
+async function chainsRoute(
+  ctx: LearningHttpCtx,
+  method: string,
+  slug: string,
+  tail: string[],
+): Promise<boolean> {
+  const [what = "", ...more] = tail;
+  if (what === "deleted" && method === "GET") {
+    return reply(ctx, {
+      items: ctx.store.listDeletedChains({
+        wsKey: text(ctx.url.searchParams.get("ws")),
+        slug,
+        location: locationOf(ctx.url.searchParams.get("location")),
+      }),
     });
-    return reply(ctx, { meta, qa });
+  }
+  if (what === "restore" && method === "POST") {
+    const body = await bodyOf(ctx);
+    return reply(ctx, {
+      ...ctx.store.restoreChain({
+        wsKey: text(body.ws),
+        slug,
+        name: text(body.name),
+        location: locationOf(ctx.url.searchParams.get("location")),
+      }),
+    });
+  }
+  if (what && more[0] === "delete" && method === "POST") {
+    const body = await bodyOf(ctx);
+    return reply(ctx, ctx.store.deleteChain({ wsKey: text(body.ws), slug, chainId: decodeSlug(what) }));
   }
   return false;
 }
@@ -180,6 +231,57 @@ function decodeSlug(raw: string): string {
 function picked(body: Body, key: string): string | undefined {
   const value = body[key];
   return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * 从请求体里收一个锚点（#868）。
+ *
+ * **写坏了不牵连这一句**：锚点只是「这段话是从哪儿长出来的」，丢了就没下划线、也挂不在别人下面，
+ * 但问题还能答。所以形状不对一律返回 `undefined`，不抛错。真正会拒绝的只有一种：`anchor.qa`
+ * 指向这份学习台里不存在的问答 —— 那会做出一个指向虚无的父链（删链级联也跟着断）。
+ */
+function anchorIn(body: Body, qaIds: Set<string>): QaAnchor | undefined {
+  const draft = draftOfAnchor(body.anchor);
+  if (!draft) return undefined;
+  const { qa, text, start, end } = draft;
+  if (!qa || !text || start === null || end === null) return undefined;
+  // 指向不存在的问答会做出一个指向虚无的父链（删链级联也跟着断）。
+  if (!qaIds.has(qa) || end <= start) return undefined;
+  return { qa, start, end: Math.min(end, start + text.length), text };
+}
+
+interface AnchorDraft {
+  qa: string;
+  text: string;
+  start: number | null;
+  end: number | null;
+}
+
+/** 只把形状收齐，不判断能不能用（判断在 `anchorIn`）：两件事拆开写才看得清哪一步在拒绝。 */
+function draftOfAnchor(raw: unknown): AnchorDraft | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  return {
+    qa: typeof value.qa === "string" ? value.qa.trim() : "",
+    // 换行符算在选文里（跨段落时本来就有），但两端空白不算：那是框选时顺手多带上的。
+    text: (typeof value.text === "string" ? value.text : "").trim().slice(0, ANCHOR_TEXT_MAX),
+    start: intOf(value.start),
+    end: intOf(value.end),
+  };
+}
+
+function intOf(raw: unknown): number | null {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
+  return Math.max(0, Math.floor(raw));
+}
+
+/** 线程名：认不出来的（大写、空串、带斜杠）一律 400 —— 它会进会话目录名。 */
+function threadIn(body: Body): string {
+  const thread = text(body.thread).trim() || "main";
+  if (thread !== OPENING_THREAD && !THREAD_RE.test(thread)) {
+    throw new LearningError("bad-input", "追问链的名字不合法（小写字母、数字、减号）");
+  }
+  return thread;
 }
 
 /**
@@ -226,10 +328,15 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
   // 发给模型的可能与「显示的那一句」不同：页面会把底稿与格式说明拼在 `prompt` 里，而历史要存短的那句。
   const prompt = text(body.prompt).trim() || question;
   const agent = ctx.agent ?? defaultAgent();
-  const thread = text(body.thread) || "main";
+  const thread = threadIn(body);
   const key = { wsKey, slug, thread };
   // 先确认真有这一份：别往不存在的学习台目录里写问答。
-  ctx.store.readTopic({ wsKey, slug });
+  const topic = ctx.store.readTopic({ wsKey, slug });
+  // 锚点要先认出「出自哪条问答」：认不出来就只丢锚点（见 `anchorIn`）。
+  const anchor = anchorIn(
+    body,
+    new Set(topic.qa.map((record) => String(record.id))),
+  );
   if (agent.busy(key)) {
     ctx.json(ctx.res, 409, { ok: false, error: "这一条正在回答，等它说完再问" });
     return true;
@@ -262,7 +369,7 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
         send({ status: "reset", reset: true });
       },
     });
-    if (thread !== OPENING_THREAD) saveQa(ctx, { wsKey, slug, thread, question, reply });
+    if (thread !== OPENING_THREAD) saveQa(ctx, { wsKey, slug, thread, question, reply, anchor });
     send({ done: true, text: reply.text, interrupted: reply.interrupted });
   } catch (err) {
     send({ error: true, code: "ask-failed", message: (err as Error)?.message ?? String(err), partial });
@@ -290,7 +397,14 @@ function startStream(res: http.ServerResponse): void {
 /** 一次问答一个文件；`text` 是原始回答，块结构由页面自己解析（#866 之后那块归页面管）。 */
 function saveQa(
   ctx: LearningHttpCtx,
-  input: { wsKey: string; slug: string; thread: string; question: string; reply: AskReply },
+  input: {
+    wsKey: string;
+    slug: string;
+    thread: string;
+    question: string;
+    reply: AskReply;
+    anchor?: QaAnchor;
+  },
 ): void {
   try {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -304,6 +418,7 @@ function saveQa(
         thread: input.thread,
         text: input.reply.text,
         interrupted: input.reply.interrupted,
+        ...(input.anchor ? { anchor: input.anchor } : {}),
       },
     });
   } catch {

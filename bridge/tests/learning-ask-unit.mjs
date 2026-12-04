@@ -259,3 +259,96 @@ test("发给模型的那段与历史里那一句可以不同：`prompt` 进模�
     server.close();
   }
 });
+
+// ---------------------------------------------------------------- 追问链的锚点（#868）
+
+const askWith = (base, slug, body) =>
+  fetch(`${base}/api/learning/topics/${slug}/ask`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }).then((res) => res.text());
+
+test("追问链的提问带着锚点落盘：哪条回答的第几个字到第几个字", async () => {
+  const agent = fakeAgent();
+  const { base, server, store, slug } = await serve(agent);
+  try {
+    await fetch(`${base}/api/learning/topics/${slug}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ws: WS, q: "索引为什么快", thread: "main" }),
+    });
+    const main = store.readTopic({ wsKey: WS, slug }).qa[0];
+
+    await askWith(base, slug, {
+      ws: WS,
+      q: "为什么叫跳过",
+      thread: "c-1",
+      anchor: { qa: main.id, start: 3, end: 5, text: "跳过" },
+    });
+    const read = store.readTopic({ wsKey: WS, slug });
+    const chainQa = read.qa.find((qa) => qa.thread === "c-1");
+    assert.deepEqual(chainQa.anchor, { qa: main.id, start: 3, end: 5, text: "跳过" });
+    assert.equal(chainQa.q, "为什么叫跳过", "落盘的是短的那一句");
+    const chains = store.listChains({ wsKey: WS, slug });
+    assert.deepEqual(chains.map((chain) => chain.id), ["c-1"]);
+    assert.equal(chains[0].anchor.qa, main.id);
+  } finally {
+    server.close();
+  }
+});
+
+test("锚点写坏了不牵连这一句：选文没了就只丢锚点，问题照样答", async () => {
+  const agent = fakeAgent();
+  const { base, server, store, slug } = await serve(agent);
+  try {
+    await fetch(`${base}/api/learning/topics/${slug}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ws: WS, q: "主干", thread: "main" }),
+    });
+    const main = store.readTopic({ wsKey: WS, slug }).qa[0];
+    const bad = [
+      { qa: main.id, start: 5, end: 3, text: "反着的" },
+      { qa: main.id, start: 0, end: 2, text: "   " },
+      { qa: main.id, start: "0", end: 2, text: "不是数字" },
+      { qa: "no-such-qa", start: 0, end: 2, text: "找不到那条回答" },
+      "不是对象",
+      null,
+    ];
+    for (const anchor of bad) {
+      const raw = await askWith(base, slug, { ws: WS, q: "还是问", thread: "c-2", anchor });
+      assert.match(raw, /"done":true/, JSON.stringify(anchor));
+      const saved = store.readTopic({ wsKey: WS, slug }).qa.filter((qa) => qa.thread === "c-2");
+      assert.equal(saved.length, bad.indexOf(anchor) + 1, "每一句都落了盘（坏锚点不是拒绝的理由）");
+      assert.equal(saved[saved.length - 1].anchor, undefined, `坏锚点不该落盘：${JSON.stringify(anchor)}`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test("锚点选文过长会被截到上限，区间跟着夹回来", async () => {
+  const agent = fakeAgent();
+  const { base, server, store, slug } = await serve(agent);
+  try {
+    await fetch(`${base}/api/learning/topics/${slug}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ws: WS, q: "主干", thread: "main" }),
+    });
+    const main = store.readTopic({ wsKey: WS, slug }).qa[0];
+    const long = "字".repeat(5000);
+    await askWith(base, slug, {
+      ws: WS,
+      q: "选了一大段",
+      thread: "c-3",
+      anchor: { qa: main.id, start: 10, end: 10 + long.length, text: long },
+    });
+    const chainQa = store.readTopic({ wsKey: WS, slug }).qa.find((qa) => qa.thread === "c-3");
+    assert.ok(chainQa.anchor.text.length <= 2000, "选文按上限截断");
+    assert.equal(chainQa.anchor.end - chainQa.anchor.start, chainQa.anchor.text.length, "区间与选文对得上");
+  } finally {
+    server.close();
+  }
+});

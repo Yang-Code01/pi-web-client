@@ -81,6 +81,35 @@ export interface QaRecord {
   [field: string]: unknown;
 }
 
+/**
+ * 一条追问链从哪儿长出来（#868）：哪条问答的第几个字到第几个字。
+ *
+ * 锚的是**字符区间**而不是像素（同 `PLAN-learning.md` §8.5 的标记）：字号 80%~200%、三套主题、
+ * 区域倍率都会让几何变，字符坐标不变。`text` 是当时的原文，偏移对不上时按它回退查找一次。
+ */
+export interface QaAnchor {
+  qa: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** 列链用的一行。`id` 就是这些问答共用的 `thread`；`parent` 由锚点落在哪条问答上推出来。 */
+export interface ChainInfo {
+  id: string;
+  at: number;
+  anchor: QaAnchor | null;
+  /** 上一层链的 id；锚在主干的问答上就是 `null`。 */
+  parent: string | null;
+  qaCount: number;
+  lastQuestion: string;
+}
+
+/** 主干与开题不是追问链：它们是学习台自己的两条线程，不能当链子删掉。 */
+const RESERVED_THREADS = new Set(["main", "opening"]);
+/** 回收处里的一条链：`<时间戳>-<链 id>.json`。 */
+const CHAIN_TRASH_RE = /^(\d{10,16})-([a-z0-9][a-z0-9-]{0,63})\.json$/;
+
 export class LearningError extends Error {
   readonly code: "bad-path" | "bad-input" | "not-found";
   constructor(code: LearningError["code"], message: string) {
@@ -132,6 +161,37 @@ function qaIdOf(raw: unknown): string {
   const id = typeof raw === "string" ? raw.trim() : "";
   if (id.includes("..") || !SLUG_RE.test(id)) badPath("问答编号");
   return id;
+}
+
+/**
+ * 追问链的 id（就是那几条问答共用的 `thread`）。
+ *
+ * `main` / `opening` 是保留名：它们属于学习台自己，不该有一条「链」跟它们同名 —— 否则删一条链
+ * 会把整页历史一起挪走。空串也是错的（那等于「主干」）。
+ */
+function chainIdOf(raw: unknown): string {
+  const id = typeof raw === "string" ? raw.trim() : "";
+  if (RESERVED_THREADS.has(id) || id.includes("..") || !SLUG_RE.test(id)) badPath("追问链编号");
+  return id;
+}
+
+/** 一条问答属于哪条线程（老文件没有这个字段，按主干算）。 */
+function threadOf(record: QaRecord): string {
+  return typeof record.thread === "string" && record.thread.trim() ? record.thread.trim() : "main";
+}
+
+/** 锚点收窄：形状不对就当没有（宁可不画那根下划线，也别拿 NaN 去切字符串）。 */
+function anchorOf(raw: unknown): QaAnchor | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Partial<QaAnchor>;
+  if (typeof value.qa !== "string" || !value.qa.trim()) return null;
+  if (typeof value.start !== "number" || typeof value.end !== "number") return null;
+  if (!Number.isFinite(value.start) || !Number.isFinite(value.end)) return null;
+  const start = Math.max(0, Math.floor(value.start));
+  const end = Math.max(start, Math.floor(value.end));
+  const text = typeof value.text === "string" ? value.text : "";
+  if (!text) return null;
+  return { qa: value.qa, start, end, text };
 }
 
 /** 中文标题折不出 slug 时给个稳定的兜底；重名由调用方去避让。 */
@@ -386,6 +446,151 @@ export class LearningStore {
       });
   }
 
+  // ------------------------------------------------------------ 追问链（#868）
+
+  /**
+   * 一个学习台里的追问链：按 `thread` 分组，主干与开题不算。
+   *
+   * **父链不另存一份**：一条链锚在哪条问答上，那条问答属于哪条线程，它就是这条链的上一层。
+   * 于是「一层层挂下去」不需要在图里维护一列指针，删链时的级联也能从同一份事实推出来。
+   */
+  listChains(input: { wsKey: string; slug: string; location?: LearningLocation }): ChainInfo[] {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const qa = this.readQa(location, wsKey, slugOf(input.slug));
+    const threadOfQa = new Map<string, string>();
+    for (const record of qa) threadOfQa.set(String(record.id), threadOf(record));
+    const groups = new Map<string, QaRecord[]>();
+    for (const record of qa) {
+      const thread = threadOf(record);
+      if (RESERVED_THREADS.has(thread)) continue;
+      const rows = groups.get(thread) ?? [];
+      rows.push(record);
+      groups.set(thread, rows);
+    }
+    const chains: ChainInfo[] = [];
+    for (const [id, rows] of groups) {
+      const first = rows[0];
+      const anchor = anchorOf(first.anchor);
+      chains.push({
+        id,
+        at: typeof first.at === "number" ? first.at : 0,
+        anchor,
+        parent: parentOf(id, anchor, threadOfQa),
+        qaCount: rows.length,
+        lastQuestion: rows[rows.length - 1].q,
+      });
+    }
+    return chains.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  }
+
+  /**
+   * 删一条追问链：它自己 + 挂在它下面的所有链一起挪进回收处（一个文件装走，恢复时一起回来）。
+   *
+   * 为什么不逐条挪：用户点的是「删掉这条链」，他要的结果是「这条连同底下那一串都不见了」；
+   * 分成几个文件之后回收处会冒出四五条看不出关系的记录，恢复也得一条条点。
+   */
+  deleteChain(input: { wsKey: string; slug: string; chainId: string; location?: LearningLocation }): {
+    name: string;
+    qa: string[];
+  } {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const slug = slugOf(input.slug);
+    const chainId = chainIdOf(input.chainId);
+    const dir = this.topicDir(location, wsKey, slug);
+    if (!this.readMeta(location, wsKey, slug)) throw new LearningError("not-found", "没有这个学习台");
+    const qa = this.readQa(location, wsKey, slug);
+    const doomed = cascadeOf(chainId, qa);
+    if (!doomed.has(chainId)) throw new LearningError("not-found", "没有这条追问链");
+    const moving = qa.filter((record) => doomed.has(threadOf(record)));
+    const trash = ensureDir(path.join(dir, "_deleted"));
+    const stamp = Date.now();
+    let name = `${stamp}-${chainId}.json`;
+    for (let n = 2; fs.existsSync(path.join(trash, name)); n++) name = `${stamp}-${chainId}-${n}.json`;
+    const firstAt = moving[0]?.at;
+    const at = typeof firstAt === "number" ? firstAt : stamp;
+    writeJson(path.join(trash, name), {
+      schema: 1,
+      chain: chainId,
+      at,
+      deletedAt: stamp,
+      chains: [...doomed].sort((a, b) => a.localeCompare(b)),
+      qa: moving.map((record) => ({ ...record, thread: threadOf(record) })),
+    });
+    for (const record of moving) {
+      try {
+        fs.rmSync(path.join(dir, "qa", `${qaIdOf(record.id)}.json`), { force: true });
+      } catch {
+        // 挪不动的那一条留在原地：回收处那份里也有它，恢复时按「已存在」跳过。
+      }
+    }
+    return { name, qa: moving.map((record) => String(record.id)) };
+  }
+
+  /** 回收处里的追问链（最近删的在前）。 */
+  listDeletedChains(input: { wsKey: string; slug: string; location?: LearningLocation }): {
+    name: string;
+    chain: string;
+    at: number;
+    deletedAt: number;
+    qaCount: number;
+    lastQuestion: string;
+  }[] {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const trash = path.join(this.topicDir(location, wsKey, slugOf(input.slug)), "_deleted");
+    const rows: {
+      name: string;
+      chain: string;
+      at: number;
+      deletedAt: number;
+      qaCount: number;
+      lastQuestion: string;
+    }[] = [];
+    for (const name of readFiles(trash)) {
+      const matched = CHAIN_TRASH_RE.exec(name);
+      if (!matched) continue;
+      const got = readJsonChecked<{ qa?: QaRecord[]; at?: number; deletedAt?: number }>(path.join(trash, name), {});
+      if (!got.ok || !Array.isArray(got.value?.qa)) continue;
+      const moving = got.value.qa;
+      rows.push({
+        name,
+        chain: matched[2],
+        at: typeof got.value.at === "number" ? got.value.at : Number(matched[1]),
+        deletedAt: typeof got.value.deletedAt === "number" ? got.value.deletedAt : Number(matched[1]),
+        qaCount: moving.length,
+        lastQuestion: String(moving[moving.length - 1]?.q ?? ""),
+      });
+    }
+    return rows.sort((a, b) => b.deletedAt - a.deletedAt || a.name.localeCompare(b.name));
+  }
+
+  /** 把回收处那条链（含级联进去的几条）挪回来；同一个 id 已经在了就跳过，绝不覆盖。 */
+  restoreChain(input: { wsKey: string; slug: string; name: string; location?: LearningLocation }): {
+    chain: string;
+    restored: number;
+    skipped: number;
+  } {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const slug = slugOf(input.slug);
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const matched = name.includes("..") ? null : CHAIN_TRASH_RE.exec(name);
+    if (!matched) badPath("回收处文件名");
+    const dir = this.topicDir(location, wsKey, slug);
+    const meta = this.readMeta(location, wsKey, slug);
+    if (!meta) throw new LearningError("not-found", "没有这个学习台");
+    const file = path.join(dir, "_deleted", name);
+    if (!fs.existsSync(file)) throw new LearningError("not-found", "回收处没有这一条");
+    const got = readJsonChecked<{ qa?: QaRecord[] }>(file, {});
+    if (!got.ok || !Array.isArray(got.value?.qa)) throw new LearningError("not-found", "这一条的备份读不出来");
+    const { restored, skipped } = writeBack(ensureDir(path.join(dir, "qa")), got.value.qa);
+    fs.rmSync(file, { force: true });
+    if (restored) writeJson(path.join(dir, "topic.json"), { ...meta, updatedAt: Date.now() });
+    return { chain: matched[2], restored, skipped };
+  }
+
   // ------------------------------------------------------------ 软删 / 回收处
 
   deleteTopic(input: { wsKey: string; slug: string; location?: LearningLocation }): { name: string } {
@@ -451,6 +656,69 @@ export class LearningStore {
     }
     return { slug };
   }
+}
+
+/**
+ * 把回收处那份里的问答写回 `qa/`：**同一个 id 已经在了就跳过**（绝不覆盖后来又问的那一轮）。
+ *
+ * 坏 id（不是 slug 形状）当跳过 —— 备份是用户手改得到的，不该为了救它把恢复整条路走死。
+ */
+function writeBack(qaDir: string, records: QaRecord[]): { restored: number; skipped: number } {
+  let restored = 0;
+  let skipped = 0;
+  for (const record of records) {
+    let id: string;
+    try {
+      id = qaIdOf(record?.id);
+    } catch {
+      skipped += 1;
+      continue;
+    }
+    const target = path.join(qaDir, `${id}.json`);
+    if (fs.existsSync(target)) {
+      skipped += 1;
+      continue;
+    }
+    writeJson(target, { ...record, id, ...(record.thread ? {} : { thread: "main" }) });
+    restored += 1;
+  }
+  return { restored, skipped };
+}
+
+/**
+ * 一条链的上一层：锚点落在哪条问答上，那条问答属于哪条线程。
+ *
+ * 三道收口 —— 主干 / 开题算没有父链、自己锚自己算没有（写坏的 / 手工改过的文件不该做出环来）。
+ */
+function parentOf(id: string, anchor: QaAnchor | null, threadOfQa: Map<string, string>): string | null {
+  if (!anchor) return null;
+  const thread = threadOfQa.get(anchor.qa);
+  if (!thread || RESERVED_THREADS.has(thread) || thread === id) return null;
+  return thread;
+}
+
+/** 级联要挪走的全部线程：它自己 + 一层层锚在它（或它的后代）的问答上的链。 */
+function cascadeOf(chainId: string, qa: QaRecord[]): Set<string> {
+  const threadOfQa = new Map<string, string>();
+  for (const record of qa) threadOfQa.set(String(record.id), threadOf(record));
+  const parentOfThread = new Map<string, string | null>();
+  for (const record of qa) {
+    const thread = threadOf(record);
+    if (RESERVED_THREADS.has(thread) || parentOfThread.has(thread)) continue;
+    parentOfThread.set(thread, parentOf(thread, anchorOf(record.anchor), threadOfQa));
+  }
+  const doomed = new Set<string>();
+  if (!parentOfThread.has(chainId)) return doomed;
+  doomed.add(chainId);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [thread, parent] of parentOfThread) {
+      if (doomed.has(thread) || !parent || !doomed.has(parent)) continue;
+      doomed.add(thread);
+      grew = true;
+    }
+  }
+  return doomed;
 }
 
 /** 目录下的子目录名（不排序，调用方自己排）。不存在就是空。 */

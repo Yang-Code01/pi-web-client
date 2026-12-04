@@ -258,3 +258,96 @@ test("开题失败也能记下来：给 note 就算有结论，台子照样能�
     server.close();
   }
 });
+
+// ---------------------------------------------------------------- 追问链（#868）
+
+/** 主干一条 + 从它长出来的链 c-1（两轮）+ 挂在 c-1 上的 c-2。 */
+async function seedChains(store) {
+  const made = store.createTopic({ wsKey: WS, title: "索引为什么快" });
+  const slug = made.slug;
+  const at = 1_700_000_000_000;
+  store.writeQa({ wsKey: WS, slug, qa: { id: "qa-main", at, q: "索引为什么快", thread: "main", text: "{}" } });
+  const anchor = { qa: "qa-main", start: 4, end: 6, text: "跳过" };
+  store.writeQa({ wsKey: WS, slug, qa: { id: "c1-1", at: at + 10, q: "为什么叫跳过", thread: "c-1", anchor } });
+  store.writeQa({ wsKey: WS, slug, qa: { id: "c1-2", at: at + 20, q: "还有呢", thread: "c-1" } });
+  store.writeQa({
+    wsKey: WS,
+    slug,
+    qa: {
+      id: "c2-1",
+      at: at + 30,
+      q: "它是怎么跳的",
+      thread: "c-2",
+      anchor: { qa: "c1-2", start: 0, end: 2, text: "因为" },
+    },
+  });
+  return slug;
+}
+
+test("读一份学习台：追问链跟着一起回来（主干不算链）", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const slug = await seedChains(store);
+    const read = await call("GET", `/api/learning/topics/${slug}?ws=${encodeURIComponent(WS)}`);
+    assert.equal(read.status, 200);
+    assert.deepEqual(
+      read.body.chains.map((chain) => chain.id),
+      ["c-1", "c-2"],
+    );
+    assert.deepEqual(read.body.chains[0].anchor, { qa: "qa-main", start: 4, end: 6, text: "跳过" });
+    assert.equal(read.body.chains[1].parent, "c-1");
+    assert.equal(read.body.qa.length, 4, "问答照旧全量回来（页面自己按 thread 分组）");
+  } finally {
+    server.close();
+  }
+});
+
+test("删一条链：它和挂在下面的链一起进回收处，回收处能列、能恢复", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const slug = await seedChains(store);
+    const del = await call("POST", `/api/learning/topics/${slug}/chains/c-1/delete`, { ws: WS });
+    assert.equal(del.status, 200);
+    assert.equal(del.body.qa.length, 3, "级联删的三条合成一条回收记录");
+
+    const after = await call("GET", `/api/learning/topics/${slug}?ws=${encodeURIComponent(WS)}`);
+    assert.deepEqual(after.body.chains, [], "两条链都不见了");
+    assert.deepEqual(
+      after.body.qa.map((qa) => qa.id),
+      ["qa-main"],
+      "主干还在",
+    );
+
+    const trash = await call("GET", `/api/learning/topics/${slug}/chains/deleted?ws=${encodeURIComponent(WS)}`);
+    assert.equal(trash.status, 200);
+    assert.equal(trash.body.items.length, 1);
+    assert.equal(trash.body.items[0].chain, "c-1");
+    assert.equal(trash.body.items[0].qaCount, 3);
+
+    const back = await call("POST", `/api/learning/topics/${slug}/chains/restore`, {
+      ws: WS,
+      name: trash.body.items[0].name,
+    });
+    assert.equal(back.status, 200);
+    assert.equal(back.body.restored, 3);
+    const listed = await call("GET", `/api/learning/topics/${slug}/chains/deleted?ws=${encodeURIComponent(WS)}`);
+    assert.deepEqual(listed.body.items, [], "恢复之后回收处空了");
+  } finally {
+    server.close();
+  }
+});
+
+test("链的坏请求：坏 id 400、不存在的链 404、名字不合法 400，都不把服务带塌", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const slug = await seedChains(store);
+    assert.equal((await call("POST", `/api/learning/topics/${slug}/chains/main/delete`, { ws: WS })).status, 400);
+    assert.equal((await call("POST", `/api/learning/topics/${slug}/chains/c-9/delete`, { ws: WS })).status, 404);
+    assert.equal((await call("POST", `/api/learning/topics/${slug}/chains/restore`, { ws: WS, name: "../x" })).status, 400);
+    assert.equal((await call("GET", `/api/learning/topics/nope-1/chains/deleted?ws=${WS}`)).status, 200, "空台也照常回空列表");
+    // 服务还活着：紧接着列一次台子
+    assert.equal((await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`)).status, 200);
+  } finally {
+    server.close();
+  }
+});

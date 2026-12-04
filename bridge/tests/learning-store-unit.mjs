@@ -279,3 +279,132 @@ test("改一个不存在的学习台：报 not-found，不建目录", () => {
   const { store } = freshRoot();
   assert.throws(() => store.updateTopic({ wsKey: WS_A, slug: "nope-1", title: "x" }), /没有这个学习台/);
 });
+
+// ---------------------------------------------------------------- 追问链（#868）
+
+/** 一条主干问答 + 一条从它长出来的链（链里两轮）。锚点是「正文第 4~6 个字」。 */
+function seedChains(store) {
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  const slug = made.slug;
+  const at = 1_700_000_000_000;
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "qa-main", at, q: "索引为什么快", thread: "main", text: "{}" } });
+  const anchor = { qa: "qa-main", start: 4, end: 6, text: "跳过" };
+  store.writeQa({
+    wsKey: WS_A,
+    slug,
+    qa: { id: "c1-1", at: at + 10, q: "为什么叫跳过", thread: "c-1", anchor, text: "{}" },
+  });
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "c1-2", at: at + 20, q: "还有呢", thread: "c-1", text: "{}" } });
+  store.writeQa({
+    wsKey: WS_A,
+    slug,
+    qa: {
+      id: "c2-1",
+      at: at + 30,
+      q: "那它是怎么跳的",
+      thread: "c-2",
+      anchor: { qa: "c1-1", start: 0, end: 2, text: "因为" },
+      text: "{}",
+    },
+  });
+  return { slug, at };
+}
+
+test("列链：主干不算链；链带着锚点、父链与轮数", () => {
+  const { store } = freshRoot();
+  const { slug } = seedChains(store);
+  const chains = store.listChains({ wsKey: WS_A, slug });
+  assert.deepEqual(
+    chains.map((c) => c.id),
+    ["c-1", "c-2"],
+    "按第一次提问的时间排；主干（main）不是链",
+  );
+  const first = chains[0];
+  assert.deepEqual(first.anchor, { qa: "qa-main", start: 4, end: 6, text: "跳过" });
+  assert.equal(first.parent, null, "锚在主干的问答上：没有父链");
+  assert.equal(first.qaCount, 2, "同一线程的两轮算同一条链");
+  assert.equal(first.lastQuestion, "还有呢");
+  assert.equal(chains[1].parent, "c-1", "父链由锚点落在哪条问答上推出来，不另存一份");
+  assert.equal(chains[1].qaCount, 1);
+});
+
+test("删链：挂在它下面的链一起进回收处，主干与别的链不动", () => {
+  const { store } = freshRoot();
+  const { slug } = seedChains(store);
+  const got = store.deleteChain({ wsKey: WS_A, slug, chainId: "c-1" });
+  assert.ok(got.name, "回收处那条的名字");
+  assert.equal(got.qa.length, 3, "c-1 两轮 + 挂在它下面的 c-2 一轮");
+  assert.deepEqual(store.listChains({ wsKey: WS_A, slug }), [], "两条链都没了");
+  const left = store.readTopic({ wsKey: WS_A, slug }).qa.map((qa) => qa.id);
+  assert.deepEqual(left, ["qa-main"], "主干那一轮还在");
+  const trash = store.listDeletedChains({ wsKey: WS_A, slug });
+  assert.equal(trash.length, 1, "级联删的几条合成回收处的一条");
+  assert.equal(trash[0].chain, "c-1");
+  assert.equal(trash[0].qaCount, 3);
+});
+
+test("删一条没挂子链的：只挪它自己", () => {
+  const { store } = freshRoot();
+  const { slug } = seedChains(store);
+  const got = store.deleteChain({ wsKey: WS_A, slug, chainId: "c-2" });
+  assert.equal(got.qa.length, 1);
+  assert.deepEqual(
+    store.listChains({ wsKey: WS_A, slug }).map((c) => c.id),
+    ["c-1"],
+  );
+});
+
+test("恢复：问答文件回到原位，链又能列出来（级联的那几条一起）", () => {
+  const { store } = freshRoot();
+  const { slug } = seedChains(store);
+  const name = store.deleteChain({ wsKey: WS_A, slug, chainId: "c-1" }).name;
+  const back = store.restoreChain({ wsKey: WS_A, slug, name });
+  assert.equal(back.chain, "c-1");
+  assert.equal(back.restored, 3);
+  assert.deepEqual(
+    store.listChains({ wsKey: WS_A, slug }).map((c) => c.id),
+    ["c-1", "c-2"],
+  );
+  assert.deepEqual(store.listDeletedChains({ wsKey: WS_A, slug }), [], "恢复之后回收处不再有它");
+});
+
+test("恢复撞上同一 id：不覆盖已有的那一份，跳过它", () => {
+  const { store } = freshRoot();
+  const { slug, at } = seedChains(store);
+  const name = store.deleteChain({ wsKey: WS_A, slug, chainId: "c-2" }).name;
+  store.writeQa({
+    wsKey: WS_A,
+    slug,
+    qa: { id: "c2-1", at: at + 99, q: "后来又问过同一号", thread: "c-2", text: "{}" },
+  });
+  const back = store.restoreChain({ wsKey: WS_A, slug, name });
+  assert.equal(back.restored, 0);
+  assert.equal(back.skipped, 1);
+  const read = store.readTopic({ wsKey: WS_A, slug });
+  assert.equal(read.qa.find((qa) => qa.id === "c2-1").q, "后来又问过同一号", "原地那份不被旧文件盖掉");
+});
+
+test("链 id 校验：路径穿越与主干 / 开题这两个保留名都进不去", () => {
+  const { store } = freshRoot();
+  const { slug } = seedChains(store);
+  for (const chainId of ["../c-1", "c-1/../x", "main", "opening", "", "C-1"]) {
+    assert.throws(() => store.deleteChain({ wsKey: WS_A, slug, chainId }), BAD_PATH, chainId);
+  }
+  assert.equal(store.listChains({ wsKey: WS_A, slug }).length, 2, "一条都没被删掉");
+});
+
+test("回收处的链按时间倒序；同一个链名删两次各占一条", async () => {
+  const { store } = freshRoot();
+  const { slug, at } = seedChains(store);
+  store.deleteChain({ wsKey: WS_A, slug, chainId: "c-1" });
+  await sleep(4);
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "c2-1", at: at + 50, q: "再来一次", thread: "c-2", text: "{}" } });
+  store.deleteChain({ wsKey: WS_A, slug, chainId: "c-2" });
+  const trash = store.listDeletedChains({ wsKey: WS_A, slug });
+  assert.equal(trash.length, 2);
+  assert.equal(trash[0].chain, "c-2", "最近删的排前面");
+  assert.deepEqual(
+    trash.map((row) => row.qaCount).sort(),
+    [1, 3],
+  );
+});
