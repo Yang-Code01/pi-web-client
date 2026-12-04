@@ -8,6 +8,7 @@ import { attachWindowGeom } from "./dialoggeom.ts";
 import { api } from "./api.ts";
 import { createEl as el } from "./chat.ts";
 import { paintAttendance } from "./attendance.ts";
+import { paintRms } from "./sys-rms.ts";
 import { errText, fmtTime, tr } from "./i18n/index.ts";
 import { markSurface, retireOverlay } from "./modal.ts";
 import {
@@ -64,6 +65,8 @@ interface State {
   ports: SysPorts | null;
   services: SysServices | null;
   workclock: SysWorkclock | null;
+  /** 考勤 / RMS 的数据在自己模块里（`data()` 靠这两个 null 提前返回）。 */ attendance: null;
+  rms: null;
   loading: Record<SysSection, boolean>;
   error: Record<SysSection, string>;
   selectedGuid: string;
@@ -82,23 +85,12 @@ interface State {
   wkBusy: "" | "save" | "install" | "uninstall" | "backfill";
 }
 
-const EMPTY_LOADING: Record<SysSection, boolean> = {
-  overview: false,
-  network: false,
-  ports: false,
-  services: false,
-  workclock: false,
-  attendance: false,
-};
-
-const EMPTY_ERROR: Record<SysSection, string> = {
-  overview: "",
-  network: "",
-  ports: "",
-  services: "",
-  workclock: "",
-  attendance: "",
-};
+/** 左欄的固定顺序：左欄照它画，`loading` / `error` 两张表也照它建。 */
+const SECTIONS: SysSection[] = ["overview", "network", "ports", "services", "workclock", "attendance", "rms"];
+/** 自己管自己那一片的分区：数据、画、清理都在各自模块里（考勤 / RMS）。 */
+const CUSTOM = new Set<SysSection>(["attendance", "rms"]);
+const EMPTY_LOADING = Object.fromEntries(SECTIONS.map((sec) => [sec, false])) as Record<SysSection, boolean>;
+const EMPTY_ERROR = Object.fromEntries(SECTIONS.map((sec) => [sec, ""])) as Record<SysSection, string>;
 
 let current: SysPanel | null = null;
 
@@ -126,6 +118,8 @@ class SysPanel {
     ports: null,
     services: null,
     workclock: null,
+    attendance: null,
+    rms: null,
     loading: { ...EMPTY_LOADING },
     error: { ...EMPTY_ERROR },
     selectedGuid: "",
@@ -149,8 +143,8 @@ class SysPanel {
   private pane: HTMLElement | null = null;
   private customInput: HTMLInputElement | null = null;
   /** 考勤页的清理函数：切页或关面板时调，别让它在后台继续拉数据。 */
-  private attendanceDispose: (() => void) | null = null;
-  private attendanceRefresh: (() => void) | null = null;
+  private customDispose: (() => void) | null = null;
+  private customRefresh: (() => void) | null = null;
   private noticeTimer: number | null = null;
   private countdownTimer: number | null = null;
   private countdownNodes: { digits: HTMLElement; caption: HTMLElement; worked: HTMLElement; bar: HTMLElement } | null =
@@ -176,8 +170,8 @@ class SysPanel {
   }
 
   close(): void {
-    this.attendanceDispose?.();
-    this.attendanceDispose = null;
+    this.customDispose?.();
+    this.customDispose = null;
     document.removeEventListener("keydown", this.keyHandler, true);
     if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);
     this.stopCountdown();
@@ -244,13 +238,13 @@ class SysPanel {
   // ---------------------------------------------------------------- 数据
 
   private data(section: SysSection): SysOverview | SysNetwork | SysPorts | SysServices | SysWorkclock | null {
-    // 考勤页的数据在它自己的模块里，不归这张表管。
-    if (section === "attendance") return null;
+    // 考勤 / RMS 的数据在它们自己的模块里，不归这张表管。
+    if (CUSTOM.has(section)) return null;
     return this.state[section];
   }
 
   private async load(section: SysSection, force = false): Promise<void> {
-    if (section === "attendance") return;
+    if (CUSTOM.has(section)) return;
     if (this.state.loading[section]) return;
     if (!force && this.data(section)) {
       this.render();
@@ -279,8 +273,8 @@ class SysPanel {
 
   private async refresh(): Promise<void> {
     const section = this.state.section;
-    if (section === "attendance") {
-      this.attendanceRefresh?.();
+    if (CUSTOM.has(section)) {
+      this.customRefresh?.();
       return;
     }
     if (section === "overview") await Promise.all([this.load("overview", true), this.load("network", true)]);
@@ -294,7 +288,7 @@ class SysPanel {
     this.state.draft = null;
     this.render();
     // 考勤页自己拉 /api/attendance/state，不走 sys 那批接口。
-    if (section !== "attendance" && !this.data(section)) void this.load(section);
+    if (!CUSTOM.has(section) && !this.data(section)) void this.load(section);
   }
 
   private ensureSelection(): void {
@@ -396,6 +390,7 @@ class SysPanel {
       services: services ? String(services.summary.nonMicrosoft) : "",
       workclock: this.state.workclock ? `${this.state.workclock.settings.hours}h` : "",
       attendance: "",
+      rms: this.state.section === "rms" ? "" : "",
     };
     const labels: Record<SysSection, string> = {
       overview: tr("概况"),
@@ -404,9 +399,10 @@ class SysPanel {
       services: tr("服务"),
       workclock: tr("上下班"),
       attendance: tr("考勤"),
+      rms: tr("RMS"),
     };
     this.nav.replaceChildren();
-    (["overview", "network", "ports", "services", "workclock", "attendance"] as SysSection[]).forEach((section) => {
+    SECTIONS.forEach((section) => {
       const button = el("button", `sys-nav__item${this.state.section === section ? " on" : ""}`);
       button.type = "button";
       button.onclick = () => this.select(section);
@@ -422,12 +418,12 @@ class SysPanel {
     const section = this.state.section;
     // 考勤页的页签、表单、展开的那一行都住在它自己的闭包里：别的分区拉完数据显示时
     // 不能把它重画一遍，否则正在填的加班申请会凭空清空。它自己会刷。
-    if (section === "attendance" && this.renderedSection === "attendance" && this.attendanceDispose) return;
+    if (CUSTOM.has(section) && this.renderedSection === section && this.customDispose) return;
     this.stopCountdown();
     if (this.renderedSection !== null) this.scrollBySection.set(this.renderedSection, this.pane.scrollTop);
-    this.attendanceDispose?.();
-    this.attendanceDispose = null;
-    this.attendanceRefresh = null;
+    this.customDispose?.();
+    this.customDispose = null;
+    this.customRefresh = null;
     this.pane.replaceChildren();
     this.renderedSection = section;
     if (this.state.loading[section] && !this.data(section)) {
@@ -442,19 +438,21 @@ class SysPanel {
       this.paintPorts();
     } else if (section === "services") {
       this.paintServices();
+    } else if (section === "rms") {
+      this.paintCustomPane();
     } else if (section === "attendance") {
-      this.paintAttendancePane();
+      this.paintCustomPane();
     } else {
       this.paintWorkclock();
     }
     this.pane.scrollTop = this.scrollBySection.get(section) ?? 0;
   }
 
-  private paintAttendancePane(): void {
+  private paintCustomPane(): void {
     if (!this.pane) return;
-    const page = paintAttendance(this.pane);
-    this.attendanceDispose = page.dispose;
-    this.attendanceRefresh = page.refresh;
+    const page = this.state.section === "rms" ? paintRms(this.pane) : paintAttendance(this.pane);
+    this.customDispose = page.dispose;
+    this.customRefresh = page.refresh;
   }
 
   // ---------------------------------------------------------------- 概况

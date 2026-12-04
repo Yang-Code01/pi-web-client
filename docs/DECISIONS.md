@@ -10474,3 +10474,32 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - `peer.log` 只留一代：要更长历史得从 `.1` 里翻，或者以后加 `PI_PEER_LOG_MAX_BYTES`（这次没加，先按 8 MB 固定）。
 
 **验证：** `npm --prefix peer test` 76 项全过，其中新增 6 项：真子进程把 stdout 读端 destroy 后日志不超过 400 行、没有 `uncaughtException`、「控制台输出不可用」只出现一次；同步抛错不逃出 `log()`；轮转 / `maxBytes=0` / 默认 8 MB。`node --experimental-strip-types bridge/tests/logfile-unit.mjs` 14 项全过（新增 2 项：断开后不再写控制台、只通知一次）。真进程冒烟：`PI_PEER_STATE=<tmp> node peer/dist/index.js | head -1` 的 peer.log 只有 4 行（启动两行 + 一行「控制台输出不可用（EPIPE）」+ SIGTERM）；桥用子进程 destroy stdout 后发 SIGTERM，bridge.log 同样只多一行说明、没有 `uncaughtException`。
+
+## D524 RMS 一键启动放进「本机管理」：桥自己登录 PMS 换 token，再把 `RMS://Bearer <token>/` 交给 exe（2026-12-04）
+
+用户要的是「别每次都开网页登录、点那颗 起動 按钮」。查下来 PMS 网页上那颗按钮只做一件事：`location = "RMS://Bearer " + sessionStorage.token + "/"`（`_nuxt/4ef3a1a.js` 的 `openResourceManagerSystem`），Windows 上 `RMS` 这个协议在注册表登记成 `"C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe" "%1"`。真机实测（这台机器，2026-12）：
+
+- 不带参数启动 → 弹「PMSから起動してください。」然后退出：**token 是硬要求**，没法只起 exe。
+- 参数必须**整体加引号**（`RMS://Bearer <token>/` 里有空格），不加就起不来。
+- 它是**单实例**：第二个进程只会弹「リソース管理システムはすでに実行中です。」。
+- 本机没有任何持久登录态（`%LOCALAPPDATA%` 下没有它的 user.config），所以每次都得给新 token。
+
+**决定：**
+
+1. **桥自己登录取 token**（`bridge/src/rms.ts`）：`POST <baseUrl>/api/login` `{accountId, password}` → `{token}`，与网页同一个接口。token 每次启动现取，不缓存 —— 它 24 小时就过期，缓存只会换来「昨天还能开、今天报错」。
+2. **密码落盘走 `dpapi.ts`**（D306 那套：Windows 上 DPAPI 加密、其它平台 0600 明文），配置文件 `rms/config.json` 只放地址、账号、exe 路径。面板每次打开会把已存的密码回填进 `type=password` 输入框（同考勤的做法），**留空表示不改**。
+3. **这一次请求不校验证书**：PMS 是自签证书（`CN=172.28.1.63`，2023 年签给自己，2033 到期），严格校验连不上（openssl `self-signed` / curl `60`）。例外只放开 `postLogin` 这一个请求，桥里别的出站请求照旧校验。
+4. **已经在跑就切前台**，不重开：`ShowWindow(SW_RESTORE)` + `SetForegroundWindow`。硬关重开的风险是用户正在做的 SVN 检出 / 提交被打断，而单实例本身也不会让你起第二个。
+5. **落在「本机管理」里**（`web/src/sys-rms.ts`，左栏第 7 个分区）：状态（运行中 / PID）、启动、关闭（**二次确认**）、打开 PMS 网页、以及地址 / 账号 / 密码 / 程序路径四项设置。这与「本机管理管这台机器的事」一致，也是唯一一个有「在本机做写操作」语义的地方。
+6. **同样给 agent 用**：`bridge/ext/rms.ts` 注册 `launch_rms` / `close_rms`，走 cookie 闸之前的回环口 `/api/rms/tool/*`（只认 `x-pi-loopback` 会话级令牌，与 `open_preview` / `mail_*` 同一条边界）。`close_rms` 的说明里写死「动手前先问用户」。
+
+**为什么不做成桌面快捷方式 / .bat：** 没有 token 的 exe 直接拒绝启动（上面第 1 条），快捷方式要么再嵌一次登录，要么每天失效一次；把登录放进桥里，密码只存一处、也复用现成的加密凭据件。
+
+**代价 / 可改：**
+
+- 密码在你自己机器上是**可解密的**（DPAPI 只保证「换个 Windows 用户或换台机器解不开」）。要更紧就得每次手输密码，那就不是「一键」。
+- 证书不校验这一段，理论上 10.6.3.2 上的中间人拦得住内容（能改 token 走的路）。要收紧可以改成证书指纹 pin（换证书时得重新确认一次）。
+- 只支持 Windows：exe 是 .NET WinForms，其它平台上按钮直接禁用并说明原因（`supported:false`）。
+- 公网隧道一律 403：它会在主机桌面开窗口，还用存着的密码去登录。
+
+**验证：** 真机跑通「登录取 token → 带引号启动 → 接続先 CAS_PH3 出树、到 10.6.3.2:8090 一条 Established」；`node --experimental-strip-types bridge/tests/rms-unit.mjs` 8 项（登录回执成 / 失败 / 返回网页 / 无 token、地址校验）；`npm run test:sysmanage` 与 `npm --prefix web run typecheck`（含 UI 守卫、i18n）全过。

@@ -17,7 +17,7 @@
     "bridge/src/market.ts": 1375,
     "bridge/src/review.ts": 2886,
     "bridge/src/reviewauto.ts": 2316,
-    "bridge/src/sessions.ts": 5778,
+    "bridge/src/sessions.ts": 5759,
     "bridge/src/sheet/calc.ts": 861,
     "bridge/src/sheet/functions.ts": 1638,
     "bridge/src/sheet/numfmt.ts": 824,
@@ -58,7 +58,7 @@
     "web/src/sheet/grid.ts": 2454,
     "web/src/sheet/ribbon.ts": 1123,
     "web/src/subagents.ts": 987,
-    "web/src/sysmanage.ts": 1551,
+    "web/src/sysmanage.ts": 1549,
     "web/src/turns.ts": 881,
     "web/src/types.ts": 1101,
     "web/src/workflow-graph-sheet.ts": 839
