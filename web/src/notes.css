@@ -1460,3 +1460,90 @@
   padding: 10px 12px;
   border-top: 1px solid var(--line-soft);
 }
+
+/* ------------------------------------------------ 文件夹树（D529）
+   第一栏从「四个固定分区」换成自己建的树：收件箱 + 项目/子组，按记录上的 folder 路径推出来。
+   缩进只用 --depth 一层 13px，最深到第三层就不再往里推（再深就该换个说法了）。 */
+
+.nc-nav-caret {
+  width: 10px;
+  flex: none;
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  color: var(--line-lit);
+}
+.nc-nav-item.on .nc-nav-caret {
+  color: var(--accent);
+}
+/* 嵌套层级：0 = 收件箱；子组每层缩进 13px，最宽到 3 层。 */
+.nc-nav-item {
+  padding-left: calc(8px + min(var(--depth, 0), 3) * 13px);
+}
+.nc-nav-hint {
+  margin: 6px 6px 2px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--faint);
+}
+/* 导轨里只有图标：缩进与箭头都得让开，否则图标会偏。 */
+.notes-console.nav-rail .nc-nav-item {
+  padding-left: 0;
+}
+.notes-console.nav-rail .nc-nav-caret,
+.notes-console.nav-rail .nc-nav-hint {
+  display: none;
+}
+/* 行里那个类型词：看得出是什么，但不上色、不加框。 */
+.nc-row-kindword {
+  color: var(--faint);
+}
+/* 正文里的「文件夹」格子是个按钮：点开是「移到…」。 */
+.nc-cell-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.nc-cell-btn:hover .nc-cell-v {
+  color: var(--text);
+}
+.nc-cell-go {
+  font-size: 10px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.nc-cell-btn {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  align-items: end;
+}
+.nc-cell-btn .nc-cell-k {
+  grid-column: 1;
+}
+.nc-cell-btn .nc-cell-go {
+  grid-column: 2;
+  grid-row: 2;
+}
+/* 「移到…」菜单底下的新建一格：输入框 + 一颗按钮，占满一行。 */
+.note-folder-menu {
+  min-width: 280px;
+  max-height: calc(var(--vh1) * 60);
+  overflow: auto;
+}
+.note-folder-menu button.on .handoff-label {
+  color: var(--accent);
+}
+.note-folder-new {
+  display: flex;
+  gap: 6px;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--line-soft);
+  margin-top: 2px;
+}
+.note-folder-new .ns-input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+}
