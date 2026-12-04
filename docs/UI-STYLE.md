@@ -422,6 +422,41 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 }
 ```
 
+### 8.8 输入框下沿的工具栏（一排工具栏项，不是一排按钮）
+
+```css
+/* 四颗功能键 / 状态 popup / 次要动作，共一套盒：平时无框无底，hover 才铺一层 */
+.toolbar-item {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dim);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    background var(--dur-1) var(--mac-ease);
+}
+.toolbar-item:hover {
+  color: var(--text);
+  background: var(--mac-fill-2);   /* 半透明底上的悬停：见下 */
+}
+```
+
+要则：
+
+- **一排只允许一种形状**。描边胶囊（`8` 圆角）与药丸（`999`）并排，看着像两家的控件；状态 popup（模型那颗）也必须是同一套盒，只留「字 + ▾」。
+- **hover / 见到的底用 `--mac-fill-2`，不用 `--panel-2`**：输入区下面是壁纸（底是 96% 的 `--bg`），铺一块实心面板色等于贴着自己的底色，hover 看不见。
+- **图标 16**（`icons.ts` 就是 16×16 画布，15 是在画布外缩、边缘发糊；尺寸只 14/16/20）。
+- **计数徽标跟在文字后面**，用信号色三件套（`--warn-bg` / `--warn` / `--warn-dim`），不要骑在按钮的描边上；按钮收成 28px 方块那一档才回图标右上角（位置用 `--ht-badge-pos` 切，样式只写一份）。
+- **状态行不抢富余宽度**（`flex-grow` 别让它和工具行对半分）：工具行做一个 `flex: 1 1 min-content` 的容器就不会无故换行（D471 / D530）。
+
 ---
 
 ## 9. 反例对照

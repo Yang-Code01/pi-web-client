@@ -3134,7 +3134,8 @@ html[data-ui="mac"] .peer-frame {
   font-size: 11px;
   display: flex;
   gap: 8px;
-  align-items: center;
+  /* 工具行折成两排时（D530），状态行贴第一排起：居中会把它挂在两排中间，像多出来的一颗。 */
+  align-items: flex-start;
   flex-wrap: wrap;
   row-gap: 4px;
 }
@@ -3205,9 +3206,14 @@ html[data-ui="mac"] .peer-frame {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
+  /* D530：`min-content` 基准（D471 的教训：换行只看 flex-basis）。写 `auto` 时基准是整排内容
+     （700 多像素），于是连**它旁边那一行**的一百多像素状态行也留不住，整排自己掉到第二行、
+     再在第二行里折一次 —— 三行，左边全空。`min-content` 只声明「我最宽的一颗有多宽」，
+     状态行就能和这排的第一行并排；放不下时工具行照旧在自己内部折行（D471 那一版）。 */
+  flex: 1 1 min-content;
   flex-wrap: wrap;
   justify-content: flex-end;
   row-gap: 4px;
@@ -3216,15 +3222,59 @@ html[data-ui="mac"] .peer-frame {
 .composer .hint-tools[hidden] {
   display: none;
 }
-.composer .hint-tools .btn {
-  padding: 4px 12px;
-  font-size: 12px;
+/* D530：下沿这一排是**一条 macOS 工具栏**，不是一排按钮。
+   四颗功能键、模型那颗 popup 菜单、释放会话，共用同一套盒：28px 高、8 圆角、平时没有描边也没有底，
+   Hover / focus 才铺一层 `--mac-fill-2`。
+   为什么不再画框：四颗描边胶囊 + 一颗异形白胶囊（999 圆角）并排，chrome 比内容还多；
+   插件角标还骑在描边上（旧样 `top/right: -4`），窄下来整排换行（D471 一直在跟它打架）。
+   收成方块那一档的尺寸不在这里重复：D469 已经给 `.icon-btn.wide` 写了两处（视口 ≤560 / 关掉名称），
+   这里只把角标的位置跟着它切（`--ht-badge-pos`）。 */
+.composer .hint-tools .icon-btn.wide,
+.composer .hint-tools .btn,
+.composer .hint-tools .model-chip {
+  height: 28px;
+  border: 1px solid transparent;
   border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dim);
   flex: 0 0 auto;
   white-space: nowrap;
+  transition:
+    color var(--dur-1) var(--mac-ease),
+    background var(--dur-1) var(--mac-ease);
 }
-.composer .hint-tools .release-btn {
-  color: var(--dim);
+.composer .hint-tools .icon-btn.wide:hover,
+.composer .hint-tools .btn:hover,
+.composer .hint-tools .model-chip:hover {
+  color: var(--text);
+  border-color: transparent;
+  /* `--mac-fill-2`，不是 `--panel-2`：composer 的底是 96% 的 `--bg` 半透明（壁纸透上来），
+     铺一块实心的面板色在浅色主题里就是自己贴着自己的底色，hover 几乎看不见。 */
+  background: var(--mac-fill-2);
+}
+.composer .hint-tools .btn {
+  padding: 0 8px;
+  font-size: 12px;
+}
+/* 「收成方块」的两档触发与 D469 同一对（视口 ≤560 / 关掉「显示名称」）：尺寸由 D469 那两处给，
+   这里只赋值一个位置开关 —— 名称开着时角标是一枚跟在字后面的计数，收成方块才回图标右上角。 */
+@media (max-width: 560px) {
+  .composer .hint-tools {
+    --ht-badge-pos: absolute;
+  }
+}
+html[data-chrome-labels="off"] .composer .hint-tools {
+  --ht-badge-pos: absolute;
+}
+/* 模型那一颗在工具栏里是一枚 popup 菜单（「字 + ▾」）。胶囊是状态标签的形状，
+   夹在四颗无边框按钮中间像另一家的控件 —— 底与描边交还给 hover。 */
+.composer .hint-tools .model-chip {
+  padding: 0 6px 0 8px;
+}
+/* 模型名仍是这一行里最该被读到的东西（档位、上下文都可以让位）。 */
+.composer .hint-tools .model-chip .chip-model {
+  color: var(--text);
 }
 .claim-btn {
   display: inline-flex;
@@ -3247,7 +3297,6 @@ html[data-ui="mac"] .peer-frame {
 }
 .composer .hint-tools .release-btn:hover {
   color: var(--warn);
-  border-color: var(--warn-dim);
 }
 
 /* An ask panel that was closed mid-answer still shows what was filled in. */
@@ -14559,17 +14608,24 @@ body.row-resizing {
 
 /* D81 扩展 manager */
 /* D469：四颗「图标 + 文字」按钮都带 `.icon-btn.wide`（它自己 position:relative），插件那颗的角标靠它定位。 */
+/* D530：名称开着时它跟在「插件」后面，是一枚计数徽标（信号色三件套，§2.3）——
+   以前用 absolute 顶在按钮右上角，四颗都有描边时正好骑在那条描边上，看着像画错了；
+   工具栏化之后按钮没有框了，角标也回自己该待的位置。收成 28px 方块时（视口 ≤560 或关掉「显示名称」，
+   两处都给 `.composer .hint-tools` 赋了 `--ht-badge-pos`）才回图标右上角：位置由这个变量切，
+   样式只写这一份。 */
 .ext-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 16px;
-  height: 16px;
+  position: var(--ht-badge-pos, static);
+  top: -3px;
+  right: -3px;
+  flex: none;
+  min-width: 14px;
+  height: 14px;
   padding: 0 4px;
-  border-radius: 8px;
-  background: var(--warn);
-  color: var(--bg);
-  font: 500 11px/15px var(--mono);
+  border-radius: 6px;
+  border: 0.5px solid var(--warn-dim);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font: 500 10px/13px var(--mono);
   text-align: center;
 }
 .sheet.settings-sheet.ext-sheet {

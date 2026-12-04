@@ -1681,7 +1681,7 @@ export class App {
   /** 同一颗宽按钮的字会换（终端跑起来之后是「终端 2」），所以拆开这件事得能重做一遍。 */
   private setWideLabel(btn: HTMLElement, iconName: IconName, label: string): void {
     const box = el("span", "ic");
-    box.append(icon(iconName, { size: 15 }));
+    box.append(icon(iconName, { size: 16 }));
     btn.replaceChildren(box, el("span", "lb", label));
   }
 
