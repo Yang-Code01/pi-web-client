@@ -1593,7 +1593,7 @@ html[data-ui="mac"] .notes-sheet .nc-title:focus {
   line-height: 1.45;
 }
 
-/* 元信息：状态 / 分类已经在头部，底部只留创建 / 改动，排成一行。 */
+/* 元信息：分区列表里状态 / 分类已有来源，只留创建 / 改动；归档 / 垃圾箱跨分类，分类仍要显示。 */
 .nc-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1614,8 +1614,13 @@ html[data-ui="mac"] .notes-sheet .nc-title:focus {
 .nc-cell-v {
   font-size: 11px;
 }
-.nc-cell-aux {
+.nc-cell-status,
+.nc-cell-kind {
   display: none;
+}
+.notes-back[data-view="archived"] .nc-cell-kind,
+.notes-back[data-view="trash"] .nc-cell-kind {
+  display: flex;
 }
 .nc-body {
   font-size: 14px;
