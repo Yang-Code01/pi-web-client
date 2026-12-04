@@ -83,8 +83,9 @@ function wsKeyOf(raw: unknown): string {
   return key;
 }
 
-/** 工作区目录名：`proj-a-1a2b3c4d`。带哈希是因为两台机器的同名目录不能撞在一起。 */
-function wsDirOf(wsKey: string): string {
+/** 工作区目录名：`proj-a-1a2b3c4d`。带哈希是因为两台机器的同名目录不能撞在一起。
+ * 学习台的落盘根与专用会话目录都用它：一个工作区只能有一个目录，两处各算一套迟早不一致。 */
+export function wsDirOf(wsKey: string): string {
   const base = wsKey.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop();
   const name =
     (base ?? "")

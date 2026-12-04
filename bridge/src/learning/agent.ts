@@ -1,0 +1,259 @@
+/**
+ * 学习台的专用会话池（#866）：一条追问链一支 pi 子进程。
+ *
+ * 「不出现在左栏会话列表里」靠的是事实而不是过滤：子进程带 `--session-dir`，会话文件写进独立目录，
+ * 而左栏那份清单是扫磁盘扫出来的（`sessions.ts` 的 `metas()`），扫不到的目录自然没有它。
+ *
+ * 为什么一链一进程（D522）：上下文天然干净（A 链讲的东西不会串到 B 链），停止 / 模型切换 / 额度
+ * 统计全部复用现有机制。代价是链一多进程就多 —— 所以有闲置释放，文件留着，下次进来重新拉起。
+ *
+ * 子进程是注入的（`spawn`）：测试拿假的顶上，不用真 pi、不花模型调用；真身是 `RpcChild`。
+ *
+ * 未定：pi 侧的「只读工作区 + 只写学习目录」工具白名单还没核实（`docs/PLAN-learning.md` §14 的
+ * 唯一阻塞项），所以这里只传模型与思考档位，**不猜** `--tools` 之类的参数。
+ */
+import path from "node:path";
+import { launchArgs } from "../launch.ts";
+import { RpcChild } from "../rpc.ts";
+import { wsDirOf } from "./store.ts";
+
+/** 一条追问链的身份：哪个工作区、哪个学习台、哪条链。 */
+export interface AgentKey {
+  wsKey: string;
+  slug: string;
+  thread: string;
+}
+
+export interface AgentAsk {
+  text: string;
+  /** 每收到一段就调一次（页面靠它边收边画）。 */
+  onDelta?: (chunk: string) => void;
+  model?: string;
+  thinking?: string;
+}
+
+export interface AgentReply {
+  /** 已经收到的全部文本。 */
+  text: string;
+  /** 是不是被停掉的（停下来之前收到的内容照样算数）。 */
+  interrupted: boolean;
+}
+
+/** 子进程的最小接口：真货是 `RpcChild`，测试里是假的。 */
+export interface AgentChild {
+  readonly alive: boolean;
+  on(type: string, fn: (value: unknown) => void): unknown;
+  request(command: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  kill(): void;
+}
+
+export interface AgentSpawn {
+  args: string[];
+  cwd: string;
+  logFile: string;
+}
+
+export interface LearningAgentOptions {
+  /** pi 的 CLI 入口（`RpcChild` 的 `cli`）。 */
+  cli: string;
+  /** 专用会话目录的根：`<state>/learning/sessions`。 */
+  sessionsRoot: string;
+  /** 子进程日志目录：`<state>/logs`。 */
+  logDir: string;
+  /** 闲置多久释放（默认 10 分钟，D522）。0 = 不释放（测试里用）。 */
+  idleMs?: number;
+  /** 注入子进程（测试用）。 */
+  spawn?: (opts: AgentSpawn) => AgentChild;
+}
+
+/** 等 pi 认领这条 prompt 的上限：它一到手就会开始吐 delta，认领本身只是「收到了」。 */
+const PROMPT_ACK_MS = 30_000;
+/** 没有工作区时的中立 cwd（`~no-workspace`）：不写进任何人的工程目录。 */
+export const NO_WORKSPACE = "~no-workspace";
+
+/** 只认字符串与数字：退出原因不该变成 `[object Object]` 甩给用户。 */
+function textOf(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return String(value);
+  return "";
+}
+
+interface Pending {
+  text: string;
+  onDelta?: (chunk: string) => void;
+  resolve: (reply: AgentReply) => void;
+  reject: (err: Error) => void;
+}
+
+interface Slot {
+  id: string;
+  child: AgentChild;
+  /** 这个子进程是按哪套模型参数起的：参数一变就得换一个（模型窗选完要立刻生效）。 */
+  modelKey: string;
+  pending: Pending | null;
+  idle: NodeJS.Timeout | null;
+}
+
+export class LearningAgent {
+  private readonly opts: LearningAgentOptions;
+  private readonly idleMs: number;
+  private readonly slots = new Map<string, Slot>();
+
+  constructor(opts: LearningAgentOptions) {
+    this.opts = opts;
+    this.idleMs = opts.idleMs ?? 10 * 60 * 1000;
+  }
+
+  /** 还活着几条链（闲置释放后应该回落到 0）。 */
+  liveCount(): number {
+    return this.slots.size;
+  }
+
+  /** 某条链正在回答吗（页面的「这一条正在回答」用它，`ask` 也会拒第二次）。 */
+  busy(key: AgentKey): boolean {
+    return Boolean(this.slots.get(this.idOf(key))?.pending);
+  }
+
+  /**
+   * 问一句。返回时这一轮已经结束（正常结束或被停掉）。
+   *
+   * 同一条链同时只允许一次：第二次直接抛「正在回答」，不排队也不打断前一次 —— 排队会让「停止」
+   * 变得不可预期，打断则等于把用户刚问的那句悄悄丢掉。
+   */
+  async ask(key: AgentKey, input: AgentAsk): Promise<AgentReply> {
+    const id = this.idOf(key);
+    let slot = this.slots.get(id) ?? null;
+    if (slot?.pending) {
+      throw new Error("这一条正在回答，等它说完再问");
+    }
+    const modelKey = `${input.model ?? ""}|${input.thinking ?? ""}`;
+    if (!slot || !slot.child.alive || slot.modelKey !== modelKey) {
+      if (slot) this.drop(slot, false);
+      slot = this.open(key, input);
+    }
+    this.clearIdle(slot);
+
+    const done = new Promise<AgentReply>((resolve, reject) => {
+      slot.pending = { text: "", onDelta: input.onDelta, resolve, reject };
+    });
+    try {
+      await slot.child.request("prompt", { message: input.text }, PROMPT_ACK_MS);
+    } catch (err) {
+      // 送都没送出去：这一轮没开始，别把 slot 挂成「正在回答」。
+      slot.pending = null;
+      this.armIdle(slot);
+      throw err;
+    }
+    return done;
+  }
+
+  /** 停掉某条链：杀掉子进程，已经收到的内容照样返回（`interrupted: true`）。 */
+  stop(key: AgentKey): void {
+    const slot = this.slots.get(this.idOf(key));
+    if (slot) this.drop(slot, true);
+  }
+
+  /** 关窗 / 桥退出：把还活着的都收掉。 */
+  dispose(): void {
+    for (const slot of [...this.slots.values()]) this.drop(slot, true);
+  }
+
+  // ------------------------------------------------------------ 内部
+
+  private idOf(key: AgentKey): string {
+    return `${key.wsKey}|${key.slug}|${key.thread}`;
+  }
+
+  /** 这条链的会话目录：每个工作区一个目录、每个学习台一个、每条链一个。 */
+  sessionDir(key: AgentKey): string {
+    return path.join(this.opts.sessionsRoot, wsDirOf(key.wsKey), key.slug, key.thread);
+  }
+
+  private open(key: AgentKey, input: AgentAsk): Slot {
+    const args = ["--mode", "rpc", "--session-dir", this.sessionDir(key)];
+    args.push(...launchArgs({ model: input.model, thinking: input.thinking }));
+    const cwd = key.wsKey && key.wsKey !== NO_WORKSPACE ? key.wsKey : this.opts.sessionsRoot;
+    const id = this.idOf(key);
+    const child = this.opts.spawn
+      ? this.opts.spawn({ args, cwd, logFile: path.join(this.opts.logDir, `learning-${Date.now()}.log`) })
+      : this.spawnReal({ args, cwd, logFile: path.join(this.opts.logDir, `learning-${Date.now()}.log`) });
+    const slot: Slot = {
+      id,
+      child,
+      modelKey: `${input.model ?? ""}|${input.thinking ?? ""}`,
+      pending: null,
+      idle: null,
+    };
+    child.on("event", (ev) => this.onEvent(slot, ev));
+    child.on("exit", (reason) => this.onExit(slot, textOf(reason) || "pi 进程退出了"));
+    this.slots.set(id, slot);
+    return slot;
+  }
+
+  private spawnReal(opts: AgentSpawn): AgentChild {
+    const rpc = new RpcChild({ cli: this.opts.cli, args: opts.args, cwd: opts.cwd, logPath: opts.logFile });
+    rpc.start();
+    return rpc;
+  }
+
+  private onEvent(slot: Slot, raw: unknown): void {
+    if (!raw || typeof raw !== "object") return;
+    // SAFETY: pi 的事件帧都是对象；这里只读 type / delta 两个字段，读不到就当不认识这条事件。
+    const ev = raw as { type?: string; delta?: string };
+    if (ev.type === "text_delta" && typeof ev.delta === "string") {
+      const pending = slot.pending;
+      if (!pending) return;
+      pending.text += ev.delta;
+      pending.onDelta?.(ev.delta);
+      return;
+    }
+    if (ev.type === "agent_settled") this.settle(slot, false);
+  }
+
+  private onExit(slot: Slot, reason: string): void {
+    const pending = slot.pending;
+    slot.pending = null;
+    this.clearIdle(slot);
+    this.slots.delete(slot.id);
+    if (pending) pending.reject(new Error(reason));
+  }
+
+  /** 这一轮正常结束：交回文本，开始算闲置。 */
+  private settle(slot: Slot, interrupted: boolean): void {
+    const pending = slot.pending;
+    slot.pending = null;
+    if (pending) pending.resolve({ text: pending.text, interrupted });
+    this.armIdle(slot);
+  }
+
+  /** 收掉一个 slot（停止 / 换模型 / 闲置释放）；有在跑的就把这次提问按 `interrupted` 结掉。 */
+  private drop(slot: Slot, interrupted: boolean): void {
+    const pending = slot.pending;
+    slot.pending = null;
+    this.clearIdle(slot);
+    this.slots.delete(slot.id);
+    try {
+      if (slot.child.alive) slot.child.kill();
+    } catch {
+      /* 进程已经没了：没什么可杀的 */
+    }
+    pending?.resolve({ text: pending.text, interrupted });
+  }
+
+  private armIdle(slot: Slot): void {
+    this.clearIdle(slot);
+    if (!this.idleMs) return;
+    slot.idle = setTimeout(() => {
+      slot.idle = null;
+      if (slot.pending) return; // 说这话的时候又在回答了
+      this.drop(slot, false);
+    }, this.idleMs);
+    slot.idle.unref?.();
+  }
+
+  private clearIdle(slot: Slot): void {
+    if (!slot.idle) return;
+    clearTimeout(slot.idle);
+    slot.idle = null;
+  }
+}
