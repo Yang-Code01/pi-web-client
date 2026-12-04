@@ -135,7 +135,7 @@ async function readJson(req) {
 }
 
 /** `/api/learning/*` 的假实现：形状与 `bridge/src/learning/http.ts` 一致。 */
-async function learningApi(req, res, url, json) {
+async function learningApi(req, url, json) {
   if (state.broken) return json(500, { ok: false, error: "桥自己出错了" });
   const asked = url.searchParams.get("location");
   const current = asked === "workspace" || asked === "global" ? asked : state.location;
@@ -206,7 +206,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify(body));
   };
   if (url.pathname.startsWith("/api/learning")) {
-    void learningApi(req, res, url, json);
+    void learningApi(req, url, json);
     return;
   }
   if (url.pathname === "/healthz") return json(200, { ok: true });
@@ -407,11 +407,38 @@ ok(
   "桥回话之后「再试一次」把页面拉回来",
 );
 
+// ---------------------------------------------------------------- 桥整个不见了：连都连不上
+
+// 先把活着的连接全掐掉：`closeAllConnections()` 不管 upgrade 过的 WebSocket，主页面那条 WS 留着
+// 就会让 `server.close()` 永远等下去（探针会挂在最后一步）。所以先 terminate 客户端，再关 HTTP。
+for (const ws of clients) ws.terminate();
+clients.clear();
+server.closeAllConnections?.();
+await Promise.race([new Promise((r) => server.close(r)), sleep(1500)]);
+
+// 用「开一个」这条路径撞上去 —— 它一定会发请求，结果要写在页面上（`.ln-notes`），
+// 而不是白屏或一句英文的 `Failed to fetch`。
+await input.fill("桥挂了也得说清楚");
+await frame.locator(".ln-go").click();
+ok(
+  await until(
+    async () =>
+      /桥没有回话/.test(
+        await frame
+          .locator(".ln-notes")
+          .innerText()
+          .catch(() => ""),
+      ),
+    5000,
+    "连不上时",
+  ),
+  "桥连不上时页面上写的是「桥没有回话」，不是白屏",
+);
+
 // ---------------------------------------------------------------- 收尾
 
 ok(errors.length === 0, `页面没有 JS 异常（${errors.join(" / ") || "无"}）`);
 await browser.close();
-server.close();
 wss.close();
 console.log(bad ? `\n${bad} 项不通过` : "\n全部通过");
 process.exit(bad ? 1 : 0);

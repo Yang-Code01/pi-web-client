@@ -156,6 +156,21 @@ test("路径穿越：`../` 一律拒绝，不会在根外面落下任何东西",
   assert.equal(fs.readdirSync(parent).length, before, "根外面没有多出任何目录");
 });
 
+test("切到「全局一份」之后，另一个工作区也看得见同一份", () => {
+  const { store } = freshRoot();
+  store.setLocation("global");
+  const shared = store.createTopic({ wsKey: WS_A, title: "两个工作区共用的一份" });
+  assert.deepEqual(
+    store.listTopics({ wsKey: WS_B }).map((t) => t.slug),
+    [shared.slug],
+    "全局那份不属于某一个工作区：换一个工作区照样看得见",
+  );
+  // 切回工作区：两个工作区各自那份仍然互不相干，全局那一条不会跟着跑过来。
+  store.setLocation("workspace");
+  assert.deepEqual(store.listTopics({ wsKey: WS_B }), [], "工作区里还没建过东西");
+  assert.deepEqual(store.listTopics({ wsKey: WS_A }), [], "切回工作区之后，那一条全局的记录不会跟着跑过来");
+});
+
 test("回收处按根分开：在全局根里删的，恢复也回全局根", () => {
   const { store } = freshRoot();
   const mine = store.createTopic({ wsKey: WS_A, title: "工作区那份" });
