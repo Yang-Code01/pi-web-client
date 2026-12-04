@@ -1659,12 +1659,8 @@ export class ChatView {
       const status = card.querySelector<HTMLElement>(".status");
       if (status) status.textContent = tr("运行中…");
     } else if (phase === "update" && data.partial) {
-      let out = card.querySelector<HTMLElement>(".out");
-      if (!out) {
-        out = el("div", "out");
-        card.append(out);
-      }
-      out.textContent = String(data.partial);
+      // todo 折叠卡不收原文（见 liveOut）。
+      if (!card.classList.contains("todo-group")) this.liveOut(card).textContent = String(data.partial);
     } else if (phase === "end") {
       card.classList.toggle("err", Boolean(data.isError));
       card.dataset.running = "0";
@@ -1672,12 +1668,7 @@ export class ChatView {
       if (status)
         status.textContent = data.isError ? tr("失败") : `${Math.round(Number(data.durationMs ?? 0) / 100) / 10}s`;
       if (data.result) {
-        let out = card.querySelector<HTMLElement>(".out");
-        if (!out) {
-          out = el("div", "out");
-          card.append(out);
-        }
-        setOutput(out, String(data.result));
+        if (!card.classList.contains("todo-group")) setOutput(this.liveOut(card), String(data.result));
       }
       const details = card.querySelector<HTMLDetailsElement>("details");
       if (details) details.open = Boolean(data.isError);
@@ -1702,6 +1693,15 @@ export class ChatView {
       this.refreshOps();
     }
     this.scrollToEnd();
+  }
+
+  /**
+   * 实时帧的原文块 `.out`。todo 折叠卡（#341）不建：它自己按「计划 x/y · 开始「…」」列出每次更新，
+   * 桥发回来的原文（`Updated #1 (pending → in_progress)`）是同一件事的另一种说法；而 `.todo-group`
+   * 的 padding 是 0（主行缩进由 `.todo-tool` 自己给），凭空多出来的 `.out` 会贴着卡的左边框爬一行。
+   */
+  private liveOut(card: HTMLElement): HTMLElement {
+    return card.querySelector<HTMLElement>(".out") ?? card.appendChild(el("div", "out"));
   }
 
   private mergeTool(card: HTMLElement, item: ToolItem): void {
