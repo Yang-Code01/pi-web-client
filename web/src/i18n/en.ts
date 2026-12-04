@@ -1670,7 +1670,6 @@ export const en: Dict = {
   复原: "Restore",
   "复原：放回列表": "Restore: put it back in the list",
   已保存: "Saved",
-  已办: "Done",
   已处理: "Done",
   已复制到剪贴板: "Copied to clipboard",
   "已归档 · 不在列表里，复原才回来": "Archived · not in the list; restore it to bring it back",
