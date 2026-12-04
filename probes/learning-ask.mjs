@@ -772,6 +772,94 @@ ok(
   "停下之后新的一句照常出结果",
 );
 
+// ---------------------------------------------------------------- 一步步翻（#867）
+
+const STEP_SVG =
+  '<svg viewBox="0 0 200 100">' +
+  '<g data-step="1" data-say="先有一个桶"><rect x="10" y="10" width="40" height="20" fill="var(--ink)"/></g>' +
+  '<g data-step="2" data-say="再往里放键"><rect x="60" y="10" width="40" height="20" fill="var(--accent)"/></g>' +
+  '<g data-step="3" data-say="冲突了就顺着链找"><rect x="110" y="10" width="40" height="20" fill="var(--r-causes)"/></g>' +
+  "</svg>";
+const BARE_SVG = '<svg viewBox="0 0 200 100"><rect x="10" y="10" width="40" height="20" fill="var(--ink)"/></svg>';
+
+let stepRelease = null;
+state.plan = {
+  steps: [
+    {
+      frame: {
+        delta:
+          [
+            JSON.stringify({
+              t: "view",
+              kind: "steps",
+              title: "一步一页",
+              alt: "三页",
+              svg: STEP_SVG,
+              steps: [{ say: "先有一个桶" }, { say: "再往里放键" }, { say: "冲突了就顺着链找" }],
+            }),
+            JSON.stringify({
+              t: "view",
+              kind: "steps",
+              title: "没标页码",
+              alt: "整张",
+              svg: BARE_SVG,
+              steps: [{ say: "整张" }],
+            }),
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10),
+      },
+      wait: 80,
+    },
+  ],
+  gate: new Promise((r) => {
+    stepRelease = r;
+  }),
+  full: "",
+};
+await frame.locator("textarea.tp-input").fill("一步一步讲讲哈希表的插入");
+await frame.locator(".tp-send").click();
+await until(async () => (await frame.locator("[data-step]").count()) === 3, 8000, "三处标注");
+ok((await frame.locator("[data-step]").count()) === 3, "带 data-step 的图按页走（不是整张）");
+
+const fig = frame.locator(".lp-fig", { hasText: "一步一页" });
+const inside = (sel) => fig.locator(sel);
+ok((await inside("[data-step='1'].lp-new").count()) === 1, "第一页：第一处被点出来");
+ok((await inside("[data-step='2'].lp-hide").count()) === 1, "第一页：后面的先藏着");
+ok((await inside("[data-step='3'].lp-hide").count()) === 1, "第一页：第三处也藏着");
+// 图里的那句话是这一页的说明，正文里不该再重复一遍。
+const caption1 = await inside(".lp-say").innerText();
+ok(caption1 === "先有一个桶", `这一页的说明就在图里（${caption1}）`);
+ok((await frame.locator(".lp-text", { hasText: "先有一个桶" }).count()) === 0, "正文里没有把同一句话再说一遍");
+
+// 打个记号：翻页之后还在 = 没有重画。
+await inside("svg [data-step='1']").evaluate((el) => {
+  el.dataset.marked = "keep";
+});
+await inside(".lp-pager").locator("button").nth(1).click(); // [0] 是「‹」
+ok((await inside("[data-step='1'].lp-old").count()) === 1, "翻到第二页：刚才那处淡下去了");
+ok((await inside("[data-step='2'].lp-new").count()) === 1, "翻到第二页：这一处被点出来");
+ok(
+  (await inside("[data-step='1']").evaluate((el) => el.dataset.marked)) === "keep",
+  "翻页只切显隐（节点还是原来那个）",
+);
+ok((await inside(".lp-say").innerText()) === "再往里放键", "说明跟着换成了这一页那句");
+
+// 键盘也能翻页。
+await fig
+  .locator("svg")
+  .first()
+  .evaluate((el) => el.closest("figure").focus());
+await page.keyboard.press("ArrowRight");
+ok((await inside("[data-step='3'].lp-new").count()) === 1, "键盘 → 翻到第三页");
+
+// 一处标注都没有：降级成整张 + 一行原因。
+const flat = frame.locator(".lp-fig", { hasText: "没标页码" });
+ok((await flat.count()) === 1, "没标页码的那块还在（不是整块丢了）");
+ok((await flat.locator(".lp-pager").count()) === 0, "没标页码就不摆翻页器");
+const why = await flat.locator(".lp-note").innerText();
+ok(/data-step/.test(why), `并写清为什么没有翻页（${why.slice(0, 40)}）`);
+stepRelease();
+await until(async () => (await frame.locator(".tp-send", { hasText: "发一句" }).count()) === 1, 6000, "答完");
+
 // ---------------------------------------------------------------- 模型去查资料：之前那句作废
 
 let resetRelease = null;

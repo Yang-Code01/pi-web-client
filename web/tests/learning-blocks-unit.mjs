@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { blockKind, blockText, blockTitle, blockAlt, stepPages, titleOf, startersOf, filesOf } =
+const { blockKind, blockText, blockTitle, blockAlt, stepPages, titleOf, startersOf, filesOf, stepsMode } =
   await import("../src/learning/blocks.ts");
 
 const SVG = '<svg viewBox="0 0 720 300"><text x="10" y="20">图</text></svg>';
@@ -117,4 +117,35 @@ test("这几个元信息块不进正文（`meta` 那一类不画）", () => {
   ]) {
     assert.equal(blockKind(block), "meta", JSON.stringify(block));
   }
+});
+
+// ------------------------------------------------------------ 一步步翻（#867）
+
+const marked = () =>
+  `<svg viewBox="0 0 100 50"><g data-step="1" data-say="第一页"><text>甲</text></g><g data-step="2" data-say="第二页"><text>乙</text></g></svg>`;
+
+test("这张图怎么翻：三张形状各走各的路", () => {
+  // 共用一张图 + data-step → 逐页露
+  assert.equal(stepsMode({ t: "view", kind: "steps", svg: marked(), steps: [{}, {}] }), "progressive");
+  // 每页各一张图 → 一页一张地切
+  assert.equal(
+    stepsMode({
+      t: "view",
+      kind: "steps",
+      svg: "<svg viewBox='0 0 1 1'></svg>",
+      steps: [{ svg: "<svg viewBox='0 0 2 2'></svg>" }, { svg: "<svg viewBox='0 0 3 3'></svg>" }],
+    }),
+    "pages",
+  );
+  // 共用一张图但一处标注都没有 → 降级
+  assert.equal(
+    stepsMode({ t: "view", kind: "steps", svg: "<svg viewBox='0 0 9 9'><text>整张</text></svg>", steps: [{}] }),
+    "flat",
+  );
+});
+
+test("页码标错了（0 / 负数 / 非数字）等于没标 → 还是降级", () => {
+  const wrong =
+    '<svg viewBox="0 0 10 10"><g data-step="0"><text>零</text></g><g data-step="x"><text>非数字</text></g></svg>';
+  assert.equal(stepsMode({ t: "view", kind: "steps", svg: wrong, steps: [{}] }), "flat");
 });

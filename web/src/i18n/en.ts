@@ -1702,6 +1702,8 @@ export const en: Dict = {
   这张图没画出来: "This picture was not drawn",
   "这张图没画出来：{why}": "This picture was not drawn: {why}",
   这张图没能挂到页面上: "This picture could not be attached to the page",
+  "这张图没标出哪一步是新出现的（data-step），先整张给你看。":
+    "This picture does not mark which part is new on each step (data-step), so here it is in full.",
   // ---- Learning 开题（#872）
   底稿: "Draft",
   "开题没成功：{why}": "Setting up the topic did not finish: {why}",

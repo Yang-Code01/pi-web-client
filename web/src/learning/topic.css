@@ -308,3 +308,36 @@
   background: var(--panel-2);
   border-color: var(--line-strong);
 }
+
+/* ---------------------------------------------------------------- 一步步翻（#867） */
+
+/* 还没轮到的那一步：只切显隐，图不重画。 */
+.lp-stage [data-step].lp-hide {
+  display: none;
+}
+
+/* 之前出现过的：淡下去，让「这一页新出来的」自己站住。 */
+.lp-stage [data-step].lp-old {
+  opacity: 0.45;
+}
+
+/* 这一页刚出现的：从淡到实的一次入场（时长走 `--dur-2`）。 */
+.lp-stage [data-step].lp-new {
+  animation: lp-step-in var(--dur-2) var(--mac-ease);
+}
+
+@keyframes lp-step-in {
+  from {
+    opacity: 0.25;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* 键盘要能 Tab 进这张图再翻页 —— 得看得见焦点在哪。 */
+.lp-fig:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

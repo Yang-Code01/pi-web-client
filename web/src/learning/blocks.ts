@@ -138,7 +138,7 @@ function figure(source: string, ns: string, alt: string, live: boolean): Element
 
 /** `draw`：标题 + 一张图。 */
 function drawBlock(block: Block, ns: string, opts: RenderOpts): HTMLElement | null {
-  const svg = figure(str(block.svg), ns, blockAlt(block), !!opts.live);
+  const svg = figure(str(block.svg), ns, blockAlt(block), opts.live === true);
   if (!svg) return null;
   const fig = el("figure", "lp-fig");
   const title = blockTitle(block);
@@ -147,38 +147,154 @@ function drawBlock(block: Block, ns: string, opts: RenderOpts): HTMLElement | nu
   return fig;
 }
 
+/** 这张图该怎么翻（#867）：每页各一张图 / 共用一张图按 `data-step` 逐页露 / 根本没有标注。 */
+export type StepsMode = "pages" | "progressive" | "flat";
+
+/**
+ * 三种形状各走各的路：
+ * - `pages`：每一页给了自己的 `svg` → 各挂一张，翻页切 `hidden`。
+ * - `progressive`：共用一张图、图里用 `data-step="N"` 标了「第 N 页才出现」→ 切显隐，不换图。
+ * - `flat`：共用一张图但一处标注都没有（或者标错到没有一处在 1..N 之间）→ 降级成整张 + 一行原因。
+ */
+export function stepsMode(block: Block): StepsMode {
+  const pages = stepPages(block);
+  const shared = pages[0]?.svg ?? "";
+  if (pages.some((page) => page.svg && page.svg !== shared)) return "pages";
+  return hasStepMark(shared, pages.length) ? "progressive" : "flat";
+}
+
+/**
+ * 图里有没有**能用的**页码：`data-step="N"` 且 1 ≤ N ≤ 有几页。
+ *
+ * 光看有没有这个属性不够 —— 标成 `0`、`-1`、`"第二页"`、或者标到第 9 页而只有三页，都等于没标：
+ * 翻页时那些元素永远不出现（或永远不消失），用户看到的是一张残图。这种就整张给出来。
+ */
+function hasStepMark(svg: string, pageCount: number): boolean {
+  for (const m of svg.matchAll(/data-step\s*=\s*["']?(-?\d+)/gi)) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= Math.max(1, pageCount)) return true;
+  }
+  return false;
+}
+
 /**
  * `steps`：一页一图一句话，翻页**只切显隐**（图在翻之前就都挂好了）——
  * 翻页时不重解析 SVG，编号不会跳，正在看的图也不会闪一下白。
  */
 function stepsBlock(block: Block, ns: string, opts: RenderOpts): HTMLElement | null {
   const pages = stepPages(block).slice(0, MAX_STEPS);
-  const nodes: HTMLElement[] = [];
-  for (const [at, page] of pages.entries()) {
-    const box = el("div", "lp-page");
-    const svg = page.svg ? figure(page.svg, `${ns}s${at}`, blockAlt(block), !!opts.live) : null;
-    if (!svg) return null; // 半截的图：整块等它写完再说（`live` 一路都由这里兜住）
-    box.append(svg);
-    if (page.say) box.append(el("p", "lp-say", page.say));
-    nodes.push(box);
-  }
-  if (!nodes.length) return null;
-
+  const mode = stepsMode(block);
   const fig = el("figure", "lp-fig");
   const title = blockTitle(block);
   if (title) fig.append(el("figcaption", "lp-fig-cap", title));
-  const stage = el("div", "lp-stage");
-  stage.append(...nodes);
-  fig.append(stage);
+
+  if (mode === "flat") {
+    // 图里一处 `data-step` 都没有（或页码全写错）：整张给你看，并说清为什么没有翻页。
+    const whole = figure(pages[0]?.svg ?? "", ns, blockAlt(block), opts.live === true);
+    if (!whole) return null;
+    fig.append(whole);
+    if (pages[0]?.say) fig.append(el("p", "lp-say", pages[0].say));
+    fig.append(el("p", "lp-note", tr("这张图没标出哪一步是新出现的（data-step），先整张给你看。")));
+    return fig;
+  }
+  return mode === "progressive"
+    ? progressiveBlock(fig, pages, ns, block, opts)
+    : pagesBlock(fig, pages, ns, block, opts);
+}
+
+/** 共用一张图 + `data-step`：翻页只切显隐与三档透明度，图既不重画也不换。 */
+function progressiveBlock(
+  fig: HTMLElement,
+  pages: StepPage[],
+  ns: string,
+  block: Block,
+  opts: RenderOpts,
+): HTMLElement | null {
+  const svg = figure(pages[0].svg, ns, blockAlt(block), opts.live === true);
+  if (!svg) return null;
+  fig.append(svg);
+  const say = el("p", "lp-say");
+  fig.append(say);
+  const bar = pager(pages.length, (at) => stepTo(svg, say, pages, at));
   // 只有一页就不摆翻页器：那不是「一步一页」，是普通一张图。
-  if (nodes.length > 1) fig.append(pager(nodes));
-  nodes[0].removeAttribute("hidden");
-  for (const node of nodes.slice(1)) node.hidden = true;
+  if (pages.length > 1) {
+    fig.append(bar.node);
+    keysOn(fig, bar);
+  }
+  stepTo(svg, say, pages, 0);
   return fig;
 }
 
-/** 翻页器：`‹ 2 / 5 ›`。改的只是那一页的 `hidden`。 */
-function pager(nodes: HTMLElement[]): HTMLElement {
+/** 每页各一张图：翻页只切 `hidden`，图在翻之前就都挂好了。 */
+function pagesBlock(
+  fig: HTMLElement,
+  pages: StepPage[],
+  ns: string,
+  block: Block,
+  opts: RenderOpts,
+): HTMLElement | null {
+  const boxes: HTMLElement[] = [];
+  for (const [at, page] of pages.entries()) {
+    const box = el("div", "lp-page");
+    const svg = page.svg ? figure(page.svg, `${ns}s${at}`, blockAlt(block), opts.live === true) : null;
+    if (!svg) return null; // 半截的图：整块等它写完再说（`live` 一路都由这里兜住）
+    box.append(svg);
+    if (page.say) box.append(el("p", "lp-say", page.say));
+    boxes.push(box);
+  }
+  if (!boxes.length) return null;
+  const stage = el("div", "lp-stage");
+  stage.append(...boxes);
+  fig.append(stage);
+  const show = (at: number): void => {
+    for (const [i, box] of boxes.entries()) box.hidden = i !== at;
+  };
+  if (boxes.length > 1) {
+    const bar = pager(boxes.length, show);
+    fig.append(bar.node);
+    keysOn(fig, bar);
+  }
+  show(0);
+  return fig;
+}
+
+/**
+ * 翻到第 `at` 页（0 起）：只切显隐与三档透明度 —— 新出现的高亮、之前的淡下去，图不重画。
+ *
+ * 一句话优先取「这一页新出现的元素上写的 `data-say`」（它就画在图里，正文不必重复），
+ * 退一步才用 `steps[i].say`。
+ */
+function stepTo(svg: Element, say: HTMLElement, pages: StepPage[], at: number): void {
+  const page = at + 1;
+  const drawn: string[] = [];
+  for (const node of svg.querySelectorAll<SVGElement>("[data-step]")) {
+    const n = Number.parseInt(node.getAttribute("data-step") ?? "", 10) || 0;
+    node.classList.toggle("lp-hide", n > page);
+    node.classList.toggle("lp-new", n === page);
+    node.classList.toggle("lp-old", n < page);
+    const said = (node.getAttribute("data-say") ?? "").trim();
+    if (n === page && said && !drawn.includes(said)) drawn.push(said);
+  }
+  say.textContent = drawn.join(" ") || (pages[at]?.say ?? "");
+  say.hidden = !say.textContent;
+}
+
+/** 图上键盘翻页：← / →（`Home` / `End` 到首尾）。图自己 `tabindex=0`，Tab 得进去。 */
+function keysOn(fig: HTMLElement, bar: ReturnType<typeof pager>): void {
+  fig.tabIndex = 0;
+  fig.addEventListener("keydown", (ev) => {
+    const key = ev.key;
+    if (key === "ArrowRight" || key === "PageDown") bar.next();
+    else if (key === "ArrowLeft" || key === "PageUp") bar.prev();
+    else if (key === "Home") bar.to(0);
+    else if (key === "End") bar.to(bar.count() - 1);
+    else return;
+    ev.preventDefault();
+  });
+}
+
+/** 翻页器：`‹ 2 / 5 ›`。它只管页码，切什么由 `apply` 决定（两套模式共用）。 */
+function pager(count: number, apply: (at: number) => void) {
   const bar = el("div", "lp-pager");
   const prev = el("button", "lp-pager-btn", "‹");
   const next = el("button", "lp-pager-btn", "›");
@@ -188,27 +304,20 @@ function pager(nodes: HTMLElement[]): HTMLElement {
   }
   const at = el("span", "lp-pager-at");
   let current = 0;
-  const paint = (): void => {
-    for (const [i, node] of nodes.entries()) node.hidden = i !== current;
-    at.textContent = tr("{i} / {n}", { i: current + 1, n: nodes.length });
+  const to = (i: number): void => {
+    current = Math.max(0, Math.min(count - 1, i));
+    apply(current);
+    at.textContent = tr("{i} / {n}", { i: current + 1, n: count });
     prev.disabled = current === 0;
-    next.disabled = current === nodes.length - 1;
+    next.disabled = current === count - 1;
   };
-  prev.onclick = () => {
-    if (current === 0) return;
-    current -= 1;
-    paint();
-  };
-  next.onclick = () => {
-    if (current === nodes.length - 1) return;
-    current += 1;
-    paint();
-  };
+  prev.onclick = () => to(current - 1);
+  next.onclick = () => to(current + 1);
   prev.title = tr("上一页");
   next.title = tr("下一页");
   bar.append(prev, at, next);
-  paint();
-  return bar;
+  to(0);
+  return { node: bar, to, next: () => to(current + 1), prev: () => to(current - 1), count: () => count };
 }
 
 /**

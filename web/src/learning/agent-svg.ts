@@ -44,6 +44,12 @@ const DROP = new Set(["script", "style", "image", "foreignobject"]);
 /** 只拆标签、留下里面的东西（链接元素包着的字是图上的一部分）。 */
 const UNWRAP = new Set(["a"]);
 
+/**
+ * 翻页约定（#867）：`data-step="N"` = 这个元素第 N 页才出现，`data-say` = 那一页要说的话。
+ * 它们不是画图属性，但排版要用，所以单独放行。
+ */
+const STEP_ATTRS = new Set(["data-step", "data-say"]);
+
 /** 认识的属性；不在表里的一律不输出。 */
 const ATTRS = new Set([
   "viewbox",
@@ -181,6 +187,9 @@ function styleAttr(value: string, prefix: string): string | null {
  */
 function pickAttr(name: string, value: string, ctx: AttrCtx): string | null {
   if (isDroppedAttr(name)) return null;
+  // 翻页用的两个属性（#867）：白名单只认画图属性，这两条不收的话，模型标了也会被删掉 ——
+  // 图就成了「一整张」，一步一页的样子再也出不来。
+  if (STEP_ATTRS.has(name)) return stepAttr(name, value);
   if (REF_ATTRS.has(name)) {
     return value.startsWith("#") ? `${name}="#${ctx.prefix}${value.slice(1)}"` : null;
   }
@@ -189,6 +198,19 @@ function pickAttr(name: string, value: string, ctx: AttrCtx): string | null {
   if (!isKeptAttr(name, ctx.isRoot)) return null;
   if (name === "viewbox") ctx.onViewBox(value);
   return `${ATTR_CANON[name] ?? name}="${escapeAttr(rewriteUrls(value, ctx.prefix))}"`;
+}
+
+/**
+ * 放行那两个属性，值也要收窄：`data-step` 只认 1..999 的整数（`"两"`、`"0"`、`"-3"` 当没写），
+ * `data-say` 是一句话，只做属性转义。
+ */
+function stepAttr(name: string, value: string): string | null {
+  if (name === "data-say") {
+    const said = value.trim();
+    return said ? `data-say="${escapeAttr(said)}"` : null;
+  }
+  const n = Number.parseInt(value.trim(), 10);
+  return Number.isFinite(n) && n >= 1 && n <= 999 ? `data-step="${n}"` : null;
 }
 
 interface AttrResult {
