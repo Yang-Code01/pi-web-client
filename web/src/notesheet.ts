@@ -31,7 +31,7 @@ export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string
   { id: "chore", label: tr("杂事"), glyph: "○" },
 ];
 
-const STATUS_LABEL: Record<NoteStatus, string> = { pending: tr("待处理"), done: tr("已处理"), dropped: tr("已忽略") };
+const STATUS_KEY: Record<NoteStatus, string> = { pending: "待处理", done: "已处理", dropped: "已忽略" };
 const STATUS_GLYPH: Record<NoteStatus, string> = { pending: "○", done: "✓", dropped: "−" };
 
 /** 左栏在看哪一堆：在列表里 / 归档 / 垃圾箱 / AI 出错记录（只读，不算笔记）。 */
@@ -204,7 +204,7 @@ function shortTime(at: number): string {
 /** 交给 agent / 复制出去的正文：标题、原话（Markdown）、截图绝对路径。
  *  不写记录时的会话名：交接的落点是另一个会话，写上它那段字看着就像别人的记录混进来了。 */
 export function noteMarkdown(note: Note): string {
-  const head = `${STATUS_LABEL[note.status]} · ${stamp(note.createdAt)}`;
+  const head = `${tr(STATUS_KEY[note.status])} · ${stamp(note.createdAt)}`;
   const body = note.body ? richToMarkdown(note.body) : "";
   const lines = [`## ${note.title}`, head, "", body];
   if (note.shots.length) lines.push("", ...note.shots.map((s) => `![](${s})`));
@@ -472,7 +472,6 @@ export class NotesSheet {
     const scroll = el("div", "nc-doc-scroll");
 
     this.emptyEl = el("div", "nc-empty");
-
     this.stateEl = el("div", "nc-state");
     this.stateEl.hidden = true;
 
@@ -646,6 +645,7 @@ export class NotesSheet {
   }
 
   private paintHead(): void {
+    this.root.dataset.view = this.view;
     const notes = this.host.notes();
     const searching = this.searching();
     const here = this.visible().length;
@@ -936,7 +936,7 @@ export class NotesSheet {
     );
   }
 
-  /** 黄条：「这一类有 N 条待处理还没动，最老的一条停在 X 天前」。 */
+  /** 黄条：「这一类还有 N 条待处理 · 最老 X 天」。 */
   private paintBanner(): void {
     const idle = this.view === "active" && this.seg === "all" && !this.searching();
     const key = this.kind;
@@ -955,8 +955,8 @@ export class NotesSheet {
     const days = Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000));
     const text =
       days >= 1
-        ? tr("这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
-        : tr("这一类还有 {p1} 条待处理没动。", { p1: pending.length });
+        ? tr("这一类还有 {p1} 条待处理 · 最老 {p2} 天", { p1: pending.length, p2: days })
+        : tr("这一类还有 {p1} 条待处理", { p1: pending.length });
     const close = el("button", "nc-banner-x");
     close.append(icon("close", { size: 13 }));
     close.title = tr("今天先不看这条");
@@ -997,7 +997,7 @@ export class NotesSheet {
       top.append(el("span", "nc-row-kind", `${k?.glyph ?? ""} ${k?.label ?? n.kind}`));
     }
     const status = el("span", `nc-dot ${n.status}`, STATUS_GLYPH[n.status]);
-    status.title = STATUS_LABEL[n.status];
+    status.title = tr(STATUS_KEY[n.status]);
     top.append(el("span", "nc-row-title", n.title), status);
     row.append(top);
 
@@ -1167,9 +1167,9 @@ export class NotesSheet {
     }
 
     const status = note?.status ?? "pending";
-    this.statusBtn.textContent = STATUS_GLYPH[status];
+    this.statusBtn.textContent = tr(STATUS_KEY[status]);
     this.statusBtn.className = `nc-status ${status}`;
-    this.statusBtn.title = tr("状态：{p1}（点一下改）", { p1: STATUS_LABEL[status] });
+    this.statusBtn.title = tr("状态：{p1}（点一下改）", { p1: tr(STATUS_KEY[status]) });
     this.statusBtn.setAttribute("aria-label", this.statusBtn.title);
     if (note?.updatedAt) this.docTimeEl.textContent = tr("改于 {p1}", { p1: stamp(note.updatedAt) });
 
@@ -1300,13 +1300,13 @@ export class NotesSheet {
 
   private metaCells(note: Partial<Note>): HTMLElement[] {
     const cells: HTMLElement[] = [];
-    const cell = (label: string, value: string): void => {
-      const box = el("div", "nc-cell");
+    const cell = (label: string, value: string, aux = ""): void => {
+      const box = el("div", `nc-cell${aux ? ` nc-cell-${aux}` : ""}`);
       box.append(el("span", "nc-cell-k", label), el("span", "nc-cell-v", value || "—"));
       cells.push(box);
     };
-    cell(tr("状态"), STATUS_LABEL[note.status ?? "pending"]);
-    cell(tr("分类"), NOTE_KINDS.find((k) => k.id === (note.kind ?? this.kind))?.label ?? "");
+    cell(tr("状态"), tr(STATUS_KEY[note.status ?? "pending"]), "status");
+    cell(tr("分类"), NOTE_KINDS.find((k) => k.id === (note.kind ?? this.kind))?.label ?? "", "kind");
     cell(tr("创建"), note.createdAt ? stamp(note.createdAt) : "");
     cell(tr("改动"), note.updatedAt ? stamp(note.updatedAt) : "");
     return cells;
@@ -1387,7 +1387,7 @@ export class NotesSheet {
       pop.append(b);
     };
     for (const status of ["pending", "done", "dropped"] as NoteStatus[]) {
-      add(`${STATUS_GLYPH[status]} ${STATUS_LABEL[status]}`, tr("点一下就落盘"), () => this.setStatus(status));
+      add(`${STATUS_GLYPH[status]} ${tr(STATUS_KEY[status])}`, tr("点一下就落盘"), () => this.setStatus(status));
     }
     if (this.editing?.id) {
       add(
@@ -1729,7 +1729,7 @@ export class NotesSheet {
       row(tr("收件人"), `${person.nickname} · ${person.hostname}`);
       row(
         tr("分类 / 状态"),
-        `${NOTE_KINDS.find((k) => k.id === note.kind)?.label ?? note.kind} · ${STATUS_LABEL[note.status]}`,
+        `${NOTE_KINDS.find((k) => k.id === note.kind)?.label ?? note.kind} · ${tr(STATUS_KEY[note.status])}`,
       );
       row(tr("截图"), tr("{p1} 张 · {p2}", { p1: shots.length, p2: kb(total) }));
       if (missing) row(tr("缺图"), tr("还差 {p1} 张，等图到齐再提交", { p1: missing }), true);
