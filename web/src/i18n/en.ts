@@ -1670,6 +1670,7 @@ export const en: Dict = {
   复原: "Restore",
   "复原：放回列表": "Restore: put it back in the list",
   已保存: "Saved",
+  已办: "Done",
   已处理: "Done",
   已复制到剪贴板: "Copied to clipboard",
   "已归档 · 不在列表里，复原才回来": "Archived · not in the list; restore it to bring it back",
@@ -4339,9 +4340,7 @@ export const en: Dict = {
   记录: "Notes",
   "这一类还是空的，点「＋ 记一条」开始。": "Nothing here yet — hit “+ New”.",
   "这一类还有 {p1} 条待处理": "{p1} still open in this section",
-  "这一类还有 {p1} 条待处理没动。": "{p1} still open in this section.",
-  "这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。":
-    "{p1} still open in this section; the oldest has sat for {p2} days.",
+  "这一类还有 {p1} 条待处理 · 最老 {p2} 天": "{p1} open in this section · oldest {p2}d",
   "这一类里没有已处理的记录。": "No done notes in this section.",
   "这一类里没有待处理的记录。": "No open notes in this section.",
   "这一类里没有被忽略的记录。": "No dropped notes in this section.",

@@ -909,7 +909,7 @@ export class NotesSheet {
     this.rowListEl.replaceChildren(...rows.map((n) => this.row(n)));
   }
 
-  /** 分段控件：全部 / 待处理 / 已处理 / 已忽略（归档、垃圾箱里不显示）。 */
+  /** 分段控件：全部 / 待办 / 已办 / 已忽略（归档、垃圾箱里不显示）。 */
   private paintSeg(): void {
     const show = this.view === "active" && !this.searching();
     this.segEl.hidden = !show;
@@ -917,8 +917,8 @@ export class NotesSheet {
     const notes = this.host.notes().filter((n) => !n.deletedAt && !n.archivedAt && n.kind === this.kind);
     const defs: { id: SegFilter; label: string; n: number }[] = [
       { id: "all", label: tr("全部"), n: notes.length },
-      { id: "pending", label: tr("待处理"), n: notes.filter((n) => n.status === "pending").length },
-      { id: "done", label: tr("已处理"), n: notes.filter((n) => n.status === "done").length },
+      { id: "pending", label: tr("待办"), n: notes.filter((n) => n.status === "pending").length },
+      { id: "done", label: tr("已办"), n: notes.filter((n) => n.status === "done").length },
       { id: "dropped", label: tr("已忽略"), n: notes.filter((n) => n.status === "dropped").length },
     ];
     this.segEl.replaceChildren(
@@ -955,8 +955,8 @@ export class NotesSheet {
     const days = Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000));
     const text =
       days >= 1
-        ? tr("这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
-        : tr("这一类还有 {p1} 条待处理没动。", { p1: pending.length });
+        ? tr("这一类还有 {p1} 条待处理 · 最老 {p2} 天", { p1: pending.length, p2: days })
+        : tr("这一类还有 {p1} 条待处理", { p1: pending.length });
     const close = el("button", "nc-banner-x");
     close.append(icon("close", { size: 13 }));
     close.title = tr("今天先不看这条");
@@ -1167,7 +1167,7 @@ export class NotesSheet {
     }
 
     const status = note?.status ?? "pending";
-    this.statusBtn.textContent = STATUS_GLYPH[status];
+    this.statusBtn.textContent = STATUS_LABEL[status];
     this.statusBtn.className = `nc-status ${status}`;
     this.statusBtn.title = tr("状态：{p1}（点一下改）", { p1: STATUS_LABEL[status] });
     this.statusBtn.setAttribute("aria-label", this.statusBtn.title);
