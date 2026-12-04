@@ -167,7 +167,7 @@
   padding: 10px 12px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--sheet);
+  background: var(--panel-2);
 }
 
 .lp-fig-cap {

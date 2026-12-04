@@ -367,14 +367,15 @@ export function prepareSvg(source: string, ns: string): SvgResult {
  * 进来的串已经过 `prepareSvg`（根上有 xmlns）；这里再解析一次是为了拿到真节点（`<text>` 之类也要能进
  * DOM），解析失败就当没有 —— 页面降级成「这张图没画出来」，不要抛给调用方。
  */
-export function mountSvg(markup: string): SVGSVGElement | null {
+export function mountSvg(markup: string, width = 0): SVGSVGElement | null {
   const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
   if (doc.documentElement?.nodeName.toLowerCase() !== "svg") return null;
   if (doc.querySelector("parsererror")) return null;
   const svg = adoptSvg(document.importNode(doc.documentElement, true)) ?? fromHtml(markup);
   if (!svg) return null;
-  // 宽度交给 CSS 夹，图自己一律铺满这一格（`width` / `height` 在 prepareSvg 里已经去掉了）。
-  svg.style.maxWidth = "100%";
+  // 宽度夹到 `viewBox` 那一档（计划 §8.3 第 4 步）：比它窄的栏里铺满，比它宽的栏里不许继续放大 ——
+  // 「正文 viewBox 宽 720」是排版约定，撑成整屏就不是那张图了。`width` 为 0（老调用方）时才退回 100%。
+  svg.style.maxWidth = width > 0 ? `min(100%, ${width}px)` : "100%";
   svg.style.height = "auto";
   svg.dataset.fixed = "1";
   return svg;

@@ -259,3 +259,7 @@ test("工作区目录已经没了（删掉的会话）：也退到中立目录�
   await running.catch(() => {});
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("没有工作区那个占位串与页面那一份同值（跨包不共享常量，靠这条把两边钉在一起）", () => {
+  assert.equal(NO_WORKSPACE, "~no-workspace");
+});

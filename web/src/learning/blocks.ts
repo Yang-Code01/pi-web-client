@@ -84,7 +84,7 @@ export interface RenderOpts {
 /** 一张图：净化 + 挂载。画不出来时给一句人话（`live` 时返回 null，让调用方静默）。 */
 function figure(source: string, ns: string, alt: string, live: boolean): Element | null {
   const made = prepareSvg(source, ns);
-  const svg = made.ok ? mountSvg(made.markup) : null;
+  const svg = made.ok ? mountSvg(made.markup, made.width) : null;
   if (made.ok && svg) {
     if (alt) {
       svg.setAttribute("role", "img");
@@ -93,8 +93,9 @@ function figure(source: string, ns: string, alt: string, live: boolean): Element
     return svg;
   }
   if (live) return null;
-  const why = made.ok ? tr("这张图没画出来") : made.reason;
-  return el("p", "lp-note", tr("这张图没画出来：{why}", { why }));
+  // `made.ok` 但挂不上（DOM 解析失败）：这不是「被安全线拒掉」，别拼成同一句。
+  if (made.ok) return el("p", "lp-note", tr("这张图没能挂到页面上"));
+  return el("p", "lp-note", tr("这张图没画出来：{why}", { why: made.reason }));
 }
 
 /** `draw`：标题 + 一张图。 */

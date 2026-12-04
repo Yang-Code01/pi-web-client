@@ -15,6 +15,7 @@ import {
   modelKeyOf,
   modelPickedMessage,
   modelRefOfKey,
+  closingMessage,
   openModelSheetMessage,
   NO_WORKSPACE,
   parseFrame,
@@ -123,6 +124,11 @@ test("取消：只带 reqId，多给的字段不进来", () => {
     type: "learning:model-cancelled",
     reqId: "r5",
   });
+});
+
+test("关窗通知：主站发、子页面认（在途那一句靠它停掉）", () => {
+  assert.deepEqual(parseFrame({ type: "learning:closing" }), { type: "learning:closing" });
+  assert.deepEqual(parseFrame(closingMessage()), { type: "learning:closing" });
 });
 
 test("两段拼给 pi 的 `--model`：provider/id 往返；id 自己带斜杠也不切错", () => {

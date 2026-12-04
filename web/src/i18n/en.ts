@@ -1701,6 +1701,7 @@ export const en: Dict = {
   "这一台记不住模型（{why}），这次先用着": "This topic cannot remember the model ({why}); using it for now",
   这张图没画出来: "This picture was not drawn",
   "这张图没画出来：{why}": "This picture was not drawn: {why}",
+  这张图没能挂到页面上: "This picture could not be attached to the page",
   "这种图还没有画法（{kind}）": "There is no drawing for this kind of figure yet ({kind})",
   "（没写路径）": "(no path given)",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因

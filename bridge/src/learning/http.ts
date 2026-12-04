@@ -10,7 +10,12 @@
 import type http from "node:http";
 import { resolvePi } from "../pi.ts";
 import { statePath } from "../paths.ts";
-import { LearningAgent } from "./agent.ts";
+import {
+  LearningAgent,
+  type AgentAsk as AskInput,
+  type AgentKey as AskKey,
+  type AgentReply as AskReply,
+} from "./agent.ts";
 import { LearningError, type LearningLocation, type LearningStore } from "./store.ts";
 
 export interface LearningHttpCtx {
@@ -30,25 +35,6 @@ export interface LearningAskHost {
   busy(key: AskKey): boolean;
   ask(key: AskKey, input: AskInput): Promise<AskReply>;
   stop(key: AskKey): void;
-}
-
-interface AskKey {
-  wsKey: string;
-  slug: string;
-  thread: string;
-}
-
-interface AskInput {
-  text: string;
-  model?: string;
-  thinking?: string;
-  onDelta?: (chunk: string) => void;
-  onReset?: () => void;
-}
-
-interface AskReply {
-  text: string;
-  interrupted: boolean;
 }
 
 const PREFIX = "/api/learning";

@@ -18,6 +18,7 @@
 import { createEl as el } from "./chat.ts";
 import { attachWindowGeom } from "./dialoggeom.ts";
 import {
+  closingMessage,
   initMessage,
   modelCancelledMessage,
   modelPickedMessage,
@@ -187,6 +188,8 @@ export function openLearningSheet(host: SheetHost, cwd = "", openModelPick: Open
   const close = (): void => {
     if (closed) return;
     closed = true;
+    // 先告诉子页面「这扇要关了」：它会把在途那一句停掉并冻结流，比只靠连接断开可靠。
+    frame.contentWindow?.postMessage(closingMessage(), location.origin);
     escPop?.();
     escPop = null;
     window.removeEventListener("message", onMessage);

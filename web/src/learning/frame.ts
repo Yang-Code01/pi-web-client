@@ -4,13 +4,15 @@
  * 两边同源，所以只认三件事：来源窗口、`origin`、白名单里的 `type`。这里只放**形状与校验**，
  * 不碰 DOM —— 于是它能在 node 里单测（`web/tests/learning-frame-unit.mjs`），不必起浏览器。
  *
- * 现在有五条：
+ * 现在有六条：
  * - `learning:init` 主站 → 子应用：界面语言 + 当前工作区（学习台按工作区分开存）。主题与字号倍率
  *   不走这条 —— 同源 `localStorage` 与父窗口的 `zoom` 已经是第二份真相，再送一份就会漂。
  * - `learning:esc` 子应用 → 主站：焦点在 iframe 里时主文档收不到 keydown，由子页面转达「按了 Esc」。
  * - `learning:open-model-sheet` / `learning:model-picked` / `learning:model-cancelled` 子应用 ↔ 主站：
  *   点模型按钮要开的是**主站那扇真的模型窗**，不是子页面自己画一个下拉。两份 UI 一定会漂（主站改分组、
  *   加档位、换排序，子页面不知道），代价就是这三条消息。`reqId` 是一次性凭据：一问一答，过期的答复丢。
+ * - `learning:closing` 主站 → 子应用：这扇窗要关了。子页面把在途的那一句停掉、冻结流 ——
+ *   不然关窗那一刻正在跑的那条链只能靠「iframe 没了 → 连接断」兜底（真跑证明过那条不稳）。
  */
 
 /**
@@ -65,8 +67,13 @@ export interface LearningModelCancelled {
   reqId: string;
 }
 
+/** 主站 → 子应用：这扇窗要关了（取消在途请求、冻结流）。 */
+export interface LearningClosing {
+  type: "learning:closing";
+}
+
 export type FrameMessage =
-  LearningInit | LearningEsc | LearningOpenModelSheet | LearningModelPicked | LearningModelCancelled;
+  LearningInit | LearningEsc | LearningOpenModelSheet | LearningModelPicked | LearningModelCancelled | LearningClosing;
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
@@ -101,30 +108,47 @@ function refOf(value: unknown): LearningModelRef | null {
 export function parseFrame(data: unknown): FrameMessage | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const msg = data as Record<string, unknown>;
-  if (msg.type === "learning:esc") return { type: "learning:esc" };
-  if (msg.type === "learning:open-model-sheet") {
-    const reqId = reqIdOf(msg.reqId);
-    // 模型坏了不是坏消息：这次只是从「全部模型」挑起，不开窗才是错的。
-    return reqId ? { type: "learning:open-model-sheet", reqId, model: refOf(msg.model) } : null;
-  }
-  if (msg.type === "learning:model-picked") {
-    const reqId = reqIdOf(msg.reqId);
-    const model = refOf(msg.model);
-    return reqId && model ? { type: "learning:model-picked", reqId, model } : null;
-  }
-  if (msg.type === "learning:model-cancelled") {
-    const reqId = reqIdOf(msg.reqId);
-    return reqId ? { type: "learning:model-cancelled", reqId } : null;
-  }
-  if (msg.type !== "learning:init") return null;
+  const type = typeof msg.type === "string" ? msg.type : "";
+  if (type === "learning:esc") return { type: "learning:esc" };
+  if (type === "learning:closing") return { type: "learning:closing" };
+  const model = modelFrame(msg, type);
+  if (model) return model;
+  if (type !== "learning:init") return null;
   const lang = text(msg.lang);
   if (!lang) return null;
   return { type: "learning:init", lang, ws: text(msg.ws) ?? NO_WORKSPACE };
 }
 
+/**
+ * 模型窗那三条（都带一个一次性的 `reqId`）。不认识 / 载荷不全都返回 `null` —— 调用方据此整条丢掉。
+ *
+ * 拆出来是因为「认得三种类型 + 各自校验」把 `parseFrame` 顶到复杂度上限了（15）；
+ * 变成两个小函数之后每一段都读得出来。
+ */
+function modelFrame(msg: Record<string, unknown>, type: string): FrameMessage | null {
+  if (type === "learning:model-picked") {
+    const reqId = reqIdOf(msg.reqId);
+    const model = refOf(msg.model);
+    return reqId && model ? { type: "learning:model-picked", reqId, model } : null;
+  }
+  if (type === "learning:model-cancelled") {
+    const reqId = reqIdOf(msg.reqId);
+    return reqId ? { type: "learning:model-cancelled", reqId } : null;
+  }
+  if (type !== "learning:open-model-sheet") return null;
+  const reqId = reqIdOf(msg.reqId);
+  // 模型坏了不是坏消息：这次只是从「全部模型」挑起，不开窗才是错的。
+  return reqId ? { type: "learning:open-model-sheet", reqId, model: refOf(msg.model) } : null;
+}
+
 /** 主站那边拼初始化消息：语言给空了就用默认，工作区给空了就用 `NO_WORKSPACE`。 */
 export function initMessage(lang: string, ws?: string): LearningInit {
   return { type: "learning:init", lang: text(lang) ?? "zh-Hans", ws: text(ws) ?? NO_WORKSPACE };
+}
+
+/** 主站关窗前发这条（子应用据此停掉在途那一句）。 */
+export function closingMessage(): LearningClosing {
+  return { type: "learning:closing" };
 }
 
 /** 子应用点模型按钮时拼这条。 */

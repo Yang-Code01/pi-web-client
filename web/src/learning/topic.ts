@@ -10,13 +10,7 @@
  * 「选完对后续回答生效」不靠这一页的内存。
  */
 import { fmtRelative, tr } from "../i18n/index.ts";
-import {
-  getSettings,
-  readTopic,
-  saveSettings,
-  type LearningLocation,
-  type TopicDetail,
-} from "./api.ts";
+import { getSettings, readTopic, saveSettings, type LearningLocation, type TopicDetail } from "./api.ts";
 import { askTopic, stopTopic } from "./ask.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
 import { button, el } from "./dom.ts";
@@ -267,10 +261,20 @@ class TopicPage {
     window.parent.postMessage(message, location.origin);
   }
 
-  /** 主站回来的答复：选完存进设置（对后续回答生效），取消就保持原值。 */
+  /**
+   * 主站的消息：关窗通知（先把在途那一句停掉）与模型窗的答复。
+   *
+   * 关窗这条不能省：窗一关 iframe 就没了，只靠「连接断开」通知桥并不可靠（真跑实测过），
+   * 会白白把这一句跑完还落成「没中断」。
+   */
   private readonly onMessage = (ev: MessageEvent): void => {
     if (ev.origin !== location.origin || ev.source !== window.parent) return;
     const msg = parseFrame(ev.data);
+    if (msg?.type === "learning:closing") {
+      this.stop();
+      this.closed = true;
+      return;
+    }
     if (!msg || !this.reqId) return;
     if (msg.type !== "learning:model-picked" && msg.type !== "learning:model-cancelled") return;
     if (msg.reqId !== this.reqId) return; // 过期的答复：`reqId` 一次性用完即弃
