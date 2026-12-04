@@ -1,3 +1,5 @@
+@import "./tokens.css";
+
 /**
  * 学习页（#866）：中间那一栏。列表页 / 外壳的样式在 `learning.css`，这里只管学习台自己。
  *
@@ -769,5 +771,174 @@
 
 /* 「一页都没有」时那颗按钮也别露出来（要盖住上面 `@container` 里那条 `display`）。 */
 .tp-toc-btn[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 荧光笔与页颜色（#870） */
+
+/* 18 档：类名只负责把「那一档」映射成一个变量，样式在下面三处共用（页底、目录色点、色盘）。 */
+.tone-0 { --tone: var(--tone-0); }
+.tone-1 { --tone: var(--tone-1); }
+.tone-2 { --tone: var(--tone-2); }
+.tone-3 { --tone: var(--tone-3); }
+.tone-4 { --tone: var(--tone-4); }
+.tone-5 { --tone: var(--tone-5); }
+.tone-6 { --tone: var(--tone-6); }
+.tone-7 { --tone: var(--tone-7); }
+.tone-8 { --tone: var(--tone-8); }
+.tone-9 { --tone: var(--tone-9); }
+.tone-10 { --tone: var(--tone-10); }
+.tone-11 { --tone: var(--tone-11); }
+.tone-12 { --tone: var(--tone-12); }
+.tone-13 { --tone: var(--tone-13); }
+.tone-14 { --tone: var(--tone-14); }
+.tone-15 { --tone: var(--tone-15); }
+.tone-16 { --tone: var(--tone-16); }
+.tone-17 { --tone: var(--tone-17); }
+
+/* 标了颜色的那一页（整格铺一层淡色）：字色不动，只换纸。 */
+.lp-turn.has-tone {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--tone);
+}
+
+/* 荧光笔：黄底，字还是正文的字（黄色只留给它，18 档里没有这一带）。 */
+.lp-mark {
+  padding: 0;
+  border-radius: 4px;
+  background: var(--marker);
+  color: inherit;
+  cursor: pointer;
+}
+
+/* 目录行末的小色点：与那一页的淡色同一档（验收里「色点与页颜色一致」就是它）。 */
+.toc-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.toc-line > .toc-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.toc-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--mac-ease);
+}
+
+.toc-dot:hover {
+  border-color: var(--line-strong);
+}
+
+.toc-dot.has-tone {
+  background: var(--tone);
+  border-color: var(--line-strong);
+}
+
+/* 选区块上的浮层（标记菜单 / 色盘）：贴在锚点下面，点别处就收。 */
+.lp-pop {
+  position: fixed;
+  z-index: 30;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-menu);
+}
+
+.lp-pop-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lp-pop-item {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+
+.lp-pop-item:hover {
+  background: var(--panel-2);
+}
+
+.lp-pop-palette {
+  display: grid;
+  grid-template-columns: repeat(6, 20px);
+  gap: 4px;
+}
+
+.lp-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--mac-ease);
+}
+
+.lp-swatch.has-tone {
+  background: var(--tone);
+}
+
+.lp-swatch:hover,
+.lp-swatch.on {
+  border-color: var(--accent);
+}
+
+.lp-swatch.on {
+  box-shadow: var(--mac-shadow-control);
+}
+
+.lp-swatch-none {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+/* 选中之后那颗胶囊现在是两个动作（标黄 / 追问）：容器不再自己是一颗按钮。 */
+.lp-pick {
+  gap: 2px;
+  padding: 3px;
+}
+
+.lp-pick-btn {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+
+.lp-pick-btn:hover {
+  background: var(--panel-2);
+}
+
+/* 问题里只能标黄：那颗「追问」收起来时不占位。 */
+.lp-pick-btn[hidden] {
   display: none;
 }

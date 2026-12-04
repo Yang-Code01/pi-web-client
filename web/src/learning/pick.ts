@@ -1,22 +1,26 @@
 /**
- * 选中一段就冒出来的追问入口（#868）。
+ * 选中一段就冒出来的入口（#868 追问 / #870 标黄）。
  *
- * 跟主站那颗「问一下」（`web/src/selask.ts`，D416）同一个形状，但两条前提不一样：
+ * 跟主站那颗「问一下」（`web/src/selask.ts`，D416）同一个形状，但三条前提不一样：
  *
- * 1. **这里没有 `#app` 的 zoom**：Learning 是独立文档（iframe 里自己的 `zoom` 也没有），
- *    所以量到的 `getBoundingClientRect()` 直接就是布局 px，不必再除一次倍率 —— 那一步只会把它推进墙里。
- * 2. **认范围的方式不同**：主站按「选区是不是落在聊天区里」，这里要按「选中三段字属于哪一条回答」，
- *    因为追加要挂在**那条回答**上（`data-qa`），而卡片长在它的段落下面。
+ * 1. **这里没有 `#app` 的 zoom**：Learning 是独立文档，量到的 `getBoundingClientRect()` 直接就是布局 px。
+ * 2. **认范围的方式不同**：回答里看 `[data-qa]`、问题里看 `[data-q]` —— 标记与追问都要挂在**那一条问答**上。
+ * 3. **两个动作**：标黄（回答与问题都行）、追问这段（只有回答行 —— 问题本身就是「要问的东西」，
+ *    再拿它开一条链没有意义）。
  *
  * 按下那颗胶囊时选区会被浏览器清掉，所以选文与偏移在 `mouseup` 那一刻就记下来。
  */
+import { tr } from "../i18n/index.ts";
 import { offsetsOf, plainTextOf } from "./anchors-dom.ts";
 import { trimRange } from "./anchor.ts";
-import { tr } from "../i18n/index.ts";
 
-/** 一次「这段看不懂」的落点：哪条回答、哪几个字、原文、以及最后一行在哪（摆胶囊用）。 */
+/** 选区落在哪儿：回答里（能标黄 + 追问）还是问题里（只能标黄）。 */
+export type PickWhere = "answer" | "question";
+
+/** 一次选区的落点：哪条问答、哪几个字、原文、以及最后一行在哪（摆胶囊用）。 */
 export interface Pick {
   qa: string;
+  where: PickWhere;
   root: HTMLElement;
   start: number;
   end: number;
@@ -27,8 +31,10 @@ export interface Pick {
 export interface PickOpts {
   /** 这一页的问答区；选区落在它外面就不弹。 */
   scope: () => HTMLElement | null;
-  /** 点了胶囊：把这段交给页面去开一张卡片。 */
+  /** 点了「追问这段」：把这段交给页面去开一张卡片。 */
   onPick: (pick: Pick) => void;
+  /** 点了「标黄」：把这段存成一处标记。 */
+  onMark: (pick: Pick) => void;
 }
 
 /** 胶囊与选区之间留的缝。 */
@@ -37,7 +43,9 @@ const GAP = 6;
 const EDGE = 8;
 
 export class PickChip {
-  private btn: HTMLButtonElement | null = null;
+  private readonly node = document.createElement("div");
+  private readonly askBtn = document.createElement("button");
+  private readonly markBtn = document.createElement("button");
   private pick: Pick | null = null;
   private timer = 0;
   private started = false;
@@ -45,11 +53,26 @@ export class PickChip {
 
   constructor(opts: PickOpts) {
     this.opts = opts;
+    this.node.className = "lp-pick";
+    this.node.hidden = true;
+    this.node.setAttribute("role", "toolbar");
+    this.markBtn.type = "button";
+    this.markBtn.className = "lp-pick-btn";
+    this.markBtn.dataset.act = "mark";
+    this.markBtn.textContent = tr("标黄");
+    this.markBtn.title = tr("用荧光笔标这一段（再点一次标记能取消）");
+    this.askBtn.type = "button";
+    this.askBtn.className = "lp-pick-btn";
+    this.askBtn.dataset.act = "ask";
+    this.askBtn.textContent = tr("追问这段");
+    this.askBtn.title = tr("把选中的这段单独问一轮，回答落在旁边一张卡片里");
+    this.node.append(this.markBtn, this.askBtn);
   }
 
   start(): void {
     if (this.started) return;
     this.started = true;
+    document.body.append(this.node);
     // 捕获阶段听：回答里的图会自己处理键盘与点击（翻页、折叠），别被它们的 stopPropagation 吞掉。
     document.addEventListener("mouseup", this.onUp, true);
     document.addEventListener("mousedown", this.onDown, true);
@@ -64,7 +87,7 @@ export class PickChip {
     window.clearTimeout(this.timer);
     this.timer = 0;
     this.pick = null;
-    if (this.btn) this.btn.hidden = true;
+    this.node.hidden = true;
   };
 
   /** 拆掉（换页 / 关窗）：监听与胶囊一起走，不留定时器。 */
@@ -78,13 +101,12 @@ export class PickChip {
     document.removeEventListener("keydown", this.onKey, true);
     window.removeEventListener("scroll", this.hide, true);
     window.removeEventListener("resize", this.hide);
-    this.btn?.remove();
-    this.btn = null;
+    this.node.remove();
   };
 
   private readonly onUp = (ev: MouseEvent): void => {
     if (ev.button !== 0) return;
-    if (this.btn && ev.target instanceof Node && this.btn.contains(ev.target)) return;
+    if (ev.target instanceof Node && this.node.contains(ev.target)) return;
     // 拖选的最后一个 range 在 mouseup 之后才落定，这一拍量出来可能还是上一次的位置。
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
@@ -94,8 +116,8 @@ export class PickChip {
   };
 
   private readonly onDown = (ev: MouseEvent): void => {
-    // 点胶囊自己：别让它把选区点没（选区没了就没有那段文字可追问了）。
-    if (this.btn && ev.target instanceof Node && this.btn.contains(ev.target)) {
+    // 点胶囊自己：别让它把选区点没（选区没了就没有那段文字可标 / 可追问了）。
+    if (ev.target instanceof Node && this.node.contains(ev.target)) {
       ev.preventDefault();
       return;
     }
@@ -123,11 +145,11 @@ export class PickChip {
     const host = holder.nodeType === Node.ELEMENT_NODE ? (holder as Element) : holder.parentElement;
     // 输入框 / 可编辑区里的选区不算：那是用户在自己写的东西里选字。
     if (host?.closest("textarea, input, [contenteditable]:not([contenteditable='false'])")) return this.hide();
-    const root = answerRootOf(scope, range);
-    if (!root) return this.hide();
-    const spread = offsetsOf(root, range);
+    const found = rangeRoot(scope, range);
+    if (!found) return this.hide();
+    const spread = offsetsOf(found.root, range);
     if (!spread) return this.hide();
-    const plain = plainTextOf(root);
+    const plain = plainTextOf(found.root);
     const span = trimRange(plain, spread.start, spread.end);
     const text = plain.slice(span.start, span.end);
     if (!text.trim()) return this.hide();
@@ -136,51 +158,51 @@ export class PickChip {
     const last = rects[rects.length - 1];
     if (!last) return this.hide();
 
-    this.pick = { qa: root.dataset.qa ?? "", root, start: span.start, end: span.end, text, rect: last };
-    const btn = this.ensure();
-    btn.hidden = false;
-    const w = btn.offsetWidth;
-    const h = btn.offsetHeight;
+    this.pick = {
+      qa: found.qa,
+      where: found.where,
+      root: found.root,
+      start: span.start,
+      end: span.end,
+      text,
+      rect: last,
+    };
+    // 问题里只能标黄：把「追问」那颗收起来（一颗点了没用的按钮比没有更让人困惑）。
+    this.askBtn.hidden = found.where === "question";
+    this.node.hidden = false;
+    const w = this.node.offsetWidth;
+    const h = this.node.offsetHeight;
     const left = Math.min(Math.max(last.right - w, EDGE), Math.max(EDGE, window.innerWidth - w - EDGE));
     let top = last.bottom + GAP;
     // 底下放不下就翻到选区上方 —— 拖在屏幕最底部那几行时胶囊不能跑到窗口外面。
     if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, last.top - h - GAP);
-    btn.style.left = `${left}px`;
-    btn.style.top = `${top}px`;
+    this.node.style.left = `${left}px`;
+    this.node.style.top = `${top}px`;
+    this.markBtn.onclick = () => this.fire(this.opts.onMark);
+    this.askBtn.onclick = () => this.fire(this.opts.onPick);
   }
 
-  private ensure(): HTMLButtonElement {
-    if (this.btn) return this.btn;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "lp-pick";
-    btn.hidden = true;
-    btn.textContent = tr("追问这段");
-    btn.title = tr("把选中的这段单独问一轮，回答落在旁边一张卡片里");
-    btn.setAttribute("aria-label", btn.title);
-    btn.onclick = (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const pick = this.pick;
-      this.hide();
-      if (pick) this.opts.onPick(pick);
-    };
-    document.body.append(btn);
-    this.btn = btn;
-    return btn;
+  private fire(run: (pick: Pick) => void): void {
+    const pick = this.pick;
+    this.hide();
+    if (pick) run(pick);
   }
 }
 
-/** 选区跨着的那些回答里，`commonAncestorContainer` 落进去的那一条（端点在两条回答之间时不认）。 */
-function answerRootOf(scope: HTMLElement, range: Range): HTMLElement | null {
-  const start = answerOf(scope, range.startContainer);
-  const end = answerOf(scope, range.endContainer);
-  if (!start || start !== end) return null;
-  return start;
+/** 选区跨着的那条问答（落在回答里看 `[data-qa]`，落在问题里看 `[data-q]`）。 */
+function rangeRoot(scope: HTMLElement, range: Range): { root: HTMLElement; qa: string; where: PickWhere } | null {
+  const start = holderOf(scope, range.startContainer);
+  const end = holderOf(scope, range.endContainer);
+  if (!start || !end) return null;
+  if (start.root !== end.root) return null;
+  return { root: start.root, qa: start.qa, where: start.where };
 }
 
-function answerOf(scope: HTMLElement, node: Node): HTMLElement | null {
+function holderOf(scope: HTMLElement, node: Node): { root: HTMLElement; qa: string; where: PickWhere } | null {
   const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-  const found = element?.closest<HTMLElement>("[data-qa]") ?? null;
-  return found && scope.contains(found) ? found : null;
+  const answer = element?.closest<HTMLElement>("[data-qa]") ?? null;
+  if (answer && scope.contains(answer)) return { root: answer, qa: answer.dataset.qa ?? "", where: "answer" };
+  const question = element?.closest<HTMLElement>("[data-q]") ?? null;
+  if (question && scope.contains(question)) return { root: question, qa: question.dataset.q ?? "", where: "question" };
+  return null;
 }

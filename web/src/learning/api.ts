@@ -78,6 +78,13 @@ export interface DeletedChainRow {
   lastQuestion: string;
 }
 
+/** 荧光笔标记（#870）：`start`/`end` 是那一段文字在渲染后的纯文本里的字符区间。 */
+export interface QaMarkRow {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface QaRow {
   id: string;
   at: number;
@@ -88,6 +95,12 @@ export interface QaRow {
   thread?: string;
   /** 这一轮从哪段话长出来（链的第一轮才有）。 */
   anchor?: QaAnchor;
+  /** 回答里的荧光笔标记。 */
+  marks?: QaMarkRow[];
+  /** 用户那句问题里的荧光笔标记。 */
+  qmarks?: QaMarkRow[];
+  /** 页颜色：0~17 档淡色（没有这个字段就是没标）。 */
+  color?: number;
 }
 
 export interface TopicDetail {
@@ -168,6 +181,25 @@ export function saveTopicMeta(input: {
   note?: string;
 }): Promise<{ topic: TopicDetail["meta"] }> {
   return call(`/topics/${encodeURIComponent(input.slug)}/meta`, { method: "POST", body: JSON.stringify(input) });
+}
+
+/**
+ * 改写一条问答的看法字段（#870）：页颜色、回答里的标记、问题里的标记。
+ *
+ * 三项各记各的：`color` 给 `null` 是清掉，`marks`/`qmarks` 给空数组是全删，不给就不动。
+ */
+export function saveQa(input: {
+  ws: string;
+  slug: string;
+  id: string;
+  color?: number | null;
+  marks?: QaMarkRow[];
+  qmarks?: QaMarkRow[];
+}): Promise<{ qa: QaRow }> {
+  return call(`/topics/${encodeURIComponent(input.slug)}/qa/${encodeURIComponent(input.id)}`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function deleteTopic(input: { ws: string; slug: string }): Promise<{ name: string }> {

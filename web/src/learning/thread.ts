@@ -10,13 +10,15 @@
  */
 import { fmtRelative, tr } from "../i18n/index.ts";
 import type { ChainRow, QaRow, TopicDetail } from "./api.ts";
-import { locateIn, mergeRanges } from "./anchor.ts";
-import { blockAfter, paintRanges, plainTextOf } from "./anchors-dom.ts";
+import { locateIn, mergeRanges, type Span } from "./anchor.ts";
+import { blockAfter, paintMarks, paintRanges, plainTextOf, rangeOf } from "./anchors-dom.ts";
 import { paintAnswer } from "./answer.ts";
 import { chainCard, newChainId } from "./cards.ts";
 import { el } from "./dom.ts";
 import type { LearningModelRef } from "./frame.ts";
-import { PickChip, type Pick } from "./pick.ts";
+import { markSpans, toneClass } from "./marks.ts";
+import { PickChip, type Pick, type PickWhere } from "./pick.ts";
+import { openMarkMenu } from "./popover.ts";
 
 export interface ThreadHost {
   ws: () => string;
@@ -27,6 +29,9 @@ export interface ThreadHost {
   model: () => LearningModelRef | null;
   draft: () => string;
   files: () => string[];
+  /** 标黄 / 取消标记（#870）：页面负责落盘并重画。 */
+  onMark: (qaId: string, where: PickWhere, mark: { start: number; end: number; text: string }) => void;
+  onUnmark: (qaId: string, where: PickWhere, span: Span) => void;
   /** 点「展开」：去那条链的整页。 */
   onExpand: (chainId: string) => void;
   /** 问完 / 删完之后重取一份再画。 */
@@ -46,6 +51,7 @@ export class ThreadBody {
     this.chip = new PickChip({
       scope: () => this.node,
       onPick: (pick) => this.compose(pick),
+      onMark: (pick) => host.onMark(pick.qa, pick.where, { start: pick.start, end: pick.end, text: pick.text }),
     });
     this.chip.start();
   }
@@ -58,12 +64,21 @@ export class ThreadBody {
     const turns: HTMLElement[] = [];
     for (const row of qa) {
       const turn = el("section", "lp-turn");
-      turn.append(el("p", "lp-q", row.q));
+      // 页颜色（#870）：整格铺一层那支笔的淡色，目录那一行的小色点用的是同一档。
+      const tone = toneClass(row.color);
+      if (tone) turn.classList.add("has-tone", tone);
+      const asked = el("p", "lp-q", row.q);
+      // 问题也能标黄：`data-q` 与回答的 `data-qa` 是同一套口径（选区落在谁上面就标谁）。
+      asked.dataset.q = row.id;
+      turn.append(asked);
       const root = paintAnswer(String(row.text ?? ""));
       root.dataset.qa = row.id;
       turn.append(root);
       turn.append(el("p", "lp-when", fmtRelative(row.at)));
       if (row.interrupted) turn.append(el("p", "lp-flag", tr("中断了")));
+      // 标记先画、点划线后画（后者要能包在黄底里面，见 `anchors-dom.ts`）。
+      this.paintMarksAt(asked, row.id, "question", row.qmarks);
+      this.paintMarksAt(root, row.id, "answer", row.marks);
       roots.set(row.id, root);
       turns.push(turn);
     }
@@ -93,6 +108,28 @@ export class ThreadBody {
   }
 
   // ------------------------------------------------------------ 锚点与卡片
+
+  /** 把这一格的标记画出来（画不出来的不画，数据留着）。 */
+  private paintMarksAt(node: HTMLElement, qaId: string, where: PickWhere, raw: unknown): void {
+    const spans = markSpans(plainTextOf(node), raw);
+    paintMarks(node, spans, (span) => this.markMenu(span, qaId, where, node));
+  }
+
+  /** 点一处标记：取消它，或者拿它接着问（问题里的标记只能取消）。 */
+  private markMenu(span: Span, qaId: string, where: PickWhere, node: HTMLElement): void {
+    const plain = plainTextOf(node);
+    const text = plain.slice(span.start, span.end);
+    const range = rangeOf(node, span.start, span.end);
+    const rect = range?.getBoundingClientRect() ?? node.getBoundingClientRect();
+    const actions = [{ label: tr("取消标记"), run: () => this.host.onUnmark(qaId, where, span) }];
+    if (where === "answer") {
+      actions.push({
+        label: tr("用它追问"),
+        run: () => this.compose({ qa: qaId, where, root: node, start: span.start, end: span.end, text, rect }),
+      });
+    }
+    openMarkMenu(rect, actions);
+  }
 
   /** 一条回答上的下划线 + 每张卡片插在它引用那一块的后面。 */
   private paintAnchors(root: HTMLElement, group: ChainRow[], qa: QaRow[]): void {

@@ -13,12 +13,19 @@
 import { tr } from "../i18n/index.ts";
 import { el } from "./dom.ts";
 import type { ChainNode, Outline, TocPage } from "./pages.ts";
+import { openPalette } from "./popover.ts";
 
 export type JumpKind = "opening" | "main" | "chain";
 
 export interface TocOpts {
   /** 一行被点了：跳过去（页给问答 id / `opening`，链给链 id）。 */
   onJump: (key: string, kind: JumpKind) => void;
+  /** 这一页现在是哪一档颜色（没有就是 `null`）。 */
+  colorOf: (key: string) => number | null;
+  /** 换一档（`null` 是清掉）。 */
+  onColor: (key: string, tone: number | null) => void;
+  /** 有几档（与桥端、`tokens.css` 一致：18）。 */
+  toneCount: number;
 }
 
 export class Toc {
@@ -62,7 +69,14 @@ export class Toc {
     this.node.classList.toggle("open", next);
   }
 
+  /**
+   * 一页一行 + 行末那颗小色点（#870）。
+   *
+   * 行本身是 `<button>`，色点不能再嵌进去（按钮里嵌按钮不合法）—— 外面套一层 `.toc-line`，
+   * 行与色点并排。底稿那一页没有色点：它不是一次问答，颜色没处存。
+   */
   private pageRow(page: TocPage): HTMLElement {
+    const line = el("div", "toc-line");
     const row = el("button", "toc-row toc-page");
     row.type = "button";
     row.dataset.key = page.key;
@@ -70,7 +84,26 @@ export class Toc {
     row.append(el("span", "toc-q", page.kind === "opening" ? tr("底稿") : page.q));
     row.onclick = () => this.opts.onJump(page.key, page.kind);
     this.rows.set(page.key, row);
-    return row;
+    line.append(row);
+    if (page.kind === "main") line.append(this.colorDot(page.key));
+    return line;
+  }
+
+  /** 行末那颗色点：点了开 18 档色盘（与「页颜色」是同一档，见 `marks.ts` 的 `toneClass`）。 */
+  private colorDot(key: string): HTMLElement {
+    const tone = this.opts.colorOf(key);
+    const dot = el("button", "toc-dot");
+    dot.type = "button";
+    dot.dataset.key = key;
+    if (tone !== null) dot.classList.add("has-tone", `tone-${tone}`);
+    dot.title = tr("给这一页标一种淡色");
+    dot.setAttribute("aria-label", dot.title);
+    dot.onclick = (ev) => {
+      ev.stopPropagation();
+      const at = dot.getBoundingClientRect();
+      openPalette(at, this.opts.toneCount, tone, (picked) => this.opts.onColor(key, picked));
+    };
+    return dot;
   }
 
   private pushChain(lines: HTMLElement[], node: ChainNode): void {

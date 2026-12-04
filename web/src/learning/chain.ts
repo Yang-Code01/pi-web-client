@@ -13,6 +13,7 @@ import { button, el } from "./dom.ts";
 import { filesOf } from "./blocks.ts";
 import { modelRefOfKey, type LearningModelRef } from "./frame.ts";
 import { scanStream } from "./stream.ts";
+import { saveMarks } from "./save.ts";
 import { ThreadBody } from "./thread.ts";
 
 export interface ChainPageHost {
@@ -52,6 +53,8 @@ class ChainPage {
       draft: () => this.detail?.meta.draft ?? "",
       files: () => filesOf(scanStream(this.detail?.meta.draft ?? "").done),
       onExpand: (id) => host.openChain(id),
+      onMark: (qaId, where, mark) => void this.changeMarks(qaId, where, { add: mark }),
+      onUnmark: (qaId, where, span) => void this.changeMarks(qaId, where, { remove: span }),
       onChanged: () => void this.load(),
       // 被删的正是当前这一条：页没了，往上一层走。
       onDeleted: (id) => {
@@ -79,6 +82,30 @@ class ChainPage {
       this.closed = true;
       this.body.dispose();
     };
+  }
+
+  /** 标一处 / 取消一处（链页里也一样能标黄）。 */
+  private async changeMarks(
+    qaId: string,
+    where: "answer" | "question",
+    change: { add?: { start: number; end: number; text: string }; remove?: { start: number; end: number } },
+  ): Promise<void> {
+    const row = this.detail?.qa.find((item) => item.id === qaId);
+    try {
+      await saveMarks({
+        ws: this.host.ws(),
+        slug: this.host.slug,
+        id: qaId,
+        where,
+        existing: where === "answer" ? row?.marks : row?.qmarks,
+        ...change,
+      });
+    } catch (err) {
+      this.note.textContent = (err as Error).message;
+      this.note.hidden = false;
+      return;
+    }
+    await this.load();
   }
 
   private leave(): void {

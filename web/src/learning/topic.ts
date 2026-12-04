@@ -28,7 +28,9 @@ import { AnswerView, paintAnswer } from "./answer.ts";
 import { filesOf, startersOf, titleOf } from "./blocks.ts";
 import { button, el } from "./dom.ts";
 import { ThreadBody, threadQa } from "./thread.ts";
+import { TONE_COUNT } from "./marks.ts";
 import { outlineOf, type Outline } from "./pages.ts";
+import { saveMarks, saveTone } from "./save.ts";
 import { Toc, type JumpKind } from "./toc.ts";
 import { LearningMap, type MapFrom } from "./map.ts";
 import {
@@ -65,6 +67,8 @@ class TopicPage {
   /** 历史问答 + 这一轮 + 追问卡片：滚动区（`ThreadBody` 的节点就是它）。 */
   private readonly body: ThreadBody;
   private readonly list: HTMLElement;
+  /** 这一份详情（标记与页颜色要知道那一条现在存的是什么）。 */
+  private detail: TopicDetail | null = null;
   private readonly title = el("h1", "ln-title", "");
   private readonly chip = button(tr("默认模型"), "tp-chip");
   private readonly trashBtn = button(tr("回收处"), "ln-btn");
@@ -120,13 +124,20 @@ class TopicPage {
       draft: () => this.draft,
       files: () => this.files,
       onExpand: (chainId) => host.openChain(chainId),
+      onMark: (qaId, where, mark) => void this.changeMarks(qaId, where, { add: mark }),
+      onUnmark: (qaId, where, span) => void this.changeMarks(qaId, where, { remove: span }),
       // 问完 / 删完之后重取一份：锚点下划线、卡片位置、这一页的问答都要跟着变。
       onChanged: () => void this.load(),
       onDeleted: () => void this.load(),
     });
     this.body.node.classList.add("tp-list");
     this.list = this.body.node;
-    this.toc = new Toc({ onJump: (key, kind) => this.jumpTo(key, kind) });
+    this.toc = new Toc({
+      onJump: (key, kind) => this.jumpTo(key, kind),
+      colorOf: (key) => this.detail?.qa.find((row) => row.id === key)?.color ?? null,
+      onColor: (key, tone) => void this.changeTone(key, tone),
+      toneCount: TONE_COUNT,
+    });
     this.map = new LearningMap({ onJump: (key, kind, from) => this.mapJump(key, kind, from) });
     this.tocBtn.onclick = () => this.toc.toggle();
     this.mapBtn.onclick = () => {
@@ -232,6 +243,7 @@ class TopicPage {
    * 问答与卡片交给 `ThreadBody`（链页用的是同一个），这里只管学习台自己的那几块。
    */
   private paint(detail: TopicDetail): void {
+    this.detail = detail;
     this.title.textContent = detail.meta.title;
     this.draft = detail.meta.draft ?? "";
     this.openNote = detail.meta.note ?? "";
@@ -256,6 +268,44 @@ class TopicPage {
     this.backChip.hidden = this.mapFrom === null;
     if (!this.host.readonly) this.input.focus();
     this.scrollToEnd();
+  }
+
+  // ------------------------------------------------------------ 标记与页颜色（#870）
+
+  /** 标一处 / 取消一处：存完重取一份（标记与点划线都得按新的那份重画）。 */
+  private async changeMarks(
+    qaId: string,
+    where: "answer" | "question",
+    change: { add?: { start: number; end: number; text: string }; remove?: { start: number; end: number } },
+  ): Promise<void> {
+    const row = this.detail?.qa.find((item) => item.id === qaId);
+    try {
+      await saveMarks({
+        ws: this.host.ws(),
+        slug: this.slug,
+        id: qaId,
+        where,
+        existing: where === "answer" ? row?.marks : row?.qmarks,
+        ...change,
+      });
+    } catch (err) {
+      this.status.textContent = (err as Error).message;
+      this.status.hidden = false;
+      return;
+    }
+    await this.load();
+  }
+
+  /** 换一档页颜色（`null` 是清掉）。 */
+  private async changeTone(qaId: string, tone: number | null): Promise<void> {
+    try {
+      await saveTone({ ws: this.host.ws(), slug: this.slug, id: qaId, tone });
+    } catch (err) {
+      this.status.textContent = (err as Error).message;
+      this.status.hidden = false;
+      return;
+    }
+    await this.load();
   }
 
   // ------------------------------------------------------------ 目录与地图（#869）

@@ -10,7 +10,7 @@
  * 于是「从第二段中间选到图后面那一段」仍然是一段连续区间 —— 画回去时按文字节点逐段包，
  * 不会硬塞一个包着 `<p>` / `<figure>` 的按钮（那也是不合法的 HTML 嵌套）。
  */
-import type { RangeSpan } from "./anchor.ts";
+import type { RangeSpan, Span } from "./anchor.ts";
 
 /** 画下划线时整棵跳过的子树（卡片、图例、任何不该算进回答正文的东西）。 */
 const NO_SELECT = "data-nosel";
@@ -144,8 +144,55 @@ export function paintRanges(
   spans: RangeSpan[],
   onPick: (id: string) => void,
 ): HTMLButtonElement[] {
+  return wrapSpans(root, spans, (span, text) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "lp-anchor";
+    // 用 `data-anchor` 而不是 `data-chain`：卡片上也挂着 `data-chain`，两个同名的属性会让
+    // 「点划线 → 打开它那张卡片」找到按钮自己（真跑撞出来的：焦点落在了点划线那颗按钮上）。
+    btn.dataset.anchor = span.id;
+    btn.textContent = text;
+    btn.title = text.trim().slice(0, 120);
+    btn.addEventListener("click", () => onPick(span.id));
+    return btn;
+  });
+}
+
+/**
+ * 荧光笔标记（#870）：把区间画成 `<mark>`。点它交给 `onPick`（取消 / 用它追问都在那一层）。
+ *
+ * 画在点划线**之前**：先铺黄底，再让点划线在黄底里面包一层 —— 反过来会把 `<mark>` 塞进按钮里，
+ * 黄底就只覆盖按钮的内容区，交接处会露出白缝。
+ */
+export function paintMarks(root: HTMLElement, spans: Span[], onPick: (span: Span) => void): HTMLElement[] {
+  return wrapSpans(
+    root,
+    spans.map((span, index) => ({ id: String(index), start: span.start, end: span.end })),
+    (span, text) => {
+      const mark = document.createElement("mark");
+      mark.className = "lp-mark";
+      mark.dataset.markStart = String(span.start);
+      mark.dataset.markEnd = String(span.end);
+      mark.textContent = text;
+      mark.addEventListener("click", () => onPick({ start: span.start, end: span.end }));
+      return mark;
+    },
+  );
+}
+
+/**
+ * 把若干互不重叠的区间按**文本节点**切出来包上一层（点划线与荧光笔共用）。
+ *
+ * 逐个区间去 `Range.surroundContents` 会把前面算好的偏移弄坏，也会在跨段落时塞出不合法的嵌套；
+ * 这里是走一遍文本节点、每个节点上把要包的那几截切出来再挂回去，`textContent` 一个字都不多不少。
+ */
+function wrapSpans<T extends HTMLElement>(
+  root: HTMLElement,
+  spans: { id: string; start: number; end: number }[],
+  make: (span: { id: string; start: number; end: number }, text: string) => T,
+): T[] {
   if (!spans.length) return [];
-  const made: HTMLButtonElement[] = [];
+  const made: T[] = [];
   for (const piece of piecesOf(root)) {
     const cuts = spans
       .map((span) => ({
@@ -161,17 +208,9 @@ export function paintRanges(
     let at = 0;
     for (const cut of cuts) {
       if (cut.from > at) fragment.append(text.slice(at, cut.from));
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "lp-anchor";
-      // 用 `data-anchor` 而不是 `data-chain`：卡片上也挂着 `data-chain`，两个同名的属性会让
-      // 「点划线 → 打开它那张卡片」找到按钮自己（真跑撞出来的：焦点落在了点划线那颗按钮上）。
-      btn.dataset.anchor = cut.span.id;
-      btn.textContent = text.slice(cut.from, cut.to);
-      btn.title = btn.textContent.trim().slice(0, 120);
-      btn.addEventListener("click", () => onPick(cut.span.id));
-      fragment.append(btn);
-      made.push(btn);
+      const node = make(cut.span, text.slice(cut.from, cut.to));
+      fragment.append(node);
+      made.push(node);
       at = cut.to;
     }
     if (at < text.length) fragment.append(text.slice(at));

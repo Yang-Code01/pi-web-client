@@ -1743,6 +1743,14 @@ export const en: Dict = {
   "这一段就是底稿": "This is the draft",
   "这一条还没有问答": "This strand has no questions yet",
   "（没有写问题）": "(no question written)",
+  // ---- Learning 荧光笔与页颜色（#870）
+  "标黄": "Highlight",
+  "用荧光笔标这一段（再点一次标记能取消）": "Highlight this passage (click the mark again to remove it)",
+  "取消标记": "Remove highlight",
+  "用它追问": "Ask about it",
+  "给这一页标一种淡色": "Give this page a pale color",
+  "第 {n} 档": "Shade {n}",
+  "不标颜色": "No color",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
   "这个块不是一张 SVG": "That block is not an SVG",
   这张图是空的: "That image is empty",
