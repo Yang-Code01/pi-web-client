@@ -227,7 +227,8 @@ class TopicPage {
       {
         ws: this.host.ws(),
         slug: this.slug,
-        q: openingPrompt(ask),
+        q: ask,
+        prompt: openingPrompt(ask),
         thread: "opening",
         model: ref ? modelKeyOf(ref) : undefined,
         thinking: ref?.level,
@@ -310,7 +311,9 @@ class TopicPage {
       {
         ws: this.host.ws(),
         slug: this.slug,
-        q: askPrompt(this.draft, this.files, q),
+        // `q` 是历史里显示的那一句；`prompt` 才带底稿与资料路径。
+        q,
+        prompt: askPrompt(this.draft, this.files, q),
         model: ref ? modelKeyOf(ref) : undefined,
         thinking: ref?.level,
         signal: controller.signal,

@@ -38,6 +38,13 @@ export interface LearningAskHost {
 }
 
 const PREFIX = "/api/learning";
+
+/**
+ * 开题（#872）那一轮的线程名。它**不落成问答**：开题是页面替用户跑的，底稿由页面写进
+ * `topic.json` 的 `draft`；落成问答会让「还没问过」变成「已经问过」，起步问题就永远不出现，
+ * 列表上还会多出一条用户没问过的「问题」。
+ */
+const OPENING_THREAD = "opening";
 const TOPICS = `${PREFIX}/topics/`;
 
 type Body = Record<string, unknown>;
@@ -216,6 +223,8 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
   const wsKey = text(body.ws);
   const question = text(body.q).trim();
   if (!question) throw new LearningError("bad-input", "先写一句想问的");
+  // 发给模型的可能与「显示的那一句」不同：页面会把底稿与格式说明拼在 `prompt` 里，而历史要存短的那句。
+  const prompt = text(body.prompt).trim() || question;
   const agent = ctx.agent ?? defaultAgent();
   const thread = text(body.thread) || "main";
   const key = { wsKey, slug, thread };
@@ -241,7 +250,7 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
 
   try {
     const reply = await agent.ask(key, {
-      text: question,
+      text: prompt,
       model: text(body.model) || undefined,
       thinking: text(body.thinking) || undefined,
       onDelta: (delta) => {
@@ -253,7 +262,7 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
         send({ status: "reset", reset: true });
       },
     });
-    saveQa(ctx, { wsKey, slug, thread, question, reply });
+    if (thread !== OPENING_THREAD) saveQa(ctx, { wsKey, slug, thread, question, reply });
     send({ done: true, text: reply.text, interrupted: reply.interrupted });
   } catch (err) {
     send({ error: true, code: "ask-failed", message: (err as Error)?.message ?? String(err), partial });

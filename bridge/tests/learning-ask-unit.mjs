@@ -212,3 +212,50 @@ test("没有这个问题 / 空问题：400，不交给模型", async () => {
     server.close();
   }
 });
+
+test('开题那一轮不落成问答：`thread: "opening"` 的正文留在 draft 里，不进 qa/', async () => {
+  const agent = fakeAgent();
+  const { base, server, store, slug } = await serve(agent);
+  const post = async (body) => {
+    const res = await fetch(`${base}/api/learning/topics/${slug}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ws: WS, ...body }),
+    });
+    return { status: res.status, text: await res.text() };
+  };
+  try {
+    const opening = await post({ q: "开题", thread: "opening" });
+    assert.equal(opening.status, 200);
+    assert.match(opening.text, /第一段/, "开题那一轮照样有回答");
+
+    await post({ q: "真问题" });
+    const read = store.readTopic({ wsKey: WS, slug });
+    assert.equal(read.qa.length, 1, "只有用户真正问的那一句进了 qa/");
+    assert.equal(read.qa[0].q, "真问题");
+  } finally {
+    server.close();
+  }
+});
+
+test("发给模型的那段与历史里那一句可以不同：`prompt` 进模型，`q` 进 qa/", async () => {
+  const agent = fakeAgent();
+  const { base, server, store, slug } = await serve(agent);
+  try {
+    await fetch(`${base}/api/learning/topics/${slug}/ask`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ws: WS,
+        q: "短问题",
+        prompt: "【这个学习台的底稿】\n底稿正文\n\n【这一次的问题】\n短问题",
+      }),
+    });
+    const asked = agent.calls.find((c) => c.kind === "ask");
+    assert.match(asked.input.text, /底稿正文/, "模型收到的是拼过的那段");
+    const read = store.readTopic({ wsKey: WS, slug });
+    assert.equal(read.qa[0].q, "短问题", "历史里存的是短的那一句");
+  } finally {
+    server.close();
+  }
+});

@@ -32,7 +32,10 @@ export interface AskInput {
   /** 工作区 key（归一化 cwd）。 */
   ws: string;
   slug: string;
+  /** 显示 / 落盘用的那一句（历史里看到的就是它）。 */
   q: string;
+  /** 真正发给模型的那段：可以带底稿与格式说明；不给就用 `q`。 */
+  prompt?: string;
   /** 追问链；主干就是 `main`（一链一条专用会话）。 */
   thread?: string;
   /** pi `--model` 认的那一串（`provider/id`）；不传就由桥用默认。 */
@@ -117,6 +120,7 @@ async function openStream(input: AskInput, handlers: AskHandlers): Promise<Reada
         // 工作区在**请求体**里：桥那边 `askRoute` 是从 body 读 `ws` 的（query 只给列表 / 读一份用）。
         ws: input.ws,
         q: input.q,
+        prompt: input.prompt,
         thread: opt(input.thread),
         model: opt(input.model),
         thinking: opt(input.thinking),
