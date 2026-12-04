@@ -86,11 +86,11 @@ const out = await page.evaluate(async () => {
   result.columns = [...consoleEl.children].map((c) => c.className);
   // 2. 列表：默认「全部」，行上有字数 / 截图数 / 时间
   result.rows = qa(".nc-row").map((r) => r.querySelector(".nc-row-title").textContent);
-  result.segCounts = qa(".nc-seg-item").map((b) => [b.dataset.seg, b.querySelector(".nc-seg-n").textContent]);
+  result.segLabels = qa(".nc-seg-item").map((b) => [b.dataset.seg, b.textContent]);
   result.rowMeta = qa(".nc-row")[0]
     ? {
         words: q(".nc-row-words").textContent,
-        shots: q(".nc-row-shot").textContent,
+        shots: q(".nc-row-shot")?.textContent ?? null,
         time: q(".nc-row-time").textContent,
       }
     : null;
@@ -410,17 +410,17 @@ assert.deepEqual(
 );
 assert.deepEqual(out.rows, ["旧标题", "已处理的那条"], "默认「全部」：待处理和已处理都在");
 assert.deepEqual(
-  out.segCounts,
+  out.segLabels,
   [
-    ["all", "2"],
-    ["pending", "1"],
-    ["done", "1"],
-    ["dropped", "0"],
+    ["all", "全部"],
+    ["pending", "待处理"],
+    ["done", "已处理"],
+    ["dropped", "已忽略"],
   ],
-  "分段控件的计数",
+  "分段控件只有名字（计数在这一栏放不下，会折成两行）",
 );
 assert.equal(out.rowMeta?.words, "5 字", "行上显示字数（第一段 + 要点 = 5 个非空白字符）");
-assert.equal(out.rowMeta?.shots.trim(), "0", "行上显示截图数（图标换成了 SVG，只剩数字）");
+assert.equal(out.rowMeta?.shots, null, "没有截图时行上不摆一颗「0」");
 assert.ok(out.rowMeta?.time, "行上有时间");
 assert.match(out.banner ?? "", /这一类还有 1 条待处理/, "顶部黄条报待处理条数");
 assert.equal(out.navBugCount, "1", "分区计数 = 待处理的条数");
@@ -492,7 +492,7 @@ assert.deepEqual(
   "账本视图里搜索也出结果，开关回来",
 );
 assert.deepEqual(out.gFailAfterEsc, { console: false, fail: false, value: "" }, "Esc 清搜索后回到账本");
-assert.deepEqual(out.metaLabels, ["状态", "分类", "创建", "改动"], "正文下只剩这四格：issue / commit / 会话 已退场");
+assert.deepEqual(out.metaLabels, ["分类", "创建", "改动"], "正文下只剩这三格：状态在头上那颗胶囊里，不重复");
 assert.deepEqual(
   out.memoryStored,
   { kind: "bug", view: "active", sel: "n1" },

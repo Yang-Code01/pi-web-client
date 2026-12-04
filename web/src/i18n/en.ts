@@ -4295,6 +4295,7 @@ export const en: Dict = {
   "已交给新会话；这里只是历史": "Handed off to a new session; this one is history",
   "正文：写清复现步骤；敲 ``` 变代码块，截图直接粘进来":
     "Body: spell out the steps; type ``` for a code block and paste screenshots straight in",
+  "{p1}（{p2} 条）": "{p1} ({p2})",
   "{p1} · {p2} 条在眼前": "{p1} · {p2} in view",
   "{p1} · {p2} 条命中": "{p1} · {p2} matching",
   搜全部记录: "Search all notes",

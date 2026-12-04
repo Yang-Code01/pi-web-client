@@ -14,20 +14,6 @@
 .notes-glyph {
   font-size: 12px;
 }
-/* 开关（显示已处理）与列表头排在一行。 */
-.notes-switch {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--dim);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.notes-switch[hidden] {
-  display: none;
-}
-
 .notes-back {
   align-items: center;
   justify-items: center;
@@ -46,26 +32,27 @@
   box-shadow: var(--mac-shadow-window);
 }
 
-/* 头部压成一行：小标题 + 一句统计 + 右侧按钮。高约 50px，把纵向留给正文。 */
+/* 头部压成一行：小标题 + 一句统计 + 右侧按钮。高约 48px，把纵向留给正文。 */
 .notes-head {
-  gap: 9px;
+  gap: 10px;
   flex-wrap: nowrap;
-  padding: 10px 14px 9px;
+  padding: 11px 14px 10px;
   justify-content: flex-start;
 }
 .notes-head-title {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .notes-head-glyph {
-  font-size: 15px;
-  line-height: 1;
+  display: grid;
+  color: var(--dim);
 }
+/* 待处理数：强调色淡底 + 强调色字，不再是一颗警示色的黄胶囊（安静纸面：状态色只留给真正的信号）。 */
 .notes-head-badge {
   min-width: 18px;
   height: 18px;
@@ -73,17 +60,17 @@
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: var(--warn-bg);
-  border: 1px solid var(--warn-dim);
-  font: 10px/1 var(--mono);
-  color: var(--warn);
+  background: var(--accent-bg);
+  border: 0;
+  font: 11px/1 var(--sans);
+  color: var(--accent);
 }
 .notes-head-badge[hidden] {
   display: none;
 }
 .notes-head-sub {
-  color: var(--dim);
-  font-size: 11px;
+  color: var(--faint);
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -111,26 +98,20 @@
   flex: 1;
   min-width: 0;
 }
+/* 底 / 描边 / 圆角走 mac.css 的表单控件配方（§8.7），这里只定尺寸与字。 */
 .notes-head-search {
   flex: 0 1 300px;
   width: 240px;
   min-width: 120px;
   height: 28px;
-  padding: 0 9px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  padding: 0 10px;
   color: var(--text);
   font: 12px/1 var(--sans);
 }
 .notes-head-search::placeholder {
   color: var(--faint);
 }
-.notes-head-search:focus {
-  border-color: var(--accent-dim);
-  box-shadow: 0 0 0 3px var(--accent-bg);
-  outline: none;
-}
+
 .notes-head-search::-webkit-search-cancel-button {
   display: none;
 }
@@ -139,9 +120,20 @@
   height: 28px;
   padding: 0 11px;
 }
+/* 「关闭」是这条栏里唯一的幽灵按钮：不画框，悬停才亮。 */
+.notes-head > .btn.ghost {
+  color: var(--dim);
+}
+.notes-head > .btn.ghost:hover {
+  color: var(--text);
+}
 .notes-foot {
   gap: 8px;
-  padding: 9px 14px 11px;
+  padding: 7px 14px 9px;
+}
+/* 提示是瞬时的：没有话要说、也没什么可清的时候整条收起来，把底部还给正文。 */
+.notes-foot:has(.notes-hint:empty):has(.notes-clear[hidden]) {
+  display: none;
 }
 .notes-hint {
   font-size: 11px;
@@ -176,7 +168,9 @@
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
-  border-top: 1px solid var(--line);
+  /* 窗本身是玻璃（mac.css 给 `[data-mac-surface=window] > :first-child` 的材质），
+     但三栏里的正文得是纸：不铺一层不透明的 `--panel`，背景里的卡片会从字下面透出来。 */
+  background: var(--panel);
   transition: grid-template-columns var(--dur-2) var(--ease);
 }
 .notes-console.nav-rail {
@@ -213,7 +207,7 @@
 .nc-nav {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--line-soft);
   overflow: hidden;
 }
 .nc-nav-inner {
@@ -221,26 +215,26 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
-  padding: 8px 8px 10px;
+  padding: 10px 8px 12px;
+  gap: 1px;
 }
 .nc-nav-head {
   display: flex;
   align-items: center;
-  height: 26px;
-  padding: 0 4px 0 7px;
-  margin-bottom: 4px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  margin-bottom: 6px;
 }
 .nc-nav-title {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   color: var(--faint);
   white-space: nowrap;
 }
 .nc-nav-fold {
   margin-left: auto;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   display: grid;
   place-items: center;
   flex: none;
@@ -250,25 +244,23 @@
   color: var(--faint);
   font-size: 11px;
   cursor: pointer;
-  opacity: 0.7;
 }
 .nc-nav-fold:hover {
-  opacity: 1;
   background: var(--panel-2);
   color: var(--text);
 }
 .nc-nav-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
-  height: 30px;
+  height: 32px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--dim);
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
@@ -279,50 +271,46 @@
   background: var(--panel-2);
   color: var(--text);
 }
+/* 选中 = 一层强调色淡底 + 图标上色，不再叠描边和左侧竖条（那三样一起太吵）。 */
 .nc-nav-item.on {
   background: var(--accent-bg);
   color: var(--text);
-  border-color: var(--accent-dim);
-}
-.nc-nav-item.on::before {
-  content: "";
-  position: absolute;
-  left: -8px;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  border-radius: 4px;
-  background: var(--accent);
 }
 .nc-nav-glyph {
   width: 16px;
-  text-align: center;
+  height: 16px;
+  display: grid;
+  place-items: center;
   flex: none;
+  color: var(--faint);
   font-size: 12px;
 }
+.nc-nav-item:hover .nc-nav-glyph {
+  color: var(--dim);
+}
+.nc-nav-item.on .nc-nav-glyph {
+  color: var(--accent);
+}
 .nc-nav-label {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 计数是旁注，不是徽标：不画胶囊、不进 mono 字体，弱到扫一眼不着眼。 */
 .nc-nav-n {
   margin-left: auto;
-  min-width: 18px;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-  font: 11px/1 var(--mono);
-  background: var(--panel-2);
+  padding: 0;
+  background: transparent;
   color: var(--faint);
+  font: 11px/1 var(--sans);
 }
 .nc-nav-item.on .nc-nav-n {
-  background: var(--accent-dim);
-  color: var(--text);
+  background: transparent;
+  color: var(--dim);
 }
 .nc-nav-sep {
   height: 1px;
-  margin: 7px 4px;
+  margin: 8px;
   background: var(--line-soft);
   flex: none;
 }
@@ -356,8 +344,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-right: 1px solid var(--line);
-  background: var(--sunken);
+  border-right: 1px solid var(--line-soft);
+  background: var(--panel);
   transition: opacity var(--dur-1) var(--ease);
 }
 .notes-console.list-off .nc-list {
@@ -367,9 +355,8 @@
 .nc-list-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  padding: 9px 10px 8px;
-  border-bottom: 1px solid var(--line-soft);
+  gap: 7px;
+  padding: 10px 12px 7px;
 }
 .nc-list-top {
   display: flex;
@@ -378,20 +365,17 @@
 }
 .nc-list-title {
   font-size: 12px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  color: var(--dim);
 }
 .nc-list-count {
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
+  padding: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  background: var(--panel-2);
-  border: 1px solid var(--line-soft);
-  font: 10px/1 var(--mono);
-  color: var(--dim);
+  background: transparent;
+  border: 0;
+  font: 11px/1 var(--sans);
+  color: var(--faint);
 }
 /* 全局检索的「清除」：贴在列表头最右边，只在结果视图里露。 */
 .nc-gclear {
@@ -419,20 +403,21 @@
 /* 结果行来自不同分区：标题前那颗分区胶囊。 */
 .nc-row-kind {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 0 5px;
   border-radius: 4px;
-  border: 1px solid var(--line);
-  color: var(--dim);
-  font: 10px/15px var(--sans);
+  border: 1px solid var(--line-soft);
+  color: var(--faint);
+  font: 11px/15px var(--sans);
   white-space: nowrap;
 }
+/* 同上：材质跟全局表单控件走，这里只管高度与内边距。 */
 .nc-search {
   width: 100%;
-  height: 28px;
-  padding: 0 9px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  height: 26px;
+  padding: 0 8px;
   color: var(--text);
   font-size: 12px;
   outline: none;
@@ -440,12 +425,11 @@
 .nc-search::placeholder {
   color: var(--faint);
 }
-.nc-search:focus {
-  border-color: var(--accent-dim);
-  box-shadow: 0 0 0 3px var(--accent-bg);
-}
 
-/* 分段控件：全部 / 待处理 / 已处理 / 已忽略。 */
+
+/* 分段控件：全部 / 待处理 / 已处理 / 已忽略。
+   选中的那一格是「中性的滑块」（同底色的卡片 + 控件微阴影），不是强调色实底：
+   这块只有 240px 宽，一颗蓝胶囊会把整个列表头顶掉。 */
 /* min-width:0 + overflow:hidden：网格项的默认宽度是 min-content，窄版会把「已忽略」顶出去。 */
 .nc-seg {
   display: flex;
@@ -454,8 +438,7 @@
   overflow: hidden;
   padding: 2px;
   border-radius: 8px;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
+  background: var(--sunken);
 }
 .nc-seg[hidden] {
   display: none;
@@ -468,53 +451,40 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--dim);
-  font: 11px/1 inherit;
+  font: 12px/1 inherit;
   cursor: pointer;
   white-space: nowrap;
-  overflow: hidden;
 }
 .nc-seg-item:hover {
   color: var(--text);
-  background: var(--panel-2);
 }
 .nc-seg-item.on {
-  background: var(--accent-bg);
+  background: var(--panel);
   color: var(--text);
-}
-.nc-seg-n {
-  font: 10px/1 var(--mono);
-  color: var(--faint);
-}
-.nc-seg-item.on .nc-seg-n {
-  color: var(--dim);
+  box-shadow: var(--mac-shadow-control);
 }
 
-/* 窄一点的时候（列表列只有 240px）四个分段一行放不下：让它们折成两行，不要挤成一团。 */
-@container console (max-width: 1120px) {
-  .nc-seg {
-    flex-wrap: wrap;
-  }
-  .nc-seg-item {
-    flex: 1 0 auto;
-    padding: 0 6px;
-  }
-}
-/* 黄条：这一类还有 N 条没动。 */
+/* 黄条：这一类还有 N 条没动。安静成一行旁注：一个信号色圆点 + 一句话，悬停才露叉。 */
 .nc-banner {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 6px 8px 0;
-  padding: 7px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--warn-dim);
-  background: var(--warn-bg);
+  align-items: center;
+  gap: 7px;
+  margin: 0 12px 6px;
+  padding: 0;
+  background: transparent;
   align-self: start;
+}
+.nc-banner::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
 }
 .nc-banner[hidden] {
   display: none;
@@ -523,31 +493,38 @@
   flex: 1;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--warn);
+  color: var(--dim);
 }
 .nc-banner-x {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--warn);
+  color: var(--faint);
   font-size: 10px;
   cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--mac-ease);
+}
+.nc-banner:hover .nc-banner-x,
+.nc-banner-x:focus-visible {
+  opacity: 1;
 }
 .nc-banner-x:hover {
   background: var(--panel-2);
+  color: var(--text);
 }
 
 .nc-items {
   overflow: auto;
-  padding: 4px 6px 8px;
+  padding: 2px 6px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-height: 0;
 }
 .nc-empty-list {
@@ -559,9 +536,9 @@
 
 .nc-row {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   padding: 9px 10px 10px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -575,25 +552,10 @@
 }
 .nc-row.on {
   background: var(--accent-bg);
-  border-color: var(--accent-dim);
-}
-.nc-row.on::before {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: 4px;
-  background: var(--accent);
-}
-.nc-row:focus-visible {
-  outline: 2px solid var(--accent-dim);
-  outline-offset: -2px;
 }
 .nc-row-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   min-width: 0;
 }
@@ -609,37 +571,32 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* 状态：只留一个带色的小字符，不再套一圈淡底胶囊（列表里四十八条胶囊等于没有胶囊）。 */
 .nc-dot {
   flex: none;
   width: 16px;
   height: 16px;
+  margin-top: 1px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  border: 1px solid;
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1;
 }
 .nc-dot.pending {
   color: var(--warn);
-  border-color: var(--warn-dim);
-  background: var(--warn-bg);
 }
 .nc-dot.done {
   color: var(--ok);
-  border-color: var(--ok-dim);
-  background: var(--ok-bg);
 }
 .nc-dot.dropped {
   color: var(--faint);
-  border-color: var(--line);
-  background: var(--panel-2);
 }
 .nc-row-body {
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--dim);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
@@ -647,8 +604,8 @@
 .nc-row-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font: 10px/1 var(--mono);
+  gap: 8px;
+  font: 11px/1 var(--sans);
   color: var(--faint);
 }
 .nc-row-issue {
@@ -667,11 +624,11 @@
 }
 /* 行尾小图标：默认隐形，悬停 / 聚焦才露出来，免得列表看着像工具栏。 */
 .nc-row-acts {
-  margin-left: auto;
+  margin-left: 2px;
   display: flex;
   gap: 4px;
   opacity: 0;
-  transition: opacity var(--dur-1);
+  transition: opacity var(--dur-1) var(--mac-ease);
 }
 .nc-row:hover .nc-row-acts,
 .nc-row:focus-within .nc-row-acts {
@@ -714,28 +671,28 @@
 .nc-doc-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 33px;
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--line-soft);
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px;
   color: var(--faint);
 }
 .nc-doc-time {
-  font: 11px/1 var(--mono);
+  font: 11px/1 var(--sans);
   color: var(--faint);
   white-space: nowrap;
 }
+/* 状态胶囊：字 + 图形一起给，点一下改。 */
 .nc-status {
   flex: none;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  border: 1px solid var(--line);
+  height: 24px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 0.5px solid var(--line);
   background: var(--panel-2);
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 /* display:grid 会盖掉 [hidden]：空态时状态圆点必须真藏起来。 */
@@ -757,12 +714,13 @@
   background: var(--ok-bg);
 }
 .nc-status.dropped {
-  color: var(--faint);
+  color: var(--dim);
 }
+/* 正文只用一层内边距定阅读宽度：标题 / 正文 / 工具条 / 图片 / 属性都靠它对齐。 */
 .nc-doc-scroll {
   overflow: auto;
   min-height: 0;
-  padding-inline: max(18px, calc((100% - 800px) / 2));
+  padding-inline: max(18px, calc((100% - 760px) / 2));
 }
 
 .nc-empty {
@@ -790,29 +748,49 @@
 
 /* 正文排版：标题一行、工具栏吸顶、下面是可以一直往下写的一整篇。 */
 .nc-title {
+  display: block;
   width: 100%;
   margin: 0;
-  padding: 20px 26px 6px;
+  padding: 10px 0 2px;
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 21px; /* 展示型大字号：文档标题要压过正文 h1 */
-  line-height: 1.34;
+  font-family: var(--sans);
+  font-size: 24px; /* 展示型大字号：文档标题要压过正文 h1 */
+  line-height: 1.25;
   font-weight: 650;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.02em;
   outline: none;
+  /* 自己长高（notesheet.ts 的 growTitle）：不出内部滚动条，也不给右下角那只拖拽杆。 */
+  height: auto;
+  resize: none;
+  overflow: hidden;
+}
+/* 标题就是正文的头一行：它坐在纸上，不是一颗输入框。
+   mac.css 给 `.sheet` 里所有 input 画了玻璃底 + 发丝框（那是控件语言），标题得把它们按回 0：
+   不压回去的话，一篇文档的标题外面会多出一层卡片，看着像「标题是张表」。 */
+html[data-ui="mac"] .notes-sheet .nc-title {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html[data-ui="mac"] .notes-sheet .nc-title:focus {
+  border-color: transparent;
+  box-shadow: none;
 }
 .nc-title::placeholder {
   color: var(--faint);
   opacity: 0.75;
 }
+/* 工具栏吸顶但不着色成一条工具楣：底下滚过去的字被不透明的面板底挡掉就行。 */
 .nc-toolbar {
   position: sticky;
   top: 0;
   z-index: 3;
+  background: var(--panel);
 }
 .nc-body {
-  padding: 2px 26px 40px;
+  padding: 2px 0 40px;
   outline: none;
   word-break: break-word;
   font-size: 14px;
@@ -918,18 +896,17 @@
   font-weight: 600;
 }
 
-/* 工具栏：吸顶，溢出的设置折进「⋯」 */
+/* 工具栏：吸顶，溢出的设置折进「⋯」。平铺在纸面上，不画框。 */
 .tb {
   display: flex;
   align-items: center;
   gap: 2px;
   flex-wrap: nowrap;
-  margin: 4px 26px 10px;
-  padding: 4px 5px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--panel-2);
-  box-shadow: var(--mac-shadow-panel);
+  margin: 2px 0 10px;
+  padding: 4px 0;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
 }
 /* 同上：display:flex 会盖掉 [hidden]，空态时工具栏不能还摆在那儿。 */
 .tb[hidden] {
@@ -1058,74 +1035,45 @@
   .tb-wide {
     display: none;
   }
-  /* 窄栏只收紧内边距：字号缩到 17 就与正文 h1 同号、缩到 15 就比 h1 还小，两头都不对。 */
-  .nc-title {
-    padding: 16px 16px 4px;
-  }
-  .tb {
-    margin: 4px 16px 8px;
-  }
-  .nc-body {
-    padding: 2px 16px 32px;
+  /* 窄栏只收紧阅读宽度：字号不缩（缩到 17 就与正文 h1 同号，两头都不对）。 */
+  .nc-doc-scroll {
+    padding-inline: 16px;
   }
 }
 
 /* ---- 正文下面的属性 / 截图 / 操作 */
 
+/* 属性：脚注一样的一行（分类 · 创建 · 改动），不画四格表格。 */
 .nc-meta {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0 26px;
-  padding: 11px 0 0;
-  border-top: 1px dashed var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 18px 0 0;
 }
 .nc-cell {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
   min-width: 0;
 }
 .nc-cell-k {
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  font-size: 11px;
   color: var(--faint);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .nc-cell-v {
-  font: 12px/1.4 var(--mono);
+  font: 11px/1.4 var(--sans);
   color: var(--dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nc-cell-input .nc-mini {
-  width: 100%;
-  height: 24px;
-  padding: 0 7px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--text);
-  font: 12px/1 var(--mono);
-  outline: none;
-}
-.nc-cell-input .nc-mini:focus {
-  border-color: var(--accent-dim);
-}
-@container doc (max-width: 760px) {
-  .nc-meta {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0 16px;
-  }
-}
 
 .nc-shots {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 10px 26px 0;
+  gap: 8px;
+  margin: 16px 0 0;
   align-items: center;
 }
 .nc-shot {
@@ -1161,13 +1109,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 46px;
-  width: 62px;
-  justify-content: center;
-  border-radius: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
   border: 1px dashed var(--line-strong);
   color: var(--faint);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 .nc-add-shot:hover {
@@ -1178,48 +1125,45 @@
   display: none;
 }
 .nc-shots-hint {
-  font: 11px/1.5 var(--mono);
+  font: 11px/1.5 var(--sans);
   color: var(--faint);
-}
-@container doc (max-width: 760px) {
-  .nc-shots {
-    margin: 10px 16px 0;
-  }
 }
 
 .nc-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin: 12px 26px 0;
+  gap: 8px;
+  margin: 18px 0 0;
   padding-bottom: 4px;
 }
 .nc-actions .btn {
-  height: 28px;
-  padding: 0 11px;
+  height: 26px;
+  padding: 0 10px;
   font-size: 12px;
 }
-@container doc (max-width: 760px) {
-  .nc-actions {
-    margin: 10px 16px 0;
-  }
+/* 「删除」也是纸面上的一句话，不画一颗白胶囊抢焦点：红字 + 悬停才亮的底。 */
+.nc-actions .btn.danger {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.nc-actions .btn.danger:hover {
+  background: var(--danger-bg);
 }
 
 .nc-state-bar {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 10px 26px 0;
-  padding: 8px 11px;
-  border-radius: 8px;
-  border: 1px dashed var(--accent-dim);
-  background: var(--accent-bg);
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--panel-2);
   color: var(--dim);
   font-size: 12px;
 }
 .nc-state-bar.trash {
-  border-color: var(--warn-dim);
   background: var(--warn-bg);
   color: var(--warn);
 }
@@ -1233,16 +1177,16 @@
 }
 
 .nc-foot {
-  margin: 10px 26px 0;
-  padding-top: 8px;
-  border-top: 1px dashed var(--line-soft);
-  font: 11px/1.5 var(--mono);
+  margin: 10px 0 0;
+  font: 11px/1.5 var(--sans);
   color: var(--faint);
+}
+.nc-foot:empty {
+  display: none;
 }
 
 /* 归档 / 垃圾箱 / 只读：藏掉编辑入口，别让「看着能改」骗人。 */
-.nc-doc[data-readonly="true"] .tb,
-.nc-doc[data-readonly="true"] .nc-cell-input {
+.nc-doc[data-readonly="true"] .tb {
   display: none;
 }
 
@@ -1251,7 +1195,14 @@
    由 `min(1420px, calc(var(--vw1) * 94))` 跟着视口缩，这里不用再改。 */
 @container console (max-width: 1100px) {
   .notes-console {
-    grid-template-columns: 138px 240px minmax(0, 1fr);
+    grid-template-columns: 132px 256px minmax(0, 1fr);
+  }
+}
+
+/* 头部那句统计在窄面板里只剩「bug · 3 条在…」：分区栏已经标着类，列表头有总数，先让位给检索框。 */
+@container sheet (max-width: 800px) {
+  .notes-head-sub {
+    display: none;
   }
 }
 
@@ -1268,7 +1219,7 @@
 }
 @container console (max-width: 1100px) {
   .notes-console.in-fail {
-    grid-template-columns: 138px minmax(0, 1fr);
+    grid-template-columns: 132px minmax(0, 1fr);
   }
   .notes-console.in-fail.nav-rail {
     grid-template-columns: 44px minmax(0, 1fr);

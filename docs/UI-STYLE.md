@@ -422,6 +422,62 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 }
 ```
 
+### 8.8 静默分段（列表头那种 4 项筛选）
+
+狭长列（记录面板的中栏只有 240–272px）里的分段控件**不用强调色实底**：槽是陷下去的 `--sunken`，
+选中的那一格是 `--panel` + 控件微阴影，看上去像一块被推上来的小卡片。强调色实底留给主按钮、页签滑块和菜单选中项这三处；
+窄列里再来一颗蓝胶囊，整条列表头就被它压掉了。
+
+```css
+.seg-quiet {
+  background: var(--sunken);
+  border-radius: 8px;
+  padding: 2px;
+}
+.seg-quiet__btn {
+  border-radius: 6px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.seg-quiet__btn[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--mac-shadow-control);
+}
+```
+
+两条约束：
+
+- **分段项里不塞计数**。四项加数字在 240px 里就会折成两行（字号放大到 125% 后必现）；条数放分区栏和列表头，
+  要保留完整信息就写进 `title`。
+- **`flex-wrap` 不要开**：这一栏的宽度是容器宽，折行的后果是行高跳一下、下面整片内容跟着挪（D316 的 `opacity` / 清空那套同理）。
+
+### 8.9 一行旁注（说不清的提醒才用框）
+
+能一句话说清的事（「这一类还有 2 条待处理没动」）不要画黄条：左边一个 6px 信号色圆点、右边 11px `--dim` 文字，
+关闭按钮悬停才露。信号色只点在圆点上，**不铺底色、不描边** —— 铺了就等于把一句话升级成一个区块。
+
+```css
+.note-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.note-line::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.note-line__text {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+```
+
 ---
 
 ## 9. 反例对照
