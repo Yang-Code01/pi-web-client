@@ -1659,12 +1659,8 @@ export class ChatView {
       const status = card.querySelector<HTMLElement>(".status");
       if (status) status.textContent = tr("运行中…");
     } else if (phase === "update" && data.partial) {
-      let out = card.querySelector<HTMLElement>(".out");
-      if (!out) {
-        out = el("div", "out");
-        card.append(out);
-      }
-      out.textContent = String(data.partial);
+      const out = this.liveOut(card);
+      if (out) out.textContent = String(data.partial);
     } else if (phase === "end") {
       card.classList.toggle("err", Boolean(data.isError));
       card.dataset.running = "0";
@@ -1672,12 +1668,8 @@ export class ChatView {
       if (status)
         status.textContent = data.isError ? tr("失败") : `${Math.round(Number(data.durationMs ?? 0) / 100) / 10}s`;
       if (data.result) {
-        let out = card.querySelector<HTMLElement>(".out");
-        if (!out) {
-          out = el("div", "out");
-          card.append(out);
-        }
-        setOutput(out, String(data.result));
+        const out = this.liveOut(card, card.classList.contains("err"));
+        if (out) setOutput(out, String(data.result));
       }
       const details = card.querySelector<HTMLDetailsElement>("details");
       if (details) details.open = Boolean(data.isError);
@@ -1704,6 +1696,13 @@ export class ChatView {
     this.scrollToEnd();
   }
 
+  /** 实时帧的原文块 `.out`，null = 这张卡不收：todo 折叠卡（D227）成功的轮次不建（它自己列出每次更新，
+   *  `.todo-group` 又没有 padding）；失败例外 —— 原文正是它为什么错的证据。 */
+  private liveOut(card: HTMLElement, keepForTodo = false): HTMLElement | null {
+    if (!keepForTodo && card.classList.contains("todo-group")) return null;
+    return card.querySelector<HTMLElement>(".out") ?? card.appendChild(el("div", "out"));
+  }
+
   private mergeTool(card: HTMLElement, item: ToolItem): void {
     const cmd = card.querySelector<HTMLElement>(".cmd");
     if (cmd && item.args != null) {
@@ -1716,7 +1715,7 @@ export class ChatView {
     const status = card.querySelector<HTMLElement>(".status");
     if (status && item.status && item.status !== "unknown")
       status.textContent = item.status === "error" ? tr("失败") : tr("完成");
-    if (item.result) {
+    if (item.result && !card.classList.contains("todo-group")) {
       let out = card.querySelector<HTMLElement>(".out");
       if (!out) out = this.toolOut(card);
       setOutput(out, item.result);
