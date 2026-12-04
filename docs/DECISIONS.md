@@ -10498,3 +10498,34 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - 可选步的「轮到」= 前面所有步都完成。把可选步拖到流程末尾时，它会一直等到必做步全做完才展开；此时进度条已经满格，只有它那一行还亮着。
 
 **验证：** `web/tests/workflow-unit.mjs` 新增 3 项（可选步的 `nextUp` / `rowActionable`、`rowShowsFork` 的四条边界）；`probes/workflow-panel.mjs` 新增「可选步（原型）」与「实现路线（拆票已完成，仍要能改）」两段，逐条断言按钮在、插进输入框的是 `/skill:prototype`、切到并行实现后合约 hint 的 `stepId` 跟着变成 `implement-spec`、点「跳过这步」可选步变完成而分母不变。修前这两段全红（`FAIL 可运行原型（可跳过）有动作按钮` / `FAIL 拆票做完后仍能切到并行实现`），修后 `all ok`。
+
+## D525 RMS 一键启动放进「本机管理」：桥自己登录 PMS 换 token，再把 `RMS://Bearer <token>/` 交给 exe（2026-12-04）
+
+用户要的是「别每次都开网页登录、点那颗 起動 按钮」。查下来 PMS 网页上那颗按钮只做一件事：`location = "RMS://Bearer " + sessionStorage.token + "/"`（`_nuxt/4ef3a1a.js` 的 `openResourceManagerSystem`），Windows 上 `RMS` 这个协议在注册表登记成 `"C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe" "%1"`。真机实测（这台机器，2026-12）：
+
+- 不带参数启动 → 弹「PMSから起動してください。」然后退出：**token 是硬要求**，没法只起 exe。
+- 参数必须**整体加引号**（`RMS://Bearer <token>/` 里有空格），不加就起不来。
+- 它是**单实例**：第二个进程只会弹「リソース管理システムはすでに実行中です。」。
+- 本机没有任何持久登录态（`%LOCALAPPDATA%` 下没有它的 user.config），所以每次都得给新 token。
+
+**决定：**
+
+1. **桥自己登录取 token**（`bridge/src/rms.ts`）：`POST <baseUrl>/api/login` `{accountId, password}` → `{token}`，与网页同一个接口。token 每次启动现取，不缓存 —— 它 24 小时就过期，缓存只会换来「昨天还能开、今天报错」。
+2. **密码落盘走 `dpapi.ts`**（D306 那套：Windows 上 DPAPI 加密、其它平台 0600 明文），配置文件 `rms/config.json` 只放地址、账号、exe 路径。面板每次打开会把已存的密码回填进 `type=password` 输入框（同考勤的做法），**留空表示不改**。
+3. **这一次请求不校验证书**：PMS 是自签证书（`CN=172.28.1.63`，2023 年签给自己，2033 到期），严格校验连不上（openssl `self-signed` / curl `60`）。例外只放开 `postLogin` 这一个请求、且只对「设置里这台 PMS 地址」——桥里别的出站请求（GitHub / 邮箱 / 考勤）照旧严格校验。
+4. **已经在跑就切前台**，不重开：`ShowWindow(SW_RESTORE)` + `SetForegroundWindow`。硬关重开的风险是用户正在做的 SVN 检出 / 提交被打断，而单实例本身也不会让你起第二个。
+5. **落在「本机管理」里**（`web/src/sys-rms.ts`，左栏第 7 个分区）：状态（运行中 / PID）、启动、关闭（**二次确认**）、打开 PMS 网页、以及地址 / 账号 / 密码 / 程序路径四项设置。这与「本机管理管这台机器的事」一致，也是唯一一个有「在本机做写操作」语义的地方。
+6. **同样给 agent 用**：`bridge/ext/rms.ts` 注册 `launch_rms` / `close_rms`，走 cookie 闸之前的回环口 `/api/rms/tool/*`（只认 `x-pi-loopback` 会话级令牌，与 `open_preview` / `mail_*` 同一条边界）。`close_rms` 的说明里写死「动手前先问用户」。
+
+**为什么不做成桌面快捷方式 / .bat：** 没有 token 的 exe 直接拒绝启动（上面第 1 条），快捷方式要么再嵌一次登录，要么每天失效一次；把登录放进桥里，密码只存一处、也复用现成的加密凭据件。
+
+**代价 / 可改：**
+
+- 密码在你自己机器上是**可解密的**（DPAPI 只保证「换个 Windows 用户或换台机器解不开」）。要更紧就得每次手输密码，那就不是「一键」。
+- 证书不校验这一段，理论上 10.6.3.2 上的中间人拦得住内容（能改 token 走的路）。要收紧可以改成证书指纹 pin（换证书时得重新确认一次）。
+- 只支持 Windows：exe 是 .NET WinForms，其它平台上按钮直接禁用并说明原因（`supported:false`）。
+- 公网隧道一律 403：它会在主机桌面开窗口，还用存着的密码去登录。
+
+**补：程序路径不写死。**（评审注意过的一处坑：`saveConfig` 早先把留空写成 `EXE_DEFAULT`，那样保存一次就把注册表现读废了 —— 现在留空存空串。） 默认路径只是兜底 —— 真正的位置从注册表里现读（`HKCU\Software\Classes\RMS\shell\open\command` 先、`HKLM` 后，取命令行里那个 `.exe`），读不到或那个文件已经不在才退回 `C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe`。设置里填了「程序路径」就钉死、不再读注册表（留空 = 自动，输入框的占位符显示实际会用的那条）。别的同事装在 D 盘或别的目录，什么都不用改；真找不到时页面把实际找的路径写出来，并且直接禁用「启动 RMS」（点了也是 400，不如把提示留在那儿）。同一处还补了一个会崩桥的洞：`spawn` 没有 `error` 监听时，「文件在、却起不来」（权限、杀软拦截、恰好被删）会变成 `uncaughtException` —— 现在接住它并换成「RMS 起不来：…」的中文原因。
+
+**验证：** 真机跑通「登录取 token → 带引号启动 → 接続先 CAS_PH3 出树、到 10.6.3.2:8090 一条 Established」；`node --experimental-strip-types bridge/tests/rms-unit.mjs` 11 项（登录回执成 / 失败 / 返回网页 / 无 token、地址校验、注册表命令解析四档）；`npm run test:sysmanage` 与 `npm --prefix web run typecheck`（含 UI 守卫、i18n）全过。

@@ -1,7 +1,37 @@
 /** #266：桥端 `/api/sys*` 的响应形状（与 bridge/src/sysmanage.ts 对齐）。 */
-export type SysSection = "overview" | "network" | "ports" | "services" | "workclock" | "attendance";
+export type SysSection = "overview" | "network" | "ports" | "services" | "workclock" | "attendance" | "rms";
 export type NetStatus = "up" | "disconnected" | "not_present" | "unknown";
 export type PortScope = "all" | "nic" | "loopback";
+
+/** RMS 一键启动（`bridge/src/rms.ts`）。 */
+export interface SysRmsConfig {
+  baseUrl: string;
+  account: string;
+  exePath: string;
+}
+
+export interface SysRmsStatus {
+  supported: boolean;
+  running: boolean;
+  pids: number[];
+  /** 实际会去执行的路径：设置里填了就用它，留空就是注册表里 `RMS` 协议登记的那条。 */
+  exePath: string;
+  exeFound: boolean;
+  config: SysRmsConfig & { hasPassword: boolean };
+  updatedAt: number;
+}
+
+export interface SysRmsLaunch {
+  ok: boolean;
+  /** 本来就在跑：只是把窗口提到了前台。 */
+  already: boolean;
+  pids: number[];
+}
+
+export interface SysRmsClose {
+  ok: boolean;
+  closed: number[];
+}
 
 export interface SysOverview {
   public: boolean;

@@ -230,6 +230,7 @@ import { handleJira, readAttachmentRoot } from "./jira.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
 import { handleMail, handleMailTool, type MailConfirmRequest } from "./mail.ts";
 import { handleAttendance } from "./attendance.ts";
+import { handleRmsTool } from "./rms.ts";
 import { handleSysmanage } from "./sysmanage.ts";
 import { handleHotdeploy } from "./hotdeploy.ts";
 import { UpdatesLan } from "./updates-lan.ts";
@@ -1094,6 +1095,9 @@ async function main(): Promise<void> {
       });
       return json(res, reply.status, reply.body);
     }
+
+    // RMS 一键启动的工具口（loopback only）：只认回环对端 + 会话级令牌，动作与页面那套一样。
+    if (await handleRmsTool(req, res, url, publicReq, (t) => sessions.byLoopbackToken(t))) return;
 
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
     // `gh` 壳跑在子进程里，比页面更没有 cookie：和 /api/mail/tool、/api/preview/open 一样站在
@@ -2127,9 +2131,7 @@ async function main(): Promise<void> {
           const mark = String(body?.mark ?? "");
           return json(res, 200, { ok: true, state: markFinding(repo, key, isMark(mark) ? mark : "", session) });
         }
-        if (url.pathname === "/api/review/clean") {
-          return json(res, 200, { ok: true, state: cleanRuns(repo, session) });
-        }
+        if (url.pathname === "/api/review/clean") return json(res, 200, { ok: true, state: cleanRuns(repo, session) });
       } catch (err: any) {
         return json(res, 200, {
           ok: false,
@@ -2875,9 +2877,7 @@ async function main(): Promise<void> {
       return out.ok ? json(res, 200, out) : json(res, 400, { error: out.message });
     }
 
-    if (url.pathname === "/api/sessions") {
-      return json(res, 200, { sessions: sessions.list(), tunnel: tunnel.state });
-    }
+    if (url.pathname === "/api/sessions") return json(res, 200, { sessions: sessions.list(), tunnel: tunnel.state });
 
     // 设置 → 工具 → 上下文洞察：跨会话的 Token / 费用 / 技能 / 工具 / 项目汇总。
     // 读取所有 ctxlog 的聚合，不把逐请求正文搬出桥；解析结果按文件 mtime/size 缓存。
