@@ -463,7 +463,8 @@ ok(
   "页面自己把开题跑了（线程 opening）",
 );
 const openingAsk = state.asks.find((a) => a.thread === "opening") ?? {};
-ok(/【这一轮：开题】/.test(String(openingAsk.q ?? "")), "开题那一句带上了开题的指令");
+ok(/【这一轮：开题】/.test(String(openingAsk.prompt ?? "")), "开题那一句带上了开题的指令");
+ok(String(openingAsk.q ?? "").length < 60, `落盘 / 显示用的那一句是短的（${String(openingAsk.q ?? "").slice(0, 24)}）`);
 ok((await frame.locator(".tp-input").isEnabled()) === true, "开题没跑完也能马上问（输入框是活的）");
 
 // 放开：开题那一轮跑完，标题就地换掉、底稿与起步问题一起出现。
@@ -490,7 +491,7 @@ ok(
   await until(
     async () => {
       const last = state.asks[state.asks.length - 1] ?? {};
-      return /【这个学习台的底稿】/.test(String(last.q ?? ""));
+      return /【这个学习台的底稿】/.test(String(last.prompt ?? ""));
     },
     8000,
     "提问带上底稿",
@@ -498,7 +499,7 @@ ok(
   "点起步问题之后，提问里拼进了底稿（回答不必从零建上下文）",
 );
 ok(
-  /哈希表把键算成一个位置/.test(String((state.asks[state.asks.length - 1] ?? {}).q ?? "")),
+  /哈希表把键算成一个位置/.test(String((state.asks[state.asks.length - 1] ?? {}).prompt ?? "")),
   "底稿的正文也在 prompt 里",
 );
 ok(
