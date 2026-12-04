@@ -1162,8 +1162,12 @@
   position: absolute;
   z-index: 11;
   right: 10px;
-  bottom: 8px;
+  /* 位置由 TableView.placeCounter() 算好写进 style（上排座位卡下沿 → 手牌/操作行上沿之间的空地）：
+     原来贴底（bottom: 8px）正好压住手牌右半边和操作行。 */
+  top: 226px;
   width: 268px;
+  max-height: 320px;
+  overflow: auto;
   padding: 9px 10px 10px;
   border-radius: 12px;
   background: rgba(6, 30, 18, 0.94);
@@ -2078,63 +2082,234 @@
 }
 
 /* ---------------------------------------------------------------- 互动道具
- * 扔番茄 / 砸鸡蛋 / 请喝咖啡 / 送花：道具本体与落点都用 emoji + 一圈溅开，
- * 走 WAAPI 定位（起止点随窗口和 slot 变），CSS 只管质感。
+ * 请喝咖啡 / 送花 / 扔番茄 / 砸鸡蛋：本体是**画的**（星巴克杯、壶、蛋、番茄），
+ * 定位走 WAAPI（起止点和座位一起变），CSS 只管质感；落地的演出在 game-prop-fx.ts。
  */
-.ddz-prop {
+.ddz-fx-cup,
+.ddz-fx-pot,
+.ddz-fx-egg,
+.ddz-fx-tomato,
+.ddz-fx-emoji,
+.ddz-fx-shell,
+.ddz-fx-shard,
+.ddz-fx-yolk,
+.ddz-fx-eggwhite,
+.ddz-fx-crack,
+.ddz-fx-skin,
+.ddz-fx-seed,
+.ddz-fx-juice,
+.ddz-fx-petal,
+.ddz-fx-glow,
+.ddz-fx-steam,
+.ddz-fx-stream,
+.ddz-fx-ripple {
   position: absolute;
-  z-index: 8;
-  font-size: 38px;
-  line-height: 1;
+  /* 座位卡 5、手牌 6、印章 7：道具必须压在这三层之上，否则飞到人身上就被卡片盖住（穿模） */
+  z-index: 7;
   pointer-events: none;
   will-change: transform;
+}
+
+/* 星巴克外带杯：锥形杯身 + 绿带 + 塞壬，杯口露一圈咖啡 */
+.ddz-fx-cup {
+  width: 46px;
+  height: 56px;
+}
+.ddz-fx-cup-body {
+  position: absolute;
+  left: 3px;
+  bottom: 0;
+  width: 40px;
+  height: 50px;
+  overflow: hidden;
+  clip-path: polygon(3% 0, 97% 0, 84% 100%, 16% 100%);
+  background: linear-gradient(100deg, #ffffff 0 26%, #f2f1ec 46%, #d9d8d2 78%, #c9c8c2 100%);
+  box-shadow: inset -6px 0 10px rgba(0, 0, 0, 0.1);
+}
+.ddz-fx-cup-body::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.06), transparent 18%, transparent 82%, rgba(0, 0, 0, 0.12));
+}
+.ddz-fx-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: linear-gradient(#8a5527, #35200f);
+  transition: height 0.4s linear;
+}
+.ddz-fx-cup.full .ddz-fx-fill {
+  height: var(--fill, 17px);
+}
+.ddz-fx-foam {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(198, 150, 96, 0.92);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.ddz-fx-cup.foam .ddz-fx-foam {
+  opacity: 1;
+}
+.ddz-fx-band {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  top: 46%;
+  height: 21%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#126b47, #0a4f34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 -2px 5px rgba(0, 0, 0, 0.28);
+}
+.ddz-fx-band svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.95;
+}
+.ddz-fx-mouth {
+  position: absolute;
+  left: 3px;
+  bottom: 44px;
+  width: 40px;
+  height: 9px;
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity 0.2s;
+  background: radial-gradient(closest-side, #7a4a20, #b98456 78%, #d8cfc2 100%);
+}
+.ddz-fx-cup.full .ddz-fx-mouth {
+  opacity: 1;
+}
+
+/* 手绘咖啡壶 */
+.ddz-fx-pot {
+  width: 60px;
+  height: 44px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.42));
+}
+
+/* 蛋 / 番茄 / 花瓣这些还是 emoji 的（飞的那一捧花、座位上开的那朵） */
+.ddz-fx-emoji {
+  line-height: 1;
   filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
 }
-.ddz-prop[data-kind="tomato"],
-.ddz-prop[data-kind="egg"] {
-  font-size: 34px;
-}
-.ddz-prop-hit {
-  position: absolute;
-  z-index: 7;
-  width: 92px;
-  height: 92px;
+
+/* 落地之后留下的东西 */
+.ddz-fx-eggwhite {
   border-radius: 50%;
-  pointer-events: none;
-  mix-blend-mode: screen;
+  background: radial-gradient(closest-side, rgba(255, 253, 244, 0.95), rgba(250, 244, 228, 0.72) 62%, transparent 78%);
 }
-.ddz-prop-hit[data-kind="tomato"] {
-  background: radial-gradient(
-    circle,
-    rgba(255, 96, 78, 0.95) 0 18%,
-    rgba(214, 32, 26, 0.7) 34%,
-    rgba(150, 12, 18, 0) 68%
-  );
+.ddz-fx-yolk {
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #ffe37a, #ffb92e 62%, #e08a12 100%);
+  box-shadow:
+    inset -3px -4px 8px rgba(160, 90, 0, 0.35),
+    0 2px 6px rgba(120, 70, 0, 0.35);
 }
-.ddz-prop-hit[data-kind="egg"] {
-  background: radial-gradient(
-    circle at 44% 42%,
-    #fff3c4 0 16%,
-    rgba(255, 214, 92, 0.85) 34%,
-    rgba(255, 190, 40, 0) 66%
-  );
+.ddz-fx-shell {
+  border-radius: 2px 2px 6px 6px;
+  background: linear-gradient(160deg, #ffffff, #e6ddcd 70%, #cfc3ad);
+  box-shadow:
+    inset 0 -3px 6px rgba(0, 0, 0, 0.14),
+    0 3px 8px rgba(0, 0, 0, 0.28);
 }
-.ddz-prop-hit[data-kind="coffee"] {
-  background: radial-gradient(
-    circle,
-    rgba(120, 74, 38, 0.85) 0 22%,
-    rgba(84, 48, 22, 0.55) 40%,
-    rgba(60, 34, 16, 0) 70%
-  );
+.ddz-fx-shard {
+  background: linear-gradient(#fdfaf3, #e3d9c7);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
-.ddz-prop-hit[data-kind="rose"] {
-  background: radial-gradient(
-    circle,
-    rgba(255, 190, 220, 0.9) 0 14%,
-    rgba(255, 140, 180, 0.45) 34%,
-    rgba(255, 120, 170, 0) 64%
-  );
-  box-shadow: 0 0 26px rgba(255, 160, 200, 0.6);
+.ddz-fx-skin {
+  background: linear-gradient(150deg, #e8433a, #b31f1a);
+  box-shadow: 0 1px 3px rgba(90, 10, 8, 0.4);
+}
+.ddz-fx-seed {
+  width: 5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: #f7e6b8;
+  box-shadow: inset 0 -1px 0 rgba(160, 130, 60, 0.5);
+}
+.ddz-fx-juice {
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(214, 33, 26, 0.95), rgba(150, 16, 12, 0.72) 52%, transparent 76%);
+}
+.ddz-fx-petal {
+  border-radius: 60% 40% 55% 45%;
+  background: linear-gradient(140deg, #ffc0d8, #f2548c);
+  box-shadow: 0 2px 6px rgba(120, 10, 50, 0.4);
+}
+.ddz-fx-glow {
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 180, 210, 0.85), rgba(255, 140, 180, 0.25) 55%, transparent 72%);
+}
+.ddz-fx-steam {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.4);
+  filter: blur(4px);
+}
+.ddz-fx-stream {
+  width: 6px;
+  border-radius: 3px;
+  transform-origin: top center;
+  background: linear-gradient(#7a4a20, rgba(122, 74, 32, 0.75));
+  box-shadow: 0 0 7px rgba(80, 46, 18, 0.55);
+}
+.ddz-fx-ripple {
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+}
+.ddz-fx-crack {
+  z-index: 8;
+}
+
+/* 道具盘：四样带名字的格子，从「🎁」按钮上方展开 */
+.ddz-prop-tray {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 14;
+  display: flex;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 22, 28, 0.72);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+.ddz-prop-tray[hidden] {
+  display: none;
+}
+.ddz-prop-item {
+  width: 62px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.ddz-prop-item:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.ddz-prop-face {
+  font-size: 19px;
+  line-height: 1;
 }
 
 /* 八个表情挤在一行里：缩小按钮、压缩快捷语，宁可小一点也别折行压到手牌 */

@@ -58,6 +58,8 @@ export interface Layout {
   /** 「点谁就扔给谁」那一行提示（只在选表情目标时显）。 */
   aimTip: HTMLElement;
   emoteRow: HTMLElement;
+  /** 道具盘（四样带名字的格子），由「🎁」按钮展开。 */
+  propTray: HTMLElement;
 }
 
 function btn(text: string, cls: string, run: () => void): HTMLButtonElement {
@@ -123,11 +125,29 @@ function buildActions(act: LayoutActions) {
   const aimTip = h("span", "ddz-aim");
   aimTip.hidden = true;
   const emoteRow = h("div", "ddz-emotes");
-  for (const em of EMOTES) {
+  // 贴脸的表情留在这一行；四样道具收进「🎁」里（点开是一盘带名字的格子，见下面）
+  for (const em of EMOTES.filter((x) => !x.prop)) {
     const b = btn(em.face, "ddz-emote", () => act.emote(em.id));
     b.title = tr(em.label);
     emoteRow.append(b);
   }
+  const propTray = h("div", "ddz-prop-tray");
+  propTray.hidden = true;
+  for (const em of EMOTES.filter((x) => x.prop)) {
+    const item = btn("", "ddz-prop-item", () => {
+      propTray.hidden = true;
+      act.emote(em.id);
+    });
+    item.title = tr(em.label);
+    item.append(h("span", "ddz-prop-face", em.face), h("span", "", tr(em.label)));
+    propTray.append(item);
+  }
+  const gift = btn("🎁", "ddz-emote ddz-prop-open", () => {
+    propTray.hidden = !propTray.hidden;
+  });
+  gift.title = tr("道具");
+  gift.setAttribute("aria-label", tr("道具"));
+  emoteRow.append(gift, propTray);
   const quick = h("select", "ddz-quick");
   quick.append(new Option(tr("快捷语…"), ""));
   for (const q of QUICKS) quick.append(new Option(tr(q.text), q.id));
@@ -136,7 +156,7 @@ function buildActions(act: LayoutActions) {
     quick.value = "";
   });
   emoteRow.append(quick);
-  return { buttons, pickedTip, aimTip, emoteRow };
+  return { buttons, pickedTip, aimTip, emoteRow, propTray };
 }
 
 export function createLayout(act: LayoutActions): Layout {
@@ -205,5 +225,6 @@ export function createLayout(act: LayoutActions): Layout {
     pickedTip: acts.pickedTip,
     aimTip: acts.aimTip,
     emoteRow: acts.emoteRow,
+    propTray: acts.propTray,
   };
 }
