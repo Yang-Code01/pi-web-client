@@ -16,6 +16,9 @@ import { icon, face, type IconName } from "./icons.ts";
 import { FailPanel } from "./failpanel.ts";
 import { ripeEntries, type FailLedger } from "./failures.ts";
 import { RichEditor } from "./notes/editor.ts";
+import { INBOX, inFolder, normFolder, noteFolder } from "./notes/folders.ts";
+import { openFolderMenu } from "./notes/folder-menu.ts";
+import { paintTree } from "./notes/tree-pane.ts";
 import { notePeerGuard, type PeerNoteBlock } from "./notes/peer-guard.ts";
 import { isRichEmpty, plainText, richToMarkdown, textToRich } from "./notes/rich.ts";
 import type { RuleBook } from "./rules.ts";
@@ -36,8 +39,6 @@ const STATUS_GLYPH: Record<NoteStatus, string> = { pending: "○", done: "✓", 
 
 /** 左栏在看哪一堆：在列表里 / 归档 / 垃圾箱 / AI 出错记录（只读，不算笔记）。 */
 type View = "active" | "archived" | "trash" | "failures";
-/** 列表头的分段筛选；`all` 以外都直接对 `Note.status`。 */
-type SegFilter = "all" | NoteStatus;
 
 const LAYOUT_KEY: Record<keyof NotesLayout, string> = { nav: "notes.nav", list: "notes.list" };
 
@@ -69,20 +70,28 @@ function writeLayout(layout: NotesLayout): void {
 /** 面板上次的样子（#510）：分区、去向、选中的记录。 */
 const MEMORY_KEY = "notes.memory";
 interface NotesMemory {
+  /** 新建记录时默认的类型（类型不再是导航轴，只记住上一条用了什么）。 */
   kind: NoteKind;
+  /** 上次看的是哪个文件夹；`""` = 收件箱。 */
+  folder: string;
   view: View;
   sel: string | null;
 }
 
 function readMemory(): NotesMemory {
-  const fallback: NotesMemory = { kind: "bug", view: "active", sel: null };
+  const fallback: NotesMemory = { kind: "chore", folder: INBOX, view: "active", sel: null };
   try {
     const raw = localStorage.getItem(MEMORY_KEY);
     if (!raw) return fallback;
     const v = JSON.parse(raw) as Partial<Record<keyof NotesMemory, unknown>>;
     const kind = NOTE_KINDS.some((k) => k.id === v.kind) ? (v.kind as NoteKind) : fallback.kind;
     const view = (["active", "archived", "trash", "failures"] as const).find((x) => x === v.view) ?? fallback.view;
-    return { kind, view, sel: typeof v.sel === "string" ? v.sel : null };
+    return {
+      kind,
+      folder: normFolder(typeof v.folder === "string" ? v.folder : ""),
+      view,
+      sel: typeof v.sel === "string" ? v.sel : null,
+    };
   } catch {
     return fallback;
   }
@@ -244,7 +253,10 @@ export class NotesSheet {
   private headCountEl!: HTMLElement;
 
   private readonly memory = readMemory();
-  private kind: NoteKind = this.memory.kind;
+  /** 现在看的是哪个文件夹（`""` = 收件箱）。导航轴就是它，不再是四类 kind。 */
+  private folder: string = this.memory.folder;
+  /** 新建记录时默认的类型：类型降级成行里一个小词，这里只记住上一条用的。 */
+  private lastKind: NoteKind = this.memory.kind;
   private view: View = this.memory.view;
   /** 面板第一次拿到列表时把上次的记录接回来；接完就关掉。 */
   private restoring = true;
@@ -255,14 +267,13 @@ export class NotesSheet {
   private failPanel!: FailPanel;
   private failEl!: HTMLElement;
   private bodyEl!: HTMLElement;
-  /** 列表头上的分段筛选（#486：全部 / 待处理 / 已处理 / 已忽略）。 */
-  private seg: SegFilter = "all";
+  /** 树里的「待处理」视图：它和文件夹是两套筛选，同时只亮一个，不落盘。 */
+  private pendingOnly = false;
   /** 自动保存的定时器：停手 900ms 就落盘。 */
   private saveTimer = 0;
   /** 这一堆的「还有 N 条没动」黄条被关掉了吗（按分区记，不落盘）。 */
   private readonly bannerGone = new Set<string>();
   private listCountEl!: HTMLElement;
-  private segEl!: HTMLElement;
   private bannerEl!: HTMLElement;
   private headBadgeEl!: HTMLElement;
   private clearTrash!: HTMLButtonElement;
@@ -364,7 +375,7 @@ export class NotesSheet {
     this.listToggle = listToggle;
     const title = el("div", "notes-head-title");
     const headGlyph = el("span", "notes-head-glyph");
-    headGlyph.append(icon("bug", { size: 15 }));
+    headGlyph.append(icon("stack", { size: 15 }));
     title.append(headGlyph, el("span", "", tr("记录面板")));
     this.headBadgeEl = el("span", "notes-head-badge", "");
     this.headBadgeEl.hidden = true;
@@ -445,10 +456,9 @@ export class NotesSheet {
       this.paintList();
     };
     this.searchEl = search;
-    this.segEl = el("div", "nc-seg");
     this.bannerEl = el("div", "nc-banner");
     this.bannerEl.hidden = true;
-    listHead.append(top, search, this.segEl);
+    listHead.append(top, search);
     this.rowListEl = el("div", "nc-items") as HTMLElement;
     list.append(listHead, this.bannerEl, this.rowListEl);
 
@@ -563,67 +573,21 @@ export class NotesSheet {
   // ---------------------------------------------------------------- 第一栏
 
   private paintNav(): void {
-    const notes = this.host.notes();
-    // 搜索时导航空放：结果不分属任何一个分区（点了某个分区就退出搜索，见 setKind / setView）。
-    const searching = this.searching();
-    const nav = el("div", "nc-nav-inner");
-    const head = el("div", "nc-nav-head");
-    // 收起来以后这颗箭头反过来当展开钮（不再在正文头另摆一颗，免得两个箭头挨着）。
-    const rail = this.layout.nav === "rail";
-    const fold = el("button", "nc-nav-fold", rail ? "»" : "«");
-    fold.title = rail ? tr("展开分区") : tr("收成图标条");
-    fold.setAttribute("aria-label", fold.title);
-    fold.onclick = () => this.setNav(rail ? "open" : "rail");
-    head.append(el("span", "nc-nav-title", tr("分区")), fold);
-    nav.append(head);
-
-    const item = (
-      key: string,
-      glyph: IconName | string,
-      label: string,
-      count: number,
-      on: boolean,
-      run: () => void,
-    ): HTMLElement => {
-      const b = el("button", `nc-nav-item${on ? " on" : ""}`) as HTMLButtonElement;
-      b.dataset.key = key;
-      b.title = label;
-      const navGlyph = el("span", "nc-nav-glyph");
-      navGlyph.append(face(glyph, 14));
-      b.append(navGlyph, el("span", "nc-nav-label", label));
-      if (count) b.append(el("span", "nc-nav-n", String(count)));
-      b.onclick = () => {
-        run();
-        // 窄条上点一下 = 展开到宽版（不然点了跟没反应一样）。
-        if (this.layout.nav === "rail") this.setNav("open");
-      };
-      return b;
-    };
-
-    for (const k of NOTE_KINDS) {
-      const pending = notes.filter(
-        (n) => n.kind === k.id && n.status === "pending" && !n.archivedAt && !n.deletedAt,
-      ).length;
-      nav.append(
-        item(k.id, k.glyph, k.label, pending, !searching && this.view === "active" && this.kind === k.id, () =>
-          this.setKind(k.id),
-        ),
-      );
-    }
-    nav.append(el("div", "nc-nav-sep"));
-    const ripe = ripeEntries(this.ledger).length;
-    nav.append(
-      item("failures", "bolt", tr("AI 出错记录"), ripe, !searching && this.view === "failures", () =>
-        this.setView("failures"),
-      ),
-    );
-
-    const viewItem = (id: "archived" | "trash", glyph: IconName | string, label: string, count: number): HTMLElement =>
-      item(id, glyph, label, count, !searching && this.view === id, () => this.setView(id));
-    nav.append(el("div", "nc-nav-sep"));
-    nav.append(viewItem("archived", "archive", tr("归档"), notes.filter((n) => n.archivedAt && !n.deletedAt).length));
-    nav.append(viewItem("trash", "trash", tr("垃圾箱"), notes.filter((n) => n.deletedAt).length));
-    this.navEl.replaceChildren(nav);
+    paintTree(this.navEl, {
+      notes: this.host.notes(),
+      folder: this.folder,
+      view: this.view,
+      pendingOnly: this.pendingOnly,
+      searching: this.searching(),
+      rail: this.layout.nav === "rail",
+      archived: this.host.notes().filter((n) => n.archivedAt && !n.deletedAt).length,
+      trash: this.host.notes().filter((n) => n.deletedAt).length,
+      ripe: ripeEntries(this.ledger).length,
+      onPick: (path) => this.setFolder(path),
+      onPending: () => this.setPendingOnly(),
+      onView: (view) => this.setView(view),
+      onFold: () => this.setNav(this.layout.nav === "rail" ? "open" : "rail"),
+    });
   }
 
   /** 当前视图的名字（头部那一句统计用）。 */
@@ -631,7 +595,8 @@ export class NotesSheet {
     if (this.view === "failures") return tr("AI 出错记录");
     if (this.view === "archived") return tr("归档");
     if (this.view === "trash") return tr("垃圾箱");
-    return NOTE_KINDS.find((k) => k.id === this.kind)?.label ?? this.kind;
+    if (this.pendingOnly) return tr("待处理");
+    return this.folder || tr("收件箱");
   }
 
   /** 列表空着时那句提示，按视图 / 搜索 / 分段分。 */
@@ -639,10 +604,9 @@ export class NotesSheet {
     if (this.searching() || this.query) return tr("没有匹配的记录。");
     if (this.view === "trash") return tr("垃圾箱是空的。");
     if (this.view === "archived") return tr("还没有归档的记录。");
-    if (this.seg === "pending") return tr("这一类里没有待处理的记录。");
-    if (this.seg === "done") return tr("这一类里没有已处理的记录。");
-    if (this.seg === "dropped") return tr("这一类里没有被忽略的记录。");
-    return tr("这一类还是空的，点「＋ 记一条」开始。");
+    if (this.pendingOnly) return tr("没有待处理的记录，都清掉了。");
+    if (!this.folder) return tr("收件箱是空的。随手记一条就落在这儿。");
+    return tr("这个文件夹还是空的：点「＋ 记一条」，或者把别的记录「移到…」这儿。");
   }
 
   private paintHead(): void {
@@ -654,11 +618,14 @@ export class NotesSheet {
       : tr("{p1} · {p2} 条在眼前", { p1: this.viewLabel(), p2: here });
     const pending =
       !searching && this.view === "active"
-        ? notes.filter((n) => n.kind === this.kind && n.status === "pending" && !n.archivedAt && !n.deletedAt).length
+        ? notes.filter(
+            (n) =>
+              n.status === "pending" && !n.archivedAt && !n.deletedAt && (this.pendingOnly || inFolder(n, this.folder)),
+          ).length
         : 0;
     this.headBadgeEl.hidden = !pending;
     this.headBadgeEl.textContent = pending ? String(pending) : "";
-    this.headBadgeEl.title = pending ? tr("这一类还有 {p1} 条待处理", { p1: pending }) : "";
+    this.headBadgeEl.title = pending ? tr("这里还有 {p1} 条待处理", { p1: pending }) : "";
     // 搜索结果里不摆「＋ 记一条」：它得知道建到哪个分区，而搜索时导航空放。
     this.newBtn.hidden = this.view !== "active" || searching;
     this.listTitleEl.textContent = searching ? tr("搜索结果") : tr("记录");
@@ -683,14 +650,29 @@ export class NotesSheet {
 
   // ---------------------------------------------------------------- 选 / 存
 
-  /** 选一类：如果现在正看着归档 / 垃圾箱，先回列表。 */
-  private setKind(kind: NoteKind): void {
-    // 搜索中点分区 = 退出搜索：不然点了跟没反应一样（导航空放，哪一项都不亮）。
-    if (!this.searching() && this.view === "active" && this.kind === kind) return;
+  /** 选一个文件夹：正在归档 / 垃圾箱 / 待处理里点时，先回到这个文件夹的活记录。 */
+  private setFolder(path: string): void {
+    // 搜索中点文件夹 = 退出搜索：不然点了跟没反应一样（导航空放，哪一项都不亮）。
+    if (!this.searching() && this.view === "active" && !this.pendingOnly && this.folder === path) return;
     this.flush();
-    this.kind = kind;
+    this.folder = path;
+    this.pendingOnly = false;
     this.view = "active";
     this.resetSearch();
+    this.resetPick();
+    this.paintHead();
+    this.paintNav();
+    this.paintList();
+    this.paintEditor();
+    this.remember();
+  }
+
+  /** 「待处理」：跨所有文件夹只看没动的；再点一次回到原来那个文件夹。 */
+  private setPendingOnly(): void {
+    if (this.searching()) this.resetSearch();
+    this.flush();
+    this.pendingOnly = !this.pendingOnly;
+    this.view = "active";
     this.resetPick();
     this.paintHead();
     this.paintNav();
@@ -721,7 +703,8 @@ export class NotesSheet {
 
   /** 记住这一屏（分区 / 去向 / 选中）；写的时机是每次真的切了。 */
   private remember(): void {
-    this.memory.kind = this.kind;
+    this.memory.kind = this.lastKind;
+    this.memory.folder = this.folder;
     this.memory.view = this.view;
     this.memory.sel = this.sel;
     writeMemory(this.memory);
@@ -777,9 +760,10 @@ export class NotesSheet {
   openNote(id: string): void {
     const note = this.host.notes().find((n) => n.id === id);
     if (!note) return;
-    this.kind = note.kind;
+    this.folder = noteFolder(note);
+    this.lastKind = note.kind;
+    this.pendingOnly = false;
     this.view = note.deletedAt ? "trash" : note.archivedAt ? "archived" : "active";
-    this.seg = "all";
     this.resetSearch();
     this.paintNav();
     this.paintList();
@@ -829,8 +813,7 @@ export class NotesSheet {
     if (n.deletedAt) return this.view === "trash";
     if (n.archivedAt) return this.view === "archived";
     if (this.view !== "active") return false;
-    if (this.seg === "all") return true;
-    return n.status === this.seg;
+    return this.pendingOnly ? n.status === "pending" : true;
   }
 
   private visible(): Note[] {
@@ -842,7 +825,12 @@ export class NotesSheet {
     const q = this.query;
     return this.host
       .notes()
-      .filter((n) => this.inView(n) && (this.view !== "active" || n.kind === this.kind) && (!q || this.matches(n, q)));
+      .filter(
+        (n) =>
+          this.inView(n) &&
+          (this.view !== "active" || this.pendingOnly || inFolder(n, this.folder)) &&
+          (!q || this.matches(n, q)),
+      );
   }
 
   /** 检索只看人写得出来的字段：标题、正文（按纯文本）。 */
@@ -899,7 +887,6 @@ export class NotesSheet {
   private paintList(): void {
     const rows = this.visible();
     this.paintHead();
-    this.paintSeg();
     this.paintBanner();
     this.listCountEl.textContent = String(rows.length);
     if (!rows.length) {
@@ -909,44 +896,17 @@ export class NotesSheet {
     this.rowListEl.replaceChildren(...rows.map((n) => this.row(n)));
   }
 
-  /** 分段控件：全部 / 待处理 / 已处理 / 已忽略（归档、垃圾箱里不显示）。 */
-  private paintSeg(): void {
-    const show = this.view === "active" && !this.searching();
-    this.segEl.hidden = !show;
-    if (!show) return;
-    const notes = this.host.notes().filter((n) => !n.deletedAt && !n.archivedAt && n.kind === this.kind);
-    const defs: { id: SegFilter; label: string; n: number }[] = [
-      { id: "all", label: tr("全部"), n: notes.length },
-      { id: "pending", label: tr("待处理"), n: notes.filter((n) => n.status === "pending").length },
-      { id: "done", label: tr("已处理"), n: notes.filter((n) => n.status === "done").length },
-      { id: "dropped", label: tr("已忽略"), n: notes.filter((n) => n.status === "dropped").length },
-    ];
-    this.segEl.replaceChildren(
-      ...defs.map((d) => {
-        const b = el("button", `nc-seg-item${d.id === this.seg ? " on" : ""}`) as HTMLButtonElement;
-        b.type = "button";
-        b.dataset.seg = d.id;
-        b.append(el("span", "", d.label), el("span", "nc-seg-n", String(d.n)));
-        b.onclick = () => {
-          this.seg = d.id;
-          this.paintList();
-        };
-        return b;
-      }),
-    );
-  }
-
   /** 黄条：「这一类有 N 条待处理还没动，最老的一条停在 X 天前」。 */
   private paintBanner(): void {
-    const idle = this.view === "active" && this.seg === "all" && !this.searching();
-    const key = this.kind;
+    const idle = this.view === "active" && !this.pendingOnly && !this.searching();
+    const key = this.folder;
     if (!idle || this.bannerGone.has(key)) {
       this.bannerEl.hidden = true;
       return;
     }
     const pending = this.host
       .notes()
-      .filter((n) => n.kind === this.kind && n.status === "pending" && !n.archivedAt && !n.deletedAt);
+      .filter((n) => n.status === "pending" && !n.archivedAt && !n.deletedAt && inFolder(n, this.folder));
     if (!pending.length) {
       this.bannerEl.hidden = true;
       return;
@@ -955,8 +915,8 @@ export class NotesSheet {
     const days = Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000));
     const text =
       days >= 1
-        ? tr("这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
-        : tr("这一类还有 {p1} 条待处理没动。", { p1: pending.length });
+        ? tr("这个文件夹还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
+        : tr("这个文件夹还有 {p1} 条待处理没动。", { p1: pending.length });
     const close = el("button", "nc-banner-x");
     close.append(icon("close", { size: 13 }));
     close.title = tr("今天先不看这条");
@@ -991,10 +951,9 @@ export class NotesSheet {
     };
 
     const top = el("div", "nc-row-top");
-    // 结果行来自不同分区：标题前挂一颗分区胶囊，否则看不出这一条原来在哪。
+    // 结果行来自不同文件夹：标题前挂一颗路径胶囊，否则看不出这一条原来在哪。
     if (this.searching()) {
-      const k = NOTE_KINDS.find((x) => x.id === n.kind);
-      top.append(el("span", "nc-row-kind", `${k?.glyph ?? ""} ${k?.label ?? n.kind}`));
+      top.append(el("span", "nc-row-kind", noteFolder(n) || tr("收件箱")));
     }
     const status = el("span", `nc-dot ${n.status}`, STATUS_GLYPH[n.status]);
     status.title = STATUS_LABEL[n.status];
@@ -1012,6 +971,8 @@ export class NotesSheet {
     shotBox.append(icon("image", { size: 12 }), document.createTextNode(` ${n.shots?.length ?? 0}`));
     meta.append(shotBox);
     meta.append(el("span", "nc-row-words", tr("{p1} 字", { p1: this.wordsOf(n) })));
+    // 类型降级成行里一个词：看得出是什么东西，但它不再是导航轴。
+    meta.append(el("span", "nc-row-kindword", NOTE_KINDS.find((k) => k.id === n.kind)?.label ?? n.kind));
     meta.append(el("span", "nc-row-time", shortTime(n.updatedAt)));
     // 结果行只负责「打开」：归档 / 删除两颗小按钮跟着当前这一堆的语义变，跨分区结果里容易误操作。
     if (!this.searching()) meta.append(this.rowActs(n));
@@ -1108,7 +1069,7 @@ export class NotesSheet {
     this.sel = null;
     this.pendingShots = [];
     this.dirty = false;
-    this.seg = "all";
+    this.pendingOnly = false;
     this.draftSeq += 1;
     this.paintList();
     this.load(null);
@@ -1306,7 +1267,19 @@ export class NotesSheet {
       cells.push(box);
     };
     cell(tr("状态"), STATUS_LABEL[note.status ?? "pending"]);
-    cell(tr("分类"), NOTE_KINDS.find((k) => k.id === (note.kind ?? this.kind))?.label ?? "");
+    // 文件夹不是一行读数值，是个能点的动作：点开就是「移到…」。
+    const where = el("button", "nc-cell nc-cell-btn") as HTMLButtonElement;
+    where.type = "button";
+    where.title = tr("移到别的文件夹");
+    const path = noteFolder(note as Note) || this.folder;
+    where.append(
+      el("span", "nc-cell-k", tr("文件夹")),
+      el("span", "nc-cell-v", path || tr("收件箱")),
+      el("span", "nc-cell-go", tr("移到…")),
+    );
+    where.onclick = () => this.folderMenu(where, note);
+    cells.push(where);
+    cell(tr("类型"), NOTE_KINDS.find((k) => k.id === (note.kind ?? this.lastKind))?.label ?? "");
     cell(tr("创建"), note.createdAt ? stamp(note.createdAt) : "");
     cell(tr("改动"), note.updatedAt ? stamp(note.updatedAt) : "");
     return cells;
@@ -1364,6 +1337,25 @@ export class NotesSheet {
       row.push(el("div", "grow"), archive, del);
     }
     return row;
+  }
+
+  /** 「移到…」：菜单在 `notes/folder-menu.ts`，这里只把状态交出去、接回「挪过去」。 */
+  private folderMenu(anchor: HTMLElement, note: Partial<Note>): void {
+    openFolderMenu(anchor, note, {
+      notes: () => this.host.notes(),
+      editing: () => this.editing,
+      folder: () => this.folder,
+      move: (path) => {
+        const id = this.editing?.id;
+        if (id) this.host.send({ type: "notes.folder", id, folder: path });
+        this.folder = path;
+        this.pendingOnly = false;
+        this.paintNav();
+        this.paintList();
+        this.paintEditor();
+      },
+      say: (text) => this.say(text),
+    });
   }
 
   /** 状态按钮 → 三个状态 + 归档 / 删除（跟列表行上那两个图标同一个落点）。 */
@@ -1759,7 +1751,9 @@ export class NotesSheet {
     this.sel = note?.id ?? null;
     this.editing = {
       id: note?.id ?? null,
-      note: note ? { ...note, shots: [...note.shots] } : { kind: this.kind, status: "pending", title: "", body: "" },
+      note: note
+        ? { ...note, shots: [...note.shots] }
+        : { kind: this.lastKind, folder: this.folder, status: "pending", title: "", body: "" },
     };
     this.paintEditor();
     this.say("");
@@ -1778,7 +1772,8 @@ export class NotesSheet {
     }
     return {
       id: note.id ?? "draft",
-      kind: note.kind ?? this.kind,
+      kind: note.kind ?? this.lastKind,
+      folder: note.folder ?? this.folder,
       status: note.status ?? "pending",
       title,
       body,
@@ -1807,7 +1802,8 @@ export class NotesSheet {
     this.host.send({
       type: "notes.save",
       ...(this.editing.id ? { id: this.editing.id } : {}),
-      kind: note.kind ?? this.kind,
+      kind: note.kind ?? this.lastKind,
+      folder: note.folder ?? this.folder,
       title,
       body,
     });
@@ -1907,7 +1903,7 @@ export class NotesSheet {
   private restorePick(notes: Note[]): void {
     if (!this.memory.sel || this.view === "failures") return;
     const n = notes.find((x) => x.id === this.memory.sel);
-    if (!n || !this.inView(n) || (this.view === "active" && n.kind !== this.kind)) {
+    if (!n || !this.inView(n) || (this.view === "active" && !this.pendingOnly && !inFolder(n, this.folder))) {
       this.remember();
       return;
     }

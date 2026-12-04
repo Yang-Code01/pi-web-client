@@ -921,7 +921,7 @@
       "count": 4
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 161
+      "count": 155
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
@@ -933,13 +933,13 @@
       "count": 83
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 190
+      "count": 187
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 37
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 940
+      "count": 912
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -4124,7 +4124,7 @@
       "count": 2
     },
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 5
+      "count": 3
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 25
