@@ -1,6 +1,52 @@
 import fs from "node:fs";
 
 /**
+ * 控制台这一路的闸门：stdout / stderr 的管道断开之后（典型是桥被 `| head`、测试进程或
+ * 启动器接走 stdout 后又退出），`console.log` 的写入会变成异步 `'error'` 事件。没有监听器
+ * 它就是一个 `uncaughtException`，而 `uncaughtException` 处理器为了留现场又会 `log()` →
+ * `console.log` → 再 EPIPE：一圈一圈停不下来，实测 6 分钟写了 19 万行、每行十几行调用栈。
+ *
+ * 收到第一个错误就把控制台这一路永久关掉，只留文件日志；错误本身只由 `onBreak` 落一行说明，
+ * 绝不再往控制台写。这样无论调用方是 `log()` 还是别处直接 `console.log`，都不会再回到循环里。
+ */
+export class ConsoleGate {
+  private broken = false;
+  private readonly onBreak: ((err: NodeJS.ErrnoException) => void) | null;
+  private readonly out: (line: string) => void;
+
+  constructor(opts: { onBreak?: (err: NodeJS.ErrnoException) => void; out?: (line: string) => void } = {}) {
+    this.onBreak = opts.onBreak ?? null;
+    this.out = opts.out ?? ((line) => console.log(line));
+  }
+
+  /** 必须在第一条日志之前挂上。 */
+  guard(streams: { stdout: NodeJS.EventEmitter; stderr: NodeJS.EventEmitter } = process): void {
+    const onError = (err: NodeJS.ErrnoException): void => this.fail(err);
+    streams.stdout.on("error", onError);
+    streams.stderr.on("error", onError);
+  }
+
+  get isBroken(): boolean {
+    return this.broken;
+  }
+
+  write(line: string): void {
+    if (this.broken) return;
+    try {
+      this.out(line);
+    } catch (err) {
+      this.fail(err as NodeJS.ErrnoException);
+    }
+  }
+
+  private fail(err: NodeJS.ErrnoException): void {
+    if (this.broken) return;
+    this.broken = true;
+    this.onBreak?.(err);
+  }
+}
+
+/**
  * append-only 的日志文件，带一个上限：越过上限就把这一代搬成 `<file>.1`（只留一代），
  * 所以一份日志最多占 `2 × maxBytes`。
  *
@@ -234,4 +280,41 @@ export function logMaxLinesPerSecond(env: NodeJS.ProcessEnv = process.env): numb
   if (!raw) return DEFAULT_MAX_LINES_PER_SECOND;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : DEFAULT_MAX_LINES_PER_SECOND;
+}
+
+/**
+ * 桥的日志出口：轮转文件 + 控制台 + 风暴罩子。控制台管道断了就永久只写文件（见 `ConsoleGate`）。
+ *
+ * 单独做成函数是因为 `bridge/src/index.ts` 已经在 800 行预算线上（D498）：日志怎么落地
+ * 属于这里，入口只留一行「建一个 log」。
+ */
+export function createBridgeLog(
+  path: string,
+  maxBytes: number = DEFAULT_LOG_MAX_BYTES,
+  maxPerSecond: number = DEFAULT_MAX_LINES_PER_SECOND,
+): (msg: string) => void {
+  const file = new RotatingLog(path, maxBytes);
+  const now = () => new Date();
+  const gate = new ConsoleGate({
+    onBreak: (err) => {
+      try {
+        file.write(
+          `${now().toISOString()} 控制台输出不可用（${err?.code ?? err?.message ?? "写不进去"}），之后只写 bridge.log`,
+        );
+      } catch {
+        /* ignore */
+      }
+    },
+  });
+  gate.guard();
+  const out = (line: string) => {
+    gate.write(line);
+    try {
+      file.write(line);
+    } catch {
+      /* ignore */
+    }
+  };
+  const storm = new LogStorm(out, maxPerSecond);
+  return (msg: string) => storm.write(`${now().toISOString()} ${msg}`);
 }
