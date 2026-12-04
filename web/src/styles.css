@@ -4500,6 +4500,10 @@ body.pin-dragging {
 .wf-step.opt:not(.done):not(.cur) .wf-dot {
   border-style: dashed;
 }
+/* 可选步轮到自己：虚线点亮成强调色，配上右下的「跳过这步」就看得出手上能做什么。 */
+.wf-step.ready .wf-dot {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
 .wf-body {
   display: grid;
   gap: 3px;

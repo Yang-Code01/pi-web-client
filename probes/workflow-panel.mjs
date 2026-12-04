@@ -469,6 +469,58 @@ try {
     "手动覆盖有标记",
   );
 
+  console.log("\n— 可选步（原型）");
+  const proto = '.pane[data-region="queue"] .wf-step:has([data-act="wf-prototype"])';
+  ok((await page.locator(`${proto} .wf-acts`).count()) === 1, "可运行原型（可跳过）有动作按钮");
+  ok((await page.locator(`${proto} .wf-desc`).count()) === 1, "可运行原型展开说明");
+  ok((await page.locator(`${proto} [data-act="wf-skip-step"]`).count()) === 1, "可运行原型给一个明说的「跳过这步」");
+  await page.locator(".composer textarea").fill("");
+  await page
+    .locator(`${proto} .wf-btn.primary`)
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  const protoDraft = await page.locator(".composer textarea").inputValue();
+  ok(protoDraft.startsWith("/skill:prototype "), `插进来的是 prototype：${JSON.stringify(protoDraft)}`);
+  await page.locator(".composer textarea").fill("");
+
+  console.log("\n— 实现路线（拆票已完成，仍要能改）");
+  ok((await page.locator('[data-act="wf-next-implement-spec"]').count()) === 1, "拆票做完后仍能切到并行实现");
+  await page
+    .locator('[data-act="wf-next-implement-spec"]')
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  await sleep(120);
+  ok(
+    (await page.locator('.pane[data-region="queue"] .wf-step:has([data-act="wf-implement"])').count()) === 0,
+    "切走之后逐票实现离开路线",
+  );
+  const cur2 = (await page.locator(".pane[data-region='queue'] .wf-step.cur .wf-title").innerText()).trim();
+  ok(cur2.includes("并行实现"), `当前步换成并行实现：${cur2}`);
+  await until(async () => HINTS.at(-1)?.stepId === "implement-spec", 2000, "hint implement-spec").catch(() => {});
+  ok(HINTS.at(-1)?.stepId === "implement-spec", `合约跟着换成并行实现：${JSON.stringify(HINTS.at(-1))}`);
+  await page
+    .locator('[data-act="wf-next-implement"]')
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  await sleep(120);
+  ok(
+    (await page.locator('.pane[data-region="queue"] .wf-step:has([data-act="wf-implement"])').count()) === 1,
+    "切回逐票实现",
+  );
+  await page
+    .locator('.pane[data-region="queue"] .wf-panel')
+    .screenshot({ path: path.join(OUT, "workflow-optional.png") });
+  await page.locator(`${proto} [data-act="wf-skip-step"]`).click();
+  await sleep(120);
+  ok(
+    (await page.locator(`.pane[data-region="queue"] .wf-step.done:has([data-act="wf-prototype"])`).count()) === 1,
+    "点「跳过这步」把可选步标成完成",
+  );
+  ok(
+    (await page.locator('.pane[data-region="queue"] .wf-count').innerText()).includes("3 / 6"),
+    "跳过可选步不改进度分母",
+  );
+
   await page.locator(".pane[data-region='queue'] .wf-picker select").selectOption("matt-bug");
   await sleep(120);
   ok((await page.locator(".pane[data-region='queue'] .wf-step").count()) === 4, "切到修 bug 流程，四步");

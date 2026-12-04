@@ -14,6 +14,9 @@ import {
   defaultWorkflowState,
   evidenceChanged,
   mergeEvidence,
+  nextUpIndex,
+  rowActionable,
+  rowShowsFork,
   shouldSendWorkflowHint,
   normalizeSkill,
   parseWorkflowState,
@@ -156,6 +159,52 @@ test("全部必做步有证据：current = -1", () => {
   assert.equal(p.done, 6);
   assert.equal(p.total, 6);
   assert.equal(p.current, -1);
+});
+
+test("可选步轮到自己时也能动手：nextUp / rowActionable", () => {
+  const evidence = new Map([["grill-with-docs", 10]]);
+  const p = workflowProgress(main, evidence, undefined);
+  assert.equal(p.current, 2, "当前步是写规格，原型不占当前");
+  assert.equal(nextUpIndex(p), 1, "路径上第一个没做完的是原型");
+  assert.equal(rowActionable(p, 1), true, "原型轮到它了，展开动作");
+  assert.equal(rowActionable(p, 2), true, "当前步也能动手");
+  assert.equal(rowActionable(p, 3), false, "还没轮到的步不展开");
+  assert.equal(rowActionable(p, 0), false, "做完了的步不展开");
+
+  const early = workflowProgress(main, new Map(), undefined);
+  assert.equal(rowActionable(early, 1), false, "拷问还没做完，原型不能先动");
+  assert.equal(nextUpIndex(early), 0);
+});
+
+test("走过的分叉只在它指向当前步时留改选口", () => {
+  const evidence = new Map([
+    ["grill-with-docs", 10],
+    ["to-spec", 20],
+  ]);
+  const atTickets = workflowProgress(main, evidence, undefined);
+  assert.equal(atTickets.current, 3, "当前步是拆成票，它自己就有分叉");
+  assert.equal(rowShowsFork(main, atTickets, 3), true, "当前步自己的分叉照画");
+  assert.equal(rowShowsFork(main, atTickets, 2), false, "当前步自己有分叉时，写规格那行不再重复一条");
+
+  const afterTickets = workflowProgress(main, evidence, { tickets: true });
+  assert.equal(afterTickets.current, 4, "拆票做完，当前是实现");
+  assert.equal(rowShowsFork(main, afterTickets, 3), true, "拆票的分叉指向当前步，留改选口");
+  assert.equal(rowShowsFork(main, afterTickets, 0), false, "拷问的分叉早已走完，不重复列");
+  assert.equal(rowShowsFork(main, afterTickets, 2), false, "写规格也不是当前步的来路");
+  assert.equal(rowShowsFork(main, afterTickets, 4), false, "当前步（实现）自己没有分叉");
+  assert.equal(rowShowsFork(main, afterTickets, 6), false, "还没走到的步不画");
+
+  const parallel = workflowProgress(main, evidence, { tickets: true }, { "matt-main": { tickets: "implement-spec" } });
+  assert.equal(parallel.steps[parallel.current]?.step.id, "implement-spec");
+  assert.equal(
+    rowShowsFork(main, parallel, 3, { tickets: "implement-spec" }),
+    true,
+    "改选到并行实现后，拆票那行的改选口还在",
+  );
+
+  const early = workflowProgress(main, new Map(), undefined);
+  assert.equal(rowShowsFork(main, early, 0), true, "起点自己的分叉照画");
+  assert.equal(rowShowsFork(main, early, 1), false, "还没走到的步不画");
 });
 
 test("手动完成压过自动；手动未完成压过证据；恢复自动回到证据", () => {
