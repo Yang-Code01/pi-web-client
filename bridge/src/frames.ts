@@ -15,8 +15,9 @@
  *
  * 怎么用它：两侧那两条大 switch 的**判据**写成 `msg.type as ClientFrameType` /
  * `msg.type as ServerFrameType`，于是任何 case 标签只要不在表里，当场 TS2678（"not comparable"）。
- * 128 个臂的载荷**不**逐个收窄：那要几百处 `as`，换来的只是「帧里字段名拼错」，而同一条 switch 里的
- * `msg.foo` 本来就是 `any`，收窄不了那个。要收窄哪个帧，就给它一个接口（下面 9 个）再搬进帧表。
+ * 128 个臂的载荷**不**逐个收窄 —— 那要几百处 `as`/断言，换来的只是「帧里字段名拼错」，可同一条
+ * switch 里的 `msg.foo` 本来就是 `any`，收窄不了那个。所以这里不定义「松袋子帧」类型，也就没有
+ * 一个 `any` 要解释。要收窄哪个帧，就给它一个接口（下面 9 个），再把 Arm 搬进页面的帧表。
  */
 
 // ---------------------------------------------------------------------------
@@ -248,7 +249,6 @@ export type ClientFrameType =
   | "mkfile"
   | "models"
   | "notes.delete"
-  | "notes.folder"
   | "notes.life"
   | "notes.list"
   | "notes.purge"

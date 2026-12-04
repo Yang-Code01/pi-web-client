@@ -155,8 +155,22 @@ import { cleanLaunch } from "./launch.ts";
 import { depsReport } from "./depsstatus.ts";
 import { isWriteOp, runPiCli } from "./picli.ts";
 import { reportBug, shareSession } from "./pishare.ts";
-import { importNote, listNotes, describeShots } from "./notes.ts";
-import { handleNotesFrame, type NotesFrame } from "./notes-rpc.ts";
+import {
+  addShot,
+  deleteNote,
+  listNotes,
+  importNote,
+  purgeTrash,
+  removeShot,
+  saveNote,
+  setNoteLife,
+  setNoteStatus,
+  describeShots,
+  type NoteKind,
+  type NoteLife,
+  type NoteMode,
+  type NoteStatus,
+} from "./notes.ts";
 import { decorateNotes, markAccepted, readAccepted, resolveNoteShots } from "./peer-notes.ts";
 import {
   actOnFailure,
@@ -5223,18 +5237,84 @@ async function main(): Promise<void> {
             return;
           }
           // ------------------------------------------------ 记录（bug / 变更 / 想法 / 杂事）
-          // 用户自己的随手记，和会话无关：不 step-up、不隧道拦截（登录进来的就是本人）。读写都在 notes-rpc.ts。
-          case "notes.list":
-          case "notes.save":
-          case "notes.status":
-          case "notes.folder":
-          case "notes.delete":
-          case "notes.shot":
-          case "notes.shot.remove":
-          case "notes.life":
+          // 用户自己的随手记，和 pi 的会话无关：不 step-up、不隧道拦截（登录进来的就是本人）。
+          case "notes.list": {
+            send({ type: "notes", notes: listNotes() });
+            return;
+          }
+          case "notes.save": {
+            try {
+              const note = saveNote({
+                id: typeof msg.id === "string" ? msg.id : undefined,
+                kind: msg.kind as NoteKind | undefined,
+                mode: msg.mode as NoteMode | undefined,
+                title: typeof msg.title === "string" ? msg.title : undefined,
+                body: typeof msg.body === "string" ? msg.body : undefined,
+              });
+              broadcast({ type: "notes", notes: listNotes() });
+              send({ type: "notes.saved", note });
+            } catch (err: any) {
+              send({ type: "notes.saved", error: String(err?.message ?? err) });
+            }
+            return;
+          }
+          case "notes.status": {
+            try {
+              const note = setNoteStatus(String(msg.id ?? ""), msg.status as NoteStatus);
+              if (note) broadcast({ type: "notes", notes: listNotes() });
+              else send({ type: "notes.saved", error: "这条记录已经不在了" });
+            } catch (err: any) {
+              send({ type: "notes.saved", error: String(err?.message ?? err) });
+            }
+            return;
+          }
+          case "notes.delete": {
+            const id = String(msg.id ?? "");
+            if (deleteNote(id)) {
+              log(`note deleted ${id}`);
+              broadcast({ type: "notes", notes: listNotes() });
+            } else send({ type: "notes.saved", error: "这条记录已经不在了" });
+            return;
+          }
+          case "notes.shot": {
+            const id = String(msg.id ?? "");
+            try {
+              const out = addShot(id, String(msg.dataUrl ?? msg.data ?? ""));
+              broadcast({ type: "notes", notes: listNotes() });
+              send({ type: "notes.shot", id, path: out.path, shots: out.shots });
+            } catch (err: any) {
+              send({ type: "notes.shot", id, error: String(err?.message ?? err) });
+            }
+            return;
+          }
+          case "notes.shot.remove": {
+            try {
+              const shots = removeShot(String(msg.id ?? ""), String(msg.path ?? ""));
+              broadcast({ type: "notes", notes: listNotes() });
+              send({ type: "notes.shot", id: String(msg.id ?? ""), shots });
+            } catch (err: any) {
+              send({ type: "notes.shot", error: String(err?.message ?? err) });
+            }
+            return;
+          }
+          case "notes.life": {
+            try {
+              const note = setNoteLife(String(msg.id ?? ""), String(msg.life ?? "") as NoteLife);
+              broadcast({ type: "notes", notes: listNotes() });
+              send({ type: "notes.saved", note });
+            } catch (err: any) {
+              send({ type: "notes.saved", error: String(err?.message ?? err) });
+            }
+            return;
+          }
           case "notes.purge": {
-            const frame = msg as unknown as Record<string, unknown> & { type: NotesFrame };
-            handleNotesFrame(frame.type, frame, { send, broadcast, log });
+            try {
+              const ids = typeof msg.id === "string" && msg.id ? [msg.id] : undefined;
+              purgeTrash(ids);
+              broadcast({ type: "notes", notes: listNotes() });
+            } catch (err: any) {
+              send({ type: "notes.saved", error: String(err?.message ?? err) });
+            }
             return;
           }
           // ------------------------------------------------ 代码评审（#651）
