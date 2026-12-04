@@ -51,12 +51,16 @@ interface Scene {
 
 /** 设计尺寸下头像的直径：所有像素值都按「48px 头像」写的。 */
 const AV = 48;
-/** 杯口比杯心高多少（按 scale 1 算）。 */
-const CUP_MOUTH = 24;
-/** 壶嘴尖相对壶心的位置（60×44 的 viewBox：嘴尖在 58,8）。 */
-const SPOUT = { x: 28, y: -14 };
-/** 壶倒咖啡时的倾角。 */
-const TILT = 55;
+/** 杯子的设计尺寸（viewBox 56×50）。 */
+const CUP = { w: 56, h: 50 };
+/** 杯口比杯心高多少（56×50 的杯子里杯口在 y=18，比杯心高 7px）。 */
+const CUP_MOUTH = 8;
+/** 壶的尺寸（viewBox 0 0 72 54）：算包围盒与壶嘴位置都要它。 */
+const POT = { w: 72, h: 54 };
+/** 壶嘴尖相对壶心的位置（72×54 的 viewBox 里嘴尖在 68,15）。 */
+const SPOUT = { x: 32, y: -12 };
+/** 壶倒咖啡时的倾角（照游戏里那口茶壶，斜过去让嘴朝下）。 */
+const TILT = 58;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => window.setTimeout(done, ms));
 
@@ -141,34 +145,59 @@ function rnd(min: number, max: number): number {
 
 /* ---------------------------------------------------------------- 本体：都是画的 */
 
-const SIREN =
-  '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-  '<circle cx="12" cy="12" r="12" fill="#0a4f34"></circle>' +
-  '<path d="M12 12.6c-1.5 0-2.6-1-2.6-2.4 0-1 .6-1.7 1.2-2.2.4-.4.7-.7.7-1.2 0-.5-.3-.9-.7-1.2.5.1.9.4 1.2.7.3-.3.7-.6 1.2-.7-.4.3-.7.7-.7 1.2 0 .5.3.8.7 1.2.6.5 1.2 1.2 1.2 2.2 0 1.4-1.1 2.4-2.2 2.4z" fill="#fff"></path>' +
-  '<path d="M9.8 13.6h4.4l.9 4.2a2.4 2.4 0 0 1-2.3 2.9h-1.6a2.4 2.4 0 0 1-2.3-2.9z" fill="#fff" opacity=".9"></path>' +
-  "</svg>";
-
-/** 星巴克外带杯：锥形白杯身 + 绿带 + 塞壬，杯口露一圈咖啡。 */
+/** 白瓷杯 + 托碟（照 `chabei`）：杯口一圈金线，咖啡从底下涨上来。 */
 function cupEl(): HTMLElement {
   const cup = h("div", "ddz-fx-cup");
   cup.innerHTML =
-    '<div class="ddz-fx-cup-body">' +
-    '<div class="ddz-fx-fill"></div><div class="ddz-fx-foam"></div>' +
-    `<div class="ddz-fx-band">${SIREN}</div>` +
-    "</div>" +
+    '<svg class="ddz-fx-cup-svg" viewBox="0 0 56 50" aria-hidden="true">' +
+    '<defs><linearGradient id="ddzCupBody" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="#fffdf8"></stop>' +
+    '<stop offset="70%" stop-color="#f3ecdd"></stop>' +
+    '<stop offset="100%" stop-color="#ded3be"></stop></linearGradient></defs>' +
+    // 托碟（画在杯子之前，让杯身压住它）
+    '<ellipse cx="28" cy="43" rx="22" ry="5.4" fill="#efe8d9" stroke="#c4b69e" stroke-width="1.2"></ellipse>' +
+    '<ellipse cx="28" cy="42.4" rx="13" ry="3" fill="#e4dac6"></ellipse>' +
+    // 杯把
+    '<path d="M42.5 22c4.6 0 6.6 3.4 5.6 7.4s-4 6-8 6" fill="none" stroke="#c4b69e" stroke-width="2.4" stroke-linecap="round"></path>' +
+    // 杯身
+    '<path d="M12 18h32l-4 14.5a9 9 0 0 1-8.8 7.5h-6.4a9 9 0 0 1-8.8-7.5z" fill="url(#ddzCupBody)" stroke="#c4b69e" stroke-width="1.2"></path>' +
+    // 杯口 + 金边
+    '<ellipse cx="28" cy="18" rx="16" ry="3.3" fill="#fbf7ee" stroke="#c4b69e" stroke-width="1.2"></ellipse>' +
+    '<ellipse cx="28" cy="18" rx="13.6" ry="2.4" fill="none" stroke="#c9a35b" stroke-width="1"></ellipse>' +
+    // 高光
+    '<path d="M17.5 22c.6 6 1.8 10 3.8 13" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity=".85"></path>' +
+    "</svg>" +
+    '<div class="ddz-fx-fill"><i></i></div>' +
     '<div class="ddz-fx-mouth"></div>';
   return cup;
 }
 
-/** 手绘咖啡壶（要能倒，emoji 做不到）。 */
+/** 青花瓷茶壶（照 `FX_ChaHu` 那把壶）：白瓷身 + 描金腰线 + 弯嘴 + 盖钮。 */
 function potEl(): HTMLElement {
   const pot = h("div", "ddz-fx-pot");
   pot.innerHTML =
-    '<svg viewBox="0 0 60 44" width="60" height="44" aria-hidden="true">' +
-    '<path d="M10 13h26a5 5 0 0 1 5 5v13a7 7 0 0 1-7 7H17a7 7 0 0 1-7-7z" fill="#f2ead9" stroke="#8e8377" stroke-width="2"></path>' +
-    '<path d="M41 17 58 8 47 23z" fill="#e2d6c2" stroke="#8e8377" stroke-width="2" stroke-linejoin="round"></path>' +
-    '<path d="M10 19c-7 3-7 10 0 13" fill="none" stroke="#8e8377" stroke-width="3" stroke-linecap="round"></path>' +
-    '<path d="M14 13c2-7 20-7 22 0" fill="#e2d6c2" stroke="#8e8377" stroke-width="2" stroke-linejoin="round"></path>' +
+    `<svg viewBox="0 0 ${POT.w} ${POT.h}" width="${POT.w}" height="${POT.h}" aria-hidden="true">` +
+    '<defs><radialGradient id="ddzPotBody" cx="34%" cy="22%" r="86%">' +
+    '<stop offset="0" stop-color="#ffffff"></stop>' +
+    '<stop offset="58%" stop-color="#f4eee0"></stop>' +
+    '<stop offset="100%" stop-color="#ded2bb"></stop></radialGradient></defs>' +
+    // 壶嘴（朝右上，尖端才是倒出来的地方）
+    '<path d="M49 28c6.4-1.4 10.6-4.4 13.6-8.4 1.3-1.7 3.7-.5 2.8 1.4-2.6 5.6-8.4 9.2-14.8 10.4-2.2.4-3.2-2.8-1.6-3.4z" fill="#f2ebdc" stroke="#a89a83" stroke-width="1.4" stroke-linejoin="round"></path>' +
+    // 壶身（圆一些：太扁会像盘子，不像茶壶）
+    '<ellipse cx="33" cy="34" rx="18" ry="16" fill="url(#ddzPotBody)" stroke="#a89a83" stroke-width="1.5"></ellipse>' +
+    // 盖与盖钮
+    '<path d="M24 20.4c1.6-5 5.2-7 9-7s7.4 2 9 7" fill="#f8f3e8" stroke="#a89a83" stroke-width="1.4" stroke-linejoin="round"></path>' +
+    '<circle cx="33" cy="13.6" r="2.4" fill="#f4eddc" stroke="#a89a83" stroke-width="1.3"></circle>' +
+    // 提梁
+    '<path d="M16 23c-3.6 3.4-3.6 10.4 0 13.6" fill="none" stroke="#a89a83" stroke-width="2.6" stroke-linecap="round"></path>' +
+    // 描金：腰线 + 盖下一道 + 三颗点
+    '<path d="M15 33c7 3 29 3 36 0" fill="none" stroke="#c9a35b" stroke-width="1.2"></path>' +
+    '<path d="M25 20.8c3.4 1.2 12.6 1.2 16 0" fill="none" stroke="#c9a35b" stroke-width="1"></path>' +
+    '<circle cx="33" cy="35.8" r="1" fill="#c9a35b"></circle>' +
+    '<circle cx="25" cy="35.2" r=".8" fill="#c9a35b" opacity=".8"></circle>' +
+    '<circle cx="41" cy="35.2" r=".8" fill="#c9a35b" opacity=".8"></circle>' +
+    // 高光
+    '<path d="M21 29c1.6-3 5.4-4.8 8.6-4.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity=".85"></path>' +
     "</svg>";
   return pot;
 }
@@ -189,43 +218,53 @@ function eggEl(): HTMLElement {
   return egg;
 }
 
-/** 番茄（带蒂和高光）。 */
+/**
+ * 番茄（照 `FX_ThrowTomato` 那颗）：饱满的球体、果肩的高光、五瓣绿蒂和一小截梗。
+ * 挂牌子那一下（转着飞）能看出它是个立体的东西，不是一张红圆片。
+ */
 function tomatoEl(): HTMLElement {
   const tom = h("div", "ddz-fx-tomato");
   tom.innerHTML =
-    '<svg width="46" height="42" viewBox="0 0 46 42" aria-hidden="true">' +
-    '<defs><radialGradient id="ddzTomShade" cx="34%" cy="28%" r="78%">' +
-    '<stop offset="0" stop-color="#ff7a63"></stop><stop offset="55%" stop-color="#e5342a"></stop>' +
-    '<stop offset="100%" stop-color="#9e140f"></stop></radialGradient></defs>' +
-    '<ellipse cx="23" cy="24" rx="20" ry="17" fill="url(#ddzTomShade)"></ellipse>' +
-    '<ellipse cx="15" cy="16" rx="6" ry="4" fill="#ffb2a2" opacity=".55"></ellipse>' +
-    '<path d="M23 8c-3 0-5-2-5-4 2 0 4 1 5 3 1-2 3-3 5-3 0 2-2 4-5 4z" fill="#3f9a4a"></path>' +
-    '<path d="M23 8v5" stroke="#2f7a39" stroke-width="2.4" stroke-linecap="round"></path>' +
+    '<svg width="48" height="46" viewBox="0 0 48 46" aria-hidden="true">' +
+    '<defs><radialGradient id="ddzTomShade" cx="33%" cy="26%" r="80%">' +
+    '<stop offset="0" stop-color="#ff8168"></stop><stop offset="46%" stop-color="#e63a2a"></stop>' +
+    '<stop offset="82%" stop-color="#b81f16"></stop><stop offset="100%" stop-color="#8a120c"></stop>' +
+    "</radialGradient></defs>" +
+    '<ellipse cx="24" cy="26" rx="20.5" ry="17.5" fill="url(#ddzTomShade)"></ellipse>' +
+    // 果肩高光 + 一条压暗的接缝，让球体有体积
+    '<ellipse cx="15" cy="18" rx="6.5" ry="4.6" fill="#ffc0b0" opacity=".5"></ellipse>' +
+    '<path d="M24 9.2c-4 6-5.4 13-4.2 20" fill="none" stroke="#7d0f0a" stroke-width="1.6" opacity=".28"></path>' +
+    // 五瓣绿蒂
+    '<path d="M24 10.5 29 5.5l-1.6 5 5.6-1.2-4 4.4 4.6 1.4-5.4 2.6z" fill="#3d9a4a"></path>' +
+    '<path d="M24 10.5 19 5.5l1.6 5-5.6-1.2 4 4.4-4.6 1.4 5.4 2.6z" fill="#357f3f"></path>' +
+    '<path d="M24 11.4V5" stroke="#2f7a39" stroke-width="2.6" stroke-linecap="round"></path>' +
     "</svg>";
   return tom;
 }
 
 /* ---------------------------------------------------------------- 通用零件 */
 
-/** 抛物线飞过去（跑完才算数）。 */
-function flyTo(scene: Scene, node: HTMLElement, to: Spot, spin: number): Promise<void> {
+/** 抛物线飞过去（跑完才算数）。`spin` 是落地时转过的角度，`dur` 照游戏里的 `*_fly` 片段。 */
+function flyTo(scene: Scene, node: HTMLElement, to: Spot, spin: number, dur = 600): Promise<void> {
   at(node, scene.start);
   scene.felt.append(node);
   const dx = to.x - scene.start.x;
   const dy = to.y - scene.start.y;
+  // 抛物线拱起来的那一截要留出毡面上沿：从贴着上沿的座位起飞时，固定 70px 的拱顶会被 overflow 切掉
+  const peak = Math.max(0, Math.min(70 * scene.s, Math.min(scene.start.y, to.y) - 46 * scene.s));
   return new Promise((done) => {
     anim(
       node,
       [
         { transform: "translate(-50%, -50%) scale(.85) rotate(0deg)", opacity: 0.9 },
         {
-          transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 - 70 * scene.s}px)) scale(1.15) rotate(${spin * 0.45}deg)`,
+          transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 - peak}px)) scale(1.15) rotate(${spin * 0.45}deg)`,
           opacity: 1,
           offset: 0.55,
         },
         { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1) rotate(${spin}deg)`, opacity: 1 },
       ],
-      { duration: 600, easing: "cubic-bezier(.34,.5,.6,1)" },
+      { duration: dur, easing: "cubic-bezier(.34,.5,.6,1)" },
     ).onfinish = () => done();
   });
 }
@@ -290,12 +329,12 @@ function spoutOffset(potScale: number): Spot {
   };
 }
 
-/** 壶转过 TILT 度之后的包围盒半边长：60×44 的盒子转完比原来大，夹边界要按它算。 */
+/** 壶转过 TILT 度之后的包围盒半边长：72×54 的盒子转完比原来大，夹边界要按它算。 */
 function potBoxHalf(potScale: number): { w: number; h: number } {
   const rad = (TILT * Math.PI) / 180;
   return {
-    w: ((60 * Math.abs(Math.cos(rad)) + 44 * Math.abs(Math.sin(rad))) / 2) * potScale,
-    h: ((60 * Math.abs(Math.sin(rad)) + 44 * Math.abs(Math.cos(rad))) / 2) * potScale,
+    w: ((POT.w * Math.abs(Math.cos(rad)) + POT.h * Math.abs(Math.sin(rad))) / 2) * potScale,
+    h: ((POT.w * Math.abs(Math.sin(rad)) + POT.h * Math.abs(Math.cos(rad))) / 2) * potScale,
   };
 }
 
@@ -328,7 +367,9 @@ function cupSpotFor(scene: Scene): { cup: Spot; cupScale: number; potScale: numb
 function streamFx(scene: Scene, from: Spot, to: Spot, dur: number): void {
   const node = h("div", "ddz-fx-stream");
   const len = Math.hypot(to.x - from.x, to.y - from.y);
-  const deg = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI - 90;
+  // 柱子默认朝下（+y），要指向 (dx,dy) 就是绕 +y 轴顺时针转 atan2(dx, dy)
+  // ——用 atan2(dy, dx) - 90 会在 dx≠0 时把水浇到反方向去（壶一挪到杯子左边就露馅）
+  const deg = (Math.atan2(to.x - from.x, to.y - from.y) * 180) / Math.PI;
   node.style.height = `${len}px`;
   scene.felt.append(at(node, from));
   anim(node, [{ transform: `rotate(${deg}deg) scaleY(0)` }, { transform: `rotate(${deg}deg) scaleY(1)` }], {
@@ -338,12 +379,48 @@ function streamFx(scene: Scene, from: Spot, to: Spot, dur: number): void {
   window.setTimeout(() => void fadeOut(node, 160), 140 + dur - 160);
 }
 
-/** 煮咖啡这整套：杯先站好，壶飞过来倾斜，咖啡浇进杯里，冒汽，最后一起淡掉。 */
+/** 浇进杯口溅起来的小水珠（茶汤色）。 */
+function splash(scene: Scene, spot: Spot, count = 3): void {
+  const s = scene.s;
+  for (let i = 0; i < count; i += 1) {
+    const drop = h("div", "ddz-fx-molten");
+    const r = rnd(1.4, 2.8);
+    drop.style.width = `${r * 2 * s}px`;
+    drop.style.height = `${r * 2 * s}px`;
+    scene.felt.append(at(drop, spot));
+    const dx = rnd(-15, 15) * s;
+    anim(
+      drop,
+      [
+        { transform: "translate(-50%, -50%) scale(.6)", opacity: 0.9 },
+        {
+          transform: `translate(calc(-50% + ${dx}px), calc(-50% - ${rnd(10, 20) * s}px)) scale(1)`,
+          opacity: 1,
+          offset: 0.45,
+        },
+        {
+          transform: `translate(calc(-50% + ${dx * 1.2}px), calc(-50% + ${rnd(10, 18) * s}px)) scale(.8)`,
+          opacity: 0,
+        },
+      ],
+      { duration: rnd(360, 540), easing: "cubic-bezier(.3,.6,.6,1)" },
+    ).onfinish = () => drop.remove();
+  }
+}
+
+/**
+ * 倒咖啡这整套（照 `FX_ChaHu`）：杯子先站好，茶壶飞过来、斜过去，
+ * 茶汤从壶嘴浇进杯里涨满（边浇边溅、杯口涟漪），然后把壶撤走、杯子冒汽。
+ * 三段时长照原特效的比例：飞过去短、浇的时间最长（那边 0.78s + 3.5s，这里压到 0.65 + 1.5）。
+ */
 async function coffeeFx(scene: Scene): Promise<void> {
   const s = scene.s;
   const { cup: cupAt, cupScale, potScale } = cupSpotFor(scene);
   const cup = cupEl();
-  cup.style.scale = String(cupScale);
+  // 尺寸直接写在盒子上了，不用 `scale`：`scale` 会和 transform 里的 translate(-50%,-50%)
+  // 叠在一起（translate 先被放大再位移），元素就偏离 at() 给的位置 —— 茶汤会浇偏
+  cup.style.width = `${CUP.w * cupScale}px`;
+  cup.style.height = `${CUP.h * cupScale}px`;
   at(cup, cupAt);
   cup.style.opacity = "0";
   scene.felt.append(cup);
@@ -358,11 +435,11 @@ async function coffeeFx(scene: Scene): Promise<void> {
   const tip = { x: potAt.x + off.x, y: potAt.y + off.y };
 
   const pot = potEl();
-  pot.style.scale = String(potScale);
+  pot.style.width = `${POT.w * potScale}px`;
+  pot.style.height = `${POT.h * potScale}px`;
   // 落点就是最终的停放点：flyTo 的末帧带着 fill:forwards，下面那个倾斜动画会整体替换它，
-  // 落点要是差一截（原来这里 -26px）、或者首帧不是当前角度（原来从 24.75° 起步），
-  // 开始浇咖啡的那一帧就会瞬移 + 瞬转，看着是断帧。
-  await flyTo(scene, pot, potAt, 0);
+  // 落点要是差一截、或者首帧不是当前角度，开始浇的那一帧就会瞬移 + 瞬转，看着是断帧。
+  await flyTo(scene, pot, potAt, 0, 650);
   if (!cup.isConnected) return;
   scene.land();
   anim(
@@ -380,22 +457,29 @@ async function coffeeFx(scene: Scene): Promise<void> {
   anim(
     pot,
     [{ transform: "translate(-50%, -50%) rotate(0deg)" }, { transform: `translate(-50%, -50%) rotate(${TILT}deg)` }],
-    { duration: 280, easing: "cubic-bezier(.3,.7,.4,1)" },
+    { duration: 260, easing: "cubic-bezier(.3,.7,.4,1)" },
   );
-  await sleep(240);
+  await sleep(230);
   if (!cup.isConnected) return;
-  cup.style.setProperty("--fill", `${14 * s}px`);
   cup.classList.add("full");
-  streamFx(scene, tip, { x: tip.x, y: mouthY + 4 }, 460);
-  window.setTimeout(() => {
-    ripple(scene, { x: tip.x, y: mouthY }, 30 * s);
-    cup.classList.add("foam");
-  }, 350);
-  await sleep(520);
+  // 茶汤比壶早一点收：壶都撤走了还挂着一根棕色水柱，看着像插了根吸管
+  streamFx(scene, tip, { x: tip.x, y: mouthY + 2 }, 1180);
+  // 边浇边溅：浇得久，不溅就像一根贴上去的棕色棍子
+  for (let i = 0; i < 3; i += 1) {
+    window.setTimeout(
+      () => {
+        if (!cup.isConnected) return;
+        ripple(scene, { x: tip.x, y: mouthY }, (24 + i * 5) * s);
+        splash(scene, { x: tip.x, y: mouthY }, 3);
+      },
+      90 + i * 430,
+    );
+  }
+  await sleep(1160);
   if (!cup.isConnected) return;
-  await fadeOut(pot, 280);
-  steam(scene, { x: cupAt.x, y: mouthY - 6 * s }, 3, 1300);
-  await sleep(1100);
+  await fadeOut(pot, 260);
+  steam(scene, { x: cupAt.x, y: mouthY - 4 * s }, 4, 1200);
+  await sleep(880);
   await fadeOut(cup, 380);
 }
 
@@ -586,33 +670,133 @@ async function eggFx(scene: Scene): Promise<void> {
 
 /* ---------------------------------------------------------------- 番茄 */
 
-/** 番茄摔烂：汁摊开一大块、果皮碎片甩出去、籽撒一地。 */
-async function tomatoFx(scene: Scene): Promise<void> {
+/**
+ * 番茄汁滩：几瓣不规则的汁压在一起（一颗正的圆看着像个红球，不是「打撒了」）。
+ * 每一瓣都带一圈更深的边和几粒籽的样子，叠起来才有「摔烂了」的层次。
+ */
+function pulp(scene: Scene, spot: Spot): void {
   const s = scene.s;
-  const tom = tomatoEl();
-  tom.style.scale = String(scene.s);
-  await flyTo(scene, tom, scene.spot, 380);
-  await squash(tom);
-  tom.remove();
-  scene.land();
+  const lobes: { dx: number; dy: number; rx: number; ry: number; rot: number }[] = [
+    { dx: 0, dy: 0, rx: 31, ry: 21, rot: -6 },
+    { dx: -24, dy: 7, rx: 20, ry: 14, rot: 18 },
+    { dx: 23, dy: 8, rx: 17, ry: 12, rot: -22 },
+    { dx: 6, dy: 15, rx: 15, ry: 9, rot: 8 },
+  ];
+  for (const [i, lobe] of lobes.entries()) {
+    const node = h("div", "ddz-fx-juice");
+    node.style.width = `${lobe.rx * 2 * s}px`;
+    node.style.height = `${lobe.ry * 2 * s}px`;
+    node.style.rotate = `${lobe.rot}deg`;
+    scene.felt.append(at(node, { x: spot.x + lobe.dx * s, y: spot.y + 8 * s + lobe.dy * s }));
+    anim(
+      node,
+      [
+        { transform: "translate(-50%, -50%) scale(.3, .16)", opacity: 0 },
+        { transform: `translate(-50%, -50%) scale(${1.1 + i * 0.04}, ${1.06 + i * 0.05})`, opacity: 1, offset: 0.34 },
+        { transform: "translate(-50%, -50%) scale(1.42, 1.3)", opacity: 1 },
+      ],
+      { duration: 420 + i * 50, easing: "cubic-bezier(.2,.8,.4,1)" },
+    );
+    fadeLater(node, 1700 + i * 80, 460);
+  }
+  // 中心一抹更亮的汁，压在那几瓣下面会显得平平的，所以放上面
+  const core = h("div", "ddz-fx-juice core");
+  core.style.width = `${26 * s}px`;
+  core.style.height = `${17 * s}px`;
+  scene.felt.append(at(core, { x: spot.x + 2 * s, y: spot.y + 7 * s }));
+  anim(
+    core,
+    [
+      { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
+      { transform: "translate(-50%, -50%) scale(1)", opacity: 1, offset: 0.4 },
+      { transform: "translate(-50%, -50%) scale(1.25)", opacity: 0.9 },
+    ],
+    { duration: 380, easing: "cubic-bezier(.2,.8,.4,1)" },
+  );
+  fadeLater(core, 1700, 460);
+}
 
-  const spot = scene.spot;
-  // 水渍先炸、汁再摊上来：反过来的话汁上会浮着一个圆环，看着像靶子
-  ripple(scene, { x: spot.x, y: spot.y + 6 * s }, 54 * s);
-  juiceSplat(scene, spot);
+/** 甩出去的汁水点子：圆、带一两粒籽的影子，落在汁滩周围。 */
+function drops(scene: Scene, spot: Spot): void {
+  const s = scene.s;
+  for (let i = 0; i < 7; i += 1) {
+    const drop = h("div", "ddz-fx-drop");
+    const r = rnd(4, 8);
+    drop.style.width = `${r * 2 * s}px`;
+    drop.style.height = `${r * 1.7 * s}px`;
+    scene.felt.append(at(drop, spot));
+    const angle = rnd(-Math.PI * 0.94, -Math.PI * 0.06);
+    const far = rnd(38 * s, Math.min(96 * s, reach(scene, spot, 96 * s) / 1.2));
+    anim(
+      drop,
+      [
+        { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
+        {
+          transform: `translate(calc(-50% + ${Math.cos(angle) * far}px), calc(-50% + ${Math.sin(angle) * far}px)) scale(1)`,
+          opacity: 1,
+          offset: 0.5,
+        },
+        {
+          transform: `translate(calc(-50% + ${Math.cos(angle) * far * 1.08}px), calc(-50% + ${rnd(26, 58) * s}px)) scale(.86)`,
+          opacity: 0.88,
+        },
+      ],
+      { duration: rnd(560, 780), delay: i * 22, easing: "cubic-bezier(.3,.6,.5,1)" },
+    );
+    fadeLater(drop, 1600, 380);
+  }
+}
 
+/** 汁丝：甩出去的一道细长弧线（番茄打撒时最显眼的那几根）。 */
+function juiceArcs(scene: Scene, spot: Spot): void {
+  const s = scene.s;
+  for (let i = 0; i < 4; i += 1) {
+    const arc = h("div", "ddz-fx-arc");
+    const len = rnd(26, 46) * s;
+    arc.style.width = `${len}px`;
+    arc.style.height = `${rnd(3, 4.6) * s}px`;
+    scene.felt.append(at(arc, { x: spot.x, y: spot.y + 6 * s }));
+    const deg = rnd(-172, -8);
+    const far = rnd(30 * s, Math.min(80 * s, reach(scene, spot, 80 * s) / 1.3));
+    const rad = (deg * Math.PI) / 180;
+    anim(
+      arc,
+      [
+        { transform: `translate(-50%, -50%) rotate(${deg}deg) scaleX(.2)`, opacity: 0 },
+        {
+          transform: `translate(calc(-50% + ${Math.cos(rad) * far}px), calc(-50% + ${Math.sin(rad) * far}px)) rotate(${deg}deg) scaleX(1)`,
+          opacity: 0.95,
+          offset: 0.45,
+        },
+        {
+          transform: `translate(calc(-50% + ${Math.cos(rad) * far * 1.6}px), calc(-50% + ${rnd(6, 22) * s}px)) rotate(${deg + rnd(-14, 14)}deg) scaleX(.7)`,
+          opacity: 0,
+        },
+      ],
+      { duration: rnd(520, 700), delay: i * 40, easing: "cubic-bezier(.2,.6,.5,1)" },
+    ).onfinish = () => arc.remove();
+  }
+}
+
+/** 果皮碎片：外红内白的薄片，翻着落下。 */
+function peel(scene: Scene, spot: Spot): void {
+  const s = scene.s;
   scatter({
     parent: scene.felt,
     cls: "ddz-fx-skin",
     origin: spot,
-    count: 11,
-    size: [9 * s, 18 * s],
-    dist: [36 * s, Math.min(96 * s, reach(scene, spot, 96 * s) / 1.25)],
-    fall: [40 * s, 80 * s],
-    life: [760, 1100],
-    clip: "polygon(0 12%, 48% 0, 100% 26%, 82% 100%, 22% 86%)",
+    count: 9,
+    size: [8 * s, 17 * s],
+    dist: [32 * s, Math.min(88 * s, reach(scene, spot, 88 * s) / 1.25)],
+    fall: [36 * s, 76 * s],
+    life: [780, 1100],
+    clip: "polygon(0 14%, 46% 0, 100% 24%, 84% 100%, 20% 88%)",
   });
+}
 
+/** 籽：比汁水点子小，落得慢一点。 */
+function seeds(scene: Scene, spot: Spot): void {
+  const s = scene.s;
   for (let i = 0; i < 9; i += 1) {
     const seed = h("div", "ddz-fx-seed");
     scene.felt.append(at(seed, spot));
@@ -636,56 +820,26 @@ async function tomatoFx(scene: Scene): Promise<void> {
   }
 }
 
-/** 番茄汁：三瓣摊开的汁 + 甩出去的水珠（一整颗圆看着像个红球，不是「打撒了」）。 */
-function juiceSplat(scene: Scene, spot: Spot): void {
+/**
+ * 扔番茄（照 `FX_ThrowTomato` 的 in 0.33 / fly 0.5 / hit 1.5）：
+ * 转着飞过去 → 落地压扁 → 汁滩摊开 + 汁水点子 + 果汁丝 + 果皮碎片 + 籽。
+ * 落地后要留一段「摊在那儿」的时间，不然一落地就没了，看不出打撒了。
+ */
+async function tomatoFx(scene: Scene): Promise<void> {
   const s = scene.s;
-  const lobes: { dx: number; dy: number; r: number }[] = [
-    { dx: 0, dy: 0, r: 30 },
-    { dx: -22, dy: 9, r: 19 },
-    { dx: 20, dy: 7, r: 16 },
-  ];
-  for (const [i, lobe] of lobes.entries()) {
-    const node = h("div", "ddz-fx-juice");
-    node.style.width = `${lobe.r * 2 * s}px`;
-    node.style.height = `${lobe.r * 1.5 * s}px`;
-    scene.felt.append(at(node, { x: spot.x + lobe.dx * s, y: spot.y + 8 * s + lobe.dy * s }));
-    anim(
-      node,
-      [
-        { transform: "translate(-50%, -50%) scale(.35)", opacity: 0 },
-        { transform: `translate(-50%, -50%) scale(${1.16 + i * 0.04})`, opacity: 1, offset: 0.3 },
-        { transform: "translate(-50%, -50%) scale(1.45)", opacity: 1 },
-      ],
-      { duration: 380 + i * 40, easing: "cubic-bezier(.2,.8,.4,1)" },
-    );
-    fadeLater(node, 1700 + i * 90, 460);
-  }
-  for (let i = 0; i < 5; i += 1) {
-    const drop = h("div", "ddz-fx-juice");
-    const r = rnd(3, 6);
-    drop.style.width = `${r * 2 * s}px`;
-    drop.style.height = `${r * 1.4 * s}px`;
-    scene.felt.append(at(drop, { x: spot.x, y: spot.y }));
-    const angle = rnd(-Math.PI, 0);
-    const far = rnd(46 * s, Math.min(92 * s, reach(scene, spot, 92 * s) / 1.15));
-    anim(
-      drop,
-      [
-        { transform: "translate(-50%, -50%) scale(.4)", opacity: 0 },
-        {
-          transform: `translate(calc(-50% + ${Math.cos(angle) * far}px), calc(-50% + ${Math.sin(angle) * far}px)) scale(1)`,
-          opacity: 1,
-          offset: 0.55,
-        },
-        {
-          transform: `translate(calc(-50% + ${Math.cos(angle) * far * 1.1}px), calc(-50% + ${rnd(30, 64) * s}px)) scale(.9)`,
-          opacity: 0.9,
-        },
-      ],
-      { duration: rnd(560, 760), delay: i * 24, easing: "cubic-bezier(.3,.6,.5,1)" },
-    );
-    fadeLater(drop, 1700, 350);
-  }
+  const tom = tomatoEl();
+  tom.style.scale = String(s);
+  await flyTo(scene, tom, scene.spot, -230, 520);
+  await squash(tom);
+  tom.remove();
+  scene.land();
+
+  const spot = scene.spot;
+  pulp(scene, spot);
+  juiceArcs(scene, spot);
+  drops(scene, spot);
+  peel(scene, spot);
+  seeds(scene, spot);
 }
 
 /* ---------------------------------------------------------------- 入口 */

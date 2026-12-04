@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>斗地主 · 牌面与道具（临时对照页）</title>
+    <link rel="stylesheet" href="/src/peer/game.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0e161c;
+      }
+      body {
+        padding: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: flex-start;
+      }
+      .stage {
+        width: 860px;
+        height: 560px;
+      }
+      .stage .ddz-table {
+        height: 100%;
+      }
+      .strip {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 10px;
+        border-radius: 14px;
+        background: #16232c;
+      }
+      .row {
+        display: flex;
+        gap: 4px;
+        align-items: flex-end;
+      }
+      .row.mini {
+        align-items: center;
+      }
+      .row .pc:not(.pc-mini) {
+        --card-h: 104px;
+        --card-w: 58px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage" id="stage"></div>
+    <div class="strip" id="strip"></div>
+    <script type="module">
+      import { cardEl, cardBackEl } from "/src/peer/game-cards.ts";
+      import { playProp } from "/src/peer/game-prop-fx.ts";
+
+      const q = new URLSearchParams(location.search);
+      const scene = q.get("scene") || "cards";
+      const mast = q.get("mast") === "1";
+
+      const stage = document.getElementById("stage");
+      const strip = document.getElementById("strip");
+
+      stage.innerHTML =
+        '<div class="ddz-table">' +
+        '<div class="ddz-felt">' +
+        '<div class="ddz-zone" data-seat="0"></div>' +
+        '<div class="ddz-seat" data-seat="1"><div class="ddz-av"></div></div>' +
+        '<div class="ddz-seat" data-seat="2"><div class="ddz-av"></div></div>' +
+        '<div class="ddz-hand"></div>' +
+        "</div>" +
+        "</div>";
+
+      const felt = stage.querySelector(".ddz-felt");
+      const hand = stage.querySelector(".ddz-hand");
+      const zone = stage.querySelector('.ddz-zone[data-seat="0"]');
+
+      // 手牌：JOKER JOKER 2 A K Q Q J J J 10 8 7 5 5 4 3
+      const HAND = [53, 52, 19, 51, 50, 49, 46, 44, 41, 39, 37, 35, 21, 17, 8, 4, 0];
+      for (const c of HAND) hand.append(cardEl(c, "hand"));
+      for (const c of [48, 44, 39, 35, 2]) zone.append(cardEl(c, "table"));
+
+      for (let i = 0; i < 6; i += 1) {
+        const s = document.createElement("div");
+        s.className = "ddz-stack";
+        s.append(cardBackEl("mini"), cardBackEl("mini"), cardBackEl("mini"));
+        strip.append(s);
+      }
+
+      const row1 = document.createElement("div");
+      row1.className = "row";
+      for (const c of [53, 52, 51, 50, 49, 46, 44, 41, 39, 35, 21]) row1.append(cardEl(c, "table"));
+      strip.prepend(row1);
+
+      const row2 = document.createElement("div");
+      row2.className = "row mini";
+      for (let c = 0; c < 20; c += 1) row2.append(cardEl(c, "mini"));
+      strip.append(row2);
+      const row3 = document.createElement("div");
+      row3.className = "row mini";
+      for (let c = 0; c < 4; c += 1) row3.append(cardBackEl("mini"));
+      for (const c of [53, 52, 51, 50]) row3.append(cardEl(c, "mini"));
+      strip.append(row3);
+
+      if (mast) {
+        document.documentElement.style.zoom = "1.5";
+      }
+
+      if (scene === "coffee" || scene === "tomato") {
+        const kind = scene;
+        const host = {
+          felt,
+          fromAv: stage.querySelector('.ddz-seat[data-seat="1"] .ddz-av'),
+          toAv: stage.querySelector('.ddz-seat[data-seat="2"] .ddz-av'),
+          pan: 0.2,
+          sfx: { whoosh() {}, splat() {} },
+        };
+        const START = 200;
+        setTimeout(() => playProp(kind, host), START);
+        const freeze = Number(q.get("freeze") || 0);
+        if (freeze) {
+          // 定格在演出第 freeze 毫秒：逐条动画停在同一时刻，截图才看得出路上 / 落地长什么样
+          setTimeout(() => {
+            const elapsed = freeze;
+            for (const a of document.getAnimations()) {
+              try {
+                const end = a.effect?.getComputedTiming?.().endTime ?? elapsed;
+                a.pause();
+                a.currentTime = Math.min(elapsed, typeof end === "number" ? end : elapsed);
+              } catch {
+                /* 停不下来的就让它继续跑 */
+              }
+            }
+          }, START + freeze + 30);
+        }
+      }
+    </script>
+  </body>
+</html>

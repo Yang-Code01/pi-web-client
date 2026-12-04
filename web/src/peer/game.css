@@ -160,7 +160,7 @@
   --gold: #f4cd76;
   --gold-d: #b5852f;
   --ink: #10261a;
-  --card-w: 74px;
+  --card-w: 58px;
   --card-h: 104px;
   height: 100%;
   min-height: 0;
@@ -603,7 +603,11 @@
   transform: translateX(-50%);
 }
 .ddz-zone .pc-table {
+  --pc-shift: -15%;
   margin-left: -18px;
+}
+.ddz-zone .pc-table:last-child {
+  --pc-shift: 0%;
 }
 .ddz-zone .pc-table:first-child {
   margin-left: 0;
@@ -678,7 +682,13 @@
   animation: ddz-stamp 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* ---------------------------------------------------------------- 牌面（纯 CSS） */
+/* ---------------------------------------------------------------- 牌面（纯 CSS）
+ *
+ * 照欢乐斗地主复刻（D524）：一张牌没有四个角标，只有一个「竖排大点数 + 花色」，
+ * 暖白灰牌面、大圆角、边上一道亮线。手牌是重叠铺开的，内容靠 `--pc-shift`
+ * 推到露出来的那半张里 —— 整摞才是这么看的，牌本身没有变窄。
+ * 三档尺寸都按 `--card-h` 走：手牌 104 / 出牌区 63 / 迷你 33。
+ */
 
 /* 手牌是重叠的：牌面里的文字/花色不接事件，点下去落到牌本身。 */
 .pc > * {
@@ -686,98 +696,129 @@
 }
 
 .pc {
-  --ink: #1b1b21;
+  --ink: #241c33;
+  --pc-shift: 0%;
   position: relative;
   flex: none;
   display: block;
-  border-radius: 6px;
-  background: linear-gradient(158deg, #ffffff, #f2f0e8 78%, #e4e0d2);
+  border-radius: 8px;
+  background: linear-gradient(160deg, #f7f6f4, #eae9e7 58%, #dfdedc);
   color: var(--ink);
   box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+    inset 0 -8px 12px rgba(120, 116, 108, 0.06),
+    0 3px 7px rgba(0, 0, 0, 0.34);
   user-select: none;
   transform-style: preserve-3d;
   will-change: transform;
 }
-.pc::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 4px;
-  border: 1px solid rgba(0, 0, 0, 0.055);
-  pointer-events: none;
-}
 .pc.red {
-  --ink: #c0392b;
-}
-.pc-c {
-  position: absolute;
-  top: 2px;
-  left: 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1;
-}
-.pc-c b {
-  font-size: calc(var(--card-h) * 0.19);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.pc-c i {
-  font-style: normal;
-  font-size: calc(var(--card-h) * 0.145);
-  margin-top: 1px;
+  --ink: #c9202a;
 }
 .pc-f {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 1px;
-  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: calc(var(--card-h) * 0.075);
+  transform: translateX(var(--pc-shift, 0%));
+  font-family: "Times New Roman", Georgia, "Songti SC", serif;
 }
-.pc-f b {
+/* 点数比实体扑克瘦一档：手牌重叠 48%，宽体数字会被下一张压住（真实牌也是窄身高对比的衬线） */
+.pc-rank {
+  display: block;
   font-size: calc(var(--card-h) * 0.34);
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  line-height: 0.94;
+  letter-spacing: -0.01em;
+  transform: scaleX(0.8);
+  transform-origin: center;
 }
-.pc-f i {
+.pc-suit {
   font-style: normal;
   font-size: calc(var(--card-h) * 0.19);
   line-height: 1;
+  margin-top: calc(var(--card-h) * 0.02);
 }
-.pc-c.pc-br {
-  top: auto;
-  left: auto;
-  right: 4px;
-  bottom: 2px;
-  transform: rotate(180deg);
+
+/* 大小王：竖排 JOKER + 左下角那个小丑，没有花色 */
+.pc.joker .pc-f {
+  padding-top: calc(var(--card-h) * 0.035);
 }
-.pc.joker .pc-f b {
+.pc-joker-word {
   writing-mode: vertical-rl;
-  font-size: calc(var(--card-h) * 0.21);
-  letter-spacing: 0.06em;
+  font-style: normal;
+  font-size: calc(var(--card-h) * 0.135);
+  font-weight: 600;
+  line-height: 1.02;
 }
-.pc.joker .pc-f i {
+.pc-jester {
+  position: absolute;
+  left: 9%;
+  bottom: 5%;
+  width: calc(var(--card-h) * 0.2);
+  height: calc(var(--card-h) * 0.2);
+  opacity: 0.8;
+}
+.pc-jester svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pc-joker-mark {
   display: none;
 }
-.pc.joker .pc-c.pc-br {
-  display: none;
+
+/* 背面：蓝底 + 亮边内框 + 四角小花 + 中间的小丑（照 Midcard_Back 那张牌背） */
+.pc.back {
+  background: linear-gradient(160deg, #679aee, #4d7fdb 46%, #3c67c5);
+  box-shadow:
+    inset 0 0 0 2px rgba(238, 245, 255, 0.9),
+    inset 0 0 0 3px rgba(32, 62, 118, 0.4),
+    0 3px 7px rgba(0, 0, 0, 0.36);
+  color: #b9d2fb;
 }
-.pc.joker .pc-c b {
-  font-size: calc(var(--card-h) * 0.17);
-  writing-mode: vertical-rl;
+.pc.back::before {
+  content: "";
+  position: absolute;
+  inset: 26% 16%;
+  border: 1px solid rgba(190, 215, 255, 0.32);
+  border-radius: 4px;
+  transform: rotate(45deg);
+}
+.pc.back::after {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border-radius: 6px;
+  border: 1px solid rgba(198, 220, 255, 0.5);
+  background:
+    radial-gradient(circle at 0 0, rgba(198, 220, 255, 0.95) 0 15%, transparent 19%),
+    radial-gradient(circle at 100% 0, rgba(198, 220, 255, 0.95) 0 15%, transparent 19%),
+    radial-gradient(circle at 0 100%, rgba(198, 220, 255, 0.95) 0 15%, transparent 19%),
+    radial-gradient(circle at 100% 100%, rgba(198, 220, 255, 0.95) 0 15%, transparent 19%);
+}
+.pc-emblem {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52%;
+  height: 52%;
+  transform: translate(-50%, -50%);
+  opacity: 0.55;
+}
+.pc-emblem svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .pc-hand {
   width: var(--card-w);
   height: var(--card-h);
 }
 .pc-table {
-  width: 46px;
+  width: 40px;
   height: 63px;
   --card-h: 63px;
 }
@@ -787,35 +828,27 @@
   --card-h: 33px;
   border-radius: 4px;
 }
-/* 迷你牌（对手摊牌 / 底牌）：只留左上角点数花色，中间的大字在 24px 宽里会糊成一团 */
-.pc-mini .pc-f,
-.pc-mini .pc-c.pc-br {
-  display: none;
-}
-/* 大小王没有花色，左上角那个竖排小标在 24px 里读不出来，就给它们留中间的字 */
-.pc-mini.joker .pc-f {
-  display: grid;
-}
-.pc.back {
-  background: repeating-linear-gradient(45deg, #2b5fa8 0 3px, #1d4079 3px 6px), #1d4079;
+/* 迷你牌（出牌区 / 底牌 / 记牌器）：33px 高里竖排 JOKER 读不出来，改用「大王 / 小王」两个字 */
+/* 迷你牌上的牌背：白边按比例收细，否则 24px 宽里那道边就占了三分之一 */
+.pc-mini.back {
   box-shadow:
-    0 2px 5px rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    inset 0 0 0 1px rgba(238, 245, 255, 0.92),
+    inset 0 0 0 2px rgba(32, 62, 118, 0.4),
+    0 2px 4px rgba(0, 0, 0, 0.32);
 }
-.pc.back::after {
-  inset: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 3px;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.34) 0 22%, transparent 24%),
-    linear-gradient(180deg, transparent 45%, rgba(255, 255, 255, 0.28) 46% 54%, transparent 55%);
+.pc-mini.back::after {
+  inset: 12%;
 }
-.pc.back .pc-c,
-.pc.back .pc-f {
+
+.pc-mini .pc-joker-word,
+.pc-mini .pc-jester {
   display: none;
 }
-.pc.back > span {
-  display: none;
+.pc-mini .pc-joker-mark {
+  display: block;
+  font-size: calc(var(--card-h) * 0.28);
+  line-height: 1.15;
+  text-align: center;
 }
 
 /* ---------------------------------------------------------------- 手牌 */
@@ -839,10 +872,15 @@
   margin-left: calc(var(--ov) * var(--card-w));
 }
 .ddz-hand .pc-hand {
+  /* 重叠 48%：内容往左挪到露出来的那一半中间（最后一张整张露着，只挪一点） */
+  --pc-shift: -26%;
   transform: translateY(var(--drop, 0px)) rotate(var(--tilt, 0deg));
   transition:
     transform 0.14s ease-out,
     box-shadow 0.14s;
+}
+.ddz-hand .pc-hand:last-child {
+  --pc-shift: -8%;
 }
 .ddz-hand .pc-hand.pickable {
   cursor: pointer;
@@ -1527,8 +1565,8 @@
     gap: 8px;
   }
   .ddz-table {
-    --card-w: 50px;
-    --card-h: 70px;
+    --card-w: 44px;
+    --card-h: 76px;
     --av: 40px;
     padding: 8px;
   }
@@ -1866,34 +1904,6 @@
   background: linear-gradient(180deg, #ff8a6a, #d63a24 60%, #a9210f);
 }
 
-/* 扑克：白底 + 衬线数字，红黑分明 */
-.pc {
-  border-radius: 7px;
-  background: linear-gradient(170deg, #fffefa, #f7f3e7 80%, #eae5d6);
-  box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.4),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.09);
-  font-family: "Times New Roman", Georgia, "Songti SC", serif;
-}
-.pc-c b,
-.pc-f b {
-  font-family: inherit;
-  font-weight: 700;
-}
-.pc.red {
-  --ink: #cf3327;
-  color: var(--ink);
-}
-.pc.back {
-  background:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.1) 0 5px, transparent 5px 11px),
-    linear-gradient(160deg, #3f6fb8, #274a86 60%, #1b3563);
-  box-shadow:
-    0 5px 12px rgba(0, 0, 0, 0.42),
-    inset 0 0 0 2px rgba(222, 236, 255, 0.8),
-    inset 0 0 0 3px rgba(22, 44, 84, 0.55);
-}
-
 /* 出牌按钮：金色胶囊（出牌）/ 半透明玻璃（不出、提示） */
 .ddz-btn {
   border-radius: 999px;
@@ -2098,6 +2108,9 @@
 .ddz-fx-skin,
 .ddz-fx-seed,
 .ddz-fx-juice,
+.ddz-fx-drop,
+.ddz-fx-arc,
+.ddz-fx-molten,
 .ddz-fx-petal,
 .ddz-fx-glow,
 .ddz-fx-steam,
@@ -2110,91 +2123,65 @@
   will-change: transform;
 }
 
-/* 星巴克外带杯：锥形杯身 + 绿带 + 塞壬，杯口露一圈咖啡 */
+/* 白瓷杯 + 托碟（照 chabei）：杯口一圈金线，咖啡从底下涨上来 */
 .ddz-fx-cup {
-  width: 46px;
-  height: 56px;
-}
-.ddz-fx-cup-body {
-  position: absolute;
-  left: 3px;
-  bottom: 0;
-  width: 40px;
+  z-index: 8; /* 压在茶汤上面：那股水要看着是浇进杯里，不是插了根吸管 */
+  width: 56px;
   height: 50px;
-  overflow: hidden;
-  clip-path: polygon(3% 0, 97% 0, 84% 100%, 16% 100%);
-  background: linear-gradient(100deg, #ffffff 0 26%, #f2f1ec 46%, #d9d8d2 78%, #c9c8c2 100%);
-  box-shadow: inset -6px 0 10px rgba(0, 0, 0, 0.1);
 }
-.ddz-fx-cup-body::after {
-  content: "";
+.ddz-fx-cup-svg {
   position: absolute;
   inset: 0;
-  background: linear-gradient(rgba(0, 0, 0, 0.06), transparent 18%, transparent 82%, rgba(0, 0, 0, 0.12));
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .ddz-fx-fill {
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: 38%;
+  bottom: 26%;
+  overflow: hidden;
+  clip-path: polygon(2% 0, 98% 0, 90% 100%, 10% 100%);
+}
+.ddz-fx-fill i {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   height: 0;
-  background: linear-gradient(#8a5527, #35200f);
-  transition: height 0.4s linear;
+  background: linear-gradient(#c48a4a, #8a5520 34%, #4a2a12);
+  transition: height 0.5s linear;
 }
-.ddz-fx-cup.full .ddz-fx-fill {
-  height: var(--fill, 17px);
-}
-.ddz-fx-foam {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 4px;
-  background: rgba(198, 150, 96, 0.92);
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-.ddz-fx-cup.foam .ddz-fx-foam {
-  opacity: 1;
-}
-.ddz-fx-band {
-  position: absolute;
-  left: -12%;
-  right: -12%;
-  top: 46%;
-  height: 21%;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(#126b47, #0a4f34);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.25),
-    0 -2px 5px rgba(0, 0, 0, 0.28);
-}
-.ddz-fx-band svg {
-  width: 15px;
-  height: 15px;
-  opacity: 0.95;
+.ddz-fx-cup.full .ddz-fx-fill i {
+  height: 100%;
 }
 .ddz-fx-mouth {
   position: absolute;
-  left: 3px;
-  bottom: 44px;
-  width: 40px;
-  height: 9px;
+  left: 25.5%;
+  right: 25.5%;
+  top: 34.4%;
+  height: 5.4%;
   border-radius: 50%;
   opacity: 0;
-  transition: opacity 0.2s;
-  background: radial-gradient(closest-side, #7a4a20, #b98456 78%, #d8cfc2 100%);
+  transition: opacity 0.24s 0.2s;
+  background: radial-gradient(closest-side, #6f4318, #a9723f 68%, #d8c4a4 100%);
 }
 .ddz-fx-cup.full .ddz-fx-mouth {
   opacity: 1;
 }
 
-/* 手绘咖啡壶 */
+/* 青花瓷茶壶：白瓷 + 描金，飞过去自己歪过来倒（照 FX_ChaHu） */
 .ddz-fx-pot {
-  width: 60px;
-  height: 44px;
+  width: 72px;
+  height: 54px;
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.42));
+}
+.ddz-fx-pot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 /* 蛋 / 番茄 / 花瓣这些还是 emoji 的（飞的那一捧花、座位上开的那朵） */
@@ -2241,6 +2228,28 @@
   border-radius: 50%;
   background: radial-gradient(closest-side, rgba(214, 33, 26, 0.95), rgba(150, 16, 12, 0.72) 52%, transparent 76%);
 }
+.ddz-fx-juice.core {
+  background: radial-gradient(closest-side, rgba(238, 92, 56, 0.98), rgba(186, 40, 26, 0.92) 62%, transparent 82%);
+}
+/* 汁水点子：圆里带一点籽的影子 */
+.ddz-fx-drop {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 26%, rgba(255, 176, 148, 0.85) 0 16%, transparent 22%),
+    radial-gradient(circle at 62% 64%, rgba(255, 214, 160, 0.75) 0 8%, transparent 12%),
+    radial-gradient(closest-side, #e8482a, #b3251a 72%, #8d160e);
+}
+/* 汁丝：打撒时甩出去的细长弧线 */
+.ddz-fx-arc {
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(178, 32, 22, 0.25), #d8392a 62%, rgba(236, 96, 60, 0.95));
+}
+/* 浇进杯口溅起来的茶汤珠子 */
+.ddz-fx-molten {
+  border-radius: 50%;
+  background: #b5762f;
+  box-shadow: 0 0 3px rgba(60, 30, 8, 0.55);
+}
 .ddz-fx-petal {
   border-radius: 60% 40% 55% 45%;
   background: linear-gradient(140deg, #ffc0d8, #f2548c);
@@ -2257,12 +2266,13 @@
   background: rgba(255, 255, 255, 0.4);
   filter: blur(4px);
 }
+/* 浇下来的那股茶汤：细、有点透光，别画成一根棕色棍子 */
 .ddz-fx-stream {
-  width: 6px;
-  border-radius: 3px;
+  width: 5px;
+  border-radius: 999px;
   transform-origin: top center;
-  background: linear-gradient(#7a4a20, rgba(122, 74, 32, 0.75));
-  box-shadow: 0 0 7px rgba(80, 46, 18, 0.55);
+  background: linear-gradient(90deg, rgba(122, 74, 32, 0.55), #c08a46 42%, #8a5520 78%, rgba(110, 66, 26, 0.6));
+  box-shadow: 0 0 6px rgba(70, 40, 14, 0.45);
 }
 .ddz-fx-ripple {
   border-radius: 50%;

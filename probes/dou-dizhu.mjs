@@ -582,6 +582,73 @@ if (!NO_UI) {
   );
   check("底牌亮出 3 张", (await pages[0].page.locator(".ddz-holes .pc").count()) === 3);
 
+  // 牌面照欢乐斗地主复刻（D524）：一张牌只有「大点数 + 花色」，没有四个角标。
+  // 关键不是长得像，而是**内容必须落在露出来的那半张里**：手牌重叠 48%，
+  // 点数一宽就会被下一张压住 —— 那正是照抄截图时最容易翻车的地方。
+  const cardFace = await pages[0].page.evaluate(() => {
+    const cards = [...document.querySelectorAll(".ddz-hand .pc")];
+    const paint = (el) => {
+      const r = el.getBoundingClientRect();
+      return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+    };
+    let over = 0;
+    let missing = 0;
+    let outside = 0;
+    const jokers = cards.filter((c) => c.classList.contains("joker")).length;
+    let jokerWords = 0;
+    for (let i = 0; i < cards.length; i += 1) {
+      const card = cards[i];
+      const rank = card.querySelector(".pc-rank");
+      const suit = card.querySelector(".pc-suit");
+      if (card.classList.contains("joker")) {
+        if (card.querySelector(".pc-joker-word")) jokerWords += 1;
+        continue;
+      }
+      if (!rank || !suit) {
+        missing += 1;
+        continue;
+      }
+      const cr = paint(card);
+      const rr = paint(rank);
+      const sr = paint(suit);
+      // 下一张压过来的左沿 = 这张牌实际能被看见的右边界（最后一张整张露着）
+      const edge = i + 1 < cards.length ? paint(cards[i + 1]).l : cr.r;
+      if (rr.r > edge + 1 || sr.r > edge + 1) over += 1;
+      if (rr.l < cr.l - 1 || sr.b > cr.b + 1) outside += 1;
+    }
+    const f = document.querySelector(".ddz-hand .pc:not(.joker)");
+    const style = f ? getComputedStyle(f) : null;
+    const box = document.querySelector(".ddz-holes .pc.back, .ddz-seat .pc.back, .pc.back");
+    return {
+      cards: cards.length,
+      missing,
+      over,
+      outside,
+      jokers,
+      jokerWords,
+      radius: style ? parseFloat(style.borderTopLeftRadius) : 0,
+      faceShadow: style ? style.boxShadow : "",
+      hasBackFrame: Boolean(box && getComputedStyle(box, "::after").borderTopWidth !== "0px"),
+      hasEmblem: Boolean(box && box.querySelector(".pc-emblem")),
+    };
+  });
+  check(
+    "牌面：每张都有大点数 + 花色（王是竖排 JOKER）",
+    cardFace.missing === 0 && cardFace.jokerWords === cardFace.jokers,
+    JSON.stringify({ missing: cardFace.missing, jokers: cardFace.jokers, words: cardFace.jokerWords }),
+  );
+  check(
+    "牌面：点数不越过下一张牌压过来的边",
+    cardFace.over === 0 && cardFace.outside === 0,
+    JSON.stringify({ over: cardFace.over, outside: cardFace.outside }),
+  );
+  check(
+    "牌面：大圆角 + 一条亮边（不是纯白硬片）",
+    cardFace.radius >= 6 && /inset/.test(cardFace.faceShadow),
+    JSON.stringify(cardFace),
+  );
+  check("牌背：内框 + 中间那个小丑都在", cardFace.hasBackFrame && cardFace.hasEmblem, JSON.stringify(cardFace));
+
   // 出牌按钮要等页面拿到「轮到我」的那份快照（500ms 轮询），最多等 5 秒。
   const myTurn = await (async () => {
     for (let round = 0; round < 20; round++) {
