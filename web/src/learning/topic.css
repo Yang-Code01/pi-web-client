@@ -41,6 +41,8 @@
 .tp-list {
   display: flex;
   flex: 1 1 auto;
+  /* 行方向的另一栏是目录：这里得允许被压窄，否则长句会把目录挤出弹窗。 */
+  min-width: 0;
   flex-direction: column;
   gap: 18px;
   min-height: 0;
@@ -528,4 +530,244 @@
   gap: 10px;
   align-items: flex-start;
   margin: auto 0;
+}
+
+/* ---------------------------------------------------------------- 左目录与地图（#869） */
+
+/* 两栏：目录 | 问答。底栏与顶栏在 `.learning-root` 那一条列里（这里是中间的 `.tp-main`）。 */
+.tp-main {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 14px;
+  min-height: 0;
+  /* 地图盖在问答区上面（窄版目录也是），所以这里是定位祖宗。 */
+  position: relative;
+}
+
+/* 左栏：自己滚，不跟着问答一起滚。 */
+.tp-toc {
+  display: flex;
+  flex: 0 0 192px;
+  flex-direction: column;
+  gap: 2px;
+  align-self: stretch;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  border-right: 1px solid var(--line);
+}
+
+.tp-toc[hidden] {
+  display: none;
+}
+
+.toc-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-1) var(--mac-ease),
+    border-color var(--dur-1) var(--mac-ease);
+}
+
+/* 缩进就是层级：deep 一级多缩一格（不用树线，也不在 JS 里算像素）。 */
+.toc-chain {
+  padding-left: calc(8px + min(var(--depth, 1), 8) * 12px);
+}
+
+.toc-row:hover {
+  background: var(--panel-2);
+}
+
+.toc-row.on {
+  border-left-color: var(--accent);
+  background: var(--panel-3);
+}
+
+.toc-q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 链那一行的出处小字：让人一眼看出它从哪段话长出来。 */
+.toc-from {
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toc-cap {
+  margin: 8px 0 2px;
+  padding: 0 8px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* 跳过去的那一块闪一下（只改底色，不位移）。 */
+.lp-turn.flash,
+.lp-open.flash {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* 顶上那颗「回到刚才那一页」：只有从地图跳过来之后才出现。 */
+.tp-back {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  padding: 3px 9px;
+  border-color: var(--accent);
+  font-size: 11px;
+}
+
+.tp-back[hidden] {
+  display: none;
+}
+
+/* 地图：一条线一块，从左往右；整块盖在问答区上。 */
+.tp-map {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--mac-shadow-panel);
+}
+
+.tp-map[hidden] {
+  display: none;
+}
+
+.tp-map-board {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.tp-map-block {
+  display: flex;
+  flex: 0 0 178px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  /* 层级用「往下错开」表示：链块比它挂的那一条低一点，像挂在它下面。 */
+  margin-top: calc(min(var(--depth, 0), 4) * 12px);
+}
+
+.tp-map-block[data-depth="0"] {
+  margin-top: 0;
+}
+
+.tp-map-head {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+
+.tp-map-head:hover {
+  background: var(--panel-3);
+}
+
+.tp-map-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.tp-map-row {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--mac-ease);
+}
+
+.tp-map-row:hover {
+  background: var(--panel-3);
+}
+
+.tp-map-empty {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* 顶上那颗「目录」：宽的时候不出现（窄版那条 `@container` 负责把它放出来）。 */
+.tp-toc-btn {
+  display: none;
+}
+
+/* 窄弹窗（判据是这一栏自己的宽度，不是视口）：目录收成顶上一颗按钮 + 浮层。 */
+@container (max-width: 640px) {
+  .tp-toc-btn {
+    display: inline-flex;
+  }
+
+  .tp-toc {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 5;
+    display: none;
+    width: 220px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: var(--mac-shadow-menu);
+  }
+
+  .tp-toc.open {
+    display: flex;
+  }
+}
+
+/* 「一页都没有」时那颗按钮也别露出来（要盖住上面 `@container` 里那条 `display`）。 */
+.tp-toc-btn[hidden] {
+  display: none;
 }

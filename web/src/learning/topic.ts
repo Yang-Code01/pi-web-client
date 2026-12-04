@@ -28,6 +28,9 @@ import { AnswerView, paintAnswer } from "./answer.ts";
 import { filesOf, startersOf, titleOf } from "./blocks.ts";
 import { button, el } from "./dom.ts";
 import { ThreadBody, threadQa } from "./thread.ts";
+import { outlineOf, type Outline } from "./pages.ts";
+import { Toc, type JumpKind } from "./toc.ts";
+import { LearningMap, type MapFrom } from "./map.ts";
 import {
   modelKeyOf,
   modelRefOfKey,
@@ -65,6 +68,16 @@ class TopicPage {
   private readonly title = el("h1", "ln-title", "");
   private readonly chip = button(tr("默认模型"), "tp-chip");
   private readonly trashBtn = button(tr("回收处"), "ln-btn");
+  private readonly tocBtn = button(tr("目录"), "ln-btn tp-toc-btn");
+  private readonly mapBtn = button(tr("地图"), "ln-btn");
+  /** 左目录（#869）：一页一行，追问链缩进挂在它出自的那一页下。 */
+  private readonly toc: Toc;
+  /** 地图（#869）：一条线一块，点一行跳过去。 */
+  private readonly map: LearningMap;
+  /** 左目录 + 问答区的容器（窄版里目录是它上面的浮层）。 */
+  private readonly main = el("div", "tp-main");
+  /** 「回到刚才那一页」：只有从地图跳过来之后才出现（跳完记住来处，见 `mapJump`）。 */
+  private readonly backChip = button(tr("回到刚才那一页"), "ln-btn tp-back");
   private readonly status = el("p", "tp-status");
   private readonly input = document.createElement("textarea");
   private readonly send = button(tr("发一句"), "ln-go tp-send");
@@ -87,6 +100,11 @@ class TopicPage {
   private reqSeq = 0;
   /** 正在回答时的那一条：`abort()` 就是停止。 */
   private running: AbortController | null = null;
+  /** 目录与地图共用的那份模型（每次 `paint` 重算一次）。 */
+  private outline: Outline | null = null;
+  /** 从地图跳过来之前的落脚点（`null` 表示现在没有「回去」这件事）。 */
+  private mapFrom: MapFrom | null = null;
+  /** 正在回答那条的滚动监听要不要继续跟着换当前页（回答时列表在长，别抢）。 */
   private closed = false;
 
   constructor(root: HTMLElement, slug: string, host: TopicHost) {
@@ -108,6 +126,25 @@ class TopicPage {
     });
     this.body.node.classList.add("tp-list");
     this.list = this.body.node;
+    this.toc = new Toc({ onJump: (key, kind) => this.jumpTo(key, kind) });
+    this.map = new LearningMap({ onJump: (key, kind, from) => this.mapJump(key, kind, from) });
+    this.tocBtn.onclick = () => this.toc.toggle();
+    this.mapBtn.onclick = () => {
+      if (this.map.opened) this.map.close();
+      else if (this.outline) this.map.open(this.outline, this.here());
+    };
+    this.backChip.hidden = true;
+    this.backChip.onclick = () => {
+      const from = this.mapFrom;
+      this.mapFrom = null;
+      this.backChip.hidden = true;
+      if (from) this.backTo(from);
+    };
+  }
+
+  /** 现在站在哪儿（打开地图前记下来，跳完据此回去）。 */
+  private here(): MapFrom {
+    return { key: this.currentKey(), scrollTop: this.list.scrollTop };
   }
 
   /** 挂上去：先画骨架（历史那一格写「正在读取…」），再去取数据。 */
@@ -124,7 +161,9 @@ class TopicPage {
     this.chip.onclick = () => this.askModel();
     this.trashBtn.hidden = !writable;
     this.trashBtn.onclick = () => void this.toggleTrash();
-    acts.append(this.trashBtn, this.chip);
+    this.mapBtn.title = tr("一条线一块：点一行跳到那一页");
+    this.tocBtn.title = tr("页目录");
+    acts.append(this.trashBtn, this.tocBtn, this.mapBtn, this.chip);
     head.append(acts);
 
     this.input.className = "ln-input tp-input";
@@ -145,7 +184,12 @@ class TopicPage {
 
     this.status.hidden = true;
     this.list.append(el("p", "ln-muted", tr("正在读取…")));
-    this.root.replaceChildren(head, this.status, this.list, this.foot);
+    this.main.append(this.toc.node, this.map.node, this.list, this.backChip);
+    this.root.replaceChildren(head, this.status, this.main, this.foot);
+    // 滚动到哪一页就把目录上哪一行点亮（目录自己是不知道滚动位置的）。
+    this.list.onscroll = () => this.syncCurrent();
+    // 地图开着时 Esc 先收地图，而不是把整扇 Learning 关掉（主站那条 Esc 在 `main.ts` 里往下传）。
+    window.addEventListener("keydown", this.onKey, true);
     window.addEventListener("message", this.onMessage);
     void this.load();
     return () => {
@@ -154,6 +198,7 @@ class TopicPage {
       this.running = null;
       this.body.dispose();
       window.removeEventListener("message", this.onMessage);
+      window.removeEventListener("keydown", this.onKey, true);
     };
   }
 
@@ -203,8 +248,85 @@ class TopicPage {
       if (this.starters.length) after.push(this.starterBox());
     }
     this.body.paint(detail, before, after);
+    // 目录与地图用同一份模型：两处各推一遍层级，迟早对不上（见 `pages.ts` 开头那段）。
+    this.outline = outlineOf({ qa: detail.qa, chains: detail.chains, hasOpening: Boolean(this.draft) });
+    this.toc.paint(this.outline);
+    this.tocBtn.hidden = this.outline.toc.length === 0;
+    this.toc.setCurrent(this.currentKey());
+    this.backChip.hidden = this.mapFrom === null;
     if (!this.host.readonly) this.input.focus();
     this.scrollToEnd();
+  }
+
+  // ------------------------------------------------------------ 目录与地图（#869）
+
+  /** Esc：地图开着先收地图，窄版目录开着先收目录 —— 别一按就把整扇 Learning 关掉。 */
+  private readonly onKey = (ev: KeyboardEvent): void => {
+    if (ev.key !== "Escape") return;
+    if (this.map.opened) {
+      this.map.close();
+    } else if (this.toc.node.classList.contains("open")) {
+      this.toc.toggle(false);
+    } else return;
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+
+  /** 现在站在哪一行：滚动位置推到的那一页。没有目录时是空串。 */
+  private currentKey(): string {
+    const pages = this.outline?.toc ?? [];
+    if (!pages.length) return "";
+    const top = this.list.getBoundingClientRect().top + 24;
+    let current = pages[0].key;
+    for (const page of pages) {
+      const at = this.target(page.key);
+      if (at && at.getBoundingClientRect().top <= top) current = page.key;
+    }
+    return current;
+  }
+
+  private syncCurrent(): void {
+    // 地图盖着的时候别在背后改「当前页」：那会变成地图关掉时的落点。
+    if (this.map.opened) return;
+    this.toc.setCurrent(this.currentKey());
+  }
+
+  /** 一行指向的节点：开题那段是底稿那一格，其余是那条回答。 */
+  private target(key: string): HTMLElement | null {
+    if (key === "opening") {
+      return this.list.querySelector<HTMLElement>(".lp-open") ?? this.list.querySelector<HTMLElement>(".lp-ask");
+    }
+    return this.list.querySelector<HTMLElement>(`[data-qa="${key}"]`);
+  }
+
+  /** 跳到那一页 / 那条链：页是就地滚过去，链是换路由去它的整页。 */
+  private jumpTo(key: string, kind: JumpKind): void {
+    this.toc.toggle(false);
+    if (kind === "chain") {
+      this.host.openChain(key);
+      return;
+    }
+    const at = this.target(key);
+    if (!at) return;
+    const delta = at.getBoundingClientRect().top - this.list.getBoundingClientRect().top - 8;
+    this.list.scrollTop += delta;
+    flash(at);
+    this.toc.setCurrent(key);
+  }
+
+  /** 从地图跳过来：记下来处，跳完给一颗「回到刚才那一页」。 */
+  private mapJump(key: string, kind: JumpKind, from: MapFrom): void {
+    this.mapFrom = from;
+    this.jumpTo(key, kind);
+    if (kind !== "chain") this.backChip.hidden = false;
+  }
+
+  /** 回到跳之前那一页与滚动位置（「回到刚才那一页」那颗按钮）。 */
+  private backTo(from: MapFrom): void {
+    this.toc.setCurrent(from.key);
+    this.list.scrollTop = from.scrollTop;
+    const at = this.target(from.key);
+    if (at) flash(at);
   }
 
   /** 底稿那一格：照回答的画法画（同一套块），标题写「底稿」。 */
@@ -329,6 +451,9 @@ class TopicPage {
   }
 
   private async loadTrash(): Promise<void> {
+    // 回收处开着时把目录收起：那一栏的每一行都指不到东西（那些页已经不在这一页上）。
+    this.toc.node.hidden = true;
+    this.tocBtn.hidden = true;
     try {
       this.trash = (await listDeletedChains({ ws: this.host.ws(), slug: this.slug })).items;
     } catch (err) {
@@ -536,4 +661,10 @@ class TopicPage {
  */
 export function mountTopic(root: HTMLElement, slug: string, host: TopicHost): () => void {
   return new TopicPage(root, slug, host).mount();
+}
+
+/** 跳过去的那一块闪一下，让人知道「到的是这儿」（只改背景，不位移）。 */
+function flash(node: HTMLElement): void {
+  node.classList.add("flash");
+  window.setTimeout(() => node.classList.remove("flash"), 900);
 }

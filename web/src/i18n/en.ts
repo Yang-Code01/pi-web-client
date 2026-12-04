@@ -1733,6 +1733,16 @@ export const en: Dict = {
   "回到这一页": "Back to this page",
   "回收处里还没有删掉的追问。": "No follow-up chains have been deleted yet.",
   "{n} 轮 · 删于 {p1}": "{n} rounds · deleted {p1}",
+  // ---- Learning 左目录与地图（#869）
+  "页目录": "Page outline",
+  "地图": "Map",
+  "一条线一块：点一行跳到那一页": "One strand per block: click a row to jump there",
+  "出处于「{p1}」": "from “{p1}”",
+  "找不到出处": "Source page is gone",
+  "回到刚才那一页": "Back to where you were",
+  "这一段就是底稿": "This is the draft",
+  "这一条还没有问答": "This strand has no questions yet",
+  "（没有写问题）": "(no question written)",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
   "这个块不是一张 SVG": "That block is not an SVG",
   这张图是空的: "That image is empty",
