@@ -115,7 +115,7 @@ function postJson<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin", ...init });
   if (!res.ok) {
     const error = await failOf(res, await res.text().catch(() => ""));

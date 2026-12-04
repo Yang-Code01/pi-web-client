@@ -137,7 +137,7 @@ import { DEFAULT_REMOTE } from "./review-conv.ts";
 import { writeGrant } from "./reviewgrant.ts";
 import { localRepoName } from "./gitpr.ts";
 import { FileIndex, autoScanOnBoot, normalizeSort } from "./fileindex.ts";
-import { RotatingLog, LogStorm, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
+import { createBridgeLog, logMaxBytes, logMaxLinesPerSecond } from "./logfile.ts";
 import {
   changelog,
   installLockExt,
@@ -230,6 +230,7 @@ import { handleJira, readAttachmentRoot } from "./jira.ts";
 import { REMINDER_TAG, startReminderLoop } from "./attendance-reminder.ts";
 import { handleMail, handleMailTool, type MailConfirmRequest } from "./mail.ts";
 import { handleAttendance } from "./attendance.ts";
+import { handleRmsTool } from "./rms.ts";
 import { handleSysmanage } from "./sysmanage.ts";
 import { handleHotdeploy } from "./hotdeploy.ts";
 import { UpdatesLan } from "./updates-lan.ts";
@@ -809,17 +810,8 @@ async function main(): Promise<void> {
   /* D396：日志有上限（默认 8 MB，保留一代 `.1`），而且一秒超过 500 行就只记一条风暴摘要。
      以前是纯 append，一份探针 / 测试桥能写到 GB 级 —— 关键是那条路是 **同步** 写，
      1500 行/秒时桥自己先卡死。 */
-  const logFile = new RotatingLog(statePath("logs", "bridge.log"), logMaxBytes());
-  const logOut = (line: string) => {
-    console.log(line);
-    try {
-      logFile.write(line);
-    } catch {
-      /* ignore */
-    }
-  };
-  const logStorm = new LogStorm(logOut, logMaxLinesPerSecond());
-  const log = (msg: string) => logStorm.write(`${new Date().toISOString()} ${msg}`);
+  // 控制台管道断了就永久只写文件（见 logfile.ts 的 ConsoleGate）。
+  const log = createBridgeLog(statePath("logs", "bridge.log"), logMaxBytes(), logMaxLinesPerSecond());
 
   log(`${APP_NAME} ${VERSION} — pi ${piVersion} @ ${pi.cli}`);
   // Q-032: 扩展丢了就只剩「模型把表单写成文字」，而那是无声的。启动时把在场情况写进日志。
@@ -840,9 +832,18 @@ async function main(): Promise<void> {
   // Last line of defence: a single stray stream error used to kill the whole bridge (and with it
   // every connected client). Log it loudly and keep serving — sessions each own their child and
   // their file tail, so the rest of the server stays consistent.
+  // 处理器自己 log() 时如果又炸（EPIPE、ENOSPC……），不能再回头进同一个处理器：
+  // 递归一圈就是几十行栈，几秒钟就能把日志刷到 GB 级。
+  let surviving = false;
   const survive = (kind: string) => (err: unknown) => {
-    const e = err as any;
-    log(`${kind}: ${(e?.stack ?? e?.message ?? String(err)).toString().slice(0, 4000)}`);
+    if (surviving) return;
+    surviving = true;
+    try {
+      const e = err as any;
+      log(`${kind}: ${(e?.stack ?? e?.message ?? String(err)).toString().slice(0, 4000)}`);
+    } finally {
+      surviving = false;
+    }
   };
   process.on("uncaughtException", survive("uncaughtException"));
   process.on("unhandledRejection", survive("unhandledRejection"));
@@ -1094,6 +1095,9 @@ async function main(): Promise<void> {
       });
       return json(res, reply.status, reply.body);
     }
+
+    // RMS 一键启动的工具口（loopback only）：只认回环对端 + 会话级令牌，动作与页面那套一样。
+    if (await handleRmsTool(req, res, url, publicReq, (t) => sessions.byLoopbackToken(t))) return;
 
     // ------------------------------------------------------------ GitHub 壳的工具口 (loopback only)
     // `gh` 壳跑在子进程里，比页面更没有 cookie：和 /api/mail/tool、/api/preview/open 一样站在
@@ -2127,9 +2131,7 @@ async function main(): Promise<void> {
           const mark = String(body?.mark ?? "");
           return json(res, 200, { ok: true, state: markFinding(repo, key, isMark(mark) ? mark : "", session) });
         }
-        if (url.pathname === "/api/review/clean") {
-          return json(res, 200, { ok: true, state: cleanRuns(repo, session) });
-        }
+        if (url.pathname === "/api/review/clean") return json(res, 200, { ok: true, state: cleanRuns(repo, session) });
       } catch (err: any) {
         return json(res, 200, {
           ok: false,
@@ -2875,9 +2877,7 @@ async function main(): Promise<void> {
       return out.ok ? json(res, 200, out) : json(res, 400, { error: out.message });
     }
 
-    if (url.pathname === "/api/sessions") {
-      return json(res, 200, { sessions: sessions.list(), tunnel: tunnel.state });
-    }
+    if (url.pathname === "/api/sessions") return json(res, 200, { sessions: sessions.list(), tunnel: tunnel.state });
 
     // 设置 → 工具 → 上下文洞察：跨会话的 Token / 费用 / 技能 / 工具 / 项目汇总。
     // 读取所有 ctxlog 的聚合，不把逐请求正文搬出桥；解析结果按文件 mtime/size 缓存。

@@ -27,6 +27,7 @@ import {
   removeNext,
   removeStep,
   updateStep,
+  wfT,
   workflowProblems,
   type NewStep,
   type SourcedWorkflow,
@@ -58,11 +59,6 @@ export interface WorkflowGraphHost {
   workflowEvidence(state: WorkflowState): Map<string, number>;
   /** 重画右栏队列里的工作流面板。 */
   renderQueue(): void;
-}
-
-/** 内置流程的文字是翻译键；自定义的是用户写的原文，不能再过 tr（`|`、`{}` 会被吃掉）。 */
-export function wfT(workflow: Workflow, text: string): string {
-  return (workflow as SourcedWorkflow).origin === "builtin" ? tr(text) : text;
 }
 
 /** 弹窗标题旁的来源徽标文字。 */

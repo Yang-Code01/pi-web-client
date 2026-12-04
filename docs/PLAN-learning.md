@@ -1,7 +1,7 @@
 # PLAN · Learning（默认隐藏的 AI 讲解台）
 
 > 状态：**设计定稿待批，代码未写**。每一条结论都来自 2026-12-03 与用户逐条拷问的结果（决策树已走完，没有默认假设）。行号基于 `origin/main` 的 `ce335745`，实现时会漂移，以函数名为准。
-> 决策记录见 `docs/DECISIONS.md` 的 D521~D523；词条见 `GLOSSARY.md`。
+> 决策记录见 `docs/DECISIONS.md` 的 D526~D528；词条见 `GLOSSARY.md`。
 > 追踪：issue #862（行为规格，labelled `ready-for-agent`）/ PR #861（本文件）。
 
 ## 0. 一句话
