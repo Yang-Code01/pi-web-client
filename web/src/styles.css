@@ -2458,7 +2458,8 @@ html[data-ui="mac"] .peer-frame {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 7px 10px;
+  /* 左边 12px 是 `.tool` 的内边距：计划卡的主行要和同一栏的工具卡、问答卡对齐（右边留给 ▾）。 */
+  padding: 7px 10px 7px 12px;
   color: var(--dim);
   text-align: left;
   cursor: pointer;
@@ -2520,6 +2521,10 @@ html[data-ui="mac"] .peer-frame {
 /* 作者样式里的 display 会盖过 UA 的 [hidden]{display:none}（同 .skillgroup 的处理），显式兜一下。 */
 .todo-updates[hidden] {
   display: none;
+}
+/* 失败的轮次才收原始输出（见 chat.ts 的 liveOut）：卡自己没有 padding，缩进按更新列表给，别贴边框。 */
+.todo-group > .out {
+  padding: 0 12px 8px 30px;
 }
 .todo-update {
   display: flex;
@@ -3129,7 +3134,7 @@ html[data-ui="mac"] .peer-frame {
   font-size: 11px;
   display: flex;
   gap: 8px;
-  /* 工具行折成两排时（D529），状态行贴第一排起：居中会把它挂在两排中间，像多出来的一颗。 */
+  /* 工具行折成两排时（D530），状态行贴第一排起：居中会把它挂在两排中间，像多出来的一颗。 */
   align-items: flex-start;
   flex-wrap: wrap;
   row-gap: 4px;
@@ -3204,7 +3209,7 @@ html[data-ui="mac"] .peer-frame {
   gap: 4px;
   min-width: 0;
   max-width: 100%;
-  /* D529：`min-content` 基准（D471 的教训：换行只看 flex-basis）。写 `auto` 时基准是整排内容
+  /* D530：`min-content` 基准（D471 的教训：换行只看 flex-basis）。写 `auto` 时基准是整排内容
      （700 多像素），于是连**它旁边那一行**的一百多像素状态行也留不住，整排自己掉到第二行、
      再在第二行里折一次 —— 三行，左边全空。`min-content` 只声明「我最宽的一颗有多宽」，
      状态行就能和这排的第一行并排；放不下时工具行照旧在自己内部折行（D471 那一版）。 */
@@ -3217,7 +3222,7 @@ html[data-ui="mac"] .peer-frame {
 .composer .hint-tools[hidden] {
   display: none;
 }
-/* D529：下沿这一排是**一条 macOS 工具栏**，不是一排按钮。
+/* D530：下沿这一排是**一条 macOS 工具栏**，不是一排按钮。
    四颗功能键、模型那颗 popup 菜单、释放会话，共用同一套盒：28px 高、8 圆角、平时没有描边也没有底，
    Hover / focus 才铺一层 `--mac-fill-2`。
    为什么不再画框：四颗描边胶囊 + 一颗异形白胶囊（999 圆角）并排，chrome 比内容还多；
@@ -14603,7 +14608,7 @@ body.row-resizing {
 
 /* D81 扩展 manager */
 /* D469：四颗「图标 + 文字」按钮都带 `.icon-btn.wide`（它自己 position:relative），插件那颗的角标靠它定位。 */
-/* D529：名称开着时它跟在「插件」后面，是一枚计数徽标（信号色三件套，§2.3）——
+/* D530：名称开着时它跟在「插件」后面，是一枚计数徽标（信号色三件套，§2.3）——
    以前用 absolute 顶在按钮右上角，四颗都有描边时正好骑在那条描边上，看着像画错了；
    工具栏化之后按钮没有框了，角标也回自己该待的位置。收成 28px 方块时（视口 ≤560 或关掉「显示名称」，
    两处都给 `.composer .hint-tools` 赋了 `--ht-badge-pos`）才回图标右上角：位置由这个变量切，

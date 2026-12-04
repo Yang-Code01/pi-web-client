@@ -231,7 +231,7 @@ const measure = (page) =>
       toolsWidth: Math.round(tr.width),
       need: Math.round(need),
       slack: Math.round(inner - need),
-      // 比 top（D529）：`.hint` 是 `align-items: flex-start`，同一条 flex 线的两段 top 一样。
+      // 比 top（D530）：`.hint` 是 `align-items: flex-start`，同一条 flex 线的两段 top 一样。
       // 比中心在工具行自己折成两排时会误判（状态行 21px、工具行 75px，中心差 27px，可它们明明并排）。
       // 真换行时 top 至少差一整行，8px 容差两头都够。
       sameRow: Math.abs(tr.top - sr.top) < 8,

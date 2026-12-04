@@ -8208,7 +8208,7 @@ export class App {
     const count = this.notes.filter((n) => n.status === "pending").length;
     // 顶栏只要图标：小字「bug N」把这一行挤得没地方，计数放 title 里。
     const noteGlyph = el("span", "notes-glyph");
-    noteGlyph.append(icon("bug", { size: 15 }));
+    noteGlyph.append(icon("stack", { size: 15 }));
     btn.replaceChildren(noteGlyph);
     btn.classList.toggle("has-pending", count > 0);
     btn.title = count
