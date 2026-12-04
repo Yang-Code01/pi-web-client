@@ -531,8 +531,6 @@ button.cx-chip:hover {
   margin-top: 6px;
   max-height: 345px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
 }
 .cx-acc-item {
   min-width: 0;
@@ -680,7 +678,6 @@ button.cx-chip:hover {
   align-items: flex-end;
   gap: 2px;
   overflow-x: auto;
-  scrollbar-width: thin;
   padding: 0 2px;
 }
 .cx-bar {
@@ -789,8 +786,6 @@ button.cx-chip:hover {
   gap: 0;
   max-height: 286px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
 }
 .cx-event {
   display: flex;
@@ -1066,8 +1061,6 @@ button.cx-chip:hover {
   border-radius: 6px;
   background: var(--sunken);
   padding: 6px 8px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
 }
 /* 内滚已经把高度限制住了，手风琴那层 345px 上限再套一层会出两条滚动条 */
 .cx-acc:has(.cx-viz) {
@@ -1443,7 +1436,6 @@ button.cx-item:hover {
   font: 11px/1.55 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
-  scrollbar-width: thin;
 }
 .cx-item-missing {
   color: var(--faint);

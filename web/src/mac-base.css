@@ -152,26 +152,60 @@ html[data-ui="mac"] :is(.msg.user .body) ::selection {
   color: var(--accent);
 }
 
-/* 叠加式滚动条：细、圆、只在 hover 时变深。 */
+/* ---------------------------------------------------------------- 3. 滚动条（D529）
+ * **全站唯一一份。** 以前有 5 个文件各写一套（6 / 8 / 10 / 11 / 12px），但 `html[data-ui="mac"]`
+ * 的特异性比 `.notes-console` / `.st-console` / `peer.css` 都高，真实生效的只有这里这一份，
+ * 其余 40 多条是死代码 —— 改别处的人以为生效了，其实没有。
+ *
+ * 形状：Chromium 的 `::-webkit-scrollbar` 是 classic（占布局宽度），做不出 macOS 的 overlay，
+ * 所以取中间态 —— 槽位收到 8px、2px 内缩画出 4px 的圆头。三档颜色来自 `--mac-scroll`：
+ * 静止 35%（只留一层影子）/ 指针进入或滚动中 80% / 按住拖动 100%。
+ * 拖动**不变强调色**：macOS 的滚动条从不跟主题色跳。
+ *
+ * 滚动中的提亮由 `web/src/scrollbars.ts` 挂 `[data-scrolling]`：伪元素吃不到 transition，
+ * 也没有「正在滚动」的伪类，只能由 JS 打标记；瞬变，不做淡入（做不了）。
+ */
+html[data-ui="mac"] {
+  /* 首帧还没挂 data-theme 时（登录页 / 内网通 iframe），`--mac-scroll` 没有值 ——
+     兜一个中性灰，否则整条滚动条静默消失（§3.7b 的兜底规矩）。 */
+  --scroll-ink: var(--mac-scroll, #8e8e93);
+  --scroll-size: 8px;
+  --scroll-idle: color-mix(in srgb, var(--scroll-ink) 35%, transparent);
+  --scroll-hover: color-mix(in srgb, var(--scroll-ink) 80%, transparent);
+}
 html[data-ui="mac"] ::-webkit-scrollbar {
-  width: 11px;
-  height: 11px;
+  width: var(--scroll-size);
+  height: var(--scroll-size);
   background: transparent;
 }
-html[data-ui="mac"] ::-webkit-scrollbar-track {
+/* D58：两端的 ▲▼ 箭头必须关掉，深色界面里它们最刺眼。 */
+html[data-ui="mac"] ::-webkit-scrollbar-button {
+  display: none;
+}
+html[data-ui="mac"] ::-webkit-scrollbar-track,
+html[data-ui="mac"] ::-webkit-scrollbar-corner {
   background: transparent;
 }
 html[data-ui="mac"] ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--mac-scroll) 70%, transparent);
-  border: 3px solid transparent;
+  background: var(--scroll-idle);
+  border: 2px solid transparent;
   background-clip: content-box;
   border-radius: 999px;
+  min-height: 40px;
+  min-width: 40px;
 }
-html[data-ui="mac"] ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--mac-scroll);
+/* 指针进入这块可滚区域。滑块只存在于能滚的容器上，所以 `:hover` 天然只命中它们；
+   `:not(html)` 不能省 —— html 永远处于 hover，否则全站滚动条会一直亮着。
+   `:where()` 把特异性压回 0，让下面两条状态规则（同级、按顺序）盖得过去。 */
+html[data-ui="mac"] :where(:not(html):hover)::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-hover);
 }
-html[data-ui="mac"] ::-webkit-scrollbar-corner {
-  background: transparent;
+html[data-ui="mac"] [data-scrolling]::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-hover);
+}
+/* 按住了拖动：最深。放在最后，且与上一条同特异性。 */
+html[data-ui="mac"] ::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-ink);
 }
 
 /* macOS 的焦点环：一圈半透明强调色光晕，不是 2px 实线。 */

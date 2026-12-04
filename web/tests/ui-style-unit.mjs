@@ -227,6 +227,19 @@ for (const abs of FILES) {
     }
   }
 
+  // ---- 结构规则 4：滚动条的「颜色」只有一份配方（D529）
+  // 全站曾有五个文件各写一套（6 / 8 / 10 / 11 / 12px），但 `html[data-ui="mac"]` 的特异性
+  // 高于 `.notes-console` / `.st-console` / `peer.css`，真正生效的只有 mac-base.css 那份，
+  // 其余全是死代码 —— 「改了却没反应」就是这么来的。颜色锁在一个文件里，别处只许写
+  // 「隐藏横滚条」（display / width）和刻度带那个 4px 尺寸特例。
+  for (const b of blocks(text)) {
+    if (!/::-webkit-scrollbar/.test(b.selector)) continue;
+    if (!/(?:^|;)\s*(?:background|background-color)\s*:/.test(b.body)) continue;
+    if (rel !== "mac-base.css") {
+      add("scrollbar-ink", rel, lineOf(b.at), `${b.selector} 给滚动条上了色（配方只在 mac-base.css）`);
+    }
+  }
+
   // ---- 刻度规则 7：hover 时按钮 / 卡片 / 节点不位移、不放大
   // 色块和图标指示器（swatch / chev / chip / dot）是例外：它们靠放大或滑动告诉人「这里能点」，
   // 跟「按钮浮起来」不是一回事。`transform: none` 是复位，不算。
@@ -280,6 +293,17 @@ for (const abs of FILES) {
       const stripped = d.value.replace(/var\(\s*--[\w-]+\s*,?/g, "V(");
       const hit = stripped.match(BARE_COLOR);
       if (hit) add("bare-color", rel, at, `硬编码色值 ${hit[0]}（只许 var(--…)）`);
+    }
+
+    // ---- 结构规则 5：标准滚动条属性只剩 `scrollbar-width: none`（D58 / D529）
+    // 一旦写 `thin` / `auto` / `scrollbar-color`，Chromium 就改走原生渲染，`::-webkit-scrollbar`
+    // 整套被忽略 —— 那个容器当场变成跟别处不一样的细条（不是变细，是换了渲染路径）。
+    // `none` 是唯一保留的写法：它只藏滚动条（顶栏、标签行的横滚），不换渲染。
+    if (d.prop === "scrollbar-color") {
+      add("scrollbar-standard", rel, at, "scrollbar-color 会让 Chromium 跳过 ::-webkit-scrollbar（D58）");
+    }
+    if (d.prop === "scrollbar-width" && !/^none$/i.test(stripImportant(d.value))) {
+      add("scrollbar-standard", rel, at, `scrollbar-width: ${d.value}（只许 none，见 D58）`);
     }
 
     // ---- 刻度规则 1：圆角
@@ -404,6 +428,8 @@ export const RULES = {
   "border-heavy": { label: "容器边框过粗", ratchet: true },
   "font-weight": { label: "字重过重", ratchet: true },
   "hover-motion": { label: "hover 改形体", ratchet: true },
+  "scrollbar-ink": { label: "滚动条另写一套颜色", ratchet: false },
+  "scrollbar-standard": { label: "标准滚动条属性", ratchet: false },
   "self-ref": { label: "自引用兜底", ratchet: false },
 };
 

@@ -422,6 +422,55 @@ node web/tests/ui-style-unit.mjs --tighten  # 清理之后收紧基线
 }
 ```
 
+### 8.8 滚动条
+
+**全站唯一一份，写在 `mac-base.css` 第 3 节，别处不要再写。** 守卫 `scrollbar-ink` 会拦：除 `mac-base.css`
+以外，任何文件给 `::-webkit-scrollbar-thumb` / `-track` 上色都算违规。
+
+```css
+html[data-ui="mac"] {
+  --scroll-ink: var(--mac-scroll, #8e8e93); /* 只有首帧没有 data-theme 时才用兜底值 */
+  --scroll-size: 8px;
+  --scroll-idle: color-mix(in srgb, var(--scroll-ink) 35%, transparent);
+  --scroll-hover: color-mix(in srgb, var(--scroll-ink) 80%, transparent);
+}
+html[data-ui="mac"] ::-webkit-scrollbar {
+  width: var(--scroll-size);
+  height: var(--scroll-size);
+}
+html[data-ui="mac"] ::-webkit-scrollbar-button {
+  display: none; /* D58：漏了这一条，两端就会长出 ▲▼ */
+}
+html[data-ui="mac"] ::-webkit-scrollbar-thumb {
+  background: var(--scroll-idle);
+  border: 2px solid transparent; /* 8px 槽里内缩出 4px 的圆头条 */
+  background-clip: content-box;
+  border-radius: 999px;
+  min-height: 40px;
+  min-width: 40px;
+}
+```
+
+三档状态，**只有这三档**：
+
+| 状态 | 颜色 | 怎么来 |
+| --- | --- | --- |
+| 静止 | `--scroll-idle`（35%） | 默认 |
+| 指针进入这块可滚区域 / 正在滚动 | `--scroll-hover`（80%） | `:where(:not(html):hover)` 与 `[data-scrolling]`（`scrollbars.ts`，停手 1 s 摘掉） |
+| 按住拖动 | `--scroll-ink`（100%） | `::-webkit-scrollbar-thumb:active` |
+
+三条铁律：
+
+- **拖动不变强调色。** macOS 的滚动条从不跟主题色跳；`--accent` 出现在滚动条上就是错的。
+- **不许写 `scrollbar-width` / `scrollbar-color`**（`scrollbar-width: none` 除外）。标准属性一出现，
+  Chromium 就改走原生渲染、`::-webkit-scrollbar` 整套被忽略 —— 那个容器会变成跟别处不一样的细条。
+  守卫 `scrollbar-standard` 拦这个。
+- **它是 classic 滚动条，不是 overlay。** Chromium 的 `::-webkit-scrollbar` 占 8px 布局宽度，
+  做不出 macOS「浮在内容上」的效果；想要真 overlay 得自造一个模块（成本高一个量级，见 D529）。
+
+唯一允许的尺寸例外：对话右侧展开的轮次面板（`.turn-rail.open .turn-list`）只有 14px 宽，
+用 4px 槽 + 去掉内缩。颜色仍然继承配方。
+
 ---
 
 ## 9. 反例对照

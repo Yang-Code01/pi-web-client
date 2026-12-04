@@ -10567,3 +10567,15 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **代价 / 可改**：换机器 / 改目录名看不到旧记录（数据还在，不会丢）；`_deleted` 会慢慢变大，以后要加「清理回收站」。若将来要「跟着仓库走」，可以按 `git remote + 相对路径` 再做一层认领提示，届时数据层只加一个 key 解析函数。
 
 **验证**：数据层单测（存 / 读 / 软删 / 恢复 / 切换位置后两个根都能列出）；探针断言「删掉再挪回文件名恢复」。**未实现**。
+
+## D529 滚动条只有一份配方：8px 槽 / 4px 圆头 / 三档灰
+
+**问题。** 用户要求「滚动条重新设计」。盘点下来五个文件各写了一套 —— `styles.css` 10px、`mac-base.css` 11px、`notes.css` 6px、`peer.css` 8px、`settings-console.css` 12px，另加 4 种颜色 token。但它们并不各自生效：`html[data-ui="mac"] ::-webkit-scrollbar` 的特异性（0,1,2）高于 `.notes-console` / `.st-console` / `:is(.wf-graph …)` / `peer.css` 那几份（0,1,1），**真正生效的只有 mac-base 那一份，其余全是死代码**；设置台的 `:hover` / `:active`（0,2,1）又半死半活地盖在配方上，于是同一个应用里只有设置台的滚动条 hover 用 `--dim`、拖动用强调色。另外一批容器（`.cx-*`、`.ci-tallies`、`.ep-scroll`、`.mk-recent-row`）写着 `scrollbar-width: thin` + `scrollbar-color` —— 标准属性一出现，Chromium 就跳过 `::-webkit-scrollbar`（D58），它们实际是原生细条，也就是第五套。
+
+**决定。** 一份配方落在 `mac-base.css` 第 3 节：8px 槽位、2px 内缩画出 4px 圆头、`min-height` / `min-width: 40px`；三档颜色全部由 `--mac-scroll` 派生 —— 静止 35% / 指针进入这块可滚区域或滚动中 80% / 按住拖动 100%，**拖动不变强调色**。滚动中的提亮由新模块 `web/src/scrollbars.ts` 完成：捕获阶段一个全局 `scroll` 监听，给容器挂 `[data-scrolling]`，停手 1s 摘掉（`::-webkit-scrollbar-thumb` 既没有「正在滚动」的伪类，也不吃 `transition`，只能打属性标记）。其余四份配置与全部 `scrollbar-width: thin` / `scrollbar-color` 删除，`scrollbar-width: none`（隐藏横滚条）保留。装配点放在 `theme.ts` 的 `bootTheme()` 里（带幂等开关），因为 `peer/main.ts` 卡在体积预算线上，一行都加不得。
+
+**为什么。** ①五份配置里四份是死的 —— 它们不只是冗余，还会让下一个人「改了没反应」，这次差点就这么干；②11px 槽 + 5px 视觉的滑块太粗，静止时一直摊在画面里，而 macOS 的滚动条是「滚起来才浮出」；③拖动变强调色是 SaaS 后台的习惯，macOS 的滚动条从不跟主题色跳；④`scrollbar-width: thin` 交回了渲染权，观感与自绘那套永远对不齐。
+
+**代价 / 可改。** 它仍然是 classic 滚动条（8px 占布局宽度），做不出 macOS 的 overlay。真要 overlay 得自造模块接管所有滚动容器，要处理 zoom 换算（D123）、`scrollbar-gutter` 冲突（D251 的复发史）、横向滚动与动态容器，是另一个量级的 PR；`scrollbars.ts` 已经拿着那个全局 scroll 入口，从它往外长最省事。全站唯一的尺寸例外是展开的轮次面板（`.turn-rail.open .turn-list`，4px 槽、去掉内缩），因为那块只有 14px 宽。
+
+**验证。** 两条零容忍守卫加进 `web/tests/ui-style-unit.mjs`（已挂在 `web` 的 typecheck）：`scrollbar-ink` 拦「除 mac-base.css 外给滚动条上色」，`scrollbar-standard` 拦 `scrollbar-color` 与非 `none` 的 `scrollbar-width`。故意往 notes.css 写一条滚动条颜色 + `scrollbar-width: thin`，两条都报红；删掉恢复绿。`npm --prefix web run typecheck`、`npm run lint`、`node tools/size-budget.mjs` 全绿。

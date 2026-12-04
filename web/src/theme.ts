@@ -14,6 +14,7 @@ import {
   MAC_ACCENTS_MUTED,
   MAC_ACCENTS_MUTED_LIGHT,
 } from "./palette.ts";
+import { installScrollbars } from "./scrollbars.ts";
 
 export const THEME_IDS = ["mac-light", "mac-dark", "mac-midnight"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
@@ -188,12 +189,21 @@ export function paintTheme(theme: ThemeId, accent: string, tone: AccentTone): vo
   if (meta) meta.content = themeInfo(theme).demo.bg;
 }
 
+/** 滚动条标记只装一次：`bootTheme()` 在两份文档里都会跑，内网通还会被 `storage` 事件反复叫醒。 */
+let scrollbarsInstalled = false;
+
 /**
  * 按已存偏好（没有就默认）把主题挂上：主界面在登录页之前跑一次；内网通页面（peer.html，独立文档）
  * 靠它跟主界面同一套主题，主界面改了偏好时它再跑一次（`storage` 事件，D350）。
  * 旧版本存的配色主题（fjord / dusk …）在这里就按迁移表换掉，不会先闪一帧旧观感。
  */
 export function bootTheme(): void {
+  // 滚动条「滚动时亮起」的标记只装一次（D529）。放这里是因为两份文档（主界面 / 内网通）
+  // 都从这里起步，而 `peer/main.ts` 就卡在体积预算线上，一行都加不得。
+  if (!scrollbarsInstalled) {
+    scrollbarsInstalled = true;
+    installScrollbars();
+  }
   let raw: unknown = null;
   try {
     raw = JSON.parse(localStorage.getItem("pi.prefs") ?? "null");

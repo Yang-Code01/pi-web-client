@@ -82,38 +82,9 @@ a {
 }
 
 /* ---------------------------------------------------------------- scrollbars
-   一根细竖线：轨道透明，滑块 4px 圆头、低对比度，指上去变亮、按住变强调色。
-   只用 ::-webkit-scrollbar 这套（不用 scrollbar-width/color）：标准属性一旦设置，
-   Chromium 就改走原生滚动条，两端会带 ▲▼ 按钮且无法去掉 —— 实测过，这里只能二选一。 */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-/* 关掉经典滚动条两端的 ▲▼ 箭头按钮：深色界面里它们最刺眼 */
-::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--line-lit);
-  border-radius: 999px;
-  border: 3px solid transparent;
-  background-clip: content-box;
-  min-height: 40px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--line-lit);
-}
-::-webkit-scrollbar-thumb:active {
-  background: var(--accent);
-}
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+   滚动条只有一份配方，在 `mac-base.css` 第 3 节（D529）。这里原来那一套（10px / 4px / --line-lit /
+   拖动变强调色）是死代码：`html[data-ui="mac"] ::-webkit-scrollbar` 的特异性比这里的
+   `::-webkit-scrollbar` 高，它从来没生效过。**别在这里加规则，改那一边。** */
 /* ---------------------------------------------------------------- login */
 .login {
   height: 100%;
@@ -4976,29 +4947,9 @@ body.pin-dragging {
   cursor: default;
 }
 
-/* 细滚动条：只在这几块，透明轨道 + 圆角拇指（跟 mac 主题的全局滚动条同一套观感，非 mac 主题也适用）。 */
-:is(.wf-graph, .wf-graph-side, .wf-skill-list) {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent;
-}
-:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-  background: transparent;
-}
-:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background-clip: content-box;
-  background-color: color-mix(in srgb, var(--text) 22%, transparent);
-}
-:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--text) 38%, transparent);
-}
-:is(.wf-graph, .wf-graph-side, .wf-skill-list)::-webkit-scrollbar-track,
-:is(.wf-graph, .wf-graph-side)::-webkit-scrollbar-corner {
-  background: transparent;
-}
+/* 工作流图那几块的滚动条走全局配方（D529）。这里原来写过一套 `scrollbar-width: thin` + 自绘，
+   两条一写，Chromium 会优先走标准属性、把 `::-webkit-scrollbar` 整套忽略掉 —— 反而变成
+   原生细条，跟别处不一样。D58 已经规定只用伪元素那一套。 */
 
 /* 编辑态的图：连线变实线灰，中点一颗「+」；节点右上角一颗「×」。 */
 .wf-g-edge.edit {
@@ -12883,18 +12834,17 @@ body.row-resizing {
   overflow-y: auto;
   overflow-x: hidden;
 }
+/* 展开的轮次面板只有 14px 宽，滚动条得比全局的 8px 窄 —— 这是全站唯一的尺寸例外（D529）。
+   配色仍然继承 `--scroll-*`：以前这里写死 --line-lit，且 hover 跟静止同色（等于没写）。 */
 .turn-rail.open .turn-list::-webkit-scrollbar {
   width: 4px;
   height: 0;
   display: block;
 }
 .turn-rail.open .turn-list::-webkit-scrollbar-thumb {
+  /* 4px 的槽放不下配方那圈 2px 内缩，视觉会直接变成 0。 */
   border: 0;
   min-height: 20px;
-  background: var(--line-lit);
-}
-.turn-rail.open .turn-list::-webkit-scrollbar-thumb:hover {
-  background: var(--line-lit);
 }
 .turn-rail.open .turn-row {
   color: var(--dim);
@@ -20450,7 +20400,6 @@ body.row-resizing {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: thin;
   align-items: stretch;
 }
 .mk-recent-row > * {
