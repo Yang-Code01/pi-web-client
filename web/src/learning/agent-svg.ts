@@ -12,6 +12,8 @@
  *
  * 它是**白名单**不是黑名单：不认识的标签与属性一律不输出。图上少画点东西远比多执行一行脚本好。
  */
+import { tr } from "../i18n/index.ts";
+
 export type SvgResult =
   | {
       ok: true;
@@ -265,7 +267,7 @@ function emitOpen(scan: Scan, tok: { name: string; rest: string; selfClosing: bo
     }
     return null;
   }
-  if (!scan.seenRoot && tok.name !== "svg") return "这个块不是一张 SVG";
+  if (!scan.seenRoot && tok.name !== "svg") return tr("这个块不是一张 SVG");
   const isRoot = !scan.seenRoot;
   const attrs = sanitizeAttrs(tok.rest, scan.prefix, isRoot);
   if (isRoot) {
@@ -286,20 +288,18 @@ function emitClose(scan: Scan, name: string): string | null {
     }
     return null;
   }
-  if (scan.stack.pop() !== name) return "这张图不完整（标签没闭合）";
+  if (scan.stack.pop() !== name) return tr("这张图不完整（标签没闭合）");
   if (!UNWRAP.has(name)) scan.out += `</${ELEM_CANON[name] ?? name}>`;
   return null;
 }
 
-const BROKEN = "这张图不完整（标签没闭合）";
-
 /** 三个硬门槛：空的、太大的、根不是 svg。拒得早，后面就不用防负数了。 */
 function refuseReason(text: string): string | null {
-  if (!text) return "这张图是空的";
+  if (!text) return tr("这张图是空的");
   if (new TextEncoder().encode(text).length > MAX_BYTES) {
-    return `这张图太大了（超过 ${MAX_BYTES / 1024}KB），先不画`;
+    return tr("这张图太大了（超过 {n}KB），先不画", { n: MAX_BYTES / 1024 });
   }
-  if (!/^<svg[\s>]/i.test(text)) return "这个块不是一张 SVG";
+  if (!/^<svg[\s>]/i.test(text)) return tr("这个块不是一张 SVG");
   return null;
 }
 
@@ -316,7 +316,7 @@ function scanInto(scan: Scan, text: string): string | null {
     }
     if (lt > i && !scan.dropping) scan.out += text.slice(i, lt);
     const read = readToken(text, lt);
-    if (!read) return BROKEN;
+    if (!read) return tr("这张图不完整（标签没闭合）");
     i = read.next;
     if (read.token.kind === "skip") continue;
     const err = read.token.kind === "open" ? emitOpen(scan, read.token) : emitClose(scan, read.token.name);
@@ -342,10 +342,10 @@ export function prepareSvg(source: string, ns: string): SvgResult {
   };
   const err = scanInto(scan, text);
   if (err) return { ok: false, reason: err };
-  if (scan.dropping || scan.stack.length) return { ok: false, reason: BROKEN };
-  if (!scan.seenRoot) return { ok: false, reason: "这个块不是一张 SVG" };
+  if (scan.dropping || scan.stack.length) return { ok: false, reason: tr("这张图不完整（标签没闭合）") };
+  if (!scan.seenRoot) return { ok: false, reason: tr("这个块不是一张 SVG") };
   const width = scan.width;
-  if (!isUsableWidth(width)) return { ok: false, reason: "这张图没有可用的 viewBox，不知道就多大" };
+  if (!isUsableWidth(width)) return { ok: false, reason: tr("这张图没有可用的 viewBox，不知道就多大") };
   return { ok: true, markup: scan.out, width };
 }
 

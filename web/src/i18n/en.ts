@@ -1686,6 +1686,12 @@ export const en: Dict = {
   "学习页（左侧目录、中间问答、右边追问链）随后就到；这一份的内容已经存在磁盘上了。":
     "The study view (outline on the left, answers in the middle, follow-up threads on the right) comes next; this topic's content is already on disk.",
   "读不出这一份：{why}": "Could not read this topic: {why}",
+  // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
+  "这个块不是一张 SVG": "That block is not an SVG",
+  这张图是空的: "That image is empty",
+  "这张图不完整（标签没闭合）": "That image is incomplete (a tag is not closed)",
+  "这张图太大了（超过 {n}KB），先不画": "That image is too big (over {n}KB), so it is not drawn",
+  "这张图没有可用的 viewBox，不知道就多大": "That image has no usable viewBox, so there is no size to draw at",
   "桥没有回话（可能没在运行）": "The bridge did not answer (it may not be running)",
   "桥没有回话：{why}": "The bridge did not answer: {why}",
   "桥回了 {status}，不是预期的答复": "The bridge answered {status}, which is not what was expected",
