@@ -433,7 +433,7 @@ const pickedText = String(picked?.text ?? "");
 ok(pickedText.includes("大部分行") && pickedText.includes("不用从头翻"), `选中的是跨段落那一整段（${pickedText}）`);
 
 // 点它：先看「点击不丢选区」——mousedown 被拦下，选区还在（入口拿到的就是这段文字）。
-await frame.locator(".lp-pick").click();
+await frame.locator('.lp-pick-btn[data-act="ask"]').click();
 ok(
   await until(async () => (await frame.locator(".lp-card").count()) === 1, 3000, "卡片冒出来"),
   "点入口当场在旁边摆出一张卡片",
@@ -523,7 +523,7 @@ ok(/只扫那一小段/.test(fullText), `整页里的回答是完整那条（${f
 const nested = await selectText(chainQaId, "只扫那一小段", "只扫那一小段");
 ok(!!nested, "整页里也能选中一段");
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "整页里的追问入口");
-await frame.locator(".lp-pick").click();
+await frame.locator('.lp-pick-btn[data-act="ask"]').click();
 await frame.locator(".lp-card textarea").fill("那一段有多大？");
 await frame.locator(".lp-card textarea").press("Enter");
 ok(
