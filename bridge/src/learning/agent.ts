@@ -72,6 +72,14 @@ export interface LearningAgentOptions {
 
 /** 等 pi 认领这条 prompt 的上限：它一到手就会开始吐 delta，认领本身只是「收到了」。 */
 const PROMPT_ACK_MS = 30_000;
+/**
+ * 这条链的会话 id。目录已经「一链一个」（`sessions/<ws>/<slug>/<thread>`），所以固定一个名字就够：
+ * `--session-id` 的语义是「这个目录里有这个 id 就续上，没有就新建」—— 比起每次全新开会话，
+ * 闲置释放 / 停止之后重新拉起来时上下文还在（`docs/PLAN-learning.md` §14.2 那条未核实项，
+ * 2026-12-04 用真 pi 验过：先让它记一个数字，第二次问它仍答得出来）。
+ */
+const SESSION_ID = "chain";
+
 /** 没有工作区时的中立 cwd（`~no-workspace`）：不写进任何人的工程目录。 */
 export const NO_WORKSPACE = "~no-workspace";
 
@@ -191,7 +199,7 @@ ode.exe ENOENT`，
   }
 
   private open(key: AgentKey, input: AgentAsk): Slot {
-    const args = ["--mode", "rpc", "--session-dir", this.sessionDir(key)];
+    const args = ["--mode", "rpc", "--session-dir", this.sessionDir(key), "--session-id", SESSION_ID];
     args.push(...launchArgs({ model: input.model, thinking: input.thinking }));
     const cwd = this.cwdOf(key.wsKey);
     const id = this.idOf(key);

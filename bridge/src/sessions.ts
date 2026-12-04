@@ -110,66 +110,47 @@ const PROMPT_ACK_MS = Number(process.env.PI_WEB_PROMPT_ACK_MS) || 60_000;
 /** 帧写进了管道、却没等到 pi 回执时交给人的那句话。别在这里加上「点重试」—— 命运未卜，重发就是两条。 */
 const PROMPT_UNCONFIRMED = "这条消息没等到 pi 确认，说不准排进去了没有：先看右栏的队列，在里面就等着，不在再发一次。";
 
+/** 扩展文件目录（`bridge/ext/*.ts`）：`-e` 交给 pi 的都是这里的路径。 */
+const EXT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext");
+
 /** The approval gate ships next to the bridge sources, not inside dist. */
 function approvalGatePath(): string {
-  return (
-    process.env.PI_WEB_GATE ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "approval-gate.ts")
-  );
+  return process.env.PI_WEB_GATE ?? path.join(EXT_DIR, "approval-gate.ts");
 }
 
 /** #224：`open_preview` 只属于网页会话 —— 它做的事就是把文件交给网页的预览面板。 */
 function previewToolPath(): string {
-  return (
-    process.env.PI_WEB_PREVIEW_TOOL ??
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "open-preview.ts")
-  );
+  return process.env.PI_WEB_PREVIEW_TOOL ?? path.join(EXT_DIR, "open-preview.ts");
 }
 
 /** #815：term_run 四件套，命令跑在网页终端的 AI 标签里（不开桌面窗口）。只在网页会话里挂。 */
 function webTerminalToolPath(): string {
-  return (
-    process.env.PI_WEB_TERMINAL_TOOL ??
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "web-terminal.ts")
-  );
+  return process.env.PI_WEB_TERMINAL_TOOL ?? path.join(EXT_DIR, "web-terminal.ts");
 }
 
 /** D208：写入前留原文。和预览工具一样只在网页会话里挂 —— 终端里的 pi 没有这个弹窗。 */
 function artifactToolPath(): string {
-  return (
-    process.env.PI_WEB_ARTIFACT_TOOL ??
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "artifact-snapshot.ts")
-  );
+  return process.env.PI_WEB_ARTIFACT_TOOL ?? path.join(EXT_DIR, "artifact-snapshot.ts");
 }
 
 /** #357：计划收尾核对（`agent_before_settle`），开关在设置里，默认关。 */
 function planNudgePath(): string {
-  return (
-    process.env.PI_WEB_PLAN_NUDGE_EXT ??
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "plan-nudge.ts")
-  );
+  return process.env.PI_WEB_PLAN_NUDGE_EXT ?? path.join(EXT_DIR, "plan-nudge.ts");
 }
 
 /** 提问兜底：正文里提问、没走 `ask_user_question` 就拉回来重问（`agent_before_settle`），默认开。 */
 function askNudgePath(): string {
-  return (
-    process.env.PI_WEB_ASK_NUDGE_EXT ??
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "ask-nudge.ts")
-  );
+  return process.env.PI_WEB_ASK_NUDGE_EXT ?? path.join(EXT_DIR, "ask-nudge.ts");
 }
 
 /** 邮箱工具（`mail_*`）：和预览工具一样只挂网页会话 —— 终端里的 pi 没有邮箱面板可确认。 */
 function mailToolPath(): string {
-  return (
-    process.env.PI_WEB_MAIL_TOOL ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "mail.ts")
-  );
+  return process.env.PI_WEB_MAIL_TOOL ?? path.join(EXT_DIR, "mail.ts");
 }
 
 /** 工作流合约：每轮把「现在在哪一步」注入系统提示词，并在收尾前做一次软纠偏。 */
 function workflowGuardPath(): string {
-  return (
-    process.env.PI_WEB_WORKFLOW_GUARD ??
-    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "workflow-guard.ts")
-  );
+  return process.env.PI_WEB_WORKFLOW_GUARD ?? path.join(EXT_DIR, "workflow-guard.ts");
 }
 
 /** #384：Context 面板的数据源（`context_with_system`），每次 LLM 调用前把六类组成估算落盘。模板里的
@@ -177,7 +158,7 @@ function workflowGuardPath(): string {
 function ensureContextLogExt(): string {
   const override = process.env.PI_WEB_CONTEXT_LOG_EXT;
   if (override) return override;
-  const template = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ext", "context-log.ts");
+  const template = path.join(EXT_DIR, "context-log.ts");
   const source = fs.readFileSync(template, "utf8");
   if (!source.includes('"__LOG_DIR__"')) throw new Error("context-log.ts 模板缺少 __LOG_DIR__ 占位");
   const file = statePath("ext", "context-log.ts");
@@ -1703,8 +1684,7 @@ export class Session extends EventEmitter {
 
     const args = ["--mode", "rpc"];
     if (process.env.PI_WEB_NO_EXT === "1") args.push("-ne");
-    args.push("-e", approvalGatePath());
-    args.push("-e", previewToolPath());
+    args.push("-e", approvalGatePath(), "-e", previewToolPath());
     args.push("-e", webTerminalToolPath());
     args.push("-e", artifactToolPath());
     // #357：计划收尾核对。总是挂上，开不开由它每次自己读全局设置 `web.planNudge`（默认关）。
@@ -1717,6 +1697,7 @@ export class Session extends EventEmitter {
     args.push("-e", mailToolPath());
     // 工作流合约：始终挂上；没有 hint 文件时它什么都不做（终端会话 / 没开工作流的网页会话）。
     args.push("-e", workflowGuardPath());
+    args.push("-e", path.join(EXT_DIR, "rms.ts")); // 本机管理那颗「启动 RMS」的 agent 版
     const cwd = opts.cwd || this.state.cwd || process.cwd();
     // D370: RPC 里 ask 等同 never，网页又弹不了提示 —— 没保存决定的目录会被静默丢掉项目配置。
     // 这里把网页的语义统一成「未决定 = 信任」：只对这类目录补 --approve，显式保存的决定

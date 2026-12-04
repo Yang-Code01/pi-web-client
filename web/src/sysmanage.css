@@ -1493,3 +1493,36 @@
 :where(html[data-console-tight="true"]) .sys-svc__path {
   max-width: 120px;
 }
+
+/* ---------------------------------------------------------------- RMS 一键启动 */
+
+.sys-rms-state {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.sys-rms-notice[data-tone="ok"] {
+  color: var(--ok);
+}
+
+.sys-rms-notice[data-tone="bad"] {
+  color: var(--danger);
+}
+
+.sys-rms-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.sys-rms-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sys-rms-field__label {
+  color: var(--dim);
+  font-size: 12px;
+}

@@ -17,6 +17,7 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 import { readJsonChecked, statePath, writeJson } from "./paths.ts";
 import { parseJson, psQuote, runElevated, runPowerShell } from "./ps.ts";
+import { handleRms } from "./rms.ts";
 import { handleWorkclockAction, readWorkclock } from "./workclock.ts";
 
 const MAX_BODY = 8 * 1024;
@@ -569,8 +570,7 @@ export async function readPorts(ctx: SysmanageCtx): Promise<SysPorts> {
     },
     updatedAt: Date.now(),
   };
-  if (!ctx.publicReq) return raw;
-  return { ...raw, public: true, ports: [] };
+  return ctx.publicReq ? { ...raw, public: true, ports: [] } : raw;
 }
 
 // ---------------------------------------------------------------- 服务
@@ -636,8 +636,7 @@ export async function readServices(ctx: SysmanageCtx): Promise<SysServices> {
     },
     updatedAt: Date.now(),
   };
-  if (!ctx.publicReq) return raw;
-  return { ...raw, public: true, services: [] };
+  return ctx.publicReq ? { ...raw, public: true, services: [] } : raw;
 }
 
 // ---------------------------------------------------------------- DNS 状态
@@ -980,6 +979,7 @@ export async function handleSysmanage(
   ctx: SysmanageCtx,
 ): Promise<boolean> {
   if (url.pathname !== "/api/sys" && !url.pathname.startsWith("/api/sys/")) return false;
+  if (await handleRms(req, res, url, ctx.publicReq)) return true;
   try {
     if (url.pathname === "/api/sys" && req.method === "GET") {
       const section = (url.searchParams.get("section") ?? "overview") as SysSection;

@@ -89,12 +89,9 @@ import {
   evidenceChanged,
   mergeEvidence,
   parseWorkflowState,
-  setChoice,
-  setOverride,
   shouldSendWorkflowHint,
   skillEvidence,
   stepNextIds,
-  stepSkills,
   workflowProgress,
   type Workflow,
   type WorkflowItemLike,
@@ -102,7 +99,8 @@ import {
   type WorkflowState,
 } from "./workflow.ts";
 import { stepBundle } from "./workflow-artifacts.ts";
-import { mergeWorkflows, type SourcedWorkflow, type WorkflowOrigin } from "./workflow-edit.ts";
+import { mergeWorkflows, wfT, type SourcedWorkflow } from "./workflow-edit.ts";
+import { renderWorkflowPanel, type WorkflowPanelHost } from "./workflow-panel.ts";
 import { type CtxLine, type CtxPolicy } from "./context.ts";
 import { Socket } from "./ws.ts";
 import {
@@ -181,6 +179,7 @@ import { tr } from "./i18n/index.ts";
 import { toolArgsView, type ArgBlock, type ArgFact } from "./argview.ts";
 import { ReminderCenter, type Reminder } from "./reminders.ts";
 import {
+  escapeTopLayer,
   LEAVE_MS,
   markSurface,
   mountOverlay,
@@ -196,9 +195,8 @@ import {
 } from "./modal.ts";
 import { MsgRouter } from "./msg-router.ts";
 import type { SheetHost, SheetKind } from "./sheet-host.ts";
-import { WorkflowGraphSheet, wfT } from "./workflow-graph-sheet.ts";
-import { attachWindowGeom, clearGeom, loadGeom, saveGeom } from "./dialoggeom.ts";
-import { openPeerSheet } from "./peer-sheet.ts";
+import { WorkflowGraphSheet } from "./workflow-graph-sheet.ts";
+import { attachWindowGeom, clearGeom, loadGeom, saveGeom, type WindowGeomHandle } from "./dialoggeom.ts";
 import { LearningButton, type LearningButtonHost } from "./learning-button.ts";
 import {
   buildMatrix,
@@ -793,6 +791,8 @@ export class App {
    *  滑块离手、读数跟手指下的位置对不上（2026-11-29 实测：字号拖到 150% 时轨道左边缘从 379
    *  跳到 66，同一指针位置的读数从 52% 变 58%）。档位等松手落盘时再算一次就够了。 */
   private foldsFrozen = false;
+  /** 内网通那扇的几何句柄：它自带「最大化」，最大化期间要把抓手与 inline 尺寸让开。 */
+  private peerGeom: WindowGeomHandle | null = null;
   /** D321：文件搜索面板（打开时才有，关掉就置 null；`filesearch.*` 帧路由到它）。 */
   private fileSearch: FileSearchHandle | null = null;
   private modelChip: HTMLButtonElement | null = null;
@@ -864,7 +864,7 @@ export class App {
     button: () => this.els.peer ?? null,
     badge: () => this.peerBadge,
     looking: () => this.sheetKind === "peer" && !document.hidden,
-    openSheet: () => openPeerSheet(this.sheetHost()),
+    openSheet: () => this.openPeerSheet(),
   });
   /** 新建文件夹 / 新建文件共用一个等待表：两条结果的形状一样（`{ path }` / `{ error }`，D167）。 */
   private mkWaits = new Map<string, (res: { path?: string; error?: string }) => void>();
@@ -1755,7 +1755,7 @@ export class App {
     // 点它是一次用户手势：顺手把通知权限问一次（没问过才问，问过就不再打扰）。
     peer.onclick = () => {
       this.peerWatch.askPermission();
-      openPeerSheet(this.sheetHost());
+      this.openPeerSheet();
     };
     // 之前没登记进 els，`paintChrome()` 里那段 `if (peer)` 一直是死代码：切语言时这颗不动。
     this.els.peer = peer;
@@ -4728,7 +4728,7 @@ export class App {
    * 最后都落回这里；可见性问纯函数 `isChromeVisible()`（web/src/chrome.ts），不在别处再拼条件。
    * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这八颗。
    */
-  /** #864：Learning 那颗按钮（顶栏九颗里唯一「关着就没有节点」的一颗）。实现在 `learning-button.ts`。 */
+  /** #864：Learning 那颗按钮（顶栏里唯一「关着就没有节点」的一颗）。实现在 `learning-button.ts`。 */
   private readonly learnBtn = new LearningButton(this.learningButtonHost());
 
   private learningButtonHost(): LearningButtonHost {
@@ -4842,6 +4842,93 @@ export class App {
     }
   }
 
+  // ---------------------------------------------------------------- peer sheet (#45)
+  // 未读徽标 / 系统通知 / 那 12 秒一轮的轮询都在 `peer/peer-watch.ts`（PeerWatch）；这里只管弹层本身。
+  /**
+   * The LAN page as a dialog rather than a new tab: it is one more thing you look at while the
+   * session stays put. The body is an iframe of the standalone `/peer` document, so the peer page
+   * keeps its own entry (openable directly) without a second implementation; the iframe is removed
+   * on close, which also stops its polling.
+   */
+  private openPeerSheet(): void {
+    this.closeSheet();
+    this.sheetKind = "peer";
+    const back = el("div", "sheet-back center");
+
+    const sheet = el("div", "sheet peer-sheet");
+    const head = el("div", "sheet-head");
+    const title = el("div", "sheet-title", tr("内网通"));
+    // 最大化：铺满整个浏览器窗口，再点还原；记住上一次的状态，下次打开照旧。
+    const MAX_KEY = "pi-web.peer.max";
+    const maxBtn = el("button", "btn ghost peer-max");
+    const paintMax = (on: boolean): void => {
+      back.classList.toggle("peer-max-on", on);
+      sheet.classList.toggle("max", on);
+      // 最大化靠 CSS 的 `width/height: 100%`，抓手伸出的 inline 尺寸会盖住它 —— 让几何先退场。
+      this.peerGeom?.suspend(on);
+      maxBtn.textContent = on ? tr("还原") : tr("最大化");
+      maxBtn.title = on ? tr("还原成弹框") : tr("铺满整个窗口（双击标题栏也行）");
+    };
+    const toggleMax = (): void => {
+      const on = !sheet.classList.contains("max");
+      try {
+        localStorage.setItem(MAX_KEY, on ? "1" : "0");
+      } catch {
+        /* 隐私模式：只是记不住 */
+      }
+      paintMax(on);
+    };
+    let saved = false;
+    try {
+      saved = localStorage.getItem(MAX_KEY) === "1";
+    } catch {
+      /* ignore */
+    }
+    paintMax(saved);
+    maxBtn.onclick = toggleMax;
+    head.ondblclick = (ev) => {
+      if ((ev.target as HTMLElement).closest("button")) return;
+      toggleMax();
+    };
+    const tab = el("button", "btn ghost", tr("新标签页"));
+    tab.title = tr("在新标签页里单独打开内网通");
+    tab.onclick = () => {
+      window.open(`/peer?v=${Date.now()}`, "_blank", "noopener");
+      this.closeSheet();
+    };
+    const close = el("button", "btn ghost", tr("关闭"));
+    close.onclick = () => this.closeSheet();
+    const acts = el("div", "peer-head-acts");
+    acts.append(tab, maxBtn, close);
+    head.append(title, acts);
+
+    const frame = document.createElement("iframe");
+    frame.className = "peer-frame";
+    frame.title = tr("内网通");
+    // 带一个每次打开都变的 query：`peer.html` 里引的 bundle 文件名是构建哈希，
+    // 但 HTML 自己会被浏览器缓存 —— 不换 query 的话，弹框会一直加载上一次构建的页面
+    // （第 2 片上线时，用户看到的「在线」里就没有「发消息」按钮）。
+    frame.src = `/peer?v=${Date.now()}`;
+
+    sheet.append(head, frame);
+    // 内网通页面里没人接的 Esc 会 postMessage 回来（peer/main.ts）：交给外层 Esc 栈，关的是这个面板。
+    const onPeerEsc = (ev: MessageEvent): void => {
+      if (!frame.isConnected) {
+        window.removeEventListener("message", onPeerEsc);
+        return;
+      }
+      if (ev.source !== frame.contentWindow || ev.data?.type !== "peer-esc") return;
+      escapeTopLayer();
+    };
+    window.addEventListener("message", onPeerEsc);
+    back.append(sheet);
+    this.peerGeom = attachWindowGeom("peer", { back, panel: sheet, min: [560, 420] });
+    // `paintMax(saved)` 在上面、比接线早：这里补一次，让「上次是最大化」的那一开就退场。
+    this.peerGeom?.suspend(sheet.classList.contains("max"));
+    this.overlay(back);
+    this.setSheet(back);
+  }
+
   /**
    * D150：目录不会自己更新到面板里（bridge 只在连接、装包、登录时推），所以面板缺列表就再问一次。
    * 两段式下第一批 1–2 s 就到，不必因为“刚才已经问过”就让它干等。
@@ -4909,6 +4996,10 @@ export class App {
     this.ctxSheet.contextInsights = null;
     this.manager.mgrRefresh = null;
     this.imageSheetPaint = null;
+    // 内网通那扇的几何句柄：面板都摘了就当场收摊（断观察器、摘登记项），也别留着 ——
+    // 最大化偏好变更还会去调它（对已摘掉的面板 clearBox/place）。
+    this.peerGeom?.dispose();
+    this.peerGeom = null;
     this.display.wsPane = null;
     this.display.chromePane = null;
     // #278：按目录新建的对话框关掉 = 这一次不建了；还挂着的「请求在飞」与重画钩子一起摘掉。
@@ -12913,223 +13004,29 @@ export class App {
 
   /**
    * 第五颗页签：**现在在哪一步、下一步是什么**（执行面板回答的是「刚刚发生了什么」）。
-   * 进度先看跑过的技能，再让手动覆盖压过自动；两套数据都只作用于当前会话。
+   * 画法已经拆到 `workflow-panel.ts`；这里只把 App 的这几样东西递过去。
    */
   private renderWorkflowPanel(): HTMLElement {
-    this.syncWorkflowHint();
-    this.requestWorkflows();
-    const panel = el("div", "wf-panel");
-    if (!this.currentId) {
-      panel.append(el("div", "empty", tr("打开一个会话后，工作流会跟着这个会话记录进度。")));
-      return panel;
-    }
-    const state = this.readWorkflowState();
-    const workflow = this.workflowFor(state.selected);
-    const evidence = this.workflowEvidence(state);
-    const progress = workflowProgress(workflow, evidence, state.overrides[workflow.id], state.choices);
-    const t = (text: string): string => wfT(workflow, text);
-    const rerender = (next: WorkflowState) => {
-      this.writeWorkflowState(next);
-      this.renderQueue();
+    return renderWorkflowPanel(this.workflowPanelHost());
+  }
+
+  private workflowPanelHost(): WorkflowPanelHost {
+    return {
+      sessionId: () => this.currentId ?? undefined,
+      state: () => this.readWorkflowState(),
+      saveState: (next) => this.writeWorkflowState(next),
+      evidence: (state) => this.workflowEvidence(state),
+      workflows: () => this.workflowList(),
+      workflow: (id) => this.workflowFor(id),
+      sync: () => this.syncWorkflowHint(),
+      ensureStore: () => this.requestWorkflows(),
+      rerender: () => this.renderQueue(),
+      insertCommand: (command) => this.insertComposerCommand(command),
+      openSkill: (skill) => void this.openPreview(`skill:${skill}`),
+      openGraph: (id, mode) => this.wfGraph.open(id, mode),
+      openStepSheet: (progress, index, t) => void this.openWorkflowStepSheet(progress, index, t),
+      hasOlderHistory: () => this.chat.hasOlderHistory(),
     };
-
-    // ---- 头卡：弹出式选择器（macOS popup button）+ 一句说明 + 进度
-    const head = el("div", "wf-head");
-    const picker = el("div", "wf-picker");
-    const select = el("select", "wf-select") as HTMLSelectElement;
-    select.setAttribute("aria-label", tr("选择工作流"));
-    // 分组：内置（改过的也留在原位，标「已改」）/ 项目 / 全局。
-    const all = this.workflowList();
-    const groups: [WorkflowOrigin, string][] = [
-      ["builtin", tr("内置")],
-      ["project", tr("项目")],
-      ["global", tr("全局")],
-    ];
-    for (const [origin, label] of groups) {
-      const items = all.filter((w) =>
-        origin === "builtin"
-          ? w.origin === "builtin" || w.overridesBuiltin
-          : w.origin === origin && !w.overridesBuiltin,
-      );
-      if (!items.length) continue;
-      const group = el("optgroup") as HTMLOptGroupElement;
-      group.label = label;
-      for (const w of items) {
-        const option = el(
-          "option",
-          "",
-          wfT(w, w.name) + (w.overridesBuiltin ? tr("（已改）") : ""),
-        ) as HTMLOptionElement;
-        option.value = w.id;
-        option.selected = w.id === workflow.id;
-        group.append(option);
-      }
-      select.append(group);
-    }
-    select.onchange = () => rerender({ ...state, selected: this.workflowFor(select.value).id });
-    const caret = el("span", "wf-caret");
-    picker.append(select, caret);
-
-    const prog = el("div", "wf-progress");
-    const bar = el("div", "wf-bar");
-    const fill = el("span", "wf-bar-fill");
-    fill.style.width = `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%`;
-    bar.append(fill);
-    const count = el("div", "wf-count");
-    count.append(el("span", "", tr("{p1} / {p2} 步", { p1: progress.done, p2: progress.total })));
-    if (progress.current < 0) count.append(el("span", "wf-count-done", tr("全部完成")));
-    prog.append(bar, count);
-    head.append(picker, el("div", "wf-summary", t(workflow.summary)), prog);
-    panel.append(head);
-
-    // ---- 合约开关：设置行 + 开关；缺省关，关着时右栏只是进度板。
-    const contract = el("label", "wf-contract");
-    const text = el("span", "wf-contract-text");
-    text.append(
-      el("span", "wf-contract-title", tr("让模型按这条流程走")),
-      el(
-        "span",
-        "wf-contract-hint",
-        tr("打开后每轮把当前步告诉模型，并在写规格 / 拆票步偷写代码时提醒一次；关着时只在右栏记进度。"),
-      ),
-    );
-    const toggle = el("input") as HTMLInputElement;
-    toggle.type = "checkbox";
-    toggle.setAttribute("role", "switch");
-    toggle.checked = state.active;
-    toggle.dataset.act = "wf-active";
-    toggle.onchange = () => rerender({ ...state, active: toggle.checked });
-    contract.append(text, toggle);
-    panel.append(contract);
-    if (this.chat.hasOlderHistory()) {
-      panel.append(el("div", "wf-partial", tr("更早的记录还没加载，自动判定可能偏低；不对就手动点步骤。")));
-    }
-
-    // ---- 步骤：inset 分组列表，发丝线分隔；只有当前步展开说明、动作与分叉。
-    const stepsHead = el("div", "wf-sec-row");
-    const explain = el("button", "wf-explain-btn", tr("说明 · 流程图")) as HTMLButtonElement;
-    explain.type = "button";
-    explain.dataset.act = "wf-explain";
-    explain.title = tr("看这条工作流怎么走、哪里有分叉");
-    explain.onclick = () => this.wfGraph.open(workflow.id);
-    const edit = el("button", "wf-explain-btn", tr("编辑")) as HTMLButtonElement;
-    edit.type = "button";
-    edit.dataset.act = "wf-edit";
-    edit.title = tr("插入自定义技能、增删步骤、改分叉；可以在内置流程上改，也可以新建");
-    edit.onclick = () => this.wfGraph.open(workflow.id, "edit");
-    const tools = el("div", "wf-sec-tools");
-    tools.append(explain, edit);
-    stepsHead.append(el("div", "wf-sec-label", tr("步骤")), tools);
-    panel.append(stepsHead);
-    const list = el("div", "wf-steps");
-    progress.steps.forEach((row, index) => {
-      const step = row.step;
-      const current = index === progress.current;
-      const item = el("div", `wf-step${row.done ? " done" : ""}${current ? " cur" : ""}${row.optional ? " opt" : ""}`);
-      const dot = el("button", "wf-dot") as HTMLButtonElement;
-      dot.type = "button";
-      dot.dataset.act = `wf-${step.id}`;
-      dot.setAttribute("aria-pressed", String(row.done));
-      dot.setAttribute("aria-label", row.done ? tr("点一下改回未完成") : tr("点一下标记完成"));
-      dot.title = row.done ? tr("点一下改回未完成") : tr("点一下标记完成");
-      dot.textContent = row.done ? "✓" : "";
-      dot.onclick = () => rerender(setOverride(state, workflow.id, step.id, !row.done));
-
-      const body = el("div", "wf-body");
-      const line = el("div", "wf-line");
-      const title = el("span", "wf-title", t(step.label));
-      if (!current) title.title = t(step.desc);
-      line.append(title);
-      for (const skill of stepSkills(step)) line.append(el("code", "wf-skill", skill));
-      if (row.optional) line.append(el("span", "wf-opt", tr("可跳过")));
-      body.append(line);
-      if (current) body.append(el("div", "wf-desc", t(step.desc)));
-
-      const meta = el("div", "wf-meta");
-      if (row.evidenceTs) {
-        meta.append(el("span", "wf-auto", tr("自动 · {p1}", { p1: stampOf(new Date(row.evidenceTs).toISOString()) })));
-      }
-      if (row.manual !== null) {
-        meta.append(el("span", `wf-manual${row.manual ? " on" : ""}`, row.manual ? tr("手动完成") : tr("手动未完成")));
-        const reset = el("button", "wf-reset", tr("恢复自动")) as HTMLButtonElement;
-        reset.type = "button";
-        reset.onclick = () => rerender(setOverride(state, workflow.id, step.id, null));
-        meta.append(reset);
-      }
-      if (meta.childElementCount) body.append(meta);
-
-      if (current) {
-        const primary = stepSkills(step)[0];
-        if (primary) {
-          const acts = el("div", "wf-acts");
-          const insert = el("button", "wf-btn primary", tr("插入命令")) as HTMLButtonElement;
-          insert.type = "button";
-          insert.title = tr("把 /skill:{p1} 插到输入框", { p1: primary });
-          insert.onclick = () => this.insertComposerCommand(`/skill:${primary} `);
-          const open = el("button", "wf-btn", tr("查看 skill 原文")) as HTMLButtonElement;
-          open.type = "button";
-          open.onclick = () => void this.openPreview(`skill:${primary}`);
-          acts.append(insert, open);
-          body.append(acts);
-        }
-      }
-
-      const nextIds = stepNextIds(workflow, step);
-      if (current && nextIds.length > 1) {
-        const chosen = state.choices[workflow.id]?.[step.id];
-        const effective = chosen && nextIds.includes(chosen) ? chosen : nextIds[0];
-        const nextBox = el("div", "wf-next");
-        nextBox.append(el("div", "wf-next-title", tr("接下来")));
-        const seg = el("div", "wf-seg");
-        seg.setAttribute("role", "radiogroup");
-        seg.setAttribute("aria-label", tr("接下来"));
-        for (const nextId of nextIds) {
-          const nextStep = workflow.steps.find((candidate) => candidate.id === nextId);
-          if (!nextStep) continue;
-          const on = nextId === effective;
-          const button = el("button", `wf-next-btn${on ? " on" : ""}`, t(nextStep.label)) as HTMLButtonElement;
-          button.type = "button";
-          button.setAttribute("role", "radio");
-          button.setAttribute("aria-checked", String(on));
-          button.dataset.act = `wf-next-${nextId}`;
-          button.onclick = () => rerender(setChoice(state, workflow.id, step.id, nextId));
-          seg.append(button);
-        }
-        nextBox.append(seg, el("div", "wf-next-hint", tr("选路线会改变后面的步数；已完成的不丢。")));
-        body.append(nextBox);
-      }
-
-      const art = el("button", "wf-art") as HTMLButtonElement;
-      art.type = "button";
-      art.title = tr("看这一步的产物与对话");
-      art.setAttribute("aria-label", tr("产物"));
-      art.append(icon("fileText", { size: 14 }));
-      art.onclick = () => void this.openWorkflowStepSheet(progress, index, t);
-
-      item.append(dot, body, art);
-      list.append(item);
-    });
-    panel.append(list);
-
-    if (progress.current < 0) {
-      const done = el("div", "wf-all-done");
-      done.append(el("b", "", tr("这条路走完了。")), el("span", "", tr("可以换一条，或点上面的步骤重跑。")));
-      panel.append(done);
-    }
-
-    // ---- 其他流程：胶囊按钮，一行排不下就换行。
-    panel.append(el("div", "wf-sec-label", tr("另一条路")));
-    const branches = el("div", "wf-branches");
-    for (const w of all) {
-      if (w.id === workflow.id) continue;
-      const chip = el("button", "wf-branch", wfT(w, w.name)) as HTMLButtonElement;
-      chip.type = "button";
-      chip.title = wfT(w, w.summary);
-      chip.onclick = () => rerender({ ...state, selected: w.id });
-      branches.append(chip);
-    }
-    panel.append(branches, el("div", "wf-branch-hint", tr("切换工作流不会丢进度；每套各记各的。")));
-    return panel;
   }
 
   /**

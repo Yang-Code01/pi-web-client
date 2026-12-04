@@ -263,3 +263,14 @@ test("工作区目录已经没了（删掉的会话）：也退到中立目录�
 test("没有工作区那个占位串与页面那一份同值（跨包不共享常量，靠这条把两边钉在一起）", () => {
   assert.equal(NO_WORKSPACE, "~no-workspace");
 });
+
+test("每一条链都带 `--session-id`：闲置释放后重新拉起时上下文能接上", async () => {
+  const { agent, spawned, spawns } = makePool();
+  const running = agent.ask(KEY, { text: "第一句" });
+  await Promise.resolve();
+  assert.ok(spawns[0].args.includes("--session-id"), JSON.stringify(spawns[0].args));
+  assert.equal(spawns[0].args[spawns[0].args.indexOf("--session-id") + 1], "chain");
+  assert.ok(spawns[0].args.includes("--session-dir"));
+  spawned[0].emit("event", { type: "agent_settled" });
+  await running;
+});

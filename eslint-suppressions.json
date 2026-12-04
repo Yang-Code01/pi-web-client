@@ -2578,7 +2578,7 @@
   },
   "peer/src/index.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
@@ -3132,7 +3132,7 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 145
+      "count": 132
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 19
@@ -3144,7 +3144,7 @@
       "count": 9
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 309
+      "count": 310
     },
     "@typescript-eslint/non-nullable-type-assertion-style": {
       "count": 1
@@ -3162,13 +3162,13 @@
       "count": 1
     },
     "complexity": {
-      "count": 41
+      "count": 40
     },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 29
+      "count": 27
     },
     "no-case-declarations": {
       "count": 7

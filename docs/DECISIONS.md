@@ -10427,3 +10427,143 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **为什么不改协议**：让截图跟着 note 一条发（或走 `mixed` 附件）都要动 note 帧格式 + 桥端的 `resolveNoteShots`（它按「同一个人、在记录包之后、sha 对得上」在历史里找文件条目），还要给 peer 的 `stored` 索引补 sha。三条 bug 里只有第 3 条值得做这种改动，而它在「画」这一层就有干净的解 —— 用户要的结果（卡片里有图、下面不再多出一串）已经成立。
 
 **验证**：`probes/peer-compose-files.mjs`（假 API + 真构建产物，约 3 秒，13 条）：① 托盘行 ≤ 48px、图标 ≤ 18px、输入框底边不出面板；② 只挑一张图按发送 → 恰好一条 `/api/peer/sendfile`（不是 `/send/mixed`）、托盘清空；③ 记录卡 + 一条被认领的截图 + 一张还没到的 + 一条不相干的文件 → 只有被认领的那条不画，卡片缩略图、差额提示、其它条目都在。**改动前跑同一份探针红 5 项**（托盘 770px / 756×756 / 输入框 1068 > 面板 820 / 期望 sendfile 实到 send/mixed / 截图层照画）。另加 `web/tests/message-shape-unit.mjs`（9 条纯函数边界，已挂进 `npm run test:note`）。`npm run test:note`（含 `peer-e2e` / `peer-ui`）、`probes/peer-viewer-mixed` / `peer-bubble-ux`、`npm --prefix web run typecheck`（含 size-budget：`main.ts` 靠把两个判断搬进 `message-shape.ts` 保住 5971 行的预算）、`npm run lint`、`format:check` 全过。**没修的两处探针红**（与本条无关，改动前就红）：`probes/peer-message-edit.mjs` 的 4 项旧断言（D503 已经记过「改动前就红、与本条无关」）、`probes/peer-compose-ime.mjs` 的「假 API 没盖住 `/api/updates`」。
+
+## D521 互动道具改「飞递托盘 + 拟物本体」：咖啡真的倒、蛋壳真的裂、番茄真的打撒（用户 2026-12-03 反馈）
+
+用户的原话是「现在鲜花、咖啡，动效没有，比如咖啡，要有倒咖啡的动效」，接着又要求「鸡蛋要有蛋壳裂的动效、番茄要有番茄被打撒的动效，拟物风格，倒咖啡改成倒星巴克」。
+
+改动前四样道具共用同一套演法：一个 emoji 抛物线飞过去 + 落点一圈 `radial-gradient` 溅开（`.ddz-prop` / `.ddz-prop-hit`），四样只有配色不同 —— 看不出是咖啡还是鸡蛋，用户看到的就是「没有动效」。
+
+**决定**（原型在 `.scratch/prototype-props/`，三个方案里用户选的 A「飞递托盘」）：
+
+1. **本体是画的**：星巴克外带杯（锥形杯身 + 绿带 + 塞壬）、咖啡壶、蛋、番茄都是内联 SVG / CSS 画的，只有「送花」还留着 emoji（花本身没有可演的机械动作）。落点也从「压在座位卡上」挪到座位**朝桌心**的那一侧，碎片才摊得开、不盖住名字。
+2. **每样道具自己的落地演出**（`web/src/peer/game-prop-fx.ts`）：咖啡 = 壶飞过去 → 倾斜 → 咖啡从壶嘴浇进杯子（杯里涨起来、杯口涟漪、冒汽）；鸡蛋 = 落地压扁 → 先闪一道裂缝 → 壳裂成两瓣翻出去 + 碎壳屑 + 蛋清摊开 + 蛋黄；番茄 = 压扁 → 汁摊开（三瓣 + 甩出去的水珠）+ 果皮碎片 + 籽；送花 = 花飞过去炸成 22 片花瓣，座位上开一朵。
+3. **UI 换成托盘**：八个表情挤在一行里，道具只剩 emoji、没有名字。现在贴脸表情留在操作行，四样道具收进「🎁」按钮，点开是一盘带名字的格子（`.ddz-prop-tray`），选完之后仍然沿用原来的「点谁就扔给谁」。
+
+**为什么单开一个模块**：`game-table.ts` 顶着 `max-lines` 800 的线（D498），而这些全是「画一个东西 + 排一串动画」，跟牌桌状态无关 —— 只认「毡面、两端头像、声像」。尺寸按头像直径缩放（设计基准 48px），窗口变大、头像换尺寸比例都还成立。
+
+**验证**：`probes/dou-dizhu.mjs` 的页面段改成逐个道具验本体与落地演出（`.ddz-fx-cup.full` / `.ddz-fx-petal` / `.ddz-fx-shell` / `.ddz-fx-juice`），并留 `prop-*.png` 截图；三份真内网通真桥真页面跑完一整局，全绿。每一项再补一条**几何**断言：演出元素不许出毡面、不许画在座位卡下面（用户当场报的「穿模、位置不对」就是这两条：`.ddz-fx-*` 当时没写 z-index，落在座位卡 5、手牌 6 之下；落点又按 `头像中心 + 1.1 个头高` 算，正好落在卡片名字那一行 —— 现在改成头像齐高、朝桌心一侧，并且杯子会给「壶在杯子上方」让出位置，壶按转过 55° 之后的包围盒夹在毡面里）。`npm --prefix web run typecheck`（含 `i18n-check`：新增文案「道具」的中/英/日）、`npm run lint`、`format:check`、`npm run size-budget` 全过。
+
+## D522 记牌器不许压在手牌上：钉到「上排座位卡下沿 → 手牌上沿」那块空地（用户 2026-12-03 反馈）
+
+用户报「记牌器会挡住牌」。量出来是 `.ddz-counter` 钉在毡面右下角（`right: 10px; bottom: 8px`，268×183），而手牌是**居中铺满整行**的、操作行也贴在底部 —— 1280×900 下实测压住手牌 31624px²、压住操作行 11256px²，牌面（`.pc`）被盖掉 5709px²。
+
+**决定**：位置改由 `TableView.placeCounter()` 现算 —— 上沿取**上排**两张座位卡的下沿（自己那张在左下角，拿它的下沿会把面板推到桌面最底）、下沿取手牌与操作行的上沿，面板落在这条带子里，`max-height` 跟着带子走、装不下就自己滚动（900×640 时高 114px）。纯 CSS 钉不住：座位卡高度随徽章变、手牌高度随档位变，只有量了才知道。
+
+**为什么不干脆做成可拖动 / 可关闭的浮层**：它是「随时要看一眼」的工具，拖走了下次还得拖回来；钉在一块不会压住牌的空间里，打开就是可用的。
+
+**验证**：`probes/dou-dizhu.mjs` 补了一条 —— 打开记牌器后手牌牌面、操作行与它的重叠必须是 0，且不出毡面。三种视口（1280×900 / 1100×760 / 900×640）用 `.scratch/counter-geom.mjs` 各量一遍：改动前 6 条判据红，改后全 0。把构建产物里的定位规则改回 `bottom: 8px` 再跑探针，这条断言立刻红回来（`cards: 5451, actions: 11256`），不是摆设。
+
+## D523 控制台管道断了就永久只写文件：EPIPE → uncaughtException → console.log 的死循环（用户 2026-12-04「日志再次爆炸的风险仍在」）
+
+2026-12-04 的一份 `.scratch/tunnel-ui/state/logs/bridge.log.1` 里留下了现场：57 秒 13.3 万行、其中 12,169 条 `uncaughtException: Error: write EPIPE`，每条 11 行调用栈，栈顶是 `LogStorm.logOut [as sink]` → `console.log`。peer 也是同一条路：桥重启 / 退出后 fork 出来的 stdout 管道没人读，`console.log` 写进去抛 `write EPIPE`；这个错误是异步 `'error'` 事件，没有监听器就变成 `uncaughtException`，而 `uncaughtException` 处理器为了留现场又调 `log()` → `console.log` → 再 EPIPE。一圈一圈停不下来，按每秒几千行算，peer.log 那份没有轮转的 append 能长到几十 GB（用户提到的那次是 68 GB）。
+
+**决定：**
+
+1. **peer 的日志出口换成 `PeerLogger`（`peer/src/logger.ts`）**：`guardStreams()` 在写第一行之前监听 stdout / stderr 的 `'error'`，第一个错误就把控制台这一路**永久**关掉；错误本身只往 `peer.log` 落一行「控制台输出不可用（EPIPE）」，绝不再碰控制台。同步抛出的写错误（流已销毁那类）也走同一个出口。
+2. **文件日志补轮转**：`peer.log` 默认 8 MB 一代、只留 `.1`，开门就是巨型文件（旧版本留下的）直接截断。这是 D395 只覆盖了 `bridge.log` 的漏项 —— 即使将来有别的路径刷日志，盘也有上限。
+3. **崩溃处理器加「正在报错」闸**：peer 与 bridge 的 `uncaughtException` / `unhandledRejection` 处理器都加 `reporting` / `surviving` 布尔，处理器自己 `log()` 时再炸不会回头进同一个处理器。
+4. **bridge 同样加 `ConsoleGate`（`bridge/src/logfile.ts`）**：`logOut` 先过闸再写文件。日志风暴罩子（D396）不够：它把逐条写压成头部 / 尾部两条，但那两条自己也要 `console.log`，在断掉的管道上照样触发下一轮 EPIPE；必须从「控制台这条出口」上关掉，而不是只限速。
+
+**为什么不能只在 `log()` 里 try/catch：** `console.log` 对管道是异步写，EPIPE 不是同步抛出的异常，catch 不到；只有 stream 的 `'error'` 事件能看到它。而一旦看到，唯一安全的动作是**不再写这个流** —— 任何「再写一行说明」的尝试都是下一轮循环的种子。
+
+**代价 / 可改：**
+
+- 控制台断掉之后进程不会自己退出，只是安静地写文件；要看现场得去 `~/.pi-peer/logs/peer.log` / 状态目录的 `logs/bridge.log`。这比刷屏或退出都更符合「peer 要一直在线」。
+- stdout / stderr 的其它错误（不只 EPIPE）也会被当成「控制台不可用」；错误码会写进那行说明，不会完全吞掉。
+- `peer.log` 只留一代：要更长历史得从 `.1` 里翻，或者以后加 `PI_PEER_LOG_MAX_BYTES`（这次没加，先按 8 MB 固定）。
+
+**验证：** `npm --prefix peer test` 76 项全过，其中新增 6 项：真子进程把 stdout 读端 destroy 后日志不超过 400 行、没有 `uncaughtException`、「控制台输出不可用」只出现一次；同步抛错不逃出 `log()`；轮转 / `maxBytes=0` / 默认 8 MB。`node --experimental-strip-types bridge/tests/logfile-unit.mjs` 14 项全过（新增 2 项：断开后不再写控制台、只通知一次）。真进程冒烟：`PI_PEER_STATE=<tmp> node peer/dist/index.js | head -1` 的 peer.log 只有 4 行（启动两行 + 一行「控制台输出不可用（EPIPE）」+ SIGTERM）；桥用子进程 destroy stdout 后发 SIGTERM，bridge.log 同样只多一行说明、没有 `uncaughtException`。
+
+## D524 工作流的两处死路：可选步永远不是「当前步」、走过的分叉不能再选（用户 2026-12-04「没有办法选择实现的时候走 implement 还是 implement-spec；第二部分的 prototype 也用不了」）
+
+右栏「工作流」页签里，说明、动作（插入命令 / 看 skill 原文）与「接下来」的分叉只在**当前步**画，而「当前步」的定义是 `workflowProgress.current` —— 路径上第一个**必做**且未完成的步。于是：
+
+1. **可选步（`optional: true`）永远轮不到**。`matt-main` 的「可运行原型」排在拷问之后，拷问一完成，当前步直接跳到写规格；原型那一行只有一个圆点，没有说明、没有 `/skill:prototype`、没有分叉。用户看到的就是「prototype 用不了」。这是把「不进分母」错当成「不能动手」。
+2. **分叉只在当前步出现，走过就消失**。「逐票实现 / 并行实现」这层岔是在**拆成票**步上选的；拆票一完成，当前步前进到实现，分段控件连同那一步一起收起。等用户真的到了「实现」才发现想走并行实现——此时界面上已经没有任何地方能选。分叉是这一步的属性，不是「当前」的临时状态。
+
+**决定（`web/src/workflow.ts` 的三个纯函数，页面只跟着画）：**
+
+1. `nextUpIndex(progress)` = 路径上第一个还没完成的步（**可选步也算**）；`rowActionable(progress, index)` = 当前步，或「轮到了的可选步」（它前面都做完了）。轮到的可选步展开说明与动作，并多一颗明说的「跳过这步」（写 `overrides[workflow][step] = true`，和点圆点等价，但不用猜圆点是什么）。
+2. `rowShowsFork(workflow, progress, index, choices)` = 轮到这一行，或「这一行已走过、它当时选的那条正是当前步、且当前步自己没有分叉」。第二条专治「拆票做完后不能再选」；限定「当前步自己没有分叉」是因为当前步若有分叉，它自己的那一份已经在画了，再叠一份选项会互相重复（拷问 / 写规格都会给出「实现」）。
+3. 「全部完成」徽标与「这条路走完了」改用 `nextUpIndex < 0`：可选步不进分母，但它还没做完时不能说全部完成。
+
+**为什么不再给每层走过的分叉都留一份控件：** 试过「done 行一律画分叉」，`matt-main` 一次冒出三份分段控件（拷问 / 写规格 / 拆成票），其中「实现」重复出现三次，探测脚本的 `locator` 直接 strict-mode 报错 —— 那份重复正是用户会感到的噪音。
+
+**顺带：** 面板渲染从 `app.ts` 拆到 `web/src/workflow-panel.ts`（`WorkflowPanelHost`，照 `docs/PLAN-app-split.md` 的做法），`app.ts` 只留 `renderWorkflowPanel()` → `workflowPanelHost()` 的转调；`size-budget.json` 收紧到 15724。`wfT` 也从 `workflow-graph-sheet.ts` 挪到 `workflow-edit.ts`（它只跟 `SourcedWorkflow.origin` 有关，不属于弹窗）。
+
+**代价 / 可改：**
+
+- 走过的分叉只在「它指向当前步」时可改。想从更早的岔跳走（例如「写规格」后直接实现、跳过拆票），仍然只能靠点那一步的圆点退回（`workflowPath` 的语义没变）。要把这条也补上，得在图上点节点直接改路线，不是面板里再叠一排控件。
+- 可选步的「轮到」= 前面所有步都完成。把可选步拖到流程末尾时，它会一直等到必做步全做完才展开；此时进度条已经满格，只有它那一行还亮着。
+
+**验证：** `web/tests/workflow-unit.mjs` 新增 3 项（可选步的 `nextUp` / `rowActionable`、`rowShowsFork` 的四条边界）；`probes/workflow-panel.mjs` 新增「可选步（原型）」与「实现路线（拆票已完成，仍要能改）」两段，逐条断言按钮在、插进输入框的是 `/skill:prototype`、切到并行实现后合约 hint 的 `stepId` 跟着变成 `implement-spec`、点「跳过这步」可选步变完成而分母不变。修前这两段全红（`FAIL 可运行原型（可跳过）有动作按钮` / `FAIL 拆票做完后仍能切到并行实现`），修后 `all ok`。
+
+## D525 RMS 一键启动放进「本机管理」：桥自己登录 PMS 换 token，再把 `RMS://Bearer <token>/` 交给 exe（2026-12-04）
+
+用户要的是「别每次都开网页登录、点那颗 起動 按钮」。查下来 PMS 网页上那颗按钮只做一件事：`location = "RMS://Bearer " + sessionStorage.token + "/"`（`_nuxt/4ef3a1a.js` 的 `openResourceManagerSystem`），Windows 上 `RMS` 这个协议在注册表登记成 `"C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe" "%1"`。真机实测（这台机器，2026-12）：
+
+- 不带参数启动 → 弹「PMSから起動してください。」然后退出：**token 是硬要求**，没法只起 exe。
+- 参数必须**整体加引号**（`RMS://Bearer <token>/` 里有空格），不加就起不来。
+- 它是**单实例**：第二个进程只会弹「リソース管理システムはすでに実行中です。」。
+- 本机没有任何持久登录态（`%LOCALAPPDATA%` 下没有它的 user.config），所以每次都得给新 token。
+
+**决定：**
+
+1. **桥自己登录取 token**（`bridge/src/rms.ts`）：`POST <baseUrl>/api/login` `{accountId, password}` → `{token}`，与网页同一个接口。token 每次启动现取，不缓存 —— 它 24 小时就过期，缓存只会换来「昨天还能开、今天报错」。
+2. **密码落盘走 `dpapi.ts`**（D306 那套：Windows 上 DPAPI 加密、其它平台 0600 明文），配置文件 `rms/config.json` 只放地址、账号、exe 路径。面板每次打开会把已存的密码回填进 `type=password` 输入框（同考勤的做法），**留空表示不改**。
+3. **这一次请求不校验证书**：PMS 是自签证书（`CN=172.28.1.63`，2023 年签给自己，2033 到期），严格校验连不上（openssl `self-signed` / curl `60`）。例外只放开 `postLogin` 这一个请求、且只对「设置里这台 PMS 地址」——桥里别的出站请求（GitHub / 邮箱 / 考勤）照旧严格校验。
+4. **已经在跑就切前台**，不重开：`ShowWindow(SW_RESTORE)` + `SetForegroundWindow`。硬关重开的风险是用户正在做的 SVN 检出 / 提交被打断，而单实例本身也不会让你起第二个。
+5. **落在「本机管理」里**（`web/src/sys-rms.ts`，左栏第 7 个分区）：状态（运行中 / PID）、启动、关闭（**二次确认**）、打开 PMS 网页、以及地址 / 账号 / 密码 / 程序路径四项设置。这与「本机管理管这台机器的事」一致，也是唯一一个有「在本机做写操作」语义的地方。
+6. **同样给 agent 用**：`bridge/ext/rms.ts` 注册 `launch_rms` / `close_rms`，走 cookie 闸之前的回环口 `/api/rms/tool/*`（只认 `x-pi-loopback` 会话级令牌，与 `open_preview` / `mail_*` 同一条边界）。`close_rms` 的说明里写死「动手前先问用户」。
+
+**为什么不做成桌面快捷方式 / .bat：** 没有 token 的 exe 直接拒绝启动（上面第 1 条），快捷方式要么再嵌一次登录，要么每天失效一次；把登录放进桥里，密码只存一处、也复用现成的加密凭据件。
+
+**代价 / 可改：**
+
+- 密码在你自己机器上是**可解密的**（DPAPI 只保证「换个 Windows 用户或换台机器解不开」）。要更紧就得每次手输密码，那就不是「一键」。
+- 证书不校验这一段，理论上 10.6.3.2 上的中间人拦得住内容（能改 token 走的路）。要收紧可以改成证书指纹 pin（换证书时得重新确认一次）。
+- 只支持 Windows：exe 是 .NET WinForms，其它平台上按钮直接禁用并说明原因（`supported:false`）。
+- 公网隧道一律 403：它会在主机桌面开窗口，还用存着的密码去登录。
+
+**补：程序路径不写死。**（评审注意过的一处坑：`saveConfig` 早先把留空写成 `EXE_DEFAULT`，那样保存一次就把注册表现读废了 —— 现在留空存空串。） 默认路径只是兜底 —— 真正的位置从注册表里现读（`HKCU\Software\Classes\RMS\shell\open\command` 先、`HKLM` 后，取命令行里那个 `.exe`），读不到或那个文件已经不在才退回 `C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe`。设置里填了「程序路径」就钉死、不再读注册表（留空 = 自动，输入框的占位符显示实际会用的那条）。别的同事装在 D 盘或别的目录，什么都不用改；真找不到时页面把实际找的路径写出来，并且直接禁用「启动 RMS」（点了也是 400，不如把提示留在那儿）。同一处还补了一个会崩桥的洞：`spawn` 没有 `error` 监听时，「文件在、却起不来」（权限、杀软拦截、恰好被删）会变成 `uncaughtException` —— 现在接住它并换成「RMS 起不来：…」的中文原因。
+
+**验证：** 真机跑通「登录取 token → 带引号启动 → 接続先 CAS_PH3 出树、到 10.6.3.2:8090 一条 Established」；`node --experimental-strip-types bridge/tests/rms-unit.mjs` 11 项（登录回执成 / 失败 / 返回网页 / 无 token、地址校验、注册表命令解析四档）；`npm run test:sysmanage` 与 `npm --prefix web run typecheck`（含 UI 守卫、i18n）全过。
+
+## D526 Learning 是一扇可开关的 iframe 子应用（默认隐藏）
+
+> 状态：已定、**代码未写**。完整设计见 `docs/PLAN-learning.md`。
+
+**问题**：想在做题/干活的地方直接问「这个东西怎么运转」，希望回答是边讲边画的一张图（上游 `Tasihi89/vibe-learning` 的形态）。放进主界面有三种放法：主 bundle 里的一个面板、独立路由页、或 iframe 子应用。同时它是「少数人要用」的功能，不该占据所有人的顶栏。
+
+**决定**：做成 `web/` 的**第三个 HTML 入口** `learning.html`（跟 `peer.html` 同一个机制），顶栏一颗按钮 → `openModalShell` 的居中 dialog → `iframe /learning`。按钮走已有的 `chrome` 三态：进 `CHROME_IDS`、进 `DEFAULT_HIDDEN`，三态存桥端 `ui.json`（跟 `files` / `browser` 页签同一套），默认关。
+
+**为什么**：①隔离——Learning 的页面 JS 崩了只坏 iframe，AI 自写的标记关在自己的文档里，碰不到主应用 DOM；②体积——十三种图 + 三栏布局保守 3000+ 行前端代码，关着开关的机器一个字节都不下；③`web/src/app.ts` 已 16047 行且在体积名单里，这套东西进去必然撞红线；④先例已趟平——`/peer` 已经把「多入口 + `serveStatic` 改写 + cookie 鉴权 + 探针自带迷你静态服务器」走通了。
+
+**代价 / 可改**：主题、字号、界面语言要经 `postMessage` 自己再接一遍（这是比「主 bundle 面板」唯一贵的地方）；跨帧调试要用 `page.frameLocator()`；两套样式表但共用同一套 token。如果以后它变成高频入口，可以升格成主 bundle 面板或独立路由页，数据层与渲染层不用动。
+
+**验证**：`probes/learning-zero-trace.mjs` 断言三件事——关着时顶栏无这个节点且几何与基线逐像素一致、`performance` 里没有 Learning 的 chunk 与 `/api/learning` 请求、打开开关后按钮出现在内网通之后且 `Esc` 能关。既有守卫要跟着改：`dialoggeom-ids.ts` 的 `WINDOW_IDS`、`esc-dialogs` / `mac-dialogs` 的名单。**未实现**。
+
+## D527 Learning 的 AI 跑在「一条追问链一条专用 pi 会话」上
+
+**问题**：Learning 里的问答不能混进用户正在用的会话（会污染上下文与统计），又不该每题重发一大段上下文。可选三种：复用当前会话 / 每题起一个新进程（上游 `claude -p` 的做法）/ 每条追问链一支保活会话。
+
+**决定**：一条追问链一支专用 pi 会话，`--session-dir` 指到 `<state>/learning/sessions/<ws>/<topic>/<thread>/`；开着时保活，闲置 10 分钟 kill（文件留着）。会话列表是**磁盘扫描**出来的，扫描不到的目录里就不存在——这不是过滤显示，是事实（`scratch` 随手问已用同一招，`sessions.ts:1750`）。
+
+**为什么**：①上下文天然干净，A 链讲的内容不会串到 B 链；②停止、模型切换、额度统计全部复用现有机制，不必另写一层；③每题一进程会在每次冷启多等 1~3 秒，且每次都要重发底稿 + 本链问答（比保活贵）。
+
+**代价 / 可改**：链一多进程就多，靠闲置释放控住；冷启首字延迟比复用会话高一点，验收时量一次写进 PR。若 pi 侧不能按会话文件续接（未核实），退化为「释放前把本链问答拼进下一轮 prompt」——代价是慢，不影响正确性。
+
+**验证**：起隔离实例真跑（开题 → 问 → 看图 → 翻页 → 追问 → 复述），并在左栏会话列表里断言**看不到** Learning 的会话。**未实现**。
+
+## D528 学习记录默认跟工作区、切位置不迁移、删除走软删
+
+**问题**：学习记录跟什么走？（人 / 工程 / 会话）。跟工程最符合「工作区 = 一个工程」的模型，但换机器与改目录名就接不上；跟人会混在一起。删除呢？复述页里是用户自己写的字，误删代价高。
+
+**决定**：三件事一起定。①默认按工作区落盘：key = 归一化 cwd，前端算好经 `postMessage` 传进来（与 `wsOf()` 同一口径），`topic.json` 另存 `path` 原文用于显示；②设置里可切「全局一份」，切换**不自动迁移**，旧位置的数据原地保留、列表页提示「另有一份在 X，只读可见」；③删除一律软删：整个学习台挪 `_deleted/<时间>-<slug>/`，单条追问链挪 `_deleted/<slug>-chain/`，UI 上要点两下。
+
+**为什么**：①按工程分组才不会「同一个问题在两个工程里问，混成一份」；②不自动迁移是因为迁移一旦出错就是丢用户写的东西，而软删让误操作的代价接近零；③文字偏移 + 原文回退的标记方案已经证明「宁可存冗余，不要猜位置」，删除同理。
+
+**代价 / 可改**：换机器 / 改目录名看不到旧记录（数据还在，不会丢）；`_deleted` 会慢慢变大，以后要加「清理回收站」。若将来要「跟着仓库走」，可以按 `git remote + 相对路径` 再做一层认领提示，届时数据层只加一个 key 解析函数。
+
+**验证**：数据层单测（存 / 读 / 软删 / 恢复 / 切换位置后两个根都能列出）；探针断言「删掉再挪回文件名恢复」。**未实现**。

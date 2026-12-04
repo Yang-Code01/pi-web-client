@@ -327,6 +327,47 @@ export function workflowProgress(
   return { done, total: required.length, current, steps: rows };
 }
 
+/** 路径上第一个还没完成的步（可选步也算）。当前步不一定等于它：可选步不进分母，不占「当前」。 */
+export function nextUpIndex(progress: WorkflowProgress): number {
+  return progress.steps.findIndex((row) => !row.done);
+}
+
+/**
+ * 这一行现在能不能动手（展开说明、插命令、选路线）。当前步当然能；
+ * 可选步不占「当前」，但轮到它时（它前面都做完了）也得能动手，否则「可跳过」就变成了「点不了」。
+ */
+export function rowActionable(progress: WorkflowProgress, index: number): boolean {
+  const row = progress.steps[index];
+  if (!row || row.done) return false;
+  if (index === progress.current) return true;
+  return row.optional && index === nextUpIndex(progress);
+}
+
+/**
+ * 这一行要不要画「接下来」的分叉：
+ * - 轮到了就能选（当前步、或轮到它的可选步）；
+ * - 已经走过的分叉只在「它选的那条正是当前步、且当前步自己不再分叉」时留一个改选口：
+ *   实现那一层的岔（逐票 / 并行）是在拆票步上选的，拆票做完后还得能改；但走过的每一层
+ *   分叉都列一遍会把面板塞满（选项还会互相重复）。
+ */
+export function rowShowsFork(
+  workflow: Workflow,
+  progress: WorkflowProgress,
+  index: number,
+  choices?: Record<string, string>,
+): boolean {
+  const row = progress.steps[index];
+  if (!row) return false;
+  const nextIds = stepNextIds(workflow, row.step);
+  if (nextIds.length < 2) return false;
+  if (rowActionable(progress, index)) return true;
+  const currentRow = progress.current >= 0 ? progress.steps[progress.current] : undefined;
+  if (!row.done || !currentRow) return false;
+  if (stepNextIds(workflow, currentRow.step).length > 1) return false;
+  const chosen = choices?.[row.step.id];
+  return (chosen && nextIds.includes(chosen) ? chosen : nextIds[0]) === currentRow.step.id;
+}
+
 /** 改一份手动覆盖；`null` = 删键、恢复自动。 */
 export function setOverride(
   state: WorkflowState,
