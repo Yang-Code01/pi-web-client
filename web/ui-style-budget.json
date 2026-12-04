@@ -13,6 +13,8 @@
     "border-heavy": 0,
     "font-weight": 0,
     "hover-motion": 0,
+    "scrollbar-ink": 0,
+    "scrollbar-standard": 0,
     "self-ref": 0
   }
 }

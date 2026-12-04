@@ -1345,21 +1345,8 @@ body.embedded .brand .nm {
   display: none;
 }
 
-/* 滚动条 */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--line-lit);
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+/* 滚动条（D529）：不在这里写，全站唯一一份配方在 `../mac-base.css` 第 3 节——内网通页面
+   也 @import 了它，而 `html[data-ui="mac"] ::-webkit-scrollbar` 早就把下面这两种写法盖掉了。 */
 
 /* 选中文字（D417）：实心强调色 + 反白字。两段半透明的强调色铺在强调色实底的气泡上
    就等于没铺（对比 1:1），所以强调色实底的气泡里反过来用。 */
@@ -3203,7 +3190,6 @@ body.embedded .brand .nm {
   min-height: 0;
   overflow-y: auto;
   padding: 0 7px 8px;
-  scrollbar-width: thin;
 }
 .ep-group {
   position: relative;
