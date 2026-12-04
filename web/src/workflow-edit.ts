@@ -8,6 +8,7 @@
  */
 
 import { stepNextIds, WORKFLOWS, type Workflow, type WorkflowStep } from "./workflow.ts";
+import { tr } from "./i18n/index.ts";
 
 export type WorkflowOrigin = "builtin" | "global" | "project";
 
@@ -20,6 +21,11 @@ export interface SourcedWorkflow extends Workflow {
 export interface WorkflowStore {
   global: Workflow[];
   project: Workflow[];
+}
+
+/** 内置流程的文字是翻译键；自定义的是用户写的原文，不能再过 tr（`|`、`{}` 会被吃掉）。 */
+export function wfT(workflow: Workflow, text: string): string {
+  return (workflow as SourcedWorkflow).origin === "builtin" ? tr(text) : text;
 }
 
 export function mergeWorkflows(store: WorkflowStore, builtin: readonly Workflow[] = WORKFLOWS): SourcedWorkflow[] {

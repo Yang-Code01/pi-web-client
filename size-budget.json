@@ -31,7 +31,7 @@
     "peer/src/http.ts": 1163,
     "peer/src/messages.ts": 1269,
     "web/src/api.ts": 846,
-    "web/src/app.ts": 15920,
+    "web/src/app.ts": 15724,
     "web/src/attendance.ts": 1733,
     "web/src/branchsheet.ts": 2002,
     "web/src/browser-ops.ts": 1919,
@@ -61,6 +61,6 @@
     "web/src/sysmanage.ts": 1549,
     "web/src/turns.ts": 881,
     "web/src/types.ts": 1101,
-    "web/src/workflow-graph-sheet.ts": 839
+    "web/src/workflow-graph-sheet.ts": 835
   }
 }

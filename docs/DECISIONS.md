@@ -10475,7 +10475,31 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 
 **验证：** `npm --prefix peer test` 76 项全过，其中新增 6 项：真子进程把 stdout 读端 destroy 后日志不超过 400 行、没有 `uncaughtException`、「控制台输出不可用」只出现一次；同步抛错不逃出 `log()`；轮转 / `maxBytes=0` / 默认 8 MB。`node --experimental-strip-types bridge/tests/logfile-unit.mjs` 14 项全过（新增 2 项：断开后不再写控制台、只通知一次）。真进程冒烟：`PI_PEER_STATE=<tmp> node peer/dist/index.js | head -1` 的 peer.log 只有 4 行（启动两行 + 一行「控制台输出不可用（EPIPE）」+ SIGTERM）；桥用子进程 destroy stdout 后发 SIGTERM，bridge.log 同样只多一行说明、没有 `uncaughtException`。
 
-## D524 RMS 一键启动放进「本机管理」：桥自己登录 PMS 换 token，再把 `RMS://Bearer <token>/` 交给 exe（2026-12-04）
+## D524 工作流的两处死路：可选步永远不是「当前步」、走过的分叉不能再选（用户 2026-12-04「没有办法选择实现的时候走 implement 还是 implement-spec；第二部分的 prototype 也用不了」）
+
+右栏「工作流」页签里，说明、动作（插入命令 / 看 skill 原文）与「接下来」的分叉只在**当前步**画，而「当前步」的定义是 `workflowProgress.current` —— 路径上第一个**必做**且未完成的步。于是：
+
+1. **可选步（`optional: true`）永远轮不到**。`matt-main` 的「可运行原型」排在拷问之后，拷问一完成，当前步直接跳到写规格；原型那一行只有一个圆点，没有说明、没有 `/skill:prototype`、没有分叉。用户看到的就是「prototype 用不了」。这是把「不进分母」错当成「不能动手」。
+2. **分叉只在当前步出现，走过就消失**。「逐票实现 / 并行实现」这层岔是在**拆成票**步上选的；拆票一完成，当前步前进到实现，分段控件连同那一步一起收起。等用户真的到了「实现」才发现想走并行实现——此时界面上已经没有任何地方能选。分叉是这一步的属性，不是「当前」的临时状态。
+
+**决定（`web/src/workflow.ts` 的三个纯函数，页面只跟着画）：**
+
+1. `nextUpIndex(progress)` = 路径上第一个还没完成的步（**可选步也算**）；`rowActionable(progress, index)` = 当前步，或「轮到了的可选步」（它前面都做完了）。轮到的可选步展开说明与动作，并多一颗明说的「跳过这步」（写 `overrides[workflow][step] = true`，和点圆点等价，但不用猜圆点是什么）。
+2. `rowShowsFork(workflow, progress, index, choices)` = 轮到这一行，或「这一行已走过、它当时选的那条正是当前步、且当前步自己没有分叉」。第二条专治「拆票做完后不能再选」；限定「当前步自己没有分叉」是因为当前步若有分叉，它自己的那一份已经在画了，再叠一份选项会互相重复（拷问 / 写规格都会给出「实现」）。
+3. 「全部完成」徽标与「这条路走完了」改用 `nextUpIndex < 0`：可选步不进分母，但它还没做完时不能说全部完成。
+
+**为什么不再给每层走过的分叉都留一份控件：** 试过「done 行一律画分叉」，`matt-main` 一次冒出三份分段控件（拷问 / 写规格 / 拆成票），其中「实现」重复出现三次，探测脚本的 `locator` 直接 strict-mode 报错 —— 那份重复正是用户会感到的噪音。
+
+**顺带：** 面板渲染从 `app.ts` 拆到 `web/src/workflow-panel.ts`（`WorkflowPanelHost`，照 `docs/PLAN-app-split.md` 的做法），`app.ts` 只留 `renderWorkflowPanel()` → `workflowPanelHost()` 的转调；`size-budget.json` 收紧到 15724。`wfT` 也从 `workflow-graph-sheet.ts` 挪到 `workflow-edit.ts`（它只跟 `SourcedWorkflow.origin` 有关，不属于弹窗）。
+
+**代价 / 可改：**
+
+- 走过的分叉只在「它指向当前步」时可改。想从更早的岔跳走（例如「写规格」后直接实现、跳过拆票），仍然只能靠点那一步的圆点退回（`workflowPath` 的语义没变）。要把这条也补上，得在图上点节点直接改路线，不是面板里再叠一排控件。
+- 可选步的「轮到」= 前面所有步都完成。把可选步拖到流程末尾时，它会一直等到必做步全做完才展开；此时进度条已经满格，只有它那一行还亮着。
+
+**验证：** `web/tests/workflow-unit.mjs` 新增 3 项（可选步的 `nextUp` / `rowActionable`、`rowShowsFork` 的四条边界）；`probes/workflow-panel.mjs` 新增「可选步（原型）」与「实现路线（拆票已完成，仍要能改）」两段，逐条断言按钮在、插进输入框的是 `/skill:prototype`、切到并行实现后合约 hint 的 `stepId` 跟着变成 `implement-spec`、点「跳过这步」可选步变完成而分母不变。修前这两段全红（`FAIL 可运行原型（可跳过）有动作按钮` / `FAIL 拆票做完后仍能切到并行实现`），修后 `all ok`。
+
+## D525 RMS 一键启动放进「本机管理」：桥自己登录 PMS 换 token，再把 `RMS://Bearer <token>/` 交给 exe（2026-12-04）
 
 用户要的是「别每次都开网页登录、点那颗 起動 按钮」。查下来 PMS 网页上那颗按钮只做一件事：`location = "RMS://Bearer " + sessionStorage.token + "/"`（`_nuxt/4ef3a1a.js` 的 `openResourceManagerSystem`），Windows 上 `RMS` 这个协议在注册表登记成 `"C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe" "%1"`。真机实测（这台机器，2026-12）：
 
