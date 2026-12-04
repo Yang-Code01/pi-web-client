@@ -8,6 +8,9 @@
  * 出错只回一个 JSON，不把异常抛回上层 —— 桥还得继续服务别的页面（「不影响既存」的第二层）。
  */
 import type http from "node:http";
+import { resolvePi } from "../pi.ts";
+import { statePath } from "../paths.ts";
+import { LearningAgent } from "./agent.ts";
 import { LearningError, type LearningLocation, type LearningStore } from "./store.ts";
 
 export interface LearningHttpCtx {
@@ -18,6 +21,34 @@ export interface LearningHttpCtx {
   /** 桥的读体函数（返回 any）：这里先收进 unknown 再收窄。 */
   readBody: (req: http.IncomingMessage) => Promise<unknown>;
   json: (res: http.ServerResponse, status: number, body: unknown) => void;
+  /** 专用会话池（#866）。没有它就没有提问这一条路（单测里也可以不给）。 */
+  agent?: LearningAskHost;
+}
+
+/** 提问用得上的那一小撮能力（真货是学习台的会话池，单测里是假的）。 */
+export interface LearningAskHost {
+  busy(key: AskKey): boolean;
+  ask(key: AskKey, input: AskInput): Promise<AskReply>;
+  stop(key: AskKey): void;
+}
+
+interface AskKey {
+  wsKey: string;
+  slug: string;
+  thread: string;
+}
+
+interface AskInput {
+  text: string;
+  model?: string;
+  thinking?: string;
+  onDelta?: (chunk: string) => void;
+  onReset?: () => void;
+}
+
+interface AskReply {
+  text: string;
+  interrupted: boolean;
 }
 
 const PREFIX = "/api/learning";
@@ -121,6 +152,7 @@ async function topicRoute(ctx: LearningHttpCtx, method: string, rest: string): P
   const [rawSlug = "", action = ""] = rest.split("/");
   if (!rawSlug) return false;
   const slug = decodeSlug(rawSlug);
+  if (action === "ask" && method === "POST") return askRoute(ctx, slug);
   if (action === "delete" && method === "POST") {
     const body = await bodyOf(ctx);
     return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
@@ -143,4 +175,115 @@ function decodeSlug(raw: string): string {
   } catch {
     throw new LearningError("bad-path", "学习台名字编码不合法");
   }
+}
+
+/**
+ * 提问：NDJSON 流（边收边发）。四类帧 —— `delta` / `status`（带 `reset`）/ `done` / `error`。
+ *
+ * 停下来（用户点停止、关窗、浏览器断开）走的是同一条路：连接一断桥就杀会话，已经收到的内容照样
+ * 存成「中断了」—— 中断不是失败，下一次提问还能接着问。
+ */
+async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
+  const body = await bodyOf(ctx);
+  const wsKey = text(body.ws);
+  const question = text(body.q).trim();
+  if (!question) throw new LearningError("bad-input", "先写一句想问的");
+  const agent = ctx.agent ?? defaultAgent();
+  const thread = text(body.thread) || "main";
+  const key = { wsKey, slug, thread };
+  // 先确认真有这一份：别往不存在的学习台目录里写问答。
+  ctx.store.readTopic({ wsKey, slug });
+  if (agent.busy(key)) {
+    ctx.json(ctx.res, 409, { ok: false, error: "这一条正在回答，等它说完再问" });
+    return true;
+  }
+
+  startStream(ctx.res);
+  let partial = "";
+  let closed = false;
+  const send = (frame: Body): void => {
+    if (closed || ctx.res.writableEnded) return;
+    ctx.res.write(`${JSON.stringify(frame)}\n`);
+  };
+  const onClose = (): void => {
+    closed = true;
+    agent.stop(key);
+  };
+  ctx.res.on("close", onClose);
+
+  try {
+    const reply = await agent.ask(key, {
+      text: question,
+      model: text(body.model) || undefined,
+      thinking: text(body.thinking) || undefined,
+      onDelta: (delta) => {
+        partial += delta;
+        send({ delta });
+      },
+      onReset: () => {
+        partial = "";
+        send({ status: "reset", reset: true });
+      },
+    });
+    saveQa(ctx, { wsKey, slug, thread, question, reply });
+    send({ done: true, text: reply.text, interrupted: reply.interrupted });
+  } catch (err) {
+    send({ error: true, code: "ask-failed", message: (err as Error)?.message ?? String(err), partial });
+  } finally {
+    ctx.res.off("close", onClose);
+    try {
+      if (!ctx.res.writableEnded) ctx.res.end();
+    } catch {
+      // 对端已经断开：这条流没人在读了，收尾失败不值得惊动任何人。
+    }
+  }
+  return true;
+}
+
+function startStream(res: http.ServerResponse): void {
+  res.writeHead(200, {
+    "content-type": "application/x-ndjson; charset=utf-8",
+    "cache-control": "no-store",
+    // 有反代 / 隧道时不攒包：攒了就等于「不流式」。
+    "x-accel-buffering": "no",
+  });
+  res.flushHeaders?.();
+}
+
+/** 一次问答一个文件；`text` 是原始回答，块结构由页面自己解析（#866 之后那块归页面管）。 */
+function saveQa(
+  ctx: LearningHttpCtx,
+  input: { wsKey: string; slug: string; thread: string; question: string; reply: AskReply },
+): void {
+  try {
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    ctx.store.writeQa({
+      wsKey: input.wsKey,
+      slug: input.slug,
+      qa: {
+        id,
+        at: Date.now(),
+        q: input.question,
+        thread: input.thread,
+        text: input.reply.text,
+        interrupted: input.reply.interrupted,
+      },
+    });
+  } catch {
+    // 落盘失败不该把已经答完的那一轮变成一个错误：用户眼前是一段完整的回答。
+  }
+}
+
+/**
+ * 真的会话池：第一次提问时才建（在这之前一个 pi 子进程都没有，这正是「不开就没痕迹」）。
+ * 闲置释放归池子自己管；桥退出时子进程跟着父进程走，不需要额外收尾。
+ */
+let realAgent: LearningAskHost | null = null;
+function defaultAgent(): LearningAskHost {
+  realAgent ??= new LearningAgent({
+    cli: resolvePi().cli,
+    sessionsRoot: statePath("learning", "sessions"),
+    logDir: statePath("logs"),
+  });
+  return realAgent;
 }

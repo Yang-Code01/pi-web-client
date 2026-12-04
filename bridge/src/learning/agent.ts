@@ -28,6 +28,8 @@ export interface AgentAsk {
   text: string;
   /** 每收到一段就调一次（页面靠它边收边画）。 */
   onDelta?: (chunk: string) => void;
+  /** 模型去查资料了：之前说的那些作废，页面清空重画。 */
+  onReset?: () => void;
   model?: string;
   thinking?: string;
 }
@@ -81,6 +83,7 @@ function textOf(value: unknown): string {
 interface Pending {
   text: string;
   onDelta?: (chunk: string) => void;
+  onReset?: () => void;
   resolve: (reply: AgentReply) => void;
   reject: (err: Error) => void;
 }
@@ -134,7 +137,7 @@ export class LearningAgent {
     this.clearIdle(slot);
 
     const done = new Promise<AgentReply>((resolve, reject) => {
-      slot.pending = { text: "", onDelta: input.onDelta, resolve, reject };
+      slot.pending = { text: "", onDelta: input.onDelta, onReset: input.onReset, resolve, reject };
     });
     try {
       await slot.child.request("prompt", { message: input.text }, PROMPT_ACK_MS);
@@ -205,6 +208,14 @@ export class LearningAgent {
       if (!pending) return;
       pending.text += ev.delta;
       pending.onDelta?.(ev.delta);
+      return;
+    }
+    if (ev.type === "tool_execution_start") {
+      // 模型要去查资料 / 读文件：它前面说的都是「我查一下」这类过渡话，作废。
+      const pending = slot.pending;
+      if (!pending) return;
+      pending.text = "";
+      pending.onReset?.();
       return;
     }
     if (ev.type === "agent_settled") this.settle(slot, false);
