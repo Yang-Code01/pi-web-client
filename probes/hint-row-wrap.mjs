@@ -231,9 +231,10 @@ const measure = (page) =>
       toolsWidth: Math.round(tr.width),
       need: Math.round(need),
       slack: Math.round(inner - need),
-      // 比中心，不比 top：两段高度不一样（空闲时状态行只有一颗 chip，工具行是 26px 的按钮），
-      // `align-items: center` 会把 top 错开几像素，那不是换行。
-      sameRow: Math.abs(tr.top + tr.height / 2 - (sr.top + sr.height / 2)) < 8,
+      // 比 top（D529）：`.hint` 是 `align-items: flex-start`，同一条 flex 线的两段 top 一样。
+      // 比中心在工具行自己折成两排时会误判（状态行 21px、工具行 75px，中心差 27px，可它们明明并排）。
+      // 真换行时 top 至少差一整行，8px 容差两头都够。
+      sameRow: Math.abs(tr.top - sr.top) < 8,
       // 子元素被挤出去多少：`flex: 1 1 0` 那种「让状态行随便缩」的修法会在这里留一截。
       statusOverflow: Math.round(Math.max(0, status.scrollWidth - status.clientWidth)),
       statusText: (status.innerText || "").trim().replace(/\s+/g, " "),
