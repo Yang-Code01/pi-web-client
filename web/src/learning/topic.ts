@@ -15,7 +15,6 @@ import {
   readTopic,
   saveSettings,
   type LearningLocation,
-  type LearningSettings,
   type TopicDetail,
 } from "./api.ts";
 import { askTopic, stopTopic } from "./ask.ts";
@@ -58,8 +57,6 @@ class TopicPage {
   private readonly input = document.createElement("textarea");
   private readonly send = button(tr("发一句"), "ln-go tp-send");
   private readonly foot = el("footer", "tp-foot");
-  /** 桥现在的设置（存储位置 + 用哪个模型问）。 */
-  private settings: LearningSettings = { location: "workspace" };
   /** 模型按钮当下的选择；`null`＝还没挑过，跟着主站默认。 */
   private pick: LearningModelRef | null = null;
   /** 还欠着答复的那一单（模型窗的一次性凭据）。 */
@@ -127,8 +124,7 @@ class TopicPage {
         getSettings(),
       ]);
       if (this.closed) return;
-      this.settings = settings.settings;
-      this.pick = modelRefOfKey(this.settings.model ?? "", this.settings.thinking ?? "");
+      this.pick = modelRefOfKey(settings.settings.model ?? "", settings.settings.thinking ?? "");
       this.paintChip();
       this.paint(detail);
     } catch (err) {
@@ -288,8 +284,7 @@ class TopicPage {
   /** 记进桥的设置：刷新 / 换个窗口打开同一个学习台都还算数。 */
   private async remember(ref: LearningModelRef): Promise<void> {
     try {
-      const saved = await saveSettings({ model: modelKeyOf(ref), thinking: ref.level });
-      this.settings = saved.settings;
+      await saveSettings({ model: modelKeyOf(ref), thinking: ref.level });
     } catch (err) {
       this.status.textContent = tr("这一台记不住模型（{why}），这次先用着", { why: (err as Error).message });
       this.status.hidden = false;
