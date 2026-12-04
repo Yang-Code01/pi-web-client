@@ -361,6 +361,9 @@ export class TableView {
     if (key === this.controlsKey) return;
     this.controlsKey = key;
     applyControls(this.buttons, this.pickedTip, this.emoteRow, controlPlan(snap, picked, combo, prev !== null));
+    // 表情行会被整行 hidden（房间 / 叫牌阶段）：托盘自己记着开没开，不跟着收的话，
+    // 下一局回到出牌阶段、这一行重新出现时道具盘会自己弹开（用户没点 🎁 也多一块浮层）
+    if (this.emoteRow.hidden) this.propTray.hidden = true;
   }
 
   /** 事件流：印章、音效、表情气泡、炸弹闪白。只处理没见过的。 */
@@ -515,7 +518,9 @@ export class TableView {
     const bottom =
       Math.min(this.handEl.getBoundingClientRect().top, this.actionsEl.getBoundingClientRect().top) - felt.top - 10;
     this.counterEl.style.top = `${top}px`;
-    this.counterEl.style.maxHeight = `${Math.max(96, bottom - top)}px`;
+    // 高度只许等于这条带子：原来有个 96px 的地板，带子比它矮时面板会越过手牌上沿盖住牌
+    // （正是这一条要修的「记牌器挡住牌」）。矮到装不下就让它自己滚，绝不越界。
+    this.counterEl.style.maxHeight = `${Math.min(320, Math.max(0, bottom - top))}px`;
   }
 
   private paintCounter(snap: TableSnapshot): void {

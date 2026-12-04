@@ -38,8 +38,6 @@ export interface PropFxHost {
 }
 
 interface Scene {
-  /** 道具名（`EMOTES[].prop`）：落地那一声按它分。 */
-  kind: string;
   felt: HTMLElement;
   /** 收的人在桌心的哪一侧：+1 他左边有地方、-1 往左落。 */
   dir: 1 | -1;
@@ -361,7 +359,10 @@ async function coffeeFx(scene: Scene): Promise<void> {
 
   const pot = potEl();
   pot.style.scale = String(potScale);
-  await flyTo(scene, pot, { x: potAt.x, y: potAt.y - 26 * s }, 0);
+  // 落点就是最终的停放点：flyTo 的末帧带着 fill:forwards，下面那个倾斜动画会整体替换它，
+  // 落点要是差一截（原来这里 -26px）、或者首帧不是当前角度（原来从 24.75° 起步），
+  // 开始浇咖啡的那一帧就会瞬移 + 瞬转，看着是断帧。
+  await flyTo(scene, pot, potAt, 0);
   if (!cup.isConnected) return;
   scene.land();
   anim(
@@ -378,11 +379,8 @@ async function coffeeFx(scene: Scene): Promise<void> {
   at(pot, potAt);
   anim(
     pot,
-    [
-      { transform: `translate(-50%, -50%) rotate(${TILT * 0.45}deg)` },
-      { transform: `translate(-50%, -50%) rotate(${TILT}deg)` },
-    ],
-    { duration: 240, easing: "cubic-bezier(.3,.7,.4,1)" },
+    [{ transform: "translate(-50%, -50%) rotate(0deg)" }, { transform: `translate(-50%, -50%) rotate(${TILT}deg)` }],
+    { duration: 280, easing: "cubic-bezier(.3,.7,.4,1)" },
   );
   await sleep(240);
   if (!cup.isConnected) return;
@@ -701,7 +699,6 @@ function sceneOf(kind: string, host: PropFxHost): Scene {
   const s = Math.min(1.3, Math.max(0.8, to.width / AV));
   const toC = { x: to.left + to.width / 2 - fr.left, y: to.top + to.height / 2 - fr.top };
   return {
-    kind,
     felt: host.felt,
     dir,
     s,

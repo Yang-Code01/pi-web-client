@@ -747,14 +747,10 @@ if (!NO_UI) {
       await throwProp("砸鸡蛋", ".ddz-fx-shell", "蛋壳裂成两瓣", "egg");
       await throwProp("扔番茄", ".ddz-fx-juice", "汁摊开", "tomato");
       await sleep(1200);
-      check(
-        "道具演完收干净",
-        (await page
-          .locator(
-            ".ddz-felt > .ddz-fx-cup, .ddz-felt > .ddz-fx-shell, .ddz-felt > .ddz-fx-juice, .ddz-felt > .ddz-fx-petal, .ddz-felt > .ddz-fx-stream",
-          )
-          .count()) === 0,
-      );
+      // 查全部 `.ddz-fx-*`（壶、籽、果皮、壳屑、蛋黄、蛋清、光晕、涟漪、蒸汽、那捧花的 emoji 都在内）：
+      // 只列几类的话，早退 / fadeLater 没跑到时这些节点会留在毡面上而断言照样绿
+      const leftovers = await page.locator(".ddz-felt > [class*='ddz-fx-']").count();
+      check("道具演完收干净", leftovers === 0, `还剩 ${leftovers} 个`);
     }
     // 记牌器：钉在右侧空地，不许压在手牌 / 操作行上（用户报过「记牌器会挡住牌」）
     await page.locator(".ddz-bar button", { hasText: "记牌器" }).click();
