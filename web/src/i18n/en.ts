@@ -5036,6 +5036,8 @@ export const en: Dict = {
   "开一桌台球": "Start a billiards table",
   "台球邀请 · 桌号 {p1}": "Billiards invite · table {p1}",
   "进一张真台面：图标当球，进一球得一分": "Real felt, icons as balls — one point per ball sunk",
+  "你发出的邀请": "Invitation you sent",
+  "这张邀请已经过期了，让对方重新开一桌": "This invitation has expired — ask them to open a new table",
   "加入": "Join",
   "加入中…": "Joining…",
   "把桌面图标当球打：进一球 +1 分，白球入袋 −1 分，每人 8 杆，杆数打完比分高者胜。": "Desktop icons are the balls: +1 per ball sunk, −1 if you sink the cue ball. 8 shots each; whoever scores more wins.",

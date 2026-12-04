@@ -2307,13 +2307,16 @@ function billiardInviteOf(e: Entry): { tableId: string; token: string } | null {
   return parseInvite(e.text);
 }
 
-function billiardCard(e: Entry, inv: { tableId: string; token: string }): HTMLElement {
+function billiardCard(e: Entry, inv: { tableId: string; token: string }, mine = false): HTMLElement {
   const card = h("div", "bl-card");
   const tt = h("div", "tt");
   tt.append(
     h("b", "", tr("台球邀请 · 桌号 {p1}", { p1: inv.tableId })),
-    h("span", "", tr("进一张真台面：图标当球，进一球得一分")),
+    h("span", "", mine ? tr("你发出的邀请") : tr("进一张真台面：图标当球，进一球得一分")),
   );
+  card.append(ic("ball", "bl-ic"), tt);
+  // 自己发出去的那张不给「加入」：host 认的是发信人，点自己的邀请只会报错。
+  if (mine) return card;
   const go = h("button", "btn pri", tr("加入")) as HTMLButtonElement;
   go.type = "button";
   go.addEventListener("click", async () => {
@@ -2328,12 +2331,15 @@ function billiardCard(e: Entry, inv: { tableId: string; token: string }): HTMLEl
       closeLayer();
       openBilliardSheet();
     } catch (err) {
-      toast((err as Error).message);
+      const msg = (err as Error).message;
+      // 旧消息里的邀请卡永远留着，桌子早就不在了 —— 说人话，别把服务端的原话甩给用户。
+      const stale = /没有这张桌|找不到房主/.test(msg);
+      toast(stale ? tr("这张邀请已经过期了，让对方重新开一桌") : msg);
       go.disabled = false;
       go.textContent = tr("加入");
     }
   });
-  card.append(ic("ball", "bl-ic"), tt, go);
+  card.append(go);
   return card;
 }
 
@@ -2790,7 +2796,7 @@ function entryNode(e: Entry, t: Thread, inPane = false, ro = readonlyGroup(t)): 
     box.append(bub);
     // 台球邀请：正文照旧读，气泡下面多一张带「加入」的卡（转发无效：host 只认发信人）。
     const invite = billiardInviteOf(e);
-    if (invite) box.append(billiardCard(e, invite));
+    if (invite) box.append(billiardCard(e, invite, mine));
   }
   const meta = h("div", "tm");
   if (e.via === "pi") meta.append(h("span", "pill pi", tr("pi 代发")));
