@@ -108,13 +108,14 @@ function makeSink(handlers: AskHandlers): Sink {
 
 /** 发出去。失败已经翻成人话交代过了就返回 `null`（调用方不必再管）。 */
 async function openStream(input: AskInput, handlers: AskHandlers): Promise<ReadableStream<Uint8Array> | null> {
-  const params = new URLSearchParams({ ws: input.ws });
   let res: Response;
   try {
-    res = await fetch(`/api/learning/topics/${encodeURIComponent(input.slug)}/ask?${params.toString()}`, {
+    res = await fetch(`/api/learning/topics/${encodeURIComponent(input.slug)}/ask`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        // 工作区在**请求体**里：桥那边 `askRoute` 是从 body 读 `ws` 的（query 只给列表 / 读一份用）。
+        ws: input.ws,
         q: input.q,
         thread: opt(input.thread),
         model: opt(input.model),
@@ -161,6 +162,24 @@ async function pump(body: ReadableStream<Uint8Array>, sink: Sink): Promise<void>
     }
     sink.finish({ text: "", interrupted: true });
   }
+}
+
+/**
+ * 显式停止：告诉桥「这条链别跑了」。
+ *
+ * 不靠 `abort()` 代替它 —— **浏览器 abort 不等于服务器看到 close**（真跑实测：点了停止模型还在跑，
+ * 跑完还按「没中断」落盘，同一条链随后再问被 409 拒掉）。fire-and-forget：它失败没关系，
+ * 页面已经在本地把流掐了，只是那边可能还在烧 token。
+ */
+export function stopTopic(input: { ws: string; slug: string; thread?: string }): void {
+  void fetch(`/api/learning/topics/${encodeURIComponent(input.slug)}/stop`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ws: input.ws, thread: opt(input.thread) }),
+    cache: "no-store",
+  }).catch(() => {
+    /* 桥没起来 / 已经断开：停止这件事尽力就好 */
+  });
 }
 
 /**

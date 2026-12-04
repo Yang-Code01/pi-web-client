@@ -157,6 +157,7 @@ async function topicRoute(ctx: LearningHttpCtx, method: string, rest: string): P
   if (!rawSlug) return false;
   const slug = decodeSlug(rawSlug);
   if (action === "ask" && method === "POST") return askRoute(ctx, slug);
+  if (action === "stop" && method === "POST") return stopRoute(ctx, slug);
   if (action === "delete" && method === "POST") {
     const body = await bodyOf(ctx);
     return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
@@ -182,10 +183,24 @@ function decodeSlug(raw: string): string {
 }
 
 /**
+ * 停止：显式一条请求，把这条追问链的会话收掉。
+ *
+ * 为什么不只靠「连接一断就停」：**浏览器 abort 不等于服务器看到 close**（真跑实测：用户点了停止，
+ * 模型还在跑，跑完还按「没中断」落盘，同一条链随后再问直接被 409 拒掉）。所以停止走明路上报，
+ * `askRoute` 里的 `res.on("close")` 只当关窗 / 网断的兜底。
+ */
+async function stopRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
+  const body = await bodyOf(ctx);
+  const agent = ctx.agent ?? defaultAgent();
+  agent.stop({ wsKey: text(body.ws), slug, thread: text(body.thread) || "main" });
+  return reply(ctx, { stopped: true });
+}
+
+/**
  * 提问：NDJSON 流（边收边发）。四类帧 —— `delta` / `status`（带 `reset`）/ `done` / `error`。
  *
- * 停下来（用户点停止、关窗、浏览器断开）走的是同一条路：连接一断桥就杀会话，已经收到的内容照样
- * 存成「中断了」—— 中断不是失败，下一次提问还能接着问。
+ * 停下来两条路：页面点停止先打 `/stop`（见 `stopRoute`），关窗 / 网断则靠连接断开兜底。
+ * 已经收到的内容照样存成「中断了」—— 中断不是失败，下一次提问还能接着问。
  */
 async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
   const body = await bodyOf(ctx);

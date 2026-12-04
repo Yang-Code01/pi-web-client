@@ -18,10 +18,12 @@ const { LearningStore } = await import("../src/learning/store.ts");
 const { handleLearningRoute } = await import("../src/learning/http.ts");
 
 const WS = "F:/proj-a";
+/** 停止那条测试用的学习台名字（别的用例临时建，名字不定）。 */
+const SLUG = "db-index";
 const parents = [];
 
 /** 起一个真 HTTP 服务：路由不认领就 404，认领了自己写响应。 */
-async function serve() {
+async function serve(extra = {}) {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), "learning-http-"));
   parents.push(parent);
   const store = new LearningStore({ root: path.join(parent, "learning") });
@@ -33,7 +35,7 @@ async function serve() {
       const text = Buffer.concat(chunks).toString("utf8");
       return text ? JSON.parse(text) : {};
     };
-    const handled = await handleLearningRoute({ url, req, res, store, readBody, json });
+    const handled = await handleLearningRoute({ url, req, res, store, readBody, json, ...extra });
     if (!handled) json(res, 404, { error: "no route" });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -180,6 +182,28 @@ test("选完模型存得住：POST settings 带 model/thinking，GET 回得来�
     const bad = await call("POST", "/api/learning/settings", { thinking: "insane" });
     assert.equal(bad.status, 400, "档位不认识就当场拒，别存进去等开题失败");
     assert.equal((await call("GET", "/api/learning/settings")).body.settings.thinking, "high");
+  } finally {
+    server.close();
+  }
+});
+
+test("停止走明路：一条 POST 就把这条链的会话收掉（不等连接断，也不等模型跑完）", async () => {
+  const stopped = [];
+  const agent = {
+    busy: () => true,
+    ask: async () => ({ text: "", interrupted: true }),
+    stop: (key) => stopped.push(key),
+  };
+  const { call, server } = await serve({ agent });
+  try {
+    const res = await call("POST", `/api/learning/topics/${SLUG}/stop`, { ws: WS, thread: "main" });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.stopped, true);
+    assert.deepEqual(stopped, [{ wsKey: WS, slug: SLUG, thread: "main" }], "停的就是这条链");
+
+    // 没给 thread 就是主干：页面上的「停止」永远不带它。
+    await call("POST", `/api/learning/topics/${SLUG}/stop`, { ws: WS });
+    assert.equal(stopped[1].thread, "main");
   } finally {
     server.close();
   }

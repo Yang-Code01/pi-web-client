@@ -12,6 +12,7 @@
  * 未定：pi 侧的「只读工作区 + 只写学习目录」工具白名单还没核实（`docs/PLAN-learning.md` §14 的
  * 唯一阻塞项），所以这里只传模型与思考档位，**不猜** `--tools` 之类的参数。
  */
+import fs from "node:fs";
 import path from "node:path";
 import { launchArgs } from "../launch.ts";
 import { RpcChild } from "../rpc.ts";
@@ -44,7 +45,8 @@ export interface AgentReply {
 /** 子进程的最小接口：真货是 `RpcChild`，测试里是假的。 */
 export interface AgentChild {
   readonly alive: boolean;
-  on(type: string, fn: (value: unknown) => void): unknown;
+  /** 返回值不用（`RpcChild` 继承 `EventEmitter`，`on` 返回它自己）：写成 `void` 就是「别指望它」。 */
+  on(type: string, fn: (value: unknown) => void): void;
   request(command: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
   kill(): void;
 }
@@ -172,10 +174,26 @@ export class LearningAgent {
     return path.join(this.opts.sessionsRoot, wsDirOf(key.wsKey), key.slug, key.thread);
   }
 
+  /**
+   * 子进程的 cwd。工作区那个目录真在就用它；否则退到 `sessionsRoot`，而且**必须先建出来**。
+   *
+   * 为什么要建：`spawn` 的 cwd 不存在时抛的是 `ENOENT`，跟「找不到 node / pi」一模一样 ——
+   * 真跑一次隔离实例才撞出来的（报的是 `spawn C:
+vm4w
+odejs
+ode.exe ENOENT`，
+   * 而那个 node 好好在那儿；`~no-workspace` 时给的中立目录当时还没建）。
+   */
+  private cwdOf(wsKey: string): string {
+    if (wsKey && wsKey !== NO_WORKSPACE && fs.existsSync(wsKey)) return wsKey;
+    fs.mkdirSync(this.opts.sessionsRoot, { recursive: true });
+    return this.opts.sessionsRoot;
+  }
+
   private open(key: AgentKey, input: AgentAsk): Slot {
     const args = ["--mode", "rpc", "--session-dir", this.sessionDir(key)];
     args.push(...launchArgs({ model: input.model, thinking: input.thinking }));
-    const cwd = key.wsKey && key.wsKey !== NO_WORKSPACE ? key.wsKey : this.opts.sessionsRoot;
+    const cwd = this.cwdOf(key.wsKey);
     const id = this.idOf(key);
     const child = this.opts.spawn
       ? this.opts.spawn({ args, cwd, logFile: path.join(this.opts.logDir, `learning-${Date.now()}.log`) })
@@ -202,12 +220,19 @@ export class LearningAgent {
   private onEvent(slot: Slot, raw: unknown): void {
     if (!raw || typeof raw !== "object") return;
     // SAFETY: pi 的事件帧都是对象；这里只读 type / delta 两个字段，读不到就当不认识这条事件。
-    const ev = raw as { type?: string; delta?: string };
-    if (ev.type === "text_delta" && typeof ev.delta === "string") {
+    const ev = raw as { type?: string; delta?: string; assistantMessageEvent?: { type?: string; delta?: string } };
+    /**
+     * 文本增量是**嵌在** `message_update` 里的（`{type:"message_update", assistantMessageEvent:{type:"text_delta",…}}`），
+     * 不是顶层事件。照顶层读的话一个字节都收不到，而 `agent_settled` 照样会来 ——
+     * 表现就是「问完立刻结束、答案是空的」。隔离实例真跑一次才发现的（`bridge/src/sessions.ts`
+     * 同款读法）。
+     */
+    const delta = ev.type === "message_update" ? ev.assistantMessageEvent : undefined;
+    if (delta?.type === "text_delta" && typeof delta.delta === "string") {
       const pending = slot.pending;
       if (!pending) return;
-      pending.text += ev.delta;
-      pending.onDelta?.(ev.delta);
+      pending.text += delta.delta;
+      pending.onDelta?.(delta.delta);
       return;
     }
     if (ev.type === "tool_execution_start") {

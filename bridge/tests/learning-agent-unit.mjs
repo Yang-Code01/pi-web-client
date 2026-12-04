@@ -12,9 +12,12 @@
  *   node --experimental-strip-types bridge/tests/learning-agent-unit.mjs
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
-const { LearningAgent } = await import("../src/learning/agent.ts");
+const { LearningAgent, NO_WORKSPACE } = await import("../src/learning/agent.ts");
 
 /** 假子进程：照 `RpcChild` 的接口来（event / request / kill / alive）。 */
 function fakeChild() {
@@ -74,8 +77,11 @@ test("一问一答：把 text_delta 拼成整段文本，结束时给 interrupte
     onDelta: (chunk) => all.push(chunk),
   });
   await Promise.resolve();
-  spawned[0].emit("event", { type: "text_delta", delta: "先看" });
-  spawned[0].emit("event", { type: "text_delta", delta: "索引的结构。" });
+  spawned[0].emit("event", { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "先看" } });
+  spawned[0].emit("event", {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "索引的结构。" },
+  });
   spawned[0].emit("event", { type: "agent_settled" });
   const res = await running;
   assert.equal(res.text, "先看索引的结构。");
@@ -106,8 +112,14 @@ test("不同的追问链各用各的进程，互不阻塞", { timeout: 5000 }, a
   const b = agent.ask({ ...KEY, thread: "t2" }, { text: "链 B" });
   await Promise.resolve();
   assert.equal(spawned.length, 2);
-  spawned[0].emit("event", { type: "text_delta", delta: "A 的答案" });
-  spawned[1].emit("event", { type: "text_delta", delta: "B 的答案" });
+  spawned[0].emit("event", {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "A 的答案" },
+  });
+  spawned[1].emit("event", {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "B 的答案" },
+  });
   spawned[0].emit("event", { type: "agent_settled" });
   spawned[1].emit("event", { type: "agent_settled" });
   assert.equal((await a).text, "A 的答案");
@@ -118,7 +130,10 @@ test("停止：杀进程，已收到的内容保留并标 interrupted", { timeou
   const { agent, spawned } = makePool();
   const running = agent.ask(KEY, { text: "这一条会被打断" });
   await Promise.resolve();
-  spawned[0].emit("event", { type: "text_delta", delta: "说到一半" });
+  spawned[0].emit("event", {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "说到一半" },
+  });
   agent.stop(KEY);
   const res = await running;
   assert.equal(res.interrupted, true);
@@ -130,7 +145,7 @@ test("进程意外退出：ask 报错（带原因），池子里也不留死进�
   const { agent, spawned } = makePool();
   const running = agent.ask(KEY, { text: "会挂掉的一问" });
   await Promise.resolve();
-  spawned[0].emit("event", { type: "text_delta", delta: "半截" });
+  spawned[0].emit("event", { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "半截" } });
   spawned[0].alive = false;
   spawned[0].emit("exit", "pi 进程意外退出（code 1）");
   await assert.rejects(() => running, /意外退出/);
@@ -193,4 +208,54 @@ test("换了模型：换一个进程重新拉起（模型窗选完要立刻生�
   assert.equal(spawned[0].killed, 1);
   spawned[1].emit("event", { type: "agent_settled" });
   await second;
+});
+
+test("没有工作区：cwd 落中立目录，而且那个目录先被建出来", { timeout: 5000 }, async () => {
+  // 真事：`spawn` 的 cwd 不存在时抛的是 `ENOENT`，报的却是可执行文件的名字 ——
+  // 隔离实例里就是被这句「spawn …node.exe ENOENT」带偏过（node 好好在）。
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "learning-cwd-"));
+  const sessionsRoot = path.join(root, "learning", "sessions");
+  const seen = [];
+  const agent = new LearningAgent({
+    cli: "/fake/pi.mjs",
+    sessionsRoot,
+    logDir: root,
+    idleMs: 60 * 60 * 1000,
+    spawn: (options) => {
+      seen.push(options);
+      return fakeChild();
+    },
+  });
+  const running = agent.ask({ wsKey: NO_WORKSPACE, slug: "no-ws", thread: "t1" }, { text: "没有会话也要能问" });
+  await Promise.resolve();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].cwd, sessionsRoot, "中立目录就是 sessionsRoot");
+  assert.ok(fs.existsSync(seen[0].cwd), "而且它必须已经存在（不然 spawn 会 ENOENT）");
+  agent.stop({ wsKey: NO_WORKSPACE, slug: "no-ws", thread: "t1" });
+  await running.catch(() => {});
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("工作区目录已经没了（删掉的会话）：也退到中立目录，不死在 spawn 上", { timeout: 5000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "learning-cwd2-"));
+  const sessionsRoot = path.join(root, "sessions");
+  const seen = [];
+  const agent = new LearningAgent({
+    cli: "/fake/pi.mjs",
+    sessionsRoot,
+    logDir: root,
+    idleMs: 6e4,
+    spawn: (options) => {
+      seen.push(options);
+      return fakeChild();
+    },
+  });
+  const key = { wsKey: path.join(root, "gone-dir"), slug: "s", thread: "t" };
+  const running = agent.ask(key, { text: "问一句" });
+  await Promise.resolve();
+  assert.equal(seen[0].cwd, sessionsRoot, "工作区不在就落到中立目录");
+  assert.ok(fs.existsSync(sessionsRoot));
+  agent.stop(key);
+  await running.catch(() => {});
+  fs.rmSync(root, { recursive: true, force: true });
 });

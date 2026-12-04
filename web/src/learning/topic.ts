@@ -18,7 +18,7 @@ import {
   type LearningSettings,
   type TopicDetail,
 } from "./api.ts";
-import { askTopic } from "./ask.ts";
+import { askTopic, stopTopic } from "./ask.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
 import { button, el } from "./dom.ts";
 import {
@@ -224,8 +224,14 @@ class TopicPage {
     view.settle();
   }
 
-  /** 停止：连接一断桥就杀会话，已经收到的内容照样落盘并标「中断了」。 */
+  /**
+   * 停止：先明着告诉桥「别跑了」，再把本地这条流掐掉。
+   *
+   * 两条都要：只 abort 的话桥那边看不见（浏览器掐流不等于服务器看到 close），模型会跑完并
+   * 按「没中断」落盘，紧接着再问还会被 409 拒；只上报不停本地流，页面会继续画已经不要的那句话。
+   */
   private stop(): void {
+    stopTopic({ ws: this.host.ws(), slug: this.slug });
     this.running?.abort();
     this.setBusy(false, tr("停下来了"));
   }

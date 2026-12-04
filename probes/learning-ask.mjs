@@ -95,6 +95,10 @@ const state = {
   asks: [],
   /** 收到的设置 POST。 */
   settingsPosts: [],
+  /** 这条链现在有没有人在回答（与真桥的 409 同一口径）。 */
+  busy: false,
+  /** 收到的停止请求。 */
+  stops: [],
 };
 
 const meta = (title = "数据库索引为什么快") => ({
@@ -134,6 +138,21 @@ const ndjson = (res, frame) => res.write(`${JSON.stringify(frame)}\n`);
 async function askRoute(req, res) {
   const body = await readJson(req);
   state.asks.push(body);
+  // 与真桥同一个口径：`askRoute` 从**请求体**读 `ws`，空了就当「没有工作区」（真跑踩过：
+  // 只把 ws 放进 query 时页面收到的是这句错误，而不是答案）。
+  // 同一条链同时只允许一次（真桥在这里回 409）—— 「停止」没有真的停下就会被下一条提问撞上。
+  if (state.busy) {
+    res.writeHead(409, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: false, code: "busy", error: "这一条正在回答，等它说完再问" }));
+    return;
+  }
+  state.busy = true;
+  if (typeof body.ws !== "string" || !body.ws.trim()) {
+    res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8" });
+    ndjson(res, { error: true, code: "bad-input", message: "没有工作区", partial: "" });
+    res.end();
+    return;
+  }
   res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
   res.flushHeaders?.();
   const plan = state.plan;
@@ -143,6 +162,7 @@ async function askRoute(req, res) {
   }
   const onClose = () => {
     plan.closed = true;
+    state.busy = false;
     plan.release?.();
   };
   res.on("close", onClose);
@@ -153,7 +173,9 @@ async function askRoute(req, res) {
     await sleep(step.wait ?? 80);
   }
   await plan.gate;
-  ndjson(res, { done: true, text: plan.full, interrupted: false });
+  // 停下来之后桥不再补 `done`，直接收尾（页面那边自己标「中断了」）。
+  if (!plan.stopped) ndjson(res, { done: true, text: plan.full, interrupted: false });
+  state.busy = false;
   res.end();
 }
 
@@ -184,6 +206,15 @@ async function learningApi(req, res, url, json) {
   }
   const ask = /^\/api\/learning\/topics\/([^/]+)\/ask$/.exec(pathname);
   if (ask && method === "POST") return askRoute(req, res);
+  const stop = /^\/api\/learning\/topics\/([^/]+)\/stop$/.exec(pathname);
+  if (stop && method === "POST") {
+    const body = await readJson(req);
+    state.stops.push(body);
+    state.busy = false;
+    if (state.plan) state.plan.stopped = true;
+    if (state.plan) state.plan.release?.();
+    return json(200, { ok: true, stopped: true });
+  }
   const one = /^\/api\/learning\/topics\/([^/]+)$/.exec(pathname);
   if (one && method === "GET") return json(200, { ok: true, meta: meta(), qa: HISTORY });
   if (pathname === "/api/learning/deleted") return json(200, { ok: true, items: [] });
@@ -505,6 +536,7 @@ await frame.locator("textarea.tp-input").fill("用新模型再说一句");
 await frame.locator(".tp-send").click();
 ok(await until(async () => state.asks.length >= 2, 5000, "第二句发出去"), "换完模型能接着问");
 const lastAsk = state.asks[state.asks.length - 1];
+ok(typeof lastAsk.ws === "string" && lastAsk.ws.length > 0, `提问带着工作区（${lastAsk.ws}）`);
 ok(lastAsk.model === "wb2api/kimi-k3", `后面的提问带着新模型（${lastAsk.model}）`);
 ok(lastAsk.thinking === "high", `也带着档位（${lastAsk.thinking}）`);
 
@@ -538,9 +570,29 @@ ok(
   (await frame.locator(".lp-text", { hasText: "说到一半就停" }).count()) === 1,
   "停下来不是把内容清掉（用户读的那句话还在）",
 );
+ok(state.stops.length === 1, "点停止会明着告诉桥（不是只掐本地这条流）");
+state.plan = {
+  steps: [],
+  gate: Promise.resolve(),
+  full: JSON.stringify({ t: "text", md: "接着问也行" }) + String.fromCharCode(10),
+};
+await frame.locator("textarea.tp-input").fill("停下来之后接着问");
+await frame.locator(".tp-send").click();
 ok(
-  await until(async () => (await frame.locator(".tp-send", { hasText: "发一句" }).count()) === 1, 4000, "按钮回来"),
-  "停下来之后能接着问",
+  await until(
+    async () => (await frame.locator(".ln-note.err", { hasText: "正在回答" }).count()) === 0,
+    4000,
+    "没有被 409 拒",
+  ),
+  "停下来之后能接着问（桥那边真的停了，不会被 409 挡回来）",
+);
+ok(
+  await until(
+    async () => (await frame.locator(".lp-text", { hasText: "接着问也行" }).count()) === 1,
+    5000,
+    "新的一句答上了",
+  ),
+  "停下之后新的一句照常出结果",
 );
 
 // ---------------------------------------------------------------- 收尾
