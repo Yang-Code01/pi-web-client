@@ -1,5 +1,5 @@
-import fs from "node:fs";
 import { loadConfig, ensureNodeId, stateDir, statePath, saveConfig, PROTO, VERSION } from "./config.ts";
+import { PeerLogger } from "./logger.ts";
 import { randomAvatar, customAvatarId, customAvatarHash } from "./avatars.ts";
 import { hasAvatarFile } from "./avatar-files.ts";
 import { Discovery } from "./discovery.ts";
@@ -19,6 +19,12 @@ import { GameService } from "./game/service.ts";
 const cfg = loadConfig();
 const nodeId = ensureNodeId();
 
+// 日志出口要在任何一行输出之前建好：桥重启后 stdout 管道会断，晚挂一步第一条 EPIPE
+// 就已经变成 uncaughtException 了（见 logger.ts 的注释）。
+const logger = new PeerLogger({ dir: statePath("logs") });
+logger.guardStreams();
+const log = logger.log;
+
 // 第一次启动（配置里还没头像）就随机挑一张并落盘。**只挑这一次**：头像每重启一次就换一个的话，
 // 别人那边看着莫名其妙，自己也无从认起。之后换头像只走页面上的「我 → 头像」。
 // 自定义头像另查一次文件：状态目录被删 / 图被手动清掉时，别让广播里挂一个永远取不到的 hash。
@@ -28,28 +34,28 @@ if (!cfg.avatar || (ownAvatar && !hasAvatarFile(ownAvatar))) {
   // 找不到才回内置随机图（评审 7-21：以前会直接跳过用户传过的所有图）。
   const next = cfg.avatarHistory.find((h) => hasAvatarFile(h));
   if (ownAvatar) {
-    console.log(
-      `自定义头像 ${ownAvatar} 的文件不见了，改用${next ? "最近上传的一张" : "一张内置的"}（可从「我 → 头像」重传）`,
-    );
+    log(`自定义头像 ${ownAvatar} 的文件不见了，改用${next ? "最近上传的一张" : "一张内置的"}（可从「我 → 头像」重传）`);
   }
   cfg.avatar = next ? customAvatarId(next) : randomAvatar();
   saveConfig(cfg);
 }
 
-const log = (msg: string): void => {
-  const line = `${new Date().toISOString()} ${msg}`;
-  console.log(line);
-  try {
-    fs.mkdirSync(statePath("logs"), { recursive: true });
-    fs.appendFileSync(statePath("logs", "peer.log"), `${line}\n`);
-  } catch {
-    /* 日志写不进去不影响收发 */
-  }
-};
-
 // 和 bridge 一样：单个 stream 报错不该带走整个进程（PEER 一死，在线列表和半截文件全断）。
-process.on("uncaughtException", (err) => log(`uncaughtException: ${(err as Error)?.stack ?? err}`));
-process.on("unhandledRejection", (err) => log(`unhandledRejection: ${(err as Error)?.stack ?? err}`));
+// 再加一道「正在报错」的闸：处理器自己 log() 时如果又炸，不能回头再进这个处理器。
+let reporting = false;
+const reportCrash =
+  (kind: string) =>
+  (err: unknown): void => {
+    if (reporting) return;
+    reporting = true;
+    try {
+      log(`${kind}: ${(err as Error)?.stack ?? err}`);
+    } finally {
+      reporting = false;
+    }
+  };
+process.on("uncaughtException", reportCrash("uncaughtException"));
+process.on("unhandledRejection", reportCrash("unhandledRejection"));
 
 const discovery = new Discovery(cfg, nodeId, log);
 // 在线名单的变化不再写日志（用户要求）：prune 每 5 秒就 emit 一次 change，announce 每 10 秒也来一次，

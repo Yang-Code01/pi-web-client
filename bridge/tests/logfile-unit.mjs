@@ -4,12 +4,14 @@
  *   node --experimental-strip-types bridge/tests/logfile-unit.mjs
  */
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
   DEFAULT_LOG_MAX_BYTES,
   DEFAULT_MAX_LINES_PER_SECOND,
+  ConsoleGate,
   LogStorm,
   RotatingLog,
   logMaxBytes,
@@ -203,6 +205,45 @@ await check("PI_WEB_LOG_MAX_LINES_PER_S：正整数改阀值，0 关掉，读不
   assert.equal(logMaxLinesPerSecond({ PI_WEB_LOG_MAX_LINES_PER_S: "20" }), 20);
   assert.equal(logMaxLinesPerSecond({ PI_WEB_LOG_MAX_LINES_PER_S: "abc" }), DEFAULT_MAX_LINES_PER_SECOND);
   assert.equal(logMaxLinesPerSecond({ PI_WEB_LOG_MAX_LINES_PER_S: "-1" }), DEFAULT_MAX_LINES_PER_SECOND);
+});
+
+await check("控制台管道断开：只通知一次，之后一行都不再写控制台", async () => {
+  const out = [];
+  const breaks = [];
+  const stdout = new EventEmitter();
+  const stderr = new EventEmitter();
+  const gate = new ConsoleGate({
+    out: (line) => out.push(line),
+    onBreak: (err) => breaks.push(err.code),
+  });
+  gate.guard({ stdout, stderr });
+  gate.write("before");
+  assert.deepEqual(out, ["before"]);
+
+  const epipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+  stdout.emit("error", epipe());
+  assert.equal(gate.isBroken, true);
+  gate.write("after");
+  assert.deepEqual(out, ["before"], "断了以后不再 console.log");
+  assert.deepEqual(breaks, ["EPIPE"], "说明只落一次");
+
+  stderr.emit("error", epipe());
+  assert.deepEqual(breaks, ["EPIPE"], "第二个错误不重复通知");
+});
+
+await check("控制台出口同步抛错也不逃出去，仍只通知一次", async () => {
+  const breaks = [];
+  const gate = new ConsoleGate({
+    out: () => {
+      throw Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    },
+    onBreak: (err) => breaks.push(err.code),
+  });
+  assert.doesNotThrow(() => gate.write("boom"));
+  assert.equal(gate.isBroken, true);
+  assert.deepEqual(breaks, ["EPIPE"]);
+  assert.doesNotThrow(() => gate.write("again"));
+  assert.deepEqual(breaks, ["EPIPE"]);
 });
 
 if (failures) {

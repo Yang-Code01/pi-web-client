@@ -10453,3 +10453,24 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 **为什么不干脆做成可拖动 / 可关闭的浮层**：它是「随时要看一眼」的工具，拖走了下次还得拖回来；钉在一块不会压住牌的空间里，打开就是可用的。
 
 **验证**：`probes/dou-dizhu.mjs` 补了一条 —— 打开记牌器后手牌牌面、操作行与它的重叠必须是 0，且不出毡面。三种视口（1280×900 / 1100×760 / 900×640）用 `.scratch/counter-geom.mjs` 各量一遍：改动前 6 条判据红，改后全 0。把构建产物里的定位规则改回 `bottom: 8px` 再跑探针，这条断言立刻红回来（`cards: 5451, actions: 11256`），不是摆设。
+
+## D523 控制台管道断了就永久只写文件：EPIPE → uncaughtException → console.log 的死循环（用户 2026-12-04「日志再次爆炸的风险仍在」）
+
+2026-12-04 的一份 `.scratch/tunnel-ui/state/logs/bridge.log.1` 里留下了现场：57 秒 13.3 万行、其中 12,169 条 `uncaughtException: Error: write EPIPE`，每条 11 行调用栈，栈顶是 `LogStorm.logOut [as sink]` → `console.log`。peer 也是同一条路：桥重启 / 退出后 fork 出来的 stdout 管道没人读，`console.log` 写进去抛 `write EPIPE`；这个错误是异步 `'error'` 事件，没有监听器就变成 `uncaughtException`，而 `uncaughtException` 处理器为了留现场又调 `log()` → `console.log` → 再 EPIPE。一圈一圈停不下来，按每秒几千行算，peer.log 那份没有轮转的 append 能长到几十 GB（用户提到的那次是 68 GB）。
+
+**决定：**
+
+1. **peer 的日志出口换成 `PeerLogger`（`peer/src/logger.ts`）**：`guardStreams()` 在写第一行之前监听 stdout / stderr 的 `'error'`，第一个错误就把控制台这一路**永久**关掉；错误本身只往 `peer.log` 落一行「控制台输出不可用（EPIPE）」，绝不再碰控制台。同步抛出的写错误（流已销毁那类）也走同一个出口。
+2. **文件日志补轮转**：`peer.log` 默认 8 MB 一代、只留 `.1`，开门就是巨型文件（旧版本留下的）直接截断。这是 D395 只覆盖了 `bridge.log` 的漏项 —— 即使将来有别的路径刷日志，盘也有上限。
+3. **崩溃处理器加「正在报错」闸**：peer 与 bridge 的 `uncaughtException` / `unhandledRejection` 处理器都加 `reporting` / `surviving` 布尔，处理器自己 `log()` 时再炸不会回头进同一个处理器。
+4. **bridge 同样加 `ConsoleGate`（`bridge/src/logfile.ts`）**：`logOut` 先过闸再写文件。日志风暴罩子（D396）不够：它把逐条写压成头部 / 尾部两条，但那两条自己也要 `console.log`，在断掉的管道上照样触发下一轮 EPIPE；必须从「控制台这条出口」上关掉，而不是只限速。
+
+**为什么不能只在 `log()` 里 try/catch：** `console.log` 对管道是异步写，EPIPE 不是同步抛出的异常，catch 不到；只有 stream 的 `'error'` 事件能看到它。而一旦看到，唯一安全的动作是**不再写这个流** —— 任何「再写一行说明」的尝试都是下一轮循环的种子。
+
+**代价 / 可改：**
+
+- 控制台断掉之后进程不会自己退出，只是安静地写文件；要看现场得去 `~/.pi-peer/logs/peer.log` / 状态目录的 `logs/bridge.log`。这比刷屏或退出都更符合「peer 要一直在线」。
+- stdout / stderr 的其它错误（不只 EPIPE）也会被当成「控制台不可用」；错误码会写进那行说明，不会完全吞掉。
+- `peer.log` 只留一代：要更长历史得从 `.1` 里翻，或者以后加 `PI_PEER_LOG_MAX_BYTES`（这次没加，先按 8 MB 固定）。
+
+**验证：** `npm --prefix peer test` 76 项全过，其中新增 6 项：真子进程把 stdout 读端 destroy 后日志不超过 400 行、没有 `uncaughtException`、「控制台输出不可用」只出现一次；同步抛错不逃出 `log()`；轮转 / `maxBytes=0` / 默认 8 MB。`node --experimental-strip-types bridge/tests/logfile-unit.mjs` 14 项全过（新增 2 项：断开后不再写控制台、只通知一次）。真进程冒烟：`PI_PEER_STATE=<tmp> node peer/dist/index.js | head -1` 的 peer.log 只有 4 行（启动两行 + 一行「控制台输出不可用（EPIPE）」+ SIGTERM）；桥用子进程 destroy stdout 后发 SIGTERM，bridge.log 同样只多一行说明、没有 `uncaughtException`。
