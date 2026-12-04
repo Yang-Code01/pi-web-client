@@ -390,7 +390,7 @@ class SysPanel {
       services: services ? String(services.summary.nonMicrosoft) : "",
       workclock: this.state.workclock ? `${this.state.workclock.settings.hours}h` : "",
       attendance: "",
-      rms: this.state.section === "rms" ? "" : "",
+      rms: "",
     };
     const labels: Record<SysSection, string> = {
       overview: tr("概况"),

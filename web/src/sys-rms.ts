@@ -279,9 +279,9 @@ function paintStatus(view: RmsView, status: SysRmsStatus | null): void {
 function paintButtons(view: RmsView, status: SysRmsStatus | null, busy: string): void {
   const supported = status?.supported ?? false;
   const running = status?.running ?? false;
-  // 程序找不到就不让点：点了也是 400，不如把提示留在那儿。
+  // 程序找不到就不让点（点了也是 400）；已经在跑**照样可点** —— 那一下的动作是「把窗口切到前台」。
   const ready = supported && (status?.exeFound ?? false);
-  view.launch.disabled = Boolean(busy) || !ready || running;
+  view.launch.disabled = Boolean(busy) || !ready;
   view.close.disabled = Boolean(busy) || !running;
   view.save.disabled = Boolean(busy);
   view.launch.textContent = busy === "launch" ? tr("启动中…") : tr("启动 RMS");
@@ -314,7 +314,7 @@ function fillDrafts(view: RmsView, status: SysRmsStatus): void {
   const cfg = status.config;
   view.baseUrl.value = cfg.baseUrl;
   view.account.value = cfg.account;
-  // 只有「钉死」过才填进去；留空表示自动（占位符里显示实际会用的路径）。
+  // 填的是「钉死」的那条；空串表示自动，此时占位符里显示注册表读出来的实际路径。
   view.exePath.value = cfg.exePath;
   view.openPms.href = cfg.baseUrl;
   paintHints(view, status);

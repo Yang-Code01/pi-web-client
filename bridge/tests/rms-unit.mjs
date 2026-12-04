@@ -89,9 +89,3 @@ test("parseExeFromCommand：键不存在 / 输出是错误文本 → 空串（�
   assert.equal(M.parseExeFromCommand("错误: 系统找不到指定的注册表项或值。"), "");
   assert.equal(M.parseExeFromCommand("    (Default)    REG_SZ    "), "");
 });
-
-test("parseExeFromCommand：键不存在 / 输出是错误文本 → 空串（交给兜底常量）", () => {
-  assert.equal(M.parseExeFromCommand(""), "");
-  assert.equal(M.parseExeFromCommand("错误: 系统找不到指定的注册表项或值。"), "");
-  assert.equal(M.parseExeFromCommand("    (Default)    REG_SZ    "), "");
-});

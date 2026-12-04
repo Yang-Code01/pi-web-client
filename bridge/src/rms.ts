@@ -24,6 +24,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { SecretError, readSecret, removeSecret, writeSecret } from "./dpapi.ts";
 import { readJsonChecked, statePath, writeJson } from "./paths.ts";
+import { json, readRaw } from "./http-io.ts";
 import { parseJson, runPowerShell } from "./ps.ts";
 
 /** exe 名字（进程名要与它一致，`tasklist` 按名字过滤）。 */
@@ -199,7 +200,8 @@ export function tokenFromLogin(status: number, text: string): string {
 
 /**
  * 拿 token。**这条请求不校验证书**：PMS 用的是自签证书（CN=172.28.1.63，2023 年签给自己，2033 到期），
- * 严格校验连不上（openssl 报 self-signed，curl 报 60）。例外只放开这一次请求，别处照旧。
+ * 严格校验连不上（openssl 报 self-signed，curl 报 60）。例外的范围就是「设置里这台 PMS 地址 + 这一次登录请求」，
+ * 桥里别的出站请求（GitHub / 邮箱 / 考勤）照旧严格校验。
  */
 function postLogin(baseUrl: string, account: string, password: string): Promise<string> {
   let url: URL;
@@ -425,36 +427,16 @@ export async function readStatus(): Promise<RmsStatus> {
 
 // ---------------------------------------------------------------- HTTP
 
-function json(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(JSON.stringify(body));
-}
-
-function readBody(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY) {
-        reject(new Error("body too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      const text = Buffer.concat(chunks).toString("utf8");
-      if (!text.trim()) return resolve(null);
-      try {
-        const parsed = JSON.parse(text) as unknown;
-        resolve(parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null);
-      } catch {
-        reject(new Error("bad json"));
-      }
-    });
-    req.on("error", reject);
-  });
+/** 请求体 → 普通对象；空体、坏 JSON、不是对象一律 null（这个口子只收设置表单）。 */
+async function readBody(req: http.IncomingMessage): Promise<Record<string, unknown> | null> {
+  const text = (await readRaw(req, MAX_BODY)).toString("utf8");
+  if (!text.trim()) return null;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 interface SavedConfig {
@@ -471,7 +453,8 @@ async function saveConfig(body: Record<string, unknown> | null): Promise<SavedCo
   const problem = baseUrlProblem(baseUrl);
   if (problem) throw new RmsError("bad_base", 400, problem);
   if (!account) throw new RmsError("no_account", 400, "请填 PMS 账号");
-  const cfg: RmsConfig = { baseUrl, account, exePath: exePath || EXE_DEFAULT };
+  // 留空就是「自动」：这里不能拿 EXE_DEFAULT 顶上，否则保存一次就把注册表现读废掉了。
+  const cfg: RmsConfig = { baseUrl, account, exePath };
   writeConfig(cfg);
   if (password) await savePassword(password);
   return { config: cfg, hasPassword: Boolean(await readPassword()) };
