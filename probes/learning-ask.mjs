@@ -319,7 +319,11 @@ page.on("pageerror", (e) => {
   errors.push(String(e));
   console.log(`     [pageerror] ${e}`); // 排查用：异常往往就是某一段没画出来
 });
-page.on("requestfailed", (r) => console.log(`     [reqfail] ${r.url()} ${r.failure()?.errorText}`));
+page.on("requestfailed", (r) => {
+  // 自己点停止掐掉的那条流也会走到这里（`net::ERR_ABORTED`）：那是有意的，不是故障。
+  const why = r.failure()?.errorText ?? "";
+  if (!why.includes("ERR_ABORTED")) console.log(`     [reqfail] ${r.url()} ${why}`);
+});
 page.on("console", (msg) => {
   if (msg.type() === "error") console.log(`     [console] ${msg.text()}`);
 });
@@ -594,6 +598,45 @@ ok(
   ),
   "停下之后新的一句照常出结果",
 );
+
+// ---------------------------------------------------------------- 模型去查资料：之前那句作废
+
+let resetRelease = null;
+state.plan = {
+  steps: [
+    { frame: { delta: JSON.stringify({ t: "text", md: "我查一下资料。" }) + String.fromCharCode(10) }, wait: 150 },
+    { frame: { status: "reset", reset: true }, wait: 150 },
+    {
+      frame: { delta: JSON.stringify({ t: "text", md: "查到了，重画这一句。" }) + String.fromCharCode(10) },
+      wait: 100,
+    },
+  ],
+  gate: new Promise((r) => {
+    resetRelease = r;
+  }),
+  full: "",
+};
+await frame.locator("textarea.tp-input").fill("去查一下资料再答");
+await frame.locator(".tp-send").click();
+ok(
+  await until(
+    async () =>
+      (
+        await frame
+          .locator(".lp-text")
+          .last()
+          .innerText()
+          .catch(() => "")
+      ).includes("重画这一句"),
+    6000,
+    "重置之后的新句子",
+  ),
+  "reset 之后的那句画出来了",
+);
+const lastTurn = await frame.locator(".lp-turn").last().innerText();
+const flattened = lastTurn.split(String.fromCharCode(10)).join(" / ").slice(0, 60);
+ok(!lastTurn.includes("我查一下资料"), `reset 之前那句作废了（${flattened}）`);
+resetRelease();
 
 // ---------------------------------------------------------------- 收尾
 
