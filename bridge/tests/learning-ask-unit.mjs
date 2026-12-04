@@ -352,3 +352,21 @@ test("锚点选文过长会被截到上限，区间跟着夹回来", async () =>
     server.close();
   }
 });
+
+test("done 帧带回落盘的问答 id：刚答完的这一条当场就能被选中追问（#868）", async () => {
+  const agent = fakeAgent();
+  const { base, server, store, slug } = await serve(agent);
+  try {
+    const raw = await askWith(base, slug, { ws: WS, q: "索引为什么快", thread: "main" });
+    const done = framesOf(raw).find((frame) => frame.done === true) ?? {};
+    assert.ok(done.id, "done 帧里有 id");
+    const saved = store.readTopic({ wsKey: WS, slug }).qa;
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].id, done.id, "带回来的就是落在 qa/ 里的那一条");
+    // 开题那一轮不落盘，也就不带 id。
+    const opening = await askWith(base, slug, { ws: WS, q: "开题", thread: "opening" });
+    assert.equal(framesOf(opening).find((frame) => frame.done === true)?.id, undefined);
+  } finally {
+    server.close();
+  }
+});

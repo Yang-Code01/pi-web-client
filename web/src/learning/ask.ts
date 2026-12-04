@@ -16,6 +16,8 @@ export interface AskReply {
   text: string;
   /** 被打断了：内容还在，只是没说完。 */
   interrupted: boolean;
+  /** 落盘之后那条问答的 id（刚答完的这一条要能当场被选中追问）。 */
+  id?: string;
 }
 
 export interface AskHandlers {
@@ -96,7 +98,13 @@ function makeSink(handlers: AskHandlers): Sink {
       fail(str(data.message) || tr("这一句没答上来"), str(data.partial));
       return;
     }
-    if (data.done === true) finish({ text: str(data.text) || text, interrupted: data.interrupted === true });
+    if (data.done === true) {
+      finish({
+        text: str(data.text) || text,
+        interrupted: data.interrupted === true,
+        ...(str(data.id) ? { id: str(data.id) } : {}),
+      });
+    }
   };
   return {
     finish,

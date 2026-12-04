@@ -369,8 +369,9 @@ async function askRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
         send({ status: "reset", reset: true });
       },
     });
-    if (thread !== OPENING_THREAD) saveQa(ctx, { wsKey, slug, thread, question, reply, anchor });
-    send({ done: true, text: reply.text, interrupted: reply.interrupted });
+    // 落盘之后把 id 带回页面：刚答完的这一条要能当场被选中追问（不然「选中一段」得等刷新）。
+    const id = thread === OPENING_THREAD ? "" : saveQa(ctx, { wsKey, slug, thread, question, reply, anchor });
+    send({ done: true, text: reply.text, interrupted: reply.interrupted, ...(id ? { id } : {}) });
   } catch (err) {
     send({ error: true, code: "ask-failed", message: (err as Error)?.message ?? String(err), partial });
   } finally {
@@ -405,9 +406,9 @@ function saveQa(
     reply: AskReply;
     anchor?: QaAnchor;
   },
-): void {
+): string {
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   try {
-    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     ctx.store.writeQa({
       wsKey: input.wsKey,
       slug: input.slug,
@@ -424,6 +425,7 @@ function saveQa(
   } catch {
     // 落盘失败不该把已经答完的那一轮变成一个错误：用户眼前是一段完整的回答。
   }
+  return id;
 }
 
 /**

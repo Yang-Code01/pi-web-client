@@ -169,7 +169,8 @@ async function askRoute(req, res) {
     if (!known) state.chains.set(thread, { id: thread, at: Date.now(), anchor, parent: parentOfAnchor(anchor), qa: [id] });
     else known.qa.push(id);
   }
-  ndjson(res, { done: true, text, interrupted: false });
+  // 与真桥同一个口径：`done` 帧把落盘的 id 带回来（页面据此让刚答完的那一条当场能被选中）。
+  ndjson(res, { done: true, text, interrupted: false, id });
   res.end();
 }
 
@@ -367,6 +368,18 @@ ok(
   "学习页画出了主干那条回答",
 );
 
+// 刚答完的这一条也能当场被选中追问：桥把落盘的 id 带回来了，不必等刷新。
+await frame.locator(".tp-input").fill("再用一句话讲");
+await frame.locator(".tp-input").press("Enter");
+ok(
+  await until(
+    async () => (await frame.locator('.lp-turn [data-qa]:not([data-qa="qa-1"])').count()) >= 1,
+    8000,
+    "新回答挂上了 data-qa",
+  ),
+  "刚答完的这一条也有 data-qa（能立刻选中追问）",
+);
+
 // ---------------------------------------------------------------- 选中一段 → 入口
 
 /**
@@ -497,15 +510,17 @@ ok(
 );
 ok((await inner.evaluate(() => location.hash)) === `#/t/db-index/c/${chainId}`, "地址记的是这条链（刷新也回得来）");
 ok(
-  await until(async () => (await frame.locator(`[data-qa="qa-2"]`).count()) === 1, 5000, "整页里的回答"),
+  await until(async () => (await frame.locator(".lp-turn [data-qa]").count()) === 1, 5000, "整页里的回答"),
   "整页里画出了这条链的问答",
 );
-const fullText = await frame.locator(`[data-qa="qa-2"] .lp-text`).first().innerText();
+// 链页上只有这一条回答：id 由页面按落盘那份给，别在探针里写死（主干那边又多问了一句，编号会挪）。
+const chainQaId = String(await frame.locator(".lp-turn [data-qa]").first().getAttribute("data-qa"));
+const fullText = await frame.locator(".lp-turn [data-qa] .lp-text").first().innerText();
 ok(/只扫那一小段/.test(fullText), `整页里的回答是完整那条（${fullText}）`);
 
 // ---------------------------------------------------------------- 整页里再选中再问：一层层挂下去
 
-const nested = await selectText("qa-2", "只扫那一小段", "只扫那一小段");
+const nested = await selectText(chainQaId, "只扫那一小段", "只扫那一小段");
 ok(!!nested, "整页里也能选中一段");
 await until(async () => await frame.locator(".lp-pick").isVisible(), 3000, "整页里的追问入口");
 await frame.locator(".lp-pick").click();
@@ -516,7 +531,7 @@ ok(
   "整页里又长出一条新链",
 );
 const nestedAsk = state.asks.filter((body) => (body.thread ?? "main") !== "main").at(-1) ?? {};
-ok(nestedAsk.anchor?.qa === "qa-2", "第二层的锚点落在上一层链的问答上");
+ok(nestedAsk.anchor?.qa === chainQaId, "第二层的锚点落在上一层链的问答上");
 ok(nestedAsk.thread !== chainAsk.thread, "是一条新链（不是接在上一条里）");
 await until(async () => state.chains.size >= 2, 5000, "两条链");
 const childRow = chainRows().find((chain) => chain.id === nestedAsk.thread);

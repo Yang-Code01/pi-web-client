@@ -430,6 +430,8 @@ class TopicPage {
           // 桥给的那份是权威的（可能带上「中断了」）：重画一遍，块与磁盘上的一致。
           view.update(reply.text || text);
           view.settle();
+          // 刚答完的这一条也能当场被选中追问：桥把落盘的 id 带回来了（不用等刷新）。
+          if (reply.id) view.root.dataset.qa = reply.id;
           if (reply.interrupted) turn.node.append(el("p", "lp-flag", tr("中断了")));
           this.setBusy(false);
           this.scrollToEnd();
