@@ -29,8 +29,6 @@ export function openFolderMenu(anchor: HTMLElement, note: Partial<Note>, host: F
   document.querySelector(".note-handoff")?.remove();
   const r = anchor.getBoundingClientRect();
   const pop = markSurface(el("div", "note-handoff note-folder-menu"), "menu");
-  pop.style.left = `${Math.max(12, Math.min(r.left, window.innerWidth - 300)) / appZoom()}px`;
-  pop.style.top = `${(r.bottom + 6) / appZoom()}px`;
 
   const move = (path: string): void => {
     const id = host.editing()?.id;
@@ -73,6 +71,17 @@ export function openFolderMenu(anchor: HTMLElement, note: Partial<Note>, host: F
   };
   form.append(input, ok);
   pop.append(form);
+
+  // 位置要等装完再算：菜单高度取决于有几个文件夹，算早了会掉到窗口外面去。
+  // 坐标是布局 px（#app 上有 zoom），量到的视觉 px 先除一次缩放。
+  const zoom = appZoom();
+  const width = pop.offsetWidth || 260;
+  const height = pop.offsetHeight || 160;
+  const left = Math.max(8, Math.min(r.left / zoom, window.innerWidth / zoom - width - 8));
+  const below = (r.bottom + 6) / zoom;
+  const top = below + height > window.innerHeight / zoom - 8 ? Math.max(8, r.top / zoom - height - 6) : below;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
 
   mountOverlay(pop);
   setTimeout(

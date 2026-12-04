@@ -79,7 +79,7 @@ interface NotesMemory {
 }
 
 function readMemory(): NotesMemory {
-  const fallback: NotesMemory = { kind: "bug", folder: INBOX, view: "active", sel: null };
+  const fallback: NotesMemory = { kind: "chore", folder: INBOX, view: "active", sel: null };
   try {
     const raw = localStorage.getItem(MEMORY_KEY);
     if (!raw) return fallback;
@@ -625,7 +625,7 @@ export class NotesSheet {
         : 0;
     this.headBadgeEl.hidden = !pending;
     this.headBadgeEl.textContent = pending ? String(pending) : "";
-    this.headBadgeEl.title = pending ? tr("这一类还有 {p1} 条待处理", { p1: pending }) : "";
+    this.headBadgeEl.title = pending ? tr("这里还有 {p1} 条待处理", { p1: pending }) : "";
     // 搜索结果里不摆「＋ 记一条」：它得知道建到哪个分区，而搜索时导航空放。
     this.newBtn.hidden = this.view !== "active" || searching;
     this.listTitleEl.textContent = searching ? tr("搜索结果") : tr("记录");
@@ -915,8 +915,8 @@ export class NotesSheet {
     const days = Math.max(0, Math.floor((Date.now() - oldest) / 86_400_000));
     const text =
       days >= 1
-        ? tr("这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
-        : tr("这一类还有 {p1} 条待处理没动。", { p1: pending.length });
+        ? tr("这个文件夹还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。", { p1: pending.length, p2: days })
+        : tr("这个文件夹还有 {p1} 条待处理没动。", { p1: pending.length });
     const close = el("button", "nc-banner-x");
     close.append(icon("close", { size: 13 }));
     close.title = tr("今天先不看这条");

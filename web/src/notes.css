@@ -172,7 +172,7 @@
 
 .notes-console {
   display: grid;
-  grid-template-columns: 168px 272px minmax(0, 1fr);
+  grid-template-columns: 208px 288px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
@@ -180,10 +180,10 @@
   transition: grid-template-columns var(--dur-2) var(--ease);
 }
 .notes-console.nav-rail {
-  grid-template-columns: 44px 272px minmax(0, 1fr);
+  grid-template-columns: 44px 288px minmax(0, 1fr);
 }
 .notes-console.list-off {
-  grid-template-columns: 168px 0 minmax(0, 1fr);
+  grid-template-columns: 208px 0 minmax(0, 1fr);
 }
 .notes-console.nav-rail.list-off {
   grid-template-columns: 44px 0 minmax(0, 1fr);
@@ -1250,14 +1250,15 @@
    `zoom`（外观字号）不改视口宽度，@media 的阈值跟实际宽度对不上（D263）。宽度本身
    由 `min(1420px, calc(var(--vw1) * 94))` 跟着视口缩，这里不用再改。 */
 @container console (max-width: 1100px) {
+  /* 树比原来的四个固定分区吃字：窄档也不再压到 138px，否则「构建与部署」只剩「构…」。 */
   .notes-console {
-    grid-template-columns: 138px 240px minmax(0, 1fr);
+    grid-template-columns: 176px 240px minmax(0, 1fr);
   }
 }
 
 /* AI 出错记录：分区栏留着（点它回到 bug 记录），列表 + 正文两栏让给只读账本。 */
 .notes-console.in-fail {
-  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-columns: 208px minmax(0, 1fr);
 }
 .notes-console.in-fail.nav-rail {
   grid-template-columns: 44px minmax(0, 1fr);
@@ -1268,7 +1269,7 @@
 }
 @container console (max-width: 1100px) {
   .notes-console.in-fail {
-    grid-template-columns: 138px minmax(0, 1fr);
+    grid-template-columns: 176px minmax(0, 1fr);
   }
   .notes-console.in-fail.nav-rail {
     grid-template-columns: 44px minmax(0, 1fr);
@@ -1478,7 +1479,7 @@
 }
 /* 嵌套层级：0 = 收件箱；子组每层缩进 13px，最宽到 3 层。 */
 .nc-nav-item {
-  padding-left: calc(8px + min(var(--depth, 0), 3) * 13px);
+  padding-left: calc(8px + min(var(--depth, 0), 3) * 12px);
 }
 .nc-nav-hint {
   margin: 6px 6px 2px;

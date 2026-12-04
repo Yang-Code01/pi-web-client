@@ -118,7 +118,7 @@ export function paintTree(host: HTMLElement, p: TreeHost): void {
   inner.append(...folderNodes(p, rows, atRoot));
   // 一条记录都没归过类时，树只剩收件箱：说一句「怎么才能长出文件夹」，别让人对着空树发呆。
   if (!rows.some((r) => r.path)) {
-    inner.append(el("div", "nc-nav-hint", tr("在正文下面点「移到…」，把它放进一个项目，这一栏就会长出文件夹。")));
+    inner.append(el("div", "nc-nav-hint", tr("把记录「移到…」一个项目里，这里就会长出文件夹。")));
   }
 
   inner.append(el("div", "nc-nav-sep"));

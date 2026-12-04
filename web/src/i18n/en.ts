@@ -1711,11 +1711,15 @@ export const en: Dict = {
   "移到…": "Move to…",
   移到别的文件夹: "Move to another folder",
   移过去: "Move",
-  "在正文下面点「移到…」，把它放进一个项目，这一栏就会长出文件夹。":
-    "Use “Move to…” under a note to file it into a project — folders grow from there.",
   展开文件夹: "Expand folders",
   "这个文件夹还是空的：点「＋ 记一条」，或者把别的记录「移到…」这儿。":
     "This folder is empty: hit “＋ New note”, or move an existing note here.",
+  "把记录「移到…」一个项目里，这里就会长出文件夹。":
+    "Use “Move to…” under a note to file it into a project — folders grow here.",
+  "这个文件夹还有 {p1} 条待处理没动。": "{p1} still open in this folder.",
+  "这个文件夹还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。":
+    "{p1} still open in this folder; the oldest has sat for {p2} days.",
+  "这里还有 {p1} 条待处理": "{p1} still open here",
   "记录 bug / 变更 / 想法 / 杂事（Ctrl+Shift+B）": "Record bugs / changes / ideas / chores (Ctrl+Shift+B)",
   读不出这张图: "Couldn't read this image",
   "还没有归档的记录。": "No archived notes yet.",
@@ -4349,10 +4353,6 @@ export const en: Dict = {
   "这一类里没有文件。": "Nothing in this group.",
   "正在写…": "Typing…",
   记录: "Notes",
-  "这一类还有 {p1} 条待处理": "{p1} still open in this section",
-  "这一类还有 {p1} 条待处理没动。": "{p1} still open in this section.",
-  "这一类还有 {p1} 条待处理没动，最老的一条停在 {p2} 天前。":
-    "{p1} still open in this section; the oldest has sat for {p2} days.",
   "列 1": "Column 1",
   "列 2": "Column 2",
   代码块: "Code block",
