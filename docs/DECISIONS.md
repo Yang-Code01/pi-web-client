@@ -10502,4 +10502,6 @@ fetch 分段也实测到了：路线记忆生效后同一台机器 5.8s → 1.6�
 - 只支持 Windows：exe 是 .NET WinForms，其它平台上按钮直接禁用并说明原因（`supported:false`）。
 - 公网隧道一律 403：它会在主机桌面开窗口，还用存着的密码去登录。
 
+**补：程序路径不写死。** 默认路径只是兜底 —— 真正的位置从注册表里现读（`HKCU\Software\Classes\RMS\shell\open\command` 先、`HKLM` 后，取命令行里那个 `.exe`），读不到或那个文件已经不在才退回 `C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe`。设置里填了「程序路径」就钉死、不再读注册表（留空 = 自动，输入框的占位符显示实际会用的那条）。别的同事装在 D 盘或别的目录，什么都不用改；真找不到时页面把实际找的路径写出来，并且直接禁用「启动 RMS」（点了也是 400，不如把提示留在那儿）。同一处还补了一个会崩桥的洞：`spawn` 没有 `error` 监听时，「文件在、却起不来」（权限、杀软拦截、恰好被删）会变成 `uncaughtException` —— 现在接住它并换成「RMS 起不来：…」的中文原因。
+
 **验证：** 真机跑通「登录取 token → 带引号启动 → 接続先 CAS_PH3 出树、到 10.6.3.2:8090 一条 Established」；`node --experimental-strip-types bridge/tests/rms-unit.mjs` 8 项（登录回执成 / 失败 / 返回网页 / 无 token、地址校验）；`npm run test:sysmanage` 与 `npm --prefix web run typecheck`（含 UI 守卫、i18n）全过。

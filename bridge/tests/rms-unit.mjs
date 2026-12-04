@@ -62,3 +62,36 @@ test("baseUrlProblem：正常地址放行（默认就是它）", () => {
   assert.equal(M.baseUrlProblem("https://10.6.3.2"), null);
   assert.equal(M.baseUrlProblem("http://10.6.3.2:8090/pms"), null);
 });
+
+// ---------------------------------------------------------------- 注册表里的 exe 路径
+
+/** 真机上 `reg query "…\RMS\shell\open\command" /ve` 的实际输出（中文系统的「默认」= 英文的 (Default)）。 */
+const REG_SAMPLE = String.raw`
+HKEY_CLASSES_ROOT\RMS\shell\open\command
+    (默认)    REG_SZ    "C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe" "%1"
+`;
+
+const EXE_ON_C = String.raw`C:\Program Files (x86)\hyron-js\RMS\ResourceManagerSystem.exe`;
+
+test("parseExeFromCommand：带引号的命令取出 exe，%1 不进结果", () => {
+  assert.equal(M.parseExeFromCommand(REG_SAMPLE), EXE_ON_C);
+});
+
+test("parseExeFromCommand：REG_EXPAND_SZ 与不带引号（只有 .exe 前一段可信）都认", () => {
+  const expand = '    (Default)    REG_EXPAND_SZ    "D:/tools/rms/ResourceManagerSystem.exe" "%1"';
+  assert.equal(M.parseExeFromCommand(expand), "D:/tools/rms/ResourceManagerSystem.exe");
+  const bare = String.raw`    (Default)    REG_SZ    C:\RMS\ResourceManagerSystem.exe %1`;
+  assert.equal(M.parseExeFromCommand(bare), String.raw`C:\RMS\ResourceManagerSystem.exe`);
+});
+
+test("parseExeFromCommand：键不存在 / 输出是错误文本 → 空串（交给兜底常量）", () => {
+  assert.equal(M.parseExeFromCommand(""), "");
+  assert.equal(M.parseExeFromCommand("错误: 系统找不到指定的注册表项或值。"), "");
+  assert.equal(M.parseExeFromCommand("    (Default)    REG_SZ    "), "");
+});
+
+test("parseExeFromCommand：键不存在 / 输出是错误文本 → 空串（交给兜底常量）", () => {
+  assert.equal(M.parseExeFromCommand(""), "");
+  assert.equal(M.parseExeFromCommand("错误: 系统找不到指定的注册表项或值。"), "");
+  assert.equal(M.parseExeFromCommand("    (Default)    REG_SZ    "), "");
+});

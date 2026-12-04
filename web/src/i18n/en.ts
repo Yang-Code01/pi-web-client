@@ -5736,7 +5736,8 @@ export const en: Dict = {
   "RMS 本来就没在跑": "RMS was not running",
   "密码已存；留空表示不改": "Password saved; leave it blank to keep it",
   "还没存密码，填一次再保存": "No password saved yet — fill it in and save",
-  这台机器上现在找不到这个程序路径: "That program path does not exist on this machine",
+  "留空 = 用注册表里 RMS 协议登记的那条：{p1}": "Blank = use the path registered for the RMS protocol: {p1}",
+  "这台机器上找不到这个程序：{p1}": "This machine has no such program: {p1}",
   "「启动 RMS」= 用这里的账号登录 PMS 拿 token，再把 RMS://Bearer <token>/ 交给 ResourceManagerSystem.exe；它已经在跑的时候只会把窗口切到前台，不会重开。":
     "Start RMS signs in to PMS with the account above to get a token, then hands RMS://Bearer <token>/ to ResourceManagerSystem.exe. If it is already running, it only brings the window to the front.",
 };

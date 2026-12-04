@@ -28,7 +28,10 @@ import { parseJson, runPowerShell } from "./ps.ts";
 
 /** exe 名字（进程名要与它一致，`tasklist` 按名字过滤）。 */
 const PROC = "ResourceManagerSystem.exe";
-/** 装机路径就是注册表里那一条；换机器版本不同时改设置里的「程序路径」。 */
+/**
+ * 兜底路径：只在注册表里读不到 `RMS` 协议时用它。真正的安装位置由 `registryExe()` 现读 ——
+ * 别人装在别的盘或别的目录里，不改设置也能用；想钉死就在设置里填「程序路径」。
+ */
 const EXE_DEFAULT = "C:\\Program Files (x86)\\hyron-js\\RMS\\ResourceManagerSystem.exe";
 const BASE_DEFAULT = "https://10.6.3.2";
 const MAX_BODY = 8 * 1024;
@@ -50,6 +53,8 @@ export interface RmsStatus {
   supported: boolean;
   running: boolean;
   pids: number[];
+  /** 实际会去执行的路径：设置里填了就用它，留空就用注册表登记的那条。 */
+  exePath: string;
   exeFound: boolean;
   config: RmsConfig & { hasPassword: boolean };
   updatedAt: number;
@@ -99,9 +104,10 @@ function secretFile(): string {
   return path.join(dir(), "password.secret");
 }
 
-const DEFAULTS: RmsStored = { version: 1, baseUrl: BASE_DEFAULT, account: "", exePath: EXE_DEFAULT };
+/** `exePath` 留空 = 自动（现读注册表里 `RMS` 协议登记的那条），填了就是钉死的路径。 */
+const DEFAULTS: RmsStored = { version: 1, baseUrl: BASE_DEFAULT, account: "", exePath: "" };
 
-/** 读配置。坏文件按「还没配过」处理，默认值顶上（地址与 exe 路径都有合理默认）。 */
+/** 读配置。坏文件按「还没配过」处理，默认值顶上。 */
 function readConfig(): RmsStored {
   const { value } = readJsonChecked<RmsStored>(configFile(), DEFAULTS);
   const baseUrl = typeof value?.baseUrl === "string" && value.baseUrl.trim() ? value.baseUrl.trim() : BASE_DEFAULT;
@@ -109,7 +115,7 @@ function readConfig(): RmsStored {
     version: 1,
     baseUrl: baseUrl.replace(/\/+$/, ""),
     account: typeof value?.account === "string" ? value.account.trim() : "",
-    exePath: typeof value?.exePath === "string" && value.exePath.trim() ? value.exePath.trim() : EXE_DEFAULT,
+    exePath: typeof value?.exePath === "string" ? value.exePath.trim() : "",
   };
 }
 
@@ -300,11 +306,67 @@ foreach ($procId in @(${ids})) {
   return Array.isArray(data?.closed) ? data.closed : [];
 }
 
-function exePathOrThrow(cfg: RmsStored): string {
-  if (!fs.existsSync(cfg.exePath)) {
-    throw new RmsError("no_exe", 400, `找不到 RMS 程序：${cfg.exePath}（在设置里改「程序路径」）`);
+// ---------------------------------------------------------------- exe 路径
+
+/**
+ * 从 `reg query … /ve` 的输出里取出命令行里的 exe 路径。
+ * 实际长这样（Windows 10/11，中文/日文系统同样）：
+ *
+ *   HKEY_CLASSES_ROOT\RMS\shell\open\command
+ *       (默认)    REG_SZ    "C:\…\ResourceManagerSystem.exe" "%1"
+ *
+ * 命令可能带引号也可能不带（带空格又不带引号的只能截到 `.exe`），所以按两步退。
+ */
+export function parseExeFromCommand(text: string): string {
+  const line = /REG_(?:EXPAND_)?SZ\s+(.+)/i.exec(text);
+  const raw = line?.[1]?.trim() ?? "";
+  if (!raw) return "";
+  const quoted = /^"([^"]+\.exe)"/i.exec(raw);
+  if (quoted) return quoted[1];
+  const bare = /^(.+?\.exe)/i.exec(raw);
+  return bare ? bare[1].trim() : "";
+}
+
+function readRegistryCommand(key: string): Promise<string> {
+  return new Promise((resolve) => {
+    const child = spawn("reg.exe", ["query", key, "/ve"], { windowsHide: true });
+    let text = "";
+    child.stdout.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+    // reg.exe 在键不存在时退出 1 并在 stderr 抱怨；没有监听的话这就是一次 uncaughtException。
+    child.on("error", () => resolve(""));
+    child.on("close", () => resolve(text));
+  });
+}
+
+/**
+ * 这台机器上 RMS 装在哪：读 `RMS` 协议登记的命令（用户装的在 HKCU，全局装的在 HKLM）。
+ * 读不到、或读出来那个文件已经不在了，就交给调用方退回 `EXE_DEFAULT`。
+ */
+async function registryExe(): Promise<string> {
+  if (process.platform !== "win32") return "";
+  for (const root of ["HKCU\\Software\\Classes", "HKLM\\Software\\Classes"]) {
+    const text = await readRegistryCommand(`${root}\\RMS\\shell\\open\\command`);
+    const exe = parseExeFromCommand(text);
+    if (exe && fs.existsSync(exe)) return exe;
   }
-  return cfg.exePath;
+  return "";
+}
+
+/** 实际要去执行的路径：设置里填了就用它，留空就现读注册表，都没才用兜底常量。 */
+async function resolveExe(cfg: RmsStored): Promise<string> {
+  if (cfg.exePath) return cfg.exePath;
+  return (await registryExe()) || EXE_DEFAULT;
+}
+
+function exePathOrThrow(exe: string): string {
+  if (!fs.existsSync(exe)) {
+    throw new RmsError(
+      "no_exe",
+      400,
+      `找不到 RMS 程序：${exe}（在设置里填「程序路径」，留空则表示用注册表里 RMS 协议登记的那条）`,
+    );
+  }
+  return exe;
 }
 
 /** 一次性接口：已经在跑就只切前台，没跑就登录 → 拉起 → 回头确认它还活着。 */
@@ -323,11 +385,20 @@ async function launch(): Promise<RmsLaunchReply> {
   if (!cfg.account) throw new RmsError("no_account", 400, "还没填 PMS 账号");
   const password = await readPassword();
   if (!password) throw new RmsError("no_password", 400, "还没存密码：在 RMS 页的密码框里填一次并保存");
-  const exe = exePathOrThrow(cfg);
+  const exe = exePathOrThrow(await resolveExe(cfg));
   const token = await postLogin(cfg.baseUrl, cfg.account, password);
   // spawn-visible-ok: 这就是功能本身 —— 用户要的是桌面上那个 RMS 窗口，不是后台进程。
   const child = spawn(exe, [`RMS://Bearer ${token}/`], { detached: true, stdio: "ignore" });
+  // 文件在但起不来（权限、杀软拦截、恰好被删）：不挂这个监听，异步 'error' 就是一次 uncaughtException。
+  const spawnError = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
+    child.once("error", (err: NodeJS.ErrnoException) => resolve(err));
+    child.once("spawn", () => resolve(null));
+  });
   child.unref();
+  if (spawnError) {
+    const why = spawnError.code === "ENOENT" ? "找不到程序" : (spawnError.message ?? String(spawnError));
+    throw new RmsError("no_start", 502, `RMS 起不来：${why}（${exe}）`);
+  }
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
   const after = await runningPids();
   if (!after.length) {
@@ -340,11 +411,13 @@ async function launch(): Promise<RmsLaunchReply> {
 export async function readStatus(): Promise<RmsStatus> {
   const cfg = readConfig();
   const pids = await runningPids();
+  const exePath = await resolveExe(cfg);
   return {
     supported: process.platform === "win32",
     running: pids.length > 0,
     pids,
-    exeFound: fs.existsSync(cfg.exePath),
+    exePath,
+    exeFound: fs.existsSync(exePath),
     config: { ...cfg, hasPassword: Boolean(await readPassword()) },
     updatedAt: Date.now(),
   };

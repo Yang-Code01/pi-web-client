@@ -279,7 +279,9 @@ function paintStatus(view: RmsView, status: SysRmsStatus | null): void {
 function paintButtons(view: RmsView, status: SysRmsStatus | null, busy: string): void {
   const supported = status?.supported ?? false;
   const running = status?.running ?? false;
-  view.launch.disabled = Boolean(busy) || !supported || running;
+  // 程序找不到就不让点：点了也是 400，不如把提示留在那儿。
+  const ready = supported && (status?.exeFound ?? false);
+  view.launch.disabled = Boolean(busy) || !ready || running;
   view.close.disabled = Boolean(busy) || !running;
   view.save.disabled = Boolean(busy);
   view.launch.textContent = busy === "launch" ? tr("启动中…") : tr("启动 RMS");
@@ -295,7 +297,16 @@ function paintNotice(view: RmsView, notice: { tone: Tone; text: string }): void 
 function paintHints(view: RmsView, status: SysRmsStatus | null): void {
   const has = status?.config.hasPassword ?? false;
   view.passwordHint.textContent = has ? tr("密码已存；留空表示不改") : tr("还没存密码，填一次再保存");
-  view.exeHint.textContent = status?.exeFound === false ? tr("这台机器上现在找不到这个程序路径") : "";
+  view.exeHint.textContent = exeHintText(status);
+  if (status) view.exePath.placeholder = status.exePath;
+}
+
+/** 程序路径那一行的说明：找不到 / 走自动 / 已经钉死，三种话不一样。 */
+function exeHintText(status: SysRmsStatus | null): string {
+  if (!status) return "";
+  if (!status.exeFound) return tr("这台机器上找不到这个程序：{p1}", { p1: status.exePath });
+  if (!status.config.exePath) return tr("留空 = 用注册表里 RMS 协议登记的那条：{p1}", { p1: status.exePath });
+  return "";
 }
 
 /** 第一次拿到状态时按服务端配置填一遍输入框；之后轮询只改状态那几行。 */
@@ -303,6 +314,7 @@ function fillDrafts(view: RmsView, status: SysRmsStatus): void {
   const cfg = status.config;
   view.baseUrl.value = cfg.baseUrl;
   view.account.value = cfg.account;
+  // 只有「钉死」过才填进去；留空表示自动（占位符里显示实际会用的路径）。
   view.exePath.value = cfg.exePath;
   view.openPms.href = cfg.baseUrl;
   paintHints(view, status);

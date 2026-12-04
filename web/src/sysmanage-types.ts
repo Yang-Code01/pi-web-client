@@ -14,6 +14,8 @@ export interface SysRmsStatus {
   supported: boolean;
   running: boolean;
   pids: number[];
+  /** 实际会去执行的路径：设置里填了就用它，留空就是注册表里 `RMS` 协议登记的那条。 */
+  exePath: string;
   exeFound: boolean;
   config: SysRmsConfig & { hasPassword: boolean };
   updatedAt: number;
