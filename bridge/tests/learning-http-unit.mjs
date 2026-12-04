@@ -351,3 +351,49 @@ test("链的坏请求：坏 id 400、不存在的链 404、名字不合法 400�
     server.close();
   }
 });
+
+// ---------------------------------------------------------------- 标记与页颜色（#870）
+
+test("改写一条问答的看法：POST /qa/<id> 带上标记与页颜色，读回来还在", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const slug = await seedChains(store);
+    const saved = await call("POST", `/api/learning/topics/${slug}/qa/qa-main`, {
+      ws: WS,
+      color: 5,
+      marks: [{ start: 2, end: 4, text: "跳过" }],
+      qmarks: [{ start: 0, end: 1, text: "索" }],
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.qa.color, 5);
+    assert.deepEqual(saved.body.qa.marks, [{ start: 2, end: 4, text: "跳过" }]);
+    const read = await call("GET", `/api/learning/topics/${slug}?ws=${encodeURIComponent(WS)}`);
+    const row = read.body.qa.find((qa) => qa.id === "qa-main");
+    assert.equal(row.color, 5);
+    assert.deepEqual(row.qmarks, [{ start: 0, end: 1, text: "索" }]);
+    assert.equal(row.q, "索引为什么快", "问题没被动过");
+
+    const cleared = await call("POST", `/api/learning/topics/${slug}/qa/qa-main`, { ws: WS, color: null });
+    assert.equal(cleared.body.qa.color, undefined, "null 是清掉那一档");
+    assert.deepEqual(cleared.body.qa.marks, [{ start: 2, end: 4, text: "跳过" }], "没给的那项不动");
+  } finally {
+    server.close();
+  }
+});
+
+test("看法写坏：颜色越界 400、问答不存在 404、坏标记逐条丢掉但请求成功", async () => {
+  const { call, server, store } = await serve();
+  try {
+    const slug = await seedChains(store);
+    assert.equal((await call("POST", `/api/learning/topics/${slug}/qa/qa-main`, { ws: WS, color: 18 })).status, 400);
+    assert.equal((await call("POST", `/api/learning/topics/${slug}/qa/nope-1`, { ws: WS, color: 1 })).status, 404);
+    const messy = await call("POST", `/api/learning/topics/${slug}/qa/qa-main`, {
+      ws: WS,
+      marks: [{ start: 9, end: 3, text: "反着的" }, { start: 0, end: 2, text: "好的" }, "不是对象"],
+    });
+    assert.equal(messy.status, 200);
+    assert.deepEqual(messy.body.qa.marks, [{ start: 0, end: 2, text: "好的" }]);
+  } finally {
+    server.close();
+  }
+});

@@ -408,3 +408,75 @@ test("回收处的链按时间倒序；同一个链名删两次各占一条", as
     [1, 3],
   );
 });
+
+// ---------------------------------------------------------------- 标记与页颜色（#870）
+
+test("改写一条问答的标记与页颜色：只动给的那一项，问题与正文原样", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  const slug = made.slug;
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "qa-1", at: 1, q: "问", thread: "main", text: "答", interrupted: true } });
+
+  const marked = store.updateQa({
+    wsKey: WS_A,
+    slug,
+    id: "qa-1",
+    marks: [{ start: 3, end: 5, text: "跳过" }],
+  });
+  assert.deepEqual(marked.marks, [{ start: 3, end: 5, text: "跳过" }]);
+  assert.equal(marked.color, undefined, "没给的那一项不动");
+  assert.equal(marked.text, "答", "正文原样");
+
+  const colored = store.updateQa({ wsKey: WS_A, slug, id: "qa-1", color: 7 });
+  assert.equal(colored.color, 7);
+  assert.deepEqual(colored.marks, [{ start: 3, end: 5, text: "跳过" }], "改颜色不影响标记");
+  assert.equal(colored.q, "问", "问题原样");
+  assert.equal(colored.interrupted, true, "中断标记也原样");
+});
+
+test("页颜色只认 0~17：写成 18 / -1 / 字符串一律 400，不改文件", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  store.writeQa({ wsKey: WS_A, slug: made.slug, qa: { id: "qa-1", at: 1, q: "问", text: "答" } });
+  for (const color of [18, -1, 3.5, "3"]) {
+    assert.throws(() => store.updateQa({ wsKey: WS_A, slug: made.slug, id: "qa-1", color }), /颜色|color|档/i, String(color));
+  }
+  assert.equal(store.readTopic({ wsKey: WS_A, slug: made.slug }).qa[0].color, undefined);
+});
+
+test("颜色给 null 是清掉；标记给空数组合法（全删）", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  store.writeQa({ wsKey: WS_A, slug: made.slug, qa: { id: "qa-1", at: 1, q: "问", text: "答" } });
+  store.updateQa({ wsKey: WS_A, slug: made.slug, id: "qa-1", color: 4, marks: [{ start: 0, end: 1, text: "答" }] });
+  const cleared = store.updateQa({ wsKey: WS_A, slug: made.slug, id: "qa-1", color: null, marks: [] });
+  assert.equal(cleared.color, undefined);
+  assert.deepEqual(cleared.marks, []);
+});
+
+test("标记的形状：偏移要整数、end 大于 start、原文不能空、数量有上限", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  const slug = made.slug;
+  store.writeQa({ wsKey: WS_A, slug, qa: { id: "qa-1", at: 1, q: "问", text: "答" } });
+  const got = store.updateQa({
+    wsKey: WS_A,
+    slug,
+    id: "qa-1",
+    marks: [
+      { start: 0, end: 2, text: "好的" },
+      { start: 5, end: 3, text: "反着的" },
+      { start: 0, end: 2, text: "   " },
+      { start: "1", end: 2, text: "不是数字" },
+      { start: -3, end: 1, text: "负的" },
+      "不是对象",
+    ],
+  });
+  assert.deepEqual(got.marks, [{ start: 0, end: 2, text: "好的" }], "只留得下那一处合法的");
+});
+
+test("改一条不存在的问答：not-found，不建文件", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  assert.throws(() => store.updateQa({ wsKey: WS_A, slug: made.slug, id: "nope-1", color: 1 }), /没有这条问答/);
+});

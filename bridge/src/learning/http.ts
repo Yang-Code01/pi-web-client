@@ -153,28 +153,59 @@ async function topicsRoute(ctx: LearningHttpCtx, method: string): Promise<boolea
   return false;
 }
 
-/** `/api/learning/topics/<slug>` 与 `<slug>/delete`。 */
+/** `/api/learning/topics/<slug>`、`<slug>/delete` 与挂在它下面的那些动作。 */
 async function topicRoute(ctx: LearningHttpCtx, method: string, rest: string): Promise<boolean> {
   const [rawSlug = "", action = "", ...tail] = rest.split("/");
   if (!rawSlug) return false;
   const slug = decodeSlug(rawSlug);
-  if (action === "ask" && method === "POST") return askRoute(ctx, slug);
-  if (action === "stop" && method === "POST") return stopRoute(ctx, slug);
-  if (action === "meta" && method === "POST") return metaRoute(ctx, slug);
+  if (action) return topicAction(ctx, method, slug, action, tail);
+  if (method !== "GET") return false;
+  const wsKey = text(ctx.url.searchParams.get("ws"));
+  const location = locationOf(ctx.url.searchParams.get("location"));
+  const { meta, qa } = ctx.store.readTopic({ wsKey, slug, location });
+  // 追问链随全量一起回：页面要它们才能把问答分到卡片上，也才知道哪条链挂在哪儿。
+  const chains = ctx.store.listChains({ wsKey, slug, location });
+  return reply(ctx, { meta, qa, chains });
+}
+
+/** `/topics/<slug>/<动作>` 这一层：只认下面这几个，其余的还给上层去 404。 */
+async function topicAction(
+  ctx: LearningHttpCtx,
+  method: string,
+  slug: string,
+  action: string,
+  tail: string[],
+): Promise<boolean> {
+  if (method !== "POST") {
+    return action === "chains" ? chainsRoute(ctx, method, slug, tail) : false;
+  }
+  if (action === "ask") return askRoute(ctx, slug);
+  if (action === "stop") return stopRoute(ctx, slug);
+  if (action === "meta") return metaRoute(ctx, slug);
   if (action === "chains") return chainsRoute(ctx, method, slug, tail);
-  if (action === "delete" && method === "POST") {
-    const body = await bodyOf(ctx);
-    return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
-  }
-  if (!action && method === "GET") {
-    const wsKey = text(ctx.url.searchParams.get("ws"));
-    const location = locationOf(ctx.url.searchParams.get("location"));
-    const { meta, qa } = ctx.store.readTopic({ wsKey, slug, location });
-    // 追问链随全量一起回：页面要它们才能把问答分到卡片上，也才知道哪条链挂在哪儿。
-    const chains = ctx.store.listChains({ wsKey, slug, location });
-    return reply(ctx, { meta, qa, chains });
-  }
+  if (action === "qa" && tail[0]) return qaRoute(ctx, slug, decodeSlug(tail[0]));
+  const body = await bodyOf(ctx);
+  if (action === "delete") return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
   return false;
+}
+
+/**
+ * 改写一条问答的「看法」字段（#870）：页颜色、回答里的标记、问题里的标记。
+ *
+ * 三项各记各的（没给的不动）；形状校验全在 `store.updateQa` 里 —— 这里只把请求体原样递过去，
+ * 免得「校验写两遍，两处慢慢漂开」。
+ */
+async function qaRoute(ctx: LearningHttpCtx, slug: string, id: string): Promise<boolean> {
+  const body = await bodyOf(ctx);
+  const qa = ctx.store.updateQa({
+    wsKey: text(body.ws),
+    slug,
+    id,
+    ...(body.color !== undefined ? { color: body.color } : {}),
+    marks: body.marks,
+    qmarks: body.qmarks,
+  });
+  return reply(ctx, { qa });
 }
 
 /**

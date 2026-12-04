@@ -94,6 +94,20 @@ export interface QaAnchor {
   text: string;
 }
 
+/** 荧光笔标记（#870）：锚在回答 / 问题的**纯文本字符区间**上，不锚像素。 */
+export interface QaMark {
+  start: number;
+  end: number;
+  /** 当时的原文：偏移对不上时按它回退找一次。 */
+  text: string;
+}
+
+/** 一条问答上最多留几处标记（一页全是黄条谁也读不了；也是坏数据的上限）。 */
+const MARK_COUNT_MAX = 200;
+const MARK_TEXT_MAX = 1000;
+/** 页颜色的档数（18 档淡色，见 `web/src/learning/tokens.css`）。 */
+export const TONE_COUNT = 18;
+
 /** 列链用的一行。`id` 就是这些问答共用的 `thread`；`parent` 由锚点落在哪条问答上推出来。 */
 export interface ChainInfo {
   id: string;
@@ -446,6 +460,44 @@ export class LearningStore {
       });
   }
 
+  /**
+   * 改写一条问答的「看法」字段（#870）：页颜色、回答里的标记、问题里的标记。
+   *
+   * 三项**各记各的**：没给的那一项原地不动（`undefined` 不是 `null` —— `null` 是「清掉颜色」，
+   * 空数组是「标记全删了」）。问题与正文一个字节都不碰：它们只由提问那一轮写。
+   */
+  updateQa(input: {
+    wsKey: string;
+    slug: string;
+    id: string;
+    location?: LearningLocation;
+    color?: unknown;
+    marks?: unknown;
+    qmarks?: unknown;
+  }): QaRecord {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const slug = slugOf(input.slug);
+    const id = qaIdOf(input.id);
+    const file = path.join(this.topicDir(location, wsKey, slug), "qa", `${id}.json`);
+    const got = readJsonChecked<QaRecord | null>(file, null);
+    if (!got.ok || !got.value || typeof got.value !== "object") {
+      throw new LearningError("not-found", "没有这条问答");
+    }
+    const next: QaRecord = { ...got.value, id };
+    if (input.color !== undefined) {
+      const tone = toneOf(input.color);
+      if (tone === null) delete next.color;
+      else next.color = tone;
+    }
+    const marks = marksOf(input.marks);
+    if (marks) next.marks = marks;
+    const qmarks = marksOf(input.qmarks);
+    if (qmarks) next.qmarks = qmarks;
+    writeJson(file, next);
+    return next;
+  }
+
   // ------------------------------------------------------------ 追问链（#868）
 
   /**
@@ -683,6 +735,30 @@ function writeBack(qaDir: string, records: QaRecord[]): { restored: number; skip
     restored += 1;
   }
   return { restored, skipped };
+}
+
+/** 页颜色：`null` 是清掉；其余必须是 0~17 的整数（18 / -1 / 3.5 与字符串一律拒绝）。 */
+function toneOf(raw: unknown): number | null {
+  if (raw === null) return null;
+  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < TONE_COUNT) return raw;
+  throw new LearningError("bad-input", "页颜色只有 0~17 这 18 档");
+}
+
+/** 标记数组收窄：坏形状（反着的区间、空原文、不是数字、不是对象）**逐条丢掉**，不整份拒绝。 */
+function marksOf(raw: unknown): QaMark[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: QaMark[] = [];
+  for (const item of raw) {
+    if (out.length >= MARK_COUNT_MAX) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const value = item as Record<string, unknown>;
+    const start = typeof value.start === "number" && Number.isFinite(value.start) ? Math.floor(value.start) : -1;
+    const end = typeof value.end === "number" && Number.isFinite(value.end) ? Math.floor(value.end) : -1;
+    const text = typeof value.text === "string" ? value.text.slice(0, MARK_TEXT_MAX) : "";
+    if (start < 0 || end <= start || !text.trim()) continue;
+    out.push({ start, end, text });
+  }
+  return out;
 }
 
 /**
