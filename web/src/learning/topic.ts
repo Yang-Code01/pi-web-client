@@ -10,13 +10,24 @@
  * 「选完对后续回答生效」不靠这一页的内存。
  */
 import { fmtRelative, tr } from "../i18n/index.ts";
-import { getSettings, readTopic, saveSettings, saveTopicMeta, type LearningLocation, type TopicDetail } from "./api.ts";
+import {
+  getSettings,
+  listDeletedChains,
+  readTopic,
+  restoreChain,
+  saveSettings,
+  saveTopicMeta,
+  type DeletedChainRow,
+  type LearningLocation,
+  type TopicDetail,
+} from "./api.ts";
 import { askTopic, stopTopic } from "./ask.ts";
 import { askPrompt, openingPrompt } from "./prompt.ts";
 import { scanStream } from "./stream.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
 import { filesOf, startersOf, titleOf } from "./blocks.ts";
 import { button, el } from "./dom.ts";
+import { ThreadBody, threadQa } from "./thread.ts";
 import {
   modelKeyOf,
   modelRefOfKey,
@@ -32,6 +43,8 @@ export interface TopicHost {
   ws(): string;
   /** 回列表。 */
   back(): void;
+  /** 展开某条追问链的整页（`#/t/<slug>/c/<id>`）。 */
+  openChain(chainId: string): void;
   /** 只读看另一套根时给那个根的名字；看现在用的这份时是 `null`。 */
   readonly: LearningLocation | null;
 }
@@ -46,14 +59,19 @@ class TopicPage {
   private readonly root: HTMLElement;
   private readonly slug: string;
   private readonly host: TopicHost;
-  /** 历史问答 + 这一轮：滚动区。 */
-  private readonly list = el("div", "tp-list");
+  /** 历史问答 + 这一轮 + 追问卡片：滚动区（`ThreadBody` 的节点就是它）。 */
+  private readonly body: ThreadBody;
+  private readonly list: HTMLElement;
   private readonly title = el("h1", "ln-title", "");
   private readonly chip = button(tr("默认模型"), "tp-chip");
+  private readonly trashBtn = button(tr("回收处"), "ln-btn");
   private readonly status = el("p", "tp-status");
   private readonly input = document.createElement("textarea");
   private readonly send = button(tr("发一句"), "ln-go tp-send");
   private readonly foot = el("footer", "tp-foot");
+  /** 回收处开着（这一页的抽屉，跟列表页同一个手感）。 */
+  private trashOpen = false;
+  private trash: DeletedChainRow[] = [];
   /** 开题写下的底稿（原文）；之后每次提问都拼进 prompt。 */
   private draft = "";
   /** 开题挑的资料路径。 */
@@ -75,6 +93,21 @@ class TopicPage {
     this.root = root;
     this.slug = slug;
     this.host = host;
+    this.body = new ThreadBody({
+      ws: () => host.ws(),
+      slug,
+      thread: "main",
+      writable: !host.readonly,
+      model: () => this.pick,
+      draft: () => this.draft,
+      files: () => this.files,
+      onExpand: (chainId) => host.openChain(chainId),
+      // 问完 / 删完之后重取一份：锚点下划线、卡片位置、这一页的问答都要跟着变。
+      onChanged: () => void this.load(),
+      onDeleted: () => void this.load(),
+    });
+    this.body.node.classList.add("tp-list");
+    this.list = this.body.node;
   }
 
   /** 挂上去：先画骨架（历史那一格写「正在读取…」），再去取数据。 */
@@ -89,7 +122,9 @@ class TopicPage {
     this.chip.hidden = !writable;
     this.chip.title = tr("用哪个模型讲：点开是主站那扇模型窗");
     this.chip.onclick = () => this.askModel();
-    acts.append(this.chip);
+    this.trashBtn.hidden = !writable;
+    this.trashBtn.onclick = () => void this.toggleTrash();
+    acts.append(this.trashBtn, this.chip);
     head.append(acts);
 
     this.input.className = "ln-input tp-input";
@@ -117,6 +152,7 @@ class TopicPage {
       this.closed = true;
       this.running?.abort();
       this.running = null;
+      this.body.dispose();
       window.removeEventListener("message", this.onMessage);
     };
   }
@@ -131,6 +167,10 @@ class TopicPage {
       if (this.closed) return;
       this.pick = modelRefOfKey(settings.settings.model ?? "", settings.settings.thinking ?? "");
       this.paintChip();
+      if (this.trashOpen) {
+        await this.loadTrash();
+        return;
+      }
       this.paint(detail);
       // 开题还没跑完（建台时写下的标记）：这个页面就是跑它的那一头 —— 用户关掉再进来会接着跑。
       if (detail.meta.preparing && !this.host.readonly) void this.prepare(detail.meta.ask);
@@ -141,33 +181,28 @@ class TopicPage {
   }
 
   /**
-   * 画整页：底稿（或「正在准备」）、失败原因、历史问答、起步问题。
+   * 画整页：底稿（或「正在准备」）、失败原因、历史问答、起步问题、挂在问答上的追问卡片。
    *
    * 底稿与起步问题都从**同一份原文**切出来（`scanStream`），不另存一份 —— 于是改格式只有一个地方。
+   * 问答与卡片交给 `ThreadBody`（链页用的是同一个），这里只管学习台自己的那几块。
    */
   private paint(detail: TopicDetail): void {
     this.title.textContent = detail.meta.title;
     this.draft = detail.meta.draft ?? "";
     this.openNote = detail.meta.note ?? "";
     this.files = filesOf(scanStream(this.draft).done);
+    const asks = threadQa(detail.qa, "main");
     this.solveStarters(detail);
-    const turns: HTMLElement[] = [el("p", "lp-ask", detail.meta.ask)];
-    if (this.draft) turns.push(this.draftBox(this.draft));
-    else if (detail.meta.preparing) turns.push(this.preparingBox());
-    if (this.openNote) turns.push(el("p", "ln-note err", tr("开题没成功：{why}", { why: this.openNote })));
-    for (const qa of detail.qa) {
-      const turn = this.turn(qa.q);
-      turn.body.append(paintAnswer(String(qa.text ?? "")));
-      const at = el("p", "lp-when", fmtRelative(qa.at));
-      turn.node.append(at);
-      if (qa.interrupted) turn.node.append(el("p", "lp-flag", tr("中断了")));
-      turns.push(turn.node);
+    const before: HTMLElement[] = [el("p", "lp-ask", detail.meta.ask)];
+    if (this.draft) before.push(this.draftBox(this.draft));
+    else if (detail.meta.preparing) before.push(this.preparingBox());
+    if (this.openNote) before.push(el("p", "ln-note err", tr("开题没成功：{why}", { why: this.openNote })));
+    const after: HTMLElement[] = [];
+    if (!asks.length) {
+      after.push(el("p", "ln-muted", tr("还没问过。第一句就是你现在想问的那个问题。")));
+      if (this.starters.length) after.push(this.starterBox());
     }
-    if (!detail.qa.length) {
-      turns.push(el("p", "ln-muted", tr("还没问过。第一句就是你现在想问的那个问题。")));
-      if (this.starters.length) turns.push(this.starterBox());
-    }
-    this.list.replaceChildren(...turns);
+    this.body.paint(detail, before, after);
     if (!this.host.readonly) this.input.focus();
     this.scrollToEnd();
   }
@@ -210,7 +245,7 @@ class TopicPage {
 
   /** 起步问题只在一个学习台还没有问答时摆出来（有过问答之后它们就不再是「起步」）。 */
   private solveStarters(detail: TopicDetail): void {
-    this.starters = detail.qa.length ? [] : startersOf(scanStream(this.draft).done);
+    this.starters = threadQa(detail.qa, "main").length ? [] : startersOf(scanStream(this.draft).done);
   }
 
   /**
@@ -274,6 +309,68 @@ class TopicPage {
       this.openNote = note;
       this.list.prepend(el("p", "ln-note err", tr("开题没成功：{why}", { why: note })));
     }
+  }
+
+  // ------------------------------------------------------------ 回收处（追问链）
+
+  /**
+   * 这一页的回收处：删掉的追问链都在这儿（连同挂在它下面的链合成一条）。
+   *
+   * 跟列表页那个抽屉同一个手感：再次点那颗按钮回到这一页。学习台自己的回收处（整台）在列表页，
+   * 两处分开是因为删整台与删一条链的后果不一样。
+   */
+  private async toggleTrash(): Promise<void> {
+    this.trashOpen = !this.trashOpen;
+    this.trashBtn.classList.toggle("on", this.trashOpen);
+    this.trashBtn.textContent = this.trashOpen ? tr("回到这一页") : tr("回收处");
+    this.foot.hidden = this.trashOpen || Boolean(this.host.readonly);
+    if (this.trashOpen) await this.loadTrash();
+    else await this.load();
+  }
+
+  private async loadTrash(): Promise<void> {
+    try {
+      this.trash = (await listDeletedChains({ ws: this.host.ws(), slug: this.slug })).items;
+    } catch (err) {
+      this.trash = [];
+      this.list.replaceChildren(el("p", "ln-note err", (err as Error).message));
+      return;
+    }
+    this.paintTrash();
+  }
+
+  private paintTrash(): void {
+    if (!this.trash.length) {
+      this.list.replaceChildren(el("p", "ln-muted", tr("回收处里还没有删掉的追问。")));
+      return;
+    }
+    this.list.replaceChildren(
+      ...this.trash.map((row) => {
+        const item = el("div", "ln-row");
+        const body = el("div", "ln-row-hit");
+        body.append(el("span", "ln-row-title", row.lastQuestion || row.chain));
+        body.append(
+          el("span", "ln-row-meta", tr("{n} 轮 · 删于 {p1}", { n: row.qaCount, p1: fmtRelative(row.deletedAt) })),
+        );
+        item.append(body);
+        const acts = el("div", "ln-row-acts");
+        const back = button(tr("恢复"), "ln-restore");
+        back.onclick = () => void this.restore(row.name);
+        acts.append(back);
+        item.append(acts);
+        return item;
+      }),
+    );
+  }
+
+  private async restore(name: string): Promise<void> {
+    try {
+      await restoreChain({ ws: this.host.ws(), slug: this.slug, name });
+    } catch (err) {
+      this.status.textContent = (err as Error).message;
+      this.status.hidden = false;
+    }
+    await this.loadTrash();
   }
 
   /** 一格问答：用户那句 + 回答的容器。 */

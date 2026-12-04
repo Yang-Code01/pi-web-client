@@ -44,6 +44,52 @@ export interface LearningSettings {
   thinking?: string;
 }
 
+/**
+ * 一条追问链从哪儿长出来（#868）：哪条问答的第几个字到第几个字。
+ *
+ * 锚的是**字符区间**（同 `PLAN-learning.md` §8.5 的标记）：字号、主题、区域倍率都会让几何变，
+ * 字符坐标不变。`text` 是当时的原文，偏移对不上时按它回退找一次。
+ */
+export interface QaAnchor {
+  qa: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** 一条追问链（`bridge/src/learning/store.ts` 的 `ChainInfo`）。`id` 就是这些问答共用的 `thread`。 */
+export interface ChainRow {
+  id: string;
+  at: number;
+  anchor: QaAnchor | null;
+  /** 上一层链的 id；锚在主干的问答上就是 `null`。 */
+  parent: string | null;
+  qaCount: number;
+  lastQuestion: string;
+}
+
+/** 回收处里的一条链（级联删进去的几条合成一条）。 */
+export interface DeletedChainRow {
+  name: string;
+  chain: string;
+  at: number;
+  deletedAt: number;
+  qaCount: number;
+  lastQuestion: string;
+}
+
+export interface QaRow {
+  id: string;
+  at: number;
+  q: string;
+  text?: string;
+  interrupted?: boolean;
+  /** 哪条线程：主干是 `main`，追问链是链 id，开题是 `opening`。 */
+  thread?: string;
+  /** 这一轮从哪段话长出来（链的第一轮才有）。 */
+  anchor?: QaAnchor;
+}
+
 export interface TopicDetail {
   meta: {
     slug: string;
@@ -60,7 +106,9 @@ export interface TopicDetail {
     updatedAt: number;
   };
   /** 一条问答一个文件（`qa/<id>.json`）：`text` 是模型写的原文，块结构由页面自己解析。 */
-  qa: { id: string; at: number; q: string; text?: string; interrupted?: boolean; thread?: string }[];
+  qa: QaRow[];
+  /** 这个学习台里的追问链（主干与开题不算）。旧桥可能不给这一项。 */
+  chains?: ChainRow[];
 }
 
 /** 桥回的错误体：`{ ok:false, code, error }`。错误文案原样给页面，别自己编。 */
@@ -131,6 +179,29 @@ export function deleteTopic(input: { ws: string; slug: string }): Promise<{ name
 
 export function listDeleted(input: { ws: string }): Promise<{ items: DeletedRow[] }> {
   return call(`/deleted${q({ ws: input.ws })}`);
+}
+
+/** 删一条追问链（连挂在它下面的链一起进回收处）。 */
+export function deleteChain(input: { ws: string; slug: string; chainId: string }): Promise<{ name: string; qa: string[] }> {
+  return call(`/topics/${encodeURIComponent(input.slug)}/chains/${encodeURIComponent(input.chainId)}/delete`, {
+    method: "POST",
+    body: JSON.stringify({ ws: input.ws }),
+  });
+}
+
+export function listDeletedChains(input: { ws: string; slug: string }): Promise<{ items: DeletedChainRow[] }> {
+  return call(`/topics/${encodeURIComponent(input.slug)}/chains/deleted${q({ ws: input.ws })}`);
+}
+
+export function restoreChain(input: { ws: string; slug: string; name: string }): Promise<{
+  chain: string;
+  restored: number;
+  skipped: number;
+}> {
+  return call(`/topics/${encodeURIComponent(input.slug)}/chains/restore`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export function restoreTopic(input: { ws: string; name: string }): Promise<{ slug: string }> {

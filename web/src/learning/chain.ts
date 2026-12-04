@@ -1,0 +1,152 @@
+/**
+ * 一条追问链的整页（#868）：卡片上点「展开」来到这儿。
+ *
+ * 这一页就是「一层层挂下去」的那一层：它画这条链自己的问答，而在这一页里再选中一段，
+ * 长出来的新链锚在这些问答上，父链自然就是它（桥那边从锚点反推，不另存一份层级）。
+ *
+ * 与学习页共用 `ThreadBody` —— 两页的差别只有「哪条线程」和头上那行。少一份实现，
+ * 就少一处「卡片里能选中、整页里选不中」这种两页漂移。
+ */
+import { tr } from "../i18n/index.ts";
+import { deleteChain, getSettings, readTopic, type ChainRow, type TopicDetail } from "./api.ts";
+import { button, el } from "./dom.ts";
+import { filesOf } from "./blocks.ts";
+import { modelRefOfKey, type LearningModelRef } from "./frame.ts";
+import { scanStream } from "./stream.ts";
+import { ThreadBody } from "./thread.ts";
+
+export interface ChainPageHost {
+  ws(): string;
+  slug: string;
+  chainId: string;
+  /** 回上一层：主干的链回学习页，嵌在链里的回它父链那一页。 */
+  back(parent: string | null): void;
+  openChain(chainId: string): void;
+}
+
+class ChainPage {
+  private readonly root: HTMLElement;
+  private readonly host: ChainPageHost;
+  private readonly title = el("h1", "ln-title", "");
+  private readonly quote = el("p", "lp-q tp-anchor-quote", "");
+  private readonly note = el("p", "tp-status");
+  private readonly body: ThreadBody;
+  /** 这一份详情：底稿与资料路径要跟着卡片里的提问一起带上。 */
+  private detail: TopicDetail | null = null;
+  private chain: ChainRow | null = null;
+  /** 卡片里问用什么模型（跟学习页同一个真相：桥上的 `settings.json`）。 */
+  private pick: LearningModelRef | null = null;
+  /** 两下删除的第一下之后：头上那颗按钮变成「真的删掉」。 */
+  private confirming = false;
+  private closed = false;
+
+  constructor(root: HTMLElement, host: ChainPageHost) {
+    this.root = root;
+    this.host = host;
+    this.body = new ThreadBody({
+      ws: () => host.ws(),
+      slug: host.slug,
+      thread: host.chainId,
+      writable: true,
+      model: () => this.pick,
+      draft: () => this.detail?.meta.draft ?? "",
+      files: () => filesOf(scanStream(this.detail?.meta.draft ?? "").done),
+      onExpand: (id) => host.openChain(id),
+      onChanged: () => void this.load(),
+      // 被删的正是当前这一条：页没了，往上一层走。
+      onDeleted: (id) => {
+        if (id === this.host.chainId) this.leave();
+      },
+    });
+  }
+
+  mount(): () => void {
+    const head = el("header", "ln-head tp-head");
+    const back = button(tr("返回"), "ln-btn");
+    back.onclick = () => this.leave();
+    head.append(back, this.title);
+    const acts = el("div", "ln-head-acts");
+    const del = button(tr("删除"), "ln-btn tp-del");
+    del.title = tr("这条链连同挂在它下面的链一起挪进回收处，能改回来");
+    del.onclick = () => void this.remove(del, this.note);
+    acts.append(del);
+    head.append(acts);
+
+    this.note.hidden = true;
+    this.root.replaceChildren(head, this.quote, this.note, this.body.node);
+    void this.load();
+    return () => {
+      this.closed = true;
+      this.body.dispose();
+    };
+  }
+
+  private leave(): void {
+    this.host.back(this.chain?.parent ?? null);
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const [detail, settings] = await Promise.all([
+        readTopic({ ws: this.host.ws(), slug: this.host.slug }),
+        getSettings(),
+      ]);
+      if (this.closed) return;
+      this.detail = detail;
+      this.pick = modelRefOfKey(settings.settings.model ?? "", settings.settings.thinking ?? "");
+      this.chain = (detail.chains ?? []).find((chain) => chain.id === this.host.chainId) ?? null;
+      if (!this.chain) {
+        this.missing();
+        return;
+      }
+      this.title.textContent = firstQuestion(detail, this.host.chainId) || tr("追问");
+      this.quote.textContent = this.chain.anchor ? `“${this.chain.anchor.text}”` : "";
+      this.quote.hidden = !this.chain.anchor;
+      this.body.paint(this.detail);
+    } catch (err) {
+      if (this.closed) return;
+      this.missing((err as Error).message);
+    }
+  }
+
+  /** 这条链已经不在了（被删掉、或者链接是手写的）：说清楚，并给一条回去的路。 */
+  private missing(why = ""): void {
+    const box = el("div", "tp-missing");
+    box.append(el("p", "ln-note", why || tr("这条追问链不在了（可能被删掉了）。")));
+    const go = button(tr("回到学习台"), "ln-btn");
+    go.onclick = () => this.leave();
+    box.append(go);
+    this.root.replaceChildren(box);
+  }
+
+  /** 头上那颗删除：两下才真删（跟卡片、跟主站删会话同一个手感）。 */
+  private async remove(del: HTMLButtonElement, note: HTMLElement): Promise<void> {
+    if (!this.confirming) {
+      this.confirming = true;
+      del.textContent = tr("真的删掉");
+      note.textContent = tr("再点一下就连同下面挂着的链一起挪进回收处。");
+      note.hidden = false;
+      return;
+    }
+    del.disabled = true;
+    try {
+      await deleteChain({ ws: this.host.ws(), slug: this.host.slug, chainId: this.host.chainId });
+      // 删完就不必留在这儿了（页面上那条链没了，留着只剩一句「不在了」）。
+      this.host.back(this.chain?.parent ?? null);
+    } catch (err) {
+      del.disabled = false;
+      note.textContent = (err as Error).message;
+      note.hidden = false;
+    }
+  }
+}
+
+/** 这条链的第一句问题（卡片上写的也是它）。 */
+function firstQuestion(detail: TopicDetail, chainId: string): string {
+  return detail.qa.find((row) => row.thread === chainId)?.q ?? "";
+}
+
+/** 打开一条追问链的整页。返回「拆掉这一页」的函数。 */
+export function mountChain(root: HTMLElement, host: ChainPageHost): () => void {
+  return new ChainPage(root, host).mount();
+}

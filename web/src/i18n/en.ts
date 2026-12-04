@@ -1712,6 +1712,27 @@ export const en: Dict = {
     "The title, the draft and three starter questions are being written; you can ask already.",
   "这种图还没有画法（{kind}）": "There is no drawing for this kind of figure yet ({kind})",
   "（没写路径）": "(no path given)",
+  // ---- Learning 追问链（#868）：选中一段接着问、卡片、展开成整页、级联删
+  "追问": "Follow-up",
+  "追问这段": "Ask about this",
+  "把选中的这段单独问一轮，回答落在旁边一张卡片里":
+    "Ask this selection one short round; the answer lands in the card beside it",
+  "追问这一段": "Ask about this passage",
+  "这一段哪里不明白？": "What is unclear in this passage?",
+  "问": "Ask",
+  "展开成一整页，在里面还能再选中再问":
+    "Open as a full page, where you can select again and keep asking",
+  "问过 {n} 轮 · {p1}": "{n} rounds · {p1}",
+  "真的删掉": "Delete for good",
+  "这条链连同挂在它下面的链一起挪进回收处，能改回来":
+    "This chain, and every chain hanging under it, goes to the trash; you can bring it back",
+  "再点一下就连同下面挂着的链一起挪进回收处。":
+    "Click once more to move it, and every chain hanging under it, to the trash.",
+  "这条追问链不在了（可能被删掉了）。": "This follow-up chain is gone (it may have been deleted).",
+  "回到学习台": "Back to the topic",
+  "回到这一页": "Back to this page",
+  "回收处里还没有删掉的追问。": "No follow-up chains have been deleted yet.",
+  "{n} 轮 · 删于 {p1}": "{n} rounds · deleted {p1}",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因
   "这个块不是一张 SVG": "That block is not an SVG",
   这张图是空的: "That image is empty",

@@ -45,4 +45,29 @@ export function askPrompt(draft: string, files: string[], question: string): str
     question.trim(),
   ].join("\n");
 }
+/**
+ * 追问链里的问一句（#868）：只回答选中的那一段，不展开整页。
+ *
+ * 卡片里放不下整页那么长的回答，也不该放：用户是从一整段里挑了一句没看懂的来问，他要的是那一句的答案。
+ * 所以这里把「最多两句」「不要 `steps`」「图要小」写死进提示词 —— 靠 CSS 夹高度只会把字切掉。
+ *
+ * 为什么要带上底稿：链是一条独立会话，第一句就得知道这个学习台在讲什么。
+ */
+export function chainPrompt(draft: string, files: string[], quoted: string, question: string): string {
+  const body = draft.trim();
+  const links = files.filter((f) => f.trim());
+  return [
+    ...(body ? ["【这个学习台的底稿】", body, ""] : []),
+    ...(links.length ? ["【资料路径】", ...links, ""] : []),
+    "【只回答这一段】",
+    quoted.trim(),
+    "",
+    "【这一次的问题】",
+    question.trim(),
+    "",
+    "【篇幅】这是卡片里的一轮追问：正文最多两句，不要开场、不要总结、不要回顾整页。",
+    "需要画就画一张小的 `draw`（viewBox 宽 480 以内、不超过 6KB）；不要用 `steps`，卡片里没地方翻页。",
+  ].join("\n");
+}
+
 // i18n-ignore-end

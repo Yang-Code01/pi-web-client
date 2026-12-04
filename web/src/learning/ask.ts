@@ -38,6 +38,8 @@ export interface AskInput {
   prompt?: string;
   /** 追问链；主干就是 `main`（一链一条专用会话）。 */
   thread?: string;
+  /** 这一轮从哪段话长出来（链的第一轮才有）：哪条问答的第几个字到第几个字。 */
+  anchor?: { qa: string; start: number; end: number; text: string };
   /** pi `--model` 认的那一串（`provider/id`）；不传就由桥用默认。 */
   model?: string;
   /** 思考档位（`--thinking`）。 */
@@ -122,6 +124,7 @@ async function openStream(input: AskInput, handlers: AskHandlers): Promise<Reada
         q: input.q,
         prompt: input.prompt,
         thread: opt(input.thread),
+        ...(input.anchor ? { anchor: input.anchor } : {}),
         model: opt(input.model),
         thinking: opt(input.thinking),
       }),

@@ -1,0 +1,191 @@
+/**
+ * 一页的问答区（#868）：主干学习页与「展开成一整页」的追问链页共用这一块。
+ *
+ * 一页 = 某条线程的问答 + 挂在这些问答上的追问卡片。两页的差别只在**哪条线程**：
+ * 学习页是主干（`main`），链页是那条链的 id —— 于是「整页里再选中再问」不需要另写一套：
+ * 在新页面上选中的那段，锚点落在这一页的问答里，父链自然就是这一页的线程（桥那边推出来的）。
+ *
+ * 卡片**插在锚点所在的那一块后面**（不是浮层）：要「对齐它引用的那段」，浮层得在滚动、改字号、
+ * 换主题时一路跟着重算位置；插进文档流之后这件事由浏览器负责，字号 200% 也不会飘出去。
+ */
+import { fmtRelative, tr } from "../i18n/index.ts";
+import type { ChainRow, QaRow, TopicDetail } from "./api.ts";
+import { locateIn, mergeRanges } from "./anchor.ts";
+import { blockAfter, paintRanges, plainTextOf } from "./anchors-dom.ts";
+import { paintAnswer } from "./answer.ts";
+import { chainCard, newChainId } from "./cards.ts";
+import { el } from "./dom.ts";
+import type { LearningModelRef } from "./frame.ts";
+import { PickChip, type Pick } from "./pick.ts";
+
+export interface ThreadHost {
+  ws: () => string;
+  slug: string;
+  /** 这一页是哪条线程：主干 `main`，链页是那条链的 id。 */
+  thread: string;
+  writable: boolean;
+  model: () => LearningModelRef | null;
+  draft: () => string;
+  files: () => string[];
+  /** 点「展开」：去那条链的整页。 */
+  onExpand: (chainId: string) => void;
+  /** 问完 / 删完之后重取一份再画。 */
+  onChanged: () => void;
+  /** 被删掉的正是当前这一页的那条链（链页要往上一层走）。 */
+  onDeleted: (chainId: string) => void;
+}
+
+export class ThreadBody {
+  /** 滚动区（页面把它夹在头与底之间）。 */
+  readonly node = el("div", "ln-thread");
+  private readonly host: ThreadHost;
+  private readonly chip: PickChip;
+
+  constructor(host: ThreadHost) {
+    this.host = host;
+    this.chip = new PickChip({
+      scope: () => this.node,
+      onPick: (pick) => this.compose(pick),
+    });
+    this.chip.start();
+  }
+
+  /** 画一页。`before` 是页面上文（底稿、开题），`after` 是下文（起步问题）。 */
+  paint(detail: TopicDetail, before: HTMLElement[] = [], after: HTMLElement[] = []): void {
+    const qa = threadQa(detail.qa, this.host.thread);
+    const chains = threadChains(detail.chains, this.host.thread);
+    const roots = new Map<string, HTMLElement>();
+    const turns: HTMLElement[] = [];
+    for (const row of qa) {
+      const turn = el("section", "lp-turn");
+      turn.append(el("p", "lp-q", row.q));
+      const root = paintAnswer(String(row.text ?? ""));
+      root.dataset.qa = row.id;
+      turn.append(root);
+      turn.append(el("p", "lp-when", fmtRelative(row.at)));
+      if (row.interrupted) turn.append(el("p", "lp-flag", tr("中断了")));
+      roots.set(row.id, root);
+      turns.push(turn);
+    }
+
+    // 无处可挂的卡片（锚点在一条已经不在这一页的问答上 / 原文改了找不回来）留到末尾：
+    // 链条目本身不能因为画不出下划线就消失。
+    const lost: HTMLElement[] = [];
+    const grouped = new Map<string, ChainRow[]>();
+    for (const chain of chains) {
+      const qaId = chain.anchor?.qa;
+      if (!qaId || !roots.has(qaId)) {
+        lost.push(this.card(chain, detail.qa));
+        continue;
+      }
+      const group = grouped.get(qaId) ?? [];
+      group.push(chain);
+      grouped.set(qaId, group);
+    }
+    for (const [qaId, group] of grouped) this.paintAnchors(roots.get(qaId)!, group, detail.qa);
+
+    this.node.replaceChildren(...before, ...turns, ...lost, ...after);
+  }
+
+  /** 收起来：选区胶囊的监听与胶囊本身都拆掉（换页 / 关窗）。 */
+  dispose(): void {
+    this.chip.stop();
+  }
+
+  // ------------------------------------------------------------ 锚点与卡片
+
+  /** 一条回答上的下划线 + 每张卡片插在它引用那一块的后面。 */
+  private paintAnchors(root: HTMLElement, group: ChainRow[], qa: QaRow[]): void {
+    const plain = plainTextOf(root);
+    const known = group.filter((chain) => chain.anchor);
+    const spans = known
+      .map((chain) => {
+        const found = locateIn(plain, chain.anchor!);
+        return found ? { id: chain.id, start: found.start, end: found.end } : null;
+      })
+      .filter((span): span is { id: string; start: number; end: number } => span !== null);
+    const merged = mergeRanges(spans, plain.length);
+    paintRanges(root, merged, (id) => this.focusCard(id));
+
+    // 插卡片：同一块上挂多条链时按顺序往下摆，别让后插的那张挤到前面去。
+    let last: ChildNode | null = null;
+    for (const chain of group) {
+      const card = this.card(chain, qa);
+      const span = merged.find((item) => item.ids.includes(chain.id));
+      const block = span ? blockAfter(root, span) : null;
+      const at: ChildNode | null = last ?? block;
+      if (at) at.after(card);
+      else root.append(card);
+      last = card;
+    }
+  }
+
+  /**
+   * 一条链的卡片：先把这条链**已经问过的那几轮**摆进去（新链是空的）。
+   *
+   * `all` 要是**这一份详情里的全部问答**，不是这一页过滤后的那些 —— 链的问答不在这一页的线程里。
+   */
+  private card(chain: ChainRow, all: QaRow[]): HTMLElement {
+    const host = this.host;
+    return chainCard({
+      ws: host.ws,
+      slug: host.slug,
+      chainId: chain.id,
+      anchor: chain.anchor ?? { qa: "", start: 0, end: 0, text: "" },
+      qa: all.filter((row) => row.thread === chain.id),
+      writable: host.writable,
+      model: host.model,
+      draft: host.draft,
+      files: host.files,
+      onExpand: host.onExpand,
+      onChanged: host.onChanged,
+      onDeleted: () => host.onDeleted(chain.id),
+    });
+  }
+
+  /**
+   * 点划线的字：打开它那一张卡片并聚焦输入框。
+   *
+   * 「点一段字」与「点展开」是两件事：前者是「我要接着问这一段」，后者是「我要看完整那一页」。
+   */
+  private focusCard(chainId: string): void {
+    const card = this.node.querySelector<HTMLElement>(`[data-chain="${chainId}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    card.classList.add("on");
+    window.setTimeout(() => card.classList.remove("on"), 900);
+    card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+  }
+
+  /** 选中一段 → 当场摆一张空卡片（还没落盘：第一轮答完才是一条真的链）。 */
+  private compose(pick: Pick): void {
+    const id = newChainId();
+    const chain: ChainRow = {
+      id,
+      at: Date.now(),
+      anchor: { qa: pick.qa, start: pick.start, end: pick.end, text: pick.text },
+      parent: null,
+      qaCount: 0,
+      lastQuestion: "",
+    };
+    const card = this.card(chain, []);
+    const span = { id: chain.id, start: pick.start, end: pick.end, ids: [chain.id] };
+    const block = blockAfter(pick.root, span);
+    if (block) block.after(card);
+    else pick.root.append(card);
+    card.scrollIntoView({ block: "nearest" });
+    card.querySelector<HTMLTextAreaElement>("textarea")?.focus();
+  }
+}
+
+/** 这一页要画的问答：主干页是不带 `thread`（或 `main`）的那些，链页是 `thread === id` 的那些。 */
+export function threadQa(qa: QaRow[] | undefined, thread: string): QaRow[] {
+  // 旧桥 / 半截响应里可能没有这两样：页面上少画一点也不要抛（一片异常堆在列表里比空白更难查）。
+  return (qa ?? []).filter((row) => (row.thread ?? "main") === thread);
+}
+
+/** 这一页要画的链：主干的链条目 `parent === null`，链页的是锚在它上面的那些。 */
+export function threadChains(chains: ChainRow[] | undefined, thread: string): ChainRow[] {
+  const parent = thread === "main" ? null : thread;
+  return (chains ?? []).filter((chain) => chain.parent === parent);
+}

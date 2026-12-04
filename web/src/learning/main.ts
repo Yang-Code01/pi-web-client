@@ -14,6 +14,7 @@ import type { LearningLocation } from "./api.ts";
 import { el } from "./dom.ts";
 import { NO_WORKSPACE, parseFrame } from "./frame.ts";
 import { TopicList } from "./list.ts";
+import { mountChain } from "./chain.ts";
 import { mountTopic } from "./topic.ts";
 import "./learning.css";
 
@@ -47,16 +48,41 @@ function route(): void {
       back: () => {
         location.hash = `#/o/${from}`;
       },
+      // 只读看别人的那份：能看完整篇，但不长新的链（选了也问不了）。
+      openChain: () => undefined,
       readonly: from,
+    });
+    return;
+  }
+  // 一条追问链的整页：`#/t/<slug>/c/<chainId>`（卡片上点「展开」来这儿）。
+  const chain = /^#\/t\/([^/]+)\/c\/([^/]+)$/.exec(hash);
+  if (chain) {
+    const slug = decodeURIComponent(chain[1]);
+    const chainId = decodeURIComponent(chain[2]);
+    dispose = mountChain(root, {
+      ws: () => ws,
+      slug,
+      chainId,
+      // 回上一层：主干上的链回学习页，嵌在链里的回它父链那一页。
+      back: (parent) => {
+        location.hash = parent ? `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(parent)}` : `#/t/${encodeURIComponent(slug)}`;
+      },
+      openChain: (child) => {
+        location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(child)}`;
+      },
     });
     return;
   }
   const topic = /^#\/t\/(.+)$/.exec(hash);
   if (topic) {
-    dispose = mountTopic(root, decodeURIComponent(topic[1]), {
+    const slug = decodeURIComponent(topic[1]);
+    dispose = mountTopic(root, slug, {
       ws: () => ws,
       back: () => {
         location.hash = "#/";
+      },
+      openChain: (chainId) => {
+        location.hash = `#/t/${encodeURIComponent(slug)}/c/${encodeURIComponent(chainId)}`;
       },
       readonly: null,
     });
