@@ -2465,7 +2465,8 @@ html[data-ui="mac"] .learning-frame {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 7px 10px;
+  /* 左边 12px 是 `.tool` 的内边距：计划卡的主行要和同一栏的工具卡、问答卡对齐（右边留给 ▾）。 */
+  padding: 7px 10px 7px 12px;
   color: var(--dim);
   text-align: left;
   cursor: pointer;
@@ -2527,6 +2528,10 @@ html[data-ui="mac"] .learning-frame {
 /* 作者样式里的 display 会盖过 UA 的 [hidden]{display:none}（同 .skillgroup 的处理），显式兜一下。 */
 .todo-updates[hidden] {
   display: none;
+}
+/* 失败的轮次才收原始输出（见 chat.ts 的 liveOut）：卡自己没有 padding，缩进按更新列表给，别贴边框。 */
+.todo-group > .out {
+  padding: 0 12px 8px 30px;
 }
 .todo-update {
   display: flex;
