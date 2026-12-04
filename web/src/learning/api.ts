@@ -17,6 +17,8 @@ export interface TopicRow {
   asks: string;
   lastQuestion: string | null;
   qaCount: number;
+  /** 开题还在跑（列表页那一行写「准备中」）。 */
+  preparing: boolean;
   updatedAt: number;
 }
 
@@ -43,7 +45,20 @@ export interface LearningSettings {
 }
 
 export interface TopicDetail {
-  meta: { slug: string; title: string; ask: string; path?: string; createdAt: number; updatedAt: number };
+  meta: {
+    slug: string;
+    title: string;
+    ask: string;
+    path?: string;
+    /** 开题还没跑完（`preparing: false` 时连这个字段都没有）。 */
+    preparing?: boolean;
+    /** 开题写下的底稿（原文，一行一个块）：之后每次提问都拼进 prompt。 */
+    draft?: string;
+    /** 开题失败的原因。 */
+    note?: string;
+    createdAt: number;
+    updatedAt: number;
+  };
   /** 一条问答一个文件（`qa/<id>.json`）：`text` 是模型写的原文，块结构由页面自己解析。 */
   qa: { id: string; at: number; q: string; text?: string; interrupted?: boolean; thread?: string }[];
 }
@@ -90,6 +105,21 @@ export function createTopic(input: { ws: string; title: string }): Promise<{ top
 
 export function readTopic(input: { ws: string; slug: string; location?: LearningLocation }): Promise<TopicDetail> {
   return call<TopicDetail>(`/topics/${encodeURIComponent(input.slug)}${q({ ws: input.ws, location: input.location })}`);
+}
+
+/**
+ * 改一份元信息（开题 #872 的落点）：标题、底稿、失败原因。
+ *
+ * 「开题有结论了」由桥那边判 —— 给了 `draft` / `note` 就算，页面不必再传一遍标记。
+ */
+export function saveTopicMeta(input: {
+  ws: string;
+  slug: string;
+  title?: string;
+  draft?: string;
+  note?: string;
+}): Promise<{ topic: TopicDetail["meta"] }> {
+  return call(`/topics/${encodeURIComponent(input.slug)}/meta`, { method: "POST", body: JSON.stringify(input) });
 }
 
 export function deleteTopic(input: { ws: string; slug: string }): Promise<{ name: string }> {

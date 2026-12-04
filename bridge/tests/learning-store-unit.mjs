@@ -224,3 +224,58 @@ test("换存储位置不动模型：两件事各记各的", () => {
   store.setLocation("global");
   assert.deepEqual(store.settings(), { location: "global", model: "wb2api/cn:glm-5.4", thinking: "high" });
 });
+
+// ------------------------------------------------------------ 开题（#872）
+
+test("新开的学习台是「准备中」：开题还没跑完时列表页要能看出来", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  assert.equal(made.preparing, true);
+  const row = store.listTopics({ wsKey: WS_A })[0];
+  assert.equal(row.preparing, true, "列表页那一行也要带着这个标记");
+  assert.equal(row.title, "索引为什么快", "开题跑完之前，标题先用用户那句");
+});
+
+test("开题跑完：标题换掉、底稿存下、准备中摘掉", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "索引为什么快" });
+  const after = store.updateTopic({
+    wsKey: WS_A,
+    slug: made.slug,
+    title: "B+ 树与索引",
+    draft: '{"t":"text","md":"底稿第一行"}\n{"t":"start","items":["先问什么？"]}\n',
+    preparing: false,
+  });
+  assert.equal(after.title, "B+ 树与索引");
+  assert.match(after.draft, /底稿第一行/);
+  assert.ok(!after.preparing, "跑完就不该再挂着「准备中」（字段直接不留）");
+
+  const read = store.readTopic({ wsKey: WS_A, slug: made.slug });
+  assert.equal(read.meta.title, "B+ 树与索引", "读一份时取的也是新标题");
+  assert.equal(store.listTopics({ wsKey: WS_A })[0].preparing, false);
+});
+
+test("开题失败：学习台照样在，`preparing` 摘掉、原因能存进 note", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "开题会失败" });
+  store.updateTopic({ wsKey: WS_A, slug: made.slug, preparing: false, note: "桥没有回话" });
+  const read = store.readTopic({ wsKey: WS_A, slug: made.slug });
+  assert.ok(!read.meta.preparing, "失败了也算「有结论」，别再显示准备中");
+  assert.equal(read.meta.note, "桥没有回话", "失败原因写在 meta 上，页面直接显示");
+  assert.equal(store.listTopics({ wsKey: WS_A }).length, 1, "台子还在");
+});
+
+test("改标题不清底稿，改底稿不清标题（各写各的）", () => {
+  const { store } = freshRoot();
+  const made = store.createTopic({ wsKey: WS_A, title: "原标题" });
+  store.updateTopic({ wsKey: WS_A, slug: made.slug, draft: "底稿" });
+  store.updateTopic({ wsKey: WS_A, slug: made.slug, title: "新标题" });
+  const read = store.readTopic({ wsKey: WS_A, slug: made.slug });
+  assert.equal(read.meta.title, "新标题");
+  assert.equal(read.meta.draft, "底稿");
+});
+
+test("改一个不存在的学习台：报 not-found，不建目录", () => {
+  const { store } = freshRoot();
+  assert.throws(() => store.updateTopic({ wsKey: WS_A, slug: "nope-1", title: "x" }), /没有这个学习台/);
+});

@@ -208,3 +208,53 @@ test("停止走明路：一条 POST 就把这条链的会话收掉（不等连�
     server.close();
   }
 });
+
+test("开题（#872）：建完是「准备中」，跑完写标题 + 底稿，列表跟着变", async () => {
+  const { call, server } = await serve();
+  try {
+    const { body: made } = await call("POST", "/api/learning/topics", { ws: WS, title: "索引为什么快" });
+    const slug = made.topic.slug;
+    let list = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.equal(list.body.topics[0].preparing, true, "建完就是准备中");
+
+    const saved = await call("POST", `/api/learning/topics/${slug}/meta`, {
+      ws: WS,
+      title: "B+ 树与索引",
+      draft: '{"t":"text","md":"底稿"}' + String.fromCharCode(10),
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.topic.title, "B+ 树与索引");
+
+    list = await call("GET", `/api/learning/topics?ws=${encodeURIComponent(WS)}`);
+    assert.equal(list.body.topics[0].preparing, false, "跑完就不再是准备中");
+    assert.equal(list.body.topics[0].title, "B+ 树与索引", "列表页不用刷新就是新标题");
+
+    const read = await call("GET", `/api/learning/topics/${slug}?ws=${encodeURIComponent(WS)}`);
+    assert.equal(
+      read.body.meta.draft,
+      '{"t":"text","md":"底稿"}' + String.fromCharCode(10),
+      "底稿跟着读出来（后续提问要拼它）",
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("开题失败也能记下来：给 note 就算有结论，台子照样能读", async () => {
+  const { call, server } = await serve();
+  try {
+    const { body: made } = await call("POST", "/api/learning/topics", { ws: WS, title: "开题会失败" });
+    const slug = made.topic.slug;
+    const saved = await call("POST", `/api/learning/topics/${slug}/meta`, { ws: WS, note: "桥没有回话" });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.topic.note, "桥没有回话");
+    assert.ok(!saved.body.topic.preparing);
+    const read = await call("GET", `/api/learning/topics/${slug}?ws=${encodeURIComponent(WS)}`);
+    assert.equal(read.body.meta.title, "开题会失败", "标题没换就还是用户那句");
+
+    const missing = await call("POST", "/api/learning/topics/nope-9/meta", { ws: WS, title: "x" });
+    assert.equal(missing.status, 404);
+  } finally {
+    server.close();
+  }
+});

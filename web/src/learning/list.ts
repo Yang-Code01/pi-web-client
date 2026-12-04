@@ -308,7 +308,8 @@ export class TopicList {
     hit.type = "button";
     hit.append(el("span", "ln-row-title", row.title));
     hit.append(el("span", "ln-row-sub", row.lastQuestion ?? row.asks));
-    const bits = [tr("{n} 个问答", { n: row.qaCount })];
+    // 开题（#872）还在跑：先说这一句，问答数这会儿一定是 0，说出来只是噪声。
+    const bits = row.preparing ? [tr("准备中…")] : [tr("{n} 个问答", { n: row.qaCount })];
     if (row.updatedAt) bits.push(fmtRelative(row.updatedAt));
     hit.append(el("span", "ln-row-meta", bits.join(" · ")));
     hit.onclick = () => this.host.open(row.slug);

@@ -45,6 +45,18 @@ export interface TopicMeta {
   ask: string;
   /** 工作区原文（归一化过的 cwd），显示与「接上」用。全局那份也记着它是从哪儿起的。 */
   path?: string;
+  /**
+   * 开题（#872）还没跑完。建台即写 `true`，页面上跑完（成功或失败）再摘掉 —— 于是列表页能说
+   * 「准备中」，而这件事与谁在跑开题无关（页面关了下次进来接着跑）。
+   */
+  preparing?: boolean;
+  /**
+   * 开题写下的底稿：原文（一行一个块），页面用同一个渲染器重画。之后每次提问都把它拼进 prompt，
+   * 所以上下文不必从零建。
+   */
+  draft?: string;
+  /** 开题失败的原因（成功就没有这一个字段）。页面直接显示它。 */
+  note?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -56,6 +68,8 @@ export interface TopicRow {
   asks: string;
   lastQuestion: string | null;
   qaCount: number;
+  /** 开题还在跑（列表页那一行写「准备中」）。 */
+  preparing: boolean;
   updatedAt: number;
 }
 
@@ -234,6 +248,8 @@ export class LearningStore {
       title: ask.slice(0, 120),
       ask,
       path: wsKey,
+      // 开题（#872）在页面那边跑：建台当场就是「准备中」，跑完由 `updateTopic` 摘掉。
+      preparing: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -260,6 +276,7 @@ export class LearningStore {
         asks: meta.ask,
         lastQuestion: latest?.q ?? null,
         qaCount: qa.length,
+        preparing: meta.preparing === true,
         updatedAt: meta.updatedAt,
       });
     }
@@ -283,6 +300,40 @@ export class LearningStore {
     return { meta, qa: this.readQa(location, wsKey, meta.slug) };
   }
 
+  /**
+   * 改一份元信息（开题跑完、改标题、记失败原因都走这里）。只给哪一项就只动哪一项。
+   *
+   * 「开题有结论了」的判据是**给没给 `draft` / `note`**（成功留下底稿、失败留下原因），或者显式
+   * `preparing: false`。只说改标题 / 只改底稿都算有结论，于是这个标记不必由调用方记得再传一遍。
+   */
+  updateTopic(input: {
+    wsKey: string;
+    slug: string;
+    location?: LearningLocation;
+    title?: string;
+    draft?: string;
+    note?: string;
+    preparing?: boolean;
+  }): TopicMeta {
+    const wsKey = wsKeyOf(input.wsKey);
+    const location = input.location ?? this.settings().location;
+    const prev = this.readMeta(location, wsKey, slugOf(input.slug));
+    if (!prev) throw new LearningError("not-found", "没有这个学习台");
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    const settled = input.draft !== undefined || input.note !== undefined || input.preparing === false;
+    const next: TopicMeta = {
+      ...prev,
+      ...(title ? { title: title.slice(0, 120) } : {}),
+      ...(input.draft !== undefined ? { draft: input.draft } : {}),
+      ...(input.note !== undefined ? { note: input.note } : {}),
+      updatedAt: Date.now(),
+    };
+    if (settled) delete next.preparing;
+    if (!next.note) delete next.note;
+    writeJson(path.join(this.topicDir(location, wsKey, prev.slug), "topic.json"), next);
+    return next;
+  }
+
   private readMeta(location: LearningLocation, wsKey: string, rawSlug: string): TopicMeta | null {
     const slug = slugOf(rawSlug);
     const got = readJsonChecked<Partial<TopicMeta>>(path.join(this.topicDir(location, wsKey, slug), "topic.json"), {});
@@ -296,6 +347,9 @@ export class LearningStore {
       title: value.title,
       ask: typeof value.ask === "string" ? value.ask : value.title,
       ...(typeof value.path === "string" ? { path: value.path } : {}),
+      ...(value.preparing === true ? { preparing: true } : {}),
+      ...(typeof value.draft === "string" ? { draft: value.draft } : {}),
+      ...(typeof value.note === "string" ? { note: value.note } : {}),
       createdAt,
       updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : createdAt,
     };

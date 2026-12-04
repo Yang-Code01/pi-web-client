@@ -10,9 +10,12 @@
  * 「选完对后续回答生效」不靠这一页的内存。
  */
 import { fmtRelative, tr } from "../i18n/index.ts";
-import { getSettings, readTopic, saveSettings, type LearningLocation, type TopicDetail } from "./api.ts";
+import { getSettings, readTopic, saveSettings, saveTopicMeta, type LearningLocation, type TopicDetail } from "./api.ts";
 import { askTopic, stopTopic } from "./ask.ts";
+import { askPrompt, openingPrompt } from "./prompt.ts";
+import { scanStream } from "./stream.ts";
 import { AnswerView, paintAnswer } from "./answer.ts";
+import { filesOf, startersOf, titleOf } from "./blocks.ts";
 import { button, el } from "./dom.ts";
 import {
   modelKeyOf,
@@ -51,6 +54,14 @@ class TopicPage {
   private readonly input = document.createElement("textarea");
   private readonly send = button(tr("发一句"), "ln-go tp-send");
   private readonly foot = el("footer", "tp-foot");
+  /** 开题写下的底稿（原文）；之后每次提问都拼进 prompt。 */
+  private draft = "";
+  /** 开题挑的资料路径。 */
+  private files: string[] = [];
+  /** 起步问题：只在一个学习台还没有问答时出现。 */
+  private starters: string[] = [];
+  /** 开题失败的原因（成功后是空串）。 */
+  private openNote = "";
   /** 模型按钮当下的选择；`null`＝还没挑过，跟着主站默认。 */
   private pick: LearningModelRef | null = null;
   /** 还欠着答复的那一单（模型窗的一次性凭据）。 */
@@ -121,18 +132,29 @@ class TopicPage {
       this.pick = modelRefOfKey(settings.settings.model ?? "", settings.settings.thinking ?? "");
       this.paintChip();
       this.paint(detail);
+      // 开题还没跑完（建台时写下的标记）：这个页面就是跑它的那一头 —— 用户关掉再进来会接着跑。
+      if (detail.meta.preparing && !this.host.readonly) void this.prepare(detail.meta.ask);
     } catch (err) {
       if (this.closed) return;
       this.list.replaceChildren(el("p", "ln-note err", tr("读不出这一份：{why}", { why: (err as Error).message })));
     }
   }
 
-  /** 历史问答画完，输入框抢焦点（进来就是要接着问的）。 */
+  /**
+   * 画整页：底稿（或「正在准备」）、失败原因、历史问答、起步问题。
+   *
+   * 底稿与起步问题都从**同一份原文**切出来（`scanStream`），不另存一份 —— 于是改格式只有一个地方。
+   */
   private paint(detail: TopicDetail): void {
     this.title.textContent = detail.meta.title;
-    const turns: HTMLElement[] = [];
-    const ask = el("p", "lp-ask", detail.meta.ask);
-    turns.push(ask);
+    this.draft = detail.meta.draft ?? "";
+    this.openNote = detail.meta.note ?? "";
+    this.files = filesOf(scanStream(this.draft).done);
+    this.solveStarters(detail);
+    const turns: HTMLElement[] = [el("p", "lp-ask", detail.meta.ask)];
+    if (this.draft) turns.push(this.draftBox(this.draft));
+    else if (detail.meta.preparing) turns.push(this.preparingBox());
+    if (this.openNote) turns.push(el("p", "ln-note err", tr("开题没成功：{why}", { why: this.openNote })));
     for (const qa of detail.qa) {
       const turn = this.turn(qa.q);
       turn.body.append(paintAnswer(String(qa.text ?? "")));
@@ -141,10 +163,116 @@ class TopicPage {
       if (qa.interrupted) turn.node.append(el("p", "lp-flag", tr("中断了")));
       turns.push(turn.node);
     }
-    if (!detail.qa.length) turns.push(el("p", "ln-muted", tr("还没问过。第一句就是你现在想问的那个问题。")));
+    if (!detail.qa.length) {
+      turns.push(el("p", "ln-muted", tr("还没问过。第一句就是你现在想问的那个问题。")));
+      if (this.starters.length) turns.push(this.starterBox());
+    }
     this.list.replaceChildren(...turns);
     if (!this.host.readonly) this.input.focus();
     this.scrollToEnd();
+  }
+
+  /** 底稿那一格：照回答的画法画（同一套块），标题写「底稿」。 */
+  private draftBox(draft: string): HTMLElement {
+    const box = el("section", "lp-open");
+    box.append(el("p", "lp-open-cap", tr("底稿")));
+    box.append(paintAnswer(draft));
+    if (this.files.length) {
+      const links = el("p", "lp-open-files");
+      links.append(el("span", "lp-open-cap", tr("资料")));
+      for (const file of this.files) links.append(el("span", "lp-open-file", file));
+      box.append(links);
+    }
+    return box;
+  }
+
+  /** 开题还在跑（页面自己就是跑它的那一头）。 */
+  private preparingBox(): HTMLElement {
+    const box = el("section", "lp-open");
+    box.append(el("p", "lp-open-cap", tr("正在准备这个学习台…")));
+    box.append(el("p", "ln-muted", tr("题目、底稿与三个起步问题正在写；现在就能问。")));
+    return box;
+  }
+
+  /** 起步问题：点一下就是问那一句（它们是内容，不是操作说明）。 */
+  private starterBox(): HTMLElement {
+    const box = el("div", "lp-starters");
+    for (const text of this.starters) {
+      const chip = button(text, "lp-starter");
+      chip.onclick = () => {
+        this.input.value = text;
+        void this.submit();
+      };
+      box.append(chip);
+    }
+    return box;
+  }
+
+  /** 起步问题只在一个学习台还没有问答时摆出来（有过问答之后它们就不再是「起步」）。 */
+  private solveStarters(detail: TopicDetail): void {
+    this.starters = detail.qa.length ? [] : startersOf(scanStream(this.draft).done);
+  }
+
+  /**
+   * 跑一遍开题（#872）：页面上直接看它长出来，跑完就地换标题、留底稿、摆起步问题。
+   *
+   * 失败不算灾难：把原因写进 meta（`preparing` 也一起摘掉），学习台照样能问。
+   */
+  private async prepare(ask: string): Promise<void> {
+    const controller = new AbortController();
+    this.running = controller;
+    let text = "";
+    const ref = this.pick;
+    await askTopic(
+      {
+        ws: this.host.ws(),
+        slug: this.slug,
+        q: openingPrompt(ask),
+        thread: "opening",
+        model: ref ? modelKeyOf(ref) : undefined,
+        thinking: ref?.level,
+        signal: controller.signal,
+      },
+      {
+        onDelta: (chunk) => {
+          text += chunk;
+        },
+        onReset: () => {
+          text = "";
+        },
+        onDone: (reply) => {
+          void this.finishOpening(reply.text || text, "");
+        },
+        onFailure: (message) => {
+          void this.finishOpening("", message);
+        },
+      },
+    );
+    this.running = null;
+  }
+
+  /** 开题有结论了：存进 meta，再就地重画（标题不用刷新就换了）。 */
+  private async finishOpening(draft: string, note: string): Promise<void> {
+    if (this.closed) return;
+    const title = titleOf(scanStream(draft).done);
+    try {
+      await saveTopicMeta({
+        ws: this.host.ws(),
+        slug: this.slug,
+        title: title || undefined,
+        draft,
+        note: note || undefined,
+      });
+    } catch {
+      // 存不下去也照样把这一轮画出来：用户眼前有东西比落盘更重要。
+    }
+    if (title) this.title.textContent = title;
+    const detail = await readTopic({ ws: this.host.ws(), slug: this.slug }).catch(() => null);
+    if (detail && !this.closed) this.paint(detail);
+    else if (note) {
+      this.openNote = note;
+      this.list.prepend(el("p", "ln-note err", tr("开题没成功：{why}", { why: note })));
+    }
   }
 
   /** 一格问答：用户那句 + 回答的容器。 */
@@ -166,6 +294,11 @@ class TopicPage {
     const view = new AnswerView();
     turn.body.append(view.root);
     this.list.append(turn.node);
+    // 起步问题只属于「还没有问答」的那一刻：第一句问出去，它们就该收起来了。
+    if (this.starters.length) {
+      this.starters = [];
+      this.list.querySelector(".lp-starters")?.remove();
+    }
     this.scrollToEnd();
     this.setBusy(true, tr("正在回答…"));
 
@@ -177,7 +310,7 @@ class TopicPage {
       {
         ws: this.host.ws(),
         slug: this.slug,
-        q,
+        q: askPrompt(this.draft, this.files, q),
         model: ref ? modelKeyOf(ref) : undefined,
         thinking: ref?.level,
         signal: controller.signal,

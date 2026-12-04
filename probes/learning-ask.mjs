@@ -86,7 +86,11 @@ const HISTORY = [
   },
 ];
 
+/** 开题（#872）用：`fresh` 是刚建、开题还没跑完的那个学习台。 */
+const fresh = { slug: "fresh", title: "刚建的学习台", ask: "解释一下哈希表", preparing: true, draft: "", note: "" };
+
 const state = {
+  fresh,
   location: "workspace",
   settings: { location: "workspace" },
   /** `/ask` 的剧本：由用例一段段填。 */
@@ -100,6 +104,17 @@ const state = {
   /** 收到的停止请求。 */
   stops: [],
 };
+
+const freshMeta = () => ({
+  slug: fresh.slug,
+  title: fresh.title,
+  ask: fresh.ask,
+  ...(fresh.preparing ? { preparing: true } : {}),
+  ...(fresh.draft ? { draft: fresh.draft } : {}),
+  ...(fresh.note ? { note: fresh.note } : {}),
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+});
 
 const meta = (title = "数据库索引为什么快") => ({
   slug: SLUG,
@@ -198,7 +213,16 @@ async function learningApi(req, res, url, json) {
       qaCount: 1,
       updatedAt: Date.now(),
     };
-    return json(200, { ok: true, location: "workspace", topics: [row], other: { location: "global", count: 0 } });
+    const temp = {
+      slug: fresh.slug,
+      title: fresh.title,
+      asks: fresh.ask,
+      lastQuestion: null,
+      qaCount: 0,
+      preparing: !fresh.draft,
+      updatedAt: Date.now(),
+    };
+    return json(200, { ok: true, location: "workspace", topics: [temp, row], other: { location: "global", count: 0 } });
   }
   if (pathname === "/api/learning/topics" && method === "POST") {
     const body = await readJson(req);
@@ -215,8 +239,22 @@ async function learningApi(req, res, url, json) {
     if (state.plan) state.plan.release?.();
     return json(200, { ok: true, stopped: true });
   }
+  const metaRoute = /^\/api\/learning\/topics\/([^/]+)\/meta$/.exec(pathname);
+  if (metaRoute && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.title === "string") fresh.title = body.title;
+    if (typeof body.draft === "string") fresh.draft = body.draft;
+    if (typeof body.note === "string") fresh.note = body.note;
+    // 与真桥同一口径：给了 draft / note 就算「开题有结论了」，标记一起摘掉。
+    if (body.draft !== undefined || body.note !== undefined) fresh.preparing = false;
+    return json(200, { ok: true, topic: freshMeta() });
+  }
   const one = /^\/api\/learning\/topics\/([^/]+)$/.exec(pathname);
-  if (one && method === "GET") return json(200, { ok: true, meta: meta(), qa: HISTORY });
+  if (one && method === "GET") {
+    const slug = decodeURIComponent(one[1]);
+    if (slug === fresh.slug) return json(200, { ok: true, meta: freshMeta(), qa: [] });
+    return json(200, { ok: true, meta: meta(), qa: HISTORY });
+  }
   if (pathname === "/api/learning/deleted") return json(200, { ok: true, items: [] });
   return json(404, { ok: false, error: "no route" });
 }
@@ -346,8 +384,21 @@ for (const f of page.frames()) {
 }
 const frame = page.frameLocator(".learning-frame");
 
-// 直接进学习页（列表页的行为归 `probes/learning-list.mjs` 管）。
+// 直接进学习页（列表页的行为归 `probes/learning-list.mjs` 管），先看一眼列表上那两个台。
 const inner = await (await page.locator(".learning-frame").elementHandle()).contentFrame();
+await inner.evaluate(() => {
+  location.hash = "#/";
+});
+ok(
+  await until(
+    async () => (await frame.locator(".ln-row", { hasText: "刚建的学习台" }).count()) === 1,
+    8000,
+    "列表里那两行",
+  ),
+  "列表里有那个刚建的学习台",
+);
+const tempRow = await frame.locator(".ln-row", { hasText: "刚建的学习台" }).innerText();
+ok(/准备中/.test(tempRow), `开题没跑完那一行写着「准备中」（${tempRow.split(String.fromCharCode(10)).join(" / ")}）`);
 await inner.evaluate(() => {
   location.hash = "#/t/db-index";
 });
@@ -375,6 +426,127 @@ ok(
 ok((await frame.locator(".lp-flag", { hasText: "中断了" }).count()) === 1, "历史里标了「中断了」");
 const historyText = await frame.locator(".lp-text").first().innerText();
 ok(/跳过了大部分行/.test(historyText), `文本块显示的是正文（${historyText}）`);
+
+// ---------------------------------------------------------------- 开题（#872）
+
+// 先把开题那条流的剧本备好，再进那个「刚建的」学习台：页面一进来自己就会发起开题。
+let openRelease = null;
+state.plan = {
+  steps: [
+    {
+      frame: {
+        delta:
+          [
+            JSON.stringify({ t: "title", text: "哈希表怎么放东西" }),
+            JSON.stringify({ t: "text", md: "哈希表把键算成一个位置，直接放过去。" }),
+            JSON.stringify({ t: "files", items: ["https://example.com/hash", "files/哈希速查.md"] }),
+            JSON.stringify({ t: "start", items: ["为什么会有冲突？", "扩容时会发生什么？", "它和数组差在哪？"] }),
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10),
+      },
+      wait: 120,
+    },
+  ],
+  gate: new Promise((r) => {
+    openRelease = r;
+  }),
+  full: "",
+};
+await inner.evaluate(() => {
+  location.hash = "#/t/fresh";
+});
+ok(
+  await until(async () => (await frame.locator(".lp-open").count()) >= 1, 8000, "准备中那一格"),
+  "开题还没跑完时，学习台上写着「正在准备」",
+);
+ok(
+  await until(async () => state.asks.some((a) => (a.thread ?? "main") === "opening"), 8000, "页面自己发起了开题"),
+  "页面自己把开题跑了（线程 opening）",
+);
+const openingAsk = state.asks.find((a) => a.thread === "opening") ?? {};
+ok(/【这一轮：开题】/.test(String(openingAsk.q ?? "")), "开题那一句带上了开题的指令");
+ok((await frame.locator(".tp-input").isEnabled()) === true, "开题没跑完也能马上问（输入框是活的）");
+
+// 放开：开题那一轮跑完，标题就地换掉、底稿与起步问题一起出现。
+openRelease();
+ok(
+  await until(async () => (await frame.locator(".ln-title").innerText()) === "哈希表怎么放东西", 8000, "标题就地换了"),
+  "开题跑完标题自动换掉（没有刷新页面）",
+);
+ok((await frame.locator(".lp-open-cap", { hasText: "底稿" }).count()) === 1, "底稿出现在学习台上");
+const files = await frame.locator(".lp-open-file").count();
+ok(files === 2, `资料路径列了两条（${files}）`);
+const starters = frame.locator(".lp-starter");
+const starterCount = await starters.count();
+ok(starterCount === 3, `三个起步问题摆出来了（${starterCount}）`);
+
+// 点一个起步问题：它会把底稿拼进 prompt 里再问。
+state.plan = {
+  steps: [],
+  gate: Promise.resolve(),
+  full: JSON.stringify({ t: "text", md: "冲突是因为两个键算到了同一个位置。" }) + String.fromCharCode(10),
+};
+await starters.first().click();
+ok(
+  await until(
+    async () => {
+      const last = state.asks[state.asks.length - 1] ?? {};
+      return /【这个学习台的底稿】/.test(String(last.q ?? ""));
+    },
+    8000,
+    "提问带上底稿",
+  ),
+  "点起步问题之后，提问里拼进了底稿（回答不必从零建上下文）",
+);
+ok(
+  /哈希表把键算成一个位置/.test(String((state.asks[state.asks.length - 1] ?? {}).q ?? "")),
+  "底稿的正文也在 prompt 里",
+);
+ok(
+  await until(async () => (await frame.locator(".lp-starter").count()) === 0, 4000, "起步问题收起来了"),
+  "问出第一句之后起步问题就消失（它们只属于「还没有问答」的那一刻）",
+);
+await until(
+  async () => (await frame.locator(".lp-text", { hasText: "冲突是因为" }).count()) === 1,
+  6000,
+  "起步问题的答案",
+);
+
+// 开题失败（#872 的第 4 条）：把原因写清楚，学习台照样能用。
+fresh.preparing = true;
+fresh.draft = "";
+fresh.note = "";
+let failRelease = null;
+state.plan = {
+  steps: [{ frame: { error: true, code: "ask-failed", message: "模型没连上", partial: "" }, wait: 80 }],
+  gate: new Promise((r) => {
+    failRelease = r;
+  }),
+  full: "",
+};
+// 换到别的台再回来：`preparing` 又在的这一次要重新触发开题（标题这会儿已经换过了，列表上找不到旧名字）。
+await inner.evaluate(() => {
+  location.hash = "#/t/db-index";
+});
+await until(async () => (await frame.locator(".lp-turn").count()) >= 1, 8000, "先离开");
+await inner.evaluate(() => {
+  location.hash = "#/t/fresh";
+});
+ok(
+  await until(
+    async () => (await frame.locator(".ln-note.err", { hasText: "模型没连上" }).count()) === 1,
+    8000,
+    "失败原因",
+  ),
+  "开题失败时页面上写清原因",
+);
+ok((await frame.locator(".tp-input").isEnabled()) === true, "开题失败之后照样能问");
+failRelease();
+
+// 回到有历史的那个台，接着验后面几段。
+await inner.evaluate(() => {
+  location.hash = "#/t/db-index";
+});
+await until(async () => (await frame.locator(".lp-text").count()) >= 2, 8000, "回到有历史的台");
 
 // ---------------------------------------------------------------- 边收边画
 

@@ -144,6 +144,7 @@ async function topicRoute(ctx: LearningHttpCtx, method: string, rest: string): P
   const slug = decodeSlug(rawSlug);
   if (action === "ask" && method === "POST") return askRoute(ctx, slug);
   if (action === "stop" && method === "POST") return stopRoute(ctx, slug);
+  if (action === "meta" && method === "POST") return metaRoute(ctx, slug);
   if (action === "delete" && method === "POST") {
     const body = await bodyOf(ctx);
     return reply(ctx, ctx.store.deleteTopic({ wsKey: text(body.ws), slug }));
@@ -166,6 +167,28 @@ function decodeSlug(raw: string): string {
   } catch {
     throw new LearningError("bad-path", "学习台名字编码不合法");
   }
+}
+
+/** 一次只取「给了的那几项」：没给的意思是不动它（`updateTopic` 的语义）。 */
+function picked(body: Body, key: string): string | undefined {
+  const value = body[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * 改一份元信息（开题 #872 的落点）：标题、底稿、失败原因。**「开题有结论了」由 store 判**
+ * —— 给了 `draft` / `note` 就算（成功留底稿、失败留原因），调用方不必再传一遍 `preparing: false`。
+ */
+async function metaRoute(ctx: LearningHttpCtx, slug: string): Promise<boolean> {
+  const body = await bodyOf(ctx);
+  const topic = ctx.store.updateTopic({
+    wsKey: text(body.ws),
+    slug,
+    title: picked(body, "title"),
+    draft: picked(body, "draft"),
+    note: picked(body, "note"),
+  });
+  return reply(ctx, { topic });
 }
 
 /**

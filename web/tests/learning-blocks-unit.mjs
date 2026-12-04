@@ -9,7 +9,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { blockKind, blockText, blockTitle, blockAlt, stepPages } = await import("../src/learning/blocks.ts");
+const { blockKind, blockText, blockTitle, blockAlt, stepPages, titleOf, startersOf, filesOf } =
+  await import("../src/learning/blocks.ts");
 
 const SVG = '<svg viewBox="0 0 720 300"><text x="10" y="20">图</text></svg>';
 
@@ -69,4 +70,51 @@ test("steps 形状坏掉：不是数组 / 里面不是对象都不抛错，能�
   assert.equal(mixed.length, 4, "不是对象的那几项也占一页（当空页），别把后面的挤掉");
   assert.equal(mixed[3].say, "第六页");
   assert.equal(mixed[0].say, "");
+});
+
+// ------------------------------------------------------------ 开题（#872）那一轮的元信息块
+
+test("开题起的标题：取第一个 `title` 块，空的就别换（继续用用户那句）", () => {
+  assert.equal(titleOf([{ t: "title", text: " B+ 树与索引 " }]), "B+ 树与索引");
+  assert.equal(
+    titleOf([
+      { t: "text", md: "底稿" },
+      { t: "title", text: "后面的也算" },
+    ]),
+    "后面的也算",
+  );
+  assert.equal(
+    titleOf([
+      { t: "title", text: "   " },
+      { t: "title", text: "第二个" },
+    ]),
+    "第二个",
+  );
+  assert.equal(titleOf([{ t: "text", md: "没有标题" }]), "");
+  assert.equal(titleOf([]), "");
+});
+
+test("起步问题：最多三个，非字符串与空的都不收", () => {
+  assert.deepEqual(startersOf([{ t: "start", items: ["一", "二", "三", "四"] }]), ["一", "二", "三"]);
+  assert.deepEqual(startersOf([{ t: "start", items: [" 一 ", 3, null, "", "二"] }]), ["一", "二"]);
+  assert.deepEqual(startersOf([{ t: "text", md: "x" }]), []);
+  assert.deepEqual(startersOf([{ t: "start", items: "不是数组" }]), []);
+});
+
+test("资料路径：`files` 块里的那几项（后续提问要拼进上下文）", () => {
+  assert.deepEqual(filesOf([{ t: "files", items: ["https://example.com/a", "files/速查.md"] }]), [
+    "https://example.com/a",
+    "files/速查.md",
+  ]);
+  assert.deepEqual(filesOf([{ t: "files" }]), []);
+});
+
+test("这几个元信息块不进正文（`meta` 那一类不画）", () => {
+  for (const block of [
+    { t: "title", text: "x" },
+    { t: "start", items: ["a"] },
+    { t: "files", items: ["b"] },
+  ]) {
+    assert.equal(blockKind(block), "meta", JSON.stringify(block));
+  }
 });

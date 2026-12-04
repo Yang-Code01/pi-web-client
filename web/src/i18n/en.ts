@@ -1702,6 +1702,12 @@ export const en: Dict = {
   这张图没画出来: "This picture was not drawn",
   "这张图没画出来：{why}": "This picture was not drawn: {why}",
   这张图没能挂到页面上: "This picture could not be attached to the page",
+  // ---- Learning 开题（#872）
+  底稿: "Draft",
+  "开题没成功：{why}": "Setting up the topic did not finish: {why}",
+  "正在准备这个学习台…": "Getting this topic ready…",
+  "题目、底稿与三个起步问题正在写；现在就能问。":
+    "The title, the draft and three starter questions are being written; you can ask already.",
   "这种图还没有画法（{kind}）": "There is no drawing for this kind of figure yet ({kind})",
   "（没写路径）": "(no path given)",
   // ---- Learning 学习页（#866）：自写 SVG 被安全线拒掉时那一行原因

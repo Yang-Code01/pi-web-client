@@ -17,7 +17,10 @@ import { mountSvg, prepareSvg } from "./agent-svg.ts";
 import { el } from "./dom.ts";
 import type { Block } from "./stream.ts";
 
-export type BlockKind = "text" | "draw" | "steps" | "saved" | "other";
+export type BlockKind = "text" | "draw" | "steps" | "saved" | "meta" | "other";
+
+/** 开题（#872）那一轮里的「元信息块」：它们不上正文，页面拿去起标题 / 列资料 / 摆起步问题。 */
+const META = new Set(["title", "start", "files"]);
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -28,6 +31,7 @@ const str = (value: unknown): string => (typeof value === "string" ? value : "")
 export function blockKind(block: Block): BlockKind {
   if (block.t === "text") return "text";
   if (block.t === "saved") return "saved";
+  if (typeof block.t === "string" && META.has(block.t)) return "meta";
   if (block.t !== "view") return "other";
   return block.kind === "draw" || block.kind === "steps" ? block.kind : "other";
 }
@@ -69,6 +73,40 @@ export function stepPages(block: Block): StepPage[] {
 /** `view` 块的 `aria-label`：给读屏的一句话（模型写的 `alt`）。 */
 export function blockAlt(block: Block): string {
   return str(block.alt).trim();
+}
+
+/** 一串字符串项（`{"t":"start","items":["…"]}`）：不是字符串的丢掉，空的不收。 */
+function items(block: Block, cap: number): string[] {
+  const raw = Array.isArray(block.items) ? block.items : [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const value = item.trim();
+    if (value) out.push(value);
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+/** 开题起的标题（`{"t":"title","text":"…"}`）；没有就是空串 —— 那就继续用用户写的那句。 */
+export function titleOf(blocks: Block[]): string {
+  for (const block of blocks) {
+    if (block.t === "title" && typeof block.text === "string" && block.text.trim())
+      return block.text.trim().slice(0, 120);
+  }
+  return "";
+}
+
+/** 起步问题（最多三个）：只在一个学习台还没有问答时摆出来。 */
+export function startersOf(blocks: Block[]): string[] {
+  for (const block of blocks) if (block.t === "start") return items(block, 3);
+  return [];
+}
+
+/** 开题挑的资料路径（`{"t":"files","items":[…]}`）。它们随底稿一起进后续提问的上下文。 */
+export function filesOf(blocks: Block[]): string[] {
+  for (const block of blocks) if (block.t === "files") return items(block, 8);
+  return [];
 }
 
 /** 一页里最多画几张图：`steps` 能写多长是模型说了算，别让一条回答挂五十个图节点。 */
@@ -194,6 +232,9 @@ export function renderBlock(block: Block, ns: string, opts: RenderOpts = {}): HT
       return drawBlock(block, ns, opts);
     case "steps":
       return stepsBlock(block, ns, opts);
+    case "meta":
+      // 标题 / 资料 / 起步问题由 `titleOf()` 那几个取走，正文里不画。
+      return null;
     case "saved": {
       const where = str(block.path).trim();
       const note = str(block.note).trim();
