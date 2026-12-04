@@ -31,13 +31,6 @@ export interface NoteOrigin {
 export interface Note {
   id: string;
   kind: NoteKind;
-  /**
-   * 记录放在哪个文件夹里（D529）：空串 = 收件箱，其余按「项目/子组」的路径存（`构建与部署/热部署`）。
-   *
-   * 文件夹**不单独存一份表**：树是照着所有记录的 folder 路径推出来的，所以空文件夹不存在，
-   * 也就不需要一条「建了又删」的同步链路。挪文件夹 = 改这一条记录的路径。
-   */
-  folder: string;
   status: NoteStatus;
   mode: NoteMode;
   title: string;
@@ -59,8 +52,6 @@ interface Store {
 }
 
 const MAX_TITLE = 200;
-/** 文件夹路径的上限：正常两三层，40 字一层就到头了。 */
-const MAX_FOLDER = 120;
 const MAX_BODY = 200_000;
 const MAX_SHOTS = 24;
 const MAX_SHOT_BYTES = 20 * 1024 * 1024;
@@ -129,7 +120,6 @@ function readNote(raw: Note): Note {
   return {
     id: str(r.id),
     kind: one(NOTE_KINDS, r.kind, "bug"),
-    folder: normFolder(str(r.folder)),
     status: one(NOTE_STATUSES, r.status, "pending"),
     mode: one(NOTE_MODES, r.mode, "quick"),
     title: str(r.title),
@@ -173,19 +163,6 @@ function pick<T extends string>(list: readonly T[], value: unknown, what: string
   return value as T;
 }
 
-/**
- * 文件夹路径归一：去掉首尾 / 重复的斜杠、别名的分隔符折成 `/`，每层去掉首尾空白，总长截到 120。
- * 空串就是收件箱。不认识的字符不拦（中文、空格、emoji 都行），只保证「路径」这个形状不坏。
- */
-export function normFolder(raw: string): string {
-  const parts = raw
-    .replace(/[\\]/g, "/")
-    .split("/")
-    .map((part) => part.replace(/\p{Cc}/gu, "").trim())
-    .filter(Boolean);
-  return parts.join("/").slice(0, MAX_FOLDER).replace(/\/+$/g, "");
-}
-
 function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.slice(0, max) : "";
 }
@@ -197,7 +174,6 @@ function newId(): string {
 export interface NoteInput {
   id?: string;
   kind?: NoteKind;
-  folder?: string;
   status?: NoteStatus;
   mode?: NoteMode;
   title?: string;
@@ -213,11 +189,8 @@ export function saveNote(input: NoteInput): Note {
   const kind = pick(NOTE_KINDS, input.kind, "kind", "bug");
   const mode = pick(NOTE_MODES, input.mode, "mode", "quick");
   const status = pick(NOTE_STATUSES, input.status, "status", "pending");
-  // 界面上不给选文件夹时不传，就保持原来的位置（别把一条记录顺手挪回收件箱）。
-  const folder = input.folder === undefined ? undefined : normFolder(input.folder);
   const existing = input.id ? notes.find((n) => n.id === input.id) : undefined;
   if (existing) {
-    if (folder !== undefined) existing.folder = folder;
     existing.kind = kind;
     existing.mode = mode;
     existing.title = title;
@@ -229,7 +202,6 @@ export function saveNote(input: NoteInput): Note {
   const note: Note = {
     id: newId(),
     kind,
-    folder: folder ?? "",
     status,
     mode,
     title,
@@ -241,17 +213,6 @@ export function saveNote(input: NoteInput): Note {
     deletedAt: null,
   };
   save([note, ...notes]);
-  return note;
-}
-
-/** 把一条记录挪进某个文件夹（`""` = 收件箱）。挪完刷 updatedAt，跟其它改动一个样。 */
-export function setNoteFolder(id: string, folder: string): Note | null {
-  const notes = listNotes();
-  const note = notes.find((n) => n.id === id);
-  if (!note) return null;
-  note.folder = normFolder(folder);
-  note.updatedAt = Date.now();
-  save(notes);
   return note;
 }
 
@@ -365,7 +326,6 @@ export function importNote(input: {
   const note: Note = {
     id,
     kind,
-    folder: "",
     status: "pending",
     mode: "quick",
     title,

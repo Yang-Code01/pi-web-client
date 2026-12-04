@@ -1086,9 +1086,9 @@ export interface NotesLayout {
 export interface Note {
   id: string;
   kind: NoteKind;
-  folder?: string; // 放在哪个文件夹：空串 = 收件箱，其余是 `项目/子组` 路径（树照它推）
   status: NoteStatus;
-  mode?: NoteMode; // 已废弃：只为读老数据不报错
+  /** 新写入的条目不再设置它；老条目可能还有值。 */
+  mode?: NoteMode;
   title: string;
   body: string;
   /** 桥那台机器上的绝对路径（`/api/image?path=` 直接读）。 */
