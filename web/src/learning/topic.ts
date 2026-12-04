@@ -195,7 +195,6 @@ class TopicPage {
       {
         onDelta: (chunk) => {
           text += chunk;
-          console.log("[learning] DEBUG delta", chunk.length, "->", text.length, JSON.stringify(chunk.slice(0, 60)));
           view.update(text);
           this.scrollToEnd();
         },
