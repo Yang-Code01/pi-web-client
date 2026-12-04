@@ -1,14 +1,12 @@
 /**
- * 记录面板（D95 / #486）：顶栏「🐞 bug」弹出的 dialog，三栏 —— 分区 / 记录列表 / 正文。
+ * 记录面板（D95 / #486 / D529）：顶栏那颗 bug 图标弹出的 dialog，三栏 —— 分区 / 记录列表 / 正文。
  *
- * 三条设计约束决定了这里的样子（对齐「设置 → 本机管理」那套控制台）：
- * - **随手记要零等待**：新建直接进正文，光标落在正文第一行；Enter 就存，一个 WS 往返。
- * - **截图先攒后传**：粘贴 / 拖进来的图先以 data URL 挂在 `pendingShots` 上，保存时随条目一起
- *   落盘（`notes.shot`），所以「还没保存的草稿也能贴图」不需要两段式 UI。
- * - **状态不改正文**：pending → done → dropped 只是字段，编辑器和列表都跟着重画，不锁输入框。
+ * 三条设计约束：随手记零等待（新建直接写、Enter 就存）；截图先攒后传（data URL 挂在
+ * `pendingShots`，保存时随条目落盘）；状态不改正文（pending → done → dropped 只是字段，不锁输入框）。
  *
- * 正文从「纯文本 textarea」换成了富文本（#486）：存的是净化过的 HTML，老数据在读路径上回填成
- * 段落。净化与导出在 `notes/rich.ts`，编辑行为在 `notes/editor.ts`，这一层只管布局和状态。
+ * 样子是「安静的纸」（D529）：三栏不动，每层只说自己那件事 —— 状态在标题上方那颗胶囊里、时间在
+ * 列表行里、正文只有标题和字，取舍见 `docs/UI-STYLE.md` §8.8–8.9。正文是富文本（#486）：净化 /
+ * 编辑 / 时间戳与标题分别在 `notes/rich.ts` / `notes/editor.ts` / `notes/format.ts` / `notes/title.ts`。
  */
 import { attachWindowGeom } from "./dialoggeom.ts";
 import { createEl as el } from "./chat.ts";
@@ -17,22 +15,23 @@ import { FailPanel } from "./failpanel.ts";
 import { ripeEntries, type FailLedger } from "./failures.ts";
 import { RichEditor } from "./notes/editor.ts";
 import { notePeerGuard, type PeerNoteBlock } from "./notes/peer-guard.ts";
-import { isRichEmpty, plainText, richToMarkdown, textToRich } from "./notes/rich.ts";
+import { STATUS_GLYPH, STATUS_LABEL, handoffSessionName, kb, noteMarkdown, shortTime, stamp } from "./notes/format.ts";
+import { growTitle, titleField, watchTitleWidth } from "./notes/title.ts";
+import { closeButton, readDataUrl } from "./notes/util.ts";
+import { isRichEmpty, plainText, textToRich } from "./notes/rich.ts";
 import type { RuleBook } from "./rules.ts";
 import type { Note, NoteKind, NoteStatus, NotesLayout } from "./types.ts";
 import "./notes.css";
 import { tr } from "./i18n/index.ts";
 import { appZoom, markSurface, mountOverlay, openBlobImage, pushEscLayer, retireOverlay } from "./modal.ts";
 
-export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName | string }[] = [
+/** 四类的图标（D394）：导航与检索结果里都用同一套 16 网格线性图标，不再拿 ◆ ◇ ○ 当图标。 */
+export const NOTE_KINDS: { id: NoteKind; label: string; glyph: IconName }[] = [
   { id: "bug", label: "bug", glyph: "bug" },
-  { id: "change", label: tr("变更"), glyph: "◆" },
-  { id: "idea", label: tr("想法"), glyph: "◇" },
-  { id: "chore", label: tr("杂事"), glyph: "○" },
+  { id: "change", label: tr("变更"), glyph: "pencil" },
+  { id: "idea", label: tr("想法"), glyph: "sparkle" },
+  { id: "chore", label: tr("杂事"), glyph: "checklist" },
 ];
-
-const STATUS_LABEL: Record<NoteStatus, string> = { pending: tr("待处理"), done: tr("已处理"), dropped: tr("已忽略") };
-const STATUS_GLYPH: Record<NoteStatus, string> = { pending: "○", done: "✓", dropped: "−" };
 
 /** 左栏在看哪一堆：在列表里 / 归档 / 垃圾箱 / AI 出错记录（只读，不算笔记）。 */
 type View = "active" | "archived" | "trash" | "failures";
@@ -164,12 +163,6 @@ function writeLastPeer(nodeId: string): void {
   }
 }
 
-function kb(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** 面板跟页面之间只有这几个口子：发送、当前笔记列表、两个「交给 agent」的落点。 */
 export interface NotesHost {
   send(msg: unknown): void;
@@ -181,56 +174,6 @@ export interface NotesHost {
   /** 开一个新会话，等它建好后把文字填进那个会话的输入框（不发送）。
    *  `name` 预填进新会话面板的名字框（#487 的口径；记录面板以前没传，面板里是空的）。 */
   newSessionWith(text: string, name?: string): void;
-}
-
-function pad(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function stamp(at: number): string {
-  const d = new Date(at);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** 列表里的时间：今天只看时分，旧的不带年份（跟文件浏览器一个口径）。 */
-function shortTime(at: number): string {
-  const d = new Date(at);
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  if (d.getFullYear() === now.getFullYear()) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** 交给 agent / 复制出去的正文：标题、原话（Markdown）、截图绝对路径。
- *  不写记录时的会话名：交接的落点是另一个会话，写上它那段字看着就像别人的记录混进来了。 */
-export function noteMarkdown(note: Note): string {
-  const head = `${STATUS_LABEL[note.status]} · ${stamp(note.createdAt)}`;
-  const body = note.body ? richToMarkdown(note.body) : "";
-  const lines = [`## ${note.title}`, head, "", body];
-  if (note.shots.length) lines.push("", ...note.shots.map((s) => `![](${s})`));
-  return lines.join("\n");
-}
-
-/**
- * 「交给 agent → 新开一个会话」时预填进名字框的那个名字。
- *
- * 笔记直接用标题（用户报的就是这条：交出去时名字框该是标题，不该是空的）；「AI 出错记录」那份正文
- * 没有单独的标题，取第一行有内容的（去掉 `##` 记号，剩下「某工具失败 · 3 次」这种）。
- *
- * 不在这里截长度：笔记标题上限 200（`bridge/src/notes.ts:54`），新会话名字框按 120 个 UTF-16 码元
- * 截（`app.ts` 的 `nameField.maxLength`，桥 `sessions.ts:1409` 也是 `name.length > 120` 就拒）；
- * 切点正好落在代理对中间时那边少收一个，不会留半个 emoji。桥只在「没给名字、自己从首条消息
- * 取」时才 `slice(0, 40)`（`bridge/src/sessions.ts:1183`），显式传进来的 name 不截。
- */
-export function handoffSessionName(title: string | null | undefined, text: string): string {
-  return (
-    (title ?? "").trim() ||
-    text
-      .split("\n")
-      .map((line) => line.replace(/^#+\s*/, "").trim())
-      .find(Boolean) ||
-    ""
-  );
 }
 
 export class NotesSheet {
@@ -290,7 +233,7 @@ export class NotesSheet {
   private layout: NotesLayout = readLayout();
 
   // 正文区那几个长期存在的部件：只有换记录时才重填，避免打一个字就被广播重画（caret 会跳）。
-  private titleEl!: HTMLInputElement;
+  private titleEl!: HTMLTextAreaElement;
   private bodyHost!: HTMLElement;
   private toolbarEl!: HTMLElement;
   private shotsEl!: HTMLElement;
@@ -476,19 +419,16 @@ export class NotesSheet {
     this.stateEl = el("div", "nc-state");
     this.stateEl.hidden = true;
 
-    this.titleEl = el("input", "nc-title") as HTMLInputElement;
+    // 标题是会换行的正文头一行（备忘录就是这么做的）：用 textarea 自己长高，不拿单行 input 把长标题截掉。
+    this.titleEl = titleField({
+      onInput: () => {
+        if (!this.editing) return;
+        this.editing.note.title = this.titleEl.value;
+        this.markDirty();
+      },
+      onEnter: () => this.bodyHost.focus(),
+    });
     this.titleEl.placeholder = tr("标题（留空就取正文第一行）");
-    this.titleEl.oninput = () => {
-      if (!this.editing) return;
-      this.editing.note.title = this.titleEl.value;
-      this.markDirty();
-    };
-    this.titleEl.onkeydown = (ev) => {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        this.bodyHost.focus();
-      }
-    };
 
     this.toolbarEl = el("div", "nc-toolbar") as HTMLElement;
     this.bodyHost = el("div", "nc-body") as HTMLElement;
@@ -755,6 +695,8 @@ export class NotesSheet {
 
   mount(parent: HTMLElement): void {
     parent.append(this.root);
+    // 面板宽度会变（拉大小 / 字号 / 收起列表）：标题得按新宽度重新换行量高度。
+    this.stopTitleWatch = watchTitleWidth(this.titleEl, this.docEl, () => !!this.editing);
     // 统一弹层栈：压在上面的小框（提示 / 确认）先接 Esc；轮到面板时才走这里的层内逻辑。
     this.escPop = pushEscLayer({ el: this.root, onEsc: () => this.onEscape() });
     // Ctrl/⌘ + \ ：收起 / 展开列表（和编辑器里的「专注写」是一套手势）；Ctrl/⌘ + S：立刻存。
@@ -806,6 +748,8 @@ export class NotesSheet {
     this.escPop?.();
     this.escPop = null;
     if (this.shortcut) document.removeEventListener("keydown", this.shortcut, true);
+    this.stopTitleWatch?.();
+    this.stopTitleWatch = null;
     document.querySelector(".note-handoff")?.remove();
     this.editor?.destroy();
     retireOverlay(this.root);
@@ -814,6 +758,7 @@ export class NotesSheet {
 
   private escPop: (() => void) | null = null;
   private shortcut: ((ev: KeyboardEvent) => void) | null = null;
+  private stopTitleWatch: (() => void) | null = null;
 
   onClose: (() => void) | null = null;
 
@@ -915,6 +860,7 @@ export class NotesSheet {
     this.segEl.hidden = !show;
     if (!show) return;
     const notes = this.host.notes().filter((n) => !n.deletedAt && !n.archivedAt && n.kind === this.kind);
+    // 计数不进分段（240px 的列表栏里留着它会被挤成两行）：条数看列表头那颗总数，待处理数看分区栏。
     const defs: { id: SegFilter; label: string; n: number }[] = [
       { id: "all", label: tr("全部"), n: notes.length },
       { id: "pending", label: tr("待处理"), n: notes.filter((n) => n.status === "pending").length },
@@ -926,7 +872,9 @@ export class NotesSheet {
         const b = el("button", `nc-seg-item${d.id === this.seg ? " on" : ""}`) as HTMLButtonElement;
         b.type = "button";
         b.dataset.seg = d.id;
-        b.append(el("span", "", d.label), el("span", "nc-seg-n", String(d.n)));
+        b.textContent = d.label;
+        b.setAttribute("aria-pressed", String(d.id === this.seg));
+        b.title = tr("{p1}（{p2} 条）", { p1: d.label, p2: d.n });
         b.onclick = () => {
           this.seg = d.id;
           this.paintList();
@@ -994,7 +942,9 @@ export class NotesSheet {
     // 结果行来自不同分区：标题前挂一颗分区胶囊，否则看不出这一条原来在哪。
     if (this.searching()) {
       const k = NOTE_KINDS.find((x) => x.id === n.kind);
-      top.append(el("span", "nc-row-kind", `${k?.glyph ?? ""} ${k?.label ?? n.kind}`));
+      const chip = el("span", "nc-row-kind");
+      chip.append(face(k?.glyph ?? "box", 11), el("span", "", k?.label ?? n.kind));
+      top.append(chip);
     }
     const status = el("span", `nc-dot ${n.status}`, STATUS_GLYPH[n.status]);
     status.title = STATUS_LABEL[n.status];
@@ -1008,9 +958,13 @@ export class NotesSheet {
     if (summary) row.append(el("div", "nc-row-body", summary));
 
     const meta = el("div", "nc-row-meta");
-    const shotBox = el("span", "nc-row-shot");
-    shotBox.append(icon("image", { size: 12 }), document.createTextNode(` ${n.shots?.length ?? 0}`));
-    meta.append(shotBox);
+    // 没图就不摆那颗「0」：列表里绝大多数记录都没有截图，占位比信息多。
+    const shots = n.shots?.length ?? 0;
+    if (shots) {
+      const shotBox = el("span", "nc-row-shot");
+      shotBox.append(icon("image", { size: 12 }), document.createTextNode(` ${shots}`));
+      meta.append(shotBox);
+    }
     meta.append(el("span", "nc-row-words", tr("{p1} 字", { p1: this.wordsOf(n) })));
     meta.append(el("span", "nc-row-time", shortTime(n.updatedAt)));
     // 结果行只负责「打开」：归档 / 删除两颗小按钮跟着当前这一堆的语义变，跨分区结果里容易误操作。
@@ -1167,11 +1121,12 @@ export class NotesSheet {
     }
 
     const status = note?.status ?? "pending";
-    this.statusBtn.textContent = STATUS_GLYPH[status];
+    this.statusBtn.textContent = `${STATUS_GLYPH[status]} ${STATUS_LABEL[status]}`;
     this.statusBtn.className = `nc-status ${status}`;
     this.statusBtn.title = tr("状态：{p1}（点一下改）", { p1: STATUS_LABEL[status] });
     this.statusBtn.setAttribute("aria-label", this.statusBtn.title);
-    if (note?.updatedAt) this.docTimeEl.textContent = tr("改于 {p1}", { p1: stamp(note.updatedAt) });
+    // 头上只要一个「多久没动」：完整年月日在下面元数据行里，这里再写一遍只是噪音。
+    if (note?.updatedAt) this.docTimeEl.textContent = tr("改于 {p1}", { p1: shortTime(note.updatedAt) });
 
     this.stateEl.replaceChildren();
     if (trashed) {
@@ -1194,6 +1149,7 @@ export class NotesSheet {
 
     if (this.titleEl.value !== (note?.title ?? "")) this.titleEl.value = note?.title ?? "";
     this.titleEl.readOnly = frozen;
+    growTitle(this.titleEl);
     this.bodyHost.setAttribute("contenteditable", frozen ? "false" : "true");
     this.bodyHost.classList.toggle("readonly", frozen);
 
@@ -1207,11 +1163,9 @@ export class NotesSheet {
     this.shotsEl.replaceChildren(...this.shotTiles(note ?? {}));
     this.metaEl.replaceChildren(...this.metaCells(note ?? {}));
     this.actionsEl.replaceChildren(...this.actionButtons(note ?? {}));
+    // 存下来的那条不再写脚注（改动时间在上面的元数据行里，字数在列表行里）；只给草稿留一句怎么存。
     this.footEl.textContent = this.editing?.id
-      ? tr("已自动保存 · 改于 {p1} · {p2} 字", {
-          p1: stamp(this.editing.note.updatedAt ?? Date.now()),
-          p2: this.wordsOf(this.editing.note),
-        })
+      ? ""
       : tr("停手一下就自动存；Ctrl+S 立刻存。正文支持 Markdown 那套：``` 换行变代码块。");
   }
 
@@ -1291,7 +1245,10 @@ export class NotesSheet {
         void this.addFiles(files);
       };
       tiles.push(pick);
-      tiles.push(el("span", "nc-shots-hint", tr("Ctrl+V 粘贴截图 / 拖文件进来 · 保存时一起落盘")));
+      // 提示只在还没有截图时露一次：有了图以后它只是噪音。
+      if ((note.shots?.length ?? 0) + this.pendingShots.length === 0) {
+        tiles.push(el("span", "nc-shots-hint", tr("Ctrl+V 粘贴截图 / 拖文件进来 · 保存时一起落盘")));
+      }
     }
     if (readOnly && note.deletedAt)
       tiles.push(el("span", "nc-shots-hint", tr("删于 {p1}", { p1: stamp(note.deletedAt) })));
@@ -1305,7 +1262,7 @@ export class NotesSheet {
       box.append(el("span", "nc-cell-k", label), el("span", "nc-cell-v", value || "—"));
       cells.push(box);
     };
-    cell(tr("状态"), STATUS_LABEL[note.status ?? "pending"]);
+    // 状态不在这里重复：正文头上那颗胶囊就是它，而且能点。
     cell(tr("分类"), NOTE_KINDS.find((k) => k.id === (note.kind ?? this.kind))?.label ?? "");
     cell(tr("创建"), note.createdAt ? stamp(note.createdAt) : "");
     cell(tr("改动"), note.updatedAt ? stamp(note.updatedAt) : "");
@@ -1976,19 +1933,4 @@ export class NotesSheet {
       if (!this.pendingShots.length) this.paintEditor();
     }
   }
-}
-
-function closeButton(text: string, run: () => void): HTMLElement {
-  const b = el("button", "btn ghost", text);
-  b.onclick = run;
-  return b;
-}
-
-function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error(tr("读不出这张图")));
-    reader.readAsDataURL(file);
-  });
 }
