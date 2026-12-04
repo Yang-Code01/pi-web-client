@@ -32,6 +32,12 @@ export type ModelPick = {
   provider?: string;
   level?: string;
   onPick: (model: ModelInfo, level: string) => void;
+  /**
+   * 这一扇没选就走了（取消 / 关闭 / Esc / 被下一扇顶掉 / 没有会话开不了）。
+   * 跨帧那条路（#866）靠它回 `learning:model-cancelled`：不回的话子页面的 chip 会一直等。
+   * 「重开」（目录晚到、接管完成）不算取消 —— 那还是同一单。
+   */
+  onCancel?: () => void;
 };
 
 export interface ModelSheetHost {
@@ -113,6 +119,10 @@ export class ModelSheet {
    * 重开时没有新的回调，要把这份接着用，否则一开就是一屏空态。
    */
   private modelPick: ModelPick | null = null;
+  /** 这一单已经有了答复（选好了，或者已经报过取消）：关窗时别再报一次。 */
+  private pickSettled = false;
+  /** 每一次 `open()` 换一个：重开会把上一扇关掉，靠它把「关窗」与「换一扇重开」分开。 */
+  private pickToken = 0;
 
   private readonly host: ModelSheetHost;
 
@@ -125,14 +135,22 @@ export class ModelSheet {
    * 仍然是草稿 + 确认 —— 点一行只是把 draft 挪过去，chip 与真实会话都不动，直到点「确认」。
    */
   open(expandSession = false, pickOpt?: ModelPick): void {
-    if (!this.host.currentId) return;
+    if (!this.host.currentId) {
+      // 没有会话（学习台的顶栏按钮在没会话的页面上也在）：这一扇开不了，得当场把话回过去。
+      pickOpt?.onCancel?.();
+      return;
+    }
     // Re-renders (catalog arrived, takeover finished) keep what the user unfolded; a fresh open folds.
     const reopening = this.host.sheet.kind() === "model";
     // 目录晚到 / 接管完成都会**不带参数重开**这一屏（2083 / 2298 / 5870 那几处）。重开时没有新的
     // 「挑模型」回调，原来那份得接着用 —— 丢了它，面板那颗 chip 打开的会变成「当前使用」那栏的空态。
-    if (pickOpt) this.modelPick = pickOpt;
-    else if (!reopening) this.modelPick = null;
+    if (pickOpt) {
+      this.modelPick = pickOpt;
+      this.pickSettled = false;
+    } else if (!reopening) this.modelPick = null;
     const pick = pickOpt ?? this.modelPick ?? undefined;
+    // 重开要把上一扇关掉：换令牌，老那扇的 onClose 就认不出自己、也不会误报「取消」。
+    const token = ++this.pickToken;
     this.sessionInfoOpen = expandSession || (reopening && this.sessionInfoOpen);
     this.host.sheet.begin("model");
 
@@ -263,6 +281,8 @@ export class ModelSheet {
         if (chosen) {
           // D423：评审挑的模型进评审侧那份「最近使用」（确认即记）；对话那份不受影响。
           rememberReviewModel(chosen.provider, chosen.id);
+          // 答复交出去了：紧跟着的关窗那一下不该再报一次「取消」。
+          this.pickSettled = true;
           pick.onPick(chosen, draftLevel);
         }
         this.host.sheet.close();
@@ -717,6 +737,20 @@ export class ModelSheet {
       panel: sheet,
       min: [560, 420],
     });
-    this.host.sheet.mount(back);
+    this.host.sheet.mount(back, () => this.closePick(token));
+  }
+
+  /**
+   * 这一扇被关掉了：要是它还欠着一次「挑模型」的答复，就当用户取消了。
+   *
+   * 四条路都从这里过 —— 底栏「取消」、标题栏「关闭」、Esc 栈、被下一扇面板顶掉。只有「重开」不算，
+   * 它换过令牌；已经答复过的也不算，`pickSettled` 挡着。
+   */
+  private closePick(token: number): void {
+    if (token !== this.pickToken) return;
+    const pick = this.modelPick;
+    if (!pick || this.pickSettled) return;
+    this.pickSettled = true;
+    pick.onCancel?.();
   }
 }

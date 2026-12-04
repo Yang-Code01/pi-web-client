@@ -186,3 +186,41 @@ test("回收处按根分开：在全局根里删的，恢复也回全局根", ()
     "工作区那份完全没被碰过",
   );
 });
+
+// ------------------------------------------------------------ 用哪个模型问（#866）
+
+test("记下用哪个模型问：存进 settings.json，下一次读还是它", () => {
+  const { store, root } = freshRoot();
+  store.setModel({ model: "wb2api/cn:glm-5.4", thinking: "high" });
+  assert.deepEqual(store.settings(), { location: "workspace", model: "wb2api/cn:glm-5.4", thinking: "high" });
+  const onDisk = JSON.parse(fs.readFileSync(path.join(root, "settings.json"), "utf8"));
+  assert.equal(onDisk.model, "wb2api/cn:glm-5.4", "重启桥之后还在（页面不再自己存一份）");
+  assert.equal(onDisk.thinking, "high");
+});
+
+test("只给一样就只动一样；给空串是清掉那一样", () => {
+  const { store } = freshRoot();
+  store.setModel({ model: "wb2api/cn:glm-5.4", thinking: "high" });
+  store.setModel({ thinking: "low" });
+  assert.equal(store.settings().model, "wb2api/cn:glm-5.4", "只想换档位，模型别跟着丢");
+  assert.equal(store.settings().thinking, "low");
+  store.setModel({ model: "" });
+  assert.equal(store.settings().model, undefined, "空串＝回到全局默认");
+  assert.equal(store.settings().thinking, "low");
+});
+
+test("坏模型串进不去：带空白会被 `--model` 拆成两个参数，档位只认 pi 那几个", () => {
+  const { store } = freshRoot();
+  for (const model of ["wb2api/cn:glm 5.4", "wb2api/x\n--tools", "a".repeat(300)]) {
+    assert.throws(() => store.setModel({ model }), /模型|model/i, JSON.stringify(model));
+  }
+  assert.throws(() => store.setModel({ thinking: "insane" }), /档位|thinking/i);
+  assert.deepEqual(store.settings(), { location: "workspace" }, "坏输入一样都不许写进去");
+});
+
+test("换存储位置不动模型：两件事各记各的", () => {
+  const { store } = freshRoot();
+  store.setModel({ model: "wb2api/cn:glm-5.4", thinking: "high" });
+  store.setLocation("global");
+  assert.deepEqual(store.settings(), { location: "global", model: "wb2api/cn:glm-5.4", thinking: "high" });
+});

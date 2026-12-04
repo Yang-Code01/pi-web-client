@@ -34,6 +34,14 @@ export interface DeletedRow {
   deletedAt: number;
 }
 
+/** `/settings` 的一份：存储位置与「用哪个模型问」（模型是 pi `--model` 认的那一串）。 */
+export interface LearningSettings {
+  location: LearningLocation;
+  model?: string;
+  /** 思考档位；没选就没这个字段。 */
+  thinking?: string;
+}
+
 export interface TopicDetail {
   meta: { slug: string; title: string; ask: string; path?: string; createdAt: number; updatedAt: number };
   qa: { id: string; at: number; q: string }[];
@@ -98,10 +106,21 @@ export function restoreTopic(input: { ws: string; name: string }): Promise<{ slu
   return call(`/deleted/restore`, { method: "POST", body: JSON.stringify(input) });
 }
 
-export function getSettings(): Promise<{ settings: { location: LearningLocation } }> {
+export function getSettings(): Promise<{ settings: LearningSettings }> {
   return call(`/settings`);
 }
 
-export function setLocation(location: LearningLocation): Promise<{ settings: { location: LearningLocation } }> {
-  return call(`/settings`, { method: "POST", body: JSON.stringify({ location }) });
+/**
+ * 改设置。三项各记各的：没给的那项原地不动（`undefined` ≠ 空串 —— 空串是「清掉」）。
+ */
+export function saveSettings(input: {
+  location?: LearningLocation;
+  model?: string;
+  thinking?: string;
+}): Promise<{ settings: LearningSettings }> {
+  return call(`/settings`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function setLocation(location: LearningLocation): Promise<{ settings: LearningSettings }> {
+  return saveSettings({ location });
 }

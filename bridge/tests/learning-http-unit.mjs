@@ -152,3 +152,35 @@ test("坏路径 / 找不到：400 与 404 各归各的，服务不塌", async ()
     server.close();
   }
 });
+
+test("选完模型存得住：POST settings 带 model/thinking，GET 回得来；不带就不动它", async () => {
+  const { call, server } = await serve();
+  try {
+    const saved = await call("POST", "/api/learning/settings", {
+      model: "wb2api/cn:glm-5.4",
+      thinking: "high",
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.settings.location, "workspace", "只换模型时存储位置不该被打回默认");
+    assert.equal(saved.body.settings.model, "wb2api/cn:glm-5.4");
+    assert.equal(saved.body.settings.thinking, "high");
+
+    const reread = await call("GET", "/api/learning/settings");
+    assert.deepEqual(reread.body.settings, {
+      location: "workspace",
+      model: "wb2api/cn:glm-5.4",
+      thinking: "high",
+    });
+
+    // 老请求（只有 location）照旧能用，模型不被清掉。
+    const moved = await call("POST", "/api/learning/settings", { location: "global" });
+    assert.equal(moved.body.settings.location, "global");
+    assert.equal(moved.body.settings.model, "wb2api/cn:glm-5.4");
+
+    const bad = await call("POST", "/api/learning/settings", { thinking: "insane" });
+    assert.equal(bad.status, 400, "档位不认识就当场拒，别存进去等开题失败");
+    assert.equal((await call("GET", "/api/learning/settings")).body.settings.thinking, "high");
+  } finally {
+    server.close();
+  }
+});

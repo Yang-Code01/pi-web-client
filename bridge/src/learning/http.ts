@@ -125,9 +125,13 @@ async function settingsRoute(ctx: LearningHttpCtx, method: string): Promise<bool
   if (method === "GET") return reply(ctx, { settings: ctx.store.settings() });
   if (method !== "POST") return false;
   const body = await bodyOf(ctx);
-  // 只认 location：`model` 等其它字段由上层（#866）再补，写进来也不悄悄丢掉。
-  const wanted = locationOf(text(body.location)) ?? ctx.store.settings().location;
-  return reply(ctx, { settings: ctx.store.setLocation(wanted) });
+  // 三项各记各的：没给的那项原地不动（`locationOf` 对空 / 没给都返回 `undefined`）。
+  const wanted = locationOf(text(body.location) || null);
+  if (wanted) ctx.store.setLocation(wanted);
+  if (body.model !== undefined || body.thinking !== undefined) {
+    ctx.store.setModel({ model: text(body.model), thinking: text(body.thinking) });
+  }
+  return reply(ctx, { settings: ctx.store.settings() });
 }
 
 async function topicsRoute(ctx: LearningHttpCtx, method: string): Promise<boolean> {

@@ -199,6 +199,7 @@ import type { SheetHost, SheetKind } from "./sheet-host.ts";
 import { WorkflowGraphSheet, wfT } from "./workflow-graph-sheet.ts";
 import { attachWindowGeom, clearGeom, loadGeom, saveGeom } from "./dialoggeom.ts";
 import { openPeerSheet } from "./peer-sheet.ts";
+import { LearningButton, type LearningButtonHost } from "./learning-button.ts";
 import {
   buildMatrix,
   diffPatch,
@@ -4727,35 +4728,19 @@ export class App {
    * 最后都落回这里；可见性问纯函数 `isChromeVisible()`（web/src/chrome.ts），不在别处再拼条件。
    * `renderTop()` 只画会话名与连接状态，`renderSessions()` 只画左栏卡片 —— 都不碰这八颗。
    */
-  /** #864：Learning 那颗按钮。只有「开关打开」时它才存在（零痕迹，见 `paintLearning`）。 */
-  private learningBtn: HTMLButtonElement | null = null;
+  /** #864：Learning 那颗按钮（顶栏九颗里唯一「关着就没有节点」的一颗）。实现在 `learning-button.ts`。 */
+  private readonly learnBtn = new LearningButton(this.learningButtonHost());
 
-  /**
-   * #864：按可见性建 / 摘 Learning 的那颗按钮。
-   *
-   * 与其它八颗的区别是「关着时 DOM 里真的没有它」：节点本身是这里按需造的，关掉就 `remove()`。
-   * 点它是**动态 import** —— 关着开关的机器上 `learning-sheet.ts` 连同 iframe 外壳一个字节都不加载。
-   */
-  private paintLearning(peer: HTMLElement): void {
-    const on = isChromeVisible("learning", this.uiPrefs.chrome, this.chromeCtx());
-    if (!on) {
-      this.learningBtn?.remove();
-      return;
-    }
-    if (!this.learningBtn) {
-      const btn = this.wideBtn(TOPBAR_ICON.learning, tr("Learning"));
-      btn.title = tr("Learning：问一句，AI 边讲边画一张图讲给你听");
-      btn.dataset.act = "learning";
-      btn.onclick = () => {
-        void import("./learning-sheet.ts").then((m) => m.openLearningSheet(this.sheetHost(), this.session?.cwd ?? ""));
-      };
-      this.learningBtn = btn;
-    }
-    const btn = this.learningBtn;
-    this.setWideLabel(btn, TOPBAR_ICON.learning, tr("Learning"));
-    btn.title = tr("Learning：问一句，AI 边讲边画一张图讲给你听");
-    if (!btn.isConnected) peer.after(btn);
-    btn.hidden = false;
+  private learningButtonHost(): LearningButtonHost {
+    // 全用箭头函数：没有 getter，就不必再留一份 `const app = this`（那会让 no-this-alias 多报一条）。
+    return {
+      visible: () => isChromeVisible("learning", this.uiPrefs.chrome, this.chromeCtx()),
+      wideBtn: (icon, label) => this.wideBtn(icon, label),
+      setWideLabel: (btn, icon, label) => this.setWideLabel(btn, icon, label),
+      sheetHost: () => this.sheetHost(),
+      cwd: () => this.session?.cwd ?? "",
+      pickModel: (pick) => this.modelSheet.open(false, pick),
+    };
   }
 
   private paintChrome(): void {
@@ -4815,7 +4800,7 @@ export class App {
     }
     // #864：Learning 默认不显示。它跟别人不一样的是「关着时 DOM 里根本没有这个节点」：
     // 可见才建、关掉就摘走 —— 这样零痕迹不是靠 `hidden` 装出来的，探针也不会被假阴性糊弄。
-    this.paintLearning(peer);
+    this.learnBtn.paint(peer);
     if (scratch) {
       this.setWideLabel(scratch, TOPBAR_ICON.scratch, tr("随手问"));
       show("scratch", scratch, tr("随手问：不进会话列表、不带上下文、不改本机的一个 dialog"));

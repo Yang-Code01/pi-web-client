@@ -22,9 +22,20 @@ export type LearningLocation = (typeof LEARNING_LOCATIONS)[number];
 export interface LearningSettings {
   /** 读哪个根：跟着工作区，还是全局一份。切换不迁移数据。 */
   location: LearningLocation;
-  /** 开题 / 提问用哪个模型；没选就用全局默认（#866 起才有用）。 */
+  /** 开题 / 提问用哪个模型：pi `--model` 认的那一串（`provider/id`）。没选就跟着全局默认。 */
   model?: string;
+  /** 配模型用的思考档位（`--thinking`）。留空就是不传，由 pi 按模型自己定。 */
+  thinking?: string;
 }
+
+/**
+ * 能不能进 `--thinking`：pi 认识的就这七个（`docs/cli.md`）。不在表里的不存 —— 存了开题时
+ * 子进程会启动失败，而报错出现在一个用户看不见的地方。
+ */
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/** 模型串会原样进 argv，带空白就会被拆成两个参数（`--tools` 开关就混进来了）。 */
+const MODEL_RE = /^[^\s]{1,200}$/;
 
 /** `topic.json`：一个学习台的元信息。`ask` 是用户写的那句话，开题跑完之后 `title` 会变成更好的那个。 */
 export interface TopicMeta {
@@ -124,6 +135,10 @@ function isLocation(value: unknown): value is LearningLocation {
   return value === "workspace" || value === "global";
 }
 
+function isThinking(value: unknown): value is LearningSettings["thinking"] & string {
+  return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value);
+}
+
 export class LearningStore {
   private readonly rootDir: string;
 
@@ -143,8 +158,35 @@ export class LearningStore {
     const value = got.ok && got.value && typeof got.value === "object" ? got.value : {};
     return {
       location: isLocation(value.location) ? value.location : "workspace",
-      ...(typeof value.model === "string" && value.model ? { model: value.model } : {}),
+      ...(typeof value.model === "string" && MODEL_RE.test(value.model) ? { model: value.model } : {}),
+      ...(isThinking(value.thinking) ? { thinking: value.thinking } : {}),
     };
+  }
+
+  /**
+   * 记下用哪个模型问（#866）：挑模型那扇窗选完就存这儿，于是「选完对后续回答生效」不依赖页面
+   * 自己的内存（刷新 / 换一台机器打开同一个学习台都算数）。
+   *
+   * 只给一样就只动一样：空串是清掉那一样（回到全局默认），没给的那一样原地不动。
+   */
+  setModel(input: { model?: string; thinking?: string }): LearningSettings {
+    const next: LearningSettings = { ...this.settings() };
+    if (input.model !== undefined) {
+      if (input.model && !MODEL_RE.test(input.model)) {
+        throw new LearningError("bad-input", "这个模型名不像 pi 认的样子（不能带空白）");
+      }
+      if (input.model) next.model = input.model;
+      else delete next.model;
+    }
+    if (input.thinking !== undefined) {
+      if (input.thinking && !isThinking(input.thinking)) {
+        throw new LearningError("bad-input", "思考档位只有 off / minimal / low / medium / high / xhigh / max");
+      }
+      if (input.thinking) next.thinking = input.thinking;
+      else delete next.thinking;
+    }
+    writeJson(path.join(this.root(), "settings.json"), next);
+    return next;
   }
 
   setLocation(location: LearningLocation): LearningSettings {
